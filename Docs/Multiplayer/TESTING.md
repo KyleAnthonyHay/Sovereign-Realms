@@ -4,16 +4,17 @@ Stage one of multiplayer is a two-player match over your home network: one compu
 the host's address. This page is the test to run on the Windows PC and the Mac together, what to look for, and what
 to send back. How it is built is in `DESIGN.md` beside this file.
 
-**Status (2026-11-26).** Built and tested on the Windows PC only, with two copies of the game on the one machine
-(`Tools\windows\mp_test.ps1`, all eight checks pass). **The Mac has not compiled or run this code yet**: step 1 below is
-where a Mac problem would show first.
+**Status (2026-11-28).** Each machine passes the scripted two-game test on its own: the PC with
+`Tools\windows\mp_test.ps1` (2026-11-26) and the Mac with `Tools/mac/mp_test.py` (2026-11-28, Development build of
+`59354b43`, version `1.0.0.0-mp1`): all eight checks on both. **Not yet tried: the PC and the Mac in one match over the
+network**, which is this page's test.
 
 ## 1. Get the same build on both machines
 
 Both games must be the same build, or the host refuses the other one (the message says so).
 
-1. **PC**: nothing to do, the builds in `Builds\Windows\SovereignRealms\` (Shipping) and
-   `Builds\Windows\SovereignRealms-Development\` already have multiplayer.
+1. **PC**: say "sync with dev" to the agent there, then package the Development build
+   (`powershell -ExecutionPolicy Bypass -File Tools\windows\package.ps1 Development`), so it holds the latest commit.
 2. **Mac**: say "sync with dev" to the agent there (or `git checkout mac && git fetch origin && git merge origin/dev`),
    then build and package:
 
@@ -88,8 +89,8 @@ For anything that looks wrong, note **which machine was the host**, what you did
 - **Screenshots or a phone photo of both screens** at the same moment are the most useful thing.
 - **The logs** of both machines from that session:
   - PC, Development build: `Builds\Windows\SovereignRealms-Development\SovereignRealms\Saved\Logs\SovereignRealms.log`
-  - Mac, Development build: `~/Library/Logs/SovereignRealms/SovereignRealms.log` (if it is not there: in Finder,
-    Go > Go to Folder, `~/Library/Application Support/Epic/SovereignRealms/Saved/Logs`)
+  - Mac, Development build: `~/Library/Containers/com.YourCompany.SovereignRealms/Data/Library/Logs/SovereignRealms/SovereignRealms.log`
+    (the app is sandboxed; in Finder: Go > Go to Folder and paste that path)
 - If the two screens **disagree** (a troop alive on one and dead on the other, a building missing): on both machines
   press `~`, type `vl.NetDump mine` and Enter. Each game writes what it holds to `Saved/mine.txt` next to its log
   folder. Send both files: comparing them shows exactly what differs.
@@ -99,12 +100,14 @@ Things worth saying even if nothing broke: how smooth the other player's troops 
 and smoothed in between), whether the joiner's hero ever snaps back while walking, and how a big fight (100+ troops)
 runs on the Mac.
 
-## 6. The scripted test (PC only)
+## 6. The scripted test (one machine)
 
-`powershell -ExecutionPolicy Bypass -File Tools\windows\mp_test.ps1` starts a host and a joining game side by side on
-the PC from the Development build, has the joining player move troops, fight a battle of swordsmen and archers, lay a
-barracks and walk its King, fells a castle, and compares what the two games hold at every step. It prints PASS or FAIL
-per step. Result on 2026-11-26: all eight pass (join, state, move, fight, build, hero, end, leave).
+`powershell -ExecutionPolicy Bypass -File Tools\windows\mp_test.ps1` on the PC, or `python3 Tools/mac/mp_test.py` on
+the Mac, starts a host and a joining game side by side from the Development build, has the joining player move troops,
+fight a battle of swordsmen and archers, lay a barracks and walk its King, fells a castle, and compares what the two
+games hold at every step. It prints PASS or FAIL per step. Results: all eight pass (join, state, move, fight, build,
+hero, end, leave) on the PC (2026-11-26) and on the Mac (2026-11-28). On the Mac the app is sandboxed: the two logs
+(`mp_host.log`, `mp_client.log`) are in `~/Library/Containers/com.YourCompany.SovereignRealms/Data/Library/Logs/SovereignRealms/`.
 
 To drive a match by hand from scripts or the console: `vl.Host realmv3`, `vl.Join 192.168.1.20`, `vl.Leave`; or start
 the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
@@ -127,8 +130,8 @@ the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 - Training dummies of a barracks built during the match cannot be attacked by the joining player.
 - **Fog of war is per player but not enforced**: both games are sent every unit, and each hides what its player cannot
   see. Fine between friends; it is not cheat-proof.
-- **Not yet tested**: the Mac build (compiling and running), a real network (only one PC with two games so far), a very
-  large battle over Wi-Fi (185 units was fine on one machine), Shipping against Development.
+- **Not yet tested**: a real network (so far two games on one machine, on the PC and on the Mac), a very large battle
+  over Wi-Fi (185 units was fine on one machine), Shipping against Development.
 
 ## Next steps
 

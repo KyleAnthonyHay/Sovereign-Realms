@@ -439,7 +439,7 @@ on the game state, and every order function sends itself to the host from the jo
 how, and the rules chosen: `Docs/Multiplayer/DESIGN.md`. How to test it on the PC and the Mac, the known limits and
 the next steps (Epic Online Services for internet play): `Docs/Multiplayer/TESTING.md`.
 
-`Tools\windows\mp_test.ps1` plays a scripted match with two games on one PC and compares what each holds (join,
+`Tools\windows\mp_test.ps1` (PC) and `Tools/mac/mp_test.py` (Mac) play a scripted match with two games on one machine and compare what each holds (join,
 state, move, fight, build, hero, end, leave). Console: `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net`,
 `vl.NetDump <name>`; command line: `-VLHost=<map>`, `-VLJoin=<address>`, `-VLInbox=<file>` (a game's own command
 inbox, so two games can run from one folder).
