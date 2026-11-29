@@ -5,6 +5,7 @@
 #include "SovereignRealms.h"
 #include "VLCharacterData.h"
 #include "VLHUD.h"
+#include "VLTroopShip.h"
 #include "VLCameraGround.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -580,6 +581,17 @@ void AVLKing::RigLate(const FVLRigView& View)
 		if (bWant != bDepthOn)
 		{
 			UpdateCustomDepth(bWant);
+		}
+	}
+	// ---- aboard a troop ship: the player's own troops are not drawn through its hull and rails (the silhouette cut
+	// their legs into a yellow pattern on the deck); stencil 2, as a tower's own archers. Back ashore: shown again.
+	{
+		const AActor* In = GarrisonIn.Get();
+		const bool bAboard = In && In->IsA<AVLTroopShip>();
+		if (bAboard != bAboardLook)
+		{
+			bAboardLook = bAboard;
+			RefreshSilhouette();
 		}
 	}
 	if (View.bUnitGI != bUnitGI)

@@ -295,7 +295,7 @@ void AVLKing::RefreshSilhouette()
 	{
 		if (PartMesh)
 		{
-			VLTeamLook(PartMesh, Team, bDepthOn, bAmbient, bTowerGuard);
+			VLTeamLook(PartMesh, Team, bDepthOn, bAmbient, bTowerGuard || bAboardLook);
 		}
 	}
 }
@@ -377,7 +377,7 @@ void AVLKing::BuildFigure()
 			PartMesh->bAffectDynamicIndirectLighting = false;
 			PartMesh->IndirectLightingCacheQuality = ILCQ_Off;
 		}
-		VLTeamLook(PartMesh, Team, bDepthOn, bAmbient, bTowerGuard);    // custom depth + stencil for M_Silhouette; the enemy's red cloth
+		VLTeamLook(PartMesh, Team, bDepthOn, bAmbient, bTowerGuard || bAboardLook);    // custom depth + stencil for M_Silhouette; the enemy's red cloth
 		PartMesh->RegisterComponent();
 		Meshes.Add(PartMesh);
 		RigNodes[NodeIndex].Mesh = PartMesh;

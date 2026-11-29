@@ -932,6 +932,7 @@ private:
 	bool bRigResume = false;       // posed again after a gap: the cape and the wrist start afresh
 	bool bRigCapeHeld = false;     // far off: the cape holds its shape
 	bool bDepthOn = true;          // its parts write custom depth (the silhouette)
+	bool bAboardLook = false;      // on a troop ship's deck: no silhouette through its hull (AVLKing::RigLate)
 	bool bUnitGI = false;          // its parts are in Lumen's scene (vl.Opt.UnitGI 1: as before the optimisation pass)
 	float RigPoseDt = 0.f;         // pose time not yet shown
 	float RigSincePose = 0.f;      // seconds since it was posed
