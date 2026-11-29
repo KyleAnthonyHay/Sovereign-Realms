@@ -30,8 +30,8 @@ static TAutoConsoleVariable<float> CVarFogAngle(TEXT("vl.Fog.Angle"), 30.f, TEXT
 static TAutoConsoleVariable<float> CVarFogMax(TEXT("vl.Fog.MaxRadius"), 9000.f, TEXT("cm: the longest a view ray is marched (before the kind's scale)."));
 static TAutoConsoleVariable<float> CVarFogKind(TEXT("vl.Fog.KindScale"), 1.f, TEXT("0: every kind sees alike; 1: each kind's radius times its sight over a swordsman's (archer 1.15, Spy 2.0)."));
 static TAutoConsoleVariable<float> CVarFogTower(TEXT("vl.Fog.TowerView"), 1.0f, TEXT("a watch tower sees this many times its shooting range (1.0: it shoots as far as it sees, 2026-11-24; its range is 43.2 / 48.6 / 54 m) (from its walls, on flat ground; the height rule on top)."));
-static TAutoConsoleVariable<float> CVarFogLayer(TEXT("vl.Fog.Layer"), 1750.f, TEXT("cm: the fog's top over the smoothed terrain (a watch tower's tip is at 2060)."));
-static TAutoConsoleVariable<float> CVarFogDensity(TEXT("vl.Fog.Density"), 0.0016f, TEXT("1/cm: the unexplored fog's density (the optical depth is this x the path through the layer: dense at a grazing look, thin looking down)."));
+static TAutoConsoleVariable<float> CVarFogLayer(TEXT("vl.Fog.Layer"), 3000.f, TEXT("cm: the fog's top over the smoothed terrain (a watch tower's tip is at 2060; 3000 since 2026-11-29, was 1750: tall buildings stood out of it)."));
+static TAutoConsoleVariable<float> CVarFogDensity(TEXT("vl.Fog.Density"), 0.04f, TEXT("1/cm: the unexplored fog's density (the optical depth is this x the path through the layer x vl.Fog.Steep looking down). 0.04 since 2026-11-29 (was 0.0016: the enemy's buildings showed through it from the overview): opaque from every view."));
 static TAutoConsoleVariable<float> CVarFogExplored(TEXT("vl.Fog.ExploredDensity"), 0.00035f, TEXT("1/cm: the explored (not visible) fog's density."));
 static TAutoConsoleVariable<float> CVarFogSteep(TEXT("vl.Fog.Steep"), 0.12f, TEXT("the density's share for a steep look (the overview), on top of the shorter path through the layer; 1: the path alone."));
 static TAutoConsoleVariable<float> CVarFogGraze(TEXT("vl.Fog.GrazeDeg"), 6.f, TEXT("degrees below the horizontal: a look this low or lower sees the full density (the hero's view)."));
@@ -382,6 +382,10 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 	if (!B || !B->IsAlive() || B->Team != UVLBattle::Mine())
 	{
 		return false;
+	}
+	if (B->Kind == EVLBuilding::Tower && B->IsSite())
+	{
+		return false;       // a watch tower reveals nothing until it is built (its Builders still see round it)
 	}
 	const UStaticMeshComponent* SMC = A->FindComponentByClass<UStaticMeshComponent>();
 	E.At = FVector2D(A->GetActorLocation());

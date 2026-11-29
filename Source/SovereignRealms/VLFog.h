@@ -24,7 +24,8 @@ class APostProcessVolume;
  * below the eye and the ray goes further (a lookout at 10.5 m: 52.8 m over flat ground); a slope rising in front, a
  * ridge or a cliff stops it sooner. The circle each eye reveals is that outline, filled. Units: times their kind's
  * sight over a swordsman's (VLRules::FTroop::Sight: archers and Jonathan 1.15, the Spy 2.0), scaled by vl.Fog.KindScale.
- * Buildings: the same from the middle of their footprint, pushed out to their walls. WATCH TOWERS see TowerView
+ * Buildings: the same from the middle of their footprint, pushed out to their walls. A watch tower's construction site
+ * sees nothing (its Builders do). Built WATCH TOWERS see TowerView
  * (vl.Fog.TowerView, 1.8; was 1.35) times their shooting range from their walls (24 / 27 / 30 m: 43.2 / 48.6 / 54 m) on flat
  * ground, combined with the height rule: the eye's height is chosen so the -30 degree cone lands there on flat ground
  * (24.9 / 28.1 / 31.2 m, over the tower's top), and the same per-direction ray then sees further from a plateau
@@ -34,14 +35,14 @@ class APostProcessVolume;
  * HIDDEN: enemy units (and ships) not on a visible cell are hidden in the world (SetActorHiddenInGame; only those the
  * fog hid are shown again), and left out of the HUD's frame list (bars, diamonds, the minimap), of picking and hover.
  * The enemy's Spy shows only within 45 % (its Notice) of a player eye's reach. Enemy buildings raised in the match are
- * hidden until first seen; the map's own stand (their tips poke out of the fog). The minimap draws enemy buildings
+ * hidden until first seen; the map's own stand, under the fog (opaque: vl.Fog.Density). The minimap draws enemy buildings
  * only once seen.
  *
  * RENDERING: a post-process material (/Game/Voxel/Fog/M_FogOfWar, made by Tools/ue/build_fog_material.py) on an
  * unbound post-process volume of the fog's own. It marches the view ray through a layer whose top is Layer
- * (vl.Fog.Layer, 17.5 m: just under a watch tower's 20.6 m tip) over the terrain smoothed (a height texture), its
- * density from the fog texture (R visible, G explored), with drifting wisps on its top: towers' roofs, castle flags and
- * the mountain's peaks stand out of it. The fog texture's alpha is the minimap's veil.
+ * (vl.Fog.Layer, 30 m: over a watch tower's 20.6 m tip and the castle) over the terrain smoothed (a height texture), its
+ * density from the fog texture (R visible, G explored), with drifting wisps on its top: only the
+ * mountains' peaks stand out of it. The fog texture's alpha is the minimap's veil.
  *
  * Off on the Test World (vl.Fog.TestWorld 1 for it there), on sandboxes and the title screen. The enemy commander
  * keeps its own perception (VLEnemyAI: sightings within 26 m), untouched.
