@@ -146,6 +146,9 @@ private:
 	void NextSong(bool bNow = false);
 	/** Plays a loaded song on the music's component (made if need be), fading in over FadeSeconds. */
 	void StartSong(class USoundBase* Sound, float FadeSeconds);
+	/** Multiplayer, the joining game: plays the song the host plays (AVLGameState::MusicSong), from where the host's is. */
+	void TickNetMusic();
+	double NetSongSeen = -1.0;      // the host's start time of the song this game last started for it
 	void StopMusic();
 
 	UPROPERTY(Transient)

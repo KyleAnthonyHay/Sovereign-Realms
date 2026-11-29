@@ -423,6 +423,14 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Match)
 	FVLNetMatch Match;
 
+	/** The host's soundtrack: the song playing (0-based, S_Music_<n+1>; -1 none) and the server's world time it began
+	 *  (GetServerWorldTimeSeconds), so the joining game plays the same song from the same point (AVLGameMode). */
+	UPROPERTY(Replicated)
+	int8 MusicSong = -1;
+
+	UPROPERTY(Replicated)
+	double MusicStartedAt = 0.0;
+
 	UFUNCTION()
 	void OnRep_Kingdoms();
 

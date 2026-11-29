@@ -1292,11 +1292,67 @@ void AVLGameMode::StartSong(USoundBase* Sound, float FadeSeconds)
 			Music->bIsUISound = true;       // it plays on through the pause menu
 		}
 	}
+	// multiplayer: the host tells the joining game which song and when it began (AVLGameState::MusicSong); the joining
+	// game, playing the host's song, starts it where the host's is now
+	float StartAt = 0.f;
+	if (AVLGameState* Net = VLNet::State(this))
+	{
+		if (VLNet::IsHost(this))
+		{
+			Net->MusicSong = int8(Song);
+			Net->MusicStartedAt = Net->GetServerWorldTimeSeconds();
+		}
+		else if (VLNet::IsClient(this) && Net->MusicSong == Song)
+		{
+			NetSongSeen = Net->MusicStartedAt;
+			StartAt = float(FMath::Max(0.0, Net->GetServerWorldTimeSeconds() - Net->MusicStartedAt));
+			const float Length = Sound->GetDuration();
+			if (Length > 0.f && Length < 10000.f && StartAt >= Length - 1.f)
+			{
+				StartAt = 0.f;          // (its end: the host's next one is on its way)
+			}
+			if (StartAt > 1.f)
+			{
+				FadeSeconds = FMath::Min(FadeSeconds, 1.f);
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("music: the host's song, S_Music_%d, from %.1f s"), Song + 1, StartAt);
+		}
+	}
 	if (Music)
 	{
 		Music->SetSound(Sound);
-		Music->FadeIn(FadeSeconds, MusicVolume * MusicSetting);      // (as loud as a song has always started)
+		Music->FadeIn(FadeSeconds, MusicVolume * MusicSetting, StartAt);      // (as loud as a song has always started)
 	}
+}
+
+void AVLGameMode::TickNetMusic()
+{
+	// the joining game: the host's song, once the host has said which (until then, and if the host plays none: its own)
+	const AVLGameState* Net = VLNet::State(this);
+	if (!Net || Net->MusicSong < 0 || Net->MusicSong >= NumSongs)
+	{
+		if (GetWorld()->GetTimeSeconds() > 6.0 && MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && (!Music || !Music->IsPlaying()))
+		{
+			NextSong();
+		}
+		return;
+	}
+	if (MusicSetting <= 0.f || bSongLoading)
+	{
+		return;
+	}
+	// (just joined, the host's clock is not known here yet: the game state's server time comes a moment after it)
+	if (GetWorld()->GetTimeSeconds() < 2.0 || Net->GetServerWorldTimeSeconds() + 1.0 < Net->MusicStartedAt)
+	{
+		return;
+	}
+	if (Net->MusicSong != Song || Net->MusicStartedAt != NetSongSeen || !SongPlaying)
+	{
+		NetSongSeen = Net->MusicStartedAt;
+		Song = Net->MusicSong - 1;          // (NextSong steps on to it)
+		NextSong();
+	}
+	// (its song over before the host's next arrives: it waits for it)
 }
 
 void AVLGameMode::NextSong(bool bNow)
@@ -1557,7 +1613,11 @@ void AVLGameMode::Tick(float DeltaSeconds)
 	{
 		TickShuffle(DeltaSeconds);
 	}
-	if (MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && (!Music || !Music->IsPlaying()))
+	if (VLNet::IsClient(this))
+	{
+		TickNetMusic();                         // (multiplayer: the host's song, from where the host's is)
+	}
+	else if (MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && (!Music || !Music->IsPlaying()))
 	{
 		NextSong();                             // one song after another
 	}
