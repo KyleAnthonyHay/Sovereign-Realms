@@ -47,6 +47,11 @@ the build does not notice a header that was missing before). A game client's sec
 
 ## Testing
 
+**Result (2026-11-28):** the Mac hosted online (code M3APYA), the PC joined with the code, forced through Epic's relay
+(`ForceRelays`): in the match 6.4 s after the code was typed (`NetworkType=[EOS_NCT_RelayedConnection]`), the match ran
+on both, the lobby closed once the PC was in, and when the PC left the Mac was told and won. No error on either side.
+Home-network play still passes all eight scripted checks on both machines.
+
 - Two games on **one** computer cannot play online against each other: they share the computer's device id, so they are
   the same EOS user. Test with two computers (the Mac and the PC), on any networks.
 - To see the relay at work on one home network, start the joining game with

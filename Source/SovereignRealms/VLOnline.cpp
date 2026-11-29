@@ -415,11 +415,15 @@ void UVLOnline::OpenLobby(int32 Map, int32 Attempt)
 {
 #if VL_HAS_EOS_KEYS
 	Step = EStep::OpeningLobby;
+	// (from a new GUID, not FMath::Rand: the engine's generator starts the same in every game, and so would the codes)
 	FString NewCode;
-	const int32 Count = FCString::Strlen(CodeChars);
+	const uint32 Count = FCString::Strlen(CodeChars);
+	const FGuid Guid = FGuid::NewGuid();
+	uint64 Bits = (uint64(Guid.A) << 32 | Guid.B) ^ (uint64(Guid.C) << 32 | Guid.D);
 	for (int32 i = 0; i < CodeLength; ++i)
 	{
-		NewCode.AppendChar(CodeChars[FMath::RandRange(0, Count - 1)]);
+		NewCode.AppendChar(CodeChars[Bits % Count]);
+		Bits /= Count;
 	}
 	const FTCHARToUTF8 Id(*LobbyIdFor(NewCode));
 	EOS_Lobby_CreateLobbyOptions Options = {};
