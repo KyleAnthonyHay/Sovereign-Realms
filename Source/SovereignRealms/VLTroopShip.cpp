@@ -2170,7 +2170,7 @@ namespace
 		}
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
-			if (S.IsValid() && S->GetTeam() == UVLBattle::Player)
+			if (S.IsValid() && S->GetTeam() == UVLBattle::Mine())       // (multiplayer: this game's player's)
 			{
 				return S.Get();
 			}

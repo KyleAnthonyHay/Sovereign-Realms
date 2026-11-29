@@ -1583,6 +1583,21 @@ int32 UVLCommand::TowerCount(const AActor* Tower) const
 void UVLCommand::GetGarrison(const AActor* Tower, TArray<AVLKing*>& Out) const
 {
 	Out.Reset();
+	if (VLNet::IsClient(this))
+	{
+		// (the joining game: whoever stands on its lookout, as the host says: AVLKing::NetGarrison)
+		if (const UVLBattle* Battle = Tower ? UVLBattle::Get(this) : nullptr)
+		{
+			for (AVLKing* U : Battle->AllUnits())
+			{
+				if (U && U->IsAlive() && U->GarrisonIn.Get() == Tower)
+				{
+					Out.Add(U);
+				}
+			}
+		}
+		return;
+	}
 	if (const FTower* T = FindTower(Tower))
 	{
 		for (const TWeakObjectPtr<AVLKing>& U : T->Posts)
@@ -2329,6 +2344,10 @@ int32 UVLCommand::OrderGuardPlatoon(const TArray<AVLKing*>& InUnits, int32 Plato
 
 int32 UVLCommand::GuardPlatoonOf(const AVLKing* Unit) const
 {
+	if (VLNet::IsClient(this))
+	{
+		return Unit && Unit->NetOrders.Kind == 2 ? Unit->NetOrders.GuardPlatoon : INDEX_NONE;
+	}
 	const FGuardPost* G = GuardPosts.FindByPredicate([Unit](const FGuardPost& X) { return X.Unit.Get() == Unit; });
 	return G ? G->Platoon : INDEX_NONE;
 }
@@ -2336,6 +2355,17 @@ int32 UVLCommand::GuardPlatoonOf(const AVLKing* Unit) const
 void UVLCommand::GetGuardedUnits(TArray<AVLKing*>& Out) const
 {
 	Out.Reset();
+	if (VLNet::IsClient(this))
+	{
+		for (AVLKing* U : NetOwnUnits())
+		{
+			if (AVLKing* W = Cast<AVLKing>(GuardWardOf(U)); W && W->IsAlive())
+			{
+				Out.AddUnique(W);
+			}
+		}
+		return;
+	}
 	for (const FGuardPost& G : GuardPosts)
 	{
 		AVLKing* W = Cast<AVLKing>(G.Ward.Get());
@@ -2443,6 +2473,16 @@ int32 UVLCommand::OrderGuard(const TArray<AVLKing*>& InUnits, AActor* Ward, bool
 
 AActor* UVLCommand::GuardWardOf(const AVLKing* Unit, float* OutLeash) const
 {
+	if (VLNet::IsClient(this))
+	{
+		AActor* Ward = Unit && Unit->NetOrders.Kind == 2 ? VLNet::FromRef(this, Unit->NetOrders.Ward) : nullptr;
+		if (Ward && OutLeash)
+		{
+			const UVLArcherCombat* Bow = UVLArcherCombat::For(const_cast<AVLKing*>(Unit), false);
+			*OutLeash = Bow ? FMath::Max(GuardLeash, Bow->Range) : GuardLeash;
+		}
+		return Ward;
+	}
 	for (const FGuardPost& G : GuardPosts)
 	{
 		if (G.Unit.Get() == Unit && G.Ward.IsValid())
@@ -2462,6 +2502,17 @@ AActor* UVLCommand::GuardWardOf(const AVLKing* Unit, float* OutLeash) const
 void UVLCommand::GetGuards(const AActor* Ward, TArray<AVLKing*>& Out) const
 {
 	Out.Reset();
+	if (VLNet::IsClient(this))
+	{
+		for (AVLKing* U : NetOwnUnits())
+		{
+			if (Ward && GuardWardOf(U) == Ward)
+			{
+				Out.Add(U);
+			}
+		}
+		return;
+	}
 	for (const FGuardPost& G : GuardPosts)
 	{
 		if (G.Ward.Get() == Ward && G.Unit.IsValid() && G.Unit->IsAlive())
@@ -2496,6 +2547,10 @@ int32 UVLCommand::OrderRoam(const TArray<AVLKing*>& InUnits)
 
 bool UVLCommand::IsRoaming(const AVLKing* Unit) const
 {
+	if (VLNet::IsClient(this))
+	{
+		return Unit && Unit->NetOrders.Kind == 3;
+	}
 	return Roamers.ContainsByPredicate([Unit](const FRoamer& R) { return R.Unit.Get() == Unit; });
 }
 
@@ -2784,6 +2839,10 @@ int32 UVLCommand::OrderFollow(const TArray<AVLKing*>& InUnits, AVLKing* Leader, 
 
 AVLKing* UVLCommand::FollowedBy(const AVLKing* Unit) const
 {
+	if (VLNet::IsClient(this))
+	{
+		return Unit && Unit->NetOrders.Kind == 4 ? Unit->NetOrders.Leader.Get() : nullptr;
+	}
 	const FFollower* F = Unit ? Followers.FindByPredicate([Unit](const FFollower& X) { return X.Unit.Get() == Unit; }) : nullptr;
 	return F ? F->Leader.Get() : nullptr;
 }
@@ -2791,6 +2850,17 @@ AVLKing* UVLCommand::FollowedBy(const AVLKing* Unit) const
 void UVLCommand::GetFollowers(const AVLKing* Leader, TArray<AVLKing*>& Out) const
 {
 	Out.Reset();
+	if (VLNet::IsClient(this))
+	{
+		for (AVLKing* U : NetOwnUnits())
+		{
+			if (Leader && FollowedBy(U) == Leader)
+			{
+				Out.AddUnique(U);
+			}
+		}
+		return;
+	}
 	for (const FFollower& F : Followers)
 	{
 		if (AVLKing* U = F.Unit.Get(); U && U->IsAlive() && Leader && F.Leader.Get() == Leader)
@@ -2996,6 +3066,10 @@ bool UVLCommand::IsInOrderedFight(const AVLKing* Unit)
 
 bool UVLCommand::HasChain(const AVLKing* Unit) const
 {
+	if (VLNet::IsClient(this))
+	{
+		return Unit && Unit->NetOrders.ChainId != 0;
+	}
 	return Unit && Chains.ContainsByPredicate([Unit](const FChain& C) { return C.Members.Contains(Unit); });
 }
 
@@ -3016,6 +3090,38 @@ bool UVLCommand::StacksMove(const TArray<AVLKing*>& Units) const
 void UVLCommand::GetChains(TArray<FChainView>& Out) const
 {
 	Out.Reset();
+	if (VLNet::IsClient(this))
+	{
+		// (the joining game: its own units' chains, as the host tells them: AVLKing::NetOrders)
+		TMap<int32, int32> ById;
+		for (AVLKing* U : NetOwnUnits())
+		{
+			const FVLNetUnitOrders& N = U->NetOrders;
+			if (N.ChainId == 0)
+			{
+				continue;
+			}
+			int32* At = ById.Find(N.ChainId);
+			if (!At)
+			{
+				FChainView& V = Out.AddDefaulted_GetRef();
+				V.Id = N.ChainId;
+				V.bStarted = N.bChainStarted;
+				V.Rejoin = N.Rejoin.Get();
+				for (const FVLNetOrderItem& I : N.Chain)
+				{
+					FChainItem& Item = V.Items.AddDefaulted_GetRef();
+					Item.Target = VLNet::FromRef(this, I.Target);
+					Item.Ground = I.Ground;
+					Item.bAttack = (I.Bits & 1) != 0;
+					Item.bRun = (I.Bits & 2) != 0;
+				}
+				At = &ById.Add(N.ChainId, Out.Num() - 1);
+			}
+			Out[*At].Members.Add(U);
+		}
+		return;
+	}
 	for (const FChain& C : Chains)
 	{
 		FChainView& V = Out.AddDefaulted_GetRef();
@@ -3338,6 +3444,157 @@ void UVLCommand::NetSetRemoteGuard(const TArray<AVLKing*>& Members, int32 Team)
 	}
 }
 
+void UVLCommand::NetSetRemotePlatoons(const TArray<FVLNetPlatoon>& InPlatoons, int32 Rally, int32 Team)
+{
+	for (int32 i = 0; i < MaxPlatoons; ++i)
+	{
+		FRemotePlatoon& R = RemotePlatoons[i];
+		R.Members.Reset();
+		R.Leader = nullptr;
+		if (!InPlatoons.IsValidIndex(i))
+		{
+			continue;
+		}
+		const FVLNetPlatoon& P = InPlatoons[i];
+		for (AVLKing* M : P.Members)
+		{
+			if (M && IsValid(M) && M->Team == Team && M->IsAlive() && !M->bTowerGuard && !M->bAmbient)
+			{
+				R.Members.AddUnique(M);
+			}
+		}
+		R.Leader = P.Leader && R.Members.Contains(P.Leader.Get()) ? P.Leader.Get() : nullptr;
+		R.Stance = EVLStance(FMath::Min<uint8>(P.Stance, uint8(EVLStance::Hold)));
+	}
+	RemoteRally = Rally >= 0 && Rally < MaxPlatoons ? Rally : INDEX_NONE;
+}
+
+int32 UVLCommand::NetRemoteJoin(AVLKing* Recruit, int32 Feed, bool bSiege, FVector& OutCentre, AVLKing*& OutLeader, bool& bOutHadMembers)
+{
+	OutLeader = nullptr;
+	bOutHadMembers = false;
+	OutCentre = FVector::ZeroVector;
+	auto Living = [this](int32 i)
+	{
+		RemotePlatoons[i].Members.RemoveAll([](const TWeakObjectPtr<AVLKing>& M) { return !M.IsValid() || M->IsDead(); });
+		return RemotePlatoons[i].Members.Num();
+	};
+	int32 Join = Feed >= 0 && Feed < MaxPlatoons ? Feed : INDEX_NONE;
+	if (Join == INDEX_NONE && !bSiege && RemoteRally != INDEX_NONE)
+	{
+		const int32 N = Living(RemoteRally);
+		Join = N > 0 && N < RallyPlatoonCap ? RemoteRally : INDEX_NONE;
+	}
+	if (Join == INDEX_NONE || !Recruit)
+	{
+		return INDEX_NONE;
+	}
+	FRemotePlatoon& R = RemotePlatoons[Join];
+	if (Living(Join) > 0)
+	{
+		bOutHadMembers = true;
+		for (const TWeakObjectPtr<AVLKing>& M : R.Members)
+		{
+			OutCentre += M->GetFeet();
+		}
+		OutCentre /= float(R.Members.Num());
+		AVLKing* L = R.Leader.Get();
+		OutLeader = L && L->IsAlive() && R.Members.Contains(L) ? L : nullptr;
+	}
+	R.Members.AddUnique(Recruit);           // (counted at once: the next recruit sees it before that game says so)
+	Recruit->Stance = R.Stance;             // (the platoon's stance, as its game pushes it to its members)
+	return Join;
+}
+
+TArray<AVLKing*> UVLCommand::NetOwnUnits() const
+{
+	TArray<AVLKing*> Out;
+	if (const UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		for (AVLKing* U : Battle->AllUnits())
+		{
+			if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bAmbient)
+			{
+				Out.Add(U);
+			}
+		}
+	}
+	return Out;
+}
+
+void UVLCommand::NetFillOrders(const AVLKing* U, FVLNetUnitOrders& Out) const
+{
+	FVLNetUnitOrders N;
+	AVLKing* Self = const_cast<AVLKing*>(U);
+	TArray<FVector> Points;
+	bool bLoop = false, bPingPong = false;
+	int32 Next = 0, Id = 0;
+	constexpr int32 MaxPoints = 16, MaxItems = 8, MaxPath = 24;
+	if (GetRoute(U, Points, bLoop, Next, &Id, &bPingPong))
+	{
+		N.Kind = 1;
+		N.RouteId = Id;
+		N.RouteNext = uint8(FMath::Clamp(Next, 0, MaxPoints - 1));
+		N.RouteBits = uint8((bLoop ? 1 : 0) | (bPingPong ? 2 : 0));
+		for (int32 i = 0; i < Points.Num() && i < MaxPoints; ++i)
+		{
+			N.RoutePoints.Add(Points[i]);
+		}
+	}
+	else if (AActor* Ward = GuardWardOf(U))
+	{
+		N.Kind = 2;
+		N.Ward = VLNet::MakeRef(this, Ward);
+		N.GuardPlatoon = int8(GuardPlatoonOf(U));
+	}
+	else if (IsRoaming(U))
+	{
+		N.Kind = 3;
+	}
+	else if (AVLKing* L = FollowedBy(U))
+	{
+		N.Kind = 4;
+		N.Leader = L;
+	}
+	if (const FChain* C = Chains.FindByPredicate([U](const FChain& X) { return X.Members.Contains(U); }))
+	{
+		N.ChainId = C->Id;
+		N.bChainStarted = C->bStarted;
+		N.Rejoin = C->Rejoin.Get();
+		for (int32 i = 0; i < C->Items.Num() && i < MaxItems; ++i)
+		{
+			const FChainItem& I = C->Items[i];
+			FVLNetOrderItem& O = N.Chain.AddDefaulted_GetRef();
+			O.Target = VLNet::MakeRef(this, I.Target.Get());
+			O.Ground = I.Ground;
+			O.Bits = uint8((I.bAttack ? 1 : 0) | (I.bRun ? 2 : 0));
+		}
+	}
+	TArray<FVector> Route, Legs;
+	U->GetPathway(Route, Legs);
+	for (int32 i = 0; i < Route.Num() && i < MaxPath; ++i)
+	{
+		N.Path.Add(Route[i]);
+	}
+	for (int32 i = 0; i < Legs.Num() && i < MaxItems; ++i)
+	{
+		N.Legs.Add(Legs[i]);
+	}
+	if (const UVLBuilderWork* W = UVLBuilderWork::For(Self, false))
+	{
+		N.Job = VLNet::MakeRef(this, W->GetJob());
+		for (int32 i = 0; i < W->GetTasks().Num() && i < MaxItems; ++i)
+		{
+			const UVLBuilderWork::FTask& T = W->GetTasks()[i];
+			FVLNetOrderItem& O = N.Tasks.AddDefaulted_GetRef();
+			O.Target = VLNet::MakeRef(this, T.Building.Get());
+			O.Ground = T.Point;
+			O.Bits = uint8((T.bMove ? 4 : 0) | (T.bRun ? 2 : 0));
+		}
+	}
+	Out = MoveTemp(N);
+}
+
 void UVLCommand::NetTickGuard(float Dt)
 {
 	GuardClock -= Dt;
@@ -3346,6 +3603,45 @@ void UVLCommand::NetTickGuard(float Dt)
 		return;
 	}
 	GuardClock = 0.5f;
+	// the host's recruits for this player's platoons (AVLKing::NetPlatoon): into them here
+	if (const UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		for (AVLKing* U : Battle->AllUnits())
+		{
+			if (U && U->NetPlatoon >= 0 && !U->bNetPlatoonTaken && U->Team == UVLBattle::Mine() && U->IsAlive())
+			{
+				U->bNetPlatoonTaken = true;
+				AddToPlatoon(U->NetPlatoon, { U });
+				UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %s joins platoon %d"), *U->GetDisplayName(), U->NetPlatoon + 1);
+			}
+		}
+	}
+	// this player's platoons, told to the host whenever they change (its recruits go to them)
+	{
+		TArray<FVLNetPlatoon> Now;
+		Now.SetNum(MaxPlatoons);
+		for (int32 i = 0; i < MaxPlatoons; ++i)
+		{
+			TArray<AVLKing*> M;
+			GetPlatoon(i, M);
+			for (AVLKing* U : M)
+			{
+				Now[i].Members.Add(U);
+			}
+			Now[i].Leader = GetPlatoonLeader(i);
+			Now[i].Stance = uint8(Platoons[i].Stance);
+		}
+		const int32 Rally = GetRallyPlatoon();
+		if (Now != PlatoonsSent || Rally != RallySent)
+		{
+			if (AVLPlayerController* Mine = VLNet::LocalController(this))
+			{
+				Mine->ServerPlatoons(Now, int8(Rally));
+				PlatoonsSent = MoveTemp(Now);
+				RallySent = Rally;
+			}
+		}
+	}
 	AVLPlayerController* PC = VLNet::LocalController(this);
 	const AVLKing* Played = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
 	// the platoon whose leader is the unit played (none: nobody keeps with it)
@@ -3646,6 +3942,31 @@ bool UVLCommand::SelectionCanGuard() const
 
 bool UVLCommand::GetRoute(const AVLKing* Unit, TArray<FVector>& OutPoints, bool& bOutLoop, int32& OutNext, int32* OutId, bool* bOutPingPong) const
 {
+	if (VLNet::IsClient(this))
+	{
+		// (multiplayer, the joining game: the host's word of it, AVLKing::NetOrders)
+		const FVLNetUnitOrders* N = Unit ? &Unit->NetOrders : nullptr;
+		if (!N || N->Kind != 1 || N->RoutePoints.Num() == 0)
+		{
+			return false;
+		}
+		OutPoints.Reset();
+		for (const FVector_NetQuantize& P : N->RoutePoints)
+		{
+			OutPoints.Add(P);
+		}
+		bOutLoop = (N->RouteBits & 1) != 0;
+		OutNext = N->RouteNext;
+		if (OutId)
+		{
+			*OutId = N->RouteId;
+		}
+		if (bOutPingPong)
+		{
+			*bOutPingPong = (N->RouteBits & 2) != 0;
+		}
+		return true;
+	}
 	for (const FRoute& R : Routes)
 	{
 		if (R.Members.Contains(const_cast<AVLKing*>(Unit)))

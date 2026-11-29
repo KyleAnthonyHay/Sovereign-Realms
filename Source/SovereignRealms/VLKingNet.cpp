@@ -33,6 +33,8 @@ void AVLKing::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeP
 	DOREPLIFETIME(AVLKing, NetBowAim);
 	DOREPLIFETIME(AVLKing, NetFlags);
 	DOREPLIFETIME(AVLKing, NetGarrison);
+	DOREPLIFETIME(AVLKing, NetPlatoon);
+	DOREPLIFETIME(AVLKing, NetOrders);
 	// Hidden is each game's own business: the fog of war hides the OTHER side's units from this game's player
 	// (UVLFog::SetHiddenByFog), which must not hide them in the game of the player who owns them.
 	DISABLE_REPLICATED_PRIVATE_PROPERTY(AActor, bHidden);
@@ -58,6 +60,14 @@ void AVLKing::PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker)
 		}
 	}
 	NetGarrison = Tower;
+	// what it is doing, for the joining player's screen (only that player's units: the host's own need none)
+	if (Team != UVLBattle::Player && VLNet::IsHost(this))
+	{
+		if (const UVLCommand* Command = UVLCommand::Get(this))
+		{
+			Command->NetFillOrders(this, NetOrders);
+		}
+	}
 	if (BowCombat)
 	{
 		BowCombat->NetFill(this);
@@ -183,6 +193,31 @@ void AVLKing::OnRep_NetFlags()
 		bArmed = (NetFlags & 4) != 0;
 	}
 	bHoldOrder = (NetFlags & 8) != 0;
+	if (UVLBuilderWork* W = UVLBuilderWork::For(this, false))
+	{
+		W->NetMirror(W->GetJob(), W->GetTasks(), (NetFlags & 16) != 0);
+	}
+}
+
+void AVLKing::OnRep_NetOrders()
+{
+	// a Builder: its job and queue, for its row of the list and its way on the map (its work is the host's)
+	if (UVLBuilderWork::IsBuilder(this))
+	{
+		if (UVLBuilderWork* W = UVLBuilderWork::For(this, true))
+		{
+			TArray<UVLBuilderWork::FTask> Tasks;
+			for (const FVLNetOrderItem& I : NetOrders.Tasks)
+			{
+				UVLBuilderWork::FTask& T = Tasks.AddDefaulted_GetRef();
+				T.bMove = (I.Bits & 4) != 0;
+				T.bRun = (I.Bits & 2) != 0;
+				T.Point = I.Ground;
+				T.Building = VLNet::FromRef(this, I.Target);
+			}
+			W->NetMirror(VLNet::FromRef(this, NetOrders.Job), Tasks, (NetFlags & 16) != 0);
+		}
+	}
 }
 
 void AVLKing::OnRep_NetBow()

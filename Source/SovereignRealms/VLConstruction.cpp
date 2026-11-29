@@ -415,10 +415,24 @@ void UVLBuilderWork::WalkToWork(AVLKing* Unit)
 	++Walks;
 }
 
+void UVLBuilderWork::NetMirror(AActor* InJob, const TArray<FTask>& InTasks, bool bAtWork)
+{
+	const TArray<FTask> Copy = InTasks;     // (InTasks may be this one's own)
+	Job = InJob;
+	Tasks = Copy;
+	bWorking = bAtWork && InJob;
+	SetComponentTickEnabled(false);
+}
+
 void UVLBuilderWork::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	AVLKing* Unit = Cast<AVLKing>(GetOwner());
+	if (Unit && Unit->IsNetCopy())
+	{
+		SetComponentTickEnabled(false);     // (multiplayer, the joining game: the host does the work; NetMirror)
+		return;
+	}
 	AActor* B = Job.Get();
 	UVLBattle* Battle = UVLBattle::Get(this);
 	if (!Unit || Unit->IsDead() || !Battle || InPlayersHands(Unit))
@@ -3304,6 +3318,34 @@ namespace
 			{
 				C->LogStatus();
 			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdFinishSite(TEXT("vl.FinishSite"), TEXT("vl.FinishSite <building name> [enemy]: the newest site of that name is finished now (tests)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UVLConstruction* C = UVLConstruction::Get(World);
+			UVLBattle* Battle = UVLBattle::Get(World);
+			if (!C || !Battle || Args.Num() == 0)
+			{
+				return;
+			}
+			TArray<FString> Words(Args);
+			const int32 Team = Words.Last() == TEXT("enemy") ? 1 : 0;
+			if (Team == 1)
+			{
+				Words.Pop();
+			}
+			const FString Name = FString::Join(Words, TEXT(" ")).Replace(TEXT("_"), TEXT(" "));
+			for (int32 i = Battle->GetBuildings().Num() - 1; i >= 0; --i)
+			{
+				const FVLBuildingState& B = Battle->GetBuildings()[i];
+				if (B.IsAlive() && B.Team == Team && B.IsSite() && B.Name.Equals(Name, ESearchCase::IgnoreCase))
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("vl.FinishSite %s: %s"), *Name, C->FinishNow(B.Actor.Get()) ? TEXT("done") : TEXT("refused"));
+					return;
+				}
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("vl.FinishSite %s: no such site"), *Name);
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs CmdDemolish(TEXT("vl.Demolish"), TEXT("vl.Demolish <building name> [enemy]: cancel a site / pull a building down (the refund)"),

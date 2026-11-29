@@ -1026,6 +1026,10 @@ void UVLArcherCombat::Loose(AVLKing* Unit)
 		Unit->ForceNetUpdate();     // (multiplayer: the joining game's copy lets its string go now, not at its next update)
 	}
 	++Shots;
+	if (Unit->IsRemotelyPlayed())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %s looses arrow %d by the joining player's hands"), *Unit->GetDisplayName(), Shots);
+	}
 	if (ArcherLogOn())
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("%s looses arrow %d from %s at %s (%.0f cm off%s): pitch %.1f yaw %.1f, pull %.0f, she faces %.1f"), *Unit->GetDisplayName(), Shots, *Tip.ToCompactString(),
@@ -1485,13 +1489,23 @@ void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
 	const AVLHUD* HUD = Cast<AVLHUD>(PC->GetHUD());
 	const bool bMenu = HUD && HUD->bMenu;
 	const bool bCmd = Unit->IsCommandMode();
-	const bool bRightKey = PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.4f;
+	// (vl.Bow draw / aim: the scripted test's hands, as on the host)
+	const bool bRightKey = bTestDraw || PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.4f;
 	if ((PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !CommandModifier(PC) && !Unit->HeroClickTaken()) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder))
 	{
 		++NetClicksOut;
 	}
 	FVector Point = FVector::ZeroVector;
-	bLocalAim = Unit->GetAimPoint(PC, Point, SkyAimDistance);
+	if (TestAimTime > 0.f)
+	{
+		TestAimTime -= Dt;
+		Point = TestAim;
+		bLocalAim = true;
+	}
+	else
+	{
+		bLocalAim = Unit->GetAimPoint(PC, Point, SkyAimDistance);
+	}
 	if (bLocalAim)
 	{
 		const FVector Me = Unit->GetActorLocation();

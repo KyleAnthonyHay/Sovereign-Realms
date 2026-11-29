@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "VLKing.h"
+#include "VLNet.h"
 #include "VLCommand.generated.h"
 
 /** How a group stands at the end of a move (the main game's ESRFormationShape). */
@@ -242,6 +243,17 @@ public:
 	 *  with the played leader as it keeps its own (TickPlatoonLeads). The host: NetSetRemoteGuard stores it. */
 	void NetTickGuard(float Dt);
 	void NetSetRemoteGuard(const TArray<AVLKing*>& Members, int32 Team);
+	/** Multiplayer, the host: the joining player's platoons as its game has them (AVLPlayerController::ServerPlatoons;
+	 *  that game sends them from NetTickGuard whenever they change), and the platoon it flagged for recruits. */
+	void NetSetRemotePlatoons(const TArray<struct FVLNetPlatoon>& InPlatoons, int32 Rally, int32 Team);
+	/** ... the platoon a recruit of that player's joins (Feed: the building's Joins row, else the flagged platoon if
+	 *  it has room; a catapult only Feed), or INDEX_NONE; it is counted in it here at once. Out: where the platoon
+	 *  stands, its leader, and whether it had anyone before. */
+	int32 NetRemoteJoin(AVLKing* Recruit, int32 Feed, bool bSiege, FVector& OutCentre, AVLKing*& OutLeader, bool& bOutHadMembers);
+	/** Multiplayer, the host: what one of the joining player's units is doing, for that player's screen (AVLKing::
+	 *  NetOrders). In the joining game the calls the HUD makes (GetRoute, GetChains, GuardWardOf, GetGuardedUnits,
+	 *  GetGuards, GuardPlatoonOf, IsRoaming, FollowedBy, GetFollowers, HasChain, GetGarrison) answer from it. */
+	void NetFillOrders(const AVLKing* Unit, FVLNetUnitOrders& Out) const;
 	/** UVLBattle::Damage: a unit was struck (a roaming Spy runs home). */
 	void OnStruck(AVLKing* Victim, AActor* By);
 	/**
@@ -428,6 +440,19 @@ private:
 	/** ... the joining game: what it last told the host (NetTickGuard). */
 	TArray<TWeakObjectPtr<AVLKing>> GuardSent;
 	float GuardClock = 0.f;
+	struct FRemotePlatoon
+	{
+		TArray<TWeakObjectPtr<AVLKing>> Members;
+		TWeakObjectPtr<AVLKing> Leader;
+		EVLStance Stance = EVLStance::Aggressive;
+	};
+	FRemotePlatoon RemotePlatoons[MaxPlatoons];
+	int32 RemoteRally = INDEX_NONE;
+	/** ... the joining game: the platoons as last told to the host. */
+	TArray<struct FVLNetPlatoon> PlatoonsSent;
+	int32 RallySent = -2;
+	/** ... the joining game: its own player's living units (the readers of AVLKing::NetOrders go through them). */
+	TArray<AVLKing*> NetOwnUnits() const;
 	/** Has it nothing it was told to do (no order, post, route, follow, tower, Builder's work, chain, fight)? */
 	bool IsFreeToFollow(const AVLKing* M) const;
 	/** The player's King David, alive, in platoon Index? */

@@ -126,6 +126,8 @@ public:
 	void ClearTasks() { Tasks.Reset(); }
 	bool HasTasks() const { return Tasks.Num() > 0; }
 	const TArray<FTask>& GetTasks() const { return Tasks; }
+	/** Multiplayer, the joining game: a copy of the host's (AVLKing::NetOrders), shown, never worked. */
+	void NetMirror(AActor* InJob, const TArray<FTask>& InTasks, bool bAtWork);
 
 private:
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)

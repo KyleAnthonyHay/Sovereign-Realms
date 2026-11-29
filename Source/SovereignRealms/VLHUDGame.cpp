@@ -196,7 +196,7 @@ namespace
 		if (UVLBuilderWork::IsBuilder(Un))
 		{
 			const UVLBuilderWork* W = UVLBuilderWork::For(Un, false);
-			FString S = Un->IsOnOrder() ? TEXT("Walking") : TEXT("Idle");
+			FString S = Un->IsOnOrderShown() ? TEXT("Walking") : TEXT("Idle");
 			if (const AActor* Job = W ? W->GetJob() : nullptr)
 			{
 				const FVLBuildingState* St = Battle ? Battle->FindBuilding(Job) : nullptr;
@@ -231,7 +231,7 @@ namespace
 		{
 			return TEXT("On a watch tower");
 		}
-		return Un->IsOnOrder() ? TEXT("Walking") : TEXT("Idle");
+		return Un->IsOnOrderShown() ? TEXT("Walking") : TEXT("Idle");
 	}
 }
 
