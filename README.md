@@ -134,9 +134,10 @@ Four levels, chosen on the New Game screen (or M while the Esc menu is open: the
 - `L_StonebridgeVale`: **Stonebridge Vale**, the fifth battle map, a river valley 512 m square between snowy
   mountains: two streams in gorges that meet and fall into the sea, one stone bridge over each, the middle between
   them with two neutral mines and the ruins, a castle town with a walled harbour for each side (see *Stonebridge Vale*).
-- `L_SunderedIsles`: **Sundered Isles**, the naval battle map: two cliff isles (plateau, snowy peak, a road down to a
-  harbour) with a round beach island between them (two neutral mines, a stone circle); no way between the three lands
-  but by troop ship, and the enemy commander crosses by ship too (see *Sundered Isles*).
+- `L_SunderedIsles`: **Sundered Isles**, the naval battle map: two cliff isles that curve round a central sea (plateau,
+  snowy peak, two farms, a torch-lit road down the terraces to a harbour, a waterfall) with a round beach island between
+  them (two neutral mines, a stone circle); no way between the three lands but by troop ship, and the enemy commander
+  crosses by ship too (see *Sundered Isles*).
 - `L_Highlands`: the second battle map, 540 m square: a bluff to build on behind each castle, the river's gorge, and
   the Crown, a mesa in the middle with two neutral gold mines (see *The highlands*). `L_Realm` is the first.
 - `L_Flatlands`: every building side by side on flat grass along one road, at its village size, each with its name in
@@ -1150,27 +1151,49 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
 `Tools/sunderedisles_shots.py` (the pictures; `landing`: the troop ship check). In the map table as `sunderedisles`
 (`VLMaps.cpp`; `vl.Map sunderedisles`).
 
-- **The map** is mirror-symmetric about its north-south axis (every noise of the ground is read at -|x|): the player's
-  isle in the west, the enemy's in the east, each 150 m wide and 380 m long with sea cliffs all round.
-  - *The plateau* (the northern half, 20 m over the sea, 23,900 m² of level top): the castle, the home gold mine in the
-    foot of the **snowy peak** in the outer north corner (44 m over the plan's zero, snow from 19 m over the plateau),
-    a watch tower on the rim over the channel and one over the road's head, two plots of wheat (scenery: instances of
-    the level's forest). No farm, no barracks (the battle maps' rule).
-  - *The road*: south of the plateau the land falls away as a wooded hillside, and one road 12 m wide winds down it in
-    three legs (1 in 10 to 1 in 13) with two level hairpins, tall lantern posts along both edges, to the harbour: 340 m
-    from the castle's door to the quay. It is smooth as Realm v3's ramps are (`SM_SunderedIslesRamps`, a sheet on the
-    true slope over the voxels' shelves). The hidden walls stand along both its sides; the hillside is behind them.
+- **Reshaped 2026-11-29** (the owner's call: "much closer to the concept"; before, the isles were two mirrored
+  rectangles with open plateaus, a brook's small fall and scenery wheat). **Fair, not mirrored**: what the game is
+  played on is the same for both sides, (x, y) of the player's being (-x, y) of the enemy's (the castles, mines, towers
+  and farms, the plateaus' south rims, the roads, the harbours, the streams, the island); the two coasts are each drawn
+  on their own, and the peaks, cliffs, terraces' edges, forest, rocks and islets and every noise of the ground are not
+  mirrored. `--check` measures it: castle door to quay 320.6 m / 321.0 m, to the home mine 49.0 / 48.7 m; the
+  plateaus' tops 21,400 / 20,750 m² (3 % apart).
+- **The isles**: the player's in the west, the enemy's in the east, each some 195 m wide and 395 m long, curving round
+  the central sea like two brackets: a headland in the north-east that reaches toward the middle, a bay facing the
+  island (the channel is 60 to 70 m there), a lobe in the south-east beside the harbour. Jagged sea cliffs all round
+  (coves, buttresses, narrow inlets; steeper in some stretches than in others).
+  - *The plateau* (the northern part, 20 m over the sea): the castle, the home gold mine in the foot of the **snowy
+    peak** in the outer north corner (54 m over the plan's zero, snow from 17 m over the plateau; each peak has
+    shoulders of its own), a watch tower on the north-east headland over the strait and one over the road's head and
+    the bay, and **two farms** (the game's own farmsteads, `SM_Farmstead_A` and `_B`, tagged as every building of a
+    side: real farms from the first minute, with their hands in the wheat; they feed and house the side and do not
+    count against the farms it may raise). Cobbled lanes join them all; groves by the rims and inland, none round the
+    castle and the plaza where a base's first buildings go. No barracks (the battle maps' rule). **Nothing on this map
+    looks like a building and is not one**: no cottages, no scenery fields (the owner's call, 2026-11-29); what stands
+    on the quays (warehouse, crane, harbour tower) is the harbour's own, as on Realm v3.
+  - *The terraces and the road*: south of the plateau the land steps down in wooded terraces parted by rock: every
+    place takes the height of the nearest piece of the road (`terraces` in the plan), so each leg runs along a
+    terrace of its own and a cliff stands between two legs, growing from nothing at the hairpin to 12 m. One road 12 m
+    wide winds down in three legs (1 in 12 to 1 in 16) with two level hairpins to the harbour: tall lantern posts 9 m
+    apart turn about on both edges, a banner of the side's cloth at its head, at each hairpin and at its foot, a rail
+    fence on the edge that looks down the hill, and the forest kept 5 m back so it all shows from above. It is smooth
+    as Realm v3's ramps are (`SM_SunderedIslesRamps`). The hidden walls stand along both its sides.
   - *The harbour* on the south shore: a stone quay 52 x 14 m, the warehouse, the crane, the harbour tower, the pier and
-    the side's troop ship across its head (tagged `TroopShip:<team>`, as on Realm v3).
-  - *The brook*: a bed half a block deep across the hillside to the east cliff and a fall of some 12 m into the channel
-    (`SM_SunderedIslesFalls`: water voxels in the bed and over the cliff's steps; no collision).
+    the side's troop ship across its head (tagged `TroopShip:<team>`, as on Realm v3). It is each isle's only landing.
+  - *The waterfall*: on the bluff east of the harbour (12.5 m over the sea) a stream runs 60 m from a spring's pool to
+    the cliff's edge and falls from a lip straight into the harbour's bay, a curtain 5 m wide and 12 m tall
+    (`SM_SunderedIslesFalls`: water voxels in the bed and from the lip down; no collision).
+- **The sea** is this map's own blue: `MI_Vox_water_SunderedIsles`, made by the level's builder from `MI_Vox_water`
+  (`SEA_LOOK` in `Tools/ue/build_sunderedisles.py`: darker, bluer deep water and a band of turquoise shallows 4 m wide
+  instead of 7 m). Only this level's sea sheet uses it; every other map keeps `MI_Vox_water`.
 - **The island** in the middle: an oval 144 x 124 m (13,500 m²), level and only 2.5 m over the sea, so the shore
   system (`UVLShore`) lays the beach all round it and steps the land down to it: nothing is made for the beach here,
   and no hidden wall stands round the island (the sea is its edge). The **stone circle** (eleven standing stones round
   old paving, the great arch at its north) in its middle, a **neutral gold mine in a crag** either side of it with two
   purple banners each (`MI_Vox_cloth_Neutral`, made by the level's builder from the enemy's cloth). All of it is
   ground to walk and build on.
-- **Islets**: ten rocks of 4.5 to 7 m across in the sea, clear of the ships' ways.
+- **Islets**: fourteen rocks of 3 to 9.5 m (half size) in the sea, trees on the bigger ones, clear of the ships' ways
+  (harbour to harbour along the south, each harbour to its side of the island).
 - **By ship**: each side's ship lies at its pier. It docks at either harbour's quay and anywhere along the island's
   beach (a right click on the shore, or the dock button), and lands its troops there.
 - **Three lands, one path grid** (`UVLGrid::IsMajor`, `HasSeveralLands`, `SameLand`). The grid took the biggest piece
@@ -1194,8 +1217,8 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   The Builder claims the island's free mines one after the other and stays to mend them, and claims one again that
   fell; its guards keep with it. Its land logic (building, patrols, guards, defending) keeps to its own isle.
   `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** guard its ship at sea.
-- **The ground**: 222 tiles, 2.38 M faces at LOD 0 (0.94 / 0.81 M at LODs 1 and 2); 1,532 trees, 1,452 of them the
-  hillsides' wood. 27,450 m² of each isle and all of the island can be walked on.
+- **The ground**: 232 tiles, 3.06 M faces at LOD 0 (1.19 / 1.04 M at LODs 1 and 2); 1,727 trees, 1,618 of them the
+  terraces' wood. 24,200 m² of the player's isle, 23,600 m² of the enemy's and all of the island can be walked on.
 
 ## The battle: teams, combat, economy, the enemy, the menus
 
@@ -2000,6 +2023,15 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   there). The level's own mesh has no collision (the builders), and is hidden when play begins.
 - **The interface**: a plate over the player's ship says how many are aboard ("24 / 24 + 1": the heroes after the
   plus); selected, its panel takes the selection panel's place.
+- **Selecting it** (the owner, 2026-11-29: "not selectable in some maps"): a click anywhere on its hull or sail, also
+  with troops on its deck (`AVLKing::PickAt`: a unit wins only if it stands nearer the camera than the hull; those
+  aboard and those on the quay behind it do not), and a selection box round it that takes none of his troops (or a
+  click that slipped into a small box: `AVLTroopShip::InBox`). A foe's ship in the fog of war cannot be clicked. Over
+  a sea with no ground under it (Sundered Isles, Twinhold Isle, Stonebridge Vale) the overview's focus rides the
+  water (`UVLCameraGround::SurfaceAt`); it kept the last land's height before, and close in, the ship lay under the
+  bottom of the view. The check on every map of the table: `Tools/.venv/Scripts/python Tools/ship_maps_probe.py
+  [map ...] [--mp]` (click near and far, box, board by a right click, click with troops aboard, sail, dock);
+  `vl.Ship probe`: what the camera and the pointer find at the ship's middle.
 - Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
   patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
   26 and the king where the player's ship lies with the player's own clicks, sails round the island, comes alongside

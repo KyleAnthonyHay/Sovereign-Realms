@@ -781,7 +781,7 @@ namespace
 			if (AVLKing* King = FindKing(World); King && ViewPoint(World, Args, 0, A) && ViewPoint(World, Args, 2, B))
 			{
 				King->BoxSelect(A, B, Args.Num() > 4);
-				UE_LOG(LogSovereignRealms, Log, TEXT("box: %d unit(s) selected"), UVLCommand::Get(World)->NumSelected());
+				UE_LOG(LogSovereignRealms, Log, TEXT("box: %d unit(s) selected, %s"), UVLCommand::Get(World)->NumSelected(), King->GetSelected() ? *King->GetSelectedName() : TEXT("nothing"));
 			}
 		}));
 
