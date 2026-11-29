@@ -364,6 +364,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> IconAtlas;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> TitleArt;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> PortraitAtlas;
+	/** Each map's sky-view picture (VLMaps::ThumbObjectPath; null: none taken yet), by map index. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> MapThumbs;
 	/** Each unit's health as last seen and when it last changed (its bar shows for a while after a hit or a heal). */
 	struct FBarSeen { float Health = -1.f; double ChangedAt = -100.0; };
 	TMap<TWeakObjectPtr<AVLKing>, FBarSeen> BarSeen;

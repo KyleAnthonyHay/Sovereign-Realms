@@ -2,6 +2,7 @@
 
 #include "VLHUD.h"
 #include "VLMaps.h"
+#include "Misc/PackageName.h"
 #include "VLNet.h"
 #include "VLOnline.h"
 #include "VLLoadingScreen.h"
@@ -68,6 +69,19 @@ void AVLHUD::BeginPlay()
 	PortraitAtlas = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Voxel/UI/T_UI_Portraits.T_UI_Portraits"));
 	UE_LOG(LogSovereignRealms, Log, TEXT("hud: icons %s, title %s, portraits %s"), IconAtlas ? TEXT("loaded") : TEXT("MISSING"), TitleArt ? TEXT("loaded") : TEXT("MISSING"),
 		PortraitAtlas ? TEXT("loaded") : TEXT("MISSING"));
+	// the maps' pictures for New Game (Tools/windows/map_thumbnails.ps1); a map without one shows its card without it
+	MapThumbs.SetNum(VLMaps::Num());
+	FString NoThumb;
+	for (int32 i = 0; i < VLMaps::Num(); ++i)
+	{
+		const FString Path = VLMaps::ThumbObjectPath(i);
+		MapThumbs[i] = FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Path)) ? LoadObject<UTexture2D>(nullptr, *Path) : nullptr;
+		NoThumb += MapThumbs[i] ? FString() : FString::Printf(TEXT(" %s"), VLMaps::Get(i).Key);
+	}
+	if (!NoThumb.IsEmpty())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("hud: maps without a picture:%s (Tools/windows/map_thumbnails.ps1)"), *NoThumb);
+	}
 	int32 OldMaster = -1;
 	if (GConfig)
 	{
@@ -962,6 +976,11 @@ void AVLHUD::Portrait(EVLPortrait Which, float X, float Y, float Size, const FLi
 	}
 	// one row of square cells
 	const float Cells = FMath::Max(1.f, FMath::RoundToFloat(float(PortraitAtlas->GetSizeX()) / PortraitAtlas->GetSizeY()));
+	if (float(int32(Which)) >= Cells && Which == EVLPortrait::Catapult)
+	{
+		Icon(EVLIcon::PortraitCatapult, X, Y, Size, Tint, bEnemy);      // (an atlas made before its cell: the pixel catapult)
+		return;
+	}
 	if (float(int32(Which)) >= Cells)
 	{
 		Which = Which == EVLPortrait::Jonathan ? EVLPortrait::Archer : EVLPortrait::Swordsman;      // (an atlas made before his cell)
@@ -976,11 +995,6 @@ void AVLHUD::Meter(float X, float Y, float W, float H, float Frac, const FLinear
 	const float B = FMath::Max(1.f, U(1.f));
 	const float FW = FMath::RoundToFloat(W * FMath::Clamp(Frac, 0.f, 1.f));
 	Fill(X - B, Y - B, W + 2.f * B, H + 2.f * B, A(Bronze, FillColor.A));
-	if (float(int32(Which)) >= Cells && Which == EVLPortrait::Catapult)
-	{
-		Icon(EVLIcon::PortraitCatapult, X, Y, Size, Tint, bEnemy);      // (an atlas made before its cell: the pixel catapult)
-		return;
-	}
 	Fill(X, Y, W, H, A(FLinearColor(0.012f, 0.016f, 0.028f, 1.f), FillColor.A));
 	Fill(X, Y, FW, H, FillColor);
 	Fill(X, Y, FW, FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.22f * FillColor.A));
@@ -1756,6 +1770,7 @@ void AVLHUD::DrawRangeCircles()
 	};
 	auto Reach = [](AVLKing* U) -> float
 	{
+		if (U->IsSiege()) { return VLRules::CatapultRange; }        // (a catapult: how far it throws)
 		if (!U->IsRanged()) { return 0.f; }
 		const UVLArcherCombat* Bow = UVLArcherCombat::For(U, false);
 		const UVLArcherCombat* Def = GetDefault<UVLArcherCombat>();
@@ -1770,7 +1785,6 @@ void AVLHUD::DrawRangeCircles()
 		const float FogR = UVLFog::Get(this) ? UVLFog::Get(this)->ViewRadius(Un) : 0.f;
 		SightDiscs.Add({ FVector2D(Un->GetActorLocation()), FogR > 0.f ? FogR : Sight(Un) });
 		if (Reach(Un) > 0.f) { ReachDiscs.Add({ FVector2D(Un->GetActorLocation()), Reach(Un) }); }
-		if (U->IsSiege()) { return VLRules::CatapultRange; }        // (a catapult: how far it throws)
 	}
 	auto Covered = [](const TArray<FDisc>& Discs, const FVector2D& P, const FVector2D& Own)
 	{
@@ -1806,10 +1820,13 @@ void AVLHUD::DrawRangeCircles()
 			C.ReachRadius = R;
 			if (UVLFog* Fog = UVLFog::Get(this); !Fog || !Fog->Outline(Un, C.Sight)) { MakeRing(P, Sight(Un), Un->GetFeet().Z, C.Sight); }    // (the fog of war on: what it sees)
 			if (R > 0.f) { MakeRing(P, R, Un->GetFeet().Z, C.Reach); } else { C.Reach.Reset(); }
+			if (Un->IsSiege()) { MakeRing(P, VLRules::CatapultMinRange, Un->GetFeet().Z, C.Least); } else { C.Least.Reset(); }
 		}
 		const bool bEnemy = Un->Team == UVLBattle::Foe();
 		Draw(C.Sight, P, SightDiscs, bEnemy ? FLinearColor(1.f, 0.4f, 0.35f, 0.45f) : SightCircle, true);
 		if (C.Reach.Num() > 0) { Draw(C.Reach, P, ReachDiscs, RangeCircle, false); }
+		// (a catapult: nothing nearer than this dashed ring can be thrown at)
+		if (C.Least.Num() > 0) { Draw(C.Least, P, TArray<FDisc>(), FLinearColor(RangeCircle.R, RangeCircle.G, RangeCircle.B, RangeCircle.A * 0.75f), true); }
 	}
 }
 
@@ -1820,13 +1837,10 @@ void AVLHUD::DrawRouteLines()
 	LineStats = FLineStats();
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLCommand* Command = UVLCommand::Get(this);
-			if (Un->IsSiege()) { MakeRing(P, VLRules::CatapultMinRange, Un->GetFeet().Z, C.Least); } else { C.Least.Reset(); }
 	if (!Battle || !Command || !King)
 	{
 		return;
 	}
-		// (a catapult: nothing nearer than this dashed ring can be thrown at)
-		if (C.Least.Num() > 0) { Draw(C.Least, P, TArray<FDisc>(), FLinearColor(RangeCircle.R, RangeCircle.G, RangeCircle.B, RangeCircle.A * 0.75f), true); }
 	const bool bPlan = King->IsCommandMode();
 	if (King->IsHeroMode() && !bPlan)
 	{

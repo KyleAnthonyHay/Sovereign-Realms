@@ -2,6 +2,8 @@
 #include "SovereignRealms.h"
 #include "VLGrid.h"
 #include "VLKing.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -41,7 +43,7 @@ namespace
 		//  Key           Path                        Name                Note                                                              AIData       Kind                 MenuOrder
 		{ TEXT("realmv2"),   TEXT("/Game/Maps/L_RealmV2"),   TEXT("Stormcrag"),       TEXT("The great battle: a mountain, two rivers, five mines, the ruins."),       TEXT("realmv2"),  EVLMapKind::Battle,  20 },
 		{ TEXT("realm"),     TEXT("/Game/Maps/L_Realm"),     TEXT("Kingsford"),       TEXT("The battle: two kingdoms with a river and a bridge between."),        TEXT("realm"),    EVLMapKind::Battle,  10 },
-		{ TEXT("flatlands"), TEXT("/Game/Maps/L_Flatlands"), TEXT("Proving Grounds"), TEXT("Sandbox: every building side by side."),                              nullptr,          EVLMapKind::Sandbox, 900 },
+		{ TEXT("flatlands"), TEXT("/Game/Maps/L_Flatlands"), TEXT("Proving Grounds"), TEXT("Every building side by side, to look at and try out."),              nullptr,          EVLMapKind::Sandbox, 900 },
 		{ TEXT("highlands"), TEXT("/Game/Maps/L_Highlands"), TEXT("Crownfall"),       TEXT("The bigger battle: bluffs, a gorge, the Crown."),                     TEXT("highland"), EVLMapKind::Battle,  40 },
 		{ TEXT("test"),      TEXT("/Game/Maps/L_RealmV2"),   TEXT("Test World"),      TEXT("Balance test: both sides start maxed out, on Stormcrag."),           TEXT("realmv2"),  EVLMapKind::Test,    990 },
 		{ TEXT("realmv3"),   TEXT("/Game/Maps/L_RealmV3"),   TEXT("Twinhold Isle"),   TEXT("The tight island: two plateaus, one pass, the basin's two mines."),  TEXT("realmv3"),  EVLMapKind::Battle,  30 },
@@ -100,9 +102,18 @@ namespace
 			const float Eye = Half / TanShort;
 			// (+X east; north is -Y, so the view looks down with its top towards -Y: yaw -90)
 			King->SetFreeCamera(FVector(C.X, C.Y, Eye), FRotator(-89.9f, -90.f, 0.f), FOV);
-			if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0); PC && PC->GetHUD())
+			if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0))
 			{
-				PC->GetHUD()->bShowHUD = false;
+				// (the camera's own aspect is the window's: else, the view keeping its vertical angle, FOV would be the
+				// width of a 16:9 view, not of this one)
+				if (const ACameraActor* Cam = Cast<ACameraActor>(PC->GetViewTarget()); Cam && Cam->GetCameraComponent())
+				{
+					Cam->GetCameraComponent()->SetAspectRatio(Aspect);
+				}
+				if (PC->GetHUD())
+				{
+					PC->GetHUD()->bShowHUD = false;
+				}
 			}
 			if (IConsoleVariable* Fog = IConsoleManager::Get().FindConsoleVariable(TEXT("vl.Fog")))
 			{

@@ -647,9 +647,15 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 
 void AVLHUD::DrawNewGamePanel(float CentreX)
 {
-	// the maps side by side above the difficulties
-	const FFit Fit(*this, FitScale(1390.f, 92.f + 104.f + 16.f + 3.f * 86.f + 98.f));
-	const float W = U(1390.f), RowH = U(76.f), MapH = U(104.f);     // (1390: six maps side by side at the width four had in 960)
+	// the maps above the difficulties: a card each, its sky-view picture on the left, its name and note beside it; up to
+	// four to a row (three rows of two at most, then four)
+	const TArray<int32> Order = VLMaps::InMenuOrder();
+	const int32 Cols = Order.Num() <= 4 ? FMath::Max(Order.Num(), 1) : FMath::Min(FMath::DivideAndRoundUp(Order.Num(), 2), 4);
+	const int32 Rows = FMath::DivideAndRoundUp(Order.Num(), Cols);
+	const float CardH = 140.f, CardGap = 12.f;
+	const float MapsH = Rows * CardH + (Rows - 1) * CardGap;
+	const FFit Fit(*this, FitScale(1390.f, 92.f + MapsH + 16.f + 3.f * 86.f + 98.f));
+	const float W = U(1390.f), RowH = U(76.f), MapH = U(MapsH);
 	const float H = U(92.f) + MapH + U(16.f) + 3.f * (RowH + U(10.f)) + U(98.f);
 	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
@@ -657,38 +663,52 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 	Rule(X + U(40.f), Y + U(66.f), W - U(80.f));
 	float RY = Y + U(88.f);
 	{
-		const TArray<int32> Order = VLMaps::InMenuOrder();
-		const float Gap = U(12.f), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Order.Num() - 1)) / Order.Num());
+		const float Gap = U(CardGap), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(CardH);
 		for (int32 k = 0; k < Order.Num(); ++k)
 		{
 			const int32 i = Order[k];
-			const float MX = X + U(40.f) + k * (MW + Gap);
-			const FBox2D Box(FVector2D(MX, RY), FVector2D(MX + MW, RY + MapH));
+			const float MX = X + U(40.f) + (k % Cols) * (MW + Gap), MY = RY + (k / Cols) * (MH + Gap);
+			const FBox2D Box(FVector2D(MX, MY), FVector2D(MX + MW, MY + MH));
 			const FBtn B = Button(Box, VLId::MapCard + i);
 			const bool bChosen = PickMap == i;
 			ButtonFrame(Box, B, true, bChosen);
-			const float Pad = U(14.f);
-			Text(MapName(i), Box.Min.X + Pad, Box.Min.Y + U(11.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
-			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(34.f), Box.Min.Y + U(9.f), U(24.f)); }
-			// the note, wrapped to the button: up to three lines
+			// the picture: a square inside the card's left end (dimmed a little unless chosen or hovered)
+			float TX = Box.Min.X + U(14.f);
+			if (UTexture2D* Thumb = MapThumbs.IsValidIndex(i) ? MapThumbs[i].Get() : nullptr)
+			{
+				const float In = U(7.f), Side = MH - 2.f * In;
+				Fill(Box.Min.X + In - 1.f, Box.Min.Y + In - 1.f, Side + 2.f, Side + 2.f, bChosen ? GoldBright : FLinearColor(0.f, 0.f, 0.f, 0.6f));
+				const float Lit = (bChosen || B.bHover) ? 1.f : 0.82f;
+				DrawTexture(Thumb, Box.Min.X + In, Box.Min.Y + In, Side, Side, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lit, Lit, Lit, 1.f), BLEND_Opaque);
+				TX = Box.Min.X + In + Side + U(14.f);
+			}
+			const float TW = Box.Max.X - U(12.f) - TX;
+			Text(MapName(i), TX, Box.Min.Y + U(13.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
+			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(34.f), Box.Max.Y - U(34.f), U(24.f)); }
+			float LY = Box.Min.Y + U(41.f);
+			if (VLMaps::Get(i).Kind != EVLMapKind::Battle)
+			{
+				Text(VLMaps::Get(i).Kind == EVLMapKind::Test ? TEXT("TEST") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
+				LY += U(20.f);
+			}
+			// the note, wrapped to the card: up to three lines
 			TArray<FString> Words;
 			FString(VLMaps::Get(i).Note).ParseIntoArray(Words, TEXT(" "));
 			FString Line;
-			float LY = Box.Min.Y + U(39.f);
 			int32 LinesLeft = 3;
 			for (int32 w = 0; w < Words.Num() && LinesLeft > 0; ++w)
 			{
 				const FString Longer = Line.IsEmpty() ? Words[w] : Line + TEXT(" ") + Words[w];
-				if (!Line.IsEmpty() && TextSize(Longer, U(13.f)).X > MW - 2.f * Pad)
+				if (!Line.IsEmpty() && TextSize(Longer, U(14.f)).X > TW)
 				{
-					Text(Line, Box.Min.X + Pad, LY, U(13.f), Dim);
+					Text(Line, TX, LY, U(14.f), Dim);
 					LY += U(18.f);
 					--LinesLeft;
 					Line = Words[w];
 				}
 				else { Line = Longer; }
 			}
-			if (LinesLeft > 0) { Text(Line, Box.Min.X + Pad, LY, U(13.f), Dim); }
+			if (LinesLeft > 0) { Text(Line, TX, LY, U(14.f), Dim); }
 			if (B.bClicked) { Click(); PickMap = i; }
 		}
 		RY += MapH + U(16.f);
