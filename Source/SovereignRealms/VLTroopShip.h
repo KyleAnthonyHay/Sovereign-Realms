@@ -200,8 +200,12 @@ public:
 	static constexpr float DockRange = 3000.f;
 
 	// ---- the player's pointer
-	/** The ship the ray meets within MaxDist (its hull or its sail), or null. */
-	static AVLTroopShip* Pick(const UWorld* World, const FVector& Origin, const FVector& Dir, float MaxDist);
+	/** The ship the ray meets within MaxDist (its hull or its sail), or null; OutDist: how far along the ray it enters
+	 *  it. Not a sunk one, nor a foe's the fog of war hides. */
+	static AVLTroopShip* Pick(const UWorld* World, const FVector& Origin, const FVector& Dir, float MaxDist, float* OutDist = nullptr);
+	/** The player's own ship (InTeam's, afloat) inside a selection box of the view, or null: its middle in the box, or the
+	 *  hull under the box's middle (AVLKing::BoxSelect, when the box takes no units). */
+	static AVLTroopShip* InBox(const APlayerController* PC, int32 InTeam, const FVector2D& Lo, const FVector2D& Hi);
 	/** The player's ship that is the selection (no units selected), or null. */
 	static AVLTroopShip* Selected(const UObject* WorldContext);
 	/** A right click in the world with a ship of his side selected and no units: it sails to the water under the

@@ -1433,7 +1433,14 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 			}
 		}
 	}
-	if (Best)
+	// a troop ship (it has no collision: the pointer's ray against its hull and its sail), nearer than what the ray meets
+	float ShipDist = 0.f;
+	AVLTroopShip* Ship = bRay ? AVLTroopShip::Pick(GetWorld(), Origin, Dir, bHit ? Hit.Distance : Reach, &ShipDist) : nullptr;
+	// a unit only if it stands nearer the camera than where the ray enters the hull: the troops aboard (on its deck,
+	// inside the hull's box) and those behind it on the quay are not what a click on the ship is for. (Units won
+	// always: a ship with troops aboard could not be clicked on its deck, and a right click on it to board went to a
+	// unit standing behind it.)
+	if (Best && !(Ship && FMath::Square(ShipDist) < BestDist))
 	{
 		// one of a tower's own archers of this side (never selected or ordered): its tower is what was clicked
 		if (Best->bTowerGuard && Best->Team == Team && Best->GarrisonIn.IsValid())
@@ -1442,8 +1449,7 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		}
 		return Best;
 	}
-	// a troop ship (it has no collision: the pointer's ray against its hull and its sail), nearer than what the ray meets
-	if (AVLTroopShip* Ship = bRay ? AVLTroopShip::Pick(GetWorld(), Origin, Dir, bHit ? Hit.Distance : Reach) : nullptr)
+	if (Ship)
 	{
 		return Ship;
 	}
@@ -2536,6 +2542,17 @@ void AVLKing::BoxSelect(const FVector2D& A, const FVector2D& B, bool bShift)
 				InBox.Add(*It);
 				break;
 			}
+		}
+	}
+	if (InBox.Num() == 0 && (!bShift || Command->NumSelected() == 0))
+	{
+		// none of his troops in it: his troop ship, if it is (a box drawn round it, or a click on it that slipped a few
+		// pixels and became a box). It is the selection alone, as a click on it makes it.
+		if (AVLTroopShip* Ship = AVLTroopShip::InBox(PC, Team, Lo, Hi))
+		{
+			Command->ClearSelection();
+			Selected = Ship;
+			return;
 		}
 	}
 	if (InBox.Num() > 0 || !bShift)             // (an empty box lets everything go)

@@ -3,7 +3,9 @@
 
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLCameraGround.h"
 #include "VLCommand.h"
+#include "VLFog.h"
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLKing.h"
@@ -1400,7 +1402,7 @@ void AVLTroopShip::NetTickCopy(float Dt)
 
 // ------------------------------------------------------------------------------------------------ the pointer
 
-AVLTroopShip* AVLTroopShip::Pick(const UWorld* World, const FVector& Origin, const FVector& Dir, float MaxDist)
+AVLTroopShip* AVLTroopShip::Pick(const UWorld* World, const FVector& Origin, const FVector& Dir, float MaxDist, float* OutDist)
 {
 	const UVLFleet* Fleet = World ? World->GetSubsystem<UVLFleet>() : nullptr;
 	AVLTroopShip* Best = nullptr;
@@ -1414,9 +1416,9 @@ AVLTroopShip* AVLTroopShip::Pick(const UWorld* World, const FVector& Origin, con
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		AVLTroopShip* Ship = S.Get();
-		if (!Ship)
+		if (!Ship || Ship->IsSunk() || Ship->IsHidden() || (Ship->Team != UVLBattle::Mine() && UVLFog::HidesActor(Ship)))
 		{
-			continue;
+			continue;           // (a foe's in the fog of war is no more to be clicked than its troops there)
 		}
 		const FTransform Xf = Ship->GetActorTransform();
 		const FVector O = Xf.InverseTransformPosition(Origin);
@@ -1444,6 +1446,48 @@ AVLTroopShip* AVLTroopShip::Pick(const UWorld* World, const FVector& Origin, con
 			if (!bMiss && T0 < MaxDist)
 			{
 				MaxDist = T0;
+				Best = Ship;
+			}
+		}
+	}
+	if (Best && OutDist)
+	{
+		*OutDist = MaxDist;
+	}
+	return Best;
+}
+
+AVLTroopShip* AVLTroopShip::InBox(const APlayerController* PC, int32 InTeam, const FVector2D& Lo, const FVector2D& Hi)
+{
+	const UVLFleet* Fleet = PC ? UVLFleet::Get(PC) : nullptr;
+	if (!Fleet)
+	{
+		return nullptr;
+	}
+	// the hull under the box's middle (a click that slipped a few pixels and became a box)
+	FVector Origin, Dir;
+	if (PC->DeprojectScreenPositionToWorld((Lo.X + Hi.X) * 0.5f, (Lo.Y + Hi.Y) * 0.5f, Origin, Dir))
+	{
+		if (AVLTroopShip* Ship = Pick(PC->GetWorld(), Origin, Dir, 1000000.f); Ship && Ship->Team == InTeam && Ship->IsAfloat())
+		{
+			return Ship;
+		}
+	}
+	// else the one whose middle (its deck) is in the box, the nearest the box's middle
+	AVLTroopShip* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		AVLTroopShip* Ship = S.Get();
+		FVector2D P;
+		if (Ship && Ship->Team == InTeam && Ship->IsAfloat() && !Ship->IsHidden()
+			&& PC->ProjectWorldLocationToScreen(Ship->GetActorLocation() + FVector(0.f, 0.f, Deck::RailZ), P)
+			&& P.X >= Lo.X && P.X <= Hi.X && P.Y >= Lo.Y && P.Y <= Hi.Y)
+		{
+			const float D = FVector2D::DistSquared(P, (Lo + Hi) * 0.5f);
+			if (D < BestD)
+			{
+				BestD = D;
 				Best = Ship;
 			}
 		}
@@ -2272,6 +2316,49 @@ namespace
 					}
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s team %d hull %.0f / %.0f%s"), *Ship->GetName(), Ship->GetTeam(), Ship->GetHealth(), AVLTroopShip::MaxHealth, Ship->IsAfloat() ? TEXT("") : TEXT(" (going down)"));
+			}
+			else if (Verb == TEXT("probe"))
+			{
+				// why a click might miss it (tests: Tools/ship_maps_probe.py): what the overview camera's focus takes as the
+				// ground at its middle, what a visibility ray straight down meets there, and what the pointer picks at
+				// its middle on the screen as the view is now
+				const FVector Mid = Ship->GetActorLocation();
+				if (UVLCameraGround* CamGround = UVLCameraGround::Get(World))
+				{
+					float Z = 0.f, Top = 0.f, Water = 0.f;
+					const bool bOk = CamGround->SurfaceAt(FVector2D(Mid), Z, &Top, &Water);
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship probe: camera ground at its middle %s: %.0f (terrain %.0f, water %.0f), the sea %.0f"), bOk ? TEXT("found") : TEXT("NOT found"), Z, Top, Water, Mid.Z);
+				}
+				TArray<FHitResult> Hits;
+				FCollisionQueryParams Params(TEXT("ShipProbe"), true);
+				World->LineTraceMultiByChannel(Hits, Mid + FVector(0.f, 0.f, 6000.f), Mid - FVector(0.f, 0.f, 3000.f), ECC_Visibility, Params);
+				FCollisionObjectQueryParams All(FCollisionObjectQueryParams::AllObjects);
+				TArray<FHitResult> Over;
+				World->LineTraceMultiByObjectType(Over, Mid + FVector(0.f, 0.f, 6000.f), Mid - FVector(0.f, 0.f, 3000.f), All, Params);
+				for (const TArray<FHitResult>* List : { &Hits, &Over })
+				{
+					for (const FHitResult& H : *List)
+					{
+						const AActor* A = H.GetActor();
+						FString Tags;
+						for (const FName& T : A ? A->Tags : TArray<FName>())
+						{
+							Tags += T.ToString() + TEXT(" ");
+						}
+						UE_LOG(LogSovereignRealms, Log, TEXT("ship probe: %s ray meets %s (%s, %s) at %.0f%s%s; tags %s"), List == &Hits ? TEXT("visibility") : TEXT("objects"), A ? *A->GetName() : TEXT("?"),
+							A ? *A->GetClass()->GetName() : TEXT("-"), H.GetComponent() ? *H.GetComponent()->GetName() : TEXT("-"), H.ImpactPoint.Z, H.bBlockingHit ? TEXT(" blocking") : TEXT(""),
+							A && A->IsHidden() ? TEXT(" hidden") : TEXT(""), *Tags);
+					}
+				}
+				APlayerController* PC = World->GetFirstPlayerController();
+				AVLKing* King = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+				FVector2D S;
+				if (King && PC->ProjectWorldLocationToScreen(Mid + FVector(0.f, 0.f, 300.f), S))
+				{
+					FVector Ground = FVector::ZeroVector;
+					const AActor* Got = King->PickAt(PC, S, &Ground);
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship probe: the pointer on its middle (%.0f %.0f px) picks %s, ground %s"), S.X, S.Y, Got ? *Got->GetName() : TEXT("nothing"), *Ground.ToCompactString());
+				}
 			}
 			else if (Verb == TEXT("pos"))
 			{
