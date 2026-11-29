@@ -39,7 +39,7 @@ struct FVLBuildingState;
 namespace VLNet
 {
 	/** Bumped whenever what the two games send each other changes: a game of another number is refused at the door. */
-	constexpr int32 Protocol = 1;
+	constexpr int32 Protocol = 2;       // 2: the joining player plays any unit; troop ships; the music shared
 	constexpr int32 DefaultPort = 7777;
 	/** "<project version>-mp<Protocol>": what a joining game shows the host (?VLVer=), and the host compares. */
 	FString Version();
@@ -165,6 +165,17 @@ enum class EVLNetBuildingAsk : uint8
 	Rotate,
 	RepairCorners,  // the castle's corners: paid for
 	BuyJonathan     // (no building: the kingdom's)
+};
+
+/** What the joining player asks of a troop ship of its own (AVLPlayerController::ServerShip, AVLTroopShip::NetAsk). */
+UENUM()
+enum class EVLNetShipAsk : uint8
+{
+	Board,          // Units, bFlag: at a run
+	Unload,
+	SailTo,         // Point, bFlag: one more point of its course
+	Patrol,         // Point, bFlag: one more point of its patrol
+	Dock
 };
 
 /** An arrow loosed on the host, for the joining game to draw (it flies and lands there by the same code, harmless). */

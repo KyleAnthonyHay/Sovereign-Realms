@@ -1054,13 +1054,7 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 	}
 	if (IsNetCopy())
 	{
-		// multiplayer, stage one: the joining player plays King David; the other units are commanded (the host can
-		// play any of its own, as in a single-player game)
-		if (UVLBattle* Battle = UVLBattle::Get(this))
-		{
-			Battle->PushAlert(TEXT("In a multiplayer match the joining player plays King David only (for now)"));
-			Battle->Play2D(TEXT("S_UIError"), 0.5f);
-		}
+		NetAskControlOf(Unit);      // multiplayer, the joining player: the host moves the possession (VLKingNet.cpp)
 		return;
 	}
 	if (Unit->IsDead() && Unit->IsTroop())
@@ -3970,10 +3964,10 @@ void AVLKing::OnRep_Dead()
 		{
 			Command->OnUnitDied(this);          // (out of this game's selection and its platoons)
 		}
-		if (Cast<APlayerController>(GetController()))
+		if (Cast<APlayerController>(GetController()) && !bTroop)
 		{
 			SetHeroMode(false);                 // the king fallen: the overview until he rises again
-		}
+		}                                       // (a troop played: the host hands the controls back to the king)
 	}
 	else
 	{

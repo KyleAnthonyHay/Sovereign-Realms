@@ -25,6 +25,10 @@ void AVLTroopShip::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AVLTroopShip, Health);
+	// (the ship itself in a multiplayer match: VLTroopShip.cpp, NetPush)
+	DOREPLIFETIME(AVLTroopShip, NetPose);
+	DOREPLIFETIME(AVLTroopShip, NetState);
+	DOREPLIFETIME(AVLTroopShip, NetSeats);
 }
 
 float AVLTroopShip::TakeHit(float Amount, int32 ByTeam)

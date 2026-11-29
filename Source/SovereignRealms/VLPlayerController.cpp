@@ -1,6 +1,8 @@
 #include "VLPlayerController.h"
 #include "SovereignRealms.h"
+#include "VLArcherCombat.h"
 #include "VLArrow.h"
+#include "VLTroopShip.h"
 #include "VLBattle.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
@@ -334,6 +336,62 @@ void AVLPlayerController::ServerOrderDone_Implementation(AVLKing* Unit, bool bAr
 	{
 		Own->NetFinishOrder(bArrived, bStopped);
 	}
+}
+
+void AVLPlayerController::ServerTakeControl_Implementation(AVLKing* Unit)
+{
+	// one of that player's own, alive, a unit that can be played (not a tower's guard, not scenery); the unit it
+	// plays now hands over, as in a single-player game
+	AVLKing* Played = Cast<AVLKing>(GetPawn());
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Played || !Unit || !IsValid(Unit) || Unit->Team != VLNet::TeamOf(this) || Unit->bAmbient || Unit->bTowerGuard || !Battle || !Battle->IsPlaying())
+	{
+		return;
+	}
+	if (Unit->IsTroop() && Unit->IsDead())
+	{
+		return;
+	}
+	Played->TakeControlOf(Unit);
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the joining player takes control of %s"), *Unit->GetDisplayName());
+}
+
+void AVLPlayerController::ServerBowInput_Implementation(AVLKing* Unit, uint8 Bits, uint8 Clicks, const FVector_NetQuantize10& Aim)
+{
+	if (AVLKing* Own = VLNetOwnUnit(this, Unit); Own && !Aim.ContainsNaN())
+	{
+		if (UVLArcherCombat* Bow = UVLArcherCombat::For(Own, false))
+		{
+			Bow->NetTakeInput(Bits, Clicks, Aim);
+		}
+	}
+}
+
+void AVLPlayerController::ServerGuard_Implementation(const TArray<AVLKing*>& Members)
+{
+	if (UVLCommand* Command = UVLCommand::Get(this); Command && Members.Num() <= 200)
+	{
+		Command->NetSetRemoteGuard(Members, VLNet::TeamOf(this));
+	}
+}
+
+void AVLPlayerController::ServerShip_Implementation(AVLTroopShip* Ship, uint8 Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag)
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Ship || !IsValid(Ship) || !Battle || !Battle->IsPlaying() || Ship->GetTeam() != VLNet::TeamOf(this) || Point.ContainsNaN() || Point.SizeSquared() > FMath::Square(4.e6))
+	{
+		return;
+	}
+	const int32 Team = VLNet::TeamOf(this);
+	TArray<AVLKing*> Own;
+	for (AVLKing* U : Units)
+	{
+		if (U && IsValid(U) && U->IsAlive() && U->Team == Team && !U->bTowerGuard && !U->bAmbient)
+		{
+			Own.AddUnique(U);
+		}
+	}
+	Ship->NetAsk(EVLNetShipAsk(Ask), Own, Point, bFlag);
 }
 
 void AVLPlayerController::ServerReady_Implementation()

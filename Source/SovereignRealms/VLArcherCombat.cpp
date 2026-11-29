@@ -7,6 +7,7 @@
 #include "VLGrid.h"
 #include "VLHUD.h"
 #include "VLKing.h"
+#include "VLPlayerController.h"
 #include "VLSwordsmanCombat.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -518,7 +519,9 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 	{
 		Unit->bRightMouseAims = true;   // the right button draws the bow: it does not turn the camera
 	}
-	if (TestLookTime > 0.f)
+	// (multiplayer: the joining player plays her; its buttons and aim come from its game, NetTakeInput)
+	const bool bRemote = Unit->IsRemotelyPlayed();
+	if (TestLookTime > 0.f && !bRemote)
 	{
 		// (vl.Bow look) the hero camera turned until the crosshair's ray passes through the point, as the mouse would
 		TestLookTime -= Dt;
@@ -531,13 +534,16 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 				FRotator::NormalizeAxis(Ctrl.Pitch) + FMath::FindDeltaAngleDegrees(Have.Pitch, Want.Pitch), Unit->Boom ? Unit->Boom->TargetArmLength : 1500.f);
 		}
 	}
-	const AVLHUD* HUD = Cast<AVLHUD>(PC->GetHUD());
-	const bool bMenu = HUD && HUD->bMenu;
-	const bool bCmd = Unit->IsCommandMode();       // (command mode: the right button orders, so no draw; the left click is still hers)
+	const AVLHUD* HUD = bRemote ? nullptr : Cast<AVLHUD>(PC->GetHUD());
+	const bool bMenu = bRemote ? (NetInBits & 2) != 0 : (HUD && HUD->bMenu);
+	const bool bCmd = bRemote ? (NetInBits & 4) != 0 : Unit->IsCommandMode();       // (command mode: the right button orders, so no draw; the left click is still hers)
 	// The right button (the right trigger): held, it draws; let go, she looses. The left button (the left shoulder)
 	// while it is held LOCKS the draw: she stays drawn with the right button let go, and the next right press looses.
 	// The left button on a locked draw lets the string down; with no draw at all it is a blow with the bow.
-	const bool bRight = bTestDraw || (!bSpy && !bMenu && !bCmd && (PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.4f));
+	const bool bRightKey = bRemote ? (NetInBits & 1) != 0 : (PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.4f);
+	const bool bRight = bTestDraw || (!bSpy && !bMenu && !bCmd && bRightKey);
+	const bool bLeftClick = bRemote ? (NetClicksPending > 0 && NetClicksPending-- > 0)
+		: ((PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !CommandModifier(PC) && !Unit->HeroClickTaken()) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder));
 	const bool bRightPressed = bRight && !bWasRight;
 	bWasRight = bRight;
 	if (bMenu || (bCmd && bLocked))
@@ -552,7 +558,7 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 			bLocked = false;
 			bLetDown = true;
 		}
-		else if ((PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !CommandModifier(PC) && !Unit->HeroClickTaken()) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder))
+		else if (bLeftClick)
 		{
 			if (!bSpy)
 			{
@@ -587,6 +593,11 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 		TestAimTime -= Dt;
 		Point = TestAim;
 		bFound = true;
+	}
+	else if (bRemote)
+	{
+		Point = NetInAim;
+		bFound = (NetInBits & 8) != 0;
 	}
 	else
 	{
@@ -960,9 +971,9 @@ void UVLArcherCombat::TickShot(AVLKing* Unit, float Dt)
 			const float WantYaw = Flat.Rotation().Yaw;
 			FRotator Now = Unit->GetActorRotation();
 			Now.Yaw = FMath::FixedTurn(Now.Yaw, WantYaw, TurnRate * Dt);
-			if (!Unit->IsNetCopy())
+			if (!Unit->IsNetCopy() || bHands)
 			{
-				Unit->SetActorRotation(Now);        // (a copy is turned by the host)
+				Unit->SetActorRotation(Now);        // (a copy is turned by the host; but the one this game's player plays, here)
 			}
 			bFacing = FMath::Abs(FMath::FindDeltaAngleDegrees(Now.Yaw, WantYaw)) <= FaceWithin;
 		}
@@ -1236,6 +1247,7 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	}
 	if (Unit->IsNetCopy())
 	{
+		NetSendHands(Unit, DeltaTime);  // (the one its player plays: the buttons go to the host)
 		NetMirror(Unit, DeltaTime);     // (the joining player's game: the host's shot, shown)
 		return;
 	}
@@ -1306,6 +1318,11 @@ void UVLArcherCombat::NetMirror(AVLKing* Unit, float Dt)
 		AimPoint = Unit->NetBowAim;
 		bHasAim = !AimPoint.IsZero();
 	}
+	if (bHands && bLocalAim)
+	{
+		AimPoint = LocalAim;        // (the one this game's player plays: where its own crosshair is, now)
+		bHasAim = true;
+	}
 	bBattle = bNetUp;
 	if (NetShotsSeen < 0)
 	{
@@ -1336,10 +1353,92 @@ void UVLArcherCombat::NetMirror(AVLKing* Unit, float Dt)
 		}
 	}
 	// at rest with the bow down: no tick until the host's word changes (AVLKing::OnRep_NetBow)
-	if (Phase == EPhase::Rest && !bWantDraw && !bNetUp && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn)
+	if (Phase == EPhase::Rest && !bWantDraw && !bNetUp && !bHands && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn)
 	{
 		SetComponentTickEnabled(false);
 	}
+}
+
+void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
+{
+	APlayerController* PC = Cast<APlayerController>(Unit->GetController());
+	UCharacterMovementComponent* Move = Unit->GetCharacterMovement();
+	const bool bNow = PC && PC->IsLocalController() && Unit->IsHeroMode() && !Unit->IsDead();
+	if (!bNow)
+	{
+		if (bHands)
+		{
+			bHands = false;
+			bLocalAim = false;
+			Unit->bRightMouseAims = false;
+			Unit->MoveSpeedCap = 0.f;
+			Move->bOrientRotationToMovement = true;
+		}
+		return;
+	}
+	bHands = true;
+	// the same buttons TickHands reads, read here and sent: the host's TickHands does the drawing and the loosing
+	const bool bSpy = Unit->KindId() == EVLUnitKind::Spy;
+	if (!bSpy)
+	{
+		Unit->bRightMouseAims = true;
+	}
+	const AVLHUD* HUD = Cast<AVLHUD>(PC->GetHUD());
+	const bool bMenu = HUD && HUD->bMenu;
+	const bool bCmd = Unit->IsCommandMode();
+	const bool bRightKey = PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.4f;
+	if ((PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !CommandModifier(PC) && !Unit->HeroClickTaken()) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder))
+	{
+		++NetClicksOut;
+	}
+	FVector Point = FVector::ZeroVector;
+	bLocalAim = Unit->GetAimPoint(PC, Point, SkyAimDistance);
+	if (bLocalAim)
+	{
+		const FVector Me = Unit->GetActorLocation();
+		FVector Flat(Point.X - Me.X, Point.Y - Me.Y, 0.f);
+		const float Dist = Flat.Size();
+		if (Dist < 200.f)
+		{
+			Flat = Dist > 5.f ? Flat / Dist : Unit->GetActorForwardVector();
+			Point = FVector(Me.X + Flat.X * 200.f, Me.Y + Flat.Y * 200.f, Point.Z);
+		}
+		LocalAim = Point;
+	}
+	const uint8 Bits = uint8((bRightKey ? 1 : 0) | (bMenu ? 2 : 0) | (bCmd ? 4 : 0) | (bLocalAim ? 8 : 0));
+	// at once when a button changes; ten times a second while drawing, and for a second after any change (the call is
+	// unreliable: a lost one is made good by the next)
+	NetSendClock += Dt;
+	NetResend -= Dt;
+	const bool bChanged = (Bits & 7) != (NetOutBits & 7) || NetClicksOut != NetClicksSent;
+	if (bChanged)
+	{
+		NetResend = 1.f;
+	}
+	if (bChanged || (NetSendClock >= 0.1f && (bRightKey || NetResend > 0.f || Phase != EPhase::Rest)))
+	{
+		if (AVLPlayerController* Mine = Cast<AVLPlayerController>(PC))
+		{
+			Mine->ServerBowInput(Unit, Bits, NetClicksOut, FVector_NetQuantize10(bLocalAim ? LocalAim : FVector::ZeroVector));
+		}
+		NetOutBits = Bits;
+		NetClicksSent = NetClicksOut;
+		NetSendClock = 0.f;
+	}
+	// her pace and her facing while the bow is up, as the host has them (the move is predicted here)
+	const bool bUp = (bRightKey && !bSpy && !bMenu && !bCmd) || bNetUp || Phase != EPhase::Rest;
+	Unit->MoveSpeedCap = bUp ? Unit->WalkSpeed * DrawMoveScale : 0.f;
+	Move->bOrientRotationToMovement = !bUp;
+}
+
+void UVLArcherCombat::NetTakeInput(uint8 Bits, uint8 Clicks, const FVector& Aim)
+{
+	NetInBits = Bits;
+	NetInAim = Aim;
+	const uint8 New = uint8(Clicks - NetClicksSeen);
+	NetClicksSeen = Clicks;
+	NetClicksPending = FMath::Min(NetClicksPending + int32(New), 3);
+	SetComponentTickEnabled(true);
 }
 
 FString UVLArcherCombat::Describe() const

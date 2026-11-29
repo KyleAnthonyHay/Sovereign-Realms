@@ -218,6 +218,11 @@ public:
 	void ClearStanding(const TArray<AVLKing*>& Units);
 	/** Walks the patrols and attack-moves, keeps guards at their posts, moves the roamers on (UVLBattle::Tick). */
 	void TickOrders(float Dt);
+	/** Multiplayer, the joining game (UVLBattle's tick there): the platoon of the unit its player plays, if that unit
+	 *  leads it, is told to the host whenever it changes (AVLPlayerController::ServerGuard), so that the host keeps it
+	 *  with the played leader as it keeps its own (TickPlatoonLeads). The host: NetSetRemoteGuard stores it. */
+	void NetTickGuard(float Dt);
+	void NetSetRemoteGuard(const TArray<AVLKing*>& Members, int32 Team);
 	/** UVLBattle::Damage: a unit was struck (a roaming Spy runs home). */
 	void OnStruck(AVLKing* Victim, AActor* By);
 	/** Set while an order is given on the units' own account (TGuardValue): it does not end their standing orders. */
@@ -385,6 +390,11 @@ private:
 	void TickFollowers();
 	/** King David leads his platoon; the members of a played leader's platoon follow it (see GetPlatoonLeader). */
 	void TickPlatoonLeads();
+	/** Multiplayer, the host: the troops of the joining player's played leader's platoon (NetSetRemoteGuard). */
+	TArray<TWeakObjectPtr<AVLKing>> RemoteGuard;
+	/** ... the joining game: what it last told the host (NetTickGuard). */
+	TArray<TWeakObjectPtr<AVLKing>> GuardSent;
+	float GuardClock = 0.f;
 	/** Has it nothing it was told to do (no order, post, route, follow, tower, Builder's work, chain, fight)? */
 	bool IsFreeToFollow(const AVLKing* M) const;
 	/** The player's King David, alive, in platoon Index? */

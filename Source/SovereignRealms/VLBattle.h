@@ -736,6 +736,11 @@ private:
 	int32 NextNetId = 1;
 	/** The joining player's game: its tick (the unit hash, collapses, the clock; no rules). */
 	void TickNetClient(float Dt);
+	/** The joining game: its King David and starting army made platoon 1 once they are all here, as the host does
+	 *  for its own at the start (the king's guard of command mode, Follow me). */
+	void NetFormKingsGuard();
+	bool bNetGuardFormed = false;
+	float NetGuardWait = 0.f;
 	/** The host: this frame's state to the game state (AVLGameState::Push). */
 	void PushNet();
 	/** Set while a sound the host sent is played in the joining game (it is not sent on). */

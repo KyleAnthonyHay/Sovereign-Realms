@@ -1,5 +1,6 @@
 #include "VLCommand.h"
 #include "VLNet.h"
+#include "VLPlayerController.h"
 #include "SovereignRealms.h"
 #include "VLGrid.h"
 #include "VLKing.h"
@@ -3128,6 +3129,74 @@ void UVLCommand::TickPlatoonLeads()
 		{
 			OrderFollow(Free, L, false);
 		}
+	}
+	// multiplayer, the host: the joining player's played leader keeps its platoon with it in the same way (that
+	// player's platoons are its own game's: it says which troops these are, NetTickGuard)
+	if (AVLPlayerController* Remote = VLNet::RemoteController(this); Remote && RemoteGuard.Num() > 0)
+	{
+		AVLKing* L = Cast<AVLKing>(Remote->GetPawn());
+		if (L && L->IsAlive() && PlayedByHand(L))
+		{
+			TArray<AVLKing*> Free;
+			for (const TWeakObjectPtr<AVLKing>& W : RemoteGuard)
+			{
+				if (AVLKing* M = W.Get(); M && M != L && M->Team == L->Team && IsFreeToFollow(M))
+				{
+					Free.Add(M);
+				}
+			}
+			if (Free.Num() > 0)
+			{
+				OrderFollow(Free, L, false);
+			}
+		}
+	}
+}
+
+void UVLCommand::NetSetRemoteGuard(const TArray<AVLKing*>& Members, int32 Team)
+{
+	RemoteGuard.Reset();
+	for (AVLKing* M : Members)
+	{
+		if (M && IsValid(M) && M->Team == Team && M->IsAlive() && M->IsTroop() && !M->bTowerGuard)
+		{
+			RemoteGuard.AddUnique(M);
+		}
+	}
+}
+
+void UVLCommand::NetTickGuard(float Dt)
+{
+	GuardClock -= Dt;
+	if (GuardClock > 0.f)
+	{
+		return;
+	}
+	GuardClock = 0.5f;
+	AVLPlayerController* PC = VLNet::LocalController(this);
+	const AVLKing* Played = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+	// the platoon whose leader is the unit played (none: nobody keeps with it)
+	TArray<AVLKing*> Members;
+	const int32 P = Played && Played->IsAlive() ? PlatoonIndexOf(Played) : INDEX_NONE;
+	if (P != INDEX_NONE && GetPlatoonLeader(P) == Played)
+	{
+		GetPlatoon(P, Members);
+		Members.Remove(const_cast<AVLKing*>(Played));
+		Members.RemoveAll([](const AVLKing* U) { return !U || U->IsDead(); });
+	}
+	bool bSame = Members.Num() == GuardSent.Num();
+	for (int32 i = 0; bSame && i < Members.Num(); ++i)
+	{
+		bSame = GuardSent[i].Get() == Members[i];
+	}
+	if (!bSame && PC)
+	{
+		GuardSent.Reset();
+		for (AVLKing* M : Members)
+		{
+			GuardSent.Add(M);
+		}
+		PC->ServerGuard(Members);
 	}
 }
 

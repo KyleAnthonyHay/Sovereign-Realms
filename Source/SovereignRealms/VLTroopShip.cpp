@@ -7,6 +7,7 @@
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLKing.h"
+#include "VLPlayerController.h"
 #include "VLTroopShipDeck.inl"
 
 #include "Async/ParallelFor.h"
@@ -42,13 +43,21 @@ namespace
 		return FVector2D(FMath::Cos(R), FMath::Sin(R));
 	}
 
-	void Alert(const UObject* Context, const FString& Text, const FVector& At)
+	/** To the player of that side (multiplayer: the joining player's go to its game). */
+	void Alert(const UObject* Context, const FString& Text, const FVector& At, int32 Team = 0)
 	{
 		if (UVLBattle* Battle = UVLBattle::Get(Context))
 		{
-			Battle->PushAlert(Text, EVLAlert::Info, &At);
+			Battle->PushAlertTo(Team, Text, EVLAlert::Info, &At);
 		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s"), *Text);
+	}
+
+	/** Is that side a player's (this game's, or the joining player's on the host), not the enemy commander's? */
+	bool Human(const UObject* Context, int32 Team)
+	{
+		const UVLBattle* Battle = UVLBattle::Get(Context);
+		return Team == UVLBattle::Mine() || (Battle && Battle->IsHuman(Team));
 	}
 
 	/** Does a vertical ray through the water at P meet nothing down to a ship's draught? */
@@ -90,6 +99,11 @@ AVLTroopShip::AVLTroopShip()
 	Plank->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	Plank->SetCanEverAffectNavigation(false);
 	Plank->SetVisibility(false);
+	// multiplayer (VLNet.h): the host's ship and who is aboard replicate; always relevant (there are a few, and the
+	// minimap shows them). None of this does anything in a single-player game.
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(20.f);
 	for (const FVector& P : Deck::Main) { Places.Add({ P, 0 }); }
 	for (const FVector& P : Deck::Fore) { Places.Add({ P, 1 }); }
 	for (const FVector& P : Deck::Stern) { Places.Add({ P, 2 }); }
@@ -113,11 +127,25 @@ void AVLTroopShip::BeginPlay()
 	SeaZ = GetActorLocation().Z;
 	BobClock = FMath::Fmod(float(GetUniqueID() % 97) * 0.37f, 6.f);
 	SetTeam(Team);
+	if (!HasAuthority())
+	{
+		// the joining game's copy of one of the host's ships: one of this level's fleet here too (the minimap, the
+		// fog, the pointer, the panel)
+		if (UVLFleet* Fleet = UVLFleet::Get(this))
+		{
+			Fleet->AddShip(this);
+		}
+	}
+	NetLastAt = GetActorLocation();
 }
 
 void AVLTroopShip::SetTeam(int32 InTeam)
 {
 	Team = InTeam;
+	if (HasAuthority() && GetNetMode() == NM_ListenServer)
+	{
+		NetPush(0.f);           // (whose it is goes with it from the first)
+	}
 	// (its name for the panel and vl.Select; it is no building: nothing with a Team or a Selectable tag)
 	Tags.RemoveAll([](const FName& T) { return T.ToString().StartsWith(TEXT("Name:")); });
 	Tags.Add(Team == UVLBattle::Enemy ? TEXT("Name:Enemy Troop Ship") : TEXT("Name:Troop Ship"));
@@ -277,11 +305,15 @@ int32 AVLTroopShip::OrderBoard(const TArray<AVLKing*>& Units, bool bRun)
 	}
 	if (!bLanded || IsSailing())
 	{
-		if (Units.Num() > 0 && Units[0] && Units[0]->Team == UVLBattle::Player)
+		if (Units.Num() > 0 && Units[0] && Units[0]->Team == Team && Human(this, Team))
 		{
-			Alert(this, IsSailing() ? TEXT("The ship is under way: nobody boards it") : TEXT("The ship lies off the shore: bring it to a quay or a shore to board it"), GetActorLocation());
+			Alert(this, IsSailing() ? TEXT("The ship is under way: nobody boards it") : TEXT("The ship lies off the shore: bring it to a quay or a shore to board it"), GetActorLocation(), Team);
 		}
 		return 0;
+	}
+	if (NetSend(EVLNetShipAsk::Board, Units, FVector::ZeroVector, bRun))
+	{
+		return Units.Num();         // (the joining game: the host sends them aboard)
 	}
 	TArray<AVLKing*> Going;
 	int32 Left = 0;
@@ -309,9 +341,9 @@ int32 AVLTroopShip::OrderBoard(const TArray<AVLKing*>& Units, bool bRun)
 			U->PendingGarrison = this;      // (OrderMove ends whatever it was walking to: this is its errand now)
 		}
 	}
-	if (Left > 0 && Team == UVLBattle::Player)
+	if (Left > 0 && Human(this, Team))
 	{
-		Alert(this, FString::Printf(TEXT("The ship is full: %d stay ashore"), Left), GetActorLocation());
+		Alert(this, FString::Printf(TEXT("The ship is full: %d stay ashore"), Left), GetActorLocation(), Team);
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %d unit(s) ordered aboard %s (%d aboard, %d coming, %d left ashore)"), Going.Num(), *GetName(), NumAboard(), NumComing(), Left);
 	return Going.Num();
@@ -321,11 +353,15 @@ int32 AVLTroopShip::Unload()
 {
 	if (!bLanded || IsSailing())
 	{
-		if (Team == UVLBattle::Player)
+		if (Human(this, Team))
 		{
-			Alert(this, TEXT("The ship lies off the shore: bring it to a quay or a shore to land"), GetActorLocation());
+			Alert(this, TEXT("The ship lies off the shore: bring it to a quay or a shore to land"), GetActorLocation(), Team);
 		}
 		return 0;
+	}
+	if (NetSend(EVLNetShipAsk::Unload))
+	{
+		return NumAboard();         // (the joining game: the host lands them)
 	}
 	TArray<AVLKing*> Units;
 	for (const FPlace& P : Places)
@@ -437,7 +473,8 @@ void AVLTroopShip::HoldAboard(TArray<AVLKing*>& Units)
 {
 	const AVLTroopShip* Held = nullptr;
 	bool bPlayers = false;
-	Units.RemoveAll([&Held, &bPlayers](const AVLKing* U)
+	int32 HeldTeam = 0;
+	Units.RemoveAll([&Held, &bPlayers, &HeldTeam](const AVLKing* U)
 	{
 		const AVLTroopShip* Ship = Of(U);
 		const int32 Place = Ship ? Ship->PlaceOf(U) : INDEX_NONE;
@@ -445,14 +482,15 @@ void AVLTroopShip::HoldAboard(TArray<AVLKing*>& Units)
 		if (Ship && Place != INDEX_NONE && Ship->Places[Place].bAboard && (!Ship->bLanded || Ship->IsSailing() || bWalking))
 		{
 			Held = Ship;
-			bPlayers |= U->Team == UVLBattle::Player && !bWalking;
+			HeldTeam = U->Team;
+			bPlayers |= Human(U, U->Team) && !bWalking;
 			return true;
 		}
 		return false;
 	});
 	if (Held && bPlayers)
 	{
-		Alert(Held, TEXT("They are aboard the ship at sea: bring it to a quay or a shore to land them"), Held->GetActorLocation());
+		Alert(Held, TEXT("They are aboard the ship at sea: bring it to a quay or a shore to land them"), Held->GetActorLocation(), HeldTeam);
 	}
 }
 
@@ -615,10 +653,12 @@ FString AVLTroopShip::DescribeState() const
 	{
 		return TEXT("Docking");
 	}
-	if (Path.Num() > 0)
+	// (the joining game: the host's numbers, NetState)
+	const int32 Points = HasAuthority() ? (bPatrol ? PatrolPts.Num() : Waypoints.Num()) : NetState.NumPoints;
+	if (Path.Num() > 0 || bNetSailing)
 	{
-		return bPatrol ? FString::Printf(TEXT("On patrol (%d points)"), PatrolPts.Num())
-			: (Waypoints.Num() > 0 ? FString::Printf(TEXT("Under sail (%d more points)"), Waypoints.Num()) : FString(TEXT("Under sail")));
+		return bPatrol ? FString::Printf(TEXT("On patrol (%d points)"), Points)
+			: (Points > 0 ? FString::Printf(TEXT("Under sail (%d more points)"), Points) : FString(TEXT("Under sail")));
 	}
 	return bLanded ? TEXT("Moored: the gangplank is out") : (CanDock() ? TEXT("At sea: a berth is in reach") : TEXT("At sea, off the shore"));
 }
@@ -665,6 +705,22 @@ void AVLTroopShip::GetCourse(TArray<FVector>& Out, bool& bOutLoop) const
 {
 	Out.Reset();
 	bOutLoop = bPatrol;
+	if (!HasAuthority())
+	{
+		// the joining game: the host's course (NetState), from where its copy lies
+		if (bPatrol || bNetSailing)
+		{
+			if (!bPatrol)
+			{
+				Out.Add(GetActorLocation());
+			}
+			for (const FVector_NetQuantize& P : NetState.Course)
+			{
+				Out.Add(FVector(P.X, P.Y, SeaZ));
+			}
+		}
+		return;
+	}
 	if (bPatrol)
 	{
 		Out = PatrolPts;
@@ -715,6 +771,10 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 
 bool AVLTroopShip::SailTo(const FVector& Point, bool bQueue)
 {
+	if (NetSend(EVLNetShipAsk::SailTo, TArray<AVLKing*>(), Point, bQueue))
+	{
+		return true;                // (the joining game: the host plots and sails the course)
+	}
 	if (bQueue && Path.Num() > 0 && !bPatrol)
 	{
 		// one more point of the course it is on: the leg under way no longer ends it
@@ -729,9 +789,9 @@ bool AVLTroopShip::SailTo(const FVector& Point, bool bQueue)
 	bDocking = false;
 	if (!StartLeg(Point, true))
 	{
-		if (Team == UVLBattle::Player)
+		if (Human(this, Team))
 		{
-			Alert(this, TEXT("The ship cannot sail there"), GetActorLocation());
+			Alert(this, TEXT("The ship cannot sail there"), GetActorLocation(), Team);
 		}
 		return false;
 	}
@@ -741,15 +801,19 @@ bool AVLTroopShip::SailTo(const FVector& Point, bool bQueue)
 
 bool AVLTroopShip::OrderPatrol(const FVector& Point, bool bExtend)
 {
+	if (NetSend(EVLNetShipAsk::Patrol, TArray<AVLKing*>(), Point, bExtend))
+	{
+		return true;
+	}
 	UVLFleet* Fleet = UVLFleet::Get(this);
 	const FVector2D Here(GetActorLocation());
 	FVector2D There, Home;
 	// a patrol's points are water a ship can lie in: never the land
 	if (!Fleet || !Fleet->EnsureChart(SeaZ) || !Fleet->NearestOpen(Here, FVector2D(Point), 15000.f, There))
 	{
-		if (Team == UVLBattle::Player)
+		if (Human(this, Team))
 		{
-			Alert(this, TEXT("The ship cannot patrol there"), GetActorLocation());
+			Alert(this, TEXT("The ship cannot patrol there"), GetActorLocation(), Team);
 		}
 		return false;
 	}
@@ -910,6 +974,10 @@ bool AVLTroopShip::HullNear(const FVector2D& P, float Margin) const
 
 bool AVLTroopShip::Dock()
 {
+	if (VLNet::IsClient(this))
+	{
+		return CanDock() && NetSend(EVLNetShipAsk::Dock);      // (the host's copy has the berth)
+	}
 	const UVLFleet* Fleet = UVLFleet::Get(this);
 	FVLBerth Berth;
 	if (bLanded || bDocking || !Fleet || !UVLFleet::Get(this)->EnsureChart(SeaZ) || !Fleet->FindBerth(FVector2D(GetActorLocation()), DockRange, FVector2D(GetActorLocation()), this, Berth))
@@ -1033,7 +1101,11 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	BobClock += Dt;
 	SettleClock += Dt;
-	if (bDocking)
+	if (!HasAuthority())
+	{
+		NetTickCopy(Dt);            // (multiplayer: the joining game's copy of the host's ship)
+	}
+	else if (bDocking)
 	{
 		TickDock(Dt);
 	}
@@ -1060,7 +1132,11 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	}
 	// a berth within reach (the player's ship, not docked): the dock button shows while there is one
 	DockCheck += Dt;
-	if (bLanded || bDocking || Team != UVLBattle::Player)
+	if (!HasAuthority())
+	{
+		// (the joining game: whether a berth is in reach is the host's word, NetState)
+	}
+	else if (bLanded || bDocking || !Human(this, Team))
 	{
 		bCanDock = false;
 	}
@@ -1078,8 +1154,244 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	const float Roll = (0.8f + 0.9f * Way) * FMath::Sin(BobClock * 0.7f + 1.f) + 2.6f * Settle * FMath::Cos(SettleClock * 9.f) * LandSide;
 	const float Pitch = (0.35f + 0.5f * Way) * FMath::Sin(BobClock * 0.55f);
 	Hull->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Heave), FRotator(Pitch, 0.f, Roll));
-	TickTroops(Dt);
-	TickWalks(Dt);
+	if (HasAuthority())
+	{
+		TickTroops(Dt);
+		TickWalks(Dt);
+		if (GetNetMode() == NM_ListenServer)
+		{
+			NetPush(Dt);
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ multiplayer
+
+bool AVLTroopShip::NetSend(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag)
+{
+	if (!VLNet::IsClient(this))
+	{
+		return false;
+	}
+	if (AVLPlayerController* PC = VLNet::LocalController(this))
+	{
+		PC->ServerShip(this, uint8(Ask), Units, Point, bFlag);
+	}
+	return true;
+}
+
+void AVLTroopShip::NetAsk(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag)
+{
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: the joining player asks %d of %s (%d unit(s), %s)"), int32(Ask), *GetName(), Units.Num(), *Point.ToCompactString());
+	switch (Ask)
+	{
+	case EVLNetShipAsk::Board: OrderBoard(Units, bFlag); break;
+	case EVLNetShipAsk::Unload: Unload(); break;
+	case EVLNetShipAsk::SailTo: SailTo(Point, bFlag); break;
+	case EVLNetShipAsk::Patrol: OrderPatrol(Point, bFlag); break;
+	case EVLNetShipAsk::Dock: Dock(); break;
+	default: break;
+	}
+}
+
+void AVLTroopShip::NetPush(float Dt)
+{
+	// where it lies and how fast it goes (its velocity from its move this frame: the joining game carries it on
+	// between updates)
+	FVLShipPose Pose;
+	const FVector Loc = GetActorLocation();
+	Pose.At = Loc;
+	Pose.Yaw = FRotator::NormalizeAxis(GetActorRotation().Yaw);
+	Pose.Velocity = NetPose.Velocity;
+	if (Dt > 0.f)
+	{
+		const FVector V = (Loc - NetLastAt) / Dt;
+		Pose.Velocity = (V.SizeSquared() < 4.f || V.SizeSquared() > FMath::Square(5000.f)) ? FVector::ZeroVector : V;
+		NetLastAt = Loc;
+	}
+	if (!(Pose == NetPose))
+	{
+		NetPose = Pose;
+	}
+	FVLShipState S;
+	S.Flags = uint8((bLanded ? 1 : 0) | (bDocking ? 2 : 0) | (Path.Num() > 0 ? 4 : 0) | (bPatrol ? 8 : 0) | (bCanDock ? 16 : 0));
+	S.Team = int8(Team);
+	S.LandSide = int8(LandSide);
+	S.NumPoints = uint8(FMath::Min(bPatrol ? PatrolPts.Num() : Waypoints.Num(), 255));
+	S.LandPoint = LandPoint;
+	S.DockLand = DockBerth.Land;
+	S.Speed = FMath::RoundToFloat(Speed / 50.f) * 50.f;        // (for its bob: no need of every cm/s)
+	TArray<FVector> Course;
+	bool bLoop = false;
+	GetCourse(Course, bLoop);
+	for (int32 i = bLoop ? 0 : 1; i < Course.Num() && S.Course.Num() < 64; ++i)
+	{
+		S.Course.Add(Course[i]);
+	}
+	if (!(S == NetState))
+	{
+		NetState = S;
+	}
+	TArray<FVLShipSeat> Seats;
+	for (int32 i = 0; i < Places.Num(); ++i)
+	{
+		if (AVLKing* U = Places[i].Unit.Get())
+		{
+			FVLShipSeat Seat;
+			Seat.Unit = U;
+			Seat.Place = uint8(i);
+			Seat.bAboard = Places[i].bAboard;
+			Seats.Add(Seat);
+		}
+	}
+	if (Seats != NetSeats)
+	{
+		NetSeats = Seats;
+	}
+}
+
+void AVLTroopShip::OnRep_NetPose()
+{
+	NetPoseTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	SeaZ = NetPose.At.Z;
+	if (!bNetPoseSet)
+	{
+		bNetPoseSet = true;
+		SetActorLocationAndRotation(NetPose.At, FRotator(0.f, NetPose.Yaw, 0.f));
+	}
+}
+
+void AVLTroopShip::OnRep_NetState()
+{
+	const bool bWasLanded = bLanded, bWasDocking = bDocking;
+	bLanded = (NetState.Flags & 1) != 0;
+	bDocking = (NetState.Flags & 2) != 0;
+	bNetSailing = (NetState.Flags & 4) != 0;
+	bPatrol = (NetState.Flags & 8) != 0;
+	bCanDock = (NetState.Flags & 16) != 0;
+	if (NetState.Team != Team)
+	{
+		SetTeam(NetState.Team);
+	}
+	LandSide = NetState.LandSide != 0 ? NetState.LandSide : 1;
+	LandPoint = NetState.LandPoint;
+	DockBerth.Land = NetState.DockLand;
+	Speed = NetState.Speed;
+	if (bLanded && !bWasLanded)
+	{
+		PlankClock = bWasDocking ? 0.f : 100.f;     // (just docked: the gangplank drops, as on the host)
+		if (bWasDocking)
+		{
+			SettleClock = 0.f;
+		}
+	}
+	PlacePlank();
+}
+
+void AVLTroopShip::OnRep_NetSeats()
+{
+	for (FPlace& P : Places)
+	{
+		P.Unit = nullptr;
+		P.bAboard = false;
+	}
+	for (const FVLShipSeat& S : NetSeats)
+	{
+		if (Places.IsValidIndex(S.Place) && S.Unit)
+		{
+			Places[S.Place].Unit = S.Unit.Get();
+			Places[S.Place].bAboard = S.bAboard;
+		}
+	}
+}
+
+void AVLTroopShip::NetTickCopy(float Dt)
+{
+	// eased toward where the host's ship is now: its last word, carried on by its speed since
+	if (bNetPoseSet)
+	{
+		const double Age = FMath::Min(GetWorld()->GetTimeSeconds() - NetPoseTime, 0.4);
+		const FVector Want = FVector(NetPose.At) + FVector(NetPose.Velocity) * Age;
+		FVector Loc = GetActorLocation();
+		float Yaw = GetActorRotation().Yaw;
+		const float Ease = 1.f - FMath::Exp(-8.f * Dt);
+		Loc = FVector::DistSquared2D(Loc, Want) > FMath::Square(2500.f) ? Want : FMath::Lerp(Loc, Want, Ease);
+		Loc.Z = NetPose.At.Z;
+		Yaw += FMath::FindDeltaAngleDegrees(Yaw, NetPose.Yaw) * Ease;
+		SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw, 0.f));
+	}
+	if (bLanded)
+	{
+		PlacePlank();               // (its foot on the ground the host's reaches, as the copy settles)
+	}
+	// who is aboard (their copies may come after the list): their GarrisonIn here, for the panel, the fog and the
+	// poses. They ride the hull by the attachment the host sends.
+	OnRep_NetSeats();
+	AVLKing* Own = nullptr;
+	int32 OwnPlace = INDEX_NONE;
+	for (const FVLShipSeat& S : NetSeats)
+	{
+		AVLKing* U = S.Unit.Get();
+		if (!U || !S.bAboard)
+		{
+			continue;
+		}
+		if (U->GarrisonIn.Get() != this)
+		{
+			U->GarrisonIn = this;
+		}
+		NetSeated.AddUnique(U);
+		if (U->IsLocallyControlled())
+		{
+			Own = U;
+			OwnPlace = S.Place;
+		}
+	}
+	for (int32 i = NetSeated.Num() - 1; i >= 0; --i)
+	{
+		AVLKing* U = NetSeated[i].Get();
+		if (!U || !NetSeats.ContainsByPredicate([U](const FVLShipSeat& S) { return S.Unit == U && S.bAboard; }))
+		{
+			if (U && U->GarrisonIn.Get() == this)
+			{
+				U->GarrisonIn = nullptr;
+			}
+			NetSeated.RemoveAt(i);
+		}
+	}
+	// the unit this game's player plays is predicted here: aboard, its movement is off and it stands on its place
+	// (as the host has it); ashore again it walks, and the host's next correction puts it where it stepped off
+	if (Own && Places.IsValidIndex(OwnPlace))
+	{
+		const float Half = Own->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (NetOwnAboard.Get() != Own)
+		{
+			NetOwnAboard = Own;
+			UCharacterMovementComponent* Move = Own->GetCharacterMovement();
+			Move->StopMovementImmediately();
+			Move->SetComponentTickEnabled(false);
+			Own->SetActorLocationAndRotation(PlaceWorld(OwnPlace) + FVector(0.f, 0.f, Half + 2.f), FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Own->AttachToComponent(Hull, FAttachmentTransformRules::KeepWorldTransform);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s is aboard %s (held on its place here)"), *Own->GetDisplayName(), *GetName());
+		}
+		else
+		{
+			Own->SetActorLocation(PlaceWorld(OwnPlace) + FVector(0.f, 0.f, Half + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+	else if (AVLKing* Was = NetOwnAboard.Get())
+	{
+		NetOwnAboard = nullptr;
+		if (Was->GetAttachParentActor() == this)
+		{
+			Was->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		}
+		UCharacterMovementComponent* Move = Was->GetCharacterMovement();
+		Move->SetComponentTickEnabled(true);
+		Move->SetMovementMode(MOVE_Walking);
+		Move->bForceNextFloorCheck = true;
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s is ashore again"), *Was->GetDisplayName());
+	}
 }
 
 // ------------------------------------------------------------------------------------------------ the pointer
@@ -1261,10 +1573,10 @@ void UVLFleet::SpawnShips()
 	{
 		return;
 	}
-	if (VLNet::IsMultiplayer(World))
+	if (VLNet::IsClient(World))
 	{
-		// multiplayer, stage one: no troop ships (a ship and who is aboard it are not replicated yet), in either game
-		UE_LOG(LogSovereignRealms, Log, TEXT("fleet: no troop ships in a multiplayer match (not replicated yet)"));
+		// multiplayer: the host's ships come to the joining game by replication (AVLTroopShip::BeginPlay adds each)
+		UE_LOG(LogSovereignRealms, Log, TEXT("fleet: the joining game: the host's troop ships replicate here"));
 		return;
 	}
 	TArray<TPair<AActor*, int32>> Marks;

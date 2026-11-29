@@ -3842,6 +3842,15 @@ void UVLBattle::TickNetClient(float Dt)
 	if (State == EVLMatch::Playing)
 	{
 		Clock += Dt;            // (between the host's whole seconds)
+		if (!bNetGuardFormed)
+		{
+			NetGuardWait += Dt;
+			NetFormKingsGuard();
+		}
+		if (UVLCommand* Command = UVLCommand::Get(this))
+		{
+			Command->NetTickGuard(Dt);      // (the platoon that keeps with the unit played: told to the host)
+		}
 	}
 	else if (State == EVLMatch::Ended)
 	{
@@ -3852,6 +3861,47 @@ void UVLBattle::TickNetClient(float Dt)
 			Play2D(Winner == Mine() ? TEXT("S_Victory") : TEXT("S_Defeat"), 0.7f);
 		}
 	}
+}
+
+void UVLBattle::NetFormKingsGuard()
+{
+	// (the host's own: StartMatch. Here the units arrive one by one: it waits for the whole starting army, or 8 s)
+	UVLCommand* Command = UVLCommand::Get(this);
+	if (!Command)
+	{
+		return;
+	}
+	TArray<AVLKing*> Army;
+	AVLKing* David = nullptr;
+	for (AVLKing* U : AllUnits())
+	{
+		if (!U || U->Team != Mine() || U->bAmbient || !U->IsAlive() || U->bTowerGuard)
+		{
+			continue;
+		}
+		if (!U->IsTroop())
+		{
+			David = U;
+		}
+		else if (U->KindId() == EVLUnitKind::Swordsman || U->KindId() == EVLUnitKind::Archer)
+		{
+			Army.Add(U);
+		}
+	}
+	if (!David || (Army.Num() < VLRules::StartSwordsmen + VLRules::StartArchers && NetGuardWait < 8.f))
+	{
+		return;
+	}
+	bNetGuardFormed = true;
+	TArray<AVLKing*> Platoon;
+	Command->GetPlatoon(0, Platoon);
+	if (Platoon.Num() > 0 || Command->PlatoonIndexOf(David) != INDEX_NONE)
+	{
+		return;             // (its player has made platoons of its own already)
+	}
+	Army.Insert(David, 0);
+	Command->AssignPlatoon(0, Army);
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: King David and %d troops are platoon 1 (the king's guard)"), Army.Num() - 1);
 }
 
 void UVLBattle::EndAbandoned(int32 InWinner)

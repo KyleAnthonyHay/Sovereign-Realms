@@ -110,6 +110,11 @@ public:
 	void NetFill(AVLKing* Unit) const;
 	/** The joining game: the copy's bow follows what the host says (the draw, the aim, each shot loosed). */
 	void NetMirror(AVLKing* Unit, float Dt);
+	/** The joining game, the archer its player plays: its buttons and its aim go to the host (ServerBowInput), whose
+	 *  TickHands draws and looses from them; here the bow is shown as the host has it (NetMirror), facing this aim. */
+	void NetSendHands(AVLKing* Unit, float Dt);
+	/** The host: the joining player's buttons and aim for the archer it plays (AVLPlayerController::ServerBowInput). */
+	void NetTakeInput(uint8 Bits, uint8 Clicks, const FVector& Aim);
 	/** One line for vl.Archers. */
 	FString Describe() const;
 
@@ -377,6 +382,19 @@ private:
 	// ---- the player's hands
 	bool bBattle = false;
 	bool bHands = false;            // last frame: was she the unit the player plays
+	// multiplayer, the played archer of the joining player: the host's copy of that player's buttons (NetTakeInput),
+	// and on the joining side what was last sent and the aim of its own crosshair (NetSendHands)
+	uint8 NetInBits = 0;
+	uint8 NetClicksSeen = 0;
+	int32 NetClicksPending = 0;
+	FVector NetInAim = FVector::ZeroVector;
+	uint8 NetOutBits = 0;
+	uint8 NetClicksOut = 0;
+	uint8 NetClicksSent = 0;
+	float NetSendClock = 0.f;
+	float NetResend = 0.f;
+	FVector LocalAim = FVector::ZeroVector;
+	bool bLocalAim = false;
 	bool bTestDraw = false;
 	bool bWasHeld = false;          // the right button drew the bow last frame
 	bool bWasRight = false;         // the right button was down last frame

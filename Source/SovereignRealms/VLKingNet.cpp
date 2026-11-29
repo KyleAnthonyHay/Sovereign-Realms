@@ -110,6 +110,31 @@ void AVLKing::PawnClientRestart()
 	}
 }
 
+void AVLKing::NetAskControlOf(AVLKing* Unit)
+{
+	AVLPlayerController* Mine = Cast<AVLPlayerController>(GetController());
+	if (!Mine || !Unit || Unit == this || Unit->Team != Team || Unit->bAmbient || Unit->bTowerGuard || (Unit->IsDead() && Unit->IsTroop()))
+	{
+		return;
+	}
+	// the new one looks the way this one did (its copy here: its camera is this game's), and is played in the hero
+	// view once it is this game's pawn (PawnClientRestart)
+	Unit->CamYaw = CamYaw;
+	Unit->HomeYaw = HomeYaw;
+	Unit->Zoom = Zoom;
+	Unit->OverviewYaw = OverviewYaw;
+	Unit->OverviewZoom = OverviewZoom;
+	Unit->bHeroMode = !Unit->IsDead();
+	Mine->ServerTakeControl(Unit);
+	// the one taken leads its platoon, and the platoon's idle members fall in behind it (this game's platoons: the
+	// Follow orders go to the host)
+	if (UVLCommand* Command = UVLCommand::Get(this))
+	{
+		Command->MakeLeader(Unit, true);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: asking the host to play %s"), *Unit->GetDisplayName());
+}
+
 void AVLKing::NetFinishOrder(bool bArrived, bool bStopped)
 {
 	// the other machine says the walk is over: nothing is sent back

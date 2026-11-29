@@ -10,6 +10,84 @@
 class AVLKing;
 class APlayerController;
 class UStaticMeshComponent;
+enum class EVLNetShipAsk : uint8;
+
+/** Multiplayer (VLNet.h): a place of a troop ship's deck as the joining game is told of it. */
+USTRUCT()
+struct FVLShipSeat
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<AVLKing> Unit = nullptr;
+
+	UPROPERTY()
+	uint8 Place = 0;
+
+	/** On the ship (or on its gangplank), not only on the way to it. */
+	UPROPERTY()
+	bool bAboard = false;
+
+	bool operator==(const FVLShipSeat& O) const { return Unit == O.Unit && Place == O.Place && bAboard == O.bAboard; }
+};
+
+/** ... where it lies and how it goes (eased toward in the joining game, between the host's updates). */
+USTRUCT()
+struct FVLShipPose
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector_NetQuantize10 At;
+
+	UPROPERTY()
+	FVector_NetQuantize10 Velocity;
+
+	UPROPERTY()
+	float Yaw = 0.f;
+
+	bool operator==(const FVLShipPose& O) const { return At == O.At && Velocity == O.Velocity && Yaw == O.Yaw; }
+};
+
+/** ... and what it is doing, for the joining game's panel, buttons and course line. */
+USTRUCT()
+struct FVLShipState
+{
+	GENERATED_BODY()
+
+	/** 1 landed (the gangplank out), 2 docking, 4 under sail, 8 on patrol, 16 a berth in reach (the dock button) */
+	UPROPERTY()
+	uint8 Flags = 0;
+
+	UPROPERTY()
+	int8 Team = 0;
+
+	UPROPERTY()
+	int8 LandSide = 1;
+
+	/** points of its course after the leg under way, or of its patrol */
+	UPROPERTY()
+	uint8 NumPoints = 0;
+
+	UPROPERTY()
+	FVector_NetQuantize10 LandPoint;
+
+	UPROPERTY()
+	FVector_NetQuantize10 DockLand;
+
+	UPROPERTY()
+	float Speed = 0.f;
+
+	/** GetCourse without where it is now (a patrol: its loop) */
+	UPROPERTY()
+	TArray<FVector_NetQuantize> Course;
+
+	bool operator==(const FVLShipState& O) const
+	{
+		return Flags == O.Flags && Team == O.Team && LandSide == O.LandSide && NumPoints == O.NumPoints && LandPoint == O.LandPoint && DockLand == O.DockLand
+			&& Speed == O.Speed && Course == O.Course;
+	}
+};
 
 /** A place a troop ship can lie with its side to the land and its gangplank out. */
 struct FVLBerth
@@ -93,7 +171,7 @@ public:
 	/** Patrols between where it lies and that point of the water; bExtend: one more point of the patrol it is on. */
 	bool OrderPatrol(const FVector& Point, bool bExtend);
 	void StopSailing();
-	bool IsSailing() const { return Path.Num() > 0 || bDocking; }
+	bool IsSailing() const { return Path.Num() > 0 || bDocking || bNetSailing; }
 	bool IsPatrolling() const { return bPatrol; }
 	/** Its course for the interface: where it is, the corners and points still to sail (a patrol: its loop). */
 	void GetCourse(TArray<FVector>& Out, bool& bOutLoop) const;
@@ -150,6 +228,14 @@ public:
 	 *  how far along the segment (0..1). */
 	static AVLTroopShip* HullOnPath(const UWorld* World, const FVector& From, const FVector& To, int32 ByTeam, float& OutT);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	// ---- multiplayer (VLNet.h). The host runs every ship (its sailing, docking, boarding and landing); the ship and
+	// who is aboard replicate (NetPose, NetState, NetSeats), and the units aboard ride its hull in both games (they are
+	// attached to it: the engine sends the attachment). In the joining game the ship is a copy: eased toward the host's
+	// pose, its gangplank and panel from NetState; what its player asks of it goes to the host (ServerShip, NetAsk).
+	/** The host: what the joining player asked of its ship (AVLPlayerController::ServerShip: the ship and the units
+	 *  are that player's, checked there). */
+	void NetAsk(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);
 
 	UPROPERTY(VisibleAnywhere, Category = "Voxel")
 	TObjectPtr<UStaticMeshComponent> Hull;
@@ -270,6 +356,32 @@ private:
 	void UpdateLanding();
 	void PlacePlank();
 
+	// multiplayer (see NetAsk)
+	UPROPERTY(ReplicatedUsing = OnRep_NetPose)
+	FVLShipPose NetPose;
+	UPROPERTY(ReplicatedUsing = OnRep_NetState)
+	FVLShipState NetState;
+	UPROPERTY(ReplicatedUsing = OnRep_NetSeats)
+	TArray<FVLShipSeat> NetSeats;
+	UFUNCTION()
+	void OnRep_NetPose();
+	UFUNCTION()
+	void OnRep_NetState();
+	UFUNCTION()
+	void OnRep_NetSeats();
+	bool bNetSailing = false;           // the joining game: the host's ship is under way
+	bool bNetPoseSet = false;
+	double NetPoseTime = 0.0;
+	FVector NetLastAt = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<AVLKing>> NetSeated;      // the joining game: the units it has as aboard (their GarrisonIn)
+	TWeakObjectPtr<AVLKing> NetOwnAboard;           // ... the one its player plays, held on the deck here
+	/** The host: the replicated copies from how the ship stands now (only what changed is sent). */
+	void NetPush(float Dt);
+	/** The joining game: eased to the host's pose; its units aboard kept aboard. */
+	void NetTickCopy(float Dt);
+	/** The joining game: this is asked of the host (true: it was, and the caller does nothing more). */
+	bool NetSend(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units = TArray<AVLKing*>(), const FVector& Point = FVector::ZeroVector, bool bFlag = false);
+
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
 };
@@ -298,6 +410,8 @@ public:
 
 	const TArray<TWeakObjectPtr<AVLTroopShip>>& GetShips() const { return Ships; }
 	AVLTroopShip* SpawnShip(const FVector& At, float Yaw, int32 Team);
+	/** Multiplayer, the joining game: a copy of one of the host's ships has come (AVLTroopShip::BeginPlay). */
+	void AddShip(AVLTroopShip* Ship) { Ships.AddUnique(Ship); }
 
 	/** The chart, made on first use for water at SeaZ. False: the level has no water there. */
 	bool EnsureChart(float SeaZ);

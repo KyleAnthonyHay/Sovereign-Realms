@@ -56,6 +56,25 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerOrderDone(AVLKing* Unit, bool bArrived, bool bStopped);
 
+	/** The joining player takes control of another of its own units (AVLKing::TakeControlOf: Enter, a double click,
+	 *  the hero view's Tab back to the king ...): the host moves the possession, as in a single-player game. */
+	UFUNCTION(Server, Reliable)
+	void ServerTakeControl(AVLKing* Unit);
+
+	/** The archer (Jonathan, the Spy) the joining player plays: its buttons and its aim, as they are on that machine
+	 *  (UVLArcherCombat::TickHands runs on the host from these). Bits: 1 the draw button held, 2 a menu open, 4 command
+	 *  mode, 8 Aim is valid. Clicks: a running count of the left button's presses (a lost packet loses none). */
+	UFUNCTION(Server, Unreliable)
+	void ServerBowInput(AVLKing* Unit, uint8 Bits, uint8 Clicks, const FVector_NetQuantize10& Aim);
+
+	/** The troops that keep with the unit the joining player plays (its platoon, when it leads it: UVLCommand::NetTickGuard). */
+	UFUNCTION(Server, Reliable)
+	void ServerGuard(const TArray<AVLKing*>& Members);
+
+	/** Something asked of a troop ship of that player's own (AVLTroopShip: board, unload, sail, patrol, dock). */
+	UFUNCTION(Server, Reliable)
+	void ServerShip(class AVLTroopShip* Ship, uint8 Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);
+
 	/** The host is told the joining game has the level up and its unit in hand: the match can start. */
 	UFUNCTION(Server, Reliable)
 	void ServerReady();

@@ -109,6 +109,9 @@ public:
 	/** The host's side: the joining player's game says which view its unit is played in (the overview: it takes orders
 	 *  and fights by itself, as the host's own does). */
 	void NetSetHero(bool bHero) { bHeroMode = bHero; }
+	/** The joining game: TakeControlOf another of its player's own units. Its view is handed to it here, the host
+	 *  moves the possession (ServerTakeControl), and the unit's PawnClientRestart takes the controls once it arrives. */
+	void NetAskControlOf(AVLKing* Unit);
 	/** Either side: the walk it is on ended on the other machine (no word of it is sent back). */
 	void NetFinishOrder(bool bArrived, bool bStopped);
 	/** Its swing as the other game sees it: a counter (bits 2..7) and the swing's kind (bits 0..1). */
