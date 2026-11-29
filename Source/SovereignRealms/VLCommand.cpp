@@ -3427,7 +3427,7 @@ void UVLCommand::UpdateMarchPace()
 	// together: a gap that was there when the order came (members standing apart, some just back from a fight, a
 	// file through a narrow way) stayed for the whole march. So each march also closes up along its way: by the way
 	// each has left to walk, those ahead of the body slow down (to MarchSlowest of the pace) and those behind hurry
-	// (up to their run). The body's place is halfway between its middle member and its rearmost; one more than
+	// (up to their run). The body's place is halfway between its middle member and its rear (below); one more than
 	// MarchStraggler behind the middle is not waited for (he runs to catch up). Nothing changes over the last
 	// MarchSettle of the way, where everyone walks to his own place in the formation.
 	struct FWay
@@ -3460,14 +3460,18 @@ void UVLCommand::UpdateMarchPace()
 		}
 		L.Sort();
 		const float Middle = L.Num() % 2 ? L[L.Num() / 2] : 0.5f * (L[L.Num() / 2 - 1] + L[L.Num() / 2]);
-		float Rear = Middle;
-		for (const float X : L)
+		// The rear: not the very last walker but the one with MarchRearShare of the march ahead of him (with up to ten
+		// that is the last one, as it always was). A big army nearly always has someone held up behind (at a corner, on
+		// the ramp, one who could not be fitted into the formation and took his own way): measured from that one man,
+		// the whole army walked at MarchSlowest of its pace waiting for him (2026-11-29: 156 troops down a ramp at 170 to
+		// 230 cm/s of their 420, one of them running at 760). The rearmost few run to catch up instead.
+		int32 Within = 0;           // (L is sorted: those not too far behind the middle are its first Within)
+		while (Within < L.Num() && L[Within] <= Middle + MarchStraggler)
 		{
-			if (X <= Middle + MarchStraggler)
-			{
-				Rear = FMath::Max(Rear, X);
-			}
+			++Within;
 		}
+		const int32 RearAt = FMath::Min(Within - 1, FMath::CeilToInt32(MarchRearShare * float(L.Num() - 1)));
+		const float Rear = RearAt >= 0 ? FMath::Max(Middle, L[RearAt]) : Middle;
 		W.Value.Ref = 0.5f * (Middle + Rear);
 		W.Value.bSettling = Middle < MarchSettle;
 	}

@@ -279,6 +279,7 @@ public:
 	static constexpr float MarchSlack = 250.f;         // this far ahead of / behind the body nothing changes
 	static constexpr float MarchSlowest = 0.4f;        // the slowest those ahead go, as a share of the march's pace
 	static constexpr float MarchStraggler = 6000.f;    // one further behind the body's middle than this is not waited for
+	static constexpr float MarchRearShare = 0.9f;      // the body's rear: the walker with this share of the march ahead of him (the rearmost tenth catches up)
 	static constexpr float MarchSettle = 900.f;        // the last of the way: each to its own place, at the march's pace
 	// the player's armed clicks
 	void Arm(EVLArm Mode);
