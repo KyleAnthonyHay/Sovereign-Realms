@@ -3550,7 +3550,7 @@ void UVLBattle::TickJonathan(float Dt)
 			continue;               // in the field
 		}
 		JonathanWait[t] = FMath::Max(0.f, JonathanWait[t] - Dt);        // (fallen: the wait runs whatever the castle's state)
-		if (JonathanWait[t] > 0.f || !JonathanFor(t))
+		if (JonathanWait[t] > 0.f || !(JonathanFor(t) || (bTestWorld && bJonathanBought[t])))      // (the Test World: both sides', SetupTestWorld)
 		{
 			continue;
 		}
@@ -3885,7 +3885,9 @@ void UVLBattle::SetupTestWorld()
 		const int32 Had = Army.Num();
 		// (two catapults a side, on the army's flanks: they take the housing of six troops, and are in no platoon)
 		const int32 Engines = 2;
-		const int32 Room = GetPopulationCap(t) - GetPopulation(t) - Engines * VLRules::Troop(EVLUnitKind::Catapult).Pop;
+		// (its Spy, one a side: housed as a troop)
+		const int32 Spies = FMath::Max(0, VLRules::MaxSpies - GetSpyCount(t));
+		const int32 Room = GetPopulationCap(t) - GetPopulation(t) - Engines * VLRules::Troop(EVLUnitKind::Catapult).Pop - Spies * VLRules::Troop(EVLUnitKind::Spy).Pop;
 		const int32 Columns = 14;
 		for (int32 i = 0; i < Room; ++i)
 		{
@@ -3903,6 +3905,19 @@ void UVLBattle::SetupTestWorld()
 		for (int32 i = 0; i < Engines; ++i)
 		{
 			SpawnTroop(TEXT("Catapult"), t, Stand(Where + Front * 400.f + Side * ((i == 0 ? -1.f : 1.f) * 1350.f)), Front.Rotation().Yaw);
+		}
+		for (int32 i = 0; i < Spies; ++i)
+		{
+			SpawnTroop(TEXT("Spy"), t, Stand(Where - Side * (520.f + float(i) * 130.f) - Front * 200.f), Front.Rotation().Yaw);
+		}
+		// ---- Jonathan, both sides' (the player's as if bought in the hero list; the enemy's too here, whatever
+		// vl.Jonathan.Enemy says: TickJonathan brings him back after he falls): at the castle's door now
+		bJonathanBought[t] = true;
+		bJonathanOffered[t] = true;
+		JonathanWait[t] = 0.f;
+		if (const AVLTroop* J = Jonathans[t].Get(); !J || !J->IsAlive())
+		{
+			JonathanToCastle(t);
 		}
 		if (t == Player && Command)
 		{
@@ -3923,6 +3938,37 @@ void UVLBattle::SetupTestWorld()
 		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("test world: team %d has its castle at level %d, %d building(s) laid (%d found no place), %d troops (%d new) of %d housed, %d Builders, %d gold and %d food"),
 			t, GetCastleLevel(t), Laid, Missed, Army.Num(), Army.Num() - Had, GetPopulationCap(t), Construction->CountBuilders(t), Kingdoms[t].Gold, Kingdoms[t].Food);
+		// (the rest of what a side may have, for the look that everything is there: logged a moment later, once the
+		// fleet has put its troop ships in, UVLFleet::SpawnShips 0.25 s after play begins; they come at full health)
+		FTimerHandle Later;
+		World->GetTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, t]()
+		{
+			const UWorld* Here = GetWorld();
+			int32 Ships = 0, Catapults = 0;
+			float ShipHealth = 0.f;
+			if (const UVLFleet* Fleet = UVLFleet::Get(Here))
+			{
+				for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+				{
+					if (S.IsValid() && S->GetTeam() == t && !S->IsSunk())
+					{
+						++Ships;
+						ShipHealth = S->GetHealth();
+					}
+				}
+			}
+			TArray<AVLKing*> All;
+			GetUnits(t, All, true);
+			for (const AVLKing* U : All)
+			{
+				Catapults += U->KindId() == EVLUnitKind::Catapult ? 1 : 0;
+			}
+			const AVLTroop* J = Jonathans[t].Get();
+			UE_LOG(LogSovereignRealms, Log, TEXT("test world: team %d also has %d Siege Workshop(s), %d catapult(s), %d watch tower(s), %d farm(s), %d Granary, %d Treasury, %d barracks, %d range(s), %d Spy, Jonathan %s, %d troop ship(s) (health %.0f of %.0f)"),
+				t, CountBuildings(EVLBuilding::Workshop, t), Catapults, CountBuildings(EVLBuilding::Tower, t), CountBuildings(EVLBuilding::Farm, t), CountBuildings(EVLBuilding::Granary, t),
+				CountBuildings(EVLBuilding::Treasury, t), CountBuildings(EVLBuilding::Barracks, t), CountBuildings(EVLBuilding::Range, t), GetSpyCount(t), (J && J->IsAlive()) ? TEXT("at the castle") : TEXT("missing"),
+				Ships, ShipHealth, AVLTroopShip::MaxHealth);
+		}), 2.f, false);
 	}
 }
 
