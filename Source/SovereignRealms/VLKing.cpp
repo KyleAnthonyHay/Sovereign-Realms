@@ -1359,12 +1359,16 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 	bool bHit = false;
 	FVector Origin = FVector::ZeroVector, Dir = FVector::ForwardVector;
 	const bool bRay = PC->DeprojectScreenPositionToWorld(Point.X, Point.Y, Origin, Dir);
+	// (10 km: the overview zoomed all the way out frames the whole map from far off, 1950 m from its middle on Realm v3,
+	// and a ray to the top of the view runs some 2700 m to the ground. It was 2 km: a click on the upper part of the
+	// view met nothing there, no ground and no order.)
+	constexpr float Reach = 1000000.f;
 	if (bRay)
 	{
 		FCollisionQueryParams Params(TEXT("Pointer"), false);
 		for (int32 Try = 0; Try < 8 && !bHit; ++Try)
 		{
-			if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 200000.f, ECC_Visibility, Params))
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * Reach, ECC_Visibility, Params))
 			{
 				break;
 			}
@@ -1429,7 +1433,7 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		return Best;
 	}
 	// a troop ship (it has no collision: the pointer's ray against its hull and its sail), nearer than what the ray meets
-	if (AVLTroopShip* Ship = bRay ? AVLTroopShip::Pick(GetWorld(), Origin, Dir, bHit ? Hit.Distance : 200000.f) : nullptr)
+	if (AVLTroopShip* Ship = bRay ? AVLTroopShip::Pick(GetWorld(), Origin, Dir, bHit ? Hit.Distance : Reach) : nullptr)
 	{
 		return Ship;
 	}
