@@ -1181,8 +1181,12 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   harbour (the level's Dock of his side), or to a building of his on another land than his castle's (a mine he built
   on the island), docks and lands them; the landing party goes for the foe's nearest building on that land, one after
   another, the castle among them; the ship sails home for the next party. A crossing that finds no berth brings its
-  troops home. `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** take a Builder over (it never claims
-  the island's mines itself: it builds on its own isle only), or guard its ship at sea.
+  troops home. **Mine expeditions:** once its economy stands (a farm, a barracks and a range; 150 to 300 s in) and the
+  island has a free vein, the next crossing carries a Builder and one to three guards there instead (a Builder to spare
+  at home, the mine's price in hand, four troops staying home besides the guards; it saves for the price meanwhile).
+  The Builder claims the island's free mines one after the other and stays to mend them, and claims one again that
+  fell; its guards keep with it. Its land logic (building, patrols, guards, defending) keeps to its own isle.
+  `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** guard its ship at sea.
 - **The ground**: 222 tiles, 2.38 M faces at LOD 0 (0.94 / 0.81 M at LODs 1 and 2); 1,532 trees, 1,452 of them the
   hillsides' wood. 27,450 m² of each isle and all of the island can be walked on.
 
@@ -1210,7 +1214,8 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   limits (9 and 8), on rings round the castle by the construction's own placing (`FindPlacementNear`,
   `PlaceBuilding`, finished at once with `UVLConstruction::FinishNow`); every building at its top level, the map's
   own mine and tower too; its stores full; troops up to the ceiling of 120, three swordsmen to two archers (the
-  player's in six platoons of 20); all six Builders. Neutral mines stay neutral. The enemy commander plays on as
+  player's in six platoons of 20); all six Builders; a Siege Workshop and two catapults; a Spy; Jonathan (both sides').
+  Neutral mines stay neutral. Each side's troop ship is there at full health. The enemy commander plays on as
   usual, at the difficulty chosen. A test ground: its layout is not tidied (a building with no room at its place on its
   ring goes anywhere round the castle). With eight level-3 towers a side, the commander reckons the defence high: on
   Easy it attacks when its first attack is due (housing full), on Hard it held the crossing for the 11 minutes tried. Console: `vl.Map test`, or `vl.TestWorld
