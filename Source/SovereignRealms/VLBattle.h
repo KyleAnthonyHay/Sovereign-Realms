@@ -125,8 +125,8 @@ namespace VLRules
 	constexpr int32 StartGold = 400;
 	constexpr int32 StartFood = 300;
 	constexpr float PayoutInterval = 6.f;       // farms and mines
-	constexpr int32 StartSwordsmen = 4;          // each side, when a match starts on a map with both castles (3 until the 150 cap, 2026-11-29)
-	constexpr int32 StartArchers = 2;
+	constexpr int32 StartSwordsmen = 5;          // each side, when a match starts on a map with both castles (3 + 2 until the 200 cap, 2026-11-29)
+	constexpr int32 StartArchers = 3;
 	constexpr int32 RecruitBatch = 5;            // Shift + Train
 	constexpr int32 RecruitBatchLarge = 10;      // Ctrl / Cmd / Alt + Train
 	/** King David rises again at his castle this long after he falls (s). 100: five times the 20 s it was (the owner's
