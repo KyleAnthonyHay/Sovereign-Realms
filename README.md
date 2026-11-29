@@ -472,10 +472,10 @@ only while a Builder works at it.
 | Gold Mine (Economy) | `SM_MineCliff`, on a gold vein only: a neutral mine (taken over) or the ruin of a fallen one | 140 gold | 32 s | - |
 | Barracks (Military) | `SM_BarracksYard` | 110 gold | 32 s | - |
 | Archery Range (Military) | `SM_ArcheryHall` | 125 gold | 32 s | - |
+| Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 2 |
 | Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, +1 a castle level |
 
 Limits count only what a side raised in the match (the map's own farms and tower are its endowment). The first draft
-| Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 2 |
 never built a town hall, so it is not in the menu. Prices are the first draft's (`GranaryStats` 120 gold, `TreasuryStats`
 140). **Every time is twice the first draft's** (the owner's call, 2026-11-22: "if something takes 30 seconds, it should
 take 1 minute"): every site, every troop's training and every level raised; the Watch Tower takes three times as long
