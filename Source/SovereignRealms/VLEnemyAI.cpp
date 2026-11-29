@@ -345,6 +345,28 @@ FVector FVLCommander::ForwardPoint(UVLBattle* B, FString* OutName) const
 	// a little back from the bridge, so that the line forms on its own bank, on the highest ground near
 	P = VLAI::Snap(B, P + (Home - P).GetSafeNormal2D() * 700.f, 20);
 	P = VLAI::HighGround(B, P, 900.f);
+	// a map of several lands (the Sundered Isles): the sea is toward the foe. It waits at its gathering point by the
+	// road to its harbour (the level's Rally marker of its side, else its muster)
+	if (const UVLGrid* Grid = UVLGrid::Get(B->GetWorld()); Grid && Grid->IsBuilt() && Grid->HasSeveralLands()
+		&& (OverSea(B, Home, P) || Grid->NearestNode(P, 6, Grid->MainRegion()) == INDEX_NONE))
+	{
+		P = MusterPoint(B);
+		const FName Rally(*FString::Printf(TEXT("Rally:%d"), Team));
+		for (TActorIterator<AActor> It(B->GetWorld()); It; ++It)
+		{
+			if (It->ActorHasTag(Rally))
+			{
+				P = VLAI::Snap(B, It->GetActorLocation(), 20);
+				break;
+			}
+		}
+		Name = TEXT("its gathering ground");
+		if (OutName)
+		{
+			*OutName = Name;
+		}
+		return P;
+	}
 	if (OutName)
 	{
 		*OutName = Name;
@@ -383,9 +405,9 @@ int32 FVLCommander::PickContest(UVLBattle* B, float FieldPower, FVector* OutAt, 
 	for (int32 i = 0; i < Map.Points.Num(); ++i)
 	{
 		const FVLAIPoint& P = Map.Points[i];
-		if (P.Kind == EVLAIPoint::Flank)
+		if (P.Kind == EVLAIPoint::Flank || OverSea(B, Home, P.Pos))
 		{
-			continue;               // (the long way round is for raids and flanks, not for holding)
+			continue;               // (the long way round is for raids and flanks, not for holding; nor a point over the sea)
 		}
 		float Value = P.Value;
 		FVector At = P.Pos;
@@ -524,7 +546,7 @@ AActor* FVLCommander::PickTarget(UVLBattle* B, const FVector& From, float Power,
 		Others += (S.Team == Foe() && S.IsAlive() && S.Kind != EVLBuilding::Castle) ? 1 : 0;
 	}
 	// the final push (FinalPush): the castle, whatever stands round it
-	if (!bRaid && FinalPush() && FoeCastle && !(Skip && Skip->Contains(FoeCastle)))
+	if (!bRaid && FinalPush() && FoeCastle && !(Skip && Skip->Contains(FoeCastle)) && !OverSea(B, From, FoeCastle->GetActorLocation()))
 	{
 		if (OutDefence)
 		{
@@ -538,12 +560,17 @@ AActor* FVLCommander::PickTarget(UVLBattle* B, const FVector& From, float Power,
 		{
 			continue;
 		}
+		if (S.Actor.IsValid() && OverSea(B, From, S.Actor->GetActorLocation()))
+		{
+			continue;               // (over the sea: its ship's business, RunFerry)
+		}
 		float Value = 1.f;
 		switch (S.Kind)
 		{
 		case EVLBuilding::Mine: Value = FoeMines > OurMines ? 3.6f : 3.f; break;
 		case EVLBuilding::Farm: Value = 2.4f; break;
 		case EVLBuilding::Barracks:
+		case EVLBuilding::Workshop:
 		case EVLBuilding::Range: Value = 2.6f; break;
 		case EVLBuilding::Tower: Value = 1.f; break;
 		case EVLBuilding::Castle: Value = 4.f; break;
@@ -570,7 +597,6 @@ AActor* FVLCommander::PickTarget(UVLBattle* B, const FVector& From, float Power,
 			}
 		}
 		else if (S.Kind == EVLBuilding::Castle && ArmyRatio >= 1.5f && Power >= D)
-		case EVLBuilding::Workshop:
 		{
 			// its army well ahead of the foe's and the body a match for what stands there: finish it (balance runs,
 			// 2026-11-22: attacks went for the outlying mines for 90 minutes and no castle ever fell)
@@ -691,6 +717,7 @@ void FVLCommander::Think(UVLBattle* B)
 	ManageBuilding(B, Mine);
 	Recruit(B, Mine);
 	ManageSpy(B, Mine);
+	ManageSiege(B, Mine);
 	ManageTowers(B, Pool);
 	const bool bLook = Clock >= StrategyClock;
 	if (bLook)
@@ -698,6 +725,7 @@ void FVLCommander::Think(UVLBattle* B)
 		StrategyClock = Clock + Prof.StrategyEvery;
 		ChooseStrategy(B);
 	}
+	RunFerry(B, Pool);              // (a map of several lands: its crossings by troop ship, VLAIFerry.cpp)
 	ManageSquads(B, Pool);
 	RunSquads(B);
 	// With no attack out and no main body waiting for its flank, the next attack's time is a real one: never the
@@ -717,7 +745,6 @@ void FVLCommander::Think(UVLBattle* B)
 		for (const FVLSquad& S : Squads)
 		{
 			Parts.Add(FString::Printf(TEXT("%s#%d %d %s%s"), RoleName(S.Role), S.Id, S.Num(), TaskName(S.Task), S.GoalName.IsEmpty() ? TEXT("") : *(TEXT(" ") + S.GoalName)));
-	ManageSiege(B, Mine);
 		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s %s] posture %s (expand %.2f defend %.2f contest %.2f harass %.2f attack %.2f regroup %.2f) army %.1f vs ~%.1f (x%.2f) threat %.1f | %s"),
 			Team, UVLBattle::DifficultyName(Difficulty), *FString::Printf(TEXT("%d:%02d"), int32(Clock) / 60, int32(Clock) % 60), PostureName(Posture),
@@ -1155,7 +1182,8 @@ void FVLCommander::ChooseStrategy(UVLBattle* B)
 		for (AActor* Mine : MineList)
 		{
 			FVector At;
-			if (VLAI::IsFreeVein(B, Mine, &At) && Castle && FVector::Dist2D(At, Castle->GetActorLocation()) < 26000.f && Influence.FoeAt(At) < Influence.OwnAt(At) + 1.f)
+			if (VLAI::IsFreeVein(B, Mine, &At) && Castle && FVector::Dist2D(At, Castle->GetActorLocation()) < 26000.f && Influence.FoeAt(At) < Influence.OwnAt(At) + 1.f
+				&& !OverSea(B, Castle->GetActorLocation(), At))
 			{
 				++Veins;
 			}
@@ -1229,6 +1257,11 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 	int32 Swords = 0, Bows = 0, Engines = 0;
 	for (const AVLKing* U : Mine)
 	{
+		if (U->IsSiege())
+		{
+			++Engines;              // (its catapults: counted apart, below)
+			continue;
+		}
 		if (U->KindId() == EVLUnitKind::Spy || U->KindId() == EVLUnitKind::Builder)
 		{
 			continue;               // not part of the army's mix
@@ -1257,11 +1290,6 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 			if (B->Train(Castle, 1, true, TEXT("Builder")) > 0)
 			{
 				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: trains a builder (%d alive)"), Team, Builders);
-		if (U->IsSiege())
-		{
-			++Engines;              // (its catapults: counted apart, below)
-			continue;
-		}
 				return;             // one decision a think
 			}
 		}
@@ -1298,6 +1326,23 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 	// behind the foe's army: one more in each queue (Normal, Hard)
 	const int32 Queue = Prof.RecruitQueue + ((ArmyRatio < 0.8f && Prof.AdaptWeight > 0.f) ? 1 : 0);
 	const int32 Core = Swords + Bows;
+	// A CATAPULT, once it has an army to go with it (eight troops) and gold to spare after its price: one, a second
+	// when the foe has two watch towers or more, a third late in the match (15 min). One at a time in the workshop.
+	{
+		const VLRules::FTroop& Engine = VLRules::Troop(EVLUnitKind::Catapult);
+		const int32 WantEngines = 1 + (B->CountBuildings(EVLBuilding::Tower, Foe()) >= 2 ? 1 : 0) + (Clock > 900.f ? 1 : 0);
+		if (Core >= 8 && Engines < WantEngines && B->GetStock(Team, EVLRes::Gold) >= Engine.Cost.Gold + 150 && B->GetStock(Team, EVLRes::Food) >= Engine.Cost.Food + 100)
+		{
+			for (FVLBuildingState* S : Trainers)
+			{
+				if (S->Kind == EVLBuilding::Workshop && S->Queue.Num() == 0 && B->TrainRefusal(S->Actor.Get()).IsEmpty() && B->Train(S->Actor.Get(), 1, true) > 0)
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: builds a catapult (%d of %d wanted)"), Team, Engines + 1, WantEngines);
+					return;             // one decision a think
+				}
+			}
+		}
+	}
 	const bool bNeedSwords = Core == 0 || float(Swords) / Core < ShieldRatio;
 	const FString Order[2] = { bNeedSwords ? TEXT("Swordsman") : TEXT("Archer"), bNeedSwords ? TEXT("Archer") : TEXT("Swordsman") };
 	for (const FString& Kind : Order)
@@ -1322,51 +1367,6 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 	}
 }
 
-void FVLCommander::ManageUpgrades(UVLBattle* B)
-{
-	// housing short (or the stores filling) and the price to hand: raise the castle a level
-	if (AActor* Castle = B->GetCastle(Team))
-	// A CATAPULT, once it has an army to go with it (eight troops) and gold to spare after its price: one, a second
-	// when the foe has two watch towers or more, a third late in the match (15 min). One at a time in the workshop.
-	{
-		const VLRules::FTroop& Engine = VLRules::Troop(EVLUnitKind::Catapult);
-		const int32 WantEngines = 1 + (B->CountBuildings(EVLBuilding::Tower, Foe()) >= 2 ? 1 : 0) + (Clock > 900.f ? 1 : 0);
-		if (Core >= 8 && Engines < WantEngines && B->GetStock(Team, EVLRes::Gold) >= Engine.Cost.Gold + 150 && B->GetStock(Team, EVLRes::Food) >= Engine.Cost.Food + 100)
-		{
-			for (FVLBuildingState* S : Trainers)
-			{
-				if (S->Kind == EVLBuilding::Workshop && S->Queue.Num() == 0 && B->TrainRefusal(S->Actor.Get()).IsEmpty() && B->Train(S->Actor.Get(), 1, true) > 0)
-				{
-					UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: builds a catapult (%d of %d wanted)"), Team, Engines + 1, WantEngines);
-					return;             // one decision a think
-				}
-			}
-		}
-	}
-	{
-		FVLCost Cost;
-		if (B->UpgradeRefusal(Castle, &Cost).IsEmpty())
-		{
-			const bool bCrowded = B->GetPopulation(Team) + B->GetQueuedPopulation(Team) + 3 >= B->GetPopulationCap(Team);
-			const bool bFull = B->GetStock(Team, EVLRes::Gold) >= B->GetStorage(Team, EVLRes::Gold) * 0.85f;
-			if ((bCrowded || bFull) && B->GetStock(Team, EVLRes::Gold) >= Cost.Gold + 60)
-			{
-				B->Upgrade(Castle, true);
-			}
-		}
-	}
-	if (!Prof.bUpgrades)
-	{
-		return;
-	}
-	// gold piling up (Normal and Hard): a mine first (more gold), then the barracks and range, then farms and towers;
-	// under attack, the tower nearest the trouble first
-	const bool bSpare = B->GetStock(Team, EVLRes::Gold) >= B->GetStorage(Team, EVLRes::Gold) * 0.7f;
-	if (!bSpare)
-	{
-		return;
-	}
-	const bool bPressed = Clock - LastFoeAttack < 60.f || Clock - LastRaided < 90.f;
 void FVLCommander::ManageSiege(UVLBattle* B, const TArray<AVLKing*>& Mine)
 {
 	UVLCommand* Command = UVLCommand::Get(B);
@@ -1416,6 +1416,34 @@ void FVLCommander::ManageSiege(UVLBattle* B, const TArray<AVLKing*>& Mine)
 	}
 }
 
+void FVLCommander::ManageUpgrades(UVLBattle* B)
+{
+	// housing short (or the stores filling) and the price to hand: raise the castle a level
+	if (AActor* Castle = B->GetCastle(Team))
+	{
+		FVLCost Cost;
+		if (B->UpgradeRefusal(Castle, &Cost).IsEmpty())
+		{
+			const bool bCrowded = B->GetPopulation(Team) + B->GetQueuedPopulation(Team) + 3 >= B->GetPopulationCap(Team);
+			const bool bFull = B->GetStock(Team, EVLRes::Gold) >= B->GetStorage(Team, EVLRes::Gold) * 0.85f;
+			if ((bCrowded || bFull) && B->GetStock(Team, EVLRes::Gold) >= Cost.Gold + 60)
+			{
+				B->Upgrade(Castle, true);
+			}
+		}
+	}
+	if (!Prof.bUpgrades)
+	{
+		return;
+	}
+	// gold piling up (Normal and Hard): a mine first (more gold), then the barracks and range, then farms and towers;
+	// under attack, the tower nearest the trouble first
+	const bool bSpare = B->GetStock(Team, EVLRes::Gold) >= B->GetStorage(Team, EVLRes::Gold) * 0.7f;
+	if (!bSpare)
+	{
+		return;
+	}
+	const bool bPressed = Clock - LastFoeAttack < 60.f || Clock - LastRaided < 90.f;
 	auto Rank = [bPressed](EVLBuilding K) { return (bPressed && K == EVLBuilding::Tower) ? -1 : (K == EVLBuilding::Mine ? 0 : (K == EVLBuilding::Barracks || K == EVLBuilding::Range ? 1 : (K == EVLBuilding::Farm ? 2 : 3))); };
 	const FVLBuildingState* Best = nullptr;
 	for (const FVLBuildingState& S : B->GetBuildings())
@@ -1563,6 +1591,11 @@ void FVLCommander::ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine)
 		{
 			Want(EVLBuilding::Treasury, TEXT("gold store nearly full"));
 		}
+		// a siege workshop (one): once the castle is at the level it needs, the trainers stand and the match is under way
+		if (B->CountBuildings(EVLBuilding::Workshop, Team) == 0 && B->GetCastleLevel(Team) >= VLRules::WorkshopCastleLevel && Barracks > 0 && Ranges > 0 && Clock > 480.f && Gold > 300)
+		{
+			Want(EVLBuilding::Workshop, TEXT("siege engines"));
+		}
 		Want(EVLBuilding::Farm, TEXT("more"));
 		if (Gold > 600) { Want(EVLBuilding::Mine, TEXT("gold to spare")); Want(EVLBuilding::Tower, TEXT("gold to spare")); }      // gold to spare
 	}
@@ -1591,11 +1624,6 @@ bool FVLCommander::TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near)
 {
 	UVLConstruction* C = UVLConstruction::Get(B);
 	const AActor* Castle = B->GetCastle(Team);
-		// a siege workshop (one): once the castle is at the level it needs, the trainers stand and the match is under way
-		if (B->CountBuildings(EVLBuilding::Workshop, Team) == 0 && B->GetCastleLevel(Team) >= VLRules::WorkshopCastleLevel && Barracks > 0 && Ranges > 0 && Clock > 480.f && Gold > 300)
-		{
-			Want(EVLBuilding::Workshop, TEXT("siege engines"));
-		}
 	if (!C || !Castle)
 	{
 		return false;
@@ -1622,9 +1650,9 @@ bool FVLCommander::TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near)
 		for (AActor* It : MineList)
 		{
 			FVector At;
-			if (!VLAI::IsFreeVein(B, It, &At))
+			if (!VLAI::IsFreeVein(B, It, &At) || OverSea(B, Base, At))
 			{
-				continue;
+				continue;           // (a vein over the sea: no Builder of its goes there)
 			}
 			const float D = float(FVector::Dist2D(At, Base));
 			const bool bHeld = Near && FVector::Dist2D(At, *Near) < 4000.f;
@@ -1696,6 +1724,7 @@ bool FVLCommander::TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near)
 		{
 		case EVLBuilding::Farm: At = Base - Fwd * 1800.f + Side * FMath::FRandRange(-2500.f, 2500.f); break;                     // behind the castle
 		case EVLBuilding::Barracks:
+		case EVLBuilding::Workshop:
 		case EVLBuilding::Range: At = Base + Fwd * 600.f + Side * (FMath::RandBool() ? 1.f : -1.f) * FMath::FRandRange(2400.f, 3200.f); break;   // beside it, toward the foe
 		default: break;
 		}
@@ -1724,7 +1753,6 @@ void FVLCommander::ManageTowers(UVLBattle* B, TArray<AVLKing*>& Pool)
 {
 	// archers on its watch towers' lookouts (Normal, Hard): they shoot from there at twice an archer's reach. Hurt
 	// archers first; never the last few, and none from a body that is out
-		case EVLBuilding::Workshop:
 	if (Prof.TowerArchers <= 0 || Clock < NextGarrison)
 	{
 		return;

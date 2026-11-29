@@ -6,6 +6,7 @@
 class UVLBattle;
 class AVLKing;
 class AActor;
+class AVLTroopShip;
 enum class EVLBuilding : uint8;
 enum class EVLFormation : uint8;
 enum class EVLStance : uint8;
@@ -160,6 +161,26 @@ struct FVLSquad
 	bool IsOut() const { return Task == EVLSquadTask::Attack || Task == EVLSquadTask::Raid; }
 };
 
+/** The commander's crossings by troop ship, on a map of several lands (VLAIFerry.cpp). */
+struct FVLFerry
+{
+	enum class EStage : uint8 { Idle, Boarding, Crossing, Landing, Returning };
+	EStage Stage = EStage::Idle;
+	TWeakObjectPtr<AVLTroopShip> Ship;
+	TArray<TWeakObjectPtr<AVLKing>> Party;      // the troops it took for the crossing under way (not the squads' from then on)
+	TArray<TWeakObjectPtr<AVLKing>> Ashore;     // those it has landed over the sea: they fight on there
+	TWeakObjectPtr<AActor> Target;              // what the landed go for
+	FVector Home = FVector::ZeroVector;         // its own harbour (its pier)
+	FVector LandAt = FVector::ZeroVector;       // where the crossing under way lands
+	bool bHasHome = false;
+	float Since = 0.f;                          // when the stage began (Clock)
+	float NextTrip = 0.f;
+	float LastOrder = -100.f;
+	float LastTry = -100.f;
+	int32 Trips = 0;
+	int32 Tries = 0;
+};
+
 /**
  * One kingdom's commander: the main game's FSRCommander and USRAISubsystem grown into a commander of three layers, on
  * this game's units, buildings and orders (UVLCommand's standing orders). It plays by the player's rules and knows only
@@ -243,6 +264,9 @@ struct FVLCommander
 	int32 RaidsSent = 0;
 	float LastReinforce = -100.f;
 
+	// ---- the sea (VLAIFerry.cpp): on a map of several lands its attacks go by its troop ship
+	FVLFerry Ferry;
+
 	// ---- economy
 	float ShieldRatio = 0.55f;
 	float NextSpyOrder = 0.f;           // when its Spy is next sent somewhere to look
@@ -311,6 +335,13 @@ private:
 	 *  and sent from one look-out to the next beside the foe's buildings (its castle most often), far enough out not
 	 *  to be noticed; hurt, it goes home and stays (the main game's ManageScout). */
 	void ManageSpy(UVLBattle* B, const TArray<AVLKing*>& Mine);
+	/** Its catapults (VLCatapult.*): built at its Siege Workshop (ManageBuilding lays one once its castle is at level
+	 *  VLRules::WorkshopCastleLevel; Recruit builds one, then more as the match goes on), and kept OUT of the squads:
+	 *  at half a troop's pace they would hold a whole army to theirs. They roll after the army on their own: when
+	 *  an army is out attacking, they are ordered onto what it attacks (they throw from 50 m and shell what else is in
+	 *  reach once it has fallen); with no attack out, they go back to the gathering point. */
+	void ManageSiege(UVLBattle* B, const TArray<AVLKing*>& Mine);
+	float SiegeClock = 0.f;
 	void ManageUpgrades(UVLBattle* B);
 	/** What to build next and where (the main game's ManageEconomy, driven by the posture): one site at a time per Builder. */
 	void ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine);
@@ -318,6 +349,12 @@ private:
 	 *  out toward the foe and apart (or by Near when given: a raided farm or mine), a mine on the best free vein. */
 	bool TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near = nullptr);
 	void ManageTowers(UVLBattle* B, TArray<AVLKing*>& Pool);
+	// the sea (VLAIFerry.cpp)
+	/** One look at its crossings: who goes aboard, where the ship sails, what the landed do. Takes its own out of Pool.
+	 *  Nothing on a map of one land. */
+	void RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool);
+	/** Does the sea lie between the two points (a map of several lands, the points on different ones)? */
+	bool OverSea(UVLBattle* B, const FVector& From, const FVector& To) const;
 	// squads (VLAISquads.cpp)
 	void ManageSquads(UVLBattle* B, TArray<AVLKing*>& Pool);
 	void RunSquads(UVLBattle* B);
@@ -335,13 +372,6 @@ private:
 	void HoldAt(UVLBattle* B, FVLSquad& S, const FVector& Where, const FString& Name);
 	void MarchTo(UVLBattle* B, FVLSquad& S, const FVector& Where, bool bRun, EVLFormation Shape, bool bFight = true);
 	bool LaunchAttack(UVLBattle* B, FVLSquad& Field);
-	/** Its catapults (VLCatapult.*): built at its Siege Workshop (ManageBuilding lays one once its castle is at level
-	 *  VLRules::WorkshopCastleLevel; Recruit builds one, then more as the match goes on), and kept OUT of the squads:
-	 *  at half a troop's pace they would hold a whole army to theirs. They roll after the army on their own: when
-	 *  an army is out attacking, they are ordered onto what it attacks (they throw from 50 m and shell what else is in
-	 *  reach once it has fallen); with no attack out, they go back to the gathering point. */
-	void ManageSiege(UVLBattle* B, const TArray<AVLKing*>& Mine);
-	float SiegeClock = 0.f;
 	/** The body an attack would take (the field army's and its picket's troops not fighting, the healthiest, up to the
 	 *  attack cap) and the target it would go for (the foe on the way counted), with the defence it expects. The
 	 *  strategy and the launch use the same, so that the posture and the deed agree. */
