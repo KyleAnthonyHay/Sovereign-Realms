@@ -89,6 +89,11 @@ namespace VLRules
 	/** The same for blades (the sword's reach and the swordsmen's closing in, UVLSwordsmanCombat::DistanceTo, AVLKing::HitDummies):
 	 *  wider, so troops crowding a building's walls, porches and props all reach it (was BuildingHitPad, 80, until 2026-11-23). */
 	constexpr float MeleeBuildingPad = 220.f;
+	/** A foe's ship (AVLTroopShip::IsAfloat) is in a blade's reach when its hull's side is this close to the swordsman
+	 *  on the ground plane (cm), and he is within MeleeShipRise of its waterline in height: a ship landed or docked at
+	 *  the shore; one out on the water is beyond any blade (FindFoeIn, AVLKing's blow, UVLSwordsmanCombat). */
+	constexpr float MeleeShipReach = 320.f;
+	constexpr float MeleeShipRise = 450.f;
 	/** The king heals when nothing has hurt him for this long (s), this much of his most health a second (both kings). */
 	constexpr float KingRestDelay = 8.f;
 	constexpr float KingRestRate = 0.04f;
@@ -678,6 +683,8 @@ private:
 	void TickCastleCorners(float Dt);
 	/** The castle's volley: each standing corner's archer at the foe nearest it (TickDefence). */
 	void ShootFromCorners(FVLBuildingState& B, const TArray<TPair<float, AVLKing*>, TInlineAllocator<32>>& InReach);
+	/** The same at a foe's ship (no troop in reach): each standing corner within reach of it looses at its side. */
+	void ShootShipFromCorners(FVLBuildingState& B, class AVLTroopShip* Ship);
 	void ShowCornerFigure(FVLBuildingState& B, int32 Corner, bool bShow);
 	/** Where the damage being dealt landed (DamageAt), for the castle's corners. */
 	FVector HitAt = FVector::ZeroVector;

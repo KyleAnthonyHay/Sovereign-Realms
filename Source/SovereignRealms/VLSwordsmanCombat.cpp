@@ -4,6 +4,7 @@
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLBattle.h"
+#include "VLTroopShip.h"
 #include "Algo/Sort.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -252,9 +253,11 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s"), N, *Foe->GetDisplayName());
 		return N;
 	}
-	if (Battle && Battle->FindBuilding(Target))
+	if (Battle && (Battle->FindBuilding(Target) || Cast<AVLTroopShip>(Target)))
 	{
-		// a building: the rings go round the point of its walls nearest the group, a step out from them
+		// a building (or a foe's ship: its hull's side; only one at the shore can be reached, else they stop short on
+		// the ground nearest it and give up, GiveUpBeyond): the rings go round the point of its walls nearest the
+		// group, a step out from them
 		FVector Wall;
 		Battle->DistanceTo(Target, FVector(Mid.X, Mid.Y, Centre.Z), &Wall);
 		const FVector Out = (FVector(Mid.X, Mid.Y, Wall.Z) - Wall).GetSafeNormal2D();
@@ -414,7 +417,7 @@ void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	}
 	FVector To = Dummy->GetActorLocation() - Unit->GetActorLocation();
 	To.Z = 0.f;
-	if (Battle && Battle->FindBuilding(Dummy))
+	if (Battle && (Battle->FindBuilding(Dummy) || Cast<AVLTroopShip>(Dummy)))
 	{
 		FVector Wall;
 		Battle->DistanceTo(Dummy, Unit->GetFeet(), &Wall);
@@ -485,6 +488,16 @@ float UVLSwordsmanCombat::DistanceTo(const AVLKing* Unit, const AActor* To) cons
 	if (Battle && Battle->FindBuilding(To))
 	{
 		return FMath::Max(0.f, Battle->DistanceTo(To, Unit->GetFeet()) - VLRules::MeleeBuildingPad) + 100.f;     // to its hit box (a blade's)
+	}
+	if (const AVLTroopShip* Ship = Cast<AVLTroopShip>(To))
+	{
+		// to its hull's side, so that its BlowReach is the blow's own reach of a hull (VLRules::MeleeShipReach); a
+		// hull out of a blade's reach in height is as far as can be
+		if (FMath::Abs(Ship->GetActorLocation().Z - Unit->GetFeet().Z) >= VLRules::MeleeShipRise)
+		{
+			return TNumericLimits<float>::Max() * 0.5f;
+		}
+		return FMath::Max(0.f, Ship->HullDistance(Unit->GetFeet()) - (VLRules::MeleeShipReach - BlowReach));
 	}
 	return FVector::Dist2D(To->GetActorLocation(), Unit->GetActorLocation());
 }

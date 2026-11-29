@@ -9,6 +9,7 @@
 #include "VLKing.h"
 #include "VLPlayerController.h"
 #include "VLSwordsmanCombat.h"
+#include "VLTroopShip.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -351,9 +352,10 @@ FVector UVLArcherCombat::OrderTarget() const
 	{
 		const UVLBattle* Battle = UVLBattle::Get(this);
 		const AActor* Owner = GetOwner();
-		if (Battle && Owner && (Cast<AVLKing>(Target.Get()) || Battle->FindBuilding(Target.Get())))
+		if (Battle && Owner && (Cast<AVLKing>(Target.Get()) || Battle->FindBuilding(Target.Get()) || Cast<AVLTroopShip>(Target.Get())))
 		{
-			// a foe's chest (where it will be when the arrow gets there) or a point of a building's wall facing her
+			// a foe's chest (where it will be when the arrow gets there), a point of a building's wall facing her, or
+			// the middle of a foe's ship's side facing her (UVLBattle::AimPoint)
 			FVector At = Battle->AimPoint(Target.Get(), Owner->GetActorLocation());
 			At += Target->GetVelocity() * (FVector::Dist(Owner->GetActorLocation(), At) / FMath::Max(ArrowSpeed, 100.f));
 			return At;

@@ -2168,7 +2168,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShip(TEXT("vl.Ship"),
-		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y [queue] | patrol X Y [add] | dock | stop | moor X Y Yaw | pos   (#n: which ship, default the player's first; X Y in cm)"),
+		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y [queue] | patrol X Y [add] | dock | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
 		{
 			TArray<FString> Args(InArgs);
@@ -2256,6 +2256,22 @@ namespace
 			else if (Verb == TEXT("moor") && Args.Num() >= 4)
 			{
 				Ship->Moor(FVector(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), Ship->GetActorLocation().Z), FCString::Atof(*Args[3]));
+			}
+			else if (Verb == TEXT("attack") || Verb == TEXT("hp"))
+			{
+				// attack: the selection attacks this ship as a right click on it does (UVLCommand::OrderChain: an enemy ship
+				// is a target, empty or not). hp: its hull's health
+				if (Verb == TEXT("attack"))
+				{
+					TArray<AVLKing*> Units;
+					if (UVLCommand* Command = UVLCommand::Get(World))
+					{
+						Command->GetSelection(Units);
+						const bool bOk = Command->OrderChain(Units, Ship, Ship->GetActorLocation(), false, EVLFormation::Line, false);
+						UE_LOG(LogSovereignRealms, Log, TEXT("ship: attack by %d unit(s) %s"), Units.Num(), bOk ? TEXT("ordered") : TEXT("refused"));
+					}
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s team %d hull %.0f / %.0f%s"), *Ship->GetName(), Ship->GetTeam(), Ship->GetHealth(), AVLTroopShip::MaxHealth, Ship->IsAfloat() ? TEXT("") : TEXT(" (going down)"));
 			}
 			else if (Verb == TEXT("pos"))
 			{

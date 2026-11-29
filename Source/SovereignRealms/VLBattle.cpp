@@ -16,6 +16,7 @@
 #include "VLNet.h"
 #include "VLGameMode.h"
 #include "VLPlayerController.h"
+#include "VLTroopShip.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -782,6 +783,10 @@ int32 UVLBattle::TeamOf(const AActor* Actor) const
 	{
 		return B->Team;
 	}
+	if (const AVLTroopShip* Ship = Cast<AVLTroopShip>(Actor))
+	{
+		return Ship->GetTeam();         // (a ship is a target too: AVLTroopShip::IsAfloat)
+	}
 	return Neutral;
 }
 
@@ -794,6 +799,10 @@ bool UVLBattle::IsAlive(const AActor* Actor) const
 	if (const AVLKing* U = Cast<AVLKing>(Actor))
 	{
 		return U->IsAlive();
+	}
+	if (const AVLTroopShip* Ship = Cast<AVLTroopShip>(Actor))
+	{
+		return Ship->IsAfloat();
 	}
 	const FVLBuildingState* B = FindBuilding(Actor);
 	return !B || B->IsAlive();
@@ -974,6 +983,10 @@ float UVLBattle::DistanceTo(const AActor* Target, const FVector& From, FVector* 
 		}
 		return FVector::Dist2D(F, From);
 	}
+	if (const AVLTroopShip* Ship = Cast<AVLTroopShip>(Target))
+	{
+		return Ship->HullDistance(From, OutPoint);      // (to its side)
+	}
 	FTransform T;
 	FBox Local;
 	if (FindBuilding(Target) && BoxOf(Target, T, Local))
@@ -1113,6 +1126,10 @@ FVector UVLBattle::AimPoint(const AActor* Target, const FVector& From) const
 	{
 		return U->GetActorLocation() + FVector(0.f, 0.f, 10.f);         // the chest
 	}
+	if (const AVLTroopShip* Ship = Cast<AVLTroopShip>(Target))
+	{
+		return Ship->HullAimPoint(From);        // the middle of its side facing the archer
+	}
 	if (const FVLBuildingState* B = FindBuilding(Target))
 	{
 		// a castle: its nearest standing corner first (its archer is the one shooting back; VLCastleCorners.cpp)
@@ -1248,6 +1265,10 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 		}
 		U->ReceiveDamage(Amount, By);       // (at 0 it calls OnUnitKilled)
 		return Amount;
+	}
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Target))
+	{
+		return Ship->TakeHit(Amount, ByTeam);      // its hull (a blade's blow, as an arrow's: VLTroopShipHealth.cpp)
 	}
 	FVLBuildingState* B = FindBuilding(Target);
 	if (!B)
@@ -2340,7 +2361,54 @@ void UVLBattle::TickDefence(float Dt)
 		}
 		if (InReach.Num() == 0)
 		{
-			B.Defence = 0.25f;
+			// no troop in reach: a foe's ship (empty or not) in reach of its walls is shot at, its hull (the owner's
+			// call, 2026-11-29; the arrows strike it through UVLArrows' HullOnPath)
+			AVLTroopShip* Ship = nullptr;
+			if (const UVLFleet* Fleet = World->GetSubsystem<UVLFleet>())
+			{
+				float BestShip = L.Range;
+				for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+				{
+					AVLTroopShip* Sh = S.Get();
+					if (!Sh || !Sh->IsAfloat() || Sh->GetTeam() == B.Team || Sh->GetTeam() < 0)
+					{
+						continue;
+					}
+					FVector Side;
+					Sh->HullDistance(A->GetActorLocation(), &Side);
+					const float D = DistanceTo(A, Side);
+					if (D <= BestShip)
+					{
+						BestShip = D;
+						Ship = Sh;
+					}
+				}
+			}
+			if (!Ship)
+			{
+				B.Defence = 0.25f;
+				continue;
+			}
+			B.Defence = L.Interval * FMath::FRandRange(0.9f, 1.1f);
+			if (B.Kind == EVLBuilding::Castle)
+			{
+				ShootShipFromCorners(B, Ship);
+				continue;
+			}
+			FVector ShipOrigin, ShipExtent;
+			A->GetActorBounds(true, ShipOrigin, ShipExtent);
+			for (int32 k = 0; k < L.Archers; ++k)
+			{
+				FVector Muzzle(ShipOrigin.X, ShipOrigin.Y, ShipOrigin.Z + ShipExtent.Z * 0.7f);
+				const float Speed = 5200.f;
+				FVector Aim = Ship->HullAimPoint(Muzzle);
+				Aim += Ship->GetVelocity() * (FVector::Dist(Muzzle, Aim) / Speed);
+				const float Gravity = UVLArrows::ArcGravity(float(FVector::Dist2D(Muzzle, Aim)), Speed, 980.f, 50.f, 2000.f, 1.f);
+				FVector Dir;
+				UVLArrows::SolveArc(Muzzle, Aim, Speed, Gravity, Dir);
+				Muzzle += Dir * 120.f;          // (out from the walls)
+				Arrows->FireFrom(A, B.Team, Muzzle, Dir * Speed, Gravity, L.Damage);
+			}
 			continue;
 		}
 		InReach.Sort([](const TPair<float, AVLKing*>& X, const TPair<float, AVLKing*>& Y) { return X.Key < Y.Key; });
@@ -2577,6 +2645,18 @@ AActor* UVLBattle::FindFoeIn(const AVLKing* U, float Range, bool bUnitsOnly, con
 		{
 			BestD = D;
 			Best = const_cast<AVLKing*>(F);
+		}
+	}
+	// a foe's ship (afloat, with or without anyone aboard; the owner's call, 2026-11-29): after troops, before
+	// buildings; from a lookout too. A blade only one it can reach: the hull right by the ground it stands on (a ship
+	// landed or docked at the shore). (Not for bUnitsOnly: "a troop that comes into sight" draws a unit off a building
+	// or a ship it is fighting.)
+	if (!Best && !bUnitsOnly)
+	{
+		if (AVLTroopShip* Ship = AVLTroopShip::NearestFoeShip(GetWorld(), Me, bMelee ? FMath::Min(Range, VLRules::MeleeShipReach) : Range, U->Team);
+			Ship && FMath::Abs(Ship->GetActorLocation().Z - Me.Z) < (bMelee ? VLRules::MeleeShipRise : 2500.f))
+		{
+			return Ship;
 		}
 	}
 	if (Best || bUnitsOnly || U->IsGarrisoned())

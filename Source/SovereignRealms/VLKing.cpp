@@ -1228,6 +1228,21 @@ void AVLKing::HitDummies(float Share)
 				}
 			}
 		}
+		if (!Struck)
+		{
+			// a foe's ship whose hull is at the blade (landed or docked at the shore: VLRules::MeleeShipReach)
+			float ShipD = 0.f;
+			if (AVLTroopShip* Ship = AVLTroopShip::NearestFoeShip(GetWorld(), GetFeet(), VLRules::MeleeShipReach, Team, &ShipD);
+				Ship && FMath::Abs(Ship->GetActorLocation().Z - GetFeet().Z) < VLRules::MeleeShipRise)
+			{
+				FVector Side;
+				Ship->HullDistance(GetFeet(), &Side);
+				if (Ship == Fighting || ShipD < 40.f || FVector::DotProduct((Side - Me).GetSafeNormal2D(), Fwd) > 0.f)
+				{
+					Struck = Ship;
+				}
+			}
+		}
 		if (Struck && Battle->Damage(Struck, SwingDamage() * Share, this, Team) > 0.f && Cast<AVLKing>(Struck))
 		{
 			Battle->PlayAt(TEXT("S_SwordHit"), Struck->GetActorLocation(), 0.55f, 3500.f, 0.06f);

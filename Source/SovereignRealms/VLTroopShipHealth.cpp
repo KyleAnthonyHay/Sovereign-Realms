@@ -122,6 +122,67 @@ void AVLTroopShip::TickSinking()
 	}
 }
 
+float AVLTroopShip::HullDistance(const FVector& From, FVector* OutPoint) const
+{
+	const FTransform& Xf = GetActorTransform();
+	FVector L = Xf.InverseTransformPosition(From);
+	const bool bInside = L.X > Deck::SternX && L.X < Deck::StemX && FMath::Abs(L.Y) < Deck::HalfBeam;
+	L.X = FMath::Clamp(L.X, double(Deck::SternX), double(Deck::StemX));
+	L.Y = FMath::Clamp(L.Y, double(-Deck::HalfBeam), double(Deck::HalfBeam));
+	L.Z = 0.f;
+	const FVector W = Xf.TransformPosition(L);
+	if (OutPoint)
+	{
+		*OutPoint = W;
+	}
+	return bInside ? 0.f : float(FVector::Dist2D(W, From));
+}
+
+FVector AVLTroopShip::HullAimPoint(const FVector& From) const
+{
+	const FTransform& Xf = GetActorTransform();
+	const FVector L = Xf.InverseTransformPosition(From);
+	// the side facing From (a beam, or the bow or the stern if it is further off along the keel than abeam), a little
+	// way in so the arrow meets it, half way up
+	const float Mid = 0.5f * (Deck::SternX + Deck::StemX);
+	FVector P(FMath::Clamp(float(L.X), Deck::SternX + 150.f, Deck::StemX - 150.f), FMath::Sign(L.Y) * (Deck::HalfBeam - 40.f), 0.5f * (Deck::RailZ - 40.f - Deck::Draught));
+	if (FMath::Abs(float(L.X) - Mid) - 0.5f * (Deck::StemX - Deck::SternX) > FMath::Abs(float(L.Y)) - Deck::HalfBeam)
+	{
+		P = FVector(L.X > Mid ? Deck::StemX - 150.f : Deck::SternX + 150.f, FMath::Clamp(float(L.Y), -Deck::HalfBeam * 0.5f, Deck::HalfBeam * 0.5f), P.Z);
+	}
+	return Xf.TransformPosition(P);
+}
+
+AVLTroopShip* AVLTroopShip::NearestFoeShip(const UWorld* World, const FVector& At, float Range, int32 ByTeam, float* OutDist)
+{
+	const UVLFleet* Fleet = World ? World->GetSubsystem<UVLFleet>() : nullptr;
+	if (!Fleet || ByTeam < 0)
+	{
+		return nullptr;
+	}
+	AVLTroopShip* Best = nullptr;
+	float BestD = Range;
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		AVLTroopShip* Ship = S.Get();
+		if (!Ship || Ship->Team == ByTeam || Ship->Team < 0 || !Ship->IsAfloat())
+		{
+			continue;
+		}
+		const float D = Ship->HullDistance(At);
+		if (D <= BestD)
+		{
+			BestD = D;
+			Best = Ship;
+		}
+	}
+	if (OutDist)
+	{
+		*OutDist = BestD;
+	}
+	return Best;
+}
+
 AVLTroopShip* AVLTroopShip::HullOnPath(const UWorld* World, const FVector& From, const FVector& To, int32 ByTeam, float& OutT)
 {
 	const UVLFleet* Fleet = World ? World->GetSubsystem<UVLFleet>() : nullptr;

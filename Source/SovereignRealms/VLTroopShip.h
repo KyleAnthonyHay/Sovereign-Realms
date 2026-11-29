@@ -227,6 +227,21 @@ public:
 	/** The first ship of ByTeam's foe that the segment From-To goes into (its sides, below the bulwark's top), or null; OutT:
 	 *  how far along the segment (0..1). */
 	static AVLTroopShip* HullOnPath(const UWorld* World, const FVector& From, const FVector& To, int32 ByTeam, float& OutT);
+	/**
+	 * A TARGET (the owner's call, 2026-11-29: an enemy ship can be attacked even with nobody aboard). Afloat: not
+	 * sunk, not going down. UVLBattle takes a ship as a foe's thing like a unit or a building (TeamOf, IsAlive,
+	 * DistanceTo, AimPoint, Damage: TakeHit), so an attack order on it, the towers, the castle and auto-targeting reach
+	 * it; a blade only where the hull is within its reach of the ground (a ship landed or docked at the shore).
+	 */
+	bool IsAfloat() const { return !bSinking && !IsSunk(); }
+	/** cm (on the ground plane) from From to its hull's side (0 inside it); OutPoint: that point of the side, at the
+	 *  waterline. */
+	float HullDistance(const FVector& From, FVector* OutPoint = nullptr) const;
+	/** Where an arrow aimed at it from From goes in: the middle of the side that faces From, between the waterline and
+	 *  the bulwark's top (UVLArrows: HullOnPath). */
+	FVector HullAimPoint(const FVector& From) const;
+	/** The foe's ship (afloat) of ByTeam's nearest to At within Range of its hull, or null. */
+	static AVLTroopShip* NearestFoeShip(const UWorld* World, const FVector& At, float Range, int32 ByTeam, float* OutDist = nullptr);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	// ---- multiplayer (VLNet.h). The host runs every ship (its sailing, docking, boarding and landing); the ship and

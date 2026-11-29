@@ -205,9 +205,9 @@ FString UVLCatapultCombat::Describe() const
 float UVLCatapultCombat::MarkDistance(const AVLKing* Unit, const AActor* To) const
 {
 	const UVLBattle* Battle = UVLBattle::Get(this);
-	if (Battle && To && Battle->FindBuilding(To))
+	if (Battle && To && (Battle->FindBuilding(To) || Cast<AVLTroopShip>(To)))
 	{
-		return Battle->DistanceTo(To, Unit->GetFeet());
+		return Battle->DistanceTo(To, Unit->GetFeet());      // (a ship: to its hull's side)
 	}
 	if (const AVLKing* Foe = Cast<AVLKing>(To))
 	{
@@ -327,6 +327,28 @@ AActor* UVLCatapultCombat::FindMark(AVLKing* Unit) const
 		{
 			BestD = D;
 			Best = A;
+		}
+	}
+	if (Best)
+	{
+		return Best;
+	}
+	// then a foe's ship in reach, empty or not (the owner's call, 2026-11-29): the stone at its deck (UVLSiege::Land)
+	if (const UVLFleet* Fleet = World->GetSubsystem<UVLFleet>())
+	{
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+		{
+			AVLTroopShip* Ship = S.Get();
+			if (!Ship || !Ship->IsAfloat() || Ship->GetTeam() < 0 || Ship->GetTeam() == Unit->Team)
+			{
+				continue;
+			}
+			const float D = Ship->HullDistance(Me);
+			if (D >= Min && D < BestD && Clear(Ship->GetActorLocation()))
+			{
+				BestD = D;
+				Best = Ship;
+			}
 		}
 	}
 	if (Best)
@@ -666,7 +688,7 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	const float Dist = Mark ? MarkDistance(Unit, Mark) : float(FVector::Dist2D(GroundAim, Me));
 	// the nearest point of the mark, to walk towards or away from
 	FVector Near = Spot;
-	if (Mark && Battle && Battle->FindBuilding(Mark))
+	if (Mark && Battle && (Battle->FindBuilding(Mark) || Cast<AVLTroopShip>(Mark)))
 	{
 		Battle->DistanceTo(Mark, Me, &Near);
 	}

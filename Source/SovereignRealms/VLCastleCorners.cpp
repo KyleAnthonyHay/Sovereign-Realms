@@ -28,6 +28,7 @@
 #include "VLConstruction.h"
 #include "VLEnemyAI.h"
 #include "VLNet.h"
+#include "VLTroopShip.h"
 #include "VLKing.h"
 #include "VLTroop.h"
 #include "Components/StaticMeshComponent.h"
@@ -397,6 +398,35 @@ void UVLBattle::ShootFromCorners(FVLBuildingState& B, const TArray<TPair<float, 
 		Muzzle += Dir * 60.f;           // (clear of the merlons)
 		Arrows->FireFrom(A, B.Team, Muzzle, Dir * Speed, Gravity, L.Damage);
 		B.CornerYaw[k] = (Aim - Muzzle).Rotation().Yaw;      // (its figure turns to it: TickCastleCorners)
+	}
+}
+
+void UVLBattle::ShootShipFromCorners(FVLBuildingState& B, AVLTroopShip* Ship)
+{
+	UVLArrows* Arrows = UVLArrows::Get(this);
+	AActor* A = B.Actor.Get();
+	if (!Arrows || !A || !Ship || !Ship->IsAfloat())
+	{
+		return;
+	}
+	const VLRules::FLevel& L = VLRules::Level(EVLBuilding::Castle, B.Level);
+	for (int32 k = 0; k < VLRules::MaxCorners; ++k)
+	{
+		if (!IsCornerUp(B, k) || Ship->HullDistance(CornerPoint(A, k, 0.f)) > L.Range + 700.f)
+		{
+			continue;
+		}
+		// at its side facing the corner (the hull: UVLArrows' HullOnPath), where it will be when the arrow gets there
+		FVector Muzzle = CornerPoint(A, k, LookoutFloor + 140.f);
+		const float Speed = 5200.f;
+		FVector Aim = Ship->HullAimPoint(Muzzle);
+		Aim += Ship->GetVelocity() * (FVector::Dist(Muzzle, Aim) / Speed);
+		const float Gravity = UVLArrows::ArcGravity(float(FVector::Dist2D(Muzzle, Aim)), Speed, 980.f, 50.f, 2000.f, 1.f);
+		FVector Dir;
+		UVLArrows::SolveArc(Muzzle, Aim, Speed, Gravity, Dir);
+		Muzzle += Dir * 60.f;           // (clear of the merlons)
+		Arrows->FireFrom(A, B.Team, Muzzle, Dir * Speed, Gravity, L.Damage);
+		B.CornerYaw[k] = (Aim - Muzzle).Rotation().Yaw;
 	}
 }
 
