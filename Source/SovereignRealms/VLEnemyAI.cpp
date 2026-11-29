@@ -495,7 +495,7 @@ void FVLCommander::PatrolPoints(UVLBattle* B, TArray<FVector>& Out) const
 	Add(MusterPoint(B));
 	for (const FVLBuildingState& S : B->GetBuildings())
 	{
-		if (S.Team != Team || !S.IsAlive() || S.Kind == EVLBuilding::Castle || S.Kind == EVLBuilding::None || B->DistanceTo(S.Actor.Get(), C) > Prof.PatrolRadius)
+		if (S.Team != Team || !S.IsAlive() || S.Kind == EVLBuilding::Castle || S.Kind == EVLBuilding::None || B->DistanceTo(S.Actor.Get(), C) > Prof.PatrolRadius || OverSea(B, C, S.Rest))
 		{
 			continue;
 		}
@@ -867,9 +867,12 @@ void FVLCommander::Observe(UVLBattle* B)
 			const FVector2D C = Sum / G.Count;
 			G.Centre = VLAI::Snap(B, FVector(C.X, C.Y, Fresh[i]->Unit->GetFeet().Z), 10);
 			G.bExposed = (!FoeCastle || FVector::Dist2D(FoeCastle->GetActorLocation(), G.Centre) > 4500.f) && !InFoeReach(B, G.Centre, 300.f);
+			// (a map of several lands: at its door only on its castle's land; a body of the foe's at its mine over the sea
+			// is no call for the whole army, which has no way there: its guards there answer it)
+			const AActor* OwnCastle = B->GetCastle(Team);
 			for (const FVLBuildingState& Bld : B->GetBuildings())
 			{
-				if (Bld.Team == Team && Bld.IsAlive() && B->DistanceTo(Bld.Actor.Get(), G.Centre) < DefendRadius)
+				if (Bld.Team == Team && Bld.IsAlive() && B->DistanceTo(Bld.Actor.Get(), G.Centre) < DefendRadius && !(OwnCastle && OverSea(B, OwnCastle->GetActorLocation(), G.Centre)))
 				{
 					G.bAtOurHome = true;
 					break;
@@ -883,8 +886,13 @@ void FVLCommander::Observe(UVLBattle* B)
 	FVector ThreatSum = FVector::ZeroVector;
 	float ThreatPower = 0.f;
 	int32 Threats = 0;
+	const AActor* HomeCastle = B->GetCastle(Team);
 	for (AVLKing* U : Theirs)
 	{
+		if (HomeCastle && !U->IsGarrisoned() && OverSea(B, HomeCastle->GetActorLocation(), U->GetFeet()))
+		{
+			continue;           // (over the sea, at its mine there: not at its door - see the foe's bodies above)
+		}
 		for (const FVLBuildingState& S : B->GetBuildings())
 		{
 			if (S.Team == Team && S.IsAlive() && UVLBattle::IsNoticed(U, B->DistanceTo(S.Actor.Get(), U->GetFeet()), SightRadius))
@@ -1271,9 +1279,11 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 	// its Builders first (it keeps Prof.Builders, trained at the castle): the second once its barracks and range are laid
 	{
 		int32 Builders = 0, BuildersQueued = 0;
+		const AActor* HomeCastle = B->GetCastle(Team);
 		for (const AVLKing* U : Mine)
 		{
-			Builders += U->KindId() == EVLUnitKind::Builder ? 1 : 0;
+			// (a map of several lands: those at home; one sent over the sea to claim a mine there is no help here)
+			Builders += (U->KindId() == EVLUnitKind::Builder && !(HomeCastle && !U->IsGarrisoned() && OverSea(B, HomeCastle->GetActorLocation(), U->GetFeet()))) ? 1 : 0;
 		}
 		for (const FVLBuildingState& S : B->GetBuildings())
 		{
@@ -1472,14 +1482,17 @@ void FVLCommander::ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine)
 	}
 	NextBuildTry = Clock + 1.f;
 	int32 Builders = 0, Queued = 0, Sites = 0;
+	// (a map of several lands: its Builders and sites on its castle's land; those over the sea are RunEnvoys')
+	const AActor* HomeCastle = B->GetCastle(Team);
+	auto AtHome = [&](const FVector& P) { return !HomeCastle || !OverSea(B, HomeCastle->GetActorLocation(), P); };
 	for (const AVLKing* U : Mine)
 	{
-		Builders += U->KindId() == EVLUnitKind::Builder ? 1 : 0;
+		Builders += (U->KindId() == EVLUnitKind::Builder && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && AtHome(U->GetFeet())) ? 1 : 0;
 	}
 	C->CountBuilders(Team, &Queued);
 	for (const FVLBuildingState& S : B->GetBuildings())
 	{
-		Sites += (S.Team == Team && S.IsAlive() && S.IsSite()) ? 1 : 0;
+		Sites += (S.Team == Team && S.IsAlive() && S.IsSite() && AtHome(S.Rest)) ? 1 : 0;
 	}
 	// only Builders build: none, nothing (Recruit trains one); and one site going up per Builder at a time
 	if (Builders + Queued == 0 || Sites >= FMath::Max(1, Builders))
@@ -1606,6 +1619,17 @@ void FVLCommander::ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine)
 		{
 			break;                  // save up for the most wanted, do not spend it on the next
 		}
+		// saving for a mine over the sea (VLAIFerry.cpp): only what is urgent (the build order, no farm / barracks /
+		// range) or leaves the mine's price in hand
+		if (Ferry.SavesForMine() && W.Kind != EVLBuilding::Mine && !W.bInOrder && !(W.Kind == EVLBuilding::Farm && Farms == 0) && !(W.Kind == EVLBuilding::Barracks && Barracks == 0)
+			&& !(W.Kind == EVLBuilding::Range && Ranges == 0))
+		{
+			const VLBuild::FSpec* MineSpec = VLBuild::Spec(EVLBuilding::Mine);
+			if (MineSpec && Gold - Spec->Cost.Gold < MineSpec->Cost.Gold)
+			{
+				break;
+			}
+		}
 		if (TryBuild(B, W.Kind, W.bNear ? &W.Near : nullptr))
 		{
 			if (W.bInOrder) { ++BuildStep; }
@@ -1640,7 +1664,8 @@ bool FVLCommander::TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near)
 		return D.IsNearlyZero() ? 0.f : FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)) - 90.f;
 	};
 	// no site where the foe is clearly stronger (its Builder would die there)
-	auto Safe = [&](const FVector& At) { return Influence.FoeAt(At) < Influence.OwnAt(At) + 1.f || Influence.FoeAt(At) < 0.6f; };
+	// (and on its own land: a raided mine over the sea gets no tower by it, its Builders at home could not get there)
+	auto Safe = [&](const FVector& At) { return (Influence.FoeAt(At) < Influence.OwnAt(At) + 1.f || Influence.FoeAt(At) < 0.6f) && !OverSea(B, Base, At); };
 	if (Kind == EVLBuilding::Mine)
 	{
 		// the best free vein: near, safe, rich (the Crown's), the one it is holding first
@@ -1743,8 +1768,37 @@ bool FVLCommander::TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near)
 	{
 		return false;
 	}
+	// who builds it: on a map of several lands the nearest free Builder on its own land (PlaceBuilding's own pick, the
+	// nearest free one of the side, could be its Builder over the sea)
+	TArray<AVLKing*> Crew;
+	if (UVLGrid* Grid = UVLGrid::Get(B->GetWorld()); Grid && Grid->IsBuilt() && Grid->HasSeveralLands())
+	{
+		TArray<AVLKing*> All;
+		C->GetBuilders(Team, All);
+		AVLKing* Best = nullptr;
+		float BestD = TNumericLimits<float>::Max();
+		for (AVLKing* U : All)
+		{
+			const UVLBuilderWork* Work = UVLBuilderWork::For(U, false);
+			const FVLBuildingState* Job = (Work && Work->GetJob()) ? B->FindBuilding(Work->GetJob()) : nullptr;
+			if (!U->IsAlive() || U->IsGarrisoned() || U->PendingGarrison.IsValid() || (Job && Job->IsSite()) || (Work && Work->HasTasks()) || OverSea(B, Base, U->GetFeet()))
+			{
+				continue;
+			}
+			const float D = float(FVector::Dist2D(U->GetFeet(), P.Location));
+			if (D < BestD)
+			{
+				BestD = D;
+				Best = U;
+			}
+		}
+		if (Best)
+		{
+			Crew.Add(Best);
+		}
+	}
 	FString Why;
-	const bool bLaid = C->PlaceBuilding(P, {}, &Why, true) != nullptr;
+	const bool bLaid = C->PlaceBuilding(P, Crew, &Why, true) != nullptr;
 	UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: %s a %s at %.0f %.0f%s"), Team, bLaid ? TEXT("lays") : TEXT("could not lay"), VLRules::Name(Kind), P.Location.X, P.Location.Y, bLaid ? TEXT("") : *(TEXT(" (") + Why + TEXT(")")));
 	return bLaid;
 }

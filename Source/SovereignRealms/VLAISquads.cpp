@@ -228,7 +228,7 @@ void FVLCommander::ManageSquads(UVLBattle* B, TArray<AVLKing*>& Pool)
 		{
 			const UVLBuilderWork* Work = UVLBuilderWork::For(Bd, false);
 			const AActor* Job = Work ? Work->GetJob() : nullptr;
-			if (Job && Castle && B->DistanceTo(Castle, Job->GetActorLocation()) > 3500.f)
+			if (Job && Castle && B->DistanceTo(Castle, Job->GetActorLocation()) > 3500.f && !OverSea(B, Castle->GetActorLocation(), Job->GetActorLocation()))     // (over the sea: its own guards, VLAIFerry.cpp)
 			{
 				GuardWant += Prof.BuilderGuards;
 			}
@@ -533,7 +533,7 @@ void FVLCommander::RunGuard(UVLBattle* B, FVLSquad& S)
 		{
 			const UVLBuilderWork* Work = UVLBuilderWork::For(Bd, false);
 			const AActor* Job = Work ? Work->GetJob() : nullptr;
-			if (Job && B->DistanceTo(Castle, Job->GetActorLocation()) > 3500.f && Left > 1 && W[0]->GetHealthFrac() > 0.5f)
+			if (Job && B->DistanceTo(Castle, Job->GetActorLocation()) > 3500.f && !OverSea(B, Castle->GetActorLocation(), Job->GetActorLocation()) && Left > 1 && W[0]->GetHealthFrac() > 0.5f)
 			{
 				const int32 N = FMath::Min(Prof.BuilderGuards, Left - 1);
 				Wards.Add({ Bd, N });
@@ -546,7 +546,7 @@ void FVLCommander::RunGuard(UVLBattle* B, FVLSquad& S)
 		const FVLBuildingState* Far = nullptr;
 		for (const FVLBuildingState& Bs : B->GetBuildings())
 		{
-			if (Bs.Team == Team && Bs.IsAlive() && Bs.Kind == EVLBuilding::Mine && B->DistanceTo(Castle, Bs.Rest) < Prof.PatrolRadius * 1.4f
+			if (Bs.Team == Team && Bs.IsAlive() && Bs.Kind == EVLBuilding::Mine && B->DistanceTo(Castle, Bs.Rest) < Prof.PatrolRadius * 1.4f && !OverSea(B, Castle->GetActorLocation(), Bs.Rest)
 				&& (Team == 0 ? Map.AlongOf(Bs.Rest) : 1.f - Map.AlongOf(Bs.Rest)) < 0.42f
 				&& (!Far || FVector::Dist2D(Bs.Rest, Castle->GetActorLocation()) > FVector::Dist2D(Far->Rest, Castle->GetActorLocation())))
 			{

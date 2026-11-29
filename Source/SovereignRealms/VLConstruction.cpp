@@ -1318,9 +1318,13 @@ AActor* UVLConstruction::PlaceBuilding(const FVLPlacement& Where, const TArray<A
 			const UVLBuilderWork* Work = UVLBuilderWork::For(U, false);
 			const AActor* OnJob = Work ? Work->GetJob() : nullptr;
 			const FVLBuildingState* JobState = OnJob ? Battle->FindBuilding(OnJob) : nullptr;
-			if (InPlayersHands(U) || (JobState && JobState->IsSite()) || (Work && Work->HasTasks()))
+			if (InPlayersHands(U) || (JobState && JobState->IsSite()) || (Work && Work->HasTasks()) || U->IsGarrisoned() || U->PendingGarrison.IsValid())
 			{
-				continue;           // (busy raising another, or with orders of its own queued)
+				continue;           // (busy raising another, or with orders of its own queued, or aboard a ship / boarding one)
+			}
+			if (Grid && Grid->IsBuilt() && Grid->HasSeveralLands() && !Grid->SameLand(U->GetFeet(), A->GetActorLocation()))
+			{
+				continue;           // (on another land than the site: it could never walk there)
 			}
 			const float Score = FVector::Dist2D(U->GetFeet(), A->GetActorLocation()) + (OnJob ? 5000.f : 0.f) + (U->HasOrder() ? 1500.f : 0.f);
 			if (Score < BestScore)
@@ -2314,6 +2318,9 @@ AActor* UVLConstruction::FindJob(const AVLKing* Builder) const
 	const bool bCommanded = C && C->bActive;
 	const float Radius = bCommanded ? 1e7f : VLBuild::AutoWorkRadius;
 	const double Now = GetWorld()->GetTimeSeconds();
+	// (a map of several lands that only ships join: work on its own land only; it could never walk to the rest)
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	const bool bLands = Grid && Grid->IsBuilt() && Grid->HasSeveralLands();
 	AActor* Best = nullptr;
 	float BestScore = TNumericLimits<float>::Max();
 	for (const FVLBuildingState& S : Battle->GetBuildings())
@@ -2330,7 +2337,7 @@ AActor* UVLConstruction::FindJob(const AVLKing* Builder) const
 			continue;
 		}
 		const float D = Battle->DistanceTo(S.Actor.Get(), Builder->GetFeet());
-		if (D > Radius)
+		if (D > Radius || (bLands && !Grid->SameLand(S.Rest, Builder->GetFeet())))
 		{
 			continue;
 		}
@@ -2502,9 +2509,9 @@ void UVLConstruction::TickJobs(float Dt)
 	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 	{
 		AVLKing* U = *It;
-		if (!U->IsAlive() || !UVLBuilderWork::IsBuilder(U) || InPlayersHands(U) || U->IsOnOrder() || U->Team < 0)
+		if (!U->IsAlive() || !UVLBuilderWork::IsBuilder(U) || InPlayersHands(U) || U->IsOnOrder() || U->Team < 0 || U->IsGarrisoned() || U->PendingGarrison.IsValid())
 		{
-			continue;
+			continue;               // (aboard a ship, or on its way up the gangplank: no work from there)
 		}
 		UVLBuilderWork* W = UVLBuilderWork::For(U);
 		if (!W || W->GetJob() || W->HasTasks())

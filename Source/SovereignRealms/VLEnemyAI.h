@@ -179,6 +179,24 @@ struct FVLFerry
 	float LastTry = -100.f;
 	int32 Trips = 0;
 	int32 Tries = 0;
+	// ---- the mine expeditions: a Builder and a few guards carried to a land with a free vein (the Sundered Isles'
+	// middle island), to claim it and stay there. Its Builders over the sea (any of its Builders ashore on another land
+	// than its castle's: no list to keep, so a saved game loaded is the same) claim that land's free veins and mend its
+	// mines; their guards (Escort) keep with them.
+	bool bExpedition = false;                   // the crossing under way carries a Builder to claim a mine
+	TWeakObjectPtr<AActor> Vein;                // the vein it goes to claim
+	TArray<TWeakObjectPtr<AVLKing>> Escort;     // the guards it has landed with its Builders over the sea
+	TWeakObjectPtr<AActor> EscortWard;          // whom they were last posted round (posted again when it changes)
+	int32 EscortPosted = 0;                     // ... and how many of them were
+	float NextExpedition = 0.f;
+	float LastEnvoyLook = -100.f;
+	int32 Expeditions = 0;
+	// saving up for a mine over the sea: an expedition due that lacks only the price, one under way (the price kept for
+	// its landing), or a Builder over the sea by a free vein (ManageBuilding then lays nothing that is not urgent and
+	// would leave less than the mine's price)
+	bool bExpeditionWantsGold = false;
+	bool bEnvoyWantsGold = false;
+	bool SavesForMine() const { return bExpeditionWantsGold || bEnvoyWantsGold || (bExpedition && Stage != EStage::Returning && Stage != EStage::Idle); }
 };
 
 /**
@@ -355,6 +373,11 @@ private:
 	void RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool);
 	/** Does the sea lie between the two points (a map of several lands, the points on different ones)? */
 	bool OverSea(UVLBattle* B, const FVector& From, const FVector& To) const;
+	/** A mine expedition's goal: the best free vein on a land over the sea where none of its Builders stands, not the
+	 *  foe's home land, not where the foe is the stronger; or null. */
+	AActor* ExpeditionVein(UVLBattle* B, const TArray<AVLKing*>& Envoys, FVector* OutAt) const;
+	/** Its Builders over the sea (Envoys) claim their land's free veins; their guards keep with them. */
+	void RunEnvoys(UVLBattle* B, const TArray<AVLKing*>& Envoys);
 	// squads (VLAISquads.cpp)
 	void ManageSquads(UVLBattle* B, TArray<AVLKing*>& Pool);
 	void RunSquads(UVLBattle* B);
