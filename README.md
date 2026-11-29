@@ -1786,7 +1786,8 @@ Reimplemented here from the first draft's ideas (`SRGridSubsystem`, `SRFormation
   (`SwingJitter` 0.12, the first after a random part of it) through `AVLKing::Attack`, so the combo and the battle
   stance are the king's. Out of reach (`Reach` 205) it steps closer for `CloseInSeconds` 2.5; crowded out beyond
   `BlowReach` 228 it waits and tries again every `RetrySeconds` 3; if its walk ended more than `GiveUpBeyond` 600 cm
-  away it drops the attack. Any move order ends an attack, as does taking the unit over. The dummies' rocking and the
+  away it drops the attack. A move order sets the attack aside (it goes on the order stack under the walk, see
+  *Fighting back and the order stack* below); taking the unit over ends it. The dummies' rocking and the
   sword sounds are `UVLSwordFx`, one place for every sword.
 - Levels need nothing else: the village and the flatlands get their grid from their terrain meshes.
 
@@ -1899,6 +1900,90 @@ rejoins), `vl.Queue <who> X Y | work <building name> | clear | log`, `vl.Build .
 Console: `vl.Stop [who]`, `vl.Hold [who]`, `vl.Patrol <who> X Y [X Y ...] [run]`, `vl.AttackMove <who> X Y [queue]
 [run]`, `vl.Guard <who> <building name | unit name | platoon N>`, `vl.Roam [who]`, `vl.Dismiss [who]`, `vl.March`, `vl.Orders`
 (every unit's standing order, speed and pace).
+
+### Fighting back and the order stack
+
+The owner's rules of 2026-11-29: troops answer what attacks them, orders are either interruptible or not, and attack
+orders pile up as a stack. All of it runs where the rules run: in a multiplayer match on the host, for both sides
+(the joining player's orders are sent there and take the same path, `UVLCommand::OrderChain`).
+
+**Being attacked** means being struck: a blade, an arrow from a troop or from a tower's archer, a tower or the castle
+shooting (`UVLBattle::Damage` sets `LastStruckBy`). What a unit answers is the striker, except that a swordsman shot by
+an archer on a lookout goes for her tower. It answers only a striker **within its view** and that it **can get at**:
+
+- View: the fog of war's flat-ground eye, 34.6 m for a swordsman, x1.15 for archers and Jonathan, x2 for the Spy
+  (`RetaliationView` x `FTroop::Sight`). A far watch tower (its bow reaches 43-54 m) or an archer out of view does not
+  stop anyone: they keep going.
+- Can get at: in reach now, or there is ground connected to where it stands (the path grid's regions) within reach of
+  the striker. A tower over the water or a foe on another island: they keep going.
+- Its **stance** holds. Aggressive (attack mode) chases the striker until it is out of view (and has not struck for
+  2 s) or `VLRules::AggressiveLeash` (50 m) from where it broke off; Defensive (defence mode) no further than
+  `VLRules::DefensiveLeash` (20 m) from there; Hold only answers a foe at its side and lets go of one that steps away.
+- Not on a lookout, on a siege of the castle walls (the commander's), on the way onto a tower or a ship, nor a roaming
+  Spy or a guard walking to its post.
+
+**A plain move is INTERRUPTIBLE** (`UVLBattle::TickAutoCombat`; `UVLCommand::SaveWalk / ResumeWalk`). Struck by a foe
+within view, a swordsman stops and fights it, an archer shoots back as she walks (`UVLArcherCombat::SetMoveTarget`).
+When the foe falls or it lets go (above), it walks on: the goal and the rest of its Shift pathway. Struck from out of
+view, it walks on.
+
+**An attack on a unit or a building is UNINTERRUPTIBLE, but the unit defends itself** (`UVLCommand::SaveAttack /
+ResumeAttack`). The rule, exactly:
+
+1. The target is never dropped and nothing the unit merely meets draws it off (an ordered attack ignores foes that are
+   not striking it).
+2. Struck by **another** foe within view that it can get at, it turns to fight that foe, by its stance as above, and
+   then goes back to the target it was ordered at. Its order stack does not move meanwhile: the plate over the target
+   stays "1", and the chain counts the unit as still on it.
+3. Except: if its target is a troop that is fighting it, it stays on its target (that is the fight it was sent to);
+   and a building shooting (a tower, the castle) never draws it off a troop it was sent at, only off a building
+   (troops before buildings). So troops sent at a farm and shot by a watch tower within 34.6 m go for the tower first;
+   the same troops shot from 45 m keep at the farm.
+4. If its target falls while it is fighting back (razed by the others), its chain goes on to the next item; on no
+   chain (the enemy commander's attacks), the fight back becomes a fight of its own.
+5. In a fight of its own (no order), a unit already turned on whoever strikes it (`turns on ... who strikes it`); that
+   rule is unchanged.
+
+**The order stack** (`UVLCommand::OrderChain`, `MaxOrderStack` 8). Each group's chain is its stack, item 1 the order
+under way. The overview's right click and left click on a foe, A + click on a foe, the minimap's right click and the
+hero view's command mode (the crosshair's right click) all come through `OrderChain`, so it works the same in both
+views and in multiplayer.
+
+- **Push.** An attack given at once (no Shift) goes on top: attack the watch tower, then the farm, and they go for the
+  farm. A plain move given at once goes on top too (the owner's call): attacking the tower, sent somewhere, they go
+  there and then back to the tower. A move given while the top is itself a walk takes that walk's place (a second
+  click redirects it). The same target is on the stack once only.
+- **Pop.** An attack item is done when its target has fallen or been razed, or when none of the group is on it any more
+  (out of reach, given up); a walk when they are there. Then the next item that still stands is given (an attack on one
+  fallen meanwhile is passed over): the farm razed, they go back to the tower unless it has fallen too.
+- **Shift** puts an order on the end of the stack instead of the top, as before.
+- **Groups.** Units from several chains ordered together (two groups sent at the tower one after the other, then
+  selected together and sent at the farm) get one order (one ring round the target, one formation) and each old chain
+  keeps its own stack under it. Units on no chain get the new item alone. A subset of a group ordered elsewhere takes
+  its own stack with it; the rest keep theirs.
+- **Cleared by** Stop and Hold, and by any order that is not a plain move or an attack: a patrol, guard, follow,
+  attack-move, the tower, boarding, a Builder's work. A plain move to units on no chain makes none (they just go).
+  Taking a unit over by hand takes it out of its chain.
+- The hero's followers sent off from his command mode fall in behind him again when their stack runs out after an
+  attack (`Rejoin`).
+
+**The HUD** stays with the order: the numbered plates (`AVLHUD::DrawOrderChains`) show the stack, top first, and
+pulse on the item under way. While a selected unit fights back, `AVLHUD::DrawFightingBack` draws a red dashed line to
+the foe it answers and a faint line to what it goes back to (its target, red; the walk's next point, blue). (In a
+multiplayer match the joining game's HUD has no chains to show: the chains live on the host.)
+
+**A saved game** keeps the target of a unit fighting back on an attack order as its order (chains themselves are not
+saved).
+
+Console: `vl.Chains` (every chain's items, and who is fighting back on what), `vl.AttackAt <who> <building> [0|enemy]
+[chain]` (chain: as a right click gives it, pushed on the stack; logs where the building is), `vl.Order <who> X Y
+click` (the move as a right click gives it), `vl.BattleLog 1` (`..., struck on its attack on X by Y, fights back`,
+`... goes back to its order: attack X`, `..., struck on its walk by Y, fights back`, `... walks on to ...`).
+Checked headless on L_Flatlands with `vl.TestBase` (2026-11-29): swordsmen ordered at the Farm with the Watch Tower
+under it razed the farm and popped to the tower; one struck there by an enemy swordsman fought it and went back to the
+tower; archers on their way to a building, struck by a swordsman, shot it down and went back to the building; two
+swordsmen on their own chains, ordered together at the Castle, each kept their own stack under it, and a plain move
+after that went on top of both; Stop cleared them.
 
 ## The troop ship (`AVLTroopShip`, `UVLFleet`: `VLTroopShip.*`, `VLTroopShipHUD.cpp`)
 

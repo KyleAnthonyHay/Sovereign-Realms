@@ -658,6 +658,7 @@ void AVLHUD::DrawHUD()
 		DrawRangeCircles();
 		DrawRouteLines();
 		DrawOrderChains();
+		DrawFightingBack();
 		DrawOrderMarkers();
 		DrawPayoutPopups();
 		DrawSelectionBox();
@@ -2235,6 +2236,67 @@ void AVLHUD::DrawRouteLines()
 		Battle->FrontOf(St->Actor.Get(), Door, Rally, Front);
 		const FVector To = St->bHasRally ? St->Rally : Rally;
 		Dashed(FVector(Door.X, Door.Y, GroundZ(FVector2D(Door), Door.Z)), FVector(To.X, To.Y, GroundZ(FVector2D(To), To.Z)), Blue, true);
+	}
+}
+
+void AVLHUD::DrawFightingBack()
+{
+	const UVLCommand* Command = UVLCommand::Get(this);
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Command || !Battle || !King || (King->IsHeroMode() && !King->IsCommandMode()))
+	{
+		return;         // (the hero view keeps no lines across it, as DrawRouteLines)
+	}
+	TArray<UVLCommand::FRetaliation> Fights;
+	Command->GetRetaliations(Fights);
+	if (Fights.Num() == 0)
+	{
+		return;
+	}
+	TSet<const AVLKing*> Shown;
+	Command->GetSelectionSet(Shown);
+	if (King->IsHeroMode())
+	{
+		TArray<AVLKing*> Commanded;
+		King->HeroCommanded(Commanded);
+		Shown.Append(Commanded);
+		King->GetCommandPlanned(Commanded);
+		Shown.Append(Commanded);
+	}
+	auto Ground = [this](const FVector& P) { return FVector(P.X, P.Y, GroundZ(FVector2D(P), P.Z)); };
+	auto Dashed = [this](const FVector& A0, const FVector& B0, const FLinearColor& Color, float Width)
+	{
+		const FVector Lift(0.f, 0.f, 20.f);
+		const int32 N = FMath::Clamp(int32(FVector::Dist(A0, B0) / 60.f) * 2, 2, 64);
+		for (int32 i = 0; i < N; i += 2)
+		{
+			const FVector S0 = Project(FMath::Lerp(A0, B0, float(i) / N) + Lift);
+			const FVector S1 = Project(FMath::Lerp(A0, B0, float(i + 1) / N) + Lift);
+			if (S0.Z <= 0.f || S1.Z <= 0.f) { continue; }
+			DrawLine(S0.X, S0.Y, S1.X, S1.Y, Color, FMath::Max(1.f, U(Width)));
+		}
+	};
+	const FLinearColor AttackCol(1.f, 0.42f, 0.32f, 0.95f), BackAttack(1.f, 0.42f, 0.32f, 0.35f), BackWalk(0.55f, 0.8f, 1.f, 0.35f);
+	for (const UVLCommand::FRetaliation& R : Fights)
+	{
+		if (!R.Unit || !R.Foe || !Shown.Contains(R.Unit))
+		{
+			continue;
+		}
+		const FVector From = Ground(R.Unit->GetFeet());
+		FVector At = FVector::ZeroVector;
+		Battle->DistanceTo(R.Foe, From, &At);
+		Dashed(From, Ground(At), AttackCol, 2.f);
+		if (R.Resume && Battle->IsAlive(R.Resume))
+		{
+			FVector Back = FVector::ZeroVector;
+			Battle->DistanceTo(R.Resume, From, &Back);
+			Dashed(From, Ground(Back), BackAttack, 1.5f);
+		}
+		else if (R.bWalk)
+		{
+			Dashed(From, Ground(R.WalkTo), BackWalk, 1.5f);
+		}
 	}
 }
 

@@ -2752,6 +2752,30 @@ void UVLBattle::TickAutoCombat(float Dt)
 		}
 		return By;
 	};
+	// RETALIATION: can it get at Foe to strike it: in reach now, or there is ground of its own (connected to where it
+	// stands, UVLGrid's regions) within reach of it. (A tower over the water, a foe on another island: no.)
+	UVLGrid* Grid = UVLGrid::Get(this);
+	const bool bGrid = Grid && Grid->EnsureBuilt();
+	auto CanGetAt = [this, Grid, bGrid](const AVLKing* U, AActor* Foe, float Reach) -> bool
+	{
+		FVector At = FVector::ZeroVector;
+		const float D = DistanceTo(Foe, U->GetFeet(), &At);
+		if (D <= Reach || !bGrid)
+		{
+			return true;
+		}
+		int32 Here = Grid->NodeAt(U->GetFeet());
+		if (Here == INDEX_NONE)
+		{
+			Here = Grid->NearestNode(U->GetFeet(), 6);
+		}
+		if (Here == INDEX_NONE)
+		{
+			return true;        // (off the grid: let its combat find out)
+		}
+		const int32 There = Grid->NearestNode(At, 40, Grid->RegionOf(Here), true);
+		return There != INDEX_NONE && DistanceTo(Foe, Grid->NodePos(There)) <= FMath::Max(Reach, 450.f);
+	};
 	RefreshUnitHash();          // (a king may just have risen at his castle)
 	// (as it was: everyone looks in the same frame, the living of this moment)
 	FVLUnits Living;
@@ -2791,11 +2815,54 @@ void UVLBattle::TickAutoCombat(float Dt)
 		{
 			if (!U->bAutoAttack || !Current)
 			{
-				continue;       // an order: obeyed, not second-guessed
+				// An ORDER, an attack on a foe's unit or building, is UNINTERRUPTIBLE: the target is kept, and nothing
+				// it meets on the way draws it off. But it defends itself (RETALIATION on an attack order, the owner's
+				// call, 2026-11-29): struck by another foe (a blade, an arrow from a troop or a tower's archer, a tower
+				// or the castle shooting) that is within its view and that it can get at, it turns to fight that foe,
+				// then goes back to its target (UVLCommand::SaveAttack / ResumeAttack; the order stack does not move
+				// meanwhile). Not when its target is a troop that is fighting it (that is the fight it was sent to),
+				// and a building shooting never draws it off a troop it was sent at (troops before buildings). Holding
+				// its ground (the Hold stance): only a foe at its side. Not on a siege, nor on a lookout.
+				Command->DropSavedAttack(U);        // (on an order again: a saved one was resumed, or the chain gave a new one)
+				if (Current && !U->bSiege && !U->IsGarrisoned() && Now - U->LastStruckTime < 0.6)
+				{
+					AActor* Foe = Answer(U, U->LastStruckBy.Get());
+					const AVLKing* FoeUnit = Cast<AVLKing>(Foe);
+					const AVLKing* CurrentUnit = Cast<AVLKing>(Current);
+					const bool bCurrentOnMe = CurrentUnit && CombatTarget(const_cast<AVLKing*>(CurrentUnit)) == U;
+					const bool bFoeOnMe = !FoeUnit || FoeUnit->IsGarrisoned() || CombatTarget(const_cast<AVLKing*>(FoeUnit)) == U;
+					if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && (FoeUnit || !CurrentUnit))
+					{
+						const float ToStriker = DistanceTo(Foe, U->GetFeet());
+						if (ToStriker <= View && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && CanGetAt(U, Foe, Reach))
+						{
+							Command->SaveAttack(U, Current);
+							U->Post = U->GetFeet();     // (its leash is from where it broke off)
+							U->LastAutoFightTime = Now;
+							Engage(U, Foe);
+							if (CombatTarget(U) != Foe)
+							{
+								Command->DropSavedAttack(U);
+								if (CombatTarget(U) != Current)
+								{
+									TGuardValue<bool> Inner(Command->bInnerOrder, true);
+									Command->OrderAttack({ U }, Current, false, false);     // (it could not take the fight up: on with its order)
+								}
+							}
+							else if (BattleLog())
+							{
+								UE_LOG(LogSovereignRealms, Log, TEXT("%s, struck on its attack on %s by %s (%.0f cm off), fights back"), *U->GetDisplayName(), *Current->GetName(), *Foe->GetName(), ToStriker);
+							}
+						}
+					}
+				}
+				continue;
 			}
 			U->LastAutoFightTime = Now;
-			// fighting a building of its own accord: a troop that comes into sight comes first
-			if (!Cast<AVLKing>(Current))
+			// fighting a building of its own accord: a troop that comes into sight comes first (not while it fights back
+			// against a tower or the castle on an order or a walk: it answers what strikes it, the focus rule below)
+			const bool bFightingBack = Command->HasSavedAttack(U) || Command->HasSavedWalk(U);
+			if (!Cast<AVLKing>(Current) && !bFightingBack)
 			{
 				// (at a castle's walls on its commander's order: only a foe at its side, or one that struck it, draws it
 				// off: with every troop in 40 m coming first, a siege fought the defenders' recruits for thirteen
@@ -2855,6 +2922,29 @@ void UVLBattle::TickAutoCombat(float Dt)
 				}
 				continue;
 			}
+			// RETALIATION on an attack order (above): the same let-go, then back to the target it was ordered at. If
+			// that target has fallen meanwhile its chain has moved on (or, on no chain, this is a fight of its own now)
+			if (Command->HasSavedAttack(U))
+			{
+				const AActor* Ordered = Command->SavedAttackOf(U);
+				if (!Ordered || !IsAlive(Ordered))
+				{
+					Command->DropSavedAttack(U);
+					continue;
+				}
+				const bool bQuiet = Now - U->LastStruckTime > 2.0;
+				const bool bLetGo = (ToFoe > View * 1.15f && bQuiet)
+					|| (bDefensive && FromPost > VLRules::DefensiveLeash)
+					|| (U->IsHolding() && ToFoe > Reach * 1.25f && Now - U->LastStruckTime > 1.0)
+					|| (FromPost > VLRules::AggressiveLeash && bQuiet);
+				if (bLetGo)
+				{
+					Command->StopAttack(U);
+					U->bAutoAttack = false;
+					Command->ResumeAttack(U);
+				}
+				continue;
+			}
 			// (one on an attack-move, following, guarding or on a chain: its order brings it back, not its post)
 			const bool bFree = !U->bAttackMove && !U->IsGarrisoned() && !Command->FollowedBy(U) && !Command->GuardWardOf(U) && !Command->HasChain(U);
 			auto BackToPost = [&]()
@@ -2901,6 +2991,10 @@ void UVLBattle::TickAutoCombat(float Dt)
 			continue;
 		}
 		U->bAutoAttack = false;
+		if (Command->HasSavedAttack(U) && Command->ResumeAttack(U))
+		{
+			continue;           // its fight back is over (the foe fell, or it let go): back to the target it was ordered at
+		}
 		if (Command->HasSavedWalk(U))
 		{
 			// its fight on the way is over (the foe fell, or it let go): on with the walk it broke off. (A walk it has
@@ -2940,7 +3034,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 							Shooter->SetMoveTarget(Foe);
 						}
 					}
-					else if (!U->IsHolding() || ToFoe <= 300.f)
+					else if ((!U->IsHolding() || ToFoe <= 300.f) && CanGetAt(U, Foe, Reach))
 					{
 						Command->SaveWalk(U);
 						U->ClearQueue();            // (kept in the saved walk: its next leg must not start mid-fight)
@@ -4826,7 +4920,7 @@ namespace
 				}
 			}
 			const int32 N = !B ? 0 : (bChain ? (Command->OrderChain(Units, B, B->GetActorLocation(), false, EVLFormation::Line, false) ? Units.Num() : 0) : Command->OrderAttack(Units, B, false));
-			UE_LOG(LogSovereignRealms, Log, TEXT("attack at %s: %d of %d unit(s) ordered"), B ? *B->GetName() : TEXT("(no such building)"), N, Units.Num());
+			UE_LOG(LogSovereignRealms, Log, TEXT("attack at %s (%s): %d of %d unit(s) ordered"), B ? *B->GetName() : TEXT("(no such building)"), B ? *B->GetActorLocation().ToCompactString() : TEXT("-"), N, Units.Num());
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs CmdAIvsAI(TEXT("vl.AIvsAI"), TEXT("vl.AIvsAI 0|1 [0|1|2]: a commander for the player's side too (balance tests), at the match's difficulty or the one given"),

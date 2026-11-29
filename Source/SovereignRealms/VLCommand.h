@@ -211,13 +211,16 @@ public:
 	 * go there and then pop back to the tower. The walk on top stays interruptible (they fight back on the way and
 	 * walk on); an attack stays uninterruptible. A move given while the top is itself a walk takes that walk's place
 	 * (a second click redirects it; what is under it stays). Shift + a move or an attack goes on the end of it, as
-	 * before. What clears the stack: Stop, Hold, a patrol, guard, follow, attack-move, garrison or any other order that
-	 * is not a plain move or an attack; a plain move to units not all on one chain (nothing to push onto). At most
-	 * MaxOrderStack items.
+	 * before. Units from several chains each keep their own stack under the new order (one order for all of them, a
+	 * chain per old chain). While the item on top is an attack, a unit struck by another foe within its view fights it
+	 * and then goes back to that target (SaveAttack, RETALIATION below): the stack does not move meanwhile. What clears
+	 * the stack: Stop, Hold, a patrol, guard, follow, attack-move, garrison or any other order that is not a plain move
+	 * or an attack. A plain move to units on no chain makes none (nothing to push onto). At most MaxOrderStack items.
 	 */
 	static constexpr int32 MaxOrderStack = 8;
-	/** Does a plain move given at once to these units go on their order stack (OrderChain) rather than OrderMove: they
-	 *  are all on one chain. On a multiplayer client always (the host keeps the chains and decides). */
+	/** Does a plain move given at once to these units go on their order stack (OrderChain) rather than OrderMove: any
+	 *  of them is on a chain (each chain's members get it on their own stack). On a multiplayer client always (the
+	 *  host keeps the chains and decides). */
 	bool StacksMove(const TArray<AVLKing*>& Units) const;
 	/** Is it on a chain (its first order under way, or waiting for what it is doing)? */
 	bool HasChain(const AVLKing* Unit) const;
@@ -254,6 +257,30 @@ public:
 	bool HasSavedWalk(const AVLKing* Unit) const;
 	bool ResumeWalk(AVLKing* Unit);
 	void DropSavedWalk(const AVLKing* Unit);
+	/**
+	 * RETALIATION on an UNINTERRUPTIBLE attack order (UVLBattle::TickAutoCombat; the owner's call, 2026-11-29): a unit
+	 * ordered at a foe's unit or building that is struck by another foe within its view (and that it can get at)
+	 * turns to fight that one, and afterwards goes back to the target it was ordered at. The order is never dropped:
+	 * SaveAttack keeps the target (the order stack, its chain, still has it first), ResumeAttack orders it at that
+	 * target again (false: nothing saved, or the target has fallen meanwhile) and forgets it. Any order given to the
+	 * unit (ClearStanding) forgets it too.
+	 */
+	void SaveAttack(AVLKing* Unit, AActor* Target);
+	bool HasSavedAttack(const AVLKing* Unit) const;
+	AActor* SavedAttackOf(const AVLKing* Unit) const;
+	bool ResumeAttack(AVLKing* Unit);
+	void DropSavedAttack(const AVLKing* Unit);
+	/** Who is fighting back right now (the HUD's lines, vl.Chains): the unit, the foe it answers, and what it goes back
+	 *  to afterwards: the target it was ordered at (Resume), or the next point of the walk it broke off (bWalk, WalkTo). */
+	struct FRetaliation
+	{
+		AVLKing* Unit = nullptr;
+		AActor* Foe = nullptr;
+		AActor* Resume = nullptr;
+		bool bWalk = false;
+		FVector WalkTo = FVector::ZeroVector;
+	};
+	void GetRetaliations(TArray<FRetaliation>& Out) const;
 	/** Set while an order is given on the units' own account (TGuardValue): it does not end their standing orders. */
 	bool bInnerOrder = false;
 	/** cm round its ward a guard fights in (a foe that struck the ward or the guard: 1.8 times as far). */
@@ -487,6 +514,8 @@ private:
 		bool bRun = false;
 	};
 	TMap<TWeakObjectPtr<AVLKing>, FSavedWalk> SavedWalks;
+	/** The target of an attack order broken off to fight back (SaveAttack). */
+	TMap<TWeakObjectPtr<AVLKing>, TWeakObjectPtr<AActor>> SavedAttacks;
 	void IssueChainItem(FChain& C);
 	void TickChains(float Dt);
 	int32 FindRoute(const TArray<AVLKing*>& Units, bool bLoop) const;

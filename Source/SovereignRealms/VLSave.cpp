@@ -374,6 +374,10 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 			const UVLArcherCombat* Bow = UVLArcherCombat::For(U, false);
 			S.Attack = Ref(Sword && Sword->IsAttacking() ? Sword->GetTarget() : (UVLCatapultCombat::IsFighting(U) ? UVLCatapultCombat::TargetOf(U) : (Bow ? Bow->GetTarget() : nullptr)));
 		}
+		else if (AActor* Ordered = Command ? Command->SavedAttackOf(U) : nullptr)
+		{
+			S.Attack = Ref(Ordered);        // (fighting back on an attack order: the target it goes back to is its order)
+		}
 		if (const UVLBuilderWork* Work = UVLBuilderWork::IsBuilder(U) ? U->FindComponentByClass<UVLBuilderWork>() : nullptr)
 		{
 			S.Job = BuildingRef(Work->GetJob());

@@ -225,6 +225,11 @@ private:
 	 *  he commands: numbered plates over each queued foe and point, in the overview also a dashed line through them
 	 *  (red attacks, blue walks). */
 	void DrawOrderChains();
+	/** Those of the selection (in the hero view's command mode: of those he commands) fighting back on an order or a
+	 *  walk (UVLCommand::GetRetaliations): a red dashed line to the foe they answer, and a faint one to what they go
+	 *  back to after it (the target they were ordered at, red; the walk's next point, blue). The order plates stay on
+	 *  the order itself, which has not changed. */
+	void DrawFightingBack();
 	/** Command mode (AVLKing::IsCommandMode): the way from A to B along the ground as the troops will walk it (the path
 	 *  grid's route; kept for a while, by where its ends are), B last. */
 	void PlanRoute(const FVector& A, const FVector& B, TArray<FVector>& Out);
