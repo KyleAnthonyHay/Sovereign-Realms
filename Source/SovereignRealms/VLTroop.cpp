@@ -34,6 +34,9 @@ void AVLTroop::BeginPlay()
 		if (UVLArcherCombat* Bow = UVLArcherCombat::For(this))
 		{
 			Bow->DrawSeconds = VLRules::JonathanDrawSeconds;
+			Bow->ReachSeconds = VLRules::JonathanReachSeconds;
+			Bow->NockSeconds = VLRules::JonathanReachSeconds;
+			Bow->LooseSeconds = VLRules::JonathanLooseSeconds;
 			Bow->ArrowSpeed = VLRules::JonathanArrowSpeed;
 			Bow->ArrowDamage = Rules.Damage;
 			Bow->ShotInterval = VLRules::JonathanShotInterval;

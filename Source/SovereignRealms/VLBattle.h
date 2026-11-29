@@ -185,9 +185,13 @@ namespace VLRules
 	constexpr int32 JonathanGold = 900;
 	constexpr int32 JonathanFood = 400;
 	constexpr float JonathanRespawnSeconds = KingRespawnSeconds;
-	constexpr float JonathanDrawSeconds = 0.62f;     // the draw itself (the archer: 0.34). Button down to fully drawn: 1.14 s against her 0.86 (+33%)
+	// (2026-11-29, the owner: "a bit quicker draw and release, and about twice the damage": his draw 0.62 > 0.50 s, his
+	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120)
+	constexpr float JonathanDrawSeconds = 0.50f;     // the draw itself (the archer: 0.34). Button down to fully drawn: 0.94 s against her 0.86 (was 1.14)
+	constexpr float JonathanReachSeconds = 0.22f;    // to the quiver, and the nock (the archer: 0.26 each)
+	constexpr float JonathanLooseSeconds = 0.18f;    // the release (the archer: 0.24)
 	constexpr float JonathanArrowSpeed = 11000.f;    // cm/s (the archer: 6210; +77%; was 8280 until 2026-11-23). Aim and arcs are solved with the bow's own speed
-	constexpr float JonathanShotInterval = 3.0f;     // on orders, seconds from shot to shot (the archer: 2.4): the longer draw
+	constexpr float JonathanShotInterval = 2.6f;     // on orders, seconds from shot to shot (the archer: 2.4; was 3.0)
 	constexpr float JonathanWalkSpeed = 520.f;       // cm/s (King David: 420; +24%)
 	constexpr float JonathanRunSpeed = 1000.f;       // cm/s (King David: 760; +32%)
 	constexpr float JonathanJumpZ = 700.f;           // cm/s off the ground (King David and every troop: 540; +30%, a jump 1.68 times as high)

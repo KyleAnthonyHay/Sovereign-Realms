@@ -75,10 +75,11 @@ namespace VLRules
 		static const FTroop Spy = [] { FTroop T; T.Health = 90.f; T.Damage = SpyArrowDamage; T.BuildingScale = 0.2f; T.Acquire = 0.f; T.Pop = 1; T.Cost.Gold = 350; T.Cost.Food = 200;
 			T.TrainSeconds = 24.f; T.Sight = 3380.f; T.Notice = 0.45f; T.WalkSpeed = 875.f; T.RunSpeed = 1100.f; return T; }();
 		// Jonathan, the archer prince: the second hero, an archer. Free, no housing (he comes with the castle's third
-		// level). Three quarters of King David's health and three and a half archers'; an arrow of 60 (the archer's 40
-		// and a half: his slower, harder bow; the same half against buildings); he notices and sees as an archer does.
+		// level). Three quarters of King David's health and three and a half archers'; an arrow of 120 (three times the
+		// archer's 40: his harder bow; the same half against buildings; 60 until 2026-11-29, the owner: "about twice
+		// the damage"); he notices and sees as an archer does.
 		// His pace is his own: 520 / 1000 cm/s (VLRules::JonathanWalkSpeed / JonathanRunSpeed).
-		static const FTroop Prince = [] { FTroop T; T.Health = 450.f; T.Damage = 60.f; T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 0; T.TrainSeconds = 0.f;
+		static const FTroop Prince = [] { FTroop T; T.Health = 450.f; T.Damage = 120.f; T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 0; T.TrainSeconds = 0.f;
 			T.WalkSpeed = JonathanWalkSpeed; T.RunSpeed = JonathanRunSpeed; return T; }();
 		if (Kind == EVLUnitKind::Archer)
 		{
