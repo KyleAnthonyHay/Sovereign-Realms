@@ -303,6 +303,10 @@ namespace
 		return U && Cast<APlayerController>(U->GetController()) && U->IsHeroMode();
 	}
 
+	/** A swordsman's view on flat ground (cm), as the fog of war works it out (UVLFog: 20 m / tan 30): the distance
+	 *  within which a struck unit on a walk fights back (UVLBattle::TickAutoCombat, RETALIATION). */
+	constexpr float RetaliationView = 3460.f;
+
 	AActor* CombatTarget(AVLKing* U, bool* bOutAttacking = nullptr)
 	{
 		AActor* T = nullptr;
@@ -2613,6 +2617,21 @@ void UVLBattle::TickAutoCombat(float Dt)
 	}
 	const double Now = World->GetTimeSeconds();
 	FVLOptTiming::FScope Timing(FVLOptTiming::AutoCombat);
+	// RETALIATION: what a unit struck by By goes for: By itself if it is a foe's unit or building, but for a swordsman
+	// struck by an archer on a lookout (out of a blade's reach) the tower she shoots from; null if there is none
+	auto Answer = [this](const AVLKing* U, AActor* By) -> AActor*
+	{
+		if (!By || !IsHostile(By, U->Team))
+		{
+			return nullptr;
+		}
+		if (const AVLKing* K = Cast<AVLKing>(By); K && K->IsGarrisoned() && !U->IsRanged())
+		{
+			AActor* Tower = K->GarrisonIn.Get();
+			return Tower && FindBuilding(Tower) && IsHostile(Tower, U->Team) ? Tower : nullptr;
+		}
+		return By;
+	};
 	RefreshUnitHash();          // (a king may just have risen at his castle)
 	// (as it was: everyone looks in the same frame, the living of this moment)
 	FVLUnits Living;
@@ -2639,6 +2658,9 @@ void UVLBattle::TickAutoCombat(float Dt)
 		// a defensive unit goes for what it can strike without going further than its leash from its post
 		const bool bDefensive = U->Stance == EVLStance::Defensive && !U->IsGarrisoned();
 		const float DefRange = FMath::Min(Sight, VLRules::DefensiveLeash + Reach);
+		// RETALIATION's view: how far it sees, as the fog of war has it on flat ground (an eye 20 m up looking down at
+		// 30 degrees: 34.6 m for a swordsman; archers and Jonathan x1.15, the Spy x2, by FTroop::Sight)
+		const float View = RetaliationView * R.Sight / FMath::Max(VLRules::Troop(EVLUnitKind::Swordsman).Sight, 1.f);
 		bool bAttacking = false;
 		AActor* Current = CombatTarget(U, &bAttacking);
 		if (bAttacking)
@@ -2662,10 +2684,53 @@ void UVLBattle::TickAutoCombat(float Dt)
 					continue;
 				}
 			}
+			// RETALIATION, the focus (the owner's call, 2026-11-29): in a fight of its own with one that is not fighting
+			// it, it turns on whoever is striking it (a unit fighting it, a tower or the castle shooting), if that is in
+			// its sight (holding its ground: in its reach). Not on a siege (above). Once on the striker it stays on it
+			// while the striker keeps at it.
+			if (!U->bSiege && Now - U->LastStruckTime < 0.6)
+			{
+				AActor* Foe = Answer(U, U->LastStruckBy.Get());
+				const AVLKing* FoeUnit = Cast<AVLKing>(Foe);
+				const AVLKing* CurrentUnit = Cast<AVLKing>(Current);
+				const bool bCurrentOnMe = CurrentUnit && CombatTarget(const_cast<AVLKing*>(CurrentUnit)) == U;
+				const bool bFoeOnMe = !FoeUnit || FoeUnit->IsGarrisoned() || CombatTarget(const_cast<AVLKing*>(FoeUnit)) == U;
+				// (troops before buildings: a tower or the castle shooting draws it off a building, never off a troop)
+				if (Foe && Foe != Current && !bCurrentOnMe && bFoeOnMe && (FoeUnit || !CurrentUnit))
+				{
+					const float ToStriker = DistanceTo(Foe, U->GetFeet());
+					if (ToStriker <= View && (!U->IsHolding() || ToStriker <= Reach * 1.1f))
+					{
+						if (BattleLog())
+						{
+							UE_LOG(LogSovereignRealms, Log, TEXT("%s turns on %s, who strikes it (from %s)"), *U->GetDisplayName(), *Foe->GetName(), *Current->GetName());
+						}
+						Engage(U, Foe);
+						continue;
+					}
+				}
+			}
 			// let go by its stance: a defensive unit goes no further than its leash (20 m) from its post, then back;
 			// an aggressive one gives up a chase at 1.5 times its reach (60 m) unless it is being struck
 			const float FromPost = FVector::Dist2D(U->GetFeet(), U->Post);
 			const float ToFoe = DistanceTo(Current, U->GetFeet());
+			// RETALIATION on a walk (below): it fought back on an interruptible move; once the foe is out of its sight
+			// (and has not struck it for 2 s), or it has gone its stance's leash from where it broke off, it walks on
+			if (Command->HasSavedWalk(U))
+			{
+				const bool bQuiet = Now - U->LastStruckTime > 2.0;
+				const bool bLetGo = (ToFoe > View * 1.15f && bQuiet)
+					|| (bDefensive && FromPost > VLRules::DefensiveLeash)
+					|| (U->IsHolding() && ToFoe > Reach * 1.25f && Now - U->LastStruckTime > 1.0)
+					|| (FromPost > VLRules::AggressiveLeash && bQuiet);
+				if (bLetGo)
+				{
+					Command->StopAttack(U);
+					U->bAutoAttack = false;
+					Command->ResumeWalk(U);
+				}
+				continue;
+			}
 			// (one on an attack-move, following, guarding or on a chain: its order brings it back, not its post)
 			const bool bFree = !U->bAttackMove && !U->IsGarrisoned() && !Command->FollowedBy(U) && !Command->GuardWardOf(U) && !Command->HasChain(U);
 			auto BackToPost = [&]()
@@ -2712,18 +2777,75 @@ void UVLBattle::TickAutoCombat(float Dt)
 			continue;
 		}
 		U->bAutoAttack = false;
+		if (Command->HasSavedWalk(U))
+		{
+			// its fight on the way is over (the foe fell, or it let go): on with the walk it broke off. (A walk it has
+			// been given meanwhile stands: the saved one is forgotten.)
+			if (U->HasOrder())
+			{
+				Command->DropSavedWalk(U);
+			}
+			else
+			{
+				Command->ResumeWalk(U);
+			}
+			continue;
+		}
 		if (U->HasOrder() && !U->bAttackMove)
 		{
-			continue;           // a plain move ignores foes
+			// A plain move ignores foes it meets, but not one that strikes it (RETALIATION, the owner's call,
+			// 2026-11-29): a move is an INTERRUPTIBLE order. Struck by a foe within its view (View: the fog's 34.6 m; a troop, a tower's archer,
+			// a tower or the castle shooting; a swordsman goes for the tower an archer on its lookout shoots from), it
+			// fights back and then walks on (HasSavedWalk, above): an archer shoots back as she walks (SetMoveTarget),
+			// a swordsman stops to fight it. Struck from beyond its sight (a far tower, an archer out of view) it walks
+			// on. Its stance holds: Aggressive (attack mode) goes after the foe until it is out of sight or
+			// VLRules::AggressiveLeash from where it broke off; Defensive (defence mode) no further than
+			// VLRules::DefensiveLeash; Hold only answers a foe at its side. An attack ORDERED on a unit or a building
+			// is UNINTERRUPTIBLE (the branch above: obeyed, not second-guessed). Not on its way onto a tower or a
+			// ship, a Spy's roaming, a guard's walk to its post.
+			AActor* Foe = Now - U->LastStruckTime < 0.6 ? Answer(U, U->LastStruckBy.Get()) : nullptr;
+			if (Foe && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && !Command->IsRoaming(U) && !Command->GuardWardOf(U))
+			{
+				const float ToFoe = DistanceTo(Foe, U->GetFeet());
+				if (ToFoe <= View)
+				{
+					if (U->IsRanged())
+					{
+						if (UVLArcherCombat* Shooter = UVLArcherCombat::For(U, false))
+						{
+							Shooter->SetMoveTarget(Foe);
+						}
+					}
+					else if (!U->IsHolding() || ToFoe <= 300.f)
+					{
+						Command->SaveWalk(U);
+						U->ClearQueue();            // (kept in the saved walk: its next leg must not start mid-fight)
+						U->Post = U->GetFeet();     // (its leash is from where it broke off)
+						U->LastAutoFightTime = Now;
+						Engage(U, Foe);
+						bool bOn = false;
+						CombatTarget(U, &bOn);
+						if (!bOn)
+						{
+							Command->ResumeWalk(U);     // (it could not take the fight up: on its way)
+						}
+						else if (BattleLog())
+						{
+							UE_LOG(LogSovereignRealms, Log, TEXT("%s, struck on its walk by %s (%.0f cm off), fights back"), *U->GetDisplayName(), *Foe->GetName(), ToFoe);
+						}
+					}
+				}
+			}
+			continue;
 		}
 		// Hold: only what is already in reach. Defensive: what it can strike within its leash. Otherwise anything in
 		// its reach (40 / 42 m); first whoever struck it
 		const bool bHold = U->IsHolding();
 		const float Range = bHold ? Reach : (bDefensive ? DefRange : Sight);
 		AActor* Target = nullptr;
-		AActor* Striker = U->LastStruckBy.Get();
-		if (Striker && Now - U->LastStruckTime < 3.0 && IsHostile(Striker, U->Team) && DistanceTo(Striker, U->GetFeet()) < (bHold ? Range : FMath::Max(Range * 1.5f, BowReach))
-			&& !(Cast<AVLKing>(Striker) && Cast<AVLKing>(Striker)->IsGarrisoned() && !U->IsRanged()))
+		// (a swordsman shot by an archer on a lookout: the tower she shoots from, Answer)
+		AActor* Striker = Now - U->LastStruckTime < 3.0 ? Answer(U, U->LastStruckBy.Get()) : nullptr;
+		if (Striker && DistanceTo(Striker, U->GetFeet()) < (bHold ? Range : FMath::Max(Range * 1.5f, BowReach)))
 		{
 			Target = Striker;
 		}
@@ -4497,6 +4619,12 @@ namespace
 			TArray<FString> Words(Args);
 			const FString Who = Words[0];
 			Words.RemoveAt(0);
+			// (a last word "chain": as a right click gives it, through UVLCommand::OrderChain: pushed on the order stack)
+			const bool bChain = Words.Num() > 1 && Words.Last().Equals(TEXT("chain"), ESearchCase::IgnoreCase);
+			if (bChain)
+			{
+				Words.Pop();
+			}
 			int32 Team = 1;
 			if (Words.Num() > 1 && (Words.Last() == TEXT("0") || Words.Last().Equals(TEXT("enemy"), ESearchCase::IgnoreCase)))
 			{
@@ -4520,7 +4648,7 @@ namespace
 					}
 				}
 			}
-			const int32 N = B ? Command->OrderAttack(Units, B, false) : 0;
+			const int32 N = !B ? 0 : (bChain ? (Command->OrderChain(Units, B, B->GetActorLocation(), false, EVLFormation::Line, false) ? Units.Num() : 0) : Command->OrderAttack(Units, B, false));
 			UE_LOG(LogSovereignRealms, Log, TEXT("attack at %s: %d of %d unit(s) ordered"), B ? *B->GetName() : TEXT("(no such building)"), N, Units.Num());
 		}));
 

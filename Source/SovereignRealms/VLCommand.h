@@ -200,6 +200,16 @@ public:
 	 * (OrderFollow): the hero's followers commanded from his view. Returns true if anyone took it.
 	 */
 	bool OrderChain(const TArray<AVLKing*>& Units, AActor* Target, const FVector& Ground, bool bRun, EVLFormation Shape, bool bQueue, AVLKing* Rejoin = nullptr);
+	/**
+	 * THE ORDER STACK (the owner's call, 2026-11-29). An attack given at once (no Shift) to units that are all on one
+	 * chain is PUSHED onto it: the new target first, then what the chain still had to do (the target it was on, the
+	 * rest of its items; the same target once only). So "attack the watch tower", then "attack the farm": they go for
+	 * the farm, and once it is razed they pop back to the tower (an item whose target has fallen meanwhile is passed
+	 * over). The same for the overview's clicks and the hero view's command mode (both come through OrderChain), and in
+	 * a multiplayer match on the host (the order is sent there). A plain move given at once clears the stack (it is
+	 * "go there instead"); Shift + a move or an attack goes on the end of it, as before. At most MaxOrderStack items.
+	 */
+	static constexpr int32 MaxOrderStack = 8;
 	/** Is it on a chain (its first order under way, or waiting for what it is doing)? */
 	bool HasChain(const AVLKing* Unit) const;
 	/** Every chain (the HUD's numbered markers): its living members, its items in order (the first under way if
@@ -225,6 +235,16 @@ public:
 	void NetSetRemoteGuard(const TArray<AVLKing*>& Members, int32 Team);
 	/** UVLBattle::Damage: a unit was struck (a roaming Spy runs home). */
 	void OnStruck(AVLKing* Victim, AActor* By);
+	/**
+	 * RETALIATION on an interruptible walk (UVLBattle::TickAutoCombat; the owner's call, 2026-11-29): a unit struck
+	 * on a plain move by a foe within its sight stops to fight it and then walks on. SaveWalk keeps what it was walking
+	 * (the goal and the rest of its pathway); ResumeWalk puts it back on that walk (false: nothing saved) and forgets
+	 * it. Any order given to the unit (ClearStanding) forgets it too.
+	 */
+	void SaveWalk(AVLKing* Unit);
+	bool HasSavedWalk(const AVLKing* Unit) const;
+	bool ResumeWalk(AVLKing* Unit);
+	void DropSavedWalk(const AVLKing* Unit);
 	/** Set while an order is given on the units' own account (TGuardValue): it does not end their standing orders. */
 	bool bInnerOrder = false;
 	/** cm round its ward a guard fights in (a foe that struck the ward or the guard: 1.8 times as far). */
@@ -447,6 +467,13 @@ private:
 	};
 	TArray<FChain> Chains;
 	int32 NextChainId = 1;
+	/** A walk broken off to fight back (SaveWalk): the legs left (its goal first), and at a run or not. */
+	struct FSavedWalk
+	{
+		TArray<FVector> Legs;
+		bool bRun = false;
+	};
+	TMap<TWeakObjectPtr<AVLKing>, FSavedWalk> SavedWalks;
 	void IssueChainItem(FChain& C);
 	void TickChains(float Dt);
 	int32 FindRoute(const TArray<AVLKing*>& Units, bool bLoop) const;

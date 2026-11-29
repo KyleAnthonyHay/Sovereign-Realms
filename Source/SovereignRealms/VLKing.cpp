@@ -2563,7 +2563,8 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		}
 		if (Armed == EVLArm::AttackMove && Hit && Battle && Battle->IsHostile(Hit, Team))
 		{
-			Command->OrderAttack(Sel, Hit, false);     // A, then a click on a foe: attack it
+			// A, then a click on a foe: attack it (pushed on their order stack: UVLCommand::MaxOrderStack)
+			Command->OrderChain(Sel, Hit, Hit->GetActorLocation(), false, Command->SelectionFormation(), false);
 			return true;
 		}
 		FVector Ground = FVector::ZeroVector;
@@ -2600,7 +2601,9 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		// a foe (a unit or a building), with fighters selected: they attack it (Shift: at a run). Without: it is shown
 		TArray<AVLKing*> Fighters;
 		Command->GetSelection(Fighters);
-		if (Command->OrderAttack(Fighters, Hit, bShift) > 0)
+		// (an attack, pushed on their order stack as a right click's is: UVLCommand::MaxOrderStack)
+		if (Fighters.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); })
+			&& Command->OrderChain(Fighters, Hit, Hit->GetActorLocation(), bShift, Command->SelectionFormation(), false))
 		{
 			return true;
 		}
