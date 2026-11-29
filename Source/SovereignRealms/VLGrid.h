@@ -100,6 +100,15 @@ public:
 	/** The node nearest to a point: its own cell's if it has one (of Region, if given), else ring by ring outward.
 	 *  Region the main one: of any land of the map (IsMajor), unless bStrict. */
 	int32 NearestNode(const FVector& Point, int32 MaxRing = 16, int32 Region = 0, bool bStrict = false) const;
+	/**
+	 * A land unit's order point clicked off the playable map (the owner's call, 2026-11-29: the overview zoomed all
+	 * the way out frames the sea and the backdrop round the map): the nearest walkable ground of the map to it (a node
+	 * of a major region; of From's own land if it stands on one, so the walk can be made). A point on the map, or
+	 * within SnapRing cells of its ground (a click on the water off a beach: OrderMove finds the shore itself), is
+	 * returned as it is; so is any point when the grid is not built.
+	 */
+	FVector SnapToLand(const FVector& Point, const FVector* From = nullptr) const;
+	static constexpr int32 SnapRing = 60;
 
 	/**
 	 * Routes for a group to one goal, as the main game's FindGroupPaths: OutPaths[i] are the corners walker i visits

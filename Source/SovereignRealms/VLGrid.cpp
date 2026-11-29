@@ -998,6 +998,54 @@ int32 UVLGrid::NearestNode(const FVector& Point, int32 MaxRing, int32 Region, bo
 	return Best;
 }
 
+FVector UVLGrid::SnapToLand(const FVector& Point, const FVector* From) const
+{
+	if (!IsBuilt() || DimX <= 0 || Point.ContainsNaN())
+	{
+		return Point;
+	}
+	const FVector2D P(Point);
+	if (GetBounds().IsInsideOrOn(P) && NearestNode(Point, SnapRing, Main) != INDEX_NONE)
+	{
+		return Point;               // (on the map, or just off its shore: as it always was)
+	}
+	// the land From stands on, if it is one of the map's
+	int32 Land = 0;
+	if (From)
+	{
+		int32 N = NodeAt(*From);
+		if (N == INDEX_NONE)
+		{
+			N = NearestNode(*From, 6);
+		}
+		Land = N != INDEX_NONE && IsMajor(Nodes[N].Region) ? Nodes[N].Region : 0;
+	}
+	// every node once (only for a click off the map: a few ms on the largest grid)
+	int32 Best = INDEX_NONE, BestAny = INDEX_NONE;
+	double BestD = TNumericLimits<double>::Max(), BestAnyD = TNumericLimits<double>::Max();
+	for (int32 i = 0; i < Nodes.Num(); ++i)
+	{
+		const FNode& Node = Nodes[i];
+		if (!IsMajor(Node.Region) || Node.bNearWall)
+		{
+			continue;
+		}
+		const double D = FVector2D::DistSquared(CellCentre(CellOf(i)), P);
+		if (D < BestAnyD)
+		{
+			BestAnyD = D;
+			BestAny = i;
+		}
+		if (Land != 0 && Node.Region == Land && D < BestD)
+		{
+			BestD = D;
+			Best = i;
+		}
+	}
+	const int32 Pick = Best != INDEX_NONE ? Best : BestAny;
+	return Pick != INDEX_NONE ? NodePos(Pick) : Point;
+}
+
 float UVLGrid::WaterLevelAt(const FVector& Point) const
 {
 	FIntPoint C;

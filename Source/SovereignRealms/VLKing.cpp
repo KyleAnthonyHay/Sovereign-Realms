@@ -1536,12 +1536,24 @@ bool AVLKing::OrderAt(const FVector2D& Point, bool bRun, bool bQueue)
 	return OrderOn(Units, Hit, Ground, bRun, bQueue);
 }
 
-bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& Ground, bool bRun, bool bQueue, AVLKing* Rejoin)
+bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGround, bool bRun, bool bQueue, AVLKing* Rejoin)
 {
 	UVLCommand* Command = UVLCommand::Get(this);
-	if (!Command || Units.Num() == 0 || Ground.IsZero())
+	if (!Command || Units.Num() == 0 || InGround.IsZero())
 	{
 		return false;
+	}
+	// a click off the playable map (the sea, the backdrop round it, zoomed all the way out): the nearest ground of the
+	// map instead (UVLGrid::SnapToLand). (A troop ship's own course is not this: AVLTroopShip::OrderFromView.)
+	FVector Ground = InGround;
+	if (const UVLGrid* Grid = UVLGrid::Get(this); Grid && !Hit && Units[0])
+	{
+		const FVector From = Units[0]->GetFeet();
+		Ground = Grid->SnapToLand(InGround, &From);
+		if (!Ground.Equals(InGround, 1.f))
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("order off the map at %s: to the nearest ground of it, %s"), *InGround.ToCompactString(), *Ground.ToCompactString());
+		}
 	}
 	// a troop ship of their side: they go aboard it (AVLTroopShip::OrderBoard)
 	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Hit); Ship && Ship->GetTeam() == Team)
