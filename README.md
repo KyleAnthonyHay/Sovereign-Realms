@@ -1842,6 +1842,36 @@ Parameters: `Shallow`, `Mid`, `Deep`, `ShallowEnd`, `DeepStart`, `FoamWidth`, `B
 Units are kept out of the water as before: the path grid has no floor under water and the hidden barriers stand on
 the shores (nothing of that changed).
 
+## The shorelines (`UVLShore`, `VLShore.*`)
+
+Where the land met the sea it was a stone cliff straight into the water on every map (the owner, 2026-11-29, with
+`Saved/AgentRefs/shoreline_reference.png` as the look wanted). Now a beach lies at the water's edge: pale sand, a wet
+band of it along the waterline (the water's own foam breaks on it), small clusters of stone and tufts of grass on the
+dry sand, and the land coming down to it in blocky terraces of grass and earth where the bank is low (up to 2.6 m
+over the sea: Realm v2's coves). Where the land is a cliff (the Realm's plains, the Highlands' bluffs, Realm v3's
+plateaus, the islets) the cliff stands, with the beach and two steps of stone rubble at its foot. The beach wanders
+in width along the coast (a block or two), and low rocks and ledges of the level's own stand out of the sand as
+stone.
+
+Like the water's depth it is made when play starts, for whatever level is open: nothing in the maps' files changes.
+`UVLShore::Build` samples the level from above round the sea's edge on the ground's own 50 cm blocks (what ground
+lies there, what water, what stands on it) and builds the shore as voxel meshes in the ground's style (the same
+textures, laid out in world space on the same texel grid, the same cell-to-cell tint and corner shading), one
+static mesh actor per 26 m tile, tagged `Ground` and with full collision, before anything else samples the level:
+the path grid, the fog, the cameras, the ships' chart and the water's shore measure all see it. Only the sea gets a
+beach (the lowest water of the level); rivers, brooks and ponds above it keep their banks. The beach keeps a hull's
+length clear of anything paved at the water (a quay, a pier, a dock, a bridge: the ships' berths stay as they were),
+4 m clear of anything else standing at the water, and off the troop ships' starting places. The hidden walls stand
+where they stood, so where units could not reach the water before they still cannot: the beaches change the look,
+not the ways (where they could, the ship's gangplank now lands on sand). About 0.5 s on the Realm, 1.9 s on Realm v2
+(the biggest), on worker threads. Two machines build the same shore from the same level (integer hashes only), so a
+multiplayer game's grids still agree. The Flatlands' pond has no collision data at all (nothing measures it: the
+path grid, the water's depth and the shore alike), so it gets none.
+
+Console: `vl.Shore` (what was built), `vl.Shore rebuild | clear` (then the path grid and the water are measured
+again), `vl.Shore.On 0` before a level opens: no beaches. Screenshots of the result: `Saved/Screenshots/VL/shore_*.png`
+(from the editor binary in `-game` mode, `vl.Fog 0`, `vl.View free`, `vl.Shot`).
+
 ## King David
 
 `Tools/blender/assets/king_b.py` builds him as a tree of rigid parts (`SM_KingB.json` lists each part's pivot and
