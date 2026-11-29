@@ -164,7 +164,7 @@ if (-not $imported) {
     $ilog = Join-Path $VLSaved 'Logs\map_thumbnails_import.log'
     $code = Invoke-VLLogged $EditorCmd @("`"$VLProject`"", '-run=pythonscript', "-script=`"$script`"", '-unattended', '-nosplash', '-nullrhi', "-abslog=`"$ilog`"") "$ilog.out"
     $text = if (Test-Path -LiteralPath $ilog) { Get-Content -Raw -LiteralPath $ilog } else { '' }
-    foreach ($m in [regex]::Matches($text, '(imported /Game|FAILED) [^\r\n]*|map thumbs: [^\r\n]*')) { Write-Host "  $($m.Value)" }
+    foreach ($m in [regex]::Matches($text, '(imported|FAILED) /Game[^\r\n]*|FAILED [^\r\n]*|map thumbs: [^\r\n]*')) { Write-Host "  $($m.Value)" }
     $imported = ($text -match 'map thumbs: \d+ imported')
     if (-not $imported) { Write-Host "the import did not finish (exit $code): see $ilog"; exit 1 }
 }

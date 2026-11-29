@@ -691,24 +691,44 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 				Text(VLMaps::Get(i).Kind == EVLMapKind::Test ? TEXT("TEST") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
 				LY += U(20.f);
 			}
-			// the note, wrapped to the card: up to three lines
+			// the note, wrapped to the card: as many lines as its height takes (a note longer than that ends in "...")
 			TArray<FString> Words;
 			FString(VLMaps::Get(i).Note).ParseIntoArray(Words, TEXT(" "));
+			const float LineH = U(17.f);
+			const int32 MaxLines = FMath::Max(1, FMath::FloorToInt((Box.Max.Y - U(6.f) - LY) / LineH));
+			TArray<FString> Lines;
 			FString Line;
-			int32 LinesLeft = 3;
-			for (int32 w = 0; w < Words.Num() && LinesLeft > 0; ++w)
+			int32 w = 0;
+			for (; w < Words.Num(); ++w)
 			{
 				const FString Longer = Line.IsEmpty() ? Words[w] : Line + TEXT(" ") + Words[w];
 				if (!Line.IsEmpty() && TextSize(Longer, U(14.f)).X > TW)
 				{
-					Text(Line, TX, LY, U(14.f), Dim);
-					LY += U(18.f);
-					--LinesLeft;
+					if (Lines.Num() + 1 >= MaxLines)
+					{
+						break;
+					}
+					Lines.Add(Line);
 					Line = Words[w];
 				}
 				else { Line = Longer; }
 			}
-			if (LinesLeft > 0) { Text(Line, TX, LY, U(14.f), Dim); }
+			if (w < Words.Num())
+			{
+				// (cut: the last line ends in an ellipsis, words dropped until it fits)
+				while (!Line.IsEmpty() && TextSize(Line + TEXT("..."), U(14.f)).X > TW)
+				{
+					int32 Space = INDEX_NONE;
+					Line = Line.FindLastChar(TEXT(' '), Space) ? Line.Left(Space) : FString();
+				}
+				Line += TEXT("...");
+			}
+			Lines.Add(Line);
+			for (const FString& L : Lines)
+			{
+				Text(L, TX, LY, U(14.f), Dim);
+				LY += LineH;
+			}
 			if (B.bClicked) { Click(); PickMap = i; }
 		}
 		RY += MapH + U(16.f);
