@@ -19,6 +19,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GlobalRenderResources.h"
+#include "HAL/IConsoleManager.h"
 
 using namespace VLStyle;
 
@@ -137,6 +138,10 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 	TArray<const VLBuild::FSpec*> Entries;
 	VLBuild::TabEntries(C->GetTab(), Entries);
 	const float CY = PY + Pad + TabH + Gap;
+	// the card under the pointer: its description over the menu (no Alt needed, unlike the other buttons' cards)
+	const VLBuild::FSpec* HoverSpec = nullptr;
+	TArray<FString> HoverLines;
+	FString HoverWhy;
 	for (int32 i = 0; i < Entries.Num() && i < 6; ++i)
 	{
 		const VLBuild::FSpec& S = *Entries[i];
@@ -174,7 +179,6 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 		if (B.bHover)
 		{
 			TArray<FString> Lines;
-			Lines.Add(S.Blurb);
 			const VLRules::FLevel& Lv = VLRules::Level(S.Kind, 1);
 			switch (S.Kind)
 			{
@@ -211,11 +215,65 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			Lines.Add(FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health));
 			Lines.Add(S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
 				: FString(TEXT("Rule: level, dry, open ground. Trees in the way are cleared.")));
-			if (!Why.IsEmpty()) { Lines.Add(Why + TEXT(".")); }
-			SetTooltip(Card, FString::Printf(TEXT("%s   [%s]"), VLRules::Name(S.Kind), *Key), Lines);
+			HoverSpec = &S;
+			HoverLines = MoveTemp(Lines);
+			HoverWhy = Why;
 		}
 	}
 	Text(TEXT("1-6 pick  ·  Esc close  ·  two Builders build twice as fast"), PX + PW * 0.5f, Box.Max.Y - U(26.f), U(13.f), Dim, AlignCentre);
+	if (HoverSpec)
+	{
+		DrawBuildDescription(*HoverSpec, HoverLines, HoverWhy, FBox2D(FVector2D(PX, PY), FVector2D(PX + PW, PY)));
+	}
+}
+
+void AVLHUD::DrawBuildDescription(const VLBuild::FSpec& S, const TArray<FString>& Stats, const FString& Why, const FBox2D& Over)
+{
+	// a card as wide as the menu, sitting on its top edge: the name and price, what it does, its numbers, why it is
+	// refused (if it is); long lines wrap
+	const float Pad = U(14.f), W = Over.GetSize().X, Inner = W - 2.f * Pad;
+	const float TitleP = U(19.f), BlurbP = U(15.f), StatP = U(13.f), BlurbLH = U(20.f), StatLH = U(17.f);
+	auto Wrap = [this, Inner](const FString& In, float Pixels, int32 Weight, TArray<FString>& Out)
+	{
+		TArray<FString> Words;
+		In.ParseIntoArray(Words, TEXT(" "), true);
+		FString Line;
+		for (const FString& Word : Words)
+		{
+			const FString Try = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
+			if (!Line.IsEmpty() && TextSize(Try, Pixels, Weight).X > Inner)
+			{
+				Out.Add(Line);
+				Line = Word;
+			}
+			else
+			{
+				Line = Try;
+			}
+		}
+		if (!Line.IsEmpty()) { Out.Add(Line); }
+	};
+	TArray<FString> BlurbRows, StatRows, WhyRows;
+	Wrap(S.Blurb, BlurbP, Regular, BlurbRows);
+	for (const FString& L : Stats) { Wrap(L, StatP, Regular, StatRows); }
+	if (!Why.IsEmpty()) { Wrap(Why + TEXT("."), StatP, Bold, WhyRows); }
+	const float H = Pad * 2.f + U(26.f) + BlurbRows.Num() * BlurbLH + U(6.f) + (StatRows.Num() + WhyRows.Num()) * StatLH;
+	const FBox2D Box(FVector2D(Over.Min.X, Over.Min.Y - U(8.f) - H), FVector2D(Over.Max.X, Over.Min.Y - U(8.f)));
+	HudPanel(Box);
+	const float X = Box.Min.X + Pad;
+	float Y = Box.Min.Y + Pad;
+	Icon(BuildIcon(S.Kind), X, Y - U(1.f), U(24.f));
+	Text(VLRules::Name(S.Kind), X + U(32.f), Y, TitleP, GoldBright, AlignLeft, Bold);
+	// the price, on the right
+	const FString Cost = FString::FromInt(S.Cost.Gold);
+	const float CostW = TextSize(Cost, U(17.f), Bold).X;
+	Text(Cost, Box.Max.X - Pad - CostW, Y + U(1.f), U(17.f), GoldBright, AlignLeft, Bold);
+	Icon(EVLIcon::Coin, Box.Max.X - Pad - CostW - U(22.f), Y + U(2.f), U(18.f));
+	Y += U(26.f);
+	for (const FString& R : BlurbRows) { Text(R, X, Y, BlurbP, Parchment); Y += BlurbLH; }
+	Y += U(6.f);
+	for (const FString& R : StatRows) { Text(R, X, Y, StatP, Dim); Y += StatLH; }
+	for (const FString& R : WhyRows) { Text(R, X, Y, StatP, Refuse, AlignLeft, Bold); Y += StatLH; }
 }
 
 // ---------------------------------------------------------------------------- placing
@@ -247,6 +305,93 @@ void AVLHUD::DrawPlacement()
 		Say = FString::Printf(TEXT("%d tree%s cleared   ·   "), P.Trees, P.Trees == 1 ? TEXT("") : TEXT("s")) + Say;
 	}
 	Pill(Say, Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Hammer, GoldBright, 1.f, false);
+}
+
+void AVLHUD::DrawPlacementReach()
+{
+	const UVLConstruction* C = UVLConstruction::Get(this);
+	if (!C)
+	{
+		return;
+	}
+	const FVLPlacement& P = C->GetPlacement();
+	const float Reach = P.Kind != EVLBuilding::None ? VLRules::Level(P.Kind, 1).Range : 0.f;
+	if (Reach <= 0.f || P.Cells.Num() == 0)
+	{
+		return;
+	}
+	// its footprint in its own axes (the plates over it, not the fringe), as the built tower's reach is measured from
+	// its walls (AVLHUD::DrawRangeCircles)
+	const FVector DX = P.AxisX.GetSafeNormal2D(), DY = P.AxisY.GetSafeNormal2D();
+	const float HX = P.AxisX.Size2D(), HY = P.AxisY.Size2D();
+	float MinX = 1e9f, MaxX = -1e9f, MinY = 1e9f, MaxY = -1e9f;
+	for (int32 i = 0; i < P.Cells.Num() && i < P.CellState.Num(); ++i)
+	{
+		if (P.CellState[i] > 1)
+		{
+			continue;       // (the fringe)
+		}
+		const FVector D = P.Cells[i] - P.Location;
+		const float LX = FVector::DotProduct(D, DX), LY = FVector::DotProduct(D, DY);
+		MinX = FMath::Min(MinX, LX - HX); MaxX = FMath::Max(MaxX, LX + HX);
+		MinY = FMath::Min(MinY, LY - HY); MaxY = FMath::Max(MaxY, LY + HY);
+	}
+	if (MinX > MaxX)
+	{
+		MinX = MaxX = MinY = MaxY = 0.f;
+	}
+	// the sight the fog of war gives it on flat ground (vl.Fog.TowerView x its reach), drawn too where it differs
+	float SightK = 1.f;
+	if (const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("vl.Fog.TowerView")))
+	{
+		SightK = V->GetFloat();
+	}
+	const bool bFog = UVLFog::Get(this) && UVLFog::Get(this)->IsActive();
+	const float RefZ = P.Location.Z;
+	auto Outline = [&](float R, const FLinearColor& Col, bool bDashed, float Thick)
+	{
+		const int32 N = 96;
+		FVector Prev = FVector::ZeroVector;
+		FVector First = FVector::ZeroVector;
+		for (int32 i = 0; i <= N; ++i)
+		{
+			const float Ang = 2.f * PI * (i % N) / N;
+			const FVector Dir = DX * FMath::Cos(Ang) + DY * FMath::Sin(Ang);
+			// the footprint's corner furthest that way, pushed out along it (the box grown by R: a rounded rectangle)
+			const FVector Corner = P.Location + DX * (FMath::Cos(Ang) >= 0.f ? MaxX : MinX) + DY * (FMath::Sin(Ang) >= 0.f ? MaxY : MinY);
+			const FVector2D W = FVector2D(Corner) + FVector2D(Dir) * R;
+			const FVector S = Project(FVector(W.X, W.Y, GroundZ(W, RefZ) + 15.f));
+			if (i > 0 && S.Z > 0.f && Prev.Z > 0.f && (!bDashed || (i & 1)))
+			{
+				DrawLine(Prev.X, Prev.Y, S.X, S.Y, Col, Thick);
+			}
+			Prev = S;
+		}
+	};
+	const FLinearColor ReachCol = P.bValid ? RangeCircle : FLinearColor(1.f, 0.3f, 0.25f, 0.8f);
+	Outline(Reach, ReachCol, false, FMath::Max(1.f, U(2.5f)));
+	if (bFog && !FMath::IsNearlyEqual(SightK, 1.f, 0.01f))
+	{
+		Outline(Reach * SightK, SightCircle, true, FMath::Max(1.f, U(2.f)));
+	}
+	// its reach in metres, on the ring's near side (toward the bottom of the view)
+	FVector Best = FVector::ZeroVector;
+	for (int32 i = 0; i < 16; ++i)
+	{
+		const float Ang = 2.f * PI * i / 16.f;
+		const FVector Dir = DX * FMath::Cos(Ang) + DY * FMath::Sin(Ang);
+		const FVector Corner = P.Location + DX * (FMath::Cos(Ang) >= 0.f ? MaxX : MinX) + DY * (FMath::Sin(Ang) >= 0.f ? MaxY : MinY);
+		const FVector2D W = FVector2D(Corner) + FVector2D(Dir) * Reach;
+		const FVector S = Project(FVector(W.X, W.Y, GroundZ(W, RefZ) + 15.f));
+		if (S.Z > 0.f && S.Y > Best.Y) { Best = S; }
+	}
+	if (Best.Z > 0.f)
+	{
+		const FString Label = bFog && !FMath::IsNearlyEqual(SightK, 1.f, 0.01f)
+			? FString::Printf(TEXT("reach %.0f m  ·  sight %.0f m"), Reach / 100.f, Reach * SightK / 100.f)
+			: FString::Printf(TEXT("reach %.0f m"), Reach / 100.f);
+		Text(Label, Best.X, Best.Y + U(4.f), U(14.f), ReachCol, AlignCentre, Bold);
+	}
 }
 
 void AVLHUD::GroundPlates(const TArray<FVector>& Centres, const FVector& AxisX, const FVector& AxisY, const TArray<FLinearColor>& Colours)
@@ -302,6 +447,7 @@ void AVLHUD::DrawBuildFeedback()
 				: (S == 2 ? FLinearColor(0.95f, 0.97f, 0.9f, 0.13f) : FLinearColor(1.f, 0.25f, 0.18f, 0.32f))));
 		}
 		GroundPlates(P.Cells, P.AxisX, P.AxisY, Cols);
+		DrawPlacementReach();
 	}
 	// ---- sites rising and repairs: a bar over each (the main game's construction bar: red "needs a Builder" while
 	// nobody works at it; "queued: Builder 1, 2nd" when it is on a Builder's queue, a Shift order)

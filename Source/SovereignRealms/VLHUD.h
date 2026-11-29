@@ -9,6 +9,7 @@ class AVLKing;
 class UTexture2D;
 class UFont;
 struct FVLBuildingState;
+namespace VLBuild { struct FSpec; }
 enum class EVLBuilding : uint8;
 
 /** The menu screens (the main game's USRGameFlowSubsystem states and the sub-screens of its menus). */
@@ -267,8 +268,12 @@ private:
 	// ground), the sites' bars, a site's panel (progress, Cancel), Demolish, the castle's Builder button, and the top
 	// bar's chips for the hero, the Builders and the Spy
 	void DrawBuildMenu(float X, float Bottom);
+	/** The hovered card's description over the build menu (Over: the menu's top edge). */
+	void DrawBuildDescription(const VLBuild::FSpec& S, const TArray<FString>& Stats, const FString& Why, const FBox2D& Over);
 	void DrawPlacement();
 	void DrawBuildFeedback();
+	/** Placing a building that shoots (a watch tower): its reach round the ghost (and its sight, where that differs). */
+	void DrawPlacementReach();
 	bool DrawSitePanel(const FBox2D& Box, AActor* Building);
 	/** Returns the tab's left edge (the panel's right margin where it is not drawn): the Rotate tab sits left of it. */
 	float DrawDemolishTab(const FBox2D& Box, AActor* Building);
