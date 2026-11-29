@@ -6,6 +6,7 @@
 #include "VLKing.h"
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "VLBattle.h"
 #include "VLConstruction.h"
 #include "VLTroopShip.h"
@@ -143,6 +144,64 @@ void VLFormation::ComputeSlots(const TArray<AVLKing*>& Units, const FVector2D& D
 	OutSlots.Init(Destination, Num);
 	if (Num <= 1)
 	{
+		return;
+	}
+	// CATAPULTS stand in a rank of their own behind everyone else, each with the room of several men (a machine 2 m
+	// wide fits no rank of the troops'). The others form up as ever, without them.
+	if (Units.ContainsByPredicate([](const AVLKing* U) { return U && U->IsSiege(); }))
+	{
+		constexpr float EngineWide = 330.f, EngineDeep = 380.f, EngineGap = 320.f;
+		constexpr int32 EnginesAbreast = 4;
+		TArray<AVLKing*> Men;
+		TArray<int32> MenAt, EnginesAt;
+		FVector2D Mid = FVector2D::ZeroVector, Heading = FVector2D::ZeroVector;
+		for (int32 i = 0; i < Num; ++i)
+		{
+			if (Units[i]->IsSiege())
+			{
+				EnginesAt.Add(i);
+			}
+			else
+			{
+				Men.Add(Units[i]);
+				MenAt.Add(i);
+			}
+			Mid += FVector2D(Units[i]->GetActorLocation());
+			Heading += FVector2D(Units[i]->GetActorForwardVector());
+		}
+		Mid /= float(Num);
+		FVector2D Ahead = Facing.IsNearlyZero() ? Destination - Mid : Facing;
+		if (Ahead.SizeSquared() < FMath::Square(150.f) && Facing.IsNearlyZero())
+		{
+			Ahead = Heading;
+		}
+		Ahead = Ahead.GetSafeNormal();
+		if (Ahead.IsNearlyZero())
+		{
+			Ahead = FVector2D(1.f, 0.f);
+		}
+		const FVector2D Across(-Ahead.Y, Ahead.X);
+		float Back = 0.5f * EngineDeep * float((EnginesAt.Num() - 1) / EnginesAbreast);     // (alone: their ranks' middle on the point)
+		if (Men.Num() > 0)
+		{
+			TArray<FVector2D> MenSlots;
+			ComputeSlots(Men, Destination, MenSlots, Shape, (Leader && !Leader->IsSiege()) ? Leader : nullptr, Ahead);
+			Back = 0.f;
+			for (int32 k = 0; k < MenAt.Num(); ++k)
+			{
+				OutSlots[MenAt[k]] = MenSlots[k];
+				Back = FMath::Min(Back, float(FVector2D::DotProduct(MenSlots[k] - Destination, Ahead)));
+			}
+			Back -= EngineGap;
+		}
+		// (left stays left: no two cross on the way to their places)
+		EnginesAt.Sort([&](int32 A, int32 B) { return FVector2D::DotProduct(FVector2D(Units[A]->GetActorLocation()), Across) < FVector2D::DotProduct(FVector2D(Units[B]->GetActorLocation()), Across); });
+		for (int32 k = 0; k < EnginesAt.Num(); ++k)
+		{
+			const int32 Rank = k / EnginesAbreast;
+			const int32 InRank = FMath::Min(EnginesAbreast, EnginesAt.Num() - Rank * EnginesAbreast);
+			OutSlots[EnginesAt[k]] = Destination + Ahead * (Back - float(Rank) * EngineDeep) + Across * ((float(k % EnginesAbreast) - float(InRank - 1) * 0.5f) * EngineWide);
+		}
 		return;
 	}
 	FVector2D Centroid = FVector2D::ZeroVector, AvgFacing = FVector2D::ZeroVector;
@@ -818,7 +877,7 @@ AActor* UVLCommand::DummyAt(const APlayerController* PC, const FVector2D& Point)
 
 bool UVLCommand::CanAttack(const AVLKing* Unit)
 {
-	return UVLSwordsmanCombat::CanFight(Unit) || UVLArcherCombat::CanFight(Unit);
+	return UVLSwordsmanCombat::CanFight(Unit) || UVLArcherCombat::CanFight(Unit) || UVLCatapultCombat::CanFight(Unit);
 }
 
 int32 UVLCommand::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* Target, bool bRun, bool bMarker)
@@ -856,6 +915,7 @@ int32 UVLCommand::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* Target, b
 	int32 Ordered = 0;
 	Ordered += UVLSwordsmanCombat::OrderAttack(Units, Target, bRun);        // the swordsmen among them
 	Ordered += UVLArcherCombat::OrderAttack(Units, Target, bRun);           // the archers (those on the tower shoot from it)
+	Ordered += UVLCatapultCombat::OrderAttack(Units, Target, bRun);         // the catapults (they roll into reach and throw)
 	if (Ordered > 0 && bMarker && Units[0]->Team == UVLBattle::Mine())
 	{
 		AddMarker(Target->GetActorLocation());
@@ -960,6 +1020,10 @@ void UVLCommand::StopAttack(AVLKing* Unit)
 	{
 		Bow->Stop();
 	}
+	if (UVLCatapultCombat* Siege = UVLCatapultCombat::For(Unit, false))
+	{
+		Siege->Stop();
+	}
 	if (UVLBuilderWork* Work = UVLBuilderWork::For(Unit, false))
 	{
 		Work->ClearTasks();     // (and its queue of Shift orders)
@@ -993,13 +1057,13 @@ int32 UVLCommand::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector
 	}
 	for (AVLKing* U : Units)
 	{
-		if (UVLArcherCombat::CanFight(U))
+		if (UVLArcherCombat::CanFight(U) || UVLCatapultCombat::CanFight(U))
 		{
 			StopAttack(U);          // whatever they were shooting at
 			ClearStanding({ U });
 		}
 	}
-	const int32 Ordered = UVLArcherCombat::OrderAttackGround(Units, Ground, bRun);
+	const int32 Ordered = UVLArcherCombat::OrderAttackGround(Units, Ground, bRun) + UVLCatapultCombat::OrderAttackGround(Units, Ground);
 	if (Ordered > 0)
 	{
 		AddMarker(Ground);
@@ -1198,7 +1262,7 @@ bool UVLCommand::MakeLeader(AVLKing* Unit, bool bRally)
 			{
 				const UVLSwordsmanCombat* Sw = UVLSwordsmanCombat::For(M, false);
 				const UVLArcherCombat* Bw = UVLArcherCombat::For(M, false);
-				if ((Sw && Sw->IsAttacking()) || (Bw && Bw->IsAttacking()))
+				if ((Sw && Sw->IsAttacking()) || (Bw && Bw->IsAttacking()) || UVLCatapultCombat::IsFighting(M))
 				{
 					continue;           // (in a fight)
 				}
@@ -1786,11 +1850,15 @@ namespace
 	{
 		const UVLSwordsmanCombat* S = UVLSwordsmanCombat::For(const_cast<AVLKing*>(U), false);
 		const UVLArcherCombat* B = UVLArcherCombat::For(const_cast<AVLKing*>(U), false);
-		return (S && S->IsAttacking()) || (B && B->IsAttacking());
+		return (S && S->IsAttacking()) || (B && B->IsAttacking()) || UVLCatapultCombat::IsFighting(U);
 	}
 
 	AActor* FightTarget(const AVLKing* U)
 	{
+		if (UVLCatapultCombat::IsFighting(U))
+		{
+			return UVLCatapultCombat::TargetOf(U);
+		}
 		if (const UVLSwordsmanCombat* S = UVLSwordsmanCombat::For(const_cast<AVLKing*>(U), false); S && S->IsAttacking())
 		{
 			return S->GetTarget();

@@ -19,6 +19,7 @@
 #include "VLGameMode.h"
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -177,7 +178,7 @@ namespace
 	{
 		const UVLSwordsmanCombat* S = UVLSwordsmanCombat::For(U, false);
 		const UVLArcherCombat* A = UVLArcherCombat::For(U, false);
-		return (S && S->IsAttacking()) || (A && A->IsAttacking());
+		return (S && S->IsAttacking()) || (A && A->IsAttacking()) || UVLCatapultCombat::IsFighting(U);
 	}
 
 	/** Does the building need a Builder (a site, or below its full health)? */
@@ -235,6 +236,9 @@ namespace VLBuild
 			Add(EVLBuilding::Mine, TEXT("SM_MineCliff"), 140, 32.f, -1, TEXT("Digs gold. Claimed, not built: order Builders onto a free mine."));
 			Add(EVLBuilding::Barracks, TEXT("SM_BarracksYard"), 110, 32.f, 1, TEXT("Trains swordsmen. They wait in its yard."));
 			Add(EVLBuilding::Range, TEXT("SM_ArcheryHall"), 125, 32.f, 1, TEXT("Trains archers. They wait in its yard."));
+			// the Siege Workshop (2026-11-29; Tools/blender/assets/siege_workshop.py): dearer than the other trainers and
+			// longer to raise; it needs a castle of level VLRules::WorkshopCastleLevel (BuildRefusal)
+			Add(EVLBuilding::Workshop, TEXT("SM_SiegeWorkshop"), 220, 44.f, 1, TEXT("Builds catapults: slow, fragile siege engines that break walls from afar."));
 			Add(EVLBuilding::Tower, TEXT("SM_WatchTower"), 160, 54.f, 2, TEXT("Shoots at foes in reach; archers can man its lookout."));
 			return L;
 		}();
@@ -655,6 +659,10 @@ FString UVLConstruction::BuildRefusal(EVLBuilding Kind, int32 Team) const
 			return FString::Printf(TEXT("Only one %s per kingdom: raise it a level to hold more"), VLRules::Name(Kind));
 		}
 		return FString::Printf(TEXT("%s limit %d reached: raise the castle for another"), VLRules::Name(Kind), Limit);
+	}
+	if (Kind == EVLBuilding::Workshop && Battle->GetCastleLevel(Team) < VLRules::WorkshopCastleLevel)
+	{
+		return FString::Printf(TEXT("The Siege Workshop needs a castle of level %d"), VLRules::WorkshopCastleLevel);
 	}
 	int32 Queued = 0;
 	if (CountBuilders(Team, &Queued) + Queued == 0)
@@ -3140,6 +3148,7 @@ namespace
 		if (S.StartsWith(TEXT("farm"), ESearchCase::IgnoreCase)) { return EVLBuilding::Farm; }
 		if (S.StartsWith(TEXT("mine"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("gold"), ESearchCase::IgnoreCase)) { return EVLBuilding::Mine; }
 		if (S.StartsWith(TEXT("tower"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("watch"), ESearchCase::IgnoreCase)) { return EVLBuilding::Tower; }
+		if (S.StartsWith(TEXT("work"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("siege"), ESearchCase::IgnoreCase)) { return EVLBuilding::Workshop; }
 		return EVLBuilding::None;
 	}
 

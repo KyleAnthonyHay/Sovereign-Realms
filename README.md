@@ -469,6 +469,7 @@ only while a Builder works at it.
 | Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, +1 a castle level |
 
 Limits count only what a side raised in the match (the map's own farms and tower are its endowment). The first draft
+| Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 2 |
 never built a town hall, so it is not in the menu. Prices are the first draft's (`GranaryStats` 120 gold, `TreasuryStats`
 140). **Every time is twice the first draft's** (the owner's call, 2026-11-22: "if something takes 30 seconds, it should
 take 1 minute"): every site, every troop's training and every level raised; the Watch Tower takes three times as long
@@ -1796,6 +1797,71 @@ without a reference picture, from the grain ship's art language).
   sent to a shore or a quay) starts the move: the ship picks the heading along the shore that turns it least (so
   whichever entry port then faces the land is used), and goes into the berth in one eased move of **1 to 1.5 s**
   (by distance and swing; fast in, settling at the end): the turn is done by three quarters of the move, it slides
+## The catapult and the Siege Workshop (`UVLCatapultCombat`, `UVLSiege`: `VLCatapult.*`)
+
+A siege engine on four wheels (the owner's brief, 2026-11-29; `Saved/AgentRefs/catapult_ref.png`,
+`siege_workshop_ref.png`): **area damage, a glass cannon**. It is a unit like any other (an `AVLTroop` of kind
+`Catapult`: selected, ordered, grouped, saved, fogged and replicated as the troops are), with a combat component of its
+own in place of a sword or a bow.
+
+| | Catapult | for comparison |
+| --- | --- | --- |
+| Health | 150 | archer 125, swordsman 280 |
+| A stone | 150 at the middle of its blast | arrow 40, blow 29 |
+| Against buildings | x4: 600 a stone | swordsman x1, archer x0.5 |
+| Blast | 3.75 m round where it lands: in full within 1.5 m, falling to 35% at the rim | |
+| Reach | 12 m to 50 m | archer 31 m; watch tower 43 / 49 / 54 m by its level |
+| A stone every | 8.9 s (0.9 s to winch the arm down, 8 s to reload) | arrow 2.4 s |
+| Flight | 1.8 s (12 m) to 3.2 s (50 m), up to 1.6 m off | |
+| Pace | 210 / 280 cm/s | troops 420 / 760 |
+| Price | 260 gold + 140 food, 3 housing, 45 s | swordsman 100 food, 18 s |
+
+The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*` (`VLBattle.h`).
+
+- **The shot.** It turns to its mark (slowly), winches the arm down, looses; the stone flies a high arc and comes down
+  **where the mark stood when the arm let go** (no lead), so troops on the march walk out from under it and troops
+  standing in ranks, and buildings, are hit. Then the arm is winched back and a stone laid in the bucket: the arm's
+  angle shows how far the reload is.
+- **The blast hurts friend and foe.** Every unit within the blast takes it; **its own side's troops take half**
+  (`vl.Catapult.FriendlyFire`, 0 to 1; never its own buildings). Against a building it aims well inside the walls, so
+  troops at the walls of a big one are spared and those round a small one are not. A foe's building the stone lands in
+  (or within 1.5 m of) takes it in full; a castle's corner takes it if it lands there, as it takes an arrow. A foe's
+  troop ship it lands on takes 300.
+- **A least distance.** Nothing nearer than 12 m can be thrown at: a foe at its wheels is safe from it, and it has no
+  other weapon. Selected, it shows its reach (the orange ring) and its least distance (the dashed ring inside it).
+- **Orders.** Right click a foe's unit or building: out of reach it rolls into reach first, too near it backs away to
+  its least distance, then it throws until the mark has fallen (Shift queues, the order stack works as for the
+  troops). It never closes with anything and never chases. **By itself**, standing with no order, it throws at what is
+  within its reach from where it stands: whoever struck it, else the nearest foe's building, else the nearest foe's
+  troop (one standing still before one on the move); by itself it holds its stone when its own side's troops stand in
+  the blast (an order does not). On an attack-move it halts when something comes into reach. It mans no tower, boards
+  no ship, joins no platoon by the recruits' flag (its workshop's Joins chips still work), and in a formation the
+  catapults stand in a rank of their own behind everyone, 3.3 m apart.
+- **Played by hand** (Enter / double click): WASD drives it, the left click throws at the crosshair's point (brought
+  into its reach); it does not jump.
+- **The Siege Workshop** (build menu > Military; `SM_SiegeWorkshop`): 220 gold, 44 s with one Builder, 1500 health;
+  **it needs a castle of level 2**. It builds catapults as the barracks trains swordsmen (rally point, Joins chips,
+  Shift / Ctrl batches, three levels: 100% / 135% / 180% speed, 1500 / 1800 / 2100 health; level 2: 260 gold + 120
+  food, level 3: 440 + 220). A new catapult appears in its yard and rolls out by the gate to the rally point.
+- **The enemy** lays a workshop once its castle is at level 2, its barracks and range stand and the match is 8 minutes
+  old; it builds a catapult once it has eight troops and gold to spare, a second when the player has two watch towers,
+  a third after 15 minutes. Its catapults are kept out of its squads (at half a troop's pace they would hold an army
+  to theirs): `FVLCommander::ManageSiege` orders them onto whatever its army out in the field attacks, and home to
+  the gathering point when no attack is out.
+- **Multiplayer.** The host runs everything; the joining game's copy winds and looses from the unit's replicated words
+  (the bow's: `AVLKing::NetBow` is the shots' count and "winding", `NetBowAim` where the stone lands) and shows the
+  stone and its blast without damage. The joining player orders its catapults as its troops; the left-click throw of a
+  catapult played by hand is the host's player's only.
+- **The art.** `Tools/blender/assets/catapult.py` (the parts `SM_Catapult_Chassis` / `Arm` / `Stone` / `Rope` /
+  `Wheel*`, the stone in flight `SM_CatapultStone`, the rig `SM_Catapult.json`) and `siege_workshop.py`
+  (`SM_SiegeWorkshop`: the unit's own model stands in its yard); `python Tools/ue_py.py Tools/ue/import_catapult.py`
+  imports both and makes `/Game/Voxel/Troops/Catapult/DA_Catapult`. The catapult is built as the buildings are (the
+  tiling wood, stone and iron textures, `MI_Vox_<slot>`), not as the troops (vertex colours): its banner is the cloth
+  slot, red on the enemy's. Clean renders: `Catapult`, `Siege_Workshop` and their `Enemy_` twins.
+- **Console**: `vl.Catapult` (every catapult and what it is doing, the last blast), `vl.Catapult fire X Y [name]` (throw
+  at that spot), `vl.Catapult stop`, `vl.Catapult.Log 1`, `vl.Build workshop X Y [enemy] [near]`,
+  `vl.Spawn Catapult`. The Test World gives each side a workshop and two catapults.
+
   along the shore with the move and toward the shore last, standing off by what the swing of its ends needs, so no
   end passes through a quay's corner; then the gangplank drops (0.3 s) and the hull bobs as it settles. Measured:
   1.40 s from 23.6 m (Realm v3's west dock), 1.17 s at its east dock, 1.33 s and 1.12 s at Realm v2's east quay.

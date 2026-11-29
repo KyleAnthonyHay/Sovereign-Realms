@@ -145,6 +145,7 @@ FString VLNetKinds::ToName(uint8 Kind)
 	case EVLUnitKind::Spy: return TEXT("Spy");
 	case EVLUnitKind::Builder: return TEXT("Builder");
 	case EVLUnitKind::Jonathan: return TEXT("Jonathan");
+	case EVLUnitKind::Catapult: return TEXT("Catapult");
 	default: return TEXT("Swordsman");
 	}
 }

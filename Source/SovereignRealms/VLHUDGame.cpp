@@ -16,6 +16,7 @@
 #include "VLGrid.h"
 #include "VLFog.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "VLSwordsmanCombat.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/Canvas.h"
@@ -63,22 +64,23 @@ namespace
 		case EVLBuilding::Range: return EVLIcon::Range;
 		case EVLBuilding::Granary: return EVLIcon::Granary;
 		case EVLBuilding::Treasury: return EVLIcon::Treasury;
+		case EVLBuilding::Workshop: return EVLIcon::Workshop;
 		default: return EVLIcon::Castle;
 		}
 	}
 
-	/** 0 swordsman, 1 archer, 2 the king, 3 the spy, 4 a builder. */
-	constexpr int32 NumKinds = 5;
+	/** 0 swordsman, 1 archer, 2 the king, 3 the spy, 4 a builder, 5 a catapult. */
+	constexpr int32 NumKinds = 6;
 	int32 KindIndex(const AVLKing* U)
 	{
 		const FString& K = U->GetKind();
-		return !U->IsTroop() ? 2 : (K == TEXT("Spy") ? 3 : (U->IsRanged() ? 1 : (K == TEXT("Builder") ? 4 : 0)));     // (the Spy is ranged too: its own)
+		return !U->IsTroop() ? 2 : (K == TEXT("Spy") ? 3 : (U->IsRanged() ? 1 : (K == TEXT("Builder") ? 4 : (U->IsSiege() ? 5 : 0))));     // (the Spy is ranged too: its own)
 	}
 
 	/** The portrait of a kind (KindIndex). */
 	EVLPortrait KindPortrait(int32 Kind)
 	{
-		static const EVLPortrait P[NumKinds] = { EVLPortrait::Swordsman, EVLPortrait::Archer, EVLPortrait::King, EVLPortrait::Spy, EVLPortrait::Builder };
+		static const EVLPortrait P[NumKinds] = { EVLPortrait::Swordsman, EVLPortrait::Archer, EVLPortrait::King, EVLPortrait::Spy, EVLPortrait::Builder, EVLPortrait::Catapult };
 		return P[FMath::Clamp(Kind, 0, NumKinds - 1)];
 	}
 
@@ -86,7 +88,7 @@ namespace
 	{
 		const UVLSwordsmanCombat* S = UVLSwordsmanCombat::For(U, false);
 		const UVLArcherCombat* B = UVLArcherCombat::For(U, false);
-		return (S && S->IsAttacking()) || (B && B->IsAttacking());
+		return (S && S->IsAttacking()) || (B && B->IsAttacking()) || UVLCatapultCombat::IsFighting(U);
 	}
 
 	/** A platoon's (or a selection's) kind, as the main game named them. */
@@ -1482,7 +1484,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 	const float X = Box.Min.X + U(18.f), Y = Box.Min.Y + U(12.f);
 	FString Title = Total == 1 ? First->GetDisplayName() : FString::Printf(TEXT("%d Troops"), Total);
 	if (bEnemy && !Title.StartsWith(TEXT("Enemy"))) { Title = TEXT("Enemy ") + Title; }
-	if (Platoon != INDEX_NONE) { Title = KindName(Count[0], Count[1], Count[2], Count[3] + Count[4]); }
+	if (Platoon != INDEX_NONE) { Title = KindName(Count[0], Count[1], Count[2], Count[3] + Count[4] + Count[5]); }
 	const float TitleW = Text(Title, X, Y, U(22.f), bEnemy ? FLinearColor(1.f, 0.55f, 0.45f, 1.f) : GoldBright, AlignLeft, Bold);
 	// a platoon's leader: a crown after the title of one selected alone, and who leads on the platoon's line
 	const int32 OwnPlatoon = bEnemy || Total != 1 ? INDEX_NONE : Command->PlatoonIndexOf(First);
@@ -1662,6 +1664,7 @@ void AVLHUD::DrawUpgradeButton(const FBox2D& R, AActor* Building)
 		break;
 	case EVLBuilding::Barracks:
 	case EVLBuilding::Range:
+	case EVLBuilding::Workshop:
 	{
 		const FString Troop = UVLBattle::TroopFor(Building);
 		const float BaseSeconds = VLRules::Troop(Troop).TrainSeconds;
@@ -1985,21 +1988,23 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 	// ---- the player's barracks / range: the queue on the left, the recruit button on the right
 	const FString Troop = UVLBattle::TroopFor(Building);
 	const bool bArcher = Troop == TEXT("Archer");
+	const bool bEngine = Troop == TEXT("Catapult");      // (the siege workshop: its catapults cost gold as well as food)
+	const EVLPortrait Face = VLPortraitOf(Troop);
 	const TArray<FString>& Queue = St->Queue;
 	if (Queue.Num() == 0)
 	{
-		Text(TEXT("Recruit troops for food."), X, LY, U(15.f), Parchment);
+		Text(bEngine ? TEXT("Build catapults for gold and food.") : TEXT("Recruit troops for food."), X, LY, U(15.f), Parchment);
 		Text(TEXT("RMB on the ground: rally point"), X, LY + U(19.f), U(13.f), Dim);
 	}
 	else
 	{
 		float QX = X + Text(TEXT("Training"), X, LY + U(3.f), U(14.f), Dim) + U(8.f);
 		// the one in training is drawn larger and bright; the ones waiting are grouped ("x9"), so a queue of any length fits
-		Portrait(bArcher ? EVLPortrait::Archer : EVLPortrait::Swordsman, QX, LY - U(2.f), U(26.f));
+		Portrait(Face, QX, LY - U(2.f), U(26.f));
 		QX += U(29.f);
 		if (Queue.Num() > 1)
 		{
-			Portrait(bArcher ? EVLPortrait::Archer : EVLPortrait::Swordsman, QX, LY + U(2.f), U(20.f), FLinearColor(1.f, 1.f, 1.f, 0.7f));
+			Portrait(Face, QX, LY + U(2.f), U(20.f), FLinearColor(1.f, 1.f, 1.f, 0.7f));
 			QX += U(22.f);
 			Text(FString::Printf(TEXT("x%d"), Queue.Num() - 1), QX, LY + U(2.f), U(15.f), Parchment, AlignLeft, Bold);
 		}
@@ -2037,6 +2042,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		const VLRules::FTroop& T = VLRules::Troop(Troop);
 		const FString Why = Battle->TrainRefusal(Building);
 		const bool bFood = Battle->GetStock(UVLBattle::Mine(), EVLRes::Food) >= T.Cost.Food;
+		const bool bGold = Battle->GetStock(UVLBattle::Mine(), EVLRes::Gold) >= T.Cost.Gold;
 		const bool bHoused = !Why.StartsWith(TEXT("Housing"));
 		const bool bEnabled = Why.IsEmpty();
 		const FBox2D R = RightSlot(0);
@@ -2052,13 +2058,20 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		}
 		const float Lift = B.bHeld ? U(1.f) : 0.f;
 		const float PortraitSize = U(48.f);
-		Portrait(bArcher ? EVLPortrait::Archer : EVLPortrait::Swordsman, R.Min.X + U(9.f), R.Min.Y + U(12.f) + Lift, PortraitSize, bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
+		Portrait(Face, R.Min.X + U(9.f), R.Min.Y + U(12.f) + Lift, PortraitSize, bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
 		const float TX = R.Min.X + U(16.f) + PortraitSize;
 		Text(Troop, TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
 		const float CY = R.Min.Y + U(52.f) + Lift;
-		Icon(EVLIcon::Food, TX, CY + U(1.f), U(17.f));
-		Text(FString::FromInt(T.Cost.Food), TX + U(21.f), CY, U(16.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
-		const FString Status = !bHoused ? FString(TEXT("Housing full")) : FString::Printf(TEXT("Trains in %.0f s"), Battle->TrainSeconds(Building));
+		float CostX = TX;
+		if (T.Cost.Gold > 0)
+		{
+			// (a catapult: its gold first, smaller, so both prices fit the button)
+			Icon(EVLIcon::Coin, CostX, CY + U(2.f), U(15.f));
+			CostX += U(17.f) + Text(FString::FromInt(T.Cost.Gold), CostX + U(17.f), CY + U(1.f), U(14.f), bGold ? GoldBright : Refuse, AlignLeft, Bold) + U(5.f);
+		}
+		Icon(EVLIcon::Food, CostX, CY + U(1.f), T.Cost.Gold > 0 ? U(15.f) : U(17.f));
+		Text(FString::FromInt(T.Cost.Food), CostX + (T.Cost.Gold > 0 ? U(17.f) : U(21.f)), CY + (T.Cost.Gold > 0 ? U(1.f) : 0.f), T.Cost.Gold > 0 ? U(14.f) : U(16.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
+		const FString Status = !bHoused ? FString(TEXT("Housing full")) : FString::Printf(TEXT("%s in %.0f s"), bEngine ? TEXT("Built") : TEXT("Trains"), Battle->TrainSeconds(Building));
 		Text(Status, R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), !bHoused ? Refuse : Dim);
 		if (B.bClicked)
 		{
@@ -2072,8 +2085,20 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		if (B.bHover)
 		{
 			TArray<FString> Lines;
+			if (bEngine)
+			{
+				Lines.Add(TEXT("A siege engine: its stone breaks walls, and whole ranks standing still. Slow, fragile, helpless up close."));
+				Lines.Add(FString::Printf(TEXT("%.0f damage within %.1f m of where the stone lands (x%.0f against buildings); your own troops there take %d%% of it."), T.Damage, VLRules::CatapultSplash / 100.f, T.BuildingScale,
+					FMath::RoundToInt(VLRules::CatapultFriendlyShare * 100.f)));
+				Lines.Add(FString::Printf(TEXT("Reach %.0f to %.0f m   ·   a stone every %.0f s   ·   it lands where the mark stood: no aim at what moves"), VLRules::CatapultMinRange / 100.f, VLRules::CatapultRange / 100.f,
+					VLRules::CatapultReload + VLRules::CatapultWindUp));
+				Lines.Add(FString::Printf(TEXT("Cost %d gold + %d food   ·   built in %.0f s   ·   %d housing   ·   %.0f health"), T.Cost.Gold, T.Cost.Food, Battle->TrainSeconds(Building), T.Pop, T.Health));
+			}
+			else
+			{
 			Lines.Add(bArcher ? TEXT("Light and quick, with a long reach. Weak up close.") : TEXT("Heavy infantry: holds the line and hits hard."));
 			Lines.Add(FString::Printf(TEXT("Cost %d food   ·   trains in %.0f s   ·   %d housing"), T.Cost.Food, Battle->TrainSeconds(Building), T.Pop));
+			}
 			Lines.Add(FString::Printf(TEXT("Shift+click: %d at once   ·   Ctrl / ") VL_ALT_KEY TEXT("+click: %d"), VLRules::RecruitBatch, VLRules::RecruitBatchLarge));
 			if (!bHoused) { Lines.Add(Why + TEXT(".")); }
 			SetTooltip(R, Troop, Lines);
@@ -2593,6 +2618,8 @@ void AVLHUD::DrawHeroBits()
 				? TEXT("WASD move   Shift run   Space jump   Hold right mouse: draw (a long draw), let go: shoot   Left click while drawing: lock the draw   Left click: bash with the bow   J: King David   Tab overview   Esc menu")
 				: King->IsRanged() && King->GetKind() != TEXT("Spy")
 				? TEXT("WASD move   Hold right mouse: draw, let go: shoot   Left click while drawing: lock the draw (right click shoots, left click lets down)   Left click: bash with the bow   Tab overview   Esc menu")
+				: King->IsSiege()
+				? TEXT("WASD drive (slowly)   Left click: throw a stone at the crosshair (12 to 50 m; it turns to it first)   R command mode   Tab overview (select the king + Enter to go back to him)   Esc menu")
 				: (King->GetKind() == TEXT("Spy")
 					? TEXT("WASD move   Shift run   Space jump   Hold right mouse: look through the spyglass (far ahead)   Left click: a quick shot of its bow   Tab overview   Esc menu")
 					: (King->GetKind() == TEXT("Builder")

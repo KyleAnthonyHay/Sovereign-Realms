@@ -42,12 +42,13 @@ enum class EVLIcon : uint8
 
 /** Cells of the portrait atlas /Game/Voxel/UI/T_UI_Portraits (Tools/blender/render_portraits.py): head-and-shoulders
  *  renders of the voxel characters, in this order. */
-enum class EVLPortrait : uint8 { King, Swordsman, Archer, Spy, Builder, Jonathan };     // (an atlas without his cell: the archer's)
+enum class EVLPortrait : uint8 { King, Swordsman, Archer, Spy, Builder, Jonathan, Catapult };     // (an atlas without his cell: the archer's; without the catapult's: the icon atlas's)
 
 /** A unit's portrait by its kind ("King", "Swordsman", "Archer", "Spy", "Builder"). */
 inline EVLPortrait VLPortraitOf(const FString& Kind)
 {
 	if (Kind == TEXT("Jonathan")) { return EVLPortrait::Jonathan; }
+	if (Kind == TEXT("Catapult")) { return EVLPortrait::Catapult; }
 	return Kind == TEXT("Archer") ? EVLPortrait::Archer : (Kind == TEXT("King") ? EVLPortrait::King : (Kind == TEXT("Spy") ? EVLPortrait::Spy
 		: (Kind == TEXT("Builder") ? EVLPortrait::Builder : EVLPortrait::Swordsman)));
 }
@@ -240,7 +241,7 @@ private:
 	void Ring(const FVector& Centre, float Radius, const FLinearColor& Colour, float Thickness, int32 Sides = 24);
 	/** The ground under a point (a trace down), or Fallback. */
 	float GroundZ(const FVector2D& At, float Fallback) const;
-	struct FRangeCircle { FVector2D At = FVector2D(1e9, 1e9); TArray<FVector> Sight, Reach; float ReachRadius = 0.f; };
+	struct FRangeCircle { FVector2D At = FVector2D(1e9, 1e9); TArray<FVector> Sight, Reach, Least; float ReachRadius = 0.f; };     // (Least: a catapult's least distance)
 	TMap<TWeakObjectPtr<AVLKing>, FRangeCircle> RangeCircles;
 	FRangeCircle BuildingReach;
 	TWeakObjectPtr<AActor> BuildingReachOf;

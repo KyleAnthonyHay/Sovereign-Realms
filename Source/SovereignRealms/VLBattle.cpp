@@ -8,6 +8,7 @@
 #include "VLArrow.h"
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "VLCharacterData.h"
 #include "VLConstruction.h"
 #include "VLMatchLog.h"
@@ -42,6 +43,7 @@ namespace VLRules
 		if (Kind == TEXT("Builder")) { return EVLUnitKind::Builder; }
 		if (Kind == TEXT("King")) { return EVLUnitKind::King; }
 		if (Kind == TEXT("Jonathan")) { return EVLUnitKind::Jonathan; }
+		if (Kind == TEXT("Catapult")) { return EVLUnitKind::Catapult; }
 		return Kind == TEXT("Swordsman") ? EVLUnitKind::Swordsman : EVLUnitKind::Other;
 	}
 
@@ -103,6 +105,19 @@ namespace VLRules
 		{
 			return Builder;
 		}
+		// The Catapult (the owner's brief, 2026-11-29; VLCatapult.*): a glass cannon. 150 health (an archer 125, a
+		// swordsman 280: three arrows and a half, or six blows, break it); its stone does 150 at the middle of its blast
+		// (an archer's arrow 40, a blow 29) and x4 against a building: 600 a stone, one every 8.9 s (67 a second: three
+		// swordsmen at its walls, from 50 m; a level-1 watch tower falls to three stones, a barracks to three, the
+		// level-1 castle to fourteen). Slow: 210 / 280 cm/s (a troop 420 / 760). Dear: 260 gold + 140 food (a swordsman
+		// 100 food, the Spy 350 + 200), three troops' housing, 45 s at a level-1 workshop. It sees as a swordsman does
+		// and throws at what is within its reach (Acquire: VLRules::CatapultRange); the rest is VLRules::Catapult*.
+		static const FTroop Catapult = [] { FTroop T; T.Health = 150.f; T.Damage = 150.f; T.BuildingScale = 4.f; T.Acquire = CatapultRange; T.Sight = 1690.f; T.Pop = 3; T.Cost.Gold = 260; T.Cost.Food = 140;
+			T.TrainSeconds = 45.f; T.WalkSpeed = 210.f; T.RunSpeed = 280.f; return T; }();
+		if (Kind == EVLUnitKind::Catapult)
+		{
+			return Catapult;
+		}
 		return Kind == EVLUnitKind::King ? King : Sword;
 	}
 
@@ -120,7 +135,7 @@ namespace VLRules
 
 		struct FTables
 		{
-			TArray<FLevel> Castle, Tower, Farm, Mine, Barracks, Range, Granary, Treasury, Hall;
+			TArray<FLevel> Castle, Tower, Farm, Mine, Barracks, Range, Granary, Treasury, Hall, Workshop;
 			FTables()
 			{
 				// the Citadel (FSRCastleLevel): price, time, housing, troop ceiling, walls, stores, archers, arrow
@@ -181,6 +196,14 @@ namespace VLRules
 					Treasury.Add(Tz);
 				}
 				Hall.Add(Make(0, 0, 0.f, 1500.f));
+				// the siege workshop: a trainer as the barracks is (faster building of catapults, sturdier walls), dearer to raise
+				struct { int32 G, F; float S, Speed, Hp; } Ws[3] = { { 0, 0, 0.f, 1.f, 1500.f }, { 260, 120, 60.f, 1.35f, 1800.f }, { 440, 220, 80.f, 1.8f, 2100.f } };
+				for (const auto& X : Ws)
+				{
+					FLevel W = Make(X.G, X.F, X.S, X.Hp);
+					W.TrainSpeed = X.Speed;
+					Workshop.Add(W);
+				}
 			}
 			const TArray<FLevel>& Of(EVLBuilding Kind) const
 			{
@@ -194,6 +217,7 @@ namespace VLRules
 				case EVLBuilding::Range: return Range;
 				case EVLBuilding::Granary: return Granary;
 				case EVLBuilding::Treasury: return Treasury;
+				case EVLBuilding::Workshop: return Workshop;
 				default: return Hall;
 				}
 			}
@@ -230,6 +254,7 @@ namespace VLRules
 		case EVLBuilding::Granary: return TEXT("Granary");
 		case EVLBuilding::Treasury: return TEXT("Treasury");
 		case EVLBuilding::Hall: return TEXT("Town Hall");
+		case EVLBuilding::Workshop: return TEXT("Siege Workshop");
 		default: return TEXT("-");
 		}
 	}
@@ -245,6 +270,7 @@ namespace VLRules
 		if (N.Equals(TEXT("Granary"), ESearchCase::IgnoreCase)) { return EVLBuilding::Granary; }
 		if (N.Equals(TEXT("Treasury"), ESearchCase::IgnoreCase)) { return EVLBuilding::Treasury; }
 		if (N.Equals(TEXT("Town Hall"), ESearchCase::IgnoreCase)) { return EVLBuilding::Hall; }
+		if (N.Equals(TEXT("Siege Workshop"), ESearchCase::IgnoreCase) || N.Equals(TEXT("Workshop"), ESearchCase::IgnoreCase)) { return EVLBuilding::Workshop; }
 		return EVLBuilding::None;
 	}
 }
@@ -320,6 +346,11 @@ namespace
 		if (const UVLArcherCombat* A = UVLArcherCombat::For(U, false); A && A->IsAttacking())
 		{
 			T = T ? T : A->GetTarget();
+			bAttacking = true;
+		}
+		if (UVLCatapultCombat::IsFighting(U))
+		{
+			T = T ? T : UVLCatapultCombat::TargetOf(U);     // (a catapult: its mark; a spot of the ground has no target)
 			bAttacking = true;
 		}
 		if (bOutAttacking)
@@ -1750,7 +1781,8 @@ FString UVLBattle::TroopFor(const AActor* Building)
 		return FString();
 	}
 	const EVLBuilding Kind = VLRules::KindFromName(TagValue(Building, TEXT("Name:")));
-	return Kind == EVLBuilding::Barracks ? TEXT("Swordsman") : (Kind == EVLBuilding::Range ? TEXT("Archer") : (Kind == EVLBuilding::Castle ? TEXT("Spy") : FString()));
+	return Kind == EVLBuilding::Barracks ? TEXT("Swordsman") : (Kind == EVLBuilding::Range ? TEXT("Archer") : (Kind == EVLBuilding::Castle ? TEXT("Spy")
+		: (Kind == EVLBuilding::Workshop ? TEXT("Catapult") : FString())));
 }
 
 bool UVLBattle::TrainsKind(const AActor* Building, const FString& Kind)
@@ -2060,7 +2092,7 @@ void UVLBattle::SpawnRecruit(FVLBuildingState& B, const FString& Kind)
 	if (Command && B.Team == Player && Kind != TEXT("Spy") && Kind != TEXT("Builder"))
 	{
 		Join = B.FeedPlatoon;
-		if (Join == INDEX_NONE)
+		if (Join == INDEX_NONE && !T->IsSiege())       // (a catapult joins only the platoon its workshop feeds: the recruits' flag is the troops')
 		{
 			Join = Command->RallyPlatoonFor();
 			bFlagged = Join != INDEX_NONE;
@@ -2103,7 +2135,8 @@ void UVLBattle::SpawnRecruit(FVLBuildingState& B, const FString& Kind)
 		UE_LOG(LogSovereignRealms, Log, TEXT("trained %s at %s (team %d): waits in the yard"), *T->GetDisplayName(), *B.Name, B.Team);
 		return;
 	}
-	const FVector Slot = Goal + Front * ((N / 5 % 3) * 130.f) + Side * (((N % 5) - 2) * 125.f);
+	const float Room = T->IsSiege() ? 2.6f : 1.f;       // (a catapult takes the room of several men)
+	const FVector Slot = Goal + Front * ((N / 5 % 3) * 130.f * Room) + Side * (((N % 5) - 2) * 125.f * Room);
 	FVector Fitted = Slot;
 	if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->EnsureBuilt())
 	{
@@ -2240,6 +2273,11 @@ FString UVLBattle::Describe(const FVLBuildingState& B) const
 	case EVLBuilding::Barracks:
 	case EVLBuilding::Range:
 		return FString::Printf(TEXT("Trains %s (%d food, %.1f s each)"), TroopFor(B.Actor.Get()) == TEXT("Archer") ? TEXT("archers") : TEXT("swordsmen"), VLRules::Troop(TroopFor(B.Actor.Get())).Cost.Food, TrainSeconds(B.Actor.Get()));
+	case EVLBuilding::Workshop:
+	{
+		const VLRules::FTroop& T = VLRules::Troop(EVLUnitKind::Catapult);
+		return FString::Printf(TEXT("Builds catapults (%d gold + %d food, %.0f s each)"), T.Cost.Gold, T.Cost.Food, TrainSeconds(B.Actor.Get()));
+	}
 	case EVLBuilding::Granary:
 		return FString::Printf(TEXT("Holds %d food on top of the castle's stores"), L.Storage);
 	case EVLBuilding::Treasury:
@@ -2648,6 +2686,10 @@ void UVLBattle::TickAutoCombat(float Dt)
 		if (InPlayersHands(U) || !UVLCommand::CanAttack(U))
 		{
 			continue;
+		}
+		if (U->IsSiege())
+		{
+			continue;       // (a catapult picks its own marks from where it stands and never walks to a fight: UVLCatapultCombat)
 		}
 		const VLRules::FTroop& R = U->KindRules();
 		const UVLArcherCombat* Bow = UVLArcherCombat::For(U, false);
@@ -3690,6 +3732,7 @@ void UVLBattle::SetupTestWorld()
 		};
 		const FWant Wants[] = {
 			{ EVLBuilding::Barracks, 2, 4200.f, 0.9f }, { EVLBuilding::Range, 2, 4200.f, 2.2f }, { EVLBuilding::Granary, 1, 3400.f, 1.57f }, { EVLBuilding::Treasury, 1, 3400.f, -1.57f },
+			{ EVLBuilding::Workshop, 1, 5000.f, -0.75f },
 			{ EVLBuilding::Farm, 99, 5600.f, 0.35f }, { EVLBuilding::Tower, 99, 7000.f, 0.f } };
 		int32 Laid = 0, Missed = 0;
 		for (const FWant& W : Wants)
@@ -3760,7 +3803,9 @@ void UVLBattle::SetupTestWorld()
 		GetUnits(t, Army, true);
 		Army.RemoveAll([](const AVLKing* U) { return U->KindRules().Pop <= 0 || !UVLCommand::CanAttack(U); });
 		const int32 Had = Army.Num();
-		const int32 Room = GetPopulationCap(t) - GetPopulation(t);
+		// (two catapults a side, on the army's flanks: they take the housing of six troops, and are in no platoon)
+		const int32 Engines = 2;
+		const int32 Room = GetPopulationCap(t) - GetPopulation(t) - Engines * VLRules::Troop(EVLUnitKind::Catapult).Pop;
 		const int32 Columns = 14;
 		for (int32 i = 0; i < Room; ++i)
 		{
@@ -3774,6 +3819,10 @@ void UVLBattle::SetupTestWorld()
 		for (int32 i = 0; i < Builders; ++i)
 		{
 			SpawnTroop(TEXT("Builder"), t, Stand(Where + Side * (520.f + float(i) * 130.f) - Front * 200.f), Front.Rotation().Yaw);
+		}
+		for (int32 i = 0; i < Engines; ++i)
+		{
+			SpawnTroop(TEXT("Catapult"), t, Stand(Where + Front * 400.f + Side * ((i == 0 ? -1.f : 1.f) * 1350.f)), Front.Rotation().Yaw);
 		}
 		if (t == Player && Command)
 		{

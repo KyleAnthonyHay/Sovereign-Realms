@@ -7,6 +7,8 @@
 #include "VLConstruction.h"
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
+#include "GameFramework/PlayerController.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
@@ -104,6 +106,10 @@ float FVLCommander::UnitPower(const AVLKing* U)
 	if (U->KindId() == EVLUnitKind::Spy)
 	{
 		return 0.08f * (0.35f + 0.65f * U->GetHealthFrac());     // 90 health, 8 a blow: no fighter
+	}
+	if (U->IsSiege())
+	{
+		return 0.6f * (0.35f + 0.65f * U->GetHealthFrac());      // a catapult: a threat to walls and to whoever stands still, helpless up close
 	}
 	return KindPower(U->IsRanged(), U->GetHealthFrac());
 }
@@ -564,6 +570,7 @@ AActor* FVLCommander::PickTarget(UVLBattle* B, const FVector& From, float Power,
 			}
 		}
 		else if (S.Kind == EVLBuilding::Castle && ArmyRatio >= 1.5f && Power >= D)
+		case EVLBuilding::Workshop:
 		{
 			// its army well ahead of the foe's and the body a match for what stands there: finish it (balance runs,
 			// 2026-11-22: attacks went for the outlying mines for 90 minutes and no castle ever fell)
@@ -657,9 +664,9 @@ void FVLCommander::Think(UVLBattle* B)
 	B->GetUnits(Team, Mine, true);
 	for (AVLKing* U : Mine)
 	{
-		if (U->KindId() == EVLUnitKind::Spy || U->KindId() == EVLUnitKind::Builder)
+		if (U->KindId() == EVLUnitKind::Spy || U->KindId() == EVLUnitKind::Builder || U->IsSiege())
 		{
-			continue;               // (the Spy is sent out on its own: ManageSpy; Builders build)
+			continue;               // (the Spy is sent out on its own: ManageSpy; Builders build; the catapults: ManageSiege)
 		}
 		Army.Add(U);
 		if (const FVector* At = Stuck.Find(U))
@@ -710,6 +717,7 @@ void FVLCommander::Think(UVLBattle* B)
 		for (const FVLSquad& S : Squads)
 		{
 			Parts.Add(FString::Printf(TEXT("%s#%d %d %s%s"), RoleName(S.Role), S.Id, S.Num(), TaskName(S.Task), S.GoalName.IsEmpty() ? TEXT("") : *(TEXT(" ") + S.GoalName)));
+	ManageSiege(B, Mine);
 		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s %s] posture %s (expand %.2f defend %.2f contest %.2f harass %.2f attack %.2f regroup %.2f) army %.1f vs ~%.1f (x%.2f) threat %.1f | %s"),
 			Team, UVLBattle::DifficultyName(Difficulty), *FString::Printf(TEXT("%d:%02d"), int32(Clock) / 60, int32(Clock) % 60), PostureName(Posture),
@@ -1218,7 +1226,7 @@ void FVLCommander::Adapt(UVLBattle* B)
 
 void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 {
-	int32 Swords = 0, Bows = 0;
+	int32 Swords = 0, Bows = 0, Engines = 0;
 	for (const AVLKing* U : Mine)
 	{
 		if (U->KindId() == EVLUnitKind::Spy || U->KindId() == EVLUnitKind::Builder)
@@ -1249,6 +1257,11 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 			if (B->Train(Castle, 1, true, TEXT("Builder")) > 0)
 			{
 				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: trains a builder (%d alive)"), Team, Builders);
+		if (U->IsSiege())
+		{
+			++Engines;              // (its catapults: counted apart, below)
+			continue;
+		}
 				return;             // one decision a think
 			}
 		}
@@ -1263,7 +1276,11 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 		}
 		for (const FString& K : S.Queue)
 		{
-			if (K != TEXT("Spy") && K != TEXT("Builder"))
+			if (K == TEXT("Catapult"))
+			{
+				++Engines;
+			}
+			else if (K != TEXT("Spy") && K != TEXT("Builder"))
 			{
 				(K == TEXT("Archer") ? Bows : Swords) += 1;
 			}
@@ -1309,6 +1326,23 @@ void FVLCommander::ManageUpgrades(UVLBattle* B)
 {
 	// housing short (or the stores filling) and the price to hand: raise the castle a level
 	if (AActor* Castle = B->GetCastle(Team))
+	// A CATAPULT, once it has an army to go with it (eight troops) and gold to spare after its price: one, a second
+	// when the foe has two watch towers or more, a third late in the match (15 min). One at a time in the workshop.
+	{
+		const VLRules::FTroop& Engine = VLRules::Troop(EVLUnitKind::Catapult);
+		const int32 WantEngines = 1 + (B->CountBuildings(EVLBuilding::Tower, Foe()) >= 2 ? 1 : 0) + (Clock > 900.f ? 1 : 0);
+		if (Core >= 8 && Engines < WantEngines && B->GetStock(Team, EVLRes::Gold) >= Engine.Cost.Gold + 150 && B->GetStock(Team, EVLRes::Food) >= Engine.Cost.Food + 100)
+		{
+			for (FVLBuildingState* S : Trainers)
+			{
+				if (S->Kind == EVLBuilding::Workshop && S->Queue.Num() == 0 && B->TrainRefusal(S->Actor.Get()).IsEmpty() && B->Train(S->Actor.Get(), 1, true) > 0)
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: builds a catapult (%d of %d wanted)"), Team, Engines + 1, WantEngines);
+					return;             // one decision a think
+				}
+			}
+		}
+	}
 	{
 		FVLCost Cost;
 		if (B->UpgradeRefusal(Castle, &Cost).IsEmpty())
@@ -1333,6 +1367,55 @@ void FVLCommander::ManageUpgrades(UVLBattle* B)
 		return;
 	}
 	const bool bPressed = Clock - LastFoeAttack < 60.f || Clock - LastRaided < 90.f;
+void FVLCommander::ManageSiege(UVLBattle* B, const TArray<AVLKing*>& Mine)
+{
+	UVLCommand* Command = UVLCommand::Get(B);
+	if (!Command || Clock < SiegeClock)
+	{
+		return;
+	}
+	SiegeClock = Clock + 3.f;
+	TArray<AVLKing*> Engines;
+	for (AVLKing* U : Mine)
+	{
+		if (U->IsSiege() && U->IsAlive() && !(Cast<APlayerController>(U->GetController()) && U->IsHeroMode()))
+		{
+			Engines.Add(U);
+		}
+	}
+	if (Engines.Num() == 0)
+	{
+		return;
+	}
+	// what an army out attacking is on (the field army's before a flank's)
+	AActor* Target = nullptr;
+	for (const FVLSquad& S : Squads)
+	{
+		if (S.Task == EVLSquadTask::Attack && S.Target.IsValid() && B->IsAlive(S.Target.Get()) && (!Target || S.Role == EVLSquadRole::Field))
+		{
+			Target = S.Target.Get();
+		}
+	}
+	if (Target)
+	{
+		TArray<AVLKing*> Send = Engines.FilterByPredicate([Target](const AVLKing* U) { return UVLCatapultCombat::TargetOf(U) != Target; });
+		if (Send.Num() > 0)
+		{
+			// (an order: they roll into reach of it, at their own pace, and throw until it falls)
+			Command->OrderAttack(Send, Target, false, false);
+			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: %d catapult(s) sent against %s"), Team, Send.Num(), *Target->GetName());
+		}
+		return;
+	}
+	// no attack out: those far from the gathering point, and not throwing at something from where they stand, roll home
+	const FVector Muster = MusterPoint(B);
+	TArray<AVLKing*> Home = Engines.FilterByPredicate([&Muster](const AVLKing* U) { return !U->HasOrder() && !UVLCatapultCombat::IsFighting(U) && FVector::Dist2D(U->GetFeet(), Muster) > 2500.f; });
+	if (Home.Num() > 0)
+	{
+		Command->OrderMove(Home, Muster, false, EVLFormation::Line);
+	}
+}
+
 	auto Rank = [bPressed](EVLBuilding K) { return (bPressed && K == EVLBuilding::Tower) ? -1 : (K == EVLBuilding::Mine ? 0 : (K == EVLBuilding::Barracks || K == EVLBuilding::Range ? 1 : (K == EVLBuilding::Farm ? 2 : 3))); };
 	const FVLBuildingState* Best = nullptr;
 	for (const FVLBuildingState& S : B->GetBuildings())
@@ -1508,6 +1591,11 @@ bool FVLCommander::TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near)
 {
 	UVLConstruction* C = UVLConstruction::Get(B);
 	const AActor* Castle = B->GetCastle(Team);
+		// a siege workshop (one): once the castle is at the level it needs, the trainers stand and the match is under way
+		if (B->CountBuildings(EVLBuilding::Workshop, Team) == 0 && B->GetCastleLevel(Team) >= VLRules::WorkshopCastleLevel && Barracks > 0 && Ranges > 0 && Clock > 480.f && Gold > 300)
+		{
+			Want(EVLBuilding::Workshop, TEXT("siege engines"));
+		}
 	if (!C || !Castle)
 	{
 		return false;
@@ -1636,6 +1724,7 @@ void FVLCommander::ManageTowers(UVLBattle* B, TArray<AVLKing*>& Pool)
 {
 	// archers on its watch towers' lookouts (Normal, Hard): they shoot from there at twice an archer's reach. Hurt
 	// archers first; never the last few, and none from a body that is out
+		case EVLBuilding::Workshop:
 	if (Prof.TowerArchers <= 0 || Clock < NextGarrison)
 	{
 		return;

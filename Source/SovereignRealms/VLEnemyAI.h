@@ -335,6 +335,13 @@ private:
 	void HoldAt(UVLBattle* B, FVLSquad& S, const FVector& Where, const FString& Name);
 	void MarchTo(UVLBattle* B, FVLSquad& S, const FVector& Where, bool bRun, EVLFormation Shape, bool bFight = true);
 	bool LaunchAttack(UVLBattle* B, FVLSquad& Field);
+	/** Its catapults (VLCatapult.*): built at its Siege Workshop (ManageBuilding lays one once its castle is at level
+	 *  VLRules::WorkshopCastleLevel; Recruit builds one, then more as the match goes on), and kept OUT of the squads:
+	 *  at half a troop's pace they would hold a whole army to theirs. They roll after the army on their own: when
+	 *  an army is out attacking, they are ordered onto what it attacks (they throw from 50 m and shell what else is in
+	 *  reach once it has fallen); with no attack out, they go back to the gathering point. */
+	void ManageSiege(UVLBattle* B, const TArray<AVLKing*>& Mine);
+	float SiegeClock = 0.f;
 	/** The body an attack would take (the field army's and its picket's troops not fighting, the healthiest, up to the
 	 *  attack cap) and the target it would go for (the foe on the way counted), with the defence it expects. The
 	 *  strategy and the launch use the same, so that the posture and the deed agree. */

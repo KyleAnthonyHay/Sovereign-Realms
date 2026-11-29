@@ -15,6 +15,7 @@ class UVLFootDust;
 class UVLSwordsmanCombat;
 class UVLArcherCombat;
 class UVLSpy;
+class UVLCatapultCombat;
 namespace VLRules { struct FTroop; }
 
 /** A unit's kind (AVLKing::UnitKind) as a number: no string compares in the battle's loops (B: UVLBattle's registry). */
@@ -27,6 +28,8 @@ enum class EVLUnitKind : uint8
 	Builder,
 	Other,          // any other name: fights by a swordsman's rules, as VLRules::Troop(name) has it
 	Jonathan,       // the archer prince, the second hero (an AVLTroop with a bow and rules of his own: VLRules::Jonathan*)
+	Catapult,       // the siege engine (an AVLTroop on wheels; VLCatapult.*, VLRules::Catapult*). (After Jonathan: the
+	                // numbers before it keep their meaning in the match's books, FVLKingdom::RecruitedKind.)
 	Unknown = 0xFF  // not looked up yet
 };
 
@@ -170,6 +173,9 @@ public:
 	FVector GetFeet() const;
 	/** An archer: stands behind the melee in a formation, and can man the watch tower. */
 	bool IsRanged() const { const EVLUnitKind K = KindId(); return K == EVLUnitKind::Archer || K == EVLUnitKind::Jonathan || K == EVLUnitKind::Spy; }     // (the Spy: its weak bow, VLRules::Spy*)
+	/** The catapult: a machine, not a man (no bow, no blade: UVLCatapultCombat throws its stones; it never closes
+	 *  with a foe, mans no tower, boards no ship, and stands at the back of a formation). */
+	bool IsSiege() const { return KindId() == EVLUnitKind::Catapult; }
 	/** Jonathan, the archer prince: a troop in the code (ordered, selected and taken over as one), a hero in the game. */
 	bool IsJonathan() const { return KindId() == EVLUnitKind::Jonathan; }
 	const FString& GetKind() const { return UnitKind; }
@@ -188,6 +194,8 @@ public:
 	TObjectPtr<UVLArcherCombat> BowCombat;
 	UPROPERTY(Transient)
 	TObjectPtr<UVLSpy> SpyComp;
+	UPROPERTY(Transient)
+	TObjectPtr<UVLCatapultCombat> SiegeCombat;      // (CompLooked bit 3)
 	uint8 CompLooked = 0;
 	bool IsGarrisoned() const { return GarrisonIn.IsValid(); }
 	/** Its movement component ticking again (true), or put to sleep (false: only for a unit that stands where it is

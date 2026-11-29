@@ -45,7 +45,8 @@ enum class EVLBuilding : uint8
 	Tower,      // the watch tower: shoots on its own, and archers can man its lookout
 	Granary,    // holds food on top of the castle's stores
 	Treasury,   // holds gold on top of the castle's stores
-	Hall        // the town hall: no work of its own, but it can be burned
+	Hall,       // the town hall: no work of its own, but it can be burned
+	Workshop    // the siege workshop: builds catapults (last, so the numbers before it keep their meaning)
 };
 
 enum class EVLRes : uint8 { Gold, Food };
@@ -208,6 +209,27 @@ namespace VLRules
 	constexpr int32 CornerRepairMinGold = 10;
 	/** The castle's manned corners at a level (its archers, at most four). */
 	int32 CastleCorners(int32 Level);
+	// THE CATAPULT (unit kind "Catapult", built at the Siege Workshop; VLCatapult.*; the owner's brief, 2026-11-29: area
+	// damage, a glass cannon, strong against buildings, slow, dear, a long reach with a least distance, a slow reload,
+	// no aim at what moves). Its troop numbers are VLRules::Troop(EVLUnitKind::Catapult); these are its stone's:
+	// it throws from 12 m to 50 m (an archer shoots 31 m; a watch tower 43 / 49 / 54 m by its level, so a catapult
+	// outreaches the first two levels and a tower raised to the third answers it), one stone every 8.9 s (0.9 s to
+	// winch the arm down, 8 s to reload). The stone comes down 1.8 .. 3.2 s later where its mark STOOD when the arm let
+	// go, up to 1.6 m off, and hurts every unit within 3.75 m: in full within 1.5 m, falling to 35% at the rim; its own
+	// side's troops take half of that (never its own buildings). A foe's building it lands in or within 1.5 m of takes
+	// the stone in full, times the catapult's BuildingScale.
+	constexpr float CatapultRange = 5000.f;
+	constexpr float CatapultMinRange = 1200.f;
+	constexpr float CatapultReload = 8.f;
+	constexpr float CatapultWindUp = 0.9f;
+	constexpr float CatapultSplash = 375.f;
+	constexpr float CatapultCore = 150.f;
+	constexpr float CatapultEdgeShare = 0.35f;
+	constexpr float CatapultFriendlyShare = 0.5f;
+	constexpr float CatapultBuildingReach = 150.f;
+	constexpr float CatapultScatter = 160.f;
+	/** The castle level a kingdom needs before it can lay a Siege Workshop. */
+	constexpr int32 WorkshopCastleLevel = 2;
 }
 
 /** A building of the game, as the battle keeps it. */
@@ -266,7 +288,7 @@ struct FVLBuildingState
 	bool IsSite() const { return Build < 1.f; }
 	/** Standing, built, and not under repair: it works (trains, pays, shoots, houses). */
 	bool IsWorking() const { return IsAlive() && !IsSite() && !bRepairing; }
-	bool Trains() const { return Kind == EVLBuilding::Barracks || Kind == EVLBuilding::Range || Kind == EVLBuilding::Castle; }   // (the castle: the Spy and the Builders)
+	bool Trains() const { return Kind == EVLBuilding::Barracks || Kind == EVLBuilding::Range || Kind == EVLBuilding::Castle || Kind == EVLBuilding::Workshop; }   // (the castle: the Spy and the Builders; the workshop: catapults)
 };
 
 struct FVLKingdom

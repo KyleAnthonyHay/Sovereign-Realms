@@ -956,8 +956,8 @@ void AVLHUD::Portrait(EVLPortrait Which, float X, float Y, float Size, const FLi
 	if (!PortraitAtlas || PortraitAtlas->GetSizeY() <= 0)
 	{
 		// (no atlas imported yet: the main game's pixel portraits)
-		static const EVLIcon Old[6] = { EVLIcon::Crown, EVLIcon::PortraitShield, EVLIcon::PortraitArcher, EVLIcon::PortraitScout, EVLIcon::PortraitBuilder, EVLIcon::PortraitArcher };
-		Icon(Old[FMath::Clamp(int32(Which), 0, 5)], X, Y, Size, Tint, bEnemy);
+		static const EVLIcon Old[7] = { EVLIcon::Crown, EVLIcon::PortraitShield, EVLIcon::PortraitArcher, EVLIcon::PortraitScout, EVLIcon::PortraitBuilder, EVLIcon::PortraitArcher, EVLIcon::PortraitCatapult };
+		Icon(Old[FMath::Clamp(int32(Which), 0, 6)], X, Y, Size, Tint, bEnemy);
 		return;
 	}
 	// one row of square cells
@@ -976,6 +976,11 @@ void AVLHUD::Meter(float X, float Y, float W, float H, float Frac, const FLinear
 	const float B = FMath::Max(1.f, U(1.f));
 	const float FW = FMath::RoundToFloat(W * FMath::Clamp(Frac, 0.f, 1.f));
 	Fill(X - B, Y - B, W + 2.f * B, H + 2.f * B, A(Bronze, FillColor.A));
+	if (float(int32(Which)) >= Cells && Which == EVLPortrait::Catapult)
+	{
+		Icon(EVLIcon::PortraitCatapult, X, Y, Size, Tint, bEnemy);      // (an atlas made before its cell: the pixel catapult)
+		return;
+	}
 	Fill(X, Y, W, H, A(FLinearColor(0.012f, 0.016f, 0.028f, 1.f), FillColor.A));
 	Fill(X, Y, FW, H, FillColor);
 	Fill(X, Y, FW, FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.22f * FillColor.A));
@@ -1765,6 +1770,7 @@ void AVLHUD::DrawRangeCircles()
 		const float FogR = UVLFog::Get(this) ? UVLFog::Get(this)->ViewRadius(Un) : 0.f;
 		SightDiscs.Add({ FVector2D(Un->GetActorLocation()), FogR > 0.f ? FogR : Sight(Un) });
 		if (Reach(Un) > 0.f) { ReachDiscs.Add({ FVector2D(Un->GetActorLocation()), Reach(Un) }); }
+		if (U->IsSiege()) { return VLRules::CatapultRange; }        // (a catapult: how far it throws)
 	}
 	auto Covered = [](const TArray<FDisc>& Discs, const FVector2D& P, const FVector2D& Own)
 	{
@@ -1814,10 +1820,13 @@ void AVLHUD::DrawRouteLines()
 	LineStats = FLineStats();
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLCommand* Command = UVLCommand::Get(this);
+			if (Un->IsSiege()) { MakeRing(P, VLRules::CatapultMinRange, Un->GetFeet().Z, C.Least); } else { C.Least.Reset(); }
 	if (!Battle || !Command || !King)
 	{
 		return;
 	}
+		// (a catapult: nothing nearer than this dashed ring can be thrown at)
+		if (C.Least.Num() > 0) { Draw(C.Least, P, TArray<FDisc>(), FLinearColor(RangeCircle.R, RangeCircle.G, RangeCircle.B, RangeCircle.A * 0.75f), true); }
 	const bool bPlan = King->IsCommandMode();
 	if (King->IsHeroMode() && !bPlan)
 	{

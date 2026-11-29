@@ -38,6 +38,7 @@ namespace
 		case EVLBuilding::Range: return EVLIcon::Range;
 		case EVLBuilding::Treasury: return EVLIcon::Treasury;
 		case EVLBuilding::Granary: return EVLIcon::Granary;
+		case EVLBuilding::Workshop: return EVLIcon::Workshop;
 		default: return EVLIcon::Castle;
 		}
 	}
@@ -196,6 +197,14 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 				Lines.Add(FString::Printf(TEXT("%s: %d food, %.0f s each. With no rally point set they wait in its yard."), *Troop, VLRules::Troop(Troop).Cost.Food, VLRules::Troop(Troop).TrainSeconds));
 				break;
 			}
+			case EVLBuilding::Workshop:
+			{
+				const VLRules::FTroop& Engine = VLRules::Troop(EVLUnitKind::Catapult);
+				Lines.Add(FString::Printf(TEXT("Catapult: %s, %.0f s each, %d housing. Its stone hurts everything within %.1f m of where it lands."), *CostLine(Engine.Cost), Engine.TrainSeconds, Engine.Pop, VLRules::CatapultSplash / 100.f));
+				Lines.Add(FString::Printf(TEXT("%.0f damage (x%.0f against buildings), reach %.0f to %.0f m, a stone every %.0f s; %.0f health, slow."), Engine.Damage, Engine.BuildingScale, VLRules::CatapultMinRange / 100.f,
+					VLRules::CatapultRange / 100.f, VLRules::CatapultReload + VLRules::CatapultWindUp, Engine.Health));
+				break;
+			}
 			case EVLBuilding::Tower:
 				Lines.Add(FString::Printf(TEXT("%.0f damage every %.1f s, reach %.0f m; %d archers of its own on the lookout (free; +1 a level)."), Lv.Damage, Lv.Interval, Lv.Range / 100.f, VLRules::TowerGuards(1)));
 				Lines.Add(FString::Printf(TEXT("Towers raised: %d of %d (each castle level allows %d more)."), Have, Limit, VLBuild::TowerLimitPerLevel));
@@ -213,7 +222,8 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			default: break;
 			}
 			Lines.Add(FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health));
-			Lines.Add(S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
+			Lines.Add(S.Kind == EVLBuilding::Workshop ? FString::Printf(TEXT("Rule: a castle of level %d; level, dry, open ground. Trees in the way are cleared."), VLRules::WorkshopCastleLevel)
+				: S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
 				: FString(TEXT("Rule: level, dry, open ground. Trees in the way are cleared.")));
 			HoverSpec = &S;
 			HoverLines = MoveTemp(Lines);

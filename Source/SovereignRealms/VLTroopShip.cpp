@@ -188,6 +188,10 @@ int32 AVLTroopShip::FreePlace(const AVLKing* Unit) const
 {
 	// the heroes on the stern castle; archers on the forecastle first, soldiers on the main deck first
 	const bool bHero = IsHero(Unit);
+	if (Unit && Unit->IsSiege())
+	{
+		return INDEX_NONE;          // (a catapult: no deck takes it)
+	}
 	const uint8 Order[2] = { uint8(Unit->IsRanged() ? 1 : 0), uint8(Unit->IsRanged() ? 0 : 1) };
 	for (int32 Pass = 0; Pass < (bHero ? 1 : 2); ++Pass)
 	{

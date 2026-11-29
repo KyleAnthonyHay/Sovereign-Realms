@@ -1,6 +1,7 @@
 #include "VLTroop.h"
 #include "VLCharacterData.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "VLBattle.h"
 #include "VLSpy.h"
 #include "SovereignRealms.h"
@@ -21,6 +22,7 @@ void AVLTroop::BeginPlay()
 	Super::BeginPlay();
 	UVLArcherCombat::For(this);         // an archer: her bow (how she carries it, and shooting); nothing for the others
 	UVLSpy::For(this);                  // a spy: its spyglass, its hood's tail, its lantern
+	UVLCatapultCombat::For(this);       // a catapult: its arm, its wheels, its stones (VLCatapult.*)
 	// a kind with a pace of its own (the Spy: very fast)
 	const VLRules::FTroop& Rules = VLRules::Troop(UnitKind);
 	if (IsJonathan())
@@ -74,6 +76,15 @@ void AVLTroop::BeginPlay()
 		GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 		GetCharacterMovement()->MaxAcceleration = 3600.f;              // (the main game's Scout: quick off the mark)
 		GetCharacterMovement()->BrakingDecelerationWalking = 3800.f;
+	}
+	if (IsSiege())
+	{
+		// THE CATAPULT: a heavy machine on wheels. It gets under way and comes to a halt slowly, turns slowly, and
+		// does not jump (its pace, 210 / 280 cm/s, is its rules': the block above).
+		GetCharacterMovement()->MaxAcceleration = 420.f;
+		GetCharacterMovement()->BrakingDecelerationWalking = 900.f;
+		GetCharacterMovement()->RotationRate = FRotator(0.f, 110.f, 0.f);
+		GetCharacterMovement()->JumpZVelocity = 0.f;
 	}
 }
 

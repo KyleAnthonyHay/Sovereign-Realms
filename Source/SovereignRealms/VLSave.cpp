@@ -4,6 +4,7 @@
 #include "SovereignRealms.h"
 #include "VLMaps.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "VLBattle.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
@@ -371,7 +372,7 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		{
 			const UVLSwordsmanCombat* Sword = UVLSwordsmanCombat::For(U, false);
 			const UVLArcherCombat* Bow = UVLArcherCombat::For(U, false);
-			S.Attack = Ref(Sword && Sword->IsAttacking() ? Sword->GetTarget() : (Bow ? Bow->GetTarget() : nullptr));
+			S.Attack = Ref(Sword && Sword->IsAttacking() ? Sword->GetTarget() : (UVLCatapultCombat::IsFighting(U) ? UVLCatapultCombat::TargetOf(U) : (Bow ? Bow->GetTarget() : nullptr)));
 		}
 		if (const UVLBuilderWork* Work = UVLBuilderWork::IsBuilder(U) ? U->FindComponentByClass<UVLBuilderWork>() : nullptr)
 		{

@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SWindow.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLFog.h"
@@ -2286,7 +2287,7 @@ void AVLKing::MakeWay(float DeltaSeconds, bool bActive)
 			}
 			const UVLSwordsmanCombat* OSw = UVLSwordsmanCombat::For(O, false);
 			const UVLArcherCombat* OBw = UVLArcherCombat::For(O, false);
-			const bool bFighting = (OSw && OSw->IsAttacking()) || (OBw && OBw->IsAttacking()) || GetWorld()->GetTimeSeconds() - O->LastStruckTime < 3.0;
+			const bool bFighting = (OSw && OSw->IsAttacking()) || (OBw && OBw->IsAttacking()) || UVLCatapultCombat::IsFighting(O) || GetWorld()->GetTimeSeconds() - O->LastStruckTime < 3.0;
 			const bool bFoe = O->Team != Team;
 			if (bFoe && bFighting)
 			{
@@ -4003,6 +4004,10 @@ void AVLKing::Die()
 		A->Stop();
 		A->LetDown();
 	}
+	if (UVLCatapultCombat* C = UVLCatapultCombat::For(this, false))
+	{
+		C->Stop();
+	}
 	GarrisonIn = nullptr;
 	PendingGarrison = nullptr;
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -4056,6 +4061,13 @@ void AVLKing::TickDeath(float DeltaSeconds)
 	// he topples over sideways (stiffly: a wooden toy), lies a moment, and is gone
 	const float Fall = FMath::Clamp(DeadTime / 0.55f, 0.f, 1.f);
 	const float Ease = Fall * Fall * (3.f - 2.f * Fall);
+	if (IsSiege())
+	{
+		// a catapult does not fall over as a man does: it breaks down where it stands (a list to one side, its nose
+		// down, its arm dropped: UVLCatapultCombat::PoseRig), then sinks into the ground and is gone
+		RigSetFigure(FigureRest + FVector(0.f, 0.f, -8.f * Ease - FMath::Max(0.f, DeadTime - VLRules::CorpseSeconds + 0.8f) * 120.f), FRotator(7.f * Ease, 0.f, -13.f * Ease).Quaternion());
+	}
+	else
 	RigSetFigure(FigureRest + FVector(0.f, 0.f, 18.f * Ease - FMath::Max(0.f, DeadTime - VLRules::CorpseSeconds + 0.8f) * 60.f), FRotator(0.f, 0.f, -84.f * Ease).Quaternion());
 	if (DeadTime >= VLRules::CorpseSeconds)
 	{

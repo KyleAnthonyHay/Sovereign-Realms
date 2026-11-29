@@ -3,6 +3,7 @@
 #include "VLKing.h"
 #include "SovereignRealms.h"
 #include "VLArcherCombat.h"
+#include "VLCatapult.h"
 #include "VLBattle.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
@@ -60,6 +61,10 @@ void AVLKing::PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker)
 	if (BowCombat)
 	{
 		BowCombat->NetFill(this);
+	}
+	if (SiegeCombat)
+	{
+		SiegeCombat->NetFill(this);     // (a catapult: its shots' count and where the last one lands, in the bow's words)
 	}
 }
 
@@ -185,6 +190,10 @@ void AVLKing::OnRep_NetBow()
 	if (UVLArcherCombat* Bow = UVLArcherCombat::For(this, false))
 	{
 		Bow->SetComponentTickEnabled(true);     // (its copy of the shot follows: UVLArcherCombat::NetMirror)
+	}
+	if (UVLCatapultCombat* Siege = UVLCatapultCombat::For(this, false))
+	{
+		Siege->NetMirror(this);                 // (a catapult's copy: it winds and looses as the host's does)
 	}
 }
 
