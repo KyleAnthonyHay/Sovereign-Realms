@@ -216,7 +216,7 @@ public:
 
 	// ---- its hull's health (VLTroopShipHealth.cpp). A foe's arrow that strikes its sides hurts it; at
 	// 0 it sinks with everyone aboard. The host (or the single-player game) deals the damage; Health replicates.
-	static constexpr float MaxHealth = 800.f;
+	static constexpr float MaxHealth = 1600.f;     // (800 sank to 7 troops in ~10 s once ships became targets)
 	float GetHealth() const { return Health; }
 	float GetHealthFrac() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
 	bool IsSunk() const { return Health <= 0.f; }
