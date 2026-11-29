@@ -125,7 +125,7 @@ namespace VLRules
 	constexpr int32 StartGold = 400;
 	constexpr int32 StartFood = 300;
 	constexpr float PayoutInterval = 6.f;       // farms and mines
-	constexpr int32 StartSwordsmen = 3;          // each side, when a match starts on a map with both castles
+	constexpr int32 StartSwordsmen = 4;          // each side, when a match starts on a map with both castles (3 until the 150 cap, 2026-11-29)
 	constexpr int32 StartArchers = 2;
 	constexpr int32 RecruitBatch = 5;            // Shift + Train
 	constexpr int32 RecruitBatchLarge = 10;      // Ctrl / Cmd / Alt + Train
