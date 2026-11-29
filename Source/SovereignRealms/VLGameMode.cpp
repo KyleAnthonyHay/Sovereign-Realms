@@ -1296,6 +1296,7 @@ void AVLGameMode::StartSong(USoundBase* Sound, float FadeSeconds)
 {
 	SongFailures = 0;
 	SongPlaying = Sound;
+	SongStartedReal = FPlatformTime::Seconds();
 	if (!Music)
 	{
 		Music = UGameplayStatics::CreateSound2D(this, Sound, MusicVolume * MusicSetting, 1.f, 0.f, nullptr, true, false);
@@ -1337,13 +1338,28 @@ void AVLGameMode::StartSong(USoundBase* Sound, float FadeSeconds)
 	}
 }
 
+bool AVLGameMode::SongOver() const
+{
+	if (GEngine && GEngine->UseSound())
+	{
+		return !Music || !Music->IsPlaying();
+	}
+	// no sound device (-nosound, as the scripted tests run): nothing plays, the song lasts its length all the same
+	if (!SongPlaying)
+	{
+		return true;
+	}
+	const float Length = SongPlaying->GetDuration();
+	return FPlatformTime::Seconds() - SongStartedReal >= ((Length > 1.f && Length < 10000.f) ? double(Length) : 180.0);
+}
+
 void AVLGameMode::TickNetMusic()
 {
 	// the joining game: the host's song, once the host has said which (until then, and if the host plays none: its own)
 	const AVLGameState* Net = VLNet::State(this);
 	if (!Net || Net->MusicSong < 0 || Net->MusicSong >= NumSongs)
 	{
-		if (GetWorld()->GetTimeSeconds() > 6.0 && MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && (!Music || !Music->IsPlaying()))
+		if (GetWorld()->GetTimeSeconds() > 6.0 && MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && SongOver())
 		{
 			NextSong();
 		}
@@ -1629,7 +1645,7 @@ void AVLGameMode::Tick(float DeltaSeconds)
 	{
 		TickNetMusic();                         // (multiplayer: the host's song, from where the host's is)
 	}
-	else if (MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && (!Music || !Music->IsPlaying()))
+	else if (MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && SongOver())
 	{
 		NextSong();                             // one song after another
 	}

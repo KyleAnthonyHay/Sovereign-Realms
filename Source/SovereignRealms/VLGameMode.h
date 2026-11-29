@@ -149,6 +149,11 @@ private:
 	/** Multiplayer, the joining game: plays the song the host plays (AVLGameState::MusicSong), from where the host's is. */
 	void TickNetMusic();
 	double NetSongSeen = -1.0;      // the host's start time of the song this game last started for it
+	/** The song is over (or none has started): its component has stopped; with no sound device (-nosound: no
+	 *  component is ever made), once its length has gone by since it began, so the songs still follow one another at
+	 *  their pace (and the host's game, telling the joining one its song, does not step to a new one every frame). */
+	bool SongOver() const;
+	double SongStartedReal = 0.0;   // the real time (FPlatformTime::Seconds) the song playing began
 	void StopMusic();
 
 	UPROPERTY(Transient)
