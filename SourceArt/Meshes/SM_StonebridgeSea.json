@@ -1,0 +1,18 @@
+{
+ "name": "SM_StonebridgeSea",
+ "faces": 2641,
+ "collision": "complex",
+ "bounds": [
+  [
+   -1400.0,
+   -1400.0,
+   -4.0
+  ],
+  [
+   1400.0,
+   1400.0,
+   -4.0
+  ]
+ ],
+ "lights": []
+}

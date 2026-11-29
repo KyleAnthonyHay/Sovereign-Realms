@@ -1,0 +1,18 @@
+{
+ "name": "SM_StoneBridge",
+ "faces": 21424,
+ "collision": "complex",
+ "bounds": [
+  [
+   -3.125,
+   -6.0,
+   -3.0
+  ],
+  [
+   3.125,
+   6.0,
+   1.625
+  ]
+ ],
+ "lights": []
+}

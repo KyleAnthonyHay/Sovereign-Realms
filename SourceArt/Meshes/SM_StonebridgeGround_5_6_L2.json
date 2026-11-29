@@ -1,0 +1,18 @@
+{
+ "name": "SM_StonebridgeGround_5_6_L2",
+ "faces": 10322,
+ "collision": "none",
+ "bounds": [
+  [
+   64.0,
+   128.0,
+   -1.75
+  ],
+  [
+   128.0,
+   192.0,
+   7.5
+  ]
+ ],
+ "lights": []
+}
