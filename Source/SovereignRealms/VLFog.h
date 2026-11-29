@@ -40,7 +40,7 @@ class APostProcessVolume;
  *
  * RENDERING: a post-process material (/Game/Voxel/Fog/M_FogOfWar, made by Tools/ue/build_fog_material.py) on an
  * unbound post-process volume of the fog's own. It marches the view ray through a layer whose top is Layer
- * (vl.Fog.Layer, 30 m: over a watch tower's 20.6 m tip and the castle) over the terrain smoothed (a height texture), its
+ * (vl.Fog.Layer, 23 m: just over a watch tower's 20.6 m tip) over the terrain smoothed (a height texture), its
  * density from the fog texture (R visible, G explored), with drifting wisps on its top: only the
  * mountains' peaks stand out of it. The fog texture's alpha is the minimap's veil.
  *
