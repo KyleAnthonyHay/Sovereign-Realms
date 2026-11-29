@@ -1,0 +1,24 @@
+{
+ "name": "SM_Catapult_Rope",
+ "faces": 66,
+ "collision": "none",
+ "bounds": [
+  [
+   -0.0312,
+   -0.0312,
+   0.0
+  ],
+  [
+   0.0312,
+   0.0312,
+   1.0
+  ]
+ ],
+ "lights": [],
+ "pivot": [
+  0.0,
+  0.3125,
+  1.03125
+ ],
+ "part": "Rope"
+}

@@ -1,0 +1,24 @@
+{
+ "name": "SM_Catapult_WheelRR",
+ "faces": 538,
+ "collision": "none",
+ "bounds": [
+  [
+   -0.1562,
+   -0.4062,
+   -0.4062
+  ],
+  [
+   0.0938,
+   0.4062,
+   0.4062
+  ]
+ ],
+ "lights": [],
+ "pivot": [
+  -0.96875,
+  0.90625,
+  0.40625
+ ],
+ "part": "WheelRR"
+}

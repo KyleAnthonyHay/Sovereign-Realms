@@ -1,0 +1,119 @@
+{
+ "height": 2.0,
+ "radius": 0.8,
+ "voxel": 0.0625,
+ "mesh_yaw": -90.0,
+ "stride": 2.5525,
+ "kind": "machine",
+ "parts": {
+  "Body": {
+   "mesh": "",
+   "pivot": [
+    0.0,
+    0.0,
+    0.6
+   ],
+   "parent": ""
+  },
+  "Chest": {
+   "mesh": "",
+   "pivot": [
+    0.0,
+    0.0,
+    1.2
+   ],
+   "parent": "Body"
+  },
+  "Chassis": {
+   "mesh": "SM_Catapult_Chassis",
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "parent": ""
+  },
+  "Arm": {
+   "mesh": "SM_Catapult_Arm",
+   "pivot": [
+    0.0,
+    -0.0625,
+    1.625
+   ],
+   "parent": "Chassis"
+  },
+  "Stone": {
+   "mesh": "SM_Catapult_Stone",
+   "pivot": [
+    0.0,
+    -0.0625,
+    1.625
+   ],
+   "parent": "Arm"
+  },
+  "Rope": {
+   "mesh": "SM_Catapult_Rope",
+   "pivot": [
+    0.0,
+    0.3125,
+    1.03125
+   ],
+   "parent": "Chassis"
+  },
+  "WheelFL": {
+   "mesh": "SM_Catapult_WheelFL",
+   "pivot": [
+    0.96875,
+    -0.84375,
+    0.40625
+   ],
+   "parent": "Chassis"
+  },
+  "WheelFR": {
+   "mesh": "SM_Catapult_WheelFR",
+   "pivot": [
+    -0.96875,
+    -0.84375,
+    0.40625
+   ],
+   "parent": "Chassis"
+  },
+  "WheelRL": {
+   "mesh": "SM_Catapult_WheelRL",
+   "pivot": [
+    0.96875,
+    0.90625,
+    0.40625
+   ],
+   "parent": "Chassis"
+  },
+  "WheelRR": {
+   "mesh": "SM_Catapult_WheelRR",
+   "pivot": [
+    -0.96875,
+    0.90625,
+    0.40625
+   ],
+   "parent": "Chassis"
+  }
+ },
+ "arm": {
+  "ease": 30.0,
+  "cocked": -8.0,
+  "loosed": 78.0,
+  "reach": 1.75
+ },
+ "rope": {
+  "length": 1.0,
+  "on_arm": 0.8125
+ },
+ "wheel_radius": 0.4062,
+ "shot": "SM_CatapultStone",
+ "pose": {
+  "Arm": [
+   30.0,
+   0.0,
+   0.0
+  ]
+ }
+}
