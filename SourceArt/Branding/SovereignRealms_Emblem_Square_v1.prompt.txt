@@ -1,0 +1,8 @@
+Generation: built-in image_gen edit, transparent_background=true
+
+Use case: precise-object-edit.
+Create a 1:1 square standalone emblem from the attached reference image for Sovereign Realms.
+Keep only the golden tree, forest-green shield with chunky golden rim, and the gold crown with green jewels. Preserve their existing design, colors, proportions, blocky stepped shapes, matte dimensional finish, dark outline and lighting as closely as possible.
+Remove the ribbon extending sideways, all title lettering and every fragment of lettering at the bottom. Reconstruct the complete lower shield into a clean symmetrical point beneath the tree, with a continuous gold rim and dark outline. Keep the whole crown, shield and tree fully inside the frame. Center this compact emblem on a square canvas with generous consistent transparent margins. Emblem occupies about 85% of the square height.
+Output an actual transparent-background PNG; the gray-and-white checkerboard in the reference is only a transparency preview, and must not be drawn into the output. No background, no checkerboard pixels, no text, no banner ribbons, no extra symbols, no glow or cast shadow outside the emblem. A single completed emblem.
+

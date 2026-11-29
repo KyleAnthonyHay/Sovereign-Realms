@@ -1,0 +1,9 @@
+Generation: built-in image_gen, transparent_background=true
+Asset: SovereignRealms_Logo_v1.png
+
+Use case: logo-brand.
+Asset type: primary title logo for Sovereign Realms, a cosy medieval fantasy voxel kingdom-building RTS.
+Primary request: Create one polished, distinctive game logo, isolated on a genuinely transparent background.
+Text (verbatim): "SOVEREIGN" on the upper line, "REALMS" on the lower line. Spell SOVEREIGN exactly S-O-V-E-R-E-I-G-N. No other text.
+Design: a compact centered heraldic crest above and subtly integrated with the lettering: a stylized gold tree with chunky stepped branches on a rich forest-green shield, topped by a small block-built royal crown. The tree is the realm's existing heraldic sign. Strong simple silhouette, restrained detail, readable at small sizes. Title lettering should dominate: custom bold medieval slab-serif capitals with subtly squared, stepped cuts, warm cream-gold faces, restrained warm gold dimensional edges and a dark forest-green outline. REALMS slightly larger, both lines balanced to similar width. Warm, welcoming and regal, matching a handcrafted voxel diorama game. Crisp professionally finished game branding, shallow block-like depth, matte surfaces, minimal texturing, carefully spaced typography, clean separation of letters. Forest green #2f6b25, gold #e9b62c, cream #eadfc0, dark warm charcoal for outlines. Whole logo visible with generous transparent padding; a wide compact lockup suitable for a title screen. No scenery, no castle illustration, no characters, no mockup, no background panel, no gradients behind the logo, no drop shadow outside the logo, no extra words, no watermark. Deliver a single logo, not a concept sheet.
+

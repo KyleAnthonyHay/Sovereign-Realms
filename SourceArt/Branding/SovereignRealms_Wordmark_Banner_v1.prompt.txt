@@ -1,0 +1,10 @@
+Generation: built-in image_gen edit, transparent_background=true
+
+Use case: precise-object-edit.
+Asset: standalone horizontal title wordmark for Sovereign Realms.
+Edit the reference to retain ONLY the two-line words and their forest-green and gold banner backing.
+Text exactly: "SOVEREIGN" upper line and "REALMS" lower line. Spell SOVEREIGN S-O-V-E-R-E-I-G-N. Preserve the reference lettering shapes, spacing, chunky medieval slab-serif capitals, pale cream-gold faces, rich golden dimensional edges, dark warm charcoal outline, and matte block-like dimensional finish. REALMS is larger, with the two lines balanced to similar total width.
+Remove the tree, crown, shield crest above the text, and all fragments of that crest. Retain and cleanly finish the green banner behind the lettering, with gold edging, folded ribbon tails extending a little at the upper sides and the small centered downward gold-trimmed point below REALMS. Banner should form a coherent low wide backing for the words only, no tall shield shape, no crest, no icons.
+Use a wide landscape composition approximately 2.5:1. Keep the entire wordmark and ribbon within the frame with comfortable transparent padding all around.
+Actual transparent PNG background. The checkerboard and white page in the screenshot are only preview UI; remove them completely and do not draw any checkerboard. No background scenery, no glow, no cast shadow beyond the logo, no additional text, no watermark. Preserve the existing design, do not invent a new typeface or new color scheme.
+
