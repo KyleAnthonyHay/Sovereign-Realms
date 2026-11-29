@@ -132,20 +132,27 @@ bool UVLCameraGround::SurfaceAt(const FVector2D& At, float& OutZ, float* OutTerr
 	{
 		return false;
 	}
-	float Top = 0.f;
-	if (!TopAt(At, Top))
-	{
-		// beyond the terrain's edge (or over a gap in it): the edge's height
-		const FVector2D In(FMath::Clamp(At.X, Bounds.Min.X + 30.f, Bounds.Max.X - 30.f), FMath::Clamp(At.Y, Bounds.Min.Y + 30.f, Bounds.Max.Y - 30.f));
-		if (In.Equals(At, 0.5f) || !TopAt(In, Top))
-		{
-			return false;
-		}
-	}
 	float Water = NoFloor;
 	if (const UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->IsBuilt())
 	{
-		Water = Grid->WaterLevelAt(FVector(At.X, At.Y, 0.f));
+		Water = FMath::Max(Grid->WaterLevelAt(FVector(At.X, At.Y, 0.f)), NoFloor);
+	}
+	float Top = 0.f;
+	if (!TopAt(At, Top))
+	{
+		// beyond the terrain's edge (or over a gap in it): the edge's height. Over the sea with no terrain under it (a
+		// seabed that is not ground, as on Sundered Isles and Twinhold Isle): the water's. It failed there before, and
+		// the overview's focus kept the height of the last land it was over (a cliff top, 20 m up), so close in the
+		// view hung over the harbour and a ship lying there was under the bottom of the view.
+		const FVector2D In(FMath::Clamp(At.X, Bounds.Min.X + 30.f, Bounds.Max.X - 30.f), FMath::Clamp(At.Y, Bounds.Min.Y + 30.f, Bounds.Max.Y - 30.f));
+		if (In.Equals(At, 0.5f) || !TopAt(In, Top))
+		{
+			if (Water <= NoFloor)
+			{
+				return false;
+			}
+			Top = Water;
+		}
 	}
 	if (OutTerrain)
 	{
