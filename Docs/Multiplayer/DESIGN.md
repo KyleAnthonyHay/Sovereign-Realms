@@ -91,6 +91,15 @@ archer (Jonathan, the Spy) reads its buttons and its crosshair's aim in the join
 `UVLArcherCombat::TickHands` draws, locks and looses from them, and the joining game shows the shot as the host has
 it (`NetMirror`), facing its own aim. A played swordsman or Builder swings through `ServerSwing` as the King does.
 
+**The catapult** (`UVLCatapultCombat`, `VLCatapult.*`) needs no words of its own: the host runs its marks, its shots and
+their damage, and tells the joining game through the bow's replicated words, which a catapult has no other use for
+(`AVLKing::NetBow`: the shots' count in bits 2..7, bit 0 "winding", bit 1 "a stone in the bucket"; `NetBowAim`: where the
+stone lands). The joining game's copy winds and looses from them (`NetMirror`), throws a stone that does no damage
+(`UVLSiege::Launch`, not real) and shows its blast. The joining player orders its catapults as its troops
+(`ServerOrder`), lays the Siege Workshop and builds them there by the same RPCs as any building and troop. One thing
+is the host's player's only: the left-click throw of a catapult played by hand (the joining player drives it, and
+orders it from command mode or the overview).
+
 **The joining player's platoons** are its own game's (`UVLCommand` there). Its platoon 1 is formed there at the start
 (King David and the starting army, `UVLBattle::NetFormKingsGuard`), so command mode's king's guard and Follow me work.
 The platoon of the unit it plays, when that unit leads it, is told to the host (`ServerGuard`), and the host keeps it

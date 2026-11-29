@@ -624,7 +624,6 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		Stop();                     // it has fallen
 		Mark = nullptr;
 	}
-	const bool bOwnIdea = Unit->bAutoAttack;
 	if (!Mark && !bGround && !bHands && Battle && Battle->IsPlaying() && Unit->GetCharacterMovement() && !Unit->GetCharacterMovement()->IsFalling())
 	{
 		// by itself: what it can throw at from where it stands (not on a plain walk; on an attack-move it halts for it)
@@ -659,6 +658,8 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		PoseRig(Unit, DeltaTime);
 		return;
 	}
+	// (its own idea: a mark it took by itself, or to answer a blow, UVLBattle::Engage. It never moves for one)
+	const bool bOwnIdea = Unit->bAutoAttack;
 	const float Min = VLRules::CatapultMinRange, Max = VLRules::CatapultRange;
 	const FVector Me = Unit->GetFeet();
 	const FVector Spot = Mark ? MarkPoint(Unit, Mark) : GroundAim;

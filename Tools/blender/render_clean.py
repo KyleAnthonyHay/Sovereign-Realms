@@ -108,6 +108,7 @@ ITEMS = [
     ("Builder", "Builder", "units", "unit", "SM_Builder"),
     ("Farmer_Man", "Farmer (man)", "units", "unit", "SM_FarmerMan"),
     ("Farmer_Woman", "Farmer (woman)", "units", "unit", "SM_FarmerWoman"),
+    ("Catapult", "Catapult", "units", "machine", "SM_Catapult"),
     ("Castle", "Castle", "structures", "building", "SM_Castle"),
     ("Town_Hall", "Town Hall", "structures", "building", "SM_TownHall"),
     ("Barracks", "Barracks", "structures", "building", "SM_BarracksYard"),
@@ -119,6 +120,7 @@ ITEMS = [
     ("Watch_Tower", "Watch Tower", "structures", "building", "SM_WatchTower"),
     ("Granary", "Granary", "structures", "building", "SM_Granary"),
     ("Treasury", "Treasury", "structures", "building", "SM_Treasury"),
+    ("Siege_Workshop", "Siege Workshop", "structures", "building", "SM_SiegeWorkshop"),
     ("Troop_Ship", "Troop Ship", "ships", "ship", "SM_TroopShip"),
     ("Grain_Ship", "Grain Ship", "ships", "ship", "SM_Boat"),
     ("Dock", "Dock", "port", "building", "SM_Dock"),
@@ -156,6 +158,8 @@ GENERATORS = [
     ("watch_tower", [], ["SM_WatchTower"]),
     ("granary", [], ["SM_Granary"]),
     ("treasury", [], ["SM_Treasury"]),
+    ("catapult", [], ["SM_Catapult_", "SM_CatapultStone"]),
+    ("siege_workshop", [], ["SM_SiegeWorkshop"]),
     ("troopship", [], ["SM_TroopShip"]),
     ("dock", [], ["SM_Dock", "SM_Boat"]),
     ("ports", [], ["SM_Port_"]),
@@ -166,6 +170,10 @@ GENERATORS = [
 
 CHAR_VIEW = dict(az=0.0, el=8.0, lens=85.0)         # the figure is turned, the camera and the lights stay
 CHAR_YAW = 35.0
+# a machine (the catapult: a unit built as the buildings are, of parts with a pose of their own in its json): seen a
+# little from above, turned so its front and one side show and its arm rises away to the back
+MACHINE_VIEW = dict(az=0.0, el=20.0, lens=85.0)
+MACHINE_YAW = 50.0
 BUILDING_VIEW = dict(az=-35.0, el=35.0, lens=60.0)  # from the front left, 35 degrees down
 SHIP_YAW = 180.0                                    # a ship is turned bow first (its mesh has the bow at +X)
 TEAM_TINT = (0.8, 0.06, 0.05)                       # MI_Vox_cloth_Enemy's TeamTint (linear)
@@ -196,6 +204,8 @@ def meshes_of(kind, src):
     """Every mesh an item needs (a unit's parts; a building, its props and its extras)."""
     if kind == "unit":
         return [p["mesh"] for p in sidecar(src, src + "_Body").get("parts", {}).values()]
+    if kind == "machine":
+        return [p["mesh"] for p in sidecar(src, src + "_Chassis").get("parts", {}).values() if p["mesh"]]
     out = [src] + sorted(set(p["mesh"] for p in sidecar(src).get("props", [])))
     if src == "SM_Windmill":
         out.append("SM_Windmill_Sails")
@@ -347,6 +357,39 @@ def place_unit(rig):
                     o.data.materials[i] = unit_material(m.name[4:].split(".")[0], layer)
     root.rotation_euler = (0.0, 0.0, math.radians(CHAR_YAW))
     return obs
+
+
+def place_machine(rig):
+    """A machine in the pose its json gives ("pose": part -> degrees about x, y, z): every part at its pivot under
+    its parent, in the buildings' own materials. The catapult's rope is run from the winch to where it is tied on the
+    arm, as the engine does (Tools/blender/assets/catapult.py pose, UVLCatapultCombat::PoseRig)."""
+    from mathutils import Vector
+    meta = sidecar(rig, rig + "_Chassis")
+    parts = meta["parts"]
+    root = bpy.data.objects.new(rig + "_root", None)
+    bpy.context.scene.collection.objects.link(root)
+    by = {}
+    for key, part in parts.items():
+        if not part["mesh"]:
+            continue
+        got = import_gltf(part["mesh"])
+        for o in got:
+            o.parent = None
+        by[key] = got[0]
+    for key, o in by.items():
+        parent = parts[key].get("parent", "")
+        base = Vector(parts[parent]["pivot"]) if parent in by else Vector((0.0, 0.0, 0.0))
+        o.parent = by.get(parent, root)
+        o.location = Vector(parts[key]["pivot"]) - base
+        o.rotation_euler = tuple(math.radians(a) for a in meta.get("pose", {}).get(key, (0.0, 0.0, 0.0)))
+    if "Rope" in by and "Arm" in by and "rope" in meta:
+        a = math.radians(meta.get("pose", {}).get("Arm", (0.0, 0.0, 0.0))[0])
+        tie = Vector(parts["Arm"]["pivot"]) + Vector((0.0, math.cos(a), math.sin(a))) * meta["rope"]["on_arm"]
+        run = tie - Vector(parts["Rope"]["pivot"])
+        by["Rope"].rotation_euler = run.to_track_quat("Z", "Y").to_euler()
+        by["Rope"].scale = (1.0, 1.0, run.length / meta["rope"]["length"])
+    root.rotation_euler = (0.0, 0.0, math.radians(MACHINE_YAW))
+    return list(by.values())
 
 
 def place_building(mesh, turn=0.0):
@@ -525,8 +568,8 @@ def render_item(fname, kind, src, enemy=False):
     V.reset_scene()
     _props.clear()
     R.studio(0.0)
-    obs = place_unit(src) if kind == "unit" else place_building(src, SHIP_YAW if kind == "ship" else 0.0)
-    view = CHAR_VIEW if kind == "unit" else BUILDING_VIEW
+    obs = place_unit(src) if kind == "unit" else (place_machine(src) if kind == "machine" else place_building(src, SHIP_YAW if kind == "ship" else 0.0))
+    view = CHAR_VIEW if kind == "unit" else (MACHINE_VIEW if kind == "machine" else BUILDING_VIEW)
     if enemy:
         if kind == "unit":
             share = enemy_unit(obs)
@@ -612,7 +655,7 @@ def main():
     # the meshes: those that are missing (all of them with --rebuild) are built outside SourceArt/Meshes first
     need = []
     for (fname, _, _, kind, src), _ in jobs:
-        for m in meshes_of(kind, src) or [src + "_Body"]:
+        for m in meshes_of(kind, src) or [src + ("_Chassis" if kind == "machine" else "_Body")]:
             if m not in need:
                 need.append(m)
     if not NO_BUILD:
@@ -623,7 +666,7 @@ def main():
         if overheated():
             missing.append(("Enemy_" if enemy else "") + fname + " (stopped: overheat)")
             continue
-        lack = [m for m in (meshes_of(kind, src) or [src + "_Body"]) if mesh_dir(m) is None]
+        lack = [m for m in (meshes_of(kind, src) or [src + ("_Chassis" if kind == "machine" else "_Body")]) if mesh_dir(m) is None]
         if lack:
             if not enemy:
                 missing.append("%s (no mesh: %s)" % (fname, ", ".join(lack[:4]) + (" ..." if len(lack) > 4 else "")))

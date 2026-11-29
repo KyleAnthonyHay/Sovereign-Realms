@@ -1,6 +1,7 @@
 """Imports the interface art (the main game's icon atlas and title lettering) into /Game/Voxel/UI (run inside the editor):
 
     python3 Tools/ue_py.py Tools/ue/import_ui.py
+    one or a few only:  python3 Tools/ue_py.py -c "ONLY=['T_UI_Portraits']; exec(open(r'<abs>/Tools/ue/import_ui.py').read())"
 
   SourceArt/UI/T_UI_Icons.png   the icon atlas (Tools/ui/gen_ui_art.py in the deprecated first draft, see git history: 8 x 7 icons of 16 px in 18 px
                                 cells, and their enemy-red twins under them)
@@ -17,7 +18,9 @@ DST = "/Game/Voxel/UI"
 eal = unreal.EditorAssetLibrary
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 
+ONLY = globals().get("ONLY")
 paths = sorted(glob.glob(os.path.join(ROOT, "SourceArt", "UI", "*.png")))
+paths = [p for p in paths if not ONLY or os.path.splitext(os.path.basename(p))[0] in ONLY]
 tasks = []
 for path in paths:
     t = unreal.AssetImportTask()
