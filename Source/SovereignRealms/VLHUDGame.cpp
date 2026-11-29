@@ -1278,7 +1278,7 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		{
 			FHitResult Hit;
 			FCollisionQueryParams Params(TEXT("MinimapView"), false);
-			if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 100000.f, ECC_Visibility, Params))
+			if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 1000000.f, ECC_Visibility, Params))     // (10 km: the whole-map zoom stands ~2 km off, at a slant)
 			{
 				PlaneZ = Hit.ImpactPoint.Z;
 			}
@@ -1294,7 +1294,7 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		for (int32 i = 0; i < 4 && bOk; ++i)
 		{
 			bOk = PCtrl->DeprojectScreenPositionToWorld(Corners[i].X, Corners[i].Y, Origin, Dir);
-			const float Along = Dir.Z < -0.02f ? FMath::Min(float((PlaneZ - Origin.Z) / Dir.Z), 80000.f) : 80000.f;
+			const float Along = Dir.Z < -0.02f ? FMath::Min(float((PlaneZ - Origin.Z) / Dir.Z), 1000000.f) : 1000000.f;
 			Points[i] = ToMap(FVector2D(Origin + Dir * Along));
 		}
 		MapViewMid = bOk ? 0.25f * (Points[0] + Points[1] + Points[2] + Points[3]) : FVector2D::ZeroVector;
