@@ -1160,14 +1160,15 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   plateaus' tops 21,400 / 20,750 m² (3 % apart).
 - **The isles**: the player's in the west, the enemy's in the east, each some 195 m wide and 395 m long, curving round
   the central sea like two brackets: a headland in the north-east that reaches toward the middle, a bay facing the
-  island (the channel is 60 to 70 m there), a lobe in the south-east beside the harbour. Jagged sea cliffs all round
+  island (the channel is some 60 m wide there), a lobe in the south-east beside the harbour. Jagged sea cliffs all round
   (coves, buttresses, narrow inlets; steeper in some stretches than in others).
   - *The plateau* (the northern part, 20 m over the sea): the castle, the home gold mine in the foot of the **snowy
     peak** in the outer north corner (54 m over the plan's zero, snow from 17 m over the plateau; each peak has
     shoulders of its own), a watch tower on the north-east headland over the strait and one over the road's head and
     the bay, and **two farms** (the game's own farmsteads, `SM_Farmstead_A` and `_B`, tagged as every building of a
     side: real farms from the first minute, with their hands in the wheat; they feed and house the side and do not
-    count against the farms it may raise). Cobbled lanes join them all; groves by the rims and inland, none round the
+    count against the farms it may raise; their wheat and animals are the level's own props, which go with a farm
+    that falls). Cobbled lanes join them all; groves by the rims and inland, none round the
     castle and the plaza where a base's first buildings go. No barracks (the battle maps' rule). **Nothing on this map
     looks like a building and is not one**: no cottages, no scenery fields (the owner's call, 2026-11-29); what stands
     on the quays (warehouse, crane, harbour tower) is the harbour's own, as on Realm v3.
@@ -1176,7 +1177,8 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
     terrace of its own and a cliff stands between two legs, growing from nothing at the hairpin to 12 m. One road 12 m
     wide winds down in three legs (1 in 12 to 1 in 16) with two level hairpins to the harbour: tall lantern posts 9 m
     apart turn about on both edges, a banner of the side's cloth at its head, at each hairpin and at its foot, a rail
-    fence on the edge that looks down the hill, and the forest kept 5 m back so it all shows from above. It is smooth
+    fence on the edge that looks down the hill, and the forest kept 5 m back (and off the cliffs) so it all shows from
+    above. It is smooth
     as Realm v3's ramps are (`SM_SunderedIslesRamps`). The hidden walls stand along both its sides.
   - *The harbour* on the south shore: a stone quay 52 x 14 m, the warehouse, the crane, the harbour tower, the pier and
     the side's troop ship across its head (tagged `TroopShip:<team>`, as on Realm v3). It is each isle's only landing.
@@ -1217,7 +1219,7 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   The Builder claims the island's free mines one after the other and stays to mend them, and claims one again that
   fell; its guards keep with it. Its land logic (building, patrols, guards, defending) keeps to its own isle.
   `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** guard its ship at sea.
-- **The ground**: 232 tiles, 3.06 M faces at LOD 0 (1.19 / 1.04 M at LODs 1 and 2); 1,727 trees, 1,618 of them the
+- **The ground**: 232 tiles, 3.06 M faces at LOD 0 (1.19 / 1.04 M at LODs 1 and 2); 1,323 trees, 1,214 of them the
   terraces' wood. 24,200 m² of the player's isle, 23,600 m² of the enemy's and all of the island can be walked on.
 
 ## The battle: teams, combat, economy, the enemy, the menus
