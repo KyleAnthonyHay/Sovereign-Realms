@@ -83,11 +83,23 @@ public:
 	int32 RegionOf(int32 Node) const { return Nodes.IsValidIndex(Node) ? Nodes[Node].Region : 0; }
 	/** The biggest piece of connected ground: the town itself (not a roof, a ledge or a walled-in corner). */
 	int32 MainRegion() const { return Main; }
+	/**
+	 * A piece of ground that counts as the map: the main one, and on a map of several lands that only ships join (the
+	 * Sundered Isles) each land the level marks with a TargetPoint tagged Landmass. Whoever asks for the main region
+	 * (NearestNode(..., MainRegion())) is given the nearest ground of any of them, so troops are trained, buildings are
+	 * laid and ships land on every land of the map. A level without such markers: the main region only, as ever.
+	 */
+	bool IsMajor(int32 Region) const { return Region > 0 && (Region == Main || (Major.IsValidIndex(Region) && Major[Region] != 0)); }
+	/** Are the two points on the same piece of ground (the nearest ground of the map to each)? False: only a ship joins them. */
+	bool SameLand(const FVector& A, const FVector& B) const;
+	/** Does the map have more than one land (Landmass markers on more than one piece of ground)? */
+	bool HasSeveralLands() const { return NumMajor > 1; }
 
 	/** The node under a unit's feet: in its cell, the floor nearest in height (within MaxDz). INDEX_NONE: none. */
 	int32 NodeAt(const FVector& Feet, float MaxDz = 130.f) const;
-	/** The node nearest to a point: its own cell's if it has one (of Region, if given), else ring by ring outward. */
-	int32 NearestNode(const FVector& Point, int32 MaxRing = 16, int32 Region = 0) const;
+	/** The node nearest to a point: its own cell's if it has one (of Region, if given), else ring by ring outward.
+	 *  Region the main one: of any land of the map (IsMajor), unless bStrict. */
+	int32 NearestNode(const FVector& Point, int32 MaxRing = 16, int32 Region = 0, bool bStrict = false) const;
 
 	/**
 	 * Routes for a group to one goal, as the main game's FindGroupPaths: OutPaths[i] are the corners walker i visits
@@ -190,6 +202,10 @@ private:
 	TArray<uint8> Count;
 	TArray<float> WaterZ;      // per cell: the water's surface, or far below
 	int32 Main = 0;
+	TArray<uint8> Major;       // per region: 1 it counts as the map (IsMajor)
+	int32 NumMajor = 1;
+	TArray<FVector> Landmarks; // the level's Landmass markers (Build)
+	void MarkMajor(int32 Regions);
 	uint32 Revision = 0;
 
 	TArray<float> Cost;

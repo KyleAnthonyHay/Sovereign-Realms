@@ -147,12 +147,17 @@ void UVLGrid::Build()
 	TSet<const UPrimitiveComponent*> Ground;
 	TArray<UStaticMeshComponent*> Water;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLGrid), true);
+	Landmarks.Reset();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		if (It->IsA<APawn>())
 		{
 			Params.AddIgnoredActor(*It);
 			continue;
+		}
+		if (It->ActorHasTag(TEXT("Landmass")))
+		{
+			Landmarks.Add(It->GetActorLocation());      // (a land of the map: MarkMajor)
 		}
 		const AStaticMeshActor* SMA = Cast<AStaticMeshActor>(*It);
 		UStaticMeshComponent* Comp = SMA ? SMA->GetStaticMeshComponent() : nullptr;
@@ -570,6 +575,7 @@ int32 UVLGrid::LabelRegions(int32& OutMainSize)
 					Main = k + 1;
 				}
 			}
+			MarkMajor(Regions);
 			return Regions;
 		}
 	}
@@ -608,7 +614,85 @@ int32 UVLGrid::LabelRegions(int32& OutMainSize)
 			Main = Regions;
 		}
 	}
+	MarkMajor(Regions);
 	return Regions;
+}
+
+void UVLGrid::MarkMajor(int32 Regions)
+{
+	// the pieces of ground that count as the map: the biggest, and the one under each Landmass marker of the level
+	Major.Init(0, Regions + 1);
+	NumMajor = 0;
+	if (Major.IsValidIndex(Main) && Main > 0)
+	{
+		Major[Main] = 1;
+		NumMajor = 1;
+	}
+	if (Landmarks.Num() > 0)
+	{
+		// (the piece of ground a marker stands on: the nearest one that is ground to speak of, not the top of a banner
+		// or a lantern beside it)
+		TArray<int32> Sizes;
+		Sizes.Init(0, Regions + 1);
+		for (const FNode& Node : Nodes)
+		{
+			if (Sizes.IsValidIndex(Node.Region) && Node.Region > 0)
+			{
+				++Sizes[Node.Region];
+			}
+		}
+		const int32 MinNodes = FMath::RoundToInt(4000000.f / FMath::Square(Cell));      // 400 m2
+		for (const FVector& At : Landmarks)
+		{
+			const FIntPoint C = ToCellClamped(FVector2D(At));
+			int32 Found = 0;
+			float BestD = TNumericLimits<float>::Max();
+			for (int32 R = 0; R <= 40 && Found == 0; ++R)
+			{
+				for (int32 dy = -R; dy <= R; ++dy)
+				{
+					for (int32 dx = -R; dx <= R; ++dx)
+					{
+						const FIntPoint NC(C.X + dx, C.Y + dy);
+						if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != R || !InGrid(NC))
+						{
+							continue;
+						}
+						const int32 CI = CellIdx(NC);
+						for (int32 k = 0; k < Count[CI]; ++k)
+						{
+							const FNode& Node = Nodes[First[CI] + k];
+							const float D = FMath::Abs(Node.Z - float(At.Z));
+							if (Node.Region > 0 && Sizes[Node.Region] >= MinNodes && D < BestD)
+							{
+								BestD = D;
+								Found = Node.Region;
+							}
+						}
+					}
+				}
+			}
+			if (Found > 0 && Major[Found] == 0)
+			{
+				Major[Found] = 1;
+				++NumMajor;
+			}
+		}
+	}
+	if (Landmarks.Num() > 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("GRID lands: %d Landmass marker(s), %d piece(s) of ground count as the map"), Landmarks.Num(), NumMajor);
+	}
+}
+
+bool UVLGrid::SameLand(const FVector& A, const FVector& B) const
+{
+	if (!IsBuilt() || NumMajor <= 1)
+	{
+		return true;
+	}
+	const int32 NA = NearestNode(FVector(A.X, A.Y, A.Z + 100.f), 40, Main), NB = NearestNode(FVector(B.X, B.Y, B.Z + 100.f), 40, Main);
+	return NA == INDEX_NONE || NB == INDEX_NONE || Nodes[NA].Region == Nodes[NB].Region;
 }
 
 int32 UVLGrid::RebuildArea(const FBox2D& Area)
@@ -858,7 +942,7 @@ int32 UVLGrid::NodeAt(const FVector& Feet, float MaxDz) const
 	return Best;
 }
 
-int32 UVLGrid::NearestNode(const FVector& Point, int32 MaxRing, int32 Region) const
+int32 UVLGrid::NearestNode(const FVector& Point, int32 MaxRing, int32 Region, bool bStrict) const
 {
 	if (DimX <= 0)
 	{
@@ -891,7 +975,8 @@ int32 UVLGrid::NearestNode(const FVector& Point, int32 MaxRing, int32 Region) co
 				for (int32 k = 0; k < Count[CI]; ++k)
 				{
 					const FNode& Node = Nodes[First[CI] + k];
-					if (Region != 0 && Node.Region != Region)
+					// (asked for the main region: any land of the map will do, IsMajor)
+					if (Region != 0 && Node.Region != Region && !(!bStrict && Region == Main && NumMajor > 1 && IsMajor(Node.Region)))
 					{
 						continue;
 					}
@@ -1279,7 +1364,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 		int32 To = GoalNode;
 		if (Pair.Key != GoalRegion)
 		{
-			To = NearestNode(Goal, 80, Pair.Key);
+			To = NearestNode(Goal, 80, Pair.Key, true);
 			for (const FWalker& W : Pair.Value)
 			{
 				if (OutGoals)
@@ -1515,7 +1600,7 @@ void UVLGrid::PrewarmRoutes(TConstArrayView<TPair<FVector, FVector>> Pairs)
 		int32 To = GoalNode;
 		if (Region != Nodes[GoalNode].Region)
 		{
-			To = NearestNode(Goal, 80, Region);
+			To = NearestNode(Goal, 80, Region, true);
 			if (To == INDEX_NONE)
 			{
 				continue;

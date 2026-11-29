@@ -903,7 +903,7 @@ void AVLKing::UpdateSafety(float DeltaSeconds)
 	{
 		SafeTimer = 0.f;
 		const int32 Node = GetCharacterMovement()->IsMovingOnGround() ? Grid->NodeAt(Feet, 40.f) : INDEX_NONE;
-		if (Node != INDEX_NONE && Grid->RegionOf(Node) == Grid->MainRegion())
+		if (Node != INDEX_NONE && Grid->IsMajor(Grid->RegionOf(Node)))
 		{
 			LastSafe = GetActorLocation();
 			bHasSafe = true;
