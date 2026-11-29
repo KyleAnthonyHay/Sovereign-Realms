@@ -1,6 +1,6 @@
 {
  "name": "SM_SunderedIslesGround_11_8",
- "faces": 4976,
+ "faces": 4856,
  "collision": "complex",
  "bounds": [
   [
@@ -9,7 +9,7 @@
    -10.0
   ],
   [
-   76.25,
+   76.0,
    0.0,
    -3.5
   ]

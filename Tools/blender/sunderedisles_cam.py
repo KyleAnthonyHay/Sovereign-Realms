@@ -9,8 +9,8 @@ W, H = 1672, 941
 AZ = 0.0             # camera position, degrees clockwise from south seen from above: from due south, as the concept
 EL = 52.0            # elevation above the ground
 DIST = 1050.0        # metres from the target
-FOCAL_PX = 2550.0    # focal length in pixels at 1672 wide (the two isles and the island between them)
-TARGET = (0.0, -8.0, 0.0)
+FOCAL_PX = 2780.0    # focal length in pixels at 1672 wide (the two isles and the island between them)
+TARGET = (0.0, 15.0, 0.0)
 
 _a, _e = math.radians(AZ), math.radians(EL)
 POS = (TARGET[0] + math.sin(_a) * math.cos(_e) * DIST, TARGET[1] - math.cos(_a) * math.cos(_e) * DIST, TARGET[2] + math.sin(_e) * DIST)

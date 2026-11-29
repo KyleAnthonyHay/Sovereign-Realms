@@ -1,16 +1,16 @@
 {
  "name": "SM_SunderedIslesBarrier",
- "faces": 68376,
+ "faces": 70479,
  "collision": "complex",
  "bounds": [
   [
-   -269.5,
-   -241.5,
+   -273.0,
+   -260.0,
    -10.0
   ],
   [
-   269.5,
-   233.0,
+   276.5,
+   255.0,
    66.0
   ]
  ],

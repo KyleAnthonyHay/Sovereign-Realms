@@ -1,12 +1,12 @@
 {
  "name": "SM_SunderedIslesGround_14_10_L1",
- "faces": 1417,
+ "faces": 2168,
  "collision": "none",
  "bounds": [
   [
    160.0,
    32.0,
-   14.0
+   13.0
   ],
   [
    192.0,

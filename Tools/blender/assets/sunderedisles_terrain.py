@@ -11,8 +11,8 @@ Reads the plan from sunderedisles_layout.py (heights, surfaces and the hazard ma
                           over the voxels' shelves (build_sheet)
   SM_SunderedIslesSea     the sea, one sheet of 2 m voxels 2800 m square with holes under the land, its flat faces
                           joined (merge_far). Nothing lies beyond it: no backdrop
-  SM_SunderedIslesFalls   the two brooks and their falls down the cliffs into the channel: water voxels in the brooks'
-                          beds and over the cliffs' steps (build_falls). No collision
+  SM_SunderedIslesFalls   the two streams on the bluffs east of the harbours and their falls: water voxels in the
+                          streams' beds and a curtain from each lip straight down into the sea (build_falls). No collision
   SM_SunderedIslesBarrier walls nobody sees, half a metre thick, along the edge of the plan's hazard map: round the
                           plateaus' rims, along the roads and round the quays (the hillsides, the peaks and the cliffs
                           are behind them), and a lid over the ground behind them, so that the game's path grid has no
@@ -34,7 +34,7 @@ TILE = 32.0
 BLOCK = 64.0         # the ground is meshed in blocks of this size (2 x 2 tiles)
 FAR = 1400.0         # the sea reaches this far from the middle (the overview all the way out, panned to the map's edge, sees about 1.3 km)
 BV = 2.0             # the sea's voxel
-WALL_TOP = 66.0      # the hidden walls' top (the plateaus are at 14 m, the peaks reach 50 m)
+WALL_TOP = 66.0      # the hidden walls' top (the plateaus are at 14 m, the peaks reach 54 m)
 SNOW = "#f2f6fb"
 # The ground's further levels of detail (Tools/ue/sunderedisles_lods.py): the same shape with its flat faces joined into
 # quads of up to 1 m (LOD 1) and 4 m (LOD 2). Not a coarser ground: no height changes; see merge_far.
@@ -327,11 +327,12 @@ def build_sheet(G, s):
 
 
 def build_falls(G):
-    """The brooks and their falls (SM_SunderedIslesFalls): water a quarter block deep in each brook's bed, and where the
-    bed drops (the cliff's steps) a curtain of it over the two cells below each drop, down into the sea. One mesh for
-    both; the level gives it no collision."""
+    """The streams and their falls (SM_SunderedIslesFalls): water a quarter block deep in each stream's bed on its bluff,
+    and at the cliff's edge a curtain of it, three cells thick, from the bed's level straight down into the sea (the
+    plan's R["falls"]: the bed and the curtain; R["falls_top"]: the water's top there). One mesh for both; the level
+    gives it no collision."""
     N = L.N
-    h, m = G["h"], G["R"]["falls"]
+    h, m, top = G["h"], G["R"]["falls"], G["R"]["falls_top"]
     idx = np.argwhere(m)
     parts, slots = [], []
     for west in (True, False):
@@ -339,15 +340,11 @@ def build_falls(G):
         if len(sel) == 0:
             continue
         a0, b0, a1, b1 = sel[:, 0].min() - 4, sel[:, 1].min() - 4, sel[:, 0].max() + 5, sel[:, 1].max() + 5
-        hh, mm = h[a0:a1, b0:b1], m[a0:a1, b0:b1]
-        up = np.where(mm, hh, -1e9)
-        hw = up.copy()
-        for sh in (1, 2):
-            hw = np.maximum(hw, np.maximum(np.roll(up, sh, 0), np.roll(up, -sh, 0)))
-        hw = np.where(mm, hw + L.CELL, -1e9)
+        hh, mm, tt = h[a0:a1, b0:b1], m[a0:a1, b0:b1], top[a0:a1, b0:b1]
         lo = np.maximum(hh, L.SEA - 0.5)
+        hi = np.where(mm, np.maximum(tt, lo), lo)
         lo_k = np.round((lo - L.ZMIN) / L.CELL).astype(np.int32)
-        hi_k = np.round((np.maximum(hw, lo) - L.ZMIN) / L.CELL).astype(np.int32)
+        hi_k = np.round((hi - L.ZMIN) / L.CELL).astype(np.int32)
         nz = int(hi_k[mm].max()) + 2
         v = Vox(a1 - a0, b1 - b0, nz, L.CELL, origin=(N / 2.0 - a0, N / 2.0 - b0, -L.ZMIN / L.CELL), name="sunderedisles_falls", seed=8)
         K = np.arange(nz, dtype=np.int32)[None, None, :]

@@ -19,13 +19,19 @@ SM_SunderedIslesSea, SM_SunderedIslesFalls, SM_SunderedIslesBarrier.
                       every way: it sets the map's extent (the path grid's bounds; from them the overview's
                       furthest zoom and its limits, the minimap, the troop ship's chart): open sea all round
   tag Ground          every ground tile and SM_SunderedIslesRamps, the roads' smooth slope (the path grid stands on them)
-  tag Water           SM_SunderedIslesSea: collision only for the path grid's own queries
+  tag Water           SM_SunderedIslesSea: collision only for the path grid's own queries. Its material is this map's
+                      own, MI_Vox_water_SunderedIsles (made here from MI_Vox_water: a deeper, bluer sea with a narrow
+                      band of shallows; no other map uses it)
   tag Barrier         SM_SunderedIslesBarrier: hidden walls that block pawns and nothing else: the plateaus' rims, the
                       sides of the roads, the quays (the hillsides, the peaks and the cliffs lie behind them)
   actor Forest        an AVLForest: every tree and all the undergrowth (and the wheat) as instanced components
   actor Sky           an AVLSky: the clouds round the peaks and beyond the edges, the flocks of birds
 The enemy's cloth (banners, flags) is MI_Vox_cloth_Enemy; the contested mines' banners are MI_Vox_cloth_Neutral (purple:
-made here from the enemy's, its TeamTint changed).
+made here from the enemy's, its TeamTint changed). The banners along the roads down ("plain" in the plan) are scenery:
+their side's cloth, no tags.
+Each side's two farms are the game's own farmsteads (SM_Farmstead_A / _B: Selectable, Name:Farm, Team:<side>): real
+farms from the first minute. Their wheat and animals are the level's own actors (the game hides them when the farm falls); nothing else here looks like
+a building and is not one.
 """
 import json
 import math
@@ -37,7 +43,7 @@ ROOT = os.path.abspath(unreal.Paths.project_dir())
 L = {"NO_MAIN": True, "__name__": "build_level", "LOOK": globals().get("LOOK") or {}}
 exec(open(os.path.join(ROOT, "Tools", "ue", "build_level.py")).read(), L)
 L["MAP"] = "/Game/Maps/L_SunderedIsles"
-L["SELECTABLE"].update({"SM_Dock": "Dock"})
+L["SELECTABLE"].update({"SM_Dock": "Dock", "SM_Farmstead_A": "Farm", "SM_Farmstead_B": "Farm", "SM_Farmstead_C": "Farm"})
 SRC = L["SRC"]
 vec, spawn, place, lamps, meta = L["vec"], L["spawn"], L["place"], L["lamps"], L["meta"]
 eas, eal, les = L["eas"], L["eal"], L["les"]
@@ -47,12 +53,42 @@ CR, CC = unreal.CollisionResponseType, unreal.CollisionChannel
 SMOKE = {"SM_BarracksYard": [(-6.7, 6.3, 7.95)]}
 
 
+# This map's sea (the owner's call, 2026-11-29: the concept's deep blue; the other maps keep MI_Vox_water). M_VoxWater's
+# parameters (Tools/ue/build_special_materials.py): the colours by the shore, further out and in deep water, and how
+# far from the shore (cm) the shallows end and the deep begins. MI_Vox_water has 0.13 0.62 0.55 / 0.045 0.27 0.47 /
+# 0.012 0.075 0.23 and 700 / 3200: here the turquoise is a narrow band under the cliffs and round the island's beach.
+SEA_LOOK = dict(Shallow=(0.07, 0.50, 0.62), Mid=(0.014, 0.16, 0.50), Deep=(0.006, 0.05, 0.30), ShallowEnd=420.0, DeepStart=1700.0)
+
+
+def sea_material():
+    """MI_Vox_water_SunderedIsles: MI_Vox_water's copy with SEA_LOOK (made once, set again every build)."""
+    path = "/Game/Voxel/Materials/MI_Vox_water_SunderedIsles"
+    src = "/Game/Voxel/Materials/MI_Vox_water"
+    if not eal.does_asset_exist(path):
+        if not eal.does_asset_exist(src) or not eal.duplicate_asset(src, path):
+            return None
+    mi = eal.load_asset(path)
+    mel = unreal.MaterialEditingLibrary
+    for k, v in SEA_LOOK.items():
+        if isinstance(v, tuple):
+            mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
+        else:
+            mel.set_material_instance_scalar_parameter_value(mi, k, float(v))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    return mi
+
+
 def water(name):
     a = place(name, 0, 0, 0, folder="Terrain")
     if a is None:
         return None
     a.tags = [unreal.Name("Water")]
     c = a.static_mesh_component
+    mi = sea_material()
+    if mi:
+        for i in range(c.get_num_materials()):
+            c.set_material(i, mi)
     c.set_editor_property("use_default_collision", False)     # else the mesh asset's BlockAll comes back when the level is loaded
     c.set_collision_enabled(unreal.CollisionEnabled.QUERY_ONLY)
     c.set_collision_object_type(CC.ECC_WORLD_DYNAMIC)
@@ -187,7 +223,7 @@ def sky(layout):
     return len(sk["clouds"]), len(sk["flocks"]) * int(sk.get("birds_per_flock", 6))
 
 
-# The map's extent: the isles' coasts reach 269 m from the middle and the islets 243 m; open sea beyond them all round
+# The map's extent: the isles' coasts reach 272 m from the middle and the islets 255 m; open sea beyond them all round
 # for the ships. The ship's chart reaches 30 m further (UVLFleet's ChartMargin); the sea mesh, the seabed and the water
 # look further still.
 MAP_EDGE = 350.0
@@ -288,12 +324,11 @@ def main():
     red = eal.load_asset("/Game/Voxel/Materials/MI_Vox_cloth_Enemy") if eal.does_asset_exist("/Game/Voxel/Materials/MI_Vox_cloth_Enemy") else None
     purple = neutral_cloth() if any(it.get("cloth") == "neutral" for it in layout["instances"]) else None
     placed, skipped, nlamps, teams, nred = 0, {}, 0, {}, 0
-    with unreal.ScopedSlowTask(len(layout["instances"]), "Placing Sundered Isles") as task:
+    todo = [it for it in layout["instances"] if not in_forest(it)]
+    with unreal.ScopedSlowTask(len(todo), "Placing Sundered Isles") as task:
         task.make_dialog(False)
-        for it in layout["instances"]:
+        for it in todo:
             task.enter_progress_frame(1)
-            if in_forest(it):
-                continue
             x, y, z = it["pos"]
             sc = it.get("scale3") or [it.get("scale", 1.0)] * 3
             a = place(it["mesh"], x, y, z, it.get("yaw", 0.0), sc, "Realm/" + it.get("group", "village").capitalize())
@@ -301,7 +336,7 @@ def main():
                 skipped[it["mesh"]] = skipped.get(it["mesh"], 0) + 1
                 continue
             placed += 1
-            tags = [] if it.get("cloth") == "neutral" else list(a.tags)      # (the contested mines' banners are scenery: not selectable)
+            tags = [] if (it.get("cloth") == "neutral" or it.get("plain")) else list(a.tags)      # (the contested mines' banners and the roads' are scenery: not selectable)
             for t in it.get("tags", []):
                 tags.append(unreal.Name(t))
             if "team" in it:

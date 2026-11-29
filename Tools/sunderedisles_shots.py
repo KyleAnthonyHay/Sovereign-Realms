@@ -34,18 +34,20 @@ SHOTS = os.path.join(ROOT, "Saved", "Screenshots", "VL")
 VIEWS = dict(
     overview="postcard",                                             # the two isles and the island from the south: the concept's view
     plan=(0.0, -0.5, 1000.0, 0.0, 0.0, 0.0, 36.0),                    # straight down, north up
-    concept=(0.0, -640.0, 470.0, 0.0, -10.0, 0.0, 44.0),             # nearer the concept's own angle
-    isle_w=(-40.0, -90.0, 130.0, -196.0, 70.0, 14.0, 60.0),           # the player's isle from over the channel
-    isle_e=(40.0, -90.0, 130.0, 196.0, 70.0, 14.0, 60.0),             # the enemy's
-    plateau_w=(-150.0, 10.0, 60.0, -200.0, 110.0, 14.0, 60.0),        # the player's plateau: castle, mine in the peak's foot, wheat
-    road_w=(-90.0, -190.0, 90.0, -195.0, -80.0, 5.0, 60.0),           # the road down the hillside, its hairpins and torches
-    harbour_w=(-160.0, -232.0, 28.0, -204.0, -160.0, -3.0, 60.0),     # the player's harbour from the sea
-    harbour_e=(160.0, -232.0, 28.0, 204.0, -160.0, -3.0, 60.0),       # the enemy's
+    concept=(0.0, -600.0, 430.0, 0.0, 6.0, 0.0, 46.0),               # nearer the concept's own angle
+    isle_w=(-20.0, -150.0, 150.0, -190.0, 40.0, 10.0, 60.0),          # the player's isle from over the channel
+    isle_e=(20.0, -150.0, 150.0, 190.0, 40.0, 10.0, 60.0),            # the enemy's
+    plateau_w=(-120.0, 10.0, 70.0, -190.0, 120.0, 14.0, 60.0),        # the player's plateau: castle, mine in the peak's foot, the farms
+    plateau_e=(120.0, 10.0, 70.0, 190.0, 120.0, 14.0, 60.0),          # the enemy's
+    road_w=(-150.0, -230.0, 120.0, -196.0, -50.0, 5.0, 60.0),         # the road down the terraces, its hairpins and torches
+    harbour_w=(-190.0, -206.0, 30.0, -206.0, -136.0, -3.0, 60.0),     # the player's harbour from the sea, the fall beside it
+    harbour_e=(190.0, -206.0, 30.0, 206.0, -136.0, -3.0, 60.0),       # the enemy's
     island=(0.0, -130.0, 80.0, 0.0, 4.0, -3.0, 60.0),                 # the island from the south: beach, mines, the stone circle
     henge=(0.0, -16.0, 6.0, 0.0, 14.0, 0.0, 70.0),                    # the stone circle, a soldier's height up
     beach_w=(-112.0, -6.0, 14.0, -60.0, 4.0, -4.0, 60.0),             # the island's west beach from the channel
-    peak_w=(-140.0, 110.0, 60.0, -228.0, 186.0, 34.0, 60.0),          # the player's snowy peak and the mine
-    falls_w=(-84.0, -66.0, 10.0, -122.0, -74.0, 0.0, 60.0),           # the brook's fall into the channel
+    peak_w=(-130.0, 90.0, 70.0, -232.0, 170.0, 34.0, 60.0),           # the player's snowy peak and the mine
+    falls_w=(-196.0, -172.0, 9.0, -170.0, -138.0, 0.0, 60.0),         # the stream's fall into the harbour's bay
+    cliffs_w=(-70.0, 60.0, 22.0, -130.0, 10.0, 4.0, 60.0),            # the cliffs of the bay that faces the island
     base="follow",                                                   # the hero's own view at the player's castle
 )
 GAME = None
@@ -164,7 +166,7 @@ def landing():
     run(["vl.Fog 0", "vl.Mode overview", "vl.Ship state"])
     time.sleep(1)
     run(["vl.Ship put all"])                                          # (straight onto the deck: the walk down the road is not what is checked)
-    run([command((-150.0, -230.0, 60.0, -200.0, -175.0, -4.0, 60.0))])
+    run([command((-170.0, -206.0, 60.0, -206.0, -150.0, -4.0, 60.0))])
     shot(MAP + "_landing_0_harbour", 4)
     mark = len(read_log())
     run(["vl.Ship sail -6200 -600"])                                  # (the plan's BeachW in Unreal cm: a point of land, so it docks there)
@@ -198,7 +200,7 @@ def ai(minutes=14.0):
     """The enemy commander's crossing: the match at four times its speed until its ferry has landed a party."""
     start(1)
     run(["vl.Fog 0", "vl.AIDebug 1", "slomo 4"])
-    run([command((60.0, -300.0, 170.0, 150.0, -120.0, 0.0, 60.0))])
+    run([command((60.0, -290.0, 170.0, 160.0, -110.0, 0.0, 60.0))])
     mark = 0
     seen = set()
     end = time.time() + minutes * 60.0 / 4.0 + 60.0
@@ -211,7 +213,7 @@ def ai(minutes=14.0):
                 print(line)
                 if "casts off" in line:
                     shot(MAP + "_ai_0_cast_off", 0.5)
-                    run([command((-60.0, -300.0, 170.0, -170.0, -150.0, 0.0, 60.0))])
+                    run([command((-60.0, -290.0, 170.0, -180.0, -130.0, 0.0, 60.0))])
                 if " lands " in line:
                     shot(MAP + "_ai_1_landing", 6.0)
                 if "goes for" in line:
