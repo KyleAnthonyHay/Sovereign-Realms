@@ -28,17 +28,17 @@
 
 namespace
 {
-	constexpr float Cell = 50.f;            // a column of the shore: the voxel ground's block
-	constexpr float Course = 25.f;          // its height step: the ground's quarter block
+	constexpr float ShoreCell = 50.f;            // a column of the shore: the voxel ground's block
+	constexpr float ShoreCourse = 25.f;          // its height step: the ground's quarter block
 	constexpr float Coarse = 200.f;         // the first look at the level, to find the water's edge
 	constexpr int32 Band = 4;               // coarse cells each side of the edge sampled finely (8 m)
-	constexpr float Margin = 1000.f;        // cm beyond the ground's bounds the shore may reach
+	constexpr float ShoreMargin = 1000.f;        // cm beyond the ground's bounds the shore may reach
 	constexpr float Repeat = 400.f;         // cm one tiling texture covers (64 texels of 6.25 cm): the ground's texel grid
 	constexpr float LowTop = 100.f;         // land no higher than this over the sea is the shore's own (ledges, rocks, low banks): the beach builds over it
 	constexpr int32 Tread = 2;              // cells per terrace step (a metre a half-metre rise)
 	constexpr int32 BeachCells = 7;         // the sand's width (the last three of it wet), before the coast's wobble
 	constexpr int32 Rubble = 2;             // at a cliff: two steps of stone at its foot
-	constexpr int32 Reach = 20;             // cells from the land the shore can reach at most (10 m)
+	constexpr int32 ShoreReach = 20;             // cells from the land the shore can reach at most (10 m)
 	constexpr float BerthKeep = 1400.f;     // no shore this near anything paved at the water (a quay, a pier, a dock, a bridge: ships lie alongside them)
 	constexpr float ThingKeep = 400.f;      // nor this near anything else standing at the water (a building on the bank, a boat)
 	constexpr float RiverKeep = 400.f;      // nor where fresh water, above the sea's level, comes down to it
@@ -46,7 +46,7 @@ namespace
 	constexpr int32 RimReach = 4;           // cells round a cell of the land's edge over which its height is the highest ground
 	constexpr int32 TileCells = 52;         // one mesh per 26 m, as the ground's tiles
 	constexpr float AOLevel[4] = { 1.f, 0.86f, 0.73f, 0.62f };     // the ground's corner shading for 0..3 occluding neighbours (voxlib.AO_LEVELS)
-	constexpr float Far = -1.0e9f;
+	constexpr float ShoreFar = -1.0e9f;
 
 	TAutoConsoleVariable<int32> CVarShoreOn(TEXT("vl.Shore.On"), 1, TEXT("1: the maps get their beaches when they open (UVLShore). 0: the coast as the level file has it"));
 
@@ -172,8 +172,8 @@ namespace
 	/** A 50 cm column of the shore. */
 	struct FColumn
 	{
-		float Top = Far;        // its top, or Far: no column here
-		float Ground = Far;     // the level's own ground under it (what the column stands in), on the course grid
+		float Top = ShoreFar;        // its top, or ShoreFar: no column here
+		float Ground = ShoreFar;     // the level's own ground under it (what the column stands in), on the course grid
 		uint8 Kind = KNone;
 	};
 
@@ -231,7 +231,7 @@ namespace
 	/** The nearest multiple of the course at or under a height (the ground's own voxel grid). */
 	float Snap(float Z)
 	{
-		return FMath::FloorToFloat(Z / Course + 0.01f) * Course;
+		return FMath::FloorToFloat(Z / ShoreCourse + 0.01f) * ShoreCourse;
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShore(TEXT("vl.Shore"), TEXT("vl.Shore [rebuild | clear]: the beaches built along the sea (rebuild / clear them, then the path grid and the water are measured again)"),
@@ -376,7 +376,7 @@ void UVLShore::Build()
 	}
 	const FBox2D Ground2(FVector2D(GroundBox.Min), FVector2D(GroundBox.Max));
 	const FBox2D Wet2(FVector2D(WetBox.Min), FVector2D(WetBox.Max));
-	FBox2D Area = Ground2.ExpandBy(Margin);
+	FBox2D Area = Ground2.ExpandBy(ShoreMargin);
 	Area.Min = FVector2D(FMath::Max(Area.Min.X, Wet2.Min.X), FMath::Max(Area.Min.Y, Wet2.Min.Y));
 	Area.Max = FVector2D(FMath::Min(Area.Max.X, Wet2.Max.X), FMath::Min(Area.Max.Y, Wet2.Max.Y));
 	// on the ground's own block grid (its blocks lie on multiples of 50 cm from the map's middle)
@@ -392,7 +392,7 @@ void UVLShore::Build()
 	const FCollisionQueryParams Quiet(SCENE_QUERY_STAT(VLShoreSheet), true);
 	auto GroundAt = [&](const FVector2D& P) -> float
 	{
-		float Z = Far;
+		float Z = ShoreFar;
 		for (UStaticMeshComponent* Comp : Ground)
 		{
 			const FBox B = Comp->Bounds.GetBox();
@@ -410,7 +410,7 @@ void UVLShore::Build()
 	};
 	auto WaterAt = [&](const FVector2D& P) -> float
 	{
-		float Z = Far;
+		float Z = ShoreFar;
 		for (UStaticMeshComponent* Sheet : Sheets)
 		{
 			const FBox B = Sheet->Bounds.GetBox();
@@ -429,8 +429,8 @@ void UVLShore::Build()
 
 	// ---- a first look on 2 m cells: where the water lies, where the land is, and so where they meet
 	TArray<float> CT, CW;
-	CT.Init(Far, CX * CY);
-	CW.Init(Far, CX * CY);
+	CT.Init(ShoreFar, CX * CY);
+	CW.Init(ShoreFar, CX * CY);
 	ParallelFor(TEXT("VLShoreCoarse"), CY, 1, [&](int32 y)
 	{
 		FPhysicsCommand::ExecuteRead(World->GetPhysicsScene(), [&]()
@@ -447,7 +447,7 @@ void UVLShore::Build()
 	float Sea = BIG_NUMBER;
 	for (int32 i = 0; i < CW.Num(); ++i)
 	{
-		if (CW[i] > Far * 0.5f)
+		if (CW[i] > ShoreFar * 0.5f)
 		{
 			Sea = FMath::Min(Sea, CW[i]);
 		}
@@ -467,7 +467,7 @@ void UVLShore::Build()
 		for (int32 x = 0; x < CX; ++x)
 		{
 			const int32 i = y * CX + x;
-			const bool bSea = CW[i] > Far * 0.5f && FMath::Abs(CW[i] - Sea) < 15.f && (CT[i] < Far * 0.5f || CT[i] < CW[i] - 10.f);
+			const bool bSea = CW[i] > ShoreFar * 0.5f && FMath::Abs(CW[i] - Sea) < 15.f && (CT[i] < ShoreFar * 0.5f || CT[i] < CW[i] - 10.f);
 			if (!bSea)
 			{
 				continue;
@@ -480,7 +480,7 @@ void UVLShore::Build()
 				if (nx >= 0 && ny >= 0 && nx < CX && ny < CY)
 				{
 					const int32 k = ny * CX + nx;
-					bLand |= CT[k] > Far * 0.5f && (CW[k] < Far * 0.5f || CT[k] >= CW[k] - 10.f);
+					bLand |= CT[k] > ShoreFar * 0.5f && (CW[k] < ShoreFar * 0.5f || CT[k] >= CW[k] - 10.f);
 				}
 			}
 			if (!bLand)
@@ -511,11 +511,11 @@ void UVLShore::Build()
 	}
 
 	// ---- the fine look along the water's edge, on the ground's blocks: the ground, the water, what stands there
-	const int32 Sub = FMath::RoundToInt(Coarse / Cell);
+	const int32 Sub = FMath::RoundToInt(Coarse / ShoreCell);
 	const int32 DimX = CX * Sub, DimY = CY * Sub, N = DimX * DimY;
 	TArray<float> T;
 	TArray<uint8> Class;
-	T.Init(Far, N);
+	T.Init(ShoreFar, N);
 	Class.Init(CNone, N);
 	FThreadSafeCounter Sampled;
 	ParallelFor(TEXT("VLShoreFine"), DimY, 1, [&](int32 y)
@@ -531,7 +531,7 @@ void UVLShore::Build()
 				}
 				++Count;
 				const int32 i = y * DimX + x;
-				const FVector2D P = Origin + FVector2D(x + 0.5f, y + 0.5f) * Cell;
+				const FVector2D P = Origin + FVector2D(x + 0.5f, y + 0.5f) * ShoreCell;
 				const float Tz = GroundAt(P), Wz = WaterAt(P);
 				T[i] = Tz;
 				// what stands here, seen from above: the ground itself, a rock on it, or something else (a quay's
@@ -567,15 +567,15 @@ void UVLShore::Build()
 				}
 				if (C == CNone)
 				{
-					if (Wz > Far * 0.5f && Wz > Sea + 15.f)
+					if (Wz > ShoreFar * 0.5f && Wz > Sea + 15.f)
 					{
 						C = CRiver;             // fresh water, above the sea
 					}
-					else if (Wz > Far * 0.5f && (Tz < Far * 0.5f || Tz < Wz - 10.f))
+					else if (Wz > ShoreFar * 0.5f && (Tz < ShoreFar * 0.5f || Tz < Wz - 10.f))
 					{
 						C = CSea;
 					}
-					else if (Tz > Far * 0.5f)
+					else if (Tz > ShoreFar * 0.5f)
 					{
 						C = Tz <= Sea + LowTop ? CLow : CHigh;
 					}
@@ -594,7 +594,7 @@ void UVLShore::Build()
 	{
 		for (int32 i = 0; i < N; ++i)
 		{
-			if (Class[i] == CLow && T[i] > Sea + Course)
+			if (Class[i] == CLow && T[i] > Sea + ShoreCourse)
 			{
 				Class[i] = CHigh;
 			}
@@ -645,12 +645,12 @@ void UVLShore::Build()
 		TArray<float> Pass;
 		Pass.SetNumUninitialized(N);
 		Rim.SetNumUninitialized(N);
-		for (int32 i = 0; i < N; ++i) { Pass[i] = Class[i] == CHigh ? T[i] : Far; }
+		for (int32 i = 0; i < N; ++i) { Pass[i] = Class[i] == CHigh ? T[i] : ShoreFar; }
 		for (int32 y = 0; y < DimY; ++y)
 		{
 			for (int32 x = 0; x < DimX; ++x)
 			{
-				float M = Far;
+				float M = ShoreFar;
 				for (int32 k = FMath::Max(x - RimReach, 0); k <= FMath::Min(x + RimReach, DimX - 1); ++k) { M = FMath::Max(M, Pass[y * DimX + k]); }
 				Rim[y * DimX + x] = M;
 			}
@@ -659,7 +659,7 @@ void UVLShore::Build()
 		{
 			for (int32 y = 0; y < DimY; ++y)
 			{
-				float M = Far;
+				float M = ShoreFar;
 				for (int32 k = FMath::Max(y - RimReach, 0); k <= FMath::Min(y + RimReach, DimY - 1); ++k) { M = FMath::Max(M, Rim[k * DimX + x]); }
 				Pass[y * DimX + x] = M;
 			}
@@ -673,13 +673,13 @@ void UVLShore::Build()
 	TArray<int32> NearHigh;
 	Src.SetNumUninitialized(N);
 	for (int32 i = 0; i < N; ++i) { Src[i] = Class[i] == CHigh ? 1 : 0; }
-	Distance(Src, DimX, DimY, Reach + 2.f, DHigh, &NearHigh);
+	Distance(Src, DimX, DimY, ShoreReach + 2.f, DHigh, &NearHigh);
 	for (int32 i = 0; i < N; ++i) { Src[i] = Class[i] == CBerth ? 1 : 0; }
-	Distance(Src, DimX, DimY, BerthKeep / Cell + 2.f, DBerth, nullptr);
+	Distance(Src, DimX, DimY, BerthKeep / ShoreCell + 2.f, DBerth, nullptr);
 	for (int32 i = 0; i < N; ++i) { Src[i] = Class[i] == CThing ? 1 : 0; }
-	Distance(Src, DimX, DimY, ThingKeep / Cell + 2.f, DThing, nullptr);
+	Distance(Src, DimX, DimY, ThingKeep / ShoreCell + 2.f, DThing, nullptr);
 	for (int32 i = 0; i < N; ++i) { Src[i] = Class[i] == CRiver ? 1 : 0; }
-	Distance(Src, DimX, DimY, RiverKeep / Cell + 2.f, DRiver, nullptr);
+	Distance(Src, DimX, DimY, RiverKeep / ShoreCell + 2.f, DRiver, nullptr);
 	Src.Empty();
 
 	// ---- the columns: where the beach lies and how high each block of it stands
@@ -705,17 +705,17 @@ void UVLShore::Build()
 		{
 			const int32 i = y * DimX + x;
 			FColumn& C = Col[i];
-			C.Ground = T[i] > Far * 0.5f ? Snap(T[i]) : Far;
+			C.Ground = T[i] > ShoreFar * 0.5f ? Snap(T[i]) : ShoreFar;
 			if ((Class[i] != CSea && Class[i] != CLow) || NearHigh[i] == INDEX_NONE)
 			{
 				continue;
 			}
 			const float D = DHigh[i];
-			if (D < 0.5f || D > Reach)
+			if (D < 0.5f || D > ShoreReach)
 			{
 				continue;
 			}
-			if (DBerth[i] * Cell < BerthKeep || DThing[i] * Cell < ThingKeep || DRiver[i] * Cell < RiverKeep || InHull(Origin + FVector2D(x + 0.5f, y + 0.5f) * Cell))
+			if (DBerth[i] * ShoreCell < BerthKeep || DThing[i] * ShoreCell < ThingKeep || DRiver[i] * ShoreCell < RiverKeep || InHull(Origin + FVector2D(x + 0.5f, y + 0.5f) * ShoreCell))
 			{
 				continue;
 			}
@@ -750,7 +750,7 @@ void UVLShore::Build()
 				C.Kind = bCliff ? KRubble : KTerrace;
 				if (!bCliff)
 				{
-					Top = FMath::Min(Top, RimZ - Course);       // (never over the land it leads up to)
+					Top = FMath::Min(Top, RimZ - ShoreCourse);       // (never over the land it leads up to)
 				}
 			}
 			if (C.Ground >= Top - 1.f)
@@ -759,7 +759,7 @@ void UVLShore::Build()
 				// (the beach then steps up with it); a taller rock stands out of the beach, a cluster of stone
 				if (C.Ground <= Top + BeachUp + 1.f && C.Kind != KRubble)
 				{
-					Top = C.Ground + Course;
+					Top = C.Ground + ShoreCourse;
 				}
 				else
 				{
@@ -796,12 +796,12 @@ void UVLShore::Build()
 		Materials.Add(Slot, LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
 	}
 	const FLinearColor SandBase(0.80f, 0.72f, 0.47f), WetBase(0.42f, 0.36f, 0.21f), White(1.f, 1.f, 1.f);
-	const float Bottom = Sea - 2.f * Course;          // (under the water nobody sees)
+	const float Bottom = Sea - 2.f * ShoreCourse;          // (under the water nobody sees)
 	auto TopOf = [&](int32 x, int32 y) -> float
 	{
 		if (x < 0 || y < 0 || x >= DimX || y >= DimY)
 		{
-			return Far;
+			return ShoreFar;
 		}
 		const FColumn& C = Col[y * DimX + x];
 		return FMath::Max(C.Top, C.Ground);
@@ -823,7 +823,7 @@ void UVLShore::Build()
 					{
 						continue;
 					}
-					const float X0 = Origin.X + x * Cell, Y0 = Origin.Y + y * Cell, X1 = X0 + Cell, Y1 = Y0 + Cell;
+					const float X0 = Origin.X + x * ShoreCell, Y0 = Origin.Y + y * ShoreCell, X1 = X0 + ShoreCell, Y1 = Y0 + ShoreCell;
 					// the column's colour: sand, or the texture's own, with the ground's cell-to-cell variation
 					FLinearColor Base = White;
 					float Jitter = 0.04f, Warm = 0.02f;
@@ -871,15 +871,15 @@ void UVLShore::Build()
 						float RunTop = C.Top;
 						FName RunSlot = NAME_None;
 						int32 Depth = 0;
-						for (float Z = C.Top - Course; Z > Beside - 1.f; Z -= Course, ++Depth)        // the course Z .. Z + Course
+						for (float Z = C.Top - ShoreCourse; Z > Beside - 1.f; Z -= ShoreCourse, ++Depth)        // the course Z .. Z + ShoreCourse
 						{
 							FName Slot = SlotPaint;
 							if (C.Kind == KTerrace) { Slot = Depth == 0 ? SlotGrassSide : SlotDirt; }
 							else if (C.Kind == KRubble) { Slot = Depth == 0 && bMossy ? SlotStoneMossy : SlotStone; }
 							if (RunSlot != NAME_None && Slot != RunSlot)
 							{
-								Emit(Z + Course, RunTop, RunSlot);
-								RunTop = Z + Course;
+								Emit(Z + ShoreCourse, RunTop, RunSlot);
+								RunTop = Z + ShoreCourse;
 							}
 							RunSlot = Slot;
 						}
@@ -905,9 +905,9 @@ void UVLShore::Build()
 							for (int32 s = 0; s < Stones; ++s)
 							{
 								const uint32 Hs = Hash(x, y, 30 + s);
-								const float Sx = X0 + ((Hs & 1) ? Cell * 0.5f : 0.f), Sy = Y0 + ((Hs & 2) ? Cell * 0.5f : 0.f);
-								const float Hgt = ((Hs & 4) && s == 0) ? 2.f * Course : Course;
-								const float Sx1 = Sx + Course, Sy1 = Sy + Course, Zt = C.Top + Hgt;
+								const float Sx = X0 + ((Hs & 1) ? ShoreCell * 0.5f : 0.f), Sy = Y0 + ((Hs & 2) ? ShoreCell * 0.5f : 0.f);
+								const float Hgt = ((Hs & 4) && s == 0) ? 2.f * ShoreCourse : ShoreCourse;
+								const float Sx1 = Sx + ShoreCourse, Sy1 = Sy + ShoreCourse, Zt = C.Top + Hgt;
 								M.Face(2, 1, Zt, Sx, Sx1, Sy, Sy1, Cs, SlotStone);
 								M.Face(0, 1, Sx1, Sy, Sy1, C.Top, Zt, Cs, SlotStone);
 								M.Face(0, -1, Sx, Sy, Sy1, C.Top, Zt, Cs, SlotStone);
@@ -920,7 +920,7 @@ void UVLShore::Build()
 						{
 							const uint32 Ht = Hash(x, y, 40);
 							const float Scale = 0.8f + (Ht % 50) / 100.f;
-							TuftAt.Add(FTransform(FRotator(0.f, float(Ht % 360), 0.f), FVector(X0 + Cell * 0.25f + (Ht % 25), Y0 + Cell * 0.25f + ((Ht / 25) % 25), C.Top), FVector(Scale)));
+							TuftAt.Add(FTransform(FRotator(0.f, float(Ht % 360), 0.f), FVector(X0 + ShoreCell * 0.25f + (Ht % 25), Y0 + ShoreCell * 0.25f + ((Ht / 25) % 25), C.Top), FVector(Scale)));
 						}
 					}
 				}
@@ -1020,5 +1020,5 @@ void UVLShore::Build()
 		}
 	}
 	BuildMs = (FPlatformTime::Seconds() - T0) * 1000.0;
-	UE_LOG(LogSovereignRealms, Log, TEXT("shore: %s (%d cells sampled on %d x %d of %.0f cm)"), *Describe(), Sampled.GetValue(), DimX, DimY, Cell);
+	UE_LOG(LogSovereignRealms, Log, TEXT("shore: %s (%d cells sampled on %d x %d of %.0f cm)"), *Describe(), Sampled.GetValue(), DimX, DimY, ShoreCell);
 }
