@@ -29,6 +29,10 @@ void AVLTroopShip::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AVLTroopShip, NetPose);
 	DOREPLIFETIME(AVLTroopShip, NetState);
 	DOREPLIFETIME(AVLTroopShip, NetSeats);
+	// Hidden is each game's own business (as a unit's, VLKingNet.cpp): the host's fog of war hides the joining player's
+	// ship from the host's player (UVLFog::SetHiddenByFog), and replicated, that hid it in the joining game too, where
+	// it is that player's own: gone from the view and not to be clicked. (A sunk one hides itself in both games.)
+	DISABLE_REPLICATED_PRIVATE_PROPERTY(AActor, bHidden);
 }
 
 float AVLTroopShip::TakeHit(float Amount, int32 ByTeam)
