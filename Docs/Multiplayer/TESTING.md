@@ -114,8 +114,7 @@ the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 
 ## Known limits of stage one
 
-- **Home network or direct address only.** No internet play, no invites, no list of matches. (Over the internet it
-  would need the host's router to forward UDP port 7777; untested and not the plan: see Next steps.)
+- **Internet play is by code** (HOST ONLINE / JOIN with the code: `ONLINE.md`). No invites, no list of matches.
 - **The joining player plays King David only.** They command every unit they own, but cannot take control of another
   unit (Enter / double click) or of Jonathan. The host can, as in single player.
 - **The joining player's platoons are selection groups only.** Ctrl + 1-6 and 1-6 work; the platoon's leader, "follow
@@ -137,19 +136,8 @@ the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 
 1. **This test**, both ways round (PC hosts, then Mac hosts), and the fixes it turns up.
 2. **A full match** on both machines from start to castle, for balance and feel with a human on the red side.
-3. **Internet play through Epic Online Services** (free; it gives a relay so no router set-up, and invites). The code
-   that hosts and joins is in one place (`UVLNetSession`), written so EOS slots in behind the same Host and Join
-   buttons. Before that work can start, **you need to create the product in Epic's developer portal**:
-   1. Sign in at <https://dev.epicgames.com/portal> with your Epic account and create an **organization** if you have
-      none (free).
-   2. **Create Product**, named Sovereign Realms.
-   3. In the product's **Product Settings** note the **Product ID**, the **Sandbox ID** and the **Deployment ID**
-      (the Live sandbox's are fine to start with).
-   4. Under **Product Settings > Clients** add a **client policy** of the "Peer2Peer" type (it allows sessions,
-      lobbies and peer-to-peer connections), then add a **client** that uses it. Note its **Client ID** and
-      **Client Secret**.
-   5. Send those five values (Product ID, Sandbox ID, Deployment ID, Client ID, Client Secret). Nothing else is needed
-      for a first version: players can sign in anonymously per device, so no Epic account log-in screen and no store
-      page.
+3. **Internet play through Epic Online Services**: built (2026-11-28), see `ONLINE.md`. The product is set up in
+   Epic's developer portal (SelahStudios > Sovereign Realms); each machine that builds the game needs the keys file
+   `Source/SovereignRealms/VLOnlineKeys.h` (not in git).
 4. The limits above, in the order they annoy most (probably: the joiner playing any unit, platoons for the joiner,
    troop ships).

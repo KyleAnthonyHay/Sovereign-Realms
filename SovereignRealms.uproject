@@ -16,6 +16,8 @@
 		{ "Name": "ModelContextProtocol", "Enabled": true },
 		{ "Name": "EditorToolset", "Enabled": true },
 		{ "Name": "NNEDenoiser", "Enabled": false },
-		{ "Name": "NNERuntimeORT", "Enabled": false }
+		{ "Name": "NNERuntimeORT", "Enabled": false },
+		{ "Name": "EOSShared", "Enabled": true },
+		{ "Name": "SocketSubsystemEOS", "Enabled": true }
 	]
 }

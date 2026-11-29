@@ -11,6 +11,7 @@
 #include "VLSave.h"
 #include "VLLoadingScreen.h"
 #include "VLNet.h"
+#include "VLOnline.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/Canvas.h"
@@ -777,7 +778,7 @@ void AVLHUD::TypeAddress(APlayerController* PC)
 		{
 			if (FChar::IsAlnum(C) || C == TEXT('.') || C == TEXT(':') || C == TEXT('-'))
 			{
-				JoinAddress.AppendChar(C);
+				JoinAddress.AppendChar(FChar::ToUpper(C));
 			}
 		}
 		JoinAddress.LeftInline(64);
@@ -788,6 +789,16 @@ void AVLHUD::TypeAddress(APlayerController* PC)
 		if ((PC->WasInputKeyJustPressed(Digits[d]) && !bShift) || PC->WasInputKeyJustPressed(Pad[d]))
 		{
 			JoinAddress.AppendInt(d);
+		}
+	}
+	// (letters: an online match's code, K7QM2X; shown in capitals whatever is typed)
+	static const FKey Letters[26] = { EKeys::A, EKeys::B, EKeys::C, EKeys::D, EKeys::E, EKeys::F, EKeys::G, EKeys::H, EKeys::I, EKeys::J, EKeys::K, EKeys::L, EKeys::M,
+		EKeys::N, EKeys::O, EKeys::P, EKeys::Q, EKeys::R, EKeys::S, EKeys::T, EKeys::U, EKeys::V, EKeys::W, EKeys::X, EKeys::Y, EKeys::Z };
+	for (int32 c = 0; c < 26; ++c)
+	{
+		if (PC->WasInputKeyJustPressed(Letters[c]) && !bCtrl && JoinAddress.Len() < 64)
+		{
+			JoinAddress.AppendChar(TCHAR('A' + c));
 		}
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::Period) || PC->WasInputKeyJustPressed(EKeys::Decimal))
@@ -805,6 +816,34 @@ void AVLHUD::TypeAddress(APlayerController* PC)
 	if (PC->WasInputKeyJustPressed(EKeys::Delete))
 	{
 		JoinAddress.Reset();
+	}
+}
+
+void AVLHUD::JoinTyped()
+{
+	UVLNetSession* Session = UVLNetSession::Get(this);
+	UVLOnline* Online = UVLOnline::Get(this);
+	if (!Session || JoinAddress.IsEmpty())
+	{
+		return;
+	}
+	if (GConfig)
+	{
+		GConfig->SetString(TEXT("SovereignRealms.Multiplayer"), TEXT("LastAddress"), *JoinAddress, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// (dots or a colon: an address on this network; otherwise a code)
+	const bool bAddress = JoinAddress.Contains(TEXT(".")) || JoinAddress.Contains(TEXT(":"));
+	UE_LOG(LogSovereignRealms, Log, TEXT("hud: multiplayer: join %s %s"), bAddress ? TEXT("address") : TEXT("code"), *JoinAddress);
+	if (bAddress || !Online)
+	{
+		if (Online) { Online->ClearError(); }
+		Session->Join(this, JoinAddress);
+	}
+	else
+	{
+		Session->SetNote(FString());
+		Online->Join(this, JoinAddress);
 	}
 }
 
@@ -833,19 +872,31 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 	Rule(X + U(40.f), Y + U(66.f), W - U(80.f));
 	const float L = X + U(40.f), R = X + W - U(40.f);
 	float RY = Y + U(84.f);
-	if (Session && Session->IsJoining())
+	UVLOnline* Online = UVLOnline::Get(this);
+	if ((Session && Session->IsJoining()) || (Online && Online->IsBusy()))
 	{
-		// trying to reach a host: nothing else to do but wait, or give up
-		Text(FString::Printf(TEXT("Connecting to %s ..."), *Session->GetLastAddress()), X + W * 0.5f, RY + U(120.f), U(22.f), Parchment, AlignCentre, Bold);
-		Text(TEXT("The host must have its match open (Multiplayer > Host) on the same network."), X + W * 0.5f, RY + U(160.f), U(15.f), Dim, AlignCentre);
+		// trying to reach a host, or Epic Online Services (signing in, opening the match, finding the code): nothing
+		// else to do but wait, or give up
+		const bool bOnlineStep = Online && Online->IsBusy();
+		const bool bByCode = !bOnlineStep && Session && Session->GetLastAddress().StartsWith(TEXT("the match"));
+		Text(bOnlineStep ? Online->Status() : FString::Printf(TEXT("Connecting to %s ..."), *Session->GetLastAddress()), X + W * 0.5f, RY + U(120.f), U(22.f), Parchment, AlignCentre, Bold);
+		Text(bOnlineStep || bByCode ? FString(TEXT("Epic Online Services connects the two games over the internet: no router set-up."))
+			: FString(TEXT("The host must have its match open (Multiplayer > Host) on the same network.")), X + W * 0.5f, RY + U(160.f), U(15.f), Dim, AlignCentre);
 		if (MenuButton(FBox2D(FVector2D(X + W * 0.5f - U(150.f), Y + H - U(78.f)), FVector2D(X + W * 0.5f + U(150.f), Y + H - U(24.f))), VLId::Screen + 20, TEXT("CANCEL")))
 		{
-			Session->Leave(this);
+			if (bOnlineStep)
+			{
+				Online->Cancel();
+			}
+			else
+			{
+				Session->Leave(this);
+			}
 		}
 		return;
 	}
 
-	// ---- host: a battle map, and this machine's address for the other player
+	// ---- host: a battle map; online (a code) or on this network (this machine's address)
 	Text(TEXT("HOST A MATCH"), L, RY, U(18.f), Gold, AlignLeft, Bold, U(2.f));
 	Text(TEXT("Two players, head to head. You are green; the player who joins is red."), L, RY + U(26.f), U(14.f), Dim);
 	RY += U(54.f);
@@ -864,52 +915,67 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		}
 		RY += MH + U(12.f);
 	}
-	const FString Mine = VLNet::LocalAddresses();
-	Text(Mine.IsEmpty() ? FString(TEXT("This computer has no network address: is it connected?")) : FString::Printf(TEXT("The other player joins:  %s"), *Mine), L, RY + U(4.f), U(17.f),
-		Mine.IsEmpty() ? Amber : Parchment, AlignLeft, Bold);
-	Text(FString::Printf(TEXT("(port %d; the first time, allow the game through the firewall when asked)"), VLNet::DefaultPort), L, RY + U(30.f), U(13.f), Dim);
-	if (MenuButton(FBox2D(FVector2D(R - U(220.f), RY - U(2.f)), FVector2D(R, RY + U(50.f))), VLId::Screen + 25, TEXT("HOST"), Session != nullptr, true))
 	{
-		if (GConfig)
+		auto RememberMap = [this]()
 		{
-			GConfig->SetInt(TEXT("SovereignRealms.Multiplayer"), TEXT("HostMap"), HostMap, GGameUserSettingsIni);
-			GConfig->Flush(false, GGameUserSettingsIni);
+			if (GConfig)
+			{
+				GConfig->SetInt(TEXT("SovereignRealms.Multiplayer"), TEXT("HostMap"), HostMap, GGameUserSettingsIni);
+				GConfig->Flush(false, GGameUserSettingsIni);
+			}
+		};
+		const float Gap = U(14.f), BW = FMath::FloorToFloat((W - U(80.f) - Gap) / 2.f);
+		const bool bOnlineReady = Online && UVLOnline::IsConfigured();
+		if (MenuButton(FBox2D(FVector2D(L, RY), FVector2D(L + BW, RY + U(52.f))), VLId::Screen + 28, TEXT("HOST ONLINE"), bOnlineReady, true))
+		{
+			RememberMap();
+			UE_LOG(LogSovereignRealms, Log, TEXT("hud: multiplayer: host online %s"), MapName(HostMap));
+			if (Session) { Session->SetNote(FString()); }
+			Online->Host(this, HostMap);
+			return;
 		}
-		UE_LOG(LogSovereignRealms, Log, TEXT("hud: multiplayer: host %s"), MapName(HostMap));
-		Session->Host(this, HostMap);
-		return;
+		if (MenuButton(FBox2D(FVector2D(L + BW + Gap, RY), FVector2D(R, RY + U(52.f))), VLId::Screen + 25, TEXT("HOST ON THIS NETWORK"), Session != nullptr, true))
+		{
+			RememberMap();
+			UE_LOG(LogSovereignRealms, Log, TEXT("hud: multiplayer: host %s"), MapName(HostMap));
+			if (Online) { Online->ClearError(); }
+			Session->Host(this, HostMap);
+			return;
+		}
+		RY += U(60.f);
+		Text(bOnlineReady ? FString(TEXT("Online: anywhere. Your screen shows a code; they type it under Join."))
+			: FString(TEXT("Online: not set up in this build (no Epic Online Services keys).")), L, RY, U(13.f), bOnlineReady ? Dim : Amber);
+		const FString Mine = VLNet::LocalAddresses();
+		Text(Mine.IsEmpty() ? FString(TEXT("This network: this computer has no network address. Is it connected?"))
+			: FString::Printf(TEXT("This network: they type  %s  (port %d; allow the game through the firewall when asked)"), *Mine, VLNet::DefaultPort),
+			L, RY + U(20.f), U(13.f), Mine.IsEmpty() ? Amber : Dim);
+		RY += U(50.f);
 	}
-	RY += U(72.f);
 	Rule(L, RY, W - U(80.f));
 	RY += U(22.f);
 
-	// ---- join: the host's address, typed
+	// ---- join: the host's code (online) or address (this network), typed
 	Text(TEXT("JOIN A MATCH"), L, RY, U(18.f), Gold, AlignLeft, Bold, U(2.f));
-	Text(TEXT("Type the address the host's screen shows (digits and dots; Ctrl + V pastes), then Join."), L, RY + U(26.f), U(14.f), Dim);
+	Text(TEXT("Type the code (online) or the address (same network) the host's screen shows; Ctrl + V pastes."), L, RY + U(26.f), U(14.f), Dim);
 	RY += U(56.f);
 	{
 		const FBox2D Field(FVector2D(L, RY), FVector2D(R - U(236.f), RY + U(52.f)));
 		Fill(Field.Min.X, Field.Min.Y, Field.GetSize().X, Field.GetSize().Y, Inset);
 		Outline(Field, Bronze, FMath::Max(1.f, U(2.f)));
 		const bool bCaret = FMath::Fmod(Now, 1.0) < 0.55;
-		const FString Shown = JoinAddress.IsEmpty() ? FString(TEXT("192.168.1.20")) : JoinAddress;
+		const FString Shown = JoinAddress.IsEmpty() ? FString(TEXT("K7QM2X   or   192.168.1.20")) : JoinAddress;
 		Text(Shown + (bCaret && !JoinAddress.IsEmpty() ? TEXT("_") : TEXT("")), Field.Min.X + U(16.f), Field.Min.Y + U(12.f), U(22.f), JoinAddress.IsEmpty() ? A(Dim, 0.6f) : Parchment, AlignLeft, Bold);
 		if (MenuButton(FBox2D(FVector2D(R - U(220.f), RY), FVector2D(R, RY + U(52.f))), VLId::Screen + 26, TEXT("JOIN"), Session != nullptr && !JoinAddress.IsEmpty(), true))
 		{
-			if (GConfig)
-			{
-				GConfig->SetString(TEXT("SovereignRealms.Multiplayer"), TEXT("LastAddress"), *JoinAddress, GGameUserSettingsIni);
-				GConfig->Flush(false, GGameUserSettingsIni);
-			}
-			UE_LOG(LogSovereignRealms, Log, TEXT("hud: multiplayer: join %s"), *JoinAddress);
-			Session->Join(this, JoinAddress);
+			JoinTyped();
 			return;
 		}
 		RY += U(66.f);
 	}
-	if (Session && !Session->GetNote().IsEmpty())
+	const FString Why = Online && !Online->GetError().IsEmpty() ? Online->GetError() : (Session ? Session->GetNote() : FString());
+	if (!Why.IsEmpty())
 	{
-		Text(Session->GetNote(), L, RY, U(16.f), Amber, AlignLeft, Bold);       // (the last try: why it did not work)
+		Text(Why, L, RY, U(16.f), Amber, AlignLeft, Bold);       // (the last try: why it did not work)
 	}
 	Text(FString::Printf(TEXT("This game: version %s. Both players need the same build."), *VLNet::Version()), L, Y + H - U(110.f), U(13.f), Dim);
 	if (MenuButton(FBox2D(FVector2D(L, Y + H - U(78.f)), FVector2D(L + U(220.f), Y + H - U(24.f))), VLId::Screen + 27, TEXT("BACK"))) { OpenSub(EVLScreen::None); }
@@ -932,9 +998,18 @@ void AVLHUD::DrawNetStatus()
 	if (Battle->IsNetHost())
 	{
 		const FString Mine = VLNet::LocalAddresses();
+		const UVLOnline* Online = UVLOnline::Get(this);
+		const FString Code = Online ? Online->GetCode() : FString();
 		Text(TEXT("WAITING FOR THE OTHER PLAYER"), X + W * 0.5f, Y + U(18.f), U(24.f), GoldBright, AlignCentre, Bold, U(3.f));
-		Text(Mine.IsEmpty() ? FString(TEXT("This computer has no network address: is it connected?"))
-			: FString::Printf(TEXT("They choose Multiplayer > Join and type:  %s"), *Mine), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
+		if (!Code.IsEmpty())
+		{
+			Text(FString::Printf(TEXT("They choose Multiplayer > Join and type the code:  %s"), *Code), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
+		}
+		else
+		{
+			Text(Mine.IsEmpty() ? FString(TEXT("This computer has no network address: is it connected?"))
+				: FString::Printf(TEXT("They choose Multiplayer > Join and type:  %s"), *Mine), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
+		}
 		Text(TEXT("The match starts when they are in.  Esc: menu (Leave the match)"), X + W * 0.5f, Y + U(92.f), U(14.f), Dim, AlignCentre);
 	}
 	else

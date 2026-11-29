@@ -9,6 +9,7 @@ public class SovereignRealms : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "RenderCore", "RHI", "AIModule", "Slate", "SlateCore", "ApplicationCore" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "Json", "MoviePlayer", "UMG" });      // the commander reads the map's json (VLAIWorld.cpp); the loading screen, and FWidgetRenderer for its preview (VLLoadingScreen.cpp)
 		PrivateDependencyModuleNames.AddRange(new string[] { "NetCore", "Sockets" });   // multiplayer (VLNet.*): the fast array of buildings; this machine's address for the host's screen
+		PrivateDependencyModuleNames.AddRange(new string[] { "EOSShared", "EOSSDK", "SocketSubsystemEOS", "OnlineSubsystemUtils" });   // internet play (VLOnline.*): Epic Online Services' sign-in, lobbies and relayed P2P connections
 		PrivateDependencyModuleNames.Add("JsonUtilities");     // vl.SaveDump writes the match as JSON (VLSave.cpp)
 	}
 }

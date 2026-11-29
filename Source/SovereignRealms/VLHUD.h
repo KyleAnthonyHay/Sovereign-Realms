@@ -338,6 +338,8 @@ private:
 	void DrawNetStatus();
 	/** The keys typed into the Join panel's address box (digits, '.', ':', Backspace, Ctrl / Cmd + V). */
 	void TypeAddress(APlayerController* PC);
+	/** The Join button / Enter: the typed text is an address on this network (dots or a colon) or an online code. */
+	void JoinTyped();
 	FString JoinAddress;
 	int32 HostMap = 5;
 	bool bAddressLoaded = false;

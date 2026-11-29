@@ -1,5 +1,6 @@
 #include "VLGameMode.h"
 #include "VLNet.h"
+#include "VLOnline.h"
 #include "VLTroop.h"
 #include "VLMatchLog.h"
 #include "SovereignRealms.h"
@@ -1067,11 +1068,9 @@ AVLGameMode* AVLGameMode::Local(const UObject* WorldContext)
 	{
 		return Mode;
 	}
-	for (TActorIterator<AVLGameMode> It(World); It; ++It)
-	{
-		return *It;
-	}
-	return nullptr;
+	// (the first one there is: a joining game has its own stand-in, SpawnClientStandIn)
+	TActorIterator<AVLGameMode> It(World);
+	return It ? *It : nullptr;
 }
 
 void AVLGameMode::SpawnClientStandIn(UWorld* World)
@@ -1121,6 +1120,10 @@ void AVLGameMode::PostLogin(APlayerController* NewPlayer)
 	if (NewPlayer && !NewPlayer->IsLocalController())
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has joined (team %d)"), VLNet::TeamOf(NewPlayer));
+		if (UVLOnline* Online = UVLOnline::Get(this))
+		{
+			Online->CloseLobby();       // (an online match: its code finds nobody now that the match is full)
+		}
 		if (UVLBattle* Battle = UVLBattle::Get(this))
 		{
 			Battle->PushAlert(TEXT("The other player has joined"), EVLAlert::Good);

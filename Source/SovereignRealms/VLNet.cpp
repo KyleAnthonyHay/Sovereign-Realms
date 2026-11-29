@@ -8,6 +8,7 @@
 #include "VLHUD.h"
 #include "VLKing.h"
 #include "VLLoadingScreen.h"
+#include "VLOnline.h"
 #include "VLPlayerController.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -564,18 +565,28 @@ void UVLNetSession::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UVLNetSession::Host(const UObject* WorldContext, int32 Map)
+void UVLNetSession::Host(const UObject* WorldContext, int32 Map, bool bOnline)
 {
 	Note.Reset();
 	bJoining = false;
 	bLeaving = false;
 	UGameplayStatics::SetGamePaused(WorldContext, false);
-	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: hosting %s (version %s; this machine: %s)"), AVLHUD::MapName(Map), *VLNet::Version(), *VLNet::LocalAddresses());
-	// ?listen makes this game a listen server; ?MP=1 tells the game mode to wait for the other player before the match
-	VLLoadingScreen::Travel(WorldContext, AVLHUD::MapPath(Map), TEXT("Match=1?MP=1?listen"));
+	if (!bOnline)
+	{
+		if (UVLOnline* Online = UVLOnline::Get(WorldContext))
+		{
+			Online->Cancel();       // (an online match half opened before: its code goes)
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: hosting %s %s (version %s; this machine: %s)"), AVLHUD::MapName(Map), bOnline ? TEXT("online") : TEXT("on the home network"),
+		*VLNet::Version(), *VLNet::LocalAddresses());
+	// ?listen makes this game a listen server; ?MP=1 tells the game mode to wait for the other player before the match.
+	// ?bIsLanMatch keeps the game's net driver (NetDriverEOS) on plain UDP sockets: a home-network host listens on
+	// port 7777 whether or not this game is signed in to EOS. Without it, an online host listens on EOS P2P only.
+	VLLoadingScreen::Travel(WorldContext, AVLHUD::MapPath(Map), bOnline ? TEXT("Match=1?MP=1?listen") : TEXT("Match=1?MP=1?listen?bIsLanMatch"));
 }
 
-bool UVLNetSession::Join(const UObject* WorldContext, const FString& Address)
+bool UVLNetSession::Join(const UObject* WorldContext, const FString& Address, const FString& Shown)
 {
 	FString Where = Address.TrimStartAndEnd();
 	if (Where.IsEmpty())
@@ -593,7 +604,7 @@ bool UVLNetSession::Join(const UObject* WorldContext, const FString& Address)
 		return false;
 	}
 	Note.Reset();
-	LastAddress = Where;
+	LastAddress = Shown.IsEmpty() ? Where : Shown;
 	bJoining = true;
 	bLeaving = false;
 	UGameplayStatics::SetGamePaused(WorldContext, false);
@@ -624,6 +635,10 @@ void UVLNetSession::Leave(const UObject* WorldContext, const FString& Why)
 	}
 	bLeaving = true;
 	Note = Why;
+	if (UVLOnline* Online = UVLOnline::Get(World))
+	{
+		Online->CloseLobby();
+	}
 	if (World->GetNetMode() == NM_ListenServer)
 	{
 		// the host leaves: the joining player is told why its match is over, before the connection goes

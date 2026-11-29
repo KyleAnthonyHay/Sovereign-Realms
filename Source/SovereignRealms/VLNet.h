@@ -446,10 +446,13 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	/** Opens Map (an index of AVLHUD's maps) as a listen server; the match starts when the other player is in. */
-	void Host(const UObject* WorldContext, int32 Map);
-	/** Connects to a host: "192.168.1.20" or "192.168.1.20:7777". False: no address. */
-	bool Join(const UObject* WorldContext, const FString& Address);
+	/** Opens Map (an index of AVLHUD's maps) as a listen server; the match starts when the other player is in.
+	 *  bOnline: listens on Epic Online Services' peer-to-peer sockets (UVLOnline::Host, after its lobby is open);
+	 *  otherwise on UDP 7777 of this computer, for the home network. */
+	void Host(const UObject* WorldContext, int32 Map, bool bOnline = false);
+	/** Connects to a host: "192.168.1.20", "192.168.1.20:7777", or an EOS address "[EOS:<id>]" (UVLOnline::Join).
+	 *  Shown: what "Connecting to ..." names (the code), when not the address. False: no address. */
+	bool Join(const UObject* WorldContext, const FString& Address, const FString& Shown = FString());
 	/** Leaves the match (the host: ends it for both) and goes back to the title screen. */
 	void Leave(const UObject* WorldContext, const FString& Why = FString());
 

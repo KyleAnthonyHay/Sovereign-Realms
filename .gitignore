@@ -91,3 +91,7 @@ SourceArt/Previews/
 SourceArt/Audio/Raw/
 # The soundtrack's sources (~360 MB); the imported Content/Voxel/Audio/S_Music_* assets are tracked
 SourceArt/Audio/S_Music_*.wav
+
+# Epic Online Services keys for internet play (Source/SovereignRealms/VLOnline.cpp): local to each machine, never on
+# GitHub (the repository is public). See Docs/Multiplayer/ONLINE.md for the file's layout.
+Source/SovereignRealms/VLOnlineKeys.h

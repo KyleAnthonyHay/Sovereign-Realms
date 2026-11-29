@@ -2,6 +2,7 @@
 
 #include "VLHUD.h"
 #include "VLNet.h"
+#include "VLOnline.h"
 #include "VLLoadingScreen.h"
 #include "VLHUDStyle.h"
 #include "SovereignRealms.h"
@@ -416,7 +417,8 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		else if (Sub == EVLScreen::Multiplayer)
 		{
 			// (Enter in the address box: join)
-			if (UVLNetSession* Session = UVLNetSession::Get(this); Session && !Session->IsJoining() && !JoinAddress.IsEmpty()) { Session->Join(this, JoinAddress); }
+			const UVLOnline* Online = UVLOnline::Get(this);
+			if (const UVLNetSession* Session = UVLNetSession::Get(this); Session && !Session->IsJoining() && !(Online && Online->IsBusy()) && !JoinAddress.IsEmpty()) { JoinTyped(); }
 		}
 		else if (Sub != EVLScreen::None) { OpenSub(EVLScreen::None); }
 		else if (Base == EVLScreen::Main) { OpenSub(EVLScreen::NewGame); }
@@ -425,7 +427,8 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		return;
 	}
 	// the keys of the old Esc menu: M the next map, U music, V camera angle, L look speed, I invert, X quits
-	if (Base == EVLScreen::Pause || Sub == EVLScreen::Settings)
+	// (not while the Multiplayer screen's box takes letters: a code)
+	if ((Base == EVLScreen::Pause || Sub == EVLScreen::Settings) && Sub != EVLScreen::Multiplayer)
 	{
 		AVLGameMode* GM = AVLGameMode::Local(this);
 		if (Key(EKeys::M) && Base == EVLScreen::Pause && Sub == EVLScreen::None)

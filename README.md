@@ -437,7 +437,14 @@ It is the conventional Unreal set-up: the host's game runs every rule, units rep
 movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array
 on the game state, and every order function sends itself to the host from the joining game. What is replicated and
 how, and the rules chosen: `Docs/Multiplayer/DESIGN.md`. How to test it on the PC and the Mac, the known limits and
-the next steps (Epic Online Services for internet play): `Docs/Multiplayer/TESTING.md`.
+the next steps: `Docs/Multiplayer/TESTING.md`.
+
+**Over the internet** (2026-11-28): **HOST ONLINE** shows a six-character code, the other player types it under Join.
+Epic Online Services signs each game in anonymously (a device id), finds the host by the code (a lobby) and carries the
+match over its peer-to-peer connections, relayed by Epic when the two networks cannot see each other: no router set-up.
+The product's keys come from `Source/SovereignRealms/VLOnlineKeys.h`, which is not in git (without it, online play is
+off and the rest builds as before). How it works and how to test it: `Docs/Multiplayer/ONLINE.md`
+(`VLOnline.*`; console `vl.HostOnline <map>`, `vl.JoinCode <code>`).
 
 `Tools\windows\mp_test.ps1` (PC) and `Tools/mac/mp_test.py` (Mac) play a scripted match with two games on one machine and compare what each holds (join,
 state, move, fight, build, hero, end, leave). Console: `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net`,
