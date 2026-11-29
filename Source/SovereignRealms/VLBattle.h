@@ -225,11 +225,11 @@ namespace VLRules
 	constexpr float CatapultSplash = 375.f;
 	constexpr float CatapultCore = 150.f;
 	constexpr float CatapultEdgeShare = 0.35f;
-	constexpr float CatapultFriendlyShare = 0.5f;
+	constexpr float CatapultFriendlyShare = 0.f;       // the owner (2026-11-29): no friendly fire
 	constexpr float CatapultBuildingReach = 150.f;
 	constexpr float CatapultScatter = 160.f;
 	/** The castle level a kingdom needs before it can lay a Siege Workshop. */
-	constexpr int32 WorkshopCastleLevel = 2;
+	constexpr int32 WorkshopCastleLevel = 4;         // the owner (2026-11-29): castle level 4
 }
 
 /** A building of the game, as the battle keeps it. */

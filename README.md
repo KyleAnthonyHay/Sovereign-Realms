@@ -472,7 +472,7 @@ only while a Builder works at it.
 | Gold Mine (Economy) | `SM_MineCliff`, on a gold vein only: a neutral mine (taken over) or the ruin of a fallen one | 140 gold | 32 s | - |
 | Barracks (Military) | `SM_BarracksYard` | 110 gold | 32 s | - |
 | Archery Range (Military) | `SM_ArcheryHall` | 125 gold | 32 s | - |
-| Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 2 |
+| Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 4 |
 | Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, +1 a castle level |
 
 Limits count only what a side raised in the match (the map's own farms and tower are its endowment). The first draft
@@ -1950,10 +1950,10 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
 - **Played by hand** (Enter / double click): WASD drives it, the left click throws at the crosshair's point (brought
   into its reach); it does not jump.
 - **The Siege Workshop** (build menu > Military; `SM_SiegeWorkshop`): 220 gold, 44 s with one Builder, 1500 health;
-  **it needs a castle of level 2**. It builds catapults as the barracks trains swordsmen (rally point, Joins chips,
+  **it needs a castle of level 4**. It builds catapults as the barracks trains swordsmen (rally point, Joins chips,
   Shift / Ctrl batches, three levels: 100% / 135% / 180% speed, 1500 / 1800 / 2100 health; level 2: 260 gold + 120
   food, level 3: 440 + 220). A new catapult appears in its yard and rolls out by the gate to the rally point.
-- **The enemy** lays a workshop once its castle is at level 2, its barracks and range stand and the match is 8 minutes
+- **The enemy** lays a workshop once its castle is at level 4, its barracks and range stand and the match is 8 minutes
   old; it builds a catapult once it has eight troops and gold to spare, a second when the player has two watch towers,
   a third after 15 minutes. Its catapults are kept out of its squads (at half a troop's pace they would hold an army
   to theirs): `FVLCommander::ManageSiege` orders them onto whatever its army out in the field attacks, and home to
