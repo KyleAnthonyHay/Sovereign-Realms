@@ -45,6 +45,7 @@ namespace
 		{ TEXT("highlands"), TEXT("/Game/Maps/L_Highlands"), TEXT("Crownfall"),       TEXT("The bigger battle: bluffs, a gorge, the Crown."),                     TEXT("highland"), EVLMapKind::Battle,  40 },
 		{ TEXT("test"),      TEXT("/Game/Maps/L_RealmV2"),   TEXT("Test World"),      TEXT("Balance test: both sides start maxed out, on Stormcrag."),           TEXT("realmv2"),  EVLMapKind::Test,    990 },
 		{ TEXT("realmv3"),   TEXT("/Game/Maps/L_RealmV3"),   TEXT("Twinhold Isle"),   TEXT("The tight island: two plateaus, one pass, the basin's two mines."),  TEXT("realmv3"),  EVLMapKind::Battle,  30 },
+		{ TEXT("sunderedisles"), TEXT("/Game/Maps/L_SunderedIsles"), TEXT("Sundered Isles"), TEXT("The naval battle: two cliff isles, a harbour each; the island's mines only by ship."), TEXT("sunderedisles"), EVLMapKind::Battle, 60 },
 		// (new maps here, one line each)
 	};
 
