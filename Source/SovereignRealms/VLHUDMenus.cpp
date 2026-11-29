@@ -152,12 +152,27 @@ void AVLHUD::DrawMainMenu()
 	Icon(EVLIcon::Crown, X, Y, U(64.f), FLinearColor(1.f, 1.f, 1.f, In));
 	Y += U(74.f);
 	const float TitleW = U(640.f), TitleH = FMath::RoundToFloat(TitleW * 64.f / 508.f);
-	if (TitleArt) { DrawTexture(TitleArt, X - U(5.f), Y, TitleW, TitleH, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, In), BLEND_Translucent); }
-	else { Text(TEXT("SOVEREIGN REALMS"), X, Y, U(64.f), GoldBright, AlignLeft, Black, U(4.f)); }
+	// The wordmark keeps clear of an open panel (the New Game cards, the multiplayer host's map list, the saves, the
+	// settings: they begin right of the entries, and the full wordmark is wider than those): it is drawn smaller, to the
+	// room left of the panel (measured as it was drawn the frame before: MenuPanelLeft), and grows back once the panel
+	// closes. Its slot keeps its height, so the entries below never move.
+	const bool bPanelOpen = Sub != EVLScreen::None || bConfirm;
+	const float Room = (bPanelOpen && MenuPanelLeft < View.X) ? FMath::Clamp(MenuPanelLeft - U(22.f) - X, TitleW * 0.3f, TitleW) : TitleW;
+	TitleRoom = (TitleRoom < 0.f || Room < TitleRoom) ? Room : FMath::FInterpTo(TitleRoom, Room, Dt, 12.f);    // (smaller at once: never under the panel)
+	const float K = FMath::Clamp(TitleRoom / TitleW, 0.3f, 1.f);
+	const float KW = FMath::RoundToFloat(TitleW * K), KH = FMath::RoundToFloat(TitleH * K);
+	const float KY = FMath::RoundToFloat(Y + (TitleH - KH) * 0.5f);
+	if (TitleArt) { DrawTexture(TitleArt, X - U(5.f) * K, KY, KW, KH, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, In), BLEND_Translucent); }
+	else { Text(TEXT("SOVEREIGN REALMS"), X, KY, U(64.f) * K, GoldBright, AlignLeft, Black, U(4.f) * K); }
 	Y += TitleH + U(16.f);
-	Rule(X, Y, TitleW - U(10.f), In);
+	Rule(X, Y, KW - U(10.f) * K, In);
 	Y += U(14.f);
-	Text(TEXT("RAISE A KINGDOM   ·   HOLD THE LINE"), X, Y, U(17.f), A(Parchment, 0.9f * In), AlignLeft, Bold, U(3.f));
+	{
+		const FString Tag = TEXT("RAISE A KINGDOM   ·   HOLD THE LINE");
+		const float TagW = TextSize(Tag, U(17.f), Bold, U(3.f)).X;
+		const float TK = FMath::Clamp((TitleRoom - U(10.f)) / FMath::Max(TagW, 1.f), 0.5f, 1.f);
+		Text(Tag, X, Y + FMath::RoundToFloat(U(17.f) * (1.f - TK) * 0.5f), U(17.f) * TK, A(Parchment, 0.9f * In), AlignLeft, Bold, U(3.f) * TK);
+	}
 	Y += U(64.f);
 
 	// entries. Continue: the game saved last (its map and time beside the label), when there is one
@@ -201,6 +216,7 @@ void AVLHUD::DrawMainMenu()
 		Text(Session->GetNote(), X, View.Y - U(26.f), U(15.f), A(Amber, In), AlignLeft, Bold);
 	}
 
+	MenuPanelLeft = View.X;     // (the open panel's left edge, for the wordmark's room next frame)
 	if (Sub != EVLScreen::None || bConfirm)
 	{
 		// (the panel keeps right of the entries: on a narrow view it is drawn smaller to fit beside them, FitScale)

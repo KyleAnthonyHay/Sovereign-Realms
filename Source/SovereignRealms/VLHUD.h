@@ -172,6 +172,12 @@ private:
 	float PanelX(float CentreX, float W) const;
 	/** Where the shared menu panels may begin: the view's left edge, or the right of the title screen's entries. */
 	float PanelLeft = 0.f;
+	/** The left edge of the leftmost menu (ornate) panel drawn since it was last set to the view's width: the title
+	 *  screen measures its open panel with it, to keep its wordmark clear of it. */
+	float MenuPanelLeft = 0.f;
+	/** The title screen's room for its wordmark (canvas px; < 0: not measured yet): eased toward the room left of the
+	 *  open panel, the whole width with none open. */
+	float TitleRoom = -1.f;
 
 	// ---- primitives (VLHUD.cpp); every coordinate is in canvas pixels
 	void Fill(float X, float Y, float W, float H, const FLinearColor& Color);

@@ -874,6 +874,10 @@ void AVLHUD::Panel(const FBox2D& Box, bool bOrnate, float Alpha)
 {
 	const float X = Box.Min.X, Y = Box.Min.Y, W = Box.Max.X - Box.Min.X, H = Box.Max.Y - Box.Min.Y;
 	const float B = FMath::Max(1.f, U(2.f)), I = FMath::Max(1.f, U(1.f));
+	if (bOrnate)
+	{
+		MenuPanelLeft = FMath::Min(MenuPanelLeft, X);      // (the title screen's open panel: DrawMainMenu)
+	}
 	Fill(X + B, Y + 2.f * B, W, H, A(FLinearColor(0.f, 0.f, 0.f, 0.40f), Alpha));          // drop shadow
 	Fill(X, Y, W, H, A(Bronze, Alpha));
 	Fill(X + B, Y + B, W - 2.f * B, H - 2.f * B, A(PanelFill, Alpha));
