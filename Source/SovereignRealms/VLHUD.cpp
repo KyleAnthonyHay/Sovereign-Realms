@@ -407,6 +407,11 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		if (Key(EKeys::Enter)) { Click(); UVLGraphics::ConfirmDisplay(); }
 		return;
 	}
+	// the title screen: no shortcut keys (only Esc, a question's Enter: yes, and the Join box's typing with its Enter)
+	if (IsTitle() && !bConfirm && Sub != EVLScreen::Multiplayer)
+	{
+		return;
+	}
 	if (Key(EKeys::Enter))
 	{
 		const UVLBattle* Battle = UVLBattle::Get(this);
@@ -427,8 +432,8 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		return;
 	}
 	// the keys of the old Esc menu: M the next map, U music, V camera angle, L look speed, I invert, X quits
-	// (not while the Multiplayer screen's box takes letters: a code)
-	if ((Base == EVLScreen::Pause || Sub == EVLScreen::Settings) && Sub != EVLScreen::Multiplayer)
+	// (the pause menu and its Settings only: not on the title screen, whose Join box takes letters: a code)
+	if (Base == EVLScreen::Pause && Sub != EVLScreen::Multiplayer)
 	{
 		AVLGameMode* GM = AVLGameMode::Local(this);
 		if (Key(EKeys::M) && Base == EVLScreen::Pause && Sub == EVLScreen::None)

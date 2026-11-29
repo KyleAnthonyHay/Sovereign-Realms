@@ -202,7 +202,7 @@ void AVLHUD::DrawMainMenu()
 		}
 		Y += BH + Gap;
 	}
-	Text(TEXT("F1  controls      Enter  new game      Esc  back"), X, View.Y - U(48.f), U(14.f), A(Dim, 0.9f * In));
+	Text(TEXT("Esc  back"), X, View.Y - U(48.f), U(14.f), A(Dim, 0.9f * In));      // (no other keys on the title screen)
 	// a multiplayer match that could not be joined, or was cut off: why (until the next try)
 	if (const UVLNetSession* Session = UVLNetSession::Get(this); Session && !Session->GetNote().IsEmpty() && Sub != EVLScreen::Multiplayer)
 	{
@@ -621,7 +621,7 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 #endif
 	Head(TEXT("CAMERA"));
 	Label(TEXT("Camera angle"));
-	if (Choice(VLId::Setting + 5, AVLKing::CameraAngleName(Me ? Me->GetCameraAngle() : 2), TEXT("V")) && Me) { Me->CycleCameraAngle(); }
+	if (Choice(VLId::Setting + 5, AVLKing::CameraAngleName(Me ? Me->GetCameraAngle() : 2), IsTitle() ? nullptr : TEXT("V")) && Me) { Me->CycleCameraAngle(); }
 	RY += RowH;
 	Label(TEXT("Mouse sensitivity"));
 	{
@@ -642,10 +642,10 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	}
 	RY += RowH;
 	Label(TEXT("Invert look"));
-	if (Choice(VLId::Setting + 7, AVLKing::LookInvertName(Me ? Me->GetLookInvert() : 0), TEXT("I")) && Me) { Me->CycleLookInvert(); }
+	if (Choice(VLId::Setting + 7, AVLKing::LookInvertName(Me ? Me->GetLookInvert() : 0), IsTitle() ? nullptr : TEXT("I")) && Me) { Me->CycleLookInvert(); }
 	RY += RowH;
 
-	Text(TEXT("U music   V camera angle   L mouse sensitivity   I invert look   Esc back"), X + W * 0.5f, RY + U(8.f), U(14.f), Dim, AlignCentre);
+	Text(IsTitle() ? TEXT("Esc back") : TEXT("U music   V camera angle   L mouse sensitivity   I invert look   Esc back"), X + W * 0.5f, RY + U(8.f), U(14.f), Dim, AlignCentre);
 	const float BW = U(220.f);
 	if (MenuButton(FBox2D(FVector2D(X + (W - BW) * 0.5f, Y + H - U(74.f)), FVector2D(X + (W + BW) * 0.5f, Y + H - U(24.f))), VLId::Screen, TEXT("DONE")))
 	{

@@ -24,9 +24,9 @@ namespace
 
 void AVLHUD::SaveKeys()
 {
-	if (!PCtrl || UVLGraphics::DisplayConfirmSeconds() > 0.f)
+	if (!PCtrl || UVLGraphics::DisplayConfirmSeconds() > 0.f || IsTitle())
 	{
-		return;
+		return;         // (the title screen takes no shortcut keys)
 	}
 	if (PCtrl->WasInputKeyJustPressed(EKeys::F5))
 	{
@@ -186,7 +186,8 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 	const bool bSaid = Now - Saves->LastMessageAt < 6.0 && !Saves->LastMessage.IsEmpty();
 	const FString Line = bSaid ? Saves->LastMessage
 		: (bSave ? FString(TEXT("F5 quicksaves at any time; the game also saves itself every few minutes. DELETE (or the Delete key) removes a save."))
-			: FString(TEXT("F9 loads the quicksave. DELETE (or the Delete key) removes a save. Saves are kept in Saved/SaveGames.")));
+			: FString(IsTitle() ? TEXT("DELETE (or the Delete key) removes a save. Saves are kept in Saved/SaveGames.")
+				: TEXT("F9 loads the quicksave. DELETE (or the Delete key) removes a save. Saves are kept in Saved/SaveGames.")));
 	Text(Line, X + W * 0.5f, RY + U(6.f), U(14.f), bSaid ? (Saves->bLastFailed ? Amber : GoldBright) : Dim, AlignCentre);
 	const float BW = U(220.f);
 	if (MenuButton(FBox2D(FVector2D(X + (W - BW) * 0.5f, Y + H - U(74.f)), FVector2D(X + (W + BW) * 0.5f, Y + H - U(24.f))), VLId::Screen + 49, TEXT("BACK")))

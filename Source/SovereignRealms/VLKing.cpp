@@ -3074,11 +3074,13 @@ void AVLKing::PollInput(float DeltaSeconds)
 			UVLCommand::Get(this)->CancelPatrolDraft();       // Esc lets a patrol being drafted go (and nothing else)
 			UE_LOG(LogSovereignRealms, Log, TEXT("patrol draft: cancelled (Esc)"));
 		}
-		else if (PC->WasInputKeyJustPressed(EKeys::Escape) || (PC->WasInputKeyJustPressed(EKeys::P) && !bPatrolKey))
+		// (the title screen and its screens take no shortcut keys, only Esc: P and F1 there would clash with typing a
+		// match's code, K7QP2X; owner's request 2026-11-28)
+		else if (PC->WasInputKeyJustPressed(EKeys::Escape) || (PC->WasInputKeyJustPressed(EKeys::P) && !bPatrolKey && !HUD->IsTitle()))
 		{
 			HUD->OnEscape();
 		}
-		if (PC->WasInputKeyJustPressed(EKeys::F1))
+		if (PC->WasInputKeyJustPressed(EKeys::F1) && !HUD->IsTitle())
 		{
 			HUD->ToggleLegend();            // the controls overlay (in the menus: the Controls screen)
 		}
