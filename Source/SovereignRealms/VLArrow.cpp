@@ -8,6 +8,7 @@
 #include "SovereignRealms.h"
 #include "VLKing.h"
 #include "VLSwordsmanCombat.h"
+#include "VLTroopShip.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -669,6 +670,18 @@ void UVLArrows::Tick(float DeltaSeconds)
 			EndTrail(A, From + (To - From) * FMath::Clamp(T, 0.f, 1.f));
 			Release(i);
 			continue;
+		}
+		// a foe's troop ship: its sides (the hull has no collision of its own; VLTroopShipHealth.cpp)
+		if (A.Team >= 0 && A.Damage > 0.f)
+		{
+			float ST = 2.f;
+			if (AVLTroopShip* Ship = AVLTroopShip::HullOnPath(World, From, To, A.Team, ST); Ship && (!bHit || ST <= Hit.Time))
+			{
+				Ship->TakeHit(A.Damage, A.Team);
+				EndTrail(A, From + (To - From) * FMath::Clamp(ST, 0.f, 1.f));
+				Release(i);
+				continue;
+			}
 		}
 		// a foe's building: its hit box (grown past its walls and eaves, VLRules::BuildingHitPad), not only its mesh's
 		// collision, which props, the mound or a hidden wall can stand in front of

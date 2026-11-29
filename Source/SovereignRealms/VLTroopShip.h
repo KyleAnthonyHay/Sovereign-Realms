@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CollisionQueryParams.h"
+#include "Engine/TimerHandle.h"
 #include "GameFramework/Actor.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "VLTroopShip.generated.h"
@@ -135,6 +136,21 @@ public:
 	/** Takes out of Units those aboard a ship that is not landed: they cannot leave it (an alert for the player's). */
 	static void HoldAboard(TArray<AVLKing*>& Units);
 
+	// ---- its hull's health (VLTroopShipHealth.cpp). A foe's arrow that strikes its sides hurts it; at
+	// 0 it sinks with everyone aboard. The host (or the single-player game) deals the damage; Health replicates.
+	static constexpr float MaxHealth = 800.f;
+	float GetHealth() const { return Health; }
+	float GetHealthFrac() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
+	bool IsSunk() const { return Health <= 0.f; }
+	/** World seconds of its last hit (the health bar shows for a while after it). */
+	double GetLastHitTime() const { return LastHitTime; }
+	/** Takes a hit from ByTeam (none from its own side, none in the joining game). Returns the damage done. */
+	float TakeHit(float Amount, int32 ByTeam);
+	/** The first ship of ByTeam's foe that the segment From-To goes into (its sides, below the bulwark's top), or null; OutT:
+	 *  how far along the segment (0..1). */
+	static AVLTroopShip* HullOnPath(const UWorld* World, const FVector& From, const FVector& To, int32 ByTeam, float& OutT);
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	UPROPERTY(VisibleAnywhere, Category = "Voxel")
 	TObjectPtr<UStaticMeshComponent> Hull;
 
@@ -164,6 +180,19 @@ public:
 	float DockSecondsMax = 1.5f;
 
 private:
+	// its hull's health (VLTroopShipHealth.cpp)
+	UPROPERTY(ReplicatedUsing = OnRep_Health)
+	float Health = MaxHealth;
+	UFUNCTION()
+	void OnRep_Health(float Before);
+	double LastHitTime = -1000.0;
+	bool bSinking = false;
+	float SinkT = 0.f;
+	FVector SinkFrom = FVector::ZeroVector;
+	FTimerHandle SinkTimer;
+	void StartSinking();            // the hull goes down by the stern and is gone (those aboard drown: the host's)
+	void TickSinking();
+
 	struct FPlace
 	{
 		FVector Local;                      // the ship's own space (cm), the deck under the feet

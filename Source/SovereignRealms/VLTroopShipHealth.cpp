@@ -1,0 +1,172 @@
+// The troop ship's hull health: a foe's arrow that strikes its sides (UVLArrows: HullOnPath) hurts it;
+// at 0 it goes down by the stern and is gone, and everyone aboard drowns. The host (or the single-player game) deals
+// the damage; Health replicates (the joining game sinks its copy from OnRep_Health). The bar over it: AVLHUD::DrawShipPanel.
+// The ship itself: VLTroopShip.*.
+#include "VLTroopShip.h"
+
+#include "SovereignRealms.h"
+#include "VLBattle.h"
+#include "VLKing.h"
+#include "VLTroopShipDeck.inl"
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
+
+namespace
+{
+	namespace Deck = VLTroopShipDeck;
+	constexpr float SinkSeconds = 6.f;
+	constexpr float SinkDepth = 900.f;      // cm it goes down before it is gone
+}
+
+void AVLTroopShip::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AVLTroopShip, Health);
+}
+
+float AVLTroopShip::TakeHit(float Amount, int32 ByTeam)
+{
+	UVLBattle* Battle = UVLBattle::Get(this);
+	if (Amount <= 0.f || ByTeam == Team || ByTeam < 0 || bSinking || IsSunk() || (Battle && Battle->IsNetClient()))
+	{
+		return 0.f;         // (the joining game deals no damage: health comes from the host)
+	}
+	const float Done = FMath::Min(Amount, Health);
+	Health -= Done;
+	LastHitTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Battle)
+	{
+		Battle->PlayAt(TEXT("S_BuildingHit"), GetActorLocation() + FVector(0.f, 0.f, Deck::RailZ), 0.45f, 4500.f, 0.1f);
+	}
+	if (IsSunk())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship %s (team %d) sinks"), *GetName(), Team);
+		// those aboard (or on its gangplank) go down with it
+		EndWalks();
+		TArray<AVLKing*> In;
+		GetAboard(In);
+		for (AVLKing* Unit : In)
+		{
+			if (Unit && Unit->IsAlive() && Battle)
+			{
+				Battle->Damage(Unit, 1e6f, nullptr, ByTeam);
+			}
+		}
+		StartSinking();
+	}
+	ForceNetUpdate();
+	return Done;
+}
+
+void AVLTroopShip::OnRep_Health(float Before)
+{
+	if (Health < Before && GetWorld())
+	{
+		LastHitTime = GetWorld()->GetTimeSeconds();
+	}
+	if (IsSunk() && !bSinking)
+	{
+		StartSinking();
+	}
+}
+
+void AVLTroopShip::StartSinking()
+{
+	if (bSinking)
+	{
+		return;
+	}
+	bSinking = true;
+	ClearCourse();
+	Speed = 0.f;
+	bLanded = false;
+	bCanDock = false;
+	bDocking = false;
+	SetActorTickEnabled(false);         // (its own tick would hold it at the waterline)
+	if (Plank)
+	{
+		Plank->SetVisibility(false);
+	}
+	SinkT = 0.f;
+	SinkFrom = GetActorLocation();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(SinkTimer, this, &AVLTroopShip::TickSinking, 1.f / 30.f, true);
+	}
+}
+
+void AVLTroopShip::TickSinking()
+{
+	SinkT += 1.f / 30.f;
+	const float A = FMath::Clamp(SinkT / SinkSeconds, 0.f, 1.f);
+	const float E = A * A;      // slow at first, then it goes
+	SetActorLocation(SinkFrom - FVector(0.f, 0.f, SinkDepth * E));
+	const FRotator R = GetActorRotation();
+	SetActorRotation(FRotator(-18.f * A, R.Yaw, 9.f * A));        // down by the stern, a list to one side
+	if (A >= 1.f)
+	{
+		GetWorldTimerManager().ClearTimer(SinkTimer);
+		SetActorHiddenInGame(true);
+		const UVLBattle* Battle = UVLBattle::Get(this);
+		if (!Battle || !Battle->IsNetClient())
+		{
+			Destroy();      // (the host's: the joining game's copy goes with it when the ship replicates; hidden either way)
+		}
+	}
+}
+
+AVLTroopShip* AVLTroopShip::HullOnPath(const UWorld* World, const FVector& From, const FVector& To, int32 ByTeam, float& OutT)
+{
+	const UVLFleet* Fleet = World ? World->GetSubsystem<UVLFleet>() : nullptr;
+	if (!Fleet || ByTeam < 0)
+	{
+		return nullptr;
+	}
+	AVLTroopShip* Best = nullptr;
+	OutT = 2.f;
+	// its sides up to a little under the bulwark's top: an arrow at a soldier on the deck still reaches him over it
+	const FBox Box(FVector(Deck::SternX, -Deck::HalfBeam, -Deck::Draught), FVector(Deck::StemX, Deck::HalfBeam, Deck::RailZ - 40.f));
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		AVLTroopShip* Ship = S.Get();
+		if (!Ship || Ship->Team == ByTeam || Ship->bSinking || Ship->IsSunk())
+		{
+			continue;
+		}
+		// quick reject: the segment's nearest point to the ship's middle further than the hull's reach
+		if (FMath::PointDistToSegmentSquared(Ship->GetActorLocation(), From, To) > FMath::Square(1600.f))
+		{
+			continue;
+		}
+		const FTransform& Xf = Ship->GetActorTransform();
+		const FVector O = Xf.InverseTransformPosition(From);
+		const FVector D = Xf.InverseTransformVectorNoScale(To - From);
+		float T0 = 0.f, T1 = 1.f;
+		bool bMiss = false;
+		for (int32 Axis = 0; Axis < 3 && !bMiss; ++Axis)
+		{
+			if (FMath::Abs(D[Axis]) < 1e-6f)
+			{
+				bMiss = O[Axis] < Box.Min[Axis] || O[Axis] > Box.Max[Axis];
+				continue;
+			}
+			float A0 = (Box.Min[Axis] - O[Axis]) / D[Axis], A1 = (Box.Max[Axis] - O[Axis]) / D[Axis];
+			if (A0 > A1)
+			{
+				Swap(A0, A1);
+			}
+			T0 = FMath::Max(T0, A0);
+			T1 = FMath::Min(T1, A1);
+			bMiss = T0 > T1;
+		}
+		if (!bMiss && T0 < OutT)
+		{
+			OutT = T0;
+			Best = Ship;
+		}
+	}
+	return Best;
+}

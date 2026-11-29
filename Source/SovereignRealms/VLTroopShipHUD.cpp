@@ -7,6 +7,7 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLCommand.h"
+#include "VLFog.h"
 #include "VLGameMode.h"
 #include "VLHUDStyle.h"
 #include "VLKing.h"
@@ -26,6 +27,38 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		return false;
 	}
 	AVLTroopShip* Sel = Cast<AVLTroopShip>(King->GetSelected());
+	// the hull's health bar over each ship (as a building's: its frame red for the enemy's), while it is damaged or
+	// selected; an enemy's only out of the fog of war. Above the plate of who is aboard.
+	{
+		const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		const float Bd = FMath::Max(1.f, U(1.f));
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+		{
+			const AVLTroopShip* Ship = S.Get();
+			if (!Ship || Ship->IsSunk() || Ship->IsHidden())
+			{
+				continue;
+			}
+			const bool bEnemy = Ship->GetTeam() != UVLBattle::Mine();
+			const float Frac = Ship->GetHealthFrac();
+			const bool bShow = Frac < 1.f || Ship == Sel || (WorldNow - Ship->GetLastHitTime()) < HealthBarLinger;
+			if (!bShow || (bEnemy && UVLFog::HidesActor(Ship)))
+			{
+				continue;
+			}
+			const FVector P = Project(Ship->GetActorLocation() + FVector(0.f, 0.f, VLTroopShipDeck::RailZ + 420.f));
+			if (P.Z <= 0.f)
+			{
+				continue;
+			}
+			const float W = U(110.f), H = U(8.f);
+			const float BX = FMath::RoundToFloat(P.X - W * 0.5f), BY = FMath::RoundToFloat(P.Y - U(26.f) - H);
+			Rect(BX - Bd, BY - Bd, W + 2.f * Bd, H + 2.f * Bd, bEnemy ? FLinearColor(0.30f, 0.03f, 0.02f, 0.92f) : FLinearColor(0.02f, 0.03f, 0.07f, 0.92f));
+			Rect(BX, BY, W, H, FLinearColor(0.10f, 0.10f, 0.11f, 0.9f));
+			Rect(BX, BY, FMath::RoundToFloat(W * Frac), H, Health(Frac));
+			Rect(BX, BY, FMath::RoundToFloat(W * Frac), FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.25f));
+		}
+	}
 	// over each of the player's ships with anyone aboard or coming (and the selected one): how many it carries
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
@@ -152,6 +185,9 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
 	Text(bMine ? TEXT("Troop Ship") : TEXT("Enemy Troop Ship"), TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
 	Text(Sel->DescribeState(), TX + U(52.f), TY + U(25.f), U(14.f), Dim);
+	// its hull
+	Meter(TX + U(180.f), TY + U(30.f), U(120.f), U(8.f), Sel->GetHealthFrac(), Health(Sel->GetHealthFrac()));
+	Text(FString::Printf(TEXT("Hull %d / %d"), FMath::CeilToInt(Sel->GetHealth()), FMath::RoundToInt(AVLTroopShip::MaxHealth)), TX + U(310.f), TY + U(25.f), U(14.f), Parchment, AlignLeft, Bold);
 	if (!bMine)
 	{
 		return true;
