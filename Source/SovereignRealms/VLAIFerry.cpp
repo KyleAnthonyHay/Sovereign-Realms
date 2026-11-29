@@ -45,7 +45,7 @@ namespace
 		}
 	}
 
-	FString Clk(float T)
+	FString FerryClk(float T)
 	{
 		return FString::Printf(TEXT("%d:%02d"), int32(T) / 60, int32(T) % 60);
 	}
@@ -144,7 +144,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 				U->StopOrder();
 			}
 		}
-		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s (%d of the party let go)"), Team, *Clk(Clock), Why, F.Party.Num());
+		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s (%d of the party let go)"), Team, *FerryClk(Clock), Why, F.Party.Num());
 		F.Party.Reset();
 	};
 
@@ -187,7 +187,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 				}
 				if (T != F.Target.Get())
 				{
-					UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: the landing party (%d) goes for %s"), Team, *Clk(Clock), W.Num(), T ? *T->GetName() : TEXT("nothing: it holds the land"));
+					UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: the landing party (%d) goes for %s"), Team, *FerryClk(Clock), W.Num(), T ? *T->GetName() : TEXT("nothing: it holds the land"));
 				}
 				F.Target = T;
 			}
@@ -367,7 +367,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 		F.LandAt = LandAt;
 		F.LastOrder = Clock;
 		SetStage(FVLFerry::EStage::Boarding);
-		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: crossing %d: %d troops (it wanted %d of %d at home) go aboard %s for %s"), Team, *Clk(Clock), F.Trips + 1, F.Party.Num(), Want, Body.Num(),
+		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: crossing %d: %d troops (it wanted %d of %d at home) go aboard %s for %s"), Team, *FerryClk(Clock), F.Trips + 1, F.Party.Num(), Want, Body.Num(),
 			*Ship->GetName(), *Where);
 		break;
 	}
@@ -424,7 +424,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 			if (Ship->SailTo(F.LandAt))
 			{
 				SetStage(FVLFerry::EStage::Crossing);
-				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s casts off with %d aboard"), Team, *Clk(Clock), *Ship->GetName(), Ship->NumAboard());
+				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s casts off with %d aboard"), Team, *FerryClk(Clock), *Ship->GetName(), Ship->NumAboard());
 			}
 			else
 			{
@@ -453,7 +453,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 		{
 			const int32 Landed = Ship->Unload();
 			SetStage(FVLFerry::EStage::Landing);
-			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s lands %d at %s"), Team, *Clk(Clock), *Ship->GetName(), Landed, *Ship->GetLandPoint().ToCompactString());
+			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s lands %d at %s"), Team, *FerryClk(Clock), *Ship->GetName(), Landed, *Ship->GetLandPoint().ToCompactString());
 			break;
 		}
 		// it lies off the shore: into the berth in reach, else the course again; after three tries, home with them
@@ -466,7 +466,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 			}
 			if (++F.Tries > 3 || !Ship->SailTo(F.LandAt))
 			{
-				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: no berth at %s: %s brings its %d home"), Team, *Clk(Clock), *F.LandAt.ToCompactString(), *Ship->GetName(), Ship->NumAboard());
+				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: no berth at %s: %s brings its %d home"), Team, *FerryClk(Clock), *F.LandAt.ToCompactString(), *Ship->GetName(), Ship->NumAboard());
 				SetStage(FVLFerry::EStage::Returning);
 				SailHome();
 			}
@@ -514,7 +514,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 			++F.Trips;
 			SetStage(FVLFerry::EStage::Idle);
 			F.NextTrip = Clock + Prof.Regroup;
-			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s is home (crossing %d done; %d of its troops over the sea)"), Team, *Clk(Clock), *Ship->GetName(), F.Trips, F.Ashore.Num());
+			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s is home (crossing %d done; %d of its troops over the sea)"), Team, *FerryClk(Clock), *Ship->GetName(), F.Trips, F.Ashore.Num());
 			break;
 		}
 		if (Clock - F.LastTry > 8.f)
