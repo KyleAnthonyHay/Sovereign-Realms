@@ -1106,11 +1106,18 @@ and the fall, the sea, the barrier and its lid), `assets/stone_bridge.py` (`SM_S
   each and looks for a route between the castles: none). The middle has the level ground to build on, the two neutral
   mines side by side in a knoll of rock with a purple banner each, the old ruins south of them and in a glade to the
   north.
-- **Each side** starts with its castle, a watch tower on the road to its bridge and its home mine in a crag (the battle
-  maps' rule: no farm, no barracks), and has a walled harbour: a quay under a stone wall with two towers, a stair down
-  to it, a warehouse and a crane, the pier and the side's troop ship. A second mine lies further off on its own bank
-  under the mountains (neutral: a Builder claims it), with a meadow on the road to it. The cottages and the fenced
-  fields in the towns are scenery (the cottages carry no tags).
+- **Each side** starts with its castle, a watch tower on the road to its bridge, its home mine in a crag and **two
+  farms** (the only battle map that gives farms: the others' rule is no farm, no barracks), and has a walled harbour:
+  a quay under a stone wall with two towers, a stair down to it, a warehouse and a crane, the pier and the side's
+  troop ship. A second mine lies further off on its own bank under the mountains (neutral: a Builder claims it), with
+  a meadow on the road to it. **The farms are real** (the owner, 2026-11-29: the towns had six cottages nobody owned
+  and six fenced fields that only looked like farms; "remove those, or have the player start with farms"): a
+  `SM_Farmstead_A` and a `SM_Farmstead_B` a side, tagged `Selectable`, `Name:Farm`, `Team:<t>` by the level's builder,
+  so they pay food, house troops and can be raised a level from the first second, and as the map's own they do not
+  count in the farm limit. They stand either side of each town, a dirt track from each gate to the road (castle door
+  to the gates: 39.7 and 30.3 m for the player, 42.3 and 55.0 m for the enemy). The cottages and the fields are gone;
+  nothing in the towns only looks like a building. (A map's own farm that falls leaves its wheat standing: the wheat
+  is the level's, placed from the farmstead's sidecar.)
 - **Everything else is wood or rock**, behind the hidden walls and the lid as on Realm v3: 58,700 m² of the land's
   207,000 m² can be walked on; 3,818 trees in 9.3 hectares of wood (thick stands and lighter wood), 3.8 hectares of
   mountains up to 68 m with snow on their tops.
