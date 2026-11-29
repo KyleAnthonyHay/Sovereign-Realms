@@ -206,10 +206,19 @@ public:
 	 * rest of its items; the same target once only). So "attack the watch tower", then "attack the farm": they go for
 	 * the farm, and once it is razed they pop back to the tower (an item whose target has fallen meanwhile is passed
 	 * over). The same for the overview's clicks and the hero view's command mode (both come through OrderChain), and in
-	 * a multiplayer match on the host (the order is sent there). A plain move given at once clears the stack (it is
-	 * "go there instead"); Shift + a move or an attack goes on the end of it, as before. At most MaxOrderStack items.
+	 * a multiplayer match on the host (the order is sent there). A PLAIN MOVE given at once is pushed the same way
+	 * (the owner's call, 2026-11-29: it no longer clears the stack): attacking the watch tower, sent somewhere, they
+	 * go there and then pop back to the tower. The walk on top stays interruptible (they fight back on the way and
+	 * walk on); an attack stays uninterruptible. A move given while the top is itself a walk takes that walk's place
+	 * (a second click redirects it; what is under it stays). Shift + a move or an attack goes on the end of it, as
+	 * before. What clears the stack: Stop, Hold, a patrol, guard, follow, attack-move, garrison or any other order that
+	 * is not a plain move or an attack; a plain move to units not all on one chain (nothing to push onto). At most
+	 * MaxOrderStack items.
 	 */
 	static constexpr int32 MaxOrderStack = 8;
+	/** Does a plain move given at once to these units go on their order stack (OrderChain) rather than OrderMove: they
+	 *  are all on one chain. On a multiplayer client always (the host keeps the chains and decides). */
+	bool StacksMove(const TArray<AVLKing*>& Units) const;
 	/** Is it on a chain (its first order under way, or waiting for what it is doing)? */
 	bool HasChain(const AVLKing* Unit) const;
 	/** Every chain (the HUD's numbered markers): its living members, its items in order (the first under way if

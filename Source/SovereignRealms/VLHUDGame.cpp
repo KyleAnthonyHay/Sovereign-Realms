@@ -1348,14 +1348,29 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		const FVLBuildingState* St = Battle->FindBuilding(Sel);
 		if (Units.Num() > 0)
 		{
+			// (off the map's ground, the sea round it: to the nearest ground of the map, as a right click in the world)
+			FVector To = At;
+			if (Grid)
+			{
+				const FVector From = Units[0]->GetFeet();
+				To = Grid->SnapToLand(At, &From);
+			}
 			// (Shift: Builders put the walk on the end of their queues, as with a Shift + right click in the world)
-			if (UVLConstruction* Construction = UVLConstruction::Get(this); ShiftDown(PCtrl) && Construction && Construction->QueueMove(Units, At, false))
+			if (UVLConstruction* Construction = UVLConstruction::Get(this); ShiftDown(PCtrl) && Construction && Construction->QueueMove(Units, To, false))
 			{
 				Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
 			}
-			Command->OrderMove(Units, At, false, Command->SelectionFormation(), ShiftDown(PCtrl));
+			if (!ShiftDown(PCtrl) && Command->StacksMove(Units))
+			{
+				// (on a chain: pushed on their order stack, as a right click in the world: UVLCommand::MaxOrderStack)
+				Command->OrderChain(Units, nullptr, To, false, Command->SelectionFormation(), false);
+			}
+			else
+			{
+				Command->OrderMove(Units, To, false, Command->SelectionFormation(), ShiftDown(PCtrl));
+			}
 			AVLGameMode::PlayOrderSound(this);
-			UE_LOG(LogSovereignRealms, Log, TEXT("minimap: %d unit(s) sent to %.0f %.0f"), Units.Num(), At.X, At.Y);
+			UE_LOG(LogSovereignRealms, Log, TEXT("minimap: %d unit(s) sent to %.0f %.0f"), Units.Num(), To.X, To.Y);
 		}
 		else if (AVLTroopShip::OrderFromMap(this, At, ShiftDown(PCtrl)))
 		{

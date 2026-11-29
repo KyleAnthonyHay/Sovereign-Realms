@@ -2823,6 +2823,11 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 		// (only those who can fight it: the others are left as they are)
 		Units.RemoveAll([Battle, Target](const AVLKing* U) { return !CanAttack(U) || (Battle && !Battle->IsHostile(Target, U->Team)); });
 	}
+	if (Units.Num() == 0 && !Item.bAttack && !bQueue && !Ground.IsZero())
+	{
+		OrderMove(InUnits, Ground, bRun, Shape);    // (a plain move at once, nobody on a chain: as it always was)
+		return true;
+	}
 	if (Units.Num() == 0 || (!Item.bAttack && Ground.IsZero()))
 	{
 		return false;
@@ -2877,25 +2882,29 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 		return true;
 	}
 	// at once: whatever they were doing ends (the order's own call ends their standing orders and chains)
-	// THE ORDER STACK (MaxOrderStack): an attack pushed onto the chain they are all on keeps what it still had to do
-	// under the new target. (Read before the attack is given: that ends their old chain.)
+	// THE ORDER STACK (MaxOrderStack): an attack or a plain move pushed onto the chain they are all on keeps what it
+	// still had to do under the new order. (Read before the order is given: that ends their old chain.) A move given
+	// while the top of the stack is itself a walk under way takes that walk's place ("go there instead"; what is under
+	// it stays).
 	TArray<FChainItem> Under;
-	if (Item.bAttack)
 	{
 		const int32 Ci = Chains.IndexOfByPredicate([&Units](const FChain& C) { return C.Members.Contains(Units[0]); });
 		if (Ci != INDEX_NONE && !Units.ContainsByPredicate([this, Ci](const AVLKing* U) { return !Chains[Ci].Members.Contains(U); }))
 		{
-			for (const FChainItem& Old : Chains[Ci].Items)
+			const FChain& OldChain = Chains[Ci];
+			for (int32 k = 0; k < OldChain.Items.Num(); ++k)
 			{
+				const FChainItem& Old = OldChain.Items[k];
 				const bool bGone = Old.bAttack && (!Old.Target.IsValid() || Old.Target.Get() == Target || (Battle && !Battle->IsAlive(Old.Target.Get())));
-				if (!bGone && Under.Num() < MaxOrderStack - 1)
+				const bool bReplaced = !Item.bAttack && !Old.bAttack && k == 0 && OldChain.bStarted;
+				if (!bGone && !bReplaced && Under.Num() < MaxOrderStack - 1)
 				{
 					Under.Add(Old);
 				}
 			}
 			if (!Rejoin)
 			{
-				Rejoin = Chains[Ci].Rejoin.Get();     // (the hero's followers still fall in behind him at the end)
+				Rejoin = OldChain.Rejoin.Get();     // (the hero's followers still fall in behind him at the end)
 			}
 		}
 	}
@@ -2908,11 +2917,11 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 	}
 	else
 	{
-		OrderMove(Units, Ground, bRun, Shape);
+		OrderMove(Under.Num() > 0 ? Units : InUnits, Ground, bRun, Shape);
 	}
-	if (!Item.bAttack)
+	if (!Item.bAttack && Under.Num() == 0)
 	{
-		return true;                        // (a plain walk needs no chain: a Shift walk after it is their pathway)
+		return true;                        // (a plain walk with nothing under it needs no chain: a Shift walk after it is their pathway)
 	}
 	FChain& C = Chains.AddDefaulted_GetRef();
 	C.Id = NextChainId++;
@@ -2928,7 +2937,8 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 	C.Settle = 0.6f;
 	if (Under.Num() > 0)
 	{
-		UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s) attack %s, pushed on the order stack (%d under it, next: %s %s)"), C.Id, Units.Num(), *GetNameSafe(Target), Under.Num(),
+		UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s) %s %s, pushed on the order stack (%d under it, next: %s %s)"), C.Id, Units.Num(),
+			Item.bAttack ? TEXT("attack") : TEXT("walk to"), Item.bAttack ? *GetNameSafe(Target) : *Ground.ToCompactString(), Under.Num(),
 			Under[0].bAttack ? TEXT("attack") : TEXT("walk to"), Under[0].bAttack ? *GetNameSafe(Under[0].Target.Get()) : *Under[0].Ground.ToCompactString());
 	}
 	return true;
@@ -2987,6 +2997,20 @@ bool UVLCommand::IsInOrderedFight(const AVLKing* Unit)
 bool UVLCommand::HasChain(const AVLKing* Unit) const
 {
 	return Unit && Chains.ContainsByPredicate([Unit](const FChain& C) { return C.Members.Contains(Unit); });
+}
+
+bool UVLCommand::StacksMove(const TArray<AVLKing*>& Units) const
+{
+	if (Units.Num() == 0)
+	{
+		return false;
+	}
+	if (VLNet::IsClient(this))
+	{
+		return true;            // (the chains are the host's: OrderChain sends the move there and it decides)
+	}
+	const FChain* C = Chains.FindByPredicate([&Units](const FChain& Ch) { return Ch.Members.Contains(Units[0]); });
+	return C && !Units.ContainsByPredicate([C](const AVLKing* U) { return !C->Members.Contains(U); });
 }
 
 void UVLCommand::GetChains(TArray<FChainView>& Out) const

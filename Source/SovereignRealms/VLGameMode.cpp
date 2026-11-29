@@ -412,10 +412,11 @@ namespace
 		return nullptr;
 	}
 
-	FAutoConsoleCommandWithWorldAndArgs CmdOrder(TEXT("vl.Order"), TEXT("vl.Order <who> X Y [Z] [run]: an order as a right click gives it. who: selection | all | troops | king | archers | swordsmen | a name (Swordsman_2)"),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	FAutoConsoleCommandWithWorldAndArgs CmdOrder(TEXT("vl.Order"), TEXT("vl.Order <who> X Y [Z] [run] [click]: an order as a right click gives it (click: through the king's own right click, AVLKing::OrderOn: the order stack, the snap to the map's ground). who: selection | all | troops | king | archers | swordsmen | a name (Swordsman_2)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](TArray<FString> Args, UWorld* World)
 		{
 			UVLCommand* Command = UVLCommand::Get(World);
+			const bool bClick = Args.RemoveAll([](const FString& A) { return A.Equals(TEXT("click"), ESearchCase::IgnoreCase); }) > 0;
 			if (!Command || Args.Num() < 3)
 			{
 				return;
@@ -439,7 +440,18 @@ namespace
 					Ground = Hit.ImpactPoint;
 				}
 			}
-			UE_LOG(LogSovereignRealms, Log, TEXT("order: %d unit(s) to %s in %s"), Units.Num(), *Ground.ToCompactString(), UVLCommand::FormationName(Command->SelectionFormation()));
+			UE_LOG(LogSovereignRealms, Log, TEXT("order: %d unit(s) to %s in %s%s"), Units.Num(), *Ground.ToCompactString(), UVLCommand::FormationName(Command->SelectionFormation()), bClick ? TEXT(" (as a right click)") : TEXT(""));
+			if (bClick)
+			{
+				for (TActorIterator<AVLKing> It(World); It; ++It)
+				{
+					if (Cast<APlayerController>(It->GetController()))
+					{
+						It->OrderOn(Units, nullptr, Ground, bRun, false);
+						return;
+					}
+				}
+			}
 			Command->OrderMove(Units, Ground, bRun, Units.Num() > 1 ? Command->SelectionFormation() : EVLFormation::Line);
 		}));
 
