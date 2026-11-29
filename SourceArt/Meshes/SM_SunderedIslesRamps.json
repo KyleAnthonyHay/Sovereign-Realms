@@ -1,0 +1,18 @@
+{
+ "name": "SM_SunderedIslesRamps",
+ "faces": 177122,
+ "collision": "complex",
+ "bounds": [
+  [
+   -239.75,
+   -162.5,
+   -8.03
+  ],
+  [
+   239.75,
+   10.0,
+   14.03
+  ]
+ ],
+ "lights": []
+}

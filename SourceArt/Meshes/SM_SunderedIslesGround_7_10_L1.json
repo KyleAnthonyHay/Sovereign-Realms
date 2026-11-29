@@ -1,0 +1,18 @@
+{
+ "name": "SM_SunderedIslesGround_7_10_L1",
+ "faces": 3356,
+ "collision": "none",
+ "bounds": [
+  [
+   -64.0,
+   32.0,
+   -10.0
+  ],
+  [
+   -32.0,
+   61.25,
+   -3.5
+  ]
+ ],
+ "lights": []
+}

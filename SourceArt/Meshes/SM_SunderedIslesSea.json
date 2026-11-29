@@ -1,0 +1,18 @@
+{
+ "name": "SM_SunderedIslesSea",
+ "faces": 2878,
+ "collision": "complex",
+ "bounds": [
+  [
+   -1400.0,
+   -1400.0,
+   -6.0
+  ],
+  [
+   1400.0,
+   1400.0,
+   -6.0
+  ]
+ ],
+ "lights": []
+}
