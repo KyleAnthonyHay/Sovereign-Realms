@@ -1638,6 +1638,13 @@ void UVLCommand::OrderGarrison(const TArray<AVLKing*>& InUnits, AActor* Tower, b
 	{
 		return;
 	}
+	// (the owner's rule, 2026-11-29: a watch tower is manned only by its own archers, one more with each level
+	// (UVLBattle::TickTowerGuards); trained troops are no longer sent up, by the player, the joining player or the AI)
+	if (!bAllowTroopsUpTowers)
+	{
+		UE_LOG(LogSovereignRealms, Verbose, TEXT("garrison: refused (a tower takes only its own archers)"));
+		return;
+	}
 	if (VLNet::SendOrder(this, EVLNetOrder::Garrison, InUnits, Tower, FVector::ZeroVector, bRun))
 	{
 		AddMarker(DoorPoint(Tower));

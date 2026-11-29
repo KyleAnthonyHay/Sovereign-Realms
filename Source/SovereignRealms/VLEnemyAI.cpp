@@ -1753,7 +1753,8 @@ void FVLCommander::ManageTowers(UVLBattle* B, TArray<AVLKing*>& Pool)
 {
 	// archers on its watch towers' lookouts (Normal, Hard): they shoot from there at twice an archer's reach. Hurt
 	// archers first; never the last few, and none from a body that is out
-	if (Prof.TowerArchers <= 0 || Clock < NextGarrison)
+	// (off with UVLCommand::bAllowTroopsUpTowers: a tower is manned by its own archers only, as the player's are)
+	if (!UVLCommand::bAllowTroopsUpTowers || Prof.TowerArchers <= 0 || Clock < NextGarrison)
 	{
 		return;
 	}

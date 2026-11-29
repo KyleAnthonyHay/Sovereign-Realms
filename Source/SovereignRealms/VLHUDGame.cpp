@@ -1762,14 +1762,13 @@ void AVLHUD::DrawLookoutButton(const FBox2D& R, AActor* Tower)
 	Text(TEXT("Lookout"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
 	Icon(EVLIcon::Bow, TX, R.Min.Y + U(53.f) + Lift, U(17.f));
 	Text(FString::Printf(TEXT("%d / %d"), In, Cap), TX + U(21.f), R.Min.Y + U(52.f) + Lift, U(16.f), bEnabled ? GoldBright : Dim, AlignLeft, Bold);
-	Text(bEnabled ? TEXT("Click: send them out") : TEXT("RMB it with archers"), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), Dim);
+	Text(bEnabled ? TEXT("Click: send them out") : TEXT("Upgrades add archers"), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), Dim);
 	if (B.bHover)
 	{
 		SetTooltip(R, FString::Printf(TEXT("Lookout   ·   %d of %d posts manned (%d of the tower's own)"), In, Cap, Guards), {
-			TEXT("The tower's own archers (2, +1 a level) stay up there: free, and replaced when they fall."),
-			TEXT("Archers sent up shoot from it, to 55 m, and see as far."),
-			TEXT("Select archers and right-click the tower to man it."),
-			TEXT("Click: the archers sent up come down and form up by the door.") });
+			TEXT("The tower's own archers (one per level, 3 at most) stay up there: free, and replaced when they fall."),
+			TEXT("Upgrade the tower (U) for one more archer up there."),
+			TEXT("Trained archers cannot be sent up.") });
 	}
 	if (B.bClicked)
 	{

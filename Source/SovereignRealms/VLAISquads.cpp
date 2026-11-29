@@ -1866,7 +1866,7 @@ void FVLCommander::PullBack(UVLBattle* B, FVLSquad& S, const TArray<AVLKing*>& W
 		Command->StopAttack(U);
 		// an archer up a tower with room (it shoots from there at twice the reach), else to guard the castle
 		AActor* Tower = nullptr;
-		if (U->IsRanged())
+		if (UVLCommand::bAllowTroopsUpTowers && U->IsRanged())
 		{
 			for (const FVLBuildingState& Bs : B->GetBuildings())
 			{

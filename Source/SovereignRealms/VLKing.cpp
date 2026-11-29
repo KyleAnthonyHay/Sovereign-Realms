@@ -1614,7 +1614,7 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& Ground
 		// a foe (a unit, a building): attack it; Shift: after what they are doing, on the end of their chain
 		Command->OrderChain(Units, Hit, Ground, bRun, Command->SelectionFormation(), bQueue, Rejoin);
 	}
-	else if (Hit && UVLCommand::IsTower(Hit) && (!Battle || Battle->TeamOf(Hit) == Team || Battle->TeamOf(Hit) == UVLBattle::Neutral)
+	else if (UVLCommand::bAllowTroopsUpTowers && Hit && UVLCommand::IsTower(Hit) && (!Battle || Battle->TeamOf(Hit) == Team || Battle->TeamOf(Hit) == UVLBattle::Neutral)
 		&& Units.ContainsByPredicate([](const AVLKing* U) { return U->IsRanged(); }))
 	{
 		Command->OrderGarrison(Units, Hit, bRun);       // onto the watch tower

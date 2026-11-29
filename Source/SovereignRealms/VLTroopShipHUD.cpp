@@ -182,11 +182,13 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	}
 	const int32 Troops = Swords + Bows + Others;
 	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
-	Text(bMine ? TEXT("Troop Ship") : TEXT("Enemy Troop Ship"), TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
+	const FString Title = bMine ? TEXT("Troop Ship") : TEXT("Enemy Troop Ship");
+	Text(Title, TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
 	Text(Sel->DescribeState(), TX + U(52.f), TY + U(25.f), U(14.f), Dim);
-	// its hull
-	Meter(TX + U(180.f), TY + U(30.f), U(120.f), U(8.f), Sel->GetHealthFrac(), Health(Sel->GetHealthFrac()));
-	Text(FString::Printf(TEXT("Hull %d / %d"), FMath::CeilToInt(Sel->GetHealth()), FMath::RoundToInt(AVLTroopShip::MaxHealth)), TX + U(310.f), TY + U(25.f), U(14.f), Parchment, AlignLeft, Bold);
+	// its hull: on the title's row, after the name, so it never covers the state line under it
+	const float HullX = TX + U(52.f) + TextSize(Title, U(22.f), Bold).X + U(22.f);
+	Meter(HullX, TY + U(8.f), U(120.f), U(8.f), Sel->GetHealthFrac(), Health(Sel->GetHealthFrac()));
+	Text(FString::Printf(TEXT("Hull %d / %d"), FMath::CeilToInt(Sel->GetHealth()), FMath::RoundToInt(AVLTroopShip::MaxHealth)), HullX + U(130.f), TY + U(3.f), U(14.f), Parchment, AlignLeft, Bold);
 	if (!bMine)
 	{
 		return true;

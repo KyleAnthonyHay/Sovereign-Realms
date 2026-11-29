@@ -39,7 +39,7 @@ enum class EVLArm : uint8
  *
  *   click / shift-click / drag a box      select / add or take out / all in the box
  *   right click on the ground             the selection goes there, forming up in its formation
- *   right click on the watch tower        the archers of the selection man its lookout (others wait at its door)
+ *   right click on the watch tower        (off since 2026-11-29, bAllowTroopsUpTowers: a tower has only its own archers)
  *   click on a training dummy             the fighters of the selection attack it (Shift: at a run)
  *   Ctrl|Cmd|Alt + 1..6, 1..6, Shift + 1..6    make / select / add to platoon N
  *   F                                     the next formation (of the selected platoon, or of loose selections)
@@ -364,7 +364,10 @@ public:
 	// ---- the watch tower
 	/** Does this building have a lookout archers can man (tag Lookout:..., from SM_WatchTower.json)? */
 	static bool IsTower(const AActor* Building);
-	/** The archers among Units walk to the tower's door and appear on its lookout; the others go and stand by the door. */
+	/** The archers among Units walk to the tower's door and appear on its lookout; the others go and stand by the door.
+	 *  Off while bAllowTroopsUpTowers is false (the rule since 2026-11-29: a tower is manned only by its own archers,
+	 *  one more per level; UVLBattle::TickTowerGuards): then it does nothing. */
+	static constexpr bool bAllowTroopsUpTowers = false;
 	void OrderGarrison(const TArray<AVLKing*>& Units, AActor* Tower, bool bRun);
 	/** Everyone on the lookout comes down and forms up in front of the door (the tower's own archers stay up). */
 	void EmptyTower(AActor* Tower);

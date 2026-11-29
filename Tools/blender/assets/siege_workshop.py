@@ -4,8 +4,8 @@
                      plank gallery with a rail above, a stair up to it at the right end), a crane beam run out from
                      the left gable with a block of stone hanging from it over a stone bin, a big catapult banner on
                      that gable, lanterns on the posts; in front and to the left a dirt yard inside a timber rail fence
-                     with stone lantern pillars, a gate with two banner posts, and a catapult standing in the yard
-                     (the unit's own model, Tools/blender/assets/catapult.py, its arm level).
+                     with stone lantern pillars and a gate with two banner posts. (No catapult stands in the yard any more:
+                     the owner, 2026-11-29, found it read as one already built.)
 
 Pivot: the centre of the whole footprint (17.5 x 14.5 m), ground z = 0. The hall is at the back right (+X, +Y); its
 open side and the gate face -Y (the front). Everything is one mesh; the banners are cloth (they sway, the enemy's
@@ -22,7 +22,6 @@ import voxlib as V
 import voxkit as K
 from voxlib import Vox
 import archery_hall as AH
-import catapult as CAT
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 NO_RENDER = "--no-render" in ARGS
@@ -460,8 +459,6 @@ def build():
     parts.append(stone_block().at(hook[0], hook[1], hook[2]))
     parts.append(stone_bin().at(hook[0], hook[1], 0.125))
     parts.append(easel().at((88 - OX) * VX, (84 - OY) * VX, 0.25))
-    # the catapult in the yard: the unit's own grids, side on to the gate, its arm level
-    parts += CAT.display_grids(-4.6, -1.9, 0.125, rot=1)
     # banners: the big one on the left gable (turned to face -X), two on the gate's posts, one on the front eave
     parts.append(banner(26, 34, notch=6, scale=2, name="big").at((POSTS[0][0] - 5 - OX) * VX - 0.07, (MID - 11 - OY) * VX, (EAVE + 3) * VX, rot=3))
     for (bx, bz) in ((GAP[0] - 12, bl), (GAP[1] + 12, br)):
