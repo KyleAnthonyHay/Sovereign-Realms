@@ -41,8 +41,12 @@ class APostProcessVolume;
  * RENDERING: a post-process material (/Game/Voxel/Fog/M_FogOfWar, made by Tools/ue/build_fog_material.py) on an
  * unbound post-process volume of the fog's own. It marches the view ray through a layer whose top is Layer
  * (vl.Fog.Layer, 23 m: just over a watch tower's 20.6 m tip) over the terrain smoothed (a height texture), its
- * density from the fog texture (R visible, G explored), with drifting wisps on its top: only the
- * mountains' peaks stand out of it. The fog texture's alpha is the minimap's veil.
+ * density from the fog texture (R visible, G explored), with drifting wisps on its top (+-3.5 m) and the density
+ * ramping in over its top 3 m (vl.Fog.TopFeather), its steps composited front to back (opaque fog has the colour of
+ * its top whatever stands in it: no lighter ghost of a roof). Unexplored, it is dense enough (vl.Fog.Density 0.3 / cm) that a
+ * roof a metre or two under its top is hidden even from the overview's steep look: the castle (12 m) always, a watch
+ * tower's body always and its spire tip except in the wisps' deepest troughs; only the mountains' peaks stand out of
+ * it. The fog texture's alpha is the minimap's veil.
  *
  * Off on the Test World (vl.Fog.TestWorld 1 for it there), on sandboxes and the title screen. The enemy commander
  * keeps its own perception (VLEnemyAI: sightings within 26 m), untouched.
