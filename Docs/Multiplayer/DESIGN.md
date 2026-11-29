@@ -34,6 +34,8 @@ is this?" or "am I the copy?".
 | Gold, food, the counts, the match's state and clock | plain replicated structs on the game state | `AVLGameState::Kingdoms`, `Match` |
 | Alerts, 2D sounds, the battle's 3D sounds, "+14" payout numbers | Client RPCs to the player they concern | `UVLBattle::PushAlertTo`, `Play2DTo`, `PlayAt`; `ClientAlert`, `ClientSound`, `ClientPopup` |
 | Rocks cleared by Builders | a reliable Client RPC naming the level's rock | `ClientRockCleared` |
+| Troop ships | the ship actor replicates (always relevant, 20 Hz): its pose (eased toward in the joining game, carried on by its velocity), its state (landed, docking, under sail, patrol, a berth in reach, the gangplank's foot, its course) and its seats (who is aboard or coming); the units aboard ride its hull by the engine's attachment replication | `AVLTroopShip::NetPush`, `NetTickCopy`, `OnRep_NetState`, `OnRep_NetSeats` |
+| The music | the song the host plays and the server time it began; the joining game plays that song from where the host's is now | `AVLGameState::MusicSong`, `MusicStartedAt`; `AVLGameMode::StartSong`, `TickNetMusic` |
 
 Not replicated, on purpose: the farms' hands (scenery; each game has its own), the selection, the cameras, platoons
 (see *Limits*), the fog of war (each game works out its own player's from the units it has).
@@ -80,6 +82,20 @@ prediction moves him at once and the host confirms. Around that:
 - which view he is played in is told to the host (`ServerSetHero`): in the overview he takes orders and fights by
   himself, as the host's own King does.
 
+**Any unit, not only the King.** `AVLKing::TakeControlOf` in the joining game (Enter, a double click, command mode's
+double click, `vl.Control`) hands its camera to the new unit and asks the host (`ServerTakeControl`); the host moves
+the possession exactly as in single player, and the unit's `PawnClientRestart` takes the controls when it arrives. A
+played troop that falls goes back to the King on the host, and the joining game follows the possession. The played
+archer (Jonathan, the Spy) reads its buttons and its crosshair's aim in the joining game and sends them
+(`ServerBowInput`: unreliable, ten times a second while drawing, with a running count of left clicks); the host's
+`UVLArcherCombat::TickHands` draws, locks and looses from them, and the joining game shows the shot as the host has
+it (`NetMirror`), facing its own aim. A played swordsman or Builder swings through `ServerSwing` as the King does.
+
+**The joining player's platoons** are its own game's (`UVLCommand` there). Its platoon 1 is formed there at the start
+(King David and the starting army, `UVLBattle::NetFormKingsGuard`), so command mode's king's guard and Follow me work.
+The platoon of the unit it plays, when that unit leads it, is told to the host (`ServerGuard`), and the host keeps it
+with its played leader as it keeps its own (`UVLCommand::TickPlatoonLeads`).
+
 ## The joining game's world
 
 - `UVLBattle` there does not tick the rules (`TickNetClient`): its building list and kingdoms are filled by
@@ -109,7 +125,9 @@ joining game shows on its title screen. The version is `<ProjectVersion>-mp<VLNe
 - **A player leaving ends the match**: if the joiner leaves or drops, the host wins; if the host leaves, the joiner
   returns to the title with the reason.
 - **No pause** (the menu opens over the running match), **no saves**, no restart from inside a match.
-- **No troop ships** yet (a ship and its passengers are not replicated).
+- **Troop ships**: each side has the ships the map gives it, as in single player. The host runs them; what the
+  joining player asks of its own (board, unload, sail, patrol, dock) goes to the host (`ServerShip`). The joining
+  player's own played unit aboard is held on its place of the deck in its own game (its predicted movement is off).
 - **Jonathan**: each player may buy theirs at castle level 3.
 - Both sides' troops carry plain names (no "Enemy" prefix); each player's own units are the ones outlined through
   walls on their own screen.
@@ -120,13 +138,12 @@ joining game shows on its title screen. The version is `<ProjectVersion>-mp<VLNe
 
 See *Known limits of stage one* in `TESTING.md`. In code terms the larger ones are:
 
-- **Platoons live in `UVLCommand` once**, for the host's player. The joining game keeps its own as local selection
-  groups. Making them per side (and replicating membership) is the fix.
-- **`TakeControlOf` is refused for the joining player**: possessing another unit needs the possession moved on the
-  host, and the played archer's bow (`UVLArcherCombat::TickHands`) made to shoot through the host.
+- **Platoons live in `UVLCommand` once per game**: the joining game's are its own (see *The hero*); only the platoon
+  that keeps with the played leader is told to the host. "Recruits join this platoon" is still the host's only.
 - **Order display for the joining player** (routes, chains, guard posts, a Builder's task) lives in host-only
   structures; a compact replicated summary per unit would bring it back.
-- **Troop ships** need `AVLTroopShip` replicated and boarding expressed as replicated state.
+- **Troop ships in the joining game**: the units on its gangplank move in the host's 10 Hz steps (the walk is not
+  simulated there).
 - **Relevancy by fog**, then **EOS** for internet play (`TESTING.md`, *Next steps*).
 
 ## Testing hooks

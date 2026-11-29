@@ -24,7 +24,8 @@ Both games must be the same build, or the host refuses the other one (the messag
    ```
 
 3. On each machine start the game and open **MULTIPLAYER** on the title screen. The small line at the bottom of that
-   panel reads `This game: version 1.0.0.0-mp1`. It must be the same text on both.
+   panel reads `This game: version 1.0.0.0-mp2` (mp2 since 2026-11-29: any unit for the joiner, ships, music). It
+   must be the same text on both.
 
 Use the **Development** build on both machines for the first test (it writes a log and has the `~` console). Shipping
 with Shipping should work the same; Shipping on one and Development on the other is untested.
@@ -115,16 +116,14 @@ the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 ## Known limits of stage one
 
 - **Internet play is by code** (HOST ONLINE / JOIN with the code: `ONLINE.md`). No invites, no list of matches.
-- **The joining player plays King David only.** They command every unit they own, but cannot take control of another
-  unit (Enter / double click) or of Jonathan. The host can, as in single player.
-- **The joining player's platoons are selection groups only.** Ctrl + 1-6 and 1-6 work; the platoon's leader, "follow
-  me", platoons keeping together and "recruits join this platoon" are the host's only for now. In the hero view's
-  command mode the joiner has no king's guard: select troops first.
+- **The joining player's platoons** are its own game's: platoon 1 (the King and the starting army) is the king's guard
+  of command mode, Follow me works, and the platoon of the unit it plays keeps with it. "Recruits join this platoon"
+  is the host's only for now.
 - **The joining player's screen shows less about its own orders**: no route lines or numbered order plates, no guard
   shields, a Builder's row always reads Idle, a watch tower's panel does not list who is on it. The orders themselves
   work.
-- **No troop ships** in a multiplayer match (neither player has one). No pause. No saving or loading. A player who
-  drops out cannot come back into the same match.
+- No pause. No saving or loading. A player who drops out cannot come back into the same match.
+- **The music** follows the host's: if the host has the music off, the joining game plays its own.
 - The joining player's troops step aside for its hero a moment later than in single player (the host moves them).
 - Training dummies of a barracks built during the match cannot be attacked by the joining player.
 - **Fog of war is per player but not enforced**: both games are sent every unit, and each hides what its player cannot
@@ -139,5 +138,5 @@ the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 3. **Internet play through Epic Online Services**: built (2026-11-28), see `ONLINE.md`. The product is set up in
    Epic's developer portal (SelahStudios > Sovereign Realms); each machine that builds the game needs the keys file
    `Source/SovereignRealms/VLOnlineKeys.h` (not in git).
-4. The limits above, in the order they annoy most (probably: the joiner playing any unit, platoons for the joiner,
-   troop ships).
+4. The limits above, in the order they annoy most. (Done 2026-11-29: the joiner plays any unit, its platoons and
+   king's guard, troop ships for both sides, the music shared.)
