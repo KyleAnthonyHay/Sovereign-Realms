@@ -16,10 +16,9 @@
 
 #include "GameFramework/PlayerController.h"
 
-using namespace VLStyle;
-
 bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 {
+	using namespace VLStyle;        // (here, not file-wide: in a unity build it would reach the next file's engine headers)
 	const UVLFleet* Fleet = UVLFleet::Get(this);
 	UVLCommand* Command = UVLCommand::Get(this);
 	if (!Fleet || !Command || !King || !PCtrl || Fleet->GetShips().Num() == 0)
