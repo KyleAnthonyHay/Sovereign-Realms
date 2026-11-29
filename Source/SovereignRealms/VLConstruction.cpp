@@ -1488,6 +1488,50 @@ void UVLConstruction::SpawnProps(FVLBuildingState& B)
 	}
 }
 
+/** A building of the map's own (not raised in the match) has its props in the level itself: Stonebridge Vale's farms
+ *  stand in the very wheat and animals a raised farm of that mesh is given (GBuildingProps), laid as the level's own
+ *  actors (Tools/ue/build_stonebridgevale.py). When it falls they go as a raised one's do (TickSites): the level's
+ *  actors of those meshes within the props' reach about it are hidden (not destroyed: they are the level's, in both
+ *  games of a match). Skip: props spawned for buildings raised in the match. Returns how many went. */
+static int32 HideLevelPropsOfFallen(UWorld* World, const AActor* A, const FString& Mesh, const TSet<const AActor*>& Skip)
+{
+	TSet<FName> Kinds;
+	FBox2D Reach(ForceInit);
+	for (const FVLPropSpec* P = GBuildingProps; P->Owner; ++P)
+	{
+		if (Mesh == P->Owner)
+		{
+			Kinds.Add(FName(P->Mesh));
+			Reach += FVector2D(P->X, P->Y);
+		}
+	}
+	if (!World || Kinds.IsEmpty())
+	{
+		return 0;
+	}
+	Reach = Reach.ExpandBy(150.f);
+	const FTransform T = A->GetActorTransform();
+	int32 N = 0;
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	{
+		AStaticMeshActor* S = *It;
+		const UStaticMeshComponent* C = S->GetStaticMeshComponent();
+		const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
+		if (S == A || !M || S->IsHidden() || !Kinds.Contains(M->GetFName()) || Skip.Contains(S))
+		{
+			continue;
+		}
+		const FVector L = T.InverseTransformPosition(S->GetActorLocation());
+		if (Reach.IsInside(FVector2D(L)) && FMath::Abs(L.Z) < 600.f)
+		{
+			S->SetActorHiddenInGame(true);
+			S->SetActorEnableCollision(false);
+			++N;
+		}
+	}
+	return N;
+}
+
 void UVLConstruction::Finish(FVLBuildingState& B)
 {
 	AActor* A = B.Actor.Get();
@@ -2447,6 +2491,26 @@ void UVLConstruction::TickSites(float Dt)
 						}
 					}
 					Props.Remove(A);
+				}
+				// a building of the map's own: its props are the level's (a starting farm's wheat): they go too, once
+				// (a fall, a match loaded with it down, the joining game's copy alike)
+				if (B.Kind != EVLBuilding::Mine && !A->ActorHasTag(TEXT("Built")) && !A->ActorHasTag(TEXT("PropsGone")))
+				{
+					A->Tags.Add(TEXT("PropsGone"));
+					const UStaticMeshComponent* Own = MeshOf(A);
+					const FString Mesh = !B.Mesh.IsEmpty() ? B.Mesh : (Own && Own->GetStaticMesh() ? Own->GetStaticMesh()->GetName() : FString());
+					TSet<const AActor*> Skip;
+					for (const TPair<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<AActor>>>& Of : Props)
+					{
+						for (const TWeakObjectPtr<AActor>& P : Of.Value)
+						{
+							Skip.Add(P.Get());
+						}
+					}
+					if (const int32 Gone = HideLevelPropsOfFallen(GetWorld(), A, Mesh, Skip))
+					{
+						UE_LOG(LogSovereignRealms, Log, TEXT("BUILD %s (%s, the map's own) fell: %d of the level's props about it went with it"), *B.Name, *Mesh, Gone);
+					}
 				}
 				if (TObjectPtr<AStaticMeshActor>* R = Rising.Find(A); R && *R)
 				{
