@@ -2031,6 +2031,12 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   there). The level's own mesh has no collision (the builders), and is hidden when play begins.
 - **The interface**: a plate over the player's ship says how many are aboard ("24 / 24 + 1": the heroes after the
   plus); selected, its panel takes the selection panel's place.
+- **Its hull** (`VLTroopShipHealth.cpp`): 1600 health; a foe's arrow that strikes its sides hurts it, and at
+  0 it sinks with everyone aboard. The host deals the damage and `Health` replicates. **A health bar over each ship**
+  (`AVLHUD::DrawShipHealthBars`, drawn with the units' and buildings' bars, **in the hero view too**: until
+  2026-11-29 it came with the overview's selection panel only), while it is damaged, selected or lately hit, its
+  frame red for the enemy's, an enemy's only out of the fog. Troops on its deck show **no yellow outline** through its
+  hull and rails (stencil 2 while aboard, `AVLKing::RigLate`), as a tower's own archers; ashore they have it again.
 - **Selecting it** (the owner, 2026-11-29: "not selectable in some maps"): a click anywhere on its hull or sail, also
   with troops on its deck (`AVLKing::PickAt`: a unit wins only if it stands nearer the camera than the hull; those
   aboard and those on the quay behind it do not), and a selection box round it that takes none of his troops (or a

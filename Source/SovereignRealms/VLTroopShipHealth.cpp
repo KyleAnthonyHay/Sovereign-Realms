@@ -1,6 +1,6 @@
 // The troop ship's hull health: a foe's arrow that strikes its sides (UVLArrows: HullOnPath) hurts it;
 // at 0 it goes down by the stern and is gone, and everyone aboard drowns. The host (or the single-player game) deals
-// the damage; Health replicates (the joining game sinks its copy from OnRep_Health). The bar over it: AVLHUD::DrawShipPanel.
+// the damage; Health replicates (the joining game sinks its copy from OnRep_Health). The bar over it: AVLHUD::DrawShipHealthBars (both views).
 // The ship itself: VLTroopShip.*.
 #include "VLTroopShip.h"
 

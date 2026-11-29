@@ -1,4 +1,4 @@
-// The troop ship in the interface (AVLHUD::DrawShipPanel): a plate over each of the player's ships that says who is
+// The troop ship in the interface (AVLHUD::DrawShipPanel; its hull bar, AVLHUD::DrawShipHealthBars): a plate over each of the player's ships that says who is
 // aboard, the dock button over a berth in its reach, a selected ship's course (the troops' dashed lines: blue for a
 // course and its queued points, orange for a patrol's loop), and the selection panel of a selected ship with its
 // Dock and Unload buttons. The ship itself: VLTroopShip.*.
@@ -16,6 +16,49 @@
 
 #include "GameFramework/PlayerController.h"
 
+void AVLHUD::DrawShipHealthBars()
+{
+	using namespace VLStyle;
+	const UVLFleet* Fleet = UVLFleet::Get(this);
+	if (!Fleet || !King || Fleet->GetShips().Num() == 0)
+	{
+		return;
+	}
+	// the hull's health bar over each ship (as a building's: its frame red for the enemy's), while it is damaged,
+	// selected or lately hit; an enemy's only out of the fog of war. In both views (it was drawn with the overview's
+	// selection panel, so the hero view never showed it), on the joining game too (Health replicates; OnRep_Health
+	// stamps the hit's time). Its plate of who is aboard (DrawShipPanel) sits under it.
+	const AVLTroopShip* Sel = Cast<AVLTroopShip>(King->GetSelected());
+	const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const float Bd = FMath::Max(1.f, U(1.f));
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		const AVLTroopShip* Ship = S.Get();
+		if (!Ship || Ship->IsSunk() || Ship->IsHidden())
+		{
+			continue;
+		}
+		const bool bEnemy = Ship->GetTeam() != UVLBattle::Mine();
+		const float Frac = Ship->GetHealthFrac();
+		const bool bShow = Frac < 1.f || Ship == Sel || (WorldNow - Ship->GetLastHitTime()) < HealthBarLinger;
+		if (!bShow || (bEnemy && UVLFog::HidesActor(Ship)))
+		{
+			continue;
+		}
+		const FVector P = Project(Ship->GetActorLocation() + FVector(0.f, 0.f, VLTroopShipDeck::RailZ + 420.f));
+		if (P.Z <= 0.f)
+		{
+			continue;
+		}
+		const float W = U(110.f), H = U(8.f);
+		const float BX = FMath::RoundToFloat(P.X - W * 0.5f), BY = FMath::RoundToFloat(P.Y - U(26.f) - H);
+		Rect(BX - Bd, BY - Bd, W + 2.f * Bd, H + 2.f * Bd, bEnemy ? FLinearColor(0.30f, 0.03f, 0.02f, 0.92f) : FLinearColor(0.02f, 0.03f, 0.07f, 0.92f));
+		Rect(BX, BY, W, H, FLinearColor(0.10f, 0.10f, 0.11f, 0.9f));
+		Rect(BX, BY, FMath::RoundToFloat(W * Frac), H, Health(Frac));
+		Rect(BX, BY, FMath::RoundToFloat(W * Frac), FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.25f));
+	}
+}
+
 bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 {
 	using namespace VLStyle;        // (here, not file-wide: in a unity build it would reach the next file's engine headers)
@@ -26,38 +69,6 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		return false;
 	}
 	AVLTroopShip* Sel = Cast<AVLTroopShip>(King->GetSelected());
-	// the hull's health bar over each ship (as a building's: its frame red for the enemy's), while it is damaged or
-	// selected; an enemy's only out of the fog of war. Above the plate of who is aboard.
-	{
-		const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-		const float Bd = FMath::Max(1.f, U(1.f));
-		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
-		{
-			const AVLTroopShip* Ship = S.Get();
-			if (!Ship || Ship->IsSunk() || Ship->IsHidden())
-			{
-				continue;
-			}
-			const bool bEnemy = Ship->GetTeam() != UVLBattle::Mine();
-			const float Frac = Ship->GetHealthFrac();
-			const bool bShow = Frac < 1.f || Ship == Sel || (WorldNow - Ship->GetLastHitTime()) < HealthBarLinger;
-			if (!bShow || (bEnemy && UVLFog::HidesActor(Ship)))
-			{
-				continue;
-			}
-			const FVector P = Project(Ship->GetActorLocation() + FVector(0.f, 0.f, VLTroopShipDeck::RailZ + 420.f));
-			if (P.Z <= 0.f)
-			{
-				continue;
-			}
-			const float W = U(110.f), H = U(8.f);
-			const float BX = FMath::RoundToFloat(P.X - W * 0.5f), BY = FMath::RoundToFloat(P.Y - U(26.f) - H);
-			Rect(BX - Bd, BY - Bd, W + 2.f * Bd, H + 2.f * Bd, bEnemy ? FLinearColor(0.30f, 0.03f, 0.02f, 0.92f) : FLinearColor(0.02f, 0.03f, 0.07f, 0.92f));
-			Rect(BX, BY, W, H, FLinearColor(0.10f, 0.10f, 0.11f, 0.9f));
-			Rect(BX, BY, FMath::RoundToFloat(W * Frac), H, Health(Frac));
-			Rect(BX, BY, FMath::RoundToFloat(W * Frac), FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.25f));
-		}
-	}
 	// over each of the player's ships with anyone aboard or coming (and the selected one): how many it carries
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{

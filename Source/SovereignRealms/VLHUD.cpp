@@ -1392,6 +1392,8 @@ void AVLHUD::DrawHealthBars()
 		const int32 Rows = OverheadRows(Bs);
 		Bar(LabelPoint(Bs.Actor.Get()), U(110.f), U(8.f), Frac, Bs.Team == UVLBattle::Foe(), Rows > 0 ? Rows * U(26.f) - U(4.f) : 0.f);
 	}
+	// the troop ships' hulls (VLTroopShipHUD.cpp), in the hero view too
+	DrawShipHealthBars();
 	// the castle's corners (VLCastleCorners.cpp): a small bar over each manned turret, while the castle's shows, or one
 	// was hit lately, or it is knocked out (red, empty) or being mended
 	for (const FVLBuildingState& Bs : Battle->GetBuildings())

@@ -263,6 +263,8 @@ private:
 	/** The troop ships (VLTroopShipHUD.cpp): a plate over each of the player's that says who is aboard; true if one
 	 *  is the selection and its panel was drawn in the selection panel's place. */
 	bool DrawShipPanel(float X, float Bottom, float Room);
+	/** The hull's health bar over each troop ship (VLTroopShipHUD.cpp), in both views: from DrawHealthBars. */
+	void DrawShipHealthBars();
 	void DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units);
 	void DrawBuildingSelection(const FBox2D& Box, AActor* Building);
 	void DrawUpgradeButton(const FBox2D& Box, AActor* Building);
