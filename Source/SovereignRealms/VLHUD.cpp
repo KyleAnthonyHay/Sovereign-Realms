@@ -1,6 +1,7 @@
 // The interface's frame, input, drawing primitives and world-space feedback: the main game's SRHUD.cpp, ported.
 
 #include "VLHUD.h"
+#include "VLMaps.h"
 #include "VLNet.h"
 #include "VLOnline.h"
 #include "VLLoadingScreen.h"
@@ -144,34 +145,37 @@ void AVLHUD::SaveSettings()
 
 // ------------------------------------------------------------------------------------------------ maps
 
+int32 AVLHUD::NumMaps()
+{
+	return VLMaps::Num();
+}
+
 FString AVLHUD::MapPath(int32 Map)
 {
-	// (4, the Test World, is Realm v2 opened with ?TestWorld=1: OpenMatch)
-	static const TCHAR* Paths[NumMaps] = { TEXT("/Game/Maps/L_RealmV2"), TEXT("/Game/Maps/L_Realm"), TEXT("/Game/Maps/L_Flatlands"), TEXT("/Game/Maps/L_Highlands"), TEXT("/Game/Maps/L_RealmV2"), TEXT("/Game/Maps/L_RealmV3") };
-	return Paths[FMath::Clamp(Map, 0, NumMaps - 1)];
+	return VLMaps::Get(Map).Path;
 }
 
 const TCHAR* AVLHUD::MapName(int32 Map)
 {
-	static const TCHAR* Names[NumMaps] = { TEXT("Realm v2"), TEXT("Realm"), TEXT("Flatlands"), TEXT("Highlands"), TEXT("Test World"), TEXT("Realm v3") };
-	return Names[FMath::Clamp(Map, 0, NumMaps - 1)];
+	return VLMaps::Get(Map).Name;
 }
 
 int32 AVLHUD::MapByName(const FString& Name)
 {
-	return Name.StartsWith(TEXT("t"), ESearchCase::IgnoreCase) ? 4 : Name.Contains(TEXT("3")) ? 5 : Name.Contains(TEXT("2")) ? 0
-		: (Name.StartsWith(TEXT("h"), ESearchCase::IgnoreCase) ? 3 : (Name.StartsWith(TEXT("f"), ESearchCase::IgnoreCase) ? 2 : 1));
+	const int32 Map = VLMaps::FindByWord(Name);
+	if (Map == INDEX_NONE)
+	{
+		UE_LOG(LogSovereignRealms, Warning, TEXT("hud: no map called '%s' (vl.Maps lists them): the realm"), *Name);
+	}
+	return Map != INDEX_NONE ? Map : 1;
 }
 
 int32 AVLHUD::CurrentMap() const
 {
-	const FString Name = GetWorld() ? GetWorld()->GetMapName() : FString();
-	if (const AVLGameMode* Mode = AVLGameMode::Local(this); Mode && Mode->IsTestWorld())
-	{
-		return 4;                   // the Test World (Realm v2 with both sides at their most)
-	}
-	// ("L_RealmV2" and "L_RealmV3" contain "Realm": they are asked first)
-	return Name.Contains(TEXT("RealmV3")) ? 5 : Name.Contains(TEXT("RealmV2")) ? 0 : (Name.Contains(TEXT("Highlands")) ? 3 : (Name.Contains(TEXT("Flatlands")) ? 2 : 1));
+	const UWorld* World = GetWorld();
+	const AVLGameMode* Mode = AVLGameMode::Local(this);
+	const int32 Map = World ? VLMaps::Find(World->GetOutermost()->GetName(), Mode && Mode->IsTestWorld()) : INDEX_NONE;
+	return Map != INDEX_NONE ? Map : 1;
 }
 
 bool AVLHUD::InFlatlands() const
@@ -188,7 +192,7 @@ void AVLHUD::OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty)
 		return;
 	}
 	UGameplayStatics::SetGamePaused(WorldContext, false);
-	VLLoadingScreen::Travel(WorldContext, MapPath(Map), FString::Printf(TEXT("Match=1?Difficulty=%d%s"), FMath::Clamp(Difficulty, 0, 2), Map == 4 ? TEXT("?TestWorld=1") : TEXT("")));     // (the loading screen, playable at once)
+	VLLoadingScreen::Travel(WorldContext, MapPath(Map), FString::Printf(TEXT("Match=1?Difficulty=%d%s"), FMath::Clamp(Difficulty, 0, 2), VLMaps::Get(Map).Kind == EVLMapKind::Test ? TEXT("?TestWorld=1") : TEXT("")));     // (the loading screen, playable at once)
 }
 
 // ------------------------------------------------------------------------------------------------ screens

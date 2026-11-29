@@ -2,6 +2,7 @@
 // game, confirm. The main game's SRHUDMenus.cpp, ported (no saved games here; this game's own settings and maps).
 
 #include "VLHUD.h"
+#include "VLMaps.h"
 #include "VLGraphics.h"
 #include "VLHUDStyle.h"
 #include "SovereignRealms.h"
@@ -114,16 +115,7 @@ namespace
 		TEXT("A fair fight: it attacks when it thinks it can win."),
 		TEXT("The enemy strikes early, raids often, adapts fully.") };
 
-	// the maps of New Game, in the order shown: the battles first, then the sandboxes
-	const int32 MapOrder[AVLHUD::NumMaps] = { 1, 0, 5, 3, 2, 4 };
-	const TCHAR* MapTitles[AVLHUD::NumMaps] = { TEXT("Realm v2"), TEXT("The Realm"), TEXT("Flatlands"), TEXT("Highlands"), TEXT("Test World"), TEXT("Realm v3") };
-	const TCHAR* MapNotes[AVLHUD::NumMaps] = {
-		TEXT("The great battle: a mountain, two rivers, five mines, the ruins."),
-		TEXT("The battle: two kingdoms with a river between."),
-		TEXT("Sandbox: every building side by side."),
-		TEXT("The bigger battle: bluffs, a gorge, the Crown."),
-		TEXT("Balance test: both sides start maxed out, on Realm v2."),
-		TEXT("The tight island: two plateaus, one pass, the basin's two mines.") };
+	// (the maps of New Game and Multiplayer, their names, notes and order: the map table, VLMaps.cpp)
 
 	const int32 MenuFpsCaps[5] = { 30, 40, 60, 120, 0 };
 
@@ -665,21 +657,22 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 	Rule(X + U(40.f), Y + U(66.f), W - U(80.f));
 	float RY = Y + U(88.f);
 	{
-		const float Gap = U(12.f), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (NumMaps - 1)) / NumMaps);
-		for (int32 k = 0; k < NumMaps; ++k)
+		const TArray<int32> Order = VLMaps::InMenuOrder();
+		const float Gap = U(12.f), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Order.Num() - 1)) / Order.Num());
+		for (int32 k = 0; k < Order.Num(); ++k)
 		{
-			const int32 i = MapOrder[k];
+			const int32 i = Order[k];
 			const float MX = X + U(40.f) + k * (MW + Gap);
 			const FBox2D Box(FVector2D(MX, RY), FVector2D(MX + MW, RY + MapH));
-			const FBtn B = Button(Box, VLId::Screen + 11 + i);
+			const FBtn B = Button(Box, VLId::MapCard + i);
 			const bool bChosen = PickMap == i;
 			ButtonFrame(Box, B, true, bChosen);
 			const float Pad = U(14.f);
-			Text(MapTitles[i], Box.Min.X + Pad, Box.Min.Y + U(11.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
+			Text(MapName(i), Box.Min.X + Pad, Box.Min.Y + U(11.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
 			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(34.f), Box.Min.Y + U(9.f), U(24.f)); }
 			// the note, wrapped to the button: up to three lines
 			TArray<FString> Words;
-			FString(MapNotes[i]).ParseIntoArray(Words, TEXT(" "));
+			FString(VLMaps::Get(i).Note).ParseIntoArray(Words, TEXT(" "));
 			FString Line;
 			float LY = Box.Min.Y + U(39.f);
 			int32 LinesLeft = 3;
@@ -859,9 +852,9 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 			GConfig->GetString(TEXT("SovereignRealms.Multiplayer"), TEXT("LastAddress"), JoinAddress, GGameUserSettingsIni);
 			GConfig->GetInt(TEXT("SovereignRealms.Multiplayer"), TEXT("HostMap"), HostMap, GGameUserSettingsIni);
 		}
-		if (HostMap != 0 && HostMap != 1 && HostMap != 3 && HostMap != 5)
+		if (HostMap < 0 || HostMap >= NumMaps() || VLMaps::Get(HostMap).Kind != EVLMapKind::Battle)
 		{
-			HostMap = 5;
+			HostMap = 5;        // (Twinhold Isle)
 		}
 	}
 	const FFit Fit(*this, FitScale(820.f, 610.f));
@@ -901,19 +894,22 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 	Text(TEXT("Two players, head to head. You are green; the player who joins is red."), L, RY + U(26.f), U(14.f), Dim);
 	RY += U(54.f);
 	{
-		static const int32 Maps[4] = { 5, 1, 3, 0 };
-		const float Gap = U(10.f), MW = FMath::FloorToFloat((W - U(80.f) - Gap * 3.f) / 4.f), MH = U(52.f);
-		for (int32 k = 0; k < 4; ++k)
+		// the battle maps (the table's Battle kind, in New Game's order), four to a row
+		TArray<int32> Maps = VLMaps::InMenuOrder();
+		Maps.RemoveAll([](int32 i) { return VLMaps::Get(i).Kind != EVLMapKind::Battle; });
+		const int32 Cols = FMath::Clamp(Maps.Num(), 1, 4);
+		const float Gap = U(10.f), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(52.f);
+		for (int32 k = 0; k < Maps.Num(); ++k)
 		{
-			const float MX = L + k * (MW + Gap);
-			const FBox2D Box(FVector2D(MX, RY), FVector2D(MX + MW, RY + MH));
-			const FBtn B = Button(Box, VLId::Screen + 21 + k);
+			const float MX = L + (k % Cols) * (MW + Gap), MY = RY + (k / Cols) * (MH + Gap);
+			const FBox2D Box(FVector2D(MX, MY), FVector2D(MX + MW, MY + MH));
+			const FBtn B = Button(Box, VLId::HostMap + Maps[k]);
 			const bool bChosen = HostMap == Maps[k];
 			ButtonFrame(Box, B, true, bChosen);
-			TextIn(Box, MapTitles[Maps[k]], U(17.f), bChosen ? GoldBright : Parchment, AlignCentre, Bold);
+			TextIn(Box, MapName(Maps[k]), U(17.f), bChosen ? GoldBright : Parchment, AlignCentre, Bold);
 			if (B.bClicked) { Click(); HostMap = Maps[k]; }
 		}
-		RY += MH + U(12.f);
+		RY += (MH + Gap) * FMath::DivideAndRoundUp(Maps.Num(), Cols) - Gap + U(12.f);
 	}
 	{
 		auto RememberMap = [this]()

@@ -1,4 +1,5 @@
 #include "VLAIWorld.h"
+#include "VLMaps.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLKing.h"
@@ -316,7 +317,9 @@ void FVLAIMap::Build(UVLBattle* B)
 	// ---- the map's json (in the editor): its markers and each side's bridge end, where the level has not got them
 	{
 		const FString MapName = World->GetMapName();
-		FString File = MapName.Contains(TEXT("RealmV3")) ? TEXT("realmv3") : MapName.Contains(TEXT("RealmV2")) ? TEXT("realmv2") : (MapName.Contains(TEXT("Highland")) ? TEXT("highland") : (MapName.Contains(TEXT("Realm")) ? TEXT("realm") : FString()));
+		// (the map table names it, VLMaps.cpp: AIData; a level not in it, or with none: its own name, "L_Foo" -> foo.json)
+		const int32 Known = VLMaps::Find(World->GetOutermost()->GetName());
+		FString File = Known != INDEX_NONE && VLMaps::Get(Known).AIData ? FString(VLMaps::Get(Known).AIData) : FString();
 		if (File.IsEmpty())
 		{
 			File = MapName;

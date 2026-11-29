@@ -85,18 +85,16 @@ public:
 
 	/** The building review field, L_Flatlands (every building side by side), rather than the village. */
 	bool InFlatlands() const;
-	/** The maps of the menu: 0 Realm v2 (the biggest battle map, L_RealmV2), 1 the realm (the battle map, L_Realm), 2 the
-	 *  flatlands (the building review field), 3 the highlands (L_Highlands), 4 the Test World (Realm v2 with both sides
-	 *  at their most: UVLBattle::SetupTestWorld), 5 Realm v3 (the compact island, L_RealmV3: two plateaus, one pass,
-	 *  the basin). The town and the village are gone. */
-	static const int32 NumMaps = 6;
+	/** The maps (an index into the one table, VLMaps.h / VLMaps.cpp: path, name, note, kind, picture). */
+	static int32 NumMaps();
 	static FString MapPath(int32 Map);
 	static const TCHAR* MapName(int32 Map);
-	/** A map by a word of its name ("realm", "realmv2", "realmv3", "highlands", "flatlands", "test"), as vl.Map takes it. */
+	/** A map by a word ("realm", "realmv2", "realmv3", "highlands", "flatlands", "test", or the start of its name), as
+	 *  vl.Map takes it (no match: the realm, 1). */
 	static int32 MapByName(const FString& Name);
 	int32 CurrentMap() const;
 	/** The two maps that are not this one: Which 0 = the next round, 1 = the one after. */
-	int32 OtherMap(int32 Which) const { return (CurrentMap() + 1 + Which) % NumMaps; }
+	int32 OtherMap(int32 Which) const { return (CurrentMap() + 1 + Which) % NumMaps(); }
 	/** Opens a map with a match started on it at a difficulty (the New Game screen, Restart, M, vl.Map). */
 	static void OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty);
 

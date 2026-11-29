@@ -92,6 +92,8 @@ namespace VLId
 		Screen = 340,     // + control on a sub-screen
 		Setting = 400,    // + row
 		Ship = 500,       // the troop ship's Unload (VLTroopShipHUD.cpp)
-		CornerRepair = 510 // the castle panel's Repair of its corners (VLHUDGame.cpp); + 1, 2: the hero box's other heroes
+		CornerRepair = 510, // the castle panel's Repair of its corners (VLHUDGame.cpp); + 1, 2: the hero box's other heroes
+		MapCard = 600,    // + map index (VLMaps.h): New Game's map cards
+		HostMap = 700     // + map index: Multiplayer's host maps
 	};
 }

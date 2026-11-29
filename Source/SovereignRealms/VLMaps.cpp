@@ -1,0 +1,208 @@
+#include "VLMaps.h"
+#include "SovereignRealms.h"
+#include "VLGrid.h"
+#include "VLKing.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
+#include "UnrealClient.h"
+
+// ================================================================================================================
+// THE MAPS
+//
+// To add a map:
+//   1. Append ONE line at the end of GMaps below (never insert or reorder: a map's index is its place here, and the
+//      player's settings keep indices). Fill in:
+//        Key        short lower-case id, unique: "islands". It names the picture and is the word for vl.Map.
+//        Path       the level package: TEXT("/Game/Maps/L_Islands")
+//        Name       what the player reads: TEXT("The Shattered Isles")
+//        Note       one line for the New Game card: what is special about the map
+//        AIData     the SourceArt/<file>.json stem the enemy AI reads markers from in the editor, or nullptr
+//        Kind       EVLMapKind::Battle (New Game and multiplayer), Sandbox (New Game only) or Test
+//        MenuOrder  where it stands in New Game (the battles are 10..50 now; take the next free tens: 60, 70 ...)
+//   2. Add the level to Config/DefaultGame.ini: +MapsToCook=(FilePath="/Game/Maps/L_Islands")
+//   3. Take its sky-view picture (the editor closed, the editor target built):
+//        powershell -ExecutionPolicy Bypass -File Tools\windows\map_thumbnails.ps1 -Maps islands
+//      It opens the map, frames its whole ground from straight above with no interface, writes
+//      SourceArt/UI/MapThumbs/T_MapThumb_islands.png and imports it as /Game/Voxel/UI/MapThumbs/T_MapThumb_islands
+//      (cooked with the rest of /Game/Voxel). Commit both. Without a picture the card shows the name only.
+//      No -Maps: every map's picture is taken again.
+// ================================================================================================================
+
+namespace
+{
+	const FVLMap GMaps[] =
+	{
+		//  Key           Path                        Name                Note                                                              AIData       Kind                 MenuOrder
+		{ TEXT("realmv2"),   TEXT("/Game/Maps/L_RealmV2"),   TEXT("Stormcrag"),       TEXT("The great battle: a mountain, two rivers, five mines, the ruins."),       TEXT("realmv2"),  EVLMapKind::Battle,  20 },
+		{ TEXT("realm"),     TEXT("/Game/Maps/L_Realm"),     TEXT("Kingsford"),       TEXT("The battle: two kingdoms with a river and a bridge between."),        TEXT("realm"),    EVLMapKind::Battle,  10 },
+		{ TEXT("flatlands"), TEXT("/Game/Maps/L_Flatlands"), TEXT("Proving Grounds"), TEXT("Sandbox: every building side by side."),                              nullptr,          EVLMapKind::Sandbox, 900 },
+		{ TEXT("highlands"), TEXT("/Game/Maps/L_Highlands"), TEXT("Crownfall"),       TEXT("The bigger battle: bluffs, a gorge, the Crown."),                     TEXT("highland"), EVLMapKind::Battle,  40 },
+		{ TEXT("test"),      TEXT("/Game/Maps/L_RealmV2"),   TEXT("Test World"),      TEXT("Balance test: both sides start maxed out, on Stormcrag."),           TEXT("realmv2"),  EVLMapKind::Test,    990 },
+		{ TEXT("realmv3"),   TEXT("/Game/Maps/L_RealmV3"),   TEXT("Twinhold Isle"),   TEXT("The tight island: two plateaus, one pass, the basin's two mines."),  TEXT("realmv3"),  EVLMapKind::Battle,  30 },
+		// (new maps here, one line each)
+	};
+
+	/** "L_RealmV2" from "/Game/Maps/L_RealmV2", "/Game/Maps/UEDPIE_0_L_RealmV2", "UEDPIE_0_L_RealmV2" ... */
+	FString LevelName(const FString& Level)
+	{
+		FString Name = FPackageName::GetShortName(UWorld::RemovePIEPrefix(Level));
+		if (Name.StartsWith(TEXT("UEDPIE_")))
+		{
+			// (a bare level name: RemovePIEPrefix wants a package path)
+			int32 Under = INDEX_NONE;
+			if (Name.Mid(7).FindChar(TEXT('_'), Under))
+			{
+				Name = Name.Mid(7 + Under + 1);
+			}
+		}
+		return Name;
+	}
+
+	FString Squashed(const FString& S)
+	{
+		return S.Replace(TEXT(" "), TEXT("")).ToLower();
+	}
+
+	/** The sky view of the map picture (Tools\windows\map_thumbnails.ps1): straight down over the middle of the level's
+	 *  ground (UVLGrid's bounds), north up, the square of the ground's larger side just inside the view's shorter side;
+	 *  the interface and the fog of war off. vl.Shot then takes it. */
+	FAutoConsoleCommandWithWorldAndArgs CmdMapView(TEXT("vl.MapView"), TEXT("vl.MapView [Margin 1.03] [FOV 30]: the whole map from straight above, north up, no interface (the map pictures: Tools/windows/map_thumbnails.ps1)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AVLKing* King = World ? Cast<AVLKing>(UGameplayStatics::GetPlayerPawn(World, 0)) : nullptr;
+			const UVLGrid* Grid = UVLGrid::Get(World);
+			if (!King || !Grid || !Grid->IsBuilt())
+			{
+				UE_LOG(LogSovereignRealms, Warning, TEXT("mapview: no king or no ground grid on this level"));
+				return;
+			}
+			const float Margin = Args.Num() > 0 ? FMath::Max(0.5f, FCString::Atof(*Args[0])) : 1.03f;
+			const float FOV = Args.Num() > 1 ? FMath::Clamp(FCString::Atof(*Args[1]), 5.f, 120.f) : 30.f;
+			const FBox2D Ground = Grid->GetBounds();
+			const FVector2D C = Ground.GetCenter();
+			const float Half = 0.5f * FMath::Max(Ground.GetSize().X, Ground.GetSize().Y) * Margin;
+			float Aspect = 16.f / 9.f;
+			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+			{
+				const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
+				Aspect = Size.Y > 0 ? float(Size.X) / float(Size.Y) : Aspect;
+			}
+			// (FOV is the horizontal angle: the shorter side's half angle is what must take Half)
+			const float TanH = FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f));
+			const float TanShort = Aspect >= 1.f ? TanH / Aspect : TanH;
+			const float Eye = Half / TanShort;
+			// (+X east; north is -Y, so the view looks down with its top towards -Y: yaw -90)
+			King->SetFreeCamera(FVector(C.X, C.Y, Eye), FRotator(-89.9f, -90.f, 0.f), FOV);
+			if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0); PC && PC->GetHUD())
+			{
+				PC->GetHUD()->bShowHUD = false;
+			}
+			if (IConsoleVariable* Fog = IConsoleManager::Get().FindConsoleVariable(TEXT("vl.Fog")))
+			{
+				Fog->Set(0, ECVF_SetByConsole);
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("mapview: %s ground (%.0f %.0f)..(%.0f %.0f) m, eye %.0f m up, FOV %.0f, aspect %.3f"), *World->GetMapName(),
+				Ground.Min.X / 100.f, Ground.Min.Y / 100.f, Ground.Max.X / 100.f, Ground.Max.Y / 100.f, Eye / 100.f, FOV, Aspect);
+		}));
+
+	FAutoConsoleCommand CmdMaps(TEXT("vl.Maps"), TEXT("vl.Maps: the map table in the log (index, key, kind, level, name)"),
+		FConsoleCommandDelegate::CreateLambda([]() { VLMaps::LogAll(); }));
+}
+
+int32 VLMaps::Num()
+{
+	return UE_ARRAY_COUNT(GMaps);
+}
+
+const FVLMap& VLMaps::Get(int32 Index)
+{
+	return GMaps[FMath::Clamp(Index, 0, Num() - 1)];
+}
+
+int32 VLMaps::Find(const FString& Level, bool bTestWorld)
+{
+	const FString Name = LevelName(Level);
+	int32 Any = INDEX_NONE;
+	for (int32 i = 0; i < Num(); ++i)
+	{
+		if (LevelName(GMaps[i].Path).Equals(Name, ESearchCase::IgnoreCase))
+		{
+			if ((GMaps[i].Kind == EVLMapKind::Test) == bTestWorld)
+			{
+				return i;
+			}
+			Any = Any == INDEX_NONE ? i : Any;
+		}
+	}
+	return Any;
+}
+
+int32 VLMaps::FindByWord(const FString& Word)
+{
+	const FString W = Squashed(Word);
+	if (W.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+	for (int32 i = 0; i < Num(); ++i)
+	{
+		if (W == GMaps[i].Key)
+		{
+			return i;
+		}
+	}
+	for (int32 i = 0; i < Num(); ++i)
+	{
+		if (FString(GMaps[i].Key).StartsWith(W))
+		{
+			return i;
+		}
+	}
+	for (int32 i = 0; i < Num(); ++i)
+	{
+		if (Squashed(GMaps[i].Name).StartsWith(W) || Squashed(GMaps[i].Name).StartsWith(TEXT("the") + W))
+		{
+			return i;
+		}
+	}
+	return INDEX_NONE;
+}
+
+TArray<int32> VLMaps::InMenuOrder()
+{
+	TArray<int32> Order;
+	for (int32 i = 0; i < Num(); ++i)
+	{
+		Order.Add(i);
+	}
+	Order.StableSort([](int32 A, int32 B) { return GMaps[A].MenuOrder < GMaps[B].MenuOrder; });
+	return Order;
+}
+
+FString VLMaps::ThumbObjectPath(int32 Index)
+{
+	const FVLMap& M = Get(Index);
+	const TCHAR* Key = M.Key;
+	if (M.Kind == EVLMapKind::Test)
+	{
+		const int32 Own = Find(M.Path, false);
+		Key = Own != INDEX_NONE ? GMaps[Own].Key : Key;
+	}
+	return FString::Printf(TEXT("/Game/Voxel/UI/MapThumbs/T_MapThumb_%s.T_MapThumb_%s"), Key, Key);
+}
+
+void VLMaps::LogAll()
+{
+	static const TCHAR* Kinds[] = { TEXT("battle"), TEXT("sandbox"), TEXT("test") };
+	for (int32 i = 0; i < Num(); ++i)
+	{
+		const FVLMap& M = GMaps[i];
+		UE_LOG(LogSovereignRealms, Log, TEXT("map %d: %s %s %s \"%s\""), i, M.Key, Kinds[uint8(M.Kind)], M.Path, M.Name);
+	}
+}

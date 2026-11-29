@@ -2,6 +2,7 @@
 
 #include "VLSave.h"
 #include "SovereignRealms.h"
+#include "VLMaps.h"
 #include "VLArcherCombat.h"
 #include "VLBattle.h"
 #include "VLCommand.h"
@@ -70,13 +71,12 @@ namespace
 		return World ? UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) : FString();
 	}
 
-	/** The map's name as the menus have it (AVLHUD::MapName), from its package. */
+	/** The map's name as the menus have it (the map table, VLMaps.cpp), from its package; a level not in the table: its
+	 *  package's name. */
 	FString MapTitleOf(const FString& Path, bool bTestWorld)
 	{
-		const FString Name = FPackageName::GetShortName(Path);
-		const int32 Map = Name.Contains(TEXT("RealmV3")) ? 5 : Name.Contains(TEXT("RealmV2")) ? (bTestWorld ? 4 : 0) : Name.Contains(TEXT("Highlands")) ? 3 : Name.Contains(TEXT("Flatlands")) ? 2
-			: (Name.Contains(TEXT("Realm")) ? 1 : INDEX_NONE);
-		return Map == INDEX_NONE ? Name : FString(AVLHUD::MapName(Map));
+		const int32 Map = VLMaps::Find(Path, bTestWorld);
+		return Map == INDEX_NONE ? FPackageName::GetShortName(Path) : FString(VLMaps::Get(Map).Name);
 	}
 
 	FString SavePath(const FString& Slot)
@@ -1548,7 +1548,9 @@ FVLSaveInfo UVLSaves::GetInfo(const FString& Slot)
 	Info.Problem = ProblemOf(Save);
 	if (Save)
 	{
-		Info.MapTitle = Save->MapTitle;
+		// (the map's name as the table has it now: a save made before a map was renamed shows the new name)
+		const int32 Known = Save->MapPath.IsEmpty() ? INDEX_NONE : VLMaps::Find(Save->MapPath, Save->bTestWorld);
+		Info.MapTitle = Known != INDEX_NONE && !Save->MapTitle.IsEmpty() ? FString(VLMaps::Get(Known).Name) : Save->MapTitle;
 		Info.MapPath = Save->MapPath;
 		Info.bTestWorld = Save->bTestWorld;
 		Info.Difficulty = Save->Difficulty;
@@ -1682,10 +1684,10 @@ bool UVLSaves::Load(const FString& Slot, FString* OutWhy)
 	GPending.MapPath = Info.MapPath;
 	UE_LOG(LogSovereignRealms, Log, TEXT("load: %s (%s, %s, %d:%02d played, saved %s): opening %s"), *SlotTitle(Slot), *Info.MapTitle, UVLBattle::DifficultyName(Info.Difficulty),
 		int32(Info.Clock) / 60, int32(Info.Clock) % 60, *DateText(Info.SavedAt), *Info.MapPath);
-	int32 Map = INDEX_NONE;
-	for (int32 i = 0; i < AVLHUD::NumMaps && Map == INDEX_NONE; ++i)
+	int32 Map = VLMaps::Find(Info.MapPath, Info.bTestWorld);
+	if (Map != INDEX_NONE && (VLMaps::Get(Map).Path != Info.MapPath || (VLMaps::Get(Map).Kind == EVLMapKind::Test) != Info.bTestWorld))
 	{
-		Map = AVLHUD::MapPath(i) == Info.MapPath && (i == 4) == Info.bTestWorld ? i : INDEX_NONE;       // (4: the Test World, Realm v2 with ?TestWorld=1)
+		Map = INDEX_NONE;       // (opened below as it was saved: the table has that level, but not that set-up)
 	}
 	if (Map != INDEX_NONE)
 	{
