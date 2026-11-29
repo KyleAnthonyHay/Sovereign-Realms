@@ -203,6 +203,24 @@ void UVLArcherCombat::Stop()
 	bApproaching = false;
 }
 
+void UVLArcherCombat::SetMoveTarget(AActor* Foe)
+{
+	if (Foe && Foe != MoveTarget.Get())
+	{
+		MoveCooldown = FMath::FRandRange(0.1f, 0.5f);      // (she sees it, then reaches for an arrow)
+		if (ArcherLogOn())
+		{
+			const AVLKing* Unit = Cast<AVLKing>(GetOwner());
+			UE_LOG(LogSovereignRealms, Log, TEXT("%s shoots back at %s as she walks"), Unit ? *Unit->GetDisplayName() : TEXT("?"), *Foe->GetName());
+		}
+	}
+	MoveTarget = Foe;
+	if (Foe)
+	{
+		SetComponentTickEnabled(true);
+	}
+}
+
 void UVLArcherCombat::LetDown()
 {
 	// let the string down: no shot, and the right button does nothing more until it has been let go
@@ -707,8 +725,12 @@ float UVLArcherCombat::ShotGravity(const FVector& From, const FVector& To) const
 	return UVLArrows::ArcGravity(float(FVector::Dist2D(From, To)), ArrowSpeed, ArrowGravity, ArcPeak, ArcPeakDistance, ArcGrowth);
 }
 
-bool UVLArcherCombat::ClearShot(const AVLKing* Unit, const FVector& From, const FVector& At) const
+bool UVLArcherCombat::ClearShot(const AVLKing* Unit, const FVector& From, const FVector& At, const AActor* Aimed) const
 {
+	if (!Aimed)
+	{
+		Aimed = Target.Get();
+	}
 	UWorld* World = Unit->GetWorld();
 	FVector Dir;
 	UVLArrows::SolveArc(From, At, ArrowSpeed, ShotGravity(From, At), Dir);
@@ -720,13 +742,13 @@ bool UVLArcherCombat::ClearShot(const AVLKing* Unit, const FVector& From, const 
 	}
 	FHitResult Hit;
 	const float Far = FMath::Min(700.f, float(FVector::Dist(From, At)) * 0.7f);
-	if (!World || !World->LineTraceSingleByChannel(Hit, From, From + Dir * Far, ECC_Visibility, Params) || Hit.GetActor() == Target.Get())
+	if (!World || !World->LineTraceSingleByChannel(Hit, From, From + Dir * Far, ECC_Visibility, Params) || Hit.GetActor() == Aimed)
 	{
 		return true;
 	}
 	// a building aimed at: what the trace met (its props, the mound, its eaves) inside its hit box is the building
 	const UVLBattle* Battle = UVLBattle::Get(Unit);
-	return Battle && Target.IsValid() && Battle->FindBuilding(Target.Get()) && Battle->BuildingAt(Hit.ImpactPoint, Unit->Team) == Target.Get();
+	return Battle && Aimed && Battle->FindBuilding(Aimed) && Battle->BuildingAt(Hit.ImpactPoint, Unit->Team) == Aimed;
 }
 
 void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
@@ -830,6 +852,80 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 		}
 		bQuick = false;
 		bLooseQueued = true;
+	}
+}
+
+void UVLArcherCombat::TickMoveShots(AVLKing* Unit, float Dt)
+{
+	if (bHands)
+	{
+		// (the player's now: the hands own her turn and her pace)
+		MoveTarget = nullptr;
+		bMoveShot = false;
+		bMoveFacing = false;
+		return;
+	}
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	const bool bWalking = Unit->HasOrder() && !Unit->IsGarrisoned() && Unit->IsAlive();
+	if (!bWalking || Mode != EMode::None || (MoveTarget.IsValid() && Battle && !Battle->IsAlive(MoveTarget.Get())))
+	{
+		MoveTarget = nullptr;           // (her walk is over, she is on an attack of her own, or it has fallen)
+	}
+	AActor* T = nullptr;
+	if (bWalking && Mode == EMode::Actor && bApproaching)
+	{
+		T = Target.Get();               // on her way into range: at what she was sent to shoot
+	}
+	else if (bWalking && Mode == EMode::None)
+	{
+		T = MoveTarget.Get();
+	}
+	if (T && Battle && Battle->IsAlive(T))
+	{
+		const FVector Me = Unit->GetActorLocation();
+		FVector At = OrderTarget();
+		if (Mode == EMode::None)
+		{
+			At = Battle->AimPoint(T, Me);
+			At += T->GetVelocity() * (FVector::Dist(Me, At) / FMath::Max(ArrowSpeed, 100.f));      // (where it will be)
+		}
+		const float Dist = FVector::Dist2D(Me, At);
+		if (Dist <= Range)
+		{
+			if (Phase == EPhase::Rest || bMoveShot)
+			{
+				AimPoint = At;
+				bHasAim = true;
+			}
+			MoveCooldown -= Dt;
+			if (Phase == EPhase::Rest && !bLooseQueued && MoveCooldown <= 0.f && ClearShot(Unit, Me + FVector(0.f, 0.f, 55.f), At, T))
+			{
+				MoveCooldown = FMath::Max(ShotInterval * MoveShotSlow, 0.3f) * (1.f + FMath::FRandRange(-ShotJitter, ShotJitter));
+				bQuick = false;
+				bLooseQueued = true;
+				bMoveShot = true;
+				UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s draws on the move at %s (%.0f cm)"), *Unit->GetDisplayName(), *T->GetName(), Dist);
+			}
+		}
+		else if (Mode == EMode::None && Dist > Range * 1.3f)
+		{
+			MoveTarget = nullptr;       // well out of her reach: she lets it go and walks on
+		}
+	}
+	// the shot on the move: she faces her aim and slows to a drawing walk until the arrow has left
+	const bool bOn = bMoveShot && (Phase != EPhase::Rest || bLooseQueued) && Phase != EPhase::Loose;
+	if (!bOn && Phase == EPhase::Rest && !bLooseQueued)
+	{
+		bMoveShot = false;
+	}
+	if (bOn != bMoveFacing)
+	{
+		bMoveFacing = bOn;
+		if (UCharacterMovementComponent* Move = Unit->GetCharacterMovement())
+		{
+			Move->bOrientRotationToMovement = !bOn;
+		}
+		Unit->MoveSpeedCap = bOn ? Unit->WalkSpeed * DrawMoveScale : 0.f;
 	}
 }
 
@@ -951,7 +1047,7 @@ void UVLArcherCombat::Loose(AVLKing* Unit)
 
 void UVLArcherCombat::TickShot(AVLKing* Unit, float Dt)
 {
-	const float Scale = bQuick ? FMath::Max(QuickScale, 0.1f) : 1.f;
+	const float Scale = (bQuick ? FMath::Max(QuickScale, 0.1f) : 1.f) * (bMoveShot ? FMath::Max(MoveDrawSlow, 0.1f) : 1.f);     // (on the move: a slower draw)
 	const bool bWanted = bWantDraw || bLooseQueued;
 	PhaseTime += Dt;
 	auto Go = [this](EPhase Next)
@@ -1253,6 +1349,7 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	}
 	TickHands(Unit, DeltaTime);
 	TickOrders(Unit, DeltaTime);
+	TickMoveShots(Unit, DeltaTime);
 	if (Unit->RigPosedAtTick())
 	{
 		Pose(Unit, DeltaTime);      // (as the shot stands: its arrow leaves from where this puts it)
@@ -1277,7 +1374,7 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	Unit->RigDemandPose(bShot);
 	// nothing at all to do (no order, not the player's, the bow down and at rest): no tick until something wakes it
 	// (an order, the player's hands, vl.Bow)
-	if (!bShot && !bHands && Mode == EMode::None && BashTime < 0.f && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn && !bTestDraw
+	if (!bShot && !bHands && Mode == EMode::None && !MoveTarget.IsValid() && !bMoveFacing && BashTime < 0.f && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn && !bTestDraw
 		&& TestAimTime <= 0.f && TestLookTime <= 0.f && !Cast<APlayerController>(Unit->GetController()))
 	{
 		SetComponentTickEnabled(false);

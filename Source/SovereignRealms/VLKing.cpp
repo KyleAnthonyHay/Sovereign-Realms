@@ -3436,7 +3436,7 @@ void AVLKing::PollInput(float DeltaSeconds)
 	{
 		GetCharacterMovement()->MaxWalkSpeed = FMath::Min(PaceCap, FMath::Max(RunSpeed, WalkSpeed));     // on an order with his troops: the march's speed for him
 	}
-	if (MoveSpeedCap > 0.f && bHeroMode)
+	if (MoveSpeedCap > 0.f && (bHeroMode || bAutoWalk))      // (on orders too: an archer shooting on the move, UVLArcherCombat::SetMoveTarget)
 	{
 		GetCharacterMovement()->MaxWalkSpeed = FMath::Min(GetCharacterMovement()->MaxWalkSpeed, MoveSpeedCap);     // an archer drawing her bow
 	}

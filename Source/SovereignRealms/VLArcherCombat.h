@@ -79,6 +79,17 @@ public:
 	bool IsAttacking() const { return Mode != EMode::None; }
 	/** What she was ordered to shoot at (null for a spot of the ground). */
 	AActor* GetTarget() const { return Mode == EMode::Actor ? Target.Get() : nullptr; }
+	/**
+	 * SHOOTING ON THE MOVE (the owner's call, 2026-11-29). On orders she shoots while she walks: at her target on her
+	 * way into range (a foe that keeps moving off is shot at as she follows it), and at a foe given here (UVLBattle's
+	 * retaliation: one that struck her on a plain move, within her sight) while she walks on with her move. Each shot
+	 * on the move comes MoveShotSlow times as seldom as standing, its reach, nock and draw MoveDrawSlow times as long;
+	 * while it is on she turns to face her aim and walks at DrawMoveScale of her pace (strafing, as the played archer
+	 * does), and goes back to facing her way once it has left. The foe is let go when her walk ends, when it falls,
+	 * or once it is well out of her reach.
+	 */
+	void SetMoveTarget(AActor* Foe);
+	AActor* GetMoveTarget() const { return MoveTarget.Get(); }
 
 	// ---- the player's hands (also vl.Bow)
 	/** As if the right mouse button were held / let go (letting go looses). */
@@ -233,6 +244,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float FirstShotDelay = 0.9f;
 
+	/** Shooting on the move (SetMoveTarget): ShotInterval this many times over between shots (2.4 s: 3.8 s), and the
+	 *  reach, nock and draw this many times as long. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float MoveShotSlow = 1.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float MoveDrawSlow = 1.3f;
+
 	/** An attack-ground order: this many shots, landing within GroundScatter cm of the spot. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	int32 GroundShots = 3;
@@ -301,12 +320,14 @@ private:
 	bool Setup(AVLKing* Unit);
 	void TickHands(AVLKing* Unit, float Dt);
 	void TickOrders(AVLKing* Unit, float Dt);
+	/** Shots on the move (SetMoveTarget): her target on the way into range, or the foe given her. */
+	void TickMoveShots(AVLKing* Unit, float Dt);
 	void TickShot(AVLKing* Unit, float Dt);
 	void Pose(AVLKing* Unit, float Dt);
 	void Loose(AVLKing* Unit);
 	void Approach(AVLKing* Unit, const FVector& At);
 	/** Is the first stretch of a shot from there to At free (no wall or roof right in front of the bow)? */
-	bool ClearShot(const AVLKing* Unit, const FVector& From, const FVector& At) const;
+	bool ClearShot(const AVLKing* Unit, const FVector& From, const FVector& At, const AActor* Aimed = nullptr) const;   // (Aimed: what she shoots at; null: her target)
 	/** The pull (cm/s2) on an arrow shot from From at To: what gives the arc ArcPeak, ArcPeakDistance and ArcGrowth
 	 *  ask for at that distance over the ground, at most ArrowGravity. */
 	float ShotGravity(const FVector& From, const FVector& To) const;
@@ -422,4 +443,9 @@ private:
 	bool bInternalOrder = false;    // the walk into range is her own order: it must not end the attack
 	int32 Approaches = 0;
 	float Cooldown = 0.f;
+	// ---- shots on the move
+	TWeakObjectPtr<AActor> MoveTarget;
+	float MoveCooldown = 0.f;
+	bool bMoveShot = false;         // the shot under way is one on the move (slower; she strafes)
+	bool bMoveFacing = false;       // she faces her aim for it (her turn to her way and her pace are held)
 };
