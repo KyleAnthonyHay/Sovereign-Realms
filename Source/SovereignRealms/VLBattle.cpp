@@ -2831,7 +2831,9 @@ void UVLBattle::TickAutoCombat(float Dt)
 					const AVLKing* CurrentUnit = Cast<AVLKing>(Current);
 					const bool bCurrentOnMe = CurrentUnit && CombatTarget(const_cast<AVLKing*>(CurrentUnit)) == U;
 					const bool bFoeOnMe = !FoeUnit || FoeUnit->IsGarrisoned() || CombatTarget(const_cast<AVLKing*>(FoeUnit)) == U;
-					if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && (FoeUnit || !CurrentUnit))
+					// (troops before buildings: a tower's archer on its lookout counts as the tower)
+					const bool bFoeTroop = FoeUnit && !FoeUnit->IsGarrisoned();
+					if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && (bFoeTroop || !CurrentUnit))
 					{
 						const float ToStriker = DistanceTo(Foe, U->GetFeet());
 						if (ToStriker <= View && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && CanGetAt(U, Foe, Reach))
@@ -2886,8 +2888,9 @@ void UVLBattle::TickAutoCombat(float Dt)
 				const AVLKing* CurrentUnit = Cast<AVLKing>(Current);
 				const bool bCurrentOnMe = CurrentUnit && CombatTarget(const_cast<AVLKing*>(CurrentUnit)) == U;
 				const bool bFoeOnMe = !FoeUnit || FoeUnit->IsGarrisoned() || CombatTarget(const_cast<AVLKing*>(FoeUnit)) == U;
-				// (troops before buildings: a tower or the castle shooting draws it off a building, never off a troop)
-				if (Foe && Foe != Current && !bCurrentOnMe && bFoeOnMe && (FoeUnit || !CurrentUnit))
+				// (troops before buildings: a tower or the castle shooting, or an archer on a tower's lookout, draws it off a
+				// building, never off a troop)
+				if (Foe && Foe != Current && !bCurrentOnMe && bFoeOnMe && ((FoeUnit && !FoeUnit->IsGarrisoned()) || !CurrentUnit))
 				{
 					const float ToStriker = DistanceTo(Foe, U->GetFeet());
 					if (ToStriker <= View && (!U->IsHolding() || ToStriker <= Reach * 1.1f))

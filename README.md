@@ -1936,8 +1936,8 @@ ResumeAttack`). The rule, exactly:
    then goes back to the target it was ordered at. Its order stack does not move meanwhile: the plate over the target
    stays "1", and the chain counts the unit as still on it.
 3. Except: if its target is a troop that is fighting it, it stays on its target (that is the fight it was sent to);
-   and a building shooting (a tower, the castle) never draws it off a troop it was sent at, only off a building
-   (troops before buildings). So troops sent at a farm and shot by a watch tower within 34.6 m go for the tower first;
+   and a building shooting (a tower, the castle, an archer on a tower's lookout) never draws it off a troop it was
+   sent at, only off a building (troops before buildings). So troops sent at a farm and shot by a watch tower within 34.6 m go for the tower first;
    the same troops shot from 45 m keep at the farm.
 4. If its target falls while it is fighting back (razed by the others), its chain goes on to the next item; on no
    chain (the enemy commander's attacks), the fight back becomes a fight of its own.
