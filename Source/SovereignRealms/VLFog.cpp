@@ -4,7 +4,9 @@
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLTroopShip.h"
+#include "VLNet.h"
 #include "Algo/BinarySearch.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Async/ParallelFor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/PostProcessVolume.h"
@@ -473,13 +475,59 @@ UVLFog::FEye* UVLFog::FindOrMakeEye(const AActor* A, bool bDefer)
 	return &E;
 }
 
+// ------------------------------------------------------------------------------------------------ the setting
+
+namespace
+{
+	const TCHAR* FogSection = TEXT("SovereignRealms.Gameplay");
+	int32 GFogSetting = -1;         // -1 not read yet, 0 off, 1 on
+}
+
+bool UVLFog::GetFogSetting()
+{
+	if (GFogSetting < 0)
+	{
+		bool bOn = true;
+		if (GConfig)
+		{
+			GConfig->GetBool(FogSection, TEXT("FogOfWar"), bOn, GGameUserSettingsIni);
+		}
+		GFogSetting = bOn ? 1 : 0;
+	}
+	return GFogSetting != 0;
+}
+
+void UVLFog::SetFogSetting(bool bOn)
+{
+	GFogSetting = bOn ? 1 : 0;
+	if (GConfig)
+	{
+		GConfig->SetBool(FogSection, TEXT("FogOfWar"), bOn, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("settings: fog of war %s"), bOn ? TEXT("on") : TEXT("off"));
+}
+
+bool UVLFog::FogWanted(const UObject* WorldContext)
+{
+	const UVLBattle* Battle = UVLBattle::Get(WorldContext);
+	if (Battle && Battle->IsNetGame() && !Battle->IsNetHost())
+	{
+		// the joining game: what the host chose (on until the game state has arrived)
+		const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+		const AVLGameState* State = World ? World->GetGameState<AVLGameState>() : nullptr;
+		return !State || State->bFogOfWar;
+	}
+	return GetFogSetting();
+}
+
 // ------------------------------------------------------------------------------------------------ the tick
 
 void UVLFog::Tick(float DeltaSeconds)
 {
 	UVLBattle* Battle = UVLBattle::Get(this);
 	const bool bPlaying = Battle && Battle->IsBattle() && Battle->GetState() != EVLMatch::Idle;
-	const bool bWant = bPlaying && CVarFog.GetValueOnGameThread() != 0 && (!Battle->IsTestWorld() || CVarFogTestWorld.GetValueOnGameThread() != 0);
+	const bool bWant = bPlaying && CVarFog.GetValueOnGameThread() != 0 && FogWanted(this) && (!Battle->IsTestWorld() || CVarFogTestWorld.GetValueOnGameThread() != 0);
 	if (bPlaying && !bWasPlaying)
 	{
 		// a new match: nothing explored yet; the level's own buildings are noted

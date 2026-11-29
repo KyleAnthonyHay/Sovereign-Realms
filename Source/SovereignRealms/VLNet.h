@@ -431,6 +431,10 @@ public:
 	UPROPERTY(Replicated)
 	double MusicStartedAt = 0.0;
 
+	/** The host's Settings > Fog of war (UVLFog::GetFogSetting), which rules the joining game's fog too. */
+	UPROPERTY(Replicated)
+	bool bFogOfWar = true;
+
 	UFUNCTION()
 	void OnRep_Kingdoms();
 

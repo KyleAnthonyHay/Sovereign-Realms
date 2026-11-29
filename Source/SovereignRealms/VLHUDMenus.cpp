@@ -13,6 +13,7 @@
 #include "VLLoadingScreen.h"
 #include "VLNet.h"
 #include "VLOnline.h"
+#include "VLFog.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/Canvas.h"
@@ -431,14 +432,15 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	AVLGameMode* GM = AVLGameMode::Local(this);
 	AVLKing* Me = King;
 #if PLATFORM_MAC
-	const int32 NumRows = 12;
+	const int32 NumRows = 13;
 #else
-	const int32 NumRows = 13;       // (Display mode and Resolution where the Mac has its Window row)
+	const int32 NumRows = 14;       // (Display mode and Resolution where the Mac has its Window row)
 #endif
+	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
-	const FFit Fit(*this, FitScale(600.f, 92.f + NumRows * 46.f + 2.f * 34.f + 96.f + 24.f));
+	const FFit Fit(*this, FitScale(600.f, 92.f + NumRows * 46.f + NumHeads * 34.f + 96.f + 24.f));
 	const float W = U(600.f), RowH = U(46.f), HeadH = U(34.f);
-	const float H = U(92.f) + NumRows * RowH + 2.f * HeadH + U(96.f) + U(24.f);
+	const float H = U(92.f) + NumRows * RowH + NumHeads * HeadH + U(96.f) + U(24.f);
 	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
 	Text(TEXT("SETTINGS"), X + W * 0.5f, Y + U(22.f), U(26.f), GoldBright, AlignCentre, Bold, U(5.f));
@@ -627,6 +629,27 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	RY += RowH;
 	// (no VSync row: it is always on, no tearing; user request 2026-11-23. UVLGraphics::OnWorldBeginPlay)
 #endif
+	// Gameplay: the fog of war (UVLFog::GetFogSetting; user request 2026-11-29). In a multiplayer match only the host
+	// chooses (sent to the joining game by AVLGameState::bFogOfWar); the joining player sees the host's choice, locked.
+	Head(TEXT("GAMEPLAY"));
+	Label(TEXT("Fog of war"));
+	{
+		const UVLBattle* Battle = UVLBattle::Get(this);
+		if (Battle && Battle->IsNetGame() && !Battle->IsNetHost())
+		{
+			const FBox2D Box = SliderBox();
+			Fill(Box.Min.X, Box.Min.Y, VX - Box.Min.X, Box.Max.Y - Box.Min.Y, Inset);
+			Outline(FBox2D(Box.Min, FVector2D(VX, Box.Max.Y)), A(Bronze, 0.5f), FMath::Max(1.f, U(1.f)));
+			TextIn(FBox2D(Box.Min, FVector2D(VX, Box.Max.Y)), FString::Printf(TEXT("%s  (the host decides)"), UVLFog::FogWanted(this) ? TEXT("On") : TEXT("Off")),
+				U(15.f), Dim, AlignCentre, Bold);
+		}
+		else
+		{
+			const int32 Pick = Segments(5, { TEXT("On"), TEXT("Off") }, UVLFog::GetFogSetting() ? 0 : 1);
+			if (Pick != INDEX_NONE) { UVLFog::SetFogSetting(Pick == 0); }
+		}
+	}
+	RY += RowH;
 	Head(TEXT("CAMERA"));
 	Label(TEXT("Camera angle"));
 	if (Choice(VLId::Setting + 5, AVLKing::CameraAngleName(Me ? Me->GetCameraAngle() : 2), IsTitle() ? nullptr : TEXT("V")) && Me) { Me->CycleCameraAngle(); }

@@ -4,6 +4,7 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLConstruction.h"
+#include "VLFog.h"
 #include "VLGameMode.h"
 #include "VLHUD.h"
 #include "VLKing.h"
@@ -275,6 +276,7 @@ void AVLGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AVLGameState, Match);
 	DOREPLIFETIME(AVLGameState, MusicSong);
 	DOREPLIFETIME(AVLGameState, MusicStartedAt);
+	DOREPLIFETIME(AVLGameState, bFogOfWar);
 }
 
 void AVLGameState::BeginPlay()
@@ -346,6 +348,7 @@ void AVLGameState::Push(UVLBattle& Battle)
 	// the match and the two kingdoms: plain properties (the engine sends one only when it differs from what was sent)
 	Match.State = uint8(Battle.State);
 	Match.bBattle = Battle.bBattle;
+	bFogOfWar = UVLFog::GetFogSetting();     // (the host's choice rules the joining game's fog)
 	Match.Winner = int8(Battle.Winner);
 	Match.Clock = FMath::FloorToInt(Battle.Clock);
 	Match.bAbandoned = Battle.bAbandoned;
