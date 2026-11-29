@@ -21,9 +21,9 @@ the game) and highland_layout.py (the river and its bridges). Everything in it i
                 between a side and the middle, and so between the two sides
   the middle    level ground to build on, two neutral mines side by side in a knoll of rock, the old ruins south of
                 them and in a glade to the north
-  each side     its castle, a watch tower, its home mine in a crag, a walled harbour (a quay under a stone wall with
-                two towers, a stair down to it, the pier, the side's troop ship), a few cottages and fenced fields
-                (scenery), and a second mine further off on its own bank (neutral: to be claimed)
+  each side     its castle, a watch tower, two farms (real ones: the side's own from the start), its home mine in a
+                crag, a walled harbour (a quay under a stone wall with two towers, a stair down to it, the pier, the
+                side's troop ship), and a second mine further off on its own bank (neutral: to be claimed)
   the woods     everything else: thick wood on a rolling floor nobody walks on (behind the hidden walls and the lid,
                 as on Realm v3), so the roads, the meadows and the bridges are the map
   from the sea  each harbour's quay, and an old stone landing on each side's coast, where the other side's troop
@@ -192,16 +192,23 @@ def bridge_ends(name):
 
 # ---- buildings: name -> (mesh, x, y, z, yaw, team). Fronts face -Y at yaw 0, -X (west) at yaw -90, +X (east) at yaw 90.
 KIND = {"SM_Dock": "Dock", "SM_Castle": "Castle", "SM_MineCliff": "Gold Mine", "SM_WatchTower": "Watch Tower", "SM_PlazaBanner": "Village Banner",
-        BRIDGE_MESH: "Bridge"}
-# Each side starts with its castle, its home mine and a watch tower on the road to its bridge (the battle maps' rule:
-# no farm, no barracks). The four other mines are neutral: two in the middle, one further off on each side's own bank.
+        "SM_Farmstead_A": "Farm", "SM_Farmstead_B": "Farm", BRIDGE_MESH: "Bridge"}
+# Each side starts with its castle, its home mine, a watch tower on the road to its bridge and TWO FARMS (the owner,
+# 2026-11-29: no cottages and fenced fields that only look like farms: none, or real ones the side starts with). They
+# are the map's own, as its tower is: buildings of the match (Selectable, Name:Farm, Team), not counted in the farm
+# limit. Each side's stand either side of its town, 45 to 60 m from its castle; one of each look (A, B) a side. No
+# barracks. The four other mines are neutral: two in the middle, one further off on each side's own bank.
 _SPEC = dict(
     castle0=("SM_Castle", -168.0, -78.0, 0.0, 0),
     mine0=("SM_MineCliff", -96.0, -158.0, -90.0, 0),              # the player's: in the crag over the inlet, facing west
     tower0=("SM_WatchTower", -146.0, -66.0, 0.0, 0),
+    farm0a=("SM_Farmstead_A", -134.0, -114.0, -90.0, 0),          # east of the town's road, its gate west to it
+    farm0b=("SM_Farmstead_B", -198.0, -106.0, 90.0, 0),           # west of it, its gate east
     castle1=("SM_Castle", 158.0, 120.0, 0.0, 1),
     mine1=("SM_MineCliff", 120.0, 196.0, 0.0, 1),                 # the enemy's: at the foot of the north range, facing south
     tower1=("SM_WatchTower", 132.0, 98.0, 0.0, 1),
+    farm1a=("SM_Farmstead_A", 170.0, 147.0, -90.0, 1),            # north of the castle, its gate west to the mine's road
+    farm1b=("SM_Farmstead_B", 166.0, 60.0, -90.0, 1),             # south of the town, its gate west to the bridge's road
     mine_n1=("SM_MineCliff", -30.0, 24.0, 0.0, "Neutral"),        # the middle's two, side by side in the knoll
     mine_n2=("SM_MineCliff", 30.0, 24.0, 0.0, "Neutral"),
     mine_nw=("SM_MineCliff", -170.0, 156.0, 0.0, "Neutral"),      # the player's bank, far north: under the north-west massif
@@ -314,11 +321,8 @@ def berth(pt):
 ZONES = dict(Middle=(0.0, -4.0), WestBridge=BRIDGE_W, EastBridge=BRIDGE_E, Ruins=(0.0, -24.0), NorthGlade=(4.0, 86.0))
 # the level ground to build on in the middle: (name, x, y, rx, ry)
 PADS = [("middle_west", -52.0, -22.0, 22.0, 12.0), ("middle_east", 52.0, -22.0, 22.0, 12.0)]
-# ---- scenery in the towns: cottages (not buildings of the match: nobody owns them), fenced fields (x0, y0, x1, y1, crop, gate side)
-COTTAGES = [("SM_FarmCottage_A", -198.0, -112.0, 90.0), ("SM_FarmCottage_B", -203.0, -132.0, 90.0), ("SM_FarmCottage_A", -196.0, -160.0, 0.0),
-            ("SM_FarmCottage_B", 203.0, 126.0, -90.0), ("SM_FarmCottage_A", 212.0, 146.0, -90.0), ("SM_FarmCottage_B", 156.0, 152.0, 0.0)]
-FIELDS = [(-142.0, -128.0, -128.0, -112.0, "wheat", "w"), (-140.0, -150.0, -126.0, -136.0, "greens", "w"), (-208.0, -92.0, -194.0, -78.0, "wheat", "e"),
-          (168.0, 36.0, 182.0, 50.0, "wheat", "w"), (198.0, 148.0, 210.0, 160.0, "greens", "s"), (170.0, 136.0, 184.0, 150.0, "wheat", "s")]
+# (No scenery that looks like a building of the match: the towns had six cottages nobody owned and six fenced fields of
+# wheat and greens; the owner had them out, 2026-11-29. What stands in a town is the side's: see _SPEC.)
 # ---- the ruins: (mesh, x, y, yaw). A broken ring round an arch south of the middle's mines; an arch and fallen stones in the north glade
 RUINS = [("SM_Ruin_Arch", 0.0, -24.0, 0.0), ("SM_Ruin_Pillar_A", -9.0, -21.0, 0.0), ("SM_Ruin_Pillar_B", 9.5, -21.5, 90.0), ("SM_Ruin_Pillar_A", 12.0, -29.0, 0.0),
          ("SM_Ruin_Pillar_C", -12.5, -30.0, 30.0), ("SM_Ruin_Block", -5.0, -34.0, 20.0), ("SM_Ruin_Block", 6.0, -35.0, 100.0), ("SM_Ruin_Pillar_B", -1.0, -37.0, 0.0),
@@ -341,6 +345,8 @@ def _roads():
         dict(pts=[PLAZA0, (-150.0, -84.0), fork0], w=2.0, surf=COBBLE, clear=11.0),
         dict(pts=[fork0, (-114.0, -26.0), (-108.0, -10.0), wb[0]], w=2.0, surf=DIRT, clear=11.0),
         dict(pts=[(-150.0, -84.0), (-146.0, -78.0), G_["tower0"]], w=1.2, surf=COBBLE, clear=6.0),
+        dict(pts=[G_["farm0a"], (-164.5, -113.0)], w=1.0, surf=DIRT, clear=6.0),          # a track from each farm's gate to the town's road
+        dict(pts=[G_["farm0b"], (-166.5, -105.0)], w=1.0, surf=DIRT, clear=6.0),
         # north along the Westwater to the far mine; a track down to the old landing
         dict(pts=[fork0, (-142.0, -12.0), (-152.0, 40.0), (-158.0, 92.0), (-166.0, 124.0), G_["mine_nw"]], w=1.4, surf=DIRT, clear=9.0),
         dict(pts=[(-142.0, -12.0), (-176.0, -18.0), w0], w=1.2, surf=DIRT, clear=7.0),
@@ -356,6 +362,8 @@ def _roads():
         dict(pts=[PLAZA1, (146.0, 88.0), fork1], w=2.0, surf=COBBLE, clear=11.0),
         dict(pts=[fork1, (114.0, 46.0), (108.0, 34.0), eb[1]], w=2.0, surf=DIRT, clear=11.0),
         dict(pts=[(146.0, 88.0), (140.0, 88.5), G_["tower1"]], w=1.2, surf=COBBLE, clear=6.0),
+        dict(pts=[G_["farm1a"], (135.0, 146.0)], w=1.0, surf=DIRT, clear=6.0),            # the farms' tracks: to the mine's road, to the bridge's
+        dict(pts=[G_["farm1b"], (146.0, 64.0), (136.0, 75.0)], w=1.0, surf=DIRT, clear=6.0),
         # south down the east bank to the far mine; a track to the old landing
         dict(pts=[fork1, (140.0, 20.0), (150.0, -30.0), (160.0, -72.0), (172.0, -104.0), G_["mine_se"]], w=1.4, surf=DIRT, clear=9.0),
         dict(pts=[PLAZA1, (178.0, 108.0), (188.0, 140.0), (194.0, 162.0), w1], w=1.2, surf=DIRT, clear=7.0),
@@ -631,7 +639,7 @@ def heights():
     R["rside"] = rsides & ~stage
     h = np.where(stage & ~rfloor, DOCK_Z, h)
 
-    # ---- the rock the mines are set in, the buildings' pads, the fields' and the cottages' ground
+    # ---- the rock the mines are set in, the buildings' pads
     for k in BUILD:
         if BUILD[k][0] == "SM_MineCliff":
             h = np.where(behind(k, X, Y), np.maximum(h, BUILD[k][3] + 5.0), h)
@@ -641,18 +649,7 @@ def heights():
             h, _bay = minehill.embed(X, Y, h, BUILD[k][1], BUILD[k][2], BUILD[k][3], BUILD[k][4])
         else:
             h = np.where(in_rect(X, Y, (x0, y0, x1, y1)), z, h)
-    yards = []
-    for (x0, y0, x1, y1, _c, _g) in FIELDS:
-        z = zb((x0 + x1) / 2.0, (y0 + y1) / 2.0)
-        yards.append((x0, y0, x1, y1, z))
-        h = np.where(in_rect(X, Y, (x0, y0, x1, y1), 0.9), z, h)
-    for (mesh, cx, cy, yaw) in COTTAGES:
-        (bx0, by0, _), (bx1, by1, _) = _bounds(mesh)
-        cs = [rot(a, b, yaw) for a in (bx0, bx1) for b in (by0, by1)]
-        r = (cx + min(c[0] for c in cs) - 1.0, cy + min(c[1] for c in cs) - 1.0, cx + max(c[0] for c in cs) + 1.0, cy + max(c[1] for c in cs) + 1.0)
-        z = zb(cx, cy)
-        yards.append(r + (z,))
-        h = np.where(in_rect(X, Y, r), z, h)
+    yards = []                                                              # (level ground kept free that is no building's: none now)
     # (the bridges' ends stand on level ground)
     for name in BRIDGES:
         h = np.where(bridge_rect(X, Y, name, BRIDGE_HALF + 4.0, 4.0) & ~water & (d_riv > 0.4), MID_Z, h)
@@ -759,8 +756,6 @@ def surface(G):
     s[tame & (noise2(X, Y, 3.0, 63) > 0.86)] = MOSSY
     rd = G["roads"] >= 0
     s[rd & ~wild] = G["roads"][rd & ~wild]
-    for (x0, y0, x1, y1, _c, _g) in FIELDS:                                 # the fields' soil
-        s[in_rect(X, Y, (x0, y0, x1, y1), -0.4)] = DIRT
     side = R["rside"]
     s[side] = np.where(hs[side] > 0.5, STONE, MOSSY)
     s[G["stage"]] = np.where(hs[G["stage"]] > 0.3, COBBLE, STONE)
@@ -976,30 +971,8 @@ def things(G, s):
     for (mesh, x, y, yaw) in RUINS:
         sc.add(mesh, x, y, yaw, group="ruins", r=1.4)
 
-    # ---- the towns' scenery: cottages (no tags: not buildings of the match), fenced fields
-    def crops(x0, y0, x1, y1, z, mesh="SM_Wheat", step=1.0, scale=(0.92, 1.1), jitter=0.06):
-        nx, ny = max(1, int(round((x1 - x0) / step))), max(1, int(round((y1 - y0) / step)))
-        for i in range(nx):
-            for j in range(ny):
-                x = x0 + (i + 0.5) * (x1 - x0) / nx + rng.uniform(-jitter, jitter)
-                y = y0 + (j + 0.5) * (y1 - y0) / ny + rng.uniform(-jitter, jitter)
-                m = mesh if isinstance(mesh, str) else mesh[j % len(mesh)]
-                sc.add(m, x, y, float(rng.integers(0, 4)) * 90.0 + rng.uniform(-8, 8), float(rng.uniform(*scale)), z=z, group="farm")
-
-    for (mesh, x, y, yaw) in COTTAGES:
-        it = sc.add(mesh, x, y, yaw, z=zb(x, y) - 0.01, group="cottages", r=4.0)
-        it["decor"] = True
-    for (x0, y0, x1, y1, kind, gs) in FIELDS:
-        z = zb((x0 + x1) / 2.0, (y0 + y1) / 2.0)
-        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-        sc.fence((x0, y0, x1, y1), z, (gs, cx - 1.0, cx + 1.0) if gs in "sn" else (gs, cy - 1.0, cy + 1.0))
-        if kind == "wheat":
-            crops(x0 + 0.7, y0 + 0.7, x1 - 0.7, y1 - 0.7, z)
-        else:
-            crops(x0 + 0.8, y0 + 0.8, x1 - 0.8, y1 - 0.8, z, mesh=["SM_Bush_C", "SM_Flowers_B", "SM_Bush_C", "SM_Flowers_D", "SM_GrassTuft_C"], step=0.9,
-                  scale=(0.55, 0.7), jitter=0.03)
-        sc.add("SM_HayStack", x0 - 1.6, y0 + 1.2, 15.0, z=z, group="farm", r=0.9)
-
+    # (the farms are buildings, above: each farmstead's wheat is its own, placed with it from its sidecar; the towns
+    # have no cottages and no fields that are nobody's)
     clutter = []
     for t in "01":
         clutter += [("SM_FlowerPlanter", front("castle" + t, 1.0, -3.6), 0), ("SM_FlowerPlanter", front("castle" + t, 1.0, 3.6), 0),
@@ -1232,7 +1205,7 @@ def balance(G, verbose=False):
 
     def side(t):
         s, o = str(t), str(1 - t)
-        return dict(home_mine=d(t, "mine" + s), tower=d(t, "tower" + s), quay=d(t, "quay" + s), far_mine=d(t, "mine_nw" if t == 0 else "mine_se"),
+        return dict(home_mine=d(t, "mine" + s), tower=d(t, "tower" + s), farm_a=d(t, "farm" + s + "a"), farm_b=d(t, "farm" + s + "b"), quay=d(t, "quay" + s), far_mine=d(t, "mine_nw" if t == 0 else "mine_se"),
                     own_landing=d(t, "landing_west" if t == 0 else "landing_east"), own_bridge=d(t, "bridge" + s), middle=d(t, "middle"),
                     middle_mine_west=d(t, "mine_n1"), middle_mine_east=d(t, "mine_n2"), north_glade=d(t, "glade"),
                     enemy_bridge=d(t, "bridge" + o), enemy_castle=d(t, "castle" + o), enemy_quay=d(t, "quay" + o))
@@ -1467,7 +1440,7 @@ def debug(layout, G, s, path=None):
         a, b = px(bx - BRIDGE_HALF, by + 3.0), px(bx + BRIDGE_HALF, by - 3.0)
         dr.rectangle([a[0], a[1], b[0], b[1]], outline=(255, 255, 0), width=2)
     for it in layout["instances"]:
-        if it.get("group") in ("port", "ruins", "cottages") or it["mesh"] == SHIP:
+        if it.get("group") in ("port", "ruins") or it["mesh"] == SHIP:
             c = px(it["pos"][0], it["pos"][1])
             dr.rectangle([c[0] - 5, c[1] - 5, c[0] + 5, c[1] + 5], outline=(255, 200, 0), width=2)
     path = path or os.path.join(ROOT, "Saved", NAME + "_plan.png")

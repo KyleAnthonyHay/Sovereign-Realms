@@ -9,7 +9,8 @@ SM_StonebridgeSea, SM_StonebridgeBarrier, SM_StoneBridge, SM_NeutralBanner.
 
   tags Selectable, Name:<kind>, Team:0|1|Neutral   every building: the player's (0), the enemy's (1); Neutral: the four
                       mines to be claimed (two in the middle, one far off on each side's bank) and the two bridges
-                      (Name:Bridge: the enemy's commander reads the crossings from them)
+                      (Name:Bridge: the enemy's commander reads the crossings from them). Each side's two farms
+                      (SM_Farmstead_A / _B, Name:Farm) are buildings like the rest: the map's own, from the start
   tag TeamStart:0 / TeamStart:1    a TargetPoint in front of each castle (the PlayerStart stands on TeamStart:0)
   tag Rally:0 / Rally:1            a TargetPoint by each side's road to its bridge, where its troops gather
   tags Middle, WestBridge, EastBridge, Ruins, NorthGlade   TargetPoints of the contested ground (terrain only)
@@ -25,7 +26,7 @@ SM_StonebridgeSea, SM_StonebridgeBarrier, SM_StoneBridge, SM_NeutralBanner.
   actor Forest        an AVLForest: every tree and all the undergrowth as instanced components
   actor Sky           an AVLSky: the clouds over the mountains and beyond the edges, the flocks of birds
 The enemy's cloth (banners, flags) is MI_Vox_cloth_Enemy; the neutral mines' banners (SM_NeutralBanner) are painted
-purple. The towns' cottages are scenery: they carry no tags (nobody owns or selects them).
+purple. Nothing in the towns only looks like a building of the match (the cottages and fenced fields are gone).
 """
 import json
 import math
@@ -37,7 +38,7 @@ ROOT = os.path.abspath(unreal.Paths.project_dir())
 L = {"NO_MAIN": True, "__name__": "build_level", "LOOK": globals().get("LOOK") or {}}
 exec(open(os.path.join(ROOT, "Tools", "ue", "build_level.py")).read(), L)
 L["MAP"] = "/Game/Maps/L_StonebridgeVale"
-L["SELECTABLE"].update({"SM_Dock": "Dock", "SM_StoneBridge": "Bridge"})
+L["SELECTABLE"].update({"SM_Dock": "Dock", "SM_StoneBridge": "Bridge", "SM_Farmstead_A": "Farm", "SM_Farmstead_B": "Farm"})
 SRC = L["SRC"]
 vec, spawn, place, lamps, meta = L["vec"], L["spawn"], L["place"], L["lamps"], L["meta"]
 eas, eal, les = L["eas"], L["eal"], L["les"]
@@ -268,7 +269,7 @@ def main():
                 skipped[it["mesh"]] = skipped.get(it["mesh"], 0) + 1
                 continue
             placed += 1
-            tags = [] if it.get("decor") else list(a.tags)              # (scenery: a cottage nobody owns or selects)
+            tags = [] if it.get("decor") else list(a.tags)              # (decor: scenery of a building's mesh, nobody's; the plan has none now)
             for t in it.get("tags", []):
                 tags.append(unreal.Name(t))
             if "team" in it:
