@@ -2,6 +2,7 @@
 """The screenshots of L_StonebridgeVale (the editor open on L_StonebridgeVale; starts and stops its own play session):
 
     python Tools/stonebridgevale_shots.py [name ...]        -> Saved/Screenshots/VL/stonebridgevale_<name>.png
+    python Tools/stonebridgevale_shots.py game [name ...]   the same from the game itself (no editor needed: see game())
 
 Each view is a free camera at a place of the plan (metres, +Y north) looking at another; the postcard and the hero's
 own view are the game's. Without names: all of them. Written from realmv3_shots.py.
@@ -46,7 +47,75 @@ def command(v):
     return "vl.View free %.0f %.0f %.0f %.1f %.1f %.0f" % (cx * 100, -cy * 100, cz * 100, pitch, yaw, fov)
 
 
+def game(names):
+    """The same pictures from the game itself (the editor binary with -game, a match against the easy enemy): needs no
+    open editor and leaves an open one alone. Its own command inbox and log; the log's lines about the level (the path
+    grid, the shore, the ships, the enemy's map) are printed at the end."""
+    import re
+    import subprocess
+    import vl_env
+    names = names or list(VIEWS)
+    saved = os.path.join(ROOT, "Saved")
+    inbox = os.path.join(saved, "VLStonebridgeCommands.txt")
+    log = os.path.join(saved, "Logs", "stonebridgevale_shots.log")
+    for p in (inbox, log):
+        if os.path.exists(p):
+            os.remove(p)
+    proc = subprocess.Popen([vl_env.editor_binary(), vl_env.PROJECT, "/Game/Maps/L_StonebridgeVale?Match=1?Difficulty=0", "-game", "-windowed", "-ResX=1672",
+                             "-ResY=941", "-nosplash", "-unattended", "-nosound", "-abslog=" + log, "-VLInbox=" + os.path.basename(inbox)])
+
+    def send(lines, timeout=120.0):
+        with open(inbox + ".tmp", "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.replace(inbox + ".tmp", inbox)
+        end = time.time() + timeout
+        while os.path.exists(inbox) and time.time() < end and proc.poll() is None:
+            time.sleep(0.1)
+        return not os.path.exists(inbox)
+
+    def logged(pattern):
+        if not os.path.exists(log):
+            return []
+        with open(log, encoding="utf-8", errors="replace") as f:
+            return [l.rstrip() for l in f if re.search(pattern, l)]
+
+    try:
+        end = time.time() + 900
+        while not logged("GRID built") and time.time() < end and proc.poll() is None:
+            time.sleep(1.0)
+        if not logged("GRID built"):
+            print("the level did not come up (see %s)" % log)
+            return 1
+        time.sleep(8)
+        send(["ShowHUD", "vl.Fog 0", command(VIEWS[names[0]])])
+        time.sleep(6)
+        for n in names:
+            name = "stonebridgevale_" + n.rstrip("_")
+            path = os.path.join(pie.SHOTS, name + ".png")
+            if os.path.exists(path):
+                os.remove(path)
+            send([command(VIEWS[n])])
+            time.sleep(6)
+            send(["vl.Shot " + name])
+            end = time.time() + 20
+            while not os.path.exists(path) and time.time() < end:
+                time.sleep(0.1)
+            print(path if os.path.exists(path) else "no screenshot: " + name)
+        for l in logged(r"LogSovereignRealms.*(GRID built|level collision|shore: |ship: |fleet|AI: |AI map|match|Warning|Error)")[:60]:
+            print(re.sub(r"^\[[^\]]*\]\[[ \d]*\]", "", l)[:400])
+    finally:
+        if proc.poll() is None:
+            send(["quit"], 15)
+            try:
+                proc.wait(30)
+            except Exception:
+                proc.kill()
+    return 0
+
+
 def main(names):
+    if names and names[0] == "game":
+        return game(names[1:])
     names = names or list(VIEWS)
     pie.main(["start", "8"])
     pie.run(["vl.StartMatch 0"])

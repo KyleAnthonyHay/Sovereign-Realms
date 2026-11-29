@@ -11,7 +11,7 @@ bridge on one arch over the river's gorge). Dry stone in the house style, on the
                    The level tags it Selectable, Name:Bridge (the enemy's commander reads the crossings from that
                    tag) and Team:Neutral.
   SM_NeutralBanner the banner beside a neutral gold mine's mouth (the concept's purple banners with crossed picks): a
-                   post 4 m high on a stone foot, a crossbar, a purple cloth 1.25 x 2 m with a gold border and two
+                   post 4.4 m high on a stone foot, a crossbar, a purple cloth 1.5 x 2.25 m with a gold border and two
                    white picks crossed, swallow-tailed. The cloth sways (hang); it faces -Y.
 """
 import os
@@ -90,36 +90,36 @@ def build_stone_bridge():
     return V.join([v], "SM_StoneBridge")
 
 
-PICKS = ["GGGGGGGGGG",
-         "GPPPPPPPPG",
-         "GWWWPPWWWG",
-         "GWPWPPWPWG",
-         "GPPPWWPPPG",
-         "GPPPWWPPPG",
-         "GPPWPPWPPG",
-         "GPWPPPPWPG",
-         "GWPPPPPPWG",
-         "GPPPPPPPPG",
-         "GPPPPPPPPG",
-         "GPPPPPPPPG",
-         "GPPPGGPPPG",
-         "GPPG..GPPG",
-         "GPG....GPG",
-         "GG......GG"]
+PICKS = ["GGGGGGGGGGGG",
+         "GPPPPPPPPPPG",
+         "GWWWPPPPWWWG",
+         "GPPWWPPWWPPG",
+         "GPPPWWWWPPPG",
+         "GPPPPWWPPPPG",
+         "GPPPWWWWPPPG",
+         "GPPWWPPWWPPG",
+         "GPWWPPPPWWPG",
+         "GPWPPPPPPWPG",
+         "GPPPPPPPPPPG",
+         "GPPPPPPPPPPG",
+         "GPPPPPPPPPPG",
+         "GPPPPGGPPPPG",
+         "GPPPG..GPPPG",
+         "GPPG....GPPG",
+         "GPG......GPG",
+         "GG........GG"]
 PURPLE = ["#6a2c9c", "#5f2690", "#7434a8"]
 
 
 def build_neutral_banner():
     """A neutral mine's banner. Origin: the middle of its foot; the cloth faces -Y."""
-    b = Vox(14, 8, 36, VOX, origin=(7, 4, 0), name="neutral_banner_post", seed=4)
+    b = Vox(14, 8, 38, VOX, origin=(7, 4, 0), name="neutral_banner_post", seed=4)
     b.box(4, 1, 0, 10, 7, 3, "stone")
     b.chunky("stone", cell=2, p=0.3, seed=3)
-    b.box(6, 3, 3, 8, 5, 33, "post")
-    b.box(6, 3, 33, 8, 5, 34, "gold")
-    b.box(5, 2, 34, 9, 6, 35, "gold")
-    b.box(1, 2, 30, 13, 3, 31, "beam", "#c88a3c")                         # the crossbar, in front of the post
-    b.set(0, 2, 30, "gold")
-    b.set(13, 2, 30, "gold")
+    b.box(6, 3, 3, 8, 5, 35, "post")
+    b.box(6, 3, 35, 8, 5, 36, "gold")
+    b.box(5, 2, 36, 9, 6, 37, "gold")
+    b.box(0, 2, 32, 14, 3, 33, "beam", "#c88a3c")                         # the crossbar, in front of the post
     c = Vox(len(PICKS[0]), 1, len(PICKS), VOX, origin=(len(PICKS[0]) / 2.0, 0.5, len(PICKS)), name="neutral_banner_cloth", seed=6)
     for j, row in enumerate(PICKS):
         for i, ch in enumerate(row):
@@ -128,7 +128,7 @@ def build_neutral_banner():
             col = {"G": "#e9b62c", "W": "#f3efe6"}.get(ch) or PURPLE[(i * 7 + j * 3) % len(PURPLE)]
             c.set(i, 0, len(PICKS) - 1 - j, "paint", col)
     c.hang()
-    c.at(0.0, -1.5 * VOX, 30 * VOX)
+    c.at(0.0, -1.5 * VOX, 32 * VOX)
     return V.join([b, c], "SM_NeutralBanner")
 
 

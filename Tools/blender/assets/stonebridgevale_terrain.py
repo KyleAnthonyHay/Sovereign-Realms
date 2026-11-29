@@ -36,6 +36,7 @@ BV = 2.0             # the sea's voxel
 WALL_TOP = 40.0      # the hidden walls' top (the open ground is at 0 to 2 m)
 LID_TOP = 16.0       # no lid over ground higher than this (the mountains' ledges: small, apart, and nobody reaches them)
 SNOW = "#f2f6fb"
+SNOW_DEEP = 8        # voxels of snow on a snowy column (2 m)
 # The ground's further levels of detail (Tools/ue/stonebridgevale_lods.py): the same shape with its flat faces joined into
 # quads of up to 1 m (LOD 1) and 4 m (LOD 2). Not a coarser ground: no height changes; see merge_far.
 FAR_PASSES = (2, 4)
@@ -231,9 +232,12 @@ def build_terrain(G, s):
             depth = t[:, :, None] - 1 - K                                   # 0 = the surface voxel
             layer = np.where(depth == 0, surf_ids[s[sl]][:, :, None], np.where((depth <= earth[sl][:, :, None]) & ~hard[sl][:, :, None], dirt, stone)).astype(np.uint8)
             layer[(depth == 0) & mossy_top[sl][:, :, None]] = mossy
+            # (the snow is two metres deep: the sides of the steps it lies on are white too, not bare rock under a white lid)
+            cap = snow[sl][:, :, None] & (depth >= 0) & (depth < SNOW_DEEP)
+            layer[cap] = IDS["paint"]
             v.m[:] = np.where(depth >= 0, layer, 0)
             if snow[sl].any():
-                v.c[(depth == 0) & snow[sl][:, :, None]] = white
+                v.c[cap] = white
             del depth, layer
             a = v.mesh_arrays()
             del v

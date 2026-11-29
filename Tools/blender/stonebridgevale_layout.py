@@ -161,7 +161,7 @@ RANGES = [
     # the south-east: down the east coast, round the corner and along the south coast to the inlet
     [(248, -64, 16, 16), (236, -122, 42, 32), (212, -178, 62, 44), (160, -212, 54, 40), (100, -218, 38, 30), (40, -218, 44, 30), (-6, -214, 26, 20)],
 ]
-SNOW_LINE = 40.0
+SNOW_LINE = 27.0                  # metres over the valley: snow lies on what is level above it, and on everything 5 m higher
 
 # ---- the streams. Each stretch: (points, half width). Narrow where a bridge crosses.
 BRIDGE_W = (-100.0, -10.0)        # the bridges' middles; both run east-west (yaw 90), 12 m long
@@ -318,7 +318,7 @@ PADS = [("middle_west", -52.0, -22.0, 22.0, 12.0), ("middle_east", 52.0, -22.0, 
 COTTAGES = [("SM_FarmCottage_A", -198.0, -112.0, 90.0), ("SM_FarmCottage_B", -203.0, -132.0, 90.0), ("SM_FarmCottage_A", -196.0, -160.0, 0.0),
             ("SM_FarmCottage_B", 203.0, 126.0, -90.0), ("SM_FarmCottage_A", 212.0, 146.0, -90.0), ("SM_FarmCottage_B", 156.0, 152.0, 0.0)]
 FIELDS = [(-142.0, -128.0, -128.0, -112.0, "wheat", "w"), (-140.0, -150.0, -126.0, -136.0, "greens", "w"), (-208.0, -92.0, -194.0, -78.0, "wheat", "e"),
-          (176.0, 44.0, 190.0, 58.0, "wheat", "w"), (198.0, 148.0, 210.0, 160.0, "greens", "s"), (170.0, 136.0, 184.0, 150.0, "wheat", "s")]
+          (168.0, 36.0, 182.0, 50.0, "wheat", "w"), (198.0, 148.0, 210.0, 160.0, "greens", "s"), (170.0, 136.0, 184.0, 150.0, "wheat", "s")]
 # ---- the ruins: (mesh, x, y, yaw). A broken ring round an arch south of the middle's mines; an arch and fallen stones in the north glade
 RUINS = [("SM_Ruin_Arch", 0.0, -24.0, 0.0), ("SM_Ruin_Pillar_A", -9.0, -21.0, 0.0), ("SM_Ruin_Pillar_B", 9.5, -21.5, 90.0), ("SM_Ruin_Pillar_A", 12.0, -29.0, 0.0),
          ("SM_Ruin_Pillar_C", -12.5, -30.0, 30.0), ("SM_Ruin_Block", -5.0, -34.0, 20.0), ("SM_Ruin_Block", 6.0, -35.0, 100.0), ("SM_Ruin_Pillar_B", -1.0, -37.0, 0.0),
@@ -746,7 +746,7 @@ def surface(G):
     high = np.clip((up - 6.0) / 22.0, 0.0, 1.0)
     s[rock] = np.where(hs[rock] > 0.55 - 0.32 * high[rock], STONE, MOSSY)
     line = SNOW_LINE + (noise2(X, Y, 18.0, 99) - 0.5) * 14.0
-    snow = mtn & (up > line) & ((drop < 1.25) | (up > line + 9.0))
+    snow = mtn & (up > line) & ((drop < 1.25) | (up > line + 5.0))
     s[snow] = SNOW
     # the crags, the knoll and the gorge's outcrops
     s[tor] = np.where(hs[tor] > 0.45, STONE, MOSSY)
