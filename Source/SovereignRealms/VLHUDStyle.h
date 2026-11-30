@@ -19,7 +19,7 @@ namespace VLStyle
 	const FLinearColor Parchment(0.93f, 0.89f, 0.78f, 1.f);
 	const FLinearColor ParchmentFill(0.80f, 0.73f, 0.56f, 0.97f);
 	const FLinearColor Ink(0.045f, 0.030f, 0.018f, 1.f);
-	const FLinearColor Dim(0.60f, 0.61f, 0.62f, 1.f);
+	const FLinearColor DimInk(0.60f, 0.61f, 0.62f, 1.f);
 	/** Patrols, everywhere they are drawn (the route lines, the minimap, a ship's course): violet, clear of the moves'
 	 *  blue and the attacks' red (the owner, 2026-11-24). */
 	const FLinearColor PatrolViolet(0.80f, 0.45f, 1.f, 0.95f);

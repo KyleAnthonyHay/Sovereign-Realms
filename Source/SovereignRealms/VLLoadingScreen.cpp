@@ -318,7 +318,7 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 				FSlateDrawElement::MakeText(Out, Layer, Geo.ToPaintGeometry(FVector2f(Extent.X * 1.5f + 8.f, Extent.Y) / Dpi, FSlateLayoutTransform(At / Dpi)),
 					String, Font, ESlateDrawEffect::None, Color);
 			};
-			const FLinearColor TextGold(VLStyle::Gold.ToFColor(false)), TextParchment(VLStyle::Parchment.ToFColor(false)), TextDim(VLStyle::Dim.ToFColor(false));     // (not Gold / Parchment / Dim: a unity build puts VLStyle's in scope)
+			const FLinearColor TextGold(VLStyle::Gold.ToFColor(false)), TextParchment(VLStyle::Parchment.ToFColor(false)), TextDim(VLStyle::DimInk.ToFColor(false));     // (not Gold / Parchment / Dim: a unity build puts VLStyle's in scope)
 			const float Line = FMath::Max(FMath::RoundToFloat(Size.Y * 0.030f), 10.f);
 			const float WordsY = GroundY + Z * 3.f + Size.Y * 0.045f;
 			if (bLoaded && Shared->bWait)

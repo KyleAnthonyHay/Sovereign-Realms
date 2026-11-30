@@ -1013,7 +1013,7 @@ void AVLHUD::KeyCap(const FString& Key, float RightX, float Y, bool bEnabled)
 	Fill(Box.Min.X, Box.Min.Y, W, H, bEnabled ? Gold : A(Bronze, 0.9f));
 	const float B = FMath::Max(1.f, U(1.f));
 	Fill(Box.Min.X + B, Box.Min.Y + B, W - 2.f * B, H - 2.f * B, FLinearColor(0.02f, 0.028f, 0.05f, 1.f));
-	TextIn(Box, Key, P, bEnabled ? GoldBright : Dim, AlignCentre, Bold, 0.f, false);
+	TextIn(Box, Key, P, bEnabled ? GoldBright : DimInk, AlignCentre, Bold, 0.f, false);
 }
 
 void AVLHUD::Rule(float X, float Y, float W, float Alpha)
@@ -1081,7 +1081,7 @@ bool AVLHUD::MenuButton(const FBox2D& Box, uint32 Id, const FString& Label, bool
 	// gold accent on the left, growing with the hover
 	Fill(X + E, Y + E, U(4.f) + U(6.f) * Hot, H - 2.f * E, FMath::Lerp(Gold, GoldBright, Hot));
 	const FBox2D Inner(FVector2D(X + U(26.f) + U(6.f) * Hot, Y), FVector2D(X + W - U(12.f), Y + H));
-	TextIn(Inner, Label, U(21.f), bEnabled ? FMath::Lerp(Parchment, GoldBright, Hot) : Dim, AlignLeft, Bold, U(1.f));
+	TextIn(Inner, Label, U(21.f), bEnabled ? FMath::Lerp(Parchment, GoldBright, Hot) : DimInk, AlignLeft, Bold, U(1.f));
 	if (B.bClicked) { Click(); }
 	return B.bClicked;
 }

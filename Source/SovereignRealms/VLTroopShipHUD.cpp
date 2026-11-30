@@ -195,7 +195,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
 	const FString Title = bMine ? TEXT("Troop Ship") : TEXT("Enemy Troop Ship");
 	Text(Title, TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
-	Text(Sel->DescribeState(), TX + U(52.f), TY + U(25.f), U(14.f), Dim);
+	Text(Sel->DescribeState(), TX + U(52.f), TY + U(25.f), U(14.f), DimInk);
 	// its hull: on the title's row, after the name, so it never covers the state line under it
 	const float HullX = TX + U(52.f) + TextSize(Title, U(22.f), Bold).X + U(22.f);
 	Meter(HullX, TY + U(8.f), U(120.f), U(8.f), Sel->GetHealthFrac(), Health(Sel->GetHealthFrac()));
@@ -213,7 +213,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	if (Sel->NumComing() > 0) { Line += FString::Printf(TEXT("  -  %d coming"), Sel->NumComing()); }
 	Text(Line, TX, HY + U(22.f), U(14.f), Parchment);
 	Text(Sel->IsLanded() ? TEXT("Right click the water to sail (Shift: more points).  P: patrol.  Troops: right click the ship.") : TEXT("Right click the water to sail (Shift: more points); a shore or a quay to dock.  P: patrol."),
-		TX, HY + U(46.f), U(13.f), Dim);
+		TX, HY + U(46.f), U(13.f), DimInk);
 
 	// Unload: everyone down the gangplank
 	const float RW = U(190.f);
@@ -224,9 +224,9 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	ButtonFrame(R, B, bEnabled);
 	const float Lift = B.bHeld ? U(1.f) : 0.f;
 	Icon(EVLIcon::ChevronDown, R.Min.X + U(14.f), R.Min.Y + U(16.f) + Lift, U(34.f), bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
-	Text(TEXT("Unload"), R.Min.X + U(62.f), R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
-	Text(FString::Printf(TEXT("%d"), In.Num()), R.Min.X + U(62.f), R.Min.Y + U(52.f) + Lift, U(16.f), bEnabled ? GoldBright : Dim, AlignLeft, Bold);
-	Text(bEnabled ? TEXT("Click: all ashore") : (In.Num() > 0 ? TEXT("Land it first") : TEXT("Nobody aboard")), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), Dim);
+	Text(TEXT("Unload"), R.Min.X + U(62.f), R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
+	Text(FString::Printf(TEXT("%d"), In.Num()), R.Min.X + U(62.f), R.Min.Y + U(52.f) + Lift, U(16.f), bEnabled ? GoldBright : DimInk, AlignLeft, Bold);
+	Text(bEnabled ? TEXT("Click: all ashore") : (In.Num() > 0 ? TEXT("Land it first") : TEXT("Nobody aboard")), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), DimInk);
 	if (B.bHover)
 	{
 		SetTooltip(R, FString::Printf(TEXT("Troop ship: %d of %d soldiers aboard"), Troops, AVLTroopShip::Capacity()), {
@@ -253,7 +253,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		const float DL = DB.bHeld ? U(1.f) : 0.f;
 		Icon(EVLIcon::ChevronDown, D.Min.X + (DW - U(34.f)) * 0.5f, D.Min.Y + U(18.f) + DL, U(34.f));
 		Text(TEXT("Dock"), (D.Min.X + D.Max.X) * 0.5f, D.Min.Y + U(64.f) + DL, U(14.f), GoldBright, AlignCentre, Bold);
-		Text(TEXT("a berth in reach"), (D.Min.X + D.Max.X) * 0.5f, D.Max.Y - U(26.f) + DL, U(11.f), Dim, AlignCentre);
+		Text(TEXT("a berth in reach"), (D.Min.X + D.Max.X) * 0.5f, D.Max.Y - U(26.f) + DL, U(11.f), DimInk, AlignCentre);
 		if (DB.bClicked)
 		{
 			Click();

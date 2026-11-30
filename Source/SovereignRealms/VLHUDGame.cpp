@@ -279,7 +279,7 @@ void AVLHUD::DrawChipList()
 	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	HudPanel(Box);
 	Text(bBuilders ? TEXT("BUILDERS") : TEXT("SPY"), X + U(14.f), Y + U(7.f), U(15.f), GoldBright, AlignLeft, Bold, U(2.f));
-	Text(TEXT("click: go to and select   ·   hover: mark"), Box.Max.X - U(14.f), Y + U(9.f), U(12.f), Dim, AlignRight);
+	Text(TEXT("click: go to and select   ·   hover: mark"), Box.Max.X - U(14.f), Y + U(9.f), U(12.f), DimInk, AlignRight);
 	float RY = Y + HeadH;
 	auto GoTo = [&](const TArray<AVLKing*>& Units)
 	{
@@ -305,7 +305,7 @@ void AVLHUD::DrawChipList()
 	{
 		const bool bLocked = !bBuilders && Battle->GetCastleLevel(UVLBattle::Mine()) < VLRules::SpyCastleLevel;
 		TextIn(FBox2D(FVector2D(X + Pad, RY), FVector2D(Box.Max.X - Pad, RY + RowH)), bBuilders ? FString(TEXT("No Builders: train one at the castle"))
-			: (bLocked ? FString::Printf(TEXT("Locked: the castle at level %d trains the Spy"), VLRules::SpyCastleLevel) : FString(TEXT("No Spy in the field: train one at the castle"))), U(14.f), Dim, AlignCentre);
+			: (bLocked ? FString::Printf(TEXT("Locked: the castle at level %d trains the Spy"), VLRules::SpyCastleLevel) : FString(TEXT("No Spy in the field: train one at the castle"))), U(14.f), DimInk, AlignCentre);
 	}
 	for (int32 i = 0; i < Who.Num() && i < 24; ++i)
 	{
@@ -323,7 +323,7 @@ void AVLHUD::DrawChipList()
 		Text(Un->GetDisplayName(), TX, Row.Min.Y + U(4.f), U(15.f), Parchment, AlignLeft, Bold);
 		const FString Doing = UnitDoing(this, Un);
 		const bool bIdle = Doing.StartsWith(TEXT("Idle"));
-		Text(Doing, TX, Row.Min.Y + U(24.f), U(13.f), bIdle ? Amber : (Doing.StartsWith(TEXT("Fighting")) ? Refuse : Dim));
+		Text(Doing, TX, Row.Min.Y + U(24.f), U(13.f), bIdle ? Amber : (Doing.StartsWith(TEXT("Fighting")) ? Refuse : DimInk));
 		Text(FString::Printf(TEXT("%.0f / %.0f"), FMath::CeilToFloat(Un->GetHealth()), Un->MaxHealth), Row.Max.X - U(10.f), Row.Min.Y + U(5.f), U(13.f), Frac < HealthBarRed ? Refuse : Parchment, AlignRight, Bold);
 		Meter(Row.Max.X - U(10.f) - U(70.f), Row.Min.Y + U(27.f), U(70.f), U(6.f), Frac, Health(Frac));
 		if (B.bHover)
@@ -352,10 +352,10 @@ void AVLHUD::DrawJonathanOffer(const FBox2D& Row)
 	const float PS = U(36.f);
 	Portrait(EVLPortrait::Jonathan, Row.Min.X + U(6.f), Row.Min.Y + (RowH - PS) * 0.5f, PS, bUnlocked ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.7f));
 	const float TX = Row.Min.X + U(6.f) + PS + U(10.f);
-	Text(TEXT("Jonathan"), TX, Row.Min.Y + U(4.f), U(15.f), bUnlocked ? Parchment : Dim, AlignLeft, Bold);
+	Text(TEXT("Jonathan"), TX, Row.Min.Y + U(4.f), U(15.f), bUnlocked ? Parchment : DimInk, AlignLeft, Bold);
 	if (!bUnlocked)
 	{
-		Text(FString::Printf(TEXT("Locked  ·  Unlocks at Castle level %d"), VLRules::JonathanCastleLevel), TX, Row.Min.Y + U(24.f), U(13.f), Dim);
+		Text(FString::Printf(TEXT("Locked  ·  Unlocks at Castle level %d"), VLRules::JonathanCastleLevel), TX, Row.Min.Y + U(24.f), U(13.f), DimInk);
 		Icon(EVLIcon::Castle, Row.Max.X - U(34.f), Row.Min.Y + (RowH - U(24.f)) * 0.5f, U(24.f), FLinearColor(0.45f, 0.45f, 0.5f, 0.8f));
 		return;
 	}
@@ -370,7 +370,7 @@ void AVLHUD::DrawJonathanOffer(const FBox2D& Row)
 	ButtonFrame(R, B, bEnabled);
 	const float Lift = B.bHeld ? U(1.f) : 0.f;
 	const float MidY = R.Min.Y + (R.Max.Y - R.Min.Y) * 0.5f;
-	Text(TEXT("Buy"), R.Min.X + U(10.f), MidY - U(9.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
+	Text(TEXT("Buy"), R.Min.X + U(10.f), MidY - U(9.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 	const bool bGold = Battle->GetStock(UVLBattle::Mine(), EVLRes::Gold) >= Cost.Gold;
 	const bool bFood = Battle->GetStock(UVLBattle::Mine(), EVLRes::Food) >= Cost.Food;
 	float CX = R.Min.X + U(46.f);
@@ -425,7 +425,7 @@ void AVLHUD::DrawHeroList()
 	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	HudPanel(Box);
 	Text(TEXT("HEROES"), X + U(14.f), Y + U(7.f), U(15.f), GoldBright, AlignLeft, Bold, U(2.f));
-	Text(TEXT("click: go to and select   ·   twice: play him"), Box.Max.X - U(14.f), Y + U(9.f), U(12.f), Dim, AlignRight);
+	Text(TEXT("click: go to and select   ·   twice: play him"), Box.Max.X - U(14.f), Y + U(9.f), U(12.f), DimInk, AlignRight);
 	float RY = Y + HeadH;
 	for (int32 i = 0; i < Rows.Num(); ++i)
 	{
@@ -445,10 +445,10 @@ void AVLHUD::DrawHeroList()
 		const float PS = U(36.f);
 		Portrait(R.Face, Row.Min.X + U(6.f), Row.Min.Y + (RowH - PS) * 0.5f, PS, Un ? FLinearColor::White : FLinearColor(1.f, 0.55f, 0.5f, 0.85f));
 		const float TX = Row.Min.X + U(6.f) + PS + U(10.f);
-		Text(R.Name, TX, Row.Min.Y + U(4.f), U(15.f), Un ? Parchment : Dim, AlignLeft, Bold);
+		Text(R.Name, TX, Row.Min.Y + U(4.f), U(15.f), Un ? Parchment : DimInk, AlignLeft, Bold);
 		// played / in the field (what he is doing) / fallen: back at the castle in so long
 		FString State;
-		FLinearColor StateCol = Dim;
+		FLinearColor StateCol = DimInk;
 		if (Un && Un == Played)
 		{
 			State = TEXT("Played");
@@ -643,7 +643,7 @@ void AVLHUD::DrawAssignPicker(const TArray<AVLKing*>& Units, const FBox2D& Ancho
 	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	HudPanel(Box);
 	Text(TEXT("ASSIGN TO PLATOON"), X + Pad, Y + U(6.f), U(13.f), GoldBright, AlignLeft, Bold, U(2.f));
-	Text(TEXT("or Ctrl + 1-6"), Box.Max.X - Pad, Y + U(7.f), U(12.f), Dim, AlignRight);
+	Text(TEXT("or Ctrl + 1-6"), Box.Max.X - Pad, Y + U(7.f), U(12.f), DimInk, AlignRight);
 	for (int32 i = 0; i < Num; ++i)
 	{
 		TArray<AVLKing*> Members;
@@ -656,7 +656,7 @@ void AVLHUD::DrawAssignPicker(const TArray<AVLKing*>& Units, const FBox2D& Ancho
 		ButtonFrame(Chip, B, true, bIn);
 		TextIn(FBox2D(Chip.Min + FVector2D(0.f, U(4.f)), FVector2D(Chip.Max.X, Chip.Min.Y + U(36.f))), FString::FromInt(i + 1), U(24.f), Members.Num() > 0 ? PCol : A(PCol, 0.55f), AlignCentre, Black);
 		TextIn(FBox2D(FVector2D(Chip.Min.X, Chip.Max.Y - U(24.f)), Chip.Max), Members.Num() > 0 ? FString::Printf(TEXT("%d in it"), Members.Num()) : FString(TEXT("new")), U(12.f),
-			Members.Num() > 0 ? Parchment : Dim, AlignCentre);
+			Members.Num() > 0 ? Parchment : DimInk, AlignCentre);
 		if (B.bHover)
 		{
 			if (bIn)
@@ -791,7 +791,7 @@ void AVLHUD::DrawTopBar()
 		return;
 	}
 	const FVLKingdom& K = Battle->GetKingdom(UVLBattle::Mine());
-	FLinearColor EnemyCol = Dim;
+	FLinearColor EnemyCol = DimInk;
 	const FString Enemy = Battle->EnemyStatus(&EnemyCol);
 	// top-right: controls, pause (drawn last; the bar keeps clear of them)
 	const float Y = U(10.f), BS = U(46.f);
@@ -833,8 +833,8 @@ void AVLHUD::DrawTopBar()
 		const bool bFull = Have >= Store;
 		const FLinearColor Color = FMath::Lerp(FMath::Lerp(bFull ? Amber : Parchment, BaseCol, bFull ? 0.f : 0.35f + 0.65f * Pulse), Refuse, FMath::Clamp(Flash * 1.4f, 0.f, 1.f));
 		const float AW = TextIn(Row(CX + Shake + U(38.f)), FString::FromInt(Have), U(25.f), Color, AlignLeft, Bold);
-		const float SW = TextIn(Row(CX + U(40.f) + AW), FString::Printf(TEXT("/%d"), Store), U(14.f), bFull ? Amber : Dim, AlignLeft);
-		TextIn(Row(CX + U(48.f) + AW + SW), FString::Printf(TEXT("+%.0f/min"), Battle->GetIncomePerMinute(UVLBattle::Mine(), Res)), U(14.f), Dim, AlignLeft);
+		const float SW = TextIn(Row(CX + U(40.f) + AW), FString::Printf(TEXT("/%d"), Store), U(14.f), bFull ? Amber : DimInk, AlignLeft);
+		TextIn(Row(CX + U(48.f) + AW + SW), FString::Printf(TEXT("+%.0f/min"), Battle->GetIncomePerMinute(UVLBattle::Mine(), Res)), U(14.f), DimInk, AlignLeft);
 		if (bInputOpen && bMouse && FBox2D(FVector2D(CX - U(8.f), Y), FVector2D(CX + U(200.f), Y + H)).IsInside(Mouse))
 		{
 			SetTooltip(FBox2D(FVector2D(CX, Y), FVector2D(CX, Y + H + U(4.f))), i == 0 ? TEXT("Gold") : TEXT("Food"),
@@ -879,7 +879,7 @@ void AVLHUD::DrawTopBar()
 		Divider(CX - U(12.f));
 		const bool bAttack = Enemy.StartsWith(TEXT("Enemy attacking"));
 		// dim, amber under a minute, pulsing red while an attack is out
-		FLinearColor Col = EnemyCol.R > 0.99f ? Amber : Dim;
+		FLinearColor Col = EnemyCol.R > 0.99f ? Amber : DimInk;
 		if (bAttack) { Col = FMath::Lerp(Refuse, GoldBright, 0.5f + 0.5f * FMath::Sin(float(Now) * 6.f)); }
 		Icon(EVLIcon::RecruitFlag, CX, Y + (H - U(24.f)) * 0.5f, U(24.f), FLinearColor::White, true);
 		TextIn(Row(CX + U(30.f)), Enemy, U(17.f), Col, AlignLeft, Bold);
@@ -1551,7 +1551,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 		SubLine.LeftInline(Cut);
 		SubLine.TrimEndInline();
 	}
-	Text(SubLine, X, Y + U(29.f), U(14.f), Dim);
+	Text(SubLine, X, Y + U(29.f), U(14.f), DimInk);
 
 	// who is in the selection: a portrait and a count per troop type
 	int32 Kinds = 0;
@@ -1578,7 +1578,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 	}
 	const float Avg = HealthSum / Total;
 	const float HY = Box.Max.Y - U(27.f);
-	Text(TEXT("Health"), X, HY - U(5.f), U(14.f), Dim);
+	Text(TEXT("Health"), X, HY - U(5.f), U(14.f), DimInk);
 	Meter(X + U(54.f), HY, U(150.f), U(9.f), Avg, Health(Avg));
 	const float HW = Text(Total == 1 ? FString::Printf(TEXT("%.0f / %.0f"), First->GetHealth(), First->MaxHealth) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Avg * 100.f)),
 		X + U(212.f), HY - U(6.f), U(15.f), Parchment, AlignLeft, Bold);
@@ -1600,7 +1600,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 		{
 			const float TW = TextSize(Label, U(12.f)).X;
 			KX -= TW;
-			Text(Label, KX, KY - U(7.f), U(12.f), Dim);
+			Text(Label, KX, KY - U(7.f), U(12.f), DimInk);
 			KX -= U(6.f) + KS;
 			for (float d = 0.f; d < KS; d += bDashed ? U(6.f) : KS) { Fill(KX + d, KY, bDashed ? U(4.f) : KS, FMath::Max(1.f, U(2.f)), A(Color, 1.f)); }
 			KX -= U(14.f);
@@ -1625,7 +1625,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 		{
 			Icon(EVLIcon::Crown, BX + BS * 0.5f - U(9.f), BY + U(2.f), U(18.f));     // (Smart: the line icon, the heroes' crown at its front)
 		}
-		Text(C.Label, BX + BS * 0.5f, BY + BS + U(4.f), BS < U(50.f) ? U(12.f) : U(13.f), B.bHover ? Parchment : Dim, AlignCentre);
+		Text(C.Label, BX + BS * 0.5f, BY + BS + U(4.f), BS < U(50.f) ? U(12.f) : U(13.f), B.bHover ? Parchment : DimInk, AlignCentre);
 		if (B.bHover) { SetTooltip(CommandBox, C.Title, { C.Line }); }
 		if (B.bRightClicked && C.Kind == CmdForm) { Click(); Command->CycleFormation(); continue; }
 		if (!B.bClicked) { continue; }
@@ -1681,7 +1681,7 @@ void AVLHUD::DrawUpgradeButton(const FBox2D& R, AActor* Building)
 	const float TX = R.Min.X + U(62.f);
 	const bool bNarrow = R.Max.X - R.Min.X < U(185.f);
 	const FString Title = bTop ? FString::Printf(TEXT("Level %d (top)"), L) : (bNarrow ? FString::Printf(TEXT("To level %d"), L + 1) : FString::Printf(TEXT("Upgrade to level %d"), L + 1));
-	Text(Title, TX, R.Min.Y + U(30.f), U(14.f), bEnabled || bBusy ? Parchment : Dim, AlignLeft, Bold);
+	Text(Title, TX, R.Min.Y + U(30.f), U(14.f), bEnabled || bBusy ? Parchment : DimInk, AlignLeft, Bold);
 	KeyCap(TEXT("U"), R.Max.X - U(6.f), R.Min.Y + U(6.f), bEnabled);
 	// what the next level brings, in a few words (and in full in the tooltip)
 	FString Gain;
@@ -1740,12 +1740,12 @@ void AVLHUD::DrawUpgradeButton(const FBox2D& R, AActor* Building)
 	{
 		const float Frac = 1.f - St->UpgradeLeft / FMath::Max(St->UpgradeTotal, 0.1f);
 		Meter(TX, R.Min.Y + U(58.f), R.Max.X - TX - U(12.f), U(8.f), Frac, GoldBright);
-		Text(FString::Printf(TEXT("%d%%  ·  %s left"), FMath::RoundToInt(Frac * 100.f), *Countdown(St->UpgradeLeft)), R.Min.X + U(10.f), R.Max.Y - U(26.f), U(13.f), Dim);
+		Text(FString::Printf(TEXT("%d%%  ·  %s left"), FMath::RoundToInt(Frac * 100.f), *Countdown(St->UpgradeLeft)), R.Min.X + U(10.f), R.Max.Y - U(26.f), U(13.f), DimInk);
 	}
 	else if (bLocked)
 	{
 		Text(FString::Printf(TEXT("Castle level %d"), NeedCastle), TX, R.Min.Y + U(52.f), U(15.f), Refuse, AlignLeft, Bold);
-		Text(Gain, R.Min.X + U(10.f), R.Max.Y - U(26.f), U(13.f), Dim);
+		Text(Gain, R.Min.X + U(10.f), R.Max.Y - U(26.f), U(13.f), DimInk);
 	}
 	else if (!bTop)
 	{
@@ -1757,7 +1757,7 @@ void AVLHUD::DrawUpgradeButton(const FBox2D& R, AActor* Building)
 			Icon(EVLIcon::Food, FX, R.Min.Y + U(53.f), U(17.f));
 			Text(FString::FromInt(Cost.Food), FX + U(21.f), R.Min.Y + U(52.f), U(16.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
 		}
-		Text(Gain, R.Min.X + U(10.f), R.Max.Y - U(26.f), U(13.f), Dim);
+		Text(Gain, R.Min.X + U(10.f), R.Max.Y - U(26.f), U(13.f), DimInk);
 	}
 	if (B.bHover)
 	{
@@ -1799,10 +1799,10 @@ void AVLHUD::DrawLookoutButton(const FBox2D& R, AActor* Tower)
 	const float Lift = B.bHeld ? U(1.f) : 0.f;
 	Portrait(EVLPortrait::Archer, R.Min.X + U(9.f), R.Min.Y + U(12.f) + Lift, U(44.f), bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
 	const float TX = R.Min.X + U(62.f);
-	Text(TEXT("Lookout"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
+	Text(TEXT("Lookout"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 	Icon(EVLIcon::Bow, TX, R.Min.Y + U(53.f) + Lift, U(17.f));
-	Text(FString::Printf(TEXT("%d / %d"), In, Cap), TX + U(21.f), R.Min.Y + U(52.f) + Lift, U(16.f), bEnabled ? GoldBright : Dim, AlignLeft, Bold);
-	Text(bEnabled ? TEXT("Click: send them out") : TEXT("Upgrades add archers"), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), Dim);
+	Text(FString::Printf(TEXT("%d / %d"), In, Cap), TX + U(21.f), R.Min.Y + U(52.f) + Lift, U(16.f), bEnabled ? GoldBright : DimInk, AlignLeft, Bold);
+	Text(bEnabled ? TEXT("Click: send them out") : TEXT("Upgrades add archers"), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), DimInk);
 	if (B.bHover)
 	{
 		SetTooltip(R, FString::Printf(TEXT("Lookout   ·   %d of %d posts manned (%d of the tower's own)"), In, Cap, Guards), {
@@ -1862,7 +1862,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		if (St->Kind == EVLBuilding::Castle) { SubLine += FString::Printf(TEXT("  ·  level %d of %d  ·  houses %d"), St->Level, NumLevels, Lv.Housing); }
 		else if (NumLevels > 1) { SubLine += FString::Printf(TEXT("  ·  level %d of %d"), St->Level, NumLevels); }
 		if (Frac < DamagedFraction) { SubLine += TEXT("  ·  badly damaged"); }
-		Text(SubLine, X + U(52.f), Y + U(25.f), U(14.f), bPlayer || bNeutral ? Dim : Refuse);
+		Text(SubLine, X + U(52.f), Y + U(25.f), U(14.f), bPlayer || bNeutral ? DimInk : Refuse);
 	}
 
 	const float HY = Y + U(56.f);
@@ -1882,7 +1882,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 			: FString::Printf(TEXT("+%d %s every %.0f s"), Amount, bFarm ? TEXT("food") : TEXT("gold"), VLRules::PayoutInterval), X + U(27.f), LY, U(15.f), Parchment);
 		if (bUpgradable) { DrawUpgradeButton(RightSlot(0), Building); }
 		if (!bNeutral) { Meter(X, LY + U(28.f), MeterW, U(8.f), St->Payout / VLRules::PayoutInterval, bFarm ? FoodColor : Gold); }
-		if (Lv.Housing > 0) { Text(FString::Printf(TEXT("Houses %d troops"), Lv.Housing), X + MeterW + U(14.f), LY + U(22.f), U(14.f), Dim); }
+		if (Lv.Housing > 0) { Text(FString::Printf(TEXT("Houses %d troops"), Lv.Housing), X + MeterW + U(14.f), LY + U(22.f), U(14.f), DimInk); }
 		return;
 	}
 	case EVLBuilding::Tower:
@@ -1896,7 +1896,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 			: FString::Printf(TEXT("   ·   archers %d / %d"), Own, OwnWant));
 		Text(FString::Printf(TEXT("Level %d: %.0f damage every %.2f s%s"), St->Level, Lv.Damage, Lv.Interval, *OwnLine), X, LY, U(15.f), Parchment);
 		Text(FString::Printf(TEXT("Reach %.0f m (the orange circle)%s"), Lv.Range / 100.f, Manned > 0 && !bPlayer ? *FString::Printf(TEXT("   ·   %d archers on its lookout"), Manned) : TEXT("")),
-			X, LY + U(22.f), U(14.f), Dim);
+			X, LY + U(22.f), U(14.f), DimInk);
 		if (bPlayer)
 		{
 			if (UVLCommand::IsTower(Building)) { DrawLookoutButton(RightSlot(0), Building); }
@@ -1916,7 +1916,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		{
 			const int32 Have = Battle->GetStock(UVLBattle::Mine(), Res), Store = Battle->GetStorage(UVLBattle::Mine(), Res);
 			Meter(X, LY + U(28.f), MeterW, U(8.f), Store > 0 ? FMath::Clamp(float(Have) / Store, 0.f, 1.f) : 0.f, Have >= Store ? Amber : (bGranary ? FoodColor : Gold));
-			Text(FString::Printf(TEXT("Kingdom: %d / %d"), Have, Store), X + MeterW + U(14.f), LY + U(22.f), U(14.f), Have >= Store ? Amber : Dim);
+			Text(FString::Printf(TEXT("Kingdom: %d / %d"), Have, Store), X + MeterW + U(14.f), LY + U(22.f), U(14.f), Have >= Store ? Amber : DimInk);
 			if (bUpgradable) { DrawUpgradeButton(RightSlot(0), Building); }
 		}
 		return;
@@ -1951,13 +1951,13 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 			if (SQueued > 0)
 			{
 				Portrait(EVLPortrait::Spy, X, LY + U(40.f), U(22.f));
-				Text(TEXT("Spy in training"), X + U(27.f), LY + U(43.f), U(13.f), Dim);
+				Text(TEXT("Spy in training"), X + U(27.f), LY + U(43.f), U(13.f), DimInk);
 				Meter(X + U(128.f), LY + U(48.f), U(110.f), U(7.f), Battle->TrainProgress(Building), GoldBright);
 			}
 			else if (const int32 BQ = St->Queue.FilterByPredicate([](const FString& K) { return K == TEXT("Builder"); }).Num(); BQ > 0)
 			{
 				Portrait(EVLPortrait::Builder, X, LY + U(40.f), U(22.f));
-				Text(BQ > 1 ? FString::Printf(TEXT("Builders in training x%d"), BQ) : FString(TEXT("Builder in training")), X + U(27.f), LY + U(43.f), U(13.f), Dim);
+				Text(BQ > 1 ? FString::Printf(TEXT("Builders in training x%d"), BQ) : FString(TEXT("Builder in training")), X + U(27.f), LY + U(43.f), U(13.f), DimInk);
 				Meter(X + U(190.f), LY + U(48.f), U(110.f), U(7.f), Battle->TrainProgress(Building), GoldBright);
 			}
 			const FBox2D R = RightSlot(1);
@@ -1973,7 +1973,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 			const float PortraitSize = U(48.f);
 			Portrait(EVLPortrait::Spy, R.Min.X + U(9.f), R.Min.Y + U(12.f) + Lift, PortraitSize, bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
 			const float TX = R.Min.X + U(16.f) + PortraitSize;
-			Text(TEXT("Spy"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
+			Text(TEXT("Spy"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 			const float CY = R.Min.Y + U(52.f) + Lift;
 			Icon(EVLIcon::Coin, TX, CY + U(1.f), U(17.f));
 			const float GW = Text(FString::FromInt(T.Cost.Gold), TX + U(21.f), CY, U(16.f), bGold ? Gold : Refuse, AlignLeft, Bold);
@@ -1984,7 +1984,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 			else if (bSpyOut) { Status = SQueued > 0 ? FString(TEXT("In training")) : (WaitSec > 0 ? FString::Printf(TEXT("In the field  ·  %s"), *WaitText) : FString(TEXT("In the field"))); }
 			else if (WaitSec > 0) { Status = FString::Printf(TEXT("Ready in %s"), *WaitText); }
 			else if (!bHoused) { Status = TEXT("Housing full"); }
-			Text(Status, R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), (!bHoused || bLocked || (WaitSec > 0 && !bSpyOut)) ? Refuse : (bSpyOut ? Amber : Dim));
+			Text(Status, R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), (!bHoused || bLocked || (WaitSec > 0 && !bSpyOut)) ? Refuse : (bSpyOut ? Amber : DimInk));
 			if (B.bClicked)
 			{
 				const int32 Queued = Battle->Train(Building, 1);      // (a kingdom has one Spy: no batch)
@@ -2019,7 +2019,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		if (St->Trains())
 		{
 			Text(FString::Printf(TEXT("Trains %ss."), *UVLBattle::TroopFor(Building)), X, LY, U(15.f), Parchment);
-			if (St->Queue.Num() > 0) { Text(FString::Printf(TEXT("%d in training"), St->Queue.Num()), X, LY + U(22.f), U(14.f), Dim); }
+			if (St->Queue.Num() > 0) { Text(FString::Printf(TEXT("%d in training"), St->Queue.Num()), X, LY + U(22.f), U(14.f), DimInk); }
 		}
 		return;
 	}
@@ -2033,11 +2033,11 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 	if (Queue.Num() == 0)
 	{
 		Text(bEngine ? TEXT("Build catapults for gold and food.") : TEXT("Recruit troops for food."), X, LY, U(15.f), Parchment);
-		Text(TEXT("RMB on the ground: rally point"), X, LY + U(19.f), U(13.f), Dim);
+		Text(TEXT("RMB on the ground: rally point"), X, LY + U(19.f), U(13.f), DimInk);
 	}
 	else
 	{
-		float QX = X + Text(TEXT("Training"), X, LY + U(3.f), U(14.f), Dim) + U(8.f);
+		float QX = X + Text(TEXT("Training"), X, LY + U(3.f), U(14.f), DimInk) + U(8.f);
 		// the one in training is drawn larger and bright; the ones waiting are grouped ("x9"), so a queue of any length fits
 		Portrait(Face, QX, LY - U(2.f), U(26.f));
 		QX += U(29.f);
@@ -2053,7 +2053,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 	// which platoon its recruits join: none, or 1-6 (Ctrl+1-6 with it selected does the same)
 	{
 		const float CS = U(17.f), CG = U(3.f), CY2 = LY + U(41.f);
-		float CX2 = X + Text(TEXT("Joins"), X, CY2 + U(1.f), U(13.f), Dim) + U(7.f);
+		float CX2 = X + Text(TEXT("Joins"), X, CY2 + U(1.f), U(13.f), DimInk) + U(7.f);
 		const int32 Assigned = St->FeedPlatoon;
 		for (int32 p = -1; p < UVLCommand::MaxPlatoons; ++p)
 		{
@@ -2099,7 +2099,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		const float PortraitSize = U(48.f);
 		Portrait(Face, R.Min.X + U(9.f), R.Min.Y + U(12.f) + Lift, PortraitSize, bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
 		const float TX = R.Min.X + U(16.f) + PortraitSize;
-		Text(Troop, TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
+		Text(Troop, TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 		const float CY = R.Min.Y + U(52.f) + Lift;
 		float CostX = TX;
 		if (T.Cost.Gold > 0)
@@ -2111,7 +2111,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		Icon(EVLIcon::Food, CostX, CY + U(1.f), T.Cost.Gold > 0 ? U(15.f) : U(17.f));
 		Text(FString::FromInt(T.Cost.Food), CostX + (T.Cost.Gold > 0 ? U(17.f) : U(21.f)), CY + (T.Cost.Gold > 0 ? U(1.f) : 0.f), T.Cost.Gold > 0 ? U(14.f) : U(16.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
 		const FString Status = !bHoused ? FString(TEXT("Housing full")) : FString::Printf(TEXT("%s in %.0f s"), bEngine ? TEXT("Built") : TEXT("Trains"), Battle->TrainSeconds(Building));
-		Text(Status, R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), !bHoused ? Refuse : Dim);
+		Text(Status, R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), !bHoused ? Refuse : DimInk);
 		if (B.bClicked)
 		{
 			const int32 N = CtrlDown(PCtrl) ? VLRules::RecruitBatchLarge : (ShiftDown(PCtrl) ? VLRules::RecruitBatch : 1);
@@ -2188,7 +2188,7 @@ void AVLHUD::DrawPlatoonPanel()
 	const FBox2D Header(FVector2D(X, Y), FVector2D(X + W, Y + HeaderH));
 	const FBtn HB = Button(Header, VLId::PlatoonHeader);
 	TextIn(FBox2D(Header.Min + FVector2D(U(14.f), U(2.f)), Header.Max), TEXT("PLATOONS"), U(15.f), FMath::Lerp(Gold, GoldBright, HB.Hot), AlignLeft, Bold, U(2.f));
-	TextIn(FBox2D(Header.Min + FVector2D(U(124.f), U(2.f)), Header.Max), FString::Printf(TEXT("%d / %d"), Formed, Num), U(14.f), Dim, AlignLeft);
+	TextIn(FBox2D(Header.Min + FVector2D(U(124.f), U(2.f)), Header.Max), FString::Printf(TEXT("%d / %d"), Formed, Num), U(14.f), DimInk, AlignLeft);
 	Icon(bPlatoonsCollapsed ? EVLIcon::ChevronUp : EVLIcon::ChevronDown, Header.Max.X - U(30.f), Header.Min.Y + U(9.f), U(18.f), FLinearColor(1.f, 1.f, 1.f, 0.7f + 0.3f * HB.Hot));
 	if (HB.bClicked)
 	{
@@ -2216,8 +2216,8 @@ void AVLHUD::DrawPlatoonPanel()
 		if (!bExists)
 		{
 			Fill(Row.Min.X, Row.Min.Y, Row.Max.X - Row.Min.X, H, A(Inset, 0.6f));
-			TextIn(Badge, FString::FromInt(i + 1), U(16.f), A(Dim, 0.7f), AlignCentre, Bold);
-			TextIn(FBox2D(Row.Min + FVector2D(U(34.f), 0.f), Row.Max), FString::Printf(TEXT("Ctrl+%d to form"), i + 1), U(14.f), A(Dim, 0.75f), AlignLeft);
+			TextIn(Badge, FString::FromInt(i + 1), U(16.f), A(DimInk, 0.7f), AlignCentre, Bold);
+			TextIn(FBox2D(Row.Min + FVector2D(U(34.f), 0.f), Row.Max), FString::Printf(TEXT("Ctrl+%d to form"), i + 1), U(14.f), A(DimInk, 0.75f), AlignLeft);
 			continue;
 		}
 
@@ -2375,7 +2375,7 @@ void AVLHUD::DrawHeroBits()
 				const float BW = U(64.f), BH = FMath::Max(3.f, U(5.f)), BX = FMath::RoundToFloat(CX - BW * 0.5f), BY = CY + G + L + U(8.f);
 				const float Pulse = bReady ? 0.5f + 0.5f * FMath::Sin(float(GetWorld()->GetRealTimeSeconds()) * 9.f) : 0.f;
 				const FLinearColor Ready = FMath::Lerp(Good, FLinearColor(0.62f, 1.f, 0.55f, 1.f), Pulse);
-				const FLinearColor Frame = bReady ? (Bow && Bow->IsDrawLocked() ? Parchment : Good) : FLinearColor(Dim.R, Dim.G, Dim.B, 0.9f);
+				const FLinearColor Frame = bReady ? (Bow && Bow->IsDrawLocked() ? Parchment : Good) : FLinearColor(DimInk.R, DimInk.G, DimInk.B, 0.9f);
 				Fill(BX - 1.f, BY - 1.f, BW + 2.f, BH + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.55f));
 				Fill(BX, BY, FMath::RoundToFloat(BW * Drawn), BH, bReady ? Ready : FLinearColor(1.f, 1.f, 1.f, 0.92f));
 				Outline(FBox2D(FVector2D(BX - 1.f, BY - 1.f), FVector2D(BX + BW + 1.f, BY + BH + 1.f)), Frame, 1.f);
@@ -2570,7 +2570,7 @@ void AVLHUD::DrawHeroBits()
 		const FBox2D Box(FVector2D(U(14.f), BY), FVector2D(U(14.f) + W, BY + H));
 		HudPanel(Box);
 		Text(bHero ? (King->IsCommandMode() ? TEXT("HERO  ·  COMMAND") : TEXT("HERO")) : TEXT("OVERVIEW"), Box.Min.X + U(16.f), Box.Min.Y + U(8.f), U(18.f), GoldBright, AlignLeft, Bold, U(3.f));
-		Text(bFocusSelected ? (bFocusEnemy ? TEXT("LOOKED AT") : TEXT("SELECTED")) : TEXT("PLAYED"), Box.Max.X - U(16.f), Box.Min.Y + U(12.f), U(12.f), Dim, AlignRight, Bold, U(2.f));
+		Text(bFocusSelected ? (bFocusEnemy ? TEXT("LOOKED AT") : TEXT("SELECTED")) : TEXT("PLAYED"), Box.Max.X - U(16.f), Box.Min.Y + U(12.f), U(12.f), DimInk, AlignRight, Bold, U(2.f));
 		// the unit in focus: portrait, name (and how many more are selected), health
 		{
 			const float PX = Box.Min.X + U(16.f), PY = Box.Min.Y + RowY;
@@ -2580,7 +2580,7 @@ void AVLHUD::DrawHeroBits()
 			const float NW = Text(Name, TX, PY - U(1.f), U(15.f), bFocusEnemy ? Refuse : GoldBright, AlignLeft, Bold);
 			if (!More.IsEmpty())
 			{
-				Text(More, TX + NW + U(10.f), PY + U(1.f), U(13.f), Dim);
+				Text(More, TX + NW + U(10.f), PY + U(1.f), U(13.f), DimInk);
 			}
 			const float Frac = bDown ? 0.f : Focus->GetHealthFrac();
 			Text(FString::Printf(TEXT("%.0f / %.0f"), FMath::CeilToFloat(bDown ? 0.f : Focus->GetHealth()), Focus->MaxHealth), Box.Max.X - U(16.f), PY + U(1.f), U(13.f), Frac < HealthBarRed ? Refuse : Parchment, AlignRight, Bold);
@@ -2590,7 +2590,7 @@ void AVLHUD::DrawHeroBits()
 		Text(Info, Box.Min.X + U(16.f), Box.Min.Y + RowY + PS + U(6.f), U(14.f), InfoCol);
 		if (!Commanding.IsEmpty() && !(bHero && King->IsCommandMode()))
 		{
-			Text(Commanding, Box.Min.X + U(16.f), Box.Min.Y + RowY + PS + U(28.f), U(13.f), Dim);
+			Text(Commanding, Box.Min.X + U(16.f), Box.Min.Y + RowY + PS + U(28.f), U(13.f), DimInk);
 		}
 		// more than one hero (Jonathan has come): the box drops down a row for each of the others, as the Builders' chip
 		// drops its list (the top bar's hero chip opens the full list in the overview: DrawHeroList). Each row: face,
@@ -2627,8 +2627,8 @@ void AVLHUD::DrawHeroBits()
 					const float FS = U(28.f);
 					Portrait(O.Face, Row.Min.X + U(16.f), Row.Min.Y + U(6.f), FS, Un ? FLinearColor::White : FLinearColor(1.f, 0.55f, 0.5f, 0.85f));
 					const float TX = Row.Min.X + U(16.f) + FS + U(10.f);
-					Text(O.Name, TX, Row.Min.Y + U(4.f), U(14.f), Un ? Parchment : Dim, AlignLeft, Bold);
-					Text(Un ? FString(TEXT("J: play him")) : FString::Printf(TEXT("Fallen  ·  back in %s"), *Countdown(O.Wait)), TX, Row.Min.Y + U(21.f), U(12.f), Un ? Dim : Refuse);
+					Text(O.Name, TX, Row.Min.Y + U(4.f), U(14.f), Un ? Parchment : DimInk, AlignLeft, Bold);
+					Text(Un ? FString(TEXT("J: play him")) : FString::Printf(TEXT("Fallen  ·  back in %s"), *Countdown(O.Wait)), TX, Row.Min.Y + U(21.f), U(12.f), Un ? DimInk : Refuse);
 					if (Un)
 					{
 						const float F = Un->GetHealthFrac();

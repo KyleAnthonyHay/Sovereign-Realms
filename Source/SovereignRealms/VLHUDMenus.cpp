@@ -206,11 +206,11 @@ void AVLHUD::DrawMainMenu()
 		if (i == 0 && bCanContinue && Sub == EVLScreen::None && !bConfirm)
 		{
 			Text(FString::Printf(TEXT("%s, %s played"), *Last.MapTitle, *ClockText(Last.Clock)), X + BW + U(16.f), Y + U(9.f), U(15.f), A(Parchment, 0.9f * In));
-			Text(UVLSaves::DateText(Last.SavedAt), X + BW + U(16.f), Y + U(30.f), U(13.f), A(Dim, In));
+			Text(UVLSaves::DateText(Last.SavedAt), X + BW + U(16.f), Y + U(30.f), U(13.f), A(DimInk, In));
 		}
 		Y += BH + Gap;
 	}
-	Text(TEXT("Esc  back"), X, View.Y - U(48.f), U(14.f), A(Dim, 0.9f * In));      // (no other keys on the title screen)
+	Text(TEXT("Esc  back"), X, View.Y - U(48.f), U(14.f), A(DimInk, 0.9f * In));      // (no other keys on the title screen)
 	// a multiplayer match that could not be joined, or was cut off: why (until the next try)
 	if (const UVLNetSession* Session = UVLNetSession::Get(this); Session && !Session->GetNote().IsEmpty() && Sub != EVLScreen::Multiplayer)
 	{
@@ -302,9 +302,9 @@ void AVLHUD::DrawPauseMenu()
 		? FString::Printf(TEXT("%s  ·  %s  ·  %s"), MapName(CurrentMap()), UVLBattle::DifficultyName(Battle->GetDifficulty()), *ClockText(Battle->GetClock()))
 		: FString::Printf(TEXT("%s  ·  sandbox"), MapName(CurrentMap()));
 	Text(bNet ? FString::Printf(TEXT("%s  ·  multiplayer (%s)  ·  %s"), MapName(CurrentMap()), Battle->IsNetHost() ? TEXT("host") : TEXT("joined"), *ClockText(Battle->GetClock())) : Note,
-		X + W * 0.5f, BY - U(4.f), U(14.f), Dim, AlignCentre);
+		X + W * 0.5f, BY - U(4.f), U(14.f), DimInk, AlignCentre);
 	Text(bNet ? FString(TEXT("The match goes on while this menu is up  ·  Enter resume")) : FString::Printf(TEXT("Enter resume  ·  F5 save  ·  F9 load  ·  M %s  ·  X quit"), MapName(OtherMap(0))),
-		X + W * 0.5f, BY + U(14.f), U(13.f), Dim, AlignCentre);
+		X + W * 0.5f, BY + U(14.f), U(13.f), DimInk, AlignCentre);
 	if (!JoinLine.IsEmpty())
 	{
 		Text(JoinLine, X + W * 0.5f, BY + U(38.f), U(18.f), GoldBright, AlignCentre, Bold, U(2.f));
@@ -354,7 +354,7 @@ void AVLHUD::DrawEndScreen()
 	{
 		if (i & 1) { Fill(X + U(40.f), RY, W - U(80.f), RowH, FLinearColor(1.f, 1.f, 1.f, 0.03f * In)); }
 		const FBox2D Row(FVector2D(X + U(56.f), RY), FVector2D(X + W - U(56.f), RY + RowH));
-		TextIn(Row, Rows[i].Key, U(16.f), A(Dim, In), AlignLeft);
+		TextIn(Row, Rows[i].Key, U(16.f), A(DimInk, In), AlignLeft);
 		TextIn(Row, Rows[i].Value, U(17.f), A(Parchment, In), AlignRight, Bold);
 	}
 	const float BW = (W - U(80.f) - U(14.f)) * 0.5f, BY = Y + H - U(82.f) - U(62.f);
@@ -638,18 +638,18 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 		const FBox2D Mid(FVector2D(Box.Min.X + AW + AG, Box.Min.Y), FVector2D(Box.Max.X - AW - AG, Box.Max.Y));
 		Fill(Mid.Min.X, Mid.Min.Y, Mid.Max.X - Mid.Min.X, Mid.Max.Y - Mid.Min.Y, Inset);
 		Outline(Mid, A(Bronze, bPick ? 0.9f : 0.5f), FMath::Max(1.f, U(1.f)));
-		TextIn(Mid, FString::Printf(TEXT("%d x %d"), Res.X, Res.Y), U(16.f), bPick ? Parchment : Dim, AlignCentre, Bold);
+		TextIn(Mid, FString::Printf(TEXT("%d x %d"), Res.X, Res.Y), U(16.f), bPick ? Parchment : DimInk, AlignCentre, Bold);
 		for (int32 d = 0; d < 2; ++d)
 		{
 			const FBox2D Arrow = d == 0 ? FBox2D(Box.Min, FVector2D(Box.Min.X + AW, Box.Max.Y)) : FBox2D(FVector2D(Box.Max.X - AW, Box.Min.Y), Box.Max);
 			const FBtn B = Button(Arrow, VLId::Setting + 12 + d, bPick);
 			ButtonFrame(Arrow, B, bPick);
-			TextIn(FBox2D(Arrow.Min + FVector2D(0.f, B.bHeld ? U(1.f) : 0.f), Arrow.Max), d == 0 ? TEXT("<") : TEXT(">"), U(18.f), bPick ? FMath::Lerp(Parchment, GoldBright, B.Hot) : A(Dim, 0.6f), AlignCentre, Bold);
+			TextIn(FBox2D(Arrow.Min + FVector2D(0.f, B.bHeld ? U(1.f) : 0.f), Arrow.Max), d == 0 ? TEXT("<") : TEXT(">"), U(18.f), bPick ? FMath::Lerp(Parchment, GoldBright, B.Hot) : A(DimInk, 0.6f), AlignCentre, Bold);
 			if (B.bClicked) { Click(); UVLGraphics::StepResolution(d == 0 ? -1 : 1); }
 		}
 		if (!bPick && UVLGraphics::CanChangeWindow())
 		{
-			TextIn(FBox2D(FVector2D(SX + SW, RY), FVector2D(VX, RY + RowH)), TEXT("desktop"), U(14.f), Dim, AlignRight);
+			TextIn(FBox2D(FVector2D(SX + SW, RY), FVector2D(VX, RY + RowH)), TEXT("desktop"), U(14.f), DimInk, AlignRight);
 		}
 	}
 	RY += RowH;
@@ -667,7 +667,7 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 			Fill(Box.Min.X, Box.Min.Y, VX - Box.Min.X, Box.Max.Y - Box.Min.Y, Inset);
 			Outline(FBox2D(Box.Min, FVector2D(VX, Box.Max.Y)), A(Bronze, 0.5f), FMath::Max(1.f, U(1.f)));
 			TextIn(FBox2D(Box.Min, FVector2D(VX, Box.Max.Y)), FString::Printf(TEXT("%s  (the host decides)"), UVLFog::FogWanted(this) ? TEXT("On") : TEXT("Off")),
-				U(15.f), Dim, AlignCentre, Bold);
+				U(15.f), DimInk, AlignCentre, Bold);
 		}
 		else
 		{
@@ -702,7 +702,7 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	if (Choice(VLId::Setting + 7, AVLKing::LookInvertName(Me ? Me->GetLookInvert() : 0), IsTitle() ? nullptr : TEXT("I")) && Me) { Me->CycleLookInvert(); }
 	RY += RowH;
 
-	Text(IsTitle() ? TEXT("Esc back") : TEXT("U music   V camera angle   L mouse sensitivity   I invert look   Esc back"), X + W * 0.5f, RY + U(8.f), U(14.f), Dim, AlignCentre);
+	Text(IsTitle() ? TEXT("Esc back") : TEXT("U music   V camera angle   L mouse sensitivity   I invert look   Esc back"), X + W * 0.5f, RY + U(8.f), U(14.f), DimInk, AlignCentre);
 	const float BW = U(220.f);
 	if (MenuButton(FBox2D(FVector2D(X + (W - BW) * 0.5f, Y + H - U(74.f)), FVector2D(X + (W + BW) * 0.5f, Y + H - U(24.f))), VLId::Screen, TEXT("DONE")))
 	{
@@ -791,7 +791,7 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 			Lines.Add(Line);
 			for (const FString& L : Lines)
 			{
-				Text(L, TX, LY, U(14.f), Dim);
+				Text(L, TX, LY, U(14.f), DimInk);
 				LY += LineH;
 			}
 			if (B.bClicked) { Click(); PickMap = i; }
@@ -807,7 +807,7 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 		static const EVLIcon Icons[3] = { EVLIcon::StanceDefensive, EVLIcon::Swords, EVLIcon::AlertAttack };
 		Icon(Icons[i], Box.Min.X + U(18.f), Box.Min.Y + U(18.f), U(40.f));
 		Text(DifficultyNames[i], Box.Min.X + U(76.f), Box.Min.Y + U(12.f), U(22.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold);
-		Text(DifficultyNotes[i], Box.Min.X + U(76.f), Box.Min.Y + U(43.f), U(15.f), Dim);
+		Text(DifficultyNotes[i], Box.Min.X + U(76.f), Box.Min.Y + U(43.f), U(15.f), DimInk);
 		if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(46.f), Box.Min.Y + U(24.f), U(28.f)); }
 		if (B.bClicked) { Click(); PickDifficulty = i; }
 	}
@@ -841,7 +841,7 @@ void AVLHUD::DrawConfirmPanel(float CentreX)
 	Text((bNetMatch && Confirm == EConfirm::MainMenu) ? TEXT("LEAVE THE MATCH?") : Titles[K], X + W * 0.5f, Y + U(30.f), U(23.f), GoldBright, AlignCentre, Bold, U(3.f));
 	Rule(X + U(40.f), Y + U(72.f), W - U(80.f));
 	Text(Note, X + W * 0.5f, Y + U(90.f), U(17.f), (bInMatch || bNetMatch) ? Amber : Parchment, AlignCentre);
-	Text(TEXT("Enter: yes   ·   Esc: cancel"), X + W * 0.5f, Y + U(116.f), U(14.f), Dim, AlignCentre);
+	Text(TEXT("Enter: yes   ·   Esc: cancel"), X + W * 0.5f, Y + U(116.f), U(14.f), DimInk, AlignCentre);
 
 	const float Gap = U(14.f), BW = (W - U(80.f) - Gap) / 2.f, BY = Y + H - U(84.f);
 	auto Btn = [&](int32 i) { const float BX = X + U(40.f) + i * (BW + Gap); return FBox2D(FVector2D(BX, BY), FVector2D(BX + BW, BY + U(54.f))); };
@@ -979,7 +979,7 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		const bool bByCode = !bOnlineStep && Session && Session->GetLastAddress().StartsWith(TEXT("the match"));
 		Text(bOnlineStep ? Online->Status() : FString::Printf(TEXT("Connecting to %s ..."), *Session->GetLastAddress()), X + W * 0.5f, RY + U(120.f), U(22.f), Parchment, AlignCentre, Bold);
 		Text(bOnlineStep || bByCode ? FString(TEXT("Epic Online Services connects the two games over the internet: no router set-up."))
-			: FString(TEXT("The host must have its match open (Multiplayer > Host) on the same network.")), X + W * 0.5f, RY + U(160.f), U(15.f), Dim, AlignCentre);
+			: FString(TEXT("The host must have its match open (Multiplayer > Host) on the same network.")), X + W * 0.5f, RY + U(160.f), U(15.f), DimInk, AlignCentre);
 		if (MenuButton(FBox2D(FVector2D(X + W * 0.5f - U(150.f), Y + H - U(78.f)), FVector2D(X + W * 0.5f + U(150.f), Y + H - U(24.f))), VLId::Screen + 20, TEXT("CANCEL")))
 		{
 			if (bOnlineStep)
@@ -996,7 +996,7 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 
 	// ---- host: a battle map; online (a code) or on this network (this machine's address)
 	Text(TEXT("HOST A MATCH"), L, RY, U(18.f), Gold, AlignLeft, Bold, U(2.f));
-	Text(TEXT("Two players, head to head. You are green; the player who joins is red."), L, RY + U(26.f), U(14.f), Dim);
+	Text(TEXT("Two players, head to head. You are green; the player who joins is red."), L, RY + U(26.f), U(14.f), DimInk);
 	RY += U(54.f);
 	{
 		// the battle maps (the table's Battle kind, in New Game's order), four to a row
@@ -1045,11 +1045,11 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		}
 		RY += U(60.f);
 		Text(bOnlineReady ? FString(TEXT("Online: anywhere. Your screen shows a code; they type it under Join."))
-			: FString(TEXT("Online: not set up in this build (no Epic Online Services keys).")), L, RY, U(13.f), bOnlineReady ? Dim : Amber);
+			: FString(TEXT("Online: not set up in this build (no Epic Online Services keys).")), L, RY, U(13.f), bOnlineReady ? DimInk : Amber);
 		const FString Mine = VLNet::LocalAddresses();
 		Text(Mine.IsEmpty() ? FString(TEXT("This network: this computer has no network address. Is it connected?"))
 			: FString::Printf(TEXT("This network: they type  %s  (port %d; allow the game through the firewall when asked)"), *Mine, VLNet::DefaultPort),
-			L, RY + U(20.f), U(13.f), Mine.IsEmpty() ? Amber : Dim);
+			L, RY + U(20.f), U(13.f), Mine.IsEmpty() ? Amber : DimInk);
 		RY += U(50.f);
 	}
 	Rule(L, RY, W - U(80.f));
@@ -1057,7 +1057,7 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 
 	// ---- join: the host's code (online) or address (this network), typed
 	Text(TEXT("JOIN A MATCH"), L, RY, U(18.f), Gold, AlignLeft, Bold, U(2.f));
-	Text(TEXT("Type the code (online) or the address (same network) the host's screen shows; Ctrl + V pastes."), L, RY + U(26.f), U(14.f), Dim);
+	Text(TEXT("Type the code (online) or the address (same network) the host's screen shows; Ctrl + V pastes."), L, RY + U(26.f), U(14.f), DimInk);
 	RY += U(56.f);
 	{
 		const FBox2D Field(FVector2D(L, RY), FVector2D(R - U(236.f), RY + U(52.f)));
@@ -1065,7 +1065,7 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		Outline(Field, Bronze, FMath::Max(1.f, U(2.f)));
 		const bool bCaret = FMath::Fmod(Now, 1.0) < 0.55;
 		const FString Shown = JoinAddress.IsEmpty() ? FString(TEXT("K7QM2X   or   192.168.1.20")) : JoinAddress;
-		Text(Shown + (bCaret && !JoinAddress.IsEmpty() ? TEXT("_") : TEXT("")), Field.Min.X + U(16.f), Field.Min.Y + U(12.f), U(22.f), JoinAddress.IsEmpty() ? A(Dim, 0.6f) : Parchment, AlignLeft, Bold);
+		Text(Shown + (bCaret && !JoinAddress.IsEmpty() ? TEXT("_") : TEXT("")), Field.Min.X + U(16.f), Field.Min.Y + U(12.f), U(22.f), JoinAddress.IsEmpty() ? A(DimInk, 0.6f) : Parchment, AlignLeft, Bold);
 		if (MenuButton(FBox2D(FVector2D(R - U(220.f), RY), FVector2D(R, RY + U(52.f))), VLId::Screen + 26, TEXT("JOIN"), Session != nullptr && !JoinAddress.IsEmpty(), true))
 		{
 			JoinTyped();
@@ -1078,7 +1078,7 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 	{
 		Text(Why, L, RY, U(16.f), Amber, AlignLeft, Bold);       // (the last try: why it did not work)
 	}
-	Text(FString::Printf(TEXT("This game: version %s. Both players need the same build."), *VLNet::Version()), L, Y + H - U(110.f), U(13.f), Dim);
+	Text(FString::Printf(TEXT("This game: version %s. Both players need the same build."), *VLNet::Version()), L, Y + H - U(110.f), U(13.f), DimInk);
 	if (MenuButton(FBox2D(FVector2D(L, Y + H - U(78.f)), FVector2D(L + U(220.f), Y + H - U(24.f))), VLId::Screen + 27, TEXT("BACK"))) { OpenSub(EVLScreen::None); }
 }
 
@@ -1111,13 +1111,13 @@ void AVLHUD::DrawNetStatus()
 			Text(Mine.IsEmpty() ? FString(TEXT("This computer has no network address: is it connected?"))
 				: FString::Printf(TEXT("They choose Multiplayer > Join and type:  %s"), *Mine), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
 		}
-		Text(TEXT("The match starts when they are in.  Esc: menu (Leave the match)"), X + W * 0.5f, Y + U(92.f), U(14.f), Dim, AlignCentre);
+		Text(TEXT("The match starts when they are in.  Esc: menu (Leave the match)"), X + W * 0.5f, Y + U(92.f), U(14.f), DimInk, AlignCentre);
 	}
 	else
 	{
 		Text(TEXT("JOINED"), X + W * 0.5f, Y + U(18.f), U(24.f), GoldBright, AlignCentre, Bold, U(3.f));
 		Text(TEXT("Waiting for the host to start the match ..."), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
-		Text(TEXT("You are the red kingdom."), X + W * 0.5f, Y + U(92.f), U(14.f), Dim, AlignCentre);
+		Text(TEXT("You are the red kingdom."), X + W * 0.5f, Y + U(92.f), U(14.f), DimInk, AlignCentre);
 	}
 }
 
@@ -1138,7 +1138,7 @@ void AVLHUD::DrawDisplayConfirm()
 	Rule(X + U(40.f), Y + U(72.f), W - U(80.f));
 	Text(FString::Printf(TEXT("%s, %d x %d. Going back in %d s."), UVLGraphics::DisplayModeName(UVLGraphics::GetDisplayMode()), Res.X, Res.Y, FMath::CeilToInt(Left)),
 		X + W * 0.5f, Y + U(90.f), U(17.f), Amber, AlignCentre);
-	Text(TEXT("Enter: keep   ·   Esc: go back"), X + W * 0.5f, Y + U(116.f), U(14.f), Dim, AlignCentre);
+	Text(TEXT("Enter: keep   ·   Esc: go back"), X + W * 0.5f, Y + U(116.f), U(14.f), DimInk, AlignCentre);
 	const float Gap = U(14.f), BW = (W - U(80.f) - Gap) / 2.f, BY = Y + H - U(84.f);
 	auto Btn = [&](int32 i) { const float BX = X + U(40.f) + i * (BW + Gap); return FBox2D(FVector2D(BX, BY), FVector2D(BX + BW, BY + U(54.f))); };
 	if (MenuButton(Btn(0), VLId::Screen + 30, TEXT("GO BACK"))) { UVLGraphics::RevertDisplay(); }

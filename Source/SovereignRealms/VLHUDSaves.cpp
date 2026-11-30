@@ -96,7 +96,7 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 		const FBtn Del = bCanDelete ? Button(DelBox, VLId::Screen + 50 + i, true) : FBtn();
 		const FBtn B = bAsking || bAskDelete ? FBtn() : Button(Box, VLId::Screen + 40 + i, bEnabled);
 		ButtonFrame(Box, B, bEnabled || bAskDelete, bAsking || bAskDelete);
-		const FLinearColor Name = !bEnabled && !bAskDelete ? A(Dim, 0.8f) : FMath::Lerp(Parchment, GoldBright, FMath::Max(B.Hot, bAsking || bAskDelete ? 1.f : 0.f));
+		const FLinearColor Name = !bEnabled && !bAskDelete ? A(DimInk, 0.8f) : FMath::Lerp(Parchment, GoldBright, FMath::Max(B.Hot, bAsking || bAskDelete ? 1.f : 0.f));
 		TextIn(FBox2D(FVector2D(Box.Min.X + Pad, Box.Min.Y), FVector2D(Box.Min.X + Pad + NameW, Box.Max.Y)), UVLSaves::SlotTitle(Slots[i]).ToUpper(), U(17.f), Name, AlignLeft, Bold, U(1.f));
 		const float TX = Box.Min.X + Pad + NameW;
 		if (bAskDelete)
@@ -143,7 +143,7 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 		}
 		if (!Info.bExists)
 		{
-			TextIn(FBox2D(FVector2D(TX, Box.Min.Y), Box.Max - FVector2D(Pad, 0.f)), TEXT("Empty"), U(16.f), A(Dim, 0.85f), AlignLeft);
+			TextIn(FBox2D(FVector2D(TX, Box.Min.Y), Box.Max - FVector2D(Pad, 0.f)), TEXT("Empty"), U(16.f), A(DimInk, 0.85f), AlignLeft);
 		}
 		else
 		{
@@ -156,9 +156,9 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 			}
 			else
 			{
-				Text(FString::Printf(TEXT("%s played  ·  %d gold  ·  %d food  ·  %d troops"), *PlayedText(Info.Clock), Info.Gold, Info.Food, Info.Pop), TX, Box.Min.Y + U(37.f), U(14.f), Dim);
+				Text(FString::Printf(TEXT("%s played  ·  %d gold  ·  %d food  ·  %d troops"), *PlayedText(Info.Clock), Info.Gold, Info.Food, Info.Pop), TX, Box.Min.Y + U(37.f), U(14.f), DimInk);
 			}
-			TextIn(FBox2D(FVector2D(DelBox.Min.X - U(250.f), Box.Min.Y), FVector2D(DelBox.Min.X - U(14.f), Box.Max.Y)), UVLSaves::DateText(Info.SavedAt), U(15.f), bEnabled ? A(Parchment, 0.9f) : Dim, AlignRight);
+			TextIn(FBox2D(FVector2D(DelBox.Min.X - U(250.f), Box.Min.Y), FVector2D(DelBox.Min.X - U(14.f), Box.Max.Y)), UVLSaves::DateText(Info.SavedAt), U(15.f), bEnabled ? A(Parchment, 0.9f) : DimInk, AlignRight);
 			// DELETE (or the Delete key over the row): asked first
 			ButtonFrame(DelBox, Del, true, false);
 			TextIn(DelBox, TEXT("DELETE"), U(13.f), FMath::Lerp(A(Parchment, 0.75f), GoldBright, Del.Hot), AlignCentre, Bold, U(1.f));
@@ -188,7 +188,7 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 		: (bSave ? FString(TEXT("F5 quicksaves at any time; the game also saves itself every few minutes. DELETE (or the Delete key) removes a save."))
 			: FString(IsTitle() ? TEXT("DELETE (or the Delete key) removes a save. Saves are kept in Saved/SaveGames.")
 				: TEXT("F9 loads the quicksave. DELETE (or the Delete key) removes a save. Saves are kept in Saved/SaveGames.")));
-	Text(Line, X + W * 0.5f, RY + U(6.f), U(14.f), bSaid ? (Saves->bLastFailed ? Amber : GoldBright) : Dim, AlignCentre);
+	Text(Line, X + W * 0.5f, RY + U(6.f), U(14.f), bSaid ? (Saves->bLastFailed ? Amber : GoldBright) : DimInk, AlignCentre);
 	const float BW = U(220.f);
 	if (MenuButton(FBox2D(FVector2D(X + (W - BW) * 0.5f, Y + H - U(74.f)), FVector2D(X + (W + BW) * 0.5f, Y + H - U(24.f))), VLId::Screen + 49, TEXT("BACK")))
 	{

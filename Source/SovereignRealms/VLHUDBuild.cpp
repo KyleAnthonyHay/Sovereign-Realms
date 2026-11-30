@@ -160,7 +160,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 		Icon(BuildIcon(S.Kind), Card.Min.X + (CardW - U(48.f)) * 0.5f, Card.Min.Y + U(12.f) + L, U(48.f), bAfford ? FLinearColor::White : FLinearColor(0.42f, 0.42f, 0.46f, 0.85f));
 		const FString Key = FString::FromInt(i + 1);
 		KeyCap(Key, Card.Max.X - U(4.f), Card.Min.Y + U(4.f), bAfford);
-		Text(VLRules::Name(S.Kind), Card.Min.X + CardW * 0.5f, Card.Min.Y + U(68.f) + L, U(15.f), bAfford ? Parchment : Dim, AlignCentre, Bold);
+		Text(VLRules::Name(S.Kind), Card.Min.X + CardW * 0.5f, Card.Min.Y + U(68.f) + L, U(15.f), bAfford ? Parchment : DimInk, AlignCentre, Bold);
 		const FString Cost = FString::FromInt(S.Cost.Gold);
 		const float CW = U(16.f) + U(4.f) + TextSize(Cost, U(16.f), Bold).X;
 		const float CX = Card.Min.X + (CardW - CW) * 0.5f, CostY = Card.Max.Y - U(30.f) + L;
@@ -170,7 +170,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 		if (Limit != INDEX_NONE)
 		{
 			// how much of the castle's allowance is used
-			Text(FString::Printf(TEXT("%d/%d"), Have, Limit), Card.Min.X + U(6.f), Card.Min.Y + U(4.f), U(13.f), bCapped ? Refuse : Dim, AlignLeft, Bold);
+			Text(FString::Printf(TEXT("%d/%d"), Have, Limit), Card.Min.X + U(6.f), Card.Min.Y + U(4.f), U(13.f), bCapped ? Refuse : DimInk, AlignLeft, Bold);
 		}
 		if (B.bClicked)
 		{
@@ -230,7 +230,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			HoverWhy = Why;
 		}
 	}
-	Text(TEXT("1-6 pick  ·  Esc close  ·  two Builders build twice as fast"), PX + PW * 0.5f, Box.Max.Y - U(26.f), U(13.f), Dim, AlignCentre);
+	Text(TEXT("1-6 pick  ·  Esc close  ·  two Builders build twice as fast"), PX + PW * 0.5f, Box.Max.Y - U(26.f), U(13.f), DimInk, AlignCentre);
 	if (HoverSpec)
 	{
 		DrawBuildDescription(*HoverSpec, HoverLines, HoverWhy, FBox2D(FVector2D(PX, PY), FVector2D(PX + PW, PY)));
@@ -282,7 +282,7 @@ void AVLHUD::DrawBuildDescription(const VLBuild::FSpec& S, const TArray<FString>
 	Y += U(26.f);
 	for (const FString& R : BlurbRows) { Text(R, X, Y, BlurbP, Parchment); Y += BlurbLH; }
 	Y += U(6.f);
-	for (const FString& R : StatRows) { Text(R, X, Y, StatP, Dim); Y += StatLH; }
+	for (const FString& R : StatRows) { Text(R, X, Y, StatP, DimInk); Y += StatLH; }
 	for (const FString& R : WhyRows) { Text(R, X, Y, StatP, Refuse, AlignLeft, Bold); Y += StatLH; }
 }
 
@@ -586,7 +586,7 @@ bool AVLHUD::DrawSitePanel(const FBox2D& Box, AActor* Building)
 	Icon(BuildIcon(St->Kind), X, Y, U(42.f), FLinearColor::White, St->Team == UVLBattle::Foe());
 	Text(St->Name, X + U(52.f), Y - U(2.f), U(22.f), bPlayer ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
 	const bool bClaim = Building->ActorHasTag(TEXT("Claim"));
-	Text(bClaim ? (bPlayer ? TEXT("Your kingdom  ·  being claimed") : TEXT("Enemy kingdom  ·  being claimed")) : bPlayer ? TEXT("Your kingdom  ·  being built") : TEXT("Enemy kingdom  ·  being built"), X + U(52.f), Y + U(25.f), U(14.f), bPlayer ? Dim : Refuse);
+	Text(bClaim ? (bPlayer ? TEXT("Your kingdom  ·  being claimed") : TEXT("Enemy kingdom  ·  being claimed")) : bPlayer ? TEXT("Your kingdom  ·  being built") : TEXT("Enemy kingdom  ·  being built"), X + U(52.f), Y + U(25.f), U(14.f), bPlayer ? DimInk : Refuse);
 	// how far it has risen, and how long it has to go at the rate it rises now
 	const VLBuild::FSpec* Spec = VLBuild::Spec(St->Kind);
 	const float Work = (1.f - St->Build) * (Spec ? Spec->Seconds : 16.f);
@@ -606,7 +606,7 @@ bool AVLHUD::DrawSitePanel(const FBox2D& Box, AActor* Building)
 	{
 		Text(bPlayer ? TEXT("No Builder at work: select Builders and right-click it") : TEXT("No Builder at work"), X, LY, U(14.f), Refuse);
 	}
-	Text(FString::Printf(TEXT("Health %d / %d: it rises with the walls"), FMath::CeilToInt(St->Health), FMath::RoundToInt(St->MaxHealth)), X, LY + U(22.f), U(13.f), Dim);
+	Text(FString::Printf(TEXT("Health %d / %d: it rises with the walls"), FMath::CeilToInt(St->Health), FMath::RoundToInt(St->MaxHealth)), X, LY + U(22.f), U(13.f), DimInk);
 	if (!bPlayer)
 	{
 		return true;
@@ -624,7 +624,7 @@ bool AVLHUD::DrawSitePanel(const FBox2D& Box, AActor* Building)
 	KeyCap(TEXT("Del"), R.Max.X - U(6.f), R.Min.Y + U(6.f), true);
 	Icon(EVLIcon::Coin, TX, R.Min.Y + U(53.f) + Lift, U(17.f));
 	Text(FString::Printf(TEXT("+%d"), Back.Gold), TX + U(21.f), R.Min.Y + U(52.f) + Lift, U(16.f), GoldBright, AlignLeft, Bold);
-	Text(FString::Printf(TEXT("%d%% of its price back"), FMath::RoundToInt(VLBuild::CancelRefund * 100.f)), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), Dim);
+	Text(FString::Printf(TEXT("%d%% of its price back"), FMath::RoundToInt(VLBuild::CancelRefund * 100.f)), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), DimInk);
 	if (B.bHover)
 	{
 		SetTooltip(R, TEXT("Cancel the site   [Delete]"), { FString::Printf(TEXT("Its walls come down and %s comes back (%d%% of its price)."), *CostLine(Back), FMath::RoundToInt(VLBuild::CancelRefund * 100.f)) });
@@ -694,7 +694,7 @@ void AVLHUD::DrawRotateTab(const FBox2D& Box, AActor* Building, float RightX)
 	Fill(Tab.Min.X, Tab.Min.Y, W, H, A(Bronze, 0.95f));
 	Fill(Tab.Min.X + U(1.f), Tab.Min.Y + U(1.f), W - U(2.f), H - U(1.f), A(B.bHover && bEnabled ? ButtonHot : PanelFill, 0.97f));
 	Icon(EVLIcon::Patrol, Tab.Min.X + U(8.f), Tab.Min.Y + (H - U(18.f)) * 0.5f, U(18.f));
-	TextIn(FBox2D(Tab.Min + FVector2D(U(32.f), 0.f), Tab.Max), Label, U(13.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
+	TextIn(FBox2D(Tab.Min + FVector2D(U(32.f), 0.f), Tab.Max), Label, U(13.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 	KeyCap(TEXT("T"), Tab.Max.X - U(5.f), Tab.Min.Y + U(5.f), bEnabled);
 	if (B.bHover)
 	{
@@ -729,13 +729,13 @@ void AVLHUD::DrawClaimPanel(const FBox2D& Box, AActor* Mine)
 	const float X = Box.Min.X + U(18.f), Y = Box.Min.Y + U(12.f);
 	Icon(EVLIcon::Mine, X, Y, U(42.f));
 	Text(VLRules::Name(EVLBuilding::Mine), X + U(52.f), Y - U(2.f), U(22.f), Parchment, AlignLeft, Bold);
-	Text(bAbandoned ? TEXT("Abandoned: nobody's") : TEXT("Neutral: nobody's"), X + U(52.f), Y + U(25.f), U(14.f), Dim);
+	Text(bAbandoned ? TEXT("Abandoned: nobody's") : TEXT("Neutral: nobody's"), X + U(52.f), Y + U(25.f), U(14.f), DimInk);
 	const VLRules::FLevel& Lv = VLRules::Level(EVLBuilding::Mine, 1);
 	const float LY = Y + U(60.f);
 	Icon(EVLIcon::Coin, X, LY, U(20.f));
 	Text(FString::Printf(TEXT("+%d gold every %.0f s to whoever claims it"), FMath::RoundToInt(Lv.Yield * Battle->IncomeScale(UVLBattle::Mine())), VLRules::PayoutInterval), X + U(27.f), LY, U(15.f), Parchment);
 	Portrait(EVLPortrait::Builder, X, LY + U(25.f), U(22.f));
-	Text(TEXT("Select Builders and right-click it, or press Claim"), X + U(27.f), LY + U(28.f), U(14.f), Dim);
+	Text(TEXT("Select Builders and right-click it, or press Claim"), X + U(27.f), LY + U(28.f), U(14.f), DimInk);
 	if (!Battle->IsPlaying())
 	{
 		return;
@@ -751,10 +751,10 @@ void AVLHUD::DrawClaimPanel(const FBox2D& Box, AActor* Mine)
 	const float Lift = B.bHeld ? U(1.f) : 0.f;
 	Icon(EVLIcon::Hammer, R.Min.X + U(9.f), R.Min.Y + U(12.f) + Lift, U(44.f), bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
 	const float TX = R.Min.X + U(62.f);
-	Text(TEXT("Claim"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
+	Text(TEXT("Claim"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 	Icon(EVLIcon::Coin, TX, R.Min.Y + U(53.f) + Lift, U(17.f));
 	Text(FString::FromInt(Spec->Cost.Gold), TX + U(21.f), R.Min.Y + U(52.f) + Lift, U(16.f), bGold ? Gold : Refuse, AlignLeft, Bold);
-	Text(FString::Printf(TEXT("Builders work it: %.0f s"), Spec->Seconds), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), Dim);
+	Text(FString::Printf(TEXT("Builders work it: %.0f s"), Spec->Seconds), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), DimInk);
 	if (B.bHover)
 	{
 		TArray<FString> Lines;
@@ -800,14 +800,14 @@ void AVLHUD::DrawBuilderButton(const FBox2D& R, AActor* Castle)
 	const float PS = U(48.f);
 	Portrait(EVLPortrait::Builder, R.Min.X + U(9.f), R.Min.Y + U(12.f) + Lift, PS, bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
 	const float TX = R.Min.X + U(16.f) + PS;
-	Text(TEXT("Builder"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : Dim, AlignLeft, Bold);
+	Text(TEXT("Builder"), TX, R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 	const float CY = R.Min.Y + U(52.f) + Lift;
 	Icon(EVLIcon::Coin, TX, CY + U(1.f), U(17.f));
 	const float GW = Text(FString::FromInt(T.Cost.Gold), TX + U(21.f), CY, U(16.f), bGold ? Gold : Refuse, AlignLeft, Bold);
 	Icon(EVLIcon::Food, TX + U(27.f) + GW, CY + U(1.f), U(17.f));
 	Text(FString::FromInt(T.Cost.Food), TX + U(48.f) + GW, CY, U(16.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
 	const FString Status = bCapped ? FString::Printf(TEXT("Builders %d/%d"), Have + Queued, Max) : FString::Printf(TEXT("Trains in %.0f s  ·  %d/%d"), Battle->TrainSeconds(Castle, TEXT("Builder")), Have + Queued, Max);
-	Text(Status, R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), bCapped ? Amber : Dim);
+	Text(Status, R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), bCapped ? Amber : DimInk);
 	if (B.bClicked)
 	{
 		const int32 N = Battle->Train(Castle, (PCtrl && (PCtrl->IsInputKeyDown(EKeys::LeftShift) || PCtrl->IsInputKeyDown(EKeys::RightShift))) ? VLRules::RecruitBatch : 1, false, TEXT("Builder"));
@@ -889,7 +889,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			else
 			{
 				Count = TEXT("-");
-				Col = Dim;
+				Col = DimInk;
 			}
 			if (bHeroes)
 			{
@@ -928,7 +928,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			const int32 Max = VLBuild::MaxBuilders(Battle->GetCastleLevel(UVLBattle::Mine()));
 			Count = FString::Printf(TEXT("%d/%d"), Who.Num(), Max);
 			SubText = Queued > 0 ? FString::Printf(TEXT("+%d"), Queued) : FString();
-			Col = Who.Num() == 0 ? Dim : (Who.Num() + Queued >= Max ? Amber : Parchment);
+			Col = Who.Num() == 0 ? DimInk : (Who.Num() + Queued >= Max ? Amber : Parchment);
 			int32 Busy = 0;
 			for (AVLKing* U2 : Who)
 			{
@@ -957,7 +957,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			}
 			Count = FString::Printf(TEXT("%d/%d"), Alive, VLRules::MaxSpies);
 			SubText = Queued > 0 ? FString::Printf(TEXT("+%d"), Queued) : (!bLocked && Wait > 0.f && Alive == 0 ? Countdown(Wait) : FString());
-			Col = bLocked || Alive == 0 ? Dim : Parchment;
+			Col = bLocked || Alive == 0 ? DimInk : Parchment;
 			if (bLocked) { Lines.Add(FString::Printf(TEXT("Locked: raise the castle to level %d to train one."), VLRules::SpyCastleLevel)); }
 			else
 			{
@@ -980,7 +980,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 		else
 		{
 			const float CW = TextIn(Row(TX), Count, Count.Len() > 5 ? U(15.f) : U(21.f), Col, AlignLeft, Bold);
-			if (!SubText.IsEmpty()) { TextIn(Row(TX + CW + U(5.f)), SubText, U(14.f), Dim, AlignLeft); }
+			if (!SubText.IsEmpty()) { TextIn(Row(TX + CW + U(5.f)), SubText, U(14.f), DimInk, AlignLeft); }
 		}
 		const int32 ListId = bHeroes ? 3 : i;
 		if (bHeroes)
