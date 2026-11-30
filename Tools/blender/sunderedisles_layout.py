@@ -21,7 +21,8 @@ sunderedisles_cam.py, looks from the south, as the concept does). Everything in 
                 harbour a stream runs to the cliff's edge and falls into the harbour's bay
   the island    in the middle, round and low (2.5 m over the sea: the game's shore maker, UVLShore, lays the beach
                 round it and steps the land down to it), all of it ground to walk and build on: an ancient stone
-                circle in its middle, a contested gold mine in a crag either side of it under purple banners
+                circle in its middle and ONE contested gold mine in a crag south of it, on the island's middle line,
+                under purple banners (the owner, 2026-11-30: one mine in the middle; there were two, either side)
   the sea       everything else: deep water with rocky islets. There is no way between the three lands but by troop
                 ship: from a harbour to the island's beach, or to the other harbour
 FAIR, NOT MIRRORED (the owner's call, 2026-11-29: "organic, asymmetric landmasses"). What the game is played on is the
@@ -169,7 +170,7 @@ PEAK0 = (-236.0, 178.0, 46.0, 38.0, 0)
 PEAKS = [PEAK0, (-190.0, 202.0, 20.0, 13.0, 3), (236.0, 176.0, 44.0, 35.0, 1), (254.0, 132.0, 24.0, 15.0, 4), (206.0, 206.0, 17.0, 10.0, 6)]
 SNOW_UP = 17.0                    # snow from this high over the plateau
 
-# ---- the island in the middle: an oval 144 x 124 m; the stone circle; the two contested mines
+# ---- the island in the middle: an oval 144 x 124 m; the stone circle; the one contested mine
 ISLE = _oval(0.0, 0.0, 72.0, 62.0)
 HENGE = (0.0, 14.0)
 HENGE_R = 11.0
@@ -248,12 +249,14 @@ _B0 = dict(
 BUILD = dict(_B0)
 for _k, (_m, _x, _y, _z, _yaw, _t) in _B0.items():
     BUILD[_k.replace("0", "1")] = (_m, -_x, _y, _z, -_yaw, 1)
-BUILD["mine_w"] = ("SM_MineCliff", -36.0, -20.0, ISLE_Z, 0.0, "Neutral")    # the island's two mines, either side of the circle
-BUILD["mine_e"] = ("SM_MineCliff", 36.0, -20.0, ISLE_Z, 0.0, "Neutral")
+# The island's ONE mine (the owner, 2026-11-30: "one gold mine in the middle"; there were two, either side of the
+# circle): on the island's middle line (x = 0: as far from either harbour), south of the stone circle, its mouth to
+# the south. Each side keeps its home mine on its plateau.
+BUILD["mine_c"] = ("SM_MineCliff", 0.0, -24.0, ISLE_Z, 0.0, "Neutral")
 # the mines' crags: (x, y, radius, seed) behind each mine; and their hills (crest, reach, seed)
-TORS = dict(mine0=(-220.0, 142.0, 13.0, 5), mine1=(220.0, 142.0, 13.0, 5), mine_w=(-36.0, -9.0, 11.0, 9), mine_e=(36.0, -9.0, 11.0, 9))
-HILLS = dict(mine0=(6.0, (5.0, 8.0), 5), mine1=(6.0, (5.0, 8.0), 5), mine_w=(5.0, (4.0, 7.0), 9), mine_e=(5.0, (4.0, 7.0), 9))
-NEUTRAL_MINES = ("mine_w", "mine_e")
+TORS = dict(mine0=(-220.0, 142.0, 13.0, 5), mine1=(220.0, 142.0, 13.0, 5), mine_c=(0.0, -13.0, 11.0, 9))
+HILLS = dict(mine0=(6.0, (5.0, 8.0), 5), mine1=(6.0, (5.0, 8.0), 5), mine_c=(5.0, (4.0, 7.0), 9))
+NEUTRAL_MINES = ("mine_c",)
 HOME_MINES = ("mine0", "mine1")
 FARMS = tuple(k for k in BUILD if k.startswith("farm"))
 
@@ -306,7 +309,7 @@ RALLY1 = mx(RALLY0)
 # path grid's ground is three pieces on this map: Landmass names the pieces that count, UVLGrid::IsMajor)
 ZONES = dict(Henge=HENGE, HarbourW=((QUAY0[0] + QUAY0[2]) / 2.0, PORT_Y - 7.0), HarbourE=(-(QUAY0[0] + QUAY0[2]) / 2.0, PORT_Y - 7.0),
              BeachW=(-62.0, 6.0), BeachE=(62.0, 6.0))
-LANDMASS = [PLAZA0, PLAZA1, (0.0, -2.0)]
+LANDMASS = [PLAZA0, PLAZA1, (0.0, 40.0)]            # (the island's: north of the circle, clear of the mine's crag)
 # the level ground to build on that has a name: (name, x, y, rx, ry)
 PADS = [("island_north", 0.0, 40.0, 40.0, 14.0), ("island_south", 0.0, -40.0, 30.0, 12.0)]
 
@@ -325,7 +328,7 @@ def _roads():
         ([P0, (-182.0, 83.0), G_["farm0a"]], 1.4, COBBLE),
         ([G_["farm0a"], (-142.0, 92.0), lane, G_["farm0b"]], 1.2, COBBLE),
         ([lane, (-124.0, 150.0), (-114.0, 166.0), G_["tower0"]], 1.2, COBBLE),
-        ([(HENGE[0], HENGE[1] - 4.0), (-18.0, -24.0), G_["mine_w"]], 1.2, DIRT),
+        ([(HENGE[0], HENGE[1] - 4.0), (-15.0, 3.0), (-17.5, -25.0), (-9.0, -33.0), G_["mine_c"]], 1.2, DIRT),   # round the crag (and its mirror: the other side)
         ([(-HENGE_R - 2.0, HENGE[1]), (-40.0, 8.0), (-62.0, 6.0)], 1.2, DIRT),
     ]
     return mine + [([mx(p) for p in pts], w, sf) for (pts, w, sf) in mine]
@@ -1000,12 +1003,13 @@ def things(G, s):
     f0 = footprint("farm0a")
     clutter = [("SM_FlowerPlanter", front("castle0", 1.0, -3.6), 0), ("SM_FlowerPlanter", front("castle0", 1.0, 3.6), 0),
                ("SM_MineCart", front("mine0", 1.0, 3.0), BUILD["mine0"][4]), ("SM_Barrel", front("mine0", 0.6, -3.0), 0), ("SM_Crate", front("mine0", 1.2, -4.0), 30),
-               ("SM_MineCart", front("mine_w", 1.0, 3.2), 0), ("SM_Crate", front("mine_w", 0.8, -3.4), 30), ("SM_Barrel", front("mine_w", 0.6, -4.4), 0),
                ("SM_Signpost", (_HEAD[0] + 8.5, _HEAD[1] + 7.0), 200), ("SM_HayStack", (f0[2] + 3.0, f0[1] + 6.0), 100), ("SM_HayStack", (f0[2] + 2.2, f0[1] + 11.0), 75),
                ("SM_HayBale", (f0[2] + 3.4, f0[1] + 13.5), 20),
                ("SM_Barrel", (QUAY0[2] - 2.0, PORT_Y - 2.0), 0), ("SM_Crate", (QUAY0[2] - 3.4, PORT_Y - 2.4), 15), ("SM_CrateStack", (QUAY0[0] + 9.5, PORT_Y - 12.0), 0)]
     for (mesh, (x, y), yaw) in clutter:
         sc.both(mesh, x, y, yaw, r=0.9)
+    for (mesh, (x, y), yaw) in (("SM_MineCart", front("mine_c", 1.0, 3.2), 0), ("SM_Crate", front("mine_c", 0.8, -3.4), 30), ("SM_Barrel", front("mine_c", 0.6, -4.4), 0)):
+        sc.add(mesh, x, y, yaw, r=0.9)                                      # (the island's mine is on the middle line: placed once)
 
     def cell(x, y):
         return int(np.clip((x + HALF) / CELL, 2, N - 3)), int(np.clip((y + HALF) / CELL, 2, N - 3))
@@ -1293,7 +1297,7 @@ def check(G, verbose=False):
 
     rep = dict(player={k: d(0, k) for k in ("mine0", "tower0", "tower0b", "farm0a", "farm0b", "head0", "turn0a", "turn0b", "quay0", "pier0", "henge", "castle1")},
                enemy={k: d(1, k) for k in ("mine1", "tower1", "tower1b", "farm1a", "farm1b", "head1", "turn1a", "turn1b", "quay1", "pier1", "henge", "castle0")},
-               island={k: d(2, k) for k in ("mine_w", "mine_e", "beach_w", "beach_e", "beach_n", "beach_s", "castle0")},
+               island={k: d(2, k) for k in ("mine_c", "beach_w", "beach_e", "beach_n", "beach_s", "castle0")},
                note="metres walked by the shortest route over the ground (50 cm cells, steps of at most 50 cm, no hazard, no building; trees not "
                     "counted). player / enemy: from the castle's door; island: from the stone circle. None: no way (the sea)")
     d0 = D[0].reshape(n, n)

@@ -8,8 +8,8 @@ carries the same contract:
 Import first (editor open): the ground tiles in SourceArt/Meshes/sunderedisles_tiles.json, SM_SunderedIslesRamps,
 SM_SunderedIslesSea, SM_SunderedIslesFalls, SM_SunderedIslesBarrier.
 
-  tags Selectable, Name:<kind>, Team:0|1|Neutral   every building: the player's (0), the enemy's (1); Neutral: the two
-                      mines on the island
+  tags Selectable, Name:<kind>, Team:0|1|Neutral   every building: the player's (0), the enemy's (1); Neutral: the one
+                      mine on the island (south of the stone circle, on the middle line)
   tag TeamStart:0 / TeamStart:1    a TargetPoint in front of each castle (the PlayerStart stands on TeamStart:0)
   tag Rally:0 / Rally:1            a TargetPoint by each side's road down to its harbour, where its troops gather
   tags Henge, HarbourW, HarbourE, BeachW, BeachE   TargetPoints: the stone circle, each harbour's quay, the island's two landing beaches
