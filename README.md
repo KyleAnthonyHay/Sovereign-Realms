@@ -149,6 +149,45 @@ Four levels, chosen on the New Game screen (or M while the Esc menu is open: the
 Reference renders of each building on flat ground, King David beside it for scale, are in `References/Buildings/`
 (`<Name>.png` three-quarter view, `<Name>_front.png`, `Lineup.png` all of them at one scale).
 
+### No dead zones (the audit of 2026-11-30)
+
+Since the levels' hidden `Barrier` walls stop nothing (no invisible walls in the forests; `vl.Barriers 1` brings them
+back), troops could drop onto ground they could not walk back from: the old walls had also fenced the sunken banks
+and strands along the water, the low ground under the cliffs' rims, the terraces of the cliff isles and the pockets
+between rocks. Every map has hundreds of such pieces (the grid's own count when a map opens, the log line `GRID trap wall`;
+a ledge whose every way out ends in a trap counts as a trap):
+
+| Map | Zones | Traps (no way out) | Ledges (a drop leads off) | The biggest traps |
+| --- | --- | --- | --- | --- |
+| Kingsford (`L_Realm`) | 426 | 399 | 27 | low ground 4 to 6 m under the rim along two of the map's edges (3060 m2), two strands 5 m under a bank (1290 and 340 m2), steps of 1 m down to the water all along the river |
+| Stormcrag (`L_RealmV2`) | 1693 | 668 | 1025 | nine strands 1.5 to 6 m under the banks (1050 to 2240 m2 each), the low ground under the outer rims |
+| Twinhold Isle (`L_RealmV3`) | 1898 | 497 | 1401 | the ground under the plateau's rim in one corner (1600 m2; its twin in the opposite corner is a ledge), the low ground under the island's rims (160 to 890 m2) |
+| Crownfall (`L_Highlands`) | 584 | 481 | 103 | the low ground 4 to 12 m under the rims along the map's edges (340 to 1940 m2) |
+| Stonebridge Vale | 684 | 592 | 92 | the low ground 3.5 to 6.5 m under the rim along one edge (5830 m2), four more of 220 to 670 m2 |
+| Sundered Isles | 4351 | 4178 | 173 | the low ground round each cliff isle (8500 m2 each), every 2 m terrace of the isles' cliffs |
+
+Nothing was changed in the levels; three things in the game deal with all of them, on any map, when the path grid is
+built (`UVLGrid::BuildTrapWall`, 0.15 to 0.55 s; `vl.TrapWall 0` before a map opens: none of them):
+
+- **The trap wall**: a post nobody sees (a piece of the water wall's actor: pawns only) in every cell a unit of the
+  map steps into to drop onto a trap, from that floor to 3.3 m over the rim. `UVLGrid::FindDeadZones` follows the body:
+  over each edge of the map's ground with no join, down onto what is under it, on down a bank too steep to stand on
+  or off the foot of a face, and out as far as a run carries it while it falls (a cliff, the channel at its foot,
+  the strand beyond). Forests, slopes the grid joins and drops onto the map's own ground get no post.
+- **Ledges stay open**: a zone that a further drop leads off (a terrace half way down a cliff). A walker standing on
+  one is routed to that drop, over it and on (`UVLGrid::RouteOff`, from `FindGroupPaths`).
+- **Nobody stays off the map** (`AVLKing::UpdateSafety`, `UVLGrid::OffMap`): a troop standing on ground that is not
+  the map's is put back where it last stood on it, after 3 s where there is no way back (a trap, a pocket between
+  rocks or trunks, a rock's top) and after 20 s on a ledge; the player's own unit only out of a trap, after 6 s. A
+  walker in a pocket is first routed from the map's ground beside it. This is what guarantees it: the wall is not
+  tight everywhere (on Stormcrag a hero run along a rim still finds a gap, lands on the strand and is put back).
+
+`Tools/deadzone_audit.py [map ...] [--raw] [--walk]` opens each battle map in a game of its own and lists the zones
+(`--raw`: without the wall); `--walk` adds four live checks per map (King David pushed off a trap's rim, King David
+and a swordsman put down inside it, King David told to walk home from a ledge). `vl.DeadZones [draw]` lists them in a
+running game; `vl.DeadZones at X Y [R]` logs the cells round a point (floors, regions, posts) and how the search goes
+over each edge there.
+
 ## Platforms
 
 The game is made on a Mac (Apple Silicon) and also builds and runs on Windows. One project, one engine version on
