@@ -6,6 +6,8 @@
 #include "VLBattle.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
+#include "VLGameMode.h"
+#include "VLGrid.h"
 #include "VLKing.h"
 #include "VLRocks.h"
 #include "Camera/PlayerCameraManager.h"
@@ -488,5 +490,51 @@ void AVLPlayerController::ClientMatchClosed_Implementation(const FString& Why)
 	if (UVLNetSession* Session = UVLNetSession::Get(this))
 	{
 		Session->Leave(this, Why);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ a rejoin
+
+void AVLPlayerController::ServerLeaving_Implementation()
+{
+	bLeftOnPurpose = true;
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player is leaving the match"));
+}
+
+void AVLPlayerController::PawnLeavingGame()
+{
+	// the host, the other player's connection gone: in a match under way (and not left on purpose) the unit they played
+	// stays in the match, standing by itself as any unit nobody plays does, for them to take again if they come back
+	AVLKing* Unit = Cast<AVLKing>(GetPawn());
+	AVLGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AVLGameMode>() : nullptr;
+	if (!Unit || IsLocalController() || bLeftOnPurpose || !VLNet::IsHost(this) || !GM || !GM->KeepsSideForRejoin())
+	{
+		Super::PawnLeavingGame();
+		return;
+	}
+	UnPossess();
+	Unit->NetSetHero(false);
+	Unit->StopOrder();              // (a walk it was making on that player's machine: over)
+	Unit->SpawnDefaultController(); // (as a unit the player hands over does: AVLKing::TakeControlOf)
+	GM->KeepRemoteUnit(Unit);
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %s is kept standing for the other player's return"), *Unit->GetDisplayName());
+}
+
+void AVLPlayerController::ClientRejoined_Implementation(const TArray<uint8>& Stances, int8 Rally, const TArray<FString>& RocksCleared, const TArray<FString>& RockWorkNames,
+	const TArray<float>& RockWork)
+{
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: back in the match: %d rock(s) cleared, recruits' platoon %d"), RocksCleared.Num(), int32(Rally) + 1);
+	if (UVLCommand* Command = UVLCommand::Get(this))
+	{
+		Command->NetRestorePlatoons(Stances, Rally);
+	}
+	if (UVLRocks* Rocks = UVLRocks::Get(this))
+	{
+		TArray<FBox2D> Changed;
+		Rocks->RestoreFrom(RocksCleared, RockWorkNames, RockWork, Changed);
+		if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->EnsureBuilt() && Changed.Num() > 0)
+		{
+			Grid->RebuildAreas(Changed);        // (where the rocks stood can be walked again)
+		}
 	}
 }

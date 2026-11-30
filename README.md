@@ -457,6 +457,17 @@ The product's keys come from `Source/SovereignRealms/VLOnlineKeys.h`, which is n
 off and the rest builds as before). How it works and how to test it: `Docs/Multiplayer/ONLINE.md`
 (`VLOnline.*`; console `vl.HostOnline <map>`, `vl.JoinCode <code>`).
 
+**Rejoining** (2026-11-30): the code stays open for the whole match (it closes when the match ends or the host
+leaves; a third player is still refused). If the joining player's connection drops in a match under way, the match
+goes on: the host sees *The other player has disconnected* with the code to rejoin, their side stands as it is (their
+troops keep to their orders and defend themselves; no AI takes over), and they have `vl.Net.RejoinMinutes` (5) to
+come back with the same code (or the host's address on a home network) before the match ends as abandoned, as it did
+at once before. Their title screen opens on Multiplayer with the code in the field and a **REJOIN** button. Coming
+back, they play the unit they played (else their King David, risen or not), their platoons, platoon stances and
+recruits' platoon return, and the rest of the match arrives as on a first join (units, buildings, kingdoms, the clock),
+plus the rocks cleared meanwhile. Not restored: the selection, the camera, the fog's explored ground, alerts. Quitting
+to the main menu on purpose still ends the match at once.
+
 `Tools\windows\mp_test.ps1` (PC) and `Tools/mac/mp_test.py` (Mac) play a scripted match with two games on one machine and compare what each holds (join,
 state, move, fight, build, hero, end, leave). Console: `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net`,
 `vl.NetDump <name>`; command line: `-VLHost=<map>`, `-VLJoin=<address>`, `-VLInbox=<file>` (a game's own command

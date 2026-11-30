@@ -22,6 +22,7 @@
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
 #include "VLPlayerController.h"
+#include "VLRocks.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -43,6 +44,13 @@
 
 extern ENGINE_API float GAverageFPS;
 extern ENGINE_API float GAverageMS;
+
+namespace
+{
+	// multiplayer: how long the host keeps a dropped player's place in a match under way (AVLGameMode::IsRejoinPending)
+	TAutoConsoleVariable<float> CVarVLRejoinMinutes(TEXT("vl.Net.RejoinMinutes"), 5.f,
+		TEXT("Multiplayer, the host: minutes a player whose connection dropped has to rejoin the match under way (with the same code) before it ends as abandoned; 0: it ends at once, as before"));
+}
 
 namespace
 {
@@ -1124,26 +1132,58 @@ void AVLGameMode::PreLogin(const FString& Options, const FString& Address, const
 	{
 		ErrorMessage = TEXT("The match is full: it is for two players");
 	}
-	else if (bMatchStarted)
+	else if (bMatchStarted && !bRejoinPending)
 	{
 		ErrorMessage = TEXT("That match is over: ask the host to start a new one");
 	}
+	// (a match under way whose other player dropped: they are let back in, to their own side: RestartPlayer, PostLogin)
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: a game at %s asks to join (version %s): %s"), *Address, *Theirs, ErrorMessage.IsEmpty() ? TEXT("let in") : *ErrorMessage);
 }
 
 void AVLGameMode::PostLogin(APlayerController* NewPlayer)
 {
-	Super::PostLogin(NewPlayer);
+	Super::PostLogin(NewPlayer);        // (RestartPlayer: a player coming back gets their own unit again)
 	if (NewPlayer && !NewPlayer->IsLocalController())
 	{
-		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has joined (team %d)"), VLNet::TeamOf(NewPlayer));
-		if (UVLOnline* Online = UVLOnline::Get(this))
+		// (the match's code stays open for the whole match, so that a player whose connection drops can come back
+		// with it: it is closed when the match is over or the host leaves. A third player is refused: PreLogin)
+		UVLBattle* Battle = UVLBattle::Get(this);
+		if (bRejoinPending)
 		{
-			Online->CloseLobby();       // (an online match: its code finds nobody now that the match is full)
+			bRejoinPending = false;
+			UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has rejoined (team %d), playing %s"), VLNet::TeamOf(NewPlayer),
+				NewPlayer->GetPawn() ? *NewPlayer->GetPawn()->GetName() : TEXT("nothing"));
+			if (Battle)
+			{
+				Battle->PushAlert(TEXT("The other player is back in the match"), EVLAlert::Good);
+			}
+			// what their game cannot learn from the units and the building list: their platoons (each unit is told
+			// its platoon: AVLKing::NetPlatoon; the platoons' stances and the recruits' platoon come here) and the
+			// rocks cleared so far
+			TArray<uint8> Stances;
+			int32 Rally = INDEX_NONE;
+			if (UVLCommand* Command = UVLCommand::Get(this))
+			{
+				Command->NetMarkRemotePlatoons(VLNet::TeamOf(NewPlayer), Stances, Rally);
+			}
+			TArray<FString> RocksCleared, RockWorkNames;
+			TArray<float> RockWork;
+			if (const UVLRocks* Rocks = UVLRocks::Get(this))
+			{
+				Rocks->SaveTo(RocksCleared, RockWorkNames, RockWork);
+			}
+			if (AVLPlayerController* Back = Cast<AVLPlayerController>(NewPlayer))
+			{
+				Back->ClientRejoined(Stances, int8(Rally), RocksCleared, RockWorkNames, RockWork);
+			}
 		}
-		if (UVLBattle* Battle = UVLBattle::Get(this))
+		else
 		{
-			Battle->PushAlert(TEXT("The other player has joined"), EVLAlert::Good);
+			UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has joined (team %d)"), VLNet::TeamOf(NewPlayer));
+			if (Battle)
+			{
+				Battle->PushAlert(TEXT("The other player has joined"), EVLAlert::Good);
+			}
 		}
 	}
 }
@@ -1152,20 +1192,106 @@ void AVLGameMode::Logout(AController* Exiting)
 {
 	const APlayerController* PC = Cast<APlayerController>(Exiting);
 	const bool bRemote = PC && !PC->IsLocalController() && bMPOption;
+	const AVLPlayerController* VPC = Cast<AVLPlayerController>(PC);
+	const bool bOnPurpose = VPC && VPC->bLeftOnPurpose;
 	Super::Logout(Exiting);
-	if (bRemote)
+	if (!bRemote)
 	{
-		// the other player is gone (left, or the connection dropped): the host is told, and a match under way is over
-		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has left"));
-		if (UVLBattle* Battle = UVLBattle::Get(this))
+		return;
+	}
+	UVLBattle* Battle = UVLBattle::Get(this);
+	if (!bOnPurpose && KeepsSideForRejoin())
+	{
+		// the connection dropped in a match under way: the match goes on, their side stands as it is, and they may come
+		// back with the same code for a while (Tick; PreLogin lets them in, RestartPlayer gives them their unit again)
+		bRejoinPending = true;
+		RejoinDeadline = GetWorld()->GetRealTimeSeconds() + double(FMath::Max(0.f, CVarVLRejoinMinutes.GetValueOnGameThread())) * 60.0;
+		if (UVLCommand* Command = UVLCommand::Get(this))
 		{
-			Battle->PushAlert(TEXT("The other player has left the match"), EVLAlert::Lost);
-			if (Battle->IsPlaying())
-			{
-				Battle->EndAbandoned(UVLBattle::Mine());
-			}
+			Command->NetSetRemoteGuard(TArray<AVLKing*>(), UVLBattle::Enemy);     // (nobody plays a leader of theirs now)
+		}
+		const FString Hint = RejoinHint();
+		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has disconnected; their place is kept for %.1f min (%s)"), CVarVLRejoinMinutes.GetValueOnGameThread(), *Hint);
+		Battle->PushAlert(FString::Printf(TEXT("The other player has disconnected: they can rejoin with %s"), *Hint), EVLAlert::Lost);
+		return;
+	}
+	// the other player is gone (left the match, or dropped before it began): the host is told, and a match under way is over
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has left%s"), bOnPurpose ? TEXT(" (on purpose)") : TEXT(""));
+	if (Battle)
+	{
+		Battle->PushAlert(TEXT("The other player has left the match"), EVLAlert::Lost);
+		if (Battle->IsPlaying())
+		{
+			Battle->EndAbandoned(UVLBattle::Mine());
 		}
 	}
+}
+
+bool AVLGameMode::KeepsSideForRejoin() const
+{
+	const UWorld* World = GetWorld();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	return bMPOption && bMatchStarted && !bStandIn && World && !World->bIsTearingDown && Battle && Battle->IsPlaying() && CVarVLRejoinMinutes.GetValueOnGameThread() > 0.f;
+}
+
+float AVLGameMode::RejoinSecondsLeft() const
+{
+	const UWorld* World = GetWorld();
+	return bRejoinPending && World ? float(FMath::Max(0.0, RejoinDeadline - World->GetRealTimeSeconds())) : 0.f;
+}
+
+FString AVLGameMode::RejoinHint() const
+{
+	if (const UVLOnline* Online = UVLOnline::Get(this); Online && !Online->GetMatchCode().IsEmpty())
+	{
+		return FString::Printf(TEXT("the code %s"), *Online->GetMatchCode());
+	}
+	const FString Mine = VLNet::LocalAddresses();
+	return Mine.IsEmpty() ? FString(TEXT("this computer's address")) : FString::Printf(TEXT("the address %s"), *Mine);
+}
+
+void AVLGameMode::RestartPlayer(AController* NewPlayer)
+{
+	// a player coming back to a match under way (IsRejoinPending): their own unit again, not a new King David. The unit
+	// they played when they dropped if it lives, else their King David (fallen or not: he rises at his castle as ever).
+	const APlayerController* PC = Cast<APlayerController>(NewPlayer);
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	AVLKing* Unit = nullptr;
+	if (bRejoinPending && PC && !PC->IsLocalController() && !NewPlayer->GetPawn() && Battle)
+	{
+		const int32 Team = VLNet::TeamOf(PC);
+		if (AVLKing* Was = RemoteUnit.Get(); Was && IsValid(Was) && Was->IsAlive() && Was->Team == Team && !Was->bAmbient && !Was->bTowerGuard)
+		{
+			Unit = Was;
+		}
+		for (AVLKing* U : Battle->AllUnits())
+		{
+			if (!Unit && U && IsValid(U) && U->Team == Team && !U->IsTroop() && !U->bAmbient)
+			{
+				Unit = U;
+			}
+		}
+		if (Unit && Cast<APlayerController>(Unit->GetController()))
+		{
+			Unit = nullptr;         // (played by someone already: cannot be)
+		}
+	}
+	if (!Unit)
+	{
+		Super::RestartPlayer(NewPlayer);
+		return;
+	}
+	if (AController* Old = Unit->GetController())
+	{
+		Old->UnPossess();           // (the controller that kept it standing meanwhile)
+		Old->Destroy();
+	}
+	Unit->StopOrder();
+	Unit->NetSetHero(Unit->IsAlive());      // (played in the hero view, as a player's unit starts; the overview if he is down)
+	NewPlayer->SetPawn(Unit);
+	FinishRestartPlayer(NewPlayer, Unit->GetActorRotation());
+	RemoteUnit = nullptr;
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the player coming back plays %s again (%s)"), *Unit->GetDisplayName(), Unit->IsAlive() ? TEXT("alive") : TEXT("fallen"));
 }
 
 APawn* AVLGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
@@ -1685,6 +1811,31 @@ void AVLGameMode::Tick(float DeltaSeconds)
 			if (OptionTimeScale > 0.f && GetWorld()->GetWorldSettings())
 			{
 				GetWorld()->GetWorldSettings()->SetTimeDilation(FMath::Clamp(OptionTimeScale, 0.1f, 8.f));
+			}
+		}
+	}
+	if (bMPOption && bMatchStarted && !bStandIn)
+	{
+		// the host of a match under way: a dropped player's wait runs out (the match ends as abandoned, as it did at
+		// once before), and a match that is over closes its code
+		UVLBattle* Battle = UVLBattle::Get(this);
+		if (bRejoinPending && (!Battle || !Battle->IsPlaying()))
+		{
+			bRejoinPending = false;
+		}
+		else if (bRejoinPending && GetWorld()->GetRealTimeSeconds() >= RejoinDeadline)
+		{
+			bRejoinPending = false;
+			UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player did not come back in time: the match is over"));
+			Battle->PushAlert(TEXT("The other player did not come back"), EVLAlert::Lost);
+			Battle->EndAbandoned(UVLBattle::Mine());
+		}
+		if (!bLobbyClosed && Battle && Battle->GetState() == EVLMatch::Ended)
+		{
+			bLobbyClosed = true;
+			if (UVLOnline* Online = UVLOnline::Get(this))
+			{
+				Online->CloseLobby();       // (nobody can join a match that is over: its code finds nothing now)
 			}
 		}
 	}

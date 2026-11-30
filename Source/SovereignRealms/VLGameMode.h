@@ -103,8 +103,25 @@ public:
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
+	virtual void RestartPlayer(AController* NewPlayer) override;
 	virtual void PreInitializeComponents() override;
 	bool IsMultiplayerMatch() const { return bMPOption; }
+
+	/**
+	 * A rejoin (the host): the other player's connection dropped in a match under way. The match goes on, their side
+	 * stands as it was (their troops keep to their orders and defend themselves; nobody commands them), the code stays
+	 * open, and they may come back within vl.Net.RejoinMinutes: they get their own unit back (KeepRemoteUnit,
+	 * RestartPlayer), their platoons, and the match as it is now. After that the match ends as abandoned, as before.
+	 */
+	bool IsRejoinPending() const { return bRejoinPending; }
+	/** Seconds left of the wait (0 when none). */
+	float RejoinSecondsLeft() const;
+	/** What the other player types to come back: the match's code, or this machine's address on a home network. */
+	FString RejoinHint() const;
+	/** The host: the unit the other player played as their connection dropped, kept standing (AVLPlayerController::PawnLeavingGame). */
+	void KeepRemoteUnit(AVLKing* Unit) { RemoteUnit = Unit; }
+	/** The host: does a match under way keep the leaving player's side for a rejoin? */
+	bool KeepsSideForRejoin() const;
 	/** A hosted match that has not begun: the other player is not in yet. */
 	bool IsWaitingForPlayer() const { return bMPOption && !bMatchStarted && !bStandIn; }
 	/**
@@ -130,6 +147,10 @@ private:
 	bool bMPOption = false;             // ?MP=1: a multiplayer match (the map is a listen server)
 	bool bStandIn = false;              // the joining player's game: the local stand-in (see Local)
 	bool bStartupArgs = false;          // -VLHost= / -VLJoin= looked at
+	bool bRejoinPending = false;        // the other player dropped: their place is kept (IsRejoinPending)
+	double RejoinDeadline = 0.0;        // ... until this real time (World->GetRealTimeSeconds)
+	bool bLobbyClosed = false;          // the match is over: its code has been closed
+	TWeakObjectPtr<AVLKing> RemoteUnit; // the unit the other player played when they dropped (KeepRemoteUnit)
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UAudioComponent> Music;

@@ -13,7 +13,8 @@ NETWORK**, join by address) is unchanged. The match itself is the same listen se
   renewed with the same device id.
 - **The code is a lobby.** The host opens an EOS lobby for two whose id is `SovereignRealms-<code>`
   (`EOS_Lobby_CreateLobby` with a chosen `LobbyId`). The joining game searches for that id (`EOS_LobbySearch_SetLobbyId`)
-  and reads the lobby's owner: the host's EOS user id. The lobby is closed once the other player is in, or when the
+  and reads the lobby's owner: the host's EOS user id. The lobby stays open for the whole match, so that a player
+  whose connection drops can rejoin with the same code (README, *Rejoining*); it is closed when the match ends or the
   host leaves. Codes use letters and digits nobody misreads (no 0/O, 1/I/L).
 - **The connection is EOS P2P.** The game's net driver is `NetDriverEOS` (`Config/DefaultEngine.ini`). An online host
   listens on EOS P2P sockets; the joining game travels to `[EOS:<host's user id>]`. EOS connects the two directly when
@@ -66,4 +67,5 @@ Home-network play still passes all eight scripted checks on both machines.
 - The host's computer runs the whole battle and sends it to the other player, as on a home network; over the relay,
   a very large battle may show more lag than at home. Untested with players far apart.
 - No invites, no list of open matches, no friends: the code is passed on by message or voice.
-- The code works until the other player is in (or the host leaves); a new match gets a new code.
+- The code works until the match ends (or the host leaves): after the other player is in, only for their rejoin. A
+  new match gets a new code.

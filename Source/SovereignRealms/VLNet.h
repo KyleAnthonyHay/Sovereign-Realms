@@ -39,8 +39,9 @@ struct FVLBuildingState;
 namespace VLNet
 {
 	/** Bumped whenever what the two games send each other changes: a game of another number is refused at the door. */
-	constexpr int32 Protocol = 3;       // 2: the joining player plays any unit; troop ships; the music shared
+	constexpr int32 Protocol = 4;       // 2: the joining player plays any unit; troop ships; the music shared
 	                                    // 3: the joining player's platoons told to the host (recruits join them); its orders shown
+	                                    // 4: a dropped player rejoins the match under way (ClientRejoined, ServerLeaving)
 	constexpr int32 DefaultPort = 7777;
 	/** "<project version>-mp<Protocol>": what a joining game shows the host (?VLVer=), and the host compares. */
 	FString Version();
@@ -560,6 +561,10 @@ private:
 	UPROPERTY(Transient)
 	TMap<int32, FVLNetBuilding> Applied;
 	float PendingClock = 0.f;
+	/** The joining game: the match was already under way when this game first saw it (a rejoin after a dropped
+	 *  connection: AVLGameMode::IsRejoinPending): no king's guard is formed, the platoons come back as they were. */
+	bool bMatchSeen = false;
+	bool bJoinedLate = false;
 };
 
 /**
@@ -595,6 +600,10 @@ public:
 	/** Trying to reach a host now. */
 	bool IsJoining() const { return bJoining; }
 	const FString& GetLastAddress() const { return LastAddress; }
+	/** The joining player whose connection to a match under way dropped: what takes them back into it (the match's
+	 *  code, or the host's address on a home network), for the title screen's Rejoin; empty when there is none. The
+	 *  host keeps their place for a while (AVLGameMode::IsRejoinPending). Cleared once in a match again, or by Host. */
+	const FString& GetRejoin() const { return Rejoin; }
 
 private:
 	void OnNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error);
@@ -602,6 +611,9 @@ private:
 	void OnPostLoadMap(UWorld* World);
 	FString Note;
 	FString LastAddress;
+	FString Rejoin;
+	/** The address actually travelled to by the last Join ("192.168.1.20:7777", "[EOS:<id>]"). */
+	FString LastTravel;
 	bool bJoining = false;
 	bool bLeaving = false;
 	FDelegateHandle NetFailHandle, TravelFailHandle, PostLoadHandle;

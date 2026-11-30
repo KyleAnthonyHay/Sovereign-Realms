@@ -3806,6 +3806,55 @@ int32 UVLCommand::NetRemoteJoin(AVLKing* Recruit, int32 Feed, bool bSiege, FVect
 	return Join;
 }
 
+void UVLCommand::NetMarkRemotePlatoons(int32 Team, TArray<uint8>& OutStances, int32& OutRally)
+{
+	OutStances.SetNum(MaxPlatoons);
+	OutRally = RemoteRally;
+	if (const UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		for (AVLKing* U : Battle->AllUnits())
+		{
+			if (U && U->Team == Team)
+			{
+				U->NetPlatoon = -1;         // (a recruit's old word, UVLBattle::SpawnRecruit, would put it back where it is no more)
+			}
+		}
+	}
+	int32 Marked = 0;
+	for (int32 i = 0; i < MaxPlatoons; ++i)
+	{
+		const FRemotePlatoon& R = RemotePlatoons[i];
+		OutStances[i] = uint8(R.Stance);
+		for (const TWeakObjectPtr<AVLKing>& M : R.Members)
+		{
+			if (AVLKing* U = M.Get(); U && U->Team == Team && U->IsAlive())
+			{
+				U->NetPlatoon = int8(i | (R.Leader.Get() == U ? NetPlatoonLeads : 0));
+				++Marked;
+			}
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %d unit(s) told their platoon for the rejoining game"), Marked);
+}
+
+void UVLCommand::NetBeginRejoin()
+{
+	if (NetRestoreWait >= 0.f)
+	{
+		NetRestoreWait = 10.f;          // (the host's word normally comes at once: ClientRejoined)
+	}
+}
+
+void UVLCommand::NetRestorePlatoons(const TArray<uint8>& Stances, int32 Rally)
+{
+	for (int32 i = 0; i < MaxPlatoons && i < Stances.Num(); ++i)
+	{
+		Platoons[i].Stance = EVLStance(FMath::Min<uint8>(Stances[i], uint8(EVLStance::Hold)));    // (before anyone is put in: AddToPlatoon pushes it to them)
+	}
+	NetRestoreRally = Rally >= 0 && Rally < MaxPlatoons ? Rally : INDEX_NONE;
+	NetRestoreWait = -1.f;              // (the word has come: NetBeginRejoin waits no more)
+}
+
 TArray<AVLKing*> UVLCommand::NetOwnUnits() const
 {
 	TArray<AVLKing*> Out;
@@ -3897,13 +3946,24 @@ void UVLCommand::NetFillOrders(const AVLKing* U, FVLNetUnitOrders& Out) const
 
 void UVLCommand::NetTickGuard(float Dt)
 {
+	if (NetRestoreWait > 0.f)
+	{
+		// back in a match after a dropped connection: the platoons wait for the host's word (NetRestorePlatoons)
+		NetRestoreWait -= Dt;
+		if (NetRestoreWait > 0.f)
+		{
+			return;
+		}
+		UE_LOG(LogSovereignRealms, Warning, TEXT("multiplayer: no word from the host on the platoons: they are put back without it"));
+	}
 	GuardClock -= Dt;
 	if (GuardClock > 0.f)
 	{
 		return;
 	}
 	GuardClock = 0.5f;
-	// the host's recruits for this player's platoons (AVLKing::NetPlatoon): into them here
+	// the host's recruits for this player's platoons (AVLKing::NetPlatoon), and after a rejoin every unit that was in
+	// one (its leader marked: NetPlatoonLeads): into them here
 	if (const UVLBattle* Battle = UVLBattle::Get(this))
 	{
 		for (AVLKing* U : Battle->AllUnits())
@@ -3911,9 +3971,24 @@ void UVLCommand::NetTickGuard(float Dt)
 			if (U && U->NetPlatoon >= 0 && !U->bNetPlatoonTaken && U->Team == UVLBattle::Mine() && U->IsAlive())
 			{
 				U->bNetPlatoonTaken = true;
-				AddToPlatoon(U->NetPlatoon, { U });
-				UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %s joins platoon %d"), *U->GetDisplayName(), U->NetPlatoon + 1);
+				const int32 Index = U->NetPlatoon % NetPlatoonLeads;
+				AddToPlatoon(Index, { U });
+				if ((U->NetPlatoon & NetPlatoonLeads) != 0)
+				{
+					MakeLeader(U);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %s joins platoon %d"), *U->GetDisplayName(), Index + 1);
 			}
+		}
+	}
+	if (NetRestoreRally != INDEX_NONE)
+	{
+		TArray<AVLKing*> Flagged;
+		GetPlatoon(NetRestoreRally, Flagged);
+		if (Flagged.Num() > 0)
+		{
+			SetRallyPlatoon(NetRestoreRally);   // (the recruits' platoon again, once it has its members here)
+			NetRestoreRally = INDEX_NONE;
 		}
 	}
 	// this player's platoons, told to the host whenever they change (its recruits go to them)

@@ -1066,7 +1066,9 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		const bool bCaret = FMath::Fmod(Now, 1.0) < 0.55;
 		const FString Shown = JoinAddress.IsEmpty() ? FString(TEXT("K7QM2X   or   192.168.1.20")) : JoinAddress;
 		Text(Shown + (bCaret && !JoinAddress.IsEmpty() ? TEXT("_") : TEXT("")), Field.Min.X + U(16.f), Field.Min.Y + U(12.f), U(22.f), JoinAddress.IsEmpty() ? A(DimInk, 0.6f) : Parchment, AlignLeft, Bold);
-		if (MenuButton(FBox2D(FVector2D(R - U(220.f), RY), FVector2D(R, RY + U(52.f))), VLId::Screen + 26, TEXT("JOIN"), Session != nullptr && !JoinAddress.IsEmpty(), true))
+		// (the match this game's connection dropped from, in the field: going back into it)
+		const bool bRejoin = Session && !Session->GetRejoin().IsEmpty() && JoinAddress.TrimStartAndEnd().Equals(Session->GetRejoin(), ESearchCase::IgnoreCase);
+		if (MenuButton(FBox2D(FVector2D(R - U(220.f), RY), FVector2D(R, RY + U(52.f))), VLId::Screen + 26, bRejoin ? TEXT("REJOIN") : TEXT("JOIN"), Session != nullptr && !JoinAddress.IsEmpty(), true))
 		{
 			JoinTyped();
 			return;
@@ -1087,6 +1089,19 @@ void AVLHUD::DrawNetStatus()
 	// a multiplayer match that has not begun: who is waited for (the host: with the address the other player types)
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const AVLGameMode* GM = AVLGameMode::Local(this);
+	if (Battle && GM && Battle->IsNetHost() && Battle->IsPlaying() && GM->IsRejoinPending() && Base == EVLScreen::None)
+	{
+		// the host, the other player's connection dropped: how they come back, and how long their place is kept
+		const FFit Fit(*this, FitScale(760.f, 110.f));
+		const float W = U(760.f), H = U(96.f);
+		const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat(View.Y * 0.12f);
+		Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
+		const int32 Left = FMath::CeilToInt(GM->RejoinSecondsLeft());
+		Text(TEXT("THE OTHER PLAYER HAS DISCONNECTED"), X + W * 0.5f, Y + U(14.f), U(20.f), Amber, AlignCentre, Bold, U(3.f));
+		Text(FString::Printf(TEXT("They can rejoin with %s (Multiplayer > Join)"), *GM->RejoinHint()), X + W * 0.5f, Y + U(44.f), U(17.f), Parchment, AlignCentre, Bold);
+		Text(FString::Printf(TEXT("Their side stands as it is. The match ends in %d:%02d if they do not come back."), Left / 60, Left % 60), X + W * 0.5f, Y + U(70.f), U(13.f), DimInk, AlignCentre);
+		return;
+	}
 	if (!Battle || !GM || !Battle->IsNetGame() || Battle->GetState() != EVLMatch::Idle || Base != EVLScreen::None)
 	{
 		return;

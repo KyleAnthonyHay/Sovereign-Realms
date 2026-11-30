@@ -112,8 +112,27 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientMatchClosed(const FString& Why);
 
+	/**
+	 * The joining player is back in a match under way after their connection dropped (AVLGameMode::IsRejoinPending):
+	 * what their game cannot learn from the units and the building list. Stances: each platoon's (UVLCommand::MaxPlatoons;
+	 * who is in which comes with the units, AVLKing::NetPlatoon); Rally: the recruits' platoon (-1 none); the rocks
+	 * cleared so far and the work on those being cleared (UVLRocks::SaveTo).
+	 */
+	UFUNCTION(Client, Reliable)
+	void ClientRejoined(const TArray<uint8>& Stances, int8 Rally, const TArray<FString>& RocksCleared, const TArray<FString>& RockWorkNames, const TArray<float>& RockWork);
+
+	/** The joining player leaves the match on purpose (Quit to main menu): the host ends it, as before, rather than
+	 *  keeping their place for a rejoin as it does when a connection drops. */
+	UFUNCTION(Server, Reliable)
+	void ServerLeaving();
+
 	virtual void BeginPlay() override;
+	/** The host, the other player's controller: their connection has gone. In a match under way their unit is kept
+	 *  standing for a rejoin (AVLGameMode::KeepRemoteUnit), not destroyed with them. */
+	virtual void PawnLeavingGame() override;
 	bool bNetReady = false;
+	/** The host: this player said it is leaving on purpose (ServerLeaving). */
+	bool bLeftOnPurpose = false;
 	/** The host: arrows loosed this frame, sent to the joining player in one call (AVLGameState::Tick). */
 	TArray<FVLNetArrow> ArrowsOut;
 

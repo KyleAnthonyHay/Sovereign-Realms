@@ -265,6 +265,18 @@ public:
 	 *  it has room; a catapult only Feed), or INDEX_NONE; it is counted in it here at once. Out: where the platoon
 	 *  stands, its leader, and whether it had anyone before. */
 	int32 NetRemoteJoin(AVLKing* Recruit, int32 Feed, bool bSiege, FVector& OutCentre, AVLKing*& OutLeader, bool& bOutHadMembers);
+	/**
+	 * A rejoin (AVLGameMode::IsRejoinPending). The host, as the player comes back: each of that side's units is told its
+	 * platoon as that player's game last had it (AVLKing::NetPlatoon: the index, + NetPlatoonLeads for its leader; -1
+	 * none), so that the new game puts it back in as it arrives; Out: each platoon's stance and the recruits' platoon.
+	 */
+	void NetMarkRemotePlatoons(int32 Team, TArray<uint8>& OutStances, int32& OutRally);
+	static constexpr int8 NetPlatoonLeads = 8;
+	/** ... the joining game, its match first seen under way (AVLGameState): its platoons wait for the host's word
+	 *  (NetRestorePlatoons, or a few seconds) before units are put in them and they are told to the host. */
+	void NetBeginRejoin();
+	/** ... and the host's word: the platoons' stances and the recruits' platoon (AVLPlayerController::ClientRejoined). */
+	void NetRestorePlatoons(const TArray<uint8>& Stances, int32 Rally);
 	/** Multiplayer, the host: what one of the joining player's units is doing, for that player's screen (AVLKing::
 	 *  NetOrders). In the joining game the calls the HUD makes (GetRoute, GetChains, GuardWardOf, GetGuardedUnits,
 	 *  GetGuards, GuardPlatoonOf, IsRoaming, FollowedBy, GetFollowers, HasChain, GetGarrison) answer from it. */
@@ -490,6 +502,10 @@ private:
 	/** ... the joining game: the platoons as last told to the host. */
 	TArray<struct FVLNetPlatoon> PlatoonsSent;
 	int32 RallySent = -2;
+	/** ... the joining game after a rejoin: waiting for the host's word on the platoons (seconds left; 0 none), and the
+	 *  recruits' platoon it gave, flagged once that platoon has members here again. */
+	float NetRestoreWait = 0.f;
+	int32 NetRestoreRally = INDEX_NONE;
 	/** ... the joining game: its own player's living units (the readers of AVLKing::NetOrders go through them). */
 	TArray<AVLKing*> NetOwnUnits() const;
 	/** Has it nothing it was told to do (no order, post, route, follow, tower, Builder's work, chain, fight)? */

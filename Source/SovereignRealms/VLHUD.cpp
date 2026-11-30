@@ -625,6 +625,10 @@ void AVLHUD::DrawHUD()
 		if (GM && !GM->HasMatchOption() && Battle && !Battle->IsPlaying() && Base == EVLScreen::None)
 		{
 			SetScreen(EVLScreen::Main);
+			if (const UVLNetSession* Session = UVLNetSession::Get(this); Session && !Session->GetRejoin().IsEmpty())
+			{
+				OpenSub(EVLScreen::Multiplayer);    // (a match this game dropped out of: REJOIN is one click away, its code in the field)
+			}
 		}
 	}
 	if (Battle && Battle->IsPlaying() && Base == EVLScreen::Main)
