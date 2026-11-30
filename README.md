@@ -867,6 +867,9 @@ the level. `Tools/.venv/bin/python Tools/blender/realm_layout.py --debug` draws 
   zoom, the same as the town measures that way; 38 fps with the overview pulled all the way back (680 m, most of the
   map in view: the base pass is what grows). The path grid takes 1.5 s to sample when play starts (832 x 832 cells).
   The sun's shadows reach 1100 m here (`build_realm.far_shadows`), or the far overview would have none.
+- **The shores** (see *The shorelines*): the plain (6.25 m over the sea) steps down to a winding beach in terraces
+  of grass along the west coast and between the islets of the south coast; the north-west highland (15 m) keeps its
+  cliff with the beach at its foot, and so do the islets, the dock and the river's mouth. `python3 Tools/shore_shots.py realm`.
 
 ## The highlands (`L_Highlands`): the second, bigger battle map
 
@@ -940,6 +943,9 @@ prints the balance table), `highland_cam.py`, `assets/highland_terrain.py`, `Too
   overview over the home at its usual zoom 40 to 42 fps (the realm 37), over the middle 31 to 39 (33), pulled all the
   way back 36 to 38 (33), as the king 36 to 44 (37): the same as the realm within what the measure wanders. (That session gave the realm
   less than the 50 fps noted above.)
+- **The shores** (see *The shorelines*): the plain (7.5 m over the sea) steps down to a winding beach in terraces of
+  grass along the west, south and east coasts between the islets; behind each islet, at the docks and at the river's
+  mouths the cliff stands with the narrow beach. `python3 Tools/shore_shots.py highlands`.
 
 ## Realm v2 (`L_RealmV2`): the third, biggest battle map
 
@@ -1051,6 +1057,10 @@ seeded). It carries the realm's contract (the tags, `TeamStart:0/1`, `Rally:0/1`
   `town_cam.py` (the battle maps' plans are built on them), `village_layout.py` and `SourceArt/layout.json` (the
   Flatlands take the buildings' sizes from it), `build_level.py` (the other builders run on it), the four fence
   meshes (the plans' plot code places them), and every asset another map or the code names.
+- **The shores** (see *The shorelines*): the island's cliffs of 6 m are stepped down to a winding beach in terraces
+  of grass wherever the open sea lies before them; the sea's arms inland keep the narrow beach on both banks (the
+  ships' water), the five coves keep their shelves with the beach at their foot (where troops land), the ports and
+  the islets are left clear. `python3 Tools/shore_shots.py realmv2`.
 
 ## Realm v3 (`L_RealmV3`): the fourth battle map, the compact island
 
@@ -1083,6 +1093,9 @@ concept), and `PLAN.md` (the design: sizes, elevations, every coordinate, how it
   both ramps and both passes, no ground for the grid anywhere else, the two sides' routes to the middle 224.0 m
   and 225.7 m, the hero's run between the middle and each ramp 16.5 s both ways; the troop ship docks at both
   ports (`Tools/troopship_dock_test.py realmv3`).
+- **The shores** (see *The shorelines*): the forest lowland (6 m over the sea) steps down to a winding beach in
+  terraces of grass all round the island; the castles' plateaus keep their cliffs of rock, the beach at their foot;
+  the ports' quays and piers are left clear. `python3 Tools/shore_shots.py realmv3`.
 
 ## Stonebridge Vale (`L_StonebridgeVale`): the fifth battle map, the river valley
 
@@ -1134,6 +1147,9 @@ and the fall, the sea, the barrier and its lid), `assets/stone_bridge.py` (`SM_S
   editor needed; the pictures in `Saved/Screenshots/VL/stonebridgevale_*.png`): the level opens, the path grid's main
   region is 54,400 m², both troop ships lie at their piers, the enemy's commander reads four neutral mines and the two
   crossings, the shore system lays its beaches under the cliffs. No test suite was run on it.
+- **The shores** (see *The shorelines*): the lowland's banks (4 m over the sea) step down to the beach in terraces
+  of grass along the south and the east coast; the mountains' walls and the sea stacks keep their cliffs with the
+  beach at their foot; the walled harbours and the river's mouth are left clear. `python3 Tools/shore_shots.py stonebridgevale`.
 
 ## Sundered Isles (`L_SunderedIsles`): the sixth battle map, the naval one
 
@@ -1221,6 +1237,10 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** guard its ship at sea.
 - **The ground**: 232 tiles, 3.06 M faces at LOD 0 (1.19 / 1.04 M at LODs 1 and 2); 1,323 trees, 1,214 of them the
   terraces' wood. 24,200 m² of the player's isle, 23,600 m² of the enemy's and all of the island can be walked on.
+- **The shores** (the game's shore maker, see *The shorelines*): the island's whole rim steps down in five wide
+  terraces of grass to a winding beach (the ships land on it); the two isles' cliffs of rock keep their faces, with a
+  beach 3 to 10 m wide at their foot where the central sea and the open sea give it room, a narrow one in the
+  harbours' bays; the islets keep their cliffs. `python3 Tools/shore_shots.py sunderedisles`.
 
 ## The battle: teams, combat, economy, the enemy, the menus
 
@@ -2066,33 +2086,64 @@ the shores (nothing of that changed).
 
 ## The shorelines (`UVLShore`, `VLShore.*`)
 
-Where the land met the sea it was a stone cliff straight into the water on every map (the owner, 2026-11-29, with
-`Saved/AgentRefs/shoreline_reference.png` as the look wanted). Now a beach lies at the water's edge: pale sand, a wet
-band of it along the waterline (the water's own foam breaks on it), small clusters of stone and tufts of grass on the
-dry sand, and the land coming down to it in blocky terraces of grass and earth where the bank is low (up to 2.6 m
-over the sea: Realm v2's coves). Where the land is a cliff (the Realm's plains, the Highlands' bluffs, Realm v3's
-plateaus, the islets) the cliff stands, with the beach and two steps of stone rubble at its foot. The beach wanders
-in width along the coast (a block or two), and low rocks and ledges of the level's own stand out of the sand as
-stone.
+Where the land met the sea it was a stone cliff straight into the water on every map, and the islands' coasts were
+straight cuts (the owner, 2026-11-29, with `Saved/AgentRefs/shoreline_reference.png` as the look wanted: grass that
+ends in a few low stepped terraces with small edges of earth, a wide and gently winding beach with a few tufts of
+grass and small clusters of grey stone, a darker band of wet sand at the waterline, a thin line of foam, shallow
+turquoise water deepening to blue). Now every map's sea coast is that:
 
-Like the water's depth it is made when play starts, for whatever level is open: nothing in the maps' files changes.
-`UVLShore::Build` samples the level from above round the sea's edge on the ground's own 50 cm blocks (what ground
-lies there, what water, what stands on it) and builds the shore as voxel meshes in the ground's style (the same
-textures, laid out in world space on the same texel grid, the same cell-to-cell tint and corner shading), one
-static mesh actor per 26 m tile, tagged `Ground` and with full collision, before anything else samples the level:
-the path grid, the fog, the cameras, the ships' chart and the water's shore measure all see it. Only the sea gets a
-beach (the lowest water of the level); rivers, brooks and ponds above it keep their banks. The beach keeps a hull's
-length clear of anything paved at the water (a quay, a pier, a dock, a bridge: the ships' berths stay as they were),
-4 m clear of anything else standing at the water, and off the troop ships' starting places. The hidden walls stand
-where they stood, so where units could not reach the water before they still cannot: the beaches change the look,
-not the ways (where they could, the ship's gangplank now lands on sand). About 0.5 s on the Realm, 1.9 s on Realm v2
-(the biggest), on worker threads. Two machines build the same shore from the same level (integer hashes only), so a
-multiplayer game's grids still agree. The Flatlands' pond has no collision data at all (nothing measures it: the
-path grid, the water's depth and the shore alike), so it gets none.
+- **The land steps down to the beach in terraces of grass and earth**: half-metre steps, each edge wandering on its
+  own, wide shelves (2 m) on a low bank and a stepped hillside (1.3 m treads) down a tall one. Every bank up to 9 m
+  over the sea is terraced all the way down (the Realm's plain at 6.25 m, the Highlands' at 7.5 m, Realm v2's and
+  Realm v3's lowland at 6 m, Stonebridge Vale's at 4 m); from 9 m the terraces thin out from the bottom, and at
+  11.5 m (`TerraceRim`) the land is a mountainside and keeps its cliff, as the terrain rule says (the Realm's
+  north-west highland, Realm v3's castle plateaus, Stonebridge Vale's mountains, the Sundered Isles' cliff isles).
+  A shore of rock keeps its cliff too (less than 30 % grass in the 7 m of land behind its edge); a low rocky bank
+  (up to 2.6 m, `LowRim`) steps down in shelves of rock.
+- **The beach** is 3 to 10 m of sand, its width wandering along the coast on a long wave (32 m) and a shorter one, so
+  the waterline winds where the land's edge is a straight cut; the last 2 m of it are wet sand, darker, the last
+  half metre a quarter block lower at the water (the water's own foam breaks on it). Clusters of three to six grey
+  stones lie out on the dry sand, and tufts of grass grow on it, more of them up by the land. At a cliff the beach
+  lies at its foot with two steps of stone rubble.
+- **Ships keep their water.** The sea's room is measured (the widest circle of open water, 13 to 52 m in radius, that
+  reaches each stretch of coast); the shore takes what is left after 11 m to each side of a channel's middle, and no
+  more than 4 m in a narrow one (Realm v2's sea arms, a harbour's bay, the gap between an islet and the coast: there
+  it is the narrow beach under the cliff, as before). An islet (high ground of less than 1,500 m2) keeps its cliffs
+  and gets a narrow beach all round. The shore keeps a hull's length (14 m) clear of anything paved at the water
+  (a quay, a pier, a dock, a bridge) and of the troop ships' starting places, widening gently away from them; 4 m
+  clear of anything else standing in the water and of fresh water coming down to the sea.
+- **Along the coast nothing jumps**: the land's height at the water, the room, the terraces' share and their whole
+  width are evened out along the coast (5 to 14 m), so where a plain meets a bluff or a ledge the waterline runs on
+  and the taller side's terraces thin out over a growing cliff.
+- **A low bank is always terraced whole**, on narrower treads (1 m at the least) where the water is narrow: its
+  beach is where troops land (Realm v2's coves, the Sundered Isles' island). Every step is 50 cm, one a unit takes,
+  and no two terrace edges come nearer than 80 cm.
+- **Rivers, brooks and ponds above the sea keep their banks** (they run in gorges and stone channels on every map:
+  a beach there would only narrow the fords and the bridges). Water at the sea's own level inland (Realm v2's arms)
+  gets the narrow beach on both banks.
+
+Like the water's depth it is made when play starts, for whatever level is open: nothing in the maps' files changes,
+and a new map needs nothing. `UVLShore::Build` samples the level from above round the sea's edge on the ground's own
+50 cm blocks (8 m to each side of the edge on every block, 42 m out to sea on every other one: what ground lies
+there, of grass or of rock, what water, what stands on it) and builds the shore as voxel meshes in the ground's
+style (the same textures, laid out in world space on the same texel grid, the same cell-to-cell tint and corner
+shading), one static mesh actor per 26 m tile, tagged `Ground` and with full collision, before anything else samples
+the level: the path grid, the fog, the cameras, the ships' chart and the water's shore measure all see it. The hidden
+walls stand where they stood, so where units could not reach the water before they still cannot (the path grid's
+main region is the same size on every map, but for 15 m2 less on Realm v2): the shores change the look, not the ways, and where units could reach
+the water the ship's gangplank lands on sand. 0.5 s on the Realm, 1 s on Realm v3, 1.9 s on Realm v2 (the biggest),
+the sampling on worker threads. Two machines build the same shore from the same level (lattice hashes and the
+level's own geometry), so a multiplayer game's grids still agree. The Flatlands' pond has no collision data at all
+(nothing measures it: the path grid, the water's depth and the shore alike), so it gets none.
+
+Left as the levels have them: the shelves of gravel in Realm v2's five coves (`BEACHES` in `realmv2_layout.py`:
+the level's own ground; the beach and the terraces lie round and under them), and where a tall bank meets a low
+ledge the terraces end in a short wall of earth.
 
 Console: `vl.Shore` (what was built), `vl.Shore rebuild | clear` (then the path grid and the water are measured
-again), `vl.Shore.On 0` before a level opens: no beaches. Screenshots of the result: `Saved/Screenshots/VL/shore_*.png`
-(from the editor binary in `-game` mode, `vl.Fog 0`, `vl.View free`, `vl.Shot`).
+again), `vl.Shore.On 0` before a level opens: no shores. `python3 Tools/shore_shots.py <map> [view ...]` takes the
+pictures (`Saved/Screenshots/VL/shore_<map>_<view>.png`: the whole map from above, the game's overview camera over a
+point, a free camera; each map's own list of views is in the script), in a game of its own on the editor's binary.
 
 ## King David
 
