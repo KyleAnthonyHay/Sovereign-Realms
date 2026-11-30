@@ -213,6 +213,7 @@ void UVLOnline::Fail(const FString& Why)
 {
 	Step = EStep::Idle;
 	Error = Why;
+	MatchCode.Reset();          // (no match came of it)
 	UE_LOG(LogSovereignRealms, Warning, TEXT("online: %s"), *Why);
 }
 
@@ -385,6 +386,7 @@ void UVLOnline::Host(const UObject* WorldContext, int32 Map)
 	Cancel();
 	Error.Reset();
 	Code.Reset();
+	MatchCode.Reset();
 	Context = const_cast<UObject*>(WorldContext);
 	if (!IsConfigured())
 	{
@@ -471,6 +473,7 @@ void UVLOnline::OpenLobby(int32 Map, int32 Attempt)
 		}
 		Self->State->LobbyId = Data.LobbyId ? FString(UTF8_TO_TCHAR(Data.LobbyId)) : LobbyIdFor(NewCode);
 		Self->Code = NewCode;
+		Self->MatchCode = NewCode;
 		Self->Step = EStep::Idle;
 		UE_LOG(LogSovereignRealms, Log, TEXT("online: the match is open: code %s (lobby %s)"), *NewCode, *Self->State->LobbyId);
 		if (UVLNetSession* Session = UVLNetSession::Get(Self->Context.Get()))
@@ -486,6 +489,7 @@ void UVLOnline::Join(const UObject* WorldContext, const FString& Typed)
 	Cancel();
 	Error.Reset();
 	Code = CleanCode(Typed);
+	MatchCode = Code;           // (kept for the match: the pause menu shows it)
 	Context = const_cast<UObject*>(WorldContext);
 	if (Code.IsEmpty())
 	{

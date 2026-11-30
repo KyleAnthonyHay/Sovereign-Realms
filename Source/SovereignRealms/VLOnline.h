@@ -48,6 +48,10 @@ public:
 	void ClearError() { Error.Reset(); }
 	/** The code of the lobby this game hosts (the waiting banner shows it); empty when none. */
 	const FString& GetCode() const { return Code; }
+	/** The code of the online match this game is in, hosted or joined, kept for the whole match (the pause menu shows
+	 *  it, to be shared again) even once the lobby is closed; empty for a home-network match or none. */
+	const FString& GetMatchCode() const { return MatchCode; }
+	void ForgetMatchCode() { MatchCode.Reset(); }
 	/** This game is signed in to EOS: an EOS address ("EOS:<id>") can be listened on or reached. */
 	bool IsSignedIn() const;
 
@@ -65,5 +69,6 @@ private:
 	/** Bumped by Cancel: an answer from EOS for an older request is ignored. */
 	int32 Request = 0;
 	FString Code;
+	FString MatchCode;
 	FString Error;
 };

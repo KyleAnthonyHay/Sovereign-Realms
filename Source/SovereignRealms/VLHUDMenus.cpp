@@ -241,12 +241,34 @@ void AVLHUD::DrawPauseMenu()
 	}
 
 	const int32 N = 9;
-	const FFit Fit(*this, FitScale(420.f, 104.f + N * 64.f + 56.f));        // (a view too small for it: drawn smaller)
+	const bool bNet = Battle && Battle->IsNetGame();        // (a multiplayer match goes on behind this menu)
+	// a multiplayer match: its join code (an online match's, as HOST ONLINE showed it; a home-network match's address),
+	// host and joiner alike, to be shared again
+	FString JoinLine;
+	if (bNet)
+	{
+		const UVLOnline* Online = UVLOnline::Get(this);
+		const UVLNetSession* Session = UVLNetSession::Get(this);
+		if (Online && !Online->GetMatchCode().IsEmpty())
+		{
+			JoinLine = FString::Printf(TEXT("Match code:  %s"), *Online->GetMatchCode());
+		}
+		else if (Battle->IsNetHost())
+		{
+			const FString Mine = VLNet::LocalAddresses();
+			JoinLine = Mine.IsEmpty() ? FString() : FString::Printf(TEXT("Join address:  %s"), *Mine);
+		}
+		else if (Session && !Session->GetLastAddress().IsEmpty())
+		{
+			JoinLine = FString::Printf(TEXT("Host address:  %s"), *Session->GetLastAddress());
+		}
+	}
+	const float JoinH = JoinLine.IsEmpty() ? 0.f : 34.f;
+	const FFit Fit(*this, FitScale(420.f, 104.f + N * 64.f + 56.f + JoinH));      // (a view too small for it: drawn smaller)
 	const float W = U(420.f), BH = U(54.f), Gap = U(10.f);
-	const float H = U(104.f) + N * (BH + Gap) + U(56.f);
+	const float H = U(104.f) + N * (BH + Gap) + U(56.f) + U(JoinH);
 	const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat((View.Y - H) * 0.5f - (1.f - In) * U(12.f));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-	const bool bNet = Battle && Battle->IsNetGame();        // (a multiplayer match goes on behind this menu)
 	Text(bNet ? TEXT("MENU") : TEXT("PAUSED"), X + W * 0.5f, Y + U(26.f), U(32.f), GoldBright, AlignCentre, Bold, U(6.f));
 	Rule(X + U(40.f), Y + U(78.f), W - U(80.f));
 	const TCHAR* Labels[N] = { TEXT("RESUME"), TEXT("SAVE GAME"), TEXT("LOAD GAME"), TEXT("RESTART"), TEXT("NEW GAME"), TEXT("CONTROLS"), TEXT("SETTINGS"), TEXT("QUIT TO MAIN MENU"), TEXT("QUIT GAME") };
@@ -283,6 +305,10 @@ void AVLHUD::DrawPauseMenu()
 		X + W * 0.5f, BY - U(4.f), U(14.f), Dim, AlignCentre);
 	Text(bNet ? FString(TEXT("The match goes on while this menu is up  ·  Enter resume")) : FString::Printf(TEXT("Enter resume  ·  F5 save  ·  F9 load  ·  M %s  ·  X quit"), MapName(OtherMap(0))),
 		X + W * 0.5f, BY + U(14.f), U(13.f), Dim, AlignCentre);
+	if (!JoinLine.IsEmpty())
+	{
+		Text(JoinLine, X + W * 0.5f, BY + U(38.f), U(18.f), GoldBright, AlignCentre, Bold, U(2.f));
+	}
 }
 
 // ---------------------------------------------------------------------------- victory / defeat

@@ -595,6 +595,7 @@ void UVLNetSession::Host(const UObject* WorldContext, int32 Map, bool bOnline)
 		if (UVLOnline* Online = UVLOnline::Get(WorldContext))
 		{
 			Online->Cancel();       // (an online match half opened before: its code goes)
+			Online->ForgetMatchCode();
 		}
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: hosting %s %s (version %s; this machine: %s)"), AVLHUD::MapName(Map), bOnline ? TEXT("online") : TEXT("on the home network"),
@@ -624,6 +625,10 @@ bool UVLNetSession::Join(const UObject* WorldContext, const FString& Address, co
 	}
 	Note.Reset();
 	LastAddress = Shown.IsEmpty() ? Where : Shown;
+	if (UVLOnline* Online = UVLOnline::Get(WorldContext); Online && !Where.StartsWith(TEXT("[EOS:")))
+	{
+		Online->ForgetMatchCode();  // (a home-network match: no code)
+	}
 	bJoining = true;
 	bLeaving = false;
 	UGameplayStatics::SetGamePaused(WorldContext, false);
