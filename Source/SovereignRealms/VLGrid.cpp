@@ -2308,13 +2308,13 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 				break;
 			}
 			const float Low = Z - (bSteep ? 4.f : 20.f);
-			FIntPoint Next = C;
+			FIntPoint NextCell = C;
 			float NextZ = 0.f;
 			bool bNextSteep = false;
 			const FIntPoint Ahead = C + (C - Came);
 			if (InGrid(Ahead) && Ahead != C && Step(P, CellCentre(Ahead), Z, NextZ, bNextSteep) && NextZ < Low)
 			{
-				Next = Ahead;
+				NextCell = Ahead;
 			}
 			else
 			{
@@ -2338,15 +2338,15 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 						Lower[At] = TPair<float, int32>(float(Hit.ImpactPoint.Z), n);
 					}
 				}
-				for (int32 i = 0; i < NumLower && Next == C; ++i)
+				for (int32 i = 0; i < NumLower && NextCell == C; ++i)
 				{
 					const FIntPoint QC = C + Neighbours[Lower[i].Value];
 					if (Step(P, CellCentre(QC), Z, NextZ, bNextSteep) && NextZ < Low)
 					{
-						Next = QC;
+						NextCell = QC;
 					}
 				}
-				if (Next == C)
+				if (NextCell == C)
 				{
 					// (nowhere lower: it stands here; near a floor of the grid, on that one)
 					OutTo = bSteep ? INDEX_NONE : NodeBy(C, Z, 2);
@@ -2358,7 +2358,7 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 				}
 			}
 			Came = C;
-			C = Next;
+			C = NextCell;
 			P = CellCentre(C);
 			Z = NextZ;
 			bSteep = bNextSteep;
