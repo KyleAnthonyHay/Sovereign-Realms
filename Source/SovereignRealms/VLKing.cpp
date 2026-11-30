@@ -634,6 +634,16 @@ namespace
 	// (for recording the showreel: the white flash reads as a glitch in a still; the game keeps it)
 	TAutoConsoleVariable<int32> CVarHitFlash(TEXT("vl.Opt.HitFlash"), 1,
 		TEXT("1: a unit that is hurt flashes white for a moment, as always. 0: no flash (capture only: Tools/showreel.py)"));
+	TAutoConsoleVariable<int32> CVarRunByDefault(TEXT("vl.RunByDefault"), 1,
+		TEXT("1: the player's orders (a right click, a click on a foe, an attack-move) are at a run; Alt / Option + right click: at a walk (the owner 2026-11-30). 0: at a walk, a double right click at a run (as before)"));
+
+	/** Whether a player's order is at a run: always by default, unless Alt / Option is held (a walk); a double click
+	 *  still runs when vl.RunByDefault is 0. */
+	bool OrderRuns(const APlayerController* PC, bool bDouble)
+	{
+		const bool bAlt = PC && (PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt));
+		return CVarRunByDefault.GetValueOnGameThread() != 0 ? !bAlt : bDouble;
+	}
 }
 
 void AVLKing::SetMovementAwake(bool bAwake)
@@ -2019,7 +2029,7 @@ bool AVLKing::CommandOrder(APlayerController* PC, bool bQueue)
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: order %d unit(s)%s, ground %s, on %s%s%s"), Units.Num(), bAll ? TEXT(" (the king's guard: nobody selected)") : TEXT(""),
 		*Ground.ToCompactString(), *GetNameSafe(Hit), bQueue ? TEXT(" (queued)") : TEXT(""), bDouble ? TEXT(" (at a run)") : TEXT(""));
-	if (!OrderOn(Units, Hit, Ground, bDouble, bQueue))
+	if (!OrderOn(Units, Hit, Ground, OrderRuns(PC, bDouble), bQueue))
 	{
 		return false;
 	}
@@ -2054,11 +2064,11 @@ bool AVLKing::HeroCommands(APlayerController* PC, bool bClickSpent)
 		|| PC->IsInputKeyDown(EKeys::RightCommand);
 	auto Order = [&]()
 	{
-		// twice quickly: at a run; Shift: on the end of their pathways (Builders: their queues)
+		// at a run (OrderRuns: Alt for a walk); Shift: on the end of their pathways (Builders: their queues)
 		const double Now = GetWorld()->GetRealTimeSeconds();
 		const bool bDouble = Now - HeroLastOrderTime < 0.35;
 		HeroLastOrderTime = Now;
-		if (HeroOrder(PC, bDouble, bShift))
+		if (HeroOrder(PC, OrderRuns(PC, bDouble), bShift))
 		{
 			AVLGameMode::PlayOrderSound(this);
 		}
@@ -2609,7 +2619,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		if (Armed == EVLArm::AttackMove && Hit && Battle && Battle->IsHostile(Hit, Team))
 		{
 			// A, then a click on a foe: attack it (pushed on their order stack: UVLCommand::MaxOrderStack)
-			Command->OrderChain(Sel, Hit, Hit->GetActorLocation(), false, Command->SelectionFormation(), false);
+			Command->OrderChain(Sel, Hit, Hit->GetActorLocation(), OrderRuns(PC, false), Command->SelectionFormation(), bShift);
 			return true;
 		}
 		FVector Ground = FVector::ZeroVector;
@@ -2633,7 +2643,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		}
 		else
 		{
-			Command->OrderAttackMove(Sel, Ground, false, Command->SelectionFormation(), bShift);
+			Command->OrderAttackMove(Sel, Ground, OrderRuns(PC, false), Command->SelectionFormation(), bShift);
 			if (bShift)
 			{
 				Command->Arm(EVLArm::AttackMove);  // Shift: one more point of the way
@@ -2643,12 +2653,13 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 	}
 	if (Hit && Battle && Battle->IsHostile(Hit, Team))
 	{
-		// a foe (a unit or a building), with fighters selected: they attack it (Shift: at a run). Without: it is shown
+		// a foe (a unit or a building), with fighters selected: they attack it (at a run: OrderRuns; Shift: queued after their
+		// other orders, the owner 2026-11-30, it was at a run). Without: it is shown
 		TArray<AVLKing*> Fighters;
 		Command->GetSelection(Fighters);
 		// (an attack, pushed on their order stack as a right click's is: UVLCommand::MaxOrderStack)
 		if (Fighters.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); })
-			&& Command->OrderChain(Fighters, Hit, Hit->GetActorLocation(), bShift, Command->SelectionFormation(), false))
+			&& Command->OrderChain(Fighters, Hit, Hit->GetActorLocation(), OrderRuns(PC, false), Command->SelectionFormation(), bShift))
 		{
 			return true;
 		}
@@ -2673,20 +2684,20 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		TArray<AVLKing*> Shooters;
 		Command->GetSelection(Shooters);
 		Command->ArmAttackGround(false);
-		if (!Ground.IsZero() && Command->OrderAttackGround(Shooters, Ground, bShift) > 0)
+		if (!Ground.IsZero() && Command->OrderAttackGround(Shooters, Ground, OrderRuns(PC, false)) > 0)
 		{
 			return true;
 		}
 	}
 	if (!HitUnit)
 	{
-		// a training dummy, with fighters selected: they attack it (Shift: at a run). A unit in front of it is still
+		// a training dummy, with fighters selected: they attack it (at a run: OrderRuns). A unit in front of it is still
 		// a unit to select; with nobody selected who can fight, the click is the usual one.
 		if (AActor* Dummy = Command->DummyAt(PC, Point))
 		{
 			TArray<AVLKing*> Fighters;
 			Command->GetSelection(Fighters);
-			if (Command->OrderAttack(Fighters, Dummy, bShift) > 0)
+			if (Command->OrderAttack(Fighters, Dummy, OrderRuns(PC, false)) > 0)
 			{
 				return true;
 			}
@@ -2814,7 +2825,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		}
 		else if (bCtrl && Units.Num() > 0)
 		{
-			if (OrderAt(Mouse, false, bShift))
+			if (OrderAt(Mouse, OrderRuns(PC, false), bShift))
 			{
 				AVLGameMode::PlayOrderSound(this);
 			}
@@ -2894,12 +2905,12 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	}
 	else if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f && bMouse)
 	{
-		// Shift + right click: a point on their pathway (as in the main game). A double right click: there at a run.
+		// Shift + right click: a point on their pathway (as in the main game). At a run (OrderRuns); Alt + right click: at a walk.
 		const double Now = GetWorld()->GetRealTimeSeconds();
 		const bool bDouble = Now - LastOrderClickTime < 0.35 && FVector2D::Distance(Mouse, LastOrderClickPos) < 30.f;
 		LastOrderClickTime = Now;
 		LastOrderClickPos = Mouse;
-		if (OrderAt(Mouse, bDouble, bShift))
+		if (OrderAt(Mouse, OrderRuns(PC, bDouble), bShift))
 		{
 			AVLGameMode::PlayOrderSound(this);      // the player's own orders only: not vl.Order / vl.RightClick
 		}

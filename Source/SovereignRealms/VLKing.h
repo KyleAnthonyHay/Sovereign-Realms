@@ -585,12 +585,12 @@ public:
 	bool bFootsteps = true;
 
 	/** Volume of a step at a walk, and at a full run (in between while he speeds up). (Halved, the owner 2026-11-30:
-	 *  0.32 / 0.6 before.) */
+	 *  0.32 / 0.6 before; later that day "still a bit too loud": down by 45% more, from 0.16 / 0.3.) */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Footsteps")
-	float FootstepWalkVolume = 0.16f;
+	float FootstepWalkVolume = 0.09f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Footsteps")
-	float FootstepRunVolume = 0.3f;
+	float FootstepRunVolume = 0.17f;
 
 	/** Pitch at a full run (1 at a walk): higher is shorter and snappier. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Footsteps")
