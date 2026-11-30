@@ -1237,7 +1237,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   battle; **Realm v2** and Highlands, the bigger battles; Flatlands is a sandbox) and the enemy's difficulty (Easy / Normal / Hard); Start opens the
   map with `?Match=1?Difficulty=N`. Each side starts with 400 gold, 300 food, its castle and whatever else the map places
   (on the two battle maps: one gold mine and the watch tower beside it; **no farm**, **no barracks and no archery range**: the
-  Builder raises them, and the enemy's commander lays a farm first, then the trainers), 4 swordsmen and 2 archers in front of its
+  Builder raises them, and the enemy's commander lays a farm first, then the trainers), 5 swordsmen and 3 archers in front of its
   castle by its `TeamStart:<team>` (the player's are platoon 1, **with King David in it as its leader**: his guard, which the hero view's command mode orders when nobody is selected; the platoon panel shows him and its formation puts him at the front; he stands at the PlayerStart), and **1 Builder**
   beside them. **The side whose castle falls loses**: the victory
   or defeat screen comes 1.6 s later (time, map, difficulty, troops recruited / lost, enemies slain, buildings lost /
@@ -1248,7 +1248,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   castle at level 7; two barracks, two archery ranges, a Granary, a Treasury, and farms and watch towers up to their
   limits (9 and 8), on rings round the castle by the construction's own placing (`FindPlacementNear`,
   `PlaceBuilding`, finished at once with `UVLConstruction::FinishNow`); every building at its top level, the map's
-  own mine and tower too; its stores full; troops up to the ceiling of 150, three swordsmen to two archers (the
+  own mine and tower too; its stores full; troops up to the ceiling of 200, three swordsmen to two archers (the
   player's in six platoons of 20); all six Builders; a Siege Workshop and two catapults; a Spy; Jonathan (both sides').
   Neutral mines stay neutral. Each side's troop ship is there at full health. The enemy commander plays on as
   usual, at the difficulty chosen. A test ground: its layout is not tidied (a building with no room at its place on its
@@ -1345,10 +1345,10 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   The fog of war (see *Fog of war*) lifts over what it sees (twice a swordsman's reach) and hides the enemy's Spy
   until one of the player's eyes is within 45 % of its reach; still deferred: drawing it half seen. Its Roam order (O) is in (see *Standing orders*), choosing
   ground it has not been to lately instead of unexplored ground.
-- **Buildings** (health, then by level): Castle 8400 (houses 10, troop ceiling 45, stores 600 each, 1 archer on its
-  corners: 36 every 1.4 s to 10 m; 7 levels to 80 / 150 / 5500 (housing and ceilings x1.25 on 2026-11-29: they were 8 / 36 to 64 / 120), 4 archers and 21000 health; it was 12000 to 30000 until
+- **Buildings** (health, then by level): Castle 8400 (houses 13, troop ceiling 60, stores 600 each, 1 archer on its
+  corners: 36 every 1.4 s to 10 m; 7 levels to 109 / 200 / 5500 (housing and ceilings x5/3 on 2026-11-29: they were 8 / 36 to 64 / 120), 4 archers and 21000 health; it was 12000 to 30000 until
   2026-11-23; **its archers stand on its corner turrets, which have health of their own**: see *The castle's corners*), Barracks 1600, Archery Range 1400 (levels:
-  training x1.35 / x1.8), Farm 1000 (14 food every 6 s, houses 5; levels 20 / 27, 8 / 10), Gold Mine 1250 (10 gold
+  training x1.35 / x1.8), Farm 1000 (14 food every 6 s, houses 7; levels 20 / 27, 10 / 13), Gold Mine 1250 (10 gold
   every 6 s; levels 16 / 23), Watch Tower 1800 (shoots 35 every 1.2 s to 43.2 m; levels 60 / 85, 0.95 / 0.8 s, 48.6 / 54 m: as far as it sees (24 / 27 / 30 m until 2026-11-24); it was 50 / 85 / 120
   until the balance runs of 2026-11-22;
   archers on its lookout shoot too; **its own archers**: see below), Granary 900 / 1200 / 1500 and Treasury 1100 / 1450 / 1800 (+400 / 900 / 1600 storage; built from the Economy tab). The selected

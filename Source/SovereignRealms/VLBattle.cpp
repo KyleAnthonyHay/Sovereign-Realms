@@ -141,10 +141,11 @@ namespace VLRules
 			{
 				// the Citadel (FSRCastleLevel): price, time, housing, troop ceiling, walls, stores, archers, arrow
 				struct { int32 G, F; float S; int32 H, C; float Hp; int32 St, A; float D; } C[7] = {
-					// housing and ceiling x1.25 for a top of 150 troops (the owner, 2026-11-29; they were 8..64 and 36..120)
-					{ 0, 0, 0.f, 10, 45, 8400.f, 600, 1, 36.f }, { 300, 0, 80.f, 20, 60, 10500.f, 1000, 2, 36.f }, { 550, 150, 90.f, 30, 75, 12600.f, 1500, 2, 40.f },
-					{ 850, 300, 110.f, 40, 95, 14700.f, 2200, 3, 40.f }, { 1200, 450, 130.f, 52, 110, 16800.f, 3000, 3, 44.f }, { 1650, 650, 150.f, 65, 130, 18900.f, 4000, 4, 44.f },
-					{ 2200, 900, 180.f, 80, 150, 21000.f, 5500, 4, 48.f } };
+					// housing and ceiling x5/3 for a top of 200 troops (the owner, 2026-11-29; the curve was 8..64 and 36..120,
+					// then 150 for a few hours). The top level houses 109, so it and 7 farms at level 3 reach the 200 exactly.
+					{ 0, 0, 0.f, 13, 60, 8400.f, 600, 1, 36.f }, { 300, 0, 80.f, 27, 80, 10500.f, 1000, 2, 36.f }, { 550, 150, 90.f, 40, 100, 12600.f, 1500, 2, 40.f },
+					{ 850, 300, 110.f, 53, 125, 14700.f, 2200, 3, 40.f }, { 1200, 450, 130.f, 70, 150, 16800.f, 3000, 3, 44.f }, { 1650, 650, 150.f, 87, 175, 18900.f, 4000, 4, 44.f },
+					{ 2200, 900, 180.f, 109, 200, 21000.f, 5500, 4, 48.f } };
 				for (const auto& X : C)
 				{
 					FLevel L = Make(X.G, X.F, X.S, X.Hp);
@@ -160,7 +161,7 @@ namespace VLRules
 					Tower.Add(L);
 				}
 				// farms: food a harvest and housing; mines: gold a delivery
-				struct { int32 G, F; float S; int32 Y, H; float Hp; } Fa[3] = { { 0, 0, 0.f, 14, 5, 1000.f }, { 200, 0, 60.f, 20, 8, 1300.f }, { 340, 60, 80.f, 27, 10, 1600.f } };   // housing x1.25 (was 4 / 6 / 8)
+				struct { int32 G, F; float S; int32 Y, H; float Hp; } Fa[3] = { { 0, 0, 0.f, 14, 7, 1000.f }, { 200, 0, 60.f, 20, 10, 1300.f }, { 340, 60, 80.f, 27, 13, 1600.f } };   // housing x5/3 (was 4 / 6 / 8)
 				for (const auto& X : Fa)
 				{
 					FLevel L = Make(X.G, X.F, X.S, X.Hp);
@@ -3811,7 +3812,7 @@ void UVLBattle::StartMatch(int32 InDifficulty)
 		{
 			Construction->ClearStartTrainers();
 		}
-		// each side's start: its castle (and what else the map has), 4 swordsmen and 2 archers in front of it by its
+		// each side's start: its castle (and what else the map has), 5 swordsmen and 3 archers in front of it by its
 		// gathering point (the level's TeamStart:<team>, else Rally:<team>, else in front of the castle), and a Builder
 		// beside them. King David (the player's) stands at the PlayerStart, on TeamStart:0.
 		UVLGrid* Grid = UVLGrid::Get(this);
