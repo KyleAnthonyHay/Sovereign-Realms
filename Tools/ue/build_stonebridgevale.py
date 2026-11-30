@@ -7,13 +7,14 @@ during PIE). Written from Realm v3's builder; the level is made the same way and
 Import first (editor open): the ground tiles in SourceArt/Meshes/stonebridgevale_tiles.json, SM_StonebridgeWater,
 SM_StonebridgeSea, SM_StonebridgeBarrier, SM_StoneBridge, SM_NeutralBanner.
 
-  tags Selectable, Name:<kind>, Team:0|1|Neutral   every building: the player's (0), the enemy's (1); Neutral: the four
-                      mines to be claimed (two in the middle, one far off on each side's bank) and the two bridges
-                      (Name:Bridge: the enemy's commander reads the crossings from them). Each side's two farms
+  tags Selectable, Name:<kind>, Team:0|1|Neutral   every building: the player's (0), the enemy's (1); Neutral: the one
+                      mine to be claimed (in the knoll at the map's centre) and the four bridges (Name:Bridge: the
+                      enemy's commander reads the crossings from them: the west and the east one are its crossing,
+                      the north and the south one its flank bridges). Each side's two farms
                       (SM_Farmstead_A / _B, Name:Farm) are buildings like the rest: the map's own, from the start
   tag TeamStart:0 / TeamStart:1    a TargetPoint in front of each castle (the PlayerStart stands on TeamStart:0)
   tag Rally:0 / Rally:1            a TargetPoint by each side's road to its bridge, where its troops gather
-  tags Middle, WestBridge, EastBridge, Ruins, NorthGlade   TargetPoints of the contested ground (terrain only)
+  tags Middle, WestBridge, EastBridge, NorthBridge, SouthBridge, Ruins, NorthGlade   TargetPoints of the contested ground (terrain only)
   tag Ground          MapEdge: an invisible slab without collision at the seabed, MAP_EDGE m from the middle
                       every way: it sets the map's extent (the path grid's bounds; from them the overview's
                       furthest zoom and its limits, the minimap, the troop ship's chart): open sea all round
@@ -25,7 +26,7 @@ SM_StonebridgeSea, SM_StonebridgeBarrier, SM_StoneBridge, SM_NeutralBanner.
   tag TroopShip:<t>   each harbour's SM_TroopShip, where the game puts that side's troop ship
   actor Forest        an AVLForest: every tree and all the undergrowth as instanced components
   actor Sky           an AVLSky: the clouds over the mountains and beyond the edges, the flocks of birds
-The enemy's cloth (banners, flags) is MI_Vox_cloth_Enemy; the neutral mines' banners (SM_NeutralBanner) are painted
+The enemy's cloth (banners, flags) is MI_Vox_cloth_Enemy; the neutral mine's banner (SM_NeutralBanner) is painted
 purple. Nothing in the towns only looks like a building of the match (the cottages and fenced fields are gone).
 """
 import json

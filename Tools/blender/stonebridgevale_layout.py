@@ -17,13 +17,17 @@ the game) and highland_layout.py (the river and its bridges). Everything in it i
                 west) and the Stonebridge river (down the east and round the south of the middle). They meet in the
                 south-west and fall 3.5 m over the cliff into the sea's inlet. So the land is in three pieces: the
                 player's (west and south-west), the enemy's (east and south), and the middle between the streams
-  the bridges   ONE stone bridge over each stream (SM_StoneBridge, 12 m long, 5 m of road): the only ways by land
-                between a side and the middle, and so between the two sides
-  the middle    level ground to build on, two neutral mines side by side in a knoll of rock, the old ruins south of
-                them and in a glade to the north
+  the bridges   TWO stone bridges over each stream (SM_StoneBridge, 12 m long, 5 m of road): the only ways by land
+                between a side and the middle, and so between the two sides. The west and the east bridge on the
+                straight road between the castles; since 2026-11-30 (the owner: "not just one choke point") the
+                NORTH bridge over the Westwater, 94 m upstream of the west one, and the SOUTH bridge over the river,
+                74 m downstream of the east one: a way round for each side
+  the middle    level ground to build on, ONE neutral mine in a knoll of rock at the map's centre (the owner,
+                2026-11-30: one contested mine in the middle; there were two side by side, and one far off on each
+                bank), the old ruins south of it and in a glade to the north
   each side     its castle, a watch tower, two farms (real ones: the side's own from the start), its home mine in a
                 crag, a walled harbour (a quay under a stone wall with two towers, a stair down to it, the pier, the
-                side's troop ship), and a second mine further off on its own bank (neutral: to be claimed)
+                side's troop ship)
   the woods     everything else: thick wood on a rolling floor nobody walks on (behind the hidden walls and the lid,
                 as on Realm v3), so the roads, the meadows and the bridges are the map
   from the sea  each harbour's quay, and an old stone landing on each side's coast, where the other side's troop
@@ -166,7 +170,10 @@ SNOW_LINE = 27.0                  # metres over the valley: snow lies on what is
 # ---- the streams. Each stretch: (points, half width). Narrow where a bridge crosses.
 BRIDGE_W = (-100.0, -10.0)        # the bridges' middles; both run east-west (yaw 90), 12 m long
 BRIDGE_E = (100.0, 34.0)
-BRIDGES = dict(west=BRIDGE_W, east=BRIDGE_E)
+BRIDGE_N = (-111.0, 84.0)         # the north bridge: over the Westwater, upstream (the player's way round)
+BRIDGE_S = (100.0, -40.0)         # the south bridge: over the river, downstream (the enemy's way round)
+BRIDGES = dict(west=BRIDGE_W, east=BRIDGE_E, north=BRIDGE_N, south=BRIDGE_S)
+STREAM_BRIDGES = dict(westwater=("west", "north"), river=("east", "south"))     # which bridges cross which stream
 BRIDGE_MESH = "SM_StoneBridge"
 BRIDGE_HALF = 6.0                 # half its length
 BRIDGE_ROAD = 2.4                 # half the road between its parapets
@@ -174,11 +181,15 @@ RIVER_MAIN = [
     ([(30, 200), (38, 170)], 3.5),
     ([(38, 170), (56, 140), (78, 110), (94, 82), (100, 60), (100, 50)], 5.5),
     ([(100, 50), (100, 42)], 4.2), ([(100, 42), (100, 26)], 3.0), ([(100, 26), (100, 18)], 4.2),
-    ([(100, 18), (96, -8), (84, -30), (62, -50), (34, -62), (0, -66), (-34, -66), (-58, -74), (-68, -92), (-64, -110), (-50, -123), (-44, -133)], 6.0),
+    ([(100, 18), (101, -4), (100, -22), (100, -24)], 6.0),
+    ([(100, -24), (100, -32)], 4.2), ([(100, -32), (100, -48)], 3.0), ([(100, -48), (100, -56)], 4.2),        # (the south bridge)
+    ([(100, -56), (93, -68), (72, -74), (40, -70), (10, -66), (0, -66), (-34, -66), (-58, -74), (-68, -92), (-64, -110), (-50, -123), (-44, -133)], 6.0),
 ]
 RIVER_WEST = [
     ([(-96, 190), (-102, 150)], 3.0),
-    ([(-102, 150), (-112, 112), (-110, 70), (-102, 36), (-100, 10), (-100, 6)], 4.5),
+    ([(-102, 150), (-110, 120), (-111, 102), (-111, 100)], 4.5),
+    ([(-111, 100), (-111, 92)], 3.8), ([(-111, 92), (-111, 76)], 3.0), ([(-111, 76), (-111, 68)], 3.8),       # (the north bridge)
+    ([(-111, 68), (-106, 40), (-100, 10), (-100, 6)], 4.5),
     ([(-100, 6), (-100, -2)], 3.8), ([(-100, -2), (-100, -18)], 3.0), ([(-100, -18), (-100, -26)], 3.8),
     ([(-100, -26), (-94, -48), (-78, -64), (-58, -74)], 4.5),
 ]
@@ -197,7 +208,10 @@ KIND = {"SM_Dock": "Dock", "SM_Castle": "Castle", "SM_MineCliff": "Gold Mine", "
 # 2026-11-29: no cottages and fenced fields that only look like farms: none, or real ones the side starts with). They
 # are the map's own, as its tower is: buildings of the match (Selectable, Name:Farm, Team), not counted in the farm
 # limit. Each side's stand either side of its town, 45 to 60 m from its castle; one of each look (A, B) a side. No
-# barracks. The four other mines are neutral: two in the middle, one further off on each side's own bank.
+# barracks. ONE other mine, neutral: in the knoll at the map's centre (the owner, 2026-11-30: "one gold mine in the
+# middle"). Before that the middle had two side by side and each bank a far one under its mountains: FAR_MINES = True
+# brings the two far ones back (their crags, meadows and roads with them); each side keeps its home mine either way.
+FAR_MINES = False
 _SPEC = dict(
     castle0=("SM_Castle", -168.0, -78.0, 0.0, 0),
     mine0=("SM_MineCliff", -96.0, -158.0, -90.0, 0),              # the player's: in the crag over the inlet, facing west
@@ -209,19 +223,21 @@ _SPEC = dict(
     tower1=("SM_WatchTower", 132.0, 98.0, 0.0, 1),
     farm1a=("SM_Farmstead_A", 170.0, 147.0, -90.0, 1),            # north of the castle, its gate west to the mine's road
     farm1b=("SM_Farmstead_B", 166.0, 60.0, -90.0, 1),             # south of the town, its gate west to the bridge's road
-    mine_n1=("SM_MineCliff", -30.0, 24.0, 0.0, "Neutral"),        # the middle's two, side by side in the knoll
-    mine_n2=("SM_MineCliff", 30.0, 24.0, 0.0, "Neutral"),
-    mine_nw=("SM_MineCliff", -170.0, 156.0, 0.0, "Neutral"),      # the player's bank, far north: under the north-west massif
-    mine_se=("SM_MineCliff", 176.0, -136.0, 180.0, "Neutral"),    # the enemy's bank, far south: under the south-east massif
+    mine_c=("SM_MineCliff", 0.0, 24.0, 0.0, "Neutral"),           # the one contested mine: in the knoll at the map's centre, facing south
 )
+if FAR_MINES:
+    _SPEC.update(mine_nw=("SM_MineCliff", -170.0, 156.0, 0.0, "Neutral"),      # the player's bank, far north: under the north-west massif
+                 mine_se=("SM_MineCliff", 176.0, -136.0, 180.0, "Neutral"))    # the enemy's bank, far south: under the south-east massif
 BUILD = {k: (m, x, y, zb(x, y), yaw, team) for k, (m, x, y, yaw, team) in _SPEC.items()}
-NEUTRAL_MINES = ("mine_n1", "mine_n2", "mine_nw", "mine_se")
+NEUTRAL_MINES = tuple(k for k in BUILD if BUILD[k][5] == "Neutral")
 HOME_MINES = ("mine0", "mine1")
 # the rock a mine is set in: (how far behind the mine its middle lies, radius, seed), and its own hill (crest, reach, seed)
-TORS = dict(mine0=(13.0, 13.0, 5), mine1=(12.0, 14.0, 9), mine_nw=(13.0, 15.0, 3), mine_se=(13.0, 15.0, 7))
-HILLS = dict(mine0=(6.0, (5.0, 8.0), 5), mine1=(6.0, (5.0, 8.0), 9), mine_nw=(6.0, (5.0, 8.0), 3), mine_se=(6.0, (5.0, 8.0), 7),
-             mine_n1=(5.0, (4.0, 7.0), 11), mine_n2=(5.0, (4.0, 7.0), 13))
-KNOLL = (0.0, 43.0, 54.0, 14.0)   # the rock the middle's two mines are set in: x, y, half sizes
+TORS = dict(mine0=(13.0, 13.0, 5), mine1=(12.0, 14.0, 9))
+HILLS = dict(mine0=(6.0, (5.0, 8.0), 5), mine1=(6.0, (5.0, 8.0), 9), mine_c=(5.0, (4.0, 7.0), 11))
+if FAR_MINES:
+    TORS.update(mine_nw=(13.0, 15.0, 3), mine_se=(13.0, 15.0, 7))
+    HILLS.update(mine_nw=(6.0, (5.0, 8.0), 3), mine_se=(6.0, (5.0, 8.0), 7))
+KNOLL = (0.0, 43.0, 27.0, 14.0)   # the rock the middle's mine is set in: x, y, half sizes
 
 
 def _bounds(mesh):
@@ -318,7 +334,7 @@ def berth(pt):
 
 
 # ---- the contested ground: tagged points of the level (terrain only: nothing captures them)
-ZONES = dict(Middle=(0.0, -4.0), WestBridge=BRIDGE_W, EastBridge=BRIDGE_E, Ruins=(0.0, -24.0), NorthGlade=(4.0, 86.0))
+ZONES = dict(Middle=(0.0, -4.0), WestBridge=BRIDGE_W, EastBridge=BRIDGE_E, NorthBridge=BRIDGE_N, SouthBridge=BRIDGE_S, Ruins=(0.0, -24.0), NorthGlade=(4.0, 86.0))
 # the level ground to build on in the middle: (name, x, y, rx, ry)
 PADS = [("middle_west", -52.0, -22.0, 22.0, 12.0), ("middle_east", 52.0, -22.0, 22.0, 12.0)]
 # (No scenery that looks like a building of the match: the towns had six cottages nobody owned and six fenced fields of
@@ -333,7 +349,7 @@ RUINS = [("SM_Ruin_Arch", 0.0, -24.0, 0.0), ("SM_Ruin_Pillar_A", -9.0, -21.0, 0.
 def _roads():
     """The roads: dict(pts, w: half width, surf, clear: half width of the open ground along it). Cobbles in the two
     towns; dirt roads everywhere else, as in the picture."""
-    wb, eb = bridge_ends("west"), bridge_ends("east")
+    wb, eb, nb, sb = bridge_ends("west"), bridge_ends("east"), bridge_ends("north"), bridge_ends("south")
     s0, s1 = PORTS[0]["stair"][0], PORTS[1]["stair"][0]
     w0, w1 = STRANDS[0]["stair"][0], STRANDS[1]["stair"][0]
     fork0, fork1 = (-128.0, -52.0), (128.0, 66.0)
@@ -347,14 +363,16 @@ def _roads():
         dict(pts=[(-150.0, -84.0), (-146.0, -78.0), G_["tower0"]], w=1.2, surf=COBBLE, clear=6.0),
         dict(pts=[G_["farm0a"], (-164.5, -113.0)], w=1.0, surf=DIRT, clear=6.0),          # a track from each farm's gate to the town's road
         dict(pts=[G_["farm0b"], (-166.5, -105.0)], w=1.0, surf=DIRT, clear=6.0),
-        # north along the Westwater to the far mine; a track down to the old landing
-        dict(pts=[fork0, (-142.0, -12.0), (-152.0, 40.0), (-158.0, 92.0), (-166.0, 124.0), G_["mine_nw"]], w=1.4, surf=DIRT, clear=9.0),
+        # north along the Westwater, through the meadow, to the north bridge; a track down to the old landing
+        dict(pts=[fork0, (-142.0, -12.0), (-152.0, 40.0), (-146.0, 66.0), (-130.0, 82.0), nb[0]], w=1.8, surf=DIRT, clear=10.0),
         dict(pts=[(-142.0, -12.0), (-176.0, -18.0), w0], w=1.2, surf=DIRT, clear=7.0),
         # ---- the middle: bridge to bridge, a track to each mine, a track round the knoll to the north glade
         dict(pts=[wb[1], (-86.0, -10.0), (-60.0, -8.0), (-28.0, -5.0), (0.0, -4.0), (30.0, -2.0), (62.0, 12.0), (86.0, 32.0), eb[0]], w=2.0, surf=DIRT, clear=12.0),
-        dict(pts=[(-28.0, -5.0), G_["mine_n1"]], w=1.3, surf=DIRT, clear=8.0),
-        dict(pts=[(30.0, -2.0), G_["mine_n2"]], w=1.3, surf=DIRT, clear=8.0),
+        dict(pts=[(0.0, -4.0), G_["mine_c"]], w=1.5, surf=DIRT, clear=9.0),
         dict(pts=[(-60.0, -8.0), (-70.0, 24.0), (-58.0, 58.0), (-28.0, 78.0), (-6.0, 84.0)], w=1.2, surf=DIRT, clear=7.0),
+        # from the north bridge down to the glade's track; from the south bridge up to the road through the middle
+        dict(pts=[nb[1], (-92.0, 84.0), (-68.0, 74.0), (-58.0, 58.0)], w=1.8, surf=DIRT, clear=10.0),
+        dict(pts=[sb[0], (82.0, -38.0), (58.0, -20.0), (30.0, -2.0)], w=1.8, surf=DIRT, clear=10.0),
         # ---- the enemy's town
         dict(pts=[G_["castle1"], PLAZA1], w=1.8, surf=COBBLE, clear=10.0),
         dict(pts=[PLAZA1, (168.0, 94.0), s1], w=1.6, surf=COBBLE, clear=10.0),
@@ -364,10 +382,13 @@ def _roads():
         dict(pts=[(146.0, 88.0), (140.0, 88.5), G_["tower1"]], w=1.2, surf=COBBLE, clear=6.0),
         dict(pts=[G_["farm1a"], (135.0, 146.0)], w=1.0, surf=DIRT, clear=6.0),            # the farms' tracks: to the mine's road, to the bridge's
         dict(pts=[G_["farm1b"], (146.0, 64.0), (136.0, 75.0)], w=1.0, surf=DIRT, clear=6.0),
-        # south down the east bank to the far mine; a track to the old landing
-        dict(pts=[fork1, (140.0, 20.0), (150.0, -30.0), (160.0, -72.0), (172.0, -104.0), G_["mine_se"]], w=1.4, surf=DIRT, clear=9.0),
+        # south down the east bank, through the meadow, to the south bridge; a track to the old landing
+        dict(pts=[fork1, (140.0, 20.0), (142.0, -12.0), (126.0, -36.0), sb[1]], w=1.8, surf=DIRT, clear=10.0),
         dict(pts=[PLAZA1, (178.0, 108.0), (188.0, 140.0), (194.0, 162.0), w1], w=1.2, surf=DIRT, clear=7.0),
     ]
+    if FAR_MINES:                                                           # the far mines' roads, on from the meadows
+        r.append(dict(pts=[(-152.0, 40.0), (-158.0, 92.0), (-166.0, 124.0), G_["mine_nw"]], w=1.4, surf=DIRT, clear=9.0))
+        r.append(dict(pts=[(142.0, -12.0), (150.0, -30.0), (160.0, -72.0), (172.0, -104.0), G_["mine_se"]], w=1.4, surf=DIRT, clear=9.0))
     return r
 
 
@@ -380,14 +401,14 @@ MEADOWS = [
     (-170.0, -120.0, 56.0, 82.0, 2.6),        # the player's town
     (170.0, 104.0, 58.0, 72.0, 2.6),          # the enemy's
     (0.0, -8.0, 84.0, 44.0, 2.4),             # the middle
-    (-168.0, 134.0, 26.0, 20.0, 2.2),         # before the north-west mine
-    (176.0, -114.0, 26.0, 20.0, 2.2),         # before the south-east mine
     (-114.0, -158.0, 16.0, 16.0, 2.0),        # before the player's home mine
     (120.0, 174.0, 18.0, 18.0, 2.0),          # before the enemy's
     (4.0, 85.0, 22.0, 15.0, 2.0),             # the north glade
-    (-148.0, 54.0, 24.0, 30.0, 2.2),          # a meadow on each side's road to its far mine
+    (-148.0, 54.0, 24.0, 30.0, 2.2),          # a meadow on each side's road to its second bridge
     (148.0, -34.0, 24.0, 30.0, 2.2),
 ]
+if FAR_MINES:
+    MEADOWS += [(-168.0, 134.0, 26.0, 20.0, 2.2), (176.0, -114.0, 26.0, 20.0, 2.2)]      # before the north-west mine, the south-east one
 
 # The forest: one tree in every FOREST_GRID x FOREST_GRID metres of the wild ground (jittered), FOREST_KEEP of them
 # kept in the thickest stands and FOREST_THIN in the thinnest (a slow noise: stands and lighter wood).
@@ -1191,7 +1212,8 @@ def balance(G, verbose=False):
     for st in STRANDS:
         r = st["rect"]
         pts["landing_" + st["name"]] = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
-    pts.update(middle=ZONES["Middle"], glade=ZONES["NorthGlade"], bridge0=(bridge_ends("west")[0][0] - 1.0, BRIDGE_W[1]), bridge1=(bridge_ends("east")[1][0] + 1.0, BRIDGE_E[1]))
+    pts.update(middle=ZONES["Middle"], glade=ZONES["NorthGlade"], bridge0=(bridge_ends("west")[0][0] - 1.0, BRIDGE_W[1]), bridge1=(bridge_ends("east")[1][0] + 1.0, BRIDGE_E[1]),
+               second0=(bridge_ends("north")[0][0] - 1.0, BRIDGE_N[1]), second1=(bridge_ends("south")[1][0] + 1.0, BRIDGE_S[1]))
     for (name, x, y, _rx, _ry) in PADS:
         pts[name] = (x, y)
     nodes = {k: node(v) for k, v in pts.items()}
@@ -1205,21 +1227,27 @@ def balance(G, verbose=False):
 
     def side(t):
         s, o = str(t), str(1 - t)
-        return dict(home_mine=d(t, "mine" + s), tower=d(t, "tower" + s), farm_a=d(t, "farm" + s + "a"), farm_b=d(t, "farm" + s + "b"), quay=d(t, "quay" + s), far_mine=d(t, "mine_nw" if t == 0 else "mine_se"),
-                    own_landing=d(t, "landing_west" if t == 0 else "landing_east"), own_bridge=d(t, "bridge" + s), middle=d(t, "middle"),
-                    middle_mine_west=d(t, "mine_n1"), middle_mine_east=d(t, "mine_n2"), north_glade=d(t, "glade"),
-                    enemy_bridge=d(t, "bridge" + o), enemy_castle=d(t, "castle" + o), enemy_quay=d(t, "quay" + o))
+        far = dict(far_mine=d(t, "mine_nw" if t == 0 else "mine_se")) if FAR_MINES else {}
+        return dict(home_mine=d(t, "mine" + s), tower=d(t, "tower" + s), farm_a=d(t, "farm" + s + "a"), farm_b=d(t, "farm" + s + "b"), quay=d(t, "quay" + s), **far,
+                    own_landing=d(t, "landing_west" if t == 0 else "landing_east"), own_bridge=d(t, "bridge" + s), own_second_bridge=d(t, "second" + s),
+                    middle=d(t, "middle"), centre_mine=d(t, "mine_c"), north_glade=d(t, "glade"),
+                    enemy_bridge=d(t, "bridge" + o), enemy_second_bridge=d(t, "second" + o), enemy_castle=d(t, "castle" + o), enemy_quay=d(t, "quay" + o))
 
     rep = dict(player=side(0), enemy=side(1), heights=dict(towns=LOW_Z, valley=MID_Z, river=RIVER, sea=SEA, summit=float(G["h"].max())),
                note="metres walked from the castle's door by the shortest route over the ground (50 cm cells, steps of at most 50 cm, "
                     "no hazard, no building; trees not counted)")
-    shut = {}
-    for name, (bx, by) in BRIDGES.items():
-        ok2 = ok & ~((np.abs(X - bx) < BRIDGE_HALF + 2.0) & (np.abs(Y - by) < 8.0))
-        D2 = dijkstra(graph(ok2), directed=False, indices=[nodes["castle0"]])
-        v = float(D2[0, nodes["castle1"]])
-        shut[name] = None if not math.isfinite(v) else round(v, 1)
-    rep["with_a_bridge_shut"] = dict(shut, note="the route from the player's castle to the enemy's with that bridge down: None = there is none")
+    def castle_to_castle(down):
+        ok2 = ok.copy()
+        for name in down:
+            bx, by = BRIDGES[name]
+            ok2 &= ~((np.abs(X - bx) < BRIDGE_HALF + 2.0) & (np.abs(Y - by) < 8.0))
+        v = float(dijkstra(graph(ok2), directed=False, indices=[nodes["castle0"]])[0, nodes["castle1"]])
+        return None if not math.isfinite(v) else round(v, 1)
+
+    shut = {name: castle_to_castle([name]) for name in BRIDGES}
+    rep["with_a_bridge_shut"] = dict(shut, note="the route from the player's castle to the enemy's with that one bridge down (each stream has a second: the way round)")
+    both = {stream: castle_to_castle(names) for stream, names in STREAM_BRIDGES.items()}
+    rep["with_a_streams_bridges_shut"] = dict(both, note="the same with both bridges of one stream down: None = there is no route (the bridges are the only ways by land)")
 
     d0, d1 = D[0].reshape(n, n), D[1].reshape(n, n)
     taken = G["path"][0::2, 0::2] | G["path"][1::2, 1::2]
@@ -1241,6 +1269,7 @@ def balance(G, verbose=False):
         for k in rep["player"]:
             print("%-24s %8s %8s" % (k, rep["player"][k], rep["enemy"][k]))
         print("with a bridge shut: %s" % shut)
+        print("with both bridges of a stream shut: %s" % both)
         for k, v in area.items():
             print("%-24s %s" % (k, v))
         print("unreachable: %s" % (rep["unreachable"] or "none"))
@@ -1298,7 +1327,7 @@ def teams(G):
     out["axes"] = "pos: metres, +X east, +Y north, +Z up, yaw counter-clockwise from above (fronts face -Y at yaw 0). " \
                   "pos_ue / yaw_ue: Unreal centimetres (x, -y, z) and degrees (-yaw)."
     out["tags"] = "every building actor: Selectable, Name:<kind>, Team:0|1|Neutral. Markers (TargetPoint actors): TeamStart:0, TeamStart:1, " \
-                  "Rally:0, Rally:1, and the contested ground Middle, WestBridge, EastBridge, Ruins, NorthGlade."
+                  "Rally:0, Rally:1, and the contested ground Middle, WestBridge, EastBridge, NorthBridge, SouthBridge, Ruins, NorthGlade."
     return out
 
 

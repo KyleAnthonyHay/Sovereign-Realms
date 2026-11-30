@@ -1,12 +1,12 @@
 {
  "name": "SM_StonebridgeGround_1_6",
- "faces": 120940,
+ "faces": 120779,
  "collision": "complex",
  "bounds": [
   [
    -192.0,
    128.0,
-   2.0
+   2.5
   ],
   [
    -128.0,
