@@ -934,7 +934,10 @@ void UVLShore::Build()
 			Mesh->bAllowCPUAccess = true;
 			for (const FName& Slot : M.Slots)
 			{
-				Mesh->GetStaticMaterials().Add(FStaticMaterial(Materials.FindRef(Slot), Slot));
+				FStaticMaterial& Mat = Mesh->GetStaticMaterials().Add_GetRef(FStaticMaterial(Materials.FindRef(Slot), Slot));
+				// the texture streamer's UV data: a cooked game cannot work it out (UpdateUVChannelData is editor-only), so
+				// the engine's default for a mesh built at runtime (without it, an ensure in UStaticMesh::GetUVChannelData)
+				Mat.UVChannelData = FMeshUVChannelInfo(1.f);
 			}
 			UStaticMesh::FBuildMeshDescriptionsParams BuildParams;
 			BuildParams.bFastBuild = true;

@@ -86,7 +86,7 @@ function Get-Dump([string]$Who) {
         $words = $line.Split(' ')
         $fields = @{}
         foreach ($w in $words[1..($words.Count - 1)]) { $kv = $w.Split('=', 2); if ($kv.Count -eq 2) { $fields[$kv[0]] = $kv[1] } }
-        $key = switch ($words[0]) { 'unit' { "unit $($fields.team) $($fields.name)" } 'building' { "building $($fields.id)" } 'kingdom' { "kingdom $($fields.team)" } default { 'match' } }
+        $key = switch ($words[0]) { 'unit' { "unit $($fields.team) $($fields.name)" } 'building' { "building $($fields.id)" } 'kingdom' { "kingdom $($fields.team)" } 'ship' { "ship $($fields.team) $($fields.n)" } 'music' { 'music' } default { 'match' } }
         $table[$key] = $fields
     }
     return $table
