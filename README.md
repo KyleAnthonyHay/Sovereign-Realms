@@ -1581,19 +1581,25 @@ there), on Flatlands and the title screen. The enemy commander keeps its own per
   eye's reach. Enemy buildings raised in the match are hidden until first seen (the map's own stand), drawn on the
   minimap only once seen, and their training, site and health bars show only while in sight.
 - **The look**: a post-process layer (`/Game/Voxel/Fog/M_FogOfWar`, made by `Tools/ue/build_fog_material.py`, on a
-  post-process volume of the fog's own, Scene Color After DOF) whose top is 17.5 m over the terrain smoothed
-  (`vl.Fog.Layer`; a watch tower is 20.6 m): the view ray is marched through it in 10 jittered steps, its density
-  from the fog texture, feathered in over its top 8 m (`vl.Fog.TopFeather` 800), the top rising and falling 3.5 m in
-  drifting wisps that also vary its thickness. **How opaque it is depends on how you look through it** (the
+  post-process volume of the fog's own, Scene Color After DOF) whose top is 23 m over the terrain smoothed
+  (`vl.Fog.Layer`; a watch tower is 20.6 m, the castle 12 m; it was 17.5 m, then 30 m on 2026-11-29: too high): the
+  view ray is marched through it in 10 jittered steps, its density from the fog texture, feathered in over its top 3 m
+  (`vl.Fog.TopFeather` 300; 800 before 2026-11-29), the top rising and falling 3.5 m in drifting wisps that also vary
+  its thickness. The steps are **composited front to back** (2026-11-29): opaque fog has the colour of its own top
+  whatever stands in it. Before, the colour was an average over the whole marched stretch, lit by how high in the
+  layer each step was, and over a tall roof only the layer's upper, lighter part was marched: **the enemy's castle and
+  towers showed through the unexplored fog as lighter ghosts**, whatever the density. **How opaque it is depends on how you look through it** (the
   owner's call, 2026-11-23: "the shallower you look through the fog the more opaque; looking straight down, lower
   opacity"): besides the path through the layer, which is long at a grazing look and short looking down, the
   density falls from all of it at a look 6 degrees below the horizontal or lower (`vl.Fog.GrazeDeg`; the hero
   camera: a dense bank of mist) to 12 % of it from 33 degrees down (`vl.Fog.SteepDeg`, `vl.Fog.Steep` 0.12; the
-  overview: the ground, roads, buildings and the forest's canopy show through as dim grey shapes). Unexplored:
-  density 0.0016 / cm (`vl.Fog.Density`), a deeper blue-grey, the ground under it greyed and darkened to 60 %
+  overview: through the explored fog the ground, roads, buildings and the forest's canopy show as dim grey shapes). Unexplored:
+  density 0.3 / cm (`vl.Fog.Density`; 0.0016, then 0.04: roofs within the soft top still showed from the overview),
+  **opaque from every view, the overview's steep look included**: the castle and a watch tower's body are always under
+  it, a tower's spire tip only in the wisps' deepest troughs. A deeper blue-grey, the ground under it greyed and darkened to 60 %
   (`vl.Fog.UnexploredDim`); explored: 0.00035 / cm (`vl.Fog.ExploredDensity`), a lighter grey, the ground greyed
-  (`vl.Fog.Desaturate` 0.45); brightness `vl.Fog.Bright` 0.72. The towers' roofs, the castles' flags, tall trees on
-  the ridges and Realm v2's mountain stand out of it. The edge of what is seen is a soft bank some 12 m deep (two
+  (`vl.Fog.Desaturate` 0.45); brightness `vl.Fog.Bright` 0.72. Tall trees on the ridges and the mountains' peaks
+  stand out of it (no longer the towers' roofs or the castles' flags: the layer is over them). The edge of what is seen is a soft bank some 12 m deep (two
   box blurs of 7 cells, `vl.Fog.Feather` 3), eased over 0.35 s. Before / after the change, at the same views:
   `Saved/Screenshots/VL/fog_<map>_<view>_before.png` / `_after.png` (`Tools/fog_test.py views <suffix>`).
 - **The minimap** lays the same texture on the map: unexplored dark, explored dimmed.
@@ -2110,6 +2116,12 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   there). The level's own mesh has no collision (the builders), and is hidden when play begins.
 - **The interface**: a plate over the player's ship says how many are aboard ("24 / 24 + 1": the heroes after the
   plus); selected, its panel takes the selection panel's place.
+- **Its hull** (`VLTroopShipHealth.cpp`): 1600 health; a foe's arrow that strikes its sides hurts it, and at
+  0 it sinks with everyone aboard. The host deals the damage and `Health` replicates. **A health bar over each ship**
+  (`AVLHUD::DrawShipHealthBars`, drawn with the units' and buildings' bars, **in the hero view too**: until
+  2026-11-29 it came with the overview's selection panel only), while it is damaged, selected or lately hit, its
+  frame red for the enemy's, an enemy's only out of the fog. Troops on its deck show **no yellow outline** through its
+  hull and rails (stencil 2 while aboard, `AVLKing::RigLate`), as a tower's own archers; ashore they have it again.
 - **Selecting it** (the owner, 2026-11-29: "not selectable in some maps"): a click anywhere on its hull or sail, also
   with troops on its deck (`AVLKing::PickAt`: a unit wins only if it stands nearer the camera than the hull; those
   aboard and those on the quay behind it do not), and a selection box round it that takes none of his troops (or a

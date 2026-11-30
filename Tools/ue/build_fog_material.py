@@ -9,9 +9,10 @@ UVLFog (VLFog.cpp) makes a dynamic instance of it on a post-process volume of it
   Layer, Density, ExploredDensity, Wisps, Bright, Desaturate, On, Steep, TopFeather, UnexploredDim (vl.Fog.* cvars)
 The view ray is marched (10 steps, jittered per pixel) through the part of the layer in front of the pixel: the fog's
 density there is Density where unexplored, ExploredDensity where explored, none where visible, ramping in over the top
-5 m; the top rises and falls by Wisps in drifting noise. What stands above the layer (a watch tower's roof, the
+3 m (TopFeather); the top rises and falls by Wisps in drifting noise. What stands above the layer (a watch tower's roof, the
 mountain's peaks) is seen clear. Explored ground out of sight is greyed (Desaturate). Scene Color After DOF: at the
-render resolution, before the upscaler.
+render resolution, before the upscaler. The steps are composited front to back, so opaque fog has the colour of its
+top whatever stands in it (no lighter ghost of a roof under the unexplored fog).
 """
 import unreal
 
@@ -69,9 +70,12 @@ float topRef = hP + Layer + Wisps + 800.0;
 float t0 = max(0.0, L - 15000.0);
 if (D.z < -0.01) { t0 = max(t0, L - (topRef - WP.z) / (-D.z)); }
 if (D.z < 0.0 && WP.z > topRef) { t0 = L; }
-float tau = 0.0;
-float lit = 0.0;
-float ex = 0.0;
+// front to back: each step's fog is seen through the steps before it (Tr). So where the fog is opaque, the colour is
+// the colour of its top part whatever lies under it: a roof inside the layer no longer comes out as a lighter shape
+// (2026-11-29: the old average over the whole marched stretch was lit by how high its samples were, and over a tall
+// building only the upper, lighter part of the layer was marched, so the castle and the towers showed as ghosts).
+float Tr = 1.0;
+float3 fogAcc = float3(0.0, 0.0, 0.0);
 // the path through the layer already makes a grazing look denser than a look straight down; on top of that the
 // density falls to Steep of itself from a look GrazeSin (sine of the angle below the horizontal) to one SteepSin:
 // the hero's low look keeps the full bank, the overview's look down sees dim shapes through it. Wisps vary it.
@@ -90,22 +94,21 @@ if (t0 < L)
         float h = Heights.SampleLevel(HeightsSampler, uv, 0).r;
         float inside = h + Layer + wob - X.z;
         float dens = lerp(Density, ExploredDensity, m.g) * (1.0 - m.r) * smoothstep(0.0, 1.0, inside / TopFeather) * steepK;
-        tau += dens * dt;
-        lit += dens * dt * saturate(1.0 - inside / max(Layer, 1.0));
-        ex += dens * dt * m.g;
+        float a = 1.0 - exp(-dens * dt);
+        // unexplored fog a deeper blue-grey, explored a lighter one; lit toward its top, shaded with the wisps
+        float litS = saturate(1.0 - inside / max(Layer, 1.0));
+        float3 cS = lerp(DeepCol, FogCol, m.g) * Bright * (0.62 + 0.38 * litS) * (0.84 + 0.32 * n);
+        fogAcc += Tr * a * cS;
+        Tr *= 1.0 - a;
     }
 }
-float T = exp(-tau);
-float litF = tau > 1e-5 ? lit / tau : 0.0;
-float exF = tau > 1e-5 ? ex / tau : 0.0;
-// unexplored fog a deeper blue-grey, explored a lighter one; lit toward its top, shaded with the wisps
-float3 fogC = lerp(DeepCol, FogCol, exF) * Bright * (0.62 + 0.38 * litF) * (0.84 + 0.32 * n);
+float T = Tr;
 // the ground under it: greyed where explored, greyed and dimmed where unexplored
 float u = saturate(1.0 - max(mP.g, mP.r));
 float g = saturate(max(saturate(mP.g - mP.r) * Desaturate, u * 0.7));
 float lum = dot(col, float3(0.3, 0.59, 0.11));
 col = lerp(col, lum * float3(0.86, 0.91, 1.0), g) * lerp(1.0, UnexploredDim, u);
-return col * T + fogC * (1.0 - T);
+return col * T + fogAcc;
 """
 
 x = -1400
@@ -163,8 +166,8 @@ mel.connect_material_expressions(mask, "", custom, "Mask")
 mel.connect_material_expressions(heights, "", custom, "Heights")
 mel.connect_material_expressions(grid, "", custom, "Grid")
 y = 100
-for nm, v in (("Layer", 1750.0), ("Density", 0.0016), ("ExploredDensity", 0.00035), ("Wisps", 350.0), ("Bright", 0.72), ("Desaturate", 0.45), ("On", 1.0),
-              ("Steep", 0.12), ("TopFeather", 800.0), ("UnexploredDim", 0.6), ("GrazeSin", 0.1), ("SteepSin", 0.55)):
+for nm, v in (("Layer", 2300.0), ("Density", 0.3), ("ExploredDensity", 0.00035), ("Wisps", 350.0), ("Bright", 0.72), ("Desaturate", 0.45), ("On", 1.0),
+              ("Steep", 0.12), ("TopFeather", 300.0), ("UnexploredDim", 0.6), ("GrazeSin", 0.1), ("SteepSin", 0.55)):
     mel.connect_material_expressions(scalar(nm, v, y), "", custom, nm)
     y += 80
 mel.connect_material_expressions(tm, "", custom, "Time")
