@@ -1004,7 +1004,19 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			// the Builders' and the Spy's chips open a list of them (each with what it is doing), and the hero's when
 			// there is more than one: DrawChipList
 			Click();
-			if (!King->IsHeroMode())
+			// twice quickly on the Builders' or the Spy's chip: play one (the Spy; the Builder selected, else the first),
+			// as a double click on it in the world (the owner 2026-11-30)
+			const bool bDouble = !bHeroes && LastChip == i && Now - LastChipTime < 0.35 && Who.Num() > 0;
+			LastChip = i;
+			LastChipTime = Now;
+			if (bDouble && !King->IsHeroMode())
+			{
+				AVLKing* const* Sel = Who.FindByPredicate([Command](const AVLKing* U2) { return Command->IsSelected(U2); });
+				PendingHeroView = Sel ? *Sel : Who[0];
+				ChipList = 0;
+				UE_LOG(LogSovereignRealms, Log, TEXT("hud: top bar %s: %s played"), *Title, *PendingHeroView->GetDisplayName());
+			}
+			else if (!King->IsHeroMode())
 			{
 				ChipList = ChipList == ListId ? 0 : ListId;
 				ChipListChip = Seg;

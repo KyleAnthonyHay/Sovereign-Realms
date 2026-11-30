@@ -279,7 +279,7 @@ void AVLHUD::DrawChipList()
 	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	HudPanel(Box);
 	Text(bBuilders ? TEXT("BUILDERS") : TEXT("SPY"), X + U(14.f), Y + U(7.f), U(15.f), GoldBright, AlignLeft, Bold, U(2.f));
-	Text(TEXT("click: go to and select   ·   hover: mark"), Box.Max.X - U(14.f), Y + U(9.f), U(12.f), DimInk, AlignRight);
+	Text(TEXT("click: go to and select   ·   twice: play it"), Box.Max.X - U(14.f), Y + U(9.f), U(12.f), DimInk, AlignRight);
 	float RY = Y + HeadH;
 	auto GoTo = [&](const TArray<AVLKing*>& Units)
 	{
@@ -330,7 +330,27 @@ void AVLHUD::DrawChipList()
 		{
 			HoverUnit = Un;         // (marked in the world: DrawUnitHighlight)
 		}
-		if (B.bClicked) { GoTo({ Un }); return; }
+		if (B.bClicked)
+		{
+			// a click: selected and looked at (the list stays open, as the heroes'); a second on the same row within
+			// 0.35 s: played, as a double click on it in the world (the owner 2026-11-30). (HeroListLast is shared
+			// with the hero list, offset: only one list is open at a time.)
+			const bool bDouble = HeroListLast == 100 + i && Now - HeroListLastTime < 0.35;
+			HeroListLast = 100 + i;
+			HeroListLastTime = Now;
+			if (bDouble)
+			{
+				Click();
+				PendingHeroView = Un;
+				ChipList = 0;
+				UE_LOG(LogSovereignRealms, Log, TEXT("hud: %s list: %s played"), bBuilders ? TEXT("Builders'") : TEXT("Spy's"), *Un->GetDisplayName());
+				return;
+			}
+			const int32 Keep = ChipList;
+			GoTo({ Un });
+			ChipList = Keep;
+			return;
+		}
 	}
 	// a click anywhere else puts the list away (its own chip toggles it)
 	if (PCtrl && PCtrl->WasInputKeyJustPressed(EKeys::LeftMouseButton) && bMouse && !Box.IsInside(Mouse) && !ChipListChip.IsInside(Mouse))

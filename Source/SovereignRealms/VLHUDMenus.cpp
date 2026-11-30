@@ -41,7 +41,7 @@ namespace
 #endif
 		{ TEXT("Enter / double-click"), TEXT("Take control of the unit (the hero view)") },
 		{ TEXT("Space"), TEXT("Centre the view on the selection") },
-		{ TEXT("Builders / Spy (top bar)"), TEXT("Their list: click one to go to it, hover marks it") },
+		{ TEXT("Builders / Spy (top bar)"), TEXT("Their list: click one to go to it, twice to play it; hover marks it. Double click the chip: play the Spy (or the Builder selected)") },
 		{ nullptr, TEXT("ORDERS") },
 		{ TEXT("RMB"), TEXT("Move in formation / attack a foe") },
 		{ TEXT("RMB twice"), TEXT("The same, at a run") },
