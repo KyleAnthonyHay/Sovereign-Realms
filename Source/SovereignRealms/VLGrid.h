@@ -1,11 +1,31 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components/PrimitiveComponent.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "VLGrid.generated.h"
 
+class UBodySetup;
 class UPrimitiveComponent;
 struct FCollisionQueryParams;
+
+/**
+ * (Batch 4, 2026-11-30) One piece of the wall nobody sees that keeps troops out of the water: thin posts along the
+ * shore, made by the grid when it is built (UVLGrid::BuildWaterWall), as boxes of a collision body of its own (no mesh,
+ * nothing drawn). It blocks pawns only: no click, trace, arrow, camera or ship is stopped by it.
+ */
+UCLASS()
+class SOVEREIGNREALMS_API UVLWaterWall : public UPrimitiveComponent
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(Transient)
+	TObjectPtr<UBodySetup> Body;
+
+	virtual UBodySetup* GetBodySetup() override { return Body; }
+	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+};
 
 /**
  * Where units can walk: the main game's battlefield grid (USRGridSubsystem) reimplemented for the voxel world.
@@ -40,9 +60,13 @@ public:
 	 * the level file says. The builders set these on the placed components, but a static mesh component that still
 	 * "uses default collision" takes the mesh asset's BlockAll back when the level is loaded again, which made the
 	 * hidden walls stop clicks and arrows:
-	 *  - tag Barrier, and every other hidden static mesh actor (the walls round the map's edge): block pawns only;
+	 *  - tag Barrier (the builders' hidden walls round the meadows, along the rims, and their "lid" over the forest
+	 *    floor): NO collision since batch 4 (the owner, 2026-11-30: no invisible walls in the forests; the only one is
+	 *    the water's, BuildWaterWall). vl.Barriers 1 (before the map opens) brings them back: they block pawns only;
+	 *  - every other hidden static mesh actor (the walls round the map's edge): block pawns only;
 	 *  - tag Water: no collision for anyone (queries on the component itself still work: the grid asks it);
-	 *  - tag Backdrop: no collision at all.
+	 *  - tag Backdrop: no collision at all;
+	 *  - a forest's crowns and undergrowth: no collision (its trunks keep theirs: units walk between the trees).
 	 */
 	static void ApplyLevelCollision(UWorld* World);
 	/** Is this an actor no click, aim or shot should stop at (a hidden wall, the water, the backdrop)? */
@@ -215,6 +239,17 @@ private:
 	int32 NumMajor = 1;
 	TArray<FVector> Landmarks; // the level's Landmass markers (Build)
 	void MarkMajor(int32 Regions);
+	TArray<FVector> Anchors;   // (batch 4) the castles (actors tagged Name:Castle): the main region is the biggest under one
+	/** The region of ground of at least MinNodes nodes nearest a point (ring by ring, the floor nearest its height), or 0. */
+	int32 RegionNear(const FVector& At, const TArray<int32>& Sizes, int32 MinNodes) const;
+	/**
+	 * (Batch 4) The wall that keeps troops out of the water (the owner: "the only invisible wall for troops"): a thin
+	 * post (UVLWaterWall) in every cell of water too deep to stand in that lies beside ground a unit stands on near the
+	 * water's surface, from under the water to over a unit's head. Built once with the grid (the water does not change);
+	 * the grid's own sampling never sees it. vl.WaterWall 0 (before the map opens): none.
+	 */
+	void BuildWaterWall();
+	TWeakObjectPtr<AActor> WaterWall;
 	uint32 Revision = 0;
 
 	TArray<float> Cost;

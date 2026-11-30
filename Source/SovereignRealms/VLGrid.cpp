@@ -1,5 +1,8 @@
 #include "VLGrid.h"
 #include "SovereignRealms.h"
+#include "VLForest.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/CollisionProfile.h"
@@ -52,6 +55,20 @@ namespace
 	TAutoConsoleVariable<int32> CVarFastFlood(TEXT("vl.Opt.FastFlood"), 1,
 		TEXT("1: the route search reads a node's wall flag from a byte array of its own and counts its starts with a stamp (the same search, sooner). 0: as it was"));
 	TAutoConsoleVariable<int32> CVarGridChecksum(TEXT("vl.Opt.GridChecksum"), 0, TEXT("1: log a checksum of the path grid whenever it is built or a part of it sampled again"));
+	// (batch 4, the owner 2026-11-30: no invisible walls in the forests; only the water's)
+	TAutoConsoleVariable<int32> CVarBarriers(TEXT("vl.Barriers"), 0,
+		TEXT("1: the levels' hidden walls tagged Barrier block pawns again (round the meadows, along the rims, the lid over the forest floor), as before batch 4. 0: they stop nothing; the water wall alone keeps troops in. Read when a map opens"));
+	TAutoConsoleVariable<int32> CVarWaterWall(TEXT("vl.WaterWall"), 1,
+		TEXT("1: a wall nobody sees along every shore keeps troops out of the water (built with the path grid). 0: none (the grid still routes nobody into the water). Read when a map opens"));
+}
+
+FBoxSphereBounds UVLWaterWall::CalcBounds(const FTransform& LocalToWorld) const
+{
+	if (Body && Body->AggGeom.GetElementCount() > 0)
+	{
+		return FBoxSphereBounds(Body->AggGeom.CalcAABB(LocalToWorld));
+	}
+	return FBoxSphereBounds(LocalToWorld.GetLocation(), FVector(1.f), 1.f);
 }
 
 UVLGrid* UVLGrid::Get(const UObject* WorldContext)
@@ -83,7 +100,8 @@ void UVLGrid::ApplyLevelCollision(UWorld* World)
 	{
 		return;
 	}
-	int32 Walls = 0, Sheets = 0, Scenery = 0;
+	int32 Walls = 0, Sheets = 0, Scenery = 0, Barriers = 0;
+	const bool bBarriers = CVarBarriers.GetValueOnGameThread() != 0;
 	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 	{
 		UStaticMeshComponent* Comp = It->GetStaticMeshComponent();
@@ -104,6 +122,13 @@ void UVLGrid::ApplyLevelCollision(UWorld* World)
 			Comp->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 			++Sheets;
 		}
+		else if (It->ActorHasTag(TEXT("Barrier")) && !bBarriers)
+		{
+			// (batch 4) the walls round the meadows and the lid over the forest floor are gone: troops walk into the
+			// woods, up the slopes the grid joins, to the water's edge (BuildWaterWall keeps them out of the water)
+			Comp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			++Barriers;
+		}
 		else if (It->ActorHasTag(TEXT("Barrier")) || (It->IsHidden() && It->Tags.Num() == 0 && It->GetActorEnableCollision()))
 		{
 			// (a hidden actor with tags is something else: a razed building, hidden with its collision off)
@@ -115,7 +140,21 @@ void UVLGrid::ApplyLevelCollision(UWorld* World)
 			++Walls;
 		}
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("level collision: %d hidden wall(s) block pawns only, %d water sheet(s) and %d backdrop(s) stop nothing"), Walls, Sheets, Scenery);
+	// a forest's crowns and undergrowth stop nothing, whatever the level file says (its trunks block as they are)
+	int32 Leafy = 0;
+	for (TActorIterator<AVLForest> It(World); It; ++It)
+	{
+		for (const FVLForestKind& Kind : It->Kinds)
+		{
+			if (Kind.Part != EVLForestPart::Trunk && Kind.Component && Kind.Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+			{
+				Kind.Component->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+				++Leafy;
+			}
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("level collision: %d hidden wall(s) block pawns only, %d Barrier wall(s) stop nothing (vl.Barriers %d), %d water sheet(s) and %d backdrop(s) stop nothing, %d forest kind(s) had collision taken off"),
+		Walls, Barriers, bBarriers ? 1 : 0, Sheets, Scenery, Leafy);
 }
 
 bool UVLGrid::EnsureBuilt()
@@ -138,6 +177,11 @@ void UVLGrid::Build()
 		return;
 	}
 	ApplyLevelCollision(World);     // (again: cheap, and the floors below must not be found on a hidden wall's top)
+	if (AActor* Old = WaterWall.Get())
+	{
+		Old->Destroy();             // (built again below, from the new grid)
+	}
+	WaterWall = nullptr;
 	const double T0 = FPlatformTime::Seconds();
 	const bool bParallel = CVarParallelGrid.GetValueOnGameThread() != 0;
 	Cell = FMath::Max(CellSize, 10.f);
@@ -148,6 +192,7 @@ void UVLGrid::Build()
 	TArray<UStaticMeshComponent*> Water;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLGrid), true);
 	Landmarks.Reset();
+	Anchors.Reset();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		if (It->IsA<APawn>())
@@ -158,6 +203,10 @@ void UVLGrid::Build()
 		if (It->ActorHasTag(TEXT("Landmass")))
 		{
 			Landmarks.Add(It->GetActorLocation());      // (a land of the map: MarkMajor)
+		}
+		if (It->ActorHasTag(TEXT("Name:Castle")))
+		{
+			Anchors.Add(It->GetActorLocation());        // (where the towns are: MarkMajor)
 		}
 		const AStaticMeshActor* SMA = Cast<AStaticMeshActor>(*It);
 		UStaticMeshComponent* Comp = SMA ? SMA->GetStaticMeshComponent() : nullptr;
@@ -305,6 +354,184 @@ void UVLGrid::Build()
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("GRID checksum %016llx (%d nodes, built %s)"), Checksum(), Nodes.Num(), bParallel ? TEXT("on worker threads") : TEXT("on the game thread"));
 	}
+	BuildWaterWall();
+}
+
+void UVLGrid::BuildWaterWall()
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsBuilt() || CVarWaterWall.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	const double T0 = FPlatformTime::Seconds();
+	constexpr float Post = 8.f;             // half a post's thickness: a unit (40 cm) on the cell beside it just touches it
+	constexpr float Under = 250.f;          // how far it goes down under the water's surface
+	constexpr float Over = 190.f;           // and up over the ground beside it: over a unit's head
+	const int32 N = DimX * DimY;
+	// per cell: a post's bottom and top (X, Y), or none
+	TArray<FVector2f> Span;
+	Span.SetNumUninitialized(N);
+	TArray<uint8> Has;
+	Has.Init(0, N);
+	int32 Posts = 0;
+	for (int32 y = 0; y < DimY; ++y)
+	{
+		for (int32 x = 0; x < DimX; ++x)
+		{
+			const int32 C = y * DimX + x;
+			const float W = WaterZ[C];
+			if (W < -1e29f)
+			{
+				continue;
+			}
+			// ground to stand on here near the water (a ford, a beach under a hand of water, a low pier over it): no
+			// post. A floor high over it (a bridge's deck) only keeps the post's top under it
+			float Cap = TNumericLimits<float>::Max();
+			bool bStand = false;
+			for (int32 k = 0; k < Count[C]; ++k)
+			{
+				const float Z = Nodes[First[C] + k].Z;
+				bStand |= Z < W + UnitHeight + 40.f;
+				Cap = FMath::Min(Cap, Z - 50.f);
+			}
+			if (bStand)
+			{
+				continue;
+			}
+			// beside ground a unit stands on near the water's surface: the shore, a bank, a quay, the edge of a pier
+			float Top = -BIG_NUMBER;
+			for (int32 n = 0; n < 8; ++n)
+			{
+				const FIntPoint NC = FIntPoint(x, y) + Neighbours[n];
+				if (!InGrid(NC))
+				{
+					continue;
+				}
+				const int32 NI = CellIdx(NC);
+				for (int32 k = 0; k < Count[NI]; ++k)
+				{
+					const FNode& Node = Nodes[First[NI] + k];
+					if (Node.Region > 0 && Node.Z > W - 60.f && Node.Z < W + 300.f)
+					{
+						Top = FMath::Max(Top, Node.Z);
+					}
+				}
+			}
+			if (Top < W - 100.f)
+			{
+				continue;
+			}
+			const float Hi = FMath::Min(Top + Over, Cap);
+			if (Hi <= W)
+			{
+				continue;
+			}
+			Span[C] = FVector2f(W - Under, Hi);
+			Has[C] = 1;
+			++Posts;
+		}
+	}
+	if (Posts == 0)
+	{
+		return;
+	}
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Spawn.ObjectFlags |= RF_Transient;
+	AActor* Wall = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+	if (!Wall)
+	{
+		return;
+	}
+	USceneComponent* Root = NewObject<USceneComponent>(Wall, TEXT("Root"), RF_Transient);
+	Root->SetMobility(EComponentMobility::Static);
+	Wall->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Wall->Tags.Add(TEXT("Barrier"));        // (UVLGrid::IsUnseen: no click, aim or ship's chart stops at it)
+	Wall->Tags.Add(TEXT("WaterWall"));
+	WaterWall = Wall;
+	// in tiles of 16 m, one body each; a post runs on over the cells next to it in a row (or a column) as one box
+	constexpr int32 Tile = 32;
+	TArray<uint8> Taken;
+	Taken.Init(0, N);
+	int32 Boxes = 0, Pieces = 0;
+	for (int32 ty = 0; ty < DimY; ty += Tile)
+	{
+		for (int32 tx = 0; tx < DimX; tx += Tile)
+		{
+			const int32 X1 = FMath::Min(tx + Tile, DimX) - 1, Y1 = FMath::Min(ty + Tile, DimY) - 1;
+			const FVector2D TileMid = (CellCentre(FIntPoint(tx, ty)) + CellCentre(FIntPoint(X1, Y1))) * 0.5;
+			TArray<FKBoxElem> Elems;
+			for (int32 y = ty; y <= Y1; ++y)
+			{
+				for (int32 x = tx; x <= X1; ++x)
+				{
+					const int32 C = y * DimX + x;
+					if (!Has[C] || Taken[C])
+					{
+						continue;
+					}
+					float Lo = Span[C].X, Hi = Span[C].Y;
+					auto Joins = [&](int32 O) { return Has[O] && !Taken[O] && FMath::Abs(Span[O].Y - Hi) < 30.f; };
+					int32 Len = 1;
+					while (x + Len <= X1 && Joins(C + Len))
+					{
+						Lo = FMath::Min(Lo, Span[C + Len].X);
+						Hi = FMath::Max(Hi, Span[C + Len].Y);
+						++Len;
+					}
+					bool bAlongY = false;
+					if (Len == 1)
+					{
+						while (y + Len <= Y1 && Joins(C + Len * DimX))
+						{
+							Lo = FMath::Min(Lo, Span[C + Len * DimX].X);
+							Hi = FMath::Max(Hi, Span[C + Len * DimX].Y);
+							++Len;
+						}
+						bAlongY = Len > 1;
+					}
+					for (int32 i = 0; i < Len; ++i)
+					{
+						Taken[bAlongY ? C + i * DimX : C + i] = 1;
+					}
+					const float Long = (Len - 1) * Cell + 2.f * Post;
+					FKBoxElem Box(bAlongY ? 2.f * Post : Long, bAlongY ? Long : 2.f * Post, Hi - Lo);
+					const FVector2D Mid = CellCentre(FIntPoint(x, y)) + (bAlongY ? FVector2D(0.0, 1.0) : FVector2D(1.0, 0.0)) * ((Len - 1) * Cell * 0.5);
+					Box.Center = FVector(Mid.X - TileMid.X, Mid.Y - TileMid.Y, (Lo + Hi) * 0.5f);
+					Elems.Add(Box);
+				}
+			}
+			if (Elems.Num() == 0)
+			{
+				continue;
+			}
+			UVLWaterWall* Piece = NewObject<UVLWaterWall>(Wall, NAME_None, RF_Transient);
+			Piece->SetMobility(EComponentMobility::Static);
+			Piece->SetupAttachment(Root);
+			Piece->SetRelativeLocation(FVector(TileMid.X, TileMid.Y, 0.0));
+			UBodySetup* Body = NewObject<UBodySetup>(Piece, NAME_None, RF_Transient);
+			Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+			Boxes += Elems.Num();
+			Body->AggGeom.BoxElems = MoveTemp(Elems);
+			Body->CreatePhysicsMeshes();
+			Piece->Body = Body;
+			Piece->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Piece->SetCollisionObjectType(ECC_WorldStatic);
+			Piece->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Piece->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			Piece->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Piece->SetCanEverAffectNavigation(false);
+			Piece->SetGenerateOverlapEvents(false);
+			Piece->SetHiddenInGame(true);
+			Piece->SetCastShadow(false);
+			Wall->AddInstanceComponent(Piece);
+			Piece->RegisterComponent();
+			++Pieces;
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID water wall: %d cell(s) of shore, %d box(es) in %d piece(s), %.0f ms (vl.WaterWall)"), Posts, Boxes, Pieces, (FPlatformTime::Seconds() - T0) * 1000.0);
 }
 
 int32 UVLGrid::SampleFloors(UWorld* World, int32 C, const FCollisionQueryParams& Params, const TSet<const UPrimitiveComponent*>& Ground, float* OutZ, int32& Wet, int32& Tight, int32& Inside) const
@@ -618,9 +845,73 @@ int32 UVLGrid::LabelRegions(int32& OutMainSize)
 	return Regions;
 }
 
+int32 UVLGrid::RegionNear(const FVector& At, const TArray<int32>& Sizes, int32 MinNodes) const
+{
+	// (the piece of ground a marker stands on: the nearest one that is ground to speak of, not the top of a banner
+	// or a lantern beside it)
+	const FIntPoint C = ToCellClamped(FVector2D(At));
+	int32 Found = 0;
+	float BestD = TNumericLimits<float>::Max();
+	for (int32 R = 0; R <= 40 && Found == 0; ++R)
+	{
+		for (int32 dy = -R; dy <= R; ++dy)
+		{
+			for (int32 dx = -R; dx <= R; ++dx)
+			{
+				const FIntPoint NC(C.X + dx, C.Y + dy);
+				if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != R || !InGrid(NC))
+				{
+					continue;
+				}
+				const int32 CI = CellIdx(NC);
+				for (int32 k = 0; k < Count[CI]; ++k)
+				{
+					const FNode& Node = Nodes[First[CI] + k];
+					const float D = FMath::Abs(Node.Z - float(At.Z));
+					if (Node.Region > 0 && Sizes.IsValidIndex(Node.Region) && Sizes[Node.Region] >= MinNodes && D < BestD)
+					{
+						BestD = D;
+						Found = Node.Region;
+					}
+				}
+			}
+		}
+	}
+	return Found;
+}
+
 void UVLGrid::MarkMajor(int32 Regions)
 {
 	// the pieces of ground that count as the map: the biggest, and the one under each Landmass marker of the level
+	TArray<int32> Sizes;
+	const int32 MinNodes = FMath::RoundToInt(4000000.f / FMath::Square(Cell));      // 400 m2
+	if (Landmarks.Num() > 0 || Anchors.Num() > 0)
+	{
+		Sizes.Init(0, Regions + 1);
+		for (const FNode& Node : Nodes)
+		{
+			if (Sizes.IsValidIndex(Node.Region) && Node.Region > 0)
+			{
+				++Sizes[Node.Region];
+			}
+		}
+	}
+	// (batch 4) the biggest of those a castle stands on, not of all: with the hidden walls gone, the floor of a wood
+	// cut off behind a cliff can be bigger than the town's meadows
+	int32 Castled = 0;
+	for (const FVector& At : Anchors)
+	{
+		const int32 R = RegionNear(At, Sizes, MinNodes);
+		if (R > 0 && (Castled == 0 || Sizes[R] > Sizes[Castled]))
+		{
+			Castled = R;
+		}
+	}
+	if (Castled > 0 && Castled != Main)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("GRID main region: %d (%d nodes, under a castle), not %d (%d nodes)"), Castled, Sizes[Castled], Main, Sizes.IsValidIndex(Main) ? Sizes[Main] : 0);
+		Main = Castled;
+	}
 	Major.Init(0, Regions + 1);
 	NumMajor = 0;
 	if (Major.IsValidIndex(Main) && Main > 0)
@@ -630,48 +921,9 @@ void UVLGrid::MarkMajor(int32 Regions)
 	}
 	if (Landmarks.Num() > 0)
 	{
-		// (the piece of ground a marker stands on: the nearest one that is ground to speak of, not the top of a banner
-		// or a lantern beside it)
-		TArray<int32> Sizes;
-		Sizes.Init(0, Regions + 1);
-		for (const FNode& Node : Nodes)
-		{
-			if (Sizes.IsValidIndex(Node.Region) && Node.Region > 0)
-			{
-				++Sizes[Node.Region];
-			}
-		}
-		const int32 MinNodes = FMath::RoundToInt(4000000.f / FMath::Square(Cell));      // 400 m2
 		for (const FVector& At : Landmarks)
 		{
-			const FIntPoint C = ToCellClamped(FVector2D(At));
-			int32 Found = 0;
-			float BestD = TNumericLimits<float>::Max();
-			for (int32 R = 0; R <= 40 && Found == 0; ++R)
-			{
-				for (int32 dy = -R; dy <= R; ++dy)
-				{
-					for (int32 dx = -R; dx <= R; ++dx)
-					{
-						const FIntPoint NC(C.X + dx, C.Y + dy);
-						if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != R || !InGrid(NC))
-						{
-							continue;
-						}
-						const int32 CI = CellIdx(NC);
-						for (int32 k = 0; k < Count[CI]; ++k)
-						{
-							const FNode& Node = Nodes[First[CI] + k];
-							const float D = FMath::Abs(Node.Z - float(At.Z));
-							if (Node.Region > 0 && Sizes[Node.Region] >= MinNodes && D < BestD)
-							{
-								BestD = D;
-								Found = Node.Region;
-							}
-						}
-					}
-				}
-			}
+			const int32 Found = RegionNear(At, Sizes, MinNodes);
 			if (Found > 0 && Major[Found] == 0)
 			{
 				Major[Found] = 1;
@@ -744,7 +996,7 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLGridArea), true);
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		if (It->IsA<APawn>() || It->ActorHasTag(TEXT("Water")))
+		if (It->IsA<APawn>() || It->ActorHasTag(TEXT("Water")) || *It == WaterWall.Get())
 		{
 			Params.AddIgnoredActor(*It);
 			continue;
