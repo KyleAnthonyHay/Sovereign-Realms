@@ -33,6 +33,8 @@ public:
 	/** The same without saving it (vl.Music, for tests); and what the music is doing now, for the log. */
 	void ApplyMusicSetting(float Setting);
 	FString DescribeMusic() const;
+	/** "song=<0-based, -1 none> pos=<seconds into it>": what this game plays now (vl.NetDump, the tests). */
+	FString DescribeSongForNet() const;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio")
 	float AmbientVolume = 0.15f;    // TEMP: ambience low (user request, 2026-11-21) — restore to 0.4f
@@ -146,9 +148,19 @@ private:
 	void NextSong(bool bNow = false);
 	/** Plays a loaded song on the music's component (made if need be), fading in over FadeSeconds. */
 	void StartSong(class USoundBase* Sound, float FadeSeconds);
-	/** Multiplayer, the joining game: plays the song the host plays (AVLGameState::MusicSong), from where the host's is. */
+	/** Multiplayer, both games: the host keeps the match's soundtrack, a song after another at their lengths whether
+	 *  or not its own music is on (AVLGameState::MusicSong, MusicStartedAt: the server's world time it began); each
+	 *  game, its music on, plays that song from where it is now. */
 	void TickNetMusic();
+	/** The host: the next song of the match's soundtrack, told once it is loaded (its length is wanted). */
+	void HostNextSong();
 	double NetSongSeen = -1.0;      // the host's start time of the song this game last started for it
+	float NetSongLength = 0.f;      // the host: the length of the song told
+	double NetSongStartReal = 0.0;  // ... and the real time it was told (FPlatformTime::Seconds)
+	bool bNetSongLoading = false;
+	int32 NetSongFailures = 0;
+	TSharedPtr<struct FStreamableHandle> NetSongLoad;
+	float SongStartOffset = 0.f;    // how far into the song playing it was started (multiplayer: where the host's was)
 	/** The song is over (or none has started): its component has stopped; with no sound device (-nosound: no
 	 *  component is ever made), once its length has gone by since it began, so the songs still follow one another at
 	 *  their pace (and the host's game, telling the joining one its song, does not step to a new one every frame). */

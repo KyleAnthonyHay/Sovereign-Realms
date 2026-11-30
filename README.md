@@ -436,9 +436,12 @@ game's hammer and saw sounds play.
 Stage one (2026-11-26): **two players head to head on a home network**. Title screen > **MULTIPLAYER**: one player
 picks a map and presses **HOST** (the map opens as a listen server and waits, showing this machine's address), the
 other types that address and presses **JOIN** (port 7777). The host is the green kingdom, the joining player the red
-one, each with its own King David, HUD, selection and fog of war; there is no enemy commander, no pause, no saving and
-no troop ships in a multiplayer match. Both games must be the same build: another version is refused at the door with
-a message. A single-player game runs none of this.
+one, each with its own King David, HUD, selection and fog of war; there is no enemy commander, no pause and no saving
+in a multiplayer match. Each player commands as in single player: any of its units can be played (Enter, a double
+click, Jonathan), its platoons, leaders, recruits and the king's guard work, its orders show on its own screen, each
+side has the troop ships the map gives it, and both hear the same song at the same moment (2026-11-29). Both games
+must be the same build: another version is refused at the door with a message. A single-player game runs none of
+this.
 
 It is the conventional Unreal set-up: the host's game runs every rule, units replicate with the engine's replicated
 movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array

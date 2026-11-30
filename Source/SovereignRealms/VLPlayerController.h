@@ -71,6 +71,10 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerGuard(const TArray<AVLKing*>& Members);
 
+	/** That player's platoons, as its game has them (whenever they change; Rally: the recruits' platoon, -1 none). */
+	UFUNCTION(Server, Reliable)
+	void ServerPlatoons(const TArray<FVLNetPlatoon>& Platoons, int8 Rally);
+
 	/** Something asked of a troop ship of that player's own (AVLTroopShip: board, unload, sail, patrol, dock). */
 	UFUNCTION(Server, Reliable)
 	void ServerShip(class AVLTroopShip* Ship, uint8 Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);

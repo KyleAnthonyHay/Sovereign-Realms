@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "VLCameraGround.h"
+#include "VLNet.h"
 #include "VLKing.generated.h"
 
 class USpringArmComponent;
@@ -136,6 +137,17 @@ public:
 	/** The tower whose lookout it stands on (the battle's number for it), or 0. */
 	UPROPERTY(ReplicatedUsing = OnRep_NetGarrison)
 	int32 NetGarrison = 0;
+	/** The host: a recruit of the joining player's joins that player's platoon (0..5; -1 none): its game puts it in
+	 *  it when it comes (UVLCommand::NetTickGuard there). */
+	UPROPERTY(Replicated)
+	int8 NetPlatoon = -1;
+	bool bNetPlatoonTaken = false;      // (the joining game: put in it)
+	/** What it is doing, for its player's screen: a unit of the joining player's only (the host fills it before each
+	 *  update: UVLCommand::NetFillOrders; the joining game's UVLCommand and HUD read it). */
+	UPROPERTY(ReplicatedUsing = OnRep_NetOrders)
+	FVLNetUnitOrders NetOrders;
+	UFUNCTION()
+	void OnRep_NetOrders();
 	UFUNCTION()
 	void OnRep_NetSwing();
 	UFUNCTION()
@@ -779,12 +791,28 @@ public:
 	void QueueLeg(const FVector& Slot, bool bRun);
 	void ClearQueue();
 	bool IsOnOrder() const { return bAutoWalk || QueuedLegs.Num() > 0; }
+	/** The same for the interface (multiplayer, the joining game: the host's word of it). */
+	bool IsOnOrderShown() const { return IsNetCopy() ? (NetFlags & 1) != 0 || NetOrders.Legs.Num() > 0 : IsOnOrder(); }
 	/** What is left of its way (for the HUD): the corners of the route it is walking, and where each leg ends (the
 	 *  current order's goal, then its queued points). */
 	void GetPathway(TArray<FVector>& OutRoute, TArray<FVector>& OutLegs) const
 	{
-		OutRoute = bAutoWalk ? Waypoints : TArray<FVector>();
 		OutLegs.Reset();
+		if (IsNetCopy())
+		{
+			// (multiplayer, the joining game: the host's word of it, for a unit of its own player's)
+			OutRoute.Reset();
+			for (const FVector_NetQuantize& P : NetOrders.Path)
+			{
+				OutRoute.Add(P);
+			}
+			for (const FVector_NetQuantize& P : NetOrders.Legs)
+			{
+				OutLegs.Add(P);
+			}
+			return;
+		}
+		OutRoute = bAutoWalk ? Waypoints : TArray<FVector>();
 		if (bAutoWalk)
 		{
 			OutLegs.Add(OrderGoal);

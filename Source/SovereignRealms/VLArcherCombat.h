@@ -111,6 +111,8 @@ public:
 	bool GetDrawState(float& OutDrawn, bool& bOutReady) const;
 	/** Aim at this point instead of the mouse pointer for a while. */
 	void SetTestAim(const FVector& Point, float Seconds) { TestAim = Point; TestAimTime = Seconds; SetComponentTickEnabled(true); }
+	/** Arrows she has loosed (vl.NetDump, the tests). */
+	int32 GetShots() const { return Shots; }
 	/** Turn the hero camera, for a while, until the crosshair's ray passes through this point (vl.Bow look): the
 	 *  crosshair is then on it, as if the mouse had put it there. */
 	void SetTestLook(const FVector& Point, float Seconds) { TestLook = Point; TestLookTime = Seconds; SetComponentTickEnabled(true); }

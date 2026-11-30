@@ -39,7 +39,8 @@ struct FVLBuildingState;
 namespace VLNet
 {
 	/** Bumped whenever what the two games send each other changes: a game of another number is refused at the door. */
-	constexpr int32 Protocol = 2;       // 2: the joining player plays any unit; troop ships; the music shared
+	constexpr int32 Protocol = 3;       // 2: the joining player plays any unit; troop ships; the music shared
+	                                    // 3: the joining player's platoons told to the host (recruits join them); its orders shown
 	constexpr int32 DefaultPort = 7777;
 	/** "<project version>-mp<Protocol>": what a joining game shows the host (?VLVer=), and the host compares. */
 	FString Version();
@@ -81,6 +82,92 @@ struct FVLNetRef
 
 	UPROPERTY()
 	int32 Building = 0;
+};
+
+/** An item of an order chain, or of a Builder's queue, as the joining game is told of it (FVLNetUnitOrders). */
+USTRUCT()
+struct FVLNetOrderItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVLNetRef Target;
+
+	UPROPERTY()
+	FVector_NetQuantize Ground;
+
+	/** 1 an attack, 2 at a run, 4 a walk (a Builder's queue) */
+	UPROPERTY()
+	uint8 Bits = 0;
+
+	bool operator==(const FVLNetOrderItem& O) const { return Target.Actor == O.Target.Actor && Target.Building == O.Target.Building && Ground == O.Ground && Bits == O.Bits; }
+};
+
+/**
+ * What one of the joining player's units is doing, for that player's screen (AVLKing::NetOrders): the host fills it
+ * (UVLCommand::NetFillOrders, a unit of the joining player's only) and the joining game's UVLCommand and HUD read it
+ * where they read the host's own structures in a single-player game: route lines and numbered plates, guard shields,
+ * the selection panel's line, a Builder's job and queue, its way.
+ */
+USTRUCT()
+struct FVLNetUnitOrders
+{
+	GENERATED_BODY()
+
+	/** 0 none, 1 a route (a patrol or an attack-move), 2 on guard, 3 roaming, 4 following */
+	UPROPERTY()
+	uint8 Kind = 0;
+
+	// a route: its points, the one it heads for; bits 1 it loops, 2 there and back (the player's patrol)
+	UPROPERTY()
+	int32 RouteId = 0;
+
+	UPROPERTY()
+	uint8 RouteNext = 0;
+
+	UPROPERTY()
+	uint8 RouteBits = 0;
+
+	UPROPERTY()
+	TArray<FVector_NetQuantize> RoutePoints;
+
+	// on guard: what it guards, and the platoon it guards (-1 none)
+	UPROPERTY()
+	FVLNetRef Ward;
+
+	UPROPERTY()
+	int8 GuardPlatoon = -1;
+
+	// following: whom
+	UPROPERTY()
+	TObjectPtr<AVLKing> Leader = nullptr;
+
+	// its order chain (0: none): the same id for all on it, its items, the first under way, whom it rejoins
+	UPROPERTY()
+	int32 ChainId = 0;
+
+	UPROPERTY()
+	bool bChainStarted = false;
+
+	UPROPERTY()
+	TObjectPtr<AVLKing> Rejoin = nullptr;
+
+	UPROPERTY()
+	TArray<FVLNetOrderItem> Chain;
+
+	// its way (AVLKing::GetPathway): the corners left of the route it walks, where each leg ends
+	UPROPERTY()
+	TArray<FVector_NetQuantize> Path;
+
+	UPROPERTY()
+	TArray<FVector_NetQuantize> Legs;
+
+	// a Builder: its job (a building) and its queue
+	UPROPERTY()
+	FVLNetRef Job;
+
+	UPROPERTY()
+	TArray<FVLNetOrderItem> Tasks;
 };
 
 /** One order from the joining player (AVLPlayerController::ServerOrder). Which fields count depends on Type. */
@@ -164,7 +251,27 @@ enum class EVLNetBuildingAsk : uint8
 	Demolish,
 	Rotate,
 	RepairCorners,  // the castle's corners: paid for
-	BuyJonathan     // (no building: the kingdom's)
+	BuyJonathan,    // (no building: the kingdom's)
+	FeedPlatoon     // Arg: the platoon (of the joining player's game) its recruits join, -1 none (the panel's Joins row)
+};
+
+/** One of the joining player's platoons as its game tells the host (AVLPlayerController::ServerPlatoons): the host
+ *  sends that player's recruits to it (UVLBattle::SpawnRecruit, UVLCommand::NetRemoteJoin). */
+USTRUCT()
+struct FVLNetPlatoon
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TObjectPtr<AVLKing>> Members;
+
+	UPROPERTY()
+	TObjectPtr<AVLKing> Leader = nullptr;
+
+	UPROPERTY()
+	uint8 Stance = 0;
+
+	bool operator==(const FVLNetPlatoon& O) const { return Members == O.Members && Leader == O.Leader && Stance == O.Stance; }
 };
 
 /** What the joining player asks of a troop ship of its own (AVLPlayerController::ServerShip, AVLTroopShip::NetAsk). */
@@ -204,6 +311,8 @@ namespace VLNet
 {
 	/** What Actor is to both games (see FVLNetRef). */
 	FVLNetRef MakeRef(const UObject* WorldContext, AActor* Actor);
+	/** ... and back: this game's actor for it (a building raised in the match: this game's copy), or null. */
+	AActor* FromRef(const UObject* WorldContext, const FVLNetRef& Ref);
 	/**
 	 * The joining player's game: the order goes to the host (AVLPlayerController::ServerOrder) and true comes back: the
 	 * caller, one of the order functions, does nothing more than show the order was given. Anywhere else (the host, a

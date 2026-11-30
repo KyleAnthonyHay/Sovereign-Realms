@@ -481,7 +481,7 @@ namespace
 			}
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdPlatoon(TEXT("vl.Platoon"), TEXT("vl.Platoon assign|add|select N: platoon N (1..6) from / with the selection"),
+	FAutoConsoleCommandWithWorldAndArgs CmdPlatoon(TEXT("vl.Platoon"), TEXT("vl.Platoon assign|add|select|recruits N: platoon N (1..6) from / with the selection; recruits: new troops join it (the panel's flag; 0: none)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLCommand* Command = UVLCommand::Get(World);
@@ -499,6 +499,10 @@ namespace
 			else if (Args[0] == TEXT("add"))
 			{
 				Command->AddToPlatoon(Index, Units);
+			}
+			else if (Args[0] == TEXT("recruits"))
+			{
+				Command->SetRallyPlatoon(Index);
 			}
 			else
 			{
@@ -1305,32 +1309,24 @@ void AVLGameMode::StartSong(USoundBase* Sound, float FadeSeconds)
 			Music->bIsUISound = true;       // it plays on through the pause menu
 		}
 	}
-	// multiplayer: the host tells the joining game which song and when it began (AVLGameState::MusicSong); the joining
-	// game, playing the host's song, starts it where the host's is now
+	// multiplayer: the match's song (the host's word, AVLGameState::MusicSong) starts where it is now, in both games
 	float StartAt = 0.f;
-	if (AVLGameState* Net = VLNet::State(this))
+	if (const AVLGameState* Net = VLNet::IsMultiplayer(this) ? VLNet::State(this) : nullptr; Net && Net->MusicSong == Song)
 	{
-		if (VLNet::IsHost(this))
+		NetSongSeen = Net->MusicStartedAt;
+		StartAt = float(FMath::Max(0.0, Net->GetServerWorldTimeSeconds() - Net->MusicStartedAt));
+		const float Length = Sound->GetDuration();
+		if (Length > 0.f && Length < 10000.f && StartAt >= Length - 1.f)
 		{
-			Net->MusicSong = int8(Song);
-			Net->MusicStartedAt = Net->GetServerWorldTimeSeconds();
+			StartAt = 0.f;          // (its end: the host's next one is on its way)
 		}
-		else if (VLNet::IsClient(this) && Net->MusicSong == Song)
+		if (StartAt > 1.f)
 		{
-			NetSongSeen = Net->MusicStartedAt;
-			StartAt = float(FMath::Max(0.0, Net->GetServerWorldTimeSeconds() - Net->MusicStartedAt));
-			const float Length = Sound->GetDuration();
-			if (Length > 0.f && Length < 10000.f && StartAt >= Length - 1.f)
-			{
-				StartAt = 0.f;          // (its end: the host's next one is on its way)
-			}
-			if (StartAt > 1.f)
-			{
-				FadeSeconds = FMath::Min(FadeSeconds, 1.f);
-			}
-			UE_LOG(LogSovereignRealms, Log, TEXT("music: the host's song, S_Music_%d, from %.1f s"), Song + 1, StartAt);
+			FadeSeconds = FMath::Min(FadeSeconds, 1.f);
 		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("music: the match's song, S_Music_%d, from %.1f s"), Song + 1, StartAt);
 	}
+	SongStartOffset = StartAt;
 	if (Music)
 	{
 		Music->SetSound(Sound);
@@ -1355,22 +1351,24 @@ bool AVLGameMode::SongOver() const
 
 void AVLGameMode::TickNetMusic()
 {
-	// the joining game: the host's song, once the host has said which (until then, and if the host plays none: its own)
-	const AVLGameState* Net = VLNet::State(this);
-	if (!Net || Net->MusicSong < 0 || Net->MusicSong >= NumSongs)
+	AVLGameState* Net = VLNet::State(this);
+	if (!Net)
 	{
-		if (GetWorld()->GetTimeSeconds() > 6.0 && MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && SongOver())
-		{
-			NextSong();
-		}
 		return;
 	}
-	if (MusicSetting <= 0.f || bSongLoading)
+	// the host: the match's soundtrack goes on at its own pace, its music on or off (the other player hears it)
+	if (VLNet::IsHost(this) && !bNetSongLoading && NetSongFailures < NumSongs
+		&& (Net->MusicSong < 0 || (NetSongLength > 0.f && FPlatformTime::Seconds() - NetSongStartReal >= NetSongLength)))
+	{
+		HostNextSong();
+	}
+	// both: this game's music, on, plays the match's song (until the host's word has come: nothing)
+	if (Net->MusicSong < 0 || Net->MusicSong >= NumSongs || MusicSetting <= 0.f || bSongLoading || SongFailures >= NumSongs)
 	{
 		return;
 	}
 	// (just joined, the host's clock is not known here yet: the game state's server time comes a moment after it)
-	if (GetWorld()->GetTimeSeconds() < 2.0 || Net->GetServerWorldTimeSeconds() + 1.0 < Net->MusicStartedAt)
+	if (VLNet::IsClient(this) && (GetWorld()->GetTimeSeconds() < 2.0 || Net->GetServerWorldTimeSeconds() + 1.0 < Net->MusicStartedAt))
 	{
 		return;
 	}
@@ -1380,7 +1378,55 @@ void AVLGameMode::TickNetMusic()
 		Song = Net->MusicSong - 1;          // (NextSong steps on to it)
 		NextSong();
 	}
-	// (its song over before the host's next arrives: it waits for it)
+	// (its song over before the host's next is told: it waits for it)
+}
+
+void AVLGameMode::HostNextSong()
+{
+	AVLGameState* Net = VLNet::State(this);
+	if (!Net)
+	{
+		return;
+	}
+	// the next of the eight (the first: the one picked by chance at the start); loaded for its length, then told
+	const int32 Next = ((Net->MusicSong >= 0 ? int32(Net->MusicSong) : Song) + 1 + NumSongs) % NumSongs;
+	const FString Name = FString::Printf(TEXT("S_Music_%d"), Next + 1);
+	const FSoftObjectPath Path(FString::Printf(TEXT("/Game/Voxel/Audio/%s.%s"), *Name, *Name));
+	bNetSongLoading = true;
+	TWeakObjectPtr<AVLGameMode> Weak(this);
+	TSharedPtr<FStreamableHandle> Load = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path, FStreamableDelegate::CreateLambda([Weak, Path, Next]()
+	{
+		AVLGameMode* GM = Weak.Get();
+		AVLGameState* State = GM ? VLNet::State(GM) : nullptr;
+		if (!GM || !State || !GM->bNetSongLoading)
+		{
+			return;
+		}
+		GM->bNetSongLoading = false;
+		const USoundBase* Sound = Cast<USoundBase>(Path.ResolveObject());
+		const float Length = Sound ? Sound->GetDuration() : 0.f;
+		State->MusicSong = int8(Next);
+		State->MusicStartedAt = State->GetServerWorldTimeSeconds();
+		GM->NetSongStartReal = FPlatformTime::Seconds();       // (its end by real time, as it is heard: a long frame slows the world's clock)
+		GM->NetSongLength = !Sound ? 1.f : (Length > 1.f && Length < 10000.f ? Length : 180.f);      // (none: on to the next one at once)
+		GM->NetSongFailures = Sound ? 0 : GM->NetSongFailures + 1;
+		UE_LOG(LogSovereignRealms, Log, TEXT("music: the match's song is S_Music_%d (%.0f s), from %.1f"), Next + 1, GM->NetSongLength, State->MusicStartedAt);
+	}), FStreamableManager::AsyncLoadHighPriority);
+	NetSongLoad = Load;         // (holds it while it is the match's song; the one before goes with the old handle)
+	if (!Load.IsValid())
+	{
+		bNetSongLoading = false;
+		++NetSongFailures;
+	}
+}
+
+FString AVLGameMode::DescribeSongForNet() const
+{
+	if (!SongPlaying)
+	{
+		return TEXT("song=-1 pos=0.0");
+	}
+	return FString::Printf(TEXT("song=%d pos=%.1f"), Song, SongStartOffset + float(FPlatformTime::Seconds() - SongStartedReal));
 }
 
 void AVLGameMode::NextSong(bool bNow)
@@ -1388,6 +1434,14 @@ void AVLGameMode::NextSong(bool bNow)
 	if (MusicSetting <= 0.f || bSongLoading)
 	{
 		return;
+	}
+	if (const AVLGameState* Net = VLNet::IsMultiplayer(this) ? VLNet::State(this) : nullptr)
+	{
+		if (Net->MusicSong < 0)
+		{
+			return;                 // (multiplayer: the match's song, once the host has told it: TickNetMusic)
+		}
+		Song = Net->MusicSong - 1;  // (turned on mid-song: that song, from where it is)
 	}
 	Song = (Song + 1) % NumSongs;
 	const FString Name = FString::Printf(TEXT("S_Music_%d"), Song + 1);
@@ -1641,9 +1695,9 @@ void AVLGameMode::Tick(float DeltaSeconds)
 	{
 		TickShuffle(DeltaSeconds);
 	}
-	if (VLNet::IsClient(this))
+	if (VLNet::IsMultiplayer(this))
 	{
-		TickNetMusic();                         // (multiplayer: the host's song, from where the host's is)
+		TickNetMusic();                         // (multiplayer: the match's song, from where it is)
 	}
 	else if (MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && SongOver())
 	{

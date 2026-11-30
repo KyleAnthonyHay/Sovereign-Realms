@@ -3,6 +3,7 @@
 #include "VLNet.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLCommand.h"
 #include "VLConstruction.h"
 #include "VLFog.h"
 #include "VLGameMode.h"
@@ -11,6 +12,8 @@
 #include "VLLoadingScreen.h"
 #include "VLOnline.h"
 #include "VLPlayerController.h"
+#include "VLArcherCombat.h"
+#include "VLTroopShip.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetDriver.h"
@@ -220,6 +223,16 @@ bool VLNet::SendBuilding(const UObject* WorldContext, EVLNetBuildingAsk Ask, AAc
 		PC->ServerBuilding(Ask, MakeRef(WorldContext, Building), Arg, Kind, Ground);
 	}
 	return true;
+}
+
+AActor* VLNet::FromRef(const UObject* WorldContext, const FVLNetRef& Ref)
+{
+	if (Ref.Building != 0)
+	{
+		const UVLBattle* Battle = UVLBattle::Get(WorldContext);
+		return Battle ? Battle->NetBuilding(Ref.Building) : nullptr;
+	}
+	return Ref.Actor.Get();
 }
 
 // ------------------------------------------------------------------------------------------------ the building list
@@ -763,8 +776,38 @@ namespace
 					continue;
 				}
 				const FVector F = U->GetFeet();
-				Lines.Add(FString::Printf(TEXT("unit team=%d name=%s kind=%s alive=%d health=%.0f x=%.0f y=%.0f z=%.0f"), U->Team, *U->GetDisplayName().Replace(TEXT(" "), TEXT("_")), *U->GetKind(),
-					U->IsAlive() ? 1 : 0, U->GetHealth(), F.X, F.Y, F.Z));
+				// played: a player's pawn (the host: either player's; the joining game: its own); aboard: on a troop ship;
+				// shots: arrows loosed (the host's count; the joining game's copy looses none of its own)
+				// platoon: in this game's platoons (its own player's), 0-based, -1 none; doing: what the selection panel says
+				const UVLArcherCombat* Bow = UVLArcherCombat::For(const_cast<AVLKing*>(U), false);
+				const UVLCommand* Command = UVLCommand::Get(World);
+				const FString Doing = Command && U->Team == UVLBattle::Mine() ? Command->DescribeOrders({ const_cast<AVLKing*>(U) }).Replace(TEXT(" "), TEXT("_")) : FString();
+				Lines.Add(FString::Printf(TEXT("unit team=%d name=%s kind=%s alive=%d health=%.0f x=%.0f y=%.0f z=%.0f played=%d aboard=%d shots=%d platoon=%d doing=%s"), U->Team, *U->GetDisplayName().Replace(TEXT(" "), TEXT("_")), *U->GetKind(),
+					U->IsAlive() ? 1 : 0, U->GetHealth(), F.X, F.Y, F.Z, Cast<APlayerController>(U->GetController()) ? 1 : 0, Cast<AVLTroopShip>(U->GarrisonIn.Get()) ? 1 : 0, Bow ? Bow->GetShots() : 0,
+					Command ? Command->PlatoonIndexOf(U) : -1, Doing.IsEmpty() ? TEXT("-") : *Doing));
+			}
+			if (const UVLFleet* Fleet = UVLFleet::Get(World))
+			{
+				int32 N[2] = { 0, 0 };
+				for (const TWeakObjectPtr<AVLTroopShip>& W : Fleet->GetShips())
+				{
+					if (const AVLTroopShip* Ship = W.Get())
+					{
+						TArray<AVLKing*> In;
+						Ship->GetAboard(In);
+						const FVector At = Ship->GetActorLocation();
+						const int32 T = FMath::Clamp(Ship->GetTeam(), 0, 1);
+						Lines.Add(FString::Printf(TEXT("ship team=%d n=%d x=%.0f y=%.0f yaw=%.0f landed=%d sailing=%d aboard=%d health=%.0f"), T, N[T]++, At.X, At.Y, Ship->GetActorRotation().Yaw,
+							Ship->IsLanded() ? 1 : 0, Ship->IsSailing() ? 1 : 0, In.Num(), Ship->GetHealth()));
+					}
+				}
+			}
+			if (const AVLGameMode* GM = AVLGameMode::Local(World))
+			{
+				// the song this game plays and how far into it (seconds), and the host's word of it (AVLGameState)
+				const AVLGameState* Net = VLNet::State(World);
+				Lines.Add(FString::Printf(TEXT("music %s net=%d netpos=%.1f"), *GM->DescribeSongForNet(), Net ? Net->MusicSong : -1,
+					Net && Net->MusicSong >= 0 ? Net->GetServerWorldTimeSeconds() - Net->MusicStartedAt : 0.0));
 			}
 			for (const FVLBuildingState& B : Battle->GetBuildings())
 			{

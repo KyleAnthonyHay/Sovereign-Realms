@@ -262,6 +262,9 @@ void AVLPlayerController::ServerBuilding_Implementation(EVLNetBuildingAsk Ask, c
 	case EVLNetBuildingAsk::RepairCorners:
 		Battle->PayCornerRepair(A);
 		break;
+	case EVLNetBuildingAsk::FeedPlatoon:
+		Battle->SetFeedPlatoon(A, Arg >= 0 && Arg < UVLCommand::MaxPlatoons ? Arg : INDEX_NONE);
+		break;
 	default:
 		break;
 	}
@@ -372,6 +375,19 @@ void AVLPlayerController::ServerGuard_Implementation(const TArray<AVLKing*>& Mem
 	if (UVLCommand* Command = UVLCommand::Get(this); Command && Members.Num() <= 200)
 	{
 		Command->NetSetRemoteGuard(Members, VLNet::TeamOf(this));
+	}
+}
+
+void AVLPlayerController::ServerPlatoons_Implementation(const TArray<FVLNetPlatoon>& Platoons, int8 Rally)
+{
+	int32 Count = 0;
+	for (const FVLNetPlatoon& P : Platoons)
+	{
+		Count += P.Members.Num();
+	}
+	if (UVLCommand* Command = UVLCommand::Get(this); Command && Platoons.Num() <= UVLCommand::MaxPlatoons && Count <= 400)
+	{
+		Command->NetSetRemotePlatoons(Platoons, Rally, VLNet::TeamOf(this));
 	}
 }
 

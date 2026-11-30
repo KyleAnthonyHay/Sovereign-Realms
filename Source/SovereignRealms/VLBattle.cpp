@@ -2019,8 +2019,9 @@ void UVLBattle::SetFeedPlatoon(AActor* Building, int32 Platoon)
 {
 	if (FVLBuildingState* B = FindBuilding(Building))
 	{
-		B->FeedPlatoon = Platoon;
+		B->FeedPlatoon = Platoon;       // (the joining game: its panel shows it; and the host is told, below)
 	}
+	VLNet::SendBuilding(this, EVLNetBuildingAsk::FeedPlatoon, Building, Platoon);
 }
 
 void UVLBattle::TickTraining(float Dt)
@@ -2118,6 +2119,32 @@ void UVLBattle::SpawnRecruit(FVLBuildingState& B, const FString& Kind)
 		{
 			Join = Command->RallyPlatoonFor();
 			bFlagged = Join != INDEX_NONE;
+		}
+	}
+	else if (Command && bNetHost && IsHuman(B.Team) && Kind != TEXT("Spy") && Kind != TEXT("Builder"))
+	{
+		// multiplayer: the joining player's recruit, to that player's platoon (its game has the platoons and has told
+		// them here: UVLCommand::NetRemoteJoin); that game puts it in the platoon when it comes (AVLKing::NetPlatoon)
+		FVector Centre;
+		AVLKing* Leader = nullptr;
+		bool bHadMembers = false;
+		const int32 RJ = Command->NetRemoteJoin(T, B.FeedPlatoon, T->IsSiege(), Centre, Leader, bHadMembers);
+		if (RJ != INDEX_NONE)
+		{
+			T->NetPlatoon = int8(RJ);
+			if (bHadMembers)
+			{
+				Goal = Centre;
+				bToPlatoon = true;
+			}
+			if (bHadMembers && Leader && Leader != T && Command->OrderFollow({ T }, Leader, false) > 0)
+			{
+				Play2DTo(B.Team, TEXT("S_RecruitReady"), 0.45f);
+				UE_LOG(LogSovereignRealms, Log, TEXT("trained %s at %s (team %d): joins the joining player's platoon %d, follows %s"), *T->GetDisplayName(), *B.Name, B.Team, RJ + 1,
+					*Leader->GetDisplayName());
+				return;
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("trained %s at %s (team %d): joins the joining player's platoon %d"), *T->GetDisplayName(), *B.Name, B.Team, RJ + 1);
 		}
 	}
 	if (Join != INDEX_NONE)
@@ -4661,6 +4688,18 @@ namespace
 				return;
 			}
 			const FString Verb = Args.Num() > 0 ? Args[0].ToLower() : FString();
+			// (a last word "enemy": the other side's, beside its King David: the host's tests of the joining player's Jonathan)
+			if (Args.Num() > 1 && Args.Last().Equals(TEXT("enemy"), ESearchCase::IgnoreCase))
+			{
+				for (AVLKing* U : Battle->AllUnits())
+				{
+					if (U && U->Team != Played->Team && !U->IsTroop() && !U->bAmbient)
+					{
+						Played = U;
+						break;
+					}
+				}
+			}
 			AVLTroop* J = Battle->GetJonathan(Played->Team);
 			if (Verb == TEXT("castle"))
 			{
