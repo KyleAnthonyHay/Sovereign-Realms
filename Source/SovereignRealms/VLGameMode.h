@@ -55,9 +55,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio|Shuffle")
 	bool bTroopShuffle = true;
 
-	/** Volume of a shuffle step heard from close by (the hero's walk is 0.32). */
+	/** Volume of a shuffle step heard from close by (the hero's walk is 0.16). (Halved with the hero's steps, the owner
+	 *  2026-11-30: 0.2 before.) */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio|Shuffle")
-	float ShuffleVolume = 0.2f;
+	float ShuffleVolume = 0.1f;
 
 	/** Steps a second from one troop walking alone. A group of N makes sqrt(N) times as many, up to ShuffleMaxRate. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio|Shuffle")
