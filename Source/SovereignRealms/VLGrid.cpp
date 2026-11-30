@@ -1,4 +1,5 @@
 #include "VLGrid.h"
+#include "VLWaterWall.h"
 #include "SovereignRealms.h"
 #include "VLForest.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"

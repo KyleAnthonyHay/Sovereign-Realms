@@ -1,31 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/PrimitiveComponent.h"
+
 #include "Subsystems/WorldSubsystem.h"
 #include "VLGrid.generated.h"
 
 class UBodySetup;
 class UPrimitiveComponent;
 struct FCollisionQueryParams;
-
-/**
- * (Batch 4, 2026-11-30) One piece of the wall nobody sees that keeps troops out of the water: thin posts along the
- * shore, made by the grid when it is built (UVLGrid::BuildWaterWall), as boxes of a collision body of its own (no mesh,
- * nothing drawn). It blocks pawns only: no click, trace, arrow, camera or ship is stopped by it.
- */
-UCLASS()
-class SOVEREIGNREALMS_API UVLWaterWall : public UPrimitiveComponent
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(Transient)
-	TObjectPtr<UBodySetup> Body;
-
-	virtual UBodySetup* GetBodySetup() override { return Body; }
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-};
 
 /**
  * Where units can walk: the main game's battlefield grid (USRGridSubsystem) reimplemented for the voxel world.
