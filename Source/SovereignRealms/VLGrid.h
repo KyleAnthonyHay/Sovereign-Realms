@@ -142,6 +142,48 @@ public:
 	/** Is this point under water (a unit that fell in is put back on land)? */
 	bool Submerged(const FVector& Feet) const;
 
+	/**
+	 * A dead zone (the audit of 2026-11-30, after the levels' Barrier walls went): a piece of ground that is not the
+	 * map (not IsMajor) which a unit standing on the map can get onto by stepping off an edge (a drop of more than a
+	 * step, nothing a pawn collides with in the way), and so cannot walk back from: a pit, a terrace under a rim, a
+	 * beach under a bank, a pocket behind rocks. bWayOut: it can at least be left by another drop that ends on the map
+	 * (a ledge half way down a cliff); false: a true trap.
+	 */
+	struct FDeadZone
+	{
+		int32 Region = 0;
+		int32 NumNodes = 0;
+		FVector Centre = FVector::ZeroVector;       // a node of it near its middle
+		FBox Box = FBox(ForceInit);
+		TArray<int32> EntryFrom, EntryTo, EntryCell;    // the drops into it: the node stepped off, the node landed on or beside, the cell stepped into
+		TArray<float> EntryZ;                       // and the floor each lands on
+		float MinDrop = 0.f, MaxDrop = 0.f;
+		bool bWayOut = false;
+		TArray<int32> ExitFrom, ExitTo, ExitCell;   // the drops that lead off it towards the map (bWayOut)
+	};
+	/** A drop off the map that ends on a floor with no node of the grid near it (a crevice, a sill on a cliff's face). */
+	struct FBlindDrop
+	{
+		int32 From, Cell;       // the node stepped off, the cell stepped into
+		float Z;                // the floor it lands on
+	};
+	/** Every dead zone of the level as it stands (vl.DeadZones logs them). OutBlind (if given): the drops off the map
+	 *  that end on a floor the grid has no node near. Game thread: it sweeps the world (on worker threads). */
+	void FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind = nullptr) const;
+	/** Does a unit with its feet here stand in a trap (a dead zone with no way out, as the level was when the grid was
+	 *  built)? The trap wall keeps walkers out; one thrown or jumped in is put back on the map (AVLKing::UpdateSafety). */
+	bool InTrap(const FVector& Feet) const;
+	/**
+	 * How a unit with its feet here stands as to the map: 0 on it (or on no floor of the grid at all); 1 on a ledge
+	 * (ground off the map that a drop leads off: routes take it, RouteOff); 2 on ground off the map with no way back:
+	 * a trap, but also a pocket between rocks or trunks, a rock's top, a roof. A troop that stays there is put back on
+	 * the map (AVLKing::UpdateSafety), so no ground of a level can keep one. 0 always with vl.TrapWall 0.
+	 */
+	int32 OffMap(const FVector& Feet) const;
+	/** Logs the cells of an area (floors, regions, the trap wall's posts) and how the search for dead zones goes over
+	 *  each edge of its nodes: vl.DeadZones at X Y [R] (with vl.TrapWall 0 before the map opens: as the level is). */
+	void DebugDeadZones(const FBox2D& Area) const;
+
 	/** Draws the nodes round a point for a while (green open, yellow beside a wall): vl.Grid. */
 	void DebugDraw(const FVector& Around, float Radius, float Seconds) const;
 	float GetCellSize() const { return Cell; }
@@ -232,6 +274,32 @@ private:
 	 */
 	void BuildWaterWall();
 	TWeakObjectPtr<AActor> WaterWall;
+	/** Posts (Span: bottom and top, where Has) as boxes of UVLWaterWall pieces of the wall's actor, made if there is none. */
+	void AddWallPieces(const TArray<FVector2f>& Span, const TArray<uint8>& Has, int32& Boxes, int32& Pieces);
+	/**
+	 * (2026-11-30, the dead zone audit) What the levels' Barrier walls also did, and nothing more: a post, as the water
+	 * wall's, in every cell a unit of the map steps into to drop onto ground with no way out (FindDeadZones: a trap, or
+	 * a floor with no node near it), from that floor to over the rim stepped off, so nobody walks, is pushed or jumps
+	 * into a trap. Nothing is put round a ledge
+	 * (a dead zone with a drop that leads on to the map): its drops are kept (WaysOut) and a walker standing on it is
+	 * routed over one (RouteOff). Forests, slopes the grid joins and drops onto the map's own ground stay open.
+	 * Built once with the grid, after the water wall; vl.TrapWall 0 (before the map opens): neither.
+	 */
+	void BuildTrapWall();
+	TBitArray<> TrapNode;      // per node (of Build's): it lies in a trap
+	TBitArray<> LedgeNode;     // per node (of Build's): it lies on a ledge (a dead zone with a way out)
+	TArray<uint8> TrapPost;    // per cell: a post of the trap wall stands in it
+	mutable FBox2D DebugDrops = FBox2D(ForceInit);
+	struct FWayOut
+	{
+		int32 From, To;        // nodes: the edge of a ledge, and where the drop from it lands
+		int32 Cell;            // the cell stepped into
+	};
+	TArray<FWayOut> WaysOut;
+	/** The route of a walker standing on a ledge (Node, not of the map) to Goal: to the nearest drop that leads off its
+	 *  ground, over it, and on from where it lands. False: no drop leads off that ground. */
+	bool RouteOff(const FVector& Start, int32 Node, const FVector& Goal, TArray<FVector>& OutPath, FVector& OutEnd);
+	int32 RouteOffDepth = 0;
 	uint32 Revision = 0;
 
 	TArray<float> Cost;

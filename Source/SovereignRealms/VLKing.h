@@ -1094,6 +1094,7 @@ private:
 	bool bHasSafe = false;
 	float SafeTimer = 0.f;
 	float WetTime = 0.f;
+	float TrapTime = 0.f;       // how long it has stood on ground off the map (UVLGrid::OffMap): UpdateSafety
 	void UpdateSafety(float DeltaSeconds);
 	void UpdateMovementSleep();
 	bool bMoveAsleep = false;

@@ -928,6 +928,21 @@ void AVLKing::UpdateSafety(float DeltaSeconds)
 		GetCharacterMovement()->StopMovementImmediately();
 		UE_LOG(LogSovereignRealms, Log, TEXT("%s fell in the water: back on land"), *DisplayName);
 	}
+	// (2026-11-30, the dead zone audit) standing on ground that is not the map's (UVLGrid::OffMap): back as well. The
+	// trap wall keeps walkers out of the traps and routes lead off the ledges, so this is for whoever was thrown,
+	// pushed or jumped there, or stands in a pocket the grid joins to nothing. A troop: after 3 s where there is no
+	// way back, 20 s on a ledge it has not been ordered off. The player's own unit: only out of a trap, after 6 s (it
+	// may jump out, and it may stand on a rock)
+	const int32 Off = !IsGarrisoned() && GetCharacterMovement()->IsMovingOnGround() ? Grid->OffMap(Feet) : 0;
+	const bool bOwn = IsPlayerControlled();
+	TrapTime = (bOwn ? Off != 0 && Grid->InTrap(Feet) : Off != 0) ? TrapTime + DeltaSeconds : 0.f;
+	if (TrapTime > (bOwn ? 6.f : (Off == 1 ? 20.f : 3.f)) && bHasSafe)
+	{
+		TrapTime = 0.f;
+		SetActorLocation(LastSafe + FVector(0.f, 0.f, 20.f), false, nullptr, ETeleportType::TeleportPhysics);
+		GetCharacterMovement()->StopMovementImmediately();
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s stood where there is no way back: on the map again"), *DisplayName);
+	}
 }
 
 void AVLKing::SetOrbit(float Yaw, float Pitch, float Distance)
