@@ -24,8 +24,8 @@ Both games must be the same build, or the host refuses the other one (the messag
    ```
 
 3. On each machine start the game and open **MULTIPLAYER** on the title screen. The small line at the bottom of that
-   panel reads `This game: version 1.0.0.0-mp2` (mp2 since 2026-11-29: any unit for the joiner, ships, music). It
-   must be the same text on both.
+   panel reads `This game: version 1.0.0.0-mp3` (mp3 since 2026-11-29: any unit for the joiner, its platoons and
+   recruits, its orders on its screen, ships, music). It must be the same text on both.
 
 Use the **Development** build on both machines for the first test (it writes a log and has the `~` console). Shipping
 with Shipping should work the same; Shipping on one and Development on the other is untested.
@@ -73,6 +73,13 @@ Play a few minutes on both machines, in this order (each line is something that 
 | Both: look at the top bar | each player sees their own gold, food and housing; the clock runs the same on both |
 | Mac (red): select troops, right-click the ground | they walk there; the PC sees them walk too (once in its sight) |
 | Mac: Tab into the hero view, WASD, Shift, Space, left click | King David moves at once under your hands, no rubber-banding; the PC sees him move and swing |
+| Mac: select a troop and press Enter (or double-click it) | you play that troop in the hero view, as in single player; its platoon falls in behind it; Tab / the King's portrait goes back to King David |
+| Mac: castle to level 3, buy Jonathan, play him (J), right button to draw, let go to loose | he draws and looses where your crosshair is; the PC sees the arrow fly and land |
+| Mac: command mode (hold the command key in the hero view) | King David's guard (platoon 1) takes the orders; Follow me brings them behind him |
+| Mac: flag a platoon for recruits (the platoon panel's flag), train at a barracks | the new troops join that platoon on the Mac and march to it; a building's Joins row works too |
+| Mac: give a patrol (P), a guard (V), Shift-queued attacks, a Builder a queue | the route lines, numbered plates, guard shields, the panel's line ("Patrolling", "Guarding ...") and the Builder's row show on the Mac as they do on the host |
+| Both: right-click your troop ship with troops selected, then select the ship and right-click the water, then a shore | they board, it sails, docks and (Unload) lands them; the other screen shows the ship sail with them aboard |
+| Both: listen | the same song at the same moment on both (even if the host has its music off) |
 | Both: build a Barracks (B), train swordsmen and archers | the site rises on both screens as the Builder works; gold is taken from the right player |
 | Both: upgrade the castle (U) | the level and the stores change for that player only |
 | Send an army at the other player | both screens show the same fight: the same troops fall, health bars agree, arrows fly on both |
@@ -110,20 +117,38 @@ games hold at every step. It prints PASS or FAIL per step. Results: all eight pa
 hero, end, leave) on the PC (2026-11-26) and on the Mac (2026-11-28). On the Mac the app is sandboxed: the two logs
 (`mp_host.log`, `mp_client.log`) are in `~/Library/Containers/com.YourCompany.SovereignRealms/Data/Library/Logs/SovereignRealms/`.
 
+`python3 Tools/mac/mp_test.py --editor` runs the same two games from the editor's binaries (`UnrealEditor <project>
+-game`, after `sh Tools/mac/editor.sh build`: no package; logs and dumps in the project's `Saved/`). The Mac's script
+has six more checks (2026-11-29), all for the joining player:
+
+| Check | What it does |
+| --- | --- |
+| recruits | flags its platoon 1 for recruits; two swordsmen trained at its barracks join that platoon in its game and fall in behind King David in the host's |
+| orders | a patrol and a guard given to them read "Patrolling" and "Guarding King David" on its own panel (the host's word: `AVLKing::NetOrders`) |
+| control | it takes control of a swordsman (`vl.Control`), walks it by hand: played in both games, the King let go, no gap between them |
+| jonathan | its Jonathan (brought in on the host) is played the same way, walks, draws and looses an arrow from its hands |
+| ship | six troops board its troop ship, it sails 70 m out and back, docks and lands them: the ship and those aboard agree in both games throughout |
+| music | both games play the same song within a second and a half of each other |
+
+Result (2026-11-29, Mac, `--editor`, commit RESULT_COMMIT): RESULT_LINE
+
 To drive a match by hand from scripts or the console: `vl.Host realmv3`, `vl.Join 192.168.1.20`, `vl.Leave`; or start
 the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 
 ## Known limits of stage one
 
 - **Internet play is by code** (HOST ONLINE / JOIN with the code: `ONLINE.md`). No invites, no list of matches.
-- **The joining player's platoons** are its own game's: platoon 1 (the King and the starting army) is the king's guard
-  of command mode, Follow me works, and the platoon of the unit it plays keeps with it. "Recruits join this platoon"
-  is the host's only for now.
-- **The joining player's screen shows less about its own orders**: no route lines or numbered order plates, no guard
-  shields, a Builder's row always reads Idle, a watch tower's panel does not list who is on it. The orders themselves
-  work.
+- **The joining player plays as the host does** (since 2026-11-29): any of its units (Enter, a double click,
+  Jonathan with J), its platoons with their leaders, Follow me, the king's guard of command mode, recruits joining a
+  platoon (the flag, a building's Joins row), and its own orders shown on its screen. What is left: two separate
+  orders to members of one of its platoons do not share a pace on the host (one order to the platoon does), and its
+  screen draws at most 16 points of a route, 8 queued attacks and 8 queued Builder orders of a unit (more are carried
+  out, not drawn).
+- **Troop ships** work for both players (board, sail, a course, patrol, dock, unload). On the joining player's screen
+  the troops on the gangplank step in the host's 10-a-second updates rather than walking smoothly.
 - No pause. No saving or loading. A player who drops out cannot come back into the same match.
-- **The music** follows the host's: if the host has the music off, the joining game plays its own.
+- **The music** is the match's, kept by the host whether or not the host's own music is on: each player hears it
+  with their own music setting. Turning it on mid-song picks the song up where it is.
 - The joining player's troops step aside for its hero a moment later than in single player (the host moves them).
 - Training dummies of a barracks built during the match cannot be attacked by the joining player.
 - **Fog of war is per player but not enforced**: both games are sent every unit, and each hides what its player cannot
@@ -138,5 +163,5 @@ the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 3. **Internet play through Epic Online Services**: built (2026-11-28), see `ONLINE.md`. The product is set up in
    Epic's developer portal (SelahStudios > Sovereign Realms); each machine that builds the game needs the keys file
    `Source/SovereignRealms/VLOnlineKeys.h` (not in git).
-4. The limits above, in the order they annoy most. (Done 2026-11-29: the joiner plays any unit, its platoons and
-   king's guard, troop ships for both sides, the music shared.)
+4. The limits above, in the order they annoy most. (Done 2026-11-29: the joiner plays any unit, its platoons, king's
+   guard and recruits, its orders shown on its screen, troop ships for both sides, the music shared.)

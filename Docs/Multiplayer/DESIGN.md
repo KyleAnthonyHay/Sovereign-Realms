@@ -35,10 +35,13 @@ is this?" or "am I the copy?".
 | Alerts, 2D sounds, the battle's 3D sounds, "+14" payout numbers | Client RPCs to the player they concern | `UVLBattle::PushAlertTo`, `Play2DTo`, `PlayAt`; `ClientAlert`, `ClientSound`, `ClientPopup` |
 | Rocks cleared by Builders | a reliable Client RPC naming the level's rock | `ClientRockCleared` |
 | Troop ships | the ship actor replicates (always relevant, 20 Hz): its pose (eased toward in the joining game, carried on by its velocity), its state (landed, docking, under sail, patrol, a berth in reach, the gangplank's foot, its course) and its seats (who is aboard or coming); the units aboard ride its hull by the engine's attachment replication | `AVLTroopShip::NetPush`, `NetTickCopy`, `OnRep_NetState`, `OnRep_NetSeats` |
-| The music | the song the host plays and the server time it began; the joining game plays that song from where the host's is now | `AVLGameState::MusicSong`, `MusicStartedAt`; `AVLGameMode::StartSong`, `TickNetMusic` |
+| What the joining player's units are doing, for that player's screen | one replicated struct per unit, filled by the host for the joining player's units only (none for its own): its route (a patrol's or an attack-move's points), what it guards, whom it follows, its order chain, the corners and legs of its way, a Builder's job and queue. The joining game's `UVLCommand` answers the HUD's questions from it (`GetRoute`, `GetChains`, `GuardWardOf`, `GetGuardedUnits`, `GetGuards`, `IsRoaming`, `FollowedBy`, `GetFollowers`, `HasChain`, `GetGarrison`), and `AVLKing::GetPathway` and a Builder's `UVLBuilderWork` (`NetMirror`) likewise: so the HUD itself is unchanged | `AVLKing::NetOrders` (`FVLNetUnitOrders`), `UVLCommand::NetFillOrders`, `AVLKing::PreReplication` |
+| A recruit joining the joining player's platoon | one byte (`NetPlatoon`, the platoon's number in that player's game), set by the host when it trains the recruit | `UVLBattle::SpawnRecruit`, `UVLCommand::NetRemoteJoin`, `NetTickGuard` |
+| The music | the match's soundtrack, kept by the host: the song (`MusicSong`) and the server's world time it began (`MusicStartedAt`). The host steps to the next song when one has played out (by real time, its length known from the asset), **whether or not its own music is on**; each game with its music on plays that song from where it is now (the joining game seeks to it on arrival; either game turning its music on mid-song does the same). Every new song starts both games afresh, so a drift of the world's clock (long frames) never builds up | `AVLGameState::MusicSong`, `MusicStartedAt`; `AVLGameMode::TickNetMusic`, `HostNextSong`, `StartSong` |
 
-Not replicated, on purpose: the farms' hands (scenery; each game has its own), the selection, the cameras, platoons
-(see *Limits*), the fog of war (each game works out its own player's from the units it has).
+Not replicated, on purpose: the farms' hands (scenery; each game has its own), the selection, the cameras, the
+platoons themselves (each player's game keeps its own; the joining game tells the host its platoons, see *The hero*),
+the fog of war (each game works out its own player's from the units it has).
 
 ### Why these tools
 
@@ -103,7 +106,22 @@ orders it from command mode or the overview).
 **The joining player's platoons** are its own game's (`UVLCommand` there). Its platoon 1 is formed there at the start
 (King David and the starting army, `UVLBattle::NetFormKingsGuard`), so command mode's king's guard and Follow me work.
 The platoon of the unit it plays, when that unit leads it, is told to the host (`ServerGuard`), and the host keeps it
-with its played leader as it keeps its own (`UVLCommand::TickPlatoonLeads`).
+with its played leader as it keeps its own (`UVLCommand::TickPlatoonLeads`). Taking control of a unit makes it its
+platoon's leader there, and its idle members fall in behind it (Follow orders, sent to the host).
+
+**Its recruits join its platoons.** Twice a second the joining game compares its platoons (members, leader, stance)
+and the platoon flagged for recruits with what it last told the host, and sends them when they differ
+(`ServerPlatoons`, from `UVLCommand::NetTickGuard`); a building's Joins row goes as a building ask (`FeedPlatoon`).
+The host keeps that copy (`UVLCommand::NetRemoteJoin`), and when it trains a recruit of that player's it does what it
+does for its own: the building's Joins platoon, else the flagged one unless it is full (24); the recruit takes the
+platoon's stance and falls in behind its leader (else walks to where the platoon stands), and its `NetPlatoon` byte
+tells the joining game, which puts it in that platoon when it comes. A group order to a platoon marches together on
+the host as any group order does (one march id, the slowest's pace).
+
+**What its units are doing** shows on its screen as on the host's: route lines and numbered plates, guard shields,
+the selection panel's line ("Patrolling", "Guarding King David", "Following ..."), a Builder's row (its job, its
+percentage, its queue), a watch tower's panel listing who is on it (from each unit's `NetGarrison`). See the table
+above (`AVLKing::NetOrders`).
 
 ## The joining game's world
 
@@ -134,9 +152,12 @@ joining game shows on its title screen. The version is `<ProjectVersion>-mp<VLNe
 - **A player leaving ends the match**: if the joiner leaves or drops, the host wins; if the host leaves, the joiner
   returns to the title with the reason.
 - **No pause** (the menu opens over the running match), **no saves**, no restart from inside a match.
-- **Troop ships**: each side has the ships the map gives it, as in single player. The host runs them; what the
-  joining player asks of its own (board, unload, sail, patrol, dock) goes to the host (`ServerShip`). The joining
-  player's own played unit aboard is held on its place of the deck in its own game (its predicted movement is off).
+- **Troop ships**: each side has the ships the map gives it, as in single player (they are spawned on the host by
+  `UVLFleet::SpawnShips` and replicate to the joining game, which adds each to its fleet as it comes). The host runs
+  them; what the joining player asks of its own (board, unload, sail, patrol, dock; the clicks, the panel's buttons and
+  the minimap all come through `AVLTroopShip`'s order functions) goes to the host (`ServerShip`), which checks the
+  ship and the units are that player's. The joining player's own played unit aboard is held on its place of the deck
+  in its own game (its predicted movement is off).
 - **Jonathan**: each player may buy theirs at castle level 3.
 - Both sides' troops carry plain names (no "Enemy" prefix); each player's own units are the ones outlined through
   walls on their own screen.
@@ -147,18 +168,24 @@ joining game shows on its title screen. The version is `<ProjectVersion>-mp<VLNe
 
 See *Known limits of stage one* in `TESTING.md`. In code terms the larger ones are:
 
-- **Platoons live in `UVLCommand` once per game**: the joining game's are its own (see *The hero*); only the platoon
-  that keeps with the played leader is told to the host. "Recruits join this platoon" is still the host's only.
-- **Order display for the joining player** (routes, chains, guard posts, a Builder's task) lives in host-only
-  structures; a compact replicated summary per unit would bring it back.
+- **Platoons live in `UVLCommand` once per game**: the joining game's are its own, and the host holds a copy of them
+  only to place recruits (see *The hero*). Two separate orders to members of one of the joining player's platoons do
+  not share a pace on the host (each march keeps its own); one order to the platoon does.
+- **The order summary is capped** (16 route points, 8 chain items, 8 queued Builder tasks, 24 corners of a way): more
+  are carried out but not drawn on the joining player's screen.
 - **Troop ships in the joining game**: the units on its gangplank move in the host's 10 Hz steps (the walk is not
   simulated there).
 - **Relevancy by fog**, then **EOS** for internet play (`TESTING.md`, *Next steps*).
 
 ## Testing hooks
 
-- `Tools\windows\mp_test.ps1`: host + joining game on one PC, driven through their inboxes, compared step by step.
+- `Tools\windows\mp_test.ps1`, `Tools/mac/mp_test.py [--editor]`: host + joining game on one machine, driven through
+  their inboxes, compared step by step (`TESTING.md`, section 6).
 - `-VLInbox=<file>`: a game's own command inbox, so two games can run from one folder.
 - `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net` (one line of state), `vl.NetDump <name>` (this game's
-  units, buildings and kingdoms to `Saved/<name>.txt`), `-VLHost=`, `-VLJoin=`, `-VLFakeVersion=` (pretend to be
-  another build, to see the refusal).
+  units, buildings, kingdoms, ships and music to `Saved/<name>.txt`; a unit's line says whether a player plays it,
+  whether it is aboard a ship, its arrows, its platoon in this game and what this game's panel says it is doing),
+  `-VLHost=`, `-VLJoin=`, `-VLFakeVersion=` (pretend to be another build, to see the refusal).
+- For the scripted test: `vl.Jonathan spawn|castle|buy enemy` (the other side's, on the host), `vl.FinishSite <name>
+  [enemy]`, `vl.Platoon recruits N`, `vl.Ship` (this game's own ship), `vl.Bow draw|aim` (in the joining game they
+  go to the host as the mouse's buttons would).
