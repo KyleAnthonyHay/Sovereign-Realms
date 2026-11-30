@@ -1044,6 +1044,24 @@ void AVLHUD::CaptureMinimap(const FBox2D& World)
 	{
 		MinimapCapture->HiddenActors.Add(*It);
 	}
+	if (UVLFog::FogWanted(this))
+	{
+		// the fog of war: the other side's buildings are not in the picture (the minimap marks them once seen); a
+		// building is known by its "Team:<n>" tag, as the battle registers it (also before the host's list has come)
+		const FString MineTag = FString::Printf(TEXT("Team:%d"), UVLBattle::Mine());
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			for (const FName& Tag : It->Tags)
+			{
+				const FString T = Tag.ToString();
+				if (T.StartsWith(TEXT("Team:")) && T != MineTag && T != TEXT("Team:Neutral") && !It->IsA<AVLKing>())
+				{
+					MinimapCapture->HiddenActors.Add(*It);
+					break;
+				}
+			}
+		}
+	}
 	MinimapCaptureAt = Now;
 	MinimapShots = 0;
 	bMinimapCaptured = true;
@@ -1158,27 +1176,34 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		}
 	}
 
-	for (const FVLBuildingState& B : Battle->GetBuildings())
+	auto BuildingDot = [&](const FVector2D& At, EVLBuilding Kind, int32 Team)
 	{
-		if (!B.IsAlive())
-		{
-			continue;
-		}
-		const FVector2D At(B.Actor->GetActorLocation());
-		if (B.Team == UVLBattle::Foe() && Fog && !Fog->WasSeen(B.Actor.Get()))
-		{
-			continue;           // (the fog of war: not seen yet)
-		}
-		if (B.Team == UVLBattle::Neutral)
+		if (Team == UVLBattle::Neutral)
 		{
 			// a contested mine nobody holds: a gold mark, as the main game's free gold veins
 			Dot(At, FMath::Max(3.f, U(5.f)), GoldBright, true);
-			continue;
+			return;
 		}
-		const FLinearColor Color = B.Team == UVLBattle::Mine() ? TeamBlue : TeamRed;
-		const bool bCastle = B.Kind == EVLBuilding::Castle;
+		const FLinearColor Color = Team == UVLBattle::Mine() ? TeamBlue : TeamRed;
+		const bool bCastle = Kind == EVLBuilding::Castle;
 		Dot(At, FMath::Max(4.f, U(bCastle ? 13.f : 8.f)), Color, true);
 		if (bCastle) { Dot(At, FMath::Max(2.f, U(5.f)), GoldBright, false); }
+	};
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		if (!B.IsAlive() || (Fog && B.Team != UVLBattle::Mine()))
+		{
+			continue;           // (the fog of war on: the others as the player knows them, below)
+		}
+		BuildingDot(FVector2D(B.Actor->GetActorLocation()), B.Kind, B.Team);
+	}
+	if (Fog)
+	{
+		// the fog of war (UVLFog::GetKnownBuildings): those in sight as they are, the others as they were last seen
+		// (one fallen since still marked until its ground is seen again), none never seen but the free mines
+		TArray<UVLFog::FKnownBuilding> Known;
+		Fog->GetKnownBuildings(Known);
+		for (const UVLFog::FKnownBuilding& K : Known) { BuildingDot(K.At, K.Kind, K.Team); }
 	}
 	const float UnitSize = FMath::Max(2.f, U(3.5f));
 	// (B: the frame's one list of the living and the selection as a set; the dots' squares in one batch)

@@ -1599,15 +1599,29 @@ there), on Flatlands and the title screen. The enemy commander keeps its own per
   Realm v2's at the foot of a rise 26.8-40.8 m; at 1.8 those grow by about a third. The
   other buildings: the unit's rule from their middle, pushed out to their walls. The selected tower shows it as a
   dashed blue outline beside its orange reach, and **the selected troops' dashed sight ring is their fog outline**.
-- **What the fog hides**: enemy units (and ships) not on a visible cell are hidden in the world, and have no bar,
-  diamond or minimap dot, and cannot be picked or hovered; the enemy's Spy shows only within 45 % (its Notice) of an
-  eye's reach. Enemy buildings raised in the match are hidden until first seen (the map's own stand), drawn on the
-  minimap only once seen, and their training, site and health bars show only while in sight.
+- **Ships see twice as far** as a swordsman (`vl.Fog.ShipScale` 2, 2026-11-30): 69 m over open water.
+- **What the fog hides** (2026-11-30, the owner: the enemy is hidden **by not being drawn**, not by thick fog): enemy
+  units (and ships, and the farms' hands) not on a visible cell are hidden in the world, and have no bar, diamond or
+  minimap dot, and cannot be picked or hovered; the enemy's Spy shows only within 45 % (its Notice) of an eye's reach.
+  **Buildings not the player's are drawn only while in sight.** One never seen is not drawn at all, nor marked on the
+  minimap, nor picked (the map's own too; a free neutral mine excepted). **One seen before is remembered**: out of
+  sight, a copy of it as it was last seen (its meshes, a site's rising walls, its props) stands in its place and the
+  real one is hidden, so nothing that happens there shows (a new building, an upgrade, a site rising, its fall, the
+  units) until the place is in sight again; then the copy goes, and a building that fell meanwhile is gone then. A
+  remembered building can still be clicked (an order at it). The minimap marks the same (`UVLFog::GetKnownBuildings`)
+  and its picture of the map leaves the other side's buildings out. Their training, site and health bars show only
+  while in sight. Each game of a multiplayer match does this for its own player (the hidden flag and the copies are
+  local, never replicated). `vl.Fog.Remember 0`: no copies, the real ones stand once seen (as before).
+- **The fog's ceiling** (2026-11-30, "the fog should cover only the ground below a certain elevation, not the mountain
+  peaks"): the highest walkable ground of the map (the 99.7th percentile of the path grid's main lands, or a building's
+  ground if higher) plus 10 m (`vl.Fog.CeilingMargin`), or `vl.Fog.Ceiling` (cm, world Z) for a map of its own. The
+  layer's top never goes over it, and ground over it is never fogged nor greyed, in the world or on the minimap (Realm
+  v3: 26.5 m).
 - **The look**: a post-process layer (`/Game/Voxel/Fog/M_FogOfWar`, made by `Tools/ue/build_fog_material.py`, on a
-  post-process volume of the fog's own, Scene Color After DOF) whose top is 23 m over the terrain smoothed
-  (`vl.Fog.Layer`; a watch tower is 20.6 m, the castle 12 m; it was 17.5 m, then 30 m on 2026-11-29: too high): the
-  view ray is marched through it in 10 jittered steps, its density from the fog texture, feathered in over its top 3 m
-  (`vl.Fog.TopFeather` 300; 800 before 2026-11-29), the top rising and falling 3.5 m in drifting wisps that also vary
+  post-process volume of the fog's own, Scene Color After DOF) whose top is 17.5 m over the terrain smoothed
+  (`vl.Fog.Layer`; back to 17.5 m on 2026-11-30, the look the owner wanted back; 30 m then 23 m on 2026-11-29): the
+  view ray is marched through it in 10 jittered steps, its density from the fog texture, feathered in over its top 8 m
+  (`vl.Fog.TopFeather` 800 again; 300 on 2026-11-29), the top rising and falling 3.5 m in drifting wisps that also vary
   its thickness. The steps are **composited front to back** (2026-11-29): opaque fog has the colour of its own top
   whatever stands in it. Before, the colour was an average over the whole marched stretch, lit by how high in the
   layer each step was, and over a tall roof only the layer's upper, lighter part was marched: **the enemy's castle and
@@ -1617,12 +1631,11 @@ there), on Flatlands and the title screen. The enemy commander keeps its own per
   density falls from all of it at a look 6 degrees below the horizontal or lower (`vl.Fog.GrazeDeg`; the hero
   camera: a dense bank of mist) to 12 % of it from 33 degrees down (`vl.Fog.SteepDeg`, `vl.Fog.Steep` 0.12; the
   overview: through the explored fog the ground, roads, buildings and the forest's canopy show as dim grey shapes). Unexplored:
-  density 0.3 / cm (`vl.Fog.Density`; 0.0016, then 0.04: roofs within the soft top still showed from the overview),
-  **opaque from every view, the overview's steep look included**: the castle and a watch tower's body are always under
-  it, a tower's spire tip only in the wisps' deepest troughs. A deeper blue-grey, the ground under it greyed and darkened to 60 %
+  density 0.0016 / cm (`vl.Fog.Density`, the light mist again since 2026-11-30; 0.04 and 0.3 on 2026-11-29 made it
+  opaque to hide the enemy's buildings, which are now simply not drawn). A deeper blue-grey, the ground under it greyed and darkened to 60 %
   (`vl.Fog.UnexploredDim`); explored: 0.00035 / cm (`vl.Fog.ExploredDensity`), a lighter grey, the ground greyed
   (`vl.Fog.Desaturate` 0.45); brightness `vl.Fog.Bright` 0.72. Tall trees on the ridges and the mountains' peaks
-  stand out of it (no longer the towers' roofs or the castles' flags: the layer is over them). The edge of what is seen is a soft bank some 12 m deep (two
+  stand out of it, and the towers' roofs again (the enemy's are not drawn in it at all). The edge of what is seen is a soft bank some 12 m deep (two
   box blurs of 7 cells, `vl.Fog.Feather` 3), eased over 0.35 s. Before / after the change, at the same views:
   `Saved/Screenshots/VL/fog_<map>_<view>_before.png` / `_after.png` (`Tools/fog_test.py views <suffix>`).
 - **The minimap** lays the same texture on the map: unexplored dark, explored dimmed.
@@ -1633,7 +1646,7 @@ there), on Flatlands and the title screen. The enemy commander keeps its own per
   the played unit's radius min / mean / max), `vl.Fog.Eyes`; cvars `vl.Fog.EyeHeight` (2000 cm), `.Angle` (30),
   `.MaxRadius`, `.KindScale`, `.TowerView`, `.Layer`, `.Density`, `.ExploredDensity`, `.Steep`, `.GrazeDeg`,
   `.SteepDeg`, `.TopFeather`, `.Feather`, `.UnexploredDim`, `.Wisps`, `.Bright`, `.Desaturate`, `.Interval`, `.Fade`,
-  `.Cell`, `.Log 1|2`. Checks: `python Tools/fog_test.py [realmv3] [realmv2]
+  `.Cell`, `.Ceiling`, `.CeilingMargin`, `.ShipScale`, `.Remember`, `.Log 1|2`. Checks: `python Tools/fog_test.py [realmv3] [realmv2]
   [perf]` (screenshots `Saved/Screenshots/VL/fog_*.png`).
 - Saved games: the explored cells are `UVLFog::GetExplored` / `SetExplored` (one byte a cell); not saved yet.
 

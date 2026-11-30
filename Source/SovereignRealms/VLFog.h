@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "VLBattle.h"
 #include "VLFog.generated.h"
 
 class AVLKing;
@@ -32,21 +33,31 @@ class APostProcessVolume;
  * and less against a slope. A tower's own archers are part of it (not eyes of their own); archers the player sends up
  * to the lookout are eyes from the lookout's floor.
  *
- * HIDDEN: enemy units (and ships) not on a visible cell are hidden in the world (SetActorHiddenInGame; only those the
- * fog hid are shown again), and left out of the HUD's frame list (bars, diamonds, the minimap), of picking and hover.
- * The enemy's Spy shows only within 45 % (its Notice) of a player eye's reach. Enemy buildings raised in the match are
- * hidden until first seen; the map's own stand, under the fog (opaque: vl.Fog.Density). The minimap draws enemy buildings
- * only once seen.
+ * Ships see vl.Fog.ShipScale (2) times a swordsman's view (2026-11-30).
+ *
+ * HIDDEN (2026-11-30: the enemy is hidden by not being drawn, not by thick fog): enemy units (and ships, and the
+ * farms' hands) not on a visible cell are hidden in the world (SetActorHiddenInGame; only those the fog hid are shown
+ * again), and left out of the HUD's frame list (bars, diamonds, the minimap), of picking and hover. The enemy's Spy
+ * shows only within 45 % (its Notice) of a player eye's reach.
+ * BUILDINGS not the player's are drawn only while in sight. Out of sight, a building seen before is REMEMBERED: a
+ * copy of how it looked when it was last seen (its meshes, its rising walls, its props: UVLConstruction::GetDressing)
+ * stands in its place and the real one is hidden, so nothing that happens there (a new level, a site rising, a new
+ * building, its fall) shows until the place is in sight again; then the copy goes (and with it a building that fell
+ * meanwhile). A building never seen is not drawn at all (the map's own too), except a neutral one (a free mine).
+ * The minimap draws the same (GetKnownBuildings). Each game of a multiplayer match does this for its own player
+ * (UVLBattle::Mine(); the hidden flag and the copies are local, never replicated).
+ *
+ * ELEVATION: the fog covers only the ground below its ceiling (vl.Fog.Ceiling, cm; 0: the highest walkable ground of
+ * the path grid's main lands, 99.7th percentile, plus vl.Fog.CeilingMargin 10 m): the layer's top never goes over it,
+ * and ground above it is never fogged nor greyed (the mountains' peaks, where no troop walks, keep their look).
  *
  * RENDERING: a post-process material (/Game/Voxel/Fog/M_FogOfWar, made by Tools/ue/build_fog_material.py) on an
  * unbound post-process volume of the fog's own. It marches the view ray through a layer whose top is Layer
- * (vl.Fog.Layer, 23 m: just over a watch tower's 20.6 m tip) over the terrain smoothed (a height texture), its
- * density from the fog texture (R visible, G explored), with drifting wisps on its top (+-3.5 m) and the density
- * ramping in over its top 3 m (vl.Fog.TopFeather), its steps composited front to back (opaque fog has the colour of
- * its top whatever stands in it: no lighter ghost of a roof). Unexplored, it is dense enough (vl.Fog.Density 0.3 / cm) that a
- * roof a metre or two under its top is hidden even from the overview's steep look: the castle (12 m) always, a watch
- * tower's body always and its spire tip except in the wisps' deepest troughs; only the mountains' peaks stand out of
- * it. The fog texture's alpha is the minimap's veil.
+ * (vl.Fog.Layer, 17.5 m, the look before 2026-11-29 back) over the terrain smoothed (a height texture, capped at the
+ * ceiling), its density from the fog texture (R visible, G explored), with drifting wisps on its top (+-3.5 m) and
+ * the density ramping in over its top 8 m (vl.Fog.TopFeather), its steps composited front to back. Unexplored it is a
+ * light mist (vl.Fog.Density 0.0016 / cm): the ground shows dimly through it, the enemy is not drawn there anyway.
+ * The fog texture's alpha is the minimap's veil.
  *
  * Off on the Test World (vl.Fog.TestWorld 1 for it there), on sandboxes and the title screen. The enemy commander
  * keeps its own perception (VLEnemyAI: sightings within 26 m), untouched.
@@ -85,6 +96,20 @@ public:
 	int32 StateAt(const FVector2D& World) const;
 	/** Has the player seen this enemy building (the minimap draws it only then)? True while the fog is off. */
 	bool WasSeen(const AActor* Building) const;
+
+	/** A building not the player's as the player knows it (the minimap): in sight, as it is; out of sight, as it was
+	 *  last seen (one fallen since still there until its ground is seen again); never seen, only a neutral one. */
+	struct FKnownBuilding
+	{
+		FVector2D At = FVector2D::ZeroVector;
+		EVLBuilding Kind = EVLBuilding::None;
+		int32 Team = 0;
+		int32 Level = 1;
+		bool bRemembered = false;       // out of sight: as last seen
+	};
+	void GetKnownBuildings(TArray<FKnownBuilding>& Out) const;
+	/** The fog's ceiling (cm, world Z): no fog over ground above it. */
+	float GetCeiling() const { return Ceiling; }
 	/** What an eye (a unit, a building, a ship) sees: the outline on the ground (world points, Z on the ground + 15 cm).
 	 *  False: it is no eye of the player's, or the fog is off. */
 	bool Outline(const AActor* Eye, TArray<FVector>& Out);
@@ -125,6 +150,28 @@ private:
 		bool bDirty = false;    // its rays to be worked out again
 	};
 	static constexpr int32 NumDirs = 48;
+
+	/** A building not the player's, out of sight, as it was last seen: its copy (Ghost: its meshes then, no collision,
+	 *  local to this game) and the ground that brings it back in sight (Probe). */
+	struct FRecall
+	{
+		TWeakObjectPtr<AActor> Actor;
+		TWeakObjectPtr<AActor> Ghost;
+		TArray<TWeakObjectPtr<AActor>> Hidden;      // the real one and its dressing, hidden while it is remembered
+		TArray<FVector2D> Probe;
+		FVector2D At = FVector2D::ZeroVector;
+		EVLBuilding Kind = EVLBuilding::None;
+		int32 Team = 0;
+		int32 Level = 1;
+		bool bStanding = true;          // it stood when it was last seen (a fallen one is remembered as nothing)
+		uint32 Frame = 0;
+	};
+	void UpdateBuildings();
+	void ProbeOf(const AActor* A, TArray<FVector2D>& Out) const;
+	bool AnyVisible(const TArray<FVector2D>& Probe) const;
+	AActor* MakeGhost(AActor* Building, const TArray<AActor*>& Dressing) const;
+	void ForgetAll();
+	void BuildCeiling(TArray<float>& Smooth);
 
 	bool Init();
 	void Reset();
@@ -171,6 +218,10 @@ private:
 	TSet<TWeakObjectPtr<const AActor>> Seen;       // enemy buildings seen at least once
 	TSet<const AActor*> InSightNow;                // enemy and neutral buildings in sight at the last update
 	TSet<TWeakObjectPtr<const AActor>> MapBuildings;   // the level's own (there when the match began)
+	TArray<FRecall> Memories;                      // buildings out of sight, as last seen
+	TSet<const AActor*> UnknownNow;                // buildings not drawn and not remembered (not to be picked)
+	TArray<uint8> HighClear;                       // per cell: 255 where the ground is over the ceiling (never fogged)
+	float Ceiling = 1e9f;
 	uint32 EyeFrame = 0;
 	double UpdateMs = 0.0, UpdateMsMax = 0.0;      // the last vision update and mask upload (CPU), and the most since vl.Fog.Info
 

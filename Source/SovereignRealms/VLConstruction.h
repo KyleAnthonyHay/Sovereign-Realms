@@ -329,6 +329,10 @@ public:
 	/** The host has taken it out of the battle (a site cancelled, a claim given back): this game's copy goes. */
 	void NetRemoveBuilding(int32 NetId);
 
+	/** What stands with a building besides its own actor (the fog of war, UVLFog, hides it with the building and
+	 *  remembers it as it was): a site's rising walls and the props raised with it (dummies, wheat, beasts). */
+	void GetDressing(const AActor* Building, TArray<AActor*>& Out) const;
+
 	void LogStatus() const;
 	/** vl.PlacementBench: the ghost's check at N places in a row from At (each twice: moved there, then standing still),
 	 *  timed, with a digest of every answer (to compare vl.Opt.Placement 0 and 1). */

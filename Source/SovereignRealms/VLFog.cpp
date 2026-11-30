@@ -3,12 +3,15 @@
 #include "VLBattle.h"
 #include "VLGrid.h"
 #include "VLKing.h"
+#include "VLFarmer.h"
 #include "VLTroopShip.h"
 #include "VLNet.h"
+#include "VLConstruction.h"
 #include "Algo/BinarySearch.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Async/ParallelFor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -32,13 +35,17 @@ static TAutoConsoleVariable<float> CVarFogAngle(TEXT("vl.Fog.Angle"), 30.f, TEXT
 static TAutoConsoleVariable<float> CVarFogMax(TEXT("vl.Fog.MaxRadius"), 9000.f, TEXT("cm: the longest a view ray is marched (before the kind's scale)."));
 static TAutoConsoleVariable<float> CVarFogKind(TEXT("vl.Fog.KindScale"), 1.f, TEXT("0: every kind sees alike; 1: each kind's radius times its sight over a swordsman's (archer 1.15, Spy 2.0)."));
 static TAutoConsoleVariable<float> CVarFogTower(TEXT("vl.Fog.TowerView"), 1.0f, TEXT("a watch tower sees this many times its shooting range (1.0: it shoots as far as it sees, 2026-11-24; its range is 43.2 / 48.6 / 54 m) (from its walls, on flat ground; the height rule on top)."));
-static TAutoConsoleVariable<float> CVarFogLayer(TEXT("vl.Fog.Layer"), 2300.f, TEXT("cm: the fog's top over the smoothed terrain (a watch tower's tip is at 2060; 2300 since 2026-11-29: 1750 let tall buildings stand out of it, 3000 was too high)."));
-static TAutoConsoleVariable<float> CVarFogDensity(TEXT("vl.Fog.Density"), 0.3f, TEXT("1/cm: the unexplored fog's density (the optical depth is this x the path through the layer x vl.Fog.Steep looking down). 0.3 since 2026-11-29 (0.0016, then 0.04: the roofs within the layer's feathered top still showed through it from the overview once the top was back at 23 m): opaque from every view, roofs included."));
+static TAutoConsoleVariable<float> CVarFogLayer(TEXT("vl.Fog.Layer"), 1750.f, TEXT("cm: the fog's top over the smoothed terrain (1750 again since 2026-11-30, the look the owner wanted back: the enemy is hidden by not being drawn now, not by the fog; 2300 and 3000 were tried on 2026-11-29)."));
+static TAutoConsoleVariable<float> CVarFogDensity(TEXT("vl.Fog.Density"), 0.0016f, TEXT("1/cm: the unexplored fog's density (the optical depth is this x the path through the layer x vl.Fog.Steep looking down). 0.0016 again since 2026-11-30 (a light mist: the enemy's buildings and units in the fog are not drawn at all); 0.04 and 0.3 on 2026-11-29 made it opaque."));
 static TAutoConsoleVariable<float> CVarFogExplored(TEXT("vl.Fog.ExploredDensity"), 0.00035f, TEXT("1/cm: the explored (not visible) fog's density."));
 static TAutoConsoleVariable<float> CVarFogSteep(TEXT("vl.Fog.Steep"), 0.12f, TEXT("the density's share for a steep look (the overview), on top of the shorter path through the layer; 1: the path alone."));
 static TAutoConsoleVariable<float> CVarFogGraze(TEXT("vl.Fog.GrazeDeg"), 6.f, TEXT("degrees below the horizontal: a look this low or lower sees the full density (the hero's view)."));
 static TAutoConsoleVariable<float> CVarFogSteepDeg(TEXT("vl.Fog.SteepDeg"), 33.f, TEXT("degrees below the horizontal: from this steep on the density is vl.Fog.Steep of itself (smooth between)."));
-static TAutoConsoleVariable<float> CVarFogTopFeather(TEXT("vl.Fog.TopFeather"), 300.f, TEXT("cm: the fog's density ramps in over this much below its top (300 since 2026-11-29, was 800: a castle's or a tower's roof within the soft top showed through)."));
+static TAutoConsoleVariable<float> CVarFogTopFeather(TEXT("vl.Fog.TopFeather"), 800.f, TEXT("cm: the fog's density ramps in over this much below its top (800 again since 2026-11-30; 300 on 2026-11-29)."));
+static TAutoConsoleVariable<float> CVarFogCeiling(TEXT("vl.Fog.Ceiling"), 0.f, TEXT("cm, world Z: no fog over ground above this (the mountains' peaks). 0: the highest walkable ground of the map (vl.Fog.CeilingMargin over it). Read when a match starts."));
+static TAutoConsoleVariable<float> CVarFogCeilingMargin(TEXT("vl.Fog.CeilingMargin"), 1000.f, TEXT("cm: with vl.Fog.Ceiling 0, the ceiling is this over the highest walkable ground (the 99.7th percentile of the path grid's main lands, and the buildings)."));
+static TAutoConsoleVariable<float> CVarFogShip(TEXT("vl.Fog.ShipScale"), 2.f, TEXT("a ship sees this many times a swordsman's view (2 since 2026-11-30)."));
+static TAutoConsoleVariable<int32> CVarFogRemember(TEXT("vl.Fog.Remember"), 1, TEXT("1: a building not the player's, out of sight, stands as it was last seen (a copy; the real one hidden). 0: the real one stands (it was so before 2026-11-30)."));
 static TAutoConsoleVariable<int32> CVarFogFeather(TEXT("vl.Fog.Feather"), 3, TEXT("cells (2 m): the half-width of the box blurs (two each way) that soften the edge of what is seen: 3 gives a bank some 12 m deep."));
 static TAutoConsoleVariable<float> CVarFogDim(TEXT("vl.Fog.UnexploredDim"), 0.6f, TEXT("unexplored ground under the fog is darkened to this (and greyed)."));
 static TAutoConsoleVariable<float> CVarFogWisps(TEXT("vl.Fog.Wisps"), 350.f, TEXT("cm: how far the fog's top rises and falls in drifting wisps."));
@@ -101,7 +108,8 @@ bool UVLFog::HidesUnit(const AVLKing* Unit)
 bool UVLFog::HidesActor(const AActor* Actor)
 {
 	const UVLFog* Fog = Actor ? Get(Actor) : nullptr;
-	return Fog && Fog->bActive && Fog->HiddenNow.Contains(Actor);
+	// (a remembered building can still be picked where it is remembered: an order can be given at it)
+	return Fog && Fog->bActive && (Fog->HiddenNow.Contains(Actor) || Fog->UnknownNow.Contains(Actor));
 }
 
 bool UVLFog::InSight(const AActor* Building)
@@ -212,6 +220,7 @@ bool UVLFog::Init()
 		}
 		Swap(A, B);
 	}
+	BuildCeiling(A);
 	TArray<FFloat16>* Half16 = new TArray<FFloat16>();
 	Half16->SetNumUninitialized(N);
 	for (int32 i = 0; i < N; ++i) { (*Half16)[i] = FFloat16(A[i]); }
@@ -316,23 +325,90 @@ void UVLFog::BuildOffsets(float MaxRadius)
 	Offsets.Sort([](const FOffset& A, const FOffset& B) { return A.Dist < B.Dist; });
 }
 
+void UVLFog::BuildCeiling(TArray<float>& Smooth)
+{
+	// the fog's ceiling (2026-11-30, the owner: "the fog should cover only the ground below a certain elevation, not the
+	// mountain peaks: troops never walk that high"): the highest walkable ground of the main lands (its 99.7th
+	// percentile, so a stray walkable patch high on a slope does not count), or a building's ground if higher, plus
+	// vl.Fog.CeilingMargin; or vl.Fog.Ceiling itself
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	const int32 N = Dim * Dim;
+	float WalkTop = -1e9f;
+	if (Grid && Grid->IsBuilt())
+	{
+		TArray<float> Zs;
+		Zs.Reserve(Grid->NumNodes());
+		for (int32 n = 0; n < Grid->NumNodes(); ++n)
+		{
+			if (Grid->IsMajor(Grid->RegionOf(n))) { Zs.Add(float(Grid->NodePos(n).Z)); }
+		}
+		if (Zs.Num() > 0)
+		{
+			Zs.Sort();
+			WalkTop = Zs[FMath::Clamp(FMath::FloorToInt(Zs.Num() * 0.997f), 0, Zs.Num() - 1)];
+		}
+	}
+	if (const UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		for (const FVLBuildingState& B : Battle->GetBuildings())
+		{
+			if (const AActor* A = B.Actor.Get()) { WalkTop = FMath::Max(WalkTop, HeightAt(FVector2D(A->GetActorLocation()))); }
+		}
+	}
+	const float Set = CVarFogCeiling.GetValueOnGameThread();
+	Ceiling = Set > 0.f ? Set : (WalkTop > -1e8f ? WalkTop + FMath::Max(0.f, CVarFogCeilingMargin.GetValueOnGameThread()) : 1e9f);
+	// the layer's top (the floor + Layer) never over the ceiling: its floor is held under Ceiling - Layer
+	const float Floor = Ceiling - CVarFogLayer.GetValueOnGameThread();
+	int32 Capped = 0, High = 0;
+	for (float& Z : Smooth)
+	{
+		if (Z > Floor) { Z = Floor; ++Capped; }
+	}
+	// ground over the ceiling (2 m of ramp under it, 3 m over): never fogged nor greyed, in the world and on the minimap
+	HighClear.Init(0, N);
+	for (int32 i = 0; i < N; ++i)
+	{
+		const float T = FMath::SmoothStep(Ceiling - 200.f, Ceiling + 300.f, Height[i]);
+		HighClear[i] = uint8(FMath::RoundToInt(T * 255.f));
+		High += HighClear[i] > 127 ? 1 : 0;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("fog: ceiling %.1f m (%s; highest walkable ground %.1f m): %.1f %% of the cells over it, the layer capped over %.1f %%"), Ceiling / 100.f,
+		Set > 0.f ? TEXT("vl.Fog.Ceiling") : TEXT("auto"), WalkTop / 100.f, N ? 100.f * High / N : 0.f, N ? 100.f * Capped / N : 0.f);
+}
+
+namespace
+{
+	/** Is this actor, hidden by the fog, to be shown again when the fog lets it be (not dead, not sunk, not a building
+	 *  that has fallen and gone into the ground: a fallen mine stands, abandoned)? */
+	bool StandsAgain(const UVLBattle* Battle, const AActor* A)
+	{
+		if (const AVLKing* K = Cast<AVLKing>(A); K && K->IsDead())
+		{
+			return false;
+		}
+		if (const AVLTroopShip* Ship = Cast<AVLTroopShip>(A); Ship && Ship->IsSunk())
+		{
+			return false;
+		}
+		const FVLBuildingState* B = Battle ? Battle->FindBuilding(A) : nullptr;
+		return !B || !B->bDestroyed || B->Collapse >= 0.f || B->Kind == EVLBuilding::Mine;
+	}
+}
+
 void UVLFog::Reset()
 {
+	ForgetAll();
+	const UVLBattle* Battle = UVLBattle::Get(this);
 	for (const TWeakObjectPtr<AActor>& W : HiddenByUs)
 	{
-		if (AActor* A = W.Get())
+		if (AActor* A = W.Get(); A && StandsAgain(Battle, A))
 		{
-			const AVLKing* K = Cast<AVLKing>(A);
-			const UVLBattle* Battle = UVLBattle::Get(this);
-			const FVLBuildingState* B = Battle ? Battle->FindBuilding(A) : nullptr;
-			if ((!K || !K->IsDead()) && (!B || B->IsAlive()))
-			{
-				A->SetActorHiddenInGame(false);
-			}
+			A->SetActorHiddenInGame(false);
 		}
 	}
 	HiddenByUs.Reset();
 	HiddenNow.Reset();
+	UnknownNow.Reset();
 	if (Volume)
 	{
 		for (FWeightedBlendable& W : Volume->Settings.WeightedBlendables.Array) { W.Weight = 0.f; }
@@ -377,6 +453,7 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 		E.FeetZ = HeightAt(E.At);
 		E.EyeH = Eye;
 		E.Wall.Init(400.f, NumDirs);
+		E.Scale = FMath::Max(0.1f, CVarFogShip.GetValueOnGameThread());     // (twice a swordsman's view, 2026-11-30)
 		return true;
 	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
@@ -534,6 +611,7 @@ void UVLFog::Tick(float DeltaSeconds)
 		if (bInit) { FMemory::Memzero(Explored.GetData(), Explored.Num()); FMemory::Memzero(ShowExp.GetData(), ShowExp.Num()); }
 		Seen.Reset();
 		Eyes.Reset();
+		ForgetAll();
 		MapBuildings.Reset();
 		for (const FVLBuildingState& B : Battle->GetBuildings())
 		{
@@ -589,6 +667,7 @@ void UVLFog::Tick(float DeltaSeconds)
 		NextUpdate = Now + FMath::Max(0.02f, CVarFogInterval.GetValueOnGameThread());
 		const double T0 = FPlatformTime::Seconds();
 		UpdateVision();
+		UpdateBuildings();
 		UploadMask(Dt);
 		UpdateMs = (FPlatformTime::Seconds() - T0) * 1000.0;
 		UpdateMsMax = FMath::Max(UpdateMsMax, UpdateMs);
@@ -690,33 +769,258 @@ void UVLFog::UpdateVision()
 	}
 	for (int32 i = 0; i < Visible.Num(); ++i) { Explored[i] |= Visible[i]; }
 	const double TB = FPlatformTime::Seconds();
-	// enemy buildings in sight (any corner or the middle of their footprint on a visible cell), and seen ever
-	InSightNow.Reset();
-	for (const FVLBuildingState& B : Battle->GetBuildings())
-	{
-		const AActor* A = B.Actor.Get();
-		if (!A || B.Team == UVLBattle::Mine())
-		{
-			continue;
-		}
-		FVector O, Ext;
-		A->GetActorBounds(true, O, Ext);
-		for (int32 k = 0; k < 5; ++k)
-		{
-			const FVector2D P = FVector2D(O) + (k == 0 ? FVector2D::ZeroVector : FVector2D((k & 1) ? Ext.X : -Ext.X, (k & 2) ? Ext.Y : -Ext.Y) * 0.8f);
-			int32 C = 0;
-			if (ToCell(P, C) && Visible[C])
-			{
-				Seen.Add(A);
-				InSightNow.Add(A);
-				break;
-			}
-		}
-	}
+	// (the buildings in sight, and what stands as remembered: UpdateBuildings, right after this)
 	if (CVarFogLog.GetValueOnGameThread() > 1)
 	{
 		const double TE = FPlatformTime::Seconds();
 		UE_LOG(LogSovereignRealms, Log, TEXT("fog timing: eyes %.2f ms (%d, %d moved), rays %.2f, fill %.2f, buildings %.2f"), (TR - TV0) * 1000.0, Now.Num(), Dirty.Num(), (TS - TR) * 1000.0, (TB - TS) * 1000.0, (TE - TB) * 1000.0);
+	}
+}
+
+void UVLFog::ProbeOf(const AActor* A, TArray<FVector2D>& Out) const
+{
+	// the middle and the four corners (pulled in a fifth) of its footprint
+	Out.Reset(5);
+	FVector O, Ext;
+	A->GetActorBounds(true, O, Ext);
+	for (int32 k = 0; k < 5; ++k)
+	{
+		Out.Add(FVector2D(O) + (k == 0 ? FVector2D::ZeroVector : FVector2D((k & 1) ? Ext.X : -Ext.X, (k & 2) ? Ext.Y : -Ext.Y) * 0.8f));
+	}
+}
+
+bool UVLFog::AnyVisible(const TArray<FVector2D>& Probe) const
+{
+	for (const FVector2D& P : Probe)
+	{
+		int32 C = 0;
+		if (ToCell(P, C) && Visible[C])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+AActor* UVLFog::MakeGhost(AActor* Building, const TArray<AActor*>& Dressing) const
+{
+	// a copy of what is drawn of it now: its meshes (and its rising walls', its props'), where they are, as they look;
+	// no collision, nothing to pick, local to this game
+	UWorld* World = GetWorld();
+	FActorSpawnParameters SP;
+	SP.ObjectFlags |= RF_Transient;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* G = World ? World->SpawnActor<AActor>(AActor::StaticClass(), Building->GetActorTransform(), SP) : nullptr;
+	if (!G)
+	{
+		return nullptr;
+	}
+	USceneComponent* Root = NewObject<USceneComponent>(G, TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Movable);
+	G->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Root->SetWorldTransform(Building->GetActorTransform());
+	int32 N = 0;
+	auto CopyFrom = [&](AActor* Src)
+	{
+		if (!Src || (Src->IsHidden() && !HiddenByUs.Contains(Src)))
+		{
+			return;
+		}
+		TInlineComponentArray<UStaticMeshComponent*> Comps(Src);
+		for (UStaticMeshComponent* C : Comps)
+		{
+			if (!C || !C->GetStaticMesh() || !C->IsVisible() || C->bHiddenInGame || !C->IsRegistered())
+			{
+				continue;
+			}
+			UInstancedStaticMeshComponent* ISM = Cast<UInstancedStaticMeshComponent>(C);
+			UStaticMeshComponent* Copy = ISM ? NewObject<UInstancedStaticMeshComponent>(G) : NewObject<UStaticMeshComponent>(G);
+			Copy->SetMobility(EComponentMobility::Movable);
+			Copy->SetStaticMesh(C->GetStaticMesh());
+			for (int32 i = 0; i < C->GetNumMaterials(); ++i)
+			{
+				Copy->SetMaterial(i, C->GetMaterial(i));
+			}
+			Copy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Copy->SetCanEverAffectNavigation(false);
+			Copy->SetCastShadow(C->CastShadow);
+			Copy->WorldPositionOffsetDisableDistance = C->WorldPositionOffsetDisableDistance;
+			Copy->SetupAttachment(Root);
+			Copy->RegisterComponent();
+			Copy->SetWorldTransform(C->GetComponentTransform());
+			if (ISM)
+			{
+				TArray<FTransform> Ts;
+				Ts.Reserve(ISM->GetInstanceCount());
+				for (int32 i = 0; i < ISM->GetInstanceCount(); ++i)
+				{
+					FTransform T;
+					if (ISM->GetInstanceTransform(i, T, true)) { Ts.Add(T); }
+				}
+				static_cast<UInstancedStaticMeshComponent*>(Copy)->AddInstances(Ts, false, true);
+			}
+			++N;
+		}
+	};
+	CopyFrom(Building);
+	for (AActor* D : Dressing) { CopyFrom(D); }
+	if (N == 0)
+	{
+		G->Destroy();
+		return nullptr;
+	}
+	return G;
+}
+
+void UVLFog::ForgetAll()
+{
+	TArray<FRecall> Old = MoveTemp(Memories);
+	Memories.Reset();
+	for (FRecall& R : Old)
+	{
+		if (AActor* G = R.Ghost.Get()) { G->Destroy(); }
+		for (const TWeakObjectPtr<AActor>& H : R.Hidden)
+		{
+			if (AActor* A = H.Get()) { SetHiddenByFog(A, false); }
+		}
+	}
+}
+
+void UVLFog::UpdateBuildings()
+{
+	// The buildings not the player's (2026-11-30, the owner: "enemy buildings inside the fog of war are not rendered at
+	// all"; "once you have seen an enemy building, it stays shown where you saw it, as it was when you last saw it"):
+	//   in sight now                drawn as they are (a remembered copy goes; one that fell meanwhile is gone then)
+	//   out of sight, seen before   the real one hidden, a copy of it as it was last seen in its place
+	//   never seen                  not drawn (and not to be picked), except a neutral one (a free mine)
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	const UVLConstruction* Con = UVLConstruction::Get(this);
+	const bool bRemember = CVarFogRemember.GetValueOnGameThread() != 0;
+	if (!bRemember && Memories.Num() > 0)
+	{
+		ForgetAll();
+	}
+	InSightNow.Reset();
+	UnknownNow.Reset();
+	TArray<AActor*> Dressing;
+	TArray<FVector2D> Probe;
+	auto Drop = [this](int32 Index)
+	{
+		FRecall R = MoveTemp(Memories[Index]);
+		Memories.RemoveAtSwap(Index);
+		if (AActor* G = R.Ghost.Get()) { G->Destroy(); }
+		for (const TWeakObjectPtr<AActor>& H : R.Hidden)
+		{
+			if (AActor* A = H.Get()) { SetHiddenByFog(A, false); }
+		}
+	};
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		AActor* A = B.Actor.Get();
+		if (!A || B.Team == UVLBattle::Mine())
+		{
+			continue;
+		}
+		int32 MI = Memories.IndexOfByPredicate([A](const FRecall& R) { return R.Actor.Get() == A; });
+		if (MI != INDEX_NONE) { Memories[MI].Frame = EyeFrame; }
+		ProbeOf(A, Probe);
+		const bool bSight = bRevealAll || AnyVisible(Probe) || (MI != INDEX_NONE && AnyVisible(Memories[MI].Probe));
+		Dressing.Reset();
+		if (Con) { Con->GetDressing(A, Dressing); }
+		if (bSight)
+		{
+			Seen.Add(A);
+			InSightNow.Add(A);
+			if (MI != INDEX_NONE) { Drop(MI); }
+			SetHiddenByFog(A, false);
+			for (AActor* D : Dressing) { SetHiddenByFog(D, false); }
+			continue;
+		}
+		if (MI == INDEX_NONE && bRemember && Seen.Contains(A))
+		{
+			// it has just gone out of sight (or a saved game's was seen before): remembered as it is drawn now
+			FRecall& R = Memories.AddDefaulted_GetRef();
+			R.Actor = A;
+			R.Probe = Probe;
+			R.At = FVector2D(A->GetActorLocation());
+			R.Kind = B.Kind;
+			R.Team = B.Team;
+			R.Level = B.Level;
+			R.bStanding = B.IsAlive();
+			R.Frame = EyeFrame;
+			R.Ghost = MakeGhost(A, Dressing);
+			MI = Memories.Num() - 1;
+		}
+		bool bHide = false;
+		if (MI != INDEX_NONE)
+		{
+			bHide = true;               // (its copy stands for it)
+		}
+		else if (!Seen.Contains(A))
+		{
+			bHide = B.Team != UVLBattle::Neutral;
+			if (bHide) { UnknownNow.Add(A); }
+		}
+		SetHiddenByFog(A, bHide);
+		for (AActor* D : Dressing) { SetHiddenByFog(D, bHide); }
+		if (bHide && MI != INDEX_NONE)
+		{
+			FRecall& R = Memories[MI];
+			R.Hidden.AddUnique(A);
+			for (AActor* D : Dressing) { R.Hidden.AddUnique(D); }
+		}
+	}
+	// remembered buildings no longer in the battle (a site given up, a claim handed back): their copies stand until
+	// their ground is seen again
+	for (int32 i = Memories.Num() - 1; i >= 0; --i)
+	{
+		if (Memories[i].Frame != EyeFrame && (bRevealAll || AnyVisible(Memories[i].Probe)))
+		{
+			Drop(i);
+		}
+	}
+	// the farms' hands (scenery, not in the battle's registry): only on ground in sight
+	for (TActorIterator<AVLFarmer> It(GetWorld()); It; ++It)
+	{
+		int32 C = 0;
+		const bool bShow = bRevealAll || (ToCell(FVector2D(It->GetActorLocation()), C) && Visible[C]);
+		SetHiddenByFog(*It, !bShow);
+	}
+}
+
+void UVLFog::GetKnownBuildings(TArray<FKnownBuilding>& Out) const
+{
+	Out.Reset();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Battle)
+	{
+		return;
+	}
+	const bool bAll = !bActive || bRevealAll;
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		const AActor* A = B.Actor.Get();
+		if (!A || B.Team == UVLBattle::Mine() || !B.IsAlive())
+		{
+			continue;
+		}
+		const bool bRemembered = !bAll && Memories.ContainsByPredicate([A](const FRecall& R) { return R.Actor.Get() == A; });
+		if (bRemembered)
+		{
+			continue;           // (below, as it was)
+		}
+		if (bAll || InSightNow.Contains(A) || Seen.Contains(A) || B.Team == UVLBattle::Neutral)
+		{
+			Out.Add({ FVector2D(A->GetActorLocation()), B.Kind, B.Team, B.Level, false });
+		}
+	}
+	if (!bAll)
+	{
+		for (const FRecall& R : Memories)
+		{
+			if (R.bStanding) { Out.Add({ R.At, R.Kind, R.Team, R.Level, true }); }
+		}
 	}
 }
 
@@ -764,18 +1068,6 @@ void UVLFog::UpdateHidden()
 			}
 		}
 	}
-	// enemy buildings raised in the match: hidden until seen (the level's own stand: as last seen)
-	for (const FVLBuildingState& B : Battle->GetBuildings())
-	{
-		AActor* A = B.Actor.Get();
-		if (!A || B.Team == UVLBattle::Mine() || B.Team == UVLBattle::Neutral)
-		{
-			continue;
-		}
-		const bool bShow = bRevealAll || Seen.Contains(A) || MapBuildings.Contains(A);
-		if (!bShow) { HiddenNow.Add(A); }
-		if (B.IsAlive()) { SetHiddenByFog(A, !bShow); }
-	}
 }
 
 void UVLFog::SetHiddenByFog(AActor* A, bool bHide)
@@ -790,8 +1082,7 @@ void UVLFog::SetHiddenByFog(AActor* A, bool bHide)
 	}
 	else if (HiddenByUs.Remove(A) > 0)
 	{
-		const AVLKing* K = Cast<AVLKing>(A);
-		if (!K || !K->IsDead())
+		if (StandsAgain(UVLBattle::Get(this), A))
 		{
 			A->SetActorHiddenInGame(false);
 		}
@@ -842,9 +1133,11 @@ void UVLFog::UploadMask(float Dt)
 			const int32 TV = FMath::Min(255, S * 2 - (Visible[i] ? 0 : S)), TE = Explored[i] ? 255 : 0;
 			ShowVis[i] = uint8(TV > ShowVis[i] ? FMath::Min(TV, ShowVis[i] + Step) : FMath::Max(TV, ShowVis[i] - Step));
 			ShowExp[i] = uint8(TE > ShowExp[i] ? FMath::Min(TE, ShowExp[i] + Step) : FMath::Max(TE, ShowExp[i] - Step));
-			const int32 V = ShowVis[i], E = FMath::Max(int32(ShowExp[i]), V);
+			// (ground over the ceiling: shown as seen, never fogged nor greyed, in the world and on the minimap)
+			const int32 Hi = HighClear.IsValidIndex(i) ? int32(HighClear[i]) : 0;
+			const int32 V = FMath::Max(int32(ShowVis[i]), Hi), E = FMath::Max(int32(ShowExp[i]), V);
 			const int32 Veil = (219 * (255 - E) + 115 * (E - V)) / 255;      // (0.86 unexplored, 0.45 explored)
-			MaskPixels[i] = FColor(ShowVis[i], ShowExp[i], 0, uint8(FMath::Clamp(Veil, 0, 255)));
+			MaskPixels[i] = FColor(uint8(V), uint8(E), 0, uint8(FMath::Clamp(Veil, 0, 255)));
 		}
 	});
 	const double TM2 = FPlatformTime::Seconds();
@@ -1002,6 +1295,9 @@ void UVLFog::LogInfo(const AActor* Focus)
 		bActive ? TEXT("on") : TEXT("off"), bRevealAll ? TEXT(" (reveal all)") : TEXT(""), Dim, Dim, Cell, Visible.Num() ? 100.f * NV / Visible.Num() : 0.f, Explored.Num() ? 100.f * NE / Explored.Num() : 0.f,
 		Eyes.Num(), HiddenNow.Num(), UpdateMs, UpdateMsMax, CVarFogInterval.GetValueOnGameThread(), CVarFogEye.GetValueOnGameThread() / Tan / 100.f, CVarFogEye.GetValueOnGameThread() / 100.f, CVarFogAngle.GetValueOnGameThread(), FogMID ? TEXT("drawn") : TEXT("missing"));
 	UpdateMsMax = 0.0;
+	int32 NG = 0;
+	for (const FRecall& R : Memories) { NG += R.Ghost.IsValid() ? 1 : 0; }
+	UE_LOG(LogSovereignRealms, Log, TEXT("fog: ceiling %.1f m; %d buildings in sight, %d remembered (%d copies standing), %d never seen and not drawn"), Ceiling / 100.f, InSightNow.Num(), Memories.Num(), NG, UnknownNow.Num());
 	if (Focus)
 	{
 		float Min = 0.f, Max = 0.f, EyeH = 0.f;

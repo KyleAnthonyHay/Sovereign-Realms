@@ -1379,6 +1379,27 @@ AActor* UVLConstruction::PlaceBuilding(const FVLPlacement& Where, const TArray<A
 	return A;
 }
 
+void UVLConstruction::GetDressing(const AActor* Building, TArray<AActor*>& Out) const
+{
+	Out.Reset();
+	AActor* Key = const_cast<AActor*>(Building);
+	if (!Key)
+	{
+		return;
+	}
+	if (const TObjectPtr<AStaticMeshActor>* R = Rising.Find(Key); R && *R)
+	{
+		Out.Add(R->Get());
+	}
+	if (const TArray<TWeakObjectPtr<AActor>>* P = Props.Find(Key))
+	{
+		for (const TWeakObjectPtr<AActor>& W : *P)
+		{
+			if (AActor* A = W.Get()) { Out.Add(A); }
+		}
+	}
+}
+
 void UVLConstruction::ShowRising(FVLBuildingState& B, float Progress)
 {
 	AActor* A = B.Actor.Get();
