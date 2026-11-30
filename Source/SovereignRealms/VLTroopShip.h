@@ -191,10 +191,17 @@ public:
 	FVector GetDockPoint() const { return DockBerth.Land; }
 	/** Swings round and slides into the berth in range, its side to the land, in one eased move. False: none. */
 	bool Dock();
+	/**
+	 * (Batch 4) The same into the free berth within Radius of it that is nearest Prefer (the AI's ferry: by the landing
+	 * it wants, or by its home harbour; another ship lying in a berth, or on its way into one, leaves the rest of the
+	 * quay free). The host's (the joining game: Dock()). False: none.
+	 */
+	bool DockNear(const FVector& Prefer, float Radius = DockRange);
 	bool IsDocking() const { return bDocking; }
 	/** Seconds the last docking move took (0: none yet). */
 	float GetLastDockSeconds() const { return LastDockSeconds; }
-	/** Is that point within Margin of its hull (another ship's berth must stay clear of it)? */
+	/** Is that point within Margin of its hull (another ship's berth must stay clear of it)? Docking: of its hull where
+	 *  it lies now or in the berth it is sliding into (that berth is taken). */
 	bool HullNear(const FVector2D& P, float Margin) const;
 	/** cm from the ship's middle to a berth's: the dock button's range. */
 	static constexpr float DockRange = 3000.f;
@@ -348,6 +355,10 @@ private:
 	float SeaZ = 0.f;
 	float BobClock = 0.f;
 	bool StartLeg(const FVector& Point, bool bLast);
+	float Blocked = 0.f;                // (batch 4) seconds without getting nearer (TickSailing: the hull keeps off the ground)
+	float BestLeft = 0.f;               // ... the shortest way still to go on this leg so far
+	int32 Escapes = 0;                  // ... how often it has backed off the shore on this course
+	bool bForceTurn = false;            // ... held long: it swings round where it lies whatever its ends brush
 	void ClearCourse();
 	void TickSailing(float Dt);
 	void Arrive();
@@ -438,6 +449,18 @@ public:
 	bool IsOpen(const FVector2D& P) const;
 	/** Water a hull floats in (no clearance kept)? */
 	bool IsWater(const FVector2D& P) const;
+	/** (Batch 4) Open water with room all round a ship's middle (2 cells: its beam and more): routes keep to it where they can. */
+	bool IsDeep(const FVector2D& P) const;
+	/**
+	 * (Batch 4, the owner: ships must not run aground) How many points of a hull lying there (its middle at At, heading
+	 * Yaw) are over ground, rocks or a quay, or water too shallow for its draught: the ship never takes a step that adds
+	 * to them (the shore is a wall to it; only the docking move brings it alongside). 0: the whole hull afloat.
+	 */
+	int32 HullAground(const FVector2D& At, float Yaw) const;
+	/** The deep open cell nearest a point (a ship the shore has stopped backs off to it), or false. */
+	bool NearestDeep(const FVector2D& P, float Reach, FVector2D& Out) const;
+	/** (Batch 4) Is that point of land on or by a dock (a level's actor tagged Name:Dock), within Margin cm? */
+	bool NearDock(const FVector2D& P, float Margin = 300.f) const;
 	/** The open cell nearest a point that a ship at From can sail to. False: none within Reach cm. */
 	bool NearestOpen(const FVector2D& From, const FVector2D& Point, float Reach, FVector2D& Out) const;
 	/** Corners of a route over open water (the goal the last). False: no way. */
@@ -470,5 +493,8 @@ private:
 	TArray<uint8> Water;        // per cell: 1 a hull floats here
 	TArray<uint8> Open;         // per cell: 1 a ship's middle may be here
 	TArray<int32> Sea;          // per open cell: which connected water it is part of (0: none)
+	TArray<uint8> Deep;         // (batch 4) per cell: 1 open with room all round (IsDeep)
+	TArray<FBox2D> Docks;       // (batch 4) the level's docks (Name:Dock), their bounds on the ground plane
+	bool LineKeep(const FVector2D& A, const FVector2D& B, const TArray<uint8>& OnRoute) const;
 	FCollisionQueryParams Probe;    // the chart's own trace: what a hull is kept clear of
 };

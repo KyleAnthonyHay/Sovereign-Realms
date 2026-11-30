@@ -769,6 +769,39 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	FVector2D Land;
 	bLegDock = bLegStop && (!Fleet->IsWater(Target) || Fleet->NearestLand(Goal, 1400.f, Land));
 	bCastingOff = !Fleet->IsOpen(From);     // (hard by a shore: clear of it first)
+	Blocked = 0.f;
+	BestLeft = TNumericLimits<float>::Max();
+	bForceTurn = false;
+	Escapes = 0;
+	// (batch 4) hard by the shore, its course the other way: sideways off it first, far enough for its ends to swing
+	// round clear of it (the shore is a wall to the whole hull now)
+	if (!Fleet->IsDeep(From) && Path.Num() > 0)
+	{
+		const FVector2D First = (Path.Num() > 1 && FVector2D::Distance(Path[0], From) < 300.f) ? Path[1] : Path[0];
+		const float Yaw = GetActorRotation().Yaw;
+		const float Need = FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, FMath::RadiansToDegrees(FMath::Atan2(First.Y - From.Y, First.X - From.X))));
+		FVector2D Shore;
+		if (Need > 50.f && Fleet->NearestLand(From, 1500.f, Shore))
+		{
+			const FVector2D Away = (From - Shore).GetSafeNormal();
+			for (const float D : { 1100.f, 800.f, 500.f })
+			{
+				const FVector2D Off = From + Away * D;
+				if (Fleet->IsOpen(Off) && Fleet->HullAground(Off, Yaw) == 0)
+				{
+					// (and its course from there: not back past the berth it has just left)
+					TArray<FVector2D> Again;
+					if (Fleet->FindRoute(Off, Goal, Again))
+					{
+						Path = MoveTemp(Again);
+					}
+					Path.Insert(Off, 0);
+					bCastingOff = true;
+					break;
+				}
+			}
+		}
+	}
 	bDocking = false;
 	bLanded = false;
 	Plank->SetVisibility(false);
@@ -793,6 +826,7 @@ bool AVLTroopShip::SailTo(const FVector& Point, bool bQueue)
 	EndWalks();
 	ClearCourse();
 	bDocking = false;
+	Escapes = 0;
 	if (!StartLeg(Point, true))
 	{
 		if (Human(this, Team))
@@ -900,6 +934,7 @@ void AVLTroopShip::TickSailing(float Dt)
 	UVLFleet* Fleet = UVLFleet::Get(this);
 	FVector Loc = GetActorLocation();
 	float Yaw = GetActorRotation().Yaw;
+	const float Yaw0 = Yaw;
 	Loc.Z = SeaZ;
 	if (Path.Num() == 0 || !Fleet)
 	{
@@ -908,12 +943,24 @@ void AVLTroopShip::TickSailing(float Dt)
 	const FVector2D Pos(Loc);
 	FVector2D To = Path[0] - Pos;
 	float Dist = To.Size();
+	// (batch 4, the owner: no running aground) the shore is a wall: no step or turn puts more of the hull over the
+	// ground than lies over it now (HullAground: 0 at sea, so none at all; a little at a berth, so it can cast off)
+	const int32 Aground = Fleet->HullAground(Pos, Yaw0);
+	// (its middle on a cell of the chart that is not water, as in a berth hard by a quay: the hull's own points say)
+	const bool bOnWater = Fleet->IsWater(Pos);
+	auto Fits = [Fleet, Aground, bOnWater](const FVector2D& P, float Y) { return (Fleet->IsWater(P) || !bOnWater) && Fleet->HullAground(P, Y) <= Aground; };
 	if (bCastingOff)
 	{
 		// sideways off the quay, as it lies, to the open water its course starts from
-		const float Move = FMath::Min(150.f * Dt, Dist);
-		Loc.X += To.GetSafeNormal().X * Move;
-		Loc.Y += To.GetSafeNormal().Y * Move;
+		const float Move = FMath::Min(220.f * Dt, Dist);
+		const FVector2D Off = Pos + To.GetSafeNormal() * Move;
+		if (!Fits(Off, Yaw))
+		{
+			bCastingOff = false;        // (the way off is not clear: it sails on from here, round what is there)
+			return;
+		}
+		Loc.X = Off.X;
+		Loc.Y = Off.Y;
 		bCastingOff = Dist - Move > 60.f;
 		SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw, 0.f));
 		return;
@@ -958,24 +1005,119 @@ void AVLTroopShip::TickSailing(float Dt)
 	Speed = Speed < Target ? FMath::Min(Speed + Accel * Dt, Target) : FMath::Max(Speed - Accel * 2.f * Dt, Target);
 	const FVector2D Step = (bCreep ? To.GetSafeNormal() : Dir2D(Yaw)) * FMath::Min(Speed * Dt, bCreep ? Dist : 1e9f);
 	const FVector2D Next = Pos + Step;
-	if (Fleet->IsWater(Next))
+	// the way it would go, else the first of these the shore leaves it: turn where it lies; on as it heads (toward
+	// where it goes); sideways away from the shore; astern turning; straight astern (a ship hard by a quay works its way
+	// off it so). Stuck long, it may swing round where it lies whatever its ends brush (as before batch 4)
+	const FVector2D Fwd0 = Dir2D(Yaw0);
+	const FVector2D Ahead = Pos + Fwd0 * FMath::Max(Speed, 120.f) * Dt;
+	const FVector2D Astern = Pos - Fwd0 * 100.f * Dt;
+	FVector2D Land;
+	const bool bLand = Fleet->NearestLand(Pos, 1500.f, Land);
+	const FVector2D Off = bLand ? Pos + (Pos - Land).GetSafeNormal() * 120.f * Dt : Pos;
+	const bool bTurn = Yaw != Yaw0;
+	const bool bToward = FVector2D::DotProduct(Fwd0, To) > 0.f;
+	if (Fits(Next, Yaw))
 	{
 		Loc.X = Next.X;
 		Loc.Y = Next.Y;
 	}
+	else if (bTurn && (Fits(Pos, Yaw) || bForceTurn))
+	{
+		Speed = 0.f;
+	}
+	else if (bToward && Fits(Ahead, Yaw0))
+	{
+		Yaw = Yaw0;
+		Speed = FMath::Max(Speed * 0.9f, 120.f);
+		Loc.X = Ahead.X;
+		Loc.Y = Ahead.Y;
+	}
+	else if (bLand && Fits(Off, Yaw0))
+	{
+		Yaw = Yaw0;
+		Speed = 0.f;
+		Loc.X = Off.X;
+		Loc.Y = Off.Y;
+	}
+	else if (bTurn && Fits(Astern, Yaw))
+	{
+		Speed = 0.f;
+		Loc.X = Astern.X;
+		Loc.Y = Astern.Y;
+	}
+	else if (Fits(Astern, Yaw0))
+	{
+		Yaw = Yaw0;
+		Speed = 0.f;
+		Loc.X = Astern.X;
+		Loc.Y = Astern.Y;
+	}
 	else
 	{
-		Speed = 0.f;            // (land ahead: it turns where it lies until its way is clear)
+		Yaw = Yaw0;             // (hard against the shore every way)
+		Speed = 0.f;
 	}
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw, 0.f));
+	// getting on? (the way still to go shorter by a metre within a while; working off a quay counts as long as it takes)
+	if (Left < BestLeft - 100.f)
+	{
+		BestLeft = Left;
+		Blocked = 0.f;
+		return;
+	}
+	Blocked += Dt;
+	if (Blocked < 9.f)
+	{
+		return;
+	}
+	// held by the shore for a while: by the end of its course, that is where it stops (and docks, if it was to); else
+	// it backs off to deep water and sails on from there; then it may swing round whatever its ends brush; then it
+	// gives up
+	Blocked = 0.f;
+	BestLeft = TNumericLimits<float>::Max();
+	if (Path.Num() == 1 && Left < 2500.f)
+	{
+		Arrive();
+		return;
+	}
+	FVector2D Deep;
+	if (++Escapes <= 2 && Fleet->NearestDeep(Pos, 2000.f, Deep) && FVector2D::Distance(Deep, Pos) > 50.f)
+	{
+		TArray<FVector2D> Again;
+		if (Fleet->FindRoute(Deep, Path.Last(), Again))
+		{
+			Path = MoveTemp(Again);
+		}
+		Path.Insert(Deep, 0);
+		bCastingOff = true;
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: the shore holds it at %.0f %.0f: it backs off to %.0f %.0f (%d)"), *GetName(), Pos.X, Pos.Y, Deep.X, Deep.Y, Escapes);
+		return;
+	}
+	if (!bForceTurn)
+	{
+		bForceTurn = true;
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: the shore holds it at %.0f %.0f: it swings round where it lies"), *GetName(), Pos.X, Pos.Y);
+		return;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: the shore holds it at %.0f %.0f: it stops there"), *GetName(), Pos.X, Pos.Y);
+	if (Human(this, Team))
+	{
+		Alert(this, TEXT("The ship cannot get through there"), GetActorLocation(), Team);
+	}
+	FinishSailing();
 }
 
 // ------------------------------------------------------------------------------------------------ docking
 
 bool AVLTroopShip::HullNear(const FVector2D& P, float Margin) const
 {
-	const FVector L = GetActorTransform().InverseTransformPosition(FVector(P.X, P.Y, GetActorLocation().Z));
-	return L.X > Deck::SternX - Margin && L.X < Deck::StemX + Margin && FMath::Abs(L.Y) < Deck::HalfBeam + Margin;
+	auto Near = [&](const FTransform& Xf)
+	{
+		const FVector L = Xf.InverseTransformPosition(FVector(P.X, P.Y, GetActorLocation().Z));
+		return L.X > Deck::SternX - Margin && L.X < Deck::StemX + Margin && FMath::Abs(L.Y) < Deck::HalfBeam + Margin;
+	};
+	// (batch 4) a ship sliding into a berth has it: nobody else is given it meanwhile
+	return Near(GetActorTransform()) || (bDocking && Near(FTransform(FRotator(0.f, DockToYaw, 0.f), FVector(DockTo.X, DockTo.Y, GetActorLocation().Z))));
 }
 
 bool AVLTroopShip::Dock()
@@ -987,6 +1129,22 @@ bool AVLTroopShip::Dock()
 	const UVLFleet* Fleet = UVLFleet::Get(this);
 	FVLBerth Berth;
 	if (bLanded || bDocking || !Fleet || !UVLFleet::Get(this)->EnsureChart(SeaZ) || !Fleet->FindBerth(FVector2D(GetActorLocation()), DockRange, FVector2D(GetActorLocation()), this, Berth))
+	{
+		return false;
+	}
+	StartDock(Berth);
+	return true;
+}
+
+bool AVLTroopShip::DockNear(const FVector& Prefer, float Radius)
+{
+	if (VLNet::IsClient(this))
+	{
+		return Dock();
+	}
+	UVLFleet* Fleet = UVLFleet::Get(this);
+	FVLBerth Berth;
+	if (bLanded || bDocking || !Fleet || !Fleet->EnsureChart(SeaZ) || !Fleet->FindBerth(FVector2D(GetActorLocation()), Radius, FVector2D(Prefer), this, Berth))
 	{
 		return false;
 	}
@@ -1747,14 +1905,20 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 						bFits = bFits && IsWater(P);
 						for (const TWeakObjectPtr<AVLTroopShip>& Other : Ships)
 						{
-							bFits = bFits && (!Other.IsValid() || Other.Get() == For || !Other->HullNear(P, 250.f));
+							bFits = bFits && (!Other.IsValid() || Other.Get() == For || !Other->IsAfloat() || !Other->HullNear(P, 250.f));
 						}
 					}
 				}
-				// a straight shore: land abeam of it fore and aft as well, about as near as amidships
+				// a straight shore: land abeam of it fore and aft as well, about as near as amidships. (Batch 4) Not at a dock:
+				// it lies alongside any side of the pier the hull fits by, so several ships berth there at once
 				const float Gap = FVector2D::Distance(Land, Mid);
+				const bool bDock = NearDock(Land);
 				for (const float S : { -800.f, 800.f })
 				{
+					if (bDock)
+					{
+						break;
+					}
 					FVector2D L2;
 					const FVector2D P = Mid + Fwd * S;
 					bFits = bFits && NearestLand(P, Gap + 300.f, L2) && FVector2D::DotProduct((L2 - P).GetSafeNormal(), Shore) > 0.8f;
@@ -1910,6 +2074,38 @@ bool UVLFleet::EnsureChart(float SeaZ)
 			NumOpen += bAll ? 1 : 0;
 		}
 	}
+	// (batch 4) deep: open, and water two cells all round (the corners left out): routes keep to it where there is room
+	Deep.Init(0, DimX * DimY);
+	int32 NumDeep = 0;
+	for (int32 y = 2; y < DimY - 2; ++y)
+	{
+		for (int32 x = 2; x < DimX - 2; ++x)
+		{
+			bool bAll = Open[y * DimX + x] != 0;
+			for (int32 dy = -2; dy <= 2 && bAll; ++dy)
+			{
+				for (int32 dx = -2; dx <= 2 && bAll; ++dx)
+				{
+					bAll = (FMath::Abs(dx) == 2 && FMath::Abs(dy) == 2) || Water[(y + dy) * DimX + x + dx] != 0;
+				}
+			}
+			Deep[y * DimX + x] = bAll ? 1 : 0;
+			NumDeep += bAll ? 1 : 0;
+		}
+	}
+	// (batch 4) the level's docks: a berth by one needs no straight shore (FindBerth)
+	Docks.Reset();
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("Name:Dock")))
+		{
+			const FBox B = It->GetComponentsBoundingBox(true);
+			if (B.IsValid)
+			{
+				Docks.Add(FBox2D(FVector2D(B.Min), FVector2D(B.Max)));
+			}
+		}
+	}
 	// the waters: each connected piece of open cells
 	Sea.Init(0, DimX * DimY);
 	int32 Seas = 0;
@@ -1938,8 +2134,8 @@ bool UVLFleet::EnsureChart(float SeaZ)
 			}
 		}
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("ship: chart %d x %d cells of %.1f m, sea at %.0f: %d of water, %d open to a ship, %d water(s), %.0f ms"), DimX, DimY, CellSize / 100.f, SeaZ, NumWater, NumOpen, Seas,
-		(FPlatformTime::Seconds() - T0) * 1000.0);
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: chart %d x %d cells of %.1f m, sea at %.0f: %d of water, %d open to a ship (%d deep), %d water(s), %d dock(s), %.0f ms"), DimX, DimY, CellSize / 100.f, SeaZ, NumWater, NumOpen,
+		NumDeep, Seas, Docks.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
 	return NumOpen > 0;
 }
 
@@ -1953,6 +2149,86 @@ bool UVLFleet::IsWater(const FVector2D& P) const
 {
 	FIntPoint C;
 	return ToCell(P, C) && Water[Idx(C)] != 0;
+}
+
+bool UVLFleet::IsDeep(const FVector2D& P) const
+{
+	FIntPoint C;
+	return ToCell(P, C) && Deep.IsValidIndex(Idx(C)) && Deep[Idx(C)] != 0;
+}
+
+int32 UVLFleet::HullAground(const FVector2D& At, float Yaw) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || DimX <= 0)
+	{
+		return 0;
+	}
+	// the keel from near the sternpost to near the stem, and the sides amidships and toward each end (the hull narrows
+	// at its ends), a little inside the shields: what floats in the water
+	const FVector2D Fwd = Dir2D(Yaw);
+	const FVector2D Side(-Fwd.Y, Fwd.X);
+	const float W = Deck::HalfBeam - 40.f;
+	static const FVector2D Points[] = {
+		FVector2D(Deck::SternX + 40.f, 0.f), FVector2D(Deck::StemX - 70.f, 0.f),
+		FVector2D(Deck::SternX * 0.55f, -1.f), FVector2D(Deck::SternX * 0.55f, 0.f), FVector2D(Deck::SternX * 0.55f, 1.f),
+		FVector2D(0.f, -1.f), FVector2D(0.f, 0.f), FVector2D(0.f, 1.f),
+		FVector2D(Deck::StemX * 0.5f, -1.f), FVector2D(Deck::StemX * 0.5f, 0.f), FVector2D(Deck::StemX * 0.5f, 1.f) };
+	// (what stands in the water: the ground, rocks, quays, piers, bridges; not the troops on its own deck, which a
+	// visibility ray would meet)
+	FCollisionObjectQueryParams Solid;
+	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+	int32 Bad = 0;
+	for (const FVector2D& L : Points)
+	{
+		const FVector2D P = At + Fwd * L.X + Side * (L.Y * W);
+		Bad += World->LineTraceTestByObjectType(FVector(P.X, P.Y, ChartSeaZ + 2200.f), FVector(P.X, P.Y, ChartSeaZ - Deck::Draught - 40.f), Solid, Probe) ? 1 : 0;
+	}
+	return Bad;
+}
+
+bool UVLFleet::NearestDeep(const FVector2D& P, float Reach, FVector2D& Out) const
+{
+	FIntPoint C;
+	if (!ToCell(P, C) || Deep.Num() != DimX * DimY)
+	{
+		return false;
+	}
+	const int32 Rings = FMath::CeilToInt(Reach / CellSize);
+	float BestD = TNumericLimits<float>::Max();
+	bool bFound = false;
+	for (int32 dy = -Rings; dy <= Rings; ++dy)
+	{
+		for (int32 dx = -Rings; dx <= Rings; ++dx)
+		{
+			const FIntPoint N(C.X + dx, C.Y + dy);
+			if (N.X < 0 || N.Y < 0 || N.X >= DimX || N.Y >= DimY || !Deep[Idx(N)])
+			{
+				continue;
+			}
+			const float D = FVector2D::DistSquared(CellMid(N), P);
+			if (D < BestD)
+			{
+				BestD = D;
+				Out = CellMid(N);
+				bFound = true;
+			}
+		}
+	}
+	return bFound;
+}
+
+bool UVLFleet::NearDock(const FVector2D& P, float Margin) const
+{
+	for (const FBox2D& B : Docks)
+	{
+		if (B.ExpandBy(Margin).IsInside(P))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 int32 UVLFleet::OpenCellNear(const FVector2D& P, int32 Rings, int32 InSea) const
@@ -2056,6 +2332,22 @@ bool UVLFleet::LineOpen(const FVector2D& A, const FVector2D& B) const
 	return true;
 }
 
+bool UVLFleet::LineKeep(const FVector2D& A, const FVector2D& B, const TArray<uint8>& OnRoute) const
+{
+	// open water all the way, and no nearer the shore than the route searched: deep water, or cells the route itself took
+	const float Len = FVector2D::Distance(A, B);
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt(Len / (CellSize * 0.4f)));
+	for (int32 i = 0; i <= Steps; ++i)
+	{
+		FIntPoint C;
+		if (!ToCell(FMath::Lerp(A, B, float(i) / Steps), C) || !Open[Idx(C)] || !(Deep[Idx(C)] || OnRoute[Idx(C)]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& Out) const
 {
 	Out.Reset();
@@ -2114,7 +2406,8 @@ bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVec
 					continue;
 				}
 				const int32 n = ny * DimX + nx;
-				const float G = Cost[It.Cell] + (dx != 0 && dy != 0 ? 1.4142f : 1.f);
+				// (batch 4) water hard by the shore costs three times as much: routes keep off it where there is room
+				const float G = Cost[It.Cell] + (dx != 0 && dy != 0 ? 1.4142f : 1.f) * (Deep[n] ? 1.f : 3.f);
 				if (G < Cost[n])
 				{
 					Cost[n] = G;
@@ -2129,9 +2422,12 @@ bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVec
 		return false;
 	}
 	TArray<FVector2D> Cells;
+	TArray<uint8> OnRoute;
+	OnRoute.Init(0, Open.Num());
 	for (int32 c = Goal; c != INDEX_NONE; c = Parent[c])
 	{
 		Cells.Insert(CellMid(FIntPoint(c % DimX, c / DimX)), 0);
+		OnRoute[c] = 1;
 	}
 	// pulled straight: from each corner to the furthest cell of the way it sees over open water
 	int32 At = 0;
@@ -2141,7 +2437,7 @@ bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVec
 		int32 Far = At + 1;
 		for (int32 j = Cells.Num() - 1; j > At + 1; --j)
 		{
-			if (LineOpen(Cells[At], Cells[j]))
+			if (LineKeep(Cells[At], Cells[j], OnRoute))
 			{
 				Far = j;
 				break;
@@ -2212,7 +2508,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShip(TEXT("vl.Ship"),
-		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y [queue] | patrol X Y [add] | dock | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
+		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
 		{
 			TArray<FString> Args(InArgs);
@@ -2243,9 +2539,10 @@ namespace
 						{
 							Health += U->GetHealthFrac();
 						}
-						UE_LOG(LogSovereignRealms, Log, TEXT("ship #%d %s team %d at %s yaw %.0f: %s; aboard %d of %d, coming %d, landed %d at %s, health of those aboard %.2f; can dock %d at %s, last dock %.2f s"), i, *Ship->GetName(), Ship->GetTeam(),
+						UE_LOG(LogSovereignRealms, Log, TEXT("ship #%d %s team %d at %s yaw %.0f: %s; aboard %d of %d, coming %d, landed %d at %s, health of those aboard %.2f; can dock %d at %s, last dock %.2f s; aground %d"), i, *Ship->GetName(), Ship->GetTeam(),
 							*Ship->GetActorLocation().ToCompactString(), Ship->GetActorRotation().Yaw, *Ship->DescribeState(), In.Num(), AVLTroopShip::Capacity(), Ship->NumComing(), Ship->IsLanded() ? 1 : 0,
-							*Ship->GetLandPoint().ToCompactString(), In.Num() > 0 ? Health / In.Num() : 0.f, Ship->CanDock() ? 1 : 0, *Ship->GetDockPoint().ToCompactString(), Ship->GetLastDockSeconds());
+							*Ship->GetLandPoint().ToCompactString(), In.Num() > 0 ? Health / In.Num() : 0.f, Ship->CanDock() ? 1 : 0, *Ship->GetDockPoint().ToCompactString(), Ship->GetLastDockSeconds(),
+							Fleet->HullAground(FVector2D(Ship->GetActorLocation()), Ship->GetActorRotation().Yaw));
 					}
 					++i;
 				}
@@ -2288,6 +2585,57 @@ namespace
 			{
 				const bool bOk = Ship->OrderPatrol(FVector(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), Ship->GetActorLocation().Z), Args.Last().ToLower() == TEXT("add"));
 				UE_LOG(LogSovereignRealms, Log, TEXT("ship: patrol %s"), bOk ? TEXT("ordered") : TEXT("refused"));
+			}
+			else if (Verb == TEXT("chart"))
+			{
+				// chart [R cells]: the chart round it, north (+X) up: # land, . water, o open, (space) deep, S its middle
+				Fleet->EnsureChart(Ship->GetActorLocation().Z);
+				const int32 R = Args.Num() >= 2 ? FCString::Atoi(*Args[1]) : 30;
+				const FVector2D Mid(Ship->GetActorLocation());
+				for (int32 dx = R; dx >= -R; --dx)
+				{
+					FString Row;
+					for (int32 dy = -R; dy <= R; ++dy)
+					{
+						const FVector2D P = Mid + FVector2D(dx, dy) * 250.f;
+						Row.AppendChar(dx == 0 && dy == 0 ? TEXT('S') : Fleet->IsDeep(P) ? TEXT(' ') : Fleet->IsOpen(P) ? TEXT('o') : Fleet->IsWater(P) ? TEXT('.') : TEXT('#'));
+					}
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship chart |%s|"), *Row);
+				}
+			}
+			else if (Verb == TEXT("hull"))
+			{
+				// hull [dYaw] [dX dY]: what each point of HullAground meets, the ship turned and moved by that much
+				const float DYaw = Args.Num() >= 2 ? FCString::Atof(*Args[1]) : 0.f;
+				const FVector2D D(Args.Num() >= 4 ? FCString::Atof(*Args[2]) : 0.f, Args.Num() >= 4 ? FCString::Atof(*Args[3]) : 0.f);
+				const float Yaw = Ship->GetActorRotation().Yaw + DYaw;
+				const FVector2D At = FVector2D(Ship->GetActorLocation()) + D;
+				Fleet->EnsureChart(Ship->GetActorLocation().Z);
+				const FVector2D Fwd = Dir2D(Yaw), Side(-Fwd.Y, Fwd.X);
+				FCollisionObjectQueryParams Solid;
+				Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+				Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+				const FCollisionQueryParams Params = ChartParams(World);
+				const float Z = Fleet->GetSeaZ();
+				for (const float X : { Deck::SternX + 40.f, Deck::SternX * 0.55f, 0.f, Deck::StemX * 0.5f, Deck::StemX - 70.f })
+				{
+					for (const float Y : { -1.f, 0.f, 1.f })
+					{
+						const FVector2D P = At + Fwd * X + Side * (Y * (Deck::HalfBeam - 40.f));
+						FHitResult Hit;
+						const bool bHit = World->LineTraceSingleByObjectType(Hit, FVector(P.X, P.Y, Z + 2200.f), FVector(P.X, P.Y, Z - Deck::Draught - 40.f), Solid, Params);
+						UE_LOG(LogSovereignRealms, Log, TEXT("ship hull: %+.0f %+.0f (%.0f %.0f): %s %.0f%s"), X, Y, P.X, P.Y, bHit && Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("clear"),
+							bHit ? Hit.ImpactPoint.Z : 0.0, Fleet->IsWater(P) ? TEXT("") : TEXT(" (not water on the chart)"));
+					}
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship hull: aground %d"), Fleet->HullAground(At, Yaw));
+			}
+			else if (Verb == TEXT("dock") && Args.Num() >= 3)
+			{
+				// dock X Y [R m]: into the free berth within R (default its dock range) nearest that point, as the AI's ferry does
+				const float R = Args.Num() >= 4 ? FCString::Atof(*Args[3]) * 100.f : AVLTroopShip::DockRange;
+				const bool bOk = Ship->DockNear(FVector(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), Ship->GetActorLocation().Z), R);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: dock near %s %s"), *Args[1], bOk ? TEXT("ordered") : TEXT("refused: no free berth in reach"));
 			}
 			else if (Verb == TEXT("dock"))
 			{
