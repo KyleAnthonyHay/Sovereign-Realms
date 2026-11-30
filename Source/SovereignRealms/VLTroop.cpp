@@ -12,7 +12,7 @@ AVLTroop::AVLTroop()
 	bTroop = true;
 	bFootDust = false;
 	bFootsteps = false;
-	GetCharacterMovement()->JumpZVelocity = VLRules::TroopJumpZ;   // (archers and Jonathan get their own heights in BeginPlay)
+	GetCharacterMovement()->JumpZVelocity = VLRules::TroopJumpZ;   // (Jonathan: VLRules::JonathanJumpZ in BeginPlay)
 	DisplayName = TEXT("Troop");
 	UnitKind = TEXT("Swordsman");
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -21,10 +21,6 @@ AVLTroop::AVLTroop()
 void AVLTroop::BeginPlay()
 {
 	Super::BeginPlay();
-	if (KindId() == EVLUnitKind::Archer)
-	{
-		GetCharacterMovement()->JumpZVelocity = VLRules::ArcherJumpZ;
-	}
 	UVLArcherCombat::For(this);         // an archer: her bow (how she carries it, and shooting); nothing for the others
 	UVLSpy::For(this);                  // a spy: its spyglass, its hood's tail, its lantern
 	UVLCatapultCombat::For(this);       // a catapult: its arm, its wheels, its stones (VLCatapult.*)
