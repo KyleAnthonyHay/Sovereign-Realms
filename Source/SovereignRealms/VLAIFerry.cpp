@@ -471,6 +471,13 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 		F.LastTry = Clock;
 		return F.bHasHome && Ship->SailTo(F.Home);
 	};
+	// (batch 4) into a free berth by home, when it lies within reach of it: another ship in the harbour leaves the rest
+	// of the quay free. (CanDock is the player's dock button: never set for the commander's ship, so it docked only at
+	// the end of a course before)
+	auto DockHome = [&]()
+	{
+		return F.bHasHome && FVector::Dist2D(Ship->GetActorLocation(), F.Home) < AVLTroopShip::DockRange && Ship->DockNear(F.Home);
+	};
 
 	F.bExpeditionWantsGold = false;     // (looked at afresh below, each time the ship lies idle at home)
 	switch (F.Stage)
@@ -482,7 +489,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 			// (a saved game loaded with the ship abroad, or pushed off its berth: home first)
 			if (!Ship->IsSailing() && !Ship->IsDocking() && Clock - F.LastTry > 12.f)
 			{
-				if (!Ship->CanDock() || !Ship->Dock())
+				if (!DockHome())
 				{
 					SailHome();
 				}
@@ -770,12 +777,23 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s lands %d at %s"), Team, *FerryClk(Clock), *Ship->GetName(), Landed, *Ship->GetLandPoint().ToCompactString());
 			break;
 		}
-		// it lies off the shore: into the berth in reach, else the course again; after three tries, home with them
+		// it lies off the shore: into the free berth in reach nearest where it would land (another ship at the quay, the
+		// foe's own: the rest of it), else the course to a free berth further along that shore, else the course again;
+		// after three tries, home with them
 		if (Clock - F.LastTry > 6.f)
 		{
 			F.LastTry = Clock;
-			if (Ship->CanDock() && Ship->Dock())
+			if (Ship->DockNear(F.LandAt))
 			{
+				break;
+			}
+			FVLBerth Free;
+			const UVLFleet* Fleet = UVLFleet::Get(World);
+			if (F.Tries < 3 && Fleet && Fleet->FindBerth(FVector2D(F.LandAt), 6000.f, FVector2D(F.LandAt), Ship, Free)
+				&& FVector::Dist2D(Free.Land, Ship->GetActorLocation()) > AVLTroopShip::DockRange * 0.5f && Ship->SailTo(Free.Land))
+			{
+				++F.Tries;
+				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s finds no free berth in reach: on to one at %s"), Team, *FerryClk(Clock), *Ship->GetName(), *Free.Land.ToCompactString());
 				break;
 			}
 			if (++F.Tries > 3 || !Ship->SailTo(F.LandAt))
@@ -865,7 +883,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 		}
 		if (Clock - F.LastTry > 8.f)
 		{
-			if (!Ship->CanDock() || !Ship->Dock())
+			if (!DockHome())
 			{
 				SailHome();
 			}
