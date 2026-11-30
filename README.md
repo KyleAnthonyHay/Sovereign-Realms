@@ -133,7 +133,8 @@ Four levels, chosen on the New Game screen (or M while the Esc menu is open: the
   side, and forest everywhere else (see *Realm v3*).
 - `L_StonebridgeVale`: **Stonebridge Vale**, the fifth battle map, a river valley 512 m square between snowy
   mountains: two streams in gorges that meet and fall into the sea, one stone bridge over each, the middle between
-  them with two neutral mines and the ruins, a castle town with a walled harbour for each side (see *Stonebridge Vale*).
+  them with the one neutral mine and the ruins, two stone bridges over each stream, a castle town with a walled
+  harbour for each side (see *Stonebridge Vale*).
 - `L_SunderedIsles`: **Sundered Isles**, the naval battle map: two cliff isles that curve round a central sea (plateau,
   snowy peak, two farms, a torch-lit road down the terraces to a harbour, a waterfall) with a round beach island between
   them (two neutral mines, a stone circle); no way between the three lands but by troop ship, and the enemy commander
@@ -1104,7 +1105,7 @@ concept), and `PLAN.md` (the design: sizes, elevations, every coordinate, how it
 
 After the owner's concept picture of 2026-11-29 (a green valley with pine woods between snowy mountains, a river in a
 rocky gorge with a fall, two stone bridges, a castle town with a walled harbour for each side, mines in the rock, ruins
-in the middle), in the game's own blocks. The land is 512 m square in a map 620 m square (the sea all round it, for
+in the middle), in the game's own blocks; since 2026-11-30 with four bridges and one contested mine (below). The land is 512 m square in a map 620 m square (the sea all round it, for
 the troop ships; `MAP_EDGE` in `Tools/ue/build_stonebridgevale.py`). Made by Realm v3's pipeline, copied, with the
 Highlands' fresh water: `Tools/blender/stonebridgevale_layout.py` (the plan; `--debug` draws
 `Saved/stonebridgevale_plan.png`, `--balance` prints the routes; run with the tools' python: it writes
@@ -1119,15 +1120,25 @@ and the fall, the sea, the barrier and its lid), `assets/stone_bridge.py` (`SM_S
   the river down the east and round the south of the middle. They meet in the south-west and go over the cliff into
   the sea's inlet (a fall of 3.5 m). So the land is in three pieces: the player's bank (south-west and west, his castle
   town in the south-west), the enemy's (north-east and east, his town in the north-east) and the middle between the
-  streams. **One stone bridge over each stream** is the only way by land between a side and the middle (the plan shuts
-  each and looks for a route between the castles: none). The middle has the level ground to build on, the two neutral
-  mines side by side in a knoll of rock with a purple banner each, the old ruins south of them and in a glade to the
-  north.
+  streams. **Two stone bridges over each stream** are the only ways by land between a side and the middle: the *west*
+  and the *east* bridge on the straight road between the castles, and (the owner, 2026-11-30: "not just one choke
+  point") the **north bridge** over the Westwater, 94 m upstream of the west one, and the **south bridge** over the
+  river, 74 m downstream of the east one (the river's south-east bend was straightened for it). Each new bridge is a
+  side's way round: a road leaves its bank's road at the meadow, crosses, and joins the middle's roads (the north one
+  the glade's track, the south one the road through the middle). All four are the same `SM_StoneBridge`, tagged
+  `Name:Bridge`: troops walk them (the path grid finds their decks), and the enemy's commander reads them from the
+  level (below). The plan shuts each bridge in turn and still finds a route between the castles (572.8 m with the west
+  one down, 499.4 m with the east one, 432.6 m as before with a new one down), and none with both bridges of one
+  stream down. The middle has the level ground to build on, **the one neutral mine** in a knoll of rock at the map's
+  centre with a purple banner (the owner, 2026-11-30: "one gold mine in the middle"; before, two stood side by side
+  there), the old ruins south of it and in a glade to the north.
 - **Each side** starts with its castle, a watch tower on the road to its bridge, its home mine in a crag and **two
   farms** (the only battle map that gives farms: the others' rule is no farm, no barracks), and has a walled harbour:
   a quay under a stone wall with two towers, a stair down to it, a warehouse and a crane, the pier and the side's
-  troop ship. A second mine lies further off on its own bank under the mountains (neutral: a Builder claims it), with
-  a meadow on the road to it. **The farms are real** (the owner, 2026-11-29: the towns had six cottages nobody owned
+  troop ship. A side has no second mine of its own any more (each bank had a neutral one far off under the mountains
+  until 2026-11-30; `FAR_MINES = True` in the plan brings both back, with their crags, meadows and roads): the gold
+  beyond the home mine is the centre's. The meadow on each bank's road is now on the way to its second bridge. **The
+  farms are real** (the owner, 2026-11-29: the towns had six cottages nobody owned
   and six fenced fields that only looked like farms; "remove those, or have the player start with farms"): a
   `SM_Farmstead_A` and a `SM_Farmstead_B` a side, tagged `Selectable`, `Name:Farm`, `Team:<t>` by the level's builder,
   so they pay food, house troops and can be raised a level from the first second, and as the map's own they do not
@@ -1135,21 +1146,30 @@ and the fall, the sea, the barrier and its lid), `assets/stone_bridge.py` (`SM_S
   to the gates: 39.7 and 30.3 m for the player, 42.3 and 55.0 m for the enemy). The cottages and the fields are gone;
   nothing in the towns only looks like a building. (A map's own farm that falls leaves its wheat standing: the wheat
   is the level's, placed from the farmstead's sidecar.)
-- **Everything else is wood or rock**, behind the hidden walls and the lid as on Realm v3: 58,700 m² of the land's
-  207,000 m² can be walked on; 3,818 trees in 9.3 hectares of wood (thick stands and lighter wood), 3.8 hectares of
+- **Everything else is wood or rock**, behind the hidden walls and the lid as on Realm v3: 56,800 m² of the land's
+  207,000 m² can be walked on; 4,054 trees in 9.7 hectares of wood (thick stands and lighter wood), 3.8 hectares of
   mountains up to 68 m with snow on their tops.
 - **From the sea**: each harbour's quay, and an old stone landing with a stair on each side's coast north of its town,
   where the other side's ship can put troops ashore. The beaches are the shore system's (`UVLShore`): nothing is made
   for them here.
 - **Balance** (the plan's own measure, without trees): castle door to its own bridge 103.4 m for the player and
-  101.1 m for the enemy, to the middle 210.8 / 221.8 m, to the nearer middle mine 189.5 / 183.1 m, to the other castle
-  432.6 m. The two sides are not each other's mirror.
-- **The ground**: 64 tiles, 4.48 M faces at LOD 0 (1.60 / 1.38 M at LODs 1 and 2; 8.9 M triangles at LOD 0, a third
-  more than Realm v3's: the mountains); the streams' surface is one sheet of joined faces (14,500 with the fall).
+  101.1 m for the enemy, to its second bridge 192.8 / 175.4 m, to the middle 210.8 / 221.8 m, to the centre's mine
+  219.5 / 213.1 m (one mine now, on the map's middle line: 3 % apart), to the other castle 432.6 m. The two sides are
+  not each other's mirror: the map turns about its middle (the player's second bridge is in the north, the enemy's in
+  the south).
+- **The enemy's commander** (`FVLAIMap::Build`, from the level's tags, so in a packaged game too): the west and the
+  east bridge are "the crossing" (near the line between the castles), the north and the south one "a flank bridge"
+  each (119 and 107 m off that line; the limit is 24 % of the castles' 381 m), which Hard sends a second body round;
+  it finds one neutral mine. In the editor it also reads `SourceArt/stonebridgevale.json` (the markers, now with
+  `NorthBridge` and `SouthBridge`, and each side's bridge end: the west and the east bridge's, as before).
+- **The ground**: 64 tiles, 4.43 M faces at LOD 0 (1.58 / 1.37 M at LODs 1 and 2; some 8.9 M triangles at LOD 0, a
+  third more than Realm v3's: the mountains); the streams' surface is one sheet of joined faces (14,400 with the fall).
 - **Checked in the game** (`python Tools/stonebridgevale_shots.py game`: the editor binary with `-game`, no open
   editor needed; the pictures in `Saved/Screenshots/VL/stonebridgevale_*.png`): the level opens, the path grid's main
   region is 54,400 m², both troop ships lie at their piers, the enemy's commander reads four neutral mines and the two
-  crossings, the shore system lays its beaches under the cliffs. No test suite was run on it.
+  crossings, the shore system lays its beaches under the cliffs. No test suite was run on it. Again on 2026-11-30,
+  after the two bridges and the one mine (`... game bridge_n bridge_s mines`): the commander reads one neutral mine,
+  two crossings and two flank bridges; both troop ships at their piers.
 - **The shores** (see *The shorelines*): the lowland's banks (4 m over the sea) step down to the beach in terraces
   of grass along the south and the east coast; the mountains' walls and the sea stacks keep their cliffs with the
   beach at their foot; the walled harbours and the river's mouth are left clear. `python3 Tools/shore_shots.py stonebridgevale`.
@@ -1159,7 +1179,8 @@ and the fall, the sea, the barrier and its lid), `assets/stone_bridge.py` (`SM_S
 After the owner's concept picture of 2026-11-29 (deep blue sea; two tall cliff-edged isles facing each other, each with
 a snowy peak, a gold mine cave, watch towers, the castle and its fields on the high plateau, a winding road with
 torches down the cliff to a harbour, and a waterfall; a round island between them with a beach, two contested mines
-under purple banners and an ancient stone circle; rocky islets in the sea), in the game's own blocks. **There is no way
+under purple banners and an ancient stone circle; rocky islets in the sea), in the game's own blocks; since 2026-11-30
+the island has one mine (below). **There is no way
 between the three lands but by troop ship.** The ground's grid is 576 m square in a map 700 m square (`MAP_EDGE` in
 `Tools/ue/build_sunderedisles.py`). Made by Realm v3's pipeline, copied: `Tools/blender/sunderedisles_layout.py` (the
 plan; `--debug` draws `Saved/sunderedisles_plan.png`, `--check` prints the routes; run with the tools' python: it
@@ -1210,9 +1231,11 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
 - **The island** in the middle: an oval 144 x 124 m (13,500 m²), level and only 2.5 m over the sea, so the shore
   system (`UVLShore`) lays the beach all round it and steps the land down to it: nothing is made for the beach here,
   and no hidden wall stands round the island (the sea is its edge). The **stone circle** (eleven standing stones round
-  old paving, the great arch at its north) in its middle, a **neutral gold mine in a crag** either side of it with two
-  purple banners each (`MI_Vox_cloth_Neutral`, made by the level's builder from the enemy's cloth). All of it is
-  ground to walk and build on.
+  old paving, the great arch at its north) in its middle, and **one neutral gold mine in a crag** south of it, on the
+  island's middle line (x = 0: as far from either harbour), its mouth to the south, with two purple banners
+  (`MI_Vox_cloth_Neutral`, made by the level's builder from the enemy's cloth); a track goes round the crag from the
+  circle on either side. (The owner, 2026-11-30: "one gold mine in the middle"; before, a mine stood either side of the
+  circle. Each side keeps its home mine on its plateau.) All of it is ground to walk and build on.
 - **Islets**: fourteen rocks of 3 to 9.5 m (half size) in the sea, trees on the bigger ones, clear of the ships' ways
   (harbour to harbour along the south, each harbour to its side of the island).
 - **By ship**: each side's ship lies at its pier. It docks at either harbour's quay and anywhere along the island's
@@ -1235,8 +1258,8 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   troops home. **Mine expeditions:** once its economy stands (a farm, a barracks and a range; 150 to 300 s in) and the
   island has a free vein, the next crossing carries a Builder and one to three guards there instead (a Builder to spare
   at home, the mine's price in hand, four troops staying home besides the guards; it saves for the price meanwhile).
-  The Builder claims the island's free mines one after the other and stays to mend them, and claims one again that
-  fell; its guards keep with it. Its land logic (building, patrols, guards, defending) keeps to its own isle.
+  The Builder claims the island's free mine (one since 2026-11-30: whoever lands first has it, the other side must
+  take it down to claim it) and stays to mend it, and claims it again when it fell; its guards keep with it. Its land logic (building, patrols, guards, defending) keeps to its own isle.
   `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** guard its ship at sea.
 - **The ground**: 232 tiles, 3.06 M faces at LOD 0 (1.19 / 1.04 M at LODs 1 and 2); 1,323 trees, 1,214 of them the
   terraces' wood. 24,200 m² of the player's isle, 23,600 m² of the enemy's and all of the island can be walked on.
