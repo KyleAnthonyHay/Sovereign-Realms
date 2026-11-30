@@ -913,9 +913,16 @@ int32 UVLCommand::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* Target, b
 		ClearStanding(Fighters);    // an attack ordered ends a patrol or a guard (a fight of their own on one does not)
 	}
 	int32 Ordered = 0;
-	Ordered += UVLSwordsmanCombat::OrderAttack(Units, Target, bRun);        // the swordsmen among them
-	Ordered += UVLArcherCombat::OrderAttack(Units, Target, bRun);           // the archers (those on the tower shoot from it)
-	Ordered += UVLCatapultCombat::OrderAttack(Units, Target, bRun);         // the catapults (they roll into reach and throw)
+	// a group of the player's far from it marches there in its formation first (THE APPROACH IN FORMATION); the
+	// units' own fights (bInnerOrder) are fought at once, the chain's own attacks (bChainOrder) march too
+	TArray<AVLKing*> Direct = Units;
+	if (!bInnerOrder || bChainOrder)
+	{
+		Ordered += StartApproach(Direct, Target, bRun);
+	}
+	Ordered += UVLSwordsmanCombat::OrderAttack(Direct, Target, bRun);       // the swordsmen among them
+	Ordered += UVLArcherCombat::OrderAttack(Direct, Target, bRun);          // the archers (those on the tower shoot from it)
+	Ordered += UVLCatapultCombat::OrderAttack(Direct, Target, bRun);        // the catapults (they roll into reach and throw)
 	if (Ordered > 0 && bMarker && Units[0]->Team == UVLBattle::Mine())
 	{
 		AddMarker(Target->GetActorLocation());
@@ -1957,6 +1964,14 @@ void UVLCommand::ClearStanding(const TArray<AVLKing*>& Units)
 			Chains.RemoveAt(i);
 		}
 	}
+	for (int32 i = Approaches.Num() - 1; i >= 0; --i)
+	{
+		Approaches[i].Members.RemoveAll([&Units](const TWeakObjectPtr<AVLKing>& M) { return !M.IsValid() || Units.Contains(M.Get()); });
+		if (Approaches[i].Members.Num() == 0)
+		{
+			Approaches.RemoveAt(i);
+		}
+	}
 }
 
 void UVLCommand::OrderStop(const TArray<AVLKing*>& InUnits)
@@ -2953,9 +2968,10 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 		return true;
 	}
 	// at once: whatever they were doing ends (the order's own call ends their standing orders and chains)
-	// THE ORDER STACK (MaxOrderStack): an attack or a plain move pushed onto the chain units are on keeps what it still
-	// had to do under the new order. (Read before the order is given: that ends their old chain.) A move given while the
-	// top of the stack is itself a walk under way takes that walk's place ("go there instead"; what is under it stays).
+	// THE ORDER STACK (MaxOrderStack): an attack given to units whose chain is on an attack under way is pushed onto
+	// it: what that chain still had to do stays under the new target. (Read before the order is given: that ends their
+	// old chain.) A plain move pushes nothing (the owner, 2026-11-30: "if you right-click, that's where they're going"):
+	// it clears the chain and they go there; so does an attack given to units whose chain is not on an attack now.
 	// Units from several chains (two groups sent at the tower one after the other, then selected together and sent at
 	// the farm) each keep their own: one order for all of them (one ring round the target, one formation), then a chain
 	// per old chain, the new item on top of what that one still had. Those on no chain get the new item alone.
@@ -2985,12 +3001,12 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 				if (Ci != INDEX_NONE)
 				{
 					const FChain& OldChain = Chains[Ci];
-					for (int32 k = 0; k < OldChain.Items.Num(); ++k)
+					const bool bPush = Item.bAttack && OldChain.bStarted && OldChain.Items.Num() > 0 && OldChain.Items[0].bAttack;
+					for (int32 k = 0; bPush && k < OldChain.Items.Num(); ++k)
 					{
 						const FChainItem& Old = OldChain.Items[k];
 						const bool bGone = Old.bAttack && (!Old.Target.IsValid() || Old.Target.Get() == Target || (Battle && !Battle->IsAlive(Old.Target.Get())));
-						const bool bReplaced = !Item.bAttack && !Old.bAttack && k == 0 && OldChain.bStarted;
-						if (!bGone && !bReplaced && P.Under.Num() < MaxOrderStack - 1)
+						if (!bGone && P.Under.Num() < MaxOrderStack - 1)
 						{
 							P.Under.Add(Old);
 						}
@@ -3186,20 +3202,6 @@ bool UVLCommand::HasChain(const AVLKing* Unit) const
 	return Unit && Chains.ContainsByPredicate([Unit](const FChain& C) { return C.Members.Contains(Unit); });
 }
 
-bool UVLCommand::StacksMove(const TArray<AVLKing*>& Units) const
-{
-	if (Units.Num() == 0)
-	{
-		return false;
-	}
-	if (VLNet::IsClient(this))
-	{
-		return true;            // (the chains are the host's: OrderChain sends the move there and it decides)
-	}
-	// (any of them on a chain: each chain's members get the move pushed on their own stack, OrderChain)
-	return Units.ContainsByPredicate([this](const AVLKing* U) { return HasChain(U); });
-}
-
 void UVLCommand::GetChains(TArray<FChainView>& Out) const
 {
 	Out.Reset();
@@ -3272,10 +3274,15 @@ void UVLCommand::IssueChainItem(FChain& C)
 	// (their chain's own orders: an inner hand, so the chain itself is not ended by them; no marker, no click)
 	TGuardValue<bool> Inner(bInnerOrder, true);
 	TGuardValue<bool> Quiet(bQuietMove, true);
+	for (FApproach& A : Approaches)
+	{
+		A.Members.RemoveAll([&Live](const TWeakObjectPtr<AVLKing>& M) { return Live.Contains(M.Get()); });     // (the march on the last item is over)
+	}
 	if (It.bAttack)
 	{
 		if (AActor* T = It.Target.Get())
 		{
+			TGuardValue<bool> ChainOrder(bChainOrder, true);        // (it may march there in formation)
 			OrderAttack(Live, T, It.bRun, false);
 		}
 	}
@@ -3336,7 +3343,7 @@ void UVLCommand::TickChains(float Dt)
 				for (const AVLKing* U : Live)
 				{
 					// (fighting back against another foe on the way counts as on it: it goes back to it after)
-					bOn |= FightTarget(U) == T || (U->HasOrder() && !U->bAutoAttack && CanAttack(U)) || SavedAttackOf(U) == T;
+					bOn |= FightTarget(U) == T || (U->HasOrder() && !U->bAutoAttack && CanAttack(U)) || SavedAttackOf(U) == T || ApproachTargetOf(U) == T;
 				}
 				bDone = !bOn;
 			}
@@ -3375,6 +3382,185 @@ void UVLCommand::TickChains(float Dt)
 		{
 			TGuardValue<bool> Quiet(bQuietMove, true);
 			OrderFollow(Live, Rejoin, false);
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ the approach in formation
+
+AActor* UVLCommand::ApproachTargetOf(const AVLKing* Unit) const
+{
+	for (const FApproach& A : Approaches)
+	{
+		if (A.Members.Contains(const_cast<AVLKing*>(Unit)))
+		{
+			return A.Target.Get();
+		}
+	}
+	return nullptr;
+}
+
+int32 UVLCommand::StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bRun)
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Battle || !Target || Target->ActorHasTag(TEXT("Dummy")) || Cast<AVLTroopShip>(Target))
+	{
+		return 0;                   // (a training dummy, a ship's hull at the shore: as they always were)
+	}
+	TArray<AVLKing*> Group = Units.FilterByPredicate([](const AVLKing* U)
+	{
+		return CanAttack(U) && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && !U->bTowerGuard && !PlayedByHand(U);
+	});
+	if (Group.Num() < 2 || !Battle->IsHuman(Group[0]->Team))
+	{
+		return 0;                   // (one troop, or the enemy commander's: at once, as before)
+	}
+	const int32 P = PlatoonOf(Group);
+	const EVLFormation Shape = P != INDEX_NONE ? Platoons[P].Formation : LooseFormation;
+	if (!MarchTogether(Group, Shape))
+	{
+		return 0;                   // (Loose with March together off: each his own way, as before)
+	}
+	// the engagement range: the swordsmen's charge; with archers among them, their reach; with a catapult, its
+	float Engage = ApproachEngage;
+	for (const AVLKing* U : Group)
+	{
+		if (U->KindId() == EVLUnitKind::Catapult)
+		{
+			Engage = FMath::Max(Engage, VLRules::CatapultRange * 0.8f);
+		}
+		else if (U->IsRanged())
+		{
+			Engage = FMath::Max(Engage, GetDefault<UVLArcherCombat>()->Range * 0.85f);
+		}
+	}
+	float Front = TNumericLimits<float>::Max();
+	for (const AVLKing* U : Group)
+	{
+		Front = FMath::Min(Front, Battle->DistanceTo(Target, U->GetFeet()));
+	}
+	if (Front <= Engage + ApproachMinExtra)
+	{
+		return 0;                   // (close already: they fall on it at once)
+	}
+	FApproach& A = Approaches.AddDefaulted_GetRef();
+	for (AVLKing* U : Group)
+	{
+		A.Members.Add(U);
+	}
+	A.Target = Target;
+	A.Shape = Shape;
+	A.Engage = Engage;
+	A.bRun = bRun;
+	A.Clock = 0.5f;
+	AimApproach(A);
+	Units.RemoveAll([&Group](const AVLKing* U) { return Group.Contains(U); });
+	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) march on %s in %s (%.0f cm off), to fall on it from %.0f cm"), Group.Num(), *GetNameSafe(Target), FormationName(Shape), Front, Engage);
+	return Group.Num();
+}
+
+void UVLCommand::AimApproach(FApproach& A)
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	AActor* T = A.Target.Get();
+	if (!Battle || !T)
+	{
+		return;
+	}
+	// those not fighting back right now (they march on after their fight: RETALIATION on a walk)
+	TArray<AVLKing*> Walk;
+	FVector Mid = FVector::ZeroVector;
+	for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+	{
+		if (M.IsValid() && M->IsAlive() && !IsFightingNow(M.Get()) && !HasSavedWalk(M.Get()))
+		{
+			Walk.Add(M.Get());
+			Mid += M->GetFeet();
+		}
+	}
+	A.AimedAt = T->GetActorLocation();
+	A.LastAim = A.Age;
+	if (Walk.Num() == 0)
+	{
+		return;
+	}
+	Mid /= float(Walk.Num());
+	// to a point short of it on their side, within the engagement range: the front reaches the range on the way
+	FVector Near = T->GetActorLocation();
+	Battle->DistanceTo(T, Mid, &Near);
+	FVector Away = (Mid - Near).GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		Away = (Mid - T->GetActorLocation()).GetSafeNormal2D();
+	}
+	const FVector Stage = Near + Away * (A.Engage * 0.7f);
+	TGuardValue<bool> Inner(bInnerOrder, true);       // (the attack order's own march: its chain and stack stay)
+	TGuardValue<bool> Quiet(bQuietMove, true);
+	OrderMove(Walk, FVector(Stage.X, Stage.Y, Near.Z), A.bRun, A.Shape);
+}
+
+void UVLCommand::TickApproaches(float Dt)
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	for (int32 i = Approaches.Num() - 1; i >= 0; --i)
+	{
+		FApproach& A = Approaches[i];
+		A.Members.RemoveAll([](const TWeakObjectPtr<AVLKing>& M) { return !M.IsValid() || M->IsDead() || PlayedByHand(M.Get()); });
+		AActor* T = A.Target.Get();
+		if (A.Members.Num() == 0 || !T || !Battle || !Battle->IsAlive(T))
+		{
+			Approaches.RemoveAt(i);     // (the target fell meanwhile: their chain, if any, moves on)
+			continue;
+		}
+		A.Clock -= Dt;
+		A.Age += Dt;
+		if (A.Clock > 0.f)
+		{
+			continue;
+		}
+		A.Clock = 0.25f;
+		float Front = TNumericLimits<float>::Max();
+		bool bMarching = false;
+		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+		{
+			Front = FMath::Min(Front, Battle->DistanceTo(T, M->GetFeet()));
+			bMarching |= M->IsOnOrder() || HasSavedWalk(M.Get()) || IsFightingNow(M.Get());
+		}
+		if (Front > A.Engage && bMarching && A.Age < ApproachMaxSeconds)
+		{
+			// a foe's unit that walks on: the march aims again
+			if (Cast<AVLKing>(T) && FVector::Dist2D(T->GetActorLocation(), A.AimedAt) > 700.f && A.Age - A.LastAim > 1.5f)
+			{
+				AimApproach(A);
+			}
+			continue;
+		}
+		// in range (or there, or held up for good): they fall on it. One fighting back right now goes for it after
+		// his fight (SaveAttack: RETALIATION on an attack order)
+		TArray<AVLKing*> Go;
+		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+		{
+			AVLKing* U = M.Get();
+			if (IsFightingNow(U) && U->bAutoAttack)
+			{
+				DropSavedWalk(U);
+				SaveAttack(U, T);
+			}
+			else
+			{
+				Go.Add(U);
+			}
+		}
+		const bool bRun = A.bRun;
+		const int32 N = A.Members.Num();
+		const float Engage = A.Engage;
+		Approaches.RemoveAt(i);
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) in range of %s (%.0f cm, from %.0f): they fall on it"), N, *GetNameSafe(T), Front, Engage);
+		if (Go.Num() > 0)
+		{
+			TGuardValue<bool> Inner(bInnerOrder, true);   // (the same attack order: its chain and stack stay)
+			TGuardValue<bool> ChainOrder(bChainOrder, false);
+			OrderAttack(Go, T, bRun, false);
 		}
 	}
 }
@@ -4147,6 +4333,8 @@ FString UVLCommand::DescribeOrders(const TArray<AVLKing*>& Units) const
 
 void UVLCommand::TickOrders(float Dt)
 {
+	// ---- groups marching on their target in formation: they fall on it once in range (THE APPROACH IN FORMATION)
+	TickApproaches(Dt);
 	// ---- order chains (Shift + click): the next order once the one under way is done
 	TickChains(Dt);
 

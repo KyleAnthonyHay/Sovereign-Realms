@@ -1668,12 +1668,6 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 		// Shift with a chain of attacks under way (or an attack they were ordered into): the walk is its next order
 		Command->OrderChain(Units, nullptr, Ground, bRun, Command->SelectionFormation(), true, Rejoin);
 	}
-	else if (!bQueue && Command->StacksMove(Units))
-	{
-		// a plain move to units on a chain: pushed on their order stack (UVLCommand::MaxOrderStack); once there they
-		// go back to what they were doing
-		Command->OrderChain(Units, nullptr, Ground, bRun, Command->SelectionFormation(), false, Rejoin);
-	}
 	else
 	{
 		Command->OrderMove(Units, Ground, bRun, Command->SelectionFormation(), bQueue);

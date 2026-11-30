@@ -113,6 +113,22 @@ public:
 	/** Those of Units that can fight go and attack Target (a dummy) until they get another order; the others are
 	 *  left as they are. Returns how many were ordered. */
 	int32 OrderAttack(const TArray<AVLKing*>& Units, AActor* Target, bool bRun, bool bMarker = true);
+	/**
+	 * THE APPROACH IN FORMATION (the owner, 2026-11-30: a platoon sent to attack broke formation, each running at the
+	 * target by his own way). A group of the player's that marches together (MarchTogether: a platoon in a formation,
+	 * several troops selected) ordered at a foe further off than its engagement range first marches there in its
+	 * formation, at the slowest member's pace (UpdateMarchPace, as any march), and only falls on it once its front is
+	 * within that range (ApproachEngage for swordsmen; with archers among them, their reach; with a catapult, its): then
+	 * the usual attack (each to his place round the target, archers shooting from where they stand). A foe's unit that
+	 * walks on is followed (the march aims again). Struck on the way, they fight back and march on (RETALIATION on a
+	 * walk); those still fighting when the rest engage go for the target after their fight. Given in OrderAttack (not
+	 * for the units' own fights), so for a right click, a left click on a foe, the order stack and a Shift queue alike.
+	 * Any other order ends it. ApproachTargetOf: the target the unit is marching on, or null.
+	 */
+	AActor* ApproachTargetOf(const AVLKing* Unit) const;
+	static constexpr float ApproachEngage = 900.f;       // melee: from this far they charge
+	static constexpr float ApproachMinExtra = 800.f;     // no nearer than the engagement range and this: at once, no march
+	static constexpr float ApproachMaxSeconds = 240.f;   // a march that never gets there attacks anyway (the map across is ~100 s)
 	/** A unit fell (UVLBattle): out of the selection, its platoon and the tower. */
 	void OnUnitDied(AVLKing* Unit);
 	/** The unit drops the attack it was ordered to (OrderMove does this: any other order ends an attack). */
@@ -207,22 +223,18 @@ public:
 	 * rest of its items; the same target once only). So "attack the watch tower", then "attack the farm": they go for
 	 * the farm, and once it is razed they pop back to the tower (an item whose target has fallen meanwhile is passed
 	 * over). The same for the overview's clicks and the hero view's command mode (both come through OrderChain), and in
-	 * a multiplayer match on the host (the order is sent there). A PLAIN MOVE given at once is pushed the same way
-	 * (the owner's call, 2026-11-29: it no longer clears the stack): attacking the watch tower, sent somewhere, they
-	 * go there and then pop back to the tower. The walk on top stays interruptible (they fight back on the way and
-	 * walk on); an attack stays uninterruptible. A move given while the top is itself a walk takes that walk's place
-	 * (a second click redirects it; what is under it stays). Shift + a move or an attack goes on the end of it, as
-	 * before. Units from several chains each keep their own stack under the new order (one order for all of them, a
-	 * chain per old chain). While the item on top is an attack, a unit struck by another foe within its view fights it
-	 * and then goes back to that target (SaveAttack, RETALIATION below): the stack does not move meanwhile. What clears
-	 * the stack: Stop, Hold, a patrol, guard, follow, attack-move, garrison or any other order that is not a plain move
-	 * or an attack. A plain move to units on no chain makes none (nothing to push onto). At most MaxOrderStack items.
+	 * a multiplayer match on the host (the order is sent there). Only an attack pushes, and only onto a chain whose
+	 * item under way is an attack. A PLAIN MOVE (a right click on the ground, no Shift) clears the stack and they go
+	 * there (the owner, 2026-11-30: "if you right-click, that's where they're going"; the push of plain moves of
+	 * 2026-11-29 was a misunderstanding). Shift + a move or an attack goes on the end of the queue (the chain; with
+	 * none and only walks, their pathway), done in turn: for single troops and platoons alike, in the overview and the
+	 * hero view's command mode. Units from several chains each keep their own stack under a pushed attack (one order
+	 * for all of them, a chain per old chain). While the item on top is an attack, a unit struck by another foe within
+	 * its view fights it and then goes back to that target (SaveAttack, RETALIATION below): the stack does not move
+	 * meanwhile. What clears the stack: a plain move, Stop, Hold, a patrol, guard, follow, attack-move, garrison, an
+	 * attack given while no attack is under way, or any other order. At most MaxOrderStack items.
 	 */
 	static constexpr int32 MaxOrderStack = 8;
-	/** Does a plain move given at once to these units go on their order stack (OrderChain) rather than OrderMove: any
-	 *  of them is on a chain (each chain's members get it on their own stack). On a multiplayer client always (the
-	 *  host keeps the chains and decides). */
-	bool StacksMove(const TArray<AVLKing*>& Units) const;
 	/** Is it on a chain (its first order under way, or waiting for what it is doing)? */
 	bool HasChain(const AVLKing* Unit) const;
 	/** Every chain (the HUD's numbered markers): its living members, its items in order (the first under way if
@@ -543,6 +555,25 @@ private:
 	TMap<TWeakObjectPtr<AVLKing>, TWeakObjectPtr<AActor>> SavedAttacks;
 	void IssueChainItem(FChain& C);
 	void TickChains(float Dt);
+	/** A group marching on its target in formation (THE APPROACH IN FORMATION, OrderAttack). */
+	struct FApproach
+	{
+		TArray<TWeakObjectPtr<AVLKing>> Members;
+		TWeakObjectPtr<AActor> Target;
+		FVector AimedAt = FVector::ZeroVector;      // where the target was when the march was last aimed
+		EVLFormation Shape = EVLFormation::Line;
+		float Engage = 0.f;                         // cm from the target the front falls on it
+		float Clock = 0.f;
+		float Age = 0.f;
+		float LastAim = 0.f;
+		bool bRun = false;
+	};
+	TArray<FApproach> Approaches;
+	bool bChainOrder = false;       // IssueChainItem: the chain's attack may march there in formation too
+	/** Those of Units that march on Target in formation (taken out of Units); returns how many. */
+	int32 StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bRun);
+	void AimApproach(FApproach& A);
+	void TickApproaches(float Dt);
 	int32 FindRoute(const TArray<AVLKing*>& Units, bool bLoop) const;
 	bool WardPos(const AActor* Ward, FVector& Out) const;
 	bool PickRoamPoint(FRoamer& R);

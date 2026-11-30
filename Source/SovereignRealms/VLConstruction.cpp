@@ -1255,10 +1255,11 @@ AActor* UVLConstruction::PlaceBuilding(const FVLPlacement& Where, const TArray<A
 		{
 			if (It->IsAlive() && It->Team == Where.Team && !It->IsGarrisoned() && Inside(FVector2D(It->GetFeet()), BC, BH + FVector2D(60.f, 60.f), BY) && !InPlayersHands(*It))
 			{
-				// (a Builder with a queue keeps it: the job it was on goes back on its front, after the step aside)
+				// (a Builder keeps its job and its queue: the job it was on goes back on its front, after the step aside;
+				// a Shift-placed site laid where a Builder stands no longer takes his work away)
 				UVLBuilderWork* Queued = UVLBuilderWork::For(*It, false);
 				TArray<UVLBuilderWork::FTask> Keep;
-				if (Queued && Queued->HasTasks())
+				if (Queued && (Queued->HasTasks() || Queued->GetJob()))
 				{
 					if (AActor* OnJob = Queued->GetJob())
 					{

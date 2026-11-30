@@ -412,11 +412,12 @@ namespace
 		return nullptr;
 	}
 
-	FAutoConsoleCommandWithWorldAndArgs CmdOrder(TEXT("vl.Order"), TEXT("vl.Order <who> X Y [Z] [run] [click]: an order as a right click gives it (click: through the king's own right click, AVLKing::OrderOn: the order stack, the snap to the map's ground). who: selection | all | troops | king | archers | swordsmen | a name (Swordsman_2)"),
+	FAutoConsoleCommandWithWorldAndArgs CmdOrder(TEXT("vl.Order"), TEXT("vl.Order <who> X Y [Z] [run] [click] [shift]: an order as a right click gives it (click: through the king's own right click, AVLKing::OrderOn: the order stack, the snap to the map's ground; shift: a Shift + right click, on the end of their queue). who: selection | all | troops | king | archers | swordsmen | a name (Swordsman_2)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](TArray<FString> Args, UWorld* World)
 		{
 			UVLCommand* Command = UVLCommand::Get(World);
-			const bool bClick = Args.RemoveAll([](const FString& A) { return A.Equals(TEXT("click"), ESearchCase::IgnoreCase); }) > 0;
+			const bool bShift = Args.RemoveAll([](const FString& A) { return A.Equals(TEXT("shift"), ESearchCase::IgnoreCase); }) > 0;
+			const bool bClick = Args.RemoveAll([](const FString& A) { return A.Equals(TEXT("click"), ESearchCase::IgnoreCase); }) > 0 || bShift;
 			if (!Command || Args.Num() < 3)
 			{
 				return;
@@ -447,7 +448,7 @@ namespace
 				{
 					if (Cast<APlayerController>(It->GetController()))
 					{
-						It->OrderOn(Units, nullptr, Ground, bRun, false);
+						It->OrderOn(Units, nullptr, Ground, bRun, bShift);
 						return;
 					}
 				}

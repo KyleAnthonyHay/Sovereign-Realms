@@ -1385,10 +1385,10 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 			{
 				Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
 			}
-			if (!ShiftDown(PCtrl) && Command->StacksMove(Units))
+			if (ShiftDown(PCtrl) && Units.ContainsByPredicate([Command](const AVLKing* U) { return Command->HasChain(U) || UVLCommand::IsInOrderedFight(U); }))
 			{
-				// (on a chain: pushed on their order stack, as a right click in the world: UVLCommand::MaxOrderStack)
-				Command->OrderChain(Units, nullptr, To, false, Command->SelectionFormation(), false);
+				// (Shift with a queue of attacks under way: the walk on the end of it, as a Shift + right click in the world)
+				Command->OrderChain(Units, nullptr, To, false, Command->SelectionFormation(), true);
 			}
 			else
 			{

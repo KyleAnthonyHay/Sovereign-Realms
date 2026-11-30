@@ -2355,9 +2355,10 @@ void AVLHUD::DrawOrderChains()
 		FVector From = FVector::ZeroVector;
 		for (const AVLKing* M : C.Members) { From += M->GetFeet(); }
 		From = Ground(From / C.Members.Num());
-		if (bPlan && !C.bStarted)
+		if (!C.bStarted)
 		{
-			// waiting for what they are on: the chain goes on from the end of their pathway (DrawRouteLines draws it)
+			// waiting for what they are on: the chain goes on from the end of their pathway (DrawRouteLines draws it),
+			// in the overview as in command mode, so the queue reads as one line in the order it will be done
 			TArray<FVector> Route, Legs;
 			C.Members[0]->GetPathway(Route, Legs);
 			if (Legs.Num() > 0) { From = Ground(Legs.Last()); }
