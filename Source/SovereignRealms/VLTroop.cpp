@@ -12,6 +12,7 @@ AVLTroop::AVLTroop()
 	bTroop = true;
 	bFootDust = false;
 	bFootsteps = false;
+	GetCharacterMovement()->JumpZVelocity = VLRules::TroopJumpZ;   // (Jonathan: VLRules::JonathanJumpZ in BeginPlay)
 	DisplayName = TEXT("Troop");
 	UnitKind = TEXT("Swordsman");
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;

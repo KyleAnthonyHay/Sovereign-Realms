@@ -599,7 +599,8 @@ int32 UVLConstruction::CountRaised(EVLBuilding Kind, int32 Team) const
 	{
 		for (const FVLBuildingState& B : Battle->GetBuildings())
 		{
-			N += (B.Kind == Kind && B.Team == Team && B.IsAlive() && B.bRuntime) ? 1 : 0;
+			// (a farm the map itself places counts too: the owner 2026-11-30. Other kinds: only those raised in the match)
+			N += (B.Kind == Kind && B.Team == Team && B.IsAlive() && (B.bRuntime || Kind == EVLBuilding::Farm)) ? 1 : 0;
 		}
 	}
 	return N;

@@ -108,7 +108,7 @@ AVLKing::AVLKing()
 	Move->GroundFriction = 8.f;
 	Move->MaxStepHeight = 58.f;                 // a 50 cm block is a step, as in any block world
 	Move->SetWalkableFloorAngle(50.f);
-	Move->JumpZVelocity = 540.f;
+	Move->JumpZVelocity = VLRules::HeroJumpZ;       // (a hero: King David; AVLTroop lowers it to VLRules::TroopJumpZ)
 	Move->AirControl = 0.9f;                    // steer in the air: turn and change direction mid-jump
 	Move->AirControlBoostMultiplier = 2.f;
 	Move->FallingLateralFriction = 0.5f;        // a change of direction in the air takes hold quickly

@@ -480,7 +480,7 @@ only while a Builder works at it.
 | Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 4 |
 | Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, +1 a castle level |
 
-Limits count only what a side raised in the match (the map's own farms and tower are its endowment). The first draft
+Limits count only what a side raised in the match (the map's own tower is its endowment), **except farms: the map's own farms count toward the farm limit** (the owner 2026-11-30). The first draft
 never built a town hall, so it is not in the menu. Prices are the first draft's (`GranaryStats` 120 gold, `TreasuryStats`
 140). **Every time is twice the first draft's** (the owner's call, 2026-11-22: "if something takes 30 seconds, it should
 take 1 minute"): every site, every troop's training and every level raised; the Watch Tower takes three times as long
@@ -1141,8 +1141,8 @@ and the fall, the sea, the barrier and its lid), `assets/stone_bridge.py` (`SM_S
   farms are real** (the owner, 2026-11-29: the towns had six cottages nobody owned
   and six fenced fields that only looked like farms; "remove those, or have the player start with farms"): a
   `SM_Farmstead_A` and a `SM_Farmstead_B` a side, tagged `Selectable`, `Name:Farm`, `Team:<t>` by the level's builder,
-  so they pay food, house troops and can be raised a level from the first second, and as the map's own they do not
-  count in the farm limit. They stand either side of each town, a dirt track from each gate to the road (castle door
+  so they pay food, house troops and can be raised a level from the first second, and (since 2026-11-30) they
+  count toward the farm limit (two of the three at castle level 1). They stand either side of each town, a dirt track from each gate to the road (castle door
   to the gates: 39.7 and 30.3 m for the player, 42.3 and 55.0 m for the enemy). The cottages and the fields are gone;
   nothing in the towns only looks like a building. (A map's own farm that falls leaves its wheat standing: the wheat
   is the level's, placed from the farmstead's sidecar.)
@@ -2350,7 +2350,7 @@ his back.
 | Arrow damage | 60 | 40 | |
 | Seconds between shots on orders | 3.0 | 2.4 | |
 | Walk / run | **520 / 1000 cm/s** | 420 / 760 | 420 / 760 |
-| Jump (`JumpZVelocity`) | **700** | 540 | 540 |
+| Jump (`JumpZVelocity`) | **935** (700 until 2026-11-30) | 661 (540) | 935 (540): heroes jump twice as high as troops, troops 50% higher than before |
 | Health | 450 | 125 | 600 |
 
   The aim, the arc and the lead on a moving target are solved from the bow's own `ArrowSpeed`, so they hold at his
