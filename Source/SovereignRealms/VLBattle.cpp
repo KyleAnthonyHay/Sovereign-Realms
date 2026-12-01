@@ -3132,73 +3132,52 @@ void UVLBattle::TickAutoCombat(float Dt)
 		{
 			if (!U->bAutoAttack || !Current)
 			{
-				// An ORDER, an attack on a foe's unit or building, is UNINTERRUPTIBLE: the target is kept, and nothing
-				// it meets on the way draws it off. But it defends itself (RETALIATION on an attack order, the owner's
-				// call, 2026-11-29): struck by another foe (a blade, an arrow from a troop or a tower's archer, a tower
-				// or the castle shooting) that it can answer (AnswerRange) and get at, it turns to fight that foe,
-				// then goes back to its target (UVLCommand::SaveAttack / ResumeAttack; the order stack does not move
-				// meanwhile). Not when its target is a troop that is fighting it (that is the fight it was sent to),
-				// nor a blade on the troop it was sent at (it keeps him: the owner 2026-11-30), and
-				// a building shooting never draws it off a troop it was sent at (troops before buildings). Holding its
-				// ground (the Hold stance): only a foe at its side. Not on a siege, nor on a lookout.
-				// A BUILDING ATTACK keeps the building as its objective (the owner, 2026-11-30): no defenders first, but a
-				// friend within VLRules::ResponseRadius being attacked is helped, platoon or not, then back to the building.
+				// An ORDER, an attack on a foe's unit or building, takes PRECEDENCE over defending (the owner, 2026-12-01:
+				// the troop hierarchy's first rule; Docs: TROOP_PRIORITY_HIERARCHY). The target is kept, and nothing it
+				// meets on the way draws it off: no help request, no switch to its own attacker, no re-balancing.
+				//  - Ordered at a foe's UNIT (or a dummy): it stays on him until he falls or is out of its reach for good,
+				//    whoever else strikes it, archers too (the priority-3 rules are for the fights it picks itself).
+				//  - Ordered at a BUILDING (or a ship), priority 4, SELF-DEFENCE: struck by a CLOSE threat (a troop's blade,
+				//    or a troop shooting it from within its own weapon's reach; a swordsman: VLRules::ResponseRadius), that
+				//    it can answer under its stance and get at, it saves the building (UVLCommand::SaveAttack), fights that
+				//    foe, then goes back to it (ResumeAttack; fallen meanwhile: its chain's next item, else its stance).
+				//    A tower, the castle, a tower's archer or an archer shooting from afar never draws it off the building,
+				//    and nor does a friend's call for help. Holding its ground: only a foe at its side. Not on a siege
+				//    (the commander's castle attack), nor on a lookout.
 				Command->DropSavedAttack(U);        // (on an order again: a saved one was resumed, or the chain gave a new one)
-				if (Current && !U->bSiege && !U->IsGarrisoned())
+				const bool bBuildingOrder = Current && !Cast<AVLKing>(Current) && (FindBuilding(Current) || Cast<AVLTroopShip>(Current));
+				if (bBuildingOrder && !U->bSiege && !U->IsGarrisoned() && Now - U->LastStruckTime < 0.6)
 				{
-					// (the fight back: SaveAttack, then the foe; back on with the order if it could not take that fight up)
-					auto TakeUp = [&](AActor* Foe) -> bool
+					AActor* Foe = Answer(U, U->LastStruckBy.Get());
+					const AVLKing* FoeUnit = Cast<AVLKing>(Foe);
+					const bool bFoeOnMe = FoeUnit && CombatTarget(const_cast<AVLKing*>(FoeUnit)) == U;
+					const float Close = U->IsRanged() ? BowReach : VLRules::ResponseRadius;
+					if (FoeUnit && !FoeUnit->IsGarrisoned() && bFoeOnMe && FoeUnit->IsAlive())
 					{
-						Command->SaveAttack(U, Current);
-						BreakOff.Add(U, U->GetFeet());  // (its stance's area is round where it broke off; the anchor stays)
-						U->LastAutoFightTime = Now;
-						Go(U, Foe);
-						if (CombatTarget(U) == Foe)
+						const float ToStriker = DistanceTo(Foe, U->GetFeet());
+						if (ToStriker <= Close && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && Accept(Foe) && CanGetAt(U, Foe, Reach))
 						{
-							return true;
-						}
-						Command->DropSavedAttack(U);
-						if (CombatTarget(U) != Current)
-						{
-							TGuardValue<bool> Inner(Command->bInnerOrder, true);
-							Command->OrderAttack({ U }, Current, false, false);     // (it could not take the fight up: on with its order)
-							Assign.Set(U, CombatTarget(U));
-						}
-						return false;
-					};
-					bool bAnswered = false;
-					if (!bEngaged && Now - U->LastStruckTime < 0.6)
-					{
-						AActor* Foe = Answer(U, U->LastStruckBy.Get());
-						const AVLKing* FoeUnit = Cast<AVLKing>(Foe);
-						const bool bCurrentOnMe = CurrentUnit && CombatTarget(const_cast<AVLKing*>(CurrentUnit)) == U;
-						const bool bFoeOnMe = !FoeUnit || FoeUnit->IsGarrisoned() || CombatTarget(const_cast<AVLKing*>(FoeUnit)) == U;
-						// (troops before buildings: a tower's archer on its lookout counts as the tower)
-						const bool bFoeTroop = FoeUnit && !FoeUnit->IsGarrisoned();
-						if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && (bFoeTroop || !CurrentUnit))
-						{
-							const float ToStriker = DistanceTo(Foe, U->GetFeet());
-							if (ToStriker <= (U->IsRanged() ? BowReach : View) && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && Accept(Foe) && CanGetAt(U, Foe, Reach))
+							Command->SaveAttack(U, Current);
+							BreakOff.Add(U, U->GetFeet());  // (its stance's area is round where it broke off; the anchor stays)
+							U->LastAutoFightTime = Now;
+							Go(U, Foe);
+							if (CombatTarget(U) == Foe)
 							{
-								bAnswered = TakeUp(Foe);
-								if (bAnswered && BattleLog())
+								if (BattleLog())
 								{
 									UE_LOG(LogSovereignRealms, Log, TEXT("%s, struck on its attack on %s by %s (%.0f cm off), fights back"), *U->GetDisplayName(), *Current->GetName(), *Foe->GetName(), ToStriker);
 								}
 							}
-						}
-					}
-					if (!bAnswered && !CurrentUnit && Current != nullptr)
-					{
-						if (AActor* Foe = PickFoe(U, AnswerRange, true, true, Accept))
-						{
-							if (TakeUp(Foe))
+							else
 							{
-								Helping.Add(U);
-								if (BattleLog())
+								// (it could not take that fight up: on with its order)
+								Command->DropSavedAttack(U);
+								if (CombatTarget(U) != Current)
 								{
-									UE_LOG(LogSovereignRealms, Log, TEXT("%s comes to help against %s"), *U->GetDisplayName(), *Foe->GetName());
+									TGuardValue<bool> Inner(Command->bInnerOrder, true);
+									Command->OrderAttack({ U }, Current, false, false);
 								}
+								Assign.Set(U, CombatTarget(U));
 							}
 						}
 					}
@@ -3287,8 +3266,10 @@ void UVLBattle::TickAutoCombat(float Dt)
 					Command->DropSavedAttack(U);
 					continue;
 				}
+				// (self-defence is against a close threat only: one that draws back beyond that is let go of)
 				const bool bQuiet = Now - U->LastStruckTime > 2.0;
-				const bool bLetGo = (ToFoe > View * 1.15f && bQuiet)
+				const float Close = U->IsRanged() ? BowReach : VLRules::ResponseRadius;
+				const bool bLetGo = (ToFoe > Close * 1.15f && bQuiet)
 					|| bOutOfArea || bHoldLetGo
 					|| (FromPost > VLRules::AggressiveLeash && bQuiet);
 				if (bLetGo)
@@ -3370,7 +3351,9 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// own takes it off: no fighting back, no chase, no coming to help. An archer shoots on the move
 			// (UVLArcherCombat::SetMoveTarget): whoever struck her, else a foe in her bow's reach (spread as any pick);
 			// she never stops, chases or leaves her way for it.
-			if (IsReturningToPost(U) || Command->IsFormationMarch(U))
+			// (and one marching on the target the player sent it at, THE APPROACH IN FORMATION: the order is the player's,
+			// nothing of its own takes it off the way: the owner, 2026-12-01)
+			if (IsReturningToPost(U) || Command->IsFormationMarch(U) || Command->ApproachTargetOf(U))
 			{
 				if (Bow && U->IsRanged() && !U->IsGarrisoned())
 				{
@@ -3466,6 +3449,12 @@ void UVLBattle::TickAutoCombat(float Dt)
 		if (!U->IsOnOrder() && ReAnchor.Remove(U) > 0)
 		{
 			U->Post = U->GetFeet();
+		}
+		// (one waiting on the march at a target the player sent it at, THE APPROACH IN FORMATION, falls on that target with
+		// the rest: no fight of its own meanwhile)
+		if (Command->ApproachTargetOf(U))
+		{
+			continue;
 		}
 		// (DEFERRED: the picks of this look are made once every unit has been looked at, below, those nearest a foe first)
 		const bool bHold = U->IsHolding();
