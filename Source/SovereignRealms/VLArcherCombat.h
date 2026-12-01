@@ -346,7 +346,7 @@ private:
 	bool ShotUnderway() const { return bLooseQueued || (Phase != EPhase::Rest && Phase != EPhase::Loose); }
 	/** PROTECT A SHOT UNDER WAY (the owner, 2026-11-30): a new target while her arrow is drawn on another that still
 	 *  stands is kept for later (true): the arrow goes where it was drawn, then she takes the new one up (TakePending). */
-	bool Defer(AActor* InTarget, bool bRun);
+	bool Defer(AActor* InTarget, bool bRun, bool bStay);
 	void TakePending(AVLKing* Unit);
 
 	// ---- the rig (found once): joints, and the figure's measures in its rest pose, cm, character space
@@ -467,6 +467,10 @@ private:
 	TWeakObjectPtr<AActor> ShotAt;
 	TWeakObjectPtr<AActor> Pending;
 	bool bPendingRun = false;
+	bool bPendingStay = false;
+	// HOLD POSITION in a fight of her own (EVLStance::Hold, a hold order): she never walks into range; a target out of
+	// her reach is not shot at (UVLBattle lets it go). Set by OrderAttack after Begin.
+	bool bStayPut = false;
 	// ---- shots on the move
 	TWeakObjectPtr<AActor> MoveTarget;
 	bool bMoveShot = false;         // the shot under way is one on the move (slower; she strafes)

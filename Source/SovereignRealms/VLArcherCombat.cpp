@@ -135,9 +135,13 @@ int32 UVLArcherCombat::OrderAttack(const TArray<AVLKing*>& Units, AActor* InTarg
 			{
 				U->StopOrder();
 			}
-			if (!Combat->Defer(InTarget, bRun))
+			// (holding her ground in a fight of her own: she shoots from where she stands, never walks into range)
+			const UVLCommand* Command = UVLCommand::Get(U);
+			const bool bStay = Command && Command->bInnerOrder && U->IsHolding();
+			if (!Combat->Defer(InTarget, bRun, bStay))
 			{
 				Combat->Begin(InTarget, bRun);
+				Combat->bStayPut = bStay;
 			}
 			++Ordered;
 		}
@@ -163,7 +167,7 @@ int32 UVLArcherCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const FV
 	return Ordered;
 }
 
-bool UVLArcherCombat::Defer(AActor* InTarget, bool bRun)
+bool UVLArcherCombat::Defer(AActor* InTarget, bool bRun, bool bStay)
 {
 	// PROTECT A SHOT UNDER WAY (the owner, 2026-11-30): an arrow reached for, nocked, drawn or held on a target that
 	// still stands is loosed at it; the new target is taken up the moment it has left the string (TickComponent). Asked
@@ -182,6 +186,7 @@ bool UVLArcherCombat::Defer(AActor* InTarget, bool bRun)
 	}
 	Pending = InTarget;
 	bPendingRun = bRun;
+	bPendingStay = bStay;
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -199,6 +204,7 @@ void UVLArcherCombat::TakePending(AVLKing* Unit)
 		Unit->StopOrder();          // (her walk into range of the old one: the new one's takes its place)
 	}
 	Begin(Next, bPendingRun);
+	bStayPut = bPendingStay;
 }
 
 void UVLArcherCombat::Begin(AActor* InTarget, bool bRun)
@@ -207,6 +213,7 @@ void UVLArcherCombat::Begin(AActor* InTarget, bool bRun)
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	bFresh = Now - LastFightAt > FreshFightSeconds && Now - LastShotAt > FreshFightSeconds;
 	Pending = nullptr;
+	bStayPut = false;
 	Mode = InTarget ? EMode::Actor : EMode::None;
 	Target = InTarget;
 	ShotsLeft = -1;
@@ -851,6 +858,10 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 		const float Reach = bTower ? TowerRange : Range;
 		if (Dist > Reach * 1.06f)
 		{
+			if (bStayPut && !bTower)
+			{
+				return;             // holding her ground: out of her reach it is not shot at, nor walked to
+			}
 			if (!bTower && Approaches < 2)
 			{
 				Approach(Unit, At);
@@ -867,7 +878,7 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 				return;
 			}
 		}
-		else if (!bTower && Approaches < 3 && !ClearShot(Unit, Unit->GetActorLocation() + FVector(0.f, 0.f, 55.f), At))
+		else if (!bTower && !bStayPut && Approaches < 3 && !ClearShot(Unit, Unit->GetActorLocation() + FVector(0.f, 0.f, 55.f), At))
 		{
 			Approach(Unit, At);     // a wall right in front of her: somewhere with a clear shot
 			if (bApproaching)

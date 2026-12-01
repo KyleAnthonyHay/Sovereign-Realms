@@ -202,6 +202,10 @@ private:
 	TWeakObjectPtr<AActor> Pending;
 	TArray<FVector> PendingPath;    // (a building's or a dummy's: the walk to its place; empty for a foe: a chase)
 	bool bPendingRun = false;
+	bool bPendingStay = false;
+	// HOLD POSITION (EVLStance::Hold, or a hold order) in a fight of its own: it never walks to its target, it strikes
+	// only what is within BlowReach (UVLBattle lets go of a foe that is no longer in reach). A player's order walks.
+	bool bStayPut = false;
 	// walking in (a chase of a foe, or to a place by a building or a dummy) while out of striking range: a fresh route
 	// every RepathSeconds while the foe moves; blocked (StallSeconds) it tries the next slot
 	bool bChasing = false;
@@ -224,9 +228,9 @@ private:
 	/** Take up the target asked for during the swing (the walk or chase it was to start). */
 	void TakePending(AVLKing* Unit);
 	/** A new target while a swing's blow is yet to land: kept for TakePending (true), or nothing to wait for (false). */
-	bool Defer(const AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun);
+	bool Defer(const AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun, bool bStay);
 	/** Start on InTarget at once: the walk (Path, a building's or a dummy's place) or the chase (a foe). */
-	void Start(AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun);
+	void Start(AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun, bool bStay);
 	/** How far it is from the target, as the reach is measured: centre to centre for a unit or a dummy, the walls for a
 	 *  building (plus 100, so the same reach numbers serve). */
 	float DistanceTo(const AVLKing* Unit, const AActor* To) const;

@@ -258,9 +258,10 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 				continue;
 			}
 			++Taken;
-			if (!Combat->Defer(U, Target, TArray<FVector>(), bRun))
+			const bool bStay = bOwnFight && U->IsHolding();     // (holding its ground: no walk to it)
+			if (!Combat->Defer(U, Target, TArray<FVector>(), bRun, bStay))
 			{
-				Combat->Start(U, Target, TArray<FVector>(), bRun);
+				Combat->Start(U, Target, TArray<FVector>(), bRun, bStay);
 			}
 		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s"), Taken, *Foe->GetDisplayName());
@@ -345,16 +346,17 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 		}
 		// (at a run when it is more than a few steps: the same rule as the chase's and the archers' walk into range)
 		const bool bRunThere = bRun || FVector::Dist2D(U->GetFeet(), Slot) > ChargeBeyond;
-		if (!Combat->Defer(U, Target, Path, bRunThere))
+		const bool bStay = bOwnFight && U->IsHolding();
+		if (!Combat->Defer(U, Target, Path, bRunThere, bStay))
 		{
-			Combat->Start(U, Target, Path, bRunThere);
+			Combat->Start(U, Target, Path, bRunThere, bStay);
 		}
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s at %s"), Taken, *Target->GetName(), *Centre.ToCompactString());
 	return Taken;
 }
 
-bool UVLSwordsmanCombat::Defer(const AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun)
+bool UVLSwordsmanCombat::Defer(const AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun, bool bStay)
 {
 	// PROTECT AN ATTACK UNDER WAY (the owner, 2026-11-30): a swing whose blow has yet to land is finished on the target
 	// it was aimed at (if that still stands); the new one is taken up the moment the blow has landed (TickComponent).
@@ -378,6 +380,7 @@ bool UVLSwordsmanCombat::Defer(const AVLKing* Unit, AActor* InTarget, const TArr
 	Pending = InTarget;
 	PendingPath = Path;
 	bPendingRun = bRun;
+	bPendingStay = bStay;
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -390,13 +393,18 @@ void UVLSwordsmanCombat::TakePending(AVLKing* Unit)
 	PendingPath.Reset();
 	if (Next && Unit)
 	{
-		Start(Unit, Next, Path, bPendingRun);
+		Start(Unit, Next, Path, bPendingRun, bPendingStay);
 	}
 }
 
-void UVLSwordsmanCombat::Start(AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun)
+void UVLSwordsmanCombat::Start(AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun, bool bStay)
 {
 	Begin(InTarget);
+	bStayPut = bStay;
+	if (bStayPut)
+	{
+		return;                     // (holding its ground: it strikes from where it stands)
+	}
 	if (const AVLKing* Foe = Cast<AVLKing>(InTarget))
 	{
 		Chase(Unit, Foe);
@@ -430,6 +438,7 @@ void UVLSwordsmanCombat::Begin(AActor* InTarget)
 	bEngaged = false;
 	bChasing = false;
 	bApproached = false;
+	bStayPut = false;           // (Start says when it holds its ground)
 	Slot = 0;
 	StallClock = -1.f;
 	RepathIn = 0.f;
@@ -561,6 +570,17 @@ void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 			}
 			return;
 		}
+	}
+	else if (Dist > BlowReach && bStayPut)
+	{
+		// holding its ground: out of a blow's reach it only turns to the foe (UVLBattle lets go of one that stays off)
+		bEngaged = false;
+		const FVector Way = (Dummy->GetActorLocation() - Unit->GetActorLocation()).GetSafeNormal2D();
+		if (!Way.IsNearlyZero())
+		{
+			Unit->SetActorRotation(FRotator(0.f, FMath::FixedTurn(Unit->GetActorRotation().Yaw, Way.Rotation().Yaw, TurnRate * DeltaTime), 0.f));
+		}
+		return;
 	}
 	else if (Dist > BlowReach)
 	{
