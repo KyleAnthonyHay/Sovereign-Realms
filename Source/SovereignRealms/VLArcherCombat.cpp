@@ -137,7 +137,7 @@ int32 UVLArcherCombat::OrderAttack(const TArray<AVLKing*>& Units, AActor* InTarg
 			}
 			// (holding her ground in a fight of her own: she shoots from where she stands, never walks into range)
 			const UVLCommand* Command = UVLCommand::Get(U);
-			const bool bStay = Command && Command->bInnerOrder && U->IsHolding();
+			const bool bStay = Command && Command->bOwnFight && U->IsHolding();
 			if (!Combat->Defer(InTarget, bRun, bStay))
 			{
 				Combat->Begin(InTarget, bRun);
@@ -744,12 +744,23 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLArcherStand), false);
 	FVector Dest(At.X + Away.X * Stand, At.Y + Away.Y * Stand, Me.Z);
 	bool bFound = false;
+	// THE PERMITTED AREA (UVLBattle::IsInPermittedArea, the troop hierarchy): in a fight of her own (bAutoAttack; never
+	// on her commander's order) she only walks to a place within it, as the swordsmen's approach (UVLSwordsmanCombat::
+	// IsBounded: a Guard's or a ward's area always, an aggressive one's while nobody strikes her)
+	const UVLBattle* Battle = UVLBattle::Get(Unit);
+	const bool bBounded = Battle && Unit->bAutoAttack && (Unit->Stance == EVLStance::Defensive || Command->GuardWardOf(Unit) || World->GetTimeSeconds() - Unit->LastStruckTime > 2.0);
+	constexpr float AreaSlack = 100.f;
+	auto Allowed = [&](const FVector& P) { return !bBounded || Battle->IsInPermittedArea(Unit, P, AreaSlack); };
 	for (int32 N = 0; N < 3 && !bFound; ++N)
 	{
 		for (int32 T = 0; T < 5 && !bFound; ++T)
 		{
 			const FVector2D Way = Away.GetRotated(Turns[T]) * (Stand * Nearer[N]);
 			FVector Spot(At.X + Way.X, At.Y + Way.Y, Me.Z);
+			if (!Allowed(Spot))
+			{
+				continue;           // (beyond where she may go of her own accord)
+			}
 			FHitResult Hit;
 			// the ground there (from a little above the higher of the two: not a roof)
 			if (!World->LineTraceSingleByChannel(Hit, FVector(Spot.X, Spot.Y, Top), FVector(Spot.X, Spot.Y, Top - 4000.f), ECC_Visibility, Params))
@@ -767,6 +778,23 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 				bFound = true;
 			}
 		}
+	}
+	if (!bFound && !Allowed(Dest))
+	{
+		// (nowhere clear within her area: the area's nearest point to the target, if her bow reaches it from there;
+		// else she does not walk, and shoots from where she stands if an arrow carries, or lets go, TickOrders)
+		FVector AreaAt;
+		float AreaRadius = -1.f;
+		Battle->PermittedArea(Unit, AreaAt, AreaRadius);
+		const FVector2D ToTarget = FVector2D(At) - FVector2D(AreaAt);
+		const FVector2D Edge = FVector2D(AreaAt) + ToTarget.GetSafeNormal() * FMath::Min(float(ToTarget.Size()), FMath::Max(AreaRadius, 0.f) + AreaSlack);
+		if (FVector2D::Distance(Edge, FVector2D(At)) > Range)
+		{
+			++Approaches;
+			UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s has no place within her permitted area to shoot from: she does not walk"), *Unit->GetDisplayName());
+			return;
+		}
+		Dest = FVector(Edge.X, Edge.Y, Me.Z);
 	}
 	++Approaches;
 	bInternalOrder = true;          // (UVLCommand::OrderMove ends attacks: not this one)

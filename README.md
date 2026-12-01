@@ -1398,7 +1398,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   never second-guessed. A swordsman on a troop keeps him while he is a valid foe, whoever else strikes him, and
   helps nobody until that foe falls; an archer turns on whoever attacks her, within her bow's reach,
   from where she stands. **The response radius** (`VLRules::ResponseRadius`, 14 m; it was a 12 m call for help that
-  sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers,, idle, on a
+  sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers, idle, on a
   plain move of loose units (they walk on after) or on an attack order on a building (they go back to the building
   after), platoon or not, against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
   keeping their guard limits; troops within it of a building that is struck come to its defence. A troop **walking
@@ -1413,8 +1413,11 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   set where the player last put it (a move order, Stop, Hold, the stance set there), never moved by a fight or a help
   (the owner, 2026-11-30); one place decides where a unit may go of its own accord, `UVLBattle::IsInPermittedArea`. Units on an
   attack-move, following, guarding or on a chain of orders are brought back by that order instead of a post. A plain move ignores foes (a march too, until it arrives); a left or right
-  click on a foe's unit or building attacks it. Swordsmen run a moving foe down (a fresh route every 0.6 s, given up
-  after a dozen that get no closer) and go for a building's walls; archers lead a moving foe and walk into range
+  click on a foe's unit or building attacks it. Swordsmen run a moving foe down (a fresh route every 0.6 s, each to its own slot
+  round it; an approach that makes no headway tries another slot and after four gives the foe up, which its own picks
+  then pass over for 5 s: `UVLSwordsmanCombat::CannotReach` in `UVLBattle::PickFoe`) and go for a building's walls; in a
+  fight of their own they walk only to places within their permitted area (`UVLBattle::IsInPermittedArea`; none there:
+  they let the foe go), archers too; archers lead a moving foe and walk into range
   again when it leaves it. Arrows strike the bodies of foes they pass (never friends). The dead topple and are gone.
 - **The castle's corners** (the owner's call, 2026-11-23; `VLCastleCorners.cpp`). The castle's archers (its level's
   count, 1, 2, 2, 3, 3, 4, 4 over levels 1-7: `VLRules::CastleCorners`) stand **one to a corner turret**, the front two

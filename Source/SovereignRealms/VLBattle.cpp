@@ -2726,6 +2726,7 @@ void UVLBattle::Engage(AVLKing* Unit, AActor* Target)
 	// (its post, the anchor, is NOT moved by a fight of its own: the owner, 2026-11-30. It was set here, where a fight
 	// was taken up, unless another had been taken up within 6 s.)
 	TGuardValue<bool> Inner(Command->bInnerOrder, true);    // its own fight: a patrol, a guard or a hold goes on
+	TGuardValue<bool> Own(Command->bOwnFight, true);        // (and its own doing: UVLSwordsmanCombat / UVLArcherCombat)
 	if (Command->OrderAttack({ Unit }, Target, false, false) > 0)
 	{
 		Unit->bAutoAttack = true;
@@ -2782,6 +2783,7 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 	// its side are on it already (VLRules::AssignSlack); one attacking it or a friend near it counts one fewer
 	const FVector Me = U->GetFeet();
 	const bool bMelee = !U->IsRanged();
+	const UVLSwordsmanCombat* Sword = bMelee ? UVLSwordsmanCombat::For(const_cast<AVLKing*>(U), false) : nullptr;
 	const float R = FMath::Max(Range, 0.f);
 	FVLUnits Near;
 	UnitsInBox(FVector2D(Me.X - R, Me.Y - R), FVector2D(Me.X + R, Me.Y + R), Near, U->Team);
@@ -2807,8 +2809,12 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 		{
 			continue;               // (out of range, up on a lookout, or a Spy not noticed from here)
 		}
-		// (MERGE HOOK, wt/melee: a foe this blade gave up approaching a moment ago, UVLSwordsmanCombat::CannotReach, is to
-		// be passed over by its own picks here; player orders always try. Wire: if (bMelee && <its sword>->CannotReach(F)) continue;)
+		// a foe this blade gave up approaching a moment ago (no way to it, or none within its permitted area:
+		// UVLSwordsmanCombat::CannotReach, UnreachableSeconds) is passed over by its own picks; player orders always try
+		if (Sword && Sword->CannotReach(F))
+		{
+			continue;
+		}
 		const bool bHelp = AttacksNear(F, U);
 		if (bHelpOnly && (!bHelp || F->IsGarrisoned()))
 		{
@@ -2843,7 +2849,7 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 	}
 	// no troop: a foe's ship, else a building, as FindFoe has them (troops before buildings)
 	AActor* Other = FindFoeIn(U, Range, false, TArrayView<AVLKing* const>());
-	return Other && Accept(Other) ? Other : nullptr;
+	return Other && Accept(Other) && !(Sword && Sword->CannotReach(Other)) ? Other : nullptr;
 }
 
 void UVLBattle::ReturnToPost(AVLKing* U)

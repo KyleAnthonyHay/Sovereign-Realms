@@ -326,6 +326,11 @@ public:
 	void GetRetaliations(TArray<FRetaliation>& Out) const;
 	/** Set while an order is given on the units' own account (TGuardValue): it does not end their standing orders. */
 	bool bInnerOrder = false;
+	/** Set (with bInnerOrder) while a unit takes a fight up of its own accord (UVLBattle::Engage: its own pick, fighting
+	 *  back, helping a friend), not for its commander's orders given on its behalf (a chain's next item, the attack
+	 *  order's fall-in after its march, ResumeAttack): the combat components bound only these (Hold stays put, a target
+	 *  it could not reach is passed over). */
+	bool bOwnFight = false;
 	/** cm round its ward a guard fights in (a foe that struck the ward or the guard: 1.8 times as far). */
 	static constexpr float GuardLeash = 1800.f;
 	// what a unit is on (the HUD, the AI)

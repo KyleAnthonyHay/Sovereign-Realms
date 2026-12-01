@@ -41,6 +41,10 @@ namespace
 		return IsPlayers(Unit) && Unit->IsHeroMode();
 	}
 
+	// how far beyond its permitted area a place to strike from may lie (cm): well inside the 300 UVLBattle allows a
+	// Guard's own feet before it walks back (TickAutoCombat), so the approach never takes it where the battle recalls it
+	constexpr float AreaSlack = 100.f;
+
 	void LoadSet(const TCHAR* Base, TArray<TObjectPtr<USoundBase>>& Out)
 	{
 		for (int32 i = 1; i <= 8; ++i)
@@ -244,7 +248,7 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 	// (a unit's own fight, UVLBattle's: not at a target it has just given up on, for want of a way to it; the
 	// player's orders are always tried)
 	const UVLCommand* Command = UVLCommand::Get(Target);
-	const bool bOwnFight = Command && Command->bInnerOrder;
+	const bool bOwnFight = Command && Command->bOwnFight;    // (UVLBattle::Engage: not a chain's item, a fall-in, a resumed order)
 	if (Foe)
 	{
 		// a foe that moves: each runs it down by its own route to its own slot round it, and fights where they meet.
@@ -502,8 +506,7 @@ bool UVLSwordsmanCombat::CheckHeadway(AVLKing* Unit, float Dist, float DeltaTime
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("%s is blocked on its way to %s (%.0f cm off): tries slot %d"), *Unit->GetDisplayName(), Goal ? *Goal->GetName() : TEXT("-"), Dist, Slot);
 	}
-	Chase(Unit, Goal);          // (at once, by the new slot)
-	return true;
+	return Chase(Unit, Goal);   // (at once, by the new slot; none within its permitted area: let go)
 }
 
 void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -558,6 +561,16 @@ void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		}
 		else
 		{
+			// (a run taken up on an order that has since become a fight of its own: its place weighed against its
+			// permitted area once; every fresh route after is chosen within it, Chase)
+			if (!bAreaChecked && IsBounded(Unit))
+			{
+				bAreaChecked = true;
+				if (Battle && !Battle->IsInPermittedArea(Unit, ChasePoint, AreaSlack) && !Chase(Unit, Dummy))
+				{
+					return;
+				}
+			}
 			// on its way in: a fresh route while a foe keeps moving off (from where it was when the route was made)
 			if (!CheckHeadway(Unit, Dist, DeltaTime))
 			{
@@ -604,7 +617,7 @@ void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		RepathIn = FMath::Min(RepathIn, 0.25f) - DeltaTime;
 		if (RepathIn <= 0.f && !Unit->HasOrder())
 		{
-			Chase(Unit, Dummy);
+			Chase(Unit, Dummy);     // (within its permitted area in a fight of its own; none there: let go)
 		}
 		return;
 	}
@@ -681,16 +694,44 @@ float UVLSwordsmanCombat::DistanceTo(const AVLKing* Unit, const AActor* To) cons
 	return FMath::Sqrt(float(FVector::DistSquared2D(A, B)) + Up * Up);
 }
 
-FVector UVLSwordsmanCombat::ApproachPoint(const AVLKing* Unit, const AActor* Goal) const
+bool UVLSwordsmanCombat::IsBounded(const AVLKing* Unit) const
+{
+	// a fight of its own (UVLBattle's: bAutoAttack; its commander's orders are never bounded). A Guard's area, a ward's
+	// and Hold's always hold; an aggressive unit's only while nobody strikes it (UVLBattle lets an aggressive chase go at
+	// its leash only once it has not been struck for 2 s: TickAutoCombat)
+	if (!Unit || !Unit->bAutoAttack)
+	{
+		return false;
+	}
+	if (Unit->Stance == EVLStance::Defensive || Unit->IsHolding())
+	{
+		return true;
+	}
+	const UVLCommand* Command = UVLCommand::Get(this);
+	if (Command && Command->GuardWardOf(Unit))
+	{
+		return true;
+	}
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() - Unit->LastStruckTime > 2.0;
+}
+
+bool UVLSwordsmanCombat::ApproachPoint(const AVLKing* Unit, const AActor* Goal, FVector& OutPoint) const
 {
 	const FVector Me = Unit->GetFeet();
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	// (a blocked try: the next slot along, one way then the other, further each time)
 	const float Turn = Slot == 0 ? 0.f : float((Slot + 1) / 2) * ((Slot % 2) ? 1.f : -1.f);
-	if (Battle && (Battle->FindBuilding(Goal) || Cast<AVLTroopShip>(Goal)))
+	const AVLTroopShip* Ship = Cast<AVLTroopShip>(Goal);
+	const bool bWalls = Battle && (Battle->FindBuilding(Goal) || Ship);
+	const AVLKing* Foe = Cast<AVLKing>(Goal);
+	const FVector Centre = Foe ? Foe->GetFeet() : FVector(Goal->GetActorLocation().X, Goal->GetActorLocation().Y, Me.Z);
+	const FVector2D C2(Centre);
+	TFunction<FVector(float)> SlotAt;
+	FVector Wall = Centre;
+	if (bWalls)
 	{
 		// a building, a ship's hull: a step out from the point of its walls nearest it (each attacker its own point)
-		FVector Wall;
 		Battle->DistanceTo(Goal, Me, &Wall);
 		FVector Out = (Me - Wall).GetSafeNormal2D();
 		if (Out.IsNearlyZero())
@@ -698,74 +739,145 @@ FVector UVLSwordsmanCombat::ApproachPoint(const AVLKing* Unit, const AActor* Goa
 			Out = -Unit->GetActorForwardVector().GetSafeNormal2D();
 		}
 		const FVector Along(-Out.Y, Out.X, 0.f);
-		const FVector P = Wall + Out * 80.f + Along * (Turn * FMath::Max(RingSpacing, 40.f) * 1.5f);
-		return FVector(P.X, P.Y, Me.Z);
-	}
-	const AVLKing* Foe = Cast<AVLKing>(Goal);
-	const FVector Centre = Foe ? Foe->GetFeet() : FVector(Goal->GetActorLocation().X, Goal->GetActorLocation().Y, Me.Z);
-	const FVector2D C2(Centre);
-	const FVector2D Mine = FVector2D(Me) - C2;
-	const float MyBearing = Mine.SizeSquared() > 1.f ? FMath::Atan2(Mine.Y, Mine.X) : 0.f;
-	// MILD SPREADING (the owner, 2026-11-30): those of its side on the same target near it each take their own slot
-	// on a ring RingRadius round it (well within reach), RingSpacing apart, in the order of their bearings round it,
-	// centred on the side they come from (as UVLSwordsmanCombat::OrderAttack places them round a dummy). Only where
-	// it is walked to: it stops as soon as it is within Reach, so the spacing never keeps it from striking.
-	TArray<float, TInlineAllocator<16>> Bearings;
-	FVector2D Sum(FMath::Cos(MyBearing), FMath::Sin(MyBearing));
-	if (Battle)
-	{
-		FVLUnits Near;
-		Battle->UnitsNear(Centre, 900.f, Near);
-		for (AVLKing* F : Near)
+		const float Spacing = FMath::Max(RingSpacing, 40.f) * 1.5f;
+		SlotAt = [Wall, Out, Along, Spacing, Me](float T)
 		{
-			if (F == Unit || F->Team != Unit->Team || !F->IsAlive())
+			const FVector P = Wall + Out * 80.f + Along * (T * Spacing);
+			return FVector(P.X, P.Y, Me.Z);
+		};
+	}
+	else
+	{
+		const FVector2D Mine = FVector2D(Me) - C2;
+		const float MyBearing = Mine.SizeSquared() > 1.f ? FMath::Atan2(Mine.Y, Mine.X) : 0.f;
+		// MILD SPREADING (the owner, 2026-11-30): those of its side on the same target near it each take their own slot
+		// on a ring RingRadius round it (well within reach), RingSpacing apart, in the order of their bearings round it,
+		// centred on the side they come from (as UVLSwordsmanCombat::OrderAttack places them round a dummy). Only where
+		// it is walked to: it stops as soon as it is within Reach, so the spacing never keeps it from striking.
+		TArray<float, TInlineAllocator<16>> Bearings;
+		FVector2D Sum(FMath::Cos(MyBearing), FMath::Sin(MyBearing));
+		if (Battle)
+		{
+			FVLUnits Near;
+			Battle->UnitsNear(Centre, 900.f, Near);
+			for (AVLKing* F : Near)
 			{
-				continue;
-			}
-			const UVLSwordsmanCombat* Other = For(F, false);
-			if (!Other || Other->GetTarget() != Goal)
-			{
-				continue;
-			}
-			const FVector2D D = FVector2D(F->GetActorLocation()) - C2;
-			if (D.SizeSquared() > 1.f)
-			{
-				const float B = FMath::Atan2(D.Y, D.X);
-				Bearings.Add(B);
-				Sum += FVector2D(FMath::Cos(B), FMath::Sin(B));
+				if (F == Unit || F->Team != Unit->Team || !F->IsAlive())
+				{
+					continue;
+				}
+				const UVLSwordsmanCombat* Other = For(F, false);
+				if (!Other || Other->GetTarget() != Goal)
+				{
+					continue;
+				}
+				const FVector2D D = FVector2D(F->GetActorLocation()) - C2;
+				if (D.SizeSquared() > 1.f)
+				{
+					const float B = FMath::Atan2(D.Y, D.X);
+					Bearings.Add(B);
+					Sum += FVector2D(FMath::Cos(B), FMath::Sin(B));
+				}
 			}
 		}
+		const float Mean = Sum.SizeSquared() > 0.01f ? FMath::Atan2(Sum.Y, Sum.X) : MyBearing;
+		const float MyRel = FMath::FindDeltaAngleRadians(Mean, MyBearing);
+		int32 Rank = 0;
+		for (const float B : Bearings)
+		{
+			Rank += FMath::FindDeltaAngleRadians(Mean, B) < MyRel ? 1 : 0;
+		}
+		const int32 K = Bearings.Num() + 1;
+		const float Radius = FMath::Max(RingRadius, 60.f);
+		float Step = FMath::Max(RingSpacing, 40.f) / Radius;
+		if (Step * float(K) > 2.f * PI)
+		{
+			Step = 2.f * PI / float(K);
+		}
+		const float Base = Mean + (float(Rank) - 0.5f * float(K - 1)) * Step;
+		const UVLGrid* Grid = UVLGrid::Get(this);
+		SlotAt = [C2, Centre, Me, Base, Step, Radius, Grid](float T)
+		{
+			const float Angle = Base + T * Step;
+			FVector P(C2.X + FMath::Cos(Angle) * Radius, C2.Y + FMath::Sin(Angle) * Radius, Centre.Z);
+			// (a slot on ground nobody stands on, a cliff, a wall: the point just short of it on its own line, as it was)
+			if (Grid && Grid->IsBuilt() && Grid->NodeAt(P) == INDEX_NONE)
+			{
+				P = Centre + (Me - Centre).GetSafeNormal2D() * 110.f;
+			}
+			return P;
+		};
 	}
-	const float Mean = Sum.SizeSquared() > 0.01f ? FMath::Atan2(Sum.Y, Sum.X) : MyBearing;
-	const float MyRel = FMath::FindDeltaAngleRadians(Mean, MyBearing);
-	int32 Rank = 0;
-	for (const float B : Bearings)
+	OutPoint = SlotAt(Turn);
+	if (!Battle || !IsBounded(Unit) || Battle->IsInPermittedArea(Unit, OutPoint, AreaSlack))
 	{
-		Rank += FMath::FindDeltaAngleRadians(Mean, B) < MyRel ? 1 : 0;
+		return true;
 	}
-	const int32 K = Bearings.Num() + 1;
-	const float Radius = FMath::Max(RingRadius, 60.f);
-	float Step = FMath::Max(RingSpacing, 40.f) / Radius;
-	if (Step * float(K) > 2.f * PI)
+	// THE PERMITTED AREA (a fight of its own, UVLBattle::IsInPermittedArea): that slot lies outside it. The others round
+	// the target, either way, the nearest first; else the area's own nearest point to the target, if a blow reaches it
+	// from there. None: there is no place within its area to strike it from
+	for (int32 i = 1; i <= 8; ++i)
 	{
-		Step = 2.f * PI / float(K);
+		const FVector P = SlotAt(Turn + float((i + 1) / 2) * ((i % 2) ? 1.f : -1.f));
+		if (Battle->IsInPermittedArea(Unit, P, AreaSlack))
+		{
+			OutPoint = P;
+			return true;
+		}
 	}
-	const float Angle = Mean + (float(Rank) - 0.5f * float(K - 1) + Turn) * Step;
-	FVector P(C2.X + FMath::Cos(Angle) * Radius, C2.Y + FMath::Sin(Angle) * Radius, Centre.Z);
-	// (a slot on ground nobody stands on, a cliff, a wall: the point just short of it on its own line, as it was)
-	const UVLGrid* Grid = UVLGrid::Get(this);
-	if (Grid && Grid->IsBuilt() && Grid->NodeAt(P) == INDEX_NONE)
+	FVector AreaAt;
+	float AreaRadius = -1.f;
+	Battle->PermittedArea(Unit, AreaAt, AreaRadius);
+	const FVector2D ToGoal = FVector2D(bWalls ? Wall : Centre) - FVector2D(AreaAt);
+	const FVector2D Edge = FVector2D(AreaAt) + ToGoal.GetSafeNormal() * FMath::Min(float(ToGoal.Size()), FMath::Max(AreaRadius, 0.f) + AreaSlack);
+	const FVector P(Edge.X, Edge.Y, Me.Z);
+	const float Gap = Ship ? Ship->HullDistance(P) - (VLRules::MeleeShipReach - BlowReach)
+		: bWalls ? FMath::Max(0.f, Battle->DistanceTo(Goal, P) - VLRules::MeleeBuildingPad) + 100.f
+		: float(FVector::Dist2D(P, Centre));
+	if (Gap <= Reach)
 	{
-		P = Centre + (Me - Centre).GetSafeNormal2D() * 110.f;
+		OutPoint = P;
+		return true;
 	}
-	return P;
+	return false;
 }
 
-void UVLSwordsmanCombat::Chase(AVLKing* Unit, const AActor* Goal)
+void UVLSwordsmanCombat::LetGo(AVLKing* Unit, const AActor* Goal)
 {
-	// to its place: its own slot round a foe or a dummy, a step out from a building's wall
+	UE_LOG(LogSovereignRealms, Log, TEXT("%s cannot get at %s from within its permitted area: lets it go"), *Unit->GetDisplayName(), Goal ? *Goal->GetName() : TEXT("-"));
+	GaveUpOn = const_cast<AActor*>(Goal);
+	GaveUpAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (bChasing && Unit->HasOrder())
+	{
+		Unit->StopOrder();
+	}
+	Stop();
+	// (as UVLBattle's leash: a free unit away from its post walks straight back to it; one fighting back on an order or
+	// on a walk takes that up again on the battle's next look, TickAutoCombat)
+	UVLBattle* Battle = UVLBattle::Get(this);
+	const UVLCommand* Command = UVLCommand::Get(this);
+	if (Battle && Command && !Unit->HasOrder() && !Unit->bAttackMove && !Unit->IsGarrisoned() && !Command->HasSavedAttack(Unit) && !Command->HasSavedWalk(Unit)
+		&& !Command->FollowedBy(Unit) && !Command->GuardWardOf(Unit) && !Command->HasChain(Unit) && FVector::Dist2D(Unit->GetFeet(), Unit->Post) > 600.f)
+	{
+		Unit->bAutoAttack = false;
+		Battle->ReturnToPost(Unit);
+	}
+}
+
+bool UVLSwordsmanCombat::Chase(AVLKing* Unit, const AActor* Goal)
+{
+	// to its place: its own slot round a foe or a dummy, a step out from a building's wall (within its permitted area in
+	// a fight of its own: none there, it lets go)
 	const FVector Me = Unit->GetFeet();
-	const FVector P = ApproachPoint(Unit, Goal);
+	FVector P;
+	const bool bBounded = IsBounded(Unit);
+	if (!ApproachPoint(Unit, Goal, P))
+	{
+		LetGo(Unit, Goal);
+		return false;
+	}
+	ChasePoint = P;
+	bAreaChecked = bBounded;
 	const AVLKing* Foe = Cast<AVLKing>(Goal);
 	ChasedAt = Foe ? Foe->GetFeet() : Goal->GetActorLocation();
 	TArray<FVector> Path;
@@ -779,6 +891,7 @@ void UVLSwordsmanCombat::Chase(AVLKing* Unit, const AActor* Goal)
 	bApproached = true;
 	bEngaged = false;
 	RepathIn = RepathSeconds * FMath::FRandRange(0.8f, 1.2f);
+	return true;
 }
 
 // ------------------------------------------------------------------------------------------------ console

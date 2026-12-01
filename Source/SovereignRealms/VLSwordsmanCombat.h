@@ -80,7 +80,15 @@ private:
  * within Reach and swings from anywhere within BlowReach, so it is never parked out of reach (Reach < BlowReach is the
  * only hysteresis). An approach that makes no headway (it stands, and comes no closer) tries the next slot round the
  * target; after StallSlots slots without headway the target counts as out of its reach and it lets go (Stop), as the
- * chase always did; its own fights do not take that target up again for UnreachableSeconds.
+ * chase always did; its own fights do not take that target up again for UnreachableSeconds (UVLBattle::PickFoe passes
+ * it over meanwhile: CannotReach).
+ *
+ * THE PERMITTED AREA (UVLBattle::IsInPermittedArea, the troop hierarchy): in a fight of its own (bAutoAttack; never on
+ * its commander's order) a slot outside the unit's permitted area is not walked to: another slot round the target, else
+ * the area's nearest point to the target if a blow reaches from there. None: it lets the target go (and walks back to
+ * its post as UVLBattle's leash would; one fighting back on an order or a walk goes back to it on the battle's next
+ * look). A Guard's or a ward's area always holds; an aggressive unit's only while nobody strikes it (IsBounded), as
+ * UVLBattle lets an aggressive chase go only then.
  *
  * TIMING belongs to the troop: one swing every SwingInterval (+- SwingJitter) whatever it swings at. A new target
  * neither restarts nor skips that wait. Only a fight taken up fresh (no swing for FreshFightSeconds) waits a random
@@ -211,6 +219,8 @@ private:
 	bool bChasing = false;
 	bool bApproached = false;   // it has walked in on its own since Begin (a building's or a dummy's: past its first walk)
 	FVector ChasedAt = FVector::ZeroVector;     // where the foe stood when the route was planned
+	FVector ChasePoint = FVector::ZeroVector;   // the place it is walking to (its slot)
+	bool bAreaChecked = false;  // that place was weighed against its permitted area (IsBounded at the time)
 	float RepathIn = 0.f;
 	int32 Slot = 0;             // the slot round the target it is trying (0: its own; each blocked try, the next)
 	float StallClock = 0.f;
@@ -219,10 +229,16 @@ private:
 	// the target it last gave up on, and when
 	TWeakObjectPtr<AActor> GaveUpOn;
 	double GaveUpAt = -1000.0;
-	/** Walk to a place it can strike Goal from (a foe: its slot round it; a building or a dummy: by it). */
-	void Chase(AVLKing* Unit, const AActor* Goal);
-	/** The place: its slot round a foe or a dummy (the attackers spread by their bearings), or a building's wall. */
-	FVector ApproachPoint(const AVLKing* Unit, const AActor* Goal) const;
+	/** Walk to a place it can strike Goal from (a foe: its slot round it; a building or a dummy: by it). False: there is
+	 *  none within its permitted area, and it has let Goal go (LetGo). */
+	bool Chase(AVLKing* Unit, const AActor* Goal);
+	/** The place: its slot round a foe or a dummy (the attackers spread by their bearings), or a building's wall; while
+	 *  IsBounded, one within its permitted area. False: none there. */
+	bool ApproachPoint(const AVLKing* Unit, const AActor* Goal, FVector& OutPoint) const;
+	/** A fight of its own (not its commander's order) that its permitted area bounds (UVLBattle::IsInPermittedArea). */
+	bool IsBounded(const AVLKing* Unit) const;
+	/** No place to strike Goal from within its permitted area: it lets Goal go (and walks back as UVLBattle's leash). */
+	void LetGo(AVLKing* Unit, const AActor* Goal);
 	/** Out of striking range: is the approach getting anywhere? False: it has given the target up (Stop was called). */
 	bool CheckHeadway(AVLKing* Unit, float Dist, float DeltaTime);
 	/** Take up the target asked for during the swing (the walk or chase it was to start). */
