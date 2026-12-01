@@ -147,7 +147,7 @@ it rejoins to its own side; the host pauses and the joiner sees "Host paused the
 while the match is paused and comes in paused; a game with another player token is refused; the host asks to leave,
 answers yes, and both are back on the title (the joiner told "The host ended the match").
 
-RESULT_REJOIN
+Result (2026-11-30, PC, `-Editor`, commit 09ed494): all six pass (leave, rejoin, pause, paused, owner, hostleave).
 
 ## Known limits of stage one
 
