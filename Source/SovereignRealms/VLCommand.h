@@ -120,8 +120,9 @@ public:
 	 * formation, at the slowest member's pace (UpdateMarchPace, as any march), and only falls on it once its front is
 	 * within that range (ApproachEngage for swordsmen; with archers among them, their reach; with a catapult, its): then
 	 * the usual attack (each to his place round the target, archers shooting from where they stand). A foe's unit that
-	 * walks on is followed (the march aims again). Struck on the way, they fight back and march on (RETALIATION on a
-	 * walk); those still fighting when the rest engage go for the target after their fight. Given in OrderAttack (not
+	 * walks on is followed (the march aims again). Struck on the way, they keep their course and their formation (the
+	 * owner, 2026-11-30: a march in formation is not peeled apart; IsFormationMarch), their archers shooting on the move;
+	 * one fighting when the rest engage goes for the target after its fight. Given in OrderAttack (not
 	 * for the units' own fights), so for a right click, a left click on a foe, the order stack and a Shift queue alike.
 	 * Any other order ends it. ApproachTargetOf: the target the unit is marching on, or null.
 	 */
@@ -218,6 +219,12 @@ public:
 	 */
 	bool OrderChain(const TArray<AVLKing*>& Units, AActor* Target, const FVector& Ground, bool bRun, EVLFormation Shape, bool bQueue, AVLKing* Rejoin = nullptr);
 	/**
+	 * THE ORDER STACK: NO LONGER PUSHED (the owner, 2026-11-30: a fresh command replaces any objective it supersedes, and
+	 * it is never resumed later). A new attack given at once (no Shift) ends the chain the units were on, as a plain move
+	 * does: once its target falls they go on to what was Shift-queued after IT, else they follow their stance. Only the
+	 * units' own interruptions (fighting back, helping a friend, defending themselves on a building attack) save and
+	 * resume an objective (SaveAttack / SaveWalk). Shift queues as below. What follows is the stack as it was
+	 * (OrderChain's bPushOnStack, now false):
 	 * THE ORDER STACK (the owner's call, 2026-11-29). An attack given at once (no Shift) to units that are all on one
 	 * chain is PUSHED onto it: the new target first, then what the chain still had to do (the target it was on, the
 	 * rest of its items; the same target once only). So "attack the watch tower", then "attack the farm": they go for
@@ -332,6 +339,14 @@ public:
 	FString DescribeOrders(const TArray<AVLKing*>& Units) const;
 	// march together: on the march everyone keeps the slowest one's pace (always in a formation; Loose: the setting)
 	bool MarchTogether(const TArray<AVLKing*>& Units, EVLFormation Shape) const;
+	/**
+	 * A PLATOON OR GROUP MOVING IN FORMATION (the owner, 2026-11-30: it "continues on course and keeps formation"): the
+	 * unit is walking a group move given in a formation (OrderMove with a shape other than Loose, so a march of its own
+	 * MarchId; the legs of an approach in formation too), not an attack-move, a patrol or a follow (those fight what
+	 * they meet). Nothing of the units' own (fighting back, a chase, coming to a friend's help) takes such a member off
+	 * its course (UVLBattle::TickAutoCombat); its archers shoot on the move. A plain move of loose units is not one.
+	 */
+	bool IsFormationMarch(const AVLKing* Unit) const;
 	bool SelectionMarchTogether() const;
 	/** M: the setting of the selected platoon (else of loose selections), on / off; a march under way follows. */
 	void ToggleMarchTogether();
@@ -604,6 +619,8 @@ private:
 	/** Units given a march (MarchId) that UpdateMarchPace looks after; let go of once off it. */
 	TArray<TWeakObjectPtr<AVLKing>> Marchers;
 	int32 NextMarchId = 1;
+	/** The marches given in a formation (IsFormationMarch); forgotten once nobody walks them (UpdateMarchPace). */
+	TSet<int32> FormationMarches;
 	/** A unit taken out of its platoon (or the platoon broken up): its own pace again, off the march. */
 	void LeftPlatoon(AVLKing* Unit);
 	EVLArm Armed = EVLArm::None;

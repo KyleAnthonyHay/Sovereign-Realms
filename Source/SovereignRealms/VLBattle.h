@@ -139,10 +139,8 @@ namespace VLRules
 	 *  so its reach is as the enemy commander reckons it. */
 	inline int32 TowerGuards(int32 Level) { return FMath::Clamp(Level, 1, 3); }
 	constexpr float TowerGuardRestock = 40.f;
-	/** How far a defensive unit goes from its post after a foe before it turns back (cm). It goes for foes it can
-	 *  strike within that: a swordsman 22.4 m from where it stands, an archer her full 42 m. (It was 13 m, or the
-	 *  unit's sight of 16.9 / 19.5 m, which then was also how far troops noticed foes.) */
-	constexpr float DefensiveLeash = 2000.f;
+	/** (DefensiveLeash, a fixed 20 m, is gone: the owner, 2026-11-30, a Guard (defensive) troop pursues within a radius
+	 *  equal to its own view distance from its anchor, its post: UVLBattle::GuardRadius, UVLBattle::IsInPermittedArea.) */
 	/** An aggressive unit lets go of a chase at this many times its reach (unless it is being struck). */
 	constexpr float ChaseLetGo = 1.5f;
 	/** An aggressive unit on a fight of its own goes no further than this from where it took it up (cm), then walks
@@ -150,8 +148,25 @@ namespace VLRules
 	 *  orders is brought back by that order instead). With the longer reach a troop would otherwise run down one foe
 	 *  after another into the enemy's base. */
 	constexpr float AggressiveLeash = 5000.f;
-	/** Friends within this of a struck unit come to its help (cm; was 6.5 m). */
-	constexpr float HelpRadius = 1200.f;
+	/** THE RESPONSE RADIUS (the owner, 2026-11-30: "use a response radius for helping attacked allies"; was HelpRadius,
+	 *  12 m, until then). Friends within this of an ally that is PERSONALLY attacked (struck in the last 1.5 s; not one
+	 *  that is itself only helping: helpers never call more helpers, so no wave spreads) come to its help, platoon or
+	 *  not: idle ones, ones on a plain move of loose units (they walk on after) and ones on an attack order on a building
+	 *  (they go back to the building after). They are spread over the attackers (VLRules::AssignSlack's counts), and
+	 *  each keeps its own stance (Guard: inside its guard area; Hold: only what is already in its weapon's reach),
+	 *  the attacker within what it notices and reachable, and its guard limits. Never: a swordsman already fighting a
+	 *  troop, a unit walking back to its post, a member of a group moving in formation. 14 m: a little more than the
+	 *  width of a Line of ten (about 12 m), so a block answers as one, and well short of the 40 m at which troops notice
+	 *  foes (cm). Buildings use it too: troops of its side within this of a building that is struck come to its defence. */
+	constexpr float ResponseRadius = 1400.f;
+	/** AUTOMATIC TARGETS ARE SPREAD (the owner, 2026-11-30): a unit picking a foe of its own takes, among the foes within
+	 *  its acquire range, the one with the fewest of its side already on it, the nearest among equals; but each one
+	 *  already on a foe counts as this much more distance (cm). So a foe nearer by more than this wins over one with a
+	 *  friend fewer on him, and nobody runs far just to even the count: ten on ten in two lines take one each, ten on
+	 *  three split four / three / three, and a foe at one's elbow is kept over a free one more than 7 m further. A foe
+	 *  attacking the unit itself or a friend within ResponseRadius counts as one friend fewer (help the one attacked).
+	 *  Every kind the same (no priorities by class); an order to attack a foe (focus fire) is never second-guessed. */
+	constexpr float AssignSlack = 700.f;
 	/** An idle unit with no foe in its reach goes for the foe of a friend fighting within its reach, if that foe is
 	 *  no more than this beyond its reach (cm). */
 	constexpr float AssistExtra = 1000.f;
@@ -604,6 +619,34 @@ public:
 
 	// ---- orders the commander gives (the player's are UVLCommand's): a move on which they fight what they meet
 	void AttackMove(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun, uint8 Shape);
+	/**
+	 * THE WALK BACK TO ITS POST (the owner, 2026-11-30: "troops returning to their guard post go directly"): a unit
+	 * that let go of a chase, a defensive one past its leash or with its fight over, one holding its ground stepping
+	 * back. It walks straight to its post (Post): no attack-move, nothing of its own (fighting back, coming to help, a
+	 * foe in sight) stops it or turns it aside; an archer shoots on the way (UVLArcherCombat::SetMoveTarget) without
+	 * stopping. Any other order ends it. IsReturningToPost: it is on that walk now.
+	 */
+	void ReturnToPost(AVLKing* Unit);
+	bool IsReturningToPost(const AVLKing* Unit);
+	/**
+	 * THE PERMITTED AREA (the owner's troop hierarchy, 2026-11-30, priority 2: each troop's own stance). Where a unit
+	 * may go of its own accord (pursuit, self-defence, helping a friend), as a circle on the ground: its centre is the
+	 * unit's ANCHOR (AVLKing::Post: where the player last put it, by a move order or by setting its stance there; a
+	 * fight or a help never moves it), or, while it fights back on an order, the point it broke off at.
+	 *   Guard (EVLStance::Defensive)   its view distance (GuardRadius: 34.6 m a swordsman, 39.8 m an archer)
+	 *   Hold Position (EVLStance::Hold, or a hold order)   where it stands (150 cm): it strikes only what is in reach
+	 *   Aggressive                      VLRules::AggressiveLeash (50 m); none on an attack-move, a follow or a chain
+	 *   on guard of a ward (V)          UVLCommand::GuardLeash round the ward
+	 * IsInPermittedArea: is Point (a place to stand, Extra cm more allowed) inside it. The one test for every caller,
+	 * the auto-combat here and the combat components' approach (UVLSwordsmanCombat / UVLArcherCombat may ask it for the
+	 * spot they mean to walk to). CanPursue: may it go for Target, i.e. is Target within its weapon's reach of the area.
+	 */
+	bool IsInPermittedArea(const AVLKing* Unit, const FVector& Point, float Extra = 0.f) const;
+	bool CanPursue(const AVLKing* Unit, const AActor* Target) const;
+	/** A Guard troop's pursuit radius round its anchor: its own view distance (the fog's, on flat ground). */
+	static float GuardRadius(const AVLKing* Unit);
+	/** Where the permitted area is centred and how wide (< 0: no limit). */
+	void PermittedArea(const AVLKing* Unit, FVector& OutCentre, float& OutRadius) const;
 	/** Every living unit of a team (Troops: not the king). */
 	void GetUnits(int32 Team, TArray<AVLKing*>& Out, bool bTroopsOnly = false) const;
 
@@ -727,6 +770,55 @@ private:
 	/** The best foe for a unit to go for within Range of it (troops before buildings), or null. */
 	AActor* FindFoe(const AVLKing* Unit, float Range, bool bUnitsOnly = false) const;
 	AActor* FindFoeIn(const AVLKing* Unit, float Range, bool bUnitsOnly, const TArrayView<AVLKing* const>& Among) const;
+	/** One look of TickAutoCombat's bookkeeping: who is on whom (each living unit's combat target, kept up to date as
+	 *  units pick, VLRules::AssignSlack) and who calls for help against whom (a unit struck a moment ago by a foe's
+	 *  unit, if it is not itself only helping). */
+	struct FVLAssign
+	{
+		TMap<const AActor*, int32> On;                      // foe -> how many are on it
+		TMap<const AVLKing*, AActor*> TargetOf;              // unit -> its combat target
+		TMap<const AActor*, TArray<const AVLKing*, TInlineAllocator<4>>> Victims;    // a foe's unit -> the units it struck (that call for help)
+		int32 Count(const AActor* T) const { const int32* N = T ? On.Find(T) : nullptr; return N ? *N : 0; }
+		void Set(const AVLKing* U, AActor* T)
+		{
+			if (AActor** Old = TargetOf.Find(U); Old && *Old)
+			{
+				if (int32* N = On.Find(*Old))
+				{
+					*N = FMath::Max(0, *N - 1);
+				}
+			}
+			TargetOf.Add(U, T);
+			if (T)
+			{
+				++On.FindOrAdd(T);
+			}
+		}
+		void Reset() { On.Reset(); TargetOf.Reset(); Victims.Reset(); }
+	};
+	FVLAssign Assign;
+	/**
+	 * The foe a unit goes for of its own (VLRules::AssignSlack): of the foes' troops within Range (as FindFoe notices
+	 * them), the one with the fewest already on it, the nearest among equals, that a blade can get at (CanGetAt) and
+	 * that Accept takes (guard limits). bHelpOnly: only a foe attacking the unit or a friend within
+	 * VLRules::ResponseRadius of it. No troop: a ship or a building as FindFoe has them (not for bUnitsOnly / bHelpOnly).
+	 */
+	AActor* PickFoe(const AVLKing* Unit, float Range, bool bUnitsOnly, bool bHelpOnly, TFunctionRef<bool(const AActor*)> Accept) const;
+	/** Is Foe attacking Unit itself or a friend of Unit's within VLRules::ResponseRadius of it (this look's Assign)? */
+	bool AttacksNear(const AActor* Foe, const AVLKing* Unit) const;
+	/** Can Unit get at Foe to strike it: in Reach now, or there is ground of its own (connected to where it stands,
+	 *  UVLGrid's regions) within Reach of it. (A tower over the water, a foe on another island: no.) */
+	bool CanGetAt(const AVLKing* Unit, const AActor* Foe, float Reach) const;
+	/** Units walking back to their post (ReturnToPost): where that walk ends. */
+	TMap<TWeakObjectPtr<AVLKing>, FVector> Returning;
+	/** Units fighting back on an order (a saved walk or attack): where they broke off (their permitted area's centre
+	 *  meanwhile; the anchor itself does not move). */
+	TMap<TWeakObjectPtr<AVLKing>, FVector> BreakOff;
+	/** Units given an order by their commander (NoteOrdered): their anchor is set where they stand once that order is
+	 *  done (a move: where it arrived; Stop, Hold: at once). */
+	TSet<TWeakObjectPtr<AVLKing>> ReAnchor;
+	/** Units in a fight only to help a friend: they never call for help themselves (no chain of helpers). */
+	TSet<TWeakObjectPtr<AVLKing>> Helping;
 	FVLSoundSet* Sounds(const TCHAR* Base);
 
 	TArray<FVLBuildingState> Buildings;

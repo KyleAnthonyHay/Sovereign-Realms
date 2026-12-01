@@ -1376,15 +1376,28 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   `VLRules::KingRespawnSeconds`, five times the 20 s it was: the owner's call, 2026-11-22. It is his only cooldown:
   he has no ability on a timer, and his sword's swing is as it was).
   Troops not on an order go for any foe within their reach (`Acquire`: 40 m, archers 42 m; raised from 16.9 / 19.5 m,
-  about 2.4x / 2.15x, on 2026-11-22; on a lookout the bow's reach), troops before buildings, and answer whoever strikes
-  them; friends within 12 m (13 m of a building) come to help, and an idle troop with no foe in its reach goes for the
-  foe of a friend fighting within its reach (up to 10 m beyond it). Sight (the Spy's notice; the fog of war's kind scale, see *Fog of war*) stays 16.9 /
+  about 2.4x / 2.15x, on 2026-11-22; on a lookout the bow's reach), troops before buildings. **Targets are spread**
+  (the owner, 2026-11-30; `UVLBattle::PickFoe`): each looks at the foes within its reach and takes the one with the
+  fewest of its side already on him, the nearest among equals, each one already on a foe counting as 7 m more distance
+  (`VLRules::AssignSlack`): ten on ten take one each, ten on three split 4 / 3 / 3, nobody runs far to even the count,
+  and a foe attacking it or a friend near it counts one fewer; every kind alike, and an attack order (focus fire) is
+  never second-guessed. A swordsman on a troop keeps him while he is a valid foe, whoever else strikes him, and
+  helps nobody until that foe falls; an archer turns on whoever attacks her, within her bow's reach,
+  from where she stands. **The response radius** (`VLRules::ResponseRadius`, 14 m; it was a 12 m call for help that
+  sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers,, idle, on a
+  plain move of loose units (they walk on after) or on an attack order on a building (they go back to the building
+  after), platoon or not, against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
+  keeping their guard limits; troops within it of a building that is struck come to its defence. A troop **walking
+  back to its post** (`UVLBattle::ReturnToPost`) and a group **moving in a formation** (`UVLCommand::IsFormationMarch`)
+  keep their course: no fighting back, no chase, no help; their archers shoot on the move. An idle troop with no foe in
+  its reach goes for the foe of a friend fighting within its reach (up to 10 m beyond it). Sight (the Spy's notice; the fog of war's kind scale, see *Fog of war*) stays 16.9 /
   19.5 m. Stance per platoon or unit (G): Aggressive (40 / 42 m; lets a chase go at 1.5 times that unless struck, and
-  goes no further than 50 m from where it took the fight up, `VLRules::AggressiveLeash`: then, and after letting a chase
-  go, it walks back there; a fight taken up within 6 s of another keeps the first one's post, so one foe after another
-  does not lead it into the enemy's base), Defensive (only what it can strike within its leash of 20 m from its post: a
-  swordsman goes for foes within 22.4 m, an archer within her 42 m; past the leash, and once no foe is left in its
-  reach, it walks back to its post), Hold ground (only what is in reach; it does not help friends). Units on an
+  goes no further than 50 m from its post, `VLRules::AggressiveLeash`: then, and after letting a chase go, it walks
+  back there), Guard / Defensive (only foes within its view distance of its post, 34.6 m a swordsman, 39.8 m an archer:
+  `UVLBattle::GuardRadius`; past that, and once no foe is left in its reach, it walks back to its post), Hold ground (only
+  what is already in its weapon's reach; it never walks after a foe or to a friend). The **post** is the unit's anchor:
+  set where the player last put it (a move order, Stop, Hold, the stance set there), never moved by a fight or a help
+  (the owner, 2026-11-30); one place decides where a unit may go of its own accord, `UVLBattle::IsInPermittedArea`. Units on an
   attack-move, following, guarding or on a chain of orders are brought back by that order instead of a post. A plain move ignores foes (a march too, until it arrives); a left or right
   click on a foe's unit or building attacks it. Swordsmen run a moving foe down (a fresh route every 0.6 s, given up
   after a dozen that get no closer) and go for a building's walls; archers lead a moving foe and walk into range
@@ -2076,7 +2089,12 @@ under way. The overview's right click and left click on a foe, A + click on a fo
 hero view's command mode (the crosshair's right click) all come through `OrderChain`, so it works the same in both
 views and in multiplayer.
 
-- **Push.** An attack given at once (no Shift) goes on top: attack the watch tower, then the farm, and they go for the
+- **No push any more (the owner, 2026-11-30).** A fresh order given at once (no Shift), an attack as a move, replaces
+  what the group was doing and everything under it: once the new target has fallen they go on to what was Shift-queued
+  after it, else they follow their stance; they never pop back to the target the new order superseded. Only their own
+  interruptions (fighting back, helping a friend, defending themselves on a building attack) are saved and resumed. The
+  push as it was (`bPushOnStack` in `OrderChain`, now off):
+- **Push (until 2026-11-30).** An attack given at once (no Shift) went on top: attack the watch tower, then the farm, and they go for the
   farm. A plain move given at once goes on top too (the owner's call): attacking the tower, sent somewhere, they go
   there and then back to the tower. A move given while the top is itself a walk takes that walk's place (a second
   click redirects it). The same target is on the stack once only.
@@ -2188,8 +2206,8 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   troop ship it lands on takes 300.
 - **A least distance.** Nothing nearer than 12 m can be thrown at: a foe at its wheels is safe from it, and it has no
   other weapon. Selected, it shows its reach (the orange ring) and its least distance (the dashed ring inside it).
-- **Orders.** Right click a foe's unit or building: out of reach it rolls into reach first, too near it backs away to
-  its least distance, then it throws until the mark has fallen (Shift queues, the order stack works as for the
+- **Orders.** Right click a foe's unit or building: out of reach it rolls into reach first, too near (a building) it backs away to
+  its least distance (a troop that comes too close: it holds, the owner 2026-11-30, it never flees), then it throws until the mark has fallen (Shift queues, the order stack works as for the
   troops). It never closes with anything and never chases. **By itself**, standing with no order, it throws at what is
   within its reach from where it stands: whoever struck it, else the nearest foe's building, else the nearest foe's
   troop (one standing still before one on the move); by itself it holds its stone when its own side's troops stand in

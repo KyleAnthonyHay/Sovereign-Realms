@@ -570,6 +570,10 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	// march together: one march for the lot (a single unit, or Loose with the setting off: each at its own pace).
 	// Given once their walks are (FollowPath clears it), whichever way this returns; UpdateMarchPace sets the pace.
 	const int32 March = MarchTogether(Units, Shape) ? NextMarchId++ : 0;
+	if (March != 0 && Shape != EVLFormation::Loose)
+	{
+		FormationMarches.Add(March);        // (a march in formation keeps its course: IsFormationMarch)
+	}
 	ON_SCOPE_EXIT
 	{
 		for (AVLKing* U : Units)
@@ -2968,8 +2972,10 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 		return true;
 	}
 	// at once: whatever they were doing ends (the order's own call ends their standing orders and chains)
-	// THE ORDER STACK (MaxOrderStack): an attack given to units whose chain is on an attack under way is pushed onto
-	// it: what that chain still had to do stays under the new target. (Read before the order is given: that ends their
+	// THE ORDER STACK (MaxOrderStack), as it was until 2026-11-30: an attack given to units whose chain is on an attack
+	// under way was pushed onto it, what that chain still had to do staying under the new target. It is off now
+	// (bPushOnStack below, the owner: a fresh command replaces any objective it supersedes, never resumed later): a new
+	// attack, as a plain move, ends the old chain and starts one of its own. (Read before the order is given: that ends their
 	// old chain.) A plain move pushes nothing (the owner, 2026-11-30: "if you right-click, that's where they're going"):
 	// it clears the chain and they go there; so does an attack given to units whose chain is not on an attack now.
 	// Units from several chains (two groups sent at the tower one after the other, then selected together and sent at
@@ -3001,7 +3007,11 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 				if (Ci != INDEX_NONE)
 				{
 					const FChain& OldChain = Chains[Ci];
-					const bool bPush = Item.bAttack && OldChain.bStarted && OldChain.Items.Num() > 0 && OldChain.Items[0].bAttack;
+					// (NO PUSH since 2026-11-30, the owner: a fresh order replaces the objective it supersedes, the old target
+					// and what was queued after it alike; only the units' own interruptions save and resume one,
+					// SaveAttack / SaveWalk. Shift still queues on the end of the chain, above.)
+					constexpr bool bPushOnStack = false;
+					const bool bPush = bPushOnStack && Item.bAttack && OldChain.bStarted && OldChain.Items.Num() > 0 && OldChain.Items[0].bAttack;
 					for (int32 k = 0; bPush && k < OldChain.Items.Num(); ++k)
 					{
 						const FChainItem& Old = OldChain.Items[k];
@@ -3509,7 +3519,17 @@ void UVLCommand::TickApproaches(float Dt)
 		AActor* T = A.Target.Get();
 		if (A.Members.Num() == 0 || !T || !Battle || !Battle->IsAlive(T))
 		{
-			Approaches.RemoveAt(i);     // (the target fell meanwhile: their chain, if any, moves on)
+			// (the target fell meanwhile: they stop marching there, and their chain, if any, gives its next item; with
+			// nothing queued they follow their stance, rather than walk on to the dead target's staging point)
+			for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+			{
+				if (AVLKing* U = M.Get(); U && U->IsAlive() && U->HasOrder() && !IsFightingNow(U) && !HasSavedWalk(U))
+				{
+					U->ClearQueue();
+					U->StopOrder();
+				}
+			}
+			Approaches.RemoveAt(i);
 			continue;
 		}
 		A.Clock -= Dt;
@@ -4108,6 +4128,11 @@ bool UVLCommand::MarchTogether(const TArray<AVLKing*>& Units, EVLFormation Shape
 	return P != INDEX_NONE ? Platoons[P].bMarchTogether : bLooseMarchTogether;
 }
 
+bool UVLCommand::IsFormationMarch(const AVLKing* Unit) const
+{
+	return Unit && Unit->MarchId != 0 && Unit->IsOnOrder() && !Unit->bAttackMove && FormationMarches.Contains(Unit->MarchId);
+}
+
 bool UVLCommand::SelectionMarchTogether() const
 {
 	TArray<AVLKing*> Units;
@@ -4131,6 +4156,10 @@ void UVLCommand::ToggleMarchTogether()
 	// a march under way follows the change at once: those of them on an order march together now, or each at its own pace
 	TArray<AVLKing*> Walking = Units.FilterByPredicate([](const AVLKing* U) { return U->IsOnOrder(); });
 	const int32 March = bNow && Walking.Num() > 1 ? NextMarchId++ : 0;
+	if (March != 0 && SelectionFormation() != EVLFormation::Loose)
+	{
+		FormationMarches.Add(March);
+	}
 	for (AVLKing* U : Walking)
 	{
 		U->MarchId = March;
@@ -4192,6 +4221,20 @@ void UVLCommand::UpdateMarchPace()
 			PlatoonPace[P] = FMath::Min(PlatoonPace[P], Own);
 		}
 		On.Add({ U, P, Own });
+	}
+	if (FormationMarches.Num() > 32)
+	{
+		// (the marches in formation nobody walks any more are forgotten)
+		TSet<int32> Live;
+		Live.Add(NextMarchId - 1);      // (one being given right now: its walkers take it as OrderMove returns)
+		for (const TWeakObjectPtr<AVLKing>& M : Marchers)
+		{
+			if (M.IsValid())
+			{
+				Live.Add(M->MarchId);
+			}
+		}
+		FormationMarches = FormationMarches.Intersect(Live);
 	}
 	// Closing up. Every troop has the same pace (420 / 760 cm/s), so the slowest one's pace alone kept nobody
 	// together: a gap that was there when the order came (members standing apart, some just back from a fight, a

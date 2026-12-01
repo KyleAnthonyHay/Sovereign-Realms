@@ -49,7 +49,7 @@ UENUM()
 enum class EVLStance : uint8
 {
 	Aggressive,     // goes for any foe in its sight, and chases it
-	Defensive,      // goes for foes in its sight, but no further than VLRules::DefensiveLeash from its post, then back
+	Defensive,      // the owner's Guard: goes for foes in its sight within its view distance of its post (UVLBattle::GuardRadius), then back
 	Hold            // never moves to fight: strikes / shoots only what is already in reach
 };
 
