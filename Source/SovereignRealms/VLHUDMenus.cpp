@@ -266,28 +266,81 @@ void AVLHUD::DrawPauseMenu()
 			JoinLine = FString::Printf(TEXT("Host address:  %s"), *Session->GetLastAddress());
 		}
 	}
-	const float JoinH = JoinLine.IsEmpty() ? 0.f : 34.f;
-	const FFit Fit(*this, FitScale(420.f, 104.f + N * 64.f + 56.f + JoinH));      // (a view too small for it: drawn smaller)
+	// A multiplayer match: the rows it has no use for (saves, restart, new game) are left out, so the menu is the short
+	// list that works there; under its title a strip says what the match is doing (going on, paused, paused by the host),
+	// and the code or address to share stands in a box of its own at the foot.
+	auto RowShown = [bNet, bNetHost](int32 i) { return !bNet || i == 0 || i >= 5 || (bNetHost && i == 1); };
+	int32 Shown = 0;
+	for (int32 i = 0; i < N; ++i) { Shown += RowShown(i) ? 1 : 0; }
+	const float StripH = bNet ? 46.f : 0.f;
+	const float FootH = bNet ? 38.f : 56.f;
+	const float JoinH = JoinLine.IsEmpty() ? 0.f : 52.f;
+	const FFit Fit(*this, FitScale(420.f, 104.f + StripH + Shown * 64.f + FootH + JoinH));      // (a view too small for it: drawn smaller)
 	const float W = U(420.f), BH = U(54.f), Gap = U(10.f);
-	const float H = U(104.f) + N * (BH + Gap) + U(56.f) + U(JoinH);
+	const float H = U(104.f) + U(StripH) + Shown * (BH + Gap) + U(FootH) + U(JoinH);
 	const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat((View.Y - H) * 0.5f - (1.f - In) * U(12.f));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-	// (the joining game, its match paused by the host: this menu is its pause screen. UI: restyle with the rest)
-	Text(bHostPaused ? TEXT("Host paused the game") : ((bNet && !bMatchPaused) ? TEXT("MENU") : TEXT("PAUSED")), X + W * 0.5f, Y + U(26.f), U(32.f), GoldBright, AlignCentre, Bold, U(6.f));
+	if (bHostPaused)
+	{
+		// the joining game, its match paused by the host: this menu is its pause screen. The owner's words, as written
+		// (not in capitals), at the largest size that keeps them inside the frame
+		const FString Title(TEXT("Host paused the game"));
+		const float TK = FMath::Min(1.f, (W - U(56.f)) / FMath::Max(TextSize(Title, U(30.f), Bold, U(1.5f)).X, 1.f));
+		Text(Title, X + W * 0.5f, Y + U(28.f) + FMath::RoundToFloat(U(30.f) * (1.f - TK) * 0.5f), U(30.f) * TK, GoldBright, AlignCentre, Bold, U(1.5f) * TK);
+	}
+	else
+	{
+		Text((bNet && !bMatchPaused) ? TEXT("MENU") : TEXT("PAUSED"), X + W * 0.5f, Y + U(26.f), U(32.f), GoldBright, AlignCentre, Bold, U(6.f));
+	}
 	Rule(X + U(40.f), Y + U(78.f), W - U(80.f));
+	if (bNet)
+	{
+		// the match's state: amber while it is paused (the pause sign beside it), quiet while it goes on
+		const FString State = bHostPaused ? FString(TEXT("The match goes on when the host resumes it"))
+			: bMatchPaused ? FString(TEXT("The match is paused for both players"))
+			: FString(TEXT("The match goes on while this menu is up"));
+		const FLinearColor Accent = bMatchPaused ? Amber : Gold;
+		const FLinearColor Warm(1.f, 0.80f, 0.45f, 1.f);
+		const FBox2D Strip(FVector2D(X + U(34.f), Y + U(94.f)), FVector2D(X + W - U(34.f), Y + U(94.f) + U(34.f)));
+		const float E = FMath::Max(1.f, U(1.f));
+		Fill(Strip.Min.X, Strip.Min.Y, Strip.GetSize().X, Strip.GetSize().Y, A(Accent, bMatchPaused ? 0.55f : 0.30f));
+		Fill(Strip.Min.X + E, Strip.Min.Y + E, Strip.GetSize().X - 2.f * E, Strip.GetSize().Y - 2.f * E, bMatchPaused ? FLinearColor(0.115f, 0.070f, 0.018f, 0.96f) : Inset);
+		const float IS = bMatchPaused ? U(18.f) : 0.f, IGap = bMatchPaused ? U(8.f) : 0.f;
+		const float TW = TextSize(State, U(14.f), Bold).X;
+		const float TX = FMath::RoundToFloat((Strip.Min.X + Strip.Max.X - (IS + IGap + TW)) * 0.5f);
+		if (bMatchPaused)
+		{
+			Icon(EVLIcon::Pause, TX, FMath::RoundToFloat((Strip.Min.Y + Strip.Max.Y - IS) * 0.5f), IS, A(Warm, 0.75f + 0.25f * FMath::Sin(float(Now) * 3.f)));
+		}
+		TextIn(FBox2D(FVector2D(TX + IS + IGap, Strip.Min.Y), Strip.Max), State, U(14.f), bMatchPaused ? Warm : A(Parchment, 0.85f), AlignLeft, Bold);
+	}
 	const TCHAR* Labels[N] = { TEXT("RESUME"), TEXT("SAVE GAME"), TEXT("LOAD GAME"), TEXT("RESTART"), TEXT("NEW GAME"), TEXT("CONTROLS"), TEXT("SETTINGS"), TEXT("QUIT TO MAIN MENU"), TEXT("QUIT GAME") };
 	// (a match that is over has nothing to save)
 	const UVLSaves* Saves = UVLSaves::Get(this);
 	const bool bCanSave = Saves && Saves->SaveRefusal().IsEmpty();
-	float BY = Y + U(104.f);
-	for (int32 i = 0; i < N; ++i, BY += BH + Gap)
+	float BY = Y + U(104.f) + U(StripH);
+	for (int32 i = 0; i < N; ++i)
 	{
+		if (!RowShown(i))
+		{
+			continue;
+		}
 		const FBox2D Box(FVector2D(X + U(34.f), BY), FVector2D(X + W - U(34.f), BY + BH));
+		BY += BH + Gap;
 		// (multiplayer: no saves, no restart, no new game; the host's second row pauses the whole match instead)
 		const bool bPauseRow = bNetHost && i == 1;
 		const bool bOff = bPauseRow ? !Battle->IsPlaying() : ((i == 1 && !bCanSave) || (bNet && i >= 1 && i <= 4));
-		const TCHAR* Label = bPauseRow ? (bMatchPaused ? TEXT("RESUME THE MATCH") : TEXT("PAUSE THE MATCH")) : ((bNet && i == 7) ? TEXT("LEAVE THE MATCH") : Labels[i]);
-		if (!MenuButton(Box, VLId::Menu + 10 + i, Label, !bOff))
+		// (a paused multiplayer match: the first row only puts this menu away; the match resumes with the host's row)
+		const TCHAR* Label = bPauseRow ? (bMatchPaused ? TEXT("RESUME THE MATCH") : TEXT("PAUSE THE MATCH"))
+			: ((bNet && i == 7) ? TEXT("LEAVE THE MATCH") : ((bMatchPaused && i == 0) ? TEXT("CLOSE MENU") : Labels[i]));
+		// (the host's pause row: lit while the match is paused, the pause sign at its right end)
+		const bool bClicked = MenuButton(Box, VLId::Menu + 10 + i, Label, !bOff, bPauseRow && bMatchPaused && !bOff);
+		if (bPauseRow)
+		{
+			const float IS = U(22.f);
+			Icon(EVLIcon::Pause, Box.Max.X - U(18.f) - IS, FMath::RoundToFloat((Box.Min.Y + Box.Max.Y - IS) * 0.5f), IS, bOff ? FLinearColor(0.4f, 0.4f, 0.45f, 0.6f) : A(GoldBright, bMatchPaused ? 1.f : 0.75f));
+		}
+		if (!bClicked)
 		{
 			continue;
 		}
@@ -318,14 +371,27 @@ void AVLHUD::DrawPauseMenu()
 		: FString::Printf(TEXT("%s  ·  sandbox"), MapName(CurrentMap()));
 	Text(bNet ? FString::Printf(TEXT("%s  ·  multiplayer (%s)  ·  %s"), MapName(CurrentMap()), Battle->IsNetHost() ? TEXT("host") : TEXT("joined"), *ClockText(Battle->GetClock())) : Note,
 		X + W * 0.5f, BY - U(4.f), U(14.f), DimInk, AlignCentre);
-	const FString NetNote = bHostPaused ? FString(TEXT("The host has paused the match: it goes on when they resume it"))
-		: bMatchPaused ? FString(TEXT("The match is paused for both players  ·  Enter resume"))
-		: FString(TEXT("The match goes on while this menu is up  ·  Enter resume"));
-	Text(bNet ? NetNote : FString::Printf(TEXT("Enter resume  ·  F5 save  ·  F9 load  ·  M %s  ·  X quit"), MapName(OtherMap(0))),
-		X + W * 0.5f, BY + U(14.f), U(13.f), DimInk, AlignCentre);
+	if (!bNet)
+	{
+		Text(FString::Printf(TEXT("Enter resume  ·  F5 save  ·  F9 load  ·  M %s  ·  X quit"), MapName(OtherMap(0))), X + W * 0.5f, BY + U(14.f), U(13.f), DimInk, AlignCentre);
+	}
 	if (!JoinLine.IsEmpty())
 	{
-		Text(JoinLine, X + W * 0.5f, BY + U(38.f), U(18.f), GoldBright, AlignCentre, Bold, U(2.f));
+		// the code or address to share again: its name small and quiet, the value in gold, in a box of their own
+		FString Name, Value;
+		if (!JoinLine.Split(TEXT(":  "), &Name, &Value)) { Value = JoinLine; }
+		Name = Name.ToUpper();
+		const FBox2D Box(FVector2D(X + U(34.f), BY + U(24.f)), FVector2D(X + W - U(34.f), BY + U(24.f) + U(38.f)));
+		Fill(Box.Min.X, Box.Min.Y, Box.GetSize().X, Box.GetSize().Y, A(Bronze, 0.9f));
+		const float E = FMath::Max(1.f, U(1.f));
+		Fill(Box.Min.X + E, Box.Min.Y + E, Box.GetSize().X - 2.f * E, Box.GetSize().Y - 2.f * E, Inset);
+		const float NameW = TextSize(Name, U(12.f), Bold, U(1.5f)).X, Mid = U(12.f);
+		const float Room = Box.GetSize().X - U(24.f) - NameW - Mid;
+		const float VK = FMath::Clamp(Room / FMath::Max(TextSize(Value, U(18.f), Bold, U(1.f)).X, 1.f), 0.5f, 1.f);      // (several addresses: smaller, inside the box)
+		const float ValueW = TextSize(Value, U(18.f) * VK, Bold, U(1.f) * VK).X;
+		const float TX = FMath::RoundToFloat((Box.Min.X + Box.Max.X - (NameW + Mid + ValueW)) * 0.5f);
+		TextIn(FBox2D(FVector2D(TX, Box.Min.Y + U(1.f)), Box.Max), Name, U(12.f), DimInk, AlignLeft, Bold, U(1.5f));
+		TextIn(FBox2D(FVector2D(TX + NameW + Mid, Box.Min.Y), Box.Max), Value, U(18.f) * VK, GoldBright, AlignLeft, Bold, U(1.f) * VK);
 	}
 }
 
@@ -858,19 +924,74 @@ void AVLHUD::DrawConfirmPanel(float CentreX)
 		: !bInMatch ? FString(TEXT("Until next time, sovereign."))
 		: (Confirm == EConfirm::Restart ? FString(TEXT("The battle starts over.")) : FString(TEXT("What is not saved will be lost.")));
 
+	if (bHostEnds)
+	{
+		// The host leaving: a warning, not a plain question. The frame's inner line and the sign are the refusal red, the
+		// owner's two sentences stand one under the other (the question large, what it costs in a red band), and the
+		// button that ends the match is red; Cancel is the ordinary one.
+		const FLinearColor Red = Refuse, RedText(1.f, 0.80f, 0.74f, 1.f);
+		const FFit Fit(*this, FitScale(540.f, 318.f));
+		const float W = U(540.f), H = U(318.f);
+		const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat((View.Y - H) * 0.5f);
+		Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
+		const float E = FMath::Max(1.f, U(1.f)), G = FMath::Max(1.f, U(2.f)) + U(4.f);
+		Outline(FBox2D(FVector2D(X + G, Y + G), FVector2D(X + W - G, Y + H - G)), A(Red, 0.85f), E);
+		Fill(X + G + E, Y + G + E, W - 2.f * (G + E), U(3.f), A(Red, 0.85f));
+		Icon(EVLIcon::AlertAttack, X + W * 0.5f - U(22.f), Y + U(24.f), U(44.f));
+		Text(TEXT("Are you sure?"), X + W * 0.5f, Y + U(76.f), U(30.f), GoldBright, AlignCentre, Bold, U(1.5f));
+		const FBox2D Band(FVector2D(X + U(40.f), Y + U(128.f)), FVector2D(X + W - U(40.f), Y + U(128.f) + U(46.f)));
+		Fill(Band.Min.X, Band.Min.Y, Band.GetSize().X, Band.GetSize().Y, A(Red, 0.70f));
+		Fill(Band.Min.X + E, Band.Min.Y + E, Band.GetSize().X - 2.f * E, Band.GetSize().Y - 2.f * E, FLinearColor(0.150f, 0.030f, 0.026f, 0.97f));
+		Fill(Band.Min.X + E, Band.Min.Y + E, U(4.f), Band.GetSize().Y - 2.f * E, Red);
+		TextIn(Band, Note, U(18.f), RedText, AlignCentre, Bold);
+		Text(TEXT("Enter: leave   ·   Esc: cancel"), X + W * 0.5f, Y + U(190.f), U(14.f), DimInk, AlignCentre);
+
+		const float Gap = U(14.f), BW = (W - U(80.f) - Gap) / 2.f, BY = Y + H - U(88.f);
+		auto Btn = [&](int32 i) { const float BX = X + U(40.f) + i * (BW + Gap); return FBox2D(FVector2D(BX, BY), FVector2D(BX + BW, BY + U(54.f))); };
+		if (MenuButton(Btn(0), VLId::Screen + 8, TEXT("CANCEL"))) { bConfirm = false; return; }
+		{
+			// (MenuButton's shape in the refusal red)
+			const FBox2D Box = Btn(1);
+			const FBtn B = Button(Box, VLId::Screen + 9);
+			const float BX = Box.Min.X, TY = Box.Min.Y + (B.bHeld ? U(1.f) : 0.f), BH = Box.Max.Y - Box.Min.Y;
+			const float T = FMath::Max(1.f, U(2.f));
+			const FLinearColor RedBright(1.f, 0.50f, 0.40f, 1.f);
+			Fill(BX, TY, BW, BH, FMath::Lerp(A(Red, 0.80f), RedBright, B.Hot));
+			Fill(BX + T, TY + T, BW - 2.f * T, BH - 2.f * T, FMath::Lerp(FLinearColor(0.235f, 0.040f, 0.034f, 0.97f), FLinearColor(0.400f, 0.070f, 0.055f, 0.98f), B.Hot));
+			Fill(BX + T, TY + T, BW - 2.f * T, FMath::RoundToFloat(BH * 0.45f), FLinearColor(1.f, 1.f, 1.f, 0.03f + 0.03f * B.Hot));
+			Fill(BX + T, TY + T, U(4.f) + U(6.f) * B.Hot, BH - 2.f * T, FMath::Lerp(Red, RedBright, B.Hot));
+			TextIn(FBox2D(FVector2D(BX + U(26.f) + U(6.f) * B.Hot, TY), FVector2D(BX + BW - U(12.f), TY + BH)), TEXT("LEAVE"), U(21.f), FMath::Lerp(RedText, FLinearColor::White, B.Hot), AlignLeft, Bold, U(1.f));
+			if (B.bClicked) { Click(); DoConfirmed(); }
+		}
+		return;
+	}
+
 	const FFit Fit(*this, FitScale(520.f, 250.f));
 	const float W = U(520.f), H = U(250.f);
 	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat((View.Y - H) * 0.5f);
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-	Text(bHostEnds ? TEXT("Are you sure?") : ((bNetMatch && Confirm == EConfirm::MainMenu) ? TEXT("LEAVE THE MATCH?") : Titles[K]), X + W * 0.5f, Y + U(30.f), U(23.f), GoldBright, AlignCentre, Bold, U(3.f));
+	Text((bNetMatch && Confirm == EConfirm::MainMenu) ? TEXT("LEAVE THE MATCH?") : Titles[K], X + W * 0.5f, Y + U(30.f), U(23.f), GoldBright, AlignCentre, Bold, U(3.f));
 	Rule(X + U(40.f), Y + U(72.f), W - U(80.f));
-	Text(Note, X + W * 0.5f, Y + U(90.f), U(17.f), (bInMatch || bNetMatch) ? Amber : Parchment, AlignCentre);
-	Text(TEXT("Enter: yes   ·   Esc: cancel"), X + W * 0.5f, Y + U(116.f), U(14.f), DimInk, AlignCentre);
+	if (bNetLeave)
+	{
+		// (the joining player's side is kept: good news, not a warning; on two lines, the sentence is wider than the panel)
+		FString First, Rest;
+		if (!Note.Split(TEXT(": "), &First, &Rest)) { First = Note; }
+		else { First += TEXT("."); }
+		Text(First, X + W * 0.5f, Y + U(86.f), U(17.f), Parchment, AlignCentre, Bold);
+		Text(Rest, X + W * 0.5f, Y + U(111.f), U(15.f), A(Parchment, 0.85f), AlignCentre);
+		Text(TEXT("Enter: yes   ·   Esc: cancel"), X + W * 0.5f, Y + U(138.f), U(14.f), DimInk, AlignCentre);
+	}
+	else
+	{
+		Text(Note, X + W * 0.5f, Y + U(90.f), U(17.f), (bInMatch || bNetMatch) ? Amber : Parchment, AlignCentre);
+		Text(TEXT("Enter: yes   ·   Esc: cancel"), X + W * 0.5f, Y + U(116.f), U(14.f), DimInk, AlignCentre);
+	}
 
 	const float Gap = U(14.f), BW = (W - U(80.f) - Gap) / 2.f, BY = Y + H - U(84.f);
 	auto Btn = [&](int32 i) { const float BX = X + U(40.f) + i * (BW + Gap); return FBox2D(FVector2D(BX, BY), FVector2D(BX + BW, BY + U(54.f))); };
 	if (MenuButton(Btn(0), VLId::Screen + 8, TEXT("CANCEL"))) { bConfirm = false; return; }
-	if (MenuButton(Btn(1), VLId::Screen + 9, (bHostEnds || (bNetMatch && Confirm == EConfirm::MainMenu)) ? TEXT("LEAVE") : Yes[K])) { DoConfirmed(); }
+	if (MenuButton(Btn(1), VLId::Screen + 9, (bNetMatch && Confirm == EConfirm::MainMenu) ? TEXT("LEAVE") : Yes[K])) { DoConfirmed(); }
 }
 
 void AVLHUD::TestAskLeave()
@@ -1002,8 +1123,13 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 			HostMap = 5;        // (Twinhold Isle)
 		}
 	}
-	const FFit Fit(*this, FitScale(820.f, 610.f));
-	const float W = U(820.f), H = U(610.f);
+	// (the battle maps, four to a row: the panel is as tall as their rows need. It was sized for one row, and with two
+	// the note under the Join field ran into the version line and the Back button)
+	TArray<int32> HostMaps = VLMaps::InMenuOrder();
+	HostMaps.RemoveAll([](int32 i) { return VLMaps::Get(i).Kind != EVLMapKind::Battle; });
+	const float DesignH = 610.f + 62.f * FMath::Max(FMath::DivideAndRoundUp(HostMaps.Num(), 4) - 1, 0);
+	const FFit Fit(*this, FitScale(820.f, DesignH));
+	const float W = U(820.f), H = U(DesignH);
 	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
 	Text(TEXT("MULTIPLAYER"), X + W * 0.5f, Y + U(22.f), U(26.f), GoldBright, AlignCentre, Bold, U(5.f));
@@ -1040,8 +1166,7 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 	RY += U(54.f);
 	{
 		// the battle maps (the table's Battle kind, in New Game's order), four to a row
-		TArray<int32> Maps = VLMaps::InMenuOrder();
-		Maps.RemoveAll([](int32 i) { return VLMaps::Get(i).Kind != EVLMapKind::Battle; });
+		const TArray<int32>& Maps = HostMaps;
 		const int32 Cols = FMath::Clamp(Maps.Num(), 1, 4);
 		const float Gap = U(10.f), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(52.f);
 		for (int32 k = 0; k < Maps.Num(); ++k)
@@ -1115,14 +1240,30 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		}
 		RY += U(66.f);
 	}
-	FString Why = Online && !Online->GetError().IsEmpty() ? Online->GetError() : (Session ? Session->GetNote() : FString());
-	if (Why.IsEmpty() && Session && !Session->GetRejoin().IsEmpty())
+	const bool bOnlineError = Online && !Online->GetError().IsEmpty();
+	const FString Why = bOnlineError ? Online->GetError() : (Session ? Session->GetNote() : FString());
+	// a match this game left (or dropped out of), still under way: not an error, a way back. The session's note for it
+	// ("You left the match: REJOIN takes you back to your side") stands in a gold-edged box under the field, the button's
+	// name picked out; anything else (the last try: why it did not work) stays a plain amber line
+	FString Before, After;
+	const bool bWayBack = !bOnlineError && Session && !Session->GetRejoin().IsEmpty()
+		&& (Why.IsEmpty() ? FString(TEXT("You left a match under way: REJOIN takes you back to your side")) : Why).Split(TEXT("REJOIN"), &Before, &After, ESearchCase::CaseSensitive);
+	if (bWayBack)
 	{
-		Why = TEXT("You left a match under way: REJOIN takes you back to your side");
+		const FBox2D Box(FVector2D(L, RY - U(4.f)), FVector2D(R, RY - U(4.f) + U(38.f)));
+		const float E = FMath::Max(1.f, U(1.f));
+		Fill(Box.Min.X, Box.Min.Y, Box.GetSize().X, Box.GetSize().Y, A(Gold, 0.55f));
+		Fill(Box.Min.X + E, Box.Min.Y + E, Box.GetSize().X - 2.f * E, Box.GetSize().Y - 2.f * E, FLinearColor(0.085f, 0.068f, 0.030f, 0.96f));
+		Fill(Box.Min.X + E, Box.Min.Y + E, U(4.f), Box.GetSize().Y - 2.f * E, GoldBright);
+		Icon(EVLIcon::AlertInfo, Box.Min.X + U(14.f), FMath::RoundToFloat((Box.Min.Y + Box.Max.Y - U(22.f)) * 0.5f), U(22.f));
+		float TX = Box.Min.X + U(46.f);
+		TX += TextIn(FBox2D(FVector2D(TX, Box.Min.Y), Box.Max), Before, U(16.f), Parchment, AlignLeft, Bold);
+		TX += TextIn(FBox2D(FVector2D(TX, Box.Min.Y), Box.Max), TEXT("REJOIN"), U(16.f), GoldBright, AlignLeft, Bold, U(1.f));
+		TextIn(FBox2D(FVector2D(TX, Box.Min.Y), Box.Max), After, U(16.f), Parchment, AlignLeft, Bold);
 	}
-	if (!Why.IsEmpty())
+	else if (!Why.IsEmpty())
 	{
-		Text(Why, L, RY, U(16.f), Amber, AlignLeft, Bold);       // (the last try: why it did not work)
+		Text(Why, L, RY, U(16.f), Amber, AlignLeft, Bold);
 	}
 	Text(FString::Printf(TEXT("This game: version %s. Both players need the same build."), *VLNet::Version()), L, Y + H - U(110.f), U(13.f), DimInk);
 	if (MenuButton(FBox2D(FVector2D(L, Y + H - U(78.f)), FVector2D(L + U(220.f), Y + H - U(24.f))), VLId::Screen + 27, TEXT("BACK"))) { OpenSub(EVLScreen::None); }
@@ -1155,28 +1296,74 @@ void AVLHUD::DrawNetStatus()
 		}
 	}
 	const bool bHostOwnPause = Battle && Battle->IsNetHost() && Battle->IsPlaying() && GetWorld() && GetWorld()->IsPaused();
+	// The match's banners (paused; the other player away), with the menu closed: a card of the HUD's own kind (the plain
+	// panel of the hero box, not a menu's ornate frame), as wide as its words, an accent bar and a sign at its left like
+	// an alert's. It sits under the top bar and slides down out of the way of the alerts while more than one is up.
+	auto Banner = [this, Battle](EVLIcon Which, const FLinearColor& Accent, const FLinearColor& TitleColor, const FString& Title, float TitleSpacing,
+		const FString& Line, const FString& Lit, const FString& LineEnd, const FString& Small, bool bPulse)
+	{
+		const FFit Fit(*this, FitScale(700.f, 110.f));
+		const float TP = U(19.f), LP = U(15.f), SP = U(13.f), IS = U(34.f);
+		const float LineW = float(TextSize(Line, LP).X + TextSize(Lit, LP, Bold).X + TextSize(LineEnd, LP).X);
+		const float TextW = FMath::Max3(float(TextSize(Title, TP, Bold, U(TitleSpacing)).X), LineW, float(TextSize(Small, SP).X));
+		const float PadL = U(18.f), IconGap = U(14.f), PadR = U(22.f);
+		const float W = FMath::RoundToFloat(PadL + IS + IconGap + TextW + PadR), H = U(Line.IsEmpty() ? 62.f : 84.f);
+		float AlertsBottom = U(10.f + 54.f + 8.f);
+		for (const FVLAlert& Alert : Battle->GetAlerts())
+		{
+			const float Age = float(Now - Alert.Time);
+			AlertsBottom += FMath::Clamp(Age / 0.15f, 0.f, 1.f) * FMath::Clamp(6.f - Age, 0.f, 1.f) * (FMath::RoundToFloat(U(17.f) * 1.95f) + U(6.f));
+		}
+		const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat(FMath::Max(View.Y * 0.12f, AlertsBottom + U(4.f)));
+		const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
+		Panel(Box);
+		const float E = FMath::Max(1.f, U(2.f));
+		Fill(X + E, Y + E, U(4.f), H - 2.f * E, Accent);
+		Icon(Which, X + PadL, FMath::RoundToFloat(Y + (H - IS) * 0.5f), IS, FLinearColor(1.f, 1.f, 1.f, bPulse ? 0.78f + 0.22f * FMath::Sin(float(Now) * 3.f) : 1.f));
+		const float TX = X + PadL + IS + IconGap;
+		float TY = Y + U(11.f);
+		Text(Title, TX, TY, TP, TitleColor, AlignLeft, Bold, U(TitleSpacing));
+		TY += U(27.f);
+		if (!Line.IsEmpty())
+		{
+			float LX = TX;
+			LX += Text(Line, LX, TY, LP, Parchment);
+			LX += Text(Lit, LX, TY, LP, GoldBright, AlignLeft, Bold);
+			Text(LineEnd, LX, TY, LP, Parchment);
+			TY += U(22.f);
+		}
+		Text(Small, TX, TY, SP, DimInk);
+	};
 	if ((bHostPaused || bHostOwnPause) && Base == EVLScreen::None)
 	{
-		// (UI: the pause banner, both games: restyle with the rest)
-		const FFit Fit(*this, FitScale(760.f, 96.f));
-		const float W = U(760.f), H = U(82.f);
-		const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat(View.Y * 0.12f);
-		Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-		Text(bHostPaused ? TEXT("Host paused the game") : TEXT("THE MATCH IS PAUSED"), X + W * 0.5f, Y + U(14.f), U(22.f), GoldBright, AlignCentre, Bold, U(3.f));
-		Text(bHostPaused ? TEXT("The match goes on when the host resumes it.  Esc: menu") : TEXT("For both players.  Esc: menu (Resume goes on)"), X + W * 0.5f, Y + U(50.f), U(14.f), DimInk, AlignCentre);
+		// (the joining game: the owner's words, as written; the host's own: its name for it)
+		if (bHostPaused)
+		{
+			Banner(EVLIcon::Pause, Amber, GoldBright, TEXT("Host paused the game"), 0.5f, FString(), FString(), FString(), TEXT("The match goes on when the host resumes it  ·  Esc: menu"), true);
+		}
+		else
+		{
+			Banner(EVLIcon::Pause, Amber, GoldBright, TEXT("THE MATCH IS PAUSED"), 2.f, FString(), FString(), FString(), TEXT("For both players  ·  Esc: menu (Resume the match)"), true);
+		}
 		return;
 	}
 	if (Battle && GM && Battle->IsNetHost() && Battle->IsPlaying() && GM->IsRejoinPending() && Base == EVLScreen::None)
 	{
-		// the host, the other player has left (on purpose, or their connection dropped): how they come back. Their side
-		// is kept until the match ends. (UI: restyle with the rest)
-		const FFit Fit(*this, FitScale(760.f, 110.f));
-		const float W = U(760.f), H = U(96.f);
-		const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat(View.Y * 0.12f);
-		Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-		Text(GM->DidRemoteLeaveOnPurpose() ? TEXT("THE OTHER PLAYER HAS LEFT THE MATCH") : TEXT("THE OTHER PLAYER HAS DISCONNECTED"), X + W * 0.5f, Y + U(14.f), U(20.f), Amber, AlignCentre, Bold, U(3.f));
-		Text(FString::Printf(TEXT("They can rejoin with %s (Multiplayer > Join)"), *GM->RejoinHint()), X + W * 0.5f, Y + U(44.f), U(17.f), Parchment, AlignCentre, Bold);
-		Text(TEXT("Their side stands as it is until they come back. The match goes on; Esc: menu (pause it there)."), X + W * 0.5f, Y + U(70.f), U(13.f), DimInk, AlignCentre);
+		// the host, the other player has left (on purpose, or their connection dropped): how they come back (the code or
+		// address picked out in gold). Their side is kept until the match ends.
+		const FString Hint = GM->RejoinHint();
+		FString Lead = Hint, Value;
+		for (const TCHAR* Prefix : { TEXT("the code "), TEXT("the address ") })
+		{
+			if (Hint.StartsWith(Prefix))
+			{
+				Lead = Prefix;
+				Value = Hint.RightChop(FCString::Strlen(Prefix));
+			}
+		}
+		Banner(EVLIcon::AlertInfo, Amber, Amber, GM->DidRemoteLeaveOnPurpose() ? TEXT("THE OTHER PLAYER HAS LEFT THE MATCH") : TEXT("THE OTHER PLAYER HAS DISCONNECTED"), 2.f,
+			FString::Printf(TEXT("They can rejoin with %s"), *Lead), Value, TEXT("  (Multiplayer > Join)"),
+			TEXT("Their side stands as it is until they come back  ·  The match goes on  ·  Esc: menu (pause it there)"), false);
 		return;
 	}
 	if (!Battle || !GM || !Battle->IsNetGame() || Battle->GetState() != EVLMatch::Idle || Base != EVLScreen::None)
