@@ -2237,6 +2237,50 @@ without a reference picture, from the grain ship's art language).
   sent to a shore or a quay) starts the move: the ship picks the heading along the shore that turns it least (so
   whichever entry port then faces the land is used), and goes into the berth in one eased move of **1 to 1.5 s**
   (by distance and swing; fast in, settling at the end): the turn is done by three quarters of the move, it slides
+  along the shore with the move and toward the shore last, standing off by what the swing of its ends needs, so no
+  end passes through a quay's corner; then the gangplank drops (0.3 s) and the hull bobs as it settles. Measured:
+  1.40 s from 23.6 m (Realm v3's west dock), 1.17 s at its east dock, 1.33 s and 1.12 s at Realm v2's east quay.
+- **The gangplank**: units walk up and down it with their own walk (the ship moves them along it at a walk and
+  gives their movement the velocity their pose is drawn from), facing the way they go.
+- **Where ships come from** (when play starts): an actor tagged `TroopShip`, `TroopShip:0` or `TroopShip:1` (the
+  team) is the mooring: its place is the ship's pivot (on the waterline), its yaw the ship's (bow +X); a static mesh
+  actor there (the level's own `SM_TroopShip`, so the ship shows in the editor) is hidden. A level with none and
+  with ships tagged `Moored` at its piers gets a troop ship at a berth found beside each: alongside the quay, the
+  shortest gangplank, clear of the moored ship; whose it is: the moored ship's cloth. **All three realm maps place
+  their troop ships now** (owner, 2026-11-24: "the boat should replace the old boat on the dock"): `SM_TroopShip`
+  tagged `TroopShip:<team>` at each side's pier, where the berth finder put it, and no grain ship or rowing boat there
+  (Realm v3 and v2: both ports; The Realm: the player's dock under the west cliff, the only one: the enemy has no port
+  there). The level's own mesh has no collision (the builders), and is hidden when play begins.
+- **The interface**: a plate over the player's ship says how many are aboard ("24 / 24 + 1": the heroes after the
+  plus); selected, its panel takes the selection panel's place.
+- **Its hull** (`VLTroopShipHealth.cpp`): 1600 health; a foe's arrow that strikes its sides hurts it, and at
+  0 it sinks with everyone aboard. The host deals the damage and `Health` replicates. **A health bar over each ship**
+  (`AVLHUD::DrawShipHealthBars`, drawn with the units' and buildings' bars, **in the hero view too**: until
+  2026-11-29 it came with the overview's selection panel only), while it is damaged, selected or lately hit, its
+  frame red for the enemy's, an enemy's only out of the fog. Troops on its deck show **no yellow outline** through its
+  hull and rails (stencil 2 while aboard, `AVLKing::RigLate`), as a tower's own archers; ashore they have it again.
+- **Selecting it** (the owner, 2026-11-29: "not selectable in some maps"): a click anywhere on its hull or sail, also
+  with troops on its deck (`AVLKing::PickAt`: a unit wins only if it stands nearer the camera than the hull; those
+  aboard and those on the quay behind it do not), and a selection box round it that takes none of his troops (or a
+  click that slipped into a small box: `AVLTroopShip::InBox`). A foe's ship in the fog of war cannot be clicked. Over
+  a sea with no ground under it (Sundered Isles, Twinhold Isle, Stonebridge Vale) the overview's focus rides the
+  water (`UVLCameraGround::SurfaceAt`); it kept the last land's height before, and close in, the ship lay under the
+  bottom of the view. The check on every map of the table: `Tools/.venv/Scripts/python Tools/ship_maps_probe.py
+  [map ...] [--mp]` (click near and far, box, board by a right click, click with troops aboard, sail, dock);
+  `vl.Ship probe`: what the camera and the pointer find at the ship's middle.
+- Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
+  patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
+  26 and the king where the player's ship lies with the player's own clicks, sails round the island, comes alongside
+  the east port's quay, unloads, marches inland).
+- **Realm v2's shores**: the west port's stair was cut off from the land (the flank of the knoll `knoll_w` reached
+  over its head in 1 m terraces), so the player's ship lay at the south beach, 278 m away. Since 2026-11-24 the knoll
+  stands south of it and the player's ship lies at its own pier. The four beaches are still coves the path grid's
+  main region does not reach. Realm v3: both ships lie at their ports' piers.
+- **Not done**: the enemy's commander does not use its ship (the owner: fine for now). The hero boards from the
+  overview only. The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
+  move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
+  two laps).
+
 ## The catapult and the Siege Workshop (`UVLCatapultCombat`, `UVLSiege`: `VLCatapult.*`)
 
 A siege engine on four wheels (the owner's brief, 2026-11-29; `Saved/AgentRefs/catapult_ref.png`,
@@ -2301,50 +2345,6 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
 - **Console**: `vl.Catapult` (every catapult and what it is doing, the last blast), `vl.Catapult fire X Y [name]` (throw
   at that spot), `vl.Catapult stop`, `vl.Catapult.Log 1`, `vl.Build workshop X Y [enemy] [near]`,
   `vl.Spawn Catapult`. The Test World gives each side a workshop and two catapults.
-
-  along the shore with the move and toward the shore last, standing off by what the swing of its ends needs, so no
-  end passes through a quay's corner; then the gangplank drops (0.3 s) and the hull bobs as it settles. Measured:
-  1.40 s from 23.6 m (Realm v3's west dock), 1.17 s at its east dock, 1.33 s and 1.12 s at Realm v2's east quay.
-- **The gangplank**: units walk up and down it with their own walk (the ship moves them along it at a walk and
-  gives their movement the velocity their pose is drawn from), facing the way they go.
-- **Where ships come from** (when play starts): an actor tagged `TroopShip`, `TroopShip:0` or `TroopShip:1` (the
-  team) is the mooring: its place is the ship's pivot (on the waterline), its yaw the ship's (bow +X); a static mesh
-  actor there (the level's own `SM_TroopShip`, so the ship shows in the editor) is hidden. A level with none and
-  with ships tagged `Moored` at its piers gets a troop ship at a berth found beside each: alongside the quay, the
-  shortest gangplank, clear of the moored ship; whose it is: the moored ship's cloth. **All three realm maps place
-  their troop ships now** (owner, 2026-11-24: "the boat should replace the old boat on the dock"): `SM_TroopShip`
-  tagged `TroopShip:<team>` at each side's pier, where the berth finder put it, and no grain ship or rowing boat there
-  (Realm v3 and v2: both ports; The Realm: the player's dock under the west cliff, the only one: the enemy has no port
-  there). The level's own mesh has no collision (the builders), and is hidden when play begins.
-- **The interface**: a plate over the player's ship says how many are aboard ("24 / 24 + 1": the heroes after the
-  plus); selected, its panel takes the selection panel's place.
-- **Its hull** (`VLTroopShipHealth.cpp`): 1600 health; a foe's arrow that strikes its sides hurts it, and at
-  0 it sinks with everyone aboard. The host deals the damage and `Health` replicates. **A health bar over each ship**
-  (`AVLHUD::DrawShipHealthBars`, drawn with the units' and buildings' bars, **in the hero view too**: until
-  2026-11-29 it came with the overview's selection panel only), while it is damaged, selected or lately hit, its
-  frame red for the enemy's, an enemy's only out of the fog. Troops on its deck show **no yellow outline** through its
-  hull and rails (stencil 2 while aboard, `AVLKing::RigLate`), as a tower's own archers; ashore they have it again.
-- **Selecting it** (the owner, 2026-11-29: "not selectable in some maps"): a click anywhere on its hull or sail, also
-  with troops on its deck (`AVLKing::PickAt`: a unit wins only if it stands nearer the camera than the hull; those
-  aboard and those on the quay behind it do not), and a selection box round it that takes none of his troops (or a
-  click that slipped into a small box: `AVLTroopShip::InBox`). A foe's ship in the fog of war cannot be clicked. Over
-  a sea with no ground under it (Sundered Isles, Twinhold Isle, Stonebridge Vale) the overview's focus rides the
-  water (`UVLCameraGround::SurfaceAt`); it kept the last land's height before, and close in, the ship lay under the
-  bottom of the view. The check on every map of the table: `Tools/.venv/Scripts/python Tools/ship_maps_probe.py
-  [map ...] [--mp]` (click near and far, box, board by a right click, click with troops aboard, sail, dock);
-  `vl.Ship probe`: what the camera and the pointer find at the ship's middle.
-- Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
-  patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
-  26 and the king where the player's ship lies with the player's own clicks, sails round the island, comes alongside
-  the east port's quay, unloads, marches inland).
-- **Realm v2's shores**: the west port's stair was cut off from the land (the flank of the knoll `knoll_w` reached
-  over its head in 1 m terraces), so the player's ship lay at the south beach, 278 m away. Since 2026-11-24 the knoll
-  stands south of it and the player's ship lies at its own pier. The four beaches are still coves the path grid's
-  main region does not reach. Realm v3: both ships lie at their ports' piers.
-- **Not done**: the enemy's commander does not use its ship (the owner: fine for now). The hero boards from the
-  overview only. The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
-  move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
-  two laps).
 
 ## The water's depth (`UVLWaterLook`, `VLWaterLook.*`; `M_VoxWater`)
 
