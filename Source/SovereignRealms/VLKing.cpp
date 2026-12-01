@@ -509,6 +509,11 @@ void AVLKing::SelectByName(const FString& Name)
 	{
 		if (Name.Equals(TEXT("king"), ESearchCase::IgnoreCase) ? !It->IsTroop() : It->DisplayName.Equals(Name, ESearchCase::IgnoreCase))
 		{
+			if (AVLTroopShip* Ship = AVLTroopShip::Of(*It))
+			{
+				Selected = Ship;        // (2026-12-01: nobody aboard a ship is selected; the ship he is on is)
+				return;
+			}
 			Selected = *It;
 			if (Command)
 			{
@@ -1078,6 +1083,15 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 		}
 		return;
 	}
+	if (AVLTroopShip::Of(Unit) && !bDead)
+	{
+		// (2026-12-01, the owner: nobody aboard a ship is taken up; the controls go back to the king as one dies)
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->PushAlert(FString::Printf(TEXT("%s is aboard the ship: land it first"), *Unit->GetDisplayName()));
+		}
+		return;
+	}
 	if (IsNetCopy())
 	{
 		NetAskControlOf(Unit);      // multiplayer, the joining player: the host moves the possession (VLKingNet.cpp)
@@ -1445,6 +1459,10 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		if (Unit->IsDead() || Unit == Skip || UVLFog::HidesUnit(Unit))      // (an enemy in the fog of war cannot be picked)
 		{
 			continue;
+		}
+		if (Unit->Team == Team && AVLTroopShip::Of(Unit))
+		{
+			continue;               // (2026-12-01: one's own aboard a ship are not picked: the ship is)
 		}
 		FVector2D Feet, Head;
 		const float Half = Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -2569,9 +2587,9 @@ void AVLKing::BoxSelect(const FVector2D& A, const FVector2D& B, bool bShift)
 	TArray<AVLKing*> InBox;
 	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || It->Team != Team)
+		if (It->IsDead() || It->Team != Team || AVLTroopShip::Of(*It))
 		{
-			continue;           // the box gathers only the player's own
+			continue;           // the box gathers only the player's own (not those aboard a ship: the ship, below)
 		}
 		const FVector Probe[2] = { It->GetFeet(), It->GetActorLocation() + FVector(0.f, 0.f, 30.f) };
 		for (const FVector& P : Probe)
@@ -2811,7 +2829,9 @@ void AVLKing::SelectPlatoon(int32 Index, bool bLook)
 		return;
 	}
 	Command->Select(Members);
-	Selected = Members[0];
+	TArray<AVLKing*> Taken;
+	Command->GetSelection(Taken);
+	Selected = Taken.Num() > 0 ? Taken[0] : nullptr;     // (those aboard a ship are not selected)
 	if (bLook)
 	{
 		const FVector Centre = Command->PlatoonCentre(Index);
@@ -2843,6 +2863,26 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	const bool bAlt = PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt);
 	TArray<AVLKing*> Units;
 	Command->GetSelection(Units);
+
+	// (2026-12-01) a troop ship's Unload pick (its panel's Unload button): a left click on the ground lands its troops
+	// and sends them there; a right click lets it go and gives no order (Esc: AVLHUD). The pointer: AVLHUD
+	if (Command->GetArmed() == EVLArm::Unload)
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && bMouse)
+		{
+			if (!(HUD && HUD->OnMousePress(Mouse, false)))
+			{
+				AVLTroopShip::UnloadPickClick(this, PC, Mouse);
+			}
+			return;
+		}
+		if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f)
+		{
+			Command->Arm(EVLArm::None);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: cancelled (right click)"));
+			return;
+		}
+	}
 
 	if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && bMouse)
 	{
@@ -3080,11 +3120,12 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			OverviewFocus = FVector(Selected->GetActorLocation().X, Selected->GetActorLocation().Y, 0.f);
 		}
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton))
+	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton) && Command->GetArmed() != EVLArm::Unload)
 	{
-		Command->Arm(EVLArm::None);     // a right click lets an armed click go
+		Command->Arm(EVLArm::None);     // a right click lets an armed click go (the Unload pick's: as it is let go, above)
 	}
-	PC->CurrentMouseCursor = Command->GetArmed() != EVLArm::None ? EMouseCursor::Crosshairs : EMouseCursor::Default;     // (armed: the main game's crosshair)
+	// (armed: the main game's crosshair; the Unload pick: none, AVLHUD draws the Unload pointer in its place)
+	PC->CurrentMouseCursor = Command->GetArmed() == EVLArm::Unload ? EMouseCursor::None : (Command->GetArmed() != EVLArm::None ? EMouseCursor::Crosshairs : EMouseCursor::Default);
 	if (PC->WasInputKeyJustPressed(EKeys::Enter) && Command->IsPatrolDrafting())
 	{
 		if (Command->FinishPatrolDraft())

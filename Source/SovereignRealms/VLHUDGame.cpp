@@ -943,6 +943,7 @@ float AVLHUD::DrawHints(float Y)
 	case EVLArm::AttackMove: Hint = TEXT("Attack-move    LMB a destination or a foe   ·   Shift + LMB: more points   ·   RMB / Esc cancel"); break;
 	case EVLArm::Patrol: Hint = TEXT("Patrol    LMB: between here and there   ·   Shift + LMB: one more point   ·   RMB / Esc cancel"); Which = EVLIcon::Patrol; Accent = Amber; break;
 	case EVLArm::Guard: Hint = TEXT("Guard    LMB one of your buildings or units (a troop in a platoon: the platoon)   ·   RMB / Esc cancel"); Which = EVLIcon::Shield; Accent = Gold; break;
+	case EVLArm::Unload: Hint = TEXT("Unload    LMB the ground: they land and go there   ·   RMB / Esc cancel"); Which = EVLIcon::ChevronDown; Accent = Gold; break;
 	default: break;
 	}
 	if (Command->IsPatrolDrafting())

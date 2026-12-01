@@ -2206,14 +2206,44 @@ without a reference picture, from the grain ship's art language).
   aboard. **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
 - **Boarding** (`OrderBoard`; a right click on the ship, also command mode's): they march to the gangplank's
   foot and go up it one every 0.3 s. Only where the ship is LANDED: lying still within a gangplank's reach (6.2 m)
-  of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Unload**
-  (the panel's button, `Unload`): down the gangplank one after another, to a block formed 6.5 m inland. An order to
-  units aboard a landed ship: they step ashore and take it; at sea it is refused (an alert).
+  of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Nobody
+  aboard can be selected** (2026-12-01, the owner: "deactivate the ability to select troops once they are in the
+  ship"): not by a click (`AVLKing::PickAt` passes one's own aboard over, so the click finds the ship), a box
+  (`BoxSelect`: the ship instead), Alt + click (all of a kind), the select-all and platoon keys and chips
+  (`UVLCommand::Select` and `Toggle` refuse them), a hero chip (`SelectByName`: his ship instead), nor taken up
+  (`TakeControlOf`: Enter, J, a double click, the hero chip; an alert says he is aboard). Those selected drop out of
+  the selection as they set foot on the gangplank (`AVLTroopShip::DropFromSelection`, every frame, in the joining
+  game too, from its copy of who is aboard); ashore again they are selectable. The ship itself stays selectable.
+- **Unload** (2026-12-01, the owner: "they all left at one spot and overlapped ... the troops should come off and
+  spread out"; "when we click that button have the cursor pop up where we set a waypoint"): the panel's Unload
+  button (docked, with anyone aboard; it has no key) arms the **Unload pick** (`EVLArm::Unload`,
+  `AVLTroopShip::BeginUnloadPick`): the system pointer is hidden and the Unload pointer (`AVLHUD::DrawUnloadCursor`,
+  `VLHUDUnloadCursor.cpp`) is drawn at the mouse, valid over ground of the gangplank's own land (a node of the path
+  grid in the same region). A left click there: everyone goes down the gangplank and walks to that spot, each to a
+  place of its own of a formation by kind (`VLFormation::ComputeSlots`, Smart, facing on from the gangplank;
+  `UVLGrid::FitSlots`), and the spot gets the move order's marker; a left click elsewhere: an alert, and the pick
+  waits. A right click or Esc lets it go with no order; so does the ship being deselected, sailing off, sinking or
+  emptied, and the hero view. The hint bar says so. Not docked: the button is greyed, as before. In multiplayer the
+  spot goes to the host with the ship's Unload ask (`EVLNetShipAsk::Unload`: Point, bFlag). Without a spot (the AI's
+  ferry, `vl.Ship unload`): a block by kind beyond the gangplank, its nearest rank 4 m from its foot, facing inland.
+  **Coming off**: the furthest places go first; each steps off the gangplank onto one of three spots 1.2 m beyond
+  its foot, side by side (`StepOff`), only once that spot is clear of everyone ashore (it waits at the foot, and
+  those behind it keep a step back on the gangplank), then walks its own way to its place (`SendAshore`: no march,
+  no marker). One still by the gangplank short of its place for 2.5 s is sent on again (up to three times). The
+  landing's record, when everyone is at their places: `ship: landing done: ... landed, at_places, stuck_by_plank,
+  clear_s` (the gangplank's foot clear), `all_s, max_overlap_cm` (two of them at rest), `nudged`. Measured
+  (`Tools/ship_nimble_probe.py --unload`, Kingsford, 20 swordsmen to a spot 25 m inland): 24 of 24 landed (5 more were left ashore: the ship was full), all at their places, nobody stuck by the gangplank, its foot clear 12.0 s after the click, everyone at their places in 18.9 s, at most 0 cm overlap of two at rest, none sent on again. An order
+  to units aboard a landed ship (the AI's): they step ashore and take it; at sea it is refused (an alert).
 - **Sailing** (`SailTo`; the ship selected, a right click on the water or the minimap): `UVLFleet` charts the level
   once on 2.5 m cells: water a hull floats in is a cell where a water sheet lies at the ships' sea level and nothing
   stands in it or over it down to the draught (ground, rocks, piers, quays, bridges); the ship's middle keeps to
-  cells whose neighbours are all water. Routes are A* over those, pulled straight; it sails at 9 m/s, turns 26
-  degrees a second and loses way off its heading; leaving a berth it first comes sideways off it. **How it moves**
+  cells whose neighbours are all water. Routes are A* over those, pulled straight; it sails at 9 m/s and loses way
+  off its heading; leaving a berth it first comes sideways off it (3.5 m/s). **Handling** (2026-12-01, the owner:
+  "moving a little clunky ... it should be able to turn on its axis"): it turns 45 degrees a second at full way and
+  90 lying still (it was 26 and 47), gathers way at 5.2 m/s2 and loses it at 13 m/s2 (2.6 and 5.2); its way more
+  than 55 degrees off its bow, it stops and **turns on its own axis** (where its hull has room to: else it turns as
+  it creeps ahead, or backs out as below); going astern 3.2 m/s. Measured (`Tools/ship_nimble_probe.py`, Kingsford):
+  a half turn lying still in open water 2.0 s with its middle 1 m off where it was (4.0 s and 2.4 m before), 60 m astern and stopped 9.3 s (11.7), out of the dock under the west cliff (a slip it backs out of) 66.8 s (70.7), back into it 57.7 s (59.0). **How it moves**
   (2026-11-30, "fix the boat movement logic"): the chart keeps each cell's room to the shore, and a route keeps to
   the middle of the water (a cell costs 4x hard by the shore, 1x from 15 m); it stops where its whole hull has room
   (12.5 m to the shore, within 25 m of the point clicked; 7.5 m by land it docks at, and it goes into the berth as
@@ -2273,7 +2303,9 @@ without a reference picture, from the grain ship's art language).
   [map ...] [--mp]` (click near and far, box, board by a right click, click with troops aboard, sail, dock);
   `vl.Ship probe`: what the camera and the pointer find at the ship's middle.
 - Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
-  patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
+  patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point); `unload X Y` (to that
+  spot), `select` (the ship is the selection), `pick` / `pickat X Y` / `pickstate` (the Unload pick: armed as the
+  button does, its click on the ground there, whether it is armed and the system pointer hidden). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
   26 and the king where the player's ship lies with the player's own clicks, sails round the island, comes alongside
   the east port's quay, unloads, marches inland).
 - **Realm v2's shores**: the west port's stair was cut off from the land (the flank of the knoll `knoll_w` reached

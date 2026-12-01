@@ -28,7 +28,8 @@ enum class EVLArm : uint8
 	AttackGround,   // A (archers): they shoot at the spot clicked
 	AttackMove,     // A: march there, fighting what they meet (Shift + click: one more point of the way)
 	Patrol,         // P: between where they stand and there (Shift + click: one more point of the loop)
-	Guard           // V: the building, Builder or King David clicked
+	Guard,          // V: the building, Builder or King David clicked
+	Unload          // a troop ship's Unload button: its troops land and go to the ground clicked (AVLTroopShip::BeginUnloadPick)
 };
 
 /**

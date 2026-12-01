@@ -335,6 +335,7 @@ public:
 	 *  swing on or just over (or no sword). It only reads the swing's clock. */
 	bool GetSwingCooldown(float& OutFill, bool& bOutReady) const;
 	AActor* GetSelected() const { return Selected.Get(); }
+	void SetSelected(AActor* InSelected) { Selected = InSelected; }
 	FString GetSelectedName() const;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")

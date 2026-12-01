@@ -112,7 +112,7 @@ void UVLCommand::Select(const TArray<AVLKing*>& Units, bool bAdd)
 	}
 	for (AVLKing* U : Units)
 	{
-		if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bTowerGuard)        // the player commands only their own (not a tower's own archers)
+		if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bTowerGuard && !AVLTroopShip::Of(U))        // the player commands only their own (not a tower's own archers, nor those aboard a ship: 2026-12-01)
 		{
 			Selection.AddUnique(U);
 		}
@@ -129,7 +129,7 @@ void UVLCommand::Toggle(AVLKing* Unit)
 	{
 		Selection.Remove(Unit);
 	}
-	else
+	else if (!AVLTroopShip::Of(Unit))     // (nobody aboard a ship)
 	{
 		Selection.Add(Unit);
 	}
@@ -4324,6 +4324,7 @@ void UVLCommand::Arm(EVLArm Mode)
 	case EVLArm::AttackMove: bOk = Units.ContainsByPredicate([](const AVLKing* U) { return CanAttack(U); }); break;
 	case EVLArm::Patrol: bOk = Units.Num() > 0 || AVLTroopShip::Selected(this) != nullptr; break;      // (a troop ship patrols too)
 	case EVLArm::Guard: bOk = SelectionCanGuard(); break;
+	case EVLArm::Unload: bOk = AVLTroopShip::Selected(this) && AVLTroopShip::Selected(this)->IsLanded() && AVLTroopShip::Selected(this)->NumAboard() > 0; break;
 	default: break;
 	}
 	if (bOk)
@@ -4339,7 +4340,7 @@ EVLArm UVLCommand::GetArmed() const
 	{
 		return EVLArm::None;
 	}
-	const float Lapse = Armed == EVLArm::AttackGround ? AttackGroundSeconds : ArmSeconds;
+	const float Lapse = Armed == EVLArm::AttackGround ? AttackGroundSeconds : (Armed == EVLArm::Unload ? 1e9f : ArmSeconds);     // (the Unload pick waits for its click)
 	return GetWorld()->GetRealTimeSeconds() - ArmedAt < Lapse ? Armed : EVLArm::None;
 }
 
