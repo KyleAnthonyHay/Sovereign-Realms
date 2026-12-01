@@ -273,6 +273,9 @@ private:
 	bool DrawShipPanel(float X, float Bottom, float Room);
 	/** The hull's health bar over each troop ship (VLTroopShipHUD.cpp), in both views: from DrawHealthBars. */
 	void DrawShipHealthBars();
+	// the Unload pointer (VLHUDUnloadCursor.cpp): drawn in place of the system pointer while a ship's Unload waits for
+	// the spot its troops walk to; At in canvas pixels, bValid: the ground under it is a place they can walk to
+	void DrawUnloadCursor(FVector2D At, bool bValid);
 	void DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units);
 	void DrawBuildingSelection(const FBox2D& Box, AActor* Building);
 	void DrawUpgradeButton(const FBox2D& Box, AActor* Building);
