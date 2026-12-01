@@ -1898,10 +1898,15 @@ Reimplemented here from the first draft's ideas (`SRGridSubsystem`, `SRFormation
   each kind's own component. Swordsmen: `UVLSwordsmanCombat` (`VLSwordsmanCombat.*`, made on a swordsman at its
   first attack order): places on rings round the dummy (`RingRadius` 150, `RingSpacing` 105, `RingStep` 65 cm), a
   route for each to its own place, then facing it (`TurnRate` 540 deg/s) and a swing every `SwingInterval` 1.25 s
-  (`SwingJitter` 0.12, the first after a random part of it) through `AVLKing::Attack`, so the combo and the battle
-  stance are the king's. Out of reach (`Reach` 205) it steps closer for `CloseInSeconds` 2.5; crowded out beyond
-  `BlowReach` 228 it waits and tries again every `RetrySeconds` 3; if its walk ended more than `GiveUpBeyond` 600 cm
-  away it drops the attack. A move order sets the attack aside (it goes on the order stack under the walk, see
+  (`SwingJitter` 0.12) through `AVLKing::Attack`, so the combo and the battle stance are the king's. The swing beat
+  is the troop's own (a new target neither restarts nor skips it); only a fight taken up fresh (no swing for
+  `FreshFightSeconds` 3) waits 0.05..`FirstSwingDelay` 0.4 s first. It swings at anything within `BlowReach` 228;
+  further off it walks in at once (a foe: to its own slot on a ring `RingRadius` round it, the attackers spread by
+  their bearings) and stops within `Reach` 205 (the owner, 2026-11-30: no step-in-and-wait). An approach that neither
+  moves nor gains `StallMove` 40 cm in `StallSeconds` 1.5 tries the next slot; after `StallSlots` 4 it gives the
+  target up (its own fights leave it for `UnreachableSeconds` 5). A target asked for while a swing's blow is still
+  to land is taken up once it has landed (archers: once the arrow drawn has left the string). If its walk ended more
+  than `GiveUpBeyond` 600 cm away it drops the attack. A move order sets the attack aside (it goes on the order stack under the walk, see
   *Fighting back and the order stack* below); taking the unit over ends it. The dummies' rocking and the
   sword sounds are `UVLSwordFx`, one place for every sword.
 - Levels need nothing else: the village and the flatlands get their grid from their terrain meshes.
