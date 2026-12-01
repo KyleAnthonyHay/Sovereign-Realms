@@ -737,10 +737,17 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 	else if (Dist < Min && Phase != EPhase::Winding)
 	{
-		// too near to throw at. Its own mark: let go. An order: back away to its least distance (when it can)
+		// too near to throw at. Its own mark: let go. An order on a building, a ship or the ground: back away to its
+		// least distance (when it can). An order on a troop that has come this close: it HOLDS where it stands (the owner,
+		// 2026-11-30: catapults hold rather than flee when enemies get too close), and throws again once he is in its
+		// band; it does not roll away from foes
 		if (bOwnIdea || bHands)
 		{
 			Stop();
+		}
+		else if (Cast<AVLKing>(Mark))
+		{
+			BackOffIn = 0.f;
 		}
 		else
 		{
