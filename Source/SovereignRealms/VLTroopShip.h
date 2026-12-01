@@ -358,6 +358,7 @@ private:
 	FVector2D PathFrom = FVector2D::ZeroVector;     // (2026-11-30) where the stretch of the way to Path[0] begins (it steers along it)
 	float ShipWait = 0.f;               // ... seconds another ship has stood in its way
 	float DockTry = 0.f;
+	float GoalCheck = 0.f;              // ... seconds to its next look whether a ship lies where it is to stop
 	bool bAstern = false;
 	float LaneT = 0.f, LaneSide = 1.f;  // ... seconds it still keeps off its way to that side (+1 starboard) passing another ship               // ... going astern, out of a place too narrow to swing round in
 	float AsternBan = 0.f;              // ... seconds before it may try that again (it was held going astern)

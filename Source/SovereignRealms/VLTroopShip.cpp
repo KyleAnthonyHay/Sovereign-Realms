@@ -39,7 +39,7 @@ namespace
 	constexpr float SideGap = 55.f;             // the water kept between the hull and a quay it lies alongside
 	constexpr float MaxSlide = 900.f;           // the furthest it comes sideways to lie alongside
 	constexpr float AsternSpeed = 250.f;        // (2026-11-30) cm a second going astern (out of a slip too narrow to turn in)
-	constexpr float LaneOffset = 2.f * Deck::HalfBeam + 250.f;  // (2026-11-30) how far off its way it keeps, passing another ship
+	constexpr float LaneOffset = 2.f * Deck::HalfBeam + 450.f;  // (2026-11-30) how far off its way it keeps, passing another ship
 	constexpr float LandDown = 190.f, LandUp = 120.f;   // ground this far under / over the entry port's sill takes the gangplank
 
 	FVector2D Dir2D(float YawDeg)
@@ -832,6 +832,7 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	Blocked = 0.f;
 	ShipWait = 0.f;
 	DockTry = 0.f;
+	GoalCheck = 0.f;
 	bAstern = false;
 	AsternBan = 0.f;
 	SwingDir = 0.f;
@@ -845,10 +846,11 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 		const FVector2D First = (Path.Num() > 1 && FVector2D::Distance(Path[0], From) < 300.f) ? Path[1] : Path[0];
 		const float Yaw = GetActorRotation().Yaw;
 		const float Need = FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, FMath::RadiansToDegrees(FMath::Atan2(First.Y - From.Y, First.X - From.X))));
-		// (2026-11-30) or its way ahead, as it lies, blocked within a few metres (its bow hard by a quay's corner)
-		const bool bAheadClear = Fleet->HullAground(From + Dir2D(Yaw) * 600.f, Yaw) <= Fleet->HullAground(From, Yaw);
+		// (2026-11-30) or whatever its course: a hull lying hard by a quay has no room to turn even a little, and was
+		// held there until the shore's hold let it swing regardless
+		(void)Need;
 		FVector2D Shore;
-		if ((Need > 50.f || !bAheadClear) && Fleet->NearestLand(From, 1500.f, Shore))
+		if (Fleet->NearestLand(From, 1500.f, Shore))
 		{
 			const FVector2D Away = (From - Shore).GetSafeNormal();
 			for (const float D : { 1100.f, 800.f, 500.f })
@@ -1131,7 +1133,7 @@ void AVLTroopShip::TickSailing(float Dt)
 		for (const FNear& N : Near)
 		{
 			const float Gap = HullGap(P, Y, N.At, N.Yaw);
-			if (!bSlip && Gap < 160.f && Gap < HullGap(Pos, Yaw0, N.At, N.Yaw) - 0.5f)
+			if (!bSlip && Gap < 200.f && Gap < HullGap(Pos, Yaw0, N.At, N.Yaw) - 0.5f)
 			{
 				return false;
 			}
@@ -1210,6 +1212,36 @@ void AVLTroopShip::TickSailing(float Dt)
 		}
 		DockTry = DockTry <= 0.f ? 0.5f : DockTry;
 	}
+	// (2026-11-30) another ship has come to lie where it is to stop: it stops beside it instead (water with room for
+	// its hull clear of that one), or where it is if there is none
+	GoalCheck -= Dt;
+	if (bLegStop && !bLegDock && Left < 6000.f && GoalCheck <= 0.f)
+	{
+		GoalCheck = 1.f;
+		const FVector2D Goal = Path.Last();
+		FVector2D Free;
+		if (Fleet->ShipIn(Goal, Deck::StemX + 200.f, this))
+		{
+			TArray<FVector2D> Again;
+			if (Fleet->GoalNear(Pos, Goal, 15000.f, 1250.f, 4000.f, this, Free) && !Fleet->ShipIn(Free, Deck::StemX + 200.f, this) && Fleet->FindRoute(Pos, Free, Again, this))
+			{
+				Path = MoveTemp(Again);
+				PathFrom = Pos;
+				if (Path.Num() > 1 && FVector2D::Distance(Path[0], Pos) < 400.f)
+				{
+					Path.RemoveAt(0);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: a ship lies where it was to stop: it stops beside it, at %.0f %.0f"), *GetName(), Free.X, Free.Y);
+				return;
+			}
+			if (Left < 3500.f)
+			{
+				SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw, 0.f));
+				Arrive();
+				return;
+			}
+		}
+	}
 	// the point it heads for: along its way from level with it, a little ahead (less where there is little room)
 	const float RoomHere = Fleet->RoomAt(Pos);
 	const float Look = FMath::Clamp(Speed * 0.9f, 500.f, FMath::Max(500.f, FMath::Min(1300.f, 2.f * (RoomHere - Deck::HalfBeam))));
@@ -1241,9 +1273,11 @@ void AVLTroopShip::TickSailing(float Dt)
 	// crossing, the one that has the other on its starboard side gives way (slows, and passes astern of it)
 	const FVector2D Fwd0 = Dir2D(Yaw0);
 	float Bias = 0.f, Cap = Cruise;
+	bool bShipAhead = false;            // (another hull hard by its bow)
 	for (const FNear& N : Near)
 	{
 		const float Now = HullGap(Pos, Yaw0, N.At, N.Yaw);
+		bShipAhead = bShipAhead || (Now < 300.f && FVector2D::DotProduct(Fwd0, N.At - Pos) > 0.f);
 		float Soon = Now;
 		for (const float Tau : { 0.75f, 1.5f, 2.5f, 3.5f, 5.f })
 		{
@@ -1390,6 +1424,14 @@ void AVLTroopShip::TickSailing(float Dt)
 	{
 		Target = FMath::Min(Target, FMath::Sqrt(2.f * Accel * FMath::Max(Left - 30.f, 0.f)) + 50.f);
 	}
+	if (bPatrol && Path.Num() == 1)
+	{
+		Target = FMath::Min(Target, FMath::Sqrt(FMath::Square(200.f) + 2.f * Accel * 1.5f * FMath::Max(Dist - 700.f, 0.f)));     // (a patrol turns back there)
+	}
+	if (SwingDir != 0.f && !bAstern && RoomHere <= Deck::StemX + 300.f)
+	{
+		Target = FMath::Min(Target, 40.f);      // (swinging round where there is just room: about where it lies)
+	}
 	if (bCreep)
 	{
 		Target = FMath::Min(Target, 160.f);
@@ -1508,7 +1550,7 @@ void AVLTroopShip::TickSailing(float Dt)
 	}
 	// (2026-11-30) by the end of its course and held there (the shore, or a ship lying where it was to stop): that is
 	// where it stops (and docks, if it was to), at once rather than after a long while
-	if (bLegStop && ((bShipHeld && ShipWait > 1.f && Left < 3500.f) || (Path.Num() == 1 && bShoreHeld && Left < 2500.f && Blocked > 1.5f)))
+	if (bLegStop && ((((bShipHeld && ShipWait > 1.f) || bShipAhead) && Left < 3500.f) || (Path.Num() == 1 && bShoreHeld && Left < 2500.f && Blocked > 1.5f)))
 	{
 		Arrive();
 		return;
