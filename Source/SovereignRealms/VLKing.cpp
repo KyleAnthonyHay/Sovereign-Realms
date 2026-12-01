@@ -2864,6 +2864,26 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	TArray<AVLKing*> Units;
 	Command->GetSelection(Units);
 
+	// (2026-12-01) a troop ship's Unload pick (its panel's Unload button): a left click on the ground lands its troops
+	// and sends them there; a right click lets it go and gives no order (Esc: AVLHUD). The pointer: AVLHUD
+	if (Command->GetArmed() == EVLArm::Unload)
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && bMouse)
+		{
+			if (!(HUD && HUD->OnMousePress(Mouse, false)))
+			{
+				AVLTroopShip::UnloadPickClick(this, PC, Mouse);
+			}
+			return;
+		}
+		if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f)
+		{
+			Command->Arm(EVLArm::None);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: cancelled (right click)"));
+			return;
+		}
+	}
+
 	if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && bMouse)
 	{
 		// the interface first (a press on a panel, the minimap, a button: AVLHUD answers it as it draws), then an
@@ -3100,11 +3120,12 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			OverviewFocus = FVector(Selected->GetActorLocation().X, Selected->GetActorLocation().Y, 0.f);
 		}
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton))
+	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton) && Command->GetArmed() != EVLArm::Unload)
 	{
-		Command->Arm(EVLArm::None);     // a right click lets an armed click go
+		Command->Arm(EVLArm::None);     // a right click lets an armed click go (the Unload pick's: as it is let go, above)
 	}
-	PC->CurrentMouseCursor = Command->GetArmed() != EVLArm::None ? EMouseCursor::Crosshairs : EMouseCursor::Default;     // (armed: the main game's crosshair)
+	// (armed: the main game's crosshair; the Unload pick: none, AVLHUD draws the Unload pointer in its place)
+	PC->CurrentMouseCursor = Command->GetArmed() == EVLArm::Unload ? EMouseCursor::None : (Command->GetArmed() != EVLArm::None ? EMouseCursor::Crosshairs : EMouseCursor::Default);
 	if (PC->WasInputKeyJustPressed(EKeys::Enter) && Command->IsPatrolDrafting())
 	{
 		if (Command->FinishPatrolDraft())

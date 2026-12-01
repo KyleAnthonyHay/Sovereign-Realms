@@ -59,6 +59,34 @@ void AVLHUD::DrawShipHealthBars()
 	}
 }
 
+void AVLHUD::DrawShipUnloadPick()
+{
+	UVLCommand* Command = UVLCommand::Get(this);
+	if (!Command || Command->GetArmed() != EVLArm::Unload || !PCtrl)
+	{
+		return;
+	}
+	// the pick ends with its ship: deselected, no longer landed (it sails, it sank), nobody left aboard, or the
+	// player gone to the hero view
+	const AVLTroopShip* Ship = AVLTroopShip::Selected(this);
+	if (!Ship || !Ship->IsAfloat() || !Ship->IsLanded() || Ship->IsSailing() || Ship->NumAboard() == 0 || !King || King->IsHeroMode())
+	{
+		Command->Arm(EVLArm::None);
+		PCtrl->CurrentMouseCursor = EMouseCursor::Default;
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: let go (the ship is no longer selected, landed or afloat)"));
+		return;
+	}
+	float MX = 0.f, MY = 0.f;
+	if (King->IsMouseLooking() || !PCtrl->GetMousePosition(MX, MY))
+	{
+		return;
+	}
+	FVector Ground;
+	const bool bValid = AVLTroopShip::UnloadPickAt(King, PCtrl, FVector2D(MX, MY), Ground);
+	PCtrl->CurrentMouseCursor = EMouseCursor::None;        // (the system pointer gives way to the Unload pointer)
+	DrawUnloadCursor(Mouse, bValid);
+}
+
 bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 {
 	using namespace VLStyle;        // (here, not file-wide: in a unity build it would reach the next file's engine headers)
@@ -226,21 +254,27 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	Icon(EVLIcon::ChevronDown, R.Min.X + U(14.f), R.Min.Y + U(16.f) + Lift, U(34.f), bEnabled ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
 	Text(TEXT("Unload"), R.Min.X + U(62.f), R.Min.Y + U(30.f) + Lift, U(14.f), bEnabled ? Parchment : DimInk, AlignLeft, Bold);
 	Text(FString::Printf(TEXT("%d"), In.Num()), R.Min.X + U(62.f), R.Min.Y + U(52.f) + Lift, U(16.f), bEnabled ? GoldBright : DimInk, AlignLeft, Bold);
-	Text(bEnabled ? TEXT("Click: all ashore") : (In.Num() > 0 ? TEXT("Land it first") : TEXT("Nobody aboard")), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), DimInk);
+	const bool bPicking = Command->GetArmed() == EVLArm::Unload;
+	Text(bEnabled ? (bPicking ? TEXT("Click the ground...") : TEXT("Click: pick a spot")) : (In.Num() > 0 ? TEXT("Land it first") : TEXT("Nobody aboard")), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), bPicking ? GoldBright : DimInk);
 	if (B.bHover)
 	{
 		SetTooltip(R, FString::Printf(TEXT("Troop ship: %d of %d soldiers aboard"), Troops, AVLTroopShip::Capacity()), {
 			TEXT("It carries 24 soldiers; King David and Jonathan stand on its stern castle and take no soldier's place."),
 			TEXT("Board: select troops and right-click the ship while its gangplank is out."),
 			TEXT("Sail: with the ship selected, right-click the water; a shore or a quay to land there."),
-			TEXT("Click: everyone goes down the gangplank and forms up on the shore.") });
+			TEXT("Click, then click the ground: everyone goes down the gangplank and on to that spot, in formation (Esc / right click: not now).") });
 	}
 	if (B.bClicked && bEnabled)
 	{
+		// (2026-12-01, the owner) not at once: the Unload pick, for the spot they walk to (AVLTroopShip::BeginUnloadPick)
 		Click();
-		if (Sel->Unload() > 0)
+		if (bPicking)
 		{
-			AVLGameMode::PlayOrderSound(this);
+			Command->Arm(EVLArm::None);
+		}
+		else
+		{
+			AVLTroopShip::BeginUnloadPick(this);
 		}
 	}
 	// Dock: beside it, while a berth is in reach

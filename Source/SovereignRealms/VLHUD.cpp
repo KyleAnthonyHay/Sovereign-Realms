@@ -684,6 +684,7 @@ void AVLHUD::DrawHUD()
 		DrawSelectionBox();
 		DrawGameHUD();
 		DrawNetStatus();        // (a multiplayer match waiting for its other player)
+		DrawShipUnloadPick();   // (a troop ship's Unload pick: its pointer, over everything of the match)
 		bInputOpen = true;
 	}
 	switch (Base)

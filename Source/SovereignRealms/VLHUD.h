@@ -273,6 +273,9 @@ private:
 	bool DrawShipPanel(float X, float Bottom, float Room);
 	/** The hull's health bar over each troop ship (VLTroopShipHUD.cpp), in both views: from DrawHealthBars. */
 	void DrawShipHealthBars();
+	/** (VLTroopShipHUD.cpp) While a ship's Unload pick is armed: the Unload pointer at the mouse (DrawUnloadCursor), and
+	 *  the pick let go once the ship is no longer selected, landed or afloat. Over the rest of the match's interface. */
+	void DrawShipUnloadPick();
 	// the Unload pointer (VLHUDUnloadCursor.cpp): drawn in place of the system pointer while a ship's Unload waits for
 	// the spot its troops walk to; At in canvas pixels, bValid: the ground under it is a place they can walk to
 	void DrawUnloadCursor(FVector2D At, bool bValid);

@@ -4326,6 +4326,7 @@ void UVLCommand::Arm(EVLArm Mode)
 	case EVLArm::AttackMove: bOk = Units.ContainsByPredicate([](const AVLKing* U) { return CanAttack(U); }); break;
 	case EVLArm::Patrol: bOk = Units.Num() > 0 || AVLTroopShip::Selected(this) != nullptr; break;      // (a troop ship patrols too)
 	case EVLArm::Guard: bOk = SelectionCanGuard(); break;
+	case EVLArm::Unload: bOk = AVLTroopShip::Selected(this) && AVLTroopShip::Selected(this)->IsLanded() && AVLTroopShip::Selected(this)->NumAboard() > 0; break;
 	default: break;
 	}
 	if (bOk)
@@ -4341,7 +4342,7 @@ EVLArm UVLCommand::GetArmed() const
 	{
 		return EVLArm::None;
 	}
-	const float Lapse = Armed == EVLArm::AttackGround ? AttackGroundSeconds : ArmSeconds;
+	const float Lapse = Armed == EVLArm::AttackGround ? AttackGroundSeconds : (Armed == EVLArm::Unload ? 1e9f : ArmSeconds);     // (the Unload pick waits for its click)
 	return GetWorld()->GetRealTimeSeconds() - ArmedAt < Lapse ? Armed : EVLArm::None;
 }
 

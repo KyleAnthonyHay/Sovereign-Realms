@@ -117,8 +117,12 @@ struct FVLBerth
  *            dock button shows over that place and in its panel: a click and it swings its side to the land and
  *            slides into the berth in one quick eased move, and the gangplank drops. A right click on a shore or a
  *            quay sails there and docks the same way.
- *   UNLOAD   docked (LANDED: the gangplank is out), the panel's Unload button (or an order to troops aboard: they
- *            step ashore and go) sends everyone down the gangplank; they form up on the shore. At sea nobody leaves.
+ *   UNLOAD   docked (LANDED: the gangplank is out), the panel's Unload button arms the Unload pick (the system
+ *            pointer gives way to the Unload pointer, AVLHUD::DrawUnloadCursor): a left click on ground they can walk
+ *            to sends everyone down the gangplank, one after another, each on to its own place of a formation there
+ *            (Esc / a right click: no unload). The AI's ferry (Unload()) lands them in a block beyond the gangplank.
+ *            They step off it only onto a clear spot, so nobody lands on another. At sea nobody leaves. Nobody
+ *            aboard can be selected (the ship can): UVLCommand::Select, AVLKing::PickAt.
  *
  * It is no building and nobody's target: it cannot be attacked or sunk (the units aboard can be shot at).
  *
@@ -151,8 +155,24 @@ public:
 	/** Those of Units of its side that it has room for walk to its gangplank and go aboard; the others stay. Returns
 	 *  how many set out. Not landed: nobody (an alert says so). */
 	int32 OrderBoard(const TArray<AVLKing*>& Units, bool bRun);
-	/** Everyone aboard goes down the gangplank and forms up on the shore. Returns how many; 0 if it is not landed. */
-	int32 Unload();
+	/** Everyone aboard goes down the gangplank, one after another, and on to a place of its own of a formation at To
+	 *  (the Unload pick's spot), or without To of a block a few steps beyond the gangplank, facing inland. Returns how
+	 *  many; 0 if it is not landed. (The joining game: asked of the host.) */
+	int32 Unload(const FVector* To = nullptr);
+	/** Could its troops be sent to that point of the ground (ground of the land its gangplank is on)? */
+	bool CanUnloadTo(const FVector& Ground) const;
+
+	// ---- the Unload pick (the panel's Unload button: UVLCommand's EVLArm::Unload; AVLKing::OverviewCommands takes
+	// the clicks, AVLHUD::DrawShipUnloadPick draws the pointer and lets it go when the ship is no longer landed or selected)
+	/** Arms the pick for the selected ship (landed, with anyone aboard). False: nothing to unload. */
+	static bool BeginUnloadPick(const UObject* WorldContext);
+	/** The ground under the pointer for the pick, and whether its troops can be sent there. */
+	static bool UnloadPickAt(AVLKing* Commander, APlayerController* PC, const FVector2D& Point, FVector& OutGround);
+	/** A left click in the pick: on ground they can walk to, they unload and go there (its marker shows); else an
+	 *  alert and it stays armed. */
+	static bool UnloadPickClick(AVLKing* Commander, APlayerController* PC, const FVector2D& Point);
+	/** The same for a point of the world (tests: vl.Ship pickat X Y). */
+	static bool UnloadPickGround(const UObject* WorldContext, const FVector& Ground);
 	/** One unit off it at once (UVLCommand::Leave: an order to a unit aboard, or its death). Not landed: it stays. */
 	void Disembark(AVLKing* Unit);
 	/** Puts a unit straight on a place of the deck (tests, vl.Ship put). False: no room. */
@@ -330,13 +350,42 @@ private:
 		bool bOff = false;
 		float Delay = 0.f;                  // seconds before it sets out
 		float T = 0.f;                      // cm walked
-		FVector Shore = FVector::ZeroVector;    // where it steps on (its own feet) / off (the gangplank's foot)
-		FVector Muster = FVector::ZeroVector;   // off: where it goes once ashore
+		FVector Shore = FVector::ZeroVector;    // where it steps on (its own feet) / off (a step beyond the gangplank's foot)
+		FVector Muster = FVector::ZeroVector;   // off: where it goes once ashore (its own place)
 	};
 	TArray<FPlace> Places;
 	TArray<FWalk> Walks;
 	int32 Team = 0;
 	float SinceBoard = 0.f;         // seconds since a unit last set foot on the gangplank
+	bool bFlushWalks = false;       // (EndWalks: those on the gangplank step off at once, clear or not)
+	/** (2026-12-01) Those landed by Unload, watched until each is at its place: one still by the gangplank a while is
+	 *  sent on again; at the end a line of the record (vl.Ship: 'ship: landing done'). */
+	struct FLanding
+	{
+		TWeakObjectPtr<AVLKing> Unit;
+		FVector Spot = FVector::ZeroVector;
+		FVector Last = FVector::ZeroVector;
+		float Still = 0.f;
+		int32 Nudges = 0;
+		bool bOff = false;              // ashore
+		bool bThere = false;
+	};
+	TArray<FLanding> Landing;
+	float LandingT = 0.f, LandingClear = -1.f, LandingOverlap = 0.f;
+	int32 LandingNudges = 0;
+	FVector LandingGoal = FVector::ZeroVector;
+	/** The places ashore of Units (in their order) at Goal (snapped to ground of the gangplank's land), and the order
+	 *  they go down in (the furthest places first). False: no ground there. */
+	bool PlanLanding(const TArray<AVLKing*>& Units, const FVector* To, FVector& OutGoal, TArray<FVector>& OutSpots) const;
+	/** A spot beyond the gangplank's foot for the Index'th to step off onto (three lanes side by side). */
+	FVector StepOff(int32 Index) const;
+	/** No unit ashore stands within Gap of P (but Self). */
+	bool StepClear(const FVector& P, const AVLKing* Self) const;
+	/** A unit just off the gangplank: on to its place. */
+	void SendAshore(AVLKing* Unit, const FVector& Spot);
+	void TickLanding(float Dt);
+	/** Units aboard (on the gangplank too) are no part of this game's selection (DropFromSelection, every frame). */
+	void DropFromSelection();
 
 	int32 FreePlace(const AVLKing* Unit) const;
 	int32 PlaceOf(const AVLKing* Unit) const;

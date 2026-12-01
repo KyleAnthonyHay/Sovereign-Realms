@@ -408,7 +408,7 @@ int32 AVLTroopShip::OrderBoard(const TArray<AVLKing*>& Units, bool bRun)
 	return Going.Num();
 }
 
-int32 AVLTroopShip::Unload()
+int32 AVLTroopShip::Unload(const FVector* To)
 {
 	if (!bLanded || IsSailing())
 	{
@@ -418,9 +418,9 @@ int32 AVLTroopShip::Unload()
 		}
 		return 0;
 	}
-	if (NetSend(EVLNetShipAsk::Unload))
+	if (NetSend(EVLNetShipAsk::Unload, TArray<AVLKing*>(), To ? *To : FVector::ZeroVector, To != nullptr))
 	{
-		return NumAboard();         // (the joining game: the host lands them)
+		return NumAboard();         // (the joining game: the host lands them; bFlag: there is a spot)
 	}
 	TArray<AVLKing*> Units;
 	for (const FPlace& P : Places)
@@ -435,36 +435,389 @@ int32 AVLTroopShip::Unload()
 	{
 		return 0;
 	}
-	// where they form up: a few steps inland of the gangplank's foot, in a block
-	const FVector Gate = GateWorld(LandSide);
-	const FVector Inland = (LandPoint - Gate).GetSafeNormal2D();
-	FVector Muster = LandPoint + Inland * 650.f;
+	// (2026-12-01, the owner: "they all left at one spot and overlapped") each to a place of its own of a formation
+	// at the spot (or a block beyond the gangplank), the furthest places first so nobody walks through those formed
+	// up; each steps off the gangplank onto one of three spots side by side, and only once it is clear
+	FVector Goal;
 	TArray<FVector> Spots;
-	UVLGrid* Grid = UVLGrid::Get(this);
-	if (Grid && Grid->EnsureBuilt())
-	{
-		const int32 Node = Grid->NearestNode(Muster, 30, Grid->MainRegion());
-		if (Node != INDEX_NONE)
-		{
-			Muster = Grid->NodePos(Node);
-		}
-		TArray<FVector2D> Slots;
-		VLFormation::ComputeSlots(Units, FVector2D(Muster), Slots, EVLFormation::Square);
-		Grid->FitSlots(Muster, Slots, Spots);
-	}
+	PlanLanding(Units, To, Goal, Spots);
+	TArray<int32> Order;
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
+		Order.Add(i);
+	}
+	Order.Sort([&Spots, this](int32 A, int32 B) { return FVector::DistSquared2D(Spots[A], LandPoint) > FVector::DistSquared2D(Spots[B], LandPoint); });
+	if (Landing.Num() == 0)
+	{
+		LandingT = 0.f;
+		LandingClear = -1.f;
+		LandingOverlap = 0.f;
+		LandingNudges = 0;
+	}
+	LandingGoal = Goal;
+	for (int32 k = 0; k < Order.Num(); ++k)
+	{
+		const int32 i = Order[k];
 		FWalk W;
 		W.Unit = Units[i];
 		W.Place = PlaceOf(Units[i]);
 		W.bOff = true;
-		W.Delay = i * BoardEvery;
-		W.Shore = LandPoint;
-		W.Muster = Spots.IsValidIndex(i) ? Spots[i] : Muster;
+		W.Delay = k * BoardEvery;
+		W.Shore = StepOff(k);
+		W.Muster = Spots[i];
 		Walks.Add(W);
+		Landing.RemoveAll([U = Units[i]](const FLanding& L) { return L.Unit.Get() == U; });
+		FLanding L;
+		L.Unit = Units[i];
+		L.Spot = Spots[i];
+		Landing.Add(L);
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s unloads %d unit(s) at %s, mustering at %s"), *GetName(), Units.Num(), *LandPoint.ToCompactString(), *Muster.ToCompactString());
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s unloads %d unit(s) at %s, to %s%s"), *GetName(), Units.Num(), *LandPoint.ToCompactString(), *Goal.ToCompactString(), To ? TEXT(" (the spot picked)") : TEXT(""));
 	return Units.Num();
+}
+
+bool AVLTroopShip::PlanLanding(const TArray<AVLKing*>& Units, const FVector* To, FVector& OutGoal, TArray<FVector>& OutSpots) const
+{
+	const FVector Inland = (LandPoint - GateWorld(LandSide)).GetSafeNormal2D();
+	OutGoal = To ? *To : LandPoint + Inland * 650.f;
+	OutSpots.Init(OutGoal, Units.Num());
+	UVLGrid* Grid = UVLGrid::Get(this);
+	if (!Grid || !Grid->EnsureBuilt() || Units.Num() == 0)
+	{
+		return false;
+	}
+	// the ground of the gangplank's own land (a spot on another, or in the water: the nearest of this one)
+	int32 Foot = Grid->NodeAt(LandPoint, 200.f);
+	Foot = Foot != INDEX_NONE ? Foot : Grid->NearestNode(LandPoint, 6);
+	const int32 Region = Foot != INDEX_NONE ? Grid->RegionOf(Foot) : Grid->MainRegion();
+	auto Snap = [Grid, Region](const FVector& P, FVector& Out)
+	{
+		const int32 Node = Grid->NearestNode(P, 30, Region, true);
+		if (Node == INDEX_NONE)
+		{
+			return false;
+		}
+		Out = Grid->NodePos(Node);
+		if (FMath::Abs(P.X - Out.X) <= Grid->GetCellSize() * 0.5f && FMath::Abs(P.Y - Out.Y) <= Grid->GetCellSize() * 0.5f)
+		{
+			Out.X = P.X;            // (the very point, when it is open ground)
+			Out.Y = P.Y;
+		}
+		return true;
+	};
+	if (!Snap(OutGoal, OutGoal))
+	{
+		return false;
+	}
+	// a formation by kind (the swordsmen ahead, the archers behind them), as a move order forms them, facing on from
+	// the gangplank (a spot picked) or inland
+	const FVector2D Away = FVector2D(OutGoal - LandPoint).GetSafeNormal();
+	const FVector2D Facing = To && !Away.IsNearlyZero() ? Away : FVector2D(Inland);
+	TArray<FVector2D> Slots;
+	VLFormation::ComputeSlots(Units, FVector2D(OutGoal), Slots, EVLFormation::Smart, nullptr, Facing);
+	if (!To && Slots.Num() > 0)
+	{
+		// the block clear of the gangplank: its nearest rank 4 m beyond its foot
+		float Near = TNumericLimits<float>::Max();
+		for (const FVector2D& S : Slots)
+		{
+			Near = FMath::Min(Near, float(FVector2D::DotProduct(S - FVector2D(LandPoint), FVector2D(Inland))));
+		}
+		if (Near < 400.f)
+		{
+			const FVector2D Shift = FVector2D(Inland) * (400.f - Near);
+			for (FVector2D& S : Slots)
+			{
+				S += Shift;
+			}
+			FVector Moved;
+			if (Snap(OutGoal + FVector(Shift, 0.f), Moved))
+			{
+				OutGoal = Moved;
+			}
+		}
+	}
+	TArray<FVector> Fitted;
+	Grid->FitSlots(OutGoal, Slots, Fitted);
+	// (another landing still under way, the AI's second call: no place where one of that is going)
+	for (int32 i = 0; i < Units.Num() && i < Fitted.Num(); ++i)
+	{
+		FVector P = Fitted[i];
+		auto Taken = [this, &OutSpots, i](const FVector& Q)
+		{
+			for (const FLanding& L : Landing)
+			{
+				if (L.Unit.IsValid() && FVector::DistSquared2D(L.Spot, Q) < FMath::Square(100.f))
+				{
+					return true;
+				}
+			}
+			for (int32 j = 0; j < i; ++j)
+			{
+				if (FVector::DistSquared2D(OutSpots[j], Q) < FMath::Square(100.f))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		for (int32 Ring = 1; Ring <= 5 && Taken(P); ++Ring)
+		{
+			for (int32 a = 0; a < 8; ++a)
+			{
+				const FVector Q = Fitted[i] + FVector(Dir2D(a * 45.f + Ring * 20.f) * (Ring * 120.f), 0.f);
+				FVector On;
+				if (!Taken(Q) && Grid->CanWalkStraight(OutGoal, Q, false, &On))
+				{
+					P = On;
+					break;
+				}
+			}
+		}
+		OutSpots[i] = P;
+	}
+	return true;
+}
+
+FVector AVLTroopShip::StepOff(int32 Index) const
+{
+	// a metre beyond the gangplank's foot, in three lanes side by side (each off one onto ground clear of the last)
+	const FVector Inland = (LandPoint - GateWorld(LandSide)).GetSafeNormal2D();
+	const FVector Side(-Inland.Y, Inland.X, 0.f);
+	const float Lane[3] = { 0.f, -85.f, 85.f };
+	UVLGrid* Grid = UVLGrid::Get(this);
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const FVector P = LandPoint + Inland * 120.f + Side * Lane[(Index + k) % 3];
+		FVector On;
+		if (!Grid || !Grid->IsBuilt())
+		{
+			return P;
+		}
+		if (Grid->CanWalkStraight(LandPoint, P, false, &On))
+		{
+			return On;
+		}
+	}
+	return LandPoint;
+}
+
+bool AVLTroopShip::StepClear(const FVector& P, const AVLKing* Self) const
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Battle)
+	{
+		return true;
+	}
+	for (const AVLKing* U : Battle->AllUnits())
+	{
+		if (U != Self && U->IsAlive() && !U->GarrisonIn.IsValid() && FVector::DistSquared2D(U->GetFeet(), P) < FMath::Square(85.f) && FMath::Abs(U->GetFeet().Z - P.Z) < 200.f)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AVLTroopShip::SendAshore(AVLKing* Unit, const FVector& Spot)
+{
+	// its own way to its own place (no march, no order marker: the pick showed one where they go)
+	UVLGrid* Grid = UVLGrid::Get(this);
+	TArray<FVector> Way;
+	if (Grid && Grid->IsBuilt() && Grid->FindPath(Unit->GetFeet(), Spot, Way) && Way.Num() > 0)
+	{
+		Unit->FollowPath(Way, false);
+	}
+	else if (UVLCommand* Command = UVLCommand::Get(this))
+	{
+		Command->OrderMove({ Unit }, Spot, false, EVLFormation::Loose);
+	}
+}
+
+void AVLTroopShip::TickLanding(float Dt)
+{
+	if (Landing.Num() == 0)
+	{
+		return;
+	}
+	LandingT += Dt;
+	int32 Off = 0, There = 0, ByPlank = 0, Gone = 0;
+	for (FLanding& L : Landing)
+	{
+		AVLKing* U = L.Unit.Get();
+		if (!U || U->IsDead())
+		{
+			++Gone;
+			continue;
+		}
+		if (U->GarrisonIn.Get() == this)
+		{
+			continue;               // (aboard still, or on the gangplank)
+		}
+		if (U->GarrisonIn.IsValid())
+		{
+			++Gone;                 // (aboard again, or in a tower: no longer this landing's)
+			continue;
+		}
+		L.bOff = true;
+		++Off;
+		const FVector Feet = U->GetFeet();
+		L.bThere = L.bThere || FVector::DistSquared2D(Feet, L.Spot) < FMath::Square(150.f);
+		There += L.bThere ? 1 : 0;
+		const bool bByPlank = FVector::DistSquared2D(Feet, LandPoint) < FMath::Square(300.f);
+		ByPlank += (bByPlank && !L.bThere) ? 1 : 0;
+		if (FVector::DistSquared2D(Feet, L.Last) > FMath::Square(30.f))
+		{
+			L.Last = Feet;
+			L.Still = 0.f;
+			continue;
+		}
+		L.Still += Dt;
+		// still by the gangplank, short of its place, for a while (pushed off its way, or it never set out): on to it
+		// again (a few times; a unit the player has since sent elsewhere has an order and is not by the gangplank)
+		if (!L.bThere && L.Still > 2.5f && L.Nudges < 3 && (bByPlank || !U->HasOrder()) && FVector::DistSquared2D(Feet, LandPoint) < FMath::Square(800.f))
+		{
+			L.Still = 0.f;
+			++L.Nudges;
+			++LandingNudges;
+			SendAshore(U, L.Spot);
+		}
+	}
+	// the record: how much two of them at rest overlap (their capsules), and when the gangplank's foot is clear
+	for (int32 a = 0; a < Landing.Num(); ++a)
+	{
+		const AVLKing* A = Landing[a].Unit.Get();
+		if (!A || !Landing[a].bOff || A->IsDead() || A->HasOrder() || A->GarrisonIn.IsValid())
+		{
+			continue;
+		}
+		const float RA = A->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		for (int32 b = a + 1; b < Landing.Num(); ++b)
+		{
+			const AVLKing* B = Landing[b].Unit.Get();
+			if (B && Landing[b].bOff && !B->IsDead() && !B->HasOrder() && !B->GarrisonIn.IsValid())
+			{
+				LandingOverlap = FMath::Max(LandingOverlap, RA + B->GetCapsuleComponent()->GetScaledCapsuleRadius() - float(FVector::Dist2D(A->GetFeet(), B->GetFeet())));
+			}
+		}
+	}
+	const int32 N = Landing.Num();
+	if (LandingClear < 0.f && Off + Gone == N && ByPlank == 0)
+	{
+		LandingClear = LandingT;
+	}
+	if ((Off + Gone == N && There + Gone == N && LandingClear >= 0.f) || LandingT > 90.f)
+	{
+		int32 Stuck = 0;
+		for (const FLanding& L : Landing)
+		{
+			const AVLKing* U = L.Unit.Get();
+			Stuck += (U && U->IsAlive() && !L.bThere && (!L.bOff || FVector::DistSquared2D(U->GetFeet(), LandPoint) < FMath::Square(300.f))) ? 1 : 0;
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: landing done: %s landed=%d of %d at_places=%d stuck_by_plank=%d clear_s=%.1f all_s=%.1f max_overlap_cm=%.0f nudged=%d goal=%s"), *GetName(), Off, N, There, Stuck,
+			LandingClear, LandingT, FMath::Max(LandingOverlap, 0.f), LandingNudges, *LandingGoal.ToCompactString());
+		Landing.Reset();
+	}
+}
+
+bool AVLTroopShip::CanUnloadTo(const FVector& Ground) const
+{
+	UVLGrid* Grid = UVLGrid::Get(this);
+	if (!bLanded || Ground.IsZero() || !Grid || !Grid->EnsureBuilt())
+	{
+		return false;
+	}
+	int32 Foot = Grid->NodeAt(LandPoint, 200.f);
+	Foot = Foot != INDEX_NONE ? Foot : Grid->NearestNode(LandPoint, 6);
+	const int32 Node = Grid->NodeAt(Ground, 150.f);
+	return Foot != INDEX_NONE && Node != INDEX_NONE && Grid->RegionOf(Node) == Grid->RegionOf(Foot);
+}
+
+bool AVLTroopShip::BeginUnloadPick(const UObject* WorldContext)
+{
+	UVLCommand* Command = UVLCommand::Get(WorldContext);
+	const AVLTroopShip* Ship = Selected(WorldContext);
+	if (!Command || !Ship || !Ship->IsLanded() || Ship->NumAboard() == 0)
+	{
+		return false;
+	}
+	Command->Arm(EVLArm::Unload);
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: armed for %s (%d aboard)"), *Ship->GetName(), Ship->NumAboard());
+	return Command->GetArmed() == EVLArm::Unload;
+}
+
+bool AVLTroopShip::UnloadPickAt(AVLKing* Commander, APlayerController* PC, const FVector2D& Point, FVector& OutGround)
+{
+	const AVLTroopShip* Ship = Selected(Commander);
+	OutGround = FVector::ZeroVector;
+	if (!Ship || !Commander || !PC)
+	{
+		return false;
+	}
+	Commander->PickAt(PC, Point, &OutGround, false);
+	return Ship->CanUnloadTo(OutGround);
+}
+
+bool AVLTroopShip::UnloadPickClick(AVLKing* Commander, APlayerController* PC, const FVector2D& Point)
+{
+	FVector Ground;
+	if (!UnloadPickAt(Commander, PC, Point, Ground))
+	{
+		if (UVLBattle* Battle = UVLBattle::Get(Commander))
+		{
+			Battle->PushAlert(TEXT("Unload: click ground the troops can walk to"));
+			Battle->Play2D(TEXT("S_UIError"), 0.4f);
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: no ground they can walk to at %s"), *Ground.ToCompactString());
+		return false;
+	}
+	return UnloadPickGround(Commander, Ground);
+}
+
+bool AVLTroopShip::UnloadPickGround(const UObject* WorldContext, const FVector& Ground)
+{
+	AVLTroopShip* Ship = Selected(WorldContext);
+	UVLCommand* Command = UVLCommand::Get(WorldContext);
+	if (!Ship || !Command || !Ship->CanUnloadTo(Ground))
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: refused at %s"), *Ground.ToCompactString());
+		return false;
+	}
+	Command->Arm(EVLArm::None);
+	const int32 N = Ship->Unload(&Ground);
+	if (N > 0)
+	{
+		Command->ShowMarker(Ground);        // (where they go, as a move order's)
+		AVLGameMode::PlayOrderSound(WorldContext);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: %d unit(s) of %s to %s"), N, *Ship->GetName(), *Ground.ToCompactString());
+	return N > 0;
+}
+
+void AVLTroopShip::DropFromSelection()
+{
+	UVLCommand* Command = UVLCommand::Get(this);
+	if (!Command || Command->NumSelected() == 0)
+	{
+		return;
+	}
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AVLKing* King = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+	for (const FPlace& P : Places)
+	{
+		AVLKing* U = P.Unit.Get();
+		if (!U || !P.bAboard || U->GarrisonIn.Get() != this || !Command->IsSelected(U))
+		{
+			continue;
+		}
+		Command->Toggle(U);         // (in the selection: Toggle takes it out)
+		if (King && King->GetSelected() == U)
+		{
+			TArray<AVLKing*> Rest;
+			Command->GetSelection(Rest);
+			King->SetSelected(Rest.Num() > 0 ? Rest[0] : nullptr);
+		}
+	}
 }
 
 void AVLTroopShip::Disembark(AVLKing* Unit)
@@ -575,7 +928,7 @@ void AVLTroopShip::WalkPoints(const FWalk& W, FVector Out[4]) const
 
 void AVLTroopShip::TickWalks(float Dt)
 {
-	UVLCommand* Command = UVLCommand::Get(this);
+	float AheadLeft = -1.f;         // (going down: the way still to go of the one ahead of it on the gangplank; -1 none)
 	for (int32 i = 0; i < Walks.Num(); ++i)
 	{
 		FWalk& W = Walks[i];
@@ -593,7 +946,24 @@ void AVLTroopShip::TickWalks(float Dt)
 		FVector P[4];
 		WalkPoints(W, P);
 		const float L[3] = { float(FVector::Dist(P[0], P[1])), float(FVector::Dist(P[1], P[2])), float(FVector::Dist(P[2], P[3])) };
+		const float Was = W.T;
 		W.T += PlankWalk * Dt;
+		if (W.bOff && !bFlushWalks)
+		{
+			// (2026-12-01) going down: a step behind the one ahead, and off the gangplank's foot only onto a clear spot
+			// (it waits at the foot meanwhile): nobody steps off onto another
+			const float Total = L[0] + L[1] + L[2];
+			if (AheadLeft >= 0.f)
+			{
+				W.T = FMath::Min(W.T, Total - AheadLeft - 90.f);
+			}
+			if (W.T >= L[0] + L[1] && Was <= L[0] + L[1] + 1.f && !StepClear(P[3], U))
+			{
+				W.T = FMath::Min(W.T, L[0] + L[1]);
+			}
+			W.T = FMath::Max(W.T, Was);
+			AheadLeft = FMath::Max(Total - W.T, 0.f);
+		}
 		float S = W.T;
 		int32 Leg = 0;
 		while (Leg < 2 && S > L[Leg])
@@ -609,11 +979,11 @@ void AVLTroopShip::TickWalks(float Dt)
 				const FVector Muster = W.Muster;
 				Places[W.Place].Unit = nullptr;
 				Places[W.Place].bAboard = false;
-				Release(U, P[3], (P[3] - P[1]).Rotation().Yaw);
+				Release(U, P[3], (P[3] - P[2]).Rotation().Yaw);
 				Walks.RemoveAt(i--);
-				if (Command && !Muster.IsZero())
+				if (!Muster.IsZero())
 				{
-					Command->OrderMove({ U }, Muster, false, EVLFormation::Loose);
+					SendAshore(U, Muster);      // on to its own place
 				}
 			}
 			else
@@ -756,8 +1126,11 @@ void AVLTroopShip::EndWalks()
 		W.Delay = W.bOff && W.T <= 0.f ? 1e9f : 0.f;
 		W.T = W.Delay > 0.f ? W.T : 1e7f;
 	}
+	bFlushWalks = true;
 	TickWalks(0.f);
+	bFlushWalks = false;
 	Walks.Reset();
+	Landing.RemoveAll([this](const FLanding& L) { return !L.Unit.IsValid() || L.Unit->GarrisonIn.Get() == this; });     // (those it keeps aboard)
 }
 
 void AVLTroopShip::GetCourse(TArray<FVector>& Out, bool& bOutLoop) const
@@ -1835,10 +2208,12 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	const float Roll = (0.8f + 0.9f * Way) * FMath::Sin(BobClock * 0.7f + 1.f) + 2.6f * Settle * FMath::Cos(SettleClock * 9.f) * LandSide;
 	const float Pitch = (0.35f + 0.5f * Way) * FMath::Sin(BobClock * 0.55f);
 	Hull->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Heave), FRotator(Pitch, 0.f, Roll));
+	DropFromSelection();            // (2026-12-01, the owner: nobody aboard can be selected; in either game)
 	if (HasAuthority())
 	{
 		TickTroops(Dt);
 		TickWalks(Dt);
+		TickLanding(Dt);
 		TickTrip(Dt);
 		if (GetNetMode() == NM_ListenServer)
 		{
@@ -1868,7 +2243,7 @@ void AVLTroopShip::NetAsk(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, cons
 	switch (Ask)
 	{
 	case EVLNetShipAsk::Board: OrderBoard(Units, bFlag); break;
-	case EVLNetShipAsk::Unload: Unload(); break;
+	case EVLNetShipAsk::Unload: Unload(bFlag ? &Point : nullptr); break;       // (bFlag: the spot its player picked)
 	case EVLNetShipAsk::SailTo: SailTo(Point, bFlag); break;
 	case EVLNetShipAsk::Patrol: OrderPatrol(Point, bFlag); break;
 	case EVLNetShipAsk::Dock: Dock(); break;
@@ -3169,6 +3544,21 @@ namespace
 		return nullptr;
 	}
 
+	/** The ground at X Y (the path grid's floor there, else Z). */
+	FVector GroundAt(UWorld* World, float X, float Y, float Z)
+	{
+		if (UVLGrid* Grid = UVLGrid::Get(World); Grid && Grid->EnsureBuilt())
+		{
+			const int32 Node = Grid->NearestNode(FVector(X, Y, Z), 8);
+			if (Node != INDEX_NONE)
+			{
+				const FVector P = Grid->NodePos(Node);
+				return FVector2D::Distance(FVector2D(P), FVector2D(X, Y)) < Grid->GetCellSize() ? FVector(X, Y, P.Z) : P;
+			}
+		}
+		return FVector(X, Y, Z);
+	}
+
 	/** "sel" the selection, "all" every troop of the ship's side, "heroes", "platoon N", "near [m]": troops within that of the ship. */
 	void ShipUnits(UWorld* World, const AVLTroopShip* Ship, const TArray<FString>& Args, int32 From, TArray<AVLKing*>& Out)
 	{
@@ -3203,7 +3593,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShip(TEXT("vl.Ship"),
-		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
+		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
 		{
 			TArray<FString> Args(InArgs);
@@ -3269,7 +3659,43 @@ namespace
 			}
 			else if (Verb == TEXT("unload"))
 			{
-				UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload %d"), Ship->Unload());
+				// unload [X Y]: (to that spot, as the Unload pick sends them; without: the block beyond the gangplank)
+				FVector To = Args.Num() >= 3 ? GroundAt(World, FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), Ship->GetLandPoint().Z) : FVector::ZeroVector;
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload %d"), Ship->Unload(Args.Num() >= 3 ? &To : nullptr));
+			}
+			else if (Verb == TEXT("select"))
+			{
+				// the ship is the selection (as a click on it makes it)
+				APlayerController* PC = World->GetFirstPlayerController();
+				AVLKing* King = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+				if (UVLCommand* Command = UVLCommand::Get(World); Command && King)
+				{
+					Command->ClearSelection();
+					King->SetSelected(Ship);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: selected %s: %s"), *Ship->GetName(), AVLTroopShip::Selected(World) == Ship ? TEXT("yes") : TEXT("no"));
+			}
+			else if (Verb == TEXT("pick") || Verb == TEXT("pickstate") || Verb == TEXT("pickat"))
+			{
+				// pick: the Unload pick armed, as the panel's Unload button does (the ship selected); pickat X Y: its left
+				// click on the ground there; pickstate: whether it is armed, the system pointer, the selection
+				UVLCommand* Command = UVLCommand::Get(World);
+				APlayerController* PC = World->GetFirstPlayerController();
+				if (Verb == TEXT("pick"))
+				{
+					AVLTroopShip::BeginUnloadPick(World);
+				}
+				else if (Verb == TEXT("pickat") && Args.Num() >= 3)
+				{
+					AVLTroopShip::UnloadPickGround(World, GroundAt(World, FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), Ship->GetLandPoint().Z));
+				}
+				TArray<AVLKing*> Sel;
+				if (Command)
+				{
+					Command->GetSelection(Sel);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: state armed=%d system_pointer=%d (0: hidden) ship_selected=%d units_selected=%d aboard=%d"), Command && Command->GetArmed() == EVLArm::Unload ? 1 : 0,
+					PC ? int32(PC->CurrentMouseCursor.GetValue()) : -1, AVLTroopShip::Selected(World) == Ship ? 1 : 0, Sel.Num(), Ship->NumAboard());
 			}
 			else if (Verb == TEXT("sail") && Args.Num() >= 3)
 			{
