@@ -509,6 +509,11 @@ void AVLKing::SelectByName(const FString& Name)
 	{
 		if (Name.Equals(TEXT("king"), ESearchCase::IgnoreCase) ? !It->IsTroop() : It->DisplayName.Equals(Name, ESearchCase::IgnoreCase))
 		{
+			if (AVLTroopShip* Ship = AVLTroopShip::Of(*It))
+			{
+				Selected = Ship;        // (2026-12-01: nobody aboard a ship is selected; the ship he is on is)
+				return;
+			}
 			Selected = *It;
 			if (Command)
 			{
@@ -1078,6 +1083,15 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 		}
 		return;
 	}
+	if (AVLTroopShip::Of(Unit) && !bDead)
+	{
+		// (2026-12-01, the owner: nobody aboard a ship is taken up; the controls go back to the king as one dies)
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->PushAlert(FString::Printf(TEXT("%s is aboard the ship: land it first"), *Unit->GetDisplayName()));
+		}
+		return;
+	}
 	if (IsNetCopy())
 	{
 		NetAskControlOf(Unit);      // multiplayer, the joining player: the host moves the possession (VLKingNet.cpp)
@@ -1445,6 +1459,10 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		if (Unit->IsDead() || Unit == Skip || UVLFog::HidesUnit(Unit))      // (an enemy in the fog of war cannot be picked)
 		{
 			continue;
+		}
+		if (Unit->Team == Team && AVLTroopShip::Of(Unit))
+		{
+			continue;               // (2026-12-01: one's own aboard a ship are not picked: the ship is)
 		}
 		FVector2D Feet, Head;
 		const float Half = Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -2569,9 +2587,9 @@ void AVLKing::BoxSelect(const FVector2D& A, const FVector2D& B, bool bShift)
 	TArray<AVLKing*> InBox;
 	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || It->Team != Team)
+		if (It->IsDead() || It->Team != Team || AVLTroopShip::Of(*It))
 		{
-			continue;           // the box gathers only the player's own
+			continue;           // the box gathers only the player's own (not those aboard a ship: the ship, below)
 		}
 		const FVector Probe[2] = { It->GetFeet(), It->GetActorLocation() + FVector(0.f, 0.f, 30.f) };
 		for (const FVector& P : Probe)
@@ -2811,7 +2829,9 @@ void AVLKing::SelectPlatoon(int32 Index, bool bLook)
 		return;
 	}
 	Command->Select(Members);
-	Selected = Members[0];
+	TArray<AVLKing*> Taken;
+	Command->GetSelection(Taken);
+	Selected = Taken.Num() > 0 ? Taken[0] : nullptr;     // (those aboard a ship are not selected)
 	if (bLook)
 	{
 		const FVector Centre = Command->PlatoonCentre(Index);

@@ -112,7 +112,7 @@ void UVLCommand::Select(const TArray<AVLKing*>& Units, bool bAdd)
 	}
 	for (AVLKing* U : Units)
 	{
-		if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bTowerGuard)        // the player commands only their own (not a tower's own archers)
+		if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bTowerGuard && !AVLTroopShip::Of(U))        // the player commands only their own (not a tower's own archers, nor those aboard a ship: 2026-12-01)
 		{
 			Selection.AddUnique(U);
 		}
@@ -129,7 +129,7 @@ void UVLCommand::Toggle(AVLKing* Unit)
 	{
 		Selection.Remove(Unit);
 	}
-	else
+	else if (!AVLTroopShip::Of(Unit))     // (nobody aboard a ship)
 	{
 		Selection.Add(Unit);
 	}
