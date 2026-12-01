@@ -78,6 +78,19 @@ mesh runs on to 1,400 m from the middle.
    the ground stood 5 m over the tunnel's floor and its face closed the tunnel's mouth. `minehill.embed` now takes the
    ground in the tunnel down under its floor on every map; the mine's own rock is the roof.
 
+## The owner's fifth request (2026-11-30): a ramp into the corner below each plateau
+"Add a ramp to Twinhold Isle's large inaccessible corner below the plateau so that ground becomes playable." (The
+map's name in the game is Twinhold Isle.) Between a plateau's rounded outer corner and the island's squarer one lies
+a strip of the forest's lowland at the cliff's foot; the game's shore maker steps it down to the beach in a fan of
+grass terraces, 1,600 m² in all, which nothing joined to the map (and since the hidden walls stop nothing, a troop
+that went over the rim there could not get back). Each plateau now has a **corner ramp**: a spur like the base
+ramp's, smaller, cut into the plateau's corner along its diagonal, from (-168, 168) at 14 m to (-200.5, 200.5) at
+2 m and its twin from (168, -168) to (200.5, -200.5): 9 m of walking ground (15 m at its head and foot), 46 m long
+for its 12 m (1 in 3.8, eased at both ends), shoulders rising 1 in 2 to the plateau's top, a worn track down its
+middle, rocks and bushes along it, under the same smooth sheet. It joins nothing but its own plateau and its own
+shore: no way round the passes. A plateau's level top is now **18,470 m²** (it was 19,350), **16,020 m²** of it free
+to build on (16,981); the routes and their lengths are as they were. The figures below are the map's before this.
+
 ## The design in one paragraph
 The island is **point-symmetric about its middle**: every place (x, y) of the player's side is (-x, -y) of the
 enemy's, turned half round. That is true of the plan's shapes, of every noise the ground is made from (the plan's

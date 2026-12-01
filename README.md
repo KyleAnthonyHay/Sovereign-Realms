@@ -155,35 +155,53 @@ Since the levels' hidden `Barrier` walls stop nothing (no invisible walls in the
 back), troops could drop onto ground they could not walk back from: the old walls had also fenced the sunken banks
 and strands along the water, the low ground under the cliffs' rims, the terraces of the cliff isles and the pockets
 between rocks. Every map has hundreds of such pieces (the grid's own count when a map opens, the log line `GRID trap wall`;
-a ledge whose every way out ends in a trap counts as a trap):
+a ledge whose every way out ends in a trap counts as a trap; counted again the same evening, once the search
+followed a body over a rim's lip and through a running jump, see the trap wall below, and Twinhold Isle had its
+corner ramps):
 
 | Map | Zones | Traps (no way out) | Ledges (a drop leads off) | The biggest traps |
 | --- | --- | --- | --- | --- |
-| Kingsford (`L_Realm`) | 426 | 399 | 27 | low ground 4 to 6 m under the rim along two of the map's edges (3060 m2), two strands 5 m under a bank (1290 and 340 m2), steps of 1 m down to the water all along the river |
-| Stormcrag (`L_RealmV2`) | 1693 | 668 | 1025 | nine strands 1.5 to 6 m under the banks (1050 to 2240 m2 each), the low ground under the outer rims |
-| Twinhold Isle (`L_RealmV3`) | 1898 | 497 | 1401 | the ground under the plateau's rim in one corner (1600 m2; its twin in the opposite corner is a ledge), the low ground under the island's rims (160 to 890 m2) |
-| Crownfall (`L_Highlands`) | 584 | 481 | 103 | the low ground 4 to 12 m under the rims along the map's edges (340 to 1940 m2) |
-| Stonebridge Vale | 684 | 592 | 92 | the low ground 3.5 to 6.5 m under the rim along one edge (5830 m2), four more of 220 to 670 m2 |
-| Sundered Isles | 4351 | 4178 | 173 | the low ground round each cliff isle (8500 m2 each), every 2 m terrace of the isles' cliffs |
+| Kingsford (`L_Realm`) | 530 | 489 | 41 | low ground 4 to 6 m under the rim along two of the map's edges (3060 m2), two strands 5 m under a bank (1290 and 340 m2), steps of 1 m down to the water all along the river |
+| Stormcrag (`L_RealmV2`) | 1721 | 795 | 926 | nine strands 1.5 to 6 m under the banks (1050 to 2240 m2 each), the low ground under the outer rims |
+| Twinhold Isle (`L_RealmV3`) | 1753 | 643 | 1110 | the low ground under the island's rims (160 to 890 m2). The ground under each plateau's rim in its outer corner (1,600 m2: it was the biggest trap, its twin a ledge) is the map's since the corner ramps (see *Realm v3*) |
+| Crownfall (`L_Highlands`) | 666 | 578 | 88 | the low ground 4 to 12 m under the rims along the map's edges (340 to 1940 m2) |
+| Stonebridge Vale | 2100 | 1266 | 834 | the low ground 3.5 to 6.5 m under the rim along one edge (5830 m2), four more of 220 to 670 m2 |
+| Sundered Isles | 4430 | 4298 | 132 | the low ground round each cliff isle (8500 m2 each), every 2 m terrace of the isles' cliffs |
 
 Nothing was changed in the levels; three things in the game deal with all of them, on any map, when the path grid is
-built (`UVLGrid::BuildTrapWall`, 0.15 to 0.55 s; `vl.TrapWall 0` before a map opens: none of them):
+built (`UVLGrid::BuildTrapWall`, 0.5 to 1.7 s as measured with other work running on the PC; it was 0.15 to 0.55 s
+before the search looked a jump's length out; `vl.TrapWall 0` before a map opens: none of them):
 
 - **The trap wall**: a post nobody sees (a piece of the water wall's actor: pawns only) in every cell a unit of the
-  map steps into to drop onto a trap, from that floor to 3.3 m over the rim. `UVLGrid::FindDeadZones` follows the body:
+  map steps into to drop onto a trap, from that floor to 70 cm over a hero's jump over the rim (3.5 m with the jump
+  of 2.8 m; it follows `VLRules::HeroJumpZ`). `UVLGrid::FindDeadZones` follows the body:
   over each edge of the map's ground with no join, down onto what is under it, on down a bank too steep to stand on
   or off the foot of a face, and out as far as a run carries it while it falls (a cliff, the channel at its foot,
   the strand beyond). Forests, slopes the grid joins and drops onto the map's own ground get no post.
+  **Tightened on 2026-11-30** (the owner: "tighten Stormcrag's invisible boundaries around actual traps so emergency
+  recovery is needed less often"; mountains stay climbable and forests open: a post still stands only where a drop
+  ends on ground with no way back). Three things, found on Stormcrag's banks beside a bridge's abutment, where King
+  David jumped off the bank over the channel and stood on the rocks by the strand: (1) an edge is a drop by what lies
+  under the cell beyond it, not by where the body first comes down (over a deep edge it first hangs on the lip, a
+  hand under the rim, and the search took that for level ground and looked no farther out); (2) the search also
+  follows a running jump off the edge (9 m on the level, 12 to 13 m off a bank 6 m up; only down, and only onto
+  ground of 4 m2 and more: nobody is kept from jumping up a mountain); (3) where the cell a post stands in has the
+  map's own ground lower down (the foot of a scarp a body runs or jumps off to come down on a trap farther out), the
+  post's foot stays 2.1 m over that ground, so whoever walks there passes under it. Stormcrag: 37,195 cells fenced
+  (1,451 of them over a scarp's foot) for 29,781; with the wall up the search still finds a way onto 9 traps, 8.8 m2
+  the biggest (12 before, none over 0.8 m2: it sees ways now that it did not); Twinhold Isle 9,485 cells for 5,477.
 - **Ledges stay open**: a zone that a further drop leads off (a terrace half way down a cliff). A walker standing on
   one is routed to that drop, over it and on (`UVLGrid::RouteOff`, from `FindGroupPaths`).
 - **Nobody stays off the map** (`AVLKing::UpdateSafety`, `UVLGrid::OffMap`): a troop standing on ground that is not
   the map's is put back where it last stood on it, after 3 s where there is no way back (a trap, a pocket between
   rocks or trunks, a rock's top) and after 20 s on a ledge; the player's own unit only out of a trap, after 6 s. A
-  walker in a pocket is first routed from the map's ground beside it. This is what guarantees it: the wall is not
-  tight everywhere (on Stormcrag a hero run along a rim still finds a gap, lands on the strand and is put back).
+  walker in a pocket is first routed from the map's ground beside it. This is what guarantees it, and it stays as the
+  emergency fallback (the owner, 2026-11-30): the wall is tighter now, not proven tight (a body can still be thrown
+  or pushed over it, and ground reached by climbing a mountain is not searched from).
 
 `Tools/deadzone_audit.py [map ...] [--raw] [--walk]` opens each battle map in a game of its own and lists the zones
-(`--raw`: without the wall); `--walk` adds four live checks per map (King David pushed off a trap's rim, King David
+(`--raw`: without the wall); `--walk` adds four live checks per map (King David pushed off a rim of the map's ground
+over a trap, three ways at a run and the same three with a jump; King David
 and a swordsman put down inside it, King David told to walk home from a ledge). `vl.DeadZones [draw]` lists them in a
 running game; `vl.DeadZones at X Y [R]` logs the cells round a point (floors, regions, posts) and how the search goes
 over each edge there.
@@ -1130,19 +1148,34 @@ concept), and `PLAN.md` (the design: sizes, elevations, every coordinate, how it
 
 - **The map.** Point-symmetric about its middle: the player's plateau in the south-east, the enemy's in the
   north-west (the owner swapped them on 2026-11-24: `A_TEAM` in the layout; the plan's names are the plateaus', A
-  `castle0` ... in the north-west, B `castle1` ... in the south-east) (14 m, 164 x 148 m, 19,350 m² of level top, 16,981 m² of it free to build on; cliffs all round), each
-  with its castle, two home mines in crags, two towers, one base ramp and a stone stair down the sea cliff to its own
+  `castle0` ... in the north-west, B `castle1` ... in the south-east) (14 m, 164 x 148 m, 18,470 m² of level top, 16,020 m² of it free to build on; cliffs all round), each
+  with its castle, two home mines in crags, two towers, one base ramp, a corner ramp down to the shore (below) and a stone stair down the sea cliff to its own
   port, where its troop ship lies. The ridges run from the north-east corner to the south-west corner, coast to coast, low enough to see over
   (crests 14 to 22.5 m over the basin, the highest point 29 m; broken rock in columns, not terraces); a pass 12 m wide through each side of them leads into the basin (4 m, 132 x
   60 m), where the two neutral mines and the shared ground to build on are, with the lane straight across.
   Everything else is forest to the sea cliffs, and nobody walks in it.
-- **Only 48,700 m² of its 183,400 m² can be walked on.** The hidden walls (`SM_RealmV3Barrier`) stand round the
+- **Only 48,250 m² of its 183,600 m² can be walked on** in the plan (the hidden walls stop nothing since 2026-11-30, see *No dead zones*: the game's path grid also takes the forest's floor). The hidden walls (`SM_RealmV3Barrier`) stand round the
   plateaus' rims, along the ramps, the passes, the stairs and the quays, and round the basin. The same mesh carries
   a **lid**: a sheet at chest height over the ground behind the walls. The path grid takes the largest connected
   piece of standable ground for the map, and without the lid that is the forest's floor.
 - **The base ramps are smooth.** Voxel ground rises in quarter-block shelves, which read as a stair; each ramp and
   its shoulders are covered by a sheet on the true slope (`SM_RealmV3Ramps`, tagged Ground: the mesher's own top
   faces, lifted), the voxels just under it. A ramp is a spur of the hillside 18 m wide and 73 m long (1 in 7.3).
+- **The corner ramps** (the owner, 2026-11-30: "add a ramp to Twinhold Isle's large inaccessible corner below the
+  plateau so that ground becomes playable"). Between each plateau's rounded outer corner and the island's squarer
+  one lies a strip of the forest's lowland at the cliff's foot, which the shore maker steps down to the beach in a
+  fan of grass terraces 35 m deep: 1,600 m2 nothing joined to the map, the dead zone audit's biggest trap here. A spur
+  like the base ramp's, smaller, now leads down to it from each plateau (`base_corner0` / `base_corner1` in the
+  plan's `RAMPS`): cut into the plateau's corner along its diagonal, from (-168, 168) at 14 m to (-200.5, 200.5) at
+  2 m and its twin, 9 m of walking ground (15 m at its head and foot), 46 m long for its 12 m (1 in 3.8, eased at
+  both ends), its shoulders rising 1 in 2 to the plateau's top, a worn track down its middle, five rocks and sixteen
+  bushes along its edges, the forest's trees on its shoulders, under the ramps' smooth sheet. A plateau's level top
+  is 880 m2 smaller for it (19,350 m2 before, 16,981 m2 of it free to build on). The plan draws the rest of the map
+  as before (`heights(corner=False)`, `corner_things`: its trees, rocks and undergrowth come from one run of random
+  numbers, so only the ramps' own ground was laid out again), and only the 12 ground tiles the ramps touch, the
+  ramps' sheet and the barrier were imported again; the level was patched (the forest actor made again from the
+  plan, the new rocks placed), not rebuilt. Checked in a standalone game: the grid's main region 617,270 nodes for
+  599,139, neither corner a dead zone, a swordsman ordered into the corner walks down and back up.
 - **Checked in PIE** (`Tools/realmv3_test.py routes around times build stuck`): every route between the sides by
   both ramps and both passes, no ground for the grid anywhere else, the two sides' routes to the middle 224.0 m
   and 225.7 m, the hero's run between the middle and each ramp 16.5 s both ways; the troop ship docks at both
