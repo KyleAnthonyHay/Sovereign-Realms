@@ -926,25 +926,23 @@ void AVLHUD::DrawConfirmPanel(float CentreX)
 
 	if (bHostEnds)
 	{
-		// The host leaving: a warning, not a plain question. The frame's inner line and the sign are the refusal red, the
-		// owner's two sentences stand one under the other (the question large, what it costs in a red band), and the
-		// button that ends the match is red; Cancel is the ordinary one.
+		// The host leaving: a warning, not a plain question, in the frame every dialog has (the owner, 2026-11-30: no red
+		// outline on the card, no sign). The owner's two sentences stand one under the other (the question large, what
+		// it costs in a red band), and the button that ends the match is red; Cancel is the ordinary one.
 		const FLinearColor Red = Refuse, RedText(1.f, 0.80f, 0.74f, 1.f);
-		const FFit Fit(*this, FitScale(540.f, 318.f));
-		const float W = U(540.f), H = U(318.f);
+		const FFit Fit(*this, FitScale(540.f, 290.f));
+		const float W = U(540.f), H = U(290.f);
 		const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat((View.Y - H) * 0.5f);
 		Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-		const float E = FMath::Max(1.f, U(1.f)), G = FMath::Max(1.f, U(2.f)) + U(4.f);
-		Outline(FBox2D(FVector2D(X + G, Y + G), FVector2D(X + W - G, Y + H - G)), A(Red, 0.85f), E);
-		Fill(X + G + E, Y + G + E, W - 2.f * (G + E), U(3.f), A(Red, 0.85f));
-		Icon(EVLIcon::AlertAttack, X + W * 0.5f - U(22.f), Y + U(24.f), U(44.f));
-		Text(TEXT("Are you sure?"), X + W * 0.5f, Y + U(76.f), U(30.f), GoldBright, AlignCentre, Bold, U(1.5f));
-		const FBox2D Band(FVector2D(X + U(40.f), Y + U(128.f)), FVector2D(X + W - U(40.f), Y + U(128.f) + U(46.f)));
+		const float E = FMath::Max(1.f, U(1.f));
+		Text(TEXT("Are you sure?"), X + W * 0.5f, Y + U(28.f), U(30.f), GoldBright, AlignCentre, Bold, U(1.5f));
+		Rule(X + U(40.f), Y + U(80.f), W - U(80.f));
+		const FBox2D Band(FVector2D(X + U(40.f), Y + U(100.f)), FVector2D(X + W - U(40.f), Y + U(100.f) + U(46.f)));
 		Fill(Band.Min.X, Band.Min.Y, Band.GetSize().X, Band.GetSize().Y, A(Red, 0.70f));
 		Fill(Band.Min.X + E, Band.Min.Y + E, Band.GetSize().X - 2.f * E, Band.GetSize().Y - 2.f * E, FLinearColor(0.150f, 0.030f, 0.026f, 0.97f));
 		Fill(Band.Min.X + E, Band.Min.Y + E, U(4.f), Band.GetSize().Y - 2.f * E, Red);
 		TextIn(Band, Note, U(18.f), RedText, AlignCentre, Bold);
-		Text(TEXT("Enter: leave   ·   Esc: cancel"), X + W * 0.5f, Y + U(190.f), U(14.f), DimInk, AlignCentre);
+		Text(TEXT("Enter: leave   ·   Esc: cancel"), X + W * 0.5f, Y + U(162.f), U(14.f), DimInk, AlignCentre);
 
 		const float Gap = U(14.f), BW = (W - U(80.f) - Gap) / 2.f, BY = Y + H - U(88.f);
 		auto Btn = [&](int32 i) { const float BX = X + U(40.f) + i * (BW + Gap); return FBox2D(FVector2D(BX, BY), FVector2D(BX + BW, BY + U(54.f))); };
