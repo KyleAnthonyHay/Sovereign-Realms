@@ -560,6 +560,8 @@ Farther out every site rises only while a Builder works at it, and with no Build
 refused ("No Builder: build within 25 m of the castle, or train a Builder"). The enemy commander's sites follow the same
 rule (same `PlaceBuilding` and `TickSites`); a mine's claim is always the Builders' work.
 
+**The economy since 2026-12-01 (the owner):** every price is **25% dearer** (rounded to 5: buildings, their levels and the castle's, troops, Builders, the Spy, the catapult, Jonathan 1125 gold + 500 food) and every **building time twice as long** (sites, levels raised, the castle's levels; troops' training unchanged): `VLRules::PriceScale` 1.25 and `BuildTimeScale` 2, applied in `VLBuild::Specs` and `VLRules::Level`. The tables below still give the numbers of before (a farm: 90 gold, 28 s, now 115 gold, 56 s); troops: swordsman 125 food, archer 105, Spy 440 + 250, Builder 150 + 100, catapult 325 + 175. **Watch towers: at most 6** (castle levels 1 to 7 allow 3, 3, 4, 4, 5, 5, 6; `VLBuild::TowerLimits`; it was 3 + 1 a level, 9).
+
 | Building (menu tab) | Model | Cost | Time (one Builder) | Limit |
 | --- | --- | --- | --- | --- |
 | Farm (Economy) | `SM_Farmstead_A/B/C` in turn (each side round robin, so neighbours differ; `SM_Farmstead` while they are not imported) | 90 gold | 28 s | 3, +1 a castle level |
@@ -569,7 +571,7 @@ rule (same `PlaceBuilding` and `TickSites`); a mine's claim is always the Builde
 | Barracks (Military) | `SM_BarracksYard` | 110 gold | 32 s | - |
 | Archery Range (Military) | `SM_ArcheryHall` | 125 gold | 32 s | - |
 | Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 4 |
-| Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, +1 a castle level |
+| Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, 3, 4, 4, 5, 5, 6 by castle level (since 2026-12-01; was 3, +1 a level) |
 
 Limits count only what a side raised in the match (the map's own watch tower is its endowment: an extra, never counted toward the tower limit, for the player and the enemy commander alike, checked 2026-11-30), **except farms: the map's own farms count toward the farm limit** (the owner 2026-11-30). The first draft
 never built a town hall, so it is not in the menu. Prices are the first draft's (`GranaryStats` 120 gold, `TreasuryStats`

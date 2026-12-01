@@ -65,8 +65,10 @@ namespace VLRules
 		// Every time here is twice the main game's (the owner's call, 2026-11-22: "if something takes 30 seconds, it
 		// should take 1 minute"): training 18 / 16 s (was 9 / 8), the Spy 24 s, the Builder 28 s; so are the levels'
 		// times below and the sites' (VLBuild::Specs; the watch tower three times).
-		static const FTroop Sword = [] { FTroop T; T.Health = 280.f; T.Damage = 29.f; T.BuildingScale = 1.f; T.Acquire = 4000.f; T.Sight = 1690.f; T.Pop = 1; T.Cost.Food = 100; T.TrainSeconds = 18.f; return T; }();
-		static const FTroop Bow = [] { FTroop T; T.Health = 125.f; T.Damage = 40.f; T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 1; T.Cost.Food = 85; T.TrainSeconds = 16.f; return T; }();
+		static const FTroop Sword = [] { FTroop T; T.Health = 280.f; T.Damage = 29.f; T.BuildingScale = 1.f; T.Acquire = 4000.f; T.Sight = 1690.f; T.Pop = 1; T.Cost.Food = 125; T.TrainSeconds = 18.f; return T; }();
+		static const FTroop Bow = [] { FTroop T; T.Health = 125.f; T.Damage = 40.f; T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 1; T.Cost.Food = 105; T.TrainSeconds = 16.f; return T; }();
+		// PRICES since 2026-12-01: 25% dearer (VLRules::PriceScale): the swordsman 125 food (was 100), the archer 105 (85),
+		// the Spy 440 + 250 (350 + 200), the Builder 150 + 100 (120 + 80), the catapult 325 + 175 (260 + 140).
 		// King David: the hero (the main game had none). Worth two swordsmen and a half; he takes no housing. His pace
 		// is a troop's, 420 / 760 cm/s (the owner's call, 2026-11-22: he walks with his men; it was 520 / 950).
 		static const FTroop King = [] { FTroop T; T.Health = 600.f; T.Damage = 45.f; T.BuildingScale = 1.f; T.Acquire = 4000.f; T.Sight = 1690.f; T.Pop = 0; T.TrainSeconds = 0.f;
@@ -75,7 +77,7 @@ namespace VLRules
 		// usual distance, 875 cm/s (a Shieldbearer did 450: 1.94x), 350 gold + 200 food, 12 s at the castle. Its weapon
 		// is a weak bow (the owner's call, 2026-11-23: "scout should have a weak bow"; it had a blow of 8 every 1.2 s):
 		// an arrow of 18 (the archer's 40: 45%), x0.2 against buildings; the rest of its bow is VLRules::Spy*.
-		static const FTroop Spy = [] { FTroop T; T.Health = 90.f; T.Damage = SpyArrowDamage; T.BuildingScale = 0.2f; T.Acquire = 0.f; T.Pop = 1; T.Cost.Gold = 350; T.Cost.Food = 200;
+		static const FTroop Spy = [] { FTroop T; T.Health = 90.f; T.Damage = SpyArrowDamage; T.BuildingScale = 0.2f; T.Acquire = 0.f; T.Pop = 1; T.Cost.Gold = 440; T.Cost.Food = 250;
 			T.TrainSeconds = 24.f; T.Sight = 3380.f; T.Notice = 0.45f; T.WalkSpeed = 875.f; T.RunSpeed = 1100.f; return T; }();
 		// Jonathan, the archer prince: the second hero, an archer. Free, no housing (he comes with the castle's third
 		// level). Three quarters of King David's health and three and a half archers'; an arrow of 120 (three times the
@@ -100,7 +102,7 @@ namespace VLRules
 		// plays one). 110 hp, 6 a blow every 1.3 s (here 8 a swing, x0.5 against buildings), 120 gold + 80 food, 14 s at
 		// the castle; no housing: its own limit is the castle's level (VLBuild::MaxBuilders). It raises and repairs
 		// buildings (VLConstruction.*).
-		static const FTroop Builder = [] { FTroop T; T.Health = 110.f; T.Damage = 8.f; T.BuildingScale = 0.5f; T.Acquire = 0.f; T.Sight = 1690.f; T.Pop = 0; T.Cost.Gold = 120; T.Cost.Food = 80;
+		static const FTroop Builder = [] { FTroop T; T.Health = 110.f; T.Damage = 8.f; T.BuildingScale = 0.5f; T.Acquire = 0.f; T.Sight = 1690.f; T.Pop = 0; T.Cost.Gold = 150; T.Cost.Food = 100;
 			T.TrainSeconds = 28.f; return T; }();
 		if (Kind == EVLUnitKind::Builder)
 		{
@@ -113,7 +115,7 @@ namespace VLRules
 		// level-1 castle to fourteen). A little slower than a swordsman: 378 / 684 cm/s, 90% of a troop's 420 / 760 (the owner 2026-11-30; it was 210 / 280), so in a mixed march it is only just the slowest. Dear: 260 gold + 140 food (a swordsman
 		// 100 food, the Spy 350 + 200), three troops' housing, 45 s at a level-1 workshop. It sees as a swordsman does
 		// and throws at what is within its reach (Acquire: VLRules::CatapultRange); the rest is VLRules::Catapult*.
-		static const FTroop Catapult = [] { FTroop T; T.Health = 150.f; T.Damage = 150.f; T.BuildingScale = 4.f; T.Acquire = CatapultRange; T.Sight = 1690.f; T.Pop = 3; T.Cost.Gold = 260; T.Cost.Food = 140;
+		static const FTroop Catapult = [] { FTroop T; T.Health = 150.f; T.Damage = 150.f; T.BuildingScale = 4.f; T.Acquire = CatapultRange; T.Sight = 1690.f; T.Pop = 3; T.Cost.Gold = 325; T.Cost.Food = 175;
 			T.TrainSeconds = 45.f; T.WalkSpeed = 378.f; T.RunSpeed = 684.f; return T; }();
 		if (Kind == EVLUnitKind::Catapult)
 		{
@@ -127,9 +129,9 @@ namespace VLRules
 		FLevel Make(int32 G, int32 F, float Sec, float Hp)
 		{
 			FLevel L;
-			L.Cost.Gold = G;
-			L.Cost.Food = F;
-			L.Seconds = Sec;
+			L.Cost.Gold = Priced(G);            // (PriceScale, BuildTimeScale: the owner 2026-12-01)
+			L.Cost.Food = Priced(F);
+			L.Seconds = Sec * BuildTimeScale;
 			L.Health = Hp;
 			return L;
 		}

@@ -225,7 +225,7 @@ namespace VLBuild
 			auto Add = [&L](EVLBuilding K, const TCHAR* Mesh, int32 Gold, float Sec, int32 InTab, const TCHAR* Blurb)
 			{
 				FSpec X;
-				X.Kind = K; X.Mesh = Mesh; X.Cost.Gold = Gold; X.Seconds = Sec; X.Tab = InTab; X.Blurb = Blurb;
+				X.Kind = K; X.Mesh = Mesh; X.Cost.Gold = VLRules::Priced(Gold); X.Seconds = Sec * VLRules::BuildTimeScale; X.Tab = InTab; X.Blurb = Blurb;   // (the owner 2026-12-01: price +25%, time x2)
 				L.Add(X);
 			};
 			Add(EVLBuilding::Farm, TEXT("SM_Farmstead"), 90, 28.f, 0, TEXT("Grows food for troops and houses them."));
@@ -613,7 +613,7 @@ int32 UVLConstruction::BuildLimit(EVLBuilding Kind, int32 Team) const
 	switch (Kind)
 	{
 	case EVLBuilding::Farm: return VLBuild::FarmLimitBase + VLBuild::FarmLimitPerLevel * Up;
-	case EVLBuilding::Tower: return VLBuild::TowerLimitBase + VLBuild::TowerLimitPerLevel * Up;
+	case EVLBuilding::Tower: return VLBuild::TowerLimits[FMath::Clamp(Up, 0, int32(UE_ARRAY_COUNT(VLBuild::TowerLimits)) - 1)];
 	// the storehouses: one of each per kingdom, as in the main game (raise it a level to hold more)
 	case EVLBuilding::Granary:
 	case EVLBuilding::Treasury: return 1;

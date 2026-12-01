@@ -81,7 +81,7 @@ namespace
 		{ nullptr, TEXT("BUILDINGS") },
 		{ TEXT("U"), TEXT("Upgrade the selected building") },
 		{ TEXT("T"), TEXT("Turn the selected building a quarter turn") },
-		{ TEXT("RMB a free mine"), TEXT("The selected Builders claim it (140 gold)") },
+		{ TEXT("RMB a free mine"), TEXT("The selected Builders claim it (175 gold)") },
 #if PLATFORM_MAC
 		{ TEXT("Train"), TEXT("One recruit (Shift: 5, Ctrl / Cmd: 10)") },
 #else

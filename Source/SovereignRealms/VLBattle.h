@@ -94,6 +94,13 @@ namespace VLRules
 	 *  the shore; one out on the water is beyond any blade (FindFoeIn, AVLKing's blow, UVLSwordsmanCombat). */
 	constexpr float MeleeShipReach = 320.f;
 	constexpr float MeleeShipRise = 450.f;
+	/** THE ECONOMY (the owner 2026-12-01): every price 25% dearer ("roughly 20 to 30% more expensive": buildings,
+	 *  their levels, the castle's, troops, Builders, the Spy, the catapult, Jonathan; rounded to 5), and every BUILDING
+	 *  time twice as long (sites and levels raised, the castle's too; troops' training unchanged). The tables keep the
+	 *  numbers of before; VLBuild::Specs and VLRules::Level apply these. */
+	constexpr float PriceScale = 1.25f;
+	constexpr float BuildTimeScale = 2.f;
+	inline int32 Priced(int32 Price) { return Price <= 0 ? Price : FMath::RoundToInt(Price * PriceScale / 5.f) * 5; }
 	/** The king heals when nothing has hurt him for this long (s), this much of his most health a second (both kings;
 	 *  Jonathan too, the owner 2026-12-01). */
 	constexpr float KingRestDelay = 8.f;
@@ -204,8 +211,8 @@ namespace VLRules
 	constexpr int32 JonathanCastleLevel = 3;
 	// his price: more than the castle's raise to level 4 (850 gold + 300 food) and well over the raise to 3 that
 	// unlocks him (550 + 150); it fits the level-3 castle's stores (1500 each) without a treasury or a granary
-	constexpr int32 JonathanGold = 900;
-	constexpr int32 JonathanFood = 400;
+	constexpr int32 JonathanGold = 1125;           // (900 / 400 until 2026-12-01: x PriceScale)
+	constexpr int32 JonathanFood = 500;
 	constexpr float JonathanRespawnSeconds = KingRespawnSeconds;
 	// (2026-11-29, the owner: "a bit quicker draw and release, and about twice the damage": his draw 0.62 > 0.50 s, his
 	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120)
