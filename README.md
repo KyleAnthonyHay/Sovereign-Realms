@@ -2077,7 +2077,12 @@ under way. The overview's right click and left click on a foe, A + click on a fo
 hero view's command mode (the crosshair's right click) all come through `OrderChain`, so it works the same in both
 views and in multiplayer.
 
-- **Push.** An attack given at once (no Shift) goes on top: attack the watch tower, then the farm, and they go for the
+- **No push any more (the owner, 2026-11-30).** A fresh order given at once (no Shift), an attack as a move, replaces
+  what the group was doing and everything under it: once the new target has fallen they go on to what was Shift-queued
+  after it, else they follow their stance; they never pop back to the target the new order superseded. Only their own
+  interruptions (fighting back, helping a friend, defending themselves on a building attack) are saved and resumed. The
+  push as it was (`bPushOnStack` in `OrderChain`, now off):
+- **Push (until 2026-11-30).** An attack given at once (no Shift) went on top: attack the watch tower, then the farm, and they go for the
   farm. A plain move given at once goes on top too (the owner's call): attacking the tower, sent somewhere, they go
   there and then back to the tower. A move given while the top is itself a walk takes that walk's place (a second
   click redirects it). The same target is on the stack once only.

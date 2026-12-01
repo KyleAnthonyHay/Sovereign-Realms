@@ -219,6 +219,12 @@ public:
 	 */
 	bool OrderChain(const TArray<AVLKing*>& Units, AActor* Target, const FVector& Ground, bool bRun, EVLFormation Shape, bool bQueue, AVLKing* Rejoin = nullptr);
 	/**
+	 * THE ORDER STACK: NO LONGER PUSHED (the owner, 2026-11-30: a fresh command replaces any objective it supersedes, and
+	 * it is never resumed later). A new attack given at once (no Shift) ends the chain the units were on, as a plain move
+	 * does: once its target falls they go on to what was Shift-queued after IT, else they follow their stance. Only the
+	 * units' own interruptions (fighting back, helping a friend, defending themselves on a building attack) save and
+	 * resume an objective (SaveAttack / SaveWalk). Shift queues as below. What follows is the stack as it was
+	 * (OrderChain's bPushOnStack, now false):
 	 * THE ORDER STACK (the owner's call, 2026-11-29). An attack given at once (no Shift) to units that are all on one
 	 * chain is PUSHED onto it: the new target first, then what the chain still had to do (the target it was on, the
 	 * rest of its items; the same target once only). So "attack the watch tower", then "attack the farm": they go for
