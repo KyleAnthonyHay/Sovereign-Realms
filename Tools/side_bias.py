@@ -17,14 +17,16 @@ audit's ~60 fps rendered runs, only as fast as the machine goes: a 27 s fight in
 Time dilation (vl.TimeScale) is NOT used: it lengthens the step and changes the fight.
 
     Tools/.venv/Scripts/python Tools/side_bias.py [--trials N] [--fps 60] [--render] [--seconds 120] [--tag name]
-                                                   [--arms "<command A>;<command B>"] [--axis ns]
+                                                   [--arms "<command A>;<command B>"] [--axis ns] [--no-face]
     Tools/.venv/Scripts/python Tools/side_bias.py --report <results .jsonl> [...]     (the statistics again)
     Tools/.venv/Scripts/python Tools/side_bias.py --relog <game .log> [...]          (the same from the games' logs)
     Tools/.venv/Scripts/python Tools/side_bias.py --duel [N]       (vl.Duel 10 v 10 N times: the sides FACING each other)
 
-  --axis ns         the sides south and north instead of west and east, the blocks turned a quarter: every troop
-                    still faces east, so both start side-on to their foes (no facing edge); "west" then means south
-                    (--relog reads only the west/east runs)
+  --axis ns         the sides south and north instead of west and east, the blocks turned a quarter; "west" then
+                    means south (--relog reads only the west/east runs)
+  --no-face         the old layout: every troop set down facing east (the west block faces its foes, the east block
+                    has its back to them: a head start for the west). By default each side faces the other
+                    (vl.SpawnTeam's sixth word, the yaw)
   --arms            an A/B test on one build: every trial is fought once per arm, the arm's console command sent just
                     before the spawn (e.g. "vl.SomeCVar 0;vl.SomeCVar 1"); the report is per arm
   VL_PROBE_PROJECT  the .uproject to run (default: this checkout's); VL_PROBE_EXE the binary (default: the engine's
@@ -68,19 +70,22 @@ ACT = re.compile(r"^(.+?) (?:(swings) at |(goes for) |(?:(turns on) ))")
 ORDERS = re.compile(r"orders (.+?)\s+team (\d) at\s+(-?\d+)\s+(-?\d+)")
 
 
+FACE = [True]       # each side faces the other (vl.SpawnTeam's yaw); --no-face for the old layout, all facing east
 AXIS = ["we"]       # "we": the sides west and east (the audit's); "ns": south and north (--axis ns)
 
 
-def spawn_column(team, cx, cy, n=N_SIDE):
+def spawn_column(team, cx, cy, n=N_SIDE, yaw=None):
     """--axis ns: the same block turned a quarter (five deep along Y, three across), one vl.SpawnTeam a troop. Every
     troop still faces east, now across the line between the sides: both start side-on to their foes."""
-    return ["vl.SpawnTeam Swordsman %d %.0f %.0f 1" % (team, cx + (i // 5 - 1) * 130.0, cy + (i % 5 - 2) * 130.0) for i in range(n)]
+    face = "" if yaw is None else " %.0f" % yaw
+    return ["vl.SpawnTeam Swordsman %d %.0f %.0f 1%s" % (team, cx + (i // 5 - 1) * 130.0, cy + (i % 5 - 2) * 130.0, face) for i in range(n)]
 
 
-def spawn_block(team, cx, cy, n=N_SIDE):
+def spawn_block(team, cx, cy, n=N_SIDE, yaw=None):
     """vl.SpawnTeam as troop_probe.block: rows of five along X (the line between the sides), 1.3 m apart, centred."""
     rows = math.ceil(n / 5.0)
-    return "vl.SpawnTeam Swordsman %d %.0f %.0f %d" % (team, cx - 2 * 130.0, cy - (rows - 1) * 65.0, n)
+    face = "" if yaw is None else " %.0f" % yaw
+    return "vl.SpawnTeam Swordsman %d %.0f %.0f %d%s" % (team, cx - 2 * 130.0, cy - (rows - 1) * 65.0, n, face)
 
 
 class Game:
@@ -198,11 +203,15 @@ def events(text):
 def trial(game, west_team, first_team, fps, max_seconds, render, arm=None):
     cx, cy = FIELD
     pos = {west_team: -1500.0, 1 - west_team: 1500.0}
+    # (FACE[0]: each side set down facing the other, vl.SpawnTeam's yaw; --no-face: the old all-face-east layout)
+    def yaw(t, toward_low, toward_high):
+        return None if not FACE[0] else (toward_high if pos[t] < 0 else toward_low)
     if AXIS[0] == "ns":
         # ("west" is then the south side, the lower Y)
-        cmds = spawn_column(first_team, cx, cy + pos[first_team]) + spawn_column(1 - first_team, cx, cy + pos[1 - first_team])
+        cmds = spawn_column(first_team, cx, cy + pos[first_team], yaw=yaw(first_team, 270, 90)) +             spawn_column(1 - first_team, cx, cy + pos[1 - first_team], yaw=yaw(1 - first_team, 270, 90))
     else:
-        cmds = [spawn_block(first_team, cx + pos[first_team], cy), spawn_block(1 - first_team, cx + pos[1 - first_team], cy)]
+        cmds = [spawn_block(first_team, cx + pos[first_team], cy, yaw=yaw(first_team, 180, 0)),
+                spawn_block(1 - first_team, cx + pos[1 - first_team], cy, yaw=yaw(1 - first_team, 180, 0))]
     if arm:
         cmds.insert(0, arm)         # (an A/B arm: a console command before the spawn, e.g. the cvar of a change under test)
     since = game.size()
@@ -468,6 +477,7 @@ def main(argv):
     tag = opt("--tag", time.strftime("run_%Y%m%d_%H%M%S"))
     render = "--render" in argv
     AXIS[0] = opt("--axis", "we")
+    FACE[0] = "--no-face" not in argv
     arms = opt("--arms", None)
     arms = [a.strip() for a in arms.split(";")] if arms else [None]
     conds = [(0, 0), (1, 1), (0, 1), (1, 0)]      # (west team, first team): taken in turn

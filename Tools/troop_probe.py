@@ -136,20 +136,21 @@ class Game:
         subprocess.call(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def spawn(kind, team, x, y, n):
+def spawn(kind, team, x, y, n, yaw=None):
     cmds = []
+    face = "" if yaw is None else " %.0f" % yaw     # (vl.SpawnTeam's sixth word: the way they face; default east)
     while n > 0:
         c = min(n, 40)
-        cmds.append("vl.SpawnTeam %s %d %.0f %.0f %d" % (kind, team, x, y, c))
+        cmds.append("vl.SpawnTeam %s %d %.0f %.0f %d%s" % (kind, team, x, y, c, face))
         y += 130.0 * math.ceil(c / 5.0)
         n -= c
     return cmds
 
 
-def block(kind, team, cx, cy, n, cols=5):
+def block(kind, team, cx, cy, n, cols=5, yaw=None):
     """n troops in rows of five, centred on cx, cy (vl.SpawnTeam lays them out from a corner, 1.3 m apart)."""
     rows = math.ceil(n / 5.0)
-    return spawn(kind, team, cx - 2 * 130.0, cy - (rows - 1) * 65.0, n)
+    return spawn(kind, team, cx - 2 * 130.0, cy - (rows - 1) * 65.0, n, yaw)
 
 
 # ---------------------------------------------------------------------------------------------------- the scenarios
@@ -157,7 +158,8 @@ def block(kind, team, cx, cy, n, cols=5):
 
 def sc_lines(cx, cy):
     # 15 swordsmen against 15, 30 m apart, no orders: they find each other by themselves (Acquire 40 m)
-    return [(block("Swordsman", 0, cx - 1500, cy, 15) + block("Swordsman", 1, cx + 1500, cy, 15), 0.0)]
+    # (each side set down facing the other: with all facing east the west block got a head start)
+    return [(block("Swordsman", 0, cx - 1500, cy, 15, yaw=0) + block("Swordsman", 1, cx + 1500, cy, 15, yaw=180), 0.0)]
 
 
 def sc_archers(cx, cy):
@@ -415,7 +417,7 @@ def analyse(key, desc, series, text, before=()):
     for v in pool.values():
         v.sort()
     for t, e in events:
-        m = re.match(r"^command: vl.SpawnTeam (\w+) (\d) \S+ \S+ (\d+)$", e)
+        m = re.match(r"^command: vl.SpawnTeam (\w+) (\d) \S+ \S+ (\d+)(?: \S+)?$", e)
         if m:
             g = (int(m.group(2)), "S" if m.group(1) == "Swordsman" else "A")
             for _ in range(int(m.group(3))):

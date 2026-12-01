@@ -5306,7 +5306,7 @@ namespace
 			UE_LOG(LogSovereignRealms, Log, TEXT("train at %s: %d queued%s"), B ? *B->GetName() : TEXT("(no such building)"), N, N < Count && B ? *(TEXT(" (") + Battle->TrainRefusal(B, Kind) + TEXT(")")) : TEXT(""));
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdSpawnTeam(TEXT("vl.SpawnTeam"), TEXT("vl.SpawnTeam Swordsman|Archer 0|1 X Y [count]: troops of a side on the ground there, with no training"),
+	FAutoConsoleCommandWithWorldAndArgs CmdSpawnTeam(TEXT("vl.SpawnTeam"), TEXT("vl.SpawnTeam Swordsman|Archer 0|1 X Y [count] [yaw]: troops of a side on the ground there, with no training, facing yaw degrees (0 east, 90 north..., default 0)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLBattle* Battle = UVLBattle::Get(World);
@@ -5316,6 +5316,8 @@ namespace
 				return;
 			}
 			const int32 Count = Args.Num() > 4 ? FMath::Clamp(FCString::Atoi(*Args[4]), 1, 40) : 1;
+			// (a sixth word: the way they face, so test armies can face each other; without it they face east, +X)
+			const float Yaw = Args.Num() > 5 ? FCString::Atof(*Args[5]) : 0.f;
 			for (int32 i = 0; i < Count; ++i)
 			{
 				FVector P(FCString::Atof(*Args[2]) + (i % 5) * 130.f, FCString::Atof(*Args[3]) + (i / 5) * 130.f, 0.f);
@@ -5327,7 +5329,7 @@ namespace
 						P = Grid->NodePos(Node);
 					}
 				}
-				Battle->SpawnTroop(Args[0], FCString::Atoi(*Args[1]), P);
+				Battle->SpawnTroop(Args[0], FCString::Atoi(*Args[1]), P, Yaw);
 			}
 		}));
 
