@@ -103,6 +103,9 @@ public:
 	bool bMenu = false;
 	EVLScreen GetScreen() const;
 	void SetScreen(EVLScreen InScreen);
+	/** vl.Menu leave / yes (tests): the pause menu's Leave the match question, and Yes to the question that is up. */
+	void TestAskLeave();
+	void TestConfirm();
 	/** The title screen (or a screen opened from it) is up: the overview drifts behind it. */
 	bool IsTitle() const { return Base == EVLScreen::Main; }
 	/** Esc (or P): closes the controls overlay / the open sub-screen / the pause menu, or opens the pause menu. */
@@ -353,6 +356,10 @@ private:
 	// multiplayer (VLNet.h): the title screen's Host / Join panel, and what a match says while it waits for a player
 	void DrawMultiplayerPanel(float CentreX);
 	void DrawNetStatus();
+	/** The joining game: its match is paused by the host (the pause screen is up or was put away), and the pause
+	 *  screen was opened for it (it closes when the host resumes). */
+	bool bHostPauseShown = false;
+	bool bHostPauseOpened = false;
 	/** The keys typed into the Join panel's address box (digits, '.', ':', Backspace, Ctrl / Cmd + V). */
 	void TypeAddress(APlayerController* PC);
 	/** The Join button / Enter: the typed text is an address on this network (dots or a colon) or an online code. */

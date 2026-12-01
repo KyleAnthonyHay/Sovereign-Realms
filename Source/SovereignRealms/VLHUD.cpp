@@ -258,9 +258,20 @@ void AVLHUD::SetScreen(EVLScreen InScreen)
 	UVLGraphics::SetMenuThrottle(GetWorld(), bMenu);
 	Press.bPending = false;
 	// the pause menu (and what opens from it) pauses the match: troops, buildings, the commander, the clock
-	// (a multiplayer match never pauses: the other player is playing it)
+	// (a multiplayer match does not pause by its menu: the host pauses it from there by hand, for both games, and
+	// putting the menu away goes on: UVLNetSession::SetMatchPaused)
 	const bool bPause = Base != EVLScreen::None && Base != EVLScreen::End && Battle && Battle->IsPlaying() && !Battle->IsNetGame();
-	if (UGameplayStatics::IsGamePaused(this) != bPause)
+	if (Battle && Battle->IsNetGame())
+	{
+		if (Battle->IsNetHost() && OldBase != EVLScreen::None && Base == EVLScreen::None && UGameplayStatics::IsGamePaused(this))
+		{
+			if (UVLNetSession* Session = UVLNetSession::Get(this))
+			{
+				Session->SetMatchPaused(this, false);
+			}
+		}
+	}
+	else if (UGameplayStatics::IsGamePaused(this) != bPause)
 	{
 		UGameplayStatics::SetGamePaused(this, bPause);
 	}
@@ -307,6 +318,10 @@ void AVLHUD::DoConfirmed()
 		VLLoadingScreen::Travel(this, MapPath(CurrentMap()), FString());      // (no match: the title screen comes up)
 		break;
 	default:
+		if (UVLNetSession* Session = UVLNetSession::Get(this); Session && Battle && Battle->IsNetGame())
+		{
+			Session->QuittingGame(this);    // (the host: the match ends for both; the joining player: REJOIN at the next start)
+		}
 		UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
 		break;
 	}
@@ -463,6 +478,7 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		else if (Key(EKeys::V) && Me) { Click(); Me->CycleCameraAngle(); }
 		else if (Key(EKeys::L) && Me) { Click(); Me->CycleLookSpeed(); }
 		else if (Key(EKeys::I) && Me) { Click(); Me->CycleLookInvert(); }
+		else if (Key(EKeys::X) && VLNet::IsMultiplayer(this)) { AskConfirm(EConfirm::Quit); }     // (a multiplayer match: asked first)
 		else if (Key(EKeys::X)) { UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false); }
 	}
 }

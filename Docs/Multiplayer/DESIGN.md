@@ -6,9 +6,10 @@ set-up (a listen server and the engine's replication), nothing custom underneath
 
 ## The shape of it
 
-- **One player's game hosts.** Hosting opens the map with `?listen`: that game is a *listen server*. It runs every
-  rule exactly as the single-player game does (the battle, the economy, orders, fights, construction). It is the only
-  game that decides anything.
+- **One player's game hosts: the host's computer runs the match.** Hosting opens the map with `?listen`: that game
+  is a *listen server*. It runs every rule exactly as the single-player game does (the battle, the economy, orders,
+  fights, construction). It is the only game that decides anything. Online, Epic Online Services only finds the host
+  and carries (or relays) the traffic between the two games (`ONLINE.md`); it runs no part of the battle.
 - **The other player's game joins** by address (`ip:7777`) and is a plain Unreal client. It runs no rules. It shows
   what the host sends, and asks the host for whatever its player does.
 - **Teams.** The host is team 0 (green, the single-player side). The joining player is team 1 (red, the side the
@@ -136,9 +137,17 @@ above (`AVLKing::NetOrders`).
 ## Hosting, joining, versions
 
 `UVLNetSession` (a game-instance subsystem) is the only code that knows how two games find each other: `Host(map)`
-travels to `map?listen?MP=1`, `Join(address)` travels to `address:7777?VLVer=<version>`, `Leave()` goes back to the
-title. **EOS goes in here later**: create or find a session through the engine's online subsystem and travel to what
-it resolves to; nothing else in the game needs to know.
+travels to `map?listen?MP=1`, `Join(address)` travels to `address:7777?VLVer=<version>?VLId=<token>`, `Leave()` goes
+back to the title. Online play (`UVLOnline`, `ONLINE.md`) finds the host by its code and joins `[EOS:<host's user>]`
+through the same `Join`.
+
+**Who the joining player is.** The seat of the joining player belongs to the first game that takes it
+(`AVLGameMode::SeatOwner`, set in `PostLogin`): online, the EOS user its connection comes from (the P2P address
+`EOS:<product user id>`, which EOS vouches for); on a home network, a secret token its game makes once and keeps
+(`VLNet::PlayerToken`, `GameUserSettings.ini` [SovereignRealms.Multiplayer] PlayerToken; `-VLPlayerId=` overrides it
+for tests) and sends as `?VLId=` (`AVLGameMode::JoinerIdentity`). While that player is away, `PreLogin` lets in that
+identity only; the code or the address alone is not enough. If they come back before the host has noticed that their
+old connection is gone, the old one is closed and they come in.
 
 The host compares versions in `AVLGameMode::PreLogin` and refuses another build with a readable message, which the
 joining game shows on its title screen. The version is `<ProjectVersion>-mp<VLNet::Protocol>`; **bump
@@ -146,12 +155,25 @@ joining game shows on its title screen. The version is `<ProjectVersion>-mp<VLNe
 
 ## Rules decided for multiplayer (defaults: change any of them)
 
-- The match **starts when the joining player is in** (the host waits on a banner showing its address). Nobody can join
-  a match that has started, and a player who drops cannot come back.
+- The match **starts when the joining player is in** (the host waits on a banner showing its address or code). Nobody
+  new can join a match that has started; the joining player can come back to it (below).
 - Each side starts as in single player: its castle, 3 swordsmen, 2 archers, a Builder, its King David.
-- **A player leaving ends the match**: if the joiner leaves or drops, the host wins; if the host leaves, the joiner
-  returns to the title with the reason.
-- **No pause** (the menu opens over the running match), **no saves**, no restart from inside a match.
+- **The host leaving ends the match for both** (owner, 2026-11-30). Leave the match and Quit game first ask *"Are you
+  sure? Leaving will end the match for both players."* (LEAVE / CANCEL); the joining player is sent back to the title
+  with *The host ended the match* (`UVLNetSession::Leave`, `QuittingGame`, `ClientMatchClosed`).
+- **The joining player leaving does not end it**: Leave the match, Quit game, or a dropped connection alike
+  (`AVLGameMode::Logout`, `IsRejoinPending`). The host is told (an alert and a banner with the code; *left the match*
+  when they said so through `ServerLeaving`, else *disconnected*); their side stands as it is (their troops keep to
+  their orders and defend themselves, the unit they played is kept standing: `AVLPlayerController::PawnLeavingGame`;
+  no AI takes over); and they may come back **until the match ends**, with no deadline (`RestartPlayer` gives them
+  their unit again, `ClientRejoined` their platoons and the rocks cleared). Their title screen keeps a **REJOIN**
+  button with the code (`UVLNetSession::GetRejoin`, kept in `GameUserSettings.ini` across a restart of the game).
+- **Only the host pauses**, for both games (`UVLNetSession::SetMatchPaused`, the engine's pause, whose pauser
+  replicates; `AVLGameMode::AllowPausing` refuses the joining game). Esc > PAUSE THE MATCH; putting the menu away (or
+  RESUME THE MATCH) goes on. It works while the other player is away; a player who rejoins a paused match comes in
+  paused. The joining game shows its menu titled *Host paused the game* while the match is paused (opened as the pause
+  begins, closed as it ends; a banner if they put it away). Otherwise the menu opens over the running match.
+- **No saves**, no restart from inside a match.
 - **Troop ships**: each side has the ships the map gives it, as in single player (they are spawned on the host by
   `UVLFleet::SpawnShips` and replicate to the joining game, which adds each to its fleet as it comes). The host runs
   them; what the joining player asks of its own (board, unload, sail, patrol, dock; the clicks, the panel's buttons and
@@ -182,6 +204,10 @@ See *Known limits of stage one* in `TESTING.md`. In code terms the larger ones a
 - `Tools\windows\mp_test.ps1`, `Tools/mac/mp_test.py [--editor]`: host + joining game on one machine, driven through
   their inboxes, compared step by step (`TESTING.md`, section 6).
 - `-VLInbox=<file>`: a game's own command inbox, so two games can run from one folder.
+- `Tools\windows\mp_test_rejoin.ps1`: the joining player leaves and rejoins its side, the host pauses (also while
+  they are away, and they rejoin into the paused match), another player with the code is refused, the host leaves.
+- `vl.NetPause [1|0]` (the host pauses / resumes), `vl.Menu leave` / `vl.Menu yes` (the pause menu's Leave question and
+  its answer), `-VLPlayerId=<text>` / `vl.NetPlayerId <text>` (this game joins as another player).
 - `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net` (one line of state), `vl.NetDump <name>` (this game's
   units, buildings, kingdoms, ships and music to `Saved/<name>.txt`; a unit's line says whether a player plays it,
   whether it is aboard a ship, its arrows, its platoon in this game and what this game's panel says it is doing),

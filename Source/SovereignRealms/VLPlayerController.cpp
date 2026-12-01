@@ -503,11 +503,11 @@ void AVLPlayerController::ServerLeaving_Implementation()
 
 void AVLPlayerController::PawnLeavingGame()
 {
-	// the host, the other player's connection gone: in a match under way (and not left on purpose) the unit they played
-	// stays in the match, standing by itself as any unit nobody plays does, for them to take again if they come back
+	// the host, the other player's connection gone (they left, or it dropped): in a match under way the unit they played
+	// stays in the match, standing by itself as any unit nobody plays does, for them to take again when they come back
 	AVLKing* Unit = Cast<AVLKing>(GetPawn());
 	AVLGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AVLGameMode>() : nullptr;
-	if (!Unit || IsLocalController() || bLeftOnPurpose || !VLNet::IsHost(this) || !GM || !GM->KeepsSideForRejoin())
+	if (!Unit || IsLocalController() || !VLNet::IsHost(this) || !GM || !GM->KeepsSideForRejoin())
 	{
 		Super::PawnLeavingGame();
 		return;

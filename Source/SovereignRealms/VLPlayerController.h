@@ -121,8 +121,8 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientRejoined(const TArray<uint8>& Stances, int8 Rally, const TArray<FString>& RocksCleared, const TArray<FString>& RockWorkNames, const TArray<float>& RockWork);
 
-	/** The joining player leaves the match on purpose (Quit to main menu): the host ends it, as before, rather than
-	 *  keeping their place for a rejoin as it does when a connection drops. */
+	/** The joining player leaves the match on purpose (Quit to main menu, Quit game): the host keeps their side for a
+	 *  rejoin as it does when a connection drops, and says they left rather than disconnected. */
 	UFUNCTION(Server, Reliable)
 	void ServerLeaving();
 
@@ -133,6 +133,8 @@ public:
 	bool bNetReady = false;
 	/** The host: this player said it is leaving on purpose (ServerLeaving). */
 	bool bLeftOnPurpose = false;
+	/** The host: who this player is (AVLGameMode::JoinerIdentity), set as they log in: their seat is theirs alone. */
+	FString NetIdentity;
 	/** The host: arrows loosed this frame, sent to the joining player in one call (AVLGameState::Tick). */
 	TArray<FVLNetArrow> ArrowsOut;
 
