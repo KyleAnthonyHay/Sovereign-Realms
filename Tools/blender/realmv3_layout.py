@@ -227,6 +227,20 @@ RAMPS = [
     ("pass0", _FOOT + (BASIN_Z,), _IN + (BASIN_Z,), PASS_HW, DIRT, 3.0),
     ("port0", _STAIR[0], _STAIR[1], 2.25, STONE, 3.0),
 ]
+# ---- the corner ramps (owner, 2026-11-30: "add a ramp to Twinhold Isle's large inaccessible corner below the plateau so
+# that ground becomes playable"). Between each plateau's rounded outer corner and the island's squarer one lies a strip
+# of the forest's lowland 6 to 10 m wide at the cliff's foot, and the game's shore maker (UVLShore) steps it down to
+# the beach in a fan of grass terraces 35 m deep: 1,600 m2 of ground nobody could walk to or back from (with the hidden
+# walls gone, a troop that went over the plateau's rim there was trapped: the dead zone audit's biggest on this map).
+# Now a spur like the base ramp's, smaller, leads down to it from the plateau: cut into the plateau's corner along its
+# diagonal, 9 m of walking ground (15 m at its head and foot), 46 m long for its 12 m (1 in 3.8, eased at both ends),
+# its shoulders rising 1 in 2 to the plateau's top, under the same smooth sheet. "base..." so that ramp_fields shapes
+# it as a spur; "corner" so that the plan can still be drawn without it (heights(corner=False): see build).
+CORNER_HW = 4.5
+CORNER_Z = 2.0
+_CFOOT = (PA[0] - 70.5, PA[1] + 70.5)
+_CHEAD = (PA[0] - 38.0, PA[1] + 38.0)
+RAMPS.append(("base_corner0", _CHEAD + (PLATEAU_Z,), _CFOOT + (CORNER_Z,), CORNER_HW, DIRT, 0.5))
 RAMPS += [(n[:-1] + "1", mir(a), mir(b), hw, sf, k) for (n, a, b, hw, sf, k) in RAMPS]
 # (SM_Port_Arch, the tunnel's mouth: 1.75 m deep, its dark back 0.5 m in front of its own back. It stands 1 m out from
 # the cliff's face at PORT_X, so all of it is in front of the ground: half a metre further in, the cliff's face lay in
@@ -575,7 +589,20 @@ def path_fields(X, Y):
     return surf, best
 
 
-def heights():
+def heights(corner=True):
+    """The ground. corner=False: the plan without the corner ramps, as it was until 2026-11-30 (what the map's trees,
+    rocks and undergrowth were laid out on: see build)."""
+    global RAMPS
+    every = RAMPS
+    if not corner:
+        RAMPS = [r for r in every if "corner" not in r[0]]
+    try:
+        return _heights()
+    finally:
+        RAMPS = every
+
+
+def _heights():
     X, Y = grid()
     U, V = (X + Y) * R2, (Y - X) * R2
     n1, n2 = noise2(X, Y, 14.0, 3), noise2(X, Y, 7.0, 17)
@@ -683,6 +710,7 @@ def heights():
     rocks = ~land & (dc > -3.2) & (blk > 0.52) & ~dilate(quay, 10)
     h = np.where(rocks, SEA - 0.5 + np.round(blk2 * 5.0) * 0.5 * (1.0 + dc / 3.2), h)
     sea = ~land
+    sheet = np.where(land, sheet, np.nan)                                    # (a corner ramp's shoulders reach the coast: no sheet out over the sea)
     R["cut"] = cut1 | cut2
     deck = np.zeros(X.shape, bool)
     for pt in PORTS:                                                        # the piers' planks (SM_Dock: 3 m wide, 9 m long, a head 8 x 3.5 m)
@@ -1319,10 +1347,65 @@ def _sky():
     return dict(clouds=clouds, flocks=flocks, birds_per_flock=6)
 
 
+def corner_things(sc, G0, G, s):
+    """The corner ramps were added to a finished map (2026-11-30). things() draws its trees, rocks and undergrowth with
+    one run of random numbers over the whole map, so laying it out again on the new ground would move every one of
+    them. The scene is therefore laid out on the plan as it was (G0) and only the ground the ramps changed is done
+    again: what stood there goes, the forest's trees for the new ground come from the same lattice (forest_spots), and
+    each ramp gets a few bushes and rocks along its edges (a run of random numbers of their own)."""
+    X, Y = G["X"], G["Y"]
+    diff = (G["h"] != G0["h"]) | (G["rfloor"] != G0["rfloor"]) | (np.isfinite(G["sheet"]) != np.isfinite(G0["sheet"])) | (G["region"] != G0["region"])
+    changed = dilate(diff, 12)
+
+    def hit(x, y):
+        return bool(changed[int(np.clip((x + HALF) / CELL, 0, N - 1)), int(np.clip((y + HALF) / CELL, 0, N - 1))])
+
+    gone = [it for it in sc.items if it.get("group") in ("wild", "forest", "rocks", "plants") and hit(it["pos"][0], it["pos"][1])]
+    ids = set(id(it) for it in gone)
+    sc.items = [it for it in sc.items if id(it) not in ids]
+    sc.trees = [t for t in sc.trees if not hit(t[0], t[1])]
+    sc.G, sc.h, sc.s = G, G["top"], s
+    rng = np.random.default_rng(20261130)
+    for (x, y, z, kind, scale) in forest_spots(G, s):
+        if hit(x, y) and not tree_blocked(x, y, kind, scale):
+            sc.trees2(kind, x, y, float(rng.integers(0, 4)) * 90.0, scale, "wild", z)
+    h = G["h"]
+    placed = []
+    for (meshes, n, r, gap, band, group, scale) in (
+            (["SM_Rock_A", "SM_Rock_B", "SM_Rock_C", "SM_Rock_D", "SM_Rock_E"], 5, 1.5, 7.0, (CORNER_HW - 0.9, CORNER_HW + 1.6), "rocks", (0.55, 0.85)),
+            (["SM_Bush_A", "SM_Bush_B", "SM_Bush_B", "SM_Bush_C"], 16, 0.8, 2.2, (CORNER_HW - 0.8, CORNER_HW + 3.0), "plants", (0.8, 1.25))):
+        got, tries = 0, 0
+        while got < n and tries < 4000:
+            tries += 1
+            t = float(rng.uniform(0.06, 0.94))
+            d = float(rng.uniform(*band)) * (1.0 if rng.random() < 0.5 else -1.0)
+            ux, uy = (_CFOOT[0] - _CHEAD[0]) / math.hypot(_CFOOT[0] - _CHEAD[0], _CFOOT[1] - _CHEAD[1]), (_CFOOT[1] - _CHEAD[1]) / math.hypot(_CFOOT[0] - _CHEAD[0], _CFOOT[1] - _CHEAD[1])
+            x, y = _CHEAD[0] + (_CFOOT[0] - _CHEAD[0]) * t - uy * d, _CHEAD[1] + (_CFOOT[1] - _CHEAD[1]) * t + ux * d
+            i, j = int((x + HALF) / CELL), int((y + HALF) / CELL)
+            if not np.isfinite(G["sheet"][i, j]) or float(h[i - 3:i + 4, j - 3:j + 4].max() - h[i - 3:i + 4, j - 3:j + 4].min()) > 1.0:
+                continue
+            if any(math.hypot(x - a, y - b) < max(gap, q) for (a, b, q) in placed) or sc.solid.hits(x, y, r):
+                continue
+            placed.append((x, y, gap if group == "rocks" else 2.2))
+            yaw = float(rng.integers(0, 4)) * 90.0 if group == "rocks" else float(rng.uniform(0, 360))
+            sc.both(str(rng.choice(meshes)), x, y, yaw, float(rng.uniform(*scale)), group=group, r=r * 0.7 if group == "rocks" else None)
+            got += 1
+    count = dict(A=0, B=0, C=0, D=0)
+    for (_x, _y, kind, _sc) in sc.trees:
+        count[kind] += 1
+    sc.tree_counts = count
+    sc.wild_trees = sum(1 for it in sc.items if it.get("group") == "wild" and it["mesh"].endswith("_Trunk"))
+    return len(gone)
+
+
 def build(write=True, verbose=False):
+    G0 = heights(corner=False)
+    sc = things(G0, surface(G0))
     G = heights()
     s = surface(G)
-    sc = things(G, s)
+    redone = corner_things(sc, G0, G, s)
+    print("realmv3: the corner ramps: %d thing(s) on their ground done again" % redone)
+    del G0
     h = G["h"]
     tm = teams(G)
     h = G["top"]

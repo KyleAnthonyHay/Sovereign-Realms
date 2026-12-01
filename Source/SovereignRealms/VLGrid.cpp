@@ -1,5 +1,6 @@
 #include "VLGrid.h"
 #include "VLWaterWall.h"
+#include "VLBattle.h"
 #include "SovereignRealms.h"
 #include "VLForest.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -2368,6 +2369,39 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 	// one edge: D filled in for where the body comes down beyond it; More: where it comes down farther out
 	constexpr float FallPace = 760.f;           // cm/s: AVLKing's RunSpeed
 	constexpr float FallGravity = 980.f * 1.6f; // (its GravityScale)
+	// (the owner, 2026-11-30: "tighten Stormcrag's invisible boundaries around actual traps") ... and a body that JUMPS
+	// off the edge at a run flies farther still (a hero: 9 m on the level, 12 to 13 m off a bank 6 m over a channel):
+	// over the water under a bank that gets no post of its own (the drop ends in the water) onto the strand beyond.
+	// Only onto ground to speak of (JumpNodes: 4 m2), and only down: nobody is kept from jumping UP a mountain
+	constexpr float JumpSpeed = VLRules::HeroJumpZ;
+	constexpr int32 JumpNodes = 16;
+	TArray<int32> Sizes;
+	{
+		int32 Most = 0;
+		for (const FNode& Node : Nodes)
+		{
+			Most = FMath::Max(Most, Node.Region);
+		}
+		Sizes.Init(0, Most + 1);
+		for (const FNode& Node : Nodes)
+		{
+			if (Node.Region > 0)
+			{
+				++Sizes[Node.Region];
+			}
+		}
+	}
+	// (per cell: it has a floor that is not the map's; the cells round every edge are looked through for those)
+	TArray<uint8> OffCell;
+	OffCell.Init(0, DimX * DimY);
+	for (int32 CI = 0; CI < DimX * DimY; ++CI)
+	{
+		for (int32 k = 0; k < Count[CI]; ++k)
+		{
+			const int32 R = Nodes[First[CI] + k].Region;
+			OffCell[CI] |= R > 0 && !IsMajor(R) ? 1 : 0;
+		}
+	}
 	auto Probe = [&](FDrop& D, TArray<FDrop>& More)
 	{
 		const FNode& Node = Nodes[D.From];
@@ -2387,6 +2421,7 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 		{
 			return;
 		}
+		const float Under = Hit.ImpactPoint.Z;      // (what lies under the middle of the cell stepped into)
 		float Z = 0.f;
 		bool bSteep = false;
 		if (!Step(P0, P, Node.Z, Z, bSteep))
@@ -2404,7 +2439,10 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 		// is not the map's, within the reach of a fall that deep and not behind the edge: the nearest few of each
 		// piece of ground are tried (the body taken straight out at the rim's height, then down: more than it would
 		// fly over, never less)
-		if (Node.Z - FMath::Max(Z, WaterZ[D.Cell]) <= StepHeight)
+		// (a drop it is by what lies under the cell, not by where the body first comes down: over a deep edge it
+		// first hangs on the lip it stepped off, a hand under the rim, and a run takes it on from there. 2026-11-30,
+		// Stormcrag: the banks beside a bridge's abutment, the channel under them and the strand beyond)
+		if (Node.Z - FMath::Max(FMath::Min(Z, Under), WaterZ[D.Cell]) <= StepHeight)
 		{
 			return;
 		}
@@ -2417,7 +2455,7 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 			int32 Node[3];
 			int32 Dist[3];
 		};
-		constexpr int32 MaxFar = 6, MaxReach = 16;
+		constexpr int32 MaxFar = 10, MaxReach = 28;
 		FFar Far[MaxFar];
 		int32 NumFar = 0;
 		for (int32 dy = -MaxReach; dy <= MaxReach; ++dy)
@@ -2431,12 +2469,18 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 					continue;
 				}
 				const int32 QI = CellIdx(QC);
-				for (int32 k = 0; k < Count[QI]; ++k)
+				for (int32 k = 0; OffCell[QI] != 0 && k < Count[QI]; ++k)
 				{
 					const FNode& Q = Nodes[First[QI] + k];
 					const float Deep = Node.Z - Q.Z;
-					if (Q.Region <= 0 || Q.Region == Node.Region || IsMajor(Q.Region) || Deep <= StepHeight
-						|| float(Dist) * Cell * Cell > FMath::Square(FallPace) * 2.f * Deep / FallGravity)
+					if (Q.Region <= 0 || Q.Region == Node.Region || IsMajor(Q.Region) || Deep <= StepHeight)
+					{
+						continue;
+					}
+					// (within a run off the edge; or within a running jump off it, onto ground to speak of)
+					const float Far2 = float(Dist) * Cell * Cell;
+					if (Far2 > FMath::Square(FallPace) * 2.f * Deep / FallGravity
+						&& (Sizes[Q.Region] < JumpNodes || Far2 > FMath::Square(FallPace * (JumpSpeed + FMath::Sqrt(FMath::Square(JumpSpeed) + 2.f * FallGravity * Deep)) / FallGravity)))
 					{
 						continue;
 					}
@@ -2719,33 +2763,44 @@ void UVLGrid::BuildTrapWall()
 	TArray<FDeadZone> Zones;
 	TArray<FBlindDrop> Blind;
 	FindDeadZones(Zones, &Blind);
-	constexpr float Over = 330.f;           // over the rim: over a unit's head, and over a hero's jump (2.8 m)
+	// over the rim: over a unit's head, and over a hero's jump with 70 cm to spare (3.5 m at 2.8 m, as it was 3.3; the
+	// jump is the rules', so a higher one is fenced as well)
+	constexpr float Over = VLRules::HeroJumpZ * VLRules::HeroJumpZ / (2.f * 980.f * 1.6f) + 70.f;
 	constexpr float Under = 30.f;
 	const int32 N = DimX * DimY;
 	TArray<FVector2f> Span;
 	Span.SetNumUninitialized(N);
 	TArray<uint8> Has;
 	Has.Init(0, N);
-	int32 Posts = 0;
+	int32 Posts = 0, Lifted = 0;
 	// a post in the cell stepped into, from the floor the drop lands on to over the rim stepped off
 	auto Post = [&](int32 From, int32 C, float Floor)
 	{
 		const float Rim = Nodes[From].Z;
 		// (a floor higher up in this cell, a bridge's deck over the bank: the post's top stays under it)
 		float Cap = TNumericLimits<float>::Max();
+		// (the map's own ground lower down in this cell, the foot of a scarp a body runs or jumps off to come down on a
+		// trap farther out: the post's foot stays over the heads of those who walk there; it still stands in the
+		// way of whoever steps off the rim)
+		float Base = -TNumericLimits<float>::Max();
 		for (int32 k = 0; k < Count[C]; ++k)
 		{
-			const float Z = Nodes[First[C] + k].Z;
-			if (Z > Rim + StepHeight)
+			const FNode& Q = Nodes[First[C] + k];
+			if (Q.Z > Rim + StepHeight)
 			{
-				Cap = FMath::Min(Cap, Z - 50.f);
+				Cap = FMath::Min(Cap, Q.Z - 50.f);
+			}
+			else if (Q.Z < Rim - StepHeight && IsMajor(Q.Region))
+			{
+				Base = FMath::Max(Base, Q.Z + UnitHeight + 40.f);
 			}
 		}
-		const float Lo = Floor - Under, Hi = FMath::Min(Rim + Over, Cap);
-		if (Hi <= Rim)
+		const float Lo = FMath::Max(Floor - Under, Base), Hi = FMath::Min(Rim + Over, Cap);
+		if (Hi <= Rim || Hi <= Lo + 30.f)
 		{
 			return;
 		}
+		Lifted += Base > Floor - Under && !Has[C] ? 1 : 0;
 		if (Has[C])
 		{
 			Span[C] = FVector2f(FMath::Min(Span[C].X, Lo), FMath::Max(Span[C].Y, Hi));
@@ -2850,8 +2905,8 @@ void UVLGrid::BuildTrapWall()
 		AddWallPieces(Span, Has, Boxes, Pieces);
 	}
 	TrapPost = Has;
-	UE_LOG(LogSovereignRealms, Log, TEXT("GRID trap wall: %d dead zone(s): %d trap(s) and %d blind drop(s) fenced at the rim (%d cell(s), %d box(es) in %d piece(s)), %d ledge(s) left open (%d drop(s) lead off them); %.0f ms (vl.TrapWall)"),
-		Zones.Num(), Traps, Blind.Num(), Posts, Boxes, Pieces, Ledges, WaysOut.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID trap wall: %d dead zone(s): %d trap(s) and %d blind drop(s) fenced at the rim (%d cell(s), %d of them over the map's own ground at a scarp's foot, %d box(es) in %d piece(s)), %d ledge(s) left open (%d drop(s) lead off them); %.0f ms (vl.TrapWall)"),
+		Zones.Num(), Traps, Blind.Num(), Posts, Lifted, Boxes, Pieces, Ledges, WaysOut.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
 }
 
 bool UVLGrid::InTrap(const FVector& Feet) const
@@ -2947,7 +3002,17 @@ namespace
 			for (const UVLGrid::FDeadZone& Z : Zones)
 			{
 				Traps += Z.bWayOut ? 0 : 1;
-				const FVector From = Grid->NodePos(Z.EntryFrom[0]), To = Grid->NodePos(Z.EntryTo[0]);
+				// (the drop named: one off the map's own ground where there is one, for Tools/deadzone_audit.py --walk)
+				int32 Eg = 0;
+				for (int32 i = 0; i < Z.EntryFrom.Num(); ++i)
+				{
+					if (Grid->IsMajor(Grid->RegionOf(Z.EntryFrom[i])))
+					{
+						Eg = i;
+						break;
+					}
+				}
+				const FVector From = Grid->NodePos(Z.EntryFrom[Eg]), To = Grid->NodePos(Z.EntryTo[Eg]);
 				FString Exit(TEXT("; no way out"));
 				if (Z.bWayOut && Z.ExitFrom.Num() > 0)
 				{

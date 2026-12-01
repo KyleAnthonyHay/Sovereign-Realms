@@ -1,6 +1,6 @@
 {
  "name": "SM_RealmV3Ground_1_14",
- "faces": 13207,
+ "faces": 11223,
  "collision": "complex",
  "bounds": [
   [
@@ -11,7 +11,7 @@
   [
    -192.0,
    212.75,
-   12.0
+   4.5
   ]
  ],
  "lights": []
