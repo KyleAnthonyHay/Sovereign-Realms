@@ -174,7 +174,7 @@ before the search looked a jump's length out; `vl.TrapWall 0` before a map opens
 
 - **The trap wall**: a post nobody sees (a piece of the water wall's actor: pawns only) in every cell a unit of the
   map steps into to drop onto a trap, from that floor to 70 cm over a hero's jump over the rim (it follows
-  `VLRules::HeroJumpZ`: 4.2 m with the heroes' jump of 3.5 m since 2026-11-30; it was 3.5 m with their 2.8 m jump, when
+  `VLRules::HeroJumpZ`: 1.9 m with the heroes' jump of 1.21 m since 2026-12-01, 4.2 m with their 3.5 m; it was 3.5 m with their 2.8 m jump, when
   the counts and cell numbers here were measured). `UVLGrid::FindDeadZones` follows the body:
   over each edge of the map's ground with no join, down onto what is under it, on down a bank too steep to stand on
   or off the foot of a face, and out as far as a run carries it while it falls (a cliff, the channel at its foot,
@@ -2493,7 +2493,7 @@ his back.
 | Arrow damage | 60 | 40 | |
 | Seconds between shots on orders | 3.0 | 2.4 | |
 | Walk / run | **520 / 1000 cm/s** | 420 / 760 | 420 / 760 |
-| Jump (`JumpZVelocity`) | **1048: 3.5 m** (935 / 2.8 m, and 700 before, until 2026-11-30) | **935: 2.8 m** (661 / 1.4 m, and 540) | **1048: 3.5 m** (935, and 540). Swordsman, Spy, Builder and any other troop: 661, 1.4 m; the catapult: none (the owner 2026-11-30; height = v² / 2g, g = 980 x GravityScale 1.6) |
+| Jump (`JumpZVelocity`) | **616: 1.21 m** (1048 / 3.5 m on 2026-11-30, 700 before) | **592: 1.12 m** (935 / 2.8 m on 2026-11-30, 540 before) | **616: 1.21 m** (1048 on 2026-11-30, 540 before). Swordsman, Spy, Builder and any other troop: 592, 1.12 m; the catapult: none (the owner 2026-12-01: the regular 0.93 m plus 20%, the heroes plus 30%; height = v² / 2g, g = 980 x GravityScale 1.6) |
 | Health | 450 | 125 | 600 |
 
   The aim, the arc and the lead on a moving target are solved from the bow's own `ArrowSpeed`, so they hold at his

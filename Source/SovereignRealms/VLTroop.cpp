@@ -54,7 +54,7 @@ void AVLTroop::BeginPlay()
 	}
 	else if (KindId() == EVLUnitKind::Archer)
 	{
-		GetCharacterMovement()->JumpZVelocity = VLRules::ArcherJumpZ;   // a regular archer jumps twice as high as the other troops (2.8 m)
+		GetCharacterMovement()->JumpZVelocity = VLRules::ArcherJumpZ;   // a regular archer: as high as the other troops (1.12 m since 2026-12-01)
 	}
 	else if (KindId() == EVLUnitKind::Spy)
 	{

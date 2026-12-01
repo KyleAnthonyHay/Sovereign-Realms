@@ -2763,8 +2763,8 @@ void UVLGrid::BuildTrapWall()
 	TArray<FDeadZone> Zones;
 	TArray<FBlindDrop> Blind;
 	FindDeadZones(Zones, &Blind);
-	// over the rim: over a unit's head, and over a hero's jump with 70 cm to spare (3.5 m at 2.8 m, as it was 3.3; the
-	// jump is the rules', so a higher one is fenced as well)
+	// over the rim: over a unit's head, and over a hero's jump with 70 cm to spare (3.5 m at 2.8 m, as it was 3.3; 1.9 m
+	// with the heroes' 1.21 m since 2026-12-01; the jump is the rules', so a higher one is fenced as well)
 	constexpr float Over = VLRules::HeroJumpZ * VLRules::HeroJumpZ / (2.f * 980.f * 1.6f) + 70.f;
 	constexpr float Under = 30.f;
 	const int32 N = DimX * DimY;
