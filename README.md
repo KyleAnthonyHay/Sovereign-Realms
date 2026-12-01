@@ -2167,7 +2167,7 @@ own in place of a sword or a bow.
 | Reach | 12 m to 50 m | archer 31 m; watch tower 43 / 49 / 54 m by its level |
 | A stone every | 8.9 s (0.9 s to winch the arm down, 8 s to reload) | arrow 2.4 s |
 | Flight | 1.8 s (12 m) to 3.2 s (50 m), up to 1.6 m off | |
-| Pace | 210 / 280 cm/s | troops 420 / 760 |
+| Pace | **378 / 684 cm/s** (3.78 / 6.84 m/s walk / run: 90% of a swordsman's 4.2 / 7.6, the owner 2026-11-30; 210 / 280 before). It gets up to speed and stops in the same time as before (acceleration 756, braking 1620: x1.8) | troops 420 / 760 |
 | Price | 260 gold + 140 food, 3 housing, 45 s | swordsman 100 food, 18 s |
 
 The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*` (`VLBattle.h`).

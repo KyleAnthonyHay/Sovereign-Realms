@@ -110,11 +110,11 @@ namespace VLRules
 		// swordsman 280: three arrows and a half, or six blows, break it); its stone does 150 at the middle of its blast
 		// (an archer's arrow 40, a blow 29) and x4 against a building: 600 a stone, one every 8.9 s (67 a second: three
 		// swordsmen at its walls, from 50 m; a level-1 watch tower falls to three stones, a barracks to three, the
-		// level-1 castle to fourteen). Slow: 210 / 280 cm/s (a troop 420 / 760). Dear: 260 gold + 140 food (a swordsman
+		// level-1 castle to fourteen). A little slower than a swordsman: 378 / 684 cm/s, 90% of a troop's 420 / 760 (the owner 2026-11-30; it was 210 / 280), so in a mixed march it is only just the slowest. Dear: 260 gold + 140 food (a swordsman
 		// 100 food, the Spy 350 + 200), three troops' housing, 45 s at a level-1 workshop. It sees as a swordsman does
 		// and throws at what is within its reach (Acquire: VLRules::CatapultRange); the rest is VLRules::Catapult*.
 		static const FTroop Catapult = [] { FTroop T; T.Health = 150.f; T.Damage = 150.f; T.BuildingScale = 4.f; T.Acquire = CatapultRange; T.Sight = 1690.f; T.Pop = 3; T.Cost.Gold = 260; T.Cost.Food = 140;
-			T.TrainSeconds = 45.f; T.WalkSpeed = 210.f; T.RunSpeed = 280.f; return T; }();
+			T.TrainSeconds = 45.f; T.WalkSpeed = 378.f; T.RunSpeed = 684.f; return T; }();
 		if (Kind == EVLUnitKind::Catapult)
 		{
 			return Catapult;
