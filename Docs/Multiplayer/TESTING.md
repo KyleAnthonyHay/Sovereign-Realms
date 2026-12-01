@@ -85,10 +85,15 @@ Play a few minutes on both machines, in this order (each line is something that 
 | Send an army at the other player | both screens show the same fight: the same troops fall, health bars agree, arrows fly on both |
 | Attack a watch tower and a building | it takes damage and collapses on both; each player gets the right alert ("Your ... has been destroyed" / "The enemy's ...") |
 | Walk troops out of sight of the other player | they vanish into that player's fog, and stay visible to their owner |
-| Esc on either machine | the menu opens but the match keeps going (a multiplayer match never pauses); Save, Load, Restart are greyed out |
+| Esc on either machine | the menu opens but the match keeps going; Save, Load, Restart are greyed out |
+| Host: Esc > PAUSE THE MATCH | both games stop; the joiner's screen shows its menu titled "Host paused the game" (Settings, Leave, Quit work); the host's RESUME (or Esc) goes on for both and the joiner's pause screen goes away |
+| Joiner: Esc > LEAVE THE MATCH | the host is told "The other player has left the match" with the code; the match goes on, the joiner's troops stand as they were; the joiner's title screen shows Multiplayer with REJOIN |
+| Joiner: REJOIN | back on the red side, playing the unit they played, its platoons as they were |
+| Joiner leaves, host pauses, joiner REJOINs | the joiner comes into the paused match and sees "Host paused the game" |
+| Joiner leaves, a third game types the code | it is refused: "That side belongs to the player who left the match: only they can rejoin it" |
 | Destroy a castle | VICTORY on one machine, DEFEAT on the other |
-| New match: one player picks Esc > LEAVE THE MATCH | the other is told at once; if the joiner leaves, the host wins the match; if the host leaves, the joiner goes back to the title with "The host left the match" |
-| New match: pull the network cable / turn Wi-Fi off on one machine | within about 30 seconds the other is told and the match ends |
+| New match: host picks Esc > LEAVE THE MATCH | "Are you sure? Leaving will end the match for both players." LEAVE / CANCEL; CANCEL goes back to the match; LEAVE sends both to the title, the joiner with "The host ended the match" |
+| New match: pull the network cable / turn Wi-Fi off on the joiner | within about 30 seconds the host is told "The other player has disconnected"; the match goes on; the joiner can REJOIN once back on the network |
 
 ## 5. What to report back
 
@@ -135,6 +140,15 @@ Result (2026-11-29, Mac, `--editor`, commit RESULT_COMMIT): RESULT_LINE
 To drive a match by hand from scripts or the console: `vl.Host realmv3`, `vl.Join 192.168.1.20`, `vl.Leave`; or start
 the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
 
+**Leaving, rejoining and pausing** have their own short script: `powershell -ExecutionPolicy Bypass -File
+Tools\windows\mp_test_rejoin.ps1 [-Editor]` (a host and one joining game; the joining game is restarted as another
+player for the refusal). It checks: the joiner leaves (Leave the match) and the host is told while the match goes on;
+it rejoins to its own side; the host pauses and the joiner sees "Host paused the game"; the joiner leaves and rejoins
+while the match is paused and comes in paused; a game with another player token is refused; the host asks to leave,
+answers yes, and both are back on the title (the joiner told "The host ended the match").
+
+RESULT_REJOIN
+
 ## Known limits of stage one
 
 - **Internet play is by code** (HOST ONLINE / JOIN with the code: `ONLINE.md`). No invites, no list of matches.
@@ -146,7 +160,8 @@ the game with `-VLHost=realmv3` / `-VLJoin=192.168.1.20`.
   out, not drawn).
 - **Troop ships** work for both players (board, sail, a course, patrol, dock, unload). On the joining player's screen
   the troops on the gangplank step in the host's 10-a-second updates rather than walking smoothly.
-- No pause. No saving or loading. A player who drops out cannot come back into the same match.
+- Only the host pauses (for both). No saving or loading. The joining player can come back into the match until it
+  ends (the same player only); the host leaving ends it.
 - **The music** is the match's, kept by the host whether or not the host's own music is on: each player hears it
   with their own music setting. Turning it on mid-song picks the song up where it is.
 - The joining player's troops step aside for its hero a moment later than in single player (the host moves them).

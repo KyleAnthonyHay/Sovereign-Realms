@@ -241,7 +241,10 @@ void AVLHUD::DrawPauseMenu()
 	}
 
 	const int32 N = 9;
-	const bool bNet = Battle && Battle->IsNetGame();        // (a multiplayer match goes on behind this menu)
+	const bool bNet = Battle && Battle->IsNetGame();        // (a multiplayer match goes on behind this menu, unless the host pauses it)
+	const bool bNetHost = bNet && Battle->IsNetHost();
+	const bool bMatchPaused = bNet && GetWorld() && GetWorld()->IsPaused();
+	const bool bHostPaused = bNet && !bNetHost && bMatchPaused;     // (the joining game: the pause screen)
 	// a multiplayer match: its join code (an online match's, as HOST ONLINE showed it; a home-network match's address),
 	// host and joiner alike, to be shared again
 	FString JoinLine;
@@ -269,7 +272,8 @@ void AVLHUD::DrawPauseMenu()
 	const float H = U(104.f) + N * (BH + Gap) + U(56.f) + U(JoinH);
 	const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat((View.Y - H) * 0.5f - (1.f - In) * U(12.f));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-	Text(bNet ? TEXT("MENU") : TEXT("PAUSED"), X + W * 0.5f, Y + U(26.f), U(32.f), GoldBright, AlignCentre, Bold, U(6.f));
+	// (the joining game, its match paused by the host: this menu is its pause screen. UI: restyle with the rest)
+	Text(bHostPaused ? TEXT("Host paused the game") : ((bNet && !bMatchPaused) ? TEXT("MENU") : TEXT("PAUSED")), X + W * 0.5f, Y + U(26.f), U(32.f), GoldBright, AlignCentre, Bold, U(6.f));
 	Rule(X + U(40.f), Y + U(78.f), W - U(80.f));
 	const TCHAR* Labels[N] = { TEXT("RESUME"), TEXT("SAVE GAME"), TEXT("LOAD GAME"), TEXT("RESTART"), TEXT("NEW GAME"), TEXT("CONTROLS"), TEXT("SETTINGS"), TEXT("QUIT TO MAIN MENU"), TEXT("QUIT GAME") };
 	// (a match that is over has nothing to save)
@@ -279,9 +283,20 @@ void AVLHUD::DrawPauseMenu()
 	for (int32 i = 0; i < N; ++i, BY += BH + Gap)
 	{
 		const FBox2D Box(FVector2D(X + U(34.f), BY), FVector2D(X + W - U(34.f), BY + BH));
-		const bool bOff = (i == 1 && !bCanSave) || (bNet && i >= 1 && i <= 4);     // (multiplayer: no saves, no restart, no new game)
-		if (!MenuButton(Box, VLId::Menu + 10 + i, (bNet && i == 7) ? TEXT("LEAVE THE MATCH") : Labels[i], !bOff))
+		// (multiplayer: no saves, no restart, no new game; the host's second row pauses the whole match instead)
+		const bool bPauseRow = bNetHost && i == 1;
+		const bool bOff = bPauseRow ? !Battle->IsPlaying() : ((i == 1 && !bCanSave) || (bNet && i >= 1 && i <= 4));
+		const TCHAR* Label = bPauseRow ? (bMatchPaused ? TEXT("RESUME THE MATCH") : TEXT("PAUSE THE MATCH")) : ((bNet && i == 7) ? TEXT("LEAVE THE MATCH") : Labels[i]);
+		if (!MenuButton(Box, VLId::Menu + 10 + i, Label, !bOff))
 		{
+			continue;
+		}
+		if (bPauseRow)
+		{
+			if (UVLNetSession* Session = UVLNetSession::Get(this))
+			{
+				Session->SetMatchPaused(this, !bMatchPaused);
+			}
 			continue;
 		}
 		switch (i)
@@ -303,7 +318,10 @@ void AVLHUD::DrawPauseMenu()
 		: FString::Printf(TEXT("%s  ·  sandbox"), MapName(CurrentMap()));
 	Text(bNet ? FString::Printf(TEXT("%s  ·  multiplayer (%s)  ·  %s"), MapName(CurrentMap()), Battle->IsNetHost() ? TEXT("host") : TEXT("joined"), *ClockText(Battle->GetClock())) : Note,
 		X + W * 0.5f, BY - U(4.f), U(14.f), DimInk, AlignCentre);
-	Text(bNet ? FString(TEXT("The match goes on while this menu is up  ·  Enter resume")) : FString::Printf(TEXT("Enter resume  ·  F5 save  ·  F9 load  ·  M %s  ·  X quit"), MapName(OtherMap(0))),
+	const FString NetNote = bHostPaused ? FString(TEXT("The host has paused the match: it goes on when they resume it"))
+		: bMatchPaused ? FString(TEXT("The match is paused for both players  ·  Enter resume"))
+		: FString(TEXT("The match goes on while this menu is up  ·  Enter resume"));
+	Text(bNet ? NetNote : FString::Printf(TEXT("Enter resume  ·  F5 save  ·  F9 load  ·  M %s  ·  X quit"), MapName(OtherMap(0))),
 		X + W * 0.5f, BY + U(14.f), U(13.f), DimInk, AlignCentre);
 	if (!JoinLine.IsEmpty())
 	{
@@ -830,7 +848,13 @@ void AVLHUD::DrawConfirmPanel(float CentreX)
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const bool bInMatch = Base == EVLScreen::Pause && Battle && Battle->IsPlaying();
 	const bool bNetMatch = Battle && Battle->IsNetGame();
-	const FString Note = bNetMatch ? FString(Battle->IsNetHost() ? TEXT("The match ends for both players.") : TEXT("The other player wins the match."))
+	// a multiplayer match under way: the host leaving (to the main menu, or quitting the game) ends it for both, and is
+	// asked in these words; the joining player's side is kept for them to rejoin. (UI: restyle with the rest)
+	const bool bNetLeave = bNetMatch && Battle->IsPlaying() && Confirm != EConfirm::Restart;
+	const bool bHostEnds = bNetLeave && Battle->IsNetHost();
+	const FString Note = bHostEnds ? FString(TEXT("Leaving will end the match for both players."))
+		: bNetLeave ? FString(TEXT("Your side is kept: REJOIN with the same code takes you back to it."))
+		: bNetMatch ? FString(TEXT("The match is over."))
 		: !bInMatch ? FString(TEXT("Until next time, sovereign."))
 		: (Confirm == EConfirm::Restart ? FString(TEXT("The battle starts over.")) : FString(TEXT("What is not saved will be lost.")));
 
@@ -838,7 +862,7 @@ void AVLHUD::DrawConfirmPanel(float CentreX)
 	const float W = U(520.f), H = U(250.f);
 	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat((View.Y - H) * 0.5f);
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-	Text((bNetMatch && Confirm == EConfirm::MainMenu) ? TEXT("LEAVE THE MATCH?") : Titles[K], X + W * 0.5f, Y + U(30.f), U(23.f), GoldBright, AlignCentre, Bold, U(3.f));
+	Text(bHostEnds ? TEXT("Are you sure?") : ((bNetMatch && Confirm == EConfirm::MainMenu) ? TEXT("LEAVE THE MATCH?") : Titles[K]), X + W * 0.5f, Y + U(30.f), U(23.f), GoldBright, AlignCentre, Bold, U(3.f));
 	Rule(X + U(40.f), Y + U(72.f), W - U(80.f));
 	Text(Note, X + W * 0.5f, Y + U(90.f), U(17.f), (bInMatch || bNetMatch) ? Amber : Parchment, AlignCentre);
 	Text(TEXT("Enter: yes   ·   Esc: cancel"), X + W * 0.5f, Y + U(116.f), U(14.f), DimInk, AlignCentre);
@@ -846,7 +870,23 @@ void AVLHUD::DrawConfirmPanel(float CentreX)
 	const float Gap = U(14.f), BW = (W - U(80.f) - Gap) / 2.f, BY = Y + H - U(84.f);
 	auto Btn = [&](int32 i) { const float BX = X + U(40.f) + i * (BW + Gap); return FBox2D(FVector2D(BX, BY), FVector2D(BX + BW, BY + U(54.f))); };
 	if (MenuButton(Btn(0), VLId::Screen + 8, TEXT("CANCEL"))) { bConfirm = false; return; }
-	if (MenuButton(Btn(1), VLId::Screen + 9, (bNetMatch && Confirm == EConfirm::MainMenu) ? TEXT("LEAVE") : Yes[K])) { DoConfirmed(); }
+	if (MenuButton(Btn(1), VLId::Screen + 9, (bHostEnds || (bNetMatch && Confirm == EConfirm::MainMenu)) ? TEXT("LEAVE") : Yes[K])) { DoConfirmed(); }
+}
+
+void AVLHUD::TestAskLeave()
+{
+	SetScreen(EVLScreen::Pause);
+	AskConfirm(EConfirm::MainMenu);
+	UE_LOG(LogSovereignRealms, Log, TEXT("menu: asked to leave the match"));
+}
+
+void AVLHUD::TestConfirm()
+{
+	if (bConfirm)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("menu: yes to the question"));
+		DoConfirmed();
+	}
 }
 
 // ---------------------------------------------------------------------------- multiplayer (VLNet.h)
@@ -1075,7 +1115,11 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		}
 		RY += U(66.f);
 	}
-	const FString Why = Online && !Online->GetError().IsEmpty() ? Online->GetError() : (Session ? Session->GetNote() : FString());
+	FString Why = Online && !Online->GetError().IsEmpty() ? Online->GetError() : (Session ? Session->GetNote() : FString());
+	if (Why.IsEmpty() && Session && !Session->GetRejoin().IsEmpty())
+	{
+		Why = TEXT("You left a match under way: REJOIN takes you back to your side");
+	}
 	if (!Why.IsEmpty())
 	{
 		Text(Why, L, RY, U(16.f), Amber, AlignLeft, Bold);       // (the last try: why it did not work)
@@ -1089,17 +1133,50 @@ void AVLHUD::DrawNetStatus()
 	// a multiplayer match that has not begun: who is waited for (the host: with the address the other player types)
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const AVLGameMode* GM = AVLGameMode::Local(this);
+	// the joining game, its match paused by the host: the pause screen (the menu, titled "Host paused the game": Settings,
+	// Leave, Quit ...) comes up as the pause begins and goes as it ends; put away meanwhile, a banner says so
+	const bool bHostPaused = Battle && Battle->IsPlaying() && VLNet::IsPausedByHost(this);
+	if (bHostPaused != bHostPauseShown)
+	{
+		bHostPauseShown = bHostPaused;
+		UE_LOG(LogSovereignRealms, Log, TEXT("hud: %s"), bHostPaused ? TEXT("Host paused the game (the pause screen is up)") : TEXT("the host resumed the game"));
+		if (bHostPaused && Base == EVLScreen::None)
+		{
+			SetScreen(EVLScreen::Pause);
+			bHostPauseOpened = true;
+		}
+		else if (!bHostPaused)
+		{
+			if (bHostPauseOpened && Base == EVLScreen::Pause && Sub == EVLScreen::None && !bConfirm)
+			{
+				SetScreen(EVLScreen::None);
+			}
+			bHostPauseOpened = false;
+		}
+	}
+	const bool bHostOwnPause = Battle && Battle->IsNetHost() && Battle->IsPlaying() && GetWorld() && GetWorld()->IsPaused();
+	if ((bHostPaused || bHostOwnPause) && Base == EVLScreen::None)
+	{
+		// (UI: the pause banner, both games: restyle with the rest)
+		const FFit Fit(*this, FitScale(760.f, 96.f));
+		const float W = U(760.f), H = U(82.f);
+		const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat(View.Y * 0.12f);
+		Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
+		Text(bHostPaused ? TEXT("Host paused the game") : TEXT("THE MATCH IS PAUSED"), X + W * 0.5f, Y + U(14.f), U(22.f), GoldBright, AlignCentre, Bold, U(3.f));
+		Text(bHostPaused ? TEXT("The match goes on when the host resumes it.  Esc: menu") : TEXT("For both players.  Esc: menu (Resume goes on)"), X + W * 0.5f, Y + U(50.f), U(14.f), DimInk, AlignCentre);
+		return;
+	}
 	if (Battle && GM && Battle->IsNetHost() && Battle->IsPlaying() && GM->IsRejoinPending() && Base == EVLScreen::None)
 	{
-		// the host, the other player's connection dropped: how they come back, and how long their place is kept
+		// the host, the other player has left (on purpose, or their connection dropped): how they come back. Their side
+		// is kept until the match ends. (UI: restyle with the rest)
 		const FFit Fit(*this, FitScale(760.f, 110.f));
 		const float W = U(760.f), H = U(96.f);
 		const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat(View.Y * 0.12f);
 		Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
-		const int32 Left = FMath::CeilToInt(GM->RejoinSecondsLeft());
-		Text(TEXT("THE OTHER PLAYER HAS DISCONNECTED"), X + W * 0.5f, Y + U(14.f), U(20.f), Amber, AlignCentre, Bold, U(3.f));
+		Text(GM->DidRemoteLeaveOnPurpose() ? TEXT("THE OTHER PLAYER HAS LEFT THE MATCH") : TEXT("THE OTHER PLAYER HAS DISCONNECTED"), X + W * 0.5f, Y + U(14.f), U(20.f), Amber, AlignCentre, Bold, U(3.f));
 		Text(FString::Printf(TEXT("They can rejoin with %s (Multiplayer > Join)"), *GM->RejoinHint()), X + W * 0.5f, Y + U(44.f), U(17.f), Parchment, AlignCentre, Bold);
-		Text(FString::Printf(TEXT("Their side stands as it is. The match ends in %d:%02d if they do not come back."), Left / 60, Left % 60), X + W * 0.5f, Y + U(70.f), U(13.f), DimInk, AlignCentre);
+		Text(TEXT("Their side stands as it is until they come back. The match goes on; Esc: menu (pause it there)."), X + W * 0.5f, Y + U(70.f), U(13.f), DimInk, AlignCentre);
 		return;
 	}
 	if (!Battle || !GM || !Battle->IsNetGame() || Battle->GetState() != EVLMatch::Idle || Base != EVLScreen::None)

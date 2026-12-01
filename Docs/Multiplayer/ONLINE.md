@@ -3,7 +3,8 @@
 Two players anywhere, no router set-up: the host presses **HOST ONLINE** and reads out a six-character code
 (`K7QM2X`); the other player types it under **JOIN A MATCH** and presses **JOIN**. Home-network play (**HOST ON THIS
 NETWORK**, join by address) is unchanged. The match itself is the same listen server as on a home network
-(`DESIGN.md`): only how the two games find and reach each other differs.
+(`DESIGN.md`): only how the two games find and reach each other differs. **The host's computer runs the match**; EOS
+connects the two games and relays their traffic when it must, but runs no part of the battle.
 
 ## How it works (`Source/SovereignRealms/VLOnline.*`)
 
@@ -13,9 +14,14 @@ NETWORK**, join by address) is unchanged. The match itself is the same listen se
   renewed with the same device id.
 - **The code is a lobby.** The host opens an EOS lobby for two whose id is `SovereignRealms-<code>`
   (`EOS_Lobby_CreateLobby` with a chosen `LobbyId`). The joining game searches for that id (`EOS_LobbySearch_SetLobbyId`)
-  and reads the lobby's owner: the host's EOS user id. The lobby stays open for the whole match, so that a player
-  whose connection drops can rejoin with the same code (README, *Rejoining*); it is closed when the match ends or the
-  host leaves. Codes use letters and digits nobody misreads (no 0/O, 1/I/L).
+  and reads the lobby's owner: the host's EOS user id. The lobby stays open for the whole match, so that the joining
+  player can rejoin with the same code after leaving or losing the connection (README, *Leaving, rejoining,
+  pausing*); it is closed when the match ends or the host leaves (which ends the match for both). Codes use letters
+  and digits nobody misreads (no 0/O, 1/I/L).
+- **The code alone does not give the seat.** The host binds the joining player's side to the EOS user of the first
+  game that took it (the P2P connection's address, `EOS:<product user id>`, which EOS vouches for). While they are away,
+  another game with the code is refused (*That side belongs to the player who left the match: only they can rejoin
+  it*).
 - **The connection is EOS P2P.** The game's net driver is `NetDriverEOS` (`Config/DefaultEngine.ini`). An online host
   listens on EOS P2P sockets; the joining game travels to `[EOS:<host's user id>]`. EOS connects the two directly when
   it can and through Epic's relay servers when it cannot (strict NAT, mobile hotspots). A home-network host travels with
@@ -67,5 +73,5 @@ Home-network play still passes all eight scripted checks on both machines.
 - The host's computer runs the whole battle and sends it to the other player, as on a home network; over the relay,
   a very large battle may show more lag than at home. Untested with players far apart.
 - No invites, no list of open matches, no friends: the code is passed on by message or voice.
-- The code works until the match ends (or the host leaves): after the other player is in, only for their rejoin. A
-  new match gets a new code.
+- The code works until the match ends (or the host leaves): after the other player is in, only for their rejoin (by
+  the same EOS user, i.e. the same computer). A new match gets a new code.

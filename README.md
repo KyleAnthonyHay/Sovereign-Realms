@@ -476,15 +476,15 @@ game's hammer and saw sounds play.
 Stage one (2026-11-26): **two players head to head on a home network**. Title screen > **MULTIPLAYER**: one player
 picks a map and presses **HOST** (the map opens as a listen server and waits, showing this machine's address), the
 other types that address and presses **JOIN** (port 7777). The host is the green kingdom, the joining player the red
-one, each with its own King David, HUD, selection and fog of war; there is no enemy commander, no pause and no saving
-in a multiplayer match. Each player commands as in single player: any of its units can be played (Enter, a double
-click, Jonathan), its platoons, leaders, recruits and the king's guard work, its orders show on its own screen, each
+one, each with its own King David, HUD, selection and fog of war; there is no enemy commander and no saving in a
+multiplayer match, and only the host can pause it (for both players). Each player commands as in single player: any
+of its units can be played (Enter, a double click, Jonathan), its platoons, leaders, recruits and the king's guard work, its orders show on its own screen, each
 side has the troop ships the map gives it, and both hear the same song at the same moment (2026-11-29). Both games
 must be the same build: another version is refused at the door with a message. A single-player game runs none of
 this.
 
-It is the conventional Unreal set-up: the host's game runs every rule, units replicate with the engine's replicated
-movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array
+It is the conventional Unreal set-up: **the host's computer runs the match** (every rule, the whole battle), units
+replicate with the engine's replicated movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array
 on the game state, and every order function sends itself to the host from the joining game. What is replicated and
 how, and the rules chosen: `Docs/Multiplayer/DESIGN.md`. How to test it on the PC and the Mac, the known limits and
 the next steps: `Docs/Multiplayer/TESTING.md`.
@@ -496,21 +496,35 @@ The product's keys come from `Source/SovereignRealms/VLOnlineKeys.h`, which is n
 off and the rest builds as before). How it works and how to test it: `Docs/Multiplayer/ONLINE.md`
 (`VLOnline.*`; console `vl.HostOnline <map>`, `vl.JoinCode <code>`).
 
-**Rejoining** (2026-11-30): the code stays open for the whole match (it closes when the match ends or the host
-leaves; a third player is still refused). If the joining player's connection drops in a match under way, the match
-goes on: the host sees *The other player has disconnected* with the code to rejoin, their side stands as it is (their
-troops keep to their orders and defend themselves; no AI takes over), and they have `vl.Net.RejoinMinutes` (5) to
-come back with the same code (or the host's address on a home network) before the match ends as abandoned, as it did
-at once before. Their title screen opens on Multiplayer with the code in the field and a **REJOIN** button. Coming
-back, they play the unit they played (else their King David, risen or not), their platoons, platoon stances and
-recruits' platoon return, and the rest of the match arrives as on a first join (units, buildings, kingdoms, the clock),
-plus the rocks cleared meanwhile. Not restored: the selection, the camera, the fog's explored ground, alerts. Quitting
-to the main menu on purpose still ends the match at once.
+Epic Online Services only connects the two games (and relays their traffic when needed); it does not run the battle.
+
+**Leaving, rejoining, pausing** (owner's decisions of 2026-11-30):
+- **The host leaving ends the match for both.** Leave the match / Quit game first asks *"Are you sure? Leaving will end
+  the match for both players."* (LEAVE / CANCEL; Cancel goes back to the game); the other player is told *The host
+  ended the match*.
+- **The joining player leaving does not end it**, whether they choose Leave the match / Quit game or their connection
+  drops. The host is told (*The other player has left the match* / *has disconnected*, with the code to rejoin), their
+  side stands as it is (their troops keep to their orders and defend themselves; no AI takes over; the unit they
+  played is kept), and **they can come back until the match ends** (no deadline) with the same code (or the host's
+  address on a home network). Their title screen opens on Multiplayer with the code in the field and a **REJOIN**
+  button, also after the game is restarted. Coming back, they play the unit they played (else their King David, risen
+  or not), their platoons, platoon stances and recruits' platoon return, and the rest of the match arrives as on a
+  first join (units, buildings, kingdoms, the clock), plus the rocks cleared meanwhile. Not restored: the selection,
+  the camera, the fog's explored ground, alerts.
+- **Only the original player can take the side back**: the seat is bound to them (online: their EOS user, which EOS
+  vouches for; home network: a secret token their game makes once and keeps in `GameUserSettings.ini`, sent when it
+  joins). Anyone else with the code is refused: *That side belongs to the player who left the match: only they can
+  rejoin it*.
+- **The host can pause the whole match** (Esc > PAUSE THE MATCH; putting the menu away or RESUME THE MATCH goes on),
+  also while the other player is away. The joining player's screen shows the menu titled *Host paused the game*
+  (Settings, Leave, Quit ...); a player rejoining a paused match comes in paused.
 
 `Tools\windows\mp_test.ps1` (PC) and `Tools/mac/mp_test.py` (Mac) play a scripted match with two games on one machine and compare what each holds (join,
 state, move, fight, build, hero, end, leave). Console: `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net`,
-`vl.NetDump <name>`; command line: `-VLHost=<map>`, `-VLJoin=<address>`, `-VLInbox=<file>` (a game's own command
-inbox, so two games can run from one folder).
+`vl.NetDump <name>`, `vl.NetPause [1|0]` (the host); command line: `-VLHost=<map>`, `-VLJoin=<address>`,
+`-VLInbox=<file>` (a game's own command inbox, so two games can run from one folder), `-VLPlayerId=<text>` (tests: two
+games on one machine as different players). `Tools\windows\mp_test_rejoin.ps1`: leaving, rejoining, the seat's owner,
+the host's pause and the host leaving, by script.
 
 ## Building (`UVLConstruction`, `VLConstruction.*`; HUD `VLHUDBuild.cpp`)
 

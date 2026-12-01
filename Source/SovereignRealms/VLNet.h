@@ -39,12 +39,19 @@ struct FVLBuildingState;
 namespace VLNet
 {
 	/** Bumped whenever what the two games send each other changes: a game of another number is refused at the door. */
-	constexpr int32 Protocol = 4;       // 2: the joining player plays any unit; troop ships; the music shared
+	constexpr int32 Protocol = 5;       // 2: the joining player plays any unit; troop ships; the music shared
 	                                    // 3: the joining player's platoons told to the host (recruits join them); its orders shown
 	                                    // 4: a dropped player rejoins the match under way (ClientRejoined, ServerLeaving)
+	                                    // 5: the seat is the original player's alone (?VLId=); leaving keeps it; the host pauses
 	constexpr int32 DefaultPort = 7777;
 	/** "<project version>-mp<Protocol>": what a joining game shows the host (?VLVer=), and the host compares. */
 	FString Version();
+	/** This install's own secret (made once, kept in GameUserSettings.ini; -VLPlayerId= overrides it): a joining game
+	 *  sends it (?VLId=) so that on a home network the host gives the seat of a match under way back to the same game
+	 *  only (AVLGameMode::JoinerIdentity). Online the host uses the EOS user the connection comes from instead. */
+	FString PlayerToken();
+	/** The joining player's game, its match paused by the host (the pause screen: "Host paused the game"). */
+	bool IsPausedByHost(const UObject* WorldContext);
 	/** The joining player's game (NM_Client). */
 	bool IsClient(const UObject* WorldContext);
 	/** The hosting player's game (NM_ListenServer). */
@@ -590,8 +597,16 @@ public:
 	/** Connects to a host: "192.168.1.20", "192.168.1.20:7777", or an EOS address "[EOS:<id>]" (UVLOnline::Join).
 	 *  Shown: what "Connecting to ..." names (the code), when not the address. False: no address. */
 	bool Join(const UObject* WorldContext, const FString& Address, const FString& Shown = FString());
-	/** Leaves the match (the host: ends it for both) and goes back to the title screen. */
+	/** Leaves the match and goes back to the title screen. The host: it ends the match for both (the other player is
+	 *  told). The joining player (Why empty: on purpose): the match goes on, the host keeps their side, and the title
+	 *  screen offers REJOIN (GetRejoin). Why: the reason shown on the title screen (ClientMatchClosed: no rejoin). */
 	void Leave(const UObject* WorldContext, const FString& Why = FString());
+	/** The game is about to quit (Quit game) in a multiplayer match: the host tells the other player the match is
+	 *  over; the joining player tells the host it leaves and keeps REJOIN for the next start. */
+	void QuittingGame(const UObject* WorldContext);
+	/** The host pauses or resumes the whole match (both games; also while the other player is away). False: not the
+	 *  host of a match under way. The joining game cannot pause (AVLGameMode::AllowPausing). */
+	bool SetMatchPaused(const UObject* WorldContext, bool bPause);
 
 	/** What the title screen shows after a match that could not be joined or was cut off ("The host runs another
 	 *  version", "The connection was lost"); empty when there is nothing to say. Cleared by Host / Join. */
@@ -600,15 +615,24 @@ public:
 	/** Trying to reach a host now. */
 	bool IsJoining() const { return bJoining; }
 	const FString& GetLastAddress() const { return LastAddress; }
-	/** The joining player whose connection to a match under way dropped: what takes them back into it (the match's
-	 *  code, or the host's address on a home network), for the title screen's Rejoin; empty when there is none. The
-	 *  host keeps their place for a while (AVLGameMode::IsRejoinPending). Cleared once in a match again, or by Host. */
+	/** The joining player who left a match under way (on purpose, or their connection dropped): what takes them back
+	 *  into it (the match's code, or the host's address on a home network), for the title screen's REJOIN; empty when
+	 *  there is none. The host keeps their side until the match ends (AVLGameMode::IsRejoinPending). Kept across a
+	 *  restart of the game (GameUserSettings.ini); cleared once in a match again, by Host, or when the host refuses or
+	 *  the match is gone. */
 	const FString& GetRejoin() const { return Rejoin; }
+	void ForgetRejoin() { SetRejoin(FString()); }
 
 private:
 	void OnNetworkFailure(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error);
 	void OnTravelFailure(UWorld* World, ETravelFailure::Type Type, const FString& Error);
 	void OnPostLoadMap(UWorld* World);
+	/** Sets (or clears) GetRejoin and keeps it in GameUserSettings.ini; set, the Join field shows it too. */
+	void SetRejoin(const FString& InRejoin);
+	/** What takes this game back into the match it is in now (the code online, else the host's address). */
+	FString RejoinTarget(const UWorld* World) const;
+	/** The host: tells the other player the match is over for them (Why), and sends it at once. */
+	void TellGuestClosed(UWorld* World, const FString& Why);
 	FString Note;
 	FString LastAddress;
 	FString Rejoin;
