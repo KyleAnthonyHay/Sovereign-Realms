@@ -94,7 +94,8 @@ namespace VLRules
 	 *  the shore; one out on the water is beyond any blade (FindFoeIn, AVLKing's blow, UVLSwordsmanCombat). */
 	constexpr float MeleeShipReach = 320.f;
 	constexpr float MeleeShipRise = 450.f;
-	/** The king heals when nothing has hurt him for this long (s), this much of his most health a second (both kings). */
+	/** The king heals when nothing has hurt him for this long (s), this much of his most health a second (both kings;
+	 *  Jonathan too, the owner 2026-12-01). */
 	constexpr float KingRestDelay = 8.f;
 	constexpr float KingRestRate = 0.04f;
 
@@ -714,7 +715,7 @@ private:
 	void ScanBuildings();
 	void ApplyLevel(FVLBuildingState& B, bool bFull);
 	void TickEconomy(float Dt);
-	/** A king left alone (no blow for VLRules::KingRestDelay s) gets his health back at VLRules::KingRestRate a second. */
+	/** A king (and Jonathan) left alone (no blow for VLRules::KingRestDelay s) gets his health back at VLRules::KingRestRate a second. */
 	void TickKingRest(float Dt);
 	void TickTraining(float Dt);
 	void TickUpgrades(float Dt);

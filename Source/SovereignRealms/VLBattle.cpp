@@ -1723,7 +1723,7 @@ void UVLBattle::TickKingRest(float Dt)
 	const double Now = World->GetTimeSeconds();
 	for (AVLKing* U : AllUnits())
 	{
-		if (IsValid(U) && U->KindId() == EVLUnitKind::King && U->IsAlive() && U->GetHealthFrac() < 1.f && Now - U->LastHurtTime >= VLRules::KingRestDelay)
+		if (IsValid(U) && (U->KindId() == EVLUnitKind::King || U->IsJonathan()) && U->IsAlive() && U->GetHealthFrac() < 1.f && Now - U->LastHurtTime >= VLRules::KingRestDelay)
 		{
 			U->Heal(U->MaxHealth * VLRules::KingRestRate * Dt);
 		}

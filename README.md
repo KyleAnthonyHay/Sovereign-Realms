@@ -2531,6 +2531,7 @@ his back.
 | Walk / run | **520 / 1000 cm/s** | 420 / 760 | 420 / 760 |
 | Jump (`JumpZVelocity`) | **616: 1.21 m** (1048 / 3.5 m on 2026-11-30, 700 before) | **592: 1.12 m** (935 / 2.8 m on 2026-11-30, 540 before) | **616: 1.21 m** (1048 on 2026-11-30, 540 before). Swordsman, Spy, Builder and any other troop: 592, 1.12 m; the catapult: none (the owner 2026-12-01: the regular 0.93 m plus 20%, the heroes plus 30%; height = v² / 2g, g = 980 x GravityScale 1.6) |
 | Health | 450 | 125 | 600 |
+| Heals at rest | **as King David (the owner 2026-12-01)**: 8 s without a blow, then 4% of his most health a second (`VLRules::KingRestDelay`, `KingRestRate`; `UVLBattle::TickKingRest`) | none | 8 s, then 4% a second |
 
   The aim, the arc and the lead on a moving target are solved from the bow's own `ArrowSpeed`, so they hold at his
   speed. `vl.Jonathan` logs his state and the numbers on him; `vl.Jonathan castle` raises your castle to level 3 now,
