@@ -68,6 +68,29 @@ namespace
 		return !World->LineTraceTestByChannel(FVector(P.X, P.Y, SeaZ + 2200.f), FVector(P.X, P.Y, SeaZ - Deck::Draught - 40.f), ECC_Visibility, Params);
 	}
 
+	TAutoConsoleVariable<int32> CVarShipLog(TEXT("vl.Ship.Log"), 0,
+		TEXT("1: a line for each order a ship carries out (time, way sailed, stuck, aground, overlap with other ships); 2: and where it is twice a second (Tools/ship_move_probe.py)"));
+
+	/** Do two hulls overlap (their outlines on the water)? OutGap: about how far apart their sides are (0 overlapping). */
+	bool HullsOverlap(const AVLTroopShip* A, const AVLTroopShip* B, float& OutGap)
+	{
+		OutGap = 1e9f;
+		bool bIn = false;
+		for (const AVLTroopShip* S : { A, B })
+		{
+			const AVLTroopShip* O = S == A ? B : A;
+			const FTransform& Xf = S->GetActorTransform();
+			for (const FVector2D& L : { FVector2D(Deck::StemX, 0.f), FVector2D(Deck::StemX * 0.6f, Deck::HalfBeam), FVector2D(Deck::StemX * 0.6f, -Deck::HalfBeam), FVector2D(0.f, Deck::HalfBeam),
+					FVector2D(0.f, -Deck::HalfBeam), FVector2D(Deck::SternX, Deck::HalfBeam), FVector2D(Deck::SternX, -Deck::HalfBeam), FVector2D(Deck::SternX * 0.5f, Deck::HalfBeam), FVector2D(Deck::SternX * 0.5f, -Deck::HalfBeam) })
+			{
+				const float D = O->HullDistance(Xf.TransformPosition(FVector(L.X, L.Y, 0.f)));
+				OutGap = FMath::Min(OutGap, D);
+				bIn = bIn || D <= 0.f;
+			}
+		}
+		return bIn;
+	}
+
 	FCollisionQueryParams ChartParams(const UWorld* World)
 	{
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(VLFleet), true);
@@ -827,6 +850,7 @@ bool AVLTroopShip::SailTo(const FVector& Point, bool bQueue)
 	ClearCourse();
 	bDocking = false;
 	Escapes = 0;
+	TripBegin(TEXT("sail"), FVector2D(Point));
 	if (!StartLeg(Point, true))
 	{
 		if (Human(this, Team))
@@ -870,6 +894,7 @@ bool AVLTroopShip::OrderPatrol(const FVector& Point, bool bExtend)
 	{
 		Home = Here;
 	}
+	TripBegin(TEXT("patrol"), There);
 	bPatrol = true;
 	PatrolPts = { FVector(Home.X, Home.Y, SeaZ), FVector(There.X, There.Y, SeaZ) };
 	PatrolNext = 1;
@@ -927,6 +952,89 @@ void AVLTroopShip::FinishSailing()
 	UpdateLanding();
 	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s lies at %s, yaw %.0f: %s"), *GetName(), *GetActorLocation().ToCompactString(), GetActorRotation().Yaw,
 		bLanded ? *FString::Printf(TEXT("landed, gangplank to %s"), *LandPoint.ToCompactString()) : TEXT("off the shore"));
+}
+
+void AVLTroopShip::TripBegin(const TCHAR* What, const FVector2D& Goal)
+{
+	if (Trip.bOn)
+	{
+		TripEnd(TEXT("replaced"));
+	}
+	if (CVarShipLog.GetValueOnGameThread() <= 0 || !HasAuthority())
+	{
+		return;
+	}
+	Trip = FTrip();
+	Trip.bOn = true;
+	Trip.What = What;
+	Trip.T0 = GetWorld()->GetTimeSeconds();
+	Trip.From = Trip.Last = FVector2D(GetActorLocation());
+	Trip.LastYaw = GetActorRotation().Yaw;
+	Trip.Goal = Goal;
+}
+
+void AVLTroopShip::TripEnd(const TCHAR* How)
+{
+	if (!Trip.bOn)
+	{
+		return;
+	}
+	Trip.bOn = false;
+	const FVector2D Pos(GetActorLocation());
+	UE_LOG(LogSovereignRealms, Log, TEXT("shiplog: end %s what=%s how=%s t=%.1f straight=%.0f travel=%.0f stuck=%.1f pivot=%.1f aground_t=%.1f aground_max=%d overlap_t=%.1f min_gap=%.0f turned=%.0f holds=%d goal_err=%.0f landed=%d at=%.0f,%.0f"),
+		*GetName(), *Trip.What, How, GetWorld()->GetTimeSeconds() - Trip.T0, FVector2D::Distance(Trip.From, Trip.Goal), Trip.Travel, Trip.Stuck, Trip.Pivot, Trip.AgroundT, Trip.AgroundMax, Trip.Overlap,
+		Trip.MinGap, Trip.Turned, Trip.Holds, FVector2D::Distance(Pos, Trip.Goal), bLanded ? 1 : 0, Pos.X, Pos.Y);
+}
+
+void AVLTroopShip::TickTrip(float Dt)
+{
+	if (!Trip.bOn || Dt <= 0.f)
+	{
+		return;
+	}
+	const FVector2D Pos(GetActorLocation());
+	const float Yaw = GetActorRotation().Yaw;
+	const float Moved = FVector2D::Distance(Pos, Trip.Last);
+	const float Turned = FMath::Abs(FMath::FindDeltaAngleDegrees(Trip.LastYaw, Yaw));
+	Trip.Travel += Moved;
+	Trip.Turned += Turned;
+	if (!bDocking && Moved < 30.f * Dt)
+	{
+		(Turned > 2.f * Dt ? Trip.Pivot : Trip.Stuck) += Dt;
+	}
+	Trip.Last = Pos;
+	Trip.LastYaw = Yaw;
+	Trip.Sample += Dt;
+	Trip.Print += Dt;
+	if (Trip.Sample >= 0.1f)
+	{
+		const float Every = Trip.Sample;
+		Trip.Sample = 0.f;
+		const UVLFleet* Fleet = UVLFleet::Get(this);
+		const int32 Aground = Fleet && !bDocking ? Fleet->HullAground(Pos, Yaw) : 0;
+		Trip.AgroundMax = FMath::Max(Trip.AgroundMax, Aground);
+		Trip.AgroundT += Aground > 0 ? Every : 0.f;
+		bool bOverlap = false;
+		for (const TWeakObjectPtr<AVLTroopShip>& Other : Fleet ? Fleet->GetShips() : TArray<TWeakObjectPtr<AVLTroopShip>>())
+		{
+			float Gap = 0.f;
+			if (Other.IsValid() && Other.Get() != this && Other->IsAfloat())
+			{
+				bOverlap = HullsOverlap(this, Other.Get(), Gap) || bOverlap;
+				Trip.MinGap = FMath::Min(Trip.MinGap, Gap);
+			}
+		}
+		Trip.Overlap += bOverlap ? Every : 0.f;
+		if (CVarShipLog.GetValueOnGameThread() >= 2 && Trip.Print >= 0.5f)
+		{
+			Trip.Print = 0.f;
+			UE_LOG(LogSovereignRealms, Log, TEXT("shiplog: s %s t=%.1f at=%.0f,%.0f yaw=%.0f v=%.0f aground=%d overlap=%d"), *GetName(), GetWorld()->GetTimeSeconds() - Trip.T0, Pos.X, Pos.Y, Yaw, Speed, Aground, bOverlap ? 1 : 0);
+		}
+	}
+	if (!IsSailing() && !bDocking)
+	{
+		TripEnd(TEXT("done"));
+	}
 }
 
 void AVLTroopShip::TickSailing(float Dt)
@@ -1075,6 +1183,7 @@ void AVLTroopShip::TickSailing(float Dt)
 	// gives up
 	Blocked = 0.f;
 	BestLeft = TNumericLimits<float>::Max();
+	++Trip.Holds;
 	if (Path.Num() == 1 && Left < 2500.f)
 	{
 		Arrive();
@@ -1132,6 +1241,7 @@ bool AVLTroopShip::Dock()
 	{
 		return false;
 	}
+	TripBegin(TEXT("dock"), Berth.At);
 	StartDock(Berth);
 	return true;
 }
@@ -1148,6 +1258,7 @@ bool AVLTroopShip::DockNear(const FVector& Prefer, float Radius)
 	{
 		return false;
 	}
+	TripBegin(TEXT("dock"), Berth.At);
 	StartDock(Berth);
 	return true;
 }
@@ -1322,6 +1433,7 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	{
 		TickTroops(Dt);
 		TickWalks(Dt);
+		TickTrip(Dt);
 		if (GetNetMode() == NM_ListenServer)
 		{
 			NetPush(Dt);

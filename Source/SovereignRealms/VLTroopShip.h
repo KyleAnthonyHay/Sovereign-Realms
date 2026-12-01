@@ -361,6 +361,22 @@ private:
 	bool bForceTurn = false;            // ... held long: it swings round where it lies whatever its ends brush
 	void ClearCourse();
 	void TickSailing(float Dt);
+
+	// the record of an order's way (vl.Ship.Log 1: a line when it ends; 2: and where it is twice a second.
+	// Tools/ship_move_probe.py reads them)
+	struct FTrip
+	{
+		bool bOn = false;
+		FString What;
+		double T0 = 0.0;
+		FVector2D From = FVector2D::ZeroVector, Goal = FVector2D::ZeroVector, Last = FVector2D::ZeroVector;
+		float LastYaw = 0.f, Travel = 0.f, Stuck = 0.f, Pivot = 0.f, AgroundT = 0.f, Overlap = 0.f, MinGap = 1e9f, Turned = 0.f, Sample = 0.f, Print = 0.f;
+		int32 AgroundMax = 0, Holds = 0;
+	};
+	FTrip Trip;
+	void TripBegin(const TCHAR* What, const FVector2D& Goal);
+	void TripEnd(const TCHAR* How);
+	void TickTrip(float Dt);
 	void Arrive();
 	void FinishSailing();
 
