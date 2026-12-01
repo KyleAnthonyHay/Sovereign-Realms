@@ -1374,10 +1374,10 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   fewest of its side already on him, the nearest among equals, each one already on a foe counting as 7 m more distance
   (`VLRules::AssignSlack`): ten on ten take one each, ten on three split 4 / 3 / 3, nobody runs far to even the count,
   and a foe attacking it or a friend near it counts one fewer; every kind alike, and an attack order (focus fire) is
-  never second-guessed. A swordsman fighting a troop (within 4.5 m, `VLRules::EngagedReach`) keeps him whoever else
-  strikes him, and helps nobody until that foe falls; an archer turns on whoever attacks her, within her bow's reach,
+  never second-guessed. A swordsman on a troop keeps him while he is a valid foe, whoever else strikes him, and
+  helps nobody until that foe falls; an archer turns on whoever attacks her, within her bow's reach,
   from where she stands. **The response radius** (`VLRules::ResponseRadius`, 14 m; it was a 12 m call for help that
-  sent friends at a striker at any distance): friends within it of an ally being attacked come to its help, idle, on a
+  sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers,, idle, on a
   plain move of loose units (they walk on after) or on an attack order on a building (they go back to the building
   after), platoon or not, against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
   keeping their guard limits; troops within it of a building that is struck come to its defence. A troop **walking
@@ -1385,11 +1385,12 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   keep their course: no fighting back, no chase, no help; their archers shoot on the move. An idle troop with no foe in
   its reach goes for the foe of a friend fighting within its reach (up to 10 m beyond it). Sight (the Spy's notice; the fog of war's kind scale, see *Fog of war*) stays 16.9 /
   19.5 m. Stance per platoon or unit (G): Aggressive (40 / 42 m; lets a chase go at 1.5 times that unless struck, and
-  goes no further than 50 m from where it took the fight up, `VLRules::AggressiveLeash`: then, and after letting a chase
-  go, it walks back there; a fight taken up within 6 s of another keeps the first one's post, so one foe after another
-  does not lead it into the enemy's base), Defensive (only what it can strike within its leash of 20 m from its post: a
-  swordsman goes for foes within 22.4 m, an archer within her 42 m; past the leash, and once no foe is left in its
-  reach, it walks back to its post), Hold ground (only what is in reach; it does not help friends). Units on an
+  goes no further than 50 m from its post, `VLRules::AggressiveLeash`: then, and after letting a chase go, it walks
+  back there), Guard / Defensive (only foes within its view distance of its post, 34.6 m a swordsman, 39.8 m an archer:
+  `UVLBattle::GuardRadius`; past that, and once no foe is left in its reach, it walks back to its post), Hold ground (only
+  what is already in its weapon's reach; it never walks after a foe or to a friend). The **post** is the unit's anchor:
+  set where the player last put it (a move order, Stop, Hold, the stance set there), never moved by a fight or a help
+  (the owner, 2026-11-30); one place decides where a unit may go of its own accord, `UVLBattle::IsInPermittedArea`. Units on an
   attack-move, following, guarding or on a chain of orders are brought back by that order instead of a post. A plain move ignores foes (a march too, until it arrives); a left or right
   click on a foe's unit or building attacks it. Swordsmen run a moving foe down (a fresh route every 0.6 s, given up
   after a dozen that get no closer) and go for a building's walls; archers lead a moving foe and walk into range

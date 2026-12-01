@@ -1242,6 +1242,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 					&& DistanceTo(By, F->GetFeet()) <= FMath::Max(F->KindRules().Acquire, VLRules::ResponseRadius))
 				{
 					Engage(F, By);
+					Helping.Add(F);
 				}
 			}
 			Command->OnStruck(U, By);
@@ -1358,6 +1359,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 					&& DistanceTo(Striker, F->GetFeet()) <= FMath::Max(F->KindRules().Acquire, VLRules::ResponseRadius))
 				{
 					Engage(F, Striker);
+					Helping.Add(F);         // (it came for its building's or its ward's sake: it calls nobody)
 				}
 			}
 		}
@@ -1378,6 +1380,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 				&& DistanceTo(Target, F->GetFeet()) < VLRules::ResponseRadius && DistanceTo(Striker, F->GetFeet()) <= F->KindRules().Acquire)
 			{
 				Engage(F, Striker);
+				Helping.Add(F);
 			}
 		}
 	}
@@ -2720,12 +2723,8 @@ void UVLBattle::Engage(AVLKing* Unit, AActor* Target)
 	{
 		return;
 	}
-	const bool bWasAttackMove = Unit->bAttackMove;
-	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	if ((!Unit->HasOrder() || bWasAttackMove) && Now - Unit->LastAutoFightTime > 6.0)
-	{
-		Unit->Post = Unit->GetFeet();       // (straight from another fight of its own: it keeps the post it had)
-	}
+	// (its post, the anchor, is NOT moved by a fight of its own: the owner, 2026-11-30. It was set here, where a fight
+	// was taken up, unless another had been taken up within 6 s.)
 	TGuardValue<bool> Inner(Command->bInnerOrder, true);    // its own fight: a patrol, a guard or a hold goes on
 	if (Command->OrderAttack({ Unit }, Target, false, false) > 0)
 	{
@@ -2808,6 +2807,8 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 		{
 			continue;               // (out of range, up on a lookout, or a Spy not noticed from here)
 		}
+		// (MERGE HOOK, wt/melee: a foe this blade gave up approaching a moment ago, UVLSwordsmanCombat::CannotReach, is to
+		// be passed over by its own picks here; player orders always try. Wire: if (bMelee && <its sword>->CannotReach(F)) continue;)
 		const bool bHelp = AttacksNear(F, U);
 		if (bHelpOnly && (!bHelp || F->IsGarrisoned()))
 		{
@@ -2890,6 +2891,68 @@ bool UVLBattle::IsReturningToPost(const AVLKing* U)
 	return true;
 }
 
+float UVLBattle::GuardRadius(const AVLKing* U)
+{
+	// its view on flat ground, as the fog of war has it (RetaliationView: 34.6 m a swordsman; archers and Jonathan
+	// x1.15, the Spy x2, by FTroop::Sight)
+	return U ? RetaliationView * U->KindRules().Sight / FMath::Max(VLRules::Troop(EVLUnitKind::Swordsman).Sight, 1.f) : RetaliationView;
+}
+
+void UVLBattle::PermittedArea(const AVLKing* U, FVector& OutCentre, float& OutRadius) const
+{
+	OutCentre = U ? U->Post : FVector::ZeroVector;
+	OutRadius = -1.f;
+	const UVLCommand* Command = UVLCommand::Get(this);
+	if (!U || !Command || U->IsGarrisoned())
+	{
+		return;
+	}
+	float Leash = 0.f;
+	if (const AActor* Ward = Command->GuardWardOf(U, &Leash))
+	{
+		const AVLKing* WardUnit = Cast<AVLKing>(Ward);
+		OutCentre = WardUnit ? WardUnit->GetFeet() : Ward->GetActorLocation();
+		OutRadius = Leash;
+		return;
+	}
+	// (fighting back on an order or on its way: from where it broke off; about to, on an order: from where it stands.
+	// The anchor itself stays where the player put it)
+	bool bOrderFight = false;
+	CombatTarget(const_cast<AVLKing*>(U), &bOrderFight);
+	bOrderFight = bOrderFight && !U->bAutoAttack;
+	if (const FVector* From = BreakOff.Find(TWeakObjectPtr<AVLKing>(const_cast<AVLKing*>(U))))
+	{
+		OutCentre = *From;
+	}
+	else if (U->IsOnOrder() || U->bAttackMove || bOrderFight || Command->FollowedBy(U) || Command->HasChain(U))
+	{
+		OutCentre = U->GetFeet();
+	}
+	OutRadius = U->IsHolding() ? 150.f : (U->Stance == EVLStance::Defensive ? GuardRadius(U) : VLRules::AggressiveLeash);
+}
+
+bool UVLBattle::IsInPermittedArea(const AVLKing* U, const FVector& Point, float Extra) const
+{
+	FVector Centre;
+	float Radius = -1.f;
+	PermittedArea(U, Centre, Radius);
+	return Radius < 0.f || FVector::DistSquared2D(Point, Centre) <= FMath::Square(Radius + Extra);
+}
+
+bool UVLBattle::CanPursue(const AVLKing* U, const AActor* Target) const
+{
+	FVector Centre;
+	float Radius = -1.f;
+	PermittedArea(U, Centre, Radius);
+	if (Radius < 0.f || !Target)
+	{
+		return true;
+	}
+	// (struck from within its weapon's reach of where it may stand: in reach of its area)
+	const UVLArcherCombat* Bow = U->IsRanged() ? UVLArcherCombat::For(const_cast<AVLKing*>(U), false) : nullptr;
+	return DistanceTo(Target, Centre) <= Radius + (Bow ? Bow->Range : 240.f);
+}
+
 void UVLBattle::TickAutoCombat(float Dt)
 {
 	AutoTimer -= Dt;
@@ -2929,6 +2992,38 @@ void UVLBattle::TickAutoCombat(float Dt)
 			It.RemoveCurrent();
 		}
 	}
+	for (auto It = ReAnchor.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid() || (*It)->IsDead())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	// (a help is over once its fight is; a break-off point once the fight back is over and nothing is saved)
+	for (auto It = Helping.CreateIterator(); It; ++It)
+	{
+		bool bOn = false;
+		if (It->IsValid() && (*It)->IsAlive())
+		{
+			CombatTarget(It->Get(), &bOn);
+		}
+		if (!bOn)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = BreakOff.CreateIterator(); It; ++It)
+	{
+		bool bOn = false;
+		if (It.Key().IsValid() && It.Key()->IsAlive())
+		{
+			CombatTarget(It.Key().Get(), &bOn);
+		}
+		if (!bOn && !(It.Key().IsValid() && (Command->HasSavedWalk(It.Key().Get()) || Command->HasSavedAttack(It.Key().Get()))))
+		{
+			It.RemoveCurrent();
+		}
+	}
 	// (everyone looks in the same frame, the living of this moment)
 	FVLUnits Living;
 	for (AVLKing* U : AllUnits())
@@ -2939,7 +3034,8 @@ void UVLBattle::TickAutoCombat(float Dt)
 		}
 	}
 	// THE BOOKKEEPING of this look (VLRules::AssignSlack, ResponseRadius): who is on whom, from every living unit's
-	// combat target, and who is attacking whom (a foe's target, or the one it struck a moment ago). Each pick below
+	// combat target, and who calls for help against whom: a unit PERSONALLY attacked (struck in the last 1.5 s), not
+	// one that is only in a fight to help a friend (Helping: helpers never summon more helpers). Each pick below
 	// counts at once for those who pick after it. (A side's picks only weigh the counts on the other side's units, so
 	// the order the units are looked at in gives neither side an edge; within a side it only decides who takes which.)
 	Assign.Reset();
@@ -2947,11 +3043,11 @@ void UVLBattle::TickAutoCombat(float Dt)
 	{
 		AActor* T = CombatTarget(U);
 		Assign.Set(U, T);
-		if (const AVLKing* V = Cast<AVLKing>(T))
+		if (U->Post.IsZero())
 		{
-			Assign.Victims.FindOrAdd(U).AddUnique(V);
+			U->Post = U->GetFeet();         // (a unit never placed: its anchor is where it stands)
 		}
-		if (Now - U->LastStruckTime < 1.5)
+		if (Now - U->LastStruckTime < 1.5 && !Helping.Contains(U))
 		{
 			if (const AVLKing* S = Cast<AVLKing>(U->LastStruckBy.Get()); S && S->IsAlive() && S->Team >= 0 && S->Team != U->Team)
 			{
@@ -2982,6 +3078,16 @@ void UVLBattle::TickAutoCombat(float Dt)
 		const float FromWard = Cast<AVLKing>(Ward) ? DistanceTo(T, WardAt) : FMath::Min(DistanceTo(T, WardAt), DistanceTo(Ward, T->GetActorLocation()));
 		return FromWard <= Leash * (bStruck ? 1.8f : 0.85f);
 	};
+	struct FIdlePick
+	{
+		AVLKing* Unit;
+		float Range;
+		float BowReach;
+		bool bHold;
+		bool bDefensive;
+		float Near;
+	};
+	TArray<FIdlePick, TInlineAllocator<64>> Idle;
 	for (AVLKing* U : Living)
 	{
 		if (InPlayersHands(U) || !UVLCommand::CanAttack(U))
@@ -2999,22 +3105,23 @@ void UVLBattle::TickAutoCombat(float Dt)
 		// where it stands
 		const float Sight = U->IsGarrisoned() ? BowReach : R.Acquire;
 		const float Reach = U->IsRanged() ? BowReach : 240.f;
-		// a defensive unit goes for what it can strike without going further than its leash from its post
+		// GUARD (defensive): what it sees, within its guard area round its anchor (Accept: CanPursue, GuardRadius)
 		const bool bDefensive = U->Stance == EVLStance::Defensive && !U->IsGarrisoned();
-		const float DefRange = FMath::Min(Sight, VLRules::DefensiveLeash + Reach);
+		const float DefRange = Sight;
 		// RETALIATION's view: how far it sees, as the fog of war has it on flat ground (an eye 20 m up looking down at
 		// 30 degrees: 34.6 m for a swordsman; archers and Jonathan x1.15, the Spy x2, by FTroop::Sight)
 		const float View = RetaliationView * R.Sight / FMath::Max(VLRules::Troop(EVLUnitKind::Swordsman).Sight, 1.f);
 		// how far the foe it answers may be (one that strikes it on an order, a friend's attacker it comes to help
 		// against): an archer, her bow's reach (she shoots from where she stands, she never steps back); a blade, its
-		// view and no more than it notices (a defensive one: its leash); holding its ground: its reach
-		const float AnswerRange = U->IsHolding() ? Reach * 1.1f : (U->IsRanged() ? BowReach : FMath::Min(View, bDefensive ? DefRange : Sight));
-		auto Accept = [&WardAccepts, U](const AActor* T) { return WardAccepts(U, T); };
+		// view and no more than it notices; holding its ground: its reach. (And always its stance's area: Accept)
+		const float AnswerRange = U->IsHolding() ? Reach * 1.1f : (U->IsRanged() ? BowReach : FMath::Min(View, Sight));
+		auto Accept = [this, &WardAccepts, U](const AActor* T) { return WardAccepts(U, T) && CanPursue(U, T); };
 		bool bAttacking = false;
 		AActor* Current = CombatTarget(U, &bAttacking);
 		const AVLKing* CurrentUnit = Cast<AVLKing>(Current);
-		// a blade FIGHTING a troop (VLRules::EngagedReach): it keeps him, whoever else strikes it, and helps nobody
-		const bool bEngaged = !U->IsRanged() && CurrentUnit && CurrentUnit->IsAlive() && DistanceTo(Current, U->GetFeet()) <= VLRules::EngagedReach;
+		// PRIORITY 3, AN EXISTING UNIT FIGHT: a blade on a troop keeps him while he is a valid foe, whoever else strikes
+		// it and whoever needs help (the owner, 2026-11-30)
+		const bool bEngaged = !U->IsRanged() && CurrentUnit && CurrentUnit->IsAlive();
 		if (bAttacking)
 		{
 			if (!U->bAutoAttack || !Current)
@@ -3025,7 +3132,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 				// or the castle shooting) that it can answer (AnswerRange) and get at, it turns to fight that foe,
 				// then goes back to its target (UVLCommand::SaveAttack / ResumeAttack; the order stack does not move
 				// meanwhile). Not when its target is a troop that is fighting it (that is the fight it was sent to),
-				// nor a blade already fighting the troop it was sent at (VLRules::EngagedReach, the owner 2026-11-30), and
+				// nor a blade on the troop it was sent at (it keeps him: the owner 2026-11-30), and
 				// a building shooting never draws it off a troop it was sent at (troops before buildings). Holding its
 				// ground (the Hold stance): only a foe at its side. Not on a siege, nor on a lookout.
 				// A BUILDING ATTACK keeps the building as its objective (the owner, 2026-11-30): no defenders first, but a
@@ -3037,7 +3144,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 					auto TakeUp = [&](AActor* Foe) -> bool
 					{
 						Command->SaveAttack(U, Current);
-						U->Post = U->GetFeet();     // (its leash is from where it broke off)
+						BreakOff.Add(U, U->GetFeet());  // (its stance's area is round where it broke off; the anchor stays)
 						U->LastAutoFightTime = Now;
 						Go(U, Foe);
 						if (CombatTarget(U) == Foe)
@@ -3065,7 +3172,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 						if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && (bFoeTroop || !CurrentUnit))
 						{
 							const float ToStriker = DistanceTo(Foe, U->GetFeet());
-							if (ToStriker <= (U->IsRanged() ? BowReach : View) && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && WardAccepts(U, Foe) && CanGetAt(U, Foe, Reach))
+							if (ToStriker <= (U->IsRanged() ? BowReach : View) && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && Accept(Foe) && CanGetAt(U, Foe, Reach))
 							{
 								bAnswered = TakeUp(Foe);
 								if (bAnswered && BattleLog())
@@ -3079,9 +3186,13 @@ void UVLBattle::TickAutoCombat(float Dt)
 					{
 						if (AActor* Foe = PickFoe(U, AnswerRange, true, true, Accept))
 						{
-							if (TakeUp(Foe) && BattleLog())
+							if (TakeUp(Foe))
 							{
-								UE_LOG(LogSovereignRealms, Log, TEXT("%s comes to help against %s"), *U->GetDisplayName(), *Foe->GetName());
+								Helping.Add(U);
+								if (BattleLog())
+								{
+									UE_LOG(LogSovereignRealms, Log, TEXT("%s comes to help against %s"), *U->GetDisplayName(), *Foe->GetName());
+								}
 							}
 						}
 					}
@@ -3109,9 +3220,9 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// RETALIATION, the focus (the owner's calls, 2026-11-29 and 2026-11-30), in a fight of its own:
 			//  - an ARCHER (any ranged troop) turns on the foe attacking her, within her bow's reach and her guard
 			//    limits, from where she stands (no step back), unless the one she shoots at is attacking her too;
-			//  - a BLADE fighting a troop (VLRules::EngagedReach) keeps him, struck by an archer far off or another
-			//    blade at its side alike. One not yet at its foe, or on a building, turns on whoever strikes it (a unit
-			//    fighting it, a tower or the castle shooting) within its view, as before.
+			//  - a BLADE on a troop keeps him while he is a valid foe, struck by an archer far off or another blade at its
+			//    side alike (priority 3). One on a building turns on whoever strikes it (a unit fighting it, a tower or
+			//    the castle shooting) within its view and its stance's area, as before.
 			// (Holding its ground: only in its reach. Not on a siege, above. A building's shot never draws a unit off a
 			// troop.)
 			if (!U->bSiege && !bEngaged && Now - U->LastStruckTime < 0.6)
@@ -3123,7 +3234,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 				if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && ((FoeUnit && !FoeUnit->IsGarrisoned()) || !CurrentUnit))
 				{
 					const float ToStriker = DistanceTo(Foe, U->GetFeet());
-					if (ToStriker <= (U->IsRanged() ? BowReach : View) && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && WardAccepts(U, Foe))
+					if (ToStriker <= (U->IsRanged() ? BowReach : View) && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && Accept(Foe))
 					{
 						if (BattleLog())
 						{
@@ -3136,16 +3247,20 @@ void UVLBattle::TickAutoCombat(float Dt)
 			}
 			// let go by its stance: a defensive unit goes no further than its leash (20 m) from its post, then back;
 			// an aggressive one gives up a chase at 1.5 times its reach (60 m) unless it is being struck
-			const float FromPost = FVector::Dist2D(U->GetFeet(), U->Post);
+			const FVector* From = BreakOff.Find(U);
+			const float FromPost = FVector::Dist2D(U->GetFeet(), From ? *From : U->Post);
 			const float ToFoe = DistanceTo(Current, U->GetFeet());
+			// GUARD: it stops and goes back once it or its foe is out of its guard area (GuardRadius round its anchor);
+			// HOLD: once the foe is out of its weapon's reach (it never walks after one)
+			const bool bOutOfArea = bDefensive && (!IsInPermittedArea(U, U->GetFeet(), 300.f) || !CanPursue(U, Current));
+			const bool bHoldLetGo = U->IsHolding() && ToFoe > Reach * 1.25f;
 			// RETALIATION on a walk (below): it fought back on an interruptible move; once the foe is out of its sight
 			// (and has not struck it for 2 s), or it has gone its stance's leash from where it broke off, it walks on
 			if (Command->HasSavedWalk(U))
 			{
 				const bool bQuiet = Now - U->LastStruckTime > 2.0;
 				const bool bLetGo = (ToFoe > View * 1.15f && bQuiet)
-					|| (bDefensive && FromPost > VLRules::DefensiveLeash)
-					|| (U->IsHolding() && ToFoe > Reach * 1.25f && Now - U->LastStruckTime > 1.0)
+					|| bOutOfArea || bHoldLetGo
 					|| (FromPost > VLRules::AggressiveLeash && bQuiet);
 				if (bLetGo)
 				{
@@ -3168,8 +3283,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 				}
 				const bool bQuiet = Now - U->LastStruckTime > 2.0;
 				const bool bLetGo = (ToFoe > View * 1.15f && bQuiet)
-					|| (bDefensive && FromPost > VLRules::DefensiveLeash)
-					|| (U->IsHolding() && ToFoe > Reach * 1.25f && Now - U->LastStruckTime > 1.0)
+					|| bOutOfArea || bHoldLetGo
 					|| (FromPost > VLRules::AggressiveLeash && bQuiet);
 				if (bLetGo)
 				{
@@ -3183,7 +3297,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// (one on an attack-move, following, guarding or on a chain: its order brings it back, not its post)
 			const bool bFree = !U->bAttackMove && !U->IsGarrisoned() && !Command->FollowedBy(U) && !Command->GuardWardOf(U) && !Command->HasChain(U);
 			// back to its post: straight there (ReturnToPost; the owner, 2026-11-30: no attack-move, no stopping to fight)
-			if (bDefensive && FromPost > VLRules::DefensiveLeash)
+			if (bOutOfArea)
 			{
 				Command->StopAttack(U);
 				U->bAutoAttack = false;
@@ -3191,7 +3305,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 				ReturnToPost(U);
 			}
 			// holding its ground: it lets go of a foe that is no longer in reach, and steps back to where it stood
-			else if (U->IsHolding() && !U->IsGarrisoned() && ToFoe > (U->IsRanged() ? BowReach : 240.f) * 1.25f && Now - U->LastStruckTime > 1.0)
+			else if (bHoldLetGo && !U->IsGarrisoned())
 			{
 				Command->StopAttack(U);
 				U->bAutoAttack = false;
@@ -3275,7 +3389,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// a swordsman stops to fight it. Struck from beyond its sight (a far tower, an archer out of view) it walks
 			// on. Its stance holds: Aggressive (attack mode) goes after the foe until it is out of sight or
 			// VLRules::AggressiveLeash from where it broke off; Defensive (defence mode) no further than
-			// VLRules::DefensiveLeash; Hold only answers a foe at its side. And a friend within VLRules::ResponseRadius
+			// its guard area (GuardRadius, round where it broke off); Hold only answers a foe at its side. And a friend within VLRules::ResponseRadius
 			// being attacked is helped the same way (the owner, 2026-11-30: the response radius, on a march too; no
 			// platoon needed): against that friend's attacker, within AnswerRange. An attack ORDERED on a unit or a building
 			// is UNINTERRUPTIBLE (the branch above: obeyed, not second-guessed). Not on its way onto a tower or a
@@ -3305,11 +3419,11 @@ void UVLBattle::TickAutoCombat(float Dt)
 							Bow->SetMoveTarget(Foe);
 						}
 					}
-					else if ((!U->IsHolding() || ToFoe <= 300.f) && CanGetAt(U, Foe, Reach))
+					else if ((!U->IsHolding() || ToFoe <= 300.f) && (bHelp || Accept(Foe)) && CanGetAt(U, Foe, Reach))
 					{
 						Command->SaveWalk(U);
 						U->ClearQueue();            // (kept in the saved walk: its next leg must not start mid-fight)
-						U->Post = U->GetFeet();     // (its leash is from where it broke off)
+						BreakOff.Add(U, U->GetFeet());  // (its stance's area is round where it broke off; the anchor stays)
 						U->LastAutoFightTime = Now;
 						Go(U, Foe);
 						bool bOn = false;
@@ -3318,7 +3432,11 @@ void UVLBattle::TickAutoCombat(float Dt)
 						{
 							Command->ResumeWalk(U);     // (it could not take the fight up: on its way)
 						}
-						else if (BattleLog())
+						else if (bHelp)
+						{
+							Helping.Add(U);
+						}
+						if (bOn && BattleLog())
 						{
 							if (bHelp)
 							{
@@ -3338,12 +3456,37 @@ void UVLBattle::TickAutoCombat(float Dt)
 		// its reach (40 / 42 m), SPREAD over the foes there (PickFoe, VLRules::AssignSlack): the fewest already on him,
 		// the nearest among equals; one attacking it or a friend within the response radius counts one fewer (an
 		// archer shoots first at whoever shoots her, within her bow's reach)
+		// THE ANCHOR: a unit done with its commander's order (arrived, stopped, held) has its post where it stands now
+		if (!U->IsOnOrder() && ReAnchor.Remove(U) > 0)
+		{
+			U->Post = U->GetFeet();
+		}
+		// (DEFERRED: the picks of this look are made once every unit has been looked at, below, those nearest a foe first)
 		const bool bHold = U->IsHolding();
-		const float Range = bHold ? Reach : (bDefensive ? DefRange : Sight);
+		Idle.Add({ U, bHold ? Reach : (bDefensive ? DefRange : Sight), BowReach, bHold, bDefensive, 0.f });
+	}
+	// THE IDLE PICKS, nearest a foe first: the front rank of each side takes its foes before the ranks behind it, so the
+	// order the units happen to be listed in (a block spawned back to front on one side and front to back on the other)
+	// gives neither side the better pairings. (Fair to both sides whatever order the loop above ran in.)
+	for (FIdlePick& P : Idle)
+	{
+		const AActor* Nearest = FindFoe(P.Unit, P.Range, true);
+		P.Near = Nearest ? DistanceTo(Nearest, P.Unit->GetFeet()) : TNumericLimits<float>::Max();
+	}
+	Idle.StableSort([](const FIdlePick& A, const FIdlePick& B) { return A.Near < B.Near; });
+	for (const FIdlePick& P : Idle)
+	{
+		AVLKing* U = P.Unit;
+		const bool bHold = P.bHold;
+		const bool bDefensive = P.bDefensive;
+		const float Range = P.Range;
+		const float BowReach = P.BowReach;
+		auto Accept = [this, &WardAccepts, U](const AActor* T) { return WardAccepts(U, T) && CanPursue(U, T); };
 		AActor* Target = nullptr;
+		bool bForFriend = false;
 		// (a swordsman shot by an archer on a lookout: the tower she shoots from, Answer)
 		AActor* Striker = Now - U->LastStruckTime < 3.0 ? Answer(U, U->LastStruckBy.Get()) : nullptr;
-		if (Striker && U->IsRanged() && DistanceTo(Striker, U->GetFeet()) <= (bHold ? Range : BowReach) && WardAccepts(U, Striker))
+		if (Striker && U->IsRanged() && DistanceTo(Striker, U->GetFeet()) <= (bHold ? Range : BowReach) && Accept(Striker))
 		{
 			Target = Striker;
 		}
@@ -3351,7 +3494,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 		{
 			Target = PickFoe(U, Range, false, false, Accept);
 			// (no troop in reach, but a tower or the castle shooting it: that, before the nearest building)
-			if (Striker && !Cast<AVLKing>(Striker) && (!Target || !Cast<AVLKing>(Target)) && DistanceTo(Striker, U->GetFeet()) <= Range && WardAccepts(U, Striker))
+			if (Striker && !Cast<AVLKing>(Striker) && (!Target || !Cast<AVLKing>(Target)) && DistanceTo(Striker, U->GetFeet()) <= Range && Accept(Striker))
 			{
 				Target = Striker;
 			}
@@ -3381,13 +3524,14 @@ void UVLBattle::TickAutoCombat(float Dt)
 					Foe = (F->LastStruckBy.IsValid() && Now - F->LastStruckTime < 3.0 && IsHostile(F->LastStruckBy.Get(), U->Team)) ? F->LastStruckBy.Get() : nullptr;
 				}
 				const AVLKing* FoeUnit = Cast<AVLKing>(Foe);
-				if (!Foe || (FoeUnit && FoeUnit->IsGarrisoned() && !U->IsRanged()) || DistanceTo(Foe, U->GetFeet()) > Range + VLRules::AssistExtra || !WardAccepts(U, Foe))
+				if (!Foe || (FoeUnit && FoeUnit->IsGarrisoned() && !U->IsRanged()) || DistanceTo(Foe, U->GetFeet()) > Range + VLRules::AssistExtra || !Accept(Foe))
 				{
 					continue;
 				}
 				BestD = D;
 				Target = Foe;
 			}
+			bForFriend = Target != nullptr;
 			if (Target && BattleLog())
 			{
 				UE_LOG(LogSovereignRealms, Log, TEXT("%s comes to help against %s"), *U->GetDisplayName(), *Target->GetName());
@@ -3395,7 +3539,18 @@ void UVLBattle::TickAutoCombat(float Dt)
 		}
 		if (Target)
 		{
+			// (a foe it took for a friend's sake, not its own attacker: it is helping, and calls nobody)
+			const TArray<const AVLKing*, TInlineAllocator<4>>* Of = Assign.Victims.Find(Target);
+			bForFriend |= Of && !Of->Contains(U) && AttacksNear(Target, U);
+			if ((U->IsOnOrder() || U->bAttackMove) && !BreakOff.Contains(U))
+			{
+				BreakOff.Add(U, U->GetFeet());      // (on an attack-move: its stance's area is round where it took the fight up)
+			}
 			Go(U, Target);
+			if (bForFriend)
+			{
+				Helping.Add(U);
+			}
 		}
 		else if (bDefensive && !U->HasOrder() && Now - U->LastAutoFightTime < 6.0 && FVector::Dist2D(U->GetFeet(), U->Post) > 600.f && !U->bAttackMove
 			&& !Command->FollowedBy(U) && !Command->GuardWardOf(U) && !Command->HasChain(U))
@@ -3425,6 +3580,17 @@ void UVLBattle::NoteOrdered(const TArray<AVLKing*>& Units)
 	if (!Command || Command->bInnerOrder || Units.Num() == 0)
 	{
 		return;
+	}
+	// THE ANCHOR (the owner, 2026-11-30): a commander's order relocates the unit on purpose; its post is set where it
+	// stands once that order is done (TickAutoCombat). And what it was fighting for a friend is over.
+	for (AVLKing* U : Units)
+	{
+		if (U)
+		{
+			ReAnchor.Add(U);
+			Helping.Remove(U);
+			BreakOff.Remove(U);
+		}
 	}
 	TArray<AVLKing*> Members;
 	for (int32 P = 0; P < UVLCommand::MaxPlatoons; ++P)

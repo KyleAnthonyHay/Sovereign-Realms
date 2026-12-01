@@ -114,7 +114,7 @@ class Game:
         # (the log is written a moment later, and may be read half written: the listing is whole once the line of the
         # command after it is there)
         self.send(["vl.Orders", "vl.Battle"])
-        end = time.time() + 5.0
+        end = time.time() + 15.0     # (a loaded machine: the log comes late)
         text = ""
         while time.time() < end:
             time.sleep(0.05)
@@ -124,7 +124,7 @@ class Game:
                 text = text[:i]
                 break
         else:
-            raise RuntimeError("no whole vl.Orders listing in 5 s")
+            raise RuntimeError("no whole vl.Orders listing in 15 s")
         units = {}
         for m in ORDERS.finditer(text):
             name, t, x, y, what, speed, walk, run, pace, stance = m.groups()
@@ -606,7 +606,7 @@ def main(argv):
     flag = r"C:\Dev\ThermalWatchdog\OVERHEAT.flag"
     game = Game("troops", "/Game/Maps/L_RealmV2?Match=1")
     try:
-        game.wait(r"match started on", 180)
+        game.wait(r"match started on", 420)      # (an editor binary on a source copy starts slower than the packaged game)
         time.sleep(4.0)
         game.send(["vl.AIForce 1 off", "vl.BattleLog 1", "vl.CombatLog 1", "vl.Mode overview", "vl.Fog 0"])
         time.sleep(1.0)
