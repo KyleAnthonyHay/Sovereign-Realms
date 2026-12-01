@@ -1208,7 +1208,7 @@ void AVLKing::HitDummies(float Share)
 	{
 		AActor* Struck = nullptr;
 		const UVLSwordsmanCombat* Combat = UVLSwordsmanCombat::For(this, false);
-		AActor* Fighting = Combat ? Combat->GetTarget() : nullptr;
+		AActor* Fighting = Combat ? Combat->GetStrikeTarget() : nullptr;     // (a new target waits for this blow: the old one takes it)
 		float Best = 240.f;
 		// (B: the units within the blade's reach from the battle's spatial hash, in the registry's order)
 		FVLUnits Near;
@@ -4406,6 +4406,11 @@ namespace
 			}
 		}
 	}
+}
+
+bool AVLKing::IsSwingCommitted() const
+{
+	return !IsDead() && (bAttackQueued || (AttackTime >= 0.f && HitsLanded < Swings[FMath::Clamp(SwingKind, 0, 3)].Hits));
 }
 
 bool AVLKing::GetSwingCooldown(float& OutFill, bool& bOutReady) const

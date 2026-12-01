@@ -71,8 +71,24 @@ private:
  * Ordered to attack a training dummy (UVLCommand::OrderAttack: a left click on a dummy in the overview, or
  * vl.AttackDummy) the swordsmen each get a place on a ring round it, walk there by the usual routes (UVLGrid), turn
  * to it and swing at a steady rate, each on its own beat: the King's three swings in turn, in the battle stance, the
- * blows landing through AVLKing::HitDummies. One that ends up out of reach steps closer. They keep at it until given
- * another order (UVLCommand::StopAttack) or taken over by the player.
+ * blows landing through AVLKing::HitDummies. They keep at it until given another order (UVLCommand::StopAttack) or
+ * taken over by the player.
+ *
+ * MELEE APPROACH (the owner's decisions of 2026-11-30). Out of striking range (BlowReach) a fighter keeps walking to a
+ * place it can strike from, with no wait: a foe is run down (Chase) to its own slot round it (attackers of one foe each
+ * take a different bearing, RingRadius out, all within reach), a building or a dummy to a place by it. It stops once
+ * within Reach and swings from anywhere within BlowReach, so it is never parked out of reach (Reach < BlowReach is the
+ * only hysteresis). An approach that makes no headway (it stands, and comes no closer) tries the next slot round the
+ * target; after StallSlots slots without headway the target counts as out of its reach and it lets go (Stop), as the
+ * chase always did; its own fights do not take that target up again for UnreachableSeconds.
+ *
+ * TIMING belongs to the troop: one swing every SwingInterval (+- SwingJitter) whatever it swings at. A new target
+ * neither restarts nor skips that wait. Only a fight taken up fresh (no swing for FreshFightSeconds) waits a random
+ * 0.05..FirstSwingDelay first, so a group that reaches a foe together does not swing in lockstep.
+ *
+ * A SWING UNDER WAY is finished: a new target asked for while a swing's blow has yet to land (AVLKing::
+ * IsSwingCommitted) is taken up once it has landed; the blow goes to the target it was aimed at. GetTarget is the
+ * target it goes for (the new one at once), GetStrikeTarget the one its blade is on.
  *
  * The component is made the first time a swordsman is ordered to attack (For).
  */
@@ -97,17 +113,30 @@ public:
 	void Begin(AActor* InTarget);
 	/** No more swings (the one in the air finishes, the stance lapses by itself). */
 	void Stop();
-	bool IsAttacking() const { return Target.IsValid(); }
-	AActor* GetTarget() const { return Target.Get(); }
+	bool IsAttacking() const { return Target.IsValid() || Pending.IsValid(); }
+	/** What it goes for: a target taken up while a swing was under way already (it strikes once the swing is done). */
+	AActor* GetTarget() const { return Pending.IsValid() ? Pending.Get() : Target.Get(); }
+	/** What its blade is on now (the swing under way lands on this one). */
+	AActor* GetStrikeTarget() const { return Target.Get(); }
+	/** It gave up on this target a moment ago (no way to get at it): its own fights pass it over for a while. */
+	bool CannotReach(const AActor* Other) const;
 
 	/** Seconds from one swing to the next (the three swings take 0.46, 0.46 and 1 s; under about 1.4 the battle
-	 *  stance holds between them and the combo goes round). */
+	 *  stance holds between them and the combo goes round). The troop's own beat: a new target does not reset it. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
 	float SwingInterval = 1.25f;
 
-	/** Each gap is off by up to this share either way; the first swing comes after a random part of the interval. */
+	/** Each gap is off by up to this share either way. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
 	float SwingJitter = 0.12f;
+
+	/** A fight taken up fresh (no swing for FreshFightSeconds): the first swing comes after a random 0.05 to this many
+	 *  seconds, so those that reach a foe together swing each on its own beat. Never on a mere change of target. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
+	float FirstSwingDelay = 0.4f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
+	float FreshFightSeconds = 3.f;
 
 	/** Where they stand: the first ring's radius round the dummy (cm), the room each takes along a ring, and how much
 	 *  further out each further ring is. */
@@ -120,20 +149,29 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
 	float RingStep = 65.f;
 
-	/** Further from the dummy than this (cm) it steps closer before swinging, for at most CloseInSeconds (others may
-	 *  stand in the way). Still further than BlowReach then (a blow reaches 230: AVLKing::HitDummies), it waits,
-	 *  facing the dummy, and tries again every RetrySeconds. */
+	/** It swings at anything within BlowReach (cm; a blow lands within 240 of a unit, 230 of a dummy:
+	 *  AVLKing::HitDummies, so a foe that moves a little during the wind-up is still struck). Further off it walks in,
+	 *  and stops once within Reach; it walks again only once the target is beyond BlowReach. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
 	float Reach = 205.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
 	float BlowReach = 228.f;
 
+	/** An approach that has not moved it StallMove cm nor brought it StallMove cm closer for StallSeconds is blocked:
+	 *  it tries another slot round the target; after StallSlots slots that all came to nothing it gives the target up
+	 *  (and its own fights leave that target alone for UnreachableSeconds). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
-	float CloseInSeconds = 2.5f;
+	float StallSeconds = 1.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
-	float RetrySeconds = 3.f;
+	float StallMove = 40.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
+	int32 StallSlots = 4;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
+	float UnreachableSeconds = 5.f;
 
 	/** Its walk ended further from the dummy than this (it could not get there): it drops the attack. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
@@ -153,17 +191,46 @@ public:
 
 private:
 	TWeakObjectPtr<AActor> Target;
-	bool bEngaged = false;      // at its place: turning, closing in, swinging
-	float NextSwing = 0.f;
-	float Closing = 0.f;        // seconds spent stepping closer
-	float Waiting = 0.f;        // seconds stood out of reach since
+	bool bEngaged = false;      // at its place: turning, swinging
 	int32 Swings = 0;
-	// a foe that moves (a unit): it is run down by a fresh route every RepathSeconds while out of reach
+	// the troop's own beat (world seconds): when it may swing next, and when it last swung
+	double ReadyAt = 0.0;
+	double LastSwingAt = -1000.0;
+	double LastFightAt = -1000.0;   // (the last tick it had a target)
+	bool bFresh = false;            // this fight was taken up fresh: its first swing waits a moment (FirstSwingDelay)
+	// a target asked for while a swing's blow was yet to land: taken up once it has (TakePending)
+	TWeakObjectPtr<AActor> Pending;
+	TArray<FVector> PendingPath;    // (a building's or a dummy's: the walk to its place; empty for a foe: a chase)
+	bool bPendingRun = false;
+	bool bPendingStay = false;
+	// HOLD POSITION (EVLStance::Hold, or a hold order) in a fight of its own: it never walks to its target, it strikes
+	// only what is within BlowReach (UVLBattle lets go of a foe that is no longer in reach). A player's order walks.
+	bool bStayPut = false;
+	// walking in (a chase of a foe, or to a place by a building or a dummy) while out of striking range: a fresh route
+	// every RepathSeconds while the foe moves; blocked (StallSeconds) it tries the next slot
 	bool bChasing = false;
+	bool bApproached = false;   // it has walked in on its own since Begin (a building's or a dummy's: past its first walk)
+	FVector ChasedAt = FVector::ZeroVector;     // where the foe stood when the route was planned
 	float RepathIn = 0.f;
-	int32 Chases = 0;
-	float BestDist = 1e9f;
-	void Chase(AVLKing* Unit, const AVLKing* Foe);
+	int32 Slot = 0;             // the slot round the target it is trying (0: its own; each blocked try, the next)
+	float StallClock = 0.f;
+	FVector2D StallAt = FVector2D::ZeroVector;
+	float StallDist = 1e9f;
+	// the target it last gave up on, and when
+	TWeakObjectPtr<AActor> GaveUpOn;
+	double GaveUpAt = -1000.0;
+	/** Walk to a place it can strike Goal from (a foe: its slot round it; a building or a dummy: by it). */
+	void Chase(AVLKing* Unit, const AActor* Goal);
+	/** The place: its slot round a foe or a dummy (the attackers spread by their bearings), or a building's wall. */
+	FVector ApproachPoint(const AVLKing* Unit, const AActor* Goal) const;
+	/** Out of striking range: is the approach getting anywhere? False: it has given the target up (Stop was called). */
+	bool CheckHeadway(AVLKing* Unit, float Dist, float DeltaTime);
+	/** Take up the target asked for during the swing (the walk or chase it was to start). */
+	void TakePending(AVLKing* Unit);
+	/** A new target while a swing's blow is yet to land: kept for TakePending (true), or nothing to wait for (false). */
+	bool Defer(const AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun, bool bStay);
+	/** Start on InTarget at once: the walk (Path, a building's or a dummy's place) or the chase (a foe). */
+	void Start(AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun, bool bStay);
 	/** How far it is from the target, as the reach is measured: centre to centre for a unit or a dummy, the walls for a
 	 *  building (plus 100, so the same reach numbers serve). */
 	float DistanceTo(const AVLKing* Unit, const AActor* To) const;

@@ -326,6 +326,9 @@ public:
 	bool IsArmed() const { return bArmed; }
 	/** In the middle of a swing. */
 	bool IsSwinging() const { return AttackTime >= 0.f; }
+	/** A swing asked for or under way whose blow(s) have not all landed yet (its follow-through does not count): the
+	 *  attack UVLSwordsmanCombat finishes before it takes up a new target. */
+	bool IsSwingCommitted() const;
 	/** For the bar under the crosshair (AVLHUD::DrawHeroBits), the sword's answer to UVLArcherCombat::GetDrawState:
 	 *  OutFill 0..1 of the way from a swing's start to the moment the next click swings at once (its ChainAt; a click
 	 *  before then is queued and follows on); bOutReady from then on, and for a moment after the swing. False: no
