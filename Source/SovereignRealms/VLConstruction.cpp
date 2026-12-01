@@ -679,8 +679,10 @@ FString UVLConstruction::BuildRefusal(EVLBuilding Kind, int32 Team) const
 	{
 		return FString::Printf(TEXT("The Siege Workshop needs a castle of level %d"), VLRules::WorkshopCastleLevel);
 	}
+	// (no Builder: with a castle it can still go up in the castle's zone, so the placing goes ahead and the ghost says
+	// where; CheckPlacement refuses a spot away from it. With no castle there is no zone)
 	int32 Queued = 0;
-	if (CountBuilders(Team, &Queued) + Queued == 0)
+	if (!Battle->GetCastle(Team) && CountBuilders(Team, &Queued) + Queued == 0)
 	{
 		return TEXT("Only Builders build: train one at the castle");
 	}
@@ -689,6 +691,48 @@ FString UVLConstruction::BuildRefusal(EVLBuilding Kind, int32 Team) const
 		return FString::Printf(TEXT("Not enough gold (%d needed)"), S->Cost.Gold);
 	}
 	return FString();
+}
+
+bool UVLConstruction::CastleFootprint(int32 Team, FVector2D& OutCentre, FVector2D& OutHalf, float& OutYaw) const
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	const AActor* Castle = Battle ? Battle->GetCastle(Team) : nullptr;
+	if (!Castle)
+	{
+		return false;
+	}
+	if (!BoxOf(Castle, OutCentre, OutHalf, OutYaw))
+	{
+		// (not a mesh actor: SM_Castle's 14 x 11 m round its pivot)
+		OutCentre = FVector2D(Castle->GetActorLocation());
+		OutHalf = FVector2D(700.f, 550.f);
+		OutYaw = Castle->GetActorRotation().Yaw;
+	}
+	return true;
+}
+
+bool UVLConstruction::InCastleZone(int32 Team, const FVector& At) const
+{
+	FVector2D C, H;
+	float Yaw = 0.f;
+	if (!CastleFootprint(Team, C, H, Yaw))
+	{
+		return false;
+	}
+	// how far At is from the castle's walls (0 inside its footprint)
+	const FVector2D L = (FVector2D(At) - C).GetRotated(-Yaw);
+	const FVector2D Out(FMath::Max(FMath::Abs(L.X) - H.X, 0.f), FMath::Max(FMath::Abs(L.Y) - H.Y, 0.f));
+	return Out.SizeSquared() <= FMath::Square(VLBuild::CastleZone);
+}
+
+float UVLConstruction::SiteRate(const FVLBuildingState& Site) const
+{
+	// the castle's own workers raise a site in its zone as one Builder would (the main game's castle zone: "it rises by
+	// itself and Builders speed it up"); a claimed mine is the Builders' alone
+	const AActor* A = Site.Actor.Get();
+	const bool bCastle = Site.Kind != EVLBuilding::Mine && !(A && A->ActorHasTag(TEXT("Claim"))) && InCastleZone(Site.Team, A ? A->GetActorLocation() : Site.Rest);
+	const int32 Crews = FMath::Min(Site.BuildersAt, VLBuild::PerBuilding) + (bCastle ? 1 : 0);
+	return Crews > 0 ? 1.f + VLBuild::ExtraSpeed * (Crews - 1) : 0.f;
 }
 
 // ------------------------------------------------------------------------------------------------ placing
@@ -1025,6 +1069,17 @@ bool UVLConstruction::CheckPlacementImpl(EVLBuilding Kind, int32 Team, const FVe
 			Out.Reason = TEXT("Its gate would open onto ground nobody can walk to");
 		}
 	}
+	// who will raise it: in the castle's zone the castle's own workers; away from it only Builders (one alive or in
+	// training). (A building being turned is already built.)
+	Out.bCastleZone = InCastleZone(Team, Out.Location);
+	if (Out.Reason.IsEmpty() && !Self && !Out.bCastleZone)
+	{
+		int32 Queued = 0;
+		if (CountBuilders(Team, &Queued) + Queued == 0)
+		{
+			Out.Reason = FString::Printf(TEXT("No Builder: build within %.0f m of the castle, or train a Builder"), VLBuild::CastleZone / 100.f);
+		}
+	}
 	Out.bValid = Out.Reason.IsEmpty();
 	if (Out.bValid || bCells)
 	{
@@ -1292,7 +1347,10 @@ AActor* UVLConstruction::PlaceBuilding(const FVLPlacement& Where, const TArray<A
 		}
 	}
 	bool bQueueCrew = bQueue && Crew.Num() > 0;      // (Shift: on the end of the given Builders' queues)
-	if (Crew.Num() == 0 && bQueue)
+	// in the castle's zone it rises by itself: no Builder is taken off his queue or his order for it (only the Builders
+	// given lend a hand, and an idle one nearby of his own accord: TickJobs)
+	const bool bZone = !bClaim && InCastleZone(Where.Team, A->GetActorLocation());
+	if (Crew.Num() == 0 && bQueue && !bZone)
 	{
 		// Shift with no Builder given (none selected): on the end of ONE Builder's queue, the one whose queue is the
 		// shortest (a free one first), the nearest of those. (It used to go to a free Builder only: with every Builder
@@ -1323,7 +1381,7 @@ AActor* UVLConstruction::PlaceBuilding(const FVLPlacement& Where, const TArray<A
 			bQueueCrew = true;
 		}
 	}
-	if (Crew.Num() == 0)
+	if (Crew.Num() == 0 && !bZone)      // (in the zone: none sent; an idle one nearby joins of his own accord, TickJobs)
 	{
 		TArray<AVLKing*> All;
 		GetBuilders(Where.Team, All);
@@ -1371,9 +1429,9 @@ AActor* UVLConstruction::PlaceBuilding(const FVLPlacement& Where, const TArray<A
 			}
 		}
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("BUILD team %d lays a %s (%s) at %.0f %.0f %.0f yaw %.0f for %s: %d tree(s) cleared, %d builder(s) sent"), Where.Team, VLRules::Name(Where.Kind), *MeshName,
-		W.Location.X, W.Location.Y, W.Location.Z, W.Yaw, *CostText(Spec->Cost), Trees, Crew.Num());
-	if (Battle->IsHuman(Where.Team) && Crew.Num() == 0 && !bQuiet)
+	UE_LOG(LogSovereignRealms, Log, TEXT("BUILD team %d lays a %s (%s) at %.0f %.0f %.0f yaw %.0f for %s: %d tree(s) cleared, %d builder(s) sent%s"), Where.Team, VLRules::Name(Where.Kind), *MeshName,
+		W.Location.X, W.Location.Y, W.Location.Z, W.Yaw, *CostText(Spec->Cost), Trees, Crew.Num(), bZone ? TEXT(" (the castle's zone: it rises by itself)") : TEXT(""));
+	if (Battle->IsHuman(Where.Team) && Crew.Num() == 0 && !bQuiet && !bZone)
 	{
 		const FVector At = A->GetActorLocation();
 		Battle->PushAlertTo(Where.Team, FString::Printf(TEXT("The %s waits for a Builder"), VLRules::Name(Where.Kind)), EVLAlert::Info, &At);
@@ -2568,9 +2626,10 @@ void UVLConstruction::TickSites(float Dt)
 		B.BuildersAt = N;
 		if (B.IsSite())
 		{
-			// it rises only while a Builder works at its walls; each beyond the first adds half the speed
+			// away from the castle it rises only while a Builder works at its walls; in the castle's zone by itself (the
+			// castle's workers, as one Builder); each Builder beyond that adds ExtraSpeed (SiteRate)
 			const VLBuild::FSpec* Spec = VLBuild::Spec(B.Kind);
-			const float Rate = N > 0 ? 1.f + VLBuild::ExtraSpeed * (N - 1) : 0.f;
+			const float Rate = SiteRate(B);
 			if (Rate > 0.f)
 			{
 				const float Before = B.Build;
@@ -3219,8 +3278,10 @@ void UVLConstruction::LogStatus() const
 		{
 			const int32 Waiting = B.Yard.FilterByPredicate([](const TWeakObjectPtr<AVLKing>& U) { return U.IsValid(); }).Num();
 			const FVector At = B.Actor->GetActorLocation();
-			UE_LOG(LogSovereignRealms, Log, TEXT("  %s (team %d, %s) %s at %.0f %.0f yaw %.0f: %.0f%% built, %d builder(s), health %.0f/%.0f%s, %d waiting in the yard"), *B.Name, B.Team, *B.Mesh, *B.Actor->GetName(),
-				At.X, At.Y, B.Actor->GetActorRotation().Yaw, B.Build * 100.f, B.BuildersAt, B.Health, B.MaxHealth, B.bRepairing ? TEXT(" REPAIRING") : TEXT(""), Waiting);
+			UE_LOG(LogSovereignRealms, Log, TEXT("  %s (team %d, %s) %s at %.0f %.0f yaw %.0f: %.0f%% built, %d builder(s)%s, health %.0f/%.0f%s, %d waiting in the yard"), *B.Name, B.Team, *B.Mesh, *B.Actor->GetName(),
+				At.X, At.Y, B.Actor->GetActorRotation().Yaw, B.Build * 100.f, B.BuildersAt,
+				B.IsSite() ? *FString::Printf(TEXT(", rate %.1f%s"), SiteRate(B), InCastleZone(B.Team, At) ? TEXT(" (castle zone)") : TEXT("")) : TEXT(""),
+				B.Health, B.MaxHealth, B.bRepairing ? TEXT(" REPAIRING") : TEXT(""), Waiting);
 		}
 	}
 	for (int32 t = 0; t < 2; ++t)

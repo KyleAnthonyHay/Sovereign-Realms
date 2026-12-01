@@ -516,8 +516,15 @@ inbox, so two games can run from one folder).
 
 The first draft's construction (`SRBuilding.cpp` site / StepConstruction / CancelConstruction / Demolish,
 `SRPlacementPreview`, `SREconomySubsystem::PlaceBuilding`, the builders' `OrderBuild` / `StepBuild` / `LookForWork`, the
-build menu of `SRHUDGame.cpp`), without the castle's building zone: the player builds where he wants, and every site rises
-only while a Builder works at it.
+build menu of `SRHUDGame.cpp`). The player builds where he wants. **Close to the castle no Builder is needed** (the
+owner 2026-11-30: "we should be able to build close to the castle without a builder"; the first draft's castle zone):
+a building whose footprint's middle is within **25 m of the walls of its side's own castle** (`VLBuild::CastleZone`,
+measured from the castle's 14 x 11 m footprint: about 32 m from its middle, room for a ring of buildings round it; a
+farmstead is 23 x 19 m) can be laid with no Builder at all and **rises by itself at one Builder's pace** (the castle's
+own workers), each Builder at its walls adding `ExtraSpeed` on top (`UVLConstruction::InCastleZone`, `SiteRate`).
+Farther out every site rises only while a Builder works at it, and with no Builder (alive or in training) the spot is
+refused ("No Builder: build within 25 m of the castle, or train a Builder"). The enemy commander's sites follow the same
+rule (same `PlaceBuilding` and `TickSites`); a mine's claim is always the Builders' work.
 
 | Building (menu tab) | Model | Cost | Time (one Builder) | Limit |
 | --- | --- | --- | --- | --- |
@@ -530,7 +537,7 @@ only while a Builder works at it.
 | Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 4 |
 | Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, +1 a castle level |
 
-Limits count only what a side raised in the match (the map's own tower is its endowment), **except farms: the map's own farms count toward the farm limit** (the owner 2026-11-30). The first draft
+Limits count only what a side raised in the match (the map's own watch tower is its endowment: an extra, never counted toward the tower limit, for the player and the enemy commander alike, checked 2026-11-30), **except farms: the map's own farms count toward the farm limit** (the owner 2026-11-30). The first draft
 never built a town hall, so it is not in the menu. Prices are the first draft's (`GranaryStats` 120 gold, `TreasuryStats`
 140). **Every time is twice the first draft's** (the owner's call, 2026-11-22: "if something takes 30 seconds, it should
 take 1 minute"): every site, every troop's training and every level raised; the Watch Tower takes three times as long
@@ -572,7 +579,7 @@ castle's 600 food in well under a minute. A level-1 Granary (120 gold) lifts tha
 a little more than a level-3 castle's own 1500, so one fully raised Granary doubles a mid-game kingdom's food stores.
 
 - **The menu**: the Build button left of the selection panel (or **B**); tabs Economy / Military / Defence (clicked; Tab is
-  the hero view's key here), cards with the price, the limit used, the key 1-6, the refusal (limit, gold, no Builder).
+  the hero view's key here), cards with the price, the limit used, the key 1-6, the refusal (limit, gold; no Builder only for a side without a castle: with one, the castle's zone needs none).
 - **Placing**: a ghost of the building follows the pointer (`M_PlacementGhost`, `Tools/ue/build_ghost_material.py`: green
   glass where it fits, red where not), snapped to the half-metre blocks, **its front (gate, yard) toward the view**: turn
   the view (Q / E) to turn it, in steps of 90 degrees, and **T** turns the ghost a quarter turn clockwise on top of that
@@ -581,12 +588,12 @@ a little more than a level-3 castle's own 1500, so one fully raised Granary doub
   Mines are never placed (a claimed one turns where it stands: Rotate, below). Plates of a metre on the ground show
   which ground refuses it (red: uneven by more than 30 cm, water, something standing there; a pale fringe of 2 m round
   it, red where blocked); a pill at the pointer says why, or how many trees it clears. Also refused: within 1 m of another
-  building, enemy troops on it, the map's edge, a gate opening onto ground nobody can walk to. LMB places it (paid
+  building, enemy troops on it, the map's edge, a gate opening onto ground nobody can walk to, and (with no Builder) anywhere outside the castle's zone. While placing, the zone is drawn on the ground round the castle (dashed gold, "castle's zone: no Builder needed"), and the pill over a good spot in it says "Near the castle: it rises by itself (Builders speed it up)". LMB places it (paid
   then), Shift + LMB places another, RMB / Esc cancels.
 - **The site**: the trees in its footprint and 1.5 m round it are cleared (`AVLForest::ClearTreesAround`), the path grid
   is sampled again there (`UVLGrid::RebuildArea`), one's own troops on it step aside. Its own mesh stands hidden with its
   collision up while a copy rises course by course (14 steps, as the first draft's walls); its health rises from 15%
-  with it. The selected Builders go to it, else the nearest free one. Each Builder beyond the first adds 100% speed (two build twice as fast), up
+  with it. The selected Builders go to it, else the nearest free one (in the castle's zone none is sent: it rises by itself, its bar shows its percentage instead of "needs a Builder", and an idle Builder nearby joins of his own accord). Each Builder beyond the first adds 100% speed (two build twice as fast), up
   to 4. A site does nothing (no training, housing, payouts, shots, upgrades). When done: its props (the barracks'
   training dummies, a farm's wheat, sheep, chickens or pigs: `VLBuildingProps.inl`, written by
   `python3 Tools/ue/gen_building_specs.py` from the jsons), an alert and the first draft's bell.
@@ -2160,7 +2167,7 @@ own in place of a sword or a bow.
 | Reach | 12 m to 50 m | archer 31 m; watch tower 43 / 49 / 54 m by its level |
 | A stone every | 8.9 s (0.9 s to winch the arm down, 8 s to reload) | arrow 2.4 s |
 | Flight | 1.8 s (12 m) to 3.2 s (50 m), up to 1.6 m off | |
-| Pace | 210 / 280 cm/s | troops 420 / 760 |
+| Pace | **378 / 684 cm/s** (3.78 / 6.84 m/s walk / run: 90% of a swordsman's 4.2 / 7.6, the owner 2026-11-30; 210 / 280 before). It gets up to speed and stops in the same time as before (acceleration 756, braking 1620: x1.8) | troops 420 / 760 |
 | Price | 260 gold + 140 food, 3 housing, 45 s | swordsman 100 food, 18 s |
 
 The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*` (`VLBattle.h`).
@@ -2400,7 +2407,7 @@ his back.
 | Arrow damage | 60 | 40 | |
 | Seconds between shots on orders | 3.0 | 2.4 | |
 | Walk / run | **520 / 1000 cm/s** | 420 / 760 | 420 / 760 |
-| Jump (`JumpZVelocity`) | **935** (700 until 2026-11-30) | 661 (540) | 935 (540): heroes jump twice as high as troops, troops 50% higher than before |
+| Jump (`JumpZVelocity`) | **1048: 3.5 m** (935 / 2.8 m, and 700 before, until 2026-11-30) | **935: 2.8 m** (661 / 1.4 m, and 540) | **1048: 3.5 m** (935, and 540). Swordsman, Spy, Builder and any other troop: 661, 1.4 m; the catapult: none (the owner 2026-11-30; height = v² / 2g, g = 980 x GravityScale 1.6) |
 | Health | 450 | 125 | 600 |
 
   The aim, the arc and the lead on a moving target are solved from the bow's own `ArrowSpeed`, so they hold at his
