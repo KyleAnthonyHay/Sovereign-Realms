@@ -12,7 +12,7 @@ AVLTroop::AVLTroop()
 	bTroop = true;
 	bFootDust = false;
 	bFootsteps = false;
-	GetCharacterMovement()->JumpZVelocity = VLRules::TroopJumpZ;   // (Jonathan: VLRules::JonathanJumpZ in BeginPlay)
+	GetCharacterMovement()->JumpZVelocity = VLRules::TroopJumpZ;   // (an archer: VLRules::ArcherJumpZ, Jonathan: VLRules::JonathanJumpZ, the catapult: 0, in BeginPlay)
 	DisplayName = TEXT("Troop");
 	UnitKind = TEXT("Swordsman");
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -51,6 +51,10 @@ void AVLTroop::BeginPlay()
 			Bow->CarryArmOut = 16.f;
 			Bow->CarryArmPitch = 32.f;
 		}
+	}
+	else if (KindId() == EVLUnitKind::Archer)
+	{
+		GetCharacterMovement()->JumpZVelocity = VLRules::ArcherJumpZ;   // a regular archer jumps twice as high as the other troops (2.8 m)
 	}
 	else if (KindId() == EVLUnitKind::Spy)
 	{

@@ -2400,7 +2400,7 @@ his back.
 | Arrow damage | 60 | 40 | |
 | Seconds between shots on orders | 3.0 | 2.4 | |
 | Walk / run | **520 / 1000 cm/s** | 420 / 760 | 420 / 760 |
-| Jump (`JumpZVelocity`) | **935** (700 until 2026-11-30) | 661 (540) | 935 (540): heroes jump twice as high as troops, troops 50% higher than before |
+| Jump (`JumpZVelocity`) | **1048: 3.5 m** (935 / 2.8 m, and 700 before, until 2026-11-30) | **935: 2.8 m** (661 / 1.4 m, and 540) | **1048: 3.5 m** (935, and 540). Swordsman, Spy, Builder and any other troop: 661, 1.4 m; the catapult: none (the owner 2026-11-30; height = v² / 2g, g = 980 x GravityScale 1.6) |
 | Health | 450 | 125 | 600 |
 
   The aim, the arc and the lead on a moving target are solved from the bow's own `ArrowSpeed`, so they hold at his

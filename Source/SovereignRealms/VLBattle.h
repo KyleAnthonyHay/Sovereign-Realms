@@ -200,10 +200,11 @@ namespace VLRules
 	constexpr float JonathanShotInterval = 2.6f;     // on orders, seconds from shot to shot (the archer: 2.4; was 3.0)
 	constexpr float JonathanWalkSpeed = 520.f;       // cm/s (King David: 420; +24%)
 	constexpr float JonathanRunSpeed = 1000.f;       // cm/s (King David: 760; +32%)
-	// JUMPS (the owner 2026-11-30: every jump 50% higher, the heroes' twice that). A jump's height goes with the square of
-	// its speed off the ground, so the speeds go up by the square roots: 540 x sqrt(1.5) and 540 x sqrt(3).
-	constexpr float TroopJumpZ = 661.f;              // cm/s: every troop (was 540, about 0.93 m at GravityScale 1.6; now 1.4 m)
-	constexpr float HeroJumpZ = 935.f;               // cm/s: King David and Jonathan (2.8 m; they were 540 / 700)
+	// JUMPS (the owner 2026-11-30, second call: troops 1.4 m, archers 2.8 m, the two heroes 3.5 m; the catapult none). A
+	// jump's height is v^2 / 2g with g = 980 x GravityScale 1.6 = 1568 cm/s^2 (AVLKing, no world override), so v = sqrt(2gh).
+	constexpr float TroopJumpZ = 661.f;              // cm/s: swordsman, spy, builder, any other kind (1.39 m; 540 before 2026-11-30: 0.93 m)
+	constexpr float ArcherJumpZ = 935.f;             // cm/s: the regular archer (2.79 m: the heroes' height until 2026-11-30)
+	constexpr float HeroJumpZ = 1048.f;              // cm/s: King David and Jonathan (3.50 m; 935 / 2.79 m until 2026-11-30)
 	constexpr float JonathanJumpZ = HeroJumpZ;
 	// THE CASTLE'S CORNERS (the owner's call, 2026-11-23; VLCastleCorners.cpp). The castle's archers (its level's Archers:
 	// 1, 2, 2, 3, 3, 4, 4) stand one to a corner turret, the front two first, then the back two: four at most. Each
