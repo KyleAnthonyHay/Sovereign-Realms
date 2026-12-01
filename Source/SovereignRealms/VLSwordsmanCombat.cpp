@@ -241,17 +241,30 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 		return 0;
 	}
 	Mid /= float(N);
+	// (a unit's own fight, UVLBattle's: not at a target it has just given up on, for want of a way to it; the
+	// player's orders are always tried)
+	const UVLCommand* Command = UVLCommand::Get(Target);
+	const bool bOwnFight = Command && Command->bInnerOrder;
 	if (Foe)
 	{
-		// a foe that moves: each runs it down by its own route, and fights where they meet
+		// a foe that moves: each runs it down by its own route to its own slot round it, and fights where they meet.
+		// One with a blow still to land finishes it first (Defer)
+		int32 Taken = 0;
 		for (AVLKing* U : Units)
 		{
 			UVLSwordsmanCombat* Combat = For(U);
-			Combat->Begin(Target);
-			Combat->Chase(U, Foe);
+			if (bOwnFight && Combat->CannotReach(Target))
+			{
+				continue;
+			}
+			++Taken;
+			if (!Combat->Defer(U, Target, TArray<FVector>(), bRun))
+			{
+				Combat->Start(U, Target, TArray<FVector>(), bRun);
+			}
 		}
-		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s"), N, *Foe->GetDisplayName());
-		return N;
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s"), Taken, *Foe->GetDisplayName());
+		return Taken;
 	}
 	if (Battle && (Battle->FindBuilding(Target) || Cast<AVLTroopShip>(Target)))
 	{
@@ -314,34 +327,112 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 			Grid->FitSlots(Grid->NodePos(Beside), Slots2D, Slots);
 		}
 	}
+	int32 Taken = 0;
 	for (int32 i = 0; i < N; ++i)
 	{
 		AVLKing* U = Units[i];
+		UVLSwordsmanCombat* Combat = For(U);
+		if (bOwnFight && Combat->CannotReach(Target))
+		{
+			continue;
+		}
+		++Taken;
 		const FVector Slot = Slots.IsValidIndex(i) ? Slots[i] : FVector(Slots2D[i].X, Slots2D[i].Y, U->GetFeet().Z);
 		TArray<FVector> Path;
 		if (!bGrid || !Grid->FindPath(U->GetFeet(), Slot, Path) || Path.Num() == 0)       // each to its own place: the way round the dummy differs
 		{
 			Path = { Slot };
 		}
-		UVLSwordsmanCombat* Combat = For(U);
 		// (at a run when it is more than a few steps: the same rule as the chase's and the archers' walk into range)
-		U->FollowPath(Path, bRun || FVector::Dist2D(U->GetFeet(), Slot) > ChargeBeyond);
-		Combat->Begin(Target);
+		const bool bRunThere = bRun || FVector::Dist2D(U->GetFeet(), Slot) > ChargeBeyond;
+		if (!Combat->Defer(U, Target, Path, bRunThere))
+		{
+			Combat->Start(U, Target, Path, bRunThere);
+		}
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s at %s"), N, *Target->GetName(), *Centre.ToCompactString());
-	return N;
+	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s at %s"), Taken, *Target->GetName(), *Centre.ToCompactString());
+	return Taken;
+}
+
+bool UVLSwordsmanCombat::Defer(const AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun)
+{
+	// PROTECT AN ATTACK UNDER WAY (the owner, 2026-11-30): a swing whose blow has yet to land is finished on the target
+	// it was aimed at (if that still stands); the new one is taken up the moment the blow has landed (TickComponent).
+	// Asked again meanwhile, the latest wins; the troop's beat (ReadyAt) is not touched either way.
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	AActor* Now = Target.Get();
+	if (!Unit || !Now || !Unit->IsSwingCommitted() || (Battle && !Battle->IsAlive(Now)))
+	{
+		return false;
+	}
+	if (InTarget == Now)
+	{
+		Pending = nullptr;          // (back to the one it is striking: nothing to change)
+		PendingPath.Reset();
+		return true;
+	}
+	if (CombatLog() && Pending.Get() != InTarget)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s finishes its swing at %s before it takes up %s"), *Unit->GetDisplayName(), *Now->GetName(), InTarget ? *InTarget->GetName() : TEXT("-"));
+	}
+	Pending = InTarget;
+	PendingPath = Path;
+	bPendingRun = bRun;
+	SetComponentTickEnabled(true);
+	return true;
+}
+
+void UVLSwordsmanCombat::TakePending(AVLKing* Unit)
+{
+	AActor* Next = Pending.Get();
+	const TArray<FVector> Path = MoveTemp(PendingPath);
+	Pending = nullptr;
+	PendingPath.Reset();
+	if (Next && Unit)
+	{
+		Start(Unit, Next, Path, bPendingRun);
+	}
+}
+
+void UVLSwordsmanCombat::Start(AVLKing* Unit, AActor* InTarget, const TArray<FVector>& Path, bool bRun)
+{
+	Begin(InTarget);
+	if (const AVLKing* Foe = Cast<AVLKing>(InTarget))
+	{
+		Chase(Unit, Foe);
+	}
+	else if (Path.Num() > 0)
+	{
+		Unit->FollowPath(Path, bRun);
+	}
+}
+
+bool UVLSwordsmanCombat::CannotReach(const AActor* Other) const
+{
+	const UWorld* World = GetWorld();
+	return Other && World && GaveUpOn.Get() == Other && World->GetTimeSeconds() - GaveUpAt < UnreachableSeconds;
 }
 
 void UVLSwordsmanCombat::Begin(AActor* InTarget)
 {
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (InTarget != Target.Get())
+	{
+		Swings = 0;
+	}
+	// a fight taken up fresh (nothing to fight for a while): its first swing waits a moment, once it is in reach. A
+	// mere change of target keeps the troop's beat as it is (ReadyAt)
+	bFresh = Now - LastFightAt > FreshFightSeconds && Now - LastSwingAt > FreshFightSeconds;
 	Target = InTarget;
+	Pending = nullptr;
+	PendingPath.Reset();
 	bEngaged = false;
-	Closing = 0.f;
-	Waiting = 0.f;
-	Swings = 0;
 	bChasing = false;
-	Chases = 0;
-	BestDist = 1e9f;
+	bApproached = false;
+	Slot = 0;
+	StallClock = -1.f;
+	RepathIn = 0.f;
 	SetComponentTickEnabled(Target.IsValid());
 }
 
@@ -352,69 +443,153 @@ void UVLSwordsmanCombat::Stop()
 		UE_LOG(LogSovereignRealms, Log, TEXT("%s leaves off %s after %d swing(s)"), *CastChecked<AVLKing>(GetOwner())->GetDisplayName(), *Target->GetName(), Swings);
 	}
 	Target = nullptr;
+	Pending = nullptr;
+	PendingPath.Reset();
 	bEngaged = false;
+	bChasing = false;
 	SetComponentTickEnabled(false);
+}
+
+bool UVLSwordsmanCombat::CheckHeadway(AVLKing* Unit, float Dist, float DeltaTime)
+{
+	// BLOCKED MOVEMENT (the owner, 2026-11-30): an approach that neither moves it nor brings it closer is going
+	// nowhere: another slot round the target (another way in); none of StallSlots got anywhere: the target is out of
+	// its reach, and it lets go (as a chase that came no closer always did). No standing and trying again later.
+	const FVector2D Pos(Unit->GetActorLocation());
+	if (StallClock < 0.f)
+	{
+		StallClock = 0.f;
+		StallAt = Pos;
+		StallDist = Dist;
+		return true;
+	}
+	StallClock += DeltaTime;
+	if (StallClock < StallSeconds)
+	{
+		return true;
+	}
+	const bool bStuck = FVector2D::Distance(Pos, StallAt) < StallMove && StallDist - Dist < StallMove;
+	StallClock = 0.f;
+	StallAt = Pos;
+	StallDist = Dist;
+	if (!bStuck)
+	{
+		return true;
+	}
+	AActor* Goal = Target.Get();
+	if (++Slot > StallSlots)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s cannot get at %s: gives up the chase"), *Unit->GetDisplayName(), Goal ? *Goal->GetName() : TEXT("-"));
+		GaveUpOn = Goal;
+		GaveUpAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		if (bChasing && Unit->HasOrder())
+		{
+			Unit->StopOrder();
+		}
+		Stop();
+		return false;
+	}
+	if (CombatLog())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s is blocked on its way to %s (%.0f cm off): tries slot %d"), *Unit->GetDisplayName(), Goal ? *Goal->GetName() : TEXT("-"), Dist, Slot);
+	}
+	Chase(Unit, Goal);          // (at once, by the new slot)
+	return true;
 }
 
 void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	AVLKing* Unit = Cast<AVLKing>(GetOwner());
-	AActor* Dummy = Target.Get();
 	const UVLBattle* Battle = UVLBattle::Get(this);
-	if (!Unit || !Dummy || InPlayersHands(Unit) || Unit->IsGarrisoned() || Unit->IsDead() || (Battle && !Battle->IsAlive(Dummy)))
+	if (!Unit || InPlayersHands(Unit) || Unit->IsGarrisoned() || Unit->IsDead())
 	{
-		Stop();                     // the target is gone (fallen, destroyed), or the player has taken this one over
+		Stop();                     // the player has taken this one over (or it has fallen)
 		return;
 	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	// a target taken up while a blow was still to land: once it has landed (or its target is gone), on to the new one
+	if (Pending.IsValid() || PendingPath.Num() > 0)
+	{
+		const AActor* Was = Target.Get();
+		if (!Pending.IsValid() || (Battle && !Battle->IsAlive(Pending.Get())))
+		{
+			Pending = nullptr;      // (the new one has fallen meanwhile: on with the old)
+			PendingPath.Reset();
+		}
+		else if (!Unit->IsSwingCommitted() || !Was || (Battle && !Battle->IsAlive(Was)))
+		{
+			TakePending(Unit);
+		}
+	}
+	AActor* Dummy = Target.Get();
+	if (!Dummy || (Battle && !Battle->IsAlive(Dummy)))
+	{
+		if (bChasing && Unit->HasOrder())
+		{
+			Unit->StopOrder();      // (its run at a foe that has just fallen: it stops there, and looks round for the next)
+		}
+		Stop();                     // the target is gone (fallen, destroyed)
+		return;
+	}
+	LastFightAt = Now;
 	const AVLKing* Foe = Cast<AVLKing>(Dummy);
 	const float Dist = DistanceTo(Unit, Dummy);
-	if (Foe)
+	if (Unit->HasOrder())
 	{
-		// running it down: a fresh route while it keeps moving; within reach the chase stops and the fight starts
-		if (Unit->HasOrder())
+		if (!bChasing)
 		{
-			if (!bChasing)
-			{
-				return;
-			}
-			if (Dist <= Reach)
-			{
-				Unit->StopOrder();
-				bChasing = false;
-			}
-			else
-			{
-				RepathIn -= DeltaTime;
-				if (RepathIn <= 0.f && FVector::Dist2D(Foe->GetFeet(), Unit->GetWaypoints().Num() ? Unit->GetWaypoints().Last() : Unit->GetFeet()) > 150.f)
-				{
-					Chase(Unit, Foe);
-				}
-				return;
-			}
+			return;                 // on the way to its place (a building's, a dummy's), or marching on it in formation
 		}
-		else if (Dist > Reach * 1.35f)
+		if (Dist <= Reach || (Dist <= BlowReach && Unit->GetVelocity().Size2D() < 50.f))
 		{
-			// bounded: a chase that has not come any closer for a dozen fresh routes is given up
-			if (Dist < BestDist - 50.f)
+			// in reach (or within a blow's reach and getting no further in): the walk in stops and the fight starts
+			Unit->StopOrder();
+			bChasing = false;
+		}
+		else
+		{
+			// on its way in: a fresh route while a foe keeps moving off (from where it was when the route was made)
+			if (!CheckHeadway(Unit, Dist, DeltaTime))
 			{
-				BestDist = Dist;
-				Chases = 0;
-			}
-			if (++Chases > 12)
-			{
-				UE_LOG(LogSovereignRealms, Log, TEXT("%s cannot get at %s: gives up the chase"), *Unit->GetDisplayName(), *Foe->GetDisplayName());
-				Stop();
 				return;
 			}
-			Chase(Unit, Foe);
+			RepathIn -= DeltaTime;
+			if (RepathIn <= 0.f && Foe && FVector::Dist2D(Foe->GetFeet(), ChasedAt) > 150.f)
+			{
+				Chase(Unit, Dummy);
+			}
 			return;
 		}
 	}
-	else if (Unit->HasOrder())
+	else if (Dist > BlowReach)
 	{
-		return;                     // still on the way to its place
+		// OUT OF STRIKING RANGE, standing (its walk in is over, the foe has stepped off, it was pushed out): it walks
+		// in again at once, to a place within reach (the owner, 2026-11-30: no stepping in and standing to wait). Only
+		// Reach..BlowReach is the hysteresis: anywhere within BlowReach it swings, beyond it it walks.
+		if (!Foe && !bApproached && Dist > GiveUpBeyond)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("%s could not get to %s (%.0f cm away): no attack"), *Unit->GetDisplayName(), *Dummy->GetName(), Dist);
+			GaveUpOn = Dummy;
+			GaveUpAt = Now;
+			Stop();
+			return;
+		}
+		bEngaged = false;
+		if (!CheckHeadway(Unit, Dist, DeltaTime))
+		{
+			return;
+		}
+		// (a route that ended short of it: walked again after a quarter of a second at most; CheckHeadway counts)
+		RepathIn = FMath::Min(RepathIn, 0.25f) - DeltaTime;
+		if (RepathIn <= 0.f && !Unit->HasOrder())
+		{
+			Chase(Unit, Dummy);
+		}
+		return;
 	}
+	StallClock = -1.f;              // (in reach: the next walk in is looked at afresh, from its own slot)
+	Slot = 0;
 	FVector To = Dummy->GetActorLocation() - Unit->GetActorLocation();
 	To.Z = 0.f;
 	if (Battle && (Battle->FindBuilding(Dummy) || Cast<AVLTroopShip>(Dummy)))
@@ -427,12 +602,11 @@ void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	if (!bEngaged)
 	{
 		bEngaged = true;
-		NextSwing = FMath::FRandRange(0.05f, FMath::Max(SwingInterval, 0.1f));      // each on its own beat
-		if (Dist > GiveUpBeyond && !Foe)
+		if (bFresh)
 		{
-			UE_LOG(LogSovereignRealms, Log, TEXT("%s could not get to %s (%.0f cm away): no attack"), *Unit->GetDisplayName(), *Dummy->GetName(), Dist);
-			Stop();
-			return;
+			// (the start of a fight: each on its own beat, so a group that reaches its foe together does not swing as one)
+			bFresh = false;
+			ReadyAt = FMath::Max(ReadyAt, Now + FMath::FRandRange(0.05f, FMath::Max(FirstSwingDelay, 0.06f)));
 		}
 		if (!Foe || CombatLog())
 		{
@@ -444,35 +618,15 @@ void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		return;
 	}
 	const FVector Dir = To.GetSafeNormal();
-	const FRotator Now = Unit->GetActorRotation();
+	const FRotator Rot = Unit->GetActorRotation();
 	const float WantYaw = Dir.Rotation().Yaw;
-	Unit->SetActorRotation(FRotator(0.f, FMath::FixedTurn(Now.Yaw, WantYaw, TurnRate * DeltaTime), 0.f));
-	if (Dist > Reach)
+	Unit->SetActorRotation(FRotator(0.f, FMath::FixedTurn(Rot.Yaw, WantYaw, TurnRate * DeltaTime), 0.f));
+	// THE TROOP'S BEAT (the owner, 2026-11-30): one swing every SwingInterval, whatever it swings at; a new target
+	// neither restarts the wait nor cuts it short
+	if (Now >= ReadyAt && FMath::Abs(FMath::FindDeltaAngleDegrees(Unit->GetActorRotation().Yaw, WantYaw)) <= FaceWithin)
 	{
-		if (Closing < CloseInSeconds)
-		{
-			// out of reach (its place was taken, or moved off bad ground): a few steps closer
-			Closing += DeltaTime;
-			Unit->GetCharacterMovement()->MaxWalkSpeed = Unit->WalkSpeed;
-			Unit->AddMovementInput(Dir, 1.f);
-			return;
-		}
-		if (Dist > BlowReach)
-		{
-			// crowded out: it stands facing the dummy and tries for a way in again in a while (no cuts at the air)
-			Waiting += DeltaTime;
-			if (Waiting > RetrySeconds)
-			{
-				Waiting = 0.f;
-				Closing = 0.f;
-			}
-			return;
-		}
-	}
-	NextSwing -= DeltaTime;
-	if (NextSwing <= 0.f && FMath::Abs(FMath::FindDeltaAngleDegrees(Unit->GetActorRotation().Yaw, WantYaw)) <= FaceWithin)
-	{
-		NextSwing = FMath::Max(SwingInterval, 0.1f) * (1.f + FMath::FRandRange(-SwingJitter, SwingJitter));
+		ReadyAt = Now + FMath::Max(SwingInterval, 0.1f) * (1.f + FMath::FRandRange(-SwingJitter, SwingJitter));
+		LastSwingAt = Now;
 		++Swings;
 		Unit->Attack();             // the next swing of the combo (the stance holds between them)
 		if (CombatLog())
@@ -499,22 +653,110 @@ float UVLSwordsmanCombat::DistanceTo(const AVLKing* Unit, const AActor* To) cons
 		}
 		return FMath::Max(0.f, Ship->HullDistance(Unit->GetFeet()) - (VLRules::MeleeShipReach - BlowReach));
 	}
-	return FVector::Dist2D(To->GetActorLocation(), Unit->GetActorLocation());
+	// a unit or a dummy: across the ground, and the height beyond what a blade reaches up or down (a blow lands within
+	// 150 cm of height: AVLKing::HitDummies). A foe on a ledge right above is not "in reach": it is walked to (or given
+	// up, CheckHeadway), not swung at from below forever
+	const FVector A = To->GetActorLocation(), B = Unit->GetActorLocation();
+	const float Up = FMath::Max(0.f, float(FMath::Abs(A.Z - B.Z)) - 140.f);
+	return FMath::Sqrt(float(FVector::DistSquared2D(A, B)) + Up * Up);
 }
 
-void UVLSwordsmanCombat::Chase(AVLKing* Unit, const AVLKing* Foe)
+FVector UVLSwordsmanCombat::ApproachPoint(const AVLKing* Unit, const AActor* Goal) const
 {
-	// to a point just short of it on the line from here (others come at it from their own sides)
-	const FVector Me = Unit->GetFeet(), There = Foe->GetFeet();
-	const FVector Goal = There + (Me - There).GetSafeNormal2D() * 110.f;
+	const FVector Me = Unit->GetFeet();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	// (a blocked try: the next slot along, one way then the other, further each time)
+	const float Turn = Slot == 0 ? 0.f : float((Slot + 1) / 2) * ((Slot % 2) ? 1.f : -1.f);
+	if (Battle && (Battle->FindBuilding(Goal) || Cast<AVLTroopShip>(Goal)))
+	{
+		// a building, a ship's hull: a step out from the point of its walls nearest it (each attacker its own point)
+		FVector Wall;
+		Battle->DistanceTo(Goal, Me, &Wall);
+		FVector Out = (Me - Wall).GetSafeNormal2D();
+		if (Out.IsNearlyZero())
+		{
+			Out = -Unit->GetActorForwardVector().GetSafeNormal2D();
+		}
+		const FVector Along(-Out.Y, Out.X, 0.f);
+		const FVector P = Wall + Out * 80.f + Along * (Turn * FMath::Max(RingSpacing, 40.f) * 1.5f);
+		return FVector(P.X, P.Y, Me.Z);
+	}
+	const AVLKing* Foe = Cast<AVLKing>(Goal);
+	const FVector Centre = Foe ? Foe->GetFeet() : FVector(Goal->GetActorLocation().X, Goal->GetActorLocation().Y, Me.Z);
+	const FVector2D C2(Centre);
+	const FVector2D Mine = FVector2D(Me) - C2;
+	const float MyBearing = Mine.SizeSquared() > 1.f ? FMath::Atan2(Mine.Y, Mine.X) : 0.f;
+	// MILD SPREADING (the owner, 2026-11-30): those of its side on the same target near it each take their own slot
+	// on a ring RingRadius round it (well within reach), RingSpacing apart, in the order of their bearings round it,
+	// centred on the side they come from (as UVLSwordsmanCombat::OrderAttack places them round a dummy). Only where
+	// it is walked to: it stops as soon as it is within Reach, so the spacing never keeps it from striking.
+	TArray<float, TInlineAllocator<16>> Bearings;
+	FVector2D Sum(FMath::Cos(MyBearing), FMath::Sin(MyBearing));
+	if (Battle)
+	{
+		FVLUnits Near;
+		Battle->UnitsNear(Centre, 900.f, Near);
+		for (AVLKing* F : Near)
+		{
+			if (F == Unit || F->Team != Unit->Team || !F->IsAlive())
+			{
+				continue;
+			}
+			const UVLSwordsmanCombat* Other = For(F, false);
+			if (!Other || Other->GetTarget() != Goal)
+			{
+				continue;
+			}
+			const FVector2D D = FVector2D(F->GetActorLocation()) - C2;
+			if (D.SizeSquared() > 1.f)
+			{
+				const float B = FMath::Atan2(D.Y, D.X);
+				Bearings.Add(B);
+				Sum += FVector2D(FMath::Cos(B), FMath::Sin(B));
+			}
+		}
+	}
+	const float Mean = Sum.SizeSquared() > 0.01f ? FMath::Atan2(Sum.Y, Sum.X) : MyBearing;
+	const float MyRel = FMath::FindDeltaAngleRadians(Mean, MyBearing);
+	int32 Rank = 0;
+	for (const float B : Bearings)
+	{
+		Rank += FMath::FindDeltaAngleRadians(Mean, B) < MyRel ? 1 : 0;
+	}
+	const int32 K = Bearings.Num() + 1;
+	const float Radius = FMath::Max(RingRadius, 60.f);
+	float Step = FMath::Max(RingSpacing, 40.f) / Radius;
+	if (Step * float(K) > 2.f * PI)
+	{
+		Step = 2.f * PI / float(K);
+	}
+	const float Angle = Mean + (float(Rank) - 0.5f * float(K - 1) + Turn) * Step;
+	FVector P(C2.X + FMath::Cos(Angle) * Radius, C2.Y + FMath::Sin(Angle) * Radius, Centre.Z);
+	// (a slot on ground nobody stands on, a cliff, a wall: the point just short of it on its own line, as it was)
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	if (Grid && Grid->IsBuilt() && Grid->NodeAt(P) == INDEX_NONE)
+	{
+		P = Centre + (Me - Centre).GetSafeNormal2D() * 110.f;
+	}
+	return P;
+}
+
+void UVLSwordsmanCombat::Chase(AVLKing* Unit, const AActor* Goal)
+{
+	// to its place: its own slot round a foe or a dummy, a step out from a building's wall
+	const FVector Me = Unit->GetFeet();
+	const FVector P = ApproachPoint(Unit, Goal);
+	const AVLKing* Foe = Cast<AVLKing>(Goal);
+	ChasedAt = Foe ? Foe->GetFeet() : Goal->GetActorLocation();
 	TArray<FVector> Path;
 	UVLGrid* Grid = UVLGrid::Get(this);
-	if (!(Grid && Grid->EnsureBuilt() && Grid->FindPath(Me, Goal, Path) && Path.Num() > 0))
+	if (!(Grid && Grid->EnsureBuilt() && Grid->FindPath(Me, P, Path) && Path.Num() > 0))
 	{
-		Path = { Goal };
+		Path = { P };
 	}
-	Unit->FollowPath(Path, FVector::Dist2D(Me, There) > ChargeBeyond);
+	Unit->FollowPath(Path, FVector::Dist2D(Me, ChasedAt) > ChargeBeyond);
 	bChasing = true;
+	bApproached = true;
 	bEngaged = false;
 	RepathIn = RepathSeconds * FMath::FRandRange(0.8f, 1.2f);
 }
