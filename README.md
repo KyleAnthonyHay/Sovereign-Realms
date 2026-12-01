@@ -1433,9 +1433,8 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   never second-guessed. A swordsman on a troop keeps him while he is a valid foe, whoever else strikes him, and
   helps nobody until that foe falls; an archer turns on whoever attacks her, within her bow's reach,
   from where she stands. **The response radius** (`VLRules::ResponseRadius`, 14 m; it was a 12 m call for help that
-  sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers, idle, on a
-  plain move of loose units (they walk on after) or on an attack order on a building (they go back to the building
-  after), platoon or not, against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
+  sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers, idle or on a
+  plain move of loose units (they walk on after), platoon or not (never one on an attack order: the order comes first), against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
   keeping their guard limits; troops within it of a building that is struck come to its defence. A troop **walking
   back to its post** (`UVLBattle::ReturnToPost`) and a group **moving in a formation** (`UVLCommand::IsFormationMarch`)
   keep their course: no fighting back, no chase, no help; their archers shoot on the move. An idle troop with no foe in
@@ -2119,22 +2118,27 @@ within view, a swordsman stops and fights it, an archer shoots back as she walks
 When the foe falls or it lets go (above), it walks on: the goal and the rest of its Shift pathway. Struck from out of
 view, it walks on.
 
-**An attack on a unit or a building is UNINTERRUPTIBLE, but the unit defends itself** (`UVLCommand::SaveAttack /
-ResumeAttack`). The rule, exactly:
+**A player's attack order takes precedence over defending** (the owner, 2026-12-01: the troop hierarchy's first rule;
+`UVLBattle::TickAutoCombat`, `UVLCommand::SaveAttack / ResumeAttack`). The rule, exactly:
 
-1. The target is never dropped and nothing the unit merely meets draws it off (an ordered attack ignores foes that are
-   not striking it).
-2. Struck by **another** foe within view that it can get at, it turns to fight that foe, by its stance as above, and
-   then goes back to the target it was ordered at. Its order stack does not move meanwhile: the plate over the target
-   stays "1", and the chain counts the unit as still on it.
-3. Except: if its target is a troop that is fighting it, it stays on its target (that is the fight it was sent to);
-   and a building shooting (a tower, the castle, an archer on a tower's lookout) never draws it off a troop it was
-   sent at, only off a building (troops before buildings). So troops sent at a farm and shot by a watch tower within 34.6 m go for the tower first;
-   the same troops shot from 45 m keep at the farm.
-4. If its target falls while it is fighting back (razed by the others), its chain goes on to the next item; on no
-   chain (the enemy commander's attacks), the fight back becomes a fight of its own.
-5. In a fight of its own (no order), a unit already turned on whoever strikes it (`turns on ... who strikes it`); that
-   rule is unchanged.
+1. A new attack order (on a unit or a building) replaces whatever the troops were doing, their own fights (fighting
+   back, helping a friend, a guard's or an idle troop's pick) and any saved objective included. The switch is at once:
+   only a swing or a draw already under way finishes first (a fraction of a second), and the weapon's beat carries
+   over. Troops fighting when a group is sent at a far target do not wait for the march in formation: they go for the
+   target straight away by their own way (the others march).
+2. **Ordered at a unit**, a troop stays on him until he falls or is out of its reach for good. Nothing draws it off:
+   not another foe striking it, not a friend's call for help, not an archer's switch to her own attacker, not the
+   spreading of targets (`PickFoe`). Its stance does not bound it (Hold walks to an ordered target too).
+3. **Ordered at a building** (or a ship), it keeps at the building and defends itself only against a **close** threat:
+   a troop striking it with a blade, or shooting it from within its own weapon's reach (an archer: her bow's; a
+   swordsman: `VLRules::ResponseRadius`, 14 m), that it can answer under its stance and get at. Then it saves the
+   building, fights that foe, and goes back to the building once the foe falls or draws back beyond that reach. A
+   tower, the castle, a tower's archer or an archer shooting from afar never draws it off, nor does a friend's call for
+   help, and it does not clear the defenders first.
+4. When the objective ends (the ordered unit falls, the building is razed, also during a defensive fight), the troop
+   takes its next queued order; with none, it follows its stance from where it stands.
+5. The rules for fights a troop picks itself (a swordsman keeps his opponent, an archer turns on whoever attacks her,
+   friends within the response radius come to help) are for its own fights only, never against an order.
 
 **The order stack** (`UVLCommand::OrderChain`, `MaxOrderStack` 8). Each group's chain is its stack, item 1 the order
 under way. The overview's right click and left click on a foe, A + click on a foe, the minimap's right click and the

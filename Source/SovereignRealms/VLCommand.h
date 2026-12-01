@@ -122,7 +122,8 @@ public:
 	 * the usual attack (each to his place round the target, archers shooting from where they stand). A foe's unit that
 	 * walks on is followed (the march aims again). Struck on the way, they keep their course and their formation (the
 	 * owner, 2026-11-30: a march in formation is not peeled apart; IsFormationMarch), their archers shooting on the move;
-	 * one fighting when the rest engage goes for the target after its fight. Given in OrderAttack (not
+	 * one in a fight when the order is given goes for the target at once by its own way, and all fall on it together
+	 * (the order takes precedence: the owner, 2026-12-01). Given in OrderAttack (not
 	 * for the units' own fights), so for a right click, a left click on a foe, the order stack and a Shift queue alike.
 	 * Any other order ends it. ApproachTargetOf: the target the unit is marching on, or null.
 	 */
@@ -301,9 +302,9 @@ public:
 	bool ResumeWalk(AVLKing* Unit);
 	void DropSavedWalk(const AVLKing* Unit);
 	/**
-	 * RETALIATION on an UNINTERRUPTIBLE attack order (UVLBattle::TickAutoCombat; the owner's call, 2026-11-29): a unit
-	 * ordered at a foe's unit or building that is struck by another foe within its view (and that it can get at)
-	 * turns to fight that one, and afterwards goes back to the target it was ordered at. The order is never dropped:
+	 * SELF-DEFENCE on an attack order on a BUILDING (UVLBattle::TickAutoCombat; the owner, 2026-12-01: the order takes
+	 * precedence, so only a close threat, a troop striking it or shooting it from within its own weapon's reach, and
+	 * never on an order at a unit): it turns to fight that one, and afterwards goes back to the building. The order is never dropped:
 	 * SaveAttack keeps the target (the order stack, its chain, still has it first), ResumeAttack orders it at that
 	 * target again (false: nothing saved, or the target has fallen meanwhile) and forgets it. Any order given to the
 	 * unit (ClearStanding) forgets it too.
