@@ -355,6 +355,16 @@ private:
 	float SeaZ = 0.f;
 	float BobClock = 0.f;
 	bool StartLeg(const FVector& Point, bool bLast);
+	FVector2D PathFrom = FVector2D::ZeroVector;     // (2026-11-30) where the stretch of the way to Path[0] begins (it steers along it)
+	float ShipWait = 0.f;               // ... seconds another ship has stood in its way
+	float DockTry = 0.f;
+	bool bAstern = false;
+	float LaneT = 0.f, LaneSide = 1.f;  // ... seconds it still keeps off its way to that side (+1 starboard) passing another ship               // ... going astern, out of a place too narrow to swing round in
+	float AsternBan = 0.f;              // ... seconds before it may try that again (it was held going astern)
+	float AsternCheck = 0.f;            // ... seconds to its next look whether it has room to swing round
+	FVector2D AsternFrom = FVector2D::ZeroVector;
+	float AsternClear = 0.f;            // ... seconds it has had room to swing round while going astern
+	float SwingDir = 0.f;               // ... the way it swings round a long way (+1 to starboard, 0: the shorter)                // ... seconds to its next look for the berth it was sent to (near the end of the way)
 	float Blocked = 0.f;                // (batch 4) seconds without getting nearer (TickSailing: the hull keeps off the ground)
 	float BestLeft = 0.f;               // ... the shortest way still to go on this leg so far
 	int32 Escapes = 0;                  // ... how often it has backed off the shore on this course
@@ -479,8 +489,21 @@ public:
 	bool NearDock(const FVector2D& P, float Margin = 300.f) const;
 	/** The open cell nearest a point that a ship at From can sail to. False: none within Reach cm. */
 	bool NearestOpen(const FVector2D& From, const FVector2D& Point, float Reach, FVector2D& Out) const;
-	/** Corners of a route over open water (the goal the last). False: no way. */
-	bool FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& Out) const;
+	/** Corners of a route over open water (the goal the last). False: no way. For: the ship it is for (other ships
+	 *  lying still are gone round where there is a way round them). */
+	bool FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& Out, const AVLTroopShip* For = nullptr) const;
+	/** Open water all along the line? */
+	bool LineOpen(const FVector2D& A, const FVector2D& B) const;
+	/** (2026-11-30) cm from that point of the water to the nearest that is not (0: none, or off the chart). */
+	float RoomAt(const FVector2D& P) const;
+	/** Where a ship sent to Point stops: the open cell nearest it (NearestOpen), or, within MaxShift of that, the nearest
+	 *  with WantRoom cm to the shore all round (a hull lies there in any heading) and no other ship lying still in the
+	 *  way; none: the roomiest there. False: no water a ship at From can reach. */
+	bool GoalNear(const FVector2D& From, const FVector2D& Point, float Reach, float WantRoom, float MaxShift, const AVLTroopShip* For, FVector2D& Out) const;
+	/** Is another ship than For lying still (or docking) with its hull within Margin of P? */
+	bool ShipIn(const FVector2D& P, float Margin, const AVLTroopShip* For) const;
+	/** Cells of room (to the nearest cell that is not water) under which a route's cell costs more (FindRoute). */
+	static constexpr float RouteRoom = 6.f;
 	/** The middle of the nearest cell within Reach that is not water (land, a quay), or false. */
 	bool NearestLand(const FVector2D& P, float Reach, FVector2D& Out) const;
 	/** The berth within Radius of Around that is nearest Prefer (see the class comment). For: the ship it is for
@@ -496,7 +519,6 @@ private:
 	bool ToCell(const FVector2D& P, FIntPoint& Out) const;
 	FVector2D CellMid(const FIntPoint& C) const { return Origin + (FVector2D(C) + 0.5f) * CellSize; }
 	int32 Idx(const FIntPoint& C) const { return C.Y * DimX + C.X; }
-	bool LineOpen(const FVector2D& A, const FVector2D& B) const;
 	int32 OpenCellNear(const FVector2D& P, int32 Rings, int32 Sea = 0) const;
 
 	UPROPERTY(Transient)
@@ -511,6 +533,8 @@ private:
 	TArray<int32> Sea;          // per open cell: which connected water it is part of (0: none)
 	TArray<uint8> Deep;         // (batch 4) per cell: 1 open with room all round (IsDeep)
 	TArray<FBox2D> Docks;       // (batch 4) the level's docks (Name:Dock), their bounds on the ground plane
-	bool LineKeep(const FVector2D& A, const FVector2D& B, const TArray<uint8>& OnRoute) const;
+	TArray<float> Room;         // (2026-11-30) per cell: cells to the nearest cell that is not water (RoomAt)
+	bool LineKeep(const FVector2D& A, const FVector2D& B, float MinRoom, const TArray<uint8>& Taken) const;
+	void MarkShips(const AVLTroopShip* For, TArray<uint8>& Out) const;
 	FCollisionQueryParams Probe;    // the chart's own trace: what a hull is kept clear of
 };

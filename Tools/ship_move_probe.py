@@ -275,7 +275,7 @@ def summary(r):
         min(r["min_gap"], 99999), r["holds"], r["goal_err"], r["landed"], r.get("note", ""))
 
 
-def run_map(g, key, targets, results):
+def run_map(g, key, targets, results, pairs_only=False):
     since = g.size()
     g.send("vl.Map %s" % key, 120)
     if not g.wait(r"match started on", 240, since):
@@ -294,7 +294,7 @@ def run_map(g, key, targets, results):
     for s in ships:
         charts[s["name"]] = Chart(g.ask("vl.Ship #%d chart 170" % s["i"], 2.0), (s["x"], s["y"]))
     tkey = targets.setdefault(key, {})
-    for s0 in mine:
+    for s0 in ([] if pairs_only else mine):
         chart = charts[s0["name"]]
         if s0["name"] not in tkey:
             tkey[s0["name"]] = pick_targets(chart, (s0["x"], s0["y"]))
@@ -321,92 +321,226 @@ def run_map(g, key, targets, results):
                     pm = parse_end(m.group(0))
             if pm:
                 laps = g.text(since).count("ship: %s on patrol: on to point" % s0["name"])
-                row = dict(map=key, ship=s0["name"], team=0, kind="patrol", arrived=laps >= 2, best=None, straight=0, note="%d turn(s) at a point" % laps, **{k: v for k, v in pm.items() if k != "name"})
+                row = dict(map=key, ship=s0["name"], team=0, kind="patrol", best=None)
+                row.update({k: v for k, v in pm.items() if k != "name"})
+                row.update(arrived=laps >= 2, note="%d turn(s) at a point" % laps)
                 results.append(row)
                 print("   %-8s %-22s %s" % ("patrol", s0["name"], summary(row)))
     # two ships: head on, to one point, the enemy's ferry home
     if len(ships) >= 2 and mine:
-        a = homes[mine[0]["name"]]
-        b = next(s for s in ships if s["name"] != a["name"])
-        chart = charts[a["name"]]
-        if "pair" not in tkey:
-            sa, sb = chart.nearest_open(a["x"], a["y"], True), chart.nearest_open(b["x"], b["y"], True)
-            dist = chart.dijkstra(sb) if sb else {}
-            # each to the deep water 40 m off the other's berth (along the way between them), and a point half way
-            path = []
-            if sa and sa in dist:
-                c = sa
-                while c != sb:
-                    path.append(c)
-                    c = min(((c[0] + da, c[1] + db) for da in (-1, 0, 1) for db in (-1, 0, 1) if (da or db) and (c[0] + da, c[1] + db) in dist), key=lambda n: dist[n])
-                path.append(sb)
-            if len(path) > 40:
-                tkey["pair"] = dict(a_to=chart.world(*path[-16]), b_to=chart.world(*path[15]), mid=chart.world(*path[len(path) // 2]))
-        pair = tkey.get("pair")
-        if pair:
-            for kind, ta, tb in (("cross", pair["a_to"], pair["b_to"]), ("meet", pair["mid"], pair["mid"])):
-                sa = next(c for c in g.ships() if c["name"] == a["name"])
-                sb = next(c for c in g.ships() if c["name"] == b["name"])
-                since = g.size()
-                g.send(["vl.Ship #%d sail %.0f %.0f" % ((sa["i"],) + tuple(ta)), "vl.Ship #%d sail %.0f %.0f" % ((sb["i"],) + tuple(tb))])
-                ends = {}
-                end = time.time() + 120
-                while time.time() < end and len(ends) < 2:
-                    for m in END.finditer(g.text(since)):
-                        if m.group(3) == "done":
-                            ends[m.group(1)] = parse_end(m.group(0))
-                    time.sleep(0.5)
-                for s, goal in ((sa, ta), (sb, tb)):
-                    r = ends.get(s["name"])
-                    row = dict(map=key, ship=s["name"], team=s["team"], kind=kind, goal=goal, best=route_len(chart, (s["x"], s["y"]), goal), straight=math.hypot(goal[0] - s["x"], goal[1] - s["y"]))
-                    if r:
-                        row.update({k: v for k, v in r.items() if k != "name"})
-                        row["arrived"] = math.hypot(r["x"] - goal[0], r["y"] - goal[1]) < 1500.0
-                        row["pace"] = r["t"] / ((row["best"] or row["straight"]) / CRUISE) if (row["best"] or row["straight"]) else 0
-                    else:
-                        row.update(arrived=False, note="TIMEOUT")
-                    results.append(row)
-                    print("   %-8s %-22s %s" % (kind, s["name"], summary(row)))
-            # the enemy's ship, left where it is (half way), is brought home by its commander's ferry (maps of several lands)
-            if b["team"] == 1 and b["landed"]:
-                t0 = time.time()
-                home = False
-                while time.time() - t0 < 150:
-                    cur = next((c for c in g.ships() if c["name"] == b["name"]), None)
-                    if cur and cur["landed"]:
-                        home = True
-                        break
-                    time.sleep(2.0)
-                row = dict(map=key, ship=b["name"], team=1, kind="ferry", arrived=home, best=None, straight=0, note="home and docked in %.0f s" % (time.time() - t0) if home else "not home in 150 s")
-                m = None
-                for m in END.finditer(g.text(since)):
-                    pass
-                results.append(row)
-                print("   %-8s %-22s %s" % ("ferry", b["name"], row["note"]))
-            sa = next(c for c in g.ships() if c["name"] == a["name"])
-            leg(g, chart, sa, "dock3", "sail %.0f %.0f" % a["land"], a["land"], results, dock=True)
+        run_pairs(g, key, ships, homes[mine[0]["name"]], tkey, results)
+
+
+def deep_room(chart):
+    """Cells to the nearest cell that is not deep, for every deep cell (a breadth-first count)."""
+    room = {}
+    q = []
+    for a in range(chart.n):
+        for b in range(chart.n):
+            if chart.at(a, b) != " ":
+                room[(a, b)] = 0
+                q.append((a, b))
+    i = 0
+    while i < len(q):
+        a, b = q[i]
+        i += 1
+        for da, db in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            n = (a + da, b + db)
+            if 0 <= n[0] < chart.n and 0 <= n[1] < chart.n and n not in room:
+                room[n] = room[(a, b)] + 1
+                q.append(n)
+    return room
+
+
+def run_pairs(g, key, ships, a, tkey, results):
+    b = next(s for s in ships if s["name"] != a["name"])
+    chart = None
+    if "pair" not in tkey:
+        # (the chart round the first wide enough to hold the second)
+        r = int(max(abs(a["x"] - b["x"]), abs(a["y"] - b["y"])) / CELL) + 60
+        chart = Chart(g.ask("vl.Ship #%d chart %d" % (a["i"], max(r, 170)), 3.0), (a["x"], a["y"]))
+        sa, sb = chart.nearest_open(a["x"], a["y"], True), chart.nearest_open(b["x"], b["y"], True)
+        dist = chart.dijkstra(sb) if sb else {}
+        # each to the deep water 40 m off the other's berth (along the way between them), and a point of open water
+        # about half way (the roomiest of its middle third)
+        path = []
+        if sa and sa in dist:
+            c = sa
+            while c != sb:
+                path.append(c)
+                c = min(((c[0] + da, c[1] + db) for da in (-1, 0, 1) for db in (-1, 0, 1) if (da or db) and (c[0] + da, c[1] + db) in dist), key=lambda n: dist[n])
+            path.append(sb)
+        if len(path) > 40:
+            room = deep_room(chart)
+            third = path[len(path) // 3: 2 * len(path) // 3]
+            mid = max(third, key=lambda c: room.get(c, 0))
+            tkey["pair"] = dict(a_to=chart.world(*path[-16]), b_to=chart.world(*path[15]), mid=chart.world(*mid))
+        else:
+            tkey["pair"] = None
+            print("   (no way between the two ships' berths on the chart: no two-ship orders)")
+    pair = tkey.get("pair")
+    if not pair:
+        return
+    if chart is None:
+        r = int(max(abs(a["x"] - b["x"]), abs(a["y"] - b["y"])) / CELL) + 60
+        chart = Chart(g.ask("vl.Ship #%d chart %d" % (a["i"], max(r, 170)), 3.0), (a["x"], a["y"]))
+    for kind, ta, tb in (("cross", pair["a_to"], pair["b_to"]), ("meet", pair["mid"], pair["mid"])):
+        sa = next(c for c in g.ships() if c["name"] == a["name"])
+        sb = next(c for c in g.ships() if c["name"] == b["name"])
+        since = g.size()
+        g.send(["vl.Ship #%d sail %.0f %.0f" % ((sa["i"],) + tuple(ta)), "vl.Ship #%d sail %.0f %.0f" % ((sb["i"],) + tuple(tb))])
+        ends = {}
+        end = time.time() + 150
+        while time.time() < end and len(ends) < 2:
+            for m in END.finditer(g.text(since)):
+                if m.group(3) == "done":
+                    ends[m.group(1)] = parse_end(m.group(0))
+            time.sleep(0.5)
+        for s, goal in ((sa, ta), (sb, tb)):
+            r = ends.get(s["name"])
+            row = dict(map=key, ship=s["name"], team=s["team"], kind=kind, goal=goal, best=route_len(chart, (s["x"], s["y"]), goal), straight=math.hypot(goal[0] - s["x"], goal[1] - s["y"]))
+            if r:
+                row.update({k: v for k, v in r.items() if k != "name"})
+            else:
+                row.update(arrived=False, note="TIMEOUT")
+            judge([row])
+            results.append(row)
+            print("   %-8s %-22s %s" % (kind, s["name"], summary(row)))
+    # the enemy's ship, left where it met the other, is brought home by its commander's ferry (maps of several lands)
+    if b["team"] == 1 and b["landed"]:
+        t0 = time.time()
+        home = False
+        while time.time() - t0 < 150:
+            cur = next((c for c in g.ships() if c["name"] == b["name"]), None)
+            if cur and cur["landed"] and math.hypot(cur["x"] - b["x"], cur["y"] - b["y"]) < 4000:
+                home = True
+                break
+            time.sleep(2.0)
+        row = dict(map=key, ship=b["name"], team=1, kind="ferry", arrived=home, best=None, straight=0, note="home and docked in %.0f s" % (time.time() - t0) if home else "not home in 150 s")
+        results.append(row)
+        print("   %-8s %-22s %s" % ("ferry", b["name"], row["note"]))
+    sa = next(c for c in g.ships() if c["name"] == a["name"])
+    leg(g, chart, sa, "dock3", "sail %.0f %.0f" % a["land"], a["land"], results, dock=True)
+
+
+SAMPLE = re.compile(r"shiplog: s (\S+) t=([\d.]+) at=([-\d]+),([-\d]+) yaw=([-\d]+) v=(\d+)")
+
+
+def add_crawl(results, log):
+    """Seconds each order spent crawling (under 1 m/s between two of the half-second samples, docking aside): the
+    ships' record counts only standing still as stuck, and a ship working itself off a shore at a few cm a second is
+    no better."""
+    trips = []
+    last = {}
+    acc = {}
+    with open(log, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            m = SAMPLE.search(line)
+            if m:
+                name, t, x, y = m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))
+                prev = last.get(name)
+                if prev and t > prev[0] and t - prev[0] < 1.5:
+                    if math.hypot(x - prev[1], y - prev[2]) < 100.0 * (t - prev[0]):
+                        acc[name] = acc.get(name, 0.0) + (t - prev[0])
+                last[name] = (t, x, y)
+                continue
+            m = END.search(line)
+            if m:
+                e = parse_end(m.group(0))
+                trips.append((e["name"], e["t"], e["travel"], acc.get(e["name"], 0.0)))
+                acc[e["name"]] = 0.0
+                last.pop(e["name"], None)
+    for r in results:
+        if "t" in r:
+            for name, t, travel, crawl in trips:
+                if name == r["ship"] and abs(t - r["t"]) < 0.05 and abs(travel - r["travel"]) < 1.5:
+                    r["crawl"] = crawl
+                    break
+
+
+ARRIVE = 2600.0     # cm: a sail order's end within this of the point (a ship stops on water with room for its hull: up to 25 m off a point by the shore)
+
+
+def judge(results):
+    """arrived: docked (dock orders), else stopped within ARRIVE of the point or docked by it; pace: seconds over the
+    best way's length at cruising speed."""
+    for r in results:
+        if "t" not in r or r["kind"] in ("patrol", "ferry"):
+            continue
+        if r["kind"].startswith("dock"):
+            r["arrived"] = r["landed"] > 0
+        else:
+            r["arrived"] = r["landed"] > 0 or math.hypot(r["x"] - r["goal"][0], r["y"] - r["goal"][1]) < ARRIVE
+        base = r.get("best") or r.get("straight") or 0
+        r["pace"] = r["t"] / (base / CRUISE) if base > 0 else 0.0
 
 
 def table(results):
-    print("\n| map | ship | order | arrived | s | best m | pace | stuck s | pivot s | aground s (max pts) | overlap s | holds | note |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("\n| map | ship | order | arrived | s | best m | pace | crawl s | stuck s | pivot s | aground s (max pts) | overlap s (gap m) | holds | note |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in results:
         if "t" in r:
-            print("| %s | %s | %s | %s | %.1f | %.0f | %.2f | %.1f | %.1f | %.1f (%d) | %.1f | %d | %s |" % (r["map"], r["ship"], r["kind"], "yes" if r.get("arrived") else "NO", r["t"], (r.get("best") or 0) / 100,
-                                                                                         r.get("pace", 0), r["stuck"], r["pivot"], r["aground_t"], r["aground_max"], r["overlap_t"], r["holds"], r.get("note", "")))
+            print("| %s | %s | %s | %s | %.1f | %.0f | %.2f | %.1f | %.1f | %.1f | %.1f (%d) | %.1f (%.1f) | %d | %s |" % (r["map"], r["ship"][12:], r["kind"], "yes" if r.get("arrived") else "NO", r["t"], (r.get("best") or 0) / 100,
+                  r.get("pace", 0), r.get("crawl", 0), r["stuck"], r["pivot"], r["aground_t"], r["aground_max"], r["overlap_t"], min(r["min_gap"], 1e5) / 100, r["holds"], r.get("note", "")))
         else:
-            print("| %s | %s | %s | %s | | | | | | | | | %s |" % (r["map"], r["ship"], r["kind"], "yes" if r.get("arrived") else "NO", r.get("note", "")))
+            print("| %s | %s | %s | %s | | | | | | | | | | %s |" % (r["map"], r["ship"][12:], r["kind"], "yes" if r.get("arrived") else "NO", r.get("note", "")))
+
+
+def totals(results):
+    """Per map: orders, arrived, the seconds, the best ways' seconds at cruise, crawl, stuck, aground, overlap, holds."""
+    out = {}
+    for r in results:
+        m = out.setdefault(r["map"], dict(n=0, ok=0, t=0.0, ideal=0.0, crawl=0.0, stuck=0.0, aground=0.0, overlap=0.0, holds=0))
+        m["n"] += 1
+        m["ok"] += 1 if r.get("arrived") else 0
+        if "t" in r and r["kind"] not in ("patrol", "ferry"):
+            m["t"] += r["t"]
+            m["ideal"] += (r.get("best") or r.get("straight") or 0) / CRUISE
+        if "t" in r:
+            m["crawl"] += r.get("crawl", 0)
+            m["stuck"] += r["stuck"] + r["pivot"]
+            m["aground"] += r["aground_t"]
+            m["overlap"] += r["overlap_t"]
+            m["holds"] += r["holds"]
+    return out
+
+
+def compare(fa, fb):
+    ra, rb = (json.load(open(f))["results"] for f in (fa, fb))
+    ta, tb = totals(ra), totals(rb)
+    print("| map | arrived | seconds sailing (best way at cruise) | crawl s | stuck+pivot s | aground s | overlap s | shore holds |")
+    print("|---|---|---|---|---|---|---|---|")
+    for k in ta:
+        a, b = ta[k], tb.get(k)
+        if not b:
+            continue
+        print("| %s | %d/%d -> %d/%d | %.0f -> %.0f (%.0f) | %.0f -> %.0f | %.0f -> %.0f | %.1f -> %.1f | %.1f -> %.1f | %d -> %d |" % (
+            k, a["ok"], a["n"], b["ok"], b["n"], a["t"], b["t"], a["ideal"], a["crawl"], b["crawl"], a["stuck"], b["stuck"], a["aground"], b["aground"], a["overlap"], b["overlap"], a["holds"], b["holds"]))
 
 
 def main(argv):
     tag = "run"
     tfile = None
+    pairs_only = False
     keys = []
     i = 0
+    if argv and argv[0] == "--report":
+        # --report JSON LOG: the table again (with the crawl from the log)
+        data = json.load(open(argv[1]))
+        add_crawl(data["results"], argv[2])
+        judge(data["results"])
+        table(data["results"])
+        json.dump(data, open(argv[1], "w"), indent=1)
+        return 0
+    if argv and argv[0] == "--compare":
+        compare(argv[1], argv[2])
+        return 0
     while i < len(argv):
         if argv[i] == "--tag":
             tag = argv[i + 1]
             i += 1
+        elif argv[i] == "--pairs":
+            pairs_only = True
         elif argv[i] == "--targets":
             tfile = argv[i + 1]
             i += 1
@@ -418,7 +552,7 @@ def main(argv):
         with open(tfile) as f:
             targets = json.load(f)["targets"]
             for m in targets.values():
-                for s in m.values():
+                for s in [v for v in m.values() if v]:
                     for k in list(s):
                         s[k] = tuple(s[k]) if isinstance(s[k], list) else ({kk: tuple(vv) for kk, vv in s[k].items()} if isinstance(s[k], dict) else s[k])
     g = Game(tag)
@@ -431,13 +565,17 @@ def main(argv):
         g.send(["vl.Opt.IdleThrottle 0"])
         for key in keys or MAPS:
             try:
-                run_map(g, key, targets, results)
+                run_map(g, key, targets, results, pairs_only)
             except (RuntimeError, StopIteration, ValueError) as e:
                 print("== %s: ERROR %s" % (key, e))
             with open(out, "w") as f:
                 json.dump(dict(results=results, targets=targets), f, indent=1)
     finally:
         g.stop()
+    add_crawl(results, g.log)
+    judge(results)
+    with open(out, "w") as f:
+        json.dump(dict(results=results, targets=targets), f, indent=1)
     table(results)
     print("\n(%s)" % out)
     return 0

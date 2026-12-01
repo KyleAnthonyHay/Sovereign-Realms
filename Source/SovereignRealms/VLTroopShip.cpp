@@ -12,6 +12,7 @@
 #include "VLPlayerController.h"
 #include "VLTroopShipDeck.inl"
 
+#include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -37,6 +38,8 @@ namespace
 	constexpr float ChartMargin = 3000.f;       // the chart reaches this far beyond the ground's bounds
 	constexpr float SideGap = 55.f;             // the water kept between the hull and a quay it lies alongside
 	constexpr float MaxSlide = 900.f;           // the furthest it comes sideways to lie alongside
+	constexpr float AsternSpeed = 250.f;        // (2026-11-30) cm a second going astern (out of a slip too narrow to turn in)
+	constexpr float LaneOffset = 2.f * Deck::HalfBeam + 250.f;  // (2026-11-30) how far off its way it keeps, passing another ship
 	constexpr float LandDown = 190.f, LandUp = 120.f;   // ground this far under / over the entry port's sill takes the gangplank
 
 	FVector2D Dir2D(float YawDeg)
@@ -70,6 +73,33 @@ namespace
 
 	TAutoConsoleVariable<int32> CVarShipLog(TEXT("vl.Ship.Log"), 0,
 		TEXT("1: a line for each order a ship carries out (time, way sailed, stuck, aground, overlap with other ships); 2: and where it is twice a second (Tools/ship_move_probe.py)"));
+
+	/** cm between two segments on the water (0: they cross). */
+	float SegGap(const FVector2D& A0, const FVector2D& A1, const FVector2D& B0, const FVector2D& B1)
+	{
+		auto Cross = [](const FVector2D& U, const FVector2D& V) { return U.X * V.Y - U.Y * V.X; };
+		const FVector2D DA = A1 - A0, DB = B1 - B0;
+		const float D1 = Cross(DA, B0 - A0), D2 = Cross(DA, B1 - A0), D3 = Cross(DB, A0 - B0), D4 = Cross(DB, A1 - B0);
+		if (((D1 > 0.f) != (D2 > 0.f)) && ((D3 > 0.f) != (D4 > 0.f)))
+		{
+			return 0.f;
+		}
+		auto PtSeg = [](const FVector2D& P, const FVector2D& S0, const FVector2D& S1)
+		{
+			const FVector2D D = S1 - S0;
+			const float T = D.SizeSquared() > 1.f ? FMath::Clamp(FVector2D::DotProduct(P - S0, D) / D.SizeSquared(), 0.f, 1.f) : 0.f;
+			return FVector2D::Distance(P, S0 + D * T);
+		};
+		return FMath::Min(FMath::Min(PtSeg(A0, B0, B1), PtSeg(A1, B0, B1)), FMath::Min(PtSeg(B0, A0, A1), PtSeg(B1, A0, A1)));
+	}
+
+	/** (2026-11-30) cm between two hulls lying so (each a capsule along its keel, as wide as its beam; < 0: they overlap). */
+	float HullGap(const FVector2D& PA, float YawA, const FVector2D& PB, float YawB)
+	{
+		const FVector2D FA = Dir2D(YawA), FB = Dir2D(YawB);
+		const float Aft = Deck::SternX + Deck::HalfBeam, Fore = Deck::StemX - Deck::HalfBeam;
+		return SegGap(PA + FA * Aft, PA + FA * Fore, PB + FB * Aft, PB + FB * Fore) - 2.f * Deck::HalfBeam;
+	}
 
 	/** Do two hulls overlap (their outlines on the water)? OutGap: about how far apart their sides are (0 overlapping). */
 	bool HullsOverlap(const AVLTroopShip* A, const AVLTroopShip* B, float& OutGap)
@@ -779,20 +809,32 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	}
 	const FVector2D From(GetActorLocation());
 	const FVector2D Target(Point);
-	FVector2D Goal;
+	FVector2D Near, Goal;
 	TArray<FVector2D> Route;
-	if (!Fleet->NearestOpen(From, Target, 15000.f, Goal) || !Fleet->FindRoute(From, Goal, Route))
+	if (!Fleet->NearestOpen(From, Target, 15000.f, Near))
+	{
+		return false;
+	}
+	bLegStop = bLast && !bPatrol;
+	// the end of its course by land (the land clicked, or land close by where it stops): it docks there
+	FVector2D Land;
+	bLegDock = bLegStop && (!Fleet->IsWater(Target) || Fleet->NearestLand(Near, 1400.f, Land));
+	// (2026-11-30) where it stops (or turns, on a patrol): water with room for the whole hull in any heading near the
+	// point (12.5 m to the shore, within 25 m), not a cell its middle barely fits where its ends lie on the shore; by
+	// the land it docks at, nearer (7.5 m, within 12 m: the berth is found from there). Clear of ships lying still
+	if (!Fleet->GoalNear(From, Target, 15000.f, bLegDock ? 750.f : 1250.f, bLegDock ? 1200.f : 2500.f, this, Goal) || !Fleet->FindRoute(From, Goal, Route, this))
 	{
 		return false;
 	}
 	Path = MoveTemp(Route);
 	LegTarget = Point;
-	bLegStop = bLast && !bPatrol;
-	// the end of its course by land (the land clicked, or land close by where it stops): it docks there
-	FVector2D Land;
-	bLegDock = bLegStop && (!Fleet->IsWater(Target) || Fleet->NearestLand(Goal, 1400.f, Land));
 	bCastingOff = !Fleet->IsOpen(From);     // (hard by a shore: clear of it first)
 	Blocked = 0.f;
+	ShipWait = 0.f;
+	DockTry = 0.f;
+	bAstern = false;
+	AsternBan = 0.f;
+	SwingDir = 0.f;
 	BestLeft = TNumericLimits<float>::Max();
 	bForceTurn = false;
 	Escapes = 0;
@@ -803,8 +845,10 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 		const FVector2D First = (Path.Num() > 1 && FVector2D::Distance(Path[0], From) < 300.f) ? Path[1] : Path[0];
 		const float Yaw = GetActorRotation().Yaw;
 		const float Need = FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, FMath::RadiansToDegrees(FMath::Atan2(First.Y - From.Y, First.X - From.X))));
+		// (2026-11-30) or its way ahead, as it lies, blocked within a few metres (its bow hard by a quay's corner)
+		const bool bAheadClear = Fleet->HullAground(From + Dir2D(Yaw) * 600.f, Yaw) <= Fleet->HullAground(From, Yaw);
 		FVector2D Shore;
-		if (Need > 50.f && Fleet->NearestLand(From, 1500.f, Shore))
+		if ((Need > 50.f || !bAheadClear) && Fleet->NearestLand(From, 1500.f, Shore))
 		{
 			const FVector2D Away = (From - Shore).GetSafeNormal();
 			for (const float D : { 1100.f, 800.f, 500.f })
@@ -814,7 +858,7 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 				{
 					// (and its course from there: not back past the berth it has just left)
 					TArray<FVector2D> Again;
-					if (Fleet->FindRoute(Off, Goal, Again))
+					if (Fleet->FindRoute(Off, Goal, Again, this))
 					{
 						Path = MoveTemp(Again);
 					}
@@ -824,6 +868,12 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 				}
 			}
 		}
+	}
+	// (2026-11-30) it steers along the way from where it lies; the route's first cell, where it already is, is no corner
+	PathFrom = From;
+	if (!bCastingOff && Path.Num() > 1 && FVector2D::Distance(Path[0], From) < 400.f)
+	{
+		Path.RemoveAt(0);
 	}
 	bDocking = false;
 	bLanded = false;
@@ -1049,59 +1099,293 @@ void AVLTroopShip::TickSailing(float Dt)
 		return;
 	}
 	const FVector2D Pos(Loc);
-	FVector2D To = Path[0] - Pos;
-	float Dist = To.Size();
 	// (batch 4, the owner: no running aground) the shore is a wall: no step or turn puts more of the hull over the
 	// ground than lies over it now (HullAground: 0 at sea, so none at all; a little at a berth, so it can cast off)
 	const int32 Aground = Fleet->HullAground(Pos, Yaw0);
 	// (its middle on a cell of the chart that is not water, as in a berth hard by a quay: the hull's own points say)
 	const bool bOnWater = Fleet->IsWater(Pos);
 	auto Fits = [Fleet, Aground, bOnWater](const FVector2D& P, float Y) { return (Fleet->IsWater(P) || !bOnWater) && Fleet->HullAground(P, Y) <= Aground; };
+	// (2026-11-30) nor does a step take its hull into another ship's (ships under way stay as they are: they move on;
+	// one that has stood in its way a while it slips past, so two can never lock each other in a strait)
+	struct FNear
+	{
+		const AVLTroopShip* Ship;
+		FVector2D At;
+		float Yaw;
+		FVector2D Vel;
+		bool bMoving;
+	};
+	TArray<FNear, TInlineAllocator<4>> Near;
+	for (const TWeakObjectPtr<AVLTroopShip>& Other : Fleet->GetShips())
+	{
+		const AVLTroopShip* O = Other.Get();
+		if (O && O != this && O->IsAfloat() && FVector::Dist2D(O->GetActorLocation(), Loc) < 7000.f)
+		{
+			const bool bMoving = O->Path.Num() > 0 && !O->bDocking && !O->bCastingOff;
+			Near.Add({ O, FVector2D(O->GetActorLocation()), float(O->GetActorRotation().Yaw), bMoving ? Dir2D(O->GetActorRotation().Yaw) * (O->bAstern ? -O->Speed : O->Speed) : FVector2D::ZeroVector, bMoving });
+		}
+	}
+	const bool bSlip = ShipWait > 6.f;
+	auto ShipsClear = [&Near, &Pos, Yaw0, bSlip](const FVector2D& P, float Y)
+	{
+		for (const FNear& N : Near)
+		{
+			const float Gap = HullGap(P, Y, N.At, N.Yaw);
+			if (!bSlip && Gap < 160.f && Gap < HullGap(Pos, Yaw0, N.At, N.Yaw) - 0.5f)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
 	if (bCastingOff)
 	{
 		// sideways off the quay, as it lies, to the open water its course starts from
+		const FVector2D To = Path[0] - Pos;
+		const float Dist = To.Size();
 		const float Move = FMath::Min(220.f * Dt, Dist);
 		const FVector2D Off = Pos + To.GetSafeNormal() * Move;
+		PathFrom = Pos;
 		if (!Fits(Off, Yaw))
 		{
 			bCastingOff = false;        // (the way off is not clear: it sails on from here, round what is there)
 			return;
 		}
+		if (!ShipsClear(Off, Yaw))
+		{
+			ShipWait += Dt;
+			return;
+		}
 		Loc.X = Off.X;
 		Loc.Y = Off.Y;
 		bCastingOff = Dist - Move > 60.f;
+		if (!bCastingOff && Path.Num() > 1)
+		{
+			Path.RemoveAt(0);
+		}
 		SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw, 0.f));
 		return;
 	}
-	// (a point it sails on from, a patrol's or a course's: passed at a ship's length, under way)
-	const bool bLast = Path.Num() == 1;
-	if (Dist < (bLast && bLegStop ? 40.f : (bLast ? 700.f : 500.f)))
+	// (2026-11-30) it steers along its way, not from corner to corner: a corner is passed once it is level with it (or
+	// near it), and it heads for a point of the way a little ahead (as a helmsman does), so it swings round a corner
+	// on an arc instead of coming to it, stopping and turning there
+	for (int32 Guard = 0; Guard < 8 && Path.Num() > 0; ++Guard)
 	{
-		Path.RemoveAt(0);
-		if (Path.Num() == 0)
+		const bool bLast = Path.Num() == 1;
+		const FVector2D Seg = Path[0] - PathFrom;
+		const float T = Seg.SizeSquared() > 1.f ? FVector2D::DotProduct(Pos - PathFrom, Seg) / Seg.SizeSquared() : 1.f;
+		const float D = FVector2D::Distance(Pos, Path[0]);
+		// (a point it sails on from, a patrol's or a course's: passed at a ship's length, under way)
+		const bool bPassed = bLast ? D < (bLegStop ? 40.f : 700.f) : (D < 600.f || (T >= 1.f && D < 2500.f));
+		if (!bPassed)
+		{
+			break;
+		}
+		if (bLast)
 		{
 			SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw, 0.f));
 			Arrive();
 			return;
 		}
-		To = Path[0] - Pos;
-		Dist = To.Size();
+		PathFrom = Path[0];
+		Path.RemoveAt(0);
 	}
+	const FVector2D To = Path[0] - Pos;
+	const float Dist = To.Size();
 	float Left = Dist;
 	for (int32 i = 1; i < Path.Num(); ++i)
 	{
 		Left += FVector2D::Distance(Path[i - 1], Path[i]);
 	}
-	const float Want = FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X));
-	const float Err = FMath::FindDeltaAngleDegrees(Yaw, Want);
+	// (2026-11-30) sent to dock: once a berth by where it was sent is within reach, it goes in (the docking move) rather
+	// than first feeling its way in toward the shore, where its ends have no room
+	if (bLegDock && Path.Num() == 1 && Left < 1500.f)
+	{
+		DockTry -= Dt;
+		FVLBerth Berth;
+		if (DockTry <= 0.f && Fleet->FindBerth(Pos, DockRange, FVector2D(LegTarget), this, Berth))
+		{
+			StartDock(Berth);
+			return;
+		}
+		DockTry = DockTry <= 0.f ? 0.5f : DockTry;
+	}
+	// the point it heads for: along its way from level with it, a little ahead (less where there is little room)
+	const float RoomHere = Fleet->RoomAt(Pos);
+	const float Look = FMath::Clamp(Speed * 0.9f, 500.f, FMath::Max(500.f, FMath::Min(1300.f, 2.f * (RoomHere - Deck::HalfBeam))));
+	auto AlongWay = [this, &Pos](float Reach)
+	{
+		const FVector2D Seg = Path[0] - PathFrom;
+		const float T = Seg.SizeSquared() > 1.f ? FMath::Clamp(FVector2D::DotProduct(Pos - PathFrom, Seg) / Seg.SizeSquared(), 0.f, 1.f) : 1.f;
+		FVector2D P = PathFrom + Seg * T;
+		for (int32 k = 0; k < Path.Num(); ++k)
+		{
+			const float L = FVector2D::Distance(P, Path[k]);
+			if (L >= Reach)
+			{
+				return P + (Path[k] - P) * (Reach / FMath::Max(L, 1.f));
+			}
+			Reach -= L;
+			P = Path[k];
+		}
+		return P;
+	};
+	FVector2D Aim = AlongWay(Look);
+	if (!Fleet->LineOpen(Pos, Aim))
+	{
+		Aim = Path[0];          // (the shore between it and that: for the corner itself)
+	}
 	const bool bCreep = bLegStop && Path.Num() == 1 && Dist < 450.f;        // the last of the way: straight to the spot, whichever way it heads
+	// (2026-11-30) other ships, seen five seconds ahead: head on, both keep a ship's breadth to starboard of their
+	// way; overtaking, it keeps that far off the other's side at its pace; one lying still it passes the same way;
+	// crossing, the one that has the other on its starboard side gives way (slows, and passes astern of it)
+	const FVector2D Fwd0 = Dir2D(Yaw0);
+	float Bias = 0.f, Cap = Cruise;
+	for (const FNear& N : Near)
+	{
+		const float Now = HullGap(Pos, Yaw0, N.At, N.Yaw);
+		float Soon = Now;
+		for (const float Tau : { 0.75f, 1.5f, 2.5f, 3.5f, 5.f })
+		{
+			Soon = FMath::Min(Soon, HullGap(Pos + Fwd0 * (bAstern ? -Speed : Speed) * Tau, Yaw0, N.At + N.Vel * Tau, N.Yaw));
+		}
+		if (Soon > 600.f || Soon >= Now - 1.f)
+		{
+			continue;               // (clear, or not closing)
+		}
+		const FVector2D D = N.At - Pos;
+		const float Side = Fwd0.X * D.Y - Fwd0.Y * D.X;        // > 0: it lies to starboard
+		const float Ahead = FVector2D::DotProduct(Fwd0, D);
+		const float Rel = FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw0, N.Yaw));
+		if (!N.bMoving || (Rel < 50.f && Ahead > 0.f))
+		{
+			LaneSide = Side > 0.f ? -1.f : 1.f;
+			LaneT = 3.f;
+			Cap = FMath::Min(Cap, N.bMoving ? FMath::Max(N.Vel.Size() * 0.9f, 150.f) : Cruise * 0.5f);
+		}
+		else if (Rel > 135.f)
+		{
+			LaneSide = 1.f;
+			LaneT = 3.f;
+			Cap = FMath::Min(Cap, Cruise * 0.6f);
+		}
+		else if (Rel >= 50.f && Side > 0.f)
+		{
+			Bias += 30.f;
+			Cap = FMath::Min(Cap, Cruise * 0.25f);
+		}
+	}
+	LaneT = FMath::Max(LaneT - Dt, 0.f);
+	if (LaneT > 0.f && !bCreep)
+	{
+		// its way further on, shifted a ship's breadth and more to that side (less where the water is narrower; none
+		// where there is no room: it waits for the other, or slips by in the end)
+		const FVector2D Far = AlongWay(FMath::Max(Look, 1500.f));
+		const FVector2D Dir = (Far - Pos).GetSafeNormal();
+		const FVector2D Right(-Dir.Y, Dir.X);
+		for (const float Off : { LaneOffset, LaneOffset * 0.6f })
+		{
+			const FVector2D P = Far + Right * (LaneSide * Off);
+			if (Fleet->IsOpen(P) && Fleet->RoomAt(P) > FMath::Min(900.f, Fleet->RoomAt(Far)) && Fleet->LineOpen(Pos, P))
+			{
+				Aim = P;
+				break;
+			}
+		}
+	}
+	const FVector2D ToAim = Aim - Pos;
+	float Want = FMath::RadiansToDegrees(FMath::Atan2(ToAim.Y, ToAim.X));
+	Want += FMath::Clamp(Bias, -50.f, 50.f);
+	// (2026-11-30) its way lies astern and there is no room to swing round where it lies (a slip between a pier and
+	// the shore): it backs out stern first, slowly, to water where it can turn
+	const float ErrAhead = FMath::FindDeltaAngleDegrees(Yaw, Want);
+	// (which way can it swing round to its way where it lies? Its hull turned by steps of 30 degrees all clear, the
+	// short way round first; 0: neither)
+	auto CanSwing = [&Fits, &Pos, Yaw0, ErrAhead, RoomHere]()
+	{
+		const float Short = ErrAhead >= 0.f ? 1.f : -1.f;
+		if (RoomHere > Deck::StemX + 300.f)
+		{
+			return Short;
+		}
+		for (const float Dir : { Short, -Short })
+		{
+			const float Need = Dir * ErrAhead > 0.f ? FMath::Abs(ErrAhead) : 360.f - FMath::Abs(ErrAhead);
+			bool bClear = true;
+			for (float A = 30.f; A < Need + 29.f && bClear; A += 30.f)
+			{
+				bClear = Fits(Pos, Yaw0 + Dir * FMath::Min(A, Need));
+			}
+			if (bClear)
+			{
+				return Dir;
+			}
+		}
+		return 0.f;
+	};
+	AsternBan = FMath::Max(AsternBan - Dt, 0.f);
+	AsternCheck -= Dt;
+	if (!bAstern && !bCreep && AsternBan <= 0.f && FMath::Abs(ErrAhead) > 110.f && Speed < 200.f && AsternCheck <= 0.f)
+	{
+		AsternCheck = 0.3f;
+		SwingDir = CanSwing();
+		if (SwingDir == 0.f)
+		{
+			bAstern = true;
+			AsternFrom = Pos;
+			AsternClear = 0.f;
+			Speed = 0.f;
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: no room to turn at %.0f %.0f: it goes astern"), *GetName(), Pos.X, Pos.Y);
+		}
+	}
+	else if (bAstern)
+	{
+		// (room to swing: a little further astern, a ship's beam more, and it turns)
+		if (AsternCheck <= 0.f)
+		{
+			SwingDir = CanSwing();
+			AsternClear = SwingDir != 0.f ? AsternClear + 0.3f : 0.f;
+		}
+		if (FMath::Abs(ErrAhead) < 70.f || bCreep || FVector2D::Distance(Pos, AsternFrom) > 4000.f || AsternClear > 1.2f)
+		{
+			bAstern = false;
+			AsternBan = 5.f;
+			Speed = 0.f;
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: room to turn at %.0f %.0f, %.0f m astern"), *GetName(), Pos.X, Pos.Y, FVector2D::Distance(Pos, AsternFrom) / 100.f);
+		}
+	}
+	AsternCheck = AsternCheck <= 0.f ? 0.3f : AsternCheck;
+	// (swinging round a long way, it keeps turning the way it found clear, not whichever is shorter from moment to moment)
+	SwingDir = FMath::Abs(ErrAhead) > 60.f ? SwingDir : 0.f;
+	const float Err = bAstern ? FMath::FindDeltaAngleDegrees(Yaw, Want + 180.f)
+		: (SwingDir != 0.f ? SwingDir * (SwingDir * ErrAhead > 0.f ? FMath::Abs(ErrAhead) : 360.f - FMath::Abs(ErrAhead)) : ErrAhead);
 	// it turns as it goes, quicker the slower it is; off its heading it loses way, so it never circles a corner
-	const float Turn = TurnRate * (1.f + 0.8f * (1.f - FMath::Clamp(Speed / Cruise, 0.f, 1.f)));
+	const float Turn = TurnRate * (1.f + 0.8f * (1.f - FMath::Clamp(Speed / Cruise, 0.f, 1.f))) * (bAstern ? 0.5f : 1.f);
 	if (!bCreep)
 	{
 		Yaw += FMath::Clamp(Err, -Turn * Dt, Turn * Dt);
 	}
-	float Target = Cruise * FMath::Clamp(1.f - FMath::Abs(Err) / 55.f, 0.06f, 1.f);
+	float Target = FMath::Min(Cap, (bAstern ? AsternSpeed : Cruise) * FMath::Clamp(1.f - FMath::Abs(Err) / 60.f, bAstern ? 0.3f : 0.1f, 1.f));
+	// (2026-11-30) the corners ahead: slow enough by each to swing round it within the room there (its turning circle
+	// grows with its speed), braking for it in good time
+	{
+		const float W = FMath::DegreesToRadians(TurnRate);
+		float Ahead = Dist;
+		for (int32 i = 0; i + 1 < Path.Num() && i < 4 && Ahead < 6000.f; ++i)
+		{
+			const FVector2D In = (Path[i] - (i == 0 ? PathFrom : Path[i - 1])).GetSafeNormal();
+			const FVector2D Out = (Path[i + 1] - Path[i]).GetSafeNormal();
+			const float Theta = FMath::Acos(FMath::Clamp(FVector2D::DotProduct(In, Out), -1.f, 1.f));
+			if (Theta > 0.1f)
+			{
+				const float Spare = FMath::Max(Fleet->RoomAt(Path[i]) - Deck::HalfBeam, 200.f);
+				const float R = Spare / FMath::Max(1.f / FMath::Max(FMath::Cos(Theta * 0.5f), 0.05f) - 1.f, 0.01f);
+				const float VCorner = FMath::Max(1.8f * R * W / (1.f + 0.8f * R * W / Cruise), 120.f);
+				Target = FMath::Min(Target, FMath::Sqrt(FMath::Square(VCorner) + 2.f * Accel * 1.5f * Ahead));
+			}
+			Ahead += FVector2D::Distance(Path[i], Path[i + 1]);
+		}
+	}
 	if (bLegStop)
 	{
 		Target = FMath::Min(Target, FMath::Sqrt(2.f * Accel * FMath::Max(Left - 30.f, 0.f)) + 50.f);
@@ -1111,12 +1395,11 @@ void AVLTroopShip::TickSailing(float Dt)
 		Target = FMath::Min(Target, 160.f);
 	}
 	Speed = Speed < Target ? FMath::Min(Speed + Accel * Dt, Target) : FMath::Max(Speed - Accel * 2.f * Dt, Target);
-	const FVector2D Step = (bCreep ? To.GetSafeNormal() : Dir2D(Yaw)) * FMath::Min(Speed * Dt, bCreep ? Dist : 1e9f);
+	const FVector2D Step = (bCreep ? To.GetSafeNormal() : Dir2D(Yaw) * (bAstern ? -1.f : 1.f)) * FMath::Min(Speed * Dt, bCreep ? Dist : 1e9f);
 	const FVector2D Next = Pos + Step;
 	// the way it would go, else the first of these the shore leaves it: turn where it lies; on as it heads (toward
 	// where it goes); sideways away from the shore; astern turning; straight astern (a ship hard by a quay works its way
 	// off it so). Stuck long, it may swing round where it lies whatever its ends brush (as before batch 4)
-	const FVector2D Fwd0 = Dir2D(Yaw0);
 	const FVector2D Ahead = Pos + Fwd0 * FMath::Max(Speed, 120.f) * Dt;
 	const FVector2D Astern = Pos - Fwd0 * 100.f * Dt;
 	FVector2D Land;
@@ -1124,48 +1407,112 @@ void AVLTroopShip::TickSailing(float Dt)
 	const FVector2D Off = bLand ? Pos + (Pos - Land).GetSafeNormal() * 120.f * Dt : Pos;
 	const bool bTurn = Yaw != Yaw0;
 	const bool bToward = FVector2D::DotProduct(Fwd0, To) > 0.f;
-	if (Fits(Next, Yaw))
+	bool bShipHeld = false, bShoreHeld = false;
+	if (Fits(Next, Yaw) && ShipsClear(Next, Yaw))
 	{
 		Loc.X = Next.X;
 		Loc.Y = Next.Y;
 	}
-	else if (bTurn && (Fits(Pos, Yaw) || bForceTurn))
+	else if (bAstern && Fits(Next, Yaw))
 	{
+		bShipHeld = true;           // (a ship astern of it: it waits)
 		Speed = 0.f;
-	}
-	else if (bToward && Fits(Ahead, Yaw0))
-	{
 		Yaw = Yaw0;
-		Speed = FMath::Max(Speed * 0.9f, 120.f);
-		Loc.X = Ahead.X;
-		Loc.Y = Ahead.Y;
 	}
-	else if (bLand && Fits(Off, Yaw0))
+	else if (bAstern)
 	{
+		// held going astern: as it used to, it works its way out (below), and tries astern again in a while
+		bShoreHeld = true;
+		bAstern = false;
+		AsternBan = 3.f;
+		Speed = 0.f;
 		Yaw = Yaw0;
-		Speed = 0.f;
-		Loc.X = Off.X;
-		Loc.Y = Off.Y;
 	}
-	else if (bTurn && Fits(Astern, Yaw))
+	else if (Fits(Next, Yaw))
 	{
+		// another ship in the way: it waits (turning to its course if it can), and gives up its stop by it
+		bShipHeld = true;
 		Speed = 0.f;
-		Loc.X = Astern.X;
-		Loc.Y = Astern.Y;
+		Yaw = bTurn && Fits(Pos, Yaw) && ShipsClear(Pos, Yaw) ? Yaw : Yaw0;
 	}
-	else if (Fits(Astern, Yaw0))
+	else if (bCreep)
 	{
-		Yaw = Yaw0;
-		Speed = 0.f;
-		Loc.X = Astern.X;
-		Loc.Y = Astern.Y;
+		// the last few metres to the spot, and the hull will not lie there: it stops where it is
+		SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw0, 0.f));
+		Arrive();
+		return;
 	}
 	else
 	{
-		Yaw = Yaw0;             // (hard against the shore every way)
-		Speed = 0.f;
+		bShoreHeld = true;
+		if (bTurn && ((Fits(Pos, Yaw) && ShipsClear(Pos, Yaw)) || bForceTurn))
+		{
+			Speed = 0.f;
+		}
+		else if (bToward && Fits(Ahead, Yaw0) && ShipsClear(Ahead, Yaw0))
+		{
+			Yaw = Yaw0;
+			Speed = FMath::Max(Speed * 0.9f, 120.f);
+			Loc.X = Ahead.X;
+			Loc.Y = Ahead.Y;
+		}
+		else if (bLand && Fits(Off, Yaw0) && ShipsClear(Off, Yaw0))
+		{
+			Yaw = Yaw0;
+			Speed = 0.f;
+			Loc.X = Off.X;
+			Loc.Y = Off.Y;
+		}
+		else if (bTurn && Fits(Astern, Yaw) && ShipsClear(Astern, Yaw))
+		{
+			Speed = 0.f;
+			Loc.X = Astern.X;
+			Loc.Y = Astern.Y;
+		}
+		else if (Fits(Astern, Yaw0) && ShipsClear(Astern, Yaw0))
+		{
+			Yaw = Yaw0;
+			Speed = 0.f;
+			Loc.X = Astern.X;
+			Loc.Y = Astern.Y;
+		}
+		else
+		{
+			Yaw = Yaw0;             // (hard against the shore every way)
+			Speed = 0.f;
+		}
 	}
 	SetActorLocationAndRotation(Loc, FRotator(0.f, Yaw, 0.f));
+	ShipWait = bShipHeld ? ShipWait + Dt : 0.f;
+	if (bShipHeld && ShipWait > 1.5f && ShipWait - Dt <= 1.5f && !(bLegStop && Left < 3500.f))
+	{
+		// a ship lying in its way (or not giving way): a way round it, from here (and, the ship lying where it was to
+		// stop, to water beside it)
+		FVector2D Goal = Path.Last();
+		FVector2D Free;
+		if (bLegStop && Fleet->ShipIn(Goal, Deck::StemX + 200.f, this) && Fleet->GoalNear(Pos, Goal, 15000.f, 1250.f, 3500.f, this, Free))
+		{
+			Goal = Free;
+		}
+		TArray<FVector2D> Again;
+		if (Fleet->FindRoute(Pos, Goal, Again, this) && Again.Num() > 0)
+		{
+			Path = MoveTemp(Again);
+			PathFrom = Pos;
+			if (Path.Num() > 1 && FVector2D::Distance(Path[0], Pos) < 400.f)
+			{
+				Path.RemoveAt(0);
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: a ship in its way at %.0f %.0f: round it (%d corner(s))"), *GetName(), Pos.X, Pos.Y, Path.Num());
+		}
+	}
+	// (2026-11-30) by the end of its course and held there (the shore, or a ship lying where it was to stop): that is
+	// where it stops (and docks, if it was to), at once rather than after a long while
+	if (bLegStop && ((bShipHeld && ShipWait > 1.f && Left < 3500.f) || (Path.Num() == 1 && bShoreHeld && Left < 2500.f && Blocked > 1.5f)))
+	{
+		Arrive();
+		return;
+	}
 	// getting on? (the way still to go shorter by a metre within a while; working off a quay counts as long as it takes)
 	if (Left < BestLeft - 100.f)
 	{
@@ -1173,8 +1520,12 @@ void AVLTroopShip::TickSailing(float Dt)
 		Blocked = 0.f;
 		return;
 	}
+	if (bShipHeld)
+	{
+		return;                     // (waiting for a ship is no shore holding it)
+	}
 	Blocked += Dt;
-	if (Blocked < 9.f)
+	if (Blocked < 5.f)
 	{
 		return;
 	}
@@ -1193,7 +1544,7 @@ void AVLTroopShip::TickSailing(float Dt)
 	if (++Escapes <= 2 && Fleet->NearestDeep(Pos, 2000.f, Deep) && FVector2D::Distance(Deep, Pos) > 50.f)
 	{
 		TArray<FVector2D> Again;
-		if (Fleet->FindRoute(Deep, Path.Last(), Again))
+		if (Fleet->FindRoute(Deep, Path.Last(), Again, this))
 		{
 			Path = MoveTemp(Again);
 		}
@@ -2205,6 +2556,40 @@ bool UVLFleet::EnsureChart(float SeaZ)
 			NumDeep += bAll ? 1 : 0;
 		}
 	}
+	// (2026-11-30) the room round each cell: cells to the nearest that is not water (the chart's edge is no water),
+	// two chamfer passes. Routes keep where a hull has room to swing (FindRoute), and stop there (GoalNear)
+	Room.Init(0.f, DimX * DimY);
+	{
+		const float Far = 60.f;
+		for (int32 i = 0; i < Room.Num(); ++i)
+		{
+			const int32 x = i % DimX, y = i / DimX;
+			Room[i] = (Water[i] && x > 0 && y > 0 && x < DimX - 1 && y < DimY - 1) ? Far : 0.f;
+		}
+		auto Relax = [this](int32 x, int32 y, int32 dx, int32 dy, float W)
+		{
+			const int32 nx = x + dx, ny = y + dy;
+			if (nx >= 0 && ny >= 0 && nx < DimX && ny < DimY)
+			{
+				float& R = Room[y * DimX + x];
+				R = FMath::Min(R, Room[ny * DimX + nx] + W);
+			}
+		};
+		for (int32 y = 0; y < DimY; ++y)
+		{
+			for (int32 x = 0; x < DimX; ++x)
+			{
+				Relax(x, y, -1, 0, 1.f); Relax(x, y, 0, -1, 1.f); Relax(x, y, -1, -1, 1.4142f); Relax(x, y, 1, -1, 1.4142f);
+			}
+		}
+		for (int32 y = DimY - 1; y >= 0; --y)
+		{
+			for (int32 x = DimX - 1; x >= 0; --x)
+			{
+				Relax(x, y, 1, 0, 1.f); Relax(x, y, 0, 1, 1.f); Relax(x, y, 1, 1, 1.4142f); Relax(x, y, -1, 1, 1.4142f);
+			}
+		}
+	}
 	// (batch 4) the level's docks: a berth by one needs no straight shore (FindBerth)
 	Docks.Reset();
 	for (TActorIterator<AActor> It(World); It; ++It)
@@ -2444,15 +2829,121 @@ bool UVLFleet::LineOpen(const FVector2D& A, const FVector2D& B) const
 	return true;
 }
 
-bool UVLFleet::LineKeep(const FVector2D& A, const FVector2D& B, const TArray<uint8>& OnRoute) const
+float UVLFleet::RoomAt(const FVector2D& P) const
 {
-	// open water all the way, and no nearer the shore than the route searched: deep water, or cells the route itself took
+	FIntPoint C;
+	return ToCell(P, C) && Room.IsValidIndex(Idx(C)) ? FMath::Max(0.f, (Room[Idx(C)] - 0.5f) * CellSize) : 0.f;
+}
+
+bool UVLFleet::ShipIn(const FVector2D& P, float Margin, const AVLTroopShip* For) const
+{
+	for (const TWeakObjectPtr<AVLTroopShip>& Other : Ships)
+	{
+		if (Other.IsValid() && Other.Get() != For && Other->IsAfloat() && (!Other->IsSailing() || Other->IsDocking()) && Other->HullNear(P, Margin))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UVLFleet::MarkShips(const AVLTroopShip* For, TArray<uint8>& Out) const
+{
+	// (2026-11-30) the cells another ship lying still takes (its hull and a beam besides): a route goes round it
+	Out.Init(0, DimX * DimY);
+	if (!For)
+	{
+		return;
+	}
+	const float Margin = VLTroopShipDeck::HalfBeam + 150.f;
+	const int32 R = FMath::CeilToInt((VLTroopShipDeck::StemX + Margin) / CellSize) + 1;
+	for (const TWeakObjectPtr<AVLTroopShip>& Other : Ships)
+	{
+		if (!Other.IsValid() || Other.Get() == For || !Other->IsAfloat() || (Other->IsSailing() && !Other->IsDocking()))
+		{
+			continue;
+		}
+		FIntPoint C;
+		if (!ToCell(FVector2D(Other->GetActorLocation()), C))
+		{
+			continue;
+		}
+		for (int32 dy = -R; dy <= R; ++dy)
+		{
+			for (int32 dx = -R; dx <= R; ++dx)
+			{
+				const FIntPoint N(C.X + dx, C.Y + dy);
+				if (N.X >= 0 && N.Y >= 0 && N.X < DimX && N.Y < DimY && Other->HullNear(CellMid(N), Margin))
+				{
+					Out[Idx(N)] = 1;
+				}
+			}
+		}
+	}
+}
+
+bool UVLFleet::GoalNear(const FVector2D& From, const FVector2D& Point, float Reach, float WantRoom, float MaxShift, const AVLTroopShip* For, FVector2D& Out) const
+{
+	// the open cell nearest the point (its own water), then, within MaxShift of it, the nearest where a hull lying in any
+	// heading has WantRoom to the shore and no other ship lying still is in the way; none such: the roomiest there
+	FVector2D Base;
+	if (!NearestOpen(From, Point, Reach, Base))
+	{
+		return false;
+	}
+	const int32 Start = OpenCellNear(From, 8);
+	FIntPoint C;
+	if (Start == INDEX_NONE || !ToCell(Base, C))
+	{
+		Out = Base;
+		return true;
+	}
+	const int32 R = FMath::CeilToInt(MaxShift / CellSize);
+	const float Margin = VLTroopShipDeck::StemX + 200.f;
+	float BestD = TNumericLimits<float>::Max(), BestRoom = -1.f, RoomyD = TNumericLimits<float>::Max();
+	FVector2D Best = Base, Roomy = Base;
+	for (int32 dy = -R; dy <= R; ++dy)
+	{
+		for (int32 dx = -R; dx <= R; ++dx)
+		{
+			const FIntPoint N(C.X + dx, C.Y + dy);
+			if (N.X < 0 || N.Y < 0 || N.X >= DimX || N.Y >= DimY || !Open[Idx(N)] || Sea[Idx(N)] != Sea[Start])
+			{
+				continue;
+			}
+			const FVector2D P = CellMid(N);
+			const float D = FVector2D::Distance(P, Base);
+			if (D > MaxShift || ShipIn(P, Margin, For))
+			{
+				continue;
+			}
+			const float Rm = RoomAt(P);
+			if (Rm >= WantRoom && D < BestD)
+			{
+				BestD = D;
+				Best = P;
+			}
+			if (Rm > BestRoom + 1.f || (FMath::Abs(Rm - BestRoom) <= 1.f && D < RoomyD))
+			{
+				BestRoom = Rm;
+				RoomyD = D;
+				Roomy = P;
+			}
+		}
+	}
+	Out = BestD < TNumericLimits<float>::Max() ? Best : Roomy;
+	return true;
+}
+
+bool UVLFleet::LineKeep(const FVector2D& A, const FVector2D& B, float MinRoom, const TArray<uint8>& Taken) const
+{
+	// open water all the way, clear of ships lying still, and no nearer the shore than the route searched (or roomy)
 	const float Len = FVector2D::Distance(A, B);
 	const int32 Steps = FMath::Max(1, FMath::CeilToInt(Len / (CellSize * 0.4f)));
 	for (int32 i = 0; i <= Steps; ++i)
 	{
 		FIntPoint C;
-		if (!ToCell(FMath::Lerp(A, B, float(i) / Steps), C) || !Open[Idx(C)] || !(Deep[Idx(C)] || OnRoute[Idx(C)]))
+		if (!ToCell(FMath::Lerp(A, B, float(i) / Steps), C) || !Open[Idx(C)] || Taken[Idx(C)] || Room[Idx(C)] < MinRoom - 0.01f)
 		{
 			return false;
 		}
@@ -2460,7 +2951,7 @@ bool UVLFleet::LineKeep(const FVector2D& A, const FVector2D& B, const TArray<uin
 	return true;
 }
 
-bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& Out) const
+bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& Out, const AVLTroopShip* For) const
 {
 	Out.Reset();
 	const int32 Start = OpenCellNear(From, 8);
@@ -2470,7 +2961,32 @@ bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVec
 		return false;
 	}
 	const int32 Goal = Idx(GoalC);
-	// A* over the open cells (a diagonal only where both cells beside it are open)
+	// (2026-11-30) ships lying still are rocks to it (not where it starts or ends); no way round them: through
+	TArray<uint8> Taken;
+	MarkShips(For, Taken);
+	if (Taken[Goal])
+	{
+		Taken.Init(0, DimX * DimY);
+	}
+	if (Taken[Start])
+	{
+		// (it lies hard by one: from where it is, away from it)
+		const int32 sx = Start % DimX, sy = Start / DimX;
+		for (int32 dy = -3; dy <= 3; ++dy)
+		{
+			for (int32 dx = -3; dx <= 3; ++dx)
+			{
+				const int32 nx = sx + dx, ny = sy + dy;
+				if (nx >= 0 && ny >= 0 && nx < DimX && ny < DimY)
+				{
+					Taken[ny * DimX + nx] = 0;
+				}
+			}
+		}
+	}
+	// A* over the open cells (a diagonal only where both cells beside it are open). (2026-11-30) A cell costs more the
+	// less room a hull has there to swing (under RouteRoom cells: about half its length), so routes keep to the middle
+	// of the water: 4x hard by the shore, 1.75x at 10 m, 1x from 15 m
 	TArray<float> Cost;
 	TArray<int32> Parent;
 	Cost.Init(TNumericLimits<float>::Max(), Open.Num());
@@ -2487,6 +3003,7 @@ bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVec
 		const int32 dx = FMath::Abs(c % DimX - GoalC.X), dy = FMath::Abs(c / DimX - GoalC.Y);
 		return float(FMath::Max(dx, dy)) + 0.4142f * FMath::Min(dx, dy);
 	};
+	auto Free = [this, &Taken](int32 c) { return Open[c] && !Taken[c]; };
 	Cost[Start] = 0.f;
 	Heap.HeapPush({ Guess(Start), Start });
 	bool bFound = false;
@@ -2509,17 +3026,17 @@ bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVec
 			for (int32 dx = -1; dx <= 1; ++dx)
 			{
 				const int32 nx = cx + dx, ny = cy + dy;
-				if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= DimX || ny >= DimY || !Open[ny * DimX + nx])
+				if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= DimX || ny >= DimY || !Free(ny * DimX + nx))
 				{
 					continue;
 				}
-				if (dx != 0 && dy != 0 && (!Open[cy * DimX + nx] || !Open[ny * DimX + cx]))
+				if (dx != 0 && dy != 0 && (!Free(cy * DimX + nx) || !Free(ny * DimX + cx)))
 				{
 					continue;
 				}
 				const int32 n = ny * DimX + nx;
-				// (batch 4) water hard by the shore costs three times as much: routes keep off it where there is room
-				const float G = Cost[It.Cell] + (dx != 0 && dy != 0 ? 1.4142f : 1.f) * (Deep[n] ? 1.f : 3.f);
+				const float Short = FMath::Max(RouteRoom - Room[n], 0.f) / (RouteRoom - 2.f);
+				const float G = Cost[It.Cell] + (dx != 0 && dy != 0 ? 1.4142f : 1.f) * (1.f + 3.f * Short * Short);
 				if (G < Cost[n])
 				{
 					Cost[n] = G;
@@ -2531,25 +3048,36 @@ bool UVLFleet::FindRoute(const FVector2D& From, const FVector2D& To, TArray<FVec
 	}
 	if (!bFound)
 	{
-		return false;
+		// (no way round the ships lying still: the way as if they were not there; it waits for them or slips by)
+		return For && Taken.Contains(1) ? FindRoute(From, To, Out, nullptr) : false;
 	}
 	TArray<FVector2D> Cells;
-	TArray<uint8> OnRoute;
-	OnRoute.Init(0, Open.Num());
+	TArray<float> Rooms;
 	for (int32 c = Goal; c != INDEX_NONE; c = Parent[c])
 	{
-		Cells.Insert(CellMid(FIntPoint(c % DimX, c / DimX)), 0);
-		OnRoute[c] = 1;
+		Cells.Add(CellMid(FIntPoint(c % DimX, c / DimX)));
+		Rooms.Add(Room[c]);
 	}
-	// pulled straight: from each corner to the furthest cell of the way it sees over open water
+	Algo::Reverse(Cells);
+	Algo::Reverse(Rooms);
+	// pulled straight: from each corner to the furthest cell of the way it sees over open water, never nearer the
+	// shore than the cells of the way between it (nor than RouteRoom where they had more)
 	int32 At = 0;
 	Out.Add(Cells[0]);
+	TArray<float> MinRoom;
 	while (At < Cells.Num() - 1)
 	{
+		MinRoom.Reset();
+		float M = RouteRoom;
+		for (int32 j = At; j < Cells.Num(); ++j)
+		{
+			M = FMath::Min(M, Rooms[j]);
+			MinRoom.Add(M);
+		}
 		int32 Far = At + 1;
 		for (int32 j = Cells.Num() - 1; j > At + 1; --j)
 		{
-			if (LineKeep(Cells[At], Cells[j], OnRoute))
+			if (LineKeep(Cells[At], Cells[j], MinRoom[j - At], Taken))
 			{
 				Far = j;
 				break;
