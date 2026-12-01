@@ -5059,4 +5059,68 @@ namespace
 					UVLCommand::StanceName(It->Stance), It->bAttackMove ? TEXT(" attack-move") : TEXT(""));
 			}
 		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdAttackUnit(TEXT("vl.AttackUnit"), TEXT("vl.AttackUnit <who> <unit name> | <who> X Y: an attack order, as a right click on that foe's unit (or on the foe's building nearest X Y) gives it"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UVLCommand* C = UVLCommand::Get(World);
+			const UVLBattle* Battle = UVLBattle::Get(World);
+			if (!C || !Battle || Args.Num() < 2)
+			{
+				return;
+			}
+			TArray<AVLKing*> Units;
+			WhoOf(World, Args[0], Units);
+			AActor* Target = nullptr;
+			if (Args.Num() >= 3)
+			{
+				const FVector P(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), 0.f);
+				float Best = 3000.f;
+				for (const FVLBuildingState& B : Battle->GetBuildings())
+				{
+					AActor* A = B.Actor.Get();
+					if (A && B.IsAlive() && B.Team != UVLBattle::Mine() && FVector::Dist2D(A->GetActorLocation(), P) < Best)
+					{
+						Best = FVector::Dist2D(A->GetActorLocation(), P);
+						Target = A;
+					}
+				}
+			}
+			else
+			{
+				const FString Name = Args[1].Replace(TEXT("_"), TEXT(" "));
+				for (TActorIterator<AVLKing> It(World); It; ++It)
+				{
+					if (It->IsAlive() && It->GetDisplayName().Equals(Name, ESearchCase::IgnoreCase))
+					{
+						Target = *It;
+					}
+				}
+			}
+			const int32 N = Target ? C->OrderAttack(Units, Target, false) : 0;
+			UE_LOG(LogSovereignRealms, Log, TEXT("attack unit %s: %d of %d unit(s) ordered"), Target ? *Target->GetName() : TEXT("(none)"), N, Units.Num());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdTargets(TEXT("vl.Targets"), TEXT("log every troop's fight: what it is on, on an order or of its own accord, and the attack it goes back to"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		{
+			const UVLCommand* C = UVLCommand::Get(World);
+			if (!C)
+			{
+				return;
+			}
+			auto NameOf = [](const AActor* A) -> FString
+			{
+				const AVLKing* K = Cast<AVLKing>(A);
+				return K ? K->GetDisplayName().Replace(TEXT(" "), TEXT("_")) : (A ? A->GetName() : FString(TEXT("-")));
+			};
+			for (TActorIterator<AVLKing> It(World); It; ++It)
+			{
+				if (It->IsAlive() && It->IsTroop() && !It->bTowerGuard)
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("target %s team %d on %s %s saved %s"), *NameOf(*It), It->Team, *NameOf(FightTarget(*It)),
+						It->bAutoAttack ? TEXT("own") : TEXT("ordered"), *NameOf(C->SavedAttackOf(*It)));
+				}
+			}
+		}));
 }
