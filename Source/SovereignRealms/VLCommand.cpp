@@ -3417,9 +3417,14 @@ int32 UVLCommand::StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bR
 	{
 		return 0;                   // (a training dummy, a ship's hull at the shore: as they always were)
 	}
-	TArray<AVLKing*> Group = Units.FilterByPredicate([](const AVLKing* U)
+	// (one in a fight of its own, or on another target, right now is not left to it: the order takes precedence (the
+	// owner, 2026-12-01). It goes for the target straight away, by its own way, as one sent from close by: its
+	// combat's own order, which lets a swing or a draw under way finish first. Taken into the march, it would keep
+	// that fight until the march fell on the target.)
+	TArray<AVLKing*> Group = Units.FilterByPredicate([Target](const AVLKing* U)
 	{
-		return CanAttack(U) && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && !U->bTowerGuard && !PlayedByHand(U);
+		return CanAttack(U) && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && !U->bTowerGuard && !PlayedByHand(U)
+			&& !(IsFightingNow(U) && FightTarget(U) != Target);
 	});
 	if (Group.Num() < 2 || !Battle->IsHuman(Group[0]->Team))
 	{
@@ -3555,21 +3560,14 @@ void UVLCommand::TickApproaches(float Dt)
 			}
 			continue;
 		}
-		// in range (or there, or held up for good): they fall on it. One fighting back right now goes for it after
-		// his fight (SaveAttack: RETALIATION on an attack order)
+		// in range (or there, or held up for good): they fall on it, every one of them (the order takes precedence over
+		// anything one may have taken up of its own meanwhile: the owner, 2026-12-01; a swing under way finishes first)
 		TArray<AVLKing*> Go;
 		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
 		{
 			AVLKing* U = M.Get();
-			if (IsFightingNow(U) && U->bAutoAttack)
-			{
-				DropSavedWalk(U);
-				SaveAttack(U, T);
-			}
-			else
-			{
-				Go.Add(U);
-			}
+			DropSavedWalk(U);
+			Go.Add(U);
 		}
 		const bool bRun = A.bRun;
 		const int32 N = A.Members.Num();
