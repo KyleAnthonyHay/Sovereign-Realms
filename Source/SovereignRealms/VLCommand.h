@@ -120,8 +120,9 @@ public:
 	 * formation, at the slowest member's pace (UpdateMarchPace, as any march), and only falls on it once its front is
 	 * within that range (ApproachEngage for swordsmen; with archers among them, their reach; with a catapult, its): then
 	 * the usual attack (each to his place round the target, archers shooting from where they stand). A foe's unit that
-	 * walks on is followed (the march aims again). Struck on the way, they fight back and march on (RETALIATION on a
-	 * walk); those still fighting when the rest engage go for the target after their fight. Given in OrderAttack (not
+	 * walks on is followed (the march aims again). Struck on the way, they keep their course and their formation (the
+	 * owner, 2026-11-30: a march in formation is not peeled apart; IsFormationMarch), their archers shooting on the move;
+	 * one fighting when the rest engage goes for the target after its fight. Given in OrderAttack (not
 	 * for the units' own fights), so for a right click, a left click on a foe, the order stack and a Shift queue alike.
 	 * Any other order ends it. ApproachTargetOf: the target the unit is marching on, or null.
 	 */
@@ -332,6 +333,14 @@ public:
 	FString DescribeOrders(const TArray<AVLKing*>& Units) const;
 	// march together: on the march everyone keeps the slowest one's pace (always in a formation; Loose: the setting)
 	bool MarchTogether(const TArray<AVLKing*>& Units, EVLFormation Shape) const;
+	/**
+	 * A PLATOON OR GROUP MOVING IN FORMATION (the owner, 2026-11-30: it "continues on course and keeps formation"): the
+	 * unit is walking a group move given in a formation (OrderMove with a shape other than Loose, so a march of its own
+	 * MarchId; the legs of an approach in formation too), not an attack-move, a patrol or a follow (those fight what
+	 * they meet). Nothing of the units' own (fighting back, a chase, coming to a friend's help) takes such a member off
+	 * its course (UVLBattle::TickAutoCombat); its archers shoot on the move. A plain move of loose units is not one.
+	 */
+	bool IsFormationMarch(const AVLKing* Unit) const;
 	bool SelectionMarchTogether() const;
 	/** M: the setting of the selected platoon (else of loose selections), on / off; a march under way follows. */
 	void ToggleMarchTogether();
@@ -604,6 +613,8 @@ private:
 	/** Units given a march (MarchId) that UpdateMarchPace looks after; let go of once off it. */
 	TArray<TWeakObjectPtr<AVLKing>> Marchers;
 	int32 NextMarchId = 1;
+	/** The marches given in a formation (IsFormationMarch); forgotten once nobody walks them (UpdateMarchPace). */
+	TSet<int32> FormationMarches;
 	/** A unit taken out of its platoon (or the platoon broken up): its own pace again, off the march. */
 	void LeftPlatoon(AVLKing* Unit);
 	EVLArm Armed = EVLArm::None;

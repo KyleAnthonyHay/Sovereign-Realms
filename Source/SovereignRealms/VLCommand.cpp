@@ -570,6 +570,10 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	// march together: one march for the lot (a single unit, or Loose with the setting off: each at its own pace).
 	// Given once their walks are (FollowPath clears it), whichever way this returns; UpdateMarchPace sets the pace.
 	const int32 March = MarchTogether(Units, Shape) ? NextMarchId++ : 0;
+	if (March != 0 && Shape != EVLFormation::Loose)
+	{
+		FormationMarches.Add(March);        // (a march in formation keeps its course: IsFormationMarch)
+	}
 	ON_SCOPE_EXIT
 	{
 		for (AVLKing* U : Units)
@@ -4108,6 +4112,11 @@ bool UVLCommand::MarchTogether(const TArray<AVLKing*>& Units, EVLFormation Shape
 	return P != INDEX_NONE ? Platoons[P].bMarchTogether : bLooseMarchTogether;
 }
 
+bool UVLCommand::IsFormationMarch(const AVLKing* Unit) const
+{
+	return Unit && Unit->MarchId != 0 && Unit->IsOnOrder() && !Unit->bAttackMove && FormationMarches.Contains(Unit->MarchId);
+}
+
 bool UVLCommand::SelectionMarchTogether() const
 {
 	TArray<AVLKing*> Units;
@@ -4131,6 +4140,10 @@ void UVLCommand::ToggleMarchTogether()
 	// a march under way follows the change at once: those of them on an order march together now, or each at its own pace
 	TArray<AVLKing*> Walking = Units.FilterByPredicate([](const AVLKing* U) { return U->IsOnOrder(); });
 	const int32 March = bNow && Walking.Num() > 1 ? NextMarchId++ : 0;
+	if (March != 0 && SelectionFormation() != EVLFormation::Loose)
+	{
+		FormationMarches.Add(March);
+	}
 	for (AVLKing* U : Walking)
 	{
 		U->MarchId = March;
@@ -4192,6 +4205,20 @@ void UVLCommand::UpdateMarchPace()
 			PlatoonPace[P] = FMath::Min(PlatoonPace[P], Own);
 		}
 		On.Add({ U, P, Own });
+	}
+	if (FormationMarches.Num() > 32)
+	{
+		// (the marches in formation nobody walks any more are forgotten)
+		TSet<int32> Live;
+		Live.Add(NextMarchId - 1);      // (one being given right now: its walkers take it as OrderMove returns)
+		for (const TWeakObjectPtr<AVLKing>& M : Marchers)
+		{
+			if (M.IsValid())
+			{
+				Live.Add(M->MarchId);
+			}
+		}
+		FormationMarches = FormationMarches.Intersect(Live);
 	}
 	// Closing up. Every troop has the same pace (420 / 760 cm/s), so the slowest one's pace alone kept nobody
 	// together: a gap that was there when the order came (members standing apart, some just back from a fight, a
