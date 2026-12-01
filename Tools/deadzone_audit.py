@@ -8,8 +8,9 @@ every battle map of the table in turn and asks the path grid (vl.DeadZones, UVLG
 
   map key  only these maps (default: realm realmv2 realmv3 highlands stonebridge sunderedisles)
   --raw    the level as it is without the trap wall (vl.TrapWall 0): every zone the wall and the routes then deal with
-  --walk   also four live checks per map: King David pushed off a rim of the trap with the most drops into it, three
-           ways for 2.5 s each (told: held, or went over and was put back); King David put down inside that trap (he
+  --walk   also four live checks per map: King David pushed off a rim of the trap with the most drops into it (a rim
+           of the map's own ground where the trap has one: vl.DeadZones names it), three ways at a run for 2.5 s each
+           and the same three with a jump at the rim (told: held, or went over and was put back); King David put down inside that trap (he
            must be put back on the map within 8 s); a swordsman put down inside it (back within 5 s); King David put
            on the biggest ledge and told to walk home (he must leave it by a drop)
   --keep   leave the game open at the end
@@ -37,7 +38,7 @@ MAPS = ["realm", "realmv2", "realmv3", "highlands", "stonebridge", "sunderedisle
 
 V = r"\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)"
 ZONE = re.compile(r"DEADZONE (\S+) region (\d+): (TRAP|LEDGE), (\d+) nodes \(([\d.]+) m2\) at " + V +
-                  r", box \((-?[\d.]+), (-?[\d.]+)\)-\((-?[\d.]+), (-?[\d.]+)\) z (-?[\d.]+)\.\.(-?[\d.]+), (\d+) drop\(s\) in of ([\d.]+)\.\.([\d.]+) cm e\.g\. " + V + " -> " + V)
+                  r", box \((-?[\d.]+), (-?[\d.]+)\)-\((-?[\d.]+), (-?[\d.]+)\) z (-?[\d.]+)\.\.(-?[\d.]+), (\d+) drop\(s\) in of (-?[\d.]+)\.\.(-?[\d.]+) cm e\.g\. " + V + " -> " + V)
 TOTAL = re.compile(r"DEADZONES (\S+): (\d+) zone\(s\), (\d+) with no way out, (\d+) drop")
 
 
@@ -135,20 +136,30 @@ def live_checks(g, raw, home):
         z = max(traps, key=lambda t: t["drops"])
         (tx, ty, tz), (ux, uy, _) = z["top"], z["under"]
         yaw = math.degrees(math.atan2(uy - ty, ux - tx))
-        over, p = False, None
-        for turn in (0.0, 45.0, -45.0):         # (straight at it, and along the rim either way)
-            g.send(["vl.Teleport %.0f %.0f %.0f %.0f" % (tx, ty, tz + 100.0, yaw + turn), "vl.Orbit %.0f -20 520" % (yaw + turn)])
+        over, wet, p = False, 0, None
+        # (straight at it, and along the rim either way; then the same with a jump, from two metres back)
+        for turn, jump in ((0.0, False), (45.0, False), (-45.0, False), (0.0, True), (45.0, True), (-45.0, True)):
+            back = 200.0 if jump else 0.0
+            a = math.radians(yaw + turn)
+            g.send(["vl.Teleport %.0f %.0f %.0f %.0f" % (tx - back * math.cos(a), ty - back * math.sin(a), tz + 100.0, yaw + turn), "vl.Orbit %.0f -20 520" % (yaw + turn)])
             time.sleep(1.5)
             since = g.size()
-            g.send(["vl.Move 1 0 2.5"])
+            g.send(["vl.Move 1 0 2.5 run"])
+            if jump:
+                time.sleep(0.15)
+                g.send(["vl.Jump"])
             time.sleep(3.0)
             p = where(g)
             # (in a trap he is put back on the map after 6 s: the game's own word for it)
             time.sleep(6.5)
-            if p is None or "stood where there is no way back" in g.text(since):
-                over = True
+            # (his own word for it: a follower brought along by the teleport may land over the rim and be put back too.
+            # Into the water is not into the trap: the game's own rule puts him back on land at once)
+            wet += 1 if "King David fell in the water" in g.text(since) else 0
+            if p is None or "King David stood where there is no way back" in g.text(since):
+                over = "with a jump" if jump else "at a run"
                 break
-        lines.append("   push at the rim (%.0f, %.0f, %.0f) of region %d: %s (king at %s)" % (tx, ty, tz, z["region"], "went over, put back" if over else "held", p))
+        lines.append("   push at the rim (%.0f, %.0f, %.0f) of region %d: %s%s (king at %s)" % (tx, ty, tz, z["region"], "went over %s, put back" % over if over else "held, at a run and with a jump",
+                                                                                             "; %d of the pushes ended in the water (back on land)" % wet if wet else "", p))
         cx, cy, cz = z["at"]
         g.send(["vl.Teleport %.0f %.0f %.0f" % (cx, cy, cz + 100.0)])
         time.sleep(8.5)
