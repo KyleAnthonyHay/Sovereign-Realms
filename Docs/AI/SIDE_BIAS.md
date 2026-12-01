@@ -116,18 +116,50 @@ No difference worth a change, so the shuffle was **not committed**: the game is 
 make the look-out order matter (balanced target assignment counts targets as units choose, for example), the same
 helper is a ten-line change and this test shows whether it is needed.
 
+## The merged build (wt/merge f58f54d: balanced targets, the new melee timing)
+
+The coordinator saw lopsided mirror fights on the merged build (one side 10-0 with identical pairings). The same
+runner on a build of `wt/merge` at f58f54d (a detached worktree of its own, `C:\Dev\SRW-sidebias-merge`):
+
+| run | fights | team 0 won | west won | spawned first won |
+|---|---|---|---|---|
+| `lines`, west / east (as above) | 40 | 23 (58%, p = 0.43) | **29 (72%, p = 0.006)** | 17 (42%, p = 0.43) |
+| `lines` turned a quarter (`--axis ns`: south / north, both side-on to their foes) | 40 | 26 (65%, p = 0.08) | (south) 16 (40%, p = 0.27) | 20 (50%, p = 1.0) |
+| `vl.Duel 10 0 10 0` (36 m apart, the sides facing each other; team 0 = west = first) | 30 | 18 (60%, p = 0.36) | 18 | 18 |
+| (for comparison: `vl.Duel` on 31a967c) | 10 | 2 (20%, p = 0.11) | 2 | 2 |
+
+- The fights are different now: every troop takes one foe (first look 1-1-1-... on both sides), the fight is over
+  in 16 s instead of 27, and the survivors are one blow from death (19 health each: 9 of the 10 blows it takes).
+  Each pairing is a close race, so a small head start decides it, and the outcome of a whole fight is lopsided either
+  way (9-0, 0-8): the survivors' spread is 6-7 a fight against 5 before. **One lopsided fight says nothing about a
+  bias**; the duel run above has 9-0 and 0-8 among its 30.
+- The west edge in the west / east run is the test's own: `vl.SpawnTeam` sets every troop down facing east, so the
+  west block starts facing its foes and the east block with its back to them. With that removed (side-on, or the
+  duel's facing start) there is no edge by side, team or spawn order. In the west / east run the west side swung a
+  little sooner (first swing 1.93 s v 1.97 s) and more (152 v 150 a fight), the east side took more blows (148 v 145,
+  p = 0.008): a facing head start, which the new one-on-one pairings turn into wins. The baseline shows the same
+  slight lean (west 53%, its swings +3.8 a fight, p = 0.11), diluted by the five-on-one gangs.
+- So no fix on the merged build either. To compare builds, use `--axis ns` or `--duel`, or read the west / east
+  numbers by team and spawn order only.
+
 ## Re-running it
 
-From the checkout to test, after a build (`VL_PROBE_PROJECT` defaults to the checkout the script is in):
+From the checkout to test, after a build (`VL_PROBE_PROJECT` defaults to the checkout the script is in; the checkout
+needs its `Content` junction to the main checkout's `Content` while the game runs):
 
     C:\Dev\SovereignRealms\Tools\.venv\Scripts\python.exe Tools\side_bias.py --trials 20 --tag merged
+    C:\Dev\SovereignRealms\Tools\.venv\Scripts\python.exe Tools\side_bias.py --trials 10 --axis ns --tag merged_ns
+    C:\Dev\SovereignRealms\Tools\.venv\Scripts\python.exe Tools\side_bias.py --duel 30 --tag merged_duel
 
-80 fights (20 per condition), about 25-40 minutes on this PC with others building. Results in
-`Saved/SideBias/merged.jsonl`, the summary at the end of the output (again: `--report Saved/SideBias/merged.jsonl`).
-A change behind a console switch can be A/B tested on one build with `--arms "<cmd A>;<cmd B>"`.
+The first is 80 fights (20 per condition), 25-40 minutes on this PC with others building; the second 40 fights;
+the third 30 duels, about 5 minutes. To run against another checkout from this one, set
+`VL_PROBE_PROJECT=C:\Dev\SRW-merge\SovereignRealms.uproject` (its results then go to `C:\Dev\SRW-merge\Saved\SideBias`).
+Results in `Saved/SideBias/<tag>.jsonl`, the summary at the end of the output (again: `--report <the .jsonl>`). A
+change behind a console switch can be A/B tested on one build with `--arms "<cmd A>;<cmd B>"`.
 
 The raw results of this investigation (not committed) are in `C:\Dev\SRW-sidebias\Saved\SideBias\`:
-`base_31a967c*.jsonl` (batch 1), `ab_fair.jsonl` (the A/B run), `render_31a967c*.jsonl`, and each game's log.
+`base_31a967c*.jsonl` (batch 1), `ab_fair.jsonl` (the A/B run), `render_31a967c*.jsonl`, and each game's log; those
+of the merged build in `C:\Dev\SRW-sidebias-merge\Saved\SideBias\`.
 
 ## Notes
 

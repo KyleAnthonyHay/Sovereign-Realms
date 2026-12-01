@@ -17,10 +17,14 @@ audit's ~60 fps rendered runs, only as fast as the machine goes: a 27 s fight in
 Time dilation (vl.TimeScale) is NOT used: it lengthens the step and changes the fight.
 
     Tools/.venv/Scripts/python Tools/side_bias.py [--trials N] [--fps 60] [--render] [--seconds 120] [--tag name]
-                                                   [--arms "<command A>;<command B>"]
+                                                   [--arms "<command A>;<command B>"] [--axis ns]
     Tools/.venv/Scripts/python Tools/side_bias.py --report <results .jsonl> [...]     (the statistics again)
     Tools/.venv/Scripts/python Tools/side_bias.py --relog <game .log> [...]          (the same from the games' logs)
+    Tools/.venv/Scripts/python Tools/side_bias.py --duel [N]       (vl.Duel 10 v 10 N times: the sides FACING each other)
 
+  --axis ns         the sides south and north instead of west and east, the blocks turned a quarter: every troop
+                    still faces east, so both start side-on to their foes (no facing edge); "west" then means south
+                    (--relog reads only the west/east runs)
   --arms            an A/B test on one build: every trial is fought once per arm, the arm's console command sent just
                     before the spawn (e.g. "vl.SomeCVar 0;vl.SomeCVar 1"); the report is per arm
   VL_PROBE_PROJECT  the .uproject to run (default: this checkout's); VL_PROBE_EXE the binary (default: the engine's
@@ -62,6 +66,15 @@ HIT = re.compile(r"^hit: (.+?) takes (\d+) from (\S+) \((-?\d+) left\)")
 # what each side did: swings, target picks ("goes for"), turns on a striker (and "struck" from the hits)
 ACT = re.compile(r"^(.+?) (?:(swings) at |(goes for) |(?:(turns on) ))")
 ORDERS = re.compile(r"orders (.+?)\s+team (\d) at\s+(-?\d+)\s+(-?\d+)")
+
+
+AXIS = ["we"]       # "we": the sides west and east (the audit's); "ns": south and north (--axis ns)
+
+
+def spawn_column(team, cx, cy, n=N_SIDE):
+    """--axis ns: the same block turned a quarter (five deep along Y, three across), one vl.SpawnTeam a troop. Every
+    troop still faces east, now across the line between the sides: both start side-on to their foes."""
+    return ["vl.SpawnTeam Swordsman %d %.0f %.0f 1" % (team, cx + (i // 5 - 1) * 130.0, cy + (i % 5 - 2) * 130.0) for i in range(n)]
 
 
 def spawn_block(team, cx, cy, n=N_SIDE):
@@ -184,8 +197,12 @@ def events(text):
 
 def trial(game, west_team, first_team, fps, max_seconds, render, arm=None):
     cx, cy = FIELD
-    pos = {west_team: cx - 1500.0, 1 - west_team: cx + 1500.0}
-    cmds = [spawn_block(first_team, pos[first_team], cy), spawn_block(1 - first_team, pos[1 - first_team], cy)]
+    pos = {west_team: -1500.0, 1 - west_team: 1500.0}
+    if AXIS[0] == "ns":
+        # ("west" is then the south side, the lower Y)
+        cmds = spawn_column(first_team, cx, cy + pos[first_team]) + spawn_column(1 - first_team, cx, cy + pos[1 - first_team])
+    else:
+        cmds = [spawn_block(first_team, cx + pos[first_team], cy), spawn_block(1 - first_team, cx + pos[1 - first_team], cy)]
     if arm:
         cmds.insert(0, arm)         # (an A/B arm: a console command before the spawn, e.g. the cvar of a change under test)
     since = game.size()
@@ -221,6 +238,7 @@ def trial(game, west_team, first_team, fps, max_seconds, render, arm=None):
     text = game.text(since)
     res = analyse(events(text), west_team, first_team, fps, done_frame)
     res["arm"] = arm
+    res["axis"] = AXIS[0]
     # clear the field: the survivors fall, and are gone before the next trial
     for _ in range(6):
         left = game.troops()
@@ -441,11 +459,15 @@ def main(argv):
                     cur.append(ev)
         report(rows)
         return
+    if argv and argv[0] == "--duel":
+        duels(int(argv[1]) if len(argv) > 1 else 20, opt("--tag", time.strftime("duel_%Y%m%d_%H%M%S")))
+        return
     trials = int(opt("--trials", "12"))
     fps = int(opt("--fps", "60"))
     secs = float(opt("--seconds", "120"))
     tag = opt("--tag", time.strftime("run_%Y%m%d_%H%M%S"))
     render = "--render" in argv
+    AXIS[0] = opt("--axis", "we")
     arms = opt("--arms", None)
     arms = [a.strip() for a in arms.split(";")] if arms else [None]
     conds = [(0, 0), (1, 1), (0, 1), (1, 0)]      # (west team, first team): taken in turn
@@ -503,6 +525,32 @@ def main(argv):
 
 
 RESTART_EVERY = 16
+
+
+def duels(n, tag):
+    """--duel N: the game's own vl.Duel 10 0 10 0 N on the same ground (10 swordsmen a side, 36 m apart, FACING each
+    other; team 0 always the west side and spawned first, so it cannot tell those apart, but it has no facing
+    artefact), headless; the duels' lines are tallied."""
+    game = Game(tag, False, 60)
+    try:
+        game.wait(r"match started on", 900)
+        time.sleep(3.0)
+        game.send(["vl.AIForce 0 off", "vl.AIForce 1 off", "vl.Fog 0"])
+        for _ in range(4):
+            own = game.troops()
+            if not own:
+                break
+            game.send(["vl.Kill %s" % nm.replace(" ", "_") for (t, nm, x, y) in own])
+            time.sleep(3.0)
+        game.send(["vl.Duel at %.0f %.0f" % FIELD, "vl.Duel 10 0 10 0 %d 120" % n])
+        game.wait(r"duel: all done", 60 * n + 600)
+    finally:
+        game.stop()
+    res = re.findall(r"duel: team 0 \S+ against team 1 \S+: (.+?) in (\d+) s; left team 0 (\d+)s\+\d+a \(\d+ hp\), team 1 (\d+)s", game.text())
+    w = sum(1 for r in res if r[0] == "team 0 wins")
+    print("%d duels (vl.Duel 10 v 10): team 0 (west, spawned first) won %d (%.0f%%), two-sided exact binomial p = %.3f"
+          % (len(res), w, 100.0 * w / max(len(res), 1), binom_two_sided(w, len(res))))
+    print("  left (team 0 v team 1): " + ", ".join("%s-%s" % (r[2], r[3]) for r in res))
 
 
 def free_mb():
