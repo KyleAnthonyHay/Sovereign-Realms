@@ -38,7 +38,7 @@ namespace
 	constexpr float ChartMargin = 3000.f;       // the chart reaches this far beyond the ground's bounds
 	constexpr float SideGap = 55.f;             // the water kept between the hull and a quay it lies alongside
 	constexpr float MaxSlide = 900.f;           // the furthest it comes sideways to lie alongside
-	constexpr float AsternSpeed = 250.f;        // (2026-11-30) cm a second going astern (out of a slip too narrow to turn in)
+	constexpr float AsternSpeed = 320.f;        // (2026-11-30) cm a second going astern (out of a slip too narrow to turn in; 250 before 2026-12-01)
 	constexpr float LaneOffset = 2.f * Deck::HalfBeam + 450.f;  // (2026-11-30) how far off its way it keeps, passing another ship
 	constexpr float LandDown = 190.f, LandUp = 120.f;   // ground this far under / over the entry port's sill takes the gangplank
 
@@ -1145,7 +1145,7 @@ void AVLTroopShip::TickSailing(float Dt)
 		// sideways off the quay, as it lies, to the open water its course starts from
 		const FVector2D To = Path[0] - Pos;
 		const float Dist = To.Size();
-		const float Move = FMath::Min(220.f * Dt, Dist);
+		const float Move = FMath::Min(350.f * Dt, Dist);      // (2026-12-01: 2.2 m/s before)
 		const FVector2D Off = Pos + To.GetSafeNormal() * Move;
 		PathFrom = Pos;
 		if (!Fits(Off, Yaw))
@@ -1393,17 +1393,21 @@ void AVLTroopShip::TickSailing(float Dt)
 	SwingDir = FMath::Abs(ErrAhead) > 60.f ? SwingDir : 0.f;
 	const float Err = bAstern ? FMath::FindDeltaAngleDegrees(Yaw, Want + 180.f)
 		: (SwingDir != 0.f ? SwingDir * (SwingDir * ErrAhead > 0.f ? FMath::Abs(ErrAhead) : 360.f - FMath::Abs(ErrAhead)) : ErrAhead);
-	// it turns as it goes, quicker the slower it is; off its heading it loses way, so it never circles a corner
-	const float Turn = TurnRate * (1.f + 0.8f * (1.f - FMath::Clamp(Speed / Cruise, 0.f, 1.f))) * (bAstern ? 0.5f : 1.f);
+	// it turns as it goes, quicker the slower it is (2026-12-01, the owner: "more nimble ... turn on its axis": 45
+	// degrees a second at full way, 90 lying still); its way well off its bow (PivotAngle), it stops and turns on its
+	// own axis rather than sweeping round in a wide arc; off its heading less than that it loses way in proportion
+	const float Turn = FMath::Lerp(PivotRate, TurnRate, FMath::Clamp(Speed / Cruise, 0.f, 1.f)) * (bAstern ? 0.6f : 1.f);
 	if (!bCreep)
 	{
 		Yaw += FMath::Clamp(Err, -Turn * Dt, Turn * Dt);
 	}
-	float Target = FMath::Min(Cap, (bAstern ? AsternSpeed : Cruise) * FMath::Clamp(1.f - FMath::Abs(Err) / 60.f, bAstern ? 0.3f : 0.1f, 1.f));
+	const float OffBow = FMath::Abs(Err);
+	float Target = FMath::Min(Cap, bAstern ? AsternSpeed * FMath::Clamp(1.f - OffBow / 60.f, 0.3f, 1.f)
+		: Cruise * FMath::Clamp(1.f - (OffBow - 10.f) / FMath::Max(PivotAngle - 10.f, 1.f), 0.f, 1.f));
 	// (2026-11-30) the corners ahead: slow enough by each to swing round it within the room there (its turning circle
 	// grows with its speed), braking for it in good time
 	{
-		const float W = FMath::DegreesToRadians(TurnRate);
+		const float Wt = FMath::DegreesToRadians(TurnRate), Wp = FMath::DegreesToRadians(PivotRate);
 		float Ahead = Dist;
 		for (int32 i = 0; i + 1 < Path.Num() && i < 4 && Ahead < 6000.f; ++i)
 		{
@@ -1414,7 +1418,8 @@ void AVLTroopShip::TickSailing(float Dt)
 			{
 				const float Spare = FMath::Max(Fleet->RoomAt(Path[i]) - Deck::HalfBeam, 200.f);
 				const float R = Spare / FMath::Max(1.f / FMath::Max(FMath::Cos(Theta * 0.5f), 0.05f) - 1.f, 0.01f);
-				const float VCorner = FMath::Max(1.8f * R * W / (1.f + 0.8f * R * W / Cruise), 120.f);
+				// (the speed whose turning circle is R: v = R w(v), w going from Wp lying still to Wt at full way)
+				const float VCorner = FMath::Max(R * Wp / (1.f + R * FMath::Max(Wp - Wt, 0.f) / Cruise), 120.f);
 				Target = FMath::Min(Target, FMath::Sqrt(FMath::Square(VCorner) + 2.f * Accel * 1.5f * Ahead));
 			}
 			Ahead += FVector2D::Distance(Path[i], Path[i + 1]);
@@ -1436,7 +1441,7 @@ void AVLTroopShip::TickSailing(float Dt)
 	{
 		Target = FMath::Min(Target, 160.f);
 	}
-	Speed = Speed < Target ? FMath::Min(Speed + Accel * Dt, Target) : FMath::Max(Speed - Accel * 2.f * Dt, Target);
+	Speed = Speed < Target ? FMath::Min(Speed + Accel * Dt, Target) : FMath::Max(Speed - Accel * BrakeScale * Dt, Target);
 	const FVector2D Step = (bCreep ? To.GetSafeNormal() : Dir2D(Yaw) * (bAstern ? -1.f : 1.f)) * FMath::Min(Speed * Dt, bCreep ? Dist : 1e9f);
 	const FVector2D Next = Pos + Step;
 	// the way it would go, else the first of these the shore leaves it: turn where it lies; on as it heads (toward
@@ -1487,9 +1492,17 @@ void AVLTroopShip::TickSailing(float Dt)
 	else
 	{
 		bShoreHeld = true;
+		const FVector2D Creep = Pos + Dir2D(Yaw) * 120.f * Dt;
 		if (bTurn && ((Fits(Pos, Yaw) && ShipsClear(Pos, Yaw)) || bForceTurn))
 		{
 			Speed = 0.f;
+		}
+		else if (bTurn && Fits(Creep, Yaw) && ShipsClear(Creep, Yaw))
+		{
+			// (2026-12-01) no room to turn on its axis there: it turns as it creeps ahead
+			Speed = 120.f;
+			Loc.X = Creep.X;
+			Loc.Y = Creep.Y;
 		}
 		else if (bToward && Fits(Ahead, Yaw0) && ShipsClear(Ahead, Yaw0))
 		{

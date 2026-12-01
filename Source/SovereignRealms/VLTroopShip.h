@@ -269,16 +269,26 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Voxel")
 	TObjectPtr<UStaticMeshComponent> Plank;
 
-	/** cm a second under sail, and how fast it gathers and loses way. */
+	/** cm a second under sail, and how fast it gathers way (it loses it BrakeScale times as fast). */
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float Cruise = 900.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
-	float Accel = 260.f;
+	float Accel = 520.f;
 
-	/** Degrees a second it turns under way. */
 	UPROPERTY(EditAnywhere, Category = "Voxel")
-	float TurnRate = 26.f;
+	float BrakeScale = 2.5f;
+
+	/** Degrees a second it turns at full way (2026-12-01, the owner: "more nimble"; it was 26 under way, 47 still). */
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float TurnRate = 45.f;
+
+	/** ... and lying still: it turns on its own axis (its way off its bow by more than PivotAngle: it stops and does). */
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float PivotRate = 90.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float PivotAngle = 55.f;
 
 	/** The longest gangplank (cm, from the entry port to the ground). */
 	UPROPERTY(EditAnywhere, Category = "Voxel")
