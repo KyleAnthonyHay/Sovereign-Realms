@@ -2209,7 +2209,18 @@ without a reference picture, from the grain ship's art language).
   once on 2.5 m cells: water a hull floats in is a cell where a water sheet lies at the ships' sea level and nothing
   stands in it or over it down to the draught (ground, rocks, piers, quays, bridges); the ship's middle keeps to
   cells whose neighbours are all water. Routes are A* over those, pulled straight; it sails at 9 m/s, turns 26
-  degrees a second and loses way off its heading; leaving a berth it first comes sideways off it. **Shift + right
+  degrees a second and loses way off its heading; leaving a berth it first comes sideways off it. **How it moves**
+  (2026-11-30, "fix the boat movement logic"): the chart keeps each cell's room to the shore, and a route keeps to
+  the middle of the water (a cell costs 4x hard by the shore, 1x from 15 m); it stops where its whole hull has room
+  (12.5 m to the shore, within 25 m of the point clicked; 7.5 m by land it docks at, and it goes into the berth as
+  soon as one is in reach); it steers along its way at a point a little ahead and slows for each corner by the room
+  there, so it rounds a corner instead of stopping at it; with no room to swing round (a slip between a pier and the
+  shore) it backs out stern first until it has. Other ships: head on both keep a ship's breadth to starboard,
+  overtaking or passing one lying still it keeps that far off, crossing the one with the other to starboard gives
+  way; its hull never steps into another's (it goes round, or stops if by its end; after 6 s held it slips past, so
+  two never lock); ships lying still are gone round by the route. The measure: `python Tools/ship_move_probe.py
+  [map ...] [--tag NAME] [--targets JSON]` (`vl.Ship.Log 1|2`: each order's seconds, way, time stuck, aground,
+  overlapping; `--compare A.json B.json`). **Shift + right
   click** (`SailTo(..., bQueue)`): one more point of its course, as the troops' Shift pathway; the points are sailed
   in order, passed under way, and the last one, if it is on or by land, is docked at. **Patrol** (`OrderPatrol`;
   **P**, then a left click on the water, Shift + click for more points: the troops' own key, hint and armed click,
