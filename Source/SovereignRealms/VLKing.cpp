@@ -1421,9 +1421,14 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		*Ground = Hit.ImpactPoint;
 	}
 	// the king and the troops: their capsules do not stop a visibility trace, so test their outlines on the screen
-	// (the one nearest the camera wins)
+	// (the one nearest the camera wins). A FOE's outline counts EnemyPickScale times as large round its middle (the
+	// owner, 2026-11-30: enemy click areas slightly larger, no more; a click beside him is still a click on the
+	// ground); a unit whose own outline the pointer is on wins over a foe it only catches in that margin.
+	constexpr float EnemyPickScale = 1.2f;
 	AVLKing* Best = nullptr;
 	float BestDist = TNumericLimits<float>::Max();
+	AVLKing* BestMargin = nullptr;
+	float BestMarginDist = TNumericLimits<float>::Max();
 	const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
 	// (B: the units from the battle's registry; the selectable buildings below from its cached list)
 	const UVLBattle* PickBattle = UVLBattle::Get(this);
@@ -1447,16 +1452,32 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		{
 			const float Tall = FMath::Max(FMath::Abs(Feet.Y - Head.Y), 18.f);
 			const float Wide = Tall * 0.45f + 6.f;
+			const float D = FVector::DistSquared(Eye, Unit->GetActorLocation());
 			if (MX > Head.X - Wide && MX < Head.X + Wide && MY > FMath::Min(Head.Y, Feet.Y) - 8.f && MY < FMath::Max(Head.Y, Feet.Y) + 8.f)
 			{
-				const float D = FVector::DistSquared(Eye, Unit->GetActorLocation());
 				if (D < BestDist)
 				{
 					BestDist = D;
 					Best = Unit;
 				}
 			}
+			else if (Unit->Team != Team && Unit->Team >= 0)
+			{
+				// (the foe's box grown round its middle: half its width and half its height, each x EnemyPickScale)
+				const float MidY = 0.5f * (Head.Y + Feet.Y);
+				const float HalfTall = 0.5f * FMath::Abs(Feet.Y - Head.Y) + 8.f;
+				if (FMath::Abs(MX - Head.X) < Wide * EnemyPickScale && FMath::Abs(MY - MidY) < HalfTall * EnemyPickScale && D < BestMarginDist)
+				{
+					BestMarginDist = D;
+					BestMargin = Unit;
+				}
+			}
 		}
+	}
+	if (!Best && BestMargin)
+	{
+		Best = BestMargin;
+		BestDist = BestMarginDist;
 	}
 	// a troop ship (it has no collision: the pointer's ray against its hull and its sail), nearer than what the ray meets
 	float ShipDist = 0.f;
