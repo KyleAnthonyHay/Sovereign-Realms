@@ -113,4 +113,5 @@ protected:
 
 private:
 	FVLCameraFloor Floor;
+	float ShipArm = -1.f, ShipLift = 0.f, ShipSwing = 0.f;     // (2026-12-02) held in by a ship's mast or castle, turned over or round it: AVLTroopShip::KeepCameraOut
 };

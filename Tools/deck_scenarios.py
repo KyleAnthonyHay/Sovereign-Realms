@@ -559,3 +559,62 @@ def ridecam(p):
 
 
 SCENARIOS["ridecam"] = ridecam
+
+
+def mastcam(p):
+    """(2026-12-02, shipfix) The hero camera by the mast and the stern castle, the King standing on his ship's deck:
+    shots with the ship's camera boxes off (vl.Deck.CamBoxes 0, as before) and on; then the view swung slowly round
+    past the mast with them on, every frame of the camera in the ship's space (its biggest steps: no jitter)."""
+    g = p.g
+    s, sh, st = own_ship(p)
+    if st["played"]["on"] != s["name"]:
+        g.ask(["vl.Ship #%d put heroes" % s["i"]], 0.8)
+    g.send(["vl.Mode hero"])
+    time.sleep(1.5)
+    st = goto(p, -700.0, -215.0, max_s=8.0)
+    st = goto(p, -380.0, -215.0, max_s=8.0)
+    yaw = state(p)["ships"][s["name"]]["yaw"]
+
+    def views(prefix, offs, pitch, dist):
+        for cb in (0, 1):
+            g.send("vl.Deck.CamBoxes %d" % cb)
+            for off in offs:
+                g.send("vl.Orbit %.1f %.1f %.0f" % (yaw + off, pitch, dist))
+                time.sleep(0.7)
+                p.shot("%s_cb%d_%+04d" % (prefix, cb, off))
+    # aft of the mast (it stands at x 0.4..1.4 m), looking aft: the arm reaches forward past the mast
+    st = goto(p, -150.0, 0.0, max_s=8.0)
+    print("mastcam: the King at local %.0f,%.0f,%.0f" % (st["played"]["lx"], st["played"]["ly"], st["played"]["lz"]))
+    views("mast", (150, 170, 180, 190, 210), -12.0, 480.0)
+    # before the stern castle (its front wall at x -5.75 m), looking forward: the arm reaches into the castle
+    st = goto(p, -430.0, 60.0, max_s=8.0)
+    print("mastcam: the King at local %.0f,%.0f,%.0f" % (st["played"]["lx"], st["played"]["ly"], st["played"]["lz"]))
+    views("castle", (-25, 0, 25), -14.0, 480.0)
+    # the sweep: by the mast again, the view swung from 120 to 240 degrees off the bow in 6 s, every frame tracked
+    st = goto(p, -150.0, 0.0, max_s=8.0)
+    for cb in (0, 1):
+        g.send(["vl.Deck.CamBoxes %d" % cb, "vl.Orbit %.1f -12 480" % (yaw + 120.0)])
+        time.sleep(0.8)
+        since = g.size()
+        g.send("vl.Deck track played 8 verbose")
+        t0 = time.time()
+        while time.time() - t0 < 6.0:
+            a = 120.0 + 120.0 * (time.time() - t0) / 6.0
+            g.send("vl.Orbit %.1f -12 480" % (yaw + a))
+            time.sleep(0.04)
+        time.sleep(2.5)
+        rows = [m.groups() for m in FRAME.finditer(g.text(since))]
+        steps = []
+        prev = None
+        for r in rows:
+            cam = (float(r[10]), float(r[11]), float(r[12]))
+            if prev:
+                steps.append(math.dist(cam, prev))
+            prev = cam
+        steps.sort(reverse=True)
+        print("mastcam sweep, camera boxes %d: %d frames; the camera's biggest steps in the ship's space (cm): %s; frames over 40 cm: %d" % (
+            cb, len(rows), ", ".join("%.0f" % x for x in steps[:6]), len([x for x in steps if x > 40.0])))
+    g.send("vl.Deck.CamBoxes 1")
+
+
+SCENARIOS["mastcam"] = mastcam

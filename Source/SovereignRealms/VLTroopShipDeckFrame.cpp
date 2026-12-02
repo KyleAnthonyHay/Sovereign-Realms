@@ -62,6 +62,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -735,6 +736,269 @@ void AVLTroopShip::DeckCameraLet(AVLKing* Unit)
 		}
 		GLagUnit = nullptr;
 	}
+}
+
+// (2026-12-02, the owner: the close hero camera sat inside the masts and the rigging while the hero walked a deck) The
+// hull has no collision (the units stand on it by the deck frame), so the camera has boxes of its own: each kind's
+// solid parts in its hull's own space, from its model script's plan (Tools/blender/assets/*.py, voxels of 12.5 cm):
+// the hull under the main deck, the bulwarks, the castles and their battlements, the masts and the crow's nest or
+// fighting top. Ropes, yards and sails have none. Nothing but the hero camera's arm looks at them (no collision
+// channel: UVLHeroBoom asks KeepCameraOut), so units, clicks and arrows are as before.
+namespace
+{
+	struct FCamBox
+	{
+		FVector Min, Max;
+		bool bThin;         // a mast, a top: no nearer the hero than MinArm for it (he may stand hard by it)
+	};
+
+	TAutoConsoleVariable<int32> CVarDeckCamBoxes(TEXT("vl.Deck.CamBoxes"), 1,
+		TEXT("1: the hero camera is kept out of the ships' masts, castles, bulwarks and hulls (their camera boxes, VLTroopShipDeckFrame.cpp). 0: it passes through them (as before 2026-12-02). 2: and the boxes are drawn"));
+
+	void CamBoxesOf(uint8 Kind, TArray<FCamBox, TInlineAllocator<16>>& Out)
+	{
+		constexpr float V = 12.5f;
+		auto Box = [&Out](float X0, float X1, float Y, float Z0, float Z1, bool bThin = false)
+		{
+			Out.Add({ FVector(X0 * V, -Y * V, Z0 * V), FVector(X1 * V, Y * V, Z1 * V), bThin });
+		};
+		auto Wall = [&Out](float X0, float X1, float YIn, float YOut, float Z0, float Z1)
+		{
+			Out.Add({ FVector(X0 * V, YIn * V, Z0 * V), FVector(X1 * V, YOut * V, Z1 * V), false });
+			Out.Add({ FVector(X0 * V, -YOut * V, Z0 * V), FVector(X1 * V, -YIn * V, Z1 * V), false });
+		};
+		switch (Kind)
+		{
+		case 1:     // the galleon (galleon.py): a stern castle, a main mast and its top, a mizzen on the castle
+			Box(-90, 90, 26, -9, 12);                   // the hull under the main deck
+			Wall(-44, 86, 24, 26, 12, 20);              // the low bulwark and its railing
+			Box(-90, -44, 26, 12, 34);                  // the stern castle
+			Wall(-90, -44, 24, 26, 34, 39);             // its railing
+			Box(-90, -88, 26, 34, 39);                  // ... at the transom
+			Box(-46, -44, 26, 34, 39);                  // ... at its front
+			Box(7, 15, 4, 12, 164, true);               // the main mast
+			Box(2, 20, 9, 109, 120, true);              // its crow's nest
+			Box(-73, -67, 3, 34, 113, true);            // the mizzen
+			break;
+		case 2:     // the Hulk (transport.py): a stern castle, one mast with a fighting top
+			Box(-90, 88, 28, -9, 12);
+			Wall(-52, 84, 26, 28, 12, 19);
+			Box(-90, -52, 28, 12, 30);
+			Wall(-90, -52, 26, 28, 30, 36);
+			Box(-90, -88, 28, 30, 36);
+			Box(-54, -52, 28, 30, 35);
+			Box(3, 11, 4, 12, 120, true);
+			Box(-4, 18, 11, 94, 106, true);
+			break;
+		case 3:     // the scout boat (scoutboat.py): an open deck, a cabin forward of its mast
+			Box(-40, 42, 12, -6, 8);
+			Wall(-40, 40, 10, 12, 8, 12);
+			Box(12, 31, 9, 8, 17);                      // the cabin
+			Box(6, 10, 2, 8, 81, true);                 // the mast
+			break;
+		default:    // the troop ship (troopship.py): a stern castle, a forecastle, one mast and its crow's nest
+			Box(-88, 88, 24, -9, 12);
+			Wall(-46, 58, 22, 24, 12, 19);
+			Box(-88, -46, 24, 12, 30);
+			Wall(-88, -46, 22, 24, 30, 36);
+			Box(-88, -86, 24, 30, 36);
+			Box(-48, -46, 24, 30, 35);                  // the stern castle's rail at its front
+			Box(58, 86, 20, 12, 25);                    // the forecastle
+			Wall(58, 84, 18, 20, 25, 31);
+			Box(3, 11, 4, 12, 128, true);
+			Box(-3, 17, 10, 98, 109, true);
+			break;
+		}
+	}
+
+	/** Where a ray (O + D t, t in 0..1) enters and leaves a box; false: it misses it. */
+	bool RayBox(const FVector& O, const FVector& D, const FVector& Min, const FVector& Max, float& OutIn, float& OutOut)
+	{
+		float T0 = -1e9f, T1 = 1e9f;
+		for (int32 a = 0; a < 3; ++a)
+		{
+			if (FMath::Abs(D[a]) < 1e-4f)
+			{
+				if (O[a] < Min[a] || O[a] > Max[a])
+				{
+					return false;
+				}
+				continue;
+			}
+			float A = (Min[a] - O[a]) / D[a], B = (Max[a] - O[a]) / D[a];
+			if (A > B)
+			{
+				Swap(A, B);
+			}
+			T0 = FMath::Max(T0, A);
+			T1 = FMath::Min(T1, B);
+			if (T0 > T1)
+			{
+				return false;
+			}
+		}
+		OutIn = T0;
+		OutOut = T1;
+		return true;
+	}
+}
+
+bool AVLTroopShip::KeepCameraOut(const UObject* WorldContext, const FVector& Pivot, FVector& InOutEye, float& InOutArm, float& InOutLift, float& InOutSwing, float DeltaTime)
+{
+	const UVLFleet* Fleet = UVLFleet::Get(WorldContext);
+	const float L = FVector::Dist(Pivot, InOutEye);
+	const int32 Mode = CVarDeckCamBoxes.GetValueOnGameThread();
+	auto Off = [&InOutArm, &InOutLift, &InOutSwing]()
+	{
+		InOutArm = -1.f;
+		InOutLift = 0.f;
+		InOutSwing = 0.f;
+		return false;
+	};
+	if (!Fleet || Mode == 0 || L < 1.f)
+	{
+		return Off();
+	}
+	constexpr float Probe = 22.f;           // (the camera's own room: its near plane and a little)
+	constexpr float MinArm = 140.f;         // (a mast nearer the hero than this is not come in front of: the eye stays out of it)
+	// the ships near enough to matter, each with its boxes and its hull's transform (as it heaves and rolls now)
+	struct FNearShip
+	{
+		FTransform Xf;
+		TArray<FCamBox, TInlineAllocator<16>> Boxes;
+	};
+	TArray<FNearShip, TInlineAllocator<4>> Near;
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		const AVLTroopShip* Ship = S.Get();
+		if (Ship && Ship->Hull && FVector::DistSquared(Ship->GetActorLocation(), Pivot) <= FMath::Square(Ship->Plan().StemX - Ship->Plan().SternX + L))
+		{
+			FNearShip& N = Near.AddDefaulted_GetRef();
+			N.Xf = Ship->Hull->GetComponentTransform();
+			CamBoxesOf(Ship->ShipKind(), N.Boxes);
+			if (Mode >= 2)
+			{
+				for (const FCamBox& B : N.Boxes)
+				{
+					DrawDebugBox(Ship->GetWorld(), N.Xf.TransformPosition((B.Min + B.Max) * 0.5f), (B.Max - B.Min) * 0.5f, N.Xf.GetRotation(), B.bThin ? FColor::Orange : FColor::Cyan, false, -1.f, 0, 1.5f);
+				}
+			}
+		}
+	}
+	if (Near.Num() == 0)
+	{
+		return Off();
+	}
+	// how far along the arm to an eye the camera may be: to the first box in the way. A mast hard by the hero (nearer
+	// than MinArm) is not come in front of: the eye only kept out of it (bBehind: it stands between them)
+	auto ReachTo = [&Near, &Pivot, L](const FVector& Eye, bool& bBehind, float Margin)
+	{
+		float Reach = L, Inside = -1.f;
+		bBehind = false;
+		for (const FNearShip& N : Near)
+		{
+			const FVector O = N.Xf.InverseTransformPosition(Pivot);
+			const FVector D = N.Xf.InverseTransformPosition(Eye) - O;
+			for (const FCamBox& B : N.Boxes)
+			{
+				float TIn = 0.f, TOut = 0.f;
+				if (!RayBox(O, D, B.Min - FVector(Probe + Margin), B.Max + FVector(Probe + Margin), TIn, TOut) || TIn < 0.f || TIn > 1.f)
+				{
+					continue;       // (clear of it, or the hero stands in it: the arm starts there)
+				}
+				if (B.bThin && TIn * L < MinArm)
+				{
+					bBehind = bBehind || TOut < 1.f;
+					Inside = TOut < 1.f ? Inside : FMath::Max(Inside, TOut * L);
+					continue;
+				}
+				Reach = FMath::Min(Reach, TIn * L);
+			}
+		}
+		return (Inside > 0.f && Inside < Reach + 150.f && Reach >= L) ? Inside : Reach;
+	};
+	// the arm turned up by Up degrees (over a castle) and round by Round (past a mast), the same length
+	const FVector Dir = (InOutEye - Pivot) / L;
+	const FVector Flat = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
+	const float Elev = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(Dir.Z), -1.f, 1.f)));
+	auto Turned = [&Dir, &Flat, Elev](float Up, float Round)
+	{
+		if (Flat.IsNearlyZero())
+		{
+			return Dir;
+		}
+		const float E = FMath::DegreesToRadians(FMath::Min(Elev + Up, 70.f));
+		const FVector H = Flat.RotateAngleAxis(Round, FVector::UpVector);
+		return FVector(H * FMath::Cos(E) + FVector::UpVector * FMath::Sin(E));
+	};
+	// (whether the arm has to turn is judged with the boxes grown by Margin: it starts turning a moment before a mast or
+	// a castle comes between, so the eye is seldom brought in with a jump)
+	constexpr float Margin = 50.f;
+	auto Clear = [&](float Up, float Round)
+	{
+		bool bBehind = false;
+		return ReachTo(Pivot + Turned(Up, Round) * L, bBehind, Margin) >= 0.92f * L && !bBehind;
+	};
+	// something in the way of the arm (a castle, a bulwark, the hull, a mast) or the hero hidden behind a mast he stands
+	// by: the least turn of the arm that shows him clear at its own length, the view turned onto him: up over it first,
+	// else round it, the way it last went round first. Reached in a moment, eased back
+	bool bBehind = false;
+	const float Reach0 = ReachTo(InOutEye, bBehind, Margin);
+	float WantLift = 0.f, WantSwing = 0.f;
+	if ((Reach0 < 0.92f * L || bBehind) && !Flat.IsNearlyZero())
+	{
+		bool bFound = false;
+		for (float Up = 8.f; Up <= 56.f && !bFound; Up += 8.f)
+		{
+			if (Clear(Up, 0.f))
+			{
+				WantLift = Up;
+				bFound = true;
+			}
+		}
+		const float First = InOutSwing < 0.f ? -1.f : 1.f;
+		for (float Round = 10.f; Round <= 70.f && !bFound; Round += 10.f)
+		{
+			for (const float Side : { First, -First })
+			{
+				if (!bFound && Clear(0.f, Side * Round))
+				{
+					WantSwing = Side * Round;
+					bFound = true;
+				}
+			}
+		}
+	}
+	if (Mode >= 2)
+	{
+		static double LastLog = 0.0;
+		if (FPlatformTime::Seconds() - LastLog > 0.5)
+		{
+			LastLog = FPlatformTime::Seconds();
+			UE_LOG(LogSovereignRealms, Log, TEXT("deck camera: arm %.0f, elevation %.0f, clear to %.0f%s; turn up %.0f round %.0f (now %.0f, %.0f), held in to %.0f"), L, Elev, Reach0, bBehind ? TEXT(" (behind a mast)") : TEXT(""),
+				WantLift, WantSwing, InOutLift, InOutSwing, InOutArm);
+		}
+	}
+	InOutLift = FMath::FInterpConstantTo(InOutLift, WantLift, DeltaTime, WantLift > InOutLift ? 120.f : 60.f);
+	InOutSwing = FMath::FInterpConstantTo(InOutSwing, WantSwing, DeltaTime, FMath::Abs(WantSwing) > FMath::Abs(InOutSwing) ? 140.f : 70.f);
+	const bool bTurned = InOutLift > 0.01f || FMath::Abs(InOutSwing) > 0.01f;
+	const FVector Way = bTurned ? Turned(InOutLift, InOutSwing) : Dir;
+	const float Reach = ReachTo(Pivot + Way * L, bBehind, 0.f);
+	// in at once (it never shows the inside of a mast or a castle), out again eased (no flicker where a mast's edge
+	// grazes the arm while the deck rolls)
+	float Arm = Reach;
+	if (InOutArm >= 0.f && Reach > InOutArm)
+	{
+		Arm = FMath::FInterpTo(InOutArm, Reach, DeltaTime, 6.f);
+		Arm = Reach - Arm < 2.f ? Reach : Arm;
+	}
+	InOutArm = FMath::Abs(Arm - L) < 0.5f ? -1.f : Arm;      // (-1: not held in; the arm's own length, zoomed or not, at once)
+	if (InOutArm < 0.f && !bTurned)
+	{
+		return false;
+	}
+	InOutEye = Pivot + Way * Arm;
+	return true;
 }
 
 void AVLTroopShip::DeckFrameSinking()

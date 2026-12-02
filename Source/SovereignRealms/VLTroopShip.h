@@ -271,11 +271,14 @@ public:
 	/**
 	 * (2026-12-02) The hero camera's arm (UVLHeroBoom) kept out of the ships' solid parts: their camera boxes (the hull
 	 * under the deck, bulwarks, castles, masts, the crow's nest; ropes and sails have none; VLTroopShipDeckFrame.cpp).
-	 * Pivot: where the arm starts; InOutEye: where it puts the camera, brought in along the arm to the first box in the
-	 * way (a mast hard by the hero is not come in front of: the eye only kept out of it). InOutArm: the boom's own memory
-	 * (-1 at first): in at once, out again eased. True: the eye was moved. vl.Deck.CamBoxes 0|1|2 (2: drawn).
+	 * Pivot: where the arm starts; InOutEye: where it puts the camera, brought in along the arm to the first box in the way
+	 * (a mast hard by the hero is not come in front of: the eye only kept out of it); held in to under 60%, or the hero
+	 * hidden behind a mast he stands by, the arm turns up over it (a castle) or round it (a mast) where it is clear at its
+	 * own length (InOutLift, InOutSwing degrees: the camera then looks at Pivot). InOutArm, InOutLift, InOutSwing: the
+	 * boom's own memory (-1, 0, 0 at first): in at once, out again eased. True: the eye was moved. vl.Deck.CamBoxes
+	 * 0|1|2 (2: drawn).
 	 */
-	static bool KeepCameraOut(const UObject* WorldContext, const FVector& Pivot, FVector& InOutEye, float& InOutArm, float DeltaTime);
+	static bool KeepCameraOut(const UObject* WorldContext, const FVector& Pivot, FVector& InOutEye, float& InOutArm, float& InOutLift, float& InOutSwing, float DeltaTime);
 
 	// ---- docking
 	/** Within DockRange of a berth (and not docked): the dock button shows. */
