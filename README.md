@@ -2353,6 +2353,36 @@ without a reference picture, from the grain ship's art language).
   place of its own, attached to the hull (it rides, heaves and rolls with it), its movement off, takes no orders and
   chases nobody. Archers aboard shoot from the deck (with the lookout's reach). A blade reaches those aboard only by
   storming the deck (below). **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
+- **The deck frame** (2026-12-02, the owner: "them and the boat are one entity, and then they're moving on top of the
+  boat. Then, if they touch land or another surface ... they're no longer on that boat entity"; `VLTroopShipDeckFrame.cpp`).
+  Everyone on a ship (seated, on its gangplank, a deck hand, a body fallen on it, the hero walked on it) is in the
+  ship's frame: attached to its hull, with a pose held in the hull's own space (feet: X to the bow, Y to starboard, Z
+  over the waterline; yaw 0 facing the bow). Only `AVLTroopShip::DeckPut` puts anyone aboard anywhere (the places,
+  the gangplank walks, the fight on the deck); the ship never moves a unit in the world. As the ship sails, turns and
+  bobs, the engine composes each pose with the hull's transform in the same call, and the units tick after their
+  ship (a tick prerequisite), so nothing lags, slides or re-snaps. A unit leaves the frame only onto the ground
+  (`Release`: its movement on again) or onto another ship's deck (that ship's frame). A body fallen aboard rides the
+  deck until it is gone (and goes down with a sinking ship). Multiplayer: the attachment replicates as the relative
+  transform, so the joining game's units ride its own copy of the ship; their steps on the deck are eased there in
+  the hull's space. **The hero on the deck** (King David, Jonathan, the Spy in the hero view): a *rider*, walked by
+  his keys in the hull's space at his own walk or run, up and down the castles' stairs (the deck hands' `DeckWalk`),
+  Space hops; the hero camera turns with the ship (`vl.Deck.CamTurn`: W walks on toward the same part of the deck
+  while it comes round) and does not trail it (its lag is off on a deck). **On and off**: ashore he walks up a
+  gangplank from its foot, or steps over the side from ground about the deck's height pushed toward it a quarter
+  second (3 m at most: the bulwark and a stride of water); on the deck he walks out of an entry port and down the
+  gangplank, or over the side onto ground (a pier, a quay, a beach within 3 m, 2.5 m under to 0.7 m over his feet) or
+  onto another ship's deck lying alongside (his side's: a place of his own; a foe's landed one: a boarder, room
+  permitting, and it is captured as any stormed ship). Leaving the hero view on a deck he is carried again and walks
+  back to his place. The joining player's stick goes to the host (`AVLPlayerController::ServerDeckWish`) while his
+  own game walks him the same way. `vl.Deck.Ride 0`: the hero is carried as anyone. `vl.Deck riders` (who is where in
+  which frame), `vl.Deck steer DX DY s [run] [world]` (the walk keys toward a way of the deck), `vl.Deck track
+  [who|played|aboard] [s] [verbose]` (each tracked unit and the camera in its ship's space every frame); the check:
+  `Tools/.venv/Scripts/python Tools/deck_probe.py [map] [--only plank,side,ride,camera,storm,capture,sink,kinds,heroes]`.
+  Measured (Sundered Isles and Realm v3): troops seated and the King standing on the deck while the ship sailed out
+  357 m and turned 340-530 degrees: 0.000 cm a frame in the hull's space (every kind: troop ship, galleon, Hulk, scout
+  boat); the hero camera there 1.6-3.1 cm a frame (the deck's roll under a level camera), against 213 cm a frame and
+  39 m of drift before; King David, Jonathan and the Spy up the gangplank, to the stern castle by its stairs, down and
+  up again; King David up an empty enemy ship's gangplank: it is captured, and he walks off it again.
 - **Boarding** (`OrderBoard`; a right click on the ship, also command mode's): they march to the gangplank's
   foot and go up it one every 0.3 s. Only where the ship is LANDED: lying still within a gangplank's reach (6.2 m)
   of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Nobody
@@ -2448,8 +2478,8 @@ without a reference picture, from the grain ship's art language).
   along the shore with the move and toward the shore last, standing off by what the swing of its ends needs, so no
   end passes through a quay's corner; then the gangplank drops (0.3 s) and the hull bobs as it settles. Measured:
   1.40 s from 23.6 m (Realm v3's west dock), 1.17 s at its east dock, 1.33 s and 1.12 s at Realm v2's east quay.
-- **The gangplank**: units walk up and down it with their own walk (the ship moves them along it at a walk and
-  gives their movement the velocity their pose is drawn from), facing the way they go.
+- **The gangplank**: units walk up and down it with their own walk (the ship moves them along it at a walk, in its
+  frame, and gives their movement the velocity their pose is drawn from), facing the way they go.
 - **Where ships come from** (when play starts): an actor tagged `TroopShip`, `TroopShip:0` or `TroopShip:1` (the
   team) is the mooring: its place is the ship's pivot (on the waterline), its yaw the ship's (bow +X); a static mesh
   actor there (the level's own `SM_TroopShip`, so the ship shows in the editor) is hidden. A level with none and
@@ -2509,8 +2539,8 @@ without a reference picture, from the grain ship's art language).
   | hurt N [team] | look | click | panel | berth`. Checked on Sundered Isles: the hut clicked selects it and the panel's
   buttons show; a ship bought (300 gold + 150 food gone, 1 -> 2 ships, landed at the pier), a hull 2300 -> 3200 for
   45 gold, a save and load keep the bought ship and a hull at 2700.
-- **Not done**: the enemy's commander does not use its ship (the owner: fine for now). The hero boards from the
-  overview only. The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
+- **Not done**: the enemy's commander does not use its ship (the owner: fine for now). (Since 2026-12-02 the hero
+  played walks on and off a deck himself: *The deck frame*.) The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
   move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
   two laps).
 

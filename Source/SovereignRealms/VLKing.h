@@ -847,6 +847,7 @@ private:
 	bool bNetYawSet = false;
 	friend class AVLPlayerController;
 	friend class AVLGameMode;
+	friend class AVLTroopShip;      // (the deck frame turns the hero camera with the ship: VLTroopShipDeckFrame.cpp)
 	void StartSwing(int32 Kind);
 	/** Dt: the game's time (the swing's and the draw's own clocks). AnimDt: the time the pose moves on by (0 while a hit holds it). */
 	void Animate(float Dt, float AnimDt);

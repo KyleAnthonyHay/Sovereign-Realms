@@ -95,6 +95,7 @@ void AVLTroopShip::StartSinking()
 	bCanDock = false;
 	bDocking = false;
 	SetActorTickEnabled(false);         // (its own tick would hold it at the waterline)
+	DeckFrameSinking();                 // (its riders and the camera: VLTroopShipDeckFrame.cpp; the fallen go down with it)
 	if (Plank)
 	{
 		Plank->SetVisibility(false);

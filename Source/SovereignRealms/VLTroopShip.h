@@ -347,6 +347,30 @@ public:
 	/** Where troops walk on this kind's deck. */
 	const FVLDeckWalk& DeckWalk() const;
 
+	// ---- THE DECK FRAME (VLTroopShipDeckFrame.cpp; 2026-12-02, the owner: "them and the boat are one entity, and then
+	// they're moving on top of the boat. Then, if they touch land or another surface or whatever, they're no longer on
+	// that boat entity"). Everyone on a ship (seated, on its gangplank, a deck hand, a body fallen on it, the hero walked
+	// by his player) is in ITS frame: attached to its Hull, its pose held as a LOCAL one in the hull's own space and put
+	// there only by DeckPut; the engine composes it with the hull's transform in the same call as the ship moves, turns
+	// and bobs (no lag, no slide, no re-snap); it ticks after the ship (a tick prerequisite). The unit a player walks in
+	// the hero view on a deck is a RIDER: its walk is computed in the hull's space (TickRider) and it leaves the frame
+	// by a gangplank, over the side onto ground, or onto another ship's deck (that ship's frame then).
+	/** Puts a unit on this ship's deck (into its frame if it is not yet: attached to the hull, its movement off): its
+	 *  feet at LocalFeet in the hull's own space (cm), facing LocalYaw (0: the bow), its walk drawn from LocalVelocity. */
+	void DeckPut(AVLKing* Unit, const FVector& LocalFeet, float LocalYaw, const FVector& LocalVelocity = FVector::ZeroVector);
+	/** Where a unit in this ship's frame stands (its feet, the hull's own space) and which way it faces there. */
+	FVector DeckFeetOf(const AVLKing* Unit) const;
+	float DeckYawOf(const AVLKing* Unit) const;
+	/** The ship whose deck frame a unit is in (attached to its hull), or null. */
+	static AVLTroopShip* DeckOf(const AVLKing* Unit);
+	/** Is that unit walked on this deck by its player (the hero view)? */
+	bool IsRider(const AVLKing* Unit) const;
+	/** The log's account of its frame (vl.Deck riders): who is in it, where (the hull's space), its gangplanks. */
+	void DeckReport() const;
+	/** Multiplayer, the host: the joining player's stick for its rider, in the hull's own space (AVLPlayerController::
+	 *  ServerDeckWish), its run and its jump. */
+	void NetRiderWish(AVLKing* Unit, const FVector2D& Wish, bool bRun, bool bJump);
+
 	// ---- its hull's health (VLTroopShipHealth.cpp). A foe's arrow that strikes its sides hurts it; at
 	// 0 it sinks with everyone aboard. The host (or the single-player game) deals the damage; Health replicates.
 	static constexpr float MaxHealth = 3200.f;     // (800 sank to 7 troops in ~10 s once ships became targets; 1600 doubled, the owner 2026-12-01)
@@ -685,6 +709,73 @@ private:
 	/** (2026-12-02) A boarder on the deck and nobody of the ship's side aboard: CaptureBy the boarders' side. */
 	void TryCapture();
 
+	// ---- the deck frame (VLTroopShipDeckFrame.cpp; see DeckPut)
+	/** A unit walked on the deck by its player: where it stands (the hull's space), how it goes, on a gangplank or not. */
+	struct FRider
+	{
+		TWeakObjectPtr<AVLKing> Unit;
+		FVector2D Local = FVector2D::ZeroVector;    // on the deck (the hull's own space)
+		FVector2D Vel = FVector2D::ZeroVector;      // cm/s, the hull's space
+		float Yaw = 0.f;                            // facing, the hull's space
+		float Hop = 0.f, HopV = 0.f;                // a jump: cm over the deck, cm/s
+		float Push = 0.f;                           // seconds pushed against the side (over it at RiderOverSeconds)
+		int32 Plank = INDEX_NONE;                   // on that gangplank (INDEX_NONE: on the deck)
+		float PlankT = 0.f;                         // ... cm down it from the entry port
+		bool bJumpWas = false;
+		bool bRemote = false;                       // the joining player's (its stick: NetRiderWish)
+		FVector2D NetWish = FVector2D::ZeroVector;
+		bool bNetRun = false, bNetJump = false;
+		double NetWishAt = -1.0;
+		FVector Written = FVector::ZeroVector;      // (the joining game's own: its relative place as last put here)
+	};
+	TArray<FRider> Riders;
+	/** Bodies fallen on the deck: they lie on it, riding with it, until they are gone (or the King rises again). */
+	TArray<TWeakObjectPtr<AVLKing>> Fallen;
+	float LastFrameYaw = 0.f;
+	bool bLastFrameYaw = false;
+	float BoardPush = 0.f;                          // seconds the unit played ashore has pushed toward this deck
+	/** Into this ship's frame (attached to the hull, its movement off, ticking after the ship); out of another's first. */
+	void DeckEnter(AVLKing* Unit);
+	/** The riders, the fallen, the played unit ashore stepping on, the camera (each tick, after the ship has moved). */
+	void TickDeckFrame(float Dt);
+	void TickRider(int32 Index, float Dt);
+	/** One step of a rider's walk in the hull's space (the host's and the joining game's prediction alike): its stick
+	 *  (Wish, the hull's space, length <= 1). Returns 1: off the foot of its gangplank, 2: pushed against the side long
+	 *  enough to go over it (OutOver: the way), else 0. */
+	int32 RiderStep(FRider& R, AVLKing* Unit, const FVector2D& Wish, bool bJump, float Dt, FVector2D& OutOver);
+	/** The unit (played) comes onto this deck: as one of its side (a place of its own) or a boarder (room permitting),
+	 *  on the deck at Local or on gangplank Plank at PlankT. False: no room (an alert says so). */
+	bool RiderJoin(AVLKing* Unit, const FVector2D& Local, int32 OnPlank = INDEX_NONE, float OnPlankT = 0.f);
+	/** No longer one of this ship's (its place, a deck hand, a rider), still attached (onto another deck, or Release). */
+	void DeckDrop(AVLKing* Unit);
+	/** A rider pushing against the side (Out: the way, the hull's space): onto the ground or another deck there. */
+	bool RiderStepOver(int32 Index, const FVector2D& Out);
+	/** Gangplank Index in the hull's own space: the entry port's end and its foot. False: it is not out. */
+	bool PlankLocal(int32 Index, FVector& OutGate, FVector& OutFoot) const;
+	int32 RiderOf(const AVLKing* Unit) const;
+	/** Rider ended (the hero view left, taken over, dead): back to being carried (a place: DeckFight walks it home). */
+	void EndRide(int32 Index);
+	/** The hero view of a unit in this frame: the camera turns with the ship and does not trail it. */
+	void DeckCamera(float DYaw);
+	/** ... and as that unit leaves the frame: its camera trails it again as it did. */
+	static void DeckCameraLet(AVLKing* Unit);
+	/** The ship goes down: its riders' and the camera's ends (its tick stops). */
+	void DeckFrameSinking();
+	/** The joining game: the steps of those on its deck smoothed in the hull's space (the host's come 10 times a second). */
+	struct FNetDeckSmooth
+	{
+		TWeakObjectPtr<AVLKing> Unit;
+		FVector Shown = FVector::ZeroVector, Target = FVector::ZeroVector, Written = FVector::ZeroVector;
+		FRotator ShownRot = FRotator::ZeroRotator, TargetRot = FRotator::ZeroRotator;
+	};
+	TArray<FNetDeckSmooth> NetSmooth;
+	void NetSmoothDeck(float Dt);
+	/** The joining game: its own unit walked on this deck (predicted here, its stick sent to the host). */
+	FRider NetOwnRider;
+	float NetWishSend = 0.f;
+	FVector2D NetWishSent = FVector2D(1e9f, 1e9f);
+	void NetTickOwnRider(AVLKing* Own, float Dt);
+
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
 	friend class UVLHarbours;       // (bought and mended at its side's harbour: VLDock.*)
@@ -763,7 +854,7 @@ public:
 	bool FindBerth(const FVector2D& Around, float Radius, const FVector2D& Prefer, const AVLTroopShip* For, FVLBerth& Out, const FVLShipPlan* ForPlan = nullptr) const;
 	/** Where a ship in that berth lies once it has come sideways to the land: the water beside its hull clear to SideGap.
 	 *  ForPlan: the plan of the ship it is for (the troop ship's by default; a kind not yet put out: its class's). */
-	FVector2D Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan = nullptr) const;
+	FVector2D Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan = nullptr, const AVLTroopShip* For = nullptr) const;     // (For: the ship itself, docking: not kept clear of)
 	float GetSeaZ() const { return ChartSeaZ; }
 
 private:
