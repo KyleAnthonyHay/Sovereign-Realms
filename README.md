@@ -1373,7 +1373,35 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   at home, the mine's price in hand, four troops staying home besides the guards; it saves for the price meanwhile).
   The Builder claims the island's free mine (one since 2026-11-30: whoever lands first has it, the other side must
   take it down to claim it) and stays to mend it, and claims it again when it fell; its guards keep with it. Its land logic (building, patrols, guards, defending) keeps to its own isle.
-  `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** guard its ship at sea.
+  `vl.AIDebug 1` logs it (`ferry:` lines). Its ferry sails a transport only (the troop ship, or the Hulk for a party
+  the troop ship cannot take: `FVLCommander::FerryShip`), never one of its galleons or scout boats, and a ship sunk or
+  taken by the foe is dropped at once (the crossing under way given up). Its galleons sail with the ferry while it
+  crosses and shell what stands by the shore where it lands (*The enemy's fleet* below).
+- **The enemy's fleet** (`FVLCommander::RunFleet`, `VLAIFleet.cpp`, `FVLNavy`; the owner, 2026-12-02: "Definitely
+  yes. There should be AI logic for that too"; on any map where the commander has a harbour, `UVLHarbours::HarbourOf`;
+  a map without one is as before). Every 2 s it looks at its ships, asked afresh of the fleet by side (a ship sunk or
+  stormed and taken is simply no longer among them). **Buying** at its harbour from its own stores (at most 3 ships
+  afloat, every kind together): (1) on a map of several lands, a transport for its ferry 20 s after it has none, a
+  **Hulk** when it can pay and has an army of 22 or more at home, else the troop ship, before anything else and with no
+  reserve kept; (2) a **scout boat** early (`ScoutFrom`; another 2 minutes after one is lost); (3) a **galleon** (up to
+  `Galleons`) from `GalleonFrom` with spare gold (`FleetReserve` kept, never more than its stores hold: with a castle of
+  the first level, 600 of each, a galleon takes a full store), when the foe has ships afloat or a building its guns
+  could reach from the water; all else there, it **saves** for it (its building, upgrades and recruiting leave the
+  price in hand, as for a mine over the sea, while it has eight troops, is not behind and the foe is not at its door;
+  6 minutes at most, then 2.5 minutes not); (4) a Hulk besides the troop ship for its big landing waves when a place is free.
+  Nothing but the transport while it saves for a mine over the sea or the foe is at its door. **Mending**: a ship of
+  its within reach of its harbour, worn by an eighth or 400, is mended there when it can pay (100 gold kept, none for
+  a ship that came home to be mended). **Galleons**: below `ShipRetreat` of their hull, home to be mended; else a foe's
+  ship seen lately within 300 m (by its ships' view, its troops or its buildings); else, while its ferry crosses, what
+  stands by the shore where it lands (or it sails with the ferry); else the foe's nearest building (the castle and
+  towers after what stands as near) or troops by the shore; else they lie at a station 45 m off its harbour toward the
+  foe. They close in to a point of open water with 15 m of room all round (so they never dock by the foe's shore, where
+  they could be stormed) within their guns' reach, then take the target as their mark (`AVLGalleon::OrderAttack`).
+  **Scout boats** patrol the open sea between the castles, the water nearest the foe's castle and off his harbour;
+  the commander sees with its ships as the fog does (`Observe`: a ship's 69 m, the scout boat's 110 m), and a scout
+  boat flees home from a foe's galleon seen within 62 m. **Hulks** are its ferry's (a party bigger than 24). `vl.AI`
+  prints a `fleet:` line (bought, repairs, each warship's task); `fleet:` lines in the log. What it does not do: sell
+  a ship to make room, storm the foe's ships, or sail its warships in company.
 - **The ground**: 232 tiles, 3.06 M faces at LOD 0 (1.19 / 1.04 M at LODs 1 and 2); 1,323 trees, 1,214 of them the
   terraces' wood. 24,200 m² of the player's isle, 23,600 m² of the enemy's and all of the island can be walked on.
 - **The shores** (the game's shore maker, see *The shorelines*): the island's whole rim steps down in five wide
@@ -1543,9 +1571,11 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
 - **The enemy commander** (`FVLCommander`; the first draft's `SRAISubsystem` grown into a commander of three layers over
   its economy). It plays by the player's rules (no extra resources; Easy gets less of its income) and knows only what
   it has seen. Files: `VLAIWorld.*` (perception: influence map, the map's points, events), `VLEnemyAI.*` (the profile,
-  perception, strategy, economy and building, the report and console), `VLAISquads.cpp` (squads, their tasks, micro).
+  perception, strategy, economy and building, the report and console), `VLAISquads.cpp` (squads, their tasks, micro),
+  `VLAIFerry.cpp` (its crossings by ship) and `VLAIFleet.cpp` (its fleet: the galleons, scout boats and Hulk it buys,
+  sails and mends where it has a harbour; see *The enemy's fleet* under Sundered Isles).
   1. **Perception and world model.** Sightings of the player's troops within 26 m of its troops, Builders and
-     buildings (its Spy 33.8 m; a Spy of the player's only at 45% of that), remembered 90 s; the foe's army estimated
+     buildings (its Spy 33.8 m; a Spy of the player's only at 45% of that; its ships 69 m, a scout boat 110 m), remembered 90 s; the foe's army estimated
      from what it saw at its largest (the unseen part assumed round the foe's castle); the **foe's bodies** (sightings
      grouped within 18 m: exposed in the open, or at its door); an **influence map** of 10 m cells over the path grid's
      ground (each side's strength spread 22 m round each troop, towers and castles over their reach); **events**: its
@@ -1638,11 +1668,13 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
 | Flank by the side bridges | no | no | yes |
 | Final push on the castle from (army 0.9x the foe's or more) | 40:00 | 25:00 | 20:00 |
 | Micro: every, focus fire, step back, pull out below | none | 1 s, archers, yes, 22% | 0.5 s, all, yes, 30% |
+| Fleet (a map where it has a harbour): scout boat from, galleon(s) from, Hulk, gold kept after one, warships home below | 5:00, 1 from 12:00, no, 400, 50% | 1:30, 1 from 5:00, yes, 150, 40% | 0:45, 2 from 3:00, yes, 50, 30% |
 
   The knobs are `FVLAIProfile` (`VLEnemyAI.h`, one comment each; set per difficulty in `FVLAIProfile::For`):
   `StrategyEvery`, `ReactionDelay`, `Commitment`, `ContestWeight`, `ExpandWeight`, `PatrolMax` / `PatrolShare` /
   `PatrolRadius`, `GuardMax` / `GuardShare`, `BuilderGuards`, `PicketFrom`, `MaxRaids`, `RaidSize`, `bFlank`,
-  `InterceptOdds` / `InterceptRange`, `MicroEvery`, `FocusFire`, `bKite`, `PullBack`, `bAvoidTowers`, `PushAfter`, and the main
+  `InterceptOdds` / `InterceptRange`, `MicroEvery`, `FocusFire`, `bKite`, `PullBack`, `bAvoidTowers`, `PushAfter`, the fleet's
+  (`ScoutFrom`, `GalleonFrom`, `Galleons`, `bHulk`, `FleetReserve`, `ShipRetreat`), and the main
   game's (`FirstAttack`, `Advantage`, `Regroup`, `AttackCap*`, raids, `AdaptWeight`, `IncomeScale`, `RecruitQueue`,
   `Think`, `RetreatHold`, `TowerArchers`, `Builders`, `BuildCadence`, ...).
 - **Watching the commander**: `vl.AIDebug 1` logs every look at the strategy (`AI 1 [Normal 4:03] posture ATTACK
@@ -2391,7 +2423,8 @@ without a reference picture, from the grain ship's art language).
   **Repair**: each of the side's ships within 30 m of the hut or the pier, its hull whole at once for 0.05 gold a
   missing point (at least 10; a troop ship 160 from nothing, a galleon 240). Disabled buttons say why (gold, food, the cap, berth blocked). The
   joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
-  buys a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`). Saves keep every ship afloat
+  buys a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`); its fleet buys and mends the
+  other kinds too (*The enemy's fleet*, under Sundered Isles). Saves keep every ship afloat
   (bought ones too) and its hull; a level ship that had sunk stays gone. `vl.Harbour list | buy [team] | repair [team]
   | hurt N [team] | look | click | panel | berth`. Checked on Sundered Isles: the hut clicked selects it and the panel's
   buttons show; a ship bought (300 gold + 150 food gone, 1 -> 2 ships, landed at the pier), a hull 2300 -> 3200 for
