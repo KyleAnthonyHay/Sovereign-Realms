@@ -435,106 +435,158 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		return false;
 	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
-	// (2026-12-02) its ships on order: the one being built first (VLDock.h, FVLShipOrder): a row each, the panel taller
+	// (2026-12-02, the owner: "the UI text overlaps. Just fix how that looks") THE LAYOUT: a title row (the fleet: a pip
+	// a ship, afloat / on order / free) over three columns of one height, a caption and a hairline each:
+	//   IN HARBOUR    the side's ships lying within reach: hull bar, Repair (its price) or "Hull whole"
+	//   ON ORDER      the ships being built here, the first first: bar, the time left, Cancel
+	//   BUILD A SHIP  a button a kind (two a row): name, build time, price. What stops every one of them (the fleet
+	//                 full, the queue full) is said ONCE, in the column's caption, not on each button; a price that
+	//                 cannot be paid is red on its own button. The cards (Alt) say the rest.
+	// Nothing grows with the queue: three rows a column at most (MaxShips, MaxQueue), so the panel keeps its size.
 	TArray<FVLShipOrder> Orders;
 	Harbours->GetOrders(SelIdx, Orders);
 	const int32 OrderRows = bMine ? FMath::Min(Orders.Num(), int32(UVLHarbours::MaxQueue)) : 0;
-	const float DesignW = 760.f;
+	const float DesignW = bMine ? 1040.f : 760.f, DesignH = bMine ? 194.f : 62.f;
 	const FFit Fit(*this, Room / FMath::Max(U(DesignW), 1.f));
-	const FBox2D Box(FVector2D(X, Bottom - U(152.f) - (OrderRows > 0 ? U(30.f) + OrderRows * U(26.f) : 0.f)), FVector2D(X + FMath::Min(U(DesignW), FMath::Max(Room, 1.f)), Bottom));
+	const FBox2D Box(FVector2D(X, Bottom - U(DesignH)), FVector2D(X + FMath::Min(U(DesignW), FMath::Max(Room, 1.f)), Bottom));
 	HudPanel(Box);
-	const float TX = Box.Min.X + U(18.f), TY = Box.Min.Y + U(12.f);
+	const float Pad = U(18.f), Hair = FMath::Max(1.f, U(1.f));
+	const float TX = Box.Min.X + Pad, TY = Box.Min.Y + U(12.f);
 	const int32 Ships = Harbours->CountShips(Hb.Team);
 	const int32 Queued = Harbours->CountQueued(Hb.Team);
-	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
-	Text(bMine ? TEXT("Harbour") : TEXT("Enemy Harbour"), TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
-	Text(bMine ? FString::Printf(TEXT("Ships: %d%s / %d  -  build new ones, repair hulls lying within %.0f m"), Ships, Queued > 0 ? *FString::Printf(TEXT(" + %d on order"), Queued) : TEXT(""),
-			UVLHarbours::MaxShips, UVLHarbours::Reach() / 100.f)
-		: FString(TEXT("The enemy builds and mends its ships here")), TX + U(52.f), TY + U(25.f), U(14.f), DimInk);
+	const FString Title = bMine ? TEXT("Harbour") : TEXT("Enemy Harbour");
+	Icon(EVLIcon::Shield, TX, TY, U(38.f), FLinearColor::White, !bMine);
+	const float TitleEnd = TX + U(48.f) + Text(Title, TX + U(48.f), TY + U(4.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
 	if (!bMine)
 	{
+		Text(TEXT("The enemy builds and mends its ships here"), TitleEnd + U(18.f), TY + U(12.f), U(14.f), DimInk);
 		return true;
 	}
-
-	// Buy: a button for each kind of ship it sells (UVLHarbours::Offers), stacked on the right where the ship panel has
-	// Unload; the troop ship's says Replace when the side has no ship left
-	const TArray<FVLShipOffer>& Offers = UVLHarbours::Offers();
-	const float RW = U(190.f), Gap = U(8.f);
-	const FBox2D Col(FVector2D(Box.Max.X - U(16.f) - RW, Box.Min.Y + U(16.f)), FVector2D(Box.Max.X - U(16.f), Box.Max.Y - U(16.f)));
-	const float SlotH = (Col.Max.Y - Col.Min.Y - Gap * (Offers.Num() - 1)) / FMath::Max(Offers.Num(), 1);
-	const bool bTall = SlotH >= U(100.f);
-	for (int32 o = 0; o < Offers.Num() && o < 4; ++o)
+	// the fleet, on the title's row: a pip a place (gold: afloat; a gold core: on order; dark: free), then the count
+	const bool bFull = Ships + Queued >= UVLHarbours::MaxShips;
 	{
-		const FVLShipOffer& Of = Offers[o];
-		const FBox2D R(FVector2D(Col.Min.X, Col.Min.Y + o * (SlotH + Gap)), FVector2D(Col.Max.X, Col.Min.Y + o * (SlotH + Gap) + SlotH));
-		const EVLHarbourNo BuyNo = Harbours->CanBuy(SelIdx, Hb.Team, o);
-		const bool bBuy = BuyNo == EVLHarbourNo::None;
-		FBtn B = Button(R, o == 0 ? VLId::Ship + 3 : VLId::Ship + 6 + o, bBuy);
-		if (!bBuy) { B.Hot *= 0.3f; }
-		ButtonFrame(R, B, bBuy);
-		const float Lift = B.bHeld ? U(1.f) : 0.f;
-		const FVLCost Cost = Of.Cost;
-		const bool bGold = !Battle || Battle->GetStock(Hb.Team, EVLRes::Gold) >= Cost.Gold;
-		const bool bFood = !Battle || Battle->GetStock(Hb.Team, EVLRes::Food) >= Cost.Food;
-		const bool bReplace = o == 0 && Ships == 0;
-		const float IconS = bTall ? U(34.f) : FMath::Min(U(30.f), SlotH - U(14.f));
-		Icon(EVLIcon::Shield, R.Min.X + U(14.f), R.Min.Y + (bTall ? U(16.f) : (SlotH - IconS) * 0.5f) + Lift, IconS, bBuy ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
-		const float LX = R.Min.X + (bTall ? U(62.f) : U(52.f));
-		const float NameY = R.Min.Y + (bTall ? U(22.f) : U(4.f)), CostY = R.Min.Y + (bTall ? U(44.f) : U(21.f)), WhyY = bTall ? R.Max.Y - U(26.f) : R.Min.Y + U(37.f);
-		Text(bReplace ? FString(TEXT("Replace ship")) : (Offers.Num() == 1 ? FString(TEXT("Buy ship")) : TEXT("Buy ") + Of.Name), LX, NameY + Lift, U(14.f), bBuy ? Parchment : DimInk, AlignLeft, Bold);
-		float CX = LX;
-		Icon(EVLIcon::Coin, CX, CostY + U(1.f) + Lift, U(16.f));
-		CX += U(19.f) + Text(FString::Printf(TEXT("%d"), Cost.Gold), CX + U(19.f), CostY + Lift, U(14.f), bGold ? Gold : Refuse, AlignLeft, Bold) + U(8.f);
-		if (Cost.Food > 0)
+		float PX = TitleEnd + U(24.f);
+		const float PS = U(12.f), PY = TY + U(14.f);
+		for (int32 i = 0; i < UVLHarbours::MaxShips; ++i, PX += PS + U(5.f))
 		{
-			Icon(EVLIcon::Food, CX, CostY + U(1.f) + Lift, U(16.f));
-			Text(FString::Printf(TEXT("%d"), Cost.Food), CX + U(19.f), CostY + Lift, U(14.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
+			const bool bAfloat = i < Ships, bOrder = !bAfloat && i < Ships + Queued;
+			Fill(PX, PY, PS, PS, bAfloat || bOrder ? Gold : A(Bronze, 0.9f));
+			Fill(PX + Hair, PY + Hair, PS - 2.f * Hair, PS - 2.f * Hair, bAfloat ? GoldBright : FLinearColor(0.012f, 0.016f, 0.028f, 1.f));
+			if (bOrder)
+			{
+				Fill(PX + U(4.f), PY + U(4.f), PS - 2.f * U(4.f), PS - 2.f * U(4.f), Gold);
+			}
 		}
-		Text(bBuy ? FString::Printf(TEXT("Click: built in %.0f s"), UVLHarbours::BuildTime(o)) : UVLHarbours::Why(BuyNo), bTall ? R.Min.X + U(10.f) : LX, WhyY + Lift, U(bTall ? 13.f : 12.f),
-			bBuy ? DimInk : Refuse);
+		PX += U(5.f);
+		PX += Text(FString::Printf(TEXT("Fleet %d / %d"), Ships + Queued, UVLHarbours::MaxShips), PX, TY + U(11.f), U(15.f), bFull ? Amber : Parchment, AlignLeft, Bold) + U(14.f);
+		Text(Queued > 0 ? FString::Printf(TEXT("%d afloat  ·  %d on order"), Ships, Queued) : FString::Printf(TEXT("%d afloat"), Ships), PX, TY + U(12.f), U(14.f), DimInk);
+	}
+
+	// the three columns
+	const float CY0 = Box.Min.Y + U(62.f), RowY0 = CY0 + U(28.f), RowH = U(30.f), LineH = U(24.f), ColGap = U(24.f);
+	const float AX = TX, AW = U(292.f), BX = AX + AW + ColGap, BW = U(316.f), CX = BX + BW + ColGap, CW = Box.Max.X - Pad - CX;
+	auto Caption = [&](float X0, float W, const TCHAR* Name, const FString& Note, const FLinearColor& NoteColor)
+	{
+		const float NameW = Text(Name, X0, CY0, U(12.f), Gold, AlignLeft, Bold, U(1.5f));
+		// (the note: beside the caption, on the column's right edge; one too long for the room is left out)
+		if (!Note.IsEmpty() && TextSize(Note, U(12.f)).X <= W - NameW - U(12.f))
+		{
+			Text(Note, X0 + W, CY0, U(12.f), NoteColor, AlignRight);
+		}
+		Fill(X0, CY0 + U(19.f), W, Hair, A(Gold, 0.45f));
+	};
+	auto RowBox = [&](float X0, float X1, int32 Row) { return FBox2D(FVector2D(X0, RowY0 + Row * RowH), FVector2D(X1, RowY0 + Row * RowH + LineH)); };
+
+	// IN HARBOUR: a row for each of its ships lying within reach (three at most): its hull, and Repair with its price
+	Caption(AX, AW, TEXT("IN HARBOUR"), FString::Printf(TEXT("repairs within %.0f m"), UVLHarbours::Reach() / 100.f), DimInk);
+	TArray<AVLTroopShip*> Near;
+	Harbours->ShipsInReach(SelIdx, Near);
+	if (Near.Num() == 0)
+	{
+		TextIn(RowBox(AX, AX + AW, 0), TEXT("No ship of yours lies here."), U(14.f), DimInk, AlignLeft);
+		TextIn(RowBox(AX, AX + AW, 1), FString::Printf(TEXT("Sail one within %.0f m to repair it."), UVLHarbours::Reach() / 100.f), U(13.f), DimInk, AlignLeft);
+	}
+	for (int32 i = 0; i < Near.Num() && i < 3; ++i)
+	{
+		AVLTroopShip* Ship = Near[i];
+		const FBox2D Row = RowBox(AX, AX + AW, i);
+		const float Frac = Ship->GetHealthFrac();
+		TextIn(Row, Ship->KindName(), U(14.f), Parchment, AlignLeft, Bold);
+		Meter(AX + U(96.f), Row.Min.Y + U(8.f), U(78.f), U(8.f), Frac, Health(Frac));
+		const EVLHarbourNo No = Harbours->CanRepair(SelIdx, Hb.Team, Ship);
+		const FBox2D RB(FVector2D(AX + U(186.f), Row.Min.Y), Row.Max);
+		if (No == EVLHarbourNo::NotDamaged)
+		{
+			Icon(EVLIcon::Check, RB.Min.X, Row.Min.Y + U(5.f), U(14.f), FLinearColor(1.f, 1.f, 1.f, 0.7f));
+			TextIn(FBox2D(RB.Min + FVector2D(U(19.f), 0.f), RB.Max), TEXT("Hull whole"), U(13.f), DimInk, AlignLeft);
+			continue;
+		}
+		const int32 Cost = UVLHarbours::RepairCost(Ship).Gold;
+		const bool bOk = No == EVLHarbourNo::None;
+		FBtn B = Button(RB, VLId::Ship + 4 + i, bOk);
+		if (!bOk) { B.Hot *= 0.3f; }
+		ButtonFrame(RB, B, bOk);
+		const float Lift = B.bHeld ? U(1.f) : 0.f;
+		Icon(EVLIcon::Coin, RB.Min.X + U(8.f), RB.Min.Y + U(4.f) + Lift, U(15.f));
+		TextIn(FBox2D(RB.Min + FVector2D(U(28.f), Lift), RB.Max + FVector2D(0.f, Lift)), FString::Printf(TEXT("Repair  %d"), Cost), U(13.f), bOk ? Gold : Refuse, AlignLeft, Bold);
 		if (B.bHover)
 		{
-			SetTooltip(R, bReplace ? FString(TEXT("Replace your troop ship")) : TEXT("Buy a ") + Of.Name.ToLower(), {
-				Of.Blurb,
-				FString::Printf(TEXT("%d gold + %d food, paid now. It is built here in %.0f s, one ship at a time (more wait their turn), then launched into a free slip (all taken: off the harbour, on open water)."),
-					Cost.Gold, Cost.Food, UVLHarbours::BuildTime(o)),
-				FString::Printf(TEXT("A side has %d ships at most, every kind together (the one it starts with and those on order included); %d of this kind."), UVLHarbours::MaxShips, Of.Cap),
-				FString::Printf(TEXT("Cancel one on order: all of its price back while it waits, %.0f%% once it is being built."), UVLHarbours::CancelShare() * 100.f) });
+			TArray<FString> Lines;
+			if (!bOk) { Lines.Add(TEXT("Not now: ") + UVLHarbours::Why(No).ToLower() + TEXT(".")); }
+			Lines.Add(FString::Printf(TEXT("%s: hull %d of %d."), Ship->KindName(), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth())));
+			Lines.Add(FString::Printf(TEXT("Pay %d gold: its hull is whole again at once (%.2f gold a point it lacks, at least %d)."), Cost, UVLHarbours::RepairGoldPerHp, UVLHarbours::RepairMinGold));
+			Lines.Add(FString::Printf(TEXT("Only for a ship lying within %.0f m of the harbour."), UVLHarbours::Reach() / 100.f));
+			SetTooltip(RB, TEXT("Repair the hull"), Lines);
 		}
-		if (B.bClicked && bBuy)
+		if (B.bClicked && bOk)
 		{
 			Click();
-			Harbours->AskBuy(SelIdx, o);
+			Harbours->AskRepair(SelIdx, Ship);
 		}
 	}
 
-	// Building: a row for each ship on order, the one being built first: its name, a bar, the seconds left (a waiting
-	// one: until it is done), and Cancel (its tooltip: what it gives back)
-	float RY = TY + U(52.f);
-	if (OrderRows > 0)
+	// ON ORDER: a row for each ship on order, the one being built first: its name, a bar, the time left (a waiting
+	// one: until it is done), and Cancel (its card: what it gives back)
+	Caption(BX, BW, TEXT("ON ORDER"), OrderRows > 1 ? FString(TEXT("built one at a time")) : FString(), DimInk);
+	if (OrderRows == 0)
 	{
-		Text(TEXT("Building"), TX, RY, U(14.f), GoldBright, AlignLeft, Bold);
-		RY += U(26.f);
+		TextIn(RowBox(BX, BX + BW, 0), TEXT("Nothing on order."), U(14.f), DimInk, AlignLeft);
+		TextIn(RowBox(BX, BX + BW, 1), TEXT("A ship bought is built here, then launched."), U(13.f), DimInk, AlignLeft);
 	}
-	for (int32 k = 0; k < OrderRows; ++k, RY += U(26.f))
+	for (int32 k = 0; k < OrderRows; ++k)
 	{
 		const FVLShipOrder& O = Orders[k];
+		const FBox2D Row = RowBox(BX, BX + BW, k);
 		const FString Name = UVLHarbours::Offers().IsValidIndex(O.Offer) ? UVLHarbours::Offers()[O.Offer].Name : FString(TEXT("Ship"));
-		Text(FString::Printf(TEXT("%d. %s"), k + 1, *Name), TX, RY, U(14.f), k == 0 ? Parchment : DimInk, AlignLeft, Bold);
-		Meter(TX + U(124.f), RY + U(6.f), U(110.f), U(8.f), O.Frac, k == 0 ? GoldBright : FLinearColor(0.5f, 0.5f, 0.5f, 1.f));
+		TextIn(Row, Name, U(14.f), k == 0 ? Parchment : DimInk, AlignLeft, Bold);
+		Meter(BX + U(96.f), Row.Min.Y + U(8.f), U(78.f), U(8.f), O.Frac, k == 0 ? GoldBright : FLinearColor(0.5f, 0.5f, 0.5f, 1.f));
 		const float Left = Harbours->SecondsLeft(O);
-		const FString State = O.Frac >= 1.f ? FString(TEXT("built: waits for a berth"))
-			: (k == 0 ? FString::Printf(TEXT("%.0f s left"), FMath::CeilToFloat(Left)) : FString::Printf(TEXT("queued, ready in %.0f s"), FMath::CeilToFloat(Left)));
-		Text(State, TX + U(242.f), RY, U(13.f), DimInk);
+		const FBox2D State(FVector2D(BX + U(186.f), Row.Min.Y), FVector2D(BX + BW - U(74.f), Row.Max.Y));
+		if (O.Frac >= 1.f)
+		{
+			TextIn(State, TEXT("no berth"), U(13.f), Amber, AlignLeft);        // (built: it waits for a free place to be launched)
+		}
+		else if (k == 0)
+		{
+			TextIn(State, Countdown(Left), U(14.f), Parchment, AlignLeft, Bold);
+		}
+		else
+		{
+			TextIn(State, TEXT("in ") + Countdown(Left), U(13.f), DimInk, AlignLeft);
+		}
 		const FVLCost Back = UVLHarbours::RefundOf(O);
-		const FBox2D CB(FVector2D(TX + U(400.f), RY - U(3.f)), FVector2D(TX + U(500.f), RY + U(19.f)));
+		const FBox2D CB(FVector2D(BX + BW - U(68.f), Row.Min.Y), Row.Max);
 		const FBtn B = Button(CB, VLId::ShipCancel + k, true);
 		ButtonFrame(CB, B, true);
-		TextIn(CB, TEXT("Cancel"), U(13.f), Refuse, AlignCentre, Bold);
+		const float Lift = B.bHeld ? U(1.f) : 0.f;
+		TextIn(FBox2D(CB.Min + FVector2D(0.f, Lift), CB.Max + FVector2D(0.f, Lift)), TEXT("Cancel"), U(13.f), Refuse, AlignCentre, Bold);
 		if (B.bHover)
 		{
-			SetTooltip(CB, TEXT("Cancel this ship"), { FString::Printf(TEXT("%d gold + %d food back (%s)."), Back.Gold, Back.Food,
-				O.Frac > 0.f ? *FString::Printf(TEXT("%.0f%%: its building has begun"), UVLHarbours::CancelShare() * 100.f) : TEXT("all of it: it has not begun")) });
+			SetTooltip(CB, TEXT("Cancel this ship"), {
+				O.Frac >= 1.f ? FString(TEXT("It is built, and waits for a free berth to be launched into."))
+					: (k == 0 ? FString::Printf(TEXT("Being built: done in %.0f s."), FMath::CeilToFloat(Left)) : FString::Printf(TEXT("Waits its turn: done in %.0f s."), FMath::CeilToFloat(Left))),
+				FString::Printf(TEXT("%d gold + %d food back (%s)."), Back.Gold, Back.Food,
+					O.Frac > 0.f ? *FString::Printf(TEXT("%.0f%%: its building has begun"), UVLHarbours::CancelShare() * 100.f) : TEXT("all of it: it has not begun")) });
 		}
 		if (B.bClicked)
 		{
@@ -543,63 +595,89 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		}
 	}
 
-	// Repair: a row for each of its ships lying within reach (three at most), its hull and the price to mend it
-	TArray<AVLTroopShip*> Near;
-	Harbours->ShipsInReach(SelIdx, Near);
-	if (Near.Num() == 0)
+	// BUILD A SHIP: a button for each kind of ship it sells (UVLHarbours::Offers), two a row
+	const TArray<FVLShipOffer>& Offers = UVLHarbours::Offers();
+	const int32 NumOffers = FMath::Min(Offers.Num(), 4);
+	TArray<EVLHarbourNo, TInlineAllocator<4>> BuyNo;
+	bool bSame = NumOffers > 0;
+	for (int32 o = 0; o < NumOffers; ++o)
 	{
-		Text(FString::Printf(TEXT("No ship of yours within %.0f m: sail one here to repair it."), UVLHarbours::Reach() / 100.f), TX, RY + U(4.f), U(14.f), DimInk);
+		BuyNo.Add(Harbours->CanBuy(SelIdx, Hb.Team, o));
+		bSame = bSame && BuyNo[o] == BuyNo[0];
 	}
-	const UVLFleet* Fleet = UVLFleet::Get(this);
-	for (int32 i = 0; i < Near.Num() && i < 3; ++i, RY += U(26.f))
+	// what stops them all, said once (a price it cannot pay is each button's own: its number red)
+	const EVLHarbourNo AllNo = bSame && BuyNo[0] != EVLHarbourNo::Gold && BuyNo[0] != EVLHarbourNo::Food ? BuyNo[0] : EVLHarbourNo::None;
+	FString Note = TEXT("paid now, built in turn");
+	if (AllNo == EVLHarbourNo::Cap)
 	{
-		AVLTroopShip* Ship = Near[i];
-		// its number among the side's ships afloat (the fleet's order)
-		int32 Num = 0;
-		if (Fleet)
+		Note = FString::Printf(TEXT("Fleet full: %d of %d, afloat or on order"), Ships + Queued, UVLHarbours::MaxShips);
+	}
+	else if (AllNo == EVLHarbourNo::Busy)
+	{
+		Note = FString::Printf(TEXT("Harbour busy: %d on order here"), Orders.Num());
+	}
+	else if (AllNo != EVLHarbourNo::None)
+	{
+		Note = UVLHarbours::Why(AllNo);
+	}
+	Caption(CX, CW, TEXT("BUILD A SHIP"), Note, AllNo != EVLHarbourNo::None ? Refuse : DimInk);
+	const int32 Cols = NumOffers > 1 ? 2 : 1;
+	const float Gap = U(8.f), SlotW = (CW - Gap * (Cols - 1)) / Cols, SlotH = U(41.f);
+	for (int32 o = 0; o < NumOffers; ++o)
+	{
+		const FVLShipOffer& Of = Offers[o];
+		const float RX = FMath::RoundToFloat(CX + (o % Cols) * (SlotW + Gap)), RY = RowY0 + (o / Cols) * (SlotH + Gap);
+		const FBox2D R(FVector2D(RX, RY), FVector2D(RX + FMath::RoundToFloat(SlotW), RY + SlotH));
+		const bool bBuy = BuyNo[o] == EVLHarbourNo::None;
+		FBtn B = Button(R, o == 0 ? VLId::Ship + 3 : VLId::Ship + 6 + o, bBuy);
+		if (!bBuy) { B.Hot *= 0.3f; }
+		ButtonFrame(R, B, bBuy);
+		const float Lift = B.bHeld ? U(1.f) : 0.f;
+		const FVLCost Cost = Of.Cost;
+		const bool bGold = !Battle || Battle->GetStock(Hb.Team, EVLRes::Gold) >= Cost.Gold;
+		const bool bFood = !Battle || Battle->GetStock(Hb.Team, EVLRes::Food) >= Cost.Food;
+		const bool bReplace = o == 0 && Ships == 0;
+		// (a button off for another reason than its price: the price dimmed with it)
+		const float Dim = bBuy || !bGold || !bFood ? 1.f : 0.5f;
+		Icon(EVLIcon::Shield, R.Min.X + U(9.f), R.Min.Y + U(7.f) + Lift, U(27.f), bBuy ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
+		const float LX = R.Min.X + U(44.f), NameY = R.Min.Y + U(4.f) + Lift, CostY = R.Min.Y + U(21.f) + Lift;
+		Text(Of.Name, LX, NameY, U(14.f), bBuy ? Parchment : DimInk, AlignLeft, Bold);
+		if (bBuy)
 		{
-			for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
-			{
-				if (S.IsValid() && S->GetTeam() == Hb.Team && S->IsAfloat())
-				{
-					++Num;
-					if (S.Get() == Ship)
-					{
-						break;
-					}
-				}
-			}
+			Text(FString::Printf(TEXT("%.0f s"), UVLHarbours::BuildTime(o)), R.Max.X - U(9.f), NameY + U(1.f), U(12.f), DimInk, AlignRight);
 		}
-		const float Frac = Ship->GetHealthFrac();
-		Text(FString::Printf(TEXT("%d. %s"), Num, Ship->KindName()), TX, RY, U(14.f), Parchment, AlignLeft, Bold);
-		Meter(TX + U(104.f), RY + U(6.f), U(96.f), U(8.f), Frac, Health(Frac));
-		Text(FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth())), TX + U(206.f), RY, U(13.f), DimInk);
-		const EVLHarbourNo No = Harbours->CanRepair(SelIdx, Hb.Team, Ship);
-		if (No == EVLHarbourNo::NotDamaged)
+		else if (BuyNo[o] != AllNo && BuyNo[o] != EVLHarbourNo::Gold && BuyNo[o] != EVLHarbourNo::Food)
 		{
-			Text(TEXT("Hull whole"), TX + U(290.f), RY, U(13.f), DimInk);
-			continue;
+			// (its own reason, not the others': at most so many of a kind and the like)
+			Text(BuyNo[o] == EVLHarbourNo::Cap ? FString(TEXT("the most")) : UVLHarbours::Why(BuyNo[o]), R.Max.X - U(9.f), NameY + U(1.f), U(12.f), Refuse, AlignRight);
 		}
-		const int32 Cost = UVLHarbours::RepairCost(Ship).Gold;
-		const bool bOk = No == EVLHarbourNo::None;
-		const FBox2D RB(FVector2D(TX + U(290.f), RY - U(3.f)), FVector2D(TX + U(400.f), RY + U(19.f)));
-		const FBtn B = Button(RB, VLId::Ship + 4 + i, bOk);
-		ButtonFrame(RB, B, bOk);
-		Icon(EVLIcon::Coin, RB.Min.X + U(5.f), RB.Min.Y + U(3.f), U(15.f));
-		TextIn(FBox2D(RB.Min + FVector2D(U(23.f), 0.f), RB.Max), FString::Printf(TEXT("Repair  %d"), Cost), U(13.f), bOk ? Gold : Refuse, AlignLeft, Bold);
-		if (!bOk)
+		float PX = LX;
+		Icon(EVLIcon::Coin, PX, CostY + U(1.f), U(15.f), FLinearColor(1.f, 1.f, 1.f, Dim));
+		PX += U(18.f) + Text(FString::Printf(TEXT("%d"), Cost.Gold), PX + U(18.f), CostY, U(13.f), bGold ? A(Gold, Dim) : Refuse, AlignLeft, Bold) + U(10.f);
+		if (Cost.Food > 0)
 		{
-			Text(UVLHarbours::Why(No), RB.Max.X + U(8.f), RY + U(1.f), U(12.f), Refuse);
+			Icon(EVLIcon::Food, PX, CostY + U(1.f), U(15.f), FLinearColor(1.f, 1.f, 1.f, Dim));
+			Text(FString::Printf(TEXT("%d"), Cost.Food), PX + U(18.f), CostY, U(13.f), bFood ? A(FoodColor, Dim) : Refuse, AlignLeft, Bold);
 		}
 		if (B.bHover)
 		{
-			SetTooltip(RB, TEXT("Repair the hull"), { FString::Printf(TEXT("Pay %d gold: its hull is whole again at once (%.2f gold a point it lacks, at least %d)."), Cost,
-				UVLHarbours::RepairGoldPerHp, UVLHarbours::RepairMinGold), FString::Printf(TEXT("Only for a ship lying within %.0f m of the harbour."), UVLHarbours::Reach() / 100.f) });
+			TArray<FString> Lines;
+			if (!bBuy)
+			{
+				Lines.Add(BuyNo[o] == EVLHarbourNo::Cap ? FString::Printf(TEXT("Not now: %d ships afloat or on order, the most a side may have."), Ships + Queued)
+					: TEXT("Not now: ") + UVLHarbours::Why(BuyNo[o]).ToLower() + TEXT("."));
+			}
+			Lines.Add(Of.Blurb);
+			Lines.Add(FString::Printf(TEXT("%d gold + %d food, paid now. It is built here in %.0f s, one ship at a time (more wait their turn), then launched into a free slip (all taken: off the harbour, on open water)."),
+				Cost.Gold, Cost.Food, UVLHarbours::BuildTime(o)));
+			Lines.Add(FString::Printf(TEXT("A side has %d ships at most, every kind together (the one it starts with and those on order included); %d of this kind."), UVLHarbours::MaxShips, Of.Cap));
+			Lines.Add(FString::Printf(TEXT("Cancel one on order: all of its price back while it waits, %.0f%% once it is being built."), UVLHarbours::CancelShare() * 100.f));
+			SetTooltip(R, bReplace ? FString(TEXT("Replace your troop ship")) : TEXT("Buy a ") + Of.Name.ToLower(), Lines);
 		}
-		if (B.bClicked && bOk)
+		if (B.bClicked && bBuy)
 		{
 			Click();
-			Harbours->AskRepair(SelIdx, Ship);
+			Harbours->AskBuy(SelIdx, o);
 		}
 	}
 	return true;

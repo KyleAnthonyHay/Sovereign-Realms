@@ -2671,7 +2671,7 @@ without a reference picture, from the grain ship's art language).
   count as docks for the berth search; the keel is sampled every 2 m so no hull lies across a pier's stem); the troop
   ship's button says *Replace* with no ship left.
   **Repair**: each of the side's ships within 30 m of the hut or the pier, or lying in one of its slips, its hull whole at once for 0.05 gold a
-  missing point (at least 10; a troop ship 160 from nothing, a galleon 240). Disabled buttons say why (gold, food, the cap, harbour busy). The
+  missing point (at least 10; a troop ship 160 from nothing, a galleon 240). What stops a button: *The panel* below. The
   joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
   orders a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`); its fleet buys and mends the
   other kinds too (*The enemy's fleet*, under Sundered Isles). Saves keep every ship afloat
@@ -2690,11 +2690,20 @@ without a reference picture, from the grain ship's art language).
   (`VLBuild::CancelRefund`, a building site's rule) once its building has begun. Progress runs on the world's game
   time while the match is on (paused: nothing). `vl.Ship.BuildScale` multiplies every build time (0: launched at
   once, for tests); `vl.Ship spawn` and `vl.Galleon spawn | buy` stay instant (debug).
-  - **The panel** (`AVLHUD::DrawHarbourPanel`): the subtitle counts them (*Ships: 1 + 2 on order / 3*); a *Building*
-    heading and a row per order (the one being built first): its number and kind, a bar (gold; grey for those
-    waiting), *15 s left* or *queued, ready in 40 s* (or *built: waits for a berth*), and a **Cancel** button (its
-    tooltip: what comes back), `VLId::ShipCancel + k`; the panel grows upward by a row each. The Buy buttons say
-    *Click: built in 25 s*; disabled, why (gold, food, *3 ships: the most*, *Harbour busy*). **Over the hut**
+  - **The panel** (`AVLHUD::DrawHarbourPanel`; laid out anew 2026-12-02, the owner: "the UI text overlaps. Just fix
+    how that looks"): 1040 x 194 design px (it has the selection panel's whole room, 1232 at 16:9; `FFit` shrinks it
+    on a narrower view) and it **keeps its size** whatever is on order. A title row: *Harbour*, a pip a place of the
+    fleet (gold: afloat; a gold core: on order; dark: free), *Fleet 3 / 3* (amber when full) and *1 afloat · 2 on
+    order*. Under it three columns, a spaced caption and a hairline each. **IN HARBOUR**: a row per ship of the side
+    within reach (three at most): kind, hull bar, and **Repair  70** (`VLId::Ship + 4 + i`; red when it cannot be
+    paid) or *Hull whole*. **ON ORDER**: a row per order (the one being built first): kind, a bar (gold; grey for those
+    waiting), the time left as a clock (*1:30*; a waiting one *in 6:30*; built with nowhere to go: *no berth*), and
+    **Cancel** (`VLId::ShipCancel + k`; its card: what comes back). **BUILD A SHIP**: the Buy buttons, two a row
+    (`VLId::Ship + 3`, `+ 7..9`): kind, build time (*40 s*), price. What stops every one of them is said **once**, in
+    red beside the caption (*Fleet full: 3 of 3, afloat or on order*; *Harbour busy: 3 on order here*), with the
+    buttons greyed and their prices dimmed; a price that cannot be paid is red on its own button; a reason of one
+    button alone stands in its build time's place. The cards (Alt) give the reason in full, the hull's points and the
+    rest. The enemy's harbour: the title row alone. **Over the hut**
     (`AVLHUD::DrawHarbourBuildBars`, drawn with the hulls' bars): the construction bars' look (a hammer, the bar,
     *Scout Boat 40%  +1 queued*), the enemy's red and only in sight.
   - **The enemy**: the ferry's `AIRebuy` and the fleet's `FleetBuy` (`VLAIFleet.cpp`) order through the same queue
