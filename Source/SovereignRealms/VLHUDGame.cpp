@@ -2346,11 +2346,11 @@ void AVLHUD::DrawPlatoonPanel()
 		}
 		else if (RB.bClicked)
 		{
-			// click selects; a second click soon after also brings the camera
+			// a click selects it and brings the camera
 			const bool bDouble = LastSlotClicked == i && Now - LastSlotClickTime < 0.35;
 			LastSlotClicked = i;
 			LastSlotClickTime = Now;
-			King->SelectPlatoon(i, bDouble);
+			King->SelectPlatoon(i, true);   // the camera goes to it on every click (the owner, 2026-12-01; it was: bDouble)
 		}
 		if (RB.bHover && !SmallB[0].bHover && !SmallB[1].bHover && !SmallB[2].bHover && !SmallB[3].bHover)
 		{

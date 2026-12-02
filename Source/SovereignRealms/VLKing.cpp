@@ -2993,7 +2993,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		}
 	}
 
-	// platoons: Ctrl / Cmd / Alt / Shift + 1..6 adds the selection to platoon N (forming it if it is empty), N selects it (twice: look at it)
+	// platoons: Ctrl / Cmd / Alt / Shift + 1..6 adds the selection to platoon N (forming it if it is empty), N selects it and the camera goes to it
 	static const FKey Digits[UVLCommand::MaxPlatoons] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
 	for (int32 i = 0; i < UVLCommand::MaxPlatoons; ++i)
 	{
@@ -3020,7 +3020,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			Command->GetPlatoon(i, Members);
 			if (Members.Num() > 0)
 			{
-				SelectPlatoon(i, LastPlatoonKey == i && Now - LastPlatoonTime < 0.4);
+				SelectPlatoon(i, true);     // the camera goes to it every time (the owner, 2026-12-01; it was: on a second press)
 				LastPlatoonKey = i;
 				LastPlatoonTime = Now;
 			}
@@ -3105,7 +3105,8 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Home))
 	{
-		// centre the view on the selection (or the selected building)
+		// centre the view on the selected troops (or the selected ship); no troop selected: back to the castle
+		// (the owner, 2026-12-01)
 		FVector C = FVector::ZeroVector;
 		for (const AVLKing* U : Units)
 		{
@@ -3116,9 +3117,16 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			C /= Units.Num();
 			OverviewFocus = FVector(C.X, C.Y, 0.f);
 		}
-		else if (Selected.IsValid())
+		else if (Selected.IsValid() && Selected->IsA<AVLTroopShip>())
 		{
 			OverviewFocus = FVector(Selected->GetActorLocation().X, Selected->GetActorLocation().Y, 0.f);
+		}
+		else if (const UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			if (const AActor* Castle = Battle->GetCastle(Team))
+			{
+				OverviewFocus = FVector(Castle->GetActorLocation().X, Castle->GetActorLocation().Y, 0.f);
+			}
 		}
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton) && Command->GetArmed() != EVLArm::Unload)
