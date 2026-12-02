@@ -1,5 +1,19 @@
 # Instructions for coding agents
 
+> **This checkout is the UE 5.9 trial, branch `ue59`** (worktree `C:\Dev\SRW-ue59`). Read `Docs/UE59/AUDIT.md` first.
+> - The project is on Unreal Engine 5.9 here (`EngineAssociation` 5.9). Every other branch stays on 5.8.
+> - An asset saved here cannot be opened by 5.8. Resaving is fine on this branch only.
+> - Never merge `ue59` into `windows`, `dev` or `main`, and never push it.
+> - Never open the main checkout (`C:\Dev\SovereignRealms`) in 5.9.
+> - The branch procedures below (sync, push, promote) do not apply to it.
+> - Build:
+>   `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SR-batch-1201\sr_build59.ps1 -Root C:\Dev\SRW-ue59`
+>   (the shared build lock, 5.9's Build.bat). Add `-Package Development` for a packaged build in `Builds\Windows\`.
+> - Run:
+>   `"C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" C:\Dev\SRW-ue59\SovereignRealms.uproject <map> -game`.
+>   `Tools/vl_env.py` and `Tools/windows/_env.ps1` find 5.9 from the `.uproject`.
+> - The new world's groundwork is under `/Game/UE59` (`Tools/ue59/groundwork.py`).
+
 Sovereign Realms is an Unreal Engine 5.8 game developed by one person on two machines, a Mac and a Windows PC.
 `README.md` describes the project, the setup and the *Development workflow*. This file turns that workflow into
 procedures an agent follows when the owner says something short like "push to dev".

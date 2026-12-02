@@ -8,6 +8,28 @@ The game began as the VoxelLab sandbox in this repo. It replaced the first draft
 2026-11-23, and the first draft was deleted then. Its code, art and design documents are still in git history, last
 at commit `8d5aa621` (for example `git show 8d5aa621:Docs/UI.md`). "The first draft" below means that project.
 
+## The UE 5.9 trial (this branch, `ue59`)
+
+This branch is the project moved to **Unreal Engine 5.9**, with the engine groundwork for a new world
+(`Docs/UE59/Integration-Plan.md`, the owner's plan; `Docs/UE59/AUDIT.md`, what was done, measured and recommended).
+
+- **It stays a branch of its own.** The Mac and every other branch stay on 5.8, and an asset saved by 5.9 cannot be
+  opened by 5.8. Never merge it into `windows`, `dev` or `main`. Code-only fixes can be cherry-picked (AUDIT.md,
+  section 8).
+- **Build:** `Build.bat SovereignRealmsEditor Win64 Development -Project=<this checkout>\SovereignRealms.uproject`
+  from `C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles`. On the shared PC, use the lock script
+  `C:\Dev\SR-batch-1201\sr_build59.ps1 -Root <checkout>`.
+- **Open:** open the editor with 5.9's `UnrealEditor.exe` and the `.uproject`.
+- **Run:** add `<map> -game` to that command line.
+- **Package:** `Tools\windows\package.ps1 Development` (it finds 5.9 from the `.uproject`), or
+  `sr_build59.ps1 -Package Development`. The build lands in this checkout's `Builds\Windows\`.
+- **Measure:** `python Tools/perf_game.py realmv3|havensound --tag <name>` (`UE_ROOT` picks the engine; the 5.8
+  baseline is in AUDIT.md). `python Tools/ue59/map_smoke.py` plays every map for 100 s.
+- **The new world's groundwork** is in `/Game/UE59`: a scratch level, a Nanite test, block terrain made with Geometry
+  Script, and a PCG forest. `python Tools/ue_py.py Tools/ue59/groundwork.py` makes it again in the open editor.
+  `Tools/ue59/capture.py` takes offscreen pictures through the editor's MCP server.
+- **Profiling:** the game's hot paths are Unreal Insights events (`-trace=cpu,frame`) and CSV stats `VL/*`.
+
 ## The repo
 
 | Path | What it is |
