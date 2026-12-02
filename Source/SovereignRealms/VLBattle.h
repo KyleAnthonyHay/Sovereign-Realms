@@ -215,7 +215,7 @@ namespace VLRules
 	constexpr int32 JonathanFood = 500;
 	constexpr float JonathanRespawnSeconds = KingRespawnSeconds;
 	// (2026-11-29, the owner: "a bit quicker draw and release, and about twice the damage": his draw 0.62 > 0.50 s, his
-	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120)
+	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120; 2026-12-01, the owner: +40%, 120 > 168)
 	constexpr float JonathanDrawSeconds = 0.50f;     // the draw itself (the archer: 0.34). Button down to fully drawn: 0.94 s against her 0.86 (was 1.14)
 	constexpr float JonathanReachSeconds = 0.22f;    // to the quiver, and the nock (the archer: 0.26 each)
 	constexpr float JonathanLooseSeconds = 0.18f;    // the release (the archer: 0.24)
@@ -510,6 +510,19 @@ public:
 	AActor* BuildingAt(const FVector& P, int32 Team, float Extra = 0.f) const;
 	/** Its front door: where recruits appear (buildings face their local +Y) and its rally point by default. */
 	void FrontOf(const AActor* Building, FVector& OutDoor, FVector& OutRally, FVector& OutFront) const;
+	/**
+	 * SPREAD ROUND A BUILDING (the owner, 2026-12-01: "where it's one building, they should also spread out across the
+	 * surface area of that building"; VLSiegeSlots.cpp). Each side keeps places round every building it attacks: for
+	 * blades, three rows along the footprint's edge (70, 170, 270 cm out: all within a blow's reach), 1.1 m apart; for
+	 * bows, one row at Out cm from it. A unit gets the free place nearest it (the front row first: a crowd wraps round the
+	 * walls before it stands two deep) and keeps it while it attacks that building; a place is free again once its holder
+	 * falls or goes for something else. Places on no ground of the unit's own (water, a cliff, another building) are not
+	 * given; one it could not get to (bNext) is passed over for a while and the next nearest given. False: no place (no
+	 * grid, not a building): the caller's own way.
+	 */
+	bool SiegeSlot(const AVLKing* Unit, const AActor* Building, bool bRanged, float Out, bool bNext, FVector& OutPoint);
+	/** The unit gives its places up (it attacks something else now). */
+	void ReleaseSiegeSlot(const AVLKing* Unit);
 
 	// ---- health and damage
 	/** Amount from By (a unit, a building, or null) of team ByTeam. Returns the damage done. */
@@ -829,6 +842,30 @@ private:
 	/** Units in a fight only to help a friend: they never call for help themselves (no chain of helpers). */
 	TSet<TWeakObjectPtr<AVLKing>> Helping;
 	FVLSoundSet* Sounds(const TCHAR* Base);
+	/** A side's places round one building (SiegeSlot; VLSiegeSlots.cpp). */
+	struct FSiegeRing
+	{
+		TWeakObjectPtr<AActor> Building;
+		int32 Team = 0;
+		bool bRanged = false;
+		float Out = 0.f;                                // (bows: how far out the row is)
+		TArray<FVector> Points;                         // where the places are meant to be
+		TArray<FVector> Spot;                           // the ground there (a node of the path grid)
+		TArray<int32> Region;                           // its ground's region (UVLGrid); INDEX_NONE: nowhere to stand
+		TArray<uint8> Row;
+		TArray<TWeakObjectPtr<AVLKing>> Holder;
+		TArray<double> BlockedUntil;
+		double CheckedAt = -100.0;                      // the ground under the places last looked at
+		double UsedAt = 0.0;
+	};
+	TArray<FSiegeRing> SiegeRings;
+	void MakeSiegeRing(FSiegeRing& R) const;
+	void CheckSiegeGround(FSiegeRing& R) const;
+	bool HoldsSiegeSlot(const FSiegeRing& R, int32 i, const AVLKing* Asking) const;
+public:
+	/** vl.SiegeSlots: each side's places round the buildings it attacks, who holds them, and how far round they go. */
+	void LogSiegeSlots() const;
+private:
 
 	TArray<FVLBuildingState> Buildings;
 	// buildings by actor (FindBuilding): rebuilt when the array changes (RegisterBuilding, Forget)

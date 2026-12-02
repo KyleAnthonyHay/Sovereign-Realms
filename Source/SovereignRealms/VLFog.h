@@ -35,6 +35,10 @@ class APostProcessVolume;
  *
  * Ships see vl.Fog.ShipScale (2) times a swordsman's view (2026-11-30).
  *
+ * LOOKOUTS of the scenery (2026-12-01): the harbour tower on the quays and cliffs (SM_Port_Tower, LookoutMeshes) is no
+ * building of the battle, but it sees as a level 1 watch tower does, for its side: its Team: tag, else the side whose
+ * castle is nearest. Found when a match begins (FindLookouts).
+ *
  * HIDDEN (2026-11-30: the enemy is hidden by not being drawn, not by thick fog): enemy units (and ships, and the
  * farms' hands) not on a visible cell are hidden in the world (SetActorHiddenInGame; only those the fog hid are shown
  * again), and left out of the HUD's frame list (bars, diamonds, the minimap), of picking and hover. The enemy's Spy
@@ -167,6 +171,8 @@ private:
 		uint32 Frame = 0;
 	};
 	void UpdateBuildings();
+	/** The scenery that sees (the harbour towers) and whose it is (Lookouts). */
+	void FindLookouts();
 	void ProbeOf(const AActor* A, TArray<FVector2D>& Out) const;
 	bool AnyVisible(const TArray<FVector2D>& Probe) const;
 	AActor* MakeGhost(AActor* Building, const TArray<AActor*>& Dressing) const;
@@ -218,6 +224,7 @@ private:
 	TSet<TWeakObjectPtr<const AActor>> Seen;       // enemy buildings seen at least once
 	TSet<const AActor*> InSightNow;                // enemy and neutral buildings in sight at the last update
 	TSet<TWeakObjectPtr<const AActor>> MapBuildings;   // the level's own (there when the match began)
+	TMap<TWeakObjectPtr<const AActor>, int32> Lookouts;    // the scenery's lookouts (harbour towers) and their side
 	TArray<FRecall> Memories;                      // buildings out of sight, as last seen
 	TSet<const AActor*> UnknownNow;                // buildings not drawn and not remembered (not to be picked)
 	TArray<uint8> HighClear;                       // per cell: 255 where the ground is over the ceiling (never fogged)

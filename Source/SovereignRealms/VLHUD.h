@@ -374,6 +374,20 @@ private:
 	/** The Join button / Enter: the typed text is an address on this network (dots or a colon) or an online code. */
 	void JoinTyped();
 	FString JoinAddress;
+	/** The Join panel's address box is a real Slate text field (the owner, 2026-12-01: "it should behave like a regular
+	 *  text field"): caret, click to place it, selection, arrows, Home / End, key repeat, Ctrl + A / C / X / V. It sits
+	 *  on the viewport over the frame the panel draws (DrawMultiplayerPanel: SyncJoinBox each frame it is drawn) and
+	 *  is put away the first frame the panel is not (HideJoinBox). JoinAddress is what it holds, cleaned and in capitals (the box shows it as typed). */
+	void SyncJoinBox(const FBox2D& Field, float Pixels);
+	void HideJoinBox(bool bRemove = false);
+	TSharedPtr<class SWidget> JoinBoxHolder;
+	TSharedPtr<class SEditableTextBox> JoinBox;
+	FVector2D JoinBoxPos = FVector2D::ZeroVector;
+	FVector2D JoinBoxSize = FVector2D::ZeroVector;
+	FString JoinBoxShown;           // JoinAddress as the box last had it (a change from elsewhere is put into the box)
+	float JoinBoxFontSize = 0.f;
+	uint64 JoinBoxFrame = 0;
+	bool bJoinBoxUp = false;
 	int32 HostMap = 5;
 	bool bAddressLoaded = false;
 	// ---- saved games (VLHUDSaves.cpp; UVLSaves): the Save Game / Load Game screens (a row a slot: its map, the time

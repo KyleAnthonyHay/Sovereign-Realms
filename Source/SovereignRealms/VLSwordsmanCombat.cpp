@@ -239,6 +239,22 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 			Mid += FVector2D(U->GetActorLocation());
 		}
 	}
+	// (2026-12-01, the deck agent) a ship lying landed, or a foe on its deck: they storm it, up its gangplank, and fight
+	// on its deck (AVLTroopShip::OrderStorm, VLTroopShipBoarding.cpp); those it has no room for fight as before
+	int32 Stormed = 0;
+	if (AVLTroopShip* Deck = Units.Num() > 0 ? AVLTroopShip::StormTarget(Target, Units[0]->Team) : nullptr)
+	{
+		Stormed = Deck->OrderStorm(Units, bRun);
+		Mid = FVector2D::ZeroVector;
+		for (const AVLKing* U : Units)
+		{
+			Mid += FVector2D(U->GetActorLocation());
+		}
+		if (Units.Num() == 0)
+		{
+			return Stormed;
+		}
+	}
 	const int32 N = Units.Num();
 	if (N == 0)
 	{
@@ -332,6 +348,23 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 			Grid->FitSlots(Grid->NodePos(Beside), Slots2D, Slots);
 		}
 	}
+	// SPREAD ROUND A BUILDING (the owner, 2026-12-01): each its own place along the walls (UVLBattle::SiegeSlot), the
+	// nearest of them first, each taking the free place nearest it: a crowd wraps round the building instead of heaping
+	// on the point of its walls nearest the group (the rings above are only for those it has no place for)
+	TMap<AVLKing*, FVector> Siege;
+	if (Battle && Battle->FindBuilding(Target))
+	{
+		TArray<AVLKing*> ByWall = Units;
+		ByWall.Sort([Battle, Target](const AVLKing& A, const AVLKing& B) { return Battle->DistanceTo(Target, A.GetFeet()) < Battle->DistanceTo(Target, B.GetFeet()); });
+		for (AVLKing* U : ByWall)
+		{
+			FVector P;
+			if (!(bOwnFight && (For(U)->CannotReach(Target) || U->IsHolding())) && Battle->SiegeSlot(U, Target, false, 0.f, false, P))
+			{
+				Siege.Add(U, P);
+			}
+		}
+	}
 	int32 Taken = 0;
 	for (int32 i = 0; i < N; ++i)
 	{
@@ -342,7 +375,8 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 			continue;
 		}
 		++Taken;
-		const FVector Slot = Slots.IsValidIndex(i) ? Slots[i] : FVector(Slots2D[i].X, Slots2D[i].Y, U->GetFeet().Z);
+		const FVector* Placed = Siege.Find(U);
+		const FVector Slot = Placed ? *Placed : Slots.IsValidIndex(i) ? Slots[i] : FVector(Slots2D[i].X, Slots2D[i].Y, U->GetFeet().Z);
 		TArray<FVector> Path;
 		if (!bGrid || !Grid->FindPath(U->GetFeet(), Slot, Path) || Path.Num() == 0)       // each to its own place: the way round the dummy differs
 		{
@@ -356,7 +390,8 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 			Combat->Start(U, Target, Path, bRunThere, bStay);
 		}
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s at %s"), Taken, *Target->GetName(), *Centre.ToCompactString());
+	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d swordsman(men) on %s at %s%s"), Taken, *Target->GetName(), *Centre.ToCompactString(),
+		Siege.Num() > 0 ? *FString::Printf(TEXT(", %d spread round its walls"), Siege.Num()) : TEXT(""));
 	return Taken;
 }
 
@@ -444,6 +479,8 @@ void UVLSwordsmanCombat::Begin(AActor* InTarget)
 	bApproached = false;
 	bStayPut = false;           // (Start says when it holds its ground)
 	Slot = 0;
+	SiegeTry = 0;
+	bSiegeSpot = false;
 	StallClock = -1.f;
 	RepathIn = 0.f;
 	SetComponentTickEnabled(Target.IsValid());
@@ -553,7 +590,9 @@ void UVLSwordsmanCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 		{
 			return;                 // on the way to its place (a building's, a dummy's), or marching on it in formation
 		}
-		if (Dist <= Reach || (Dist <= BlowReach && Unit->GetVelocity().Size2D() < 50.f))
+		// (a building's place along its walls: it walks on to it, not just into reach, so the crowd spreads round it)
+		const bool bAtSpot = !bSiegeSpot || FVector::Dist2D(Unit->GetFeet(), ChasePoint) < 120.f;
+		if ((Dist <= Reach && bAtSpot) || (Dist <= BlowReach && Unit->GetVelocity().Size2D() < 50.f))
 		{
 			// in reach (or within a blow's reach and getting no further in): the walk in stops and the fight starts
 			Unit->StopOrder();
@@ -729,6 +768,27 @@ bool UVLSwordsmanCombat::ApproachPoint(const AVLKing* Unit, const AActor* Goal, 
 	const FVector2D C2(Centre);
 	TFunction<FVector(float)> SlotAt;
 	FVector Wall = Centre;
+	bSiegeSpot = false;
+	if (bWalls && !Ship)
+	{
+		// SPREAD ROUND A BUILDING (the owner, 2026-12-01): its own place along the walls (UVLBattle::SiegeSlot), kept
+		// while it attacks the building; a blocked try (Slot moved on) takes the next free one. Outside its permitted
+		// area in a fight of its own: the walls' own nearest point, as below
+		const bool bNext = Slot > 0 && Slot != SiegeTry;
+		SiegeTry = Slot;
+		FVector P;
+		UVLBattle* Sieges = UVLBattle::Get(this);
+		if (Sieges && Sieges->SiegeSlot(Unit, Goal, false, 0.f, bNext, P))
+		{
+			if (!IsBounded(Unit) || Battle->IsInPermittedArea(Unit, P, AreaSlack))
+			{
+				OutPoint = P;
+				bSiegeSpot = true;
+				return true;
+			}
+			Sieges->ReleaseSiegeSlot(Unit);
+		}
+	}
 	if (bWalls)
 	{
 		// a building, a ship's hull: a step out from the point of its walls nearest it (each attacker its own point)

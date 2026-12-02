@@ -105,7 +105,8 @@ struct FVLBerth
  *   BOARD    select troops, right click the ship (the hero view: Alt + click it): they walk to the foot of its
  *            gangplank and go up it one after another. Aboard a unit is garrisoned in the ship (AVLKing::GarrisonIn,
  *            as on a watch tower's lookout): it stands at a place of its own on the deck, rides with the ship, takes
- *            no orders and chases nobody; archers aboard shoot from the deck, and nobody with a sword reaches them.
+ *            no orders and chases nobody; archers aboard shoot from the deck. A blade reaches them only by storming the
+ *            deck while the ship lies landed (THE DECK AS GROUND below, VLTroopShipBoarding.cpp).
  *            Room: Capacity troops (the main deck and the forecastle) and the heroes (King David, Jonathan) on the
  *            stern castle, who take no soldier's place.
  *   SAIL     click the ship (it is the selection), right click the water (or the minimap): it sails there round the
@@ -245,11 +246,36 @@ public:
 	/** Takes out of Units those aboard a ship that is not landed: they cannot leave it (an alert for the player's). */
 	static void HoldAboard(TArray<AVLKing*>& Units);
 
+	// ---- THE DECK AS GROUND (VLTroopShipBoarding.cpp; 2026-12-01, the owner: "make the enemy ships a walkable surface
+	// area for both sides"). A ship that can be STORMED (CanStorm: landed, its gangplank out, lying still, afloat) has a
+	// deck anyone can get onto: a foe's swordsmen (and King David) sent at it, or at a unit aboard it, march to its
+	// gangplank, go up it at a run and stand on its deck as DECK HANDS (garrisoned in it, riding the hull, at the deck's
+	// own height: the main deck, and up the stairs onto the castles), where they fight whoever of the other side is
+	// aboard; the ship's own swordsmen aboard step off their places to fight them, and its side's swordsmen ashore come
+	// up the gangplank to throw them off. With nobody of the ship's side left on its deck, the boarders hack at the hull
+	// from there (it sinks). The ship CASTS OFF (sails, is no longer landed) or sinks: its boarders leap ashore by the
+	// gangplank's foot (they never ride along). Deck hands of the ship's own side go back down once its deck is clear.
+	/** Can troops get onto its deck from the land (its gangplank out, lying still, afloat; the host's)? */
+	bool CanStorm() const;
+	/** The ship a fighter of ByTeam sent at Target would storm: Target a foe's ship that CanStorm, or a foe of ByTeam
+	 *  standing on the deck of a ship (either side's) that CanStorm. Null: none (the usual fight). */
+	static AVLTroopShip* StormTarget(const AActor* Target, int32 ByTeam);
+	/** Is the unit on the deck of a ship that can be stormed (so a blade ashore can get at it by boarding)? */
+	static bool OnOpenDeck(const AVLKing* Unit);
+	/** The swordsmen (and King David) of Units that the deck has room for march to its gangplank and storm it (a foe's
+	 *  ship), or go up to clear it of boarders (their own); they are taken out of Units. Returns how many set out. */
+	int32 OrderStorm(TArray<AVLKing*>& Units, bool bRun);
+	/** Deck hands of that side on (or coming to) the deck; OfTeam < 0: all. */
+	int32 NumHands(int32 OfTeam = -1, bool bOnDeckOnly = false) const;
+	/** The deck's height (cm, the ship's own space, over the waterline) at a point of the deck (the ship's own space):
+	 *  the main deck, the castles, the stairs up to them. */
+	static float DeckZ(const FVector2D& Local);
+
 	// ---- its hull's health (VLTroopShipHealth.cpp). A foe's arrow that strikes its sides hurts it; at
 	// 0 it sinks with everyone aboard. The host (or the single-player game) deals the damage; Health replicates.
 	static constexpr float MaxHealth = 3200.f;     // (800 sank to 7 troops in ~10 s once ships became targets; 1600 doubled, the owner 2026-12-01)
 	float GetHealth() const { return Health; }
-	float GetHealthFrac() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
+	float GetHealthFrac() const { return FMath::Clamp(Health / FMath::Max(GetMaxHealth(), 1.f), 0.f, 1.f); }
 	bool IsSunk() const { return Health <= 0.f; }
 	/** World seconds of its last hit (the health bar shows for a while after it). */
 	double GetLastHitTime() const { return LastHitTime; }
@@ -283,6 +309,23 @@ public:
 	 *  are that player's, checked there). */
 	void NetAsk(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);
 
+	// ---- kinds of ship (2026-12-01: the galleon, AVLGalleon in VLGalleon.*, is a troop ship with guns). What differs by
+	// kind is asked of the ship itself here; everything else (sailing, docking, boarding, its hull, multiplayer, saved
+	// games) is the troop ship's.
+	/** 0 the troop ship, 1 the galleon (UVLFleet::SpawnShip, saved games). */
+	virtual uint8 ShipKind() const { return 0; }
+	/** Soldiers THIS ship takes (Capacity(): the troop ship's). */
+	virtual int32 GetCapacity() const { return Capacity(); }
+	/** Its hull whole (MaxHealth: the troop ship's). */
+	virtual float GetMaxHealth() const { return MaxHealth; }
+	/** "Troop Ship" / "Galleon": the panel's title, the tooltip, its Name tag. */
+	virtual const TCHAR* KindName() const { return TEXT("Troop Ship"); }
+	virtual const TCHAR* HullMeshPath() const { return TEXT("/Game/Voxel/Meshes/SM_TroopShip.SM_TroopShip"); }
+	/** The pointer's boxes in the ship's own space (Pick): the hull with its castles, its masts with their sails. */
+	virtual void PickBoxes(TArray<FBox, TInlineAllocator<4>>& Out) const;
+	/** The host: an ask of the joining player's that only this kind of ship knows (NetAsk passes it on). */
+	virtual void NetAskMore(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag) {}
+
 	UPROPERTY(VisibleAnywhere, Category = "Voxel")
 	TObjectPtr<UStaticMeshComponent> Hull;
 
@@ -291,10 +334,10 @@ public:
 
 	/** cm a second under sail, and how fast it gathers way (it loses it BrakeScale times as fast). */
 	UPROPERTY(EditAnywhere, Category = "Voxel")
-	float Cruise = 900.f;
+	float Cruise = 1080.f;      // (900 until 2026-12-01; the owner: every boat +20%)
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
-	float Accel = 520.f;
+	float Accel = 624.f;        // (520 until 2026-12-01: +20% with the cruise)
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float BrakeScale = 2.5f;
@@ -498,9 +541,59 @@ private:
 	/** The joining game: this is asked of the host (true: it was, and the caller does nothing more). */
 	bool NetSend(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units = TArray<AVLKing*>(), const FVector& Point = FVector::ZeroVector, bool bFlag = false);
 
+	// ---- the deck as ground (VLTroopShipBoarding.cpp; see CanStorm)
+	/** A unit on the deck, or on its way to it, with no place of its own: a foe's boarder, or one of the ship's side
+	 *  come up to throw the boarders off. */
+	struct FHand
+	{
+		TWeakObjectPtr<AVLKing> Unit;
+		uint8 Stage = 0;                            // 0 on its way to the gangplank's foot, 1 up the gangplank, 2 on the deck, 3 down it
+		float T = 0.f;                              // cm walked on the gangplank
+		FVector Shore = FVector::ZeroVector;        // where it set foot on the gangplank (up) / steps off it (down)
+		FVector2D Local = FVector2D::ZeroVector;    // on the deck: where it stands (the ship's own space)
+		double ReadyAt = 0.0;                       // its next swing
+		float Idle = 0.f;                           // seconds with no foe aboard (the ship's own side: then down again)
+		bool bFresh = true;                         // no swing yet (the first waits a random moment)
+		bool bEngaged = false;                      // (the log: its first fight on the deck)
+	};
+	TArray<FHand> Hands;
+	/** Each place's unit off its place to fight boarders (Places' order). */
+	struct FFoot
+	{
+		FVector2D Local = FVector2D::ZeroVector;
+		double ReadyAt = 0.0;
+		bool bOff = false;
+		bool bFresh = true;
+		bool bEngaged = false;
+	};
+	TArray<FFoot> DeckFeet;
+	float HandClock = 0.f;                      // seconds since a hand last set foot on the gangplank
+	FVector HandLand = FVector::ZeroVector;     // the gangplank's foot while it could be stormed (where boarders leap ashore)
+	int32 DeckSwings = 0;                       // (the record: swings on the deck)
+	void TickDeck(float Dt);
+	void TickHandWalks(float Dt);
+	void DeckFight(float Dt);
+	/** A hand off the deck: down the gangplank (bWalk), or straight onto the shore by its foot (it leaps). */
+	void HandAshore(int32 Index, bool bWalk);
+	/** Every hand off the deck at once (cast off, sinking): onto the shore by the gangplank's foot. */
+	void HandsAshore();
+	void HandWalkPoints(const FHand& H, FVector Out[4]) const;
+	int32 HandOf(const AVLKing* Unit) const;
+	/** A spot ashore by the gangplank's foot for one more unit (beside whoever stands there). */
+	FVector ShoreSpot(const AVLKing* Unit) const;
+	FVector DeckWorld(const FVector2D& Local) const;
+	FVector2D DeckLocal(const FVector& World) const;
+	FVector2D EntryLocal() const;
+	static int32 DeckLevel(const FVector2D& Local);
+	/** The next point of the deck on the way From -> To (the stairs between the main deck and a castle). */
+	static FVector2D DeckWay(const FVector2D& From, const FVector2D& To);
+	/** P kept on the deck, coming from Was (a castle only by its stairs). */
+	static FVector2D DeckClamp(const FVector2D& Was, FVector2D P);
+
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
 	friend class UVLHarbours;       // (bought and mended at its side's harbour: VLDock.*)
+	friend class AVLGalleon;         // (a troop ship with guns: VLGalleon.*)
 };
 
 /**
@@ -526,7 +619,8 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
 	const TArray<TWeakObjectPtr<AVLTroopShip>>& GetShips() const { return Ships; }
-	AVLTroopShip* SpawnShip(const FVector& At, float Yaw, int32 Team);
+	/** Kind: AVLTroopShip::ShipKind (0 the troop ship, 1 the galleon). */
+	AVLTroopShip* SpawnShip(const FVector& At, float Yaw, int32 Team, uint8 Kind = 0);
 	/** Multiplayer, the joining game: a copy of one of the host's ships has come (AVLTroopShip::BeginPlay). */
 	void AddShip(AVLTroopShip* Ship) { Ships.AddUnique(Ship); }
 

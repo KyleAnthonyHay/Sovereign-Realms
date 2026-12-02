@@ -223,6 +223,10 @@ private:
 	bool bAreaChecked = false;  // that place was weighed against its permitted area (IsBounded at the time)
 	float RepathIn = 0.f;
 	int32 Slot = 0;             // the slot round the target it is trying (0: its own; each blocked try, the next)
+	// a building's: its place along the walls (UVLBattle::SiegeSlot) is where it walks to (not merely into reach: it
+	// would stop at the first wall it came within reach of, all in one heap); the try that place was given for
+	mutable bool bSiegeSpot = false;
+	mutable int32 SiegeTry = 0;
 	float StallClock = 0.f;
 	FVector2D StallAt = FVector2D::ZeroVector;
 	float StallDist = 1e9f;

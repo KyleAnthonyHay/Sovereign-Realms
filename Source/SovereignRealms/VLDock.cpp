@@ -4,6 +4,7 @@
 
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLGalleon.h"
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLKing.h"
@@ -270,7 +271,14 @@ const TArray<FVLShipOffer>& UVLHarbours::Offers()
 		Troop.Cost.Gold = VLRules::Priced(240);
 		Troop.Cost.Food = VLRules::Priced(120);
 		Troop.Cap = MaxShips;
-		Troop.Class = AVLTroopShip::StaticClass();
+		Troop.Kind = 0;
+		// the galleon (VLGalleon.h): a troop ship with guns, 28 aboard, a 4800 hull
+		FVLShipOffer& Galleon = L.AddDefaulted_GetRef();
+		Galleon.Name = TEXT("Galleon");
+		Galleon.Blurb = TEXT("A troop ship with six guns a side: 28 soldiers aboard, a 4800 hull, broadsides at foes in reach.");
+		Galleon.Cost = AVLGalleon::Cost();
+		Galleon.Cap = MaxShips;
+		Galleon.Kind = 1;
 		return L;
 	}();
 	return List;
@@ -284,7 +292,7 @@ FVLCost UVLHarbours::ShipCost(int32 Offer)
 FVLCost UVLHarbours::RepairCost(const AVLTroopShip* Ship)
 {
 	FVLCost C;
-	const float Lacks = Ship ? AVLTroopShip::MaxHealth - Ship->GetHealth() : 0.f;
+	const float Lacks = Ship ? Ship->GetMaxHealth() - Ship->GetHealth() : 0.f;
 	if (Lacks >= 1.f)
 	{
 		C.Gold = FMath::Max(RepairMinGold, FMath::CeilToInt(Lacks * RepairGoldPerHp));
@@ -300,12 +308,12 @@ float UVLHarbours::Reach()
 int32 UVLHarbours::CountShips(int32 Team, int32 Offer) const
 {
 	int32 N = 0;
-	const UClass* Kind = Offers().IsValidIndex(Offer) ? Offers()[Offer].Class.Get() : nullptr;
+	const int32 Kind = Offers().IsValidIndex(Offer) ? int32(Offers()[Offer].Kind) : -1;
 	if (const UVLFleet* Fleet = UVLFleet::Get(this))
 	{
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
-			N += (S.IsValid() && S->GetTeam() == Team && S->IsAfloat() && (!Kind || S->GetClass() == Kind)) ? 1 : 0;
+			N += (S.IsValid() && S->GetTeam() == Team && S->IsAfloat() && (Kind < 0 || S->ShipKind() == Kind)) ? 1 : 0;
 		}
 	}
 	return N;
@@ -477,7 +485,7 @@ EVLHarbourNo UVLHarbours::CanRepair(int32 Harbour, int32 Team, const AVLTroopShi
 	{
 		return EVLHarbourNo::NoShip;
 	}
-	if (Ship->GetHealth() >= AVLTroopShip::MaxHealth - 0.5f)
+	if (Ship->GetHealth() >= Ship->GetMaxHealth() - 0.5f)
 	{
 		return EVLHarbourNo::NotDamaged;
 	}
@@ -548,17 +556,7 @@ AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, int32 Offer, bool bQui
 		return nullptr;
 	}
 	const float Z = Fleet->GetSeaZ() != 0.f ? Fleet->GetSeaZ() : SeaZ;
-	// (as UVLFleet::SpawnShip, of the offer's kind)
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	UClass* Kind = Offers()[Offer].Class.Get() ? Offers()[Offer].Class.Get() : AVLTroopShip::StaticClass();
-	AVLTroopShip* Ship = GetWorld()->SpawnActor<AVLTroopShip>(Kind, FVector(Lie.X, Lie.Y, Z), FRotator(0.f, Yaw, 0.f), Params);
-	if (Ship)
-	{
-		Ship->SetTeam(Team);
-		Fleet->AddShip(Ship);
-		Ship->UpdateLanding();
-	}
+	AVLTroopShip* Ship = Fleet->SpawnShip(FVector(Lie.X, Lie.Y, Z), Yaw, Team, Offers()[Offer].Kind);      // (of the offer's kind)
 	if (!Ship)
 	{
 		Battle->AddStock(Team, EVLRes::Gold, ShipCost(Offer).Gold, true);      // (given back)
@@ -607,7 +605,7 @@ bool UVLHarbours::Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQu
 		return false;
 	}
 	const float Before = Ship->Health;
-	Ship->Health = AVLTroopShip::MaxHealth;         // (at once; Health replicates)
+	Ship->Health = Ship->GetMaxHealth();          // (at once; Health replicates)
 	Ship->ForceNetUpdate();
 	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d repaired %s %.0f -> %.0f (%d gold)"), Team, *Ship->GetName(), Before, Ship->Health, Cost.Gold);
 	if (!bQuiet)
@@ -775,7 +773,7 @@ namespace
 				AVLTroopShip* Ship = nullptr;
 				for (AVLTroopShip* S : Near)
 				{
-					Ship = (!Ship && S->GetHealth() < AVLTroopShip::MaxHealth) ? S : Ship;
+					Ship = (!Ship && S->GetHealth() < S->GetMaxHealth()) ? S : Ship;
 				}
 				const FString Before = Stock(TeamArg);
 				const float H0 = Ship ? Ship->GetHealth() : 0.f;

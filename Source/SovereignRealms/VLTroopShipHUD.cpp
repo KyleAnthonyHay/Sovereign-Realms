@@ -12,6 +12,7 @@
 #include "VLGameMode.h"
 #include "VLHUDStyle.h"
 #include "VLKing.h"
+#include "VLGalleon.h"
 #include "VLTroopShip.h"
 #include "VLTroopShipDeck.inl"
 
@@ -116,8 +117,8 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		FVector2D At;
 		if (PCtrl->ProjectWorldLocationToScreen(Ship->GetActorLocation() + FVector(0.f, 0.f, VLTroopShipDeck::RailZ + 420.f), At))
 		{
-			const FString Count = Heroes > 0 ? FString::Printf(TEXT("%d / %d  +  %d"), In.Num() - Heroes, AVLTroopShip::Capacity(), Heroes)
-				: FString::Printf(TEXT("%d / %d"), In.Num(), AVLTroopShip::Capacity());
+			const FString Count = Heroes > 0 ? FString::Printf(TEXT("%d / %d  +  %d"), In.Num() - Heroes, Ship->GetCapacity(), Heroes)
+				: FString::Printf(TEXT("%d / %d"), In.Num(), Ship->GetCapacity());
 			Icon(EVLIcon::Shield, At.X - U(46.f), At.Y - U(2.f), U(18.f));
 			Text(Count, At.X - U(24.f), At.Y - U(3.f), U(16.f), GoldBright, AlignLeft, Bold);
 		}
@@ -224,26 +225,28 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	}
 	const int32 Troops = Swords + Bows + Others;
 	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
-	const FString Title = bMine ? TEXT("Troop Ship") : TEXT("Enemy Troop Ship");
+	const FString Title = FString(bMine ? TEXT("") : TEXT("Enemy ")) + Sel->KindName();        // ("Troop Ship", "Galleon")
 	Text(Title, TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
 	Text(Sel->DescribeState(), TX + U(52.f), TY + U(25.f), U(14.f), DimInk);
 	// its hull: on the title's row, after the name, so it never covers the state line under it
 	const float HullX = TX + U(52.f) + TextSize(Title, U(22.f), Bold).X + U(22.f);
 	Meter(HullX, TY + U(8.f), U(120.f), U(8.f), Sel->GetHealthFrac(), Health(Sel->GetHealthFrac()));
-	Text(FString::Printf(TEXT("Hull %d / %d"), FMath::CeilToInt(Sel->GetHealth()), FMath::RoundToInt(AVLTroopShip::MaxHealth)), HullX + U(130.f), TY + U(3.f), U(14.f), Parchment, AlignLeft, Bold);
+	Text(FString::Printf(TEXT("Hull %d / %d"), FMath::CeilToInt(Sel->GetHealth()), FMath::RoundToInt(Sel->GetMaxHealth())), HullX + U(130.f), TY + U(3.f), U(14.f), Parchment, AlignLeft, Bold);
 	if (!bMine)
 	{
 		return true;
 	}
 	const float HY = TY + U(56.f);
-	Meter(TX, HY, U(260.f), U(10.f), float(Troops) / FMath::Max(AVLTroopShip::Capacity(), 1), GoldBright);
-	Text(FString::Printf(TEXT("%d / %d aboard"), Troops, AVLTroopShip::Capacity()), TX + U(270.f), HY - U(5.f), U(15.f), Parchment, AlignLeft, Bold);
+	Meter(TX, HY, U(260.f), U(10.f), float(Troops) / FMath::Max(Sel->GetCapacity(), 1), GoldBright);
+	Text(FString::Printf(TEXT("%d / %d aboard"), Troops, Sel->GetCapacity()), TX + U(270.f), HY - U(5.f), U(15.f), Parchment, AlignLeft, Bold);
 	FString Line = FString::Printf(TEXT("%d swordsmen  -  %d archers"), Swords, Bows);
 	if (Others > 0) { Line += FString::Printf(TEXT("  -  %d others"), Others); }
 	if (!Heroes.IsEmpty()) { Line += TEXT("  -  ") + Heroes; }
 	if (Sel->NumComing() > 0) { Line += FString::Printf(TEXT("  -  %d coming"), Sel->NumComing()); }
 	Text(Line, TX, HY + U(22.f), U(14.f), Parchment);
-	Text(Sel->IsLanded() ? TEXT("Right click the water to sail (Shift: more points).  P: patrol.  Troops: right click the ship.") : TEXT("Right click the water to sail (Shift: more points); a shore or a quay to dock.  P: patrol."),
+	// (the galleon: its guns' line in the hint's place)
+	const AVLGalleon* Galleon = Cast<AVLGalleon>(Sel);
+	Text(Galleon ? Galleon->DescribeGuns() + TEXT("  Right click a foe: fire on it; the water: sail.") : Sel->IsLanded() ? TEXT("Right click the water to sail (Shift: more points).  P: patrol.  Troops: right click the ship.") : TEXT("Right click the water to sail (Shift: more points); a shore or a quay to dock.  P: patrol."),
 		TX, HY + U(46.f), U(13.f), DimInk);
 
 	// Unload: everyone down the gangplank
@@ -261,8 +264,8 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	Text(bEnabled ? (bPicking ? TEXT("Click the ground...") : TEXT("Click: pick a spot")) : (In.Num() > 0 ? TEXT("Land it first") : TEXT("Nobody aboard")), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), bPicking ? GoldBright : DimInk);
 	if (B.bHover)
 	{
-		SetTooltip(R, FString::Printf(TEXT("Troop ship: %d of %d soldiers aboard"), Troops, AVLTroopShip::Capacity()), {
-			TEXT("It carries 24 soldiers; King David and Jonathan stand on its stern castle and take no soldier's place."),
+		SetTooltip(R, FString::Printf(TEXT("%s: %d of %d soldiers aboard"), Sel->KindName(), Troops, Sel->GetCapacity()), {
+			FString::Printf(TEXT("It carries %d soldiers; King David and Jonathan stand on its stern castle and take no soldier's place."), Sel->GetCapacity()),
 			TEXT("Board: select troops and right-click the ship while its gangplank is out."),
 			TEXT("Sail: with the ship selected, right-click the water; a shore or a quay to land there."),
 			TEXT("Click, then click the ground: everyone goes down the gangplank and on to that spot, in formation (Esc / right click: not now).") });
@@ -368,7 +371,7 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		if (bOwn)
 		{
 			Lines.Add(TEXT("Click it: buy a new troop ship (it comes to a free berth here) or repair your ships lying by it."));
-			Lines.Add(FString::Printf(TEXT("A ship costs %d gold + %d food; %d ships at most."), UVLHarbours::ShipCost().Gold, UVLHarbours::ShipCost().Food, UVLHarbours::MaxShips));
+			Lines.Add(FString::Printf(TEXT("A troop ship costs %d gold + %d food (a galleon more); %d ships at most."), UVLHarbours::ShipCost().Gold, UVLHarbours::ShipCost().Food, UVLHarbours::MaxShips));
 		}
 		else
 		{
@@ -396,7 +399,7 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 	const int32 Ships = Harbours->CountShips(Hb.Team);
 	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
 	Text(bMine ? TEXT("Harbour") : TEXT("Enemy Harbour"), TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
-	Text(bMine ? FString::Printf(TEXT("Troop ships: %d / %d  -  buy new ones, repair hulls lying within %.0f m"), Ships, UVLHarbours::MaxShips, UVLHarbours::Reach() / 100.f)
+	Text(bMine ? FString::Printf(TEXT("Ships: %d / %d  -  buy new ones, repair hulls lying within %.0f m"), Ships, UVLHarbours::MaxShips, UVLHarbours::Reach() / 100.f)
 		: FString(TEXT("The enemy buys and mends its troop ships here")), TX + U(52.f), TY + U(25.f), U(14.f), DimInk);
 	if (!bMine)
 	{
@@ -482,9 +485,9 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 			}
 		}
 		const float Frac = Ship->GetHealthFrac();
-		Text(FString::Printf(TEXT("Ship %d"), Num), TX, RY, U(14.f), Parchment, AlignLeft, Bold);
-		Meter(TX + U(64.f), RY + U(6.f), U(130.f), U(8.f), Frac, Health(Frac));
-		Text(FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(AVLTroopShip::MaxHealth)), TX + U(202.f), RY, U(13.f), DimInk);
+		Text(FString::Printf(TEXT("%d. %s"), Num, Ship->KindName()), TX, RY, U(14.f), Parchment, AlignLeft, Bold);
+		Meter(TX + U(104.f), RY + U(6.f), U(96.f), U(8.f), Frac, Health(Frac));
+		Text(FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth())), TX + U(206.f), RY, U(13.f), DimInk);
 		const EVLHarbourNo No = Harbours->CanRepair(SelIdx, Hb.Team, Ship);
 		if (No == EVLHarbourNo::NotDamaged)
 		{

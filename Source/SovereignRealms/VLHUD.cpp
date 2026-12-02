@@ -120,6 +120,7 @@ void AVLHUD::BeginPlay()
 
 void AVLHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	HideJoinBox(true);     // (the box lives on the game viewport, which outlives this HUD)
 	if (bSettingsDirty)
 	{
 		SaveSettings();
@@ -631,6 +632,11 @@ void AVLHUD::DrawHUD()
 		return;
 	}
 	BeginFrame();
+	// the Join panel's text field: put away the first frame the panel is not drawn (it was not synced last frame)
+	if (bJoinBoxUp && JoinBoxFrame + 1 < GFrameCounter)
+	{
+		HideJoinBox();
+	}
 
 	UVLBattle* Battle = UVLBattle::Get(this);
 	// the title screen when the game comes up without a match to start (the boot, Main menu); it goes when one starts
@@ -1300,7 +1306,8 @@ void AVLHUD::DrawUnitRings()
 	{
 		Footprint(B, Battle->TeamOf(B) == UVLBattle::Foe() ? EnemyRing : SelectionRing, FMath::Max(1.f, U(2.5f)));
 	}
-	if (Under && !Cast<AVLKing>(Under) && Under != King->GetSelected() && Battle->FindBuilding(Under))
+	const FVLBuildingState* UnderSt = Under && !Cast<AVLKing>(Under) ? Battle->FindBuilding(Under) : nullptr;
+	if (UnderSt && Under != King->GetSelected() && (!UnderSt->bDestroyed || UnderSt->Kind == EVLBuilding::Mine))     // (not one falling)
 	{
 		Footprint(Under, Battle->IsHostile(Under, UVLBattle::Mine()) ? FLinearColor(EnemyRing.R, EnemyRing.G, EnemyRing.B, 0.6f) : HoverRing, FMath::Max(1.f, U(1.5f)));
 	}

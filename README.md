@@ -1746,6 +1746,9 @@ there), on Flatlands and the title screen. The enemy commander keeps its own per
   other buildings: the unit's rule from their middle, pushed out to their walls. The selected tower shows it as a
   dashed blue outline beside its orange reach, and **the selected troops' dashed sight ring is their fog outline**.
 - **Ships see twice as far** as a swordsman (`vl.Fog.ShipScale` 2, 2026-11-30): 69 m over open water.
+- **The harbour towers see as a level 1 watch tower** (2026-12-01, "this should have a view range as well so we can
+  see"): the scenery's `SM_Port_Tower` (no building of the battle) is a lookout of its side, its `Team:` tag, else the
+  side whose castle is nearest (`UVLFog::FindLookouts`, as a match begins).
 - **What the fog hides** (2026-11-30, the owner: the enemy is hidden **by not being drawn**, not by thick fog): enemy
   units (and ships, and the farms' hands) not on a visible cell are hidden in the world, and have no bar, diamond or
   minimap dot, and cannot be picked or hovered; the enemy's Spy shows only within 45 % (its Notice) of an eye's reach.
@@ -1873,7 +1876,8 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
 - **World**: no rings under units' feet (the user's call: the platoon diamond over their heads, in the platoon's
   colour, **grey for the player's units in no platoon**, and the health bars mark them; the side-coloured ring under every unit is behind `vl.TeamRings 1`, off by default; the first draft's green
   ring under the selected and the pale one under the pointer are left out); the selected
-  building's footprint; health bars over units of both sides in
+  building's footprint (with a tower's or the castle's reach ring), gone the moment it falls, as its panel (a fallen
+  building is let go: `UVLConstruction::OverviewInput`, `AVLHUD::SelectedBuilding`); health bars over units of both sides in
   every view: always in the red (under 34 %), else for 3 s after a hit or a heal and fading over 0.8 s, and always while
   selected; on buildings lately hurt or selected and damaged; training and upgrade bars with icons over buildings at work; "+N" payouts with the coin or grain;
   numbered platoon tags; **a shield beside every unit your troops guard**; **no diamond over a tower's own archers and no
@@ -2057,6 +2061,29 @@ while the swordsmen ran a moving foe down: the archers fell behind.) An attack a
 archer is on (`UVLArcherCombat::OrderAttack`), as it always did for a swordsman: an archer on an attack-move used to
 walk on to the end of it before she shot, the fight she picked up being dropped every quarter of a second.
 
+**A platoon holds its formation until it is in range** (the owner, 2026-12-01; `UVLCommand::StartApproach /
+TickApproaches`). A group of the player's that marches together (a platoon in a formation, several troops selected),
+sent at a foe or a building, marches there in its formation; **each member keeps its place until it is itself in
+range** (`ApproachEngageOf`: a blade 7 m from the target, an archer 85% of her bow's reach, a catapult 80% of its),
+then breaks off alone to its own attack while the rest march on: the archers behind stop and shoot once in reach, the
+swordsmen march on to the walls (or the foe) and only then go each to his place. Members already within their range
+and 8 m go at once; when nobody walks the march any more the rest fall on it together. (Before, the whole group broke
+up once its front was within the longest range among them: a platoon with archers broke up 26 m off.) The log:
+`attack: N unit(s) march on X ...`, `attack: N unit(s) in range of X ...: they break formation and fall on it, M march
+on`.
+
+**Spread round a building** (the owner, 2026-12-01: "where it's one building, they should also spread out across the
+surface area of that building"; `UVLBattle::SiegeSlot`, `VLSiegeSlots.cpp`). Each side keeps places round every
+building it attacks: for swordsmen three rows along its footprint's edge, 0.7, 1.7 and 2.7 m out (all within a blow's
+reach), 1.1 m apart; for archers one row at the distance they shoot from, 1.7 m apart. Each takes the free place
+nearest it (the front row is worth 18 m of walking more than the next, so a crowd wraps round the walls before it
+stands two deep), walks to it (not merely into reach) and keeps it while it attacks that building; the place is free
+again once it falls or goes for something else. Places on water, a cliff or another building (no ground of the unit's
+own there) are never given; one a unit could not get to is passed over for 8 s and the next nearest given. A mine set
+into a mountain has places along its front only. (Before, thirty swordsmen all went for the point of the walls nearest
+them and heaped on one corner.) `vl.SiegeSlots` logs each side's places, who holds them and how far round the
+building they go.
+
 **Platoons keep together** (`UVLBattle::TickCohesion`, twice a second; the owner's call, 2026-11-22: "a platoon
 should operate as a group"). The rule, for each member of a platoon that stands idle (no order, no fight):
 
@@ -2219,8 +2246,8 @@ without a reference picture, from the grain ship's art language).
   `Source/SovereignRealms/VLTroopShipDeck.inl` for the game: change the model there, never the `.inl`.
 - **Aboard** a unit is garrisoned in the ship (`AVLKing::GarrisonIn`, as on a watch tower's lookout): it stands at a
   place of its own, attached to the hull (it rides, heaves and rolls with it), its movement off, takes no orders and
-  chases nobody. Archers aboard shoot from the deck (with the lookout's reach); nobody with a sword reaches those
-  aboard. **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
+  chases nobody. Archers aboard shoot from the deck (with the lookout's reach). A blade reaches those aboard only by
+  storming the deck (below). **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
 - **Boarding** (`OrderBoard`; a right click on the ship, also command mode's): they march to the gangplank's
   foot and go up it one every 0.3 s. Only where the ship is LANDED: lying still within a gangplank's reach (6.2 m)
   of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Nobody
@@ -2231,6 +2258,19 @@ without a reference picture, from the grain ship's art language).
   (`TakeControlOf`: Enter, J, a double click, the hero chip; an alert says he is aboard). Those selected drop out of
   the selection as they set foot on the gangplank (`AVLTroopShip::DropFromSelection`, every frame, in the joining
   game too, from its copy of who is aboard); ashore again they are selectable. The ship itself stays selectable.
+- **The deck as ground** (2026-12-01, the owner: "make the enemy ships a walkable surface area for both sides";
+  `VLTroopShipBoarding.cpp`): a ship lying LANDED (gangplank out, still, afloat: `CanStorm`) can be stormed by either
+  side. Swordsmen and King David sent at it (a right click, an attack order, or their own fights: a foe aboard such a
+  ship is no longer out of a blade's reach, `UVLBattle::FindFoeIn`) march to its gangplank, run up it and stand on the
+  deck as **deck hands** (`OrderStorm`; up to 24 a side), riding the hull at the deck's own height: the main deck, the
+  castles by their stairs (`DeckZ`). There every swordsman fights the nearest foe aboard: the ship's own swordsmen
+  step off their places to meet the boarders (and go back once the deck is clear), its archers shoot, its side's
+  swordsmen ashore come up to throw the boarders off (down again 3 s after the last). With nobody of the ship's side
+  left aboard, the boarders hack at the hull from the rail. **When the ship casts off (sails, no longer landed) or
+  sinks, its boarders leap ashore by the gangplank's foot**: they never ride along. A ship not landed is out of reach as
+  before (only its hull, from the shore). Deck hands are not selectable (as everyone aboard); an order to one (the AI's)
+  puts it ashore. `vl.Deck.Log 1|2` (default 1): each hand aboard with its feet's height, each first fight, a record
+  every 2 s (`deck: ...`); 2: every swing.
 - **Unload** (2026-12-01, the owner: "they all left at one spot and overlapped ... the troops should come off and
   spread out"; "when we click that button have the cursor pop up where we set a waypoint"): the panel's Unload
   button (docked, with anyone aboard; it has no key) arms the **Unload pick** (`EVLArm::Unload`,
@@ -2353,6 +2393,29 @@ without a reference picture, from the grain ship's art language).
   overview only. The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
   move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
   two laps).
+
+## The galleon (`AVLGalleon`: `VLGalleon.*`)
+
+A troop ship with guns (the owner, 2026-12-01: "it should be able to shoot cannons. It loads slightly more but should
+be expensive"; the picture `galleon_reference.png`). A subclass of `AVLTroopShip`: its sailing, docking, boarding,
+unloading, hull, replication and saved games are the troop ship's, by the troop ship's plan of the hull.
+
+- **The model**: `SM_Galleon` from `Tools/blender/assets/galleon.py` (previews `SourceArt/Previews/galleon_*.png`;
+  `--lod`: 493k -> 115k triangles; `--inl PATH` writes `VLGalleonDeck.inl` elsewhere): 23 m of hull, 6.5 m in the beam,
+  two masts, six gun ports a side; its entry ports and main deck are where the troop ship's are (the same gangplank).
+  Its cloth is the `cloth` slot: the enemy's is red.
+- **Room, hull, price**: 28 soldiers and the heroes; 4800 hull; 600 gold + 300 food (`AVLGalleon::Cost`, twice the
+  troop ship's). `AVLGalleon::Buy` (paid) and `SpawnAtBerth` (free) put one at a free berth; `UVLFleet::SpawnShip(...,
+  Kind 1)` anywhere.
+- **Guns**: each side fires by itself at a foe's ship (first), troops or buildings that bear on it: within 36 m of
+  the side and 50 degrees of the beam. A broadside is a ripple of six (0.16 s apart), then that side reloads 6 s. A
+  ball does 110 to a hull, 100 to a building it lands in or by, 70 to troops at its heart (2.3 m blast, foes only).
+  **Right click a foe with the galleon selected**: that is its mark; it sails into reach, heaves to and swings a
+  broadside round (not while docked). The host deals the damage; the joining game is shown each broadside
+  (`NetVolley`), and its attack order goes to the host (`EVLNetShipAsk::Attack`). The boom: `S_CannonFire`
+  (`Tools/audio/cannon.py`).
+- Console: `vl.Galleon` (state) `| spawn [team] [X Y [Yaw]] | buy [team] | attack X Y | fire X Y`; `vl.Galleon.Log 1`;
+  `vl.Ship #n ...` takes a galleon as any ship.
 
 ## The catapult and the Siege Workshop (`UVLCatapultCombat`, `UVLSiege`: `VLCatapult.*`)
 

@@ -4271,5 +4271,29 @@
     ]
    }
   ]
+ },
+ "SM_Galleon": {
+  "set": "buildings",
+  "triangles": 493460,
+  "levels": [
+   {
+    "level": 1,
+    "file": "SM_Galleon_L1.gltf",
+    "voxel": 0.125,
+    "triangles": 115060,
+    "slots": [
+     "plank",
+     "beam",
+     "beam_v",
+     "wool",
+     "paint",
+     "glow",
+     "window",
+     "metal",
+     "gold",
+     "cloth"
+    ]
+   }
+  ]
  }
 }

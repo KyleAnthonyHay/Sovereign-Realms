@@ -84,7 +84,7 @@ namespace VLRules
 		// archer's 40: his harder bow; the same half against buildings; 60 until 2026-11-29, the owner: "about twice
 		// the damage"); he notices and sees as an archer does.
 		// His pace is his own: 520 / 1000 cm/s (VLRules::JonathanWalkSpeed / JonathanRunSpeed).
-		static const FTroop Prince = [] { FTroop T; T.Health = 450.f; T.Damage = 120.f; T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 0; T.TrainSeconds = 0.f;
+		static const FTroop Prince = [] { FTroop T; T.Health = 450.f; T.Damage = 168.f;   /* 120 +40%, the owner 2026-12-01 */ T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 0; T.TrainSeconds = 0.f;
 			T.WalkSpeed = JonathanWalkSpeed; T.RunSpeed = JonathanRunSpeed; return T; }();
 		if (Kind == EVLUnitKind::Archer)
 		{
@@ -2653,9 +2653,9 @@ AActor* UVLBattle::FindFoeIn(const AVLKing* U, float Range, bool bUnitsOnly, con
 	const float NoticeBase = U->IsGarrisoned() ? Range : FMath::Min(Range, U->KindRules().Sight);
 	for (const AVLKing* F : Among)
 	{
-		if (!F->IsAlive() || F->Team == U->Team || F->Team < 0 || (bMelee && F->IsGarrisoned()))
+		if (!F->IsAlive() || F->Team == U->Team || F->Team < 0 || (bMelee && F->IsGarrisoned() && (U->IsGarrisoned() || !AVLTroopShip::OnOpenDeck(F))))
 		{
-			continue;               // (a swordsman cannot reach an archer on a lookout)
+			continue;               // (a swordsman cannot reach an archer on a lookout; a foe on the deck of a ship lying landed it can: it storms the ship, AVLTroopShip::OrderStorm)
 		}
 		const FVector Feet = F->GetFeet();
 		const float D = FVector::DistSquared2D(Feet, Me);
@@ -2800,9 +2800,9 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 	TArray<FCand, TInlineAllocator<32>> Cands;
 	for (AVLKing* F : Near)
 	{
-		if (!F->IsAlive() || F->Team == U->Team || F->Team < 0 || (bMelee && F->IsGarrisoned()))
+		if (!F->IsAlive() || F->Team == U->Team || F->Team < 0 || (bMelee && F->IsGarrisoned() && (U->IsGarrisoned() || !AVLTroopShip::OnOpenDeck(F))))
 		{
-			continue;               // (a blade cannot reach an archer on a lookout)
+			continue;               // (a blade cannot reach an archer on a lookout; one on the deck of a ship lying landed it can, by storming it)
 		}
 		const FVector Feet = F->GetFeet();
 		const float D2 = FVector::DistSquared2D(Feet, Me);
@@ -2988,6 +2988,10 @@ void UVLBattle::TickAutoCombat(float Dt)
 		if (const AVLKing* K = Cast<AVLKing>(By); K && K->IsGarrisoned() && !U->IsRanged())
 		{
 			AActor* Tower = K->GarrisonIn.Get();
+			if (Cast<AVLTroopShip>(Tower))
+			{
+				return AVLTroopShip::StormTarget(K, U->Team) ? By : nullptr;     // (aboard a ship lying landed: its deck is stormed, VLTroopShipBoarding.cpp)
+			}
 			return Tower && FindBuilding(Tower) && IsHostile(Tower, U->Team) ? Tower : nullptr;
 		}
 		return By;
