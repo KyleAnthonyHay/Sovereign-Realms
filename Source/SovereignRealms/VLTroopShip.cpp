@@ -566,8 +566,22 @@ int32 AVLTroopShip::Unload(const FVector* To)
 
 bool AVLTroopShip::PlanLanding(const TArray<AVLKing*>& Units, const FVector* To, FVector& OutGoal, TArray<FVector>& OutSpots) const
 {
-	const FVector Inland = (LandPoint - GateWorld(LandSide)).GetSafeNormal2D();
-	OutGoal = To ? *To : LandPoint + Inland * 650.f;
+	FVector Inland = (LandPoint - GateWorld(LandSide)).GetSafeNormal2D();
+	// (2026-12-02) lying in a harbour's slip, its gangplank on a finger: inland is up the finger to the quay, and the
+	// block forms on the quay beyond the finger's root (they walk the finger to it)
+	FVector Base = bLand2 ? (LandPoint + LandPoint2) * 0.5f : LandPoint;
+	FVector Root = FVector::ZeroVector;
+	const UVLFleet* Fleet = UVLFleet::Get(this);
+	const int32 InSlip = Fleet ? GetSlip() : INDEX_NONE;
+	if (InSlip != INDEX_NONE)
+	{
+		const FVLSlip& S = Fleet->GetSlips()[InSlip];
+		Inland = FVector(-S.Axis, 0.f);
+		const FVector2D R2 = S.Head + S.Right() * (S.Side * (S.HalfW + UVLFleet::SlipFinger)) - S.Axis * 150.f;
+		Root = FVector(R2.X, R2.Y, S.Z);
+		Base = Root;
+	}
+	OutGoal = To ? *To : (InSlip != INDEX_NONE ? Root + Inland * 500.f : LandPoint + Inland * 650.f);
 	OutSpots.Init(OutGoal, Units.Num());
 	UVLGrid* Grid = UVLGrid::Get(this);
 	if (!Grid || !Grid->EnsureBuilt() || Units.Num() == 0)
@@ -620,7 +634,6 @@ bool AVLTroopShip::PlanLanding(const TArray<AVLKing*>& Units, const FVector* To,
 		// (2026-12-02) on ground a short walk from the gangplank's foot with room round it (UVLGrid::GroundAhead): the
 		// block 6.5 m straight inland lay up a bank the troops reached only by a ramp far off, or on a quay among
 		// crates and lamps, and they gave up short of their places. Between the two feet of a ship with two out
-		const FVector Base = bLand2 ? (LandPoint + LandPoint2) * 0.5f : LandPoint;
 		const float Want = FVector::DotProduct(OutGoal - Base, Inland) + FMath::Max(400.f - Near, 0.f);
 		FVector Ahead;
 		if (Grid->GroundAhead(Base, FVector2D(Inland), Want, Ahead))
@@ -1301,6 +1314,8 @@ void AVLTroopShip::ClearCourse()
 	bCastingOff = false;
 	bLegDock = false;
 	bLegStop = true;
+	bSlipOut = false;           // (stopped half way out of a slip: it lies there; the next course glides on out)
+	OutSlip = INDEX_NONE;
 }
 
 void AVLTroopShip::StopSailing()
@@ -1372,10 +1387,26 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	{
 		return false;
 	}
-	const FVector2D From(GetActorLocation());
+	const FVector2D Here(GetActorLocation());
 	const FVector2D Target(Point);
 	FVector2D Near, Goal;
 	TArray<FVector2D> Route;
+	// (2026-12-02) lying in a harbour's slip (or stopped on its way in or out): it glides straight out of it, astern (its
+	// bow is to the quay), to its mouth, and its course is from there
+	const int32 InSlip = bSlipOut ? OutSlip : Fleet->SlipAt(Here, GetActorRotation().Yaw, Plan());
+	FVector2D SlipMouth = Here;
+	if (InSlip != INDEX_NONE)
+	{
+		const FVLSlip& S = Fleet->GetSlips()[InSlip];
+		const bool bBowIn = FVector2D::DotProduct(Dir2D(GetActorRotation().Yaw), S.Axis) < 0.f;
+		const float MouthAlong = UVLFleet::SlipMouthStem(S) + (bBowIn ? Plan().StemX : -Plan().SternX);
+		SlipMouth = S.Head + S.Axis * MouthAlong + S.Right() * S.AcrossOf(Here);
+		if (S.AlongOf(Here) > MouthAlong - 30.f)
+		{
+			SlipMouth = Here;
+		}
+	}
+	const FVector2D From = SlipMouth;
 	if (!Fleet->NearestOpen(From, Target, 15000.f, Near))
 	{
 		return false;
@@ -1394,6 +1425,11 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	Path = MoveTemp(Route);
 	LegTarget = Point;
 	bCastingOff = !Fleet->IsOpen(From);     // (hard by a shore: clear of it first)
+	const bool bOutOfSlip = InSlip != INDEX_NONE && SlipMouth != Here;
+	if (bOutOfSlip)
+	{
+		bCastingOff = false;
+	}
 	Blocked = 0.f;
 	ShipWait = 0.f;
 	DockTry = 0.f;
@@ -1406,7 +1442,7 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	Escapes = 0;
 	// (batch 4) hard by the shore, its course the other way: sideways off it first, far enough for its ends to swing
 	// round clear of it (the shore is a wall to the whole hull now)
-	if (!Fleet->IsDeep(From) && Path.Num() > 0)
+	if (!bOutOfSlip && !Fleet->IsDeep(From) && Path.Num() > 0)
 	{
 		const FVector2D First = (Path.Num() > 1 && FVector2D::Distance(Path[0], From) < 300.f) ? Path[1] : Path[0];
 		const float Yaw = GetActorRotation().Yaw;
@@ -1447,6 +1483,18 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	Plank->SetVisibility(false);
 	bLand2 = false;
 	if (Plank2) { Plank2->SetVisibility(false); }
+	if (bOutOfSlip)
+	{
+		bSlipOut = true;
+		OutSlip = InSlip;
+		OutFrom = Here;
+		OutTo = SlipMouth;
+		GlideT = 0.f;
+		GlidePierHits = 0;
+		GlideDur = FMath::Clamp(FVector2D::Distance(OutFrom, OutTo) / FMath::Max(SlipGlideSpeed, 100.f), SlipSecondsMin, SlipSecondsMax);
+		Speed = 0.f;
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s leaves slip %d: %.1f m straight out to its mouth (%.2f s), then its course"), *GetName(), InSlip, FVector2D::Distance(OutFrom, OutTo) / 100.f, GlideDur);
+	}
 	return true;
 }
 
@@ -2362,41 +2410,192 @@ void AVLTroopShip::StartDock(const FVLBerth& Berth)
 	DockTo = Fleet ? Fleet->Snug(Berth, &Plan(), this) : Berth.At;
 	DockToYaw = DockFromYaw + FMath::FindDeltaAngleDegrees(DockFromYaw, Berth.Yaw);       // (the short way round)
 	DockShore = Berth.Shore;
-	const float Dist = FVector2D::Distance(DockFrom, DockTo);
+	// (2026-12-02) a harbour's slip: first to its mouth, lined up with the fingers (the eased move below, to DockAim), then
+	// straight in, bow first (TickDock's glide); already lined up in its lane: the glide at once
+	DockSlip = Fleet && Fleet->GetSlips().IsValidIndex(Berth.Slip) ? Berth.Slip : INDEX_NONE;
+	DockPhase = 0;
+	DockAim = DockSlip != INDEX_NONE ? Berth.Mouth : DockTo;
+	DockAimYaw = DockToYaw;
+	GlideT = 0.f;
+	GlidePierHits = 0;
+	if (DockSlip != INDEX_NONE)
+	{
+		const FVLSlip& S = Fleet->GetSlips()[DockSlip];
+		const float Along = S.AlongOf(DockFrom);
+		if (FMath::Abs(S.AcrossOf(DockFrom) - S.AcrossOf(DockTo)) < 60.f && FMath::Abs(DockToYaw - DockFromYaw) < 8.f
+			&& Along < S.AlongOf(DockAim) + 300.f && Along > S.AlongOf(DockTo) - 50.f)
+		{
+			DockPhase = 1;
+			DockAim = DockFrom;
+		}
+	}
+	const float Dist = FVector2D::Distance(DockFrom, DockAim);
 	const float Swing = FMath::Abs(DockToYaw - DockFromYaw);
 	// quick: a second for a berth beside it, a second and a half from the edge of its range or right round
 	DockDur = FMath::Clamp(DockSecondsMin + (DockSecondsMax - DockSecondsMin) * FMath::Max(Dist / DockRange, Swing / 180.f), DockSecondsMin, DockSecondsMax);
 	// While it swings its ends reach toward the land: it stands off by what the swing needs and comes in as it
 	// straightens (so no end passes through a quay's corner)
-	const float Off = FVector2D::DotProduct(DockFrom - DockTo, -DockShore);       // how far out it starts
+	const float Off = FVector2D::DotProduct(DockFrom - DockAim, -DockShore);       // how far out it starts
 	const float Need = FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Swing))) * Plan().StemX * 0.9f + (Swing > 90.f ? Plan().StemX * 0.9f : 0.f);
 	DockBulge = FMath::Clamp(Need - FMath::Max(Off, 0.f), 0.f, 1200.f);
 	DockT = 0.f;
+	if (DockPhase == 1)
+	{
+		GlideDur = FMath::Clamp(FVector2D::Distance(DockAim, DockTo) / FMath::Max(SlipGlideSpeed, 100.f), SlipSecondsMin, SlipSecondsMax);
+	}
 	bDocking = true;
 	bCanDock = false;
 	bLanded = false;
 	Plank->SetVisibility(false);
 	bLand2 = false;
 	if (Plank2) { Plank2->SetVisibility(false); }
+	if (DockSlip != INDEX_NONE)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s docks in slip %d: %s%.1f m and %.0f degrees to its mouth at %.0f %.0f, then %.1f m straight in to %.0f %.0f (yaw %.0f)"), *GetName(), DockSlip,
+			DockPhase == 1 ? TEXT("lined up in its lane already; ") : TEXT(""), Dist / 100.f, Swing, DockAim.X, DockAim.Y, FVector2D::Distance(DockAim, DockTo) / 100.f, DockTo.X, DockTo.Y, Berth.Yaw);
+		return;
+	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s docks: %.1f m and %.0f degrees to its berth at %.0f %.0f (yaw %.0f), in %.2f s"), *GetName(), Dist / 100.f, Swing, DockTo.X, DockTo.Y, Berth.Yaw, DockDur);
+}
+
+namespace
+{
+	/** (2026-12-02) The slips' glide, 0..1 over 0..1: its way rises from nothing to its most at 30% of the time and dies
+	 *  away to nothing at the end (a ship gathering way, then letting it run off as it comes in). */
+	float GlideEase(float T)
+	{
+		constexpr float A = 0.3f;
+		T = FMath::Clamp(T, 0.f, 1.f);
+		return T < A ? T * T / A : A + 2.f * (T - A) - FMath::Square(T - A) / (1.f - A);
+	}
+}
+
+int32 AVLTroopShip::GetSlip() const
+{
+	if (bDocking && DockSlip != INDEX_NONE)
+	{
+		return DockSlip;
+	}
+	if (bSlipOut)
+	{
+		return OutSlip;
+	}
+	const UVLFleet* Fleet = UVLFleet::Get(this);
+	return Fleet ? Fleet->SlipAt(FVector2D(GetActorLocation()), GetActorRotation().Yaw, Plan()) : INDEX_NONE;
+}
+
+int32 AVLTroopShip::PierHits() const
+{
+	// the hull's outline every 2 m or so along each side, its stem and its stern: a trace down from over its rail to its
+	// keel meets a pier's deck, a quay, a pile (anything standing above the water; the sea bed under it does not count)
+	const UWorld* World = GetWorld();
+	const UVLFleet* Fleet = UVLFleet::Get(this);
+	if (!World || !Fleet)
+	{
+		return 0;
+	}
+	const FVLShipPlan& P = Plan();
+	const FTransform Xf(FRotator(0.f, GetActorRotation().Yaw, 0.f), FVector(GetActorLocation().X, GetActorLocation().Y, SeaZ));
+	TArray<FVector2D, TInlineAllocator<32>> Pts;
+	Pts.Add(FVector2D(P.StemX - 20.f, 0.f));
+	Pts.Add(FVector2D(P.SternX + 20.f, 0.f));
+	for (int32 i = 0; i <= 10; ++i)
+	{
+		const float X = FMath::Lerp(P.SternX + 60.f, P.StemX - 120.f, i / 10.f);
+		const float W = P.HalfBeam - 15.f;
+		Pts.Add(FVector2D(X, W));
+		Pts.Add(FVector2D(X, -W));
+	}
+	int32 Hits = 0;
+	FHitResult Hit;
+	for (const FVector2D& L : Pts)
+	{
+		const FVector W = Xf.TransformPosition(FVector(L, 0.f));
+		if (World->LineTraceSingleByChannel(Hit, FVector(W.X, W.Y, SeaZ + 400.f), FVector(W.X, W.Y, SeaZ - P.Draught), ECC_Visibility, Fleet->ChartProbe()) && Hit.ImpactPoint.Z > SeaZ - 30.f)
+		{
+			++Hits;
+		}
+	}
+	return Hits;
+}
+
+void AVLTroopShip::GlideRecord(float Dt)
+{
+	GlideCheck -= Dt;
+	if (GlideCheck <= 0.f)
+	{
+		GlideCheck = 0.1f;
+		GlidePierHits = FMath::Max(GlidePierHits, PierHits());
+	}
+}
+
+void AVLTroopShip::TickSlipOut(float Dt)
+{
+	// straight out of the slip as it lies (astern: its bow is to the quay), eased, to its mouth; then its course
+	GlideT += Dt;
+	GlideRecord(Dt);
+	const float T = FMath::Clamp(GlideT / FMath::Max(GlideDur, 0.1f), 0.f, 1.f);
+	const FVector2D Pos = FMath::Lerp(OutFrom, OutTo, GlideEase(T));
+	SetActorLocation(FVector(Pos.X, Pos.Y, SeaZ));
+	if (T >= 1.f)
+	{
+		bSlipOut = false;
+		Speed = 0.f;
+		PathFrom = OutTo;
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s is out of slip %d in %.2f s, at its mouth %.0f %.0f (hull over a pier at %d point(s) at most on the way): on its course"), *GetName(), OutSlip, GlideT, OutTo.X, OutTo.Y, GlidePierHits);
+		OutSlip = INDEX_NONE;
+	}
 }
 
 void AVLTroopShip::TickDock(float Dt)
 {
-	DockT += Dt;
-	const float T = FMath::Clamp(DockT / FMath::Max(DockDur, 0.1f), 0.f, 1.f);
-	// fast in, settling at the end. The turn is done by three quarters of the move; along the shore it goes with the
-	// move; toward the shore it comes in last
-	auto Out3 = [](float X) { const float I = 1.f - FMath::Clamp(X, 0.f, 1.f); return 1.f - I * I * I; };
-	const float Along = Out3(T), Turn = Out3(T / 0.75f), In = FMath::SmoothStep(0.2f, 1.f, T);
-	const FVector2D Delta = DockTo - DockFrom;
-	const FVector2D Tangent(-DockShore.Y, DockShore.X);
-	const float DAlong = FVector2D::DotProduct(Delta, Tangent), DIn = FVector2D::DotProduct(Delta, DockShore);
-	FVector2D Pos = DockFrom + Tangent * (DAlong * Along) + DockShore * (DIn * In);
-	Pos -= DockShore * (DockBulge * FMath::Sin(PI * FMath::Min(T / 0.8f, 1.f)) * (1.f - In * 0.5f));
-	const float Yaw = FMath::Lerp(DockFromYaw, DockToYaw, Turn);
-	SetActorLocationAndRotation(FVector(Pos.X, Pos.Y, SeaZ), FRotator(0.f, Yaw, 0.f));
-	if (T >= 1.f)
+	if (DockPhase == 1)
+	{
+		// (2026-12-02) the slip: straight in along it, bow first, from its mouth to where it lies, eased
+		GlideT += Dt;
+		GlideRecord(Dt);
+		const float G = FMath::Clamp(GlideT / FMath::Max(GlideDur, 0.1f), 0.f, 1.f);
+		const FVector2D Pos = FMath::Lerp(DockAim, DockTo, GlideEase(G));
+		SetActorLocationAndRotation(FVector(Pos.X, Pos.Y, SeaZ), FRotator(0.f, DockToYaw, 0.f));
+		if (G < 1.f)
+		{
+			return;
+		}
+		DockT += GlideT;
+	}
+	else
+	{
+		DockT += Dt;
+	}
+	if (DockPhase == 0)
+	{
+		const float T = FMath::Clamp(DockT / FMath::Max(DockDur, 0.1f), 0.f, 1.f);
+		// fast in, settling at the end. The turn is done by three quarters of the move; along the shore it goes with the
+		// move; toward the shore it comes in last (a slip: to its mouth, lined up with its fingers)
+		auto Out3 = [](float X) { const float I = 1.f - FMath::Clamp(X, 0.f, 1.f); return 1.f - I * I * I; };
+		const float Along = Out3(T), Turn = Out3(T / 0.75f), In = FMath::SmoothStep(0.2f, 1.f, T);
+		const FVector2D Delta = DockAim - DockFrom;
+		const FVector2D Tangent(-DockShore.Y, DockShore.X);
+		const float DAlong = FVector2D::DotProduct(Delta, Tangent), DIn = FVector2D::DotProduct(Delta, DockShore);
+		FVector2D Pos = DockFrom + Tangent * (DAlong * Along) + DockShore * (DIn * In);
+		Pos -= DockShore * (DockBulge * FMath::Sin(PI * FMath::Min(T / 0.8f, 1.f)) * (1.f - In * 0.5f));
+		const float Yaw = FMath::Lerp(DockFromYaw, DockAimYaw, Turn);
+		SetActorLocationAndRotation(FVector(Pos.X, Pos.Y, SeaZ), FRotator(0.f, Yaw, 0.f));
+		if (T < 1.f)
+		{
+			return;
+		}
+		if (DockSlip != INDEX_NONE)
+		{
+			// lined up at the slip's mouth: now straight in
+			SetActorLocationAndRotation(FVector(DockAim.X, DockAim.Y, SeaZ), FRotator(0.f, DockAimYaw, 0.f));
+			DockPhase = 1;
+			GlideT = 0.f;
+			GlideDur = FMath::Clamp(FVector2D::Distance(DockAim, DockTo) / FMath::Max(SlipGlideSpeed, 100.f), SlipSecondsMin, SlipSecondsMax);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s lined up at the mouth of slip %d in %.2f s: in it goes (%.1f m, %.2f s)"), *GetName(), DockSlip, DockT, FVector2D::Distance(DockAim, DockTo) / 100.f, GlideDur);
+			return;
+		}
+	}
 	{
 		bDocking = false;
 		LastDockSeconds = DockT;
@@ -2407,6 +2606,11 @@ void AVLTroopShip::TickDock(float Dt)
 		PlacePlank();
 		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s docked in %.2f s at %s, yaw %.0f: %s"), *GetName(), LastDockSeconds, *GetActorLocation().ToCompactString(), GetActorRotation().Yaw,
 			bLanded ? *FString::Printf(TEXT("landed, its %s side to the land, gangplank to %s"), LandSide > 0 ? TEXT("starboard") : TEXT("port"), *LandPoint.ToCompactString()) : TEXT("off the shore"));
+		if (DockSlip != INDEX_NONE)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s lies in slip %d: glided in in %.2f s, its hull over a pier at %d point(s) at most on the way, %d now"), *GetName(), DockSlip, GlideT, GlidePierHits, PierHits());
+		}
+		DockPhase = 0;
 		if (Plan().bTwoGates && bLanded)
 		{
 			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: %s"), *GetName(), bLand2 ? *FString::Printf(TEXT("two gangplanks out, the second to %s"), *LandPoint2.ToCompactString())
@@ -2533,6 +2737,10 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	else if (bDocking)
 	{
 		TickDock(Dt);
+	}
+	else if (bSlipOut)
+	{
+		TickSlipOut(Dt);        // (2026-12-02) out of a harbour's slip, astern, before its course
 	}
 	else if (Path.Num() > 0)
 	{
@@ -3089,7 +3297,31 @@ void UVLFleet::SpawnShips()
 	}
 	for (const TPair<AActor*, int32>& M : Marks)
 	{
-		SpawnShip(M.Key->GetActorLocation(), M.Key->GetActorRotation().Yaw, M.Value);
+		// (2026-12-02) a harbour with slips by the mark: the side's ship lies in the free one nearest the mark
+		FVector At = M.Key->GetActorLocation();
+		float Yaw = M.Key->GetActorRotation().Yaw;
+		int32 Best = INDEX_NONE;
+		float BestD = 6000.f;
+		for (int32 i = 0; i < GetSlips().Num(); ++i)
+		{
+			FVLBerth B;
+			SlipBerth(i, AVLTroopShip::TroopShipPlan(), B);
+			const float D = FVector2D::Distance(B.At, FVector2D(At));
+			if (D < BestD && SlipFree(i, nullptr))
+			{
+				BestD = D;
+				Best = i;
+			}
+		}
+		if (Best != INDEX_NONE)
+		{
+			FVLBerth B;
+			SlipBerth(Best, AVLTroopShip::TroopShipPlan(), B);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: team %d's ship lies in slip %d by its mark (%.0f m off)"), M.Value, Best, BestD / 100.f);
+			At = FVector(B.At.X, B.At.Y, At.Z);
+			Yaw = B.Yaw;
+		}
+		SpawnShip(At, Yaw, M.Value);
 		if (M.Key->IsA<AStaticMeshActor>())
 		{
 			M.Key->SetActorHiddenInGame(true);          // (the level's own SM_TroopShip, there to be seen in the editor)
@@ -3155,9 +3387,45 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 	{
 		return false;
 	}
+	const float ForYaw = For ? For->GetActorRotation().Yaw : 0.f;
+	// (2026-12-02) a harbour's free slip within Radius (of where it lies in it, or of its mouth) before any other berth:
+	// the one nearest Prefer. For a ship: only one whose mouth it can come to straight over open water (not from behind
+	// the quay or across the fingers), unless it is near it already
+	{
+		const TArray<FVLSlip>& AllSlips = GetSlips();
+		FVector2D ForOpen = FVector2D::ZeroVector;
+		const bool bForOpen = For && NearestOpen(FVector2D(For->GetActorLocation()), FVector2D(For->GetActorLocation()), 2000.f, ForOpen);
+		float Best = TNumericLimits<float>::Max();
+		FVLBerth BestB;
+		for (int32 i = 0; i < AllSlips.Num(); ++i)
+		{
+			FVLBerth B;
+			SlipBerth(i, Plan, B);
+			const float D = FMath::Min(FVector2D::Distance(Around, B.At), FVector2D::Distance(Around, B.Mouth));
+			if (D > Radius || !SlipFree(i, For) || !IsWater(B.Mouth))
+			{
+				continue;
+			}
+			if (For && SlipAt(FVector2D(For->GetActorLocation()), ForYaw, Plan) != i && FVector2D::Distance(FVector2D(For->GetActorLocation()), B.Mouth) > 600.f
+				&& (!bForOpen || !LineOpen(ForOpen, B.Mouth)))
+			{
+				continue;
+			}
+			const float Score = FMath::Min(FVector2D::Distance(B.At, Prefer), FVector2D::Distance(B.Mouth, Prefer)) + (For ? FMath::Abs(FMath::FindDeltaAngleDegrees(ForYaw, B.Yaw)) * 2.f : 0.f);
+			if (Score < Best)
+			{
+				Best = Score;
+				BestB = B;
+			}
+		}
+		if (BestB.Slip != INDEX_NONE)
+		{
+			Out = BestB;
+			return true;
+		}
+	}
 	const FIntPoint C0(FMath::Clamp(FMath::FloorToInt((Around.X - Origin.X) / CellSize), 0, DimX - 1), FMath::Clamp(FMath::FloorToInt((Around.Y - Origin.Y) / CellSize), 0, DimY - 1));
 	const int32 R = FMath::Min(FMath::CeilToInt(Radius / CellSize), FMath::Max(DimX, DimY));
-	const float ForYaw = For ? For->GetActorRotation().Yaw : 0.f;
 	TArray<TPair<float, FVLBerth>> Found;           // (2026-12-02) every berth, then the best whose gangplank reaches from where it lies
 	// (2026-12-01: the keel sampled every 2 m or so, not five times: a pier's narrow stem, 2.5 m, fell between the
 	// samples once a berth by the finger piers was allowed, and a hull lay across it)
@@ -3200,7 +3468,7 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 							break;
 						}
 						const FVector2D P = Mid + Fwd * S + Side * W;
-						bFits = bFits && IsWater(P);
+						bFits = bFits && IsWater(P) && !InSlipZone(P);       // (2026-12-02: never across a slip or before its mouth)
 						for (const TWeakObjectPtr<AVLTroopShip>& Other : Ships)
 						{
 							bFits = bFits && (!Other.IsValid() || Other.Get() == For || !Other->IsAfloat() || !Other->HullNear(P, 250.f));
@@ -3278,6 +3546,17 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 		const FVector2D Lie = Snug(B, &Plan, For);
 		const FTransform Xf(FRotator(0.f, B.Yaw, 0.f), FVector(Lie.X, Lie.Y, ChartSeaZ));
 		bool bReach = false;
+		for (const float X : { Plan.SternX, 0.f, Plan.StemX })
+		{
+			for (const float Y : { -Plan.HalfBeam, Plan.HalfBeam })
+			{
+				bReach = bReach || InSlipZone(FVector2D(Xf.TransformPosition(FVector(X, Y, 0.f))));
+			}
+		}
+		if (bReach)
+		{
+			continue;       // (slid alongside, into a slip's water: no)
+		}
 		for (const int32 Side : { 1, -1 })
 		{
 			for (const float GateX : { Plan.GateX, Plan.bTwoGates ? Plan.Gate2X : Plan.GateX })
@@ -3302,6 +3581,10 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 
 FVector2D UVLFleet::Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan, const AVLTroopShip* For) const
 {
+	if (Berth.Slip != INDEX_NONE)
+	{
+		return Berth.At;        // (2026-12-02: a slip's berth is where the ship lies in it)
+	}
 	const FVLShipPlan& Plan = ForPlan ? *ForPlan : AVLTroopShip::TroopShipPlan();
 	// sideways toward the land, 10 cm at a time, while the water beside the hull is clear all along it
 	const UWorld* World = GetWorld();
@@ -3342,6 +3625,13 @@ FVector2D UVLFleet::Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan, cons
 
 void UVLFleet::ListBerths(const FVLShipPlan& Plan, float Spacing, TArray<FVLBerth>& Out) const
 {
+	// (2026-12-02) every slip first (they lie closer together than Spacing), free or not
+	for (int32 i = 0; i < GetSlips().Num(); ++i)
+	{
+		FVLBerth B;
+		SlipBerth(i, Plan, B);
+		Out.Add(B);
+	}
 	const int32 Step = FMath::Max(1, FMath::RoundToInt(Spacing / CellSize));
 	for (int32 y = 0; y < DimY; y += Step)
 	{
@@ -3360,6 +3650,185 @@ void UVLFleet::ListBerths(const FVLShipPlan& Plan, float Spacing, TArray<FVLBert
 			}
 		}
 	}
+}
+
+// ------------------------------------------------------------------------------------------------ the slips
+
+const TArray<FVLSlip>& UVLFleet::GetSlips() const
+{
+	if (bSlipsRead)
+	{
+		return Slips;
+	}
+	bSlipsRead = true;
+	Slips.Reset();
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return Slips;
+	}
+	// the level's marks (Tools/ue/dress_harbours.py): a TargetPoint tagged HarbourSlip at the middle of the slip's head,
+	// turned out to sea, with its width, its fingers' length and the side of its gangplank's finger in its tags
+	TArray<TPair<int32, FVLSlip>> Found;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("HarbourSlip")))
+		{
+			continue;
+		}
+		FVLSlip S;
+		S.Head = FVector2D(It->GetActorLocation());
+		S.Axis = Dir2D(It->GetActorRotation().Yaw);
+		S.Z = It->GetActorLocation().Z;
+		int32 Order = Found.Num();
+		for (const FName& Tag : It->Tags)
+		{
+			const FString T = Tag.ToString();
+			if (T.StartsWith(TEXT("SlipW:")))
+			{
+				S.HalfW = FMath::Max(FCString::Atof(*T.Mid(6)) * 0.5f, 100.f);
+			}
+			else if (T.StartsWith(TEXT("SlipLen:")))
+			{
+				S.Len = FMath::Max(FCString::Atof(*T.Mid(8)), 500.f);
+			}
+			else if (T.StartsWith(TEXT("SlipSide:")))
+			{
+				S.Side = FCString::Atoi(*T.Mid(9)) < 0 ? -1 : 1;
+			}
+			else if (T.StartsWith(TEXT("Slip:")))
+			{
+				Order = FCString::Atoi(*T.Mid(5));
+			}
+		}
+		Found.Emplace(Order, S);
+	}
+	// (each harbour's slips in their order; the harbours as the level lists them)
+	Found.StableSort([](const TPair<int32, FVLSlip>& A, const TPair<int32, FVLSlip>& B) { return A.Key < B.Key; });
+	for (const TPair<int32, FVLSlip>& F : Found)
+	{
+		Slips.Add(F.Value);
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: slip %d at %.0f %.0f, out to sea %.0f degrees, %.1f m wide, fingers %.1f m, its gangplank's finger to its %s"), Slips.Num() - 1, F.Value.Head.X, F.Value.Head.Y,
+			FMath::RadiansToDegrees(FMath::Atan2(F.Value.Axis.Y, F.Value.Axis.X)), F.Value.HalfW / 50.f, F.Value.Len / 100.f, F.Value.Side > 0 ? TEXT("right") : TEXT("left"));
+	}
+	return Slips;
+}
+
+float UVLFleet::SlipMouthStem(const FVLSlip& S)
+{
+	// clear of the sterns of the longest hulls lying in the slips beside it (a galleon's, a Hulk's: 24.5 m) and of the
+	// fingers' ends, by a metre
+	float Longest = 0.f;
+	for (uint8 Kind = 0; Kind < 4; ++Kind)
+	{
+		const FVLShipPlan& P = VLFleetKinds::PlanOf(Kind);
+		Longest = FMath::Max(Longest, P.StemX - P.SternX);
+	}
+	return FMath::Max(S.Len, SlipStemGap + Longest) + 100.f;
+}
+
+void UVLFleet::SlipBerth(int32 Slip, const FVLShipPlan& Plan, FVLBerth& Out) const
+{
+	const TArray<FVLSlip>& All = GetSlips();
+	if (!All.IsValidIndex(Slip))
+	{
+		return;
+	}
+	const FVLSlip& S = All[Slip];
+	// its stem SlipStemGap off the quay, its side SlipSideGap off its gangplank's finger (a narrow hull nearer it than the
+	// middle of the slip), its bow to the quay
+	const float Across = S.Side * FMath::Max(S.HalfW - Plan.HalfBeam - SlipSideGap, 0.f);
+	Out = FVLBerth();
+	Out.Slip = Slip;
+	Out.At = S.Head + S.Axis * (SlipStemGap + Plan.StemX) + S.Right() * Across;
+	Out.Mouth = S.Head + S.Axis * (SlipMouthStem(S) + Plan.StemX) + S.Right() * Across;
+	Out.Yaw = FMath::RadiansToDegrees(FMath::Atan2(-S.Axis.Y, -S.Axis.X));
+	Out.Shore = -S.Axis;
+	// the gangplank's ground: its finger, beside the entry port
+	const float GateAlong = SlipStemGap + Plan.StemX - Plan.GateX;
+	const FVector2D Land = S.Head + S.Axis * GateAlong + S.Right() * (S.Side * (S.HalfW + SlipFinger * 0.6f));
+	Out.Land = FVector(Land.X, Land.Y, S.Z);
+	if (const UVLGrid* Grid = UVLGrid::Get(this))
+	{
+		const int32 Node = Grid->IsBuilt() ? Grid->NearestNode(Out.Land, 6) : INDEX_NONE;
+		Out.Land = Node != INDEX_NONE ? Grid->NodePos(Node) : Out.Land;
+	}
+}
+
+int32 UVLFleet::SlipAt(const FVector2D& P, float Yaw, const FVLShipPlan& Plan) const
+{
+	const TArray<FVLSlip>& All = GetSlips();
+	const FVector2D Fwd = Dir2D(Yaw);
+	for (int32 i = 0; i < All.Num(); ++i)
+	{
+		const FVLSlip& S = All[i];
+		const float Along = S.AlongOf(P);
+		const float Lined = FMath::Abs(FVector2D::DotProduct(Fwd, S.Axis));      // (cos of its angle to the slip, either way)
+		if (Along > 0.f && Along < SlipMouthStem(S) + FMath::Max(Plan.StemX, -Plan.SternX) - 50.f && FMath::Abs(S.AcrossOf(P)) < S.HalfW + 100.f && Lined > 0.82f)
+		{
+			return i;
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool UVLFleet::SlipFree(int32 Slip, const AVLTroopShip* For) const
+{
+	const TArray<FVLSlip>& All = GetSlips();
+	if (!All.IsValidIndex(Slip))
+	{
+		return false;
+	}
+	const FVLSlip& S = All[Slip];
+	for (const TWeakObjectPtr<AVLTroopShip>& W : Ships)
+	{
+		const AVLTroopShip* O = W.Get();
+		if (!O || O == For || !O->IsAfloat())
+		{
+			continue;
+		}
+		if ((O->bDocking && O->DockSlip == Slip) || (O->bSlipOut && O->OutSlip == Slip) || SlipAt(FVector2D(O->GetActorLocation()), O->GetActorRotation().Yaw, O->Plan()) == Slip)
+		{
+			return false;
+		}
+		// (any other hull in its water: one lying across its mouth, or sliding into a berth there)
+		for (float Along = 200.f; Along < S.Len + 400.f; Along += 400.f)
+		{
+			for (const float Across : { -0.6f, 0.f, 0.6f })
+			{
+				if (O->HullNear(S.Head + S.Axis * Along + S.Right() * (Across * S.HalfW), 0.f))
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+bool UVLFleet::HasSlipsNear(const FVector2D& P, float Radius) const
+{
+	for (const FVLSlip& S : GetSlips())
+	{
+		if (FVector2D::DistSquared(S.Head, P) < FMath::Square(Radius))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UVLFleet::InSlipZone(const FVector2D& P) const
+{
+	for (const FVLSlip& S : GetSlips())
+	{
+		const float Along = S.AlongOf(P);
+		if (Along > -100.f && Along < SlipMouthStem(S) + 600.f && FMath::Abs(S.AcrossOf(P)) < S.HalfW + 2.f * SlipFinger + 100.f)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // ------------------------------------------------------------------------------------------------ the chart
@@ -3521,6 +3990,32 @@ bool UVLFleet::EnsureChart(float SeaZ)
 				Docks.Add(FBox2D(FVector2D(B.Min), FVector2D(B.Max)));
 			}
 		}
+	}
+	// (2026-12-02) the harbours' slips: no route goes into one and no ship stops in one (a ship comes into a slip only by
+	// the glide from its mouth, and leaves it by the glide out to it)
+	int32 Shut = 0;
+	for (const FVLSlip& S : GetSlips())
+	{
+		for (int32 y = 0; y < DimY; ++y)
+		{
+			for (int32 x = 0; x < DimX; ++x)
+			{
+				const int32 i = y * DimX + x;
+				const FVector2D M = CellMid(FIntPoint(x, y));
+				const float Along = S.AlongOf(M);
+				if (Open[i] && Along > -200.f && Along < S.Len + 400.f && FMath::Abs(S.AcrossOf(M)) < S.HalfW + 2.f * SlipFinger)
+				{
+					Open[i] = 0;
+					Deep[i] = 0;
+					++Shut;
+				}
+			}
+		}
+	}
+	if (Shut > 0)
+	{
+		NumOpen -= Shut;
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %d slip(s): %d cell(s) of the chart kept for the glides in and out"), GetSlips().Num(), Shut);
 	}
 	// the waters: each connected piece of open cells
 	Sea.Init(0, DimX * DimY);
@@ -4083,7 +4578,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShip(TEXT("vl.Ship"),
-		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | storm [sel|near [m]] | capture [team] | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
+		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | storm [sel|near [m]] | capture [team] | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp | slips | berths | overlaps   (#n: which ship, default the player's first; X Y in cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
 		{
 			TArray<FString> Args(InArgs);
@@ -4151,6 +4646,38 @@ namespace
 					}
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("ship overlaps: %d"), N);
+				return;
+			}
+			if (Verb == TEXT("slips"))
+			{
+				// (2026-12-02) the harbours' slips: who lies in each (or is gliding in or out), where it lies across the slip, and
+				// how many points of its hull's outline are over a pier or a quay (0: clear); every two hulls overlapping
+				// [troop|galleon|transport|scout]: where a ship of that kind lies in each and lines up at its mouth
+				const FString What = Args.Num() > 1 ? Args[1].ToLower() : FString(TEXT("troop"));
+				const uint8 Kind = What == TEXT("transport") || What == TEXT("hulk") ? 2 : What.StartsWith(TEXT("scout")) ? 3 : What == TEXT("galleon") ? 1 : 0;
+				const TArray<FVLSlip>& All = Fleet->GetSlips();
+				for (int32 i = 0; i < All.Num(); ++i)
+				{
+					const FVLSlip& S = All[i];
+					FVLBerth B;
+					Fleet->SlipBerth(i, VLFleetKinds::PlanOf(Kind), B);
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship slip berth: %d kind %d lie %.0f %.0f yaw %.0f mouth %.0f %.0f axis %.3f %.3f land %.0f %.0f %.0f free %d"), i, int32(Kind), B.At.X, B.At.Y, B.Yaw, B.Mouth.X, B.Mouth.Y,
+						S.Axis.X, S.Axis.Y, B.Land.X, B.Land.Y, B.Land.Z, Fleet->SlipFree(i, nullptr) ? 1 : 0);
+					FString Who = TEXT("free");
+					for (const TWeakObjectPtr<AVLTroopShip>& W : Fleet->GetShips())
+					{
+						const AVLTroopShip* Ship = W.Get();
+						if (Ship && Ship->IsAfloat() && Ship->GetSlip() == i)
+						{
+							const FVector2D P(Ship->GetActorLocation());
+							Who = FString::Printf(TEXT("%s (%s, team %d, %s%s): middle %.0f cm out, %.0f across, stem %.0f cm off the quay, landed %d, pier hits %d now, %d at most in its last glide"), *Ship->GetName(), Ship->KindName(),
+								Ship->GetTeam(), *Ship->DescribeState(), Ship->IsGliding() ? TEXT(", gliding") : TEXT(""), S.AlongOf(P), S.AcrossOf(P), S.AlongOf(P) - Ship->Plan().StemX, Ship->IsLanded() ? 1 : 0,
+								Ship->PierHits(), Ship->GetGlidePierHits());
+						}
+					}
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship slip %d at %.0f %.0f (%.1f m wide, fingers %.1f m): %s"), i, S.Head.X, S.Head.Y, S.HalfW / 50.f, S.Len / 100.f, *Who);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship slips: %d"), All.Num());
 				return;
 			}
 			if (Verb == TEXT("berths"))

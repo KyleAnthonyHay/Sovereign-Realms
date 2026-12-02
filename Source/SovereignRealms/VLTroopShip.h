@@ -101,6 +101,33 @@ struct FVLBerth
 	float Yaw = 0.f;
 	FVector2D Shore = FVector2D::ZeroVector;    // toward the land
 	FVector Land = FVector::ZeroVector;         // the ground its gangplank goes to
+	/** (2026-12-02) A harbour's slip (UVLFleet::GetSlips) or INDEX_NONE: At is then where it lies in the slip (no Snug),
+	 *  Yaw its bow toward the quay, Mouth where it lines up before gliding in. */
+	int32 Slip = INDEX_NONE;
+	FVector2D Mouth = FVector2D::ZeroVector;
+};
+
+/**
+ * (2026-12-02, the owner: "the boats should dock parallel with the extended wood planks because how else would three
+ * boats fit at one time? ... The dock animation would essentially just have them animate into that slot, and then when
+ * they're leaving, they'll animate out.") A SLIP of a harbour: the water between two of its finger piers (or between the
+ * T pier and a finger, or outside the last finger), where a ship lies along the fingers, its bow toward the quay. Laid
+ * by Tools/ue/dress_harbours.py as a TargetPoint tagged HarbourSlip (SlipW:<cm>, SlipLen:<cm>, SlipSide:<+-1>) at the
+ * middle of the slip's head on the quay's edge, turned out to sea.
+ */
+struct FVLSlip
+{
+	FVector2D Head = FVector2D::ZeroVector;     // the middle of its head, on the quay's edge
+	FVector2D Axis = FVector2D(1.f, 0.f);       // out to sea along it
+	float HalfW = 450.f;                        // half its clear water (pile face to pile face)
+	float Len = 2200.f;                         // its fingers' length
+	int32 Side = 1;                             // the finger the gangplank goes to: +1 to Axis's right (-Axis.Y, Axis.X), -1 its left
+	float Z = 0.f;                              // the quay's height at its head
+	/** Its right, across it. */
+	FVector2D Right() const { return FVector2D(-Axis.Y, Axis.X); }
+	/** Along it (cm out from the head) and across it (cm, + right) of a point. */
+	float AlongOf(const FVector2D& P) const { return FVector2D::DotProduct(P - Head, Axis); }
+	float AcrossOf(const FVector2D& P) const { return FVector2D::DotProduct(P - Head, Right()); }
 };
 
 /**
@@ -162,7 +189,9 @@ struct FVLDeckWalk
  *   DOCK     within DockRange of a place it can lie alongside (a quay or a shore with ground a gangplank reaches) a
  *            dock button shows over that place and in its panel: a click and it swings its side to the land and
  *            slides into the berth in one quick eased move, and the gangplank drops. A right click on a shore or a
- *            quay sails there and docks the same way.
+ *            quay sails there and docks the same way. At a harbour (2026-12-02) it docks in a free SLIP between the
+ *            finger piers (FVLSlip): it lines up at the slip's mouth and glides straight in, bow first; sent off again,
+ *            it glides straight out astern to the mouth before it turns and sails.
  *   UNLOAD   docked (LANDED: the gangplank is out), the panel's Unload button arms the Unload pick (the system
  *            pointer gives way to the Unload pointer, AVLHUD::DrawUnloadCursor): a left click on ground they can walk
  *            to sends everyone down the gangplank, one after another, each on to its own place of a formation there
@@ -477,6 +506,26 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float DockSecondsMax = 1.5f;
 
+	/** (2026-12-02) The glide straight into a harbour's slip (bow first) and straight out of it (astern): cm a second on
+	 *  the whole (eased at both ends), and the least and most seconds it takes. */
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float SlipGlideSpeed = 700.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float SlipSecondsMin = 2.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float SlipSecondsMax = 4.0f;
+
+	/** The slip it lies in or is gliding into or out of (UVLFleet::GetSlips), or INDEX_NONE. */
+	int32 GetSlip() const;
+	/** Gliding into or out of a slip. */
+	bool IsGliding() const { return (bDocking && DockPhase == 1) || bSlipOut; }
+	/** (the record) the most points of its hull's outline over a pier or a quay during its last glide, into or out of a slip. */
+	int32 GetGlidePierHits() const { return GlidePierHits; }
+	/** The points of its hull's outline lying over a pier or a quay where it is now (the glides' record). */
+	int32 PierHits() const;
+
 private:
 	// its hull's health (VLTroopShipHealth.cpp)
 	UPROPERTY(ReplicatedUsing = OnRep_Health)
@@ -623,6 +672,21 @@ private:
 	float DockT = 0.f, DockDur = 1.f, DockBulge = 0.f;
 	FVector2D DockFrom = FVector2D::ZeroVector, DockTo = FVector2D::ZeroVector, DockShore = FVector2D::ZeroVector;
 	float DockFromYaw = 0.f, DockToYaw = 0.f;
+	// (2026-12-02) into a harbour's slip: phase 0 the eased move above to its mouth (DockAim, lined up with the fingers),
+	// phase 1 the glide straight in, bow first, from DockAim to DockTo (GlideT of GlideDur seconds)
+	int32 DockSlip = INDEX_NONE;
+	int32 DockPhase = 0;
+	FVector2D DockAim = FVector2D::ZeroVector;
+	float DockAimYaw = 0.f;
+	float GlideT = 0.f, GlideDur = 1.f;
+	// ... and out of it: straight astern (or ahead, a ship lying bow out) from OutFrom to OutTo, its mouth, before its course
+	bool bSlipOut = false;
+	int32 OutSlip = INDEX_NONE;
+	FVector2D OutFrom = FVector2D::ZeroVector, OutTo = FVector2D::ZeroVector;
+	int32 GlidePierHits = 0;
+	float GlideCheck = 0.f;
+	void TickSlipOut(float Dt);
+	void GlideRecord(float Dt);
 	float LastDockSeconds = 0.f;
 	float SettleClock = 100.f;          // seconds since it came to rest in a berth (the bob as it settles)
 	float PlankClock = 100.f;           // seconds since the gangplank began to drop
@@ -881,6 +945,30 @@ public:
 	void ListBerths(const FVLShipPlan& Plan, float Spacing, TArray<FVLBerth>& Out) const;
 	float GetSeaZ() const { return ChartSeaZ; }
 
+	// ---- (2026-12-02) the harbours' slips (FVLSlip; the level's HarbourSlip marks, Tools/ue/dress_harbours.py). A ship of
+	// any kind lies in a slip along its fingers, its stem SlipStemGap off the quay, beside the finger its gangplank goes
+	// to; it lines up at the slip's mouth (its stem SlipMouthStem out, clear of the sterns of those lying in the slips)
+	// and glides in bow first, and out astern. FindBerth gives a free slip in its radius before any other berth, and
+	// no other berth lies across a slip or before its mouth; the chart keeps the routes out of them.
+	const TArray<FVLSlip>& GetSlips() const;
+	/** The berth of a slip for a ship of that plan: where it lies (At), its yaw (bow to the quay), its mouth, its land. */
+	void SlipBerth(int32 Slip, const FVLShipPlan& Plan, FVLBerth& Out) const;
+	/** Is the slip free for For (no other ship afloat lying in it, gliding into or out of it, or with its hull in it)? */
+	bool SlipFree(int32 Slip, const AVLTroopShip* For) const;
+	/** The slip a ship lying at P heading Yaw is in (its middle in the slip, short of its mouth, lying along it), or INDEX_NONE. */
+	int32 SlipAt(const FVector2D& P, float Yaw, const FVLShipPlan& Plan) const;
+	/** Is any slip's head within Radius of P (a harbour with slips: its ships are bought into them only)? */
+	bool HasSlipsNear(const FVector2D& P, float Radius) const;
+	/** Is P in a slip or before its mouth, where no other berth may lie (the fingers and the slips' water and lanes)? */
+	bool InSlipZone(const FVector2D& P) const;
+	static constexpr float SlipStemGap = 150.f;     // cm from the quay's edge to the stem of a ship lying in a slip
+	static constexpr float SlipSideGap = 45.f;      // ... and from its side to the piles of its finger
+	static constexpr float SlipFinger = 162.5f;     // half a finger's width over its piles (SM_Port_PierLong)
+	/** cm out from the slip's head to the stem of a ship lined up at its mouth (clear of the longest hull lying in a slip). */
+	static float SlipMouthStem(const FVLSlip& S);
+	/** The chart's own trace parameters (ships and units left out): AVLTroopShip::PierHits. */
+	const FCollisionQueryParams& ChartProbe() const { return Probe; }
+
 private:
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
 	void SpawnShips();
@@ -902,6 +990,8 @@ private:
 	TArray<uint8> Deep;         // (batch 4) per cell: 1 open with room all round (IsDeep)
 	TArray<FBox2D> Docks;       // (batch 4) the level's docks (Name:Dock), their bounds on the ground plane
 	TArray<float> Room;         // (2026-11-30) per cell: cells to the nearest cell that is not water (RoomAt)
+	mutable TArray<FVLSlip> Slips;  // (2026-12-02) the harbours' slips (GetSlips: read from the level on first use)
+	mutable bool bSlipsRead = false;
 	bool LineKeep(const FVector2D& A, const FVector2D& B, float MinRoom, const TArray<uint8>& Taken) const;
 	void MarkShips(const AVLTroopShip* For, TArray<uint8>& Out) const;
 	FCollisionQueryParams Probe;    // the chart's own trace: what a hull is kept clear of
