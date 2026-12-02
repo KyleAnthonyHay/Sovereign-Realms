@@ -8,6 +8,7 @@
 #include "VLBattle.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
+#include "VLDock.h"
 #include "VLEnemyAI.h"
 #include "VLFog.h"
 #include "VLGrid.h"
@@ -579,6 +580,12 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		}
 	}
 
+	// ---- the harbours' ships on order (VLDock.h)
+	if (const UVLHarbours* Harbours = UVLHarbours::Get(World))
+	{
+		Harbours->SaveOrders(Out.ShipOrders);
+	}
+
 	// ---- the rocks Builders cleared
 	if (const UVLRocks* Rocks = UVLRocks::Get(World))
 	{
@@ -870,6 +877,11 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 				Old->Destroy();
 			}
 		}
+	}
+	// (and the harbours' ships on order, as far built as they were: VLDock.h)
+	if (UVLHarbours* Harbours = UVLHarbours::Get(World))
+	{
+		Harbours->RestoreOrders(In.ShipOrders);
 	}
 
 	// ---- what a reference of the save stands for now

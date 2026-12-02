@@ -475,8 +475,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 	{
 		if (UVLHarbours* Harbours = UVLHarbours::Get(World))
 		{
-			Ship = Harbours->AIRebuy(Team);
-			F.Ship = Ship;
+			Harbours->AIRebuy(Team);         // (ordered: built, then launched; FerryShip finds it then)
 		}
 	}
 	if (!Ship)

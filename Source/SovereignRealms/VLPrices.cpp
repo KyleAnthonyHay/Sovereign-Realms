@@ -65,6 +65,7 @@ uint32 VLRules::EconomyFingerprint()
 		{
 			Cost(O.Cost);
 			V.Add(O.Cap);
+			Tenths(O.BuildSeconds);
 		}
 		V.Add(StartGold); V.Add(StartFood); V.Add(CornerRepairMinGold); V.Add(UVLHarbours::RepairMinGold);
 		V.Add(FMath::RoundToInt(CornerRepairGoldPerHp * 1000.f)); V.Add(FMath::RoundToInt(UVLHarbours::RepairGoldPerHp * 1000.f));
@@ -289,7 +290,7 @@ namespace
 					{
 						const EVLHarbourNo No = H->CanBuy(Hb, Me, o);
 						Why = UVLHarbours::Why(No);
-						return No == EVLHarbourNo::None && H->Buy(Hb, Me, o, true) != nullptr;
+						return No == EVLHarbourNo::None && H->Buy(Hb, Me, o, true) != INDEX_NONE;
 					});
 				}
 			}

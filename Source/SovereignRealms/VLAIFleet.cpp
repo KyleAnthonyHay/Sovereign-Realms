@@ -16,7 +16,10 @@
 //
 // Only on a map where it has a harbour (UVLHarbours::HarbourOf): a map without one is as before. Every few seconds:
 //
-//   BUYING     from its own stores, at its harbour (UVLHarbours::Buy; at most MaxShips afloat, every kind together):
+//   BUYING     from its own stores, at its harbour (UVLHarbours::Buy; at most MaxShips afloat and on order, every kind
+//              together). A ship ordered is built first (2026-12-02: FVLShipOffer::BuildSeconds, one at a time a harbour)
+//              and counts as one of its kind meanwhile: nothing is ordered twice, and while one is on order it orders
+//              nothing else but a transport its ferry lacks:
 //              1. a transport for its ferry (VLAIFerry.cpp), on a map of several lands: with none left (sunk, taken),
 //                 a new one 20 s later, a Hulk when it can pay for one and has a big army (Prof.bHulk), else the troop
 //                 ship. Before anything else, and without the reserve: its attacks go by it
@@ -537,6 +540,14 @@ void FVLCommander::FleetBuy(UVLBattle* B, int32 Harbour, const TArray<AVLTroopSh
 	{
 		++N[FMath::Clamp(int32(S->ShipKind()), 0, 3)];
 	}
+	// (2026-12-02) the ships it has on order, being built or waiting at its harbour, count as its own: none ordered twice
+	int32 OnOrder = 0;
+	for (uint8 Kind = 0; Kind < 4; ++Kind)
+	{
+		const int32 Q = Harbours->CountQueued(Team, INDEX_NONE, Kind);
+		N[Kind] += Q;
+		OnOrder += Q;
+	}
 	const int32 Gold = B->GetStock(Team, EVLRes::Gold);
 	const int32 Food = B->GetStock(Team, EVLRes::Food);
 	// what it wants in hand to buy a kind: its price and the reserve, but never more than its stores hold (a castle of
@@ -567,7 +578,7 @@ void FVLCommander::FleetBuy(UVLBattle* B, int32 Harbour, const TArray<AVLTroopSh
 			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] fleet: no longer saves for a galleon"), Team, *FleetClk(Clock));
 		}
 	};
-	if (Own.Num() >= UVLHarbours::MaxShips)
+	if (Own.Num() + OnOrder >= UVLHarbours::MaxShips)
 	{
 		return;
 	}
@@ -585,16 +596,16 @@ void FVLCommander::FleetBuy(UVLBattle* B, int32 Harbour, const TArray<AVLTroopSh
 			Navy.NextBuy = Clock + 6.f;
 			return false;
 		}
-		AVLTroopShip* Ship = Harbours->Buy(Harbour, Team, Offer, true);
-		if (!Ship)
+		const int32 Order = Harbours->Buy(Harbour, Team, Offer, true);
+		if (Order == INDEX_NONE)
 		{
 			Navy.NextBuy = Clock + 6.f;
 			return false;
 		}
 		++Navy.Bought[FMath::Clamp(int32(Kind), 0, 3)];
 		Navy.NextBuy = Clock + 12.f;
-		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] fleet: buys a %s (%s): %s at its harbour; %d ship(s) now, %d gold left"), Team, *FleetClk(Clock), *UVLHarbours::Offers()[Offer].Name, *Why,
-			*Ship->GetName(), Own.Num() + 1, B->GetStock(Team, EVLRes::Gold));
+		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] fleet: orders a %s (%s) at its harbour (order %d, built in %.0f s); %d ship(s) afloat, %d on order, %d gold left"), Team, *FleetClk(Clock),
+			*UVLHarbours::Offers()[Offer].Name, *Why, Order, UVLHarbours::BuildTime(Offer), Own.Num(), OnOrder + 1, B->GetStock(Team, EVLRes::Gold));
 		return true;
 	};
 	// its army at home (the Hulk's case: a big landing wave to carry)
@@ -635,9 +646,9 @@ void FVLCommander::FleetBuy(UVLBattle* B, int32 Harbour, const TArray<AVLTroopSh
 		}
 		Navy.NoTransportSince = -1.f;
 	}
-	if (bBusy)
+	if (bBusy || OnOrder > 0)
 	{
-		return;
+		return;         // (also while a ship of its is being built: one order at a time besides its ferry's transport)
 	}
 	// 2. a scout boat, early and cheap
 	const float ScoutAgain = Difficulty <= 0 ? 240.f : 120.f;

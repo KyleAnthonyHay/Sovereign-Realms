@@ -86,7 +86,7 @@ public:
 	void ServerDeckWish(class AVLTroopShip* Ship, AVLKing* Unit, FVector2D Wish, bool bRun, bool bJump);
 
 	/** Something asked at that player's harbour (Ask 0: a new ship of the kind UVLHarbours::Offers()[Offer], 1: Ship
-	 *  repaired), the harbour by its hut or pier (a level actor: the same in both games). Done in VLDock.cpp (UVLHarbours::NetAsk). */
+	 *  repaired, 2: the ship on order whose Id's low byte is Offer cancelled), the harbour by its hut or pier (a level actor: the same in both games). Done in VLDock.cpp (UVLHarbours::NetAsk). */
 	UFUNCTION(Server, Reliable)
 	void ServerHarbour(uint8 Ask, uint8 Offer, AActor* Harbour, class AVLTroopShip* Ship);
 

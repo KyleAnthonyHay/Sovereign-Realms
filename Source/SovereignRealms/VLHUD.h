@@ -273,6 +273,8 @@ private:
 	bool DrawShipPanel(float X, float Bottom, float Room);
 	/** The hull's health bar over each troop ship (VLTroopShipHUD.cpp), in both views: from DrawHealthBars. */
 	void DrawShipHealthBars();
+	/** A bar over each harbour hut building a ship (the construction bars' look: DrawBuildFeedback): VLTroopShipHUD.cpp. */
+	void DrawHarbourBuildBars();
 	/** (VLTroopShipHUD.cpp) While a ship's Unload pick is armed: the Unload pointer at the mouse (DrawUnloadCursor), and
 	 *  the pick let go once the ship is no longer selected, landed or afloat. Over the rest of the match's interface. */
 	void DrawShipUnloadPick();

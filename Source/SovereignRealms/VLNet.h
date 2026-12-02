@@ -39,10 +39,11 @@ struct FVLBuildingState;
 namespace VLNet
 {
 	/** Bumped whenever what the two games send each other changes: a game of another number is refused at the door. */
-	constexpr int32 Protocol = 5;       // 2: the joining player plays any unit; troop ships; the music shared
+	constexpr int32 Protocol = 6;       // 2: the joining player plays any unit; troop ships; the music shared
 	                                    // 3: the joining player's platoons told to the host (recruits join them); its orders shown
 	                                    // 4: a dropped player rejoins the match under way (ClientRejoined, ServerLeaving)
 	                                    // 5: the seat is the original player's alone (?VLId=); leaving keeps it; the host pauses
+	                                    // 6: the harbours' ships on order (AVLGameState::ShipBuilds; ServerHarbour's cancel)
 	constexpr int32 DefaultPort = 7777;
 	/** "<project version>-mp<Protocol>-e<VLRules::EconomyFingerprint>": what a joining game shows the host (?VLVer=), and
 	 *  the host compares (a game with other prices is refused too). */
@@ -487,6 +488,36 @@ struct FVLNetKingdom
 	}
 };
 
+/** A ship on order at a harbour, as the joining game is told of it (UVLHarbours' FVLShipOrder; VLDock.h). */
+USTRUCT()
+struct FVLNetShipBuild
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Id = 0;
+
+	UPROPERTY()
+	uint8 Harbour = 0;              // UVLHarbours::GetHarbours() (the same order in both games)
+
+	UPROPERTY()
+	uint8 Team = 0;
+
+	UPROPERTY()
+	uint8 Offer = 0;                // UVLHarbours::Offers()
+
+	UPROPERTY()
+	uint8 Frac = 0;                 // built, 0..250
+
+	UPROPERTY()
+	int32 Left = 0;                 // whole seconds left (those before it in the queue too)
+
+	bool operator==(const FVLNetShipBuild& O) const
+	{
+		return Id == O.Id && Harbour == O.Harbour && Team == O.Team && Offer == O.Offer && Frac == O.Frac && Left == O.Left;
+	}
+};
+
 /** The match's state. */
 USTRUCT()
 struct FVLNetMatch
@@ -554,6 +585,10 @@ public:
 	/** The host's Settings > Fog of war (UVLFog::GetFogSetting), which rules the joining game's fog too. */
 	UPROPERTY(Replicated)
 	bool bFogOfWar = true;
+
+	/** The harbours' ships on order, both sides' (the host's UVLHarbours fills it; the joining game's reads it). */
+	UPROPERTY(Replicated)
+	TArray<FVLNetShipBuild> ShipBuilds;
 
 	UFUNCTION()
 	void OnRep_Kingdoms();

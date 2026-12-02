@@ -332,6 +332,7 @@ void AVLGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AVLGameState, MusicSong);
 	DOREPLIFETIME(AVLGameState, MusicStartedAt);
 	DOREPLIFETIME(AVLGameState, bFogOfWar);
+	DOREPLIFETIME(AVLGameState, ShipBuilds);
 }
 
 void AVLGameState::BeginPlay()

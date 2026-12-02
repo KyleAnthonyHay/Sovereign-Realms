@@ -7,6 +7,7 @@
 
 class AVLTroopShip;
 struct FVLBerth;
+struct FVLSavedShipOrder;
 
 /**
  * THE HARBOUR (2026-12-01, the owner: "the dock should allow you to repair or rebuy your ship"; "the green hut at the
@@ -28,17 +29,27 @@ struct FVLBerth;
  *   REPAIR   a ship of the side, afloat, damaged, whose middle is within Reach of the hut or the pier: its hull whole
  *            again at once, for RepairGoldPerHp gold a point of health it lacks (at least RepairMinGold): half the
  *            castle corners' rate, so a hull mended from nothing costs about half a new ship's gold.
- *   BUY      a new ship of a kind the harbour sells (Offers(): one entry a kind, its price, its cap; the panel has a
- *            Buy button for each) in a free slip of the harbour (2026-12-02: UVLFleet::FindBerth within BerthRadius gives
- *            the slips first, FVLSlip; a harbour without slips: a free berth by the pier, UVLFleet::Snug), SpawnShip; every
- *            slip taken: on open water off the pier, UVLFleet::GoalNear, never at another berth there),
- *            for its price; at most MaxShips afloat a side (every kind, the starting ones included), and at most its own
- *            Cap of that kind.
+ *   BUY      a new ship of a kind the harbour sells (Offers(): one entry a kind, its price, its build time, its cap; the
+ *            panel has a Buy button for each), for its price, paid at once. It is BUILT first (2026-12-02, the owner: "the
+ *            boat should have a construction time"): FVLShipOffer::BuildSeconds (Scout Boat 25 s, troop ship 40, Hulk 50,
+ *            Galleon 75) times vl.Ship.BuildScale (0: at once). One ship builds at a time a harbour; more buys queue
+ *            behind it (FVLShipOrder, at most MaxQueue). Built, it is launched (Launch) in a free slip of the harbour
+ *            (UVLFleet::FindBerth within BerthRadius gives the slips first, FVLSlip; a harbour without slips: a free
+ *            berth by the pier, UVLFleet::Snug), SpawnShip; every slip taken: on open water off the pier,
+ *            UVLFleet::GoalNear, never at another berth there; nowhere at all: it waits, finished, and is tried again
+ *            every few seconds). At most MaxShips a side, afloat, being built and queued together (every kind, the
+ *            starting ones included), and at most its own Cap of that kind.
+ *   CANCEL   an order of the queue: its price back in full while it waits, CancelShare (VLBuild::CancelRefund, a
+ *            building site's rule: 75%) of it once its building has begun.
  *
- * Multiplayer: the joining player's asks go to the host (AVLPlayerController::ServerHarbour), which checks whose the
- * harbour and the ship are and does the same as the single-player game; a new ship replicates as the level's own do.
- * The enemy commander's ferry (VLAIFerry.cpp) buys a new ship here once its own is lost, when it can pay (AIRebuy).
- * Saved games: the ships (bought ones too) and their hulls are saved with the fleet (VLSave.cpp).
+ * Multiplayer: the joining player's asks (buy, repair, cancel) go to the host (AVLPlayerController::ServerHarbour), which
+ * checks whose the harbour and the ship are and does the same as the single-player game; a new ship replicates as the
+ * level's own do; the queues reach the joining game through the game state (AVLGameState::ShipBuilds), as the
+ * buildings' progress does.
+ * The enemy commander's ferry (VLAIFerry.cpp) orders a new ship here once its own is lost, when it can pay (AIRebuy);
+ * its fleet (VLAIFleet.cpp) orders the other kinds. Both count the ships it has on order (CountQueued).
+ * Saved games: the ships (bought ones too) and their hulls are saved with the fleet, the queues with their progress
+ * (SaveOrders / RestoreOrders; VLSave.cpp).
  * Console: vl.Harbour (VLDock.cpp).
  */
 struct FVLHarbour
@@ -62,10 +73,29 @@ struct FVLShipOffer
 	int32 Cap = 3;
 	/** What is put out: AVLTroopShip::ShipKind (0 the troop ship, 1 the galleon: UVLFleet::SpawnShip). */
 	uint8 Kind = 0;
+	/** Seconds it takes to build at the harbour (times vl.Ship.BuildScale). Set beside its price in Offers(). */
+	float BuildSeconds = 30.f;
+};
+
+/** A ship on order at a harbour (the host's; the joining game's copy: AVLGameState::ShipBuilds). The first of its
+ *  harbour in UVLHarbours' list is the one being built; the others wait their turn. */
+struct FVLShipOrder
+{
+	int32 Id = 0;               // (its own number: what Cancel names; the joining game asks by its low byte)
+	int32 Harbour = INDEX_NONE;
+	int32 Team = -1;
+	int32 Offer = 0;            // UVLHarbours::Offers()
+	FVLCost Paid;               // (what Cancel gives back, in full or CancelShare of it)
+	float Frac = 0.f;           // built, 0..1 (1: finished, waiting for a free place to be launched)
+	bool bQuiet = false;        // (the AI's: no alerts)
+	/** The joining game's copy: the seconds the host says are left. */
+	float NetLeft = -1.f;
+	/** Finished with nowhere to put it: when it is tried again (game seconds). */
+	double RetryAt = -1.0;
 };
 
 /** Why a harbour's Buy or Repair cannot be done now (None: it can). */
-enum class EVLHarbourNo : uint8 { None, NoHarbour, NotYours, NotPlaying, Gold, Food, Cap, NoBerth, NoShip, NotDamaged, OutOfReach };
+enum class EVLHarbourNo : uint8 { None, NoHarbour, NotYours, NotPlaying, Gold, Food, Cap, NoBerth, NoShip, NotDamaged, OutOfReach, Busy };
 
 UCLASS()
 class SOVEREIGNREALMS_API UVLHarbours : public UWorldSubsystem
@@ -80,6 +110,15 @@ public:
 	// ---- the rules
 	/** Ships a side may have afloat, every kind together, the starting ones included. */
 	static constexpr int32 MaxShips = 3;
+	/** Ships on order a harbour (the one being built and those waiting): more is "Harbour busy". */
+	static constexpr int32 MaxQueue = 3;
+	/** Share of the price a cancelled order gives back once its building has begun (a building site's: 75%); one still
+	 *  waiting its turn gives back all of it. */
+	static float CancelShare();
+	/** vl.Ship.BuildScale: the build times' factor (0: a ship ordered is launched at once). */
+	static float BuildScale();
+	/** Seconds a kind takes to build now (its BuildSeconds times BuildScale). */
+	static float BuildTime(int32 Offer);
 	/** The kinds of ship sold, in the panel's order. The troop ship: 240 gold + 120 food before VLRules::PriceScale
 	 *  (300 + 150): a little more than the Siege Workshop's gold, and food as a few troops'. */
 	static const TArray<FVLShipOffer>& Offers();
@@ -106,6 +145,15 @@ public:
 	int32 HarbourOf(int32 Team);
 	/** A side's ships afloat (Offer >= 0: of that kind only). */
 	int32 CountShips(int32 Team, int32 Offer = INDEX_NONE) const;
+	/** A side's ships on order at all its harbours, being built or waiting (Offer >= 0: of that kind only; Kind >= 0:
+	 *  of that AVLTroopShip::ShipKind). They count toward MaxShips and the kinds' caps. */
+	int32 CountQueued(int32 Team, int32 Offer = INDEX_NONE, int32 Kind = INDEX_NONE);
+	/** A harbour's orders, the one being built first (the joining game: as the host last said). */
+	void GetOrders(int32 Harbour, TArray<FVLShipOrder>& Out);
+	/** Seconds an order has left (the first of its harbour's; one waiting: its own time and those before it). */
+	float SecondsLeft(const FVLShipOrder& Order);
+	/** What cancelling it gives back now (all of it while it waits; CancelShare once begun). */
+	static FVLCost RefundOf(const FVLShipOrder& Order);
 	/** Is the ship within Reach of the harbour (its hut or its pier), or lying in one of its slips? */
 	bool InReach(int32 Harbour, const AVLTroopShip* Ship);
 	/** The side's ships afloat within Reach of the harbour (damaged or not), nearest first. */
@@ -118,20 +166,42 @@ public:
 	static FString Why(EVLHarbourNo No);
 
 	// ---- the host's (and the single-player game's): paid for here (bQuiet: no alert, the AI's)
-	AVLTroopShip* Buy(int32 Harbour, int32 Team, int32 Offer = 0, bool bQuiet = false);
+	/** Pays and puts a ship of kind Offer on order at the harbour (launched when built: Launch). Its order's Id, or
+	 *  INDEX_NONE: refused (CanBuy says why). */
+	int32 Buy(int32 Harbour, int32 Team, int32 Offer = 0, bool bQuiet = false);
+	/** An order taken off the queue, its price given back (RefundOf). False: no such order of that side's. */
+	bool Cancel(int32 Harbour, int32 Team, int32 OrderId, bool bQuiet = false);
 	bool Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQuiet = false);
 	/** The interface's: done here, or the joining game asks the host (AVLPlayerController::ServerHarbour). */
 	void AskBuy(int32 Harbour, int32 Offer = 0);
+	void AskCancel(int32 Harbour, int32 OrderId);
 	void AskRepair(int32 Harbour, AVLTroopShip* Ship);
-	/** The host: what the joining player asked (Ask 0 buy a ship of kind Offer, 1 repair Ship), the harbour by its hut or pier. */
+	/** The host: what the joining player asked (Ask 0 buy a ship of kind Offer, 1 repair Ship, 2 cancel the order whose
+	 *  Id's low byte is Offer), the harbour by its hut or pier. */
 	void NetAsk(int32 Team, uint8 Ask, uint8 Offer, AActor* HarbourActor, AVLTroopShip* Ship);
 
-	/** The enemy commander (VLAIFerry.cpp): its ship lost, a new one at its harbour once it can pay (tried every few
-	 *  seconds, the first time a while after the loss). Returns the ship bought, or null. */
-	AVLTroopShip* AIRebuy(int32 Team);
+	/** The enemy commander (VLAIFerry.cpp): its ship lost, a new one ordered at its harbour once it can pay (tried every
+	 *  few seconds, the first time a while after the loss; not while it has one on order). True: ordered (its ferry
+	 *  finds the ship once it is launched). */
+	bool AIRebuy(int32 Team);
+
+	// ---- saved games (VLSave.cpp): every order with its progress
+	void SaveOrders(TArray<FVLSavedShipOrder>& Out) const;
+	void RestoreOrders(const TArray<FVLSavedShipOrder>& In);
 
 private:
 	void Scan();
+	/** The host's: the orders built on (twice ... ten times a second, by the world's game time: paused, nothing). */
+	void TickOrders();
+	/** A finished order's ship put out at its harbour (the old Buy's spawning): the ship, or null (no place: it waits). */
+	AVLTroopShip* Launch(const FVLShipOrder& Order);
+	/** The joining game: Orders from the host's copy (AVLGameState::ShipBuilds); the host: Orders into it. */
+	void PullNetOrders();
+	void PushNetOrders();
+	TArray<FVLShipOrder> Orders;
+	int32 NextOrderId = 1;
+	double LastTick = -1.0;
+	double LastLaunchTry = -100.0;
 	bool bScanned = false;
 	TArray<FVLHarbour> Harbours;
 	/** The sea's height (from the level's ships, or their marks), for a ship bought before the chart is made. */
