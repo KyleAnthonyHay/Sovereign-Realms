@@ -2390,7 +2390,6 @@ void AVLHUD::DrawHeroBits()
 		// The sword's swing (King David, a swordsman played; AVLKing::GetSwingCooldown) shows in the same bar: it fills
 		// over the swing up to the moment the next click swings at once, then turns green with the tick (a click before
 		// then is not lost: it queues the next cut of the combo).
-		float HintDrop = 0.f;
 		const UVLArcherCombat* Bow = bHero && !King->IsDead() ? UVLArcherCombat::For(King, false) : nullptr;
 		{
 			float Drawn = 0.f;
@@ -2418,33 +2417,9 @@ void AVLHUD::DrawHeroBits()
 						Fill(CX - S * (1.f - i), TY + S * (3.f - i), S, S, Ready);
 					}
 				}
-				HintDrop = BH + U(bReady ? 22.f : 10.f);
 			}
 		}
-		// what a right click does where it points, out of command mode (the right click orders the selection; in
-		// command mode the hint below says what a click there does): red over a foe the selection would be sent at
-		if (const AVLKing* Aimed = King->GetHeroHover(); Aimed && !King->IsDead() && !King->IsCommandMode())
-		{
-			const UVLCommand* HintCmd = UVLCommand::Get(this);
-			TArray<AVLKing*> Sel;
-			if (HintCmd) { HintCmd->GetSelection(Sel); }
-			Sel.Remove(King);
-			FString Hint;
-			FLinearColor HintCol = Refuse;
-			if (Battle && Battle->IsHostile(Aimed, King->Team))
-			{
-				Hint = Sel.Num() > 0 ? FString::Printf(TEXT("%s: send %d at %s   ·   R: command mode"), King->bRightMouseAims ? TEXT("Ctrl+click") : TEXT("Right click"), Sel.Num(), *Aimed->GetDisplayName())
-					: FString::Printf(TEXT("R: command mode, to send your troops at %s"), *Aimed->GetDisplayName());
-			}
-			if (!Hint.IsEmpty())
-			{
-				const float HS = U(13.f);
-				const FVector2D TS = TextSize(Hint, HS);
-				const FBox2D HB(FVector2D(CX - TS.X * 0.5f - U(8.f), CY + U(16.f) + HintDrop), FVector2D(CX + TS.X * 0.5f + U(8.f), CY + U(20.f) + TS.Y + U(4.f) + HintDrop));
-				Panel(HB, false, 0.7f);
-				TextIn(HB, Hint, HS, HintCol, AlignCentre);
-			}
-		}
+		// (no hint over a foe out of command mode: text at the crosshair only in command mode, the owner 2026-12-02)
 	}
 	// command mode (R): a banner at the top that says so and how the mouse commands, and under the crosshair what a
 	// click there does
