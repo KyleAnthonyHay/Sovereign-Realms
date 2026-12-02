@@ -4,7 +4,7 @@
 
   SourceArt/Audio/*.wav   every sound: S_Step_<Surface>_<n> (the steps cut from the recordings in Raw/ by
                           Tools/audio/slice_steps.py; Raw/ itself is not imported), S_OrderMove, the soundtrack
-                          S_Music_1..8 (kept out of git: too large; the imported assets are in git) and the ambience
+                          S_Music_1..11 (kept out of git: too large; the imported assets are in git) and the ambience
                           S_AmbientLoop, S_WindLoop, S_Birds*, S_MarchLoop (all from the deprecated first draft)
 Loops are flagged looping; the songs stream (LoadOnDemand: nothing of a song is in memory until it plays). One-shots (steps, the order click) do not loop and are kept decoded-ready
 in memory (ForceInline), so that a step never waits on a load. The sword's sounds (S_SwordSwing*, S_TargetThunk*: copies

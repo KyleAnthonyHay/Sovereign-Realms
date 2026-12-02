@@ -307,7 +307,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 	// galleons or scout boats (VLAIFleet.cpp). A ship sunk, sinking or taken by the foe's boarders is no longer its
 	// ferry: a crossing under way with it is given up (below), and the next look takes another
 	AVLTroopShip* Ship = F.Ship.Get();
-	if (!Ship || !Ship->IsAfloat() || Ship->GetTeam() != Team || (Ship->ShipKind() != 0 && Ship->ShipKind() != 2))
+	if (!Ship || !Ship->IsAfloat() || Ship->GetTeam() != Team || (Ship->ShipKind() != 0 && Ship->ShipKind() != 2))     // (a ship captured is the other side's)
 	{
 		Ship = F.Stage == FVLFerry::EStage::Idle ? FerryShip(B, 0) : nullptr;
 		F.Ship = Ship;

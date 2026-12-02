@@ -2296,18 +2296,30 @@ without a reference picture, from the grain ship's art language).
   the selection as they set foot on the gangplank (`AVLTroopShip::DropFromSelection`, every frame, in the joining
   game too, from its copy of who is aboard); ashore again they are selectable. The ship itself stays selectable.
 - **The deck as ground** (2026-12-01, the owner: "make the enemy ships a walkable surface area for both sides";
-  `VLTroopShipBoarding.cpp`): a ship lying LANDED (gangplank out, still, afloat: `CanStorm`) can be stormed by either
-  side. Swordsmen and King David sent at it (a right click, an attack order, or their own fights: a foe aboard such a
-  ship is no longer out of a blade's reach, `UVLBattle::FindFoeIn`) march to its gangplank, run up it and stand on the
-  deck as **deck hands** (`OrderStorm`; up to 24 a side), riding the hull at the deck's own height: the main deck, the
-  castles by their stairs (`DeckZ`). There every swordsman fights the nearest foe aboard: the ship's own swordsmen
-  step off their places to meet the boarders (and go back once the deck is clear), its archers shoot, its side's
-  swordsmen ashore come up to throw the boarders off (down again 3 s after the last). With nobody of the ship's side
-  left aboard, the boarders hack at the hull from the rail. **When the ship casts off (sails, no longer landed) or
-  sinks, its boarders leap ashore by the gangplank's foot**: they never ride along. A ship not landed is out of reach as
-  before (only its hull, from the shore). Deck hands are not selectable (as everyone aboard); an order to one (the AI's)
-  puts it ashore. `vl.Deck.Log 1|2` (default 1): each hand aboard with its feet's height, each first fight, a record
-  every 2 s (`deck: ...`); 2: every swing.
+  2026-12-02: "any troops can storm a boat if its capacity is enough ... they can take control of the boat if they kill
+  all of the troops on it"; `VLTroopShipBoarding.cpp`): a ship of **any kind** (troop ship, galleon, Hulk, scout boat)
+  lying LANDED (gangplank out, still, afloat: `CanStorm`) can be stormed by either side. Troops sent at it (the
+  player's right click on it: **any troops** but a catapult, `UVLCommand::OrderChain`; swordsmen and King David also by
+  an attack order or their own fights: a foe aboard such a ship is no longer out of a blade's reach,
+  `UVLBattle::FindFoeIn`) march to its gangplank, run up it and stand on the deck as **deck hands** (`OrderStorm`),
+  riding the hull at the deck's own height **by its kind's own deck** (`DeckWalk`, from each kind's deck file and
+  model script: the main deck, a stern castle and a forecastle by their stairs where it has them; the scout boat's open
+  deck aft of its mast). **Room**: the ship's side aboard or coming (not the heroes on a stern castle) and every deck
+  hand together never exceed its capacity (`StormRoom`; a full ship cannot be stormed, a scout boat with 2 aboard takes
+  3 boarders, an alert says "no room"). There every swordsman fights the nearest foe aboard: the ship's own swordsmen
+  step off their places to meet the boarders (and go back once the deck is clear), archers shoot, other troops stand,
+  its side's swordsmen ashore come up to throw the boarders off (down again 3 s after the last). **Capture**
+  (`CaptureBy`): with a boarder on the deck and nobody of the ship's side left aboard (its places, its gangplank, its
+  deck; an empty ship: as soon as a boarder is on the deck), the ship is the boarders' side's: its team flips (its cloth
+  blue or red, its name, the minimap and fog by its side; the team replicates with the ship's state), the boarders are
+  its crew (seated as if they had boarded), the old owner loses it (his selection, his fleet, the harbour's count of 3,
+  the AI's ferry) and the new one commands it; alerts "The boat was captured" and "Our boat was captured". Saved games
+  keep the new owner. **When the ship casts off (sails, no longer landed) or sinks, its boarders leap ashore by the
+  gangplank's foot**: they never ride along. A ship not landed is out of reach as before (only its hull, from the
+  shore). Deck hands are not selectable (as everyone aboard); an order to one (the AI's) puts it ashore.
+  `vl.Deck.Log 1|2` (default 1): each hand aboard with its feet's height, each first fight, a record every 2 s
+  (`deck: ...`, with the room left); 2: every swing. `vl.Ship [#n] storm [sel|near [m]]` (the other side's troops
+  within m storm it), `vl.Ship [#n] capture [team]` (it is that side's at once).
 - **Unload** (2026-12-01, the owner: "they all left at one spot and overlapped ... the troops should come off and
   spread out"; "when we click that button have the cursor pop up where we set a waypoint"): the panel's Unload
   button (docked, with anyone aboard; it has no key) arms the **Unload pick** (`EVLArm::Unload`,
@@ -2488,8 +2500,8 @@ The numbers are constants of the two classes (`VLFleetKinds.h`).
   (the log says so: `ONE gangplank out`). The joining game gets the second gangplank with the ship's state.
 - **The scout boat's sight**: `AVLTroopShip::SightScale` times `vl.Fog.ShipScale` (it is one of the fleet's eyes in
   `UVLFog` as every ship is).
-- **Not stormed**: the deck as ground (`VLTroopShipBoarding.cpp`) is laid out for the troop ship's own deck, so these
-  two say no to `CanStorm` (`bDeckStorm`); a blade reaches their hull from the shore.
+- **Stormed as every ship** (2026-12-02): by their own decks (`AVLTroopShip::DeckWalk`), up to their room (a scout boat
+  with 2 aboard takes 3 boarders), and taken when nobody of their side is left aboard (see *The deck as ground*).
 - **Where they come from**: the harbour sells them (`UVLHarbours::Offers`: a row each; a bought one is laid alongside
   by its own plan). Console: `vl.Ship spawn <transport|scout|galleon|troop> [team] [X Y [Yaw]]` (free: at a berth by
   the side's first ship, or at X Y); `vl.Ship #n ...` takes them as any ship.

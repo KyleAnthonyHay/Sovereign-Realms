@@ -1,18 +1,26 @@
-// THE DECK AS GROUND (2026-12-01, the owner: "Make the enemy ships a walkable surface area for both sides").
+// THE DECK AS GROUND (2026-12-01, the owner: "Make the enemy ships a walkable surface area for both sides"; 2026-12-02:
+// "Any troops can storm a boat if its capacity is enough ... they can take control of the boat if they kill all of the
+// troops on it, and the color of the boat would change with a notification like 'the boat was captured'").
 //
-// A troop ship that lies landed (its gangplank out, lying still, afloat: CanStorm) has a deck troops of EITHER side can
-// get onto and fight on:
-//   - a foe's swordsmen (and King David) sent at it (a right click on it, an attack order, their own fights: a foe's
-//     unit aboard it is no longer out of a blade's reach, UVLBattle::FindFoeIn) march to its gangplank, go up it at a
-//     run, two abreast, and stand on its deck as DECK HANDS (UVLSwordsmanCombat::OrderAttack hands them to OrderStorm);
-//   - the deck is walked in the ship's own space, at its own height (DeckZ): the main deck between the castles, the
-//     stern castle and the forecastle up their stairs. The hands ride with the hull (garrisoned in it and attached to
-//     it, as everyone aboard), so they stand on the deck, never under it or in the water;
+// A ship of ANY kind (the troop ship, the galleon, the Hulk, the scout boat) that lies landed (its gangplank out, lying
+// still, afloat: CanStorm) has a deck troops of EITHER side can get onto and fight on:
+//   - a foe's troops sent at it (the player's right click on it: any troops, UVLCommand::OrderChain; the swordsmen's and
+//     King David's own fights and attack orders: a foe's unit aboard it is no longer out of a blade's reach,
+//     UVLBattle::FindFoeIn, UVLSwordsmanCombat::OrderAttack) march to its gangplank, go up it at a run, and stand on its
+//     deck as DECK HANDS (OrderStorm);
+//   - ROOM: its side's soldiers aboard or coming and every deck hand together never exceed its GetCapacity()
+//     (StormRoom): a full ship cannot be stormed, a scout boat with 2 aboard takes 3 boarders;
+//   - the deck is walked in the ship's own space, at its own height, by ITS kind's deck (DeckWalk: the main deck, a stern
+//     castle and a forecastle up their stairs where it has them). The hands ride with the hull (garrisoned in it and
+//     attached to it, as everyone aboard), so they stand on the deck, never under it or in the water;
 //   - on the deck every swordsman fights the nearest foe aboard: the ship's own swordsmen (King David among them) step
-//     off their places to meet the boarders and go back to them once the deck is clear; its archers shoot from where
-//     they stand; its side's swordsmen ashore come up the gangplank to throw the boarders off (and go down again 3 s
-//     after the last is gone). The blows are the swordsmen's own (AVLKing::Attack, landing through HitDummies);
-//   - with nobody of the ship's side left on its deck the boarders hack at the hull from the rail (it sinks);
+//     off their places to meet the boarders and go back to them once the deck is clear; archers (either side's) shoot
+//     from where they stand, other troops just stand; its side's swordsmen ashore come up the gangplank to throw the
+//     boarders off (and go down again 3 s after the last is gone). The blows are the swordsmen's own (AVLKing::Attack,
+//     landing through HitDummies);
+//   - CAPTURE: a boarder on the deck and nobody of the ship's side left aboard (on its places, its gangplank or its deck):
+//     the ship is the boarders' side's (CaptureBy: its team, cloth and name; the boarders are its crew, seated as if they
+//     had boarded; its old side's selection and fleet lose it; "The boat was captured" / "Our boat was captured");
 //   - THE RULE WHEN IT LEAVES: the ship casts off (sails, or is no longer landed) or sinks: every boarder leaps ashore
 //     at once by the gangplank's foot (they never ride along, and nobody is knocked into the sea). Those still on their
 //     way to it are let go.
@@ -23,10 +31,14 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLCommand.h"
+#include "VLGalleon.h"
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLSwordsmanCombat.h"
 #include "VLTroopShipDeck.inl"
+#include "VLGalleonDeck.inl"
+#include "VLTransportDeck.inl"
+#include "VLScoutBoatDeck.inl"
 
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -49,49 +61,109 @@ namespace
 	constexpr float SwingEvery = 1.25f;     // the swordsmen's beat (UVLSwordsmanCombat::SwingInterval)
 	constexpr float IdleDown = 3.f;         // seconds the ship's own hands stay on a deck clear of foes
 
-	// the deck's plan (cm, the ship's own space: Tools/blender/assets/troopship.py, CASTLE_X -46 and FORE_X 58 voxels of
-	// 12.5 cm; the stern castle's stairs on the -Y side, the forecastle's on +Y)
-	constexpr float SternFront = -575.f, ForeAft = 725.f;
-	constexpr float MainZ = Deck::GateZ, SternZ = 375.f, ForeZ = 312.5f;
-	constexpr float SternStairY = -165.f, ForeStairY = 130.f;
-	constexpr float SternStairLo = -455.f, ForeStairLo = 645.f;     // where each flight starts on the main deck
-	const FVector2D SternFoot(-430.f, -215.f), SternTop(-610.f, -215.f), ForeFoot(625.f, 180.f), ForeTop(755.f, 180.f);
-	constexpr float MastX = 87.f, MastHalf = 55.f;
-
 	TAutoConsoleVariable<int32> CVarDeckLog(TEXT("vl.Deck.Log"), 1,
 		TEXT("Fights on a ship's deck (VLTroopShipBoarding.cpp): 1 a line as each hand gets aboard and first fights, a record every 2 s of a fight; 2 every swing; 0 none"));
+
+	// ---- each kind's deck (cm, the ship's own space; the scripts' voxels are 12.5 cm and their y is turned round)
+
+	/** The troop ship (troopship.py: CASTLE_X -46, FORE_X 58; the stern castle's stairs on the -Y side, the forecastle's on +Y). */
+	FVLDeckWalk TroopShipWalk()
+	{
+		FVLDeckWalk W;
+		W.MainZ = Deck::GateZ;
+		W.MainHalfY = 245.f;
+		W.bStern = true;
+		W.SternFront = -575.f; W.SternZ = Deck::Stern[0].Z; W.SternMinX = -990.f; W.SternHalfY = 250.f;
+		W.SternStairY = -165.f; W.SternStairLo = -455.f; W.SternFoot = FVector2D(-430.f, -215.f); W.SternTop = FVector2D(-610.f, -215.f);
+		W.bFore = true;
+		W.ForeAft = 725.f; W.ForeZ = Deck::Fore[0].Z; W.ForeMaxX = 960.f; W.ForeHalfY = 195.f; W.ForeNarrowX = 850.f; W.ForeNarrowHalfY = 140.f;
+		W.ForeStairY = 130.f; W.ForeStairLo = 645.f; W.ForeFoot = FVector2D(625.f, 180.f); W.ForeTop = FVector2D(755.f, 180.f);
+		W.MastX = 87.f; W.MastHalf = 55.f;
+		return W;
+	}
+
+	/** The galleon (galleon.py: CASTLE_X -44, CASTLE_Z 34, its stairs y 14..22 from x -34 up to -44; no forecastle, the
+	 *  main deck runs to the bow; the main mast x 8..14, the mizzen on the castle x -72..-68). */
+	FVLDeckWalk GalleonWalk()
+	{
+		FVLDeckWalk W;
+		W.MainZ = VLGalleonDeck::Main[0].Z;
+		W.MainHalfY = 270.f;
+		W.MainX1 = 860.f; W.BowX = 700.f; W.BowHalfY = 150.f;
+		W.bStern = true;
+		W.SternFront = -550.f; W.SternZ = VLGalleonDeck::Stern[0].Z; W.SternMinX = -1015.f; W.SternHalfY = 260.f;
+		W.SternStairY = -170.f; W.SternStairLo = -405.f; W.SternFoot = FVector2D(-380.f, -225.f); W.SternTop = FVector2D(-585.f, -225.f);
+		W.MizzenX = -875.f; W.MizzenHalf = 50.f;
+		W.MastX = 137.5f; W.MastHalf = 60.f;
+		return W;
+	}
+
+	/** The Hulk (transport.py: CASTLE_X -52, CASTLE_Z 30, its stairs y 16..25 from x -44 up to -52; one long main deck to
+	 *  the bow; the mast x 4..10). */
+	FVLDeckWalk HulkWalk()
+	{
+		FVLDeckWalk W;
+		W.MainZ = VLTransportDeck::GateZ;
+		W.MainHalfY = 295.f;
+		W.MainX1 = 820.f; W.BowX = 680.f; W.BowHalfY = 200.f;
+		W.bStern = true;
+		W.SternFront = -650.f; W.SternZ = VLTransportDeck::Stern[0].Z; W.SternMinX = -1015.f; W.SternHalfY = 280.f;
+		W.SternStairY = -195.f; W.SternStairLo = -530.f; W.SternFoot = FVector2D(-505.f, -255.f); W.SternTop = FVector2D(-685.f, -255.f);
+		W.MastX = 87.5f; W.MastHalf = 60.f;
+		return W;
+	}
+
+	/** The scout boat (scoutboat.py: one open deck aft of the mast, x 6..10; the cabin before it, no castles). */
+	FVLDeckWalk ScoutBoatWalk()
+	{
+		FVLDeckWalk W;
+		W.MainZ = VLScoutBoatDeck::GateZ;
+		W.MainHalfY = 100.f;
+		W.MainX0 = -400.f; W.MainX1 = 45.f;
+		return W;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------ the deck's plan
 
-float AVLTroopShip::DeckZ(const FVector2D& L)
+const FVLDeckWalk& AVLTroopShip::DeckWalk() const
 {
-	if (L.X < SternFront)
-	{
-		return SternZ;
-	}
-	if (L.X >= ForeAft)
-	{
-		return ForeZ;
-	}
-	if (L.Y < SternStairY && L.X < SternStairLo)
-	{
-		return FMath::Lerp(MainZ, SternZ, FMath::Clamp((SternStairLo - L.X) / (SternStairLo - SternFront), 0.f, 1.f));
-	}
-	if (L.Y > ForeStairY && L.X > ForeStairLo)
-	{
-		return FMath::Lerp(MainZ, ForeZ, FMath::Clamp((L.X - ForeStairLo) / (ForeAft - ForeStairLo), 0.f, 1.f));
-	}
-	return MainZ;
+	static const FVLDeckWalk KindWalks[4] = { TroopShipWalk(), GalleonWalk(), HulkWalk(), ScoutBoatWalk() };
+	const uint8 Kind = ShipKind();
+	return KindWalks[Kind < 4 ? Kind : 0];
 }
 
-int32 AVLTroopShip::DeckLevel(const FVector2D& L)
+float AVLTroopShip::DeckZ(const FVector2D& L) const
 {
-	return L.X < SternFront ? 2 : (L.X >= ForeAft ? 1 : 0);
+	const FVLDeckWalk& W = DeckWalk();
+	if (W.bStern && L.X < W.SternFront)
+	{
+		return W.SternZ;
+	}
+	if (W.bFore && L.X >= W.ForeAft)
+	{
+		return W.ForeZ;
+	}
+	if (W.bStern && L.Y < W.SternStairY && L.X < W.SternStairLo)
+	{
+		return FMath::Lerp(W.MainZ, W.SternZ, FMath::Clamp((W.SternStairLo - L.X) / (W.SternStairLo - W.SternFront), 0.f, 1.f));
+	}
+	if (W.bFore && L.Y > W.ForeStairY && L.X > W.ForeStairLo)
+	{
+		return FMath::Lerp(W.MainZ, W.ForeZ, FMath::Clamp((L.X - W.ForeStairLo) / (W.ForeAft - W.ForeStairLo), 0.f, 1.f));
+	}
+	return W.MainZ;
 }
 
-FVector2D AVLTroopShip::DeckWay(const FVector2D& From, const FVector2D& To)
+int32 AVLTroopShip::DeckLevel(const FVector2D& L) const
 {
+	const FVLDeckWalk& W = DeckWalk();
+	return W.bStern && L.X < W.SternFront ? 2 : (W.bFore && L.X >= W.ForeAft ? 1 : 0);
+}
+
+FVector2D AVLTroopShip::DeckWay(const FVector2D& From, const FVector2D& To) const
+{
+	const FVLDeckWalk& W = DeckWalk();
 	const int32 A = DeckLevel(From), B = DeckLevel(To);
 	if (A == B)
 	{
@@ -99,52 +171,60 @@ FVector2D AVLTroopShip::DeckWay(const FVector2D& From, const FVector2D& To)
 	}
 	if (A == 2)
 	{
-		return (From.Y < SternStairY && From.X > SternTop.X - 20.f) ? SternFoot : SternTop;
+		return (From.Y < W.SternStairY && From.X > W.SternTop.X - 20.f) ? W.SternFoot : W.SternTop;
 	}
 	if (A == 1)
 	{
-		return (From.Y > ForeStairY && From.X < ForeTop.X + 20.f) ? ForeFoot : ForeTop;
+		return (From.Y > W.ForeStairY && From.X < W.ForeTop.X + 20.f) ? W.ForeFoot : W.ForeTop;
 	}
 	if (B == 2)
 	{
-		return (From.Y < SternStairY && From.X < SternFoot.X + 20.f) ? SternTop : SternFoot;
+		return (From.Y < W.SternStairY && From.X < W.SternFoot.X + 20.f) ? W.SternTop : W.SternFoot;
 	}
-	return (From.Y > ForeStairY && From.X > ForeFoot.X - 20.f) ? ForeTop : ForeFoot;
+	return (From.Y > W.ForeStairY && From.X > W.ForeFoot.X - 20.f) ? W.ForeTop : W.ForeFoot;
 }
 
-FVector2D AVLTroopShip::DeckClamp(const FVector2D& Was, FVector2D P)
+FVector2D AVLTroopShip::DeckClamp(const FVector2D& Was, FVector2D P) const
 {
+	const FVLDeckWalk& W = DeckWalk();
 	const int32 From = DeckLevel(Was);
 	int32 To = DeckLevel(P);
 	if (From != To)
 	{
 		// onto or off a castle only by its stairs
 		const bool bStern = From == 2 || To == 2, bFore = From == 1 || To == 1;
-		const bool bStairs = bStern && !bFore ? (P.Y < SternStairY && Was.Y < SternStairY) : (bFore && !bStern ? (P.Y > ForeStairY && Was.Y > ForeStairY) : false);
+		const bool bStairs = bStern && !bFore ? (P.Y < W.SternStairY && Was.Y < W.SternStairY) : (bFore && !bStern ? (P.Y > W.ForeStairY && Was.Y > W.ForeStairY) : false);
 		if (!bStairs)
 		{
 			P.X = Was.X;
 			To = From;
 		}
 	}
+	auto RoundMast = [&P](float X, float Half)
+	{
+		if (Half > 0.f && FMath::Abs(P.X - X) < Half && FMath::Abs(P.Y) < Half)
+		{
+			P.Y = (P.Y >= 0.f ? 1.f : -1.f) * Half;     // (round the mast)
+		}
+	};
 	if (To == 2)
 	{
-		P.X = FMath::Max(P.X, -990.f);
-		P.Y = FMath::Clamp(P.Y, -250.f, 250.f);
+		P.X = FMath::Max(P.X, W.SternMinX);
+		P.Y = FMath::Clamp(P.Y, -W.SternHalfY, W.SternHalfY);
+		RoundMast(W.MizzenX, W.MizzenHalf);
 	}
 	else if (To == 1)
 	{
-		P.X = FMath::Min(P.X, 960.f);
-		const float W = P.X < 850.f ? 195.f : 140.f;
-		P.Y = FMath::Clamp(P.Y, -W, W);
+		P.X = FMath::Min(P.X, W.ForeMaxX);
+		const float H = P.X < W.ForeNarrowX ? W.ForeHalfY : W.ForeNarrowHalfY;
+		P.Y = FMath::Clamp(P.Y, -H, H);
 	}
 	else
 	{
-		P.Y = FMath::Clamp(P.Y, -245.f, 245.f);
-		if (FMath::Abs(P.X - MastX) < MastHalf && FMath::Abs(P.Y) < MastHalf)
-		{
-			P.Y = (P.Y >= 0.f ? 1.f : -1.f) * MastHalf;     // (round the mast)
-		}
+		P.X = FMath::Clamp(P.X, W.MainX0, W.MainX1);
+		const float H = P.X > W.BowX ? W.BowHalfY : W.MainHalfY;
+		P.Y = FMath::Clamp(P.Y, -H, H);
+		RoundMast(W.MastX, W.MastHalf);
 	}
 	return P;
 }
@@ -161,14 +241,14 @@ FVector2D AVLTroopShip::DeckLocal(const FVector& World) const
 
 FVector2D AVLTroopShip::EntryLocal() const
 {
-	return FVector2D(Deck::GateX, LandSide * (Deck::GateY - 95.f));
+	return FVector2D(PlankGateX(0), LandSide * (Plan().GateY - 95.f));
 }
 
 // ------------------------------------------------------------------------------------------------ who can storm it
 
 bool AVLTroopShip::CanStorm() const
 {
-	return HasAuthority() && bLanded && !IsSailing() && IsAfloat() && bDeckStorm;       // (bDeckStorm: a kind with a deck of its own is not stormed)
+	return HasAuthority() && bLanded && !IsSailing() && IsAfloat();       // (every kind since 2026-12-02: each by its own deck)
 }
 
 bool AVLTroopShip::OnOpenDeck(const AVLKing* Unit)
@@ -207,6 +287,24 @@ int32 AVLTroopShip::NumHands(int32 OfTeam, bool bOnDeckOnly) const
 	return N;
 }
 
+int32 AVLTroopShip::StormRoom() const
+{
+	// its side's soldiers aboard or on their way aboard (a hero on a stern castle takes no soldier's place), and every
+	// deck hand of either side
+	int32 N = 0;
+	for (const FPlace& P : Places)
+	{
+		const AVLKing* U = P.Unit.Get();
+		N += (U && U->IsAlive() && P.Kind != 2) ? 1 : 0;
+	}
+	for (const FHand& H : Hands)
+	{
+		const AVLKing* U = H.Unit.Get();
+		N += (U && U->IsAlive()) ? 1 : 0;
+	}
+	return FMath::Max(GetCapacity() - N, 0);
+}
+
 int32 AVLTroopShip::OrderStorm(TArray<AVLKing*>& Units, bool bRun)
 {
 	UVLCommand* Command = UVLCommand::Get(this);
@@ -217,9 +315,11 @@ int32 AVLTroopShip::OrderStorm(TArray<AVLKing*>& Units, bool bRun)
 	const UVLGrid* Grid = UVLGrid::Get(this);
 	const bool bBoarders = Hands.ContainsByPredicate([this](const FHand& H) { return H.Unit.IsValid() && H.Unit->Team != Team; });
 	TArray<AVLKing*> Taken, Fresh;
+	int32 NoRoom = 0;
 	for (AVLKing* U : Units)
 	{
-		if (!U || !U->IsAlive() || !UVLSwordsmanCombat::CanFight(U) || U->IsGarrisoned() || U->bTowerGuard || U->bAmbient || U->IsPlayerControlled() || Taken.Contains(U))
+		// (2026-12-02: any troops; a catapult takes no deck)
+		if (!U || !U->IsAlive() || U->IsSiege() || U->IsGarrisoned() || U->bTowerGuard || U->bAmbient || U->IsPlayerControlled() || Taken.Contains(U))
 		{
 			continue;
 		}
@@ -228,9 +328,14 @@ int32 AVLTroopShip::OrderStorm(TArray<AVLKing*>& Units, bool bRun)
 			Taken.Add(U);           // (on its way already)
 			continue;
 		}
-		if ((U->Team == Team && !bBoarders) || NumHands(U->Team) >= GetCapacity() || (Grid && Grid->IsBuilt() && !Grid->SameLand(U->GetFeet(), LandPoint)))
+		if ((U->Team == Team && !bBoarders) || (Grid && Grid->IsBuilt() && !Grid->SameLand(U->GetFeet(), LandPoint)))
 		{
-			continue;               // (its own ship with no boarders on it; no more room on the deck; no way to it by land)
+			continue;               // (its own ship with no boarders on it; no way to it by land)
+		}
+		if (StormRoom() <= 0)
+		{
+			++NoRoom;               // (no more room aboard: boarders and those of its side together, its capacity)
+			continue;
 		}
 		if (UVLSwordsmanCombat* Sword = UVLSwordsmanCombat::For(U, false))
 		{
@@ -249,8 +354,20 @@ int32 AVLTroopShip::OrderStorm(TArray<AVLKing*>& Units, bool bRun)
 		{
 			U->PendingGarrison = this;      // (OrderMove ends whatever it was walking to: this is its errand now)
 		}
-		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %d %s storm %s (team %d) by its gangplank at %s (%d hands of theirs on it or coming)"), Fresh.Num(),
-			Fresh[0]->Team == Team ? TEXT("of its own side go up to throw the boarders off") : TEXT("foe(s)"), *GetName(), Team, *LandPoint.ToCompactString(), NumHands(Fresh[0]->Team));
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %d %s storm %s (%s, team %d) by its gangplank at %s (%d hands of theirs on it or coming; room left %d of %d, %d turned away)"), Fresh.Num(),
+			Fresh[0]->Team == Team ? TEXT("of its own side go up to throw the boarders off") : TEXT("foe(s)"), *GetName(), KindName(), Team, *LandPoint.ToCompactString(), NumHands(Fresh[0]->Team),
+			StormRoom(), GetCapacity(), NoRoom);
+	}
+	else if (NoRoom > 0)
+	{
+		const int32 By = Units[0] ? Units[0]->Team : -1;
+		UVLBattle* Battle = UVLBattle::Get(this);
+		if (Battle && By >= 0 && By != Team && !Command->bOwnFight && (By == UVLBattle::Mine() || Battle->IsHuman(By)))      // (an order, not their own fights)
+		{
+			const FVector At = GetActorLocation();
+			Battle->PushAlertTo(By, TEXT("The boat is full: no room aboard to storm it"), EVLAlert::Info, &At);
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: no room to storm %s (%s, team %d): %d turned away (capacity %d)"), *GetName(), KindName(), Team, NoRoom, GetCapacity());
 	}
 	Units.RemoveAll([&Taken](const AVLKing* U) { return Taken.Contains(U); });
 	return Taken.Num();
@@ -352,7 +469,8 @@ void AVLTroopShip::HandsAshore()
 
 void AVLTroopShip::HandWalkPoints(const FHand& H, FVector Out[4]) const
 {
-	const FVector Gate = Hull->GetComponentTransform().TransformPosition(FVector(Deck::GateX, LandSide * (Deck::GateY - 40.f), Deck::GateZ));
+	const FVLShipPlan& P = Plan();
+	const FVector Gate = Hull->GetComponentTransform().TransformPosition(FVector(PlankGateX(0), LandSide * (P.GateY - 40.f), P.GateZ));
 	const FVector On = DeckWorld(H.Local);
 	const FVector Foot = LandPoint;
 	if (H.Stage == 3)
@@ -446,7 +564,7 @@ void AVLTroopShip::TickHandWalks(float Dt)
 			U->GetCharacterMovement()->Velocity = FVector::ZeroVector;
 			if (CVarDeckLog.GetValueOnGameThread() > 0)
 			{
-				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s (team %d) is on the deck of %s (team %d): feet at z %.0f, the deck %.0f over the waterline %.0f"), *U->GetDisplayName(), U->Team, *GetName(), Team,
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s (team %d) is on the deck of %s (%s, team %d): feet at z %.0f, the deck %.0f over the waterline %.0f"), *U->GetDisplayName(), U->Team, *GetName(), KindName(), Team,
 					U->GetFeet().Z, DeckZ(H.Local), GetActorLocation().Z);
 			}
 			continue;
@@ -505,7 +623,8 @@ void AVLTroopShip::DeckFight(float Dt)
 		AVLKing* U = H.Unit.Get();
 		if (H.Stage == 2 && U && U->IsAlive())
 		{
-			Men.Add({ U, &H.Local, &H.ReadyAt, &H.bFresh, &H.bEngaged, INDEX_NONE, i, true, H.Local });
+			// (a boarder that is no swordsman stands where it came aboard: an archer shoots from there)
+			Men.Add({ U, &H.Local, &H.ReadyAt, &H.bFresh, &H.bEngaged, INDEX_NONE, i, UVLSwordsmanCombat::CanFight(U), H.Local });
 			bBoarders |= U->Team != Team;
 		}
 	}
@@ -591,22 +710,8 @@ void AVLTroopShip::DeckFight(float Dt)
 		}
 		else if (M.U->Team != Team)
 		{
-			// a boarder with nobody of the ship's side left aboard: it hacks at the hull from the rail
-			FVector2D Rail = *M.L;
-			if (DeckLevel(*M.L) == 0)
-			{
-				Rail = FVector2D(FMath::Clamp(M.L->X, -540.f, 690.f), (M.L->Y >= 0.f ? 1.f : -1.f) * 215.f);
-			}
-			if (FVector2D::Distance(*M.L, Rail) > 20.f)
-			{
-				Goal = Rail;
-				Face = Rail - *M.L;
-			}
-			else
-			{
-				bStrike = true;
-				Face = FVector2D(0.f, M.L->Y >= 0.f ? 1.f : -1.f);
-			}
+			// a boarder with nobody of the ship's side left on the deck: the ship is about to be theirs (TryCapture)
+			*M.Engaged = false;
 		}
 		else
 		{
@@ -714,6 +819,152 @@ void AVLTroopShip::DeckFight(float Dt)
 	}
 }
 
+// ------------------------------------------------------------------------------------------------ the capture
+
+void AVLTroopShip::TryCapture()
+{
+	if (!CanStorm())
+	{
+		return;
+	}
+	int32 Foe = -1;
+	for (const FHand& H : Hands)
+	{
+		const AVLKing* U = H.Unit.Get();
+		if (!U || !U->IsAlive())
+		{
+			continue;
+		}
+		if (U->Team == Team)
+		{
+			if (H.Stage > 0)
+			{
+				return;         // (one of its side on its gangplank or its deck)
+			}
+			continue;
+		}
+		if (H.Stage == 2 && U->Team >= 0)
+		{
+			Foe = U->Team;
+		}
+	}
+	if (Foe < 0)
+	{
+		return;                 // (no boarder on the deck yet)
+	}
+	for (const FPlace& P : Places)
+	{
+		const AVLKing* U = P.Unit.Get();
+		if (U && P.bAboard && U->IsAlive() && U->GarrisonIn.Get() == this)
+		{
+			return;             // (one of its side aboard: at its place, or on the gangplank)
+		}
+	}
+	CaptureBy(Foe);
+}
+
+void AVLTroopShip::CaptureBy(int32 NewTeam)
+{
+	if (!HasAuthority() || NewTeam == Team || NewTeam < 0 || !IsAfloat())
+	{
+		return;
+	}
+	const int32 OldTeam = Team;
+	// its old side's places: those on their way aboard go about their business, its fallen let go of the hull, anyone
+	// still aboard (only vl.Ship capture takes a ship with defenders) leaps ashore
+	for (FPlace& P : Places)
+	{
+		if (AVLKing* U = P.Unit.Get())
+		{
+			if (U->PendingGarrison.Get() == this)
+			{
+				U->PendingGarrison = nullptr;
+				if (U->IsAlive())
+				{
+					U->StopOrder();
+				}
+			}
+			if (U->GarrisonIn.Get() == this || U->GetAttachParentActor() == this)
+			{
+				if (U->IsAlive())
+				{
+					const FVector Spot = ShoreSpot(U);
+					Release(U, Spot, (Spot - GetActorLocation()).Rotation().Yaw);
+				}
+				else
+				{
+					U->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+					U->GarrisonIn = nullptr;
+				}
+			}
+		}
+		P.Unit = nullptr;
+		P.bAboard = false;
+	}
+	Walks.Reset();
+	Landing.Reset();
+	DeckFeet.Init(FFoot(), Places.Num());
+	// the deck hands: the new side's on the deck (or its gangplank) are its crew; those still on their way stop; the old
+	// side's on their way to throw the boarders off now storm it (they are its foes)
+	TArray<AVLKing*> Crew;
+	for (int32 i = Hands.Num() - 1; i >= 0; --i)
+	{
+		AVLKing* U = Hands[i].Unit.Get();
+		if (!U || U->IsDead() || (U->Team != NewTeam && Hands[i].Stage > 0))
+		{
+			HandAshore(i, false);
+			continue;
+		}
+		if (U->Team != NewTeam)
+		{
+			continue;
+		}
+		if (Hands[i].Stage == 0)
+		{
+			if (U->PendingGarrison.Get() == this)
+			{
+				U->PendingGarrison = nullptr;
+				U->StopOrder();
+			}
+		}
+		else
+		{
+			Crew.Add(U);
+		}
+		Hands.RemoveAt(i);
+	}
+	// it changes side: its course, a galleon's mark, its cloth, its name, the old side's selection (SetTeam)
+	ClearCourse();
+	bCanDock = false;
+	if (AVLGalleon* Galleon = Cast<AVLGalleon>(this))
+	{
+		Galleon->ClearMark();
+	}
+	SetTeam(NewTeam);
+	// the boarders are its crew now, each at a place of its own as if it had come aboard by the gangplank
+	int32 Seated = 0;
+	for (AVLKing* U : Crew)
+	{
+		const int32 Place = FreePlace(U);
+		if (Place == INDEX_NONE)
+		{
+			const FVector Spot = ShoreSpot(U);
+			Release(U, Spot, (Spot - GetActorLocation()).Rotation().Yaw);
+			continue;
+		}
+		Seat(U, Place);
+		++Seated;
+	}
+	if (UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		const FVector At = GetActorLocation();
+		Battle->PushAlertTo(NewTeam, TEXT("The boat was captured"), EVLAlert::Good, &At);
+		Battle->PushAlertTo(OldTeam, TEXT("Our boat was captured"), EVLAlert::Lost, &At);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s (%s) CAPTURED: team %d -> %d; %d boarder(s) aboard as its crew (%d of %d places), hull %.0f"), *GetName(), KindName(), OldTeam, NewTeam,
+		Seated, NumAboard(), GetCapacity(), GetHealth());
+}
+
 void AVLTroopShip::TickDeck(float Dt)
 {
 	if (DeckFeet.Num() != Places.Num())
@@ -750,6 +1001,7 @@ void AVLTroopShip::TickDeck(float Dt)
 		HandsAshore();      // THE RULE: it casts off (or is no longer landed): the boarders leap ashore, nobody rides along
 	}
 	TickHandWalks(Dt);
+	TryCapture();           // (nobody of its side left aboard and a boarder on the deck: it is theirs)
 	DeckFight(Dt);
 	// nobody on the deck is the player's selection (as those aboard: DropFromSelection)
 	if (UVLCommand* Command = UVLCommand::Get(this); Command && Command->NumSelected() > 0)
@@ -770,7 +1022,7 @@ void AVLTroopShip::TickDeck(float Dt)
 		LastRecord = Now;
 		TArray<AVLKing*> In;
 		GetAboard(In);
-		UE_LOG(LogSovereignRealms, Log, TEXT("deck: %s (team %d, hull %.0f): %d of its side aboard, deck hands %d on the deck (%d of the foe), %d coming; %d swings on the deck so far"), *GetName(), Team, GetHealth(),
-			In.Num(), NumHands(-1, true), NumHands(1 - Team, true), Hands.Num() - NumHands(-1, true), DeckSwings);
+		UE_LOG(LogSovereignRealms, Log, TEXT("deck: %s (%s, team %d, hull %.0f): %d of its side aboard, deck hands %d on the deck (%d of the foe), %d coming; room %d of %d; %d swings on the deck so far"), *GetName(), KindName(), Team, GetHealth(),
+			In.Num(), NumHands(-1, true), NumHands(1 - Team, true), Hands.Num() - NumHands(-1, true), StormRoom(), GetCapacity(), DeckSwings);
 	}
 }
