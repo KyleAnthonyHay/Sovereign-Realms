@@ -3,7 +3,8 @@
 
 Usage:
   ue_mcp.py toolsets                         # list toolsets
-  ue_mcp.py describe <toolset_name>          # tools + input schemas in a toolset
+  ue_mcp.py describe <toolset_name> [...]    # tools + input schemas in a toolset (5.9: describe_toolsets)
+  ue_mcp.py schema <Toolset.Tool> [...]      # one tool's schema (5.9: describe_tools)
   ue_mcp.py call <toolset_name> <tool> '<json args>'
   ue_mcp.py raw <method> '<json params>'     # any JSON-RPC method
   Add --img <path.png> to any command: base64 images in the result are written
@@ -68,7 +69,13 @@ def main(a):
     if not a: print(__doc__); return
     cmd = a[0]
     if cmd == "toolsets": show(rpc("tools/call", {"name": "list_toolsets", "arguments": {}}))
-    elif cmd == "describe": show(rpc("tools/call", {"name": "describe_toolset", "arguments": {"toolset_name": a[1]}}))
+    elif cmd == "describe":
+        # (UE 5.9 renamed describe_toolset to describe_toolsets, a list; 5.8's single-name call is tried when that is missing)
+        res = rpc("tools/call", {"name": "describe_toolsets", "arguments": {"toolset_names": a[1:], "include_schemas": True}})
+        if res is not None and "error" in res:
+            res = rpc("tools/call", {"name": "describe_toolset", "arguments": {"toolset_name": a[1]}})
+        show(res)
+    elif cmd == "schema": show(rpc("tools/call", {"name": "describe_tools", "arguments": {"tool_names": a[1:]}}))
     elif cmd == "call":
         args = json.loads(a[3]) if len(a) > 3 else {}
         show(rpc("tools/call", {"name": "call_tool", "arguments": {"toolset_name": a[1], "tool_name": a[2], "arguments": args}}))
