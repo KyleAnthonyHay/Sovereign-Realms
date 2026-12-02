@@ -263,7 +263,7 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 
 	// ---- its ship, its harbour
 	AVLTroopShip* Ship = F.Ship.Get();
-	if (!Ship || Ship->IsSunk())
+	if (!Ship || Ship->IsSunk() || Ship->GetTeam() != Team)       // (2026-12-02: a ship captured is the other side's)
 	{
 		Ship = nullptr;
 		if (UVLFleet* Fleet = UVLFleet::Get(World))

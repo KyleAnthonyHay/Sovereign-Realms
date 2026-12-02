@@ -3005,6 +3005,16 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 	Item.Target = Target;
 	Item.Ground = Target ? Target->GetActorLocation() : Ground;
 	Item.bRun = bRun;
+	// (2026-12-02, the owner: "any troops can storm a boat if its capacity is enough") a foe's ship lying landed: they all
+	// storm it, as many as it has room for (AVLTroopShip::OrderStorm, VLTroopShipBoarding.cpp); the rest attack it as before
+	if (AVLTroopShip* Deck = Item.bAttack && !bQueue && Units.Num() > 0 ? AVLTroopShip::StormTarget(Cast<AVLTroopShip>(Target), Units[0]->Team) : nullptr)
+	{
+		Deck->OrderStorm(Units, bRun);
+		if (Units.Num() == 0)
+		{
+			return true;
+		}
+	}
 	if (Item.bAttack)
 	{
 		// (only those who can fight it: the others are left as they are)

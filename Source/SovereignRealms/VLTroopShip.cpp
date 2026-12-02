@@ -214,6 +214,19 @@ void AVLTroopShip::SetTeam(int32 InTeam)
 	// (its name for the panel and vl.Select; it is no building: nothing with a Team or a Selectable tag)
 	Tags.RemoveAll([](const FName& T) { return T.ToString().StartsWith(TEXT("Name:")); });
 	Tags.Add(FName(*FString::Printf(TEXT("Name:%s%s"), Team == UVLBattle::Enemy ? TEXT("Enemy ") : TEXT(""), KindName())));      // ("Troop Ship", "Galleon")
+	// (2026-12-02, a ship captured: CaptureBy, VLTroopShipBoarding.cpp; the joining game: OnRep_NetState) no longer this
+	// game's player's: out of his selection; his now: shown, whatever the fog of war hid while it was the foe's
+	if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (AVLKing* King = Cast<AVLKing>(PC->GetPawn()); King && King->GetSelected() == this && King->Team != Team)
+		{
+			King->SetSelected(nullptr);
+		}
+	}
+	if (Team == UVLBattle::Mine() && IsHidden() && IsAfloat())
+	{
+		SetActorHiddenInGame(false);
+	}
 	UStaticMesh* M = Hull ? Hull->GetStaticMesh() : nullptr;
 	if (!M)
 	{
@@ -425,7 +438,7 @@ int32 AVLTroopShip::OrderBoard(const TArray<AVLKing*>& Units, bool bRun)
 			continue;
 		}
 		const int32 Place = FreePlace(U);
-		if (Place == INDEX_NONE)
+		if (Place == INDEX_NONE || (Hands.Num() > 0 && Places[Place].Kind != 2 && StormRoom() <= 0))      // (deck hands on it take room too: 2026-12-02)
 		{
 			++Left;
 			continue;
@@ -3787,7 +3800,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShip(TEXT("vl.Ship"),
-		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
+		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | storm [sel|near [m]] | capture [team] | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp   (#n: which ship, default the player's first; X Y in cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
 		{
 			TArray<FString> Args(InArgs);
@@ -3857,6 +3870,41 @@ namespace
 					}
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s %d of %d unit(s)"), *Verb, N, Units.Num());
+			}
+			else if (Verb == TEXT("storm"))
+			{
+				// (2026-12-02) storm [sel | near [m]]: the selection, or the other side's troops within m (default 40) of
+				// the ship, storm it (VLTroopShipBoarding.cpp: as many as it has room for)
+				TArray<AVLKing*> Units;
+				const FString Who = Args.IsValidIndex(1) ? Args[1].ToLower() : TEXT("near");
+				if (Who == TEXT("sel"))
+				{
+					if (UVLCommand* Command = UVLCommand::Get(World))
+					{
+						Command->GetSelection(Units);
+					}
+				}
+				else if (const UVLBattle* Battle = UVLBattle::Get(World))
+				{
+					const float Near = (Args.IsValidIndex(2) ? FCString::Atof(*Args[2]) : 40.f) * 100.f;
+					for (AVLKing* U : Battle->AllUnits())
+					{
+						if (U->IsAlive() && U->Team >= 0 && U->Team != Ship->GetTeam() && !U->bTowerGuard && !U->bAmbient && FVector::Dist2D(U->GetFeet(), Ship->GetActorLocation()) < Near)
+						{
+							Units.Add(U);
+						}
+					}
+				}
+				const int32 Asked = Units.Num();
+				const int32 N = Ship->OrderStorm(Units, true);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: storm %s (%s, team %d): %d of %d set out; room left %d of %d"), *Ship->GetName(), Ship->KindName(), Ship->GetTeam(), N, Asked, Ship->StormRoom(), Ship->GetCapacity());
+			}
+			else if (Verb == TEXT("capture"))
+			{
+				// (2026-12-02) capture [team]: the ship is that side's at once (default the other), as a storm that took it
+				const int32 To = Args.Num() > 1 ? FMath::Clamp(FCString::Atoi(*Args[1]), 0, 1) : 1 - Ship->GetTeam();
+				Ship->CaptureBy(To);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: capture: %s is team %d"), *Ship->GetName(), Ship->GetTeam());
 			}
 			else if (Verb == TEXT("unload"))
 			{
