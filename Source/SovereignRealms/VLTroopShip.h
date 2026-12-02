@@ -266,6 +266,8 @@ public:
 	FString DescribeState() const;
 	/** Moves it there at once (a level's mooring, tests). */
 	void Moor(const FVector& At, float Yaw);
+	/** (tests: vl.Ship remove) Everyone aboard put ashore by the gangplank's foot (at sea: where they are), the ship gone. */
+	void Scrap();
 
 	// ---- docking
 	/** Within DockRange of a berth (and not docked): the dock button shows. */
@@ -855,6 +857,9 @@ public:
 	/** Where a ship in that berth lies once it has come sideways to the land: the water beside its hull clear to SideGap.
 	 *  ForPlan: the plan of the ship it is for (the troop ship's by default; a kind not yet put out: its class's). */
 	FVector2D Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan = nullptr, const AVLTroopShip* For = nullptr) const;     // (For: the ship itself, docking: not kept clear of)
+	/** (2026-12-02) Every berth of the map for a ship of that plan: the chart's open water by the shore sampled every
+	 *  Spacing cm, each berth found there (FindBerth) kept once (none within Spacing of another). vl.Ship berths. */
+	void ListBerths(const FVLShipPlan& Plan, float Spacing, TArray<FVLBerth>& Out) const;
 	float GetSeaZ() const { return ChartSeaZ; }
 
 private:

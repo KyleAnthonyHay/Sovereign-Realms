@@ -5,6 +5,7 @@
 #include "VLBattle.h"
 #include "VLCameraGround.h"
 #include "VLCommand.h"
+#include "VLDock.h"
 #include "VLFleetKinds.h"
 #include "VLFog.h"
 #include "VLGalleon.h"
@@ -1216,6 +1217,25 @@ void AVLTroopShip::Moor(const FVector& At, float Yaw)
 	SetActorLocationAndRotation(At, FRotator(0.f, Yaw, 0.f));
 	SeaZ = At.Z;
 	UpdateLanding();
+}
+
+void AVLTroopShip::Scrap()
+{
+	EndWalks();
+	TArray<AVLKing*> In;
+	GetAboard(In);
+	for (int32 i = 0; i < In.Num(); ++i)
+	{
+		Release(In[i], bLanded ? LandPoint + FVector((i % 5) * 90.f - 180.f, (i / 5) * 90.f, 0.f) : In[i]->GetFeet(), 0.f);
+	}
+	for (FPlace& P : Places)
+	{
+		P.Unit = nullptr;
+		P.bAboard = false;
+	}
+	Landing.Reset();
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship: removed %s (%d put off it)"), *GetName(), In.Num());
+	Destroy();
 }
 
 void AVLTroopShip::ClearCourse()
@@ -3122,6 +3142,28 @@ FVector2D UVLFleet::Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan, cons
 	return At;
 }
 
+void UVLFleet::ListBerths(const FVLShipPlan& Plan, float Spacing, TArray<FVLBerth>& Out) const
+{
+	const int32 Step = FMath::Max(1, FMath::RoundToInt(Spacing / CellSize));
+	for (int32 y = 0; y < DimY; y += Step)
+	{
+		for (int32 x = 0; x < DimX; x += Step)
+		{
+			const FIntPoint C(x, y);
+			FVector2D Land;
+			FVLBerth B;
+			if (!Open[Idx(C)] || !NearestLand(CellMid(C), 900.f, Land) || !FindBerth(CellMid(C), Spacing, CellMid(C), nullptr, B, &Plan))
+			{
+				continue;
+			}
+			if (!Out.ContainsByPredicate([&B, Spacing](const FVLBerth& O) { return FVector2D::DistSquared(O.At, B.At) < FMath::Square(Spacing); }))
+			{
+				Out.Add(B);
+			}
+		}
+	}
+}
+
 // ------------------------------------------------------------------------------------------------ the chart
 
 bool UVLFleet::ToCell(const FVector2D& P, FIntPoint& Out) const
@@ -3890,6 +3932,40 @@ namespace
 				VLFleetKinds::SpawnCommand(World, Args);
 				return;
 			}
+			if (Verb == TEXT("berths"))
+			{
+				// (2026-12-02) berths [troop|galleon|transport|scout] [spacing m]: every berth of the map for that kind, where
+				// it lies snug (the probe of the landings, Tools/unload_probe.py), by a harbour or on a shore
+				const FString What = Args.Num() > 1 ? Args[1].ToLower() : FString(TEXT("troop"));
+				const uint8 Kind = What == TEXT("transport") || What == TEXT("hulk") ? 2 : What.StartsWith(TEXT("scout")) ? 3 : What == TEXT("galleon") ? 1 : 0;
+				const float Spacing = (Args.Num() > 2 ? FCString::Atof(*Args[2]) : 15.f) * 100.f;
+				const AVLTroopShip* Any = PlayersShip(World, -1);
+				if (!Fleet->EnsureChart(Any ? Any->GetActorLocation().Z : Fleet->GetSeaZ()))
+				{
+					return;
+				}
+				const FVLShipPlan& Plan = VLFleetKinds::PlanOf(Kind);
+				TArray<FVLBerth> Berths;
+				Fleet->ListBerths(Plan, Spacing, Berths);
+				UVLHarbours* Harbours = UVLHarbours::Get(World);
+				for (int32 i = 0; i < Berths.Num(); ++i)
+				{
+					const FVLBerth& B = Berths[i];
+					FString Where = TEXT("shore");
+					for (int32 h = 0; Harbours && h < Harbours->GetHarbours().Num(); ++h)
+					{
+						if (FVector2D::Distance(FVector2D(Harbours->GetHarbours()[h].At), B.At) < UVLHarbours::BerthRadius)
+						{
+							Where = FString::Printf(TEXT("harbour %d team %d"), h, Harbours->GetHarbours()[h].Team);
+							break;
+						}
+					}
+					const FVector2D Lie = Fleet->Snug(B, &Plan);
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship berth: #%d kind %d at %.0f %.0f yaw %.0f lie %.0f %.0f land %.0f %.0f %.0f %s"), i, int32(Kind), B.At.X, B.At.Y, B.Yaw, Lie.X, Lie.Y, B.Land.X, B.Land.Y, B.Land.Z, *Where);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship berths: %d for kind %d"), Berths.Num(), int32(Kind));
+				return;
+			}
 			AVLTroopShip* Ship = PlayersShip(World, Index);
 			if (!Ship)
 			{
@@ -4057,6 +4133,11 @@ namespace
 			else if (Verb == TEXT("stop"))
 			{
 				Ship->StopSailing();
+			}
+			else if (Verb == TEXT("remove"))
+			{
+				// (tests) the ship gone at once, nobody aboard (they are put ashore by its gangplank, else killed)
+				Ship->Scrap();
 			}
 			else if (Verb == TEXT("moor") && Args.Num() >= 4)
 			{
