@@ -17,7 +17,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void BeginPlay() override;
 
-	// ---- sound: the soundtrack of the main game (S_Music_1..8, one after another) and its ambience
+	// ---- sound: the soundtrack of the main game (S_Music_1..11, one after another) and its ambience
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio")
 	float MusicVolume = 0.32f;
 
@@ -173,7 +173,7 @@ private:
 	TSharedPtr<struct FStreamableHandle> SongLoad;
 	bool bSongLoading = false;
 	int32 SongFailures = 0;         // songs in a row that would not load (all of them: the music gives up)
-	static constexpr int32 NumSongs = 8;        // S_Music_1..8
+	static constexpr int32 NumSongs = 11;       // S_Music_1..11
 	int32 Song = -1;
 	/** The next song. bNow (the player has just turned the music on): loaded at once and started with a short fade;
 	 *  otherwise loaded in the background and faded in (one song after another). */
