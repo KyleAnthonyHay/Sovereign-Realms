@@ -77,6 +77,47 @@ namespace
 	}
 }
 
+AVLTroopShip* FVLCommander::FerryShip(UVLBattle* B, int32 PartySize) const
+{
+	const UVLFleet* Fleet = B ? UVLFleet::Get(B->GetWorld()) : nullptr;
+	const AActor* Castle = B ? B->GetCastle(Team) : nullptr;
+	if (!Fleet)
+	{
+		return nullptr;
+	}
+	AVLTroopShip* Best = nullptr;
+	float BestScore = -1.f;
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		AVLTroopShip* Ship = S.Get();
+		if (!Ship || Ship->GetTeam() != Team || !Ship->IsAfloat() || (Ship->ShipKind() != 0 && Ship->ShipKind() != 2))
+		{
+			continue;           // (the galleons and the scout boats are its fleet's: RunFleet)
+		}
+		const bool bHome = Castle && Ship->IsLanded() && !OverSea(B, Castle->GetActorLocation(), Ship->GetLandPoint());
+		if (PartySize > 0 && !bHome)
+		{
+			continue;           // (a party boards at home)
+		}
+		float Score = bHome ? 10.f : 0.f;
+		if (PartySize > AVLTroopShip::Capacity())
+		{
+			Score += Ship->GetCapacity() / 10.f;                // (the more it takes, the better)
+		}
+		else
+		{
+			Score += Ship->ShipKind() == 0 ? 2.f : 1.f;         // (the quicker)
+		}
+		Score += Ship == Ferry.Ship.Get() ? 0.5f : 0.f;
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = Ship;
+		}
+	}
+	return Best;
+}
+
 bool FVLCommander::OverSea(UVLBattle* B, const FVector& From, const FVector& To) const
 {
 	const UVLGrid* Grid = B ? UVLGrid::Get(B->GetWorld()) : nullptr;
@@ -262,21 +303,13 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 	const FVector HomeLand = Castle->GetActorLocation();
 
 	// ---- its ship, its harbour
+	// (2026-12-02) a transport of its side afloat (the troop ship, the Hulk: FerryShip), never one of its fleet's
+	// galleons or scout boats (VLAIFleet.cpp). A ship sunk, sinking or taken by the foe's boarders is no longer its
+	// ferry: a crossing under way with it is given up (below), and the next look takes another
 	AVLTroopShip* Ship = F.Ship.Get();
-	if (!Ship || Ship->IsSunk() || Ship->GetTeam() != Team)       // (2026-12-02: a ship captured is the other side's)
+	if (!Ship || !Ship->IsAfloat() || Ship->GetTeam() != Team || (Ship->ShipKind() != 0 && Ship->ShipKind() != 2))     // (a ship captured is the other side's)
 	{
-		Ship = nullptr;
-		if (UVLFleet* Fleet = UVLFleet::Get(World))
-		{
-			for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
-			{
-				if (S.IsValid() && S->GetTeam() == Team && !S->IsSunk())
-				{
-					Ship = S.Get();
-					break;
-				}
-			}
-		}
+		Ship = F.Stage == FVLFerry::EStage::Idle ? FerryShip(B, 0) : nullptr;
 		F.Ship = Ship;
 	}
 	if (!F.bHasHome)
@@ -627,7 +660,16 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 		{
 			break;
 		}
-		const int32 Room = AVLTroopShip::Capacity();
+		// (2026-12-02) the transport for this crossing: a Hulk lying at home for a party the troop ship cannot take (its big
+		// landing waves: 48 aboard, off by two gangplanks), else the quicker troop ship
+		if (AVLTroopShip* Better = FerryShip(B, Body.Num()); Better && Better != Ship && Better->NumAboard() == 0)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] ferry: %s (%s, %d aboard at most) takes the next crossing instead of %s (%d of the field army at home)"), Team, *FerryClk(Clock),
+				*Better->GetName(), Better->KindName(), Better->GetCapacity(), *Ship->GetName(), Body.Num());
+			Ship = Better;
+			F.Ship = Better;
+		}
+		const int32 Room = Ship->GetCapacity();
 		const int32 Want = FMath::Clamp(AttackWant(B), MinAttackSize, Room);
 		if (Body.Num() < Want)
 		{

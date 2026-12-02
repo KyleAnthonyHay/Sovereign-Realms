@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "VLAIWorld.h"
+#include "Templates/Function.h"
 
 class UVLBattle;
 class AVLKing;
@@ -68,6 +69,13 @@ struct FVLAIProfile
 	float PullBack = 0.25f;        // a troop below this share of its health leaves the fight for the castle (0 = never)
 	bool bAvoidTowers = true;      // keeps its holding points and raids out of the foe's tower reach
 	float PushAfter = 1500.f;      // the clock (s) from which, about even or ahead, it goes for the castle (FinalPush)
+	// ---- the fleet (VLAIFleet.cpp: only on a map where it has a harbour)
+	float ScoutFrom = 90.f;        // the clock (s) from which it buys a scout boat
+	float GalleonFrom = 300.f;     // ... a galleon (with spare gold, and the foe has ships or something by the shore)
+	int32 Galleons = 1;            // galleons it keeps
+	bool bHulk = true;             // a Hulk for its big landing waves (a map of several lands)
+	int32 FleetReserve = 150;      // gold it keeps after buying a warship or a scout (not the transport its ferry needs; never more than its stores hold besides)
+	float ShipRetreat = 0.4f;      // a warship or a scout below this share of its hull goes home to be mended
 
 	static FVLAIProfile For(int32 Difficulty);
 };
@@ -200,6 +208,49 @@ struct FVLFerry
 };
 
 /**
+ * The commander's ships besides the one its ferry sails (VLAIFleet.cpp, FVLCommander::RunFleet). Nothing of it is a
+ * list of its ships: they are asked of the fleet by side at every look (a ship sunk, or taken by the foe's boarders,
+ * is simply no longer among them), and what each is about is kept by the ship's weak pointer and dropped with it.
+ */
+struct FVLNavy
+{
+	enum class ETask : uint8 { None, Station, Hunt, Bombard, Escort, Patrol, Flee, Mend };
+	struct FShipTask
+	{
+		ETask Task = ETask::None;
+		TWeakObjectPtr<AActor> Target;          // what a galleon goes for
+		FVector Goal = FVector::ZeroVector;     // where it was last sent
+		float Since = 0.f;                      // (Clock) the task began
+		float LastOrder = -100.f;
+	};
+	TMap<TWeakObjectPtr<AVLTroopShip>, FShipTask> Tasks;
+	/** The foe's ships it has seen (by its ships, troops and buildings): where, and when (Clock). */
+	TMap<TWeakObjectPtr<AVLTroopShip>, FVector4f> FoeShips;
+	/** A point of the water a galleon can shell a building from (x, y; z 1: there is one, 0: none; w: when looked). */
+	TMap<TWeakObjectPtr<AActor>, FVector4f> Stands;
+	FVector Station = FVector::ZeroVector;      // where its warships lie when idle: off its harbour toward the foe
+	bool bStation = false;
+	TArray<FVector> ScoutRoute;                 // a scout boat's patrol: off the foe's coast and harbour
+	float ScoutRouteAt = -1000.f;
+	float NextLook = 0.f;
+	float NextBuy = 0.f;
+	float NoTransportSince = -1.f;
+	float ScoutLostAt = -1000.f;
+	float GalleonLostAt = -1000.f;
+	int32 ScoutsHad = 0, GalleonsHad = 0;       // (how many it had at the last look: one fewer is a loss)
+	int32 Bought[4] = { 0, 0, 0, 0 };           // ships it bought, by kind (the report)
+	int32 Repairs = 0;
+	/** Saving for a galleon (all else there): the gold and food its building (ManageBuilding, ManageUpgrades) and its
+	 *  recruiting (Recruit) leave in hand, as for a mine over the sea; 0: not saving. At most SaveFor s at a time. */
+	int32 SaveGold = 0, SaveFood = 0;
+	float SaveSince = -1.f;
+	float NoSaveUntil = 0.f;
+	static constexpr float SaveFor = 360.f;
+	bool bHarbour = false;                      // it has a harbour on this map (looked once the harbours are known)
+	bool bLooked = false;
+};
+
+/**
  * One kingdom's commander: the main game's FSRCommander and USRAISubsystem grown into a commander of three layers, on
  * this game's units, buildings and orders (UVLCommand's standing orders). It plays by the player's rules and knows only
  * what it has seen (the player's troops within SightRadius of its own troops and buildings, its Spy's 33.8 m, a Spy
@@ -284,6 +335,8 @@ struct FVLCommander
 
 	// ---- the sea (VLAIFerry.cpp): on a map of several lands its attacks go by its troop ship
 	FVLFerry Ferry;
+	// ---- its fleet (VLAIFleet.cpp): on any map where it has a harbour, the ships it buys and sails besides its ferry
+	FVLNavy Navy;
 
 	// ---- economy
 	float ShieldRatio = 0.55f;
@@ -294,6 +347,7 @@ struct FVLCommander
 	TMap<int32, float> BuildBlocked;    // a kind of building that found no room: not tried again until then
 
 	static constexpr float SightRadius = 2600.f;
+	static constexpr float ShipSight = 6900.f;      // a ship's view (vl.Fog.ShipScale 2: twice a swordsman's), x AVLTroopShip::SightScale
 	static constexpr float MemoryTime = 90.f;
 	static constexpr float DefendRadius = 3200.f;
 	static constexpr float RetreatFraction = 0.3f;
@@ -378,6 +432,24 @@ private:
 	AActor* ExpeditionVein(UVLBattle* B, const TArray<AVLKing*>& Envoys, FVector* OutAt) const;
 	/** Its Builders over the sea (Envoys) claim their land's free veins; their guards keep with them. */
 	void RunEnvoys(UVLBattle* B, const TArray<AVLKing*>& Envoys);
+	/** The ship its ferry sails: a transport of its side afloat (the Hulk for a party the troop ship cannot take, else
+	 *  the quicker troop ship; one lying at home first). Never a galleon or a scout boat (its fleet's). Null: none. */
+	AVLTroopShip* FerryShip(UVLBattle* B, int32 PartySize) const;
+	// the fleet (VLAIFleet.cpp)
+	/** One look at its fleet (on a map where it has a harbour): what it buys and mends at its harbour, and what its
+	 *  galleons and scout boats do. */
+	void RunFleet(UVLBattle* B);
+	void FleetBuy(UVLBattle* B, int32 Harbour, const TArray<AVLTroopShip*>& Own);
+	void FleetMend(UVLBattle* B, int32 Harbour, const TArray<AVLTroopShip*>& Own);
+	void RunGalleon(UVLBattle* B, int32 Harbour, AVLTroopShip* Ship, FVLNavy::FShipTask& T);
+	void RunScout(UVLBattle* B, int32 Harbour, AVLTroopShip* Ship, FVLNavy::FShipTask& T);
+	/** A galleon's target by the shore (a foe's building or troop it can shell from the water), or null. */
+	AActor* ShoreTarget(UVLBattle* B, AVLTroopShip* Ship, const FVector* Near, float NearRadius, FVector& OutStand);
+	/** A point of open water From can sail to, with room for a hull lying there in any heading (never docked), on rings
+	 *  MinR to MaxR round Target, within Within of it (DistTo: cm from a point to it); the nearest From. False: none. */
+	bool StandOff(UVLBattle* B, const FVector2D& From, const FVector2D& Target, TFunctionRef<float(const FVector2D&)> DistTo, float MinR, float MaxR, float Within, FVector2D& Out) const;
+	/** Is the ship home: within reach of its harbour (where it is mended)? Else it is sent there; true once in reach. */
+	bool SendToMend(UVLBattle* B, int32 Harbour, AVLTroopShip* Ship, FVLNavy::FShipTask& T);
 	// squads (VLAISquads.cpp)
 	void ManageSquads(UVLBattle* B, TArray<AVLKing*>& Pool);
 	void RunSquads(UVLBattle* B);
