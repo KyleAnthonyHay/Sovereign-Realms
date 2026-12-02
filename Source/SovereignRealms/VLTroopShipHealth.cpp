@@ -63,6 +63,7 @@ float AVLTroopShip::TakeHit(float Amount, int32 ByTeam)
 				Battle->Damage(Unit, 1e6f, nullptr, ByTeam);
 			}
 		}
+		HandsAshore();          // (its deck hands, a foe's boarders among them, leap ashore: VLTroopShipBoarding.cpp)
 		StartSinking();
 	}
 	ForceNetUpdate();
