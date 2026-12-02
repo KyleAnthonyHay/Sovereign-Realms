@@ -2259,6 +2259,26 @@ void AVLTroopShip::TickApart(float Dt)
 			Best = P;
 		}
 	}
+	if (Best == Pos)
+	{
+		// (keels crossing: no small step parts them by the measure) away from the other's keel, square to it, toward the
+		// side its own middle lies on; else straight away from the other's middle; else either way abeam
+		const FVector2D OPos(Over[0]->GetActorLocation());
+		const FVector2D OFwd = Dir2D(Over[0]->GetActorRotation().Yaw);
+		const FVector2D D = Pos - OPos;
+		FVector2D Sq = D - OFwd * FVector2D::DotProduct(D, OFwd);
+		Sq = Sq.SizeSquared() > 1.f ? Sq.GetSafeNormal() : FVector2D(-OFwd.Y, OFwd.X);
+		const FVector2D MySide(-Dir2D(Yaw).Y, Dir2D(Yaw).X);
+		for (const FVector2D& Way : { Sq, D.GetSafeNormal(), MySide, -MySide, -Sq })
+		{
+			const FVector2D P = Pos + Way * Step;
+			if (!Way.IsNearlyZero() && Fleet->HullAground(P, Yaw, &Plan()) <= Aground)
+			{
+				Best = P;
+				break;
+			}
+		}
+	}
 	if (!bApart)
 	{
 		bApart = true;
