@@ -822,6 +822,11 @@ void AVLTroopShip::DropFromSelection()
 
 void AVLTroopShip::Disembark(AVLKing* Unit)
 {
+	if (const int32 Hand = HandOf(Unit); Hand != INDEX_NONE)
+	{
+		HandAshore(Hand, false);   // (a deck hand: onto the shore by the gangplank's foot; VLTroopShipBoarding.cpp)
+		return;
+	}
 	const int32 Place = PlaceOf(Unit);
 	if (!Unit || Place == INDEX_NONE)
 	{
@@ -2213,6 +2218,7 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	{
 		TickTroops(Dt);
 		TickWalks(Dt);
+		TickDeck(Dt);           // (the deck as ground: boarders, the fight on it; VLTroopShipBoarding.cpp)
 		TickLanding(Dt);
 		TickTrip(Dt);
 		if (GetNetMode() == NM_ListenServer)

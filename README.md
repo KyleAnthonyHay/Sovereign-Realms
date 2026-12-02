@@ -2246,8 +2246,8 @@ without a reference picture, from the grain ship's art language).
   `Source/SovereignRealms/VLTroopShipDeck.inl` for the game: change the model there, never the `.inl`.
 - **Aboard** a unit is garrisoned in the ship (`AVLKing::GarrisonIn`, as on a watch tower's lookout): it stands at a
   place of its own, attached to the hull (it rides, heaves and rolls with it), its movement off, takes no orders and
-  chases nobody. Archers aboard shoot from the deck (with the lookout's reach); nobody with a sword reaches those
-  aboard. **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
+  chases nobody. Archers aboard shoot from the deck (with the lookout's reach). A blade reaches those aboard only by
+  storming the deck (below). **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
 - **Boarding** (`OrderBoard`; a right click on the ship, also command mode's): they march to the gangplank's
   foot and go up it one every 0.3 s. Only where the ship is LANDED: lying still within a gangplank's reach (6.2 m)
   of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Nobody
@@ -2258,6 +2258,19 @@ without a reference picture, from the grain ship's art language).
   (`TakeControlOf`: Enter, J, a double click, the hero chip; an alert says he is aboard). Those selected drop out of
   the selection as they set foot on the gangplank (`AVLTroopShip::DropFromSelection`, every frame, in the joining
   game too, from its copy of who is aboard); ashore again they are selectable. The ship itself stays selectable.
+- **The deck as ground** (2026-12-01, the owner: "make the enemy ships a walkable surface area for both sides";
+  `VLTroopShipBoarding.cpp`): a ship lying LANDED (gangplank out, still, afloat: `CanStorm`) can be stormed by either
+  side. Swordsmen and King David sent at it (a right click, an attack order, or their own fights: a foe aboard such a
+  ship is no longer out of a blade's reach, `UVLBattle::FindFoeIn`) march to its gangplank, run up it and stand on the
+  deck as **deck hands** (`OrderStorm`; up to 24 a side), riding the hull at the deck's own height: the main deck, the
+  castles by their stairs (`DeckZ`). There every swordsman fights the nearest foe aboard: the ship's own swordsmen
+  step off their places to meet the boarders (and go back once the deck is clear), its archers shoot, its side's
+  swordsmen ashore come up to throw the boarders off (down again 3 s after the last). With nobody of the ship's side
+  left aboard, the boarders hack at the hull from the rail. **When the ship casts off (sails, no longer landed) or
+  sinks, its boarders leap ashore by the gangplank's foot**: they never ride along. A ship not landed is out of reach as
+  before (only its hull, from the shore). Deck hands are not selectable (as everyone aboard); an order to one (the AI's)
+  puts it ashore. `vl.Deck.Log 1|2` (default 1): each hand aboard with its feet's height, each first fight, a record
+  every 2 s (`deck: ...`); 2: every swing.
 - **Unload** (2026-12-01, the owner: "they all left at one spot and overlapped ... the troops should come off and
   spread out"; "when we click that button have the cursor pop up where we set a waypoint"): the panel's Unload
   button (docked, with anyone aboard; it has no key) arms the **Unload pick** (`EVLArm::Unload`,
