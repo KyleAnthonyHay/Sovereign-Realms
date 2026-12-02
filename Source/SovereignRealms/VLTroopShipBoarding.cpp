@@ -362,7 +362,7 @@ int32 AVLTroopShip::OrderStorm(TArray<AVLKing*>& Units, bool bRun)
 	{
 		const int32 By = Units[0] ? Units[0]->Team : -1;
 		UVLBattle* Battle = UVLBattle::Get(this);
-		if (Battle && By >= 0 && By != Team && (By == UVLBattle::Mine() || Battle->IsHuman(By)))
+		if (Battle && By >= 0 && By != Team && !Command->bOwnFight && (By == UVLBattle::Mine() || Battle->IsHuman(By)))      // (an order, not their own fights)
 		{
 			const FVector At = GetActorLocation();
 			Battle->PushAlertTo(By, TEXT("The boat is full: no room aboard to storm it"), EVLAlert::Info, &At);

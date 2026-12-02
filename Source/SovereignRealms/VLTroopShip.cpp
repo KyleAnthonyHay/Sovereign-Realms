@@ -942,6 +942,10 @@ void AVLTroopShip::Disembark(AVLKing* Unit)
 	{
 		return;                 // at sea: it stays aboard (TickTroops drops the order it was given)
 	}
+	if (Hands.ContainsByPredicate([this](const FHand& H) { return H.Stage > 0 && H.Unit.IsValid() && H.Unit->IsAlive() && H.Unit->Team != Team; }))
+	{
+		return;                 // (2026-12-02) boarders on its deck: it fights them where it stands (the ship is taken only once its side aboard are dead)
+	}
 	Walks.RemoveAll([Unit](const FWalk& W) { return W.Unit.Get() == Unit; });
 	Places[Place].Unit = nullptr;
 	Places[Place].bAboard = false;
