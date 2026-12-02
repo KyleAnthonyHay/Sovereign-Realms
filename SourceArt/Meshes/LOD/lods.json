@@ -4083,24 +4083,21 @@
  },
  "SM_Dock": {
   "set": "buildings",
-  "triangles": 45276,
+  "triangles": 45980,
   "levels": [
    {
     "level": 1,
     "file": "SM_Dock_L1.gltf",
     "voxel": 0.25,
-    "triangles": 4396,
+    "triangles": 4390,
     "slots": [
      "stone",
      "plank",
      "beam",
      "beam_v",
-     "log_end",
-     "bark",
      "paint",
      "glow",
-     "metal",
-     "moss"
+     "metal"
     ]
    }
   ]
@@ -4291,6 +4288,55 @@
      "window",
      "metal",
      "gold",
+     "cloth"
+    ]
+   }
+  ]
+ },
+ "SM_ScoutBoat": {
+  "set": "buildings",
+  "triangles": 103284,
+  "levels": [
+   {
+    "level": 1,
+    "file": "SM_ScoutBoat_L1.gltf",
+    "voxel": 0.125,
+    "triangles": 27542,
+    "slots": [
+     "plank",
+     "beam",
+     "beam_v",
+     "paint",
+     "glow",
+     "metal",
+     "gold",
+     "cloth"
+    ]
+   }
+  ]
+ },
+ "SM_Transport": {
+  "set": "buildings",
+  "triangles": 268736,
+  "levels": [
+   {
+    "level": 1,
+    "file": "SM_Transport_L1.gltf",
+    "voxel": 0.125,
+    "triangles": 68714,
+    "slots": [
+     "stone",
+     "plank",
+     "beam",
+     "beam_v",
+     "wool",
+     "paint",
+     "glow",
+     "window",
+     "metal",
+     "gold",
+     "moss",
+     "stone_mossy",
      "cloth"
     ]
    }

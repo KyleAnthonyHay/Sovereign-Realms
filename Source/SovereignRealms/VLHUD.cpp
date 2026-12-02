@@ -120,6 +120,7 @@ void AVLHUD::BeginPlay()
 
 void AVLHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	HideJoinBox(true);     // (the box lives on the game viewport, which outlives this HUD)
 	if (bSettingsDirty)
 	{
 		SaveSettings();
@@ -631,6 +632,11 @@ void AVLHUD::DrawHUD()
 		return;
 	}
 	BeginFrame();
+	// the Join panel's text field: put away the first frame the panel is not drawn (it was not synced last frame)
+	if (bJoinBoxUp && JoinBoxFrame + 1 < GFrameCounter)
+	{
+		HideJoinBox();
+	}
 
 	UVLBattle* Battle = UVLBattle::Get(this);
 	// the title screen when the game comes up without a match to start (the boot, Main menu); it goes when one starts

@@ -1,0 +1,21 @@
+{
+ "name": "SM_ScoutBoat_L1",
+ "faces": 13771,
+ "collision": "none",
+ "bounds": [
+  [
+   -5.25,
+   -1.75,
+   -0.75
+  ],
+  [
+   8.5,
+   1.75,
+   11.0
+  ]
+ ],
+ "lights": [],
+ "lod_of": "SM_ScoutBoat",
+ "voxel": 0.125,
+ "triangles": 27542
+}

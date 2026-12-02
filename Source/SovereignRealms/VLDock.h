@@ -57,10 +57,10 @@ struct FVLShipOffer
 	FString Name;                           // "Troop Ship"
 	FString Blurb;                          // what its button's card says of it
 	FVLCost Cost;
-	/** Ships of this kind (its Class exactly) a side may have afloat; every kind together: UVLHarbours::MaxShips. */
+	/** Ships of this kind a side may have afloat; every kind together: UVLHarbours::MaxShips. */
 	int32 Cap = 3;
-	/** What is put out: AVLTroopShip, or a kind made from it. */
-	TSubclassOf<AVLTroopShip> Class;
+	/** What is put out: AVLTroopShip::ShipKind (0 the troop ship, 1 the galleon: UVLFleet::SpawnShip). */
+	uint8 Kind = 0;
 };
 
 /** Why a harbour's Buy or Repair cannot be done now (None: it can). */
@@ -85,7 +85,7 @@ public:
 	/** The price of a kind (Offers()[Offer]; the troop ship's by default). */
 	static FVLCost ShipCost(int32 Offer = 0);
 	/** Gold a point of hull health a ship lacks (half VLRules::CornerRepairGoldPerHp: a hull mended from nothing, 3200,
-	 *  costs 160, about half a new ship's gold), at least RepairMinGold. */
+	 *  costs 160, about half a new troop ship's gold; a galleon's 4800, 240), at least RepairMinGold. */
 	static constexpr float RepairGoldPerHp = 0.05f;
 	static constexpr int32 RepairMinGold = 10;
 	static FVLCost RepairCost(const AVLTroopShip* Ship);

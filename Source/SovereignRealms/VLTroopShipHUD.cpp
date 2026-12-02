@@ -373,7 +373,7 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		if (bOwn)
 		{
 			Lines.Add(TEXT("Click it: buy a new troop ship (it comes to a free berth here) or repair your ships lying by it."));
-			Lines.Add(FString::Printf(TEXT("A ship costs %d gold + %d food; %d ships at most."), UVLHarbours::ShipCost().Gold, UVLHarbours::ShipCost().Food, UVLHarbours::MaxShips));
+			Lines.Add(FString::Printf(TEXT("A troop ship costs %d gold + %d food (a galleon more); %d ships at most."), UVLHarbours::ShipCost().Gold, UVLHarbours::ShipCost().Food, UVLHarbours::MaxShips));
 		}
 		else
 		{
@@ -401,7 +401,7 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 	const int32 Ships = Harbours->CountShips(Hb.Team);
 	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
 	Text(bMine ? TEXT("Harbour") : TEXT("Enemy Harbour"), TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
-	Text(bMine ? FString::Printf(TEXT("Troop ships: %d / %d  -  buy new ones, repair hulls lying within %.0f m"), Ships, UVLHarbours::MaxShips, UVLHarbours::Reach() / 100.f)
+	Text(bMine ? FString::Printf(TEXT("Ships: %d / %d  -  buy new ones, repair hulls lying within %.0f m"), Ships, UVLHarbours::MaxShips, UVLHarbours::Reach() / 100.f)
 		: FString(TEXT("The enemy buys and mends its troop ships here")), TX + U(52.f), TY + U(25.f), U(14.f), DimInk);
 	if (!bMine)
 	{
@@ -487,9 +487,9 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 			}
 		}
 		const float Frac = Ship->GetHealthFrac();
-		Text(FString::Printf(TEXT("Ship %d"), Num), TX, RY, U(14.f), Parchment, AlignLeft, Bold);
-		Meter(TX + U(64.f), RY + U(6.f), U(130.f), U(8.f), Frac, Health(Frac));
-		Text(FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth())), TX + U(202.f), RY, U(13.f), DimInk);
+		Text(FString::Printf(TEXT("%d. %s"), Num, Ship->KindName()), TX, RY, U(14.f), Parchment, AlignLeft, Bold);
+		Meter(TX + U(104.f), RY + U(6.f), U(96.f), U(8.f), Frac, Health(Frac));
+		Text(FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth())), TX + U(206.f), RY, U(13.f), DimInk);
 		const EVLHarbourNo No = Harbours->CanRepair(SelIdx, Hb.Team, Ship);
 		if (No == EVLHarbourNo::NotDamaged)
 		{

@@ -2,16 +2,19 @@
 
   SM_Dock   a timber pier. Origin: the middle of its LAND end, at the top of the deck (the deck top is z = 0, flat
             all over). It runs out along -Y: a walkway 3 m wide and 9 m long, then a cross platform 8 x 3.5 m (a T).
-            Log piles go down to z = -4 (the sea lies about 1 m under the deck); the piles at the edges stand proud
-            of the deck, several with a stone block and a lantern on top; bollards with rope, a ladder, braces.
+            Square timber piles with iron shoes go down to z = -4 (the sea lies about 1 m under the deck); the
+            piles at the edges stand proud of the deck, with a stone cap or a stone block and a lantern on top;
+            crossed braces under the deck, bollards with rope, two ladders (the facelift of 2026-12-01: the plan,
+            the deck and the lanterns are where they were).
             Nothing stands in the way: the clear deck is 2.5 m wide on the walkway, more on the head.
             Sidecar: "moor" [x, y, z, yaw] where SM_Boat floats: alongside the seaward face of the head, its starboard
             side 30 cm off the piles, bow toward +X; "props" crates and barrels for the head's corners.
+  SM_Port_Rowboat   a 4 m rowing boat with a cargo of sacks, for the water between the piers (build_rowboat()).
   SM_Boat   the grain ship: built by boat.py (References/Remake/boat_grain.png), exported here too so that running
             this script keeps it. Origin: its middle on the waterline (z = 0 is the water). Long axis X, bow +X.
             (Until 2026-11-22 it was a 4 m rowing boat moored along the walkway: build_rowboat() below.)
 
-Run:  Blender -b --factory-startup --python Tools/blender/assets/dock.py -- [--no-render] [--cpu] [--samples N]
+Run:  Blender -b --factory-startup --python Tools/blender/assets/dock.py -- [--no-render] [--no-boat] [--cpu] [--samples N]
 """
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -77,51 +80,77 @@ def build_dock():
     for y in (-WALK_LEN - HEAD_LEN, -WALK_LEN - 2):
         v.box(OX - HEAD_HW, OY + y, OZ - 5, OX + HEAD_HW, OY + y + 2, OZ - 2, "beam")
 
-    # ---- piles: logs from the sea bed, at the edges (their middles on the edge line: 25 cm onto the deck at most)
+    # ---- piles (the facelift of 2026-12-01: square timbers with iron shoes and stone caps, where round logs stood;
+    #      every pile stands where it stood, the lanterns too: the levels' lamps are placed from this mesh's lights)
     X, Y, Z = v.grid()
 
-    def pile(x, y, top, lantern=False, r=2.3):
+    def pile(x, y, top, lantern=False, coil=False):
         """(x, y): its middle, voxels from the origin. top: voxels above the deck."""
         cx, cy = OX + x, OY + y
-        m = ((X + 0.5 - cx) ** 2 + (Y + 0.5 - cy) ** 2 <= r * r) & (Z < OZ + top)
-        v.where(m, "log")
-        v.c[m] = V.rgb(DARK[int(rng.integers(0, len(DARK)))])
-        wet = m & (Z < OZ + WATER + 2)                               # dark and green at the waterline
-        v.c[wet] = V.rgb("#8a8a70")
+        core = (X >= cx - 2) & (X < cx + 2) & (Y >= cy - 2) & (Y < cy + 2)
+        m = core & (Z < OZ + top)
+        v.where(m, "post", ["#ffffff", "#f0dcc0", "#e2c8a6"][int(rng.integers(0, 3))])
+        v.c[m & (Z < OZ + WATER + 2)] = V.rgb("#8a8a70")                # dark and green at the waterline
         v.where(m & (Z >= OZ + WATER - 1) & (Z < OZ + WATER + 1) & (rng.random(v.n) < 0.5), "moss")
-        v.where(((X + 0.5 - cx) ** 2 + (Y + 0.5 - cy) ** 2 <= (r + 0.8) ** 2) & (Z >= OZ - 6) & (Z < OZ - 5), "metal")   # an iron band
+        ring = (X >= cx - 3) & (X < cx + 3) & (Y >= cy - 3) & (Y < cy + 3) & ~core
+        v.where(ring & (Z >= OZ - 5) & (Z < OZ - 3), "metal")            # iron shoes: under the deck, over the water
+        v.where(ring & (Z >= OZ + WATER + 4) & (Z < OZ + WATER + 5), "metal")
+        z = OZ + top
         if lantern:
-            z = OZ + top
             v.box(cx - 3, cy - 3, z, cx + 3, cy + 3, z + 5, "stone", "#e6dfd2")
             v.box(cx - 3, cy - 3, z + 5, cx + 3, cy + 3, z + 6, "stone", "#cfc7ba")
             K.lantern(v, cx, cy, z + 6, 4)
         else:
-            v.where(((X + 0.5 - cx) ** 2 + (Y + 0.5 - cy) ** 2 <= (r - 0.9) ** 2) & (Z == OZ + top), "log", "#d4ac84")   # a domed top
+            v.box(cx - 3, cy - 3, z - 1, cx + 3, cy + 3, z + 1, "stone", "#dcd6ca")      # a stone cap
+            v.box(cx - 2, cy - 2, z + 1, cx + 2, cy + 2, z + 2, "stone", "#efe9dc")
+        if coil:                                                         # a mooring rope coiled round its foot
+            v.where(ring & (Z >= OZ) & (Z < OZ + 2), "paint", "#c8a467")
+            v.c[ring & (Z == OZ + 1)] = V.rgb("#a88848")
 
-    walk_piles = [(-WALK_HW, -3, 4, True), (WALK_HW, -3, 4, True), (-WALK_HW, -26, 5, False), (WALK_HW, -26, 5, False),
-                  (-WALK_HW, -49, 4, True), (WALK_HW, -49, 5, False)]
+    walk_piles = [(-WALK_HW, -3, 4, True), (WALK_HW, -3, 4, True), (-WALK_HW, -26, 4, False), (WALK_HW, -26, 4, False),
+                  (-WALK_HW, -49, 4, True), (WALK_HW, -49, 4, False)]
     head_piles = [(-HEAD_HW + 1, -WALK_LEN - 1, 4, True), (HEAD_HW - 1, -WALK_LEN - 1, 4, True),
                   (-HEAD_HW + 1, -WALK_LEN - HEAD_LEN + 1, 4, True), (HEAD_HW - 1, -WALK_LEN - HEAD_LEN + 1, 4, True),
-                  (-11, -WALK_LEN - HEAD_LEN + 1, 5, False), (11, -WALK_LEN - HEAD_LEN + 1, 5, False),
-                  (-WALK_HW - 1, -WALK_LEN + 1, 5, False), (WALK_HW + 1, -WALK_LEN + 1, 4, True)]
-    for (x, y, top, lan) in walk_piles + head_piles:
-        pile(x, y, top, lan)
-    # cross braces between the piles, above the water
+                  (-11, -WALK_LEN - HEAD_LEN + 1, 3, False), (11, -WALK_LEN - HEAD_LEN + 1, 3, False),
+                  (-WALK_HW - 1, -WALK_LEN + 1, 4, False), (WALK_HW + 1, -WALK_LEN + 1, 4, True)]
+    for i, (x, y, top, lan) in enumerate(walk_piles + head_piles):
+        pile(x, y, top, lan, coil=(i in (3, 10)))
+
+    def x_brace(a0, a1, fixed, axis):
+        """Two crossing diagonals under the deck between two piles (along x at y = fixed, or along y at x = fixed)."""
+        zh, zl = OZ - 6, OZ + WATER + 4
+        n = a1 - a0
+        for i in range(n):
+            f = i / float(max(1, n - 1))
+            for zz in (zh - int(round(f * (zh - zl))), zl + int(round(f * (zh - zl)))):
+                if axis == "x":
+                    v.box(OX + a0 + i, OY + fixed, zz, OX + a0 + i + 1, OY + fixed + 1, zz + 2, "beam")
+                else:
+                    v.box(OX + fixed, OY + a0 + i, zz, OX + fixed + 1, OY + a0 + i + 1, zz + 2, "beam")
+
+    # walers over the water and crossed braces: across each pair of piles, and along both sides of the walkway and
+    # the head's faces
     for (y, x0, x1) in ((-3, -WALK_HW, WALK_HW), (-26, -WALK_HW, WALK_HW), (-49, -WALK_HW, WALK_HW),
                         (-WALK_LEN - HEAD_LEN + 1, -HEAD_HW + 1, HEAD_HW - 1), (-WALK_LEN - 1, -HEAD_HW + 1, HEAD_HW - 1)):
         v.box(OX + x0, OY + y - 1, OZ + WATER + 2, OX + x1, OY + y + 1, OZ + WATER + 4, "beam")
-        n = x1 - x0
-        for i in range(n):                                            # one diagonal under the deck
-            zz = OZ - 6 - int(i * (abs(WATER) - 8 + 4) / float(n))
-            v.box(OX + x0 + i, OY + y, zz, OX + x0 + i + 1, OY + y + 1, zz + 2, "beam")
+    for y in (-3, -26, -49):
+        x_brace(-WALK_HW + 2, WALK_HW - 2, y, "x")
+    for (x0, x1) in ((-HEAD_HW + 3, -13), (-9, 9), (13, HEAD_HW - 3)):
+        x_brace(x0, x1, -WALK_LEN - HEAD_LEN + 1, "x")
+    for (x0, x1) in ((-HEAD_HW + 3, -WALK_HW - 3), (WALK_HW + 3, HEAD_HW - 3)):
+        x_brace(x0, x1, -WALK_LEN - 1, "x")
+    for x in (-WALK_HW, WALK_HW - 1):
+        for (ya, yb) in ((-24, -5), (-47, -28), (-WALK_LEN - 1, -51)):
+            x_brace(ya, yb, x, "y")
     for x in (-HEAD_HW + 1, HEAD_HW - 1):
         v.box(OX + x - 1, OY - WALK_LEN - HEAD_LEN + 1, OZ + WATER + 2, OX + x + 1, OY - WALK_LEN - 1, OZ + WATER + 4, "beam")
+        x_brace(-WALK_LEN - HEAD_LEN + 3, -WALK_LEN - 3, x - (1 if x > 0 else 0), "y")
 
     # ---- bollards with rope, on the edges of the head (the boat ties up here); a ladder down to the water
     def bollard(x, y):
         cx, cy = OX + x, OY + y
         v.box(cx - 1, cy - 1, OZ, cx + 1, cy + 1, OZ + 4, "post")
-        v.box(cx - 2, cy - 2, OZ + 3, cx + 2, cy + 2, OZ + 4, "beam")
+        v.box(cx - 2, cy - 2, OZ + 3, cx + 2, cy + 2, OZ + 4, "stone", "#dcd6ca")
         v.box(cx - 2, cy - 2, OZ + 1, cx + 2, cy + 2, OZ + 2, "paint", "#c8a467")       # a turn of rope
 
     bollard(HEAD_HW - 2, -WALK_LEN - 12)
@@ -131,15 +160,21 @@ def build_dock():
     # the rope from the walkway's bollard down to the boat
     for i in range(7):
         v.box(OX + WALK_HW + i, OY - 39, OZ - i, OX + WALK_HW + i + 1, OY - 38, OZ - i + 1, "paint", "#c8a467")
-    # a coil of rope lying over the edge of the head (it hangs outside the deck)
+    # a rope lying over the east edge of the head (it hangs outside the deck)
     for i in range(6):
-        v.box(OX - HEAD_HW - 1, OY - WALK_LEN - 20 + i, OZ - 3 - (i % 2), OX - HEAD_HW, OY - WALK_LEN - 19 + i, OZ, "paint", "#c8a467")
+        v.box(OX + HEAD_HW, OY - WALK_LEN - 20 + i, OZ - 3 - (i % 2), OX + HEAD_HW + 1, OY - WALK_LEN - 19 + i, OZ, "paint", "#c8a467")
     # the ladder, on the east side of the walkway
     lx = OX + WALK_HW
     for y in (-60, -55):
         v.box(lx, OY + y, OZ + WATER - 4, lx + 1, OY + y + 1, OZ + 3, "post")
     for z in range(OZ + WATER - 2, OZ, 3):
         v.box(lx, OY - 60, z, lx + 1, OY - 54, z + 1, "beam")
+    # a second ladder, on the west end of the head
+    lx = OX - HEAD_HW - 1
+    for y in (-WALK_LEN - 22, -WALK_LEN - 17):
+        v.box(lx, OY + y, OZ + WATER - 4, lx + 1, OY + y + 1, OZ + 3, "post")
+    for z in range(OZ + WATER - 2, OZ, 3):
+        v.box(lx, OY - WALK_LEN - 22, z, lx + 1, OY - WALK_LEN - 16, z + 1, "beam")
     # a fishing net and floats hung on the west side
     for i in range(10):
         for k in range(5):
@@ -151,7 +186,8 @@ def build_dock():
 
 
 def build_rowboat():
-    """The rowing boat that was SM_Boat until the grain ship took its place (not exported)."""
+    """SM_Port_Rowboat: the 4 m rowing boat that was SM_Boat until the grain ship took its place, with a cargo of
+    sacks: it lies between the piers (Tools/ue/dress_harbours.py; no collision). Origin: its middle on the waterline."""
     L, W, H = 34, 14, 7
     cx, cy, wl = 17.0, 7.0, 2                    # the waterline is 2 voxels (0.25 m) above the keel
     v = Vox(L, W, H, VX, origin=(cx, cy, wl), name="boat", seed=1)
@@ -191,7 +227,9 @@ def build_rowboat():
         o.box(36, y, 1, 46, y + 3, 2, "plank", "#e2b684")
         o.box(8, y + 1, 1, 11, y + 2, 2, "beam")
     o.at(-0.15, 0.0, (3 + 1 - wl) * VX)
-    return V.join([v, o], "SM_Boat")
+    for (sx, sy, col) in ((23.5, 5.5, "#d8b87e"), (23.5, 8.5, "#c8a467"), (5.5, 7.0, "#e2c890")):       # the cargo
+        v.ellipsoid(sx, sy, 3.2, 2.4, 1.6, 1.7, "wool", col)
+    return V.join([v, o], "SM_Port_Rowboat")
 
 
 def render(path, **kw):
@@ -227,7 +265,12 @@ def sea():
 def main():
     V.reset_scene()
     boat = build_boat()
-    V.export_gltf(boat, collision="none")
+    if "--no-boat" not in ARGS:                 # (--no-boat: SM_Boat's files stay as they are)
+        V.export_gltf(boat, collision="none")
+    row = build_rowboat()
+    V.export_gltf(row, collision="none")
+    row.hide_render = True
+    row.hide_viewport = True
     dock = build_dock()
     V.export_gltf(dock, collision="complex", extra=dict(moor=MOOR, props=PROPS))
     for ob in (dock, boat):

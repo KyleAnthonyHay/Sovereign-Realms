@@ -5,6 +5,7 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLFleetKinds.h"
+#include "VLGalleon.h"
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLKing.h"
@@ -271,20 +272,27 @@ const TArray<FVLShipOffer>& UVLHarbours::Offers()
 		Troop.Cost.Gold = VLRules::Priced(240);
 		Troop.Cost.Food = VLRules::Priced(120);
 		Troop.Cap = MaxShips;
-		Troop.Class = AVLTroopShip::StaticClass();
+		Troop.Kind = 0;
+		// the galleon (VLGalleon.h): a troop ship with guns, 28 aboard, a 4800 hull
+		FVLShipOffer& Galleon = L.AddDefaulted_GetRef();
+		Galleon.Name = TEXT("Galleon");
+		Galleon.Blurb = TEXT("A troop ship with six guns a side: 28 soldiers aboard, a 4800 hull, broadsides at foes in reach.");
+		Galleon.Cost = AVLGalleon::Cost();
+		Galleon.Cap = MaxShips;
+		Galleon.Kind = 1;
 		// (2026-12-01) the Hulk and the scout boat (VLFleetKinds.h: their rules)
 		FVLShipOffer& Hulk = L.AddDefaulted_GetRef();
 		Hulk.Name = TEXT("Hulk");
-		Hulk.Blurb = TEXT("A broad transport: 48 soldiers and the heroes, by two gangplanks. Slow.");
+		Hulk.Blurb = TEXT("A broad, slow transport: 48 soldiers and the heroes, off by two gangplanks.");
 		Hulk.Cost = AVLTransport::Cost();
 		Hulk.Cap = MaxShips;
-		Hulk.Class = AVLTransport::StaticClass();
+		Hulk.Kind = 2;
 		FVLShipOffer& Scout = L.AddDefaulted_GetRef();
 		Scout.Name = TEXT("Scout Boat");
-		Scout.Blurb = TEXT("A quick sloop: 5 soldiers. It sees far.");
+		Scout.Blurb = TEXT("A small, quick sloop: 5 aboard. It sees far.");
 		Scout.Cost = AVLScoutBoat::Cost();
 		Scout.Cap = MaxShips;
-		Scout.Class = AVLScoutBoat::StaticClass();
+		Scout.Kind = 3;
 		return L;
 	}();
 	return List;
@@ -298,7 +306,7 @@ FVLCost UVLHarbours::ShipCost(int32 Offer)
 FVLCost UVLHarbours::RepairCost(const AVLTroopShip* Ship)
 {
 	FVLCost C;
-	const float Lacks = Ship ? Ship->GetMaxHealth() - Ship->GetHealth() : 0.f;        // (its own kind's hull)
+	const float Lacks = Ship ? Ship->GetMaxHealth() - Ship->GetHealth() : 0.f;
 	if (Lacks >= 1.f)
 	{
 		C.Gold = FMath::Max(RepairMinGold, FMath::CeilToInt(Lacks * RepairGoldPerHp));
@@ -314,12 +322,12 @@ float UVLHarbours::Reach()
 int32 UVLHarbours::CountShips(int32 Team, int32 Offer) const
 {
 	int32 N = 0;
-	const UClass* Kind = Offers().IsValidIndex(Offer) ? Offers()[Offer].Class.Get() : nullptr;
+	const int32 Kind = Offers().IsValidIndex(Offer) ? int32(Offers()[Offer].Kind) : -1;
 	if (const UVLFleet* Fleet = UVLFleet::Get(this))
 	{
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
-			N += (S.IsValid() && S->GetTeam() == Team && S->IsAfloat() && (!Kind || S->GetClass() == Kind)) ? 1 : 0;
+			N += (S.IsValid() && S->GetTeam() == Team && S->IsAfloat() && (Kind < 0 || S->ShipKind() == Kind)) ? 1 : 0;
 		}
 	}
 	return N;
@@ -398,9 +406,16 @@ bool UVLHarbours::FreeBerth(int32 Harbour, FVector2D& OutLie, float& OutYaw, boo
 		{
 			// every berth by the pier taken (Sundered Isles' pier has two): it lies off the harbour instead, on open water
 			// with room round it and clear of the ships there, its bow out to sea; its gangplank stays in until it docks
-			FVector2D Off;
-			if (Fleet->GoalNear(At, At, BerthRadius, 1250.f, 4000.f, nullptr, Off) && !Fleet->ShipIn(Off, VLTroopShipDeck::StemX + 400.f, nullptr))
+			// (from the deep water nearest the pier: the open cell nearest the pier itself may be a pool shut in by the quay)
+			FVector2D Deep;
+			for (const float WantRoom : { 1250.f, 800.f })
 			{
+				FVector2D Off;
+				if (M.bOk || !Fleet->NearestDeep(At, 2.f * BerthRadius, Deep) || !Fleet->GoalNear(Deep, At, 2.f * BerthRadius, WantRoom, 6000.f, nullptr, Off)
+					|| Fleet->ShipIn(Off, VLTroopShipDeck::StemX + 200.f, nullptr))
+				{
+					continue;
+				}
 				const float Out = FMath::RadiansToDegrees(FMath::Atan2(Off.Y - At.Y, Off.X - At.X));
 				for (const float Turn : { 0.f, 90.f, -90.f, 180.f, 45.f, -45.f })
 				{
@@ -555,17 +570,19 @@ AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, int32 Offer, bool bQui
 		return nullptr;
 	}
 	const float Z = Fleet->GetSeaZ() != 0.f ? Fleet->GetSeaZ() : SeaZ;
-	// (as UVLFleet::SpawnShip, of the offer's kind)
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	UClass* Kind = Offers()[Offer].Class.Get() ? Offers()[Offer].Class.Get() : AVLTroopShip::StaticClass();
-	AVLTroopShip* Ship = GetWorld()->SpawnActor<AVLTroopShip>(Kind, FVector(Lie.X, Lie.Y, Z), FRotator(0.f, Yaw, 0.f), Params);
-	if (Ship)
+	if (Offers()[Offer].Kind >= 2)
 	{
-		Ship->SetTeam(Team);
-		Fleet->AddShip(Ship);
-		Ship->UpdateLanding();
+		// (the Hulk, the scout boat: the berth found there again by the kind's own plan, a broader or a narrower hull
+		// alongside the quay and both of the Hulk's entry ports by the ground where they can be; VLFleetKinds.h)
+		const FVLShipPlan& KindPlan = VLFleetKinds::PlanOf(Offers()[Offer].Kind);
+		FVLBerth Own;
+		if (Fleet->FindBerth(Lie, 900.f, Lie, nullptr, Own, &KindPlan))
+		{
+			Lie = Fleet->Snug(Own, &KindPlan);
+			Yaw = Own.Yaw;
+		}
 	}
+	AVLTroopShip* Ship = Fleet->SpawnShip(FVector(Lie.X, Lie.Y, Z), Yaw, Team, Offers()[Offer].Kind);      // (of the offer's kind)
 	if (!Ship)
 	{
 		Battle->AddStock(Team, EVLRes::Gold, ShipCost(Offer).Gold, true);      // (given back)
@@ -614,7 +631,7 @@ bool UVLHarbours::Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQu
 		return false;
 	}
 	const float Before = Ship->Health;
-	Ship->Health = Ship->GetMaxHealth();            // (at once; Health replicates)
+	Ship->Health = Ship->GetMaxHealth();          // (at once; Health replicates)
 	Ship->ForceNetUpdate();
 	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d repaired %s %.0f -> %.0f (%d gold)"), Team, *Ship->GetName(), Before, Ship->Health, Cost.Gold);
 	if (!bQuiet)
@@ -788,6 +805,24 @@ namespace
 				const float H0 = Ship ? Ship->GetHealth() : 0.f;
 				const bool bDone = H->Repair(Harbour, TeamArg, Ship);
 				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: repair %s: %s; hull %.0f -> %.0f; %s -> %s"), *GetNameSafe(Ship), bDone ? TEXT("done") : TEXT("refused"), H0, Ship ? Ship->GetHealth() : 0.f, *Before, *Stock(TeamArg));
+			}
+			else if (What == TEXT("berth") && Fleet)
+			{
+				// (why a ship can or cannot be bought there: each step of UVLHarbours::FreeBerth)
+				UVLFleet* F = UVLFleet::Get(World);
+				const FVector2D At(H->GetHarbours()[Harbour].At);
+				FVLBerth Berth;
+				const bool bBerth = F->FindBerth(At, UVLHarbours::BerthRadius, At, nullptr, Berth);
+				FVector2D Deep(0.f, 0.f), Off(0.f, 0.f);
+				const bool bDeep = F->NearestDeep(At, 2.f * UVLHarbours::BerthRadius, Deep);
+				const bool bOff = bDeep && F->GoalNear(Deep, At, 2.f * UVLHarbours::BerthRadius, 800.f, 6000.f, nullptr, Off);
+				FString Ground;
+				for (const float Turn : { 0.f, 90.f, -90.f, 180.f })
+				{
+					Ground += FString::Printf(TEXT(" %d"), F->HullAground(Off, FMath::RadiansToDegrees(FMath::Atan2(Off.Y - At.Y, Off.X - At.X)) + Turn));
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: berth by %.0f %.0f: berth %d (%.0f %.0f); deep %d (%.0f %.0f); off %d (%.0f %.0f), a ship in the way %d, aground at 4 headings:%s; room there %.0f"),
+					At.X, At.Y, bBerth, Berth.At.X, Berth.At.Y, bDeep, Deep.X, Deep.Y, bOff, Off.X, Off.Y, F->ShipIn(Off, VLTroopShipDeck::StemX + 200.f, nullptr), *Ground, F->RoomAt(Off));
 			}
 			else if (What == TEXT("hurt") && Fleet && Args.Num() > 1)
 			{

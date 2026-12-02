@@ -1,0 +1,21 @@
+{
+ "name": "SM_Transport_L1",
+ "faces": 34357,
+ "collision": "none",
+ "bounds": [
+  [
+   -11.75,
+   -4.625,
+   -1.25
+  ],
+  [
+   12.75,
+   4.375,
+   16.375
+  ]
+ ],
+ "lights": [],
+ "lod_of": "SM_Transport",
+ "voxel": 0.125,
+ "triangles": 68714
+}

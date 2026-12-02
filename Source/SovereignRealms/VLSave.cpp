@@ -823,7 +823,7 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 			Ship->Moor(S.Location, S.Yaw);
 			if (S.Health > 0.f)
 			{
-				Ship->Health = FMath::Min(S.Health, Ship->GetMaxHealth());       // (its hull as it was: a harbour mends it, VLDock.h)
+				Ship->Health = FMath::Min(S.Health, Ship->GetMaxHealth());      // (its hull as it was: a harbour mends it, VLDock.h)
 			}
 			if (S.Course == 2 && S.Patrol.Num() >= 2)
 			{

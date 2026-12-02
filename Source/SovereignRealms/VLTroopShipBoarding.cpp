@@ -228,7 +228,7 @@ int32 AVLTroopShip::OrderStorm(TArray<AVLKing*>& Units, bool bRun)
 			Taken.Add(U);           // (on its way already)
 			continue;
 		}
-		if ((U->Team == Team && !bBoarders) || NumHands(U->Team) >= Capacity() || (Grid && Grid->IsBuilt() && !Grid->SameLand(U->GetFeet(), LandPoint)))
+		if ((U->Team == Team && !bBoarders) || NumHands(U->Team) >= GetCapacity() || (Grid && Grid->IsBuilt() && !Grid->SameLand(U->GetFeet(), LandPoint)))
 		{
 			continue;               // (its own ship with no boarders on it; no more room on the deck; no way to it by land)
 		}
