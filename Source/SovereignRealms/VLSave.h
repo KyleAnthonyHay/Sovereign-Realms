@@ -234,6 +234,8 @@ struct FVLSavedShip
 	UPROPERTY() TArray<FVector> Patrol;
 	UPROPERTY() int32 PatrolNext = 0;
 	UPROPERTY() bool bLanded = false;
+	/** Its hull (a save from before 2026-12-01: -1, whole). */
+	UPROPERTY() float Health = -1.f;
 	/** AVLTroopShip::ShipKind: 0 the troop ship, 1 the galleon (a save from before 2026-12-01: 0). */
 	UPROPERTY() uint8 Kind = 0;
 };
@@ -358,6 +360,9 @@ public:
 	UPROPERTY() TArray<FVLSavedBuilding> Buildings;
 	UPROPERTY() TArray<FVLSavedUnit> Units;
 	UPROPERTY() TArray<FVLSavedShip> Ships;
+	/** (2026-12-01) Ships holds every ship afloat, bought ones too: a ship of the level missing from it had gone down (it is
+	 *  not put out again on loading). False in an older save. */
+	UPROPERTY() bool bShipsComplete = false;
 	UPROPERTY() TArray<FVLSavedCommander> Commanders;
 	UPROPERTY() FVLSavedFog Fog;            // (Dim 0: no fog then, or a save from before it)
 	UPROPERTY() TArray<FString> RocksCleared;   // the rocks Builders took away (their actors' names; VLRocks.*)

@@ -276,6 +276,9 @@ private:
 	/** (VLTroopShipHUD.cpp) While a ship's Unload pick is armed: the Unload pointer at the mouse (DrawUnloadCursor), and
 	 *  the pick let go once the ship is no longer selected, landed or afloat. Over the rest of the match's interface. */
 	void DrawShipUnloadPick();
+	/** (VLTroopShipHUD.cpp) The harbour (VLDock.h): the hover outline and name over a harbour hut, and while one is the
+	 *  selection its outline and, with bPanel, its panel (Repair, Buy) in the selection panel's place: true if drawn. */
+	bool DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel);
 	// the Unload pointer (VLHUDUnloadCursor.cpp): drawn in place of the system pointer while a ship's Unload waits for
 	// the spot its troops walk to; At in canvas pixels, bValid: the ground under it is a place they can walk to
 	void DrawUnloadCursor(FVector2D At, bool bValid);

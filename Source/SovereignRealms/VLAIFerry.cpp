@@ -7,6 +7,7 @@
 #include "VLTroopShip.h"
 #include "VLArcherCombat.h"
 #include "VLConstruction.h"
+#include "VLDock.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 
@@ -435,6 +436,16 @@ void FVLCommander::RunFerry(UVLBattle* B, TArray<AVLKing*>& Pool)
 		}
 	}
 
+	// (2026-12-01) its ship lost and nothing under way: a new one at its harbour once it can pay for it (UVLHarbours::AIRebuy,
+	// VLDock.cpp: a while after the loss, then every few seconds)
+	if (!Ship && F.Stage == FVLFerry::EStage::Idle)
+	{
+		if (UVLHarbours* Harbours = UVLHarbours::Get(World))
+		{
+			Ship = Harbours->AIRebuy(Team);
+			F.Ship = Ship;
+		}
+	}
 	if (!Ship)
 	{
 		F.bExpeditionWantsGold = false;
