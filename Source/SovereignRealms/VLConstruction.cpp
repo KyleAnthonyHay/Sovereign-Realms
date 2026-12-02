@@ -3192,7 +3192,10 @@ int32 UVLConstruction::ClearStartTrainers()
 	TArray<AActor*> Gone;
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
-		if ((B.Kind == EVLBuilding::Barracks || B.Kind == EVLBuilding::Range) && !B.bRuntime && B.Actor.IsValid() && B.Team >= 0)
+		// (a level's barracks or range tagged StartTrainer stays: the map gives it to its side from the first minute,
+		// as Haven Sound's villages do, the old island town's)
+		if ((B.Kind == EVLBuilding::Barracks || B.Kind == EVLBuilding::Range) && !B.bRuntime && B.Actor.IsValid() && B.Team >= 0
+			&& !B.Actor->ActorHasTag(TEXT("StartTrainer")))
 		{
 			Gone.Add(B.Actor.Get());
 		}

@@ -1,28 +1,34 @@
-"""Haven Sound: the sea map (L_HavenSound). The island town of the first sandbox (References/Remake/town.png: a village
-on an island of cliffs, its castle on the plaza, cottages with paddocks, fenced plots, a pond, the dock under the
-cliff) brought back, bigger, and twice: one for each side, each laid out by hand on its own. Pure numpy (+ scipy for
-the route check, when it is there); writes SourceArt/havensound.json and SourceArt/havensound_terrain.npz.
+"""Haven Sound: the sea map (L_HavenSound). Two village islands in the look of the old island town (L_Town,
+References/Remake/town.png, town_layout.py: stepped grass terraces, a castle on its plaza, cobbled lanes sunk a quarter
+block, flights of steps, barracks and archery grounds with their yards, cottages in paddocks, fenced plots, a windmill,
+ponds, a river that falls into a gorge under a wooden bridge and out to sea, big trees all round), three mine isles and
+open sea. Pure numpy (+ scipy for the route check, when it is there); writes SourceArt/havensound.json and
+SourceArt/havensound_terrain.npz.
 
     Blender -b --factory-startup --python Tools/blender/havensound_layout.py          (or: import havensound_layout as R; R.build())
     Tools/.venv/Scripts/python Tools/blender/havensound_layout.py [--debug] [--check]   (--debug: Saved/havensound_plan.png,
                                                                                       the plan from above; --check: the routes)
 
-Written from sunderedisles_layout.py (the same conventions: world metres, +X east, +Y north, +Z up). Seeded.
+World metres, +X east, +Y north, +Z up. Seeded.
 
-  the two home islands   the player's in the west, the enemy's in the east, some 235 x 200 m each (the old town's was
-                110 m), on rock cliffs 6 m over the sea. Each is a starter village: the castle on its plaza, cottages
-                with gardens, two farmsteads, fenced plots, a pond, a watch tower over the harbour, TWO gold mines (one
-                the side's own from the start, one a free vein to claim) and groves round the rim. ONE harbour (a
-                stone quay under the cliff, the harbour house, the crane, the pier and the side's troop ship; a road
-                comes down to it in a dell) and ONE other landing: a cove where the land comes down to a beach.
-                Everywhere else the coast is cliff: no ship lands there.
-                The two are NOT each other's mirror: different coasts, different villages. What is the same: their
-                size, what stands on them, and how far each harbour is from the middle isle.
-  three mine isles   the middle isle (between the two harbours), the north isle (nearer the west island) and the south
-                isle (nearer the east one): low (2.5 m over the sea: the game's shore maker lays a beach all round
-                them, a ship lands anywhere), one neutral gold mine in a crag on each
-  the sea       everything else, 896 m of it from edge to edge of the ground's grid: 140 m and more of open water
-                between any two lands, rocky islets off the lanes. No way between the five lands but by ship.
+  the two home islands   the player's in the west, the enemy's in the east, some 230 x 200 m each (the old town's island
+                was 125 m). Made by one generator (home_shape, the old town's own ways of making ground) from two plans
+                drawn by hand, HOMES[0] and HOMES[1]: NOT each other's mirror or copy.
+                  west   the old town itself, where it stood on its island (its plan, metre for metre: T_ below), on an
+                         island grown north and east of it: the wood behind runs on to a ridge with the free vein in its
+                         north face, a common beyond it and a cove on the north shore; east of the mill a road comes
+                         down to the harbour
+                  east   a village of its own: the castle a step up over its plaza, the barracks west of it, the river
+                         from a spring in the north-east hills over a fall into a gorge that runs south to the sea, the
+                         farm and the mill on its far bank, the harbour on the west shore, the free vein in the south crag
+                Each has a castle, a barracks and an archery range with their yards, a watch tower, a farmstead, TWO
+                gold mines (one the side's own, one a free vein), ONE harbour (today's: the quay, the harbour house,
+                the crane, the T pier, the side's troop ship) and ONE cove (a strand a ship lies off).
+                The shore: mostly it TAPERS (grass steps of half a metre down to a low rim, where the game lays its
+                beach); cliffs stay where a plan says so (CLIFFS: the old town's south-west coast with the gorge's
+                mouth, the east island's south).
+  three mine isles   the middle isle, the north isle and the south isle: low, a beach all round, one neutral mine each
+  the sea       everything else: 896 m of it from edge to edge of the ground's grid
 """
 import json
 import math
@@ -52,14 +58,15 @@ HALF = 448.0                      # the ground's grid is 896 m square (the map's
 N = int(2 * HALF / CELL)
 ZMIN = -10.0
 TOP = 60.0
-WAT = -6.0                        # the sea
+WAT = -5.0                        # the sea (the old town's: its plateau stands 5 m over it)
 SEA = WAT
-SEABED = -8.0
-PLAT = 0.0                        # the villages' ground: 6 m over the sea
-COVE_Z = SEA + 2.5                # the coves' strand: low enough for the shore maker to lay its beach (UVLShore::LowRim)
+SEABED = -7.0
+PLAT = 0.0                        # the villages' ground
+RIM_Z = SEA + 2.25                # where a tapering shore ends: a low bank the game's shore maker lays its beach under
+COVE_Z = SEA + 2.25               # the coves' strand
 ISLE_Z = SEA + 2.5                # the three mine isles
 DOCK_Z = SEA + 1.0                # the quays and piers
-FOOT_Z = SEA + 2.0                # the lowest ledge of a sea cliff
+POOL_DROP = 2.25                  # a gorge's water lies this far under the village's ground (the old town's POOL)
 
 SURF = T.SURF + ["snow"]
 GRASS, COBBLE, DIRT, GRAVEL, STONE, MOSSY, PLANK, SNOW = range(8)
@@ -111,9 +118,26 @@ def _blob(cx, cy, rx, ry, lobes, n=40):
     return _curve(pts, 3, closed=True)
 
 
+def _bounds(mesh):
+    return meta(mesh).get("bounds", [[-5, -5, 0], [5, 5, 5]])
+
+
+def _front(mesh, x, y, yaw, out=0.0, along=0.0):
+    dx, dy = rot(along, _bounds(mesh)[0][1] - out, yaw)
+    return (round(x + dx, 3), round(y + dy, 3))
+
+
+def _foot(mesh, x, y, yaw, pad=0.0):
+    (x0, y0, _), (x1, y1, _) = _bounds(mesh)
+    cs = [rot(a, b, yaw) for a in (x0, x1) for b in (y0, y1)]
+    return (x + min(c[0] for c in cs) - pad, y + min(c[1] for c in cs) - pad, x + max(c[0] for c in cs) + pad, y + max(c[1] for c in cs) + pad)
+
+
 # ---------------------------------------------------------------------------------------------------- the plan
 C0 = (-292.0, -60.0)              # the west island's middle (the player's)
 C1 = (292.0, 60.0)                # the east island's (the enemy's)
+TOWN_AT = (-33.0, -39.0)          # where the old town's own origin lies on the west island (its middle's metres)
+BIG = 400.0
 
 
 def w(u, v, *rest):
@@ -125,34 +149,15 @@ def e(u, v, *rest):
     return (C1[0] + u, C1[1] + v) + tuple(rest)
 
 
-# ---- the coasts, each drawn on its own, from one end of its harbour's straight shore round the island to the other
-# (counter-clockwise). The west island lies broad, its harbour in the middle of its east coast and its cove in the
-# north; the east island stands tall, its harbour low on its west coast and its cove in the south-east.
-_CW = [(96, 34), (106, 50), (104, 72), (88, 90), (62, 100), (34, 98), (10, 104), (-8, 97), (-20, 80), (-30, 68), (-42, 64), (-54, 68), (-64, 82), (-74, 92),
-       (-90, 96), (-110, 84), (-120, 58), (-114, 30), (-122, 2), (-116, -28), (-104, -56), (-88, -80), (-62, -94), (-32, -90),
-       (-6, -100), (22, -96), (48, -102), (74, -90), (96, -70), (104, -50), (96, -34)]
-_CE = [(-88, -70), (-94, -88), (-80, -108), (-54, -116), (-28, -113), (-4, -119), (22, -116), (34, -100), (42, -88), (53, -84), (66, -88),
-       (76, -100), (86, -106), (98, -86), (104, -52), (96, -20), (102, 12), (94, 44), (100, 76), (86, 102), (58, 112), (30, 108), (4, 116),
-       (-24, 110), (-50, 114), (-76, 104), (-92, 78), (-86, 48), (-96, 22), (-88, -2)]
-COAST0 = _curve([w(*p) for p in _CW])
-COAST1 = _curve([e(*p) for p in _CE])
-
-# ---- the three mine isles: (name, middle, outline). Low, a beach all round
-ISLES = [
-    ("mid", (0.0, 0.0), _blob(0.0, 0.0, 60.0, 48.0, [(2, 0.10, 0.6), (3, 0.08, 2.1), (5, 0.04, 4.0)])),
-    ("north", (-70.0, 290.0), _blob(-70.0, 290.0, 52.0, 40.0, [(2, 0.12, 2.4), (3, 0.10, 0.3), (4, 0.05, 1.2)])),
-    ("south", (70.0, -290.0), _blob(70.0, -290.0, 47.0, 44.0, [(2, 0.08, 1.1), (3, 0.12, 3.6), (5, 0.05, 0.4)])),
-]
-# rocks in the sea (x, y, half size), clear of the ships' lanes; the bigger ones carry a tree or two
-ISLETS = [(-336.0, 150.0, 7.5), (-320.0, 168.0, 4.0), (-352.0, 174.0, 3.0), (-128.0, -204.0, 9.0), (-110.0, -190.0, 4.0),
-          (124.0, 172.0, 9.0), (141.0, 187.0, 4.5), (112.0, 192.0, 3.0), (338.0, -142.0, 7.0), (353.0, -127.0, 3.5),
-          (-18.0, 152.0, 6.0), (28.0, -150.0, 6.5), (41.0, -163.0, 3.0), (-384.0, -236.0, 6.0), (388.0, 244.0, 6.0)]
+def T_(u, v, *rest):
+    """The old town's own metres (town_layout.py's) -> the world: the town stands on the west island."""
+    return (C0[0] + TOWN_AT[0] + u, C0[1] + TOWN_AT[1] + v) + tuple(rest)
 
 
 def _port(team, origin, yaw, flip):
-    """A harbour. origin: the middle point of the straight shore the quay lies against; yaw: the pier's turn (0: it
-    runs out south, 90: east, -90: west); flip: -1 lays the harbour house on the other side of the pier. In the
-    harbour's own frame a runs along the quay and b out to sea (Sundered Isles' harbour, as it is)."""
+    """A harbour (Sundered Isles', today's). origin: the middle point of the straight shore the quay lies against; yaw:
+    the pier's turn (0: it runs out south, 90: east, -90: west); flip: -1 lays the harbour house on the other side of
+    the pier. In the harbour's own frame a runs along the quay and b out to sea."""
     def at(a, b):
         dx, dy = rot(flip * a, -b, yaw)
         return (round(origin[0] + dx, 3), round(origin[1] + dy, 3))
@@ -168,47 +173,333 @@ def _port(team, origin, yaw, flip):
                 middle=at(-2.0, 7.0), at=at)
 
 
-PORTS = [_port(0, w(96.0, 0.0), 90.0, 1.0), _port(1, e(-88.0, -36.0), -90.0, -1.0)]
-SHIP = "SM_TroopShip"
+def _rect(f, x0, y0, x1, y1):
+    a, b = f(x0, y0), f(x1, y1)
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
 
-# ---- the roads down: (name, from (x, y, z), to (x, y, z), half width, surface, how steep the ground beside it may
-# be). SMOOTH, as Sundered Isles' and Realm v3's ramps: a sloping sheet over the voxels' shelves (SM_HavenSoundRamps).
-# Each harbour's road comes down a dell in two easy legs (1 in 14); each cove's path in one (1 in 10).
+
+def _poly(f, pts):
+    return [f(*p) for p in pts]
+
+
+def _box(f, x0, y0, x1, y1):
+    return _poly(f, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+
+
+SHIP = "SM_TroopShip"
 ROAD_HW = 3.5
-_F0, _F1 = PORTS[0]["foot"], PORTS[1]["foot"]
-RAMPS = [
-    ("port0a", w(30.0, 12.0, PLAT), w(63.0, 1.0, -2.4), ROAD_HW, COBBLE, 0.5),
-    ("port0b", w(63.0, 1.0, -2.4), _F0 + (DOCK_Z,), ROAD_HW, COBBLE, 0.5),
-    ("cove0", w(-28.0, 30.0, PLAT), w(-39.0, 57.0, COVE_Z), 2.6, DIRT, 0.4),
-    ("port1a", e(-30.0, -18.0, PLAT), e(-59.0, -33.0, -2.4), ROAD_HW, COBBLE, 0.5),
-    ("port1b", e(-59.0, -33.0, -2.4), _F1 + (DOCK_Z,), ROAD_HW, COBBLE, 0.5),
-    ("cove1", e(31.0, -50.0, PLAT), e(49.0, -76.0, COVE_Z), 2.6, DIRT, 0.4),
+KIND = {"SM_Dock": "Dock", "SM_Castle": "Castle", "SM_MineCliff": "Gold Mine", "SM_WatchTower": "Watch Tower", "SM_PlazaBanner": "Village Banner",
+        "SM_Farmstead_A": "Farm", "SM_Farmstead_B": "Farm", "SM_Farmstead_C": "Farm", "SM_BarracksYard": "Barracks", "SM_ArcheryHall": "Archery Range"}
+
+
+def _west():
+    """The player's island: the old town (its own plan, in its own metres through T_) and the land grown round it."""
+    f = T_
+    P = dict(name="west", team=0, f=f, seed=0)
+    # ---- the coast, counter-clockwise from the north end of the harbour's straight shore. From (-60.4, 16.5) to
+    # (47, -38) it is the old town's own west and south coast
+    P["coast"] = _curve(_poly(f, [
+        (114, 30), (122, 48), (121, 72), (110, 98), (91, 118), (68, 131), (50, 135), (40, 128), (30, 125), (20, 128), (12, 136), (-1, 143),
+        (-19, 142), (-40, 133), (-57, 115), (-66, 90), (-68, 64), (-66, 45), (-60.5, 30), (-60.4, 16.5), (-59, 1), (-53.5, -8), (-51.2, -17.5),
+        (-49.6, -24), (-48.7, -29.5), (-45.5, -37), (-39.5, -42.5), (-32, -47), (-28.5, -51), (-22, -56.5), (-8.5, -61.5), (2, -60.5),
+        (11, -58.5), (21, -54.5), (31, -48.5), (45, -44), (60, -49), (78, -55), (96, -53), (108, -43), (114, -30)]))
+    # ---- where the coast is CLIFF (x, y, radius): the old town's south-west, with its landing and the gorge's mouth
+    P["cliffs"] = [f(-50, -22, 13.0), f(-42, -41, 12.0), f(-27, -53, 12.0), f(-10, -61, 12.0), f(4, -61, 7.0)]
+    # ---- the levels, in order: (polygon, height, how far its edge wanders, 'set' | 'max'). The first eight are the old
+    # town's (town_layout.heights): the plateau 0, the west terrace and the east terrace +1, the wood behind rising
+    P["levels"] = [
+        (_box(f, -17.6, 9.5, 22, BIG), 1.0, 9.0, "set"), (_box(f, -17.6, 18, 22, BIG), 2.0, 9.0, "set"),
+        (_box(f, -BIG, -5, -17.6, BIG), 1.0, 0.0, "set"), (_box(f, -BIG, 27, -17.6, BIG), 2.0, 9.0, "set"), (_box(f, -BIG, -5, -46, BIG), 2.0, 6.0, "set"),
+        (_poly(f, [(22, BIG), (22, -29), (7, -31), (5, -35), (5, -41), (23, -42.5), (28, -47), (38, -BIG), (BIG, -BIG), (BIG, BIG)]), 1.0, 0.0, "set"),
+        (_box(f, 22, 11, BIG, BIG), 2.0, 9.0, "set"), (_box(f, -BIG, 30, BIG, BIG), 3.0, 9.0, "max"), (_box(f, -BIG, 43, BIG, BIG), 4.0, 9.0, "set"),
+        # the land grown round it: the ridge ends, the ground steps down to the north common; the east common
+        (_box(f, -BIG, 74, BIG, BIG), 3.0, 7.0, "set"), (_box(f, -BIG, 81, BIG, BIG), 2.0, 6.0, "set"), (_box(f, -BIG, 90, BIG, BIG), 1.0, 5.0, "set"),
+        (_poly(f, [(64, 4), (BIG, 4), (BIG, 56), (70, 56), (62, 40)]), 2.0, 5.0, "set"),
+        (_box(f, 60, -BIG, BIG, 4), 1.0, 4.0, "set"),
+    ]
+    P["mounds"] = [f(-37, 29.2, 9.5, 2.5, 2.0), f(53.5, -10.5, 6.6, 1.5, 0.0), f(53.5, -10.5, 5.6, 2.0, 0.0)]     # x, y, r, z, wander
+    P["build"] = dict(
+        castle0=("SM_Castle",) + f(-8.5, -0.5) + (0.0, 0.0, 0),
+        barracks0=("SM_BarracksYard",) + f(11.0, -17.5) + (0.0, 0.0, 0),
+        range0=("SM_ArcheryHall",) + f(-28.5, 4.75) + (1.0, 0.0, 0),
+        mine0=("SM_MineCliff",) + f(-21.0, 20.5) + (1.0, 0.0, 0),
+        tower0=("SM_WatchTower",) + f(-37.0, 30.0) + (2.5, 0.0, 0),
+        farm0a=("SM_Farmstead_A",) + f(36.0, -19.0) + (1.0, 0.0, 0),
+        vein0=("SM_MineCliff",) + f(-10.0, 86.0) + (2.0, 180.0, "Neutral"),          # the free vein, in the ridge's north face
+    )
+    P["hills"] = dict(mine0=(6.5, (6.0, 10.0), 3), vein0=(6.0, (5.0, 9.0), 2))
+    P["tors"] = dict(vein0=(11.0, 2))
+    P["cottages"] = [("SM_FarmCottage_A",) + f(-26.5, -12.5) + (0.0, 0.0), ("SM_FarmCottage_B",) + f(-6.0, -21.0) + (0.0, 0.0),
+                     ("SM_FarmCottage_B",) + f(82.0, -36.0) + (1.0, 0.0), ("SM_FarmCottage_A",) + f(4.0, 103.0) + (1.0, 0.0)]
+    P["mills"] = [f(53.5, -10.5) + (2.0, -90.0)]
+    P["plaza"] = f(-14.5, -12.0)
+    P["plaza_r"] = 4.2
+    P["bridges"] = [f(-13.75, -34.5) + (0.0, 0.0)]                                    # x, y, yaw, z
+    P["spawn"] = f(-14.5, -15.25) + (-120.0,)
+    P["rally"] = f(40.0, -36.0)
+    P["port"] = _port(0, f(114.0, 0.0), 90.0, 1.0)
+    P["ramps"] = [("port0a", f(62.0, -27.0, 1.0), f(98.0, -20.0, -1.75), ROAD_HW, COBBLE, 0.5),
+                  ("port0b", f(98.0, -20.0, -1.75), P["port"]["foot"] + (DOCK_Z,), ROAD_HW, COBBLE, 0.5)]
+    P["cove"] = f(30.0, 122.0, 10.0)
+    P["landings"] = [_rect(f, -56.5, -27.5, -50.0, -20.5) + (DOCK_Z,)]                # the old town's landing under the cliff: a stone ledge now
+    # ---- the river (the old town's): the pond and the upper river on the east terrace, the fall, the gorge under the
+    # bridge, the fall into the sea. (line, half width, the water's height, ponds, 'brook' | 'gorge', inside / outside this polygon)
+    east = P["levels"][5][0]
+    P["reaches"] = [
+        dict(line=_poly(f, [(19.5, -35.0), (13.0, -36.5), (8.0, -37.5), (5.0, -38.0)]), hw=1.5, z=0.5, ponds=[f(19.5, -35.0, 3.6)], kind="brook", zone=(east, True)),
+        dict(line=_poly(f, [(3.5, -38.2), (-5.0, -36.0), (-13.75, -34.5), (-20.0, -36.5), (-24.5, -40.5), (-28.0, -45.5), (-31.0, -50.0)]), hw=2.0,
+             z=-POOL_DROP, ponds=[f(0.5, -38.25, 3.6)], kind="gorge", zone=(east, False)),
+    ]
+    P["lily"] = [f(53.5, 7.5, 4.2, 1.0)]                                              # x, y, radius, the water's height
+    # ---- the ways: (points, half width, surface). Their heights are the ground's own: where it changes, a flight of
+    # quarter-block steps. The first thirteen are the old town's
+    cg, bg, ag, td, fg = (-8.5, -6.2), (11.0, -27.85), (-28.5, -2.7), (-37.0, 22.45), (36.0, -30.08)
+    ma = (-18.5, 13.5)
+    pl = (-14.5, -12.0)
+    bn, bs = (-13.75, -31.0), (-13.75, -38.0)
+    P["paths"] = [(_poly(f, pts), hw, sf) for (pts, hw, sf) in [
+        ([cg, (-10.5, -9.5), pl], 1.5, COBBLE),
+        ([pl, (-21.0, -8.0), (ag[0], -7.5), (ag[0], -4.75), ag], 1.3, COBBLE),
+        ([(-16.0, -9.5), (-17.1, -6.5), (-17.1, 7.0), (-17.4, 10.0), ma], 0.95, COBBLE),
+        ([ma, (-31.0, 13.25), (td[0], 15.5), (td[0], 19.5), td], 1.1, COBBLE),
+        ([pl, (-19.5, -20.5), (-31.0, -23.0), (-40.0, -24.0), (-48.5, -24.0), (-50.25, -24.0)], 1.3, COBBLE),          # down the steps to the old landing
+        ([pl, (-13.75, -22.0), bn], 1.4, COBBLE),
+        ([bs, (-10.0, -43.5), (0.0, -47.0), (12.0, -48.0), (21.5, -46.5), (25.5, -44.0), (31.0, -36.0), fg], 1.25, COBBLE),
+        ([bg, (11.0, -29.5), (-3.0, -29.5), (-13.75, -28.5)], 1.3, COBBLE),
+        ([(11.0, -29.5), (19.5, -30.0), (23.5, -30.0), fg], 1.2, COBBLE),
+        ([fg, (49.0, -30.5), (49.0, -18.0), (49.0, -15.0), (49.9, -10.5)], 1.1, DIRT),                             # up to the windmill
+        ([(49.0, -18.0), (47.6, -13.5), (46.5, -9.0), (35.0, -9.0), (24.5, -9.0)], 0.8, PLANK),                    # along the front of the plots
+        ([(35.0, -9.0), (35.0, 0.0), (35.0, 1.5), (35.0, 8.0)], 0.75, PLANK),
+        ([(24.5, 0.0), (46.0, 0.0), (49.3, 4.0)], 0.75, PLANK),
+        # the land grown round it
+        ([(49.0, -30.5), (56.0, -29.0), (62.0, -27.0)], 1.7, COBBLE),                                              # on to the head of the harbour's road
+        ([(62.0, -27.0), (68.0, -22.0), (74.0, -27.0), (78.0, -31.5)], 1.0, COBBLE),                               # the harbour cottage's door
+        ([(62.0, -27.0), (66.0, -12.0), (71.0, 4.0), (76.0, 16.0), (82.0, 30.0)], 1.1, DIRT),                      # up to the east common
+        ([(35.0, 8.0), (36.0, 20.0), (36.0, 34.0), (33.0, 48.0), (28.0, 62.0), (25.0, 76.0), (26.0, 90.0), (29.0, 104.0), (30.0, 116.0), (30.0, 124.0)], 1.2, DIRT),   # through the wood to the cove
+        ([(26.0, 93.0), (12.0, 95.0), (0.0, 95.5), (-10.0, 93.5)], 1.1, DIRT),                                     # to the free vein
+        ([(4.0, 96.0), (4.0, 99.5)], 0.9, DIRT),
+        ([ma, (-8.0, 12.5), (-2.0, 18.0), (-1.0, 30.0), (0.0, 44.0), (4.0, 60.0), (6.5, 76.0), (5.0, 88.0), (1.0, 95.5)], 1.0, DIRT),                   # the wood path, over the ridge
+    ]]
+    P["aprons"] = _poly(f, [cg, bn, bs, bg, ag, td, fg, ma, (-50.25, -24.0)])
+    # the farm plots: (x0, y0, x1, y1, z, what, the gate's side)
+    P["plots"] = [_rect(f, *r[:4]) + r[4:] for r in [
+        (25.0, -7.5, 33.5, -1.0, 1.0, "wheat", "s"), (36.5, -7.5, 45.5, -1.0, 1.0, "greens", "s"),
+        (25.0, 1.5, 33.5, 8.0, 1.5, "sheep", "e"), (36.5, 1.5, 45.5, 8.0, 1.5, "wheat", "w"),
+        (86.0, -31.0, 94.0, -24.0, 1.0, "greens", "w"), (9.0, 99.5, 17.0, 106.0, 1.0, "wheat", "w")]]
+    P["plot_terrace"] = [_rect(f, 24.0, 0.9, 47.0, 9.0) + (1.5,)]
+    # the cottages' paddocks: (rect, z, the gap in the fence (side, from, to), what is in them)
+    P["paddocks"] = [
+        dict(rect=_rect(f, -34.5, -19.0, -22.25, -9.0), z=0.0, gap=("e",) + (f(0, -17.5)[1], f(0, -15.5)[1]), cottage=0,
+             wheat=[_rect(f, -30.5, -18.3, -23.0, -15.6)],
+             things=[("SM_Sheep",) + f(-32.6, -11.0) + (200,), ("SM_Sheep",) + f(-31.5, -13.2) + (250,), ("SM_Sheep",) + f(-33.0, -15.0) + (120,),
+                     ("SM_Trough",) + f(-33.6, -12.5) + (90,), ("SM_HayStack",) + f(-23.2, -10.2) + (20,), ("SM_HayBale",) + f(-24.0, -14.4) + (75,)]),
+        dict(rect=_rect(f, -11.0, -27.25, 0.25, -17.0), z=0.0, gap=("w",) + (f(0, -21.5)[1], f(0, -19.5)[1]), cottage=1,
+             wheat=[_rect(f, -10.3, -26.6, -0.5, -24.2), _rect(f, -2.6, -23.6, -0.5, -18.0)],
+             things=[("SM_HayStack",) + f(-9.6, -18.2) + (-30,), ("SM_HayBale",) + f(-10.0, -23.0) + (10,), ("SM_Barrel",) + f(-2.9, -17.8) + (0,)]),
+        dict(rect=_rect(f, 75.5, -42.0, 88.0, -32.0), z=1.0, gap=("n",) + (f(77.0, 0)[0], f(79.0, 0)[0]), cottage=2,
+             wheat=[_rect(f, 76.2, -41.3, 80.0, -36.5)],
+             things=[("SM_Pig",) + f(85.8, -40.0) + (30,), ("SM_Pig",) + f(86.6, -38.2) + (140,), ("SM_Trough",) + f(86.8, -35.5) + (0,), ("SM_HayBale",) + f(84.0, -40.8) + (60,)]),
+        dict(rect=_rect(f, -3.0, 99.0, 8.5, 108.5), z=1.0, gap=("s",) + (f(3.0, 0)[0], f(5.0, 0)[0]), cottage=3,
+             wheat=[_rect(f, -2.4, 104.8, 0.4, 107.8)],
+             things=[("SM_Sheep",) + f(7.0, 106.5) + (40,), ("SM_Sheep",) + f(6.4, 104.2) + (200,), ("SM_HayStack",) + f(7.2, 100.4) + (15,), ("SM_Trough",) + f(-1.6, 100.2) + (90,)]),
+    ]
+    P["paddocks"].append(dict(rect=_rect(f, 90.0, 30.0, 104.0, 42.0), z=2.0, gap=("w",) + (f(0, 35.0)[1], f(0, 37.0)[1]), cottage=None, wheat=[],   # the sheep meadow on the east common
+                              things=[("SM_Sheep",) + f(94.0, 33.0) + (40,), ("SM_Sheep",) + f(99.0, 38.0) + (210,), ("SM_Sheep",) + f(101.0, 33.5) + (130,), ("SM_Sheep",) + f(95.0, 39.5) + (300,),
+                                      ("SM_Trough",) + f(102.6, 40.8) + (0,), ("SM_HayStack",) + f(91.4, 31.4) + (15,)]))
+    P["orchards"] = [_rect(f, 68.0, 8.0, 82.0, 19.0) + (2.0, "n")]
+    P["clutter"] = [(m,) + f(x, y) + (yaw,) for (m, x, y, yaw) in (
+        ("SM_CrateStack", -39.0, -20.6, 20), ("SM_Barrel", -37.6, -20.4, 0), ("SM_Crate", -40.4, -25.4, 15), ("SM_Barrel", -45.3, -20.9, 0),
+        ("SM_Signpost", -16.6, -25.5, 200), ("SM_FlowerPlanter", -12.2, -6.6, 0), ("SM_FlowerPlanter", -4.8, -6.6, 0), ("SM_Signpost", 21.0, -44.2, 160),
+        ("SM_Barrel", -15.6, 14.6, 0), ("SM_Crate", -14.9, 13.4, 30), ("SM_MineCart", -16.2, 16.3, 90), ("SM_Sacks", 1.2, -28.0, 40),
+        ("SM_ArrowBarrel", -24.0, -3.6, 0), ("SM_Signpost", 22.8, -27.8, 20), ("SM_HayCart", 41.5, -32.6, 12), ("SM_HayBale", 44.5, -32.4, 40),
+        ("SM_Sacks", 50.2, -7.6, -30), ("SM_Barrel", 50.4, -13.2, 0), ("SM_Signpost", 60.5, -24.0, 70), ("SM_Signpost", 33.5, 12.0, 20),
+        ("SM_Well", -20.5, -15.5, 20), ("SM_HayStack", 72.0, 44.0, 30), ("SM_HayBale", 74.6, 45.0, 80), ("SM_Signpost", 24.0, 95.5, 250),
+        ("SM_Port_Rowboat", -57.4, -29.2, 100), ("SM_Crate", -51.2, -26.6, 10), ("SM_Barrel", -51.0, -21.4, 0), ("SM_Port_Nets", -55.0, -20.9, 0),
+        ("SM_Port_Rowboat", 24.5, 128.5, 25), ("SM_Crate", 33.6, 124.2, 20), ("SM_Barrel", 34.6, 125.0, 0),
+        ("SM_HayStack", 90.0, 14.0, 60), ("SM_Crate", 60.2, -30.4, 10), ("SM_Barrel", 59.0, -31.0, 0))]
+    # ---- trees: where the wood is (the old town's rule, in its metres, and all the new land but its commons), the ones set by hand
+    def wood(u, v, kind):
+        if 66 < u < 110 and 8 < v < 52:
+            return False                                              # the east common
+        if -40 < u < 62 and 92 < v < 117:
+            return False                                              # the north common
+        if u > 58 and v < 6:
+            return kind in "CD" and (v < -42 or u > 100 or (-18 < v < 2 and u > 76))
+        return (v > 8.0 and -17 < u < 22) or (v > 26) or (u < -42 and v > -4) or (v > 11 and u > 22) or (v < -42 and kind in "CD") \
+            or (u > 50 and v < -12 and kind in "CD")
+    P["wood"] = wood
+    P["trees"] = dict(A=17, B=16, C=62, D=96)
+    P["hand"] = [(k,) + f(x, y) for (k, x, y) in [
+        ("B", -52.0, 26.0), ("A", -47.5, 9.0), ("C", -42.0, -8.0), ("A", -35.5, -33.5), ("C", -24.0, -28.0), ("D", -31.5, -26.5),
+        ("B", -5.5, 9.0), ("A", 8.0, 9.5), ("C", 20.0, 6.0), ("A", -9.0, 27.0), ("B", 10.0, 24.0), ("C", 3.0, 15.0), ("D", 16.5, 14.0),
+        ("C", 27.0, -38.5), ("B", 14.0, -55.0), ("C", -4.0, -55.0), ("D", -19.0, -45.5), ("A", 40.0, -44.0), ("D", 2.0, -43.0),
+        ("C", 58.0, -24.0), ("D", 47.5, 12.0), ("C", -44.5, 17.5), ("D", -26.5, 30.5), ("D", 22.5, -4.5),
+        ("C", 2.5, -3.0), ("D", 21.5, -34.0), ("D", -3.5, -33.5), ("C", -39.0, -10.5), ("C", -41.0, 2.5),
+        ("D", -33.5, -28.5), ("D", 8.0, -43.5), ("D", -20.5, -5.5), ("C", 30.0, -42.0), ("D", 1.5, -8.0), ("D", -44.0, -13.0),
+        ("D", 16.0, -34.0), ("C", -6.5, -48.5), ("D", 34.0, -33.5), ("C", 12.0, 3.5),
+        ("C", 70.0, -16.0), ("D", 58.0, -36.0), ("C", 92.0, -38.0), ("D", 70.0, -40.0), ("B", 60.0, 30.0), ("C", 88.0, 54.0), ("D", 100.0, 30.0),
+        ("C", 66.0, 2.0), ("D", 96.0, 6.0), ("A", 44.0, 100.0), ("C", -22.0, 100.0), ("D", 20.0, 110.0), ("C", 52.0, 112.0), ("D", -34.0, 108.0),
+        ("D", 18.0, 96.5), ("C", 86.0, -8.0)]]
+    P["yard"] = f(-14.5, -12.0) + (26.0,)
+    P["cam"] = dict(target=f(24.0, 14.0), dist=350.0)
+    return P
+
+
+def _east():
+    """The enemy's island: a village of its own, in the east island's own metres (from its middle)."""
+    f = e
+    P = dict(name="east", team=1, f=f, seed=100)
+    # counter-clockwise from the south end of the harbour's straight shore (the west coast)
+    P["coast"] = _curve(_poly(f, [
+        (-96, -54), (-98, -66), (-89, -79), (-74, -89), (-53, -95), (-31, -97), (-12, -100), (10, -99), (28, -95), (44, -94), (57, -95),
+        (70, -92), (83, -84), (92, -68), (97, -47), (95, -23), (98, 1), (95, 27), (95, 46), (89, 63), (80, 77), (72, 86), (66, 83),
+        (58, 80), (50, 84), (41, 91), (22, 96), (-2, 94), (-27, 95), (-47, 89), (-62, 76), (-75, 60), (-82, 44), (-85, 28), (-96, 6)]))
+    P["cliffs"] = [f(-34, -97, 9.0), f(-10, -100, 14.0), f(14, -99, 11.0), f(36, -95, 9.0), f(58, -95, 12.0), f(76, -89, 7.0)]
+    P["levels"] = [
+        (_poly(f, [(-52, 13), (22, 13), (26, 26), (26, BIG), (-52, BIG)]), 1.0, 2.5, "set"),             # the castle's terrace
+        (_box(f, -BIG, 44, 26, BIG), 2.0, 8.0, "set"), (_box(f, -BIG, 60, BIG, BIG), 3.0, 8.0, "max"), (_box(f, -BIG, 70, BIG, BIG), 4.0, 9.0, "max"),
+        (_poly(f, [(-BIG, 22), (-52, 24), (-52, BIG), (-BIG, BIG)]), 1.0, 5.0, "max"),
+        (_poly(f, [(66, -BIG), (64, -80), (58, -62), (52, -44), (44, -26), (41, -6), (40, 30), (BIG, 30), (BIG, -BIG)]), 1.0, 0.0, "set"),   # the east bank's terrace
+        (_poly(f, [(24, 36), (BIG, 36), (BIG, BIG), (24, BIG)]), 2.0, 0.0, "max"),                       # the spring's terrace
+        (_poly(f, [(-BIG, -44), (-46, -42), (-42, -BIG), (-BIG, -BIG)]), 1.0, 5.0, "set"),               # the tower's headland
+    ]
+    P["mounds"] = [f(78.0, -31.0, 6.6, 1.5, 0.0), f(78.0, -31.0, 5.6, 2.0, 0.0)]
+    P["build"] = dict(
+        castle1=("SM_Castle",) + f(4.0, 25.0) + (1.0, 0.0, 1),
+        barracks1=("SM_BarracksYard",) + f(-22.0, -4.0) + (0.0, 90.0, 1),               # its yard to the plaza
+        range1=("SM_ArcheryHall",) + f(-27.0, 27.5) + (1.0, 0.0, 1),
+        mine1=("SM_MineCliff",) + f(-4.0, 58.0) + (2.0, 0.0, 1),                        # the side's own, in the north ridge
+        tower1=("SM_WatchTower",) + f(-60.0, -58.0) + (1.0, 90.0, 1),                   # on the headland south of the harbour
+        farm1a=("SM_Farmstead_B",) + f(58.0, 6.0) + (1.0, -90.0, 1),                    # over the bridge
+        vein1=("SM_MineCliff",) + f(-6.0, -76.0) + (0.0, 180.0, "Neutral"),             # the free vein, in the south crag
+    )
+    P["hills"] = dict(mine1=(6.5, (6.0, 10.0), 7), vein1=(6.0, (5.0, 9.0), 4))
+    P["tors"] = dict(vein1=(12.0, 4), mine1=(11.0, 7))
+    P["cottages"] = [("SM_FarmCottage_B",) + f(-6.0, -22.0) + (0.0, 0.0), ("SM_FarmCottage_A",) + f(20.0, -20.0) + (0.0, 0.0),
+                     ("SM_FarmCottage_A",) + f(-46.0, -4.0) + (0.0, 0.0), ("SM_FarmCottage_B",) + f(54.0, -45.0) + (1.0, 0.0)]
+    P["mills"] = [f(78.0, -31.0) + (2.0, -90.0)]
+    P["plaza"] = f(4.0, 3.0)
+    P["plaza_r"] = 4.6
+    P["bridges"] = [f(33.6, -8.0) + (90.0, 0.0)]
+    P["spawn"] = f(4.0, 0.0) + (180.0,)
+    P["rally"] = f(-16.0, -24.0)
+    P["port"] = _port(1, f(-96.0, -24.0), -90.0, -1.0)
+    P["ramps"] = [("port1a", f(-40.0, -22.0, 0.0), f(-70.0, -30.0, -2.0), ROAD_HW, COBBLE, 0.5),
+                  ("port1b", f(-70.0, -30.0, -2.0), P["port"]["foot"] + (DOCK_Z,), ROAD_HW, COBBLE, 0.5)]
+    P["cove"] = f(58.5, 77.0, 10.0)
+    P["landings"] = []
+    spring = P["levels"][6][0]
+    P["reaches"] = [
+        dict(line=_poly(f, [(46.0, 58.0), (43.0, 48.0), (40.0, 41.0), (38.5, 37.5)]), hw=1.5, z=1.5, ponds=[f(46.5, 59.0, 5.0)], kind="brook", zone=(spring, True)),
+        dict(line=_poly(f, [(38.0, 35.5), (35.0, 22.0), (32.6, 6.0), (33.6, -8.0), (35.6, -22.0), (42.0, -42.0), (50.0, -62.0), (56.0, -80.0), (60.0, -97.0)]), hw=2.0,
+             z=-POOL_DROP, ponds=[f(37.0, 32.0, 3.8)], kind="gorge", zone=(spring, False)),
+    ]
+    P["lily"] = [f(78.0, 44.0, 4.4, 2.0), f(-22.0, -37.0, 4.0, 0.0)]
+    cg, bg, ag, mg, fg, tg, vg = (4.0, 19.3), (-11.65, -4.0), (-27.0, 20.05), (-4.0, 51.0), (46.92, 6.0), (-52.45, -58.0), (-6.0, -69.0)
+    pl = (4.0, 3.0)
+    bw, be = (30.1, -8.0), (37.1, -8.0)
+    P["paths"] = [(_poly(f, pts), hw, sf) for (pts, hw, sf) in [
+        ([cg, (4.0, 12.0), pl], 1.6, COBBLE),
+        ([pl, (-5.0, -1.0), bg], 1.3, COBBLE),
+        ([pl, (-3.0, -8.0), (-18.0, -18.0), (-30.0, -21.5), (-40.0, -22.0)], 1.7, COBBLE),                        # the street down to the harbour's road
+        ([pl, (14.0, -2.0), (24.0, -6.5), bw], 1.4, COBBLE),                                                       # to the bridge
+        ([be, (42.0, -6.0), (45.0, 0.0), fg], 1.25, COBBLE),
+        ([pl, (-6.0, 8.5), (-16.0, 12.0), (-23.0, 15.5), ag], 1.3, COBBLE),                                        # up to the archery range
+        ([(-6.0, 8.5), (-10.0, 20.0), (-11.0, 34.0), (-8.0, 44.0), mg], 1.0, COBBLE),                              # to the mine
+        ([pl, (5.0, -12.0), (7.0, -26.0), (4.0, -40.0), (-2.0, -54.0), (-6.0, -62.0), vg], 1.2, DIRT),             # south, over the green to the free vein
+        ([(7.0, -26.0), (14.0, -30.0), (20.0, -28.0), (20.0, -27.0)], 0.9, COBBLE),
+        ([(6.0, -19.0), (1.0, -29.0), (-6.0, -30.5), (-6.0, -28.5)], 0.9, COBBLE),
+        ([(-40.0, -22.0), (-46.0, -36.0), (-50.0, -50.0), tg], 1.1, DIRT),                                          # to the tower
+        ([(-30.0, -21.5), (-40.0, -15.0), (-46.0, -12.5), (-46.0, -11.0)], 0.9, COBBLE),
+        ([(45.0, 0.0), (47.0, -8.0), (47.0, -16.5), (47.0, -27.0), (56.0, -30.5), (66.0, -31.5), (74.4, -31.0)], 1.1, DIRT),   # past the plots to the mill
+        ([(47.0, -16.5), (64.0, -16.5), (81.0, -16.5)], 0.8, PLANK),                                               # between the plots
+        ([(56.0, -30.5), (62.0, -38.0), (63.0, -45.0), (61.0, -45.0)], 0.9, DIRT),
+        ([(45.0, 0.0), (44.5, 18.0), (48.0, 30.0), (56.0, 42.0), (64.0, 56.0), (65.0, 66.0), (61.0, 73.0), (59.0, 79.0)], 1.2, DIRT),    # north, to the cove
+        ([(64.0, 56.0), (70.0, 49.0), (73.4, 46.0)], 0.8, PLANK),
+        ([(-6.0, 8.5), (-14.0, 8.0), (-30.0, 9.5), (-42.0, 8.0)], 0.9, DIRT),                                      # behind the barracks to the west green
+    ]]
+    P["aprons"] = _poly(f, [cg, bg, ag, mg, fg, tg, bw, be])
+    P["plots"] = [_rect(f, *r[:4]) + r[4:] for r in [
+        (50.0, -15.5, 58.5, -9.0, 1.0, "wheat", "s"), (61.0, -15.5, 69.5, -9.0, 1.0, "greens", "s"), (72.0, -15.5, 80.0, -9.0, 1.0, "wheat", "s"),
+        (50.0, -24.0, 58.5, -17.5, 1.0, "sheep", "n"), (61.0, -24.0, 69.5, -17.5, 1.0, "wheat", "n"),
+        (-54.0, 3.0, -45.0, 9.5, 0.0, "greens", "s"), (10.0, -43.0, 19.0, -36.0, 0.0, "wheat", "w")]]
+    P["plot_terrace"] = []
+    P["paddocks"] = [
+        dict(rect=_rect(f, -14.0, -28.5, -1.5, -18.0), z=0.0, gap=("s",) + (f(-7.0, 0)[0], f(-5.0, 0)[0]), cottage=0,
+             wheat=[_rect(f, -13.3, -27.8, -8.6, -24.0)],
+             things=[("SM_Sheep",) + f(-12.0, -20.0) + (200,), ("SM_Sheep",) + f(-11.0, -22.4) + (60,), ("SM_Trough",) + f(-12.8, -19.0) + (0,), ("SM_HayStack",) + f(-2.8, -19.4) + (25,)]),
+        dict(rect=_rect(f, 14.0, -27.0, 28.0, -16.0), z=0.0, gap=("s",) + (f(19.0, 0)[0], f(21.0, 0)[0]), cottage=1,
+             wheat=[_rect(f, 24.0, -26.3, 27.3, -17.0)],
+             things=[("SM_HayStack",) + f(15.4, -17.4) + (-30,), ("SM_HayBale",) + f(15.6, -21.0) + (10,), ("SM_Chicken",) + f(16.2, -25.4) + (80,), ("SM_Chicken",) + f(17.4, -24.6) + (200,)]),
+        dict(rect=_rect(f, -53.5, -11.0, -41.5, -0.5), z=0.0, gap=("s",) + (f(-47.0, 0)[0], f(-45.0, 0)[0]), cottage=2,
+             wheat=[_rect(f, -52.8, -4.2, -50.0, -1.2)],
+             things=[("SM_Pig",) + f(-51.6, -9.0) + (30,), ("SM_Pig",) + f(-50.4, -7.4) + (160,), ("SM_Trough",) + f(-52.4, -6.0) + (90,), ("SM_Barrel",) + f(-42.6, -1.6) + (0,)]),
+        dict(rect=_rect(f, 47.5, -52.0, 60.5, -40.5), z=1.0, gap=("e",) + (f(0, -46.0)[1], f(0, -44.0)[1]), cottage=3,
+             wheat=[_rect(f, 48.2, -51.3, 51.0, -41.4)],
+             things=[("SM_Sheep",) + f(58.6, -50.0) + (40,), ("SM_Sheep",) + f(57.0, -48.4) + (210,), ("SM_HayStack",) + f(59.0, -41.8) + (15,), ("SM_HayBale",) + f(56.6, -50.8) + (70,)]),
+        dict(rect=_rect(f, -22.0, -58.0, -8.0, -46.0), z=0.0, gap=("e",) + (f(0, -53.0)[1], f(0, -51.0)[1]), cottage=None, wheat=[],          # the sheep meadow on the green
+             things=[("SM_Sheep",) + f(-18.0, -50.0) + (40,), ("SM_Sheep",) + f(-14.0, -54.0) + (210,), ("SM_Sheep",) + f(-12.0, -49.0) + (130,), ("SM_Sheep",) + f(-19.0, -55.0) + (300,),
+                     ("SM_Trough",) + f(-20.6, -47.2) + (0,), ("SM_HayStack",) + f(-9.4, -56.6) + (15,)]),
+    ]
+    P["orchards"] = [_rect(f, 12.0, -58.0, 26.0, -47.0) + (0.0, "w")]
+    P["clutter"] = [(m,) + f(x, y) + (yaw,) for (m, x, y, yaw) in (
+        ("SM_FlowerPlanter", 0.2, 18.6, 0), ("SM_FlowerPlanter", 7.8, 18.6, 0), ("SM_Well", 11.5, 8.0, -15), ("SM_Signpost", 0.0, -7.0, 200),
+        ("SM_Signpost", 27.0, -4.6, 160), ("SM_Signpost", -37.0, -18.6, 20), ("SM_ArrowBarrel", -16.0, 19.4, 0), ("SM_Barrel", -1.0, 48.6, 0),
+        ("SM_Crate", 0.2, 49.6, 30), ("SM_MineCart", 0.6, 52.4, 90), ("SM_Sacks", 10.6, -9.0, 40), ("SM_HayCart", 43.0, -21.0, 100),
+        ("SM_HayBale", 44.0, -25.4, 40), ("SM_Sacks", 74.6, -27.6, -30), ("SM_Barrel", 74.4, -34.4, 0), ("SM_CrateStack", -36.0, -25.6, 20),
+        ("SM_Barrel", -34.4, -25.2, 0), ("SM_Crate", -10.4, -8.4, 15), ("SM_Barrel", -12.6, 7.0, 0), ("SM_Signpost", 42.5, 16.0, 60),
+        ("SM_Port_Rowboat", 52.0, 83.5, -30), ("SM_Crate", 62.6, 80.4, 20), ("SM_Barrel", 63.6, 81.4, 0), ("SM_HayStack", 84.0, -18.0, 60),
+        ("SM_Signpost", 2.5, -43.0, 110), ("SM_Barrel", -9.4, -66.4, 0), ("SM_HayStack", 23.0, -39.0, 40), ("SM_HayBale", 21.6, -42.4, 100),
+        ("SM_Crate", -51.0, -55.0, 20), ("SM_HayStack", 30.0, 30.0, 30), ("SM_HayBale", 28.6, 27.0, 100))]
+
+    def wood(u, v, kind):
+        if -36 < u < 29 and -33 < v < 40:
+            return False                                              # the village
+        if -30 < u < 30 and -60 < v < -33:
+            return False                                              # the south green
+        if 38 < u < 86 and -38 < v < 20:
+            return False                                              # the farm bank
+        if -58 < u < -36 and -28 < v < 12:
+            return False                                              # the harbour's road, the west cottage
+        if 8 < u < 34 and 40 < v < 56:
+            return False                                              # the north green
+        return True
+    P["wood"] = wood
+    P["trees"] = dict(A=17, B=16, C=62, D=96)
+    P["hand"] = [(k,) + f(x, y) for (k, x, y) in [
+        ("D", 14.0, 12.0), ("C", 18.0, -10.5), ("D", -2.0, -35.0), ("C", 22.0, 7.0), ("A", 17.0, 33.0), ("D", -13.0, 41.0), ("C", -41.0, 15.0),
+        ("D", -35.0, -9.0), ("C", 27.0, -35.0), ("D", 41.0, -14.0), ("C", 41.0, 22.0), ("D", 71.0, -2.0), ("C", 82.0, 3.0), ("D", 43.0, -31.0),
+        ("C", -25.0, -42.0), ("D", 23.0, -62.0), ("B", -44.0, 36.0), ("C", 8.0, 47.0), ("D", 70.0, 22.0), ("C", 77.0, 30.0), ("D", -9.5, -13.5),
+        ("C", -34.0, 12.5), ("D", 12.0, -14.0), ("D", -28.0, -30.0), ("C", 66.0, -38.0), ("D", 84.0, -8.0), ("D", 36.0, 4.0), ("C", 30.0, -22.0)]]
+    P["yard"] = f(4.0, 3.0) + (26.0,)
+    P["cam"] = dict(target=f(-4.0, -6.0), dist=350.0)
+    return P
+
+
+HOMES = [_west(), _east()]
+COAST0, COAST1 = HOMES[0]["coast"], HOMES[1]["coast"]
+PORTS = [HOMES[0]["port"], HOMES[1]["port"]]
+RAMPS = HOMES[0]["ramps"] + HOMES[1]["ramps"]
+COVES = [HOMES[0]["cove"], HOMES[1]["cove"]]
+PLAZA0, PLAZA1 = HOMES[0]["plaza"], HOMES[1]["plaza"]
+PLAZAS = [PLAZA0, PLAZA1]
+
+# ---- the three mine isles: (name, middle, outline). Low, a beach all round
+ISLES = [
+    ("mid", (0.0, 0.0), _blob(0.0, 0.0, 60.0, 48.0, [(2, 0.10, 0.6), (3, 0.08, 2.1), (5, 0.04, 4.0)])),
+    ("north", (-70.0, 290.0), _blob(-70.0, 290.0, 52.0, 40.0, [(2, 0.12, 2.4), (3, 0.10, 0.3), (4, 0.05, 1.2)])),
+    ("south", (70.0, -290.0), _blob(70.0, -290.0, 47.0, 44.0, [(2, 0.08, 1.1), (3, 0.12, 3.6), (5, 0.05, 0.4)])),
 ]
-# the coves: (x, y, the strand's radius, how far the dell reaches up to the village's ground)
-COVES = [w(-41.0, 63.0, 14.0, 24.0), e(53.0, -81.0, 14.0, 24.0)]
-# the ponds: (x, y, radius)
-PONDS = [w(-46.0, 6.0, 7.0), e(40.0, 6.0, 8.0)]
-POND_DEEP = 0.75                  # the bed lies this far under the bank (nobody wades in: a step is half a metre)
+# rocks in the sea (x, y, half size), clear of the ships' lanes; the bigger ones carry a tree or two
+ISLETS = [(-336.0, 150.0, 7.5), (-320.0, 168.0, 4.0), (-352.0, 174.0, 3.0), (-128.0, -204.0, 9.0), (-110.0, -190.0, 4.0),
+          (124.0, 172.0, 9.0), (141.0, 187.0, 4.5), (112.0, 192.0, 3.0), (338.0, -142.0, 7.0), (353.0, -127.0, 3.5),
+          (-18.0, 152.0, 6.0), (28.0, -150.0, 6.5), (41.0, -163.0, 3.0), (-384.0, -236.0, 6.0), (388.0, 244.0, 6.0)]
 
 # ---- buildings: name -> (mesh, x, y, z, yaw, team). Fronts face -Y (south) at yaw 0, -X (west) at yaw -90, +X at yaw 90.
-KIND = {"SM_Dock": "Dock", "SM_Castle": "Castle", "SM_MineCliff": "Gold Mine", "SM_WatchTower": "Watch Tower", "SM_PlazaBanner": "Village Banner",
-        "SM_Farmstead_A": "Farm", "SM_Farmstead_B": "Farm", "SM_Farmstead_C": "Farm"}
-BUILD = dict(
-    # the west island (the player's)
-    castle0=("SM_Castle",) + w(-8.0, 24.0) + (PLAT, 0.0, 0),
-    mine0=("SM_MineCliff",) + w(-84.0, 34.0) + (PLAT, 90.0, 0),                 # the side's own, in the north-west crag, its mouth to the village
-    vein0=("SM_MineCliff",) + w(62.0, -62.0) + (PLAT, -90.0, "Neutral"),        # the free vein, in the south-east crag
-    tower0=("SM_WatchTower",) + w(86.0, 45.0) + (PLAT, 0.0, 0),                 # over the harbour
-    farm0a=("SM_Farmstead_A",) + w(58.0, 63.0) + (PLAT, 0.0, 0),
-    farm0b=("SM_Farmstead_B",) + w(-56.0, -40.0) + (PLAT, 0.0, 0),
-    # the east island (the enemy's)
-    castle1=("SM_Castle",) + e(14.0, 52.0) + (PLAT, 0.0, 1),
-    mine1=("SM_MineCliff",) + e(58.0, 80.0) + (PLAT, 0.0, 1),                   # the side's own, in the north-east crag
-    vein1=("SM_MineCliff",) + e(-52.0, 62.0) + (PLAT, 90.0, "Neutral"),         # the free vein, in the west crag
-    tower1=("SM_WatchTower",) + e(-58.0, -86.0) + (PLAT, 90.0, 1),              # on the headland south of the harbour
-    farm1a=("SM_Farmstead_A",) + e(62.0, -30.0) + (PLAT, 0.0, 1),
-    farm1b=("SM_Farmstead_C",) + e(-28.0, 88.0) + (PLAT, 0.0, 1),
-    # the three isles' mines
+BUILD = {}
+for _P in HOMES:
+    BUILD.update(_P["build"])
+BUILD.update(
     mine_mid=("SM_MineCliff", -4.0, 10.0, ISLE_Z, 0.0, "Neutral"),
     mine_north=("SM_MineCliff", -60.0, 292.0, ISLE_Z, 90.0, "Neutral"),
     mine_south=("SM_MineCliff", 64.0, -292.0, ISLE_Z, -90.0, "Neutral"),
@@ -217,47 +508,19 @@ NEUTRAL_MINES = tuple(k for k in BUILD if BUILD[k][5] == "Neutral")
 HOME_MINES = ("mine0", "mine1")
 MINES = tuple(k for k in BUILD if BUILD[k][0] == "SM_MineCliff")
 FARMS = tuple(k for k in BUILD if k.startswith("farm"))
-# the mines' crags (radius, seed) behind each mine, and their hills (crest, reach, seed)
-TOR_R = dict(mine0=(13.0, 5), vein0=(11.0, 2), mine1=(13.0, 7), vein1=(11.0, 4), mine_mid=(11.0, 9), mine_north=(10.0, 1), mine_south=(10.0, 6))
-HILLS = dict(mine0=(6.0, (5.0, 8.0), 5), vein0=(5.0, (4.0, 7.0), 2), mine1=(6.0, (5.0, 8.0), 7), vein1=(5.0, (4.0, 7.0), 4),
-             mine_mid=(5.0, (4.0, 7.0), 9), mine_north=(5.0, (4.0, 7.0), 1), mine_south=(5.0, (4.0, 7.0), 6))
-# rocks that stand for the look alone: (x, y, radius, height, seed)
-CRAGS = [(-30.0, -10.0, 6.0, 3.0, 21), (-46.0, 310.0, 5.0, 2.5, 22), (50.0, -266.0, 5.0, 3.0, 23), w(-98.0, -22.0, 6.0, 3.0, 24), e(84.0, 30.0, 5.5, 3.0, 25)]
-
-# ---- the houses of the villages (scenery: cottages nobody trains in), each with its garden: (mesh, x, y, yaw)
-COTTAGES = [("SM_FarmCottage_A",) + w(12.0, 22.0) + (0.0,), ("SM_FarmCottage_B",) + w(-28.0, -8.0) + (90.0,), ("SM_FarmCottage_B",) + w(-44.0, 22.0) + (90.0,),
-            ("SM_FarmCottage_B",) + e(-10.0, 34.0) + (90.0,), ("SM_FarmCottage_A",) + e(40.0, 36.0) + (-90.0,), ("SM_FarmCottage_A",) + e(8.0, 0.0) + (0.0,),
-            ("SM_FarmCottage_B",) + e(-28.0, 4.0) + (0.0,)]
-# the windmills (the old town's own, SM_Windmill and its turning sails; scenery): (x, y, yaw), door and sails to the front
-MILLS = [w(24.0, 53.0) + (0.0,), e(-4.0, -44.0) + (0.0,)]
-# the plazas' wells (SM_Well) and a hay cart by each island's plots: (x, y, yaw)
-WELLS = [w(-17.5, -3.0) + (20.0,), e(1.5, 29.0) + (-15.0,)]
-CARTS = [w(25.0, -46.5) + (12.0,), e(-34.0, 36.5) + (100.0,)]
-# orchards: small trees in rows behind a fence (x0, y0, x1, y1, the gate's side)
-ORCHARDS = [w(32.0, -19.0) + w(46.0, -7.0) + ("w",), e(-31.0, -66.0) + e(-15.0, -54.0) + ("n",)]
-# fenced plots: (x0, y0, x1, y1, what, the gate's side)
-PLOTS = [w(-3.0, -39.0) + w(7.0, -30.0) + ("wheat", "n"), w(10.0, -39.0) + w(20.0, -30.0) + ("greens", "n"),
-         w(-3.0, -51.0) + w(7.0, -42.0) + ("sheep", "s"), w(10.0, -51.0) + w(20.0, -42.0) + ("wheat", "s"),
-         w(15.5, 26.0) + w(23.5, 33.0) + ("greens", "s"), w(-25.0, -19.0) + w(-17.0, -12.0) + ("sheep", "e"), w(-61.0, 15.0) + w(-53.0, 23.0) + ("wheat", "e"),
-         e(-62.0, 12.0) + e(-52.0, 21.0) + ("wheat", "e"), e(-62.0, 24.0) + e(-52.0, 33.0) + ("sheep", "e"),
-         e(-48.0, 12.0) + e(-38.0, 21.0) + ("greens", "w"), e(-48.0, 24.0) + e(-38.0, 33.0) + ("wheat", "w"),
-         e(70.0, -4.0) + e(81.0, 6.0) + ("wheat", "w"), e(70.0, 9.0) + e(81.0, 19.0) + ("greens", "w"),
-         e(-19.0, 40.0) + e(-13.0, 47.0) + ("greens", "e"), e(43.0, 28.0) + e(50.0, 35.0) + ("sheep", "s"), e(12.0, -4.0) + e(19.0, 3.0) + ("wheat", "n")]
-
-
-def _bounds(mesh):
-    return meta(mesh).get("bounds", [[-5, -5, 0], [5, 5, 5]])
-
-
-def _front(mesh, x, y, yaw, out=0.0, along=0.0):
-    dx, dy = rot(along, _bounds(mesh)[0][1] - out, yaw)
-    return (round(x + dx, 3), round(y + dy, 3))
-
-
-def _foot(mesh, x, y, yaw, pad=0.0):
-    (x0, y0, _), (x1, y1, _) = _bounds(mesh)
-    cs = [rot(a, b, yaw) for a in (x0, x1) for b in (y0, y1)]
-    return (x + min(c[0] for c in cs) - pad, y + min(c[1] for c in cs) - pad, x + max(c[0] for c in cs) + pad, y + max(c[1] for c in cs) + pad)
+# the mines' crags (radius, seed) behind a mine, and their hills (crest, reach, seed)
+TOR_R = dict(mine_mid=(11.0, 9), mine_north=(10.0, 1), mine_south=(10.0, 6))
+HILLS = dict(mine_mid=(5.0, (4.0, 7.0), 9), mine_north=(5.0, (4.0, 7.0), 1), mine_south=(5.0, (4.0, 7.0), 6))
+for _P in HOMES:
+    TOR_R.update(_P["tors"])
+    HILLS.update(_P["hills"])
+# rocks that stand for the look alone, on the isles: (x, y, radius, height, seed)
+CRAGS = [(-30.0, -10.0, 6.0, 3.0, 21), (-46.0, 310.0, 5.0, 2.5, 22), (50.0, -266.0, 5.0, 3.0, 23)]
+COTTAGES = [c for _P in HOMES for c in _P["cottages"]]                    # (mesh, x, y, z, yaw)
+MILLS = [m for _P in HOMES for m in _P["mills"]]                          # (x, y, z, yaw)
+PLOTS = [p for _P in HOMES for p in _P["plots"]]                          # (x0, y0, x1, y1, z, what, gate)
+PADDOCKS = [p for _P in HOMES for p in _P["paddocks"]]
+ORCHARDS = [o for _P in HOMES for o in _P["orchards"]]                    # (x0, y0, x1, y1, z, gate): small trees in rows behind a fence
 
 
 def footprint(key, pad=0.0):
@@ -288,103 +551,39 @@ def tor_of(key):
     return (x + dx, y + dy)
 
 
-GATE = {}
-for _k in BUILD:
-    GATE[_k] = front(_k, 1.5 if BUILD[_k][0] == "SM_MineCliff" else (0.2 if _k.startswith("castle") else (1.2 if _k.startswith("farm") else 0.3)))
-G_ = GATE
+def _gate_out(k):
+    m = BUILD[k][0]
+    return 1.5 if m == "SM_MineCliff" else (0.2 if m == "SM_Castle" else (1.2 if m.startswith("SM_Farmstead") else (0.6 if m == "SM_BarracksYard" else 0.3)))
 
-PLAZA0 = w(-8.0, 4.0)
-PLAZA1 = e(14.0, 30.0)
-PLAZA_R = 6.2
-SPAWN = w(-8.0, 9.0, 0.0)           # x, y, facing (degrees from +X): in front of the player's castle, facing the harbour and the sound
-START1 = e(14.0, 35.0, 180.0)
+
+GATE = {k: front(k, _gate_out(k)) for k in BUILD}
+G_ = GATE
+SPAWN = HOMES[0]["spawn"]
+START1 = HOMES[1]["spawn"]
 PLAYER_START = SPAWN
-RALLY0 = w(22.0, 2.0)               # where each side's troops gather: by the head of the road down to its harbour
-RALLY1 = e(-20.0, -6.0)
+RALLY0, RALLY1 = HOMES[0]["rally"], HOMES[1]["rally"]
 ZONES = dict(HarbourW=PORTS[0]["middle"], HarbourE=PORTS[1]["middle"], CoveW=COVES[0][:2], CoveE=COVES[1][:2],
              IsleMid=(0.0, -22.0), IsleNorth=(-82.0, 276.0), IsleSouth=(84.0, -274.0))
 LANDMASS = [PLAZA0, PLAZA1, (6.0, -24.0), (-84.0, 274.0), (86.0, -272.0)]
 PADS = [("mid", 10.0, -22.0, 30.0, 14.0), ("north", -86.0, 276.0, 20.0, 12.0), ("south", 88.0, -272.0, 18.0, 12.0)]
-
-
-def _roads():
-    """The ways: (points, half width, surface). Cobbles in the villages (plaza, castle, the street to the road down,
-    the lanes to the cottages); earth tracks to the mines, the farms, the tower and the cove; a track on every isle."""
-    out = []
-    # ---- the west island
-    P = PLAZA0
-    street = [P, w(10.0, 11.0), w(22.0, 13.0), w(30.0, 12.0)]
-    south = w(-7.0, -25.5)
-    out += [
-        ([G_["castle0"], P], 2.0, COBBLE),
-        (street, 2.2, COBBLE),
-        ([P, w(-22.0, 13.0), w(-27.0, 22.0), w(-28.0, 30.0)], 1.5, COBBLE),                                  # round the castle to the cove's path
-        ([w(-27.0, 22.0), w(-50.0, 30.0), w(-64.0, 35.0), G_["mine0"]], 1.4, DIRT),                             # to the side's mine
-        ([P, w(-8.0, -10.0), south], 1.6, COBBLE),                                                           # south, to the plots
-        ([south, w(8.5, -26.5), w(26.0, -27.0), w(40.0, -40.0), w(49.0, -56.0), G_["vein0"]], 1.3, DIRT),      # along the plots to the free vein
-        ([south, w(-18.0, -44.0), w(-30.0, -56.0), w(-46.0, -57.0), G_["farm0b"]], 1.2, DIRT),
-        ([w(-8.0, -10.0), w(-20.0, -8.0)], 1.1, COBBLE),                                                     # the west cottage's door
-        ([w(22.0, 13.0), w(38.0, 30.0), w(48.0, 44.0), G_["farm0a"]], 1.2, DIRT),
-        ([w(48.0, 44.0), w(66.0, 40.0), w(78.0, 35.0), G_["tower0"]], 1.1, DIRT),
-        ([w(12.0, 12.0), w(12.0, 18.5)], 1.0, COBBLE),                                                       # the street cottage's door
-        ([w(38.0, 30.0), w(30.0, 39.0), w(24.0, 48.0)], 1.0, DIRT),                                          # to the mill
-    ]
-    # ---- the east island
-    Q = PLAZA1
-    knee = e(-6.0, 8.0)
-    head = e(-30.0, -18.0)
-    out += [
-        ([G_["castle1"], Q], 2.0, COBBLE),
-        ([Q, e(4.0, 19.0), knee, e(-18.0, -6.0), head], 2.2, COBBLE),                                         # the street down to the harbour's road
-        ([Q, e(30.0, 40.0), e(44.0, 56.0), e(54.0, 66.0), G_["mine1"]], 1.4, DIRT),                             # to the side's mine
-        ([Q, e(0.0, 40.0), e(-16.0, 52.0), e(-32.0, 60.0), G_["vein1"]], 1.3, DIRT),                            # to the free vein
-        ([e(-16.0, 52.0), e(-24.0, 66.0), G_["farm1b"]], 1.2, DIRT),
-        ([knee, e(14.0, -14.0), e(26.0, -36.0), e(31.0, -50.0)], 1.5, DIRT),                                   # to the cove's path
-        ([e(26.0, -36.0), e(40.0, -47.0), e(52.0, -46.0), G_["farm1a"]], 1.2, DIRT),
-        ([head, e(-38.0, -44.0), e(-44.0, -70.0), e(-48.0, -84.0), G_["tower1"]], 1.1, DIRT),
-        ([knee, e(-22.0, 16.0), e(-36.0, 22.5)], 1.2, DIRT),                                                   # the lane between the west plots
-        ([e(-36.0, 22.5), e(-50.0, 22.5)], 1.0, DIRT),
-        ([Q, e(30.0, 24.0), e(52.0, 12.0), e(66.0, 7.5)], 1.2, DIRT),                                          # round the pond to the east plots
-        ([e(4.0, 19.0), e(8.0, 8.0), e(8.0, -3.0)], 1.0, COBBLE),
-        ([e(14.0, -14.0), e(6.0, -30.0), e(1.5, -45.0)], 1.0, DIRT),                                          # to the mill
-    ]
-    # ---- the isles: from the strand to the mine
-    out += [
-        ([(8.0, -40.0), (4.0, -22.0), (-2.0, -6.0), G_["mine_mid"]], 1.2, DIRT),
-        ([(-2.0, -6.0), (16.0, -10.0), (24.0, -14.0)], 1.0, DIRT),                                             # to the old shrine
-        ([(-90.0, 262.0), (-76.0, 276.0), (-52.0, 284.0), G_["mine_north"]], 1.2, DIRT),
-        ([(94.0, -262.0), (80.0, -272.0), (58.0, -282.0), G_["mine_south"]], 1.2, DIRT),
-    ]
-    return out
-
-
-PATHS = _roads()
+# the isles' tracks: from the strand to the mine
+ISLE_PATHS = [
+    ([(8.0, -40.0), (4.0, -22.0), (-2.0, -6.0), G_["mine_mid"]], 1.2, DIRT),
+    ([(-2.0, -6.0), (16.0, -10.0), (24.0, -14.0)], 1.0, DIRT),                                             # to the old shrine
+    ([(-90.0, 262.0), (-76.0, 276.0), (-52.0, 284.0), G_["mine_north"]], 1.2, DIRT),
+    ([(94.0, -262.0), (80.0, -272.0), (58.0, -282.0), G_["mine_south"]], 1.2, DIRT),
+]
 APRONS = [G_[k] for k in G_]
-PLAZAS = [PLAZA0, PLAZA1]
 SHRINE = (24.0, -15.0)              # the middle isle's ruin
 
 TREE_CLEAR = {"A": 3.6, "B": 3.4, "C": 2.2, "D": 1.3}
+TREE_R = {"A": 1.6, "B": 1.5, "C": 1.1, "D": 0.7}
+TREE_GAP = {"A": 11.0, "B": 10.0, "C": 7.0, "D": 4.5}
 BUILD_MARGIN = 1.5
-# the villages' woods, set by hand: (x, y, radius, how many, kinds)
-GROVES = [
-    w(-98.0, 60.0, 16.0, 9, "CDDCD"), w(16.0, 84.0, 15.0, 9, "CDDDC"), w(88.0, 72.0, 11.0, 5, "DDC"), w(-92.0, -58.0, 16.0, 10, "CDDCB"),
-    w(-30.0, -76.0, 13.0, 8, "DDCD"), w(84.0, -72.0, 8.0, 3, "DD"), w(-106.0, 0.0, 9.0, 5, "DCD"), w(-72.0, 76.0, 8.0, 4, "DD"),
-    w(30.0, -80.0, 12.0, 6, "DCD"), w(-64.0, 6.0, 8.0, 4, "CDD"), w(40.0, 80.0, 9.0, 4, "DDC"), w(-74.0, -16.0, 9.0, 4, "DCD"),
-    e(22.0, 102.0, 13.0, 8, "CDDCD"), e(84.0, 62.0, 12.0, 7, "DDCD"), e(-70.0, 92.0, 12.0, 7, "CDDB"), e(-10.0, -100.0, 14.0, 9, "CDDCD"),
-    e(86.0, -14.0, 9.0, 5, "DDC"), e(-76.0, 34.0, 8.0, 4, "DD"), e(84.0, -70.0, 9.0, 4, "DDC"), e(18.0, -78.0, 10.0, 5, "DCD"),
-    e(-18.0, 108.0, 9.0, 4, "DDC"), e(64.0, 30.0, 7.0, 3, "CD"), e(-70.0, -4.0, 7.0, 3, "DD"), e(0.0, 72.0, 7.0, 3, "DC"),
-    w(4.0, 68.0, 8.0, 4, "DCD"), w(-80.0, -36.0, 7.0, 3, "DD"), w(60.0, -28.0, 7.0, 3, "DC"), w(-10.0, -66.0, 7.0, 3, "DD"),
-    e(52.0, -12.0, 7.0, 3, "DC"), e(-62.0, -44.0, 7.0, 3, "DD"), e(24.0, -92.0, 8.0, 4, "DCD"), e(-50.0, -20.0, 6.0, 3, "DD"), e(70.0, 44.0, 6.0, 3, "DD"),
-    (32.0, 22.0, 12.0, 6, "DCD"), (-38.0, 14.0, 9.0, 4, "DD"), (-96.0, 300.0, 11.0, 5, "DCD"), (-40.0, 268.0, 8.0, 3, "DD"),
-    (92.0, -300.0, 10.0, 5, "DDC"), (56.0, -316.0, 8.0, 3, "DD"),
-]
-# single trees set by hand in the villages (x, y, kind)
-TREES = [w(-58.0, 14.0, "C"), w(-36.0, -2.0, "D"), w(2.0, -12.0, "C"), w(26.0, 2.0, "D"), w(-18.0, 44.0, "D"), w(40.0, 22.0, "C"),
-         w(-34.0, -30.0, "D"), w(30.0, -22.0, "D"), w(70.0, 22.0, "D"), w(-4.0, 48.0, "D"),
-         e(52.0, -2.0, "C"), e(30.0, 14.0, "D"), e(-6.0, 20.0, "C"), e(26.0, 60.0, "D"), e(-34.0, -4.0, "D"), e(2.0, -30.0, "D"),
-         e(-14.0, 72.0, "D"), e(66.0, 50.0, "D"), e(44.0, -22.0, "C"), e(-52.0, 40.0, "D")]
-# where a side's first buildings go: no tree set by chance there
-YARDS = [PLAZA0 + (30.0,), PLAZA1 + (30.0,)]
+# the isles' woods, set by hand: (x, y, radius, how many, kinds)
+GROVES = [(32.0, 22.0, 12.0, 6, "DCD"), (-38.0, 14.0, 9.0, 4, "DD"), (-96.0, 300.0, 11.0, 5, "DCD"), (-40.0, 268.0, 8.0, 3, "DD"),
+          (92.0, -300.0, 10.0, 5, "DDC"), (56.0, -316.0, 8.0, 3, "DD")]
+YARDS = [HOMES[0]["yard"], HOMES[1]["yard"]]
 
 
 # ---------------------------------------------------------------------------------------------------- the ground
@@ -444,7 +643,7 @@ def in_box(p, x, y, pad=0.0):
     return x.min() - pad <= p[0] <= x.max() + pad and y.min() - pad <= p[1] <= y.max() + pad
 
 
-def ramp_fields(x, y, h, rock):
+def ramp_fields(x, y, h, rock, ramps):
     """Shapes the roads down into the ground: -> (h, floor mask, surface (-1: none), the shoulders, the sheet).
     Sundered Isles' (Realm v3's base ramp): a piece's height runs evenly from end to end, the ground beside its
     walking width may differ from it by k metres in every metre away, so its shoulders slope and the land comes down
@@ -455,9 +654,7 @@ def ramp_fields(x, y, h, rock):
     surf = np.full(x.shape, -1, np.int8)
     rag = (noise2(x, y, 2.2, 5) - 0.5) * 0.7
     worn_n = noise2(x, y, 7.0, 909)
-    for (_name, a, b, hw, sf, k) in RAMPS:
-        if not (in_box(a, x, y) and in_box(b, x, y)):
-            continue
+    for (_name, a, b, hw, sf, k) in ramps:
         e_, t = seg_dist(x, y, a, b)
         near = e_ < hw + 40.0
         zs = road_z(t, a, b)
@@ -478,228 +675,372 @@ def ramp_fields(x, y, h, rock):
     return h, floor, surf, shoulder & ~floor, sheet
 
 
-def path_fields(x, y):
-    """For every cell: the surface of the way it lies on (-1: none), and how far it is from the nearest way's edge."""
+def path_fields(x, y, hb, paths, plazas, keep=None):
+    """The ways on the ground hb (the ground before them): for every cell the way it lies on (its height, its surface,
+    whether it is on a flight of steps) and how far it is from the nearest way's edge. A way's height is the ground's
+    own along its middle line; where that changes, the way comes down in quarter-block risers on half-metre treads cut
+    into the higher ground (the old town's flights of steps: walkable by everyone)."""
+    z = np.full(x.shape, np.nan)
     surf = np.full(x.shape, -1, np.int8)
-    best = np.full(x.shape, 1e9, np.float32)
+    steps = np.zeros(x.shape, bool)
+    best = np.full(x.shape, 1e9)
+    edge = np.full(x.shape, 1e9, np.float32)
     rag = (noise2(x, y, 2.2, 5) - 0.5) * 0.7
-    x0, x1, y0, y1 = float(x.min()), float(x.max()), float(y.min()), float(y.max())
-    for pts, wd, sf in PATHS:
-        if not all(x0 <= p[0] <= x1 and y0 <= p[1] <= y1 for p in pts):
-            continue
-        cv = _curve(pts, 5) if len(pts) > 2 else pts
-        for a, b in zip(cv[:-1], cv[1:]):
-            m = (x > min(a[0], b[0]) - wd - 9.0) & (x < max(a[0], b[0]) + wd + 9.0) & (y > min(a[1], b[1]) - wd - 9.0) & (y < max(a[1], b[1]) + wd + 9.0)
+    x0, y0 = float(x[0, 0]), float(y[0, 0])
+    ni, nj = x.shape
+    ds = 0.25
+    for pts, wd, sf in paths:
+        # the ground along the middle line, every quarter metre
+        sx, sy, seg0 = [], [], []
+        for a, b in zip(pts[:-1], pts[1:]):
+            Ln = math.hypot(b[0] - a[0], b[1] - a[1])
+            n = max(1, int(round(Ln / ds)))
+            seg0.append((len(sx), n, Ln))
+            for k in range(n):
+                sx.append(a[0] + (b[0] - a[0]) * k / n)
+                sy.append(a[1] + (b[1] - a[1]) * k / n)
+        sx.append(pts[-1][0]); sy.append(pts[-1][1])
+        ii = np.clip(((np.array(sx) - x0) / CELL + 0.5).astype(int), 0, ni - 1)
+        jj = np.clip(((np.array(sy) - y0) / CELL + 0.5).astype(int), 0, nj - 1)
+        p0 = hb[ii, jj].astype(np.float64)
+        p = p0.copy()
+        for i in range(1, len(p)):
+            p[i] = min(p[i], p[i - 1] + 0.125)
+        for i in range(len(p) - 2, -1, -1):
+            p[i] = min(p[i], p[i + 1] + 0.125)
+        zq = np.floor(p / 0.25 + 0.5) * 0.25
+        st = np.abs(np.gradient(p)) > 1e-6
+        for (a, b), (i0, n, Ln) in zip(zip(pts[:-1], pts[1:]), seg0):
+            m = (x > min(a[0], b[0]) - wd - 2.0) & (x < max(a[0], b[0]) + wd + 2.0) & (y > min(a[1], b[1]) - wd - 2.0) & (y < max(a[1], b[1]) + wd + 2.0)
             if not m.any():
                 continue
-            ii, jj = np.nonzero(m)
-            sl = (slice(ii.min(), ii.max() + 1), slice(jj.min(), jj.max() + 1))
-            d, _t = seg_dist(x[sl], y[sl], a, b)
-            take = ((d + rag[sl]) < wd) & (d - wd < best[sl])
-            surf[sl] = np.where(take, sf, surf[sl])
-            best[sl] = np.minimum(best[sl], d - wd)
-    for p in PLAZAS:
-        if not in_box(p, x, y):
-            continue
-        d = np.hypot(x - p[0], y - p[1])
-        plaza = (d + rag) < PLAZA_R
-        surf = np.where(plaza, COBBLE, surf)
-        best = np.minimum(best, d - PLAZA_R)
-    return surf, best
+            qi, qj = np.nonzero(m)
+            sl = (slice(qi.min(), qi.max() + 1), slice(qj.min(), qj.max() + 1))
+            d, t = seg_dist(x[sl], y[sl], a, b)
+            k = np.clip(np.round(t * n).astype(int), 0, n) + i0
+            zz, ss = zq[k], st[k]
+            inside = np.where(ss, d < wd + 0.1, (d + rag[sl]) < wd)
+            take = inside & (d < best[sl])
+            z[sl] = np.where(take, zz, z[sl])
+            surf[sl] = np.where(take, np.where(ss & (sf == COBBLE), STONE, sf), surf[sl])
+            steps[sl] = np.where(take, ss, steps[sl])
+            best[sl] = np.where(take, d, best[sl])
+            edge[sl] = np.minimum(edge[sl], d - wd)
+    for (px, py, pr) in plazas:
+        d = np.hypot(x - px, y - py)
+        plaza = (d + rag) < pr
+        zc = float(hb[int(np.clip((px - x0) / CELL, 0, ni - 1)), int(np.clip((py - y0) / CELL, 0, nj - 1))])
+        z = np.where(plaza & np.isnan(z), zc, z)
+        surf = np.where(plaza & (surf < 0), COBBLE, surf)
+        edge = np.minimum(edge, d - pr)
+    return z, surf, steps, edge
 
 
-def shape(kind, coast, x, y, seed):
-    """One land's ground on its own cells (x, y): a home island (kind 'home': cliffs, the village's ground, its
-    harbour, cove, pond, roads) or a mine isle ('isle': low and level). -> a dict of its heights, surfaces and masks."""
-    n1, n2 = noise2(x, y, 14.0, 3), noise2(x, y, 7.0, 17)
-    hs = shash(x, y, 0.5, 13)
-    none = np.zeros(x.shape, bool)
-    ports = [pt for pt in PORTS if in_box(pt["origin"], x, y)]
-    coves = [c for c in COVES if in_box(c, x, y)]
-    ponds = [p for p in PONDS if in_box(p, x, y)]
-    keys = [k for k in BUILD if in_box(BUILD[k][1:3], x, y)]
-    ramps = [r for r in RAMPS if in_box(r[1], x, y)]
-
-    # ---- the coast: metres inside the land (> 0). A home island's is broken by coves and buttresses (calm at the
-    # harbour, the roads down, the cove, and where something stands near the rim); an isle's keeps its drawn line
-    if kind == "home":
-        crag = (noise2(x, y, 6.0, 11 + seed) - 0.5) * 3.0 + (noise2(x, y, 15.0, 12 + seed) - 0.5) * 7.0 + (noise2(x, y, 40.0, 14 + seed, octaves=2) - 0.5) * 9.0
-        calm_c = np.ones(x.shape)
-        for pt in ports:
-            q = pt["quay"]
-            calm_c *= np.clip((np.hypot(x - (q[0] + q[2]) / 2, y - (q[1] + q[3]) / 2) - 36.0) / 14.0, 0.0, 1.0)
-        for (_n, a, bb, hw, _s, _k) in ramps:
-            calm_c *= 0.25 + 0.75 * np.clip((seg_dist(x, y, a, bb)[0] - hw - 14.0) / 14.0, 0.0, 1.0)
-        for (cx, cy, r0, reach) in coves:
-            calm_c *= 0.3 + 0.7 * np.clip((np.hypot(x - cx, y - cy) - 22.0) / 14.0, 0.0, 1.0)
-        for k in keys:
-            calm_c *= 0.3 + 0.7 * np.clip((np.hypot(x - BUILD[k][1], y - BUILD[k][2]) - 22.0) / 14.0, 0.0, 1.0)
-        dl = sdist(x, y, coast) + crag * calm_c
-    else:
-        dl = sdist(x, y, coast) + ((noise2(x, y, 6.0, 11 + seed) - 0.5) * 3.0 + (noise2(x, y, 24.0, 12 + seed) - 0.5) * 6.0) * 0.4
-
-    # ---- the land's own height
-    dell = np.full(x.shape, np.nan)
-    if kind == "home":
-        hl = np.full(x.shape, PLAT)
-        for i, (cx, cy, r0, reach) in enumerate(coves):                 # the cove: a dell that comes down to the strand, SMOOTH (the roads' sheet lies over
-            d = np.hypot(x - cx, y - cy) + (noise2(x, y, 9.0, 61 + i + seed) - 0.5) * 6.0      # its quarter-block shelves, which read as a ploughed field)
-            t = np.clip((d - r0) / reach, 0.0, 1.0)
-            hc = COVE_Z + t * (PLAT - COVE_Z)
-            hl = np.where(t <= 0.0, COVE_Z, np.where(t < 1.0, np.floor((hc - 0.03) / 0.25) * 0.25, hl))
-            dell = np.where((t > 0.0) & (t < 1.0), hc, dell)
-        # the sea cliffs: rock all round, 7 to 9 m of it from the water's edge up to the village's ground, in ragged
-        # steps of a metre (no unit climbs them; the shore maker keeps a shore of rock as a cliff). None where the
-        # land is low (the cove)
-        rise = hl - FOOT_Z
-        wf = np.where(rise > 1.5, (7.2 + (n1 - 0.5) * 2.6) * np.clip((rise - 1.0) / 2.5, 0.2, 1.0), 0.0)
-        calm = np.ones(x.shape)
-        for (_n, a, bb, hw, _s, _k) in ramps:
-            calm *= np.clip((seg_dist(x, y, a, bb)[0] - hw - 2.0) / 8.0, 0.0, 1.0)
-        d = dl + (n2 - 0.5) * 2.4 * calm
-        prof = np.clip(d / np.maximum(wf, 1e-3), 0.0, 1.0)
-        step = np.floor(prof * rise + shash(x, y, 2.0, 71 + seed, shear=0.4) * 0.9 + 0.1)
-        h = np.where(d >= wf, hl, np.minimum(hl, FOOT_Z + np.clip(step, 0.0, None)))
-        flank = (dl > 0) & (d < wf) & (rise > 1.5)
-        open_top = (dl > 0) & (d >= wf)
-    else:
-        h = np.full(x.shape, ISLE_Z)
-        flank = none.copy()
-        open_top = dl > 0
-    land0 = dl > 0
-
-    # ---- the mines' crags (rock that rises in shelves, the mine in its face), the rocks that stand for the look
-    tor = none.copy()
+def mines_into(x, y, h, keys, land0, n2):
+    """The mines' crags and hills (rock that rises in shelves, the mine in its face). -> (h, the rock's cells)."""
+    tor = np.zeros(x.shape, bool)
     for key in keys:
-        if key not in TOR_R:
+        if BUILD[key][0] != "SM_MineCliff":
             continue
-        tr, tseed = TOR_R[key]
-        tx, ty = tor_of(key)
         base = BUILD[key][3]
-        ang = np.arctan2(y - ty, x - tx)
-        dt = np.hypot(x - tx, y - ty) - (n2 - 0.5) * 3.0 + 1.8 * np.sin(ang * 2 + 0.7 + tseed) + 1.2 * np.sin(ang * 3 + 2.1) + 0.8 * np.sin(ang * 5 + 4.0)
-        m = dt < tr
-        up = np.clip(tr - dt, 0.0, None)
-        tq = 1.0 + np.floor(shash(x, y, 2.5, 430 + tseed) * 2.6)
-        th = up / 1.5 + np.clip(up - 8.0, 0.0, None) * 0.9
-        hh = np.where(m, np.maximum(h, base + np.clip(np.ceil(th / tq) * tq, 1.0, 9.0)), h)
+        hh = h
+        if key in TOR_R:
+            tr, tseed = TOR_R[key]
+            tx, ty = tor_of(key)
+            ang = np.arctan2(y - ty, x - tx)
+            dt = np.hypot(x - tx, y - ty) - (n2 - 0.5) * 3.0 + 1.8 * np.sin(ang * 2 + 0.7 + tseed) + 1.2 * np.sin(ang * 3 + 2.1) + 0.8 * np.sin(ang * 5 + 4.0)
+            m = dt < tr
+            up = np.clip(tr - dt, 0.0, None)
+            tq = 1.0 + np.floor(shash(x, y, 2.5, 430 + tseed) * 2.6)
+            th = up / 1.5 + np.clip(up - 8.0, 0.0, None) * 0.9
+            hh = np.where(m, np.maximum(h, base + np.clip(np.ceil(th / tq) * tq, 1.0, 9.0)), h)
+            tor |= m & land0
         crest, reach, hseed = HILLS[key]
         mh = minehill.hill(x, y, BUILD[key][1], BUILD[key][2], BUILD[key][4], crest, reach, hseed, noise2(x, y, 7.0, 400 + hseed))
         hh = np.where(mh > 0, np.maximum(hh, base + mh), hh)
         h = np.where(land0, hh, h)
-        tor |= (m | (mh > 0)) & land0
+        tor |= (mh > 0) & land0
+    return h, tor
+
+
+def home_shape(P, x, y):
+    """A home island's ground on its own cells (x, y), the old town's way (town_layout.heights and surface), from the
+    plan P. -> a dict of its heights, surfaces and masks."""
+    seed = P["seed"]
+    n1, n2 = noise2(x, y, 14.0, 3 + seed), noise2(x, y, 7.0, 17 + seed)
+    hs = shash(x, y, 0.5, 13)
+    none = np.zeros(x.shape, bool)
+    pt = P["port"]
+    keys = list(P["build"])
+    ramps = P["ramps"]
+    cx, cy, cr = P["cove"]
+
+    # ---- the coast: metres inside the land (> 0); ragged, calm at the harbour and the roads down
+    crag = (noise2(x, y, 6.0, 11 + seed) - 0.5) * 3.0 + (noise2(x, y, 16.0, 12 + seed) - 0.5) * 5.0
+    calm_c = np.ones(x.shape)
+    q = pt["quay"]
+    calm_c *= np.clip((np.hypot(x - (q[0] + q[2]) / 2, y - (q[1] + q[3]) / 2) - 36.0) / 14.0, 0.0, 1.0)
+    for (_n, a, bb, hw, _s, _k) in ramps:
+        calm_c *= 0.25 + 0.75 * np.clip((seg_dist(x, y, a, bb)[0] - hw - 14.0) / 14.0, 0.0, 1.0)
+    dl = sdist(x, y, P["coast"]) + crag * (0.35 + 0.65 * calm_c)
+    land0 = dl > 0
+    # how much of a cliff the coast is here (1) or a tapering shore (0)
+    cf = np.zeros(x.shape)
+    for (ax, ay, ar) in P["cliffs"]:
+        cf = np.maximum(cf, np.clip(1.0 - (np.hypot(x - ax, y - ay) - ar) / 9.0, 0.0, 1.0))
+
+    # ---- the levels: terraces of a metre, their edges wandering
+    h = np.zeros(x.shape)
+    for k, (poly, z, wander, mode) in enumerate(P["levels"]):
+        d = sdist(x, y, poly) + ((noise2(x, y, 14.0, 31 + 7 * k + seed) - 0.5) * wander if wander else 0.0)
+        h = np.where(d > 0, np.maximum(h, z) if mode == "max" else z, h)
+    for (mx, my, mr, mz, wander) in P["mounds"]:
+        h = np.where(np.hypot(x - mx, y - my) < mr + (n1 - 0.5) * wander, mz, h)
+    # ---- the plots' terraces, the paddocks, the buildings' pads
+    flat = none.copy()
+    for (x0, y0, x1, y1, z) in P["plot_terrace"]:
+        h = np.where(in_rect(x, y, (x0, y0, x1, y1)), z, h)
+    for (x0, y0, x1, y1, z, _k, _g) in P["plots"]:
+        m = in_rect(x, y, (x0, y0, x1, y1), 0.9)
+        h = np.where(m, z, h)
+        flat |= m
+    pads = []
+    for k in keys:
+        f = footprint(k, 1.0)
+        pads.append(f)
+        if BUILD[k][0] != "SM_MineCliff":
+            m = in_rect(x, y, f[:4])
+            h = np.where(m, f[4], h)
+            flat |= m
+    for (mesh, ccx, ccy, cz, yaw) in P["cottages"]:
+        f = _foot(mesh, ccx, ccy, yaw, 0.75)
+        pads.append(f + (cz,))
+        h = np.where(in_rect(x, y, f), cz, h)
+        flat |= in_rect(x, y, f)
+    for (mx, my, mz, yaw) in P["mills"]:
+        f = _foot("SM_Windmill", mx, my, yaw, 0.75)
+        pads.append(f + (mz,))
+        flat |= in_rect(x, y, f, 2.0)
+    for pk in P["paddocks"]:
+        m = in_rect(x, y, pk["rect"], 0.5)
+        h = np.where(m, pk["z"], h)
+        flat |= m
+    for (x0, y0, x1, y1, z, _g) in P["orchards"]:
+        m = in_rect(x, y, (x0, y0, x1, y1), 0.5)
+        h = np.where(m, z, h)
+        flat |= m
+
+    # ---- the tapering shore: the land comes down to the sea in grass steps of half a metre, each edge wandering on
+    # its own, to a low rim (RIM_Z) where the game lays its beach. Not where the plan keeps a cliff. The cove: a
+    # strand at the rim, wider
+    dcove = np.hypot(x - cx, y - cy) + (noise2(x, y, 9.0, 61 + seed) - 0.5) * 4.0
+    dt = np.minimum(dl, np.maximum(dcove - cr, 0.0) + 0.5)
+    cap = np.full(x.shape, RIM_Z)
+    at = 1.0
+    for k in range(16):
+        tread = (2.3 if k < 6 else 1.7) + 0.5 * math.sin(1.7 * k + seed)
+        wob = (noise2(x, y, 11.0, 500 + 13 * k + seed) - 0.5) * 2.4 + (noise2(x, y, 4.0, 700 + 13 * k + seed) - 0.5) * 0.8
+        cap = cap + np.where(dt > at + wob, 0.5, 0.0)
+        at += tread
+    taper = cf < 0.55
+    cap = np.where(taper, cap, 99.0)
+    slope = land0 & (cap < h)
+    h = np.where(land0, np.minimum(h, cap), h)
+
+    # ---- the mines
+    h, tor = mines_into(x, y, h, keys, land0, n2)
+    for k in keys:
+        if BUILD[k][0] == "SM_MineCliff":
+            h = np.where(behind(k, x, y) & land0, np.maximum(h, BUILD[k][3] + 5.0), h)
+            h, _bay = minehill.embed(x, y, h, BUILD[k][1], BUILD[k][2], BUILD[k][3], BUILD[k][4])
+            tf = footprint(k, 1.5)
+            flat |= in_rect(x, y, tf[:4], 2.5)
+    tw = footprint(next(k for k in keys if BUILD[k][0] == "SM_WatchTower"), 1.0)      # (a mine's hill never climbs the tower's pad)
+    h = np.where(in_rect(x, y, tw[:4]), tw[4], h)
+    hb = h.copy()                                                              # the ground before the lawns, the roads and the water
+
+    # ---- the lawns are not one flat sheet: low grass platforms a quarter block high (the old town's)
+    lawn = (noise2(x, y, 4.5, 77 + seed) > 0.58) & ~flat & ~tor & land0
+    h = np.where(lawn, h + 0.25, h)
+
+    # ---- the road down to the harbour (smooth: a sheet over the voxels' shelves), the quay, the old landing
+    h, rfloor, rsurf, rshoulder, sheet = ramp_fields(x, y, h, tor, ramps)
+    dc = dl.copy()
+    quay = in_rect(x, y, pt["quay"])
+    ledge = none.copy()
+    for (x0, y0, x1, y1, z) in P["landings"]:
+        m = in_rect(x, y, (x0, y0, x1, y1))
+        ledge |= m
+        h = np.where(m, z, h)
+        hb = np.where(m, z, hb)
+    dc = np.where(quay | ledge | (rfloor & (dl > -4.0)), np.maximum(dc, 3.0), dc)
+    h = np.where(quay & ~rfloor, DOCK_Z, h)
+    hb = np.where(quay | rfloor, h, hb)
+    land = dc > 0
+
+    # ---- the ways
+    pz, psurf, psteps, road_d = path_fields(x, y, hb, P["paths"], [P["plaza"] + (P["plaza_r"],)])
+    path = ~np.isnan(pz) & land & ~rfloor & ~quay
+    apron = none.copy()
+    for (ax, ay) in P["aprons"] + [GATE[k] for k in keys]:
+        apron |= np.hypot(x - ax, y - ay) < 1.6
+    near_steps = dilate(psteps & path, 5)
+    sunk = path & ~psteps & ~apron & ~near_steps & (psurf == COBBLE) & ~ledge
+    h = np.where(path, pz - np.where(sunk, 0.25, 0.0), h)
+
+    # ---- the cliffs: ragged rock ledges on the edge, rocks standing in the sea at the foot (the old town's)
+    keep = path | apron | quay | ledge | rfloor
+    for k in keys:
+        keep |= in_rect(x, y, footprint(k, 1.5)[:4])
+    rocky = cf > 0.6
+    blk = shash(x, y, 1.5, 7 + seed, shear=0.4)
+    blk2 = shash(x, y, 0.75, 9 + seed)
+    cut1 = land & (dc < 1.3) & ~keep & (blk > 0.62) & rocky
+    cut2 = land & (dc < 2.6) & (dc >= 1.3) & ~keep & (blk > 0.8) & rocky
+    h = np.where(cut1, h - 1.0 - np.round(blk2 * 3.0) * 0.5, h)
+    h = np.where(cut2, h - 0.5 - np.round(blk2) * 0.5, h)
+    # a rim of rock along a cliff's top (boulders a quarter to a whole block proud): the shore stays a shore of rock
+    # for the game's shore maker, which else terraces every bank of grass
+    rim = land & rocky & (dc < 6.5 + (n2 - 0.5) * 3.0) & ~keep & ~cut1 & ~cut2
+    bould = rim & (shash(x, y, 1.0, 23 + seed, shear=0.3) > 0.66)
+    h = np.where(bould, h + 0.25 + np.round(shash(x, y, 1.0, 29 + seed, shear=0.3) * 3.0) * 0.25, h)
+    h = np.where(~land, SEABED, h)
+    rocks = ~land & (dc > -3.2) & (blk > 0.52) & rocky & ~dilate(quay | ledge, 10)
+    h = np.where(rocks, SEA - 0.5 + np.round(blk2 * 5.0) * 0.5 * (1.0 + dc / 3.2), h)
+
+    # ---- the river and the ponds
+    wz = np.full(x.shape, np.nan)                                              # the water's top, where there is any
+    wrag = (noise2(x, y, 3.0, 21 + seed) - 0.5) * 0.8
+    wet = []
+    gshelf = none.copy()
+    for r in P["reaches"]:
+        d = dist_polyline(x, y, r["line"]) - r["hw"]
+        for (px, py, pr) in r["ponds"]:
+            d = np.minimum(d, np.hypot(x - px, y - py) - pr)
+        zone = in_poly(x, y, r["zone"][0]) == r["zone"][1]
+        if r["kind"] == "brook":
+            d = d + wrag
+            m = (d < 0) & zone & land & ~path
+            h = np.where(m, r["z"] - 0.25, h)
+            h = np.where(m & (d < -0.9), r["z"] - 0.5, h)
+            bank = (d >= 0) & (d < 1.0) & zone & land & ~path
+            h = np.where(bank, r["z"] + 0.5, h)
+        else:
+            d = d + wrag * 0.6
+            m = (d < 0) & zone & land
+            h = np.where(m, r["z"] - 0.75, h)
+            h = np.where(m & (d < -0.9), r["z"] - 1.25, h)
+            sh = (d >= 0) & (d < 0.75) & zone & land & ~keep & (blk > 0.55)
+            h = np.where(sh, np.minimum(h, np.maximum(r["z"] + 1.5 - np.round(blk2) * 0.5, r["z"] + 0.5)), h)
+            gshelf |= sh
+        wz = np.where(m, r["z"], wz)
+        wet.append(m)
+    # the falls: a curtain where a reach meets the next one down, and where the last one meets the sea
+    fall = none.copy()
+    for k, r in enumerate(P["reaches"]):
+        nxt = wet[k + 1] if k + 1 < len(wet) else ~land
+        c = (wet[k] & dilate(nxt, 3)) | (nxt & dilate(wet[k], 2))
+        wz = np.where(c, r["z"], wz)
+        fall |= c & ~wet[k]
+    lilym = none.copy()
+    for i, (px, py, pr, zs) in enumerate(P["lily"]):
+        d = np.hypot(x - px, y - py) - pr + wrag
+        m = (d < 0) & land & ~path
+        h = np.where(m, zs - 0.75, h)
+        h = np.where(m & (d < -1.0), zs - 1.0, h)
+        bank = (d >= 0) & (d < 1.2) & ~path & land
+        h = np.where(bank, np.maximum(np.minimum(h, zs + 0.5), zs + 0.25), h)
+        wz = np.where(m, zs, wz)
+        lilym |= m
+    water = np.isfinite(wz) & land
+    deck = none.copy()
+    (dx, dy), yaw = pt["dock"]                                                 # the pier's planks (SM_Dock: 3 m wide, 9 m long, a head 8 x 3.5 m)
+    a = math.radians(-yaw)
+    lx = (x - dx) * math.cos(a) - (y - dy) * math.sin(a)
+    ly = (x - dx) * math.sin(a) + (y - dy) * math.cos(a)
+    deck |= ((np.abs(lx) <= 1.5) & (ly <= 0.25) & (ly >= -9.0)) | ((np.abs(lx) <= 4.0) & (ly <= -9.0) & (ly >= -12.5))
+
+    # (the sheet lies only where the voxels are still the road's and its shoulders')
+    sheet = np.where(np.isfinite(sheet) & land & ~water & (h == np.floor((sheet - 0.03) / 0.25) * 0.25), sheet, np.nan)
+    rshoulder &= np.isfinite(sheet)
+
+    # ---- the surfaces
+    s = np.zeros(x.shape, np.int8)
+    drop = h - min_near(h, 2)
+    tame = land & ~tor
+    s[tame & (noise2(x, y, 5.0, 41 + seed) > 0.82)] = DIRT
+    s[tame & (noise2(x, y, 3.0, 61 + seed) > 0.84)] = MOSSY
+    for (x0, y0, x1, y1, z, what, _g) in P["plots"]:
+        inside = in_rect(x, y, (x0, y0, x1, y1), -0.4)
+        s[inside & ((what != "sheep") | (noise2(x, y, 3.0, 31) > 0.52))] = DIRT
+    for pk in P["paddocks"]:
+        s[in_rect(x, y, pk["rect"], -0.3) & (noise2(x, y, 3.5, 31) > 0.6)] = DIRT
+    s[rim] = np.where(hs[rim] > 0.8, GRASS, np.where(hs[rim] > 0.38, STONE, MOSSY))
+    s[tor] = np.where(hs[tor] > 0.45, STONE, MOSSY)
+    s[tor & (drop < 0.5) & (max_near(h, 2) - h < 0.5) & (hs > 0.5)] = GRASS
+    s[path] = psurf[path]
+    s[quay] = np.where(hs[quay] > 0.3, COBBLE, STONE)
+    s[ledge] = np.where(hs[ledge] > 0.5, STONE, COBBLE)
+    rs = rsurf >= 0
+    s[rs] = rsurf[rs]
+    cut = (cut1 | cut2 | gshelf) & ~water
+    s[cut] = np.where(hs[cut] > 0.5, STONE, MOSSY)
+    s[rocks] = np.where(hs[rocks] > 0.6, MOSSY, STONE)
+    s[~land & ~rocks] = GRAVEL
+    s[water] = GRAVEL
+    rough = tor | cut | water | rim | fall
+    opn = land & ~rough & ~slope & ~path
+    return dict(h=h, s=s, dc=dc, dl=dl, land=land, sea=~land & ~rocks, rocks=rocks, flank=rim | cut1 | cut2, tor=tor, quay=quay | ledge, deck=deck,
+                pond=water | fall, wz=wz, lily=lilym, rfloor=rfloor, shoulder=rshoulder, sheet=sheet, roads=np.where(path, psurf, -1).astype(np.int8),
+                road_d=road_d, path=path | rfloor, rough=rough, pads=pads, open=opn, slope=slope, steps=psteps & path)
+
+
+def isle_shape(coast, x, y, seed):
+    """A mine isle: low and level, a beach all round (Sundered Isles' island)."""
+    n2 = noise2(x, y, 7.0, 17)
+    hs = shash(x, y, 0.5, 13)
+    none = np.zeros(x.shape, bool)
+    keys = [k for k in ("mine_mid", "mine_north", "mine_south") if in_box(BUILD[k][1:3], x, y)]
+    dl = sdist(x, y, coast) + ((noise2(x, y, 6.0, 11 + seed) - 0.5) * 3.0 + (noise2(x, y, 24.0, 12 + seed) - 0.5) * 6.0) * 0.4
+    h = np.full(x.shape, ISLE_Z)
+    land0 = dl > 0
+    h, tor = mines_into(x, y, h, keys, land0, n2)
     for (tx, ty, tr, th_, tseed) in CRAGS:
         if not in_box((tx, ty), x, y):
             continue
         ang = np.arctan2(y - ty, x - tx)
         dt = np.hypot(x - tx, y - ty) - (n2 - 0.5) * 2.0 + 1.0 * np.sin(ang * 2 + tseed) + 0.7 * np.sin(ang * 3 + 2.1 * tseed)
-        m = (dt < tr) & land0 & ~flank
+        m = (dt < tr) & land0
         up = np.clip(tr - dt, 0.0, None)
         hh = np.clip(np.ceil((up / 1.3 + shash(x, y, 1.5, 440 + tseed) * 0.8)), 1.0, th_)
         h = np.where(m, h + hh, h)
         tor |= m
-
-    # ---- the roads down to the harbour and the cove
-    h, rfloor, rsurf, rshoulder, sheet = ramp_fields(x, y, h, tor)
-    flank &= ~rshoulder & ~rfloor
-
-    # ---- where the land ends; the quays
-    dc = dl.copy()
-    quay = none.copy()
-    for pt in ports:
-        quay |= in_rect(x, y, pt["quay"])
-    dc = np.where(quay | (rfloor & (dl > -4.0)), np.maximum(dc, 3.0), dc)
-    h = np.where(quay & ~rfloor, DOCK_Z, h)
-
-    # ---- the rock the mines are set in, the buildings' pads
     pads = []
     for k in keys:
-        if BUILD[k][0] == "SM_MineCliff":
-            h = np.where(behind(k, x, y) & (dc > 0), np.maximum(h, BUILD[k][3] + 5.0), h)
+        h = np.where(behind(k, x, y) & land0, np.maximum(h, BUILD[k][3] + 5.0), h)
     for k in keys:
-        f = footprint(k, 1.0)
-        pads.append(f)
-        if BUILD[k][0] == "SM_MineCliff":
-            h, _bay = minehill.embed(x, y, h, BUILD[k][1], BUILD[k][2], BUILD[k][3], BUILD[k][4])
-        else:
-            h = np.where(in_rect(x, y, f[:4]), f[4], h)
-    for (mesh, cx, cy, yaw) in COTTAGES + [("SM_Windmill",) + m for m in MILLS]:
-        if in_box((cx, cy), x, y):
-            f = _foot(mesh, cx, cy, yaw, 0.75)
-            pads.append(f + (PLAT,))
-            h = np.where(in_rect(x, y, f), PLAT, h)
-
-    # ---- the ponds: a bed under still water (SM_HavenSoundPonds), a rim of stones
-    pond = none.copy()
-    for i, (px, py, pr) in enumerate(ponds):
-        ang = np.arctan2(y - py, x - px)
-        pd = np.hypot(x - px, y - py) + (noise2(x, y, 5.0, 81 + i + seed) - 0.5) * 3.0 + 0.9 * np.sin(ang * 3 + 1.0 + i)
-        pond |= pd < pr
-    h = np.where(pond, PLAT - POND_DEEP, h)
-
-    # ---- the sea: ragged ledges on the cliffs' edges, rocks in the water at their feet, the bed. A low shore keeps a
-    # clean edge: the shore maker builds its beach (and takes low ledges and rocks for its own)
-    land = dc > 0
-    rocky = dilate(flank, 26)
-    blk = shash(x, y, 1.5, 7 + seed, shear=0.4)
-    blk2 = shash(x, y, 0.75, 9 + seed)
-    keep_c = rfloor | dilate(quay, 8) | ~rocky
-    cut1 = land & (dc < 1.3) & (blk > 0.62) & ~keep_c
-    cut2 = land & (dc < 2.6) & (dc >= 1.3) & (blk > 0.8) & ~keep_c
-    h = np.where(cut1, np.maximum(h - 1.0 - np.round(blk2 * 3.0) * 0.5, SEA + 0.5), h)
-    h = np.where(cut2, np.maximum(h - 0.5 - np.round(blk2) * 0.5, SEA + 0.5), h)
+        pads.append(footprint(k, 1.0))
+        h, _bay = minehill.embed(x, y, h, BUILD[k][1], BUILD[k][2], BUILD[k][3], BUILD[k][4])
+    land = land0
     h = np.where(~land, SEABED, h)
-    rocks = ~land & (dc > -3.2) & (blk > 0.55) & ~dilate(quay, 14) & rocky
-    h = np.where(rocks, SEA - 0.5 + np.round(blk2 * 5.0) * 0.5 * (1.0 + dc / 3.2), h)
-    deck = none.copy()
-    for pt in ports:                                                        # the piers' planks (SM_Dock: 3 m wide, 9 m long, a head 8 x 3.5 m)
-        (dx, dy), yaw = pt["dock"]
-        a = math.radians(-yaw)
-        lx = (x - dx) * math.cos(a) - (y - dy) * math.sin(a)
-        ly = (x - dx) * math.sin(a) + (y - dy) * math.cos(a)
-        deck |= ((np.abs(lx) <= 1.5) & (ly <= 0.25) & (ly >= -9.0)) | ((np.abs(lx) <= 4.0) & (ly <= -9.0) & (ly >= -12.5))
-
-    # (the sheet lies only where the voxels are still the road's and its shoulders', or the dell's)
-    sheet = np.where(np.isfinite(sheet), sheet, dell)
-    sheet = np.where(np.isfinite(sheet) & land & (h == np.floor((sheet - 0.03) / 0.25) * 0.25), sheet, np.nan)
-    rshoulder &= np.isfinite(sheet)
-    roads, road_d = path_fields(x, y)
-    path = (roads >= 0) | rfloor
-
-    # ---- the surfaces
+    paths = [p for p in ISLE_PATHS if in_box(p[0][0], x, y)]
+    _pz, psurf, _st, road_d = path_fields(x, y, h, paths, [])
+    path = (psurf >= 0) & land & ~tor
     s = np.zeros(x.shape, np.int8)
     drop = h - min_near(h, 2)
     rise2 = max_near(h, 2) - h
-    tame = land & ~flank & ~tor
+    tame = land & ~tor
     s[tame & (noise2(x, y, 5.0, 43 + seed) > 0.86)] = DIRT
     s[tame & (noise2(x, y, 3.0, 63 + seed) > 0.88)] = MOSSY
-    soil = none.copy()
-    for (x0, y0, x1, y1, what, _g) in PLOTS:                                 # the plots' soil under the crops
-        if what != "sheep" and in_box((x0, y0), x, y):
-            soil |= in_rect(x, y, (x0 + 0.5, y0 + 0.5, x1 - 0.5, y1 - 0.5))
-    s[soil & tame] = DIRT
-    edge = tame & (drop >= 1.0) & (hs > 0.45)                                # the rim of a cliff: moss among the grass
-    s[edge] = MOSSY
-    cliff = flank | tor
-    s[cliff] = np.where(hs[cliff] > 0.45, STONE, MOSSY)
-    s[flank & (drop < 0.5) & (rise2 < 0.5) & (hs > 0.86)] = GRASS            # (a tuft on a ledge: the shore stays a shore of rock)
+    s[tor] = np.where(hs[tor] > 0.45, STONE, MOSSY)
     s[tor & (drop < 0.5) & (rise2 < 0.5) & (hs > 0.5)] = GRASS
-    rd = (roads >= 0) & tame
-    s[rd] = roads[rd]
-    rs = rsurf >= 0
-    s[quay] = np.where(hs[quay] > 0.3, COBBLE, STONE)
-    s[rs] = rsurf[rs]
-    cut = cut1 | cut2
-    s[cut] = np.where(hs[cut] > 0.5, STONE, MOSSY)
-    bank = dilate(pond, 3) & ~pond & land                                    # the ponds: stones round them, a gravel bed
-    s[bank & (hs > 0.3)] = np.where(hs[bank & (hs > 0.3)] > 0.62, STONE, MOSSY)
-    s[pond] = np.where(hs[pond] > 0.5, GRAVEL, DIRT)
-    s[rocks] = np.where(hs[rocks] > 0.6, MOSSY, STONE)
-    s[~land & ~rocks] = GRAVEL
-    s[(rise2 >= 2.0) & (s == GRASS) & tame & (hs > 0.5)] = MOSSY             # the foot of a crag
-    rough = flank | tor | cut | pond
-    return dict(h=h, s=s, dc=dc, dl=dl, land=land, sea=~land & ~rocks, rocks=rocks, flank=flank, tor=tor, quay=quay, deck=deck, pond=pond,
-                rfloor=rfloor, shoulder=rshoulder, sheet=sheet, roads=roads, road_d=road_d, path=path, rough=rough, pads=pads, open=open_top & ~tor & ~pond)
+    s[path] = psurf[path]
+    s[~land] = GRAVEL
+    s[(rise2 >= 2.0) & (s == GRASS) & tame & (hs > 0.5)] = MOSSY
+    return dict(h=h, s=s, dc=dl.copy(), dl=dl, land=land, sea=~land, rocks=none.copy(), flank=none.copy(), tor=tor, quay=none.copy(), deck=none.copy(),
+                pond=none.copy(), wz=np.full(x.shape, np.nan), lily=none.copy(), rfloor=none.copy(), shoulder=none.copy(), sheet=np.full(x.shape, np.nan),
+                roads=np.where(path, psurf, -1).astype(np.int8), road_d=road_d, path=path, rough=tor.copy(), pads=pads, open=land & ~tor,
+                slope=none.copy(), steps=none.copy())
 
 
 LANDS = [("home", "west", COAST0, 0), ("home", "east", COAST1, 100)] + [("isle", n, poly, 200 + 50 * i) for i, (n, _c, poly) in enumerate(ISLES)]
@@ -712,8 +1053,9 @@ def heights():
     dc = np.full(X.shape, -99.0, np.float32)
     dl = np.full(X.shape, -99.0, np.float32)
     sheet = np.full(X.shape, np.nan, np.float32)
+    wz = np.full(X.shape, np.nan, np.float32)
     road_d = np.full(X.shape, 1e9, np.float32)
-    names = ("land", "rocks", "flank", "tor", "quay", "deck", "pond", "rfloor", "shoulder", "path", "rough", "open")
+    names = ("land", "rocks", "flank", "tor", "quay", "deck", "pond", "lily", "rfloor", "shoulder", "path", "rough", "open", "slope", "steps")
     M = {k: np.zeros(X.shape, bool) for k in names}
     roads = np.full(X.shape, -1, np.int8)
     land_id = np.full(X.shape, -1, np.int8)
@@ -722,12 +1064,13 @@ def heights():
     for li, (kind, name, coast, seed) in enumerate(LANDS):
         sl = poly_box(coast, 34.0)
         x, y = X[sl].astype(np.float64), Y[sl].astype(np.float64)
-        r = shape(kind, coast, x, y, seed)
+        r = home_shape(HOMES[li], x, y) if kind == "home" else isle_shape(coast, x, y, seed)
         h[sl] = r["h"]
         s[sl] = r["s"]
         dc[sl] = np.clip(r["dc"], -99.0, 99.0)
         dl[sl] = np.clip(r["dl"], -99.0, 99.0)
         sheet[sl] = r["sheet"]
+        wz[sl] = r["wz"]
         road_d[sl] = r["road_d"]
         roads[sl] = r["roads"]
         for k in names:
@@ -735,7 +1078,8 @@ def heights():
         land_id[sl] = np.where(r["land"], li, -1)
         pads += r["pads"]
         boxes.append(sl)
-        print("havensound: %-5s %-5s land %6.0f m2, open ground %6.0f m2" % (kind, name, r["land"].sum() * CELL * CELL, r["open"].sum() * CELL * CELL))
+        print("havensound: %-5s %-5s land %6.0f m2, open level ground %6.0f m2, shore slope %5.0f m2" % (
+            kind, name, r["land"].sum() * CELL * CELL, r["open"].sum() * CELL * CELL, r["slope"].sum() * CELL * CELL))
     # ---- the islets: rock (the small ones stand as stacks)
     islet = np.zeros(X.shape, bool)
     for (ix, iy, r_) in ISLETS:
@@ -760,12 +1104,11 @@ def heights():
     land = M["land"]
     sea = ~land & ~M["rocks"]
     top = np.where(np.isfinite(sheet), sheet + 0.03, h).astype(np.float32)
-    falls_top = np.where(M["pond"], PLAT - 0.25, np.nan).astype(np.float32)
-    R = dict(falls=M["pond"], falls_top=falls_top, flank=M["flank"], tor=M["tor"], islet=islet, shoulder=M["shoulder"], brook=M["pond"])
-    hazard = np.zeros(X.shape, bool)                                         # (no hidden walls on this map: the sea and the cliffs are its edges)
-    return dict(X=X, Y=Y, h=h, s=s, land=land, dc=dc, dl=dl, sea=sea, rocks=M["rocks"], deck=M["deck"], quay=M["quay"], pond=M["pond"],
-                wz=np.full(X.shape, np.nan, np.float32), path=M["path"], roads=roads, road_d=road_d, rfloor=M["rfloor"], pads=pads, hazard=hazard, R=R,
-                rough=M["rough"], open=M["open"], sheet=sheet, top=top, land_id=land_id, boxes=boxes)
+    R = dict(falls=M["pond"], falls_top=wz, flank=M["flank"], tor=M["tor"], islet=islet, shoulder=M["shoulder"], brook=M["pond"])
+    hazard = np.zeros(X.shape, bool)                                         # (no hidden walls on this map: the sea is its edge)
+    return dict(X=X, Y=Y, h=h, s=s, land=land, dc=dc, dl=dl, sea=sea, rocks=M["rocks"], deck=M["deck"], quay=M["quay"], pond=M["pond"], lily=M["lily"],
+                wz=np.full(X.shape, np.nan, np.float32), water_top=wz, path=M["path"], roads=roads, road_d=road_d, rfloor=M["rfloor"], pads=pads, hazard=hazard, R=R,
+                rough=M["rough"], open=M["open"], slope=M["slope"], steps=M["steps"], sheet=sheet, top=top, land_id=land_id, boxes=boxes)
 
 
 def surface(G):
@@ -833,7 +1176,7 @@ class Scene:
             self.add(pr["mesh"], x + px, y + py, yaw + float(pr.get("yaw", 0.0)), float(pr.get("scale", 1.0)), z=z + pr["pos"][2], group="props")
 
     def tree(self, kind, x, y, yaw=0.0, scale=1.0, group="forest", z=None):
-        r = {"A": 1.6, "B": 1.5, "C": 1.1, "D": 0.7}[kind] * scale
+        r = TREE_R[kind] * scale
         self.add("SM_Tree2_%s_Trunk" % kind, x, y, yaw, scale, z=z, dz=-0.15, group=group, r=r)
         self.add("SM_Tree2_%s_Leaves" % kind, x, y, yaw, scale, z=z, dz=-0.15, group=group)
         self.trees.append((x, y, kind, scale))
@@ -876,7 +1219,9 @@ def rect_gap(x, y, f):
 
 
 _FOOT_ = {k: footprint(k) for k in BUILD}
-_COT_ = [_foot(m, x, y, yaw) for (m, x, y, yaw) in COTTAGES] + [_foot("SM_Windmill", x, y, yaw, 0.5) for (x, y, yaw) in MILLS]
+_COT_ = [_foot(m, x, y, yaw) for (m, x, y, _z, yaw) in COTTAGES] + [_foot("SM_Windmill", x, y, yaw, 0.5) for (x, y, _z, yaw) in MILLS]
+_PORT_ = [_foot(m, x, y, yaw, 0.5) for pt in PORTS for (m, x, y, _z, yaw) in pt["things"]]
+_KEEP_ = [p[:4] for p in PLOTS] + [p["rect"] for p in PADDOCKS] + [o[:4] for o in ORCHARDS]
 
 
 def tree_blocked(x, y, kind, scale=1.0, margin=BUILD_MARGIN):
@@ -888,11 +1233,11 @@ def tree_blocked(x, y, kind, scale=1.0, margin=BUILD_MARGIN):
     for k, (gx, gy) in GATE.items():
         if math.hypot(x - gx, y - gy) < reach + 3.0:
             return k + " gate"
-    for f in _COT_:
+    for f in _COT_ + _PORT_:
         if rect_gap(x, y, f) < reach:
             return "cottage"
-    for p in PLOTS + ORCHARDS:
-        if rect_gap(x, y, p[:4]) < reach * 0.6:
+    for p in _KEEP_:
+        if rect_gap(x, y, p) < reach * 0.6:
             return "plot"
     return None
 
@@ -905,10 +1250,10 @@ def things(G, s):
     def cell(x, y):
         return int(np.clip((x + HALF) / CELL, 2, N - 3)), int(np.clip((y + HALF) / CELL, 2, N - 3))
 
-    def level(x, y, r=2):
+    def level(x, y, r=2, tol=0.0):
         i, j = cell(x, y)
         v = (G["h"][max(i - r, 0), j], G["h"][i, j], G["h"][min(i + r, N - 1), j], G["h"][i, max(j - r, 0)], G["h"][i, min(j + r, N - 1)])
-        return max(v) - min(v) <= 0.0
+        return max(v) - min(v) <= tol
 
     rects = [p[:4] for p in G["pads"]]
 
@@ -916,79 +1261,26 @@ def things(G, s):
         for (x0, y0, x1, y1) in rects:
             if x0 - pad < x < x1 + pad and y0 - pad < y < y1 + pad:
                 return True
-        for p in PLOTS + ORCHARDS:
+        for p in _KEEP_:
             if p[0] - pad < x < p[2] + pad and p[1] - pad < y < p[3] + pad:
                 return True
-        return any(math.hypot(x - p[0], y - p[1]) < PLAZA_R + 0.8 for p in PLAZAS)
+        for P in HOMES:
+            if math.hypot(x - P["plaza"][0], y - P["plaza"][1]) < P["plaza_r"] + 0.8:
+                return True
+            if any(math.hypot(x - b[0], y - b[1]) < 5.0 for b in P["bridges"]):
+                return True
+        return False
 
-    def free(x, y, r, path_gap=0.5, allow_pad=False, lvl=True):
+    def free(x, y, r, path_gap=0.5, allow_pad=False, lvl=True, tol=0.0):
         i, j = cell(x, y)
-        if s[i, j] in (COBBLE, PLANK, GRAVEL) or not G["land"][i, j] or G["rough"][i, j] or G["quay"][i, j] or G["rfloor"][i, j]:
+        if s[i, j] in (COBBLE, PLANK, GRAVEL) or not G["land"][i, j] or G["rough"][i, j] or G["quay"][i, j] or G["rfloor"][i, j] or G["dc"][i, j] < 1.2:
             return False
-        if G["road_d"][i, j] < path_gap + r or (lvl and not np.isfinite(G["sheet"][i, j]) and not level(x, y, max(1, int(r / CELL)))):
+        if G["road_d"][i, j] < path_gap + r or (lvl and not np.isfinite(G["sheet"][i, j]) and not level(x, y, max(1, int(r / CELL)), tol)):
             return False
         if not allow_pad and on_pad(x, y, 0.4 + r):
             return False
         return not sc.solid.hits(x, y, r)
 
-    # ---- the buildings (with what their sidecars ask to have placed with them), the plazas' banners
-    for key, (mesh, x, y, z, yaw, team) in BUILD.items():
-        sc.building(mesh, x, y, z - 0.01, yaw, team, tags=(["Mounded"] if mesh == "SM_MineCliff" else None))
-        f = footprint(key)
-        sc.solid.append(((f[0] + f[2]) / 2, (f[1] + f[3]) / 2, max(f[2] - f[0], f[3] - f[1]) / 2 + 0.5))
-    for pt in PORTS:                                                      # the harbours: the pier and its ship, what stands on the quay
-        (dx, dy), dyaw = pt["dock"]
-        sc.building("SM_Dock", dx, dy, DOCK_Z, dyaw, pt["team"])
-        ship = sc.add(SHIP, pt["ship"][0], pt["ship"][1], pt["ship"][2], z=SEA, group="props", tags=["TroopShip:%d" % pt["team"]])
-        ship["cloth"] = pt["team"]
-        for (mesh, x, y, z, yaw) in pt["things"]:
-            sc.add(mesh, x, y, yaw, z=z, group="port", r=3.0, team=pt["team"])
-    sc.add("SM_PlazaBanner", PLAZA0[0], PLAZA0[1], z=PLAT, r=1.3, team=0)
-    sc.add("SM_PlazaBanner", PLAZA1[0], PLAZA1[1], z=PLAT, r=1.3, team=1)
-    for k in NEUTRAL_MINES:                                               # a purple banner either side of every free vein's mouth
-        for along in (-6.0, 9.2):
-            x, y = front(k, 1.6, along)
-            sc.add("SM_NeutralBanner", x, y, BUILD[k][4], z=ground(h, x, y), group="props", r=0.6)
-
-    # ---- the cottages (scenery: "plain", no tags) and their dooryards
-    for (mesh, x, y, yaw) in COTTAGES:
-        it = sc.add(mesh, x, y, yaw, z=PLAT - 0.01, group="buildings", r=3.6)
-        it["plain"] = True
-        for along, m in ((-2.2, "SM_FlowerPlanter"), (2.3, "SM_Barrel")):
-            px, py = _front(mesh, x, y, yaw, 0.55, along)
-            sc.add(m, px, py, yaw, z=PLAT, group="village", r=0.5)
-        bx, by = rot(3.9, 0.6, yaw)
-        sc.add("SM_HayBale" if mesh.endswith("_A") else "SM_Crate", x + bx, y + by, yaw + 20.0, z=PLAT, group="village", r=0.6)
-
-    # ---- the windmills (their sails turn: tag Spin), the wells, the hay carts
-    for (x, y, yaw) in MILLS:
-        it = sc.add("SM_Windmill", x, y, yaw, z=PLAT - 0.01, group="buildings", r=4.6)
-        it["plain"] = True
-        hub = meta("SM_Windmill").get("hub", [0.0, -2.9375, 7.5])
-        hx, hy = rot(hub[0], hub[1], yaw)
-        sc.add("SM_Windmill_Sails", x + hx, y + hy, yaw, z=PLAT + hub[2], group="buildings", tags=["Spin"])
-        for (dx, dy, m, r_) in ((-4.6, -2.4, "SM_Sacks", 0.8), (4.4, -3.0, "SM_Barrel", 0.5), (5.0, 1.0, "SM_HayBale", 0.6)):
-            px, py = rot(dx, dy, yaw)
-            sc.add(m, x + px, y + py, yaw + 15.0, z=PLAT, group="village", r=r_)
-    for (x, y, yaw) in WELLS:
-        sc.add("SM_Well", x, y, yaw, z=PLAT, group="village", r=1.8)
-    for (x, y, yaw) in CARTS:
-        sc.add("SM_HayCart", x, y, yaw, z=PLAT, group="farm", r=1.9)
-
-    # ---- the orchards
-    for (x0, y0, x1, y1, gs) in ORCHARDS:
-        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-        sc.fence((x0, y0, x1, y1), PLAT, (gs, cx - 1.0, cx + 1.0) if gs in "sn" else (gs, cy - 1.0, cy + 1.0))
-        nx, ny = int((x1 - x0 - 2.0) // 3.6) + 1, int((y1 - y0 - 2.0) // 3.6) + 1
-        for i in range(nx):
-            for j in range(ny):
-                tx = x0 + 1.6 + i * (x1 - x0 - 3.2) / max(nx - 1, 1) + rng.uniform(-0.2, 0.2)
-                ty = y0 + 1.6 + j * (y1 - y0 - 3.2) / max(ny - 1, 1) + rng.uniform(-0.2, 0.2)
-                sc.tree("D", tx, ty, float(rng.integers(0, 4)) * 90.0, float(rng.uniform(0.62, 0.74)), "forest", PLAT)
-        sc.add("SM_Crate", x0 + 1.0, y0 - 0.9, 20.0, z=PLAT, group="farm", r=0.5)
-        sc.add("SM_Barrel", x0 + 2.2, y0 - 0.8, 0.0, z=PLAT, group="farm", r=0.5)
-
-    # ---- the fenced plots: wheat, greens, sheep
     def crops(x0, y0, x1, y1, z, mesh="SM_Wheat", step=1.0, scale=(0.92, 1.1), jitter=0.06):
         nx, ny = max(1, int(round((x1 - x0) / step))), max(1, int(round((y1 - y0) / step)))
         for i in range(nx):
@@ -998,43 +1290,156 @@ def things(G, s):
                 m = mesh if isinstance(mesh, str) else mesh[(i if len(mesh) < 4 else j) % len(mesh)]
                 sc.add(m, x, y, float(rng.integers(0, 4)) * 90.0 + rng.uniform(-8, 8), float(rng.uniform(*scale)), z=z, group="plants")
 
-    for (x0, y0, x1, y1, what, gs) in PLOTS:
-        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-        gap = (gs, cx - 1.0, cx + 1.0) if gs in "sn" else (gs, cy - 1.0, cy + 1.0)
-        sc.fence((x0, y0, x1, y1), PLAT, gap)
-        if what == "wheat":
-            crops(x0 + 0.7, y0 + 0.7, x1 - 0.7, y1 - 0.7, PLAT)
-        elif what == "greens":
-            crops(x0 + 0.8, y0 + 0.8, x1 - 0.8, y1 - 0.8, PLAT, mesh=["SM_Bush_C", "SM_Flowers_B", "SM_Bush_C", "SM_Flowers_D", "SM_GrassTuft_C"],
-                  step=0.9, scale=(0.55, 0.7), jitter=0.03)
-        else:
-            nsh = 3 if (x1 - x0) * (y1 - y0) < 70.0 else 5
-            for k in range(nsh):
-                sc.add("SM_Sheep" if k % 3 else "SM_Pig", cx + rng.uniform(-0.3, 0.3) * (x1 - x0), cy + rng.uniform(-0.3, 0.3) * (y1 - y0), float(rng.uniform(0, 360)), z=PLAT, group="farm", r=0.6)
-            sc.add("SM_Trough", x0 + 1.2, y1 - 0.9, 0.0, z=PLAT, group="farm", r=0.8)
-            sc.add("SM_HayStack", x1 - 1.3, y0 + 1.1, 15.0, z=PLAT, group="farm", r=0.9)
+    # ---- the buildings (with what their sidecars ask to have placed with them)
+    for key, (mesh, x, y, z, yaw, team) in BUILD.items():
+        # (StartTrainer: the level's barracks and range stay when a match starts, UVLConstruction::ClearStartTrainers)
+        sc.building(mesh, x, y, z - 0.01, yaw, team, tags=(["Mounded"] if mesh == "SM_MineCliff" else (["StartTrainer"] if mesh in ("SM_BarracksYard", "SM_ArcheryHall") else None)))
+        f = footprint(key)
+        sc.solid.append(((f[0] + f[2]) / 2, (f[1] + f[3]) / 2, max(f[2] - f[0], f[3] - f[1]) / 2 + 0.5))
+    for k in NEUTRAL_MINES:                                               # a purple banner either side of every free vein's mouth
+        for along in (-6.0, 9.2):
+            x, y = front(k, 1.6, along)
+            sc.add("SM_NeutralBanner", x, y, BUILD[k][4], z=ground(h, x, y), group="props", r=0.6)
 
-    # ---- clutter set by hand: by the castles, the mines, the plots, the harbours, the junctions
-    f0, f1 = footprint("farm0b"), footprint("farm1a")
-    clutter = [
-        ("SM_FlowerPlanter", front("castle0", 1.0, -3.6), 0), ("SM_FlowerPlanter", front("castle0", 1.0, 3.6), 0),
-        ("SM_FlowerPlanter", front("castle1", 1.0, -3.6), 0), ("SM_FlowerPlanter", front("castle1", 1.0, 3.6), 0),
-        ("SM_Signpost", w(27.0, 16.0), 200), ("SM_Signpost", w(-10.5, -24.0), 110), ("SM_Signpost", w(-31.5, 29.5), 20),
-        ("SM_Signpost", e(-25.5, -15.0), 160), ("SM_Signpost", e(-9.0, 10.5), 60), ("SM_Signpost", e(27.5, -49.5), 250),
-        ("SM_HayStack", (f0[2] + 2.4, f0[1] + 6.0), 100), ("SM_HayStack", (f0[2] + 2.0, f0[1] + 10.5), 75), ("SM_HayBale", (f0[2] + 3.2, f0[1] + 13.5), 20),
-        ("SM_HayStack", (f1[0] - 2.4, f1[1] + 6.0), 80), ("SM_HayStack", (f1[0] - 2.0, f1[1] + 10.5), 105), ("SM_HayBale", (f1[0] - 3.2, f1[1] + 13.5), 160),
-        ("SM_HayStack", w(22.5, -40.0), 30), ("SM_HayBale", w(23.2, -36.5), 80), ("SM_Sacks", w(8.5, -40.5), 10), ("SM_Barrel", w(8.5, -28.6), 0),
-        ("SM_HayStack", e(-35.5, 28.5), 30), ("SM_Sacks", e(-36.0, 14.5), 10), ("SM_HayBale", e(67.5, 7.5), 80), ("SM_Barrel", e(68.0, 10.5), 0),
-        ("SM_Crate", w(-14.2, 6.5), 15), ("SM_Barrel", w(-13.0, 8.5), 0), ("SM_Sacks", w(-2.5, 10.2), 30),
-        ("SM_Crate", e(19.5, 26.5), 15), ("SM_Barrel", e(8.5, 34.5), 0), ("SM_Sacks", e(19.5, 34.0), 30),
-        ("SM_Barrel", PORTS[0]["at"](-6.0, 2.0), 0), ("SM_Crate", PORTS[0]["at"](-7.4, 2.4), 15), ("SM_CrateStack", PORTS[0]["at"](-12.0, 3.0), 0),
-        ("SM_Barrel", PORTS[1]["at"](-6.0, 2.0), 0), ("SM_Crate", PORTS[1]["at"](-7.4, 2.4), 15), ("SM_CrateStack", PORTS[1]["at"](-12.0, 3.0), 0),
-    ]
-    for k in MINES:
-        yaw = BUILD[k][4]
-        clutter += [("SM_MineCart", front(k, 1.0, 3.0), yaw), ("SM_Barrel", front(k, 0.6, -3.0), 0), ("SM_Crate", front(k, 1.2, -4.0), 30)]
-    for (mesh, (x, y), yaw) in clutter:
-        sc.add(mesh, x, y, yaw, r=0.9)
+    for P in HOMES:
+        team = P["team"]
+        pt = P["port"]
+        # ---- the harbour: the pier and its ship, what stands on the quay, a banner of the side's cloth at the road's foot
+        (dx, dy), dyaw = pt["dock"]
+        sc.building("SM_Dock", dx, dy, DOCK_Z, dyaw, team)
+        ship = sc.add(SHIP, pt["ship"][0], pt["ship"][1], pt["ship"][2], z=SEA, group="props", tags=["TroopShip:%d" % team])
+        ship["cloth"] = team
+        for (mesh, x, y, z, yaw) in pt["things"]:
+            sc.add(mesh, x, y, yaw, z=z, group="port", r=3.0, team=team)
+        for a_ in (-4.6, 8.6):
+            x, y = pt["at"](a_, 1.3)
+            it = sc.add("SM_PlazaBanner", x, y, pt["yaw"], z=DOCK_Z, group="village", r=1.2)
+            it["cloth"] = team
+            it["plain"] = True
+        for (a_, b_, m, yaw) in ((-6.0, 2.0, "SM_Barrel", 0), (-7.4, 2.4, "SM_Crate", 15), (-12.0, 3.0, "SM_CrateStack", 0), (-24.0, 3.0, "SM_Sacks", 30),
+                                 (-25.4, 5.2, "SM_Barrel", 0), (19.0, 2.2, "SM_Crate", 40), (-14.0, 11.6, "SM_Port_Nets", 90), (4.6, 11.8, "SM_CrateStack", 10)):
+            x, y = pt["at"](a_, b_)
+            sc.add(m, x, y, pt["yaw"] + yaw, z=DOCK_Z, group="village", r=0.9)
+        sc.add("SM_PlazaBanner", P["plaza"][0], P["plaza"][1], z=ground(h, *P["plaza"]), r=1.3, team=team)
+        for (bx, by, byaw, bz) in P["bridges"]:
+            sc.add("SM_Bridge", bx, by, byaw, z=bz + 0.04, group="buildings")
+
+        # ---- the cottages (scenery: "plain", no tags) in their paddocks: wheat, animals, hay
+        for i, (mesh, x, y, z, yaw) in enumerate(P["cottages"]):
+            it = sc.add(mesh, x, y, yaw, z=z - 0.01, group="buildings", r=3.6)
+            it["plain"] = True
+        for pk in P["paddocks"]:
+            skip = []
+            if pk["cottage"] is not None:
+                mesh, x, y, z, yaw = P["cottages"][pk["cottage"]]
+                skip = [_foot(mesh, x, y, yaw)]
+            sc.fence(pk["rect"], pk["z"], pk["gap"], skip=skip)
+            for (x0, y0, x1, y1) in pk["wheat"]:
+                crops(x0, y0, x1, y1, pk["z"])
+            for (m, x, y, yaw) in pk["things"]:
+                sc.add(m, x, y, yaw, z=pk["z"], group="farm", r=0.6 if m in ("SM_Sheep", "SM_Pig", "SM_Chicken", "SM_HayBale", "SM_Barrel") else 0.9)
+
+        for (x0, y0, x1, y1, z, gs) in P["orchards"]:
+            cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+            sc.fence((x0, y0, x1, y1), z, (gs, cx - 1.0, cx + 1.0) if gs in "sn" else (gs, cy - 1.0, cy + 1.0))
+            nx, ny = int((x1 - x0 - 2.0) // 3.6) + 1, int((y1 - y0 - 2.0) // 3.6) + 1
+            for i in range(nx):
+                for j in range(ny):
+                    tx = x0 + 1.6 + i * (x1 - x0 - 3.2) / max(nx - 1, 1) + rng.uniform(-0.2, 0.2)
+                    ty = y0 + 1.6 + j * (y1 - y0 - 3.2) / max(ny - 1, 1) + rng.uniform(-0.2, 0.2)
+                    sc.tree("D", tx, ty, float(rng.integers(0, 4)) * 90.0, float(rng.uniform(0.62, 0.74)), "forest", z)
+            sc.add("SM_Crate", x0 + 1.0, y0 - 0.9, 20.0, z=z, group="farm", r=0.5)
+            sc.add("SM_Barrel", x0 + 2.2, y0 - 0.8, 0.0, z=z, group="farm", r=0.5)
+
+        # ---- the windmill (its sails turn: tag Spin)
+        for (x, y, z, yaw) in P["mills"]:
+            it = sc.add("SM_Windmill", x, y, yaw, z=z, group="buildings", r=4.6)
+            it["plain"] = True
+            hub = meta("SM_Windmill").get("hub", [0.0, -2.9375, 7.5])
+            hx, hy = rot(hub[0], hub[1], yaw)
+            sc.add("SM_Windmill_Sails", x + hx, y + hy, yaw, z=z + hub[2], group="buildings", tags=["Spin"])
+
+        # ---- the fenced plots: wheat, greens, sheep
+        for (x0, y0, x1, y1, z, what, gs) in P["plots"]:
+            cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+            gap = (gs, cx - 1.0, cx + 1.0) if gs in "sn" else (gs, cy - 1.0, cy + 1.0)
+            sc.fence((x0, y0, x1, y1), z, gap)
+            if what == "wheat":
+                crops(x0 + 0.7, y0 + 0.7, x1 - 0.7, y1 - 0.7, z)
+            elif what == "greens":
+                crops(x0 + 0.8, y0 + 0.8, x1 - 0.8, y1 - 0.8, z, mesh=["SM_Bush_C", "SM_Flowers_B", "SM_Bush_C", "SM_Flowers_D", "SM_GrassTuft_C"],
+                      step=0.9, scale=(0.55, 0.7), jitter=0.03)
+            else:
+                for k in range(4):
+                    sc.add("SM_Sheep", cx + rng.uniform(-2.8, 2.8), cy + rng.uniform(-1.8, 1.8), float(rng.uniform(0, 360)), z=z, group="farm", r=0.6)
+                sc.add("SM_Trough", x0 + 1.0, y1 - 0.9, 0.0, z=z, group="farm", r=0.8)
+                sc.add("SM_HayStack", x0 + 1.2, y0 + 1.1, 15.0, z=z, group="farm", r=0.9)
+                sc.add("SM_HayBale", x0 + 2.8, y0 + 0.9, 80.0, z=z, group="farm", r=0.6)
+
+        # ---- clutter set by hand
+        for (mesh, x, y, yaw) in P["clutter"]:
+            if mesh == "SM_Port_Rowboat":
+                i, j = cell(x, y)
+                sc.add(mesh, x, y, yaw, z=(SEA + 0.02) if not G["land"][i, j] else None, dz=0.0 if not G["land"][i, j] else 0.25, group="village", r=1.6)
+            else:
+                sc.add(mesh, x, y, yaw, r=1.9 if mesh in ("SM_HayCart", "SM_Well") else 0.9)
+        for k in P["build"]:
+            if BUILD[k][0] == "SM_MineCliff" and k.startswith("vein"):
+                yaw = BUILD[k][4]
+                for (m, o, al, dy_) in (("SM_MineCart", 1.0, 3.0, yaw), ("SM_Barrel", 0.6, -3.0, 0), ("SM_Crate", 1.2, -4.0, 30)):
+                    x, y = front(k, o, al)
+                    sc.add(m, x, y, dy_, r=0.9)
+
+        # ---- lantern posts along the cobbled ways, alternating sides (the old town's: one every 18 m); tall ones round
+        # the plaza and down the harbour's road
+        for pts, wd, surf in P["paths"]:
+            if surf == PLANK or (surf == DIRT and wd < 1.15):
+                continue
+            run, side = 4.0, 1
+            gap = 18.0 if surf == COBBLE else 30.0
+            for a, b in zip(pts[:-1], pts[1:]):
+                Ln = math.hypot(b[0] - a[0], b[1] - a[1])
+                ux, uy = (b[0] - a[0]) / max(Ln, 1e-6), (b[1] - a[1]) / max(Ln, 1e-6)
+                d = 0.0
+                while d < Ln:
+                    if run >= gap:
+                        x, y = a[0] + ux * d - uy * side * (wd + 1.0), a[1] + uy * d + ux * side * (wd + 1.0)
+                        i, j = cell(x, y)
+                        if free(x, y, 0.45, 0.25) and not G["slope"][i, j]:
+                            sc.add("SM_LanternPost", x, y, r=1.0)
+                            run, side = 0.0, -side
+                    d += 0.5
+                    run += 0.5
+        px, py = P["plaza"]
+        for (ox, oy) in ((-4.6, 2.6), (4.4, -3.0), (3.2, 4.0), (-3.4, -4.4)):
+            x, y = px + ox * P["plaza_r"] / 4.2, py + oy * P["plaza_r"] / 4.2
+            if free(x, y, 0.4, 0.2, allow_pad=True):
+                sc.add("SM_LanternPost_Tall", x, y, yaw=math.degrees(math.atan2(py - y, px - x)) + 90.0, r=1.0)
+        side = 1
+        for (name, a, b, hw, _sf, _k) in P["ramps"]:
+            Ln = math.hypot(b[0] - a[0], b[1] - a[1])
+            ux, uy = (b[0] - a[0]) / Ln, (b[1] - a[1]) / Ln
+            face = math.degrees(math.atan2(uy, ux))
+            d = 3.0 if name.endswith("a") else 9.0
+            while d < Ln - 2.0:
+                x, y = a[0] + ux * d - uy * side * (hw - 0.5), a[1] + uy * d + ux * side * (hw - 0.5)
+                sc.add("SM_LanternPost_Tall", x, y, yaw=face + (0.0 if side > 0 else 180.0), r=0.8)
+                side = -side
+                d += 11.0
+
+        # ---- lily pads on the ponds
+        spots = [(lx_, ly_, lr, zs) for (lx_, ly_, lr, zs) in P["lily"]] + [(p_[0], p_[1], p_[2], r_["z"]) for r_ in P["reaches"] if r_["kind"] == "brook" for p_ in r_["ponds"]]
+        for (lx_, ly_, lr, zs) in spots:
+            got = 0
+            for _ in range(500):
+                if got >= 13:
+                    break
+                a, rr = rng.uniform(0, 2 * math.pi), lr * math.sqrt(rng.uniform(0.0, 0.9))
+                x, y = lx_ + rr * math.cos(a), ly_ + rr * math.sin(a)
+                i, j = cell(x, y)
+                if all(G["pond"][i + di, j + dj] and abs(float(G["water_top"][i + di, j + dj]) - zs) < 0.01 for (di, dj) in ((0, 0), (3, 0), (-3, 0), (0, 3), (0, -3))):
+                    sc.add("SM_LilyPad_A" if got % 3 else "SM_LilyPad_B", x, y, float(rng.uniform(0, 360)), float(rng.uniform(0.9, 1.4)), z=zs + 0.02, group="plants")
+                    got += 1
 
     # ---- the middle isle's old shrine: an arch and standing stones in a ring, fallen ones in the grass
     for k in range(8):
@@ -1047,110 +1452,86 @@ def things(G, s):
             sc.add("SM_Ruin_Pillar_A" if k % 2 == 0 else "SM_Ruin_Pillar_B", x, y, face, z=ISLE_Z, group="ruins", r=1.2)
     for (mesh, dx, dy, yaw) in (("SM_Ruin_Block", -2.6, 1.6, 25.0), ("SM_Ruin_Pillar_C", 10.5, -3.5, 200.0), ("SM_Ruin_Block", 9.5, 5.0, 70.0)):
         sc.add(mesh, SHRINE[0] + dx, SHRINE[1] + dy, yaw, z=ISLE_Z, group="ruins", r=1.4)
+    for k in ("mine_mid", "mine_north", "mine_south"):
+        yaw = BUILD[k][4]
+        for (m, o, al, dy_) in (("SM_MineCart", 1.0, 3.0, yaw), ("SM_Barrel", 0.6, -3.0, 0), ("SM_Crate", 1.2, -4.0, 30)):
+            x, y = front(k, o, al)
+            sc.add(m, x, y, dy_, r=0.9)
 
-    # ---- lantern posts along the cobbled ways, alternating sides; tall ones round the plazas, at the heads and feet
-    # of the roads down and along them
-    for pts, wd, surf in PATHS:
-        if surf != COBBLE or wd < 1.4:
-            continue
-        cv = _curve(pts, 5) if len(pts) > 2 else pts
-        run, side = 9.0, 1
-        for a, b in zip(cv[:-1], cv[1:]):
-            Ln = math.hypot(b[0] - a[0], b[1] - a[1])
-            ux, uy = (b[0] - a[0]) / max(Ln, 1e-6), (b[1] - a[1]) / max(Ln, 1e-6)
-            d = 0.0
-            while d < Ln:
-                if run >= 17.0:
-                    x, y = a[0] + ux * d - uy * side * (wd + 0.9), a[1] + uy * d + ux * side * (wd + 0.9)
-                    if free(x, y, 0.45, 0.2):
-                        sc.add("SM_LanternPost", x, y, r=1.0)
-                        run, side = 0.0, -side
-                d += 0.5
-                run += 0.5
-    for P in PLAZAS:
-        for k in range(4):
-            a = math.radians(45.0 + 90.0 * k)
-            x, y = P[0] + (PLAZA_R + 0.6) * math.cos(a), P[1] + (PLAZA_R + 0.6) * math.sin(a)
-            if not sc.solid.hits(x, y, 0.4, 0.5):
-                sc.add("SM_LanternPost_Tall", x, y, yaw=math.degrees(math.atan2(P[1] - y, P[0] - x)) + 90.0, r=1.0)
-    side = 1
-    for (name, a, b, hw, _sf, _k) in RAMPS:
-        Ln = math.hypot(b[0] - a[0], b[1] - a[1])
-        ux, uy = (b[0] - a[0]) / Ln, (b[1] - a[1]) / Ln
-        face = math.degrees(math.atan2(uy, ux))
-        d = 3.0 if name.endswith(("a", "0", "1")) else 9.0
-        while d < Ln - 2.0:
-            x, y = a[0] + ux * d - uy * side * (hw - 0.5), a[1] + uy * d + ux * side * (hw - 0.5)
-            sc.add("SM_LanternPost_Tall" if name.startswith("port") else "SM_LanternPost", x, y, yaw=face + (0.0 if side > 0 else 180.0), r=0.8)
-            side = -side
-            d += 11.0 if name.startswith("port") else 13.0
-    for pt in PORTS:                                                      # a banner of the side's cloth either side of the road's foot (scenery)
-        for a_ in (-4.6, 8.6):
-            x, y = pt["at"](a_, 1.3)
-            it = sc.add("SM_PlazaBanner", x, y, pt["yaw"], z=DOCK_Z, group="village", r=1.2)
-            it["cloth"] = pt["team"]
-            it["plain"] = True
-
-    # ---- lily pads on the ponds
-    for (px, py, pr) in PONDS:
-        got = 0
-        for _ in range(400):
-            if got >= 14:
-                break
-            a, rr = rng.uniform(0, 2 * math.pi), pr * math.sqrt(rng.uniform(0.0, 0.8))
-            x, y = px + rr * math.cos(a), py + rr * math.sin(a)
-            i, j = cell(x, y)
-            if G["pond"][i, j] and G["pond"][i + 3, j] and G["pond"][i - 3, j] and G["pond"][i, j + 3] and G["pond"][i, j - 3]:
-                sc.add("SM_LilyPad_A" if got % 3 else "SM_LilyPad_B", x, y, float(rng.uniform(0, 360)), float(rng.uniform(0.9, 1.5)), z=PLAT - 0.25 + 0.02, group="plants")
-                got += 1
-
-    # ---- trees: the groves and the single ones set by hand, then a ring of them along the cliffs' tops, some on
-    # each isle and a tree or two on the bigger islets
+    # ---- trees. On the home islands: the ones set by hand, then the wood wherever the plan has it (the old town's
+    # share of each kind: a few giants, A and B, many C and D), big ones kept off the shore's slope; on each isle its
+    # groves and a ring along the shore; a tree or two on the bigger islets
     count = dict(A=0, B=0, C=0, D=0)
-    near_trees = []
+    placed_trees = Solids()
 
-    def plant(kind, x, y, gap, path_gap=2.2, group="forest"):
-        rad = {"A": 1.6, "B": 1.5, "C": 1.1, "D": 0.7}[kind]
-        scale = float(rng.uniform(0.85, 1.1))
-        if not free(x, y, rad + 0.6, path_gap) or tree_blocked(x, y, kind, scale) or any(math.hypot(x - ax, y - ay) < 8.0 for (ax, ay) in APRONS):
+    def plant(kind, x, y, path_gap=2.4, group="forest", gapk=1.0, scale=None, hand=False):
+        rad = TREE_R[kind]
+        scale = float(rng.uniform(0.85, 1.1)) if scale is None else scale
+        i, j = cell(x, y)
+        if G["slope"][i, j] and kind in "AB" and not hand:
             return False
-        if any(math.hypot(x - cx, y - cy) < r0 + 7.0 for (cx, cy, r0, _r) in COVES):      # (the strand stays open: troops land there)
+        if hand:
+            if not G["land"][i, j] or G["pond"][i, j] or G["quay"][i, j] or G["rfloor"][i, j] or G["road_d"][i, j] < 0.9 + rad or on_pad(x, y, 0.2 + rad) or sc.solid.hits(x, y, rad):
+                return False
+        elif not free(x, y, rad + 0.6, path_gap, tol=0.5 if G["slope"][i, j] else 0.0) or tree_blocked(x, y, kind, scale):
             return False
-        if any(math.hypot(x - a, y - b) < gap for (a, b) in near_trees[-400:]):
+        if any(math.hypot(x - cx_, y - cy_) < r0 + 5.0 for (cx_, cy_, r0) in COVES):      # (the strand stays open: troops land there)
             return False
+        k = 2
+        ci, cj = int(x // 8.0), int(y // 8.0)
+        for ii in range(ci - k, ci + k + 1):
+            for jj in range(cj - k, cj + k + 1):
+                for (a, b, q) in placed_trees.cells.get((ii, jj), ()):
+                    if math.hypot(x - a, y - b) < (TREE_GAP[kind] + q) / 2.0 * gapk:
+                        return False
         sc.tree(kind, x, y, float(rng.integers(0, 4)) * 90.0, scale, group)
-        near_trees.append((x, y))
+        placed_trees.append((x, y, TREE_GAP[kind]))
         count[kind] += 1
         return True
 
-    for (x, y, kind) in TREES:
-        if not plant(kind, x, y, 3.0, 1.2):
-            print("havensound: the tree set at (%.0f, %.0f) has no room" % (x, y))
+    for li, P in enumerate(HOMES):
+        f = P["f"]
+        o = f(0.0, 0.0)
+        for (kind, x, y) in P["hand"]:
+            if not plant(kind, x, y, 1.2, "frame", 0.55, float(rng.uniform(0.9, 1.05)), hand=True):
+                print("havensound: the %s tree set at (%.0f, %.0f) of the %s island has no room" % (kind, x - o[0], y - o[1], P["name"]))
+        coast = P["coast"]
+        x0, x1 = min(p[0] for p in coast), max(p[0] for p in coast)
+        y0, y1 = min(p[1] for p in coast), max(p[1] for p in coast)
+        for kind in "ABCD":
+            got, tries = 0, 0
+            while got < P["trees"][kind] and tries < 40000:
+                tries += 1
+                x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
+                if not P["wood"](x - o[0], y - o[1], kind):
+                    continue
+                if any(math.hypot(x - ax, y - ay) < 7.5 for (ax, ay) in P["aprons"]) or any(math.hypot(x - GATE[k][0], y - GATE[k][1]) < 7.5 for k in P["build"]):
+                    continue
+                if plant(kind, x, y):
+                    got += 1
+            if got < P["trees"][kind]:
+                print("havensound: %s island: only %d of %d %s trees found room" % (P["name"], got, P["trees"][kind], kind))
     for (gx, gy, gr, n, kinds) in GROVES:
         got, tries = 0, 0
         while got < n and tries < 4000:
             tries += 1
             a, rr = rng.uniform(0, 2 * math.pi), gr * math.sqrt(rng.uniform(0.0, 1.0))
-            if plant(kinds[got % len(kinds)], gx + rr * math.cos(a), gy + rr * math.sin(a), 4.2):
+            if plant(kinds[got % len(kinds)], gx + rr * math.cos(a), gy + rr * math.sin(a), 2.2, gapk=0.9):
                 got += 1
     dl = G["dl"]
-
-    def yard(x, y):
-        return any(math.hypot(x - yx, y - yy) < yr for (yx, yy, yr) in YARDS)
-
-    for li, (kind, name, coast, seed) in enumerate(LANDS):                 # the rim: where the cliff's top (or the isle's inner shore) is
+    for li, (kind, name, coast, seed) in enumerate(LANDS):                 # the isles' rims
+        if kind == "home":
+            continue
         x0, x1 = min(p[0] for p in coast), max(p[0] for p in coast)
         y0, y1 = min(p[1] for p in coast), max(p[1] for p in coast)
-        want = 46 if kind == "home" else 9
-        lo, hi = (11.0, 21.0) if kind == "home" else (8.0, 16.0)
         got, tries = 0, 0
-        while got < want and tries < 30000:
+        while got < 9 and tries < 30000:
             tries += 1
             x, y = rng.uniform(x0, x1), rng.uniform(y0, y1)
             i, j = cell(x, y)
-            if not (lo < dl[i, j] < hi) or yard(x, y) or noise2(np.array(x), np.array(y), 30.0, 811 + seed) < 0.42:
+            if not (8.0 < dl[i, j] < 16.0) or noise2(np.array(x), np.array(y), 30.0, 811 + seed) < 0.42:
                 continue
-            if plant(str(rng.choice(["D", "D", "D", "C"])), x, y, 5.0):
+            if plant(str(rng.choice(["D", "D", "D", "C"])), x, y, 2.2):
                 got += 1
     for (ix, iy, r) in ISLETS:
         if r < 6.0:
@@ -1166,41 +1547,51 @@ def things(G, s):
                 if got >= (3 if r > 8.0 else 2):
                     break
 
-    # ---- undergrowth and rocks, land by land (so each has its share): rocks and bushes along the rims and by the
-    # crags, flowers in drifts, grass everywhere
+    # ---- undergrowth and rocks, land by land, as thick as the old town's (46 rocks, 200 bushes, 850 flowers and
+    # 1400 tufts of grass on its 11,700 m2)
     def scatter(sl, n, meshes, r, group, gap, scale=(0.9, 1.15), where=None, solid=False):
         X, Y = G["X"], G["Y"]
         xa, xb = float(X[sl[0].start, 0]), float(X[sl[0].stop - 1, 0])
         ya, yb = float(Y[0, sl[1].start]), float(Y[0, sl[1].stop - 1])
-        placed, t = [], 0
-        while len(placed) < n and t < n * 60:
+        placed, t = Solids(), 0
+        got = 0
+        while got < n and t < n * 60:
             t += 1
             x, y = rng.uniform(xa, xb), rng.uniform(ya, yb)
             if where and not where(x, y):
                 continue
-            if not free(x, y, r, 0.3) or any(math.hypot(x - a, y - b) < gap for a, b in placed[-200:]):
+            i, j = cell(x, y)
+            if not free(x, y, r, 0.3, tol=0.0 if solid else 0.25) or placed.hits(x, y, gap / 2.0, 0.0):
                 continue
-            placed.append((x, y))
+            placed.append((x, y, gap / 2.0))
+            got += 1
             yaw = float(rng.uniform(0, 360)) if group != "rocks" else float(rng.integers(0, 4)) * 90.0
-            sc.add(str(rng.choice(meshes)), x, y, yaw, float(rng.uniform(*scale)), group=group, r=r if solid else None)
+            sc.add(str(rng.choice(meshes)), x, y, yaw, float(rng.uniform(*scale)), z=float(G["h"][i, j]) if not np.isfinite(G["sheet"][i, j]) else None,
+                   group=group, r=r if solid else None)
 
-    def rim(x, y):
-        i, j = cell(x, y)
-        return dl[i, j] < 22.0 or bool(dilated_tor[i, j])
-
-    def drift(x, y):
-        return float(noise2(np.array(x), np.array(y), 22.0, 977)) > 0.5
-
-    dilated_tor = np.zeros(G["h"].shape, bool)
-    for sl in G["boxes"]:
-        dilated_tor[sl] = dilate(G["R"]["tor"][sl], 24)
     for li, (kind, name, coast, seed) in enumerate(LANDS):
         sl = G["boxes"][li]
-        big = kind == "home"
-        scatter(sl, 34 if big else 12, ["SM_Rock_A", "SM_Rock_B", "SM_Rock_B", "SM_Rock_C", "SM_Rock_C", "SM_Rock_D", "SM_Rock_E"], 1.5, "rocks", 6.0, scale=(0.7, 1.0), solid=True, where=rim)
-        scatter(sl, 230 if big else 60, ["SM_Bush_A", "SM_Bush_A", "SM_Bush_B", "SM_Bush_B", "SM_Bush_C"], 0.8, "plants", 2.2, scale=(0.8, 1.25), where=rim)
-        scatter(sl, 1500 if big else 330, ["SM_Flowers_A", "SM_Flowers_B", "SM_Flowers_C", "SM_Flowers_D"], 0.3, "plants", 0.9, where=drift)
-        scatter(sl, 3400 if big else 700, ["SM_GrassTuft_A", "SM_GrassTuft_B", "SM_GrassTuft_C", "SM_GrassTuft_C"], 0.3, "plants", 0.6, scale=(0.9, 1.5))
+        k = float(G["land"][sl].sum()) * CELL * CELL / 11700.0
+        scatter(sl, int(46 * k * 0.8), ["SM_Rock_A", "SM_Rock_B", "SM_Rock_B", "SM_Rock_C", "SM_Rock_C", "SM_Rock_D", "SM_Rock_E"], 1.5, "rocks", 5.0, scale=(0.7, 1.0), solid=True)
+        scatter(sl, int(200 * k), ["SM_Bush_A", "SM_Bush_A", "SM_Bush_B", "SM_Bush_B", "SM_Bush_C"], 0.8, "plants", 2.2, scale=(0.8, 1.25))
+        scatter(sl, int(850 * k), ["SM_Flowers_A", "SM_Flowers_B", "SM_Flowers_C", "SM_Flowers_D"], 0.3, "plants", 1.0)
+        scatter(sl, int(1400 * k), ["SM_GrassTuft_A", "SM_GrassTuft_B", "SM_GrassTuft_C", "SM_GrassTuft_C"], 0.3, "plants", 0.6, scale=(0.9, 1.5))
+    # rocks at the cliffs' feet (nobody walks there)
+    for li, P in enumerate(HOMES):
+        sl = G["boxes"][li]
+        X, Y = G["X"], G["Y"]
+        xa, xb = float(X[sl[0].start, 0]), float(X[sl[0].stop - 1, 0])
+        ya, yb = float(Y[0, sl[1].start]), float(Y[0, sl[1].stop - 1])
+        k = 0
+        for _ in range(6000):
+            if k >= 30:
+                break
+            x, y = rng.uniform(xa, xb), rng.uniform(ya, yb)
+            i, j = cell(x, y)
+            if G["rocks"][i, j] and G["h"][i, j] > SEA - 0.3 and not sc.solid.hits(x, y, 2.5, 0.5):
+                sc.add(str(rng.choice(["SM_Rock_A", "SM_Rock_B", "SM_Rock_D", "SM_Rock_E"])), x, y, float(rng.integers(0, 4)) * 90.0,
+                       float(rng.uniform(0.8, 1.2)), z=float(G["h"][i, j]), group="rocks", r=1.5)
+                k += 1
     sc.tree_counts = dict(count)
     return sc
 
@@ -1214,16 +1605,24 @@ def walk_map(G):
     blocked = np.zeros(X.shape, bool)
     for k in BUILD:
         f = footprint(k, 0.25)
-        blocked[box(f[0], f[1], f[2], f[3])[0].start // 2:box(f[0], f[1], f[2], f[3])[0].stop // 2, box(f[0], f[1], f[2], f[3])[1].start // 2:box(f[0], f[1], f[2], f[3])[1].stop // 2] = True
+        b = box(f[0], f[1], f[2], f[3])
+        blocked[b[0].start // 2:b[0].stop // 2, b[1].start // 2:b[1].stop // 2] = True
     hh = np.maximum(np.maximum(G["top"][0::2, 0::2], G["top"][1::2, 0::2]), np.maximum(G["top"][0::2, 1::2], G["top"][1::2, 1::2]))
+    lo = np.minimum(np.minimum(G["top"][0::2, 0::2], G["top"][1::2, 0::2]), np.minimum(G["top"][0::2, 1::2], G["top"][1::2, 1::2]))
     dk = G["deck"][0::2, 0::2] | G["deck"][1::2, 1::2]                        # the piers' planks
     hh = np.where(dk, DOCK_Z, hh)
-    wet = (hh < SEA) & ~dk
-    return ~blocked & ~wet, hh, X, Y
+    for P in HOMES:                                                          # the wooden bridges' decks
+        for (bx, by, byaw, bz) in P["bridges"]:
+            m = softground.bridge_rect(X, Y, bx, by, byaw, 3.6, 1.6)
+            hh = np.where(m, bz, hh)
+            lo = np.where(m, bz, lo)
+            dk = dk | m
+    wet = ((hh < SEA) | G["pond"][0::2, 0::2] | G["pond"][1::2, 1::2]) & ~dk
+    return ~blocked & ~wet & ((hh - lo <= 0.5) | dk), hh, X, Y
 
 
 def check(G, verbose=False):
-    """Walking distances (metres, shortest routes over the ground) from each castle's door to its mines, farms, tower,
+    """Walking distances (metres, shortest routes over the ground) from each castle's door to its buildings, mines,
     quay, pier head and cove; and the proof that the lands are apart. None without scipy."""
     try:
         from scipy.sparse import coo_matrix
@@ -1271,6 +1670,12 @@ def check(G, verbose=False):
         pts["quay" + t] = pt["middle"]
         pts["pier" + t] = pt["at"](10.0, 14.0 + 11.0)
     pts.update(cove0=COVES[0][:2], cove1=COVES[1][:2], isle_mid=ZONES["IsleMid"], isle_north=ZONES["IsleNorth"], isle_south=ZONES["IsleSouth"])
+    pts.update(landing0=((HOMES[0]["landings"][0][0] + HOMES[0]["landings"][0][2]) / 2, (HOMES[0]["landings"][0][1] + HOMES[0]["landings"][0][3]) / 2))
+    for i, P in enumerate(HOMES):
+        for j, (bx, by, byaw, bz) in enumerate(P["bridges"]):
+            pts["bridge%d" % i] = (bx, by)
+        for j, c in enumerate(P["cottages"][:4]):
+            pts["cottage%d%s" % (i, "abcd"[j])] = _front(c[0], c[1], c[2], c[4], 1.2)
     nodes = {k: node(v) for k, v in pts.items()}
     src = [nodes["castle0"], nodes["castle1"], nodes["isle_mid"], nodes["isle_north"], nodes["isle_south"]]
     D = dijkstra(graph, directed=False, indices=src)
@@ -1281,8 +1686,8 @@ def check(G, verbose=False):
         v = float(D[t, nodes[k]])
         return None if not math.isfinite(v) else round(v, 1)
 
-    rep = dict(player={k: d(0, k) for k in ("mine0", "vein0", "tower0", "farm0a", "farm0b", "quay0", "pier0", "cove0", "isle_mid", "castle1")},
-               enemy={k: d(1, k) for k in ("mine1", "vein1", "tower1", "farm1a", "farm1b", "quay1", "pier1", "cove1", "isle_mid", "castle0")},
+    rep = dict(player={k: d(0, k) for k in list(HOMES[0]["build"]) + ["quay0", "pier0", "cove0", "landing0", "bridge0", "cottage0a", "cottage0b", "cottage0c", "cottage0d", "isle_mid", "castle1"]},
+               enemy={k: d(1, k) for k in list(HOMES[1]["build"]) + ["quay1", "pier1", "cove1", "bridge1", "cottage1a", "cottage1b", "cottage1c", "cottage1d", "isle_mid", "castle0"]},
                isles=dict(mid=d(2, "mine_mid"), north=d(3, "mine_north"), south=d(4, "mine_south")),
                note="metres walked by the shortest route over the ground (50 cm cells, steps of at most 50 cm, no building; trees not "
                     "counted). player / enemy: from the castle's door; isles: from the strand to the mine. None: no way (the sea)")
@@ -1353,6 +1758,14 @@ def _sky():
     return dict(clouds=clouds, flocks=flocks, birds_per_flock=6)
 
 
+def village_cam(P):
+    """The old town's postcard camera (town_cam.py: from the south-west, 38 degrees up, a long lens) on a home island."""
+    import town_cam as TC
+    a, el = math.radians(TC.AZ), math.radians(TC.EL)
+    t, d = P["cam"]["target"], P["cam"]["dist"]
+    return dict(pos=[t[0] + math.sin(a) * math.cos(el) * d, t[1] - math.cos(a) * math.cos(el) * d, math.sin(el) * d], target=[t[0], t[1], 0.0], hfov=TC.HFOV)
+
+
 def build(write=True, verbose=False):
     G = heights()
     s = G["s"]
@@ -1378,10 +1791,11 @@ def build(write=True, verbose=False):
         terrain=dict(cell=CELL, half=HALF, zmin=ZMIN, top=TOP, sea=SEA, seabed=SEABED, water=WAT, surfaces=SURF,
                      land_m2=round(land_m2), open_m2=round(float(G["open"].sum()) * CELL * CELL), island_z=ISLE_Z, plateau_z=PLAT),
         spawn=dict(pos=[PLAYER_START[0], PLAYER_START[1], ground(h, PLAYER_START[0], PLAYER_START[1])], yaw=PLAYER_START[2]),
-        places=dict(plaza=PLAZA0, plaza1=PLAZA1, glade=SHRINE, shrine=SHRINE, island=(0.0, 0.0),
+        places=dict(plaza=PLAZA0, plaza1=PLAZA1, glade=SHRINE, shrine=SHRINE, island=(0.0, 0.0), west=C0, east=C1,
                     ports=[dict(team=pt["team"], quay=pt["quay"], dock=pt["dock"][0], yaw=pt["dock"][1], ship=pt["ship"]) for pt in PORTS],
                     ramps={r[0]: dict(foot=r[2] if r[1][2] > r[2][2] else r[1], head=r[1] if r[1][2] > r[2][2] else r[2], half_width=r[3]) for r in RAMPS},
-                    coves=COVES, ponds=PONDS, isles=[dict(name=n, middle=c) for (n, c, _p) in ISLES], islets=ISLETS,
+                    coves=COVES, isles=[dict(name=n, middle=c) for (n, c, _p) in ISLES], islets=ISLETS,
+                    village_cams=[village_cam(P) for P in HOMES],
                     **{k: (v[1], v[2]) for k, v in BUILD.items()}),
         gates=GATE,
         teams=tm,
@@ -1409,68 +1823,216 @@ def build(write=True, verbose=False):
     return layout, G, s
 
 
-def debug(layout, G, s, path=None, K=2):
-    """The plan from above (north up), 2 px per metre: surfaces, heights, buildings, trees, things."""
+def unreachable(G):
+    """The 50 cm cells a unit can stand on that it cannot walk to from either castle or an isle's strand."""
+    from collections import deque
+    ok, hh, X, Y = walk_map(G)
+    n = ok.shape[0]
+    seen = np.zeros(ok.shape, bool)
+    for p in [GATE["castle0"], GATE["castle1"], ZONES["IsleMid"], ZONES["IsleNorth"], ZONES["IsleSouth"]]:
+        i, j = int((p[0] + HALF) / 0.5), int((p[1] + HALF) / 0.5)
+        best = None
+        for a in range(i - 6, i + 7):
+            for b in range(j - 6, j + 7):
+                if ok[a, b] and (best is None or (a - i) ** 2 + (b - j) ** 2 < best[0]):
+                    best = ((a - i) ** 2 + (b - j) ** 2, a, b)
+        if best is None:
+            continue
+        dq = deque([(best[1], best[2])])
+        seen[best[1], best[2]] = True
+        while dq:
+            a, b = dq.popleft()
+            for (da, db) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                c, d = a + da, b + db
+                if 0 <= c < n and 0 <= d < n and ok[c, d] and not seen[c, d] and abs(hh[c, d] - hh[a, b]) <= 0.5:
+                    seen[c, d] = True
+                    dq.append((c, d))
+    return ok & ~seen
+
+
+def camera_view(layout, G, s, P, path):
+    """A home island through the old town's postcard camera (village_cam): the ground painted far to near, the
+    buildings as boxes, the trees as crowns. To judge the plan before anything is built."""
     from PIL import Image, ImageDraw
-    h = G["h"][::K, ::K]
-    ss = s[::K, ::K]
-    cols = np.array([(96, 150, 50), (190, 160, 110), (140, 100, 60), (120, 120, 120), (150, 150, 150), (110, 140, 100), (200, 140, 70), (240, 244, 250)], np.uint8)
-    shade = 0.80 + 0.03 * np.clip(h, -4, 10)
-    shade = shade + np.clip((np.roll(h, 1, 0) - np.roll(h, -1, 0)) * -0.07 + (np.roll(h, 1, 1) - np.roll(h, -1, 1)) * 0.07, -0.3, 0.3)
-    rgb = cols[ss].astype(np.float32) * shade[:, :, None]
-    rgb[G["sea"][::K, ::K]] = (40, 90, 160)
-    rgb[G["pond"][::K, ::K]] = (90, 160, 230)
-    sh = np.isfinite(G["sheet"][::K, ::K])
-    rgb[sh & ~np.roll(sh, 1, 0)] = (255, 255, 0)
-    img = np.clip(rgb, 0, 255).astype(np.uint8).transpose(1, 0, 2)[::-1]
-    S = CELL * K
+    cam = village_cam(P)
+    W_, H_ = 1672, 941
+    pos, tgt = np.array(cam["pos"]), np.array(cam["target"])
+    fwd = (tgt - pos) / np.linalg.norm(tgt - pos)
+    right = np.cross(fwd, (0.0, 0.0, 1.0))
+    right /= np.linalg.norm(right)
+    up = np.cross(right, fwd)
+    focal = W_ / 2.0 / math.tan(math.radians(cam["hfov"]) / 2.0)
+
+    def proj(x, y, z):
+        d = (x - pos[0], y - pos[1], z - pos[2])
+        depth = d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2]
+        return (W_ / 2.0 + focal * (d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) / depth, H_ / 2.0 - focal * (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) / depth)
+
+    sl = poly_box(P["coast"], 30.0)
+    X, Y, h = G["X"][sl].astype(np.float64), G["Y"][sl].astype(np.float64), G["h"][sl].astype(np.float64)
+    ss = s[sl]
+    cols = np.array([(104, 168, 54), (196, 170, 120), (150, 104, 62), (124, 124, 124), (150, 150, 150), (110, 140, 100), (200, 140, 70), (240, 244, 250)], np.uint8)
+    rgb = cols[ss].astype(np.float32) * (0.88 + 0.12 * shash(X, Y, 1.0, 5))[:, :, None]
+    wt = G["water_top"][sl]
+    wat = np.isfinite(wt)
+    rgb[wat] = (70, 140, 215)
+    hh = np.where(wat, wt, h)
+    sea = G["sea"][sl] | (hh < SEA)
+    rgb[sea] = (44, 104, 176)
+    hh = np.where(sea, SEA, hh)
+    img = np.zeros((H_, W_, 3), np.uint8)
+    img[:] = (44, 104, 176)
+    depth = X * fwd[0] + Y * fwd[1]
+    order = np.argsort(-depth, axis=None)
+    xs, ys, zs = X.ravel()[order], Y.ravel()[order], hh.ravel()[order]
+    cc = np.clip(rgb.reshape(-1, 3)[order], 0, 255)
+    side = np.array((122, 96, 70), np.float32)
+    for dz, shade, mix in ((-3.0, 0.42, 1.0), (-2.25, 0.46, 1.0), (-1.5, 0.52, 1.0), (-1.0, 0.6, 0.9), (-0.5, 0.7, 0.7), (-0.25, 0.8, 0.4), (0.0, 1.0, 0.0)):
+        px_, py_ = proj(xs, ys, np.maximum(zs + dz, SEA - 0.5))
+        px_, py_ = np.round(px_).astype(int), np.round(py_).astype(int)
+        okm = (px_ >= 0) & (px_ < W_ - 2) & (py_ >= 0) & (py_ < H_ - 2) & ((zs > SEA) | (dz == 0.0))
+        col = ((cc[okm] * (1 - mix) + side * mix) * shade).astype(np.uint8)
+        for ox in (0, 1, 2):
+            for oy in (0, 1, 2):
+                img[py_[okm] + oy, px_[okm] + ox] = col
     im = Image.fromarray(img)
     dr = ImageDraw.Draw(im)
-
-    def px(x, y):
-        return ((x + HALF) / S, (HALF - y) / S)
-
-    for it in layout["instances"]:
-        x, y, _z = it["pos"]
-        if it["mesh"].endswith("_Leaves"):
-            kind = it["mesh"].split("_")[-2]
-            r = {"A": 6.5, "B": 6.5, "C": 4.2, "D": 2.4}.get(kind, 2) * it.get("scale", 1.0) / S
-            c = px(x, y)
-            g = {"A": (22, 78, 30), "B": (26, 84, 34), "C": (34, 98, 38), "D": (44, 112, 44)}[kind]
-            dr.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=g, outline=(18, 60, 22))
-        elif it["mesh"].startswith("SM_Wheat"):
-            c = px(x, y)
-            dr.point(c, fill=(230, 200, 60))
-        elif it["mesh"].startswith("SM_Fence"):
-            c = px(x, y)
-            dr.point(c, fill=(90, 60, 30))
-        elif not it["mesh"].startswith(("SM_Tree", "SM_Grass", "SM_Flowers", "SM_Bush")):
-            c = px(x, y)
-            dr.rectangle([c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1], fill=(250, 240, 120))
-    for k, v in BUILD.items():
-        f = footprint(k)
-        a, b = px(f[0], f[3]), px(f[2], f[1])
-        dr.rectangle([a[0], a[1], b[0], b[1]], outline=(80, 160, 255) if v[5] == 0 else ((255, 80, 80) if v[5] == 1 else (255, 255, 255)), width=2)
-        g = px(*GATE[k])
-        dr.ellipse([g[0] - 3, g[1] - 3, g[0] + 3, g[1] + 3], fill=(255, 0, 255))
-        dr.text((a[0] + 3, a[1] + 3), k, fill=(255, 255, 255))
-    for f in _COT_:
-        a, b = px(f[0], f[3]), px(f[2], f[1])
-        dr.rectangle([a[0], a[1], b[0], b[1]], outline=(255, 200, 120), width=2)
-    for pt in PORTS:
-        sx, sy, syaw = pt["ship"]
-        c = px(sx, sy)
-        hx, hy = (12.3, 4.7) if abs(math.cos(math.radians(syaw))) > 0.5 else (4.7, 12.3)
-        dr.rectangle([c[0] - hx / S, c[1] - hy / S, c[0] + hx / S, c[1] + hy / S], outline=(255, 255, 255), width=2)
-        for (mesh, x, y, z, yaw) in pt["things"]:
-            f = _foot(mesh, x, y, yaw)
-            a, b = px(f[0], f[3]), px(f[2], f[1])
-            dr.rectangle([a[0], a[1], b[0], b[1]], outline=(200, 255, 200), width=1)
-    path = path or os.path.join(ROOT, "Saved", "havensound_plan.png")
+    items = sorted(layout["instances"], key=lambda it: -(it["pos"][0] * fwd[0] + it["pos"][1] * fwd[1]))
+    x0, x1, y0, y1 = X.min(), X.max(), Y.min(), Y.max()
+    for it in items:
+        x, y, z = it["pos"]
+        if not (x0 < x < x1 and y0 < y < y1):
+            continue
+        m = meta(it["mesh"])
+        sc_ = it.get("scale", 1.0)
+        if it["mesh"].endswith("_Trunk"):
+            lm = meta(it["mesh"].replace("_Trunk", "_Leaves"))["bounds"]
+            c = proj(x, y, z + (lm[0][2] + lm[1][2]) / 2 * sc_)
+            r = (lm[1][0] - lm[0][0]) / 2 * sc_ * focal / 318.0 * 0.82
+            f = proj(x, y, z)
+            dr.line([f, c], fill=(90, 60, 30), width=3)
+            g = {"A": (40, 104, 34), "B": (46, 112, 38), "C": (56, 124, 42), "D": (70, 138, 48)}[it["mesh"].split("_")[2]]
+            dr.ellipse([c[0] - r, c[1] - r * 0.8, c[0] + r, c[1] + r * 0.8], fill=g, outline=(24, 70, 24))
+            continue
+        if not m or it["mesh"].endswith("_Leaves") or it.get("group") in ("plants", "rocks") or it["mesh"].startswith(("SM_Fence", "SM_Wheat")):
+            if it["mesh"].startswith("SM_Wheat"):
+                c = proj(x, y, z + 0.8)
+                dr.rectangle([c[0] - 2, c[1] - 2, c[0] + 2, c[1] + 2], fill=(226, 190, 70))
+            elif it["mesh"].startswith("SM_Fence"):
+                c = proj(x, y, z + 0.8)
+                dr.rectangle([c[0] - 1, c[1] - 2, c[0] + 1, c[1] + 2], fill=(96, 60, 30))
+            continue
+        (bx0, by0, bz0), (bx1, by1, bz1) = m["bounds"]
+        if (bx1 - bx0) < 1.2 and bz1 < 1.5:
+            continue
+        cs = [rot(a, b, it["yaw"]) for a, b in ((bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1))]
+        lo = [proj(x + a * sc_, y + b * sc_, z) for a, b in cs]
+        hi = [proj(x + a * sc_, y + b * sc_, z + bz1 * sc_ * 0.72) for a, b in cs]
+        big = (bx1 - bx0) > 4
+        roof = (58, 110, 50) if big else (150, 110, 70)
+        wall = (150, 120, 96) if big else (120, 90, 60)
+        for k in range(4):
+            dr.polygon([lo[k], lo[(k + 1) % 4], hi[(k + 1) % 4], hi[k]], fill=wall, outline=(40, 30, 20))
+        dr.polygon(hi, fill=roof, outline=(30, 40, 20))
+        dr.line([lo[0], lo[1]], fill=(255, 60, 60), width=2)               # the front
     im.save(path)
-    for name, c, half in (("west", C0, 140.0), ("east", C1, 140.0), ("mid", (0.0, 0.0), 80.0)):
-        a, b = px(c[0] - half, c[1] + half), px(c[0] + half, c[1] - half)
-        im.crop((int(a[0]), int(a[1]), int(b[0]), int(b[1]))).resize((1120, 1120), Image.LANCZOS).save(path.replace(".png", "_%s.png" % name))
+
+
+def debug(layout, G, s, path=None, K=2):
+    """The plan from above (north up), 2 px per metre: surfaces, heights, buildings, trees, things; and each home
+    island closer (4 px per metre)."""
+    from PIL import Image, ImageDraw
+    cols = np.array([(96, 150, 50), (190, 160, 110), (140, 100, 60), (120, 120, 120), (150, 150, 150), (110, 140, 100), (200, 140, 70), (240, 244, 250)], np.uint8)
+    REACH = unreachable(G)
+
+    def draw(K, crop=None):
+        if crop:
+            sl = box(*crop[:4])
+        else:
+            sl = (slice(0, N), slice(0, N))
+        sl = (slice(sl[0].start, sl[0].stop, K), slice(sl[1].start, sl[1].stop, K))
+        h = G["h"][sl]
+        ss = s[sl]
+        shade = 1.0 + 0.09 * np.clip(h, -4, 10)
+        edge_ = (np.abs(h - np.roll(h, 1, 0)) >= 0.45) | (np.abs(h - np.roll(h, 1, 1)) >= 0.45)
+        rgb = cols[ss].astype(np.float32) * shade[:, :, None]
+        rgb[edge_ & (ss != 3)] *= 0.55
+        if REACH is not None:
+            rr = np.repeat(np.repeat(REACH, 2, 0), 2, 1)[sl]
+            rgb[rr] = rgb[rr] * 0.5 + np.array((255, 40, 40)) * 0.5
+        rgb[G["sea"][sl]] = (40, 90, 160)
+        rgb[G["pond"][sl]] = (90, 160, 230)
+        shm = np.isfinite(G["sheet"][sl])
+        rgb[shm & ~np.roll(shm, 1, 0)] = (255, 255, 0)
+        img = np.clip(rgb, 0, 255).astype(np.uint8).transpose(1, 0, 2)[::-1]
+        S = CELL * K
+        xa = -HALF + sl[0].start * CELL
+        yb = -HALF + sl[1].start * CELL + img.shape[0] * S
+        im = Image.fromarray(img)
+        dr = ImageDraw.Draw(im)
+
+        def px(x, y):
+            return ((x - xa) / S, (yb - y) / S)
+
+        for it in layout["instances"]:
+            x, y, _z = it["pos"]
+            c = px(x, y)
+            if not (-20 < c[0] < im.width + 20 and -20 < c[1] < im.height + 20):
+                continue
+            if it["mesh"].endswith("_Leaves"):
+                kind = it["mesh"].split("_")[-2]
+                r = {"A": 6.5, "B": 6.5, "C": 4.2, "D": 2.4}.get(kind, 2) * it.get("scale", 1.0) / S
+                g = {"A": (22, 78, 30), "B": (26, 84, 34), "C": (34, 98, 38), "D": (44, 112, 44)}[kind]
+                dr.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], outline=g, width=2)
+                dr.ellipse([c[0] - 2, c[1] - 2, c[0] + 2, c[1] + 2], fill=(90, 60, 30))
+            elif it["mesh"].startswith("SM_Wheat"):
+                dr.point(c, fill=(230, 200, 60))
+            elif it["mesh"].startswith("SM_Fence"):
+                dr.rectangle([c[0] - 1, c[1] - 1, c[0], c[1]], fill=(70, 40, 20))
+            elif it["mesh"].startswith("SM_Lantern"):
+                dr.ellipse([c[0] - 2, c[1] - 2, c[0] + 2, c[1] + 2], fill=(255, 220, 60))
+            elif not it["mesh"].startswith(("SM_Tree", "SM_Grass", "SM_Flowers", "SM_Bush", "SM_Rock", "SM_Lily")):
+                dr.rectangle([c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1], fill=(250, 240, 120))
+        for k, v in BUILD.items():
+            f = footprint(k)
+            a, b = px(f[0], f[3]), px(f[2], f[1])
+            dr.rectangle([a[0], a[1], b[0], b[1]], outline=(80, 160, 255) if v[5] == 0 else ((255, 80, 80) if v[5] == 1 else (255, 255, 255)), width=2)
+            g = px(*GATE[k])
+            dr.ellipse([g[0] - 3, g[1] - 3, g[0] + 3, g[1] + 3], fill=(255, 0, 255))
+            dr.text((a[0] + 3, a[1] + 3), k, fill=(255, 255, 255))
+        for f in _COT_:
+            a, b = px(f[0], f[3]), px(f[2], f[1])
+            dr.rectangle([a[0], a[1], b[0], b[1]], outline=(255, 200, 120), width=2)
+        for pt in PORTS:
+            sx, sy, syaw = pt["ship"]
+            c = px(sx, sy)
+            hx, hy = (12.3, 4.7) if abs(math.cos(math.radians(syaw))) > 0.5 else (4.7, 12.3)
+            dr.rectangle([c[0] - hx / S, c[1] - hy / S, c[0] + hx / S, c[1] + hy / S], outline=(255, 255, 255), width=2)
+            for (mesh, x, y, z, yaw) in pt["things"]:
+                f = _foot(mesh, x, y, yaw)
+                a, b = px(f[0], f[3]), px(f[2], f[1])
+                dr.rectangle([a[0], a[1], b[0], b[1]], outline=(200, 255, 200), width=1)
+        if crop and K == 1:                                               # a 20 m grid in the island's own metres
+            o = crop[4]
+            for u in range(-140, 141, 20):
+                a, b = px(o[0] + u, o[1] - 140), px(o[0] + u, o[1] + 140)
+                dr.line([a, b], fill=(255, 255, 255, 60) if u else (255, 255, 0), width=1)
+                dr.text((a[0] + 2, im.height - 12), str(u), fill=(255, 255, 255))
+                a, b = px(o[0] - 140, o[1] + u), px(o[0] + 140, o[1] + u)
+                dr.line([a, b], fill=(255, 255, 255) if u else (255, 255, 0), width=1)
+                dr.text((2, a[1] + 2), str(u), fill=(255, 255, 255))
+        return im
+
+    path = path or os.path.join(ROOT, "Saved", "havensound_plan.png")
+    draw(K).save(path)
+    for P in HOMES:
+        o = P["f"](0.0, 0.0)
+        if P["name"] == "west":
+            o = (C0[0], C0[1])
+        o = (o[0] + (10.0 if P["name"] == "west" else 0.0), o[1])
+        im = draw(1, (o[0] - 135.0, o[1] - 125.0, o[0] + 135.0, o[1] + 125.0, P["f"](0.0, 0.0)))
+        im.save(path.replace(".png", "_%s.png" % P["name"]))
+        camera_view(layout, G, s, P, path.replace(".png", "_%s_cam.png" % P["name"]))
     print(path)
 
 

@@ -11,8 +11,9 @@ Reads the plan from havensound_layout.py (heights and surfaces on the quarter-bl
                           the voxels' shelves (build_sheet)
   SM_HavenSoundSea        the sea, one sheet of 2 m voxels 3200 m square with holes under the land, its flat faces
                           joined (merge_far). Nothing lies beyond it: no backdrop
-  SM_HavenSoundPonds      the villages' ponds: still water a quarter block under the bank over a bed three quarters of a
-                          metre down (build_falls, Sundered Isles' brooks: the plan's R["falls"]). No collision
+  SM_HavenSoundPonds      the villages' fresh water: the ponds, the upper river, the gorge's pool and the falls between
+                          them and into the sea, white where the water comes down (build_falls: the plan's R["falls"] says
+                          where, R["falls_top"] the water's top there: the old town's SM_TownWater). No collision
 No hidden walls on this map (the plan's hazard map is empty): the sea and the cliffs are its edges. build_barrier is
 kept for a plan that has one (--only barrier).
 The sea is exported WITH collision: the level turns it off for everything but the path grid's own queries, which is
@@ -343,7 +344,15 @@ def build_falls(G):
         nz = int(hi_k[mm].max()) + 2
         v = Vox(a1 - a0, b1 - b0, nz, L.CELL, origin=(N / 2.0 - a0, N / 2.0 - b0, -L.ZMIN / L.CELL), name="havensound_falls", seed=8)
         K = np.arange(nz, dtype=np.int32)[None, None, :]
-        v.m[:] = np.where(mm[:, :, None] & (K >= lo_k[:, :, None]) & (K < hi_k[:, :, None]), IDS["water"], 0).astype(np.uint8)
+        fill = mm[:, :, None] & (K >= lo_k[:, :, None]) & (K < hi_k[:, :, None])
+        v.m[:] = np.where(fill, IDS["water"], 0).astype(np.uint8)
+        # white water (the old town's): streaks down a fall (a column of water taller than a pool is deep), foam where it lands
+        Xs, Ys = G["X"][a0:a1, b0:b1], G["Y"][a0:a1, b0:b1]
+        tall = mm & ((hi - lo) > 1.6)
+        streak = tall & (L.hash2(np.floor(Xs / 0.25), np.floor(Ys / 0.25), 31) > 0.52)
+        v.where(fill & streak[:, :, None] & (K >= lo_k[:, :, None] + 3), "paint", "#eaf6ff")
+        foam = dilate(tall, 5) & ~tall & mm & (L.hash2(np.floor(Xs / 0.25), np.floor(Ys / 0.25), 37) > 0.62)
+        v.where(fill & foam[:, :, None] & (K == hi_k[:, :, None] - 1), "paint", "#f4fbff")
         a = v.mesh_arrays()
         if a is None:
             continue

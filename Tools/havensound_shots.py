@@ -37,41 +37,57 @@ INBOX = os.path.join(PROOT, "Saved", INBOX_NAME)
 LOG = os.path.join(PROOT, "Saved", "Logs", "havensound_shots.log")
 SHOTS = os.path.join(PROOT, "Saved", "Screenshots", "VL")
 OUT = None
-W0, E0 = (-292.0, -60.0), (292.0, 60.0)          # the two home islands' middles (havensound_layout.C0, C1)
+import json
+
+PLAN = json.load(open(os.path.join(ROOT, "SourceArt", "havensound.json")))
+PL = PLAN["places"]
+W0, E0 = tuple(PL["plaza"]), tuple(PL["plaza1"])          # the two plazas
+HW, HE = [((p["quay"][0] + p["quay"][2]) / 2.0, (p["quay"][1] + p["quay"][3]) / 2.0) for p in PL["ports"]]      # the two quays' middles
+CW, CE = [tuple(c[:2]) for c in PL["coves"]]              # the two coves' strands
+IW, IE = tuple(PL["west"]), tuple(PL["east"])            # the two islands' middles
 
 
-def _w(u, v, z):
-    return (W0[0] + u, W0[1] + v, z)
+def _at(o, u, v, z):
+    return (o[0] + u, o[1] + v, z)
 
 
-def _e(u, v, z):
-    return (E0[0] + u, E0[1] + v, z)
+def _cam(k):
+    """The old town's postcard camera on a home island (havensound_layout.village_cam)."""
+    c = PL["village_cams"][k]
+    return tuple(c["pos"]) + tuple(c["target"]) + (c["hfov"],)
+
+
+def _town(o, dist, lift=0.0):
+    """The same camera (from the south-west, 38 degrees up, the long lens), nearer, on a point."""
+    a, el = math.radians(-30.0), math.radians(38.0)
+    return (o[0] + math.sin(a) * math.cos(el) * dist, o[1] - math.cos(a) * math.cos(el) * dist, math.sin(el) * dist, o[0], o[1], lift, PL["village_cams"][0]["hfov"])
 
 
 # name -> (camera x, y, z, target x, y, z, FOV), ("look", x, y, zoom, yaw) or a vl.View word
 VIEWS = dict(
     overview="postcard",                                             # the whole sound from the south
     plan=(0.0, -0.5, 1500.0, 0.0, 0.0, 0.0, 36.0),                    # straight down, north up
-    west=_w(20.0, -250.0, 190.0) + _w(0.0, 5.0, 0.0) + (52.0,),        # the player's island, whole, from the south
-    east=_e(-20.0, -270.0, 200.0) + _e(0.0, 0.0, 0.0) + (52.0,),       # the enemy's
-    village_w=_w(10.0, -85.0, 75.0) + _w(-6.0, 12.0, 0.0) + (55.0,),   # the player's village: plaza, castle, cottages, the plots
-    village_e=_e(0.0, -70.0, 80.0) + _e(8.0, 30.0, 0.0) + (55.0,),
-    game_w=("look",) + W0[:1] + (W0[1] + 4.0, 0.45, 0.0),            # the game's own overview camera over the player's plaza
-    game_e=("look",) + (E0[0] + 14.0, E0[1] + 30.0, 0.45, 0.0),
-    game_far_w=("look", W0[0], W0[1], 0.8, 0.0),
-    game_far_e=("look", E0[0], E0[1], 0.8, 0.0),
-    harbour_w=_w(170.0, -55.0, 42.0) + _w(92.0, 0.0, -3.0) + (58.0,),  # the player's harbour from the sound
-    harbour_e=_e(-170.0, -92.0, 42.0) + _e(-86.0, -36.0, -3.0) + (58.0,),
-    game_harbour_w=("look", W0[0] + 100.0, W0[1], 0.3, 0.0),
-    game_harbour_e=("look", E0[0] - 94.0, E0[1] - 36.0, 0.3, 0.0),
-    road_w=_w(52.0, -52.0, 34.0) + _w(62.0, 4.0, -2.0) + (60.0,),      # the road down to the harbour in its dell
-    cove_w=_w(-30.0, 150.0, 46.0) + _w(-40.0, 58.0, -3.0) + (58.0,),   # the player's cove from the sea (looking south)
-    cove_e=_e(70.0, -170.0, 46.0) + _e(52.0, -76.0, -3.0) + (58.0,),   # the enemy's, from the south
-    game_cove_w=("look", W0[0] - 40.0, W0[1] + 56.0, 0.3, 180.0),
-    mine_w=_w(-40.0, 14.0, 26.0) + _w(-84.0, 36.0, 2.0) + (60.0,),     # the player's own mine in its crag
-    vein_w=_w(26.0, -84.0, 26.0) + _w(60.0, -62.0, 2.0) + (60.0,),     # the free vein
-    pond_w=_w(-40.0, -22.0, 18.0) + _w(-46.0, 6.0, 0.0) + (60.0,),
-    cliffs_w=_w(-60.0, -170.0, 30.0) + _w(-30.0, -92.0, -2.0) + (60.0,),   # the south cliffs from the sea
+    west=_cam(0),                                                    # the player's island, whole, through the old town's camera
+    east=_cam(1),                                                    # the enemy's
+    village_w=_town(W0, 180.0),                                      # the old town's own picture: the player's village
+    village_e=_town((E0[0] - 2.0, E0[1] + 2.0), 190.0),
+    town_w=_town((W0[0] - 1.5, W0[1] - 6.5), 174.0),                  # exactly the foundation's camera (town_final.png) on the town where it stands now
+    game_w=("look",) + W0 + (0.45, 0.0),                             # the game's own overview camera over the player's plaza
+    game_e=("look",) + E0 + (0.45, 0.0),
+    game_far_w=("look", IW[0], IW[1], 0.8, 0.0),
+    game_far_e=("look", IE[0], IE[1], 0.8, 0.0),
+    harbour_w=_at(HW, 78.0, -62.0, 44.0) + _at(HW, -6.0, 0.0, -3.0) + (58.0,),     # the player's harbour from the sound
+    harbour_e=_at(HE, -78.0, -62.0, 44.0) + _at(HE, 6.0, 0.0, -3.0) + (58.0,),
+    game_harbour_w=("look", HW[0], HW[1], 0.3, 0.0),
+    game_harbour_e=("look", HE[0], HE[1], 0.3, 0.0),
+    road_w=_at(HW, -34.0, -58.0, 36.0) + _at(HW, -28.0, -14.0, -2.0) + (60.0,),    # the road down to the harbour in its dell
+    cove_w=_at(CW, 10.0, 86.0, 44.0) + _at(CW, 0.0, -6.0, -2.0) + (58.0,),         # the player's cove from the sea (looking south)
+    cove_e=_at(CE, 18.0, 84.0, 44.0) + _at(CE, 0.0, -6.0, -2.0) + (58.0,),
+    gorge_w=_at(W0, -34.0, -66.0, 26.0) + _at(W0, -6.0, -26.0, -2.0) + (60.0,),    # the old town's gorge, its bridge and the fall into the sea
+    gorge_e=_at(E0, 78.0, -96.0, 40.0) + _at(E0, 34.0, -30.0, -2.0) + (60.0,),
+    falls_e=_at(E0, 10.0, 6.0, 30.0) + _at(E0, 36.0, 34.0, 0.0) + (60.0,),         # the spring's fall into the gorge
+    taper_w=_at(IW, 130.0, 150.0, 46.0) + _at(IW, 60.0, 70.0, -2.0) + (58.0,),     # the north-east shore, tapering to its beach
+    cliffs_e=_at(IE, -30.0, -190.0, 36.0) + _at(IE, -6.0, -92.0, -1.0) + (58.0,),  # the south cliffs and the free vein's crag from the sea
     isle_mid=(10.0, -125.0, 75.0, 0.0, 0.0, -3.0, 58.0),
     isle_north=(-60.0, 175.0, 75.0, -70.0, 290.0, -3.0, 58.0),
     isle_south=(80.0, -405.0, 75.0, 70.0, -290.0, -3.0, 58.0),
@@ -215,13 +231,14 @@ def landing():
     for line in log_tail(r"harbour|ship #", 8):
         print(line)
     # the troops walk from the plaza to the head of the harbour's road (the way a right click sends them)
-    run(command(("look", W0[0] + 10.0, W0[1] + 6.0, 0.35, 0.0)))
-    run(["vl.Order troops %.0f %.0f run" % ((W0[0] + 60.0) * 100, -(W0[1] + 2.0) * 100)])
+    run(command(("look", W0[0] + 30.0, W0[1], 0.4, 0.0)))
+    head = PL["ramps"]["port0a"]["head"]
+    run(["vl.Order troops %.0f %.0f run" % (head[0] * 100, -head[1] * 100)])
     shot(MAP + "_landing_0_walk", 7, ui=True)
-    time.sleep(14)
+    time.sleep(24)
     shot(MAP + "_landing_1_road", 1, ui=True)
     run(["vl.Ship put all"])                                          # (then straight onto the deck)
-    run(command(_w(170.0, -55.0, 42.0) + _w(92.0, 0.0, -3.0) + (58.0,)))
+    run(command(VIEWS["harbour_w"]))
     shot(MAP + "_landing_2_aboard", 4)
     mark = len(read_log())
     run(["vl.Ship sail -5600 300"])                                   # (a point of the middle isle's west shore: land, so it docks there)
@@ -259,8 +276,8 @@ def cove():
     start()
     run(["vl.Fog 0", "vl.Mode overview", "vl.AI 0", "vl.Ship put all"])
     mark = len(read_log())
-    run(["vl.Ship sail %.0f %.0f" % ((W0[0] - 41.0) * 100, -(W0[1] + 68.0) * 100)])      # (the strand: land, so it docks there)
-    run(command(_w(-30.0, 170.0, 70.0) + _w(-40.0, 60.0, -3.0) + (58.0,)))
+    run(["vl.Ship sail %.0f %.0f" % (CW[0] * 100, -(CW[1] + 4.0) * 100)])      # (the strand: land, so it docks there)
+    run(command(VIEWS["cove_w"]))
     landed = False
     for _ in range(80):
         time.sleep(3)
@@ -274,8 +291,8 @@ def cove():
     shot(MAP + "_cove_0_docked", 3)
     run(["vl.Ship unload"])
     time.sleep(14)
-    run(["vl.Order troops %.0f %.0f run" % ((W0[0] - 8.0) * 100, -(W0[1] + 4.0) * 100)])
-    time.sleep(16)
+    run(["vl.Order troops %.0f %.0f run" % (W0[0] * 100, -W0[1] * 100)])
+    time.sleep(40)
     shot(MAP + "_cove_1_path", 1)
 
 
@@ -283,7 +300,7 @@ def ai(minutes=14.0):
     """The enemy commander at sea: the match at four times its speed until its ferry has landed a party."""
     start(1)
     run(["vl.Fog 0", "vl.AIDebug 1", "slomo 4"])
-    run(command(_e(-40.0, -230.0, 200.0) + _e(-10.0, -10.0, 0.0) + (56.0,)))
+    run(command(VIEWS["east"]))
     mark = 0
     seen = set()
     end = time.time() + minutes * 60.0 / 4.0 + 60.0
