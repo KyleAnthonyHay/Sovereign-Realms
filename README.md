@@ -1359,7 +1359,7 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
     above. It is smooth
     as Realm v3's ramps are (`SM_SunderedIslesRamps`). The hidden walls stand along both its sides.
   - *The harbour* on the south shore: a stone quay 52 x 14 m, the warehouse, the crane, the harbour tower, the pier and
-    the side's troop ship across its head (tagged `TroopShip:<team>`, as on Realm v3). It is each isle's only landing.
+    the side's troop ship's mark across its head (tagged `TroopShip:<team>`, as on Realm v3; since 2026-12-02 the ship lies in the nearest of the harbour's three slips, *The harbours' slips*). It is each isle's only landing.
   - *The waterfall*: on the bluff east of the harbour (12.5 m over the sea) a stream runs 60 m from a spring's pool to
     the cliff's edge and falls from a lip straight into the harbour's bay, a curtain 5 m wide and 12 m tall
     (`SM_SunderedIslesFalls`: water voxels in the bed and from the lip down; no collision).
@@ -2572,7 +2572,8 @@ without a reference picture, from the grain ship's art language).
   that slot, and then when they're leaving, they'll animate out"; "the dock plank extensions probably have to be a bit
   longer too"). Every dressed harbour has **three slips**, one for each ship a side may have afloat: the water between
   the T pier and the first long finger pier, between the two fingers, and along the outer side of the last one (or a
-  finger either side of the T pier and a slip outside one of them, where the quay is long both ways); each 9 m of clear
+  finger either side of the T pier and a slip outside one of them, or outside both where the crane's hanging crate is
+  over the water by the T pier: Stonebridge Vale's quays, 40 m between cliffs); each 9 m of clear
   water between the piles, its fingers 22 m long (`SM_Port_PierLong`, the finger pier drawn longer: a galleon of 24.5 m
   lies along the planks with only its stern past their ends). `Tools/ue/dress_harbours.py` lays them and marks each
   with a TargetPoint tagged `HarbourSlip` (`SlipW`, `SlipLen`, `SlipSide`: the finger its gangplank goes to), which the
@@ -2583,7 +2584,8 @@ without a reference picture, from the grain ship's art language).
   **mouth** (the eased move above, its stem 1 m beyond where the longest hull lying in a slip ends, lined up with the
   fingers), then **glides straight in, bow first**, eased (its way rises to its most at 30% of the glide and dies away
   to nothing: about 26 m in **2 to 4 s**, `SlipGlideSpeed`, `SlipSecondsMin`/`Max`); the gangplank drops onto its
-  finger. **Out**: sent anywhere, it first **glides straight out astern** to the mouth the same way, then turns and
+  finger. Where the move to the mouth would sweep its hull over a pier or the quay (it lies by the T pier on the far
+  side from the slips, say), it first sails round to the mouth by the chart. **Out**: sent anywhere, it first **glides straight out astern** to the mouth the same way, then turns and
   sails off as before. No other berth lies across a slip or before its mouth (`InSlipZone`), and the chart keeps the
   routes and the stops out of the slips (only the glides go in). **Everyone uses them**: the player's dock button and a
   course to the quay; `vl.Ship spawn`, `vl.Galleon spawn` and the harbour's Buy (into a free slip; every slip taken: on
@@ -2597,7 +2599,20 @@ without a reference picture, from the grain ship's art language).
   hull's outline are over a pier or the quay now and at most during its last glide); the log: `ship: ... docks in slip`,
   `lined up at the mouth`, `lies in slip N: glided in in S s, its hull over a pier at H point(s)`, `leaves slip`,
   `is out of slip`. The check: `Tools/.venv/Scripts/python Tools/slip_probe.py [map ...]` (a Galleon, a Hulk and a
-  scout boat into the three slips of each harbour at once, each unloaded and backed out; screenshots).
+  scout boat into the three slips of each harbour at once, each unloaded and backed out; screenshots). Measured
+  (Sundered Isles and Realm v3, both harbours of each): all 12 docked into their slips (the line-up 1.2 s, the glide
+  3.7 s, 4.8-4.9 s in all), their hulls over a pier or the quay at no point of any line-up or glide (the hull's outline
+  traced every 0.1 s; a hull put 3 m across onto a finger counts 9), no two hulls overlapping; each landed its full load
+  onto the quay by its finger (Galleon 28, Hulk 48, scout boat 5: 324 of 324 troops at their places, none stuck by the
+  gangplank, the gangplank's foot clear in 3.4-17.7 s); each out again astern in 3.7 s with no pier touched. The deck
+  frame through the glides (`vl.Deck track aboard`, 28 aboard a galleon): 0.00 cm a frame in the hull's space docking
+  (35 m, 43 degrees) and leaving (28 m, 184 degrees). Both commanders (`vl.AIvsAI 1`, gold given, 12 game minutes):
+  their starting ships in slips, a Hulk and three scout boats bought into free slips, the enemy's ferry docking in the
+  player's harbour's slip (once after sailing round to its mouth), every glide in and out with no pier touched.
+  Stonebridge Vale, Haven Sound and Realm v2 (one harbour each, the same three ships): the same, 243 of 243 troops at
+  their places. `Tools/unload_probe.py sunderedisles` (every kind at every harbour berth, the slips among them, and a
+  shore berth; the level's own ships taken away after their landing so the slips are free): 38 of 38 landings, 777 of
+  777 troops at their places.
 - **The gangplank**: units walk up and down it with their own walk (the ship moves them along it at a walk, in its
   frame, and gives their movement the velocity their pose is drawn from), facing the way they go.
 - **Where ships come from** (when play starts): an actor tagged `TroopShip`, `TroopShip:0` or `TroopShip:1` (the

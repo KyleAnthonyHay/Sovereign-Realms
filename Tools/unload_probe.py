@@ -122,6 +122,9 @@ def run_map(key, kinds, shore_n, shots, tag, troops):
             if s["team"] != 0:
                 g.ask("vl.Ship #%d capture 0" % s["i"], 0.5)
             results.append(land(g, s, "home %s (team %d)" % (s["name"], s["team"]), shots, tag))
+        # (2026-12-02) then taken away: they lie in a harbour's slip, which each kind is put in next
+        for s in sorted(g.ships(), key=lambda s: -s["i"]):
+            g.ask("vl.Ship #%d remove" % s["i"], 0.4)
         for kind in kinds:
             t = g.ask("vl.Ship berths %s 15" % kind, 3.0)
             berths = [dict(i=int(m.group(1)), x=float(m.group(3)), y=float(m.group(4)), yaw=float(m.group(5)), lx=float(m.group(6)), ly=float(m.group(7)),
