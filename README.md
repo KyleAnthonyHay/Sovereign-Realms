@@ -2329,6 +2329,26 @@ without a reference picture, from the grain ship's art language).
   over its head in 1 m terraces), so the player's ship lay at the south beach, 278 m away. Since 2026-11-24 the knoll
   stands south of it and the player's ship lies at its own pier. The four beaches are still coves the path grid's
   main region does not reach. Realm v3: both ships lie at their ports' piers.
+- **The harbour** (2026-12-01, the owner: "the green hut at the dock should be what we click to replace our ships and
+  also buy other ships"; `UVLHarbours`, `VLDock.*`; panel `AVLHUD::DrawHarbourPanel`, `VLTroopShipHUD.cpp`). A side's
+  harbour is its harbour house (the hut) and its pier (`Name:Dock`, `Team:<side>`). **What makes an actor the hut** (keep
+  it when a harbour is rebuilt): the actor tag `HarbourHouse` or `HarbourHouse:<side>` (preferred; a level that tags any
+  hut uses only the tagged ones); else a static mesh actor of `SM_Port_Warehouse` (today's hut, `assets/ports.py`) or
+  of a mesh named `SM_HarbourHouse*`. Whose: the tag's side, else the nearest team-tagged pier's (80 m), else the
+  nearest castle's. A team-tagged pier with no hut by it is a harbour too (clicked on the pier: Kingsford, Crownfall).
+  Huts today: Stormcrag, Twinhold Isle, Stonebridge Vale and Sundered Isles (both sides each). A left click on one's
+  hut (or pier; hover: its outline and name) opens the **Harbour panel**: **Buy** a button per kind of ship it sells
+  (`UVLHarbours::Offers()`: name, price, cap, class; one entry a kind): the troop ship 300 gold + 150 food, at most 3
+  ships afloat a side (the starting one included); it comes to a free berth by the pier (`FindBerth` within 45 m,
+  `Snug`), every berth taken: on open water off it; the troop ship's button says *Replace* with no ship left.
+  **Repair**: each of the side's ships within 30 m of the hut or the pier, its hull whole at once for 0.05 gold a
+  missing point (at least 10; 160 from nothing). Disabled buttons say why (gold, food, the cap, berth blocked). The
+  joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
+  buys a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`). Saves keep every ship afloat
+  (bought ones too) and its hull; a level ship that had sunk stays gone. `vl.Harbour list | buy [team] | repair [team]
+  | hurt N [team] | look | click | panel`. Checked on Sundered Isles: the hut clicked selects it and the panel's
+  buttons show; a ship bought (300 gold + 150 food gone, 1 -> 2 ships, landed at the pier), a hull 2300 -> 3200 for
+  45 gold, the save and load keep three ships and a hull at 2700.
 - **Not done**: the enemy's commander does not use its ship (the owner: fine for now). The hero boards from the
   overview only. The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
   move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of

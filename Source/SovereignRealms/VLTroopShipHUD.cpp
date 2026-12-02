@@ -403,38 +403,53 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		return true;
 	}
 
-	// Buy (Replace with no ship left): on the right, where the ship panel has Unload
-	const float RW = U(190.f);
-	const FBox2D R(FVector2D(Box.Max.X - U(16.f) - RW, Box.Min.Y + U(16.f)), FVector2D(Box.Max.X - U(16.f), Box.Max.Y - U(16.f)));
-	const EVLHarbourNo BuyNo = Harbours->CanBuy(SelIdx, Hb.Team);
-	const bool bBuy = BuyNo == EVLHarbourNo::None;
+	// Buy: a button for each kind of ship it sells (UVLHarbours::Offers), stacked on the right where the ship panel has
+	// Unload; the troop ship's says Replace when the side has no ship left
+	const TArray<FVLShipOffer>& Offers = UVLHarbours::Offers();
+	const float RW = U(190.f), Gap = U(8.f);
+	const FBox2D Col(FVector2D(Box.Max.X - U(16.f) - RW, Box.Min.Y + U(16.f)), FVector2D(Box.Max.X - U(16.f), Box.Max.Y - U(16.f)));
+	const float SlotH = (Col.Max.Y - Col.Min.Y - Gap * (Offers.Num() - 1)) / FMath::Max(Offers.Num(), 1);
+	const bool bTall = SlotH >= U(100.f);
+	for (int32 o = 0; o < Offers.Num() && o < 4; ++o)
 	{
-		FBtn B = Button(R, VLId::Ship + 3, bBuy);
+		const FVLShipOffer& Of = Offers[o];
+		const FBox2D R(FVector2D(Col.Min.X, Col.Min.Y + o * (SlotH + Gap)), FVector2D(Col.Max.X, Col.Min.Y + o * (SlotH + Gap) + SlotH));
+		const EVLHarbourNo BuyNo = Harbours->CanBuy(SelIdx, Hb.Team, o);
+		const bool bBuy = BuyNo == EVLHarbourNo::None;
+		FBtn B = Button(R, o == 0 ? VLId::Ship + 3 : VLId::Ship + 6 + o, bBuy);
 		if (!bBuy) { B.Hot *= 0.3f; }
 		ButtonFrame(R, B, bBuy);
 		const float Lift = B.bHeld ? U(1.f) : 0.f;
-		const FVLCost Cost = UVLHarbours::ShipCost();
+		const FVLCost Cost = Of.Cost;
 		const bool bGold = !Battle || Battle->GetStock(Hb.Team, EVLRes::Gold) >= Cost.Gold;
 		const bool bFood = !Battle || Battle->GetStock(Hb.Team, EVLRes::Food) >= Cost.Food;
-		Icon(EVLIcon::Shield, R.Min.X + U(14.f), R.Min.Y + U(16.f) + Lift, U(34.f), bBuy ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
-		Text(Ships == 0 ? TEXT("Replace ship") : TEXT("Buy ship"), R.Min.X + U(62.f), R.Min.Y + U(22.f) + Lift, U(14.f), bBuy ? Parchment : DimInk, AlignLeft, Bold);
-		float CX = R.Min.X + U(62.f);
-		Icon(EVLIcon::Coin, CX, R.Min.Y + U(45.f) + Lift, U(16.f));
-		CX += U(19.f) + Text(FString::Printf(TEXT("%d"), Cost.Gold), CX + U(19.f), R.Min.Y + U(44.f) + Lift, U(14.f), bGold ? Gold : Refuse, AlignLeft, Bold) + U(8.f);
-		Icon(EVLIcon::Food, CX, R.Min.Y + U(45.f) + Lift, U(16.f));
-		Text(FString::Printf(TEXT("%d"), Cost.Food), CX + U(19.f), R.Min.Y + U(44.f) + Lift, U(14.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
-		Text(bBuy ? FString(TEXT("Click: a ship at a berth here")) : UVLHarbours::Why(BuyNo), R.Min.X + U(10.f), R.Max.Y - U(26.f) + Lift, U(13.f), bBuy ? DimInk : Refuse);
+		const bool bReplace = o == 0 && Ships == 0;
+		const float IconS = bTall ? U(34.f) : FMath::Min(U(30.f), SlotH - U(14.f));
+		Icon(EVLIcon::Shield, R.Min.X + U(14.f), R.Min.Y + (bTall ? U(16.f) : (SlotH - IconS) * 0.5f) + Lift, IconS, bBuy ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f, 0.85f));
+		const float LX = R.Min.X + (bTall ? U(62.f) : U(52.f));
+		const float NameY = R.Min.Y + (bTall ? U(22.f) : U(4.f)), CostY = R.Min.Y + (bTall ? U(44.f) : U(21.f)), WhyY = bTall ? R.Max.Y - U(26.f) : R.Min.Y + U(37.f);
+		Text(bReplace ? FString(TEXT("Replace ship")) : (Offers.Num() == 1 ? FString(TEXT("Buy ship")) : TEXT("Buy ") + Of.Name), LX, NameY + Lift, U(14.f), bBuy ? Parchment : DimInk, AlignLeft, Bold);
+		float CX = LX;
+		Icon(EVLIcon::Coin, CX, CostY + U(1.f) + Lift, U(16.f));
+		CX += U(19.f) + Text(FString::Printf(TEXT("%d"), Cost.Gold), CX + U(19.f), CostY + Lift, U(14.f), bGold ? Gold : Refuse, AlignLeft, Bold) + U(8.f);
+		if (Cost.Food > 0)
+		{
+			Icon(EVLIcon::Food, CX, CostY + U(1.f) + Lift, U(16.f));
+			Text(FString::Printf(TEXT("%d"), Cost.Food), CX + U(19.f), CostY + Lift, U(14.f), bFood ? FoodColor : Refuse, AlignLeft, Bold);
+		}
+		Text(bBuy ? FString(TEXT("Click: a ship at a berth here")) : UVLHarbours::Why(BuyNo), bTall ? R.Min.X + U(10.f) : LX, WhyY + Lift, U(bTall ? 13.f : 12.f), bBuy ? DimInk : Refuse);
 		if (B.bHover)
 		{
-			SetTooltip(R, Ships == 0 ? TEXT("Replace your troop ship") : TEXT("Buy a troop ship"), {
-				FString::Printf(TEXT("%d gold + %d food: a new troop ship comes to a free berth by this harbour, its gangplank out."), Cost.Gold, Cost.Food),
-				FString::Printf(TEXT("A side has %d ships at most (the one it starts with included)."), UVLHarbours::MaxShips),
-				TEXT("Another ship lying in every berth here: none can come (sail one away).") });
+			SetTooltip(R, bReplace ? FString(TEXT("Replace your troop ship")) : TEXT("Buy a ") + Of.Name.ToLower(), {
+				Of.Blurb,
+				FString::Printf(TEXT("%d gold + %d food: it comes to a free berth by this harbour (all taken: it lies off it, on open water)."), Cost.Gold, Cost.Food),
+				FString::Printf(TEXT("A side has %d ships at most, every kind together (the one it starts with included); %d of this kind."), UVLHarbours::MaxShips, Of.Cap),
+				TEXT("Berth blocked: no room for a hull by this harbour (sail a ship away).") });
 		}
 		if (B.bClicked && bBuy)
 		{
 			Click();
-			Harbours->AskBuy(SelIdx);
+			Harbours->AskBuy(SelIdx, o);
 		}
 	}
 
@@ -473,19 +488,19 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		const EVLHarbourNo No = Harbours->CanRepair(SelIdx, Hb.Team, Ship);
 		if (No == EVLHarbourNo::NotDamaged)
 		{
-			Text(TEXT("Hull whole"), TX + U(300.f), RY, U(13.f), DimInk);
+			Text(TEXT("Hull whole"), TX + U(290.f), RY, U(13.f), DimInk);
 			continue;
 		}
 		const int32 Cost = UVLHarbours::RepairCost(Ship).Gold;
 		const bool bOk = No == EVLHarbourNo::None;
-		const FBox2D RB(FVector2D(TX + U(300.f), RY - U(3.f)), FVector2D(TX + U(430.f), RY + U(19.f)));
+		const FBox2D RB(FVector2D(TX + U(290.f), RY - U(3.f)), FVector2D(TX + U(400.f), RY + U(19.f)));
 		const FBtn B = Button(RB, VLId::Ship + 4 + i, bOk);
 		ButtonFrame(RB, B, bOk);
 		Icon(EVLIcon::Coin, RB.Min.X + U(5.f), RB.Min.Y + U(3.f), U(15.f));
 		TextIn(FBox2D(RB.Min + FVector2D(U(23.f), 0.f), RB.Max), FString::Printf(TEXT("Repair  %d"), Cost), U(13.f), bOk ? Gold : Refuse, AlignLeft, Bold);
 		if (!bOk)
 		{
-			Text(UVLHarbours::Why(No), RB.Max.X + U(8.f), RY, U(13.f), Refuse);
+			Text(UVLHarbours::Why(No), RB.Max.X + U(8.f), RY + U(1.f), U(12.f), Refuse);
 		}
 		if (B.bHover)
 		{

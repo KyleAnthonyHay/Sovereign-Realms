@@ -79,10 +79,10 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerShip(class AVLTroopShip* Ship, uint8 Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);
 
-	/** Something asked at that player's harbour (Ask 0: a new troop ship, 1: Ship repaired), the harbour by its hut or
-	 *  pier (a level actor: the same in both games). Done in VLDock.cpp (UVLHarbours::NetAsk). */
+	/** Something asked at that player's harbour (Ask 0: a new ship of the kind UVLHarbours::Offers()[Offer], 1: Ship
+	 *  repaired), the harbour by its hut or pier (a level actor: the same in both games). Done in VLDock.cpp (UVLHarbours::NetAsk). */
 	UFUNCTION(Server, Reliable)
-	void ServerHarbour(uint8 Ask, AActor* Harbour, class AVLTroopShip* Ship);
+	void ServerHarbour(uint8 Ask, uint8 Offer, AActor* Harbour, class AVLTroopShip* Ship);
 
 	/** The host is told the joining game has the level up and its unit in hand: the match can start. */
 	UFUNCTION(Server, Reliable)

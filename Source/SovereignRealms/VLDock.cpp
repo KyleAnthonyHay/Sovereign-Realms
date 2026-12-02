@@ -10,6 +10,7 @@
 #include "VLNet.h"
 #include "VLPlayerController.h"
 #include "VLTroopShip.h"
+#include "VLTroopShipDeck.inl"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -38,6 +39,25 @@ namespace
 			}
 		}
 		return FString();
+	}
+
+	/** A hut by its tag: "HarbourHouse:<side>" its side, "HarbourHouse" -1 (whose: by its pier), else -2 (not tagged). */
+	int32 HutSide(const AActor* A)
+	{
+		for (const FName& T : A->Tags)
+		{
+			const FString S = T.ToString();
+			if (S == TEXT("HarbourHouse"))
+			{
+				return -1;
+			}
+			if (S.StartsWith(TEXT("HarbourHouse:")))
+			{
+				const FString V = S.Mid(13);
+				return V.IsNumeric() ? FMath::Clamp(FCString::Atoi(*V), 0, 1) : -1;
+			}
+		}
+		return -2;
 	}
 
 	/** The actor's mesh's box on the ground plane (its component's world bounds), or its location. */
@@ -81,21 +101,26 @@ void UVLHarbours::Scan()
 	}
 	bScanned = true;
 	Harbours.Reset();
-	TArray<AActor*> Huts, Piers;
+	TArray<AActor*> Huts, MeshHuts, Piers;
 	const FName Dock(TEXT("Name:Dock"));
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
+		// the hut: tagged HarbourHouse / HarbourHouse:<side> (the preferred way, VLDock.h); else by its mesh
 		if (A->ActorHasTag(Dock))
 		{
 			Piers.Add(A);
 		}
+		else if (HutSide(A) != -2)
+		{
+			Huts.Add(A);
+		}
 		else if (const AStaticMeshActor* S = Cast<AStaticMeshActor>(A))
 		{
 			const UStaticMesh* M = S->GetStaticMeshComponent() ? S->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
-			if (M && M->GetName() == HutMesh)
+			if (M && (M->GetName() == HutMesh || M->GetName().StartsWith(TEXT("SM_HarbourHouse"))))
 			{
-				Huts.Add(A);
+				MeshHuts.Add(A);
 			}
 		}
 		// the sea's height: the level's ships' marks (TroopShip / TroopShip:<side>, Moored) lie on it
@@ -108,6 +133,11 @@ void UVLHarbours::Scan()
 				bHaveSeaZ = true;
 			}
 		}
+	}
+	// (a level that tags its huts: those alone; else the meshes of a hut)
+	if (Huts.Num() == 0)
+	{
+		Huts = MeshHuts;
 	}
 	if (const UVLFleet* Fleet = UVLFleet::Get(this))
 	{
@@ -147,19 +177,20 @@ void UVLHarbours::Scan()
 	{
 		FVLHarbour H;
 		H.Hut = Hut;
+		const int32 Said = HutSide(Hut);        // (its tag's side; -1: none said)
 		AActor* Best = nullptr;
 		double BestD = HutToPier;
 		for (AActor* P : Piers)
 		{
 			const double D = FVector::Dist2D(P->GetActorLocation(), Hut->GetActorLocation());
-			if (PierTeam(P) >= 0 && D < BestD)
+			if (PierTeam(P) >= 0 && (Said < 0 || PierTeam(P) == Said) && D < BestD)
 			{
 				BestD = D;
 				Best = P;
 			}
 		}
 		H.Pier = Best;
-		H.Team = Best ? PierTeam(Best) : CastleTeam(Hut->GetActorLocation());
+		H.Team = Said >= 0 ? Said : (Best ? PierTeam(Best) : CastleTeam(Hut->GetActorLocation()));
 		H.At = Best ? Best->GetActorLocation() : Hut->GetActorLocation();
 		if (H.Team < 0)
 		{
@@ -227,12 +258,27 @@ int32 UVLHarbours::HarbourOf(int32 Team)
 
 // ------------------------------------------------------------------------------------------------ the rules
 
-FVLCost UVLHarbours::ShipCost()
+const TArray<FVLShipOffer>& UVLHarbours::Offers()
 {
-	FVLCost C;
-	C.Gold = VLRules::Priced(240);
-	C.Food = VLRules::Priced(120);
-	return C;
+	// the kinds of ship a harbour sells, in the panel's order (a new kind: one more entry here)
+	static const TArray<FVLShipOffer> List = []
+	{
+		TArray<FVLShipOffer> L;
+		FVLShipOffer& Troop = L.AddDefaulted_GetRef();
+		Troop.Name = TEXT("Troop Ship");
+		Troop.Blurb = TEXT("A war cog: 24 soldiers and the heroes across the water.");
+		Troop.Cost.Gold = VLRules::Priced(240);
+		Troop.Cost.Food = VLRules::Priced(120);
+		Troop.Cap = MaxShips;
+		Troop.Class = AVLTroopShip::StaticClass();
+		return L;
+	}();
+	return List;
+}
+
+FVLCost UVLHarbours::ShipCost(int32 Offer)
+{
+	return Offers().IsValidIndex(Offer) ? Offers()[Offer].Cost : FVLCost();
 }
 
 FVLCost UVLHarbours::RepairCost(const AVLTroopShip* Ship)
@@ -251,14 +297,15 @@ float UVLHarbours::Reach()
 	return AVLTroopShip::DockRange;
 }
 
-int32 UVLHarbours::CountShips(int32 Team) const
+int32 UVLHarbours::CountShips(int32 Team, int32 Offer) const
 {
 	int32 N = 0;
+	const UClass* Kind = Offers().IsValidIndex(Offer) ? Offers()[Offer].Class.Get() : nullptr;
 	if (const UVLFleet* Fleet = UVLFleet::Get(this))
 	{
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
-			N += (S.IsValid() && S->GetTeam() == Team && S->IsAfloat()) ? 1 : 0;
+			N += (S.IsValid() && S->GetTeam() == Team && S->IsAfloat() && (!Kind || S->GetClass() == Kind)) ? 1 : 0;
 		}
 	}
 	return N;
@@ -326,11 +373,32 @@ bool UVLHarbours::FreeBerth(int32 Harbour, FVector2D& OutLie, float& OutYaw, boo
 		const float Z = (Fleet && Fleet->GetSeaZ() != 0.f) ? Fleet->GetSeaZ() : SeaZ;
 		FVLBerth Berth;
 		const FVector2D At(Harbours[Harbour].At);
-		if (Fleet && Grid && Grid->EnsureBuilt() && (bHaveSeaZ || Fleet->GetSeaZ() != 0.f) && Fleet->EnsureChart(Z) && Fleet->FindBerth(At, BerthRadius, At, nullptr, Berth))
+		const bool bChart = Fleet && Grid && Grid->EnsureBuilt() && (bHaveSeaZ || Fleet->GetSeaZ() != 0.f) && Fleet->EnsureChart(Z);
+		if (bChart && Fleet->FindBerth(At, BerthRadius, At, nullptr, Berth))
 		{
 			M.bOk = true;
 			M.Lie = Fleet->Snug(Berth);
 			M.Yaw = Berth.Yaw;
+		}
+		else if (bChart)
+		{
+			// every berth by the pier taken (Sundered Isles' pier has two): it lies off the harbour instead, on open water
+			// with room round it and clear of the ships there, its bow out to sea; its gangplank stays in until it docks
+			FVector2D Off;
+			if (Fleet->GoalNear(At, At, BerthRadius, 1250.f, 4000.f, nullptr, Off) && !Fleet->ShipIn(Off, VLTroopShipDeck::StemX + 400.f, nullptr))
+			{
+				const float Out = FMath::RadiansToDegrees(FMath::Atan2(Off.Y - At.Y, Off.X - At.X));
+				for (const float Turn : { 0.f, 90.f, -90.f, 180.f, 45.f, -45.f })
+				{
+					if (Fleet->HullAground(Off, Out + Turn) == 0)
+					{
+						M.bOk = true;
+						M.Lie = Off;
+						M.Yaw = FRotator::NormalizeAxis(Out + Turn);
+						break;
+					}
+				}
+			}
 		}
 	}
 	OutLie = M.Lie;
@@ -338,7 +406,7 @@ bool UVLHarbours::FreeBerth(int32 Harbour, FVector2D& OutLie, float& OutYaw, boo
 	return M.bOk;
 }
 
-EVLHarbourNo UVLHarbours::CanBuy(int32 Harbour, int32 Team, FVLBerth* OutBerth)
+EVLHarbourNo UVLHarbours::CanBuy(int32 Harbour, int32 Team, int32 Offer)
 {
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	if (!GetHarbours().IsValidIndex(Harbour))
@@ -353,11 +421,15 @@ EVLHarbourNo UVLHarbours::CanBuy(int32 Harbour, int32 Team, FVLBerth* OutBerth)
 	{
 		return EVLHarbourNo::NotPlaying;
 	}
-	if (CountShips(Team) >= MaxShips)
+	if (!Offers().IsValidIndex(Offer))
+	{
+		return EVLHarbourNo::NoShip;
+	}
+	if (CountShips(Team) >= MaxShips || CountShips(Team, Offer) >= Offers()[Offer].Cap)
 	{
 		return EVLHarbourNo::Cap;
 	}
-	const FVLCost Cost = ShipCost();
+	const FVLCost Cost = ShipCost(Offer);
 	if (Battle->GetStock(Team, EVLRes::Gold) < Cost.Gold)
 	{
 		return EVLHarbourNo::Gold;
@@ -374,11 +446,6 @@ EVLHarbourNo UVLHarbours::CanBuy(int32 Harbour, int32 Team, FVLBerth* OutBerth)
 		if (!FreeBerth(Harbour, Lie, Yaw, false))
 		{
 			return EVLHarbourNo::NoBerth;
-		}
-		if (OutBerth)
-		{
-			OutBerth->At = Lie;
-			OutBerth->Yaw = Yaw;
 		}
 	}
 	return EVLHarbourNo::None;
@@ -438,7 +505,7 @@ FString UVLHarbours::Why(EVLHarbourNo No)
 
 // ------------------------------------------------------------------------------------------------ buying, mending
 
-AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, bool bQuiet)
+AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, int32 Offer, bool bQuiet)
 {
 	UVLBattle* Battle = UVLBattle::Get(this);
 	UVLFleet* Fleet = UVLFleet::Get(this);
@@ -446,7 +513,7 @@ AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, bool bQuiet)
 	{
 		return nullptr;
 	}
-	const EVLHarbourNo No = CanBuy(Harbour, Team);
+	const EVLHarbourNo No = CanBuy(Harbour, Team, Offer);
 	FVector2D Lie = FVector2D::ZeroVector;
 	float Yaw = 0.f;
 	// (the berth looked for again now: another ship may have come into it since the panel last looked)
@@ -454,12 +521,12 @@ AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, bool bQuiet)
 	if (No != EVLHarbourNo::None || !bBerth)
 	{
 		const FString Reason = UVLHarbours::Why(bBerth || No != EVLHarbourNo::None ? No : EVLHarbourNo::NoBerth);
-		UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d cannot buy a ship: %s"), Team, *Reason);
+		UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d cannot buy a ship (offer %d): %s"), Team, Offer, *Reason);
 		if (!bQuiet && Battle->IsHuman(Team))
 		{
 			if (No == EVLHarbourNo::Gold || No == EVLHarbourNo::Food)
 			{
-				Battle->TrySpend(Team, ShipCost());         // (refused: the counter that falls short flashes, an alert says so)
+				Battle->TrySpend(Team, ShipCost(Offer));    // (refused: the counter that falls short flashes, an alert says so)
 			}
 			else
 			{
@@ -469,25 +536,35 @@ AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, bool bQuiet)
 		}
 		return nullptr;
 	}
-	if (!Battle->TrySpend(Team, ShipCost(), bQuiet))
+	if (!Battle->TrySpend(Team, ShipCost(Offer), bQuiet))
 	{
 		return nullptr;
 	}
 	const float Z = Fleet->GetSeaZ() != 0.f ? Fleet->GetSeaZ() : SeaZ;
-	AVLTroopShip* Ship = Fleet->SpawnShip(FVector(Lie.X, Lie.Y, Z), Yaw, Team);
+	// (as UVLFleet::SpawnShip, of the offer's kind)
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	UClass* Kind = Offers()[Offer].Class.Get() ? Offers()[Offer].Class.Get() : AVLTroopShip::StaticClass();
+	AVLTroopShip* Ship = GetWorld()->SpawnActor<AVLTroopShip>(Kind, FVector(Lie.X, Lie.Y, Z), FRotator(0.f, Yaw, 0.f), Params);
+	if (Ship)
+	{
+		Ship->SetTeam(Team);
+		Fleet->AddShip(Ship);
+		Ship->UpdateLanding();
+	}
 	if (!Ship)
 	{
-		Battle->AddStock(Team, EVLRes::Gold, ShipCost().Gold, true);       // (given back)
-		Battle->AddStock(Team, EVLRes::Food, ShipCost().Food, true);
+		Battle->AddStock(Team, EVLRes::Gold, ShipCost(Offer).Gold, true);      // (given back)
+		Battle->AddStock(Team, EVLRes::Food, ShipCost(Offer).Food, true);
 		return nullptr;
 	}
 	Berths[Harbour].At = -100.0;            // (that berth is taken now)
-	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d bought %s at %.0f %.0f (%d gold + %d food); %d ship(s) now, %s"), Team, *Ship->GetName(), Lie.X, Lie.Y,
-		ShipCost().Gold, ShipCost().Food, CountShips(Team), Ship->IsLanded() ? TEXT("landed") : TEXT("off the shore"));
+	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d bought %s (%s) at %.0f %.0f (%d gold + %d food); %d ship(s) now, %s"), Team, *Ship->GetName(), *Offers()[Offer].Name, Lie.X, Lie.Y,
+		ShipCost(Offer).Gold, ShipCost(Offer).Food, CountShips(Team), Ship->IsLanded() ? TEXT("landed") : TEXT("off the shore"));
 	if (!bQuiet)
 	{
 		const FVector At = Ship->GetActorLocation();
-		Battle->PushAlertTo(Team, TEXT("A new troop ship lies at the harbour"), EVLAlert::Good, &At);
+		Battle->PushAlertTo(Team, FString::Printf(TEXT("A new %s lies at the harbour"), *Offers()[Offer].Name.ToLower()), EVLAlert::Good, &At);
 	}
 	return Ship;
 }
@@ -533,17 +610,17 @@ bool UVLHarbours::Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQu
 	return true;
 }
 
-void UVLHarbours::AskBuy(int32 Harbour)
+void UVLHarbours::AskBuy(int32 Harbour, int32 Offer)
 {
 	if (VLNet::IsClient(this))
 	{
 		if (AVLPlayerController* PC = VLNet::LocalController(this); PC && GetHarbours().IsValidIndex(Harbour))
 		{
-			PC->ServerHarbour(0, Harbours[Harbour].Clickable(), nullptr);
+			PC->ServerHarbour(0, uint8(FMath::Clamp(Offer, 0, 255)), Harbours[Harbour].Clickable(), nullptr);
 		}
 		return;
 	}
-	Buy(Harbour, UVLBattle::Mine());
+	Buy(Harbour, UVLBattle::Mine(), Offer);
 }
 
 void UVLHarbours::AskRepair(int32 Harbour, AVLTroopShip* Ship)
@@ -552,14 +629,14 @@ void UVLHarbours::AskRepair(int32 Harbour, AVLTroopShip* Ship)
 	{
 		if (AVLPlayerController* PC = VLNet::LocalController(this); PC && GetHarbours().IsValidIndex(Harbour))
 		{
-			PC->ServerHarbour(1, Harbours[Harbour].Clickable(), Ship);
+			PC->ServerHarbour(1, 0, Harbours[Harbour].Clickable(), Ship);
 		}
 		return;
 	}
 	Repair(Harbour, UVLBattle::Mine(), Ship);
 }
 
-void UVLHarbours::NetAsk(int32 Team, uint8 Ask, AActor* HarbourActor, AVLTroopShip* Ship)
+void UVLHarbours::NetAsk(int32 Team, uint8 Ask, uint8 Offer, AActor* HarbourActor, AVLTroopShip* Ship)
 {
 	const int32 Harbour = IndexOf(HarbourActor);
 	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: the joining player (team %d) asks %s at harbour %d (%s)"), Team, Ask == 0 ? TEXT("a new ship") : TEXT("a repair"), Harbour, *GetNameSafe(Ship));
@@ -569,7 +646,7 @@ void UVLHarbours::NetAsk(int32 Team, uint8 Ask, AActor* HarbourActor, AVLTroopSh
 	}
 	if (Ask == 0)
 	{
-		Buy(Harbour, Team);
+		Buy(Harbour, Team, Offer);
 	}
 	else if (Ask == 1 && Ship && IsValid(Ship) && Ship->GetTeam() == Team)
 	{
@@ -577,12 +654,12 @@ void UVLHarbours::NetAsk(int32 Team, uint8 Ask, AActor* HarbourActor, AVLTroopSh
 	}
 }
 
-void AVLPlayerController::ServerHarbour_Implementation(uint8 Ask, AActor* Harbour, AVLTroopShip* Ship)
+void AVLPlayerController::ServerHarbour_Implementation(uint8 Ask, uint8 Offer, AActor* Harbour, AVLTroopShip* Ship)
 {
 	// (the host: the harbour and the ship must be this player's own: UVLHarbours::NetAsk checks)
 	if (UVLHarbours* H = UVLHarbours::Get(this))
 	{
-		H->NetAsk(VLNet::TeamOf(this), Ask, Harbour, Ship);
+		H->NetAsk(VLNet::TeamOf(this), Ask, Offer, Harbour, Ship);
 	}
 }
 
@@ -614,7 +691,7 @@ AVLTroopShip* UVLHarbours::AIRebuy(int32 Team)
 	{
 		return nullptr;
 	}
-	AVLTroopShip* Ship = Buy(Harbour, Team, true);
+	AVLTroopShip* Ship = Buy(Harbour, Team, 0, true);        // (the troop ship: what its ferry is)
 	if (Ship)
 	{
 		AINoShipSince[Team] = -1.0;
