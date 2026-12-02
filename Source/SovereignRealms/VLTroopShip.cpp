@@ -2566,6 +2566,10 @@ void AVLTroopShip::TickDock(float Dt)
 	else
 	{
 		DockT += Dt;
+		if (DockSlip != INDEX_NONE)
+		{
+			GlideRecord(Dt);        // (the record: its hull over a pier as it lines up at the mouth, too)
+		}
 	}
 	if (DockPhase == 0)
 	{
