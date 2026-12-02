@@ -215,7 +215,7 @@ namespace VLRules
 	constexpr int32 JonathanFood = 500;
 	constexpr float JonathanRespawnSeconds = KingRespawnSeconds;
 	// (2026-11-29, the owner: "a bit quicker draw and release, and about twice the damage": his draw 0.62 > 0.50 s, his
-	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120)
+	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120; 2026-12-01, the owner: +40%, 120 > 168)
 	constexpr float JonathanDrawSeconds = 0.50f;     // the draw itself (the archer: 0.34). Button down to fully drawn: 0.94 s against her 0.86 (was 1.14)
 	constexpr float JonathanReachSeconds = 0.22f;    // to the quiver, and the nock (the archer: 0.26 each)
 	constexpr float JonathanLooseSeconds = 0.18f;    // the release (the archer: 0.24)

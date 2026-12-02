@@ -84,7 +84,7 @@ namespace VLRules
 		// archer's 40: his harder bow; the same half against buildings; 60 until 2026-11-29, the owner: "about twice
 		// the damage"); he notices and sees as an archer does.
 		// His pace is his own: 520 / 1000 cm/s (VLRules::JonathanWalkSpeed / JonathanRunSpeed).
-		static const FTroop Prince = [] { FTroop T; T.Health = 450.f; T.Damage = 120.f; T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 0; T.TrainSeconds = 0.f;
+		static const FTroop Prince = [] { FTroop T; T.Health = 450.f; T.Damage = 168.f;   /* 120 +40%, the owner 2026-12-01 */ T.BuildingScale = 0.5f; T.Acquire = 4200.f; T.Sight = 1950.f; T.Pop = 0; T.TrainSeconds = 0.f;
 			T.WalkSpeed = JonathanWalkSpeed; T.RunSpeed = JonathanRunSpeed; return T; }();
 		if (Kind == EVLUnitKind::Archer)
 		{
