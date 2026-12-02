@@ -239,6 +239,22 @@ int32 UVLSwordsmanCombat::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* T
 			Mid += FVector2D(U->GetActorLocation());
 		}
 	}
+	// (2026-12-01, the deck agent) a ship lying landed, or a foe on its deck: they storm it, up its gangplank, and fight
+	// on its deck (AVLTroopShip::OrderStorm, VLTroopShipBoarding.cpp); those it has no room for fight as before
+	int32 Stormed = 0;
+	if (AVLTroopShip* Deck = Units.Num() > 0 ? AVLTroopShip::StormTarget(Target, Units[0]->Team) : nullptr)
+	{
+		Stormed = Deck->OrderStorm(Units, bRun);
+		Mid = FVector2D::ZeroVector;
+		for (const AVLKing* U : Units)
+		{
+			Mid += FVector2D(U->GetActorLocation());
+		}
+		if (Units.Num() == 0)
+		{
+			return Stormed;
+		}
+	}
 	const int32 N = Units.Num();
 	if (N == 0)
 	{
