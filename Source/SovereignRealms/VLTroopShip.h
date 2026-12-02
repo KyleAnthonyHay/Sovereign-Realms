@@ -700,7 +700,7 @@ public:
 	 * Yaw) are over ground, rocks or a quay, or water too shallow for its draught: the ship never takes a step that adds
 	 * to them (the shore is a wall to it; only the docking move brings it alongside). 0: the whole hull afloat.
 	 */
-	int32 HullAground(const FVector2D& At, float Yaw) const;
+	int32 HullAground(const FVector2D& At, float Yaw, const FVLShipPlan* ForPlan = nullptr) const;       // (ForPlan: that kind's hull; the troop ship's by default)
 	/** The deep open cell nearest a point (a ship the shore has stopped backs off to it), or false. */
 	bool NearestDeep(const FVector2D& P, float Reach, FVector2D& Out) const;
 	/** (Batch 4) Is that point of land on or by a dock (a level's actor tagged Name:Dock), within Margin cm? */

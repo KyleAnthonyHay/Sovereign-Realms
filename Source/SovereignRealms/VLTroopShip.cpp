@@ -96,11 +96,11 @@ namespace
 	}
 
 	/** (2026-11-30) cm between two hulls lying so (each a capsule along its keel, as wide as its beam; < 0: they overlap). */
-	float HullGap(const FVector2D& PA, float YawA, const FVector2D& PB, float YawB)
+	float HullGap(const FVector2D& PA, float YawA, const FVLShipPlan& A, const FVector2D& PB, float YawB, const FVLShipPlan& B)
 	{
+		// (2026-12-01: each hull by its own plan, a scout boat beside a Hulk)
 		const FVector2D FA = Dir2D(YawA), FB = Dir2D(YawB);
-		const float Aft = Deck::SternX + Deck::HalfBeam, Fore = Deck::StemX - Deck::HalfBeam;
-		return SegGap(PA + FA * Aft, PA + FA * Fore, PB + FB * Aft, PB + FB * Fore) - 2.f * Deck::HalfBeam;
+		return SegGap(PA + FA * (A.SternX + A.HalfBeam), PA + FA * (A.StemX - A.HalfBeam), PB + FB * (B.SternX + B.HalfBeam), PB + FB * (B.StemX - B.HalfBeam)) - A.HalfBeam - B.HalfBeam;
 	}
 
 	/** Do two hulls overlap (their outlines on the water)? OutGap: about how far apart their sides are (0 overlapping). */
@@ -1311,7 +1311,7 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 			for (const float D : { 1100.f, 800.f, 500.f })
 			{
 				const FVector2D Off = From + Away * D;
-				if (Fleet->IsOpen(Off) && Fleet->HullAground(Off, Yaw) == 0)
+				if (Fleet->IsOpen(Off) && Fleet->HullAground(Off, Yaw, &Plan()) == 0)
 				{
 					// (and its course from there: not back past the berth it has just left)
 					TArray<FVector2D> Again;
@@ -1520,7 +1520,7 @@ void AVLTroopShip::TickTrip(float Dt)
 		const float Every = Trip.Sample;
 		Trip.Sample = 0.f;
 		const UVLFleet* Fleet = UVLFleet::Get(this);
-		const int32 Aground = Fleet && !bDocking ? Fleet->HullAground(Pos, Yaw) : 0;
+		const int32 Aground = Fleet && !bDocking ? Fleet->HullAground(Pos, Yaw, &Plan()) : 0;
 		Trip.AgroundMax = FMath::Max(Trip.AgroundMax, Aground);
 		Trip.AgroundT += Aground > 0 ? Every : 0.f;
 		bool bOverlap = false;
@@ -1560,10 +1560,10 @@ void AVLTroopShip::TickSailing(float Dt)
 	const FVector2D Pos(Loc);
 	// (batch 4, the owner: no running aground) the shore is a wall: no step or turn puts more of the hull over the
 	// ground than lies over it now (HullAground: 0 at sea, so none at all; a little at a berth, so it can cast off)
-	const int32 Aground = Fleet->HullAground(Pos, Yaw0);
+	const int32 Aground = Fleet->HullAground(Pos, Yaw0, &Plan());
 	// (its middle on a cell of the chart that is not water, as in a berth hard by a quay: the hull's own points say)
 	const bool bOnWater = Fleet->IsWater(Pos);
-	auto Fits = [Fleet, Aground, bOnWater](const FVector2D& P, float Y) { return (Fleet->IsWater(P) || !bOnWater) && Fleet->HullAground(P, Y) <= Aground; };
+	auto Fits = [this, Fleet, Aground, bOnWater](const FVector2D& P, float Y) { return (Fleet->IsWater(P) || !bOnWater) && Fleet->HullAground(P, Y, &Plan()) <= Aground; };
 	// (2026-11-30) nor does a step take its hull into another ship's (ships under way stay as they are: they move on;
 	// one that has stood in its way a while it slips past, so two can never lock each other in a strait)
 	struct FNear
@@ -1585,12 +1585,13 @@ void AVLTroopShip::TickSailing(float Dt)
 		}
 	}
 	const bool bSlip = ShipWait > 6.f;
-	auto ShipsClear = [&Near, &Pos, Yaw0, bSlip](const FVector2D& P, float Y)
+	const FVLShipPlan& MyPlan = Plan();
+	auto ShipsClear = [&Near, &Pos, Yaw0, bSlip, &MyPlan](const FVector2D& P, float Y)
 	{
 		for (const FNear& N : Near)
 		{
-			const float Gap = HullGap(P, Y, N.At, N.Yaw);
-			if (!bSlip && Gap < 200.f && Gap < HullGap(Pos, Yaw0, N.At, N.Yaw) - 0.5f)
+			const float Gap = HullGap(P, Y, MyPlan, N.At, N.Yaw, N.Ship->Plan());
+			if (!bSlip && Gap < 200.f && Gap < HullGap(Pos, Yaw0, MyPlan, N.At, N.Yaw, N.Ship->Plan()) - 0.5f)
 			{
 				return false;
 			}
@@ -1733,12 +1734,12 @@ void AVLTroopShip::TickSailing(float Dt)
 	bool bShipAhead = false;            // (another hull hard by its bow)
 	for (const FNear& N : Near)
 	{
-		const float Now = HullGap(Pos, Yaw0, N.At, N.Yaw);
+		const float Now = HullGap(Pos, Yaw0, MyPlan, N.At, N.Yaw, N.Ship->Plan());
 		bShipAhead = bShipAhead || (Now < 300.f && FVector2D::DotProduct(Fwd0, N.At - Pos) > 0.f);
 		float Soon = Now;
 		for (const float Tau : { 0.75f, 1.5f, 2.5f, 3.5f, 5.f })
 		{
-			Soon = FMath::Min(Soon, HullGap(Pos + Fwd0 * (bAstern ? -Speed : Speed) * Tau, Yaw0, N.At + N.Vel * Tau, N.Yaw));
+			Soon = FMath::Min(Soon, HullGap(Pos + Fwd0 * (bAstern ? -Speed : Speed) * Tau, Yaw0, MyPlan, N.At + N.Vel * Tau, N.Yaw, N.Ship->Plan()));
 		}
 		if (Soon > 600.f || Soon >= Now - 1.f)
 		{
@@ -3255,8 +3256,9 @@ bool UVLFleet::IsDeep(const FVector2D& P) const
 	return ToCell(P, C) && Deep.IsValidIndex(Idx(C)) && Deep[Idx(C)] != 0;
 }
 
-int32 UVLFleet::HullAground(const FVector2D& At, float Yaw) const
+int32 UVLFleet::HullAground(const FVector2D& At, float Yaw, const FVLShipPlan* ForPlan) const
 {
+	const FVLShipPlan& Q = ForPlan ? *ForPlan : AVLTroopShip::TroopShipPlan();
 	const UWorld* World = GetWorld();
 	if (!World || DimX <= 0)
 	{
@@ -3266,12 +3268,12 @@ int32 UVLFleet::HullAground(const FVector2D& At, float Yaw) const
 	// at its ends), a little inside the shields: what floats in the water
 	const FVector2D Fwd = Dir2D(Yaw);
 	const FVector2D Side(-Fwd.Y, Fwd.X);
-	const float W = Deck::HalfBeam - 40.f;
-	static const FVector2D Points[] = {
-		FVector2D(Deck::SternX + 40.f, 0.f), FVector2D(Deck::StemX - 70.f, 0.f),
-		FVector2D(Deck::SternX * 0.55f, -1.f), FVector2D(Deck::SternX * 0.55f, 0.f), FVector2D(Deck::SternX * 0.55f, 1.f),
+	const float W = Q.HalfBeam - 40.f;
+	const FVector2D Points[] = {
+		FVector2D(Q.SternX + 40.f, 0.f), FVector2D(Q.StemX - 70.f, 0.f),
+		FVector2D(Q.SternX * 0.55f, -1.f), FVector2D(Q.SternX * 0.55f, 0.f), FVector2D(Q.SternX * 0.55f, 1.f),
 		FVector2D(0.f, -1.f), FVector2D(0.f, 0.f), FVector2D(0.f, 1.f),
-		FVector2D(Deck::StemX * 0.5f, -1.f), FVector2D(Deck::StemX * 0.5f, 0.f), FVector2D(Deck::StemX * 0.5f, 1.f) };
+		FVector2D(Q.StemX * 0.5f, -1.f), FVector2D(Q.StemX * 0.5f, 0.f), FVector2D(Q.StemX * 0.5f, 1.f) };
 	// (what stands in the water: the ground, rocks, quays, piers, bridges; not the troops on its own deck, which a
 	// visibility ray would meet)
 	FCollisionObjectQueryParams Solid;
@@ -3281,7 +3283,7 @@ int32 UVLFleet::HullAground(const FVector2D& At, float Yaw) const
 	for (const FVector2D& L : Points)
 	{
 		const FVector2D P = At + Fwd * L.X + Side * (L.Y * W);
-		Bad += World->LineTraceTestByObjectType(FVector(P.X, P.Y, ChartSeaZ + 2200.f), FVector(P.X, P.Y, ChartSeaZ - Deck::Draught - 40.f), Solid, Probe) ? 1 : 0;
+		Bad += World->LineTraceTestByObjectType(FVector(P.X, P.Y, ChartSeaZ + 2200.f), FVector(P.X, P.Y, ChartSeaZ - Q.Draught - 40.f), Solid, Probe) ? 1 : 0;
 	}
 	return Bad;
 }
