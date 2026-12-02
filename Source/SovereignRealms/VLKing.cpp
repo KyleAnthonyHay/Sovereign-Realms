@@ -19,6 +19,7 @@
 #include "VLPlayerController.h"
 #include "VLFootDust.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "VLSwordsmanCombat.h"
 #include "VLBattle.h"
 #include "VLTroop.h"
@@ -1681,6 +1682,32 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 		&& Units.ContainsByPredicate([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); }))
 	{
 		if (AActor* Rock = UVLRocks::IsRock(Hit) ? Hit : Rocks->RockAt(Ground, 15.f); Rock && Rocks->OrderClear(Units, Rock, bQueue))
+		{
+			Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
+			if (Units.Num() == 0)
+			{
+				return true;
+			}
+		}
+	}
+	// Builders and a tree of the forest (the pointer on its trunk or its crown: the ray from the camera through the
+	// point the click found, against each tree's boxes): they go and fell it (VLTrees.*). The rest as usual
+	if (UVLTrees* Trees = UVLTrees::Get(this); Trees && (!Hit || UVLTrees::IsTree(Hit))
+		&& Units.ContainsByPredicate([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); }))
+	{
+		UVLTrees::FHit Tree;
+		const APlayerController* PC = Cast<APlayerController>(GetController());
+		if (PC && PC->IsLocalController() && PC->PlayerCameraManager)
+		{
+			const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+			const float Far = FVector::Dist(Eye, Ground);
+			Trees->PickOnRay(Eye, (Ground - Eye).GetSafeNormal(), Far + 60.f, Tree);
+		}
+		else
+		{
+			Trees->PickNear(Ground, 90.f, Tree);       // (no camera of this game's: the trunk nearest the point)
+		}
+		if (Tree.IsValid() && Trees->OrderClear(Units, Tree.Foot, bQueue))
 		{
 			Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
 			if (Units.Num() == 0)

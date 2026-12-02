@@ -23,6 +23,7 @@
 #include "EngineUtils.h"
 #include "VLPlayerController.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "Engine/NetConnection.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -1234,6 +1235,10 @@ void AVLGameMode::PostLogin(APlayerController* NewPlayer)
 			if (AVLPlayerController* Back = Cast<AVLPlayerController>(NewPlayer))
 			{
 				Back->ClientRejoined(Stances, int8(Rally), RocksCleared, RockWorkNames, RockWork);
+				if (const UVLTrees* Trees = UVLTrees::Get(this); Trees && Trees->GetCleared().Num() > 0)
+				{
+					Back->ClientTreesRejoined(Trees->GetCleared());     // (and the trees felled so far)
+				}
 			}
 		}
 		else

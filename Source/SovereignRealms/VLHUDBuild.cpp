@@ -12,6 +12,7 @@
 #include "VLCommand.h"
 #include "VLConstruction.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "VLTroop.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -319,6 +320,66 @@ void AVLHUD::DrawPlacement()
 	Pill(Say, Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Hammer, GoldBright, 1.f, false);
 }
 
+void AVLHUD::DrawClearHint()
+{
+	UVLTrees* Trees = UVLTrees::Get(this);
+	const UVLConstruction* C = UVLConstruction::Get(this);
+	const UVLCommand* Command = UVLCommand::Get(this);
+	UWorld* World = GetWorld();
+	if (!Trees || !World || !PCtrl || !King || King->IsHeroMode() || !bMouse || (C && C->IsPlacing()) || (Command && Command->GetArmed() != EVLArm::None)
+		|| IsOverUI(Mouse / ToCanvas))
+	{
+		return;
+	}
+	for (const FBox2D& Box : Blockers)
+	{
+		if (Box.IsInside(Mouse))
+		{
+			return;
+		}
+	}
+	TArray<AVLKing*> Sel;
+	SelectedUnits(Sel);
+	const int32 Crew = Sel.FilterByPredicate([](const AVLKing* U) { return U && U->IsAlive() && U->Team == UVLBattle::Mine() && UVLBuilderWork::IsBuilder(U); }).Num();
+	if (Crew == 0)
+	{
+		return;
+	}
+	// what a right click there would be on (AVLKing::OrderOn): a unit or a building first; then a rock, a tree
+	AActor* Under = HoverPick();
+	const float Speed = 1.f + VLBuild::ExtraSpeed * (FMath::Min(Crew, VLBuild::PerBuilding) - 1);
+	const FString With = FString::Printf(TEXT("%d Builder%s"), Crew, Crew == 1 ? TEXT("") : TEXT("s"));
+	if (UVLRocks::IsRock(Under))
+	{
+		const float Left = UVLRocks::ClearSeconds - (UVLRocks::Get(this) ? UVLRocks::Get(this)->WorkOn(Under) : 0.f);
+		Pill(FString::Printf(TEXT("Clear the rock   ·   about %.0f s with %s   ·   right-click (Shift: queue it)"), FMath::Max(1.f, Left / Speed), *With),
+			Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Hammer, GoldBright, 1.f, false);
+		return;
+	}
+	if (Under && !UVLTrees::IsTree(Under))
+	{
+		return;
+	}
+	FVector O, D;
+	if (!PCtrl->DeprojectScreenPositionToWorld(Mouse.X / ToCanvas, Mouse.Y / ToCanvas, O, D))
+	{
+		return;
+	}
+	// (the ground or a trunk under the pointer: a tree beyond it is not the one pointed at)
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(VLTreeHint), false);
+	const float Far = World->LineTraceSingleByChannel(Hit, O, O + D * 1.0e6f, ECC_Visibility, Q) ? Hit.Distance : 1.0e6f;
+	UVLTrees::FHit Tree;
+	if (!Trees->PickOnRay(O, D, Far + 60.f, Tree))
+	{
+		return;
+	}
+	const float Left = Tree.Tree ? Tree.Tree->Seconds - Tree.Tree->Done : UVLTrees::ClearSeconds(Tree.Kind, Tree.Scale);
+	Ring(Tree.Foot + FVector(0.f, 0.f, 8.f), FMath::Clamp(110.f * Tree.Scale, 70.f, 160.f), HoverRing, FMath::Max(1.f, U(1.5f)), 20);
+	Pill(FString::Printf(TEXT("Fell the tree   ·   about %.0f s with %s   ·   right-click (Shift: queue it)"), FMath::Max(1.f, Left / Speed), *With),
+		Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Hammer, GoldBright, 1.f, false);
+}
+
 void AVLHUD::DrawPlacementReach()
 {
 	const UVLConstruction* C = UVLConstruction::Get(this);
@@ -585,6 +646,23 @@ void AVLHUD::DrawBuildFeedback()
 			const FString Label = R.Builders > 0 || !Queued ? FString::Printf(TEXT("%d%%%s"), FMath::FloorToInt(R.Frac * 100.f), R.Builders > 1 ? *FString::Printf(TEXT("  x%d"), R.Builders) : TEXT(""))
 				: *Queued;
 			WorkBar(TopOf(R.Rock), R.Frac, Label, false, GoldBright);
+		}
+	}
+	// (and a tree being felled: VLTrees.*, the same rule)
+	if (const UVLTrees* Trees = UVLTrees::Get(this))
+	{
+		TArray<UVLTrees::FWorkView> Works;
+		Trees->GetWork(Works);
+		for (const UVLTrees::FWorkView& T : Works)
+		{
+			const FString* Queued = QueuedFor.Find(T.Tree);
+			if ((T.Builders == 0 && !Queued && !JobOf.Contains(T.Tree)) || !UVLFog::InSight(T.Tree))
+			{
+				continue;
+			}
+			const FString Label = T.Builders > 0 || !Queued ? FString::Printf(TEXT("%d%%%s"), FMath::FloorToInt(T.Frac * 100.f), T.Builders > 1 ? *FString::Printf(TEXT("  x%d"), T.Builders) : TEXT(""))
+				: *Queued;
+			WorkBar(TopOf(T.Tree), T.Frac, Label, false, GoldBright);
 		}
 	}
 	for (const FVLBuildingState& B : Battle->GetBuildings())

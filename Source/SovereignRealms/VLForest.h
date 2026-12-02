@@ -104,11 +104,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Voxel|Forest")
 	TArray<FVLForestKind> Kinds;
 
+	/** Puffs of the clearing's dust: each (X, Y, Z of a trunk's foot, W its height). PerTree: cubes each (0: the pool
+	 *  shared out among them). A tree felled by Builders uses it too (VLTrees.h). */
+	void Poof(const TArray<FVector4>& At, int32 PerTree = 0);
+
 private:
 	/** One forest's share of ClearTrees: adds to the counts, to the box whose grid cells changed, to the puffs. */
 	void ClearIn(const FVector2D& Centre, const FVector2D& HalfExtent, float YawDegrees, float Margin, bool bDryRun,
 		int32& Trees, int32& Crowns, int32& Plants, FBox2D& Changed, TArray<FVector4>* Poofs);
-	void Poof(const TArray<FVector4>& At);
 	static int32 ClearTreesImpl(const UObject* WorldContext, FVector2D Centre, FVector2D HalfExtent, float YawDegrees, float Margin, bool bPoof, bool bDryRun, FBox2D* OutChanged);
 	static bool FootprintOf(const AActor* Building, FVector2D& OutCentre, FVector2D& OutHalf, float& OutYaw);
 
