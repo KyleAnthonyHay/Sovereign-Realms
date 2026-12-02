@@ -2663,21 +2663,54 @@ without a reference picture, from the grain ship's art language).
   nearest castle's. A team-tagged pier with no hut by it is a harbour too (clicked on the pier: Kingsford, Crownfall).
   Huts today: Stormcrag, Twinhold Isle, Stonebridge Vale and Sundered Isles (both sides each). A left click on one's
   hut (or pier; hover: its outline and name) opens the **Harbour panel**: **Buy** a button per kind of ship it sells
-  (`UVLHarbours::Offers()`: name, price, cap, ship kind; one entry a kind): the troop ship 300 gold + 150 food, the
-  galleon `AVLGalleon::Cost()`; at most 3 ships afloat a side, every kind together (the starting one included); it comes to a free **slip** of the harbour (since
+  (`UVLHarbours::Offers()`: name, price, build time, cap, ship kind; one entry a kind): the troop ship 300 gold + 150 food, the
+  galleon `AVLGalleon::Cost()`; at most 3 ships a side, afloat and on order, every kind together (the starting one
+  included); it is **built first** (*Building ships* below), then comes to a free **slip** of the harbour (since
   2026-12-02: *The harbours' slips*; `FindBerth` within 45 m), every slip taken: on open water off it, never at another
   berth there (a harbour without slips: a free berth by the pier, `Snug`; the finger piers, solid `HarbourDress` pieces,
   count as docks for the berth search; the keel is sampled every 2 m so no hull lies across a pier's stem); the troop
   ship's button says *Replace* with no ship left.
   **Repair**: each of the side's ships within 30 m of the hut or the pier, or lying in one of its slips, its hull whole at once for 0.05 gold a
-  missing point (at least 10; a troop ship 160 from nothing, a galleon 240). Disabled buttons say why (gold, food, the cap, berth blocked). The
+  missing point (at least 10; a troop ship 160 from nothing, a galleon 240). Disabled buttons say why (gold, food, the cap, harbour busy). The
   joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
-  buys a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`); its fleet buys and mends the
+  orders a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`); its fleet buys and mends the
   other kinds too (*The enemy's fleet*, under Sundered Isles). Saves keep every ship afloat
-  (bought ones too) and its hull; a level ship that had sunk stays gone. `vl.Harbour list | buy [team] | repair [team]
-  | hurt N [team] | look | click | panel | berth`. Checked on Sundered Isles: the hut clicked selects it and the panel's
+  (bought ones too) and its hull; a level ship that had sunk stays gone. `vl.Harbour list | buy [team] | order <offer>
+  [team] | queue | cancel [team] | repair [team] | hurt N [team] | look | click | panel | berth`. Checked on Sundered Isles: the hut clicked selects it and the panel's
   buttons show; a ship bought (300 gold + 150 food gone, 1 -> 2 ships, landed at the pier), a hull 2300 -> 3200 for
   45 gold, a save and load keep the bought ship and a hull at 2700.
+- **Building ships** (2026-12-02, the owner: "the boat should have a construction time"; `UVLHarbours::Buy`,
+  `TickOrders`, `Launch`, `Cancel`, `FVLShipOrder`, `VLDock.*`). **Buy** pays at once and puts the ship **on order**: the
+  harbour builds one ship at a time (Scout Boat 25 s, troop ship 40, Hulk 50, Galleon 75: `FVLShipOffer::BuildSeconds`,
+  set beside each price in `UVLHarbours::Offers()`), more buys queue behind it (3 a harbour at most, `MaxQueue`: *Harbour
+  busy*, which the cap reaches first). Built, it is **launched** into a free slip (all taken: on open water off the
+  harbour; nowhere at all: it waits, finished, and is tried again every 3 s) with the alert "A new scout boat is
+  launched at the harbour". Ships on order count toward the **cap of 3** (afloat, being built and queued together, and
+  each kind's own cap), so nobody over-buys. **Cancel**: all of the price back for one still waiting its turn, 75%
+  (`VLBuild::CancelRefund`, a building site's rule) once its building has begun. Progress runs on the world's game
+  time while the match is on (paused: nothing). `vl.Ship.BuildScale` multiplies every build time (0: launched at
+  once, for tests); `vl.Ship spawn` and `vl.Galleon spawn | buy` stay instant (debug).
+  - **The panel** (`AVLHUD::DrawHarbourPanel`): the subtitle counts them (*Ships: 1 + 2 on order / 3*); a *Building*
+    heading and a row per order (the one being built first): its number and kind, a bar (gold; grey for those
+    waiting), *15 s left* or *queued, ready in 40 s* (or *built: waits for a berth*), and a **Cancel** button (its
+    tooltip: what comes back), `VLId::ShipCancel + k`; the panel grows upward by a row each. The Buy buttons say
+    *Click: built in 25 s*; disabled, why (gold, food, *3 ships: the most*, *Harbour busy*). **Over the hut**
+    (`AVLHUD::DrawHarbourBuildBars`, drawn with the hulls' bars): the construction bars' look (a hammer, the bar,
+    *Scout Boat 40%  +1 queued*), the enemy's red and only in sight.
+  - **The enemy**: the ferry's `AIRebuy` and the fleet's `FleetBuy` (`VLAIFleet.cpp`) order through the same queue
+    and count what they have on order as their own (`UVLHarbours::CountQueued`): nothing is ordered twice, the fleet
+    orders nothing else while one of its ships is on order (but a transport its ferry lacks), and the ferry finds the
+    new ship by `FerryShip` once it is launched.
+  - **Saved games** keep every order with its progress and what was paid (`FVLSavedShipOrder`, `UVLSaveGame::ShipOrders`;
+    `SaveOrders` / `RestoreOrders`). **Multiplayer**: buy and cancel go to the host as orders (`ServerHarbour` ask 0 and
+    2: the order by its number's low byte); the joining game sees the queues through the game state
+    (`AVLGameState::ShipBuilds`: kind, progress, seconds left; `VLNet::Protocol` 6), as it sees the buildings' progress.
+  - Console: `vl.Harbour order <offer> [team]` (0 troop ship, 1 galleon, 2 Hulk, 3 scout boat), `queue`, `cancel
+    [team]` (the last order). Checked on Sundered Isles (one game): two scout boats ordered (125 gold + 50 food each,
+    paid at once), the second *queued, ready in 50 s*, the Buy buttons then *3 ships: the most*; the queued one
+    cancelled, 125 + 50 back; the first launched 25.4 s after its order into slip 2, landed; a third cancelled at 24%,
+    94 + 38 back of 125 + 50; a galleon on order saved at 13% and loaded again, put back and building on
+    (`vl.Shot shipbuild_panel ui` mid-build: the panel and the hut's bar).
 - **Not done**: the enemy's commander does not use its ship (the owner: fine for now). (Since 2026-12-02 the hero
   played walks on and off a deck himself: *The deck frame*.) The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
   move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
@@ -2694,7 +2727,8 @@ unloading, hull, replication and saved games are the troop ship's, by the troop 
   two masts, six gun ports a side; its entry ports and main deck are where the troop ship's are (the same gangplank).
   Its cloth is the `cloth` slot: the enemy's is red.
 - **Room, hull, price**: 28 soldiers and the heroes; 4800 hull; 600 gold + 300 food (`AVLGalleon::Cost`, twice the
-  troop ship's). `AVLGalleon::Buy` (paid) and `SpawnAtBerth` (free) put one at a free berth; `UVLFleet::SpawnShip(...,
+  troop ship's); 75 s to build at the harbour. `AVLGalleon::Buy` (paid, `vl.Galleon buy`) and `SpawnAtBerth` (free)
+  put one at a free berth at once (debug: the harbour builds it first); `UVLFleet::SpawnShip(...,
   Kind 1)` anywhere.
 - **Guns**: each side fires by itself at a foe's ship (first), troops or buildings that bear on it: within 36 m of
   the side and 50 degrees of the beam. A broadside is a ripple of six (0.16 s apart), then that side reloads 6 s. A
@@ -2721,8 +2755,10 @@ rail, the pointer's boxes), from the deck file its model's script writes. No wea
 | Hull | 4000 | 1500 | 3200 |
 | Sight | a ship's (69 m) | **1.6 times** a ship's (110 m) | 69 m |
 | Price | 400 gold + 200 food | 125 gold + 50 food | 300 + 150 |
+| Build time at the harbour | 50 s | 25 s | 40 s (the galleon 75 s) |
 
-The numbers are constants of the two classes (`VLFleetKinds.h`).
+The numbers are constants of the two classes (`VLFleetKinds.h`); the build times are set beside the prices in
+`UVLHarbours::Offers()` (`VLDock.cpp`).
 
 - **The models**: `SM_Transport` (`Tools/blender/assets/transport.py`: 22.75 m of hull, 7 m in the beam, one mast with
   a fighting top, a stern castle, one long main deck; `VLTransportDeck.inl`) and `SM_ScoutBoat` (`scoutboat.py`:

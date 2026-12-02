@@ -675,7 +675,7 @@ FString UVLHarbours::Why(EVLHarbourNo No)
 	case EVLHarbourNo::NotPlaying: return TEXT("The match is not on");
 	case EVLHarbourNo::Gold: return TEXT("Not enough gold");
 	case EVLHarbourNo::Food: return TEXT("Not enough food");
-	case EVLHarbourNo::Cap: return FString::Printf(TEXT("%d ships (built or on order): the most"), MaxShips);
+	case EVLHarbourNo::Cap: return FString::Printf(TEXT("%d ships: the most"), MaxShips);       // (afloat and on order: the tooltip says so)
 	case EVLHarbourNo::NoBerth: return TEXT("Berth blocked");
 	case EVLHarbourNo::Busy: return TEXT("Harbour busy");
 	case EVLHarbourNo::NoShip: return TEXT("No ship");
