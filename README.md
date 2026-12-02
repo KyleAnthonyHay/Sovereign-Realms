@@ -2057,6 +2057,29 @@ while the swordsmen ran a moving foe down: the archers fell behind.) An attack a
 archer is on (`UVLArcherCombat::OrderAttack`), as it always did for a swordsman: an archer on an attack-move used to
 walk on to the end of it before she shot, the fight she picked up being dropped every quarter of a second.
 
+**A platoon holds its formation until it is in range** (the owner, 2026-12-01; `UVLCommand::StartApproach /
+TickApproaches`). A group of the player's that marches together (a platoon in a formation, several troops selected),
+sent at a foe or a building, marches there in its formation; **each member keeps its place until it is itself in
+range** (`ApproachEngageOf`: a blade 7 m from the target, an archer 85% of her bow's reach, a catapult 80% of its),
+then breaks off alone to its own attack while the rest march on: the archers behind stop and shoot once in reach, the
+swordsmen march on to the walls (or the foe) and only then go each to his place. Members already within their range
+and 8 m go at once; when nobody walks the march any more the rest fall on it together. (Before, the whole group broke
+up once its front was within the longest range among them: a platoon with archers broke up 26 m off.) The log:
+`attack: N unit(s) march on X ...`, `attack: N unit(s) in range of X ...: they break formation and fall on it, M march
+on`.
+
+**Spread round a building** (the owner, 2026-12-01: "where it's one building, they should also spread out across the
+surface area of that building"; `UVLBattle::SiegeSlot`, `VLSiegeSlots.cpp`). Each side keeps places round every
+building it attacks: for swordsmen three rows along its footprint's edge, 0.7, 1.7 and 2.7 m out (all within a blow's
+reach), 1.1 m apart; for archers one row at the distance they shoot from, 1.7 m apart. Each takes the free place
+nearest it (the front row is worth 18 m of walking more than the next, so a crowd wraps round the walls before it
+stands two deep), walks to it (not merely into reach) and keeps it while it attacks that building; the place is free
+again once it falls or goes for something else. Places on water, a cliff or another building (no ground of the unit's
+own there) are never given; one a unit could not get to is passed over for 8 s and the next nearest given. A mine set
+into a mountain has places along its front only. (Before, thirty swordsmen all went for the point of the walls nearest
+them and heaped on one corner.) `vl.SiegeSlots` logs each side's places, who holds them and how far round the
+building they go.
+
 **Platoons keep together** (`UVLBattle::TickCohesion`, twice a second; the owner's call, 2026-11-22: "a platoon
 should operate as a group"). The rule, for each member of a platoon that stands idle (no order, no fight):
 
