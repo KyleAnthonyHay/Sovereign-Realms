@@ -1517,6 +1517,7 @@ bool AVLTroopShip::SailTo(const FVector& Point, bool bQueue)
 	ClearCourse();
 	bDocking = false;
 	Escapes = 0;
+	SlipDetour = INDEX_NONE;
 	TripBegin(TEXT("sail"), FVector2D(Point));
 	if (!StartLeg(Point, true))
 	{
@@ -2443,6 +2444,33 @@ void AVLTroopShip::StartDock(const FVLBerth& Berth)
 	{
 		GlideDur = FMath::Clamp(FVector2D::Distance(DockAim, DockTo) / FMath::Max(SlipGlideSpeed, 100.f), SlipSecondsMin, SlipSecondsMax);
 	}
+	// (2026-12-02) the move to a slip's mouth would sweep its hull over a pier or the quay (it lies by the T pier on its
+	// far side, behind a finger: the AI's ferry once swung its bow over the T pier's head): it sails to the mouth first,
+	// round what is in the way, and lines up from there (once a slip: then the move whatever it sweeps)
+	if (DockSlip != INDEX_NONE && DockPhase == 0 && SlipDetour != DockSlip)
+	{
+		const int32 Base = PierHitsAt(DockFrom, DockFromYaw);
+		bool bSweeps = false;
+		for (int32 i = 1; i <= 12 && !bSweeps; ++i)
+		{
+			FVector2D P;
+			float Y;
+			DockPose0(i / 12.f, P, Y);
+			bSweeps = PierHitsAt(P, Y) > Base;
+		}
+		const FVector2D Mouth = DockAim;
+		const FVector2D Lie = DockTo;
+		const int32 Slip = DockSlip;
+		if (bSweeps && StartLeg(FVector(Mouth.X, Mouth.Y, SeaZ), true))
+		{
+			SlipDetour = Slip;
+			bLegDock = true;
+			LegTarget = FVector(Lie.X, Lie.Y, SeaZ);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s sails to the mouth of slip %d first (%.0f m): the move there would sweep its hull over a pier"), *GetName(), Slip, FVector2D::Distance(DockFrom, Mouth) / 100.f);
+			return;
+		}
+	}
+	SlipDetour = INDEX_NONE;
 	bDocking = true;
 	bCanDock = false;
 	bLanded = false;
@@ -2486,6 +2514,11 @@ int32 AVLTroopShip::GetSlip() const
 
 int32 AVLTroopShip::PierHits() const
 {
+	return PierHitsAt(FVector2D(GetActorLocation()), GetActorRotation().Yaw);
+}
+
+int32 AVLTroopShip::PierHitsAt(const FVector2D& At, float Yaw) const
+{
 	// the hull's outline every 2 m or so along each side, its stem and its stern: a trace down from over its rail to its
 	// keel meets a pier's deck, a quay, a pile (anything standing above the water; the sea bed under it does not count)
 	const UWorld* World = GetWorld();
@@ -2495,7 +2528,7 @@ int32 AVLTroopShip::PierHits() const
 		return 0;
 	}
 	const FVLShipPlan& P = Plan();
-	const FTransform Xf(FRotator(0.f, GetActorRotation().Yaw, 0.f), FVector(GetActorLocation().X, GetActorLocation().Y, SeaZ));
+	const FTransform Xf(FRotator(0.f, Yaw, 0.f), FVector(At.X, At.Y, SeaZ));
 	TArray<FVector2D, TInlineAllocator<32>> Pts;
 	Pts.Add(FVector2D(P.StemX - 20.f, 0.f));
 	Pts.Add(FVector2D(P.SternX + 20.f, 0.f));
@@ -2547,6 +2580,20 @@ void AVLTroopShip::TickSlipOut(float Dt)
 	}
 }
 
+void AVLTroopShip::DockPose0(float T, FVector2D& OutPos, float& OutYaw) const
+{
+	// fast in, settling at the end. The turn is done by three quarters of the move; along the shore it goes with the
+	// move; toward the shore it comes in last (a slip: to its mouth, lined up with its fingers)
+	auto Out3 = [](float X) { const float I = 1.f - FMath::Clamp(X, 0.f, 1.f); return 1.f - I * I * I; };
+	const float Along = Out3(T), Turn = Out3(T / 0.75f), In = FMath::SmoothStep(0.2f, 1.f, T);
+	const FVector2D Delta = DockAim - DockFrom;
+	const FVector2D Tangent(-DockShore.Y, DockShore.X);
+	const float DAlong = FVector2D::DotProduct(Delta, Tangent), DIn = FVector2D::DotProduct(Delta, DockShore);
+	OutPos = DockFrom + Tangent * (DAlong * Along) + DockShore * (DIn * In);
+	OutPos -= DockShore * (DockBulge * FMath::Sin(PI * FMath::Min(T / 0.8f, 1.f)) * (1.f - In * 0.5f));
+	OutYaw = FMath::Lerp(DockFromYaw, DockAimYaw, Turn);
+}
+
 void AVLTroopShip::TickDock(float Dt)
 {
 	if (DockPhase == 1)
@@ -2574,16 +2621,9 @@ void AVLTroopShip::TickDock(float Dt)
 	if (DockPhase == 0)
 	{
 		const float T = FMath::Clamp(DockT / FMath::Max(DockDur, 0.1f), 0.f, 1.f);
-		// fast in, settling at the end. The turn is done by three quarters of the move; along the shore it goes with the
-		// move; toward the shore it comes in last (a slip: to its mouth, lined up with its fingers)
-		auto Out3 = [](float X) { const float I = 1.f - FMath::Clamp(X, 0.f, 1.f); return 1.f - I * I * I; };
-		const float Along = Out3(T), Turn = Out3(T / 0.75f), In = FMath::SmoothStep(0.2f, 1.f, T);
-		const FVector2D Delta = DockAim - DockFrom;
-		const FVector2D Tangent(-DockShore.Y, DockShore.X);
-		const float DAlong = FVector2D::DotProduct(Delta, Tangent), DIn = FVector2D::DotProduct(Delta, DockShore);
-		FVector2D Pos = DockFrom + Tangent * (DAlong * Along) + DockShore * (DIn * In);
-		Pos -= DockShore * (DockBulge * FMath::Sin(PI * FMath::Min(T / 0.8f, 1.f)) * (1.f - In * 0.5f));
-		const float Yaw = FMath::Lerp(DockFromYaw, DockAimYaw, Turn);
+		FVector2D Pos;
+		float Yaw;
+		DockPose0(T, Pos, Yaw);
 		SetActorLocationAndRotation(FVector(Pos.X, Pos.Y, SeaZ), FRotator(0.f, Yaw, 0.f));
 		if (T < 1.f)
 		{

@@ -525,6 +525,7 @@ public:
 	int32 GetGlidePierHits() const { return GlidePierHits; }
 	/** The points of its hull's outline lying over a pier or a quay where it is now (the glides' record). */
 	int32 PierHits() const;
+	int32 PierHitsAt(const FVector2D& At, float Yaw) const;
 
 private:
 	// its hull's health (VLTroopShipHealth.cpp)
@@ -685,6 +686,9 @@ private:
 	FVector2D OutFrom = FVector2D::ZeroVector, OutTo = FVector2D::ZeroVector;
 	int32 GlidePierHits = 0;
 	float GlideCheck = 0.f;
+	int32 SlipDetour = INDEX_NONE;      // the slip whose mouth it last sailed round to (StartDock: then straight in)
+	/** The phase 0 move's pose at T (0..1): to the berth, or to a slip's mouth. */
+	void DockPose0(float T, FVector2D& OutPos, float& OutYaw) const;
 	void TickSlipOut(float Dt);
 	void GlideRecord(float Dt);
 	float LastDockSeconds = 0.f;
