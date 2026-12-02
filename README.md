@@ -2374,6 +2374,29 @@ without a reference picture, from the grain ship's art language).
   move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
   two laps).
 
+## The galleon (`AVLGalleon`: `VLGalleon.*`)
+
+A troop ship with guns (the owner, 2026-12-01: "it should be able to shoot cannons. It loads slightly more but should
+be expensive"; the picture `galleon_reference.png`). A subclass of `AVLTroopShip`: its sailing, docking, boarding,
+unloading, hull, replication and saved games are the troop ship's, by the troop ship's plan of the hull.
+
+- **The model**: `SM_Galleon` from `Tools/blender/assets/galleon.py` (previews `SourceArt/Previews/galleon_*.png`;
+  `--lod`: 493k -> 115k triangles; `--inl PATH` writes `VLGalleonDeck.inl` elsewhere): 23 m of hull, 6.5 m in the beam,
+  two masts, six gun ports a side; its entry ports and main deck are where the troop ship's are (the same gangplank).
+  Its cloth is the `cloth` slot: the enemy's is red.
+- **Room, hull, price**: 28 soldiers and the heroes; 4800 hull; 600 gold + 300 food (`AVLGalleon::Cost`, twice the
+  troop ship's). `AVLGalleon::Buy` (paid) and `SpawnAtBerth` (free) put one at a free berth; `UVLFleet::SpawnShip(...,
+  Kind 1)` anywhere.
+- **Guns**: each side fires by itself at a foe's ship (first), troops or buildings that bear on it: within 36 m of
+  the side and 50 degrees of the beam. A broadside is a ripple of six (0.16 s apart), then that side reloads 6 s. A
+  ball does 110 to a hull, 100 to a building it lands in or by, 70 to troops at its heart (2.3 m blast, foes only).
+  **Right click a foe with the galleon selected**: that is its mark; it sails into reach, heaves to and swings a
+  broadside round (not while docked). The host deals the damage; the joining game is shown each broadside
+  (`NetVolley`), and its attack order goes to the host (`EVLNetShipAsk::Attack`). The boom: `S_CannonFire`
+  (`Tools/audio/cannon.py`).
+- Console: `vl.Galleon` (state) `| spawn [team] [X Y [Yaw]] | buy [team] | attack X Y | fire X Y`; `vl.Galleon.Log 1`;
+  `vl.Ship #n ...` takes a galleon as any ship.
+
 ## The catapult and the Siege Workshop (`UVLCatapultCombat`, `UVLSiege`: `VLCatapult.*`)
 
 A siege engine on four wheels (the owner's brief, 2026-11-29; `Saved/AgentRefs/catapult_ref.png`,

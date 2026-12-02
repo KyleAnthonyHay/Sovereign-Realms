@@ -6,6 +6,7 @@
 #include "VLCameraGround.h"
 #include "VLCommand.h"
 #include "VLFog.h"
+#include "VLGalleon.h"
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLKing.h"
@@ -167,13 +168,13 @@ AVLTroopShip::AVLTroopShip()
 void AVLTroopShip::BeginPlay()
 {
 	Super::BeginPlay();
-	if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Voxel/Meshes/SM_TroopShip.SM_TroopShip"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, HullMeshPath(), nullptr, LOAD_NoWarn | LOAD_Quiet))       // (by kind: the galleon's is SM_Galleon)
 	{
 		Hull->SetStaticMesh(M);
 	}
 	else
 	{
-		UE_LOG(LogSovereignRealms, Warning, TEXT("ship: /Game/Voxel/Meshes/SM_TroopShip is not imported"));
+		UE_LOG(LogSovereignRealms, Warning, TEXT("ship: %s is not imported"), HullMeshPath());
 	}
 	if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Voxel/Meshes/SM_TroopShip_Gangplank.SM_TroopShip_Gangplank"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
@@ -203,7 +204,7 @@ void AVLTroopShip::SetTeam(int32 InTeam)
 	}
 	// (its name for the panel and vl.Select; it is no building: nothing with a Team or a Selectable tag)
 	Tags.RemoveAll([](const FName& T) { return T.ToString().StartsWith(TEXT("Name:")); });
-	Tags.Add(Team == UVLBattle::Enemy ? TEXT("Name:Enemy Troop Ship") : TEXT("Name:Troop Ship"));
+	Tags.Add(FName(*FString::Printf(TEXT("Name:%s%s"), Team == UVLBattle::Enemy ? TEXT("Enemy ") : TEXT(""), KindName())));      // ("Troop Ship", "Galleon")
 	UStaticMesh* M = Hull ? Hull->GetStaticMesh() : nullptr;
 	if (!M)
 	{
@@ -1067,7 +1068,7 @@ void AVLTroopShip::TickTroops(float Dt)
 				// (Seat put it on its place: back to where it stood, to walk up from there)
 				U->SetActorLocation(W.Shore + FVector(0.f, 0.f, U->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
 				Walks.Add(W);
-				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s boards %s (%d of %d aboard)"), *U->GetDisplayName(), *GetName(), NumAboard(), Capacity());
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s boards %s (%d of %d aboard)"), *U->GetDisplayName(), *GetName(), NumAboard(), GetCapacity());
 			}
 		}
 		else if (!U->HasOrder() && Command)
@@ -2253,7 +2254,7 @@ void AVLTroopShip::NetAsk(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, cons
 	case EVLNetShipAsk::SailTo: SailTo(Point, bFlag); break;
 	case EVLNetShipAsk::Patrol: OrderPatrol(Point, bFlag); break;
 	case EVLNetShipAsk::Dock: Dock(); break;
-	default: break;
+	default: NetAskMore(Ask, Units, Point, bFlag); break;        // (a kind's own: the galleon's Attack)
 	}
 }
 
@@ -2467,9 +2468,8 @@ AVLTroopShip* AVLTroopShip::Pick(const UWorld* World, const FVector& Origin, con
 	{
 		return nullptr;
 	}
-	// the hull with its castles, and the mast with its sail
-	const FBox Boxes[2] = { FBox(FVector(Deck::SternX, -Deck::HalfBeam, -Deck::Draught), FVector(Deck::StemX, Deck::HalfBeam, 520.f)),
-		FBox(FVector(-60.f, -480.f, 520.f), FVector(260.f, 480.f, Deck::MastZ)) };
+	// the hull with its castles, and the mast with its sail (by kind: AVLTroopShip::PickBoxes, VLGalleon.cpp)
+	TArray<FBox, TInlineAllocator<4>> Boxes;
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		AVLTroopShip* Ship = S.Get();
@@ -2477,6 +2477,8 @@ AVLTroopShip* AVLTroopShip::Pick(const UWorld* World, const FVector& Origin, con
 		{
 			continue;           // (a foe's in the fog of war is no more to be clicked than its troops there)
 		}
+		Boxes.Reset();
+		Ship->PickBoxes(Boxes);
 		const FTransform Xf = Ship->GetActorTransform();
 		const FVector O = Xf.InverseTransformPosition(Origin);
 		const FVector D = Xf.InverseTransformVectorNoScale(Dir);
@@ -2655,12 +2657,12 @@ void UVLFleet::OnWorldBeginPlay(UWorld& InWorld)
 	InWorld.GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &UVLFleet::SpawnShips), 0.25f, false);
 }
 
-AVLTroopShip* UVLFleet::SpawnShip(const FVector& At, float Yaw, int32 Team)
+AVLTroopShip* UVLFleet::SpawnShip(const FVector& At, float Yaw, int32 Team, uint8 Kind)
 {
 	UWorld* World = GetWorld();
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AVLTroopShip* Ship = World ? World->SpawnActor<AVLTroopShip>(AVLTroopShip::StaticClass(), At, FRotator(0.f, Yaw, 0.f), Params) : nullptr;
+	AVLTroopShip* Ship = World ? World->SpawnActor<AVLTroopShip>(Kind == 1 ? AVLGalleon::StaticClass() : AVLTroopShip::StaticClass(), At, FRotator(0.f, Yaw, 0.f), Params) : nullptr;
 	if (Ship)
 	{
 		Ship->SetTeam(Team);
@@ -3631,7 +3633,7 @@ namespace
 							Health += U->GetHealthFrac();
 						}
 						UE_LOG(LogSovereignRealms, Log, TEXT("ship #%d %s team %d at %s yaw %.0f: %s; aboard %d of %d, coming %d, landed %d at %s, health of those aboard %.2f; can dock %d at %s, last dock %.2f s; aground %d"), i, *Ship->GetName(), Ship->GetTeam(),
-							*Ship->GetActorLocation().ToCompactString(), Ship->GetActorRotation().Yaw, *Ship->DescribeState(), In.Num(), AVLTroopShip::Capacity(), Ship->NumComing(), Ship->IsLanded() ? 1 : 0,
+							*Ship->GetActorLocation().ToCompactString(), Ship->GetActorRotation().Yaw, *Ship->DescribeState(), In.Num(), Ship->GetCapacity(), Ship->NumComing(), Ship->IsLanded() ? 1 : 0,
 							*Ship->GetLandPoint().ToCompactString(), In.Num() > 0 ? Health / In.Num() : 0.f, Ship->CanDock() ? 1 : 0, *Ship->GetDockPoint().ToCompactString(), Ship->GetLastDockSeconds(),
 							Fleet->HullAground(FVector2D(Ship->GetActorLocation()), Ship->GetActorRotation().Yaw));
 					}
@@ -3790,7 +3792,7 @@ namespace
 						UE_LOG(LogSovereignRealms, Log, TEXT("ship: attack by %d unit(s) %s"), Units.Num(), bOk ? TEXT("ordered") : TEXT("refused"));
 					}
 				}
-				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s team %d hull %.0f / %.0f%s"), *Ship->GetName(), Ship->GetTeam(), Ship->GetHealth(), AVLTroopShip::MaxHealth, Ship->IsAfloat() ? TEXT("") : TEXT(" (going down)"));
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s team %d hull %.0f / %.0f%s"), *Ship->GetName(), Ship->GetTeam(), Ship->GetHealth(), Ship->GetMaxHealth(), Ship->IsAfloat() ? TEXT("") : TEXT(" (going down)"));
 			}
 			else if (Verb == TEXT("probe"))
 			{

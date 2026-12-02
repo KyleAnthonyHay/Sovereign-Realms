@@ -12,6 +12,7 @@
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLFog.h"
+#include "VLGalleon.h"
 #include "VLTroopShip.h"
 #include "VLCommand.h"
 #include "AIController.h"
@@ -1613,6 +1614,10 @@ bool AVLKing::OrderAt(const FVector2D& Point, bool bRun, bool bQueue)
 	Command->GetSelection(Units);
 	FVector Ground = FVector::ZeroVector;
 	AActor* Hit = PickAt(PC, Point, &Ground, false);    // a foe or the tower only where the pointer is on the thing itself
+	if (AVLGalleon::OrderAttackFromView(this, Hit))
+	{
+		return true;            // (2026-12-01) a galleon is the selection and the click is on a foe's thing: its guns' mark
+	}
 	if (AVLTroopShip::OrderFromView(this, PC, Point, Ground, bQueue))
 	{
 		return true;            // a troop ship is the selection: it sails there (Shift: one more point of its course)
