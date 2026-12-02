@@ -84,11 +84,12 @@ class Frame:
         return dx * self.c + dy * self.s, -dx * self.s + dy * self.c
 
 
-def probe(f, x, y):
+def probe(f, x, y, top=40.0):
     """What lies under (x, y) of the frame, seen from above: ('quay', z) the level's ground within 30 cm of the frame's
-    height, ('water', z) nothing or anything a hand under it, ('thing', z) whatever else (a building, a prop, a cliff)."""
+    height, ('water', z) nothing or anything a hand under it, ('thing', z) whatever else (a building, a prop, a cliff).
+    top (m over the frame): what stands higher is not seen (the crane's jib over the quay's edge)."""
     p = f.world(x, y)
-    hit = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(p.x, p.y, f.o.z + 4000.0), unreal.Vector(p.x, p.y, f.o.z - 1200.0),
+    hit = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(p.x, p.y, f.o.z + top * 100.0), unreal.Vector(p.x, p.y, f.o.z - 1200.0),
                                                  unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [], unreal.DrawDebugTrace.NONE, True)
     if hit is None:
         return ("water", -12.0)
@@ -102,8 +103,8 @@ def probe(f, x, y):
     return ("thing", z)
 
 
-def all_are(f, kind, pts):
-    return all(probe(f, x, y)[0] == kind for (x, y) in pts)
+def all_are(f, kind, pts, top=40.0):
+    return all(probe(f, x, y, top if y < 3.0 else 40.0)[0] == kind for (x, y) in pts)
 
 
 SPAWNED = []
@@ -178,7 +179,8 @@ def layouts(side):
     """Every layout of two fingers and three slips round the T pier at x = 0: [(fingers, [(slip middle, its finger)])].
     One side (d): the fingers at d * 14.875 and d * 27.125, the slips between the T pier and the first, between the
     two, and outside the second. Both sides: a finger 14.875 m either side, a slip each side of the T pier and one
-    outside a finger. The harbour house's side first."""
+    outside a finger (either; where a slip by the T pier is not clear, outside both). The harbour house's side first.
+    The first three slips of a layout that are clear are laid."""
     f1 = T_HALF + SLIP_W + FING_HALF
     pitch = SLIP_W + 2.0 * FING_HALF
     s0 = T_HALF + SLIP_W * 0.5
@@ -186,7 +188,8 @@ def layouts(side):
     for d in (side, -side):
         out.append(([d * f1, d * (f1 + pitch)], [(d * s0, d * f1), (d * (s0 + pitch), d * f1), (d * (f1 + pitch + FING_HALF + SLIP_W * 0.5), d * (f1 + pitch))]))
     for d in (side, -side):
-        out.append(([d * f1, -d * f1], [(d * s0, d * f1), (-d * s0, -d * f1), (d * (f1 + FING_HALF + SLIP_W * 0.5), d * f1)]))
+        outer = f1 + FING_HALF + SLIP_W * 0.5
+        out.append(([d * f1, -d * f1], [(d * s0, d * f1), (-d * s0, -d * f1), (d * outer, d * f1), (-d * outer, -d * f1)]))
     return out
 
 
@@ -194,11 +197,12 @@ def root_ok(f, x, crane_x):
     """Bare quay behind a finger's root (where its troops come ashore), the crane's foot not on it."""
     if any(abs(x - cx) < FING_HALF + 1.8 and cy > -3.6 for (cx, cy) in crane_x):
         return False
-    return all_are(f, "quay", [(x + dx, y) for dx in (-1.6, 0.0, 1.6) for y in (-0.6, -1.4, -2.2)])
+    return all_are(f, "quay", [(x + dx, y) for dx in (-1.2, 0.0, 1.2) for y in (-0.6, -1.2)], top=6.0)      # (the crane's jib may reach over it)
 
 
 def finger_ok(f, x):
-    return all_are(f, "water", [(x + dx, y) for dx in (-1.6, 0.0, 1.6) for y in (1.0, 3.5, 6.0, 8.5, 11.0, 13.5, 16.0, 18.5, 21.0, FING_LEN + 0.5)])
+    """Open water under the finger (what hangs over its root, the crane's crate on its chain, is no matter)."""
+    return all_are(f, "water", [(x + dx, y) for dx in (-1.6, 0.0, 1.6) for y in (1.0, 3.5, 6.0, 8.5, 11.0, 13.5, 16.0, 18.5, 21.0, FING_LEN + 0.5)], top=2.6)
 
 
 def slip_ok(f, c):
@@ -206,7 +210,7 @@ def slip_ok(f, c):
     hw = SLIP_W * 0.5 - 0.3
     lie = [(c + dx, y) for dx in (-hw, -hw * 0.5, 0.0, hw * 0.5, hw) for y in (1.0, 3.5, 6.0, 8.5, 11.0, 13.5, 16.0, 18.5, 21.0, 23.5, 26.0, STERN)]
     lane = [(c + dx, y) for dx in (-6.0, 0.0, 6.0) for y in (31.0, 37.0, 43.0, 49.0, LANE)]
-    return all_are(f, "water", lie + lane)
+    return all_are(f, "water", lie + lane, top=6.0)     # (a ship's bow lies under the crane's jib)
 
 
 def slip_mark(f, k, c, land, folder):
@@ -237,7 +241,7 @@ def dress(dock, actors, folder):
     best = None
     for (fingers, slips) in layouts(side):
         ok = all(root_ok(f, x, crane_x) and finger_ok(f, x) for x in fingers)
-        good = [(c, land) for (c, land) in slips if ok and slip_ok(f, c)]
+        good = [(c, land) for (c, land) in slips if ok and slip_ok(f, c)][:3]
         if not ok or len(good) < 2:
             continue
         heads = sum(1 for (c, _) in good for dx in (-3.0, 0.0, 3.0) if probe(f, c + dx, -1.0)[0] == "quay")
