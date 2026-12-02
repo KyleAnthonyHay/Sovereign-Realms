@@ -22,8 +22,8 @@
  *     troop ship's pace and nimble; a hull of 1500; it sees 1.6 times as far as the other ships (110 m: more than a
  *     watch tower); no weapons.
  *
- * Their decks are not stormed (AVLTroopShip::CanStorm: the deck as ground is the troop ship's own plan): a foe's blade
- * reaches their hull from the shore, as it reached every ship before.
+ * Their decks are stormed as every ship's (2026-12-02; VLTroopShipBoarding.cpp, by each one's own deck: AVLTroopShip::
+ * DeckWalk), up to its room (a scout boat with 2 aboard takes 3 boarders), and taken when nobody of its side is left aboard.
  * Bought at the harbour (UVLHarbours::Offers). Console: vl.Ship spawn transport|scout [team] [X Y [Yaw]].
  */
 UCLASS()

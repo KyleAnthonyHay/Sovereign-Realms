@@ -1720,7 +1720,7 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 			return true;
 		}
 	}
-	if (Hit && Battle && Battle->IsHostile(Hit, Team) && Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); }))
+	if (Hit && Battle && Battle->IsHostile(Hit, Team) && (Cast<AVLTroopShip>(Hit) || Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); })))     // (a foe's ship: any troops storm it, UVLCommand::OrderChain)
 	{
 		// a foe (a unit, a building): attack it; Shift: after what they are doing, on the end of their chain
 		Command->OrderChain(Units, Hit, Ground, bRun, Command->SelectionFormation(), bQueue, Rejoin);

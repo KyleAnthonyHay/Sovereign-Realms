@@ -52,7 +52,6 @@ AVLTransport::AVLTransport()
 	Accel *= CruiseShare;
 	TurnRate = TurnDegrees;
 	PivotRate = TurnDegrees * 2.f;
-	bDeckStorm = false;
 }
 
 int32 AVLTransport::GetCapacity() const
@@ -94,7 +93,6 @@ AVLScoutBoat::AVLScoutBoat()
 	PivotRate = 130.f;
 	SightScale = Sight;
 	bHeroesAsTroops = true;         // (no stern castle: a hero takes one of its five places)
-	bDeckStorm = false;
 }
 
 int32 AVLScoutBoat::GetCapacity() const

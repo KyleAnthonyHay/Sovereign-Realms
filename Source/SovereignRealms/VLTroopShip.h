@@ -123,6 +123,27 @@ struct FVLShipPlan
 };
 
 /**
+ * (2026-12-02) Where troops can walk on a kind's deck when it is stormed (VLTroopShipBoarding.cpp), in its own space (cm):
+ * the main deck, and a raised castle at either end reached only by its stairs (the stern castle's on the -Y side, a
+ * forecastle's on +Y). From each kind's deck file (VLTroopShipDeck.inl, VLGalleonDeck.inl, VLTransportDeck.inl,
+ * VLScoutBoatDeck.inl) and its model's script (the castles' fronts and stairs): AVLTroopShip::DeckWalk.
+ */
+struct FVLDeckWalk
+{
+	float MainZ = 150.f;
+	float MainX0 = -1.e6f, MainX1 = 1.e6f, MainHalfY = 245.f;     // the main deck's ends (where no castle is) and its half width
+	float BowX = 1.e6f, BowHalfY = 0.f;                         // beyond BowX (no forecastle) the deck narrows to BowHalfY
+	bool bStern = false;                                        // a stern castle: x < SternFront
+	float SternFront = 0.f, SternZ = 0.f, SternMinX = 0.f, SternHalfY = 0.f, SternStairY = 0.f, SternStairLo = 0.f;
+	FVector2D SternFoot = FVector2D::ZeroVector, SternTop = FVector2D::ZeroVector;
+	float MizzenX = 0.f, MizzenHalf = 0.f;                      // a mast on the stern castle (0: none)
+	bool bFore = false;                                         // a forecastle: x >= ForeAft
+	float ForeAft = 0.f, ForeZ = 0.f, ForeMaxX = 0.f, ForeHalfY = 0.f, ForeNarrowX = 1.e6f, ForeNarrowHalfY = 0.f, ForeStairY = 0.f, ForeStairLo = 0.f;
+	FVector2D ForeFoot = FVector2D::ZeroVector, ForeTop = FVector2D::ZeroVector;
+	float MastX = 0.f, MastHalf = 0.f;                          // the main mast on the main deck (gone round)
+};
+
+/**
  * The troop ship (SM_TroopShip, Tools/blender/assets/troopship.py): a war cog that takes a platoon and the heroes
  * aboard at a quay or a shore, carries them across the water and puts them ashore again.
  *
@@ -190,9 +211,6 @@ public:
 	float SightScale = 1.f;
 	/** The heroes take a soldier's place aboard (a ship with no stern castle: the scout boat). */
 	bool bHeroesAsTroops = false;
-	/** Its deck can be stormed (CanStorm, VLTroopShipBoarding.cpp: the deck as ground is laid out for the troop ship's
-	 *  own plan; a kind with another deck: false, and a blade reaches its hull from the shore instead). */
-	bool bDeckStorm = true;
 
 	// ---- the troops
 	/** Soldiers it takes (the heroes stand on the stern castle and take none of these). */
@@ -291,29 +309,43 @@ public:
 	static void HoldAboard(TArray<AVLKing*>& Units);
 
 	// ---- THE DECK AS GROUND (VLTroopShipBoarding.cpp; 2026-12-01, the owner: "make the enemy ships a walkable surface
-	// area for both sides"). A ship that can be STORMED (CanStorm: landed, its gangplank out, lying still, afloat) has a
-	// deck anyone can get onto: a foe's swordsmen (and King David) sent at it, or at a unit aboard it, march to its
+	// area for both sides"; 2026-12-02: "any troops can storm a boat if its capacity is enough ... they can take control
+	// of the boat if they kill all of the troops on it"). A ship of ANY kind that can be STORMED (CanStorm: landed, its
+	// gangplank out, lying still, afloat) has a deck anyone can get onto: a foe's troops sent at it (the player's right
+	// click: any troops; the swordsmen's and King David's own fights, or an attack on a unit aboard it) march to its
 	// gangplank, go up it at a run and stand on its deck as DECK HANDS (garrisoned in it, riding the hull, at the deck's
-	// own height: the main deck, and up the stairs onto the castles), where they fight whoever of the other side is
-	// aboard; the ship's own swordsmen aboard step off their places to fight them, and its side's swordsmen ashore come
-	// up the gangplank to throw them off. With nobody of the ship's side left on its deck, the boarders hack at the hull
-	// from there (it sinks). The ship CASTS OFF (sails, is no longer landed) or sinks: its boarders leap ashore by the
-	// gangplank's foot (they never ride along). Deck hands of the ship's own side go back down once its deck is clear.
+	// own height by ITS kind's deck, DeckWalk: the main deck, and up the stairs onto its castles), where the swordsmen
+	// fight whoever of the other side is aboard (archers shoot); the ship's own swordsmen aboard step off their places to
+	// fight them, and its side's swordsmen ashore come up the gangplank to throw them off. ROOM: those aboard and coming
+	// (its side's soldiers and every deck hand) never exceed GetCapacity() (StormRoom: a full ship is not stormed).
+	// CAPTURE: with nobody of the ship's side left aboard and a boarder on the deck, the ship is theirs (CaptureBy: its
+	// side, cloth and name change, the boarders are its crew, an alert to both sides). The ship CASTS OFF (sails, is no
+	// longer landed) or sinks: its boarders leap ashore by the gangplank's foot (they never ride along). Deck hands of the
+	// ship's own side go back down once its deck is clear.
 	/** Can troops get onto its deck from the land (its gangplank out, lying still, afloat; the host's)? */
 	bool CanStorm() const;
+	/** Soldiers more its deck has room for: GetCapacity() less its side's aboard or coming (not the heroes on a stern
+	 *  castle) and every deck hand of either side on (or coming to) the deck. */
+	int32 StormRoom() const;
+	/** (The host's) The ship changes side: it is NewTeam's from now (its cloth, name, selection, fleet; the alerts "The
+	 *  boat was captured" / "Our boat was captured"); NewTeam's deck hands are its crew, seated as if they had boarded.
+	 *  Anyone of the old side still aboard leaps ashore (only vl.Ship capture takes a ship with defenders). */
+	void CaptureBy(int32 NewTeam);
 	/** The ship a fighter of ByTeam sent at Target would storm: Target a foe's ship that CanStorm, or a foe of ByTeam
 	 *  standing on the deck of a ship (either side's) that CanStorm. Null: none (the usual fight). */
 	static AVLTroopShip* StormTarget(const AActor* Target, int32 ByTeam);
 	/** Is the unit on the deck of a ship that can be stormed (so a blade ashore can get at it by boarding)? */
 	static bool OnOpenDeck(const AVLKing* Unit);
-	/** The swordsmen (and King David) of Units that the deck has room for march to its gangplank and storm it (a foe's
-	 *  ship), or go up to clear it of boarders (their own); they are taken out of Units. Returns how many set out. */
+	/** The troops of Units (any kind but a catapult) that the deck has room for march to its gangplank and storm it (a
+	 *  foe's ship), or go up to clear it of boarders (their own); they are taken out of Units. Returns how many set out. */
 	int32 OrderStorm(TArray<AVLKing*>& Units, bool bRun);
 	/** Deck hands of that side on (or coming to) the deck; OfTeam < 0: all. */
 	int32 NumHands(int32 OfTeam = -1, bool bOnDeckOnly = false) const;
 	/** The deck's height (cm, the ship's own space, over the waterline) at a point of the deck (the ship's own space):
-	 *  the main deck, the castles, the stairs up to them. */
-	static float DeckZ(const FVector2D& Local);
+	 *  the main deck, the castles, the stairs up to them (by its kind's DeckWalk). */
+	float DeckZ(const FVector2D& Local) const;
+	/** Where troops walk on this kind's deck. */
+	const FVLDeckWalk& DeckWalk() const;
 
 	// ---- its hull's health (VLTroopShipHealth.cpp). A foe's arrow that strikes its sides hurts it; at
 	// 0 it sinks with everyone aboard. The host (or the single-player game) deals the damage; Health replicates.
@@ -645,11 +677,13 @@ private:
 	FVector DeckWorld(const FVector2D& Local) const;
 	FVector2D DeckLocal(const FVector& World) const;
 	FVector2D EntryLocal() const;
-	static int32 DeckLevel(const FVector2D& Local);
+	int32 DeckLevel(const FVector2D& Local) const;
 	/** The next point of the deck on the way From -> To (the stairs between the main deck and a castle). */
-	static FVector2D DeckWay(const FVector2D& From, const FVector2D& To);
+	FVector2D DeckWay(const FVector2D& From, const FVector2D& To) const;
 	/** P kept on the deck, coming from Was (a castle only by its stairs). */
-	static FVector2D DeckClamp(const FVector2D& Was, FVector2D P);
+	FVector2D DeckClamp(const FVector2D& Was, FVector2D P) const;
+	/** (2026-12-02) A boarder on the deck and nobody of the ship's side aboard: CaptureBy the boarders' side. */
+	void TryCapture();
 
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
