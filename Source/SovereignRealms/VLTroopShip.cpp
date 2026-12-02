@@ -705,13 +705,16 @@ FVector AVLTroopShip::StepOff(int32 Index, int32 PlankIndex) const
 	// (2026-12-02) onto ground off the walls (not by the water wall's posts: a Hulk's second gangplank came down in a
 	// corner of a beach, nothing straight inland of it could be walked to, and its file was let off onto the foot
 	// itself, hard by the posts, where 7 of them stuck); else the nearest such ground a step or two away
-	for (int32 k = 0; k < 3; ++k)
+	for (const bool bOpen : { true, false })
 	{
-		const FVector P = Foot + Inland * 120.f + Side * Lane[(Index + k) % 3];
-		FVector On;
-		if (Grid->CanWalkStraight(Foot, P, false, &On) && Grid->IsOpenGround(On))
+		for (int32 k = 0; k < 3; ++k)
 		{
-			return On;
+			const FVector P = Foot + Inland * 120.f + Side * Lane[(Index + k) % 3];
+			FVector On;
+			if (Grid->CanWalkStraight(Foot, P, false, &On) && (!bOpen || Grid->IsOpenGround(On)))
+			{
+				return On;      // (off the walls first; else, as before, any of them that can be walked to)
+			}
 		}
 	}
 	FVector Near;
@@ -1112,6 +1115,13 @@ void AVLTroopShip::TickWalks(float Dt)
 			if (W.T >= L[0] + L[1] && Was <= L[0] + L[1] + 1.f && !StepClear(W.Shore, U))
 			{
 				W.T = FMath::Min(W.T, L[0] + L[1]);
+				// (2026-12-02) its spot held a while (one landed before it stands there and cannot get on): another lane
+				W.Held += Dt;
+				if (W.Held > 3.f)
+				{
+					W.Held = 0.f;
+					W.Shore = StepOff(W.Place + 1 + int32(FMath::FRandRange(0.f, 2.99f)), W.Plank);
+				}
 			}
 			W.T = FMath::Max(W.T, Was);
 			AheadLeft = FMath::Max(Total - W.T, 0.f);

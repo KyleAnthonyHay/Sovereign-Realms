@@ -509,6 +509,7 @@ private:
 		FVector Shore = FVector::ZeroVector;    // where it steps on (its own feet) / off (a step beyond the gangplank's foot)
 		FVector Muster = FVector::ZeroVector;   // off: where it goes once ashore (its own place)
 		uint8 Plank = 0;                    // (2026-12-01) which gangplank (a ship with two)
+		float Held = 0.f;                   // (2026-12-02) off: seconds waited at the foot for its step-off spot to clear
 	};
 	TArray<FPlace> Places;
 	TArray<FWalk> Walks;

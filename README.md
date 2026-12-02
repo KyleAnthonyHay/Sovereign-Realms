@@ -2383,6 +2383,24 @@ without a reference picture, from the grain ship's art language).
   boat); the hero camera there 1.6-3.1 cm a frame (the deck's roll under a level camera), against 213 cm a frame and
   39 m of drift before; King David, Jonathan and the Spy up the gangplank, to the stern castle by its stairs, down and
   up again; King David up an empty enemy ship's gangplank: it is captured, and he walks off it again.
+  **The camera and the hull** (2026-12-02, the owner: the close hero camera sat inside the masts and the rigging): the
+  hull has no collision, so each kind has **camera boxes** of its own in its hull's space, from its model script's plan
+  (`CamBoxesOf`, `VLTroopShipDeckFrame.cpp`): the hull under the main deck, the bulwarks, the castles and their rails,
+  each mast and its crow's nest or fighting top; ropes, yards and sails have none. Only the hero camera's arm looks at
+  them (`AVLTroopShip::KeepCameraOut`, asked by `UVLHeroBoom`; no collision channel, so units, clicks and arrows are as
+  before). With something of a ship in the way of the arm (judged with the boxes grown by 0.5 m, so it starts a moment
+  before), or the hero hidden behind a mast he stands by, the arm first **turns**: up over it (a castle, the hull: up to
+  56 degrees more) or round it (a mast: up to 70 degrees either way, the way it last went first), the least turn that
+  shows him clear at the arm's own length, the view turned onto him; reached at 120-140 degrees a second, eased back.
+  Only where no turn is clear does the eye come in along the arm to the first box in the way (at once; out again eased,
+  so a mast's edge grazing the arm as the deck rolls does not flicker); a mast within 1.4 m of the hero is not come in
+  front of. Measured (`deck_probe.py --only mastcam,camera,ridecam`, Sundered Isles): by the mast and before the stern
+  castle the eye stood inside the sail and its banner behind the mast, and inside the castle (`vl.Deck.CamBoxes 0`, as
+  before); now it is round the mast and over the castle, the King in view. The King walking the deck while the ship
+  sails out and turns (ridecam): the camera's
+  biggest step in the ship's space 43 cm a frame (234 to 588 cm when it was only brought in; 7 cm with no boxes, the
+  eye then in the masts); standing while it turns: 0.7 cm a frame. `vl.Deck.CamBoxes 0|1|2` (0: off, as before; 2: the
+  boxes drawn and the arm's choice logged).
 - **Boarding** (`OrderBoard`; a right click on the ship, also command mode's): they march to the gangplank's
   foot and go up it one every 0.3 s. Only where the ship is LANDED: lying still within a gangplank's reach (6.2 m)
   of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Nobody
@@ -2438,6 +2456,25 @@ without a reference picture, from the grain ship's art language).
   clear_s` (the gangplank's foot clear), `all_s, max_overlap_cm` (two of them at rest), `nudged`. Measured
   (`Tools/ship_nimble_probe.py --unload`, Kingsford, 20 swordsmen to a spot 25 m inland): 24 of 24 landed (5 more were left ashore: the ship was full), all at their places, nobody stuck by the gangplank, its foot clear 12.0 s after the click, everyone at their places in 18.9 s, at most 0 cm overlap of two at rest, none sent on again. An order
   to units aboard a landed ship (the AI's): they step ashore and take it; at sea it is refused (an alert).
+  **At every berth** (2026-12-02: at some berths the troops coming off jammed beside the gangplank's foot and gave up
+  2.5-8 m short of their places, the landing never done; found with `Tools/unload_probe.py [map ...]`: every kind put
+  at every harbour berth and a spread of a map's shore berths, filled, unloaded, the landing's record read). Three
+  causes: (1) the water wall (`UVLGrid::BuildWaterWall`) put a post in every cell over the water with no floor beside
+  ground, so also in the middle of quays and piers built out over the water wherever a crate, a barrel, a lamp or a
+  wall left a cell with no node; the routes passed those posts with 2 cm to spare and the troops stuck on them. No post
+  now where something solid stands in the cell at the height of the ground beside it (a trace from above; open water
+  and a bank too steep to stand on keep theirs; a quarter of the posts go). (2) The block they form up in lay 6.5 m
+  straight inland, up a bank a ramp far off led to: now on ground a short walk from the foot, with room round it
+  (`UVLGrid::GroundAhead`: the walk no longer than the line by a third and 2 m, two cells clear of walls; between both
+  feet of a Hulk with two out). (3) Where none of the three step-off spots could be walked to, the troops came down
+  onto the foot itself, by the posts: now onto ground off the walls a step or two away. And a berth is offered only
+  where the ship, come alongside as far as the water lets it, has a gangplank's reach of the ground (`FindBerth`: a
+  Hulk lay 10 m off Stonebridge Vale's west shore with none). Measured (every kind at every harbour berth and five
+  shore berths a kind, 18 troops): Realm v3 before, 21 of 33 landings with everyone at their places, 434 of 630 troops
+  (its two quay berths: troop ship 6 and 7 of 24, galleon 8 and 7 of 26, Hulk 13 and 7 of 26, scout boat 1 and 0 of 5;
+  a strand under a bank: 0 of 24 and 26); after, Sundered Isles 32 of 32 landings (625 troops), Realm v3 41 of 41
+  (792), Stonebridge Vale 30 of 30 (550), Haven Sound 33 of 34 (the one short at the enemy's harbour, whose garrison
+  fought the landing party), the foot clear in 3-5 s (scout boat), 7-10 s (Hulk), 11-15 s (troop ship, galleon).
 - **Sailing** (`SailTo`; the ship selected, a right click on the water or the minimap): `UVLFleet` charts the level
   once on 2.5 m cells: water a hull floats in is a cell where a water sheet lies at the ships' sea level and nothing
   stands in it or over it down to the draught (ground, rocks, piers, quays, bridges); the ship's middle keeps to
@@ -2456,7 +2493,15 @@ without a reference picture, from the grain ship's art language).
   shore) it backs out stern first until it has. Other ships: head on both keep a ship's breadth to starboard,
   overtaking or passing one lying still it keeps that far off, crossing the one with the other to starboard gives
   way; its hull never steps into another's (it goes round, or stops if by its end; after 6 s held it slips past, so
-  two never lock); ships lying still are gone round by the route. The measure: `python Tools/ship_move_probe.py
+  two never lock, and once slipping it goes on until its hull is clear of the other's: it used to be let one step in
+  and held 6 s again, and a scout boat lay 147 s inside a troop ship at a quay); ships lying still are gone round by
+  the route. **Never left overlapping** (2026-12-02, `TickApart`): a ship lying still (not sailing, docking or landing
+  anyone) with another's hull in its own draws off sideways at 1.5 m/s to where they no longer touch (the one not
+  landed gives way, else the smaller, else the later; never onto more ground), then lays its gangplank again if it
+  can; `vl.Ship overlaps` lists any two hulls afloat that overlap. Checked (`Tools/ship_crowd_probe.py`, Sundered
+  Isles): that scout boat put where it lay and sent out through the troop ship: through it in 2.2 s and on; a scout
+  boat put inside the moored troop ship and a galleon across a Hulk at sea: apart in 4 s; both commanders buying and
+  sailing ships for 9 game minutes (`vl.AIvsAI 1`, gold given): no two hulls overlapping at any sample. The measure: `python Tools/ship_move_probe.py
   [map ...] [--tag NAME] [--targets JSON]` (`vl.Ship.Log 1|2`: each order's seconds, way, time stuck, aground,
   overlapping; `--compare A.json B.json`). **Shift + right
   click** (`SailTo(..., bQueue)`): one more point of its course, as the troops' Shift pathway; the points are sailed
@@ -2509,7 +2554,9 @@ without a reference picture, from the grain ship's art language).
 - Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
   patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point); `unload X Y` (to that
   spot), `select` (the ship is the selection), `pick` / `pickat X Y` / `pickstate` (the Unload pick: armed as the
-  button does, its click on the ground there, whether it is armed and the system pointer hidden). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
+  button does, its click on the ground there, whether it is armed and the system pointer hidden); `berths [kind]
+  [spacing m]` (every berth of the map for that kind, where it lies snug, by a harbour or on a shore), `overlaps`,
+  `remove` (tests: the ship gone, those aboard put ashore). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
   26 and the king where the player's ship lies with the player's own clicks, sails round the island, comes alongside
   the east port's quay, unloads, marches inland).
 - **Realm v2's shores**: the west port's stair was cut off from the land (the flank of the knoll `knoll_w` reached
