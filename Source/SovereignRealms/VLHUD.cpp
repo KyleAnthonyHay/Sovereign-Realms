@@ -2383,6 +2383,11 @@ void AVLHUD::DrawOrderChains()
 			TArray<FVector> Route, Legs;
 			C.Members[0]->GetPathway(Route, Legs);
 			if (Legs.Num() > 0) { From = Ground(Legs.Last()); }
+			// (or of the attack-move's way they are on: the queue comes after its last point)
+			TArray<FVector> Way;
+			bool bLoop = true;
+			int32 Next = 0;
+			if (Command->GetRoute(C.Members[0], Way, bLoop, Next) && !bLoop && Way.Num() > 0) { From = Ground(Way.Last()); }
 		}
 		int32 N = 0;
 		for (const UVLCommand::FChainItem& It : C.Items)
@@ -2413,7 +2418,7 @@ void AVLHUD::DrawOrderChains()
 				On = Over = Ground(It.Ground);
 			}
 			++N;
-			const FLinearColor Col = It.bAttack ? AttackCol : WalkCol;
+			const FLinearColor Col = (It.bAttack || It.bAttackMove) ? AttackCol : WalkCol;     // (an attack-move: as its way is drawn)
 			const bool bNow = N == 1 && C.bStarted;
 			if (bPlan)
 			{

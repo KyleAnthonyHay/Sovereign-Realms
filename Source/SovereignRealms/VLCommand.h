@@ -206,17 +206,22 @@ public:
 	struct FChainItem
 	{
 		TWeakObjectPtr<AActor> Target;      // an attack: the foe's unit or building
-		FVector Ground = FVector::ZeroVector;   // a walk: where to (an attack: where its target stood when queued)
+		FVector Ground = FVector::ZeroVector;   // a walk / an attack-move: where to (an attack: where its target stood when queued)
 		bool bAttack = false;
 		bool bRun = false;
+		bool bAttackMove = false;           // a walk that fights what it meets (A + Shift + click: OrderAttackMove's queue)
 	};
 	/**
 	 * Units take an order: Target (a foe's unit or building: attack it) or a walk to Ground in Shape. Not bQueue: at
 	 * once, in place of whatever they were doing (an attack is then the first item of their chain, so Shift adds to
 	 * it). bQueue: on the end of the chain they are on; with none, a chain that starts once they are done with what
-	 * they are doing (a walk, a fight they were ordered into; a patrol, guard or follow is ended). Items are done in
-	 * turn: an attack once its target has fallen or been razed (or none of them is on it any more: out of reach), a
-	 * walk once they are there. Rejoin: when the chain runs out after an attack, they fall in behind that unit
+	 * they are doing (a walk or their pathway, an attack-move, a fight they were ordered into; a patrol, guard or
+	 * follow is ended). FIRST IN, FIRST OUT (the owner, 2026-12-01: "every shift-click operation ... like a queue"):
+	 * units of several chains each get it on the end of their own chain; a part of a chain selected alone takes a copy
+	 * of that chain and the item goes on the end of the copy (the rest keep theirs as it was). Items are done in
+	 * turn, never re-sorted: an attack once its target has fallen or been razed (or none of them is on it any more:
+	 * out of reach), a walk once they are there, an attack-move once its way is walked; an attack on one fallen
+	 * meanwhile is passed over, the next in order taken. Rejoin: when the chain runs out after an attack, they fall in behind that unit
 	 * (OrderFollow): the hero's followers commanded from his view. Returns true if anyone took it.
 	 */
 	bool OrderChain(const TArray<AVLKing*>& Units, AActor* Target, const FVector& Ground, bool bRun, EVLFormation Shape, bool bQueue, AVLKing* Rejoin = nullptr);
@@ -246,6 +251,10 @@ public:
 	static constexpr int32 MaxOrderStack = 8;
 	/** Is it on a chain (its first order under way, or waiting for what it is doing)? */
 	bool HasChain(const AVLKing* Unit) const;
+	/** Is it on an attack-move's way (a route that stops at its last point, not a patrol)? */
+	bool OnAttackMove(const AVLKing* Unit) const;
+	/** Has it orders a Shift order must wait for (a chain, an attack-move, an attack it was ordered into)? */
+	bool HasQueuedOrders(const AVLKing* Unit) const;
 	/** Every chain (the HUD's numbered markers): its living members, its items in order (the first under way if
 	 *  bStarted), and whom it rejoins. */
 	struct FChainView
@@ -579,6 +588,7 @@ private:
 		TWeakObjectPtr<AVLKing> Rejoin;
 		float Settle = 0.f;                 // seconds before it next looks whether the item is done
 		int32 Id = 0;
+		int32 RouteId = 0;                  // an attack-move item under way: its route (done when that is gone)
 	};
 	TArray<FChain> Chains;
 	int32 NextChainId = 1;
@@ -593,6 +603,14 @@ private:
 	TMap<TWeakObjectPtr<AVLKing>, TWeakObjectPtr<AActor>> SavedAttacks;
 	void IssueChainItem(FChain& C);
 	void TickChains(float Dt);
+	/** Shift: Item on the end of each of Units' chains (a part of a chain selected alone: on a copy of it), and a new
+	 *  chain that waits for what they are doing for those on none. FIFO, see OrderChain. */
+	void QueueChainItem(const TArray<AVLKing*>& Units, const FChainItem& Item, EVLFormation Shape, AVLKing* Rejoin);
+	/** What a Shift order ends: a patrol, guard, follow, roam or hold; NOT what they are doing now that the queue
+	 *  comes after (a walk and its pathway, a fight back on one, an attack-move, a march on a target). */
+	void ClearStandingForQueue(const TArray<AVLKing*>& Units);
+	/** An attack-move's way for Units from where they stand (no standing order of theirs ends); returns its id. */
+	int32 StartAttackMoveRoute(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun, EVLFormation Shape);
 	/** A group marching on its target in formation (THE APPROACH IN FORMATION, OrderAttack). */
 	struct FApproach
 	{
