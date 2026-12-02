@@ -45,7 +45,7 @@ void AVLHUD::DrawShipHealthBars()
 		{
 			continue;
 		}
-		const FVector P = Project(Ship->GetActorLocation() + FVector(0.f, 0.f, VLTroopShipDeck::RailZ + 420.f));
+		const FVector P = Project(Ship->GetActorLocation() + FVector(0.f, 0.f, Ship->Plan().RailZ + 420.f));
 		if (P.Z <= 0.f)
 		{
 			continue;

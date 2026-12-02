@@ -55,7 +55,8 @@ struct FVLShipState
 {
 	GENERATED_BODY()
 
-	/** 1 landed (the gangplank out), 2 docking, 4 under sail, 8 on patrol, 16 a berth in reach (the dock button) */
+	/** 1 landed (the gangplank out), 2 docking, 4 under sail, 8 on patrol, 16 a berth in reach (the dock button),
+	 *  32 a second gangplank out (LandPoint2), 64 the first gangplank is at the fore entry port (a ship with two) */
 	UPROPERTY()
 	uint8 Flags = 0;
 
@@ -75,6 +76,10 @@ struct FVLShipState
 	UPROPERTY()
 	FVector_NetQuantize10 DockLand;
 
+	/** The foot of the second gangplank (Flags 32). */
+	UPROPERTY()
+	FVector_NetQuantize10 LandPoint2;
+
 	UPROPERTY()
 	float Speed = 0.f;
 
@@ -85,7 +90,7 @@ struct FVLShipState
 	bool operator==(const FVLShipState& O) const
 	{
 		return Flags == O.Flags && Team == O.Team && LandSide == O.LandSide && NumPoints == O.NumPoints && LandPoint == O.LandPoint && DockLand == O.DockLand
-			&& Speed == O.Speed && Course == O.Course;
+			&& LandPoint2 == O.LandPoint2 && Speed == O.Speed && Course == O.Course;
 	}
 };
 
@@ -96,6 +101,25 @@ struct FVLBerth
 	float Yaw = 0.f;
 	FVector2D Shore = FVector2D::ZeroVector;    // toward the land
 	FVector Land = FVector::ZeroVector;         // the ground its gangplank goes to
+};
+
+/**
+ * (2026-12-01) A kind of ship's own plan, in its own space (cm: +X the bow, Z up from the waterline): what its model's
+ * script wrote to its deck file (VLTroopShipDeck.inl; the Hulk's and the scout boat's: VLFleetKinds.*). The ship lands,
+ * lays its gangplank, is clicked, struck and kept clear of by ITS plan (AVLTroopShip::Plan); the chart of the water and
+ * its routes keep the troop ship's (the biggest footprint but for the Hulk's half metre of beam).
+ */
+struct FVLShipPlan
+{
+	float SternX = 0.f, StemX = 0.f, HalfBeam = 0.f, Draught = 0.f, RailZ = 0.f, MastZ = 0.f;
+	/** The entry ports: one each side at GateX, on the bulwark's line (+-GateY), its sill at GateZ. */
+	float GateX = 0.f, GateY = 0.f, GateZ = 0.f;
+	/** A ship with TWO entry ports a side (the Hulk): the second at Gate2X. A gangplank from each on the land's side. */
+	bool bTwoGates = false;
+	float Gate2X = 0.f;
+	/** The pointer's boxes: the hull up to TopZ (its castles), and its mast with its sail. */
+	float TopZ = 520.f;
+	FVector SailMin = FVector::ZeroVector, SailMax = FVector::ZeroVector;
 };
 
 /**
@@ -148,6 +172,23 @@ public:
 	/** Whose it is (UVLBattle::Player / Enemy): the enemy's has red cloth. */
 	void SetTeam(int32 InTeam);
 	int32 GetTeam() const { return Team; }
+
+	// ---- (2026-12-01) its plan by kind, and what the Hulk and the scout boat do differently (VLFleetKinds.*)
+	/** This ship's plan (the troop ship's unless its kind has its own). */
+	virtual const FVLShipPlan& Plan() const { return TroopShipPlan(); }
+	static const FVLShipPlan& TroopShipPlan();
+	/** The plan of a ship, or the troop ship's for none. */
+	static const FVLShipPlan& PlanOf(const AVLTroopShip* Ship) { return Ship ? Ship->Plan() : TroopShipPlan(); }
+	/** Gangplanks out: 0 not landed, 1, or 2 (a ship with two entry ports a side, both reaching the ground). */
+	int32 NumPlanks() const { return bLanded ? (bLand2 ? 2 : 1) : 0; }
+	/** The foot of the second gangplank (while NumPlanks() is 2). */
+	FVector GetLandPoint2() const { return LandPoint2; }
+	/** The foot of gangplank Index (0, 1), on the ground. */
+	FVector PlankFoot(int32 Index) const { return Index == 1 && bLand2 ? LandPoint2 : LandPoint; }
+	/** It sees this many times a ship's view (vl.Fog.ShipScale; the scout boat: more). */
+	float SightScale = 1.f;
+	/** The heroes take a soldier's place aboard (a ship with no stern castle: the scout boat). */
+	bool bHeroesAsTroops = false;
 
 	// ---- the troops
 	/** Soldiers it takes (the heroes stand on the stern castle and take none of these). */
@@ -352,6 +393,7 @@ private:
 		float T = 0.f;                      // cm walked
 		FVector Shore = FVector::ZeroVector;    // where it steps on (its own feet) / off (a step beyond the gangplank's foot)
 		FVector Muster = FVector::ZeroVector;   // off: where it goes once ashore (its own place)
+		uint8 Plank = 0;                    // (2026-12-01) which gangplank (a ship with two)
 	};
 	TArray<FPlace> Places;
 	TArray<FWalk> Walks;
@@ -378,7 +420,7 @@ private:
 	 *  they go down in (the furthest places first). False: no ground there. */
 	bool PlanLanding(const TArray<AVLKing*>& Units, const FVector* To, FVector& OutGoal, TArray<FVector>& OutSpots) const;
 	/** A spot beyond the gangplank's foot for the Index'th to step off onto (three lanes side by side). */
-	FVector StepOff(int32 Index) const;
+	FVector StepOff(int32 Index, int32 PlankIndex = 0) const;
 	/** No unit ashore stands within Gap of P (but Self). */
 	bool StepClear(const FVector& P, const AVLKing* Self) const;
 	/** A unit just off the gangplank: on to its place. */
@@ -471,6 +513,22 @@ private:
 	float LandCheck = 0.f;
 	void UpdateLanding();
 	void PlacePlank();
+	// (2026-12-01, the owner: the big ship's troops "get off at two separate points") a ship whose plan has two entry
+	// ports a side lays a gangplank from each when both reach the ground (else from the one that does): LandPoint is
+	// the first's foot (the after port's if that one reaches), LandPoint2 the second's
+	bool bLand2 = false;
+	FVector LandPoint2 = FVector::ZeroVector;
+	int32 LandGate = 0;                 // the entry port the first gangplank is at (0 the after one, 1 the fore one)
+	float SinceBoard2 = 0.f;            // seconds since a unit last set foot on the second gangplank
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Plank2;
+	/** The entry port (its X in the ship's own space) gangplank Index is laid from. */
+	float PlankGateX(int32 Index) const;
+	/** The gangplank a unit standing at that place of the deck goes down by (the nearer entry port's). */
+	int32 PlankOfPlace(int32 Place) const;
+	/** The ground a gangplank from the entry port at GateX on that side reaches (UpdateLanding), or false. */
+	bool GateGround(float GateX, int32 Side, FVector& OutGround, float& OutDist) const;
+	void PlaceOnePlank(UStaticMeshComponent* Mesh, int32 Index);
 
 	// multiplayer (see NetAsk)
 	UPROPERTY(ReplicatedUsing = OnRep_NetPose)
@@ -568,9 +626,10 @@ public:
 	bool NearestLand(const FVector2D& P, float Reach, FVector2D& Out) const;
 	/** The berth within Radius of Around that is nearest Prefer (see the class comment). For: the ship it is for
 	 *  (the heading that turns it least is preferred; other ships' hulls are kept clear of), or null. */
-	bool FindBerth(const FVector2D& Around, float Radius, const FVector2D& Prefer, const AVLTroopShip* For, FVLBerth& Out) const;
-	/** Where a ship in that berth lies once it has come sideways to the land: the water beside its hull clear to SideGap. */
-	FVector2D Snug(const FVLBerth& Berth) const;
+	bool FindBerth(const FVector2D& Around, float Radius, const FVector2D& Prefer, const AVLTroopShip* For, FVLBerth& Out, const FVLShipPlan* ForPlan = nullptr) const;
+	/** Where a ship in that berth lies once it has come sideways to the land: the water beside its hull clear to SideGap.
+	 *  ForPlan: the plan of the ship it is for (the troop ship's by default; a kind not yet put out: its class's). */
+	FVector2D Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan = nullptr) const;
 	float GetSeaZ() const { return ChartSeaZ; }
 
 private:

@@ -110,8 +110,9 @@ namespace
 		{
 			const AVLTroopShip* O = S == A ? B : A;
 			const FTransform& Xf = S->GetActorTransform();
-			for (const FVector2D& L : { FVector2D(Deck::StemX, 0.f), FVector2D(Deck::StemX * 0.6f, Deck::HalfBeam), FVector2D(Deck::StemX * 0.6f, -Deck::HalfBeam), FVector2D(0.f, Deck::HalfBeam),
-					FVector2D(0.f, -Deck::HalfBeam), FVector2D(Deck::SternX, Deck::HalfBeam), FVector2D(Deck::SternX, -Deck::HalfBeam), FVector2D(Deck::SternX * 0.5f, Deck::HalfBeam), FVector2D(Deck::SternX * 0.5f, -Deck::HalfBeam) })
+			const FVLShipPlan& Q = S->Plan();       // (each hull by its own plan)
+			for (const FVector2D& L : { FVector2D(Q.StemX, 0.f), FVector2D(Q.StemX * 0.6f, Q.HalfBeam), FVector2D(Q.StemX * 0.6f, -Q.HalfBeam), FVector2D(0.f, Q.HalfBeam),
+					FVector2D(0.f, -Q.HalfBeam), FVector2D(Q.SternX, Q.HalfBeam), FVector2D(Q.SternX, -Q.HalfBeam), FVector2D(Q.SternX * 0.5f, Q.HalfBeam), FVector2D(Q.SternX * 0.5f, -Q.HalfBeam) })
 			{
 				const float D = O->HullDistance(Xf.TransformPosition(FVector(L.X, L.Y, 0.f)));
 				OutGap = FMath::Min(OutGap, D);
@@ -219,6 +220,38 @@ void AVLTroopShip::SetTeam(int32 InTeam)
 	}
 }
 
+const FVLShipPlan& AVLTroopShip::TroopShipPlan()
+{
+	static const FVLShipPlan P = []()
+	{
+		FVLShipPlan Q;
+		Q.SternX = Deck::SternX; Q.StemX = Deck::StemX; Q.HalfBeam = Deck::HalfBeam; Q.Draught = Deck::Draught; Q.RailZ = Deck::RailZ; Q.MastZ = Deck::MastZ;
+		Q.GateX = Deck::GateX; Q.GateY = Deck::GateY; Q.GateZ = Deck::GateZ;
+		Q.TopZ = 520.f;
+		Q.SailMin = FVector(-60.f, -480.f, 520.f);
+		Q.SailMax = FVector(260.f, 480.f, Deck::MastZ);
+		return Q;
+	}();
+	return P;
+}
+
+float AVLTroopShip::PlankGateX(int32 Index) const
+{
+	const FVLShipPlan& P = Plan();
+	// (the first gangplank is at the after port unless only the fore one reached the ground)
+	return P.bTwoGates && ((Index == 1) != (LandGate == 1)) ? P.Gate2X : P.GateX;
+}
+
+int32 AVLTroopShip::PlankOfPlace(int32 Place) const
+{
+	if (!bLand2 || !Places.IsValidIndex(Place))
+	{
+		return 0;
+	}
+	const float X = Places[Place].Local.X;
+	return FMath::Abs(X - PlankGateX(1)) < FMath::Abs(X - PlankGateX(0)) ? 1 : 0;
+}
+
 int32 AVLTroopShip::Capacity()
 {
 	return UE_ARRAY_COUNT(Deck::Main) + UE_ARRAY_COUNT(Deck::Fore);
@@ -242,7 +275,7 @@ int32 AVLTroopShip::PlaceOf(const AVLKing* Unit) const
 int32 AVLTroopShip::FreePlace(const AVLKing* Unit) const
 {
 	// the heroes on the stern castle; archers on the forecastle first, soldiers on the main deck first
-	const bool bHero = IsHero(Unit);
+	const bool bHero = IsHero(Unit) && !bHeroesAsTroops;        // (the scout boat: a hero takes a soldier's place)
 	if (Unit && Unit->IsSiege())
 	{
 		return INDEX_NONE;          // (a catapult: no deck takes it)
@@ -269,7 +302,7 @@ FVector AVLTroopShip::PlaceWorld(int32 Place) const
 
 FVector AVLTroopShip::GateWorld(int32 Side) const
 {
-	return GetActorTransform().TransformPosition(FVector(Deck::GateX, Side * Deck::GateY, Deck::GateZ));
+	return GetActorTransform().TransformPosition(FVector(Plan().GateX, Side * Plan().GateY, Plan().GateZ));
 }
 
 void AVLTroopShip::GetAboard(TArray<AVLKing*>& Out) const
@@ -394,7 +427,28 @@ int32 AVLTroopShip::OrderBoard(const TArray<AVLKing*>& Units, bool bRun)
 	}
 	if (Going.Num() > 0)
 	{
-		Command->OrderMove(Going, LandPoint, bRun, EVLFormation::Column);
+		// (two gangplanks: each to the one its place is nearer)
+		TArray<AVLKing*> Second;
+		if (bLand2)
+		{
+			for (int32 i = Going.Num() - 1; i >= 0; --i)
+			{
+				if (PlankOfPlace(PlaceOf(Going[i])) == 1)
+				{
+					Second.Add(Going[i]);
+					Going.RemoveAtSwap(i);
+				}
+			}
+		}
+		if (Going.Num() > 0)
+		{
+			Command->OrderMove(Going, LandPoint, bRun, EVLFormation::Column);
+		}
+		if (Second.Num() > 0)
+		{
+			Command->OrderMove(Second, LandPoint2, bRun, EVLFormation::Column);
+		}
+		Going.Append(Second);
 		for (AVLKing* U : Going)
 		{
 			U->PendingGarrison = this;      // (OrderMove ends whatever it was walking to: this is its errand now)
@@ -455,6 +509,7 @@ int32 AVLTroopShip::Unload(const FVector* To)
 		LandingNudges = 0;
 	}
 	LandingGoal = Goal;
+	int32 Turn[2] = { 0, 0 };          // (2026-12-01: two gangplanks, each its own file down it: twice as fast)
 	for (int32 k = 0; k < Order.Num(); ++k)
 	{
 		const int32 i = Order[k];
@@ -462,8 +517,14 @@ int32 AVLTroopShip::Unload(const FVector* To)
 		W.Unit = Units[i];
 		W.Place = PlaceOf(Units[i]);
 		W.bOff = true;
-		W.Delay = k * BoardEvery;
-		W.Shore = StepOff(k);
+		W.Plank = uint8(PlankOfPlace(W.Place));
+		if (bLand2 && FMath::Abs(Turn[0] - Turn[1]) > 2)
+		{
+			W.Plank = uint8(Turn[0] > Turn[1] ? 1 : 0);        // (one deck emptier than the other: the shorter file)
+		}
+		const int32 Mine = Turn[W.Plank]++;
+		W.Delay = Mine * BoardEvery;
+		W.Shore = StepOff(Mine, W.Plank);
 		W.Muster = Spots[i];
 		Walks.Add(W);
 		Landing.RemoveAll([U = Units[i]](const FLanding& L) { return L.Unit.Get() == U; });
@@ -473,6 +534,10 @@ int32 AVLTroopShip::Unload(const FVector* To)
 		Landing.Add(L);
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s unloads %d unit(s) at %s, to %s%s"), *GetName(), Units.Num(), *LandPoint.ToCompactString(), *Goal.ToCompactString(), To ? TEXT(" (the spot picked)") : TEXT(""));
+	if (bLand2)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: by two gangplanks: %d by the first (at %s), %d by the second (at %s)"), *GetName(), Turn[0], *LandPoint.ToCompactString(), Turn[1], *LandPoint2.ToCompactString());
+	}
 	return Units.Num();
 }
 
@@ -579,27 +644,29 @@ bool AVLTroopShip::PlanLanding(const TArray<AVLKing*>& Units, const FVector* To,
 	return true;
 }
 
-FVector AVLTroopShip::StepOff(int32 Index) const
+FVector AVLTroopShip::StepOff(int32 Index, int32 PlankIndex) const
 {
 	// a metre beyond the gangplank's foot, in three lanes side by side (each off one onto ground clear of the last)
-	const FVector Inland = (LandPoint - GateWorld(LandSide)).GetSafeNormal2D();
+	const FVector Foot = PlankFoot(PlankIndex);
+	const FVector Sill = GetActorTransform().TransformPosition(FVector(PlankGateX(PlankIndex), LandSide * Plan().GateY, Plan().GateZ));
+	const FVector Inland = (Foot - Sill).GetSafeNormal2D();
 	const FVector Side(-Inland.Y, Inland.X, 0.f);
 	const float Lane[3] = { 0.f, -85.f, 85.f };
 	UVLGrid* Grid = UVLGrid::Get(this);
 	for (int32 k = 0; k < 3; ++k)
 	{
-		const FVector P = LandPoint + Inland * 120.f + Side * Lane[(Index + k) % 3];
+		const FVector P = Foot + Inland * 120.f + Side * Lane[(Index + k) % 3];
 		FVector On;
 		if (!Grid || !Grid->IsBuilt())
 		{
 			return P;
 		}
-		if (Grid->CanWalkStraight(LandPoint, P, false, &On))
+		if (Grid->CanWalkStraight(Foot, P, false, &On))
 		{
 			return On;
 		}
 	}
-	return LandPoint;
+	return Foot;
 }
 
 bool AVLTroopShip::StepClear(const FVector& P, const AVLKing* Self) const
@@ -908,19 +975,21 @@ void AVLTroopShip::HoldAboard(TArray<AVLKing*>& Units)
 
 void AVLTroopShip::WalkPoints(const FWalk& W, FVector Out[4]) const
 {
-	const FVector Gate = Hull->GetComponentTransform().TransformPosition(FVector(Deck::GateX, LandSide * (Deck::GateY - 40.f), Deck::GateZ));
+	// (by its own gangplank: a ship with two)
+	const FVector Gate = Hull->GetComponentTransform().TransformPosition(FVector(PlankGateX(W.Plank), LandSide * (Plan().GateY - 40.f), Plan().GateZ));
+	const FVector Foot = PlankFoot(W.Plank);
 	const FVector Place = Places.IsValidIndex(W.Place) ? PlaceWorld(W.Place) : Gate;
 	if (W.bOff)
 	{
 		Out[0] = Place;
 		Out[1] = Gate;
-		Out[2] = LandPoint;
+		Out[2] = Foot;
 		Out[3] = W.Shore;
 	}
 	else
 	{
 		Out[0] = W.Shore;
-		Out[1] = LandPoint;
+		Out[1] = Foot;
 		Out[2] = Gate;
 		Out[3] = Place;
 	}
@@ -928,7 +997,7 @@ void AVLTroopShip::WalkPoints(const FWalk& W, FVector Out[4]) const
 
 void AVLTroopShip::TickWalks(float Dt)
 {
-	float AheadLeft = -1.f;         // (going down: the way still to go of the one ahead of it on the gangplank; -1 none)
+	float AheadLefts[2] = { -1.f, -1.f };       // (going down: the way still to go of the one ahead of it on its gangplank; -1 none)
 	for (int32 i = 0; i < Walks.Num(); ++i)
 	{
 		FWalk& W = Walks[i];
@@ -945,6 +1014,7 @@ void AVLTroopShip::TickWalks(float Dt)
 		}
 		FVector P[4];
 		WalkPoints(W, P);
+		float& AheadLeft = AheadLefts[W.Plank == 1 ? 1 : 0];
 		const float L[3] = { float(FVector::Dist(P[0], P[1])), float(FVector::Dist(P[1], P[2])), float(FVector::Dist(P[2], P[3])) };
 		const float Was = W.T;
 		W.T += PlankWalk * Dt;
@@ -1006,6 +1076,7 @@ void AVLTroopShip::TickWalks(float Dt)
 void AVLTroopShip::TickTroops(float Dt)
 {
 	SinceBoard += Dt;
+	SinceBoard2 += Dt;
 	UVLCommand* Command = UVLCommand::Get(this);
 	for (int32 i = 0; i < Places.Num(); ++i)
 	{
@@ -1048,15 +1119,19 @@ void AVLTroopShip::TickTroops(float Dt)
 			P.Unit = nullptr;
 			continue;
 		}
-		const float D = FVector::Dist2D(U->GetFeet(), LandPoint);
+		// (two gangplanks: up the one it has come to; sent to the one its place is nearer)
+		const int32 ByPlank = bLand2 && FVector::DistSquared2D(U->GetFeet(), LandPoint2) < FVector::DistSquared2D(U->GetFeet(), LandPoint) ? 1 : 0;
+		float& Since = ByPlank == 1 ? SinceBoard2 : SinceBoard;
+		const float D = FVector::Dist2D(U->GetFeet(), PlankFoot(ByPlank));
 		if (D < BoardNear)
 		{
-			if (SinceBoard >= BoardEvery)
+			if (Since >= BoardEvery)
 			{
-				SinceBoard = 0.f;
+				Since = 0.f;
 				FWalk W;
 				W.Unit = U;
 				W.Place = i;
+				W.Plank = uint8(ByPlank);
 				W.Shore = U->GetFeet();
 				Seat(U, i);
 				// (Seat put it on its place: back to where it stood, to walk up from there)
@@ -1068,7 +1143,7 @@ void AVLTroopShip::TickTroops(float Dt)
 		else if (!U->HasOrder() && Command)
 		{
 			// it formed up short of the gangplank (a column is long), or was pushed off its way: on to its foot
-			Command->OrderMove({ U }, LandPoint, false, EVLFormation::Loose);
+			Command->OrderMove({ U }, PlankFoot(PlankOfPlace(i)), false, EVLFormation::Loose);
 			U->PendingGarrison = this;
 		}
 	}
@@ -1253,6 +1328,8 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	bDocking = false;
 	bLanded = false;
 	Plank->SetVisibility(false);
+	bLand2 = false;
+	if (Plank2) { Plank2->SetVisibility(false); }
 	return true;
 }
 
@@ -1593,10 +1670,10 @@ void AVLTroopShip::TickSailing(float Dt)
 		GoalCheck = 1.f;
 		const FVector2D Goal = Path.Last();
 		FVector2D Free;
-		if (Fleet->ShipIn(Goal, Deck::StemX + 200.f, this))
+		if (Fleet->ShipIn(Goal, Plan().StemX + 200.f, this))
 		{
 			TArray<FVector2D> Again;
-			if (Fleet->GoalNear(Pos, Goal, 15000.f, 1250.f, 4000.f, this, Free) && !Fleet->ShipIn(Free, Deck::StemX + 200.f, this) && Fleet->FindRoute(Pos, Free, Again, this))
+			if (Fleet->GoalNear(Pos, Goal, 15000.f, 1250.f, 4000.f, this, Free) && !Fleet->ShipIn(Free, Plan().StemX + 200.f, this) && Fleet->FindRoute(Pos, Free, Again, this))
 			{
 				Path = MoveTemp(Again);
 				PathFrom = Pos;
@@ -1617,7 +1694,7 @@ void AVLTroopShip::TickSailing(float Dt)
 	}
 	// the point it heads for: along its way from level with it, a little ahead (less where there is little room)
 	const float RoomHere = Fleet->RoomAt(Pos);
-	const float Look = FMath::Clamp(Speed * 0.9f, 500.f, FMath::Max(500.f, FMath::Min(1300.f, 2.f * (RoomHere - Deck::HalfBeam))));
+	const float Look = FMath::Clamp(Speed * 0.9f, 500.f, FMath::Max(500.f, FMath::Min(1300.f, 2.f * (RoomHere - Plan().HalfBeam))));
 	auto AlongWay = [this, &Pos](float Reach)
 	{
 		const FVector2D Seg = Path[0] - PathFrom;
@@ -1708,10 +1785,10 @@ void AVLTroopShip::TickSailing(float Dt)
 	const float ErrAhead = FMath::FindDeltaAngleDegrees(Yaw, Want);
 	// (which way can it swing round to its way where it lies? Its hull turned by steps of 30 degrees all clear, the
 	// short way round first; 0: neither)
-	auto CanSwing = [&Fits, &Pos, Yaw0, ErrAhead, RoomHere]()
+	auto CanSwing = [this, &Fits, &Pos, Yaw0, ErrAhead, RoomHere]()
 	{
 		const float Short = ErrAhead >= 0.f ? 1.f : -1.f;
-		if (RoomHere > Deck::StemX + 300.f)
+		if (RoomHere > Plan().StemX + 300.f)
 		{
 			return Short;
 		}
@@ -1789,7 +1866,7 @@ void AVLTroopShip::TickSailing(float Dt)
 			const float Theta = FMath::Acos(FMath::Clamp(FVector2D::DotProduct(In, Out), -1.f, 1.f));
 			if (Theta > 0.1f)
 			{
-				const float Spare = FMath::Max(Fleet->RoomAt(Path[i]) - Deck::HalfBeam, 200.f);
+				const float Spare = FMath::Max(Fleet->RoomAt(Path[i]) - Plan().HalfBeam, 200.f);
 				const float R = Spare / FMath::Max(1.f / FMath::Max(FMath::Cos(Theta * 0.5f), 0.05f) - 1.f, 0.01f);
 				// (the speed whose turning circle is R: v = R w(v), w going from Wp lying still to Wt at full way)
 				const float VCorner = FMath::Max(R * Wp / (1.f + R * FMath::Max(Wp - Wt, 0.f) / Cruise), 120.f);
@@ -1806,7 +1883,7 @@ void AVLTroopShip::TickSailing(float Dt)
 	{
 		Target = FMath::Min(Target, FMath::Sqrt(FMath::Square(200.f) + 2.f * Accel * 1.5f * FMath::Max(Dist - 700.f, 0.f)));     // (a patrol turns back there)
 	}
-	if (SwingDir != 0.f && !bAstern && RoomHere <= Deck::StemX + 300.f)
+	if (SwingDir != 0.f && !bAstern && RoomHere <= Plan().StemX + 300.f)
 	{
 		Target = FMath::Min(Target, 40.f);      // (swinging round where there is just room: about where it lies)
 	}
@@ -1918,7 +1995,7 @@ void AVLTroopShip::TickSailing(float Dt)
 		// stop, to water beside it)
 		FVector2D Goal = Path.Last();
 		FVector2D Free;
-		if (bLegStop && Fleet->ShipIn(Goal, Deck::StemX + 200.f, this) && Fleet->GoalNear(Pos, Goal, 15000.f, 1250.f, 3500.f, this, Free))
+		if (bLegStop && Fleet->ShipIn(Goal, Plan().StemX + 200.f, this) && Fleet->GoalNear(Pos, Goal, 15000.f, 1250.f, 3500.f, this, Free))
 		{
 			Goal = Free;
 		}
@@ -2002,7 +2079,7 @@ bool AVLTroopShip::HullNear(const FVector2D& P, float Margin) const
 	auto Near = [&](const FTransform& Xf)
 	{
 		const FVector L = Xf.InverseTransformPosition(FVector(P.X, P.Y, GetActorLocation().Z));
-		return L.X > Deck::SternX - Margin && L.X < Deck::StemX + Margin && FMath::Abs(L.Y) < Deck::HalfBeam + Margin;
+		return L.X > Plan().SternX - Margin && L.X < Plan().StemX + Margin && FMath::Abs(L.Y) < Plan().HalfBeam + Margin;
 	};
 	// (batch 4) a ship sliding into a berth has it: nobody else is given it meanwhile
 	return Near(GetActorTransform()) || (bDocking && Near(FTransform(FRotator(0.f, DockToYaw, 0.f), FVector(DockTo.X, DockTo.Y, GetActorLocation().Z))));
@@ -2049,7 +2126,7 @@ void AVLTroopShip::StartDock(const FVLBerth& Berth)
 	Speed = 0.f;
 	DockFrom = FVector2D(GetActorLocation());
 	DockFromYaw = GetActorRotation().Yaw;
-	DockTo = Fleet ? Fleet->Snug(Berth) : Berth.At;
+	DockTo = Fleet ? Fleet->Snug(Berth, &Plan()) : Berth.At;
 	DockToYaw = DockFromYaw + FMath::FindDeltaAngleDegrees(DockFromYaw, Berth.Yaw);       // (the short way round)
 	DockShore = Berth.Shore;
 	const float Dist = FVector2D::Distance(DockFrom, DockTo);
@@ -2059,13 +2136,15 @@ void AVLTroopShip::StartDock(const FVLBerth& Berth)
 	// While it swings its ends reach toward the land: it stands off by what the swing needs and comes in as it
 	// straightens (so no end passes through a quay's corner)
 	const float Off = FVector2D::DotProduct(DockFrom - DockTo, -DockShore);       // how far out it starts
-	const float Need = FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Swing))) * Deck::StemX * 0.9f + (Swing > 90.f ? Deck::StemX * 0.9f : 0.f);
+	const float Need = FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Swing))) * Plan().StemX * 0.9f + (Swing > 90.f ? Plan().StemX * 0.9f : 0.f);
 	DockBulge = FMath::Clamp(Need - FMath::Max(Off, 0.f), 0.f, 1200.f);
 	DockT = 0.f;
 	bDocking = true;
 	bCanDock = false;
 	bLanded = false;
 	Plank->SetVisibility(false);
+	bLand2 = false;
+	if (Plank2) { Plank2->SetVisibility(false); }
 	UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s docks: %.1f m and %.0f degrees to its berth at %.0f %.0f (yaw %.0f), in %.2f s"), *GetName(), Dist / 100.f, Swing, DockTo.X, DockTo.Y, Berth.Yaw, DockDur);
 }
 
@@ -2095,58 +2174,116 @@ void AVLTroopShip::TickDock(float Dt)
 		PlacePlank();
 		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s docked in %.2f s at %s, yaw %.0f: %s"), *GetName(), LastDockSeconds, *GetActorLocation().ToCompactString(), GetActorRotation().Yaw,
 			bLanded ? *FString::Printf(TEXT("landed, its %s side to the land, gangplank to %s"), LandSide > 0 ? TEXT("starboard") : TEXT("port"), *LandPoint.ToCompactString()) : TEXT("off the shore"));
+		if (Plan().bTwoGates && bLanded)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s: %s"), *GetName(), bLand2 ? *FString::Printf(TEXT("two gangplanks out, the second to %s"), *LandPoint2.ToCompactString())
+				: *FString::Printf(TEXT("ONE gangplank out (its %s entry port's): the other reaches no ground here"), LandGate == 1 ? TEXT("fore") : TEXT("after")));
+		}
 	}
+}
+
+bool AVLTroopShip::GateGround(float GateX, int32 Side, FVector& OutGround, float& OutDist) const
+{
+	UVLGrid* Grid = UVLGrid::Get(this);
+	if (!Grid || !Grid->IsBuilt())
+	{
+		return false;
+	}
+	const FVLShipPlan& P = Plan();
+	const FTransform Xf = GetActorTransform();
+	const FVector Gate = Xf.TransformPosition(FVector(GateX, Side * P.GateY, P.GateZ));
+	const int32 Node = Grid->NearestNode(Gate, 14, Grid->MainRegion());
+	if (Node == INDEX_NONE)
+	{
+		return false;
+	}
+	const FVector N = Grid->NodePos(Node);
+	const FVector Local = Xf.InverseTransformPosition(N);
+	OutDist = FVector::Dist2D(N, Gate);
+	OutGround = N;
+	// ground a gangplank reaches: beside the hull on the port's own side, not far over or under its sill
+	return OutDist < PlankReach && Local.Y * Side > P.HalfBeam - 30.f && N.Z - Gate.Z > -LandDown && N.Z - Gate.Z < LandUp;
 }
 
 void AVLTroopShip::UpdateLanding()
 {
 	bLanded = false;
+	bLand2 = false;
+	LandGate = 0;
 	UVLGrid* Grid = UVLGrid::Get(this);
 	if (Grid && Grid->EnsureBuilt() && !IsSailing())
 	{
-		float Best = PlankReach;
-		const FTransform Xf = GetActorTransform();
+		// the side whose entry port has the shortest gangplank; a ship with two ports a side: the side where both reach
+		// the ground before one where only one does
+		const FVLShipPlan& P = Plan();
+		float Best = TNumericLimits<float>::Max();
 		for (const int32 Side : { 1, -1 })
 		{
-			const FVector Gate = GateWorld(Side);
-			const int32 Node = Grid->NearestNode(Gate, 14, Grid->MainRegion());
-			if (Node == INDEX_NONE)
+			FVector G[2];
+			float D[2] = { 0.f, 0.f };
+			const bool bA = GateGround(P.GateX, Side, G[0], D[0]);
+			const bool bB = P.bTwoGates && GateGround(P.Gate2X, Side, G[1], D[1]) && (!bA || FVector::DistSquared2D(G[0], G[1]) > FMath::Square(200.f));
+			if (!bA && !bB)
 			{
 				continue;
 			}
-			const FVector N = Grid->NodePos(Node);
-			const FVector Local = Xf.InverseTransformPosition(N);
-			const float D = FVector::Dist2D(N, Gate);
-			// ground a gangplank reaches: beside the hull on the port's own side, not far over or under its sill
-			if (D < Best && Local.Y * Side > Deck::HalfBeam - 30.f && N.Z - Gate.Z > -LandDown && N.Z - Gate.Z < LandUp)
+			const float Score = (bA ? D[0] : D[1]) + ((P.bTwoGates && !(bA && bB)) ? 10000.f : 0.f);
+			if (Score < Best)
 			{
-				Best = D;
+				Best = Score;
 				bLanded = true;
-				LandPoint = N;
 				LandSide = Side;
+				LandGate = bA ? 0 : 1;
+				LandPoint = bA ? G[0] : G[1];
+				bLand2 = bA && bB;
+				LandPoint2 = bLand2 ? G[1] : FVector::ZeroVector;
 			}
 		}
 	}
 	PlacePlank();
 }
 
-void AVLTroopShip::PlacePlank()
+void AVLTroopShip::PlaceOnePlank(UStaticMeshComponent* Mesh, int32 Index)
 {
-	Plank->SetVisibility(bLanded);
-	if (!bLanded)
-	{
-		return;
-	}
 	// from the entry port's sill to the ground: turned and tilted to it, stretched or shortened to its length. Just
 	// docked, it drops from upright (0.3 s)
-	const FVector Sill = GetActorTransform().TransformPosition(FVector(Deck::GateX, LandSide * (Deck::GateY - 25.f), Deck::GateZ + 3.f));
-	const FVector To = LandPoint + FVector(0.f, 0.f, 4.f) - Sill;
+	const FVector Sill = GetActorTransform().TransformPosition(FVector(PlankGateX(Index), LandSide * (Plan().GateY - 25.f), Plan().GateZ + 3.f));
+	const FVector To = PlankFoot(Index) + FVector(0.f, 0.f, 4.f) - Sill;
 	const float Len = FMath::Max(float(To.Size()), 60.f);
 	FRotator Rot = To.Rotation();
 	const float Up = 1.f - FMath::Clamp(PlankClock / PlankDropSeconds, 0.f, 1.f);
 	Rot.Pitch += 75.f * Up * Up;
-	Plank->SetWorldLocationAndRotation(Sill, Rot);
-	Plank->SetWorldScale3D(FVector(Len / Deck::PlankLength, 1.f, 1.f));
+	Mesh->SetWorldLocationAndRotation(Sill, Rot);
+	Mesh->SetWorldScale3D(FVector(Len / Deck::PlankLength, 1.f, 1.f));
+}
+
+void AVLTroopShip::PlacePlank()
+{
+	Plank->SetVisibility(bLanded);
+	if (bLanded && bLand2 && !Plank2)
+	{
+		// (the second gangplank: made the first time it is laid)
+		Plank2 = NewObject<UStaticMeshComponent>(this, TEXT("Gangplank2"));
+		Plank2->SetMobility(EComponentMobility::Movable);
+		Plank2->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		Plank2->SetCanEverAffectNavigation(false);
+		Plank2->SetupAttachment(GetRootComponent());
+		Plank2->RegisterComponent();
+		Plank2->SetStaticMesh(Plank->GetStaticMesh());
+	}
+	if (Plank2)
+	{
+		Plank2->SetVisibility(bLanded && bLand2);
+	}
+	if (!bLanded)
+	{
+		return;
+	}
+	PlaceOnePlank(Plank, 0);
+	if (bLand2 && Plank2)
+	{
+		PlaceOnePlank(Plank2, 1);
+	}
 }
 
 void AVLTroopShip::Tick(float DeltaSeconds)
@@ -2271,11 +2408,12 @@ void AVLTroopShip::NetPush(float Dt)
 		NetPose = Pose;
 	}
 	FVLShipState S;
-	S.Flags = uint8((bLanded ? 1 : 0) | (bDocking ? 2 : 0) | (Path.Num() > 0 ? 4 : 0) | (bPatrol ? 8 : 0) | (bCanDock ? 16 : 0));
+	S.Flags = uint8((bLanded ? 1 : 0) | (bDocking ? 2 : 0) | (Path.Num() > 0 ? 4 : 0) | (bPatrol ? 8 : 0) | (bCanDock ? 16 : 0) | (bLanded && bLand2 ? 32 : 0) | (bLanded && LandGate == 1 ? 64 : 0));
 	S.Team = int8(Team);
 	S.LandSide = int8(LandSide);
 	S.NumPoints = uint8(FMath::Min(bPatrol ? PatrolPts.Num() : Waypoints.Num(), 255));
 	S.LandPoint = LandPoint;
+	S.LandPoint2 = bLanded && bLand2 ? LandPoint2 : FVector::ZeroVector;
 	S.DockLand = DockBerth.Land;
 	S.Speed = FMath::RoundToFloat(Speed / 50.f) * 50.f;        // (for its bob: no need of every cm/s)
 	TArray<FVector> Course;
@@ -2332,6 +2470,9 @@ void AVLTroopShip::OnRep_NetState()
 	}
 	LandSide = NetState.LandSide != 0 ? NetState.LandSide : 1;
 	LandPoint = NetState.LandPoint;
+	bLand2 = (NetState.Flags & 32) != 0;
+	LandGate = (NetState.Flags & 64) != 0 ? 1 : 0;
+	LandPoint2 = NetState.LandPoint2;
 	DockBerth.Land = NetState.DockLand;
 	Speed = NetState.Speed;
 	if (bLanded && !bWasLanded)
@@ -2532,7 +2673,7 @@ AVLTroopShip* AVLTroopShip::InBox(const APlayerController* PC, int32 InTeam, con
 		AVLTroopShip* Ship = S.Get();
 		FVector2D P;
 		if (Ship && Ship->Team == InTeam && Ship->IsAfloat() && !Ship->IsHidden()
-			&& PC->ProjectWorldLocationToScreen(Ship->GetActorLocation() + FVector(0.f, 0.f, Deck::RailZ), P)
+			&& PC->ProjectWorldLocationToScreen(Ship->GetActorLocation() + FVector(0.f, 0.f, Ship->Plan().RailZ), P)
 			&& P.X >= Lo.X && P.X <= Hi.X && P.Y >= Lo.Y && P.Y <= Hi.Y)
 		{
 			const float D = FVector2D::DistSquared(P, (Lo + Hi) * 0.5f);
@@ -2753,8 +2894,11 @@ void UVLFleet::SpawnShips()
 	}
 }
 
-bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D& Prefer, const AVLTroopShip* For, FVLBerth& Out) const
+bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D& Prefer, const AVLTroopShip* For, FVLBerth& Out, const FVLShipPlan* ForPlan) const
 {
+	// (2026-12-01) by the plan of the ship it is for: its hull, its entry ports (two a side: a berth where both reach the
+	// ground before one where only one does)
+	const FVLShipPlan& Plan = ForPlan ? *ForPlan : AVLTroopShip::PlanOf(For);
 	UVLGrid* Grid = UVLGrid::Get(this);
 	if (!Grid || !Grid->IsBuilt() || DimX <= 0)
 	{
@@ -2764,7 +2908,7 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 	const int32 R = FMath::Min(FMath::CeilToInt(Radius / CellSize), FMath::Max(DimX, DimY));
 	const float ForYaw = For ? For->GetActorRotation().Yaw : 0.f;
 	float BestScore = TNumericLimits<float>::Max();
-	const float Along[] = { VLTroopShipDeck::SternX + 40.f, VLTroopShipDeck::SternX * 0.5f, 0.f, VLTroopShipDeck::StemX * 0.45f, VLTroopShipDeck::StemX - 150.f };
+	const float Along[] = { Plan.SternX + 40.f, Plan.SternX * 0.5f, 0.f, Plan.StemX * 0.45f, Plan.StemX - 150.f };
 	for (int32 dy = -R; dy <= R; ++dy)
 	{
 		for (int32 dx = -R; dx <= R; ++dx)
@@ -2792,7 +2936,7 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 				bool bFits = true;
 				for (const float S : Along)
 				{
-					for (const float W : { -VLTroopShipDeck::HalfBeam - 20.f, 0.f, VLTroopShipDeck::HalfBeam + 20.f })
+					for (const float W : { -Plan.HalfBeam - 20.f, 0.f, Plan.HalfBeam + 20.f })
 					{
 						const FVector2D P = Mid + Fwd * S + Side * W;
 						bFits = bFits && IsWater(P);
@@ -2820,20 +2964,37 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 				{
 					continue;
 				}
-				const FVector Gate(FVector2D(Mid + Fwd * VLTroopShipDeck::GateX + Side * (Port * VLTroopShipDeck::GateY)), ChartSeaZ + VLTroopShipDeck::GateZ);
-				const int32 Node = Grid->NearestNode(Gate, 14, Grid->MainRegion());
-				if (Node == INDEX_NONE)
+				// (the troop ship's hull is 344 cm in the half beam: a narrower or a broader one comes that much nearer or less near)
+				const float Reach = 850.f + (VLTroopShipDeck::HalfBeam - Plan.HalfBeam);
+				auto GateLand = [&](float GateX, FVector& N, float& D)
+				{
+					const FVector Gate(FVector2D(Mid + Fwd * GateX + Side * (Port * Plan.GateY)), ChartSeaZ + Plan.GateZ);
+					const int32 Node = Grid->NearestNode(Gate, 14, Grid->MainRegion());
+					if (Node == INDEX_NONE)
+					{
+						return false;
+					}
+					N = Grid->NodePos(Node);
+					D = FVector::Dist2D(N, Gate);
+					return D <= Reach && N.Z - Gate.Z >= -LandDown && N.Z - Gate.Z <= LandUp;       // (it comes alongside from there: nearer)
+				};
+				FVector N, N2;
+				float D = 0.f, D2 = 0.f;
+				const bool bGateA = GateLand(Plan.GateX, N, D);
+				const bool bGateB = Plan.bTwoGates && GateLand(Plan.Gate2X, N2, D2);
+				if (!bGateA && !bGateB)
 				{
 					continue;
 				}
-				const FVector N = Grid->NodePos(Node);
-				const float D = FVector::Dist2D(N, Gate);
-				if (D > 850.f || N.Z - Gate.Z < -LandDown || N.Z - Gate.Z > LandUp)       // (it comes alongside from there: nearer)
+				if (!bGateA)
 				{
-					continue;
+					N = N2;
+					D = D2;
 				}
-				// the nearest to where it is wanted, a short gangplank, and the heading that turns the ship least
-				const float Score = FVector2D::Distance(Mid, Prefer) + 0.5f * D + (For ? FMath::Abs(FMath::FindDeltaAngleDegrees(ForYaw, Yaw)) * 2.f : 0.f);
+				// the nearest to where it is wanted, a short gangplank, and the heading that turns the ship least; a ship with
+				// two entry ports: 15 m nearer is not worth a berth only one of them reaches the ground from
+				const float Score = FVector2D::Distance(Mid, Prefer) + 0.5f * D + (For ? FMath::Abs(FMath::FindDeltaAngleDegrees(ForYaw, Yaw)) * 2.f : 0.f)
+					+ (Plan.bTwoGates && !(bGateA && bGateB) ? 1500.f : 0.f);
 				if (Score < BestScore)
 				{
 					BestScore = Score;
@@ -2848,8 +3009,9 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 	return BestScore < TNumericLimits<float>::Max();
 }
 
-FVector2D UVLFleet::Snug(const FVLBerth& Berth) const
+FVector2D UVLFleet::Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan) const
 {
+	const FVLShipPlan& Plan = ForPlan ? *ForPlan : AVLTroopShip::TroopShipPlan();
 	// sideways toward the land, 10 cm at a time, while the water beside the hull is clear all along it
 	const UWorld* World = GetWorld();
 	const FVector2D Fwd = Dir2D(Berth.Yaw);
@@ -2862,9 +3024,9 @@ FVector2D UVLFleet::Snug(const FVLBerth& Berth) const
 	for (int32 Step = 0; World && Step < int32(MaxSlide / 10.f); ++Step)
 	{
 		bool bClear = true;
-		for (const float S : { VLTroopShipDeck::SternX + 60.f, VLTroopShipDeck::SternX * 0.5f, 0.f, VLTroopShipDeck::StemX * 0.4f, VLTroopShipDeck::StemX * 0.72f })
+		for (const float S : { Plan.SternX + 60.f, Plan.SternX * 0.5f, 0.f, Plan.StemX * 0.4f, Plan.StemX * 0.72f })
 		{
-			bClear = bClear && ClearWater(World, At + Fwd * S + Side * (VLTroopShipDeck::HalfBeam + SideGap + 10.f), ChartSeaZ, Probe);
+			bClear = bClear && ClearWater(World, At + Fwd * S + Side * (Plan.HalfBeam + SideGap + 10.f), ChartSeaZ, Probe);
 		}
 		if (!bClear)
 		{

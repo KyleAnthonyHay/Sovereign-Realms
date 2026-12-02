@@ -47,7 +47,7 @@ float AVLTroopShip::TakeHit(float Amount, int32 ByTeam)
 	LastHitTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	if (Battle)
 	{
-		Battle->PlayAt(TEXT("S_BuildingHit"), GetActorLocation() + FVector(0.f, 0.f, Deck::RailZ), 0.45f, 4500.f, 0.1f);
+		Battle->PlayAt(TEXT("S_BuildingHit"), GetActorLocation() + FVector(0.f, 0.f, Plan().RailZ), 0.45f, 4500.f, 0.1f);
 	}
 	if (IsSunk())
 	{
@@ -98,6 +98,10 @@ void AVLTroopShip::StartSinking()
 	{
 		Plank->SetVisibility(false);
 	}
+	if (Plank2)
+	{
+		Plank2->SetVisibility(false);        // (the second gangplank of a ship with two)
+	}
 	SinkT = 0.f;
 	SinkFrom = GetActorLocation();
 	if (UWorld* World = GetWorld())
@@ -128,11 +132,12 @@ void AVLTroopShip::TickSinking()
 
 float AVLTroopShip::HullDistance(const FVector& From, FVector* OutPoint) const
 {
+	const FVLShipPlan& D = Plan();          // (its own hull)
 	const FTransform& Xf = GetActorTransform();
 	FVector L = Xf.InverseTransformPosition(From);
-	const bool bInside = L.X > Deck::SternX && L.X < Deck::StemX && FMath::Abs(L.Y) < Deck::HalfBeam;
-	L.X = FMath::Clamp(L.X, double(Deck::SternX), double(Deck::StemX));
-	L.Y = FMath::Clamp(L.Y, double(-Deck::HalfBeam), double(Deck::HalfBeam));
+	const bool bInside = L.X > D.SternX && L.X < D.StemX && FMath::Abs(L.Y) < D.HalfBeam;
+	L.X = FMath::Clamp(L.X, double(D.SternX), double(D.StemX));
+	L.Y = FMath::Clamp(L.Y, double(-D.HalfBeam), double(D.HalfBeam));
 	L.Z = 0.f;
 	const FVector W = Xf.TransformPosition(L);
 	if (OutPoint)
@@ -144,15 +149,16 @@ float AVLTroopShip::HullDistance(const FVector& From, FVector* OutPoint) const
 
 FVector AVLTroopShip::HullAimPoint(const FVector& From) const
 {
+	const FVLShipPlan& D = Plan();
 	const FTransform& Xf = GetActorTransform();
 	const FVector L = Xf.InverseTransformPosition(From);
 	// the side facing From (a beam, or the bow or the stern if it is further off along the keel than abeam), a little
 	// way in so the arrow meets it, half way up
-	const float Mid = 0.5f * (Deck::SternX + Deck::StemX);
-	FVector P(FMath::Clamp(float(L.X), Deck::SternX + 150.f, Deck::StemX - 150.f), FMath::Sign(L.Y) * (Deck::HalfBeam - 40.f), 0.5f * (Deck::RailZ - 40.f - Deck::Draught));
-	if (FMath::Abs(float(L.X) - Mid) - 0.5f * (Deck::StemX - Deck::SternX) > FMath::Abs(float(L.Y)) - Deck::HalfBeam)
+	const float Mid = 0.5f * (D.SternX + D.StemX);
+	FVector P(FMath::Clamp(float(L.X), D.SternX + 150.f, D.StemX - 150.f), FMath::Sign(L.Y) * (D.HalfBeam - 40.f), 0.5f * (D.RailZ - 40.f - D.Draught));
+	if (FMath::Abs(float(L.X) - Mid) - 0.5f * (D.StemX - D.SternX) > FMath::Abs(float(L.Y)) - D.HalfBeam)
 	{
-		P = FVector(L.X > Mid ? Deck::StemX - 150.f : Deck::SternX + 150.f, FMath::Clamp(float(L.Y), -Deck::HalfBeam * 0.5f, Deck::HalfBeam * 0.5f), P.Z);
+		P = FVector(L.X > Mid ? D.StemX - 150.f : D.SternX + 150.f, FMath::Clamp(float(L.Y), -D.HalfBeam * 0.5f, D.HalfBeam * 0.5f), P.Z);
 	}
 	return Xf.TransformPosition(P);
 }
@@ -197,7 +203,6 @@ AVLTroopShip* AVLTroopShip::HullOnPath(const UWorld* World, const FVector& From,
 	AVLTroopShip* Best = nullptr;
 	OutT = 2.f;
 	// its sides up to a little under the bulwark's top: an arrow at a soldier on the deck still reaches him over it
-	const FBox Box(FVector(Deck::SternX, -Deck::HalfBeam, -Deck::Draught), FVector(Deck::StemX, Deck::HalfBeam, Deck::RailZ - 40.f));
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		AVLTroopShip* Ship = S.Get();
@@ -205,6 +210,8 @@ AVLTroopShip* AVLTroopShip::HullOnPath(const UWorld* World, const FVector& From,
 		{
 			continue;
 		}
+		const FVLShipPlan& Q = Ship->Plan();        // (each hull by its own plan)
+		const FBox Box(FVector(Q.SternX, -Q.HalfBeam, -Q.Draught), FVector(Q.StemX, Q.HalfBeam, Q.RailZ - 40.f));
 		// quick reject: the segment's nearest point to the ship's middle further than the hull's reach
 		if (FMath::PointDistToSegmentSquared(Ship->GetActorLocation(), From, To) > FMath::Square(1600.f))
 		{

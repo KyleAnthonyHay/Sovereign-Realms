@@ -505,7 +505,7 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 		E.FeetZ = HeightAt(E.At);
 		E.EyeH = Eye;
 		E.Wall.Init(400.f, NumDirs);
-		E.Scale = FMath::Max(0.1f, CVarFogShip.GetValueOnGameThread());     // (twice a swordsman's view, 2026-11-30)
+		E.Scale = FMath::Max(0.1f, CVarFogShip.GetValueOnGameThread() * Ship->SightScale);     // (twice a swordsman's view, 2026-11-30; the scout boat: 1.6 times that, 2026-12-01)
 		return true;
 	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
