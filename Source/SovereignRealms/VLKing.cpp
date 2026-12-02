@@ -1727,9 +1727,10 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 			Command->OrderMove(Builders, Ground, bRun, Command->SelectionFormation(), bQueue);
 		}
 	}
-	else if (bQueue && Units.ContainsByPredicate([Command](const AVLKing* U) { return Command->HasChain(U) || UVLCommand::IsInOrderedFight(U); }))
+	else if (bQueue && Units.ContainsByPredicate([Command](const AVLKing* U) { return Command->HasQueuedOrders(U); }))
 	{
-		// Shift with a chain of attacks under way (or an attack they were ordered into): the walk is its next order
+		// Shift with a queue under way (a chain of orders, an attack-move, an attack they were ordered into): the walk goes
+		// on its end, first in first out (UVLCommand::HasQueuedOrders)
 		Command->OrderChain(Units, nullptr, Ground, bRun, Command->SelectionFormation(), true, Rejoin);
 	}
 	else
