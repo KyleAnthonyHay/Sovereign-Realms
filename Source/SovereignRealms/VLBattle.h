@@ -101,6 +101,11 @@ namespace VLRules
 	constexpr float PriceScale = 1.25f;
 	constexpr float BuildTimeScale = 2.f;
 	inline int32 Priced(int32 Price) { return Price <= 0 ? Price : FMath::RoundToInt(Price * PriceScale / 5.f) * 5; }
+	/** A fingerprint of the economy (every price, time, housing and store: VLBuild::Specs, the levels, the troops,
+	 *  Jonathan, the ships, the repairs; VLPrices.cpp). Part of VLNet::Version(), so a game whose prices differ cannot
+	 *  join: the joining game's interface draws its own prices while the host charges its (the owner 2026-12-01: a
+	 *  build from before the +25% joined one from after it, and its cards showed the old prices). */
+	uint32 EconomyFingerprint();
 	/** The king heals when nothing has hurt him for this long (s), this much of his most health a second (both kings;
 	 *  Jonathan too, the owner 2026-12-01). */
 	constexpr float KingRestDelay = 8.f;

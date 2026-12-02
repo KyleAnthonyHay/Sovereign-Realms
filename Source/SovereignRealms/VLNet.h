@@ -44,7 +44,8 @@ namespace VLNet
 	                                    // 4: a dropped player rejoins the match under way (ClientRejoined, ServerLeaving)
 	                                    // 5: the seat is the original player's alone (?VLId=); leaving keeps it; the host pauses
 	constexpr int32 DefaultPort = 7777;
-	/** "<project version>-mp<Protocol>": what a joining game shows the host (?VLVer=), and the host compares. */
+	/** "<project version>-mp<Protocol>-e<VLRules::EconomyFingerprint>": what a joining game shows the host (?VLVer=), and
+	 *  the host compares (a game with other prices is refused too). */
 	FString Version();
 	/** This install's own secret (made once, kept in GameUserSettings.ini; -VLPlayerId= overrides it): a joining game
 	 *  sends it (?VLId=) so that on a home network the host gives the seat of a match under way back to the same game
