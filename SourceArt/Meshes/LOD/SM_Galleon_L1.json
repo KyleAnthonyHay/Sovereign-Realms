@@ -1,0 +1,21 @@
+{
+ "name": "SM_Galleon_L1",
+ "faces": 57530,
+ "collision": "none",
+ "bounds": [
+  [
+   -11.75,
+   -5.875,
+   -1.125
+  ],
+  [
+   15.25,
+   6.125,
+   22.25
+  ]
+ ],
+ "lights": [],
+ "lod_of": "SM_Galleon",
+ "voxel": 0.125,
+ "triangles": 115060
+}
