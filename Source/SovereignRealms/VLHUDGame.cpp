@@ -1536,7 +1536,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 				bAsked ? TEXT("Click (or K) again to dismiss the selected troops. They are gone for good: no refund.")
 					: TEXT("Send the selected troops away (one that is stuck, say). Asks first. No refund. King David stays."), bAsked });
 		}
-		if (Total == 1 && First != King)
+		if (Total == 1 && First != King && First->CanBePlayed())     // (POV: the heroes and the Spy only)
 		{
 			Commands.Add({ CmdControl, EVLIcon::Crown, TEXT("Enter"), TEXT("Control"), TEXT("Take control   [Enter]"), TEXT("Play this one yourself (or double-click it). Tab: the overview again."), false });
 		}

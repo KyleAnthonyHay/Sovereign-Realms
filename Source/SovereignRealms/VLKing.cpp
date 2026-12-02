@@ -1084,6 +1084,15 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 		}
 		return;
 	}
+	if (!Unit->CanBePlayed())
+	{
+		// (2026-12-01, the owner: POV is for the heroes and the Spy only; a troop is commanded from the overview)
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->PushAlert(TEXT("Only King David, Jonathan and the Spy can be played"));
+		}
+		return;
+	}
 	if (AVLTroopShip::Of(Unit) && !bDead)
 	{
 		// (2026-12-01, the owner: nobody aboard a ship is taken up; the controls go back to the king as one dies)
@@ -3151,7 +3160,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	{
 		if (AVLKing* Chosen = Cast<AVLKing>(Selected.Get()); Chosen && Chosen->Team == Team && Chosen->IsAlive())
 		{
-			TakeControlOf(Chosen);          // any of the player's own: the king, a swordsman, an archer
+			TakeControlOf(Chosen);          // one of the player's own it can play: the heroes and the Spy (CanBePlayed)
 		}
 	}
 }

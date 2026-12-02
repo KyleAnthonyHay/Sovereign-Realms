@@ -823,6 +823,41 @@ namespace
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: berth by %.0f %.0f: berth %d (%.0f %.0f); deep %d (%.0f %.0f); off %d (%.0f %.0f), a ship in the way %d, aground at 4 headings:%s; room there %.0f"),
 					At.X, At.Y, bBerth, Berth.At.X, Berth.At.Y, bDeep, Deep.X, Deep.Y, bOff, Off.X, Off.Y, F->ShipIn(Off, VLTroopShipDeck::StemX + 200.f, nullptr), *Ground, F->RoomAt(Off));
+				// the chart round the pier, 2.5 m a character, north (+Y) up: '#' not water, '~' water too narrow for a
+				// ship's middle, '.' open water, 'S' a ship's hull, 'P' the pier's own spot, 'H' the hut
+				const FVector2D Hut(H->GetHarbours()[Harbour].Hut.IsValid() ? FVector2D(H->GetHarbours()[Harbour].Hut->GetActorLocation()) : FVector2D(1e9f, 1e9f));
+				TArray<AVLTroopShip*> Near;
+				H->ShipsInReach(Harbour, Near);
+				FVLBerth Own;
+				const bool bOwn = Near.Num() > 0 && F->FindBerth(At, UVLHarbours::BerthRadius, At, Near[0], Own);
+				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: berth: for %s (its own hull not in the way): %d at %.0f %.0f yaw %.0f; the ship lies at %s"), Near.Num() ? *Near[0]->GetName() : TEXT("none"),
+					bOwn, Own.At.X, Own.At.Y, Own.Yaw, Near.Num() ? *Near[0]->GetActorLocation().ToCompactString() : TEXT("-"));
+				TArray<FBox2D> Fingers, Tees;
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					const UStaticMeshComponent* C = It->FindComponentByClass<UStaticMeshComponent>();
+					const FString Mesh = C && C->GetStaticMesh() ? C->GetStaticMesh()->GetName() : FString();
+					if (Mesh == TEXT("SM_Port_Pier") || It->ActorHasTag(TEXT("Name:Dock")))
+					{
+						const FBox B = It->GetComponentsBoundingBox(true);
+						(Mesh == TEXT("SM_Port_Pier") ? Fingers : Tees).Add(FBox2D(FVector2D(B.Min), FVector2D(B.Max)));
+					}
+				}
+				for (int32 Row = 20; Row >= -20; --Row)
+				{
+					FString Line;
+					for (int32 Col = -24; Col <= 24; ++Col)
+					{
+						const FVector2D P = At + FVector2D(Col, Row) * 250.f;
+						TCHAR C = !F->IsWater(P) ? TEXT('#') : (F->IsOpen(P) ? TEXT('.') : TEXT('~'));
+						C = (C == TEXT('#') && Fingers.ContainsByPredicate([&P](const FBox2D& B) { return B.IsInside(P); })) ? TEXT('F') : C;
+						C = (C == TEXT('#') && Tees.ContainsByPredicate([&P](const FBox2D& B) { return B.IsInside(P); })) ? TEXT('T') : C;
+						C = F->ShipIn(P, 0.f, nullptr) ? TEXT('S') : C;
+						C = FVector2D::Distance(P, At) < 125.f ? TEXT('P') : (FVector2D::Distance(P, Hut) < 125.f ? TEXT('H') : C);
+						Line.AppendChar(C);
+					}
+					UE_LOG(LogSovereignRealms, Log, TEXT("harbour: chart %+03d %s"), Row, *Line);
+				}
 			}
 			else if (What == TEXT("hurt") && Fleet && Args.Num() > 1)
 			{

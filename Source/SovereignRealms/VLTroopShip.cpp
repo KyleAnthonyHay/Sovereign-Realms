@@ -67,6 +67,13 @@ namespace
 		return Team == UVLBattle::Mine() || (Battle && Battle->IsHuman(Team));
 	}
 
+	/** (2026-12-01) Has the actor a mesh that blocks (a solid piece of a harbour's dressing: its finger piers)? */
+	bool SolidMesh(const AActor* A)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Comps(A);
+		return Comps.ContainsByPredicate([](const UStaticMeshComponent* C) { return C->GetStaticMesh() && C->IsCollisionEnabled(); });
+	}
+
 	/** Does a vertical ray through the water at P meet nothing down to a ship's draught? */
 	bool ClearWater(const UWorld* World, const FVector2D& P, float SeaZ, const FCollisionQueryParams& Params)
 	{
@@ -2918,7 +2925,13 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 	const int32 R = FMath::Min(FMath::CeilToInt(Radius / CellSize), FMath::Max(DimX, DimY));
 	const float ForYaw = For ? For->GetActorRotation().Yaw : 0.f;
 	float BestScore = TNumericLimits<float>::Max();
-	const float Along[] = { Plan.SternX + 40.f, Plan.SternX * 0.5f, 0.f, Plan.StemX * 0.45f, Plan.StemX - 150.f };
+	// (2026-12-01: the keel sampled every 2 m or so, not five times: a pier's narrow stem, 2.5 m, fell between the
+	// samples once a berth by the finger piers was allowed, and a hull lay across it)
+	float Along[12];
+	for (int32 i = 0; i < 12; ++i)
+	{
+		Along[i] = FMath::Lerp(Plan.SternX + 40.f, Plan.StemX - 150.f, i / 11.f);
+	}
 	for (int32 dy = -R; dy <= R; ++dy)
 	{
 		for (int32 dx = -R; dx <= R; ++dx)
@@ -2946,8 +2959,12 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 				bool bFits = true;
 				for (const float S : Along)
 				{
-					for (const float W : { -Plan.HalfBeam - 20.f, 0.f, Plan.HalfBeam + 20.f })
+					for (const float W : { -Plan.HalfBeam - 20.f, -Plan.HalfBeam * 0.5f, 0.f, Plan.HalfBeam * 0.5f, Plan.HalfBeam + 20.f })
 					{
+						if (!bFits)
+						{
+							break;
+						}
 						const FVector2D P = Mid + Fwd * S + Side * W;
 						bFits = bFits && IsWater(P);
 						for (const TWeakObjectPtr<AVLTroopShip>& Other : Ships)
@@ -2968,7 +2985,9 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 					}
 					FVector2D L2;
 					const FVector2D P = Mid + Fwd * S;
-					bFits = bFits && NearestLand(P, Gap + 300.f, L2) && FVector2D::DotProduct((L2 - P).GetSafeNormal(), Shore) > 0.8f;
+					// (2026-12-01, the docks' facelift: land there that is a pier, a finger pier beside the quay, ends the straight
+					// shore without spoiling it: the hull lies along the quay up to the pier)
+					bFits = bFits && NearestLand(P, Gap + 300.f, L2) && (FVector2D::DotProduct((L2 - P).GetSafeNormal(), Shore) > 0.8f || NearDock(L2, 150.f));
 				}
 				if (!bFits)
 				{
@@ -3196,7 +3215,9 @@ bool UVLFleet::EnsureChart(float SeaZ)
 	Docks.Reset();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		if (It->ActorHasTag(TEXT("Name:Dock")))
+		// (and the solid pieces of a harbour's dressing: the finger piers, SM_Port_Pier, tagged HarbourDress by
+		// Tools/ue/dress_harbours.py; its other pieces have no collision. A ship lies alongside them as at the pier)
+		if (It->ActorHasTag(TEXT("Name:Dock")) || (It->ActorHasTag(TEXT("HarbourDress")) && It->GetActorEnableCollision() && SolidMesh(*It)))
 		{
 			const FBox B = It->GetComponentsBoundingBox(true);
 			if (B.IsValid)

@@ -345,7 +345,7 @@ There are two ways to play, switched with **Tab**.
 | (platoon leaders) | a platoon gets a leader when it is formed (King David if he is in it, else its longest-serving troop that is not a Builder); the platoon's tag floats over the leader with a crown, the platoon panel's row and the selection panel show it ("led by ..." / "no leader"). The leader takes the front-middle slot of its ranks on every move, so the formation forms up on it. **If it falls the platoon has no leader** ("The leader of platoon N has fallen"): nobody steps up. A member becomes leader when you take control of it or when the platoon's members are ordered to follow it. Troops added with Ctrl + N leave the leader as he is. **While you play a platoon's leader (hero view) the whole platoon follows you**: every member falls in behind you when you take control (but those in the tower, at a Builder's work or in a fight, who join once free), and from then on any member that comes free does too (an order you gave it done, a fight over, a recruit joining, the king risen again), so orders you give members still work and they fall back in afterwards; the follow's 24 m leash holds. Leaving the hero view, they keep following. **King David always leads the king's guard** (the platoon he is in, platoon 1 at the start): at the start, after re-forming it (Ctrl + N), after a load, and when he falls and rises at the castle he goes back into the platoon he fell from and leads it again (unless it was broken up meanwhile); playing another member of his platoon does not take the lead from him |
 | U | upgrade the selected building (nothing selected: the castle) |
 | F1 | the controls overlay (every key; also the **?** button top right) |
-| Enter / double click on a unit | take control of it (back to hero) |
+| Enter / double click on a unit | take control of it (back to hero): **only King David, Jonathan and the Spy** can be played (the owner, 2026-12-01); a troop is commanded from the overview |
 
 **Making way for the unit you play** (`AVLKing::MakeWay` / `YieldTo` / `TickYield`): your own units in its path, or
 about to be, step aside smoothly as it comes (its moves pass through them meanwhile), then go back to where they
@@ -2381,7 +2381,9 @@ without a reference picture, from the grain ship's art language).
   hut (or pier; hover: its outline and name) opens the **Harbour panel**: **Buy** a button per kind of ship it sells
   (`UVLHarbours::Offers()`: name, price, cap, ship kind; one entry a kind): the troop ship 300 gold + 150 food, the
   galleon `AVLGalleon::Cost()`; at most 3 ships afloat a side, every kind together (the starting one included); it comes to a free berth by the pier (`FindBerth` within 45 m,
-  `Snug`), every berth taken: on open water off it; the troop ship's button says *Replace* with no ship left.
+  `Snug`), every berth taken: on open water off it (the docks' facelift: the finger piers, solid `HarbourDress` pieces, count as
+  docks for the berth search, `UVLFleet::FindBerth`, so a hull may lie along the quay up to one or at its head; the keel is
+  sampled every 2 m so no hull lies across a pier's stem); the troop ship's button says *Replace* with no ship left.
   **Repair**: each of the side's ships within 30 m of the hut or the pier, its hull whole at once for 0.05 gold a
   missing point (at least 10; a troop ship 160 from nothing, a galleon 240). Disabled buttons say why (gold, food, the cap, berth blocked). The
   joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
