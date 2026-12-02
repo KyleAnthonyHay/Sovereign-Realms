@@ -36,7 +36,7 @@ namespace
 		TEXT("The harbours' build times (FVLShipOffer::BuildSeconds) times this: 0 launches a ship ordered at once (tests); 0.2 five times as fast."));
 
 	/** "125 gold + 50 food" */
-	FString CostText(const FVLCost& C)
+	FString ShipCostText(const FVLCost& C)
 	{
 		return C.Food > 0 ? FString::Printf(TEXT("%d gold + %d food"), C.Gold, C.Food) : FString::Printf(TEXT("%d gold"), C.Gold);
 	}
@@ -729,7 +729,7 @@ int32 UVLHarbours::Buy(int32 Harbour, int32 Team, int32 Offer, bool bQuiet)
 	const FVLShipOrder Made = O;
 	const float Left = SecondsLeft(Made);
 	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d ordered a %s at harbour %d (order %d, %s): %s, ready in %.0f s; %d ship(s) afloat, %d on order"), Team, *Offers()[Offer].Name, Harbour,
-		Made.Id, *CostText(Made.Paid), bFirst ? TEXT("built now") : TEXT("queued"), Left, CountShips(Team), CountQueued(Team));
+		Made.Id, *ShipCostText(Made.Paid), bFirst ? TEXT("built now") : TEXT("queued"), Left, CountShips(Team), CountQueued(Team));
 	if (!bQuiet && Battle->IsHuman(Team) && GetHarbours().IsValidIndex(Harbour))
 	{
 		const FVector At = Harbours[Harbour].At;
@@ -775,7 +775,7 @@ AVLTroopShip* UVLHarbours::Launch(const FVLShipOrder& Order)
 	}
 	Berths[Harbour].At = -100.0;            // (that berth is taken now)
 	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d launched %s (%s, order %d) at %.0f %.0f, slip %d (%s paid); %d ship(s) now, %s"), Team, *Ship->GetName(), *Offers()[Offer].Name, Order.Id,
-		Lie.X, Lie.Y, Ship->GetSlip(), *CostText(Order.Paid), CountShips(Team), Ship->IsLanded() ? TEXT("landed") : TEXT("off the shore"));
+		Lie.X, Lie.Y, Ship->GetSlip(), *ShipCostText(Order.Paid), CountShips(Team), Ship->IsLanded() ? TEXT("landed") : TEXT("off the shore"));
 	if (!Order.bQuiet && Battle->IsHuman(Team))
 	{
 		const FVector At = Ship->GetActorLocation();
@@ -803,12 +803,12 @@ bool UVLHarbours::Cancel(int32 Harbour, int32 Team, int32 OrderId, bool bQuiet)
 	Battle->AddStock(Team, EVLRes::Gold, Back.Gold, true);
 	Battle->AddStock(Team, EVLRes::Food, Back.Food, true);
 	const FString Name = Offers().IsValidIndex(O.Offer) ? Offers()[O.Offer].Name : FString(TEXT("Ship"));
-	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d cancelled the %s of order %d at harbour %d (%.0f%% built): %s back of %s"), Team, *Name, O.Id, Harbour, O.Frac * 100.f, *CostText(Back),
-		*CostText(O.Paid));
+	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d cancelled the %s of order %d at harbour %d (%.0f%% built): %s back of %s"), Team, *Name, O.Id, Harbour, O.Frac * 100.f, *ShipCostText(Back),
+		*ShipCostText(O.Paid));
 	if (!bQuiet && Battle->IsHuman(Team) && GetHarbours().IsValidIndex(Harbour))
 	{
 		const FVector At = Harbours[Harbour].At;
-		Battle->PushAlertTo(Team, FString::Printf(TEXT("%s cancelled: %s back"), *Name, *CostText(Back)), EVLAlert::Info, &At);
+		Battle->PushAlertTo(Team, FString::Printf(TEXT("%s cancelled: %s back"), *Name, *ShipCostText(Back)), EVLAlert::Info, &At);
 	}
 	PushNetOrders();
 	return true;
@@ -832,12 +832,12 @@ void UVLHarbours::TickOrders()
 	}
 	// each harbour builds the first of its orders; time left over (a ship finished within this step, or BuildScale 0)
 	// goes to the next
-	TArray<int32> Yards;
+	TArray<int32> Busy;
 	for (const FVLShipOrder& O : Orders)
 	{
-		Yards.AddUnique(O.Harbour);
+		Busy.AddUnique(O.Harbour);
 	}
-	for (const int32 H : Yards)
+	for (const int32 H : Busy)
 	{
 		float Budget = Dt;
 		for (int32 Guard = 0; Guard < 8; ++Guard)
