@@ -73,7 +73,7 @@ namespace
 	constexpr float RiderOver = 0.25f;      // seconds pushed against the side (or toward a deck from ashore) to go over it
 	constexpr float PortReach = 80.f;       // cm along the keel from an entry port's middle within which one goes out onto its gangplank
 	constexpr float BoardReach = 300.f;     // cm (on the ground plane) from a deck's walkable edge within which one ashore steps onto it (over the bulwark and a stride of water)
-	constexpr float OverReach = 300.f;      // ... and from it to the ground (or another deck: 230) one on it steps onto over the side
+	constexpr float OverReach = 300.f;      // ... and from it to the ground (or another deck) one on it steps onto over the side
 	constexpr float FootReach = 100.f;      // ... from a gangplank's foot within which one ashore goes up it
 
 	TAutoConsoleVariable<int32> CVarDeckRide(TEXT("vl.Deck.Ride"), 1,
@@ -563,8 +563,8 @@ bool AVLTroopShip::RiderStepOver(int32 Index, const FVector2D& Out)
 	for (const float Reach : { 70.f, 120.f, 170.f, 230.f, OverReach })
 	{
 		const FVector P = Feet + Way * Reach;
-		// another ship's deck lying alongside (its walkable edge within 2.3 m of this one's): into its frame
-		for (const TWeakObjectPtr<AVLTroopShip>& S : Reach <= 230.f ? Ships : NoShips)
+		// another ship's deck lying alongside (its walkable edge within OverReach of this one's: two hulls kept SideGap apart): into its frame
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Ships)
 		{
 			AVLTroopShip* Other = S.Get();
 			if (!Other || Other == this || !Other->IsAfloat())
@@ -831,8 +831,13 @@ void AVLTroopShip::NetTickOwnRider(AVLKing* Own, float Dt)
 
 void AVLTroopShip::NetSmoothDeck(float Dt)
 {
-	// the joining game: those on its deck (attached to its hull: the host's attachment) are put by the host ten times a
-	// second; between its words they are eased to it here, in the hull's own space, and their walk drawn from that
+	// the joining game: its player's camera on this deck turns with the ship and does not trail it (as the host's)
+	const float YawNow = GetActorRotation().Yaw;
+	DeckCamera(bLastFrameYaw ? FMath::FindDeltaAngleDegrees(LastFrameYaw, YawNow) : 0.f);
+	LastFrameYaw = YawNow;
+	bLastFrameYaw = true;
+	// those on its deck (attached to its hull: the host's attachment) are put by the host ten times a second; between
+	// its words they are eased to it here, in the hull's own space, and their walk drawn from that
 	const float Ease = 1.f - FMath::Exp(-12.f * Dt);
 	const FTransform& Xf = Hull->GetComponentTransform();
 	for (USceneComponent* Child : Hull->GetAttachChildren())

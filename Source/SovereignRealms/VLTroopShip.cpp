@@ -2170,7 +2170,7 @@ void AVLTroopShip::StartDock(const FVLBerth& Berth)
 	Speed = 0.f;
 	DockFrom = FVector2D(GetActorLocation());
 	DockFromYaw = GetActorRotation().Yaw;
-	DockTo = Fleet ? Fleet->Snug(Berth, &Plan()) : Berth.At;
+	DockTo = Fleet ? Fleet->Snug(Berth, &Plan(), this) : Berth.At;
 	DockToYaw = DockFromYaw + FMath::FindDeltaAngleDegrees(DockFromYaw, Berth.Yaw);       // (the short way round)
 	DockShore = Berth.Shore;
 	const float Dist = FVector2D::Distance(DockFrom, DockTo);
@@ -3082,7 +3082,7 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 	return BestScore < TNumericLimits<float>::Max();
 }
 
-FVector2D UVLFleet::Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan) const
+FVector2D UVLFleet::Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan, const AVLTroopShip* For) const
 {
 	const FVLShipPlan& Plan = ForPlan ? *ForPlan : AVLTroopShip::TroopShipPlan();
 	// sideways toward the land, 10 cm at a time, while the water beside the hull is clear all along it
@@ -3101,11 +3101,23 @@ FVector2D UVLFleet::Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan) cons
 		{
 			bClear = bClear && ClearWater(World, At + Fwd * S + Side * (Plan.HalfBeam + SideGap + 10.f), ChartSeaZ, Probe);
 		}
+		// (2026-12-02) nor into another ship lying alongside nearer the land (the chart's water does not know of ships:
+		// a ship bought or docking slid through one moored at the quay and lay overlapping it)
+		const FVector2D Next = At + Side * 10.f;
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Ships)
+		{
+			const AVLTroopShip* Other = S.Get();
+			if (bClear && Other && Other != For && Other->IsAfloat()
+				&& HullGap(Next, Berth.Yaw, Plan, FVector2D(Other->GetActorLocation()), Other->GetActorRotation().Yaw, Other->Plan()) < SideGap)
+			{
+				bClear = false;
+			}
+		}
 		if (!bClear)
 		{
 			break;
 		}
-		At += Side * 10.f;
+		At = Next;
 	}
 	return At;
 }

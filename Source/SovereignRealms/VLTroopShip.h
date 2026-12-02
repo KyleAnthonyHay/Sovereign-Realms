@@ -854,7 +854,7 @@ public:
 	bool FindBerth(const FVector2D& Around, float Radius, const FVector2D& Prefer, const AVLTroopShip* For, FVLBerth& Out, const FVLShipPlan* ForPlan = nullptr) const;
 	/** Where a ship in that berth lies once it has come sideways to the land: the water beside its hull clear to SideGap.
 	 *  ForPlan: the plan of the ship it is for (the troop ship's by default; a kind not yet put out: its class's). */
-	FVector2D Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan = nullptr) const;
+	FVector2D Snug(const FVLBerth& Berth, const FVLShipPlan* ForPlan = nullptr, const AVLTroopShip* For = nullptr) const;     // (For: the ship itself, docking: not kept clear of)
 	float GetSeaZ() const { return ChartSeaZ; }
 
 private:

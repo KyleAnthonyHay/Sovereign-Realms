@@ -122,6 +122,14 @@ def plank(p):
     st = goto(p, 300.0, 0.0, max_s=8.0)
     p.shot("plank_deck")
     print("to the mast: local %.0f,%.0f,%.0f" % (st["played"]["lx"], st["played"]["ly"], st["played"]["lz"]))
+    # a hop (Space): up over the deck and down onto it again, still in its frame
+    p.g.send("vl.Jump")
+    time.sleep(0.22)
+    t = p.g.ask("vl.Deck riders", 0.05)
+    hop = re.search(r"deck: ship \S+ rider \S+(?: \S+)? team \d local [-\d]+,[-\d]+ yaw [-\d]+ plank [-\d]+ t [-\d]+ hop ([-\d]+)", t)
+    time.sleep(1.0)
+    st = state(p)
+    print("a hop: %s cm over the deck in the air; after it: on %s local z %.0f" % (hop.group(1) if hop else "?", st["played"]["on"], st["played"]["lz"]))
     # up the stern castle's stairs (on the -Y side) and onto it
     st = goto(p, -380.0, -215.0, max_s=8.0)
     st = goto(p, -700.0, -215.0, max_s=8.0)
@@ -267,6 +275,79 @@ def camera(p):
         print("track: %(unit)s: frames %(frames)d standing %(standing)d, turned %(turned).0f; body max %(max).3f drift %(drift).3f; cam %(cam)s" % t)
 
 
+def cross(p):
+    """Two ships of the player's lying side by side at sea: the King walks over the side from one deck onto the other,
+    and back."""
+    g = p.g
+    s, sh, st = own_ship(p)
+    if st["played"]["on"] != s["name"]:
+        g.ask(["vl.Ship #%d put heroes" % s["i"]], 0.8)
+        g.send(["vl.Mode hero"])
+        time.sleep(1.0)
+    if sh["landed"]:
+        chart = smp.Chart(g.ask("vl.Ship #%d chart 120" % s["i"], 2.0), (s["x"], s["y"]))
+        tg = smp.pick_targets(chart, (s["x"], s["y"]))
+        smp.order(g, s["i"], "sail %.0f %.0f" % tuple(tg["open"]), s["name"], 150)
+    st = state(p)
+    sh = st["ships"][s["name"]]
+    yaw = sh["yaw"]
+    side = (-math.sin(math.radians(yaw)), math.cos(math.radians(yaw)))       # starboard (+Y of the hull)
+    off = 344.0 + 350.0 + 55.0
+    t = g.ask("vl.Ship spawn galleon 0 %.0f %.0f %.0f" % (sh["x"] + side[0] * off, sh["y"] + side[1] * off, yaw), 1.5)
+    m = re.search(r"vl.Ship spawn: (\S+) \((.*?)\)[^\n]*", t)
+    print("cross: alongside %s: %s" % (s["name"], m.group(0) if m else "none"))
+    if not m:
+        return
+    since = g.size()
+    st = goto(p, 0.0, sh["half"] - 30.0, max_s=8.0)
+    st = push(p, 0.0, 1.0, 1.0)
+    print("cross: over the side: on %s riding %s local %.0f,%.0f" % (st["played"]["on"], st["played"]["riding"], st["played"]["lx"], st["played"]["ly"]))
+    p.shot("cross_over")
+    if st["played"]["on"] == m.group(1):
+        st = goto(p, 0.0, -(st["ships"][m.group(1)]["half"] - 30.0), max_s=8.0)
+        st = push(p, 0.0, -1.0, 1.0)
+        print("cross: and back: on %s riding %s" % (st["played"]["on"], st["played"]["riding"]))
+    for ln in log_since(p, since):
+        print("  " + ln)
+
+
+def castoff(p):
+    """Foes on the deck of a landed ship (the player's, nobody of its side aboard to fight them... a defender holds it):
+    the ship sails; THE RULE: the boarders leap ashore, nobody rides along."""
+    g = p.g
+    s, sh, st = own_ship(p)
+    if not sh["landed"]:
+        dock_home(p, s)
+        s, sh, st = own_ship(p)
+    if not sh["plank"]:
+        print("castoff: not landed: skipped")
+        return
+    foot = sh["plank"][0]["world"]
+    g.send(["vl.SpawnUnit Archer 2"])
+    time.sleep(1.0)
+    g.ask(["vl.Ship #%d put all" % s["i"]], 0.6)
+    g.send(["vl.SpawnTeam Archer 1 %.0f %.0f 2" % (foot[0], foot[1])])
+    time.sleep(1.0)
+    since = g.size()
+    g.ask("vl.Ship #%d storm near 20" % s["i"], 0.5)
+    t0 = time.time()
+    while time.time() - t0 < 15:
+        st = state(p)
+        if len([h for h in st["hands"] if h["ship"] == s["name"] and h["stage"] == 2]) >= 1:
+            break
+        time.sleep(0.5)
+    print("castoff: %d boarder(s) on the deck" % len([h for h in st["hands"] if h["ship"] == s["name"] and h["stage"] == 2]))
+    chart = smp.Chart(g.ask("vl.Ship #%d chart 120" % s["i"], 2.0), (s["x"], s["y"]))
+    tg = smp.pick_targets(chart, (s["x"], s["y"]))
+    smp.order(g, s["i"], "sail %.0f %.0f" % tuple(tg["open"]), s["name"], 10, wait_end=False)
+    time.sleep(3.0)
+    st = state(p)
+    print("castoff: under sail: %d deck hand(s) left on it" % len([h for h in st["hands"] if h["ship"] == s["name"]]))
+    for ln in log_since(p, since, r"(?:ship|deck): [^\n]*(?:leap|casts off|is on the deck)[^\n]*")[:6]:
+        print("  " + ln)
+    g.send("vl.Ship #%d stop" % s["i"])
+
+
 def dock_home(p, s):
     if s["land"] and s["land"] != (0.0, 0.0):
         r = smp.order(p.g, s["i"], "sail %.0f %.0f" % s["land"], s["name"], 150)
@@ -330,7 +411,7 @@ def capture(p):
         return
     fs = foes[-1]
     since = g.size()
-    st = walk_up(p, fs, 250.0)
+    st = walk_up(p, fs, 120.0)
     time.sleep(1.0)
     st = state(p)
     p.shot("capture")
@@ -381,7 +462,7 @@ def sink(p):
 def kinds(p):
     """A galleon, a Hulk and a scout boat of the player's: troops aboard, out and a sharp turn, measured; home, unload."""
     g = p.g
-    for kind in ("galleon", "transport", "scout"):
+    for kind in ("transport", "galleon", "scout"):
         t = g.ask("vl.Ship spawn %s 0" % kind, 1.5)
         m = re.search(r"vl.Ship spawn: (\S+) \((.*?)\)[^\n]*", t)
         print("spawn %s: %s" % (kind, m.group(0) if m else "none"))
@@ -436,4 +517,4 @@ def heroes(p):
         p.shot("hero_%s" % who.lower())
 
 
-SCENARIOS = {"plank": plank, "side": side, "ride": ride, "camera": camera, "storm": storm, "capture": capture, "sink": sink, "kinds": kinds, "heroes": heroes}
+SCENARIOS = {"plank": plank, "side": side, "ride": ride, "camera": camera, "cross": cross, "castoff": castoff, "storm": storm, "capture": capture, "sink": sink, "kinds": kinds, "heroes": heroes}
