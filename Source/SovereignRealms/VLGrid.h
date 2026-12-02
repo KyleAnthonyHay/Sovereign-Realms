@@ -132,6 +132,15 @@ public:
 	 * over. vl.Opt.ParallelRoutes 0: nothing is done here (FindPath searches as it comes to each).
 	 */
 	void PrewarmRoutes(TConstArrayView<TPair<FVector, FVector>> Pairs);
+	/**
+	 * (2026-12-02) Where troops coming off a gangplank form up: ground of From's own region reached from From within a
+	 * short walk (no longer than the straight line by a third and 2 m: not up a bank by a ramp far off, nor round a
+	 * creek), as near Want along Dir as can be and off its line as little, with room round it (none of its
+	 * nodes within two cells beside a wall, the water's edge or a drop). False: none (the caller keeps its own).
+	 */
+	bool GroundAhead(const FVector& From, const FVector2D& Dir, float Want, FVector& Out, bool bRoom = true) const;      // (bRoom false: the node itself off the walls is enough)
+	/** (2026-12-02) Is there a node at P (its own cell, the floor nearest its height) that is not beside a wall? */
+	bool IsOpenGround(const FVector& P) const;
 	/** Formation slots made standable: kept if they can be walked to from the goal nearby, else moved to such ground. */
 	void FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArray<FVector>& Out) const;
 	/** Can a unit walk straight from From to To, over joined floors (bOffWalls: not brushing a wall on the way)? To is

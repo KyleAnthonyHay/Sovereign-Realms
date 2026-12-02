@@ -59,11 +59,14 @@ def spread(berths, n):
     return out
 
 
-def shot(g, shots, name, x, y):
-    g.send(["vl.Mode overview", "vl.Look %.0f %.0f 0.2" % (x, y)])
+def shot(g, shots, name, x, y, z=-500.0):
+    """From straight over the point, the path grid drawn round it (vl.Grid: green open, yellow by a wall, the water
+    wall's and the trap wall's posts red)."""
+    g.send(["vl.Mode overview", "vl.Grid %.0f %.0f 1600" % (x, y), "vl.View free %.0f %.0f %.0f -89 0 60" % (x, y, z + 2900.0)])
     time.sleep(1.2)
     g.send("vl.Shot unload_%s" % name)
     time.sleep(0.8)
+    g.send("vl.View follow")
     src = os.path.join(smp.SAVED, "Screenshots", "VL", "unload_%s.png" % name)
     for _ in range(20):
         if os.path.exists(src):

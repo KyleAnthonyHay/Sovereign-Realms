@@ -268,6 +268,14 @@ public:
 	void Moor(const FVector& At, float Yaw);
 	/** (tests: vl.Ship remove) Everyone aboard put ashore by the gangplank's foot (at sea: where they are), the ship gone. */
 	void Scrap();
+	/**
+	 * (2026-12-02) The hero camera's arm (UVLHeroBoom) kept out of the ships' solid parts: their camera boxes (the hull
+	 * under the deck, bulwarks, castles, masts, the crow's nest; ropes and sails have none; VLTroopShipDeckFrame.cpp).
+	 * Pivot: where the arm starts; InOutEye: where it puts the camera, brought in along the arm to the first box in the
+	 * way (a mast hard by the hero is not come in front of: the eye only kept out of it). InOutArm: the boom's own memory
+	 * (-1 at first): in at once, out again eased. True: the eye was moved. vl.Deck.CamBoxes 0|1|2 (2: drawn).
+	 */
+	static bool KeepCameraOut(const UObject* WorldContext, const FVector& Pivot, FVector& InOutEye, float& InOutArm, float DeltaTime);
 
 	// ---- docking
 	/** Within DockRange of a berth (and not docked): the dock button shows. */
@@ -562,6 +570,13 @@ private:
 	bool StartLeg(const FVector& Point, bool bLast);
 	FVector2D PathFrom = FVector2D::ZeroVector;     // (2026-11-30) where the stretch of the way to Path[0] begins (it steers along it)
 	float ShipWait = 0.f;               // ... seconds another ship has stood in its way
+	float SlipT = 0.f;                  // (2026-12-02) slipping past a ship that held it: on until its hull is clear of every ship
+	float ApartCheck = 0.f;             // (2026-12-02) lying still: when it last looked for a hull overlapping its own (TickApart)
+	bool bApart = false;                // ... and one does: it is drawing off it
+	/** (2026-12-02) Lying still (not sailing, docking or landing anyone) with another ship's hull overlapping its own (a
+	 *  ship that slipped past and stopped there, two put at one spot): the one that gives way draws off sideways, a
+	 *  little at a time, to where they no longer touch (the one not landed, else the smaller). */
+	void TickApart(float Dt);
 	float DockTry = 0.f;
 	float GoalCheck = 0.f;              // ... seconds to its next look whether a ship lies where it is to stop
 	bool bAstern = false;
