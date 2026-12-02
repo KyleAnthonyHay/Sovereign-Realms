@@ -3121,7 +3121,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		{
 			OverviewFocus = FVector(Selected->GetActorLocation().X, Selected->GetActorLocation().Y, 0.f);
 		}
-		else if (const UVLBattle* Battle = UVLBattle::Get(this))
+		else if (Battle)
 		{
 			if (const AActor* Castle = Battle->GetCastle(Team))
 			{
