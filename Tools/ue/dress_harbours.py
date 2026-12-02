@@ -11,10 +11,22 @@ A harbour is each SM_Dock of the level (the T pier, tagged Name:Dock). Everythin
 (x along the quay, y out to sea, the quay's edge at y = 0) and only where the level has room for it: every piece is
 tried against the level itself (traces from above), so the same rules dress every map, and a map with no quay (the
 pier at the foot of a stair: The Realm, Crownfall) gets the boat only. What is laid:
-  SM_Port_Pier       up to two finger piers, 11 and 21 m along the quay from the T pier (the harbour house's side
-                     first): only where the quay is whole behind them and the water open before them, never by the
-                     crane. They are solid, as SM_Dock is: units walk on them, ships sail round them and can lie at them.
-                     The T pier's head and the troop ship's berth at it (y 14 .. 19) stay clear: a pier ends at y = 10.
+  SM_Port_PierLong   (2026-12-02, the owner: "the boats should dock parallel with the extended wood planks ... how else
+                     would three boats fit at one time? widen the planks a little bit so that the boats can fit in
+                     between"; "the dock plank extensions probably have to be a bit longer too") two long finger piers,
+                     22 m out, laid so that the T pier and the two fingers make THREE SLIPS, one for each ship a side may
+                     have (UVLHarbours::MaxShips): between the T pier and the first finger, between the two fingers, and
+                     along the outer side of the last one. A slip is 9 m of clear water between the piles (a Hulk, 7.9 m
+                     over its shields, with half a metre either side), so the fingers stand 14.9 and 27.1 m from the T
+                     pier (one side of it), or 14.9 m either side of it. Every such layout is tried against the level
+                     (the quay whole behind each finger, open water under each finger, in each slip out to 27.5 m where
+                     the longest hull's stern lies, and before it out to 55 m where a ship lines up to come in) and the
+                     one with the most slips, then the most quay at their heads, then the most compact, is laid. They
+                     are solid, as SM_Dock is: units walk on them; the ships glide in and out of the slips
+                     (VLTroopShip.cpp).
+  HD_Slip<n>         a TargetPoint per slip (tags HarbourSlip, Slip:<n>, SlipW:<cm>, SlipLen:<cm>, SlipSide:<+-1>): the
+                     middle of the slip's head on the quay's edge, turned out to sea; SlipSide the side (of the point's
+                     right) of the finger the ship's gangplank goes to. The game finds the slips by these (UVLFleet).
   SM_Port_Boardwalk  a plank walk 2 m deep along the quay's edge from pier to pier (no collision)
   SM_Port_Bollard, SM_LanternPost (with its lamp), SM_CrateStack / SM_Barrel / SM_Sacks / SM_Crate, SM_Port_Nets,
   SM_Port_Rowboat    no collision, all of them: they change no path, no berth and no chart
@@ -38,10 +50,10 @@ eal = unreal.EditorAssetLibrary
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-# Where the rule's finger piers would take a harbour's second berth, the piers are given by hand: (level, the T pier's
-# label) -> their places along the quay (m). Stonebridge Vale, the player's harbour: the quay west of the T pier
-# (20 m, the harbour house's side) is where a second hull lies, so its one finger pier stands east, past the crane.
-PIERS = {("L_StonebridgeVale", "SM_Dock"): [15.5]}
+# The slips (m, the pier's frame): T_HALF the T pier's head with its piles (SM_Dock.json), FING_HALF a finger with its
+# piles and lamps (SM_Port_PierLong.json), SLIP_W the clear water of a slip, FING_LEN a finger's length, STERN where the
+# longest hull's stern lies (its stem 1.5 m off the quay), LANE how far out a ship lines up to come in.
+T_HALF, FING_HALF, SLIP_W, FING_LEN, STERN, LANE = 4.25, 1.625, 9.0, 22.0, 27.5, 55.0
 LAMP = dict(lumens=9.0, radius=480.0, draw=30000.0, fade=8000.0, color=(1.0, 0.76, 0.48))       # build_level.py's lamps
 
 
@@ -162,6 +174,53 @@ def goods(f, items, folder, dock=None, roots=()):
     return n
 
 
+def layouts(side):
+    """Every layout of two fingers and three slips round the T pier at x = 0: [(fingers, [(slip middle, its finger)])].
+    One side (d): the fingers at d * 14.875 and d * 27.125, the slips between the T pier and the first, between the
+    two, and outside the second. Both sides: a finger 14.875 m either side, a slip each side of the T pier and one
+    outside a finger. The harbour house's side first."""
+    f1 = T_HALF + SLIP_W + FING_HALF
+    pitch = SLIP_W + 2.0 * FING_HALF
+    s0 = T_HALF + SLIP_W * 0.5
+    out = []
+    for d in (side, -side):
+        out.append(([d * f1, d * (f1 + pitch)], [(d * s0, d * f1), (d * (s0 + pitch), d * f1), (d * (f1 + pitch + FING_HALF + SLIP_W * 0.5), d * (f1 + pitch))]))
+    for d in (side, -side):
+        out.append(([d * f1, -d * f1], [(d * s0, d * f1), (-d * s0, -d * f1), (d * (f1 + FING_HALF + SLIP_W * 0.5), d * f1)]))
+    return out
+
+
+def root_ok(f, x, crane_x):
+    """Bare quay behind a finger's root (where its troops come ashore), the crane's foot not on it."""
+    if any(abs(x - cx) < FING_HALF + 1.8 and cy > -3.6 for (cx, cy) in crane_x):
+        return False
+    return all_are(f, "quay", [(x + dx, y) for dx in (-1.6, 0.0, 1.6) for y in (-0.6, -1.4, -2.2)])
+
+
+def finger_ok(f, x):
+    return all_are(f, "water", [(x + dx, y) for dx in (-1.6, 0.0, 1.6) for y in (1.0, 3.5, 6.0, 8.5, 11.0, 13.5, 16.0, 18.5, 21.0, FING_LEN + 0.5)])
+
+
+def slip_ok(f, c):
+    """Open water where a hull lies in the slip (out to STERN) and where it lines up before it (out to LANE)."""
+    hw = SLIP_W * 0.5 - 0.3
+    lie = [(c + dx, y) for dx in (-hw, -hw * 0.5, 0.0, hw * 0.5, hw) for y in (1.0, 3.5, 6.0, 8.5, 11.0, 13.5, 16.0, 18.5, 21.0, 23.5, 26.0, STERN)]
+    lane = [(c + dx, y) for dx in (-6.0, 0.0, 6.0) for y in (31.0, 37.0, 43.0, 49.0, LANE)]
+    return all_are(f, "water", lie + lane)
+
+
+def slip_mark(f, k, c, land, folder):
+    """The slip's mark for the game (UVLFleet finds the slips by it): the middle of its head on the quay's edge, turned
+    out to sea; SlipSide +1: its finger lies to the mark's right (the frame's -x), -1 to its left."""
+    a = eas.spawn_actor_from_class(unreal.TargetPoint, f.world(c, 0.0, 0.0), unreal.Rotator(roll=0.0, pitch=0.0, yaw=f.yaw + 90.0))
+    a.set_actor_label("HD_Slip%d" % k)
+    a.set_folder_path(folder)
+    a.tags = [unreal.Name(TAG), unreal.Name("HarbourSlip"), unreal.Name("Slip:%d" % k), unreal.Name("SlipW:%d" % int(round(SLIP_W * 100.0))),
+              unreal.Name("SlipLen:%d" % int(round(FING_LEN * 100.0))), unreal.Name("SlipSide:%d" % (1 if land < c else -1))]
+    SPAWNED.append(a)
+    return a
+
+
 def dress(dock, actors, folder):
     f = Frame(dock)
     here = [a for a in actors if abs(f.local(a.get_actor_location())[0]) < 60 and abs(f.local(a.get_actor_location())[1]) < 45]
@@ -172,19 +231,30 @@ def dress(dock, actors, folder):
     if hut is not None and f.local(hut.get_actor_location())[0] < 0:
         side = -1.0
     crane_x = [f.local(a.get_actor_location()) for a in cranes]
-    out = dict(piers=[], walk=0, bollards=0, lanterns=0, goods=0, nets=0, boat=0, lamps=0)
+    out = dict(piers=[], slips=[], walk=0, bollards=0, lanterns=0, goods=0, nets=0, boat=0, lamps=0)
 
-    # ---- the finger piers
-    for x in PIERS.get((world.get_name(), dock.get_actor_label()), (side * 11.0, side * 21.0, -side * 11.0, -side * 21.0)):
-        if len(out["piers"]) >= 2:
-            break
-        if any(abs(x - cx) < 4.5 and cy > -9.0 for (cx, cy) in crane_x):
+    # ---- the slips and their finger piers (see the docstring): each layout tried, the best laid
+    best = None
+    for (fingers, slips) in layouts(side):
+        ok = all(root_ok(f, x, crane_x) and finger_ok(f, x) for x in fingers)
+        good = [(c, land) for (c, land) in slips if ok and slip_ok(f, c)]
+        if not ok or len(good) < 2:
             continue
-        quay = [(x + dx, y) for dx in (-1.6, 0.0, 1.6) for y in (-0.6, -1.3, -2.0)]
-        sea = [(x + dx, y) for dx in (-3.0, -1.5, 0.0, 1.5, 3.0) for y in (0.9, 2.5, 5.0, 7.5, 10.0, 12.5)]
-        if all_are(f, "quay", quay) and all_are(f, "water", sea):
-            put("SM_Port_Pier", f, x, 0.0, 0.0, 0.0, solid=True, folder=folder)
+        heads = sum(1 for (c, _) in good for dx in (-3.0, 0.0, 3.0) if probe(f, c + dx, -1.0)[0] == "quay")
+        extent = max(abs(c) + SLIP_W * 0.5 for (c, _) in good)
+        key = (len(good), heads, -extent)
+        if best is None or key > best[0]:
+            best = (key, fingers, good)
+    if best is None:
+        print("  %s: no room for the slips here: no finger piers" % dock.get_actor_label())
+    else:
+        _key, fingers, good = best
+        for x in fingers:
+            put("SM_Port_PierLong", f, x, 0.0, 0.0, 0.0, solid=True, folder=folder)
             out["piers"].append(x)
+        for k, (c, land) in enumerate(good):
+            slip_mark(f, k, c, land, folder)
+            out["slips"].append(c)
     roots = sorted([0.0] + out["piers"])
 
     # ---- the plank walk along the quay's edge, from 3 m before the first pier to 3 m past the last
@@ -234,9 +304,12 @@ def dress(dock, actors, folder):
         out["goods"] += goods(cf, [("SM_CrateStack", -2.7, 1.0, 35.0, 0.8), ("SM_Barrel", -2.5, -1.0, 0.0, 0.4), ("SM_Sacks", 0.2, -2.6, 15.0, 0.7),
                                    ("SM_Crate", 1.9, -2.3, -20.0, 0.35), ("SM_Barrel", -0.3, 2.5, 0.0, 0.4)], folder, f, roots)
 
-    # ---- the rowing boat: between the T pier and the first finger pier, else alongside the walkway
-    spots = [((p * 0.5) + (0.8 if p > 0 else -0.8), 4.6, 82.0 if p > 0 else 98.0) for p in out["piers"][:1]] + [(side * 3.9, 4.2, 88.0), (-side * 3.9, 4.2, 92.0)]
+    # ---- the rowing boat: alongside the T pier's walkway or outside the last finger, never in a slip
+    edge = max([abs(p) for p in out["piers"]] + [0.0])
+    spots = [(side * 3.9, 4.2, 88.0), (-side * 3.9, 4.2, 92.0), (edge + FING_HALF + 1.6, 4.6, 88.0), (-edge - FING_HALF - 1.6, 4.6, 92.0)]
     for (x, y, yaw) in spots:
+        if any(abs(x - c) < SLIP_W * 0.5 + 1.2 for c in out["slips"]):
+            continue
         if all_are(f, "water", [(x + dx, y + dy) for dx in (-0.9, 0.0, 0.9) for dy in (-2.2, 0.0, 2.2)]):
             put("SM_Port_Rowboat", f, x, y, -1.0, yaw, folder=folder)
             out["boat"] += 1
@@ -260,8 +333,8 @@ def main():
             root = str(d.get_folder_path()).split("/")[0] or "Harbour"
             o = dress(d, actors, root + "/HarbourDress")
             l = d.get_actor_location()
-            print("%s: %s at (%.0f, %.0f) m: piers at x = %s, %d walk, %d bollards, %d lanterns, %d goods, %d nets, %d boat, %d house lamps" % (
-                name, d.get_actor_label(), l.x / 100.0, l.y / 100.0, o["piers"], o["walk"], o["bollards"], o["lanterns"], o["goods"], o["nets"], o["boat"], o["lamps"]))
+            print("%s: %s at (%.0f, %.0f) m: piers at x = %s, slips at x = %s, %d walk, %d bollards, %d lanterns, %d goods, %d nets, %d boat, %d house lamps" % (
+                name, d.get_actor_label(), l.x / 100.0, l.y / 100.0, o["piers"], o["slips"], o["walk"], o["bollards"], o["lanterns"], o["goods"], o["nets"], o["boat"], o["lamps"]))
         print("%s: %d pieces laid (%d taken away first)" % (name, len(SPAWNED), len(old)))
     if SAVE and (SPAWNED or old):
         les.save_current_level()
