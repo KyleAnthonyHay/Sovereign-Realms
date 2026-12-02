@@ -29,8 +29,9 @@ struct FVLBerth;
  *            again at once, for RepairGoldPerHp gold a point of health it lacks (at least RepairMinGold): half the
  *            castle corners' rate, so a hull mended from nothing costs about half a new ship's gold.
  *   BUY      a new ship of a kind the harbour sells (Offers(): one entry a kind, its price, its cap; the panel has a
- *            Buy button for each) at a free berth by the pier (UVLFleet::FindBerth within BerthRadius, alongside it as the
- *            level's own are put: UVLFleet::Snug, SpawnShip; every berth taken: on open water off the pier, UVLFleet::GoalNear),
+ *            Buy button for each) in a free slip of the harbour (2026-12-02: UVLFleet::FindBerth within BerthRadius gives
+ *            the slips first, FVLSlip; a harbour without slips: a free berth by the pier, UVLFleet::Snug), SpawnShip; every
+ *            slip taken: on open water off the pier, UVLFleet::GoalNear, never at another berth there),
  *            for its price; at most MaxShips afloat a side (every kind, the starting ones included), and at most its own
  *            Cap of that kind.
  *
@@ -105,7 +106,7 @@ public:
 	int32 HarbourOf(int32 Team);
 	/** A side's ships afloat (Offer >= 0: of that kind only). */
 	int32 CountShips(int32 Team, int32 Offer = INDEX_NONE) const;
-	/** Is the ship within Reach of the harbour (its hut or its pier)? */
+	/** Is the ship within Reach of the harbour (its hut or its pier), or lying in one of its slips? */
 	bool InReach(int32 Harbour, const AVLTroopShip* Ship);
 	/** The side's ships afloat within Reach of the harbour (damaged or not), nearest first. */
 	void ShipsInReach(int32 Harbour, TArray<AVLTroopShip*>& Out);

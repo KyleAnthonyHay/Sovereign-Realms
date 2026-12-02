@@ -400,6 +400,16 @@ float UVLHarbours::DistanceTo(int32 Harbour, const FVector& P)
 
 bool UVLHarbours::InReach(int32 Harbour, const AVLTroopShip* Ship)
 {
+	if (Ship && GetHarbours().IsValidIndex(Harbour))
+	{
+		// (2026-12-02) lying in one of its slips (the outer one lies further from the pier than Reach)
+		const UVLFleet* Fleet = UVLFleet::Get(this);
+		const int32 Slip = Fleet ? Ship->GetSlip() : INDEX_NONE;
+		if (Slip != INDEX_NONE && FVector2D::Distance(Fleet->GetSlips()[Slip].Head, FVector2D(Harbours[Harbour].At)) < BerthRadius)
+		{
+			return true;
+		}
+	}
 	return Ship && DistanceTo(Harbour, Ship->GetActorLocation()) <= Reach();
 }
 
@@ -442,7 +452,9 @@ bool UVLHarbours::FreeBerth(int32 Harbour, FVector2D& OutLie, float& OutYaw, boo
 		FVLBerth Berth;
 		const FVector2D At(Harbours[Harbour].At);
 		const bool bChart = Fleet && Grid && Grid->EnsureBuilt() && (bHaveSeaZ || Fleet->GetSeaZ() != 0.f) && Fleet->EnsureChart(Z);
-		if (bChart && Fleet->FindBerth(At, BerthRadius, At, nullptr, Berth))
+		// (2026-12-02) a harbour with slips: a ship bought lies in a free one, and with none free off the harbour (never
+		// at another berth there, across the slips' mouths)
+		if (bChart && Fleet->FindBerth(At, BerthRadius, At, nullptr, Berth) && (Berth.Slip != INDEX_NONE || !Fleet->HasSlipsNear(At, BerthRadius)))
 		{
 			M.bOk = true;
 			M.Lie = Fleet->Snug(Berth);
