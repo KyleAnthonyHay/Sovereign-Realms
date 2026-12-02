@@ -751,6 +751,32 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 	const bool bBounded = Battle && Unit->bAutoAttack && (Unit->Stance == EVLStance::Defensive || Command->GuardWardOf(Unit) || World->GetTimeSeconds() - Unit->LastStruckTime > 2.0);
 	constexpr float AreaSlack = 100.f;
 	auto Allowed = [&](const FVector& P) { return !bBounded || Battle->IsInPermittedArea(Unit, P, AreaSlack); };
+	// SPREAD ROUND A BUILDING (the owner, 2026-12-01): at a building, each archer her own spot round it at shooting
+	// distance (UVLBattle::SiegeSlot: the free spot nearest her; others of her side take the ones beside it), not all
+	// on the line from where they came. A spot with no clear shot, or beyond where she may go, is passed over for the
+	// next; none: the search below, as before
+	if (UVLBattle* Sieges = UVLBattle::Get(Unit); Sieges && Mode == EMode::Actor && Target.IsValid() && Sieges->FindBuilding(Target.Get()))
+	{
+		const float Out = FMath::Max(Range * StandAt - 250.f, 300.f);
+		for (int32 Try = 0; Try < 4 && !bFound; ++Try)
+		{
+			FVector Spot;
+			if (!Sieges->SiegeSlot(Unit, Target.Get(), true, Out, Try > 0 || Approaches > 0, Spot))
+			{
+				break;
+			}
+			const FVector Aim = Sieges->AimPoint(Target.Get(), Spot);
+			if (Allowed(Spot) && FVector::Dist2D(Spot, Aim) <= Range && ClearShot(Unit, Spot + FVector(0.f, 0.f, 150.f), Aim))
+			{
+				Dest = Spot;
+				bFound = true;
+			}
+		}
+		if (!bFound)
+		{
+			Sieges->ReleaseSiegeSlot(Unit);
+		}
+	}
 	for (int32 N = 0; N < 3 && !bFound; ++N)
 	{
 		for (int32 T = 0; T < 5 && !bFound; ++T)
