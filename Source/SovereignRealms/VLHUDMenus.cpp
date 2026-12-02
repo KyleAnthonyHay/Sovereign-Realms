@@ -15,6 +15,12 @@
 #include "VLOnline.h"
 #include "VLFog.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/SCanvas.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
@@ -1016,9 +1022,9 @@ void AVLHUD::TypeAddress(APlayerController* PC)
 	{
 		JoinAddress.LeftInline(64);
 	}
-	if (!PC)
+	if (!PC || bJoinBoxUp)
 	{
-		return;
+		return;     // (the box, a real text field, takes its own keys: SyncJoinBox)
 	}
 	static const FKey Digits[10] = { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
 	static const FKey Pad[10] = { EKeys::NumPadZero, EKeys::NumPadOne, EKeys::NumPadTwo, EKeys::NumPadThree, EKeys::NumPadFour, EKeys::NumPadFive, EKeys::NumPadSix, EKeys::NumPadSeven,
@@ -1073,6 +1079,144 @@ void AVLHUD::TypeAddress(APlayerController* PC)
 	if (PC->WasInputKeyJustPressed(EKeys::Delete))
 	{
 		JoinAddress.Reset();
+	}
+}
+
+namespace
+{
+	/** What of a typed or pasted text an address or a code can have, in capitals (K7QM2X, 192.168.1.20:7777). */
+	FString CleanJoinAddress(const FString& In)
+	{
+		FString Out;
+		for (const TCHAR C : In.TrimStartAndEnd())
+		{
+			if (FChar::IsAlnum(C) || C == TEXT('.') || C == TEXT(':') || C == TEXT('-'))
+			{
+				Out.AppendChar(FChar::ToUpper(C));
+			}
+		}
+		return Out.Left(64);
+	}
+}
+
+void AVLHUD::SyncJoinBox(const FBox2D& Field, float Pixels)
+{
+	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	if (!Viewport || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+	// the HUD draws in the viewport's pixels; widgets on it are in its DPI-scaled units
+	const float Scale = FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.01f);
+	JoinBoxPos = Field.Min / Scale;
+	JoinBoxSize = Field.GetSize() / Scale;
+	JoinBoxFrame = GFrameCounter;
+	const float FontSize = FMath::RoundToFloat(Pixels / Scale);
+	if (!JoinBox.IsValid())
+	{
+		static FEditableTextBoxStyle Style = []
+		{
+			FEditableTextBoxStyle S = FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+			S.SetBackgroundImageNormal(FSlateNoResource());     // (the panel draws the field's frame)
+			S.SetBackgroundImageHovered(FSlateNoResource());
+			S.SetBackgroundImageFocused(FSlateNoResource());
+			S.SetBackgroundImageReadOnly(FSlateNoResource());
+			S.SetPadding(FMargin(6.f, 4.f));
+			S.SetForegroundColor(FSlateColor(VLStyle::Parchment));
+			S.SetFocusedForegroundColor(FSlateColor(VLStyle::Parchment));
+			return S;
+		}();
+		TWeakObjectPtr<AVLHUD> Weak(this);
+		JoinBoxShown = JoinAddress;
+		TSharedRef<SCanvas> Holder = SNew(SCanvas)
+			+ SCanvas::Slot()
+			.Position(TAttribute<FVector2D>::CreateLambda([Weak]() { return Weak.IsValid() ? Weak->JoinBoxPos : FVector2D::ZeroVector; }))
+			.Size(TAttribute<FVector2D>::CreateLambda([Weak]() { return Weak.IsValid() ? Weak->JoinBoxSize : FVector2D::ZeroVector; }))
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(JoinBox, SEditableTextBox)
+				.Style(&Style)
+				.Font(Font(FontSize, Bold))
+				.ForegroundColor(FSlateColor(VLStyle::Parchment))
+				.HintText(FText::FromString(TEXT("K7QM2X   or   192.168.1.20")))
+				.Text(FText::FromString(JoinAddress))
+				.ClearKeyboardFocusOnCommit(false)
+				.SelectAllTextOnCommit(false)
+				.OnTextChanged_Lambda([Weak](const FText& T)
+				{
+					if (Weak.IsValid())
+					{
+						Weak->JoinAddress = CleanJoinAddress(T.ToString());
+						Weak->JoinBoxShown = Weak->JoinAddress;
+					}
+				})
+				.OnTextCommitted_Lambda([Weak](const FText& T, ETextCommit::Type How)
+				{
+					if (How != ETextCommit::OnEnter || !Weak.IsValid())
+					{
+						return;
+					}
+					AVLHUD* HUD = Weak.Get();
+					HUD->JoinAddress = CleanJoinAddress(T.ToString());
+					HUD->JoinBoxShown = HUD->JoinAddress;
+					// Enter in the box: join (as the Enter key of the menus, VLHUD.cpp MenuInput, when the box is not focused)
+					const UVLOnline* Online = UVLOnline::Get(HUD);
+					if (const UVLNetSession* Session = UVLNetSession::Get(HUD); Session && !Session->IsJoining() && !(Online && Online->IsBusy()) && !HUD->JoinAddress.IsEmpty())
+					{
+						HUD->Click();
+						HUD->JoinTyped();
+					}
+				})
+			];
+		Holder->SetVisibility(EVisibility::Collapsed);
+		JoinBoxHolder = Holder;
+		JoinBoxFontSize = FontSize;
+		Viewport->AddViewportWidgetContent(Holder, 50);
+	}
+	if (JoinBoxFontSize != FontSize)
+	{
+		JoinBoxFontSize = FontSize;
+		JoinBox->SetFont(Font(FontSize, Bold));
+	}
+	if (JoinAddress != JoinBoxShown)
+	{
+		// changed from elsewhere (the address of last time, loaded): into the box
+		JoinBoxShown = JoinAddress;
+		JoinBox->SetText(FText::FromString(JoinAddress));
+	}
+	if (!bJoinBoxUp)
+	{
+		// the panel comes up: the box shows, and has the keys at once (as the old box did), its caret after the text
+		bJoinBoxUp = true;
+		JoinBoxHolder->SetVisibility(EVisibility::SelfHitTestInvisible);
+		FSlateApplication::Get().SetAllUserFocus(JoinBox, EFocusCause::SetDirectly);
+	}
+}
+
+void AVLHUD::HideJoinBox(bool bRemove)
+{
+	if (!JoinBoxHolder.IsValid())
+	{
+		return;
+	}
+	if (bJoinBoxUp)
+	{
+		bJoinBoxUp = false;
+		if (FSlateApplication::IsInitialized() && JoinBox.IsValid() && JoinBox->HasAnyUserFocusOrFocusedDescendants())
+		{
+			FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		}
+		JoinBoxHolder->SetVisibility(EVisibility::Collapsed);
+	}
+	if (bRemove)
+	{
+		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+		{
+			Viewport->RemoveViewportWidgetContent(JoinBoxHolder.ToSharedRef());
+		}
+		JoinBoxHolder.Reset();
+		JoinBox.Reset();
 	}
 }
 
@@ -1226,9 +1370,16 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		const FBox2D Field(FVector2D(L, RY), FVector2D(R - U(236.f), RY + U(52.f)));
 		Fill(Field.Min.X, Field.Min.Y, Field.GetSize().X, Field.GetSize().Y, Inset);
 		Outline(Field, Bronze, FMath::Max(1.f, U(2.f)));
-		const bool bCaret = FMath::Fmod(Now, 1.0) < 0.55;
-		const FString Shown = JoinAddress.IsEmpty() ? FString(TEXT("K7QM2X   or   192.168.1.20")) : JoinAddress;
-		Text(Shown + (bCaret && !JoinAddress.IsEmpty() ? TEXT("_") : TEXT("")), Field.Min.X + U(16.f), Field.Min.Y + U(12.f), U(22.f), JoinAddress.IsEmpty() ? A(DimInk, 0.6f) : Parchment, AlignLeft, Bold);
+		// the typing itself: a real text field over this frame (SyncJoinBox); without one (no game viewport), the text drawn
+		if (!bConfirm && UVLGraphics::DisplayConfirmSeconds() <= 0.f && GetWorld() && GetWorld()->GetGameViewport())
+		{
+			SyncJoinBox(FBox2D(Field.Min + FVector2D(U(10.f), U(4.f)), Field.Max - FVector2D(U(6.f), U(4.f))), U(22.f));
+		}
+		else
+		{
+			const FString Shown = JoinAddress.IsEmpty() ? FString(TEXT("K7QM2X   or   192.168.1.20")) : JoinAddress;
+			Text(Shown, Field.Min.X + U(16.f), Field.Min.Y + U(12.f), U(22.f), JoinAddress.IsEmpty() ? A(DimInk, 0.6f) : Parchment, AlignLeft, Bold);
+		}
 		// (the match this game's connection dropped from, in the field: going back into it)
 		const bool bRejoin = Session && !Session->GetRejoin().IsEmpty() && JoinAddress.TrimStartAndEnd().Equals(Session->GetRejoin(), ESearchCase::IgnoreCase);
 		if (MenuButton(FBox2D(FVector2D(R - U(220.f), RY), FVector2D(R, RY + U(52.f))), VLId::Screen + 26, bRejoin ? TEXT("REJOIN") : TEXT("JOIN"), Session != nullptr && !JoinAddress.IsEmpty(), true))
