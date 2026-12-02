@@ -280,6 +280,7 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 	{
 		FVLSavedShip& S = Out.Ships.AddDefaulted_GetRef();
 		S.Team = Ship->Team;
+		S.Kind = Ship->ShipKind();
 		S.Location = Ship->GetActorLocation();
 		S.Location.Z = Ship->SeaZ;
 		S.Yaw = Ship->GetActorRotation().Yaw;
@@ -802,14 +803,14 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 		{
 			const FVLSavedShip& S = In.Ships[i];
 			// the same ship of the level (by its order, of the same side); else one more
-			AVLTroopShip* Ship = Have.IsValidIndex(i) && Have[i]->Team == S.Team && !Ships.Contains(Have[i]) ? Have[i] : nullptr;
+			AVLTroopShip* Ship = Have.IsValidIndex(i) && Have[i]->Team == S.Team && Have[i]->ShipKind() == S.Kind && !Ships.Contains(Have[i]) ? Have[i] : nullptr;
 			for (int32 k = 0; k < Have.Num() && !Ship; ++k)
 			{
-				Ship = Have[k]->Team == S.Team && !Ships.Contains(Have[k]) ? Have[k] : nullptr;
+				Ship = Have[k]->Team == S.Team && Have[k]->ShipKind() == S.Kind && !Ships.Contains(Have[k]) ? Have[k] : nullptr;
 			}
 			if (!Ship)
 			{
-				Ship = Fleet->SpawnShip(S.Location, S.Yaw, S.Team);
+				Ship = Fleet->SpawnShip(S.Location, S.Yaw, S.Team, S.Kind);
 			}
 			Ships.Add(Ship);
 			if (!Ship)

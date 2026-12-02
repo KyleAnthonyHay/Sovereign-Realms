@@ -234,6 +234,8 @@ struct FVLSavedShip
 	UPROPERTY() TArray<FVector> Patrol;
 	UPROPERTY() int32 PatrolNext = 0;
 	UPROPERTY() bool bLanded = false;
+	/** AVLTroopShip::ShipKind: 0 the troop ship, 1 the galleon (a save from before 2026-12-01: 0). */
+	UPROPERTY() uint8 Kind = 0;
 };
 
 USTRUCT()

@@ -249,7 +249,7 @@ public:
 	// 0 it sinks with everyone aboard. The host (or the single-player game) deals the damage; Health replicates.
 	static constexpr float MaxHealth = 3200.f;     // (800 sank to 7 troops in ~10 s once ships became targets; 1600 doubled, the owner 2026-12-01)
 	float GetHealth() const { return Health; }
-	float GetHealthFrac() const { return FMath::Clamp(Health / MaxHealth, 0.f, 1.f); }
+	float GetHealthFrac() const { return FMath::Clamp(Health / FMath::Max(GetMaxHealth(), 1.f), 0.f, 1.f); }
 	bool IsSunk() const { return Health <= 0.f; }
 	/** World seconds of its last hit (the health bar shows for a while after it). */
 	double GetLastHitTime() const { return LastHitTime; }
@@ -282,6 +282,23 @@ public:
 	/** The host: what the joining player asked of its ship (AVLPlayerController::ServerShip: the ship and the units
 	 *  are that player's, checked there). */
 	void NetAsk(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);
+
+	// ---- kinds of ship (2026-12-01: the galleon, AVLGalleon in VLGalleon.*, is a troop ship with guns). What differs by
+	// kind is asked of the ship itself here; everything else (sailing, docking, boarding, its hull, multiplayer, saved
+	// games) is the troop ship's.
+	/** 0 the troop ship, 1 the galleon (UVLFleet::SpawnShip, saved games). */
+	virtual uint8 ShipKind() const { return 0; }
+	/** Soldiers THIS ship takes (Capacity(): the troop ship's). */
+	virtual int32 GetCapacity() const { return Capacity(); }
+	/** Its hull whole (MaxHealth: the troop ship's). */
+	virtual float GetMaxHealth() const { return MaxHealth; }
+	/** "Troop Ship" / "Galleon": the panel's title, the tooltip, its Name tag. */
+	virtual const TCHAR* KindName() const { return TEXT("Troop Ship"); }
+	virtual const TCHAR* HullMeshPath() const { return TEXT("/Game/Voxel/Meshes/SM_TroopShip.SM_TroopShip"); }
+	/** The pointer's boxes in the ship's own space (Pick): the hull with its castles, its masts with their sails. */
+	virtual void PickBoxes(TArray<FBox, TInlineAllocator<4>>& Out) const;
+	/** The host: an ask of the joining player's that only this kind of ship knows (NetAsk passes it on). */
+	virtual void NetAskMore(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag) {}
 
 	UPROPERTY(VisibleAnywhere, Category = "Voxel")
 	TObjectPtr<UStaticMeshComponent> Hull;
@@ -500,6 +517,7 @@ private:
 
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
+	friend class AVLGalleon;         // (a troop ship with guns: VLGalleon.*)
 };
 
 /**
@@ -525,7 +543,8 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
 	const TArray<TWeakObjectPtr<AVLTroopShip>>& GetShips() const { return Ships; }
-	AVLTroopShip* SpawnShip(const FVector& At, float Yaw, int32 Team);
+	/** Kind: AVLTroopShip::ShipKind (0 the troop ship, 1 the galleon). */
+	AVLTroopShip* SpawnShip(const FVector& At, float Yaw, int32 Team, uint8 Kind = 0);
 	/** Multiplayer, the joining game: a copy of one of the host's ships has come (AVLTroopShip::BeginPlay). */
 	void AddShip(AVLTroopShip* Ship) { Ships.AddUnique(Ship); }
 
