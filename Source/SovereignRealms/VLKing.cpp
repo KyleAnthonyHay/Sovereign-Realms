@@ -4641,6 +4641,13 @@ void AVLKing::Animate(float Dt, float AnimDt)
 	Gait = FMath::FInterpTo(Gait, WantGait, AnimDt, 9.f);
 	const float Stride = FMath::Max(40.f, Loaded->StrideLength) * StrideScale * (1.f + 0.35f * FMath::Clamp(Gait - 1.f, 0.f, 1.f));
 	Phase = FMath::Fmod(Phase + (Speed / Stride) * AnimDt * 2.f * PI, 2.f * PI);
+	if (!FMath::IsFinite(Phase))
+	{
+		// (one frame of a NaN velocity, which the movement component logs and clears, left the stride's clock NaN for
+		// good: every later pose of the unit built NaN rotations, and a Development build dumped a call stack for each,
+		// nine a frame, 60-80 ms of the game thread at the overview)
+		Phase = 0.f;
+	}
 	IdleTime += AnimDt;
 	Air = FMath::FInterpConstantTo(Air, bFalling ? 1.f : 0.f, AnimDt, bFalling ? 9.f : 14.f);
 	Rise = FMath::FInterpTo(Rise, FMath::Clamp(Velocity.Z / FMath::Max(Move->JumpZVelocity, 1.f), -1.f, 1.f), AnimDt, 14.f);
