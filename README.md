@@ -139,10 +139,11 @@ Four levels, chosen on the New Game screen (or M while the Esc menu is open: the
   snowy peak, two farms, a torch-lit road down the terraces to a harbour, a waterfall) with a round beach island between
   them (two neutral mines, a stone circle); no way between the three lands but by troop ship, and the enemy commander
   crosses by ship too (see *Sundered Isles*).
-- `L_HavenSound`: **Haven Sound**, the sea map, the biggest (980 m square): two village islands on cliffs, one for
-  each side and each laid out on its own (castle, plaza, cottages, plots, a windmill, a pond, two gold mines, one
-  harbour and one cove to land in), three low mine isles between and beyond them, open sea everywhere else (see
-  *Haven Sound*).
+- `L_HavenSound`: **Haven Sound**, the sea map, the biggest (980 m square): two village islands in the look of the
+  old island town, one for each side and each laid out on its own (castle, plaza, barracks and archery yards,
+  cottages, plots, a windmill, ponds, a river's falls and gorge, two gold mines, one harbour and one cove to land in;
+  shores that taper to a beach, cliffs in places), three low mine isles between and beyond them, open sea everywhere
+  else (see *Haven Sound*).
 - `L_Highlands`: the second battle map, 540 m square: a bluff to build on behind each castle, the river's gorge, and
   the Crown, a mesa in the middle with two neutral gold mines (see *The highlands*). `L_Realm` is the first.
 - `L_Flatlands`: every building side by side on flat grass along one road, at its village size, each with its name in
@@ -703,7 +704,8 @@ a little more than a level-3 castle's own 1500, so one fully raised Granary doub
   `vl.Rocks` (how many, cleared, at work), `vl.Rocks clear | order` (the rock nearest the played unit: gone now / the
   Builders sent). No map has rocks as instances (the forest's instanced kinds are trees and plants; the scan logs any).
 - **The match's start**: a battle starts with no barracks or archery range on either side (the level's, if the map
-  still has them, are taken away with their dummies and lamps: `ClearStartTrainers`); training starts once one is built.
+  still has them, are taken away with their dummies and lamps: `ClearStartTrainers`; not one tagged `StartTrainer`:
+  Haven Sound gives each side its barracks and range); training starts once one is built.
 - **Console**: `vl.Build barracks|range|farm|mine|tower X Y [yaw] [enemy] [near]` (a site, paid; `near`: the nearest good
   spot within 40 m), `vl.Place <kind> | menu | off` (the player's placing), `vl.Construction` (sites, Builders and what
   each does, yards), `vl.Work <building> [enemy]`, `vl.Demolish <building> [enemy]`, `vl.TrainAt Castle Builder [enemy] [n]`,
@@ -1417,65 +1419,88 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
 
 The owner, 2026-12-02: "the village on an island ... bring that back, but make it bigger, and then make two of them
 ... two mines on them, and water in between ... one dock and one other place that is dockable on each island ...
-three other islands with mines ... a lot of space between the islands ... a sea map". The island town of the first
-sandbox (`L_Town`, `References/Remake/town.png`, removed on 2026-11-22: the castle on its plaza, cottages with
-paddocks, fenced plots, a pond, the windmill, the dock under the cliff) is the model, in the game's blocks of today.
-The ground's grid is 896 m square in a map 980 m square (`MAP_EDGE` in `Tools/ue/build_havensound.py`): the biggest
-map. Made by Sundered Isles' pipeline, copied: `Tools/blender/havensound_layout.py` (the plan; `--debug` draws
-`Saved/havensound_plan.png` and a close-up of each home island, `--check` prints the routes; run with the tools'
-python: it writes `SourceArt/havensound.json` and `havensound_terrain.npz`), `havensound_cam.py` (the postcard),
-`assets/havensound_terrain.py` (ground tiles with their far levels, the roads' smooth sheet, the sea, the ponds),
-`Tools/ue/build_havensound.py`, `Tools/ue/havensound_lods.py`, `Tools/windows/havensound_rebuild.ps1` (everything,
-end to end, the harbours' dressing too), `Tools/havensound_shots.py` (the pictures; `landing`: the play check; `ai`:
-the enemy's ferry). In the map table as `havensound` (`VLMaps.cpp`; `vl.Map havensound`).
+three other islands with mines ... a lot of space between the islands ... a sea map". The first version (flat lawns,
+a few houses far apart) was turned down the same day: "The village you built does not match the visual direction I
+want": the villages are to look like the island town of the first sandbox (`L_Town`, removed on 2026-11-22; the
+picture `Saved/Screenshots/VL/town_final.png`), with these changes: shores that mostly taper into the sea (cliffs may
+stay in places), islands about twice the old one, today's buildings and today's harbour.
+The ground's grid is 896 m square in a map 980 m square (`MAP_EDGE` in `Tools/ue/build_havensound.py`): the biggest map.
 
-- **Two home islands**, the player's in the west and the enemy's in the east, some 235 x 200 m and 40,000 m2 each
-  (the old town's island was 110 m), on rock cliffs 6 m over the sea, 580 m apart. **Laid out by hand, each on its
-  own** (not mirrored, not turned copies): the west island lies broad, its harbour in the middle of its east coast and
-  its cove in the north; the east island stands tall, its harbour low on its west coast and its cove in the
-  south-east. What is the same: their size, what stands on them, and how far each harbour is from the middle isle.
-  On each, a **starter village**:
-  - the **castle** on a cobbled plaza with the side's banner and a **well** (`SM_Well`, `assets/well.py`: new);
-  - **two gold mines** in crags: one the side's own from the first minute, one a **free vein** under purple banners
-    for a Builder to claim (`Team:Neutral`);
-  - **two farmsteads** (the game's own farms, tagged as the side's: they feed it from the start) and a **watch
-    tower** over the harbour;
-  - scenery nobody trains in, "plain" in the plan (no tags): three or four **cottages** with dooryards, **fenced
-    plots** of wheat, greens and sheep, a **windmill** whose sails turn (`SM_Windmill`, `SM_Windmill_Sails` tagged
-    `Spin`: the old town's own, made again by `assets/windmill.py`), a hay cart, a **pond** with lily pads
-    (`SM_HavenSoundPonds`: still water over a bed 75 cm down, nobody wades in), lantern posts along the cobbles,
-    groves round the rim;
-  - cobbled lanes in the village, earth tracks to the mines, the farms, the tower, the mill and the cove.
-- **One harbour, one cove.** The harbour is Sundered Isles' (a stone quay 52 x 14 m under the cliff, the harbour
-  house, the crane, the harbour tower, the T pier, the side's troop ship across its head: `TroopShip:<team>`; the
-  finger piers and the rest of the dressing by `dress_harbours.py`); a road 7 m wide comes down to it in a dell in two
-  easy legs (1 in 14), smooth (`SM_HavenSoundRamps`), tall lanterns on both edges. The **cove** is the island's other
-  landing: a dell that comes down smooth (the roads' sheet lies over its shelves) to a strand 2.5 m over the sea, where the game's shore
-  maker lays a beach (a ship docks there, its gangplank on the sand); a path comes down to it (1 in 9). **Everywhere
-  else the coast is cliff**: a band of rock 7 to 9 m wide in ragged steps of a metre, which no unit climbs and the
-  shore maker leaves as a cliff (a shore of rock: under 30 % grass in its 7 m), a narrow beach at its foot.
-- **Three mine isles**, low (2.5 m over the sea: a beach all round, a ship lands anywhere), one neutral gold mine in a
-  crag on each: the **middle isle** (9,100 m2, with an old shrine: an arch and standing stones) between the two
-  harbours, the **north isle** nearer the west island and the **south isle** nearer the east one (6,600 m2 each).
-- **The sea**: 140 m of open water from each harbour to the middle isle, 300 to 370 m from a harbour to its nearer
-  isle; 15 rocky islets in seven clusters off the lanes. This map's own water, `MI_Vox_water_HavenSound` (made by the builder from
-  `MI_Vox_water`: a wide band of turquoise shallows round every island, a deep blue sound).
-- **No hidden walls** (no `Barrier` mesh): the sea and the cliffs are the edges. Five `Landmass` markers (the path
-  grid counts all five lands as the map), `TeamStart`, `Rally`, `HarbourW/E`, `CoveW/E`, `IsleMid/North/South`.
-- **The enemy** plays it as it plays Sundered Isles (several lands: `RunFerry`, `VLAIFerry.cpp`): it builds on its own
-  island, claims its free vein, sends its ferry to the player's harbour and Builders to the isles' free veins.
-- **The ground**: 210 tiles, 1.58 M faces at LOD 0 (0.60 / 0.49 M at LODs 1 and 2); 333 trees. When a match opens: the
-  shore 4.9 s, the path grid 1.3 s (1960 x 1960 cells; 5 lands), 938 dead zones fenced or left as ledges (the cliffs'
-  steps).
-- **Checked** (2026-12-02, `Tools/havensound_shots.py`): `landing`: the player's troops walk from the plaza to the
-  road's head, the ship sails from the harbour to the middle isle, docks at its beach in 1.3 s and lands them; `cove`:
-  it sails round to the player's cove, docks at the strand, and the troops walk up to the plaza; `ai 16`: the enemy
-  lays a farm, a barracks, a range and a tower, claims its free vein, ferries a Builder and two guards to the middle
-  isle (cast off 4:10, landed 4:32, the mine claimed 7:37) and sends 15 troops to the player's harbour at 6:08.
-- **Not done**: the map's picture was taken by `havensound_shots.py thumb` (the main checkout's editor target was not
-  built with the map: an editor was open on it); `map_thumbnails.ps1 -Maps havensound` takes it again. The beach
-  under the cliffs joins the cove's strand, so a ship may also come alongside it there; the only ways up to the
-  village are the harbour's road and the cove's path.
+- **The foundation: the old town, built again.** `Tools/blender/assets/town_terrain.py` and `Tools/ue/build_town.py`
+  are back from history (commit `fdad5f18`; `town_layout.py`, `town_cam.py` and `SourceArt/town.json` never left), and
+  `SM_ArrowBarrel` with them. `Blender -b --factory-startup --python Tools/blender/assets/town_terrain.py -- --no-render`,
+  the tiles of `SourceArt/Meshes/town_tiles.json` + `SM_TownWater` + `SM_TownSea` imported (`import_assets.py`,
+  `ONLY=[...]`), `python Tools/ue_py.py Tools/ue/build_town.py`: `/Game/Maps/L_Town` as it was (its rowing boat is
+  `SM_Port_Rowboat` now: `SM_Boat` has become the grain ship). It is a **work map**: not in the map table, not cooked,
+  and not kept in Content (everything in `/Game/Voxel` is cooked: delete `L_Town`, `SM_TownGround_*`, `SM_TownWater`
+  and `SM_TownSea` after looking). Run with `-dpcvars=vl.Shore.On=0,vl.Water.Depth=0` it is the old picture (the
+  game's shore maker and the water's drawn depth came after it).
+- **One generator, two plans.** `Tools/blender/havensound_layout.py` makes a home island the old town's way
+  (`home_shape`: `town_layout.heights` and `surface`, made general) from a plan drawn by hand, `HOMES[0]` (`_west`) and
+  `HOMES[1]` (`_east`):
+  - *levels*: polygons with a height, applied in order, their edges wandering (the town's terraces of a metre);
+    mounds; lawns a quarter block proud here and there;
+  - *ways*: lines over the ground with a width and a surface. A way takes the ground's own height along its middle;
+    where that changes it comes down in quarter-block risers on half-metre treads cut into the higher ground (the
+    town's flights of steps). Cobbles lie a quarter block sunk;
+  - *the river*: reaches (`brook`: half a metre under its banks; `gorge`: cut 2.25 m into the ground), a curtain of
+    white water where one meets the next and where the last meets the sea, lily ponds
+    (`SM_HavenSoundPonds`, no collision: nobody wades);
+  - *the shore*: it **tapers** (grass steps of half a metre, each edge wandering on its own, down to a rim 2.25 m
+    over the sea, where the game's shore maker lays its beach), except within the plan's `cliffs` circles: there the
+    coast is the old town's cliff, with a rim of rock on top (else the shore maker terraces it);
+  - *greens*: rectangles kept level and clear of trees, rocks and bushes: where a side builds;
+  - buildings and their pads, cottages in paddocks, fenced plots, orchards, the windmill, hand-set trees and props,
+    the wood everywhere the plan's `wood()` allows (the town's share of kinds: giants A and B, many C and D), the
+    undergrowth as thick as the town's.
+  `--debug` draws `Saved/havensound_plan.png`, each home island from above with a 20 m grid in the plan's own metres
+  (red: ground no unit can walk to) and through the old town's camera (`*_cam.png`); `--check` measures the routes.
+- **The west island (the player's) is the old town itself**, metre for metre (`T_`: its own plan's coordinates), on an
+  island grown north and east of it (32,900 m2; the town's was 11,700 m2 and 125 m across, this one 190 x 205 m): the castle on
+  its plaza, the barracks and the archery range with their yards, the mine in its hill and the watch tower on the
+  west terrace, two cottages in paddocks, the farmstead, four plots, the windmill and the lily pond on the east
+  terrace, the pond, the fall, the gorge under the wooden bridge and the fall into the sea. The town's south-west
+  coast is still cliff (with its stair down to a stone landing: a rowing boat, nets; the old pier is gone); the rest
+  tapers. New: the wood behind runs on over a ridge (+4 m) with the **free vein** in its north face, a wood path over
+  it, a north common with a cottage and the **cove**; east of the mill a cobbled road to the head of the **harbour's**
+  road, a cottage with pigs, an east common (an orchard, a sheep meadow).
+- **The east island (the enemy's) is a village of its own** (33,900 m2), not a copy: the castle a step up over its plaza,
+  the barracks west of the plaza with its yard to it, the archery range on the castle's terrace, the mine in the
+  north ridge, a green behind the castle; a spring pond in the north-east hills, a brook, a fall of 3.75 m into a
+  gorge that runs south under the bridge to the sea; the farmstead, five plots and the windmill on the far bank;
+  cottages south of the plaza, by the harbour's road and on the far bank; the watch tower on the headland over the
+  harbour (west coast), the free vein in a crag on the south cliffs, the cove in the north-east.
+- **What each side starts with**: its castle, a **barracks and an archery range** (the only map that gives them: the
+  level's are tagged `StartTrainer`, which `UVLConstruction::ClearStartTrainers` leaves standing), a watch tower, a
+  farmstead (`SM_Farmstead_A` / `_B`), its own gold mine; a free vein under purple banners (`Team:Neutral`). Cottages
+  and windmills are scenery ("plain": no tags).
+- **One harbour, one cove.** The harbour is today's, as on Sundered Isles (a stone quay 52 x 14 m, the harbour house
+  `SM_Port_Warehouse`, `SM_Port_Crane`, the harbour tower, the T pier `SM_Dock`, the side's troop ship
+  `TroopShip:<team>`; finger piers and dressing by `dress_harbours.py`); a road 7 m wide comes down to it in a dell
+  in two easy legs, smooth (`SM_HavenSoundRamps`), tall lanterns on both edges. The cove is a strand on a tapering
+  shore with a path down to it and a rowing boat. Since most of the coast tapers, a ship can lie off most of it.
+- **Three mine isles**, low (2.5 m over the sea: a beach all round), one neutral gold mine in a crag on each: the
+  middle isle (9,100 m2, with an old shrine), the north isle and the south isle (6,600 m2 each). 15 rocky islets.
+  The sea lies at -5 m (the old town's). This map's own water, `MI_Vox_water_HavenSound`.
+- **No hidden walls**. Five `Landmass` markers, `TeamStart`, `Rally`, `HarbourW/E`, `CoveW/E`, `IsleMid/North/South`.
+- **Made by** `Tools/windows/havensound_rebuild.ps1` (the plan, `assets/havensound_terrain.py`, import,
+  `Tools/ue/havensound_lods.py`, `build_havensound.py`, `dress_harbours.py`); `Tools/havensound_shots.py` takes the
+  pictures (`west`, `east`: each island through the old town's camera; `town_w`: the foundation's own camera on the
+  town where it stands now; `harbour_w/e`, `cove_w/e`, `gorge_w/e`, `falls_e`, `taper_w`, `cliffs_e`, `overview`) and
+  runs `landing`, `cove` and `ai`.
+- **The ground**: 185 tiles, 1.52 M faces at LOD 0 (0.63 / 0.56 M at LODs 1 and 2); 537 trees, 19,300 plants. When a
+  match opens: the shore 4 s, the path grid 1.3 s, 290 dead zones fenced or left as ledges.
+- **Checked** (2026-12-02): `Tools/unload_probe.py havensound`: every kind of ship put at every harbour berth and six
+  shore berths a kind: 35 landings, 680 of 680 troops landed, 679 at their places (a galleon at the player's harbour
+  left one short); `Tools/ship_maps_probe.py havensound`: the player's ship clicked, boxed, boarded, sailed and docked;
+  `havensound_shots.py landing` and `cove`: the player's ship takes troops from the harbour to the middle isle and lands
+  them, and docks at the cove; `ai 16`: the enemy claims its free vein, ferries a Builder and two guards to the middle isle
+  (cast off 3:26, landed 3:46, the mine claimed 3:52) and buys a scout boat.
+- **Rough / not done**: the Hulk finds no berth by the player's harbour (one by the enemy's), and each harbour has one
+  troop-ship and one galleon berth: the finger piers and the berths are being redone for every harbour map. The
+  enemy's commander logged "no room for a Farm" twice in its first minutes before the green behind its castle was
+  added; not measured again. At each cove
+  the bank at the head of the path stands 2 m sheer over the water (the beach lies to both sides of it).
 
 ## The battle: teams, combat, economy, the enemy, the menus
 

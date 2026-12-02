@@ -199,10 +199,10 @@ def _west():
     # ---- the coast, counter-clockwise from the north end of the harbour's straight shore. From (-60.4, 16.5) to
     # (47, -38) it is the old town's own west and south coast
     P["coast"] = _curve(_poly(f, [
-        (114, 30), (122, 48), (121, 72), (110, 98), (91, 118), (68, 131), (50, 135), (40, 128), (30, 125), (20, 128), (12, 136), (-1, 143),
-        (-19, 142), (-40, 133), (-57, 115), (-66, 90), (-68, 64), (-66, 45), (-60.5, 30), (-60.4, 16.5), (-59, 1), (-53.5, -8), (-51.2, -17.5),
+        (114, 30), (111, 44), (113, 60), (116, 76), (110, 99), (92, 120), (69, 134), (50, 138), (40, 135), (30, 134), (20, 135), (11, 139), (-1, 146),
+        (-20, 145), (-41, 136), (-58, 118), (-67, 92), (-69, 64), (-67, 45), (-60.5, 30), (-60.4, 16.5), (-59, 1), (-53.5, -8), (-51.2, -17.5),
         (-49.6, -24), (-48.7, -29.5), (-45.5, -37), (-39.5, -42.5), (-32, -47), (-28.5, -51), (-22, -56.5), (-8.5, -61.5), (2, -60.5),
-        (11, -58.5), (21, -54.5), (31, -48.5), (45, -44), (60, -49), (78, -55), (96, -53), (108, -43), (114, -30)]))
+        (11, -58.5), (21, -54.5), (31, -48.5), (45, -44), (60, -50), (78, -56), (96, -55), (106, -47), (111, -40), (114, -30)]))
     # ---- where the coast is CLIFF (x, y, radius): the old town's south-west, with its landing and the gorge's mouth
     P["cliffs"] = [f(-50, -22, 13.0), f(-42, -41, 12.0), f(-27, -53, 12.0), f(-10, -61, 12.0), f(4, -61, 7.0)]
     # ---- the levels, in order: (polygon, height, how far its edge wanders, 'set' | 'max'). The first eight are the old
@@ -240,7 +240,7 @@ def _west():
     P["port"] = _port(0, f(114.0, 0.0), 90.0, 1.0)
     P["ramps"] = [("port0a", f(62.0, -27.0, 1.0), f(98.0, -20.0, -1.75), ROAD_HW, COBBLE, 0.5),
                   ("port0b", f(98.0, -20.0, -1.75), P["port"]["foot"] + (DOCK_Z,), ROAD_HW, COBBLE, 0.5)]
-    P["cove"] = f(30.0, 122.0, 10.0)
+    P["cove"] = f(30.0, 129.0, 11.0)
     P["landings"] = [_rect(f, -56.5, -27.5, -50.0, -20.5) + (DOCK_Z,)]                # the old town's landing under the cliff: a stone ledge now
     # ---- the river (the old town's): the pond and the upper river on the east terrace, the fall, the gorge under the
     # bridge, the fall into the sea. (line, half width, the water's height, ponds, 'brook' | 'gorge', inside / outside this polygon)
@@ -275,7 +275,7 @@ def _west():
         ([(49.0, -30.5), (56.0, -29.0), (62.0, -27.0)], 1.7, COBBLE),                                              # on to the head of the harbour's road
         ([(62.0, -27.0), (68.0, -22.0), (74.0, -27.0), (78.0, -31.5)], 1.0, COBBLE),                               # the harbour cottage's door
         ([(62.0, -27.0), (66.0, -12.0), (71.0, 4.0), (76.0, 16.0), (82.0, 30.0)], 1.1, DIRT),                      # up to the east common
-        ([(35.0, 8.0), (36.0, 20.0), (36.0, 34.0), (33.0, 48.0), (28.0, 62.0), (25.0, 76.0), (26.0, 90.0), (29.0, 104.0), (30.0, 116.0), (30.0, 124.0)], 1.2, DIRT),   # through the wood to the cove
+        ([(35.0, 8.0), (36.0, 20.0), (36.0, 34.0), (33.0, 48.0), (28.0, 62.0), (25.0, 76.0), (26.0, 90.0), (29.0, 104.0), (30.0, 118.0), (30.0, 131.0)], 1.2, DIRT),   # through the wood to the cove
         ([(26.0, 93.0), (12.0, 95.0), (0.0, 95.5), (-10.0, 93.5)], 1.1, DIRT),                                     # to the free vein
         ([(4.0, 96.0), (4.0, 99.5)], 0.9, DIRT),
         ([ma, (-8.0, 12.5), (-2.0, 18.0), (-1.0, 30.0), (0.0, 44.0), (4.0, 60.0), (6.5, 76.0), (5.0, 88.0), (1.0, 95.5)], 1.0, DIRT),                   # the wood path, over the ridge
@@ -307,6 +307,7 @@ def _west():
                               things=[("SM_Sheep",) + f(94.0, 33.0) + (40,), ("SM_Sheep",) + f(99.0, 38.0) + (210,), ("SM_Sheep",) + f(101.0, 33.5) + (130,), ("SM_Sheep",) + f(95.0, 39.5) + (300,),
                                       ("SM_Trough",) + f(102.6, 40.8) + (0,), ("SM_HayStack",) + f(91.4, 31.4) + (15,)]))
     P["orchards"] = [_rect(f, 68.0, 8.0, 82.0, 19.0) + (2.0, "n")]
+    P["greens"] = [_rect(f, 34.0, 93.0, 60.0, 117.0) + (1.0,), _rect(f, -38.0, 96.0, -6.0, 118.0) + (1.0,), _rect(f, 84.0, 8.0, 108.0, 28.0) + (2.0,)]
     P["clutter"] = [(m,) + f(x, y) + (yaw,) for (m, x, y, yaw) in (
         ("SM_CrateStack", -39.0, -20.6, 20), ("SM_Barrel", -37.6, -20.4, 0), ("SM_Crate", -40.4, -25.4, 15), ("SM_Barrel", -45.3, -20.9, 0),
         ("SM_Signpost", -16.6, -25.5, 200), ("SM_FlowerPlanter", -12.2, -6.6, 0), ("SM_FlowerPlanter", -4.8, -6.6, 0), ("SM_Signpost", 21.0, -44.2, 160),
@@ -315,13 +316,13 @@ def _west():
         ("SM_Sacks", 50.2, -7.6, -30), ("SM_Barrel", 50.4, -13.2, 0), ("SM_Signpost", 60.5, -24.0, 70), ("SM_Signpost", 33.5, 12.0, 20),
         ("SM_Well", -20.5, -15.5, 20), ("SM_HayStack", 72.0, 44.0, 30), ("SM_HayBale", 74.6, 45.0, 80), ("SM_Signpost", 24.0, 95.5, 250),
         ("SM_Port_Rowboat", -57.4, -29.2, 100), ("SM_Crate", -51.2, -26.6, 10), ("SM_Barrel", -51.0, -21.4, 0), ("SM_Port_Nets", -55.0, -20.9, 0),
-        ("SM_Port_Rowboat", 24.5, 128.5, 25), ("SM_Crate", 33.6, 124.2, 20), ("SM_Barrel", 34.6, 125.0, 0),
+        ("SM_Port_Rowboat", 22.0, 131.5, 25), ("SM_Crate", 33.6, 127.2, 20), ("SM_Barrel", 34.6, 128.0, 0),
         ("SM_HayStack", 90.0, 14.0, 60), ("SM_Crate", 60.2, -30.4, 10), ("SM_Barrel", 59.0, -31.0, 0))]
     # ---- trees: where the wood is (the old town's rule, in its metres, and all the new land but its commons), the ones set by hand
     def wood(u, v, kind):
         if 66 < u < 110 and 8 < v < 52:
             return False                                              # the east common
-        if -40 < u < 62 and 92 < v < 117:
+        if -40 < u < 62 and 92 < v < 119:
             return False                                              # the north common
         if u > 58 and v < 6:
             return kind in "CD" and (v < -42 or u > 100 or (-18 < v < 2 and u > 76))
@@ -352,13 +353,13 @@ def _east():
     # counter-clockwise from the south end of the harbour's straight shore (the west coast)
     P["coast"] = _curve(_poly(f, [
         (-96, -54), (-98, -66), (-89, -79), (-74, -89), (-53, -95), (-31, -97), (-12, -100), (10, -99), (28, -95), (44, -94), (57, -95),
-        (70, -92), (83, -84), (92, -68), (97, -47), (95, -23), (98, 1), (95, 27), (95, 46), (89, 63), (80, 77), (72, 86), (66, 83),
-        (58, 80), (50, 84), (41, 91), (22, 96), (-2, 94), (-27, 95), (-47, 89), (-62, 76), (-75, 60), (-82, 44), (-85, 28), (-96, 6)]))
+        (70, -92), (83, -84), (92, -68), (97, -47), (95, -23), (98, 1), (95, 27), (95, 46), (89, 63), (80, 77), (72, 86), (66, 86),
+        (58, 85), (50, 86), (41, 91), (22, 96), (-2, 94), (-27, 95), (-47, 89), (-62, 76), (-75, 60), (-82, 44), (-85, 28), (-96, 6)]))
     P["cliffs"] = [f(-34, -97, 9.0), f(-10, -100, 14.0), f(14, -99, 11.0), f(36, -95, 9.0), f(58, -95, 12.0), f(76, -89, 7.0)]
     P["levels"] = [
-        (_poly(f, [(-52, 13), (22, 13), (26, 26), (26, BIG), (-52, BIG)]), 1.0, 2.5, "set"),             # the castle's terrace
+        (_poly(f, [(-40, 13), (22, 13), (26, 26), (26, BIG), (-40, BIG)]), 1.0, 2.5, "set"),             # the castle's terrace
         (_box(f, -BIG, 44, 26, BIG), 2.0, 8.0, "set"), (_box(f, -BIG, 60, BIG, BIG), 3.0, 8.0, "max"), (_box(f, -BIG, 70, BIG, BIG), 4.0, 9.0, "max"),
-        (_poly(f, [(-BIG, 22), (-52, 24), (-52, BIG), (-BIG, BIG)]), 1.0, 5.0, "max"),
+        (_poly(f, [(-BIG, 31), (-40, 31), (-40, BIG), (-BIG, BIG)]), 1.0, 4.0, "max"),
         (_poly(f, [(66, -BIG), (64, -80), (58, -62), (52, -44), (44, -26), (41, -6), (40, 30), (BIG, 30), (BIG, -BIG)]), 1.0, 0.0, "set"),   # the east bank's terrace
         (_poly(f, [(24, 36), (BIG, 36), (BIG, BIG), (24, BIG)]), 2.0, 0.0, "max"),                       # the spring's terrace
         (_poly(f, [(-BIG, -44), (-46, -42), (-42, -BIG), (-BIG, -BIG)]), 1.0, 5.0, "set"),               # the tower's headland
@@ -368,7 +369,7 @@ def _east():
         castle1=("SM_Castle",) + f(4.0, 25.0) + (1.0, 0.0, 1),
         barracks1=("SM_BarracksYard",) + f(-22.0, -4.0) + (0.0, 90.0, 1),               # its yard to the plaza
         range1=("SM_ArcheryHall",) + f(-27.0, 27.5) + (1.0, 0.0, 1),
-        mine1=("SM_MineCliff",) + f(-4.0, 58.0) + (2.0, 0.0, 1),                        # the side's own, in the north ridge
+        mine1=("SM_MineCliff",) + f(-24.0, 60.0) + (2.0, 0.0, 1),                        # the side's own, in the north ridge
         tower1=("SM_WatchTower",) + f(-60.0, -58.0) + (1.0, 90.0, 1),                   # on the headland south of the harbour
         farm1a=("SM_Farmstead_B",) + f(58.0, 6.0) + (1.0, -90.0, 1),                    # over the bridge
         vein1=("SM_MineCliff",) + f(-6.0, -76.0) + (0.0, 180.0, "Neutral"),             # the free vein, in the south crag
@@ -386,7 +387,7 @@ def _east():
     P["port"] = _port(1, f(-96.0, -24.0), -90.0, -1.0)
     P["ramps"] = [("port1a", f(-40.0, -22.0, 0.0), f(-70.0, -30.0, -2.0), ROAD_HW, COBBLE, 0.5),
                   ("port1b", f(-70.0, -30.0, -2.0), P["port"]["foot"] + (DOCK_Z,), ROAD_HW, COBBLE, 0.5)]
-    P["cove"] = f(58.5, 77.0, 10.0)
+    P["cove"] = f(58.5, 80.5, 11.0)
     P["landings"] = []
     spring = P["levels"][6][0]
     P["reaches"] = [
@@ -394,8 +395,8 @@ def _east():
         dict(line=_poly(f, [(38.0, 35.5), (35.0, 22.0), (32.6, 6.0), (33.6, -8.0), (35.6, -22.0), (42.0, -42.0), (50.0, -62.0), (56.0, -80.0), (60.0, -97.0)]), hw=2.0,
              z=-POOL_DROP, ponds=[f(37.0, 32.0, 3.8)], kind="gorge", zone=(spring, False)),
     ]
-    P["lily"] = [f(78.0, 44.0, 4.4, 2.0), f(-22.0, -37.0, 4.0, 0.0)]
-    cg, bg, ag, mg, fg, tg, vg = (4.0, 19.3), (-11.65, -4.0), (-27.0, 20.05), (-4.0, 51.0), (46.92, 6.0), (-52.45, -58.0), (-6.0, -69.0)
+    P["lily"] = [f(78.0, 44.0, 4.4, 2.0), f(-26.0, -29.0, 3.6, 0.0)]
+    cg, bg, ag, mg, fg, tg, vg = (4.0, 19.3), (-11.65, -4.0), (-27.0, 20.05), (-24.0, 53.0), (46.92, 6.0), (-52.45, -58.0), (-6.0, -69.0)
     pl = (4.0, 3.0)
     bw, be = (30.1, -8.0), (37.1, -8.0)
     P["paths"] = [(_poly(f, pts), hw, sf) for (pts, hw, sf) in [
@@ -405,8 +406,8 @@ def _east():
         ([pl, (14.0, -2.0), (24.0, -6.5), bw], 1.4, COBBLE),                                                       # to the bridge
         ([be, (42.0, -6.0), (45.0, 0.0), fg], 1.25, COBBLE),
         ([pl, (-6.0, 8.5), (-16.0, 12.0), (-23.0, 15.5), ag], 1.3, COBBLE),                                        # up to the archery range
-        ([(-6.0, 8.5), (-10.0, 20.0), (-11.0, 34.0), (-8.0, 44.0), mg], 1.0, COBBLE),                              # to the mine
-        ([pl, (5.0, -12.0), (7.0, -26.0), (4.0, -40.0), (-2.0, -54.0), (-6.0, -62.0), vg], 1.2, DIRT),             # south, over the green to the free vein
+        ([(-6.0, 8.5), (-10.0, 20.0), (-12.0, 34.0), (-18.0, 44.0), mg], 1.0, COBBLE),                              # to the mine
+        ([pl, (5.0, -12.0), (7.0, -26.0), (13.5, -36.0), (15.0, -50.0), (10.0, -62.0), (0.0, -67.5), vg], 1.2, DIRT),             # south, over the green to the free vein
         ([(7.0, -26.0), (14.0, -30.0), (20.0, -28.0), (20.0, -27.0)], 0.9, COBBLE),
         ([(6.0, -19.0), (1.0, -29.0), (-6.0, -30.5), (-6.0, -28.5)], 0.9, COBBLE),
         ([(-40.0, -22.0), (-46.0, -36.0), (-50.0, -50.0), tg], 1.1, DIRT),                                          # to the tower
@@ -414,7 +415,7 @@ def _east():
         ([(45.0, 0.0), (47.0, -8.0), (47.0, -16.5), (47.0, -27.0), (56.0, -30.5), (66.0, -31.5), (74.4, -31.0)], 1.1, DIRT),   # past the plots to the mill
         ([(47.0, -16.5), (64.0, -16.5), (81.0, -16.5)], 0.8, PLANK),                                               # between the plots
         ([(56.0, -30.5), (62.0, -38.0), (63.0, -45.0), (61.0, -45.0)], 0.9, DIRT),
-        ([(45.0, 0.0), (44.5, 18.0), (48.0, 30.0), (56.0, 42.0), (64.0, 56.0), (65.0, 66.0), (61.0, 73.0), (59.0, 79.0)], 1.2, DIRT),    # north, to the cove
+        ([(45.0, 0.0), (44.5, 18.0), (48.0, 30.0), (56.0, 42.0), (64.0, 56.0), (65.0, 66.0), (61.0, 74.0), (59.0, 82.5)], 1.2, DIRT),    # north, to the cove
         ([(64.0, 56.0), (70.0, 49.0), (73.4, 46.0)], 0.8, PLANK),
         ([(-6.0, 8.5), (-14.0, 8.0), (-30.0, 9.5), (-42.0, 8.0)], 0.9, DIRT),                                      # behind the barracks to the west green
     ]]
@@ -422,7 +423,7 @@ def _east():
     P["plots"] = [_rect(f, *r[:4]) + r[4:] for r in [
         (50.0, -15.5, 58.5, -9.0, 1.0, "wheat", "s"), (61.0, -15.5, 69.5, -9.0, 1.0, "greens", "s"), (72.0, -15.5, 80.0, -9.0, 1.0, "wheat", "s"),
         (50.0, -24.0, 58.5, -17.5, 1.0, "sheep", "n"), (61.0, -24.0, 69.5, -17.5, 1.0, "wheat", "n"),
-        (-54.0, 3.0, -45.0, 9.5, 0.0, "greens", "s"), (10.0, -43.0, 19.0, -36.0, 0.0, "wheat", "w")]]
+        (-67.0, -11.0, -58.0, -4.5, 0.0, "greens", "e"), (20.0, -45.0, 29.0, -38.0, 0.0, "wheat", "w")]]
     P["plot_terrace"] = []
     P["paddocks"] = [
         dict(rect=_rect(f, -14.0, -28.5, -1.5, -18.0), z=0.0, gap=("s",) + (f(-7.0, 0)[0], f(-5.0, 0)[0]), cottage=0,
@@ -437,42 +438,43 @@ def _east():
         dict(rect=_rect(f, 47.5, -52.0, 60.5, -40.5), z=1.0, gap=("e",) + (f(0, -46.0)[1], f(0, -44.0)[1]), cottage=3,
              wheat=[_rect(f, 48.2, -51.3, 51.0, -41.4)],
              things=[("SM_Sheep",) + f(58.6, -50.0) + (40,), ("SM_Sheep",) + f(57.0, -48.4) + (210,), ("SM_HayStack",) + f(59.0, -41.8) + (15,), ("SM_HayBale",) + f(56.6, -50.8) + (70,)]),
-        dict(rect=_rect(f, -22.0, -58.0, -8.0, -46.0), z=0.0, gap=("e",) + (f(0, -53.0)[1], f(0, -51.0)[1]), cottage=None, wheat=[],          # the sheep meadow on the green
-             things=[("SM_Sheep",) + f(-18.0, -50.0) + (40,), ("SM_Sheep",) + f(-14.0, -54.0) + (210,), ("SM_Sheep",) + f(-12.0, -49.0) + (130,), ("SM_Sheep",) + f(-19.0, -55.0) + (300,),
-                     ("SM_Trough",) + f(-20.6, -47.2) + (0,), ("SM_HayStack",) + f(-9.4, -56.6) + (15,)]),
     ]
-    P["orchards"] = [_rect(f, 12.0, -58.0, 26.0, -47.0) + (0.0, "w")]
+    P["orchards"] = [_rect(f, 19.0, -60.0, 33.0, -49.0) + (0.0, "w")]
+    # the greens: open, level ground kept clear for what the side builds (the enemy's commander lays its farms there)
+    P["greens"] = [_rect(f, -6.0, 33.0, 26.0, 57.0) + (1.0,), _rect(f, -36.0, -66.0, 11.0, -34.0) + (0.0,), _rect(f, -66.0, 2.0, -42.0, 27.0) + (0.0,)]
     P["clutter"] = [(m,) + f(x, y) + (yaw,) for (m, x, y, yaw) in (
         ("SM_FlowerPlanter", 0.2, 18.6, 0), ("SM_FlowerPlanter", 7.8, 18.6, 0), ("SM_Well", 11.5, 8.0, -15), ("SM_Signpost", 0.0, -7.0, 200),
-        ("SM_Signpost", 27.0, -4.6, 160), ("SM_Signpost", -37.0, -18.6, 20), ("SM_ArrowBarrel", -16.0, 19.4, 0), ("SM_Barrel", -1.0, 48.6, 0),
-        ("SM_Crate", 0.2, 49.6, 30), ("SM_MineCart", 0.6, 52.4, 90), ("SM_Sacks", 10.6, -9.0, 40), ("SM_HayCart", 43.0, -21.0, 100),
+        ("SM_Signpost", 27.0, -4.6, 160), ("SM_Signpost", -37.0, -18.6, 20), ("SM_ArrowBarrel", -16.0, 19.4, 0), ("SM_Barrel", -21.0, 50.6, 0),
+        ("SM_Crate", -19.8, 51.6, 30), ("SM_MineCart", -19.4, 54.4, 90), ("SM_Sacks", 10.6, -9.0, 40), ("SM_HayCart", 43.0, -21.0, 100),
         ("SM_HayBale", 44.0, -25.4, 40), ("SM_Sacks", 74.6, -27.6, -30), ("SM_Barrel", 74.4, -34.4, 0), ("SM_CrateStack", -36.0, -25.6, 20),
         ("SM_Barrel", -34.4, -25.2, 0), ("SM_Crate", -10.4, -8.4, 15), ("SM_Barrel", -12.6, 7.0, 0), ("SM_Signpost", 42.5, 16.0, 60),
-        ("SM_Port_Rowboat", 52.0, 83.5, -30), ("SM_Crate", 62.6, 80.4, 20), ("SM_Barrel", 63.6, 81.4, 0), ("SM_HayStack", 84.0, -18.0, 60),
-        ("SM_Signpost", 2.5, -43.0, 110), ("SM_Barrel", -9.4, -66.4, 0), ("SM_HayStack", 23.0, -39.0, 40), ("SM_HayBale", 21.6, -42.4, 100),
-        ("SM_Crate", -51.0, -55.0, 20), ("SM_HayStack", 30.0, 30.0, 30), ("SM_HayBale", 28.6, 27.0, 100))]
+        ("SM_Port_Rowboat", 51.0, 83.0, -30), ("SM_Crate", 62.6, 80.4, 20), ("SM_Barrel", 63.6, 81.4, 0), ("SM_HayStack", 84.0, -18.0, 60),
+        ("SM_Signpost", 16.6, -37.0, 110), ("SM_Barrel", -9.4, -66.4, 0), ("SM_HayStack", 31.0, -40.0, 40), ("SM_HayBale", 30.4, -43.6, 100),
+        ("SM_Crate", -51.0, -55.0, 20), ("SM_HayStack", 23.6, 35.4, 30), ("SM_HayBale", 24.4, 38.6, 100))]
 
     def wood(u, v, kind):
         if -36 < u < 29 and -33 < v < 40:
             return False                                              # the village
-        if -30 < u < 30 and -60 < v < -33:
+        if -38 < u < 35 and -68 < v < -33:
             return False                                              # the south green
+        if -68 < u < -40 and 0 < v < 29:
+            return False                                              # the west green
         if 38 < u < 86 and -38 < v < 20:
             return False                                              # the farm bank
         if -58 < u < -36 and -28 < v < 12:
             return False                                              # the harbour's road, the west cottage
-        if 8 < u < 34 and 40 < v < 56:
-            return False                                              # the north green
+        if -8 < u < 28 and 31 < v < 59:
+            return False                                              # the green behind the castle
         return True
     P["wood"] = wood
     P["trees"] = dict(A=17, B=16, C=62, D=96)
     P["hand"] = [(k,) + f(x, y) for (k, x, y) in [
-        ("D", 14.0, 12.0), ("C", 18.0, -10.5), ("D", -2.0, -35.0), ("C", 22.0, 7.0), ("A", 17.0, 33.0), ("D", -13.0, 41.0), ("C", -41.0, 15.0),
+        ("D", 14.0, 12.0), ("C", 18.0, -10.5), ("D", 17.0, -32.5), ("C", 22.0, 7.0), ("A", 30.0, 42.0), ("D", -9.0, 49.0), ("C", -41.0, 15.0),
         ("D", -35.0, -9.0), ("C", 27.0, -35.0), ("D", 41.0, -14.0), ("C", 41.0, 22.0), ("D", 71.0, -2.0), ("C", 82.0, 3.0), ("D", 43.0, -31.0),
-        ("C", -25.0, -42.0), ("D", 23.0, -62.0), ("B", -44.0, 36.0), ("C", 8.0, 47.0), ("D", 70.0, 22.0), ("C", 77.0, 30.0), ("D", -9.5, -13.5),
-        ("C", -34.0, 12.5), ("D", 12.0, -14.0), ("D", -28.0, -30.0), ("C", 66.0, -38.0), ("D", 84.0, -8.0), ("D", 36.0, 4.0), ("C", 30.0, -22.0)]]
+        ("C", -41.0, -38.0), ("D", 37.0, -62.0), ("B", -44.0, 36.0), ("C", 0.0, 63.0), ("D", 70.0, 22.0), ("C", 77.0, 30.0), ("D", -9.5, -13.5),
+        ("C", -34.0, 12.5), ("D", 12.0, -14.0), ("D", -33.0, -30.5), ("C", 66.0, -38.0), ("D", 84.0, -8.0), ("D", 36.0, 4.0), ("C", 30.0, -22.0)]]
     P["yard"] = f(4.0, 3.0) + (26.0,)
-    P["cam"] = dict(target=f(-4.0, -6.0), dist=350.0)
+    P["cam"] = dict(target=f(-9.0, -12.0), dist=365.0)
     return P
 
 
@@ -829,6 +831,12 @@ def home_shape(P, x, y):
         m = in_rect(x, y, (x0, y0, x1, y1), 0.5)
         h = np.where(m, z, h)
         flat |= m
+    green = none.copy()
+    for (x0, y0, x1, y1, z) in P["greens"]:
+        m = in_rect(x, y, (x0, y0, x1, y1))
+        h = np.where(m, z, h)
+        flat |= m
+        green |= m
 
     # ---- the tapering shore: the land comes down to the sea in grass steps of half a metre, each edge wandering on
     # its own, to a low rim (RIM_Z) where the game lays its beach. Not where the plan keeps a cliff. The cove: a
@@ -991,7 +999,7 @@ def home_shape(P, x, y):
     rough = tor | cut | water | rim | fall
     opn = land & ~rough & ~slope & ~path
     return dict(h=h, s=s, dc=dc, dl=dl, land=land, sea=~land & ~rocks, rocks=rocks, flank=rim | cut1 | cut2, tor=tor, quay=quay | ledge, deck=deck,
-                pond=water | fall, wz=wz, lily=lilym, rfloor=rfloor, shoulder=rshoulder, sheet=sheet, roads=np.where(path, psurf, -1).astype(np.int8),
+                pond=water | fall, wz=wz, lily=lilym, green=green & land & ~slope, rfloor=rfloor, shoulder=rshoulder, sheet=sheet, roads=np.where(path, psurf, -1).astype(np.int8),
                 road_d=road_d, path=path | rfloor, rough=rough, pads=pads, open=opn, slope=slope, steps=psteps & path)
 
 
@@ -1038,7 +1046,7 @@ def isle_shape(coast, x, y, seed):
     s[~land] = GRAVEL
     s[(rise2 >= 2.0) & (s == GRASS) & tame & (hs > 0.5)] = MOSSY
     return dict(h=h, s=s, dc=dl.copy(), dl=dl, land=land, sea=~land, rocks=none.copy(), flank=none.copy(), tor=tor, quay=none.copy(), deck=none.copy(),
-                pond=none.copy(), wz=np.full(x.shape, np.nan), lily=none.copy(), rfloor=none.copy(), shoulder=none.copy(), sheet=np.full(x.shape, np.nan),
+                pond=none.copy(), wz=np.full(x.shape, np.nan), lily=none.copy(), green=none.copy(), rfloor=none.copy(), shoulder=none.copy(), sheet=np.full(x.shape, np.nan),
                 roads=np.where(path, psurf, -1).astype(np.int8), road_d=road_d, path=path, rough=tor.copy(), pads=pads, open=land & ~tor,
                 slope=none.copy(), steps=none.copy())
 
@@ -1055,7 +1063,7 @@ def heights():
     sheet = np.full(X.shape, np.nan, np.float32)
     wz = np.full(X.shape, np.nan, np.float32)
     road_d = np.full(X.shape, 1e9, np.float32)
-    names = ("land", "rocks", "flank", "tor", "quay", "deck", "pond", "lily", "rfloor", "shoulder", "path", "rough", "open", "slope", "steps")
+    names = ("land", "rocks", "flank", "tor", "quay", "deck", "pond", "lily", "green", "rfloor", "shoulder", "path", "rough", "open", "slope", "steps")
     M = {k: np.zeros(X.shape, bool) for k in names}
     roads = np.full(X.shape, -1, np.int8)
     land_id = np.full(X.shape, -1, np.int8)
@@ -1106,7 +1114,7 @@ def heights():
     top = np.where(np.isfinite(sheet), sheet + 0.03, h).astype(np.float32)
     R = dict(falls=M["pond"], falls_top=wz, flank=M["flank"], tor=M["tor"], islet=islet, shoulder=M["shoulder"], brook=M["pond"])
     hazard = np.zeros(X.shape, bool)                                         # (no hidden walls on this map: the sea is its edge)
-    return dict(X=X, Y=Y, h=h, s=s, land=land, dc=dc, dl=dl, sea=sea, rocks=M["rocks"], deck=M["deck"], quay=M["quay"], pond=M["pond"], lily=M["lily"],
+    return dict(X=X, Y=Y, h=h, s=s, land=land, dc=dc, dl=dl, sea=sea, rocks=M["rocks"], deck=M["deck"], quay=M["quay"], pond=M["pond"], lily=M["lily"], green=M["green"],
                 wz=np.full(X.shape, np.nan, np.float32), water_top=wz, path=M["path"], roads=roads, road_d=road_d, rfloor=M["rfloor"], pads=pads, hazard=hazard, R=R,
                 rough=M["rough"], open=M["open"], slope=M["slope"], steps=M["steps"], sheet=sheet, top=top, land_id=land_id, boxes=boxes)
 
@@ -1464,11 +1472,16 @@ def things(G, s):
     count = dict(A=0, B=0, C=0, D=0)
     placed_trees = Solids()
 
+    def greens_hit(x, y, pad):
+        return any(g[0] - pad < x < g[2] + pad and g[1] - pad < y < g[3] + pad for P_ in HOMES for g in P_["greens"])
+
     def plant(kind, x, y, path_gap=2.4, group="forest", gapk=1.0, scale=None, hand=False):
         rad = TREE_R[kind]
         scale = float(rng.uniform(0.85, 1.1)) if scale is None else scale
         i, j = cell(x, y)
         if G["slope"][i, j] and kind in "AB" and not hand:
+            return False
+        if greens_hit(x, y, TREE_CLEAR[kind] + 1.0):
             return False
         if hand:
             if not G["land"][i, j] or G["pond"][i, j] or G["quay"][i, j] or G["rfloor"][i, j] or G["road_d"][i, j] < 0.9 + rad or on_pad(x, y, 0.2 + rad) or sc.solid.hits(x, y, rad):
@@ -1562,6 +1575,8 @@ def things(G, s):
                 continue
             i, j = cell(x, y)
             if not free(x, y, r, 0.3, tol=0.0 if solid else 0.25) or placed.hits(x, y, gap / 2.0, 0.0):
+                continue
+            if (solid or r > 0.5) and G["green"][i, j]:
                 continue
             placed.append((x, y, gap / 2.0))
             got += 1

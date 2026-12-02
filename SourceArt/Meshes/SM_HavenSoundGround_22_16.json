@@ -1,17 +1,17 @@
 {
  "name": "SM_HavenSoundGround_22_16",
- "faces": 4429,
+ "faces": 8821,
  "collision": "complex",
  "bounds": [
   [
    256.0,
    64.0,
-   0.0
+   -0.25
   ],
   [
    288.0,
    96.0,
-   0.0
+   1.25
   ]
  ],
  "lights": []

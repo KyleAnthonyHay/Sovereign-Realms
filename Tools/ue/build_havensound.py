@@ -27,7 +27,8 @@ No hidden walls (no SM_HavenSoundBarrier): the sea and the cliffs are the map's 
 The enemy's cloth (banners, flags, its harbour house's) is MI_Vox_cloth_Enemy. What is "plain" in the plan is scenery
 with no tags: the villages' cottages and windmills (nobody trains in them, nothing is stored in them) and the banners at
 the quays. The windmills' sails are tagged Spin (movable, no collision: the game turns them).
-Each side's two farms are the game's own farmsteads (Selectable, Name:Farm, Team:<side>): real farms from the first
+Each side's barracks and archery range are tagged StartTrainer (the plan's tag: they stay when a match starts).
+Each side's farm is the game's own farmstead (Selectable, Name:Farm, Team:<side>): real farms from the first
 minute; their wheat and animals are the level's own actors (the game hides them when the farm falls).
 """
 import json

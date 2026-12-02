@@ -1,17 +1,17 @@
 {
  "name": "SM_HavenSoundSea",
- "faces": 3311,
+ "faces": 3203,
  "collision": "complex",
  "bounds": [
   [
    -1600.0,
    -1600.0,
-   -6.0
+   -5.0
   ],
   [
    1600.0,
    1600.0,
-   -6.0
+   -5.0
   ]
  ],
  "lights": []
