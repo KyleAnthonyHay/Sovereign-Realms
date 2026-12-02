@@ -38,6 +38,10 @@ eal = unreal.EditorAssetLibrary
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+# Where the rule's finger piers would take a harbour's second berth, the piers are given by hand: (level, the T pier's
+# label) -> their places along the quay (m). Stonebridge Vale, the player's harbour: the quay west of the T pier
+# (20 m, the harbour house's side) is where a second hull lies, so its one finger pier stands east, past the crane.
+PIERS = {("L_StonebridgeVale", "SM_Dock"): [15.5]}
 LAMP = dict(lumens=9.0, radius=480.0, draw=30000.0, fade=8000.0, color=(1.0, 0.76, 0.48))       # build_level.py's lamps
 
 
@@ -171,7 +175,7 @@ def dress(dock, actors, folder):
     out = dict(piers=[], walk=0, bollards=0, lanterns=0, goods=0, nets=0, boat=0, lamps=0)
 
     # ---- the finger piers
-    for x in (side * 11.0, side * 21.0, -side * 11.0, -side * 21.0):
+    for x in PIERS.get((world.get_name(), dock.get_actor_label()), (side * 11.0, side * 21.0, -side * 11.0, -side * 21.0)):
         if len(out["piers"]) >= 2:
             break
         if any(abs(x - cx) < 4.5 and cy > -9.0 for (cx, cy) in crane_x):
