@@ -518,3 +518,44 @@ def heroes(p):
 
 
 SCENARIOS = {"plank": plank, "side": side, "ride": ride, "camera": camera, "cross": cross, "castoff": castoff, "storm": storm, "capture": capture, "sink": sink, "kinds": kinds, "heroes": heroes}
+
+
+def ridecam(p):
+    """As ride, the camera of the King played taken every frame (verbose): where in the trip its biggest jumps in the
+    ship's space come (at the quay, its buildings close by: the camera arm's own collision; at sea: none)."""
+    g = p.g
+    s, sh, st = own_ship(p)
+    if st["played"]["on"] != s["name"]:
+        g.ask(["vl.Ship #%d put heroes" % s["i"]], 0.8)
+    g.send(["vl.Mode hero"])
+    time.sleep(1.5)
+    since = g.size()
+    g.send("vl.Deck track played 70 verbose")
+    time.sleep(0.5)
+
+    def walk():
+        g.send("vl.Deck steer 1 0 2.0")
+        time.sleep(2.3)
+        g.send("vl.Deck steer -1 0.2 1.5")
+    sail_turn(p, s, None, walk=walk)
+    g.send("vl.Deck stop")
+    time.sleep(0.8)
+    rows = [m.groups() for m in FRAME.finditer(g.text(since))]
+    jumps = []
+    prev = None
+    for r in rows:
+        cam = (float(r[10]), float(r[11]), float(r[12]))
+        if prev:
+            d = math.dist(cam, prev[0])
+            moved = math.hypot(float(r[2]) - prev[1][0], float(r[3]) - prev[1][1])
+            jumps.append((d, r[1], r[9], moved, float(r[2]), float(r[3])))
+        prev = (cam, (float(r[2]), float(r[3])))
+    jumps.sort(reverse=True)
+    print("ridecam: %d frames; the biggest camera steps in the ship's space (cm, t, standing, ship moved cm that frame, ship at):" % len(rows))
+    for j in jumps[:8]:
+        print("  %.1f cm at t=%s standing=%s ship moved %.1f at %.0f,%.0f, %.0f m from where it lay" % (j[0], j[1], j[2], j[3], j[4], j[5], math.hypot(j[4] - s["x"], j[5] - s["y"]) / 100.0))
+    big = [j for j in jumps if j[0] > 10.0]
+    print("ridecam: %d frames with a step over 10 cm; of those %d within 40 m of the quay" % (len(big), len([j for j in big if math.hypot(j[4] - s["x"], j[5] - s["y"]) < 4000.0])))
+
+
+SCENARIOS["ridecam"] = ridecam
