@@ -185,6 +185,9 @@ public:
 	FVector GetFeet() const;
 	/** An archer: stands behind the melee in a formation, and can man the watch tower. */
 	bool IsRanged() const { const EVLUnitKind K = KindId(); return K == EVLUnitKind::Archer || K == EVLUnitKind::Jonathan || K == EVLUnitKind::Spy; }     // (the Spy: its weak bow, VLRules::Spy*)
+	/** Can the player take control of it (play it in POV)? Only the heroes, King David and Jonathan, and the Spy (the
+	 *  owner, 2026-12-01: "reserve POV mode for heroes and the spy"); troops are commanded from the overview. */
+	bool CanBePlayed() const { const EVLUnitKind K = KindId(); return !IsTroop() || K == EVLUnitKind::King || K == EVLUnitKind::Jonathan || K == EVLUnitKind::Spy; }
 	/** The catapult: a machine, not a man (no bow, no blade: UVLCatapultCombat throws its stones; it never closes
 	 *  with a foe, mans no tower, boards no ship, and stands at the back of a formation). */
 	bool IsSiege() const { return KindId() == EVLUnitKind::Catapult; }
