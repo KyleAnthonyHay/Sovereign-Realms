@@ -12,6 +12,7 @@ island's rock, the T pier is SM_Dock (dock.py: it also makes SM_Port_Rowboat); t
   SM_Port_Tower      the harbour watch tower: stone, a green roof in two tiers, a lit lantern room, anchor banners
   SM_Port_Arch       the arch of the tunnel into the cliff (its back stands against the rock)
   SM_Port_Pier       a finger pier 2.5 x 10 m on timber piles (laid as SM_Dock: origin at the land end, deck top z = 0)
+  SM_Port_PierLong   the same pier 22 m long: the fingers of the slips the ships lie in (dress_harbours.py; 2026-12-02)
   SM_Port_Bollard    a mooring bollard with a coil of rope (no collision)
   SM_Port_Nets       fishing nets on a drying rack (no collision)
   SM_Port_Boardwalk  a 3 x 6 m stretch of plank walk, 6 cm thick, to lay on a quay (no collision)
@@ -418,44 +419,65 @@ def ladder(v, face, a0, z0, z1, axis="y"):
 
 
 PIER_HW, PIER_LEN, PIER_WATER = 10, 80, -8
+PIER_LONG = 176                     # (2026-12-02) the long finger of the slips: 22 m, most of a galleon's 24.5 m
 
 
-def build_pier():
+def build_pier(length=PIER_LEN, name="SM_Port_Pier"):
     """A finger pier, 2.5 m wide and 10 m long, laid as SM_Dock is: the origin is the middle of its LAND end at the
     top of the deck (z = 0, flat), it runs out along -Y; the sea lies about 1 m under the deck, the piles go down to
     z = -4. Piles in pairs with crossed braces, iron shoes, stone caps; lanterns at the end and half way (west side)
-    and at the land end (east), bollards with rope, a ladder on the east side near the end."""
-    NX, NY, NZ = 2 * PIER_HW + 8, PIER_LEN + 6, 50
+    and at the land end (east), bollards with rope, a ladder on the east side near the end.
+    length (voxels): the long finger of the slips (SM_Port_PierLong, 22 m; 2026-12-02, the owner: the ships dock
+    parallel to the fingers, "the dock plank extensions probably have to be a bit longer too") is the same pier drawn
+    longer: a pair of piles every 19 voxels as before, lanterns turn about the sides along it, and its deck is kept
+    clear where the ships' gangplanks come down (the bollards only at its far end)."""
+    PL = length
+    NX, NY, NZ = 2 * PIER_HW + 8, PL + 6, 50
     OX, OY, OZ = NX // 2, NY - 4, 32
     v = Vox(NX, NY, NZ, VOX, origin=(OX, OY, OZ), name="pier", seed=7)
     rng = np.random.default_rng(31)
     r = np.random.default_rng(8)
-    for y in range(-PIER_LEN, 2, 2):
+    for y in range(-PL, 2, 2):
         v.box(OX - PIER_HW, OY + y, OZ - 2, OX + PIER_HW, OY + y + 2, OZ, "plank", DECK[int(r.integers(0, 6))])
         for xn in (-PIER_HW + 2, PIER_HW - 3):
             v.box(OX + xn, OY + y, OZ - 1, OX + xn + 1, OY + y + 1, OZ, "plank", "#9a6c40")
-    v.box(OX - PIER_HW, OY - PIER_LEN, OZ - 3, OX + PIER_HW, OY - PIER_LEN + 1, OZ, "beam")
+    v.box(OX - PIER_HW, OY - PL, OZ - 3, OX + PIER_HW, OY - PL + 1, OZ, "beam")
     for x in (-PIER_HW, -1, PIER_HW - 2):
-        v.box(OX + x, OY - PIER_LEN, OZ - 5, OX + x + 2, OY + 2, OZ - 2, "beam")
-    rows = [-3, -22, -41, -60, -78]
+        v.box(OX + x, OY - PL, OZ - 5, OX + x + 2, OY + 2, OZ - 2, "beam")
+    if PL == PIER_LEN:
+        rows = [-3, -22, -41, -60, -78]
+        lit = lambda i, s: (s == -1 and i in (2, 4)) or (s == 1 and i == 0)
+        coiled = lambda i, s: s == 1 and i in (2, 4)
+    else:
+        rows = list(range(-3, -PL + 1, -19))
+        rows[-1] = -(PL - 2)                                                  # (the last pair at the end, as the short one's)
+        last = len(rows) - 1
+        lit = lambda i, s: (s == 1 and i in (0, last // 2 + 1)) or (s == -1 and i in (last // 2 - 1, last))
+        coiled = lambda i, s: s == 1 and i in (2, last - 1)
     for i, y in enumerate(rows):
         for s in (-1, 1):
-            lan = (s == -1 and i in (2, 4)) or (s == 1 and i == 0)
-            timber_pile(v, OX + s * PIER_HW, OY + y, OZ, 4 if lan else (3 if (i + s) % 2 else 2), PIER_WATER, rng, lantern=lan, coil=(s == 1 and i in (2, 4)))
+            lan = lit(i, s)
+            timber_pile(v, OX + s * PIER_HW, OY + y, OZ, 4 if lan else (3 if (i + s) % 2 else 2), PIER_WATER, rng, lantern=lan, coil=coiled(i, s))
         v.box(OX - PIER_HW, OY + y - 1, OZ + PIER_WATER + 2, OX + PIER_HW, OY + y + 1, OZ + PIER_WATER + 4, "beam")
         x_brace(v, OX - PIER_HW + 2, OX + PIER_HW - 2, OY + y, OZ - 6, OZ + PIER_WATER + 4, "x")
     for s in (-1, 1):
         for a, b in zip(rows[1:], rows[:-1]):
             x_brace(v, OY + a + 2, OY + b - 2, OX + s * PIER_HW - (1 if s > 0 else 0), OZ - 6, OZ + PIER_WATER + 4, "y")
-    ladder(v, OX + PIER_HW, OY - 70, OZ + PIER_WATER - 4, OZ + 3, "y")
-    for (x, y) in ((-PIER_HW + 2, -30), (PIER_HW - 2, -50), (-PIER_HW + 2, -70)):       # bollards with a turn of rope
+    ladder(v, OX + PIER_HW, OY - (PL - 10), OZ + PIER_WATER - 4, OZ + 3, "y")
+    bollards = ((-PIER_HW + 2, -30), (PIER_HW - 2, -50), (-PIER_HW + 2, -70)) if PL == PIER_LEN else ((-PIER_HW + 2, -(PL - 8)), (PIER_HW - 2, -(PL - 22)))
+    for (x, y) in bollards:                                                   # bollards with a turn of rope
         cx, cy = OX + x, OY + y
         v.box(cx - 1, cy - 1, OZ, cx + 1, cy + 1, OZ + 4, "post")
         v.box(cx - 2, cy - 2, OZ + 3, cx + 2, cy + 2, OZ + 4, "stone", "#dcd6ca")
         v.box(cx - 2, cy - 2, OZ + 1, cx + 2, cy + 2, OZ + 2, "paint", ROPE)
+    ry = -52 if PL == PIER_LEN else -(PL - 28)
     for i in range(6):                                                        # a rope over the west edge
-        v.box(OX - PIER_HW - 1, OY - 52 + i, OZ - 3 - (i % 2), OX - PIER_HW, OY - 51 + i, OZ, "paint", ROPE)
-    return V.join([v], "SM_Port_Pier")
+        v.box(OX - PIER_HW - 1, OY + ry + i, OZ - 3 - (i % 2), OX - PIER_HW, OY + ry + 1 + i, OZ, "paint", ROPE)
+    return V.join([v], name)
+
+
+def build_pier_long():
+    return build_pier(PIER_LONG, "SM_Port_PierLong")
 
 
 def build_bollard():
@@ -585,6 +607,7 @@ ASSETS = [
     ("SM_Port_Tower", build_tower, "complex", ((0, 0, 7.0), -35, 24, 60)),
     ("SM_Port_Arch", build_arch, "complex", ((0, 0, 3.0), -35, 24, 34)),
     ("SM_Port_Pier", build_pier, "complex", ((0, -5, -0.5), -40, 28, 40)),
+    ("SM_Port_PierLong", build_pier_long, "complex", ((0, -11, -0.5), -40, 28, 64)),
     ("SM_Port_Bollard", build_bollard, "none", ((0, 0, 0.3), -30, 28, 6)),
     ("SM_Port_Nets", build_nets, "none", ((0, 0, 1.2), -25, 18, 16)),
     ("SM_Port_Boardwalk", build_boardwalk, "none", ((0, 0, 0), -30, 40, 24)),
