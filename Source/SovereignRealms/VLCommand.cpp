@@ -3602,36 +3602,39 @@ int32 UVLCommand::StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bR
 	{
 		return 0;                   // (one troop, or the enemy commander's: at once, as before)
 	}
-	const int32 P = PlatoonOf(Group);
+	// (the platoon's shape; a platoon with a Builder or one fighting elsewhere among it still marches in its own)
+	int32 P = PlatoonOf(Group);
+	if (P == INDEX_NONE)
+	{
+		P = PlatoonOf(Units);
+	}
 	const EVLFormation Shape = P != INDEX_NONE ? Platoons[P].Formation : LooseFormation;
 	if (!MarchTogether(Group, Shape))
 	{
 		return 0;                   // (Loose with March together off: each his own way, as before)
 	}
-	// the engagement range: the swordsmen's charge; with archers among them, their reach; with a catapult, its
-	float Engage = ApproachEngage;
-	for (const AVLKing* U : Group)
-	{
-		if (U->KindId() == EVLUnitKind::Catapult)
-		{
-			Engage = FMath::Max(Engage, VLRules::CatapultRange * 0.8f);
-		}
-		else if (U->IsRanged())
-		{
-			Engage = FMath::Max(Engage, GetDefault<UVLArcherCombat>()->Range * 0.85f);
-		}
-	}
+	// who marches: each member further from it than its own range (ApproachEngageOf) and ApproachMinExtra; one already
+	// about in range goes at once (an archer shoots from where she stands)
+	TArray<AVLKing*> March;
+	float Engage = TNumericLimits<float>::Max();
 	float Front = TNumericLimits<float>::Max();
-	for (const AVLKing* U : Group)
+	for (AVLKing* U : Group)
 	{
-		Front = FMath::Min(Front, Battle->DistanceTo(Target, U->GetFeet()));
+		const float Dist = Battle->DistanceTo(Target, U->GetFeet());
+		const float Own = ApproachEngageOf(U);
+		if (Dist > Own + ApproachMinExtra)
+		{
+			March.Add(U);
+			Engage = FMath::Min(Engage, Own);
+			Front = FMath::Min(Front, Dist);
+		}
 	}
-	if (Front <= Engage + ApproachMinExtra)
+	if (March.Num() < 2)
 	{
-		return 0;                   // (close already: they fall on it at once)
+		return 0;                   // (close already, or one left to march: they fall on it at once)
 	}
 	FApproach& A = Approaches.AddDefaulted_GetRef();
-	for (AVLKing* U : Group)
+	for (AVLKing* U : March)
 	{
 		A.Members.Add(U);
 	}
@@ -3641,9 +3644,29 @@ int32 UVLCommand::StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bR
 	A.bRun = bRun;
 	A.Clock = 0.5f;
 	AimApproach(A);
-	Units.RemoveAll([&Group](const AVLKing* U) { return Group.Contains(U); });
-	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) march on %s in %s (%.0f cm off), to fall on it from %.0f cm"), Group.Num(), *GetNameSafe(Target), FormationName(Shape), Front, Engage);
-	return Group.Num();
+	Units.RemoveAll([&March](const AVLKing* U) { return March.Contains(U); });
+	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) march on %s in %s (%.0f cm off), each to break off within its own range (the shortest %.0f cm)%s"), March.Num(), *GetNameSafe(Target),
+		FormationName(Shape), Front, Engage, Group.Num() > March.Num() ? *FString::Printf(TEXT("; %d in range already go at once"), Group.Num() - March.Num()) : TEXT(""));
+	return March.Num();
+}
+
+float UVLCommand::ApproachEngageOf(const AVLKing* Unit)
+{
+	if (!Unit)
+	{
+		return ApproachEngage;
+	}
+	if (Unit->KindId() == EVLUnitKind::Catapult)
+	{
+		return VLRules::CatapultRange * 0.8f;
+	}
+	if (Unit->IsRanged())
+	{
+		// (most of her bow's reach, the Spy's shorter one too: she is in range there and shoots from where she stands)
+		const UVLArcherCombat* Bow = UVLArcherCombat::For(const_cast<AVLKing*>(Unit), false);
+		return (Bow ? Bow->Range : GetDefault<UVLArcherCombat>()->Range) * 0.85f;
+	}
+	return ApproachEngage;
 }
 
 void UVLCommand::AimApproach(FApproach& A)
@@ -3672,7 +3695,8 @@ void UVLCommand::AimApproach(FApproach& A)
 		return;
 	}
 	Mid /= float(Walk.Num());
-	// to a point short of it on their side, within the engagement range: the front reaches the range on the way
+	// to a point short of it on their side, well within the shortest range among them: every rank comes within its
+	// own range on the way (and breaks off there, TickApproaches)
 	FVector Near = T->GetActorLocation();
 	Battle->DistanceTo(T, Mid, &Near);
 	FVector Away = (Mid - Near).GetSafeNormal2D();
@@ -3680,7 +3704,7 @@ void UVLCommand::AimApproach(FApproach& A)
 	{
 		Away = (Mid - T->GetActorLocation()).GetSafeNormal2D();
 	}
-	const FVector Stage = Near + Away * (A.Engage * 0.7f);
+	const FVector Stage = Near + Away * FMath::Max(A.Engage * 0.7f, 300.f);
 	TGuardValue<bool> Inner(bInnerOrder, true);       // (the attack order's own march: its chain and stack stay)
 	TGuardValue<bool> Quiet(bQuietMove, true);
 	OrderMove(Walk, FVector(Stage.X, Stage.Y, Near.Z), A.bRun, A.Shape);
@@ -3716,14 +3740,29 @@ void UVLCommand::TickApproaches(float Dt)
 			continue;
 		}
 		A.Clock = 0.25f;
-		float Front = TNumericLimits<float>::Max();
+		// HOLD FORMATION UNTIL IN RANGE (the owner, 2026-12-01): each member breaks off alone once it is within its own
+		// range of the target (the order takes precedence over a fight it may have taken up of its own meanwhile; a swing
+		// under way finishes first); once nobody walks the march any more (there, or held up for good), or it has gone on
+		// too long, the rest all fall on it
 		bool bMarching = false;
 		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
 		{
-			Front = FMath::Min(Front, Battle->DistanceTo(T, M->GetFeet()));
 			bMarching |= M->IsOnOrder() || HasSavedWalk(M.Get()) || IsFightingNow(M.Get());
 		}
-		if (Front > A.Engage && bMarching && A.Age < ApproachMaxSeconds)
+		const bool bAll = !bMarching || A.Age >= ApproachMaxSeconds;
+		TArray<AVLKing*> Go;
+		float Front = TNumericLimits<float>::Max();
+		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+		{
+			AVLKing* U = M.Get();
+			const float Dist = Battle->DistanceTo(T, U->GetFeet());
+			Front = FMath::Min(Front, Dist);
+			if (bAll || Dist <= ApproachEngageOf(U))
+			{
+				Go.Add(U);
+			}
+		}
+		if (Go.Num() == 0)
 		{
 			// a foe's unit that walks on: the march aims again
 			if (Cast<AVLKing>(T) && FVector::Dist2D(T->GetActorLocation(), A.AimedAt) > 700.f && A.Age - A.LastAim > 1.5f)
@@ -3732,21 +3771,19 @@ void UVLCommand::TickApproaches(float Dt)
 			}
 			continue;
 		}
-		// in range (or there, or held up for good): they fall on it, every one of them (the order takes precedence over
-		// anything one may have taken up of its own meanwhile: the owner, 2026-12-01; a swing under way finishes first)
-		TArray<AVLKing*> Go;
-		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+		for (AVLKing* U : Go)
 		{
-			AVLKing* U = M.Get();
 			DropSavedWalk(U);
-			Go.Add(U);
 		}
+		A.Members.RemoveAll([&Go](const TWeakObjectPtr<AVLKing>& M) { return Go.Contains(M.Get()); });
 		const bool bRun = A.bRun;
-		const int32 N = A.Members.Num();
-		const float Engage = A.Engage;
-		Approaches.RemoveAt(i);
-		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) in range of %s (%.0f cm, from %.0f): they fall on it"), N, *GetNameSafe(T), Front, Engage);
-		if (Go.Num() > 0)
+		const int32 Left = A.Members.Num();
+		if (Left == 0)
+		{
+			Approaches.RemoveAt(i);
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) in range of %s (the nearest %.0f cm off)%s: they break formation and fall on it, %d march on"), Go.Num(), *GetNameSafe(T), Front,
+			bAll ? (bMarching ? TEXT(" (the march has gone on too long)") : TEXT(" (the march is over)")) : TEXT(""), Left);
 		{
 			TGuardValue<bool> Inner(bInnerOrder, true);   // (the same attack order: its chain and stack stay)
 			TGuardValue<bool> ChainOrder(bChainOrder, false);

@@ -118,9 +118,16 @@ public:
 	 * THE APPROACH IN FORMATION (the owner, 2026-11-30: a platoon sent to attack broke formation, each running at the
 	 * target by his own way). A group of the player's that marches together (MarchTogether: a platoon in a formation,
 	 * several troops selected) ordered at a foe further off than its engagement range first marches there in its
-	 * formation, at the slowest member's pace (UpdateMarchPace, as any march), and only falls on it once its front is
-	 * within that range (ApproachEngage for swordsmen; with archers among them, their reach; with a catapult, its): then
-	 * the usual attack (each to his place round the target, archers shooting from where they stand). A foe's unit that
+	 * formation, at the slowest member's pace (UpdateMarchPace, as any march). EACH MEMBER KEEPS ITS PLACE IN THE
+	 * FORMATION UNTIL IT IS ITSELF IN RANGE (the owner, 2026-12-01: "they should hold formation until they are in range
+	 * of the target"; ApproachEngageOf: a blade ApproachEngage from it, an archer most of her bow's reach, a catapult
+	 * most of its): then it alone breaks off to the usual attack (a swordsman to his own place round the target, along a
+	 * building's walls: UVLBattle::SiegeSlot; an archer shoots from where she stands), the rest marching on in their
+	 * places. So the archers behind stop and shoot once they are in reach while the blades march on to it; the march's
+	 * goal is a little short of the target, so every rank comes within its range; once nobody walks it any more the
+	 * rest fall on it together. Members already in range when the order comes go at once. (Until 2026-12-01 the whole
+	 * group fell on it once its front was within the longest range among them: a platoon with archers broke up 26 m
+	 * off, its swordsmen running the rest of the way each by his own route.) A foe's unit that
 	 * walks on is followed (the march aims again). Struck on the way, they keep their course and their formation (the
 	 * owner, 2026-11-30: a march in formation is not peeled apart; IsFormationMarch), their archers shooting on the move;
 	 * one in a fight when the order is given goes for the target at once by its own way, and all fall on it together
@@ -129,8 +136,10 @@ public:
 	 * Any other order ends it. ApproachTargetOf: the target the unit is marching on, or null.
 	 */
 	AActor* ApproachTargetOf(const AVLKing* Unit) const;
-	static constexpr float ApproachEngage = 900.f;       // melee: from this far they charge
-	static constexpr float ApproachMinExtra = 800.f;     // no nearer than the engagement range and this: at once, no march
+	static constexpr float ApproachEngage = 700.f;       // melee: from this far (to a building's walls, a foe's feet) they break off to their place
+	static constexpr float ApproachMinExtra = 800.f;     // a member no further than its range and this goes at once, no march
+	/** How far from the target the member breaks formation for its own attack (see above). */
+	static float ApproachEngageOf(const AVLKing* Unit);
 	static constexpr float ApproachMaxSeconds = 240.f;   // a march that never gets there attacks anyway (the map across is ~100 s)
 	/** A unit fell (UVLBattle): out of the selection, its platoon and the tower. */
 	void OnUnitDied(AVLKing* Unit);
