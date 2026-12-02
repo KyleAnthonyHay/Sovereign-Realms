@@ -1,0 +1,741 @@
+// The harbour: where a side buys new troop ships and mends its damaged ones (UVLHarbours, VLDock.h). Its panel:
+// AVLHUD::DrawHarbourPanel (VLTroopShipHUD.cpp). The joining player's asks: AVLPlayerController::ServerHarbour (here).
+#include "VLDock.h"
+
+#include "SovereignRealms.h"
+#include "VLBattle.h"
+#include "VLGameMode.h"
+#include "VLGrid.h"
+#include "VLKing.h"
+#include "VLNet.h"
+#include "VLPlayerController.h"
+#include "VLTroopShip.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+
+namespace
+{
+	const TCHAR* HutMesh = TEXT("SM_Port_Warehouse");
+	const FName HarbourTag(TEXT("Harbour"));
+
+	/** The value of an actor's "Key:Value" tag ("" if none). */
+	FString TagOf(const AActor* A, const TCHAR* Key)
+	{
+		for (const FName& T : A->Tags)
+		{
+			const FString S = T.ToString();
+			if (S.StartsWith(Key))
+			{
+				return S.Mid(FCString::Strlen(Key));
+			}
+		}
+		return FString();
+	}
+
+	/** The actor's mesh's box on the ground plane (its component's world bounds), or its location. */
+	FBox2D GroundBox(const AActor* A)
+	{
+		if (const UStaticMeshComponent* C = A ? A->FindComponentByClass<UStaticMeshComponent>() : nullptr; C && C->GetStaticMesh())
+		{
+			const FBox B = C->Bounds.GetBox();
+			return FBox2D(FVector2D(B.Min), FVector2D(B.Max));
+		}
+		const FVector2D P(A ? A->GetActorLocation() : FVector::ZeroVector);
+		return FBox2D(P, P);
+	}
+}
+
+UVLHarbours* UVLHarbours::Get(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UVLHarbours>() : nullptr;
+}
+
+bool UVLHarbours::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UVLHarbours::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	// (after the fleet has put out the level's ships, 0.25 s in: their sea level is read from them)
+	FTimerHandle Handle;
+	InWorld.GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &UVLHarbours::Scan), 0.6f, false);
+}
+
+void UVLHarbours::Scan()
+{
+	UWorld* World = GetWorld();
+	if (!World || bScanned)
+	{
+		return;
+	}
+	bScanned = true;
+	Harbours.Reset();
+	TArray<AActor*> Huts, Piers;
+	const FName Dock(TEXT("Name:Dock"));
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* A = *It;
+		if (A->ActorHasTag(Dock))
+		{
+			Piers.Add(A);
+		}
+		else if (const AStaticMeshActor* S = Cast<AStaticMeshActor>(A))
+		{
+			const UStaticMesh* M = S->GetStaticMeshComponent() ? S->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+			if (M && M->GetName() == HutMesh)
+			{
+				Huts.Add(A);
+			}
+		}
+		// the sea's height: the level's ships' marks (TroopShip / TroopShip:<side>, Moored) lie on it
+		for (const FName& T : A->Tags)
+		{
+			const FString S = T.ToString();
+			if (!bHaveSeaZ && (S == TEXT("TroopShip") || S.StartsWith(TEXT("TroopShip:")) || S == TEXT("Moored")))
+			{
+				SeaZ = A->GetActorLocation().Z;
+				bHaveSeaZ = true;
+			}
+		}
+	}
+	if (const UVLFleet* Fleet = UVLFleet::Get(this))
+	{
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+		{
+			if (S.IsValid())
+			{
+				SeaZ = S->GetActorLocation().Z;
+				bHaveSeaZ = true;
+				break;
+			}
+		}
+	}
+	auto PierTeam = [](const AActor* P)
+	{
+		const FString T = TagOf(P, TEXT("Team:"));
+		return T.IsNumeric() ? FMath::Clamp(FCString::Atoi(*T), 0, 1) : -1;
+	};
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	auto CastleTeam = [Battle](const FVector& At)
+	{
+		int32 Best = -1;
+		double BestD = TNumericLimits<double>::Max();
+		for (int32 t = 0; Battle && t < 2; ++t)
+		{
+			if (const AActor* C = Battle->GetCastle(t); C && FVector::Dist2D(C->GetActorLocation(), At) < BestD)
+			{
+				BestD = FVector::Dist2D(C->GetActorLocation(), At);
+				Best = t;
+			}
+		}
+		return Best;
+	};
+	// each hut: its side's pier nearest it (or the nearest castle's side)
+	TSet<AActor*> PiersTaken;
+	for (AActor* Hut : Huts)
+	{
+		FVLHarbour H;
+		H.Hut = Hut;
+		AActor* Best = nullptr;
+		double BestD = HutToPier;
+		for (AActor* P : Piers)
+		{
+			const double D = FVector::Dist2D(P->GetActorLocation(), Hut->GetActorLocation());
+			if (PierTeam(P) >= 0 && D < BestD)
+			{
+				BestD = D;
+				Best = P;
+			}
+		}
+		H.Pier = Best;
+		H.Team = Best ? PierTeam(Best) : CastleTeam(Hut->GetActorLocation());
+		H.At = Best ? Best->GetActorLocation() : Hut->GetActorLocation();
+		if (H.Team < 0)
+		{
+			continue;
+		}
+		if (Best)
+		{
+			PiersTaken.Add(Best);
+		}
+		Harbours.Add(H);
+	}
+	// a side's pier with no hut by it: a harbour of its own (clicked on the pier)
+	for (AActor* P : Piers)
+	{
+		const int32 Team = PierTeam(P) >= 0 ? PierTeam(P) : CastleTeam(P->GetActorLocation());
+		if (!PiersTaken.Contains(P) && Team >= 0 && PierTeam(P) >= 0)
+		{
+			FVLHarbour H;
+			H.Pier = P;
+			H.Team = Team;
+			H.At = P->GetActorLocation();
+			Harbours.Add(H);
+		}
+	}
+	// (the same order in both games of a multiplayer match)
+	Harbours.Sort([](const FVLHarbour& A, const FVLHarbour& B) { return A.Team != B.Team ? A.Team < B.Team : (A.At.X != B.At.X ? A.At.X < B.At.X : A.At.Y < B.At.Y); });
+	Berths.SetNum(Harbours.Num());
+	// the huts are clicked like a building (AVLKing::PickAt: a Selectable actor; the battle reads the tags again
+	// within a second). They are no building of the battle: no Name: or Team: tag
+	for (const FVLHarbour& H : Harbours)
+	{
+		if (AActor* Hut = H.Hut.Get())
+		{
+			Hut->Tags.AddUnique(TEXT("Selectable"));
+			Hut->Tags.AddUnique(HarbourTag);
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d, hut %s, pier %s, at %s"), H.Team, *GetNameSafe(H.Hut.Get()), *GetNameSafe(H.Pier.Get()), *H.At.ToCompactString());
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: %d harbour(s) (%d hut(s), %d pier(s)), sea at %s"), Harbours.Num(), Huts.Num(), Piers.Num(), bHaveSeaZ ? *FString::SanitizeFloat(SeaZ) : TEXT("?"));
+}
+
+const TArray<FVLHarbour>& UVLHarbours::GetHarbours()
+{
+	if (!bScanned)
+	{
+		Scan();
+	}
+	return Harbours;
+}
+
+int32 UVLHarbours::IndexOf(const AActor* Actor)
+{
+	if (!Actor)
+	{
+		return INDEX_NONE;
+	}
+	const TArray<FVLHarbour>& All = GetHarbours();
+	return All.IndexOfByPredicate([Actor](const FVLHarbour& H) { return H.Hut.Get() == Actor || H.Pier.Get() == Actor; });
+}
+
+int32 UVLHarbours::HarbourOf(int32 Team)
+{
+	return GetHarbours().IndexOfByPredicate([Team](const FVLHarbour& H) { return H.Team == Team; });
+}
+
+// ------------------------------------------------------------------------------------------------ the rules
+
+FVLCost UVLHarbours::ShipCost()
+{
+	FVLCost C;
+	C.Gold = VLRules::Priced(240);
+	C.Food = VLRules::Priced(120);
+	return C;
+}
+
+FVLCost UVLHarbours::RepairCost(const AVLTroopShip* Ship)
+{
+	FVLCost C;
+	const float Lacks = Ship ? AVLTroopShip::MaxHealth - Ship->GetHealth() : 0.f;
+	if (Lacks >= 1.f)
+	{
+		C.Gold = FMath::Max(RepairMinGold, FMath::CeilToInt(Lacks * RepairGoldPerHp));
+	}
+	return C;
+}
+
+float UVLHarbours::Reach()
+{
+	return AVLTroopShip::DockRange;
+}
+
+int32 UVLHarbours::CountShips(int32 Team) const
+{
+	int32 N = 0;
+	if (const UVLFleet* Fleet = UVLFleet::Get(this))
+	{
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+		{
+			N += (S.IsValid() && S->GetTeam() == Team && S->IsAfloat()) ? 1 : 0;
+		}
+	}
+	return N;
+}
+
+float UVLHarbours::DistanceTo(int32 Harbour, const FVector& P)
+{
+	if (!GetHarbours().IsValidIndex(Harbour))
+	{
+		return TNumericLimits<float>::Max();
+	}
+	const FVLHarbour& H = Harbours[Harbour];
+	float Best = TNumericLimits<float>::Max();
+	for (const AActor* A : { H.Hut.Get(), H.Pier.Get() })
+	{
+		if (A)
+		{
+			const FBox2D B = GroundBox(A);
+			Best = FMath::Min(Best, FMath::Sqrt(float(B.ComputeSquaredDistanceToPoint(FVector2D(P)))));
+		}
+	}
+	return Best;
+}
+
+bool UVLHarbours::InReach(int32 Harbour, const AVLTroopShip* Ship)
+{
+	return Ship && DistanceTo(Harbour, Ship->GetActorLocation()) <= Reach();
+}
+
+void UVLHarbours::ShipsInReach(int32 Harbour, TArray<AVLTroopShip*>& Out)
+{
+	Out.Reset();
+	const UVLFleet* Fleet = UVLFleet::Get(this);
+	if (!Fleet || !GetHarbours().IsValidIndex(Harbour))
+	{
+		return;
+	}
+	const int32 Team = Harbours[Harbour].Team;
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		if (AVLTroopShip* Ship = S.Get(); Ship && Ship->GetTeam() == Team && Ship->IsAfloat() && InReach(Harbour, Ship))
+		{
+			Out.Add(Ship);
+		}
+	}
+	const FVector At = Harbours[Harbour].At;
+	Out.Sort([At](const AVLTroopShip& A, const AVLTroopShip& B) { return FVector::DistSquared2D(A.GetActorLocation(), At) < FVector::DistSquared2D(B.GetActorLocation(), At); });
+}
+
+bool UVLHarbours::FreeBerth(int32 Harbour, FVector2D& OutLie, float& OutYaw, bool bFresh)
+{
+	if (!GetHarbours().IsValidIndex(Harbour))
+	{
+		return false;
+	}
+	Berths.SetNum(Harbours.Num());
+	FBerthMemo& M = Berths[Harbour];
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (bFresh || Now - M.At > 0.5)
+	{
+		M.At = Now;
+		M.bOk = false;
+		UVLFleet* Fleet = UVLFleet::Get(this);
+		UVLGrid* Grid = UVLGrid::Get(this);
+		const float Z = (Fleet && Fleet->GetSeaZ() != 0.f) ? Fleet->GetSeaZ() : SeaZ;
+		FVLBerth Berth;
+		const FVector2D At(Harbours[Harbour].At);
+		if (Fleet && Grid && Grid->EnsureBuilt() && (bHaveSeaZ || Fleet->GetSeaZ() != 0.f) && Fleet->EnsureChart(Z) && Fleet->FindBerth(At, BerthRadius, At, nullptr, Berth))
+		{
+			M.bOk = true;
+			M.Lie = Fleet->Snug(Berth);
+			M.Yaw = Berth.Yaw;
+		}
+	}
+	OutLie = M.Lie;
+	OutYaw = M.Yaw;
+	return M.bOk;
+}
+
+EVLHarbourNo UVLHarbours::CanBuy(int32 Harbour, int32 Team, FVLBerth* OutBerth)
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!GetHarbours().IsValidIndex(Harbour))
+	{
+		return EVLHarbourNo::NoHarbour;
+	}
+	if (Harbours[Harbour].Team != Team)
+	{
+		return EVLHarbourNo::NotYours;
+	}
+	if (!Battle || !Battle->IsPlaying())
+	{
+		return EVLHarbourNo::NotPlaying;
+	}
+	if (CountShips(Team) >= MaxShips)
+	{
+		return EVLHarbourNo::Cap;
+	}
+	const FVLCost Cost = ShipCost();
+	if (Battle->GetStock(Team, EVLRes::Gold) < Cost.Gold)
+	{
+		return EVLHarbourNo::Gold;
+	}
+	if (Battle->GetStock(Team, EVLRes::Food) < Cost.Food)
+	{
+		return EVLHarbourNo::Food;
+	}
+	// (the joining game has no chart of the water of its own: the host looks for the berth)
+	if (!Battle->IsNetClient())
+	{
+		FVector2D Lie = FVector2D::ZeroVector;
+		float Yaw = 0.f;
+		if (!FreeBerth(Harbour, Lie, Yaw, false))
+		{
+			return EVLHarbourNo::NoBerth;
+		}
+		if (OutBerth)
+		{
+			OutBerth->At = Lie;
+			OutBerth->Yaw = Yaw;
+		}
+	}
+	return EVLHarbourNo::None;
+}
+
+EVLHarbourNo UVLHarbours::CanRepair(int32 Harbour, int32 Team, const AVLTroopShip* Ship)
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!GetHarbours().IsValidIndex(Harbour))
+	{
+		return EVLHarbourNo::NoHarbour;
+	}
+	if (Harbours[Harbour].Team != Team || (Ship && Ship->GetTeam() != Team))
+	{
+		return EVLHarbourNo::NotYours;
+	}
+	if (!Battle || !Battle->IsPlaying())
+	{
+		return EVLHarbourNo::NotPlaying;
+	}
+	if (!Ship || !Ship->IsAfloat())
+	{
+		return EVLHarbourNo::NoShip;
+	}
+	if (Ship->GetHealth() >= AVLTroopShip::MaxHealth - 0.5f)
+	{
+		return EVLHarbourNo::NotDamaged;
+	}
+	if (!InReach(Harbour, Ship))
+	{
+		return EVLHarbourNo::OutOfReach;
+	}
+	if (Battle->GetStock(Team, EVLRes::Gold) < RepairCost(Ship).Gold)
+	{
+		return EVLHarbourNo::Gold;
+	}
+	return EVLHarbourNo::None;
+}
+
+FString UVLHarbours::Why(EVLHarbourNo No)
+{
+	switch (No)
+	{
+	case EVLHarbourNo::NoHarbour: return TEXT("No harbour");
+	case EVLHarbourNo::NotYours: return TEXT("Not your harbour");
+	case EVLHarbourNo::NotPlaying: return TEXT("The match is not on");
+	case EVLHarbourNo::Gold: return TEXT("Not enough gold");
+	case EVLHarbourNo::Food: return TEXT("Not enough food");
+	case EVLHarbourNo::Cap: return FString::Printf(TEXT("%d ships: the most"), MaxShips);
+	case EVLHarbourNo::NoBerth: return TEXT("Berth blocked");
+	case EVLHarbourNo::NoShip: return TEXT("No ship");
+	case EVLHarbourNo::NotDamaged: return TEXT("Hull whole");
+	case EVLHarbourNo::OutOfReach: return TEXT("Bring it to the harbour");
+	default: return FString();
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ buying, mending
+
+AVLTroopShip* UVLHarbours::Buy(int32 Harbour, int32 Team, bool bQuiet)
+{
+	UVLBattle* Battle = UVLBattle::Get(this);
+	UVLFleet* Fleet = UVLFleet::Get(this);
+	if (!Battle || !Fleet || Battle->IsNetClient())
+	{
+		return nullptr;
+	}
+	const EVLHarbourNo No = CanBuy(Harbour, Team);
+	FVector2D Lie = FVector2D::ZeroVector;
+	float Yaw = 0.f;
+	// (the berth looked for again now: another ship may have come into it since the panel last looked)
+	const bool bBerth = No == EVLHarbourNo::None && FreeBerth(Harbour, Lie, Yaw, true);
+	if (No != EVLHarbourNo::None || !bBerth)
+	{
+		const FString Reason = UVLHarbours::Why(bBerth || No != EVLHarbourNo::None ? No : EVLHarbourNo::NoBerth);
+		UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d cannot buy a ship: %s"), Team, *Reason);
+		if (!bQuiet && Battle->IsHuman(Team))
+		{
+			if (No == EVLHarbourNo::Gold || No == EVLHarbourNo::Food)
+			{
+				Battle->TrySpend(Team, ShipCost());         // (refused: the counter that falls short flashes, an alert says so)
+			}
+			else
+			{
+				Battle->PushAlertTo(Team, FString::Printf(TEXT("No ship bought: %s"), *Reason.ToLower()));
+				Battle->Play2DTo(Team, TEXT("S_UIError"), 0.5f);
+			}
+		}
+		return nullptr;
+	}
+	if (!Battle->TrySpend(Team, ShipCost(), bQuiet))
+	{
+		return nullptr;
+	}
+	const float Z = Fleet->GetSeaZ() != 0.f ? Fleet->GetSeaZ() : SeaZ;
+	AVLTroopShip* Ship = Fleet->SpawnShip(FVector(Lie.X, Lie.Y, Z), Yaw, Team);
+	if (!Ship)
+	{
+		Battle->AddStock(Team, EVLRes::Gold, ShipCost().Gold, true);       // (given back)
+		Battle->AddStock(Team, EVLRes::Food, ShipCost().Food, true);
+		return nullptr;
+	}
+	Berths[Harbour].At = -100.0;            // (that berth is taken now)
+	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d bought %s at %.0f %.0f (%d gold + %d food); %d ship(s) now, %s"), Team, *Ship->GetName(), Lie.X, Lie.Y,
+		ShipCost().Gold, ShipCost().Food, CountShips(Team), Ship->IsLanded() ? TEXT("landed") : TEXT("off the shore"));
+	if (!bQuiet)
+	{
+		const FVector At = Ship->GetActorLocation();
+		Battle->PushAlertTo(Team, TEXT("A new troop ship lies at the harbour"), EVLAlert::Good, &At);
+	}
+	return Ship;
+}
+
+bool UVLHarbours::Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQuiet)
+{
+	UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Battle || Battle->IsNetClient())
+	{
+		return false;
+	}
+	const EVLHarbourNo No = CanRepair(Harbour, Team, Ship);
+	if (No != EVLHarbourNo::None)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d cannot repair %s: %s"), Team, *GetNameSafe(Ship), *Why(No));
+		if (!bQuiet && Battle->IsHuman(Team))
+		{
+			if (No == EVLHarbourNo::Gold)
+			{
+				Battle->TrySpend(Team, RepairCost(Ship));
+			}
+			else
+			{
+				Battle->PushAlertTo(Team, FString::Printf(TEXT("No repair: %s"), *Why(No).ToLower()));
+				Battle->Play2DTo(Team, TEXT("S_UIError"), 0.5f);
+			}
+		}
+		return false;
+	}
+	const FVLCost Cost = RepairCost(Ship);
+	if (!Battle->TrySpend(Team, Cost, bQuiet))
+	{
+		return false;
+	}
+	const float Before = Ship->Health;
+	Ship->Health = AVLTroopShip::MaxHealth;         // (at once; Health replicates)
+	Ship->ForceNetUpdate();
+	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d repaired %s %.0f -> %.0f (%d gold)"), Team, *Ship->GetName(), Before, Ship->Health, Cost.Gold);
+	if (!bQuiet)
+	{
+		Battle->PlayAt(TEXT("S_BuildingHit"), Ship->GetActorLocation(), 0.3f, 4500.f, 0.1f);
+	}
+	return true;
+}
+
+void UVLHarbours::AskBuy(int32 Harbour)
+{
+	if (VLNet::IsClient(this))
+	{
+		if (AVLPlayerController* PC = VLNet::LocalController(this); PC && GetHarbours().IsValidIndex(Harbour))
+		{
+			PC->ServerHarbour(0, Harbours[Harbour].Clickable(), nullptr);
+		}
+		return;
+	}
+	Buy(Harbour, UVLBattle::Mine());
+}
+
+void UVLHarbours::AskRepair(int32 Harbour, AVLTroopShip* Ship)
+{
+	if (VLNet::IsClient(this))
+	{
+		if (AVLPlayerController* PC = VLNet::LocalController(this); PC && GetHarbours().IsValidIndex(Harbour))
+		{
+			PC->ServerHarbour(1, Harbours[Harbour].Clickable(), Ship);
+		}
+		return;
+	}
+	Repair(Harbour, UVLBattle::Mine(), Ship);
+}
+
+void UVLHarbours::NetAsk(int32 Team, uint8 Ask, AActor* HarbourActor, AVLTroopShip* Ship)
+{
+	const int32 Harbour = IndexOf(HarbourActor);
+	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: the joining player (team %d) asks %s at harbour %d (%s)"), Team, Ask == 0 ? TEXT("a new ship") : TEXT("a repair"), Harbour, *GetNameSafe(Ship));
+	if (Harbour == INDEX_NONE || Harbours[Harbour].Team != Team)
+	{
+		return;
+	}
+	if (Ask == 0)
+	{
+		Buy(Harbour, Team);
+	}
+	else if (Ask == 1 && Ship && IsValid(Ship) && Ship->GetTeam() == Team)
+	{
+		Repair(Harbour, Team, Ship);
+	}
+}
+
+void AVLPlayerController::ServerHarbour_Implementation(uint8 Ask, AActor* Harbour, AVLTroopShip* Ship)
+{
+	// (the host: the harbour and the ship must be this player's own: UVLHarbours::NetAsk checks)
+	if (UVLHarbours* H = UVLHarbours::Get(this))
+	{
+		H->NetAsk(VLNet::TeamOf(this), Ask, Harbour, Ship);
+	}
+}
+
+AVLTroopShip* UVLHarbours::AIRebuy(int32 Team)
+{
+	const UWorld* World = GetWorld();
+	if (!World || (Team != 0 && Team != 1))
+	{
+		return nullptr;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (CountShips(Team) > 0)
+	{
+		AINoShipSince[Team] = -1.0;
+		return nullptr;
+	}
+	if (AINoShipSince[Team] < 0.0)
+	{
+		AINoShipSince[Team] = Now;
+	}
+	// (a little while after the loss, then every few seconds while it cannot pay or the berth is taken)
+	const int32 Harbour = HarbourOf(Team);
+	if (Harbour == INDEX_NONE || Now - AINoShipSince[Team] < 20.0 || Now - AILastTry[Team] < 8.0)
+	{
+		return nullptr;
+	}
+	AILastTry[Team] = Now;
+	if (CanBuy(Harbour, Team) != EVLHarbourNo::None)
+	{
+		return nullptr;
+	}
+	AVLTroopShip* Ship = Buy(Harbour, Team, true);
+	if (Ship)
+	{
+		AINoShipSince[Team] = -1.0;
+		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d ferry: its ship was lost: a new one bought at its harbour (%s)"), Team, *Ship->GetName());
+	}
+	return Ship;
+}
+
+// ------------------------------------------------------------------------------------------------ console
+
+namespace
+{
+	FAutoConsoleCommandWithWorldAndArgs CmdHarbour(TEXT("vl.Harbour"),
+		TEXT("vl.Harbour list | buy [team] | repair [team] (the nearest damaged ship in reach) | hurt N [team] (its first ship loses N) | look [team] (the overview over the hut) | click [team] (a left click on the hut, as the player's) | panel (what the panel shows)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UVLHarbours* H = UVLHarbours::Get(World);
+			UVLBattle* Battle = UVLBattle::Get(World);
+			const UVLFleet* Fleet = UVLFleet::Get(World);
+			if (!H || !Battle)
+			{
+				return;
+			}
+			const FString What = Args.Num() > 0 ? Args[0].ToLower() : FString(TEXT("list"));
+			const int32 TeamArg = (What == TEXT("hurt") ? Args.Num() > 2 : Args.Num() > 1) ? FCString::Atoi(*Args.Last()) : UVLBattle::Mine();
+			const int32 Harbour = H->HarbourOf(TeamArg);
+			auto Stock = [Battle](int32 T) { return FString::Printf(TEXT("gold %d food %d"), Battle->GetStock(T, EVLRes::Gold), Battle->GetStock(T, EVLRes::Food)); };
+			if (What == TEXT("list") || What == TEXT("panel"))
+			{
+				const TArray<FVLHarbour>& All = H->GetHarbours();
+				for (int32 i = 0; i < All.Num(); ++i)
+				{
+					const FVLHarbour& Hb = All[i];
+					TArray<AVLTroopShip*> Near;
+					H->ShipsInReach(i, Near);
+					FString Ships;
+					for (const AVLTroopShip* S : Near)
+					{
+						Ships += FString::Printf(TEXT(" %s(%.0f, repair %s)"), *S->GetName(), S->GetHealth(), *H->Why(H->CanRepair(i, Hb.Team, S)));
+					}
+					UE_LOG(LogSovereignRealms, Log, TEXT("harbour #%d team %d hut %s pier %s at %s: %d ship(s) of the side, buy: %s; in reach:%s; %s"), i, Hb.Team, *GetNameSafe(Hb.Hut.Get()),
+						*GetNameSafe(Hb.Pier.Get()), *Hb.At.ToCompactString(), H->CountShips(Hb.Team), H->CanBuy(i, Hb.Team) == EVLHarbourNo::None ? TEXT("yes") : *H->Why(H->CanBuy(i, Hb.Team)),
+						Near.Num() ? *Ships : TEXT(" none"), *Stock(Hb.Team));
+				}
+				if (All.Num() == 0)
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("harbour: none on this map"));
+				}
+				if (What == TEXT("panel"))
+				{
+					const APlayerController* PC = World->GetFirstPlayerController();
+					const AVLKing* King = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+					const AActor* Sel = King ? King->GetSelected() : nullptr;
+					UE_LOG(LogSovereignRealms, Log, TEXT("harbour: panel: the selection is %s (harbour %d)"), *GetNameSafe(Sel), H->IndexOf(Sel));
+				}
+				return;
+			}
+			if (Harbour == INDEX_NONE)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d has none"), TeamArg);
+				return;
+			}
+			if (What == TEXT("buy"))
+			{
+				const FString Before = Stock(TeamArg);
+				const int32 N0 = H->CountShips(TeamArg);
+				const AVLTroopShip* Ship = H->Buy(Harbour, TeamArg);
+				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: buy: %s; ships %d -> %d; %s -> %s"), Ship ? *Ship->GetName() : TEXT("refused"), N0, H->CountShips(TeamArg), *Before, *Stock(TeamArg));
+			}
+			else if (What == TEXT("repair"))
+			{
+				TArray<AVLTroopShip*> Near;
+				H->ShipsInReach(Harbour, Near);
+				AVLTroopShip* Ship = nullptr;
+				for (AVLTroopShip* S : Near)
+				{
+					Ship = (!Ship && S->GetHealth() < AVLTroopShip::MaxHealth) ? S : Ship;
+				}
+				const FString Before = Stock(TeamArg);
+				const float H0 = Ship ? Ship->GetHealth() : 0.f;
+				const bool bDone = H->Repair(Harbour, TeamArg, Ship);
+				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: repair %s: %s; hull %.0f -> %.0f; %s -> %s"), *GetNameSafe(Ship), bDone ? TEXT("done") : TEXT("refused"), H0, Ship ? Ship->GetHealth() : 0.f, *Before, *Stock(TeamArg));
+			}
+			else if (What == TEXT("hurt") && Fleet && Args.Num() > 1)
+			{
+				for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+				{
+					if (S.IsValid() && S->GetTeam() == TeamArg && S->IsAfloat())
+					{
+						const float Done = S->TakeHit(FCString::Atof(*Args[1]), 1 - TeamArg);
+						UE_LOG(LogSovereignRealms, Log, TEXT("harbour: hurt %s by %.0f: hull %.0f"), *S->GetName(), Done, S->GetHealth());
+						break;
+					}
+				}
+			}
+			else if (What == TEXT("look") || What == TEXT("click"))
+			{
+				APlayerController* PC = World->GetFirstPlayerController();
+				AVLKing* King = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+				const AActor* A = H->GetHarbours()[Harbour].Clickable();
+				if (!King || !A)
+				{
+					return;
+				}
+				FVector Origin, Extent;
+				A->GetActorBounds(true, Origin, Extent);
+				if (What == TEXT("look"))
+				{
+					King->LookAt(Origin, 0.3f, TNumericLimits<float>::Max());
+					UE_LOG(LogSovereignRealms, Log, TEXT("harbour: the overview over %s at %s"), *A->GetName(), *Origin.ToCompactString());
+					return;
+				}
+				FVector2D P;
+				if (!PC->ProjectWorldLocationToScreen(Origin + FVector(0.f, 0.f, Extent.Z * 0.5f), P))
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("harbour: click: %s is off the view (vl.Harbour look first)"), *A->GetName());
+					return;
+				}
+				King->ClickAt(P, false);
+				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: click on %s at %.0f %.0f of the view: %s selected (harbour %d)"), *A->GetName(), P.X, P.Y, *GetNameSafe(King->GetSelected()),
+					H->IndexOf(King->GetSelected()));
+			}
+		}));
+}

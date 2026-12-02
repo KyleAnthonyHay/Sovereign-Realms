@@ -160,7 +160,7 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 	{
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
-			if (S.IsValid())
+			if (S.IsValid() && S->IsAfloat())
 			{
 				ShipIndex.Add(S.Get(), Ships.Add(S.Get()));
 			}
@@ -275,6 +275,7 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		}
 	}
 
+	Out.bShipsComplete = true;
 	// ---- the ships
 	for (AVLTroopShip* Ship : Ships)
 	{
@@ -285,6 +286,7 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		S.Yaw = Ship->GetActorRotation().Yaw;
 		S.Speed = Ship->Speed;
 		S.bLanded = Ship->bLanded;
+		S.Health = Ship->Health;
 		if (Ship->bDocking)
 		{
 			// (in the middle of its docking move: it lies docked)
@@ -818,6 +820,10 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 			}
 			Ship->Walks.Reset();
 			Ship->Moor(S.Location, S.Yaw);
+			if (S.Health > 0.f)
+			{
+				Ship->Health = FMath::Min(S.Health, AVLTroopShip::MaxHealth);       // (its hull as it was: a harbour mends it, VLDock.h)
+			}
 			if (S.Course == 2 && S.Patrol.Num() >= 2)
 			{
 				Ship->bPatrol = true;
@@ -836,6 +842,15 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 			Ship->SettleClock = 100.f;
 			Ship->PlankClock = 100.f;
 			Ship->PlacePlank();
+		}
+		// (a ship of the level not in the save had gone down before it was saved: not there again)
+		for (AVLTroopShip* Old : Have)
+		{
+			if (In.bShipsComplete && !Ships.Contains(Old))
+			{
+				Fleet->Ships.Remove(Old);
+				Old->Destroy();
+			}
 		}
 	}
 

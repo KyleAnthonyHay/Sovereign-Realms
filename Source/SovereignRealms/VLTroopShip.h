@@ -500,6 +500,7 @@ private:
 
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
+	friend class UVLHarbours;       // (bought and mended at its side's harbour: VLDock.*)
 };
 
 /**
