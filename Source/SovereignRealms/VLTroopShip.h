@@ -291,10 +291,10 @@ public:
 
 	/** cm a second under sail, and how fast it gathers way (it loses it BrakeScale times as fast). */
 	UPROPERTY(EditAnywhere, Category = "Voxel")
-	float Cruise = 900.f;
+	float Cruise = 1080.f;      // (900 until 2026-12-01; the owner: every boat +20%)
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
-	float Accel = 520.f;
+	float Accel = 624.f;        // (520 until 2026-12-01: +20% with the cruise)
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float BrakeScale = 2.5f;
