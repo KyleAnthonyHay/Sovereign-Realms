@@ -2381,7 +2381,9 @@ without a reference picture, from the grain ship's art language).
   hut (or pier; hover: its outline and name) opens the **Harbour panel**: **Buy** a button per kind of ship it sells
   (`UVLHarbours::Offers()`: name, price, cap, ship kind; one entry a kind): the troop ship 300 gold + 150 food, the
   galleon `AVLGalleon::Cost()`; at most 3 ships afloat a side, every kind together (the starting one included); it comes to a free berth by the pier (`FindBerth` within 45 m,
-  `Snug`), every berth taken: on open water off it; the troop ship's button says *Replace* with no ship left.
+  `Snug`), every berth taken: on open water off it (the docks' facelift: the finger piers, solid `HarbourDress` pieces, count as
+  docks for the berth search, `UVLFleet::FindBerth`, so a hull may lie along the quay up to one or at its head; the keel is
+  sampled every 2 m so no hull lies across a pier's stem); the troop ship's button says *Replace* with no ship left.
   **Repair**: each of the side's ships within 30 m of the hut or the pier, its hull whole at once for 0.05 gold a
   missing point (at least 10; a troop ship 160 from nothing, a galleon 240). Disabled buttons say why (gold, food, the cap, berth blocked). The
   joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
