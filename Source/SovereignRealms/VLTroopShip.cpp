@@ -368,19 +368,19 @@ void AVLTroopShip::Seat(AVLKing* Unit, int32 Place)
 	Unit->ClearQueue();
 	Unit->PendingGarrison = nullptr;
 	Unit->GarrisonIn = this;
-	Unit->SetMovementAwake(true);
-	UCharacterMovementComponent* Move = Unit->GetCharacterMovement();
-	Move->StopMovementImmediately();
-	Move->DisableMovement();            // (the deck has no collision: it stands where the ship puts it, and rides with the hull)
-	Unit->AttachToComponent(Hull, FAttachmentTransformRules::KeepWorldTransform);
-	const float Half = Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	Unit->SetActorLocationAndRotation(PlaceWorld(Place) + FVector(0.f, 0.f, Half + 2.f), FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	// (the deck has no collision: it stands where the ship puts it, in the ship's frame: VLTroopShipDeckFrame.cpp)
+	DeckPut(Unit, P.Local, 0.f);
 }
 
 void AVLTroopShip::Release(AVLKing* Unit, const FVector& Feet, float Yaw)
 {
+	// out of the deck frame (VLTroopShipDeckFrame.cpp): no longer a rider, nor ticking after the ship
+	Riders.RemoveAll([Unit](const FRider& R) { return R.Unit.Get() == Unit || !R.Unit.IsValid(); });
+	Unit->RemoveTickPrerequisiteActor(this);
 	Unit->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Unit->GarrisonIn = nullptr;
+	Unit->GetCharacterMovement()->SetComponentTickEnabled(true);
+	DeckCameraLet(Unit);
 	const float Half = Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	Unit->SetActorLocationAndRotation(Feet + FVector(0.f, 0.f, Half + 4.f), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	Unit->SetActorScale3D(FVector::OneVector);
@@ -502,9 +502,9 @@ int32 AVLTroopShip::Unload(const FVector* To)
 	for (const FPlace& P : Places)
 	{
 		AVLKing* U = P.Unit.Get();
-		if (P.bAboard && U && U->IsAlive() && !Walks.ContainsByPredicate([U](const FWalk& W) { return W.Unit.Get() == U; }))
+		if (P.bAboard && U && U->IsAlive() && !IsRider(U) && !Walks.ContainsByPredicate([U](const FWalk& W) { return W.Unit.Get() == U; }))
 		{
-			Units.Add(U);
+			Units.Add(U);       // (not the one its player walks on the deck: he goes ashore by himself)
 		}
 	}
 	if (Units.Num() == 0)
@@ -930,8 +930,11 @@ void AVLTroopShip::Disembark(AVLKing* Unit)
 		Walks.RemoveAll([Unit](const FWalk& W) { return W.Unit.Get() == Unit; });
 		Places[Place].Unit = nullptr;
 		Places[Place].bAboard = false;
-		Unit->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		Unit->GarrisonIn = nullptr;
+		if (Unit->GetAttachParentActor() == this)
+		{
+			Fallen.AddUnique(Unit);     // (the body lies on the deck, riding with it, until it is gone: TickDeckFrame)
+		}
 		return;
 	}
 	if (!Places[Place].bAboard)
@@ -1006,20 +1009,23 @@ void AVLTroopShip::HoldAboard(TArray<AVLKing*>& Units)
 
 void AVLTroopShip::WalkPoints(const FWalk& W, FVector Out[4]) const
 {
-	// (by its own gangplank: a ship with two)
-	const FVector Gate = Hull->GetComponentTransform().TransformPosition(FVector(PlankGateX(W.Plank), LandSide * (Plan().GateY - 40.f), Plan().GateZ));
-	const FVector Foot = PlankFoot(W.Plank);
-	const FVector Place = Places.IsValidIndex(W.Place) ? PlaceWorld(W.Place) : Gate;
+	// (by its own gangplank: a ship with two) In the hull's own space (the deck frame): the shore and the gangplank's
+	// foot are where they lie on the ground, as the hull lies now
+	const FTransform& Xf = Hull->GetComponentTransform();
+	const FVector Gate(PlankGateX(W.Plank), LandSide * (Plan().GateY - 40.f), Plan().GateZ);
+	const FVector Foot = Xf.InverseTransformPosition(PlankFoot(W.Plank));
+	const FVector Place = Places.IsValidIndex(W.Place) ? Places[W.Place].Local : Gate;
+	const FVector ShoreLocal = Xf.InverseTransformPosition(W.Shore);
 	if (W.bOff)
 	{
 		Out[0] = Place;
 		Out[1] = Gate;
 		Out[2] = Foot;
-		Out[3] = W.Shore;
+		Out[3] = ShoreLocal;
 	}
 	else
 	{
-		Out[0] = W.Shore;
+		Out[0] = ShoreLocal;
 		Out[1] = Foot;
 		Out[2] = Gate;
 		Out[3] = Place;
@@ -1058,7 +1064,7 @@ void AVLTroopShip::TickWalks(float Dt)
 			{
 				W.T = FMath::Min(W.T, Total - AheadLeft - 90.f);
 			}
-			if (W.T >= L[0] + L[1] && Was <= L[0] + L[1] + 1.f && !StepClear(P[3], U))
+			if (W.T >= L[0] + L[1] && Was <= L[0] + L[1] + 1.f && !StepClear(W.Shore, U))
 			{
 				W.T = FMath::Min(W.T, L[0] + L[1]);
 			}
@@ -1071,16 +1077,17 @@ void AVLTroopShip::TickWalks(float Dt)
 		{
 			S -= L[Leg++];
 		}
-		const float Half = U->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		if (Leg == 2 && S >= L[2])
 		{
 			// there
 			if (W.bOff)
 			{
 				const FVector Muster = W.Muster;
+				const FVector Shore = W.Shore;
+				const float Yaw = Hull->GetComponentTransform().TransformVectorNoScale(P[3] - P[2]).Rotation().Yaw;
 				Places[W.Place].Unit = nullptr;
 				Places[W.Place].bAboard = false;
-				Release(U, P[3], (P[3] - P[2]).Rotation().Yaw);
+				Release(U, Shore, Yaw);
 				Walks.RemoveAt(i--);
 				if (!Muster.IsZero())
 				{
@@ -1089,18 +1096,17 @@ void AVLTroopShip::TickWalks(float Dt)
 			}
 			else
 			{
-				U->SetActorLocationAndRotation(P[3] + FVector(0.f, 0.f, Half + 2.f), FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
-				U->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+				DeckPut(U, P[3], 0.f);
 				Walks.RemoveAt(i--);
 			}
 			continue;
 		}
+		// (in the deck frame: the hull's own space; DeckPut. Its movement is off aboard: its velocity is what its
+		// walking pose is drawn from, so it walks the gangplank)
 		const FVector At = FMath::Lerp(P[Leg], P[Leg + 1], L[Leg] > 1.f ? S / L[Leg] : 1.f);
 		const FVector Way = P[Leg + 1] - P[Leg];
-		const float Yaw = Way.SizeSquared2D() > 1.f ? Way.Rotation().Yaw : U->GetActorRotation().Yaw;
-		U->SetActorLocationAndRotation(At + FVector(0.f, 0.f, Half + 2.f), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
-		// (its movement is off aboard: its velocity is what its walking pose is drawn from, so it walks the gangplank)
-		U->GetCharacterMovement()->Velocity = Way.GetSafeNormal() * PlankWalk;
+		const float Yaw = Way.SizeSquared2D() > 1.f ? Way.Rotation().Yaw : DeckYawOf(U);
+		DeckPut(U, At, Yaw, Way.GetSafeNormal() * PlankWalk);
 	}
 }
 
@@ -1123,10 +1129,16 @@ void AVLTroopShip::TickTroops(float Dt)
 		{
 			if (U->IsDead() || U->GarrisonIn.Get() != this)
 			{
-				// fallen aboard (AVLKing::Die lets go of the ship), or taken off it by something else
+				// fallen aboard (AVLKing::Die lets go of the ship: the body lies on the deck, riding with it, until it
+				// is gone: TickDeckFrame), or taken off it by something else
 				Walks.RemoveAll([U](const FWalk& W) { return W.Unit.Get() == U; });
-				if (U->GetAttachParentActor() == this)
+				if (U->GetAttachParentActor() == this && U->IsDead())
 				{
+					Fallen.AddUnique(U);
+				}
+				else if (U->GetAttachParentActor() == this)
+				{
+					U->RemoveTickPrerequisiteActor(this);
 					U->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 				}
 				P.Unit = nullptr;
@@ -2327,6 +2339,7 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	if (!HasAuthority())
 	{
 		NetTickCopy(Dt);            // (multiplayer: the joining game's copy of the host's ship)
+		NetSmoothDeck(Dt);          // (... those on its deck: their steps smoothed in its frame; VLTroopShipDeckFrame.cpp)
 	}
 	else if (bDocking)
 	{
@@ -2382,6 +2395,7 @@ void AVLTroopShip::Tick(float DeltaSeconds)
 	{
 		TickTroops(Dt);
 		TickWalks(Dt);
+		TickDeckFrame(Dt);      // (the deck frame: the riders walked by their players, the fallen, the camera; VLTroopShipDeckFrame.cpp)
 		TickDeck(Dt);           // (the deck as ground: boarders, the fight on it; VLTroopShipBoarding.cpp)
 		TickLanding(Dt);
 		TickTrip(Dt);
@@ -2591,32 +2605,45 @@ void AVLTroopShip::NetTickCopy(float Dt)
 		}
 	}
 	// the unit this game's player plays is predicted here: aboard, its movement is off and it stands on its place
-	// (as the host has it); ashore again it walks, and the host's next correction puts it where it stepped off
-	if (Own && Places.IsValidIndex(OwnPlace))
+	// (as the host has it), or (2026-12-02, the deck frame) in the hero view it walks the deck here as its player
+	// steers it, its stick sent to the host (NetTickOwnRider); ashore again it walks, and the host's next correction
+	// puts it where it stepped off. (On the host's deck as a boarder or a rider it has no place: attached to this hull.)
+	if (!Own)
 	{
-		const float Half = Own->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->IsLocalController())
+		{
+			if (AVLKing* Mine = Cast<AVLKing>(PC->GetPawn()); Mine && Mine->IsAlive() && Mine->GetAttachParentActor() == this)
+			{
+				Own = Mine;
+			}
+		}
+	}
+	if (Own)
+	{
 		if (NetOwnAboard.Get() != Own)
 		{
 			NetOwnAboard = Own;
 			UCharacterMovementComponent* Move = Own->GetCharacterMovement();
 			Move->StopMovementImmediately();
 			Move->SetComponentTickEnabled(false);
-			Own->SetActorLocationAndRotation(PlaceWorld(OwnPlace) + FVector(0.f, 0.f, Half + 2.f), FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
-			Own->AttachToComponent(Hull, FAttachmentTransformRules::KeepWorldTransform);
-			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s is aboard %s (held on its place here)"), *Own->GetDisplayName(), *GetName());
+			NetOwnRider = FRider();
+			NetOwnRider.Unit = Own;
+			NetOwnRider.Local = Places.IsValidIndex(OwnPlace) ? FVector2D(Places[OwnPlace].Local) : FVector2D(DeckLocal(Own->GetFeet()));
+			NetOwnRider.Yaw = 0.f;
+			DeckPut(Own, FVector(NetOwnRider.Local, DeckZ(NetOwnRider.Local)), 0.f);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s is aboard %s (held in its deck frame here)"), *Own->GetDisplayName(), *GetName());
 		}
-		else
-		{
-			Own->SetActorLocation(PlaceWorld(OwnPlace) + FVector(0.f, 0.f, Half + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
-		}
+		NetTickOwnRider(Own, Dt);
 	}
 	else if (AVLKing* Was = NetOwnAboard.Get())
 	{
 		NetOwnAboard = nullptr;
 		if (Was->GetAttachParentActor() == this)
 		{
+			Was->RemoveTickPrerequisiteActor(this);
 			Was->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		}
+		DeckCameraLet(Was);
 		UCharacterMovementComponent* Move = Was->GetCharacterMovement();
 		Move->SetComponentTickEnabled(true);
 		Move->SetMovementMode(MOVE_Walking);

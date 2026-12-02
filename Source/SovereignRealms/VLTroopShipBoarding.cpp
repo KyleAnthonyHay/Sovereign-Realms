@@ -419,7 +419,7 @@ void AVLTroopShip::HandAshore(int32 Index, bool bWalk)
 	{
 		if (U && U->GetAttachParentActor() == this)
 		{
-			U->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			Fallen.AddUnique(U);        // (the body lies on the deck, riding with it, until it is gone: VLTroopShipDeckFrame.cpp)
 		}
 		if (U && U->GarrisonIn.Get() == this)
 		{
@@ -469,20 +469,23 @@ void AVLTroopShip::HandsAshore()
 
 void AVLTroopShip::HandWalkPoints(const FHand& H, FVector Out[4]) const
 {
+	// (the deck frame: in the hull's own space; the shore and the gangplank's foot where they lie, as the hull lies now)
 	const FVLShipPlan& P = Plan();
-	const FVector Gate = Hull->GetComponentTransform().TransformPosition(FVector(PlankGateX(0), LandSide * (P.GateY - 40.f), P.GateZ));
-	const FVector On = DeckWorld(H.Local);
-	const FVector Foot = LandPoint;
+	const FTransform& Xf = Hull->GetComponentTransform();
+	const FVector Gate(PlankGateX(0), LandSide * (P.GateY - 40.f), P.GateZ);
+	const FVector On(H.Local, DeckZ(H.Local));
+	const FVector Foot = Xf.InverseTransformPosition(LandPoint);
+	const FVector Shore = Xf.InverseTransformPosition(H.Shore);
 	if (H.Stage == 3)
 	{
 		Out[0] = On;
 		Out[1] = Gate;
 		Out[2] = Foot;
-		Out[3] = H.Shore;
+		Out[3] = Shore;
 	}
 	else
 	{
-		Out[0] = H.Shore;
+		Out[0] = Shore;
 		Out[1] = Foot;
 		Out[2] = Gate;
 		Out[3] = On;
@@ -511,11 +514,7 @@ void AVLTroopShip::TickHandWalks(float Dt)
 				U->ClearQueue();
 				U->PendingGarrison = nullptr;
 				U->GarrisonIn = this;
-				U->SetMovementAwake(true);
-				UCharacterMovementComponent* Move = U->GetCharacterMovement();
-				Move->StopMovementImmediately();
-				Move->DisableMovement();
-				U->AttachToComponent(Hull, FAttachmentTransformRules::KeepWorldTransform);
+				DeckEnter(U);           // (the ship's frame: VLTroopShipDeckFrame.cpp)
 				H.Stage = 1;
 				H.T = 0.f;
 				H.Shore = U->GetFeet();
@@ -550,18 +549,17 @@ void AVLTroopShip::TickHandWalks(float Dt)
 		{
 			S -= L[Leg++];
 		}
-		const float Half = U->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		if (Leg == 2 && S >= L[2])
 		{
 			if (H.Stage == 3)
 			{
-				Release(U, P[3], (P[3] - P[2]).Rotation().Yaw);
+				const FVector Shore = H.Shore;
+				Release(U, Shore, Hull->GetComponentTransform().TransformVectorNoScale(P[3] - P[2]).Rotation().Yaw);
 				Hands.RemoveAt(i--);
 				continue;
 			}
 			H.Stage = 2;
-			U->SetActorLocationAndRotation(P[3] + FVector(0.f, 0.f, Half + 2.f), FRotator(0.f, U->GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
-			U->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			DeckPut(U, P[3], DeckYawOf(U));
 			if (CVarDeckLog.GetValueOnGameThread() > 0)
 			{
 				UE_LOG(LogSovereignRealms, Log, TEXT("ship: %s (team %d) is on the deck of %s (%s, team %d): feet at z %.0f, the deck %.0f over the waterline %.0f"), *U->GetDisplayName(), U->Team, *GetName(), KindName(), Team,
@@ -571,9 +569,8 @@ void AVLTroopShip::TickHandWalks(float Dt)
 		}
 		const FVector At = FMath::Lerp(P[Leg], P[Leg + 1], L[Leg] > 1.f ? S / L[Leg] : 1.f);
 		const FVector Way = P[Leg + 1] - P[Leg];
-		const float Yaw = Way.SizeSquared2D() > 1.f ? Way.Rotation().Yaw : U->GetActorRotation().Yaw;
-		U->SetActorLocationAndRotation(At + FVector(0.f, 0.f, Half + 2.f), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
-		U->GetCharacterMovement()->Velocity = Way.GetSafeNormal() * HandWalk;     // (its running pose)
+		const float Yaw = Way.SizeSquared2D() > 1.f ? Way.Rotation().Yaw : DeckYawOf(U);
+		DeckPut(U, At, Yaw, Way.GetSafeNormal() * HandWalk);     // (its running pose)
 	}
 }
 
@@ -597,6 +594,9 @@ void AVLTroopShip::DeckFight(float Dt)
 		int32 Hand;
 		bool bFighter;
 		FVector2D Was;
+		bool bRider;        // (2026-12-02) walked by its player (the deck frame, VLTroopShipDeckFrame.cpp): a foe to strike, never moved here
+		float Yaw;          // facing, the hull's own space
+		float WasYaw;
 	};
 	TArray<FMan, TInlineAllocator<64>> Men;
 	for (int32 i = 0; i < Places.Num(); ++i)
@@ -614,7 +614,9 @@ void AVLTroopShip::DeckFight(float Dt)
 		{
 			F.Local = FVector2D(P.Local);
 		}
-		Men.Add({ U, &F.Local, &F.ReadyAt, &F.bFresh, &F.bEngaged, i, INDEX_NONE, UVLSwordsmanCombat::CanFight(U), F.Local });
+		const bool bRider = IsRider(U);
+		const float Yaw = DeckYawOf(U);
+		Men.Add({ U, &F.Local, &F.ReadyAt, &F.bFresh, &F.bEngaged, i, INDEX_NONE, !bRider && UVLSwordsmanCombat::CanFight(U), F.Local, bRider, Yaw, Yaw });
 	}
 	bool bBoarders = false;
 	for (int32 i = 0; i < Hands.Num(); ++i)
@@ -624,7 +626,9 @@ void AVLTroopShip::DeckFight(float Dt)
 		if (H.Stage == 2 && U && U->IsAlive())
 		{
 			// (a boarder that is no swordsman stands where it came aboard: an archer shoots from there)
-			Men.Add({ U, &H.Local, &H.ReadyAt, &H.bFresh, &H.bEngaged, INDEX_NONE, i, UVLSwordsmanCombat::CanFight(U), H.Local });
+			const bool bRider = IsRider(U);
+			const float Yaw = DeckYawOf(U);
+			Men.Add({ U, &H.Local, &H.ReadyAt, &H.bFresh, &H.bEngaged, INDEX_NONE, i, !bRider && UVLSwordsmanCombat::CanFight(U), H.Local, bRider, Yaw, Yaw });
 			bBoarders |= U->Team != Team;
 		}
 	}
@@ -633,20 +637,19 @@ void AVLTroopShip::DeckFight(float Dt)
 		return;             // (a quiet deck: everyone at its place)
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	const FTransform& Xf = Hull->GetComponentTransform();
 	const int32 Log = CVarDeckLog.GetValueOnGameThread();
 	TArray<int32, TInlineAllocator<8>> Down;        // the ship's own hands, going down again
 	for (int32 m = 0; m < Men.Num(); ++m)
 	{
 		FMan& M = Men[m];
-		if (!M.bFighter)
+		if (M.bRider || (!M.bFighter && (M.Place == INDEX_NONE || !DeckFeet[M.Place].bOff)))
 		{
-			continue;               // (an archer shoots from where it stands; a Builder stays put)
+			continue;               // (an archer shoots from where it stands; a Builder stays put; one off its place walks home)
 		}
 		// the nearest foe on the deck (on another level: as if further, by its stairs)
 		int32 Foe = INDEX_NONE;
 		float Best = 1e9f;
-		for (int32 o = 0; o < Men.Num(); ++o)
+		for (int32 o = 0; o < Men.Num() && M.bFighter; ++o)
 		{
 			if (o != m && Battle->IsHostile(Men[o].U, M.U->Team))
 			{
@@ -699,7 +702,8 @@ void AVLTroopShip::DeckFight(float Dt)
 				{
 					F.bOff = false;
 					*M.L = Home;
-					M.U->SetActorRotation(FRotator(0.f, GetActorRotation().Yaw, 0.f));
+					M.Yaw = 0.f;        // (facing the bow, as seated)
+					M.WasYaw = 1e9f;    // (put there below)
 				}
 				else
 				{
@@ -738,9 +742,10 @@ void AVLTroopShip::DeckFight(float Dt)
 		// face it, and swing on the troop's beat
 		if (!Face.IsNearlyZero())
 		{
-			const float Want = Xf.TransformVectorNoScale(FVector(Face.X, Face.Y, 0.f)).Rotation().Yaw;
-			const float Yaw = FMath::FixedTurn(M.U->GetActorRotation().Yaw, Want, 720.f * Dt);
-			M.U->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+			// (in the hull's own space: the ship's turn turns him with it)
+			const float Want = FVector(Face.X, Face.Y, 0.f).Rotation().Yaw;
+			const float Yaw = FMath::FixedTurn(M.Yaw, Want, 720.f * Dt);
+			M.Yaw = Yaw;
 			if (bStrike)
 			{
 				if (*M.Fresh)
@@ -768,8 +773,8 @@ void AVLTroopShip::DeckFight(float Dt)
 		{
 			FMan& A = Men[a];
 			FMan& B = Men[b];
-			const bool bMoveA = A.Hand != INDEX_NONE || (A.Place != INDEX_NONE && DeckFeet[A.Place].bOff);
-			const bool bMoveB = B.Hand != INDEX_NONE || (B.Place != INDEX_NONE && DeckFeet[B.Place].bOff);
+			const bool bMoveA = !A.bRider && (A.Hand != INDEX_NONE || (A.Place != INDEX_NONE && DeckFeet[A.Place].bOff));
+			const bool bMoveB = !B.bRider && (B.Hand != INDEX_NONE || (B.Place != INDEX_NONE && DeckFeet[B.Place].bOff));
 			if ((!bMoveA && !bMoveB) || DeckLevel(*A.L) != DeckLevel(*B.L))
 			{
 				continue;
@@ -793,24 +798,22 @@ void AVLTroopShip::DeckFight(float Dt)
 			}
 		}
 	}
-	// where they stand now (on the deck's own height; the walk drawn from the step)
+	// where they stand now: in the deck frame (DeckPut: the hull's own space, on the deck's own height; the walk drawn
+	// from the step), never in the world
 	for (const FMan& M : Men)
 	{
-		if (!M.bFighter && M.Hand == INDEX_NONE)
+		if (M.bRider)
 		{
+			continue;           // (walked by its player: TickRider)
+		}
+		if (M.L->Equals(M.Was, 0.1f) && FMath::IsNearlyEqual(M.Yaw, M.WasYaw, 0.01f))
+		{
+			M.U->GetCharacterMovement()->Velocity = FVector::ZeroVector;
 			continue;
 		}
-		UCharacterMovementComponent* Move = M.U->GetCharacterMovement();
-		if (M.L->Equals(M.Was, 0.1f))
-		{
-			Move->Velocity = FVector::ZeroVector;
-			continue;
-		}
-		const FVector From = Xf.TransformPosition(FVector(M.Was.X, M.Was.Y, DeckZ(M.Was)));
-		const FVector To = Xf.TransformPosition(FVector(M.L->X, M.L->Y, DeckZ(*M.L)));
-		const float Half = M.U->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		M.U->SetActorLocation(To + FVector(0.f, 0.f, Half + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
-		Move->Velocity = ((To - From) / Dt).GetClampedToMaxSize(DeckRun * 1.2f);
+		const FVector From(M.Was.X, M.Was.Y, DeckZ(M.Was));
+		const FVector To(M.L->X, M.L->Y, DeckZ(*M.L));
+		DeckPut(M.U, To, M.Yaw, ((To - From) / Dt).GetClampedToMaxSize(DeckRun * 1.2f));
 	}
 	Down.Sort([](int32 A, int32 B) { return A > B; });
 	for (const int32 i : Down)
@@ -893,7 +896,7 @@ void AVLTroopShip::CaptureBy(int32 NewTeam)
 				}
 				else
 				{
-					U->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+					Fallen.AddUnique(U);        // (the body lies on the deck until it is gone)
 					U->GarrisonIn = nullptr;
 				}
 			}
@@ -952,7 +955,18 @@ void AVLTroopShip::CaptureBy(int32 NewTeam)
 			Release(U, Spot, (Spot - GetActorLocation()).Rotation().Yaw);
 			continue;
 		}
-		Seat(U, Place);
+		if (IsRider(U))
+		{
+			// (walked by its player: its place is kept for it, and it walks on where it stands: the deck frame)
+			Places[Place].Unit = U;
+			Places[Place].bAboard = true;
+			DeckFeet[Place].bOff = true;
+			DeckFeet[Place].Local = FVector2D(DeckFeetOf(U));
+		}
+		else
+		{
+			Seat(U, Place);
+		}
 		++Seated;
 	}
 	if (UVLBattle* Battle = UVLBattle::Get(this))
@@ -982,8 +996,9 @@ void AVLTroopShip::TickDeck(float Dt)
 		const AVLKing* U = H.Unit.Get();
 		if (!U || U->IsDead() || (H.Stage > 0 && U->GarrisonIn.Get() != this) || (H.Stage == 0 && U->PendingGarrison.Get() != this))
 		{
-			if (U && H.Stage > 0 && U->GarrisonIn.Get() != this && U->GetAttachParentActor() == this)
+			if (U && !U->IsDead() && H.Stage > 0 && U->GarrisonIn.Get() != this && U->GetAttachParentActor() == this)
 			{
+				const_cast<AVLKing*>(U)->RemoveTickPrerequisiteActor(this);
 				const_cast<AVLKing*>(U)->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 			}
 			if (U && U->IsDead())

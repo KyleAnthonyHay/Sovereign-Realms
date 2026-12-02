@@ -79,6 +79,12 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerShip(class AVLTroopShip* Ship, uint8 Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);
 
+	/** (2026-12-02) The stick of the unit that player walks on a ship's deck in the hero view, in the hull's own space
+	 *  (the deck frame: AVLTroopShip::NetRiderWish, VLTroopShipDeckFrame.cpp, where this is done). Unreliable: sent on
+	 *  every change and ten times a second, the next makes up for a lost one. */
+	UFUNCTION(Server, Unreliable)
+	void ServerDeckWish(class AVLTroopShip* Ship, AVLKing* Unit, FVector2D Wish, bool bRun, bool bJump);
+
 	/** Something asked at that player's harbour (Ask 0: a new ship of the kind UVLHarbours::Offers()[Offer], 1: Ship
 	 *  repaired), the harbour by its hut or pier (a level actor: the same in both games). Done in VLDock.cpp (UVLHarbours::NetAsk). */
 	UFUNCTION(Server, Reliable)
