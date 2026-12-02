@@ -651,6 +651,7 @@ private:
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
 	friend class AVLGalleon;         // (a troop ship with guns: VLGalleon.*)
+	friend class UVLHarbours;       // (bought and mended at its side's harbour: VLDock.*)
 };
 
 /**
