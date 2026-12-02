@@ -113,6 +113,13 @@ bool FVLCommander::StandOff(UVLBattle* B, const FVector2D& From, const FVector2D
 			{
 				continue;
 			}
+			// (the chart's room is counted in cells along the grid: land on a diagonal can be nearer. A course's end with
+			// land within 14 m docks there, AVLTroopShip::StartLeg: measured as it does)
+			FVector2D Land;
+			if (Fleet->NearestLand(P, StandRoom, Land))
+			{
+				continue;
+			}
 			Cands.Add({ P, float(FVector2D::Distance(P, From)) });
 		}
 	}
@@ -364,10 +371,13 @@ void FVLCommander::RunGalleon(UVLBattle* B, int32 Harbour, AVLTroopShip* Ship, F
 		const FVector F = FerryNow->GetActorLocation();
 		if (FVector::Dist2D(F, Me) > 4500.f && Clock - T.LastOrder > 8.f)
 		{
-			const FVector Off = F + (Me - F).GetSafeNormal2D() * 2500.f;
-			if (Ship->SailTo(FVector(Off.X, Off.Y, Me.Z)))
+			// (open water near it with room all round: never alongside the shore where the ferry docks)
+			const FVector2D F2(F);
+			FVector2D Off;
+			if (StandOff(B, FVector2D(Me), F2, [F2](const FVector2D& Q) { return float(FVector2D::Distance(Q, F2)); }, 1500.f, 5000.f, 5000.f, Off)
+				&& Ship->SailTo(FVector(Off.X, Off.Y, Me.Z)))
 			{
-				T.Goal = Off;
+				T.Goal = FVector(Off.X, Off.Y, Me.Z);
 			}
 			T.LastOrder = Clock;
 		}
