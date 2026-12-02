@@ -384,9 +384,16 @@ bool UVLHarbours::FreeBerth(int32 Harbour, FVector2D& OutLie, float& OutYaw, boo
 		{
 			// every berth by the pier taken (Sundered Isles' pier has two): it lies off the harbour instead, on open water
 			// with room round it and clear of the ships there, its bow out to sea; its gangplank stays in until it docks
-			FVector2D Off;
-			if (Fleet->GoalNear(At, At, BerthRadius, 1250.f, 4000.f, nullptr, Off) && !Fleet->ShipIn(Off, VLTroopShipDeck::StemX + 400.f, nullptr))
+			// (from the deep water nearest the pier: the open cell nearest the pier itself may be a pool shut in by the quay)
+			FVector2D Deep;
+			for (const float WantRoom : { 1250.f, 800.f })
 			{
+				FVector2D Off;
+				if (M.bOk || !Fleet->NearestDeep(At, 2.f * BerthRadius, Deep) || !Fleet->GoalNear(Deep, At, 2.f * BerthRadius, WantRoom, 6000.f, nullptr, Off)
+					|| Fleet->ShipIn(Off, VLTroopShipDeck::StemX + 200.f, nullptr))
+				{
+					continue;
+				}
 				const float Out = FMath::RadiansToDegrees(FMath::Atan2(Off.Y - At.Y, Off.X - At.X));
 				for (const float Turn : { 0.f, 90.f, -90.f, 180.f, 45.f, -45.f })
 				{
@@ -774,6 +781,24 @@ namespace
 				const float H0 = Ship ? Ship->GetHealth() : 0.f;
 				const bool bDone = H->Repair(Harbour, TeamArg, Ship);
 				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: repair %s: %s; hull %.0f -> %.0f; %s -> %s"), *GetNameSafe(Ship), bDone ? TEXT("done") : TEXT("refused"), H0, Ship ? Ship->GetHealth() : 0.f, *Before, *Stock(TeamArg));
+			}
+			else if (What == TEXT("berth") && Fleet)
+			{
+				// (why a ship can or cannot be bought there: each step of UVLHarbours::FreeBerth)
+				UVLFleet* F = UVLFleet::Get(World);
+				const FVector2D At(H->GetHarbours()[Harbour].At);
+				FVLBerth Berth;
+				const bool bBerth = F->FindBerth(At, UVLHarbours::BerthRadius, At, nullptr, Berth);
+				FVector2D Deep(0.f, 0.f), Off(0.f, 0.f);
+				const bool bDeep = F->NearestDeep(At, 2.f * UVLHarbours::BerthRadius, Deep);
+				const bool bOff = bDeep && F->GoalNear(Deep, At, 2.f * UVLHarbours::BerthRadius, 800.f, 6000.f, nullptr, Off);
+				FString Ground;
+				for (const float Turn : { 0.f, 90.f, -90.f, 180.f })
+				{
+					Ground += FString::Printf(TEXT(" %d"), F->HullAground(Off, FMath::RadiansToDegrees(FMath::Atan2(Off.Y - At.Y, Off.X - At.X)) + Turn));
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("harbour: berth by %.0f %.0f: berth %d (%.0f %.0f); deep %d (%.0f %.0f); off %d (%.0f %.0f), a ship in the way %d, aground at 4 headings:%s; room there %.0f"),
+					At.X, At.Y, bBerth, Berth.At.X, Berth.At.Y, bDeep, Deep.X, Deep.Y, bOff, Off.X, Off.Y, F->ShipIn(Off, VLTroopShipDeck::StemX + 200.f, nullptr), *Ground, F->RoomAt(Off));
 			}
 			else if (What == TEXT("hurt") && Fleet && Args.Num() > 1)
 			{
