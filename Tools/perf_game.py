@@ -102,6 +102,7 @@ def main():
     ap.add_argument("--seconds", type=int, default=30)
     ap.add_argument("--warmup", type=int, default=75)
     ap.add_argument("--res", default="1920x1080")
+    ap.add_argument("--ab", default="", help='"label=cmd,cmd|restore,restore;..." A/B settings at the first view, 15 s each')
     a = ap.parse_args()
     level, opts, views = SCENES[a.scene]
     tag = a.tag or a.scene
@@ -126,13 +127,13 @@ def main():
         for _ in range(max(1, a.warmup // 15)):
             time.sleep(15)
             g.send(["vl.Menu 0"])
-        for name, cmd in views:
-            g.send(["vl.Menu 0", cmd])      # (a game whose window lost focus may have opened its pause menu)
+        def capture(name, cmds, seconds):
+            g.send(["vl.Menu 0"] + cmds)      # (a game whose window lost focus may have opened its pause menu)
             time.sleep(8)
             s0 = proc_stats(g.proc.pid)
             c0 = time.time()
             g.send(["vl.Battle", "csvprofile start"])
-            time.sleep(a.seconds)
+            time.sleep(seconds)
             g.send(["csvprofile stop", "vl.Perf"])
             s1 = proc_stats(g.proc.pid)
             cpu = 100.0 * (s1[0] - s0[0]) / (time.time() - c0) if s0 and s1 else -1
@@ -155,6 +156,16 @@ def main():
             shot = os.path.join(SHOTS, "perf_%s_%s.png" % (tag, name))
             if os.path.exists(shot):
                 shutil.copy(shot, os.path.join(out, name + ".png"))
+
+        for name, cmd in views:
+            capture(name, [cmd], a.seconds)
+        # --ab "label=cmd,cmd|restore,restore;...": each at the first view for 15 s, then put back
+        for item in [x for x in a.ab.split(";") if x.strip()]:
+            label, _, rest = item.partition("=")
+            sets, _, restore = rest.partition("|")
+            capture("ab_" + label.strip(), [views[0][1]] + [c.strip() for c in sets.split(",") if c.strip()], 15)
+            g.send([c.strip() for c in restore.split(",") if c.strip()])
+            time.sleep(3)
         g.send(["vl.Battle"])
         time.sleep(1)
     finally:
