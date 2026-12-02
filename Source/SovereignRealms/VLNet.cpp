@@ -54,7 +54,8 @@ FString VLNet::Version()
 	{
 		Project = TEXT("1.0");
 	}
-	return FString::Printf(TEXT("%s-mp%d"), *Project, Protocol);
+	// (-e<economy>: a game with other prices is another build, VLRules::EconomyFingerprint)
+	return FString::Printf(TEXT("%s-mp%d-e%08x"), *Project, Protocol, VLRules::EconomyFingerprint());
 }
 
 namespace

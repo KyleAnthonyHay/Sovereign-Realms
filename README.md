@@ -500,8 +500,12 @@ one, each with its own King David, HUD, selection and fog of war; there is no en
 multiplayer match, and only the host can pause it (for both players). Each player commands as in single player: any
 of its units can be played (Enter, a double click, Jonathan), its platoons, leaders, recruits and the king's guard work, its orders show on its own screen, each
 side has the troop ships the map gives it, and both hear the same song at the same moment (2026-11-29). Both games
-must be the same build: another version is refused at the door with a message. A single-player game runs none of
-this.
+must be the same build: another version is refused at the door with a message. The version
+(`VLNet::Version`, `1.0.0.0-mp5-e<8 hex>`) carries a fingerprint of the economy (`VLRules::EconomyFingerprint`:
+every price, time, housing and store), so two builds with different prices cannot play together (2026-12-01: a joining
+game from before the +25% prices showed its old prices on every card while the host charged the new ones).
+`vl.Prices [buy]` logs every price the interface shows on the map against the rules (and, with `buy`, what buying
+each actually takes). A single-player game runs none of this.
 
 It is the conventional Unreal set-up: **the host's computer runs the match** (every rule, the whole battle), units
 replicate with the engine's replicated movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array
