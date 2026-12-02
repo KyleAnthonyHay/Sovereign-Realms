@@ -1746,6 +1746,9 @@ there), on Flatlands and the title screen. The enemy commander keeps its own per
   other buildings: the unit's rule from their middle, pushed out to their walls. The selected tower shows it as a
   dashed blue outline beside its orange reach, and **the selected troops' dashed sight ring is their fog outline**.
 - **Ships see twice as far** as a swordsman (`vl.Fog.ShipScale` 2, 2026-11-30): 69 m over open water.
+- **The harbour towers see as a level 1 watch tower** (2026-12-01, "this should have a view range as well so we can
+  see"): the scenery's `SM_Port_Tower` (no building of the battle) is a lookout of its side, its `Team:` tag, else the
+  side whose castle is nearest (`UVLFog::FindLookouts`, as a match begins).
 - **What the fog hides** (2026-11-30, the owner: the enemy is hidden **by not being drawn**, not by thick fog): enemy
   units (and ships, and the farms' hands) not on a visible cell are hidden in the world, and have no bar, diamond or
   minimap dot, and cannot be picked or hovered; the enemy's Spy shows only within 45 % (its Notice) of an eye's reach.
@@ -1873,7 +1876,8 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
 - **World**: no rings under units' feet (the user's call: the platoon diamond over their heads, in the platoon's
   colour, **grey for the player's units in no platoon**, and the health bars mark them; the side-coloured ring under every unit is behind `vl.TeamRings 1`, off by default; the first draft's green
   ring under the selected and the pale one under the pointer are left out); the selected
-  building's footprint; health bars over units of both sides in
+  building's footprint (with a tower's or the castle's reach ring), gone the moment it falls, as its panel (a fallen
+  building is let go: `UVLConstruction::OverviewInput`, `AVLHUD::SelectedBuilding`); health bars over units of both sides in
   every view: always in the red (under 34 %), else for 3 s after a hit or a heal and fading over 0.8 s, and always while
   selected; on buildings lately hurt or selected and damaged; training and upgrade bars with icons over buildings at work; "+N" payouts with the coin or grain;
   numbered platoon tags; **a shield beside every unit your troops guard**; **no diamond over a tower's own archers and no
