@@ -702,6 +702,25 @@ a little more than a level-3 castle's own 1500, so one fully raised Granary doub
   `UVLBuilderWork` takes a rock as its job). Saved games keep the cleared rocks and the work done on others.
   `vl.Rocks` (how many, cleared, at work), `vl.Rocks clear | order` (the rock nearest the played unit: gone now / the
   Builders sent). No map has rocks as instances (the forest's instanced kinds are trees and plants; the scan logs any).
+- **Felling trees** (the owner's call, 2026-12-02: "have builders be able to clear trees"): the trees of a map's forest
+  (`AVLForest`: instances of `SM_Tree2_<k>_Trunk` and `_Leaves`) are felled as a rock is cleared. Select Builders and
+  **right-click a tree**, its trunk or its crown (Shift: on the end of their queues, with the numbered dashed chain), in
+  the overview or the hero view's command mode: the pointer's ray against each tree's trunk and crown boxes
+  (`UVLTrees::PickOnRay`, from `AVLKing::OrderOn`). With Builders selected, the tree under the pointer gets a pale ring
+  at its foot and the pill "Fell the tree · about 12 s with 1 Builder · right-click" (`AVLHUD::DrawClearHint`; a rock
+  gets the same pill). The tree is taken out of the forest's components as an actor of its own (`AVLTree`: its trunk
+  still stops what it stopped, so the grid does not change), and they walk to its trunk and swing at it, chips flying,
+  with the thunk of wood. **By its size, with one Builder: D 6 s, C 8 s, A and B 12 s, times its scale**; each further
+  Builder adds as much again (`ExtraSpeed`, up to 4). It leans a little as they work, the rock's progress bar floats over
+  it, then it **falls away from them over a second and sinks**, with the forest's dust and a thud; its trunk stops
+  nothing from the first moment, and the path grid is sampled again round it. **Free.** A building laid over a tree they
+  were sent to clears it as any other (`AVLForest::ClearTrees` and `CountTrees` count these too). Saved games keep the
+  felled trees and the work on others, by where their trunks stood (`TreesCleared`, `TreeWorkAt`, `TreeWork`; a queued
+  or worked tree: `FVLSavedTask::Tree`). Multiplayer: the joining player's order goes to the host
+  (`EVLNetOrder::ClearTree`, the trunk's place), a felled tree falls in their game too (`ClientTreeCleared`), and a
+  rejoin is told the felled ones (`ClientTreesRejoined`). The enemy commander never needs it: placing a building
+  clears the trees in its way. `UVLTrees` (`VLTrees.*`). `vl.Trees` (how many, felled, at work), `vl.Trees clear | near
+  | order [N] [queue]` (the tree nearest the played unit: falls now / logged / the first N Builders sent).
 - **The match's start**: a battle starts with no barracks or archery range on either side (the level's, if the map
   still has them, are taken away with their dummies and lamps: `ClearStartTrainers`); training starts once one is built.
 - **Console**: `vl.Build barracks|range|farm|mine|tower X Y [yaw] [enemy] [near]` (a site, paid; `near`: the nearest good

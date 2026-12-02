@@ -15,6 +15,7 @@
 #include "VLGrid.h"
 #include "VLForest.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "VLHUD.h"
 #include "VLGameMode.h"
 #include "VLSwordsmanCombat.h"
@@ -163,10 +164,12 @@ namespace
 		return FMath::Abs(L.X) <= H.X && FMath::Abs(L.Y) <= H.Y;
 	}
 
-	/** How far a Builder is from its job's walls: a building's (UVLBattle::DistanceTo), or a rock's side (VLRocks.*). */
+	/** How far a Builder is from its job's walls: a building's (UVLBattle::DistanceTo), a rock's side (VLRocks.*), a
+	 *  tree's trunk (VLTrees.*). */
 	float JobDistance(const UVLBattle* Battle, const AActor* Job, const FVector& From, FVector* OutPoint = nullptr)
 	{
-		return UVLRocks::IsRock(Job) ? UVLRocks::DistanceTo(Job, From, OutPoint) : Battle->DistanceTo(Job, From, OutPoint);
+		return UVLRocks::IsRock(Job) ? UVLRocks::DistanceTo(Job, From, OutPoint)
+			: (UVLTrees::IsTree(Job) ? UVLTrees::DistanceTo(Job, From, OutPoint) : Battle->DistanceTo(Job, From, OutPoint));
 	}
 
 	bool InPlayersHands(const AVLKing* U)
@@ -374,7 +377,7 @@ bool UVLBuilderWork::StartNextTask(AVLKing* Unit)
 		}
 		AActor* B = T.Building.Get();
 		const FVLBuildingState* S = B ? Battle->FindBuilding(B) : nullptr;
-		if ((S && S->Team == Unit->Team && NeedsWork(*S)) || UVLRocks::IsRock(B))      // (a rock still there: cleared in its turn)
+		if ((S && S->Team == Unit->Team && NeedsWork(*S)) || UVLRocks::IsRock(B) || UVLTrees::IsTree(B))      // (a rock, a tree still there: cleared in its turn)
 		{
 			Begin(B, true);
 			return true;
@@ -450,8 +453,9 @@ void UVLBuilderWork::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 		}
 		return;
 	}
-	// (a rock to clear: no building, its own work; VLRocks.*)
-	const bool bRock = UVLRocks::IsRock(B);
+	// (a rock to clear, a tree to fell: no building, their own work; VLRocks.*, VLTrees.*)
+	const bool bTree = UVLTrees::IsTree(B);
+	const bool bRock = UVLRocks::IsRock(B) || bTree;
 	const FVLBuildingState* S = bRock ? nullptr : Battle->FindBuilding(B);
 	if (!bRock && (!S || S->Team != Unit->Team || !NeedsWork(*S)))
 	{
@@ -492,7 +496,9 @@ void UVLBuilderWork::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 	if (bRock)
 	{
 		// the rock: each frame at it is work done (UVLRocks: 10 s with one Builder, shared out up to four)
-		if (UVLRocks* Rocks = UVLRocks::Get(this); Rocks && Rocks->AddWork(B, Unit, DeltaTime))
+		UVLRocks* Rocks = bTree ? nullptr : UVLRocks::Get(this);
+		UVLTrees* Trees = bTree ? UVLTrees::Get(this) : nullptr;
+		if ((Rocks && Rocks->AddWork(B, Unit, DeltaTime)) || (Trees && Trees->AddWork(B, Unit, DeltaTime)))
 		{
 			Stop();
 			JobSearch = 0.f;
@@ -522,7 +528,7 @@ void UVLBuilderWork::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 		{
 			// the blow lands: a hammer strike, now and then a saw stroke (the main game's recorded ones)
 			const FVector At = Unit->GetActorLocation() + Unit->GetActorForwardVector() * 60.f;
-			Battle->PlayAt(!bRock && FMath::FRand() < 0.15f ? TEXT("S_Woodwork") : TEXT("S_BuildHammer"), At, 0.34f, 4500.f, 0.06f);
+			Battle->PlayAt(bTree ? TEXT("S_ArrowHitWood") : (!bRock && FMath::FRand() < 0.15f ? TEXT("S_Woodwork") : TEXT("S_BuildHammer")), At, 0.34f, 4500.f, 0.06f);
 		}
 	}
 }
@@ -907,6 +913,10 @@ bool UVLConstruction::CheckPlacementImpl(EVLBuilding Kind, int32 Team, const FVe
 	for (TActorIterator<AVLForest> It(World); It; ++It)
 	{
 		Q.AddIgnoredActor(*It);         // (trees are cleared where it goes)
+	}
+	for (TActorIterator<AVLTree> It(World); It; ++It)
+	{
+		Q.AddIgnoredActor(*It);         // (and those Builders were sent to fell: VLTrees.h)
 	}
 	if (Self)
 	{

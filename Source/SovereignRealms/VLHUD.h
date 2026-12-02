@@ -295,6 +295,9 @@ private:
 	/** The hovered card's description over the build menu (Over: the menu's top edge). */
 	void DrawBuildDescription(const VLBuild::FSpec& S, const TArray<FString>& Stats, const FString& Why, const FBox2D& Over);
 	void DrawPlacement();
+	/** Builders selected and the pointer on a tree or a rock: a ring at its foot and the pill that says a right click
+	 *  fells or clears it, and in about how long (VLTrees.*, VLRocks.*). The overview. */
+	void DrawClearHint();
 	void DrawBuildFeedback();
 	/** Placing a building that shoots (a watch tower): its reach round the ghost (and its sight, where that differs). */
 	void DrawPlacementReach();

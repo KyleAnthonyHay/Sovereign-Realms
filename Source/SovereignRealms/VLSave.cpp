@@ -15,6 +15,7 @@
 #include "VLKing.h"
 #include "VLLoadingScreen.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "VLSwordsmanCombat.h"
 #include "VLTroop.h"
 #include "VLTroopShip.h"
@@ -384,6 +385,10 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		if (const UVLBuilderWork* Work = UVLBuilderWork::IsBuilder(U) ? U->FindComponentByClass<UVLBuilderWork>() : nullptr)
 		{
 			S.Job = BuildingRef(Work->GetJob());
+			if (const AVLTree* Tree = Cast<AVLTree>(Work->GetJob()); Tree && UVLTrees::IsTree(Tree))
+			{
+				S.Tasks.AddDefaulted_GetRef().Tree = Tree->Foot();      // (a tree it is at: the first of its queue again on loading)
+			}
 			for (const UVLBuilderWork::FTask& T : Work->GetTasks())
 			{
 				FVLSavedTask& ST = S.Tasks.AddDefaulted_GetRef();
@@ -394,6 +399,10 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 				if (UVLRocks::IsRock(T.Building.Get()))
 				{
 					ST.Rock = T.Building->GetName();      // (a queued rock: by its name)
+				}
+				else if (const AVLTree* Tree = Cast<AVLTree>(T.Building.Get()); Tree && UVLTrees::IsTree(Tree))
+				{
+					ST.Tree = Tree->Foot();                // (a queued tree: where its trunk stands)
 				}
 			}
 		}
@@ -574,6 +583,10 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 	if (const UVLRocks* Rocks = UVLRocks::Get(World))
 	{
 		Rocks->SaveTo(Out.RocksCleared, Out.RockWorkNames, Out.RockWork);
+	}
+	if (const UVLTrees* Trees = UVLTrees::Get(World))
+	{
+		Trees->SaveTo(Out.TreesCleared, Out.TreeWorkAt, Out.TreeWork);       // (and the trees they felled)
 	}
 
 	// ---- the player's view
@@ -778,6 +791,10 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 	if (UVLRocks* Rocks = UVLRocks::Get(World))
 	{
 		Rocks->RestoreFrom(In.RocksCleared, In.RockWorkNames, In.RockWork, Changed);      // (the rocks Builders cleared go again)
+	}
+	if (UVLTrees* Trees = UVLTrees::Get(World))
+	{
+		Trees->RestoreFrom(In.TreesCleared, In.TreeWorkAt, In.TreeWork, Changed);         // (the trees Builders felled go again)
 	}
 	if (Grid && Grid->EnsureBuilt() && Changed.Num() > 0)
 	{
@@ -1236,6 +1253,11 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 			{
 				UVLRocks* Rocks = UVLRocks::Get(Battle);
 				Task.Building = Rocks ? Rocks->FindRock(T.Rock) : nullptr;
+			}
+			else if (!T.Tree.IsZero())
+			{
+				UVLTrees* Trees = UVLTrees::Get(Battle);
+				Task.Building = Trees ? Trees->FindTree(T.Tree) : nullptr;
 			}
 			if (Task.bMove || Task.Building.IsValid())
 			{

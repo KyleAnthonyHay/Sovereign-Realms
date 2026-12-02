@@ -2,6 +2,7 @@
 #include "SovereignRealms.h"
 #include "VLFootDust.h"
 #include "VLGrid.h"
+#include "VLTrees.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -91,14 +92,14 @@ void AVLForest::Tick(float DeltaSeconds)
 	}
 }
 
-void AVLForest::Poof(const TArray<FVector4>& At)
+void AVLForest::Poof(const TArray<FVector4>& At, int32 PerTree)
 {
 	if (!Dust || At.Num() == 0 || !GetWorld())
 	{
 		return;
 	}
 	// the pool is shared out: a few cubes a tree when a whole wood goes at once
-	const int32 Each = FMath::Clamp(Dust->PoolSize / At.Num(), 2, 14);
+	const int32 Each = PerTree > 0 ? PerTree : FMath::Clamp(Dust->PoolSize / At.Num(), 2, 14);
 	for (const FVector4& P : At)
 	{
 		const float Tall = P.W;
@@ -246,6 +247,18 @@ int32 AVLForest::CountTrees(const UObject* WorldContext, FVector2D Centre, FVect
 			}
 		}
 	}
+	// (and the trees Builders were sent to: taken out of the forest's components, VLTrees.h)
+	for (TActorIterator<AVLTree> It(World); It; ++It)
+	{
+		if (It->IsStanding())
+		{
+			const FVector P = It->Foot();
+			const FVector2D D(P.X - Centre.X, P.Y - Centre.Y);
+			const FVector2D L(D.X * C + D.Y * S, -D.X * S + D.Y * C);
+			const float Out = FVector2D(FMath::Max(FMath::Abs(L.X) - HalfExtent.X, 0.f), FMath::Max(FMath::Abs(L.Y) - HalfExtent.Y, 0.f)).Size();
+			Trees += Out > Margin + It->Reach * It->Scale ? 0 : 1;
+		}
+	}
 	return Trees;
 }
 
@@ -278,6 +291,44 @@ int32 AVLForest::ClearTreesImpl(const UObject* WorldContext, FVector2D Centre, F
 		if (bPoof && !bDryRun)
 		{
 			It->Poof(Poofs);
+		}
+		Stood.Append(Poofs);
+	}
+	// the trees Builders were sent to (taken out of the forest's components, VLTrees.h) go by the same rule
+	{
+		const float Yaw = FMath::DegreesToRadians(YawDegrees);
+		const float C = FMath::Cos(Yaw), S = FMath::Sin(Yaw);
+		const FVector2D Half = HalfExtent.GetAbs();
+		TArray<FVector4> Poofs;
+		AVLForest* Any = nullptr;
+		for (TActorIterator<AVLTree> It(World); It; ++It)
+		{
+			if (!It->IsStanding())
+			{
+				continue;
+			}
+			const FVector P = It->Foot();
+			const FVector2D D(P.X - Centre.X, P.Y - Centre.Y);
+			const FVector2D L(D.X * C + D.Y * S, -D.X * S + D.Y * C);
+			const float Out = FVector2D(FMath::Max(FMath::Abs(L.X) - Half.X, 0.f), FMath::Max(FMath::Abs(L.Y) - Half.Y, 0.f)).Size();
+			if (Out > FMath::Max(Margin, 0.f) + It->Reach * It->Scale)
+			{
+				continue;
+			}
+			++Trees;
+			++Crowns;
+			if (!bDryRun)
+			{
+				Changed += It->Ground();
+				Poofs.Add(FVector4(P.X, P.Y, P.Z, It->Tall()));
+				Any = It->Forest.Get() ? It->Forest.Get() : Any;
+				It->SetActorEnableCollision(false);
+				It->Destroy();
+			}
+		}
+		if (bPoof && Any)
+		{
+			Any->Poof(Poofs);
 		}
 		Stood.Append(Poofs);
 	}

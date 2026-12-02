@@ -119,6 +119,14 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientRockCleared(AActor* Rock);
 
+	/** A tree of the forest was felled on the host (by where its trunk stood): it falls here too (VLTrees.h). */
+	UFUNCTION(Client, Reliable)
+	void ClientTreeCleared(FVector Foot);
+
+	/** Back in a match after a dropped connection (with ClientRejoined): the trees Builders felled so far. */
+	UFUNCTION(Client, Reliable)
+	void ClientTreesRejoined(const TArray<FVector>& Felled);
+
 	/** The match is over for this player without a castle falling (the host has left): back to the title, with Why. */
 	UFUNCTION(Client, Reliable)
 	void ClientMatchClosed(const FString& Why);

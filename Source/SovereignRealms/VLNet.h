@@ -206,7 +206,8 @@ enum class EVLNetOrder : uint8
 	ClaimMine,      // Target (the mine), bQueue
 	ClearRock,      // Target (a rock of the level), bQueue: the Builders among Units
 	PatrolLoop,     // Points, Shape, bRun: from where they stand round the points (UVLCommand::OrderPatrol)
-	PatrolExtend    // Ground, Shape: one more point of the patrol they are on
+	PatrolExtend,   // Ground, Shape: one more point of the patrol they are on
+	ClearTree       // Ground (where the tree's trunk stands), bQueue: the Builders among Units fell it (VLTrees.*)
 };
 
 USTRUCT()

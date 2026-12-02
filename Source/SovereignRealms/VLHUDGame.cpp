@@ -172,6 +172,7 @@ void AVLHUD::DrawGameHUD()
 		if (!bHero)
 		{
 			DrawPlacement();
+			DrawClearHint();
 		}
 	}
 	if (!bAssignDrawn)

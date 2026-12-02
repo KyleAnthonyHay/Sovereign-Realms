@@ -10,6 +10,7 @@
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -210,6 +211,12 @@ void AVLPlayerController::ServerOrder_Implementation(const FVLNetOrder& Order)
 		if (UVLRocks* Rocks = UVLRocks::Get(this); Rocks && Target)
 		{
 			Rocks->OrderClear(Units, Target, Order.bQueue);
+		}
+		break;
+	case EVLNetOrder::ClearTree:
+		if (UVLTrees* Trees = UVLTrees::Get(this))
+		{
+			Trees->OrderClear(Units, Order.Ground, Order.bQueue);
 		}
 		break;
 	default:
@@ -483,6 +490,38 @@ void AVLPlayerController::ClientRockCleared_Implementation(AActor* Rock)
 	{
 		Rocks->Clear(Rock, false);
 	}
+}
+
+void AVLPlayerController::ClientTreeCleared_Implementation(FVector Foot)
+{
+	if (UVLTrees* Trees = UVLTrees::Get(this))
+	{
+		Trees->ClearAt(Foot, false);
+	}
+}
+
+void AVLPlayerController::ClientTreesRejoined_Implementation(const TArray<FVector>& Felled)
+{
+	UVLTrees* Trees = UVLTrees::Get(this);
+	if (!Trees || Felled.Num() == 0)
+	{
+		return;
+	}
+	const TArray<FVector> Done = Trees->GetCleared();
+	TArray<FBox2D> Changed;
+	for (const FVector& Foot : Felled)
+	{
+		FBox2D Box(ForceInit);
+		if (!Done.ContainsByPredicate([&Foot](const FVector& D) { return FVector::DistSquared2D(D, Foot) < 1600.f; }) && Trees->ClearAt(Foot, true, &Box))
+		{
+			Changed.Add(Box);
+		}
+	}
+	if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->EnsureBuilt() && Changed.Num() > 0)
+	{
+		Grid->RebuildAreas(Changed);        // (where the trees stood can be walked again)
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: back in the match: %d tree(s) felled"), Changed.Num());
 }
 
 void AVLPlayerController::ClientMatchClosed_Implementation(const FString& Why)
