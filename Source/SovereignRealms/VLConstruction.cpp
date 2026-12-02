@@ -2505,6 +2505,7 @@ AActor* UVLConstruction::FindJob(const AVLKing* Builder) const
 
 void UVLConstruction::Tick(float DeltaSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Construction);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	Super::Tick(DeltaSeconds);
 	UWorld* World = GetWorld();
 	UVLBattle* Battle = UVLBattle::Get(this);

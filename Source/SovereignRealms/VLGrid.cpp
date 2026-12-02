@@ -1433,6 +1433,7 @@ void UVLGrid::SyncSearchArrays()
 
 bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Flood);
 	if (CVarFastFlood.GetValueOnGameThread() != 0 && NearWall.Num() == Nodes.Num() && StartMark.Num() == Nodes.Num())
 	{
 		return FloodFast(Goals, Starts);
@@ -1506,6 +1507,7 @@ bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 
 bool UVLGrid::FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_FloodFast);
 	// Flood, step for step: the same order of expansion, the same costs and the same Next. Two things differ in how it
 	// is written: a neighbour's wall flag comes from NearWall (a byte, where the node is 48 and in another cache line
 	// for each of the eight), and the starts still to be reached are a count and a stamp per node, not a set that is
@@ -2079,6 +2081,7 @@ void UVLGrid::AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& 
 
 bool UVLGrid::FindPath(const FVector& From, const FVector& Goal, TArray<FVector>& OutPath)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_FindPath);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	TArray<TArray<FVector>> Paths;
 	TArray<FVector> Goals;
 	const bool bOk = FindGroupPaths({ From }, Goal, Paths, &Goals);

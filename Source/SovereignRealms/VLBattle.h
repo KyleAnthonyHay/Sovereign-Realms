@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "VLBattle.generated.h"
 
 class AVLKing;
@@ -16,18 +18,37 @@ enum class EVLUnitKind : uint8;         // VLKing.h
 using FVLUnits = TArray<AVLKing*, TInlineAllocator<64>>;
 
 /** B: how long the paths the optimisation pass changed take (a test aid). `vl.Opt.Timing` starts the clocks; each
- *  further call logs the milliseconds a frame since the last and starts again. Off until first asked: no cost. */
+ *  further call logs the milliseconds a frame since the last and starts again. Off until first asked: no cost.
+ *  Each scope is also an Unreal Insights CPU event (VL_<slot>: seen when the game runs with -trace=cpu, or after
+ *  `trace.start cpu`; nothing is spent while the CPU channel is off) and a CSV profiler timing stat in category VL
+ *  (the columns VL/<slot> of every `csvprofile` capture, Tools/perf_game.py's included; off with `csvcategory VL`). */
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(SOVEREIGNREALMS_API, VL);
 struct SOVEREIGNREALMS_API FVLOptTiming
 {
 	enum { Steer, BattleTick, AutoCombat, Arrows, HudWorld, Shuffle, Ambience, Minimap, Num };
 	static bool bOn;
 	static double Seconds[Num];
 	static int32 Calls[Num];
+	static const ANSICHAR* const TraceNames[Num];      // "VL_Steer", ...
+	static const ANSICHAR* const CsvNames[Num];        // "Steer", ...
 	struct FScope
 	{
 		const int32 Slot;
 		const double Start;
-		explicit FScope(int32 InSlot) : Slot(InSlot), Start(bOn ? FPlatformTime::Seconds() : 0.0) {}
+#if CPUPROFILERTRACE_ENABLED
+		FCpuProfilerTrace::FDynamicEventScope Trace;
+#endif
+#if CSV_PROFILER
+		FScopedCsvStat Csv;
+#endif
+		explicit FScope(int32 InSlot) : Slot(InSlot), Start(bOn ? FPlatformTime::Seconds() : 0.0)
+#if CPUPROFILERTRACE_ENABLED
+			, Trace(TraceNames[InSlot], true)
+#endif
+#if CSV_PROFILER
+			, Csv(CsvNames[InSlot], CSV_CATEGORY_INDEX(VL))
+#endif
+		{}
 		~FScope() { if (Start != 0.0) { Seconds[Slot] += FPlatformTime::Seconds() - Start; ++Calls[Slot]; } }
 	};
 };

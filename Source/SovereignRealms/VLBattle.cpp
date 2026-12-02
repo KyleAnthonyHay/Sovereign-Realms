@@ -457,6 +457,9 @@ namespace
 
 int32 UVLBattle::LocalTeam = 0;
 bool FVLOptTiming::bOn = false;
+CSV_DEFINE_CATEGORY_MODULE(SOVEREIGNREALMS_API, VL, true);
+const ANSICHAR* const FVLOptTiming::TraceNames[FVLOptTiming::Num] = { "VL_Steer", "VL_BattleTick", "VL_AutoCombat", "VL_Arrows", "VL_HudWorld", "VL_Shuffle", "VL_Ambience", "VL_Minimap" };
+const ANSICHAR* const FVLOptTiming::CsvNames[FVLOptTiming::Num] = { "Steer", "BattleTick", "AutoCombat", "Arrows", "HudWorld", "Shuffle", "Ambience", "Minimap" };
 double FVLOptTiming::Seconds[FVLOptTiming::Num] = {};
 int32 FVLOptTiming::Calls[FVLOptTiming::Num] = {};
 

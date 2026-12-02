@@ -649,6 +649,7 @@ void FVLCommander::Reset(UVLBattle* B, int32 InTeam, int32 InDifficulty)
 
 void FVLCommander::Step(UVLBattle* B, float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_CommanderStep);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	Clock += Dt;
 	ThinkClock -= Dt;
 	if (ThinkClock <= 0.f)

@@ -663,6 +663,7 @@ bool UVLFog::FogWanted(const UObject* WorldContext)
 
 void UVLFog::Tick(float DeltaSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Fog);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	UVLBattle* Battle = UVLBattle::Get(this);
 	const bool bPlaying = Battle && Battle->IsBattle() && Battle->GetState() != EVLMatch::Idle;
 	const bool bWant = bPlaying && CVarFog.GetValueOnGameThread() != 0 && FogWanted(this) && (!Battle->IsTestWorld() || CVarFogTestWorld.GetValueOnGameThread() != 0);

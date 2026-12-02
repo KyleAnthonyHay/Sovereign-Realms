@@ -626,6 +626,7 @@ void AVLHUD::EndFrame()
 
 void AVLHUD::DrawHUD()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_DrawHUD);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	Super::DrawHUD();
 	if (!Canvas || !GEngine)
 	{
