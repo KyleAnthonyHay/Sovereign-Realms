@@ -3052,6 +3052,17 @@ bool UVLConstruction::OverviewInput(APlayerController* PC, AVLHUD* HUD, AVLKing*
 	TArray<AVLKing*> Units;
 	Command->GetSelection(Units);
 
+	// a selected building that has fallen (to troops, a catapult, its owner's Delete; or the host's, in a joining game)
+	// is let go: nothing of it stays drawn on the empty ground, its footprint, its reach, its panel (the owner,
+	// 2026-12-01; AVLHUD::SelectedBuilding drops it the same). An abandoned mine still stands: it stays selected.
+	if (AActor* Sel = Me->GetSelected(); Sel && !Cast<AVLKing>(Sel))
+	{
+		if (const FVLBuildingState* St = Battle->FindBuilding(Sel); St && St->bDestroyed && St->Kind != EVLBuilding::Mine)
+		{
+			Me->SetSelected(nullptr);
+		}
+	}
+
 	// B: the build menu (as in the main game)
 	if (PC->WasInputKeyJustPressed(EKeys::B) && !bCtrl && !bAlt)
 	{

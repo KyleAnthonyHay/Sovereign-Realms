@@ -133,6 +133,10 @@ AActor* AVLHUD::SelectedBuilding() const
 		return nullptr;
 	}
 	AActor* Sel = King->GetSelected();
+	if (const FVLBuildingState* St = Sel ? Battle->FindBuilding(Sel) : nullptr; St && St->bDestroyed && St->Kind != EVLBuilding::Mine)
+	{
+		return nullptr;     // fallen (its actor stays, sunk and hidden): no footprint, reach or panel of it (an abandoned mine stands)
+	}
 	return (Sel && !Cast<AVLKing>(Sel) && (Battle->FindBuilding(Sel) || UVLCommand::IsTower(Sel))) ? Sel : nullptr;
 }
 

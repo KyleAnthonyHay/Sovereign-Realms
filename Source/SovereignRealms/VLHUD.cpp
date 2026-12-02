@@ -1300,7 +1300,8 @@ void AVLHUD::DrawUnitRings()
 	{
 		Footprint(B, Battle->TeamOf(B) == UVLBattle::Foe() ? EnemyRing : SelectionRing, FMath::Max(1.f, U(2.5f)));
 	}
-	if (Under && !Cast<AVLKing>(Under) && Under != King->GetSelected() && Battle->FindBuilding(Under))
+	const FVLBuildingState* UnderSt = Under && !Cast<AVLKing>(Under) ? Battle->FindBuilding(Under) : nullptr;
+	if (UnderSt && Under != King->GetSelected() && (!UnderSt->bDestroyed || UnderSt->Kind == EVLBuilding::Mine))     // (not one falling)
 	{
 		Footprint(Under, Battle->IsHostile(Under, UVLBattle::Mine()) ? FLinearColor(EnemyRing.R, EnemyRing.G, EnemyRing.B, 0.6f) : HoverRing, FMath::Max(1.f, U(1.5f)));
 	}
