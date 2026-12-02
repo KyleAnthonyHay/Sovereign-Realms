@@ -22,7 +22,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
 
 namespace
@@ -76,18 +76,25 @@ namespace
 	}
 
 	/** A harbour piece's cloth (the anchor banner of the harbour house and of the crane) in its side's colour: the
-	 *  enemy's is red, as its sails and its buildings' banners (MI_Vox_cloth_Enemy); the player's is the mesh's own. */
+	 *  enemy's field is red, as its sails and its buildings' banners (MI_Vox_cloth_Enemy), the anchor and the edge
+	 *  stay gold (TeamHue 1: only the green turns, as on the units' cloth); the player's is the mesh's own green. */
 	void TeamCloth(AActor* A, int32 Team)
 	{
 		UStaticMeshComponent* C = A ? A->FindComponentByClass<UStaticMeshComponent>() : nullptr;
 		UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
 		UMaterialInterface* Red = M && Team == UVLBattle::Enemy ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/MI_Vox_cloth_Enemy.MI_Vox_cloth_Enemy"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		UMaterialInstanceDynamic* Cloth = Red ? UMaterialInstanceDynamic::Create(Red, C) : nullptr;
+		if (Cloth)
+		{
+			Cloth->SetScalarParameterValue(TEXT("TeamHue"), 1.f);
+			Cloth->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.4f, 1.4f, 1.4f));       // (the field as bright as the sails' red)
+		}
 		const TArray<FName> Slots = M ? C->GetMaterialSlotNames() : TArray<FName>();
 		for (int32 i = 0; i < Slots.Num(); ++i)
 		{
 			if (Slots[i].ToString().Contains(TEXT("cloth")))
 			{
-				C->SetMaterial(i, Red ? Red : M->GetMaterial(i));
+				C->SetMaterial(i, Cloth ? Cloth : M->GetMaterial(i));
 			}
 		}
 	}
