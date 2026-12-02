@@ -4083,24 +4083,21 @@
  },
  "SM_Dock": {
   "set": "buildings",
-  "triangles": 45276,
+  "triangles": 45980,
   "levels": [
    {
     "level": 1,
     "file": "SM_Dock_L1.gltf",
     "voxel": 0.25,
-    "triangles": 4396,
+    "triangles": 4390,
     "slots": [
      "stone",
      "plank",
      "beam",
      "beam_v",
-     "log_end",
-     "bark",
      "paint",
      "glow",
-     "metal",
-     "moss"
+     "metal"
     ]
    }
   ]
