@@ -2,8 +2,9 @@
 
     ROOT                the repo
     engine_root()       the Unreal install: $UE_ROOT if set, else the platform's default
-                        (macOS: /Users/Shared/Epic Games/UnrealInstall/UE_5.8;
-                         Windows: C:/Program Files/Epic Games/UE_5.8, else the newest UE_5.* there)
+                        (macOS: /Users/Shared/Epic Games/UnrealInstall/UE_<version>;
+                         Windows: C:/Program Files/Epic Games/UE_<version>, else the newest UE_5.* there;
+                         <version> is the .uproject's EngineAssociation: 5.9 on the ue59 trial branch, 5.8 elsewhere)
     editor_binary()     UnrealEditor (the windowed one), editor_cmd_binary() the one for headless runs
     editor_log()        the editor's log of this project
     blender_binary()    $BLENDER if set, else the platform's usual place
@@ -20,7 +21,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECT = os.path.join(ROOT, "SovereignRealms.uproject")
 WINDOWS = sys.platform.startswith("win")
 MAC = sys.platform == "darwin"
-PREFERRED = "5.8"      # the project's EngineAssociation
+
+
+def _association():
+    try:
+        with open(PROJECT, encoding="utf-8") as f:
+            m = re.search(r'"EngineAssociation"\s*:\s*"([^"]+)"', f.read())
+        return m.group(1) if m else "5.8"
+    except OSError:
+        return "5.8"
+
+
+PREFERRED = _association()      # the project's EngineAssociation
 
 
 def engine_root():

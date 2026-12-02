@@ -13,7 +13,7 @@ The folder's SovereignRealms.exe is the launcher (Tools\windows\build_launcher.p
 once, playable, while it starts SovereignRealms\Binaries\Win64\SovereignRealms*.exe behind it.
 -NoPrereqs leaves out the installer of the Visual C++ runtime that the folder otherwise carries
 (Engine\Extras\Redist: about 40 MB; without it the game needs that runtime on the machine already).
-The engine: $env:UE_ROOT, else the installed 5.8, else the newest UE_5.* (Tools\windows\_env.ps1).
+The engine: $env:UE_ROOT, else the installed version of the .uproject's EngineAssociation (5.9 on the ue59 branch), else the newest UE_5.* (Tools\windows\_env.ps1).
 Close the editor first (the game and the editor fight over the audio device otherwise).
 #>
 param(

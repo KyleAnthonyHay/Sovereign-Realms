@@ -685,7 +685,7 @@ void AVLKing::UpdateMovementSleep()
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	if (bMoveAsleep)
 	{
-		const UPrimitiveComponent* Base = Move->GetMovementBase();
+		const UPrimitiveComponent* Base = Cast<UPrimitiveComponent>(Move->GetMovementBaseObject());
 		const bool bFloorThere = Base && IsValid(Base) && Base == SleepBase.Get() && Base->IsQueryCollisionEnabled()
 			&& Base->GetComponentLocation().Equals(SleepBaseAt, 0.01);
 		if (!bStay || !bFloorThere || !GetActorLocation().Equals(SleepAt, 0.01))
@@ -699,7 +699,7 @@ void AVLKing::UpdateMovementSleep()
 		MoveStill = 0;
 		return;
 	}
-	const UPrimitiveComponent* Base = Move->GetMovementBase();
+	const UPrimitiveComponent* Base = Cast<UPrimitiveComponent>(Move->GetMovementBaseObject());
 	const bool bStill = Move->IsMovingOnGround() && Move->Velocity.IsNearlyZero() && Move->GetPendingInputVector().IsNearlyZero() && Move->GetCurrentAcceleration().IsNearlyZero()
 		&& Base && Base->Mobility != EComponentMobility::Movable && Move->CurrentFloor.IsWalkableFloor();
 	MoveStill = bStill ? MoveStill + 1 : 0;

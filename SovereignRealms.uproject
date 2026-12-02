@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.8",
+	"EngineAssociation": "5.9",
 	"Category": "",
 	"Description": "Sovereign Realms: a top-down fantasy RTS in a voxel diorama",
 	"Modules": [
@@ -18,6 +18,9 @@
 		{ "Name": "NNEDenoiser", "Enabled": false },
 		{ "Name": "NNERuntimeORT", "Enabled": false },
 		{ "Name": "EOSShared", "Enabled": true },
-		{ "Name": "SocketSubsystemEOS", "Enabled": true }
+		{ "Name": "SocketSubsystemEOS", "Enabled": true },
+		{ "Name": "GeometryScripting", "Enabled": true },
+		{ "Name": "PCG", "Enabled": true },
+		{ "Name": "PCGGeometryScriptInterop", "Enabled": true }
 	]
 }

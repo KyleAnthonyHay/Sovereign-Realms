@@ -55,7 +55,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJECT = os.environ.get("VL_PROBE_PROJECT", os.path.join(ROOT, "SovereignRealms.uproject"))
 SAVED = os.path.join(os.path.dirname(PROJECT), "Saved")
 OUT = os.path.join(SAVED, "SideBias")
-ENGINE = r"C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vl_env  # noqa: E402
+ENGINE = os.path.join(vl_env.engine_root(), "Engine", "Binaries", "Win64")
 FLAG = r"C:\Dev\ThermalWatchdog\OVERHEAT.flag"
 
 FIELD = (12400.0, 18800.0)      # Realm v2's south-east pocket (troop_probe.FIELD)
