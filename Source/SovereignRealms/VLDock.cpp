@@ -4,6 +4,7 @@
 
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLFleetKinds.h"
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLKing.h"
@@ -271,6 +272,19 @@ const TArray<FVLShipOffer>& UVLHarbours::Offers()
 		Troop.Cost.Food = VLRules::Priced(120);
 		Troop.Cap = MaxShips;
 		Troop.Class = AVLTroopShip::StaticClass();
+		// (2026-12-01) the Hulk and the scout boat (VLFleetKinds.h: their rules)
+		FVLShipOffer& Hulk = L.AddDefaulted_GetRef();
+		Hulk.Name = TEXT("Hulk");
+		Hulk.Blurb = TEXT("A broad transport: 48 soldiers and the heroes, by two gangplanks. Slow.");
+		Hulk.Cost = AVLTransport::Cost();
+		Hulk.Cap = MaxShips;
+		Hulk.Class = AVLTransport::StaticClass();
+		FVLShipOffer& Scout = L.AddDefaulted_GetRef();
+		Scout.Name = TEXT("Scout Boat");
+		Scout.Blurb = TEXT("A quick sloop: 5 soldiers. It sees far.");
+		Scout.Cost = AVLScoutBoat::Cost();
+		Scout.Cap = MaxShips;
+		Scout.Class = AVLScoutBoat::StaticClass();
 		return L;
 	}();
 	return List;
@@ -284,7 +298,7 @@ FVLCost UVLHarbours::ShipCost(int32 Offer)
 FVLCost UVLHarbours::RepairCost(const AVLTroopShip* Ship)
 {
 	FVLCost C;
-	const float Lacks = Ship ? AVLTroopShip::MaxHealth - Ship->GetHealth() : 0.f;
+	const float Lacks = Ship ? Ship->GetMaxHealth() - Ship->GetHealth() : 0.f;        // (its own kind's hull)
 	if (Lacks >= 1.f)
 	{
 		C.Gold = FMath::Max(RepairMinGold, FMath::CeilToInt(Lacks * RepairGoldPerHp));
@@ -470,7 +484,7 @@ EVLHarbourNo UVLHarbours::CanRepair(int32 Harbour, int32 Team, const AVLTroopShi
 	{
 		return EVLHarbourNo::NoShip;
 	}
-	if (Ship->GetHealth() >= AVLTroopShip::MaxHealth - 0.5f)
+	if (Ship->GetHealth() >= Ship->GetMaxHealth() - 0.5f)
 	{
 		return EVLHarbourNo::NotDamaged;
 	}
@@ -600,7 +614,7 @@ bool UVLHarbours::Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQu
 		return false;
 	}
 	const float Before = Ship->Health;
-	Ship->Health = AVLTroopShip::MaxHealth;         // (at once; Health replicates)
+	Ship->Health = Ship->GetMaxHealth();            // (at once; Health replicates)
 	Ship->ForceNetUpdate();
 	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d repaired %s %.0f -> %.0f (%d gold)"), Team, *Ship->GetName(), Before, Ship->Health, Cost.Gold);
 	if (!bQuiet)
@@ -768,7 +782,7 @@ namespace
 				AVLTroopShip* Ship = nullptr;
 				for (AVLTroopShip* S : Near)
 				{
-					Ship = (!Ship && S->GetHealth() < AVLTroopShip::MaxHealth) ? S : Ship;
+					Ship = (!Ship && S->GetHealth() < S->GetMaxHealth()) ? S : Ship;
 				}
 				const FString Before = Stock(TeamArg);
 				const float H0 = Ship ? Ship->GetHealth() : 0.f;

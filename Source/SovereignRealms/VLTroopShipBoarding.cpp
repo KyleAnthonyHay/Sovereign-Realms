@@ -168,7 +168,7 @@ FVector2D AVLTroopShip::EntryLocal() const
 
 bool AVLTroopShip::CanStorm() const
 {
-	return HasAuthority() && bLanded && !IsSailing() && IsAfloat();
+	return HasAuthority() && bLanded && !IsSailing() && IsAfloat() && bDeckStorm;       // (bDeckStorm: a kind with a deck of its own is not stormed)
 }
 
 bool AVLTroopShip::OnOpenDeck(const AVLKing* Unit)

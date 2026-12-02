@@ -5,6 +5,7 @@
 #include "VLBattle.h"
 #include "VLCameraGround.h"
 #include "VLCommand.h"
+#include "VLFleetKinds.h"
 #include "VLFog.h"
 #include "VLGalleon.h"
 #include "VLGameMode.h"
@@ -2803,7 +2804,7 @@ AVLTroopShip* UVLFleet::SpawnShip(const FVector& At, float Yaw, int32 Team, uint
 	UWorld* World = GetWorld();
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AVLTroopShip* Ship = World ? World->SpawnActor<AVLTroopShip>(Kind == 1 ? AVLGalleon::StaticClass() : AVLTroopShip::StaticClass(), At, FRotator(0.f, Yaw, 0.f), Params) : nullptr;
+	AVLTroopShip* Ship = World ? World->SpawnActor<AVLTroopShip>(VLFleetKinds::ClassOf(Kind), At, FRotator(0.f, Yaw, 0.f), Params) : nullptr;       // (by kind: the galleon, the Hulk, the scout boat)
 	if (Ship)
 	{
 		Ship->SetTeam(Team);
@@ -2986,7 +2987,7 @@ bool UVLFleet::FindBerth(const FVector2D& Around, float Radius, const FVector2D&
 					D = FVector::Dist2D(N, Gate);
 					return D <= Reach && N.Z - Gate.Z >= -LandDown && N.Z - Gate.Z <= LandUp;       // (it comes alongside from there: nearer)
 				};
-				FVector N, N2;
+				FVector N = FVector::ZeroVector, N2 = FVector::ZeroVector;
 				float D = 0.f, D2 = 0.f;
 				const bool bGateA = GateLand(Plan.GateX, N, D);
 				const bool bGateB = Plan.bTwoGates && GateLand(Plan.Gate2X, N2, D2);
@@ -3801,6 +3802,13 @@ namespace
 					}
 					++i;
 				}
+				return;
+			}
+			if (Verb == TEXT("spawn"))
+			{
+				// vl.Ship spawn <transport|scout|galleon|troop> [team] [X Y [Yaw]]: a ship of that kind (VLFleetKinds.cpp)
+				Args.RemoveAt(0);
+				VLFleetKinds::SpawnCommand(World, Args);
 				return;
 			}
 			AVLTroopShip* Ship = PlayersShip(World, Index);

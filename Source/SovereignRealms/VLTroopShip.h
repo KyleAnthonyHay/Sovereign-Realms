@@ -190,6 +190,9 @@ public:
 	float SightScale = 1.f;
 	/** The heroes take a soldier's place aboard (a ship with no stern castle: the scout boat). */
 	bool bHeroesAsTroops = false;
+	/** Its deck can be stormed (CanStorm, VLTroopShipBoarding.cpp: the deck as ground is laid out for the troop ship's
+	 *  own plan; a kind with another deck: false, and a blade reaches its hull from the shore instead). */
+	bool bDeckStorm = true;
 
 	// ---- the troops
 	/** Soldiers it takes (the heroes stand on the stern castle and take none of these). */
@@ -353,7 +356,7 @@ public:
 	// ---- kinds of ship (2026-12-01: the galleon, AVLGalleon in VLGalleon.*, is a troop ship with guns). What differs by
 	// kind is asked of the ship itself here; everything else (sailing, docking, boarding, its hull, multiplayer, saved
 	// games) is the troop ship's.
-	/** 0 the troop ship, 1 the galleon (UVLFleet::SpawnShip, saved games). */
+	/** 0 the troop ship, 1 the galleon, 2 the Hulk, 3 the scout boat (UVLFleet::SpawnShip, saved games; VLFleetKinds.h). */
 	virtual uint8 ShipKind() const { return 0; }
 	/** Soldiers THIS ship takes (Capacity(): the troop ship's). */
 	virtual int32 GetCapacity() const { return Capacity(); }
@@ -651,6 +654,8 @@ private:
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
 	friend class AVLGalleon;         // (a troop ship with guns: VLGalleon.*)
+	friend class AVLTransport;       // (the Hulk and the scout boat: VLFleetKinds.*)
+	friend class AVLScoutBoat;
 	friend class UVLHarbours;       // (bought and mended at its side's harbour: VLDock.*)
 };
 
@@ -677,7 +682,7 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
 	const TArray<TWeakObjectPtr<AVLTroopShip>>& GetShips() const { return Ships; }
-	/** Kind: AVLTroopShip::ShipKind (0 the troop ship, 1 the galleon). */
+	/** Kind: AVLTroopShip::ShipKind (0 the troop ship, 1 the galleon, 2 the Hulk, 3 the scout boat: VLFleetKinds::ClassOf). */
 	AVLTroopShip* SpawnShip(const FVector& At, float Yaw, int32 Team, uint8 Kind = 0);
 	/** Multiplayer, the joining game: a copy of one of the host's ships has come (AVLTroopShip::BeginPlay). */
 	void AddShip(AVLTroopShip* Ship) { Ships.AddUnique(Ship); }

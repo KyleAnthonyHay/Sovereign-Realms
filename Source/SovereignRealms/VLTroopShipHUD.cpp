@@ -109,7 +109,8 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		}
 		TArray<AVLKing*> In;
 		Ship->GetAboard(In);
-		const int32 Heroes = In.FilterByPredicate([](const AVLKing* U) { return !U->IsTroop() || U->IsJonathan(); }).Num();
+		// (a ship where the heroes take a soldier's place, the scout boat: counted with the soldiers)
+		const int32 Heroes = Ship->bHeroesAsTroops ? 0 : In.FilterByPredicate([](const AVLKing* U) { return !U->IsTroop() || U->IsJonathan(); }).Num();
 		if (In.Num() == 0 && Ship->NumComing() == 0 && Ship != Sel)
 		{
 			continue;
@@ -223,7 +224,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		else if (Unit->GetKind() == TEXT("Swordsman")) { ++Swords; }
 		else { ++Others; }
 	}
-	const int32 Troops = Swords + Bows + Others;
+	const int32 Troops = Sel->bHeroesAsTroops ? In.Num() : Swords + Bows + Others;      // (the scout boat: a hero takes a soldier's place)
 	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
 	const FString Title = FString(bMine ? TEXT("") : TEXT("Enemy ")) + Sel->KindName();        // ("Troop Ship", "Galleon")
 	Text(Title, TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
@@ -265,7 +266,8 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	if (B.bHover)
 	{
 		SetTooltip(R, FString::Printf(TEXT("%s: %d of %d soldiers aboard"), Sel->KindName(), Troops, Sel->GetCapacity()), {
-			FString::Printf(TEXT("It carries %d soldiers; King David and Jonathan stand on its stern castle and take no soldier's place."), Sel->GetCapacity()),
+			Sel->bHeroesAsTroops ? FString::Printf(TEXT("It carries %d; King David or Jonathan aboard takes one of those places."), Sel->GetCapacity())
+				: FString::Printf(TEXT("It carries %d soldiers; King David and Jonathan stand on its stern castle and take no soldier's place."), Sel->GetCapacity()),
 			TEXT("Board: select troops and right-click the ship while its gangplank is out."),
 			TEXT("Sail: with the ship selected, right-click the water; a shore or a quay to land there."),
 			TEXT("Click, then click the ground: everyone goes down the gangplank and on to that spot, in formation (Esc / right click: not now).") });
@@ -487,7 +489,7 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		const float Frac = Ship->GetHealthFrac();
 		Text(FString::Printf(TEXT("Ship %d"), Num), TX, RY, U(14.f), Parchment, AlignLeft, Bold);
 		Meter(TX + U(64.f), RY + U(6.f), U(130.f), U(8.f), Frac, Health(Frac));
-		Text(FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(AVLTroopShip::MaxHealth)), TX + U(202.f), RY, U(13.f), DimInk);
+		Text(FString::Printf(TEXT("%d / %d"), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth())), TX + U(202.f), RY, U(13.f), DimInk);
 		const EVLHarbourNo No = Harbours->CanRepair(SelIdx, Hb.Team, Ship);
 		if (No == EVLHarbourNo::NotDamaged)
 		{
