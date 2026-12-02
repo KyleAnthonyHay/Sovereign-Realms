@@ -22,6 +22,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
 #include "TimerManager.h"
 
 namespace
@@ -73,6 +74,23 @@ namespace
 		const FVector2D P(A ? A->GetActorLocation() : FVector::ZeroVector);
 		return FBox2D(P, P);
 	}
+
+	/** A harbour piece's cloth (the anchor banner of the harbour house and of the crane) in its side's colour: the
+	 *  enemy's is red, as its sails and its buildings' banners (MI_Vox_cloth_Enemy); the player's is the mesh's own. */
+	void TeamCloth(AActor* A, int32 Team)
+	{
+		UStaticMeshComponent* C = A ? A->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+		UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
+		UMaterialInterface* Red = M && Team == UVLBattle::Enemy ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/MI_Vox_cloth_Enemy.MI_Vox_cloth_Enemy"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		const TArray<FName> Slots = M ? C->GetMaterialSlotNames() : TArray<FName>();
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			if (Slots[i].ToString().Contains(TEXT("cloth")))
+			{
+				C->SetMaterial(i, Red ? Red : M->GetMaterial(i));
+			}
+		}
+	}
 }
 
 UVLHarbours* UVLHarbours::Get(const UObject* WorldContext)
@@ -103,7 +121,7 @@ void UVLHarbours::Scan()
 	}
 	bScanned = true;
 	Harbours.Reset();
-	TArray<AActor*> Huts, MeshHuts, Piers;
+	TArray<AActor*> Huts, MeshHuts, Piers, Cranes;
 	const FName Dock(TEXT("Name:Dock"));
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
@@ -123,6 +141,10 @@ void UVLHarbours::Scan()
 			if (M && (M->GetName() == HutMesh || M->GetName().StartsWith(TEXT("SM_HarbourHouse"))))
 			{
 				MeshHuts.Add(A);
+			}
+			else if (M && M->GetName() == TEXT("SM_Port_Crane"))
+			{
+				Cranes.Add(A);
 			}
 		}
 		// the sea's height: the level's ships' marks (TroopShip / TroopShip:<side>, Moored) lie on it
@@ -228,8 +250,25 @@ void UVLHarbours::Scan()
 		{
 			Hut->Tags.AddUnique(TEXT("Selectable"));
 			Hut->Tags.AddUnique(HarbourTag);
+			TeamCloth(Hut, H.Team);         // (whose harbour it is, at a glance: its anchor banner in its side's colour)
 		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d, hut %s, pier %s, at %s"), H.Team, *GetNameSafe(H.Hut.Get()), *GetNameSafe(H.Pier.Get()), *H.At.ToCompactString());
+	}
+	// (and the crane's banner: the side of the harbour nearest it)
+	for (AActor* Crane : Cranes)
+	{
+		const FVLHarbour* Near = nullptr;
+		for (const FVLHarbour& H : Harbours)
+		{
+			if (FVector::Dist2D(H.At, Crane->GetActorLocation()) < (Near ? FVector::Dist2D(Near->At, Crane->GetActorLocation()) : double(HutToPier)))
+			{
+				Near = &H;
+			}
+		}
+		if (Near)
+		{
+			TeamCloth(Crane, Near->Team);
+		}
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: %d harbour(s) (%d hut(s), %d pier(s)), sea at %s"), Harbours.Num(), Huts.Num(), Piers.Num(), bHaveSeaZ ? *FString::SanitizeFloat(SeaZ) : TEXT("?"));
 }
