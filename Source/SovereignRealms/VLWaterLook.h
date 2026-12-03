@@ -20,6 +20,11 @@ class UTexture2D;
  * becomes an instance that reads it (parameters ShoreTex, ShoreRect, ShoreRange, ShoreOn). Rivers, brooks and ponds
  * are narrow, so they come out shallow from bank to bank.
  *
+ * And what KIND of water each cell is (2026-12-03, the owner: "gentle waves or swell on open sea; calmer lakes; visible
+ * flow on rivers"), in the same texture's colour: blue how open it is (1 the sea, 0.4 a lake, 0.15 a river), red and
+ * green the way a river runs (to the lowest open water it joins). The material moves by it: a swell and breakers, or
+ * the texture running with the current.
+ *
  * Without it (the editor's own viewport, a level with no path grid) the material draws water of one middling depth
  * and no foam: ShoreOn is 0 there.
  *
@@ -41,6 +46,10 @@ public:
 	void SetOn(bool bOn);
 	/** cm from that point of the water to the shore (0 on land; ShoreRange at most). -1: not measured. */
 	float ShoreDistance(const FVector2D& P) const;
+	/** The current at that point of the water (2026-12-03): its way, as long as it is a river's (0: still water, the sea). */
+	FVector2D FlowAt(const FVector2D& P) const;
+	/** A point of a river of this level (tests, pictures). False: it has none. */
+	bool RiverPoint(FVector2D& Out) const;
 	FString Describe() const;
 
 	/** cm: the texture's alpha of 1 (what is further from the shore than this is as deep as it gets). */
@@ -55,6 +64,8 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> Instances;
 
 	TArray<uint8> Shore;        // per cell: the distance, 0..255 over ShoreRange
+	TArray<FColor> Kinds;       // per cell: R, G the current (127: none), B how open the water is; A 1 in a river
+	int32 RiverCells = 0;
 	FVector2D Origin = FVector2D::ZeroVector;
 	int32 DimX = 0, DimY = 0;
 	int32 Sheets = 0, WaterCells = 0;

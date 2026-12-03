@@ -3,6 +3,7 @@
 // AVLTroopShip's (VLTroopShip.cpp).
 #include "VLGalleon.h"
 #include "VLNet.h"
+#include "VLWaterFX.h"
 
 #include "SovereignRealms.h"
 #include "VLCommand.h"
@@ -655,6 +656,10 @@ void AVLGalleon::Land(const FBall& Ball)
 			Puffs->Emit(At + Out * FMath::FRandRange(10.f, 60.f), Out, 1, FMath::FRandRange(0.8f, 1.4f));
 		}
 		FxUntil = World->GetTimeSeconds() + 3.f;
+		if (bWater)
+		{
+			UVLWaterFX::Splash(this, FVector(At.X, At.Y, SeaZ), 1);        // (2026-12-03: a column of water and a ring of foam, VLWaterFX.*)
+		}
 	}
 	if (!Battle->IsNetClient())
 	{

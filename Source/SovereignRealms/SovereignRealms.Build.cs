@@ -12,5 +12,6 @@ public class SovereignRealms : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "EOSShared", "EOSSDK", "SocketSubsystemEOS", "OnlineSubsystemUtils" });   // internet play (VLOnline.*): Epic Online Services' sign-in, lobbies and relayed P2P connections
 		PrivateDependencyModuleNames.Add("JsonUtilities");     // vl.SaveDump writes the match as JSON (VLSave.cpp)
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription" });   // the shorelines are built as static meshes when a map opens (VLShore.cpp)
+		PrivateDependencyModuleNames.Add("Niagara");          // the water's wakes, spray and splashes (VLWaterFX.cpp)
 	}
 }
