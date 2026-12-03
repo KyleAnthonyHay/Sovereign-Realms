@@ -72,6 +72,8 @@ private:
 	float Blend = 0.f;          // the draw: 0 at the belt .. 1 held up
 	float Flame = 0.f;          // 0 out .. 1 burning
 	float LightNow = 0.f;       // the point light's share, eased
+	float Crowd = 0.f;          // how many other lights stand close by (weighted by how close): TickAll
+	float CrowdNow = 0.f;       // ... eased
 	float Seed = 0.f, Seed2 = 0.f;
 	float Swing = 0.f, SwingVel = 0.f;      // the lantern's
 	float Clock = 0.f;

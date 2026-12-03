@@ -37,14 +37,26 @@ namespace
 	 */
 	struct FTorchTune
 	{
-		float LanternLight = 2.0f, TorchLight = 2.8f;
+		float LanternLight = 2.0f, TorchLight = 5.f;
+		float TorchG = 0.17f, TorchB = 0.02f, Crowd = 0.85f, CrowdDist = 900.f;
 		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
 		void Read()
 		{
 			// (the owner, 2026-12-03: "the light coming from the torches should be more, and have more spread": they were
 			// 0.5 and 0.95, over 4.2 m and 6.2 m)
 			LanternLight = VLDNTune(TEXT("LanternLight"), 2.0f);
-			TorchLight = VLDNTune(TEXT("TorchLight"), 2.8f);
+			// (5 since the light is a deeper orange: most of what the eye takes for brightness was its green)
+			TorchLight = VLDNTune(TEXT("TorchLight"), 5.f);
+			// (2026-12-03, the pools: "torch and fire light on grass reads yellow-green". What is seen is the light times
+			// the ground: grass gives back about twice the green it does red, so an amber of 1 / 0.29 / 0.05 came back
+			// from it yellow-green. The flame's light is now a deeper orange, 1 / 0.17 / 0.02: orange on grass, a
+			// red-orange on stone and sand. A lantern's stays the softer yellow.)
+			TorchG = VLDNTune(TEXT("TorchG"), 0.17f);
+			TorchB = VLDNTune(TEXT("TorchB"), 0.02f);
+			// ("a dozen torches together brighten the ground a lot": each light is dimmed by how many others stand close
+			// by, as (1 + crowd) ^ -Crowd, so a troop's pool is a little brighter than one man's, not twelve times)
+			Crowd = VLDNTune(TEXT("TorchCrowd"), 0.85f);
+			CrowdDist = VLDNTune(TEXT("TorchCrowdDist"), 900.f);
 			ArmPitch = VLDNTune(TEXT("TorchArmPitch"), 36.f);
 			ArmIn = VLDNTune(TEXT("TorchArmIn"), -4.f);
 			ArmOut = VLDNTune(TEXT("TorchArmOut"), 20.f);
@@ -347,7 +359,7 @@ void UVLTorch::MakeLamp(AVLKing* Unit)
 	Lamp->SetIntensity(0.f);
 	// (the owner, 2026-12-03: "fire and torch light should be warmer than regular light": a torch deep amber, about
 	// 1800 K; a lantern a less saturated warm yellow, about 2500 K. They were 1, 0.58, 0.24 and 1, 0.70, 0.34)
-	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, 0.47f, 0.16f) : FLinearColor(1.f, 0.29f, 0.05f));
+	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, 0.47f, 0.16f) : FLinearColor(1.f, GTorchTune.TorchG, GTorchTune.TorchB));
 	Lamp->SetAttenuationRadius(bLantern ? VLDNTune(TEXT("LanternRadius"), 820.f) : VLDNTune(TEXT("TorchRadius"), 1200.f));
 	Lamp->SetSourceRadius(14.f);        // (a larger source: a softer pool)
 	Lamp->SetCastShadows(false);
@@ -492,12 +504,15 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			// a torch's light wavers; a lantern's is steadier
 			const float Waver = bLantern ? 0.04f : 0.13f;
 			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
-			Lamp->SetIntensity((bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * LightNow * F);
+			// (lights standing together share the ground: each is dimmer the more of them there are round it)
+			CrowdNow = FMath::FInterpTo(CrowdNow, Crowd, Dt, 2.5f);
+			const float Share = FMath::Pow(1.f + CrowdNow, -GTorchTune.Crowd);
+			Lamp->SetIntensity((bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * LightNow * F * Share);
 			if (!bLantern)
 			{
 				// (as the flame dips its light goes a little redder)
 				const float Dip = FMath::Clamp((F - 0.87f) / 0.26f, 0.f, 1.f);
-				Lamp->SetLightColor(FLinearColor(1.f, FMath::Lerp(0.23f, 0.32f, Dip), FMath::Lerp(0.03f, 0.06f, Dip)));
+				Lamp->SetLightColor(FLinearColor(1.f, GTorchTune.TorchG * FMath::Lerp(0.8f, 1.12f, Dip), GTorchTune.TorchB * FMath::Lerp(0.7f, 1.2f, Dip)));
 			}
 		}
 	}
@@ -648,6 +663,28 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 			Lights += L.Torch->bLightAllowed ? 1 : 0;
 			L.Torch->bFlameAllowed = !L.Torch->bLantern && Flames < MaxFlames && L.DistSq < FlameFarSq;
 			Flames += L.Torch->bFlameAllowed ? 1 : 0;
+		}
+		// how crowded each light is: the others that shine within CrowdDist of it, each counted by how near it is (the
+		// lights are the first of the sorted list, a few dozen at most)
+		const int32 NumLit = FMath::Min(Lit.Num(), MaxLights);
+		const float CrowdDist = FMath::Max(GTorchTune.CrowdDist, 1.f);
+		TArray<FVector, TInlineAllocator<64>> At;
+		for (int32 i = 0; i < NumLit; ++i)
+		{
+			const AActor* Who = Lit[i].Torch->GetOwner();
+			At.Add(Who ? Who->GetActorLocation() : FVector::ZeroVector);
+		}
+		for (int32 i = 0; i < NumLit; ++i)
+		{
+			float Near = 0.f;
+			for (int32 k = 0; k < NumLit; ++k)
+			{
+				if (k != i && Lit[k].Torch->bLightAllowed)
+				{
+					Near += FMath::Clamp(1.f - float(FVector::Dist(At[i], At[k])) / CrowdDist, 0.f, 1.f);
+				}
+			}
+			Lit[i].Torch->Crowd = Near;
 		}
 		GTorchCount[2] = Lights;
 		GTorchCount[3] = Flames;
