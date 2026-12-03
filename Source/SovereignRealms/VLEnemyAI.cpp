@@ -235,7 +235,37 @@ FVector2D FVLCommander::TowardFoe(UVLBattle* B) const
 	return Team == 1 ? FVector2D(-0.7f, -0.7f) : FVector2D(0.7f, 0.7f);
 }
 
+FVector FVLCommander::OnOpenGround(UVLBattle* B, const FVector& Raw, FOpenPoint& Memo) const
+{
+	const UVLGrid* Grid = UVLGrid::Get(B->GetWorld());
+	const uint32 Revision = Grid ? Grid->GetRevision() : 0;
+	if (Memo.Revision != Revision || !Memo.Raw.Equals(Raw, 1.f))
+	{
+		const UVLConstruction* Construction = UVLConstruction::Get(B);
+		Memo.Raw = Raw;
+		Memo.Revision = Revision;
+		Memo.Open = (Construction && !Raw.IsZero()) ? Construction->OpenGroundNear(Raw, 100.f, 3000.f) : Raw;
+	}
+	return Memo.Open;
+}
+
 FVector FVLCommander::MusterPoint(UVLBattle* B) const
+{
+	return OnOpenGround(B, MusterPointRaw(B), MusterMemo);
+}
+
+FVector FVLCommander::ForwardPoint(UVLBattle* B, FString* OutName) const
+{
+	FString Name;
+	const FVector Raw = ForwardPointRaw(B, &Name);
+	if (OutName)
+	{
+		*OutName = Name;
+	}
+	return OnOpenGround(B, Raw, ForwardMemo);
+}
+
+FVector FVLCommander::MusterPointRaw(UVLBattle* B) const
 {
 	// the level's gathering point for this side (TeamStart:<team>, else Rally:<team>), else in front of the castle
 	if (Map.bBuilt && Map.bHasMuster[Team])
@@ -311,7 +341,7 @@ FVector FVLCommander::OutOfReach(UVLBattle* B, const FVector& In) const
 	return P == In ? P : VLAI::Snap(B, P, 30);
 }
 
-FVector FVLCommander::ForwardPoint(UVLBattle* B, FString* OutName) const
+FVector FVLCommander::ForwardPointRaw(UVLBattle* B, FString* OutName) const
 {
 	const AActor* Castle = B->GetCastle(Team);
 	const FVector Home = Castle ? Castle->GetActorLocation() : MusterPoint(B);

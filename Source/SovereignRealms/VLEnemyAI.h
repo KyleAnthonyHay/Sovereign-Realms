@@ -484,10 +484,20 @@ private:
 	void Kite(UVLBattle* B, FVLSquad& S, const TArray<AVLKing*>& W);
 	void PullBack(UVLBattle* B, FVLSquad& S, const TArray<AVLKing*>& W);
 	// places
+	/** Its gathering point (MusterPointRaw) on open ground: never on a building's footprint, a farm's field above all
+	 *  (UVLConstruction::OpenGroundNear; the owner, 2026-12-03). Worked out again only when the point or the path grid
+	 *  (a building laid or gone) changes. */
 	FVector MusterPoint(UVLBattle* B) const;
+	FVector MusterPointRaw(UVLBattle* B) const;
 	FVector2D TowardFoe(UVLBattle* B) const;
-	/** Where the field army waits on its own side: its end of the crossing / the Crown's bridge, under its tower. */
+	/** Where the field army waits on its own side: its end of the crossing / the Crown's bridge, under its tower (on
+	 *  open ground as MusterPoint). */
 	FVector ForwardPoint(UVLBattle* B, FString* OutName = nullptr) const;
+	FVector ForwardPointRaw(UVLBattle* B, FString* OutName = nullptr) const;
+	/** A gathering point moved off the buildings' footprints, remembered for the point and the grid's revision. */
+	struct FOpenPoint { FVector Raw = FVector(1e10); FVector Open = FVector::ZeroVector; uint32 Revision = MAX_uint32; FString Name; };
+	FVector OnOpenGround(UVLBattle* B, const FVector& Raw, FOpenPoint& Memo) const;
+	mutable FOpenPoint MusterMemo, ForwardMemo;
 	/** Its safest gathering point: in front of the castle, under the nearest tower toward the foe. */
 	FVector SafePoint(UVLBattle* B) const;
 	/** The point to contest (the best of the map's by worth and reach), or INDEX_NONE. Its holding spot in OutAt. */

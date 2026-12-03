@@ -58,7 +58,9 @@ public:
 	/** The fog of war on this Test World (vl.Fog.TestWorld; off there by default). */
 	void SetFog(bool bOn);
 	bool IsFogOn() const;
-	/** Every unit of the player's side back to full health. Returns how many were hurt. */
+	/** Heal & repair: every unit of the player's side back to full health, its buildings whole (their smoke and fire
+	 *  out, the castle's corners and their archers back; a site to what its walls have so far) and its ships' hulls.
+	 *  Returns how many were mended. */
 	int32 HealAll();
 
 private:

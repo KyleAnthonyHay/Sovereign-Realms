@@ -1,4 +1,5 @@
 #include "VLGrid.h"
+#include "VLConstruction.h"
 #include "VLWaterWall.h"
 #include "VLBattle.h"
 #include "SovereignRealms.h"
@@ -2209,7 +2210,7 @@ bool UVLGrid::GroundAhead(const FVector& From, const FVector2D& Dir, float Want,
 	return true;
 }
 
-void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArray<FVector>& Out) const
+void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArray<FVector>& Out, bool bOffFootprints) const
 {
 	Out.Reset();
 	for (const FVector2D& S : Slots)
@@ -2228,15 +2229,64 @@ void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArr
 	{
 		Reach = FMath::Max(Reach, float(FMath::Max(FMath::Abs(S.X - Goal.X), FMath::Abs(S.Y - Goal.Y))));
 	}
-	const int32 R = FMath::Clamp(FMath::CeilToInt(Reach / Cell) + 6, 8, 60);
+	// (off the footprints: room beyond the formation to step off a field, up to 15 m more)
+	const int32 R = FMath::Clamp(FMath::CeilToInt(Reach / Cell) + 6 + (bOffFootprints ? FMath::CeilToInt(1500.f / Cell) : 0), 8, bOffFootprints ? 90 : 60);
 	const int32 W = 2 * R + 1;
 	TArray<int32> Near;          // per cell of the neighbourhood: the node reached there, or -1
 	Near.Init(INDEX_NONE, W * W);
 	auto Local = [&](const FIntPoint& C) { return (C.Y - GC.Y + R) * W + (C.X - GC.X + R); };
 	auto InsideR = [&](const FIntPoint& C) { return FMath::Abs(C.X - GC.X) <= R && FMath::Abs(C.Y - GC.Y) <= R; };
+	// the neighbourhood's cells on a building's footprint (50 cm clear of it), drawn once from the few footprints that
+	// reach into it: an order's cost, nothing a frame
+	TBitArray<> OnBuilding;
+	if (bOffFootprints)
+	{
+		TArray<UVLConstruction::FFootprint> Prints;
+		if (const UVLConstruction* Construction = UVLConstruction::Get(this))
+		{
+			const FVector2D GP = CellCentre(GC), Ext(float(R + 1) * Cell, float(R + 1) * Cell);
+			Construction->FootprintsIn(FBox2D(GP - Ext, GP + Ext), 50.f, Prints);
+		}
+		if (Prints.Num() > 0)
+		{
+			OnBuilding.Init(false, W * W);
+			for (const UVLConstruction::FFootprint& F : Prints)
+			{
+				const float Reach2 = F.Half.Size();
+				const FIntPoint Lo = ToCellClamped(F.Centre - FVector2D(Reach2, Reach2)), Hi = ToCellClamped(F.Centre + FVector2D(Reach2, Reach2));
+				const float c = FMath::Cos(FMath::DegreesToRadians(F.Yaw)), sn = FMath::Sin(FMath::DegreesToRadians(F.Yaw));
+				for (int32 y = FMath::Max(Lo.Y, GC.Y - R); y <= FMath::Min(Hi.Y, GC.Y + R); ++y)
+				{
+					for (int32 x = FMath::Max(Lo.X, GC.X - R); x <= FMath::Min(Hi.X, GC.X + R); ++x)
+					{
+						const FVector2D D = CellCentre(FIntPoint(x, y)) - F.Centre;
+						if (FMath::Abs(D.X * c + D.Y * sn) <= F.Half.X && FMath::Abs(-D.X * sn + D.Y * c) <= F.Half.Y)
+						{
+							OnBuilding[Local(FIntPoint(x, y))] = true;
+						}
+					}
+				}
+			}
+		}
+	}
+	auto Built = [&](const FIntPoint& C) { return OnBuilding.Num() > 0 && OnBuilding[Local(C)]; };
 	TArray<int32> Front;
 	Front.Add(GoalNode);
 	Near[Local(GC)] = GoalNode;
+	if (Built(GC))
+	{
+		// (the goal on a building: a farm's fenced field is ground of its own, walled in. The open ground round it is
+		// reached from the nearest of it as well)
+		if (const UVLConstruction* Construction = UVLConstruction::Get(this))
+		{
+			const int32 Open = NodeAt(Construction->OpenGroundNear(Goal, 50.f, FMath::Min(float(R) * Cell, 3000.f)), 200.f);
+			if (Open != INDEX_NONE && InsideR(CellOf(Open)) && Near[Local(CellOf(Open))] == INDEX_NONE && !Built(CellOf(Open)))
+			{
+				Front.Add(Open);
+				Near[Local(CellOf(Open))] = Open;
+			}
+		}
+	}
 	for (int32 Head = 0; Head < Front.Num(); ++Head)
 	{
 		for (int32 n = 0; n < 8; ++n)
@@ -2260,7 +2310,7 @@ void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArr
 	{
 		const FVector2D S = Slots[i];
 		const FIntPoint SC = ToCellClamped(S);
-		if (InsideR(SC) && Near[Local(SC)] != INDEX_NONE && !Nodes[Near[Local(SC)]].bNearWall && !Taken.Contains(Near[Local(SC)]))
+		if (InsideR(SC) && Near[Local(SC)] != INDEX_NONE && !Nodes[Near[Local(SC)]].bNearWall && !Taken.Contains(Near[Local(SC)]) && !Built(SC))
 		{
 			Taken.Add(Near[Local(SC)]);
 			Out[i].Z = Nodes[Near[Local(SC)]].Z;
@@ -2268,18 +2318,21 @@ void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArr
 		}
 		float BestScore = TNumericLimits<float>::Max();
 		int32 Best = INDEX_NONE;
-		for (int32 Ring = 0; Ring <= 12 && Best == INDEX_NONE; ++Ring)
+		// (off the footprints: first the open ground only, as far as the neighbourhood goes; none there: as before)
+		for (int32 Pass = OnBuilding.Num() > 0 ? 0 : 1; Pass < 2 && Best == INDEX_NONE; ++Pass)
+		for (int32 Ring = 0; Ring <= (Pass == 0 ? 2 * R : 12) && Best == INDEX_NONE; ++Ring)
 		{
 			for (int32 dy = -Ring; dy <= Ring; ++dy)
 			{
-				for (int32 dx = -Ring; dx <= Ring; ++dx)
+				// (the ring's own cells only: a middle row has just its two ends, the same cells in the same order)
+				for (int32 dx = -Ring; dx <= Ring; dx += (FMath::Abs(dy) == Ring || Ring == 0) ? 1 : 2 * Ring)
 				{
 					if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != Ring)
 					{
 						continue;
 					}
 					const FIntPoint NC(SC.X + dx, SC.Y + dy);
-					if (!InsideR(NC) || Near[Local(NC)] == INDEX_NONE)
+					if (!InsideR(NC) || Near[Local(NC)] == INDEX_NONE || (Pass == 0 && Built(NC)))
 					{
 						continue;
 					}

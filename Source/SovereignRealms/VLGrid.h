@@ -141,8 +141,11 @@ public:
 	bool GroundAhead(const FVector& From, const FVector2D& Dir, float Want, FVector& Out, bool bRoom = true) const;      // (bRoom false: the node itself off the walls is enough)
 	/** (2026-12-02) Is there a node at P (its own cell, the floor nearest its height) that is not beside a wall? */
 	bool IsOpenGround(const FVector& P) const;
-	/** Formation slots made standable: kept if they can be walked to from the goal nearby, else moved to such ground. */
-	void FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArray<FVector>& Out) const;
+	/** Formation slots made standable: kept if they can be walked to from the goal nearby, else moved to such ground.
+	 *  bOffFootprints (where a group rests or forms up: a move's end, a regroup, a recruit at its rally point): no slot
+	 *  on a building's footprint either, a farm's field above all (UVLConstruction::FootprintsIn); one that falls on
+	 *  one goes to the nearest open ground round it. Crossing a field on the way is not affected. */
+	void FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArray<FVector>& Out, bool bOffFootprints = false) const;
 	/** Can a unit walk straight from From to To, over joined floors (bOffWalls: not brushing a wall on the way)? To is
 	 *  the floor nearest its height; Out (if given): that floor's point (To with its Z). */
 	bool CanWalkStraight(const FVector& From, const FVector& To, bool bOffWalls = true, FVector* Out = nullptr) const;

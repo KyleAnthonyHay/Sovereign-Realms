@@ -1746,6 +1746,28 @@ bool UVLConstruction::OnFootprint(const FVector& At, float Margin, const FVLBuil
 	return false;
 }
 
+void UVLConstruction::FootprintsIn(const FBox2D& Area, float Margin, TArray<FFootprint>& Out) const
+{
+	Out.Reset();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Battle)
+	{
+		return;
+	}
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		FFootprint F;
+		if (B.IsAlive() && B.Actor.IsValid() && BoxOf(B.Actor.Get(), F.Centre, F.Half, F.Yaw, Margin))
+		{
+			const float Reach = F.Half.Size();
+			if (F.Centre.X + Reach >= Area.Min.X && F.Centre.X - Reach <= Area.Max.X && F.Centre.Y + Reach >= Area.Min.Y && F.Centre.Y - Reach <= Area.Max.Y)
+			{
+				Out.Add(F);
+			}
+		}
+	}
+}
+
 FVector UVLConstruction::OpenGroundNear(const FVector& Want, float Margin, float Radius) const
 {
 	const UVLGrid* Grid = UVLGrid::Get(this);
@@ -2441,7 +2463,7 @@ bool UVLConstruction::QueueMove(const TArray<AVLKing*>& Units, const FVector& Gr
 		}
 		TArray<FVector2D> Slots2D;
 		VLFormation::ComputeSlots(Builders, FVector2D(Dest), Slots2D, EVLFormation::Line);
-		Grid->FitSlots(Dest, Slots2D, Slots);
+		Grid->FitSlots(Dest, Slots2D, Slots, true);   // (where they stand: open ground, not a field)
 	}
 	for (int32 i = 0; i < Builders.Num(); ++i)
 	{

@@ -141,7 +141,7 @@ void AVLHUD::DrawDevPanel()
 		Head(TEXT("MAP"), FString());
 		const bool bFog = Dev->IsFogOn();
 		if (Btn(Cell(0, 2), 15, bFog ? TEXT("Fog: ON") : TEXT("Fog: off"), bFog)) { Dev->SetFog(!bFog); }
-		if (Btn(Cell(1, 2), 16, TEXT("Heal my units"))) { Dev->HealAll(); }
+		if (Btn(Cell(1, 2), 16, TEXT("Heal & repair"))) { Dev->HealAll(); }
 		Y += RowStep;
 	}
 	Text(TEXT("console: vl.Dev.*   ·   F10 hides"), LX + IW * 0.5f, Y + U(3.f), U(11.f), DimInk, AlignCentre);

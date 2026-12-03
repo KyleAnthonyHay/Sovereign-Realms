@@ -872,6 +872,7 @@ private:
 	friend class UVLFleet;
 	friend struct FVLSaveIO;        // (saved games, VLSave.*)
 	friend class UVLHarbours;       // (bought and mended at its side's harbour: VLDock.*)
+	friend class UVLDevTools;       // (the Test World's Heal & repair: VLDevTools.cpp)
 	friend class AVLGalleon;         // (a troop ship with guns: VLGalleon.*)
 	friend class AVLTransport;       // (the Hulk and the scout boat: VLFleetKinds.*)
 	friend class AVLScoutBoat;
