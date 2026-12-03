@@ -6,8 +6,9 @@
 >   Assets saved in 5.9 cannot be opened by 5.8.
 > - On the PC, `ue59` takes the place of `windows` in the procedures below. `windows` and `C:\Dev\SovereignRealms`
 >   are the old 5.8 line, kept as an archive: don't build, commit or open them in 5.9.
-> - `ue59` has not been pushed yet. Push it (to `dev`, then `main`) only when the owner asks. The Mac must be on
->   UE 5.9 before it pulls it.
+> - `ue59` is on GitHub (`origin/ue59`), and `dev` was fast-forwarded to it on 3 Dec 2026, so `dev` is now a 5.9
+>   branch. `main` is still the old 5.8 line until the owner asks to promote. The Mac must run UE 5.9 before it
+>   syncs with `dev`.
 > - Build:
 >   `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SR-batch-1201\sr_build59.ps1 -Root C:\Dev\SRW-ue59`
 >   (the shared build lock, 5.9's Build.bat). Add `-Package Development` for a packaged build in `Builds\Windows\`.
