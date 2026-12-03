@@ -1,0 +1,19 @@
+{
+ "name": "SM_Transport_WreckB",
+ "faces": 3911,
+ "collision": "none",
+ "bounds": [
+  [
+   -0.5,
+   -1.375,
+   11.625
+  ],
+  [
+   3.0,
+   1.375,
+   16.375
+  ]
+ ],
+ "lights": [],
+ "wreck_of": "SM_Transport"
+}

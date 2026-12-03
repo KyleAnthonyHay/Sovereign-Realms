@@ -1,0 +1,19 @@
+{
+ "name": "SM_ScoutBoat_WreckA",
+ "faces": 26553,
+ "collision": "none",
+ "bounds": [
+  [
+   -5.25,
+   -1.4375,
+   1.5
+  ],
+  [
+   8.25,
+   1.4375,
+   11.0
+  ]
+ ],
+ "lights": [],
+ "wreck_of": "SM_ScoutBoat"
+}

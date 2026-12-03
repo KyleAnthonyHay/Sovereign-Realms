@@ -1,0 +1,19 @@
+{
+ "name": "SM_Galleon_WreckA",
+ "faces": 160751,
+ "collision": "none",
+ "bounds": [
+  [
+   -11.0625,
+   -5.9375,
+   2.375
+  ],
+  [
+   15.1875,
+   6.1875,
+   22.25
+  ]
+ ],
+ "lights": [],
+ "wreck_of": "SM_Galleon"
+}
