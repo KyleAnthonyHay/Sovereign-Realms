@@ -9,7 +9,7 @@ class UNiagaraSystem;
 
 /**
  * The shared Niagara library, /Game/FX/vfx (the batch of 2026-12-03; README, "Effects"). Every system is made of small
- * cubes (the mesh renderer, /Game/FX/vfx/SM_FX_Cube with M_FX_Cube or M_FX_CubeGlow), lives a second or two and counts
+ * cubes (the mesh renderer with the engine's cube and M_FX_Cube or M_FX_CubeGlow), lives a second or two and counts
  * a handful to a few dozen particles: the look of the game's own cube dust (UVLFootDust), nothing glossy.
  *
  *   NS_Dust_Puff      a small puff of dust (an arrow in a wall, a section coming to rest)          burst

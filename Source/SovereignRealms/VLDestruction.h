@@ -51,8 +51,8 @@ struct FVLBuildingState;
  * copy's health. The bodies touch no unit and nothing of the game's rules.
  *
  * Console: `vl.FX` (what is alive, the sections and bodies), `vl.FX play <name> X Y Z`, `vl.FX health <0..1> [enemy|all]`
- * (set every building's health to that share), `vl.FX collapse [n|all] [enemy]` (the n buildings nearest the camera
- * fall, never a castle), `vl.FX arrow X Y Z`, `vl.FX stone X Y Z`.
+ * (set every building's health to that share), `vl.FX collapse [n|all] [enemy|mine|any] [X Y]` (the n buildings
+ * nearest the camera, or that point, fall; never a castle), `vl.FX list`, `vl.FX arrow X Y Z`, `vl.FX stone X Y Z`.
  */
 UCLASS()
 class SOVEREIGNREALMS_API UVLDestruction : public UTickableWorldSubsystem
@@ -74,8 +74,9 @@ public:
 
 	/** An arrow went into a building's wall at a point (Normal: out of the wall). */
 	static void ArrowHit(const UObject* WorldContext, AActor* Building, const FVector& At, const FVector& Normal);
-	/** A catapult's stone came down at a point: on Building (null: open ground). */
-	static void StoneHit(const UObject* WorldContext, AActor* Building, const FVector& At);
+	/** A catapult's stone came down at a point: on Building (null: open ground). Returns where the burst was put
+	 *  (on a building: its roof or wall top over the point). */
+	static FVector StoneHit(const UObject* WorldContext, AActor* Building, const FVector& At);
 
 	void LogStats() const;
 	int32 NumBodies() const;
@@ -122,6 +123,8 @@ private:
 	};
 
 	const FBreakSet* SetFor(const UStaticMesh* Mesh);
+	/** Asks for a building mesh's sections to be loaded in the background (once), so that no frame waits for them. */
+	void Preload(const UStaticMesh* Mesh);
 	AActor* TakeChunkActor(UBoxComponent*& OutBox, UStaticMeshComponent*& OutMesh);
 	void TickChunks(float Dt);
 	void TickStates();
@@ -129,6 +132,7 @@ private:
 	void StartBurn(FBurn& Burn, int32 State);
 
 	TMap<FName, FBreakSet> Sets;
+	TSet<FName> Preloaded;                              // building meshes whose sections were asked for
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMesh>> KeptMeshes;         // (the sections' meshes, kept loaded)
 	UPROPERTY()
@@ -138,4 +142,13 @@ private:
 	TArray<FBurn> Burning;
 	float StateClock = 0.f;
 	int32 Broken = 0, Slumped = 0;
+	// what the falls cost (vl.FX): the frames while sections were falling, against the frames just before
+	struct FCost
+	{
+		int32 Frames = 0;
+		double Sum = 0.0, Worst = 0.0, Own = 0.0, Clock = 0.0, WorstAt = 0.0, WorstLater = 0.0;
+		int32 PeakBodies = 0, PeakCollapses = 0;
+	};
+	FCost Falling, LastFall;
+	double CalmFrame = 0.0;         // seconds a frame, smoothed, while nothing falls
 };

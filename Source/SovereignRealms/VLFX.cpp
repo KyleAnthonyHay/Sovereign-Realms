@@ -13,7 +13,7 @@ namespace
 {
 	TAutoConsoleVariable<int32> CVarFxEnable(TEXT("vl.FX.Enable"), 1, TEXT("0: no Niagara effects of the shared library (/Game/FX/vfx) at all"));
 	TAutoConsoleVariable<float> CVarFxDistance(TEXT("vl.FX.Distance"), 1.f, TEXT("scales how far from the camera each effect of the shared library is still shown (1: as tuned)"));
-	TAutoConsoleVariable<int32> CVarFxPerFrame(TEXT("vl.FX.PerFrame"), 6, TEXT("at most this many new one-shot effects a frame; the rest of that frame's are left out"));
+	TAutoConsoleVariable<int32> CVarFxPerFrame(TEXT("vl.FX.PerFrame"), 12, TEXT("at most this many new one-shot effects a frame; the rest of that frame's are left out"));
 	TAutoConsoleVariable<float> CVarFxCaps(TEXT("vl.FX.Caps"), 1.f, TEXT("scales how many of each effect may be alive at once (1: as tuned)"));
 
 	struct FVLFxKind
@@ -31,7 +31,7 @@ namespace
 		// (the reaches: the overview camera stands 60 to 250 m from what it looks at)
 		static const FVLFxKind K[int32(EVLFx::Count)] = {
 			{ TEXT("NS_Dust_Puff"), false, 1.2f, 22000.f, 28, true },
-			{ TEXT("NS_Dust_Burst"), false, 2.6f, 45000.f, 10, false },
+			{ TEXT("NS_Dust_Burst"), false, 2.6f, 45000.f, 24, false },
 			{ TEXT("NS_Smoke_Column"), true, 3.5f, 45000.f, 28, false },
 			{ TEXT("NS_Fire_Small"), true, 1.0f, 30000.f, 32, false },
 			{ TEXT("NS_Fire_Medium"), true, 1.2f, 40000.f, 20, false },

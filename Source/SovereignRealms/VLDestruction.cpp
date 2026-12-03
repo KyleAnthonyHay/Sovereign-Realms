@@ -12,6 +12,10 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "Materials/MaterialInterface.h"
 
 namespace
@@ -64,6 +68,7 @@ void UVLDestruction::Deinitialize()
 	Burning.Reset();
 	FreeActors.Reset();
 	Sets.Reset();
+	Preloaded.Reset();
 	KeptMeshes.Reset();
 	Super::Deinitialize();
 }
@@ -89,7 +94,7 @@ const UVLDestruction::FBreakSet* UVLDestruction::SetFor(const UStaticMesh* Mesh)
 		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/FX/vfx/Break/%s.%s"), *Asset, *Asset), nullptr, LOAD_NoWarn | LOAD_Quiet);
 		if (M)
 		{
-			KeptMeshes.Add(M);
+			KeptMeshes.AddUnique(M);
 		}
 		return M;
 	};
@@ -152,6 +157,41 @@ const UVLDestruction::FBreakSet* UVLDestruction::SetFor(const UStaticMesh* Mesh)
 	}
 	Set.Windows.SetNum(FMath::Min(Set.Windows.Num(), 3));
 	return &Sets.Add(Key, MoveTemp(Set));
+}
+
+void UVLDestruction::Preload(const UStaticMesh* Mesh)
+{
+	if (!Mesh || Preloaded.Contains(Mesh->GetFName()) || Sets.Contains(Mesh->GetFName()))
+	{
+		return;
+	}
+	Preloaded.Add(Mesh->GetFName());
+	const FString Name = Mesh->GetName();
+	TArray<FString> Parts = { TEXT("Base") };
+	for (int32 i = 1; i <= 8; ++i)
+	{
+		Parts.Add(FString::FromInt(i));
+	}
+	for (const FString& Part : Parts)
+	{
+		const FString Asset = Name + TEXT("_Brk") + Part;
+		const FString Package = TEXT("/Game/FX/vfx/Break/") + Asset;
+		if (!FPackageName::DoesPackageExist(Package))
+		{
+			if (Part != TEXT("Base"))
+			{
+				break;
+			}
+			continue;
+		}
+		LoadPackageAsync(Package, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, Asset](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type)
+		{
+			if (UStaticMesh* M = Loaded ? FindObject<UStaticMesh>(Loaded, *Asset) : nullptr)
+			{
+				KeptMeshes.AddUnique(M);
+			}
+		}));
+	}
 }
 
 AActor* UVLDestruction::TakeChunkActor(UBoxComponent*& OutBox, UStaticMeshComponent*& OutMesh)
@@ -274,18 +314,13 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 		Stands = Comp->GetStaticMesh()->GetBoundingBox();
 	}
 	{
+		// (at the middle of each of its four walls, a little outside: dust inside the walls is hidden by them)
 		const FVector C = Stands.GetCenter(), S = Stands.GetSize();
-		const FVector Long = S.X >= S.Y ? FVector(S.X, 0.f, 0.f) : FVector(0.f, S.Y, 0.f);
-		const float Size = float(FMath::Max(S.X, S.Y));
-		const FVector Foot(C.X, C.Y, Stands.Min.Z + 40.f);
-		if (Size > 1300.f)
+		const FVector Foot(C.X, C.Y, Stands.Min.Z + 50.f);
+		const FVector HalfX(S.X * 0.5f + 60.f, 0.f, 0.f), HalfY(0.f, S.Y * 0.5f + 60.f, 0.f);
+		for (const FVector& Side : { HalfX, -HalfX, HalfY, -HalfY })
 		{
-			Fx->Burst(EVLFx::DustBurst, T.TransformPosition(Foot - Long * 0.22f));
-			Fx->Burst(EVLFx::DustBurst, T.TransformPosition(Foot + Long * 0.22f));
-		}
-		else
-		{
-			Fx->Burst(EVLFx::DustBurst, T.TransformPosition(Foot));
+			Fx->Burst(EVLFx::DustBurst, T.TransformPosition(Foot + Side));
 		}
 	}
 	if (!Set || Set->Falling.Num() == 0 || Collapses.Num() >= CVarBreakCollapses.GetValueOnGameThread()
@@ -329,6 +364,8 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 		Middle += C / float(Set->Falling.Num());
 	}
 	const float Push = CVarBreakPush.GetValueOnGameThread();
+	// (sections standing on each other, a tower's stages, have no "outward": they go over one way, this fall's)
+	const FVector OneWay = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	for (UStaticMesh* M : Set->Falling)
 	{
 		UBoxComponent* Box = nullptr;
@@ -358,15 +395,15 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 		const float H = HighZ > LowZ + 50.f ? float((LC.Z - LowZ) / (HighZ - LowZ)) : 0.f;
 		FVector Out = T.TransformVector(FVector(LC.X - Middle.X, LC.Y - Middle.Y, 0.f));
 		Out.Z = 0.f;
-		if (Out.SizeSquared() < FMath::Square(40.f))
+		if (Out.SizeSquared() < FMath::Square(60.f))
 		{
-			Out = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f);
+			Out = OneWay.RotateAngleAxis(FMath::FRandRange(-25.f, 25.f), FVector::UpVector);
 		}
 		Out = Out.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-		C.Velocity = (Out * (90.f + 230.f * H + FMath::FRandRange(0.f, 70.f)) + FVector::UpVector * (40.f + 200.f * H * FMath::FRandRange(0.6f, 1.f))) * Push;
-		C.Spin = (FVector::CrossProduct(FVector::UpVector, Out) * (20.f + 70.f * H + FMath::FRandRange(0.f, 25.f)) + FMath::VRand() * 15.f) * Push;
-		C.Delay = H > 0.5f ? FMath::FRandRange(0.f, 0.12f) : 0.25f + FMath::FRandRange(0.f, 0.25f);
-		C.Life = H > 0.5f ? CVarBreakSeconds.GetValueOnGameThread() : FMath::Min(CVarBreakSeconds.GetValueOnGameThread(), 1.6f + FMath::FRandRange(0.f, 0.4f));
+		C.Velocity = (Out * (110.f + 420.f * H + FMath::FRandRange(0.f, 80.f)) + FVector::UpVector * (40.f + 220.f * H * FMath::FRandRange(0.6f, 1.f))) * Push;
+		C.Spin = (FVector::CrossProduct(FVector::UpVector, Out) * (25.f + 100.f * H + FMath::FRandRange(0.f, 25.f)) + FMath::VRand() * 15.f) * Push;
+		C.Delay = H > 0.25f ? FMath::FRandRange(0.f, 0.12f) * (1.f + (1.f - H)) : 0.25f + FMath::FRandRange(0.f, 0.25f);
+		C.Life = H > 0.25f ? CVarBreakSeconds.GetValueOnGameThread() : FMath::Min(CVarBreakSeconds.GetValueOnGameThread(), 1.3f + FMath::FRandRange(0.f, 0.4f));
 		C.SinkSeconds = 1.4f;
 		Chunks.Add(C);
 	}
@@ -448,7 +485,7 @@ void UVLDestruction::TickChunks(float Dt)
 					C.Depth = float(Box->Bounds.BoxExtent.Z) * 2.f + 60.f;
 					if (Fx)
 					{
-						Fx->Burst(EVLFx::DustPuff, FVector(Box->Bounds.Origin.X, Box->Bounds.Origin.Y, Box->Bounds.Origin.Z - Box->Bounds.BoxExtent.Z + 30.f), FRotator::ZeroRotator, 1.6f);
+						Fx->Burst(EVLFx::DustPuff, FVector(Box->Bounds.Origin.X, Box->Bounds.Origin.Y, Box->Bounds.Origin.Z - Box->Bounds.BoxExtent.Z + 30.f));
 					}
 				}
 				C.SinkFrom = A->GetActorLocation();
@@ -561,6 +598,14 @@ void UVLDestruction::TickStates()
 		float Far;
 	};
 	TArray<FWant, TInlineAllocator<32>> Want;
+	// (the sections of every building that stands, loaded in the background before any of them is needed)
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		if (const UStaticMeshComponent* Comp = B.IsAlive() ? BuildingMesh(B.Actor.Get()) : nullptr)
+		{
+			Preload(Comp->GetStaticMesh());
+		}
+	}
 	if (CVarState.GetValueOnGameThread() != 0)
 	{
 		const float Smoke = CVarStateSmoke.GetValueOnGameThread(), Fire = CVarStateFire.GetValueOnGameThread();
@@ -616,9 +661,35 @@ void UVLDestruction::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	const double Frame = FApp::GetDeltaTime();
 	if (Chunks.Num() > 0 || Collapses.Num() > 0)
 	{
+		const double T0 = FPlatformTime::Seconds();
 		TickChunks(DeltaSeconds);
+		++Falling.Frames;
+		Falling.Sum += Frame;
+		if (Frame > Falling.Worst)
+		{
+			Falling.Worst = Frame;
+			Falling.WorstAt = Falling.Clock;
+		}
+		if (Falling.Clock > 0.3 && Falling.Clock < 2.3)
+		{
+			Falling.WorstLater = FMath::Max(Falling.WorstLater, Frame);     // (after the first frames, before the battle frees the footprints)
+		}
+		Falling.Clock += Frame;
+		Falling.Own += FPlatformTime::Seconds() - T0;
+		Falling.PeakBodies = FMath::Max(Falling.PeakBodies, NumBodies());
+		Falling.PeakCollapses = FMath::Max(Falling.PeakCollapses, Collapses.Num());
+	}
+	else
+	{
+		if (Falling.Frames > 0)
+		{
+			LastFall = Falling;
+			Falling = FCost();
+		}
+		CalmFrame = CalmFrame <= 0.0 ? Frame : FMath::Lerp(CalmFrame, Frame, 0.05);
 	}
 	StateClock -= DeltaSeconds;
 	if (StateClock <= 0.f)
@@ -643,19 +714,19 @@ void UVLDestruction::ArrowHit(const UObject* WorldContext, AActor* Building, con
 	Fx->Burst(IsStone(B->Kind) ? EVLFx::ImpactStone : EVLFx::ImpactWood, At + N * 8.f, Along(N));
 }
 
-void UVLDestruction::StoneHit(const UObject* WorldContext, AActor* Building, const FVector& At)
+FVector UVLDestruction::StoneHit(const UObject* WorldContext, AActor* Building, const FVector& At)
 {
 	UVLFX* Fx = UVLFX::Get(WorldContext);
 	if (!Fx)
 	{
-		return;
+		return At;
 	}
 	const UVLBattle* Battle = UVLBattle::Get(WorldContext);
 	const FVLBuildingState* B = (Battle && Building) ? Battle->FindBuilding(Building) : nullptr;
 	if (!B)
 	{
 		Fx->Burst(EVLFx::ImpactDirt, At + FVector(0.f, 0.f, 10.f), FRotator::ZeroRotator, 1.5f);
-		return;
+		return At;
 	}
 	// where it met the building: the roof or the wall top over the point it was thrown at (which is inside the walls)
 	FVector P = At + FVector(0.f, 0.f, 150.f);
@@ -669,9 +740,32 @@ void UVLDestruction::StoneHit(const UObject* WorldContext, AActor* Building, con
 			P = Hit.ImpactPoint;
 			N = (Hit.ImpactNormal + FVector::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 		}
+		// (a porch or a thin roof stops no trace, and the point is then the floor under it, out of sight: where a
+		// section stands over the point, the burst is no lower than the middle of the highest one, about the roof's slope)
+		UVLDestruction* D = Get(WorldContext);
+		if (const FBreakSet* Set = D ? D->SetFor(Comp->GetStaticMesh()) : nullptr)
+		{
+			const FTransform T = Comp->GetComponentTransform();
+			const FVector L = T.InverseTransformPosition(P);
+			float Roof = -BIG_NUMBER;
+			for (const UStaticMesh* M : Set->Falling)
+			{
+				const FBox Box = M->GetBoundingBox();
+				if (L.X >= Box.Min.X && L.X <= Box.Max.X && L.Y >= Box.Min.Y && L.Y <= Box.Max.Y)
+				{
+					Roof = FMath::Max(Roof, float(Box.Min.Z + Box.GetSize().Z * 0.55f));
+				}
+			}
+			if (Roof > L.Z + 100.f)
+			{
+				P = T.TransformPosition(FVector(L.X, L.Y, Roof));
+				N = FVector::UpVector;
+			}
+		}
 	}
 	Fx->Burst(EVLFx::DebrisBurst, P + N * 20.f, Along(N));
 	Fx->Burst(IsStone(B->Kind) ? EVLFx::ImpactStone : EVLFx::ImpactWood, P + N * 20.f, Along(N), 1.6f);
+	return P;
 }
 
 void UVLDestruction::LogStats() const
@@ -683,6 +777,12 @@ void UVLDestruction::LogStats() const
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %d building(s) falling in sections (%d bodies, %d section(s) sinking, %d actor(s) in the pool); since the map opened %d fell in sections, %d slumped; %d building(s) smoking or burning"),
 		Collapses.Num(), NumBodies(), Sinking, FreeActors.Num(), Broken, Slumped, Burning.Num());
+	const FCost& F = Falling.Frames > 0 ? Falling : LastFall;
+	if (F.Frames > 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("fx: the %s fall: %d frames, %.2f ms a frame on average, the worst %.2f ms at %.2f s, the worst while they fell (0.3 .. 2.3 s) %.2f ms (a calm frame: %.2f ms); at most %d building(s) and %d bodies at once; this code's own share %.3f ms a frame"),
+			Falling.Frames > 0 ? TEXT("current") : TEXT("last"), F.Frames, F.Sum / F.Frames * 1000.0, F.Worst * 1000.0, F.WorstAt, F.WorstLater * 1000.0, CalmFrame * 1000.0, F.PeakCollapses, F.PeakBodies, F.Own / F.Frames * 1000.0);
+	}
 	for (const FBurn& B : Burning)
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("fx:   %s %s (%d loop(s))"), B.Building.IsValid() ? *B.Building->GetName() : TEXT("-"), B.State >= 2 ? TEXT("burning") : TEXT("smoking"), B.Loops.Num());
@@ -694,7 +794,7 @@ void UVLDestruction::LogStats() const
 namespace
 {
 	FAutoConsoleCommandWithWorldAndArgs CmdFx(TEXT("vl.FX"),
-		TEXT("vl.FX: what effects are alive. vl.FX play <name> X Y Z [scale]: one effect of /Game/FX/vfx there (a loop runs 6 s). vl.FX health <0..1> [enemy|all]: every building's health to that share. vl.FX collapse [n|all] [enemy]: the n buildings nearest the camera fall (never a castle). vl.FX arrow X Y Z / vl.FX stone X Y Z: an arrow / a catapult's stone strikes there"),
+		TEXT("vl.FX: what effects are alive. vl.FX play <name> X Y Z|g [scale]: one effect of /Game/FX/vfx there (g: on the ground there; a loop runs 6 s). vl.FX health <0..1> [enemy|all]: every building's health to that share. vl.FX collapse [n|all] [enemy|mine|any] [X Y]: the n buildings nearest the camera (or that point) fall (never a castle). vl.FX arrow X Y Z [NX NY NZ] / vl.FX stone X Y Z: an arrow / a catapult's stone strikes there. vl.FX list: every building, where it stands, its mesh and health"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLFX* Fx = UVLFX::Get(World);
@@ -709,7 +809,17 @@ namespace
 			if (Verb == TEXT("play") && Args.Num() >= 5)
 			{
 				const EVLFx Kind = UVLFX::KindByName(Args[1]);
-				const FVector At(Num(2, 0.f), Num(3, 0.f), Num(4, 0.f));
+				FVector At(Num(2, 0.f), Num(3, 0.f), Num(4, 0.f));
+				if (Args[4] == TEXT("g"))
+				{
+					// (Z "g": on the ground there)
+					FHitResult Ground;
+					const float Top = float(Fx->ViewPoint().Z);
+					if (World->LineTraceSingleByChannel(Ground, FVector(At.X, At.Y, Top), FVector(At.X, At.Y, Top - 100000.f), ECC_WorldStatic, FCollisionQueryParams(SCENE_QUERY_STAT(VLFxPlay), true)))
+					{
+						At = Ground.ImpactPoint + FVector(0.f, 0.f, 20.f);
+					}
+				}
 				if (Kind == EVLFx::Count)
 				{
 					UE_LOG(LogSovereignRealms, Log, TEXT("vl.FX play: no effect named %s"), *Args[1]);
@@ -763,7 +873,7 @@ namespace
 					AActor* A = B.Actor.Get();
 					if (A && B.IsAlive() && B.Team >= 0 && B.Kind != EVLBuilding::Castle && B.Kind != EVLBuilding::Mine && (!bEnemy || B.Team == 1) && (!bMine || B.Team == 0))
 					{
-						Near.Emplace(Fx->ViewDistance(A->GetActorLocation()), A);
+						Near.Emplace(Args.Num() >= 5 ? float(FVector::Dist2D(A->GetActorLocation(), FVector(Num(3, 0.f), Num(4, 0.f), 0.f))) : Fx->ViewDistance(A->GetActorLocation()), A);
 					}
 				}
 				Near.Sort([](const TPair<float, AActor*>& X, const TPair<float, AActor*>& Y) { return X.Key < Y.Key; });
@@ -779,18 +889,51 @@ namespace
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("vl.FX collapse: %d building(s) brought down"), N);
 			}
+			else if (Verb == TEXT("list") && Battle)
+			{
+				for (const FVLBuildingState& B : Battle->GetBuildings())
+				{
+					const AActor* A = B.Actor.Get();
+					const UStaticMeshComponent* Comp = BuildingMesh(A);
+					if (A && B.IsAlive() && Comp && Comp->GetStaticMesh())
+					{
+						const FBox Box = Comp->Bounds.GetBox();
+						UE_LOG(LogSovereignRealms, Log, TEXT("fx building: %s | team %d | mesh %s | at %.0f %.0f %.0f | size %.0f %.0f %.0f | health %.0f of %.0f | site %d"), *B.Name, B.Team, *Comp->GetStaticMesh()->GetName(),
+							A->GetActorLocation().X, A->GetActorLocation().Y, A->GetActorLocation().Z, Box.GetSize().X, Box.GetSize().Y, Box.GetSize().Z, B.Health, B.MaxHealth, B.IsSite() ? 1 : 0);
+					}
+				}
+			}
 			else if ((Verb == TEXT("arrow") || Verb == TEXT("stone")) && Battle && Args.Num() >= 4)
 			{
-				const FVector At(Num(1, 0.f), Num(2, 0.f), Num(3, 0.f));
+				FVector At(Num(1, 0.f), Num(2, 0.f), Num(3, 0.f));
+				if (Args[3] == TEXT("g"))
+				{
+					FHitResult Ground;
+					const float Top = float(Fx->ViewPoint().Z);
+					if (World->LineTraceSingleByChannel(Ground, FVector(At.X, At.Y, Top), FVector(At.X, At.Y, Top - 100000.f), ECC_WorldStatic, FCollisionQueryParams(SCENE_QUERY_STAT(VLFxStone), true)))
+					{
+						At = Ground.ImpactPoint;
+					}
+				}
 				AActor* Wall = Battle->BuildingAt(At, 0, 300.f);
 				Wall = Wall ? Wall : Battle->BuildingAt(At, 1, 300.f);
 				if (Verb == TEXT("arrow"))
 				{
-					UVLDestruction::ArrowHit(World, Wall, At, FVector(Num(4, 0.f), Num(5, 0.f), Num(6, 1.f)));
+					// (as an arrow from the camera would: where the line to the point first meets the building)
+					FVector Normal(Num(4, 0.f), Num(5, 0.f), Num(6, 1.f));
+					FHitResult Hit;
+					const FVector Eye = Fx->ViewPoint();
+					if (UStaticMeshComponent* Comp = BuildingMesh(Wall); Comp && Args.Num() < 7
+						&& Comp->LineTraceComponent(Hit, Eye, At + (At - Eye).GetSafeNormal() * 500.f, FCollisionQueryParams(SCENE_QUERY_STAT(VLFxArrow), true)))
+					{
+						At = Hit.ImpactPoint;
+						Normal = Hit.ImpactNormal;
+					}
+					UVLDestruction::ArrowHit(World, Wall, At, Normal);
 				}
 				else
 				{
-					UVLDestruction::StoneHit(World, Wall, At);
+					At = UVLDestruction::StoneHit(World, Wall, At);
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("vl.FX %s at %s: %s"), *Verb, *At.ToCompactString(), Wall ? *Wall->GetName() : TEXT("no building there"));
 			}

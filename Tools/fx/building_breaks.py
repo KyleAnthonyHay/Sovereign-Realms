@@ -2,10 +2,11 @@
 """building_breaks: cuts every building's mesh into its few detachable sections (walls, roof halves, tower stages),
 the pieces that fall when the building is destroyed (UVLDestruction, VLDestruction.*).
 
-    Tools/.venv/Scripts/python.exe -I Tools/fx/building_breaks.py [--root C:/Dev/SovereignRealms] [NAME ...] [--preview]
+    Tools/.venv/Scripts/python.exe -I Tools/fx/building_breaks.py [--root <checkout>] [--src <checkout>] [NAME ...] [--preview]
 
-Reads   <root>/SourceArt/Meshes/<name>.gltf, else <root>/Saved/CleanBuild/SourceArt/Meshes/<name>.gltf (the generators'
-        output: Tools/blender/assets/*.py, or render_clean.py which builds the missing ones into Saved/CleanBuild)
+Reads   <src>/SourceArt/Meshes/<name>.gltf, else <src>/Saved/CleanBuild/SourceArt/Meshes/<name>.gltf (the generators'
+        output: Tools/blender/assets/*.py, or render_clean.py which builds the missing ones into Saved/CleanBuild).
+        --src: the checkout that has them, if it is not <root> (they are not in git)
 Writes  <root>/Saved/FXBreak/<name>_BrkBase.gltf     what stays on the ground (the yard, fences, fields): it does not fall
         <root>/Saved/FXBreak/<name>_Brk1.gltf ...    the sections that fall, each in the building's own space (same pivot)
         <root>/SourceArt/FX/vfx/Break/<name>.json    the sections' bounds and sizes (kept in git; the glTFs are not)
@@ -29,8 +30,9 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 ARGS = sys.argv[1:]
 ROOT = os.path.abspath(ARGS[ARGS.index("--root") + 1]) if "--root" in ARGS else os.path.dirname(os.path.dirname(HERE))
+SRC = os.path.abspath(ARGS[ARGS.index("--src") + 1]) if "--src" in ARGS else ROOT
 PREVIEW = "--preview" in ARGS
-NAMES = [a for i, a in enumerate(ARGS) if not a.startswith("--") and (i == 0 or ARGS[i - 1] != "--root")]
+NAMES = [a for i, a in enumerate(ARGS) if not a.startswith("--") and (i == 0 or ARGS[i - 1] not in ("--root", "--src"))]
 
 CELL = 0.5          # the height map's cell (metres)
 MIN_H = 2.6         # a cell this high is part of a mass
@@ -65,7 +67,7 @@ NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
 def find(name):
     src = ALIAS.get(name, name)
-    for d in (os.path.join(ROOT, "SourceArt", "Meshes"), os.path.join(ROOT, "Saved", "CleanBuild", "SourceArt", "Meshes")):
+    for d in (os.path.join(SRC, "SourceArt", "Meshes"), os.path.join(SRC, "Saved", "CleanBuild", "SourceArt", "Meshes")):
         p = os.path.join(d, src + ".gltf")
         if os.path.exists(p):
             return p
