@@ -13,6 +13,8 @@
 >   `"C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" C:\Dev\SRW-ue59\SovereignRealms.uproject <map> -game`.
 >   `Tools/vl_env.py` and `Tools/windows/_env.ps1` find 5.9 from the `.uproject`.
 > - The new world's groundwork is under `/Game/UE59` (`Tools/ue59/groundwork.py`).
+> - The new world itself is the Valley, `/Game/Maps/L_Valley` (map key `valley`): `Docs/UE59/VALLEY.md`. Rebuild it with
+>   `sh Tools/ue59/valley_rebuild.sh` (the 5.9 editor open); pictures and the smoke check: `Tools/valley_shots.py`.
 
 Sovereign Realms is an Unreal Engine 5.8 game developed by one person on two machines, a Mac and a Windows PC.
 `README.md` describes the project, the setup and the *Development workflow*. This file turns that workflow into

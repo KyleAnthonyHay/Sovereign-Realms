@@ -1005,6 +1005,7 @@ bool UVLConstruction::CheckPlacementImpl(EVLBuilding Kind, int32 Team, const FVe
 	Out.AxisY = AY * SY * 0.46f;
 	const int32 Fringe = bCells ? 2 : 0;
 	int32 Uneven = 0, Wet = 0, Blocked = 0;
+	float FootTop = BaseZ;          // the highest open ground under the footprint (within the tolerance): it stands on that
 	for (int32 j = -Fringe; j < NY + Fringe && (bCells || Out.Reason.IsEmpty()); ++j)
 	{
 		for (int32 i = -Fringe; i < NX + Fringe && (bCells || Out.Reason.IsEmpty()); ++i)
@@ -1015,6 +1016,10 @@ bool UVLConstruction::CheckPlacementImpl(EVLBuilding Kind, int32 Team, const FVe
 			float Z = BaseZ;
 			const int32 What = Sample(XY, Z);
 			bool bOk = What == 0 && FMath::Abs(Z - BaseZ) <= VLBuild::LevelTolerance;
+			if (bFoot && bOk)
+			{
+				FootTop = FMath::Max(FootTop, Z);
+			}
 			if (bFoot && !bOk)
 			{
 				(What == 2 ? Wet : (What == 0 ? Uneven : Blocked)) += 1;
@@ -1033,6 +1038,12 @@ bool UVLConstruction::CheckPlacementImpl(EVLBuilding Kind, int32 Team, const FVe
 	if (Self && Kind == EVLBuilding::Mine && !bCells)
 	{
 		Out.Reason.Reset();     // (a mine stands into its hillside: the ground under it is never level or clear)
+	}
+	// slab ground (the Valley's half and quarter slabs, within LevelTolerance of the middle): the building sits on the
+	// highest of it, so no slab pokes up through its floor (on ground of whole blocks this is the middle's height)
+	if (Kind != EVLBuilding::Mine)
+	{
+		Out.Location.Z = FootTop;
 	}
 	// the map's edge
 	const FBox2D Bounds = Grid->GetBounds().ExpandBy(-300.f);

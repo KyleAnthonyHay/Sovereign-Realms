@@ -50,6 +50,7 @@ namespace
 		{ TEXT("stonebridge"), TEXT("/Game/Maps/L_StonebridgeVale"), TEXT("Stonebridge Vale"), TEXT("The river valley: four stone bridges, one gold mine in the middle, a harbour each."), TEXT("stonebridgevale"), EVLMapKind::Battle, 50 },
 		{ TEXT("sunderedisles"), TEXT("/Game/Maps/L_SunderedIsles"), TEXT("Sundered Isles"), TEXT("The naval battle: two cliff isles, a harbour each; the island's one gold mine only by ship."), TEXT("sunderedisles"), EVLMapKind::Battle, 60 },
 		{ TEXT("havensound"), TEXT("/Game/Maps/L_HavenSound"), TEXT("Haven Sound"), TEXT("The sea map: two village islands, a harbour and a cove each; three mine isles across open water."), TEXT("havensound"), EVLMapKind::Battle, 70 },
+		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80 },
 		// (new maps here, one line each)
 	};
 

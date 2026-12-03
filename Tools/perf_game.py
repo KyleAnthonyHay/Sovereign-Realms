@@ -6,6 +6,7 @@ the same scenes on two engines (the 5.8 baseline and the 5.9 trial of Docs/UE59)
     scenes: realmv3   L_RealmV3, AI against AI (Hard, Test World): 'battle' = the postcard overview over the armies,
                       'terrain' = the free camera over plateau A's rim and the pass (Tools/windows/realmv3_perf.ps1)
             havensound L_HavenSound, AI against AI: 'sound' = the postcard overview of the whole sound (terrain, sea, shore)
+            valley     L_Valley (UE 5.9 only), AI against AI: 'hero' = the reference picture's view, 'rts' = the overview's angle
     UE_ROOT            the engine (default: Tools/vl_env.py's choice)
     VL_PROBE_PROJECT   the .uproject (default: this checkout's)
 
@@ -39,6 +40,9 @@ SCENES = {
                 [("battle", "vl.View postcard"), ("terrain", "vl.View free -12600 -6600 4600 -16 28 70")]),
     "havensound": ("L_HavenSound", "?Match=1?Difficulty=2?AIvsAI=2",
                    [("sound", "vl.View postcard")]),
+    # (the UE 5.9 trial's new world: the hero view of the reference picture, the overview's angle over the bridge)
+    "valley": ("L_Valley", "?Match=1?Difficulty=2?AIvsAI=2",
+               [("hero", "vl.View free 0 30000 5375 -9.05 -90 50"), ("rts", "vl.View free -11000 28000 17000 -38.0 -57.0 40")]),
 }
 
 
