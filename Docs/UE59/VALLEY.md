@@ -80,7 +80,8 @@ was cut off by its hillside and now runs on into the mine's floor in a cutting.
   points; outside it low rises (a quarter and a half slab) and dips (a quarter) in broad shapes (every 6 m footprint
   of both pads still level within 30 cm), worn lanes of path flush with the ground from the castle to the farms and
   the ways out (the crest's road and the mine for the player; the enemy's road and its mine), copses and lone trees,
-  boulders and bushes, patches of tall grass and flowers, livelier grass tints; landmarks at the pads' edges (a well
+  bushes, boulders on the pads' rims only (builders cannot clear a boulder), patches of tall grass and flowers,
+  livelier grass tints; landmarks at the pads' edges (a well
   and a ruined arch for the player, a hay stack and a ruin for the enemy). No fallen logs: there is no log mesh yet.
 
 ## Building on slabs, and the flats
