@@ -68,6 +68,14 @@ namespace
 		{ TEXT("r.Shadow.Virtual.MaxPhysicalPages"), TEXT("1024"), TEXT("1024") },
 		// the lamps' point lights fade out at MaxDrawDistance (Tools/ue/build_level.py lamps()): sooner on the lower presets
 		{ TEXT("r.LightMaxDrawDistanceScale"), TEXT("0.75"), TEXT("0.5") },
+		// (perf, 2026-12-03) the Valley's volumetric clouds on the lower presets: their ray samples spread over 25 km and
+		// not 15 (the engine's own Low and Medium), and fewer of them on Low. High: the sky as authored.
+		{ TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"), TEXT("25"), TEXT("25") },
+		{ TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"), nullptr, TEXT("384") },
+		{ TEXT("r.VolumetricCloud.Shadow.ViewRaySampleMaxCount"), nullptr, TEXT("40") },
+		// ... and the troops' torches and lanterns that light the ground: the nearest 16 and 12, not 20 (every torch
+		// keeps its flame and its glow; VLTorch.cpp)
+		{ TEXT("vl.Torch.Lights"), TEXT("16"), TEXT("12") },
 	};
 	bool bVarsCaptured = false;
 	IConsoleVariable* ScreenPercentageVar = nullptr;
