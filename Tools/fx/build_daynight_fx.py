@@ -25,17 +25,20 @@ fx = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fx)
 E = fx.E
 
-FIREFLY = (0.62, 1.0, 0.22)
+FIREFLY = (1.1, 1.8, 0.4)         # (what the cube gives off: M_FX_CubeGlow, Brightness 1)
 BLINK = [(0.0, 0.0), (0.10, 1.0), (0.24, 0.15), (0.40, 1.0), (0.56, 0.1), (0.72, 1.0), (0.86, 0.3), (1.0, 0.0)]
+
+TORCH = fx.flames(size=(4.5, 8.5), radius=3.0, speed=42, rate=10, sparks=1.3)
+for e in TORCH:
+    e["gravity"] = tuple(g * 0.5 for g in e["gravity"])
+    if e["name"] == "Sparks":
+        e["size"] = (1.2, 2.2)
 
 fx.DIR = "/Game/FX/daynight"
 fx.SYSTEMS = {
-    "NS_TorchFlame": ((60, 30, 110), [
-        E("Flames", rate=12, life=(0.25, 0.45), color=fx.FLAME, hue=(-0.02, 0.04), size=(3.5, 7.0), radius=2.5, cone=14, speed=(35, 70), gravity=(0, 0, 90), drag=0.5,
-          curve=fx.SHRINK, material=fx.GLOW),
-        E("Hot", rate=5, life=(0.2, 0.35), color=fx.FLAME_HOT, size=(2.5, 4.5), radius=1.5, cone=10, speed=(30, 55), gravity=(0, 0, 80), drag=0.5, curve=fx.SHRINK, material=fx.GLOW),
-        E("Embers", rate=1.6, life=(0.7, 1.3), color=fx.EMBER, size=(1.2, 2.2), radius=3, cone=30, speed=(40, 110), gravity=(10, 4, 45), drag=0.5, spin=2.0, curve=fx.HOLD,
-          material=fx.GLOW)]),
+    # (the library's fire, a tenth the size: dim red tips, orange, a small yellow-white core; only the core is bright,
+    # a bright red bleaches to salmon under the tone mapper)
+    "NS_TorchFlame": ((60, 30, 110), TORCH),
     "NS_FireflyPocket": ((520, 200, 320), [
         E("Flies", rate=1.2, life=(5.0, 8.0), color=FIREFLY, value=(0.8, 1.0), size=(3.0, 5.5), radius=360, flat=0.36, cone=180, speed=(5, 16), gravity=(0, 0, 0), drag=0.15,
           spin=0.3, curve=BLINK, material=fx.GLOW)]),

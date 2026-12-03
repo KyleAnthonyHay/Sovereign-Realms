@@ -153,12 +153,12 @@ namespace
 			{
 				// (the ember's glow, a number of the look: a warm coal, not a white lamp)
 				GlowMID.Reset(UMaterialInstanceDynamic::Create(Glow.Get(), GetTransientPackage()));
-				GlowMID->SetScalarParameterValue(TEXT("Emissive"), VLDNTune(TEXT("EmberGlow"), 3.2f));
+				GlowMID->SetScalarParameterValue(TEXT("Emissive"), VLDNTune(TEXT("EmberGlow"), 0.7f));
 				Glow.Reset(GlowMID.Get());
 			}
 			Flame.Reset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/daynight/NS_TorchFlame.NS_TorchFlame")));
-			const FLinearColor Wood(0.30f, 0.18f, 0.09f), WoodDark(0.20f, 0.12f, 0.06f), Wrap(0.10f, 0.085f, 0.075f), Coal(0.07f, 0.05f, 0.04f), Fire(1.f, 0.62f, 0.22f);
-			const FLinearColor Gold(0.95f, 0.68f, 0.16f), Leather(0.26f, 0.15f, 0.08f), Glass(1.f, 0.66f, 0.26f);
+			const FLinearColor Wood(0.30f, 0.18f, 0.09f), WoodDark(0.20f, 0.12f, 0.06f), Wrap(0.10f, 0.085f, 0.075f), Coal(0.07f, 0.05f, 0.04f), Fire(1.f, 0.34f, 0.04f);
+			const FLinearColor Gold(0.95f, 0.68f, 0.16f), Leather(0.26f, 0.15f, 0.08f), Glass(1.f, 0.36f, 0.04f);
 			// the torch, along +Z, the fist's middle at the origin: a shaft, a wrap, a head of pitch, the burning top
 			TArray<FTorchBox> T;
 			T.Add({ FVector3f(-2.5f, -2.5f, -12.5f), FVector3f(2.5f, 2.5f, 5.f), WoodDark, 0 });
@@ -435,7 +435,7 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			// a torch's light wavers; a lantern's is steadier
 			const float Waver = bLantern ? 0.04f : 0.13f;
 			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
-			Lamp->SetIntensity((bLantern ? VLDNTune(TEXT("LanternLight"), 0.4f) : VLDNTune(TEXT("TorchLight"), 0.75f)) * LightNow * F);
+			Lamp->SetIntensity((bLantern ? VLDNTune(TEXT("LanternLight"), 0.5f) : VLDNTune(TEXT("TorchLight"), 0.95f)) * LightNow * F);
 		}
 	}
 	// (the lantern's swing: a pendulum the stride pushes)

@@ -7,6 +7,7 @@
 class ADirectionalLight;
 class AExponentialHeightFog;
 class APostProcessVolume;
+class ASkyAtmosphere;
 class ASkyLight;
 class UInstancedStaticMeshComponent;
 class UMaterialParameterCollection;
@@ -92,6 +93,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<AExponentialHeightFog> Fog;
 	UPROPERTY(Transient)
+	TObjectPtr<ASkyAtmosphere> Atmosphere;
+	UPROPERTY(Transient)
 	TObjectPtr<APostProcessVolume> Look;        // the level's
 	UPROPERTY(Transient)
 	TObjectPtr<APostProcessVolume> Grade;       // ours, over it
@@ -111,6 +114,8 @@ private:
 	FLinearColor SkyColor0 = FLinearColor::White;
 	FLinearColor FogColor0 = FLinearColor::Black;
 	float FogDensity0 = 0.01f;
+	FLinearColor FogHaze0 = FLinearColor::Black;
+	float FogHazeExp0 = 4.f, Mie0 = 1.f;
 	float Exposure0 = 0.f, WhiteTemp0 = 6500.f, Bloom0 = 0.675f;
 	FVector4 Saturation0 = FVector4(1.0, 1.0, 1.0, 1.0), Contrast0 = FVector4(1.0, 1.0, 1.0, 1.0);
 	bool bSunShadows = true, bMoonShadows = false, bSunLights = true, bMoonShown = false;

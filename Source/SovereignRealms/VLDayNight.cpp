@@ -9,6 +9,7 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -241,6 +242,10 @@ void UVLDayNight::Find()
 	{
 		Fog = *It;
 	}
+	for (TActorIterator<ASkyAtmosphere> It(World); It && !Atmosphere; ++It)
+	{
+		Atmosphere = *It;
+	}
 	for (TActorIterator<APostProcessVolume> It(World); It && !Look; ++It)
 	{
 		if (It->bUnbound)
@@ -265,6 +270,8 @@ void UVLDayNight::Find()
 	{
 		FogColor0 = Fog->GetComponent()->FogInscatteringLuminance;
 		FogDensity0 = Fog->GetComponent()->FogDensity;
+		FogHaze0 = Fog->GetComponent()->DirectionalInscatteringLuminance;
+		FogHazeExp0 = Fog->GetComponent()->DirectionalInscatteringExponent;
 	}
 	FActorSpawnParameters Spawn;
 	Spawn.ObjectFlags = RF_Transient;
@@ -299,6 +306,10 @@ void UVLDayNight::Find()
 		S.BloomIntensity = Bloom0;
 	}
 	// the moon: the atmosphere's second light
+	if (Atmosphere && Atmosphere->GetComponent())
+	{
+		Mie0 = Atmosphere->GetComponent()->MieScatteringScale;
+	}
 	Moon = World->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-40.f, 0.f, 0.f)), Spawn);
 	if (UDirectionalLightComponent* M = Moon ? Cast<UDirectionalLightComponent>(Moon->GetLightComponent()) : nullptr)
 	{
@@ -466,12 +477,12 @@ void UVLDayNight::Apply(float DeltaSeconds)
 				Moon->SetActorRotation((-MoonDir).Rotation());
 			}
 			// its light comes with the dark; its disc is as bright from the moment it clears the horizon
-			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 2.0f) * MoonK, 0.02f);
+			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 1.25f) * MoonK, 0.02f);
 			MoonC->SetIntensity(Lux);
 			MoonC->SetLightColor(MoonColor, false);
 			// (in the day's last light it is a pale disc, not a second sun)
-			const float Disc = VLDNTune(TEXT("MoonDisc"), 0.55f) * DNSmooth(0.f, 6.f, MoonElev) * FMath::Lerp(VLDNTune(TEXT("MoonDiscDay"), 0.1f), 1.f, Dark) / Lux;
-			MoonC->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc, Disc));
+			const float Disc = VLDNTune(TEXT("MoonDisc"), 0.16f) * DNSmooth(0.f, 6.f, MoonElev) * FMath::Lerp(VLDNTune(TEXT("MoonDiscDay"), 0.1f), 1.f, Dark) / Lux;
+			MoonC->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc * 0.95f, Disc * 0.84f));
 			MoonC->SetVolumetricScatteringIntensity(VLDNTune(TEXT("MoonShafts"), 1.2f) * MoonK);
 			const bool bWantMoonShadows = !bSunLightsNow;
 			if (bWantMoonShadows != bMoonShadows)
@@ -485,25 +496,40 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	// ---- the sky light, the fog
 	if (USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr)
 	{
-		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 4.4f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 2.6f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
 		SkyC->SetIntensity(SkyIntensity0 * K);
 		SkyC->SetLightColor(DNMix(FLinearColor(VLDNTune(TEXT("NightSkyR"), 0.72f), VLDNTune(TEXT("NightSkyG"), 0.84f), 1.f), SkyColor0, Light));
 	}
 	if (UExponentialHeightFogComponent* FogC = Fog ? Fog->GetComponent() : nullptr)
 	{
-		const FLinearColor NightFog(VLDNTune(TEXT("NightFogR"), 0.010f), VLDNTune(TEXT("NightFogG"), 0.020f), VLDNTune(TEXT("NightFogB"), 0.050f));
+		const FLinearColor NightFog(VLDNTune(TEXT("NightFogR"), 0.012f), VLDNTune(TEXT("NightFogG"), 0.022f), VLDNTune(TEXT("NightFogB"), 0.046f));
 		const FLinearColor GoldFog = FogColor0 * FLinearColor(1.25f, 0.95f, 0.7f);
 		FogC->SetFogInscatteringColor(DNMix(NightFog, DNMix(FogColor0, GoldFog, Gold), Light));
-		FogC->SetFogDensity(FogDensity0 * FMath::Lerp(VLDNTune(TEXT("NightFogDensity"), 1.5f), 1.f, Light));
+		FogC->SetFogDensity(FogDensity0 * FMath::Lerp(VLDNTune(TEXT("NightFogDensity"), 2.2f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldFogDensity"), 0.35f) * Gold));
+		// a glow in the haze towards the light: warm towards the low sun, a pale blue round the moon (beyond the
+		// volumetric fog's reach, where the height fog is drawn: the distance)
+		const FLinearColor GoldHaze = FLinearColor(1.f, 0.62f, 0.28f) * VLDNTune(TEXT("GoldHaze"), 1.2f);
+		const FLinearColor MoonHaze = FLinearColor(0.30f, 0.42f, 0.70f) * VLDNTune(TEXT("MoonHaze"), 0.22f);
+		FogC->SetDirectionalInscatteringColor(FogHaze0 * (Light * (1.f - Gold)) + GoldHaze * Gold + MoonHaze * MoonK);
+		FogC->SetDirectionalInscatteringExponent(FMath::Lerp(FogHazeExp0, VLDNTune(TEXT("HazeExponent"), 5.f), FMath::Max(Gold, MoonK)));
+	}
+	// the air's own glow round the moon (the atmosphere's Mie scattering: the halo), eased in with the night
+	if (USkyAtmosphereComponent* Air = Atmosphere ? Atmosphere->GetComponent() : nullptr)
+	{
+		const float Want = Mie0 * FMath::Lerp(1.f, VLDNTune(TEXT("NightMie"), 2.4f), Dark);
+		if (!FMath::IsNearlyEqual(Air->MieScatteringScale, Want, 0.002f))
+		{
+			Air->SetMieScatteringScale(Want);
+		}
 	}
 
 	// ---- the grade
 	if (Grade)
 	{
 		FPostProcessSettings& S = Grade->Settings;
-		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), 0.f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold;
+		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), -0.1f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold;
 		S.WhiteTemp = FMath::Lerp(WhiteTemp0, VLDNTune(TEXT("NightTemp"), 5900.f), Dark) + VLDNTune(TEXT("GoldTemp"), 500.f) * Gold;
-		const float Sat = FMath::Lerp(1.f, VLDNTune(TEXT("NightSat"), 0.92f), Dark) * (1.f + VLDNTune(TEXT("GoldSat"), 0.06f) * Gold);
+		const float Sat = FMath::Lerp(1.f, VLDNTune(TEXT("NightSat"), 0.85f), Dark) * (1.f + VLDNTune(TEXT("GoldSat"), 0.06f) * Gold);
 		S.ColorSaturation = FVector4(Saturation0.X * Sat, Saturation0.Y * Sat, Saturation0.Z * Sat, Saturation0.W);
 		const float Con = FMath::Lerp(1.f, VLDNTune(TEXT("NightContrast"), 1.04f), Dark);
 		S.ColorContrast = FVector4(Contrast0.X * Con, Contrast0.Y * Con, Contrast0.Z * Con, Contrast0.W);
@@ -531,12 +557,15 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			I->SetScalarParameterValue(TEXT("RimRound"), VLDNTune(TEXT("RimRound"), 0.7f));
 			// the clouds (unlit): white by day, gold and rose at dusk, slate blue under the moon
 			const FLinearColor CloudGold(VLDNTune(TEXT("CloudGoldR"), 1.f), VLDNTune(TEXT("CloudGoldG"), 0.78f), VLDNTune(TEXT("CloudGoldB"), 0.60f));
-			const FLinearColor CloudNight = FLinearColor(0.085f, 0.12f, 0.22f) * VLDNTune(TEXT("CloudNight"), 1.25f) * (0.45f + 0.55f * MoonK);
+			const FLinearColor CloudNight = FLinearColor(0.085f, 0.12f, 0.22f) * VLDNTune(TEXT("CloudNight"), 0.55f) * (0.45f + 0.55f * MoonK);
 			const FLinearColor CloudDusk(0.30f, 0.26f, 0.36f);
 			FLinearColor Cloud = DNMix(FLinearColor::White, CloudGold, Gold);
 			Cloud = DNMix(CloudDusk, Cloud, DNSmooth(-3.f, 3.f, SunElev));
 			Cloud = DNMix(CloudNight, Cloud, DNSmooth(-9.f, -3.f, SunElev));
+			Cloud *= FMath::Lerp(1.f, VLDNTune(TEXT("CloudGoldDim"), 0.62f), Gold);
 			I->SetVectorParameterValue(TEXT("CloudTint"), Cloud);
+			// a little cool fill on the troops at night: the sides away from the moon stay dimly readable
+			I->SetVectorParameterValue(TEXT("FillColor"), FLinearColor(0.30f, 0.44f, 0.80f) * (VLDNTune(TEXT("NightFill"), 0.05f) * Dark));
 			I->SetScalarParameterValue(TEXT("Night"), Dark);
 			I->SetScalarParameterValue(TEXT("StarFade"), Dark * Dark * VLDNTune(TEXT("Stars"), 1.f));
 		}

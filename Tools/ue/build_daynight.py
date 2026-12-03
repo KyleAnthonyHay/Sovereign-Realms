@@ -62,7 +62,7 @@ def mpc():
             changed = True
     vectors = list(c.get_editor_property("vector_parameters"))
     have = [str(p.get_editor_property("parameter_name")) for p in vectors]
-    for name, value in (("RimColor", (0.1, 0.085, 0.064, 0.0)), ("LightDir", (0.3, 0.6, 0.67, 0.0)), ("CloudTint", (1.0, 1.0, 1.0, 1.0))):
+    for name, value in (("RimColor", (0.1, 0.085, 0.064, 0.0)), ("LightDir", (0.3, 0.6, 0.67, 0.0)), ("CloudTint", (1.0, 1.0, 1.0, 1.0)), ("FillColor", (0.0, 0.0, 0.0, 0.0))):
         if name not in have:
             p = unreal.CollectionVectorParameter()
             p.set_editor_property("parameter_name", name)

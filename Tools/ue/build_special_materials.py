@@ -291,7 +291,8 @@ float l = saturate(dot(N, Ld) * 0.5 + 0.5);
 float back = 0.55 + 0.9 * saturate(-dot(V, Ld));
 float lum = dot(Base, float3(0.3, 0.59, 0.11));
 // (dark cloth and hair take less of it than steel and gold, but none stays black)
-return Rim.rgb * (f * l * l * back * Amount) * (0.35 + 1.6 * lum + 0.5 * Base);
+// (and the night's cool fill: a share of its own colour, so the side away from the moon is dim, not black)
+return Rim.rgb * (f * l * l * back * Amount) * (0.35 + 1.6 * lum + 0.5 * Base) + (Base + 0.04) * Fill.rgb;
 """
 
 
@@ -334,7 +335,7 @@ def unit():
         rim = g.custom(RIM, CT.CMOT_FLOAT3,
                        [("Nrm", g.node(unreal.MaterialExpressionVertexNormalWS)), ("Cam", g.node(unreal.MaterialExpressionCameraVectorWS)),
                         ("P", g.node(unreal.MaterialExpressionWorldPosition)), ("C", g.node(unreal.MaterialExpressionObjectPositionWS)),
-                        ("Rim", collection("RimColor")), ("L", collection("LightDir")), ("Base", m2),
+                        ("Rim", collection("RimColor")), ("L", collection("LightDir")), ("Base", m2), ("Fill", collection("FillColor")),
                         ("Power", collection("RimPower")), ("Round", collection("RimRound")), ("Amount", g.scalar("Rim", 1.0))], "rim light")
         add = g.node(unreal.MaterialExpressionAdd)
         g.link(em, add, "A")
