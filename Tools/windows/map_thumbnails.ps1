@@ -120,7 +120,9 @@ try {
         Send-Commands @('vl.Maps') 600                 # (the level ticks: its game mode reads the inbox again)
         Start-Sleep -Seconds 6                         # (the shore, the grid, the first frames)
         $from = (Read-Log).Length
-        Send-Commands @('vl.MapView')
+        # (the map as it was built: the day and night cycle off (it starts mid morning: low sun, long shadows), noon held
+        # as well; as the pictures taken before the cycle were)
+        Send-Commands @('vl.DayNight 0', 'vl.Time noon scale 0', 'vl.MapView')
         [void](Wait-Log 'mapview: ' $from 60)
         Start-Sleep -Seconds 8                         # (textures and far meshes stream in; the clouds puff away)
         $name = "mapthumb_$($map.Key)"

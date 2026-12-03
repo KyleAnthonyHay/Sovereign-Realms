@@ -1590,19 +1590,32 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
     the moment they start, the training queues let a troop out every tick, and ships ordered are launched at once
     (`vl.Ship.BuildScale` 0 while it is on, put back after). Finish all builds now does the same once for everything
     under way.
-  - **Map**: Fog on / off (`vl.Fog.TestWorld`; off on a Test World by default); Heal my units.
+  - **Map**: Fog on / off (`vl.Fog.TestWorld`; off on a Test World by default); **Heal & repair**: the player's units
+    to full health, their buildings whole (a site to what its walls have so far; their smoke and fire go out, as
+    `UVLDestruction`'s states follow the health; a repair under way ends; the castle's corners whole, archers back) and
+    their ships' hulls.
 
   Every button is a console command too: `vl.Dev [0|1]` (the panel), `vl.Dev.Time <dawn|noon|golden|dusk|night|s>`,
   `vl.Dev.TimePause [0|1]`, `vl.Dev.TimeSpeed <x>`, `vl.Dev.Gold [N]`, `vl.Dev.Food [N]`, `vl.Dev.Infinite [0|1]`,
   `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`. Outside a Test World they are
   refused with a line in the log. `vl.Dev.Footprints` (read-only, any map) counts each side's troops standing on a
-  building's footprint, and names the buildings.
+  building's footprint, names the buildings, and says how far in (more than 1.5 m: in the crops; less: against the
+  fence outside, the footprint being the mesh's box) and whether they fight, walk (crossing) or rest.
 - **Troops are not put on buildings** (the owner, 2026-12-03: a block of troops stood in a farm's crops at a Test World
   start). Fields stay walkable (units may cross them), but nothing is spawned or parked on a footprint:
   `UVLConstruction::OnFootprint` / `OpenGroundNear` (the nearest grid node of the main region on no footprint, 1 m
   clear). The Test World's army block skips the slots that fall on a building, so it flows round them; its Builders,
   catapults and Spy go to open ground; a recruit with no rally point set goes to open ground by its building's yard (a
-  rally point the player set is kept as it is).
+  rally point the player set is kept as it is). Units of the side a later building walled in (a farm's fence laid
+  round them) are put on open ground.
+- **Formations rest and form up on open ground** (the owner, 2026-12-03). `UVLGrid::FitSlots(..., bOffFootprints)`
+  draws the footprints near the goal into its neighbourhood once per order and moves each slot on one to the nearest
+  open cell (a goal inside a fenced field, which is ground of its own, is reached from the open ground round it too).
+  On for a move's end and its march (so the enemy's gathers too), `FormUpNow`, a recruit at its rally point and the
+  Builders' move; off for a building's yard, a tower's door, fighters at a wall and ships. A unit cut off from a
+  walled-in goal walks its own route to its open place, not to the fence. The enemy commander's gathering point and
+  forward point (`FVLCommander::MusterPoint`, `ForwardPoint`) are moved to open ground, worked out again only when the
+  point or the grid (a building laid or gone) changes. Crossing a field is not affected, and idle troops cost nothing.
 - **The enemy's clock** (no longer on the HUD: since 2026-12-02 the top bar says nothing until the enemy attacks, and
   each pause before an attack is the profile's time times a random 0.55..1.5, `FVLCommander::Jittered`, so its rhythm
   cannot be read off; the owner: "attack at more random times within reason"). While an attack is out the commander's next one has no
