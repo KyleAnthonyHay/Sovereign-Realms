@@ -506,7 +506,8 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
 			// (lights standing together share the ground: each is dimmer the more of them there are round it)
 			CrowdNow = FMath::FInterpTo(CrowdNow, Crowd, Dt, 2.5f);
-			const float Share = FMath::Pow(1.f + CrowdNow, -GTorchTune.Crowd);
+			// (a lantern's small pool is curbed far less: five archers' lanterns together are still a soft light)
+			const float Share = FMath::Pow(1.f + CrowdNow, -GTorchTune.Crowd * (bLantern ? 0.3f : 1.f));
 			Lamp->SetIntensity((bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * LightNow * F * Share);
 			if (!bLantern)
 			{
