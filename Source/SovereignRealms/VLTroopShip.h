@@ -616,6 +616,10 @@ private:
 	bool bPatrol = false;
 	bool bLegStop = true;               // the leg ends its course: it comes to rest at its end
 	bool bLegDock = false;              // ... by land: it docks there
+	bool bHoldOffShore = false;         // (2026-12-03) the next course (set round one SailTo) never docks: it stops 11 m off the shore
+	                                    // (no ground in a gangplank's reach): a galleon's stand to shell the shore (AVLGalleon::Pursue)
+	bool bPlankIn = false;              // (2026-12-03) lying at a galleon's stand by the foe's shore: its gangplank stays in (it is not
+	                                    // LANDED, so not stormed) until its next course or docking (UpdateLanding)
 	bool bCastingOff = false;           // from a berth hard by the shore: sideways to open water first, as it lies
 	FVector LegTarget = FVector::ZeroVector;
 	float Speed = 0.f;

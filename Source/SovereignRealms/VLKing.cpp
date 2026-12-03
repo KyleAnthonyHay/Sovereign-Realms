@@ -1860,7 +1860,9 @@ bool AVLKing::HeroPick(APlayerController* PC, AActor*& OutHit, FVector& OutGroun
 	}
 	// (2026-12-03) a ship (its hull has no collision: the pointer's boxes), as a click in the overview finds it: a foe's
 	// to attack (a galleon's mark, or troops sent at it), one's own to select or board. Never the one he stands on.
-	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Picked); Ship && Ship->IsAfloat() && Ship != AVLTroopShip::DeckOf(this) && Ship != AVLTroopShip::Of(this))
+	float ShipT = 0.f;
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Picked); Ship && Ship->IsAfloat() && Ship != AVLTroopShip::DeckOf(this) && Ship != AVLTroopShip::Of(this)
+		&& !(AVLTroopShip::Pick(GetWorld(), Origin, Dir, 1e6f, &ShipT) == Ship && ShipT < 150.f))    // (not one the camera is in: the hero by its side)
 	{
 		OutHit = Ship;
 		OutGround = PickGround.IsZero() ? Ship->HullAimPoint(Origin) : PickGround;

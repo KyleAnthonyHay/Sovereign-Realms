@@ -2777,7 +2777,11 @@ unloading, hull, replication and saved games are the troop ship's, by the troop 
   thing is its mark, `CommandOrder`; on the water it sails there). Out of reach, or docked with the mark off its beam,
   it sails to a **stand**: open water with 15 m of room all round (a course ending there never docks by the foe's
   shore) within 80% of its guns' reach of the mark (95% where nothing nearer has room), the nearest it can sail to;
-  in reach it heaves to and swings the nearer broadside round. A mark that moves is followed (the course laid anew
+  else, for a mark standing back from the water, a stand **nearer the shore** with 11 m of room within 90% of its
+  reach: the course there never docks (`AVLTroopShip::bHoldOffShore`) and lying there it keeps its gangplank in, so it
+  is not LANDED and cannot be stormed (`bPlankIn`, until its next course or docking: `UpdateLanding`). In reach it
+  heaves to and swings the nearer broadside round (the shore in the way: the other broadside the other way; neither:
+  it holds where it lies and fires as the mark comes to bear). A mark that moves is followed (the course laid anew
   when it has gone 12 m from where it was), and **the guns lead it** (its way times the ball's flight, at most 15 m).
   While the order lasts, the broadside on the mark's side holds its fire for it (the other fires at what bears). It
   ends when the mark is destroyed, when there is no water in reach of it or five stands have not brought it to bear
@@ -2792,9 +2796,18 @@ unloading, hull, replication and saved games are the troop ship's, by the troop 
   Ship / Building / Troops, the ship or building struck, the side), told of every ball that lands in both games;
   bound, the built-in puffs where balls land are left out (the muzzles' are kept). The enemy's commander keeps its
   own plain order (`OrderAttack(Mark)`: it sails the ship itself, `VLAIFleet.cpp`, and the ship only swings).
-  The check: `Tools/.venv/Scripts/python -I Tools/cannon_probe.py [map] [--only troops,ship,building] [--shots]`.
-- Console: `vl.Galleon` (state) `| spawn [team] [X Y [Yaw]] | buy [team] | attack X Y | fire X Y | shore`
-  (`attack`: the player's order, a pursuit; `shore`: the foe's buildings and the water it would shell each from);
+  **The guns' clock** (2026-12-03): balls, ripples and reloads run on the 1/60 s timer's own step; they took the
+  frame's time on every call, and a looping timer is called once for each step come due (several a frame below
+  60 fps or after a hitch), so they ran two or more times too fast (a whole broadside came down in the frame it fired).
+  **Shore buildings on the sea maps**: none of the foe's buildings on Sundered Isles or Haven Sound stands within the
+  guns' reach of water a ship can lie in (Haven Sound: the foe's Watch Tower 38 m from the nearest open water, the
+  rest 47-70 m; the guns reach 36 m), so an order on one ends "out of reach"; `vl.Galleon shore all` lists them.
+  The check: `Tools/.venv/Scripts/python -I Tools/cannon_probe.py [map] [--only ship,building,troops] [--shots DIR]`
+  (Haven Sound by default; a map with no foe's building in reach gives one of the player's by the shore to the foe).
+  Measured (Haven Sound, UE 5.9): the foe's troop ship 357 m off, sailed to and hit 6 of 6 (660 of its hull); the Watch
+  Tower 475 m off, a shore stand, 6 of 6 (1800 -> 1200); swordsmen on the shore, ordered from command mode, 21 hits.
+- Console: `vl.Galleon` (state) `| spawn [team] [X Y [Yaw]] | buy [team] | attack X Y | fire X Y | shore [all] | foe <actor>`
+  (`attack`: the player's order, a pursuit; `shore`: the foe's buildings, `all`: every side's, and the water it would shell each from; `foe`: that building is the foe's, for tests);
   `vl.Galleon.Log 1`; `vl.Ship #n ...` takes a galleon as any ship.
 
 ## The Hulk and the scout boat (`AVLTransport`, `AVLScoutBoat`: `VLFleetKinds.*`)

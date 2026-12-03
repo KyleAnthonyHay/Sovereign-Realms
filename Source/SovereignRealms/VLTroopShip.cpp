@@ -1414,11 +1414,12 @@ bool AVLTroopShip::StartLeg(const FVector& Point, bool bLast)
 	bLegStop = bLast && !bPatrol;
 	// the end of its course by land (the land clicked, or land close by where it stops): it docks there
 	FVector2D Land;
-	bLegDock = bLegStop && (!Fleet->IsWater(Target) || Fleet->NearestLand(Near, 1400.f, Land));
+	bLegDock = bLegStop && !bHoldOffShore && (!Fleet->IsWater(Target) || Fleet->NearestLand(Near, 1400.f, Land));
 	// (2026-11-30) where it stops (or turns, on a patrol): water with room for the whole hull in any heading near the
 	// point (12.5 m to the shore, within 25 m), not a cell its middle barely fits where its ends lie on the shore; by
 	// the land it docks at, nearer (7.5 m, within 12 m: the berth is found from there). Clear of ships lying still
-	if (!Fleet->GoalNear(From, Target, 15000.f, bLegDock ? 750.f : 1250.f, bLegDock ? 1200.f : 2500.f, this, Goal) || !Fleet->FindRoute(From, Goal, Route, this))
+	const bool bHold = !bLegDock && bLegStop && bHoldOffShore;         // (a galleon's stand nearer the shore: 11 m of room, out of a gangplank's reach)
+	if (!Fleet->GoalNear(From, Target, 15000.f, bLegDock ? 750.f : (bHold ? 1100.f : 1250.f), bLegDock ? 1200.f : (bHold ? 1200.f : 2500.f), this, Goal) || !Fleet->FindRoute(From, Goal, Route, this))
 	{
 		return false;
 	}
@@ -1504,6 +1505,7 @@ bool AVLTroopShip::SailTo(const FVector& Point, bool bQueue)
 	{
 		return true;                // (the joining game: the host plots and sails the course)
 	}
+	bPlankIn = false;               // (a galleon's stand by the foe's shore is left: it lands again where it next lies)
 	if (bQueue && Path.Num() > 0 && !bPatrol)
 	{
 		// one more point of the course it is on: the leg under way no longer ends it
@@ -2474,6 +2476,7 @@ void AVLTroopShip::StartDock(const FVLBerth& Berth)
 	bDocking = true;
 	bCanDock = false;
 	bLanded = false;
+	bPlankIn = false;
 	Plank->SetVisibility(false);
 	bLand2 = false;
 	if (Plank2) { Plank2->SetVisibility(false); }
@@ -2692,7 +2695,7 @@ void AVLTroopShip::UpdateLanding()
 	bLand2 = false;
 	LandGate = 0;
 	UVLGrid* Grid = UVLGrid::Get(this);
-	if (Grid && Grid->EnsureBuilt() && !IsSailing())
+	if (Grid && Grid->EnsureBuilt() && !IsSailing() && !bPlankIn)
 	{
 		// the side whose entry port has the shortest gangplank; a ship with two ports a side: the side where both reach
 		// the ground before one where only one does

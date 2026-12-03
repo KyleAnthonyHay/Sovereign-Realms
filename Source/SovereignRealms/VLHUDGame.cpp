@@ -2466,7 +2466,14 @@ void AVLHUD::DrawHeroBits()
 		float MX = View.X * 0.5f, MY = View.Y * King->CrosshairHeight;
 		AActor* Hit = nullptr;
 		FVector Ground;
-		if (PCtrl && (King->IsMouseLooking() || PCtrl->GetMousePosition(MX, MY)) && King->HeroPick(PCtrl, Hit, Ground) && Hit)
+		FVector2D PickAtPt;      // (2026-12-03: the hint where the pick looks, also vl.HeroAim's point for the tests' shots)
+		const bool bPickPt = PCtrl && King->GetHeroCrossPoint(PCtrl, PickAtPt);
+		if (bPickPt)
+		{
+			MX = float(PickAtPt.X);
+			MY = float(PickAtPt.Y);
+		}
+		if (PCtrl && (bPickPt || King->IsMouseLooking() || PCtrl->GetMousePosition(MX, MY)) && King->HeroPick(PCtrl, Hit, Ground) && Hit)
 		{
 			const bool bShiftDown = PCtrl->IsInputKeyDown(EKeys::LeftShift) || PCtrl->IsInputKeyDown(EKeys::RightShift);
 			const AVLKing* HitUnit = Cast<AVLKing>(Hit);

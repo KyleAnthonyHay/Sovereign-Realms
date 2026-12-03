@@ -150,8 +150,9 @@ public:
 	/** Its ordered mark is being pursued (sailed to, swung to): the player's order, not yet over. */
 	bool IsPursuing() const { return bManeuver && bPursue && AttackMark.IsValid(); }
 	/** A point of open water with room all round (a hull lies there in any heading, and a course ending there does not
-	 *  dock) within its guns' reach of Mark, the nearest it that it can sail to. False: none (out of reach). */
-	bool FindStand(const AActor* Mark, FVector2D& Out) const;
+	 *  dock) within its guns' reach of Mark, the nearest it that it can sail to; else nearer the shore (bOutClose: 11 m of
+	 *  room, the course there held off docking). False: none (out of reach). */
+	bool FindStand(const AActor* Mark, FVector2D& Out, bool* bOutClose = nullptr) const;
 	/** "Target: Barracks, 42 m: closing in" for the panel (empty: no mark). */
 	FString DescribeMark() const;
 	/** (2026-12-03) Told of every ball that lands (both games): the hook for impact effects (the vfx agent's Niagara).
@@ -197,6 +198,8 @@ private:
 	float PlanAge = 1e3f;                   // ... seconds since the course to a stand was laid
 	FVector PlanMarkAt = FVector::ZeroVector;   // ... where the mark was then
 	float PursueLog = 0.f;
+	int32 SwingWay = 0;
+	bool bHolding = false;                  // ... in reach where it lies, no better water: it holds there (logged once)                     // ... the way it swings its broadside round (+1, -1; 0: not yet)
 	int32 Volleys = 0, BallsLanded = 0;
 	float DamageDone = 0.f;
 	FTimerHandle GunTimer;

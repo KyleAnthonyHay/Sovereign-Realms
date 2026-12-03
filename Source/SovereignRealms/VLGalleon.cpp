@@ -366,6 +366,8 @@ bool AVLGalleon::OrderAttack(AActor* Mark, bool bInPursue)
 	bApproached = false;
 	bPursue = bInPursue;
 	PursueTries = 0;
+	SwingWay = 0;
+	bHolding = false;
 	PlanAge = 1e3f;
 	PursueLog = 0.f;
 	if (bPursue && IsSailing() && !bDocking)
@@ -383,6 +385,7 @@ void AVLGalleon::ClearMark()
 	bManeuver = false;
 	bPursue = false;
 	PursueTries = 0;
+	SwingWay = 0;
 }
 
 void AVLGalleon::NetAskMore(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag)
@@ -448,8 +451,12 @@ FString AVLGalleon::DescribeMark() const
 
 // ------------------------------------------------------------------------------------------------ the pursuit
 
-bool AVLGalleon::FindStand(const AActor* Mark, FVector2D& Out) const
+bool AVLGalleon::FindStand(const AActor* Mark, FVector2D& Out, bool* bOutClose) const
 {
+	if (bOutClose)
+	{
+		*bOutClose = false;
+	}
 	const UVLFleet* Fleet = UVLFleet::Get(this);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	if (!Fleet || !Battle || !Mark)
@@ -457,8 +464,11 @@ bool AVLGalleon::FindStand(const AActor* Mark, FVector2D& Out) const
 		return false;
 	}
 	// (as the enemy's commander finds a point to shell from, FVLCommander::StandOff: rings of points round the mark,
-	// open water with StandRoom all round, within Within of the mark; the nearest the ship that it can sail to)
-	constexpr float StandRoom = 1500.f;     // (more than the 14 m within which a course's end by land docks there)
+	// open water with Room all round, within Within of the mark; the nearest the ship that it can sail to). First with
+	// 15 m of room (more than the 14 m within which a course's end by land docks there: it lies clear of the shore),
+	// then nearer the mark; last nearer the shore, 11 m off it (no ground within a gangplank's reach of its entry ports,
+	// so it does not lie LANDED, to be stormed; the course there never docks, bHoldOffShore), for a mark that stands
+	// back from the water
 	const FVector Me = GetActorLocation();
 	const FVector2D From(Me);
 	const FVector At = Mark->GetActorLocation();
@@ -476,8 +486,10 @@ bool AVLGalleon::FindStand(const AActor* Mark, FVector2D& Out) const
 		}
 		return Battle->DistanceTo(Mark, P);
 	};
-	for (const float Within : { GunRange * 0.8f, GunRange * 0.95f })
+	struct FTier { float Within, Room; };
+	for (const FTier Tier : { FTier{ GunRange * 0.8f, 1500.f }, FTier{ GunRange * 0.95f, 1500.f }, FTier{ GunRange * 0.9f, 1100.f } })
 	{
+		const float Within = Tier.Within, Room = Tier.Room;
 		struct FCand { FVector2D P; float D; };
 		TArray<FCand> Cands;
 		for (float R = 900.f; R <= Within + 1800.f; R += 300.f)
@@ -488,7 +500,7 @@ bool AVLGalleon::FindStand(const AActor* Mark, FVector2D& Out) const
 				const float A = 2.f * PI * (i + 0.5f * (int32(R / 300.f) & 1)) / N;
 				const FVector2D P = Target + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R;
 				FVector2D Land;
-				if (!Fleet->IsOpen(P) || Fleet->RoomAt(P) < StandRoom || DistTo(P) > Within || Fleet->NearestLand(P, StandRoom, Land))
+				if (!Fleet->IsOpen(P) || Fleet->RoomAt(P) < Room || DistTo(P) > Within || Fleet->NearestLand(P, Room, Land))
 				{
 					continue;
 				}
@@ -502,6 +514,10 @@ bool AVLGalleon::FindStand(const AActor* Mark, FVector2D& Out) const
 			if (Fleet->NearestOpen(From, Cands[i].P, 300.f, Snap) && FVector2D::Distance(Snap, Cands[i].P) < 360.f)
 			{
 				Out = Cands[i].P;
+				if (bOutClose)
+				{
+					*bOutClose = Room < 1400.f;
+				}
 				return true;
 			}
 		}
@@ -566,15 +582,21 @@ void AVLGalleon::Pursue(float Dt, AActor* M)
 		const float Yaw = GetActorRotation().Yaw;
 		const float Bearing = FMath::RadiansToDegrees(FMath::Atan2(float(P.Y - Me.Y), float(P.X - Me.X)));
 		const float A = FMath::FindDeltaAngleDegrees(Yaw, Bearing - 90.f), B = FMath::FindDeltaAngleDegrees(Yaw, Bearing + 90.f);
-		const float Turn = FMath::Abs(A) < FMath::Abs(B) ? A : B;
-		const float NewYaw = Yaw + FMath::Clamp(Turn, -PivotRate * Dt, PivotRate * Dt);
+		// the nearer broadside round; the shore in the way of that swing, the other one the other way (SwingWay: the way
+		// it took, kept while it swings, so that it does not dither between them)
 		const UVLFleet* Fleet = UVLFleet::Get(this);
-		if (!Fleet || Fleet->HullAground(FVector2D(Me), NewYaw) <= Fleet->HullAground(FVector2D(Me), Yaw))
+		const float Near = FMath::Abs(A) < FMath::Abs(B) ? A : B, Far = FMath::Abs(A) < FMath::Abs(B) ? B : A;
+		for (const float Turn : SwingWay != 0 && FMath::Sign(Far) == SwingWay ? TArray<float>{ Far, Near } : TArray<float>{ Near, Far })
 		{
-			SetActorRotation(FRotator(0.f, NewYaw, 0.f));
-			return;
+			const float NewYaw = Yaw + FMath::Clamp(Turn, -PivotRate * Dt, PivotRate * Dt);
+			if (!Fleet || Fleet->HullAground(FVector2D(Me), NewYaw) <= Fleet->HullAground(FVector2D(Me), Yaw))
+			{
+				SwingWay = int32(FMath::Sign(Turn));
+				SetActorRotation(FRotator(0.f, NewYaw, 0.f));
+				return;
+			}
 		}
-		// (the shore is in the way of its swing: to a stand with room, below)
+		// (the shore is in the way of both swings: to a stand with room, below)
 	}
 	// ---- to a stand within reach of it (out of reach, docked off its beam, or no room to swing where it lies)
 	if (PlanAge < 1.5f)
@@ -587,21 +609,41 @@ void AVLGalleon::Pursue(float Dt, AActor* M)
 		return;
 	}
 	FVector2D Stand;
-	if (!FindStand(M, Stand))
+	bool bClose = false;
+	if (!FindStand(M, Stand, &bClose))
 	{
+		if (Dist <= GunRange)
+		{
+			// (it is in reach, only its swing is stopped: it holds where it lies and fires on it as it comes to bear;
+			// looked at again in a while, not counted as a stand: the mark gone out of reach ends the order)
+			PlanAge = 0.f;
+			--PursueTries;
+			if (!bHolding)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("galleon: %s holds where it lies, %s %.0f m off: no better water, its guns fire as it bears"), *GetName(), *M->GetName(), Dist / 100.f);
+			}
+			bHolding = true;
+			return;
+		}
 		EndPursuit(TEXT("no open water within its guns' reach of it"), true);
 		return;
 	}
+	bHolding = false;
 	PlanAge = 0.f;
 	PlanMarkAt = M->GetActorLocation();
 	bApproached = true;
-	if (!SailTo(FVector(Stand.X, Stand.Y, SeaZ)))
+	bHoldOffShore = bClose;            // (by the shore: it stops there, never docks: AVLTroopShip::StartLeg)
+	const bool bSailing = SailTo(FVector(Stand.X, Stand.Y, SeaZ));
+	bHoldOffShore = false;
+	bPlankIn = bClose && bSailing;      // (and lying there keeps its gangplank in: never LANDED by the foe's shore, to be stormed)
+	if (!bSailing)
 	{
 		EndPursuit(TEXT("no course to a stand in reach of it"), true);
 		return;
 	}
 	ApproachGoal = LegTarget;
-	UE_LOG(LogSovereignRealms, Log, TEXT("galleon: %s sails to %.0f %.0f to bring its guns to bear on %s (%.0f m off; stand %d)"), *GetName(), Stand.X, Stand.Y, *M->GetName(), Dist / 100.f, PursueTries);
+	UE_LOG(LogSovereignRealms, Log, TEXT("galleon: %s sails to %.0f %.0f to bring its guns to bear on %s (%.0f m off; stand %d%s)"), *GetName(), Stand.X, Stand.Y, *M->GetName(), Dist / 100.f, PursueTries,
+		bClose ? TEXT(", by the shore") : TEXT(""));
 }
 
 FVector AVLGalleon::Lead(const AActor* Mark, const FVector& From, const FVector& Aim) const
@@ -942,7 +984,10 @@ void AVLGalleon::TickGuns()
 	{
 		return;
 	}
-	const float Dt = FMath::Min(World->GetDeltaSeconds(), 0.1f);
+	// (2026-12-03) the timer's own step, not the frame's: a looping timer is called once for each step that has come due
+	// (several in one frame below 60 fps or after a hitch), so the frame's time on every call ran the balls, the ripples
+	// and the reloads two or more times too fast (a whole broadside came down in the frame it was fired)
+	constexpr float Dt = 1.f / 60.f;
 	// ---- the balls in the air (both games)
 	for (int32 i = Balls.Num() - 1; i >= 0; --i)
 	{
@@ -1043,7 +1088,7 @@ namespace
 {
 	FAutoConsoleCommandWithWorldAndArgs CmdGalleon(TEXT("vl.Galleon"),
 		TEXT("vl.Galleon: every galleon and its guns. vl.Galleon spawn [team] [X Y [Yaw]]: one for that side (default the player's), free, at X Y of the sea or (without) at a free berth by its side's first ship. "
-			"vl.Galleon buy [team]: the same at a berth, paid for. vl.Galleon attack X Y: the first galleon of the player's takes the foe's thing there as its mark (the player's order: it goes for it). vl.Galleon shore: the foe's buildings and the water it would shell each from. vl.Galleon fire X Y: it fires the broadside nearer that point at it, now. vl.Galleon.Log 1: its shots in the log"),
+			"vl.Galleon buy [team]: the same at a berth, paid for. vl.Galleon attack X Y: the first galleon of the player's takes the foe's thing there as its mark (the player's order: it goes for it). vl.Galleon shore [all]: the foe's (all: every side's) buildings and the water it would shell each from. vl.Galleon foe <actor name>: that building is the foe's (tests). vl.Galleon fire X Y: it fires the broadside nearer that point at it, now. vl.Galleon.Log 1: its shots in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLFleet* Fleet = UVLFleet::Get(World);
@@ -1099,19 +1144,57 @@ namespace
 					UE_LOG(LogSovereignRealms, Log, TEXT("vl.Galleon shore: the player has no galleon"));
 					return;
 				}
+				const bool bAll = Args.Contains(TEXT("all"));       // (every side's: one to give the foe for a test, vl.Galleon foe)
 				for (const FVLBuildingState& B : Battle->GetBuildings())
 				{
 					AActor* A = B.Actor.Get();
-					if (!A || !B.IsAlive() || !G->CanMark(A))
+					if (!A || !B.IsAlive() || !(bAll ? B.Team >= 0 : G->CanMark(A)))
 					{
 						continue;
 					}
-					FVector2D Stand;
+					FVector2D Stand, Wet;
 					const bool bOk = G->FindStand(A, Stand);
 					const FVector At = A->GetActorLocation();
-					UE_LOG(LogSovereignRealms, Log, TEXT("galleon shore: %s (%s) team %d at %.0f %.0f %.0f health %.0f/%.0f: %s"), *A->GetName(), *AVLGalleon::MarkName(World, A), B.Team, At.X, At.Y, At.Z,
-						B.Health, B.MaxHealth, bOk ? *FString::Printf(TEXT("stand %.0f %.0f, %.0f m from it"), Stand.X, Stand.Y, Battle->DistanceTo(A, FVector(Stand.X, Stand.Y, At.Z)) / 100.f) : TEXT("no water in reach"));
+					const bool bWet = Fleet->NearestOpen(FVector2D(G->GetActorLocation()), FVector2D(At), 30000.f, Wet);
+					UE_LOG(LogSovereignRealms, Log, TEXT("galleon shore: %s (%s) team %d at %.0f %.0f %.0f health %.0f/%.0f: %s (open water %s m off its walls)"), *A->GetName(), *AVLGalleon::MarkName(World, A), B.Team, At.X, At.Y, At.Z,
+						B.Health, B.MaxHealth, bOk ? *FString::Printf(TEXT("stand %.0f %.0f, %.0f m from it"), Stand.X, Stand.Y, Battle->DistanceTo(A, FVector(Stand.X, Stand.Y, At.Z)) / 100.f) : TEXT("no water in reach"),
+						bWet ? *FString::Printf(TEXT("%.0f"), Battle->DistanceTo(A, FVector(Wet.X, Wet.Y, At.Z)) / 100.f) : TEXT("-"));
 				}
+			}
+			else if (Verb == TEXT("foes"))
+			{
+				// (tests) the foe's units within 80 m of the player's first galleon
+				const AVLGalleon* G = First(UVLBattle::Mine());
+				FVLUnits Near;
+				if (G)
+				{
+					Battle->UnitsNear(G->GetActorLocation(), 8000.f, Near);
+				}
+				for (const AVLKing* U : Near)
+				{
+					if (G && G->CanMark(U))
+					{
+						const FVector F = U->GetFeet();
+						UE_LOG(LogSovereignRealms, Log, TEXT("galleon foe: %s at %.0f %.0f %.0f"), *U->GetDisplayName().Replace(TEXT(" "), TEXT("_")), F.X, F.Y, F.Z);
+					}
+				}
+			}
+			else if (Verb == TEXT("foe") && Args.Num() > 1)
+			{
+				// (tests) the building of that actor name is the player's foe's (as vl.SetTeam, by the actor's name)
+				const int32 Foe = 1 - UVLBattle::Mine();
+				for (const FVLBuildingState& B : Battle->GetBuildings())
+				{
+					if (AActor* A = B.Actor.Get(); A && A->GetName() == Args[1])
+					{
+						A->Tags.RemoveAll([](const FName& T) { return T.ToString().StartsWith(TEXT("Team:")); });
+						A->Tags.Add(*FString::Printf(TEXT("Team:%d"), Foe));
+						Battle->RegisterBuilding(A);
+						UE_LOG(LogSovereignRealms, Log, TEXT("vl.Galleon foe: %s is now team %d's"), *A->GetName(), Foe);
+						return;
+					}
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("vl.Galleon foe: no building %s"), *Args[1]);
 			}
 			else if (Verb == TEXT("attack") || Verb == TEXT("fire"))
 			{
