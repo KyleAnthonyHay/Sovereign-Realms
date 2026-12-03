@@ -1,0 +1,81 @@
+{
+ "name": "SM_WatchTower",
+ "source": "SM_WatchTower.gltf",
+ "sections": [
+  {
+   "name": "SM_WatchTower_BrkBase",
+   "falls": false,
+   "triangles": 5826,
+   "caps": 0,
+   "bounds": [
+    [
+     -5.5,
+     -7.25,
+     0.0
+    ],
+    [
+     5.375,
+     5.5,
+     1.875
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Brk1",
+   "falls": true,
+   "triangles": 53988,
+   "caps": 41,
+   "bounds": [
+    [
+     -5.5,
+     -5.5,
+     0.0
+    ],
+    [
+     4.875,
+     5.5,
+     7.5
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_WatchTower_Brk2",
+   "falls": true,
+   "triangles": 35592,
+   "caps": 61,
+   "bounds": [
+    [
+     -4.5,
+     -4.5,
+     7.5
+    ],
+    [
+     4.5,
+     4.5,
+     13.0
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_WatchTower_Brk3",
+   "falls": true,
+   "triangles": 21288,
+   "caps": 20,
+   "bounds": [
+    [
+     -4.625,
+     -4.625,
+     13.0
+    ],
+    [
+     4.625,
+     4.625,
+     20.625
+    ]
+   ],
+   "layer": 2
+  }
+ ]
+}

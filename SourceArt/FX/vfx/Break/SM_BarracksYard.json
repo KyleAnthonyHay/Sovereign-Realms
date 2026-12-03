@@ -1,0 +1,81 @@
+{
+ "name": "SM_BarracksYard",
+ "source": "SM_BarracksYard.gltf",
+ "sections": [
+  {
+   "name": "SM_BarracksYard_BrkBase",
+   "falls": false,
+   "triangles": 39532,
+   "caps": 0,
+   "bounds": [
+    [
+     -9.5,
+     -9.75,
+     -0.125
+    ],
+    [
+     9.625,
+     8.25,
+     4.0
+    ]
+   ]
+  },
+  {
+   "name": "SM_BarracksYard_Brk1",
+   "falls": true,
+   "triangles": 61036,
+   "caps": 20,
+   "bounds": [
+    [
+     -9.25,
+     0.5,
+     -0.125
+    ],
+    [
+     8.5,
+     8.625,
+     3.5
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_BarracksYard_Brk2",
+   "falls": true,
+   "triangles": 16928,
+   "caps": 21,
+   "bounds": [
+    [
+     -8.8125,
+     0.9375,
+     3.5
+    ],
+    [
+     -1.5,
+     8.5,
+     8.0
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_BarracksYard_Brk3",
+   "falls": true,
+   "triangles": 21300,
+   "caps": 19,
+   "bounds": [
+    [
+     -1.5,
+     0.9375,
+     3.5
+    ],
+    [
+     6.0,
+     8.5,
+     9.25
+    ]
+   ],
+   "layer": 1
+  }
+ ]
+}

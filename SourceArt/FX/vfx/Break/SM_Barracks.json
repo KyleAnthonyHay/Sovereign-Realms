@@ -1,0 +1,62 @@
+{
+ "name": "SM_Barracks",
+ "source": "SM_Barracks.gltf",
+ "sections": [
+  {
+   "name": "SM_Barracks_BrkBase",
+   "falls": false,
+   "triangles": 932,
+   "caps": 0,
+   "bounds": [
+    [
+     -2.5,
+     -4.0,
+     0.0
+    ],
+    [
+     3.0,
+     -3.0,
+     1.5625
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Brk1",
+   "falls": true,
+   "triangles": 64418,
+   "caps": 21,
+   "bounds": [
+    [
+     -5.375,
+     -4.0,
+     0.0
+    ],
+    [
+     5.375,
+     4.0,
+     4.0
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_Barracks_Brk2",
+   "falls": true,
+   "triangles": 20074,
+   "caps": 21,
+   "bounds": [
+    [
+     -5.375,
+     -3.125,
+     4.0
+    ],
+    [
+     2.875,
+     3.5,
+     8.5
+    ]
+   ],
+   "layer": 1
+  }
+ ]
+}

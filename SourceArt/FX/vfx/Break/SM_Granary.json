@@ -1,0 +1,81 @@
+{
+ "name": "SM_Granary",
+ "source": "SM_Granary.gltf",
+ "sections": [
+  {
+   "name": "SM_Granary_BrkBase",
+   "falls": false,
+   "triangles": 10194,
+   "caps": 0,
+   "bounds": [
+    [
+     -6.3125,
+     -5.1875,
+     0.0
+    ],
+    [
+     5.8125,
+     -3.5,
+     1.375
+    ]
+   ]
+  },
+  {
+   "name": "SM_Granary_Brk1",
+   "falls": true,
+   "triangles": 90460,
+   "caps": 32,
+   "bounds": [
+    [
+     -6.5625,
+     -4.5,
+     0.0
+    ],
+    [
+     5.8125,
+     5.0,
+     3.5
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_Granary_Brk2",
+   "falls": true,
+   "triangles": 20466,
+   "caps": 20,
+   "bounds": [
+    [
+     -5.0625,
+     -3.625,
+     3.5
+    ],
+    [
+     0.8125,
+     5.25,
+     9.375
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_Granary_Brk3",
+   "falls": true,
+   "triangles": 28824,
+   "caps": 32,
+   "bounds": [
+    [
+     0.8125,
+     -3.625,
+     3.5
+    ],
+    [
+     6.5625,
+     5.25,
+     10.125
+    ]
+   ],
+   "layer": 1
+  }
+ ]
+}

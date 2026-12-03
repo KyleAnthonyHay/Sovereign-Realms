@@ -1,0 +1,81 @@
+{
+ "name": "SM_Farmstead_C",
+ "source": "SM_Farmstead_C.gltf",
+ "sections": [
+  {
+   "name": "SM_Farmstead_C_BrkBase",
+   "falls": false,
+   "triangles": 78390,
+   "caps": 0,
+   "bounds": [
+    [
+     -11.5,
+     -9.875,
+     0.0
+    ],
+    [
+     11.5,
+     9.0,
+     2.25
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_C_Brk1",
+   "falls": true,
+   "triangles": 25034,
+   "caps": 9,
+   "bounds": [
+    [
+     -10.5,
+     1.75,
+     0.0
+    ],
+    [
+     -0.5,
+     9.0,
+     3.25
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_Farmstead_C_Brk2",
+   "falls": true,
+   "triangles": 16954,
+   "caps": 9,
+   "bounds": [
+    [
+     -8.375,
+     2.125,
+     3.25
+    ],
+    [
+     -1.125,
+     8.875,
+     7.0
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_Farmstead_C_Brk3",
+   "falls": true,
+   "triangles": 5476,
+   "caps": 0,
+   "bounds": [
+    [
+     7.7875,
+     -8.5,
+     0.0
+    ],
+    [
+     11.0,
+     0.35,
+     3.875
+    ]
+   ],
+   "layer": 0
+  }
+ ]
+}

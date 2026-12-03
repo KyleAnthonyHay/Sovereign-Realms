@@ -1,0 +1,81 @@
+{
+ "name": "SM_ArcheryHall",
+ "source": "SM_ArcheryHall.gltf",
+ "sections": [
+  {
+   "name": "SM_ArcheryHall_BrkBase",
+   "falls": false,
+   "triangles": 22946,
+   "caps": 0,
+   "bounds": [
+    [
+     -9.95,
+     -7.15,
+     -0.125
+    ],
+    [
+     9.825,
+     2.35,
+     2.5
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryHall_Brk1",
+   "falls": true,
+   "triangles": 66640,
+   "caps": 12,
+   "bounds": [
+    [
+     -9.25,
+     0.0,
+     -0.125
+    ],
+    [
+     9.45,
+     6.75,
+     3.5125
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_ArcheryHall_Brk2",
+   "falls": true,
+   "triangles": 22654,
+   "caps": 15,
+   "bounds": [
+    [
+     -9.125,
+     0.375,
+     3.5
+    ],
+    [
+     0.0,
+     7.0,
+     7.25
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_ArcheryHall_Brk3",
+   "falls": true,
+   "triangles": 24278,
+   "caps": 16,
+   "bounds": [
+    [
+     0.0,
+     0.375,
+     3.5
+    ],
+    [
+     9.125,
+     7.0,
+     7.25
+    ]
+   ],
+   "layer": 1
+  }
+ ]
+}
