@@ -123,6 +123,10 @@ private:
 	float FogDensity0 = 0.01f;
 	FLinearColor FogHaze0 = FLinearColor::Black;
 	float FogHazeExp0 = 4.f, Mie0 = 1.f;
+	// a level built at golden hour (the Valley): its midday is worked out from what it was built with (Find, Apply)
+	bool bGoldLevel = false;
+	float BuiltLux = 0.f;
+	FLinearColor SkyFactor0 = FLinearColor::White;
 	float Exposure0 = 0.f, WhiteTemp0 = 6500.f, Bloom0 = 0.675f;
 	FVector4 Saturation0 = FVector4(1.0, 1.0, 1.0, 1.0), Contrast0 = FVector4(1.0, 1.0, 1.0, 1.0);
 	bool bSunShadows = true, bMoonShadows = false, bSunLights = true, bMoonShown = false;
