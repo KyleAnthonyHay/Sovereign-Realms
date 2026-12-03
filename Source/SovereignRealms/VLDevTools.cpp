@@ -152,6 +152,39 @@ namespace
 			}
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs CmdDevFootprints(TEXT("vl.Dev.Footprints"), TEXT("vl.Dev.Footprints: how many of each side's troops stand on a building's footprint (fields included; garrisons not counted). Read-only, any map"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		{
+			const UVLBattle* Battle = UVLBattle::Get(World);
+			const UVLConstruction* Construction = UVLConstruction::Get(World);
+			if (!Battle || !Construction)
+			{
+				return;
+			}
+			for (int32 t = 0; t < 2; ++t)
+			{
+				TArray<AVLKing*> Units;
+				Battle->GetUnits(t, Units, true);
+				int32 On = 0;
+				TMap<FString, int32> Where;
+				for (const AVLKing* U : Units)
+				{
+					const FVLBuildingState* B = nullptr;
+					if (U && U->IsAlive() && !U->IsGarrisoned() && Construction->OnFootprint(U->GetFeet(), 0.f, &B))
+					{
+						++On;
+						++Where.FindOrAdd(B ? FString::Printf(TEXT("%s of team %d"), *B->Name, B->Team) : FString(TEXT("?")));
+					}
+				}
+				FString First;
+				for (const TPair<FString, int32>& W : Where)
+				{
+					First += FString::Printf(TEXT("%s%d on the %s"), First.IsEmpty() ? TEXT(": ") : TEXT(", "), W.Value, *W.Key);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("dev: footprints: team %d has %d of %d troop(s) on a building's footprint%s"), t, On, Units.Num(), *First);
+			}
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdDevHeal(TEXT("vl.Dev.Heal"), TEXT("vl.Dev.Heal: every unit of your side back to full health (Test World)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
 		{

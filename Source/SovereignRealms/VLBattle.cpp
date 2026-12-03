@@ -2123,6 +2123,15 @@ void UVLBattle::SpawnRecruit(FVLBuildingState& B, const FString& Kind)
 	++Kingdoms[FMath::Clamp(B.Team, 0, 1)].RecruitedKind[FMath::Min(int32(T->KindId()), 5)];
 	UVLCommand* Command = UVLCommand::Get(this);
 	FVector Goal = B.bHasRally ? B.Rally : Rally;
+	if (!B.bHasRally)
+	{
+		// (its yard on open ground: a farm laid in front of the door does not get the recruits parked on its field.
+		// A rally point the player set is theirs)
+		if (const UVLConstruction* Construction = UVLConstruction::Get(this))
+		{
+			Goal = Construction->OpenGroundNear(Goal, 100.f, 2500.f);
+		}
+	}
 	bool bToPlatoon = false;
 	// Where it goes, first that applies: the platoon this building feeds (its Joins chips); the recruits' platoon (the
 	// platoon panel's flag), unless that one is full; the building's rally point; else its yard.
@@ -4442,27 +4451,50 @@ void UVLBattle::SetupTestWorld()
 		// (its Spy, one a side: housed as a troop)
 		const int32 Spies = FMath::Max(0, VLRules::MaxSpies - GetSpyCount(t));
 		const int32 Room = GetPopulationCap(t) - GetPopulation(t) - Engines * VLRules::Troop(EVLUnitKind::Catapult).Pop - Spies * VLRules::Troop(EVLUnitKind::Spy).Pop;
+		// (on open ground only: never on a building's footprint, the farms' fields above all, which the grid lets units
+		// cross. The block's slots that fall on one are skipped, so it flows round the buildings; the owner, 2026-12-03)
+		auto Open = [&](const FVector& Want) { return Construction->OpenGroundNear(Stand(Want)); };
 		const int32 Columns = 14;
-		for (int32 i = 0; i < Room; ++i)
+		int32 Made = 0, Skipped = 0;
+		for (int32 Slot = 0; Made < Room && Slot < Room * 4; ++Slot)
 		{
-			const FVector P = Stand(Where + Front * (700.f + float(i / Columns) * 150.f) + Side * ((float(i % Columns) - 0.5f * float(Columns - 1)) * 150.f));
-			if (AVLTroop* Tr = SpawnTroop(i % 5 < 3 ? TEXT("Swordsman") : TEXT("Archer"), t, P, Front.Rotation().Yaw))
+			const FVector Want = Where + Front * (700.f + float(Slot / Columns) * 150.f) + Side * ((float(Slot % Columns) - 0.5f * float(Columns - 1)) * 150.f);
+			const FVector P = Stand(Want);
+			if (Construction->OnFootprint(P, 100.f) || FVector2D::Distance(FVector2D(P), FVector2D(Want)) > 150.f)
+			{
+				++Skipped;
+				continue;
+			}
+			if (AVLTroop* Tr = SpawnTroop(Made % 5 < 3 ? TEXT("Swordsman") : TEXT("Archer"), t, P, Front.Rotation().Yaw))
+			{
+				Army.Add(Tr);
+			}
+			++Made;
+		}
+		for (; Made < Room; ++Made)
+		{
+			// (no slot left in the block: the nearest open ground to its front)
+			if (AVLTroop* Tr = SpawnTroop(Made % 5 < 3 ? TEXT("Swordsman") : TEXT("Archer"), t, Open(Where + Front * 700.f), Front.Rotation().Yaw))
 			{
 				Army.Add(Tr);
 			}
 		}
+		if (Skipped > 0)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("test world: team %d's block skipped %d slot(s) on buildings"), t, Skipped);
+		}
 		const int32 Builders = VLBuild::MaxBuilders(GetCastleLevel(t)) - Construction->CountBuilders(t);
 		for (int32 i = 0; i < Builders; ++i)
 		{
-			SpawnTroop(TEXT("Builder"), t, Stand(Where + Side * (520.f + float(i) * 130.f) - Front * 200.f), Front.Rotation().Yaw);
+			SpawnTroop(TEXT("Builder"), t, Open(Where + Side * (520.f + float(i) * 130.f) - Front * 200.f), Front.Rotation().Yaw);
 		}
 		for (int32 i = 0; i < Engines; ++i)
 		{
-			SpawnTroop(TEXT("Catapult"), t, Stand(Where + Front * 400.f + Side * ((i == 0 ? -1.f : 1.f) * 1350.f)), Front.Rotation().Yaw);
+			SpawnTroop(TEXT("Catapult"), t, Open(Where + Front * 400.f + Side * ((i == 0 ? -1.f : 1.f) * 1350.f)), Front.Rotation().Yaw);
 		}
 		for (int32 i = 0; i < Spies; ++i)
 		{
-			SpawnTroop(TEXT("Spy"), t, Stand(Where - Side * (520.f + float(i) * 130.f) - Front * 200.f), Front.Rotation().Yaw);
+			SpawnTroop(TEXT("Spy"), t, Open(Where - Side * (520.f + float(i) * 130.f) - Front * 200.f), Front.Rotation().Yaw);
 		}
 		// ---- Jonathan, both sides' (the player's as if bought in the hero list; the enemy's too here, whatever
 		// vl.Jonathan.Enemy says: TickJonathan brings him back after he falls): at the castle's door now

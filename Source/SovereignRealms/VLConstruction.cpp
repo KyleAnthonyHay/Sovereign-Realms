@@ -1722,6 +1722,74 @@ void UVLConstruction::Finish(FVLBuildingState& B)
 	}
 }
 
+bool UVLConstruction::OnFootprint(const FVector& At, float Margin, const FVLBuildingState** OutOn) const
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Battle)
+	{
+		return false;
+	}
+	const FVector2D P(At);
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		FVector2D BC, BH;
+		float BY = 0.f;
+		if (B.IsAlive() && B.Actor.IsValid() && BoxOf(B.Actor.Get(), BC, BH, BY, Margin) && Inside(P, BC, BH, BY))
+		{
+			if (OutOn)
+			{
+				*OutOn = &B;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+FVector UVLConstruction::OpenGroundNear(const FVector& Want, float Margin, float Radius) const
+{
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	const bool bGrid = Grid && Grid->IsBuilt();
+	// (a spot: Want's ground snapped to the grid's main region; open if it stayed near and is on no footprint)
+	auto Open = [&](const FVector& At, FVector& Out)
+	{
+		Out = At;
+		if (bGrid)
+		{
+			const int32 Node = Grid->NearestNode(FVector(At.X, At.Y, At.Z + 300.f), 4, Grid->MainRegion());
+			if (Node == INDEX_NONE)
+			{
+				return false;
+			}
+			Out = Grid->NodePos(Node);
+			if (FVector2D::Distance(FVector2D(Out), FVector2D(At)) > 150.f)
+			{
+				return false;
+			}
+		}
+		return !OnFootprint(Out, Margin);
+	};
+	FVector Out;
+	if (Open(Want, Out))
+	{
+		return Out;
+	}
+	const float Step = 150.f;
+	for (float R = Step; R <= Radius; R += Step)
+	{
+		const int32 N = FMath::Max(8, FMath::RoundToInt(2.f * PI * R / Step));
+		for (int32 k = 0; k < N; ++k)
+		{
+			const float A = 2.f * PI * float(k) / float(N);
+			if (Open(Want + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R, Out))
+			{
+				return Out;
+			}
+		}
+	}
+	return Want;
+}
+
 bool UVLConstruction::FinishNow(AActor* Building)
 {
 	UVLBattle* Battle = UVLBattle::Get(this);
