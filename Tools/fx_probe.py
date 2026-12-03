@@ -207,6 +207,16 @@ def shots(game):
             look(game, b)
             time.sleep(2.6 if share < 1.0 else 1.2)
             game.shot("%s_%s" % (tag, b["mesh"][3:]))
+    # ---- the fire at golden hour and at night (vl.Sun: the level's sun turned low, then under the horizon)
+    for tag, sun in (("dusk", "vl.Sun -7 -150 4"), ("night", "vl.Sun 12 -150 0.2")):
+        game.send(sun)
+        time.sleep(4.0)
+        for b in kinds[:5]:
+            look(game, b)
+            time.sleep(2.6)
+            game.shot("%s_%s" % (tag, b["mesh"][3:]))
+    game.send("vl.Sun reset")
+    time.sleep(2.0)
     print(game.ask("vl.FX", 0.6).strip())
     game.send("vl.FX health 1 all")
     time.sleep(1.0)

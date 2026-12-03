@@ -3129,6 +3129,12 @@ water, the torches, the cannon).
 | `NS_Impact_Dirt` | clods of earth | burst | 260 m | 12 |
 | `NS_Debris_Burst` | lumps of masonry thrown out, and dust | burst | 400 m | 10 |
 
+The look (the polish of 2026-12-03): dust is small warm grey-brown cubes (12 to 55 cm) that spread low and are dithered
+away within 1 to 2 s; smoke is charcoal, never solid, growing and thinning as it rises; a fire is three sizes of cube,
+a small yellow-white core, orange, and dim deep-red tips that rise highest, with a few sparks (a bright red bleaches
+to salmon under the tone mapper, so only the core is bright); a catapult's rubble takes the struck building's own
+colours (`User.Tint` its walls', `User.Tint2` its roof's: `UVLFX::BurstTinted`).
+
 A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotationMatrix::MakeFromZ(Normal)`).
 
 - **Play them through `UVLFX`** (`VLFX.*`), not `UNiagaraFunctionLibrary`: `UVLFX::Play(this, EVLFx::DustPuff, At)`

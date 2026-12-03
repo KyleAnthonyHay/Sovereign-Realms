@@ -143,7 +143,7 @@ bool UVLFX::Play(const UObject* WorldContext, EVLFx Kind, const FVector& At, con
 	return Fx && Fx->Burst(Kind, At, Rotation, Scale);
 }
 
-bool UVLFX::Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation, float Scale)
+bool UVLFX::Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation, float Scale, const FLinearColor* Tint, const FLinearColor* Tint2)
 {
 	UWorld* World = GetWorld();
 	const int32 i = int32(Kind);
@@ -189,6 +189,14 @@ bool UVLFX::Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation, float
 		return false;
 	}
 	C->SetVariableFloat(TEXT("Scale"), Scale);       // (User.Scale, where a system has it)
+	if (Tint)
+	{
+		C->SetVariableLinearColor(TEXT("Tint"), *Tint);
+	}
+	if (Tint2)
+	{
+		C->SetVariableLinearColor(TEXT("Tint2"), *Tint2);
+	}
 	++BudgetUsed;
 	++Shown[i];
 	LiveUntil[i].Add(Now + K.Seconds);

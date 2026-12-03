@@ -62,7 +62,9 @@ public:
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLFX, STATGROUP_Tickables); }
 
 	/** A one-shot effect at a place (pooled; it ends by itself). False: left out (too far, over its cap, no asset). */
-	bool Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation = FRotator::ZeroRotator, float Scale = 1.f);
+	bool Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation = FRotator::ZeroRotator, float Scale = 1.f, const FLinearColor* Tint = nullptr, const FLinearColor* Tint2 = nullptr);
+	/** A burst whose lumps take two colours of the thing struck (NS_Debris_Burst: User.Tint its walls', User.Tint2 its roof's). */
+	bool BurstTinted(EVLFx Kind, const FVector& At, const FRotator& Rotation, const FLinearColor& Tint, const FLinearColor& Tint2) { return Burst(Kind, At, Rotation, 1.f, &Tint, &Tint2); }
 	/** The same, for callers that have no subsystem at hand. */
 	static bool Play(const UObject* WorldContext, EVLFx Kind, const FVector& At, const FRotator& Rotation = FRotator::ZeroRotator, float Scale = 1.f);
 	/** A looping effect (smoke, fire) at a place: it runs until StopLoop. Null: left out (over the cap, no asset). */

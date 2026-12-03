@@ -763,7 +763,12 @@ FVector UVLDestruction::StoneHit(const UObject* WorldContext, AActor* Building, 
 			}
 		}
 	}
-	Fx->Burst(EVLFx::DebrisBurst, P + N * 20.f, Along(N));
+	// its lumps in the building's own colours: what its walls are built of, what its roof is laid with
+	const FLinearColor Walls = IsStone(B->Kind) ? FLinearColor(0.34f, 0.335f, 0.32f) : FLinearColor(0.30f, 0.18f, 0.09f);
+	const FLinearColor Roof = (B->Kind == EVLBuilding::Granary || B->Kind == EVLBuilding::Farm) ? FLinearColor(0.46f, 0.34f, 0.10f)       // thatch
+		: (B->Kind == EVLBuilding::Castle || B->Kind == EVLBuilding::Mine) ? FLinearColor(0.30f, 0.295f, 0.28f)                          // more stone
+		: FLinearColor(0.10f, 0.20f, 0.07f);                                                                                                // green tiles
+	Fx->BurstTinted(EVLFx::DebrisBurst, P + N * 20.f, Along(N), Walls, Roof);
 	Fx->Burst(IsStone(B->Kind) ? EVLFx::ImpactStone : EVLFx::ImpactWood, P + N * 20.f, Along(N), 1.6f);
 	return P;
 }

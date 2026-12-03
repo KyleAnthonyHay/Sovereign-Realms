@@ -51,7 +51,7 @@ def build(name, lit):
         mel.connect_material_property(rough, "", MP.MP_ROUGHNESS)
         mel.connect_material_property(spec, "", MP.MP_SPECULAR)
     else:
-        bright = node(unreal.MaterialExpressionScalarParameter, -700, 500, parameter_name="Brightness", default_value=0.4)
+        bright = node(unreal.MaterialExpressionScalarParameter, -700, 500, parameter_name="Brightness", default_value=1.0)
         mul = node(unreal.MaterialExpressionMultiply, -400, 450)
         mel.connect_material_expressions(pc, "RGB", mul, "A")
         mel.connect_material_expressions(bright, "", mul, "B")
