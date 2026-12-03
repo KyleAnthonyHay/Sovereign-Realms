@@ -398,6 +398,19 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			Mesh->SetVisibility(bShow, true);
 		}
 	}
+	// (it is part of the figure for the silhouette too: it writes the unit's custom depth and stencil as the body does,
+	// else a torch held in front of the unit would count as something the unit stands behind)
+	if (const UStaticMeshComponent* Body = Mesh ? Unit->RigMesh(iBody >= 0 ? iBody : iChest) : nullptr)
+	{
+		if (Mesh->bRenderCustomDepth != Body->bRenderCustomDepth)
+		{
+			Mesh->SetRenderCustomDepth(Body->bRenderCustomDepth);
+		}
+		if (Mesh->CustomDepthStencilValue != Body->CustomDepthStencilValue)
+		{
+			Mesh->SetCustomDepthStencilValue(Body->CustomDepthStencilValue);
+		}
+	}
 	// ---- the glow, the flame, the light
 	const bool bHidden = Unit->IsHidden();
 	const bool bGlowNow = Flame > 0.25f;
@@ -422,7 +435,7 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			// a torch's light wavers; a lantern's is steadier
 			const float Waver = bLantern ? 0.04f : 0.13f;
 			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
-			Lamp->SetIntensity((bLantern ? VLDNTune(TEXT("LanternLight"), 0.55f) : VLDNTune(TEXT("TorchLight"), 1.0f)) * LightNow * F);
+			Lamp->SetIntensity((bLantern ? VLDNTune(TEXT("LanternLight"), 0.4f) : VLDNTune(TEXT("TorchLight"), 0.75f)) * LightNow * F);
 		}
 	}
 	// (the lantern's swing: a pendulum the stride pushes)

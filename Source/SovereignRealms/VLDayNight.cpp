@@ -198,13 +198,18 @@ FString UVLDayNight::Describe() const
 	const UWorld* World = GetWorld();
 	const AVLGameState* State = World ? World->GetGameState<AVLGameState>() : nullptr;
 	int32 Glowing = 0;
+	FString Where;
 	for (const FPocket& P : Pockets)
 	{
 		Glowing += P.bOn ? 1 : 0;
+		if (P.bOn)
+		{
+			Where += FString::Printf(TEXT(" (%.0f %.0f %.0f)"), P.At.X, P.At.Y, P.At.Z);
+		}
 	}
-	return FString::Printf(TEXT("day and night: %s, %.0f s of 1200 (%s), sun %.1f deg, moon %.1f deg, daylight %.2f, night %.2f, scale %g, firefly pockets %d of %d; %s"),
+	return FString::Printf(TEXT("day and night: %s, %.0f s of 1200 (%s), sun %.1f deg, moon %.1f deg, daylight %.2f, night %.2f, scale %g, firefly pockets %d of %d%s; %s"),
 		bFound ? TEXT("running") : TEXT("no sun in this level"), Time, Time < DaySeconds ? TEXT("day") : TEXT("night"), SunElev, MoonElev, Light, Dark,
-		State ? State->DayScale : 1.f, Glowing, Pockets.Num(), *UVLTorch::Describe(World));
+		State ? State->DayScale : 1.f, Glowing, Pockets.Num(), *Where, *UVLTorch::Describe(World));
 }
 
 void UVLDayNight::Find()
@@ -480,7 +485,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	// ---- the sky light, the fog
 	if (USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr)
 	{
-		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 3.2f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 4.4f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
 		SkyC->SetIntensity(SkyIntensity0 * K);
 		SkyC->SetLightColor(DNMix(FLinearColor(VLDNTune(TEXT("NightSkyR"), 0.72f), VLDNTune(TEXT("NightSkyG"), 0.84f), 1.f), SkyColor0, Light));
 	}
@@ -624,9 +629,20 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 	{
 		return;
 	}
-	// a place for it: somewhere on the ground in front of the camera, by a tree or by the water. One try a turn.
+	// a place for it: somewhere on the ground in front of the camera, by a tree or by the water. Eight tries a turn.
+	for (int32 Try = 0; Try < 8; ++Try)
+	{
+		if (PlaceFireflies(Free, Eye, Cam->GetCameraRotation().Vector()))
+		{
+			break;
+		}
+	}
+}
+
+bool UVLDayNight::PlaceFireflies(int32 Free, const FVector& Eye, const FVector& Fwd)
+{
+	UWorld* World = GetWorld();
 	const uint32 Seed = uint32(++FireflySeed);
-	const FVector Fwd = Cam->GetCameraRotation().Vector();
 	// (where the view meets the ground, roughly: from 12 m to 60 m ahead)
 	const float Down = FMath::Max(float(-Fwd.Z), 0.08f);
 	const float Ahead = FMath::Clamp(1500.f / Down, 1200.f, 6000.f);
@@ -637,19 +653,19 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 	FHitResult Hit;
 	if (!World->LineTraceSingleByChannel(Hit, FVector(Try.X, Try.Y, Eye.Z + 2000.f), FVector(Try.X, Try.Y, Eye.Z - 30000.f), ECC_Visibility, Q))
 	{
-		return;
+		return false;
 	}
 	const AActor* Ground = Hit.GetActor();
 	if (!Ground || Ground->IsA<APawn>() || Ground->ActorHasTag(TEXT("Water")) || Ground->ActorHasTag(TEXT("Backdrop")) || Hit.ImpactNormal.Z < 0.7f)
 	{
-		return;
+		return false;
 	}
 	const FVector At = Hit.ImpactPoint;
 	for (const FPocket& P : Pockets)
 	{
 		if ((P.bOn || P.Rest > 0.f) && FVector::DistSquared2D(P.At, At) < FMath::Square(2200.f))
 		{
-			return;         // (not where one glows or has just glowed)
+			return false;         // (not where one glows or has just glowed)
 		}
 	}
 	bool bGood = false;
@@ -679,7 +695,7 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 	}
 	if (!bGood)
 	{
-		return;
+		return false;
 	}
 	FPocket& P = Pockets[Free];
 	UNiagaraComponent* Fx = P.Fx.Get();
@@ -699,4 +715,5 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 	P.bOn = true;
 	Fx->SetWorldLocation(At + FVector(0.f, 0.f, 110.f));
 	Fx->Activate(false);
+	return true;
 }

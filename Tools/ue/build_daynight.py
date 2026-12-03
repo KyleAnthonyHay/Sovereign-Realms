@@ -47,25 +47,34 @@ def asset(name, cls, factory, folder=DIR):
 
 
 def mpc():
+    """The collection. A parameter that is there already is KEPT as it is (its id is what the materials built so far
+    hold: one made anew would leave them pointing at nothing); a missing one is added at the end."""
     c, new = asset("MPC_DayNight", unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
-    scalars = []
-    for name, value in (("Night", 0.0), ("StarFade", 0.0), ("RimPower", 3.0), ("RimRound", 0.7)):
-        p = unreal.CollectionScalarParameter()
-        p.set_editor_property("parameter_name", name)
-        p.set_editor_property("default_value", value)
-        scalars.append(p)
-    vectors = []
+    changed = False
+    scalars = list(c.get_editor_property("scalar_parameters"))
+    have = [str(p.get_editor_property("parameter_name")) for p in scalars]
+    for name, value in (("Night", 0.0), ("StarFade", 0.0), ("RimPower", 3.5), ("RimRound", 0.7)):
+        if name not in have:
+            p = unreal.CollectionScalarParameter()
+            p.set_editor_property("parameter_name", name)
+            p.set_editor_property("default_value", value)
+            scalars.append(p)
+            changed = True
+    vectors = list(c.get_editor_property("vector_parameters"))
+    have = [str(p.get_editor_property("parameter_name")) for p in vectors]
     for name, value in (("RimColor", (0.1, 0.085, 0.064, 0.0)), ("LightDir", (0.3, 0.6, 0.67, 0.0)), ("CloudTint", (1.0, 1.0, 1.0, 1.0))):
-        p = unreal.CollectionVectorParameter()
-        p.set_editor_property("parameter_name", name)
-        p.set_editor_property("default_value", unreal.LinearColor(*value))
-        vectors.append(p)
-    if new or len(c.get_editor_property("scalar_parameters")) != len(scalars) or len(c.get_editor_property("vector_parameters")) != len(vectors):
+        if name not in have:
+            p = unreal.CollectionVectorParameter()
+            p.set_editor_property("parameter_name", name)
+            p.set_editor_property("default_value", unreal.LinearColor(*value))
+            vectors.append(p)
+            changed = True
+    if changed:
         c.set_editor_property("scalar_parameters", scalars)
         c.set_editor_property("vector_parameters", vectors)
-        eal.save_loaded_asset(c, False)
+        save(c)
     print("MPC_DayNight:", [str(p.get_editor_property("parameter_name")) for p in c.get_editor_property("vector_parameters")],
-          [str(p.get_editor_property("parameter_name")) for p in c.get_editor_property("scalar_parameters")])
+          [str(p.get_editor_property("parameter_name")) for p in c.get_editor_property("scalar_parameters")], "changed" if changed else "as it was")
     return c
 
 
@@ -178,7 +187,9 @@ def sky(c):
     link(add, out, "B")
     tint = node(mat, unreal.MaterialExpressionMultiply, 0, 0)
     link(out, tint, "A")
-    link(collection(mat, c, "CloudTint", -200, 250), tint, "B")
+    rgb = node(mat, unreal.MaterialExpressionComponentMask, -50, 250, r=True, g=True, b=True, a=False)    # (the collection's vector is a float4)
+    link(collection(mat, c, "CloudTint", -200, 250), rgb, "")
+    link(rgb, tint, "B")
     mel.connect_material_property(tint, "", MP.MP_EMISSIVE_COLOR)
     finish(mat, [unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES])
     print("M_VoxSky: times CloudTint")

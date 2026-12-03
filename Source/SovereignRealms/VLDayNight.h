@@ -73,6 +73,7 @@ private:
 	void Find();
 	void Apply(float DeltaSeconds);
 	void TickFireflies(float DeltaSeconds, float Presence);
+	bool PlaceFireflies(int32 Free, const FVector& Eye, const FVector& Fwd);
 	float ReadClock() const;
 
 	bool bLooked = false;
