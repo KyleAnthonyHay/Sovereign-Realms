@@ -156,10 +156,13 @@ def run(key, shots, parts, also):
             # the bow's spray (thrown now, for the picture) and a broadside into the open water abeam
             s = ship_named(g, names[1]) if names[1] else None
             if s:
-                look(g, s["x"], s["y"], 0.3)
+                # (the view over where its stem will be in half a second)
+                r0 = math.radians(s["yaw"])
+                look(g, s["x"] + math.cos(r0) * 1700.0, s["y"] + math.sin(r0) * 1700.0, 0.24)
                 g.send("vl.WaterFX spray")
-                time.sleep(0.25)
+                time.sleep(0.2)
                 snap(g, shots, "water_%s_spray" % key)
+                s = ship_named(g, names[1]) or s
                 r = math.radians(s["yaw"] + 90.0)
                 bx, by = s["x"] + math.cos(r) * 2600.0, s["y"] + math.sin(r) * 2600.0
                 look(g, (s["x"] + bx) / 2.0, (s["y"] + by) / 2.0, 0.4)

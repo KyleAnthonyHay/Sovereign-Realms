@@ -2963,13 +2963,14 @@ loop, switched on and off by the game, and sized by scaling the component.
   camera), `vl.Water.FX.Wades` wading splashes (24; the units are looked at a twelfth a frame), `vl.Water.FX.PerSecond`
   splashes a second (10, a burst of 8 let through). One-shot systems come from Niagara's own pool, the wading ones
   from a pool here, a wake's component stays with its ship. `FXT_Water` (every system's effect type) culls again at
-  160 m, 48 instances in all and 24 of one system. A wake is at most about 2 x 12 spray
-  cubes and 75 squares of foam alive, a splash 24 to 56 cubes for under a second, a wading unit about 6: twelve wakes,
+  160 m, 48 instances in all and 24 of one system. A full wake is about 15 spray
+  cubes and 55 squares of foam alive (a slight one a third of that), a splash 24 to 56 cubes for under a second, a wading unit about 6: twelve wakes,
   24 wading units and a second's splashes are some 1,900 opaque cubes in a handful of instanced draws, with no
   shadows cast, no collision and no translucency. `vl.Water.FX 0` switches all of it off.
 - Console: `vl.WaterFX` (what is running and the most there were), `vl.WaterFX splash X Y [0|1|2]`, `spray` (every
   ship with a wake throws its bow spray now), `wade` (each unit near water: its feet and the water's level), `sink
-  [team]` (the nearest ship of that side to the view takes a blow that sinks it). The check:
+  [team]` (the nearest ship of that side to the view takes a blow that sinks it), `ships` (each ship's way and its
+  wake). The check:
   `Tools/.venv/Scripts/python Tools/water_probe.py [map] [--also MAP] [--only sea,wake,wade,sink]` (one game: the
   sea and the shore, two ships under way, the bow spray, a broadside into the water, troops along a beach's
   waterline, an enemy galleon sunk; pictures).
