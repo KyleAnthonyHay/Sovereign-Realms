@@ -3228,30 +3228,43 @@ for this pass are in `Saved/Previews/KingDavid/`.
 The batch of 2026-12-03 (the owner: restrained, chunky, sparse; "define detachable sections for each building model,
 such as roof sections, walls, or towers, then let physics handle their fall").
 
-**The library** is `/Game/FX/vfx`: ten Niagara systems, every one made of small cubes (the mesh renderer with the
-engine's cube and `M_FX_Cube`, matt and lit, or `M_FX_CubeGlow`, unlit, for flames; the particle's alpha thins a cube
-out by dithering, so nothing is translucent), each living a second or two with a handful to a few dozen particles: the
-look of the game's own cube dust (`UVLFootDust`). **Every other effect of the game should be built from these** (the
-water, the torches, the cannon).
+**The library** is `/Game/FX/vfx`: eleven Niagara systems. **What is gas is soft** (the owner, later the same day:
+"the niagara effects dont have to be blocky they can look more realistic"): flame, smoke and dust are camera-facing
+sprites that play an 8 x 8 flipbook over their life (`M_FX_Fire`: heat through a ramp, a yellow-white core, orange, deep
+red edges, premultiplied so a flame keeps its colour against a sunlit roof; `M_FX_Smoke`: a top-lit puff, tinted,
+dimmed at night by `MPC_DayNight.Night`; both with a depth fade where they meet a surface), and sparks are tiny bright
+streaks along their velocity (`M_FX_Spark`). **What is solid stays voxel**: chips, clods and rubble are still small
+cubes (`M_FX_Cube`), and so are the buildings' falling sections. The flipbooks are painted by
+`Tools/fx/gen_fx_flipbooks.py` (noise; nothing downloaded) into `SourceArt/FX/vfx2`. Still restrained: a second or a
+few, a handful to a few dozen particles. **Every other effect of the game should be built from these.**
 
 | System | What | Kind | Shown within | At once |
 | --- | --- | --- | --- | --- |
 | `NS_Dust_Puff` | a small puff of dust | burst | 220 m | 28 |
 | `NS_Dust_Burst` | the dust of a collapse, rolling out along the ground | burst | 450 m | 24 |
-| `NS_Smoke_Column` | a thin column of grey smoke | loop | 450 m | 28 |
-| `NS_Fire_Small` | flames in a window | loop | 300 m | 32 |
-| `NS_Fire_Medium` | flames on a roof | loop | 400 m | 20 |
-| `NS_Embers` | a few sparks rising | loop | 250 m | 12 |
-| `NS_Impact_Wood` | chips of timber | burst | 200 m | 20 |
+| `NS_Smoke_Column` | the dark smoke of damage; `User.Scale` sizes it to the building | loop | 450 m | 28 |
+| `NS_Fire_Small` | a lick of flame on a surface, a few sparks | loop | 300 m | 84 |
+| `NS_Fire_Medium` | a blaze on a roof, sparks, soot | loop | 400 m | 30 |
+| `NS_Embers` | sparks and embers rising | loop | 250 m | 12 |
+| `NS_Impact_Wood` | chips of timber, a little dust | burst | 200 m | 20 |
 | `NS_Impact_Stone` | chips of stone and a little dust | burst | 200 m | 20 |
-| `NS_Impact_Dirt` | clods of earth | burst | 260 m | 12 |
+| `NS_Impact_Dirt` | clods of earth, dust | burst | 260 m | 12 |
 | `NS_Debris_Burst` | lumps of masonry thrown out, and dust | burst | 400 m | 10 |
+| `NS_Chimney_Smoke` | a chimney's everyday smoke: light, thin, lazy | loop | 300 m | 24 |
 
-The look (the polish of 2026-12-03): dust is small warm grey-brown cubes (12 to 55 cm) that spread low and are dithered
-away within 1 to 2 s; smoke is charcoal, never solid, growing and thinning as it rises; a fire is three sizes of cube,
-a small yellow-white core, orange, and dim deep-red tips that rise highest, with a few sparks (a bright red bleaches
-to salmon under the tone mapper, so only the core is bright); a catapult's rubble takes the struck building's own
-colours (`User.Tint` its walls', `User.Tint2` its roof's: `UVLFX::BurstTinted`).
+**Building them** (`Tools/fx/build_fx_library.py`, `Tools/fx/build_daynight_fx.py` for `NS_TorchFlame` and
+`NS_FireflyPocket`, over the editor's Niagara toolset; `Tools/ue/build_fx_materials.py` for the materials and
+textures): every emitter is an engine template with only its INPUTS set (`OmnidirectionalBurst` for sprites,
+`UpwardMeshBurst` for cubes; a loop is the template's burst repeating), no module is added or taken out. A system is
+only ever made where there is none: close the editor, delete the `NS_*.uasset`, open it, build, save, close, and load
+each in a process of its own (`UnrealEditor-Cmd -run=pythonscript -nullrhi`) to prove it loads. A catapult's rubble
+takes the struck building's own colours (`User.Tint` its walls', `User.Tint2` its roof's: `UVLFX::BurstTinted`).
+
+**A fire's light** (`UVLFX::AddFireLight`; the owner: "fire should emit light in the night time as well"): a whole
+fire has ONE deep-amber point light that flickers and reddens as it dips, high over the burning building (never one a
+particle, no shadows): strong and wide at night (`FireLight` 7, `FireLightRadius` 21 m), faint by day. At most
+`vl.FX.FireLights` (8; 5 / 4 on Medium / Low) shine at once, those the camera looks at first, and the troops' torches
+give up as many of their own lights: the two share `vl.Torch.Lights`.
 
 A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotationMatrix::MakeFromZ(Normal)`).
 
@@ -3266,12 +3279,26 @@ A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotati
   watch tower, the treasury, the town hall; timber: the others); a catapult's stone throws lumps of masonry and dust
   off the roof or the wall top over the point it was thrown at, and on open ground clods of earth (the old cube puff
   of the blast stays).
-- **A building damaged**, by its health: whole above 66%, **smoking** below 66% (a thin column from each roof),
-  **burning** below 33% (flames on the roofs and in the windows, sparks, the smoke); mended, it goes back
-  (`vl.FX.State.Smoke`, `vl.FX.State.Fire`). The places come from the building's sections (below): the roofs are its
-  upper sections, the windows the long walls of its lower ones, so every kind of building has them without a table.
-  At most 14 buildings smoke or burn at once, the nearest to the camera, and none beyond 400 m
-  (`vl.FX.State.MaxBuildings`, `vl.FX.State.Distance`). A site that is still rising never does.
+- **A building damaged**, by its health: whole above 66%, **smoking** below 66% (a column of dark smoke from each
+  roof, bigger, taller and so denser on a bigger building: `User.Scale` 0.6 for a hut of 6 m to 1.7 for a hall of 20 m),
+  **burning** below 33%; mended, it goes back (`vl.FX.State.Smoke`, `vl.FX.State.Fire`). At most 14 buildings smoke or
+  burn at once, the nearest to the camera, none beyond 400 m. A site that is still rising never does.
+  **The fire is on the building's own surface** (the owner: "more spread out, not just like 2 clumps ... it shouldn't
+  just look like a gif pasted onto an object"). Each kind of building is traced once for places on its roofs and
+  walls (`UVLDestruction::SurfaceFor`: rays against the mesh's own triangles, 2 to 3.6 m apart), and patches of flame
+  take them one after another, each next to one that already burns (it creeps, a patch every second or two): a blaze
+  first, licks round it, a blaze again every fourth. 3 to 5 patches at 33%, up to 13 on a large building near collapse
+  (`vl.FX.State.MaxPatches` 96 in all, 64 / 44 on Medium / Low; every burning building keeps five). A patch's foot
+  is turned to the surface and fades softly into it, and the surface chars round it: a scorch decal that spreads for
+  nine seconds, with embers that glow and pulse in it (`M_FX_Scorch`; `vl.FX.State.Char 0`: none). One fire light a
+  building. One that falls while it burns leaves a small fire and its light in the rubble for 7 s
+  (`vl.FX.State.WreckFire`).
+- **Chimney smoke** (the owner: "make sure smoke is only coming out of places with chimneys"; it is the everyday
+  smoke, not the damage's): a standing, finished building whose mesh has a chimney sends `NS_Chimney_Smoke` from its
+  top; one without sends none. Which kinds have one is a short list in `UVLDestruction::ChimneysFor` (the barracks,
+  the farmsteads; the old town's hall and cottages); where it is comes from the mesh's own shape (the highest narrow
+  stack standing over the roof). The nearest 16 (`vl.FX.Chimneys`). The levels' own chimney list (`AVLAmbience`)
+  uses the same soft system; no map of today places any.
 - **A building destroyed: its sections fall.** Each building mesh is cut into its few big sections by
   `Tools/fx/building_breaks.py`: the walls, the roof (in two halves on a long hall), a tower's stages; 2 for a small
   building, 3 or 4 for a large one, and what does not fall (the yard, the fences, the fields) as a "base". No fine
@@ -3352,16 +3379,34 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   sword's draw is (the hand goes back to the hip, closes on the torch, brings it round and up; it catches as it comes
   up and is put out before it goes back; 1.2 s each way). Each unit has thresholds of its own (lights when the
   daylight falls under 0.30 to 0.42, stows 0.22 above that) and waits 0.4 to 3.4 s of its own, so nothing flickers at
-  the light's edge and an army does not move as one. The flame is Niagara (`NS_TorchFlame`: the effects library's fire
-  cubes, small, with embers), the torch and the lantern are built from boxes at run time (one mesh each, shared).
+  the light's edge and an army does not move as one. The flame is Niagara (`NS_TorchFlame`: the effects library's fire,
+  small soft licks of flame with sparks), the torch and the lantern are built from boxes at run time (one mesh each, shared).
 - **Lanterns.** Archers and Jonathan (the bow takes the left hand) wear a small lantern on the belt at the left hip,
   always; it is lit in the dark, swings a little with the stride, and both hands stay free. The Spy keeps its own.
 - **The budget.** Only the `vl.Torch.Lights` (20) lit torches and lanterns nearest the camera have their point light on
   (no shadows, out of the indirect lighting, eased in and out as the set changes; the rest show flame and glow), only
   `vl.Torch.Flames` (48) within 80 m have the Niagara flame, and by day the whole pass is a pointer test per unit.
-- **Fireflies** (`NS_FireflyPocket`): at night only (from the end of dusk to the start of dawn), at most
-  `vl.Fireflies.Max` (4) pockets at once within 110 m of the camera, each by a tree or by water, each about eight
-  blinking cubes; a pocket glows for 22 to 48 s, lets its flies live out, rests 14 to 44 s and comes up somewhere else.
+- **Fireflies** (`NS_FireflyPocket`; the owner, 2026-12-03: "more fireflies in the night ... everywhere, around the
+  terrain"): at night only (from the end of dusk to the start of dawn), at most `vl.Fireflies.Max` (20; 14 / 8 on
+  Medium / Low; it was 4) pockets at once within 140 m of the camera, anywhere on open ground in front of it (not only
+  by a tree or by water: `vl.DN.Set FireflyAnywhere 0` brings that back), 13 m apart or more, each about twenty soft
+  green-yellow dots of light drifting 0.15 to 2.2 m up and blinking, each pocket glowing for half a minute and
+  resting a quarter. No light a fly.
+- **How much light** (the owner, 2026-12-03: "the light coming from the torches should be more, and have more spread
+  ... same for all light sources including lamps and night fire"; "fire and torch light should be warmer than regular
+  light"). All are point lights without shadows, kept out of the indirect lighting, with the soft exponent falloff (the
+  inverse-square one burns what is near white):
+
+  | Light | Strength | Reach | Colour (linear) | Before |
+  | --- | --- | --- | --- | --- |
+  | Torch (`TorchLight`, `TorchRadius`, `TorchFalloff`) | 2.8 | 12 m | 1, 0.29, 0.05 deep amber; redder as it dips | 0.95 over 6.2 m, 1, 0.58, 0.24 |
+  | Archer's lantern (`LanternLight`, `LanternRadius`) | 2.0 | 8.2 m | 1, 0.47, 0.16 warm yellow | 0.5 over 4.2 m, 1, 0.70, 0.34 |
+  | Spy's lantern | 1500 (unitless) | 6.2 m | 1, 0.47, 0.16 | 900 over 3.2 m |
+  | A level's lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m) | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m |
+  | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 7; x 0.12 by day | 21 m | 1, 0.27, 0.045; redder as it dips | none |
+
+  The levels' lamps are taken over as they are found (`UVLDayNight::TickLamps`: every point light actor of the level;
+  nothing is rebuilt in the maps). A torch's flame is 1.4 times the size it first had, with a brighter core.
 - **Console.** `vl.Time` (the hour, the sun, the moon, the torches); `vl.Time <seconds | sunrise | morning | noon |
   golden | sunset | dusk | night | midnight | predawn>`; `vl.Time scale <x>` (0 holds the hour; the host's, for both
   games); `vl.Torch 0|1|2` (never / by the light / always), `vl.Torches`; `vl.DN.Set <name> <value>` changes one number
