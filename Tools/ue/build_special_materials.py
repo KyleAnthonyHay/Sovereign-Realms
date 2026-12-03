@@ -10,7 +10,8 @@
                (UVLWaterLook, VLWaterLook.*: ShoreTex, ShoreRect, ShoreRange, ShoreOn). By the land the water is clear
                turquoise and a pebble bed shows through it, shifting with the view as if it lay BedDepth under the
                surface; from ShallowEnd out it is the middle blue, and from there to DeepStart it darkens to the deep
-               blue; a band of foam FoamWidth wide breaks along the shore; a gentle swell tilts the surface
+               blue; foam along the shore within FoamWidth of it: a thin broken line at the edge and threads of lace
+               off it (FoamLace: how few; FoamRiver: how much narrower on a river; FoamShow); a gentle swell tilts the surface
                (WaveSlope), in steps of two texels. Without the game's texture (the editor's viewport: ShoreOn 0) the
                water is DefaultDepth from the shore everywhere, with no foam. DepthOn 0: the flat water of before.
                Parameters (on MI_Vox_water, or a map's own instance): Shallow, Mid, Deep (colours), ShallowEnd,
@@ -154,11 +155,18 @@ if (up > 0.5)
     float3 bed = Texture2DSample(Bed, BedSampler, bp / 400.0).rgb;
     float see = shallow * shallow * BedShow;
     water = lerp(water, bed * Shallow * 2.2, see);
-    // foam along the shore: a band that comes and goes with the drifting texture
+    // foam along the shore (2026-12-03: it was one solid white band, which on a river read as snow on the banks): a
+    // thin broken line at the water's very edge, and off it threads of lace that come and go with the drifting
+    // texture, fewer the further out, fading; narrower on a river than on the sea
     float n = Texture2DSample(Tex, TexSampler, UV * 2.0 + floor(T * Speed * 0.6) * texel * float2(-1.0, 1.0)).b;
+    float n2 = Texture2DSample(Tex, TexSampler, UV * 3.0 + floor(T * Speed * 0.4) * texel * float2(1.0, -1.0) + float2(0.21, 0.67)).b;
     float reach = FoamWidth * (0.75 + 0.25 * sin(T * 0.9 + (P.x + P.y) * 0.004));
-    float foam = (1.0 - smoothstep(reach * 0.3, reach, d + (n - 0.62) * FoamWidth * 1.6)) * ShoreOn;
-    water = lerp(water, float3(0.92, 0.97, 1.0), saturate(foam) * 0.9);
+    float fr = reach * lerp(FoamRiver, 1.0, saturate(open * 1.5));
+    float edge = 1.0 - smoothstep(0.0, fr, d);
+    float wet = 1.0 - smoothstep(fr * 0.08, fr * 0.22, d + (n - 0.6) * fr * 0.3);
+    float lace = saturate((n * n2 * 1.9 - lerp(FoamLace + 0.33, FoamLace, edge * edge)) * 5.0) * edge;
+    float foam = saturate(wet * 0.7 + lace * 0.65) * ShoreOn;
+    water = lerp(water, float3(0.92, 0.97, 1.0), foam * FoamShow);
     // the swell (2026-12-03): long bands of lighter and darker water travelling over the open sea, less on a lake,
     // hardly on a river; in steps of two texels as the tilt below
     float2 q = floor(P.xy / 12.5) * 12.5;
@@ -220,6 +228,7 @@ def water():
                   ("DepthOn", g.scalar("DepthOn", 1.0)), ("DefaultDepth", g.scalar("DefaultDepth", 1100.0)),
                   ("Shallow", colour("Shallow", 0.13, 0.62, 0.55)), ("Mid", colour("Mid", 0.045, 0.27, 0.47)), ("Deep", colour("Deep", 0.012, 0.075, 0.23)),
                   ("ShallowEnd", g.scalar("ShallowEnd", 700.0)), ("DeepStart", g.scalar("DeepStart", 3200.0)), ("FoamWidth", g.scalar("FoamWidth", 150.0)),
+                  ("FoamRiver", g.scalar("FoamRiver", 0.5)), ("FoamLace", g.scalar("FoamLace", 0.72)), ("FoamShow", g.scalar("FoamShow", 0.8)),
                   ("BedShow", g.scalar("BedShow", 0.6)), ("BedDepth", g.scalar("BedDepth", 70.0)), ("WaveSlope", g.scalar("WaveSlope", 0.05)),
                   ("FlowOn", g.scalar("FlowOn", 1.0)), ("FlowRate", g.scalar("FlowRate", 0.3)), ("FlowLen", g.scalar("FlowLen", 96.0)),
                   ("SwellShade", g.scalar("SwellShade", 0.055)), ("Caps", g.scalar("Caps", 0.5)), ("BreakGap", g.scalar("BreakGap", 420.0)),
