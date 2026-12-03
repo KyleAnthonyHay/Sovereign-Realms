@@ -25,7 +25,7 @@ EXE = os.path.join(ENGINE, "Engine", "Binaries", "Win64", "UnrealEditor.exe")
 PROJECT = os.environ.get("VL_PROBE_PROJECT", os.path.join(ROOT, "SovereignRealms.uproject"))
 SAVED = os.path.join(os.path.dirname(PROJECT), "Saved")
 SHOTS = os.path.join(SAVED, "Screenshots", "VL")
-BUILDING = re.compile(r"fx building: (.+?) \| team (-?\d+) \| mesh (\w+) \| at (-?\d+) (-?\d+) (-?\d+) \| size (\d+) (\d+) (\d+) \| health (\d+) of (\d+) \| site (\d)")
+BUILDING = re.compile(r"fx building: (.+?) \| team (-?\d+) \| mesh (\w+) \| at (-?\d+) (-?\d+) (-?\d+) \| size (\d+) (\d+) (\d+) \| health (\d+) of (\d+) \| site (\d) \| roof (-?\d+) (-?\d+) (-?\d+)")
 
 
 class Game:
@@ -104,8 +104,9 @@ class Game:
 def buildings(game):
     out = []
     for m in BUILDING.finditer(game.ask("vl.FX list", 0.8)):
-        name, team, mesh, x, y, z, sx, sy, sz, hp, mhp, site = m.groups()
-        out.append(dict(name=name, team=int(team), mesh=mesh, x=float(x), y=float(y), z=float(z), sx=float(sx), sy=float(sy), sz=float(sz), site=site == "1"))
+        name, team, mesh, x, y, z, sx, sy, sz, hp, mhp, site, rx, ry, rz = m.groups()
+        out.append(dict(name=name, team=int(team), mesh=mesh, x=float(x), y=float(y), z=float(z), sx=float(sx), sy=float(sy), sz=float(sz), site=site == "1",
+                        roof=(float(rx), float(ry), float(rz))))
     return out
 
 
@@ -187,7 +188,7 @@ def shots(game):
         x, y, z = look(game, wood)
         time.sleep(1.5)
         for k, t in enumerate((0.15, 0.3, 0.5)):
-            game.send("vl.FX stone %.0f %.0f %.0f" % (x, y, wood["z"]))
+            game.send("vl.FX stone %.0f %.0f %.0f" % (wood["roof"][0], wood["roof"][1], wood["z"]))      # (inside its walls, as the catapult aims)
             time.sleep(t)
             game.shot("stone_%d" % k, 0.6)
         game.send("vl.FX stone %.0f %.0f g" % (x - wood["sx"] * 0.5 - 500.0, y - wood["sy"] * 0.5 - 300.0))

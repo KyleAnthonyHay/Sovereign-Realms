@@ -78,6 +78,8 @@ public:
 	 *  (on a building: its roof or wall top over the point). */
 	static FVector StoneHit(const UObject* WorldContext, AActor* Building, const FVector& At);
 
+	/** Where a building's first roof is (where its smoke rises); with no sections, where it stands. */
+	FVector RoofPoint(const AActor* Building);
 	void LogStats() const;
 	int32 NumBodies() const;
 	int32 NumCollapses() const { return Collapses.Num(); }

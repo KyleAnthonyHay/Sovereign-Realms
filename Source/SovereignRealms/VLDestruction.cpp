@@ -768,6 +768,17 @@ FVector UVLDestruction::StoneHit(const UObject* WorldContext, AActor* Building, 
 	return P;
 }
 
+FVector UVLDestruction::RoofPoint(const AActor* Building)
+{
+	const UStaticMeshComponent* Comp = BuildingMesh(Building);
+	const FBreakSet* Set = Comp ? SetFor(Comp->GetStaticMesh()) : nullptr;
+	if (Set && Set->Roofs.Num() > 0)
+	{
+		return Comp->GetComponentTransform().TransformPosition(Set->Roofs[0]);
+	}
+	return Building ? Building->GetActorLocation() : FVector::ZeroVector;
+}
+
 void UVLDestruction::LogStats() const
 {
 	int32 Sinking = 0;
@@ -898,8 +909,9 @@ namespace
 					if (A && B.IsAlive() && Comp && Comp->GetStaticMesh())
 					{
 						const FBox Box = Comp->Bounds.GetBox();
-						UE_LOG(LogSovereignRealms, Log, TEXT("fx building: %s | team %d | mesh %s | at %.0f %.0f %.0f | size %.0f %.0f %.0f | health %.0f of %.0f | site %d"), *B.Name, B.Team, *Comp->GetStaticMesh()->GetName(),
-							A->GetActorLocation().X, A->GetActorLocation().Y, A->GetActorLocation().Z, Box.GetSize().X, Box.GetSize().Y, Box.GetSize().Z, B.Health, B.MaxHealth, B.IsSite() ? 1 : 0);
+						const FVector Roof = D->RoofPoint(A);
+						UE_LOG(LogSovereignRealms, Log, TEXT("fx building: %s | team %d | mesh %s | at %.0f %.0f %.0f | size %.0f %.0f %.0f | health %.0f of %.0f | site %d | roof %.0f %.0f %.0f"), *B.Name, B.Team, *Comp->GetStaticMesh()->GetName(),
+							A->GetActorLocation().X, A->GetActorLocation().Y, A->GetActorLocation().Z, Box.GetSize().X, Box.GetSize().Y, Box.GetSize().Z, B.Health, B.MaxHealth, B.IsSite() ? 1 : 0, Roof.X, Roof.Y, Roof.Z);
 					}
 				}
 			}

@@ -3173,6 +3173,10 @@ A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotati
   (`vl.FX.Break.Distance`); a building over the budget, or with no sections, slumps into the ground the old way
   (`vl.FX.Break 0`: all of them do). The section actors are recycled. Nothing of it is replicated or needs to be:
   each game shows the fall of what its own copy of the battle says has fallen.
+  Measured (2026-12-03, UE 5.9 Development, `-game` 1600 x 900, Realm v3 Test World, 24 buildings of one side brought
+  down in one frame with 14 burning: 5 fell in sections with 14 bodies, 19 slumped): 26.3 ms a frame on average while
+  they fell against 20.6 ms before, the worst frame of the fall 43 ms; this code's own share 0.04 ms a frame. The one
+  long frame (0.67 s, at 2.6 s) is the battle freeing 24 footprints at once, 36 ms of path grid each, as before.
 - **Making the assets** (the editor open, UE 5.9):
 
   | Step | Command | Writes |
