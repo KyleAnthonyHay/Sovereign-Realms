@@ -803,12 +803,21 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 void AVLHUD::DrawNewGamePanel(float CentreX)
 {
 	// the maps above the difficulties: a card each, its sky-view picture on the left, its name and note beside it; up to
-	// four to a row (three rows of two at most, then four)
-	const TArray<int32> Order = VLMaps::InMenuOrder();
+	// four to a row (three rows of two at most, then four). The Test Worlds (EVLMapKind::Test) have their own section
+	// under the maps, TEST WORLDS, on the same grid (the owner, 2026-12-03)
+	const TArray<int32> All = VLMaps::InMenuOrder();
+	TArray<int32> Order, Tests;
+	for (const int32 i : All)
+	{
+		(VLMaps::Get(i).Kind == EVLMapKind::Test ? Tests : Order).Add(i);
+	}
 	const int32 Cols = Order.Num() <= 4 ? FMath::Max(Order.Num(), 1) : FMath::Min(FMath::DivideAndRoundUp(Order.Num(), 2), 4);
 	const int32 Rows = FMath::DivideAndRoundUp(Order.Num(), Cols);
-	const float CardH = 140.f, CardGap = 12.f;
-	const float MapsH = Rows * CardH + (Rows - 1) * CardGap;
+	const int32 TestRows = FMath::DivideAndRoundUp(Tests.Num(), Cols);
+	const float CardH = 140.f, CardGap = 12.f, SectionH = 44.f;
+	const float GridH = Rows * CardH + (Rows - 1) * CardGap;
+	const float TestsH = TestRows > 0 ? SectionH + TestRows * CardH + (TestRows - 1) * CardGap : 0.f;
+	const float MapsH = GridH + TestsH;
 	const FFit Fit(*this, FitScale(1390.f, 92.f + MapsH + 16.f + 3.f * 86.f + 98.f));
 	const float W = U(1390.f), RowH = U(76.f), MapH = U(MapsH);
 	const float H = U(92.f) + MapH + U(16.f) + 3.f * (RowH + U(10.f)) + U(98.f);
@@ -819,11 +828,10 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 	float RY = Y + U(88.f);
 	{
 		const float Gap = U(CardGap), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(CardH);
-		for (int32 k = 0; k < Order.Num(); ++k)
+		auto Card = [&](int32 i, const FBox2D& Box)
 		{
-			const int32 i = Order[k];
-			const float MX = X + U(40.f) + (k % Cols) * (MW + Gap), MY = RY + (k / Cols) * (MH + Gap);
-			const FBox2D Box(FVector2D(MX, MY), FVector2D(MX + MW, MY + MH));
+			const FVLMap& M = VLMaps::Get(i);
+			const bool bTest = M.Kind == EVLMapKind::Test;
 			const FBtn B = Button(Box, VLId::MapCard + i);
 			const bool bChosen = PickMap == i;
 			ButtonFrame(Box, B, true, bChosen);
@@ -838,17 +846,19 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 				TX = Box.Min.X + In + Side + U(14.f);
 			}
 			const float TW = Box.Max.X - U(12.f) - TX;
-			Text(MapName(i), TX, Box.Min.Y + U(13.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
+			// (a Test World's card under its section's heading: the name of its level's own map, "Stormcrag")
+			const int32 Own = bTest ? VLMaps::Find(M.Path, false) : INDEX_NONE;
+			Text(Own != INDEX_NONE ? VLMaps::Get(Own).Name : MapName(i), TX, Box.Min.Y + U(13.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
 			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(34.f), Box.Max.Y - U(34.f), U(24.f)); }
 			float LY = Box.Min.Y + U(41.f);
-			if (VLMaps::Get(i).Kind != EVLMapKind::Battle)
+			if (M.Kind != EVLMapKind::Battle)
 			{
-				Text(VLMaps::Get(i).Kind == EVLMapKind::Test ? TEXT("TEST") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
+				Text(bTest ? TEXT("TEST WORLD") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
 				LY += U(20.f);
 			}
 			// the note, wrapped to the card: as many lines as its height takes (a note longer than that ends in "...")
 			TArray<FString> Words;
-			FString(VLMaps::Get(i).Note).ParseIntoArray(Words, TEXT(" "));
+			FString(M.Note).ParseIntoArray(Words, TEXT(" "));
 			const float LineH = U(17.f);
 			const int32 MaxLines = FMath::Max(1, FMath::FloorToInt((Box.Max.Y - U(6.f) - LY) / LineH));
 			TArray<FString> Lines;
@@ -885,6 +895,28 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 				LY += LineH;
 			}
 			if (B.bClicked) { Click(); PickMap = i; }
+		};
+		auto Grid = [&](const TArray<int32>& Maps, float Top)
+		{
+			for (int32 k = 0; k < Maps.Num(); ++k)
+			{
+				const float MX = X + U(40.f) + (k % Cols) * (MW + Gap), MY = Top + (k / Cols) * (MH + Gap);
+				Card(Maps[k], FBox2D(FVector2D(MX, MY), FVector2D(MX + MW, MY + MH)));
+			}
+		};
+		Grid(Order, RY);
+		if (Tests.Num() > 0)
+		{
+			// the section's heading, as the Settings screen's (gold capitals, a bronze rule to the right edge)
+			const float HY = RY + U(GridH) + U(12.f), LX = X + U(40.f), VX = X + W - U(40.f);
+			const TCHAR* Head = TEXT("TEST WORLDS");
+			Text(Head, LX, HY, U(14.f), Gold, AlignLeft, Bold, U(2.f));
+			const float HW = TextSize(Head, U(14.f), Bold, U(2.f)).X;
+			const FString SubLine = TEXT("both sides maxed out  ·  dev tools on F10");
+			const float SW = TextSize(SubLine, U(13.f)).X;
+			Text(SubLine, LX + HW + U(14.f), HY + U(1.f), U(13.f), DimInk);
+			Fill(LX + HW + U(14.f) + SW + U(12.f), HY + U(10.f), FMath::Max(0.f, VX - LX - HW - SW - U(26.f)), FMath::Max(1.f, U(1.f)), A(Bronze, 0.8f));
+			Grid(Tests, RY + U(GridH) + U(SectionH));
 		}
 		RY += MapH + U(16.f);
 	}
