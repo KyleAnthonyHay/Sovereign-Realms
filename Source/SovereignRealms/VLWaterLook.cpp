@@ -64,7 +64,8 @@ namespace
 			}
 			if (Args.Num() >= 2)
 			{
-				UE_LOG(LogSovereignRealms, Log, TEXT("water: %.0f cm from the shore at %s %s"), Look->ShoreDistance(FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]))), *Args[0], *Args[1]);
+				UE_LOG(LogSovereignRealms, Log, TEXT("water: %.0f cm from the shore at %s %s, level %.0f"), Look->ShoreDistance(FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]))), *Args[0], *Args[1],
+					UVLGrid::Get(World) ? UVLGrid::Get(World)->WaterLevelAt(FVector(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]), 0.f)) : 0.f);
 			}
 			UE_LOG(LogSovereignRealms, Log, TEXT("water: %s"), *Look->Describe());
 		}));

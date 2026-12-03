@@ -137,7 +137,11 @@ if (up > 0.5)
     float fw = abs(1.0 - 2.0 * p0);
     float3 fcol = lerp(fa, fb, fw);
     col = lerp(col, fcol, fl);
-    float streak = saturate((fcol.b - 0.66) * 5.0) * fl;
+    // streaks of foam on the current: the texture's bright texels drawn out along it (sampled 2.5 times as long that way)
+    float2 suvw = wuv - fdir * dot(wuv, fdir) * 0.6;
+    float sa = Texture2DSample(Tex, TexSampler, suvw - fdir * floor(p0 * FlowLen) * texel * 0.4).b;
+    float sb = Texture2DSample(Tex, TexSampler, suvw - fdir * floor(p1 * FlowLen) * texel * 0.4 + float2(0.5, 0.31)).b;
+    float streak = (saturate((sa - 0.6) * 5.0) * (1.0 - fw) + saturate((sb - 0.6) * 5.0) * fw) * fl;
     g *= 1.0 - fl;
     Glint = saturate(g);
     float shallow = 1.0 - smoothstep(0.0, ShallowEnd, d);
@@ -163,19 +167,21 @@ if (up > 0.5)
     float w3 = (q.x + q.y * 0.3) * 0.021 + T * 1.4;
     float off = saturate(d / 600.0);
     float sw = sin(w1) + 0.8 * sin(w2) + 0.35 * sin(w3);
-    water *= 1.0 + SwellShade * sw * open * (0.4 + 0.6 * off);
+    // (it comes in sets: wide patches of it drifting over the sea, calm water between them, never one even stripe)
+    float sets = saturate(0.5 + 0.5 * sin(q.x * 0.0011 - q.y * 0.0007 + T * 0.10) + 0.45 * sin(q.x * 0.0006 + q.y * 0.0015 - T * 0.07));
+    water *= 1.0 + SwellShade * sw * open * (0.4 + 0.6 * off) * (0.25 + 0.75 * sets);
     // a few whitecaps on the highest crests, far from the shore, on the sea only
     float cap = saturate((sw - 1.5) * 4.0) * step(0.7, n) * saturate(open * 2.0 - 1.0) * off * Caps;
     // breakers: thin broken lines of foam that run in to the shore one after another (not in a river's current)
     float bph = frac(d / BreakGap + T * BreakRate + Texture2DSample(Tex, TexSampler, P.xy / 3200.0).g * 0.6);
     float brk = step(bph, 0.13) * step(0.5, n) * (1.0 - smoothstep(BreakReach * 0.35, BreakReach, d)) * smoothstep(reach * 0.7, reach * 1.6, d)
         * saturate(open * 1.6) * (1.0 - fl) * Breakers * ShoreOn;
-    water = lerp(water, float3(0.92, 0.97, 1.0), saturate(cap + brk + streak * 0.4));
+    water = lerp(water, float3(0.92, 0.97, 1.0), saturate(cap + brk + streak * 0.6));
     col = lerp(col, water, DepthOn);
     col = lerp(col, float3(0.86, 0.95, 1.0), saturate(g) * lerp(1.0, 1.0 - 0.6 * shallow, DepthOn));
     // a gentle swell: the surface tilts a little, in steps of two texels (it mirrors the sky, so this is what is seen)
     float2 grad = float2(0.6, 0.8) * cos(w1) + float2(-0.8, 0.55) * cos(w2) * 0.8 + float2(1.0, 0.3) * cos(w3) * 0.35;
-    Wave = normalize(float3(-grad * WaveSlope * DepthOn * (0.4 + 0.6 * off) * lerp(0.3, 1.0, open), 1.0));
+    Wave = normalize(float3(-grad * WaveSlope * DepthOn * (0.4 + 0.6 * off) * lerp(0.3, 1.0, open) * (0.45 + 0.55 * sets), 1.0));
 }
 else
 {
@@ -216,7 +222,7 @@ def water():
                   ("ShallowEnd", g.scalar("ShallowEnd", 700.0)), ("DeepStart", g.scalar("DeepStart", 3200.0)), ("FoamWidth", g.scalar("FoamWidth", 150.0)),
                   ("BedShow", g.scalar("BedShow", 0.6)), ("BedDepth", g.scalar("BedDepth", 70.0)), ("WaveSlope", g.scalar("WaveSlope", 0.05)),
                   ("FlowOn", g.scalar("FlowOn", 1.0)), ("FlowRate", g.scalar("FlowRate", 0.3)), ("FlowLen", g.scalar("FlowLen", 96.0)),
-                  ("SwellShade", g.scalar("SwellShade", 0.07)), ("Caps", g.scalar("Caps", 0.5)), ("BreakGap", g.scalar("BreakGap", 420.0)),
+                  ("SwellShade", g.scalar("SwellShade", 0.055)), ("Caps", g.scalar("Caps", 0.5)), ("BreakGap", g.scalar("BreakGap", 420.0)),
                   ("BreakRate", g.scalar("BreakRate", 0.22)), ("BreakReach", g.scalar("BreakReach", 1100.0)), ("Breakers", g.scalar("Breakers", 0.5))],
                  "pixel water", outputs=[("Glint", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1), ("Wave", CT.CMOT_FLOAT3)])
     vc = g.node(unreal.MaterialExpressionVertexColor)

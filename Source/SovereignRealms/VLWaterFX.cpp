@@ -31,6 +31,8 @@ namespace
 
 	constexpr float WakeFrom = 150.f;           // cm/s: slower than this a ship has no wake
 	constexpr float FullWay = 1080.f;           // cm/s: the troop ship's cruise (the wake's full strength)
+	constexpr float WetStrip = 58.f;            // cm over the water a unit's feet may be and still splash (the beach's wet sand is 25 to 50)
+	constexpr float EdgeReach = 115.f;          // ... with open water this near it
 	constexpr float FloatSeconds = 5.5f;        // a piece is held up by the water this long, then it goes under
 	constexpr float DebrisSeconds = 13.f;       // ... and is gone by then wherever it lies
 	constexpr float SinkFoamSeconds = 8.f;      // bubbles and foam over a hull going down (it is under after 6)
@@ -46,7 +48,7 @@ namespace
 		}
 	}
 
-	FAutoConsoleCommandWithWorldAndArgs CmdWaterFX(TEXT("vl.WaterFX"), TEXT("vl.WaterFX [splash X Y [0|1|2] | sink [team]]: what the water's effects are doing; a splash there (cm); the nearest ship of that side (default 1, the enemy) is sunk by a blow"),
+	FAutoConsoleCommandWithWorldAndArgs CmdWaterFX(TEXT("vl.WaterFX"), TEXT("vl.WaterFX [splash X Y [0|1|2] | spray | sink [team]]: what the water's effects are doing; a splash there (cm); every ship with a wake throws its bow spray now; the nearest ship of that side (default 1, the enemy) is sunk by a blow"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLWaterFX* FX = UVLWaterFX::Get(World);
@@ -61,6 +63,39 @@ namespace
 				FVector At(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), 0.f);
 				At.Z = Grid ? Grid->WaterLevelAt(At) : 0.f;
 				UE_LOG(LogSovereignRealms, Log, TEXT("waterfx: splash at %s: %s"), *At.ToCompactString(), UVLWaterFX::Splash(World, At, Args.Num() > 3 ? FCString::Atoi(*Args[3]) : 1) ? TEXT("shown") : TEXT("not shown"));
+			}
+			else if (Verb == TEXT("wade"))
+			{
+				// (why a unit does or does not splash: its feet, the water under it and beside it)
+				const UVLBattle* Battle = UVLBattle::Get(World);
+				const UVLGrid* Grid = UVLGrid::Get(World);
+				int32 Shown = 0;
+				for (const AVLKing* Unit : Battle && Grid ? Battle->AllUnits() : TArray<AVLKing*>())
+				{
+					if (!Unit || !Unit->IsAlive())
+					{
+						continue;
+					}
+					const FVector Feet = Unit->GetFeet();
+					float Beside = -BIG_NUMBER;
+					for (const FVector2D& Off : { FVector2D(140.f, 0.f), FVector2D(-140.f, 0.f), FVector2D(0.f, 140.f), FVector2D(0.f, -140.f) })
+					{
+						Beside = FMath::Max(Beside, Grid->WaterLevelAt(Feet + FVector(Off.X, Off.Y, 0.f)));
+					}
+					if (Beside > Feet.Z - 400.f && Shown++ < 16)
+					{
+						UE_LOG(LogSovereignRealms, Log, TEXT("waterfx: wade? %s feet %s, water under %.0f, beside %.0f, speed %.0f"), *Unit->GetName(), *Feet.ToCompactString(),
+							FMath::Max(Grid->WaterLevelAt(Feet), -99999.f), Beside, Unit->GetVelocity().Size2D());
+					}
+				}
+			}
+			else if (Verb == TEXT("ships"))
+			{
+				FX->LogShips();
+			}
+			else if (Verb == TEXT("spray"))
+			{
+				FX->SprayNow();
 			}
 			else if (Verb == TEXT("sink"))
 			{
@@ -109,6 +144,7 @@ bool UVLWaterFX::Load()
 		return LoadObject<UNiagaraSystem>(nullptr, *FString::Printf(TEXT("/Game/FX/water/%s.%s"), Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	};
 	WakeSys = Sys(TEXT("NS_Water_Wake"));
+	WakeSlowSys = Sys(TEXT("NS_Water_WakeSlow"));
 	SpraySys = Sys(TEXT("NS_Water_BowSpray"));
 	WadeSys = Sys(TEXT("NS_Water_Wade"));
 	SinkSys = Sys(TEXT("NS_Water_Sink"));
@@ -116,7 +152,7 @@ bool UVLWaterFX::Load()
 	SplashSys.Add(Sys(TEXT("NS_Water_SplashSmall")));
 	SplashSys.Add(Sys(TEXT("NS_Water_Splash")));
 	SplashSys.Add(Sys(TEXT("NS_Water_SplashBig")));
-	bLoaded = WakeSys && SpraySys && WadeSys && SinkSys && SplashSys[0] && SplashSys[1] && SplashSys[2];
+	bLoaded = WakeSys && WakeSlowSys && SpraySys && WadeSys && SinkSys && SplashSys[0] && SplashSys[1] && SplashSys[2];
 	SplashTokens = 8.f;
 	UE_LOG(LogSovereignRealms, Log, TEXT("waterfx: %s"), bLoaded ? TEXT("the water's Niagara systems are loaded") : TEXT("a Niagara system of /Game/FX/water is missing: no water effects"));
 	return bLoaded;
@@ -200,6 +236,18 @@ bool UVLWaterFX::SplashAt(const FVector& At, int32 Size)
 		ENCPoolMethod::AutoRelease, true) != nullptr;
 }
 
+void UVLWaterFX::LogShips() const
+{
+	for (const FShipFx& S : Ships)
+	{
+		const AVLTroopShip* Ship = S.Ship.Get();
+		const UNiagaraComponent* Wake = S.Wake.Get();
+		UE_LOG(LogSovereignRealms, Log, TEXT("waterfx: ship %s way %.0f cm/s, %.0f m off, seen %d, wake %s%s, half length %.0f, half beam %.0f, sunk %.1f s"), Ship ? *Ship->GetName() : TEXT("(gone)"), S.Speed, S.Dist / 100.f,
+			S.bSeen ? 1 : 0, S.bWake ? TEXT("wanted") : TEXT("no"), Wake ? *FString::Printf(TEXT(", its system %s, state %d, at %s"), Wake->IsActive() ? TEXT("active") : TEXT("off"),
+				int32(Wake->GetExecutionState()), *Wake->GetComponentLocation().ToCompactString()) : TEXT(", no component"), S.HalfLength, S.HalfBeam, S.SinkT);
+	}
+}
+
 AVLTroopShip* UVLWaterFX::NearestShip(int32 Team) const
 {
 	const UVLFleet* Fleet = UVLFleet::Get(this);
@@ -224,7 +272,8 @@ void UVLWaterFX::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	UWorld* World = GetWorld();
 	FVector EyeAt;
-	if (!World || World->IsPaused() || DeltaTime <= 0.f || !World->HasBegunPlay() || !Eye(EyeAt) || !Load())
+	// (the systems are loaded once the level has run a moment, not at its first frame)
+	if (!World || World->IsPaused() || DeltaTime <= 0.f || !World->HasBegunPlay() || World->GetTimeSeconds() < 1.5f || !Eye(EyeAt) || !Load())
 	{
 		return;
 	}
@@ -319,9 +368,12 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 			}
 		}
 		// ---- going down, and the water closing over it
-		if (UNiagaraComponent* Wake = S.Wake.Get())
+		for (const TWeakObjectPtr<UNiagaraComponent>& W : { S.Wake, S.WakeSlow })
 		{
-			Wake->Deactivate();
+			if (UNiagaraComponent* Wake = W.Get())
+			{
+				Wake->Deactivate();
+			}
 		}
 		const float Before = S.SinkT;
 		S.SinkT += Dt;
@@ -333,8 +385,7 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 			{
 				if (UNiagaraComponent* Foam = MakeComponent(SinkSys, nullptr))
 				{
-					Foam->SetFloatParameter(TEXT("HalfLength"), S.HalfLength * 0.85f);
-					Foam->SetFloatParameter(TEXT("HalfBeam"), S.HalfBeam * 0.9f);
+					Foam->SetWorldScale3D(FVector(S.HalfLength * 0.85f / 1000.f, S.HalfBeam * 0.9f / 300.f, 1.f));     // (drawn for 20 m by 6 m: SINK_LENGTH, SINK_BEAM)
 					Foam->Activate(true);
 					S.Sink = Foam;
 				}
@@ -342,9 +393,6 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 			if (UNiagaraComponent* Foam = S.Sink.Get())
 			{
 				Foam->SetWorldLocationAndRotation(FVector(Mid.X, Mid.Y, SeaZ + 3.f), FRotator(0.f, S.LastXf.Rotator().Yaw, 0.f));
-				// it wells up as the hull goes, most as the deck goes under, and dies away over where it was
-				const float A = S.SinkT / SinkFoamSeconds;
-				Foam->SetFloatParameter(TEXT("Rate"), S.SinkT >= SinkFoamSeconds ? 0.f : 26.f * FMath::Clamp(FMath::Min(A * 5.f, (1.f - A) * 2.2f), 0.f, 1.f));
 			}
 			// the stern goes under first (it goes down by the stern), then the waist, then the bow
 			auto Crossed = [&](float T) { return Before < T && S.SinkT >= T; };
@@ -380,6 +428,8 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 	{
 		Ships[i].bWake = true;
 	}
+	const bool bSprayNow = bSprayAsked;
+	bSprayAsked = false;
 	WakesNow = Wanting.Num();
 	WakeMost = FMath::Max(WakeMost, WakesNow);
 	const UVLWaterLook* Look = UVLWaterLook::Get(this);
@@ -390,47 +440,63 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 		{
 			continue;
 		}
-		UNiagaraComponent* Wake = S.Wake.Get();
-		if (!S.bWake)
-		{
-			if (Wake && Wake->IsActive())
-			{
-				Wake->Deactivate();         // (what is on the water lives out its second or two)
-			}
-			continue;
-		}
-		const FVLShipPlan& P = Ship->Plan();
-		if (!Wake && Ship->Hull)
-		{
-			Wake = MakeComponent(WakeSys, Ship->Hull);
-			if (Wake)
-			{
-				Wake->SetRelativeLocation(FVector(P.StemX - 90.f, 0.f, 4.f));
-				Wake->SetFloatParameter(TEXT("Length"), P.StemX - P.SternX - 90.f);
-				Wake->SetFloatParameter(TEXT("HalfBeam"), P.HalfBeam);
-				S.Wake = Wake;
-			}
-		}
-		if (!Wake)
-		{
-			continue;
-		}
+		// Two strengths of wake, a component each (made when first wanted): the full one from 6 m/s (5.4 once it is on), the
+		// slight one below; the one not wanted is switched off and what it left on the water lives out its seconds.
+		// Going astern there is none (the bow wave would be at the wrong end).
 		const float F = FMath::Clamp(FMath::Abs(S.Speed) / FullWay, 0.f, 1.5f);
 		const bool bAhead = S.Speed > 0.f;
-		Wake->SetFloatParameter(TEXT("Rate"), bAhead ? 2.f + 9.f * F : 0.f);        // (going astern: no bow wave, the foam only)
-		Wake->SetFloatParameter(TEXT("FoamRate"), 3.f + 9.f * F);
-		Wake->SetFloatParameter(TEXT("Throw"), 170.f + 230.f * F);
-		if (!Wake->IsActive())
+		const FVLShipPlan& P = Ship->Plan();
+		S.bFast = S.bWake && bAhead && FMath::Abs(S.Speed) > (S.bFast ? 540.f : 600.f);
+		const int32 Want = !S.bWake || !bAhead ? -1 : (S.bFast ? 0 : 1);
+		const FVector Bow = Ship->GetActorTransform().TransformPosition(FVector(P.StemX - 90.f, 0.f, 0.f));
+		for (int32 k = 0; k < 2; ++k)
 		{
-			Wake->Activate(false);
+			TWeakObjectPtr<UNiagaraComponent>& Slot = k == 0 ? S.Wake : S.WakeSlow;
+			UNiagaraComponent* Wake = Slot.Get();
+			if (k != Want)
+			{
+				if (Wake && Wake->IsActive())
+				{
+					Wake->Deactivate();
+				}
+				continue;
+			}
+			if (!Wake && Ship->Hull)
+			{
+				Wake = MakeComponent(k == 0 ? WakeSys : WakeSlowSys, Ship->Hull);
+				if (Wake)
+				{
+					// (it is the ship's, and goes with it; but it is put on the WATER each frame: the hull rides a hand or
+					// two under its pivot and heaves, and what lies under the sheet is not seen. Its system is drawn for a
+					// hull 22 m by 6 m (build_water_fx.py: WAKE_LENGTH, WAKE_BEAM): scaled to this one's.)
+					Wake->SetUsingAbsoluteLocation(true);
+					Wake->SetUsingAbsoluteRotation(true);
+					Wake->SetUsingAbsoluteScale(true);
+					Wake->SetWorldScale3D(FVector((P.StemX - P.SternX - 90.f) / 2200.f, P.HalfBeam / 300.f, 1.f));
+					Slot = Wake;
+				}
+			}
+			if (Wake)
+			{
+				Wake->SetWorldLocationAndRotation(FVector(Bow.X, Bow.Y, SeaZ + 5.f), FRotator(0.f, Ship->GetActorRotation().Yaw, 0.f));
+				if (!Wake->IsActive())
+				{
+					Wake->Activate(false);
+				}
+			}
+		}
+		if (Want < 0)
+		{
+			continue;
 		}
 		// under full sail on open water the bow meets a swell now and then
 		S.SprayIn -= Dt;
-		if (S.SprayIn <= 0.f)
+		if (S.SprayIn <= 0.f || bSprayNow)
 		{
-			S.SprayIn = FMath::FRandRange(1.6f, 3.4f);
-			const FVector Stem = Ship->GetActorTransform().TransformPosition(FVector(P.StemX - 60.f, 0.f, 25.f));
-			if (bAhead && F > 0.55f && SplashTokens >= 1.f && (!Look || Look->ShoreDistance(FVector2D(Stem)) > 1200.f))
+			S.SprayIn = FMath::FRandRange(2.4f, 5.f);
+			FVector Stem = Ship->GetActorTransform().TransformPosition(FVector(P.StemX - 60.f, 0.f, 0.f));
+			Stem.Z = SeaZ + 25.f;
+			if (bSprayNow || (bAhead && F > 0.55f && SplashTokens >= 1.f && (!Look || Look->ShoreDistance(FVector2D(Stem)) > 1200.f)))
 			{
 				SplashTokens -= 1.f;
 				++Sprays;
@@ -611,6 +677,7 @@ void UVLWaterFX::TickWades(float Dt, const FVector& EyeAt)
 		return;
 	}
 	const float Far = CVarDist.GetValueOnGameThread() * 45.f;        // (0.45 of the distance, in cm)
+	const UVLWaterLook* Look = UVLWaterLook::Get(this);
 	const int32 Cap = FMath::Max(CVarWades.GetValueOnGameThread(), 0);
 	auto Wading = [&](const AVLKing* Unit, FVector& OutAt, float& OutSpeed)
 	{
@@ -621,9 +688,30 @@ void UVLWaterFX::TickWades(float Dt, const FVector& EyeAt)
 		OutSpeed = float(Unit->GetVelocity().Size2D());
 		const FVector Feet = Unit->GetFeet();
 		const float Water = Grid->WaterLevelAt(Feet);
-		OutAt = FVector(Feet.X, Feet.Y, Water + 2.f);
-		// its feet under the water (down to the beds, 2 m under: deeper it is no wading), on the move, near enough to be seen
-		return OutSpeed > 60.f && Water > Feet.Z + 6.f && Water < Feet.Z + 230.f && FVector::DistSquared(EyeAt, Feet) < FMath::Square(Far);
+		OutAt = FVector(Feet.X, Feet.Y, FMath::Max(Water, float(Feet.Z)) + 2.f);
+		// on the move, near enough to be seen, and in the shallows: its feet under the water (down to the beds, 2 m
+		// under: deeper is no wading), or on the wet sand within a stride of the water (UVLShore's beach, where the
+		// foam breaks: today's maps let no unit further in than that)
+		if (OutSpeed <= 60.f || FVector::DistSquared(EyeAt, Feet) > FMath::Square(Far))
+		{
+			return false;
+		}
+		if (Water > Feet.Z + 6.f && Water < Feet.Z + 230.f)
+		{
+			return true;
+		}
+		if (!Look || Water < Feet.Z - WetStrip)
+		{
+			return false;
+		}
+		for (const FVector2D& Off : { FVector2D(EdgeReach, 0.f), FVector2D(-EdgeReach, 0.f), FVector2D(0.f, EdgeReach), FVector2D(0.f, -EdgeReach) })
+		{
+			if (Look->ShoreDistance(FVector2D(Feet) + Off) > 0.f)
+			{
+				return true;        // (open water a stride from it: it is on the wet sand)
+			}
+		}
+		return false;
 	};
 	// those wading: followed every frame; let go half a second after the last time they were found wading
 	for (int32 i = Wades.Num() - 1; i >= 0; --i)
@@ -653,11 +741,14 @@ void UVLWaterFX::TickWades(float Dt, const FVector& EyeAt)
 		if (W.Keep >= 0.5f)
 		{
 			Fx->SetWorldLocation(At);
-			Fx->SetFloatParameter(TEXT("Rate"), 3.f + 6.f * FMath::Clamp(Speed / 760.f, 0.f, 1.f));
+			if (!Fx->IsActive())
+			{
+				Fx->Activate(false);
+			}
 		}
-		else
+		else if (Fx->IsActive())
 		{
-			Fx->SetFloatParameter(TEXT("Rate"), 0.f);        // (it stands, or is out of the water: the last ripples die away)
+			Fx->Deactivate();        // (it stands, or is out of the water: the last ripples die away)
 		}
 	}
 	// a share of the units a frame are looked at (each about five times a second)
@@ -685,7 +776,6 @@ void UVLWaterFX::TickWades(float Dt, const FVector& EyeAt)
 			break;
 		}
 		Fx->SetWorldLocation(At);
-		Fx->SetFloatParameter(TEXT("Rate"), 3.f + 6.f * FMath::Clamp(Speed / 760.f, 0.f, 1.f));
 		Fx->Activate(true);
 		FWade W;
 		W.Unit = Unit;

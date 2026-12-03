@@ -18,14 +18,15 @@ class UStaticMesh;
  * /Game/FX/water (Tools/ue/build_water_fx.py). All of it is looks: nothing here changes a ship, a unit or the water
  * sheets; each game shows its own (the joining game from its copies of the ships), nothing replicates and nothing is saved.
  *
- *   WAKES      a ship under way throws spray from both sides of its bow and leaves squares of foam astern, more of
- *              both the faster it goes (NS_Water_Wake: Rate, FoamRate, Throw, Length, HalfBeam); under full sail on
- *              open water its bow throws a burst now and then (NS_Water_BowSpray). One component a ship, made when it
- *              first sails, switched off while it lies still: the Wakes nearest the camera at most.
+ *   WAKES      a ship under way throws spray from both sides of its bow, sends squares of foam out from it each side
+ *              (the V) and leaves squares of foam astern: a slight wake making little way (NS_Water_WakeSlow), the
+ *              full one from 6 m/s (NS_Water_Wake), each scaled to its hull; under full sail on open water its bow
+ *              throws a burst now and then (NS_Water_BowSpray). A component a strength a ship, made when first
+ *              wanted, switched off while it lies still: the Wakes nearest the camera at most.
  *   SPLASHES   Splash(): a cannonball in the water (VLGalleon.cpp), a gangplank laid, a mast coming down, a hull
  *              going under (NS_Water_SplashSmall / Splash / SplashBig), from Niagara's own pool, PerSecond at most.
- *   WADING     a unit moving through water its feet are under (a ford, a strand) kicks up a few cubes and leaves a
- *              ripple (NS_Water_Wade): ONE component a wading unit, from a pool here, Wades at most, within WadeDist
+ *   WADING     a unit moving through water its feet are under, or over the wet sand within a stride of it (the
+ *              maps of today let no unit further in), kicks up a few cubes and leaves a ripple (NS_Water_Wade): ONE component a wading unit, from a pool here, Wades at most, within WadeDist
  *              of the camera; the units are looked at a share a frame.
  *   SINKING    "1-2 pieces break off, then the main ship sinks rather than crumbling, with appropriate water splashes
  *              and foam": the moment a ship is sunk its hull's mesh becomes its wreck's (the same hull without its
@@ -37,7 +38,7 @@ class UStaticMesh;
  *              The game's rules of a ship's death are untouched (those aboard, capture, the harbour's count).
  *
  * vl.Water.FX 0|1; vl.Water.FX.Wakes N, .Wades N, .PerSecond N, .Dist m (how far from the camera anything is shown).
- * vl.WaterFX: what is running. vl.WaterFX splash X Y [0|1|2], vl.WaterFX sink [team] (the nearest ship to the view of
+ * vl.WaterFX: what is running. vl.WaterFX splash X Y [0|1|2], vl.WaterFX spray, vl.WaterFX sink [team] (the nearest ship to the view of
  * that side, default the enemy's, takes a blow that sinks it: the real way down).
  */
 UCLASS()
@@ -57,12 +58,17 @@ public:
 	FString Describe() const;
 	/** (tests) The ship of that side nearest the camera, afloat. */
 	AVLTroopShip* NearestShip(int32 Team) const;
+	/** (tests, pictures) Every ship with a wake throws its bow spray at the next frame. */
+	void SprayNow() { bSprayAsked = true; }
+	/** (tests) Each ship's way, whether it has a wake and what its system is doing. */
+	void LogShips() const;
 
 private:
 	struct FShipFx
 	{
 		TWeakObjectPtr<AVLTroopShip> Ship;
-		TWeakObjectPtr<UNiagaraComponent> Wake;
+		TWeakObjectPtr<UNiagaraComponent> Wake;         // under full sail
+		TWeakObjectPtr<UNiagaraComponent> WakeSlow;     // making little way
 		TWeakObjectPtr<UNiagaraComponent> Sink;
 		FVector Last = FVector::ZeroVector;
 		FTransform LastXf = FTransform::Identity;
@@ -75,6 +81,7 @@ private:
 		bool bSeen = false;
 		bool bLanded = false;
 		bool bWake = false;
+		bool bFast = false;
 	};
 	struct FWade
 	{
@@ -105,6 +112,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraSystem> WakeSys;
 	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> WakeSlowSys;
+	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraSystem> SpraySys;
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraSystem> WadeSys;
@@ -124,7 +133,7 @@ private:
 	TArray<FDebris> Debris;
 	int32 WadeCursor = 0;
 	float SplashTokens = 0.f;
-	bool bLoaded = false, bTried = false;
+	bool bLoaded = false, bTried = false, bSprayAsked = false;
 	// (what was done, for vl.WaterFX and the report)
 	int32 Splashes = 0, SplashesCapped = 0, SplashesFar = 0, Sprays = 0, Sunk = 0, PiecesMade = 0, WadeMost = 0, WakeMost = 0, WakesNow = 0;
 };

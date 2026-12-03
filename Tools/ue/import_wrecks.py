@@ -12,7 +12,7 @@ import os
 
 import unreal
 
-HERE = os.path.dirname(os.path.abspath(globals().get("__file__") or r"C:/Dev/SRW-water/Tools/ue/import_wrecks.py"))
+HERE = os.path.join(os.path.abspath(unreal.Paths.project_dir()), "Tools", "ue")        # (import_assets.py: its pipeline)
 SRC = globals().get("SRC") or os.path.join(os.path.abspath(unreal.Paths.project_dir()), "SourceArt", "Meshes")
 DEST = "/Game/FX/water/Wrecks"
 eal = unreal.EditorAssetLibrary

@@ -10,10 +10,10 @@
          by the player's first ship: water_<map>_sea.png, _shore.png; --also MAP: that map opened after, its water
          pictured over its middle and at each ship (water_<map>_inland*.png: the rivers and lakes).
   wake   a scout boat and a galleon of the player's are sent out over open water; pictures under way
-         (water_<map>_wake1.png, _wake2.png) and vl.WaterFX's count of wakes.
-  wade   swordsmen put into the shallows under the first ship's gangplank and ordered ashore; a picture as they come
-         out (water_<map>_wade.png) and vl.WaterFX's count of wading units. (The maps keep troops out of the water
-         today, so the test puts them in.)
+         (water_<map>_wake1.png, _wake2.png) and vl.WaterFX's count of wakes; the galleon's bow spray (_spray.png) and
+         a broadside into the open water abeam (_ball.png: the balls' splashes).
+  wade   swordsmen put on the beach of the nearest shore berth and sent along the water's edge, one way and back;
+         pictures (water_<map>_wade1.png, _wade2.png) and vl.WaterFX's count of wading units.
   sink   an enemy galleon by the first ship, sunk by a blow (vl.WaterFX sink): pictures at 0.4, 1.6, 3.2, 5.0 and 7.5 s
          (water_<map>_sink_<n>.png) and the log's 'breaks up' line.
 
@@ -53,6 +53,24 @@ def snap(g, shots, name):
 def look(g, x, y, zoom=0.35, yaw=None):
     g.send(["vl.Mode overview", "vl.Look %.0f %.0f %.2f%s" % (x, y, zoom, "" if yaw is None else " %.0f" % yaw)])
     time.sleep(1.0)
+
+
+def view(g, x, y, z, up, back, yaw):
+    """The free camera `back` m from the point x y z on the side `yaw` looks from and `up` m over it, looking at it."""
+    r = math.radians(yaw)
+    g.send(["vl.Mode overview", "vl.View free %.0f %.0f %.0f %.1f %.1f 60" % (x - math.cos(r) * back * 100.0, y - math.sin(r) * back * 100.0, z + up * 100.0,
+                                                                             -math.degrees(math.atan2(up, back)), yaw)])
+    time.sleep(1.0)
+
+
+def waterline(g, px, py, dx, dy):
+    """From a point of a beach toward the water (dx dy): the wet sand at the water's edge (0.6 m short of the first open water)."""
+    for k in range(40):
+        x, y = px + dx * k * 50.0, py + dy * k * 50.0
+        m = re.search(r"water: ([\d.-]+) cm from the shore", g.ask("vl.Water %.0f %.0f" % (x, y), 0.25))
+        if m and float(m.group(1)) > 0.0:
+            return (x - dx * 60.0, y - dy * 60.0) if k else None
+    return None
 
 
 def fx(g):
@@ -105,39 +123,82 @@ def run(key, shots, parts, also):
         if "wake" in parts and sea:
             mx, my = (home["x"] + sea[0]) / 2.0, (home["y"] + sea[1]) / 2.0
             yaw = math.degrees(math.atan2(sea[1] - home["y"], sea[0] - home["x"]))
-            names = [spawn(g, "scout", 0, mx, my, yaw), spawn(g, "galleon", 0, mx + 1500.0 * math.sin(math.radians(yaw)), my - 1500.0 * math.cos(math.radians(yaw)), yaw)]
+            names = [spawn(g, "scout", 0, mx, my, yaw), spawn(g, "galleon", 0, sea[0], sea[1], yaw)]
             time.sleep(1.0)
-            for n in names:
-                s = ship_named(g, n) if n else None
-                if s:
-                    g.send("vl.Ship #%d sail %.0f %.0f" % (s["i"], sea[0] + (s["x"] - mx), sea[1] + (s["y"] - my)))
-            for shot, wait, zoom in (("wake1", 3.5, 0.2), ("wake2", 2.0, 0.08)):
+            far = open_water(g, dict(x=sea[0], y=sea[1]), 16000.0) or sea        # (a long leg, so they are under full sail for the pictures)
+
+            def sail():
+                for n in names:
+                    s = ship_named(g, n) if n else None
+                    if s:
+                        g.send("vl.Ship #%d sail %.0f %.0f" % (s["i"], far[0] + (s["x"] - sea[0]) * 0.3, far[1] + (s["y"] - sea[1]) * 0.3))
+
+            sail()
+            # under way: the galleon's place twice, until it makes 6 m/s (the order given again if it has not moved)
+            for k in range(14):
+                a, t = ship_named(g, names[1] or names[0]), time.time()
+                time.sleep(0.8)
+                b = ship_named(g, names[1] or names[0])
+                way = math.hypot(b["x"] - a["x"], b["y"] - a["y"]) / (time.time() - t) if a and b else 0.0
+                if way > 600.0:
+                    break
+                if way < 50.0 and k in (3, 7, 11):
+                    sail()
+            for shot, wait, zoom in (("wake1", 0.0, 0.5), ("wake2", 0.5, 0.33)):
                 time.sleep(wait)
                 s = ship_named(g, names[1] or names[0])
                 if s:
                     look(g, s["x"], s["y"], zoom)
                     snap(g, shots, "water_%s_%s" % (key, shot))
             print("  ", fx(g))
+            for line in re.findall(r"waterfx: (ship .*)", g.ask("vl.WaterFX ships", 0.4)):
+                print("    ", line)
+            # the bow's spray (thrown now, for the picture) and a broadside into the open water abeam
+            s = ship_named(g, names[1]) if names[1] else None
+            if s:
+                look(g, s["x"], s["y"], 0.3)
+                g.send("vl.WaterFX spray")
+                time.sleep(0.25)
+                snap(g, shots, "water_%s_spray" % key)
+                r = math.radians(s["yaw"] + 90.0)
+                bx, by = s["x"] + math.cos(r) * 2600.0, s["y"] + math.sin(r) * 2600.0
+                look(g, (s["x"] + bx) / 2.0, (s["y"] + by) / 2.0, 0.4)
+                since = g.size()
+                g.send(["vl.Galleon.Log 1", "vl.Galleon fire %.0f %.0f" % (bx, by)])
+                if g.wait(r"galleon: a ball of \S+ lands", 8.0, since):
+                    time.sleep(0.15)
+                    snap(g, shots, "water_%s_ball" % key)
+                else:
+                    print("  ball: no ball landed")
+            print("  ", fx(g))
         if "wade" in parts:
-            h = ship_named(g, home["name"])
-            if h and h["landed"]:
-                lx, ly = h["land"]
-                dx, dy = h["x"] - lx, h["y"] - ly
+            # a beach: a berth on a shore (not a harbour's), its gangplank's foot on the sand; troops put there walk the
+            # water's edge both ways
+            berths = [m.groups() for m in up.BERTH.finditer(g.ask("vl.Ship berths scout", 2.5)) if m.group(11) == "shore"]
+            if berths:
+                b = min(berths, key=lambda q: math.hypot(float(q[7]) - home["x"], float(q[8]) - home["y"]))
+                lx, ly, sx, sy = float(b[7]), float(b[8]), float(b[5]), float(b[6])
+                dx, dy = sx - lx, sy - ly
                 d = math.hypot(dx, dy) or 1.0
-                # in the water between the gangplank's foot and the hull, and ordered ashore past the foot
-                wx, wy = lx + dx / d * 260.0, ly + dy / d * 260.0
-                g.send(["vl.Spawn Swordsman %.0f %.0f 6" % (wx, wy)])
-                time.sleep(0.6)
-                look(g, lx, ly, 0.05)
-                g.send(["vl.Order troops %.0f %.0f" % (lx - dx / d * 900.0, ly - dy / d * 900.0)])
-                time.sleep(0.9)
-                snap(g, shots, "water_%s_wade" % key)
-                print("  ", fx(g))
-                time.sleep(1.0)
-                snap(g, shots, "water_%s_wade2" % key)
-                print("  ", fx(g))
+                dx, dy = dx / d, dy / d
+                # the waterline before the gangplank's foot and 14 m along the shore: the troops walk the wet sand between
+                a = waterline(g, lx, ly, dx, dy)
+                b2 = waterline(g, lx - dy * 1400.0, ly + dx * 1400.0, dx, dy) or waterline(g, lx + dy * 1400.0, ly - dx * 1400.0, dx, dy)
+                if a and b2:
+                    g.send(["vl.Spawn Swordsman %.0f %.0f 8" % (lx, ly)])
+                    time.sleep(0.8)
+                    g.send(["vl.SelectUnits troops", "vl.Formation column", "vl.Order troops %.0f %.0f" % a])
+                    time.sleep(4.0)
+                    view(g, a[0] + (b2[0] - a[0]) * 0.3, a[1] + (b2[1] - a[1]) * 0.3, float(b[9]), 7.0, 9.0, math.degrees(math.atan2(-dy, -dx)))
+                    for n, (to, wait) in enumerate(((b2, 1.7), (a, 4.2)), 1):
+                        g.send(["vl.Order troops %.0f %.0f" % to])
+                        time.sleep(wait)
+                        snap(g, shots, "water_%s_wade%d" % (key, n))
+                        print("  ", fx(g))
+                else:
+                    print("  wade: no waterline found by the berth at %.0f %.0f" % (lx, ly))
             else:
-                print("  wade: the first ship is not landed (no gangplank's foot to wade to)")
+                print("  wade: no berth on a shore here")
         if "sink" in parts and sea:
             h = ship_named(g, home["name"]) or home
             sx, sy = h["x"] + (sea[0] - h["x"]) * 0.28, h["y"] + (sea[1] - h["y"]) * 0.28
@@ -145,7 +206,7 @@ def run(key, shots, parts, also):
             time.sleep(1.5)
             s = ship_named(g, name) if name else None
             if s:
-                look(g, s["x"], s["y"], 0.12)
+                look(g, s["x"], s["y"], 0.42)
                 snap(g, shots, "water_%s_sink_0" % key)
                 since = g.size()
                 t0 = time.time()
@@ -176,10 +237,11 @@ def run(key, shots, parts, also):
             pts = [(float(m.group(1)), float(m.group(2)))] if m else []
             pts += [(s["x"], s["y"]) for s in g.ships()[:1]]
             for n, (x, y) in enumerate(pts):
-                look(g, x, y, 0.3)
+                look(g, x, y, 0.4)
                 snap(g, shots, "water_%s_inland%d" % (other, n))
-                look(g, x, y, 0.08)
-                snap(g, shots, "water_%s_inland%d_near" % (other, n))
+                z = float((re.search(r"level ([\d.-]+)", g.ask("vl.Water %.0f %.0f" % (x, y), 0.3)) or [0, "0"])[1])
+                view(g, x, y, z, 24.0, 10.0, 40.0)
+                snap(g, shots, "water_%s_inland%d_above" % (other, n))
     finally:
         g.stop()
 
