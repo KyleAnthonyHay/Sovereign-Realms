@@ -322,6 +322,24 @@ if (Mix > 0.0 && dl > 1.0e-4)
 """.replace("TEAM_GAIN", "1.5")
 
 
+RIM = """
+// The part taken as a ball round its middle: its outline is then an outline whatever way its blocks' flat faces look
+// (a cube's face has one normal: a rim from the faces alone lights whole faces or none). Round: how much of the ball.
+float3 Ns = normalize(P - C);
+float3 N = normalize(lerp(normalize(Nrm), Ns, Round));
+float3 V = normalize(Cam);
+float3 Ld = normalize(L.xyz + float3(0.0, 0.0, 0.001));
+float f = pow(saturate(1.0 - abs(dot(N, V))), Power);
+// the side the light stands on; and more of it looking towards the light (the moon behind them: the edge is lit)
+float l = saturate(dot(N, Ld) * 0.5 + 0.5);
+float back = 0.55 + 0.9 * saturate(-dot(V, Ld));
+float lum = dot(Base, float3(0.3, 0.59, 0.11));
+// (dark cloth and hair take less of it than steel and gold, but none stays black)
+// (and the night's cool fill: a share of its own colour, so the side away from the moon is dim, not black)
+return Rim.rgb * (f * l * l * back * Amount) * (0.35 + 1.6 * lum + 0.5 * Base) + (Base + 0.04) * Fill.rgb;
+"""
+
+
 def unit():
     """M_VoxUnit: M_Voxel for the units (the MI_King_<slot> instances, Tools/ue/import_king.py) plus the side's colour:
     "TeamMix" 1 turns the green cloth red (TEAM_SWAP). The enemy's units wear the twins MI_King_paint_Enemy and
@@ -346,8 +364,32 @@ def unit():
     em = g.node(unreal.MaterialExpressionMultiply)
     g.link(m2, em, "A")
     g.link(g.scalar("Emissive", 0.0), em, "B")
+    # THE RIM LIGHT (the owner, 2026-12-03: "pay attention to the rim light on the troops... how the sunlight, the
+    # moonlight, interacts with and reflects off"): the faces that turn away from the eye catch the light that is up,
+    # on the side it stands: gold from the low sun, blue from the moon, hardly anything at midday. The day and night
+    # says which (UVLDayNight -> MPC_DayNight: RimColor is the colour times its strength, LightDir points at the
+    # light). Without the collection (not built yet: Tools/ue/build_daynight.py) the material is as before.
+    mpc = eal.load_asset("/Game/FX/daynight/MPC_DayNight") if eal.does_asset_exist("/Game/FX/daynight/MPC_DayNight") else None
+    if mpc:
+        def collection(name):
+            c = g.node(unreal.MaterialExpressionCollectionParameter)
+            c.set_editor_property("collection", mpc)
+            c.set_editor_property("parameter_name", name)
+            return c
+        rim = g.custom(RIM, CT.CMOT_FLOAT3,
+                       [("Nrm", g.node(unreal.MaterialExpressionVertexNormalWS)), ("Cam", g.node(unreal.MaterialExpressionCameraVectorWS)),
+                        ("P", g.node(unreal.MaterialExpressionWorldPosition)), ("C", g.node(unreal.MaterialExpressionObjectPositionWS)),
+                        ("Rim", collection("RimColor")), ("L", collection("LightDir")), ("Base", m2), ("Fill", collection("FillColor")),
+                        ("Power", collection("RimPower")), ("Round", collection("RimRound")), ("Amount", g.scalar("Rim", 1.0))], "rim light")
+        add = g.node(unreal.MaterialExpressionAdd)
+        g.link(em, add, "A")
+        g.link(rim, add, "B")
+        em = add
     g.out(em, MP.MP_EMISSIVE_COLOR)
     g.finish()
+    if globals().get("UNIT_MATERIAL_ONLY"):
+        print("M_VoxUnit built (the material alone; rim light: %s)" % bool(mpc))
+        return
     # the units' instances that exist already move over to it (import_king.py parents new ones to it), and the two
     # with cloth get their enemy twin: a child instance, so it follows every other setting of its parent
     voxel = eal.load_asset(MAT_DIR + "/M_Voxel")

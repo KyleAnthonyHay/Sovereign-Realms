@@ -16,6 +16,7 @@ class UVLFootDust;
 class UVLSwordsmanCombat;
 class UVLArcherCombat;
 class UVLSpy;
+class UVLTorch;
 class UVLCatapultCombat;
 namespace VLRules { struct FTroop; }
 
@@ -209,6 +210,8 @@ public:
 	TObjectPtr<UVLArcherCombat> BowCombat;
 	UPROPERTY(Transient)
 	TObjectPtr<UVLSpy> SpyComp;
+	UPROPERTY(Transient)
+	TObjectPtr<UVLTorch> TorchComp;                 // its torch or belt lantern, once it has needed one (VLTorch.h)
 	UPROPERTY(Transient)
 	TObjectPtr<UVLCatapultCombat> SiegeCombat;      // (CompLooked bit 3)
 	uint8 CompLooked = 0;

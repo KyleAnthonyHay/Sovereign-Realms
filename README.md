@@ -3318,6 +3318,59 @@ A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotati
   a castle), `vl.FX arrow X Y Z`, `vl.FX stone X Y Z`, `vl.FX list`. `Tools/fx_probe.py` takes the pictures of each
   and measures a mass collapse.
 
+## Day and night (`UVLDayNight`, `VLDayNight.*`; torches and lanterns `UVLTorch`, `VLTorch.*`)
+
+The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day and ten of night**, on every map.
+
+- **The clock.** The time of day is a function of the match clock (`UVLBattle::GetClock`): seconds into a cycle of
+  1200, 0 sunrise, 300 midday, 600 sunset, 900 midnight. A match starts at 210 (mid morning). A paused match holds its
+  hour, a loaded one comes back at the hour it was saved. **Multiplayer**: the joining game follows the host's match
+  clock already, and the three numbers that turn it into the hour are replicated (`AVLGameState::DayBase`,
+  `DayClockBase`, `DayScale`; protocol 7), so both games stand in the same light.
+- **Every map, nothing placed.** The subsystem finds the level's own sun (the directional light that lights the
+  atmosphere), sky light, height fog and unbound post-process volume when play begins and keeps what they were built
+  with as **midday**: at 300 s a map looks exactly as `Tools/ue/build_level.py` (or the map's own build) made it. A level
+  without such a sun is left alone. `vl.DayNight 0` holds every map at midday.
+- **The sun** rises, passes through the place the level put it and sets (150 degrees of bearing; its height the
+  level's times a broad arc, so most of the day is near the built look and the last 90 s are the golden hour). The sky
+  atmosphere reddens it as it sinks; on top of that its colour goes to gold and its strength is held up (`GoldBoost`).
+  Under the horizon it lights the sky only (the dusk) and casts nothing. It turns in steps of 0.2 degrees, not every
+  frame: a light that turns every frame makes the virtual shadow maps redraw everything every frame.
+- **The moon** is a second directional light made at run time, the atmosphere's light 1: up from a minute before
+  sunset to a minute after sunrise, a bright disc (4.6 degrees; pale while the sun is up), blue light with shadows
+  (2 lux against the sun's 5.5; one of the two lights casts shadows at a time), and through it the deep blue night
+  sky. The sky light (captured live) follows, raised at night (x 4.4) so shadow sides stay blue, not black; the fog goes from
+  the map's warm haze to a blue one; a post-process volume of ours over the map's own cools and slightly desaturates
+  the night (it says exactly what the map's says at midday).
+- **`MPC_DayNight`** (`/Game/FX/daynight`) tells the materials: `RimColor`, `LightDir`, `RimPower`, `RimRound` (the
+  troops' **rim light** in `M_VoxUnit`: the outline of each part of a figure catches the light that is up, on the side it
+  stands, gold from the low sun and blue from the moon, hardly anything at midday; strongest looking towards the
+  light), `CloudTint` (`M_VoxSky`: the unlit clouds go gold, then slate blue), `StarFade` (`M_DN_Star`: 150 small
+  cubes on a dome round the camera, each twinkling in its own time), `Night`.
+- **Torches.** When it gets dark the King, swordsmen, Builders and farmhands take a torch from the belt with the left
+  hand and hold it up; when it is light they put it away. Both are animations of the procedural rig, made as the
+  sword's draw is (the hand goes back to the hip, closes on the torch, brings it round and up; it catches as it comes
+  up and is put out before it goes back; 1.2 s each way). Each unit has thresholds of its own (lights when the
+  daylight falls under 0.30 to 0.42, stows 0.22 above that) and waits 0.4 to 3.4 s of its own, so nothing flickers at
+  the light's edge and an army does not move as one. The flame is Niagara (`NS_TorchFlame`: the effects library's fire
+  cubes, small, with embers), the torch and the lantern are built from boxes at run time (one mesh each, shared).
+- **Lanterns.** Archers and Jonathan (the bow takes the left hand) wear a small lantern on the belt at the left hip,
+  always; it is lit in the dark, swings a little with the stride, and both hands stay free. The Spy keeps its own.
+- **The budget.** Only the `vl.Torch.Lights` (20) lit torches and lanterns nearest the camera have their point light on
+  (no shadows, out of the indirect lighting, eased in and out as the set changes; the rest show flame and glow), only
+  `vl.Torch.Flames` (48) within 80 m have the Niagara flame, and by day the whole pass is a pointer test per unit.
+- **Fireflies** (`NS_FireflyPocket`): at night only (from the end of dusk to the start of dawn), at most
+  `vl.Fireflies.Max` (4) pockets at once within 110 m of the camera, each by a tree or by water, each about eight
+  blinking cubes; a pocket glows for 22 to 48 s, lets its flies live out, rests 14 to 44 s and comes up somewhere else.
+- **Console.** `vl.Time` (the hour, the sun, the moon, the torches); `vl.Time <seconds | sunrise | morning | noon |
+  golden | sunset | dusk | night | midnight | predawn>`; `vl.Time scale <x>` (0 holds the hour; the host's, for both
+  games); `vl.Torch 0|1|2` (never / by the light / always), `vl.Torches`; `vl.DN.Set <name> <value>` changes one number
+  of the look in a running game (alone: the list).
+- **Assets**: `Tools/ue/build_daynight.py` (in the editor: the collection, the stars' and embers' materials, `M_VoxUnit`
+  and `M_VoxSky` again) and `Tools/fx/build_daynight_fx.py` (the two Niagara systems, with the effects library's
+  builder). A shared material cannot be saved while any game that shares the Content runs: the script tries for six
+  minutes.
+
 ## Look settings
 
 Sun, sky, fog, exposure and lamp strength are the `P` table at the top of `Tools/ue/build_level.py`; texture colours
