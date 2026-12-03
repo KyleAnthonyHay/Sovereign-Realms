@@ -1841,7 +1841,14 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 			bAny = true;
 		}
 	}
-	UE_LOG(LogSovereignRealms, Verbose, TEXT("PATH group of %d (%d searched) in %.2f ms"), Starts.Num(), Searched, (FPlatformTime::Seconds() - T0) * 1000.0);
+	const double GroupMs = (FPlatformTime::Seconds() - T0) * 1000.0;
+	UE_LOG(LogSovereignRealms, Verbose, TEXT("PATH group of %d (%d searched) in %.2f ms"), Starts.Num(), Searched, GroupMs);
+	if (GroupMs > 8.0)
+	{
+		// (perf, 2026-12-03: the long searches by name, for the next capture)
+		UE_LOG(LogSovereignRealms, Log, TEXT("PATH slow: a group of %d (%d searched, %d piece(s) of ground) to %.0f %.0f took %.1f ms; the first of them %.0f m off"),
+			Starts.Num(), Searched, ByRegion.Num(), Goal.X, Goal.Y, GroupMs, FVector::Dist2D(Starts[0], Goal) / 100.0);
+	}
 	return bAny;
 }
 

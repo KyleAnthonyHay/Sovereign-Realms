@@ -15,6 +15,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "NiagaraComponent.h"
@@ -312,6 +314,7 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 				S.SinkT = SinkFoamSeconds + 1.f;         // (met already sunk: a saved game, a late copy: nothing to show)
 			}
 			Ships.Add(S);
+			PreloadWrecks(Ship->ShipKind());
 		}
 	}
 	TArray<int32, TInlineAllocator<32>> Wanting;
@@ -504,6 +507,35 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 					ENCPoolMethod::AutoRelease, true);
 			}
 		}
+	}
+}
+
+void UVLWaterFX::PreloadWrecks(uint8 Kind)
+{
+	// (perf, 2026-12-03) the kind's wreck and its pieces are asked for in the background when the first ship of the
+	// kind is met, and kept for the match: BeginSink loaded the three on the game thread at the first sinking in view
+	// (36 to 43 ms there, a 56 to 73 ms frame). One sunk before they are in loads them as before.
+	if (WrecksAsked.Contains(Kind))
+	{
+		return;
+	}
+	WrecksAsked.Add(Kind);
+	const FString Base = WreckName(Kind);
+	for (const TCHAR* Suffix : { TEXT("_Wreck"), TEXT("_WreckA"), TEXT("_WreckB") })
+	{
+		const FString Asset = Base + Suffix;
+		const FString Package = TEXT("/Game/FX/water/Wrecks/") + Asset;
+		if (WreckMeshes.Contains(FName(*Asset)) || !FPackageName::DoesPackageExist(Package))
+		{
+			continue;
+		}
+		LoadPackageAsync(Package, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, Asset](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type)
+		{
+			if (UStaticMesh* M = Loaded ? FindObject<UStaticMesh>(Loaded, *Asset) : nullptr)
+			{
+				WreckMeshes.Add(FName(*Asset), M);
+			}
+		}));
 	}
 }
 

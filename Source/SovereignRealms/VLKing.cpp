@@ -556,6 +556,18 @@ FVector AVLKing::GetFeet() const
 void AVLKing::FollowPath(const TArray<FVector>& Points, bool bRun)
 {
 	Waypoints = Points;
+	// (2026-12-03, the "Velocity contains NaN" ensure of the warm-ups: a path with a point that is not a number never
+	// becomes a walk; the log says whose it was, so its maker can be found)
+	for (const FVector& P : Points)
+	{
+		if (P.ContainsNaN())
+		{
+			UE_LOG(LogSovereignRealms, Warning, TEXT("NAN path: %s (%s) was given a path of %d point(s) with one that is not a number; it stands (its goal %s, at %s)"),
+				*GetName(), *DisplayName, Points.Num(), *OrderGoal.ToString(), *GetActorLocation().ToString());
+			Waypoints.Reset();
+			break;
+		}
+	}
 	bAutoWalk = Waypoints.Num() > 0;
 	if (bAutoWalk)
 	{
@@ -714,6 +726,19 @@ void AVLKing::UpdateMovementSleep()
 
 void AVLKing::AddMovementInput(FVector WorldDirection, float ScaleValue, bool bForce)
 {
+	if (WorldDirection.ContainsNaN())
+	{
+		// (2026-12-03) never into the movement component: there it becomes a velocity that is not a number, an ensure
+		// (3 s of crash report in an editor build) and a unit that is nowhere. Logged with what could have made it.
+		static int32 Said = 0;
+		if (Said++ < 12)
+		{
+		UE_LOG(LogSovereignRealms, Warning, TEXT("NAN wish: %s (%s) asked to move by %s; dropped. At %s, velocity %s, %d waypoint(s), the first %s, its goal %s, yield wish %s, auto walk %d"),
+			*GetName(), *DisplayName, *WorldDirection.ToString(), *GetActorLocation().ToString(), *GetVelocity().ToString(), Waypoints.Num(),
+			Waypoints.Num() > 0 ? *Waypoints[0].ToString() : TEXT("-"), *OrderGoal.ToString(), *YieldWish.ToString(), bAutoWalk ? 1 : 0);
+		}
+		return;
+	}
 	if (bMoveAsleep)
 	{
 		SetMovementAwake(true);         // (asked to move: UpdateMovementSleep)
@@ -902,6 +927,13 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 			Push -= Dir * FMath::Min(FVector2D::DotProduct(Push, Dir), 0.f) * 0.7f;
 			Dir += Push * (1.f - D / Personal) * 0.8f;
 		}
+	}
+	// (2026-12-03, the warm-ups' "Velocity contains NaN" ensure: Dir is not made a unit again between the others, so
+	// each push is taken off along a longer Dir and in a crowd (a hundred within reach, the test world's start) it
+	// doubles its exponent until it is infinite, and the unit vector of that is not a number. Then: the way itself.)
+	if (!FMath::IsFinite(Dir.X) || !FMath::IsFinite(Dir.Y))
+	{
+		Dir = (FVector2D(Waypoints[0]) - Pos).GetSafeNormal();
 	}
 	OutWish = FVector(Dir.GetSafeNormal(), 0.f);
 	return !OutWish.IsNearlyZero();

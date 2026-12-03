@@ -413,8 +413,61 @@ int32 AVLForest::CountInstances(const UObject* WorldContext, EVLForestPart Part)
 	return N;
 }
 
+int32 AVLForest::ShowPart(const UObject* WorldContext, int32 Part, int32 Show, int32 Shadow)
+{
+	// (perf, 2026-12-03: a profiling aid. Which of the forest's populations costs the renderer what: each can be
+	// hidden, or its shadow switched off, from the console while a capture runs)
+	int32 N = 0;
+	if (UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr)
+	{
+		for (TActorIterator<AVLForest> It(World); It; ++It)
+		{
+			for (const FVLForestKind& Kind : It->Kinds)
+			{
+				UHierarchicalInstancedStaticMeshComponent* Comp = Kind.Component;
+				if (!Comp || (Part >= 0 && int32(Kind.Part) != Part))
+				{
+					continue;
+				}
+				if (Show >= 0)
+				{
+					Comp->SetVisibility(Show != 0);
+				}
+				if (Shadow >= 0)
+				{
+					Comp->SetCastShadow(Shadow != 0);
+				}
+				++N;
+				UE_LOG(LogSovereignRealms, Log, TEXT("forest: %s, part %d, %d instance(s), %s, shadow %d, cull %d to %d cm, Nanite %d"), *Comp->GetName(), int32(Kind.Part), Comp->GetInstanceCount(),
+					Comp->IsVisible() ? TEXT("shown") : TEXT("hidden"), Comp->CastShadow ? 1 : 0, Comp->InstanceStartCullDistance, Comp->InstanceEndCullDistance,
+					Comp->GetStaticMesh() && Comp->GetStaticMesh()->IsNaniteEnabled() ? 1 : 0);
+			}
+		}
+	}
+	return N;
+}
+
 namespace
 {
+	FAutoConsoleCommandWithWorldAndArgs CmdForestShow(TEXT("vl.Forest.Show"),
+		TEXT("vl.Forest.Show [undergrowth|trunks|crowns|all] [0|1] [shadow 0|1]: lists the forest's kinds (instances, cull distances); hides or shows a part, or switches its shadow (a profiling aid)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const FString What = Args.Num() > 0 ? Args[0].ToLower() : TEXT("all");
+			const int32 Part = What.StartsWith(TEXT("u")) ? 0 : (What.StartsWith(TEXT("t")) ? 1 : (What.StartsWith(TEXT("c")) ? 2 : -1));
+			int32 Show = -1, Shadow = -1;
+			if (Args.Num() > 2 && Args[1].Equals(TEXT("shadow"), ESearchCase::IgnoreCase))
+			{
+				Shadow = FCString::Atoi(*Args[2]);
+			}
+			else if (Args.Num() > 1)
+			{
+				Show = FCString::Atoi(*Args[1]);
+			}
+			const int32 N = AVLForest::ShowPart(World, Part, Show, Shadow);
+			UE_LOG(LogSovereignRealms, Log, TEXT("forest: %d kind(s) of part %s (show %d, shadow %d)"), N, *What, Show, Shadow);
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdClearTrees(TEXT("vl.ClearTrees"),
 		TEXT("vl.ClearTrees X Y [Radius] [count] | <building name> [Margin] [count] | buildings [Margin] [count]: clear the trees round a point (a square of that half side, default 600), "
 			"round every building of that name, or round every building; 'count' only counts them. vl.ClearTrees alone: how many trees there are"),

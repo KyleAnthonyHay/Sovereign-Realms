@@ -67,6 +67,9 @@ public:
 	UHierarchicalInstancedStaticMeshComponent* AddKind(UStaticMesh* Mesh, const TArray<FTransform>& Instances, EVLForestPart Part, float Reach,
 		bool bCollide, bool bCastShadow, float CullDistance);
 
+	/** A profiling aid (vl.Forest.Show): lists the kinds of a part (-1: all); Show / Shadow 0 or 1 set it, -1 leaves it. */
+	static int32 ShowPart(const UObject* WorldContext, int32 Part, int32 Show, int32 Shadow);
+
 	/** Number of instances of a part in every forest of the world (trees: count the trunks). */
 	UFUNCTION(BlueprintCallable, Category = "Voxel|Forest", meta = (WorldContext = "WorldContext"))
 	static int32 CountInstances(const UObject* WorldContext, EVLForestPart Part);

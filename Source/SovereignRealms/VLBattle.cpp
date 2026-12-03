@@ -1507,6 +1507,9 @@ void UVLBattle::Collapse(FVLBuildingState& B, AActor* By, int32 ByTeam, bool bDe
 
 void UVLBattle::TickCollapse(float Dt)
 {
+	// (perf, 2026-12-03) the footprints given back this frame: sampled again together after the loop. A footprint each
+	// was a whole relabelling of the grid's regions each (15 to 19 ms): 24 buildings down at once were 395 ms in a frame
+	TArray<FBox2D, TInlineAllocator<8>> Freed;
 	for (FVLBuildingState& B : Buildings)
 	{
 		AActor* A = B.Actor.Get();
@@ -1537,12 +1540,18 @@ void UVLBattle::TickCollapse(float Dt)
 			B.Collapse = -1.f;
 			A->SetActorHiddenInGame(true);
 			A->SetActorEnableCollision(false);
-			// where it stood can be walked again: the path grid is sampled again there (UVLGrid::RebuildArea; a
+			// where it stood can be walked again: the path grid is sampled again there (UVLGrid::RebuildAreas below; a
 			// whole Build took 1.5 s on the realm)
-			if (UVLGrid* Grid = UVLGrid::Get(this))
-			{
-				Grid->RebuildArea(FBox2D(FVector2D(Origin - Extent) - FVector2D(300.f, 300.f), FVector2D(Origin + Extent) + FVector2D(300.f, 300.f)));
-			}
+			Freed.Add(FBox2D(FVector2D(Origin - Extent) - FVector2D(300.f, 300.f), FVector2D(Origin + Extent) + FVector2D(300.f, 300.f)));
+		}
+	}
+	if (Freed.Num() > 0)
+	{
+		// (every one of them is out of the way by now: hidden, its collision off. One pass samples the cells of all of
+		// them and labels the regions once; nothing between the loop and here reads the grid)
+		if (UVLGrid* Grid = UVLGrid::Get(this))
+		{
+			Grid->RebuildAreas(Freed);
 		}
 	}
 	if (bRegrid)

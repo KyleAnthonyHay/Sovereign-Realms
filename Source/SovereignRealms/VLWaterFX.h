@@ -106,6 +106,7 @@ private:
 	void TickWades(float Dt, const FVector& EyeAt);
 	void TickDebris(float Dt);
 	void BeginSink(FShipFx& S, float SeaZ);
+	void PreloadWrecks(uint8 Kind);
 	UNiagaraComponent* MakeComponent(UNiagaraSystem* System, USceneComponent* AttachTo);
 	AActor* GetHolder();
 
@@ -128,6 +129,7 @@ private:
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UStaticMesh>> WreckMeshes;
 
+	TSet<uint8> WrecksAsked;             // ship kinds whose wreck meshes were asked for (PreloadWrecks)
 	TArray<FShipFx> Ships;
 	TArray<FWade> Wades;
 	TArray<FDebris> Debris;
