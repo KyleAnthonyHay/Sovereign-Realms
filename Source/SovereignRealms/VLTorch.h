@@ -58,6 +58,8 @@ private:
 	void Step(AVLKing* Unit, float Dt, float Daylight);
 	void Pose(AVLKing* Unit);
 	void SetFlameOn(bool bOn);
+	void MakeLamp(AVLKing* Unit);      // (made when first allowed a light or a flame: VLTorch.cpp, Setup)
+	void MakeFire(AVLKing* Unit);
 
 	bool bSetup = false, bBroken = false, bLantern = false;
 	bool bWant = false;         // dark enough (by its own thresholds)

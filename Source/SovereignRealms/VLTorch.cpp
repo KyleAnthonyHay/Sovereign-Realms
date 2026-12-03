@@ -16,6 +16,8 @@
 #include "MeshDescription.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "StaticMeshAttributes.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -26,6 +28,29 @@ namespace
 	TAutoConsoleVariable<int32> CVarTorchFlames(TEXT("vl.Torch.Flames"), 48, TEXT("how many torches, those nearest the camera and within 80 m, have their Niagara flame"));
 
 	const float TorchDrawSeconds = 1.2f;
+
+	/**
+	 * (perf, 2026-12-03) The look's numbers the torches read every frame, looked up once a frame (TickAll) and not by
+	 * name for every torch that is posed or lit: VLDNTune makes a name of its text and finds it in a map each time,
+	 * seven times a held torch a frame. Still live: vl.DN.Set shows the frame after.
+	 */
+	struct FTorchTune
+	{
+		float LanternLight = 0.5f, TorchLight = 0.95f;
+		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
+		void Read()
+		{
+			LanternLight = VLDNTune(TEXT("LanternLight"), 0.5f);
+			TorchLight = VLDNTune(TEXT("TorchLight"), 0.95f);
+			ArmPitch = VLDNTune(TEXT("TorchArmPitch"), 36.f);
+			ArmIn = VLDNTune(TEXT("TorchArmIn"), -4.f);
+			ArmOut = VLDNTune(TEXT("TorchArmOut"), 20.f);
+			Elbow = VLDNTune(TEXT("TorchElbow"), 52.f);
+			TiltFwd = VLDNTune(TEXT("TorchTiltFwd"), 10.f);
+			TiltSide = VLDNTune(TEXT("TorchTiltSide"), -8.f);
+		}
+	};
+	FTorchTune GTorchTune;
 
 	float TorchSmooth(float X)
 	{
@@ -286,6 +311,27 @@ bool UVLTorch::Setup(AVLKing* Unit)
 		Mesh->SetVisibility(false);
 	}
 	Mesh->RegisterComponent();
+	// (perf, 2026-12-03) the point light and the Niagara flame are made when the torch is first among those allowed
+	// one (MakeLamp, MakeFire: the nearest 20 and 48 to the camera), not for every unit that carries a torch: 450
+	// equipped units had 450 lights and 300-odd flame components, registered, attached and moved with them, for the
+	// 20 and 48 that showed
+	bSetup = true;
+	Unit->AddRigPoser(this, [this](AVLKing* Posed)
+	{
+		if (bSetup && !bBroken)
+		{
+			Pose(Posed);
+		}
+	});
+	return true;
+}
+
+void UVLTorch::MakeLamp(AVLKing* Unit)
+{
+	if (Lamp || !Unit)
+	{
+		return;
+	}
 	// the light: hung from the capsule, not from the figure, so it is where the unit is even while the figure is not
 	// posed (out of view, its pool of light may still be in it)
 	Lamp = NewObject<UPointLightComponent>(Unit);
@@ -304,25 +350,22 @@ bool UVLTorch::Setup(AVLKing* Unit)
 	Lamp->SetVolumetricScatteringIntensity(0.f);
 	Lamp->SetVisibility(false);
 	Lamp->RegisterComponent();
-	if (!bLantern && Shared.Flame)
+}
+
+void UVLTorch::MakeFire(AVLKing* Unit)
+{
+	FTorchShared& Shared = TorchShared();
+	if (Fire || bLantern || !Shared.Flame || !Mesh || !Unit)
 	{
-		Fire = NewObject<UNiagaraComponent>(Unit);
-		Fire->SetupAttachment(Mesh);
-		Fire->SetRelativeLocation(FVector(0.f, 0.f, 48.f));
-		Fire->SetAutoActivate(false);
-		Fire->SetAsset(Shared.Flame.Get());
-		Fire->SetCastShadow(false);
-		Fire->RegisterComponent();
+		return;
 	}
-	bSetup = true;
-	Unit->AddRigPoser(this, [this](AVLKing* Posed)
-	{
-		if (bSetup && !bBroken)
-		{
-			Pose(Posed);
-		}
-	});
-	return true;
+	Fire = NewObject<UNiagaraComponent>(Unit);
+	Fire->SetupAttachment(Mesh);
+	Fire->SetRelativeLocation(FVector(0.f, 0.f, 48.f));
+	Fire->SetAutoActivate(false);
+	Fire->SetAsset(Shared.Flame.Get());
+	Fire->SetCastShadow(false);
+	Fire->RegisterComponent();
 }
 
 void UVLTorch::SetFlameOn(bool bOn)
@@ -420,8 +463,17 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 		FTorchShared& Shared = TorchShared();
 		Mesh->SetMaterial(1, bGlowNow && Shared.Glow ? Shared.Glow.Get() : Shared.Paint.Get());
 	}
-	SetFlameOn(Flame > 0.3f && bFlameAllowed && !bHidden);
+	const bool bFlameNow = Flame > 0.3f && bFlameAllowed && !bHidden;
+	if (bFlameNow && !Fire)
+	{
+		MakeFire(Unit);
+	}
+	SetFlameOn(bFlameNow);
 	const float WantLight = bLightAllowed && !bHidden ? Flame : 0.f;
+	if (WantLight > 0.f && !Lamp)
+	{
+		MakeLamp(Unit);
+	}
 	LightNow = FMath::FInterpConstantTo(LightNow, WantLight, Dt, 1.f / 0.45f);
 	if (Lamp)
 	{
@@ -435,7 +487,7 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			// a torch's light wavers; a lantern's is steadier
 			const float Waver = bLantern ? 0.04f : 0.13f;
 			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
-			Lamp->SetIntensity((bLantern ? VLDNTune(TEXT("LanternLight"), 0.5f) : VLDNTune(TEXT("TorchLight"), 0.95f)) * LightNow * F);
+			Lamp->SetIntensity((bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * LightNow * F);
 		}
 	}
 	// (the lantern's swing: a pendulum the stride pushes)
@@ -475,8 +527,8 @@ void UVLTorch::Pose(AVLKing* Unit)
 	const float Bob = FMath::Sin(Clock * 7.f + Seed * 6.f) * 3.f * Run + FMath::Sin(Clock * 1.7f + Seed * 6.f) * 1.5f;
 	// (pitch: the arm forward +; yaw: across the body +; roll: away from the body +. AVLKing::PoseFigure)
 	const FQuat HipArm = FRotator(-34.f, -6.f, 16.f).Quaternion();
-	const FQuat HoldArm = FRotator(VLDNTune(TEXT("TorchArmPitch"), 36.f) - 8.f * Run + Bob, VLDNTune(TEXT("TorchArmIn"), -4.f), VLDNTune(TEXT("TorchArmOut"), 20.f)).Quaternion();
-	const float HipElbow = 52.f, HoldElbow = VLDNTune(TEXT("TorchElbow"), 52.f);
+	const FQuat HoldArm = FRotator(GTorchTune.ArmPitch - 8.f * Run + Bob, GTorchTune.ArmIn, GTorchTune.ArmOut).Quaternion();
+	const float HipElbow = 52.f, HoldElbow = GTorchTune.Elbow;
 	// (on the way up the elbow leads: the hand comes round the side, not through the thigh)
 	const float Round = FMath::Sin(Lift * PI);
 	const FQuat ArmQ = FQuat::Slerp(HipArm, HoldArm, Lift) * FRotator(0.f, 0.f, 14.f * Round).Quaternion();
@@ -488,7 +540,7 @@ void UVLTorch::Pose(AVLKing* Unit)
 	const FQuat ForeQ = Unit->RigWorldRot(iForeL);
 	const FQuat Yaw = FRotator(0.f, Unit->GetActorRotation().Yaw, 0.f).Quaternion();
 	const FQuat AtBelt = Yaw * FRotator(155.f, 0.f, 0.f).Quaternion();
-	const FQuat Held = Yaw * FRotator(VLDNTune(TEXT("TorchTiltFwd"), 10.f) + 6.f * Run, 0.f, VLDNTune(TEXT("TorchTiltSide"), -8.f)).Quaternion();
+	const FQuat Held = Yaw * FRotator(GTorchTune.TiltFwd + 6.f * Run, 0.f, GTorchTune.TiltSide).Quaternion();
 	const FQuat Want = FQuat::Slerp(AtBelt, Held, TorchSmooth((B - 0.42f) / 0.4f));
 	Mesh->SetRelativeRotation_Direct((ForeQ.Inverse() * Want).Rotator());
 	// (it comes out of the belt: it grows from the fist over the moment the hand closes)
@@ -498,6 +550,8 @@ void UVLTorch::Pose(AVLKing* Unit)
 
 void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Torches);
+	CSV_SCOPED_TIMING_STAT(VL, Torches);
 	UVLBattle* Battle = UVLBattle::Get(World);
 	if (!World || !Battle)
 	{
@@ -508,6 +562,7 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		GTorchWorld = World;
 		GTorchSort = 0.f;
 	}
+	GTorchTune.Read();
 	const int32 Mode = CVarTorches.GetValueOnGameThread();
 	// (by day nobody without one is given one: the pass costs a look at each unit's pointer)
 	const bool bDarkish = Mode == 2 || (Mode == 1 && Daylight < 0.45f);
