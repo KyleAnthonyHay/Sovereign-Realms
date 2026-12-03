@@ -724,6 +724,8 @@ public:
 	 * the crosshair is on the sky.
 	 */
 	bool HeroPick(APlayerController* PC, AActor*& OutHit, FVector& OutGround) const;
+	/** (2026-12-03) The point of the view HeroPick picks at (the crosshair, the pointer, or vl.HeroAim's): command mode's hint is drawn there. */
+	bool GetHeroCrossPoint(APlayerController* PC, FVector2D& Out) const { return HeroCrossPoint(PC, Out); }
 	/** The selection (without the unit played) takes the order under the crosshair. True if an order was given. */
 	bool HeroOrder(APlayerController* PC, bool bRun, bool bQueue);
 	/** Whom the hero commands (the selection, else his followers, else his platoon: the HUD's numbered plates); bOutFollowers: they are his followers. */

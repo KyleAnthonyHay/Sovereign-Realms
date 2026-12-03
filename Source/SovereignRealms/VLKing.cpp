@@ -1850,10 +1850,22 @@ bool AVLKing::HeroPick(APlayerController* PC, AActor*& OutHit, FVector& OutGroun
 		return false;
 	}
 	// a unit drawn under it (never this one), as a click in the overview finds it
-	if (AVLKing* Unit = Cast<AVLKing>(PickAt(PC, Cross, nullptr, false, this)))
+	FVector PickGround = FVector::ZeroVector;
+	AActor* Picked = PickAt(PC, Cross, &PickGround, false, this);
+	if (AVLKing* Unit = Cast<AVLKing>(Picked))
 	{
 		OutHit = Unit;
 		OutGround = Unit->GetFeet();
+		return true;
+	}
+	// (2026-12-03) a ship (its hull has no collision: the pointer's boxes), as a click in the overview finds it: a foe's
+	// to attack (a galleon's mark, or troops sent at it), one's own to select or board. Never the one he stands on.
+	float ShipT = 0.f;
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Picked); Ship && Ship->IsAfloat() && Ship != AVLTroopShip::DeckOf(this) && Ship != AVLTroopShip::Of(this)
+		&& !(AVLTroopShip::Pick(GetWorld(), Origin, Dir, 1e6f, &ShipT) == Ship && ShipT < 150.f))    // (not one the camera is in: the hero by its side)
+	{
+		OutHit = Ship;
+		OutGround = PickGround.IsZero() ? Ship->HullAimPoint(Origin) : PickGround;
 		return true;
 	}
 	// else what the aim meets ahead of him (as the sword's and the bow's aim: nothing between the camera and him)
@@ -1954,6 +1966,10 @@ void AVLKing::SetCommandMode(bool bOn)
 	}
 	bChainHeldByTest = false;
 	HeroLastClicked = nullptr;
+	if (!bOn && Cast<AVLTroopShip>(Selected.Get()))
+	{
+		Selected = this;        // (2026-12-03: a ship selected in command mode is let go with it)
+	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("hero: command mode %s"), bOn ? TEXT("on") : TEXT("off"));
 	if (UVLBattle* Battle = UVLBattle::Get(this))
 	{
@@ -2061,9 +2077,30 @@ void AVLKing::CommandSelect(APlayerController* PC, bool bShift)
 		{
 			Battle->Play2D(TEXT("S_UIClick"), 0.4f);
 		}
+		if (Cast<AVLTroopShip>(Selected.Get()))
+		{
+			Selected = this;                // (troops now: the ship is let go)
+		}
 		return;
 	}
 	HeroLastClicked = nullptr;
+	// (2026-12-03) one of his own ships: it is the selection, as a click on it in the overview makes it (a galleon is
+	// then ordered with the right click: a foe's thing its mark, the water its course)
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Hit); Ship && Ship->GetTeam() == Team && Ship->IsAfloat())
+	{
+		Command->ClearSelection();
+		Selected = Ship;
+		UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: select the ship %s (%s)"), *Ship->GetName(), Ship->KindName());
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->Play2D(TEXT("S_UIClick"), 0.4f);
+		}
+		return;
+	}
+	if (!bShift && Cast<AVLTroopShip>(Selected.Get()))
+	{
+		Selected = this;                    // (a click off it: the ship is let go)
+	}
 	if (!bShift && Command->NumSelected() > 0)
 	{
 		Command->ClearSelection();          // a click off his own: the selection is let go
@@ -2085,6 +2122,21 @@ bool AVLKing::CommandOrder(APlayerController* PC, bool bQueue)
 	TArray<AVLKing*> Units;
 	Command->GetSelection(Units);
 	Units.Remove(this);
+	// (2026-12-03) a ship of his is the selection: a galleon fires on the foe's thing at the crosshair (its mark), else
+	// the ship sails there, as the overview's right click (AVLKing::OrderAt)
+	if (Units.Num() == 0 && AVLTroopShip::Selected(this))
+	{
+		AActor* Hit = nullptr;
+		FVector Ground;
+		FVector2D Cross;
+		if (!HeroPick(PC, Hit, Ground) || !HeroCrossPoint(PC, Cross))
+		{
+			return false;
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: order the ship %s, on %s, ground %s%s"), *AVLTroopShip::Selected(this)->GetName(), *GetNameSafe(Hit), *Ground.ToCompactString(),
+			bQueue ? TEXT(" (queued)") : TEXT(""));
+		return AVLGalleon::OrderAttackFromView(this, Hit) || AVLTroopShip::OrderFromView(this, PC, Cross, Ground, bQueue);
+	}
 	if (Units.Num() == 0 && bDouble)
 	{
 		// the second right click of a quick pair: the units just ordered (and let go) go at a run
@@ -2246,7 +2298,14 @@ bool AVLKing::HeroCommands(APlayerController* PC, bool bClickSpent)
 		{
 			HeroClickFrame = GFrameCounter;  // (the interface's click)
 		}
-		else if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && (bCtrl || HeroClickSelects(PC)))
+		else if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && (bCtrl || HeroClickSelects(PC) || [&]()
+			{
+				// (2026-12-03) or one of his own ships: CommandSelect makes it the selection
+				AActor* Hit = nullptr;
+				FVector Ground;
+				const AVLTroopShip* Ship = HeroPick(PC, Hit, Ground) ? Cast<AVLTroopShip>(Hit) : nullptr;
+				return Ship && Ship->GetTeam() == Team;
+			}()))
 		{
 			// a left click selects only on one of his own under the crosshair (Shift adds; twice: play it); on a foe,
 			// a building, the ground or the sky it is his own blow or shot, as out of command mode (the owner,
