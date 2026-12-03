@@ -95,6 +95,7 @@ namespace VLId
 		CornerRepair = 510, // the castle panel's Repair of its corners (VLHUDGame.cpp); + 1, 2: the hero box's other heroes
 		ShipCancel = 520, // + 0..2: the Harbour panel's Cancel of a ship on order (VLTroopShipHUD.cpp)
 		MapCard = 600,    // + map index (VLMaps.h): New Game's map cards
-		HostMap = 700     // + map index: Multiplayer's host maps
+		HostMap = 700,    // + map index: Multiplayer's host maps
+		Dev = 800         // + 0 the DEV tab, 1.. the Test World's dev tools panel (VLHUDDev.cpp)
 	};
 }

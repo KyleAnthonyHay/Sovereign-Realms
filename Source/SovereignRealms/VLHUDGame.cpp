@@ -183,6 +183,7 @@ void AVLHUD::DrawGameHUD()
 	DrawHeroBits();
 	DrawCastleCard();
 	DrawChipList();
+	DrawDevPanel();         // (a Test World's dev tools, top right: VLHUDDev.cpp)
 }
 
 // ---------------------------------------------------------------------------- the Builders' / Spy's list
