@@ -3006,23 +3006,26 @@ their materials, the texture and the effect type `FXT_Water`. No asset is edited
 there is none**: one deleted and made again at the same path in one editor session is saved broken on 5.9 (its
 graphs' pins no longer agree) and crashes whatever loads it, the game too, so the script refuses, and the old files
 are deleted with the editor closed. After a build each system is loaded in a process of its own
-(`UnrealEditor-Cmd -run=pythonscript`) to be sure. No system reads a user parameter: the steady ones are bursts that
+(`UnrealEditor-Cmd -run=pythonscript`) to be sure. Only the wakes read a user parameter (`Scale`): the steady ones are bursts that
 loop, switched on and off by the game, and sized by scaling the component.
 
-- **Wakes** (`NS_Water_WakeSlow`, and from 6 m/s `NS_Water_Wake`: three times as much, thrown further): a ship
+- **Wakes** (`NS_WakeSlow`, and from 6 m/s `NS_Wake`: three times as much, thrown further): a ship
   making more than 1.5 m/s ahead throws spray and drops out to both sides of its bow, lays a line of foam out and
   aft from it each side (what is laid stays on the water as the ship sails on, so the two lines are the V of a wake)
-  and leaves a band of foam astern over its own beam. Each is drawn for a hull 22 m
+  and leaves a band of foam astern over its own beam. The foam is many small soft-edged patches of fine lace
+  (`M_Water_Wake`, `T_Water_Lace`), each laid half over the one before it and going fainter all the way, so a wake
+  reads as a thin continuous lacy V that trails off, subtle on calm water (the first soft wake wore down to separate
+  white lumps); the patches and their throw go by the root of the hull's beam (`User.Scale`). Each is drawn for a hull 22 m
   by 6 m and its component scaled to the ship's own length and beam, and put on the water's surface under the stem
   each frame (a hull rides a few cm under its pivot, and what lies under the sheet is not seen). Its way is measured
   from where it is, so the joining game's copies and the glides into a slip have it too; going astern there is none.
   A component a strength a ship, made when first wanted and switched off while it lies still.
-- **Bow spray** (`NS_Water_BowSpray`): at more than 55% of a troop ship's cruise, ahead, 12 m and more from a shore,
+- **Bow spray** (`NS_BowSpray`): at more than 55% of a troop ship's cruise, ahead, 12 m and more from a shore,
   a burst over the stem every 2.4 to 5 s.
-- **Splashes** (`UVLWaterFX::Splash(Context, At, Size)`: `NS_Water_SplashSmall`, `_Splash`, `_SplashBig`: a soft column of
+- **Splashes** (`UVLWaterFX::Splash(Context, At, Size)`: `NS_SplashSmall`, `_Splash`, `_SplashBig`: a soft column of
   spray, a crown of it, drops, foam and a ripple): a galleon's ball that lands in open water (`AVLGalleon::Land`), a gangplank
   laid (under it, by the hull), a mast coming down, a hull going under.
-- **Wading** (`NS_Water_Wade`): a unit on the move with its feet under the water (down to the beds, 2 m), or on the
+- **Wading** (`NS_Wade`): a unit on the move with its feet under the water (down to the beds, 2 m), or on the
   wet sand within a stride of open water, kicks up drops and a wisp of spray and leaves ripples. The maps of today let no
   unit further in than the wet sand (the water wall, no floor under water), so that is where it is seen: a landing
   party on a beach, a column along the waterline. One component a wading unit, from a pool.
@@ -3031,7 +3034,7 @@ loop, switched on and off by the game, and sized by scaling the component.
   the pieces) and the pieces stand where they were, as bodies of their own under Chaos physics (one box each): thrown
   off to one side, they topple, splash into the sea, float 5.5 s held up by the water (a ripple now and then), then go
   under and are gone (13 s at most; one that fell on land shrinks away). The hull lists and goes down by the stern as
-  before (6 s, `AVLTroopShip::TickSinking`) while bubbles and foam well up over its length (`NS_Water_Sink`, 8 s) and
+  before (6 s, `AVLTroopShip::TickSinking`) while bubbles and foam well up over its length (`NS_Sink`, 8 s) and
   a big splash marks its stern, its waist and its bow going under. Under the water nothing is seen (the sheets are
   opaque): that is where everything ends. The rules of a ship's death are as they were (those aboard, the boarders'
   leap ashore, capture, the harbour's count, saved games): `UVLWaterFX` only watches for a ship that is no longer

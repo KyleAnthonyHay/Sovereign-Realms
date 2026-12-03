@@ -476,6 +476,10 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 					Wake->SetUsingAbsoluteRotation(true);
 					Wake->SetUsingAbsoluteScale(true);
 					Wake->SetWorldScale3D(FVector((P.StemX - P.SternX - 90.f) / 2200.f, P.HalfBeam / 300.f, 1.f));
+					// (the foam's patches and how far they are thrown go by the beam too, User.Scale: a scout boat's wake is
+					// finer than a galleon's, not a galleon's patches behind a small boat. By the root of the beam: a
+					// fast small boat lays its patches further apart, and at half the size they no longer ran together.)
+					Wake->SetVariableFloat(TEXT("Scale"), FMath::Clamp(FMath::Sqrt(P.HalfBeam / 300.f), 0.7f, 1.2f));
 					Slot = Wake;
 				}
 			}

@@ -10,7 +10,7 @@ started with  -EnablePlugins=NiagaraToolsets  (UE_MCP_URL if the server is not o
 materials must exist (Tools/ue/build_fx_materials.py). Afterwards save each system, close the editor, and load each in a
 process of its own (UnrealEditor-Cmd -run=pythonscript -nullrhi) to prove it loads.
 
-The water's systems, /Game/FX/water/NS_Water_* (VLWaterFX.h; their materials: Tools/ue/build_water_fx.py), are recipes
+The water's systems, /Game/FX/water/NS_* (VLWaterFX.h; their materials: Tools/ue/build_water_fx.py), are recipes
 here too (WATER below):  build_fx_library.py water   builds all of them, or name them.
 
 THE LOOK (the owner, 2026-12-03, second word: "the niagara effects dont have to be blocky they can look more realistic";
@@ -47,6 +47,7 @@ PLANE = "/Engine/BasicShapes/Plane.Plane"       # 100 cm, lying flat (its normal
 WATER_DIR = "/Game/FX/water"
 MIST_MAT, DROP_MAT = WATER_DIR + "/MI_Water_Mist.MI_Water_Mist", WATER_DIR + "/M_Water_Drop.M_Water_Drop"
 FOAM_MAT, RING_MAT = WATER_DIR + "/M_Water_Foam.M_Water_Foam", WATER_DIR + "/MI_Water_Ring.MI_Water_Ring"
+WAKE_MAT = WATER_DIR + "/M_Water_Wake.M_Water_Wake"
 WATER_TYPE = WATER_DIR + "/FXT_Water.FXT_Water"
 RANDOM_VECTOR = "/Niagara/DynamicInputs/UniformRange/V2/RandomRangeVector.RandomRangeVector"
 
@@ -88,13 +89,17 @@ SPRAY_GROW = [(0.0, 0.5), (0.3, 1.0), (1.0, 1.7)]                 # a puff of sp
 SPRAY_FADE = [(0.0, 0.0), (0.1, 0.6), (0.5, 0.36), (1.0, 0.0)]
 FOAM_GROW = [(0.0, 0.55), (0.2, 0.9), (1.0, 1.7)]                 # foam spreads as it thins
 FOAM_FADE = [(0.0, 0.0), (0.06, 1.0), (0.45, 0.75), (1.0, 0.0)]     # (its alpha is how much of the lace is left: M_Water_Foam)
+# a wake's foam: laid thin, spreading a little, going by growing fainter all the way (M_Water_Wake: its alpha is both
+# how much of the lace is left and how much of it shows, so it never ends as a few white lumps)
+WAKE_GROW = [(0.0, 0.9), (0.3, 1.05), (1.0, 1.45)]
+WAKE_FADE = [(0.0, 0.0), (0.08, 1.0), (0.35, 0.62), (1.0, 0.0)]
 RING_GROW = [(0.0, 0.25), (0.4, 0.7), (1.0, 1.0)]                 # a ripple widens
 RING_FADE = [(0.0, 0.0), (0.1, 0.9), (0.4, 0.65), (1.0, 0.0)]
 
 
 def E(name, count=0, rate=0.0, life=(0.5, 1.0), color=STONE, value=(0.85, 1.0), hue=None, size=(10, 20), radius=0.0, flat=1.0,
       cone=40.0, speed=(100, 200), gravity=(0, 0, -980), drag=1.0, spin=1.0, curve=HOLD, fade=SOLID, material=MATT, tint=None, mesh=CUBE, lie=False,
-      axis=None, box=None, each=1):
+      axis=None, box=None, each=1, scaled=False):
     """One emitter of CUBES (what is solid): count at once, or rate a second for a loop. size and radius in cm, speeds
     in cm/s. value: each cube's brightness, at random in that range; hue: a random shift of its hue. radius: the
     sphere they appear in (flat < 1 squashes it). cone: degrees round +Z. curve: the cube's size over its life; fade:
@@ -102,10 +107,11 @@ def E(name, count=0, rate=0.0, life=(0.5, 1.0), color=STONE, value=(0.85, 1.0), 
     color (color is then what it is until the game sets it: UVLFX::BurstTinted). mesh: another mesh than the cube;
     lie: it lies flat as it is put, turned at random about the vertical only (foam on the water: the plane). axis: the
     cone's axis in the system's own axes (X ahead; default up). box: (lo, hi), a box in the system's own axes each
-    appears in (instead of radius)."""
+    appears in (instead of radius). scaled: its size and speed are times the system's User.Scale (a wake's foam: the
+    game sets it by the hull's beam, UVLWaterFX)."""
     return dict(kind="cube", name=name, count=count, rate=rate, life=life, color=color, value=value, hue=hue, size=size, radius=radius, flat=flat, cone=cone,
                 speed=speed, gravity=gravity, drag=drag, spin=spin, curve=curve, fade=fade, material=material, tint=tint, mesh=mesh, lie=lie, axis=axis, box=box,
-                each=each)
+                each=each, scaled=scaled)
 
 
 def P(name, material=FOAM_MAT, size=(100, 160), life=(1.5, 2.5), curve=FOAM_GROW, fade=FOAM_FADE, speed=(0, 0), **kw):
@@ -223,20 +229,25 @@ def splash(mist, crown, drop, foam, ring, up, size, reach):
         P("Ripple", RING_MAT, count=ring, size=(reach * 3.2, reach * 4.2), life=(0.9, 1.3), curve=RING_GROW, fade=RING_FADE, radius=reach * 0.15, flat=0.01)]
 
 
-def wake(spray_rate, drop_rate, vee_rate, trail_rate, throw, out, vee_size, trail_size, vee_life, trail_life):
+def wake(spray_rate, drop_rate, vee_rate, trail_rate, throw, out, vee_size, trail_size, vee_life, trail_life, strength=1.0):
     """A ship under way: from each side of the bow a line of foam runs out and aft (what is left on the water stays
-    where it was put while the ship sails on, so the two lines are the V of a wake), spray and drops are thrown out
-    there, and a band of churned foam is left astern."""
+    where it was put while the ship sails on, so the two lines are the V of a wake), a little spray and drops are
+    thrown out there, and a band of churned foam is left astern.
+    The foam is many small soft-edged patches of fine lace, each laid half over the one before it, thin and going
+    fainter all the way (M_Water_Wake): a continuous lacy line, not a chain of white puffs (2026-12-03: the first soft
+    wake was fewer, larger patches of M_Water_Foam, which wore down to separate white lumps). strength: how much of
+    it shows at its most (a ship making little way: less). Sizes and the throw are times User.Scale (the hull's beam)."""
+    fade = [(t, a * strength) for t, a in WAKE_FADE]
     em = []
     for side, y in (("Port", -1.0), ("Starboard", 1.0)):
         em += [
-            spray("Spray" + side, (80, 150), (0.6, 1.0), throw, rate=spray_rate, radius=30, cone=22, axis=(-0.25, y, 0.6), gravity=-500),
+            spray("Spray" + side, (45, 85), (0.5, 0.8), throw, rate=spray_rate, radius=30, cone=22, axis=(-0.25, y, 0.6), gravity=-500),
             drops("Drops" + side, (throw[0] * 1.1, throw[1] * 1.25), rate=drop_rate, life=(0.4, 0.75), radius=30, cone=24, axis=(-0.25, y, 0.8)),
             # (hardly any scatter: each patch laid next to the one before it, moving out at the same speed)
-            P("Vee" + side, rate=vee_rate, size=vee_size, life=vee_life, speed=out, axis=(-0.2, y, 0.0), cone=3.0, drag=0.35,
-              box=((-270.0, y * 90.0 - 22.0, 0.0), (-150.0, y * 90.0 + 22.0, 0.0)))]
-    em.append(P("Trail", rate=trail_rate, size=trail_size, life=trail_life,
-                box=((-WAKE_LENGTH - 140.0, -WAKE_BEAM * 0.5, 0.0), (-WAKE_LENGTH + 120.0, WAKE_BEAM * 0.5, 0.0))))
+            P("Vee" + side, WAKE_MAT, rate=vee_rate, size=vee_size, life=vee_life, speed=out, axis=(-0.2, y, 0.0), cone=3.0, drag=0.35, curve=WAKE_GROW, fade=fade,
+              scaled=True, box=((-270.0, y * 90.0 - 14.0, 0.0), (-150.0, y * 90.0 + 14.0, 0.0)))]
+    em.append(P("Trail", WAKE_MAT, rate=trail_rate, size=trail_size, life=trail_life, curve=WAKE_GROW, fade=[(t, a * 0.8) for t, a in fade], scaled=True,
+                box=((-WAKE_LENGTH - 140.0, -WAKE_BEAM * 0.42, 0.0), (-WAKE_LENGTH + 120.0, WAKE_BEAM * 0.42, 0.0))))
     return em
 
 
@@ -253,8 +264,8 @@ WATER = {
         spray("Spray", (70, 130), (0.6, 1.0), (300.0, 620.0), count=8, radius=40, cone=38, axis=(0.55, 0, 1), gravity=-600, drag=1.2),
         drops("Drops", (350.0, 700.0), count=12, radius=40, cone=36, axis=(0.55, 0, 1))]),
     # a ship under full sail, and one making little way
-    "NS_Wake": ((7000, 100, 500), wake(8.0, 8.0, 14.0, 10.0, (200.0, 420.0), (640.0, 720.0), (210, 310), (300, 450), (2.8, 3.8), (3.2, 4.6))),
-    "NS_WakeSlow": ((5000, 100, 400), wake(3.0, 3.0, 8.0, 6.0, (120.0, 260.0), (300.0, 350.0), (160, 240), (230, 340), (2.2, 3.0), (2.6, 3.6))),
+    "NS_Wake": ((7000, 100, 500), wake(5.0, 7.0, 36.0, 20.0, (200.0, 400.0), (640.0, 700.0), (160, 220), (210, 300), (2.8, 3.8), (3.2, 4.6))),
+    "NS_WakeSlow": ((5000, 100, 400), wake(1.5, 2.5, 18.0, 11.0, (120.0, 240.0), (300.0, 340.0), (120, 170), (160, 230), (2.2, 3.0), (2.6, 3.6), strength=0.8)),
     # a unit wading: drops kicked up, a wisp of spray, ripples going out from its legs
     "NS_Wade": ((500, 100, 300), [
         drops("Drops", (140.0, 270.0), rate=12.0, each=2, life=(0.3, 0.5), radius=14, cone=50, width=2.5, length=(8, 16)),
@@ -468,8 +479,9 @@ def build_emitter(system, spec):
     e.set(PS, "InitializeParticle", "AdjustAlpha", B(False))
     e.set(PS, "InitializeParticle", "AdjustValue", B(True))
     e.set(PS, "InitializeParticle", "Value Range", V2(*spec["value"]))
-    e.set(PS, "InitializeParticle", "Mesh Uniform Scale Min", F(spec["size"][0] / 100.0))
-    e.set(PS, "InitializeParticle", "Mesh Uniform Scale Max", F(spec["size"][1] / 100.0))
+    scaled = spec.get("scaled")
+    e.set(PS, "InitializeParticle", "Mesh Uniform Scale Min", X("%.3f * User.Scale" % (spec["size"][0] / 100.0)) if scaled else F(spec["size"][0] / 100.0))
+    e.set(PS, "InitializeParticle", "Mesh Uniform Scale Max", X("%.3f * User.Scale" % (spec["size"][1] / 100.0)) if scaled else F(spec["size"][1] / 100.0))
     e.enum(PS, "InitializeParticle", "Mesh Renderer Array Visibility Mode", "Unset")
     # ---- where it appears
     if spec["box"]:
@@ -483,8 +495,8 @@ def build_emitter(system, spec):
     e.set(PS, "AddVelocity", "Cone Angle", F(spec["cone"]))
     if spec["axis"]:
         e.set(PS, "AddVelocity", "Cone Axis", V3(*spec["axis"]))
-    e.set(PS, "AddVelocity", ["Velocity Speed", "Minimum"], F(spec["speed"][0]))
-    e.set(PS, "AddVelocity", ["Velocity Speed", "Maximum"], F(spec["speed"][1]))
+    e.set(PS, "AddVelocity", ["Velocity Speed", "Minimum"], X("%.1f * User.Scale" % spec["speed"][0]) if scaled else F(spec["speed"][0]))
+    e.set(PS, "AddVelocity", ["Velocity Speed", "Maximum"], X("%.1f * User.Scale" % spec["speed"][1]) if scaled else F(spec["speed"][1]))
     e.set(PU, "GravityForce", "Gravity", V3(*spec["gravity"]))
     e.set(PU, "Drag", "Drag", F(spec["drag"]))
     e.set(PU, "UpdateMeshOrientation", "Rotation Rate", F(spec["spin"]))

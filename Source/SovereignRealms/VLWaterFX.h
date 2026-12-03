@@ -21,21 +21,21 @@ class UStaticMesh;
  * sheets; each game shows its own (the joining game from its copies of the ships), nothing replicates and nothing is saved.
  *
  *   WAKES      a ship under way throws spray from both sides of its bow, lays a line of foam out and aft from it each
- *              side (the V: what is laid stays on the water as the ship sails on) and leaves a band of foam astern: a slight wake making little way (NS_Water_WakeSlow), the
- *              full one from 6 m/s (NS_Water_Wake), each scaled to its hull; under full sail on open water its bow
- *              throws a burst now and then (NS_Water_BowSpray). A component a strength a ship, made when first
+ *              side (the V: what is laid stays on the water as the ship sails on) and leaves a band of foam astern: a slight wake making little way (NS_WakeSlow), the
+ *              full one from 6 m/s (NS_Wake), each scaled to its hull; under full sail on open water its bow
+ *              throws a burst now and then (NS_BowSpray). A component a strength a ship, made when first
  *              wanted, switched off while it lies still: the Wakes nearest the camera at most.
  *   SPLASHES   Splash(): a cannonball in the water (VLGalleon.cpp), a gangplank laid, a mast coming down, a hull
- *              going under (NS_Water_SplashSmall / Splash / SplashBig), from Niagara's own pool, PerSecond at most.
+ *              going under (NS_SplashSmall / Splash / SplashBig), from Niagara's own pool, PerSecond at most.
  *   WADING     a unit moving through water its feet are under, or over the wet sand within a stride of it (the
- *              maps of today let no unit further in), kicks up drops and a wisp of spray and leaves ripples (NS_Water_Wade): ONE component a wading unit, from a pool here, Wades at most, within WadeDist
+ *              maps of today let no unit further in), kicks up drops and a wisp of spray and leaves ripples (NS_Wade): ONE component a wading unit, from a pool here, Wades at most, within WadeDist
  *              of the camera; the units are looked at a share a frame.
  *   SINKING    "1-2 pieces break off, then the main ship sinks rather than crumbling, with appropriate water splashes
  *              and foam": the moment a ship is sunk its hull's mesh becomes its wreck's (the same hull without its
  *              mast: Tools/blender/assets/ship_wrecks.py) and the pieces stand where they were, as bodies of their own
  *              under Chaos physics: thrown off, they fall, splash, float a few seconds held up by the water, then go
  *              under and are gone. The hull lists and goes down as before (AVLTroopShip::TickSinking: 6 s) with
- *              bubbles and foam welling up over its length (NS_Water_Sink) and splashes as its stern and its bow go
+ *              bubbles and foam welling up over its length (NS_Sink) and splashes as its stern and its bow go
  *              under. Under the water nothing is seen (the sheets are opaque), so that is where everything ends.
  *              The game's rules of a ship's death are untouched (those aboard, capture, the harbour's count).
  *
