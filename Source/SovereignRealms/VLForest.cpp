@@ -440,7 +440,7 @@ int32 AVLForest::ShowPart(const UObject* WorldContext, int32 Part, int32 Show, i
 				++N;
 				UE_LOG(LogSovereignRealms, Log, TEXT("forest: %s, part %d, %d instance(s), %s, shadow %d, cull %d to %d cm, Nanite %d"), *Comp->GetName(), int32(Kind.Part), Comp->GetInstanceCount(),
 					Comp->IsVisible() ? TEXT("shown") : TEXT("hidden"), Comp->CastShadow ? 1 : 0, Comp->InstanceStartCullDistance, Comp->InstanceEndCullDistance,
-					Comp->GetStaticMesh() && Comp->GetStaticMesh()->IsNaniteEnabled() ? 1 : 0);
+					Comp->GetStaticMesh() && Comp->GetStaticMesh()->HasValidNaniteData() ? 1 : 0);     // (IsNaniteEnabled is editor-only data in 5.9)
 			}
 		}
 	}
