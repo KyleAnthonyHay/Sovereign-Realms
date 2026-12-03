@@ -238,7 +238,7 @@ void UVLDevTools::SetTimeOfDay(float Seconds)
 		return;
 	}
 	DN->SetTime(Seconds);
-	UE_LOG(LogSovereignRealms, Log, TEXT("dev: time of day %.0f s (%s)"), Seconds, *DescribeTime());
+	UE_LOG(LogSovereignRealms, Log, TEXT("dev: time of day %.0f s of the cycle (0 sunrise, 300 noon, 600 sunset, 900 midnight)"), Seconds);
 }
 
 bool UVLDevTools::IsTimePaused() const
