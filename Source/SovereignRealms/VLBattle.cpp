@@ -11,6 +11,7 @@
 #include "VLCatapult.h"
 #include "VLCharacterData.h"
 #include "VLConstruction.h"
+#include "VLDestruction.h"
 #include "VLMatchLog.h"
 #include "VLSave.h"
 #include "VLNet.h"
@@ -1513,14 +1514,24 @@ void UVLBattle::TickCollapse(float Dt)
 		{
 			continue;
 		}
-		// it slumps into the ground with a shudder, and is gone
+		// its sections fall in its place (UVLDestruction, 2026-12-03: its own mesh is hidden and stays where it stands, only
+		// the clock runs here); with none, or over the budget, it slumps into the ground with a shudder, and is gone
+		UVLDestruction* Breakup = UVLDestruction::Get(this);
+		if (Breakup && B.Collapse == 0.f)
+		{
+			Breakup->BeginCollapse(B);
+		}
+		const bool bSections = Breakup && Breakup->Owns(A);
 		B.Collapse += Dt;
 		FVector Origin, Extent;
 		A->GetActorBounds(true, Origin, Extent);
 		const float T = FMath::Clamp(B.Collapse / 2.6f, 0.f, 1.f);
 		const float Sink = (B.Rest.Z - (Origin.Z - Extent.Z)) + Extent.Z * 2.f;
 		const FVector Shake(FMath::Sin(B.Collapse * 47.f) * 8.f * (1.f - T), FMath::Cos(B.Collapse * 39.f) * 8.f * (1.f - T), 0.f);
-		A->SetActorLocation(B.Rest + Shake - FVector(0.f, 0.f, FMath::Max(Sink, 300.f) * T * T), false, nullptr, ETeleportType::TeleportPhysics);
+		if (!bSections)
+		{
+			A->SetActorLocation(B.Rest + Shake - FVector(0.f, 0.f, FMath::Max(Sink, 300.f) * T * T), false, nullptr, ETeleportType::TeleportPhysics);
+		}
 		if (T >= 1.f)
 		{
 			B.Collapse = -1.f;

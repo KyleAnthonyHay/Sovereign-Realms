@@ -3,6 +3,7 @@
 #include "VLCatapult.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLDestruction.h"
 #include "VLCharacterData.h"
 #include "VLCommand.h"
 #include "VLFootDust.h"
@@ -1010,6 +1011,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 	Blast = B;
 	// the blast, seen and heard
 	Puff(At, 26, 1.5f);
+	UVLDestruction::StoneHit(this, bOnBuilding ? Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
 	Battle->PlayAt(TEXT("S_BuildingHit"), At, bOnBuilding ? 0.95f : 0.7f, 9000.f, 0.05f);
 	Battle->PlayAt(TEXT("S_TargetThunk"), At, 0.6f, 6000.f, 0.05f);
 	if (SiegeLog())
