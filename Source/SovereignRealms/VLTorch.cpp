@@ -37,25 +37,38 @@ namespace
 	 */
 	struct FTorchTune
 	{
-		float LanternLight = 2.0f, TorchLight = 5.f;
-		float TorchG = 0.17f, TorchB = 0.02f, Crowd = 0.85f, CrowdDist = 900.f;
+		float LanternLight = 3.8f, TorchLight = 11.f, LanternRadius = 950.f, TorchRadius = 1500.f, Falloff = 2.f;
+		float TorchG = 0.10f, TorchB = 0.01f, LanternG = 0.38f, LanternB = 0.09f, Crowd = 0.5f, CrowdDist = 900.f;
 		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
 		void Read()
 		{
 			// (the owner, 2026-12-03: "the light coming from the torches should be more, and have more spread": they were
 			// 0.5 and 0.95, over 4.2 m and 6.2 m)
-			LanternLight = VLDNTune(TEXT("LanternLight"), 2.0f);
-			// (5 since the light is a deeper orange: most of what the eye takes for brightness was its green)
-			TorchLight = VLDNTune(TEXT("TorchLight"), 5.f);
+			// (2026-12-03, later: the deeper orange at 5 with the crowd curb "went backwards": one torch looked dimmer than
+			// the 2.8 it had been, since most of what the eye takes for brightness was the green in that light, and a
+			// dozen together hardly lit the ground. One torch is now a wide orange pool by itself: 11 over 15 m, a gentler
+			// falloff; a lantern a clear soft yellow one, 3.8 over 9.5 m)
+			LanternLight = VLDNTune(TEXT("LanternLight"), 3.8f);
+			TorchLight = VLDNTune(TEXT("TorchLight"), 11.f);
+			LanternRadius = VLDNTune(TEXT("LanternRadius"), 950.f);
+			TorchRadius = VLDNTune(TEXT("TorchRadius"), 1500.f);
+			Falloff = VLDNTune(TEXT("TorchFalloff"), 2.f);
 			// (2026-12-03, the pools: "torch and fire light on grass reads yellow-green". What is seen is the light times
 			// the ground: grass gives back about twice the green it does red, so an amber of 1 / 0.29 / 0.05 came back
 			// from it yellow-green. The flame's light is now a deeper orange, 1 / 0.17 / 0.02: orange on grass, a
 			// red-orange on stone and sand. A lantern's stays the softer yellow.)
-			TorchG = VLDNTune(TEXT("TorchG"), 0.17f);
-			TorchB = VLDNTune(TEXT("TorchB"), 0.02f);
+			// (later the same day: brighter, 0.17 came back from grass a khaki yellow again, a dozen torches' more so; at
+			// 1 / 0.10 / 0.01 one torch's pool and a troop's glow are both orange on grass. A lantern's yellow is a
+			// little warmer too, 1 / 0.38 / 0.09 from 1 / 0.47 / 0.16, which was a pale green-white on grass.)
+			TorchG = VLDNTune(TEXT("TorchG"), 0.10f);
+			TorchB = VLDNTune(TEXT("TorchB"), 0.01f);
+			LanternG = VLDNTune(TEXT("LanternG"), 0.38f);
+			LanternB = VLDNTune(TEXT("LanternB"), 0.09f);
 			// ("a dozen torches together brighten the ground a lot": each light is dimmed by how many others stand close
-			// by, as (1 + crowd) ^ -Crowd, so a troop's pool is a little brighter than one man's, not twelve times)
-			Crowd = VLDNTune(TEXT("TorchCrowd"), 0.85f);
+			// by, as (1 + crowd) ^ -Crowd. At 0.5 the lights of n torches standing together add up to about sqrt(n) of
+			// one torch's: a troop's glow is clearly brighter and wider than one man's, never darker, and does not
+			// flood the ground white. It was 0.85, which left a dozen with hardly more light than one.)
+			Crowd = VLDNTune(TEXT("TorchCrowd"), 0.5f);
 			CrowdDist = VLDNTune(TEXT("TorchCrowdDist"), 900.f);
 			ArmPitch = VLDNTune(TEXT("TorchArmPitch"), 36.f);
 			ArmIn = VLDNTune(TEXT("TorchArmIn"), -4.f);
@@ -355,12 +368,12 @@ void UVLTorch::MakeLamp(AVLKing* Unit)
 	Lamp->SetRelativeLocation(bLantern ? FVector(20.f, -22.f, -12.f) : FVector(38.f, -26.f, 70.f));
 	// (not the inverse-square falloff: that close to the troops' own faces and to the torch itself it burns them white)
 	Lamp->bUseInverseSquaredFalloff = false;
-	Lamp->SetLightFalloffExponent(VLDNTune(TEXT("TorchFalloff"), 2.4f));
+	Lamp->SetLightFalloffExponent(GTorchTune.Falloff);
 	Lamp->SetIntensity(0.f);
 	// (the owner, 2026-12-03: "fire and torch light should be warmer than regular light": a torch deep amber, about
 	// 1800 K; a lantern a less saturated warm yellow, about 2500 K. They were 1, 0.58, 0.24 and 1, 0.70, 0.34)
-	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, 0.47f, 0.16f) : FLinearColor(1.f, GTorchTune.TorchG, GTorchTune.TorchB));
-	Lamp->SetAttenuationRadius(bLantern ? VLDNTune(TEXT("LanternRadius"), 820.f) : VLDNTune(TEXT("TorchRadius"), 1200.f));
+	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, GTorchTune.LanternG, GTorchTune.LanternB) : FLinearColor(1.f, GTorchTune.TorchG, GTorchTune.TorchB));
+	Lamp->SetAttenuationRadius(bLantern ? GTorchTune.LanternRadius : GTorchTune.TorchRadius);
 	Lamp->SetSourceRadius(14.f);        // (a larger source: a softer pool)
 	Lamp->SetCastShadows(false);
 	Lamp->SetIndirectLightingIntensity(0.f);
@@ -509,7 +522,25 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			// (a lantern's small pool is curbed far less: five archers' lanterns together are still a soft light)
 			const float Share = FMath::Pow(1.f + CrowdNow, -GTorchTune.Crowd * (bLantern ? 0.3f : 1.f));
 			Lamp->SetIntensity((bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * LightNow * F * Share);
-			if (!bLantern)
+			// (the reach and the falloff are live too: vl.DN.Set TorchRadius | LanternRadius | TorchFalloff)
+			const float Reach = bLantern ? GTorchTune.LanternRadius : GTorchTune.TorchRadius;
+			if (Lamp->AttenuationRadius != Reach)
+			{
+				Lamp->SetAttenuationRadius(Reach);
+			}
+			if (Lamp->LightFalloffExponent != GTorchTune.Falloff)
+			{
+				Lamp->SetLightFalloffExponent(GTorchTune.Falloff);
+			}
+			if (bLantern)
+			{
+				const FLinearColor Yellow(1.f, GTorchTune.LanternG, GTorchTune.LanternB);
+				if (Lamp->GetLightColor() != Yellow)
+				{
+					Lamp->SetLightColor(Yellow);
+				}
+			}
+			else
 			{
 				// (as the flame dips its light goes a little redder)
 				const float Dip = FMath::Clamp((F - 0.87f) / 0.26f, 0.f, 1.f);

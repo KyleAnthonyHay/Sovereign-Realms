@@ -3451,8 +3451,8 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
 
   | Light | Strength | Reach | Colour (linear) | Before |
   | --- | --- | --- | --- | --- |
-  | Torch (`TorchLight`, `TorchRadius`, `TorchFalloff`) | 5, each dimmed by the lights within 9 m of it (`TorchCrowd`) | 12 m | 1, 0.17, 0.02 (`TorchG`, `TorchB`) a deep orange that reads orange on grass; redder as it dips | 0.95 over 6.2 m, 1, 0.58, 0.24 |
-  | Archer's lantern (`LanternLight`, `LanternRadius`) | 2.0 | 8.2 m | 1, 0.47, 0.16 warm yellow | 0.5 over 4.2 m, 1, 0.70, 0.34 |
+  | Torch (`TorchLight`, `TorchRadius`, `TorchFalloff`) | 11; standing together, each is dimmed as (1 + the lights within 9 m of it) ^ -0.5 (`TorchCrowd`, `TorchCrowdDist`), so n torches give about sqrt(n) of one's light: a troop's glow is brighter and wider than one man's, never darker, and does not flood | 15 m, falloff 2 | 1, 0.10, 0.01 (`TorchG`, `TorchB`) a deep orange that reads orange on grass, alone and in a troop; redder as it dips | 0.95 over 6.2 m, 1, 0.58, 0.24 |
+  | Archer's lantern (`LanternLight`, `LanternRadius`) | 3.8 (curbed together a third as much as the torches) | 9.5 m | 1, 0.38, 0.09 (`LanternG`, `LanternB`) a soft warm yellow | 0.5 over 4.2 m, 1, 0.70, 0.34 |
   | Spy's lantern | 1500 (unitless) | 6.2 m | 1, 0.47, 0.16 | 900 over 3.2 m |
   | A level's lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m) | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m |
   | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 7; x 0.12 by day | 21 m | 1, 0.27, 0.045; redder as it dips | none |
