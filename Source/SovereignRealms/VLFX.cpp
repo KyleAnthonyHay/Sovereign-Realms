@@ -2,6 +2,8 @@
 
 #include "VLFX.h"
 #include "SovereignRealms.h"
+#include "VLDayNight.h"
+#include "Components/PointLightComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -15,6 +17,7 @@ namespace
 	TAutoConsoleVariable<float> CVarFxDistance(TEXT("vl.FX.Distance"), 1.f, TEXT("scales how far from the camera each effect of the shared library is still shown (1: as tuned)"));
 	TAutoConsoleVariable<int32> CVarFxPerFrame(TEXT("vl.FX.PerFrame"), 12, TEXT("at most this many new one-shot effects a frame; the rest of that frame's are left out"));
 	TAutoConsoleVariable<float> CVarFxCaps(TEXT("vl.FX.Caps"), 1.f, TEXT("scales how many of each effect may be alive at once (1: as tuned)"));
+	TAutoConsoleVariable<int32> CVarFxFireLights(TEXT("vl.FX.FireLights"), 8, TEXT("how many fires, those nearest the camera, light their surroundings (a point light each, no shadows); the torches' budget vl.Torch.Lights gives up as many"));
 
 	struct FVLFxKind
 	{
@@ -30,16 +33,17 @@ namespace
 	{
 		// (the reaches: the overview camera stands 60 to 250 m from what it looks at)
 		static const FVLFxKind K[int32(EVLFx::Count)] = {
-			{ TEXT("NS_Dust_Puff"), false, 1.2f, 22000.f, 28, true },
-			{ TEXT("NS_Dust_Burst"), false, 2.6f, 45000.f, 24, false },
-			{ TEXT("NS_Smoke_Column"), true, 3.5f, 45000.f, 28, false },
-			{ TEXT("NS_Fire_Small"), true, 1.0f, 30000.f, 32, false },
-			{ TEXT("NS_Fire_Medium"), true, 1.2f, 40000.f, 20, false },
-			{ TEXT("NS_Embers"), true, 2.0f, 25000.f, 12, false },
+			{ TEXT("NS_Dust_Puff"), false, 1.3f, 22000.f, 28, true },
+			{ TEXT("NS_Dust_Burst"), false, 2.9f, 45000.f, 24, false },
+			{ TEXT("NS_Smoke_Column"), true, 4.5f, 45000.f, 28, false },
+			{ TEXT("NS_Fire_Small"), true, 1.6f, 30000.f, 84, false },
+			{ TEXT("NS_Fire_Medium"), true, 2.4f, 40000.f, 30, false },
+			{ TEXT("NS_Embers"), true, 2.8f, 25000.f, 12, false },
 			{ TEXT("NS_Impact_Wood"), false, 1.2f, 20000.f, 20, true },
 			{ TEXT("NS_Impact_Stone"), false, 1.2f, 20000.f, 20, true },
 			{ TEXT("NS_Impact_Dirt"), false, 1.3f, 26000.f, 12, false },
 			{ TEXT("NS_Debris_Burst"), false, 2.2f, 40000.f, 10, false },
+			{ TEXT("NS_Chimney_Smoke"), true, 5.0f, 30000.f, 24, false },
 		};
 		return K[FMath::Clamp(int32(Kind), 0, int32(EVLFx::Count) - 1)];
 	}
@@ -135,6 +139,176 @@ void UVLFX::Tick(float DeltaSeconds)
 		LiveUntil[i].RemoveAllSwap([Now](double T) { return T <= Now; }, EAllowShrinking::No);
 	}
 	Loops.RemoveAllSwap([](const TObjectPtr<UNiagaraComponent>& C) { return !IsValid(C); }, EAllowShrinking::No);
+	TickFireLights(DeltaSeconds);
+}
+
+// ------------------------------------------------------------------------------------------------ a fire's light
+
+int32 UVLFX::AddFireLight(const FVector& At, float Size)
+{
+	const UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return 0;
+	}
+	FFireLight& L = FireLights.AddDefaulted_GetRef();
+	L.Handle = NextFireHandle++;
+	L.At = At;
+	L.Size = FMath::Clamp(Size, 0.2f, 2.5f);
+	L.Seed = FMath::FRand() * 60.f;
+	FireSort = 0.f;
+	return L.Handle;
+}
+
+void UVLFX::RemoveFireLight(int32& Handle)
+{
+	if (FFireLight* L = Handle ? FireLights.FindByPredicate([&](const FFireLight& X) { return X.Handle == Handle; }) : nullptr)
+	{
+		L->bWanted = false;
+	}
+	Handle = 0;
+}
+
+int32 UVLFX::NumFireLightsOn(const UWorld* World)
+{
+	const UVLFX* Fx = World ? World->GetSubsystem<UVLFX>() : nullptr;
+	return Fx ? Fx->FireLightsOn : 0;
+}
+
+UPointLightComponent* UVLFX::TakeLamp()
+{
+	while (FreeLamps.Num() > 0)
+	{
+		if (UPointLightComponent* Lamp = FreeLamps.Pop(EAllowShrinking::No))
+		{
+			return Lamp;
+		}
+	}
+	UWorld* World = GetWorld();
+	if (!LampHolder)
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.ObjectFlags = RF_Transient;
+		LampHolder = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+		if (!LampHolder)
+		{
+			return nullptr;
+		}
+		USceneComponent* Root = NewObject<USceneComponent>(LampHolder, TEXT("Root"));
+		Root->SetMobility(EComponentMobility::Movable);
+		LampHolder->SetRootComponent(Root);
+		Root->RegisterComponent();
+	}
+	UPointLightComponent* Lamp = NewObject<UPointLightComponent>(LampHolder);
+	Lamp->SetMobility(EComponentMobility::Movable);
+	Lamp->SetupAttachment(LampHolder->GetRootComponent());
+	Lamp->SetUsingAbsoluteLocation(true);
+	// (as a torch's: not the inverse-square falloff, which burns what is near it white; a broad, soft pool)
+	Lamp->bUseInverseSquaredFalloff = false;
+	Lamp->SetIntensity(0.f);
+	Lamp->SetLightColor(FLinearColor(1.f, 0.27f, 0.045f));        // (deep amber: about 1800 K, warmer than any lamp)
+	Lamp->SetSourceRadius(40.f);
+	Lamp->SetCastShadows(false);
+	Lamp->SetIndirectLightingIntensity(0.f);
+	Lamp->SetVolumetricScatteringIntensity(0.f);
+	Lamp->SetVisibility(false);
+	Lamp->RegisterComponent();
+	return Lamp;
+}
+
+void UVLFX::TickFireLights(float DeltaSeconds)
+{
+	if (FireLights.Num() == 0)
+	{
+		FireLightsOn = 0;
+		return;
+	}
+	const UWorld* World = GetWorld();
+	// ---- five times a second: the nearest to the camera shine
+	FireSort -= DeltaSeconds;
+	if (FireSort <= 0.f)
+	{
+		FireSort = 0.2f;
+		const FVector Eye = ViewPoint();
+		FVector Fwd = FVector::ForwardVector;
+		if (const APlayerController* PC = World->GetFirstPlayerController())
+		{
+			FVector At;
+			FRotator Rot;
+			PC->GetPlayerViewPoint(At, Rot);
+			Fwd = Rot.Vector();
+		}
+		const float FarSq = FMath::Square(40000.f * FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f));
+		TArray<TPair<float, int32>, TInlineAllocator<32>> Order;
+		for (int32 i = 0; i < FireLights.Num(); ++i)
+		{
+			FireLights[i].bAllowed = false;
+			const float DistSq = float(FVector::DistSquared(Eye, FireLights[i].At));
+			if (FireLights[i].bWanted && DistSq < FarSq)
+			{
+				// (a big fire counts as nearer than a small one at the same distance; one the camera looks at as much
+				// nearer than one beside or behind it: the overview stands far back, and what is under it is not what is seen)
+				const float Facing = float(FVector::DotProduct((FireLights[i].At - Eye).GetSafeNormal(), Fwd));
+				Order.Emplace(DistSq / FMath::Square(FireLights[i].Size) * FMath::Square(1.25f - Facing), i);
+			}
+		}
+		Order.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+		const int32 Max = CVarFxEnable.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFxFireLights.GetValueOnGameThread(), 0, 16) : 0;
+		for (int32 k = 0; k < FMath::Min(Max, Order.Num()); ++k)
+		{
+			FireLights[Order[k].Value].bAllowed = true;
+		}
+	}
+	// ---- each: eased up and down, flickering, stronger and wider in the dark
+	const UVLDayNight* DN = UVLDayNight::Get(this);
+	const float Night = DN ? DN->Night() : 0.f;
+	const float Strength = VLDNTune(TEXT("FireLight"), 7.f) * FMath::Lerp(VLDNTune(TEXT("FireLightDay"), 0.12f), 1.f, Night);
+	const float Radius = VLDNTune(TEXT("FireLightRadius"), 2100.f) * FMath::Lerp(0.6f, 1.f, Night);
+	const float Falloff = VLDNTune(TEXT("FireLightFalloff"), 2.0f);
+	const float Clock = float(World->GetTimeSeconds());
+	int32 On = 0;
+	for (int32 i = FireLights.Num() - 1; i >= 0; --i)
+	{
+		FFireLight& L = FireLights[i];
+		L.Level = FMath::FInterpConstantTo(L.Level, (L.bWanted && L.bAllowed) ? 1.f : 0.f, DeltaSeconds, 1.f / 0.5f);
+		UPointLightComponent* Lamp = L.Lamp.Get();
+		if (L.Level <= 0.f)
+		{
+			if (Lamp)
+			{
+				Lamp->SetVisibility(false);
+				FreeLamps.Add(Lamp);
+				L.Lamp = nullptr;
+			}
+			if (!L.bWanted)
+			{
+				FireLights.RemoveAtSwap(i, EAllowShrinking::No);
+			}
+			continue;
+		}
+		if (!Lamp)
+		{
+			Lamp = TakeLamp();
+			if (!Lamp)
+			{
+				continue;
+			}
+			L.Lamp = Lamp;
+			Lamp->SetWorldLocation(L.At);
+			Lamp->SetAttenuationRadius(Radius * FMath::Sqrt(L.Size));
+			Lamp->SetLightFalloffExponent(Falloff);
+			Lamp->SetVisibility(true);
+		}
+		// a gentle flicker: three slow waves that never line up, a tenth to a fifth of its strength
+		const float F = 1.f + 0.11f * FMath::Sin(Clock * 7.3f + L.Seed) + 0.07f * FMath::Sin(Clock * 12.9f + L.Seed * 1.7f) + 0.04f * FMath::Sin(Clock * 23.1f + L.Seed * 2.3f);
+		Lamp->SetIntensity(Strength * FMath::Sqrt(L.Size) * L.Level * F);
+		// (as the flame dips its light goes a little redder)
+		const float Dip = FMath::Clamp((F - 0.78f) / 0.44f, 0.f, 1.f);
+		Lamp->SetLightColor(FLinearColor(1.f, FMath::Lerp(0.20f, 0.30f, Dip), FMath::Lerp(0.025f, 0.055f, Dip)));
+		Lamp->SetAttenuationRadius(Radius * FMath::Sqrt(L.Size));
+		++On;
+	}
+	FireLightsOn = On;
 }
 
 bool UVLFX::Play(const UObject* WorldContext, EVLFx Kind, const FVector& At, const FRotator& Rotation, float Scale)
@@ -203,7 +377,7 @@ bool UVLFX::Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation, float
 	return true;
 }
 
-UNiagaraComponent* UVLFX::StartLoop(EVLFx Kind, const FVector& At, float Scale)
+UNiagaraComponent* UVLFX::StartLoop(EVLFx Kind, const FVector& At, float Scale, const FRotator& Rotation)
 {
 	UWorld* World = GetWorld();
 	const int32 i = int32(Kind);
@@ -226,7 +400,7 @@ UNiagaraComponent* UVLFX::StartLoop(EVLFx Kind, const FVector& At, float Scale)
 		++LeftOut[i];
 		return nullptr;
 	}
-	UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Sys, At, FRotator::ZeroRotator, FVector(Scale), false, true, ENCPoolMethod::ManualRelease, false);
+	UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Sys, At, Rotation, FVector(Scale), false, true, ENCPoolMethod::ManualRelease, false);
 	if (C)
 	{
 		C->SetVariableFloat(TEXT("Scale"), Scale);
@@ -251,7 +425,8 @@ void UVLFX::StopLoop(UNiagaraComponent*& Loop)
 
 void UVLFX::LogStats() const
 {
-	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %d burst(s) alive, %d loop(s) running"), NumLiveBursts(), Loops.Num());
+	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %d burst(s) alive, %d loop(s) running, %d fire light(s) on of %d fire(s) (at most %d)"), NumLiveBursts(), Loops.Num(), FireLightsOn, FireLights.Num(),
+		CVarFxFireLights.GetValueOnGameThread());
 	for (int32 i = 0; i < int32(EVLFx::Count); ++i)
 	{
 		const FVLFxKind& K = KindOf(EVLFx(i));

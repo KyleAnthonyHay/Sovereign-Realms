@@ -6,22 +6,26 @@
 
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UPointLightComponent;
 
 /**
- * The shared Niagara library, /Game/FX/vfx (the batch of 2026-12-03; README, "Effects"). Every system is made of small
- * cubes (the mesh renderer with the engine's cube and M_FX_Cube or M_FX_CubeGlow), lives a second or two and counts
- * a handful to a few dozen particles: the look of the game's own cube dust (UVLFootDust), nothing glossy.
+ * The shared Niagara library, /Game/FX/vfx (the batch of 2026-12-03; README, "Effects"). What is gas (flame, smoke,
+ * dust) is soft sprites that play a flipbook over their life (M_FX_Fire, M_FX_Smoke), sparks are tiny bright streaks
+ * (M_FX_Spark); what is solid and thrown (chips, clods, rubble) is still small cubes (M_FX_Cube). The owner, the same
+ * day: "the niagara effects dont have to be blocky they can look more realistic". Still restrained: a second or
+ * a few, a handful to a few dozen particles.
  *
  *   NS_Dust_Puff      a small puff of dust (an arrow in a wall, a section coming to rest)          burst
  *   NS_Dust_Burst     the dust of a collapse, rolling out along the ground                         burst
  *   NS_Smoke_Column   a thin column of grey smoke (a damaged building)                             loop
- *   NS_Fire_Small     flames in a window                                                           loop
- *   NS_Fire_Medium    flames on a roof                                                             loop
- *   NS_Embers         a few sparks rising                                                          loop
+ *   NS_Fire_Small     flames in a window, a few sparks                                             loop
+ *   NS_Fire_Medium    flames on a roof, sparks, sooty smoke off them                               loop
+ *   NS_Embers         sparks and embers rising                                                     loop
  *   NS_Impact_Wood    chips of timber                                                              burst
  *   NS_Impact_Stone   chips of stone and a little dust                                             burst
  *   NS_Impact_Dirt    clods of earth                                                               burst
  *   NS_Debris_Burst   a catapult stone in a wall: lumps of masonry thrown out, and dust            burst
+ *   NS_Chimney_Smoke  the everyday smoke of a chimney: light, thin, lazy (only where there is one)  loop
  *
  * A burst points along its own +Z (up); turn it to throw its chips off a wall (FRotationMatrix::MakeFromZ(Normal)).
  *
@@ -33,6 +37,12 @@ class UNiagaraSystem;
  *   capped          at most so many of a kind alive at once (FVLFxKind::MaxLive), at most vl.FX.PerFrame new bursts
  *                   a frame; what is over the cap is simply not shown
  * `vl.FX` logs what is alive and what was left out; `vl.FX play <name> X Y Z` shows one.
+ *
+ * A FIRE'S LIGHT (the owner, 2026-12-03: "fire should emit light in the night time as well"): AddFireLight gives a whole
+ * fire ONE warm point light that flickers (never one a particle; no shadows, kept out of the indirect lighting), strong
+ * and wide at night and faint by day (UVLDayNight::Night). At most `vl.FX.FireLights` of them shine at once, the
+ * nearest to the camera, and the troops' torches give up as many of their own (UVLTorch reads NumFireLightsOn): the two
+ * share `vl.Torch.Lights`. The look's numbers: `vl.DN.Set FireLight | FireLightRadius | FireLightDay | FireLightFalloff`.
  */
 UENUM()
 enum class EVLFx : uint8
@@ -47,6 +57,7 @@ enum class EVLFx : uint8
 	ImpactStone,
 	ImpactDirt,
 	DebrisBurst,
+	ChimneySmoke,
 	Count
 };
 
@@ -68,9 +79,18 @@ public:
 	/** The same, for callers that have no subsystem at hand. */
 	static bool Play(const UObject* WorldContext, EVLFx Kind, const FVector& At, const FRotator& Rotation = FRotator::ZeroRotator, float Scale = 1.f);
 	/** A looping effect (smoke, fire) at a place: it runs until StopLoop. Null: left out (over the cap, no asset). */
-	UNiagaraComponent* StartLoop(EVLFx Kind, const FVector& At, float Scale = 1.f);
+	UNiagaraComponent* StartLoop(EVLFx Kind, const FVector& At, float Scale = 1.f, const FRotator& Rotation = FRotator::ZeroRotator);
 	/** Lets a loop die out (its particles live their time) and gives it back to the pool; the pointer is cleared. */
 	void StopLoop(UNiagaraComponent*& Loop);
+
+	/** A fire's light at a place (Size 1: a roof on fire; a window's flames about 0.5). Returns its handle; it shines
+	 *  until RemoveFireLight (it comes up and dies down over half a second). */
+	int32 AddFireLight(const FVector& At, float Size = 1.f);
+	/** Puts a fire's light out; the handle is cleared. */
+	void RemoveFireLight(int32& Handle);
+	/** How many fires' lights shine now (the torches leave that many of their own budget to them). */
+	static int32 NumFireLightsOn(const UWorld* World);
+	int32 NumFireLights() const { return FireLights.Num(); }
 
 	/** Where the player looks from (the camera), and how far a point is from it. */
 	FVector ViewPoint() const;
@@ -99,4 +119,26 @@ private:
 	int32 Alternate[int32(EVLFx::Count)] = {};
 	uint64 BudgetFrame = 0;
 	int32 BudgetUsed = 0;
+
+	struct FFireLight
+	{
+		int32 Handle = 0;
+		FVector At = FVector::ZeroVector;
+		float Size = 1.f;
+		float Seed = 0.f;
+		float Level = 0.f;          // 0 out .. 1 burning: eased
+		bool bWanted = true;        // false: dying down, then forgotten
+		bool bAllowed = false;      // among the nearest to the camera
+		TWeakObjectPtr<UPointLightComponent> Lamp;
+	};
+	void TickFireLights(float DeltaSeconds);
+	UPointLightComponent* TakeLamp();
+	TArray<FFireLight> FireLights;
+	UPROPERTY()
+	TObjectPtr<AActor> LampHolder;
+	UPROPERTY()
+	TArray<TObjectPtr<UPointLightComponent>> FreeLamps;
+	int32 NextFireHandle = 1;
+	int32 FireLightsOn = 0;
+	float FireSort = 0.f;
 };

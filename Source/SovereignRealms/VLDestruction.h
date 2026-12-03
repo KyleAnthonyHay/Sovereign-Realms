@@ -6,6 +6,8 @@
 
 class AActor;
 class UBoxComponent;
+class UDecalComponent;
+class UMaterialInterface;
 class UNiagaraComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -18,10 +20,27 @@ struct FVLBuildingState;
  *                   off the wall where the arrow went in); a catapult's stone: lumps of masonry and dust where it
  *                   came down on the roof or the wall (StoneHit: NS_Debris_Burst and chips; on open ground clods of
  *                   earth, NS_Impact_Dirt)
- *   damaged         by its health (TickStates, five times a second): whole above 66%; SMOKING below 66% (a thin
- *                   column of smoke from each roof); BURNING below 33% (flames on the roofs and in the windows,
- *                   sparks, the smoke). Mended, it goes back. The places come from its sections (the roofs: the
+ *   damaged         by its health (TickStates, five times a second): whole above 66%; SMOKING below 66% (a
+ *                   column of dark smoke from each roof); BURNING below 33%. The fire is ON THE BUILDING'S OWN SURFACE
+ *                   (the owner, 2026-12-03: "more spread out, not just like 2 clumps ... it shouldn't just look like
+ *                   a gif pasted onto an object"): the mesh is traced once per kind for places on its roofs and walls
+ *                   (SurfaceFor), and patches of flame take them one after another, each next to one that burns
+ *                   already (it creeps): a big blaze first, smaller licks round it, a big one again every fourth. How
+ *                   many: a few at 33%, most of the roof line near collapse, more on a large building (and
+ *                   vl.FX.State.MaxPatches in all, the nearest buildings first). Each patch lies along the surface
+ *                   (its flames' foot is spread over it and fades softly into it), and the surface chars round it: a
+ *                   scorch decal that grows for some seconds, with embers glowing and pulsing in it (M_FX_Scorch).
+ *                   Sparks, the smoke, and ONE warm flickering light for the whole fire (UVLFX::AddFireLight). Mended,
+ *                   the patches go out last-lit first. One that falls while it burns leaves a small fire and its
+ *                   light in the rubble for a few seconds (vl.FX.State.WreckFire). The places come from its sections (the roofs: the
  *                   upper sections; the windows: the long walls of the lower ones), so every building has them
+ *   every day       CHIMNEY SMOKE (the owner, 2026-12-03: "make sure smoke is only coming out of places with chimneys"; it
+ *                   is "the smoke from chimneys; smoke on a burning building is different"): a building whose mesh
+ *                   has a chimney (ChimneysFor: a narrow stack standing a metre or more above the roof round it,
+ *                   found from the mesh's own shape, once per kind) sends a light, thin, lazy smoke from its top
+ *                   (NS_Chimney_Smoke) while it stands and is finished; one without a chimney sends none. The
+ *                   nearest `vl.FX.Chimneys` to the camera. The damage's smoke above is not this and is not bound
+ *                   to chimneys.
  *   destroyed       ITS SECTIONS FALL (BeginCollapse, called by UVLBattle::TickCollapse on the collapse's first frame;
  *                   the owner: "define detachable sections for each building model, such as roof sections, walls, or
  *                   towers, then let physics handle their fall"). The building's own mesh is hidden and its sections
@@ -117,11 +136,45 @@ private:
 		TWeakObjectPtr<AActor> Building;
 		float Age = 0.f;
 	};
+	/** One patch of flame on a burning building: its flames, and the charred, glowing scorch spreading round it. */
+	struct FPatch
+	{
+		TWeakObjectPtr<UNiagaraComponent> Fire;
+		TWeakObjectPtr<UDecalComponent> Char;
+		float Age = 0.f;
+		float Size = 150.f;
+	};
 	struct FBurn
 	{
 		TWeakObjectPtr<AActor> Building;
 		int32 State = 0;
 		TArray<TWeakObjectPtr<UNiagaraComponent>> Loops;
+		int32 Light = 0;                // its fire's light (UVLFX::AddFireLight), while it burns
+		FVector FireAt = FVector::ZeroVector;
+		// the fire itself: patches of flame on the building's own surface, which creep from one to the next
+		TArray<FPatch> Patches;
+		TArray<int32> Order;            // the surface points in the order the fire takes them
+		int32 Target = 0;               // how many patches it should have now (its size, its health, the budget)
+		float Creep = 0.f;              // seconds until the next patch catches
+	};
+	/** A place on a building mesh's surface where it can burn (the mesh's own space). */
+	struct FSurfPoint
+	{
+		FVector P = FVector::ZeroVector;
+		FVector N = FVector::UpVector;
+		bool bRoof = true;
+	};
+	struct FDyingChar
+	{
+		TWeakObjectPtr<UDecalComponent> Char;
+		float Left = 0.f;
+	};
+	/** What still burns in the rubble of a building that fell while on fire: a small fire and its light, for a while. */
+	struct FWreckFire
+	{
+		TWeakObjectPtr<UNiagaraComponent> Loop;
+		int32 Light = 0;
+		float Left = 0.f;
 	};
 
 	const FBreakSet* SetFor(const UStaticMesh* Mesh);
@@ -132,6 +185,14 @@ private:
 	void TickStates();
 	void StopBurn(FBurn& Burn);
 	void StartBurn(FBurn& Burn, int32 State);
+	/** Where a building mesh can burn: points on its roofs and walls, found once per mesh by tracing it. */
+	const TArray<FSurfPoint>& SurfaceFor(UStaticMeshComponent* Comp);
+	void AddPatch(FBurn& Burn);
+	void RemovePatch(FBurn& Burn);
+	void TickPatches(float Dt);
+	/** A building mesh's chimney tops (the mesh's own space): found once per mesh, by its shape (ChimneysFor). */
+	const TArray<FVector>* ChimneysFor(UStaticMeshComponent* Comp, bool bFindNow);
+	void TickChimneys();
 
 	TMap<FName, FBreakSet> Sets;
 	TSet<FName> Preloaded;                              // building meshes whose sections were asked for
@@ -142,6 +203,21 @@ private:
 	TArray<FChunk> Chunks;
 	TArray<FCollapse> Collapses;
 	TArray<FBurn> Burning;
+	TArray<FWreckFire> WreckFires;
+	TMap<FName, TArray<FSurfPoint>> Surfaces;
+	TArray<FDyingChar> DyingChars;
+	TMap<FName, TArray<FVector>> Chimneys;
+	struct FHearth
+	{
+		TWeakObjectPtr<AActor> Building;
+		TArray<TWeakObjectPtr<UNiagaraComponent>> Loops;
+	};
+	TArray<FHearth> Hearths;
+	UPROPERTY()
+	TObjectPtr<AActor> CharHolder;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ScorchMaterial;
+	bool bScorchLooked = false;
 	float StateClock = 0.f;
 	int32 Broken = 0, Slumped = 0;
 	// what the falls cost (vl.FX): the frames while sections were falling, against the frames just before
