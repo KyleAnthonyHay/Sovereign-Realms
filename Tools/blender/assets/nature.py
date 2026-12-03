@@ -776,6 +776,34 @@ def build_grass(key):
     return V.join([v], "SM_GrassTuft_%s" % key)
 
 
+# tall grass (the Valley's ground cover, 2 Dec): taller, thinner blades than a tuft, three greens, straw at the tips
+TALL_SETS = {"A": (0.55, 31, 16, (11, 16)), "B": (0.7, 37, 22, (10, 17))}
+TALL_GREENS = ["#6fa82a", "#5a9122", "#86b93a"]
+TALL_TIPS = ["#cdbd6a", "#d9c97a", "#b9b45a"]
+
+
+def build_tallgrass(key):
+    size, seed, count, (h0, h1) = TALL_SETS[key]
+    rng = np.random.default_rng(seed)
+    v = plant_grid(size, 1.2, seed, "tallgrass")
+    c = v.n[0] / 2
+    radius = size / PV / 2.0
+    for _ in range(count):
+        a, d = rng.uniform(0, 2 * math.pi), radius * math.sqrt(rng.uniform(0, 1))
+        x, y = int(round(c + math.cos(a) * d)), int(round(c + math.sin(a) * d))
+        h = int(round(h0 + (h1 - h0) * (1 - d / max(1e-3, radius)) ** 0.6 * rng.uniform(0.7, 1.0)))
+        out = (int(np.sign(round(math.cos(a)))), 0) if abs(math.cos(a)) > abs(math.sin(a)) else (0, int(np.sign(round(math.sin(a)))))
+        lean = out if rng.random() < 0.75 else DIRS4[int(rng.integers(0, 4))]
+        bend = rng.uniform(0.5, 0.75)
+        blade(v, x, y, h, TALL_GREENS[int(rng.integers(0, 3))], w=1, lean=lean, bend=bend)
+        hb, h2 = max(1, int(h * bend)), max(max(1, int(h * bend)) + 1, int(h * 0.85))
+        tip = TALL_TIPS[int(rng.integers(0, 3))]
+        for z in range(h - 2 if rng.random() < 0.7 else h - 1, h):          # (most blades: two straw voxels at the tip)
+            k = 0 if z < hb else (1 if z < h2 or h < 7 else 2)
+            v.set(x + lean[0] * k, y + lean[1] * k, z, "paint", tip)
+    return V.join([v], "SM_TallGrass_%s" % key)
+
+
 def build_lilypad(key):
     """A flat pad about 0.6 m across with a notch, lying in the water surface (origin = centre, at the water level;
     the pad is 6 cm thick and sits half in the water). B carries a small pink and white flower."""
@@ -991,6 +1019,8 @@ for _k in "ABCD":
     ASSETS["Flowers_" + _k] = (lambda k=_k: build_flowers(k), ("none",))
 for _k in "ABC":
     ASSETS["GrassTuft_" + _k] = (lambda k=_k: build_grass(k), ("none",))
+for _k in "AB":
+    ASSETS["TallGrass_" + _k] = (lambda k=_k: build_tallgrass(k), ("none",))
 for _k in "AB":
     ASSETS["LilyPad_" + _k] = (lambda k=_k: build_lilypad(k), ("none",))
 ASSETS["Vines_A"] = (build_vines, ("none",))

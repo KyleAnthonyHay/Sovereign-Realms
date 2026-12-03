@@ -37,6 +37,25 @@ VIEWS = dict(
     slabs=(62.0, -196.0, 33.0, 42.0, -168.0, 14.0, 55.0),           # close: the open slope down to the bridge in half and quarter slabs
     townedge=(-135.0, -62.0, 47.0, -165.0, -32.0, 40.0, 55.0),      # where the town's flat meets the hills
     hillpath=(30.0, -120.0, 30.0, -10.0, -95.0, 14.0, 55.0),        # the path up the village hill
+    # the map's edges, where the playable ground meets the lands round it: low oblique from inside, each edge and corner
+    edge_w=(-268.0, -150.0, 58.0, -324.0, -100.0, 46.0, 55.0),
+    edge_e=(264.0, -100.0, 68.0, 324.0, -50.0, 56.0, 55.0),
+    edge_s=(60.0, -264.0, 58.0, 100.0, -324.0, 45.0, 55.0),
+    edge_n=(40.0, 262.0, 58.0, 90.0, 324.0, 45.0, 55.0),
+    corner_sw=(-262.0, -262.0, 60.0, -322.0, -322.0, 44.0, 55.0),
+    corner_se=(262.0, -262.0, 60.0, 322.0, -322.0, 43.0, 55.0),
+    corner_nw=(-262.0, 262.0, 76.0, -322.0, 322.0, 60.0, 55.0),
+    corner_ne=(262.0, 262.0, 106.0, 322.0, 322.0, 90.0, 55.0),
+    edge_high=(-225.0, -60.0, 125.0, -322.0, 0.0, 45.0, 50.0),        # high over the west edge (the owner's first picture)
+    # the paths' embankments: high oblique over the stretches that stand above (or cut into) the ground
+    causeway_hill=(22.0, -28.0, 48.0, -14.0, -60.0, 8.0, 55.0),
+    causeway_east=(95.0, -145.0, 58.0, 50.0, -168.0, 22.0, 55.0),
+    causeway_north=(150.0, 160.0, 70.0, 140.0, 200.0, 30.0, 55.0),
+    # the towns from above (their relief, lanes, copses and landmarks), the meadow's cover from a high oblique
+    town0_top=(-215.0, -145.0, 175.0, -215.0, -30.0, 40.0, 55.0),
+    town1_top=(225.0, -350.0, 175.0, 225.0, -235.0, 42.0, 55.0),
+    meadow_high=(75.0, -315.0, 95.0, 15.0, -245.0, 38.0, 50.0),
+    feather=(-25.0, -205.0, 80.0, 25.0, -255.0, 38.0, 50.0),          # the meadow's fringe over its brow and the path (the owner's angle)
 )
 
 

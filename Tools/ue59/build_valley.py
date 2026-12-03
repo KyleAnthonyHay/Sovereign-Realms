@@ -76,7 +76,7 @@ def slot_material(slot):
 
 
 def assets():
-    exec(open(os.path.join(ROOT, "Tools", "ue", "import_assets.py")).read(), {"PARTS": ["meshes"], "ONLY": ["SM_ValleyBridge"], "__name__": "import_assets"})
+    exec(open(os.path.join(ROOT, "Tools", "ue", "import_assets.py")).read(), {"PARTS": ["meshes"], "ONLY": ["SM_ValleyBridge", "SM_TallGrass_A", "SM_TallGrass_B"], "__name__": "import_assets"})
     # the snow range: 4 km off, beyond the fog and unshadowed: its snow and rock carry some light of their own (the
     # blue of distance), so the low sun does not paint the whole range yellow; the relief is in the vertex colours
     instance("MI_Val_snow", "T_Vox_plaster", (0.80, 0.86, 1.0), rough=0.7, emissive=0.85)
@@ -85,20 +85,24 @@ def assets():
     instance("MI_Val_path", "T_Vox_dirt", (2.1, 1.9, 1.5))                 # the pale earth of the trodden paths
     instance("MI_Val_farleaf", "T_Vox_leaves", (0.62, 0.74, 0.62))             # the far woods: duller, so the haze layers them
     instance("MI_Val_roofgreen", "T_Vox_roof", (0.55, 0.92, 0.42))            # the hill's cottages: green (mossy) roofs, as in the reference
-    # the mask of what grows where (the plan's, a texel a block: R trees, G flowers and grass, B rocks, A bushes)
-    task = unreal.AssetImportTask()
-    task.filename = os.path.join(SRC, "Valley", "T_ValleyMask.png")
-    task.destination_path = UE59
-    task.automated, task.replace_existing, task.save = True, True, False
-    tools.import_asset_tasks([task])
-    tex = eal.load_asset(UE59 + "/T_ValleyMask")
-    if tex:
-        tex.set_editor_property("srgb", False)
-        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
-        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
-        tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
-        eal.save_loaded_asset(tex, False)
-    print("assets: bridge, MI_Val_snow, mask %s" % ("ok" if tex else "MISSING"))
+    # the masks of what grows where (the plan's, a texel a block): T_ValleyMask R trees, G the old flowers (unused),
+    # B rocks, A bushes; T_ValleyCover the ground cover: R short grass, G tall grass, B flowers
+    got = []
+    for name in ("T_ValleyMask", "T_ValleyCover"):
+        task = unreal.AssetImportTask()
+        task.filename = os.path.join(SRC, "Valley", name + ".png")
+        task.destination_path = UE59
+        task.automated, task.replace_existing, task.save = True, True, False
+        tools.import_asset_tasks([task])
+        tex = eal.load_asset(UE59 + "/" + name)
+        if tex:
+            tex.set_editor_property("srgb", False)
+            tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
+            tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+            tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+            eal.save_loaded_asset(tex, False)
+            got.append(name)
+    print("assets: bridge, tall grass, MI_Val_snow, masks %s" % got)
 
 
 # ------------------------------------------------------------------ terrain: the plan's quads -> Dynamic Mesh -> static mesh

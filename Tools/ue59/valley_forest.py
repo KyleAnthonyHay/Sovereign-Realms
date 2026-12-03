@@ -31,11 +31,14 @@ eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 
 TREES = [("SM_Tree2_D_Trunk", 12), ("SM_Tree2_C_Trunk", 1)]
-# kind: (mask channel, points a square metre, keep above, half extent for pruning cm, scale min, max, meshes)
+# kind: (mask channel, points a square metre, keep above, half extent for pruning cm, scale min, max, meshes[, mask])
+# The ground cover (2 Dec: grass, tall grass, then a few flowers; valley_plan.py's ground_cover) reads T_ValleyCover;
+# its points a square metre are the plan's COVER_P, its keep the plan's COVER_KEEP.
 KINDS = dict(
     trees=("RED", 0.4, 0.2, 280.0, 0.72, 1.25, TREES),          # (pruned to 5.6 m apart: single crowns with sky between)
-    plants=("GREEN", 1.4, 0.25, 26.0, 0.85, 1.3, [("SM_Flowers_A", 3), ("SM_Flowers_B", 3), ("SM_Flowers_C", 3), ("SM_Flowers_D", 3),
-                                                 ("SM_GrassTuft_B", 1)]),
+    grass=("RED", 1.2, 0.25, 22.0, 0.8, 1.25, [("SM_GrassTuft_A", 2), ("SM_GrassTuft_B", 3), ("SM_GrassTuft_C", 2)], "T_ValleyCover"),
+    tallgrass=("GREEN", 0.8, 0.25, 30.0, 0.85, 1.3, [("SM_TallGrass_A", 1), ("SM_TallGrass_B", 1)], "T_ValleyCover"),
+    flowers=("BLUE", 0.6, 0.25, 26.0, 0.85, 1.3, [("SM_Flowers_A", 1), ("SM_Flowers_B", 1), ("SM_Flowers_C", 1), ("SM_Flowers_D", 1)], "T_ValleyCover"),
     bushes=("ALPHA", 0.09, 0.2, 110.0, 0.8, 1.3, [("SM_Bush_A", 1), ("SM_Bush_B", 1), ("SM_Bush_C", 1)]),
     rocks=("BLUE", 0.09, 0.3, 170.0, 0.55, 1.15, [("SM_Rock_A", 1), ("SM_Rock_B", 2), ("SM_Rock_C", 3), ("SM_Rock_D", 2), ("SM_Rock_E", 1)]),
 )
@@ -68,9 +71,9 @@ def pcg_graph():
             qp.set_editor_property("actor_tag_filter", getattr(unreal.PCGWorldQueryFilter, name))
     ray.get_settings().set_editor_property("query_params", qp)
     print("ray:", ray.get_settings().get_editor_property("query_params").export_text()[-330:])
-    mask = eal.load_asset(UE59 + "/T_ValleyMask")
     noise_cls = getattr(unreal, "PCGDensityNoiseSettings", None) or unreal.PCGAttributeNoiseSettings
-    for kind, (channel, per_m2, keep, extent, s0, s1, meshes) in KINDS.items():
+    for kind, (channel, per_m2, keep, extent, s0, s1, meshes, *more) in KINDS.items():
+        mask = eal.load_asset(UE59 + "/" + (more[0] if more else "T_ValleyMask"))
         ss = node(unreal.PCGSurfaceSamplerSettings, points_per_squared_meter=per_m2, point_extents=unreal.Vector(extent, extent, extent), looseness=1.0)
         graph.add_edge(ray, "Out", ss, "Surface")
         tex = node(unreal.PCGTextureSamplerSettings, texture=mask, color_channel=getattr(unreal.PCGTextureColorChannel, channel), use_density_source_channel=True,
@@ -136,8 +139,8 @@ def harvest():
     return out
 
 
-CULL = {"SM_GrassTuft": 400.0, "SM_Flowers": 440.0}
-NO_SHADOW = ("SM_GrassTuft", "SM_Flowers")
+CULL = {"SM_GrassTuft": 400.0, "SM_TallGrass": 440.0, "SM_Flowers": 440.0}
+NO_SHADOW = ("SM_GrassTuft", "SM_TallGrass", "SM_Flowers")
 
 
 def bake():
@@ -151,7 +154,7 @@ def bake():
         if name.startswith("SM_Tree") and name.endswith("_Trunk"):
             kinds.setdefault(name, []).extend(ts)
             kinds.setdefault(name.replace("_Trunk", "_Leaves"), []).extend(ts)
-        elif name.startswith(("SM_Flowers", "SM_GrassTuft", "SM_Bush")):
+        elif name.startswith(("SM_Flowers", "SM_GrassTuft", "SM_TallGrass", "SM_Bush")):
             kinds.setdefault(name, []).extend(ts)
     for it in layout["instances"]:                       # the plan's own: the trees that frame the picture, the wheat
         if it["mesh"].startswith("SM_Tree") or it.get("group") == "plants":
@@ -180,7 +183,7 @@ def bake():
         else:
             c = forest.add_kind(sm, kinds[name], unreal.VLForestPart.UNDERGROWTH, 0.0, False, not name.startswith(NO_SHADOW), cull)
             n["plants"] += len(kinds[name])
-            if c and name.startswith(("SM_GrassTuft", "SM_Flowers", "SM_Wheat")):
+            if c and name.startswith(("SM_GrassTuft", "SM_TallGrass", "SM_Flowers", "SM_Wheat")):
                 c.set_editor_property("world_position_offset_disable_distance", 6000)
     rocks = 0
     for name, ts in made.items():

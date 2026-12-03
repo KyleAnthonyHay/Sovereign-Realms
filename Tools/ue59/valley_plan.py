@@ -41,6 +41,16 @@ def slabs(h, cell=CELL):
     """Heights quantised to quarter blocks of a block of `cell` metres."""
     q = cell / 4.0
     return np.round(h / q) * q
+
+
+def blur(a, sigma):
+    """A Gaussian blur of a 2D array, sigma in cells (edges held)."""
+    r = max(1, int(3 * sigma))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    p = np.pad(a.astype(np.float64), r, mode="edge")
+    tmp = sum(k[o] * p[:, o:o + a.shape[1]] for o in range(2 * r + 1))
+    return sum(k[o] * tmp[o:o + a.shape[0], :] for o in range(2 * r + 1))
 CHUNK = 160                                  # blocks a side of one mesh of the playable ground (80 m)
 GRASS, DIRT, STONE, GRAVEL, MOSSY, COBBLE, SNOW, LEAVES, GRASS_SIDE, PATH, FARLEAF = range(11)
 SLOTS = ["grass", "dirt", "stone", "gravel", "stone_mossy", "cobble", "snow", "leaves", "grass_side", "path", "farleaf"]
@@ -103,6 +113,7 @@ PATHS = dict(
                                       (54, 36, 12.5), (59, 50, 14.0), (62, 57, 14.0)]),
 )
 PATH_WIDTH = 2.6
+SHOULDER = 0.75                                # a path's bank: metres of height a metre outwards (a block per 1.3 blocks), easing at the toe
 
 
 def chaikin(pts, n=2):
@@ -145,6 +156,31 @@ PADS = dict(
 )
 # the mines: (x, y, yaw, floor z, team): SM_MineCliff is 16 x 11 m, its mouth on -Y; the hill is drawn up round its back
 MINES = dict(mine0=(-215.0, 72.0, 0.0, 40.0, 0), mine1=(298.0, -235.0, -90.0, 42.0, 1), mine_n=(MINE_N[0], MINE_N[1], 0.0, 30.5, "Neutral"))
+# THE TOWNS' CHARACTER (the owner 2 Dec: "some character" on the flat towns): each pad keeps a clear core round the
+# castle, the farms and the start and rally points (radius m); outside it the ground has low rises (a quarter or half
+# slab) and dips (a quarter), worn lanes of path flush with the ground run from the castle to the farms and the ways
+# out, and the mask scatters copses, lone trees, boulders, bushes and patches of tall grass and flowers. Landmarks
+# stand at the pad's edge (layout()).
+TOWNS = dict(
+    town0=dict(core=[(-230.0, -30.0, 34.0), (-246.0, -82.0, 17.0), (-246.0, 22.0, 17.0), (-214.0, -30.0, 8.0), (-190.0, -34.0, 9.0)], seed=0,
+               lanes=[[(-222.0, -30.0), (-200.0, -26.0), (-182.0, -31.0), (-160.0, -30.0)],          # east, to the crest's road
+                      [(-232.0, -40.0), (-238.0, -58.0), (-244.0, -72.0)],                            # the south farm
+                      [(-232.0, -20.0), (-238.0, 2.0), (-244.0, 12.0)],                               # the north farm
+                      [(-226.0, -20.0), (-212.0, 8.0), (-219.0, 40.0), (-215.0, 61.0)]]),             # north, to the mine
+    town1=dict(core=[(240.0, -235.0, 34.0), (262.0, -198.0, 17.0), (262.0, -274.0, 17.0), (224.0, -235.0, 8.0), (200.0, -231.0, 9.0)], seed=1,
+               lanes=[[(232.0, -235.0), (215.0, -230.0), (196.0, -236.0), (165.0, -234.0)],          # west, to the enemy's road
+                      [(246.0, -226.0), (253.0, -212.0), (260.0, -205.0)],
+                      [(246.0, -244.0), (251.0, -259.0), (260.0, -267.0)],
+                      [(248.0, -242.0), (268.0, -244.0), (287.0, -235.0)]]),                          # east, to the mine's mouth
+)
+
+
+def town_core(X, Y, t):
+    """1 in a town's clear core, easing to 0 over 6 m outside it."""
+    w = np.zeros(X.shape)
+    for (cx, cy, r) in TOWNS[t]["core"]:
+        w = np.maximum(w, 1.0 - smooth(np.hypot(X - cx, Y - cy) - r, 0.0, 6.0))
+    return w
 
 # ------------------------------------------------------------------ landforms: (x, y, rx, ry, height) added to the valley
 BLOBS = [T(-30, -20) + (26 * K, 30 * K, 5.0 * K),          # the village hill
@@ -300,19 +336,47 @@ def playable():
         h = h + a * bump
         rock = np.maximum(rock, (bump > 0.0) * 1.0)
 
+    # GENTLE GROUND (the owner 2 Dec: the gentle slopes read as step lines): where the land is gentle (under about a
+    # quarter slab in two blocks) its small ripples are smoothed out, so its slab steps run in long, clean lines far
+    # apart instead of short jagged ones. The terraces, the fields' banks, the crags and the stream's ravine keep their
+    # shape; the flats take their heights from the ground as it was, so nothing that stands on them moves.
+    h_raw = h
+    hs = blur(h, 6.0)                                          # (sigma 3 m)
+    gy, gx = np.gradient(hs, CELL)
+    keep = np.maximum.reduce([smooth(k, 0.02, 0.2), smooth(f, 0.02, 0.2), smooth(blur((rock > 0) * 1.0, 4.0), 0.0, 0.15), 1.0 - smooth(D - stream_width(along, X, Y), 4.0, 12.0)])
+    gentle = (1.0 - smooth(np.hypot(gx, gy), 0.10, 0.17)) * (1.0 - keep)
+    h = h + gentle * (hs - h)
+
     # the flats
     padz = {}
+    pads_w = np.zeros(X.shape)
     for name, (cx, cy, hx, hy, z, margin) in PADS.items():
         if hx <= 0:
             continue
         if name.startswith(("cot_", "wheat")):                 # (the hill's village sits at the terrace it finds)
-            z = float(np.round(np.median(h[(np.abs(X - cx) < hx) & (np.abs(Y - cy) < hy)]) * 2.0) / 2.0)
+            z = float(np.round(np.median(h_raw[(np.abs(X - cx) < hx) & (np.abs(Y - cy) < hy)]) * 2.0) / 2.0)
         elif name.startswith("flat_"):                         # (a flat: the median of its ground, on a quarter slab)
-            z = float(slabs(np.median(h[(np.abs(X - cx) < hx) & (np.abs(Y - cy) < hy)])))
+            z = float(slabs(np.median(h_raw[(np.abs(X - cx) < hx) & (np.abs(Y - cy) < hy)])))
         padz[name] = z
         w = pad_weight(X, Y, cx, cy, hx, hy, margin)
         h = h * (1 - w) + z * w
+        pads_w = np.maximum(pads_w, w)
         rock = rock * (1 - (w > 0.5))
+    # the towns' low relief: rises of a quarter and a half slab, dips of a quarter, in broad shapes outside the core
+    # (every plate stays within the 30 cm of VLBuild::LevelTolerance of its neighbours' middle almost everywhere)
+    tcore = np.zeros(X.shape)
+    tin = np.zeros(X.shape)
+    trim = np.zeros(X.shape)                                     # (the pad's outer band: where boulders may lie, out of the way)
+    for t, T_ in TOWNS.items():
+        cx, cy, hx, hy, z, margin = PADS[t]
+        inner = pad_weight(X, Y, cx, cy, hx - 5.0, hy - 5.0, 6.0)
+        core = town_core(X, Y, t)
+        n = fbm(X, Y, 26.0, 171 + T_["seed"], 2)
+        q = (n > 0.58) * 1.0 + (n > 0.7) * 1.0 - (n < 0.33) * 1.0
+        h = h + inner * (1.0 - (core > 0.02)) * SLAB * q
+        tcore = np.maximum(tcore, core * (inner > 0))
+        tin = np.maximum(tin, inner)
+        trim = np.maximum(trim, inner * (1.0 - pad_weight(X, Y, cx, cy, hx - 20.0, hy - 20.0, 3.0)))
     mine_mask = np.zeros(X.shape, bool)
     for name, (cx, cy, yaw, z, team) in MINES.items():
         (ex, ey), (fx, fy) = mine_frame(cx, cy, yaw)
@@ -332,15 +396,28 @@ def playable():
     h = np.where(bank, np.maximum(ZW + 0.5, np.minimum(h, ZW + 0.5 + (D - W) * 0.9 + 1.4 * noise(X, Y, 1.6, 12))), h)
     h = np.where(bed, ZW - 0.5 - 0.5 * (D < W * 0.45), h)
 
-    # the paths
+    # the paths. EMBANKMENTS (the owner 2 Dec: the raised path was "too slim ... have the edges taper off gradually to
+    # the ground"): the walkway keeps its width; beyond its edge the ground may differ from the path's height by at most
+    # SHOULDER metres a metre outwards (a raised path stands on a bank, a cut path has its sides sloped back), eased into
+    # the natural ground at the toe (a soft clamp). Every path gets it. The flats, the towns, the mines and the stream
+    # keep their ground, and a path's walkway is never cut by a later path's bank.
     pathd = np.full(X.shape, 1e9)
     steep = np.zeros(X.shape, bool)
+    walkway = np.zeros(X.shape, bool)
+    hold = np.maximum.reduce([pads_w, mine_mask * 1.0, (D < W + 1.0) * 1.0])
     for name, pts in PATHS.items():
         pts = chaikin(pts)
         d, z, s = polyline(X, Y, pts)
-        w = 1.0 - smooth(d, PATH_WIDTH * 0.5, PATH_WIDTH * 0.5 + 1.6)
-        w = np.where(bed, 0.0, w)
-        h = h * (1 - w) + z * w
+        e = d - PATH_WIDTH * 0.5                                 # outwards from the walkway's edge
+        core = (e <= 0.0) & ~bed
+        lim = np.maximum(e, 0.0) * SHOULDER + 1e-3
+        dz = h - z
+        bank_h = z + lim * np.tanh(dz / lim)
+        reach = 1.0 - smooth(e - np.abs(dz) / SHOULDER, 4.0, 14.0)      # (fading out where the bank no longer matters, with no seam)
+        apply = ~core & ~walkway
+        h = np.where(apply, h + reach * (1.0 - hold) * (bank_h - h), h)
+        h = np.where(core, z, h)
+        walkway |= core
         pathd = np.minimum(pathd, d)
         grade = np.zeros(X.shape)
         s0 = 0.0
@@ -350,12 +427,22 @@ def playable():
             s0 += L
         steep |= (d < PATH_WIDTH * 0.5) & (grade > 0.3)
     on_path = (pathd < PATH_WIDTH * 0.5) & ~bed
+    laned = np.full(X.shape, 1e9)                                # the towns' worn lanes: path flush with the ground, ragged
+    for t, T_ in TOWNS.items():
+        for pts in T_["lanes"]:
+            d, _, _ = polyline(X, Y, chaikin([p + (0.0,) for p in pts]))
+            laned = np.minimum(laned, d)
+    lane = laned < 0.95 + 0.45 * noise(X, Y, 1.7, 161)
     for b in (BRIDGE, BRIDGE2):                                  # nothing stands up into a bridge's deck
         (ax, ay), (bx, by) = b["a"], b["b"]
         d, _, _ = polyline(X, Y, [(ax, ay, 0), (bx, by, 0)])
         h = np.where((d < 2.6) & (h > b["z"]), b["z"], h)
 
-    h = slabs(h)
+    # gentle ground steps in eighth slabs (6.25 cm): its step lines lie twice as close and cast half the shadow, so the
+    # slope reads as a soft grain rather than dark stripes; everywhere else block, half and quarter slab as before
+    gy, gx = np.gradient(h, CELL)
+    fine = blur(np.hypot(gx, gy), 2.0) < 0.125
+    h = np.where(fine, np.round(h / (SLAB / 2.0)) * (SLAB / 2.0), slabs(h))
     # surfaces
     gy, gx = np.gradient(h, CELL)
     slope = np.hypot(gx, gy)
@@ -367,6 +454,8 @@ def playable():
     mat[bed & (noise(X, Y, 1.1, 23) > 0.8)] = STONE
     mat[on_path] = PATH
     mat[on_path & steep] = STONE                                # the steps
+    mat[lane & (mat == GRASS)] = PATH
+    pathd = np.minimum(pathd, laned + 0.3)                      # (nothing grows on a lane)
     for name in ("wheat",):
         cx, cy, hx, hy, z, _ = PADS[name]
         mat[(np.abs(X - cx) < hx - 0.5) & (np.abs(Y - cy) < hy - 0.5)] = DIRT
@@ -379,6 +468,7 @@ def playable():
 
     # grass tints (0..3) in patches, sunnier on the open meadows
     tint = np.clip((fbm(X, Y, 26.0, 51, 3) - 0.28) * 4.6, 0, 3.999).astype(np.uint8)
+    tint = np.where(tin > 0.5, np.clip((fbm(X, Y, 15.0, 57, 3) - 0.3) * 7.0 + 0.4, 0, 3.999), tint).astype(np.uint8)     # (the towns: livelier patches)
 
     # what grows where
     town = np.zeros(X.shape)
@@ -390,23 +480,70 @@ def playable():
         if not name.startswith("town") and hx > 0:
             site = np.maximum(site, pad_weight(X, Y, cx, cy, hx + 1.5, hy + 1.5, 1.5))
     brow = ((X + 8.5) * -0.49 + (Y + 271.6) * 0.87)
-    meadow = 0.62 * (1 - smooth(np.hypot(X - 20.0, Y + 280.0), 60.0, 86.0)) * (brow < 30.0) * (D > W)       # the flower meadow of the camera's highland
+    meadow = 0.62 * (1 - smooth(np.hypot(X - 20.0, Y + 280.0), 60.0, 86.0)) * (1 - smooth(brow, 22.0, 38.0)) * (D > W)       # the flower meadow of the camera's highland
     lea = (1 - smooth(np.maximum.reduce([X - 130.0, Y + 96.0, -262.0 - Y]), -30.0, 10.0)) * (X > -40.0) * smooth(D - W, 0.0, 8.0) * 0.62    # open ground down to the bridge
     open_field = f * (fbm(X, Y, 70.0, 61, 2) > 0.3) * ((h % 9.0) < 7.8)
     tint = np.where(open_field > 0.5, 3, tint).astype(np.uint8)
     vale = np.exp(-(np.maximum(D - W, 0) / 16.0) ** 2) * smooth(Y, -262, -230) * (1 - smooth(Y, -60, -20))      # the flowery banks upstream
-    clear = np.maximum.reduce([town, site, smooth(meadow, 0.15, 0.3), open_field * 0.92, mine_mask * 1.0, (pathd < 2.6) * 1.0, (D < W + 1.2) * 1.0, lea,
-                               k * 0.62, vale * 0.6])
-    cluster = smooth(fbm(X, Y, 52.0, 81, 3), 0.42, 0.6)                      # woods and glades (more glades: crowns, not a carpet)
-    trees = np.clip((0.03 + 0.97 * cluster) * (1.0 - clear) * (slope < 2.1) * (rock < 0.5), 0, 1)
-    trees = np.where(clear > 0.5, 0.0, trees)
+    # FEATHERED EDGES (the owner 2 Dec: the cover stopped "on a hard, clean line"): the open lands' clearing is blurred
+    # over some 8 to 15 m and broken by noise, so woods thin out into scattered trees and the cover fades out in an
+    # irregular fringe with strays beyond; the hard edges stay at the walkways, the water, the flats, the mines and the towns
+    hard = np.maximum.reduce([town, site, mine_mask * 1.0, (pathd < 2.6) * 1.0, (D < W + 1.2) * 1.0])
+    soft = np.maximum.reduce([smooth(meadow, 0.1, 0.3), open_field * 0.92, lea, k * 0.62, vale * 0.6])
+    soft = np.clip(blur(soft, 10.0) * (0.7 + 0.6 * noise(X, Y, 7.0, 141)), 0.0, 1.0)
+    clear = np.maximum(hard, soft)
+    cluster = smooth(fbm(X, Y, 52.0, 81, 3) + 0.08 * (noise(X, Y, 9.0, 142) - 0.5), 0.43, 0.65)      # woods and glades (more glades: crowns, not a carpet)
+    stray = (noise(X, Y, 3.0, 151) > 0.94) * 0.35 * (meadow < 0.3)                  # a lone tree out in the open now and then
+    trees = np.clip(np.maximum((0.03 + 0.97 * cluster) * (1.0 - soft) ** 2, stray) * (slope < 2.1) * (rock < 0.5), 0, 1)     # (the fringe thins fast: as many trees as before)
+    trees = np.where(hard > 0.5, 0.0, trees)
+    # the towns: copses and lone trees, boulders, bushes outside the core, off the lanes
+    tfree = tin * (1.0 - tcore) * (laned > 3.0) * (mat == GRASS)
+    trees = np.maximum(trees, tfree * np.maximum(smooth(noise(X, Y, 13.0, 181), 0.74, 0.8) * 0.7, (noise(X, Y, 3.5, 182) > 0.94) * 0.5))
     flowers = np.clip(np.maximum.reduce([meadow, vale * 0.42, np.exp(-(np.maximum(D - W, 0) / 7.0) ** 2) * 0.36, k * 0.31, town * 0.29, open_field * 0.29]) * (mat == GRASS) * (site < 0.6), 0, 1)
     rocks = np.clip(np.maximum.reduce([(bank | (D < W + 7.0)) * 0.9 * (noise(X, Y, 5.0, 91) > 0.55), (rock > 0) * 0.35, 0.05 * (noise(X, Y, 40.0, 92) > 0.6)])
                     * (pathd > 2.2) * (town < 0.3) * (site < 0.3) * ~bed * ~mine_mask, 0, 1)
+    rocks = np.maximum(rocks, tfree * trim * (noise(X, Y, 8.0, 183) > 0.78) * 0.75)     # (boulders are not cleared by builders: the pad's rim only)
     bushes = np.clip((0.25 * (1 - clear) + 0.5 * k * (site < 0.3) + 0.35 * vale) * (pathd > 2.0) * (mat == GRASS), 0, 1)
+    bushes = np.maximum(bushes, tfree * smooth(noise(X, Y, 6.0, 184), 0.66, 0.76) * 0.7)
+    cover = ground_cover(X, Y, flowers, pathd, D, W, trees, mat, site, bed, tfree, tcore)
     stream = [[round(float(v), 2) for v in p] for p in STREAM if abs(p[0]) < HALF + 40 and abs(p[1]) < HALF + 40]
     return dict(skirt=8.0, stream=stream, padz=padz, xs=xs, X=X, Y=Y, h=h, mat=mat, tint=tint, water=water, D=D, W=W, bed=bed, trees=trees, flowers=flowers, rocks=rocks,
-                bushes=bushes, pathd=pathd, slope=slope)
+                bushes=bushes, pathd=pathd, slope=slope, cover=cover)
+
+
+# GROUND COVER (the owner 2 Dec: "tall grass, grass, and flowers, not flowers and then grass ... significantly fewer
+# flowers ... everything should be reduced"). The PCG's old plants (a flower mix with a tuft in thirteen) came from
+# the mask's G at COVER_P points a square metre; where they grew, the cover is now some 45 % of their number: short
+# tufts 60 %, tall grass 30 %, flowers 10 % (about 5 % of the old flowers), the flowers in small patches, the tall grass
+# also along the edges (paths' banks and fences, the stream's banks, the woods' rims), and a thin sprinkle of short
+# grass over the open grass everywhere. T_ValleyCover: R short grass, G tall grass, B flowers. A channel holds the
+# share f of a kind's PCG points kept, as v = COVER_KEEP / (1 - f) (the graph keeps a point when v x noise > COVER_KEEP).
+COVER_P = dict(grass=1.2, tall=0.8, flowers=0.6)               # the PCG kinds' points a square metre (valley_forest.py)
+COVER_KEEP = 0.25
+
+
+def ground_cover(X, Y, old, pathd, D, W, trees, mat, site, bed, tfree, tcore):
+    d_old = 1.4 * np.clip(1.0 - COVER_KEEP / np.maximum(old, 1e-6), 0.0, None)          # the old plants a square metre
+    ok = (mat == GRASS) & (site < 0.6) & ~bed & (pathd > PATH_WIDTH * 0.5 + 0.2)
+    open_ = np.clip(1.0 - 2.0 * trees, 0.0, 1.0)
+    e = pathd - PATH_WIDTH * 0.5
+    edge = np.maximum.reduce([np.exp(-((e - 1.2) / 1.0) ** 2),                            # a path's bank and its fence
+                              np.exp(-(np.maximum(D - W - 1.0, 0.0) / 2.0) ** 2) * (D > W),  # the stream's banks
+                              smooth(trees, 0.08, 0.25) * (1.0 - smooth(trees, 0.45, 0.7))])  # the woods' rim, round the trees' feet
+    patch = smooth(noise(X, Y, 6.0, 131) * 0.7 + noise(X, Y, 2.2, 132) * 0.3, 0.6, 0.72)
+    d_old = blur(d_old, 10.0) * (0.45 + 1.1 * noise(X, Y, 6.0, 135))                        # (feathered: a fringe of 8 to 15 m, broken up)
+    town_patch = tfree * smooth(noise(X, Y, 9.0, 136), 0.62, 0.72)
+    dens = dict(grass=0.27 * d_old + 0.03 * open_,
+                tall=0.135 * d_old * (1.0 - tcore) + 0.035 * edge + 0.12 * town_patch + 0.05 * (noise(X, Y, 2.0, 137) > 0.93) * open_,
+                flowers=(0.045 * d_old * patch / 0.16 + 0.006 * (noise(X, Y, 2.5, 138) > 0.9) + 0.05 * town_patch * patch / 0.16) * (1.0 - tcore))
+    out = {}
+    for kind, dn in dens.items():
+        f = np.clip(dn * ok / COVER_P[kind], 0.0, 0.75)
+        out[kind] = np.where(f > 0.004, COVER_KEEP / (1.0 - f), 0.0)
+        out[kind + "_n"] = float((f * COVER_P[kind]).sum() * CELL * CELL)
+    out["old_n"] = float((d_old * CELL * CELL).sum())
+    out["old_flowers_n"] = out["old_n"] * 12.0 / 13.0
+    return out
 
 
 # ------------------------------------------------------------------ the lands round the map (scenery: no collision)
@@ -453,6 +590,9 @@ def ring():
     """The hills round the map out to 520 m. Near the map and in the hero view's sector blocks of 1 m with every crown
     a dome (ring 1); the rest blocks of 2 m under a lumpy blanket of leaves (ring 2). The playable square is cut out."""
     out = []
+    xs2 = -760.0 + 2.0 * (np.arange(760) + 0.5)
+    X2, Y2 = np.meshgrid(xs2, xs2)
+    zone2 = detail_zone(X2, Y2)                                # (on the 2 m grid: ring 1 takes it cell for cell, so no column is in both or neither)
     for cell in (1.0, 2.0):
         half = 760.0
         n = int(2 * half / cell)
@@ -465,7 +605,7 @@ def ring():
         mat = np.full(X.shape, GRASS, np.uint8)
         mat[bed] = GRAVEL
         inside = (np.abs(X) < HALF) & (np.abs(Y) < HALF)
-        zone = detail_zone(X, Y)
+        zone = zone2 if cell == 2.0 else np.repeat(np.repeat(zone2, 2, axis=0), 2, axis=1)
         wood = (D > W + 4.0) & ~inside & (fbm(X, Y, 120.0, 83, 3) > 0.26)
         if cell == 1.0:
             top, leaf = canopy(X, Y, h, cell, 7, wood & zone, 4.4, 2.6, 3.4, 2.4)
@@ -488,7 +628,7 @@ def far():
     ys = -1200.0 + cell * (np.arange(560) + 0.5)
     X, Y = np.meshgrid(xs, ys)
     h, D, ZW, along = macro(X, Y)
-    inside = (np.abs(X) < 752.0) & (np.abs(Y) < 752.0)
+    inside = (np.abs(X) < 760.0) & (np.abs(Y) < 760.0)              # (the ring's square exactly)
     wood = (D > 16.0) & (fbm(X, Y, 300.0, 84, 3) > 0.08)
     top = blanket(X, Y, h, wood, 30.0, 2.0, 8.0, 5.0)
     mat = np.full(X.shape, GRASS, np.uint8)
@@ -568,7 +708,7 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
     for j in range(j0, j1 + 1):
         row = {}
         if j < j1:
-            key = (np.round(h[j, i0:i1] * 8).astype(np.int64) + 20000) * 64 + mat[j, i0:i1].astype(np.int64) * 4 + np.where((mat[j, i0:i1] == GRASS) | shade_all, tint[j, i0:i1], 0)
+            key = (np.round(h[j, i0:i1] * 16).astype(np.int64) + 20000) * 64 + mat[j, i0:i1].astype(np.int64) * 4 + np.where((mat[j, i0:i1] == GRASS) | shade_all, tint[j, i0:i1], 0)
             if hole is not None:
                 key = np.where(hole[j, i0:i1], -1, key)
             for (a, b) in _runs(key):
@@ -594,14 +734,21 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
         return out
 
     hp = h if hole is None else np.where(hole, 1e6, h)          # (a column left out shows no face and hides its neighbours')
+    P = G.get("seam")                                            # (... unless seams() says what lies there: then a wall down to it)
+    if P is not None:
+        P = P.copy()
+        P[1:-1, 1:-1] = h if hole is None else np.where(hole, P[1:-1, 1:-1], h)
     for name, axis, step in (("+x", 1, 1), ("-x", 1, -1), ("+y", 0, 1), ("-y", 0, -1)):
-        hn = nb(hp, axis, step)
-        skirt = G.get("skirt")                               # (the map's own edge shows a face down to the lands round it)
-        if axis == 1:
-            edge = (slice(None), -1 if step > 0 else 0)
+        if P is not None:
+            hn = {"+x": P[1:-1, 2:], "-x": P[1:-1, :-2], "+y": P[2:, 1:-1], "-y": P[:-2, 1:-1]}[name]
         else:
-            edge = (-1 if step > 0 else 0, slice(None))
-        hn[edge] = 1e6 if skirt is None else h[edge] - skirt
+            hn = nb(hp, axis, step)
+            skirt = G.get("skirt")                           # (the map's own edge shows a face down to the lands round it)
+            if axis == 1:
+                edge = (slice(None), -1 if step > 0 else 0)
+            else:
+                edge = (-1 if step > 0 else 0, slice(None))
+            hn[edge] = 1e6 if skirt is None else h[edge] - skirt
         if zfloor is not None:
             hn = np.maximum(hn, zfloor)
         sub_h, sub_n, sub_m, sub_t = h[j0:j1, i0:i1], hn[j0:j1, i0:i1], mat[j0:j1, i0:i1], tint[j0:j1, i0:i1]
@@ -617,7 +764,7 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
             fm = face[sl]
             if not fm.any():
                 continue
-            key = np.where(fm, ((np.round(sub_h[sl] * 8).astype(np.int64) + 20000) * 65536 + np.clip(np.round(sub_n[sl] * 8).astype(np.int64) + 20000, 0, 65535)) * 16 + sub_m[sl].astype(np.int64), -1)
+            key = np.where(fm, ((np.round(sub_h[sl] * 16).astype(np.int64) + 20000) * 65536 + np.clip(np.round(sub_n[sl] * 16).astype(np.int64) + 20000, 0, 65535)) * 16 + sub_m[sl].astype(np.int64), -1)
             key = np.where(fm & ((sub_m[sl] == GRASS) | shade_all), key * 4 + sub_t[sl], key * 4)
             key = np.where(fm, key, -1)
             for (a, b) in _runs(key):
@@ -631,11 +778,14 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
                     xa, xb = x_lo + (i0 + a) * cell, x_lo + (i0 + b) * cell
                     pa, pb = ((xb, yw), (xa, yw)) if step > 0 else ((xa, yw), (xb, yw))
                 ua, ub = (pa[1], pb[1]) if axis == 1 else (pa[0], pb[0])
-                wall = STONE if (top - bot >= stone_drop * cell - 1e-6 and cell <= 1.0) or m in (STONE, MOSSY, COBBLE, SNOW) else (m if m in (LEAVES, FARLEAF) else DIRT)
+                wall = m if m in (LEAVES, FARLEAF) else (STONE if (top - bot >= stone_drop * cell - 1e-6 and cell <= 1.0) or m in (STONE, MOSSY, COBBLE, SNOW) else DIRT)   # (a wood's side is leaves to the ground: a wall of forest)
                 if m == SNOW:
                     wall = SNOW if top - bot <= 3 * cell else STONE
                 bands = []
-                if m == GRASS and cell <= 1.0 and top - bot <= 1.0 + 1e-6:
+                if cell <= 1.0 and top - bot <= SLAB + 1e-6 and m in (GRASS, PATH, DIRT, GRAVEL):
+                    c = colour(m, t)                                                          # a riser of a quarter slab or less: the top's own colour, a faint line
+                    bands.append((top, bot, m, c * 0.97, c * 0.88))
+                elif m == GRASS and cell <= 1.0 and top - bot <= 1.0 + 1e-6:
                     bands.append((top, bot, GRASS, TINTS[t] * 0.86, TINTS[t] * 0.6))          # a low step of turf: green all the way down
                 elif m == GRASS and cell <= 1.0:
                     mid = max(bot, top - 0.5)
@@ -693,7 +843,77 @@ def write_quads(path, Q):
     return sum(len(v) for v in Q.q.values())
 
 
+def _sample(S, x, y):
+    """The height of S's column over each point (nan outside S or in its hole)."""
+    cell = S.get("cell", CELL)
+    xs = S["xs"]
+    ys = S.get("ys", xs)
+    i = np.floor((x - (xs[0] - cell * 0.5)) / cell).astype(np.int64)
+    j = np.floor((y - (ys[0] - cell * 0.5)) / cell).astype(np.int64)
+    ok = (i >= 0) & (i < len(xs)) & (j >= 0) & (j < len(ys))
+    ic, jc = np.clip(i, 0, len(xs) - 1), np.clip(j, 0, len(ys) - 1)
+    v = S["h"][jc, ic].astype(np.float64)
+    if S.get("hole") is not None:
+        ok &= ~S["hole"][jc, ic]
+    return np.where(ok, v, np.nan)
+
+
+def seams(grids, margins):
+    """EDGES (the owner 2 Dec: black voids along the map's edges). Each grid's columns next to its hole or its edge
+    used to show no wall there (the hole counted as infinitely high), so where the land beyond was lower (the meadow
+    under the ring's crowns, the 1 m ring under the 2 m leaf blanket) one looked into the void under the tops. Now each
+    grid gets S["seam"], its heights padded by a cell a side, where a hole's border column and the row beyond the edge
+    hold the lowest top of whatever other grid lies there (finest first) less a margin: mesh_chunk draws a wall down
+    to it, so every seam is closed whichever side is higher."""
+    for S, margin in zip(grids, margins):
+        cell = S.get("cell", CELL)
+        xs = S["xs"]
+        ys = S.get("ys", xs)
+        ny, nx = S["h"].shape
+        hole = S.get("hole")
+        if hole is None:
+            hole = np.zeros((ny, nx), bool)
+        P = np.full((ny + 2, nx + 2), 1e6)
+        solid = ~hole
+        border = np.zeros((ny, nx), bool)
+        border[:, 1:] |= solid[:, :-1]
+        border[:, :-1] |= solid[:, 1:]
+        border[1:] |= solid[:-1]
+        border[:-1] |= solid[1:]
+        jj, ii = np.nonzero(hole & border)
+        jo = np.concatenate([np.full(nx, -1), np.full(nx, ny), np.arange(ny), np.arange(ny)])
+        io = np.concatenate([np.arange(nx), np.arange(nx), np.full(ny, -1), np.full(ny, nx)])
+        jj, ii = np.concatenate([jj, jo]), np.concatenate([ii, io])
+        step = min(cell, CELL)
+        k = max(1, int(round(cell / step)))
+        off = (np.arange(k) + 0.5) * step - cell * 0.5
+        ox, oy = np.meshgrid(off, off)
+        cx = xs[0] + ii * cell
+        cy = ys[0] + jj * cell
+        low = np.full(len(ii), np.nan)
+        for b in range(0, len(ii), 20000):
+            px = cx[b:b + 20000, None] + ox.ravel()[None, :]
+            py = cy[b:b + 20000, None] + oy.ravel()[None, :]
+            v = np.full(px.shape, np.nan)
+            for T_ in grids:
+                if T_ is S:
+                    continue
+                v = np.where(np.isnan(v), _sample(T_, px, py), v)
+            with np.errstate(all="ignore"):
+                low[b:b + 20000] = np.nanmin(np.where(np.isnan(v), np.inf, v), axis=1)
+        low = np.where(np.isfinite(low), low - margin, 1e6)
+        P[jj + 1, ii + 1] = low
+        if S.get("skirt") is not None:                         # (the playable ground's edge: at least its old skirt)
+            h = S["h"]
+            P[0, 1:-1] = np.minimum(P[0, 1:-1], h[0] - S["skirt"])
+            P[-1, 1:-1] = np.minimum(P[-1, 1:-1], h[-1] - S["skirt"])
+            P[1:-1, 0] = np.minimum(P[1:-1, 0], h[:, 0] - S["skirt"])
+            P[1:-1, -1] = np.minimum(P[1:-1, -1], h[:, -1] - S["skirt"])
+        S["seam"] = P
+
+
 def write_meshes(G, R, F, M):
+    seams([G, R[0], R[1], F], [0.25, 0.25, 0.5, 2.0])
     os.makedirs(OUT, exist_ok=True)
     for p in os.listdir(OUT):
         if p.endswith(".bin"):
@@ -766,6 +986,13 @@ def layout(G):
     add("SM_Farmstead_B", 262.0, -274.0, -90.0, z1, "buildings", team=1)
     add("SM_PlazaBanner", -206.0, -20.0, 90.0, z0, "village", team=0)
     add("SM_PlazaBanner", 216.0, -226.0, -90.0, z1, "village", team=1)
+    # the towns' landmarks, at the pads' edges (out of the way of building): the player's a well by the north-east lane
+    # and a ruined arch in the south-east corner; the enemy's a hay stack and bales in the north-west, a ruin in the south-west
+    for (mesh, x, y, yaw) in (("SM_Well", -178.0, 30.0, 15.0), ("SM_Ruin_Arch", -176.0, -91.0, 25.0), ("SM_Ruin_Pillar_A", -168.5, -86.0, 0.0),
+                              ("SM_Ruin_Block", -182.5, -95.5, 40.0), ("SM_Ruin_Block", -171.0, -95.0, 80.0),
+                              ("SM_HayStack", 174.0, -190.0, 20.0), ("SM_HayBale", 178.5, -187.5, 70.0), ("SM_HayBale", 171.0, -194.5, 10.0), ("SM_HayBale", 179.0, -193.0, 35.0),
+                              ("SM_Ruin_Pillar_B", 173.0, -281.0, 0.0), ("SM_Ruin_Block", 178.0, -285.0, 15.0), ("SM_Ruin_Pillar_C", 183.0, -283.5, 0.0)):
+        add(mesh, x, y, yaw, None, "village")
     for name, (cx, cy, yaw, z, team) in MINES.items():
         add("SM_MineCliff", cx, cy, yaw, z - 0.01, "buildings", team=team, tags=["Mounded"])
         (ex, ey), (fx, fy) = mine_frame(cx, cy, yaw)
@@ -1036,6 +1263,11 @@ def main(argv):
     from PIL import Image
     mask = np.stack([G["trees"], G["flowers"], G["rocks"], G["bushes"]], axis=-1)
     Image.fromarray((np.clip(mask[::-1], 0, 1) * 255).astype(np.uint8), "RGBA").save(os.path.join(SRC, "Valley", "T_ValleyMask.png"))   # (row 0 = north)
+    C = G["cover"]
+    cov = np.stack([C["grass"], C["tall"], C["flowers"], np.ones(G["h"].shape)], axis=-1)
+    Image.fromarray((np.clip(cov[::-1], 0, 1) * 255).round().astype(np.uint8), "RGBA").save(os.path.join(SRC, "Valley", "T_ValleyCover.png"))
+    print("cover (expected before pruning): grass %.0f, tall grass %.0f, flowers %.0f = %.0f; the old plants %.0f (flowers %.0f)" % (
+        C["grass_n"], C["tall_n"], C["flowers_n"], C["grass_n"] + C["tall_n"] + C["flowers_n"], C["old_n"], C["old_flowers_n"]))
     if "--no-mesh" not in argv:
         write_meshes(G, R, F, M)
     pts = dict(camera=CAM.POS[:2], meadow=(20.2, -245.6), bridge=((BRIDGE["a"][0] + BRIDGE["b"][0]) / 2, (BRIDGE["a"][1] + BRIDGE["b"][1]) / 2), cot_low=PADS["cot_low"][:2],

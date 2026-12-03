@@ -40,6 +40,49 @@ Units step 58 cm (`UVLGrid::StepHeight`); the plan's `--walk` steps 50 cm, so it
 a whole block and a quarter (62.5 cm) no longer passes where whole-block rounding used to give 50: the north mine's path
 was cut off by its hillside and now runs on into the mine's floor in a cutting.
 
+## The owner's second pass (2 Dec, evening)
+
+- **The map's edges** (black voids along every edge, under the ring's crowns and the 2 m leaf blanket). The mesher
+  never drew a wall where a grid met its hole or its edge: a hole counted as infinitely high. So wherever the land
+  beyond was lower (the meadow under the ring's 7 m crowns, the 1 m ring under the 2 m blanket, the ring under the far
+  hills), one looked through the missing wall into the void under the tops. Now `seams()` gives every grid (the
+  playable ground, both rings, the far hills) its heights padded by a cell a side: a hole's border column and the row
+  beyond the edge hold the lowest top of whatever grid really lies there (finest first) less a margin, and
+  `mesh_chunk` draws a wall down to it. Every seam is closed from both sides, whichever is higher (a wall that runs
+  below the neighbour's top is hidden under it). The 1 m ring's zone is now the 2 m ring's zone cell for cell, and the
+  far hills' hole is the ring's square exactly, so no column is in two grids or in none (the slivers where the coarse
+  blocks met the fine). The playable ground's edge keeps at least its old 8 m skirt.
+- **Gentle slopes** (they read as dark step lines). Where the land is gentle (under a quarter slab in two blocks, the
+  terraces, the fields' banks, the crags and the ravine left alone) it is blurred (3 m) before it is quantised, so its
+  steps run in long clean lines rather than jagged ripples; and gentle ground steps in **eighth slabs** (6.25 cm):
+  twice as many lines, each casting half the shadow, so the slope reads as a grain rather than stripes. A riser of a
+  quarter slab or less is now drawn in its top's own surface and colour (97 % to 88 %), a faint line instead of a dark
+  turf band. The mesher keys heights to the sixteenth of a metre. The flats take their heights from the ground before
+  the blur, so nothing on them moves. (The meadow under the camera is a plane at 9 %: it keeps its step lines, finer.)
+- **Paths' banks** (the hill's causeway stood on a sheer wall). Every path in `PATHS` is stamped in the same way:
+  the walkway keeps its width and height; beyond its edge the ground may differ from it by at most `SHOULDER`
+  (0.75 m a metre, a block per 1.3 blocks), a soft clamp (`tanh`) that eases into the natural ground at the toe and
+  fades out with no seam. A raised path stands on a grass bank, a cut path has its sides sloped back; steep banks turn
+  to stone as the terraces do. The flats, the towns, the mines and the stream keep their ground; a later path's bank
+  never cuts an earlier walkway. Trees and rocks are kept off the walkway only, so the banks carry grass and flowers.
+- **Ground cover**: grass, tall grass, then a few flowers (was a flower carpet with a tuft in thirteen). The PCG's
+  plants are three kinds now, read from `T_ValleyCover` (R short grass `SM_GrassTuft_A/B/C`, G tall grass
+  `SM_TallGrass_A/B`, new in `Tools/blender/assets/nature.py`: thin blades to 0.95 m, three greens, straw tips, B
+  flowers `SM_Flowers_A..D`). `ground_cover()` in the plan: where the old plants grew, about 45 % of their number,
+  60 / 30 / 10; flowers in small patches (about 6 % of the old flowers); tall grass also along the paths' banks and
+  fences, the stream's banks and the woods' rims; a thin sprinkle of short grass on the open grass everywhere. The
+  channel holds the share of a kind's points kept (`v = 0.25 / (1 - f)`), so density follows the plan linearly.
+  Counts: see the commit.
+- **Feathered edges**: the open lands' clearing (the meadow, the lea, the fields, the terraces, the banks) is blurred
+  over 8 to 15 m and broken by noise, so woods thin out into scattered trees and the cover fades out irregularly, with
+  stray trees, tufts and flowers beyond. Hard edges stay at the walkways, the water, the flats, the mines and the towns.
+- **The towns' character** (`TOWNS`): a clear core round the castle (34 m), the farms (17 m) and the start and rally
+  points; outside it low rises (a quarter and a half slab) and dips (a quarter) in broad shapes (every 6 m footprint
+  of both pads still level within 30 cm), worn lanes of path flush with the ground from the castle to the farms and
+  the ways out (the crest's road and the mine for the player; the enemy's road and its mine), copses and lone trees,
+  boulders and bushes, patches of tall grass and flowers, livelier grass tints; landmarks at the pads' edges (a well
+  and a ruined arch for the player, a hay stack and a ruin for the enemy). No fallen logs: there is no log mesh yet.
+
 ## Building on slabs, and the flats
 
 - **Placement** (`UVLConstruction::CheckPlacementImpl`): a footprint is level when every plate under it is within
@@ -55,7 +98,8 @@ was cut off by its hillside and now runs on into the mine's floor in a cutting.
 ## The 5.9 systems
 
 - **Geometry Script, baked.** The plan writes each chunk's visible faces only (tops; a side only where the
-  neighbour is lower), coplanar faces joined: the playable ground is 2.52 M triangles for 1.64 M columns (heights in quarter slabs). The editor
+  neighbour is lower, and down to the next grid at a seam), coplanar faces joined: the playable ground is 3.06 M
+  triangles for 1.64 M columns (heights in quarter slabs, eighth slabs on gentle ground). The editor
   appends them to Dynamic Meshes (`append_buffers_to_mesh`, a material a slot, vertex colours for the grass's
   patches, the walls' cool stone and the far lands' relief) and bakes static meshes
   (`create_new_static_mesh_asset_from_mesh`): 64 ground chunks of 80 m with complex-as-simple collision, tagged
@@ -108,7 +152,7 @@ one of them from the player's start.
 
 - The sky is warmer and hazier than the picture's clear blue; the volumetric clouds are faint, high streaks rather than
   the picture's few white cumulus.
-- The hill's path climbs on a raised causeway of stone steps where the slope is steep, rather than the picture's
-  earth path lying on the hillside.
+- The hill's path still climbs above the hillside where the slope is steep (now on a grass bank rather than a sheer
+  wall), rather than the picture's earth path lying on the hillside.
 - The bridge is small in the hero view, the stream has no falls or foam, the far woods are a leaf blanket rather than
   crowns, and the meadow under the camera is denser with flowers than the picture's.
