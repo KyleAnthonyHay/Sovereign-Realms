@@ -3,16 +3,15 @@
     UnrealEditor-Cmd <project> -run=pythonscript -script=Tools/ue/build_daynight.py -EnablePlugins=NiagaraToolsets
 
   MPC_DayNight      what UVLDayNight tells the materials every frame: RimColor (the troops' rim light: colour x
-                    strength), LightDir (towards the sun or the moon, whichever is up), CloudTint, Night, StarFade
+                    strength), LightDir (towards the sun or the moon, whichever is up), RimPower, RimRound, CloudTint,
+                    Night, StarFade
   M_DN_Star         the stars' cubes: unlit, additive, no fog; StarFade brings them out, each twinkles in its own time
   MI_DN_Ember       the lit head of a torch, the lit glass of a lantern (M_VoxUnit, emissive)
-  M_DN_Flame        fire and ember cubes (Niagara mesh particles): unlit, opaque, the particle's colour x "Glow"
-  M_DN_Firefly      a firefly (Niagara sprite: a square): unlit, additive, the particle's colour x its alpha
   M_VoxUnit         rebuilt with the rim light (Tools/ue/build_special_materials.py unit(), the material alone)
   M_VoxSky          the clouds' and birds' unlit material, times CloudTint
-  NS_TorchFlame, NS_FireflyPocket   the Niagara systems: Tools/ue/build_daynight_fx.py (PARTS=["fx"])
+  NS_TorchFlame, NS_FireflyPocket   the Niagara systems: Tools/fx/build_daynight_fx.py (over the editor's MCP server)
 
-PARTS (a global, optional): any of "mpc", "materials", "unit", "sky", "fx". Default: all.
+PARTS (a global, optional): any of "mpc", "materials", "unit", "sky". Default: all.
 """
 import os
 import unreal
@@ -23,7 +22,21 @@ eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 MP = unreal.MaterialProperty
-HERE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else globals().get("HERE", "")
+HERE = os.environ.get("VL_UE_TOOLS") or (os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else "")
+
+
+def save(a, minutes=6.0):
+    """Saves it, trying again while the file cannot be written: a running game (another agent's, from a worktree that
+    shares this Content) holds the shared materials open, and the save fails on a sharing violation until it closes."""
+    import time
+    end = time.time() + minutes * 60.0
+    while True:
+        if eal.save_loaded_asset(a, False):
+            return True
+        if time.time() > end:
+            print("NOT SAVED (still held open by a running game?):", a.get_path_name())
+            return False
+        time.sleep(3.0)
 
 
 def asset(name, cls, factory, folder=DIR):
@@ -36,7 +49,7 @@ def asset(name, cls, factory, folder=DIR):
 def mpc():
     c, new = asset("MPC_DayNight", unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
     scalars = []
-    for name, value in (("Night", 0.0), ("StarFade", 0.0)):
+    for name, value in (("Night", 0.0), ("StarFade", 0.0), ("RimPower", 3.0), ("RimRound", 0.7)):
         p = unreal.CollectionScalarParameter()
         p.set_editor_property("parameter_name", name)
         p.set_editor_property("default_value", value)
@@ -99,7 +112,7 @@ def finish(mat, usages=()):
     for u in usages:
         mel.set_material_usage(mat, u)
     mel.recompile_material(mat)
-    eal.save_loaded_asset(mat, False)
+    save(mat)
 
 
 def materials(c):
@@ -122,34 +135,6 @@ def materials(c):
     mel.connect_material_property(star, "", MP.MP_EMISSIVE_COLOR)
     finish(mat, [unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES])
 
-    # ---- fire: opaque unlit cubes in the particle's colour
-    mat = fresh("M_DN_Flame")
-    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    pc = node(mat, unreal.MaterialExpressionParticleColor, -700, 0)
-    mul = node(mat, unreal.MaterialExpressionMultiply, -400, 0)
-    link(pc, mul, "A", "RGB")
-    link(node(mat, unreal.MaterialExpressionScalarParameter, -700, 250, parameter_name="Glow", default_value=6.0), mul, "B")
-    mel.connect_material_property(mul, "", MP.MP_EMISSIVE_COLOR)
-    finish(mat, [unreal.MaterialUsage.MATUSAGE_NIAGARA_MESH_PARTICLES, unreal.MaterialUsage.MATUSAGE_NIAGARA_SPRITES])
-
-    # ---- a firefly: an additive square, its alpha its blink
-    mat = fresh("M_DN_Firefly")
-    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
-    try:
-        mat.set_editor_property("use_translucency_vertex_fog", False)
-    except Exception as e:
-        print("M_DN_Firefly:", e)
-    pc = node(mat, unreal.MaterialExpressionParticleColor, -700, 0)
-    m1 = node(mat, unreal.MaterialExpressionMultiply, -450, 0)
-    link(pc, m1, "A", "RGB")
-    link(pc, m1, "B", "A")
-    m2 = node(mat, unreal.MaterialExpressionMultiply, -250, 0)
-    link(m1, m2, "A")
-    link(node(mat, unreal.MaterialExpressionScalarParameter, -700, 250, parameter_name="Glow", default_value=5.0), m2, "B")
-    mel.connect_material_property(m2, "", MP.MP_EMISSIVE_COLOR)
-    finish(mat, [unreal.MaterialUsage.MATUSAGE_NIAGARA_SPRITES, unreal.MaterialUsage.MATUSAGE_NIAGARA_MESH_PARTICLES])
-
     # ---- the ember: what burns on a torch's head and in a lantern's glass (the unit material, glowing)
     mi, _ = asset("MI_DN_Ember", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mi, eal.load_asset(MAT_DIR + "/M_VoxUnit"))
@@ -160,13 +145,14 @@ def materials(c):
     mel.set_material_instance_scalar_parameter_value(mi, "Rim", 0.0)
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, False)
-    print("materials: M_DN_Star, M_DN_Flame, M_DN_Firefly, MI_DN_Ember")
+    print("materials: M_DN_Star, MI_DN_Ember")
 
 
 def unit():
     # the units' material with the rim light: the one function of build_special_materials.py, the material alone
     src = open(os.path.join(HERE, "build_special_materials.py"), encoding="utf-8").read()
     exec(compile(src, "build_special_materials.py", "exec"), {"PARTS": ["unit"], "UNIT_MATERIAL_ONLY": True, "__name__": "bsm"})
+    save(eal.load_asset(MAT_DIR + "/M_VoxUnit"))
 
 
 def sky(c):
@@ -198,7 +184,7 @@ def sky(c):
     print("M_VoxSky: times CloudTint")
 
 
-PARTS = globals().get("PARTS") or ["mpc", "materials", "unit", "sky", "fx"]
+PARTS = globals().get("PARTS") or ["mpc", "materials", "unit", "sky"]
 eal.make_directory(DIR)
 C = mpc()
 if "unit" in PARTS:
@@ -207,6 +193,4 @@ if "materials" in PARTS:
     materials(C)
 if "sky" in PARTS:
     sky(C)
-if "fx" in PARTS:
-    exec(compile(open(os.path.join(HERE, "build_daynight_fx.py"), encoding="utf-8").read(), "build_daynight_fx.py", "exec"), {"__name__": "fx", "HERE": HERE})
 print("day and night: assets built (%s)" % ", ".join(PARTS))

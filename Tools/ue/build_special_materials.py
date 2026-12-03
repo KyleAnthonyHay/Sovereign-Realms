@@ -279,14 +279,19 @@ if (Mix > 0.0 && dl > 1.0e-4)
 
 
 RIM = """
-float3 N = normalize(Nrm);
+// The part taken as a ball round its middle: its outline is then an outline whatever way its blocks' flat faces look
+// (a cube's face has one normal: a rim from the faces alone lights whole faces or none). Round: how much of the ball.
+float3 Ns = normalize(P - C);
+float3 N = normalize(lerp(normalize(Nrm), Ns, Round));
 float3 V = normalize(Cam);
+float3 Ld = normalize(L.xyz + float3(0.0, 0.0, 0.001));
 float f = pow(saturate(1.0 - abs(dot(N, V))), Power);
-// the side the light stands on, and a little of the top: the light is in the sky
-float l = saturate(dot(N, normalize(L.xyz + float3(0.0, 0.0, 0.001))) * 0.6 + 0.4);
+// the side the light stands on; and more of it looking towards the light (the moon behind them: the edge is lit)
+float l = saturate(dot(N, Ld) * 0.5 + 0.5);
+float back = 0.55 + 0.9 * saturate(-dot(V, Ld));
 float lum = dot(Base, float3(0.3, 0.59, 0.11));
 // (dark cloth and hair take less of it than steel and gold, but none stays black)
-return Rim.rgb * (f * l * l * Amount) * (0.35 + 1.6 * lum + 0.5 * Base);
+return Rim.rgb * (f * l * l * back * Amount) * (0.35 + 1.6 * lum + 0.5 * Base);
 """
 
 
@@ -328,8 +333,9 @@ def unit():
             return c
         rim = g.custom(RIM, CT.CMOT_FLOAT3,
                        [("Nrm", g.node(unreal.MaterialExpressionVertexNormalWS)), ("Cam", g.node(unreal.MaterialExpressionCameraVectorWS)),
+                        ("P", g.node(unreal.MaterialExpressionWorldPosition)), ("C", g.node(unreal.MaterialExpressionObjectPositionWS)),
                         ("Rim", collection("RimColor")), ("L", collection("LightDir")), ("Base", m2),
-                        ("Power", g.scalar("RimPower", 2.6)), ("Amount", g.scalar("Rim", 1.0))], "rim light")
+                        ("Power", collection("RimPower")), ("Round", collection("RimRound")), ("Amount", g.scalar("Rim", 1.0))], "rim light")
         add = g.node(unreal.MaterialExpressionAdd)
         g.link(em, add, "A")
         g.link(rim, add, "B")

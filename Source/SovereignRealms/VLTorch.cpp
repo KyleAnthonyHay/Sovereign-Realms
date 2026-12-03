@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
 #include "NiagaraComponent.h"
@@ -97,7 +98,9 @@ namespace
 						Normals[I[k]] = N;
 						Tangents[I[k]] = U;
 						Signs[I[k]] = 1.f;
-						Colors[I[k]] = FVector4f(B.Color.R, B.Color.G, B.Color.B, 1.f);
+						// (the build stores the colour sRGB-encoded and the material reads the stored number as it is: so that
+						// the material gets B.Color, what is handed over is its decoded value)
+						Colors[I[k]] = FVector4f(FMath::Pow(B.Color.R, 2.2f), FMath::Pow(B.Color.G, 2.2f), FMath::Pow(B.Color.B, 2.2f), 1.f);
 						UVs.Set(I[k], 0, FVector2f(P[c][A] / 40.f, P[c][C] / 40.f));
 					}
 					const FVertexInstanceID T1[3] = { I[0], I[1], I[2] }, T2[3] = { I[0], I[2], I[3] };
@@ -129,6 +132,7 @@ namespace
 	{
 		TStrongObjectPtr<UStaticMesh> Torch, Lantern;
 		TStrongObjectPtr<UMaterialInterface> Paint, Glow;
+		TStrongObjectPtr<UMaterialInstanceDynamic> GlowMID;
 		TStrongObjectPtr<UNiagaraSystem> Flame;
 		bool bBuilt = false;
 
@@ -145,17 +149,24 @@ namespace
 			{
 				Glow.Reset(LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/MI_King_glow.MI_King_glow")));
 			}
+			if (Glow)
+			{
+				// (the ember's glow, a number of the look: a warm coal, not a white lamp)
+				GlowMID.Reset(UMaterialInstanceDynamic::Create(Glow.Get(), GetTransientPackage()));
+				GlowMID->SetScalarParameterValue(TEXT("Emissive"), VLDNTune(TEXT("EmberGlow"), 3.2f));
+				Glow.Reset(GlowMID.Get());
+			}
 			Flame.Reset(LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/daynight/NS_TorchFlame.NS_TorchFlame")));
 			const FLinearColor Wood(0.30f, 0.18f, 0.09f), WoodDark(0.20f, 0.12f, 0.06f), Wrap(0.10f, 0.085f, 0.075f), Coal(0.07f, 0.05f, 0.04f), Fire(1.f, 0.62f, 0.22f);
 			const FLinearColor Gold(0.95f, 0.68f, 0.16f), Leather(0.26f, 0.15f, 0.08f), Glass(1.f, 0.66f, 0.26f);
 			// the torch, along +Z, the fist's middle at the origin: a shaft, a wrap, a head of pitch, the burning top
 			TArray<FTorchBox> T;
-			T.Add({ FVector3f(-1.25f, -1.25f, -10.f), FVector3f(1.25f, 1.25f, 5.f), WoodDark, 0 });
-			T.Add({ FVector3f(-1.25f, -1.25f, 5.f), FVector3f(1.25f, 1.25f, 25.f), Wood, 0 });
-			T.Add({ FVector3f(-2.5f, -2.5f, 25.f), FVector3f(2.5f, 2.5f, 28.75f), Wrap, 0 });
-			T.Add({ FVector3f(-3.125f, -3.125f, 28.75f), FVector3f(3.125f, 3.125f, 36.25f), Coal, 0 });
-			T.Add({ FVector3f(-2.5f, -2.5f, 36.25f), FVector3f(2.5f, 2.5f, 40.f), Fire, 1 });
-			T.Add({ FVector3f(-1.25f, -1.25f, 40.f), FVector3f(1.25f, 1.25f, 42.5f), Fire, 1 });
+			T.Add({ FVector3f(-2.5f, -2.5f, -12.5f), FVector3f(2.5f, 2.5f, 5.f), WoodDark, 0 });
+			T.Add({ FVector3f(-2.5f, -2.5f, 5.f), FVector3f(2.5f, 2.5f, 30.f), Wood, 0 });
+			T.Add({ FVector3f(-3.75f, -3.75f, 30.f), FVector3f(3.75f, 3.75f, 35.f), Wrap, 0 });
+			T.Add({ FVector3f(-5.f, -5.f, 35.f), FVector3f(5.f, 5.f, 45.f), Coal, 0 });
+			T.Add({ FVector3f(-3.75f, -3.75f, 45.f), FVector3f(3.75f, 3.75f, 48.75f), Fire, 1 });
+			T.Add({ FVector3f(-1.25f, -1.25f, 48.75f), FVector3f(1.25f, 1.25f, 51.25f), Fire, 1 });
 			Torch.Reset(TorchBuildMesh(T, Paint.Get(), Glow.Get()));
 			// the lantern, hanging down -Z from the belt at the origin: a strap, a ring, a cap, the glass between four
 			// posts, a foot (the owner's reference: References, archer_lantern_ref)
@@ -267,7 +278,7 @@ bool UVLTorch::Setup(AVLKing* Unit)
 	Mesh->SetMaterial(1, Shared.Paint.Get());         // (unlit until it burns)
 	if (bLantern)
 	{
-		Mesh->SetRelativeLocation(FVector(VLDNTune(TEXT("LanternX"), 11.f), VLDNTune(TEXT("LanternY"), -12.5f), VLDNTune(TEXT("LanternZ"), 2.f)));
+		Mesh->SetRelativeLocation(FVector(VLDNTune(TEXT("LanternX"), 8.f), VLDNTune(TEXT("LanternY"), -19.f), VLDNTune(TEXT("LanternZ"), 5.f)));
 	}
 	else
 	{
@@ -280,8 +291,10 @@ bool UVLTorch::Setup(AVLKing* Unit)
 	Lamp = NewObject<UPointLightComponent>(Unit);
 	Lamp->SetMobility(EComponentMobility::Movable);
 	Lamp->SetupAttachment(Unit->GetCapsuleComponent());
-	Lamp->SetRelativeLocation(bLantern ? FVector(22.f, -16.f, -12.f) : FVector(34.f, -26.f, 62.f));
-	Lamp->SetIntensityUnits(ELightUnits::Unitless);
+	Lamp->SetRelativeLocation(bLantern ? FVector(20.f, -22.f, -12.f) : FVector(38.f, -26.f, 70.f));
+	// (not the inverse-square falloff: that close to the troops' own faces and to the torch itself it burns them white)
+	Lamp->bUseInverseSquaredFalloff = false;
+	Lamp->SetLightFalloffExponent(VLDNTune(TEXT("TorchFalloff"), 2.2f));
 	Lamp->SetIntensity(0.f);
 	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, 0.70f, 0.34f) : FLinearColor(1.f, 0.58f, 0.24f));
 	Lamp->SetAttenuationRadius(bLantern ? VLDNTune(TEXT("LanternRadius"), 420.f) : VLDNTune(TEXT("TorchRadius"), 620.f));
@@ -295,7 +308,7 @@ bool UVLTorch::Setup(AVLKing* Unit)
 	{
 		Fire = NewObject<UNiagaraComponent>(Unit);
 		Fire->SetupAttachment(Mesh);
-		Fire->SetRelativeLocation(FVector(0.f, 0.f, 39.f));
+		Fire->SetRelativeLocation(FVector(0.f, 0.f, 48.f));
 		Fire->SetAutoActivate(false);
 		Fire->SetAsset(Shared.Flame.Get());
 		Fire->SetCastShadow(false);
@@ -409,7 +422,7 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			// a torch's light wavers; a lantern's is steadier
 			const float Waver = bLantern ? 0.04f : 0.13f;
 			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
-			Lamp->SetIntensity((bLantern ? VLDNTune(TEXT("LanternLight"), 700.f) : VLDNTune(TEXT("TorchLight"), 1500.f)) * LightNow * F);
+			Lamp->SetIntensity((bLantern ? VLDNTune(TEXT("LanternLight"), 0.55f) : VLDNTune(TEXT("TorchLight"), 1.0f)) * LightNow * F);
 		}
 	}
 	// (the lantern's swing: a pendulum the stride pushes)
@@ -449,8 +462,8 @@ void UVLTorch::Pose(AVLKing* Unit)
 	const float Bob = FMath::Sin(Clock * 7.f + Seed * 6.f) * 3.f * Run + FMath::Sin(Clock * 1.7f + Seed * 6.f) * 1.5f;
 	// (pitch: the arm forward +; yaw: across the body +; roll: away from the body +. AVLKing::PoseFigure)
 	const FQuat HipArm = FRotator(-34.f, -6.f, 16.f).Quaternion();
-	const FQuat HoldArm = FRotator(VLDNTune(TEXT("TorchArmPitch"), 58.f) - 8.f * Run + Bob, VLDNTune(TEXT("TorchArmIn"), -4.f), VLDNTune(TEXT("TorchArmOut"), 20.f)).Quaternion();
-	const float HipElbow = 52.f, HoldElbow = VLDNTune(TEXT("TorchElbow"), 64.f);
+	const FQuat HoldArm = FRotator(VLDNTune(TEXT("TorchArmPitch"), 36.f) - 8.f * Run + Bob, VLDNTune(TEXT("TorchArmIn"), -4.f), VLDNTune(TEXT("TorchArmOut"), 20.f)).Quaternion();
+	const float HipElbow = 52.f, HoldElbow = VLDNTune(TEXT("TorchElbow"), 52.f);
 	// (on the way up the elbow leads: the hand comes round the side, not through the thigh)
 	const float Round = FMath::Sin(Lift * PI);
 	const FQuat ArmQ = FQuat::Slerp(HipArm, HoldArm, Lift) * FRotator(0.f, 0.f, 14.f * Round).Quaternion();
@@ -461,8 +474,8 @@ void UVLTorch::Pose(AVLKing* Unit)
 	// little forward and out
 	const FQuat ForeQ = Unit->RigWorldRot(iForeL);
 	const FQuat Yaw = FRotator(0.f, Unit->GetActorRotation().Yaw, 0.f).Quaternion();
-	const FQuat AtBelt = Yaw * FRotator(-155.f, 0.f, 0.f).Quaternion();
-	const FQuat Held = Yaw * FRotator(-12.f - 6.f * Run, 0.f, -8.f).Quaternion();
+	const FQuat AtBelt = Yaw * FRotator(155.f, 0.f, 0.f).Quaternion();
+	const FQuat Held = Yaw * FRotator(VLDNTune(TEXT("TorchTiltFwd"), 10.f) + 6.f * Run, 0.f, VLDNTune(TEXT("TorchTiltSide"), -8.f)).Quaternion();
 	const FQuat Want = FQuat::Slerp(AtBelt, Held, TorchSmooth((B - 0.42f) / 0.4f));
 	Mesh->SetRelativeRotation_Direct((ForeQ.Inverse() * Want).Rotator());
 	// (it comes out of the belt: it grows from the fist over the moment the hand closes)

@@ -301,7 +301,7 @@ void UVLDayNight::Find()
 		M->SetAtmosphereSunLight(true);
 		M->SetAtmosphereSunLightIndex(1);
 		M->SetIntensity(0.f);
-		M->SetLightSourceAngle(3.4f);
+		M->SetLightSourceAngle(4.6f);
 		M->SetCastShadows(false);
 		M->SetDynamicShadowDistanceMovableLight(SunC->DynamicShadowDistanceMovableLight);
 		M->SetVolumetricScatteringIntensity(1.f);
@@ -461,10 +461,11 @@ void UVLDayNight::Apply(float DeltaSeconds)
 				Moon->SetActorRotation((-MoonDir).Rotation());
 			}
 			// its light comes with the dark; its disc is as bright from the moment it clears the horizon
-			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 1.15f) * MoonK, 0.02f);
+			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 2.0f) * MoonK, 0.02f);
 			MoonC->SetIntensity(Lux);
 			MoonC->SetLightColor(MoonColor, false);
-			const float Disc = VLDNTune(TEXT("MoonDisc"), 0.55f) * DNSmooth(0.f, 6.f, MoonElev) / Lux;
+			// (in the day's last light it is a pale disc, not a second sun)
+			const float Disc = VLDNTune(TEXT("MoonDisc"), 0.55f) * DNSmooth(0.f, 6.f, MoonElev) * FMath::Lerp(VLDNTune(TEXT("MoonDiscDay"), 0.1f), 1.f, Dark) / Lux;
 			MoonC->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc, Disc));
 			MoonC->SetVolumetricScatteringIntensity(VLDNTune(TEXT("MoonShafts"), 1.2f) * MoonK);
 			const bool bWantMoonShadows = !bSunLightsNow;
@@ -479,7 +480,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	// ---- the sky light, the fog
 	if (USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr)
 	{
-		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 2.6f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 3.2f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
 		SkyC->SetIntensity(SkyIntensity0 * K);
 		SkyC->SetLightColor(DNMix(FLinearColor(VLDNTune(TEXT("NightSkyR"), 0.72f), VLDNTune(TEXT("NightSkyG"), 0.84f), 1.f), SkyColor0, Light));
 	}
@@ -503,7 +504,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		S.ColorContrast = FVector4(Contrast0.X * Con, Contrast0.Y * Con, Contrast0.Z * Con, Contrast0.W);
 		const FLinearColor Gain = DNMix(FLinearColor::White, FLinearColor(VLDNTune(TEXT("NightGainR"), 0.90f), VLDNTune(TEXT("NightGainG"), 0.97f), VLDNTune(TEXT("NightGainB"), 1.10f)), Dark);
 		S.ColorGain = FVector4(Gain.R, Gain.G, Gain.B, 1.0);
-		S.BloomIntensity = Bloom0 * FMath::Lerp(1.f, VLDNTune(TEXT("NightBloom"), 1.25f), Dark);
+		S.BloomIntensity = Bloom0 * FMath::Lerp(1.f, VLDNTune(TEXT("NightBloom"), 1.0f), Dark);
 	}
 
 	// ---- what the materials are told
@@ -514,15 +515,18 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			// the rim light on the troops: the colour of whichever light is up, from where it stands
 			const FLinearColor RimDay = SunColor0 * VLDNTune(TEXT("RimDay"), 0.10f);
 			const FLinearColor RimGold = FLinearColor(1.f, 0.62f, 0.26f) * VLDNTune(TEXT("RimGold"), 1.0f);
-			const FLinearColor RimNight = FLinearColor(0.34f, 0.56f, 1.f) * VLDNTune(TEXT("RimNight"), 0.75f);
+			const FLinearColor RimNight = FLinearColor(0.34f, 0.56f, 1.f) * VLDNTune(TEXT("RimNight"), 0.6f);
 			const float SunShare = DNSmooth(-3.f, 1.f, SunElev);
 			const FLinearColor Rim = DNMix(RimDay, RimGold, Gold) * SunShare + RimNight * MoonK;
 			const FVector To = SunShare > 0.f && !(MoonK > SunShare) ? SunDir : MoonDir;
 			I->SetVectorParameterValue(TEXT("RimColor"), Rim);
 			I->SetVectorParameterValue(TEXT("LightDir"), FLinearColor(float(To.X), float(To.Y), float(To.Z), 0.f));
+			// (how thin the rim is, and how much of it follows the part's outline, not its blocks' faces)
+			I->SetScalarParameterValue(TEXT("RimPower"), VLDNTune(TEXT("RimPower"), 3.5f));
+			I->SetScalarParameterValue(TEXT("RimRound"), VLDNTune(TEXT("RimRound"), 0.7f));
 			// the clouds (unlit): white by day, gold and rose at dusk, slate blue under the moon
-			const FLinearColor CloudGold(VLDNTune(TEXT("CloudGoldR"), 1.f), VLDNTune(TEXT("CloudGoldG"), 0.70f), VLDNTune(TEXT("CloudGoldB"), 0.48f));
-			const FLinearColor CloudNight = FLinearColor(0.085f, 0.12f, 0.22f) * VLDNTune(TEXT("CloudNight"), 1.f) * (0.45f + 0.55f * MoonK);
+			const FLinearColor CloudGold(VLDNTune(TEXT("CloudGoldR"), 1.f), VLDNTune(TEXT("CloudGoldG"), 0.78f), VLDNTune(TEXT("CloudGoldB"), 0.60f));
+			const FLinearColor CloudNight = FLinearColor(0.085f, 0.12f, 0.22f) * VLDNTune(TEXT("CloudNight"), 2.2f) * (0.45f + 0.55f * MoonK);
 			const FLinearColor CloudDusk(0.30f, 0.26f, 0.36f);
 			FLinearColor Cloud = DNMix(FLinearColor::White, CloudGold, Gold);
 			Cloud = DNMix(CloudDusk, Cloud, DNSmooth(-3.f, 3.f, SunElev));
@@ -562,7 +566,9 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 		return;
 	}
 	const int32 Max = CVarFireflies.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFirefliesMax.GetValueOnGameThread(), 0, 8) : 0;
-	const bool bNight = Presence > 0.6f && Max > 0;
+	// only at night (the owner, 2026-12-03): none by day or in the golden hour. The first pockets come once the dusk is
+	// over (the sun 9 degrees under the horizon), and the last go out as the dawn begins
+	const bool bNight = Presence > 0.97f && Max > 0;
 	const APlayerController* PC = World->GetFirstPlayerController();
 	const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
 	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
