@@ -636,7 +636,7 @@ void FVLCommander::Reset(UVLBattle* B, int32 InTeam, int32 InDifficulty)
 	Prof = FVLAIProfile::For(Difficulty);
 	ThinkClock = FMath::FRandRange(0.f, Prof.Think);
 	StrategyClock = 1.f;
-	NextWaveTime = Prof.FirstAttack;
+	NextWaveTime = Jittered(Prof.FirstAttack);
 	NextRaidTime = Prof.bRaids ? Prof.FirstRaid : 1e9f;
 	ShieldRatio = BaseShieldRatio;
 	Squads.Reserve(16);             // (a handful at most: references to them stay good while one is added)
@@ -740,7 +740,7 @@ void FVLCommander::Think(UVLBattle* B)
 		if (!Field || Field->Departs <= 0.f)
 		{
 			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: its next attack was %.0f s off with none out: in %.0f s"), Team, NextWaveTime - Clock, Prof.Regroup);
-			NextWaveTime = Clock + Prof.Regroup;
+			NextWaveTime = Clock + Jittered(Prof.Regroup);
 		}
 	}
 	if (bLook && VLAIDebugLevel() >= 1)

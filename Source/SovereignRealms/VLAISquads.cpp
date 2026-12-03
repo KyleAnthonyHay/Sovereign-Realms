@@ -922,7 +922,7 @@ void FVLCommander::RunField(UVLBattle* B, FVLSquad& S)
 			if ((bClose || bCastleThreat) && !bWinning)
 			{
 				UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] recalls its attack to defend (threat %.1f)"), Team, *Clk(Clock), HomeThreat);
-				NextWaveTime = Clock + Prof.Regroup * 0.5f;
+				NextWaveTime = Clock + Jittered(Prof.Regroup * 0.5f);
 				SetTask(S, EVLSquadTask::Defend, TEXT("recalled home"));
 				MarchTo(B, S, HomeThreatAt, true, EVLFormation::Line);
 				return;
@@ -1360,7 +1360,7 @@ void FVLCommander::EndAttack(UVLBattle* B, FVLSquad& S, const FString& Why)
 	}
 	else if (S.Role == EVLSquadRole::Field)
 	{
-		NextWaveTime = Clock + Prof.Regroup;
+		NextWaveTime = Clock + Jittered(Prof.Regroup);
 		// its flank comes back with it
 		if (FVLSquad* Flank = FindSquad(EVLSquadRole::Flank); Flank && Flank->IsOut())
 		{
@@ -1377,7 +1377,7 @@ void FVLCommander::EndAttack(UVLBattle* B, FVLSquad& S, const FString& Why)
 		FVLSquad* Field = FindSquad(EVLSquadRole::Field);
 		if (!Field || !Field->IsOut())
 		{
-			NextWaveTime = Clock + Prof.Regroup;
+			NextWaveTime = Clock + Jittered(Prof.Regroup);
 			if (Field)
 			{
 				Field->Departs = 0.f;

@@ -363,7 +363,11 @@ struct FVLCommander
 	static constexpr float WaveHeld = 1e6f;
 	/** The longest it ever waits for its next attack with none out (s): the longer of its first attack's time and its
 	 *  pause between two. Step holds NextWaveTime to that, whatever left it further off. */
-	float MaxWaveWait() const { return FMath::Max(Prof.FirstAttack, Prof.Regroup); }
+	float MaxWaveWait() const { return FMath::Max(Prof.FirstAttack, Prof.Regroup) * WaitJitterMax; }
+	/** A pause before an attack, made less predictable (the owner, 2026-12-02: "attack at more random times within
+	 *  reason"): the profile's pause times a random 0.55..1.5, so a match never keeps one rhythm. */
+	static constexpr float WaitJitterMin = 0.55f, WaitJitterMax = 1.5f;
+	static float Jittered(float Base) { return Base * FMath::FRandRange(WaitJitterMin, WaitJitterMax); }
 	bool IsAttacking() const;
 	/** How many troops its next main attack wants (balance runs, 2026-11-22): its attack cap for this wave (AttackCap,
 	 *  + AttackCapGrowth a wave sent), at most 60% of what it can house. Below that it waits, unless its housing is full
