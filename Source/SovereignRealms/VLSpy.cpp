@@ -128,9 +128,9 @@ bool UVLSpy::Setup(AVLKing* Unit)
 		Lantern->SetRelativeLocation(LanternOffset);
 		Lantern->SetIntensityUnits(ELightUnits::Unitless);
 		Lantern->SetIntensity(LanternIntensity);
-		Lantern->SetLightColor(FLinearColor(1.f, 0.66f, 0.28f));
-		Lantern->SetAttenuationRadius(320.f);
-		Lantern->SetSourceRadius(6.f);
+		Lantern->SetLightColor(FLinearColor(1.f, 0.47f, 0.16f));
+		Lantern->SetAttenuationRadius(620.f);       // (2026-12-03: every light source gives more light, wider; it was 900 over 3.2 m)
+		Lantern->SetSourceRadius(12.f);
 		Lantern->SetCastShadows(false);
 		Lantern->RegisterComponent();
 	}

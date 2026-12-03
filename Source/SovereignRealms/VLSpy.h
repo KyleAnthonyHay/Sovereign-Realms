@@ -108,7 +108,7 @@ public:
 	FVector LanternOffset = FVector(-38.75f, 53.75f, 7.5f);      // from the chest's joint
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Spy")
-	float LanternIntensity = 900.f;
+	float LanternIntensity = 1500.f;
 
 private:
 	bool Setup(AVLKing* Unit);

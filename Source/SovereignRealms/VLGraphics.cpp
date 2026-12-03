@@ -71,6 +71,11 @@ namespace
 		// (perf, 2026-12-03) the troops' torches and lanterns that light the ground: the nearest 16 and 12, not 20 (every torch
 		// keeps its flame and its glow; VLTorch.cpp)
 		{ TEXT("vl.Torch.Lights"), TEXT("16"), TEXT("12") },
+		// the fires' lights (a burning building's: VLFX.h), which come out of the torches' budget above
+		{ TEXT("vl.FX.FireLights"), TEXT("5"), TEXT("4") },
+		{ TEXT("vl.FX.State.MaxPatches"), TEXT("64"), TEXT("44") },
+		// the fireflies' pockets round the camera (20 on High)
+		{ TEXT("vl.Fireflies.Max"), TEXT("14"), TEXT("8") },
 	};
 	bool bVarsCaptured = false;
 	IConsoleVariable* ScreenPercentageVar = nullptr;

@@ -1,4 +1,6 @@
 #include "VLAmbience.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "VLBattle.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -117,9 +119,30 @@ void AVLAmbience::BeginPlay()
 	{
 		Motes->AddInstance(Hidden, true);
 	}
-	for (int32 i = 0; i < SmokeSources.Num() * PuffsPerChimney; ++i)
+	// the chimneys' smoke: the soft Niagara system at each chimney top (it leans with the wind by itself and is not
+	// simulated out of view); the cube puffs only if the asset is not there
+	if (UNiagaraSystem* Soft = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/vfx/NS_Chimney_Smoke.NS_Chimney_Smoke"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
-		Smoke->AddInstance(Hidden, true);
+		for (const FVector& At : SmokeSources)
+		{
+			UNiagaraComponent* C = NewObject<UNiagaraComponent>(this);
+			C->SetAbsolute(true, true, true);
+			C->SetupAttachment(GetRootComponent());
+			C->SetAsset(Soft);
+			C->SetCastShadow(false);
+			C->SetWorldLocation(At);
+			C->RegisterComponent();
+			SmokeFx.Add(C);
+		}
+		UE_LOG(LogTemp, Log, TEXT("ambience: %d chimney(s) smoke (NS_Chimney_Smoke)%s"), SmokeSources.Num(),
+			SmokeSources.Num() > 0 ? *FString::Printf(TEXT(", the first at %.0f %.0f %.0f"), SmokeSources[0].X, SmokeSources[0].Y, SmokeSources[0].Z) : TEXT(""));
+	}
+	else
+	{
+		for (int32 i = 0; i < SmokeSources.Num() * PuffsPerChimney; ++i)
+		{
+			Smoke->AddInstance(Hidden, true);
+		}
 	}
 }
 
