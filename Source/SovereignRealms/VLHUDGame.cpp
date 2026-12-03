@@ -9,6 +9,7 @@
 #include "VLGameMode.h"
 #include "VLCommand.h"
 #include "VLTroopShip.h"
+#include "VLGalleon.h"
 #include "VLBattle.h"
 #include "VLConstruction.h"
 #include "VLTroop.h"
@@ -2438,6 +2439,13 @@ void AVLHUD::DrawHeroBits()
 				? FString::Printf(TEXT("%d selected  ·  Right click: attack / move  ·  Shift + right click: queue  ·  Left click on a troop: select (Shift adds)  ·  R: off"), Sel.Num())
 				: (Army.Num() > 0 ? FString::Printf(TEXT("King's guard: %d  ·  Right click: attack / move  ·  Left click a troop to select it instead (Shift adds)  ·  R: off"), Army.Num())
 					: FString(TEXT("No guard: select troops (left click a troop, Shift adds)  ·  R: off")));
+			if (const AVLTroopShip* SelShip = Sel.Num() == 0 ? AVLTroopShip::Selected(King) : nullptr)
+			{
+				// (2026-12-03) a ship of his is the selection (a left click on it): its own orders
+				SubLine = Cast<AVLGalleon>(SelShip)
+					? FString::Printf(TEXT("%s selected  ·  Right click a foe's ship, building or troops: fire on it  ·  the water: sail  ·  Left click a troop: select it instead  ·  R: off"), SelShip->KindName())
+					: FString::Printf(TEXT("%s selected  ·  Right click: sail there (Shift: queue)  ·  Left click a troop: select it instead  ·  R: off"), SelShip->KindName());
+			}
 			if (CmdC && CmdC->IsPatrolDrafting())
 			{
 				TArray<AVLKing*> Who;
@@ -2472,7 +2480,25 @@ void AVLHUD::DrawHeroBits()
 					Name = VLRules::Name(St->Kind);
 				}
 			}
-			if (HitUnit && HitUnit->Team == King->Team && HitUnit->IsAlive())
+			// (2026-12-03) ships: a galleon of his selected fires on a foe's thing; one of his own ships is selected with a click
+			const AVLTroopShip* HitShip = Cast<AVLTroopShip>(Hit);
+			if (HitShip)
+			{
+				Name = HitShip->KindName();
+			}
+			const AVLTroopShip* SelShip = Sel.Num() == 0 ? AVLTroopShip::Selected(King) : nullptr;
+			const AVLGalleon* SelGalleon = Cast<AVLGalleon>(SelShip);
+			if (HitShip && HitShip->GetTeam() == King->Team)
+			{
+				Hint = HitShip == SelShip ? Name + TEXT(" (selected)") : Sel.Num() > 0 ? TEXT("Right click: board the ") + Name : TEXT("Click: select the ") + Name;
+			}
+			else if (SelShip && Battle && Battle->IsHostile(Hit, King->Team) && !Name.IsEmpty())
+			{
+				Hint = SelGalleon && SelGalleon->CanMark(Hit) ? TEXT("Right click: the ") + FString(SelGalleon->KindName()) + TEXT(" fires on the ") + Name
+					: FString::Printf(TEXT("The %s has no guns  ·  Right click: sail there"), SelShip->KindName());
+				HintCol = SelGalleon ? Refuse : Parchment;
+			}
+			else if (HitUnit && HitUnit->Team == King->Team && HitUnit->IsAlive())
 			{
 				const bool bIn = CmdC && CmdC->IsSelected(HitUnit);
 				Hint = bShiftDown ? (bIn ? TEXT("Shift + click: take ") + Name + TEXT(" out") : TEXT("Shift + click: add ") + Name)

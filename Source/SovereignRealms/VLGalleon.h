@@ -8,6 +8,20 @@
 class UStaticMesh;
 class UVLFootDust;
 
+/** (2026-12-03) What a galleon's ball came down on (AVLGalleon::OnBallImpact). */
+enum class EVLCannonHit : uint8
+{
+	Water,          // open water: a miss (a splash)
+	Ground,         // the land, a quay, a rock: a miss (dust)
+	Ship,           // a foe's hull
+	Building,       // a foe's building (one or more)
+	Troops,         // a foe's troops in its blast (no building, no ship)
+};
+
+/** At (where it landed), What, Struck (the ship or the first building struck; null for troops and misses), Team (the
+ *  galleon's side). Called in every game, the joining one too (its balls are harmless there: What is Water or Ground). */
+DECLARE_MULTICAST_DELEGATE_FourParams(FVLCannonImpact, const FVector& /*At*/, EVLCannonHit /*What*/, AActor* /*Struck*/, int32 /*Team*/);
+
 /** Multiplayer: a broadside the host's galleon fired, for the joining game to show (its balls fly there, harmless). */
 USTRUCT()
 struct FVLGalleonVolley
@@ -51,12 +65,22 @@ struct FVLGalleonVolley
  *              a foe's ship whose hull it meets takes BallShip; else every foe's building it lands in or right by
  *              takes BallBuilding (as a stone's blow, not scaled down as an arrow's is), and the foe's troops within
  *              BallSplash take BallUnit (in full within BallCore, less to the rim). Nothing of its own side is hurt.
- *   an order   the galleon selected, a right click on a foe's ship, building or troop (OrderAttackFromView): that is
- *              its mark before any other. Out of reach, it sails to within reach and heaves to; in reach but off its
- *              beam, it swings a broadside round to it where it lies (never while docked, never into the shore). A
- *              sailing order after that leaves the mark (it still fires on it in passing) and the ship obeys the helm.
+ *   an order   the galleon selected, a right click on a foe's ship, building or troop (OrderAttackFromView; in the
+ *              overview, or in the hero view's command mode, R: a left click on the ship selects it): that is its mark
+ *              before any other (2026-12-03, the owner: "explicit targeting of enemy ships, buildings, and troops"; a
+ *              PURSUIT, OrderAttack(Mark, true)). Out of reach (or docked and off its beam), it sails to a point of
+ *              open water with room all round within its guns' reach of the mark (FindStand: never so near a shore
+ *              that it docks there), and heaves to there; in reach but off its beam, it swings a broadside round to
+ *              it where it lies. A mark that moves (a ship, troops) is followed: the course is laid anew as it goes.
+ *              Meanwhile the side the mark lies on keeps its broadside for it (the other side fires at what bears).
+ *              The order ends when the mark is destroyed, when no water is in reach of it (an alert: out of reach),
+ *              or with another order (a sailing order leaves the mark: it is still fired on in passing). The guns
+ *              lead a mark that moves (its way times the ball's flight). The enemy's commander gives the older,
+ *              plain order (OrderAttack(Mark): it sails the ship itself, VLAIFleet.cpp; the ship only swings).
  *   seen       a flash and a cloud of smoke at each muzzle, the ball (the catapult's stone, smaller), dust where it
- *              strikes or a white splash in the water; heard: S_CannonFire, and the stone's thud where it lands
+ *              strikes (with sparks where it struck a foe) or a white splash in the water; heard: S_CannonFire, and
+ *              the stone's thud where it lands. OnBallImpact is told of every landing (the hook for a Niagara
+ *              impact: bound, the built-in puffs where it lands are left out; the muzzles' are kept)
  *   multiplayer the host aims, fires and deals the damage (as a ship's hull and the arrows). The joining game is told
  *              of each broadside (NetVolley) and shows its flashes, smoke and balls, with no damage; its sounds come
  *              from the host (UVLBattle::PlayAt). Its player's attack order goes to the host (EVLNetShipAsk::Attack).
@@ -112,10 +136,27 @@ public:
 	// ---- its guns
 	/** That foe's thing is its mark before any other; it sails or swings to bring a broadside to it. False: not a
 	 *  living foe's. (The joining game: asked of the host.) */
-	bool OrderAttack(AActor* Mark);
-	/** A right click of the view on Hit with a galleon of the player's selected: true if it took it as its mark. */
+	bool OrderAttack(AActor* Mark, bool bPursue = false);
+	/** A right click of the view on Hit with a galleon of the player's selected: true if it took it as its mark (a
+	 *  pursuit: OrderAttack(Hit, true)). */
 	static bool OrderAttackFromView(AVLKing* Commander, AActor* Hit);
+	/** The player's galleon that is the selection, or null (AVLTroopShip::Selected, a galleon). */
+	static AVLGalleon* SelectedGalleon(const UObject* WorldContext);
+	/** Can it take that as its mark (a living foe's ship, building or troop)? */
+	bool CanMark(const AActor* A) const { return IsFoe(A); }
+	/** "Barracks", "Troop Ship", "Swordsman": what a mark is called on the screen. */
+	static FString MarkName(const UObject* WorldContext, const AActor* Mark);
 	AActor* GetMark() const { return AttackMark.Get(); }
+	/** Its ordered mark is being pursued (sailed to, swung to): the player's order, not yet over. */
+	bool IsPursuing() const { return bManeuver && bPursue && AttackMark.IsValid(); }
+	/** A point of open water with room all round (a hull lies there in any heading, and a course ending there does not
+	 *  dock) within its guns' reach of Mark, the nearest it that it can sail to. False: none (out of reach). */
+	bool FindStand(const AActor* Mark, FVector2D& Out) const;
+	/** "Target: Barracks, 42 m: closing in" for the panel (empty: no mark). */
+	FString DescribeMark() const;
+	/** (2026-12-03) Told of every ball that lands (both games): the hook for impact effects (the vfx agent's Niagara).
+	 *  Bound, the built-in puffs where balls land are left out. */
+	static FVLCannonImpact OnBallImpact;
 	void ClearMark();
 	/** Seconds until that side (+1 starboard, -1 port) can fire again (0: loaded). */
 	float GetReload(int32 Side) const { return FMath::Max(Reload[Side > 0 ? 0 : 1], 0.f); }
@@ -151,6 +192,11 @@ private:
 	bool bManeuver = false;                 // it may sail and swing for its mark (an order not yet overridden)
 	bool bApproached = false;
 	FVector ApproachGoal = FVector::ZeroVector;
+	bool bPursue = false;                   // (2026-12-03) the player's order: it sails to a stand within reach and follows the mark
+	int32 PursueTries = 0;                  // ... stands sailed to (or swings stopped by the shore) without the mark coming to bear
+	float PlanAge = 1e3f;                   // ... seconds since the course to a stand was laid
+	FVector PlanMarkAt = FVector::ZeroVector;   // ... where the mark was then
+	float PursueLog = 0.f;
 	int32 Volleys = 0, BallsLanded = 0;
 	float DamageDone = 0.f;
 	FTimerHandle GunTimer;
@@ -177,6 +223,12 @@ private:
 	void TickGuns();
 	void TickHost(float Dt);
 	void Maneuver(float Dt);
+	/** The player's order: sail to a stand, follow, swing (see the class comment). */
+	void Pursue(float Dt, AActor* Mark);
+	/** The order is over: why, in the log and (out of reach) an alert for the player's. */
+	void EndPursuit(const TCHAR* Why, bool bAlert);
+	/** Where a ball aimed at Mark from From should go so as to meet it: its way times the flight. */
+	FVector Lead(const AActor* Mark, const FVector& From, const FVector& Aim) const;
 	void EnsureFx();
 	FVector Muzzle(int32 Gun, int32 Side) const;
 	/** Does that point bear on that side's guns (see the class comment)? OutDist: cm from the row of guns. */

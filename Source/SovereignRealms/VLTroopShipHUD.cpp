@@ -248,7 +248,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	Text(Line, TX, HY + U(22.f), U(14.f), Parchment);
 	// (the galleon: its guns' line in the hint's place)
 	const AVLGalleon* Galleon = Cast<AVLGalleon>(Sel);
-	Text(Galleon ? Galleon->DescribeGuns() + TEXT("  Right click a foe: fire on it; the water: sail.") : Sel->IsLanded() ? TEXT("Right click the water to sail (Shift: more points).  P: patrol.  Troops: right click the ship.") : TEXT("Right click the water to sail (Shift: more points); a shore or a quay to dock.  P: patrol."),
+	Text(Galleon ? Galleon->DescribeGuns() + (Galleon->GetMark() ? TEXT("") : TEXT("  Right click a foe: fire on it; the water: sail.")) :Sel->IsLanded() ? TEXT("Right click the water to sail (Shift: more points).  P: patrol.  Troops: right click the ship.") : TEXT("Right click the water to sail (Shift: more points); a shore or a quay to dock.  P: patrol."),
 		TX, HY + U(46.f), U(13.f), DimInk);
 
 	// Unload: everyone down the gangplank

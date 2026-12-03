@@ -2770,8 +2770,32 @@ unloading, hull, replication and saved games are the troop ship's, by the troop 
   broadside round (not while docked). The host deals the damage; the joining game is shown each broadside
   (`NetVolley`), and its attack order goes to the host (`EVLNetShipAsk::Attack`). The boom: `S_CannonFire`
   (`Tools/audio/cannon.py`).
-- Console: `vl.Galleon` (state) `| spawn [team] [X Y [Yaw]] | buy [team] | attack X Y | fire X Y`; `vl.Galleon.Log 1`;
-  `vl.Ship #n ...` takes a galleon as any ship.
+- **Explicit targeting** (2026-12-03, the owner: "Cannon boat targeting: explicit targeting of enemy ships, buildings,
+  and troops"; `AVLGalleon::OrderAttack(Mark, true)`, `Pursue`, `FindStand`). The player's order is a **pursuit**: in
+  the overview (the galleon selected, a right click on a foe's ship, building or troops) and in the hero view's
+  **command mode** (R: a left click on one's own ship selects it, `AVLKing::CommandSelect`; a right click on a foe's
+  thing is its mark, `CommandOrder`; on the water it sails there). Out of reach, or docked with the mark off its beam,
+  it sails to a **stand**: open water with 15 m of room all round (a course ending there never docks by the foe's
+  shore) within 80% of its guns' reach of the mark (95% where nothing nearer has room), the nearest it can sail to;
+  in reach it heaves to and swings the nearer broadside round. A mark that moves is followed (the course laid anew
+  when it has gone 12 m from where it was), and **the guns lead it** (its way times the ball's flight, at most 15 m).
+  While the order lasts, the broadside on the mark's side holds its fire for it (the other fires at what bears). It
+  ends when the mark is destroyed, when there is no water in reach of it or five stands have not brought it to bear
+  (an alert: "The galleon cannot reach the Barracks"), or with another order (a sailing order: the mark is still fired
+  on as it bears). Without an order each side still fires by itself at what bears (a foe's ship first). The panel
+  says what it is about: *Target: Barracks, 42 m: closing in / bringing its guns round / firing*. **Command mode's
+  hint** at the crosshair (only in command mode): *Click: select the Galleon*, then over a foe *Right click: the
+  Galleon fires on the Barracks* (a ship without guns: *has no guns, right click: sail there*), and the banner says
+  what the selected ship's clicks do. **Hit and miss**: the balls' log line says HIT or miss (`vl.Galleon.Log 1`);
+  seen: a white splash in the water, dust on the land, dust and a burst of sparks where it struck a foe.
+  **The impact hook**: `AVLGalleon::OnBallImpact` (a static multicast delegate: where, `EVLCannonHit` Water / Ground /
+  Ship / Building / Troops, the ship or building struck, the side), told of every ball that lands in both games;
+  bound, the built-in puffs where balls land are left out (the muzzles' are kept). The enemy's commander keeps its
+  own plain order (`OrderAttack(Mark)`: it sails the ship itself, `VLAIFleet.cpp`, and the ship only swings).
+  The check: `Tools/.venv/Scripts/python -I Tools/cannon_probe.py [map] [--only troops,ship,building] [--shots]`.
+- Console: `vl.Galleon` (state) `| spawn [team] [X Y [Yaw]] | buy [team] | attack X Y | fire X Y | shore`
+  (`attack`: the player's order, a pursuit; `shore`: the foe's buildings and the water it would shell each from);
+  `vl.Galleon.Log 1`; `vl.Ship #n ...` takes a galleon as any ship.
 
 ## The Hulk and the scout boat (`AVLTransport`, `AVLScoutBoat`: `VLFleetKinds.*`)
 
