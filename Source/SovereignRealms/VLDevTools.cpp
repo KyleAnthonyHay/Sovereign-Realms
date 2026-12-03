@@ -6,6 +6,9 @@
 #include "VLFog.h"
 #include "VLKing.h"
 #include "VLNet.h"
+#include "VLTroopShip.h"
+#include "VLSwordsmanCombat.h"
+#include "VLArcherCombat.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 
@@ -167,13 +170,24 @@ namespace
 				Battle->GetUnits(t, Units, true);
 				int32 On = 0;
 				TMap<FString, int32> Where;
-				for (const AVLKing* U : Units)
+				int32 Fighting = 0, Walking = 0;
+				FString Resting;
+				for (AVLKing* U : Units)
 				{
 					const FVLBuildingState* B = nullptr;
 					if (U && U->IsAlive() && !U->IsGarrisoned() && Construction->OnFootprint(U->GetFeet(), 0.f, &B))
 					{
 						++On;
 						++Where.FindOrAdd(B ? FString::Printf(TEXT("%s of team %d"), *B->Name, B->Team) : FString(TEXT("?")));
+						const UVLSwordsmanCombat* Sw = UVLSwordsmanCombat::For(U, false);
+						const UVLArcherCombat* Ar = UVLArcherCombat::For(U, false);
+						const bool bFight = (Sw && Sw->GetTarget()) || (Ar && Ar->GetTarget());
+						Fighting += bFight ? 1 : 0;
+						Walking += !bFight && U->IsOnOrder() ? 1 : 0;
+						if (!bFight && !U->IsOnOrder() && Resting.Len() < 400)
+						{
+							Resting += FString::Printf(TEXT(" %s (%.0f %.0f)"), *U->GetDisplayName(), U->GetFeet().X, U->GetFeet().Y);
+						}
 					}
 				}
 				FString First;
@@ -181,11 +195,36 @@ namespace
 				{
 					First += FString::Printf(TEXT("%s%d on the %s"), First.IsEmpty() ? TEXT(": ") : TEXT(", "), W.Value, *W.Key);
 				}
+				// (how far in: a troop at the field's fence is not one in the crops)
+				float Deepest = 0.f;
+				int32 Deep = 0;         // (more than 1.5 m in: in the crops, not against the fence outside)
+				for (const AVLKing* U : Units)
+				{
+					if (!U || !U->IsAlive() || U->IsGarrisoned())
+					{
+						continue;
+					}
+					const FVector2D P(U->GetFeet());
+					TArray<UVLConstruction::FFootprint> Prints;
+					Construction->FootprintsIn(FBox2D(P, P), 0.f, Prints);
+					float In = 0.f;
+					for (const UVLConstruction::FFootprint& F : Prints)
+					{
+						const FVector2D L = (P - F.Centre).GetRotated(-F.Yaw);
+						In = FMath::Max(In, FMath::Min(F.Half.X - FMath::Abs(L.X), F.Half.Y - FMath::Abs(L.Y)));
+					}
+					Deepest = FMath::Max(Deepest, In);
+					Deep += In > 150.f ? 1 : 0;
+				}
+				if (On > 0)
+				{
+					First += FString::Printf(TEXT("; %d more than 1.5 m in, the deepest %.0f cm in from the edge; %d fighting, %d walking, %d at rest:%s"), Deep, Deepest, Fighting, Walking, On - Fighting - Walking, *Resting);
+				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("dev: footprints: team %d has %d of %d troop(s) on a building's footprint%s"), t, On, Units.Num(), *First);
 			}
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdDevHeal(TEXT("vl.Dev.Heal"), TEXT("vl.Dev.Heal: every unit of your side back to full health (Test World)"),
+	FAutoConsoleCommandWithWorldAndArgs CmdDevHeal(TEXT("vl.Dev.Heal"), TEXT("vl.Dev.Heal: heal & repair: every unit of your side back to full health, its buildings (the castle's corners too) and ships mended (Test World)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
 		{
 			if (UVLDevTools* Dev = DevFor(World))
@@ -445,8 +484,9 @@ int32 UVLDevTools::HealAll()
 	{
 		return 0;
 	}
+	const int32 Me = UVLBattle::Mine();
 	TArray<AVLKing*> Units;
-	Battle->GetUnits(UVLBattle::Mine(), Units, false);
+	Battle->GetUnits(Me, Units, false);
 	int32 Hurt = 0;
 	for (AVLKing* U : Units)
 	{
@@ -456,8 +496,55 @@ int32 UVLDevTools::HealAll()
 			++Hurt;
 		}
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("dev: healed %d of %d unit(s)"), Hurt, Units.Num());
-	return Hurt;
+	// the buildings whole: their smoke and fire go out with it (UVLDestruction's states follow the health), a repair
+	// under way ends (UVLConstruction's tick: nothing left to mend), the castle's corners whole with their archers up
+	// (as at a new level: UVLBattle::TickCastleCorners). A site: the health its walls have so far
+	int32 Mended = 0;
+	for (FVLBuildingState& B : Battle->GetBuildingsMutable())
+	{
+		if (B.Team != Me || !B.IsAlive())
+		{
+			continue;
+		}
+		const float Whole = B.IsSite() ? B.MaxHealth * (VLBuild::StartHealth + (1.f - VLBuild::StartHealth) * B.Build) : B.MaxHealth;
+		bool bDid = false;
+		if (B.Health < Whole)
+		{
+			B.Health = Whole;
+			bDid = true;
+		}
+		if (B.Kind == EVLBuilding::Castle && !B.IsSite())
+		{
+			bool bCorners = false;
+			for (int32 i = 0; i < VLRules::MaxCorners; ++i)
+			{
+				bCorners |= B.bCornerDown[i] || B.bCornerRepair[i] || (B.CornerHealth[i] > 0.f && B.CornerHealth[i] < Battle->CornerMaxHealth(B));
+			}
+			if (bCorners)
+			{
+				B.CornerLevel = 0;
+				bDid = true;
+			}
+		}
+		Mended += bDid ? 1 : 0;
+	}
+	// the ships' hulls (as a harbour's repair: UVLHarbours::Repair)
+	int32 Hulls = 0;
+	if (const UVLFleet* Fleet = UVLFleet::Get(this))
+	{
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+		{
+			AVLTroopShip* Ship = S.Get();
+			if (Ship && Ship->GetTeam() == Me && Ship->IsAfloat() && Ship->Health < Ship->GetMaxHealth())
+			{
+				Ship->Health = Ship->GetMaxHealth();
+				Ship->ForceNetUpdate();
+				++Hulls;
+			}
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("dev: heal & repair: %d of %d unit(s) healed, %d building(s) and %d ship(s) mended"), Hurt, Units.Num(), Mended, Hulls);
+	return Hurt + Mended + Hulls;
 }
 
 // ------------------------------------------------------------------------------------------------ the tick
