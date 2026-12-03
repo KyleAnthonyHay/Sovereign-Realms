@@ -714,7 +714,7 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 		}
 	}
 	bBattle = bWantDraw || Phase != EPhase::Rest;
-	Unit->MoveSpeedCap = bBattle ? Unit->WalkSpeed * DrawMoveScale : 0.f;
+	Unit->MoveSpeedCap = bBattle ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
 	Move->bOrientRotationToMovement = !bBattle;        // she faces her aim, and strafes
 }
 
@@ -1700,7 +1700,7 @@ void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
 	}
 	// her pace and her facing while the bow is up, as the host has them (the move is predicted here)
 	const bool bUp = (bRightKey && !bSpy && !bMenu && !bCmd) || bNetUp || Phase != EPhase::Rest;
-	Unit->MoveSpeedCap = bUp ? Unit->WalkSpeed * DrawMoveScale : 0.f;
+	Unit->MoveSpeedCap = bUp ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
 	Move->bOrientRotationToMovement = !bUp;
 }
 

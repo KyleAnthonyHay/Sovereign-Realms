@@ -414,7 +414,7 @@ fades out and is taken back 2 s after landing (`vl.Arrow.Life`, `vl.Arrow.Fade`,
 `vl.Arrow.ReleaseVolume` 0.3, `FlyVolume` 0.1, `HitVolume` 0.26). Their material is `M_VoxArrow`
 (`python3 Tools/ue_py.py Tools/ue/build_arrow_material.py`). The archer's tunables are on the component (Voxel > Archer):
 `ArrowSpeed` 2300, `ArrowGravity` 980, `ArrowDamage` 40, `ReachSeconds` / `NockSeconds` / `DrawSeconds` / `LooseSeconds`, `Range` 3120,
-`TowerRange` 5460 (both the old 2400 / 4200 plus 30%), `ShotInterval` 2.4, `ShotJitter`, `SpreadYaw` 1.2, `SpreadPitch` 0.8, `GroundShots` 3, `DrawMoveScale` 0.55,
+`TowerRange` 5460 (both the old 2400 / 4200 plus 30%), `ShotInterval` 2.4, `ShotJitter`, `SpreadYaw` 1.2, `SpreadPitch` 0.8, `GroundShots` 3, `DrawMoveScale` 0.55 (on orders), `HandsDrawMoveScale` 0.2 (the played archer while drawing),
 and the pose (`CarryArmPitch`, `BowCant`, `ChestTwist`, `Anchor`, ...). Console: `vl.Archers` (state and how each holds the
 bow), `vl.Arrows`, `vl.ArcherLog 1`, `vl.Bow draw 0|1 | shoot | lock | cancel | bash | aim X Y [Z] | off`, `vl.ShootAt <who> X Y`,
 `vl.ArmGround`, `vl.AttackDummy archers [N]`.
