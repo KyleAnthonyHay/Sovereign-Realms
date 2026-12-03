@@ -1,11 +1,13 @@
 # Instructions for coding agents
 
-> **This checkout is the UE 5.9 trial, branch `ue59`** (worktree `C:\Dev\SRW-ue59`). Read `Docs/UE59/AUDIT.md` first.
-> - The project is on Unreal Engine 5.9 here (`EngineAssociation` 5.9). Every other branch stays on 5.8.
-> - An asset saved here cannot be opened by 5.8. Resaving is fine on this branch only.
-> - Never merge `ue59` into `windows`, `dev` or `main`, and never push it.
-> - Never open the main checkout (`C:\Dev\SovereignRealms`) in 5.9.
-> - The branch procedures below (sync, push, promote) do not apply to it.
+> **UE 5.9 is the main line (the owner, 3 Dec 2026). On the PC it is branch `ue59`, worktree `C:\Dev\SRW-ue59`.**
+> Read `Docs/UE59/AUDIT.md` first.
+> - The project is on Unreal Engine 5.9 (`EngineAssociation` 5.9). UE 5.8 is retired and uninstalled on the PC.
+>   Assets saved in 5.9 cannot be opened by 5.8.
+> - On the PC, `ue59` takes the place of `windows` in the procedures below. `windows` and `C:\Dev\SovereignRealms`
+>   are the old 5.8 line, kept as an archive: don't build, commit or open them in 5.9.
+> - `ue59` has not been pushed yet. Push it (to `dev`, then `main`) only when the owner asks. The Mac must be on
+>   UE 5.9 before it pulls it.
 > - Build:
 >   `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SR-batch-1201\sr_build59.ps1 -Root C:\Dev\SRW-ue59`
 >   (the shared build lock, 5.9's Build.bat). Add `-Package Development` for a packaged build in `Builds\Windows\`.
@@ -16,7 +18,7 @@
 > - The new world itself is the Valley, `/Game/Maps/L_Valley` (map key `valley`): `Docs/UE59/VALLEY.md`. Rebuild it with
 >   `sh Tools/ue59/valley_rebuild.sh` (the 5.9 editor open); pictures and the smoke check: `Tools/valley_shots.py`.
 
-Sovereign Realms is an Unreal Engine 5.8 game developed by one person on two machines, a Mac and a Windows PC.
+Sovereign Realms is an Unreal Engine 5.9 game developed by one person on two machines, a Mac and a Windows PC.
 `README.md` describes the project, the setup and the *Development workflow*. This file turns that workflow into
 procedures an agent follows when the owner says something short like "push to dev".
 
