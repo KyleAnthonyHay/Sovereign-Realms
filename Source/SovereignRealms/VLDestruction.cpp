@@ -8,6 +8,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
 #include "Math/RandomStream.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -18,6 +19,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectIterator.h"
 #include "Materials/MaterialInterface.h"
 
 namespace
@@ -34,7 +36,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarStateBuildings(TEXT("vl.FX.State.MaxBuildings"), 14, TEXT("damaged buildings that smoke or burn at one time (the nearest to the camera)"));
 	TAutoConsoleVariable<int32> CVarStatePatches(TEXT("vl.FX.State.MaxPatches"), 96, TEXT("patches of flame on all burning buildings together (the nearest buildings get theirs first; every burning one keeps five)"));
 	TAutoConsoleVariable<int32> CVarStateChar(TEXT("vl.FX.State.Char"), 1, TEXT("1: a burning patch chars the surface round it (a scorch decal with glowing embers); 0: none"));
-	TAutoConsoleVariable<int32> CVarChimneys(TEXT("vl.FX.Chimneys"), 16, TEXT("standing buildings with a chimney, the nearest to the camera, whose chimney smokes (the light everyday smoke; 0: none)"));
+	TAutoConsoleVariable<int32> CVarChimneys(TEXT("vl.FX.Chimneys"), 24, TEXT("chimneys, the nearest to the camera within 300 m, that smoke: the game's buildings and the level's houses that have one (the light everyday smoke; 0: none)"));
 	TAutoConsoleVariable<float> CVarStateWreck(TEXT("vl.FX.State.WreckFire"), 7.f, TEXT("seconds a small fire and its light stay in the rubble of a building that fell while it burned (0: none); at most 4 at once"));
 	TAutoConsoleVariable<float> CVarStateDistance(TEXT("vl.FX.State.Distance"), 40000.f, TEXT("no smoke or flames on a building farther than this from the camera (cm)"));
 
@@ -74,6 +76,8 @@ void UVLDestruction::Deinitialize()
 	Burning.Reset();
 	Surfaces.Reset();
 	Chimneys.Reset();
+	Houses.Reset();
+	bHousesFound = false;
 	Hearths.Reset();
 	DyingChars.Reset();
 	FreeActors.Reset();
@@ -645,9 +649,39 @@ const TArray<UVLDestruction::FSurfPoint>& UVLDestruction::SurfaceFor(UStaticMesh
 	return Out;
 }
 
-const TArray<FVector>* UVLDestruction::ChimneysFor(UStaticMeshComponent* Comp, bool bFindNow)
+namespace
 {
-	const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+	// WHICH MESHES HAVE A CHIMNEY, AND WHERE ITS TOP IS (the mesh's own space, cm; the middle of the stack's top).
+	// Looked at mesh by mesh, 2026-12-03 (the owner: "add a white smoke coming out of chimneys for buildings that
+	// already have that"): every building kind and every house the maps place, from above and from two sides
+	// (C:/Dev/SR-batch-1203/vfx3/meshes: view_meshes.py). Not found by shape: that also took finials and dormers.
+	//   with a chimney   the barracks and the barracks yard (the stone stack at the gable), the town hall (the stack
+	//                    beside its tower), the three farmsteads (A: on the roof's left slope, B: through the ridge,
+	//                    C: up the back gable), the two farm cottages, the harbour's warehouse
+	//   without          the archery hall and range, the castle (a flag), the granary and the treasury (a roof
+	//                    lantern), the siege workshop (a crane), the watch tower, the port's tower, the windmill, the dock
+	// A new mesh with a chimney gets a row here.
+	struct FChimneyRow
+	{
+		const TCHAR* Mesh;
+		FVector Top;
+	};
+	const FChimneyRow ChimneyTable[] = {
+		{ TEXT("SM_Barracks"), FVector(-394.f, 81.f, 638.f) },
+		{ TEXT("SM_BarracksYard"), FVector(-675.f, -625.f, 800.f) },
+		{ TEXT("SM_TownHall"), FVector(-338.f, -325.f, 913.f) },
+		{ TEXT("SM_Farmstead"), FVector(-250.f, -425.f, 613.f) },
+		{ TEXT("SM_Farmstead_A"), FVector(-250.f, -425.f, 613.f) },
+		{ TEXT("SM_Farmstead_B"), FVector(594.f, -525.f, 713.f) },
+		{ TEXT("SM_Farmstead_C"), FVector(-475.f, -844.f, 700.f) },
+		{ TEXT("SM_FarmCottage_A"), FVector(-163.f, -81.f, 450.f) },
+		{ TEXT("SM_FarmCottage_B"), FVector(25.f, -106.f, 488.f) },
+		{ TEXT("SM_Port_Warehouse"), FVector(219.f, -119.f, 788.f) },
+	};
+}
+
+const TArray<FVector>* UVLDestruction::ChimneysFor(const UStaticMesh* Mesh)
+{
 	if (!Mesh)
 	{
 		return nullptr;
@@ -657,105 +691,62 @@ const TArray<FVector>* UVLDestruction::ChimneysFor(UStaticMeshComponent* Comp, b
 	{
 		return Have;
 	}
-	if (!bFindNow)
-	{
-		return nullptr;
-	}
 	TArray<FVector>& Out = Chimneys.Add(Key);
-	// Which kinds of building have a chimney at all is a list (looked at, 2026-12-03: the barracks' stone stack at its
-	// gable, the farmsteads' cottage chimney; the hall, the castle, the tower, the treasury's lantern, the granary's
-	// hoist and the workshop have none: the shape test below also finds a finial or a dormer). A new building mesh
-	// with a chimney is added here; WHERE the chimney is comes from the mesh.
-	static const TCHAR* const WithChimney[] = { TEXT("SM_BarracksYard"), TEXT("SM_Barracks"), TEXT("SM_Farmstead"), TEXT("SM_FarmCottage"), TEXT("SM_TownHall") };
-	bool bListed = false;
-	for (const TCHAR* Name : WithChimney)
+	const FString Name = Key.ToString();
+	for (const FChimneyRow& Row : ChimneyTable)
 	{
-		bListed = bListed || Key.ToString().StartsWith(Name);
-	}
-	if (!bListed)
-	{
-		return &Out;
-	}
-	// The mesh's own shape is asked, once per kind of building: its height on a grid of half a metre (a ray down each
-	// cell). A chimney is a stack at least a metre across (a neighbouring cell is as high: not a pole) that stands
-	// 1.1 m or more above what is 1.5 m from it on three sides or four, in the building's upper half, with roof
-	// (not open ground) on two of those sides at least: so not a gate post, a fence lamp, a flagpole or a turret.
-	const FBox LB = Mesh->GetBoundingBox();
-	const FTransform T = Comp->GetComponentTransform();
-	const FVector Size = LB.GetSize();
-	const float Step = 50.f;
-	const int32 NX = FMath::Clamp(FMath::CeilToInt(float(Size.X) / Step), 1, 80), NY = FMath::Clamp(FMath::CeilToInt(float(Size.Y) / Step), 1, 80);
-	TArray<float> H;
-	H.Init(-BIG_NUMBER, NX * NY);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLChimney), true);
-	for (int32 y = 0; y < NY; ++y)
-	{
-		for (int32 x = 0; x < NX; ++x)
+		if (Name == Row.Mesh)
 		{
-			const FVector L(LB.Min.X + (x + 0.5f) * Step, LB.Min.Y + (y + 0.5f) * Step, 0.f);
-			FHitResult Hit;
-			if (Comp->LineTraceComponent(Hit, T.TransformPosition(FVector(L.X, L.Y, LB.Max.Z + 60.f)), T.TransformPosition(FVector(L.X, L.Y, LB.Min.Z - 10.f)), Params))
-			{
-				H[y * NX + x] = float(T.InverseTransformPosition(Hit.ImpactPoint).Z);
-			}
+			Out.Add(Row.Top);
 		}
 	}
-	auto At = [&](int32 x, int32 y) { return (x >= 0 && y >= 0 && x < NX && y < NY) ? H[y * NX + x] : -BIG_NUMBER; };
-	const float Upper = float(LB.Min.Z) + float(Size.Z) * 0.5f, RoofLevel = float(LB.Min.Z) + FMath::Max(float(Size.Z) * 0.25f, 150.f);
-	static const int32 DX[4] = { 1, -1, 0, 0 }, DY[4] = { 0, 0, 1, -1 };
-	TArray<FVector> Tops;
-	for (int32 y = 0; y < NY; ++y)
+	return &Out;
+}
+
+void UVLDestruction::FindHouses()
+{
+	// The houses the level itself places (not the game's buildings: a village's cottages, a harbour's warehouse):
+	// every static mesh in the world whose mesh has a chimney, each instance of an instanced one. Once a level.
+	bHousesFound = true;
+	Houses.Reset();
+	const UWorld* World = GetWorld();
+	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
 	{
-		for (int32 x = 0; x < NX; ++x)
+		UStaticMeshComponent* Comp = *It;
+		if (!Comp || Comp->GetWorld() != World || !Comp->IsRegistered() || !Comp->GetOwner())
 		{
-			const float Z = At(x, y);
-			if (Z < Upper)
-			{
-				continue;
-			}
-			int32 Lower = 0, OnRoof = 0, Wide = 0, Higher = 0;
-			for (int32 k = 0; k < 4; ++k)
-			{
-				const float Far = At(x + DX[k] * 3, y + DY[k] * 3), Near = At(x + DX[k], y + DY[k]);
-				Lower += Far < Z - 110.f ? 1 : 0;
-				OnRoof += (Far < Z - 110.f && Far > RoofLevel) ? 1 : 0;
-				Higher += Far > Z + 60.f ? 1 : 0;
-				Wide += FMath::Abs(Near - Z) < 45.f ? 1 : 0;
-			}
-			if (Lower >= 3 && OnRoof >= 2 && Wide >= 1 && Higher == 0)
-			{
-				Tops.Add(FVector(LB.Min.X + (x + 0.5f) * Step, LB.Min.Y + (y + 0.5f) * Step, Z));
-			}
+			continue;
 		}
-	}
-	// the cells of one stack are one chimney: its middle, its top. The highest one is the chimney
-	Tops.Sort([](const FVector& A, const FVector& B) { return A.Z > B.Z; });
-	for (const FVector& P : Tops)
-	{
-		// (highest first: a cell within 2 m of a stack already taken is part of it)
-		if (!Out.ContainsByPredicate([&](const FVector& O) { return FVector::DistSquared2D(O, P) < FMath::Square(200.f); }))
+		const TArray<FVector>* Tops = ChimneysFor(Comp->GetStaticMesh());
+		if (!Tops || Tops->Num() == 0)
 		{
-			FVector Mid = FVector::ZeroVector;
-			int32 N = 0;
-			for (const FVector& Q : Tops)
+			continue;
+		}
+		TArray<FTransform, TInlineAllocator<4>> Where;
+		if (const UInstancedStaticMeshComponent* Many = Cast<UInstancedStaticMeshComponent>(Comp))
+		{
+			for (int32 i = 0; i < Many->GetInstanceCount(); ++i)
 			{
-				if (FVector::DistSquared2D(Q, P) < FMath::Square(130.f))
+				FTransform T;
+				if (Many->GetInstanceTransform(i, T, true))
 				{
-					Mid += Q;
-					++N;
+					Where.Add(T);
 				}
 			}
-			Out.Add(FVector(Mid.X / N, Mid.Y / N, P.Z));
+		}
+		else
+		{
+			Where.Add(Comp->GetComponentTransform());
+		}
+		for (const FTransform& T : Where)
+		{
+			for (const FVector& Top : *Tops)
+			{
+				Houses.Add({ Comp->GetOwner(), T.TransformPosition(Top + FVector(0.f, 0.f, 12.f)) });
+			}
 		}
 	}
-	Out.SetNum(FMath::Min(Out.Num(), 1));        // (the highest stack)
-	FString Where;
-	for (const FVector& P : Out)
-	{
-		Where += FString::Printf(TEXT(" (%.0f %.0f %.0f)"), P.X, P.Y, P.Z);
-	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %s has %d chimney(s)%s"), *Key.ToString(), Out.Num(), *Where);
-	return &Out;
+	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %d chimney(s) on what the level places (its houses and its starting buildings)"), Houses.Num());
 }
 
 void UVLDestruction::TickChimneys()
@@ -766,40 +757,64 @@ void UVLDestruction::TickChimneys()
 	{
 		return;
 	}
+	if (!bHousesFound)
+	{
+		FindHouses();
+	}
+	// what may smoke: the game's standing, finished buildings that have a chimney, and the level's own houses. The
+	// nearest `vl.FX.Chimneys` to the camera within 300 m smoke: one quiet plume a chimney.
 	struct FWant
 	{
 		AActor* Building;
-		UStaticMeshComponent* Comp;
-		const TArray<FVector>* Tops;
+		int32 House;
+		FVector At;
 		float Far;
 	};
-	TArray<FWant, TInlineAllocator<32>> Want;
+	TArray<FWant, TInlineAllocator<64>> Want;
 	const int32 Max = CVarState.GetValueOnGameThread() != 0 ? FMath::Max(CVarChimneys.GetValueOnGameThread(), 0) : 0;
 	const FVector Eye = Fx->ViewPoint();
-	bool bFound = false;
+	TSet<const AActor*, DefaultKeyFuncs<const AActor*>, TInlineSetAllocator<64>> Ours;
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
 		AActor* A = B.Actor.Get();
+		if (A)
+		{
+			Ours.Add(A);
+		}
 		UStaticMeshComponent* Comp = (A && B.IsAlive() && !B.IsSite() && !A->IsHidden()) ? BuildingMesh(A) : nullptr;
-		if (!Comp || Max == 0)
+		const TArray<FVector>* Tops = Comp && Max > 0 ? ChimneysFor(Comp->GetStaticMesh()) : nullptr;
+		if (Tops && Tops->Num() > 0)
+		{
+			const FVector At = Comp->GetComponentTransform().TransformPosition((*Tops)[0] + FVector(0.f, 0.f, 12.f));
+			const float Far = float(FVector::Dist(Eye, At));
+			if (Far < 30000.f)
+			{
+				Want.Add({ A, INDEX_NONE, At, Far });
+			}
+		}
+	}
+	for (int32 i = 0; i < Houses.Num() && Max > 0; ++i)
+	{
+		const AActor* Owner = Houses[i].Owner.Get();
+		// (one of the game's buildings is in the list above while it stands, and smokes no more once it has fallen;
+		// a house gone or hidden smokes no more)
+		Houses[i].bGame = Houses[i].bGame || (Owner && Ours.Contains(Owner));
+		if (!Owner || Owner->IsHidden() || Houses[i].bGame)
 		{
 			continue;
 		}
-		// (one kind of building is looked over a turn: a few hundred rays, once)
-		const bool bKnown = Comp->GetStaticMesh() && Chimneys.Contains(Comp->GetStaticMesh()->GetFName());
-		const TArray<FVector>* Tops = ChimneysFor(Comp, !bKnown && !bFound);
-		bFound = bFound || !bKnown;
-		const float Far = float(FVector::Dist(Eye, A->GetActorLocation()));
-		if (Tops && Tops->Num() > 0 && Far < 30000.f)
+		const float Far = float(FVector::Dist(Eye, Houses[i].At));
+		if (Far < 30000.f)
 		{
-			Want.Add({ A, Comp, Tops, Far });
+			Want.Add({ nullptr, i, Houses[i].At, Far });
 		}
 	}
 	Want.Sort([](const FWant& X, const FWant& Y) { return X.Far < Y.Far; });
 	Want.SetNum(FMath::Min(Want.Num(), Max), EAllowShrinking::No);
+	auto Same = [](const FHearth& H, const FWant& W) { return W.Building ? H.Building.Get() == W.Building : (H.House == W.House && !H.Building.IsValid() && H.House != INDEX_NONE); };
 	for (int32 i = Hearths.Num() - 1; i >= 0; --i)
 	{
-		if (!Want.FindByPredicate([&](const FWant& X) { return X.Building == Hearths[i].Building.Get(); }))
+		if (!Want.FindByPredicate([&](const FWant& X) { return Same(Hearths[i], X); }))
 		{
 			for (TWeakObjectPtr<UNiagaraComponent>& L : Hearths[i].Loops)
 			{
@@ -814,19 +829,16 @@ void UVLDestruction::TickChimneys()
 	}
 	for (const FWant& W : Want)
 	{
-		if (Hearths.FindByPredicate([&](const FHearth& X) { return X.Building.Get() == W.Building; }))
+		if (Hearths.FindByPredicate([&](const FHearth& X) { return Same(X, W); }))
 		{
 			continue;
 		}
 		FHearth& Hearth = Hearths.AddDefaulted_GetRef();
 		Hearth.Building = W.Building;
-		const FTransform T = W.Comp->GetComponentTransform();
-		for (const FVector& Top : *W.Tops)
+		Hearth.House = W.House;
+		if (UNiagaraComponent* C = Fx->StartLoop(EVLFx::ChimneySmoke, W.At))
 		{
-			if (UNiagaraComponent* C = Fx->StartLoop(EVLFx::ChimneySmoke, T.TransformPosition(Top + FVector(0.f, 0.f, 12.f))))
-			{
-				Hearth.Loops.Add(C);
-			}
+			Hearth.Loops.Add(C);
 		}
 	}
 }

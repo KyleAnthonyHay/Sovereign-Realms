@@ -35,12 +35,14 @@ struct FVLBuildingState;
  *                   light in the rubble for a few seconds (vl.FX.State.WreckFire). The places come from its sections (the roofs: the
  *                   upper sections; the windows: the long walls of the lower ones), so every building has them
  *   every day       CHIMNEY SMOKE (the owner, 2026-12-03: "make sure smoke is only coming out of places with chimneys"; it
- *                   is "the smoke from chimneys; smoke on a burning building is different"): a building whose mesh
- *                   has a chimney (ChimneysFor: a narrow stack standing a metre or more above the roof round it,
- *                   found from the mesh's own shape, once per kind) sends a light, thin, lazy smoke from its top
- *                   (NS_Chimney_Smoke) while it stands and is finished; one without a chimney sends none. The
- *                   nearest `vl.FX.Chimneys` to the camera. The damage's smoke above is not this and is not bound
- *                   to chimneys.
+ *                   is "the smoke from chimneys; smoke on a burning building is different"; and "just add a
+ *                   white smoke coming out of chimneys for buildings that already have that, that's all"): every
+ *                   mesh that has a chimney is in a table with the place of its top (VLDestruction.cpp,
+ *                   ChimneyTable: looked at by eye, not found by shape). A building of the game with such a mesh
+ *                   sends one quiet white plume from it (NS_Chimney_Smoke) while it stands and is finished, and so
+ *                   does every house the level itself places (FindHouses); nothing without a chimney smokes. The
+ *                   nearest `vl.FX.Chimneys` (24) to the camera within 300 m. The damage's smoke above is not this
+ *                   and is not bound to chimneys.
  *   destroyed       ITS SECTIONS FALL (BeginCollapse, called by UVLBattle::TickCollapse on the collapse's first frame;
  *                   the owner: "define detachable sections for each building model, such as roof sections, walls, or
  *                   towers, then let physics handle their fall"). The building's own mesh is hidden and its sections
@@ -190,8 +192,10 @@ private:
 	void AddPatch(FBurn& Burn);
 	void RemovePatch(FBurn& Burn);
 	void TickPatches(float Dt);
-	/** A building mesh's chimney tops (the mesh's own space): found once per mesh, by its shape (ChimneysFor). */
-	const TArray<FVector>* ChimneysFor(UStaticMeshComponent* Comp, bool bFindNow);
+	/** A mesh's chimney tops (the mesh's own space): from the table of the meshes that have one (VLDestruction.cpp). */
+	const TArray<FVector>* ChimneysFor(const UStaticMesh* Mesh);
+	/** The chimneys of what the level itself places (its village houses): found once a level. */
+	void FindHouses();
 	void TickChimneys();
 
 	TMap<FName, FBreakSet> Sets;
@@ -209,10 +213,19 @@ private:
 	TMap<FName, TArray<FVector>> Chimneys;
 	struct FHearth
 	{
-		TWeakObjectPtr<AActor> Building;
+		TWeakObjectPtr<AActor> Building;       // one of the game's buildings, or
+		int32 House = INDEX_NONE;              // ... one of the level's houses (Houses)
 		TArray<TWeakObjectPtr<UNiagaraComponent>> Loops;
 	};
 	TArray<FHearth> Hearths;
+	struct FHouse
+	{
+		TWeakObjectPtr<AActor> Owner;
+		FVector At = FVector::ZeroVector;      // the chimney's top, in the world
+		bool bGame = false;                    // it turned out to be one of the game's buildings: those have their own turn
+	};
+	TArray<FHouse> Houses;
+	bool bHousesFound = false;
 	UPROPERTY()
 	TObjectPtr<AActor> CharHolder;
 	UPROPERTY()
