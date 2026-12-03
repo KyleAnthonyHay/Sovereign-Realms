@@ -26,7 +26,7 @@ class UStaticMeshComponent;
  * growing gently with the distance (ArcGrowth), never more arched than ArrowSpeed and ArrowGravity alone would have it.
  *
  * IN THE PLAYER'S HANDS (hero mode): pressing and holding the RIGHT mouse button draws and keeps her in the battle
- * state, for as long as it is held: she turns to face her aim, W A S D strafe relative to the camera at DrawMoveScale
+ * state, for as long as it is held: she turns to face her aim, W A S D strafe relative to the camera at HandsDrawMoveScale
  * of the walking speed, no running. Letting the button go looses (let go before the bow is fully drawn, she finishes
  * the draw and looses: a quick shot). A LEFT click while the right button is held LOCKS the draw: she stays drawn,
  * facing her aim, with the right button let go, and the next right press looses (that press draws nothing more: let
@@ -222,9 +222,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
 	float SkyAimDistance = 3000.f;
 
-	/** Drawing in the player's hands: this share of the walking speed (and no running). */
+	/** Drawing on orders (an archer shooting on the move): this share of the walking speed (and no running). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
 	float DrawMoveScale = 0.55f;
+	/** Drawing in the player's hands: this share of the walking speed (and no running). Much slower than on orders
+	 *  (the owner, 2026-12-02: "the speed should be drastically reduced when drawing back the bow"). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
+	float HandsDrawMoveScale = 0.2f;
 
 	// ---- on orders
 	/** cm she shoots from: further off she walks to StandAt of it first. On the tower's lookout: TowerRange. */

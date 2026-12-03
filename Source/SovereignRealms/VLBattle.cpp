@@ -4552,18 +4552,8 @@ FString UVLBattle::EnemyStatus(FLinearColor* OutColour) const
 		S = TEXT("Enemy attacking!");
 		Col = FLinearColor(1.f, 0.3f, 0.2f);
 	}
-	else if (C->NextWaveIn() > 0.f && C->NextWaveIn() <= C->MaxWaveWait())      // (never a wait longer than it can have)
-	{
-		S = FString::Printf(TEXT("Enemy ready in %s"), *ClockText(C->NextWaveIn()));
-		if (C->NextWaveIn() < 60.f)
-		{
-			Col = FLinearColor(1.f, 0.7f, 0.25f);
-		}
-	}
-	else
-	{
-		S = TEXT("Enemy watching");
-	}
+	// (no "Enemy ready in m:ss" countdown and no "Enemy watching" any more, the owner 2026-12-02: the player is told
+	// only once the enemy attacks, not when it will)
 	if (OutColour)
 	{
 		*OutColour = Col;

@@ -436,7 +436,7 @@ fades out and is taken back 2 s after landing (`vl.Arrow.Life`, `vl.Arrow.Fade`,
 `vl.Arrow.ReleaseVolume` 0.3, `FlyVolume` 0.1, `HitVolume` 0.26). Their material is `M_VoxArrow`
 (`python3 Tools/ue_py.py Tools/ue/build_arrow_material.py`). The archer's tunables are on the component (Voxel > Archer):
 `ArrowSpeed` 2300, `ArrowGravity` 980, `ArrowDamage` 40, `ReachSeconds` / `NockSeconds` / `DrawSeconds` / `LooseSeconds`, `Range` 3120,
-`TowerRange` 5460 (both the old 2400 / 4200 plus 30%), `ShotInterval` 2.4, `ShotJitter`, `SpreadYaw` 1.2, `SpreadPitch` 0.8, `GroundShots` 3, `DrawMoveScale` 0.55,
+`TowerRange` 5460 (both the old 2400 / 4200 plus 30%), `ShotInterval` 2.4, `ShotJitter`, `SpreadYaw` 1.2, `SpreadPitch` 0.8, `GroundShots` 3, `DrawMoveScale` 0.55 (on orders), `HandsDrawMoveScale` 0.2 (the played archer while drawing),
 and the pose (`CarryArmPitch`, `BowCant`, `ChestTwist`, `Anchor`, ...). Console: `vl.Archers` (state and how each holds the
 bow), `vl.Arrows`, `vl.ArcherLog 1`, `vl.Bow draw 0|1 | shoot | lock | cancel | bash | aim X Y [Z] | off`, `vl.ShootAt <who> X Y`,
 `vl.ArmGround`, `vl.AttackDummy archers [N]`.
@@ -1573,13 +1573,15 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   ring goes anywhere round the castle). With eight level-3 towers a side, the commander reckons the defence high: on
   Easy it attacks when its first attack is due (housing full), on Hard it held the crossing for the 11 minutes tried. Console: `vl.Map test`, or `vl.TestWorld
   [0|1|2]` on any battle map.
-- **The enemy's clock** (the HUD's "Enemy ready in 3:12"). While an attack is out the commander's next one has no
+- **The enemy's clock** (no longer on the HUD: since 2026-12-02 the top bar says nothing until the enemy attacks, and
+  each pause before an attack is the profile's time times a random 0.55..1.5, `FVLCommander::Jittered`, so its rhythm
+  cannot be read off; the owner: "attack at more random times within reason"). While an attack is out the commander's next one has no
   time yet (`NextWaveTime` is the clock plus `FVLCommander::WaveHeld`, a million seconds), and the attack's end sets
   it. On Hard, the one difficulty that flanks, an attack whose flank party ended while the main body was not out
   never set it: the HUD read "Enemy ready in 16650:28" and the commander never attacked again. Fixed in
   `FVLCommander::EndAttack` (a flank's end ends the attack when the main body is not out). And with no attack out the
   wait is never longer than the longer of its first attack's time and its pause between two
-  (`FVLCommander::MaxWaveWait`: 7:00 Easy, 4:00 Normal, 2:24 Hard), in `FVLCommander::Step` and in the HUD's text.
+  (`FVLCommander::MaxWaveWait`: the longer of the two times the jitter's top, 1.5), in `FVLCommander::Step`.
 - **Teams.** `AVLKing::Team` (0 the player, 1 the enemy); buildings by their tag `Team:0|1|Neutral` (a game building
   without one is the player's). Health bars on hurt or selected units and on damaged buildings (the ring of the side's
   colour under every unit is off by default, `vl.TeamRings 1` brings it back). The player selects, commands and takes control of only their own units.
@@ -2006,8 +2008,8 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
   Builders alive/limit and +in training; the Spy 0/1, the wait before the next, greyed below castle level 3; **a click
   on the Builders' or the Spy's chip opens the list of them** (`AVLHUD::DrawChipList`: what each is doing; click a row to
   go to it and select it, hover to mark it in the world); a click on the hero's chip selects him and a double click
-  enters his hero view, as Enter with him selected), the clock, the enemy ("Enemy ready in 3:12" dim, amber under a
-  minute; "Enemy watching"; "Enemy attacking!" pulsing). Tooltips on each, **shown only while Option (Alt) is held**
+  enters his hero view, as Enter with him selected), the clock, the enemy ("Enemy attacking!" pulsing while an attack is
+  out; nothing otherwise: no countdown, no "Enemy watching", the owner 2026-12-02). Tooltips on each, **shown only while Option (Alt) is held**
   (every tooltip of the interface: `AVLHUD::DrawTooltip`). Top right: Controls (F1) and Pause.
 - **Build button and menu** (left of the selection panel, B): see *Building*. **A click off the menu** (the world, or
   another panel) **puts it away** and the Build button goes dark; the click is still the usual one, so on the ground it
