@@ -145,15 +145,15 @@ bool UVLWaterFX::Load()
 	{
 		return LoadObject<UNiagaraSystem>(nullptr, *FString::Printf(TEXT("/Game/FX/water/%s.%s"), Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	};
-	WakeSys = Sys(TEXT("NS_Water_Wake"));
-	WakeSlowSys = Sys(TEXT("NS_Water_WakeSlow"));
-	SpraySys = Sys(TEXT("NS_Water_BowSpray"));
-	WadeSys = Sys(TEXT("NS_Water_Wade"));
-	SinkSys = Sys(TEXT("NS_Water_Sink"));
+	WakeSys = Sys(TEXT("NS_Wake"));
+	WakeSlowSys = Sys(TEXT("NS_WakeSlow"));
+	SpraySys = Sys(TEXT("NS_BowSpray"));
+	WadeSys = Sys(TEXT("NS_Wade"));
+	SinkSys = Sys(TEXT("NS_Sink"));
 	SplashSys.Reset();
-	SplashSys.Add(Sys(TEXT("NS_Water_SplashSmall")));
-	SplashSys.Add(Sys(TEXT("NS_Water_Splash")));
-	SplashSys.Add(Sys(TEXT("NS_Water_SplashBig")));
+	SplashSys.Add(Sys(TEXT("NS_SplashSmall")));
+	SplashSys.Add(Sys(TEXT("NS_Splash")));
+	SplashSys.Add(Sys(TEXT("NS_SplashBig")));
 	bLoaded = WakeSys && WakeSlowSys && SpraySys && WadeSys && SinkSys && SplashSys[0] && SplashSys[1] && SplashSys[2];
 	SplashTokens = 8.f;
 	UE_LOG(LogSovereignRealms, Log, TEXT("waterfx: %s"), bLoaded ? TEXT("the water's Niagara systems are loaded") : TEXT("a Niagara system of /Game/FX/water is missing: no water effects"));

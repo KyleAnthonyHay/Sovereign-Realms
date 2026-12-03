@@ -2995,11 +2995,14 @@ moves by the plugin's own material; its block sheet, not drawn, still gives the 
 
 Wakes, spray, splashes, wading, and how a ship is sunk (the owner's brief, 2026-12-03). Looks only: nothing here
 changes a ship, a unit or the water; each game shows its own (a joining game from its copies of the ships), nothing
-replicates, nothing is saved. The particles are Niagara systems of chunky cubes with short lives that shrink away
-(nothing is translucent), built by `Tools/ue/build_water_fx.py` (the editor with `-EnablePlugins=NiagaraToolsets`;
-it makes `M_WaterFX`, the effect type `FXT_Water` and the seven systems from the engine's UpwardMeshBurst emitter; no
-asset is edited by hand). It builds a step every 5 s as the editor ticks and the systems are saved by a second run,
-`PARTS=['finish']`, once they have compiled; its header has the whole procedure. **A system is only ever made where
+replicates, nothing is saved. **The particles are soft** (since 2026-12-03; they were cubes): spray and mist are
+soft white puffs (`MI_Water_Mist`, the smoke's flipbook), drops are pale streaks along their flight (`M_Water_Drop`),
+foam is flat patches of lace lying on the water that thin to a few threads and go (`M_Water_Foam` on the engine's
+plane; `T_Water_Foam` is painted by `Tools/fx/gen_fx_foam.py`), a ripple is a ring of it widening (`MI_Water_Ring`).
+The systems are recipes of `Tools/fx/build_fx_library.py` (`build_fx_library.py water`: `NS_Wake`, `NS_WakeSlow`,
+`NS_BowSpray`, `NS_Splash`, `NS_SplashBig`, `NS_SplashSmall`, `NS_Wade`, `NS_Sink`; the names below with `Water_` in
+them are the cube systems of before, still in the folder and no longer used); `Tools/ue/build_water_fx.py` makes
+their materials, the texture and the effect type `FXT_Water`. No asset is edited by hand. **A system is only ever made where
 there is none**: one deleted and made again at the same path in one editor session is saved broken on 5.9 (its
 graphs' pins no longer agree) and crashes whatever loads it, the game too, so the script refuses, and the old files
 are deleted with the editor closed. After a build each system is loaded in a process of its own
@@ -3007,19 +3010,20 @@ are deleted with the editor closed. After a build each system is loaded in a pro
 loop, switched on and off by the game, and sized by scaling the component.
 
 - **Wakes** (`NS_Water_WakeSlow`, and from 6 m/s `NS_Water_Wake`: three times as much, thrown further): a ship
-  making more than 1.5 m/s ahead throws spray out to both sides of its bow, sends squares of foam out flat from it
-  each side (the V of a wake) and leaves flat squares of foam astern over its own beam. Each is drawn for a hull 22 m
+  making more than 1.5 m/s ahead throws spray and drops out to both sides of its bow, lays a line of foam out and
+  aft from it each side (what is laid stays on the water as the ship sails on, so the two lines are the V of a wake)
+  and leaves a band of foam astern over its own beam. Each is drawn for a hull 22 m
   by 6 m and its component scaled to the ship's own length and beam, and put on the water's surface under the stem
   each frame (a hull rides a few cm under its pivot, and what lies under the sheet is not seen). Its way is measured
   from where it is, so the joining game's copies and the glides into a slip have it too; going astern there is none.
   A component a strength a ship, made when first wanted and switched off while it lies still.
 - **Bow spray** (`NS_Water_BowSpray`): at more than 55% of a troop ship's cruise, ahead, 12 m and more from a shore,
   a burst over the stem every 2.4 to 5 s.
-- **Splashes** (`UVLWaterFX::Splash(Context, At, Size)`: `NS_Water_SplashSmall`, `_Splash`, `_SplashBig`: a column of
-  cubes, a crown and a ring of foam): a galleon's ball that lands in open water (`AVLGalleon::Land`), a gangplank
+- **Splashes** (`UVLWaterFX::Splash(Context, At, Size)`: `NS_Water_SplashSmall`, `_Splash`, `_SplashBig`: a soft column of
+  spray, a crown of it, drops, foam and a ripple): a galleon's ball that lands in open water (`AVLGalleon::Land`), a gangplank
   laid (under it, by the hull), a mast coming down, a hull going under.
 - **Wading** (`NS_Water_Wade`): a unit on the move with its feet under the water (down to the beds, 2 m), or on the
-  wet sand within a stride of open water, kicks up a few cubes and leaves a ripple square. The maps of today let no
+  wet sand within a stride of open water, kicks up drops and a wisp of spray and leaves ripples. The maps of today let no
   unit further in than the wet sand (the water wall, no floor under water), so that is where it is seen: a landing
   party on a beach, a column along the waterline. One component a wading unit, from a pool.
 - **A ship sunk** (the owner: "1-2 pieces break off, then the main ship sinks rather than crumbling, with appropriate
@@ -3043,10 +3047,10 @@ loop, switched on and off by the game, and sized by scaling the component.
   camera), `vl.Water.FX.Wades` wading splashes (24; the units are looked at a twelfth a frame), `vl.Water.FX.PerSecond`
   splashes a second (10, a burst of 8 let through). One-shot systems come from Niagara's own pool, the wading ones
   from a pool here, a wake's component stays with its ship. `FXT_Water` (every system's effect type) culls again at
-  160 m, 48 instances in all and 24 of one system. A full wake is about 15 spray
-  cubes and 55 squares of foam alive (a slight one a third of that), a splash 24 to 56 cubes for under a second, a wading unit about 6: twelve wakes,
-  24 wading units and a second's splashes are some 1,900 opaque cubes in a handful of instanced draws, with no
-  shadows cast, no collision and no translucency. `vl.Water.FX 0` switches all of it off.
+  160 m, 48 instances in all and 24 of one system. A full wake is about 25 sprites of
+  spray and drops and 130 patches of foam alive (a slight one half of that), a splash about 30 particles for a
+  second or two, a wading unit about 8. Measured with 12 ships under sail on Sundered Isles (about 10 wakes in view):
+  5.8 ms a frame, 4.4 ms of GPU, against 6.1 and 4.7 with the cubes. No shadows cast, no collision. `vl.Water.FX 0` switches all of it off.
 - Console: `vl.WaterFX` (what is running and the most there were), `vl.WaterFX splash X Y [0|1|2]`, `spray` (every
   ship with a wake throws its bow spray now), `wade` (each unit near water: its feet and the water's level), `sink
   [team]` (the nearest ship of that side to the view takes a blow that sinks it), `ships` (each ship's way and its
@@ -3338,10 +3342,11 @@ A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotati
   (`vl.FX.State.WreckFire`).
 - **Chimney smoke** (the owner: "make sure smoke is only coming out of places with chimneys"; it is the everyday
   smoke, not the damage's): a standing, finished building whose mesh has a chimney sends `NS_Chimney_Smoke` from its
-  top; one without sends none. Which kinds have one is a short list in `UVLDestruction::ChimneysFor` (the barracks,
-  the farmsteads; the old town's hall and cottages); where it is comes from the mesh's own shape (the highest narrow
-  stack standing over the roof). The nearest 16 (`vl.FX.Chimneys`). The levels' own chimney list (`AVLAmbience`)
-  uses the same soft system; no map of today places any.
+  top: one quiet white plume; one without sends none. Which meshes have one, and where its top is, is a table in
+  `VLDestruction.cpp` (`ChimneyTable`: the barracks, the barracks yard, the town hall, the three farmsteads, the two
+  farm cottages, the harbour's warehouse), looked at mesh by mesh, not found by shape (that also took finials and
+  dormers); a new mesh with a chimney gets a row. The houses a level itself places smoke too (`FindHouses`). The
+  nearest 24 within 300 m (`vl.FX.Chimneys`). `AVLAmbience` no longer smokes the chimneys a level's build wrote down.
 - **A building destroyed: its sections fall.** Each building mesh is cut into its few big sections by
   `Tools/fx/building_breaks.py`: the walls, the roof (in two halves on a long hall), a tower's stages; 2 for a small
   building, 3 or 4 for a large one, and what does not fall (the yard, the fences, the fields) as a "base". No fine
@@ -3404,6 +3409,10 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
 - **The sun** rises, passes through the place the level put it and sets (150 degrees of bearing; its height the
   level's times a broad arc, so most of the day is near the built look and the last 90 s are the golden hour). The sky
   atmosphere reddens it as it sinks; on top of that its colour goes to gold and its strength is held up (`GoldBoost`).
+  **A level built at golden hour** (its sun under 30 degrees: the Valley, 22 degrees up, deep orange) is not at its
+  midday as built, and its noon was a sunset. Its midday is worked out: the sun 48 degrees up (`NoonElev`), a daylight
+  colour (`NoonSunR/G/B`), 0.55 of the built strength (`NoonLuxShare`), the atmosphere's sky factor eased toward plain
+  by day (`NoonSkyPlain`); its dawn, golden hour and night are as built.
   Under the horizon it lights the sky only (the dusk) and casts nothing. It turns in steps of 0.2 degrees, not every
   frame: a light that turns every frame makes the virtual shadow maps redraw everything every frame.
 - **The moon** is a second directional light made at run time, the atmosphere's light 1: up from a minute before
@@ -3442,7 +3451,7 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
 
   | Light | Strength | Reach | Colour (linear) | Before |
   | --- | --- | --- | --- | --- |
-  | Torch (`TorchLight`, `TorchRadius`, `TorchFalloff`) | 2.8 | 12 m | 1, 0.29, 0.05 deep amber; redder as it dips | 0.95 over 6.2 m, 1, 0.58, 0.24 |
+  | Torch (`TorchLight`, `TorchRadius`, `TorchFalloff`) | 5, each dimmed by the lights within 9 m of it (`TorchCrowd`) | 12 m | 1, 0.17, 0.02 (`TorchG`, `TorchB`) a deep orange that reads orange on grass; redder as it dips | 0.95 over 6.2 m, 1, 0.58, 0.24 |
   | Archer's lantern (`LanternLight`, `LanternRadius`) | 2.0 | 8.2 m | 1, 0.47, 0.16 warm yellow | 0.5 over 4.2 m, 1, 0.70, 0.34 |
   | Spy's lantern | 1500 (unitless) | 6.2 m | 1, 0.47, 0.16 | 900 over 3.2 m |
   | A level's lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m) | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m |

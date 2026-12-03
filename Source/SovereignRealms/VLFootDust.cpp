@@ -33,7 +33,22 @@ void UVLFootDust::Setup(UMaterialInterface* Material)
 	if (Material)
 	{
 		DustMaterial = Material;
-		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Material, this);
+		// soft sprites where the library's puff material is there (the plane, turned to the camera by the material);
+		// the cubes in the material handed over where it is not
+		UMaterialInterface* Soft = Puffs.Num() == 0 ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/vfx/M_FX_Puff.M_FX_Puff"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		UStaticMesh* Plane = Soft ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")) : nullptr;
+		if (Soft && Plane)
+		{
+			bSoft = true;
+			SetStaticMesh(Plane);
+			SetNumCustomDataFloats(2);
+			BoundsScale = 1.6f;        // (the sprite stands up from a plane that lies flat)
+		}
+		if (bSoft && !Soft)
+		{
+			return;                    // (set up already)
+		}
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(bSoft ? Soft : Material, this);
 		MID->SetVectorParameterValue(TEXT("Tint"), Color);
 		MID->SetScalarParameterValue(TEXT("Emissive"), Glow);      // a little of its own light: dust stays pale in his shadow
 		SetMaterial(0, MID);
@@ -123,8 +138,19 @@ void UVLFootDust::Advance(float DeltaSeconds)
 			const float T = P.Age / P.Life;
 			P.Vel *= FMath::Exp(-DeltaSeconds * 3.5f);         // the air stops it
 			P.Pos += P.Vel * DeltaSeconds;
-			// swells out of the ground, then thins away
-			Edge = P.Size * FMath::Lerp(1.f, Growth, FMath::Sqrt(T)) * FMath::Clamp(T * 10.f, 0.f, 1.f) * FMath::Clamp((1.f - T) * 2.2f, 0.f, 1.f) / 100.f;
+			if (bSoft)
+			{
+				// a soft puff: about three cubes across (most of a sprite is its thin rim), swelling all its life, seen
+				// at once and thinning away
+				Edge = P.Size * 3.2f * FMath::Lerp(0.7f, Growth, FMath::Sqrt(T)) / 100.f;
+				SetCustomDataValue(i, 0, FMath::Clamp(T * 8.f, 0.f, 1.f) * FMath::Pow(1.f - T, 1.3f), false);
+				SetCustomDataValue(i, 1, T, false);
+			}
+			else
+			{
+				// swells out of the ground, then thins away
+				Edge = P.Size * FMath::Lerp(1.f, Growth, FMath::Sqrt(T)) * FMath::Clamp(T * 10.f, 0.f, 1.f) * FMath::Clamp((1.f - T) * 2.2f, 0.f, 1.f) / 100.f;
+			}
 		}
 		// (the instances are marked dirty once, with the last of them: not the whole render state every frame)
 		UpdateInstanceTransform(i, FTransform(FRotator(0.f, P.Yaw, 0.f), P.Pos, FVector(FMath::Max(Edge, 0.0005f))), true, false, false);

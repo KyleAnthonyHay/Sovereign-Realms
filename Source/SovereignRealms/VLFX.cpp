@@ -206,7 +206,7 @@ UPointLightComponent* UVLFX::TakeLamp()
 	// (as a torch's: not the inverse-square falloff, which burns what is near it white; a broad, soft pool)
 	Lamp->bUseInverseSquaredFalloff = false;
 	Lamp->SetIntensity(0.f);
-	Lamp->SetLightColor(FLinearColor(1.f, 0.27f, 0.045f));        // (deep amber: about 1800 K, warmer than any lamp)
+	Lamp->SetLightColor(FLinearColor(1.f, 0.19f, 0.02f));        // (a deep orange, as the torches': orange on grass too; warmer than any lamp)
 	Lamp->SetSourceRadius(40.f);
 	Lamp->SetCastShadows(false);
 	Lamp->SetIndirectLightingIntensity(0.f);
@@ -304,7 +304,7 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 		Lamp->SetIntensity(Strength * FMath::Sqrt(L.Size) * L.Level * F);
 		// (as the flame dips its light goes a little redder)
 		const float Dip = FMath::Clamp((F - 0.78f) / 0.44f, 0.f, 1.f);
-		Lamp->SetLightColor(FLinearColor(1.f, FMath::Lerp(0.20f, 0.30f, Dip), FMath::Lerp(0.025f, 0.055f, Dip)));
+		Lamp->SetLightColor(FLinearColor(1.f, FMath::Lerp(0.15f, 0.215f, Dip), FMath::Lerp(0.014f, 0.024f, Dip)));
 		Lamp->SetAttenuationRadius(Radius * FMath::Sqrt(L.Size));
 		++On;
 	}

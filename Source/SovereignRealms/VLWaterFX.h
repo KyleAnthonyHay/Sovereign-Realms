@@ -15,18 +15,20 @@ class UStaticMesh;
 
 /**
  * What the water does round ships and troops (the owner's brief, 2026-12-03), with the Niagara systems of
- * /Game/FX/water (Tools/ue/build_water_fx.py). All of it is looks: nothing here changes a ship, a unit or the water
+ * /Game/FX/water (their recipes: Tools/fx/build_fx_library.py, "water"; their materials: Tools/ue/build_water_fx.py).
+ * Soft since 2026-12-03 (they were cubes): spray is soft white puffs, drops are small streaks, foam is flat patches of
+ * lace lying on the water that thin to threads and go, a ripple is a ring of it widening. All of it is looks: nothing here changes a ship, a unit or the water
  * sheets; each game shows its own (the joining game from its copies of the ships), nothing replicates and nothing is saved.
  *
- *   WAKES      a ship under way throws spray from both sides of its bow, sends squares of foam out from it each side
- *              (the V) and leaves squares of foam astern: a slight wake making little way (NS_Water_WakeSlow), the
+ *   WAKES      a ship under way throws spray from both sides of its bow, lays a line of foam out and aft from it each
+ *              side (the V: what is laid stays on the water as the ship sails on) and leaves a band of foam astern: a slight wake making little way (NS_Water_WakeSlow), the
  *              full one from 6 m/s (NS_Water_Wake), each scaled to its hull; under full sail on open water its bow
  *              throws a burst now and then (NS_Water_BowSpray). A component a strength a ship, made when first
  *              wanted, switched off while it lies still: the Wakes nearest the camera at most.
  *   SPLASHES   Splash(): a cannonball in the water (VLGalleon.cpp), a gangplank laid, a mast coming down, a hull
  *              going under (NS_Water_SplashSmall / Splash / SplashBig), from Niagara's own pool, PerSecond at most.
  *   WADING     a unit moving through water its feet are under, or over the wet sand within a stride of it (the
- *              maps of today let no unit further in), kicks up a few cubes and leaves a ripple (NS_Water_Wade): ONE component a wading unit, from a pool here, Wades at most, within WadeDist
+ *              maps of today let no unit further in), kicks up drops and a wisp of spray and leaves ripples (NS_Water_Wade): ONE component a wading unit, from a pool here, Wades at most, within WadeDist
  *              of the camera; the units are looked at a share a frame.
  *   SINKING    "1-2 pieces break off, then the main ship sinks rather than crumbling, with appropriate water splashes
  *              and foam": the moment a ship is sunk its hull's mesh becomes its wreck's (the same hull without its

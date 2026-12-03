@@ -263,6 +263,25 @@ void UVLDayNight::Find()
 	SunLux0 = SunC->Intensity;
 	SunColor0 = SunC->GetLightColor();
 	SunShafts0 = SunC->VolumetricScatteringIntensity;
+	// A level BUILT AT GOLDEN HOUR (the Valley, Tools/ue59/build_valley.py: its sun 22 degrees up, a deep orange, twice
+	// the other maps' strength, and its atmosphere's sky made bluer to make up for it). What a level is built with is
+	// taken for its midday, so the Valley's noon was a sunset: an orange sun, an orange sky, long shadows, and gold
+	// on top of it all day (the owner, 2026-12-03: "deep orange even at noon"). Such a level's own light is its
+	// golden hour, and its midday is worked out here: the sun as high as the other maps' and a little higher, a
+	// daylight colour, the strength the golden hour's boost would bring back to what was built, and the sky's own
+	// blue (its factor eased back toward plain as the sun climbs). Dawn and dusk pass through the gold as on every
+	// map; the night is untouched.
+	bGoldLevel = SunElev0 < VLDNTune(TEXT("GoldLevelBelow"), 30.f);
+	if (bGoldLevel)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("daynight: this level is built at golden hour (sun %.0f degrees up, %.1f lux, colour %.2f %.2f %.2f): its midday is worked out"),
+			SunElev0, SunLux0, SunColor0.R, SunColor0.G, SunColor0.B);
+		BuiltLux = SunLux0;       // (the midday's numbers are read each frame, Apply: they are live, vl.DN.Set)
+		if (Atmosphere && Atmosphere->GetComponent())
+		{
+			SkyFactor0 = Atmosphere->GetComponent()->SkyLuminanceFactor;
+		}
+	}
 	if (Sky && Sky->GetLightComponent())
 	{
 		SkyIntensity0 = Sky->GetLightComponent()->Intensity;
@@ -403,6 +422,13 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	UDirectionalLightComponent* SunC = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
 	UDirectionalLightComponent* MoonC = Moon ? Cast<UDirectionalLightComponent>(Moon->GetLightComponent()) : nullptr;
 
+	if (bGoldLevel)
+	{
+		// (a level built at golden hour: its midday, Find)
+		SunElev0 = VLDNTune(TEXT("NoonElev"), 48.f);
+		SunLux0 = BuiltLux * VLDNTune(TEXT("NoonLuxShare"), 0.55f);
+		SunColor0 = FLinearColor(VLDNTune(TEXT("NoonSunR"), 1.f), VLDNTune(TEXT("NoonSunG"), 0.84f), VLDNTune(TEXT("NoonSunB"), 0.66f));
+	}
 	// ---- where they stand
 	const float Sweep = VLDNTune(TEXT("SunSweep"), 150.f);
 	FVector SunDir;
@@ -523,6 +549,17 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		if (!FMath::IsNearlyEqual(Air->MieScatteringScale, Want, 0.002f))
 		{
 			Air->SetMieScatteringScale(Want);
+		}
+		if (bGoldLevel)
+		{
+			// (a level built at golden hour: the sky was made bluer for its low orange sun; under the midday's own
+			// light that much is too much. As built at dawn, dusk and night; eased toward plain by day)
+			const float Plain = Light * (1.f - Gold) * VLDNTune(TEXT("NoonSkyPlain"), 0.7f);
+			const FLinearColor Factor = DNMix(SkyFactor0, FLinearColor(VLDNTune(TEXT("NoonSkyR"), 1.f), VLDNTune(TEXT("NoonSkyG"), 1.f), VLDNTune(TEXT("NoonSkyB"), 1.f)), Plain);
+			if (!Factor.Equals(Air->SkyLuminanceFactor, 0.004f))
+			{
+				Air->SetSkyLuminanceFactor(Factor);
+			}
 		}
 	}
 
