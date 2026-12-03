@@ -647,6 +647,11 @@ void FVLCommander::Reset(UVLBattle* B, int32 InTeam, int32 InDifficulty)
 		Prof.MicroEvery > 0.f ? *FString::Printf(TEXT("every %.1f s"), Prof.MicroEvery) : TEXT("none"));
 }
 
+namespace
+{
+	TAutoConsoleVariable<float> CVarSlowThink(TEXT("vl.AI.SlowThink"), 8.f, TEXT("ms: a commander's think that takes longer is logged with the time of each of its parts. 0: never"));
+}
+
 void FVLCommander::Step(UVLBattle* B, float Dt)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_CommanderStep);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
@@ -713,26 +718,49 @@ void FVLCommander::Think(UVLBattle* B)
 		}
 	}
 	ArmyPower = SumPower(Army);
+	// (perf, 2026-12-03) which part of a long think was long: a think over vl.AI.SlowThink ms says so in the log, part
+	// by part (the audit saw 44 to 46 ms ones and could not say whose)
+	const double ThinkT0 = FPlatformTime::Seconds();
+	double StageT0 = ThinkT0;
+	float StageMs[8] = {};
+	auto Stage = [&StageT0, &StageMs](int32 I)
+	{
+		const double Now = FPlatformTime::Seconds();
+		StageMs[I] += float((Now - StageT0) * 1000.0);
+		StageT0 = Now;
+	};
 	Observe(B);
 	TrackEvents(B, Army);
 	UpdateInfluence(B, Mine);
 	Adapt(B);
+	Stage(0);
 	ManageUpgrades(B);
 	ManageBuilding(B, Mine);
+	Stage(1);
 	Recruit(B, Mine);
 	ManageSpy(B, Mine);
 	ManageSiege(B, Mine);
 	ManageTowers(B, Pool);
+	Stage(2);
 	const bool bLook = Clock >= StrategyClock;
 	if (bLook)
 	{
 		StrategyClock = Clock + Prof.StrategyEvery;
 		ChooseStrategy(B);
 	}
+	Stage(3);
 	RunFerry(B, Pool);              // (a map of several lands: its crossings by troop ship, VLAIFerry.cpp)
 	RunFleet(B);                    // (a map where it has a harbour: its galleons, scout boats, Hulk; VLAIFleet.cpp)
+	Stage(4);
 	ManageSquads(B, Pool);
+	Stage(5);
 	RunSquads(B);
+	Stage(6);
+	if (const float SlowMs = CVarSlowThink.GetValueOnGameThread(); SlowMs > 0.f && (StageT0 - ThinkT0) * 1000.0 > SlowMs)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: a slow think, %.1f ms: observing %.1f, building %.1f, recruits spy siege towers %.1f, strategy %.1f, ferry and fleet %.1f, squads formed %.1f, squads run %.1f"),
+			Team, (StageT0 - ThinkT0) * 1000.0, StageMs[0], StageMs[1], StageMs[2], StageMs[3], StageMs[4], StageMs[5], StageMs[6]);
+	}
 	// With no attack out and no main body waiting for its flank, the next attack's time is a real one: never the
 	// "while it is out" mark, never further off than its longest pause (whichever way an attack came to an end).
 	if (NextWaveTime - Clock > MaxWaveWait() && !IsAttacking())
