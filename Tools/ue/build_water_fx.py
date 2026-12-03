@@ -162,8 +162,8 @@ float3 amb = lerp(float3(1.0, 1.0, 1.0), float3(0.10, 0.13, 0.2), saturate(Night
 return float4(RGB * amb * Gain, a);
 """, CT.CMOT_FLOAT4, [("UV", node(mat, unreal.MaterialExpressionTextureCoordinate, -1100, 250)), ("Tex", tex), ("RGB", pc, "RGB"), ("A", pc, "A"),
                        ("Night", night_param(mat, -1100, 700)), ("Rim", scalar(mat, "Rim", 0.45, -1100, 800)), ("Floor", scalar(mat, "Floor", 0.06, -1100, 850)),
-                       ("Thin", scalar(mat, "Thin", 0.3, -1100, 900)), ("Sharp", scalar(mat, "Sharp", 3.5, -1100, 950)),
-                       ("Milk", scalar(mat, "Milk", 0.2, -1100, 1000)), ("Opacity", scalar(mat, "Opacity", 1.0, -1100, 1050)),
+                       ("Thin", scalar(mat, "Thin", 0.15, -1100, 900)), ("Sharp", scalar(mat, "Sharp", 3.5, -1100, 950)),
+                       ("Milk", scalar(mat, "Milk", 0.28, -1100, 1000)), ("Opacity", scalar(mat, "Opacity", 1.0, -1100, 1050)),
                        ("Gain", scalar(mat, "Gain", 1.0, -1100, 1100))], -700, 100)
     outputs(mat, c)
     finish(mat, U.MATUSAGE_NIAGARA_MESH_PARTICLES, U.MATUSAGE_NIAGARA_SPRITES)

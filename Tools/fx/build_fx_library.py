@@ -92,7 +92,7 @@ FOAM_FADE = [(0.0, 0.0), (0.06, 1.0), (0.45, 0.75), (1.0, 0.0)]     # (its alpha
 # a wake's foam: laid thin, spreading a little, going by growing fainter all the way (M_Water_Wake: its alpha is both
 # how much of the lace is left and how much of it shows, so it never ends as a few white lumps)
 WAKE_GROW = [(0.0, 0.9), (0.3, 1.05), (1.0, 1.45)]
-WAKE_FADE = [(0.0, 0.0), (0.08, 1.0), (0.35, 0.62), (1.0, 0.0)]
+WAKE_FADE = [(0.0, 0.0), (0.06, 1.0), (0.5, 0.8), (1.0, 0.0)]
 RING_GROW = [(0.0, 0.25), (0.4, 0.7), (1.0, 1.0)]                 # a ripple widens
 RING_FADE = [(0.0, 0.0), (0.1, 0.9), (0.4, 0.65), (1.0, 0.0)]
 
