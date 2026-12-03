@@ -25,7 +25,8 @@
 //        Name       what the player reads: TEXT("The Shattered Isles")
 //        Note       one line for the New Game card: what is special about the map
 //        AIData     the SourceArt/<file>.json stem the enemy AI reads markers from in the editor, or nullptr
-//        Kind       EVLMapKind::Battle (New Game and multiplayer), Sandbox (New Game only) or Test
+//        Kind       EVLMapKind::Battle (New Game and multiplayer), Sandbox (New Game only) or Test (New Game's TEST
+//                   WORLDS section: the same level opened with ?TestWorld=1, UVLBattle::SetupTestWorld, the dev tools)
 //        MenuOrder  where it stands in New Game (the battles are 10..50 now; take the next free tens: 60, 70 ...)
 //   2. Add the level to Config/DefaultGame.ini: +MapsToCook=(FilePath="/Game/Maps/L_Islands")
 //   3. Take its sky-view picture (the editor closed, the editor target built):
@@ -45,12 +46,13 @@ namespace
 		{ TEXT("realm"),     TEXT("/Game/Maps/L_Realm"),     TEXT("Kingsford"),       TEXT("The battle: two kingdoms with a river and a bridge between."),        TEXT("realm"),    EVLMapKind::Battle,  10 },
 		{ TEXT("flatlands"), TEXT("/Game/Maps/L_Flatlands"), TEXT("Proving Grounds"), TEXT("Every building side by side, to look at and try out."),              nullptr,          EVLMapKind::Sandbox, 900 },
 		{ TEXT("highlands"), TEXT("/Game/Maps/L_Highlands"), TEXT("Crownfall"),       TEXT("The bigger battle: bluffs, a gorge, the Crown."),                     TEXT("highland"), EVLMapKind::Battle,  40 },
-		{ TEXT("test"),      TEXT("/Game/Maps/L_RealmV2"),   TEXT("Test World"),      TEXT("Balance test: both sides start maxed out, on Stormcrag."),           TEXT("realmv2"),  EVLMapKind::Test,    990 },
+		{ TEXT("test"),      TEXT("/Game/Maps/L_RealmV2"),   TEXT("Stormcrag Test World"), TEXT("Both sides start maxed out, on Stormcrag. Dev tools: F10."),      TEXT("realmv2"),  EVLMapKind::Test,    990 },
 		{ TEXT("realmv3"),   TEXT("/Game/Maps/L_RealmV3"),   TEXT("Twinhold Isle"),   TEXT("The tight island: two plateaus, one pass, the basin's two mines."),  TEXT("realmv3"),  EVLMapKind::Battle,  30 },
 		{ TEXT("stonebridge"), TEXT("/Game/Maps/L_StonebridgeVale"), TEXT("Stonebridge Vale"), TEXT("The river valley: four stone bridges, one gold mine in the middle, a harbour each."), TEXT("stonebridgevale"), EVLMapKind::Battle, 50 },
 		{ TEXT("sunderedisles"), TEXT("/Game/Maps/L_SunderedIsles"), TEXT("Sundered Isles"), TEXT("The naval battle: two cliff isles, a harbour each; the island's one gold mine only by ship."), TEXT("sunderedisles"), EVLMapKind::Battle, 60 },
 		{ TEXT("havensound"), TEXT("/Game/Maps/L_HavenSound"), TEXT("Haven Sound"), TEXT("The sea map: two village islands, a harbour and a cove each; three mine isles across open water."), TEXT("havensound"), EVLMapKind::Battle, 70 },
 		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80 },
+		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995 },
 		// (new maps here, one line each)
 	};
 

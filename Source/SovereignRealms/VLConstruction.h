@@ -202,6 +202,12 @@ public:
 	bool InCastleZone(int32 Team, const FVector& At) const;
 	/** Team's standing castle's footprint (the box the zone is measured from). False: it has none. */
 	bool CastleFootprint(int32 Team, FVector2D& OutCentre, FVector2D& OutHalf, float& OutYaw) const;
+	/** Is the point (world XY) on a building's footprint, any side's, sites and farms' fields included, grown by Margin
+	 *  (cm)? Units may cross one; they are not put or parked on one (the owner, 2026-12-03). */
+	bool OnFootprint(const FVector& At, float Margin = 0.f, const FVLBuildingState** OutOn = nullptr) const;
+	/** The nearest open ground to Want: a node of the path grid's main region on no footprint (Margin clear of one),
+	 *  looked for in rings out to Radius (cm). Want snapped to the grid if it is open already; Want itself if nothing is. */
+	FVector OpenGroundNear(const FVector& Want, float Margin = 100.f, float Radius = 3000.f) const;
 	/** How fast a site rises now, in one Builder's paces: Builders at its walls (1 + ExtraSpeed a further one), plus the
 	 *  castle's own workers in its zone (as one more Builder); 0: it waits for a Builder. */
 	float SiteRate(const FVLBuildingState& Site) const;

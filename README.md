@@ -144,7 +144,8 @@ The working branches are created once per machine and kept: `git checkout -b mac
 
 ## Levels
 
-Four levels, chosen on the New Game screen (or M while the Esc menu is open: the next one round), and a fifth entry there, the **Test World** (Realm v2 with both sides at their most: see
+Four levels, chosen on the New Game screen (or M while the Esc menu is open: the next one round), and under them New Game's
+own **TEST WORLDS** section (Stormcrag and Lanternwick Vale with both sides at their most, and the dev tools: see
 *The battle > The Test World*); the packaged game starts on the realm's title screen. The town (`L_Town`) and the village
 (`L_VoxelVillage`) were removed on 2026-11-22 (their maps, and the assets only they used: see *Realm v2*, the end).
 
@@ -1561,8 +1562,13 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   or defeat screen comes 1.6 s later (time, map, difficulty, troops recruited / lost, enemies slain, buildings lost /
   razed; Play Again, Main Menu, Keep Watching). Esc pauses (Resume, Restart, New Game, Controls, Settings, Quit to Main
   Menu, Quit Game; those that end something ask first). A map with no enemy castle is a sandbox: the economy runs, no commander.
-- **The Test World** (New Game > Test World; `UVLBattle::SetupTestWorld`; the owner's call, 2026-11-22). Realm v2
-  opened with `?TestWorld=1`: a match that starts with both sides at their most, for trying the balance. Each side: its
+- **The Test Worlds** (New Game > TEST WORLDS; `UVLBattle::SetupTestWorld`; the owner's calls, 2026-11-22 and 2026-12-03).
+  A battle map opened with `?TestWorld=1`: a match that starts with both sides at their most, for trying the balance.
+  Two of them, each a line of `VLMaps.cpp` of kind `EVLMapKind::Test`: **Stormcrag Test World** (`L_RealmV2`, key `test`)
+  and **Lanternwick Vale Test World** (`L_Valley`, the Valley, key `testvalley`; the player's town on the west plateau,
+  the enemy's on the east highland, their castles and `TeamStart` / `Rally` markers from the map's own layout). New Game
+  shows them in their own section under the maps, titled by their map, tagged TEST WORLD. Any battle map with both
+  castles can be one: add a Test line for its level. Each side: its
   castle at level 7; two barracks, two archery ranges, a Granary, a Treasury, and farms and watch towers up to their
   limits (9 and 8), on rings round the castle by the construction's own placing (`FindPlacementNear`,
   `PlaceBuilding`, finished at once with `UVLConstruction::FinishNow`); every building at its top level, the map's
@@ -1571,8 +1577,32 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   Neutral mines stay neutral. Each side's troop ship is there at full health. The enemy commander plays on as
   usual, at the difficulty chosen. A test ground: its layout is not tidied (a building with no room at its place on its
   ring goes anywhere round the castle). With eight level-3 towers a side, the commander reckons the defence high: on
-  Easy it attacks when its first attack is due (housing full), on Hard it held the crossing for the 11 minutes tried. Console: `vl.Map test`, or `vl.TestWorld
-  [0|1|2]` on any battle map.
+  Easy it attacks when its first attack is due (housing full), on Hard it held the crossing for the 11 minutes tried. Console: `vl.Map test`, `vl.Map testvalley`,
+  or `vl.TestWorld [0|1|2]` on any battle map.
+- **The dev tools** (Test Worlds only, never a multiplayer match; the owner, 2026-12-03; `UVLDevTools`, `VLDevTools.*`,
+  the panel `VLHUDDev.cpp`). A small amber DEV tab under the pause and help buttons (top right), or **F10**, opens a
+  compact panel under it:
+  - **Time**: Dawn, Noon, Golden, Dusk, Night (`UVLDayNight::SetTime`, as `vl.Time`); Pause / Resume of the cycle;
+    1x, 10x, 60x (`SetScale`). The heading shows the time of day (the cycle as a 24-hour clock, sunrise 6:00).
+  - **Resources**: +1,000 gold, +1,000 food (past the stores); Infinite resources keeps both topped up to the full
+    stores, at least 10,000.
+  - **Builds**: Instant build: the player's new sites finish as they are laid (`UVLConstruction::FinishNow`), upgrades
+    the moment they start, the training queues let a troop out every tick, and ships ordered are launched at once
+    (`vl.Ship.BuildScale` 0 while it is on, put back after). Finish all builds now does the same once for everything
+    under way.
+  - **Map**: Fog on / off (`vl.Fog.TestWorld`; off on a Test World by default); Heal my units.
+
+  Every button is a console command too: `vl.Dev [0|1]` (the panel), `vl.Dev.Time <dawn|noon|golden|dusk|night|s>`,
+  `vl.Dev.TimePause [0|1]`, `vl.Dev.TimeSpeed <x>`, `vl.Dev.Gold [N]`, `vl.Dev.Food [N]`, `vl.Dev.Infinite [0|1]`,
+  `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`. Outside a Test World they are
+  refused with a line in the log. `vl.Dev.Footprints` (read-only, any map) counts each side's troops standing on a
+  building's footprint, and names the buildings.
+- **Troops are not put on buildings** (the owner, 2026-12-03: a block of troops stood in a farm's crops at a Test World
+  start). Fields stay walkable (units may cross them), but nothing is spawned or parked on a footprint:
+  `UVLConstruction::OnFootprint` / `OpenGroundNear` (the nearest grid node of the main region on no footprint, 1 m
+  clear). The Test World's army block skips the slots that fall on a building, so it flows round them; its Builders,
+  catapults and Spy go to open ground; a recruit with no rally point set goes to open ground by its building's yard (a
+  rally point the player set is kept as it is).
 - **The enemy's clock** (no longer on the HUD: since 2026-12-02 the top bar says nothing until the enemy attacks, and
   each pause before an attack is the profile's time times a random 0.55..1.5, `FVLCommander::Jittered`, so its rhythm
   cannot be read off; the owner: "attack at more random times within reason"). While an attack is out the commander's next one has no
@@ -2085,7 +2115,7 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
   `vl.Cam.Clearance <cm>`, `vl.Cam.Overhang 0|1`, `vl.Cam.Log 1` (logs a camera being held up).
 
 **Menus.** Title screen (the live map drifting behind; crown, title lettering, NEW GAME, HOW TO PLAY, SETTINGS, QUIT;
-Enter: New Game). New Game: the map (The Realm, Realm v2, Highlands, Flatlands, Test World) and Easy / Normal / Hard, BEGIN. Pause (Esc):
+Enter: New Game). New Game: the map (the battle maps and Flatlands; under them the TEST WORLDS section: Stormcrag, Lanternwick Vale) and Easy / Normal / Hard, BEGIN. Pause (Esc):
 RESUME, RESTART, NEW GAME (another map), CONTROLS, SETTINGS, QUIT TO MAIN MENU, QUIT GAME; restart and the quits ask
 first (CANCEL / yes). Settings: master volume, effects, music (sliders; music on, 100 %, until the player turns it
 down), interface scale (applied when the slider is let go), Graphics (Quality High / Medium / Low, Render scale 100-50 %,

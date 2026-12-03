@@ -290,6 +290,8 @@ private:
 	void DrawLookoutButton(const FBox2D& Box, AActor* Tower);
 	void DrawPlatoonPanel();
 	void DrawHeroBits();
+	/** The Test World's dev tools (VLHUDDev.cpp, UVLDevTools): the DEV tab under the pause button, F10, and the panel. */
+	void DrawDevPanel();
 	// ---- building (VLHUDBuild.cpp): the Build button and its menu, placing (the pointer's pill, the plates on the
 	// ground), the sites' bars, a site's panel (progress, Cancel), Demolish, the castle's Builder button, and the top
 	// bar's chips for the hero, the Builders and the Spy
