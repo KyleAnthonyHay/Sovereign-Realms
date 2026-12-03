@@ -928,6 +928,13 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 			Dir += Push * (1.f - D / Personal) * 0.8f;
 		}
 	}
+	// (2026-12-03, the warm-ups' "Velocity contains NaN" ensure: Dir is not made a unit again between the others, so
+	// each push is taken off along a longer Dir and in a crowd (a hundred within reach, the test world's start) it
+	// doubles its exponent until it is infinite, and the unit vector of that is not a number. Then: the way itself.)
+	if (!FMath::IsFinite(Dir.X) || !FMath::IsFinite(Dir.Y))
+	{
+		Dir = (FVector2D(Waypoints[0]) - Pos).GetSafeNormal();
+	}
 	OutWish = FVector(Dir.GetSafeNormal(), 0.f);
 	return !OutWish.IsNearlyZero();
 }
