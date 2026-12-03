@@ -1,8 +1,8 @@
 """The materials, the texture and the effect type of the water's Niagara effects, /Game/FX/water (run inside the editor):
 
-    python Tools/ue_py.py Tools/ue/build_water_fx.py        (PARTS = ["texture", "materials", "type"]; default: all)
+    python Tools/ue_py.py Tools/ue/build_water_fx.py        (PARTS = ["texture", "materials", "wake", "type"]; default: all)
 
-The systems themselves (NS_Water_Wake, _WakeSlow, _BowSpray, _Splash, _SplashBig, _SplashSmall, _Wade, _Sink:
+The systems themselves (NS_Wake, _WakeSlow, _BowSpray, _Splash, _SplashBig, _SplashSmall, _Wade, _Sink:
 VLWaterFX.h) are recipes of Tools/fx/build_fx_library.py:  build_fx_library.py water  (the editor closed first, their
 old .uasset files deleted: a system is only ever made where there is none).
 
@@ -21,7 +21,13 @@ white spray sprites and mist, droplet streaks, and foam that reads as foam: thin
                    starts at the water's surface).
   FXT_Water        the effect type of every system here: culled beyond 160 m, 48 instances at most (24 of one
                    system); UVLWaterFX (VLWaterFX.*) caps and pools them besides.
-(M_WaterFX, the opaque cubes' material of the first pass, is no longer used by any system.)
+  T_Water_Lace     a wake's foam: fine threads over the whole square (gen_fx_foam.py; SourceArt/FX/vfx4)
+  M_Water_Wake     a wake's foam (the two lines of the V, the band astern), for many small flat patches laid half over
+                   one another: the lace's threads above a low floor (Floor; Thin: how much higher as the particle's
+                   alpha falls), over a faint even milk (Milk) that joins the patches into one band, inside a wide soft
+                   round edge (Rim), all of it times the particle's alpha: a patch goes by growing fainter, so the wake
+                   trails off smoothly and never ends as white lumps. Thin and subtle on calm water (Opacity).
+(M_WaterFX and the cube systems NS_Water_* of the first pass are deleted.)
 """
 import os
 
@@ -114,25 +120,53 @@ def instance(name, parent, scalars=()):
     print(name, "built")
 
 
-def texture():
+def texture(png="T_FX_Foam.png", name="T_Water_Foam", src=None):
     task = unreal.AssetImportTask()
-    task.set_editor_property("filename", os.path.join(SRC, "T_FX_Foam.png"))
+    task.set_editor_property("filename", os.path.join(src or SRC, png))
     task.set_editor_property("destination_path", DIR)
-    task.set_editor_property("destination_name", "T_Water_Foam")
+    task.set_editor_property("destination_name", name)
     task.set_editor_property("automated", True)
     task.set_editor_property("replace_existing", True)
     task.set_editor_property("save", False)
     tools.import_asset_tasks([task])
-    t = eal.load_asset(DIR + "/T_Water_Foam")
+    t = eal.load_asset(DIR + "/" + name)
     if not t:
-        raise RuntimeError("no texture T_Water_Foam")
+        raise RuntimeError("no texture " + name)
     t.set_editor_property("srgb", False)
     t.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
     t.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
     t.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_EFFECTS)
     t.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_GRAYSCALE)
     eal.save_loaded_asset(t, False)
-    print("T_Water_Foam imported", t.blueprint_get_size_x(), t.blueprint_get_size_y())
+    print(name, "imported", t.blueprint_get_size_x(), t.blueprint_get_size_y())
+
+
+def wake():
+    """A wake's own lace and material (see the top)."""
+    U = unreal.MaterialUsage
+    texture("T_FX_Lace.png", "T_Water_Lace", os.path.join(os.path.dirname(SRC), "vfx4"))
+    mat = fresh("M_Water_Wake")
+    pc = node(mat, unreal.MaterialExpressionParticleColor, -1100, 0)
+    tex = node(mat, unreal.MaterialExpressionTextureObjectParameter, -1100, 500, parameter_name="Lace", texture=eal.load_asset(DIR + "/T_Water_Lace"))
+    c = custom(mat, """
+float2 uv = saturate(UV);
+float t = Texture2DSample(Tex, TexSampler, uv).r;
+float r = length((uv - 0.5) * 2.0);
+// a wide soft round edge: patches laid over one another run together
+float soft = 1.0 - smoothstep(Rim, 1.0, r);
+float age = saturate(A);
+// the threads, the fainter ones going first; under them a faint even milk
+float lace = saturate((t - Floor - (1.0 - age) * Thin) * Sharp);
+float a = max(lace, Milk) * soft * age * Opacity;
+float3 amb = lerp(float3(1.0, 1.0, 1.0), float3(0.10, 0.13, 0.2), saturate(Night));
+return float4(RGB * amb * Gain, a);
+""", CT.CMOT_FLOAT4, [("UV", node(mat, unreal.MaterialExpressionTextureCoordinate, -1100, 250)), ("Tex", tex), ("RGB", pc, "RGB"), ("A", pc, "A"),
+                       ("Night", night_param(mat, -1100, 700)), ("Rim", scalar(mat, "Rim", 0.45, -1100, 800)), ("Floor", scalar(mat, "Floor", 0.06, -1100, 850)),
+                       ("Thin", scalar(mat, "Thin", 0.15, -1100, 900)), ("Sharp", scalar(mat, "Sharp", 3.5, -1100, 950)),
+                       ("Milk", scalar(mat, "Milk", 0.28, -1100, 1000)), ("Opacity", scalar(mat, "Opacity", 1.0, -1100, 1050)),
+                       ("Gain", scalar(mat, "Gain", 1.0, -1100, 1100))], -700, 100)
+    outputs(mat, c)
+    finish(mat, U.MATUSAGE_NIAGARA_MESH_PARTICLES, U.MATUSAGE_NIAGARA_SPRITES)
 
 
 def materials():
@@ -204,10 +238,12 @@ def effect_type():
 
 
 
-PARTS = globals().get("PARTS") or ["texture", "materials", "type"]
+PARTS = globals().get("PARTS") or ["texture", "materials", "wake", "type"]
 if "texture" in PARTS:
     texture()
 if "materials" in PARTS:
     materials()
+if "wake" in PARTS:
+    wake()
 if "type" in PARTS:
     effect_type()
