@@ -110,6 +110,15 @@ void AVLAmbience::BeginPlay()
 	{
 		Motes->SetMaterial(0, MoteMaterial);
 	}
+	// (2026-12-03: soft dots, not cubes)
+	UMaterialInterface* SoftMote = MoteCentres.Num() > 0 ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/vfx/M_FX_Mote.M_FX_Mote"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	UStaticMesh* Plane = SoftMote ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")) : nullptr;
+	if (SoftMote && Plane)
+	{
+		bSoftMotes = true;
+		Motes->SetStaticMesh(Plane);
+		Motes->SetMaterial(0, SoftMote);
+	}
 	if (SmokeMaterial)
 	{
 		Smoke->SetMaterial(0, SmokeMaterial);
@@ -121,9 +130,13 @@ void AVLAmbience::BeginPlay()
 	}
 	// the chimneys' smoke: the soft Niagara system at each chimney top (it leans with the wind by itself and is not
 	// simulated out of view); the cube puffs only if the asset is not there
-	if (UNiagaraSystem* Soft = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/vfx/NS_Chimney_Smoke.NS_Chimney_Smoke"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	// (2026-12-03: every chimney's smoke is now UVLDestruction's, from its table of the meshes that have one: the
+	// game's buildings and the level's houses alike, the nearest to the camera. SmokeSources, the places a level's
+	// build wrote down, would smoke a second time on the same chimneys, so they are no longer used.)
+	UNiagaraSystem* Soft = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/vfx/NS_Chimney_Smoke.NS_Chimney_Smoke"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (Soft)
 	{
-		for (const FVector& At : SmokeSources)
+		for (const FVector& At : TArray<FVector>())
 		{
 			UNiagaraComponent* C = NewObject<UNiagaraComponent>(this);
 			C->SetAbsolute(true, true, true);
@@ -134,8 +147,7 @@ void AVLAmbience::BeginPlay()
 			C->RegisterComponent();
 			SmokeFx.Add(C);
 		}
-		UE_LOG(LogTemp, Log, TEXT("ambience: %d chimney(s) smoke (NS_Chimney_Smoke)%s"), SmokeSources.Num(),
-			SmokeSources.Num() > 0 ? *FString::Printf(TEXT(", the first at %.0f %.0f %.0f"), SmokeSources[0].X, SmokeSources[0].Y, SmokeSources[0].Z) : TEXT(""));
+		UE_LOG(LogTemp, Log, TEXT("ambience: the level wrote down %d chimney(s); their smoke is UVLDestruction's (its table of chimneys)"), SmokeSources.Num());
 	}
 	else
 	{
@@ -193,7 +205,7 @@ void AVLAmbience::Tick(float DeltaSeconds)
 			FMath::Sin(Ang) * R + FMath::Cos(T * 0.6f + D * 7.f) * 22.f,
 			60.f + 150.f * E + FMath::Sin(T * (0.35f + 0.4f * D) + B * 6.2832f) * 45.f);
 		const float Wink = FMath::Clamp(FMath::Sin(T * (0.8f + 1.3f * E) + D * 6.2832f) * 0.9f + 0.55f, 0.f, 1.f);
-		const float S = MoteSize * (0.5f + 0.5f * A) * Wink / 100.f;
+		const float S = MoteSize * (bSoftMotes ? 4.f : 1.f) * (0.5f + 0.5f * A) * Wink / 100.f;       // (a soft dot is mostly its faint rim)
 		Motes->UpdateInstanceTransform(i, FTransform(FRotator(0.f, T * 20.f * (B - 0.5f), 0.f), P, FVector(FMath::Max(S, 0.0005f))), true, false, false);    // (Windows pass, batch 2: no render-state rebuild a frame; the instance data goes to the renderer by itself)
 	}
 
