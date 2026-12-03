@@ -714,7 +714,7 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	const AVLKing* const* Leader = Units.FindByPredicate([this](const AVLKing* U) { return IsPlatoonLeader(U); });
 	VLFormation::ComputeSlots(Units, FVector2D(Dest), Slots2D, Shape, Leader ? *Leader : nullptr, MarchFwd);
 	TArray<FVector> Slots;
-	Grid->FitSlots(Dest, Slots2D, Slots);       // no slot over a cliff's edge, in the water or inside a wall
+	Grid->FitSlots(Dest, Slots2D, Slots, true); // no slot over a cliff's edge, in the water, inside a wall or on a building (a farm's field)
 
 	TArray<FVector> Starts;
 	for (AVLKing* U : Units)
@@ -811,6 +811,9 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("move: %s, %d of %d march in formation (%d points of the route)"), FormationName(Shape), InStep, Units.Num(), Centre.Num());
 	}
+	const UVLConstruction* Footprints = UVLConstruction::Get(this);
+	const bool bTell = Units[0]->Team == UVLBattle::Mine() && !bQuietMove;
+	int32 OnBuildings = 0, CutOff = 0;
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
 		TArray<FVector> Path = Paths.IsValidIndex(i) ? Paths[i] : TArray<FVector>();
@@ -818,8 +821,22 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 		// a walker cut off from the goal goes as near as its own ground comes, not to its slot
 		if (Ends.IsValidIndex(i) && FVector::DistSquared2D(Ends[i], Dest) > FMath::Square(Grid->GetCellSize()))
 		{
+			// (a goal walled in, as a farm's fenced field: its place on the open ground round it, if it has one, rather
+			// than the field's edge)
+			const bool bOpenSlot = Footprints && Slots.IsValidIndex(i) && !Footprints->OnFootprint(Slots[i]);
 			Slot = Ends[i];
+			TArray<FVector> Own;
+			if (bOpenSlot && Footprints->OnFootprint(Ends[i]) && Grid->FindPath(Units[i]->GetFeet(), Slots[i], Own) && Own.Num() > 0
+				&& FVector::DistSquared2D(Own.Last(), Slots[i]) < FMath::Square(Grid->GetCellSize() * 1.5f))
+			{
+				// (its own way there: the group's led to the fence)
+				Slot = Slots[i];
+				Own.Pop();
+				Path = MoveTemp(Own);
+			}
+			++CutOff;
 		}
+		OnBuildings += (bTell && Footprints && Footprints->OnFootprint(Slot)) ? 1 : 0;
 		if (bQueue && Units[i]->IsOnOrder())
 		{
 			Units[i]->QueueLeg(Slot, bRun);         // its route is planned when it gets there
@@ -836,6 +853,10 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	if (Units[0]->Team == UVLBattle::Mine() && !bQuietMove)
 	{
 		AddMarker(Dest);
+		if (OnBuildings > 0)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("move: %d of %d place(s) on a building's footprint (%d cut off from the goal)"), OnBuildings, Units.Num(), CutOff);
+		}
 	}
 }
 
@@ -2890,7 +2911,7 @@ void UVLCommand::FormUpNow(const TArray<AVLKing*>& InUnits, EVLFormation Shape)
 	TArray<FVector> Slots;
 	if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->EnsureBuilt())
 	{
-		Grid->FitSlots(Ground, Slots2D, Slots);
+		Grid->FitSlots(Ground, Slots2D, Slots, true);     // (formed up on open ground, never in a field)
 	}
 	else
 	{

@@ -2217,7 +2217,7 @@ void UVLBattle::SpawnRecruit(FVLBuildingState& B, const FString& Kind)
 	{
 		TArray<FVector> Out;
 		const int32 Node = Grid->NearestNode(Goal, 40);
-		Grid->FitSlots(Node != INDEX_NONE ? Grid->NodePos(Node) : Goal, { FVector2D(Slot) }, Out);
+		Grid->FitSlots(Node != INDEX_NONE ? Grid->NodePos(Node) : Goal, { FVector2D(Slot) }, Out, true);     // (off the buildings' fields)
 		if (Out.Num() > 0)
 		{
 			Fitted = Out[0];
@@ -4495,6 +4495,37 @@ void UVLBattle::SetupTestWorld()
 		for (int32 i = 0; i < Spies; ++i)
 		{
 			SpawnTroop(TEXT("Spy"), t, Open(Where - Side * (520.f + float(i) * 130.f) - Front * 200.f), Front.Rotation().Yaw);
+		}
+		// ---- the side's units that were already there (the starting army, its Builder) stepped aside as each building
+		// was laid, toward ground a later one may have covered: each that stands or walks onto a footprint goes to the
+		// open ground nearest it (not the one the player plays)
+		if (Command)
+		{
+			TArray<AVLKing*> Here;
+			GetUnits(t, Here, false);
+			int32 Moved = 0;
+			for (AVLKing* U : Here)
+			{
+				if (U && U->IsAlive() && !U->IsGarrisoned() && !Cast<APlayerController>(U->GetController()) && (U->IsOnOrder() || Construction->OnFootprint(U->GetFeet())))
+				{
+					const FVector To = Construction->OpenGroundNear(U->GetFeet(), 100.f, 3000.f);
+					if (Construction->OnFootprint(U->GetFeet()))
+					{
+						// (on one already: a farm's fence may wall it in, so it is put there, as the troops above are)
+						U->SetActorLocation(To + (U->GetActorLocation() - U->GetFeet()), false, nullptr, ETeleportType::TeleportPhysics);
+						U->FollowPath({}, false);
+					}
+					else
+					{
+						Command->OrderMove({ U }, To, false, EVLFormation::Line);
+					}
+					++Moved;
+				}
+			}
+			if (Moved > 0)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("test world: team %d: %d unit(s) stepping aside sent to open ground"), t, Moved);
+			}
 		}
 		// ---- Jonathan, both sides' (the player's as if bought in the hero list; the enemy's too here, whatever
 		// vl.Jonathan.Enemy says: TickJonathan brings him back after he falls): at the castle's door now

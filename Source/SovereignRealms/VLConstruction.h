@@ -208,6 +208,10 @@ public:
 	/** The nearest open ground to Want: a node of the path grid's main region on no footprint (Margin clear of one),
 	 *  looked for in rings out to Radius (cm). Want snapped to the grid if it is open already; Want itself if nothing is. */
 	FVector OpenGroundNear(const FVector& Want, float Margin = 100.f, float Radius = 3000.f) const;
+	/** A building's footprint on the ground: a turned rectangle (world XY, cm; Yaw in degrees). */
+	struct FFootprint { FVector2D Centre = FVector2D::ZeroVector; FVector2D Half = FVector2D::ZeroVector; float Yaw = 0.f; };
+	/** The footprints (grown by Margin) of every standing building, sites included, that reach into Area. */
+	void FootprintsIn(const FBox2D& Area, float Margin, TArray<FFootprint>& Out) const;
 	/** How fast a site rises now, in one Builder's paces: Builders at its walls (1 + ExtraSpeed a further one), plus the
 	 *  castle's own workers in its zone (as one more Builder); 0: it waits for a Builder. */
 	float SiteRate(const FVLBuildingState& Site) const;
