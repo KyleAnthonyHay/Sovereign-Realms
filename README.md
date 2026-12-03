@@ -3126,7 +3126,7 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
 - **The moon** is a second directional light made at run time, the atmosphere's light 1: up from a minute before
   sunset to a minute after sunrise, a bright disc (4.6 degrees; pale while the sun is up), blue light with shadows
   (2 lux against the sun's 5.5; one of the two lights casts shadows at a time), and through it the deep blue night
-  sky. The sky light (captured live) follows, raised at night so shadow sides stay blue, not black; the fog goes from
+  sky. The sky light (captured live) follows, raised at night (x 4.4) so shadow sides stay blue, not black; the fog goes from
   the map's warm haze to a blue one; a post-process volume of ours over the map's own cools and slightly desaturates
   the night (it says exactly what the map's says at midday).
 - **`MPC_DayNight`** (`/Game/FX/daynight`) tells the materials: `RimColor`, `LightDir`, `RimPower`, `RimRound` (the

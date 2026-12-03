@@ -531,7 +531,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			I->SetScalarParameterValue(TEXT("RimRound"), VLDNTune(TEXT("RimRound"), 0.7f));
 			// the clouds (unlit): white by day, gold and rose at dusk, slate blue under the moon
 			const FLinearColor CloudGold(VLDNTune(TEXT("CloudGoldR"), 1.f), VLDNTune(TEXT("CloudGoldG"), 0.78f), VLDNTune(TEXT("CloudGoldB"), 0.60f));
-			const FLinearColor CloudNight = FLinearColor(0.085f, 0.12f, 0.22f) * VLDNTune(TEXT("CloudNight"), 2.2f) * (0.45f + 0.55f * MoonK);
+			const FLinearColor CloudNight = FLinearColor(0.085f, 0.12f, 0.22f) * VLDNTune(TEXT("CloudNight"), 1.25f) * (0.45f + 0.55f * MoonK);
 			const FLinearColor CloudDusk(0.30f, 0.26f, 0.36f);
 			FLinearColor Cloud = DNMix(FLinearColor::White, CloudGold, Gold);
 			Cloud = DNMix(CloudDusk, Cloud, DNSmooth(-3.f, 3.f, SunElev));
