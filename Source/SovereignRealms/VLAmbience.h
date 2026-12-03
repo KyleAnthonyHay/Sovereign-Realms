@@ -9,8 +9,10 @@ class UMaterialInterface;
 class UStaticMesh;
 
 /**
- * Small moving things, all of them cubes: glowing motes drifting in the evening light, and puffs of smoke climbing
- * from the chimneys. Placed and filled in by Tools/ue/build_level.py.
+ * Small moving things: glowing motes (cubes) drifting in the evening light, and smoke climbing from the chimneys:
+ * only from the chimney tops the level's build found (SmokeSources), light, thin and lazy (the owner, 2026-12-03),
+ * the soft Niagara system /Game/FX/vfx/NS_Chimney_Smoke at each (the cube puffs only where that asset is missing).
+ * Placed and filled in by Tools/ue/build_level.py.
  */
 UCLASS()
 class SOVEREIGNREALMS_API AVLAmbience : public AActor
@@ -63,4 +65,6 @@ public:
 
 private:
 	float Clock = 0.f;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UNiagaraComponent>> SmokeFx;
 };

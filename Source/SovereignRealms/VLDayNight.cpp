@@ -9,11 +9,13 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
@@ -32,7 +34,7 @@ namespace
 {
 	TAutoConsoleVariable<int32> CVarDayNight(TEXT("vl.DayNight"), 1, TEXT("1: day and night (the sun and the moon cross the sky, three cycles an hour). 0: every map stays as it was built (midday)"));
 	TAutoConsoleVariable<int32> CVarFireflies(TEXT("vl.Fireflies"), 1, TEXT("1: a few pockets of fireflies near trees and water at night. 0: none"));
-	TAutoConsoleVariable<int32> CVarFirefliesMax(TEXT("vl.Fireflies.Max"), 4, TEXT("how many pockets of fireflies may glow at once round the camera (0..8)"));
+	TAutoConsoleVariable<int32> CVarFirefliesMax(TEXT("vl.Fireflies.Max"), 20, TEXT("how many pockets of fireflies may glow at once round the camera (0..24; the owner, 2026-12-03: \"more fireflies in the night ... everywhere, around the terrain\": it was 4, by trees and water only)"));
 
 	/** The look's numbers, each with a name: `vl.DN.Set <name> <value>` changes one in a running game (for tuning). */
 	TMap<FName, float>& DNTunables()
@@ -391,6 +393,7 @@ void UVLDayNight::Tick(float DeltaSeconds)
 	Time = FMath::Fmod(FMath::Fmod(T, CycleSeconds) + CycleSeconds, CycleSeconds);
 	Apply(DeltaSeconds);
 	TickFireflies(DeltaSeconds, Dark);
+	TickLamps(DeltaSeconds);
 	UVLTorch::TickAll(World, DeltaSeconds, Light);
 }
 
@@ -590,6 +593,64 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	}
 }
 
+// ------------------------------------------------------------------------------------------------ the lamps
+
+void UVLDayNight::TickLamps(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	const float Bright = VLDNTune(TEXT("LampLight"), 4.f), Spread = VLDNTune(TEXT("LampSpread"), 2.1f), Day = VLDNTune(TEXT("LampDay"), 0.3f),
+		Falloff = VLDNTune(TEXT("LampFalloff"), 2.2f);
+	// ---- every two seconds: the level's lamps not yet taken over (a streamed part of the map brings its own)
+	LampClock -= DeltaSeconds;
+	bool bNew = false;
+	if (LampClock <= 0.f)
+	{
+		LampClock = 2.f;
+		for (TActorIterator<APointLight> It(World); It; ++It)
+		{
+			UPointLightComponent* C = Cast<UPointLightComponent>(It->GetLightComponent());
+			if (!C || LampsSeen.Contains(C))
+			{
+				continue;
+			}
+			LampsSeen.Add(C);
+			FLamp& L = Lamps.AddDefaulted_GetRef();
+			L.Light = C;
+			// (built with 9 candelas times its size, 0.25 .. 1, over 480 cm times 0.6 + 0.4 size)
+			L.Size = FMath::Clamp(C->Intensity / 9.f, 0.25f, 1.f);
+			L.Radius0 = C->AttenuationRadius;
+			C->SetMobility(EComponentMobility::Movable);
+			// as the torches: not the inverse-square falloff (to reach twice as far it would have to burn the lantern's
+			// own post white), a broad pool with a soft edge
+			C->bUseInverseSquaredFalloff = false;
+			C->SetSourceRadius(24.f);
+			C->SetIndirectLightingIntensity(0.f);
+			C->SetLightColor(FLinearColor(1.f, 0.50f, 0.19f));       // (a lamp: warm yellow, about 2600 K; a flame is redder)
+			C->MarkRenderStateDirty();
+			bNew = true;
+		}
+	}
+	// ---- their strength follows the night (set when it has moved, not every frame)
+	const float Key = Dark + Bright * 7.f + Spread * 13.f + Day * 17.f + Falloff * 19.f;
+	if (!bNew && FMath::IsNearlyEqual(Key, LampKey, 0.004f))
+	{
+		return;
+	}
+	LampKey = Key;
+	for (int32 i = Lamps.Num() - 1; i >= 0; --i)
+	{
+		UPointLightComponent* C = Lamps[i].Light.Get();
+		if (!C)
+		{
+			Lamps.RemoveAtSwap(i, EAllowShrinking::No);
+			continue;
+		}
+		C->SetLightFalloffExponent(Falloff);
+		C->SetAttenuationRadius(Lamps[i].Radius0 * Spread);
+		C->SetIntensity(Bright * (0.55f + 0.45f * Lamps[i].Size) * FMath::Lerp(Day, 1.f, Dark));
+	}
+}
+
 // ------------------------------------------------------------------------------------------------ fireflies
 
 void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
@@ -599,14 +660,14 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 	{
 		return;
 	}
-	const int32 Max = CVarFireflies.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFirefliesMax.GetValueOnGameThread(), 0, 8) : 0;
+	const int32 Max = CVarFireflies.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFirefliesMax.GetValueOnGameThread(), 0, 24) : 0;
 	// only at night (the owner, 2026-12-03): none by day or in the golden hour. The first pockets come once the dusk is
 	// over (the sun 9 degrees under the horizon), and the last go out as the dawn begins
 	const bool bNight = Presence > 0.97f && Max > 0;
 	const APlayerController* PC = World->GetFirstPlayerController();
 	const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
 	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
-	const float Far = VLDNTune(TEXT("FireflyFar"), 11000.f);
+	const float Far = VLDNTune(TEXT("FireflyFar"), 14000.f);
 	for (int32 i = 0; i < Pockets.Num(); ++i)
 	{
 		FPocket& P = Pockets[i];
@@ -618,7 +679,7 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 			{
 				// it goes out: no new flies, those in the air live out their few seconds
 				P.bOn = false;
-				P.Rest = 14.f + 30.f * DNRand(++FireflySeed, 71);
+				P.Rest = 6.f + 14.f * DNRand(++FireflySeed, 71);
 				if (Fx)
 				{
 					Fx->Deactivate();
@@ -639,11 +700,11 @@ void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
 	{
 		return;
 	}
-	FireflyClock = 1.2f;
+	FireflyClock = 0.5f;
 	while (Pockets.Num() < Max)
 	{
 		FPocket& P = Pockets.AddDefaulted_GetRef();
-		P.Rest = 2.f + 22.f * DNRand(Pockets.Num(), 70);         // (they do not all come at dusk's first minute)
+		P.Rest = 1.f + 12.f * DNRand(Pockets.Num(), 70);         // (they do not all come at dusk's first minute)
 	}
 	int32 Free = INDEX_NONE;
 	for (int32 i = 0; i < FMath::Min(Max, Pockets.Num()); ++i)
@@ -674,9 +735,9 @@ bool UVLDayNight::PlaceFireflies(int32 Free, const FVector& Eye, const FVector& 
 	const uint32 Seed = uint32(++FireflySeed);
 	// (where the view meets the ground, roughly: from 12 m to 60 m ahead)
 	const float Down = FMath::Max(float(-Fwd.Z), 0.08f);
-	const float Ahead = FMath::Clamp(1500.f / Down, 1200.f, 6000.f);
+	const float Ahead = FMath::Clamp(1500.f / Down, 1200.f, 7000.f);
 	FVector Try = Eye + Fwd * Ahead;
-	const float Ang = DNRand(Seed, 1) * 2.f * PI, Rad = 300.f + 3800.f * FMath::Sqrt(DNRand(Seed, 2));
+	const float Ang = DNRand(Seed, 1) * 2.f * PI, Rad = 300.f + 5200.f * FMath::Sqrt(DNRand(Seed, 2));
 	Try += FVector(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad, 0.f);
 	FCollisionQueryParams Q(TEXT("Fireflies"), false);
 	FHitResult Hit;
@@ -692,12 +753,14 @@ bool UVLDayNight::PlaceFireflies(int32 Free, const FVector& Eye, const FVector& 
 	const FVector At = Hit.ImpactPoint;
 	for (const FPocket& P : Pockets)
 	{
-		if ((P.bOn || P.Rest > 0.f) && FVector::DistSquared2D(P.At, At) < FMath::Square(2200.f))
+		if ((P.bOn || P.Rest > 0.f) && FVector::DistSquared2D(P.At, At) < FMath::Square(1300.f))
 		{
 			return false;         // (not where one glows or has just glowed)
 		}
 	}
-	bool bGood = false;
+	// anywhere on open ground (grass, meadows, field edges; the owner, 2026-12-03), not only by a tree or the water
+	bool bGood = VLDNTune(TEXT("FireflyAnywhere"), 1.f) > 0.5f;
+	if (!bGood)
 	{
 		// by a tree: a trunk within 6 m
 		TArray<FOverlapResult> Over;
@@ -742,7 +805,7 @@ bool UVLDayNight::PlaceFireflies(int32 Free, const FVector& Eye, const FVector& 
 	P.At = At;
 	P.Left = 22.f + 26.f * DNRand(Seed, 5);
 	P.bOn = true;
-	Fx->SetWorldLocation(At + FVector(0.f, 0.f, 110.f));
+	Fx->SetWorldLocation(At + FVector(0.f, 0.f, 115.f));      // (the pocket is a flat ball 2 m deep: its flies 0.15 to 2.2 m up)
 	Fx->Activate(false);
 	return true;
 }

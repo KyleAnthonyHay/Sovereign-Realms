@@ -6,6 +6,8 @@
 #include "VLFX.h"
 #include "NiagaraComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/DecalComponent.h"
+#include "Math/RandomStream.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -30,6 +32,10 @@ namespace
 	TAutoConsoleVariable<float> CVarStateSmoke(TEXT("vl.FX.State.Smoke"), 0.66f, TEXT("a building below this share of its health smokes"));
 	TAutoConsoleVariable<float> CVarStateFire(TEXT("vl.FX.State.Fire"), 0.33f, TEXT("a building below this share of its health burns"));
 	TAutoConsoleVariable<int32> CVarStateBuildings(TEXT("vl.FX.State.MaxBuildings"), 14, TEXT("damaged buildings that smoke or burn at one time (the nearest to the camera)"));
+	TAutoConsoleVariable<int32> CVarStatePatches(TEXT("vl.FX.State.MaxPatches"), 96, TEXT("patches of flame on all burning buildings together (the nearest buildings get theirs first; every burning one keeps five)"));
+	TAutoConsoleVariable<int32> CVarStateChar(TEXT("vl.FX.State.Char"), 1, TEXT("1: a burning patch chars the surface round it (a scorch decal with glowing embers); 0: none"));
+	TAutoConsoleVariable<int32> CVarChimneys(TEXT("vl.FX.Chimneys"), 16, TEXT("standing buildings with a chimney, the nearest to the camera, whose chimney smokes (the light everyday smoke; 0: none)"));
+	TAutoConsoleVariable<float> CVarStateWreck(TEXT("vl.FX.State.WreckFire"), 7.f, TEXT("seconds a small fire and its light stay in the rubble of a building that fell while it burned (0: none); at most 4 at once"));
 	TAutoConsoleVariable<float> CVarStateDistance(TEXT("vl.FX.State.Distance"), 40000.f, TEXT("no smoke or flames on a building farther than this from the camera (cm)"));
 
 	UStaticMeshComponent* BuildingMesh(const AActor* A)
@@ -66,6 +72,10 @@ void UVLDestruction::Deinitialize()
 	Chunks.Reset();
 	Collapses.Reset();
 	Burning.Reset();
+	Surfaces.Reset();
+	Chimneys.Reset();
+	Hearths.Reset();
+	DyingChars.Reset();
 	FreeActors.Reset();
 	Sets.Reset();
 	Preloaded.Reset();
@@ -540,6 +550,468 @@ void UVLDestruction::StopBurn(FBurn& Burn)
 	}
 	Burn.Loops.Reset();
 	Burn.State = 0;
+	if (Fx)
+	{
+		Fx->RemoveFireLight(Burn.Light);
+	}
+	Burn.Light = 0;
+	while (Burn.Patches.Num() > 0)
+	{
+		RemovePatch(Burn);
+	}
+	Burn.Order.Reset();
+	Burn.Target = 0;
+}
+
+const TArray<UVLDestruction::FSurfPoint>& UVLDestruction::SurfaceFor(UStaticMeshComponent* Comp)
+{
+	const UStaticMesh* Mesh = Comp->GetStaticMesh();
+	const FName Key = Mesh ? Mesh->GetFName() : NAME_None;
+	if (const TArray<FSurfPoint>* Have = Surfaces.Find(Key))
+	{
+		return *Have;
+	}
+	TArray<FSurfPoint>& Out = Surfaces.Add(Key);
+	if (!Mesh)
+	{
+		return Out;
+	}
+	// the mesh itself is asked (its own triangles): rays down onto its roofs, rays in at its walls. Once per kind of
+	// building; the same places every time (seeded by its name), kept in the mesh's own space
+	const FBox LB = Mesh->GetBoundingBox();
+	const FTransform T = Comp->GetComponentTransform();
+	const FVector Size = LB.GetSize();
+	FRandomStream Rand(GetTypeHash(Key));
+	// (how far apart: spread over the building, not a clump; wider on a large one)
+	const float Apart = FMath::Clamp(FMath::Sqrt(float(Size.X * Size.Y)) * 0.2f, 210.f, 360.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLBurnSurface), true);
+	auto Add = [&](const FHitResult& Hit, bool bRoof)
+	{
+		const FVector L = T.InverseTransformPosition(Hit.ImpactPoint);
+		const FVector N = T.InverseTransformVectorNoScale(Hit.ImpactNormal).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		for (const FSurfPoint& S : Out)
+		{
+			if (FVector::DistSquared(S.P, L) < FMath::Square(Apart))
+			{
+				return;
+			}
+		}
+		Out.Add({ L, N, bRoof });
+	};
+	for (int32 i = 0; i < 110 && Out.Num() < 22; ++i)
+	{
+		const FVector L(Rand.FRandRange(float(LB.Min.X) + Size.X * 0.06f, float(LB.Max.X) - Size.X * 0.06f), Rand.FRandRange(float(LB.Min.Y) + Size.Y * 0.06f, float(LB.Max.Y) - Size.Y * 0.06f), 0.f);
+		FHitResult Hit;
+		if (Comp->LineTraceComponent(Hit, T.TransformPosition(FVector(L.X, L.Y, LB.Max.Z + 60.f)), T.TransformPosition(FVector(L.X, L.Y, LB.Min.Z - 10.f)), Params))
+		{
+			// (a roof or an upper floor, not the yard or the field at its foot)
+			const FVector P = T.InverseTransformPosition(Hit.ImpactPoint);
+			if (P.Z > LB.Min.Z + FMath::Max(Size.Z * 0.3f, 180.f) && Hit.ImpactNormal.Z > 0.3f)
+			{
+				Add(Hit, true);
+			}
+		}
+	}
+	const int32 Roofs = Out.Num();
+	const FVector Mid = LB.GetCenter();
+	for (int32 i = 0; i < 60 && Out.Num() < Roofs + 9; ++i)
+	{
+		const float A = Rand.FRandRange(0.f, 2.f * PI);
+		const float Z = float(LB.Min.Z) + Size.Z * Rand.FRandRange(0.18f, 0.55f);
+		const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.f);
+		const FVector From = FVector(Mid.X, Mid.Y, Z) + Dir * float(Size.Size2D()) * 0.6f;
+		FHitResult Hit;
+		if (Comp->LineTraceComponent(Hit, T.TransformPosition(From), T.TransformPosition(FVector(Mid.X, Mid.Y, Z)), Params) && FMath::Abs(Hit.ImpactNormal.Z) < 0.5f)
+		{
+			Add(Hit, false);
+		}
+	}
+	if (Out.Num() < 3)
+	{
+		// (a mesh that answers no trace: the places its sections give, as before)
+		if (const FBreakSet* Set = SetFor(Mesh))
+		{
+			for (const FVector& R : Set->Roofs)
+			{
+				Out.Add({ R, FVector::UpVector, true });
+			}
+			for (const FVector& W : Set->Windows)
+			{
+				Out.Add({ W, FVector::UpVector, false });
+			}
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %s can burn in %d place(s) (%d on its roofs)"), *Key.ToString(), Out.Num(), Roofs);
+	return Out;
+}
+
+const TArray<FVector>* UVLDestruction::ChimneysFor(UStaticMeshComponent* Comp, bool bFindNow)
+{
+	const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+	if (!Mesh)
+	{
+		return nullptr;
+	}
+	const FName Key = Mesh->GetFName();
+	if (const TArray<FVector>* Have = Chimneys.Find(Key))
+	{
+		return Have;
+	}
+	if (!bFindNow)
+	{
+		return nullptr;
+	}
+	TArray<FVector>& Out = Chimneys.Add(Key);
+	// Which kinds of building have a chimney at all is a list (looked at, 2026-12-03: the barracks' stone stack at its
+	// gable, the farmsteads' cottage chimney; the hall, the castle, the tower, the treasury's lantern, the granary's
+	// hoist and the workshop have none: the shape test below also finds a finial or a dormer). A new building mesh
+	// with a chimney is added here; WHERE the chimney is comes from the mesh.
+	static const TCHAR* const WithChimney[] = { TEXT("SM_BarracksYard"), TEXT("SM_Barracks"), TEXT("SM_Farmstead"), TEXT("SM_FarmCottage"), TEXT("SM_TownHall") };
+	bool bListed = false;
+	for (const TCHAR* Name : WithChimney)
+	{
+		bListed = bListed || Key.ToString().StartsWith(Name);
+	}
+	if (!bListed)
+	{
+		return &Out;
+	}
+	// The mesh's own shape is asked, once per kind of building: its height on a grid of half a metre (a ray down each
+	// cell). A chimney is a stack at least a metre across (a neighbouring cell is as high: not a pole) that stands
+	// 1.1 m or more above what is 1.5 m from it on three sides or four, in the building's upper half, with roof
+	// (not open ground) on two of those sides at least: so not a gate post, a fence lamp, a flagpole or a turret.
+	const FBox LB = Mesh->GetBoundingBox();
+	const FTransform T = Comp->GetComponentTransform();
+	const FVector Size = LB.GetSize();
+	const float Step = 50.f;
+	const int32 NX = FMath::Clamp(FMath::CeilToInt(float(Size.X) / Step), 1, 80), NY = FMath::Clamp(FMath::CeilToInt(float(Size.Y) / Step), 1, 80);
+	TArray<float> H;
+	H.Init(-BIG_NUMBER, NX * NY);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLChimney), true);
+	for (int32 y = 0; y < NY; ++y)
+	{
+		for (int32 x = 0; x < NX; ++x)
+		{
+			const FVector L(LB.Min.X + (x + 0.5f) * Step, LB.Min.Y + (y + 0.5f) * Step, 0.f);
+			FHitResult Hit;
+			if (Comp->LineTraceComponent(Hit, T.TransformPosition(FVector(L.X, L.Y, LB.Max.Z + 60.f)), T.TransformPosition(FVector(L.X, L.Y, LB.Min.Z - 10.f)), Params))
+			{
+				H[y * NX + x] = float(T.InverseTransformPosition(Hit.ImpactPoint).Z);
+			}
+		}
+	}
+	auto At = [&](int32 x, int32 y) { return (x >= 0 && y >= 0 && x < NX && y < NY) ? H[y * NX + x] : -BIG_NUMBER; };
+	const float Upper = float(LB.Min.Z) + float(Size.Z) * 0.5f, RoofLevel = float(LB.Min.Z) + FMath::Max(float(Size.Z) * 0.25f, 150.f);
+	static const int32 DX[4] = { 1, -1, 0, 0 }, DY[4] = { 0, 0, 1, -1 };
+	TArray<FVector> Tops;
+	for (int32 y = 0; y < NY; ++y)
+	{
+		for (int32 x = 0; x < NX; ++x)
+		{
+			const float Z = At(x, y);
+			if (Z < Upper)
+			{
+				continue;
+			}
+			int32 Lower = 0, OnRoof = 0, Wide = 0, Higher = 0;
+			for (int32 k = 0; k < 4; ++k)
+			{
+				const float Far = At(x + DX[k] * 3, y + DY[k] * 3), Near = At(x + DX[k], y + DY[k]);
+				Lower += Far < Z - 110.f ? 1 : 0;
+				OnRoof += (Far < Z - 110.f && Far > RoofLevel) ? 1 : 0;
+				Higher += Far > Z + 60.f ? 1 : 0;
+				Wide += FMath::Abs(Near - Z) < 45.f ? 1 : 0;
+			}
+			if (Lower >= 3 && OnRoof >= 2 && Wide >= 1 && Higher == 0)
+			{
+				Tops.Add(FVector(LB.Min.X + (x + 0.5f) * Step, LB.Min.Y + (y + 0.5f) * Step, Z));
+			}
+		}
+	}
+	// the cells of one stack are one chimney: its middle, its top. The highest one is the chimney
+	Tops.Sort([](const FVector& A, const FVector& B) { return A.Z > B.Z; });
+	for (const FVector& P : Tops)
+	{
+		// (highest first: a cell within 2 m of a stack already taken is part of it)
+		if (!Out.ContainsByPredicate([&](const FVector& O) { return FVector::DistSquared2D(O, P) < FMath::Square(200.f); }))
+		{
+			FVector Mid = FVector::ZeroVector;
+			int32 N = 0;
+			for (const FVector& Q : Tops)
+			{
+				if (FVector::DistSquared2D(Q, P) < FMath::Square(130.f))
+				{
+					Mid += Q;
+					++N;
+				}
+			}
+			Out.Add(FVector(Mid.X / N, Mid.Y / N, P.Z));
+		}
+	}
+	Out.SetNum(FMath::Min(Out.Num(), 1));        // (the highest stack)
+	FString Where;
+	for (const FVector& P : Out)
+	{
+		Where += FString::Printf(TEXT(" (%.0f %.0f %.0f)"), P.X, P.Y, P.Z);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %s has %d chimney(s)%s"), *Key.ToString(), Out.Num(), *Where);
+	return &Out;
+}
+
+void UVLDestruction::TickChimneys()
+{
+	UVLBattle* Battle = UVLBattle::Get(this);
+	UVLFX* Fx = UVLFX::Get(this);
+	if (!Battle || !Fx)
+	{
+		return;
+	}
+	struct FWant
+	{
+		AActor* Building;
+		UStaticMeshComponent* Comp;
+		const TArray<FVector>* Tops;
+		float Far;
+	};
+	TArray<FWant, TInlineAllocator<32>> Want;
+	const int32 Max = CVarState.GetValueOnGameThread() != 0 ? FMath::Max(CVarChimneys.GetValueOnGameThread(), 0) : 0;
+	const FVector Eye = Fx->ViewPoint();
+	bool bFound = false;
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		AActor* A = B.Actor.Get();
+		UStaticMeshComponent* Comp = (A && B.IsAlive() && !B.IsSite() && !A->IsHidden()) ? BuildingMesh(A) : nullptr;
+		if (!Comp || Max == 0)
+		{
+			continue;
+		}
+		// (one kind of building is looked over a turn: a few hundred rays, once)
+		const bool bKnown = Comp->GetStaticMesh() && Chimneys.Contains(Comp->GetStaticMesh()->GetFName());
+		const TArray<FVector>* Tops = ChimneysFor(Comp, !bKnown && !bFound);
+		bFound = bFound || !bKnown;
+		const float Far = float(FVector::Dist(Eye, A->GetActorLocation()));
+		if (Tops && Tops->Num() > 0 && Far < 30000.f)
+		{
+			Want.Add({ A, Comp, Tops, Far });
+		}
+	}
+	Want.Sort([](const FWant& X, const FWant& Y) { return X.Far < Y.Far; });
+	Want.SetNum(FMath::Min(Want.Num(), Max), EAllowShrinking::No);
+	for (int32 i = Hearths.Num() - 1; i >= 0; --i)
+	{
+		if (!Want.FindByPredicate([&](const FWant& X) { return X.Building == Hearths[i].Building.Get(); }))
+		{
+			for (TWeakObjectPtr<UNiagaraComponent>& L : Hearths[i].Loops)
+			{
+				UNiagaraComponent* C = L.Get();
+				if (C)
+				{
+					Fx->StopLoop(C);
+				}
+			}
+			Hearths.RemoveAtSwap(i, EAllowShrinking::No);
+		}
+	}
+	for (const FWant& W : Want)
+	{
+		if (Hearths.FindByPredicate([&](const FHearth& X) { return X.Building.Get() == W.Building; }))
+		{
+			continue;
+		}
+		FHearth& Hearth = Hearths.AddDefaulted_GetRef();
+		Hearth.Building = W.Building;
+		const FTransform T = W.Comp->GetComponentTransform();
+		for (const FVector& Top : *W.Tops)
+		{
+			if (UNiagaraComponent* C = Fx->StartLoop(EVLFx::ChimneySmoke, T.TransformPosition(Top + FVector(0.f, 0.f, 12.f))))
+			{
+				Hearth.Loops.Add(C);
+			}
+		}
+	}
+}
+
+void UVLDestruction::AddPatch(FBurn& Burn)
+{
+	UVLFX* Fx = UVLFX::Get(this);
+	const AActor* A = Burn.Building.Get();
+	UStaticMeshComponent* Comp = BuildingMesh(A);
+	if (!Fx || !Comp)
+	{
+		return;
+	}
+	const TArray<FSurfPoint>& Surf = SurfaceFor(Comp);
+	if (Burn.Order.Num() == 0 && Surf.Num() > 0)
+	{
+		// the order the fire takes them in: it starts on a roof, and each next place is the nearest one to what burns
+		// already (now and then the second nearest: it does not march in a line)
+		TArray<int32> Left;
+		for (int32 i = 0; i < Surf.Num(); ++i)
+		{
+			Left.Add(i);
+		}
+		int32 First = FMath::RandHelper(Surf.Num());
+		for (int32 Try = 0; Try < 6 && !Surf[First].bRoof; ++Try)
+		{
+			First = FMath::RandHelper(Surf.Num());
+		}
+		Burn.Order.Add(First);
+		Left.RemoveSingleSwap(First);
+		while (Left.Num() > 0)
+		{
+			int32 Best = 0, Second = 0;
+			float BestD = BIG_NUMBER, SecondD = BIG_NUMBER;
+			for (int32 k = 0; k < Left.Num(); ++k)
+			{
+				float D = BIG_NUMBER;
+				for (int32 Lit : Burn.Order)
+				{
+					D = FMath::Min(D, float(FVector::DistSquared(Surf[Lit].P, Surf[Left[k]].P)));
+				}
+				if (D < BestD)
+				{
+					Second = Best;
+					SecondD = BestD;
+					Best = k;
+					BestD = D;
+				}
+				else if (D < SecondD)
+				{
+					Second = k;
+					SecondD = D;
+				}
+			}
+			const int32 Take = (SecondD < BIG_NUMBER && FMath::FRand() < 0.3f) ? Second : Best;
+			Burn.Order.Add(Left[Take]);
+			Left.RemoveAtSwap(Take);
+		}
+	}
+	const int32 n = Burn.Patches.Num();
+	if (!Burn.Order.IsValidIndex(n))
+	{
+		return;
+	}
+	const FSurfPoint& S = Surf[Burn.Order[n]];
+	const FTransform T = Comp->GetComponentTransform();
+	const FVector P = T.TransformPosition(S.P);
+	const FVector N = T.TransformVectorNoScale(S.N).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	// one bigger, some smaller: the first a blaze, then licks, a blaze again every fourth (on a roof)
+	const bool bBig = S.bRoof && (n % 4 == 0);
+	FPatch& Patch = Burn.Patches.AddDefaulted_GetRef();
+	Patch.Size = (bBig ? 290.f : 180.f) * FMath::FRandRange(0.85f, 1.15f);
+	// its foot lies along the surface: the emitter's flat disc is turned to it (on a wall: half way, so the flames
+	// still leave it upward)
+	const FVector Lean = (N + FVector::UpVector * (S.bRoof ? 0.4f : 1.f)).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	Patch.Fire = Fx->StartLoop(bBig ? EVLFx::FireMedium : EVLFx::FireSmall, P + N * (bBig ? 14.f : 8.f), FMath::FRandRange(0.8f, 1.25f), Along(Lean));
+	if (CVarStateChar.GetValueOnGameThread() != 0)
+	{
+		if (!bScorchLooked)
+		{
+			bScorchLooked = true;
+			ScorchMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/vfx/M_FX_Scorch.M_FX_Scorch"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		if (ScorchMaterial)
+		{
+			if (!CharHolder)
+			{
+				FActorSpawnParameters Spawn;
+				Spawn.ObjectFlags = RF_Transient;
+				CharHolder = GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+				if (CharHolder)
+				{
+					USceneComponent* Root = NewObject<USceneComponent>(CharHolder, TEXT("Root"));
+					Root->SetMobility(EComponentMobility::Movable);
+					CharHolder->SetRootComponent(Root);
+					Root->RegisterComponent();
+				}
+			}
+			if (CharHolder)
+			{
+				// the scorch: thrown onto the surface along its normal, turned at random; it starts small and spreads
+				UDecalComponent* D = NewObject<UDecalComponent>(CharHolder);
+				D->SetupAttachment(CharHolder->GetRootComponent());
+				D->SetAbsolute(true, true, true);
+				D->SetDecalMaterial(ScorchMaterial);
+				D->DecalSize = FVector(55.f, Patch.Size, Patch.Size);
+				FRotator Rot = (-N).Rotation();
+				Rot.Roll = FMath::FRandRange(0.f, 360.f);
+				D->SetWorldLocationAndRotation(P, Rot);
+				D->SetWorldScale3D(FVector(1.f, 0.2f, 0.2f));
+				D->RegisterComponent();
+				Patch.Char = D;
+			}
+		}
+	}
+}
+
+void UVLDestruction::RemovePatch(FBurn& Burn)
+{
+	if (Burn.Patches.Num() == 0)
+	{
+		return;
+	}
+	FPatch Patch = Burn.Patches.Pop(EAllowShrinking::No);
+	UNiagaraComponent* C = Patch.Fire.Get();
+	if (UVLFX* Fx = UVLFX::Get(this))
+	{
+		if (C)
+		{
+			Fx->StopLoop(C);
+		}
+	}
+	if (UDecalComponent* D = Patch.Char.Get())
+	{
+		D->SetFadeOut(0.f, 1.5f, false);
+		DyingChars.Add({ D, 1.7f });
+	}
+}
+
+void UVLDestruction::TickPatches(float Dt)
+{
+	for (FBurn& Burn : Burning)
+	{
+		if (Burn.State < 2)
+		{
+			continue;
+		}
+		// it creeps: one more place catches every second or two until it has what its health asks; mended, the last lit go out
+		Burn.Creep -= Dt;
+		if (Burn.Patches.Num() < Burn.Target && (Burn.Creep <= 0.f || Burn.Patches.Num() < 2))
+		{
+			AddPatch(Burn);
+			Burn.Creep = FMath::FRandRange(1.1f, 2.2f);
+		}
+		else if (Burn.Patches.Num() > Burn.Target && Burn.Creep <= 0.f)
+		{
+			RemovePatch(Burn);
+			Burn.Creep = 0.6f;
+		}
+		// the scorch spreads round each patch for its first seconds
+		for (FPatch& Patch : Burn.Patches)
+		{
+			if (Patch.Age < 9.f)
+			{
+				Patch.Age += Dt;
+				if (UDecalComponent* D = Patch.Char.Get())
+				{
+					const float S = FMath::Lerp(0.2f, 1.f, FMath::Sqrt(FMath::Clamp(Patch.Age / 9.f, 0.f, 1.f)));
+					D->SetWorldScale3D(FVector(1.f, S, S));
+				}
+			}
+		}
+	}
+	for (int32 i = DyingChars.Num() - 1; i >= 0; --i)
+	{
+		DyingChars[i].Left -= Dt;
+		if (DyingChars[i].Left <= 0.f)
+		{
+			if (UDecalComponent* D = DyingChars[i].Char.Get())
+			{
+				D->DestroyComponent();
+			}
+			DyingChars.RemoveAtSwap(i, EAllowShrinking::No);
+		}
+	}
 }
 
 void UVLDestruction::StartBurn(FBurn& Burn, int32 State)
@@ -562,24 +1034,33 @@ void UVLDestruction::StartBurn(FBurn& Burn, int32 State)
 			Burn.Loops.Add(C);
 		}
 	};
+	// the damage's smoke: dark, from each roof (the flames themselves are patches on the surface: TickPatches). Bigger
+	// and more of it on a bigger building (the owner, 2026-12-03): the column's puffs, their rise and so its height go
+	// by the footprint, smoothly, 0.6 for a hut of 6 m to 1.7 for a hall of 20 m (the system's User.Scale)
+	const FVector Foot = Comp->GetStaticMesh()->GetBoundingBox().GetSize();
+	const float SmokeScale = FMath::Clamp(FMath::Sqrt(float(Foot.X * Foot.Y)) / 1150.f, 0.6f, 1.7f);
 	for (int32 i = 0; i < Set->Roofs.Num(); ++i)
 	{
-		Add(EVLFx::SmokeColumn, Set->Roofs[i] + FVector(0.f, 0.f, State >= 2 ? 90.f : 20.f));
-		if (State >= 2)
-		{
-			Add(EVLFx::FireMedium, Set->Roofs[i]);
-		}
+		Add(EVLFx::SmokeColumn, Set->Roofs[i] + FVector(0.f, 0.f, State >= 2 ? 90.f : 20.f), SmokeScale);
 	}
 	if (State >= 2)
 	{
-		for (const FVector& W : Set->Windows)
-		{
-			Add(EVLFx::FireSmall, W);
-		}
 		if (Set->Roofs.Num() > 0)
 		{
 			Add(EVLFx::Embers, Set->Roofs[0] + FVector(0.f, 0.f, 60.f));
 		}
+		// the fire's light: one for the whole building, over the middle of its burning roofs (a little above them, so
+		// it lies on the roofs and on the ground and the troops round the walls); bigger with more roofs on fire
+		FVector Mid = FVector::ZeroVector;
+		for (const FVector& R : Set->Roofs)
+		{
+			Mid += R;
+		}
+		Mid = Set->Roofs.Num() > 0 ? Mid / float(Set->Roofs.Num()) : FVector(0.f, 0.f, 300.f);
+		// (ABOVE the whole building: a light under the roof's skin would light none of its upper faces)
+		Mid.Z = float(Comp->GetStaticMesh()->GetBoundingBox().Max.Z) + 230.f;
+		Burn.FireAt = T.TransformPosition(Mid);
+		Burn.Light = Fx->AddFireLight(Burn.FireAt, FMath::Min(1.f + 0.3f * float(FMath::Max(Set->Roofs.Num() - 1, 0)), 1.9f));
 	}
 }
 
@@ -596,6 +1077,7 @@ void UVLDestruction::TickStates()
 		AActor* Building;
 		int32 State;
 		float Far;
+		float Share;
 	};
 	TArray<FWant, TInlineAllocator<32>> Want;
 	// (the sections of every building that stands, loaded in the background before any of them is needed)
@@ -623,7 +1105,7 @@ void UVLDestruction::TickStates()
 			const float Far = float(FVector::Dist(Eye, A->GetActorLocation()));
 			if (State > 0 && Far <= Reach)
 			{
-				Want.Add({ A, State, Far });
+				Want.Add({ A, State, Far, Share });
 			}
 		}
 		Want.Sort([](const FWant& X, const FWant& Y) { return X.Far < Y.Far; });
@@ -635,6 +1117,18 @@ void UVLDestruction::TickStates()
 		const FWant* W = Want.FindByPredicate([&](const FWant& X) { return X.Building == Burning[i].Building.Get(); });
 		if (!W)
 		{
+			// (it fell while it burned: a small fire and its light stay in the rubble for a while)
+			const AActor* Was = Burning[i].Building.Get();
+			const FVLBuildingState* B = Was ? Battle->FindBuilding(Was) : nullptr;
+			const float Seconds = CVarStateWreck.GetValueOnGameThread();
+			if (Burning[i].State >= 2 && Was && (!B || !B->IsAlive()) && Seconds > 0.f && WreckFires.Num() < 4 && CVarState.GetValueOnGameThread() != 0)
+			{
+				const FVector At = Was->GetActorLocation() + FVector(0.f, 0.f, 40.f);
+				FWreckFire& F = WreckFires.AddDefaulted_GetRef();
+				F.Loop = Fx->StartLoop(EVLFx::FireSmall, At, 1.f);
+				F.Light = Fx->AddFireLight(At + FVector(0.f, 0.f, 120.f), 0.7f);
+				F.Left = Seconds;
+			}
 			StopBurn(Burning[i]);
 			Burning.RemoveAtSwap(i);
 		}
@@ -649,8 +1143,41 @@ void UVLDestruction::TickStates()
 		}
 		if (Have->State != W.State)
 		{
+			// (between smoking and burning its patches are kept or put out by TickPatches, not all at once)
+			TArray<FPatch> Keep = MoveTemp(Have->Patches);
+			TArray<int32> Order = MoveTemp(Have->Order);
+			Have->Patches.Reset();
 			StartBurn(*Have, W.State);
+			Have->Patches = MoveTemp(Keep);
+			Have->Order = MoveTemp(Order);
+			if (W.State < 2)
+			{
+				while (Have->Patches.Num() > 0)
+				{
+					RemovePatch(*Have);
+				}
+				Have->Order.Reset();
+			}
 		}
+	}
+	// how many patches of flame each burning building should have: by its size and how far gone it is, the nearest first
+	// out of the budget (every burning building keeps two)
+	int32 Budget = FMath::Max(CVarStatePatches.GetValueOnGameThread(), 0);
+	for (const FWant& W : Want)
+	{
+		FBurn* Have = W.State >= 2 ? Burning.FindByPredicate([&](const FBurn& X) { return X.Building.Get() == W.Building; }) : nullptr;
+		const UStaticMeshComponent* Comp = Have ? BuildingMesh(W.Building) : nullptr;
+		if (!Comp || !Comp->GetStaticMesh())
+		{
+			continue;
+		}
+		const FVector Size = Comp->GetStaticMesh()->GetBoundingBox().GetSize();
+		const int32 Most = FMath::Clamp(FMath::RoundToInt(FMath::Sqrt(float(Size.X * Size.Y)) / 100.f * 0.8f), 5, 13);
+		const float Gone = FMath::Clamp((CVarStateFire.GetValueOnGameThread() - W.Share) / FMath::Max(CVarStateFire.GetValueOnGameThread() - 0.06f, 0.01f), 0.f, 1.f);
+		const int32 Wish = FMath::RoundToInt(FMath::Lerp(FMath::Max(3.f, Most * 0.35f), float(Most), Gone));
+		// (every burning building has five whatever the budget says: a fire does not shrink as the camera turns away)
+		Have->Target = FMath::Max(FMath::Min(Wish, Budget), FMath::Min(Wish, 5));
+		Budget = FMath::Max(Budget - Have->Target, 0);
 	}
 }
 
@@ -691,11 +1218,31 @@ void UVLDestruction::Tick(float DeltaSeconds)
 		}
 		CalmFrame = CalmFrame <= 0.0 ? Frame : FMath::Lerp(CalmFrame, Frame, 0.05);
 	}
+	for (int32 i = WreckFires.Num() - 1; i >= 0; --i)
+	{
+		FWreckFire& F = WreckFires[i];
+		F.Left -= DeltaSeconds;
+		if (F.Left <= 0.f)
+		{
+			if (UVLFX* Fx = UVLFX::Get(this))
+			{
+				UNiagaraComponent* C = F.Loop.Get();
+				if (C)
+				{
+					Fx->StopLoop(C);
+				}
+				Fx->RemoveFireLight(F.Light);
+			}
+			WreckFires.RemoveAtSwap(i, EAllowShrinking::No);
+		}
+	}
+	TickPatches(DeltaSeconds);
 	StateClock -= DeltaSeconds;
 	if (StateClock <= 0.f)
 	{
 		StateClock = 0.2f;
 		TickStates();
+		TickChimneys();
 	}
 }
 

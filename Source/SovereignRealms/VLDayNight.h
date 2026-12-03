@@ -13,6 +13,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialParameterCollection;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UPointLightComponent;
 
 /** One number of the look by its name (its value here unless `vl.DN.Set <name> <value>` gave another: for tuning in a running game). */
 SOVEREIGNREALMS_API float VLDNTune(const TCHAR* Name, float Default);
@@ -39,6 +40,11 @@ SOVEREIGNREALMS_API float VLDNTune(const TCHAR* Name, float Default);
  *                the units' rim light (its colour and where the light stands), the clouds' tint, the stars.
  *   fireflies    at night only, a few pockets near trees or water round the camera, each coming and going
  *                (NS_FireflyPocket; at most `vl.Fireflies.Max` at once, none beyond 110 m).
+ *
+ *   lamps        the levels' lamps (the point lights at the lanterns of towns and buildings) are taken over as they
+ *                are found (TickLamps): a broad soft pool of warm light, twice as wide as they were built, strong
+ *                at night and faint by day (the owner, 2026-12-03: every light source "should be more, and have
+ *                more spread"). `vl.DN.Set LampLight | LampSpread | LampDay | LampFalloff`.
  *
  * The troops' torches and the archers' lanterns read Daylight() (VLTorch.h).
  */
@@ -75,6 +81,7 @@ private:
 	void Apply(float DeltaSeconds);
 	void TickFireflies(float DeltaSeconds, float Presence);
 	bool PlaceFireflies(int32 Free, const FVector& Eye, const FVector& Fwd);
+	void TickLamps(float DeltaSeconds);
 	float ReadClock() const;
 
 	bool bLooked = false;
@@ -134,4 +141,16 @@ private:
 	TObjectPtr<UNiagaraSystem> FireflySystem;
 	float FireflyClock = 0.f;
 	int32 FireflySeed = 0;
+
+	// the levels' lamps (the point lights at the lanterns of the towns and buildings: Tools/ue/build_level.py lamps())
+	struct FLamp
+	{
+		TWeakObjectPtr<UPointLightComponent> Light;
+		float Size = 1.f;           // 0.25 a small lantern .. 1 a big one (from the intensity it was built with)
+		float Radius0 = 480.f;
+	};
+	TArray<FLamp> Lamps;
+	TSet<TWeakObjectPtr<UPointLightComponent>> LampsSeen;
+	float LampClock = 0.f;
+	float LampKey = -1.f;
 };

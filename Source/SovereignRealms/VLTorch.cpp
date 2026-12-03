@@ -2,6 +2,7 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLDayNight.h"
+#include "VLFX.h"
 #include "VLKing.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -36,12 +37,14 @@ namespace
 	 */
 	struct FTorchTune
 	{
-		float LanternLight = 0.5f, TorchLight = 0.95f;
+		float LanternLight = 2.0f, TorchLight = 2.8f;
 		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
 		void Read()
 		{
-			LanternLight = VLDNTune(TEXT("LanternLight"), 0.5f);
-			TorchLight = VLDNTune(TEXT("TorchLight"), 0.95f);
+			// (the owner, 2026-12-03: "the light coming from the torches should be more, and have more spread": they were
+			// 0.5 and 0.95, over 4.2 m and 6.2 m)
+			LanternLight = VLDNTune(TEXT("LanternLight"), 2.0f);
+			TorchLight = VLDNTune(TEXT("TorchLight"), 2.8f);
 			ArmPitch = VLDNTune(TEXT("TorchArmPitch"), 36.f);
 			ArmIn = VLDNTune(TEXT("TorchArmIn"), -4.f);
 			ArmOut = VLDNTune(TEXT("TorchArmOut"), 20.f);
@@ -340,11 +343,13 @@ void UVLTorch::MakeLamp(AVLKing* Unit)
 	Lamp->SetRelativeLocation(bLantern ? FVector(20.f, -22.f, -12.f) : FVector(38.f, -26.f, 70.f));
 	// (not the inverse-square falloff: that close to the troops' own faces and to the torch itself it burns them white)
 	Lamp->bUseInverseSquaredFalloff = false;
-	Lamp->SetLightFalloffExponent(VLDNTune(TEXT("TorchFalloff"), 2.2f));
+	Lamp->SetLightFalloffExponent(VLDNTune(TEXT("TorchFalloff"), 2.4f));
 	Lamp->SetIntensity(0.f);
-	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, 0.70f, 0.34f) : FLinearColor(1.f, 0.58f, 0.24f));
-	Lamp->SetAttenuationRadius(bLantern ? VLDNTune(TEXT("LanternRadius"), 420.f) : VLDNTune(TEXT("TorchRadius"), 620.f));
-	Lamp->SetSourceRadius(6.f);
+	// (the owner, 2026-12-03: "fire and torch light should be warmer than regular light": a torch deep amber, about
+	// 1800 K; a lantern a less saturated warm yellow, about 2500 K. They were 1, 0.58, 0.24 and 1, 0.70, 0.34)
+	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, 0.47f, 0.16f) : FLinearColor(1.f, 0.29f, 0.05f));
+	Lamp->SetAttenuationRadius(bLantern ? VLDNTune(TEXT("LanternRadius"), 820.f) : VLDNTune(TEXT("TorchRadius"), 1200.f));
+	Lamp->SetSourceRadius(14.f);        // (a larger source: a softer pool)
 	Lamp->SetCastShadows(false);
 	Lamp->SetIndirectLightingIntensity(0.f);
 	Lamp->SetVolumetricScatteringIntensity(0.f);
@@ -361,7 +366,7 @@ void UVLTorch::MakeFire(AVLKing* Unit)
 	}
 	Fire = NewObject<UNiagaraComponent>(Unit);
 	Fire->SetupAttachment(Mesh);
-	Fire->SetRelativeLocation(FVector(0.f, 0.f, 48.f));
+	Fire->SetRelativeLocation(FVector(0.f, 0.f, 60.f));        // (the flame's sprites stand on the head: their feet are a little under their middle)
 	Fire->SetAutoActivate(false);
 	Fire->SetAsset(Shared.Flame.Get());
 	Fire->SetCastShadow(false);
@@ -488,6 +493,12 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			const float Waver = bLantern ? 0.04f : 0.13f;
 			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
 			Lamp->SetIntensity((bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * LightNow * F);
+			if (!bLantern)
+			{
+				// (as the flame dips its light goes a little redder)
+				const float Dip = FMath::Clamp((F - 0.87f) / 0.26f, 0.f, 1.f);
+				Lamp->SetLightColor(FLinearColor(1.f, FMath::Lerp(0.23f, 0.32f, Dip), FMath::Lerp(0.03f, 0.06f, Dip)));
+			}
 		}
 	}
 	// (the lantern's swing: a pendulum the stride pushes)
@@ -625,7 +636,9 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		// five times a second: the nearest to the camera get the point lights and the flames
 		GTorchSort = 0.2f;
 		Lit.Sort([](const FLit& A, const FLit& B) { return A.DistSq < B.DistSq; });
-		const int32 MaxLights = FMath::Clamp(CVarTorchLights.GetValueOnGameThread(), 0, 64);
+		// (the fires' own lights come out of the same budget: UVLFX::AddFireLight; a few torches always keep theirs)
+		const int32 Budget = FMath::Clamp(CVarTorchLights.GetValueOnGameThread(), 0, 64);
+		const int32 MaxLights = FMath::Max(Budget - UVLFX::NumFireLightsOn(World), FMath::Min(Budget, 6));
 		const int32 MaxFlames = FMath::Clamp(CVarTorchFlames.GetValueOnGameThread(), 0, 256);
 		const float FlameFarSq = FMath::Square(VLDNTune(TEXT("TorchFlameFar"), 8000.f)), LightFarSq = FMath::Square(VLDNTune(TEXT("TorchLightFar"), 16000.f));
 		int32 Lights = 0, Flames = 0;

@@ -144,8 +144,8 @@ def start(map_name):
 
 
 LIBRARY = ["NS_Dust_Puff", "NS_Dust_Burst", "NS_Smoke_Column", "NS_Fire_Small", "NS_Fire_Medium", "NS_Embers", "NS_Impact_Wood", "NS_Impact_Stone",
-           "NS_Impact_Dirt", "NS_Debris_Burst"]
-LOOPS = ("NS_Smoke_Column", "NS_Fire_Small", "NS_Fire_Medium", "NS_Embers")
+           "NS_Impact_Dirt", "NS_Debris_Burst", "NS_Chimney_Smoke"]
+LOOPS = ("NS_Smoke_Column", "NS_Fire_Small", "NS_Fire_Medium", "NS_Embers", "NS_Chimney_Smoke")
 
 
 def library(game):
