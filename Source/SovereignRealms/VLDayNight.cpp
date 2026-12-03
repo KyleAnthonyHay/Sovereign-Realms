@@ -1,0 +1,696 @@
+#include "VLDayNight.h"
+#include "SovereignRealms.h"
+#include "VLBattle.h"
+#include "VLForest.h"
+#include "VLNet.h"
+#include "VLTorch.h"
+#include "VLTrees.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarDayNight(TEXT("vl.DayNight"), 1, TEXT("1: day and night (the sun and the moon cross the sky, three cycles an hour). 0: every map stays as it was built (midday)"));
+	TAutoConsoleVariable<int32> CVarFireflies(TEXT("vl.Fireflies"), 1, TEXT("1: a few pockets of fireflies near trees and water at night. 0: none"));
+	TAutoConsoleVariable<int32> CVarFirefliesMax(TEXT("vl.Fireflies.Max"), 4, TEXT("how many pockets of fireflies may glow at once round the camera (0..8)"));
+
+	/** The look's numbers, each with a name: `vl.DN.Set <name> <value>` changes one in a running game (for tuning). */
+	TMap<FName, float>& DNTunables()
+	{
+		static TMap<FName, float> Map;
+		return Map;
+	}
+
+	float DNSmooth(float A, float B, float X)
+	{
+		const float T = FMath::Clamp((X - A) / (B - A), 0.f, 1.f);
+		return T * T * (3.f - 2.f * T);
+	}
+
+	/** A half sine with a broader top: up fast, long near its height, down fast (and the same below, for X in 1..2). */
+	float DNArc(float X)
+	{
+		const float S = FMath::Sin(PI * X);
+		return FMath::Sign(S) * FMath::Pow(FMath::Abs(S), 0.75f);
+	}
+
+	FVector DNDir(float AzDeg, float ElevDeg)
+	{
+		const float A = FMath::DegreesToRadians(AzDeg), E = FMath::DegreesToRadians(ElevDeg);
+		return FVector(FMath::Cos(E) * FMath::Cos(A), FMath::Cos(E) * FMath::Sin(A), FMath::Sin(E));
+	}
+
+	FLinearColor DNMix(const FLinearColor& A, const FLinearColor& B, float T)
+	{
+		return A + (B - A) * FMath::Clamp(T, 0.f, 1.f);
+	}
+
+	uint32 DNHash(uint32 A, uint32 B)
+	{
+		uint32 H = A * 73856093u ^ B * 19349663u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		return H ^ (H >> 16);
+	}
+
+	float DNRand(uint32 A, uint32 B)
+	{
+		return float(DNHash(A, B) & 0xFFFFFF) / float(0xFFFFFF);
+	}
+
+	/** vl.Time's words. */
+	bool DNTimeWord(const FString& Word, float& Out)
+	{
+		static const TPair<const TCHAR*, float> Words[] = {
+			{ TEXT("sunrise"), 0.f }, { TEXT("dawn"), 12.f }, { TEXT("morning"), 120.f }, { TEXT("start"), 210.f }, { TEXT("day"), 300.f }, { TEXT("noon"), 300.f }, { TEXT("midday"), 300.f },
+			{ TEXT("afternoon"), 450.f }, { TEXT("golden"), 548.f }, { TEXT("evening"), 570.f }, { TEXT("sunset"), 592.f }, { TEXT("dusk"), 606.f },
+			{ TEXT("night"), 780.f }, { TEXT("midnight"), 900.f }, { TEXT("predawn"), 1185.f } };
+		for (const auto& W : Words)
+		{
+			if (Word.Equals(W.Key, ESearchCase::IgnoreCase))
+			{
+				Out = W.Value;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs CmdDNTime(TEXT("vl.Time"),
+		TEXT("vl.Time: the time of day. vl.Time <seconds 0..1200 | sunrise | morning | noon | golden | sunset | dusk | night | midnight | predawn>: jump there. vl.Time scale <x>: the cycle that many times as fast (0 holds it; 1 as usual). The host's, for both games"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UVLDayNight* DN = UVLDayNight::Get(World);
+			if (!DN)
+			{
+				return;
+			}
+			if (Args.Num() >= 2 && Args[0].Equals(TEXT("scale"), ESearchCase::IgnoreCase))
+			{
+				DN->SetScale(FCString::Atof(*Args[1]));
+			}
+			else if (Args.Num() >= 1)
+			{
+				float Seconds = 0.f;
+				if (!DNTimeWord(Args[0], Seconds))
+				{
+					Seconds = FCString::Atof(*Args[0]);
+				}
+				DN->SetTime(Seconds);
+				if (Args.Num() >= 3 && Args[1].Equals(TEXT("scale"), ESearchCase::IgnoreCase))
+				{
+					DN->SetScale(FCString::Atof(*Args[2]));
+				}
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("%s"), *DN->Describe());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdDNTune(TEXT("vl.DN.Set"), TEXT("vl.DN.Set <name> <value>: one number of the day and night's look (vl.DN.Set alone lists them)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (Args.Num() >= 2)
+			{
+				DNTunables().FindOrAdd(FName(*Args[0])) = FCString::Atof(*Args[1]);
+				return;
+			}
+			TArray<FName> Names;
+			DNTunables().GetKeys(Names);
+			Names.Sort(FNameLexicalLess());
+			for (const FName& N : Names)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("vl.DN.Set %s %g"), *N.ToString(), DNTunables()[N]);
+			}
+		}));
+}
+
+float VLDNTune(const TCHAR* Name, float Default)
+{
+	return DNTunables().FindOrAdd(FName(Name), Default);
+}
+
+UVLDayNight* UVLDayNight::Get(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UVLDayNight>() : nullptr;
+}
+
+bool UVLDayNight::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+float UVLDayNight::ReadClock() const
+{
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	return Battle ? Battle->GetClock() : 0.f;
+}
+
+void UVLDayNight::SetTime(float Seconds)
+{
+	UWorld* World = GetWorld();
+	AVLGameState* State = World ? World->GetGameState<AVLGameState>() : nullptr;
+	if (!State || !State->HasAuthority())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("vl.Time: the host's to set"));
+		return;
+	}
+	State->DayBase = FMath::Fmod(FMath::Fmod(Seconds, CycleSeconds) + CycleSeconds, CycleSeconds);
+	State->DayClockBase = ReadClock();
+	State->ForceNetUpdate();
+}
+
+void UVLDayNight::SetScale(float Scale)
+{
+	UWorld* World = GetWorld();
+	AVLGameState* State = World ? World->GetGameState<AVLGameState>() : nullptr;
+	if (!State || !State->HasAuthority())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("vl.Time: the host's to set"));
+		return;
+	}
+	const float Clock = ReadClock();
+	State->DayBase = FMath::Fmod(State->DayBase + (Clock - State->DayClockBase) * State->DayScale, CycleSeconds);
+	State->DayClockBase = Clock;
+	State->DayScale = FMath::Clamp(Scale, 0.f, 600.f);
+	State->ForceNetUpdate();
+}
+
+FString UVLDayNight::Describe() const
+{
+	const UWorld* World = GetWorld();
+	const AVLGameState* State = World ? World->GetGameState<AVLGameState>() : nullptr;
+	int32 Glowing = 0;
+	for (const FPocket& P : Pockets)
+	{
+		Glowing += P.bOn ? 1 : 0;
+	}
+	return FString::Printf(TEXT("day and night: %s, %.0f s of 1200 (%s), sun %.1f deg, moon %.1f deg, daylight %.2f, night %.2f, scale %g, firefly pockets %d of %d; %s"),
+		bFound ? TEXT("running") : TEXT("no sun in this level"), Time, Time < DaySeconds ? TEXT("day") : TEXT("night"), SunElev, MoonElev, Light, Dark,
+		State ? State->DayScale : 1.f, Glowing, Pockets.Num(), *UVLTorch::Describe(World));
+}
+
+void UVLDayNight::Find()
+{
+	bLooked = true;
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	{
+		const UDirectionalLightComponent* C = Cast<UDirectionalLightComponent>(It->GetLightComponent());
+		if (C && C->IsUsedAsAtmosphereSunLight() && C->GetAtmosphereSunLightIndex() == 0)
+		{
+			Sun = *It;
+			break;
+		}
+	}
+	if (!Sun)
+	{
+		return;
+	}
+	for (TActorIterator<ASkyLight> It(World); It && !Sky; ++It)
+	{
+		Sky = *It;
+	}
+	for (TActorIterator<AExponentialHeightFog> It(World); It && !Fog; ++It)
+	{
+		Fog = *It;
+	}
+	for (TActorIterator<APostProcessVolume> It(World); It && !Look; ++It)
+	{
+		if (It->bUnbound)
+		{
+			Look = *It;
+		}
+	}
+	UDirectionalLightComponent* SunC = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
+	SunC->SetMobility(EComponentMobility::Movable);
+	SunDir0 = -Sun->GetActorForwardVector();
+	SunElev0 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(SunDir0.Z), -1.f, 1.f)));
+	SunAz0 = FMath::RadiansToDegrees(FMath::Atan2(float(SunDir0.Y), float(SunDir0.X)));
+	SunLux0 = SunC->Intensity;
+	SunColor0 = SunC->GetLightColor();
+	SunShafts0 = SunC->VolumetricScatteringIntensity;
+	if (Sky && Sky->GetLightComponent())
+	{
+		SkyIntensity0 = Sky->GetLightComponent()->Intensity;
+		SkyColor0 = Sky->GetLightComponent()->GetLightColor();
+	}
+	if (Fog && Fog->GetComponent())
+	{
+		FogColor0 = Fog->GetComponent()->FogInscatteringLuminance;
+		FogDensity0 = Fog->GetComponent()->FogDensity;
+	}
+	FActorSpawnParameters Spawn;
+	Spawn.ObjectFlags = RF_Transient;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (Look)
+	{
+		const FPostProcessSettings& S = Look->Settings;
+		Exposure0 = S.bOverride_AutoExposureBias ? S.AutoExposureBias : 0.f;
+		WhiteTemp0 = S.bOverride_WhiteTemp ? S.WhiteTemp : 6500.f;
+		Bloom0 = S.bOverride_BloomIntensity ? S.BloomIntensity : 0.675f;
+		Saturation0 = S.bOverride_ColorSaturation ? S.ColorSaturation : FVector4(1.0, 1.0, 1.0, 1.0);
+		Contrast0 = S.bOverride_ColorContrast ? S.ColorContrast : FVector4(1.0, 1.0, 1.0, 1.0);
+	}
+	// our grade lies over the level's look, and says the same as it at midday
+	Grade = World->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FTransform::Identity, Spawn);
+	if (Grade)
+	{
+		Grade->bUnbound = true;
+		Grade->Priority = (Look ? Look->Priority : 0.f) + 1.f;
+		Grade->BlendWeight = 1.f;
+		FPostProcessSettings& S = Grade->Settings;
+		S.bOverride_AutoExposureBias = true;
+		S.bOverride_WhiteTemp = true;
+		S.bOverride_ColorSaturation = true;
+		S.bOverride_ColorContrast = true;
+		S.bOverride_ColorGain = true;
+		S.bOverride_BloomIntensity = true;
+		S.AutoExposureBias = Exposure0;
+		S.WhiteTemp = WhiteTemp0;
+		S.ColorSaturation = Saturation0;
+		S.ColorContrast = Contrast0;
+		S.BloomIntensity = Bloom0;
+	}
+	// the moon: the atmosphere's second light
+	Moon = World->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-40.f, 0.f, 0.f)), Spawn);
+	if (UDirectionalLightComponent* M = Moon ? Cast<UDirectionalLightComponent>(Moon->GetLightComponent()) : nullptr)
+	{
+		M->SetMobility(EComponentMobility::Movable);
+		M->SetAtmosphereSunLight(true);
+		M->SetAtmosphereSunLightIndex(1);
+		M->SetIntensity(0.f);
+		M->SetLightSourceAngle(3.4f);
+		M->SetCastShadows(false);
+		M->SetDynamicShadowDistanceMovableLight(SunC->DynamicShadowDistanceMovableLight);
+		M->SetVolumetricScatteringIntensity(1.f);
+		M->SetVisibility(false);
+	}
+	Params = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/FX/daynight/MPC_DayNight.MPC_DayNight"));
+	FireflySystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/daynight/NS_FireflyPocket.NS_FireflyPocket"));
+	// the stars: small cubes on a dome that goes with the camera, lit by the material as the night comes
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UMaterialInterface* StarMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/daynight/M_DN_Star.M_DN_Star"));
+	StarActor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+	if (StarActor)
+	{
+		USceneComponent* Root = NewObject<USceneComponent>(StarActor, TEXT("Root"));
+		Root->SetMobility(EComponentMobility::Movable);
+		StarActor->SetRootComponent(Root);
+		Root->RegisterComponent();
+		if (Cube && StarMaterial)
+		{
+			Stars = NewObject<UInstancedStaticMeshComponent>(StarActor, TEXT("Stars"));
+			Stars->SetMobility(EComponentMobility::Movable);
+			Stars->SetupAttachment(Root);
+			Stars->SetStaticMesh(Cube);
+			Stars->SetMaterial(0, StarMaterial);
+			Stars->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Stars->SetCastShadow(false);
+			Stars->bAffectDistanceFieldLighting = false;
+			Stars->bAffectDynamicIndirectLighting = false;
+			Stars->bHiddenInSceneCapture = true;
+			Stars->SetVisibility(false);
+			Stars->RegisterComponent();
+			const float Radius = 600000.f;
+			TArray<FTransform> At;
+			for (int32 i = 0; i < 150; ++i)
+			{
+				const float A = DNRand(i, 1) * 360.f, E = 7.f + 80.f * FMath::Pow(DNRand(i, 2), 1.3f);
+				const float Big = DNRand(i, 3);
+				const float Size = (Big > 0.9f ? 2.2f : 1.f) * FMath::Lerp(5.f, 9.f, DNRand(i, 4));       // (x 100 cm at 6 km: about a twentieth of a degree to a fifth)
+				At.Add(FTransform(FRotator(DNRand(i, 5) * 90.f, A, 0.f), DNDir(A, E) * Radius, FVector(Size)));
+			}
+			Stars->AddInstances(At, false, false);
+		}
+	}
+	bFound = true;
+	UE_LOG(LogSovereignRealms, Log, TEXT("day and night: the level's sun at %.0f deg up, bearing %.0f, %.1f lux; sky light %s, fog %s, look %s; MPC %s, stars %s, fireflies %s"),
+		SunElev0, SunAz0, SunLux0, Sky ? TEXT("yes") : TEXT("no"), Fog ? TEXT("yes") : TEXT("no"), Look ? TEXT("yes") : TEXT("no"),
+		Params ? TEXT("yes") : TEXT("no"), Stars ? TEXT("yes") : TEXT("no"), FireflySystem ? TEXT("yes") : TEXT("no"));
+}
+
+void UVLDayNight::Tick(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World || !World->HasBegunPlay())
+	{
+		return;
+	}
+	if (!bLooked)
+	{
+		Find();
+	}
+	if (!bFound || !Sun)
+	{
+		return;
+	}
+	const AVLGameState* State = World->GetGameState<AVLGameState>();
+	float T = 300.f;
+	if (CVarDayNight.GetValueOnGameThread() != 0)
+	{
+		T = State ? State->DayBase + (ReadClock() - State->DayClockBase) * State->DayScale : 210.f;
+	}
+	Time = FMath::Fmod(FMath::Fmod(T, CycleSeconds) + CycleSeconds, CycleSeconds);
+	Apply(DeltaSeconds);
+	TickFireflies(DeltaSeconds, Dark);
+	UVLTorch::TickAll(World, DeltaSeconds, Light);
+}
+
+void UVLDayNight::Apply(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	UDirectionalLightComponent* SunC = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
+	UDirectionalLightComponent* MoonC = Moon ? Cast<UDirectionalLightComponent>(Moon->GetLightComponent()) : nullptr;
+
+	// ---- where they stand
+	const float Sweep = VLDNTune(TEXT("SunSweep"), 150.f);
+	FVector SunDir;
+	if (Time < DaySeconds)
+	{
+		const float U = Time / DaySeconds;
+		SunElev = SunElev0 * DNArc(U);
+		SunDir = DNDir(SunAz0 + (U - 0.5f) * Sweep, SunElev);
+	}
+	else
+	{
+		const float V = (Time - DaySeconds) / (CycleSeconds - DaySeconds);
+		SunElev = -VLDNTune(TEXT("SunDip"), 38.f) * DNArc(V);
+		SunDir = DNDir(SunAz0 + Sweep * 0.5f + (360.f - Sweep) * V, SunElev);
+	}
+	// the moon: up from a minute before sunset to a minute after sunrise, on the sun's side of the sky
+	const float Lead = VLDNTune(TEXT("MoonLead"), 60.f);
+	const float W = FMath::Fmod(Time - (DaySeconds - Lead) + CycleSeconds, CycleSeconds) / (CycleSeconds - DaySeconds + 2.f * Lead);
+	const bool bMoonUp = W < 1.f;
+	MoonElev = bMoonUp ? VLDNTune(TEXT("MoonPeak"), 50.f) * DNArc(W) : -10.f;
+	const FVector MoonDir = DNDir(SunAz0 - Sweep * 0.5f + VLDNTune(TEXT("MoonAzOff"), 25.f) + VLDNTune(TEXT("MoonSweep"), 130.f) * W, MoonElev);
+
+	// ---- how light it is
+	Light = DNSmooth(-6.f, 8.f, SunElev);
+	Dark = 1.f - DNSmooth(-9.f, -1.f, SunElev);
+	const float Gold = DNSmooth(-4.f, 3.f, SunElev) * (1.f - DNSmooth(VLDNTune(TEXT("GoldFrom"), 9.f), VLDNTune(TEXT("GoldTo"), 27.f), SunElev));
+	const float MoonK = bMoonUp ? Dark * DNSmooth(1.f, 9.f, MoonElev) : 0.f;
+
+	// ---- the sun. Its turn goes in steps (the shadow maps keep what has not changed between them: a light that turns
+	// every frame redraws them all every frame); its colour and strength move every frame
+	const float Step = FMath::Cos(FMath::DegreesToRadians(VLDNTune(TEXT("SunStep"), 0.2f)));
+	const bool bSunLightsNow = SunElev > -1.f;
+	if (FVector::DotProduct(-Sun->GetActorForwardVector(), SunDir) < Step)
+	{
+		Sun->SetActorRotation((-SunDir).Rotation());
+	}
+	const FLinearColor GoldColor(VLDNTune(TEXT("GoldR"), 1.f), VLDNTune(TEXT("GoldG"), 0.66f), VLDNTune(TEXT("GoldB"), 0.36f));
+	const float Direct = DNSmooth(-1.f, 4.f, SunElev) * (1.f + VLDNTune(TEXT("GoldBoost"), 1.1f) * Gold);
+	// under the horizon it lights the sky only (the dusk's glow, fading as it sinks)
+	const float Glow = DNSmooth(-14.f, -2.f, SunElev);
+	SunC->SetIntensity(SunLux0 * (bSunLightsNow ? FMath::Max(Direct, 0.02f) : Glow * VLDNTune(TEXT("DuskGlow"), 0.6f)));
+	SunC->SetLightColor(DNMix(SunColor0, GoldColor, Gold), false);
+	SunC->SetVolumetricScatteringIntensity(bSunLightsNow ? SunShafts0 * (1.f + VLDNTune(TEXT("GoldShafts"), 0.6f) * Gold) : 0.f);
+	if (bSunLightsNow != bSunLights)
+	{
+		bSunLights = bSunLightsNow;
+		SunC->SetLightingChannels(bSunLightsNow, false, false);
+	}
+	const bool bSunOn = SunElev > -14.f;
+	if (SunC->IsVisible() != bSunOn)
+	{
+		SunC->SetVisibility(bSunOn);
+	}
+	const bool bWantSunShadows = bSunLightsNow;
+	if (bWantSunShadows != bSunShadows)
+	{
+		bSunShadows = bWantSunShadows;
+		SunC->SetCastShadows(bWantSunShadows);
+	}
+
+	// ---- the moon
+	const FLinearColor MoonColor(VLDNTune(TEXT("MoonR"), 0.50f), VLDNTune(TEXT("MoonG"), 0.68f), VLDNTune(TEXT("MoonB"), 1.f));
+	if (MoonC)
+	{
+		const bool bShow = bMoonUp && MoonElev > 0.f && SunElev < 14.f;
+		if (bShow != bMoonShown)
+		{
+			bMoonShown = bShow;
+			MoonC->SetVisibility(bShow);
+		}
+		if (bShow)
+		{
+			if (FVector::DotProduct(-Moon->GetActorForwardVector(), MoonDir) < Step)
+			{
+				Moon->SetActorRotation((-MoonDir).Rotation());
+			}
+			// its light comes with the dark; its disc is as bright from the moment it clears the horizon
+			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 1.15f) * MoonK, 0.02f);
+			MoonC->SetIntensity(Lux);
+			MoonC->SetLightColor(MoonColor, false);
+			const float Disc = VLDNTune(TEXT("MoonDisc"), 0.55f) * DNSmooth(0.f, 6.f, MoonElev) / Lux;
+			MoonC->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc, Disc));
+			MoonC->SetVolumetricScatteringIntensity(VLDNTune(TEXT("MoonShafts"), 1.2f) * MoonK);
+			const bool bWantMoonShadows = !bSunLightsNow;
+			if (bWantMoonShadows != bMoonShadows)
+			{
+				bMoonShadows = bWantMoonShadows;
+				MoonC->SetCastShadows(bWantMoonShadows);
+			}
+		}
+	}
+
+	// ---- the sky light, the fog
+	if (USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr)
+	{
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 2.6f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
+		SkyC->SetIntensity(SkyIntensity0 * K);
+		SkyC->SetLightColor(DNMix(FLinearColor(VLDNTune(TEXT("NightSkyR"), 0.72f), VLDNTune(TEXT("NightSkyG"), 0.84f), 1.f), SkyColor0, Light));
+	}
+	if (UExponentialHeightFogComponent* FogC = Fog ? Fog->GetComponent() : nullptr)
+	{
+		const FLinearColor NightFog(VLDNTune(TEXT("NightFogR"), 0.010f), VLDNTune(TEXT("NightFogG"), 0.020f), VLDNTune(TEXT("NightFogB"), 0.050f));
+		const FLinearColor GoldFog = FogColor0 * FLinearColor(1.25f, 0.95f, 0.7f);
+		FogC->SetFogInscatteringColor(DNMix(NightFog, DNMix(FogColor0, GoldFog, Gold), Light));
+		FogC->SetFogDensity(FogDensity0 * FMath::Lerp(VLDNTune(TEXT("NightFogDensity"), 1.5f), 1.f, Light));
+	}
+
+	// ---- the grade
+	if (Grade)
+	{
+		FPostProcessSettings& S = Grade->Settings;
+		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), 0.f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold;
+		S.WhiteTemp = FMath::Lerp(WhiteTemp0, VLDNTune(TEXT("NightTemp"), 5900.f), Dark) + VLDNTune(TEXT("GoldTemp"), 500.f) * Gold;
+		const float Sat = FMath::Lerp(1.f, VLDNTune(TEXT("NightSat"), 0.92f), Dark) * (1.f + VLDNTune(TEXT("GoldSat"), 0.06f) * Gold);
+		S.ColorSaturation = FVector4(Saturation0.X * Sat, Saturation0.Y * Sat, Saturation0.Z * Sat, Saturation0.W);
+		const float Con = FMath::Lerp(1.f, VLDNTune(TEXT("NightContrast"), 1.04f), Dark);
+		S.ColorContrast = FVector4(Contrast0.X * Con, Contrast0.Y * Con, Contrast0.Z * Con, Contrast0.W);
+		const FLinearColor Gain = DNMix(FLinearColor::White, FLinearColor(VLDNTune(TEXT("NightGainR"), 0.90f), VLDNTune(TEXT("NightGainG"), 0.97f), VLDNTune(TEXT("NightGainB"), 1.10f)), Dark);
+		S.ColorGain = FVector4(Gain.R, Gain.G, Gain.B, 1.0);
+		S.BloomIntensity = Bloom0 * FMath::Lerp(1.f, VLDNTune(TEXT("NightBloom"), 1.25f), Dark);
+	}
+
+	// ---- what the materials are told
+	if (Params)
+	{
+		if (UMaterialParameterCollectionInstance* I = World->GetParameterCollectionInstance(Params))
+		{
+			// the rim light on the troops: the colour of whichever light is up, from where it stands
+			const FLinearColor RimDay = SunColor0 * VLDNTune(TEXT("RimDay"), 0.10f);
+			const FLinearColor RimGold = FLinearColor(1.f, 0.62f, 0.26f) * VLDNTune(TEXT("RimGold"), 1.0f);
+			const FLinearColor RimNight = FLinearColor(0.34f, 0.56f, 1.f) * VLDNTune(TEXT("RimNight"), 0.75f);
+			const float SunShare = DNSmooth(-3.f, 1.f, SunElev);
+			const FLinearColor Rim = DNMix(RimDay, RimGold, Gold) * SunShare + RimNight * MoonK;
+			const FVector To = SunShare > 0.f && !(MoonK > SunShare) ? SunDir : MoonDir;
+			I->SetVectorParameterValue(TEXT("RimColor"), Rim);
+			I->SetVectorParameterValue(TEXT("LightDir"), FLinearColor(float(To.X), float(To.Y), float(To.Z), 0.f));
+			// the clouds (unlit): white by day, gold and rose at dusk, slate blue under the moon
+			const FLinearColor CloudGold(VLDNTune(TEXT("CloudGoldR"), 1.f), VLDNTune(TEXT("CloudGoldG"), 0.70f), VLDNTune(TEXT("CloudGoldB"), 0.48f));
+			const FLinearColor CloudNight = FLinearColor(0.085f, 0.12f, 0.22f) * VLDNTune(TEXT("CloudNight"), 1.f) * (0.45f + 0.55f * MoonK);
+			const FLinearColor CloudDusk(0.30f, 0.26f, 0.36f);
+			FLinearColor Cloud = DNMix(FLinearColor::White, CloudGold, Gold);
+			Cloud = DNMix(CloudDusk, Cloud, DNSmooth(-3.f, 3.f, SunElev));
+			Cloud = DNMix(CloudNight, Cloud, DNSmooth(-9.f, -3.f, SunElev));
+			I->SetVectorParameterValue(TEXT("CloudTint"), Cloud);
+			I->SetScalarParameterValue(TEXT("Night"), Dark);
+			I->SetScalarParameterValue(TEXT("StarFade"), Dark * Dark * VLDNTune(TEXT("Stars"), 1.f));
+		}
+	}
+
+	// ---- the stars
+	if (Stars)
+	{
+		const bool bShow = Dark > 0.02f;
+		if (Stars->IsVisible() != bShow)
+		{
+			Stars->SetVisibility(bShow);
+		}
+		if (bShow)
+		{
+			const APlayerController* PC = World->GetFirstPlayerController();
+			if (const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr)
+			{
+				StarActor->SetActorLocation(Cam->GetCameraLocation());
+			}
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ fireflies
+
+void UVLDayNight::TickFireflies(float DeltaSeconds, float Presence)
+{
+	UWorld* World = GetWorld();
+	if (!FireflySystem || !StarActor)
+	{
+		return;
+	}
+	const int32 Max = CVarFireflies.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFirefliesMax.GetValueOnGameThread(), 0, 8) : 0;
+	const bool bNight = Presence > 0.6f && Max > 0;
+	const APlayerController* PC = World->GetFirstPlayerController();
+	const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
+	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+	const float Far = VLDNTune(TEXT("FireflyFar"), 11000.f);
+	for (int32 i = 0; i < Pockets.Num(); ++i)
+	{
+		FPocket& P = Pockets[i];
+		UNiagaraComponent* Fx = P.Fx.Get();
+		if (P.bOn)
+		{
+			P.Left -= DeltaSeconds;
+			if (P.Left <= 0.f || !bNight || i >= Max || !Cam || FVector::DistSquared(Eye, P.At) > FMath::Square(Far))
+			{
+				// it goes out: no new flies, those in the air live out their few seconds
+				P.bOn = false;
+				P.Rest = 14.f + 30.f * DNRand(++FireflySeed, 71);
+				if (Fx)
+				{
+					Fx->Deactivate();
+				}
+			}
+		}
+		else
+		{
+			P.Rest -= DeltaSeconds;
+		}
+	}
+	if (!bNight || !Cam)
+	{
+		return;
+	}
+	FireflyClock -= DeltaSeconds;
+	if (FireflyClock > 0.f)
+	{
+		return;
+	}
+	FireflyClock = 1.2f;
+	while (Pockets.Num() < Max)
+	{
+		FPocket& P = Pockets.AddDefaulted_GetRef();
+		P.Rest = 2.f + 22.f * DNRand(Pockets.Num(), 70);         // (they do not all come at dusk's first minute)
+	}
+	int32 Free = INDEX_NONE;
+	for (int32 i = 0; i < FMath::Min(Max, Pockets.Num()); ++i)
+	{
+		if (!Pockets[i].bOn && Pockets[i].Rest <= 0.f)
+		{
+			Free = i;
+			break;
+		}
+	}
+	if (Free == INDEX_NONE)
+	{
+		return;
+	}
+	// a place for it: somewhere on the ground in front of the camera, by a tree or by the water. One try a turn.
+	const uint32 Seed = uint32(++FireflySeed);
+	const FVector Fwd = Cam->GetCameraRotation().Vector();
+	// (where the view meets the ground, roughly: from 12 m to 60 m ahead)
+	const float Down = FMath::Max(float(-Fwd.Z), 0.08f);
+	const float Ahead = FMath::Clamp(1500.f / Down, 1200.f, 6000.f);
+	FVector Try = Eye + Fwd * Ahead;
+	const float Ang = DNRand(Seed, 1) * 2.f * PI, Rad = 300.f + 3800.f * FMath::Sqrt(DNRand(Seed, 2));
+	Try += FVector(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad, 0.f);
+	FCollisionQueryParams Q(TEXT("Fireflies"), false);
+	FHitResult Hit;
+	if (!World->LineTraceSingleByChannel(Hit, FVector(Try.X, Try.Y, Eye.Z + 2000.f), FVector(Try.X, Try.Y, Eye.Z - 30000.f), ECC_Visibility, Q))
+	{
+		return;
+	}
+	const AActor* Ground = Hit.GetActor();
+	if (!Ground || Ground->IsA<APawn>() || Ground->ActorHasTag(TEXT("Water")) || Ground->ActorHasTag(TEXT("Backdrop")) || Hit.ImpactNormal.Z < 0.7f)
+	{
+		return;
+	}
+	const FVector At = Hit.ImpactPoint;
+	for (const FPocket& P : Pockets)
+	{
+		if ((P.bOn || P.Rest > 0.f) && FVector::DistSquared2D(P.At, At) < FMath::Square(2200.f))
+		{
+			return;         // (not where one glows or has just glowed)
+		}
+	}
+	bool bGood = false;
+	{
+		// by a tree: a trunk within 6 m
+		TArray<FOverlapResult> Over;
+		World->OverlapMultiByChannel(Over, At + FVector(0.f, 0.f, 120.f), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(600.f), Q);
+		for (const FOverlapResult& O : Over)
+		{
+			const AActor* A = O.GetActor();
+			if (A && (A->IsA<AVLForest>() || A->IsA<AVLTree>()))
+			{
+				bGood = true;
+				break;
+			}
+		}
+	}
+	for (int32 k = 0; k < 4 && !bGood; ++k)
+	{
+		// by the water: water within 8 m
+		const FVector Side = At + FVector(k == 0 ? 800.f : k == 1 ? -800.f : 0.f, k == 2 ? 800.f : k == 3 ? -800.f : 0.f, 0.f);
+		FHitResult W;
+		if (World->LineTraceSingleByChannel(W, Side + FVector(0.f, 0.f, 600.f), Side - FVector(0.f, 0.f, 900.f), ECC_Visibility, Q))
+		{
+			bGood = W.GetActor() && W.GetActor()->ActorHasTag(TEXT("Water"));
+		}
+	}
+	if (!bGood)
+	{
+		return;
+	}
+	FPocket& P = Pockets[Free];
+	UNiagaraComponent* Fx = P.Fx.Get();
+	if (!Fx)
+	{
+		Fx = NewObject<UNiagaraComponent>(StarActor);
+		Fx->SetAbsolute(true, true, true);
+		Fx->SetupAttachment(StarActor->GetRootComponent());
+		Fx->SetAutoActivate(false);
+		Fx->SetAsset(FireflySystem);
+		Fx->SetCastShadow(false);
+		Fx->RegisterComponent();
+		P.Fx = Fx;
+	}
+	P.At = At;
+	P.Left = 22.f + 26.f * DNRand(Seed, 5);
+	P.bOn = true;
+	Fx->SetWorldLocation(At + FVector(0.f, 0.f, 110.f));
+	Fx->Activate(false);
+}

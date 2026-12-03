@@ -1,0 +1,85 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "VLTorch.generated.h"
+
+class AVLKing;
+class UMaterialInterface;
+class UNiagaraComponent;
+class UNiagaraSystem;
+class UPointLightComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+/**
+ * A unit's light in the dark (the owner's call, 2026-12-03), driven by the day and night (UVLDayNight::Daylight).
+ *
+ *   a torch     the King, swordsmen, Builders and whoever else has a free left hand: when it gets dark they take a
+ *               torch from the belt at the left hip and hold it up in the left fist; when it is light enough they put
+ *               it away. Both are ANIMATIONS of the procedural rig, made the way the sword is drawn (AVLKing::UpdateSword):
+ *               the left hand goes back to the hip, closes on the torch, brings it round and up; it catches fire as it
+ *               comes up, and is put out before it goes back. 1.2 s each way.
+ *   a lantern   archers and Jonathan (the bow takes the left hand): a small lantern hung from the belt at the front
+ *               of the left hip, always worn, lit in the dark. Both hands stay free: it burns on while she walks, aims
+ *               and looses, and swings a little with her stride.
+ *   no flicker  each unit has its own thresholds (dark enough to light: daylight under 0.30 .. 0.42; light enough to
+ *               put away: 0.22 more) and waits 0.4 .. 3.4 s of its own before it acts, so the light's edge does not
+ *               switch a torch on and off and an army does not move as one.
+ *   the flame   NS_TorchFlame (Niagara: small cubes of fire and a few embers) on the torch's head, only within 80 m of
+ *               the camera and on at most 48 torches; the head's own glow shows beyond that.
+ *   the light   a small point light without shadows, kept out of the indirect lighting. Only the `vl.Torch.Lights`
+ *               (20) lit ones nearest the camera have theirs on, each eased in and out; the rest show flame only.
+ *
+ * Not a ticking component: UVLDayNight ticks them all in one pass (TickAll), and the unit's rig calls Pose.
+ * Each game does this for itself from the shared clock: nothing of it is replicated.
+ */
+UCLASS()
+class SOVEREIGNREALMS_API UVLTorch : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UVLTorch();
+
+	/** Every unit of the world: who needs a light, the draws and stows, the nearest lights. Daylight: 1 day .. 0 night. */
+	static void TickAll(UWorld* World, float DeltaSeconds, float Daylight);
+	static FString Describe(const UWorld* World);
+	/** 0 none, 1 a torch, 2 a belt lantern. */
+	static int32 KindFor(const AVLKing* Unit);
+
+	bool IsLit() const { return Flame > 0.02f; }
+	bool IsLantern() const { return bLantern; }
+	/** 0 put away .. 1 held up (a torch). */
+	float GetDrawn() const { return Blend; }
+
+private:
+	bool Setup(AVLKing* Unit);
+	void Step(AVLKing* Unit, float Dt, float Daylight);
+	void Pose(AVLKing* Unit);
+	void SetFlameOn(bool bOn);
+
+	bool bSetup = false, bBroken = false, bLantern = false;
+	bool bWant = false;         // dark enough (by its own thresholds)
+	bool bOut = false;          // what it is doing about it, after its own delay
+	bool bGlow = false;         // the head (the glass) wears its lit material
+	bool bFlameOn = false;      // the Niagara flame runs
+	bool bLightAllowed = false; // among the nearest: its point light may shine
+	bool bFlameAllowed = false; // near enough for the flame
+	float Delay = 0.f;
+	float Blend = 0.f;          // the draw: 0 at the belt .. 1 held up
+	float Flame = 0.f;          // 0 out .. 1 burning
+	float LightNow = 0.f;       // the point light's share, eased
+	float Seed = 0.f, Seed2 = 0.f;
+	float Swing = 0.f, SwingVel = 0.f;      // the lantern's
+	float Clock = 0.f;
+	int32 iArmL = -1, iForeL = -1, iBody = -1, iChest = -1;
+	FVector Fist = FVector(0.f, 0.f, -22.f);        // the left fist, in the forearm's frame
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> Mesh;
+	UPROPERTY(Transient)
+	TObjectPtr<UPointLightComponent> Lamp;
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> Fire;
+};

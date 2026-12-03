@@ -39,11 +39,12 @@ struct FVLBuildingState;
 namespace VLNet
 {
 	/** Bumped whenever what the two games send each other changes: a game of another number is refused at the door. */
-	constexpr int32 Protocol = 6;       // 2: the joining player plays any unit; troop ships; the music shared
+	constexpr int32 Protocol = 7;       // 2: the joining player plays any unit; troop ships; the music shared
 	                                    // 3: the joining player's platoons told to the host (recruits join them); its orders shown
 	                                    // 4: a dropped player rejoins the match under way (ClientRejoined, ServerLeaving)
 	                                    // 5: the seat is the original player's alone (?VLId=); leaving keeps it; the host pauses
 	                                    // 6: the harbours' ships on order (AVLGameState::ShipBuilds; ServerHarbour's cancel)
+	                                    // 7: the day and night shared (AVLGameState::DayBase, DayClockBase, DayScale)
 	constexpr int32 DefaultPort = 7777;
 	/** "<project version>-mp<Protocol>-e<VLRules::EconomyFingerprint>": what a joining game shows the host (?VLVer=), and
 	 *  the host compares (a game with other prices is refused too). */
@@ -589,6 +590,18 @@ public:
 	/** The harbours' ships on order, both sides' (the host's UVLHarbours fills it; the joining game's reads it). */
 	UPROPERTY(Replicated)
 	TArray<FVLNetShipBuild> ShipBuilds;
+
+	/** Day and night (UVLDayNight, VLDayNight.h): the time of day is a function of the match clock, the same in both
+	 *  games: DayBase + (the match clock - DayClockBase) x DayScale, seconds into a cycle of 1200 (0 sunrise, 600 sunset).
+	 *  The host's vl.Time moves them. */
+	UPROPERTY(Replicated)
+	float DayBase = 210.f;
+
+	UPROPERTY(Replicated)
+	float DayClockBase = 0.f;
+
+	UPROPERTY(Replicated)
+	float DayScale = 1.f;
 
 	UFUNCTION()
 	void OnRep_Kingdoms();
