@@ -2931,6 +2931,87 @@ Parameters: `Shallow`, `Mid`, `Deep`, `ShallowEnd`, `DeepStart`, `FoamWidth`, `B
 Units are kept out of the water as before: the path grid has no floor under water and the hidden barriers stand on
 the shores (nothing of that changed).
 
+**It moves by what water it is** (2026-12-03, the owner: "gentle waves or swell on open sea; calmer lakes; visible flow
+on rivers; shore foam where water meets land"). `UVLWaterLook::Build` also says what KIND of water each cell is, in the
+same texture's colour: blue how open it is (1 the sea, 0.4 a lake, 0.15 a river), red and green the way a river runs.
+Open water is 10 m and more from any shore; a river is water further than 12 to 22 m by water from any open water (or
+a stretch with none), and it runs to the lowest open water it joins, else to its own lowest end (two floods over the
+water's cells, the current evened out over 5 x 5 cells). `M_VoxWater` draws by it: on the **sea** a swell (bands of
+lighter and darker water that come in sets, with the surface's tilt, and a few whitecaps far out) and **breakers**,
+thin broken lines of foam that run in to the shore one after another from 11 m out; on a **lake** the same at 0.4; in
+a **river** the pixel texture runs with the current in whole texels (two layers half a cycle apart, so it never
+jumps) with streaks of foam on it. The shore's own band of foam is as before. All of it is drawn, in whole texels: the
+sheets' geometry, the path grid, the fog and the shores are untouched. Parameters: `SwellShade`, `Caps`, `BreakGap`,
+`BreakRate`, `BreakReach`, `Breakers`, `FlowOn`, `FlowRate`, `FlowLen`. `vl.Water` logs how many cells are a river's,
+`vl.Water river` a point of one and its way, `vl.Water X Y` the shore's distance and the water's level there.
+Measured: Sundered Isles 688 x 688 cells in 0.09 to 0.19 s (416 of 368,531 water cells a river's), Stonebridge Vale
+624 x 624 in 0.09 s (8,412 of 254,010: its streams). The Valley's stream (`ue59`) is the Water plugin's river and
+moves by the plugin's own material; its block sheet, not drawn, still gives the game its water.
+
+## The water round ships and troops (`UVLWaterFX`, `VLWaterFX.*`; `/Game/FX/water`)
+
+Wakes, spray, splashes, wading, and how a ship is sunk (the owner's brief, 2026-12-03). Looks only: nothing here
+changes a ship, a unit or the water; each game shows its own (a joining game from its copies of the ships), nothing
+replicates, nothing is saved. The particles are Niagara systems of chunky cubes with short lives that shrink away
+(nothing is translucent), built by `Tools/ue/build_water_fx.py` (the editor with `-EnablePlugins=NiagaraToolsets`;
+it makes `M_WaterFX`, the effect type `FXT_Water` and the seven systems from the engine's UpwardMeshBurst emitter; no
+asset is edited by hand). It builds a step every 5 s as the editor ticks and the systems are saved by a second run,
+`PARTS=['finish']`, once they have compiled; its header has the whole procedure. **A system is only ever made where
+there is none**: one deleted and made again at the same path in one editor session is saved broken on 5.9 (its
+graphs' pins no longer agree) and crashes whatever loads it, the game too, so the script refuses, and the old files
+are deleted with the editor closed. After a build each system is loaded in a process of its own
+(`UnrealEditor-Cmd -run=pythonscript`) to be sure. No system reads a user parameter: the steady ones are bursts that
+loop, switched on and off by the game, and sized by scaling the component.
+
+- **Wakes** (`NS_Water_WakeSlow`, and from 6 m/s `NS_Water_Wake`: three times as much, thrown further): a ship
+  making more than 1.5 m/s ahead throws spray out to both sides of its bow, sends squares of foam out flat from it
+  each side (the V of a wake) and leaves flat squares of foam astern over its own beam. Each is drawn for a hull 22 m
+  by 6 m and its component scaled to the ship's own length and beam, and put on the water's surface under the stem
+  each frame (a hull rides a few cm under its pivot, and what lies under the sheet is not seen). Its way is measured
+  from where it is, so the joining game's copies and the glides into a slip have it too; going astern there is none.
+  A component a strength a ship, made when first wanted and switched off while it lies still.
+- **Bow spray** (`NS_Water_BowSpray`): at more than 55% of a troop ship's cruise, ahead, 12 m and more from a shore,
+  a burst over the stem every 2.4 to 5 s.
+- **Splashes** (`UVLWaterFX::Splash(Context, At, Size)`: `NS_Water_SplashSmall`, `_Splash`, `_SplashBig`: a column of
+  cubes, a crown and a ring of foam): a galleon's ball that lands in open water (`AVLGalleon::Land`), a gangplank
+  laid (under it, by the hull), a mast coming down, a hull going under.
+- **Wading** (`NS_Water_Wade`): a unit on the move with its feet under the water (down to the beds, 2 m), or on the
+  wet sand within a stride of open water, kicks up a few cubes and leaves a ripple square. The maps of today let no
+  unit further in than the wet sand (the water wall, no floor under water), so that is where it is seen: a landing
+  party on a beach, a column along the waterline. One component a wading unit, from a pool.
+- **A ship sunk** (the owner: "1-2 pieces break off, then the main ship sinks rather than crumbling, with appropriate
+  water splashes and foam"). The moment a ship is sunk its hull's mesh becomes its **wreck's** (the same hull without
+  the pieces) and the pieces stand where they were, as bodies of their own under Chaos physics (one box each): thrown
+  off to one side, they topple, splash into the sea, float 5.5 s held up by the water (a ripple now and then), then go
+  under and are gone (13 s at most; one that fell on land shrinks away). The hull lists and goes down by the stern as
+  before (6 s, `AVLTroopShip::TickSinking`) while bubbles and foam well up over its length (`NS_Water_Sink`, 8 s) and
+  a big splash marks its stern, its waist and its bow going under. Under the water nothing is seen (the sheets are
+  opaque): that is where everything ends. The rules of a ship's death are as they were (those aboard, the boarders'
+  leap ashore, capture, the harbour's count, saved games): `UVLWaterFX` only watches for a ship that is no longer
+  afloat. A ship sunk out of sight goes down whole.
+  - **The pieces**: `Tools/blender/assets/ship_wrecks.py` builds each ship by its own script and deals its faces out:
+    troop ship and Hulk: the mast with its yard, sail and rigging (`_WreckA`), the crow's nest and topmast
+    (`_WreckB`); galleon: the main mast with its sails and the rigging, the mizzen mast with its sail; scout boat: the
+    mast with the mainsail and the rigging, the jib. A cut mast gets a lid of its own wood on both sides. Then
+    `Tools/ue/import_wrecks.py` (`/Game/FX/water/Wrecks/SM_<Ship>_Wreck`, `_WreckA`, `_WreckB`; a piece gets one box
+    to fall by). The ships' own meshes, deck files and levels are untouched.
+- **The budget** (large naval battles). Everything is culled beyond `vl.Water.FX.Dist` (320 m from the camera;
+  wading 0.45 of it) and for a ship or unit hidden by the fog. At most `vl.Water.FX.Wakes` wakes (12, the nearest the
+  camera), `vl.Water.FX.Wades` wading splashes (24; the units are looked at a twelfth a frame), `vl.Water.FX.PerSecond`
+  splashes a second (10, a burst of 8 let through). One-shot systems come from Niagara's own pool, the wading ones
+  from a pool here, a wake's component stays with its ship. `FXT_Water` (every system's effect type) culls again at
+  160 m, 48 instances in all and 24 of one system. A full wake is about 15 spray
+  cubes and 55 squares of foam alive (a slight one a third of that), a splash 24 to 56 cubes for under a second, a wading unit about 6: twelve wakes,
+  24 wading units and a second's splashes are some 1,900 opaque cubes in a handful of instanced draws, with no
+  shadows cast, no collision and no translucency. `vl.Water.FX 0` switches all of it off.
+- Console: `vl.WaterFX` (what is running and the most there were), `vl.WaterFX splash X Y [0|1|2]`, `spray` (every
+  ship with a wake throws its bow spray now), `wade` (each unit near water: its feet and the water's level), `sink
+  [team]` (the nearest ship of that side to the view takes a blow that sinks it), `ships` (each ship's way and its
+  wake). The check:
+  `Tools/.venv/Scripts/python Tools/water_probe.py [map] [--also MAP] [--only sea,wake,wade,sink]` (one game: the
+  sea and the shore, two ships under way, the bow spray, a broadside into the water, troops along a beach's
+  waterline, an enemy galleon sunk; pictures).
+
 ## The shorelines (`UVLShore`, `VLShore.*`)
 
 Where the land met the sea it was a stone cliff straight into the water on every map, and the islands' coasts were

@@ -38,7 +38,7 @@ namespace
 		}
 	}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdWater(TEXT("vl.Water"), TEXT("vl.Water [rebuild | X Y]: log the water's measured shore (rebuild: measure it again; X Y: the distance to the shore there, cm)"),
+	FAutoConsoleCommandWithWorldAndArgs CmdWater(TEXT("vl.Water"), TEXT("vl.Water [rebuild | river | X Y]: log the water's measured shore (rebuild: measure it again; river: a point of a river and the way it runs; X Y: the distance to the shore there, cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLWaterLook* Look = UVLWaterLook::Get(World);
@@ -50,9 +50,22 @@ namespace
 			{
 				Look->Build();
 			}
+			if (Args.Num() == 1 && Args[0].ToLower() == TEXT("river"))
+			{
+				FVector2D At;
+				if (Look->RiverPoint(At))
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("water: river at %.0f %.0f, running %s"), At.X, At.Y, *Look->FlowAt(At).ToString());
+				}
+				else
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("water: no river in this level"));
+				}
+			}
 			if (Args.Num() >= 2)
 			{
-				UE_LOG(LogSovereignRealms, Log, TEXT("water: %.0f cm from the shore at %s %s"), Look->ShoreDistance(FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]))), *Args[0], *Args[1]);
+				UE_LOG(LogSovereignRealms, Log, TEXT("water: %.0f cm from the shore at %s %s, level %.0f"), Look->ShoreDistance(FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]))), *Args[0], *Args[1],
+					UVLGrid::Get(World) ? UVLGrid::Get(World)->WaterLevelAt(FVector(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]), 0.f)) : 0.f);
 			}
 			UE_LOG(LogSovereignRealms, Log, TEXT("water: %s"), *Look->Describe());
 		}));
@@ -78,8 +91,34 @@ void UVLWaterLook::OnWorldBeginPlay(UWorld& InWorld)
 
 FString UVLWaterLook::Describe() const
 {
-	return DimX > 0 ? FString::Printf(TEXT("%d sheet(s), shore measured on %d x %d cells of %.2f m (%d of water) in %.0f ms, %d material instance(s), depth %s"), Sheets, DimX, DimY, CellSize / 100.f, WaterCells,
+	return DimX > 0 ? FString::Printf(TEXT("%d sheet(s), shore measured on %d x %d cells of %.2f m (%d of water, %d of them a river's) in %.0f ms, %d material instance(s), depth %s"), Sheets, DimX, DimY, CellSize / 100.f, WaterCells, RiverCells,
 		BuildMs, Instances.Num(), CVarWaterDepth.GetValueOnGameThread() != 0 ? TEXT("on") : TEXT("off")) : FString(TEXT("no water measured in this level"));
+}
+
+FVector2D UVLWaterLook::FlowAt(const FVector2D& P) const
+{
+	if (DimX <= 0 || Kinds.Num() != DimX * DimY)
+	{
+		return FVector2D::ZeroVector;
+	}
+	const int32 X = FMath::Clamp(FMath::FloorToInt((P.X - Origin.X) / CellSize), 0, DimX - 1), Y = FMath::Clamp(FMath::FloorToInt((P.Y - Origin.Y) / CellSize), 0, DimY - 1);
+	const FColor K = Kinds[Y * DimX + X];
+	return FVector2D((K.R - 127.5) / 127.5, (K.G - 127.5) / 127.5);
+}
+
+bool UVLWaterLook::RiverPoint(FVector2D& Out) const
+{
+	// the middle one of the river's cells (in the order they lie): a point of it well inside the level
+	int32 Left = RiverCells / 2;
+	for (int32 i = 0; i < Kinds.Num() && RiverCells > 0; ++i)
+	{
+		if (Kinds[i].A && Left-- <= 0)
+		{
+			Out = Origin + FVector2D((i % DimX) + 0.5f, (i / DimX) + 0.5f) * CellSize;
+			return true;
+		}
+	}
+	return false;
 }
 
 float UVLWaterLook::ShoreDistance(const FVector2D& P) const
@@ -147,6 +186,8 @@ void UVLWaterLook::Build()
 	const FBox2D Inside = Grid->GetBounds();
 	TArray<uint8> IsWater;
 	IsWater.Init(0, DimX * DimY);
+	TArray<float> Level;        // the water's surface in each cell (what kind of water it is: below)
+	Level.Init(0.f, DimX * DimY);
 	const FCollisionQueryParams SheetParams(SCENE_QUERY_STAT(VLWaterSheet), true);
 	ParallelFor(DimY, [&](int32 y)
 	{
@@ -172,6 +213,7 @@ void UVLWaterLook::Build()
 				}
 			}
 			// water where nothing stands in it or over it (from above: a start inside a cliff would meet nothing)
+			Level[y * DimX + x] = Z;
 			IsWater[y * DimX + x] = Z > -BIG_NUMBER * 0.5f && !World->LineTraceTestByChannel(FVector(P.X, P.Y, Z + 3000.f), FVector(P.X, P.Y, Z - 30.f), ECC_Visibility, Params) ? 1 : 0;
 		}
 	});
@@ -213,7 +255,161 @@ void UVLWaterLook::Build()
 		// (a water cell's own middle is half a cell from the shore's line)
 		Shore[i] = uint8(FMath::Clamp(FMath::RoundToInt(FMath::Max(D[i] - 0.5f, 0.f) * CellSize / ShoreRange * 255.f), 0, 255));
 	}
-	// the texture: the distance in its alpha (which is never taken for sRGB), white otherwise
+	// ---- what kind of water each cell is (2026-12-03: the water moves by its kind, M_VoxWater): OPEN water is 10 m and
+	// more from any shore (the sea, a lake's middle); a RIVER is water further than 12 to 22 m by water from any open
+	// water (or a stretch with none at all), and it runs to the lowest open water it joins (else to its own lowest end).
+	Kinds.Init(FColor(128, 128, 255, 0), DimX * DimY);
+	{
+		const int32 N = DimX * DimY;
+		const float OpenCells = 1000.f / CellSize;
+		TArray<int32> Comp, Queue, GAny, GSeed;
+		Comp.Init(-1, N);
+		GAny.Init(MAX_int32, N);
+		GSeed.Init(MAX_int32, N);
+		TArray<uint8> SeaComp;          // per stretch of joined water: 1 the sea (it reaches the measured area's edge, or is big)
+		const int32 DX[4] = { 1, -1, 0, 0 }, DY[4] = { 0, 0, 1, -1 };
+		auto Flood = [&](TArray<int32>& G, TArray<int32>& Q)
+		{
+			for (int32 Head = 0; Head < Q.Num(); ++Head)
+			{
+				const int32 I = Q[Head], X = I % DimX, Y = I / DimX;
+				for (int32 k = 0; k < 4; ++k)
+				{
+					const int32 NX = X + DX[k], NY = Y + DY[k], J = NY * DimX + NX;
+					if (NX >= 0 && NY >= 0 && NX < DimX && NY < DimY && IsWater[J] && G[J] > G[I] + 1)
+					{
+						G[J] = G[I] + 1;
+						Q.Add(J);
+					}
+				}
+			}
+		};
+		TArray<int32> AnyQ, SeedQ, Cells;
+		for (int32 Start = 0; Start < N; ++Start)
+		{
+			if (!IsWater[Start] || Comp[Start] >= 0)
+			{
+				continue;
+			}
+			// one stretch of joined water: its cells, its open cells and the lowest of them
+			const int32 Id = SeaComp.Num();
+			Cells.Reset();
+			Cells.Add(Start);
+			Comp[Start] = Id;
+			bool bEdge = false;
+			int32 OpenCount = 0, LowCell = Start;
+			float LowOpen = BIG_NUMBER;
+			for (int32 Head = 0; Head < Cells.Num(); ++Head)
+			{
+				const int32 I = Cells[Head], X = I % DimX, Y = I / DimX;
+				bEdge |= X == 0 || Y == 0 || X == DimX - 1 || Y == DimY - 1;
+				if (D[I] >= OpenCells)
+				{
+					++OpenCount;
+					LowOpen = FMath::Min(LowOpen, Level[I]);
+				}
+				if (Level[I] < Level[LowCell])
+				{
+					LowCell = I;
+				}
+				for (int32 k = 0; k < 4; ++k)
+				{
+					const int32 NX = X + DX[k], NY = Y + DY[k], J = NY * DimX + NX;
+					if (NX >= 0 && NY >= 0 && NX < DimX && NY < DimY && IsWater[J] && Comp[J] < 0)
+					{
+						Comp[J] = Id;
+						Cells.Add(J);
+					}
+				}
+			}
+			SeaComp.Add(bEdge || OpenCount * FMath::Square(CellSize / 100.f) > 30000.f ? 1 : 0);
+			for (const int32 I : Cells)
+			{
+				if (D[I] >= OpenCells)
+				{
+					GAny[I] = 0;
+					AnyQ.Add(I);
+					if (Level[I] <= LowOpen + 30.f)
+					{
+						GSeed[I] = 0;
+						SeedQ.Add(I);
+					}
+				}
+			}
+			if (OpenCount == 0)
+			{
+				GSeed[LowCell] = 0;         // (a river with no open water: it runs to its lowest end)
+				SeedQ.Add(LowCell);
+			}
+		}
+		Flood(GAny, AnyQ);
+		Flood(GSeed, SeedQ);
+		// each cell's current: down the way to the seed, as strong as it is a river
+		TArray<FVector2f> Flow;
+		Flow.Init(FVector2f::ZeroVector, N);
+		ParallelFor(DimY, [&](int32 y)
+		{
+			for (int32 x = 0; x < DimX; ++x)
+			{
+				const int32 I = y * DimX + x;
+				if (!IsWater[I] || GSeed[I] == MAX_int32)
+				{
+					continue;
+				}
+				const float River = GAny[I] == MAX_int32 ? 1.f : FMath::SmoothStep(10.f, 18.f, float(GAny[I]));
+				if (River <= 0.f)
+				{
+					continue;
+				}
+				auto At = [&](int32 X, int32 Y)
+				{
+					const int32 J = Y * DimX + X;
+					return X >= 0 && Y >= 0 && X < DimX && Y < DimY && IsWater[J] && GSeed[J] != MAX_int32 ? float(GSeed[J]) : float(GSeed[I]);
+				};
+				// (a wide stencil: the way by water goes in steps of whole cells)
+				FVector2f Grad(At(x + 1, y) - At(x - 1, y) + 0.5f * (At(x + 2, y) - At(x - 2, y)), At(x, y + 1) - At(x, y - 1) + 0.5f * (At(x, y + 2) - At(x, y - 2)));
+				Flow[I] = -Grad.GetSafeNormal() * River;
+			}
+		});
+		RiverCells = 0;
+		ParallelFor(DimY, [&](int32 y)
+		{
+			for (int32 x = 0; x < DimX; ++x)
+			{
+				const int32 I = y * DimX + x;
+				if (!IsWater[I])
+				{
+					continue;
+				}
+				// evened out over 5 x 5 cells of water
+				FVector2f Sum = FVector2f::ZeroVector;
+				int32 Count = 0;
+				for (int32 dy = -2; dy <= 2; ++dy)
+				{
+					for (int32 dx = -2; dx <= 2; ++dx)
+					{
+						const int32 X = x + dx, Y = y + dy;
+						if (X >= 0 && Y >= 0 && X < DimX && Y < DimY && IsWater[Y * DimX + X])
+						{
+							Sum += Flow[Y * DimX + X];
+							++Count;
+						}
+					}
+				}
+				const FVector2f F = Sum / float(FMath::Max(Count, 1));
+				const float River = FMath::Min(F.Size(), 1.f);
+				const float Open = FMath::Lerp(SeaComp[Comp[I]] ? 1.f : 0.4f, 0.15f, River);
+				Kinds[I] = FColor(uint8(FMath::Clamp(FMath::RoundToInt(127.5f + 127.5f * F.X), 0, 255)), uint8(FMath::Clamp(FMath::RoundToInt(127.5f + 127.5f * F.Y), 0, 255)),
+					uint8(FMath::RoundToInt(Open * 255.f)), River > 0.5f ? 1 : 0);
+			}
+		});
+		for (const FColor& K : Kinds)
+		{
+			RiverCells += K.A;
+		}
+	}
+	// the texture: the distance in its alpha (which is never taken for sRGB); its colour: the kind of water (red and
+	// green the current, 0.5 still; blue how open it is)
 	ShoreTex = UTexture2D::CreateTransient(DimX, DimY, PF_B8G8R8A8, TEXT("VLShoreDistance"));
 	if (!ShoreTex || !ShoreTex->GetPlatformData() || ShoreTex->GetPlatformData()->Mips.Num() == 0)
 	{
@@ -230,9 +426,9 @@ void UVLWaterLook::Build()
 		uint8* Data = static_cast<uint8*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
 		for (int32 i = 0; i < Shore.Num(); ++i)
 		{
-			Data[i * 4 + 0] = 255;
-			Data[i * 4 + 1] = 255;
-			Data[i * 4 + 2] = 255;
+			Data[i * 4 + 0] = Kinds[i].B;
+			Data[i * 4 + 1] = Kinds[i].G;
+			Data[i * 4 + 2] = Kinds[i].R;
 			Data[i * 4 + 3] = Shore[i];
 		}
 		Mip.BulkData.Unlock();

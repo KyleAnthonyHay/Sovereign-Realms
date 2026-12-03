@@ -15,6 +15,12 @@
                water is DefaultDepth from the shore everywhere, with no foam. DepthOn 0: the flat water of before.
                Parameters (on MI_Vox_water, or a map's own instance): Shallow, Mid, Deep (colours), ShallowEnd,
                DeepStart, FoamWidth, BedShow, BedDepth, WaveSlope, DefaultDepth.
+               And it MOVES by what water it is (2026-12-03; the game's texture says so in its colour: red and green
+               the way a river runs, blue how open the water is): the open sea has a swell (bands of lighter and
+               darker water, SwellShade, a few whitecaps, Caps) and breakers running in to the shore (BreakGap cm
+               apart, BreakRate a second, from BreakReach cm out, Breakers their strength); a lake has the same, less;
+               a river's texture runs with its current (FlowRate cycles a second of FlowLen texels, FlowOn) with
+               streaks of foam on it.
   M_VoxLeaves  M_Voxel plus a small wind: every leaf cube bobs on its own and the crown leans a little.
 MI_Vox_water and MI_Vox_leaves are re-parented to them, so every mesh picks them up.
 """
@@ -113,10 +119,31 @@ if (up > 0.5)
     col = lerp(ca, cb, 0.45);
     // glints: the brightest texels of the two layers flare when they meet
     float g = saturate((max(ca.b, cb.b) - 0.72) * 6.0) * saturate((ca.g + cb.g) - 1.05) * 3.0;
-    Glint = saturate(g);
     // ---- depth, as it looks: by how far this point is from the shore (cm)
     float2 suv = (P.xy - Rect.xy) * Rect.zw;
-    float d = lerp(DefaultDepth, Texture2DSampleLevel(Shore, ShoreSampler, suv, 0).a * Range, ShoreOn);
+    float4 st = Texture2DSampleLevel(Shore, ShoreSampler, suv, 0);
+    float d = lerp(DefaultDepth, st.a * Range, ShoreOn);
+    // ---- what water this is (UVLWaterLook, 2026-12-03): st.rg the way a river runs (0.5: still water), st.b how open
+    // it is (1 the sea, less a lake, least a river). Without the game's texture: still water, half open.
+    float2 flow = (st.rg * 2.0 - 1.0) * ShoreOn;
+    float fl = saturate(length(flow) * 1.3) * FlowOn;
+    float open = lerp(0.6, st.b, ShoreOn);
+    // a river: the texture runs with the current in whole texels, two layers half a cycle apart, so it never jumps
+    float2 fdir = flow / max(length(flow), 0.001);
+    float p0 = frac(T * FlowRate), p1 = frac(T * FlowRate + 0.5);
+    float2 wuv = P.xy / 400.0;
+    float3 fa = Texture2DSample(Tex, TexSampler, wuv - fdir * floor(p0 * FlowLen) * texel).rgb;
+    float3 fb = Texture2DSample(Tex, TexSampler, wuv - fdir * floor(p1 * FlowLen) * texel + float2(0.5, 0.31)).rgb;
+    float fw = abs(1.0 - 2.0 * p0);
+    float3 fcol = lerp(fa, fb, fw);
+    col = lerp(col, fcol, fl);
+    // streaks of foam on the current: the texture's bright texels drawn out along it (sampled 2.5 times as long that way)
+    float2 suvw = wuv - fdir * dot(wuv, fdir) * 0.6;
+    float sa = Texture2DSample(Tex, TexSampler, suvw - fdir * floor(p0 * FlowLen) * texel * 0.4).b;
+    float sb = Texture2DSample(Tex, TexSampler, suvw - fdir * floor(p1 * FlowLen) * texel * 0.4 + float2(0.5, 0.31)).b;
+    float streak = (saturate((sa - 0.6) * 5.0) * (1.0 - fw) + saturate((sb - 0.6) * 5.0) * fw) * fl;
+    g *= 1.0 - fl;
+    Glint = saturate(g);
     float shallow = 1.0 - smoothstep(0.0, ShallowEnd, d);
     float deep = smoothstep(ShallowEnd * 0.6, DeepStart, d);
     float detail = dot(col, float3(0.3, 0.4, 0.3)) / 0.6;
@@ -132,15 +159,29 @@ if (up > 0.5)
     float reach = FoamWidth * (0.75 + 0.25 * sin(T * 0.9 + (P.x + P.y) * 0.004));
     float foam = (1.0 - smoothstep(reach * 0.3, reach, d + (n - 0.62) * FoamWidth * 1.6)) * ShoreOn;
     water = lerp(water, float3(0.92, 0.97, 1.0), saturate(foam) * 0.9);
-    col = lerp(col, water, DepthOn);
-    col = lerp(col, float3(0.86, 0.95, 1.0), saturate(g) * lerp(1.0, 1.0 - 0.6 * shallow, DepthOn));
-    // a gentle swell: the surface tilts a little, in steps of two texels (it mirrors the sky, so this is what is seen)
+    // the swell (2026-12-03): long bands of lighter and darker water travelling over the open sea, less on a lake,
+    // hardly on a river; in steps of two texels as the tilt below
     float2 q = floor(P.xy / 12.5) * 12.5;
     float w1 = (q.x * 0.6 + q.y * 0.8) * 0.0105 + T * 0.9;
     float w2 = (q.x * -0.8 + q.y * 0.55) * 0.0061 - T * 0.6;
     float w3 = (q.x + q.y * 0.3) * 0.021 + T * 1.4;
+    float off = saturate(d / 600.0);
+    float sw = sin(w1) + 0.8 * sin(w2) + 0.35 * sin(w3);
+    // (it comes in sets: wide patches of it drifting over the sea, calm water between them, never one even stripe)
+    float sets = saturate(0.5 + 0.5 * sin(q.x * 0.0011 - q.y * 0.0007 + T * 0.10) + 0.45 * sin(q.x * 0.0006 + q.y * 0.0015 - T * 0.07));
+    water *= 1.0 + SwellShade * sw * open * (0.4 + 0.6 * off) * (0.25 + 0.75 * sets);
+    // a few whitecaps on the highest crests, far from the shore, on the sea only
+    float cap = saturate((sw - 1.5) * 4.0) * step(0.7, n) * saturate(open * 2.0 - 1.0) * off * Caps;
+    // breakers: thin broken lines of foam that run in to the shore one after another (not in a river's current)
+    float bph = frac(d / BreakGap + T * BreakRate + Texture2DSample(Tex, TexSampler, P.xy / 3200.0).g * 0.6);
+    float brk = step(bph, 0.13) * step(0.5, n) * (1.0 - smoothstep(BreakReach * 0.35, BreakReach, d)) * smoothstep(reach * 0.7, reach * 1.6, d)
+        * saturate(open * 1.6) * (1.0 - fl) * Breakers * ShoreOn;
+    water = lerp(water, float3(0.92, 0.97, 1.0), saturate(cap + brk + streak * 0.6));
+    col = lerp(col, water, DepthOn);
+    col = lerp(col, float3(0.86, 0.95, 1.0), saturate(g) * lerp(1.0, 1.0 - 0.6 * shallow, DepthOn));
+    // a gentle swell: the surface tilts a little, in steps of two texels (it mirrors the sky, so this is what is seen)
     float2 grad = float2(0.6, 0.8) * cos(w1) + float2(-0.8, 0.55) * cos(w2) * 0.8 + float2(1.0, 0.3) * cos(w3) * 0.35;
-    Wave = normalize(float3(-grad * WaveSlope * DepthOn * (0.4 + 0.6 * saturate(d / 600.0)), 1.0));
+    Wave = normalize(float3(-grad * WaveSlope * DepthOn * (0.4 + 0.6 * off) * lerp(0.3, 1.0, open) * (0.45 + 0.55 * sets), 1.0));
 }
 else
 {
@@ -179,7 +220,10 @@ def water():
                   ("DepthOn", g.scalar("DepthOn", 1.0)), ("DefaultDepth", g.scalar("DefaultDepth", 1100.0)),
                   ("Shallow", colour("Shallow", 0.13, 0.62, 0.55)), ("Mid", colour("Mid", 0.045, 0.27, 0.47)), ("Deep", colour("Deep", 0.012, 0.075, 0.23)),
                   ("ShallowEnd", g.scalar("ShallowEnd", 700.0)), ("DeepStart", g.scalar("DeepStart", 3200.0)), ("FoamWidth", g.scalar("FoamWidth", 150.0)),
-                  ("BedShow", g.scalar("BedShow", 0.6)), ("BedDepth", g.scalar("BedDepth", 70.0)), ("WaveSlope", g.scalar("WaveSlope", 0.05))],
+                  ("BedShow", g.scalar("BedShow", 0.6)), ("BedDepth", g.scalar("BedDepth", 70.0)), ("WaveSlope", g.scalar("WaveSlope", 0.05)),
+                  ("FlowOn", g.scalar("FlowOn", 1.0)), ("FlowRate", g.scalar("FlowRate", 0.3)), ("FlowLen", g.scalar("FlowLen", 96.0)),
+                  ("SwellShade", g.scalar("SwellShade", 0.055)), ("Caps", g.scalar("Caps", 0.5)), ("BreakGap", g.scalar("BreakGap", 420.0)),
+                  ("BreakRate", g.scalar("BreakRate", 0.22)), ("BreakReach", g.scalar("BreakReach", 1100.0)), ("Breakers", g.scalar("Breakers", 0.5))],
                  "pixel water", outputs=[("Glint", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1), ("Wave", CT.CMOT_FLOAT3)])
     vc = g.node(unreal.MaterialExpressionVertexColor)
     tint = g.node(unreal.MaterialExpressionVectorParameter, parameter_name="Tint", default_value=unreal.LinearColor(0.82, 0.95, 1.0, 1))
