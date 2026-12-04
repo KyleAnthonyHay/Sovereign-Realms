@@ -271,7 +271,8 @@ namespace
 	TWeakObjectPtr<UWorld> GTorchWorld;
 	float GTorchSort = 0.f;
 	FVLFireHalos GTorchHalos;
-	FString GTorchDebug;        // (vl.Torches: the last light stepped, as the engine has it)
+	FString GTorchDebug;        // (vl.Torches: the last light stepped, as the engine has it; written only once it has been asked for)
+	bool bGTorchDebug = false;
 	int32 GTorchCount[5] = { 0, 0, 0, 0, 0 };       // torches out, lanterns lit, lights on, flames on, components
 
 	FAutoConsoleCommandWithWorldAndArgs CmdTorches(TEXT("vl.Torches"), TEXT("vl.Torches: how many torches are out, lanterns lit, lights and flames on"),
@@ -307,6 +308,7 @@ int32 UVLTorch::KindFor(const AVLKing* Unit)
 
 FString UVLTorch::Describe(const UWorld* World)
 {
+	bGTorchDebug = true;
 	return FString::Printf(TEXT("torches out %d, lanterns lit %d, their lights on %d (of %d at most), flames %d, units with one %d"),
 		GTorchCount[0], GTorchCount[1], GTorchCount[2], CVarTorchLights.GetValueOnGameThread(), GTorchCount[3], GTorchCount[4]) + TEXT(" | ") + GTorchDebug;
 }
@@ -557,8 +559,11 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			const float Kelvin = bLantern ? GTorchTune.LanternTemp : GTorchTune.TorchTemp;
 			VLFireLampLook(Lamp, GTorchTune.InvSq > 0.5f, Kelvin > 0.f ? Kelvin + 120.f * Warm : 0.f,
 				VLFireColor(bLantern ? GTorchTune.LanternG : GTorchTune.TorchG, bLantern ? GTorchTune.LanternB : GTorchTune.TorchB, Warm));
-			GTorchDebug = FString::Printf(TEXT("%s lamp: intensity %.2f, inverse-square %d, units %d, temperature %d %.0f K, colour %s, radius %.0f, visible %d"), bLantern ? TEXT("lantern") : TEXT("torch"),
-				Lamp->Intensity, int32(Lamp->bUseInverseSquaredFalloff), int32(Lamp->IntensityUnits), int32(Lamp->bUseTemperature), Lamp->Temperature, *Lamp->GetLightColor().ToString(), Lamp->AttenuationRadius, int32(Lamp->IsVisible()));
+			if (bGTorchDebug)
+			{
+					GTorchDebug = FString::Printf(TEXT("%s lamp: intensity %.2f, inverse-square %d, units %d, temperature %d %.0f K, colour %s, radius %.0f, visible %d"), bLantern ? TEXT("lantern") : TEXT("torch"),
+					Lamp->Intensity, int32(Lamp->bUseInverseSquaredFalloff), int32(Lamp->IntensityUnits), int32(Lamp->bUseTemperature), Lamp->Temperature, *Lamp->GetLightColor().ToString(), Lamp->AttenuationRadius, int32(Lamp->IsVisible()));
+			}
 			if (!bLantern && GTorchTune.Wander > 0.f)
 			{
 				Lamp->SetRelativeLocation(LampAt + VLFireWander(Clock, Seed2) * GTorchTune.Wander);
@@ -685,7 +690,9 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		{
 			const FVector At = T->Mesh->GetComponentTransform().TransformPosition(T->bLantern ? FVector(0.f, 0.f, -17.f) : FVector(0.f, 0.f, 56.f));
 			const float Breath = 1.f + 0.5f * GTorchTune.Flicker * VLFireFlicker(T->Clock, T->Seed);
-			Halos.Add(FVector4f(float(At.X), float(At.Y), float(At.Z), GTorchTune.HaloSize * (T->bLantern ? 0.6f : 1.f) * T->Flame * Breath));
+			// (faint at a distance: from the overview a troop's dots would else run together into a string of beads)
+			const float Far = 1.f - 0.5f * TorchSmooth((float(FVector::Dist(Eye, At)) - 2500.f) / 3500.f);
+			Halos.Add(FVector4f(float(At.X), float(At.Y), float(At.Z), GTorchTune.HaloSize * (T->bLantern ? 0.6f : 1.f) * T->Flame * Breath * Far));
 		}
 		if (T->Flame > 0.f || T->bOut)
 		{

@@ -256,12 +256,12 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 		}
 	}
 	// ---- each: eased up and down, flickering, stronger and wider in the dark
-	// (2026-12-04, one family with the torches', VLFirelight.h: the inverse-square falloff, 600 candelas for a fire of
+	// (2026-12-04, one family with the torches', VLFirelight.h: the inverse-square falloff, 450 candelas for a fire of
 	// size 1 (it hangs high over the roof: the ground is 6 to 10 m from it), the torches' amber a shade deeper. It was
 	// 7 with the exponent falloff, an even orange wash 21 m wide. FireTemp > 0: a black body's colour instead.)
 	const UVLDayNight* DN = UVLDayNight::Get(this);
 	const float Night = DN ? DN->Night() : 0.f;
-	const float Strength = VLDNTune(TEXT("FireLight"), 600.f) * FMath::Lerp(VLDNTune(TEXT("FireLightDay"), 0.12f), 1.f, Night);
+	const float Strength = VLDNTune(TEXT("FireLight"), 450.f) * FMath::Lerp(VLDNTune(TEXT("FireLightDay"), 0.12f), 1.f, Night);
 	const float Kelvin = VLDNTune(TEXT("FireTemp"), 0.f), Flicker = VLDNTune(TEXT("FireFlicker"), 0.26f), Wander = VLDNTune(TEXT("FireWander"), 14.f);
 	const bool bInvSq = VLDNTune(TEXT("TorchInvSq"), 1.f) > 0.5f;
 	const float HazeSize = VLDNTune(TEXT("FireHaze"), 600.f);

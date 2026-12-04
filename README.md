@@ -3312,7 +3312,7 @@ takes the struck building's own colours (`User.Tint` its walls', `User.Tint2` it
 
 **A fire's light** (`UVLFX::AddFireLight`; the owner: "fire should emit light in the night time as well"): a whole
 fire has ONE deep-amber point light that flickers and reddens as it dips, high over the burning building (never one a
-particle, no shadows): strong at night (`FireLight` 600 candelas, falling with the square of the distance; the look is
+particle, no shadows): strong at night (`FireLight` 450 candelas, falling with the square of the distance; the look is
 the torches', `VLFirelight.h`), faint by day. At most
 `vl.FX.FireLights` (8; 5 / 4 on Medium / Low) shine at once, those the camera looks at first, and the troops' torches
 give up as many of their own lights: the two share `vl.Torch.Lights`.
@@ -3468,7 +3468,7 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   | Archer's lantern (`LanternLight`, `LanternRadius`) | 6 candelas, inverse-square (curbed together a third as much as the torches) | a small pool, clipped at 7 m | 1, 0.19, 0.03 (`LanternG`, `LanternB`) a little yellower than a torch | 3.8 with the exponent falloff over 9.5 m, 1, 0.38, 0.09 |
   | Spy's lantern | 1500 (unitless) | 6.2 m | 1, 0.47, 0.16 | 900 over 3.2 m |
   | A level's lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m) | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m |
-  | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 600 candelas x the root of its size, inverse-square; x 0.12 by day | clipped at 21 m | 1, 0.12, 0.012 (`FireG`, `FireB`); redder as it dips | 7 with the exponent falloff, 1, 0.27, 0.045 |
+  | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 450 candelas x the root of its size, inverse-square; x 0.12 by day | clipped at 21 m | 1, 0.12, 0.012 (`FireG`, `FireB`); redder as it dips | 7 with the exponent falloff, 1, 0.27, 0.045 |
 
   The levels' lamps are taken over as they are found (`UVLDayNight::TickLamps`: every point light actor of the level;
   nothing is rebuilt in the maps). A torch's flame is 1.4 times the size it first had, with a brighter core.
