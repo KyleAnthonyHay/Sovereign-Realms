@@ -3,10 +3,10 @@
 command inboxes, with what each game holds compared as it goes. The Mac twin of Tools/windows/mp_test.ps1 (the same
 checks; Docs/Multiplayer/TESTING.md):
 
-    python3 Tools/mac/mp_test.py [--map realmv3] [--editor] [--keep]
+    python3 Tools/mac/mp_test.py [--map realmv3] [--editor] [--keep] [--app <path>]
 
-Needs Builds/Mac/SovereignRealms.app from `sh Tools/mac/package.sh Development` (the command inbox and vl.* are a
-Development build's). Both games run from that one app; the app is sandboxed, so its Saved folder (the inboxes, the
+Needs Builds/Mac/SovereignRealms-Development.app from `sh Tools/mac/package.sh Development` (the command inbox and
+vl.* are a Development build's; --app <path> runs another app). Both games run from that one app; the app is sandboxed, so its Saved folder (the inboxes, the
 dumps) and the two logs are in its container, ~/Library/Containers/com.YourCompany.SovereignRealms.
 --editor runs the two games from the editor's binaries instead (UnrealEditor <project> -game, after
 `sh Tools/mac/editor.sh build`: no package needed); then the inboxes, dumps and logs are in the project's Saved folder.
@@ -21,7 +21,7 @@ import sys
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-APP = os.path.join(ROOT, "Builds", "Mac", "SovereignRealms.app")
+APP = os.path.join(ROOT, "Builds", "Mac", "SovereignRealms-Development.app")
 EXE = os.path.join(APP, "Contents", "MacOS", "SovereignRealms")
 CONTAINER = os.path.expanduser("~/Library/Containers/com.YourCompany.SovereignRealms/Data")
 SAVED = os.path.join(CONTAINER, "Library", "Application Support", "Epic", "SovereignRealms", "Saved")
@@ -504,7 +504,12 @@ def main():
     ap.add_argument("--map", default="realmv3")
     ap.add_argument("--editor", action="store_true")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--app", default="", help="another packaged app than Builds/Mac/SovereignRealms-Development.app")
     a = ap.parse_args()
+    if a.app:
+        global APP, EXE
+        APP = os.path.abspath(a.app)
+        EXE = os.path.join(APP, "Contents", "MacOS", "SovereignRealms")
     if a.editor:
         use_editor()
     if not os.path.isfile(EXE):

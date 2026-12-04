@@ -20,7 +20,7 @@ Both games must be the same build, or the host refuses the other one (the messag
 
    ```sh
    sh Tools/mac/editor.sh build          # compiles; a compile error here is the first thing to report
-   sh Tools/mac/package.sh Development   # Builds/Mac/SovereignRealms.app, with the ~ console and a log
+   sh Tools/mac/package.sh Development   # Builds/Mac/SovereignRealms-Development.app, with the ~ console and a log
    ```
 
 3. On each machine start the game and open **MULTIPLAYER** on the title screen. The small line at the bottom of that
