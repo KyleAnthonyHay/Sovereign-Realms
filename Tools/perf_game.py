@@ -47,7 +47,18 @@ SCENES = {
 
 
 def proc_stats(pid):
-    """(cpu seconds, working set MB, private MB) of a process, from PowerShell (no psutil here)."""
+    """(cpu seconds, working set MB, private MB) of a process, from PowerShell (no psutil here); on macOS from ps
+    (the resident size stands for both memory figures)."""
+    if not vl_env.WINDOWS:
+        out = subprocess.run(["ps", "-o", "cputime=,rss=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
+        try:
+            days, _, clock = out[0].rpartition("-")
+            secs = 0.0
+            for part in clock.split(":"):
+                secs = secs * 60 + float(part)
+            return secs + 86400 * int(days or 0), int(out[1]) // 1024, int(out[1]) // 1024
+        except (IndexError, ValueError):
+            return None
     ps = ("$p = Get-Process -Id %d -ErrorAction SilentlyContinue; if ($p) { '{0} {1} {2}' -f $p.TotalProcessorTime.TotalSeconds, "
           "[int]($p.WorkingSet64/1MB), [int]($p.PrivateMemorySize64/1MB) }" % pid)
     out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True).stdout.strip()

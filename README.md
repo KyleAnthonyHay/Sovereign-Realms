@@ -3529,6 +3529,17 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   10 min each, M5 Pro on mains, window uncapped): before 61.8 fps (GPU 15.5 ms, game thread 1.6 ms), after 61.3 fps
   (GPU 15.7, 1.6): the same within the battles' variation; the runtime GPU settings flipped in one scene: within
   0.2 ms. No thermal or performance warning in either run, no drift beyond the battle growing. Content 861 -> 806 MB.
+- **The Mac on UE 5.9** (4 Dec 2026, `dev` at `01a304df` merged into `mac`). The Apple Silicon pass above carries over
+  unchanged: 5.9's Mac defaults are still Metal 2.4, SM5 + SM6, universal binaries and ray tracing on
+  (`BaseEngine.ini`), and `GMetalResourcePurgeOnDelete` still starts at 1, so every line of `Config/Mac/MacEngine.ini`
+  still does its work, and the `RHI_RAYTRACING=1` of the two `Target.cs` files is still needed with the installed
+  engine. The one new question was Nanite, since the Valley's terrain and scenery are the game's first Nanite meshes
+  and the Mac runs `r.Nanite=0` (it draws their fallback, the full mesh). Measured with `python3 Tools/perf_game.py
+  valley --ab "nanite_on=r.Nanite 1|r.Nanite 0;..."` (it now runs on macOS too; the editor binary `-game`, 1920 x 1080,
+  M5 Pro, Hard against Hard): the hero view 35.8 fps (GPU 27.2 ms), the overview's angle 54.1 fps (GPU 17.9 ms, game
+  thread 2.6 ms); at the hero view later in the battle `r.Nanite 1` 31.7 fps against `r.Nanite 0` 32.5 fps: no
+  difference, so the profile stays as it was. The Valley is bound by the GPU on the Mac; Settings > Dynamic resolution
+  is the lever for it. `Saved/Perf/mac59_valley/` holds the captures.
 - **Music** is not loaded at all while its setting is 0; above 0 one song at a time is loaded in the background.
 - **Packaging**: `sh Tools/mac/package.sh` builds Shipping (no console, no log, no command inbox, symbols stripped);
   `sh Tools/mac/package.sh Development` for tests (on Windows `Tools\windows\package.ps1`, the same two builds: see
