@@ -2,7 +2,9 @@
 """Frame time, CPU, GPU and memory of a battle that plays itself, in the editor binary with -game (no packaging):
 the same scenes on two engines (the 5.8 baseline and the 5.9 trial of Docs/UE59).
 
-    python Tools/perf_game.py <scene> [--tag TAG] [--seconds 30] [--warmup 75] [--res 1920x1080]
+    python Tools/perf_game.py <scene> [--tag TAG] [--seconds 30] [--warmup 75] [--res 1920x1080] [--highdpi]
+                              [--set "cmd,cmd"] [--ab "label=cmd,cmd|restore,restore;..."] [--ab-seconds 15] [--ab-repeat 1]
+                              [--allow-res-mismatch]
     scenes: realmv3   L_RealmV3, AI against AI (Hard, Test World): 'battle' = the postcard overview over the armies,
                       'terrain' = the free camera over plateau A's rim and the pass (Tools/windows/realmv3_perf.ps1)
             havensound L_HavenSound, AI against AI: 'sound' = the postcard overview of the whole sound (terrain, sea, shore)
@@ -11,13 +13,29 @@ the same scenes on two engines (the 5.8 baseline and the 5.9 trial of Docs/UE59)
     VL_PROBE_PROJECT   the .uproject (default: this checkout's)
 
 Per view: 30 s of Unreal's CSV profiler (Tools/perf_csv.py: fps, frame, game, draw, GPU, RHIT), the game process's
-CPU (percent of one core, averaged over the capture), its working set and private bytes at the end of the capture,
-and a screenshot (vl.Shot). Everything goes to Saved/Perf/<tag>/ (CSV, summary.txt, game.log, PNGs).
+CPU (percent of one core, averaged over the capture), its memory at the end of the capture (Windows: working set and
+private bytes; macOS: the resident size, said once), and a screenshot (vl.Shot). Everything goes to Saved/Perf/<tag>/
+(CSV, summary.txt, game.log, PNGs).
+
+The resolution is checked, not assumed: every capture's own metadata (the CSV's systemresolution.resx/resy: the back
+buffer the engine really made) is compared with --res. The summary's first line says "requested WxH, observed WxH";
+a capture at another size is marked RESOLUTION MISMATCH and the run exits 3 (--allow-res-mismatch: 0, still marked).
+It does happen: a window larger than the desktop's work area is shrunk by the engine (a 1920x1080 window on a Retina
+MacBook whose desktop is 1736x1133 points came out 1447x1085, and was published as 1920x1080). --highdpi starts the
+game with bAllowHighDPIInGameMode=True, so that on a Retina display the window is counted in the display's real
+pixels and 1920x1080 fits (the window is then 960x540 points on the screen).
+
+--ab: each item at the first view, the battle running: the item's restore commands first ("off": the baseline, measured
+again for every item, right before it), then its commands ("on"), --ab-seconds each; --ab-repeat N runs that pair
+N times (off, on, off, on: the battle and the time of day move on, so only a pair measured back to back is compared),
+and the summary gives the means and the difference. The game's own frame caps are off for the run (t.MaxFPS 0,
+vl.Opt.IdleThrottle 0, vl.Opt.ThermalGuard 0).
 """
 import argparse
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -46,9 +64,36 @@ SCENES = {
 }
 
 
+def memory_text(stats):
+    if not stats:
+        return "memory unknown"
+    if stats[2] is None:
+        return "rss %d MB" % stats[1]
+    return "working set %d MB, private %d MB" % (stats[1], stats[2])
+
+
+def csv_resolution(path):
+    """(width, height) of the back buffer during a capture, from the CSV's metadata row; None if it is not there."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        meta = next((line for line in f if line.startswith("[") and "[systemresolution.resx]" in line), "")
+    x = re.search(r"\[systemresolution\.resx\],(\d+)", meta)
+    y = re.search(r"\[systemresolution\.resy\],(\d+)", meta)
+    return (int(x.group(1)), int(y.group(1))) if x and y else None
+
+
+def png_size(path):
+    """(width, height) from a PNG's header."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(24)
+        return struct.unpack(">II", head[16:24]) if head[:8] == b"\x89PNG\r\n\x1a\n" else None
+    except OSError:
+        return None
+
+
 def proc_stats(pid):
-    """(cpu seconds, working set MB, private MB) of a process, from PowerShell (no psutil here); on macOS from ps
-    (the resident size stands for both memory figures)."""
+    """(cpu seconds, working set MB, private MB) of a process, from PowerShell (no psutil here); on macOS from ps:
+    (cpu seconds, resident size MB, None): ps has no private-bytes figure, and the resident size is not one."""
     if not vl_env.WINDOWS:
         out = subprocess.run(["ps", "-o", "cputime=,rss=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
         try:
@@ -56,7 +101,7 @@ def proc_stats(pid):
             secs = 0.0
             for part in clock.split(":"):
                 secs = secs * 60 + float(part)
-            return secs + 86400 * int(days or 0), int(out[1]) // 1024, int(out[1]) // 1024
+            return secs + 86400 * int(days or 0), int(out[1]) // 1024, None
         except (IndexError, ValueError):
             return None
     ps = ("$p = Get-Process -Id %d -ErrorAction SilentlyContinue; if ($p) { '{0} {1} {2}' -f $p.TotalProcessorTime.TotalSeconds, "
@@ -70,14 +115,18 @@ def proc_stats(pid):
 
 
 class Game:
-    def __init__(self, exe, url, res, log):
+    def __init__(self, exe, url, res, log, highdpi=False):
         self.log = log
         for p in (INBOX, log):
             if os.path.exists(p):
                 os.remove(p)
         w, h = res.split("x")
+        extra = []
+        if highdpi:      # the window counted in the display's real pixels (a Retina Mac: 1920x1080 then fits the desktop)
+            extra = ["-ini:Engine:[/Script/Engine.UserInterfaceSettings]:bAllowHighDPIInGameMode=True",
+                     "-ini:Engine:[/Script/Engine.UserInterfaceSettings]:bAllowHighDpiWhenUnattended=True"]
         self.proc = subprocess.Popen([exe, PROJECT, url, "-game", "-windowed", "-ResX=" + w, "-ResY=" + h, "-WinX=40", "-WinY=40",
-                                      "-nosplash", "-unattended", "-NoVSync", "-FIXEDSEED", "-VLInbox=" + INBOX_NAME, "-abslog=" + log])
+                                      "-nosplash", "-unattended", "-NoVSync", "-FIXEDSEED", "-VLInbox=" + INBOX_NAME, "-abslog=" + log] + extra)
 
     def text(self):
         try:
@@ -117,8 +166,14 @@ def main():
     ap.add_argument("--seconds", type=int, default=30)
     ap.add_argument("--warmup", type=int, default=75)
     ap.add_argument("--res", default="1920x1080")
-    ap.add_argument("--ab", default="", help='"label=cmd,cmd|restore,restore;..." A/B settings at the first view, 15 s each')
+    ap.add_argument("--ab", default="", help='"label=cmd,cmd|restore,restore;..." A/B settings at the first view: restore (off) then cmd (on)')
+    ap.add_argument("--set", default="", help='"cmd,cmd": console commands for the whole run, sent before the warm-up (the state the views and the A/B are measured in)')
+    ap.add_argument("--ab-seconds", type=int, default=15)
+    ap.add_argument("--ab-repeat", type=int, default=1, help="off/on pairs an item")
+    ap.add_argument("--highdpi", action="store_true", help="the window in the display's real pixels (Retina Macs)")
+    ap.add_argument("--allow-res-mismatch", action="store_true", help="exit 0 even when a capture was not at --res")
     a = ap.parse_args()
+    want = tuple(int(n) for n in a.res.lower().split("x"))
     level, opts, views = SCENES[a.scene]
     tag = a.tag or a.scene
     out = os.path.join(SAVED, "Perf", tag)
@@ -130,15 +185,21 @@ def main():
     before = set(os.listdir(CSVDIR)) if os.path.isdir(CSVDIR) else set()
     print("engine %s, %s %s" % (vl_env.engine_root(), level, a.res), flush=True)
     t0 = time.time()
-    g = Game(exe, "/Game/Maps/" + level + opts, a.res, log)
-    lines = ["%s %s, %s, %d s a view, engine %s" % (level, opts, a.res, a.seconds, vl_env.engine_root())]
+    g = Game(exe, "/Game/Maps/" + level + opts, a.res, log, a.highdpi)
+    lines = ["%s %s, requested %s, observed (pending), %d s a view, engine %s" % (level, opts, a.res, a.seconds, vl_env.engine_root())]
+    observed = {}       # capture name -> (w, h) of its back buffer
+    results = {}        # capture name -> perf_csv summary
     try:
         g.wait(r"LogSovereignRealms", 600)
         up = time.time() - t0
         time.sleep(5)
-        g.send(["t.MaxFPS 0", "vl.Opt.IdleThrottle 0", "r.VSync 0", "vl.Menu 0", "vl.Battle"])
+        g.send(["t.MaxFPS 0", "vl.Opt.IdleThrottle 0", "vl.Opt.ThermalGuard 0", "r.VSync 0", "vl.Menu 0", "vl.Battle"])
         print("in the match after %.0f s; warming up %d s" % (up, a.warmup), flush=True)
         lines.append("in the match after %.0f s" % up)
+        preset = [c.strip() for c in a.set.split(",") if c.strip()]
+        if preset:
+            g.send(preset)
+            lines.append("set for the whole run: " + ", ".join(preset))
         for _ in range(max(1, a.warmup // 15)):
             time.sleep(15)
             g.send(["vl.Menu 0"])
@@ -163,24 +224,45 @@ def main():
             dst = os.path.join(out, name + ".csv")
             shutil.copy(os.path.join(CSVDIR, new[-1]), dst)
             s = perf_csv.summary(dst)
-            row = ("%s: %.1f fps | frame %.2f ms (99th %.2f, worst %.1f) | game %.2f, draw %.2f, gpu %.2f, rhit %.2f | cpu %.0f %% of a core"
-                   " | working set %d MB, private %d MB") % (name, s["fps"], s["frame"], s["p99"], s["worst"], s["game"], s["draw"], s["gpu"],
-                                                             s["rhit"], cpu, s1[1] if s1 else -1, s1[2] if s1 else -1)
-            print(row, flush=True)
-            lines.append(row)
+            results[name] = s
+            got = csv_resolution(dst)
+            observed[name] = got
             shot = os.path.join(SHOTS, "perf_%s_%s.png" % (tag, name))
+            shot_size = png_size(shot)
             if os.path.exists(shot):
                 shutil.copy(shot, os.path.join(out, name + ".png"))
+            size = "%dx%d" % got if got else "unknown size"
+            if got != want:
+                size += " RESOLUTION MISMATCH (requested %s)" % a.res
+            if shot_size and got and tuple(shot_size) != got:
+                size += ", screenshot %dx%d" % tuple(shot_size)
+            row = ("%s: %s | %.1f fps | frame %.2f ms (99th %.2f, worst %.1f) | game %.2f, draw %.2f, gpu %.2f, rhit %.2f | cpu %.0f %% of a core"
+                   " | %s") % (name, size, s["fps"], s["frame"], s["p99"], s["worst"], s["game"], s["draw"], s["gpu"], s["rhit"], cpu, memory_text(s1))
+            print(row, flush=True)
+            lines.append(row)
 
         for name, cmd in views:
             capture(name, [cmd], a.seconds)
-        # --ab "label=cmd,cmd|restore,restore;...": each at the first view for 15 s, then put back
+        # --ab "label=cmd,cmd|restore,restore;...": at the first view, off (the restore commands) then on, in pairs
         for item in [x for x in a.ab.split(";") if x.strip()]:
             label, _, rest = item.partition("=")
+            label = label.strip()
             sets, _, restore = rest.partition("|")
-            capture("ab_" + label.strip(), [views[0][1]] + [c.strip() for c in sets.split(",") if c.strip()], 15)
-            g.send([c.strip() for c in restore.split(",") if c.strip()])
+            sets = [c.strip() for c in sets.split(",") if c.strip()]
+            restore = [c.strip() for c in restore.split(",") if c.strip()]
+            for n in range(1, max(1, a.ab_repeat) + 1):
+                capture("ab_%s_off%d" % (label, n), [views[0][1]] + restore, a.ab_seconds)
+                capture("ab_%s_on%d" % (label, n), [views[0][1]] + sets, a.ab_seconds)
+            g.send(restore)
             time.sleep(3)
+            off = [results["ab_%s_off%d" % (label, n)] for n in range(1, max(1, a.ab_repeat) + 1)]
+            on = [results["ab_%s_on%d" % (label, n)] for n in range(1, max(1, a.ab_repeat) + 1)]
+            m = lambda rows, k: sum(r[k] for r in rows) / len(rows)      # noqa: E731
+            row = "A/B %s (%s): off %.1f fps, gpu %.2f ms, frame %.2f ms | on %.1f fps, gpu %.2f ms, frame %.2f ms | gpu %+.2f ms, fps %+.1f (%d pair(s) of %d s)" % (
+                label, ", ".join(sets), m(off, "fps"), m(off, "gpu"), m(off, "frame"), m(on, "fps"), m(on, "gpu"), m(on, "frame"),
+                m(on, "gpu") - m(off, "gpu"), m(on, "fps") - m(off, "fps"), len(on), a.ab_seconds)
+            print(row, flush=True)
+            lines.append(row)
         g.send(["vl.Battle"])
         time.sleep(1)
     finally:
@@ -198,9 +280,19 @@ def main():
     battle = re.findall(r"battle: .*", g.text())
     if battle:
         lines.append("last battle line: " + battle[-1][:300])
+    sizes = sorted(set(v for v in observed.values() if v))
+    wrong = sorted(k for k, v in observed.items() if v != want)
+    seen = ", ".join("%dx%d" % v for v in sizes) or "unknown (no capture)"
+    lines[0] = lines[0].replace("observed (pending)", "observed %s%s" % (seen, " RESOLUTION MISMATCH in %d capture(s)" % len(wrong) if wrong or not observed else ""))
+    print(lines[0])
     with open(os.path.join(out, "summary.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print("captures: " + out)
+    if wrong or not observed:
+        print("RESOLUTION MISMATCH: requested %s, observed %s (%s). The numbers are not %s numbers%s." % (
+            a.res, seen, ", ".join(wrong) or "no capture", a.res,
+            "; on a Retina Mac try --highdpi" if vl_env.MAC and not a.highdpi else ""))
+        return 0 if a.allow_res_mismatch else 3
     return 0
 
 

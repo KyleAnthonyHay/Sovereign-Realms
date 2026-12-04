@@ -968,19 +968,20 @@ void AVLGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 void AVLGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	// A size or mode given on the command line (the capture scripts' -windowed -ResX= -ResY=, -fullscreen) is left
+	// alone on every platform, and does not use the once-per-install default below up.
+	int32 IgnoredSize = 0;
+	const bool bCommandLine = FParse::Param(FCommandLine::Get(), TEXT("windowed")) || FParse::Param(FCommandLine::Get(), TEXT("fullscreen"))
+		|| FParse::Value(FCommandLine::Get(), TEXT("ResX="), IgnoredSize) || FParse::Value(FCommandLine::Get(), TEXT("ResY="), IgnoredSize);
 #if PLATFORM_WINDOWS
 	// Windows: borderless full screen at the desktop's own resolution by default (user request 2026-11-23; a fresh
 	// install starts that way: Config/Windows/WindowsGameUserSettings.ini). Once per install, under a key of its own,
 	// a saved window is made full screen: the installs from before, which the Mac's rule below had put in a window.
-	// From then on the player's choice is kept (Settings > Display mode, F11 / Alt+Enter). A size or mode given on
-	// the command line (the capture scripts' -windowed -ResX=) is left alone, and does not use the one time up.
+	// From then on the player's choice is kept (Settings > Display mode, F11 / Alt+Enter).
 	if (!GIsEditor && GEngine && GConfig)
 	{
 		bool bDone = false;
-		int32 Ignored = 0;
 		GConfig->GetBool(TEXT("SovereignRealms.Video"), TEXT("FullscreenByDefault"), bDone, GGameUserSettingsIni);
-		const bool bCommandLine = FParse::Param(FCommandLine::Get(), TEXT("windowed")) || FParse::Param(FCommandLine::Get(), TEXT("fullscreen"))
-			|| FParse::Value(FCommandLine::Get(), TEXT("ResX="), Ignored) || FParse::Value(FCommandLine::Get(), TEXT("ResY="), Ignored);
 		if (!bDone && !bCommandLine)
 		{
 			UVLGraphics::SetDisplay(UVLGraphics::DisplayBorderless, FIntPoint::ZeroValue);     // (made in UVLGraphics' next tick, and saved)
@@ -992,12 +993,13 @@ void AVLGameMode::BeginPlay()
 #else
 	// A window by default, not full screen (full screen grabbed the mouse badly on the Mac, user request 2026-11-21):
 	// once per install, a saved full-screen mode is put back to a window (16:9, 85% of the desktop, at most 1600 x 900).
-	// F11 / Alt+Enter still toggle full screen, and that choice is kept from then on.
+	// F11 / Alt+Enter still toggle full screen, and that choice is kept from then on. As on Windows, a run with its
+	// own size or mode on the command line keeps it (it used to be replaced here on a fresh install).
 	if (!GIsEditor && GEngine && GConfig)
 	{
 		bool bDone = false;
 		GConfig->GetBool(TEXT("SovereignRealms.Video"), TEXT("WindowedByDefault"), bDone, GGameUserSettingsIni);
-		if (!bDone)
+		if (!bDone && !bCommandLine)
 		{
 			if (UGameUserSettings* S = GEngine->GetGameUserSettings())
 			{
