@@ -2,17 +2,24 @@
 The editor on Windows:  powershell -ExecutionPolicy Bypass -File Tools\windows\editor.ps1 [open|quit|build|start|rebuild]
 (or double-click Tools\windows\Editor.bat).
   open (the default)   build SovereignRealmsEditor if the editor is not running, then open the project in it
-  quit                 save dirty packages, close the editor, wait until the process and the MCP port are gone
+  quit [-Force]        save dirty packages, close the editor, wait until the process and the MCP port are gone
   build                build SovereignRealmsEditor (the editor must be closed); the log in Saved\build_editor.log
   start                open the project and wait for the editor's MCP server (port 8000) and the Python bridge
   rebuild              quit + build + start
-The counterpart of Tools/mac/editor.sh. The engine: $env:UE_ROOT, else the installed version of the .uproject's EngineAssociation (5.9 on the ue59 branch), else the newest UE_5.*
-(Tools\windows\_env.ps1). An editor of another version than the project's is not opened unless -AllowEngineMismatch
-is given: saving an asset from a newer editor makes it unreadable to the project's own version (the Mac's).
+The counterpart of Tools/mac/editor.sh. The engine: the installed release of the .uproject's EngineAssociation (5.9),
+exactly, or $env:UE_ROOT for a comparison on another engine (Tools\windows\_env.ps1). An editor of another version
+than the project's is not opened unless -AllowEngineMismatch is given: saving an asset from a newer editor makes it
+unreadable to the project's own version (the Mac's).
+"The editor" is the UnrealEditor.exe whose command line holds THIS checkout's .uproject and no -game: a game probe
+in the editor binary (Tools\perf_game.py and friends) and an editor open on another project or worktree are never
+closed or killed. quit stops, leaving the editor open, when the dirty packages could not be saved; -Force quits
+anyway (unsaved work is lost).
+(The process filter and the save check date from 4 Dec 2026 and were written on the Mac: not yet run on Windows.)
 #>
 param(
     [Parameter(Position = 0)][ValidateSet('open', 'quit', 'build', 'start', 'rebuild')][string]$Command = 'open',
-    [switch]$AllowEngineMismatch
+    [switch]$AllowEngineMismatch,
+    [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\_env.ps1"
@@ -20,7 +27,20 @@ $ErrorActionPreference = 'Stop'
 $UE = Get-VLEngineRoot
 $Port = 8000
 
-function Get-Editor { @(Get-Process -Name 'UnrealEditor' -ErrorAction SilentlyContinue) }
+function Get-Editor {
+    # this project's editor only: its command line names this .uproject (either kind of slash) and has no -game
+    $project = $VLProject.Replace('/', '\')
+    $found = @()
+    foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'UnrealEditor.exe'" -ErrorAction SilentlyContinue)) {
+        if ([string]::IsNullOrEmpty($p.CommandLine)) { continue }
+        $line = $p.CommandLine.Replace('/', '\')
+        if ($line.IndexOf($project, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        if ($p.CommandLine -match '(^|\s)-game(\s|$)') { continue }
+        $proc = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
+        if ($proc) { $found += $proc }
+    }
+    return , $found
+}
 function Test-Running { (Get-Editor).Count -gt 0 }
 function Test-Listening {
     $client = New-Object System.Net.Sockets.TcpClient
@@ -41,17 +61,37 @@ function Invoke-Bridge([string]$Code, [int]$Seconds) {
 }
 
 function Stop-Editor {
-    if (Test-Running) {
-        # unsaved packages put up a save dialog that blocks the quit: save them through the Python bridge first
-        [void](Invoke-Bridge 'import unreal; unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)' 20)
-        foreach ($p in Get-Editor) { [void]$p.CloseMainWindow() }
+    $mine = Get-Editor
+    if ($mine.Count -eq 0) { Write-Host 'editor closed (this project''s editor was not open)'; return $true }
+    $ids = @($mine | ForEach-Object { $_.Id })
+    # unsaved packages put up a save dialog that blocks the quit: save them through the Python bridge first, and
+    # carry on only when that worked (the snippet fails when the save does, or when the bridge does not answer)
+    $saved = Invoke-Bridge 'import unreal; assert unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)' 60
+    if (-not $saved) {
+        if (-not $Force) {
+            Write-Host "the editor (process $($ids -join ', ')) could not save its dirty packages (or its Python bridge did not answer): not quitting."
+            Write-Host 'Save in the editor and run this again, or lose the unsaved work: editor.ps1 quit -Force'
+            return $false
+        }
+        Write-Host 'warning: the dirty packages were not saved; quitting anyway (-Force)'
     }
+    foreach ($p in $mine) { [void]$p.CloseMainWindow() }
     $i = 0
-    while ((Test-Running) -or (Test-Listening)) {
+    while ($true) {
+        $alive = @($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+        if ($alive.Count -eq 0 -and -not (Test-Listening)) { break }
         $i++
-        if ($i -eq 40) { Get-Editor | Stop-Process -Force -ErrorAction SilentlyContinue }
-        if ($i -gt 45) { Get-Process -Name 'CrashReportClient*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
-        if ($i -gt 90) { Write-Host 'editor did not quit'; return $false }
+        # only this project's editor is ever killed, and only its own crash reporter (a child of it)
+        if ($i -eq 40) { foreach ($id in $alive) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }
+        if ($i -gt 45) {
+            Get-CimInstance -ClassName Win32_Process -Filter "Name LIKE 'CrashReportClient%'" -ErrorAction SilentlyContinue |
+                Where-Object { $ids -contains $_.ParentProcessId } |
+                ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        }
+        if ($i -gt 90) {
+            if ($alive.Count -eq 0) { Write-Host "this project's editor is closed, but port $Port is still held by another process"; return $true }
+            Write-Host 'editor did not quit'; return $false
+        }
         Start-Sleep -Seconds 1
     }
     Write-Host 'editor closed'

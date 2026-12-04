@@ -1,8 +1,10 @@
 # Shared by the scripts in Tools/windows (dot-source it:  . "$PSScriptRoot\_env.ps1").
 # Where things are on this machine, said the same way as Tools/vl_env.py and Tools/mac/*.sh:
-#   the engine    $env:UE_ROOT if set; else the launcher's install of the project's version (EngineAssociation: 5.9 on the
-#                 ue59 trial branch, 5.8 elsewhere), from the registry or C:\Program Files\Epic Games\UE_<version>;
-#                 else the newest UE_5.* there
+#   the engine    the launcher's install of the project's release, and no other: the .uproject's EngineAssociation
+#                 ("5.9"), from the registry or C:\Program Files\Epic Games\UE_<version>, whose
+#                 Engine\Build\Build.version must say that release. Not installed: the script stops with the reason
+#                 (no newer install is picked instead: an editor of another release must not save the assets).
+#                 $env:UE_ROOT replaces the lookup for an intentional comparison on another engine.
 #   python        a real python on PATH (not the Microsoft Store stub); else the one the engine ships
 #   blender       $env:BLENDER if set; else the newest under C:\Program Files\Blender Foundation
 # Plain ASCII on purpose: Windows PowerShell 5.1 reads a script without a byte-order mark as ANSI.
@@ -37,13 +39,18 @@ function Get-VLEngineRoot {
     } catch {}
     $base = Join-Path $env:ProgramFiles 'Epic Games'
     $candidates += (Join-Path $base "UE_$want")
-    foreach ($c in $candidates) { if (Test-VLEngineDir $c) { return $c.TrimEnd('\', '/') } }
-    # not installed: the newest UE_5.* (a newer engine builds and cooks the project; see the README, "Platforms")
-    $found = @(Get-ChildItem -LiteralPath $base -Directory -Filter 'UE_5.*' -ErrorAction SilentlyContinue |
-        Where-Object { Test-VLEngineDir $_.FullName } |
-        Sort-Object { [version](($_.Name -replace '^UE_', '') -replace '[^0-9.]', '') } -Descending)
-    if ($found.Count -gt 0) { return $found[0].FullName }
-    throw "no Unreal Engine found: install $want with the Epic launcher, or set UE_ROOT to the engine's folder"
+    if ([string]::IsNullOrEmpty($want)) { throw "cannot read EngineAssociation from $VLProject (set UE_ROOT to use an engine on purpose)" }
+    $seen = @()
+    foreach ($c in $candidates) {
+        if (-not (Test-VLEngineDir $c)) { $seen += "$c (no engine)"; continue }
+        # the folder's name is not proof: the engine's own Build.version must be the project's release
+        $have = Get-VLEngineVersion $c
+        if ($have -eq $want) { return $c.TrimEnd('\', '/') }
+        $seen += "$c (Unreal Engine $have)"
+    }
+    # (no fallback to another installed release: it used to take the newest UE_5.*, whose editor saves assets the
+    # project's own release cannot open. An intentional comparison on another engine: set UE_ROOT.)
+    throw "Unreal Engine $want, the project's release, is not installed: looked at $($seen -join '; '). Install it with the Epic launcher, or set UE_ROOT to use another engine on purpose."
 }
 
 function Get-VLEngineVersion([string]$EngineRoot) {
