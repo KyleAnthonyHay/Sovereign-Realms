@@ -79,6 +79,7 @@ private:
 	float Clock = 0.f;
 	int32 iArmL = -1, iForeL = -1, iBody = -1, iChest = -1;
 	FVector Fist = FVector(0.f, 0.f, -22.f);        // the left fist, in the forearm's frame
+	FVector LampAt = FVector::ZeroVector;           // the light's place on the capsule (it wanders a little round it)
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Mesh;

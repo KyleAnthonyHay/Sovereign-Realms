@@ -2,6 +2,7 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLDayNight.h"
+#include "VLFirelight.h"
 #include "VLFX.h"
 #include "VLKing.h"
 #include "Camera/PlayerCameraManager.h"
@@ -37,21 +38,42 @@ namespace
 	 */
 	struct FTorchTune
 	{
-		float LanternLight = 3.8f, TorchLight = 11.f, LanternRadius = 950.f, TorchRadius = 1500.f, Falloff = 2.f;
-		float TorchG = 0.10f, TorchB = 0.01f, LanternG = 0.38f, LanternB = 0.09f, Crowd = 0.5f, CrowdDist = 900.f;
+		float LanternLight = 6.f, TorchLight = 22.f, LanternRadius = 700.f, TorchRadius = 1100.f, Falloff = 2.f;
+		float TorchG = 0.13f, TorchB = 0.015f, LanternG = 0.19f, LanternB = 0.03f, Crowd = 0.5f, CrowdDist = 900.f;
 		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
+		float InvSq = 1.f, TorchTemp = 0.f, LanternTemp = 0.f, Flicker = 0.2f, Wander = 3.f, HaloSize = 90.f, HaloGlow = 0.3f;
 		void Read()
 		{
+			// (the owner, 2026-12-04: "the torch light is a bit too much now. Also it should be a warm fire look": it was
+			// 11 with the exponent falloff over 15 m, 1 / 0.10 / 0.01, which kept four fifths of its strength out to
+			// 5 m and then stopped at an edge: a wide even orange disc, a coloured spotlight, and stone went pink in it.
+			// Now a flame's light as photographs and good games show it, VLFirelight.h: the inverse-square falloff
+			// (TorchInvSq 1), so it is hot and yellow by the bearer, golden for two or three metres and gone into the
+			// night by six; less of it (22 candelas for a torch, 6 for a lantern; TorchRadius and LanternRadius now only
+			// clip the faint tail); a flicker of smooth noise, each flame its own (TorchFlicker: 0.2 is about a tenth
+			// either way, a fifth at its rare most); a few centimetres of wander (TorchWander); a soft warm dot in the
+			// air round each flame (TorchHalo its width in cm, TorchHaloGlow). The amber is 1 / 0.13 / 0.015: this
+			// game's grass gives back nearly three times the green it does red, so a black body's own 1900 K came back
+			// from it lemon-green; with this amber the lit grass measures red : green 1 : 0.53, what a photograph of
+			// torches standing in grass does (1 : 0.54), and stone stays stone, warmed. TorchTemp / LanternTemp > 0
+			// still switch a light to a black body's colour at that many kelvin, to compare.)
+			InvSq = VLDNTune(TEXT("TorchInvSq"), 1.f);
+			TorchTemp = VLDNTune(TEXT("TorchTemp"), 0.f);
+			LanternTemp = VLDNTune(TEXT("LanternTemp"), 0.f);
+			Flicker = VLDNTune(TEXT("TorchFlicker"), 0.2f);
+			Wander = VLDNTune(TEXT("TorchWander"), 3.f);
+			HaloSize = VLDNTune(TEXT("TorchHalo"), 90.f);
+			HaloGlow = VLDNTune(TEXT("TorchHaloGlow"), 0.3f);
 			// (the owner, 2026-12-03: "the light coming from the torches should be more, and have more spread": they were
 			// 0.5 and 0.95, over 4.2 m and 6.2 m)
 			// (2026-12-03, later: the deeper orange at 5 with the crowd curb "went backwards": one torch looked dimmer than
 			// the 2.8 it had been, since most of what the eye takes for brightness was the green in that light, and a
 			// dozen together hardly lit the ground. One torch is now a wide orange pool by itself: 11 over 15 m, a gentler
 			// falloff; a lantern a clear soft yellow one, 3.8 over 9.5 m)
-			LanternLight = VLDNTune(TEXT("LanternLight"), 3.8f);
-			TorchLight = VLDNTune(TEXT("TorchLight"), 11.f);
-			LanternRadius = VLDNTune(TEXT("LanternRadius"), 950.f);
-			TorchRadius = VLDNTune(TEXT("TorchRadius"), 1500.f);
+			LanternLight = VLDNTune(TEXT("LanternLight"), 6.f);
+			TorchLight = VLDNTune(TEXT("TorchLight"), 22.f);
+			LanternRadius = VLDNTune(TEXT("LanternRadius"), 700.f);
+			TorchRadius = VLDNTune(TEXT("TorchRadius"), 1100.f);
 			Falloff = VLDNTune(TEXT("TorchFalloff"), 2.f);
 			// (2026-12-03, the pools: "torch and fire light on grass reads yellow-green". What is seen is the light times
 			// the ground: grass gives back about twice the green it does red, so an amber of 1 / 0.29 / 0.05 came back
@@ -60,10 +82,11 @@ namespace
 			// (later the same day: brighter, 0.17 came back from grass a khaki yellow again, a dozen torches' more so; at
 			// 1 / 0.10 / 0.01 one torch's pool and a troop's glow are both orange on grass. A lantern's yellow is a
 			// little warmer too, 1 / 0.38 / 0.09 from 1 / 0.47 / 0.16, which was a pale green-white on grass.)
-			TorchG = VLDNTune(TEXT("TorchG"), 0.10f);
-			TorchB = VLDNTune(TEXT("TorchB"), 0.01f);
-			LanternG = VLDNTune(TEXT("LanternG"), 0.38f);
-			LanternB = VLDNTune(TEXT("LanternB"), 0.09f);
+			// (2026-12-04: 1 / 0.13 / 0.015 and 1 / 0.19 / 0.03, at far less strength: see above)
+			TorchG = VLDNTune(TEXT("TorchG"), 0.13f);
+			TorchB = VLDNTune(TEXT("TorchB"), 0.015f);
+			LanternG = VLDNTune(TEXT("LanternG"), 0.19f);
+			LanternB = VLDNTune(TEXT("LanternB"), 0.03f);
 			// ("a dozen torches together brighten the ground a lot": each light is dimmed by how many others stand close
 			// by, as (1 + crowd) ^ -Crowd. At 0.5 the lights of n torches standing together add up to about sqrt(n) of
 			// one torch's: a troop's glow is clearly brighter and wider than one man's, never darker, and does not
@@ -247,6 +270,9 @@ namespace
 	// TickAll's own state (one game world at a time)
 	TWeakObjectPtr<UWorld> GTorchWorld;
 	float GTorchSort = 0.f;
+	FVLFireHalos GTorchHalos;
+	FString GTorchDebug;        // (vl.Torches: the last light stepped, as the engine has it; written only once it has been asked for)
+	bool bGTorchDebug = false;
 	int32 GTorchCount[5] = { 0, 0, 0, 0, 0 };       // torches out, lanterns lit, lights on, flames on, components
 
 	FAutoConsoleCommandWithWorldAndArgs CmdTorches(TEXT("vl.Torches"), TEXT("vl.Torches: how many torches are out, lanterns lit, lights and flames on"),
@@ -282,8 +308,9 @@ int32 UVLTorch::KindFor(const AVLKing* Unit)
 
 FString UVLTorch::Describe(const UWorld* World)
 {
+	bGTorchDebug = true;
 	return FString::Printf(TEXT("torches out %d, lanterns lit %d, their lights on %d (of %d at most), flames %d, units with one %d"),
-		GTorchCount[0], GTorchCount[1], GTorchCount[2], CVarTorchLights.GetValueOnGameThread(), GTorchCount[3], GTorchCount[4]);
+		GTorchCount[0], GTorchCount[1], GTorchCount[2], CVarTorchLights.GetValueOnGameThread(), GTorchCount[3], GTorchCount[4]) + TEXT(" | ") + GTorchDebug;
 }
 
 bool UVLTorch::Setup(AVLKing* Unit)
@@ -365,19 +392,13 @@ void UVLTorch::MakeLamp(AVLKing* Unit)
 	Lamp = NewObject<UPointLightComponent>(Unit);
 	Lamp->SetMobility(EComponentMobility::Movable);
 	Lamp->SetupAttachment(Unit->GetCapsuleComponent());
-	Lamp->SetRelativeLocation(bLantern ? FVector(20.f, -22.f, -12.f) : FVector(38.f, -26.f, 70.f));
-	// (not the inverse-square falloff: that close to the troops' own faces and to the torch itself it burns them white)
-	Lamp->bUseInverseSquaredFalloff = false;
+	LampAt = bLantern ? FVector(20.f, -22.f, -12.f) : FVector(38.f, -26.f, 70.f);
+	Lamp->SetRelativeLocation(LampAt);
+	VLFireLampInit(Lamp, bLantern ? 8.f : 14.f);
+	VLFireLampLook(Lamp, GTorchTune.InvSq > 0.5f, bLantern ? GTorchTune.LanternTemp : GTorchTune.TorchTemp,
+		bLantern ? FLinearColor(1.f, GTorchTune.LanternG, GTorchTune.LanternB) : FLinearColor(1.f, GTorchTune.TorchG, GTorchTune.TorchB));
 	Lamp->SetLightFalloffExponent(GTorchTune.Falloff);
-	Lamp->SetIntensity(0.f);
-	// (the owner, 2026-12-03: "fire and torch light should be warmer than regular light": a torch deep amber, about
-	// 1800 K; a lantern a less saturated warm yellow, about 2500 K. They were 1, 0.58, 0.24 and 1, 0.70, 0.34)
-	Lamp->SetLightColor(bLantern ? FLinearColor(1.f, GTorchTune.LanternG, GTorchTune.LanternB) : FLinearColor(1.f, GTorchTune.TorchG, GTorchTune.TorchB));
 	Lamp->SetAttenuationRadius(bLantern ? GTorchTune.LanternRadius : GTorchTune.TorchRadius);
-	Lamp->SetSourceRadius(14.f);        // (a larger source: a softer pool)
-	Lamp->SetCastShadows(false);
-	Lamp->SetIndirectLightingIntensity(0.f);
-	Lamp->SetVolumetricScatteringIntensity(0.f);
 	Lamp->SetVisibility(false);
 	Lamp->RegisterComponent();
 }
@@ -514,9 +535,10 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 		}
 		if (bOn)
 		{
-			// a torch's light wavers; a lantern's is steadier
-			const float Waver = bLantern ? 0.04f : 0.13f;
-			const float F = 1.f + Waver * (FMath::Sin(Clock * 11.3f + Seed * 40.f) * 0.6f + FMath::Sin(Clock * 23.7f + Seed2 * 40.f) * 0.4f);
+			// a torch's light wavers as a flame does (VLFireFlicker: smooth noise, each torch its own); a lantern's,
+			// behind its horn, a third as much
+			const float Flick = VLFireFlicker(Clock, Seed);
+			const float F = 1.f + GTorchTune.Flicker * (bLantern ? 0.35f : 1.f) * Flick;
 			// (lights standing together share the ground: each is dimmer the more of them there are round it)
 			CrowdNow = FMath::FInterpTo(CrowdNow, Crowd, Dt, 2.5f);
 			// (a lantern's small pool is curbed far less: five archers' lanterns together are still a soft light)
@@ -532,19 +554,19 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			{
 				Lamp->SetLightFalloffExponent(GTorchTune.Falloff);
 			}
-			if (bLantern)
+			// (as the flame dips its light goes a little redder, a lantern's a third as much; and it shifts a few centimetres)
+			const float Warm = (bLantern ? 0.35f : 1.f) * Flick;
+			const float Kelvin = bLantern ? GTorchTune.LanternTemp : GTorchTune.TorchTemp;
+			VLFireLampLook(Lamp, GTorchTune.InvSq > 0.5f, Kelvin > 0.f ? Kelvin + 120.f * Warm : 0.f,
+				VLFireColor(bLantern ? GTorchTune.LanternG : GTorchTune.TorchG, bLantern ? GTorchTune.LanternB : GTorchTune.TorchB, Warm));
+			if (bGTorchDebug)
 			{
-				const FLinearColor Yellow(1.f, GTorchTune.LanternG, GTorchTune.LanternB);
-				if (Lamp->GetLightColor() != Yellow)
-				{
-					Lamp->SetLightColor(Yellow);
-				}
+				GTorchDebug = FString::Printf(TEXT("%s lamp: intensity %.2f, inverse-square %d, units %d, temperature %d %.0f K, colour %s, radius %.0f, visible %d"), bLantern ? TEXT("lantern") : TEXT("torch"),
+					Lamp->Intensity, int32(Lamp->bUseInverseSquaredFalloff), int32(Lamp->IntensityUnits), int32(Lamp->bUseTemperature), Lamp->Temperature, *Lamp->GetLightColor().ToString(), Lamp->AttenuationRadius, int32(Lamp->IsVisible()));
 			}
-			else
+			if (!bLantern && GTorchTune.Wander > 0.f)
 			{
-				// (as the flame dips its light goes a little redder)
-				const float Dip = FMath::Clamp((F - 0.87f) / 0.26f, 0.f, 1.f);
-				Lamp->SetLightColor(FLinearColor(1.f, GTorchTune.TorchG * FMath::Lerp(0.8f, 1.12f, Dip), GTorchTune.TorchB * FMath::Lerp(0.7f, 1.2f, Dip)));
+				Lamp->SetRelativeLocation(LampAt + VLFireWander(Clock, Seed2) * GTorchTune.Wander);
 			}
 		}
 	}
@@ -637,6 +659,7 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 	const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
 	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
 	int32 Out = 0, Lanterns = 0, Comps = 0;
+	TArray<FVector4f, TInlineAllocator<96>> Halos;
 	for (AVLKing* Unit : Units)
 	{
 		if (!IsValid(Unit))
@@ -662,6 +685,15 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		}
 		++Comps;
 		T->Step(Unit, DeltaSeconds, Daylight);
+		// (the glow in the air round a flame that shows: the torches with their Niagara flame, the lit lanterns near enough)
+		if (T->Mesh && T->Flame > 0.3f && Halos.Num() < 96 && !Unit->IsHidden() && (T->bLantern ? T->bLightAllowed : T->bFlameOn) && GTorchTune.HaloSize > 0.f)
+		{
+			const FVector At = T->Mesh->GetComponentTransform().TransformPosition(T->bLantern ? FVector(0.f, 0.f, -17.f) : FVector(0.f, 0.f, 56.f));
+			const float Breath = 1.f + 0.5f * GTorchTune.Flicker * VLFireFlicker(T->Clock, T->Seed);
+			// (faint at a distance: from the overview a troop's dots would else run together into a string of beads)
+			const float Far = 1.f - 0.5f * TorchSmooth((float(FVector::Dist(Eye, At)) - 2500.f) / 3500.f);
+			Halos.Add(FVector4f(float(At.X), float(At.Y), float(At.Z), GTorchTune.HaloSize * (T->bLantern ? 0.6f : 1.f) * T->Flame * Breath * Far));
+		}
 		if (T->Flame > 0.f || T->bOut)
 		{
 			++(T->bLantern ? Lanterns : Out);
@@ -675,6 +707,7 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 			T->bLightAllowed = T->bFlameAllowed = false;
 		}
 	}
+	GTorchHalos.Frame(World, Halos, FLinearColor(1.f, VLDNTune(TEXT("TorchHaloG"), 0.42f), VLDNTune(TEXT("TorchHaloB"), 0.10f)), GTorchTune.HaloGlow);
 	GTorchCount[0] = Out;
 	GTorchCount[1] = Lanterns;
 	GTorchCount[4] = Comps;
