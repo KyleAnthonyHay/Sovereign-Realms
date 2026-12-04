@@ -8,7 +8,7 @@ Reads the plan from realmv3_layout.py (heights, surfaces and the hazard map on t
   SM_RealmV3Ground_<i>_<j>  32 m tiles of the ground, meshed in 64 m blocks (each only as tall as its own ground).
                           Flat faces are joined two by two where nothing tells them apart; _L1 / _L2: the same ground
                           for far away (Tools/ue/realmv3_lods.py)
-  SM_RealmV3Ramps         the two base ramps' smooth ground: a sheet on the true slope over the voxels' shelves (build_sheet)
+  SM_RealmV3Ramps         the base ramps' and the corner ramps' smooth ground: a sheet on the true slope over the voxels' shelves (build_sheet)
   SM_RealmV3Sea           the sea round the island, one sheet of 2 m voxels 2800 m square with holes under the land,
                           its flat faces joined (merge_far). Nothing lies beyond it: no backdrop
   SM_RealmV3Barrier       walls nobody sees, half a metre thick, along the edge of the plan's hazard map: round the
@@ -289,7 +289,8 @@ def build_sheet(G, s):
     for (di, dj) in ((0, 0), (1, 0), (0, 1), (1, 1)):
         zc[di:N + di, dj:N + dj] += z
         wc[di:N + di, dj:N + dj] += w
-        lo[di:N + di, dj:N + dj] = np.minimum(lo[di:N + di, dj:N + dj], np.where(mask, 1e9, G["h"]))
+        # (not the sea's bed: where a corner ramp's foot stands at the coast the sheet ends level, over the ground's own edge)
+        lo[di:N + di, dj:N + dj] = np.minimum(lo[di:N + di, dj:N + dj], np.where(mask | ~G["land"], 1e9, G["h"]))
         edge[di:N + di, dj:N + dj] |= ~mask
     zc = zc / np.maximum(wc, 1.0) + 0.03
     zc = np.where(edge, np.minimum(zc, lo) - 0.03, zc)

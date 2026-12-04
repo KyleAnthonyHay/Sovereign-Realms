@@ -8,6 +8,7 @@
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
 #include "VLCatapult.h"
+#include "VLTroopShip.h"
 #include "GameFramework/PlayerController.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
@@ -55,6 +56,7 @@ FVLAIProfile FVLAIProfile::For(int32 Difficulty)
 		P.MaxRaids = 0;  P.bFlank = false;  P.InterceptOdds = 0.f;
 		P.MicroEvery = 0.f;  P.FocusFire = 0;  P.bKite = false;  P.PullBack = 0.f;
 		P.PushAfter = 2400.f;
+		P.ScoutFrom = 300.f;  P.GalleonFrom = 720.f;  P.Galleons = 1;  P.bHulk = false;  P.FleetReserve = 400;  P.ShipRetreat = 0.5f;
 	}
 	else if (Difficulty >= 2)
 	{
@@ -71,6 +73,7 @@ FVLAIProfile FVLAIProfile::For(int32 Difficulty)
 		P.MaxRaids = 2;  P.RaidSize = 4;  P.bFlank = true;  P.InterceptOdds = 1.25f;  P.InterceptRange = 9000.f;
 		P.MicroEvery = 0.5f;  P.FocusFire = 2;  P.bKite = true;  P.PullBack = 0.3f;
 		P.PushAfter = 1200.f;
+		P.ScoutFrom = 45.f;  P.GalleonFrom = 180.f;  P.Galleons = 2;  P.FleetReserve = 50;  P.ShipRetreat = 0.3f;
 	}
 	return P;
 }
@@ -232,7 +235,37 @@ FVector2D FVLCommander::TowardFoe(UVLBattle* B) const
 	return Team == 1 ? FVector2D(-0.7f, -0.7f) : FVector2D(0.7f, 0.7f);
 }
 
+FVector FVLCommander::OnOpenGround(UVLBattle* B, const FVector& Raw, FOpenPoint& Memo) const
+{
+	const UVLGrid* Grid = UVLGrid::Get(B->GetWorld());
+	const uint32 Revision = Grid ? Grid->GetRevision() : 0;
+	if (Memo.Revision != Revision || !Memo.Raw.Equals(Raw, 1.f))
+	{
+		const UVLConstruction* Construction = UVLConstruction::Get(B);
+		Memo.Raw = Raw;
+		Memo.Revision = Revision;
+		Memo.Open = (Construction && !Raw.IsZero()) ? Construction->OpenGroundNear(Raw, 100.f, 3000.f) : Raw;
+	}
+	return Memo.Open;
+}
+
 FVector FVLCommander::MusterPoint(UVLBattle* B) const
+{
+	return OnOpenGround(B, MusterPointRaw(B), MusterMemo);
+}
+
+FVector FVLCommander::ForwardPoint(UVLBattle* B, FString* OutName) const
+{
+	FString Name;
+	const FVector Raw = ForwardPointRaw(B, &Name);
+	if (OutName)
+	{
+		*OutName = Name;
+	}
+	return OnOpenGround(B, Raw, ForwardMemo);
+}
+
+FVector FVLCommander::MusterPointRaw(UVLBattle* B) const
 {
 	// the level's gathering point for this side (TeamStart:<team>, else Rally:<team>), else in front of the castle
 	if (Map.bBuilt && Map.bHasMuster[Team])
@@ -308,7 +341,7 @@ FVector FVLCommander::OutOfReach(UVLBattle* B, const FVector& In) const
 	return P == In ? P : VLAI::Snap(B, P, 30);
 }
 
-FVector FVLCommander::ForwardPoint(UVLBattle* B, FString* OutName) const
+FVector FVLCommander::ForwardPointRaw(UVLBattle* B, FString* OutName) const
 {
 	const AActor* Castle = B->GetCastle(Team);
 	const FVector Home = Castle ? Castle->GetActorLocation() : MusterPoint(B);
@@ -633,7 +666,7 @@ void FVLCommander::Reset(UVLBattle* B, int32 InTeam, int32 InDifficulty)
 	Prof = FVLAIProfile::For(Difficulty);
 	ThinkClock = FMath::FRandRange(0.f, Prof.Think);
 	StrategyClock = 1.f;
-	NextWaveTime = Prof.FirstAttack;
+	NextWaveTime = Jittered(Prof.FirstAttack);
 	NextRaidTime = Prof.bRaids ? Prof.FirstRaid : 1e9f;
 	ShieldRatio = BaseShieldRatio;
 	Squads.Reserve(16);             // (a handful at most: references to them stay good while one is added)
@@ -644,8 +677,14 @@ void FVLCommander::Reset(UVLBattle* B, int32 InTeam, int32 InDifficulty)
 		Prof.MicroEvery > 0.f ? *FString::Printf(TEXT("every %.1f s"), Prof.MicroEvery) : TEXT("none"));
 }
 
+namespace
+{
+	TAutoConsoleVariable<float> CVarSlowThink(TEXT("vl.AI.SlowThink"), 8.f, TEXT("ms: a commander's think that takes longer is logged with the time of each of its parts. 0: never"));
+}
+
 void FVLCommander::Step(UVLBattle* B, float Dt)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_CommanderStep);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	Clock += Dt;
 	ThinkClock -= Dt;
 	if (ThinkClock <= 0.f)
@@ -709,25 +748,49 @@ void FVLCommander::Think(UVLBattle* B)
 		}
 	}
 	ArmyPower = SumPower(Army);
+	// (perf, 2026-12-03) which part of a long think was long: a think over vl.AI.SlowThink ms says so in the log, part
+	// by part (the audit saw 44 to 46 ms ones and could not say whose)
+	const double ThinkT0 = FPlatformTime::Seconds();
+	double StageT0 = ThinkT0;
+	float StageMs[8] = {};
+	auto Stage = [&StageT0, &StageMs](int32 I)
+	{
+		const double Now = FPlatformTime::Seconds();
+		StageMs[I] += float((Now - StageT0) * 1000.0);
+		StageT0 = Now;
+	};
 	Observe(B);
 	TrackEvents(B, Army);
 	UpdateInfluence(B, Mine);
 	Adapt(B);
+	Stage(0);
 	ManageUpgrades(B);
 	ManageBuilding(B, Mine);
+	Stage(1);
 	Recruit(B, Mine);
 	ManageSpy(B, Mine);
 	ManageSiege(B, Mine);
 	ManageTowers(B, Pool);
+	Stage(2);
 	const bool bLook = Clock >= StrategyClock;
 	if (bLook)
 	{
 		StrategyClock = Clock + Prof.StrategyEvery;
 		ChooseStrategy(B);
 	}
+	Stage(3);
 	RunFerry(B, Pool);              // (a map of several lands: its crossings by troop ship, VLAIFerry.cpp)
+	RunFleet(B);                    // (a map where it has a harbour: its galleons, scout boats, Hulk; VLAIFleet.cpp)
+	Stage(4);
 	ManageSquads(B, Pool);
+	Stage(5);
 	RunSquads(B);
+	Stage(6);
+	if (const float SlowMs = CVarSlowThink.GetValueOnGameThread(); SlowMs > 0.f && (StageT0 - ThinkT0) * 1000.0 > SlowMs)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: a slow think, %.1f ms: observing %.1f, building %.1f, recruits spy siege towers %.1f, strategy %.1f, ferry and fleet %.1f, squads formed %.1f, squads run %.1f"),
+			Team, (StageT0 - ThinkT0) * 1000.0, StageMs[0], StageMs[1], StageMs[2], StageMs[3], StageMs[4], StageMs[5], StageMs[6]);
+	}
 	// With no attack out and no main body waiting for its flank, the next attack's time is a real one: never the
 	// "while it is out" mark, never further off than its longest pause (whichever way an attack came to an end).
 	if (NextWaveTime - Clock > MaxWaveWait() && !IsAttacking())
@@ -736,7 +799,7 @@ void FVLCommander::Think(UVLBattle* B)
 		if (!Field || Field->Departs <= 0.f)
 		{
 			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d: its next attack was %.0f s off with none out: in %.0f s"), Team, NextWaveTime - Clock, Prof.Regroup);
-			NextWaveTime = Clock + Prof.Regroup;
+			NextWaveTime = Clock + Jittered(Prof.Regroup);
 		}
 	}
 	if (bLook && VLAIDebugLevel() >= 1)
@@ -774,6 +837,17 @@ void FVLCommander::Observe(UVLBattle* B)
 		if (S.Team == Team && S.IsAlive())
 		{
 			Eyes.Add({ S.Actor->GetActorLocation(), SightRadius });
+		}
+	}
+	// (2026-12-02) its ships afloat: a ship's view, the scout boat's further (VLAIFleet.cpp: what it sends them to see)
+	if (const UVLFleet* Fleet = UVLFleet::Get(B->GetWorld()))
+	{
+		for (const TWeakObjectPtr<AVLTroopShip>& Sh : Fleet->GetShips())
+		{
+			if (const AVLTroopShip* Ship = Sh.Get(); Ship && Ship->GetTeam() == Team && Ship->IsAfloat())
+			{
+				Eyes.Add({ Ship->GetActorLocation(), ShipSight * Ship->SightScale });
+			}
 		}
 	}
 	for (AVLKing* U : Theirs)
@@ -1336,6 +1410,13 @@ void FVLCommander::Recruit(UVLBattle* B, const TArray<AVLKing*>& Mine)
 	// behind the foe's army: one more in each queue (Normal, Hard)
 	const int32 Queue = Prof.RecruitQueue + ((ArmyRatio < 0.8f && Prof.AdaptWeight > 0.f) ? 1 : 0);
 	const int32 Core = Swords + Bows;
+	// (2026-12-02) saving for a galleon (VLAIFleet.cpp, FleetBuy): no more troops while it has a core of eight, is not
+	// behind and the foe is not at its door, unless what is in hand leaves the ship's price
+	if (Navy.SaveGold > 0 && Core >= 8 && ArmyRatio >= 0.8f && !bFoeAtHome && Posture != EVLPosture::Defend
+		&& (B->GetStock(Team, EVLRes::Gold) < Navy.SaveGold + 100 || B->GetStock(Team, EVLRes::Food) < Navy.SaveFood + 100))
+	{
+		return;
+	}
 	// A CATAPULT, once it has an army to go with it (eight troops) and gold to spare after its price: one, a second
 	// when the foe has two watch towers or more, a third late in the match (15 min). One at a time in the workshop.
 	{
@@ -1436,7 +1517,9 @@ void FVLCommander::ManageUpgrades(UVLBattle* B)
 		{
 			const bool bCrowded = B->GetPopulation(Team) + B->GetQueuedPopulation(Team) + 3 >= B->GetPopulationCap(Team);
 			const bool bFull = B->GetStock(Team, EVLRes::Gold) >= B->GetStorage(Team, EVLRes::Gold) * 0.85f;
-			if ((bCrowded || bFull) && B->GetStock(Team, EVLRes::Gold) >= Cost.Gold + 60)
+			// (2026-12-02) saving for a galleon (VLAIFleet.cpp): only what leaves its price, or the store too small for it
+			const bool bSaving = Navy.SaveGold > 0 && B->GetStock(Team, EVLRes::Gold) - Cost.Gold < Navy.SaveGold && B->GetStorage(Team, EVLRes::Gold) >= Navy.SaveGold;
+			if ((bCrowded || bFull) && !bSaving && B->GetStock(Team, EVLRes::Gold) >= Cost.Gold + 60)
 			{
 				B->Upgrade(Castle, true);
 			}
@@ -1449,9 +1532,9 @@ void FVLCommander::ManageUpgrades(UVLBattle* B)
 	// gold piling up (Normal and Hard): a mine first (more gold), then the barracks and range, then farms and towers;
 	// under attack, the tower nearest the trouble first
 	const bool bSpare = B->GetStock(Team, EVLRes::Gold) >= B->GetStorage(Team, EVLRes::Gold) * 0.7f;
-	if (!bSpare)
+	if (!bSpare || Navy.SaveGold > 0)
 	{
-		return;
+		return;             // (or it saves for a galleon: VLAIFleet.cpp)
 	}
 	const bool bPressed = Clock - LastFoeAttack < 60.f || Clock - LastRaided < 90.f;
 	auto Rank = [bPressed](EVLBuilding K) { return (bPressed && K == EVLBuilding::Tower) ? -1 : (K == EVLBuilding::Mine ? 0 : (K == EVLBuilding::Barracks || K == EVLBuilding::Range ? 1 : (K == EVLBuilding::Farm ? 2 : 3))); };
@@ -1621,6 +1704,12 @@ void FVLCommander::ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine)
 		}
 		// saving for a mine over the sea (VLAIFerry.cpp): only what is urgent (the build order, no farm / barracks /
 		// range) or leaves the mine's price in hand
+		// (2026-12-02) saving for a galleon (VLAIFleet.cpp): the same, the ship's price left in hand
+		if (Navy.SaveGold > 0 && !W.bInOrder && !(W.Kind == EVLBuilding::Farm && Farms == 0) && !(W.Kind == EVLBuilding::Barracks && Barracks == 0)
+			&& !(W.Kind == EVLBuilding::Range && Ranges == 0) && W.Kind != EVLBuilding::Treasury && Gold - Spec->Cost.Gold < Navy.SaveGold)
+		{
+			break;
+		}
 		if (Ferry.SavesForMine() && W.Kind != EVLBuilding::Mine && !W.bInOrder && !(W.Kind == EVLBuilding::Farm && Farms == 0) && !(W.Kind == EVLBuilding::Barracks && Barracks == 0)
 			&& !(W.Kind == EVLBuilding::Range && Ranges == 0))
 		{
@@ -2016,6 +2105,21 @@ void FVLCommander::LogReport(UVLBattle* B, bool bMap) const
 		Clock - PostureSince, PostureWhy.IsEmpty() ? TEXT("quiet") : *PostureWhy);
 	UE_LOG(LogSovereignRealms, Log, TEXT("  utilities: expand %.2f defend %.2f contest %.2f harass %.2f attack %.2f regroup %.2f; army %.1f vs ~%.1f (x%.2f), threat at home %.1f, lost lately %.1f"),
 		Utility[0], Utility[1], Utility[2], Utility[3], Utility[4], Utility[5], ArmyPower, FoeArmyEstimate, ArmyRatio, HomeThreat, RecentLoss(45.f));
+	if (Navy.bHarbour)
+	{
+		TArray<FString> Ships;
+		for (const TPair<TWeakObjectPtr<AVLTroopShip>, FVLNavy::FShipTask>& K : Navy.Tasks)
+		{
+			if (const AVLTroopShip* S = K.Key.Get())
+			{
+				Ships.Add(FString::Printf(TEXT("%s %s %d%%%s%s"), S->KindName(), *S->GetName(), FMath::RoundToInt(S->GetHealthFrac() * 100.f), K.Value.Target.IsValid() ? TEXT(" at ") : TEXT(""),
+					K.Value.Target.IsValid() ? *K.Value.Target->GetName() : TEXT("")));
+			}
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("  fleet: bought %d troop ship(s), %d galleon(s), %d Hulk(s), %d scout boat(s); %d repair(s); foe's ships seen %d; ferry %s; warships and scouts: %s"),
+			Navy.Bought[0], Navy.Bought[1], Navy.Bought[2], Navy.Bought[3], Navy.Repairs, Navy.FoeShips.Num(), Ferry.Ship.IsValid() ? *Ferry.Ship->GetName() : TEXT("none"),
+			Ships.Num() ? *FString::Join(Ships, TEXT("; ")) : TEXT("none"));
+	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("  micro so far: %d focus-fire orders, %d steps back, %d pulled back, %d interceptions; waves %d, raids %d; next wave in %.0f s, next raid in %.0f s"),
 		Stat[0], Stat[1], Stat[2], Stat[3], WavesSent, RaidsSent, NextWaveIn() < 1e5f ? NextWaveIn() : -1.f, NextRaidTime < 1e5f ? NextRaidTime - Clock : -1.f);
 	UVLCommand* Command = UVLCommand::Get(B);

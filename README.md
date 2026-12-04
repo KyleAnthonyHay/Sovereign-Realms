@@ -8,6 +8,28 @@ The game began as the VoxelLab sandbox in this repo. It replaced the first draft
 2026-11-23, and the first draft was deleted then. Its code, art and design documents are still in git history, last
 at commit `8d5aa621` (for example `git show 8d5aa621:Docs/UI.md`). "The first draft" below means that project.
 
+## The UE 5.9 trial (this branch, `ue59`)
+
+This branch is the project moved to **Unreal Engine 5.9**, with the engine groundwork for a new world
+(`Docs/UE59/Integration-Plan.md`, the owner's plan; `Docs/UE59/AUDIT.md`, what was done, measured and recommended).
+
+- **It stays a branch of its own.** The Mac and every other branch stay on 5.8, and an asset saved by 5.9 cannot be
+  opened by 5.8. Never merge it into `windows`, `dev` or `main`. Code-only fixes can be cherry-picked (AUDIT.md,
+  section 8).
+- **Build:** `Build.bat SovereignRealmsEditor Win64 Development -Project=<this checkout>\SovereignRealms.uproject`
+  from `C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles`. On the shared PC, use the lock script
+  `C:\Dev\SR-batch-1201\sr_build59.ps1 -Root <checkout>`.
+- **Open:** open the editor with 5.9's `UnrealEditor.exe` and the `.uproject`.
+- **Run:** add `<map> -game` to that command line.
+- **Package:** `Tools\windows\package.ps1 Development` (it finds 5.9 from the `.uproject`), or
+  `sr_build59.ps1 -Package Development`. The build lands in this checkout's `Builds\Windows\`.
+- **Measure:** `python Tools/perf_game.py realmv3|havensound --tag <name>` (`UE_ROOT` picks the engine; the 5.8
+  baseline is in AUDIT.md). `python Tools/ue59/map_smoke.py` plays every map for 100 s.
+- **The new world's groundwork** is in `/Game/UE59`: a scratch level, a Nanite test, block terrain made with Geometry
+  Script, and a PCG forest. `python Tools/ue_py.py Tools/ue59/groundwork.py` makes it again in the open editor.
+  `Tools/ue59/capture.py` takes offscreen pictures through the editor's MCP server.
+- **Profiling:** the game's hot paths are Unreal Insights events (`-trace=cpu,frame`) and CSV stats `VL/*`.
+
 ## The repo
 
 | Path | What it is |
@@ -122,7 +144,8 @@ The working branches are created once per machine and kept: `git checkout -b mac
 
 ## Levels
 
-Four levels, chosen on the New Game screen (or M while the Esc menu is open: the next one round), and a fifth entry there, the **Test World** (Realm v2 with both sides at their most: see
+Four levels, chosen on the New Game screen (or M while the Esc menu is open: the next one round), and under them New Game's
+own **TEST WORLDS** section (Stormcrag and Lanternwick Vale with both sides at their most, and the dev tools: see
 *The battle > The Test World*); the packaged game starts on the realm's title screen. The town (`L_Town`) and the village
 (`L_VoxelVillage`) were removed on 2026-11-22 (their maps, and the assets only they used: see *Realm v2*, the end).
 
@@ -139,6 +162,11 @@ Four levels, chosen on the New Game screen (or M while the Esc menu is open: the
   snowy peak, two farms, a torch-lit road down the terraces to a harbour, a waterfall) with a round beach island between
   them (two neutral mines, a stone circle); no way between the three lands but by troop ship, and the enemy commander
   crosses by ship too (see *Sundered Isles*).
+- `L_HavenSound`: **Haven Sound**, the sea map, the biggest (980 m square): two village islands in the look of the
+  old island town, one for each side and each laid out on its own (castle, plaza, barracks and archery yards,
+  cottages, plots, a windmill, ponds, a river's falls and gorge, two gold mines, one harbour and one cove to land in;
+  shores that taper to a beach, cliffs in places), three low mine isles between and beyond them, open sea everywhere
+  else (see *Haven Sound*).
 - `L_Highlands`: the second battle map, 540 m square: a bluff to build on behind each castle, the river's gorge, and
   the Crown, a mesa in the middle with two neutral gold mines (see *The highlands*). `L_Realm` is the first.
 - `L_Flatlands`: every building side by side on flat grass along one road, at its village size, each with its name in
@@ -155,35 +183,55 @@ Since the levels' hidden `Barrier` walls stop nothing (no invisible walls in the
 back), troops could drop onto ground they could not walk back from: the old walls had also fenced the sunken banks
 and strands along the water, the low ground under the cliffs' rims, the terraces of the cliff isles and the pockets
 between rocks. Every map has hundreds of such pieces (the grid's own count when a map opens, the log line `GRID trap wall`;
-a ledge whose every way out ends in a trap counts as a trap):
+a ledge whose every way out ends in a trap counts as a trap; counted again the same evening, once the search
+followed a body over a rim's lip and through a running jump, see the trap wall below, and Twinhold Isle had its
+corner ramps):
 
 | Map | Zones | Traps (no way out) | Ledges (a drop leads off) | The biggest traps |
 | --- | --- | --- | --- | --- |
-| Kingsford (`L_Realm`) | 426 | 399 | 27 | low ground 4 to 6 m under the rim along two of the map's edges (3060 m2), two strands 5 m under a bank (1290 and 340 m2), steps of 1 m down to the water all along the river |
-| Stormcrag (`L_RealmV2`) | 1693 | 668 | 1025 | nine strands 1.5 to 6 m under the banks (1050 to 2240 m2 each), the low ground under the outer rims |
-| Twinhold Isle (`L_RealmV3`) | 1898 | 497 | 1401 | the ground under the plateau's rim in one corner (1600 m2; its twin in the opposite corner is a ledge), the low ground under the island's rims (160 to 890 m2) |
-| Crownfall (`L_Highlands`) | 584 | 481 | 103 | the low ground 4 to 12 m under the rims along the map's edges (340 to 1940 m2) |
-| Stonebridge Vale | 684 | 592 | 92 | the low ground 3.5 to 6.5 m under the rim along one edge (5830 m2), four more of 220 to 670 m2 |
-| Sundered Isles | 4351 | 4178 | 173 | the low ground round each cliff isle (8500 m2 each), every 2 m terrace of the isles' cliffs |
+| Kingsford (`L_Realm`) | 530 | 489 | 41 | low ground 4 to 6 m under the rim along two of the map's edges (3060 m2), two strands 5 m under a bank (1290 and 340 m2), steps of 1 m down to the water all along the river |
+| Stormcrag (`L_RealmV2`) | 1721 | 795 | 926 | nine strands 1.5 to 6 m under the banks (1050 to 2240 m2 each), the low ground under the outer rims |
+| Twinhold Isle (`L_RealmV3`) | 1753 | 643 | 1110 | the low ground under the island's rims (160 to 890 m2). The ground under each plateau's rim in its outer corner (1,600 m2: it was the biggest trap, its twin a ledge) is the map's since the corner ramps (see *Realm v3*) |
+| Crownfall (`L_Highlands`) | 666 | 578 | 88 | the low ground 4 to 12 m under the rims along the map's edges (340 to 1940 m2) |
+| Stonebridge Vale | 2100 | 1266 | 834 | the low ground 3.5 to 6.5 m under the rim along one edge (5830 m2), four more of 220 to 670 m2 |
+| Sundered Isles | 4430 | 4298 | 132 | the low ground round each cliff isle (8500 m2 each), every 2 m terrace of the isles' cliffs |
 
 Nothing was changed in the levels; three things in the game deal with all of them, on any map, when the path grid is
-built (`UVLGrid::BuildTrapWall`, 0.15 to 0.55 s; `vl.TrapWall 0` before a map opens: none of them):
+built (`UVLGrid::BuildTrapWall`, 0.5 to 1.7 s as measured with other work running on the PC; it was 0.15 to 0.55 s
+before the search looked a jump's length out; `vl.TrapWall 0` before a map opens: none of them):
 
 - **The trap wall**: a post nobody sees (a piece of the water wall's actor: pawns only) in every cell a unit of the
-  map steps into to drop onto a trap, from that floor to 3.3 m over the rim. `UVLGrid::FindDeadZones` follows the body:
+  map steps into to drop onto a trap, from that floor to 70 cm over a hero's jump over the rim (it follows
+  `VLRules::HeroJumpZ`: 1.9 m with the heroes' jump of 1.21 m since 2026-12-01, 4.2 m with their 3.5 m; it was 3.5 m with their 2.8 m jump, when
+  the counts and cell numbers here were measured). `UVLGrid::FindDeadZones` follows the body:
   over each edge of the map's ground with no join, down onto what is under it, on down a bank too steep to stand on
   or off the foot of a face, and out as far as a run carries it while it falls (a cliff, the channel at its foot,
   the strand beyond). Forests, slopes the grid joins and drops onto the map's own ground get no post.
+  **Tightened on 2026-11-30** (the owner: "tighten Stormcrag's invisible boundaries around actual traps so emergency
+  recovery is needed less often"; mountains stay climbable and forests open: a post still stands only where a drop
+  ends on ground with no way back). Three things, found on Stormcrag's banks beside a bridge's abutment, where King
+  David jumped off the bank over the channel and stood on the rocks by the strand: (1) an edge is a drop by what lies
+  under the cell beyond it, not by where the body first comes down (over a deep edge it first hangs on the lip, a
+  hand under the rim, and the search took that for level ground and looked no farther out); (2) the search also
+  follows a running jump off the edge (9 m on the level, 12 to 13 m off a bank 6 m up with the 2.8 m jump it was
+  measured with; a little farther with the heroes' 3.5 m jump, `VLRules::HeroJumpZ`; only down, and only onto
+  ground of 4 m2 and more: nobody is kept from jumping up a mountain); (3) where the cell a post stands in has the
+  map's own ground lower down (the foot of a scarp a body runs or jumps off to come down on a trap farther out), the
+  post's foot stays 2.1 m over that ground, so whoever walks there passes under it. Stormcrag: 37,195 cells fenced
+  (1,451 of them over a scarp's foot) for 29,781; with the wall up the search still finds a way onto 9 traps, 8.8 m2
+  the biggest (12 before, none over 0.8 m2: it sees ways now that it did not); Twinhold Isle 9,485 cells for 5,477.
 - **Ledges stay open**: a zone that a further drop leads off (a terrace half way down a cliff). A walker standing on
   one is routed to that drop, over it and on (`UVLGrid::RouteOff`, from `FindGroupPaths`).
 - **Nobody stays off the map** (`AVLKing::UpdateSafety`, `UVLGrid::OffMap`): a troop standing on ground that is not
   the map's is put back where it last stood on it, after 3 s where there is no way back (a trap, a pocket between
   rocks or trunks, a rock's top) and after 20 s on a ledge; the player's own unit only out of a trap, after 6 s. A
-  walker in a pocket is first routed from the map's ground beside it. This is what guarantees it: the wall is not
-  tight everywhere (on Stormcrag a hero run along a rim still finds a gap, lands on the strand and is put back).
+  walker in a pocket is first routed from the map's ground beside it. This is what guarantees it, and it stays as the
+  emergency fallback (the owner, 2026-11-30): the wall is tighter now, not proven tight (a body can still be thrown
+  or pushed over it, and ground reached by climbing a mountain is not searched from).
 
 `Tools/deadzone_audit.py [map ...] [--raw] [--walk]` opens each battle map in a game of its own and lists the zones
-(`--raw`: without the wall); `--walk` adds four live checks per map (King David pushed off a trap's rim, King David
+(`--raw`: without the wall); `--walk` adds four live checks per map (King David pushed off a rim of the map's ground
+over a trap, three ways at a run and the same three with a jump; King David
 and a swordsman put down inside it, King David told to walk home from a ledge). `vl.DeadZones [draw]` lists them in a
 running game; `vl.DeadZones at X Y [R]` logs the cells round a point (floors, regions, posts) and how the search goes
 over each edge there.
@@ -299,13 +347,13 @@ There are two ways to play, switched with **Tab**.
 | Left click on a training dummy | the swordsmen of the selection attack it (at a run): each takes a place on a ring round it, walks there by the usual routes, turns to it and swings, each on its own beat, until given another order. A unit standing in front of the dummy is still selected by the click; with no fighter selected the click is the usual one |
 | Right click (or Ctrl / Cmd + click) | the selection goes there: by a route round fences, buildings, cliffs and water, through gates, over the bridge, up and down steps, and forms up in its formation. At a run by default (the owner 2026-11-30; `vl.RunByDefault 0`: at a walk, a double right click at a run); Alt / Option + right click: at a walk. A left click on a foe with troops selected attacks it; Shift + left click on a foe queues the attack after their other orders |
 | Right click on one of your troops | the rest of the selection follows it (falls in behind it in its formation, re-sent as it moves, fights what it meets, lets go of a chase 24 m from it); its platoon's members following it make it the platoon's leader |
-| Shift + right click | a point on the selection's pathway (as in the first draft): units already on an order walk there after it, in order; idle ones start at once. A plain right click replaces the pathway. **On a foe's unit or building: queued** (`UVLCommand::OrderChain`): they attack it after what they are doing, then the next foe, a building, a walk (Shift + right click on the ground after an attack is the chain's next walk); a dashed line through the chain (red attacks, blue walks) with numbered plates, as the Builders' queue |
+| Shift + right click | a point on the selection's pathway (as in the first draft): units already on an order walk there after it, in order; idle ones start at once. A plain right click replaces the pathway. **On a foe's unit or building: queued** (`UVLCommand::OrderChain`): they attack it after what they are doing, then the next foe, a building, a walk (Shift + right click on the ground after an attack is the chain's next walk); a dashed line through the chain (red attacks, blue walks) with numbered plates, as the Builders' queue. **Every Shift order is first in, first out** (the owner, 2026-12-01): done in the order given, never re-sorted by distance; one whose target has fallen meanwhile is passed over for the next in order (see *The order stack*) |
 | Right click on the Watch Tower | nothing special (since 2026-11-29): a tower is manned only by its own archers, one more with each upgrade; trained archers cannot be sent up (`UVLCommand::bAllowTroopsUpTowers`) |
 | Right click on the Troop Ship | the selection walks to the foot of its gangplank and goes aboard, one after another (24 soldiers; King David and Jonathan besides, on the stern castle); those it has no room for stay ashore. Only while its gangplank is out (it lies at a quay or a shore). See *The troop ship* |
-| Select the Troop Ship (click it) | its panel: who is aboard, **Unload** (everyone down the gangplank, forming up on the shore). **Right click the water (or the minimap): it sails there**, round the land; **Shift + right click: one more point of its course**, sailed in order (blue dashed lines, as the troops' pathway). Right click a shore, a quay or a pier (also as the last Shift point): it sails there and **docks**. **P, then a click on the water: it patrols** between where it lies and there (Shift + click: one more point of the loop; violet lines), until its next order. Within 30 m of a berth a **DOCK button** shows over the berth and in the panel: a click and it swings its side to the land and slides in (1 to 1.5 s), and the gangplank drops. Troops aboard can also be selected and sent somewhere: they step ashore first; at sea they stay aboard |
+| Select the Troop Ship (click it) | its panel: who is aboard, **Unload** (everyone down the gangplank, forming up on the shore). **Right click the water (or the minimap): it sails there**, round the land; **Shift + right click: one more point of its course**, sailed in order (blue dashed lines, as the troops' pathway). Right click a shore, a quay or a pier (also as the last Shift point): it sails there and **docks**. **P, then a click on the water: it patrols** between where it lies and there (Shift + click: one more point of the loop; violet lines), until its next order. Within 30 m of a berth a **DOCK button** shows over the berth and in the panel: a click and it swings its side to the land and slides in (1 to 1.5 s), and the gangplank drops; at a harbour it lines up at the mouth of a free **slip** between the finger piers and glides straight in, bow first (2 to 4 s), and backs out of it astern when it sails again. Troops aboard can also be selected and sent somewhere: they step ashore first; at sea they stay aboard |
 | Select the Watch Tower | its panel (the selection panel, bottom middle) shows who mans it; its **Lookout** button brings them down. An archer on the lookout can also be selected and sent somewhere: it comes down first |
 | F | the next formation, **and the selection (its platoon) forms up in it at once** (where it stands, on its leader; on a march, at its goal): Smart (the default), Line, Column, Wedge, Square, Loose. The platoon panel's formation button does the same for its platoon. See *Formations* below |
-| A (a tap), then left click | attack-move: the selection marches there fighting what it meets, and marches on after each fight (Shift + click: one more point of the way; a click on a foe attacks it). **No attack-ground for archers any more** (the owner's call, 2026-11-22: no key, no button; `vl.ArmGround` and `UVLCommand::OrderAttackGround` are kept for tests) |
+| A (a tap), then left click | attack-move: the selection marches there fighting what it meets, and marches on after each fight (Shift + click: one more point of the way, or, with other Shift orders queued or a walk or an attack under way, the attack-move goes on the end of their queue; a click on a foe attacks it). **No attack-ground for archers any more** (the owner's call, 2026-11-22: no key, no button; `vl.ArmGround` and `UVLCommand::OrderAttackGround` are kept for tests) |
 | S (a tap) | stop (drop every order). With units selected a tap of A or S is the order and a hold (over 0.17 s) pans, as in the first draft; with nobody selected they pan at once. **H (hold ground) is gone**: the stance cycle (G) has Hold ground. Neither A nor S has a button on the command card now |
 | Option (Alt), held | **the cards over buttons** (the tooltip of whatever the pointer is on: "Upgrade the Castle [U]" with what it brings and costs, a build card, a command) **show only while Option is held**; without it hovering shows nothing |
 | P (or the Patrol button), then left clicks, then **Enter** | **a patrol** (the owner, 2026-11-24): each left click drops a point (a numbered violet diamond; the way through them and a pale line to the next click show as you go); Enter starts it, Esc or a right click cancels. They first go to **the first point** (where they stand is no part of it), then walk first > ... > last and **back along the same points** (1 2 3 2 1 2 ...), fighting what they meet, until another order. One point: they go there and stay. In the hero view's command mode P does the same at the crosshair, for the selection (nobody selected: the same troops a right click would command); Enter lets the selection go. Patrols are drawn **violet** everywhere (the world, the minimap, a ship's patrol), apart from the blue of moves and courses and the red of attacks. P is the pause key only when nobody is selected (and not in command mode). (The enemy commander's patrols, `OrderPatrol`, are as they were) |
@@ -325,7 +373,7 @@ There are two ways to play, switched with **Tab**.
 | (platoon leaders) | a platoon gets a leader when it is formed (King David if he is in it, else its longest-serving troop that is not a Builder); the platoon's tag floats over the leader with a crown, the platoon panel's row and the selection panel show it ("led by ..." / "no leader"). The leader takes the front-middle slot of its ranks on every move, so the formation forms up on it. **If it falls the platoon has no leader** ("The leader of platoon N has fallen"): nobody steps up. A member becomes leader when you take control of it or when the platoon's members are ordered to follow it. Troops added with Ctrl + N leave the leader as he is. **While you play a platoon's leader (hero view) the whole platoon follows you**: every member falls in behind you when you take control (but those in the tower, at a Builder's work or in a fight, who join once free), and from then on any member that comes free does too (an order you gave it done, a fight over, a recruit joining, the king risen again), so orders you give members still work and they fall back in afterwards; the follow's 24 m leash holds. Leaving the hero view, they keep following. **King David always leads the king's guard** (the platoon he is in, platoon 1 at the start): at the start, after re-forming it (Ctrl + N), after a load, and when he falls and rises at the castle he goes back into the platoon he fell from and leads it again (unless it was broken up meanwhile); playing another member of his platoon does not take the lead from him |
 | U | upgrade the selected building (nothing selected: the castle) |
 | F1 | the controls overlay (every key; also the **?** button top right) |
-| Enter / double click on a unit | take control of it (back to hero) |
+| Enter / double click on a unit | take control of it (back to hero): **only King David, Jonathan and the Spy** can be played (the owner, 2026-12-01); a troop is commanded from the overview |
 
 **Making way for the unit you play** (`AVLKing::MakeWay` / `YieldTo` / `TickYield`): your own units in its path, or
 about to be, step aside smoothly as it comes (its moves pass through them meanwhile), then go back to where they
@@ -389,7 +437,7 @@ fades out and is taken back 2 s after landing (`vl.Arrow.Life`, `vl.Arrow.Fade`,
 `vl.Arrow.ReleaseVolume` 0.3, `FlyVolume` 0.1, `HitVolume` 0.26). Their material is `M_VoxArrow`
 (`python3 Tools/ue_py.py Tools/ue/build_arrow_material.py`). The archer's tunables are on the component (Voxel > Archer):
 `ArrowSpeed` 2300, `ArrowGravity` 980, `ArrowDamage` 40, `ReachSeconds` / `NockSeconds` / `DrawSeconds` / `LooseSeconds`, `Range` 3120,
-`TowerRange` 5460 (both the old 2400 / 4200 plus 30%), `ShotInterval` 2.4, `ShotJitter`, `SpreadYaw` 1.2, `SpreadPitch` 0.8, `GroundShots` 3, `DrawMoveScale` 0.55,
+`TowerRange` 5460 (both the old 2400 / 4200 plus 30%), `ShotInterval` 2.4, `ShotJitter`, `SpreadYaw` 1.2, `SpreadPitch` 0.8, `GroundShots` 3, `DrawMoveScale` 0.55 (on orders), `HandsDrawMoveScale` 0.2 (the played archer while drawing),
 and the pose (`CarryArmPitch`, `BowCant`, `ChestTwist`, `Anchor`, ...). Console: `vl.Archers` (state and how each holds the
 bow), `vl.Arrows`, `vl.ArcherLog 1`, `vl.Bow draw 0|1 | shoot | lock | cancel | bash | aim X Y [Z] | off`, `vl.ShootAt <who> X Y`,
 `vl.ArmGround`, `vl.AttackDummy archers [N]`.
@@ -476,15 +524,19 @@ game's hammer and saw sounds play.
 Stage one (2026-11-26): **two players head to head on a home network**. Title screen > **MULTIPLAYER**: one player
 picks a map and presses **HOST** (the map opens as a listen server and waits, showing this machine's address), the
 other types that address and presses **JOIN** (port 7777). The host is the green kingdom, the joining player the red
-one, each with its own King David, HUD, selection and fog of war; there is no enemy commander, no pause and no saving
-in a multiplayer match. Each player commands as in single player: any of its units can be played (Enter, a double
-click, Jonathan), its platoons, leaders, recruits and the king's guard work, its orders show on its own screen, each
+one, each with its own King David, HUD, selection and fog of war; there is no enemy commander and no saving in a
+multiplayer match, and only the host can pause it (for both players). Each player commands as in single player: any
+of its units can be played (Enter, a double click, Jonathan), its platoons, leaders, recruits and the king's guard work, its orders show on its own screen, each
 side has the troop ships the map gives it, and both hear the same song at the same moment (2026-11-29). Both games
-must be the same build: another version is refused at the door with a message. A single-player game runs none of
-this.
+must be the same build: another version is refused at the door with a message. The version
+(`VLNet::Version`, `1.0.0.0-mp5-e<8 hex>`) carries a fingerprint of the economy (`VLRules::EconomyFingerprint`:
+every price, time, housing and store), so two builds with different prices cannot play together (2026-12-01: a joining
+game from before the +25% prices showed its old prices on every card while the host charged the new ones).
+`vl.Prices [buy]` logs every price the interface shows on the map against the rules (and, with `buy`, what buying
+each actually takes). A single-player game runs none of this.
 
-It is the conventional Unreal set-up: the host's game runs every rule, units replicate with the engine's replicated
-movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array
+It is the conventional Unreal set-up: **the host's computer runs the match** (every rule, the whole battle), units
+replicate with the engine's replicated movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array
 on the game state, and every order function sends itself to the host from the joining game. What is replicated and
 how, and the rules chosen: `Docs/Multiplayer/DESIGN.md`. How to test it on the PC and the Mac, the known limits and
 the next steps: `Docs/Multiplayer/TESTING.md`.
@@ -496,28 +548,51 @@ The product's keys come from `Source/SovereignRealms/VLOnlineKeys.h`, which is n
 off and the rest builds as before). How it works and how to test it: `Docs/Multiplayer/ONLINE.md`
 (`VLOnline.*`; console `vl.HostOnline <map>`, `vl.JoinCode <code>`).
 
-**Rejoining** (2026-11-30): the code stays open for the whole match (it closes when the match ends or the host
-leaves; a third player is still refused). If the joining player's connection drops in a match under way, the match
-goes on: the host sees *The other player has disconnected* with the code to rejoin, their side stands as it is (their
-troops keep to their orders and defend themselves; no AI takes over), and they have `vl.Net.RejoinMinutes` (5) to
-come back with the same code (or the host's address on a home network) before the match ends as abandoned, as it did
-at once before. Their title screen opens on Multiplayer with the code in the field and a **REJOIN** button. Coming
-back, they play the unit they played (else their King David, risen or not), their platoons, platoon stances and
-recruits' platoon return, and the rest of the match arrives as on a first join (units, buildings, kingdoms, the clock),
-plus the rocks cleared meanwhile. Not restored: the selection, the camera, the fog's explored ground, alerts. Quitting
-to the main menu on purpose still ends the match at once.
+Epic Online Services only connects the two games (and relays their traffic when needed); it does not run the battle.
+
+**Leaving, rejoining, pausing** (owner's decisions of 2026-11-30):
+- **The host leaving ends the match for both.** Leave the match / Quit game first asks *"Are you sure? Leaving will end
+  the match for both players."* (LEAVE / CANCEL; Cancel goes back to the game); the other player is told *The host
+  ended the match*.
+- **The joining player leaving does not end it**, whether they choose Leave the match / Quit game or their connection
+  drops. The host is told (*The other player has left the match* / *has disconnected*, with the code to rejoin), their
+  side stands as it is (their troops keep to their orders and defend themselves; no AI takes over; the unit they
+  played is kept), and **they can come back until the match ends** (no deadline) with the same code (or the host's
+  address on a home network). Their title screen opens on Multiplayer with the code in the field and a **REJOIN**
+  button, also after the game is restarted. Coming back, they play the unit they played (else their King David, risen
+  or not), their platoons, platoon stances and recruits' platoon return, and the rest of the match arrives as on a
+  first join (units, buildings, kingdoms, the clock), plus the rocks cleared meanwhile. Not restored: the selection,
+  the camera, the fog's explored ground, alerts.
+- **Only the original player can take the side back**: the seat is bound to them (online: their EOS user, which EOS
+  vouches for; home network: a secret token their game makes once and keeps in `GameUserSettings.ini`, sent when it
+  joins). Anyone else with the code is refused: *That side belongs to the player who left the match: only they can
+  rejoin it*.
+- **The host can pause the whole match** (Esc > PAUSE THE MATCH; putting the menu away or RESUME THE MATCH goes on),
+  also while the other player is away. The joining player's screen shows the menu titled *Host paused the game*
+  (Settings, Leave, Quit ...); a player rejoining a paused match comes in paused.
 
 `Tools\windows\mp_test.ps1` (PC) and `Tools/mac/mp_test.py` (Mac) play a scripted match with two games on one machine and compare what each holds (join,
 state, move, fight, build, hero, end, leave). Console: `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net`,
-`vl.NetDump <name>`; command line: `-VLHost=<map>`, `-VLJoin=<address>`, `-VLInbox=<file>` (a game's own command
-inbox, so two games can run from one folder).
+`vl.NetDump <name>`, `vl.NetPause [1|0]` (the host); command line: `-VLHost=<map>`, `-VLJoin=<address>`,
+`-VLInbox=<file>` (a game's own command inbox, so two games can run from one folder), `-VLPlayerId=<text>` (tests: two
+games on one machine as different players). `Tools\windows\mp_test_rejoin.ps1`: leaving, rejoining, the seat's owner,
+the host's pause and the host leaving, by script.
 
 ## Building (`UVLConstruction`, `VLConstruction.*`; HUD `VLHUDBuild.cpp`)
 
 The first draft's construction (`SRBuilding.cpp` site / StepConstruction / CancelConstruction / Demolish,
 `SRPlacementPreview`, `SREconomySubsystem::PlaceBuilding`, the builders' `OrderBuild` / `StepBuild` / `LookForWork`, the
-build menu of `SRHUDGame.cpp`), without the castle's building zone: the player builds where he wants, and every site rises
-only while a Builder works at it.
+build menu of `SRHUDGame.cpp`). The player builds where he wants. **Close to the castle no Builder is needed** (the
+owner 2026-11-30: "we should be able to build close to the castle without a builder"; the first draft's castle zone):
+a building whose footprint's middle is within **25 m of the walls of its side's own castle** (`VLBuild::CastleZone`,
+measured from the castle's 14 x 11 m footprint: about 32 m from its middle, room for a ring of buildings round it; a
+farmstead is 23 x 19 m) can be laid with no Builder at all and **rises by itself at one Builder's pace** (the castle's
+own workers), each Builder at its walls adding `ExtraSpeed` on top (`UVLConstruction::InCastleZone`, `SiteRate`).
+Farther out every site rises only while a Builder works at it, and with no Builder (alive or in training) the spot is
+refused ("No Builder: build within 25 m of the castle, or train a Builder"). The enemy commander's sites follow the same
+rule (same `PlaceBuilding` and `TickSites`); a mine's claim is always the Builders' work.
+
+**The economy since 2026-12-01 (the owner):** every price is **25% dearer** (rounded to 5: buildings, their levels and the castle's, troops, Builders, the Spy, the catapult, Jonathan 1125 gold + 500 food) and every **building time twice as long** (sites, levels raised, the castle's levels; troops' training unchanged): `VLRules::PriceScale` 1.25 and `BuildTimeScale` 2, applied in `VLBuild::Specs` and `VLRules::Level`. The tables below still give the numbers of before (a farm: 90 gold, 28 s, now 115 gold, 56 s); troops: swordsman 125 food, archer 105, Spy 440 + 250, Builder 150 + 100, catapult 325 + 175. **Watch towers: at most 6** (castle levels 1 to 7 allow 3, 3, 4, 4, 5, 5, 6; `VLBuild::TowerLimits`; it was 3 + 1 a level, 9).
 
 | Building (menu tab) | Model | Cost | Time (one Builder) | Limit |
 | --- | --- | --- | --- | --- |
@@ -528,9 +603,9 @@ only while a Builder works at it.
 | Barracks (Military) | `SM_BarracksYard` | 110 gold | 32 s | - |
 | Archery Range (Military) | `SM_ArcheryHall` | 125 gold | 32 s | - |
 | Siege Workshop (Military) | `SM_SiegeWorkshop` (`Tools/blender/assets/siege_workshop.py`); builds catapults | 220 gold | 44 s | needs a castle of level 4 |
-| Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, +1 a castle level |
+| Watch Tower (Defence) | `SM_WatchTower` (its lookout tag added when done) | 160 gold | 54 s | 3, 3, 4, 4, 5, 5, 6 by castle level (since 2026-12-01; was 3, +1 a level) |
 
-Limits count only what a side raised in the match (the map's own tower is its endowment), **except farms: the map's own farms count toward the farm limit** (the owner 2026-11-30). The first draft
+Limits count only what a side raised in the match (the map's own watch tower is its endowment: an extra, never counted toward the tower limit, for the player and the enemy commander alike, checked 2026-11-30), **except farms: the map's own farms count toward the farm limit** (the owner 2026-11-30). The first draft
 never built a town hall, so it is not in the menu. Prices are the first draft's (`GranaryStats` 120 gold, `TreasuryStats`
 140). **Every time is twice the first draft's** (the owner's call, 2026-11-22: "if something takes 30 seconds, it should
 take 1 minute"): every site, every troop's training and every level raised; the Watch Tower takes three times as long
@@ -572,7 +647,7 @@ castle's 600 food in well under a minute. A level-1 Granary (120 gold) lifts tha
 a little more than a level-3 castle's own 1500, so one fully raised Granary doubles a mid-game kingdom's food stores.
 
 - **The menu**: the Build button left of the selection panel (or **B**); tabs Economy / Military / Defence (clicked; Tab is
-  the hero view's key here), cards with the price, the limit used, the key 1-6, the refusal (limit, gold, no Builder).
+  the hero view's key here), cards with the price, the limit used, the key 1-6, the refusal (limit, gold; no Builder only for a side without a castle: with one, the castle's zone needs none).
 - **Placing**: a ghost of the building follows the pointer (`M_PlacementGhost`, `Tools/ue/build_ghost_material.py`: green
   glass where it fits, red where not), snapped to the half-metre blocks, **its front (gate, yard) toward the view**: turn
   the view (Q / E) to turn it, in steps of 90 degrees, and **T** turns the ghost a quarter turn clockwise on top of that
@@ -581,12 +656,12 @@ a little more than a level-3 castle's own 1500, so one fully raised Granary doub
   Mines are never placed (a claimed one turns where it stands: Rotate, below). Plates of a metre on the ground show
   which ground refuses it (red: uneven by more than 30 cm, water, something standing there; a pale fringe of 2 m round
   it, red where blocked); a pill at the pointer says why, or how many trees it clears. Also refused: within 1 m of another
-  building, enemy troops on it, the map's edge, a gate opening onto ground nobody can walk to. LMB places it (paid
+  building, enemy troops on it, the map's edge, a gate opening onto ground nobody can walk to, and (with no Builder) anywhere outside the castle's zone. While placing, the zone is drawn on the ground round the castle (dashed gold, "castle's zone: no Builder needed"), and the pill over a good spot in it says "Near the castle: it rises by itself (Builders speed it up)". LMB places it (paid
   then), Shift + LMB places another, RMB / Esc cancels.
 - **The site**: the trees in its footprint and 1.5 m round it are cleared (`AVLForest::ClearTreesAround`), the path grid
   is sampled again there (`UVLGrid::RebuildArea`), one's own troops on it step aside. Its own mesh stands hidden with its
   collision up while a copy rises course by course (14 steps, as the first draft's walls); its health rises from 15%
-  with it. The selected Builders go to it, else the nearest free one. Each Builder beyond the first adds 100% speed (two build twice as fast), up
+  with it. The selected Builders go to it, else the nearest free one (in the castle's zone none is sent: it rises by itself, its bar shows its percentage instead of "needs a Builder", and an idle Builder nearby joins of his own accord). Each Builder beyond the first adds 100% speed (two build twice as fast), up
   to 4. A site does nothing (no training, housing, payouts, shots, upgrades). When done: its props (the barracks'
   training dummies, a farm's wheat, sheep, chickens or pigs: `VLBuildingProps.inl`, written by
   `python3 Tools/ue/gen_building_specs.py` from the jsons), an alert and the first draft's bell.
@@ -651,8 +726,28 @@ a little more than a level-3 castle's own 1500, so one fully raised Granary doub
   `UVLBuilderWork` takes a rock as its job). Saved games keep the cleared rocks and the work done on others.
   `vl.Rocks` (how many, cleared, at work), `vl.Rocks clear | order` (the rock nearest the played unit: gone now / the
   Builders sent). No map has rocks as instances (the forest's instanced kinds are trees and plants; the scan logs any).
+- **Felling trees** (the owner's call, 2026-12-02: "have builders be able to clear trees"): the trees of a map's forest
+  (`AVLForest`: instances of `SM_Tree2_<k>_Trunk` and `_Leaves`) are felled as a rock is cleared. Select Builders and
+  **right-click a tree**, its trunk or its crown (Shift: on the end of their queues, with the numbered dashed chain), in
+  the overview or the hero view's command mode: the pointer's ray against each tree's trunk and crown boxes
+  (`UVLTrees::PickOnRay`, from `AVLKing::OrderOn`). With Builders selected, the tree under the pointer gets a pale ring
+  at its foot and the pill "Fell the tree · about 12 s with 1 Builder · right-click" (`AVLHUD::DrawClearHint`; a rock
+  gets the same pill). The tree is taken out of the forest's components as an actor of its own (`AVLTree`: its trunk
+  still stops what it stopped, so the grid does not change), and they walk to its trunk and swing at it, chips flying,
+  with the thunk of wood. **By its size, with one Builder: D 6 s, C 8 s, A and B 12 s, times its scale**; each further
+  Builder adds as much again (`ExtraSpeed`, up to 4). It leans a little as they work, the rock's progress bar floats over
+  it, then it **falls away from them over a second and sinks**, with the forest's dust and a thud; its trunk stops
+  nothing from the first moment, and the path grid is sampled again round it. **Free.** A building laid over a tree they
+  were sent to clears it as any other (`AVLForest::ClearTrees` and `CountTrees` count these too). Saved games keep the
+  felled trees and the work on others, by where their trunks stood (`TreesCleared`, `TreeWorkAt`, `TreeWork`; a queued
+  or worked tree: `FVLSavedTask::Tree`). Multiplayer: the joining player's order goes to the host
+  (`EVLNetOrder::ClearTree`, the trunk's place), a felled tree falls in their game too (`ClientTreeCleared`), and a
+  rejoin is told the felled ones (`ClientTreesRejoined`). The enemy commander never needs it: placing a building
+  clears the trees in its way. `UVLTrees` (`VLTrees.*`). `vl.Trees` (how many, felled, at work), `vl.Trees clear | near
+  | order [N] [queue]` (the tree nearest the played unit: falls now / logged / the first N Builders sent).
 - **The match's start**: a battle starts with no barracks or archery range on either side (the level's, if the map
-  still has them, are taken away with their dummies and lamps: `ClearStartTrainers`); training starts once one is built.
+  still has them, are taken away with their dummies and lamps: `ClearStartTrainers`; not one tagged `StartTrainer`:
+  Haven Sound gives each side its barracks and range); training starts once one is built.
 - **Console**: `vl.Build barracks|range|farm|mine|tower X Y [yaw] [enemy] [near]` (a site, paid; `near`: the nearest good
   spot within 40 m), `vl.Place <kind> | menu | off` (the player's placing), `vl.Construction` (sites, Builders and what
   each does, yards), `vl.Work <building> [enemy]`, `vl.Demolish <building> [enemy]`, `vl.TrainAt Castle Builder [enemy] [n]`,
@@ -695,6 +790,7 @@ Everything is generated by scripts, so any change can be rebuilt end to end.
 | King David | `python3 Tools/ue_py.py -c "KING='SM_KingB'; exec(open(r'<abs>/Tools/ue/import_king.py').read())"` | `/Game/Voxel/King/DA_King` |
 | A mine's hill, as a mesh (then import: `ONLY=['SM_MineMound']`) | `Blender -b --factory-startup --python Tools/blender/assets/mine_mound.py -- --no-render` | `SM_MineMound` |
 | The grain ship, with its far level of detail (no longer at the realm maps' docks: their troop ships lie there) | `Blender -b --factory-startup --python Tools/blender/assets/boat.py -- --lod` (then import `ONLY=['SM_Boat']` and `ONLY=['SM_Boat']` of `Tools/ue/voxel_lods.py`); `dock.py` makes the dock's mooring | `SM_Boat`, `LOD/SM_Boat_L1` |
+| The harbour kit (the facelift of 2026-12-01: the harbour house, the crane, the T pier on timber piles, finger piers, bollards, nets, the plank walk, the rowing boat; 2026-12-02: the long finger piers of the slips and the slips' marks) | `Blender -b --factory-startup --python Tools/blender/assets/ports.py -- [--only=warehouse,crane,pier,pierlong,...]` and `.../assets/dock.py -- --no-boat`, import (`ONLY=[...]`; `SM_Dock` then `voxel_lods`), then per level, loaded in the editor: `python Tools/ue_py.py Tools/ue/dress_harbours.py` (lays the pieces round every `SM_Dock` where the level has room, tagged `HarbourDress`; run it again after a level is rebuilt). `SM_Port_Warehouse` keeps its name: the game finds the harbour by it (`VLDock.cpp`) | `SM_Port_Warehouse`, `SM_Port_Crane`, `SM_Dock`, `SM_Port_Pier`, `SM_Port_PierLong`, `SM_Port_Bollard`, `SM_Port_Nets`, `SM_Port_Boardwalk`, `SM_Port_Rowboat`, `SM_Sacks` |
 | Flatlands plan + ground | `Blender -b --factory-startup --python Tools/blender/assets/flatlands.py` | `SourceArt/flatlands.json`, `SM_Flat_*`, `SM_FlatPond` |
 | Flatlands level | `python3 Tools/ue_py.py Tools/ue/build_flatlands.py` | `/Game/Maps/L_Flatlands` |
 | Realm: ground, water, sea, backdrop, barriers, plan | `Blender -b --factory-startup --python Tools/blender/assets/realm_terrain.py -- --no-render` | `SM_RealmGround_*`, `SM_RealmWater`, `SM_RealmSea`, `SM_RealmBackdrop`, `SM_RealmBarrier`, `SourceArt/realm.json` |
@@ -1130,19 +1226,34 @@ concept), and `PLAN.md` (the design: sizes, elevations, every coordinate, how it
 
 - **The map.** Point-symmetric about its middle: the player's plateau in the south-east, the enemy's in the
   north-west (the owner swapped them on 2026-11-24: `A_TEAM` in the layout; the plan's names are the plateaus', A
-  `castle0` ... in the north-west, B `castle1` ... in the south-east) (14 m, 164 x 148 m, 19,350 m² of level top, 16,981 m² of it free to build on; cliffs all round), each
-  with its castle, two home mines in crags, two towers, one base ramp and a stone stair down the sea cliff to its own
+  `castle0` ... in the north-west, B `castle1` ... in the south-east) (14 m, 164 x 148 m, 18,470 m² of level top, 16,020 m² of it free to build on; cliffs all round), each
+  with its castle, two home mines in crags, two towers, one base ramp, a corner ramp down to the shore (below) and a stone stair down the sea cliff to its own
   port, where its troop ship lies. The ridges run from the north-east corner to the south-west corner, coast to coast, low enough to see over
   (crests 14 to 22.5 m over the basin, the highest point 29 m; broken rock in columns, not terraces); a pass 12 m wide through each side of them leads into the basin (4 m, 132 x
   60 m), where the two neutral mines and the shared ground to build on are, with the lane straight across.
   Everything else is forest to the sea cliffs, and nobody walks in it.
-- **Only 48,700 m² of its 183,400 m² can be walked on.** The hidden walls (`SM_RealmV3Barrier`) stand round the
+- **Only 48,250 m² of its 183,600 m² can be walked on** in the plan (the hidden walls stop nothing since 2026-11-30, see *No dead zones*: the game's path grid also takes the forest's floor). The hidden walls (`SM_RealmV3Barrier`) stand round the
   plateaus' rims, along the ramps, the passes, the stairs and the quays, and round the basin. The same mesh carries
   a **lid**: a sheet at chest height over the ground behind the walls. The path grid takes the largest connected
   piece of standable ground for the map, and without the lid that is the forest's floor.
 - **The base ramps are smooth.** Voxel ground rises in quarter-block shelves, which read as a stair; each ramp and
   its shoulders are covered by a sheet on the true slope (`SM_RealmV3Ramps`, tagged Ground: the mesher's own top
   faces, lifted), the voxels just under it. A ramp is a spur of the hillside 18 m wide and 73 m long (1 in 7.3).
+- **The corner ramps** (the owner, 2026-11-30: "add a ramp to Twinhold Isle's large inaccessible corner below the
+  plateau so that ground becomes playable"). Between each plateau's rounded outer corner and the island's squarer
+  one lies a strip of the forest's lowland at the cliff's foot, which the shore maker steps down to the beach in a
+  fan of grass terraces 35 m deep: 1,600 m2 nothing joined to the map, the dead zone audit's biggest trap here. A spur
+  like the base ramp's, smaller, now leads down to it from each plateau (`base_corner0` / `base_corner1` in the
+  plan's `RAMPS`): cut into the plateau's corner along its diagonal, from (-168, 168) at 14 m to (-200.5, 200.5) at
+  2 m and its twin, 9 m of walking ground (15 m at its head and foot), 46 m long for its 12 m (1 in 3.8, eased at
+  both ends), its shoulders rising 1 in 2 to the plateau's top, a worn track down its middle, five rocks and sixteen
+  bushes along its edges, the forest's trees on its shoulders, under the ramps' smooth sheet. A plateau's level top
+  is 880 m2 smaller for it (19,350 m2 before, 16,981 m2 of it free to build on). The plan draws the rest of the map
+  as before (`heights(corner=False)`, `corner_things`: its trees, rocks and undergrowth come from one run of random
+  numbers, so only the ramps' own ground was laid out again), and only the 12 ground tiles the ramps touch, the
+  ramps' sheet and the barrier were imported again; the level was patched (the forest actor made again from the
+  plan, the new rocks placed), not rebuilt. Checked in a standalone game: the grid's main region 617,270 nodes for
+  599,139, neither corner a dead zone, a swordsman ordered into the corner walks down and back up.
 - **Checked in PIE** (`Tools/realmv3_test.py routes around times build stuck`): every route between the sides by
   both ramps and both passes, no ground for the grid anywhere else, the two sides' routes to the middle 224.0 m
   and 225.7 m, the hero's run between the middle and each ramp 16.5 s both ways; the troop ship docks at both
@@ -1271,7 +1382,7 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
     above. It is smooth
     as Realm v3's ramps are (`SM_SunderedIslesRamps`). The hidden walls stand along both its sides.
   - *The harbour* on the south shore: a stone quay 52 x 14 m, the warehouse, the crane, the harbour tower, the pier and
-    the side's troop ship across its head (tagged `TroopShip:<team>`, as on Realm v3). It is each isle's only landing.
+    the side's troop ship's mark across its head (tagged `TroopShip:<team>`, as on Realm v3; since 2026-12-02 the ship lies in the nearest of the harbour's three slips, *The harbours' slips*). It is each isle's only landing.
   - *The waterfall*: on the bluff east of the harbour (12.5 m over the sea) a stream runs 60 m from a spring's pool to
     the cliff's edge and falls from a lip straight into the harbour's bay, a curtain 5 m wide and 12 m tall
     (`SM_SunderedIslesFalls`: water voxels in the bed and from the lip down; no collision).
@@ -1310,13 +1421,128 @@ smooth sheet, the sea, the brooks and their falls, the barrier and its lid), `To
   at home, the mine's price in hand, four troops staying home besides the guards; it saves for the price meanwhile).
   The Builder claims the island's free mine (one since 2026-11-30: whoever lands first has it, the other side must
   take it down to claim it) and stays to mend it, and claims it again when it fell; its guards keep with it. Its land logic (building, patrols, guards, defending) keeps to its own isle.
-  `vl.AIDebug 1` logs it (`ferry:` lines). **What it does not do:** guard its ship at sea.
+  `vl.AIDebug 1` logs it (`ferry:` lines). Its ferry sails a transport only (the troop ship, or the Hulk for a party
+  the troop ship cannot take: `FVLCommander::FerryShip`), never one of its galleons or scout boats, and a ship sunk or
+  taken by the foe is dropped at once (the crossing under way given up). Its galleons sail with the ferry while it
+  crosses and shell what stands by the shore where it lands (*The enemy's fleet* below).
+- **The enemy's fleet** (`FVLCommander::RunFleet`, `VLAIFleet.cpp`, `FVLNavy`; the owner, 2026-12-02: "Definitely
+  yes. There should be AI logic for that too"; on any map where the commander has a harbour, `UVLHarbours::HarbourOf`;
+  a map without one is as before). Every 2 s it looks at its ships, asked afresh of the fleet by side (a ship sunk or
+  stormed and taken is simply no longer among them). **Buying** at its harbour from its own stores (at most 3 ships
+  afloat, every kind together): (1) on a map of several lands, a transport for its ferry 20 s after it has none, a
+  **Hulk** when it can pay and has an army of 22 or more at home, else the troop ship, before anything else and with no
+  reserve kept; (2) a **scout boat** early (`ScoutFrom`; another 2 minutes after one is lost); (3) a **galleon** (up to
+  `Galleons`) from `GalleonFrom` with spare gold (`FleetReserve` kept, never more than its stores hold: with a castle of
+  the first level, 600 of each, a galleon takes a full store), when the foe has ships afloat or a building its guns
+  could reach from the water; all else there, it **saves** for it (its building, upgrades and recruiting leave the
+  price in hand, as for a mine over the sea, while it has eight troops, is not behind and the foe is not at its door;
+  6 minutes at most, then 2.5 minutes not); (4) a Hulk besides the troop ship for its big landing waves when a place is free.
+  Nothing but the transport while it saves for a mine over the sea or the foe is at its door. **Mending**: a ship of
+  its within reach of its harbour, worn by an eighth or 400, is mended there when it can pay (100 gold kept, none for
+  a ship that came home to be mended). **Galleons**: below `ShipRetreat` of their hull, home to be mended; else a foe's
+  ship seen lately within 300 m (by its ships' view, its troops or its buildings); else, while its ferry crosses, what
+  stands by the shore where it lands (or it sails with the ferry); else the foe's nearest building (the castle and
+  towers after what stands as near) or troops by the shore; else they lie at a station 45 m off its harbour toward the
+  foe. They close in to a point of open water with 15 m of room all round (so they never dock by the foe's shore, where
+  they could be stormed) within their guns' reach, then take the target as their mark (`AVLGalleon::OrderAttack`).
+  **Scout boats** patrol the open sea between the castles, the water nearest the foe's castle and off his harbour;
+  the commander sees with its ships as the fog does (`Observe`: a ship's 69 m, the scout boat's 110 m), and a scout
+  boat flees home from a foe's galleon seen within 62 m. **Hulks** are its ferry's (a party bigger than 24). `vl.AI`
+  prints a `fleet:` line (bought, repairs, each warship's task); `fleet:` lines in the log. What it does not do: sell
+  a ship to make room, storm the foe's ships, or sail its warships in company.
 - **The ground**: 232 tiles, 3.06 M faces at LOD 0 (1.19 / 1.04 M at LODs 1 and 2); 1,323 trees, 1,214 of them the
   terraces' wood. 24,200 m² of the player's isle, 23,600 m² of the enemy's and all of the island can be walked on.
 - **The shores** (the game's shore maker, see *The shorelines*): the island's whole rim steps down in five wide
   terraces of grass to a winding beach (the ships land on it); the two isles' cliffs of rock keep their faces, with a
   beach 3 to 10 m wide at their foot where the central sea and the open sea give it room, a narrow one in the
   harbours' bays; the islets keep their cliffs. `python3 Tools/shore_shots.py sunderedisles`.
+
+## Haven Sound (`L_HavenSound`): the seventh battle map, the sea map
+
+The owner, 2026-12-02: "the village on an island ... bring that back, but make it bigger, and then make two of them
+... two mines on them, and water in between ... one dock and one other place that is dockable on each island ...
+three other islands with mines ... a lot of space between the islands ... a sea map". The first version (flat lawns,
+a few houses far apart) was turned down the same day: "The village you built does not match the visual direction I
+want": the villages are to look like the island town of the first sandbox (`L_Town`, removed on 2026-11-22; the
+picture `Saved/Screenshots/VL/town_final.png`), with these changes: shores that mostly taper into the sea (cliffs may
+stay in places), islands about twice the old one, today's buildings and today's harbour.
+The ground's grid is 896 m square in a map 980 m square (`MAP_EDGE` in `Tools/ue/build_havensound.py`): the biggest map.
+
+- **The foundation: the old town, built again.** `Tools/blender/assets/town_terrain.py` and `Tools/ue/build_town.py`
+  are back from history (commit `fdad5f18`; `town_layout.py`, `town_cam.py` and `SourceArt/town.json` never left), and
+  `SM_ArrowBarrel` with them. `Blender -b --factory-startup --python Tools/blender/assets/town_terrain.py -- --no-render`,
+  the tiles of `SourceArt/Meshes/town_tiles.json` + `SM_TownWater` + `SM_TownSea` imported (`import_assets.py`,
+  `ONLY=[...]`), `python Tools/ue_py.py Tools/ue/build_town.py`: `/Game/Maps/L_Town` as it was (its rowing boat is
+  `SM_Port_Rowboat` now: `SM_Boat` has become the grain ship). It is a **work map**: not in the map table, not cooked,
+  and not kept in Content (everything in `/Game/Voxel` is cooked: delete `L_Town`, `SM_TownGround_*`, `SM_TownWater`
+  and `SM_TownSea` after looking). Run with `-dpcvars=vl.Shore.On=0,vl.Water.Depth=0` it is the old picture (the
+  game's shore maker and the water's drawn depth came after it).
+- **One generator, two plans.** `Tools/blender/havensound_layout.py` makes a home island the old town's way
+  (`home_shape`: `town_layout.heights` and `surface`, made general) from a plan drawn by hand, `HOMES[0]` (`_west`) and
+  `HOMES[1]` (`_east`):
+  - *levels*: polygons with a height, applied in order, their edges wandering (the town's terraces of a metre);
+    mounds; lawns a quarter block proud here and there;
+  - *ways*: lines over the ground with a width and a surface. A way takes the ground's own height along its middle;
+    where that changes it comes down in quarter-block risers on half-metre treads cut into the higher ground (the
+    town's flights of steps). Cobbles lie a quarter block sunk;
+  - *the river*: reaches (`brook`: half a metre under its banks; `gorge`: cut 2.25 m into the ground), a curtain of
+    white water where one meets the next and where the last meets the sea, lily ponds
+    (`SM_HavenSoundPonds`, no collision: nobody wades);
+  - *the shore*: it **tapers** (grass steps of half a metre, each edge wandering on its own, down to a rim 2.25 m
+    over the sea, where the game's shore maker lays its beach), except within the plan's `cliffs` circles: there the
+    coast is the old town's cliff, with a rim of rock on top (else the shore maker terraces it);
+  - *greens*: rectangles kept level and clear of trees, rocks and bushes: where a side builds;
+  - buildings and their pads, cottages in paddocks, fenced plots, orchards, the windmill, hand-set trees and props,
+    the wood everywhere the plan's `wood()` allows (the town's share of kinds: giants A and B, many C and D), the
+    undergrowth as thick as the town's.
+  `--debug` draws `Saved/havensound_plan.png`, each home island from above with a 20 m grid in the plan's own metres
+  (red: ground no unit can walk to) and through the old town's camera (`*_cam.png`); `--check` measures the routes.
+- **The west island (the player's) is the old town itself**, metre for metre (`T_`: its own plan's coordinates), on an
+  island grown north and east of it (32,900 m2; the town's was 11,700 m2 and 125 m across, this one 190 x 205 m): the castle on
+  its plaza, the barracks and the archery range with their yards, the mine in its hill and the watch tower on the
+  west terrace, two cottages in paddocks, the farmstead, four plots, the windmill and the lily pond on the east
+  terrace, the pond, the fall, the gorge under the wooden bridge and the fall into the sea. The town's south-west
+  coast is still cliff (with its stair down to a stone landing: a rowing boat, nets; the old pier is gone); the rest
+  tapers. New: the wood behind runs on over a ridge (+4 m) with the **free vein** in its north face, a wood path over
+  it, a north common with a cottage and the **cove**; east of the mill a cobbled road to the head of the **harbour's**
+  road, a cottage with pigs, an east common (an orchard, a sheep meadow).
+- **The east island (the enemy's) is a village of its own** (33,900 m2), not a copy: the castle a step up over its plaza,
+  the barracks west of the plaza with its yard to it, the archery range on the castle's terrace, the mine in the
+  north ridge, a green behind the castle; a spring pond in the north-east hills, a brook, a fall of 3.75 m into a
+  gorge that runs south under the bridge to the sea; the farmstead, five plots and the windmill on the far bank;
+  cottages south of the plaza, by the harbour's road and on the far bank; the watch tower on the headland over the
+  harbour (west coast), the free vein in a crag on the south cliffs, the cove in the north-east.
+- **What each side starts with**: its castle, a **barracks and an archery range** (the only map that gives them: the
+  level's are tagged `StartTrainer`, which `UVLConstruction::ClearStartTrainers` leaves standing), a watch tower, a
+  farmstead (`SM_Farmstead_A` / `_B`), its own gold mine; a free vein under purple banners (`Team:Neutral`). Cottages
+  and windmills are scenery ("plain": no tags).
+- **One harbour, one cove.** The harbour is today's, as on Sundered Isles (a stone quay 52 x 14 m, the harbour house
+  `SM_Port_Warehouse`, `SM_Port_Crane`, the harbour tower, the T pier `SM_Dock`, the side's troop ship
+  `TroopShip:<team>`; finger piers and dressing by `dress_harbours.py`); a road 7 m wide comes down to it in a dell
+  in two easy legs, smooth (`SM_HavenSoundRamps`), tall lanterns on both edges. The cove is a strand on a tapering
+  shore with a path down to it and a rowing boat. Since most of the coast tapers, a ship can lie off most of it.
+- **Three mine isles**, low (2.5 m over the sea: a beach all round), one neutral gold mine in a crag on each: the
+  middle isle (9,100 m2, with an old shrine), the north isle and the south isle (6,600 m2 each). 15 rocky islets.
+  The sea lies at -5 m (the old town's). This map's own water, `MI_Vox_water_HavenSound`.
+- **No hidden walls**. Five `Landmass` markers, `TeamStart`, `Rally`, `HarbourW/E`, `CoveW/E`, `IsleMid/North/South`.
+- **Made by** `Tools/windows/havensound_rebuild.ps1` (the plan, `assets/havensound_terrain.py`, import,
+  `Tools/ue/havensound_lods.py`, `build_havensound.py`, `dress_harbours.py`); `Tools/havensound_shots.py` takes the
+  pictures (`west`, `east`: each island through the old town's camera; `town_w`: the foundation's own camera on the
+  town where it stands now; `harbour_w/e`, `cove_w/e`, `gorge_w/e`, `falls_e`, `taper_w`, `cliffs_e`, `overview`) and
+  runs `landing`, `cove` and `ai`.
+- **The ground**: 185 tiles, 1.52 M faces at LOD 0 (0.63 / 0.56 M at LODs 1 and 2); 537 trees, 19,300 plants. When a
+  match opens: the shore 4 s, the path grid 1.3 s, 290 dead zones fenced or left as ledges.
+- **Checked** (2026-12-02): `Tools/unload_probe.py havensound`: every kind of ship put at every harbour berth and six
+  shore berths a kind: 35 landings, 680 of 680 troops landed, 679 at their places (a galleon at the player's harbour
+  left one short); `Tools/ship_maps_probe.py havensound`: the player's ship clicked, boxed, boarded, sailed and docked;
+  `havensound_shots.py landing` and `cove`: the player's ship takes troops from the harbour to the middle isle and lands
+  them, and docks at the cove; `ai 16`: the enemy claims its free vein, ferries a Builder and two guards to the middle isle
+  (cast off 3:26, landed 3:46, the mine claimed 3:52) and buys a scout boat.
+- **Rough / not done**: the Hulk finds no berth by the player's harbour (one by the enemy's), and each harbour has one
+  troop-ship and one galleon berth: the finger piers and the berths are being redone for every harbour map. The
+  enemy's commander logged "no room for a Farm" twice in its first minutes before the green behind its castle was
+  added; not measured again. At each cove
+  the bank at the head of the path stands 2 m sheer over the water (the beach lies to both sides of it).
 
 ## The battle: teams, combat, economy, the enemy, the menus
 
@@ -1336,8 +1562,13 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   or defeat screen comes 1.6 s later (time, map, difficulty, troops recruited / lost, enemies slain, buildings lost /
   razed; Play Again, Main Menu, Keep Watching). Esc pauses (Resume, Restart, New Game, Controls, Settings, Quit to Main
   Menu, Quit Game; those that end something ask first). A map with no enemy castle is a sandbox: the economy runs, no commander.
-- **The Test World** (New Game > Test World; `UVLBattle::SetupTestWorld`; the owner's call, 2026-11-22). Realm v2
-  opened with `?TestWorld=1`: a match that starts with both sides at their most, for trying the balance. Each side: its
+- **The Test Worlds** (New Game > TEST WORLDS; `UVLBattle::SetupTestWorld`; the owner's calls, 2026-11-22 and 2026-12-03).
+  A battle map opened with `?TestWorld=1`: a match that starts with both sides at their most, for trying the balance.
+  Two of them, each a line of `VLMaps.cpp` of kind `EVLMapKind::Test`: **Stormcrag Test World** (`L_RealmV2`, key `test`)
+  and **Lanternwick Vale Test World** (`L_Valley`, the Valley, key `testvalley`; the player's town on the west plateau,
+  the enemy's on the east highland, their castles and `TeamStart` / `Rally` markers from the map's own layout). New Game
+  shows them in their own section under the maps, titled by their map, tagged TEST WORLD. Any battle map with both
+  castles can be one: add a Test line for its level. Each side: its
   castle at level 7; two barracks, two archery ranges, a Granary, a Treasury, and farms and watch towers up to their
   limits (9 and 8), on rings round the castle by the construction's own placing (`FindPlacementNear`,
   `PlaceBuilding`, finished at once with `UVLConstruction::FinishNow`); every building at its top level, the map's
@@ -1346,15 +1577,54 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   Neutral mines stay neutral. Each side's troop ship is there at full health. The enemy commander plays on as
   usual, at the difficulty chosen. A test ground: its layout is not tidied (a building with no room at its place on its
   ring goes anywhere round the castle). With eight level-3 towers a side, the commander reckons the defence high: on
-  Easy it attacks when its first attack is due (housing full), on Hard it held the crossing for the 11 minutes tried. Console: `vl.Map test`, or `vl.TestWorld
-  [0|1|2]` on any battle map.
-- **The enemy's clock** (the HUD's "Enemy ready in 3:12"). While an attack is out the commander's next one has no
+  Easy it attacks when its first attack is due (housing full), on Hard it held the crossing for the 11 minutes tried. Console: `vl.Map test`, `vl.Map testvalley`,
+  or `vl.TestWorld [0|1|2]` on any battle map.
+- **The dev tools** (Test Worlds only, never a multiplayer match; the owner, 2026-12-03; `UVLDevTools`, `VLDevTools.*`,
+  the panel `VLHUDDev.cpp`). A small amber DEV tab under the pause and help buttons (top right), or **F10**, opens a
+  compact panel under it:
+  - **Time**: Dawn, Noon, Golden, Dusk, Night (`UVLDayNight::SetTime`, as `vl.Time`); Pause / Resume of the cycle;
+    1x, 10x, 60x (`SetScale`). The heading shows the time of day (the cycle as a 24-hour clock, sunrise 6:00).
+  - **Resources**: +1,000 gold, +1,000 food (past the stores); Infinite resources keeps both topped up to the full
+    stores, at least 10,000.
+  - **Builds**: Instant build: the player's new sites finish as they are laid (`UVLConstruction::FinishNow`), upgrades
+    the moment they start, the training queues let a troop out every tick, and ships ordered are launched at once
+    (`vl.Ship.BuildScale` 0 while it is on, put back after). Finish all builds now does the same once for everything
+    under way.
+  - **Map**: Fog on / off (`vl.Fog.TestWorld`; off on a Test World by default); **Heal & repair**: the player's units
+    to full health, their buildings whole (a site to what its walls have so far; their smoke and fire go out, as
+    `UVLDestruction`'s states follow the health; a repair under way ends; the castle's corners whole, archers back) and
+    their ships' hulls.
+
+  Every button is a console command too: `vl.Dev [0|1]` (the panel), `vl.Dev.Time <dawn|noon|golden|dusk|night|s>`,
+  `vl.Dev.TimePause [0|1]`, `vl.Dev.TimeSpeed <x>`, `vl.Dev.Gold [N]`, `vl.Dev.Food [N]`, `vl.Dev.Infinite [0|1]`,
+  `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`. Outside a Test World they are
+  refused with a line in the log. `vl.Dev.Footprints` (read-only, any map) counts each side's troops standing on a
+  building's footprint, names the buildings, and says how far in (more than 1.5 m: in the crops; less: against the
+  fence outside, the footprint being the mesh's box) and whether they fight, walk (crossing) or rest.
+- **Troops are not put on buildings** (the owner, 2026-12-03: a block of troops stood in a farm's crops at a Test World
+  start). Fields stay walkable (units may cross them), but nothing is spawned or parked on a footprint:
+  `UVLConstruction::OnFootprint` / `OpenGroundNear` (the nearest grid node of the main region on no footprint, 1 m
+  clear). The Test World's army block skips the slots that fall on a building, so it flows round them; its Builders,
+  catapults and Spy go to open ground; a recruit with no rally point set goes to open ground by its building's yard (a
+  rally point the player set is kept as it is). Units of the side a later building walled in (a farm's fence laid
+  round them) are put on open ground.
+- **Formations rest and form up on open ground** (the owner, 2026-12-03). `UVLGrid::FitSlots(..., bOffFootprints)`
+  draws the footprints near the goal into its neighbourhood once per order and moves each slot on one to the nearest
+  open cell (a goal inside a fenced field, which is ground of its own, is reached from the open ground round it too).
+  On for a move's end and its march (so the enemy's gathers too), `FormUpNow`, a recruit at its rally point and the
+  Builders' move; off for a building's yard, a tower's door, fighters at a wall and ships. A unit cut off from a
+  walled-in goal walks its own route to its open place, not to the fence. The enemy commander's gathering point and
+  forward point (`FVLCommander::MusterPoint`, `ForwardPoint`) are moved to open ground, worked out again only when the
+  point or the grid (a building laid or gone) changes. Crossing a field is not affected, and idle troops cost nothing.
+- **The enemy's clock** (no longer on the HUD: since 2026-12-02 the top bar says nothing until the enemy attacks, and
+  each pause before an attack is the profile's time times a random 0.55..1.5, `FVLCommander::Jittered`, so its rhythm
+  cannot be read off; the owner: "attack at more random times within reason"). While an attack is out the commander's next one has no
   time yet (`NextWaveTime` is the clock plus `FVLCommander::WaveHeld`, a million seconds), and the attack's end sets
   it. On Hard, the one difficulty that flanks, an attack whose flank party ended while the main body was not out
   never set it: the HUD read "Enemy ready in 16650:28" and the commander never attacked again. Fixed in
   `FVLCommander::EndAttack` (a flank's end ends the attack when the main body is not out). And with no attack out the
   wait is never longer than the longer of its first attack's time and its pause between two
-  (`FVLCommander::MaxWaveWait`: 7:00 Easy, 4:00 Normal, 2:24 Hard), in `FVLCommander::Step` and in the HUD's text.
+  (`FVLCommander::MaxWaveWait`: the longer of the two times the jitter's top, 1.5), in `FVLCommander::Step`.
 - **Teams.** `AVLKing::Team` (0 the player, 1 the enemy); buildings by their tag `Team:0|1|Neutral` (a game building
   without one is the player's). Health bars on hurt or selected units and on damaged buildings (the ring of the side's
   colour under every unit is off by default, `vl.TeamRings 1` brings it back). The player selects, commands and takes control of only their own units.
@@ -1369,18 +1639,33 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   `VLRules::KingRespawnSeconds`, five times the 20 s it was: the owner's call, 2026-11-22. It is his only cooldown:
   he has no ability on a timer, and his sword's swing is as it was).
   Troops not on an order go for any foe within their reach (`Acquire`: 40 m, archers 42 m; raised from 16.9 / 19.5 m,
-  about 2.4x / 2.15x, on 2026-11-22; on a lookout the bow's reach), troops before buildings, and answer whoever strikes
-  them; friends within 12 m (13 m of a building) come to help, and an idle troop with no foe in its reach goes for the
-  foe of a friend fighting within its reach (up to 10 m beyond it). Sight (the Spy's notice; the fog of war's kind scale, see *Fog of war*) stays 16.9 /
+  about 2.4x / 2.15x, on 2026-11-22; on a lookout the bow's reach), troops before buildings. **Targets are spread**
+  (the owner, 2026-11-30; `UVLBattle::PickFoe`): each looks at the foes within its reach and takes the one with the
+  fewest of its side already on him, the nearest among equals, each one already on a foe counting as 7 m more distance
+  (`VLRules::AssignSlack`): ten on ten take one each, ten on three split 4 / 3 / 3, nobody runs far to even the count,
+  and a foe attacking it or a friend near it counts one fewer; every kind alike, and an attack order (focus fire) is
+  never second-guessed. A swordsman on a troop keeps him while he is a valid foe, whoever else strikes him, and
+  helps nobody until that foe falls; an archer turns on whoever attacks her, within her bow's reach,
+  from where she stands. **The response radius** (`VLRules::ResponseRadius`, 14 m; it was a 12 m call for help that
+  sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers, idle or on a
+  plain move of loose units (they walk on after), platoon or not (never one on an attack order: the order comes first), against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
+  keeping their guard limits; troops within it of a building that is struck come to its defence. A troop **walking
+  back to its post** (`UVLBattle::ReturnToPost`) and a group **moving in a formation** (`UVLCommand::IsFormationMarch`)
+  keep their course: no fighting back, no chase, no help; their archers shoot on the move. An idle troop with no foe in
+  its reach goes for the foe of a friend fighting within its reach (up to 10 m beyond it). Sight (the Spy's notice; the fog of war's kind scale, see *Fog of war*) stays 16.9 /
   19.5 m. Stance per platoon or unit (G): Aggressive (40 / 42 m; lets a chase go at 1.5 times that unless struck, and
-  goes no further than 50 m from where it took the fight up, `VLRules::AggressiveLeash`: then, and after letting a chase
-  go, it walks back there; a fight taken up within 6 s of another keeps the first one's post, so one foe after another
-  does not lead it into the enemy's base), Defensive (only what it can strike within its leash of 20 m from its post: a
-  swordsman goes for foes within 22.4 m, an archer within her 42 m; past the leash, and once no foe is left in its
-  reach, it walks back to its post), Hold ground (only what is in reach; it does not help friends). Units on an
+  goes no further than 50 m from its post, `VLRules::AggressiveLeash`: then, and after letting a chase go, it walks
+  back there), Guard / Defensive (only foes within its view distance of its post, 34.6 m a swordsman, 39.8 m an archer:
+  `UVLBattle::GuardRadius`; past that, and once no foe is left in its reach, it walks back to its post), Hold ground (only
+  what is already in its weapon's reach; it never walks after a foe or to a friend). The **post** is the unit's anchor:
+  set where the player last put it (a move order, Stop, Hold, the stance set there), never moved by a fight or a help
+  (the owner, 2026-11-30); one place decides where a unit may go of its own accord, `UVLBattle::IsInPermittedArea`. Units on an
   attack-move, following, guarding or on a chain of orders are brought back by that order instead of a post. A plain move ignores foes (a march too, until it arrives); a left or right
-  click on a foe's unit or building attacks it. Swordsmen run a moving foe down (a fresh route every 0.6 s, given up
-  after a dozen that get no closer) and go for a building's walls; archers lead a moving foe and walk into range
+  click on a foe's unit or building attacks it. Swordsmen run a moving foe down (a fresh route every 0.6 s, each to its own slot
+  round it; an approach that makes no headway tries another slot and after four gives the foe up, which its own picks
+  then pass over for 5 s: `UVLSwordsmanCombat::CannotReach` in `UVLBattle::PickFoe`) and go for a building's walls; in a
+  fight of their own they walk only to places within their permitted area (`UVLBattle::IsInPermittedArea`; none there:
+  they let the foe go), archers too; archers lead a moving foe and walk into range
   again when it leaves it. Arrows strike the bodies of foes they pass (never friends). The dead topple and are gone.
 - **The castle's corners** (the owner's call, 2026-11-23; `VLCastleCorners.cpp`). The castle's archers (its level's
   count, 1, 2, 2, 3, 3, 4, 4 over levels 1-7: `VLRules::CastleCorners`) stand **one to a corner turret**, the front two
@@ -1465,9 +1750,11 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
 - **The enemy commander** (`FVLCommander`; the first draft's `SRAISubsystem` grown into a commander of three layers over
   its economy). It plays by the player's rules (no extra resources; Easy gets less of its income) and knows only what
   it has seen. Files: `VLAIWorld.*` (perception: influence map, the map's points, events), `VLEnemyAI.*` (the profile,
-  perception, strategy, economy and building, the report and console), `VLAISquads.cpp` (squads, their tasks, micro).
+  perception, strategy, economy and building, the report and console), `VLAISquads.cpp` (squads, their tasks, micro),
+  `VLAIFerry.cpp` (its crossings by ship) and `VLAIFleet.cpp` (its fleet: the galleons, scout boats and Hulk it buys,
+  sails and mends where it has a harbour; see *The enemy's fleet* under Sundered Isles).
   1. **Perception and world model.** Sightings of the player's troops within 26 m of its troops, Builders and
-     buildings (its Spy 33.8 m; a Spy of the player's only at 45% of that), remembered 90 s; the foe's army estimated
+     buildings (its Spy 33.8 m; a Spy of the player's only at 45% of that; its ships 69 m, a scout boat 110 m), remembered 90 s; the foe's army estimated
      from what it saw at its largest (the unseen part assumed round the foe's castle); the **foe's bodies** (sightings
      grouped within 18 m: exposed in the open, or at its door); an **influence map** of 10 m cells over the path grid's
      ground (each side's strength spread 22 m round each troop, towers and castles over their reach); **events**: its
@@ -1560,11 +1847,13 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
 | Flank by the side bridges | no | no | yes |
 | Final push on the castle from (army 0.9x the foe's or more) | 40:00 | 25:00 | 20:00 |
 | Micro: every, focus fire, step back, pull out below | none | 1 s, archers, yes, 22% | 0.5 s, all, yes, 30% |
+| Fleet (a map where it has a harbour): scout boat from, galleon(s) from, Hulk, gold kept after one, warships home below | 5:00, 1 from 12:00, no, 400, 50% | 1:30, 1 from 5:00, yes, 150, 40% | 0:45, 2 from 3:00, yes, 50, 30% |
 
   The knobs are `FVLAIProfile` (`VLEnemyAI.h`, one comment each; set per difficulty in `FVLAIProfile::For`):
   `StrategyEvery`, `ReactionDelay`, `Commitment`, `ContestWeight`, `ExpandWeight`, `PatrolMax` / `PatrolShare` /
   `PatrolRadius`, `GuardMax` / `GuardShare`, `BuilderGuards`, `PicketFrom`, `MaxRaids`, `RaidSize`, `bFlank`,
-  `InterceptOdds` / `InterceptRange`, `MicroEvery`, `FocusFire`, `bKite`, `PullBack`, `bAvoidTowers`, `PushAfter`, and the main
+  `InterceptOdds` / `InterceptRange`, `MicroEvery`, `FocusFire`, `bKite`, `PullBack`, `bAvoidTowers`, `PushAfter`, the fleet's
+  (`ScoutFrom`, `GalleonFrom`, `Galleons`, `bHulk`, `FleetReserve`, `ShipRetreat`), and the main
   game's (`FirstAttack`, `Advantage`, `Regroup`, `AttackCap*`, raids, `AdaptWeight`, `IncomeScale`, `RecruitQueue`,
   `Think`, `RetreatHold`, `TowerArchers`, `Builders`, `BuildCadence`, ...).
 - **Watching the commander**: `vl.AIDebug 1` logs every look at the strategy (`AI 1 [Normal 4:03] posture ATTACK
@@ -1673,6 +1962,9 @@ there), on Flatlands and the title screen. The enemy commander keeps its own per
   other buildings: the unit's rule from their middle, pushed out to their walls. The selected tower shows it as a
   dashed blue outline beside its orange reach, and **the selected troops' dashed sight ring is their fog outline**.
 - **Ships see twice as far** as a swordsman (`vl.Fog.ShipScale` 2, 2026-11-30): 69 m over open water.
+- **The harbour towers see as a level 1 watch tower** (2026-12-01, "this should have a view range as well so we can
+  see"): the scenery's `SM_Port_Tower` (no building of the battle) is a lookout of its side, its `Team:` tag, else the
+  side whose castle is nearest (`UVLFog::FindLookouts`, as a match begins).
 - **What the fog hides** (2026-11-30, the owner: the enemy is hidden **by not being drawn**, not by thick fog): enemy
   units (and ships, and the farms' hands) not on a visible cell are hidden in the world, and have no bar, diamond or
   minimap dot, and cannot be picked or hovered; the enemy's Spy shows only within 45 % (its Notice) of an eye's reach.
@@ -1759,8 +2051,8 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
   Builders alive/limit and +in training; the Spy 0/1, the wait before the next, greyed below castle level 3; **a click
   on the Builders' or the Spy's chip opens the list of them** (`AVLHUD::DrawChipList`: what each is doing; click a row to
   go to it and select it, hover to mark it in the world); a click on the hero's chip selects him and a double click
-  enters his hero view, as Enter with him selected), the clock, the enemy ("Enemy ready in 3:12" dim, amber under a
-  minute; "Enemy watching"; "Enemy attacking!" pulsing). Tooltips on each, **shown only while Option (Alt) is held**
+  enters his hero view, as Enter with him selected), the clock, the enemy ("Enemy attacking!" pulsing while an attack is
+  out; nothing otherwise: no countdown, no "Enemy watching", the owner 2026-12-02). Tooltips on each, **shown only while Option (Alt) is held**
   (every tooltip of the interface: `AVLHUD::DrawTooltip`). Top right: Controls (F1) and Pause.
 - **Build button and menu** (left of the selection panel, B): see *Building*. **A click off the menu** (the world, or
   another panel) **puts it away** and the Build button goes dark; the click is still the usual one, so on the ground it
@@ -1800,7 +2092,8 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
 - **World**: no rings under units' feet (the user's call: the platoon diamond over their heads, in the platoon's
   colour, **grey for the player's units in no platoon**, and the health bars mark them; the side-coloured ring under every unit is behind `vl.TeamRings 1`, off by default; the first draft's green
   ring under the selected and the pale one under the pointer are left out); the selected
-  building's footprint; health bars over units of both sides in
+  building's footprint (with a tower's or the castle's reach ring), gone the moment it falls, as its panel (a fallen
+  building is let go: `UVLConstruction::OverviewInput`, `AVLHUD::SelectedBuilding`); health bars over units of both sides in
   every view: always in the red (under 34 %), else for 3 s after a hit or a heal and fading over 0.8 s, and always while
   selected; on buildings lately hurt or selected and damaged; training and upgrade bars with icons over buildings at work; "+N" payouts with the coin or grain;
   numbered platoon tags; **a shield beside every unit your troops guard**; **no diamond over a tower's own archers and no
@@ -1835,7 +2128,7 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
   `vl.Cam.Clearance <cm>`, `vl.Cam.Overhang 0|1`, `vl.Cam.Log 1` (logs a camera being held up).
 
 **Menus.** Title screen (the live map drifting behind; crown, title lettering, NEW GAME, HOW TO PLAY, SETTINGS, QUIT;
-Enter: New Game). New Game: the map (The Realm, Realm v2, Highlands, Flatlands, Test World) and Easy / Normal / Hard, BEGIN. Pause (Esc):
+Enter: New Game). New Game: the map (the battle maps and Flatlands; under them the TEST WORLDS section: Stormcrag, Lanternwick Vale) and Easy / Normal / Hard, BEGIN. Pause (Esc):
 RESUME, RESTART, NEW GAME (another map), CONTROLS, SETTINGS, QUIT TO MAIN MENU, QUIT GAME; restart and the quits ask
 first (CANCEL / yes). Settings: master volume, effects, music (sliders; music on, 100 %, until the player turns it
 down), interface scale (applied when the slider is let go), Graphics (Quality High / Medium / Low, Render scale 100-50 %,
@@ -1898,10 +2191,15 @@ Reimplemented here from the first draft's ideas (`SRGridSubsystem`, `SRFormation
   each kind's own component. Swordsmen: `UVLSwordsmanCombat` (`VLSwordsmanCombat.*`, made on a swordsman at its
   first attack order): places on rings round the dummy (`RingRadius` 150, `RingSpacing` 105, `RingStep` 65 cm), a
   route for each to its own place, then facing it (`TurnRate` 540 deg/s) and a swing every `SwingInterval` 1.25 s
-  (`SwingJitter` 0.12, the first after a random part of it) through `AVLKing::Attack`, so the combo and the battle
-  stance are the king's. Out of reach (`Reach` 205) it steps closer for `CloseInSeconds` 2.5; crowded out beyond
-  `BlowReach` 228 it waits and tries again every `RetrySeconds` 3; if its walk ended more than `GiveUpBeyond` 600 cm
-  away it drops the attack. A move order sets the attack aside (it goes on the order stack under the walk, see
+  (`SwingJitter` 0.12) through `AVLKing::Attack`, so the combo and the battle stance are the king's. The swing beat
+  is the troop's own (a new target neither restarts nor skips it); only a fight taken up fresh (no swing for
+  `FreshFightSeconds` 3) waits 0.05..`FirstSwingDelay` 0.4 s first. It swings at anything within `BlowReach` 228;
+  further off it walks in at once (a foe: to its own slot on a ring `RingRadius` round it, the attackers spread by
+  their bearings) and stops within `Reach` 205 (the owner, 2026-11-30: no step-in-and-wait). An approach that neither
+  moves nor gains `StallMove` 40 cm in `StallSeconds` 1.5 tries the next slot; after `StallSlots` 4 it gives the
+  target up (its own fights leave it for `UnreachableSeconds` 5). A target asked for while a swing's blow is still
+  to land is taken up once it has landed (archers: once the arrow drawn has left the string). If its walk ended more
+  than `GiveUpBeyond` 600 cm away it drops the attack. A move order sets the attack aside (it goes on the order stack under the walk, see
   *Fighting back and the order stack* below); taking the unit over ends it. The dummies' rocking and the
   sword sounds are `UVLSwordFx`, one place for every sword.
 - Levels need nothing else: the village and the flatlands get their grid from their terrain meshes.
@@ -1979,6 +2277,29 @@ while the swordsmen ran a moving foe down: the archers fell behind.) An attack a
 archer is on (`UVLArcherCombat::OrderAttack`), as it always did for a swordsman: an archer on an attack-move used to
 walk on to the end of it before she shot, the fight she picked up being dropped every quarter of a second.
 
+**A platoon holds its formation until it is in range** (the owner, 2026-12-01; `UVLCommand::StartApproach /
+TickApproaches`). A group of the player's that marches together (a platoon in a formation, several troops selected),
+sent at a foe or a building, marches there in its formation; **each member keeps its place until it is itself in
+range** (`ApproachEngageOf`: a blade 7 m from the target, an archer 85% of her bow's reach, a catapult 80% of its),
+then breaks off alone to its own attack while the rest march on: the archers behind stop and shoot once in reach, the
+swordsmen march on to the walls (or the foe) and only then go each to his place. Members already within their range
+and 8 m go at once; when nobody walks the march any more the rest fall on it together. (Before, the whole group broke
+up once its front was within the longest range among them: a platoon with archers broke up 26 m off.) The log:
+`attack: N unit(s) march on X ...`, `attack: N unit(s) in range of X ...: they break formation and fall on it, M march
+on`.
+
+**Spread round a building** (the owner, 2026-12-01: "where it's one building, they should also spread out across the
+surface area of that building"; `UVLBattle::SiegeSlot`, `VLSiegeSlots.cpp`). Each side keeps places round every
+building it attacks: for swordsmen three rows along its footprint's edge, 0.7, 1.7 and 2.7 m out (all within a blow's
+reach), 1.1 m apart; for archers one row at the distance they shoot from, 1.7 m apart. Each takes the free place
+nearest it (the front row is worth 18 m of walking more than the next, so a crowd wraps round the walls before it
+stands two deep), walks to it (not merely into reach) and keeps it while it attacks that building; the place is free
+again once it falls or goes for something else. Places on water, a cliff or another building (no ground of the unit's
+own there) are never given; one a unit could not get to is passed over for 8 s and the next nearest given. A mine set
+into a mountain has places along its front only. (Before, thirty swordsmen all went for the point of the walls nearest
+them and heaped on one corner.) `vl.SiegeSlots` logs each side's places, who holds them and how far round the
+building they go.
+
 **Platoons keep together** (`UVLBattle::TickCohesion`, twice a second; the owner's call, 2026-11-22: "a platoon
 should operate as a group"). The rule, for each member of a platoon that stands idle (no order, no fight):
 
@@ -2042,40 +2363,63 @@ within view, a swordsman stops and fights it, an archer shoots back as she walks
 When the foe falls or it lets go (above), it walks on: the goal and the rest of its Shift pathway. Struck from out of
 view, it walks on.
 
-**An attack on a unit or a building is UNINTERRUPTIBLE, but the unit defends itself** (`UVLCommand::SaveAttack /
-ResumeAttack`). The rule, exactly:
+**A player's attack order takes precedence over defending** (the owner, 2026-12-01: the troop hierarchy's first rule;
+`UVLBattle::TickAutoCombat`, `UVLCommand::SaveAttack / ResumeAttack`). The rule, exactly:
 
-1. The target is never dropped and nothing the unit merely meets draws it off (an ordered attack ignores foes that are
-   not striking it).
-2. Struck by **another** foe within view that it can get at, it turns to fight that foe, by its stance as above, and
-   then goes back to the target it was ordered at. Its order stack does not move meanwhile: the plate over the target
-   stays "1", and the chain counts the unit as still on it.
-3. Except: if its target is a troop that is fighting it, it stays on its target (that is the fight it was sent to);
-   and a building shooting (a tower, the castle, an archer on a tower's lookout) never draws it off a troop it was
-   sent at, only off a building (troops before buildings). So troops sent at a farm and shot by a watch tower within 34.6 m go for the tower first;
-   the same troops shot from 45 m keep at the farm.
-4. If its target falls while it is fighting back (razed by the others), its chain goes on to the next item; on no
-   chain (the enemy commander's attacks), the fight back becomes a fight of its own.
-5. In a fight of its own (no order), a unit already turned on whoever strikes it (`turns on ... who strikes it`); that
-   rule is unchanged.
+1. A new attack order (on a unit or a building) replaces whatever the troops were doing, their own fights (fighting
+   back, helping a friend, a guard's or an idle troop's pick) and any saved objective included. The switch is at once:
+   only a swing or a draw already under way finishes first (a fraction of a second), and the weapon's beat carries
+   over. Troops fighting when a group is sent at a far target do not wait for the march in formation: they go for the
+   target straight away by their own way (the others march).
+2. **Ordered at a unit**, a troop stays on him until he falls or is out of its reach for good. Nothing draws it off:
+   not another foe striking it, not a friend's call for help, not an archer's switch to her own attacker, not the
+   spreading of targets (`PickFoe`). Its stance does not bound it (Hold walks to an ordered target too).
+3. **Ordered at a building** (or a ship), it keeps at the building and defends itself only against a **close** threat:
+   a troop striking it with a blade, or shooting it from within its own weapon's reach (an archer: her bow's; a
+   swordsman: `VLRules::ResponseRadius`, 14 m), that it can answer under its stance and get at. Then it saves the
+   building, fights that foe, and goes back to the building once the foe falls or draws back beyond that reach. A
+   tower, the castle, a tower's archer or an archer shooting from afar never draws it off, nor does a friend's call for
+   help, and it does not clear the defenders first.
+4. When the objective ends (the ordered unit falls, the building is razed, also during a defensive fight), the troop
+   takes its next queued order; with none, it follows its stance from where it stands.
+5. The rules for fights a troop picks itself (a swordsman keeps his opponent, an archer turns on whoever attacks her,
+   friends within the response radius come to help) are for its own fights only, never against an order.
 
 **The order stack** (`UVLCommand::OrderChain`, `MaxOrderStack` 8). Each group's chain is its stack, item 1 the order
 under way. The overview's right click and left click on a foe, A + click on a foe, the minimap's right click and the
 hero view's command mode (the crosshair's right click) all come through `OrderChain`, so it works the same in both
 views and in multiplayer.
 
-- **Push.** An attack given at once (no Shift) goes on top: attack the watch tower, then the farm, and they go for the
+- **No push any more (the owner, 2026-11-30).** A fresh order given at once (no Shift), an attack as a move, replaces
+  what the group was doing and everything under it: once the new target has fallen they go on to what was Shift-queued
+  after it, else they follow their stance; they never pop back to the target the new order superseded. Only their own
+  interruptions (fighting back, helping a friend, defending themselves on a building attack) are saved and resumed. The
+  push as it was (`bPushOnStack` in `OrderChain`, now off):
+- **Push (until 2026-11-30).** An attack given at once (no Shift) went on top: attack the watch tower, then the farm, and they go for the
   farm. A plain move given at once goes on top too (the owner's call): attacking the tower, sent somewhere, they go
   there and then back to the tower. A move given while the top is itself a walk takes that walk's place (a second
   click redirects it). The same target is on the stack once only.
 - **Pop.** An attack item is done when its target has fallen or been razed, or when none of the group is on it any more
   (out of reach, given up); a walk when they are there. Then the next item that still stands is given (an attack on one
   fallen meanwhile is passed over): the farm razed, they go back to the tower unless it has fallen too.
-- **Shift** puts an order on the end of the stack instead of the top, as before.
+- **Shift** puts an order on the end of the stack instead of the top, as before: **first in, first out** (the owner,
+  2026-12-01: "for all shift-click operations ... it should operate like a queue: first in, first out"). Items are done
+  in the order given, never re-sorted (no nearest first), and a later Shift order never drops an earlier one. A chain
+  holds attacks, walks and **attack-moves** (A + Shift + click: an item that marches there fighting what it meets, done
+  when its way is walked; `FChainItem::bAttackMove`). What a Shift order waits for: their walk and its pathway, an
+  attack-move they are on, an attack they were ordered into, a fight back on any of these (a Shift walk given to one
+  fighting back on its walk goes on the end of that walk). On an attack-move with nothing else queued, Shift + A +
+  click is one more point of its way, and a Shift walk or attack waits for its end (it used to end the attack-move, or
+  the attack-move walked back to its point after a Shift walk). (`UVLCommand::QueueChainItem`,
+  `ClearStandingForQueue`, `HasQueuedOrders`.)
 - **Groups.** Units from several chains ordered together (two groups sent at the tower one after the other, then
   selected together and sent at the farm) get one order (one ring round the target, one formation) and each old chain
   keeps its own stack under it. Units on no chain get the new item alone. A subset of a group ordered elsewhere takes
-  its own stack with it; the rest keep theirs.
+  its own stack with it; the rest keep theirs. **With Shift** each selected unit's chain gets the item on its end
+  (units of several chains: each chain its own; part of a chain selected alone: it goes on with a copy of the chain,
+  the item on the copy's end, and the rest keep the chain as it was; units on none: a new chain that waits for what
+  they are doing). It used to put everyone on the chain of the first selected unit, or, if that one had none, end the
+  others' chains and the target they were marching on.
 - **Cleared by** Stop and Hold, and by any order that is not a plain move or an attack: a patrol, guard, follow,
   attack-move, the tower, boarding, a Builder's work. A plain move to units on no chain makes none (they just go).
   Taking a unit over by hand takes it out of its chain.
@@ -2092,7 +2436,9 @@ saved).
 
 Console: `vl.Chains` (every chain's items, and who is fighting back on what), `vl.AttackAt <who> <building> [0|enemy]
 [chain]` (chain: as a right click gives it, pushed on the stack; logs where the building is), `vl.Order <who> X Y
-click` (the move as a right click gives it), `vl.BattleLog 1` (`..., struck on its attack on X by Y, fights back`,
+click` (the move as a right click gives it; `shift`: a Shift + right click), `vl.AttackUnit <who> <unit name> | <who> X Y
+[click] [queue]` (an attack on that unit or the foe's building nearest X Y; click: as a right click gives it, through
+`AVLKing::OrderOn`; queue: a Shift + right click), `vl.AttackMove <who> X Y [queue]`, `vl.BattleLog 1` (`..., struck on its attack on X by Y, fights back`,
 `... goes back to its order: attack X`, `..., struck on its walk by Y, fights back`, `... walks on to ...`).
 Checked headless on L_Flatlands with `vl.TestBase` (2026-11-29): swordsmen ordered at the Farm with the Watch Tower
 under it razed the farm and popped to the tower; one struck there by an enemy swordsman fought it and went back to the
@@ -2116,18 +2462,159 @@ without a reference picture, from the grain ship's art language).
   `Source/SovereignRealms/VLTroopShipDeck.inl` for the game: change the model there, never the `.inl`.
 - **Aboard** a unit is garrisoned in the ship (`AVLKing::GarrisonIn`, as on a watch tower's lookout): it stands at a
   place of its own, attached to the hull (it rides, heaves and rolls with it), its movement off, takes no orders and
-  chases nobody. Archers aboard shoot from the deck (with the lookout's reach); nobody with a sword reaches those
-  aboard. **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
+  chases nobody. Archers aboard shoot from the deck (with the lookout's reach). A blade reaches those aboard only by
+  storming the deck (below). **Capacity: 24 soldiers**, and King David and Jonathan on the stern castle, who take no soldier's place.
+- **The deck frame** (2026-12-02, the owner: "them and the boat are one entity, and then they're moving on top of the
+  boat. Then, if they touch land or another surface ... they're no longer on that boat entity"; `VLTroopShipDeckFrame.cpp`).
+  Everyone on a ship (seated, on its gangplank, a deck hand, a body fallen on it, the hero walked on it) is in the
+  ship's frame: attached to its hull, with a pose held in the hull's own space (feet: X to the bow, Y to starboard, Z
+  over the waterline; yaw 0 facing the bow). Only `AVLTroopShip::DeckPut` puts anyone aboard anywhere (the places,
+  the gangplank walks, the fight on the deck); the ship never moves a unit in the world. As the ship sails, turns and
+  bobs, the engine composes each pose with the hull's transform in the same call, and the units tick after their
+  ship (a tick prerequisite), so nothing lags, slides or re-snaps. A unit leaves the frame only onto the ground
+  (`Release`: its movement on again) or onto another ship's deck (that ship's frame). A body fallen aboard rides the
+  deck until it is gone (and goes down with a sinking ship). Multiplayer: the attachment replicates as the relative
+  transform, so the joining game's units ride its own copy of the ship; their steps on the deck are eased there in
+  the hull's space. **The hero on the deck** (King David, Jonathan, the Spy in the hero view): a *rider*, walked by
+  his keys in the hull's space at his own walk or run, up and down the castles' stairs (the deck hands' `DeckWalk`),
+  Space hops; the hero camera turns with the ship (`vl.Deck.CamTurn`: W walks on toward the same part of the deck
+  while it comes round) and does not trail it (its lag is off on a deck). **On and off**: ashore he walks up a
+  gangplank from its foot, or steps over the side from ground about the deck's height pushed toward it a quarter
+  second (3 m at most: the bulwark and a stride of water); on the deck he walks out of an entry port and down the
+  gangplank, or over the side onto ground (a pier, a quay, a beach within 3 m, 2.5 m under to 0.7 m over his feet) or
+  onto another ship's deck lying alongside (his side's: a place of his own; a foe's landed one: a boarder, room
+  permitting, and it is captured as any stormed ship). Leaving the hero view on a deck he is carried again and walks
+  back to his place. The joining player's stick goes to the host (`AVLPlayerController::ServerDeckWish`) while his
+  own game walks him the same way. `vl.Deck.Ride 0`: the hero is carried as anyone. `vl.Deck riders` (who is where in
+  which frame), `vl.Deck steer DX DY s [run] [world]` (the walk keys toward a way of the deck), `vl.Deck track
+  [who|played|aboard] [s] [verbose]` (each tracked unit and the camera in its ship's space every frame); the check:
+  `Tools/.venv/Scripts/python Tools/deck_probe.py [map] [--only plank,side,ride,camera,storm,capture,sink,kinds,heroes]`.
+  Measured (Sundered Isles and Realm v3): troops seated and the King standing on the deck while the ship sailed out
+  357 m and turned 340-530 degrees: 0.000 cm a frame in the hull's space (every kind: troop ship, galleon, Hulk, scout
+  boat); the hero camera there 1.6-3.1 cm a frame (the deck's roll under a level camera), against 213 cm a frame and
+  39 m of drift before; King David, Jonathan and the Spy up the gangplank, to the stern castle by its stairs, down and
+  up again; King David up an empty enemy ship's gangplank: it is captured, and he walks off it again.
+  **The camera and the hull** (2026-12-02, the owner: the close hero camera sat inside the masts and the rigging): the
+  hull has no collision, so each kind has **camera boxes** of its own in its hull's space, from its model script's plan
+  (`CamBoxesOf`, `VLTroopShipDeckFrame.cpp`): the hull under the main deck, the bulwarks, the castles and their rails,
+  each mast and its crow's nest or fighting top; ropes, yards and sails have none. Only the hero camera's arm looks at
+  them (`AVLTroopShip::KeepCameraOut`, asked by `UVLHeroBoom`; no collision channel, so units, clicks and arrows are as
+  before). With something of a ship in the way of the arm (judged with the boxes grown by 0.5 m, so it starts a moment
+  before), or the hero hidden behind a mast he stands by, the arm first **turns**: up over it (a castle, the hull: up to
+  56 degrees more) or round it (a mast: up to 70 degrees either way, the way it last went first), the least turn that
+  shows him clear at the arm's own length, the view turned onto him; reached at 120-140 degrees a second, eased back.
+  Only where no turn is clear does the eye come in along the arm to the first box in the way (at once; out again eased,
+  so a mast's edge grazing the arm as the deck rolls does not flicker); a mast within 1.4 m of the hero is not come in
+  front of. Measured (`deck_probe.py --only mastcam,camera,ridecam`, Sundered Isles): by the mast and before the stern
+  castle the eye stood inside the sail and its banner behind the mast, and inside the castle (`vl.Deck.CamBoxes 0`, as
+  before); now it is round the mast and over the castle, the King in view. The King walking the deck while the ship
+  sails out and turns (ridecam): the camera's
+  biggest step in the ship's space 43 cm a frame (234 to 588 cm when it was only brought in; 7 cm with no boxes, the
+  eye then in the masts); standing while it turns: 0.7 cm a frame. `vl.Deck.CamBoxes 0|1|2` (0: off, as before; 2: the
+  boxes drawn and the arm's choice logged).
 - **Boarding** (`OrderBoard`; a right click on the ship, also command mode's): they march to the gangplank's
   foot and go up it one every 0.3 s. Only where the ship is LANDED: lying still within a gangplank's reach (6.2 m)
-  of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Unload**
-  (the panel's button, `Unload`): down the gangplank one after another, to a block formed 6.5 m inland. An order to
-  units aboard a landed ship: they step ashore and take it; at sea it is refused (an alert).
+  of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Nobody
+  aboard can be selected** (2026-12-01, the owner: "deactivate the ability to select troops once they are in the
+  ship"): not by a click (`AVLKing::PickAt` passes one's own aboard over, so the click finds the ship), a box
+  (`BoxSelect`: the ship instead), Alt + click (all of a kind), the select-all and platoon keys and chips
+  (`UVLCommand::Select` and `Toggle` refuse them), a hero chip (`SelectByName`: his ship instead), nor taken up
+  (`TakeControlOf`: Enter, J, a double click, the hero chip; an alert says he is aboard). Those selected drop out of
+  the selection as they set foot on the gangplank (`AVLTroopShip::DropFromSelection`, every frame, in the joining
+  game too, from its copy of who is aboard); ashore again they are selectable. The ship itself stays selectable.
+- **The deck as ground** (2026-12-01, the owner: "make the enemy ships a walkable surface area for both sides";
+  2026-12-02: "any troops can storm a boat if its capacity is enough ... they can take control of the boat if they kill
+  all of the troops on it"; `VLTroopShipBoarding.cpp`): a ship of **any kind** (troop ship, galleon, Hulk, scout boat)
+  lying LANDED (gangplank out, still, afloat: `CanStorm`) can be stormed by either side. Troops sent at it (the
+  player's right click on it: **any troops** but a catapult, `UVLCommand::OrderChain`; swordsmen and King David also by
+  an attack order or their own fights: a foe aboard such a ship is no longer out of a blade's reach,
+  `UVLBattle::FindFoeIn`) march to its gangplank, run up it and stand on the deck as **deck hands** (`OrderStorm`),
+  riding the hull at the deck's own height **by its kind's own deck** (`DeckWalk`, from each kind's deck file and
+  model script: the main deck, a stern castle and a forecastle by their stairs where it has them; the scout boat's open
+  deck aft of its mast). **Room**: the ship's side aboard or coming (not the heroes on a stern castle) and every deck
+  hand together never exceed its capacity (`StormRoom`; a full ship cannot be stormed, a scout boat with 2 aboard takes
+  3 boarders, an alert says "no room"). There every swordsman fights the nearest foe aboard: the ship's own swordsmen
+  step off their places to meet the boarders (and go back once the deck is clear), archers shoot, other troops stand,
+  its side's swordsmen ashore come up to throw the boarders off (down again 3 s after the last). **Capture**
+  (`CaptureBy`): with a boarder on the deck and nobody of the ship's side left aboard (its places, its gangplank, its
+  deck; an empty ship: as soon as a boarder is on the deck), the ship is the boarders' side's: its team flips (its cloth
+  blue or red, its name, the minimap and fog by its side; the team replicates with the ship's state), the boarders are
+  its crew (seated as if they had boarded), the old owner loses it (his selection, his fleet, the harbour's count of 3,
+  the AI's ferry) and the new one commands it; alerts "The boat was captured" and "Our boat was captured". Saved games
+  keep the new owner. **When the ship casts off (sails, no longer landed) or sinks, its boarders leap ashore by the
+  gangplank's foot**: they never ride along. A ship not landed is out of reach as before (only its hull, from the
+  shore). Deck hands are not selectable (as everyone aboard); an order to one (the AI's) puts it ashore.
+  `vl.Deck.Log 1|2` (default 1): each hand aboard with its feet's height, each first fight, a record every 2 s
+  (`deck: ...`, with the room left); 2: every swing. `vl.Ship [#n] storm [sel|near [m]]` (the other side's troops
+  within m storm it), `vl.Ship [#n] capture [team]` (it is that side's at once).
+- **Unload** (2026-12-01, the owner: "they all left at one spot and overlapped ... the troops should come off and
+  spread out"; "when we click that button have the cursor pop up where we set a waypoint"): the panel's Unload
+  button (docked, with anyone aboard; it has no key) arms the **Unload pick** (`EVLArm::Unload`,
+  `AVLTroopShip::BeginUnloadPick`): the system pointer is hidden and the Unload pointer (`AVLHUD::DrawUnloadCursor`,
+  `VLHUDUnloadCursor.cpp`) is drawn at the mouse, valid over ground of the gangplank's own land (a node of the path
+  grid in the same region). A left click there: everyone goes down the gangplank and walks to that spot, each to a
+  place of its own of a formation by kind (`VLFormation::ComputeSlots`, Smart, facing on from the gangplank;
+  `UVLGrid::FitSlots`), and the spot gets the move order's marker; a left click elsewhere: an alert, and the pick
+  waits. A right click or Esc lets it go with no order; so does the ship being deselected, sailing off, sinking or
+  emptied, and the hero view. The hint bar says so. Not docked: the button is greyed, as before. In multiplayer the
+  spot goes to the host with the ship's Unload ask (`EVLNetShipAsk::Unload`: Point, bFlag). Without a spot (the AI's
+  ferry, `vl.Ship unload`): a block by kind beyond the gangplank, its nearest rank 4 m from its foot, facing inland.
+  **Coming off**: the furthest places go first; each steps off the gangplank onto one of three spots 1.2 m beyond
+  its foot, side by side (`StepOff`), only once that spot is clear of everyone ashore (it waits at the foot, and
+  those behind it keep a step back on the gangplank), then walks its own way to its place (`SendAshore`: no march,
+  no marker). One still by the gangplank short of its place for 2.5 s is sent on again (up to three times). The
+  landing's record, when everyone is at their places: `ship: landing done: ... landed, at_places, stuck_by_plank,
+  clear_s` (the gangplank's foot clear), `all_s, max_overlap_cm` (two of them at rest), `nudged`. Measured
+  (`Tools/ship_nimble_probe.py --unload`, Kingsford, 20 swordsmen to a spot 25 m inland): 24 of 24 landed (5 more were left ashore: the ship was full), all at their places, nobody stuck by the gangplank, its foot clear 12.0 s after the click, everyone at their places in 18.9 s, at most 0 cm overlap of two at rest, none sent on again. An order
+  to units aboard a landed ship (the AI's): they step ashore and take it; at sea it is refused (an alert).
+  **At every berth** (2026-12-02: at some berths the troops coming off jammed beside the gangplank's foot and gave up
+  2.5-8 m short of their places, the landing never done; found with `Tools/unload_probe.py [map ...]`: every kind put
+  at every harbour berth and a spread of a map's shore berths, filled, unloaded, the landing's record read). Three
+  causes: (1) the water wall (`UVLGrid::BuildWaterWall`) put a post in every cell over the water with no floor beside
+  ground, so also in the middle of quays and piers built out over the water wherever a crate, a barrel, a lamp or a
+  wall left a cell with no node; the routes passed those posts with 2 cm to spare and the troops stuck on them. No post
+  now where something solid stands in the cell at the height of the ground beside it (a trace from above; open water
+  and a bank too steep to stand on keep theirs; a quarter of the posts go). (2) The block they form up in lay 6.5 m
+  straight inland, up a bank a ramp far off led to: now on ground a short walk from the foot, with room round it
+  (`UVLGrid::GroundAhead`: the walk no longer than the line by a third and 2 m, two cells clear of walls; between both
+  feet of a Hulk with two out). (3) Where none of the three step-off spots could be walked to, the troops came down
+  onto the foot itself, by the posts: now onto ground off the walls a step or two away. And a berth is offered only
+  where the ship, come alongside as far as the water lets it, has a gangplank's reach of the ground (`FindBerth`: a
+  Hulk lay 10 m off Stonebridge Vale's west shore with none). Measured (every kind at every harbour berth and five
+  shore berths a kind, 18 troops): Realm v3 before, 21 of 33 landings with everyone at their places, 434 of 630 troops
+  (its two quay berths: troop ship 6 and 7 of 24, galleon 8 and 7 of 26, Hulk 13 and 7 of 26, scout boat 1 and 0 of 5;
+  a strand under a bank: 0 of 24 and 26); after, Sundered Isles 32 of 32 landings (625 troops), Realm v3 41 of 41
+  (792), Stonebridge Vale 30 of 30 (550), Haven Sound 33 of 34 (the one short at the enemy's harbour, whose garrison
+  fought the landing party), the foot clear in 3-5 s (scout boat), 7-10 s (Hulk), 11-15 s (troop ship, galleon).
 - **Sailing** (`SailTo`; the ship selected, a right click on the water or the minimap): `UVLFleet` charts the level
   once on 2.5 m cells: water a hull floats in is a cell where a water sheet lies at the ships' sea level and nothing
   stands in it or over it down to the draught (ground, rocks, piers, quays, bridges); the ship's middle keeps to
-  cells whose neighbours are all water. Routes are A* over those, pulled straight; it sails at 9 m/s, turns 26
-  degrees a second and loses way off its heading; leaving a berth it first comes sideways off it. **Shift + right
+  cells whose neighbours are all water. Routes are A* over those, pulled straight; it sails at 9 m/s and loses way
+  off its heading; leaving a berth it first comes sideways off it (3.5 m/s); out of a harbour's slip it glides straight out astern to the slip's mouth first (*Docking*). **Handling** (2026-12-01, the owner:
+  "moving a little clunky ... it should be able to turn on its axis"): it turns 45 degrees a second at full way and
+  90 lying still (it was 26 and 47), gathers way at 5.2 m/s2 and loses it at 13 m/s2 (2.6 and 5.2); its way more
+  than 55 degrees off its bow, it stops and **turns on its own axis** (where its hull has room to: else it turns as
+  it creeps ahead, or backs out as below); going astern 3.2 m/s. Measured (`Tools/ship_nimble_probe.py`, Kingsford):
+  a half turn lying still in open water 2.0 s with its middle 1 m off where it was (4.0 s and 2.4 m before), 60 m astern and stopped 9.3 s (11.7), out of the dock under the west cliff (a slip it backs out of) 66.8 s (70.7), back into it 57.7 s (59.0). **How it moves**
+  (2026-11-30, "fix the boat movement logic"): the chart keeps each cell's room to the shore, and a route keeps to
+  the middle of the water (a cell costs 4x hard by the shore, 1x from 15 m); it stops where its whole hull has room
+  (12.5 m to the shore, within 25 m of the point clicked; 7.5 m by land it docks at, and it goes into the berth as
+  soon as one is in reach); it steers along its way at a point a little ahead and slows for each corner by the room
+  there, so it rounds a corner instead of stopping at it; with no room to swing round (a slip between a pier and the
+  shore) it backs out stern first until it has. Other ships: head on both keep a ship's breadth to starboard,
+  overtaking or passing one lying still it keeps that far off, crossing the one with the other to starboard gives
+  way; its hull never steps into another's (it goes round, or stops if by its end; after 6 s held it slips past, so
+  two never lock, and once slipping it goes on until its hull is clear of the other's: it used to be let one step in
+  and held 6 s again, and a scout boat lay 147 s inside a troop ship at a quay); ships lying still are gone round by
+  the route. **Never left overlapping** (2026-12-02, `TickApart`): a ship lying still (not sailing, docking or landing
+  anyone) with another's hull in its own draws off sideways at 1.5 m/s to where they no longer touch (the one not
+  landed gives way, else the smaller, else the later; never onto more ground), then lays its gangplank again if it
+  can; `vl.Ship overlaps` lists any two hulls afloat that overlap. Checked (`Tools/ship_crowd_probe.py`, Sundered
+  Isles): that scout boat put where it lay and sent out through the troop ship: through it in 2.2 s and on; a scout
+  boat put inside the moored troop ship and a galleon across a Hulk at sea: apart in 4 s; both commanders buying and
+  sailing ships for 9 game minutes (`vl.AIvsAI 1`, gold given): no two hulls overlapping at any sample. The measure: `python Tools/ship_move_probe.py
+  [map ...] [--tag NAME] [--targets JSON]` (`vl.Ship.Log 1|2`: each order's seconds, way, time stuck, aground,
+  overlapping; `--compare A.json B.json`). **Shift + right
   click** (`SailTo(..., bQueue)`): one more point of its course, as the troops' Shift pathway; the points are sailed
   in order, passed under way, and the last one, if it is on or by land, is docked at. **Patrol** (`OrderPatrol`;
   **P**, then a left click on the water, Shift + click for more points: the troops' own key, hint and armed click,
@@ -2144,6 +2631,267 @@ without a reference picture, from the grain ship's art language).
   sent to a shore or a quay) starts the move: the ship picks the heading along the shore that turns it least (so
   whichever entry port then faces the land is used), and goes into the berth in one eased move of **1 to 1.5 s**
   (by distance and swing; fast in, settling at the end): the turn is done by three quarters of the move, it slides
+  along the shore with the move and toward the shore last, standing off by what the swing of its ends needs, so no
+  end passes through a quay's corner; then the gangplank drops (0.3 s) and the hull bobs as it settles. Measured:
+  1.40 s from 23.6 m (Realm v3's west dock), 1.17 s at its east dock, 1.33 s and 1.12 s at Realm v2's east quay.
+- **The harbours' slips** (2026-12-02, the owner: "the boats should dock parallel with the extended wood planks because
+  how else would three boats fit at one time? ... The dock animation would essentially just have them animate into
+  that slot, and then when they're leaving, they'll animate out"; "the dock plank extensions probably have to be a bit
+  longer too"). Every dressed harbour has **three slips**, one for each ship a side may have afloat: the water between
+  the T pier and the first long finger pier, between the two fingers, and along the outer side of the last one (or a
+  finger either side of the T pier and a slip outside one of them, or outside both where the crane's hanging crate is
+  over the water by the T pier: Stonebridge Vale's quays, 40 m between cliffs); each 9 m of clear
+  water between the piles, its fingers 22 m long (`SM_Port_PierLong`, the finger pier drawn longer: a galleon of 24.5 m
+  lies along the planks with only its stern past their ends). `Tools/ue/dress_harbours.py` lays them and marks each
+  with a TargetPoint tagged `HarbourSlip` (`SlipW`, `SlipLen`, `SlipSide`: the finger its gangplank goes to), which the
+  game reads (`UVLFleet::GetSlips`, `FVLSlip`). A ship of **any kind** lies in a slip along the fingers, its bow to the
+  quay 1.5 m off its edge, its side 45 cm off its finger's piles (a scout boat beside its finger, not in the middle).
+  **In**: the berth search (`FindBerth`) gives a free slip within its radius before any other berth, the nearest the
+  ship (a slip is free while no other hull lies in it or is gliding in or out); the ship first comes to the slip's
+  **mouth** (the eased move above, its stem 1 m beyond where the longest hull lying in a slip ends, lined up with the
+  fingers), then **glides straight in, bow first**, eased (its way rises to its most at 30% of the glide and dies away
+  to nothing: about 26 m in **2 to 4 s**, `SlipGlideSpeed`, `SlipSecondsMin`/`Max`); the gangplank drops onto its
+  finger. Where the move to the mouth would sweep its hull over a pier or the quay (it lies by the T pier on the far
+  side from the slips, say), it first sails round to the mouth by the chart. **Out**: sent anywhere, it first **glides straight out astern** to the mouth the same way, then turns and
+  sails off as before. No other berth lies across a slip or before its mouth (`InSlipZone`), and the chart keeps the
+  routes and the stops out of the slips (only the glides go in). **Everyone uses them**: the player's dock button and a
+  course to the quay; `vl.Ship spawn`, `vl.Galleon spawn` and the harbour's Buy (into a free slip; every slip taken: on
+  open water off the harbour, never at another berth there); the AI's ferry and fleet (they dock at their harbour by
+  the berth search); the starting troop ship of each side (`TroopShip:<team>`: in the free slip nearest its mark). A
+  ship in one of a harbour's slips is in the harbour's reach (repairs, the AI's "at home"). **Landing**: down the
+  gangplank onto the finger (the three step-off lanes along it), up the finger to the quay, and the block forms on the
+  quay beyond the finger's root (the Unload pick: wherever is clicked, as before); boarding goes the other way. The deck
+  frame carries those aboard through the glides as through any move. Shore and cove berths are as they were.
+  `vl.Ship slips [kind]` (each slip, where that kind lies and lines up in it, who lies in it, how many points of its
+  hull's outline are over a pier or the quay now and at most during its last glide); the log: `ship: ... docks in slip`,
+  `lined up at the mouth`, `lies in slip N: glided in in S s, its hull over a pier at H point(s)`, `leaves slip`,
+  `is out of slip`. The check: `Tools/.venv/Scripts/python Tools/slip_probe.py [map ...]` (a Galleon, a Hulk and a
+  scout boat into the three slips of each harbour at once, each unloaded and backed out; screenshots). Measured
+  (Sundered Isles and Realm v3, both harbours of each): all 12 docked into their slips (the line-up 1.2 s, the glide
+  3.7 s, 4.8-4.9 s in all), their hulls over a pier or the quay at no point of any line-up or glide (the hull's outline
+  traced every 0.1 s; a hull put 3 m across onto a finger counts 9), no two hulls overlapping; each landed its full load
+  onto the quay by its finger (Galleon 28, Hulk 48, scout boat 5: 324 of 324 troops at their places, none stuck by the
+  gangplank, the gangplank's foot clear in 3.4-17.7 s); each out again astern in 3.7 s with no pier touched. The deck
+  frame through the glides (`vl.Deck track aboard`, 28 aboard a galleon): 0.00 cm a frame in the hull's space docking
+  (35 m, 43 degrees) and leaving (28 m, 184 degrees). Both commanders (`vl.AIvsAI 1`, gold given, 12 game minutes):
+  their starting ships in slips, a Hulk and three scout boats bought into free slips, the enemy's ferry docking in the
+  player's harbour's slip (once after sailing round to its mouth), every glide in and out with no pier touched.
+  Stonebridge Vale, Haven Sound and Realm v2 (one harbour each, the same three ships): the same, 243 of 243 troops at
+  their places. `Tools/unload_probe.py sunderedisles` (every kind at every harbour berth, the slips among them, and a
+  shore berth; the level's own ships taken away after their landing so the slips are free): 38 of 38 landings, 777 of
+  777 troops at their places.
+- **The gangplank**: units walk up and down it with their own walk (the ship moves them along it at a walk, in its
+  frame, and gives their movement the velocity their pose is drawn from), facing the way they go.
+- **Where ships come from** (when play starts): an actor tagged `TroopShip`, `TroopShip:0` or `TroopShip:1` (the
+  team) is the mooring: its place is the ship's pivot (on the waterline), its yaw the ship's (bow +X); a static mesh
+  actor there (the level's own `SM_TroopShip`, so the ship shows in the editor) is hidden. A level with none and
+  with ships tagged `Moored` at its piers gets a troop ship at a berth found beside each: alongside the quay, the
+  shortest gangplank, clear of the moored ship; whose it is: the moored ship's cloth. **All three realm maps place
+  their troop ships now** (owner, 2026-11-24: "the boat should replace the old boat on the dock"): `SM_TroopShip`
+  tagged `TroopShip:<team>` at each side's pier, where the berth finder put it, and no grain ship or rowing boat there
+  (Realm v3 and v2: both ports; The Realm: the player's dock under the west cliff, the only one: the enemy has no port
+  there). The level's own mesh has no collision (the builders), and is hidden when play begins. At a harbour with slips
+  (2026-12-02) the ship is put in the free slip nearest its mark instead.
+- **The interface**: a plate over the player's ship says how many are aboard ("24 / 24 + 1": the heroes after the
+  plus); selected, its panel takes the selection panel's place.
+- **Its hull** (`VLTroopShipHealth.cpp`): 1600 health; a foe's arrow that strikes its sides hurts it, and at
+  0 it sinks with everyone aboard. The host deals the damage and `Health` replicates. **A health bar over each ship**
+  (`AVLHUD::DrawShipHealthBars`, drawn with the units' and buildings' bars, **in the hero view too**: until
+  2026-11-29 it came with the overview's selection panel only), while it is damaged, selected or lately hit, its
+  frame red for the enemy's, an enemy's only out of the fog. Troops on its deck show **no yellow outline** through its
+  hull and rails (stencil 2 while aboard, `AVLKing::RigLate`), as a tower's own archers; ashore they have it again.
+- **Selecting it** (the owner, 2026-11-29: "not selectable in some maps"): a click anywhere on its hull or sail, also
+  with troops on its deck (`AVLKing::PickAt`: a unit wins only if it stands nearer the camera than the hull; those
+  aboard and those on the quay behind it do not), and a selection box round it that takes none of his troops (or a
+  click that slipped into a small box: `AVLTroopShip::InBox`). A foe's ship in the fog of war cannot be clicked. Over
+  a sea with no ground under it (Sundered Isles, Twinhold Isle, Stonebridge Vale) the overview's focus rides the
+  water (`UVLCameraGround::SurfaceAt`); it kept the last land's height before, and close in, the ship lay under the
+  bottom of the view. The check on every map of the table: `Tools/.venv/Scripts/python Tools/ship_maps_probe.py
+  [map ...] [--mp]` (click near and far, box, board by a right click, click with troops aboard, sail, dock);
+  `vl.Ship probe`: what the camera and the pointer find at the ship's middle.
+- Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
+  patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point); `unload X Y` (to that
+  spot), `select` (the ship is the selection), `pick` / `pickat X Y` / `pickstate` (the Unload pick: armed as the
+  button does, its click on the ground there, whether it is armed and the system pointer hidden); `berths [kind]
+  [spacing m]` (every berth of the map for that kind, where it lies snug, by a harbour or on a shore), `overlaps`,
+  `remove` (tests: the ship gone, those aboard put ashore). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
+  26 and the king where the player's ship lies with the player's own clicks, sails round the island, comes alongside
+  the east port's quay, unloads, marches inland).
+- **Realm v2's shores**: the west port's stair was cut off from the land (the flank of the knoll `knoll_w` reached
+  over its head in 1 m terraces), so the player's ship lay at the south beach, 278 m away. Since 2026-11-24 the knoll
+  stands south of it and the player's ship lies at its own pier. The four beaches are still coves the path grid's
+  main region does not reach. Realm v3: both ships lie at their ports' piers.
+- **The harbour** (2026-12-01, the owner: "the green hut at the dock should be what we click to replace our ships and
+  also buy other ships"; `UVLHarbours`, `VLDock.*`; panel `AVLHUD::DrawHarbourPanel`, `VLTroopShipHUD.cpp`). A side's
+  harbour is its harbour house (the hut) and its pier (`Name:Dock`, `Team:<side>`). **What makes an actor the hut** (keep
+  it when a harbour is rebuilt): the actor tag `HarbourHouse` or `HarbourHouse:<side>` (preferred; a level that tags any
+  hut uses only the tagged ones); else a static mesh actor of `SM_Port_Warehouse` (today's hut, `assets/ports.py`) or
+  of a mesh named `SM_HarbourHouse*`. Whose: the tag's side, else the nearest team-tagged pier's (80 m), else the
+  nearest castle's. A team-tagged pier with no hut by it is a harbour too (clicked on the pier: Kingsford, Crownfall).
+  Huts today: Stormcrag, Twinhold Isle, Stonebridge Vale and Sundered Isles (both sides each). A left click on one's
+  hut (or pier; hover: its outline and name) opens the **Harbour panel**: **Buy** a button per kind of ship it sells
+  (`UVLHarbours::Offers()`: name, price, build time, cap, ship kind; one entry a kind): the troop ship 300 gold + 150 food, the
+  galleon `AVLGalleon::Cost()`; at most 3 ships a side, afloat and on order, every kind together (the starting one
+  included); it is **built first** (*Building ships* below), then comes to a free **slip** of the harbour (since
+  2026-12-02: *The harbours' slips*; `FindBerth` within 45 m), every slip taken: on open water off it, never at another
+  berth there (a harbour without slips: a free berth by the pier, `Snug`; the finger piers, solid `HarbourDress` pieces,
+  count as docks for the berth search; the keel is sampled every 2 m so no hull lies across a pier's stem); the troop
+  ship's button says *Replace* with no ship left.
+  **Repair**: each of the side's ships within 30 m of the hut or the pier, or lying in one of its slips, its hull whole at once for 0.05 gold a
+  missing point (at least 10; a troop ship 160 from nothing, a galleon 240). What stops a button: *The panel* below. The
+  joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
+  orders a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`); its fleet buys and mends the
+  other kinds too (*The enemy's fleet*, under Sundered Isles). Saves keep every ship afloat
+  (bought ones too) and its hull; a level ship that had sunk stays gone. `vl.Harbour list | buy [team] | order <offer>
+  [team] | queue | cancel [team] | repair [team] | hurt N [team] | look | click | panel | berth`. Checked on Sundered Isles: the hut clicked selects it and the panel's
+  buttons show; a ship bought (300 gold + 150 food gone, 1 -> 2 ships, landed at the pier), a hull 2300 -> 3200 for
+  45 gold, a save and load keep the bought ship and a hull at 2700.
+- **Building ships** (2026-12-02, the owner: "the boat should have a construction time"; `UVLHarbours::Buy`,
+  `TickOrders`, `Launch`, `Cancel`, `FVLShipOrder`, `VLDock.*`). **Buy** pays at once and puts the ship **on order**: the
+  harbour builds one ship at a time (Scout Boat 25 s, troop ship 40, Hulk 50, Galleon 75: `FVLShipOffer::BuildSeconds`,
+  set beside each price in `UVLHarbours::Offers()`), more buys queue behind it (3 a harbour at most, `MaxQueue`: *Harbour
+  busy*, which the cap reaches first). Built, it is **launched** into a free slip (all taken: on open water off the
+  harbour; nowhere at all: it waits, finished, and is tried again every 3 s) with the alert "A new scout boat is
+  launched at the harbour". Ships on order count toward the **cap of 3** (afloat, being built and queued together, and
+  each kind's own cap), so nobody over-buys. **Cancel**: all of the price back for one still waiting its turn, 75%
+  (`VLBuild::CancelRefund`, a building site's rule) once its building has begun. Progress runs on the world's game
+  time while the match is on (paused: nothing). `vl.Ship.BuildScale` multiplies every build time (0: launched at
+  once, for tests); `vl.Ship spawn` and `vl.Galleon spawn | buy` stay instant (debug).
+  - **The panel** (`AVLHUD::DrawHarbourPanel`; laid out anew 2026-12-02, the owner: "the UI text overlaps. Just fix
+    how that looks"): 1040 x 194 design px (it has the selection panel's whole room, 1232 at 16:9; `FFit` shrinks it
+    on a narrower view) and it **keeps its size** whatever is on order. A title row: *Harbour*, a pip a place of the
+    fleet (gold: afloat; a gold core: on order; dark: free), *Fleet 3 / 3* (amber when full) and *1 afloat · 2 on
+    order*. Under it three columns, a spaced caption and a hairline each. **IN HARBOUR**: a row per ship of the side
+    within reach (three at most): kind, hull bar, and **Repair  70** (`VLId::Ship + 4 + i`; red when it cannot be
+    paid) or *Hull whole*. **ON ORDER**: a row per order (the one being built first): kind, a bar (gold; grey for those
+    waiting), the time left as a clock (*1:30*; a waiting one *in 6:30*; built with nowhere to go: *no berth*), and
+    **Cancel** (`VLId::ShipCancel + k`; its card: what comes back). **BUILD A SHIP**: the Buy buttons, two a row
+    (`VLId::Ship + 3`, `+ 7..9`): kind, build time (*40 s*), price. What stops every one of them is said **once**, in
+    red beside the caption (*Fleet full: 3 of 3, afloat or on order*; *Harbour busy: 3 on order here*), with the
+    buttons greyed and their prices dimmed; a price that cannot be paid is red on its own button; a reason of one
+    button alone stands in its build time's place. The cards (Alt) give the reason in full, the hull's points and the
+    rest. The enemy's harbour: the title row alone. **Over the hut**
+    (`AVLHUD::DrawHarbourBuildBars`, drawn with the hulls' bars): the construction bars' look (a hammer, the bar,
+    *Scout Boat 40%  +1 queued*), the enemy's red and only in sight.
+  - **The enemy**: the ferry's `AIRebuy` and the fleet's `FleetBuy` (`VLAIFleet.cpp`) order through the same queue
+    and count what they have on order as their own (`UVLHarbours::CountQueued`): nothing is ordered twice, the fleet
+    orders nothing else while one of its ships is on order (but a transport its ferry lacks), and the ferry finds the
+    new ship by `FerryShip` once it is launched.
+  - **Saved games** keep every order with its progress and what was paid (`FVLSavedShipOrder`, `UVLSaveGame::ShipOrders`;
+    `SaveOrders` / `RestoreOrders`). **Multiplayer**: buy and cancel go to the host as orders (`ServerHarbour` ask 0 and
+    2: the order by its number's low byte); the joining game sees the queues through the game state
+    (`AVLGameState::ShipBuilds`: kind, progress, seconds left; `VLNet::Protocol` 6), as it sees the buildings' progress.
+  - Console: `vl.Harbour order <offer> [team]` (0 troop ship, 1 galleon, 2 Hulk, 3 scout boat), `queue`, `cancel
+    [team]` (the last order). Checked on Sundered Isles (one game): two scout boats ordered (125 gold + 50 food each,
+    paid at once), the second *queued, ready in 50 s*, the Buy buttons then *3 ships: the most*; the queued one
+    cancelled, 125 + 50 back; the first launched 25.4 s after its order into slip 2, landed; a third cancelled at 24%,
+    94 + 38 back of 125 + 50; a galleon on order saved at 13% and loaded again, put back and building on
+    (`vl.Shot shipbuild_panel ui` mid-build: the panel and the hut's bar).
+- **Not done**: the enemy's commander does not use its ship (the owner: fine for now). (Since 2026-12-02 the hero
+  played walks on and off a deck himself: *The deck frame*.) The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
+  move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
+  two laps).
+
+## The galleon (`AVLGalleon`: `VLGalleon.*`)
+
+A troop ship with guns (the owner, 2026-12-01: "it should be able to shoot cannons. It loads slightly more but should
+be expensive"; the picture `galleon_reference.png`). A subclass of `AVLTroopShip`: its sailing, docking, boarding,
+unloading, hull, replication and saved games are the troop ship's, by the troop ship's plan of the hull.
+
+- **The model**: `SM_Galleon` from `Tools/blender/assets/galleon.py` (previews `SourceArt/Previews/galleon_*.png`;
+  `--lod`: 493k -> 115k triangles; `--inl PATH` writes `VLGalleonDeck.inl` elsewhere): 23 m of hull, 6.5 m in the beam,
+  two masts, six gun ports a side; its entry ports and main deck are where the troop ship's are (the same gangplank).
+  Its cloth is the `cloth` slot: the enemy's is red.
+- **Room, hull, price**: 28 soldiers and the heroes; 4800 hull; 600 gold + 300 food (`AVLGalleon::Cost`, twice the
+  troop ship's); 75 s to build at the harbour. `AVLGalleon::Buy` (paid, `vl.Galleon buy`) and `SpawnAtBerth` (free)
+  put one at a free berth at once (debug: the harbour builds it first); `UVLFleet::SpawnShip(...,
+  Kind 1)` anywhere.
+- **Guns**: each side fires by itself at a foe's ship (first), troops or buildings that bear on it: within 36 m of
+  the side and 50 degrees of the beam. A broadside is a ripple of six (0.16 s apart), then that side reloads 6 s. A
+  ball does 110 to a hull, 100 to a building it lands in or by, 70 to troops at its heart (2.3 m blast, foes only).
+  **Right click a foe with the galleon selected**: that is its mark; it sails into reach, heaves to and swings a
+  broadside round (not while docked). The host deals the damage; the joining game is shown each broadside
+  (`NetVolley`), and its attack order goes to the host (`EVLNetShipAsk::Attack`). The boom: `S_CannonFire`
+  (`Tools/audio/cannon.py`).
+- **Explicit targeting** (2026-12-03, the owner: "Cannon boat targeting: explicit targeting of enemy ships, buildings,
+  and troops"; `AVLGalleon::OrderAttack(Mark, true)`, `Pursue`, `FindStand`). The player's order is a **pursuit**: in
+  the overview (the galleon selected, a right click on a foe's ship, building or troops) and in the hero view's
+  **command mode** (R: a left click on one's own ship selects it, `AVLKing::CommandSelect`; a right click on a foe's
+  thing is its mark, `CommandOrder`; on the water it sails there). Out of reach, or docked with the mark off its beam,
+  it sails to a **stand**: open water with 15 m of room all round (a course ending there never docks by the foe's
+  shore) within 80% of its guns' reach of the mark (95% where nothing nearer has room), the nearest it can sail to;
+  else, for a mark standing back from the water, a stand **nearer the shore** with 11 m of room within 90% of its
+  reach: the course there never docks (`AVLTroopShip::bHoldOffShore`) and lying there it keeps its gangplank in, so it
+  is not LANDED and cannot be stormed (`bPlankIn`, until its next course or docking: `UpdateLanding`). In reach it
+  heaves to and swings the nearer broadside round (the shore in the way: the other broadside the other way; neither:
+  it holds where it lies and fires as the mark comes to bear). A mark that moves is followed (the course laid anew
+  when it has gone 12 m from where it was), and **the guns lead it** (its way times the ball's flight, at most 15 m).
+  While the order lasts, the broadside on the mark's side holds its fire for it (the other fires at what bears). It
+  ends when the mark is destroyed, when there is no water in reach of it or five stands have not brought it to bear
+  (an alert: "The galleon cannot reach the Barracks"), or with another order (a sailing order: the mark is still fired
+  on as it bears). Without an order each side still fires by itself at what bears (a foe's ship first). The panel
+  says what it is about: *Target: Barracks, 42 m: closing in / bringing its guns round / firing*. **Command mode's
+  hint** at the crosshair (only in command mode): *Click: select the Galleon*, then over a foe *Right click: the
+  Galleon fires on the Barracks* (a ship without guns: *has no guns, right click: sail there*), and the banner says
+  what the selected ship's clicks do. **Hit and miss**: the balls' log line says HIT or miss (`vl.Galleon.Log 1`);
+  seen: a white splash in the water, dust on the land, dust and a burst of sparks where it struck a foe.
+  **The impact hook**: `AVLGalleon::OnBallImpact` (a static multicast delegate: where, `EVLCannonHit` Water / Ground /
+  Ship / Building / Troops, the ship or building struck, the side), told of every ball that lands in both games;
+  bound, the built-in puffs where balls land are left out (the muzzles' are kept). The enemy's commander keeps its
+  own plain order (`OrderAttack(Mark)`: it sails the ship itself, `VLAIFleet.cpp`, and the ship only swings).
+  **The guns' clock** (2026-12-03): balls, ripples and reloads run on the 1/60 s timer's own step; they took the
+  frame's time on every call, and a looping timer is called once for each step come due (several a frame below
+  60 fps or after a hitch), so they ran two or more times too fast (a whole broadside came down in the frame it fired).
+  **Shore buildings on the sea maps**: none of the foe's buildings on Sundered Isles or Haven Sound stands within the
+  guns' reach of water a ship can lie in (Haven Sound: the foe's Watch Tower 38 m from the nearest open water, the
+  rest 47-70 m; the guns reach 36 m), so an order on one ends "out of reach"; `vl.Galleon shore all` lists them.
+  The check: `Tools/.venv/Scripts/python -I Tools/cannon_probe.py [map] [--only ship,building,troops] [--shots DIR]`
+  (Haven Sound by default; a map with no foe's building in reach gives one of the player's by the shore to the foe).
+  Measured (Haven Sound, UE 5.9): the foe's troop ship 357 m off, sailed to and hit 6 of 6 (660 of its hull); the Watch
+  Tower 475 m off, a shore stand, 6 of 6 (1800 -> 1200); swordsmen on the shore, ordered from command mode, 21 hits.
+- Console: `vl.Galleon` (state) `| spawn [team] [X Y [Yaw]] | buy [team] | attack X Y | fire X Y | shore [all] | foe <actor>`
+  (`attack`: the player's order, a pursuit; `shore`: the foe's buildings, `all`: every side's, and the water it would shell each from; `foe`: that building is the foe's, for tests);
+  `vl.Galleon.Log 1`; `vl.Ship #n ...` takes a galleon as any ship.
+
+## The Hulk and the scout boat (`AVLTransport`, `AVLScoutBoat`: `VLFleetKinds.*`)
+
+Two more kinds of troop ship (the owner, 2026-12-01; the pictures `transport_reference.png`, `scoutboat_reference.png`).
+Subclasses of `AVLTroopShip` as the galleon is (kinds 2 and 3: `ShipKind`, `UVLFleet::SpawnShip(..., Kind)`, saved
+games), each with **its own plan of the hull** (`FVLShipPlan`, `AVLTroopShip::Plan`: the entry ports, the beam, the
+rail, the pointer's boxes), from the deck file its model's script writes. No weapons.
+
+| | Hulk | Scout Boat | Troop Ship |
+| --- | --- | --- | --- |
+| Aboard | **48** soldiers, the heroes on the stern castle besides | **5** (a hero takes one of the five) | 24 + heroes |
+| Cruise | 756 cm/s (70%) | 1512 cm/s (140%) | 1080 cm/s |
+| Turning (full way / lying still) | 30 / 60 degrees a second | 70 / 130 | 45 / 90 |
+| Hull | 4000 | 1500 | 3200 |
+| Sight | a ship's (69 m) | **1.6 times** a ship's (110 m) | 69 m |
+| Price | 400 gold + 200 food | 125 gold + 50 food | 300 + 150 |
+| Build time at the harbour | 50 s | 25 s | 40 s (the galleon 75 s) |
+
+The numbers are constants of the two classes (`VLFleetKinds.h`); the build times are set beside the prices in
+`UVLHarbours::Offers()` (`VLDock.cpp`).
+
+- **The models**: `SM_Transport` (`Tools/blender/assets/transport.py`: 22.75 m of hull, 7 m in the beam, one mast with
+  a fighting top, a stern castle, one long main deck; `VLTransportDeck.inl`) and `SM_ScoutBoat` (`scoutboat.py`:
+  10.75 m by 3 m, a gaff mainsail and a jib, a cabin forward; `VLScoutBoatDeck.inl`); previews
+  `SourceArt/Previews/transport_*.png`, `scoutboat_*.png`; `--lod` makes the far level, `--inl PATH` writes the deck
+  file elsewhere. Import: `ONLY=['SM_Transport','SM_ScoutBoat']` of `Tools/ue/import_assets.py`, then of
+  `Tools/ue/voxel_lods.py`. Their cloth is the `cloth` slot: the enemy's is red.
+- **The Hulk's two gangplanks** (the owner: its troops "get off at two separate points"): two entry ports a side,
+  6.25 m apart. Docked, a gangplank drops from each that reaches the ground; troops board by the one their place is
+  nearer and come off by both, each its own file (twice as fast). The berth finder takes a berth both reach before
+  one only one does (`UVLFleet::FindBerth`, 15 m nearer is not worth it); where only one reaches, it lays that one
+  (the log says so: `ONE gangplank out`). The joining game gets the second gangplank with the ship's state.
+- **The scout boat's sight**: `AVLTroopShip::SightScale` times `vl.Fog.ShipScale` (it is one of the fleet's eyes in
+  `UVLFog` as every ship is).
+- **Stormed as every ship** (2026-12-02): by their own decks (`AVLTroopShip::DeckWalk`), up to their room (a scout boat
+  with 2 aboard takes 3 boarders), and taken when nobody of their side is left aboard (see *The deck as ground*).
+- **Where they come from**: the harbour sells them (`UVLHarbours::Offers`: a row each; a bought one is laid alongside
+  by its own plan). Console: `vl.Ship spawn <transport|scout|galleon|troop> [team] [X Y [Yaw]]` (free: at a berth by
+  the side's first ship, or at X Y); `vl.Ship #n ...` takes them as any ship.
+
 ## The catapult and the Siege Workshop (`UVLCatapultCombat`, `UVLSiege`: `VLCatapult.*`)
 
 A siege engine on four wheels (the owner's brief, 2026-11-29; `Saved/AgentRefs/catapult_ref.png`,
@@ -2160,7 +2908,7 @@ own in place of a sword or a bow.
 | Reach | 12 m to 50 m | archer 31 m; watch tower 43 / 49 / 54 m by its level |
 | A stone every | 8.9 s (0.9 s to winch the arm down, 8 s to reload) | arrow 2.4 s |
 | Flight | 1.8 s (12 m) to 3.2 s (50 m), up to 1.6 m off | |
-| Pace | 210 / 280 cm/s | troops 420 / 760 |
+| Pace | **378 / 684 cm/s** (3.78 / 6.84 m/s walk / run: 90% of a swordsman's 4.2 / 7.6, the owner 2026-11-30; 210 / 280 before). It gets up to speed and stops in the same time as before (acceleration 756, braking 1620: x1.8) | troops 420 / 760 |
 | Price | 260 gold + 140 food, 3 housing, 45 s | swordsman 100 food, 18 s |
 
 The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*` (`VLBattle.h`).
@@ -2176,8 +2924,8 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   troop ship it lands on takes 300.
 - **A least distance.** Nothing nearer than 12 m can be thrown at: a foe at its wheels is safe from it, and it has no
   other weapon. Selected, it shows its reach (the orange ring) and its least distance (the dashed ring inside it).
-- **Orders.** Right click a foe's unit or building: out of reach it rolls into reach first, too near it backs away to
-  its least distance, then it throws until the mark has fallen (Shift queues, the order stack works as for the
+- **Orders.** Right click a foe's unit or building: out of reach it rolls into reach first, too near (a building) it backs away to
+  its least distance (a troop that comes too close: it holds, the owner 2026-11-30, it never flees), then it throws until the mark has fallen (Shift queues, the order stack works as for the
   troops). It never closes with anything and never chases. **By itself**, standing with no order, it throws at what is
   within its reach from where it stands: whoever struck it, else the nearest foe's building, else the nearest foe's
   troop (one standing still before one on the move); by itself it holds its stone when its own side's troops stand in
@@ -2209,50 +2957,6 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   at that spot), `vl.Catapult stop`, `vl.Catapult.Log 1`, `vl.Build workshop X Y [enemy] [near]`,
   `vl.Spawn Catapult`. The Test World gives each side a workshop and two catapults.
 
-  along the shore with the move and toward the shore last, standing off by what the swing of its ends needs, so no
-  end passes through a quay's corner; then the gangplank drops (0.3 s) and the hull bobs as it settles. Measured:
-  1.40 s from 23.6 m (Realm v3's west dock), 1.17 s at its east dock, 1.33 s and 1.12 s at Realm v2's east quay.
-- **The gangplank**: units walk up and down it with their own walk (the ship moves them along it at a walk and
-  gives their movement the velocity their pose is drawn from), facing the way they go.
-- **Where ships come from** (when play starts): an actor tagged `TroopShip`, `TroopShip:0` or `TroopShip:1` (the
-  team) is the mooring: its place is the ship's pivot (on the waterline), its yaw the ship's (bow +X); a static mesh
-  actor there (the level's own `SM_TroopShip`, so the ship shows in the editor) is hidden. A level with none and
-  with ships tagged `Moored` at its piers gets a troop ship at a berth found beside each: alongside the quay, the
-  shortest gangplank, clear of the moored ship; whose it is: the moored ship's cloth. **All three realm maps place
-  their troop ships now** (owner, 2026-11-24: "the boat should replace the old boat on the dock"): `SM_TroopShip`
-  tagged `TroopShip:<team>` at each side's pier, where the berth finder put it, and no grain ship or rowing boat there
-  (Realm v3 and v2: both ports; The Realm: the player's dock under the west cliff, the only one: the enemy has no port
-  there). The level's own mesh has no collision (the builders), and is hidden when play begins.
-- **The interface**: a plate over the player's ship says how many are aboard ("24 / 24 + 1": the heroes after the
-  plus); selected, its panel takes the selection panel's place.
-- **Its hull** (`VLTroopShipHealth.cpp`): 1600 health; a foe's arrow that strikes its sides hurts it, and at
-  0 it sinks with everyone aboard. The host deals the damage and `Health` replicates. **A health bar over each ship**
-  (`AVLHUD::DrawShipHealthBars`, drawn with the units' and buildings' bars, **in the hero view too**: until
-  2026-11-29 it came with the overview's selection panel only), while it is damaged, selected or lately hit, its
-  frame red for the enemy's, an enemy's only out of the fog. Troops on its deck show **no yellow outline** through its
-  hull and rails (stencil 2 while aboard, `AVLKing::RigLate`), as a tower's own archers; ashore they have it again.
-- **Selecting it** (the owner, 2026-11-29: "not selectable in some maps"): a click anywhere on its hull or sail, also
-  with troops on its deck (`AVLKing::PickAt`: a unit wins only if it stands nearer the camera than the hull; those
-  aboard and those on the quay behind it do not), and a selection box round it that takes none of his troops (or a
-  click that slipped into a small box: `AVLTroopShip::InBox`). A foe's ship in the fog of war cannot be clicked. Over
-  a sea with no ground under it (Sundered Isles, Twinhold Isle, Stonebridge Vale) the overview's focus rides the
-  water (`UVLCameraGround::SurfaceAt`); it kept the last land's height before, and close in, the ship lay under the
-  bottom of the view. The check on every map of the table: `Tools/.venv/Scripts/python Tools/ship_maps_probe.py
-  [map ...] [--mp]` (click near and far, box, board by a right click, click with troops aboard, sail, dock);
-  `vl.Ship probe`: what the camera and the pointer find at the ship's middle.
-- Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
-  patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
-  26 and the king where the player's ship lies with the player's own clicks, sails round the island, comes alongside
-  the east port's quay, unloads, marches inland).
-- **Realm v2's shores**: the west port's stair was cut off from the land (the flank of the knoll `knoll_w` reached
-  over its head in 1 m terraces), so the player's ship lay at the south beach, 278 m away. Since 2026-11-24 the knoll
-  stands south of it and the player's ship lies at its own pier. The four beaches are still coves the path grid's
-  main region does not reach. Realm v3: both ships lie at their ports' piers.
-- **Not done**: the enemy's commander does not use its ship (the owner: fine for now). The hero boards from the
-  overview only. The checks: `python Tools/troopship_dock_test.py realmv3|realmv2 shots` (the dock button and the
-  move, boarding and unloading at the dock, the minimap, a course of three points ending in a dock, a patrol of
-  two laps).
-
 ## The water's depth (`UVLWaterLook`, `VLWaterLook.*`; `M_VoxWater`)
 
 The depth of the water is drawn, not modelled ("it can be simulated depth", the owner, 2026-11-23): the beds are a
@@ -2269,6 +2973,94 @@ Parameters: `Shallow`, `Mid`, `Deep`, `ShallowEnd`, `DeepStart`, `FoamWidth`, `B
 `DefaultDepth`. `vl.Water.Depth 0` is the flat water of before (to compare), `vl.Water` logs what was measured.
 Units are kept out of the water as before: the path grid has no floor under water and the hidden barriers stand on
 the shores (nothing of that changed).
+
+**It moves by what water it is** (2026-12-03, the owner: "gentle waves or swell on open sea; calmer lakes; visible flow
+on rivers; shore foam where water meets land"). `UVLWaterLook::Build` also says what KIND of water each cell is, in the
+same texture's colour: blue how open it is (1 the sea, 0.4 a lake, 0.15 a river), red and green the way a river runs.
+Open water is 10 m and more from any shore; a river is water further than 12 to 22 m by water from any open water (or
+a stretch with none), and it runs to the lowest open water it joins, else to its own lowest end (two floods over the
+water's cells, the current evened out over 5 x 5 cells). `M_VoxWater` draws by it: on the **sea** a swell (bands of
+lighter and darker water that come in sets, with the surface's tilt, and a few whitecaps far out) and **breakers**,
+thin broken lines of foam that run in to the shore one after another from 11 m out; on a **lake** the same at 0.4; in
+a **river** the pixel texture runs with the current in whole texels (two layers half a cycle apart, so it never
+jumps) with streaks of foam on it. The shore's own band of foam is as before. All of it is drawn, in whole texels: the
+sheets' geometry, the path grid, the fog and the shores are untouched. Parameters: `SwellShade`, `Caps`, `BreakGap`,
+`BreakRate`, `BreakReach`, `Breakers`, `FlowOn`, `FlowRate`, `FlowLen`. `vl.Water` logs how many cells are a river's,
+`vl.Water river` a point of one and its way, `vl.Water X Y` the shore's distance and the water's level there.
+Measured: Sundered Isles 688 x 688 cells in 0.09 to 0.19 s (416 of 368,531 water cells a river's), Stonebridge Vale
+624 x 624 in 0.09 s (8,412 of 254,010: its streams). The Valley's stream (`ue59`) is the Water plugin's river and
+moves by the plugin's own material; its block sheet, not drawn, still gives the game its water.
+
+## The water round ships and troops (`UVLWaterFX`, `VLWaterFX.*`; `/Game/FX/water`)
+
+Wakes, spray, splashes, wading, and how a ship is sunk (the owner's brief, 2026-12-03). Looks only: nothing here
+changes a ship, a unit or the water; each game shows its own (a joining game from its copies of the ships), nothing
+replicates, nothing is saved. **The particles are soft** (since 2026-12-03; they were cubes): spray and mist are
+soft white puffs (`MI_Water_Mist`, the smoke's flipbook), drops are pale streaks along their flight (`M_Water_Drop`),
+foam is flat patches of lace lying on the water that thin to a few threads and go (`M_Water_Foam` on the engine's
+plane; `T_Water_Foam` is painted by `Tools/fx/gen_fx_foam.py`), a ripple is a ring of it widening (`MI_Water_Ring`).
+The systems are recipes of `Tools/fx/build_fx_library.py` (`build_fx_library.py water`: `NS_Wake`, `NS_WakeSlow`,
+`NS_BowSpray`, `NS_Splash`, `NS_SplashBig`, `NS_SplashSmall`, `NS_Wade`, `NS_Sink`; the names below with `Water_` in
+them are the cube systems of before, still in the folder and no longer used); `Tools/ue/build_water_fx.py` makes
+their materials, the texture and the effect type `FXT_Water`. No asset is edited by hand. **A system is only ever made where
+there is none**: one deleted and made again at the same path in one editor session is saved broken on 5.9 (its
+graphs' pins no longer agree) and crashes whatever loads it, the game too, so the script refuses, and the old files
+are deleted with the editor closed. After a build each system is loaded in a process of its own
+(`UnrealEditor-Cmd -run=pythonscript`) to be sure. Only the wakes read a user parameter (`Scale`): the steady ones are bursts that
+loop, switched on and off by the game, and sized by scaling the component.
+
+- **Wakes** (`NS_WakeSlow`, and from 6 m/s `NS_Wake`: three times as much, thrown further): a ship
+  making more than 1.5 m/s ahead throws spray and drops out to both sides of its bow, lays a line of foam out and
+  aft from it each side (what is laid stays on the water as the ship sails on, so the two lines are the V of a wake)
+  and leaves a band of foam astern over its own beam. The foam is many small soft-edged patches of fine lace
+  (`M_Water_Wake`, `T_Water_Lace`), each laid half over the one before it and going fainter all the way, so a wake
+  reads as a thin continuous lacy V that trails off, subtle on calm water (the first soft wake wore down to separate
+  white lumps); the patches and their throw go by the root of the hull's beam (`User.Scale`). Each is drawn for a hull 22 m
+  by 6 m and its component scaled to the ship's own length and beam, and put on the water's surface under the stem
+  each frame (a hull rides a few cm under its pivot, and what lies under the sheet is not seen). Its way is measured
+  from where it is, so the joining game's copies and the glides into a slip have it too; going astern there is none.
+  A component a strength a ship, made when first wanted and switched off while it lies still.
+- **Bow spray** (`NS_BowSpray`): at more than 55% of a troop ship's cruise, ahead, 12 m and more from a shore,
+  a burst over the stem every 2.4 to 5 s.
+- **Splashes** (`UVLWaterFX::Splash(Context, At, Size)`: `NS_SplashSmall`, `_Splash`, `_SplashBig`: a soft column of
+  spray, a crown of it, drops, foam and a ripple): a galleon's ball that lands in open water (`AVLGalleon::Land`), a gangplank
+  laid (under it, by the hull), a mast coming down, a hull going under.
+- **Wading** (`NS_Wade`): a unit on the move with its feet under the water (down to the beds, 2 m), or on the
+  wet sand within a stride of open water, kicks up drops and a wisp of spray and leaves ripples. The maps of today let no
+  unit further in than the wet sand (the water wall, no floor under water), so that is where it is seen: a landing
+  party on a beach, a column along the waterline. One component a wading unit, from a pool.
+- **A ship sunk** (the owner: "1-2 pieces break off, then the main ship sinks rather than crumbling, with appropriate
+  water splashes and foam"). The moment a ship is sunk its hull's mesh becomes its **wreck's** (the same hull without
+  the pieces) and the pieces stand where they were, as bodies of their own under Chaos physics (one box each): thrown
+  off to one side, they topple, splash into the sea, float 5.5 s held up by the water (a ripple now and then), then go
+  under and are gone (13 s at most; one that fell on land shrinks away). The hull lists and goes down by the stern as
+  before (6 s, `AVLTroopShip::TickSinking`) while bubbles and foam well up over its length (`NS_Sink`, 8 s) and
+  a big splash marks its stern, its waist and its bow going under. Under the water nothing is seen (the sheets are
+  opaque): that is where everything ends. The rules of a ship's death are as they were (those aboard, the boarders'
+  leap ashore, capture, the harbour's count, saved games): `UVLWaterFX` only watches for a ship that is no longer
+  afloat. A ship sunk out of sight goes down whole.
+  - **The pieces**: `Tools/blender/assets/ship_wrecks.py` builds each ship by its own script and deals its faces out:
+    troop ship and Hulk: the mast with its yard, sail and rigging (`_WreckA`), the crow's nest and topmast
+    (`_WreckB`); galleon: the main mast with its sails and the rigging, the mizzen mast with its sail; scout boat: the
+    mast with the mainsail and the rigging, the jib. A cut mast gets a lid of its own wood on both sides. Then
+    `Tools/ue/import_wrecks.py` (`/Game/FX/water/Wrecks/SM_<Ship>_Wreck`, `_WreckA`, `_WreckB`; a piece gets one box
+    to fall by). The ships' own meshes, deck files and levels are untouched.
+- **The budget** (large naval battles). Everything is culled beyond `vl.Water.FX.Dist` (320 m from the camera;
+  wading 0.45 of it) and for a ship or unit hidden by the fog. At most `vl.Water.FX.Wakes` wakes (12, the nearest the
+  camera), `vl.Water.FX.Wades` wading splashes (24; the units are looked at a twelfth a frame), `vl.Water.FX.PerSecond`
+  splashes a second (10, a burst of 8 let through). One-shot systems come from Niagara's own pool, the wading ones
+  from a pool here, a wake's component stays with its ship. `FXT_Water` (every system's effect type) culls again at
+  160 m, 48 instances in all and 24 of one system. A full wake is about 25 sprites of
+  spray and drops and 130 patches of foam alive (a slight one half of that), a splash about 30 particles for a
+  second or two, a wading unit about 8. Measured with 12 ships under sail on Sundered Isles (about 10 wakes in view):
+  5.8 ms a frame, 4.4 ms of GPU, against 6.1 and 4.7 with the cubes. No shadows cast, no collision. `vl.Water.FX 0` switches all of it off.
+- Console: `vl.WaterFX` (what is running and the most there were), `vl.WaterFX splash X Y [0|1|2]`, `spray` (every
+  ship with a wake throws its bow spray now), `wade` (each unit near water: its feet and the water's level), `sink
+  [team]` (the nearest ship of that side to the view takes a blow that sinks it), `ships` (each ship's way and its
+  wake). The check:
+  `Tools/.venv/Scripts/python Tools/water_probe.py [map] [--also MAP] [--only sea,wake,wade,sink]` (one game: the
+  sea and the shore, two ships under way, the bow spray, a broadside into the water, troops along a beach's
+  waterline, an enemy galleon sunk; pictures).
 
 ## The shorelines (`UVLShore`, `VLShore.*`)
 
@@ -2400,8 +3192,9 @@ his back.
 | Arrow damage | 60 | 40 | |
 | Seconds between shots on orders | 3.0 | 2.4 | |
 | Walk / run | **520 / 1000 cm/s** | 420 / 760 | 420 / 760 |
-| Jump (`JumpZVelocity`) | **935** (700 until 2026-11-30) | 661 (540) | 935 (540): heroes jump twice as high as troops, troops 50% higher than before |
+| Jump (`JumpZVelocity`) | **616: 1.21 m** (1048 / 3.5 m on 2026-11-30, 700 before) | **592: 1.12 m** (935 / 2.8 m on 2026-11-30, 540 before) | **616: 1.21 m** (1048 on 2026-11-30, 540 before). Swordsman, Spy, Builder and any other troop: 592, 1.12 m; the catapult: none (the owner 2026-12-01: the regular 0.93 m plus 20%, the heroes plus 30%; height = v² / 2g, g = 980 x GravityScale 1.6) |
 | Health | 450 | 125 | 600 |
+| Heals at rest | **as King David (the owner 2026-12-01)**: 8 s without a blow, then 4% of his most health a second (`VLRules::KingRestDelay`, `KingRestRate`; `UVLBattle::TickKingRest`) | none | 8 s, then 4% a second |
 
   The aim, the arc and the lead on a moving target are solved from the bow's own `ArrowSpeed`, so they hold at his
   speed. `vl.Jonathan` logs his state and the numbers on him; `vl.Jonathan castle` raises your castle to level 3 now,
@@ -2479,6 +3272,214 @@ Motion previews: with PIE running, `sh Tools/mac/rec.sh <name> <frames> "<frame>
 `Saved/Screenshots/VL/<name>_NNN.png` (30 frames a second of game time whatever the real frame rate), and
 `Tools/.venv/bin/python Tools/sheet.py gif|strip|sheet ...` turns them into a GIF or a contact sheet. The ones made
 for this pass are in `Saved/Previews/KingDavid/`.
+
+## Effects: the Niagara library, a building struck, burning and falling (`UVLFX`, `UVLDestruction`; `/Game/FX/vfx`)
+
+The batch of 2026-12-03 (the owner: restrained, chunky, sparse; "define detachable sections for each building model,
+such as roof sections, walls, or towers, then let physics handle their fall").
+
+**The library** is `/Game/FX/vfx`: eleven Niagara systems. **What is gas is soft** (the owner, later the same day:
+"the niagara effects dont have to be blocky they can look more realistic"): flame, smoke and dust are camera-facing
+sprites that play an 8 x 8 flipbook over their life (`M_FX_Fire`: heat through a ramp, a yellow-white core, orange, deep
+red edges, premultiplied so a flame keeps its colour against a sunlit roof; `M_FX_Smoke`: a top-lit puff, tinted,
+dimmed at night by `MPC_DayNight.Night`; both with a depth fade where they meet a surface), and sparks are tiny bright
+streaks along their velocity (`M_FX_Spark`). **What is solid stays voxel**: chips, clods and rubble are still small
+cubes (`M_FX_Cube`), and so are the buildings' falling sections. The flipbooks are painted by
+`Tools/fx/gen_fx_flipbooks.py` (noise; nothing downloaded) into `SourceArt/FX/vfx2`. Still restrained: a second or a
+few, a handful to a few dozen particles. **Every other effect of the game should be built from these.**
+
+| System | What | Kind | Shown within | At once |
+| --- | --- | --- | --- | --- |
+| `NS_Dust_Puff` | a small puff of dust | burst | 220 m | 28 |
+| `NS_Dust_Burst` | the dust of a collapse, rolling out along the ground | burst | 450 m | 24 |
+| `NS_Smoke_Column` | the dark smoke of damage; `User.Scale` sizes it to the building | loop | 450 m | 28 |
+| `NS_Fire_Small` | a lick of flame on a surface, a few sparks | loop | 300 m | 84 |
+| `NS_Fire_Medium` | a blaze on a roof, sparks, soot | loop | 400 m | 30 |
+| `NS_Embers` | sparks and embers rising | loop | 250 m | 12 |
+| `NS_Impact_Wood` | chips of timber, a little dust | burst | 200 m | 20 |
+| `NS_Impact_Stone` | chips of stone and a little dust | burst | 200 m | 20 |
+| `NS_Impact_Dirt` | clods of earth, dust | burst | 260 m | 12 |
+| `NS_Debris_Burst` | lumps of masonry thrown out, and dust | burst | 400 m | 10 |
+| `NS_Chimney_Smoke` | a chimney's everyday smoke: light, thin, lazy | loop | 300 m | 24 |
+
+**Building them** (`Tools/fx/build_fx_library.py`, `Tools/fx/build_daynight_fx.py` for `NS_TorchFlame` and
+`NS_FireflyPocket`, over the editor's Niagara toolset; `Tools/ue/build_fx_materials.py` for the materials and
+textures): every emitter is an engine template with only its INPUTS set (`OmnidirectionalBurst` for sprites,
+`UpwardMeshBurst` for cubes; a loop is the template's burst repeating), no module is added or taken out. A system is
+only ever made where there is none: close the editor, delete the `NS_*.uasset`, open it, build, save, close, and load
+each in a process of its own (`UnrealEditor-Cmd -run=pythonscript -nullrhi`) to prove it loads. A catapult's rubble
+takes the struck building's own colours (`User.Tint` its walls', `User.Tint2` its roof's: `UVLFX::BurstTinted`).
+
+**A fire's light** (`UVLFX::AddFireLight`; the owner: "fire should emit light in the night time as well"): a whole
+fire has ONE deep-amber point light that flickers and reddens as it dips, high over the burning building (never one a
+particle, no shadows): strong at night (`FireLight` 450 candelas, falling with the square of the distance; the look is
+the torches', `VLFirelight.h`), faint by day. At most
+`vl.FX.FireLights` (8; 5 / 4 on Medium / Low) shine at once, those the camera looks at first, and the troops' torches
+give up as many of their own lights: the two share `vl.Torch.Lights`.
+
+A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotationMatrix::MakeFromZ(Normal)`).
+
+- **Play them through `UVLFX`** (`VLFX.*`), not `UNiagaraFunctionLibrary`: `UVLFX::Play(this, EVLFx::DustPuff, At)`
+  for a burst, `StartLoop` / `StopLoop` for smoke and fire. It keeps a big battle within a budget: every component
+  comes from the engine's Niagara pool and goes back to it; nothing is shown beyond its kind's distance from the
+  camera (the table; `vl.FX.Distance` scales them), and between half of it and all of it every second small burst is
+  left out; at most so many of a kind are alive at once (the table; `vl.FX.Caps`) and at most 12 new bursts a frame
+  (`vl.FX.PerFrame`). What is over a cap is simply not shown. `vl.FX.Enable 0` switches them all off.
+- **A building struck** (`UVLDestruction::ArrowHit`, `StoneHit`, called from `UVLArrows::Land` and `UVLSiege::Land`):
+  an arrow in its wall throws a few chips of what it is built of off the wall where it went in (stone: the castle, a
+  watch tower, the treasury, the town hall; timber: the others); a catapult's stone throws lumps of masonry and dust
+  off the roof or the wall top over the point it was thrown at, and on open ground clods of earth (the old cube puff
+  of the blast stays).
+- **A building damaged**, by its health: whole above 66%, **smoking** below 66% (a column of dark smoke from each
+  roof, bigger, taller and so denser on a bigger building: `User.Scale` 0.6 for a hut of 6 m to 1.7 for a hall of 20 m),
+  **burning** below 33%; mended, it goes back (`vl.FX.State.Smoke`, `vl.FX.State.Fire`). At most 14 buildings smoke or
+  burn at once, the nearest to the camera, none beyond 400 m. A site that is still rising never does.
+  **The fire is on the building's own surface** (the owner: "more spread out, not just like 2 clumps ... it shouldn't
+  just look like a gif pasted onto an object"). Each kind of building is traced once for places on its roofs and
+  walls (`UVLDestruction::SurfaceFor`: rays against the mesh's own triangles, 2 to 3.6 m apart), and patches of flame
+  take them one after another, each next to one that already burns (it creeps, a patch every second or two): a blaze
+  first, licks round it, a blaze again every fourth. 3 to 5 patches at 33%, up to 13 on a large building near collapse
+  (`vl.FX.State.MaxPatches` 96 in all, 64 / 44 on Medium / Low; every burning building keeps five). A patch's foot
+  is turned to the surface and fades softly into it, and the surface chars round it: a scorch decal that spreads for
+  nine seconds, with embers that glow and pulse in it (`M_FX_Scorch`; `vl.FX.State.Char 0`: none). One fire light a
+  building. One that falls while it burns leaves a small fire and its light in the rubble for 7 s
+  (`vl.FX.State.WreckFire`).
+- **Chimney smoke** (the owner: "make sure smoke is only coming out of places with chimneys"; it is the everyday
+  smoke, not the damage's): a standing, finished building whose mesh has a chimney sends `NS_Chimney_Smoke` from its
+  top: one quiet white plume; one without sends none. Which meshes have one, and where its top is, is a table in
+  `VLDestruction.cpp` (`ChimneyTable`: the barracks, the barracks yard, the town hall, the three farmsteads, the two
+  farm cottages, the harbour's warehouse), looked at mesh by mesh, not found by shape (that also took finials and
+  dormers); a new mesh with a chimney gets a row. The houses a level itself places smoke too (`FindHouses`). The
+  nearest 24 within 300 m (`vl.FX.Chimneys`). `AVLAmbience` no longer smokes the chimneys a level's build wrote down.
+- **A building destroyed: its sections fall.** Each building mesh is cut into its few big sections by
+  `Tools/fx/building_breaks.py`: the walls, the roof (in two halves on a long hall), a tower's stages; 2 for a small
+  building, 3 or 4 for a large one, and what does not fall (the yard, the fences, the fields) as a "base". No fine
+  fracture: a cut runs on the voxel grid, and both sides get a dark cap so that no section is an open shell.
+
+  | Building | Sections that fall |
+  | --- | --- |
+  | Castle | 4: the walls in two halves, the keep and roofs in two halves |
+  | Barracks, Archery Range, Siege Workshop, Granary, Treasury | 3: the walls, the roof in two halves |
+  | Watch Tower | 3: the lower shaft, the upper shaft with the lookout, the roof |
+  | Town Hall | 3: the walls, the roofs, the belfry |
+  | Farm (A / B / C) | 2: the cottage's walls and its roof (C: and its barn) |
+  | Gold Mine | none: it never falls (it stands abandoned, as before) |
+
+  When it is destroyed the building's own mesh is hidden and its sections stand in its place, each a rigid body
+  (Chaos) with a box for its shape. The upper ones are thrown off first, the lower ones topple a moment later; they
+  strike the ground, the other buildings and each other, never a unit, an arrow or the camera; a section that has
+  come to rest (they go to sleep early) or has had its 3.2 s sinks into the ground and is gone, with a puff of dust.
+  The base sinks as the whole building did before. Dust rolls out at its foot. **The footprint is freed exactly as
+  before** (2.6 s after the fall began, by `UVLBattle::TickCollapse`, which now only runs its clock while the sections
+  fall). The budget: at most 5 buildings falling in sections and 20 bodies at once
+  (`vl.FX.Break.MaxCollapses`, `vl.FX.Break.MaxBodies`), none farther than 300 m from the camera
+  (`vl.FX.Break.Distance`); a building over the budget, or with no sections, slumps into the ground the old way
+  (`vl.FX.Break 0`: all of them do). The section actors are recycled. Nothing of it is replicated or needs to be:
+  each game shows the fall of what its own copy of the battle says has fallen.
+  Measured (2026-12-03, UE 5.9 Development, `-game` 1600 x 900, Realm v3 Test World, 24 buildings of one side brought
+  down in one frame with 14 burning: 5 fell in sections with 14 bodies, 19 slumped): 26.3 ms a frame on average while
+  they fell against 20.6 ms before, the worst frame of the fall 43 ms; this code's own share 0.04 ms a frame. The one
+  long frame (0.67 s, at 2.6 s) is the battle freeing 24 footprints at once, 36 ms of path grid each, as before.
+- **Making the assets** (the editor open, UE 5.9):
+
+  | Step | Command | Writes |
+  | --- | --- | --- |
+  | The sections of every building | `Tools/.venv/Scripts/python -I Tools/fx/building_breaks.py [--src <checkout with the glTFs>] [--preview] [SM_Castle ...]` (reads the generators' glTFs: `SourceArt/Meshes`, else `Saved/CleanBuild/SourceArt/Meshes`; where a building is cut is its line in `CUTS`) | `Saved/FXBreak/<mesh>_Brk*.gltf`, `SourceArt/FX/vfx/Break/<mesh>.json` |
+  | Import them | `python Tools/ue_py.py Tools/ue/import_fx_breaks.py` | `/Game/FX/vfx/Break/<mesh>_BrkBase`, `_Brk1` ... |
+  | The two materials | `python Tools/ue_py.py Tools/ue/build_fx_materials.py` | `M_FX_Cube`, `M_FX_CubeGlow` |
+  | The Niagara systems | `python Tools/fx/build_fx_library.py` (the editor started with `-EnablePlugins=NiagaraToolsets`: it drives the engine's Niagara toolset over the editor's MCP server) | `NS_*` |
+
+  A building whose model changes: build its glTF, cut it, import its sections (`ONLY=['SM_Castle']`). `/Game/FX` is
+  always cooked (`Config/DefaultGame.ini`): the game loads these by name.
+- **Console**: `vl.FX` (what is alive, shown and left out per system; the sections, bodies and what the last fall cost
+  a frame), `vl.FX play <name> X Y Z [scale]`, `vl.FX health <0..1> [enemy|all]` (every building's health to that
+  share), `vl.FX collapse [n|all] [enemy|mine|any] [X Y]` (the buildings nearest the camera or that point fall, never
+  a castle), `vl.FX arrow X Y Z`, `vl.FX stone X Y Z`, `vl.FX list`. `Tools/fx_probe.py` takes the pictures of each
+  and measures a mass collapse.
+
+## Day and night (`UVLDayNight`, `VLDayNight.*`; torches and lanterns `UVLTorch`, `VLTorch.*`)
+
+The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day and ten of night**, on every map.
+
+- **The clock.** The time of day is a function of the match clock (`UVLBattle::GetClock`): seconds into a cycle of
+  1200, 0 sunrise, 300 midday, 600 sunset, 900 midnight. A match starts at 210 (mid morning). A paused match holds its
+  hour, a loaded one comes back at the hour it was saved. **Multiplayer**: the joining game follows the host's match
+  clock already, and the three numbers that turn it into the hour are replicated (`AVLGameState::DayBase`,
+  `DayClockBase`, `DayScale`; protocol 7), so both games stand in the same light.
+- **Every map, nothing placed.** The subsystem finds the level's own sun (the directional light that lights the
+  atmosphere), sky light, height fog and unbound post-process volume when play begins and keeps what they were built
+  with as **midday**: at 300 s a map looks exactly as `Tools/ue/build_level.py` (or the map's own build) made it. A level
+  without such a sun is left alone. `vl.DayNight 0` holds every map at midday.
+- **The sun** rises, passes through the place the level put it and sets (150 degrees of bearing; its height the
+  level's times a broad arc, so most of the day is near the built look and the last 90 s are the golden hour). The sky
+  atmosphere reddens it as it sinks; on top of that its colour goes to gold and its strength is held up (`GoldBoost`).
+  **A level built at golden hour** (its sun under 30 degrees: the Valley, 22 degrees up, deep orange) is not at its
+  midday as built, and its noon was a sunset. Its midday is worked out: the sun 48 degrees up (`NoonElev`), a daylight
+  colour (`NoonSunR/G/B`), 0.55 of the built strength (`NoonLuxShare`), the atmosphere's sky factor eased toward plain
+  by day (`NoonSkyPlain`); its dawn, golden hour and night are as built.
+  Under the horizon it lights the sky only (the dusk) and casts nothing. It turns in steps of 0.2 degrees, not every
+  frame: a light that turns every frame makes the virtual shadow maps redraw everything every frame.
+- **The moon** is a second directional light made at run time, the atmosphere's light 1: up from a minute before
+  sunset to a minute after sunrise, a bright disc (4.6 degrees; pale while the sun is up), blue light with shadows
+  (2 lux against the sun's 5.5; one of the two lights casts shadows at a time), and through it the deep blue night
+  sky. The sky light (captured live) follows, raised at night (x 4.4) so shadow sides stay blue, not black; the fog goes from
+  the map's warm haze to a blue one; a post-process volume of ours over the map's own cools and slightly desaturates
+  the night (it says exactly what the map's says at midday).
+- **`MPC_DayNight`** (`/Game/FX/daynight`) tells the materials: `RimColor`, `LightDir`, `RimPower`, `RimRound` (the
+  troops' **rim light** in `M_VoxUnit`: the outline of each part of a figure catches the light that is up, on the side it
+  stands, gold from the low sun and blue from the moon, hardly anything at midday; strongest looking towards the
+  light), `CloudTint` (`M_VoxSky`: the unlit clouds go gold, then slate blue), `StarFade` (`M_DN_Star`: 150 small
+  cubes on a dome round the camera, each twinkling in its own time), `Night`.
+- **Torches.** When it gets dark the King, swordsmen, Builders and farmhands take a torch from the belt with the left
+  hand and hold it up; when it is light they put it away. Both are animations of the procedural rig, made as the
+  sword's draw is (the hand goes back to the hip, closes on the torch, brings it round and up; it catches as it comes
+  up and is put out before it goes back; 1.2 s each way). Each unit has thresholds of its own (lights when the
+  daylight falls under 0.30 to 0.42, stows 0.22 above that) and waits 0.4 to 3.4 s of its own, so nothing flickers at
+  the light's edge and an army does not move as one. The flame is Niagara (`NS_TorchFlame`: the effects library's fire,
+  small soft licks of flame with sparks), the torch and the lantern are built from boxes at run time (one mesh each, shared).
+- **Lanterns.** Archers and Jonathan (the bow takes the left hand) wear a small lantern on the belt at the left hip,
+  always; it is lit in the dark, swings a little with the stride, and both hands stay free. The Spy keeps its own.
+- **The budget.** Only the `vl.Torch.Lights` (20) lit torches and lanterns nearest the camera have their point light on
+  (no shadows, out of the indirect lighting, eased in and out as the set changes; the rest show flame and glow), only
+  `vl.Torch.Flames` (48) within 80 m have the Niagara flame, and by day the whole pass is a pointer test per unit.
+- **Fireflies** (`NS_FireflyPocket`; the owner, 2026-12-03: "more fireflies in the night ... everywhere, around the
+  terrain"): at night only (from the end of dusk to the start of dawn), at most `vl.Fireflies.Max` (20; 14 / 8 on
+  Medium / Low; it was 4) pockets at once within 140 m of the camera, anywhere on open ground in front of it (not only
+  by a tree or by water: `vl.DN.Set FireflyAnywhere 0` brings that back), 13 m apart or more, each about twenty soft
+  green-yellow dots of light drifting 0.15 to 2.2 m up and blinking, each pocket glowing for half a minute and
+  resting a quarter. No light a fly.
+- **How much light** (the owner, 2026-12-03: "the light coming from the torches should be more, and have more spread
+  ... same for all light sources including lamps and night fire"; "fire and torch light should be warmer than regular
+  light"). All are point lights without shadows, kept out of the indirect lighting. **Flames** (torch, archer's
+  lantern, burning building) are one family, `VLFirelight.h` (the owner, 2026-12-04: "the torch light is a bit too much
+  now. Also it should be a warm fire look"; after photographs of torches and camp fires and Kingdom Come's torch,
+  `C:\Dev\SR-batch-1203irelight\RESEARCH.md`): the inverse-square falloff (hot by the flame, amber a few metres
+  out, then the night: a small pool, not an even disc), far less strength, an amber that leaves grass warmly lit grass
+  and stone warmly lit stone, a flicker of smooth noise at about 1.7, 4.3 and 9.5 Hz that no two flames share
+  (`TorchFlicker` 0.2, `FireFlicker` 0.26: about a tenth either way) with a few centimetres of wander, and a soft warm
+  dot in the air round each flame (`TorchHalo` 90 cm, `TorchHaloGlow` 0.3; over a burning building a fainter, wider
+  one, `FireHaze`, `FireHazeGlow`): one instanced draw for all of them. `TorchInvSq 0` and `TorchTemp` / `LanternTemp`
+  / `FireTemp` (kelvin) are there to compare the old falloff and a black body's colour. The spy's lantern and the
+  levels' lamps keep the soft exponent falloff:
+
+  | Light | Strength | Reach | Colour (linear) | Before |
+  | --- | --- | --- | --- | --- |
+  | Torch (`TorchLight`, `TorchRadius`) | 22 candelas, inverse-square falloff; standing together, each is dimmed as (1 + the lights within 9 m of it) ^ -0.5 (`TorchCrowd`, `TorchCrowdDist`), so n torches give about sqrt(n) of one's light: a troop is a warm glow, not a flood | golden for 2 to 3 m, gone by 6; clipped at 11 m | 1, 0.13, 0.015 (`TorchG`, `TorchB`): lit grass comes back red : green 1 : 0.53, as in a photograph of torches in grass; redder as it dips | 11 with the exponent falloff over 15 m, 1, 0.10, 0.01 (2026-12-03) |
+  | Archer's lantern (`LanternLight`, `LanternRadius`) | 6 candelas, inverse-square (curbed together a third as much as the torches) | a small pool, clipped at 7 m | 1, 0.19, 0.03 (`LanternG`, `LanternB`) a little yellower than a torch | 3.8 with the exponent falloff over 9.5 m, 1, 0.38, 0.09 |
+  | Spy's lantern | 1500 (unitless) | 6.2 m | 1, 0.47, 0.16 | 900 over 3.2 m |
+  | A level's lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m) | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m |
+  | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 450 candelas x the root of its size, inverse-square; x 0.12 by day | clipped at 21 m | 1, 0.12, 0.012 (`FireG`, `FireB`); redder as it dips | 7 with the exponent falloff, 1, 0.27, 0.045 |
+
+  The levels' lamps are taken over as they are found (`UVLDayNight::TickLamps`: every point light actor of the level;
+  nothing is rebuilt in the maps). A torch's flame is 1.4 times the size it first had, with a brighter core.
+- **Console.** `vl.Time` (the hour, the sun, the moon, the torches); `vl.Time <seconds | sunrise | morning | noon |
+  golden | sunset | dusk | night | midnight | predawn>`; `vl.Time scale <x>` (0 holds the hour; the host's, for both
+  games); `vl.Torch 0|1|2` (never / by the light / always), `vl.Torches`; `vl.DN.Set <name> <value>` changes one number
+  of the look in a running game (alone: the list).
+- **Assets**: `Tools/ue/build_daynight.py` (in the editor: the collection, the stars' and embers' materials, `M_VoxUnit`
+  and `M_VoxSky` again) and `Tools/fx/build_daynight_fx.py` (the two Niagara systems, with the effects library's
+  builder). A shared material cannot be saved while any game that shares the Content runs: the script tries for six
+  minutes.
 
 ## Look settings
 

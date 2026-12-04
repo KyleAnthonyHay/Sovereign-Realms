@@ -3,6 +3,7 @@
 #include "VLCatapult.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLDestruction.h"
 #include "VLCharacterData.h"
 #include "VLCommand.h"
 #include "VLFootDust.h"
@@ -737,10 +738,17 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 	else if (Dist < Min && Phase != EPhase::Winding)
 	{
-		// too near to throw at. Its own mark: let go. An order: back away to its least distance (when it can)
+		// too near to throw at. Its own mark: let go. An order on a building, a ship or the ground: back away to its
+		// least distance (when it can). An order on a troop that has come this close: it HOLDS where it stands (the owner,
+		// 2026-11-30: catapults hold rather than flee when enemies get too close), and throws again once he is in its
+		// band; it does not roll away from foes
 		if (bOwnIdea || bHands)
 		{
 			Stop();
+		}
+		else if (Cast<AVLKing>(Mark))
+		{
+			BackOffIn = 0.f;
 		}
 		else
 		{
@@ -1003,6 +1011,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 	Blast = B;
 	// the blast, seen and heard
 	Puff(At, 26, 1.5f);
+	UVLDestruction::StoneHit(this, bOnBuilding ? Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
 	Battle->PlayAt(TEXT("S_BuildingHit"), At, bOnBuilding ? 0.95f : 0.7f, 9000.f, 0.05f);
 	Battle->PlayAt(TEXT("S_TargetThunk"), At, 0.6f, 6000.f, 0.05f);
 	if (SiegeLog())

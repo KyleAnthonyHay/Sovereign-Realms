@@ -1,0 +1,81 @@
+{
+ "name": "SM_TownHall",
+ "source": "SM_TownHall.gltf",
+ "sections": [
+  {
+   "name": "SM_TownHall_BrkBase",
+   "falls": false,
+   "triangles": 14722,
+   "caps": 0,
+   "bounds": [
+    [
+     -5.5,
+     -5.0,
+     0.0
+    ],
+    [
+     5.5,
+     5.0,
+     2.5
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Brk1",
+   "falls": true,
+   "triangles": 40916,
+   "caps": 53,
+   "bounds": [
+    [
+     -5.5,
+     -3.5,
+     0.0
+    ],
+    [
+     5.5,
+     5.0,
+     4.0
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_TownHall_Brk2",
+   "falls": true,
+   "triangles": 32790,
+   "caps": 72,
+   "bounds": [
+    [
+     -5.25,
+     -2.875,
+     4.0
+    ],
+    [
+     4.375,
+     4.75,
+     8.0
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_TownHall_Brk3",
+   "falls": true,
+   "triangles": 8920,
+   "caps": 19,
+   "bounds": [
+    [
+     -4.25,
+     1.375,
+     8.0
+    ],
+    [
+     4.625,
+     5.0,
+     12.0
+    ]
+   ],
+   "layer": 2
+  }
+ ]
+}

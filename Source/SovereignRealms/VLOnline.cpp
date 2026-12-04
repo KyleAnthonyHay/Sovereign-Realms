@@ -573,6 +573,10 @@ void UVLOnline::Join(const UObject* WorldContext, const FString& Typed)
 			const FString Host = UserText(Owner);
 			if (Host.IsEmpty())
 			{
+				if (UVLNetSession* Session = UVLNetSession::Get(Self->Context.Get()); Session && Session->GetRejoin().Equals(Self->Code, ESearchCase::IgnoreCase))
+				{
+					Session->ForgetRejoin();    // (the match left under way is over: its code is gone)
+				}
 				Self->Fail(FString::Printf(TEXT("No match has the code %s: check it with the host (their match must be open)"), *Self->Code));
 				return;
 			}

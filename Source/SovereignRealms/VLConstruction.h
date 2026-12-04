@@ -17,8 +17,10 @@ class UMaterialInstanceDynamic;
 /**
  * The rules of building (the main game's FSRBuildingStats, SRFeelSettings > Builders, Docs/GAMEPLAY.md "Building"), as
  * far as this game has the buildings: what a Builder can raise, its price and its time, the limits, refunds and rates.
- * Only Builders build: every site rises only while a Builder works at its walls (the main game's castle zone, where a
- * site rose by itself, is not ported: the player builds where he wants).
+ * Away from the castle only Builders build: a site there rises only while a Builder works at its walls. Close to the
+ * castle (its zone, CastleZone: the owner 2026-11-30, "we should be able to build close to the castle without a
+ * builder", as the main game's castle zone had it) a site rises by itself, the castle's own workers at it, and each
+ * Builder at its walls adds ExtraSpeed on top.
  */
 namespace VLBuild
 {
@@ -45,6 +47,12 @@ namespace VLBuild
 	constexpr int32 PerBuilding = 4;                // most Builders that count on one building
 	constexpr float RepairPerSecond = 28.f;         // health a Builder gives back a second
 	constexpr float AutoWorkRadius = 2600.f;        // an idle Builder of the player's goes to work on its own this near (cm)
+	// THE CASTLE'S ZONE (the owner 2026-11-30): a building whose footprint's middle (its pivot) is within this of the
+	// walls of its side's own standing castle (the castle's footprint box, 14 x 11 m) needs no Builder: it can be laid
+	// with none, and it rises by itself at one Builder's pace (each Builder at it adds ExtraSpeed). 25 m from the walls
+	// is about 32 m from the castle's middle: room for a ring of buildings round it (a farmstead is 23 x 19 m, the
+	// barracks' and ranges' yards about as big). (The main game's zone was 42 m from the middle, its castle bigger.)
+	constexpr float CastleZone = 2500.f;
 	constexpr float Reach = 170.f;                  // a Builder works from this near the walls (cm)
 	constexpr float LevelTolerance = 30.f;          // a footprint must be level to this (cm)
 	constexpr float Gap = 100.f;                    // free ground between two buildings (cm)
@@ -53,7 +61,8 @@ namespace VLBuild
 	constexpr float VeinSnap = 1800.f;              // a mine snaps onto a vein this near the pointer (cm)
 	// how many a kingdom may raise, by its castle's level (sites count; the level's own buildings do not)
 	constexpr int32 FarmLimitBase = 3, FarmLimitPerLevel = 1;
-	constexpr int32 TowerLimitBase = 3, TowerLimitPerLevel = 1;   // 3 at castle level 1 (was 2), 4, 5, ...
+	// towers by castle level 1..7: 3, 3, 4, 4, 5, 5, 6 (the owner 2026-12-01: at most 6, not 9; it was 3 + 1 a level)
+	constexpr int32 TowerLimits[7] = { 3, 3, 4, 4, 5, 5, 6 };
 	/** Builders a kingdom may have at a castle level (the main game's FSRCastleLevel::Builders: 2, 3, 3, 4, 4, 5, 6). */
 	int32 MaxBuilders(int32 CastleLevel);
 	constexpr int32 StartBuilders = 1;              // each side, when a match starts on a map with both castles
@@ -74,6 +83,7 @@ struct FVLPlacement
 	// for the HUD: plates of a metre over the footprint (and a fringe round it), world points on the ground
 	TArray<FVector> Cells;
 	TArray<uint8> CellState;                    // 0 fine, 1 refused (uneven, water, something there), 2 fringe: open, 3 fringe: blocked
+	bool bCastleZone = false;                   // in its side's castle zone (VLBuild::CastleZone): it rises without a Builder
 	FVector AxisX = FVector::ForwardVector;      // half a plate along the building's own axes (cm)
 	FVector AxisY = FVector::RightVector;
 };
@@ -184,8 +194,27 @@ public:
 	/** How many of a kind a kingdom may raise now (INDEX_NONE: no limit), and how many it has raised (sites count). */
 	int32 BuildLimit(EVLBuilding Kind, int32 Team) const;
 	int32 CountRaised(EVLBuilding Kind, int32 Team) const;
-	/** Why the kingdom cannot start one more of Kind now (the limit, the price, no Builder), or empty. */
+	/** Why the kingdom cannot start one more of Kind now (the limit, the price; no Builder only for a side with no castle,
+	 *  whose zone it could build in: away from the castle, CheckPlacement says "no Builder"), or empty. */
 	FString BuildRefusal(EVLBuilding Kind, int32 Team) const;
+	/** Is At (a building's pivot: the middle of its footprint) in Team's castle zone (VLBuild::CastleZone of the walls of
+	 *  its own standing castle)? A site there needs no Builder. */
+	bool InCastleZone(int32 Team, const FVector& At) const;
+	/** Team's standing castle's footprint (the box the zone is measured from). False: it has none. */
+	bool CastleFootprint(int32 Team, FVector2D& OutCentre, FVector2D& OutHalf, float& OutYaw) const;
+	/** Is the point (world XY) on a building's footprint, any side's, sites and farms' fields included, grown by Margin
+	 *  (cm)? Units may cross one; they are not put or parked on one (the owner, 2026-12-03). */
+	bool OnFootprint(const FVector& At, float Margin = 0.f, const FVLBuildingState** OutOn = nullptr) const;
+	/** The nearest open ground to Want: a node of the path grid's main region on no footprint (Margin clear of one),
+	 *  looked for in rings out to Radius (cm). Want snapped to the grid if it is open already; Want itself if nothing is. */
+	FVector OpenGroundNear(const FVector& Want, float Margin = 100.f, float Radius = 3000.f) const;
+	/** A building's footprint on the ground: a turned rectangle (world XY, cm; Yaw in degrees). */
+	struct FFootprint { FVector2D Centre = FVector2D::ZeroVector; FVector2D Half = FVector2D::ZeroVector; float Yaw = 0.f; };
+	/** The footprints (grown by Margin) of every standing building, sites included, that reach into Area. */
+	void FootprintsIn(const FBox2D& Area, float Margin, TArray<FFootprint>& Out) const;
+	/** How fast a site rises now, in one Builder's paces: Builders at its walls (1 + ExtraSpeed a further one), plus the
+	 *  castle's own workers in its zone (as one more Builder); 0: it waits for a Builder. */
+	float SiteRate(const FVLBuildingState& Site) const;
 	/** Builders alive and (OutQueued) in training. */
 	int32 CountBuilders(int32 Team, int32* OutQueued = nullptr) const;
 	void GetBuilders(int32 Team, TArray<AVLKing*>& Out) const;

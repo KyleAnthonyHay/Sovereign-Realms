@@ -4,6 +4,7 @@
 #include "VLArrowTrail.h"
 #include "VLGrid.h"
 #include "VLBattle.h"
+#include "VLDestruction.h"
 #include "Components/CapsuleComponent.h"
 #include "SovereignRealms.h"
 #include "VLKing.h"
@@ -534,6 +535,10 @@ void UVLArrows::Land(int32 Index, const FHitResult& Hit)
 				Battle->DamageAt(Target, A.Damage, A.Source.Get(), A.Team, Hit.ImpactPoint, Way);     // a foe's building (a castle: its corner, if it lands in one) (never a friend's; dummies have no health)
 			}
 		}
+	}
+	if (const UVLBattle* Walls = UVLBattle::Get(this); Walls && Struck && Walls->FindBuilding(Struck))
+	{
+		UVLDestruction::ArrowHit(this, Struck, Hit.ImpactPoint, Hit.ImpactNormal.IsNearlyZero() ? -Way : FVector(Hit.ImpactNormal));      // chips of the wall (VLDestruction.*)
 	}
 	A.State = EState::Stuck;
 	const float Flight = A.Age;

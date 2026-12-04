@@ -417,6 +417,58 @@ void UVLFog::Reset()
 
 // ------------------------------------------------------------------------------------------------ eyes
 
+void UVLFog::FindLookouts()
+{
+	// the meshes of the scenery that see as a level 1 watch tower (the owner, 2026-12-01: "this should have a view range
+	// as well so we can see")
+	static const TCHAR* LookoutMeshes[] = { TEXT("SM_Port_Tower") };
+	Lookouts.Reset();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	UWorld* World = GetWorld();
+	if (!Battle || !World)
+	{
+		return;
+	}
+	const AActor* Castles[2] = { Battle->GetCastle(0), Battle->GetCastle(1) };
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	{
+		const UStaticMeshComponent* SMC = It->GetStaticMeshComponent();
+		const UStaticMesh* Mesh = SMC ? SMC->GetStaticMesh() : nullptr;
+		if (!Mesh || Battle->FindBuilding(*It))
+		{
+			continue;       // (a building of the battle sees by its own rules)
+		}
+		const FString MeshName = Mesh->GetName();
+		bool bLookout = false;
+		for (const TCHAR* M : LookoutMeshes) { bLookout |= MeshName.Equals(M); }
+		if (!bLookout)
+		{
+			continue;
+		}
+		// whose: its Team: tag (the maps' builders tag each port's things with its side), else the nearest castle's
+		int32 Team = INDEX_NONE;
+		for (const FName& Tag : It->Tags)
+		{
+			const FString T = Tag.ToString();
+			if (T.StartsWith(TEXT("Team:")) && T.Mid(5).IsNumeric()) { Team = FMath::Clamp(FCString::Atoi(*T.Mid(5)), 0, 1); }
+		}
+		if (Team == INDEX_NONE)
+		{
+			double Best = TNumericLimits<double>::Max();
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const double D = Castles[Side] ? FVector::DistSquared2D(Castles[Side]->GetActorLocation(), It->GetActorLocation()) : TNumericLimits<double>::Max();
+				if (D < Best) { Best = D; Team = Side; }
+			}
+		}
+		if (Team != INDEX_NONE)
+		{
+			Lookouts.Add(*It, Team);
+			UE_LOG(LogSovereignRealms, Log, TEXT("fog: %s (%s) is a lookout of team %d"), *It->GetName(), *MeshName, Team);
+		}
+	}
+}
+
 bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 {
 	const float Eye = FMath::Max(CVarFogEye.GetValueOnGameThread(), 10.f);
@@ -453,16 +505,24 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 		E.FeetZ = HeightAt(E.At);
 		E.EyeH = Eye;
 		E.Wall.Init(400.f, NumDirs);
-		E.Scale = FMath::Max(0.1f, CVarFogShip.GetValueOnGameThread());     // (twice a swordsman's view, 2026-11-30)
+		E.Scale = FMath::Max(0.1f, CVarFogShip.GetValueOnGameThread() * Ship->SightScale);     // (twice a swordsman's view, 2026-11-30; the scout boat: 1.6 times that, 2026-12-01)
 		return true;
 	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const FVLBuildingState* B = Battle ? Battle->FindBuilding(A) : nullptr;
-	if (!B || !B->IsAlive() || B->Team != UVLBattle::Mine())
+	const int32* Lookout = B ? nullptr : Lookouts.Find(A);     // (a harbour tower: scenery that sees as a watch tower)
+	if (Lookout)
+	{
+		if (*Lookout != UVLBattle::Mine())
+		{
+			return false;
+		}
+	}
+	else if (!B || !B->IsAlive() || B->Team != UVLBattle::Mine())
 	{
 		return false;
 	}
-	if (B->Kind == EVLBuilding::Tower && B->IsSite())
+	if (B && B->Kind == EVLBuilding::Tower && B->IsSite())
 	{
 		return false;       // a watch tower reveals nothing until it is built (its Builders still see round it)
 	}
@@ -487,10 +547,11 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 			E.Wall[d] = FMath::Abs(FVector::DotProduct(Dir, AX)) * Ext.X + FMath::Abs(FVector::DotProduct(Dir, AY)) * Ext.Y;
 		}
 	}
-	if (B->Kind == EVLBuilding::Tower && !B->IsSite())
+	if (Lookout || (B->Kind == EVLBuilding::Tower && !B->IsSite()))
 	{
 		// a watch tower: TowerView x its shooting range on flat ground, from its walls; the eye put where the cone lands so
-		const float Range = VLRules::Level(EVLBuilding::Tower, FMath::Max(1, B->Level)).Range;
+		// (a harbour tower: as a level 1 one)
+		const float Range = VLRules::Level(EVLBuilding::Tower, Lookout ? 1 : FMath::Max(1, B->Level)).Range;
 		E.EyeH = FMath::Max(100.f, Range * CVarFogTower.GetValueOnGameThread() * Tan);
 	}
 	return true;
@@ -602,6 +663,7 @@ bool UVLFog::FogWanted(const UObject* WorldContext)
 
 void UVLFog::Tick(float DeltaSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Fog);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	UVLBattle* Battle = UVLBattle::Get(this);
 	const bool bPlaying = Battle && Battle->IsBattle() && Battle->GetState() != EVLMatch::Idle;
 	const bool bWant = bPlaying && CVarFog.GetValueOnGameThread() != 0 && FogWanted(this) && (!Battle->IsTestWorld() || CVarFogTestWorld.GetValueOnGameThread() != 0);
@@ -617,6 +679,7 @@ void UVLFog::Tick(float DeltaSeconds)
 		{
 			if (B.Actor.IsValid() && !B.bRuntime) { MapBuildings.Add(B.Actor.Get()); }
 		}
+		FindLookouts();
 		NextUpdate = 0.0;
 	}
 	bWasPlaying = bPlaying;
@@ -707,6 +770,10 @@ void UVLFog::UpdateVision()
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
 		if (B.Actor.IsValid()) { FindOrMakeEye(B.Actor.Get(), true); }
+	}
+	for (const TPair<TWeakObjectPtr<const AActor>, int32>& L : Lookouts)
+	{
+		if (L.Key.IsValid()) { FindOrMakeEye(L.Key.Get(), true); }
 	}
 	if (const UVLFleet* Fleet = UVLFleet::Get(this))
 	{

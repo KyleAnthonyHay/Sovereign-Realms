@@ -103,6 +103,9 @@ public:
 	bool bMenu = false;
 	EVLScreen GetScreen() const;
 	void SetScreen(EVLScreen InScreen);
+	/** vl.Menu leave / yes (tests): the pause menu's Leave the match question, and Yes to the question that is up. */
+	void TestAskLeave();
+	void TestConfirm();
 	/** The title screen (or a screen opened from it) is up: the overview drifts behind it. */
 	bool IsTitle() const { return Base == EVLScreen::Main; }
 	/** Esc (or P): closes the controls overlay / the open sub-screen / the pause menu, or opens the pause menu. */
@@ -270,12 +273,25 @@ private:
 	bool DrawShipPanel(float X, float Bottom, float Room);
 	/** The hull's health bar over each troop ship (VLTroopShipHUD.cpp), in both views: from DrawHealthBars. */
 	void DrawShipHealthBars();
+	/** A bar over each harbour hut building a ship (the construction bars' look: DrawBuildFeedback): VLTroopShipHUD.cpp. */
+	void DrawHarbourBuildBars();
+	/** (VLTroopShipHUD.cpp) While a ship's Unload pick is armed: the Unload pointer at the mouse (DrawUnloadCursor), and
+	 *  the pick let go once the ship is no longer selected, landed or afloat. Over the rest of the match's interface. */
+	void DrawShipUnloadPick();
+	/** (VLTroopShipHUD.cpp) The harbour (VLDock.h): the hover outline and name over a harbour hut, and while one is the
+	 *  selection its outline and, with bPanel, its panel (Repair, Buy) in the selection panel's place: true if drawn. */
+	bool DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel);
+	// the Unload pointer (VLHUDUnloadCursor.cpp): drawn in place of the system pointer while a ship's Unload waits for
+	// the spot its troops walk to; At in canvas pixels, bValid: the ground under it is a place they can walk to
+	void DrawUnloadCursor(FVector2D At, bool bValid);
 	void DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units);
 	void DrawBuildingSelection(const FBox2D& Box, AActor* Building);
 	void DrawUpgradeButton(const FBox2D& Box, AActor* Building);
 	void DrawLookoutButton(const FBox2D& Box, AActor* Tower);
 	void DrawPlatoonPanel();
 	void DrawHeroBits();
+	/** The Test World's dev tools (VLHUDDev.cpp, UVLDevTools): the DEV tab under the pause button, F10, and the panel. */
+	void DrawDevPanel();
 	// ---- building (VLHUDBuild.cpp): the Build button and its menu, placing (the pointer's pill, the plates on the
 	// ground), the sites' bars, a site's panel (progress, Cancel), Demolish, the castle's Builder button, and the top
 	// bar's chips for the hero, the Builders and the Spy
@@ -283,6 +299,9 @@ private:
 	/** The hovered card's description over the build menu (Over: the menu's top edge). */
 	void DrawBuildDescription(const VLBuild::FSpec& S, const TArray<FString>& Stats, const FString& Why, const FBox2D& Over);
 	void DrawPlacement();
+	/** Builders selected and the pointer on a tree or a rock: a ring at its foot and the pill that says a right click
+	 *  fells or clears it, and in about how long (VLTrees.*, VLRocks.*). The overview. */
+	void DrawClearHint();
 	void DrawBuildFeedback();
 	/** Placing a building that shoots (a watch tower): its reach round the ghost (and its sight, where that differs). */
 	void DrawPlacementReach();
@@ -353,11 +372,29 @@ private:
 	// multiplayer (VLNet.h): the title screen's Host / Join panel, and what a match says while it waits for a player
 	void DrawMultiplayerPanel(float CentreX);
 	void DrawNetStatus();
+	/** The joining game: its match is paused by the host (the pause screen is up or was put away), and the pause
+	 *  screen was opened for it (it closes when the host resumes). */
+	bool bHostPauseShown = false;
+	bool bHostPauseOpened = false;
 	/** The keys typed into the Join panel's address box (digits, '.', ':', Backspace, Ctrl / Cmd + V). */
 	void TypeAddress(APlayerController* PC);
 	/** The Join button / Enter: the typed text is an address on this network (dots or a colon) or an online code. */
 	void JoinTyped();
 	FString JoinAddress;
+	/** The Join panel's address box is a real Slate text field (the owner, 2026-12-01: "it should behave like a regular
+	 *  text field"): caret, click to place it, selection, arrows, Home / End, key repeat, Ctrl + A / C / X / V. It sits
+	 *  on the viewport over the frame the panel draws (DrawMultiplayerPanel: SyncJoinBox each frame it is drawn) and
+	 *  is put away the first frame the panel is not (HideJoinBox). JoinAddress is what it holds, cleaned and in capitals (the box shows it as typed). */
+	void SyncJoinBox(const FBox2D& Field, float Pixels);
+	void HideJoinBox(bool bRemove = false);
+	TSharedPtr<class SWidget> JoinBoxHolder;
+	TSharedPtr<class SEditableTextBox> JoinBox;
+	FVector2D JoinBoxPos = FVector2D::ZeroVector;
+	FVector2D JoinBoxSize = FVector2D::ZeroVector;
+	FString JoinBoxShown;           // JoinAddress as the box last had it (a change from elsewhere is put into the box)
+	float JoinBoxFontSize = 0.f;
+	uint64 JoinBoxFrame = 0;
+	bool bJoinBoxUp = false;
 	int32 HostMap = 5;
 	bool bAddressLoaded = false;
 	// ---- saved games (VLHUDSaves.cpp; UVLSaves): the Save Game / Load Game screens (a row a slot: its map, the time

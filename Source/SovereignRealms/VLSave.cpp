@@ -8,6 +8,7 @@
 #include "VLBattle.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
+#include "VLDock.h"
 #include "VLEnemyAI.h"
 #include "VLFog.h"
 #include "VLGrid.h"
@@ -15,6 +16,7 @@
 #include "VLKing.h"
 #include "VLLoadingScreen.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "VLSwordsmanCombat.h"
 #include "VLTroop.h"
 #include "VLTroopShip.h"
@@ -160,7 +162,7 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 	{
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
-			if (S.IsValid())
+			if (S.IsValid() && S->IsAfloat())
 			{
 				ShipIndex.Add(S.Get(), Ships.Add(S.Get()));
 			}
@@ -275,16 +277,19 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		}
 	}
 
+	Out.bShipsComplete = true;
 	// ---- the ships
 	for (AVLTroopShip* Ship : Ships)
 	{
 		FVLSavedShip& S = Out.Ships.AddDefaulted_GetRef();
 		S.Team = Ship->Team;
+		S.Kind = Ship->ShipKind();
 		S.Location = Ship->GetActorLocation();
 		S.Location.Z = Ship->SeaZ;
 		S.Yaw = Ship->GetActorRotation().Yaw;
 		S.Speed = Ship->Speed;
 		S.bLanded = Ship->bLanded;
+		S.Health = Ship->Health;
 		if (Ship->bDocking)
 		{
 			// (in the middle of its docking move: it lies docked)
@@ -381,6 +386,10 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		if (const UVLBuilderWork* Work = UVLBuilderWork::IsBuilder(U) ? U->FindComponentByClass<UVLBuilderWork>() : nullptr)
 		{
 			S.Job = BuildingRef(Work->GetJob());
+			if (const AVLTree* Tree = Cast<AVLTree>(Work->GetJob()); Tree && UVLTrees::IsTree(Tree))
+			{
+				S.Tasks.AddDefaulted_GetRef().Tree = Tree->Foot();      // (a tree it is at: the first of its queue again on loading)
+			}
 			for (const UVLBuilderWork::FTask& T : Work->GetTasks())
 			{
 				FVLSavedTask& ST = S.Tasks.AddDefaulted_GetRef();
@@ -391,6 +400,10 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 				if (UVLRocks::IsRock(T.Building.Get()))
 				{
 					ST.Rock = T.Building->GetName();      // (a queued rock: by its name)
+				}
+				else if (const AVLTree* Tree = Cast<AVLTree>(T.Building.Get()); Tree && UVLTrees::IsTree(Tree))
+				{
+					ST.Tree = Tree->Foot();                // (a queued tree: where its trunk stands)
 				}
 			}
 		}
@@ -567,10 +580,20 @@ void FVLSaveIO::Capture(UWorld* World, UVLSaveGame& Out)
 		}
 	}
 
+	// ---- the harbours' ships on order (VLDock.h)
+	if (const UVLHarbours* Harbours = UVLHarbours::Get(World))
+	{
+		Harbours->SaveOrders(Out.ShipOrders);
+	}
+
 	// ---- the rocks Builders cleared
 	if (const UVLRocks* Rocks = UVLRocks::Get(World))
 	{
 		Rocks->SaveTo(Out.RocksCleared, Out.RockWorkNames, Out.RockWork);
+	}
+	if (const UVLTrees* Trees = UVLTrees::Get(World))
+	{
+		Trees->SaveTo(Out.TreesCleared, Out.TreeWorkAt, Out.TreeWork);       // (and the trees they felled)
 	}
 
 	// ---- the player's view
@@ -776,6 +799,10 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 	{
 		Rocks->RestoreFrom(In.RocksCleared, In.RockWorkNames, In.RockWork, Changed);      // (the rocks Builders cleared go again)
 	}
+	if (UVLTrees* Trees = UVLTrees::Get(World))
+	{
+		Trees->RestoreFrom(In.TreesCleared, In.TreeWorkAt, In.TreeWork, Changed);         // (the trees Builders felled go again)
+	}
 	if (Grid && Grid->EnsureBuilt() && Changed.Num() > 0)
 	{
 		Grid->RebuildAreas(Changed);
@@ -802,14 +829,14 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 		{
 			const FVLSavedShip& S = In.Ships[i];
 			// the same ship of the level (by its order, of the same side); else one more
-			AVLTroopShip* Ship = Have.IsValidIndex(i) && Have[i]->Team == S.Team && !Ships.Contains(Have[i]) ? Have[i] : nullptr;
+			AVLTroopShip* Ship = Have.IsValidIndex(i) && Have[i]->Team == S.Team && Have[i]->ShipKind() == S.Kind && !Ships.Contains(Have[i]) ? Have[i] : nullptr;
 			for (int32 k = 0; k < Have.Num() && !Ship; ++k)
 			{
-				Ship = Have[k]->Team == S.Team && !Ships.Contains(Have[k]) ? Have[k] : nullptr;
+				Ship = Have[k]->Team == S.Team && Have[k]->ShipKind() == S.Kind && !Ships.Contains(Have[k]) ? Have[k] : nullptr;
 			}
 			if (!Ship)
 			{
-				Ship = Fleet->SpawnShip(S.Location, S.Yaw, S.Team);
+				Ship = Fleet->SpawnShip(S.Location, S.Yaw, S.Team, S.Kind);
 			}
 			Ships.Add(Ship);
 			if (!Ship)
@@ -818,6 +845,10 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 			}
 			Ship->Walks.Reset();
 			Ship->Moor(S.Location, S.Yaw);
+			if (S.Health > 0.f)
+			{
+				Ship->Health = FMath::Min(S.Health, Ship->GetMaxHealth());      // (its hull as it was: a harbour mends it, VLDock.h)
+			}
 			if (S.Course == 2 && S.Patrol.Num() >= 2)
 			{
 				Ship->bPatrol = true;
@@ -837,6 +868,20 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 			Ship->PlankClock = 100.f;
 			Ship->PlacePlank();
 		}
+		// (a ship of the level not in the save had gone down before it was saved: not there again)
+		for (AVLTroopShip* Old : Have)
+		{
+			if (In.bShipsComplete && !Ships.Contains(Old))
+			{
+				Fleet->Ships.Remove(Old);
+				Old->Destroy();
+			}
+		}
+	}
+	// (and the harbours' ships on order, as far built as they were: VLDock.h)
+	if (UVLHarbours* Harbours = UVLHarbours::Get(World))
+	{
+		Harbours->RestoreOrders(In.ShipOrders);
 	}
 
 	// ---- what a reference of the save stands for now
@@ -1220,6 +1265,11 @@ FString FVLSaveIO::Apply(UWorld* World, const UVLSaveGame& In)
 			{
 				UVLRocks* Rocks = UVLRocks::Get(Battle);
 				Task.Building = Rocks ? Rocks->FindRock(T.Rock) : nullptr;
+			}
+			else if (!T.Tree.IsZero())
+			{
+				UVLTrees* Trees = UVLTrees::Get(Battle);
+				Task.Building = Trees ? Trees->FindTree(T.Tree) : nullptr;
 			}
 			if (Task.bMove || Task.Building.IsValid())
 			{

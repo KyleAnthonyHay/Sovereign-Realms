@@ -1,0 +1,100 @@
+{
+ "name": "SM_Castle",
+ "source": "SM_Castle.gltf",
+ "sections": [
+  {
+   "name": "SM_Castle_BrkBase",
+   "falls": false,
+   "triangles": 4146,
+   "caps": 0,
+   "bounds": [
+    [
+     -7.0,
+     -5.5,
+     0.0
+    ],
+    [
+     7.0,
+     5.5,
+     2.0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Brk1",
+   "falls": true,
+   "triangles": 34536,
+   "caps": 29,
+   "bounds": [
+    [
+     -7.0,
+     -5.5,
+     0.0
+    ],
+    [
+     -0.25,
+     5.5,
+     5.0
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_Castle_Brk2",
+   "falls": true,
+   "triangles": 31688,
+   "caps": 30,
+   "bounds": [
+    [
+     -0.25,
+     -5.375,
+     0.0
+    ],
+    [
+     6.5,
+     5.5,
+     5.0
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_Castle_Brk3",
+   "falls": true,
+   "triangles": 20508,
+   "caps": 34,
+   "bounds": [
+    [
+     -5.875,
+     -4.5,
+     5.0
+    ],
+    [
+     0.0,
+     5.5,
+     11.875
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_Castle_Brk4",
+   "falls": true,
+   "triangles": 25438,
+   "caps": 35,
+   "bounds": [
+    [
+     0.0,
+     -4.5,
+     5.0
+    ],
+    [
+     5.875,
+     5.5,
+     11.875
+    ]
+   ],
+   "layer": 1
+  }
+ ]
+}

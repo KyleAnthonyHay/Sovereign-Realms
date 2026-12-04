@@ -120,6 +120,7 @@ void AVLHUD::BeginPlay()
 
 void AVLHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	HideJoinBox(true);     // (the box lives on the game viewport, which outlives this HUD)
 	if (bSettingsDirty)
 	{
 		SaveSettings();
@@ -258,9 +259,20 @@ void AVLHUD::SetScreen(EVLScreen InScreen)
 	UVLGraphics::SetMenuThrottle(GetWorld(), bMenu);
 	Press.bPending = false;
 	// the pause menu (and what opens from it) pauses the match: troops, buildings, the commander, the clock
-	// (a multiplayer match never pauses: the other player is playing it)
+	// (a multiplayer match does not pause by its menu: the host pauses it from there by hand, for both games, and
+	// putting the menu away goes on: UVLNetSession::SetMatchPaused)
 	const bool bPause = Base != EVLScreen::None && Base != EVLScreen::End && Battle && Battle->IsPlaying() && !Battle->IsNetGame();
-	if (UGameplayStatics::IsGamePaused(this) != bPause)
+	if (Battle && Battle->IsNetGame())
+	{
+		if (Battle->IsNetHost() && OldBase != EVLScreen::None && Base == EVLScreen::None && UGameplayStatics::IsGamePaused(this))
+		{
+			if (UVLNetSession* Session = UVLNetSession::Get(this))
+			{
+				Session->SetMatchPaused(this, false);
+			}
+		}
+	}
+	else if (UGameplayStatics::IsGamePaused(this) != bPause)
 	{
 		UGameplayStatics::SetGamePaused(this, bPause);
 	}
@@ -307,6 +319,10 @@ void AVLHUD::DoConfirmed()
 		VLLoadingScreen::Travel(this, MapPath(CurrentMap()), FString());      // (no match: the title screen comes up)
 		break;
 	default:
+		if (UVLNetSession* Session = UVLNetSession::Get(this); Session && Battle && Battle->IsNetGame())
+		{
+			Session->QuittingGame(this);    // (the host: the match ends for both; the joining player: REJOIN at the next start)
+		}
 		UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
 		break;
 	}
@@ -463,6 +479,7 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		else if (Key(EKeys::V) && Me) { Click(); Me->CycleCameraAngle(); }
 		else if (Key(EKeys::L) && Me) { Click(); Me->CycleLookSpeed(); }
 		else if (Key(EKeys::I) && Me) { Click(); Me->CycleLookInvert(); }
+		else if (Key(EKeys::X) && VLNet::IsMultiplayer(this)) { AskConfirm(EConfirm::Quit); }     // (a multiplayer match: asked first)
 		else if (Key(EKeys::X)) { UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false); }
 	}
 }
@@ -609,12 +626,18 @@ void AVLHUD::EndFrame()
 
 void AVLHUD::DrawHUD()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_DrawHUD);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	Super::DrawHUD();
 	if (!Canvas || !GEngine)
 	{
 		return;
 	}
 	BeginFrame();
+	// the Join panel's text field: put away the first frame the panel is not drawn (it was not synced last frame)
+	if (bJoinBoxUp && JoinBoxFrame + 1 < GFrameCounter)
+	{
+		HideJoinBox();
+	}
 
 	UVLBattle* Battle = UVLBattle::Get(this);
 	// the title screen when the game comes up without a match to start (the boot, Main menu); it goes when one starts
@@ -668,6 +691,7 @@ void AVLHUD::DrawHUD()
 		DrawSelectionBox();
 		DrawGameHUD();
 		DrawNetStatus();        // (a multiplayer match waiting for its other player)
+		DrawShipUnloadPick();   // (a troop ship's Unload pick: its pointer, over everything of the match)
 		bInputOpen = true;
 	}
 	switch (Base)
@@ -1283,7 +1307,8 @@ void AVLHUD::DrawUnitRings()
 	{
 		Footprint(B, Battle->TeamOf(B) == UVLBattle::Foe() ? EnemyRing : SelectionRing, FMath::Max(1.f, U(2.5f)));
 	}
-	if (Under && !Cast<AVLKing>(Under) && Under != King->GetSelected() && Battle->FindBuilding(Under))
+	const FVLBuildingState* UnderSt = Under && !Cast<AVLKing>(Under) ? Battle->FindBuilding(Under) : nullptr;
+	if (UnderSt && Under != King->GetSelected() && (!UnderSt->bDestroyed || UnderSt->Kind == EVLBuilding::Mine))     // (not one falling)
 	{
 		Footprint(Under, Battle->IsHostile(Under, UVLBattle::Mine()) ? FLinearColor(EnemyRing.R, EnemyRing.G, EnemyRing.B, 0.6f) : HoverRing, FMath::Max(1.f, U(1.5f)));
 	}
@@ -2366,6 +2391,11 @@ void AVLHUD::DrawOrderChains()
 			TArray<FVector> Route, Legs;
 			C.Members[0]->GetPathway(Route, Legs);
 			if (Legs.Num() > 0) { From = Ground(Legs.Last()); }
+			// (or of the attack-move's way they are on: the queue comes after its last point)
+			TArray<FVector> Way;
+			bool bLoop = true;
+			int32 Next = 0;
+			if (Command->GetRoute(C.Members[0], Way, bLoop, Next) && !bLoop && Way.Num() > 0) { From = Ground(Way.Last()); }
 		}
 		int32 N = 0;
 		for (const UVLCommand::FChainItem& It : C.Items)
@@ -2396,7 +2426,7 @@ void AVLHUD::DrawOrderChains()
 				On = Over = Ground(It.Ground);
 			}
 			++N;
-			const FLinearColor Col = It.bAttack ? AttackCol : WalkCol;
+			const FLinearColor Col = (It.bAttack || It.bAttackMove) ? AttackCol : WalkCol;     // (an attack-move: as its way is drawn)
 			const bool bNow = N == 1 && C.bStarted;
 			if (bPlan)
 			{

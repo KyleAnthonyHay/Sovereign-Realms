@@ -5,7 +5,8 @@
 #include "CoreMinimal.h"
 
 /** What a map is for: a battle (New Game, and the maps a multiplayer host can pick), a sandbox (New Game only), or a test
- *  set-up (New Game, last, marked TEST). */
+ *  set-up (New Game's own TEST WORLDS section under the maps: a battle map with both sides maxed out and the dev tools,
+ *  VLDevTools.h). */
 enum class EVLMapKind : uint8
 {
 	Battle,

@@ -79,6 +79,17 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerShip(class AVLTroopShip* Ship, uint8 Ask, const TArray<AVLKing*>& Units, const FVector& Point, bool bFlag);
 
+	/** (2026-12-02) The stick of the unit that player walks on a ship's deck in the hero view, in the hull's own space
+	 *  (the deck frame: AVLTroopShip::NetRiderWish, VLTroopShipDeckFrame.cpp, where this is done). Unreliable: sent on
+	 *  every change and ten times a second, the next makes up for a lost one. */
+	UFUNCTION(Server, Unreliable)
+	void ServerDeckWish(class AVLTroopShip* Ship, AVLKing* Unit, FVector2D Wish, bool bRun, bool bJump);
+
+	/** Something asked at that player's harbour (Ask 0: a new ship of the kind UVLHarbours::Offers()[Offer], 1: Ship
+	 *  repaired, 2: the ship on order whose Id's low byte is Offer cancelled), the harbour by its hut or pier (a level actor: the same in both games). Done in VLDock.cpp (UVLHarbours::NetAsk). */
+	UFUNCTION(Server, Reliable)
+	void ServerHarbour(uint8 Ask, uint8 Offer, AActor* Harbour, class AVLTroopShip* Ship);
+
 	/** The host is told the joining game has the level up and its unit in hand: the match can start. */
 	UFUNCTION(Server, Reliable)
 	void ServerReady();
@@ -108,6 +119,14 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientRockCleared(AActor* Rock);
 
+	/** A tree of the forest was felled on the host (by where its trunk stood): it falls here too (VLTrees.h). */
+	UFUNCTION(Client, Reliable)
+	void ClientTreeCleared(FVector Foot);
+
+	/** Back in a match after a dropped connection (with ClientRejoined): the trees Builders felled so far. */
+	UFUNCTION(Client, Reliable)
+	void ClientTreesRejoined(const TArray<FVector>& Felled);
+
 	/** The match is over for this player without a castle falling (the host has left): back to the title, with Why. */
 	UFUNCTION(Client, Reliable)
 	void ClientMatchClosed(const FString& Why);
@@ -121,8 +140,8 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientRejoined(const TArray<uint8>& Stances, int8 Rally, const TArray<FString>& RocksCleared, const TArray<FString>& RockWorkNames, const TArray<float>& RockWork);
 
-	/** The joining player leaves the match on purpose (Quit to main menu): the host ends it, as before, rather than
-	 *  keeping their place for a rejoin as it does when a connection drops. */
+	/** The joining player leaves the match on purpose (Quit to main menu, Quit game): the host keeps their side for a
+	 *  rejoin as it does when a connection drops, and says they left rather than disconnected. */
 	UFUNCTION(Server, Reliable)
 	void ServerLeaving();
 
@@ -133,6 +152,8 @@ public:
 	bool bNetReady = false;
 	/** The host: this player said it is leaving on purpose (ServerLeaving). */
 	bool bLeftOnPurpose = false;
+	/** The host: who this player is (AVLGameMode::JoinerIdentity), set as they log in: their seat is theirs alone. */
+	FString NetIdentity;
 	/** The host: arrows loosed this frame, sent to the joining player in one call (AVLGameState::Tick). */
 	TArray<FVLNetArrow> ArrowsOut;
 

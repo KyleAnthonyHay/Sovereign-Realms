@@ -9,6 +9,7 @@
 #include "VLGameMode.h"
 #include "VLCommand.h"
 #include "VLTroopShip.h"
+#include "VLGalleon.h"
 #include "VLBattle.h"
 #include "VLConstruction.h"
 #include "VLTroop.h"
@@ -133,6 +134,10 @@ AActor* AVLHUD::SelectedBuilding() const
 		return nullptr;
 	}
 	AActor* Sel = King->GetSelected();
+	if (const FVLBuildingState* St = Sel ? Battle->FindBuilding(Sel) : nullptr; St && St->bDestroyed && St->Kind != EVLBuilding::Mine)
+	{
+		return nullptr;     // fallen (its actor stays, sunk and hidden): no footprint, reach or panel of it (an abandoned mine stands)
+	}
 	return (Sel && !Cast<AVLKing>(Sel) && (Battle->FindBuilding(Sel) || UVLCommand::IsTower(Sel))) ? Sel : nullptr;
 }
 
@@ -168,6 +173,7 @@ void AVLHUD::DrawGameHUD()
 		if (!bHero)
 		{
 			DrawPlacement();
+			DrawClearHint();
 		}
 	}
 	if (!bAssignDrawn)
@@ -177,6 +183,7 @@ void AVLHUD::DrawGameHUD()
 	DrawHeroBits();
 	DrawCastleCard();
 	DrawChipList();
+	DrawDevPanel();         // (a Test World's dev tools, top right: VLHUDDev.cpp)
 }
 
 // ---------------------------------------------------------------------------- the Builders' / Spy's list
@@ -943,6 +950,7 @@ float AVLHUD::DrawHints(float Y)
 	case EVLArm::AttackMove: Hint = TEXT("Attack-move    LMB a destination or a foe   ·   Shift + LMB: more points   ·   RMB / Esc cancel"); break;
 	case EVLArm::Patrol: Hint = TEXT("Patrol    LMB: between here and there   ·   Shift + LMB: one more point   ·   RMB / Esc cancel"); Which = EVLIcon::Patrol; Accent = Amber; break;
 	case EVLArm::Guard: Hint = TEXT("Guard    LMB one of your buildings or units (a troop in a platoon: the platoon)   ·   RMB / Esc cancel"); Which = EVLIcon::Shield; Accent = Gold; break;
+	case EVLArm::Unload: Hint = TEXT("Unload    LMB the ground: they land and go there   ·   RMB / Esc cancel"); Which = EVLIcon::ChevronDown; Accent = Gold; break;
 	default: break;
 	}
 	if (Command->IsPatrolDrafting())
@@ -1531,7 +1539,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 				bAsked ? TEXT("Click (or K) again to dismiss the selected troops. They are gone for good: no refund.")
 					: TEXT("Send the selected troops away (one that is stuck, say). Asks first. No refund. King David stays."), bAsked });
 		}
-		if (Total == 1 && First != King)
+		if (Total == 1 && First != King && First->CanBePlayed())     // (POV: the heroes and the Spy only)
 		{
 			Commands.Add({ CmdControl, EVLIcon::Crown, TEXT("Enter"), TEXT("Control"), TEXT("Take control   [Enter]"), TEXT("Play this one yourself (or double-click it). Tab: the overview again."), false });
 		}
@@ -2345,11 +2353,11 @@ void AVLHUD::DrawPlatoonPanel()
 		}
 		else if (RB.bClicked)
 		{
-			// click selects; a second click soon after also brings the camera
+			// a click selects it and brings the camera
 			const bool bDouble = LastSlotClicked == i && Now - LastSlotClickTime < 0.35;
 			LastSlotClicked = i;
 			LastSlotClickTime = Now;
-			King->SelectPlatoon(i, bDouble);
+			King->SelectPlatoon(i, true);   // the camera goes to it on every click (the owner, 2026-12-01; it was: bDouble)
 		}
 		if (RB.bHover && !SmallB[0].bHover && !SmallB[1].bHover && !SmallB[2].bHover && !SmallB[3].bHover)
 		{
@@ -2385,7 +2393,6 @@ void AVLHUD::DrawHeroBits()
 		// The sword's swing (King David, a swordsman played; AVLKing::GetSwingCooldown) shows in the same bar: it fills
 		// over the swing up to the moment the next click swings at once, then turns green with the tick (a click before
 		// then is not lost: it queues the next cut of the combo).
-		float HintDrop = 0.f;
 		const UVLArcherCombat* Bow = bHero && !King->IsDead() ? UVLArcherCombat::For(King, false) : nullptr;
 		{
 			float Drawn = 0.f;
@@ -2413,33 +2420,9 @@ void AVLHUD::DrawHeroBits()
 						Fill(CX - S * (1.f - i), TY + S * (3.f - i), S, S, Ready);
 					}
 				}
-				HintDrop = BH + U(bReady ? 22.f : 10.f);
 			}
 		}
-		// what a right click does where it points, out of command mode (the right click orders the selection; in
-		// command mode the hint below says what a click there does): red over a foe the selection would be sent at
-		if (const AVLKing* Aimed = King->GetHeroHover(); Aimed && !King->IsDead() && !King->IsCommandMode())
-		{
-			const UVLCommand* HintCmd = UVLCommand::Get(this);
-			TArray<AVLKing*> Sel;
-			if (HintCmd) { HintCmd->GetSelection(Sel); }
-			Sel.Remove(King);
-			FString Hint;
-			FLinearColor HintCol = Refuse;
-			if (Battle && Battle->IsHostile(Aimed, King->Team))
-			{
-				Hint = Sel.Num() > 0 ? FString::Printf(TEXT("%s: send %d at %s   ·   R: command mode"), King->bRightMouseAims ? TEXT("Ctrl+click") : TEXT("Right click"), Sel.Num(), *Aimed->GetDisplayName())
-					: FString::Printf(TEXT("R: command mode, to send your troops at %s"), *Aimed->GetDisplayName());
-			}
-			if (!Hint.IsEmpty())
-			{
-				const float HS = U(13.f);
-				const FVector2D TS = TextSize(Hint, HS);
-				const FBox2D HB(FVector2D(CX - TS.X * 0.5f - U(8.f), CY + U(16.f) + HintDrop), FVector2D(CX + TS.X * 0.5f + U(8.f), CY + U(20.f) + TS.Y + U(4.f) + HintDrop));
-				Panel(HB, false, 0.7f);
-				TextIn(HB, Hint, HS, HintCol, AlignCentre);
-			}
-		}
+		// (no hint over a foe out of command mode: text at the crosshair only in command mode, the owner 2026-12-02)
 	}
 	// command mode (R): a banner at the top that says so and how the mouse commands, and under the crosshair what a
 	// click there does
@@ -2457,6 +2440,13 @@ void AVLHUD::DrawHeroBits()
 				? FString::Printf(TEXT("%d selected  ·  Right click: attack / move  ·  Shift + right click: queue  ·  Left click on a troop: select (Shift adds)  ·  R: off"), Sel.Num())
 				: (Army.Num() > 0 ? FString::Printf(TEXT("King's guard: %d  ·  Right click: attack / move  ·  Left click a troop to select it instead (Shift adds)  ·  R: off"), Army.Num())
 					: FString(TEXT("No guard: select troops (left click a troop, Shift adds)  ·  R: off")));
+			if (const AVLTroopShip* SelShip = Sel.Num() == 0 ? AVLTroopShip::Selected(King) : nullptr)
+			{
+				// (2026-12-03) a ship of his is the selection (a left click on it): its own orders
+				SubLine = Cast<AVLGalleon>(SelShip)
+					? FString::Printf(TEXT("%s selected  ·  Right click a foe's ship, building or troops: fire on it  ·  the water: sail  ·  Left click a troop: select it instead  ·  R: off"), SelShip->KindName())
+					: FString::Printf(TEXT("%s selected  ·  Right click: sail there (Shift: queue)  ·  Left click a troop: select it instead  ·  R: off"), SelShip->KindName());
+			}
 			if (CmdC && CmdC->IsPatrolDrafting())
 			{
 				TArray<AVLKing*> Who;
@@ -2477,7 +2467,14 @@ void AVLHUD::DrawHeroBits()
 		float MX = View.X * 0.5f, MY = View.Y * King->CrosshairHeight;
 		AActor* Hit = nullptr;
 		FVector Ground;
-		if (PCtrl && (King->IsMouseLooking() || PCtrl->GetMousePosition(MX, MY)) && King->HeroPick(PCtrl, Hit, Ground) && Hit)
+		FVector2D PickAtPt;      // (2026-12-03: the hint where the pick looks, also vl.HeroAim's point for the tests' shots)
+		const bool bPickPt = PCtrl && King->GetHeroCrossPoint(PCtrl, PickAtPt);
+		if (bPickPt)
+		{
+			MX = float(PickAtPt.X);
+			MY = float(PickAtPt.Y);
+		}
+		if (PCtrl && (bPickPt || King->IsMouseLooking() || PCtrl->GetMousePosition(MX, MY)) && King->HeroPick(PCtrl, Hit, Ground) && Hit)
 		{
 			const bool bShiftDown = PCtrl->IsInputKeyDown(EKeys::LeftShift) || PCtrl->IsInputKeyDown(EKeys::RightShift);
 			const AVLKing* HitUnit = Cast<AVLKing>(Hit);
@@ -2491,7 +2488,25 @@ void AVLHUD::DrawHeroBits()
 					Name = VLRules::Name(St->Kind);
 				}
 			}
-			if (HitUnit && HitUnit->Team == King->Team && HitUnit->IsAlive())
+			// (2026-12-03) ships: a galleon of his selected fires on a foe's thing; one of his own ships is selected with a click
+			const AVLTroopShip* HitShip = Cast<AVLTroopShip>(Hit);
+			if (HitShip)
+			{
+				Name = HitShip->KindName();
+			}
+			const AVLTroopShip* SelShip = Sel.Num() == 0 ? AVLTroopShip::Selected(King) : nullptr;
+			const AVLGalleon* SelGalleon = Cast<AVLGalleon>(SelShip);
+			if (HitShip && HitShip->GetTeam() == King->Team)
+			{
+				Hint = HitShip == SelShip ? Name + TEXT(" (selected)") : Sel.Num() > 0 ? TEXT("Right click: board the ") + Name : TEXT("Click: select the ") + Name;
+			}
+			else if (SelShip && Battle && Battle->IsHostile(Hit, King->Team) && !Name.IsEmpty())
+			{
+				Hint = SelGalleon && SelGalleon->CanMark(Hit) ? TEXT("Right click: the ") + FString(SelGalleon->KindName()) + TEXT(" fires on the ") + Name
+					: FString::Printf(TEXT("The %s has no guns  ·  Right click: sail there"), SelShip->KindName());
+				HintCol = SelGalleon ? Refuse : Parchment;
+			}
+			else if (HitUnit && HitUnit->Team == King->Team && HitUnit->IsAlive())
 			{
 				const bool bIn = CmdC && CmdC->IsSelected(HitUnit);
 				Hint = bShiftDown ? (bIn ? TEXT("Shift + click: take ") + Name + TEXT(" out") : TEXT("Shift + click: add ") + Name)

@@ -1,7 +1,8 @@
 # Shared by the scripts in Tools/windows (dot-source it:  . "$PSScriptRoot\_env.ps1").
 # Where things are on this machine, said the same way as Tools/vl_env.py and Tools/mac/*.sh:
-#   the engine    $env:UE_ROOT if set; else the launcher's install of the project's version (5.8), from the registry or
-#                 C:\Program Files\Epic Games\UE_5.8; else the newest UE_5.* there
+#   the engine    $env:UE_ROOT if set; else the launcher's install of the project's version (EngineAssociation: 5.9 on the
+#                 ue59 trial branch, 5.8 elsewhere), from the registry or C:\Program Files\Epic Games\UE_<version>;
+#                 else the newest UE_5.* there
 #   python        a real python on PATH (not the Microsoft Store stub); else the one the engine ships
 #   blender       $env:BLENDER if set; else the newest under C:\Program Files\Blender Foundation
 # Plain ASCII on purpose: Windows PowerShell 5.1 reads a script without a byte-order mark as ANSI.
@@ -11,7 +12,7 @@ $script:VLProject = Join-Path $VLRoot 'SovereignRealms.uproject'
 $script:VLSaved = Join-Path $VLRoot 'Saved'
 
 function Get-VLProjectEngineVersion {
-    # the project's EngineAssociation ("5.8")
+    # the project's EngineAssociation ("5.9" on the ue59 trial branch)
     $text = Get-Content -Raw -LiteralPath $VLProject
     if ($text -match '"EngineAssociation"\s*:\s*"([^"]*)"') { return $Matches[1] }
     return ''

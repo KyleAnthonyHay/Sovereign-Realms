@@ -12,6 +12,7 @@
 #include "VLCommand.h"
 #include "VLConstruction.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "VLTroop.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -103,7 +104,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 	}
 	if (T.bHover)
 	{
-		SetTooltip(Toggle, TEXT("Build   [B]"), { TEXT("Farms, mines, barracks, ranges and towers."), TEXT("Buildings are paid for in gold; only Builders raise them.") });
+		SetTooltip(Toggle, TEXT("Build   [B]"), { TEXT("Farms, mines, barracks, ranges and towers."), TEXT("Buildings are paid for in gold. Near the castle they rise by themselves; farther out only Builders raise them.") });
 	}
 	if (!bOpen)
 	{
@@ -207,7 +208,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			}
 			case EVLBuilding::Tower:
 				Lines.Add(FString::Printf(TEXT("%.0f damage every %.1f s, reach %.0f m; %d archers of its own on the lookout (free; +1 a level)."), Lv.Damage, Lv.Interval, Lv.Range / 100.f, VLRules::TowerGuards(1)));
-				Lines.Add(FString::Printf(TEXT("Towers raised: %d of %d (each castle level allows %d more)."), Have, Limit, VLBuild::TowerLimitPerLevel));
+				Lines.Add(FString::Printf(TEXT("Towers raised: %d of %d (castle levels allow 3, 3, 4, 4, 5, 5, 6)."), Have, Limit));
 				break;
 			case EVLBuilding::Granary:
 			case EVLBuilding::Treasury:
@@ -221,7 +222,8 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			}
 			default: break;
 			}
-			Lines.Add(FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health));
+			Lines.Add(S.Kind == EVLBuilding::Mine ? FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health)
+				: FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder (or by itself within %.0f m of the castle)   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, VLBuild::CastleZone / 100.f, Lv.Health));
 			Lines.Add(S.Kind == EVLBuilding::Workshop ? FString::Printf(TEXT("Rule: a castle of level %d; level, dry, open ground. Trees in the way are cleared."), VLRules::WorkshopCastleLevel)
 				: S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
 				: FString(TEXT("Rule: level, dry, open ground. Trees in the way are cleared.")));
@@ -309,12 +311,73 @@ void AVLHUD::DrawPlacement()
 		Pill(P.Reason.IsEmpty() ? FString(TEXT("It cannot go there")) : P.Reason, Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Cancel, Refuse, 1.f, false);
 		return;
 	}
-	FString Say = P.Vein.IsValid() ? FString(TEXT("Takes over the vein: a Builder will raise the mine")) : FString(TEXT("A Builder will walk here and build it"));
+	FString Say = P.Vein.IsValid() ? FString(TEXT("Takes over the vein: a Builder will raise the mine"))
+		: P.bCastleZone ? FString(TEXT("Near the castle: it rises by itself (Builders speed it up)")) : FString(TEXT("A Builder will walk here and build it"));
 	if (P.Trees > 0)
 	{
 		Say = FString::Printf(TEXT("%d tree%s cleared   ·   "), P.Trees, P.Trees == 1 ? TEXT("") : TEXT("s")) + Say;
 	}
 	Pill(Say, Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Hammer, GoldBright, 1.f, false);
+}
+
+void AVLHUD::DrawClearHint()
+{
+	UVLTrees* Trees = UVLTrees::Get(this);
+	const UVLConstruction* C = UVLConstruction::Get(this);
+	const UVLCommand* Command = UVLCommand::Get(this);
+	UWorld* World = GetWorld();
+	if (!Trees || !World || !PCtrl || !King || King->IsHeroMode() || !bMouse || (C && C->IsPlacing()) || (Command && Command->GetArmed() != EVLArm::None)
+		|| IsOverUI(Mouse / ToCanvas))
+	{
+		return;
+	}
+	for (const FBox2D& Box : Blockers)
+	{
+		if (Box.IsInside(Mouse))
+		{
+			return;
+		}
+	}
+	TArray<AVLKing*> Sel;
+	SelectedUnits(Sel);
+	const int32 Crew = Sel.FilterByPredicate([](const AVLKing* U) { return U && U->IsAlive() && U->Team == UVLBattle::Mine() && UVLBuilderWork::IsBuilder(U); }).Num();
+	if (Crew == 0)
+	{
+		return;
+	}
+	// what a right click there would be on (AVLKing::OrderOn): a unit or a building first; then a rock, a tree
+	AActor* Under = HoverPick();
+	const float Speed = 1.f + VLBuild::ExtraSpeed * (FMath::Min(Crew, VLBuild::PerBuilding) - 1);
+	const FString With = FString::Printf(TEXT("%d Builder%s"), Crew, Crew == 1 ? TEXT("") : TEXT("s"));
+	if (UVLRocks::IsRock(Under))
+	{
+		const float Left = UVLRocks::ClearSeconds - (UVLRocks::Get(this) ? UVLRocks::Get(this)->WorkOn(Under) : 0.f);
+		Pill(FString::Printf(TEXT("Clear the rock   ·   about %.0f s with %s   ·   right-click (Shift: queue it)"), FMath::Max(1.f, Left / Speed), *With),
+			Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Hammer, GoldBright, 1.f, false);
+		return;
+	}
+	if (Under && !UVLTrees::IsTree(Under))
+	{
+		return;
+	}
+	FVector O, D;
+	if (!PCtrl->DeprojectScreenPositionToWorld(Mouse.X / ToCanvas, Mouse.Y / ToCanvas, O, D))
+	{
+		return;
+	}
+	// (the ground or a trunk under the pointer: a tree beyond it is not the one pointed at)
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(VLTreeHint), false);
+	const float Far = World->LineTraceSingleByChannel(Hit, O, O + D * 1.0e6f, ECC_Visibility, Q) ? Hit.Distance : 1.0e6f;
+	UVLTrees::FHit Tree;
+	if (!Trees->PickOnRay(O, D, Far + 60.f, Tree))
+	{
+		return;
+	}
+	const float Left = Tree.Tree ? Tree.Tree->Seconds - Tree.Tree->Done : UVLTrees::ClearSeconds(Tree.Kind, Tree.Scale);
+	Ring(Tree.Foot + FVector(0.f, 0.f, 8.f), FMath::Clamp(110.f * Tree.Scale, 70.f, 160.f), HoverRing, FMath::Max(1.f, U(1.5f)), 20);
+	Pill(FString::Printf(TEXT("Fell the tree   ·   about %.0f s with %s   ·   right-click (Shift: queue it)"), FMath::Max(1.f, Left / Speed), *With),
+		Mouse.X + U(22.f), Mouse.Y + U(24.f), U(16.f), EVLIcon::Hammer, GoldBright, 1.f, false);
 }
 
 void AVLHUD::DrawPlacementReach()
@@ -458,6 +521,39 @@ void AVLHUD::DrawBuildFeedback()
 		}
 		GroundPlates(P.Cells, P.AxisX, P.AxisY, Cols);
 		DrawPlacementReach();
+		// the castle's zone (VLBuild::CastleZone round its walls), dashed gold on the ground: a building whose middle is
+		// inside rises by itself, no Builder needed (the main game's dashed ring)
+		FVector2D ZC, ZH;
+		float ZYaw = 0.f;
+		if (C->GetPlacing() != EVLBuilding::Mine && C->CastleFootprint(UVLBattle::Mine(), ZC, ZH, ZYaw))
+		{
+			const float RefZ = P.Location.Z;
+			const FVector2D DX = FVector2D(1.f, 0.f).GetRotated(ZYaw), DY = FVector2D(0.f, 1.f).GetRotated(ZYaw);
+			const FLinearColor ZoneCol(1.f, 0.82f, 0.32f, P.bCastleZone ? 0.85f : 0.55f);
+			const int32 N = 120;
+			FVector Prev = FVector::ZeroVector, Low = FVector::ZeroVector;
+			for (int32 i = 0; i <= N; ++i)
+			{
+				const float Ang = 2.f * PI * (i % N) / N;
+				const float CA = FMath::Cos(Ang), SA = FMath::Sin(Ang);
+				// the footprint's corner furthest that way, pushed out along it (the box grown by the zone)
+				const FVector2D W = ZC + DX * ((CA >= 0.f ? 1.f : -1.f) * ZH.X + CA * VLBuild::CastleZone) + DY * ((SA >= 0.f ? 1.f : -1.f) * ZH.Y + SA * VLBuild::CastleZone);
+				const FVector S = Project(FVector(W.X, W.Y, GroundZ(W, RefZ) + 15.f));
+				if (i > 0 && S.Z > 0.f && Prev.Z > 0.f && (i & 2))
+				{
+					DrawLine(Prev.X, Prev.Y, S.X, S.Y, ZoneCol, FMath::Max(1.f, U(2.f)));
+				}
+				if (S.Z > 0.f && S.Y > Low.Y)
+				{
+					Low = S;
+				}
+				Prev = S;
+			}
+			if (Low.Z > 0.f)
+			{
+				Text(TEXT("castle's zone: no Builder needed"), Low.X, Low.Y + U(4.f), U(14.f), ZoneCol, AlignCentre, Bold);
+			}
+		}
 	}
 	// ---- sites rising and repairs: a bar over each (the main game's construction bar: red "needs a Builder" while
 	// nobody works at it; "queued: Builder 1, 2nd" when it is on a Builder's queue, a Shift order)
@@ -507,10 +603,12 @@ void AVLHUD::DrawBuildFeedback()
 		if (B.IsSite())
 		{
 			Meter(X, Y, W, H, B.Build, bEnemy ? FLinearColor(0.95f, 0.4f, 0.3f, 1.f) : GoldBright);
-			const FString* Queued = B.BuildersAt > 0 ? nullptr : QueuedFor.Find(B.Actor.Get());
-			const FString Label = B.BuildersAt > 0 ? FString::Printf(TEXT("%d%%%s"), FMath::FloorToInt(B.Build * 100.f), B.BuildersAt > 1 ? *FString::Printf(TEXT("  x%d"), B.BuildersAt) : TEXT(""))
+			// (in the castle's zone it rises with no Builder: its percentage, never "needs a Builder")
+			const bool bRising = B.BuildersAt > 0 || C->SiteRate(B) > 0.f;
+			const FString* Queued = bRising ? nullptr : QueuedFor.Find(B.Actor.Get());
+			const FString Label = bRising ? FString::Printf(TEXT("%d%%%s"), FMath::FloorToInt(B.Build * 100.f), B.BuildersAt > 1 ? *FString::Printf(TEXT("  x%d"), B.BuildersAt) : TEXT(""))
 				: (Queued ? *Queued : FString(TEXT("needs a Builder")));
-			Text(Label, X + W + U(6.f), Y - U(5.f), U(14.f), B.BuildersAt > 0 || Queued ? Parchment : Refuse, AlignLeft, Bold);
+			Text(Label, X + W + U(6.f), Y - U(5.f), U(14.f), bRising || Queued ? Parchment : Refuse, AlignLeft, Bold);
 		}
 		else
 		{
@@ -548,6 +646,23 @@ void AVLHUD::DrawBuildFeedback()
 			const FString Label = R.Builders > 0 || !Queued ? FString::Printf(TEXT("%d%%%s"), FMath::FloorToInt(R.Frac * 100.f), R.Builders > 1 ? *FString::Printf(TEXT("  x%d"), R.Builders) : TEXT(""))
 				: *Queued;
 			WorkBar(TopOf(R.Rock), R.Frac, Label, false, GoldBright);
+		}
+	}
+	// (and a tree being felled: VLTrees.*, the same rule)
+	if (const UVLTrees* Trees = UVLTrees::Get(this))
+	{
+		TArray<UVLTrees::FWorkView> Works;
+		Trees->GetWork(Works);
+		for (const UVLTrees::FWorkView& T : Works)
+		{
+			const FString* Queued = QueuedFor.Find(T.Tree);
+			if ((T.Builders == 0 && !Queued && !JobOf.Contains(T.Tree)) || !UVLFog::InSight(T.Tree))
+			{
+				continue;
+			}
+			const FString Label = T.Builders > 0 || !Queued ? FString::Printf(TEXT("%d%%%s"), FMath::FloorToInt(T.Frac * 100.f), T.Builders > 1 ? *FString::Printf(TEXT("  x%d"), T.Builders) : TEXT(""))
+				: *Queued;
+			WorkBar(TopOf(T.Tree), T.Frac, Label, false, GoldBright);
 		}
 	}
 	for (const FVLBuildingState& B : Battle->GetBuildings())
@@ -590,7 +705,8 @@ bool AVLHUD::DrawSitePanel(const FBox2D& Box, AActor* Building)
 	// how far it has risen, and how long it has to go at the rate it rises now
 	const VLBuild::FSpec* Spec = VLBuild::Spec(St->Kind);
 	const float Work = (1.f - St->Build) * (Spec ? Spec->Seconds : 16.f);
-	const float Rate = St->BuildersAt > 0 ? 1.f + VLBuild::ExtraSpeed * (St->BuildersAt - 1) : 0.f;
+	const float Rate = C->SiteRate(*St);         // (Builders at it, and the castle's workers in its zone)
+	const bool bZone = !bClaim && C->InCastleZone(St->Team, Building->GetActorLocation());
 	const float MW = U(330.f), HY = Y + U(56.f);
 	Meter(X, HY, MW, U(10.f), St->Build, GoldBright);
 	Text(Rate > 0.f ? FString::Printf(TEXT("%d%%  ·  %s left"), FMath::FloorToInt(St->Build * 100.f), *Countdown(Work / Rate)) : FString::Printf(TEXT("%d%%  ·  waiting"), FMath::FloorToInt(St->Build * 100.f)),
@@ -599,8 +715,13 @@ bool AVLHUD::DrawSitePanel(const FBox2D& Box, AActor* Building)
 	if (St->BuildersAt > 0)
 	{
 		Portrait(EVLPortrait::Builder, X, LY - U(3.f), U(22.f), FLinearColor::White, !bPlayer);
-		Text(FString::Printf(TEXT("%d Builder%s at its walls (each beyond the first: +50%%, up to %d)"), St->BuildersAt, St->BuildersAt == 1 ? TEXT("") : TEXT("s"), VLBuild::PerBuilding),
+		Text(bZone ? FString::Printf(TEXT("The castle's workers and %d Builder%s at its walls (each Builder: +%.0f%%, up to %d)"), St->BuildersAt, St->BuildersAt == 1 ? TEXT("") : TEXT("s"), VLBuild::ExtraSpeed * 100.f, VLBuild::PerBuilding)
+			: FString::Printf(TEXT("%d Builder%s at its walls (each beyond the first: +%.0f%%, up to %d)"), St->BuildersAt, St->BuildersAt == 1 ? TEXT("") : TEXT("s"), VLBuild::ExtraSpeed * 100.f, VLBuild::PerBuilding),
 			X + U(27.f), LY, U(14.f), Parchment);
+	}
+	else if (bZone)
+	{
+		Text(bPlayer ? TEXT("Near the castle: its workers raise it (Builders speed it up)") : TEXT("Near the castle: its workers raise it"), X, LY, U(14.f), Parchment);
 	}
 	else
 	{
@@ -819,7 +940,7 @@ void AVLHUD::DrawBuilderButton(const FBox2D& R, AActor* Castle)
 	if (B.bHover)
 	{
 		TArray<FString> Lines;
-		Lines.Add(TEXT("Raises buildings (only Builders build) and repairs them. Never picks a fight."));
+		Lines.Add(TEXT("Raises buildings (away from the castle only Builders build; near it they speed it up) and repairs them. Never picks a fight."));
 		Lines.Add(FString::Printf(TEXT("Cost %s   ·   trains in %.0f s   ·   takes no housing"), *CostLine(T.Cost), Battle->TrainSeconds(Castle, TEXT("Builder"))));
 		Lines.Add(FString::Printf(TEXT("Builders: %d of %d (raising the castle allows more)."), Have + Queued, Max));
 		if (!Why.IsEmpty()) { Lines.Add(Why + TEXT(".")); }
@@ -935,7 +1056,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 				Busy += UVLBuilderWork::IsAtWork(U2) ? 1 : 0;
 			}
 			Lines.Add(FString::Printf(TEXT("Builders / most you may have (%d; raising the castle allows more). %d at work."), Max, Busy));
-			Lines.Add(TEXT("Only Builders build: they raise buildings (B) and repair them (X)."));
+			Lines.Add(TEXT("Builders raise buildings away from the castle (B; near it they rise by themselves) and repair them (X)."));
 			Lines.Add(FString::Printf(TEXT("Trained at the castle: %s. They take no housing."), *CostLine(VLRules::Troop(TEXT("Builder")).Cost)));
 			Lines.Add(TEXT("Click: the list of them and what each is doing (click one to go to it)."));
 		}

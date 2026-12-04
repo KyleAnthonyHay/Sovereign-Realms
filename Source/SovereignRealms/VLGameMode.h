@@ -17,7 +17,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void BeginPlay() override;
 
-	// ---- sound: the soundtrack of the main game (S_Music_1..8, one after another) and its ambience
+	// ---- sound: the soundtrack of the main game (S_Music_1..11, one after another) and its ambience
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio")
 	float MusicVolume = 0.32f;
 
@@ -100,7 +100,10 @@ public:
 	// ---- multiplayer (VLNet.h): a match hosted with ?listen?MP=1 (UVLNetSession::Host) waits for the other player,
 	// who is checked at the door (the same version, room for one), given King David of team 1, and whose leaving ends it
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+	virtual APlayerController* Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal, const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
+	/** A multiplayer match: only the host pauses it (UVLNetSession::SetMatchPaused), for both games. */
+	virtual bool AllowPausing(APlayerController* PC = nullptr) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
@@ -108,14 +111,15 @@ public:
 	bool IsMultiplayerMatch() const { return bMPOption; }
 
 	/**
-	 * A rejoin (the host): the other player's connection dropped in a match under way. The match goes on, their side
-	 * stands as it was (their troops keep to their orders and defend themselves; nobody commands them), the code stays
-	 * open, and they may come back within vl.Net.RejoinMinutes: they get their own unit back (KeepRemoteUnit,
-	 * RestartPlayer), their platoons, and the match as it is now. After that the match ends as abandoned, as before.
+	 * A rejoin (the host): the other player left a match under way (Quit to main menu, Quit game, or their connection
+	 * dropped). The match goes on, their side stands as it was (their troops keep to their orders and defend
+	 * themselves; nobody commands them), the code stays open, and they may come back at any time until the match ends:
+	 * they get their own unit back (KeepRemoteUnit, RestartPlayer), their platoons, and the match as it is now. Only
+	 * the same player may take the side back (SeatOwner: JoinerIdentity); anyone else is refused at the door.
 	 */
 	bool IsRejoinPending() const { return bRejoinPending; }
-	/** Seconds left of the wait (0 when none). */
-	float RejoinSecondsLeft() const;
+	/** The other player said they were leaving (rather than their connection dropping). */
+	bool DidRemoteLeaveOnPurpose() const { return bRemoteLeftOnPurpose; }
 	/** What the other player types to come back: the match's code, or this machine's address on a home network. */
 	FString RejoinHint() const;
 	/** The host: the unit the other player played as their connection dropped, kept standing (AVLPlayerController::PawnLeavingGame). */
@@ -147,8 +151,14 @@ private:
 	bool bMPOption = false;             // ?MP=1: a multiplayer match (the map is a listen server)
 	bool bStandIn = false;              // the joining player's game: the local stand-in (see Local)
 	bool bStartupArgs = false;          // -VLHost= / -VLJoin= looked at
-	bool bRejoinPending = false;        // the other player dropped: their place is kept (IsRejoinPending)
-	double RejoinDeadline = 0.0;        // ... until this real time (World->GetRealTimeSeconds)
+	bool bRejoinPending = false;        // the other player left: their place is kept (IsRejoinPending)
+	bool bRemoteLeftOnPurpose = false;  // ... and they said so (DidRemoteLeaveOnPurpose)
+	/** Who holds the joining player's seat (JoinerIdentity of the first to come in); empty until then, and again if
+	 *  they leave before the match starts. */
+	FString SeatOwner;
+	/** Who a joining game is: online, the EOS user its connection comes from ("eos:<product user id>": EOS vouches for
+	 *  it); on a home network, its install's secret token ("lan:<token>", ?VLId=, VLNet::PlayerToken). Empty: unknown. */
+	static FString JoinerIdentity(const FString& Options, const FString& Address);
 	bool bLobbyClosed = false;          // the match is over: its code has been closed
 	TWeakObjectPtr<AVLKing> RemoteUnit; // the unit the other player played when they dropped (KeepRemoteUnit)
 
@@ -163,7 +173,7 @@ private:
 	TSharedPtr<struct FStreamableHandle> SongLoad;
 	bool bSongLoading = false;
 	int32 SongFailures = 0;         // songs in a row that would not load (all of them: the music gives up)
-	static constexpr int32 NumSongs = 8;        // S_Music_1..8
+	static constexpr int32 NumSongs = 11;       // S_Music_1..11
 	int32 Song = -1;
 	/** The next song. bNow (the player has just turned the music on): loaded at once and started with a short fade;
 	 *  otherwise loaded in the background and faded in (one song after another). */

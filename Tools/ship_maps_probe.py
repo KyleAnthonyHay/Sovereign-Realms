@@ -26,7 +26,9 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENGINE = os.environ.get("UE_ROOT", r"C:\Program Files\Epic Games\UE_5.8")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vl_env  # noqa: E402
+ENGINE = vl_env.engine_root()      # $UE_ROOT, else the install of the .uproject's EngineAssociation (Tools/vl_env.py)
 EXE = os.path.join(ENGINE, "Engine", "Binaries", "Win64", "UnrealEditor.exe")
 PROJECT = os.environ.get("VL_PROBE_PROJECT", os.path.join(ROOT, "SovereignRealms.uproject"))
 SAVED = os.path.join(os.path.dirname(PROJECT), "Saved")

@@ -1,5 +1,7 @@
 #include "VLGrid.h"
+#include "VLConstruction.h"
 #include "VLWaterWall.h"
+#include "VLBattle.h"
 #include "SovereignRealms.h"
 #include "VLForest.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -373,6 +375,16 @@ void UVLGrid::BuildWaterWall()
 	constexpr float Under = 250.f;          // how far it goes down under the water's surface
 	constexpr float Over = 190.f;           // and up over the ground beside it: over a unit's head
 	const int32 N = DimX * DimY;
+	// (what the floors were sampled against: everything but pawns and the water's sheets)
+	FCollisionQueryParams Solid(SCENE_QUERY_STAT(VLWaterWall), true);
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (It->IsA<APawn>() || It->ActorHasTag(TEXT("Water")) || *It == WaterWall.Get())
+		{
+			Solid.AddIgnoredActor(*It);
+		}
+	}
+	int32 Solids = 0;
 	// per cell: a post's bottom and top (X, Y), or none
 	TArray<FVector2f> Span;
 	Span.SetNumUninitialized(N);
@@ -404,7 +416,7 @@ void UVLGrid::BuildWaterWall()
 				continue;
 			}
 			// beside ground a unit stands on near the water's surface: the shore, a bank, a quay, the edge of a pier
-			float Top = -BIG_NUMBER;
+			float Top = -BIG_NUMBER, Low = BIG_NUMBER;
 			for (int32 n = 0; n < 8; ++n)
 			{
 				const FIntPoint NC = FIntPoint(x, y) + Neighbours[n];
@@ -419,6 +431,7 @@ void UVLGrid::BuildWaterWall()
 					if (Node.Region > 0 && Node.Z > W - 60.f && Node.Z < W + 300.f)
 					{
 						Top = FMath::Max(Top, Node.Z);
+						Low = FMath::Min(Low, Node.Z);
 					}
 				}
 			}
@@ -431,6 +444,22 @@ void UVLGrid::BuildWaterWall()
 			{
 				continue;
 			}
+			// (2026-12-02) not where something solid stands in the cell over the water at the height of the ground beside
+			// it: a crate, a barrel, a lamp, a wall on a quay or a pier built out over the water (its deck under them has
+			// no node: no room for a unit there). A post was put in each such cell, in the middle of the quay, and
+			// the troops coming off a gangplank there jammed against it beside the nodes the grid gave them (Realm v3's
+			// harbours: 17 of 24 short of their places). Water to step into still has its post: open water, or a bank
+			// that falls to it too steeply to stand on
+			{
+				const FVector2D P = CellCentre(FIntPoint(x, y));
+				FHitResult Hit;
+				if (Count[C] == 0 && World->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, Top + 260.f), FVector(P.X, P.Y, W + 1.f), ECC_Visibility, Solid) && !Hit.bStartPenetrating
+					&& Hit.ImpactPoint.Z > W + 30.f && Hit.ImpactPoint.Z > Low - (Hit.ImpactNormal.Z > 0.7f ? StepHeight : 10.f))
+				{
+					++Solids;
+					continue;
+				}
+			}
 			Span[C] = FVector2f(W - Under, Hi);
 			Has[C] = 1;
 			++Posts;
@@ -442,7 +471,7 @@ void UVLGrid::BuildWaterWall()
 	}
 	int32 Boxes = 0, Pieces = 0;
 	AddWallPieces(Span, Has, Boxes, Pieces);
-	UE_LOG(LogSovereignRealms, Log, TEXT("GRID water wall: %d cell(s) of shore, %d box(es) in %d piece(s), %.0f ms (vl.WaterWall)"), Posts, Boxes, Pieces, (FPlatformTime::Seconds() - T0) * 1000.0);
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID water wall: %d cell(s) of shore, %d box(es) in %d piece(s), %.0f ms (vl.WaterWall); none in %d cell(s) where something solid stands over the water"), Posts, Boxes, Pieces, (FPlatformTime::Seconds() - T0) * 1000.0, Solids);
 }
 
 void UVLGrid::AddWallPieces(const TArray<FVector2f>& Span, const TArray<uint8>& Has, int32& Boxes, int32& Pieces)
@@ -1405,6 +1434,7 @@ void UVLGrid::SyncSearchArrays()
 
 bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Flood);
 	if (CVarFastFlood.GetValueOnGameThread() != 0 && NearWall.Num() == Nodes.Num() && StartMark.Num() == Nodes.Num())
 	{
 		return FloodFast(Goals, Starts);
@@ -1478,6 +1508,7 @@ bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 
 bool UVLGrid::FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_FloodFast);
 	// Flood, step for step: the same order of expansion, the same costs and the same Next. Two things differ in how it
 	// is written: a neighbour's wall flag comes from NearWall (a byte, where the node is 48 and in another cache line
 	// for each of the eight), and the starts still to be reached are a count and a stamp per node, not a set that is
@@ -1811,7 +1842,14 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 			bAny = true;
 		}
 	}
-	UE_LOG(LogSovereignRealms, Verbose, TEXT("PATH group of %d (%d searched) in %.2f ms"), Starts.Num(), Searched, (FPlatformTime::Seconds() - T0) * 1000.0);
+	const double GroupMs = (FPlatformTime::Seconds() - T0) * 1000.0;
+	UE_LOG(LogSovereignRealms, Verbose, TEXT("PATH group of %d (%d searched) in %.2f ms"), Starts.Num(), Searched, GroupMs);
+	if (GroupMs > 8.0)
+	{
+		// (perf, 2026-12-03: the long searches by name, for the next capture)
+		UE_LOG(LogSovereignRealms, Log, TEXT("PATH slow: a group of %d (%d searched, %d piece(s) of ground) to %.0f %.0f took %.1f ms; the first of them %.0f m off"),
+			Starts.Num(), Searched, ByRegion.Num(), Goal.X, Goal.Y, GroupMs, FVector::Dist2D(Starts[0], Goal) / 100.0);
+	}
 	return bAny;
 }
 
@@ -2051,6 +2089,7 @@ void UVLGrid::AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& 
 
 bool UVLGrid::FindPath(const FVector& From, const FVector& Goal, TArray<FVector>& OutPath)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_FindPath);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	TArray<TArray<FVector>> Paths;
 	TArray<FVector> Goals;
 	const bool bOk = FindGroupPaths({ From }, Goal, Paths, &Goals);
@@ -2082,7 +2121,96 @@ bool UVLGrid::CanWalkStraight(const FVector& From, const FVector& To, bool bOffW
 	return WalkLine(A, FVector2D(From), FVector2D(To), B, bOffWalls ? ELineRule::Clear : ELineRule::Any);
 }
 
-void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArray<FVector>& Out) const
+bool UVLGrid::IsOpenGround(const FVector& P) const
+{
+	const int32 Node = IsBuilt() ? NodeAt(P, 150.f) : INDEX_NONE;
+	return Node != INDEX_NONE && !Nodes[Node].bNearWall;
+}
+
+bool UVLGrid::GroundAhead(const FVector& From, const FVector2D& Dir, float Want, FVector& Out, bool bRoom) const
+{
+	if (!IsBuilt())
+	{
+		return false;
+	}
+	int32 Start = NodeAt(From, 200.f);
+	Start = Start != INDEX_NONE ? Start : NearestNode(From, 6);
+	if (Start == INDEX_NONE)
+	{
+		return false;
+	}
+	// the walk from From to each node nearby (Dijkstra over the joins, in cells), as far as such a walk can go
+	const float MaxWalk = (Want * 1.34f + 200.f) / Cell;
+	TMap<int32, float> Walk;
+	TArray<TPair<float, int32>> Heap;
+	Walk.Add(Start, 0.f);
+	Heap.HeapPush(TPair<float, int32>(0.f, Start), [](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+	while (Heap.Num() > 0)
+	{
+		TPair<float, int32> Top;
+		Heap.HeapPop(Top, [](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+		if (Top.Key > Walk.FindRef(Top.Value) + 1e-3f)
+		{
+			continue;
+		}
+		for (int32 n = 0; n < 8; ++n)
+		{
+			const int32 J = Nodes[Top.Value].Nb[n];
+			const float G = Top.Key + (n < 4 ? 1.f : 1.4142f);
+			if (J < 0 || G > MaxWalk)
+			{
+				continue;
+			}
+			const float* Was = Walk.Find(J);
+			if (!Was || G < *Was - 1e-3f)
+			{
+				Walk.Add(J, G);
+				Heap.HeapPush(TPair<float, int32>(G, J), [](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+			}
+		}
+	}
+	const FVector2D D = Dir.GetSafeNormal();
+	const FVector2D F(From);
+	float BestScore = -TNumericLimits<float>::Max();
+	int32 Best = INDEX_NONE;
+	for (const TPair<int32, float>& It : Walk)
+	{
+		const FNode& Node = Nodes[It.Key];
+		const FVector2D P(NodePos(It.Key));
+		const float Straight = FVector2D::Distance(P, F);
+		if (Node.bNearWall || It.Value * Cell > Straight * 1.34f + 200.f)
+		{
+			continue;
+		}
+		// room round it: every node within two cells is open ground (a block of troops forms round it)
+		bool bSpace = true;
+		for (int32 n = 0; n < 8 && bSpace && bRoom; ++n)
+		{
+			const int32 J = Node.Nb[n];
+			bSpace = J >= 0 && !Nodes[J].bNearWall && Nodes[J].Nb[n] >= 0 && !Nodes[Nodes[J].Nb[n]].bNearWall;
+		}
+		if (!bSpace)
+		{
+			continue;
+		}
+		const float Along = FVector2D::DotProduct(P - F, D);
+		const float Across = FMath::Abs(FVector2D::CrossProduct(D, P - F));
+		const float Score = -FMath::Abs(Along - Want) - 0.6f * Across;
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = It.Key;
+		}
+	}
+	if (Best == INDEX_NONE)
+	{
+		return false;
+	}
+	Out = NodePos(Best);
+	return true;
+}
+
+void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArray<FVector>& Out, bool bOffFootprints) const
 {
 	Out.Reset();
 	for (const FVector2D& S : Slots)
@@ -2101,15 +2229,64 @@ void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArr
 	{
 		Reach = FMath::Max(Reach, float(FMath::Max(FMath::Abs(S.X - Goal.X), FMath::Abs(S.Y - Goal.Y))));
 	}
-	const int32 R = FMath::Clamp(FMath::CeilToInt(Reach / Cell) + 6, 8, 60);
+	// (off the footprints: room beyond the formation to step off a field, up to 15 m more)
+	const int32 R = FMath::Clamp(FMath::CeilToInt(Reach / Cell) + 6 + (bOffFootprints ? FMath::CeilToInt(1500.f / Cell) : 0), 8, bOffFootprints ? 90 : 60);
 	const int32 W = 2 * R + 1;
 	TArray<int32> Near;          // per cell of the neighbourhood: the node reached there, or -1
 	Near.Init(INDEX_NONE, W * W);
 	auto Local = [&](const FIntPoint& C) { return (C.Y - GC.Y + R) * W + (C.X - GC.X + R); };
 	auto InsideR = [&](const FIntPoint& C) { return FMath::Abs(C.X - GC.X) <= R && FMath::Abs(C.Y - GC.Y) <= R; };
+	// the neighbourhood's cells on a building's footprint (50 cm clear of it), drawn once from the few footprints that
+	// reach into it: an order's cost, nothing a frame
+	TBitArray<> OnBuilding;
+	if (bOffFootprints)
+	{
+		TArray<UVLConstruction::FFootprint> Prints;
+		if (const UVLConstruction* Construction = UVLConstruction::Get(this))
+		{
+			const FVector2D GP = CellCentre(GC), Ext(float(R + 1) * Cell, float(R + 1) * Cell);
+			Construction->FootprintsIn(FBox2D(GP - Ext, GP + Ext), 50.f, Prints);
+		}
+		if (Prints.Num() > 0)
+		{
+			OnBuilding.Init(false, W * W);
+			for (const UVLConstruction::FFootprint& F : Prints)
+			{
+				const float Reach2 = F.Half.Size();
+				const FIntPoint Lo = ToCellClamped(F.Centre - FVector2D(Reach2, Reach2)), Hi = ToCellClamped(F.Centre + FVector2D(Reach2, Reach2));
+				const float c = FMath::Cos(FMath::DegreesToRadians(F.Yaw)), sn = FMath::Sin(FMath::DegreesToRadians(F.Yaw));
+				for (int32 y = FMath::Max(Lo.Y, GC.Y - R); y <= FMath::Min(Hi.Y, GC.Y + R); ++y)
+				{
+					for (int32 x = FMath::Max(Lo.X, GC.X - R); x <= FMath::Min(Hi.X, GC.X + R); ++x)
+					{
+						const FVector2D D = CellCentre(FIntPoint(x, y)) - F.Centre;
+						if (FMath::Abs(D.X * c + D.Y * sn) <= F.Half.X && FMath::Abs(-D.X * sn + D.Y * c) <= F.Half.Y)
+						{
+							OnBuilding[Local(FIntPoint(x, y))] = true;
+						}
+					}
+				}
+			}
+		}
+	}
+	auto Built = [&](const FIntPoint& C) { return OnBuilding.Num() > 0 && OnBuilding[Local(C)]; };
 	TArray<int32> Front;
 	Front.Add(GoalNode);
 	Near[Local(GC)] = GoalNode;
+	if (Built(GC))
+	{
+		// (the goal on a building: a farm's fenced field is ground of its own, walled in. The open ground round it is
+		// reached from the nearest of it as well)
+		if (const UVLConstruction* Construction = UVLConstruction::Get(this))
+		{
+			const int32 Open = NodeAt(Construction->OpenGroundNear(Goal, 50.f, FMath::Min(float(R) * Cell, 3000.f)), 200.f);
+			if (Open != INDEX_NONE && InsideR(CellOf(Open)) && Near[Local(CellOf(Open))] == INDEX_NONE && !Built(CellOf(Open)))
+			{
+				Front.Add(Open);
+				Near[Local(CellOf(Open))] = Open;
+			}
+		}
+	}
 	for (int32 Head = 0; Head < Front.Num(); ++Head)
 	{
 		for (int32 n = 0; n < 8; ++n)
@@ -2133,7 +2310,7 @@ void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArr
 	{
 		const FVector2D S = Slots[i];
 		const FIntPoint SC = ToCellClamped(S);
-		if (InsideR(SC) && Near[Local(SC)] != INDEX_NONE && !Nodes[Near[Local(SC)]].bNearWall && !Taken.Contains(Near[Local(SC)]))
+		if (InsideR(SC) && Near[Local(SC)] != INDEX_NONE && !Nodes[Near[Local(SC)]].bNearWall && !Taken.Contains(Near[Local(SC)]) && !Built(SC))
 		{
 			Taken.Add(Near[Local(SC)]);
 			Out[i].Z = Nodes[Near[Local(SC)]].Z;
@@ -2141,18 +2318,21 @@ void UVLGrid::FitSlots(const FVector& Goal, const TArray<FVector2D>& Slots, TArr
 		}
 		float BestScore = TNumericLimits<float>::Max();
 		int32 Best = INDEX_NONE;
-		for (int32 Ring = 0; Ring <= 12 && Best == INDEX_NONE; ++Ring)
+		// (off the footprints: first the open ground only, as far as the neighbourhood goes; none there: as before)
+		for (int32 Pass = OnBuilding.Num() > 0 ? 0 : 1; Pass < 2 && Best == INDEX_NONE; ++Pass)
+		for (int32 Ring = 0; Ring <= (Pass == 0 ? 2 * R : 12) && Best == INDEX_NONE; ++Ring)
 		{
 			for (int32 dy = -Ring; dy <= Ring; ++dy)
 			{
-				for (int32 dx = -Ring; dx <= Ring; ++dx)
+				// (the ring's own cells only: a middle row has just its two ends, the same cells in the same order)
+				for (int32 dx = -Ring; dx <= Ring; dx += (FMath::Abs(dy) == Ring || Ring == 0) ? 1 : 2 * Ring)
 				{
 					if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != Ring)
 					{
 						continue;
 					}
 					const FIntPoint NC(SC.X + dx, SC.Y + dy);
-					if (!InsideR(NC) || Near[Local(NC)] == INDEX_NONE)
+					if (!InsideR(NC) || Near[Local(NC)] == INDEX_NONE || (Pass == 0 && Built(NC)))
 					{
 						continue;
 					}
@@ -2197,6 +2377,27 @@ void UVLGrid::DebugDraw(const FVector& Around, float Radius, float Seconds) cons
 				const FNode& Node = Nodes[First[CI] + k];
 				const FColor Colour = Node.Region != Main ? FColor(255, 60, 200) : (Node.bNearWall ? FColor(255, 210, 40) : FColor(60, 255, 90));
 				DrawDebugPoint(World, NodePos(First[CI] + k) + FVector(0.f, 0.f, 8.f), 5.f, Colour, false, Seconds);
+			}
+		}
+	}
+	// (2026-12-02) and the posts of the water wall and the trap wall there (the grid's own sampling never sees them)
+	if (const AActor* Wall = WaterWall.Get())
+	{
+		TInlineComponentArray<UVLWaterWall*> Pieces(Wall);
+		for (const UVLWaterWall* Piece : Pieces)
+		{
+			if (!Piece->Body)
+			{
+				continue;
+			}
+			const FTransform Xf = Piece->GetComponentTransform();
+			for (const FKBoxElem& B : Piece->Body->AggGeom.BoxElems)
+			{
+				const FVector C = Xf.TransformPosition(B.Center);
+				if (FVector2D::Distance(FVector2D(C), FVector2D(Around)) < Radius + FMath::Max(B.X, B.Y))
+				{
+					DrawDebugBox(World, C, FVector(B.X, B.Y, B.Z) * 0.5f, FColor(255, 40, 40), false, Seconds, 0, 2.f);
+				}
 			}
 		}
 	}
@@ -2368,6 +2569,39 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 	// one edge: D filled in for where the body comes down beyond it; More: where it comes down farther out
 	constexpr float FallPace = 760.f;           // cm/s: AVLKing's RunSpeed
 	constexpr float FallGravity = 980.f * 1.6f; // (its GravityScale)
+	// (the owner, 2026-11-30: "tighten Stormcrag's invisible boundaries around actual traps") ... and a body that JUMPS
+	// off the edge at a run flies farther still (a hero: 9 m on the level, 12 to 13 m off a bank 6 m over a channel):
+	// over the water under a bank that gets no post of its own (the drop ends in the water) onto the strand beyond.
+	// Only onto ground to speak of (JumpNodes: 4 m2), and only down: nobody is kept from jumping UP a mountain
+	constexpr float JumpSpeed = VLRules::HeroJumpZ;
+	constexpr int32 JumpNodes = 16;
+	TArray<int32> Sizes;
+	{
+		int32 Most = 0;
+		for (const FNode& Node : Nodes)
+		{
+			Most = FMath::Max(Most, Node.Region);
+		}
+		Sizes.Init(0, Most + 1);
+		for (const FNode& Node : Nodes)
+		{
+			if (Node.Region > 0)
+			{
+				++Sizes[Node.Region];
+			}
+		}
+	}
+	// (per cell: it has a floor that is not the map's; the cells round every edge are looked through for those)
+	TArray<uint8> OffCell;
+	OffCell.Init(0, DimX * DimY);
+	for (int32 CI = 0; CI < DimX * DimY; ++CI)
+	{
+		for (int32 k = 0; k < Count[CI]; ++k)
+		{
+			const int32 R = Nodes[First[CI] + k].Region;
+			OffCell[CI] |= R > 0 && !IsMajor(R) ? 1 : 0;
+		}
+	}
 	auto Probe = [&](FDrop& D, TArray<FDrop>& More)
 	{
 		const FNode& Node = Nodes[D.From];
@@ -2387,6 +2621,7 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 		{
 			return;
 		}
+		const float Under = Hit.ImpactPoint.Z;      // (what lies under the middle of the cell stepped into)
 		float Z = 0.f;
 		bool bSteep = false;
 		if (!Step(P0, P, Node.Z, Z, bSteep))
@@ -2404,7 +2639,10 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 		// is not the map's, within the reach of a fall that deep and not behind the edge: the nearest few of each
 		// piece of ground are tried (the body taken straight out at the rim's height, then down: more than it would
 		// fly over, never less)
-		if (Node.Z - FMath::Max(Z, WaterZ[D.Cell]) <= StepHeight)
+		// (a drop it is by what lies under the cell, not by where the body first comes down: over a deep edge it
+		// first hangs on the lip it stepped off, a hand under the rim, and a run takes it on from there. 2026-11-30,
+		// Stormcrag: the banks beside a bridge's abutment, the channel under them and the strand beyond)
+		if (Node.Z - FMath::Max(FMath::Min(Z, Under), WaterZ[D.Cell]) <= StepHeight)
 		{
 			return;
 		}
@@ -2417,7 +2655,7 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 			int32 Node[3];
 			int32 Dist[3];
 		};
-		constexpr int32 MaxFar = 6, MaxReach = 16;
+		constexpr int32 MaxFar = 10, MaxReach = 28;
 		FFar Far[MaxFar];
 		int32 NumFar = 0;
 		for (int32 dy = -MaxReach; dy <= MaxReach; ++dy)
@@ -2431,12 +2669,18 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 					continue;
 				}
 				const int32 QI = CellIdx(QC);
-				for (int32 k = 0; k < Count[QI]; ++k)
+				for (int32 k = 0; OffCell[QI] != 0 && k < Count[QI]; ++k)
 				{
 					const FNode& Q = Nodes[First[QI] + k];
 					const float Deep = Node.Z - Q.Z;
-					if (Q.Region <= 0 || Q.Region == Node.Region || IsMajor(Q.Region) || Deep <= StepHeight
-						|| float(Dist) * Cell * Cell > FMath::Square(FallPace) * 2.f * Deep / FallGravity)
+					if (Q.Region <= 0 || Q.Region == Node.Region || IsMajor(Q.Region) || Deep <= StepHeight)
+					{
+						continue;
+					}
+					// (within a run off the edge; or within a running jump off it, onto ground to speak of)
+					const float Far2 = float(Dist) * Cell * Cell;
+					if (Far2 > FMath::Square(FallPace) * 2.f * Deep / FallGravity
+						&& (Sizes[Q.Region] < JumpNodes || Far2 > FMath::Square(FallPace * (JumpSpeed + FMath::Sqrt(FMath::Square(JumpSpeed) + 2.f * FallGravity * Deep)) / FallGravity)))
 					{
 						continue;
 					}
@@ -2719,33 +2963,44 @@ void UVLGrid::BuildTrapWall()
 	TArray<FDeadZone> Zones;
 	TArray<FBlindDrop> Blind;
 	FindDeadZones(Zones, &Blind);
-	constexpr float Over = 330.f;           // over the rim: over a unit's head, and over a hero's jump (2.8 m)
+	// over the rim: over a unit's head, and over a hero's jump with 70 cm to spare (3.5 m at 2.8 m, as it was 3.3; 1.9 m
+	// with the heroes' 1.21 m since 2026-12-01; the jump is the rules', so a higher one is fenced as well)
+	constexpr float Over = VLRules::HeroJumpZ * VLRules::HeroJumpZ / (2.f * 980.f * 1.6f) + 70.f;
 	constexpr float Under = 30.f;
 	const int32 N = DimX * DimY;
 	TArray<FVector2f> Span;
 	Span.SetNumUninitialized(N);
 	TArray<uint8> Has;
 	Has.Init(0, N);
-	int32 Posts = 0;
+	int32 Posts = 0, Lifted = 0;
 	// a post in the cell stepped into, from the floor the drop lands on to over the rim stepped off
 	auto Post = [&](int32 From, int32 C, float Floor)
 	{
 		const float Rim = Nodes[From].Z;
 		// (a floor higher up in this cell, a bridge's deck over the bank: the post's top stays under it)
 		float Cap = TNumericLimits<float>::Max();
+		// (the map's own ground lower down in this cell, the foot of a scarp a body runs or jumps off to come down on a
+		// trap farther out: the post's foot stays over the heads of those who walk there; it still stands in the
+		// way of whoever steps off the rim)
+		float Base = -TNumericLimits<float>::Max();
 		for (int32 k = 0; k < Count[C]; ++k)
 		{
-			const float Z = Nodes[First[C] + k].Z;
-			if (Z > Rim + StepHeight)
+			const FNode& Q = Nodes[First[C] + k];
+			if (Q.Z > Rim + StepHeight)
 			{
-				Cap = FMath::Min(Cap, Z - 50.f);
+				Cap = FMath::Min(Cap, Q.Z - 50.f);
+			}
+			else if (Q.Z < Rim - StepHeight && IsMajor(Q.Region))
+			{
+				Base = FMath::Max(Base, Q.Z + UnitHeight + 40.f);
 			}
 		}
-		const float Lo = Floor - Under, Hi = FMath::Min(Rim + Over, Cap);
-		if (Hi <= Rim)
+		const float Lo = FMath::Max(Floor - Under, Base), Hi = FMath::Min(Rim + Over, Cap);
+		if (Hi <= Rim || Hi <= Lo + 30.f)
 		{
 			return;
 		}
+		Lifted += Base > Floor - Under && !Has[C] ? 1 : 0;
 		if (Has[C])
 		{
 			Span[C] = FVector2f(FMath::Min(Span[C].X, Lo), FMath::Max(Span[C].Y, Hi));
@@ -2850,8 +3105,8 @@ void UVLGrid::BuildTrapWall()
 		AddWallPieces(Span, Has, Boxes, Pieces);
 	}
 	TrapPost = Has;
-	UE_LOG(LogSovereignRealms, Log, TEXT("GRID trap wall: %d dead zone(s): %d trap(s) and %d blind drop(s) fenced at the rim (%d cell(s), %d box(es) in %d piece(s)), %d ledge(s) left open (%d drop(s) lead off them); %.0f ms (vl.TrapWall)"),
-		Zones.Num(), Traps, Blind.Num(), Posts, Boxes, Pieces, Ledges, WaysOut.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID trap wall: %d dead zone(s): %d trap(s) and %d blind drop(s) fenced at the rim (%d cell(s), %d of them over the map's own ground at a scarp's foot, %d box(es) in %d piece(s)), %d ledge(s) left open (%d drop(s) lead off them); %.0f ms (vl.TrapWall)"),
+		Zones.Num(), Traps, Blind.Num(), Posts, Lifted, Boxes, Pieces, Ledges, WaysOut.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
 }
 
 bool UVLGrid::InTrap(const FVector& Feet) const
@@ -2947,7 +3202,17 @@ namespace
 			for (const UVLGrid::FDeadZone& Z : Zones)
 			{
 				Traps += Z.bWayOut ? 0 : 1;
-				const FVector From = Grid->NodePos(Z.EntryFrom[0]), To = Grid->NodePos(Z.EntryTo[0]);
+				// (the drop named: one off the map's own ground where there is one, for Tools/deadzone_audit.py --walk)
+				int32 Eg = 0;
+				for (int32 i = 0; i < Z.EntryFrom.Num(); ++i)
+				{
+					if (Grid->IsMajor(Grid->RegionOf(Z.EntryFrom[i])))
+					{
+						Eg = i;
+						break;
+					}
+				}
+				const FVector From = Grid->NodePos(Z.EntryFrom[Eg]), To = Grid->NodePos(Z.EntryTo[Eg]);
 				FString Exit(TEXT("; no way out"));
 				if (Z.bWayOut && Z.ExitFrom.Num() > 0)
 				{

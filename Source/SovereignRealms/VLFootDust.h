@@ -7,10 +7,16 @@
 class UMaterialInterface;
 
 /**
- * Puffs of dust kicked up by running feet: a small fixed pool of instanced cubes (as AVLAmbience's smoke), each one
- * drifting back and up, swelling a little and shrinking away. The owner calls Emit where a foot comes down and Advance
- * once a frame; nothing is allocated after BeginPlay, and they cast no shadow. Only characters that are given this
- * component raise dust (the hero has one; troops have none).
+ * Puffs of dust kicked up by running feet (and a gun's smoke, a stone's dust, a felled tree's: whoever owns one): a
+ * small fixed pool of instances, each one drifting back and up. The owner calls Emit where a foot comes down and
+ * Advance once a frame; nothing is allocated after BeginPlay, and they cast no shadow. Only characters that are given
+ * this component raise dust (the hero has one; troops have none).
+ *
+ * SOFT (2026-12-03, the owner: "the niagara effects dont have to be blocky ... same for dust etc."): each puff is a
+ * soft sprite, not a cube: an instance of the engine's plane drawn by /Game/FX/vfx/M_FX_Puff, which turns it to the
+ * camera and plays the library's smoke flipbook over its life (per-instance data: 0 how much of it is seen, 1 its
+ * age 0..1). It swells and thins away; it does not shrink. The same pool, the same one draw call. Where that material
+ * is missing the cubes of before are drawn (the material handed to Setup).
  */
 UCLASS(ClassGroup = "Voxel", meta = (BlueprintSpawnableComponent))
 class SOVEREIGNREALMS_API UVLFootDust : public UInstancedStaticMeshComponent
@@ -76,6 +82,7 @@ private:
 		float Yaw = 0.f;
 	};
 	TArray<FPuff> Puffs;
+	bool bSoft = false;
 	int32 Next = 0;
 	int32 Alive = 0;
 	FVector ParkAt = FVector::ZeroVector;      // where the unused cubes wait (the last place dust was raised)

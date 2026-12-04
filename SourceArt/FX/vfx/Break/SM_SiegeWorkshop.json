@@ -1,0 +1,81 @@
+{
+ "name": "SM_SiegeWorkshop",
+ "source": "SM_SiegeWorkshop.gltf",
+ "sections": [
+  {
+   "name": "SM_SiegeWorkshop_BrkBase",
+   "falls": false,
+   "triangles": 29722,
+   "caps": 0,
+   "bounds": [
+    [
+     -8.95,
+     -7.15,
+     -0.125
+    ],
+    [
+     8.7875,
+     7.0,
+     2.75
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Brk1",
+   "falls": true,
+   "triangles": 61704,
+   "caps": 40,
+   "bounds": [
+    [
+     -8.0,
+     -0.5,
+     -0.125
+    ],
+    [
+     8.375,
+     7.0,
+     3.75
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_SiegeWorkshop_Brk2",
+   "falls": true,
+   "triangles": 15908,
+   "caps": 18,
+   "bounds": [
+    [
+     -7.5,
+     0.625,
+     3.75
+    ],
+    [
+     0.5,
+     7.375,
+     7.0
+    ]
+   ],
+   "layer": 1
+  },
+  {
+   "name": "SM_SiegeWorkshop_Brk3",
+   "falls": true,
+   "triangles": 20324,
+   "caps": 36,
+   "bounds": [
+    [
+     0.5,
+     0.625,
+     3.75
+    ],
+    [
+     8.75,
+     7.375,
+     7.0
+    ]
+   ],
+   "layer": 1
+  }
+ ]
+}

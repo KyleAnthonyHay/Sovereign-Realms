@@ -10,11 +10,18 @@
                (UVLWaterLook, VLWaterLook.*: ShoreTex, ShoreRect, ShoreRange, ShoreOn). By the land the water is clear
                turquoise and a pebble bed shows through it, shifting with the view as if it lay BedDepth under the
                surface; from ShallowEnd out it is the middle blue, and from there to DeepStart it darkens to the deep
-               blue; a band of foam FoamWidth wide breaks along the shore; a gentle swell tilts the surface
+               blue; foam along the shore within FoamWidth of it: a thin broken line at the edge and threads of lace
+               off it (FoamLace: how few; FoamRiver: how much narrower on a river; FoamShow); a gentle swell tilts the surface
                (WaveSlope), in steps of two texels. Without the game's texture (the editor's viewport: ShoreOn 0) the
                water is DefaultDepth from the shore everywhere, with no foam. DepthOn 0: the flat water of before.
                Parameters (on MI_Vox_water, or a map's own instance): Shallow, Mid, Deep (colours), ShallowEnd,
                DeepStart, FoamWidth, BedShow, BedDepth, WaveSlope, DefaultDepth.
+               And it MOVES by what water it is (2026-12-03; the game's texture says so in its colour: red and green
+               the way a river runs, blue how open the water is): the open sea has a swell (bands of lighter and
+               darker water, SwellShade, a few whitecaps, Caps) and breakers running in to the shore (BreakGap cm
+               apart, BreakRate a second, from BreakReach cm out, Breakers their strength); a lake has the same, less;
+               a river's texture runs with its current (FlowRate cycles a second of FlowLen texels, FlowOn) with
+               streaks of foam on it.
   M_VoxLeaves  M_Voxel plus a small wind: every leaf cube bobs on its own and the crown leans a little.
 MI_Vox_water and MI_Vox_leaves are re-parented to them, so every mesh picks them up.
 """
@@ -113,10 +120,31 @@ if (up > 0.5)
     col = lerp(ca, cb, 0.45);
     // glints: the brightest texels of the two layers flare when they meet
     float g = saturate((max(ca.b, cb.b) - 0.72) * 6.0) * saturate((ca.g + cb.g) - 1.05) * 3.0;
-    Glint = saturate(g);
     // ---- depth, as it looks: by how far this point is from the shore (cm)
     float2 suv = (P.xy - Rect.xy) * Rect.zw;
-    float d = lerp(DefaultDepth, Texture2DSampleLevel(Shore, ShoreSampler, suv, 0).a * Range, ShoreOn);
+    float4 st = Texture2DSampleLevel(Shore, ShoreSampler, suv, 0);
+    float d = lerp(DefaultDepth, st.a * Range, ShoreOn);
+    // ---- what water this is (UVLWaterLook, 2026-12-03): st.rg the way a river runs (0.5: still water), st.b how open
+    // it is (1 the sea, less a lake, least a river). Without the game's texture: still water, half open.
+    float2 flow = (st.rg * 2.0 - 1.0) * ShoreOn;
+    float fl = saturate(length(flow) * 1.3) * FlowOn;
+    float open = lerp(0.6, st.b, ShoreOn);
+    // a river: the texture runs with the current in whole texels, two layers half a cycle apart, so it never jumps
+    float2 fdir = flow / max(length(flow), 0.001);
+    float p0 = frac(T * FlowRate), p1 = frac(T * FlowRate + 0.5);
+    float2 wuv = P.xy / 400.0;
+    float3 fa = Texture2DSample(Tex, TexSampler, wuv - fdir * floor(p0 * FlowLen) * texel).rgb;
+    float3 fb = Texture2DSample(Tex, TexSampler, wuv - fdir * floor(p1 * FlowLen) * texel + float2(0.5, 0.31)).rgb;
+    float fw = abs(1.0 - 2.0 * p0);
+    float3 fcol = lerp(fa, fb, fw);
+    col = lerp(col, fcol, fl);
+    // streaks of foam on the current: the texture's bright texels drawn out along it (sampled 2.5 times as long that way)
+    float2 suvw = wuv - fdir * dot(wuv, fdir) * 0.6;
+    float sa = Texture2DSample(Tex, TexSampler, suvw - fdir * floor(p0 * FlowLen) * texel * 0.4).b;
+    float sb = Texture2DSample(Tex, TexSampler, suvw - fdir * floor(p1 * FlowLen) * texel * 0.4 + float2(0.5, 0.31)).b;
+    float streak = (saturate((sa - 0.6) * 5.0) * (1.0 - fw) + saturate((sb - 0.6) * 5.0) * fw) * fl;
+    g *= 1.0 - fl;
+    Glint = saturate(g);
     float shallow = 1.0 - smoothstep(0.0, ShallowEnd, d);
     float deep = smoothstep(ShallowEnd * 0.6, DeepStart, d);
     float detail = dot(col, float3(0.3, 0.4, 0.3)) / 0.6;
@@ -127,20 +155,41 @@ if (up > 0.5)
     float3 bed = Texture2DSample(Bed, BedSampler, bp / 400.0).rgb;
     float see = shallow * shallow * BedShow;
     water = lerp(water, bed * Shallow * 2.2, see);
-    // foam along the shore: a band that comes and goes with the drifting texture
+    // foam along the shore (2026-12-03: it was one solid white band, which on a river read as snow on the banks): a
+    // thin broken line at the water's very edge, and off it threads of lace that come and go with the drifting
+    // texture, fewer the further out, fading; narrower on a river than on the sea
     float n = Texture2DSample(Tex, TexSampler, UV * 2.0 + floor(T * Speed * 0.6) * texel * float2(-1.0, 1.0)).b;
+    float n2 = Texture2DSample(Tex, TexSampler, UV * 3.0 + floor(T * Speed * 0.4) * texel * float2(1.0, -1.0) + float2(0.21, 0.67)).b;
     float reach = FoamWidth * (0.75 + 0.25 * sin(T * 0.9 + (P.x + P.y) * 0.004));
-    float foam = (1.0 - smoothstep(reach * 0.3, reach, d + (n - 0.62) * FoamWidth * 1.6)) * ShoreOn;
-    water = lerp(water, float3(0.92, 0.97, 1.0), saturate(foam) * 0.9);
-    col = lerp(col, water, DepthOn);
-    col = lerp(col, float3(0.86, 0.95, 1.0), saturate(g) * lerp(1.0, 1.0 - 0.6 * shallow, DepthOn));
-    // a gentle swell: the surface tilts a little, in steps of two texels (it mirrors the sky, so this is what is seen)
+    float fr = reach * lerp(FoamRiver, 1.0, saturate(open * 1.5));
+    float edge = 1.0 - smoothstep(0.0, fr, d);
+    float wet = 1.0 - smoothstep(fr * 0.08, fr * 0.22, d + (n - 0.6) * fr * 0.3);
+    float lace = saturate((n * n2 * 1.9 - lerp(FoamLace + 0.33, FoamLace, edge * edge)) * 5.0) * edge;
+    float foam = saturate(wet * 0.7 + lace * 0.65) * ShoreOn;
+    water = lerp(water, float3(0.92, 0.97, 1.0), foam * FoamShow);
+    // the swell (2026-12-03): long bands of lighter and darker water travelling over the open sea, less on a lake,
+    // hardly on a river; in steps of two texels as the tilt below
     float2 q = floor(P.xy / 12.5) * 12.5;
     float w1 = (q.x * 0.6 + q.y * 0.8) * 0.0105 + T * 0.9;
     float w2 = (q.x * -0.8 + q.y * 0.55) * 0.0061 - T * 0.6;
     float w3 = (q.x + q.y * 0.3) * 0.021 + T * 1.4;
+    float off = saturate(d / 600.0);
+    float sw = sin(w1) + 0.8 * sin(w2) + 0.35 * sin(w3);
+    // (it comes in sets: wide patches of it drifting over the sea, calm water between them, never one even stripe)
+    float sets = saturate(0.5 + 0.5 * sin(q.x * 0.0011 - q.y * 0.0007 + T * 0.10) + 0.45 * sin(q.x * 0.0006 + q.y * 0.0015 - T * 0.07));
+    water *= 1.0 + SwellShade * sw * open * (0.4 + 0.6 * off) * (0.25 + 0.75 * sets);
+    // a few whitecaps on the highest crests, far from the shore, on the sea only
+    float cap = saturate((sw - 1.5) * 4.0) * step(0.7, n) * saturate(open * 2.0 - 1.0) * off * Caps;
+    // breakers: thin broken lines of foam that run in to the shore one after another (not in a river's current)
+    float bph = frac(d / BreakGap + T * BreakRate + Texture2DSample(Tex, TexSampler, P.xy / 3200.0).g * 0.6);
+    float brk = step(bph, 0.13) * step(0.5, n) * (1.0 - smoothstep(BreakReach * 0.35, BreakReach, d)) * smoothstep(reach * 0.7, reach * 1.6, d)
+        * saturate(open * 1.6) * (1.0 - fl) * Breakers * ShoreOn;
+    water = lerp(water, float3(0.92, 0.97, 1.0), saturate(cap + brk + streak * 0.6));
+    col = lerp(col, water, DepthOn);
+    col = lerp(col, float3(0.86, 0.95, 1.0), saturate(g) * lerp(1.0, 1.0 - 0.6 * shallow, DepthOn));
+    // a gentle swell: the surface tilts a little, in steps of two texels (it mirrors the sky, so this is what is seen)
     float2 grad = float2(0.6, 0.8) * cos(w1) + float2(-0.8, 0.55) * cos(w2) * 0.8 + float2(1.0, 0.3) * cos(w3) * 0.35;
-    Wave = normalize(float3(-grad * WaveSlope * DepthOn * (0.4 + 0.6 * saturate(d / 600.0)), 1.0));
+    Wave = normalize(float3(-grad * WaveSlope * DepthOn * (0.4 + 0.6 * off) * lerp(0.3, 1.0, open) * (0.45 + 0.55 * sets), 1.0));
 }
 else
 {
@@ -179,7 +228,11 @@ def water():
                   ("DepthOn", g.scalar("DepthOn", 1.0)), ("DefaultDepth", g.scalar("DefaultDepth", 1100.0)),
                   ("Shallow", colour("Shallow", 0.13, 0.62, 0.55)), ("Mid", colour("Mid", 0.045, 0.27, 0.47)), ("Deep", colour("Deep", 0.012, 0.075, 0.23)),
                   ("ShallowEnd", g.scalar("ShallowEnd", 700.0)), ("DeepStart", g.scalar("DeepStart", 3200.0)), ("FoamWidth", g.scalar("FoamWidth", 150.0)),
-                  ("BedShow", g.scalar("BedShow", 0.6)), ("BedDepth", g.scalar("BedDepth", 70.0)), ("WaveSlope", g.scalar("WaveSlope", 0.05))],
+                  ("FoamRiver", g.scalar("FoamRiver", 0.5)), ("FoamLace", g.scalar("FoamLace", 0.72)), ("FoamShow", g.scalar("FoamShow", 0.8)),
+                  ("BedShow", g.scalar("BedShow", 0.6)), ("BedDepth", g.scalar("BedDepth", 70.0)), ("WaveSlope", g.scalar("WaveSlope", 0.05)),
+                  ("FlowOn", g.scalar("FlowOn", 1.0)), ("FlowRate", g.scalar("FlowRate", 0.3)), ("FlowLen", g.scalar("FlowLen", 96.0)),
+                  ("SwellShade", g.scalar("SwellShade", 0.055)), ("Caps", g.scalar("Caps", 0.5)), ("BreakGap", g.scalar("BreakGap", 420.0)),
+                  ("BreakRate", g.scalar("BreakRate", 0.22)), ("BreakReach", g.scalar("BreakReach", 1100.0)), ("Breakers", g.scalar("Breakers", 0.5))],
                  "pixel water", outputs=[("Glint", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1), ("Wave", CT.CMOT_FLOAT3)])
     vc = g.node(unreal.MaterialExpressionVertexColor)
     tint = g.node(unreal.MaterialExpressionVectorParameter, parameter_name="Tint", default_value=unreal.LinearColor(0.82, 0.95, 1.0, 1))
@@ -278,6 +331,24 @@ if (Mix > 0.0 && dl > 1.0e-4)
 """.replace("TEAM_GAIN", "1.5")
 
 
+RIM = """
+// The part taken as a ball round its middle: its outline is then an outline whatever way its blocks' flat faces look
+// (a cube's face has one normal: a rim from the faces alone lights whole faces or none). Round: how much of the ball.
+float3 Ns = normalize(P - C);
+float3 N = normalize(lerp(normalize(Nrm), Ns, Round));
+float3 V = normalize(Cam);
+float3 Ld = normalize(L.xyz + float3(0.0, 0.0, 0.001));
+float f = pow(saturate(1.0 - abs(dot(N, V))), Power);
+// the side the light stands on; and more of it looking towards the light (the moon behind them: the edge is lit)
+float l = saturate(dot(N, Ld) * 0.5 + 0.5);
+float back = 0.55 + 0.9 * saturate(-dot(V, Ld));
+float lum = dot(Base, float3(0.3, 0.59, 0.11));
+// (dark cloth and hair take less of it than steel and gold, but none stays black)
+// (and the night's cool fill: a share of its own colour, so the side away from the moon is dim, not black)
+return Rim.rgb * (f * l * l * back * Amount) * (0.35 + 1.6 * lum + 0.5 * Base) + (Base + 0.04) * Fill.rgb;
+"""
+
+
 def unit():
     """M_VoxUnit: M_Voxel for the units (the MI_King_<slot> instances, Tools/ue/import_king.py) plus the side's colour:
     "TeamMix" 1 turns the green cloth red (TEAM_SWAP). The enemy's units wear the twins MI_King_paint_Enemy and
@@ -302,8 +373,32 @@ def unit():
     em = g.node(unreal.MaterialExpressionMultiply)
     g.link(m2, em, "A")
     g.link(g.scalar("Emissive", 0.0), em, "B")
+    # THE RIM LIGHT (the owner, 2026-12-03: "pay attention to the rim light on the troops... how the sunlight, the
+    # moonlight, interacts with and reflects off"): the faces that turn away from the eye catch the light that is up,
+    # on the side it stands: gold from the low sun, blue from the moon, hardly anything at midday. The day and night
+    # says which (UVLDayNight -> MPC_DayNight: RimColor is the colour times its strength, LightDir points at the
+    # light). Without the collection (not built yet: Tools/ue/build_daynight.py) the material is as before.
+    mpc = eal.load_asset("/Game/FX/daynight/MPC_DayNight") if eal.does_asset_exist("/Game/FX/daynight/MPC_DayNight") else None
+    if mpc:
+        def collection(name):
+            c = g.node(unreal.MaterialExpressionCollectionParameter)
+            c.set_editor_property("collection", mpc)
+            c.set_editor_property("parameter_name", name)
+            return c
+        rim = g.custom(RIM, CT.CMOT_FLOAT3,
+                       [("Nrm", g.node(unreal.MaterialExpressionVertexNormalWS)), ("Cam", g.node(unreal.MaterialExpressionCameraVectorWS)),
+                        ("P", g.node(unreal.MaterialExpressionWorldPosition)), ("C", g.node(unreal.MaterialExpressionObjectPositionWS)),
+                        ("Rim", collection("RimColor")), ("L", collection("LightDir")), ("Base", m2), ("Fill", collection("FillColor")),
+                        ("Power", collection("RimPower")), ("Round", collection("RimRound")), ("Amount", g.scalar("Rim", 1.0))], "rim light")
+        add = g.node(unreal.MaterialExpressionAdd)
+        g.link(em, add, "A")
+        g.link(rim, add, "B")
+        em = add
     g.out(em, MP.MP_EMISSIVE_COLOR)
     g.finish()
+    if globals().get("UNIT_MATERIAL_ONLY"):
+        print("M_VoxUnit built (the material alone; rim light: %s)" % bool(mpc))
+        return
     # the units' instances that exist already move over to it (import_king.py parents new ones to it), and the two
     # with cloth get their enemy twin: a child instance, so it follows every other setting of its parent
     voxel = eal.load_asset(MAT_DIR + "/M_Voxel")

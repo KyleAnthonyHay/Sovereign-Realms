@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "VLBattle.generated.h"
 
 class AVLKing;
@@ -16,18 +18,37 @@ enum class EVLUnitKind : uint8;         // VLKing.h
 using FVLUnits = TArray<AVLKing*, TInlineAllocator<64>>;
 
 /** B: how long the paths the optimisation pass changed take (a test aid). `vl.Opt.Timing` starts the clocks; each
- *  further call logs the milliseconds a frame since the last and starts again. Off until first asked: no cost. */
+ *  further call logs the milliseconds a frame since the last and starts again. Off until first asked: no cost.
+ *  Each scope is also an Unreal Insights CPU event (VL_<slot>: seen when the game runs with -trace=cpu, or after
+ *  `trace.start cpu`; nothing is spent while the CPU channel is off) and a CSV profiler timing stat in category VL
+ *  (the columns VL/<slot> of every `csvprofile` capture, Tools/perf_game.py's included; off with `csvcategory VL`). */
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(SOVEREIGNREALMS_API, VL);
 struct SOVEREIGNREALMS_API FVLOptTiming
 {
 	enum { Steer, BattleTick, AutoCombat, Arrows, HudWorld, Shuffle, Ambience, Minimap, Num };
 	static bool bOn;
 	static double Seconds[Num];
 	static int32 Calls[Num];
+	static const ANSICHAR* const TraceNames[Num];      // "VL_Steer", ...
+	static const ANSICHAR* const CsvNames[Num];        // "Steer", ...
 	struct FScope
 	{
 		const int32 Slot;
 		const double Start;
-		explicit FScope(int32 InSlot) : Slot(InSlot), Start(bOn ? FPlatformTime::Seconds() : 0.0) {}
+#if CPUPROFILERTRACE_ENABLED
+		FCpuProfilerTrace::FDynamicEventScope Trace;
+#endif
+#if CSV_PROFILER
+		FScopedCsvStat Csv;
+#endif
+		explicit FScope(int32 InSlot) : Slot(InSlot), Start(bOn ? FPlatformTime::Seconds() : 0.0)
+#if CPUPROFILERTRACE_ENABLED
+			, Trace(TraceNames[InSlot], true)
+#endif
+#if CSV_PROFILER
+			, Csv(CsvNames[InSlot], CSV_CATEGORY_INDEX(VL))
+#endif
+		{}
 		~FScope() { if (Start != 0.0) { Seconds[Slot] += FPlatformTime::Seconds() - Start; ++Calls[Slot]; } }
 	};
 };
@@ -94,7 +115,20 @@ namespace VLRules
 	 *  the shore; one out on the water is beyond any blade (FindFoeIn, AVLKing's blow, UVLSwordsmanCombat). */
 	constexpr float MeleeShipReach = 320.f;
 	constexpr float MeleeShipRise = 450.f;
-	/** The king heals when nothing has hurt him for this long (s), this much of his most health a second (both kings). */
+	/** THE ECONOMY (the owner 2026-12-01): every price 25% dearer ("roughly 20 to 30% more expensive": buildings,
+	 *  their levels, the castle's, troops, Builders, the Spy, the catapult, Jonathan; rounded to 5), and every BUILDING
+	 *  time twice as long (sites and levels raised, the castle's too; troops' training unchanged). The tables keep the
+	 *  numbers of before; VLBuild::Specs and VLRules::Level apply these. */
+	constexpr float PriceScale = 1.25f;
+	constexpr float BuildTimeScale = 2.f;
+	inline int32 Priced(int32 Price) { return Price <= 0 ? Price : FMath::RoundToInt(Price * PriceScale / 5.f) * 5; }
+	/** A fingerprint of the economy (every price, time, housing and store: VLBuild::Specs, the levels, the troops,
+	 *  Jonathan, the ships, the repairs; VLPrices.cpp). Part of VLNet::Version(), so a game whose prices differ cannot
+	 *  join: the joining game's interface draws its own prices while the host charges its (the owner 2026-12-01: a
+	 *  build from before the +25% joined one from after it, and its cards showed the old prices). */
+	uint32 EconomyFingerprint();
+	/** The king heals when nothing has hurt him for this long (s), this much of his most health a second (both kings;
+	 *  Jonathan too, the owner 2026-12-01). */
 	constexpr float KingRestDelay = 8.f;
 	constexpr float KingRestRate = 0.04f;
 
@@ -139,10 +173,8 @@ namespace VLRules
 	 *  so its reach is as the enemy commander reckons it. */
 	inline int32 TowerGuards(int32 Level) { return FMath::Clamp(Level, 1, 3); }
 	constexpr float TowerGuardRestock = 40.f;
-	/** How far a defensive unit goes from its post after a foe before it turns back (cm). It goes for foes it can
-	 *  strike within that: a swordsman 22.4 m from where it stands, an archer her full 42 m. (It was 13 m, or the
-	 *  unit's sight of 16.9 / 19.5 m, which then was also how far troops noticed foes.) */
-	constexpr float DefensiveLeash = 2000.f;
+	/** (DefensiveLeash, a fixed 20 m, is gone: the owner, 2026-11-30, a Guard (defensive) troop pursues within a radius
+	 *  equal to its own view distance from its anchor, its post: UVLBattle::GuardRadius, UVLBattle::IsInPermittedArea.) */
 	/** An aggressive unit lets go of a chase at this many times its reach (unless it is being struck). */
 	constexpr float ChaseLetGo = 1.5f;
 	/** An aggressive unit on a fight of its own goes no further than this from where it took it up (cm), then walks
@@ -150,8 +182,25 @@ namespace VLRules
 	 *  orders is brought back by that order instead). With the longer reach a troop would otherwise run down one foe
 	 *  after another into the enemy's base. */
 	constexpr float AggressiveLeash = 5000.f;
-	/** Friends within this of a struck unit come to its help (cm; was 6.5 m). */
-	constexpr float HelpRadius = 1200.f;
+	/** THE RESPONSE RADIUS (the owner, 2026-11-30: "use a response radius for helping attacked allies"; was HelpRadius,
+	 *  12 m, until then). Friends within this of an ally that is PERSONALLY attacked (struck in the last 1.5 s; not one
+	 *  that is itself only helping: helpers never call more helpers, so no wave spreads) come to its help, platoon or
+	 *  not: idle ones, ones on a plain move of loose units (they walk on after) and ones on an attack order on a building
+	 *  (they go back to the building after). They are spread over the attackers (VLRules::AssignSlack's counts), and
+	 *  each keeps its own stance (Guard: inside its guard area; Hold: only what is already in its weapon's reach),
+	 *  the attacker within what it notices and reachable, and its guard limits. Never: a swordsman already fighting a
+	 *  troop, a unit walking back to its post, a member of a group moving in formation. 14 m: a little more than the
+	 *  width of a Line of ten (about 12 m), so a block answers as one, and well short of the 40 m at which troops notice
+	 *  foes (cm). Buildings use it too: troops of its side within this of a building that is struck come to its defence. */
+	constexpr float ResponseRadius = 1400.f;
+	/** AUTOMATIC TARGETS ARE SPREAD (the owner, 2026-11-30): a unit picking a foe of its own takes, among the foes within
+	 *  its acquire range, the one with the fewest of its side already on it, the nearest among equals; but each one
+	 *  already on a foe counts as this much more distance (cm). So a foe nearer by more than this wins over one with a
+	 *  friend fewer on him, and nobody runs far just to even the count: ten on ten in two lines take one each, ten on
+	 *  three split four / three / three, and a foe at one's elbow is kept over a free one more than 7 m further. A foe
+	 *  attacking the unit itself or a friend within ResponseRadius counts as one friend fewer (help the one attacked).
+	 *  Every kind the same (no priorities by class); an order to attack a foe (focus fire) is never second-guessed. */
+	constexpr float AssignSlack = 700.f;
 	/** An idle unit with no foe in its reach goes for the foe of a friend fighting within its reach, if that foe is
 	 *  no more than this beyond its reach (cm). */
 	constexpr float AssistExtra = 1000.f;
@@ -188,11 +237,11 @@ namespace VLRules
 	constexpr int32 JonathanCastleLevel = 3;
 	// his price: more than the castle's raise to level 4 (850 gold + 300 food) and well over the raise to 3 that
 	// unlocks him (550 + 150); it fits the level-3 castle's stores (1500 each) without a treasury or a granary
-	constexpr int32 JonathanGold = 900;
-	constexpr int32 JonathanFood = 400;
+	constexpr int32 JonathanGold = 1125;           // (900 / 400 until 2026-12-01: x PriceScale)
+	constexpr int32 JonathanFood = 500;
 	constexpr float JonathanRespawnSeconds = KingRespawnSeconds;
 	// (2026-11-29, the owner: "a bit quicker draw and release, and about twice the damage": his draw 0.62 > 0.50 s, his
-	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120)
+	// reach and nock 0.26 > 0.22 s each, the loose 0.24 > 0.18 s, on orders a shot every 3.0 > 2.6 s; his arrow 60 > 120; 2026-12-01, the owner: +40%, 120 > 168)
 	constexpr float JonathanDrawSeconds = 0.50f;     // the draw itself (the archer: 0.34). Button down to fully drawn: 0.94 s against her 0.86 (was 1.14)
 	constexpr float JonathanReachSeconds = 0.22f;    // to the quiver, and the nock (the archer: 0.26 each)
 	constexpr float JonathanLooseSeconds = 0.18f;    // the release (the archer: 0.24)
@@ -200,10 +249,12 @@ namespace VLRules
 	constexpr float JonathanShotInterval = 2.6f;     // on orders, seconds from shot to shot (the archer: 2.4; was 3.0)
 	constexpr float JonathanWalkSpeed = 520.f;       // cm/s (King David: 420; +24%)
 	constexpr float JonathanRunSpeed = 1000.f;       // cm/s (King David: 760; +32%)
-	// JUMPS (the owner 2026-11-30: every jump 50% higher, the heroes' twice that). A jump's height goes with the square of
-	// its speed off the ground, so the speeds go up by the square roots: 540 x sqrt(1.5) and 540 x sqrt(3).
-	constexpr float TroopJumpZ = 661.f;              // cm/s: every troop (was 540, about 0.93 m at GravityScale 1.6; now 1.4 m)
-	constexpr float HeroJumpZ = 935.f;               // cm/s: King David and Jonathan (2.8 m; they were 540 / 700)
+	// JUMPS (the owner 2026-12-01: "too much": back to the regular height of before 2026-11-30, 0.93 m (540 cm/s), plus 20%
+	// for every troop, archers too; the two heroes a little more, plus 30%; the catapult none). A jump's height is v^2 / 2g
+	// with g = 980 x GravityScale 1.6 = 1568 cm/s^2 (AVLKing, no world override), so the speed goes up by the square root.
+	constexpr float TroopJumpZ = 592.f;              // cm/s: swordsman, spy, builder, any other kind: 540 x sqrt(1.2), 1.12 m (661 / 1.39 m on 2026-11-30)
+	constexpr float ArcherJumpZ = TroopJumpZ;        // cm/s: the regular archer, as the other troops (935 / 2.79 m on 2026-11-30)
+	constexpr float HeroJumpZ = 616.f;               // cm/s: King David and Jonathan: 540 x sqrt(1.3), 1.21 m (1048 / 3.50 m on 2026-11-30)
 	constexpr float JonathanJumpZ = HeroJumpZ;
 	// THE CASTLE'S CORNERS (the owner's call, 2026-11-23; VLCastleCorners.cpp). The castle's archers (its level's Archers:
 	// 1, 2, 2, 3, 3, 4, 4) stand one to a corner turret, the front two first, then the back two: four at most. Each
@@ -485,6 +536,19 @@ public:
 	AActor* BuildingAt(const FVector& P, int32 Team, float Extra = 0.f) const;
 	/** Its front door: where recruits appear (buildings face their local +Y) and its rally point by default. */
 	void FrontOf(const AActor* Building, FVector& OutDoor, FVector& OutRally, FVector& OutFront) const;
+	/**
+	 * SPREAD ROUND A BUILDING (the owner, 2026-12-01: "where it's one building, they should also spread out across the
+	 * surface area of that building"; VLSiegeSlots.cpp). Each side keeps places round every building it attacks: for
+	 * blades, three rows along the footprint's edge (70, 170, 270 cm out: all within a blow's reach), 1.1 m apart; for
+	 * bows, one row at Out cm from it. A unit gets the free place nearest it (the front row first: a crowd wraps round the
+	 * walls before it stands two deep) and keeps it while it attacks that building; a place is free again once its holder
+	 * falls or goes for something else. Places on no ground of the unit's own (water, a cliff, another building) are not
+	 * given; one it could not get to (bNext) is passed over for a while and the next nearest given. False: no place (no
+	 * grid, not a building): the caller's own way.
+	 */
+	bool SiegeSlot(const AVLKing* Unit, const AActor* Building, bool bRanged, float Out, bool bNext, FVector& OutPoint);
+	/** The unit gives its places up (it attacks something else now). */
+	void ReleaseSiegeSlot(const AVLKing* Unit);
 
 	// ---- health and damage
 	/** Amount from By (a unit, a building, or null) of team ByTeam. Returns the damage done. */
@@ -603,6 +667,34 @@ public:
 
 	// ---- orders the commander gives (the player's are UVLCommand's): a move on which they fight what they meet
 	void AttackMove(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun, uint8 Shape);
+	/**
+	 * THE WALK BACK TO ITS POST (the owner, 2026-11-30: "troops returning to their guard post go directly"): a unit
+	 * that let go of a chase, a defensive one past its leash or with its fight over, one holding its ground stepping
+	 * back. It walks straight to its post (Post): no attack-move, nothing of its own (fighting back, coming to help, a
+	 * foe in sight) stops it or turns it aside; an archer shoots on the way (UVLArcherCombat::SetMoveTarget) without
+	 * stopping. Any other order ends it. IsReturningToPost: it is on that walk now.
+	 */
+	void ReturnToPost(AVLKing* Unit);
+	bool IsReturningToPost(const AVLKing* Unit);
+	/**
+	 * THE PERMITTED AREA (the owner's troop hierarchy, 2026-11-30, priority 2: each troop's own stance). Where a unit
+	 * may go of its own accord (pursuit, self-defence, helping a friend), as a circle on the ground: its centre is the
+	 * unit's ANCHOR (AVLKing::Post: where the player last put it, by a move order or by setting its stance there; a
+	 * fight or a help never moves it), or, while it fights back on an order, the point it broke off at.
+	 *   Guard (EVLStance::Defensive)   its view distance (GuardRadius: 34.6 m a swordsman, 39.8 m an archer)
+	 *   Hold Position (EVLStance::Hold, or a hold order)   where it stands (150 cm): it strikes only what is in reach
+	 *   Aggressive                      VLRules::AggressiveLeash (50 m); none on an attack-move, a follow or a chain
+	 *   on guard of a ward (V)          UVLCommand::GuardLeash round the ward
+	 * IsInPermittedArea: is Point (a place to stand, Extra cm more allowed) inside it. The one test for every caller,
+	 * the auto-combat here and the combat components' approach (UVLSwordsmanCombat / UVLArcherCombat may ask it for the
+	 * spot they mean to walk to). CanPursue: may it go for Target, i.e. is Target within its weapon's reach of the area.
+	 */
+	bool IsInPermittedArea(const AVLKing* Unit, const FVector& Point, float Extra = 0.f) const;
+	bool CanPursue(const AVLKing* Unit, const AActor* Target) const;
+	/** A Guard troop's pursuit radius round its anchor: its own view distance (the fog's, on flat ground). */
+	static float GuardRadius(const AVLKing* Unit);
+	/** Where the permitted area is centred and how wide (< 0: no limit). */
+	void PermittedArea(const AVLKing* Unit, FVector& OutCentre, float& OutRadius) const;
 	/** Every living unit of a team (Troops: not the king). */
 	void GetUnits(int32 Team, TArray<AVLKing*>& Out, bool bTroopsOnly = false) const;
 
@@ -669,7 +761,7 @@ private:
 	void ScanBuildings();
 	void ApplyLevel(FVLBuildingState& B, bool bFull);
 	void TickEconomy(float Dt);
-	/** A king left alone (no blow for VLRules::KingRestDelay s) gets his health back at VLRules::KingRestRate a second. */
+	/** A king (and Jonathan) left alone (no blow for VLRules::KingRestDelay s) gets his health back at VLRules::KingRestRate a second. */
 	void TickKingRest(float Dt);
 	void TickTraining(float Dt);
 	void TickUpgrades(float Dt);
@@ -726,7 +818,80 @@ private:
 	/** The best foe for a unit to go for within Range of it (troops before buildings), or null. */
 	AActor* FindFoe(const AVLKing* Unit, float Range, bool bUnitsOnly = false) const;
 	AActor* FindFoeIn(const AVLKing* Unit, float Range, bool bUnitsOnly, const TArrayView<AVLKing* const>& Among) const;
+	/** One look of TickAutoCombat's bookkeeping: who is on whom (each living unit's combat target, kept up to date as
+	 *  units pick, VLRules::AssignSlack) and who calls for help against whom (a unit struck a moment ago by a foe's
+	 *  unit, if it is not itself only helping). */
+	struct FVLAssign
+	{
+		TMap<const AActor*, int32> On;                      // foe -> how many are on it
+		TMap<const AVLKing*, AActor*> TargetOf;              // unit -> its combat target
+		TMap<const AActor*, TArray<const AVLKing*, TInlineAllocator<4>>> Victims;    // a foe's unit -> the units it struck (that call for help)
+		int32 Count(const AActor* T) const { const int32* N = T ? On.Find(T) : nullptr; return N ? *N : 0; }
+		void Set(const AVLKing* U, AActor* T)
+		{
+			if (AActor** Old = TargetOf.Find(U); Old && *Old)
+			{
+				if (int32* N = On.Find(*Old))
+				{
+					*N = FMath::Max(0, *N - 1);
+				}
+			}
+			TargetOf.Add(U, T);
+			if (T)
+			{
+				++On.FindOrAdd(T);
+			}
+		}
+		void Reset() { On.Reset(); TargetOf.Reset(); Victims.Reset(); }
+	};
+	FVLAssign Assign;
+	/**
+	 * The foe a unit goes for of its own (VLRules::AssignSlack): of the foes' troops within Range (as FindFoe notices
+	 * them), the one with the fewest already on it, the nearest among equals, that a blade can get at (CanGetAt) and
+	 * that Accept takes (guard limits). bHelpOnly: only a foe attacking the unit or a friend within
+	 * VLRules::ResponseRadius of it. No troop: a ship or a building as FindFoe has them (not for bUnitsOnly / bHelpOnly).
+	 */
+	AActor* PickFoe(const AVLKing* Unit, float Range, bool bUnitsOnly, bool bHelpOnly, TFunctionRef<bool(const AActor*)> Accept) const;
+	/** Is Foe attacking Unit itself or a friend of Unit's within VLRules::ResponseRadius of it (this look's Assign)? */
+	bool AttacksNear(const AActor* Foe, const AVLKing* Unit) const;
+	/** Can Unit get at Foe to strike it: in Reach now, or there is ground of its own (connected to where it stands,
+	 *  UVLGrid's regions) within Reach of it. (A tower over the water, a foe on another island: no.) */
+	bool CanGetAt(const AVLKing* Unit, const AActor* Foe, float Reach) const;
+	/** Units walking back to their post (ReturnToPost): where that walk ends. */
+	TMap<TWeakObjectPtr<AVLKing>, FVector> Returning;
+	/** Units fighting back on an order (a saved walk or attack): where they broke off (their permitted area's centre
+	 *  meanwhile; the anchor itself does not move). */
+	TMap<TWeakObjectPtr<AVLKing>, FVector> BreakOff;
+	/** Units given an order by their commander (NoteOrdered): their anchor is set where they stand once that order is
+	 *  done (a move: where it arrived; Stop, Hold: at once). */
+	TSet<TWeakObjectPtr<AVLKing>> ReAnchor;
+	/** Units in a fight only to help a friend: they never call for help themselves (no chain of helpers). */
+	TSet<TWeakObjectPtr<AVLKing>> Helping;
 	FVLSoundSet* Sounds(const TCHAR* Base);
+	/** A side's places round one building (SiegeSlot; VLSiegeSlots.cpp). */
+	struct FSiegeRing
+	{
+		TWeakObjectPtr<AActor> Building;
+		int32 Team = 0;
+		bool bRanged = false;
+		float Out = 0.f;                                // (bows: how far out the row is)
+		TArray<FVector> Points;                         // where the places are meant to be
+		TArray<FVector> Spot;                           // the ground there (a node of the path grid)
+		TArray<int32> Region;                           // its ground's region (UVLGrid); INDEX_NONE: nowhere to stand
+		TArray<uint8> Row;
+		TArray<TWeakObjectPtr<AVLKing>> Holder;
+		TArray<double> BlockedUntil;
+		double CheckedAt = -100.0;                      // the ground under the places last looked at
+		double UsedAt = 0.0;
+	};
+	TArray<FSiegeRing> SiegeRings;
+	void MakeSiegeRing(FSiegeRing& R) const;
+	void CheckSiegeGround(FSiegeRing& R) const;
+	bool HoldsSiegeSlot(const FSiegeRing& R, int32 i, const AVLKing* Asking) const;
+public:
+	/** vl.SiegeSlots: each side's places round the buildings it attacks, who holds them, and how far round they go. */
+	void LogSiegeSlots() const;
+private:
 
 	TArray<FVLBuildingState> Buildings;
 	// buildings by actor (FindBuilding): rebuilt when the array changes (RegisterBuilding, Forget)

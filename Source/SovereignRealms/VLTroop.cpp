@@ -12,7 +12,7 @@ AVLTroop::AVLTroop()
 	bTroop = true;
 	bFootDust = false;
 	bFootsteps = false;
-	GetCharacterMovement()->JumpZVelocity = VLRules::TroopJumpZ;   // (Jonathan: VLRules::JonathanJumpZ in BeginPlay)
+	GetCharacterMovement()->JumpZVelocity = VLRules::TroopJumpZ;   // (an archer: VLRules::ArcherJumpZ, Jonathan: VLRules::JonathanJumpZ, the catapult: 0, in BeginPlay)
 	DisplayName = TEXT("Troop");
 	UnitKind = TEXT("Swordsman");
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -52,6 +52,10 @@ void AVLTroop::BeginPlay()
 			Bow->CarryArmPitch = 32.f;
 		}
 	}
+	else if (KindId() == EVLUnitKind::Archer)
+	{
+		GetCharacterMovement()->JumpZVelocity = VLRules::ArcherJumpZ;   // a regular archer: as high as the other troops (1.12 m since 2026-12-01)
+	}
 	else if (KindId() == EVLUnitKind::Spy)
 	{
 		// THE SPY's weak bow (VLRules::Spy*): the archer's, weaker, slower and shorter
@@ -81,9 +85,11 @@ void AVLTroop::BeginPlay()
 	if (IsSiege())
 	{
 		// THE CATAPULT: a heavy machine on wheels. It gets under way and comes to a halt slowly, turns slowly, and
-		// does not jump (its pace, 210 / 280 cm/s, is its rules': the block above).
-		GetCharacterMovement()->MaxAcceleration = 420.f;
-		GetCharacterMovement()->BrakingDecelerationWalking = 900.f;
+		// does not jump (its pace, 378 / 684 cm/s, 90% of a swordsman's, is its rules': the block above). Its pace was 210 /
+		// 280 until 2026-11-30: acceleration and braking went up with it (x1.8, from 420 / 900), so it gets under way
+		// and halts in the same time as before (0.5 s to its walking pace).
+		GetCharacterMovement()->MaxAcceleration = 756.f;
+		GetCharacterMovement()->BrakingDecelerationWalking = 1620.f;
 		GetCharacterMovement()->RotationRate = FRotator(0.f, 110.f, 0.f);
 		GetCharacterMovement()->JumpZVelocity = 0.f;
 	}

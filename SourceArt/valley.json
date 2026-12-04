@@ -1,0 +1,5452 @@
+{
+ "name": "The Valley",
+ "map": "/Game/Maps/L_Valley",
+ "camera": {
+  "pos": [
+   0.0,
+   -300.0,
+   53.75
+  ],
+  "target": [
+   0.0,
+   95.02057988188756,
+   -9.168530416541863
+  ],
+  "hfov": 50.0,
+  "az": 0.0,
+  "el": 9.05,
+  "width": 1672,
+  "height": 941
+ },
+ "terrain": {
+  "cell": 0.5,
+  "half": 320.0,
+  "chunk": 160,
+  "zmin": -1.5,
+  "top": 93.5,
+  "surfaces": [
+   "grass",
+   "dirt",
+   "stone",
+   "gravel",
+   "stone_mossy",
+   "cobble",
+   "snow",
+   "leaves",
+   "grass_side",
+   "path",
+   "farleaf"
+  ]
+ },
+ "spawn": {
+  "pos": [
+   -214.0,
+   -30.0,
+   40.0
+  ],
+  "yaw": 0.0
+ },
+ "places": {
+  "plaza": [
+   -206.0,
+   -20.0
+  ],
+  "plaza1": [
+   216.0,
+   -226.0
+  ],
+  "glade": [
+   7.4,
+   -250.4
+  ],
+  "middle": [
+   14.375,
+   -99.0
+  ],
+  "bridges": {
+   "main": {
+    "a": [
+     9.125,
+     -95.625
+    ],
+    "b": [
+     19.625,
+     -102.375
+    ],
+    "z": 4.5
+   },
+   "north": {
+    "a": [
+     94.0,
+     191.0
+    ],
+    "b": [
+     101.0,
+     191.0
+    ],
+    "z": 15.0
+   }
+  }
+ },
+ "teams": {
+  "0": {
+   "name": "player",
+   "castle": {
+    "key": "castle0",
+    "kind": "Castle",
+    "mesh": "SM_Castle",
+    "team": 0,
+    "pos": [
+     -230.0,
+     -30.0,
+     40.0
+    ],
+    "yaw": 90.0,
+    "pos_ue": [
+     -23000.0,
+     3000.0,
+     4000.0
+    ]
+   },
+   "bridge_end": {
+    "pos": [
+     9.125,
+     -95.625,
+     4.5
+    ],
+    "pos_ue": [
+     912.5,
+     9562.5,
+     450.0
+    ]
+   }
+  },
+  "1": {
+   "name": "enemy",
+   "castle": {
+    "key": "castle1",
+    "kind": "Castle",
+    "mesh": "SM_Castle",
+    "team": 1,
+    "pos": [
+     240.0,
+     -235.0,
+     42.0
+    ],
+    "yaw": -90.0,
+    "pos_ue": [
+     24000.0,
+     23500.0,
+     4200.0
+    ]
+   },
+   "bridge_end": {
+    "pos": [
+     19.625,
+     -102.375,
+     4.5
+    ],
+    "pos_ue": [
+     1962.5,
+     10237.5,
+     450.0
+    ]
+   }
+  }
+ },
+ "markers": [
+  {
+   "tag": "TeamStart:0",
+   "pos": [
+    -214.0,
+    -30.0,
+    40.0
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Rally:0",
+   "pos": [
+    -190.0,
+    -34.0,
+    40.0
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "TeamStart:1",
+   "pos": [
+    224.0,
+    -235.0,
+    42.0
+   ],
+   "yaw": 180.0
+  },
+  {
+   "tag": "Rally:1",
+   "pos": [
+    200.0,
+    -231.0,
+    42.0
+   ],
+   "yaw": 180.0
+  },
+  {
+   "tag": "Middle",
+   "pos": [
+    14.375,
+    -99.0,
+    2.0
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Bridge",
+   "pos": [
+    14.375,
+    -99.0,
+    2.0
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "NorthBridge",
+   "pos": [
+    97.5,
+    191.0,
+    12.5
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Knoll",
+   "pos": [
+    -51.5,
+    7.0,
+    41.75
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Meadow",
+   "pos": [
+    7.4,
+    -250.4,
+    38.12
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "NorthMine",
+   "pos": [
+    165.0,
+    211.0,
+    31.75
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Landmass",
+   "pos": [
+    -150.0,
+    220.0,
+    47.5
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Landmass",
+   "pos": [
+    220.0,
+    120.0,
+    52.5
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Landmass",
+   "pos": [
+    -200.0,
+    -230.0,
+    36.88
+   ],
+   "yaw": 0.0
+  },
+  {
+   "tag": "Landmass",
+   "pos": [
+    150.0,
+    -120.0,
+    31.75
+   ],
+   "yaw": 0.0
+  }
+ ],
+ "stream": [
+  [
+   94.38,
+   329.75,
+   15.81
+  ],
+  [
+   90.62,
+   292.25,
+   15.19
+  ],
+  [
+   89.38,
+   258.5,
+   14.64
+  ],
+  [
+   90.62,
+   228.5,
+   14.17
+  ],
+  [
+   94.38,
+   202.25,
+   13.78
+  ],
+  [
+   100.62,
+   179.75,
+   13.47
+  ],
+  [
+   105.0,
+   158.5,
+   13.16
+  ],
+  [
+   107.5,
+   138.5,
+   12.84
+  ],
+  [
+   108.12,
+   119.75,
+   12.53
+  ],
+  [
+   106.88,
+   102.25,
+   12.22
+  ],
+  [
+   103.75,
+   86.0,
+   11.83
+  ],
+  [
+   98.75,
+   71.0,
+   11.36
+  ],
+  [
+   91.88,
+   57.25,
+   10.81
+  ],
+  [
+   83.12,
+   44.75,
+   10.19
+  ],
+  [
+   74.92,
+   31.94,
+   9.56
+  ],
+  [
+   67.27,
+   18.81,
+   8.94
+  ],
+  [
+   60.16,
+   5.38,
+   8.31
+  ],
+  [
+   53.59,
+   -8.38,
+   7.69
+  ],
+  [
+   47.97,
+   -20.88,
+   7.06
+  ],
+  [
+   43.28,
+   -32.12,
+   6.44
+  ],
+  [
+   39.53,
+   -42.12,
+   5.81
+  ],
+  [
+   36.72,
+   -50.88,
+   5.19
+  ],
+  [
+   33.83,
+   -59.08,
+   4.64
+  ],
+  [
+   30.86,
+   -66.73,
+   4.17
+  ],
+  [
+   27.81,
+   -73.84,
+   3.78
+  ],
+  [
+   24.69,
+   -80.41,
+   3.47
+  ],
+  [
+   21.64,
+   -86.42,
+   3.23
+  ],
+  [
+   18.67,
+   -91.89,
+   3.08
+  ],
+  [
+   15.78,
+   -96.81,
+   3.0
+  ],
+  [
+   12.97,
+   -101.19,
+   3.0
+  ],
+  [
+   10.08,
+   -105.25,
+   2.94
+  ],
+  [
+   7.11,
+   -109.0,
+   2.81
+  ],
+  [
+   4.06,
+   -112.44,
+   2.62
+  ],
+  [
+   0.94,
+   -115.56,
+   2.38
+  ],
+  [
+   -1.95,
+   -118.38,
+   2.19
+  ],
+  [
+   -4.61,
+   -120.88,
+   2.06
+  ],
+  [
+   -7.03,
+   -123.06,
+   2.0
+  ],
+  [
+   -9.22,
+   -124.94,
+   2.0
+  ],
+  [
+   -11.41,
+   -127.98,
+   1.94
+  ],
+  [
+   -13.59,
+   -132.2,
+   1.81
+  ],
+  [
+   -15.78,
+   -137.59,
+   1.62
+  ],
+  [
+   -17.97,
+   -144.16,
+   1.38
+  ],
+  [
+   -20.47,
+   -151.27,
+   1.19
+  ],
+  [
+   -23.28,
+   -158.92,
+   1.06
+  ],
+  [
+   -26.41,
+   -167.12,
+   1.0
+  ],
+  [
+   -29.84,
+   -175.88,
+   1.0
+  ],
+  [
+   -33.67,
+   -186.34,
+   0.94
+  ],
+  [
+   -37.89,
+   -198.53,
+   0.81
+  ],
+  [
+   -42.5,
+   -212.44,
+   0.63
+  ],
+  [
+   -47.5,
+   -228.06,
+   0.38
+  ],
+  [
+   -52.31,
+   -245.0,
+   0.16
+  ],
+  [
+   -56.94,
+   -263.25,
+   -0.03
+  ],
+  [
+   -61.38,
+   -282.81,
+   -0.19
+  ],
+  [
+   -65.62,
+   -303.69,
+   -0.31
+  ],
+  [
+   -68.06,
+   -325.28,
+   -0.44
+  ],
+  [
+   -68.69,
+   -347.59,
+   -0.56
+  ]
+ ],
+ "buildable": [
+  {
+   "name": "town0",
+   "team": 0,
+   "z": 40.0,
+   "centre": [
+    -215,
+    -30
+   ],
+   "radii": [
+    55,
+    70
+   ],
+   "kind": "build"
+  },
+  {
+   "name": "town1",
+   "team": 1,
+   "z": 42.0,
+   "centre": [
+    225,
+    -235
+   ],
+   "radii": [
+    62,
+    55
+   ],
+   "kind": "build"
+  },
+  {
+   "name": "flat_n",
+   "team": null,
+   "z": 25.625,
+   "centre": [
+    66.0,
+    210.0
+   ],
+   "radii": [
+    14.0,
+    11.0
+   ],
+   "kind": "flat"
+  },
+  {
+   "name": "flat_v",
+   "team": null,
+   "z": 21.5,
+   "centre": [
+    78.0,
+    144.0
+   ],
+   "radii": [
+    12.0,
+    10.0
+   ],
+   "kind": "flat"
+  },
+  {
+   "name": "flat_e",
+   "team": null,
+   "z": 14.125,
+   "centre": [
+    48.0,
+    48.0
+   ],
+   "radii": [
+    11.0,
+    9.0
+   ],
+   "kind": "flat"
+  },
+  {
+   "name": "flat_s",
+   "team": null,
+   "z": 4.75,
+   "centre": [
+    -60.0,
+    -174.0
+   ],
+   "radii": [
+    12.0,
+    10.0
+   ],
+   "kind": "flat"
+  },
+  {
+   "name": "flat_k1",
+   "team": null,
+   "z": 32.875,
+   "centre": [
+    -96.0,
+    -42.0
+   ],
+   "radii": [
+    11.0,
+    9.0
+   ],
+   "kind": "flat"
+  },
+  {
+   "name": "flat_k2",
+   "team": null,
+   "z": 12.125,
+   "centre": [
+    12.0,
+    -18.0
+   ],
+   "radii": [
+    10.0,
+    8.0
+   ],
+   "kind": "flat"
+  },
+  {
+   "name": "flat_k3",
+   "team": null,
+   "z": 11.25,
+   "centre": [
+    -48.0,
+    -90.0
+   ],
+   "radii": [
+    10.0,
+    8.0
+   ],
+   "kind": "flat"
+  }
+ ],
+ "sky": {
+  "clouds": [],
+  "flocks": [
+   [
+    0.0,
+    -150.0,
+    70.0,
+    60.0
+   ],
+   [
+    -215.0,
+    -30.0,
+    90.0,
+    70.0
+   ],
+   [
+    225.0,
+    -235.0,
+    90.0,
+    70.0
+   ],
+   [
+    150.0,
+    190.0,
+    90.0,
+    70.0
+   ]
+  ],
+  "birds_per_flock": 6
+ },
+ "trees": {
+  "clear": {
+   "A": 3.6,
+   "B": 3.4,
+   "C": 2.2,
+   "D": 1.3
+  },
+  "margin": 1.5
+ },
+ "instances": [
+  {
+   "mesh": "SM_Castle",
+   "pos": [
+    -230.0,
+    -30.0,
+    40.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 0
+  },
+  {
+   "mesh": "SM_Castle",
+   "pos": [
+    240.0,
+    -235.0,
+    42.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 1
+  },
+  {
+   "mesh": "SM_WatchTower",
+   "pos": [
+    -80.0,
+    28.5,
+    46.75
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 0
+  },
+  {
+   "mesh": "SM_WatchTower",
+   "pos": [
+    160.0,
+    -240.0,
+    42.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 1
+  },
+  {
+   "mesh": "SM_Farmstead_A",
+   "pos": [
+    -246.0,
+    -82.0,
+    40.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 0
+  },
+  {
+   "mesh": "SM_Farmstead_B",
+   "pos": [
+    -246.0,
+    22.0,
+    40.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 0
+  },
+  {
+   "mesh": "SM_Farmstead_A",
+   "pos": [
+    262.0,
+    -198.0,
+    42.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 1
+  },
+  {
+   "mesh": "SM_Farmstead_B",
+   "pos": [
+    262.0,
+    -274.0,
+    42.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 1
+  },
+  {
+   "mesh": "SM_PlazaBanner",
+   "pos": [
+    -206.0,
+    -20.0,
+    40.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "village",
+   "team": 0
+  },
+  {
+   "mesh": "SM_PlazaBanner",
+   "pos": [
+    216.0,
+    -226.0,
+    42.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "village",
+   "team": 1
+  },
+  {
+   "mesh": "SM_Well",
+   "pos": [
+    -178.0,
+    30.0,
+    40.125
+   ],
+   "yaw": 15.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_Ruin_Arch",
+   "pos": [
+    -176.0,
+    -91.0,
+    40.125
+   ],
+   "yaw": 25.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_Ruin_Pillar_A",
+   "pos": [
+    -168.5,
+    -86.0,
+    40.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_Ruin_Block",
+   "pos": [
+    -182.5,
+    -95.5,
+    40.125
+   ],
+   "yaw": 40.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_Ruin_Block",
+   "pos": [
+    -171.0,
+    -95.0,
+    40.0
+   ],
+   "yaw": 80.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_HayStack",
+   "pos": [
+    174.0,
+    -190.0,
+    42.0
+   ],
+   "yaw": 20.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_HayBale",
+   "pos": [
+    178.5,
+    -187.5,
+    42.0
+   ],
+   "yaw": 70.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_HayBale",
+   "pos": [
+    171.0,
+    -194.5,
+    42.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_HayBale",
+   "pos": [
+    179.0,
+    -193.0,
+    42.0
+   ],
+   "yaw": 35.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_Ruin_Pillar_B",
+   "pos": [
+    173.0,
+    -281.0,
+    42.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_Ruin_Block",
+   "pos": [
+    178.0,
+    -285.0,
+    42.125
+   ],
+   "yaw": 15.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_Ruin_Pillar_C",
+   "pos": [
+    183.0,
+    -283.5,
+    42.25
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "village"
+  },
+  {
+   "mesh": "SM_MineCliff",
+   "pos": [
+    -215.0,
+    72.0,
+    39.99
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 0,
+   "tags": [
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_MineCart",
+   "pos": [
+    -212.0,
+    64.0,
+    40.0
+   ],
+   "yaw": 20.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_MineCliff",
+   "pos": [
+    298.0,
+    -235.0,
+    41.99
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": 1,
+   "tags": [
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_MineCart",
+   "pos": [
+    290.0,
+    -238.0,
+    42.0
+   ],
+   "yaw": -70.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_MineCliff",
+   "pos": [
+    165.0,
+    231.0,
+    30.49
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": "Neutral",
+   "tags": [
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_MineCart",
+   "pos": [
+    168.0,
+    223.0,
+    30.5
+   ],
+   "yaw": 20.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_NeutralBanner",
+   "pos": [
+    159.0,
+    223.0,
+    30.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_ValleyBridge",
+   "pos": [
+    14.375,
+    -99.0,
+    4.5
+   ],
+   "yaw": -122.74,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": "Neutral"
+  },
+  {
+   "mesh": "SM_Bridge",
+   "pos": [
+    97.5,
+    191.0,
+    15.04
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "buildings",
+   "team": "Neutral"
+  },
+  {
+   "mesh": "SM_FarmCottage_A",
+   "pos": [
+    -13.75,
+    -62.0,
+    10.5
+   ],
+   "yaw": 82.0,
+   "scale": 2.0,
+   "group": "village",
+   "decor": true
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -20.15,
+    -67.6,
+    10.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -7.35,
+    -67.6,
+    10.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_FarmCottage_B",
+   "pos": [
+    -19.0,
+    -23.0,
+    20.5
+   ],
+   "yaw": 78.0,
+   "scale": 2.0,
+   "group": "village",
+   "decor": true
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -25.4,
+    -28.6,
+    20.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -12.6,
+    -28.6,
+    20.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_FarmCottage_B",
+   "pos": [
+    -57.5,
+    -44.0,
+    30.0
+   ],
+   "yaw": 100.0,
+   "scale": 2.0,
+   "group": "village",
+   "decor": true
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -63.9,
+    -49.6,
+    30.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -51.1,
+    -49.6,
+    30.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_FarmCottage_A",
+   "pos": [
+    -61.0,
+    -2.5,
+    40.5
+   ],
+   "yaw": 84.0,
+   "scale": 2.0,
+   "group": "village",
+   "decor": true
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -67.4,
+    -8.1,
+    40.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -54.6,
+    -8.1,
+    40.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -44.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -43.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -42.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -41.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -40.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -39.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -38.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -37.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -36.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -35.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -11.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -10.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -9.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -8.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -7.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -6.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -5.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -4.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -3.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -2.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -1.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    -0.1,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    0.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    1.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    2.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    3.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    4.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    5.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    6.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Wheat",
+   "pos": [
+    7.9,
+    -34.1,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "plants"
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -12.0,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -9.9,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -7.8,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -5.7,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -3.6,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -1.5,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    0.6,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    2.7,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    4.8,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    6.9,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -12.0,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.0,
+    -45.0,
+    11.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.0,
+    -43.0,
+    11.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.0,
+    -41.0,
+    11.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.0,
+    -39.0,
+    11.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.0,
+    -37.0,
+    11.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.0,
+    -35.0,
+    11.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    9.0,
+    -45.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.0,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    6.9,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    4.8,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    2.7,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    0.6,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -1.5,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -3.6,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -5.7,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -7.8,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -9.9,
+    -33.0,
+    11.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.05,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    9.0,
+    -33.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -12.0,
+    -33.0,
+    11.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -12.0,
+    -35.0,
+    11.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -12.0,
+    -37.0,
+    11.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -12.0,
+    -39.0,
+    11.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -12.0,
+    -41.0,
+    11.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -12.0,
+    -43.0,
+    11.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -12.0,
+    -33.0,
+    11.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    27.777,
+    -257.803,
+    45.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    27.777,
+    -257.803,
+    45.0
+   ],
+   "yaw": 174.4,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.056918057963818,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    25.673,
+    -257.596,
+    44.875
+   ],
+   "yaw": 174.4,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.4092240772850824,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    22.661,
+    -257.313,
+    44.5
+   ],
+   "yaw": -179.18,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.1963734670479163,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    19.979,
+    -257.374,
+    44.25
+   ],
+   "yaw": -170.15,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0048089448372746,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    17.603,
+    -257.833,
+    44.125
+   ],
+   "yaw": -157.38,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.8490625000000099,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    15.563,
+    -258.773,
+    44.0
+   ],
+   "yaw": -140.19,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.7517365313060079,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    14.517,
+    -259.651,
+    43.875
+   ],
+   "yaw": -144.46,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.7096918345310297,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    13.491,
+    -260.392,
+    43.25
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    13.491,
+    -260.392,
+    43.25
+   ],
+   "yaw": -149.24,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.672064217541747,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    12.487,
+    -260.998,
+    43.0
+   ],
+   "yaw": -154.54,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.6396336842287054,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    11.505,
+    -261.477,
+    43.0
+   ],
+   "yaw": -160.35,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.6132253358268935,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    10.337,
+    -261.894,
+    42.625
+   ],
+   "yaw": -159.9,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.6002941987059285,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    9.195,
+    -262.312,
+    42.5
+   ],
+   "yaw": -159.44,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.5874002574905832,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    8.081,
+    -262.73,
+    42.375
+   ],
+   "yaw": -158.96,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.5745460164338391,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    6.993,
+    -263.148,
+    42.25
+   ],
+   "yaw": -158.46,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.5617342009349308,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    5.725,
+    -263.666,
+    42.125
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    5.725,
+    -263.666,
+    42.125
+   ],
+   "yaw": -150.8,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.6694305094864055,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    4.407,
+    -264.413,
+    42.0
+   ],
+   "yaw": -145.34,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.7857075334531487,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    3.01,
+    -265.384,
+    41.875
+   ],
+   "yaw": -141.31,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.9072721068021639,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    1.518,
+    -266.583,
+    41.625
+   ],
+   "yaw": -138.24,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    1.0322578408517904,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Straight",
+   "pos": [
+    -0.022,
+    -267.958,
+    41.625
+   ],
+   "yaw": -138.24,
+   "scale": 1.0,
+   "group": "props",
+   "scale3": [
+    0.7741933806388428,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    3.734,
+    -90.345,
+    6.375
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -12.309,
+    -80.111,
+    13.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -25.899,
+    -69.64,
+    15.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -39.367,
+    -66.094,
+    18.625
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -36.146,
+    -59.73,
+    21.125
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -32.37,
+    -47.92,
+    23.75
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -28.887,
+    -35.781,
+    26.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -41.543,
+    -25.424,
+    30.75
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -35.894,
+    -1.397,
+    36.75
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -47.439,
+    2.622,
+    40.125
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -62.146,
+    -8.855,
+    40.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -74.903,
+    -2.641,
+    45.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -96.438,
+    -7.154,
+    45.125
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -130.174,
+    -26.907,
+    42.25
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -155.0,
+    -32.1,
+    39.25
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    31.081,
+    -91.487,
+    5.625
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    53.031,
+    -75.113,
+    7.875
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    61.812,
+    -48.192,
+    9.875
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    83.016,
+    -17.636,
+    12.25
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    108.42,
+    22.383,
+    15.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    135.798,
+    68.035,
+    19.75
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    140.409,
+    123.69,
+    24.75
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    153.228,
+    167.794,
+    29.25
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    159.32,
+    195.577,
+    31.25
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -51.122,
+    53.061,
+    38.375
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -21.64,
+    106.312,
+    30.625
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    32.32,
+    146.693,
+    23.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    76.977,
+    180.67,
+    17.75
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    53.543,
+    -123.576,
+    10.875
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    55.122,
+    -151.061,
+    18.125
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    61.665,
+    -177.72,
+    25.375
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    62.199,
+    -200.92,
+    32.875
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    61.559,
+    -219.088,
+    39.125
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    47.571,
+    -240.174,
+    44.375
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    91.5,
+    193.4,
+    15.375
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    103.5,
+    188.6,
+    15.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    -196.0,
+    -26.0,
+    40.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    206.0,
+    -240.0,
+    42.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Fence_Post_Lantern",
+   "pos": [
+    159.0,
+    205.0,
+    32.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "group": "props"
+  },
+  {
+   "mesh": "SM_Tree2_B_Trunk",
+   "pos": [
+    -21.0,
+    -252.0,
+    28.0
+   ],
+   "yaw": 20,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_B_Leaves",
+   "pos": [
+    -21.0,
+    -252.0,
+    28.0
+   ],
+   "yaw": 20,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Trunk",
+   "pos": [
+    -13.0,
+    -245.0,
+    28.75
+   ],
+   "yaw": 140,
+   "scale": 0.95,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Leaves",
+   "pos": [
+    -13.0,
+    -245.0,
+    28.75
+   ],
+   "yaw": 140,
+   "scale": 0.95,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_A_Trunk",
+   "pos": [
+    -36.0,
+    -238.0,
+    13.375
+   ],
+   "yaw": 60,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_A_Leaves",
+   "pos": [
+    -36.0,
+    -238.0,
+    13.375
+   ],
+   "yaw": 60,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_B_Trunk",
+   "pos": [
+    21.5,
+    -254.5,
+    43.625
+   ],
+   "yaw": 200,
+   "scale": 0.66,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_B_Leaves",
+   "pos": [
+    21.5,
+    -254.5,
+    43.625
+   ],
+   "yaw": 200,
+   "scale": 0.66,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Trunk",
+   "pos": [
+    -27.0,
+    -266.0,
+    26.875
+   ],
+   "yaw": 300,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Leaves",
+   "pos": [
+    -27.0,
+    -266.0,
+    26.875
+   ],
+   "yaw": 300,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Trunk",
+   "pos": [
+    36.0,
+    -248.0,
+    44.125
+   ],
+   "yaw": 80,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Leaves",
+   "pos": [
+    36.0,
+    -248.0,
+    44.125
+   ],
+   "yaw": 80,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Trunk",
+   "pos": [
+    -33.75,
+    16.0,
+    35.25
+   ],
+   "yaw": 0,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Leaves",
+   "pos": [
+    -33.75,
+    16.0,
+    35.25
+   ],
+   "yaw": 0,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Trunk",
+   "pos": [
+    0.0,
+    -14.0,
+    16.125
+   ],
+   "yaw": 30,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Leaves",
+   "pos": [
+    0.0,
+    -14.0,
+    16.125
+   ],
+   "yaw": 30,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Trunk",
+   "pos": [
+    -30.0,
+    -82.75,
+    11.5
+   ],
+   "yaw": 10,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Leaves",
+   "pos": [
+    -30.0,
+    -82.75,
+    11.5
+   ],
+   "yaw": 10,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Trunk",
+   "pos": [
+    3.75,
+    -52.75,
+    10.5
+   ],
+   "yaw": 100,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Leaves",
+   "pos": [
+    3.75,
+    -52.75,
+    10.5
+   ],
+   "yaw": 100,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Trunk",
+   "pos": [
+    -42.5,
+    -33.0,
+    28.25
+   ],
+   "yaw": 50,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Leaves",
+   "pos": [
+    -42.5,
+    -33.0,
+    28.25
+   ],
+   "yaw": 50,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Trunk",
+   "pos": [
+    -85.0,
+    -24.0,
+    38.75
+   ],
+   "yaw": 170,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Leaves",
+   "pos": [
+    -85.0,
+    -24.0,
+    38.75
+   ],
+   "yaw": 170,
+   "scale": 0.9,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Trunk",
+   "pos": [
+    -72.5,
+    -4.0,
+    42.875
+   ],
+   "yaw": 20,
+   "scale": 0.8,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_C_Leaves",
+   "pos": [
+    -72.5,
+    -4.0,
+    42.875
+   ],
+   "yaw": 20,
+   "scale": 0.8,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Trunk",
+   "pos": [
+    -22.5,
+    -4.0,
+    28.75
+   ],
+   "yaw": 70,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Leaves",
+   "pos": [
+    -22.5,
+    -4.0,
+    28.75
+   ],
+   "yaw": 70,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Trunk",
+   "pos": [
+    -67.5,
+    -59.0,
+    25.5
+   ],
+   "yaw": 210,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Tree2_D_Leaves",
+   "pos": [
+    -67.5,
+    -59.0,
+    25.5
+   ],
+   "yaw": 210,
+   "scale": 1.0,
+   "group": "forest"
+  },
+  {
+   "mesh": "SM_Rock_E",
+   "pos": [
+    11.0,
+    -273.0,
+    42.312
+   ],
+   "yaw": 0,
+   "scale": 0.75,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_D",
+   "pos": [
+    13.5,
+    -274.5,
+    42.375
+   ],
+   "yaw": 90,
+   "scale": 0.8,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_B",
+   "pos": [
+    -8.0,
+    -274.0,
+    41.0
+   ],
+   "yaw": 30,
+   "scale": 0.7,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_C",
+   "pos": [
+    1.5,
+    -276.0,
+    41.625
+   ],
+   "yaw": 10,
+   "scale": 0.8,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_A",
+   "pos": [
+    6.0,
+    -262.0,
+    41.5
+   ],
+   "yaw": 50,
+   "scale": 0.6,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_B",
+   "pos": [
+    -31.25,
+    -166.5,
+    2.25
+   ],
+   "yaw": 0,
+   "scale": 1.0,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_D",
+   "pos": [
+    -11.25,
+    -141.5,
+    2.625
+   ],
+   "yaw": 40,
+   "scale": 0.9,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_A",
+   "pos": [
+    2.5,
+    -115.25,
+    1.5
+   ],
+   "yaw": 200,
+   "scale": 0.8,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_C",
+   "pos": [
+    12.5,
+    -125.25,
+    4.062
+   ],
+   "yaw": 10,
+   "scale": 1.0,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_C",
+   "pos": [
+    25.0,
+    -81.5,
+    2.5
+   ],
+   "yaw": 0,
+   "scale": 0.9,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_A",
+   "pos": [
+    40.0,
+    -56.5,
+    6.5
+   ],
+   "yaw": 100,
+   "scale": 0.9,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_D",
+   "pos": [
+    46.25,
+    -14.0,
+    9.375
+   ],
+   "yaw": 60,
+   "scale": 1.0,
+   "group": "rocks"
+  },
+  {
+   "mesh": "SM_Rock_B",
+   "pos": [
+    -22.5,
+    -99.0,
+    6.125
+   ],
+   "yaw": 160,
+   "scale": 0.8,
+   "group": "rocks"
+  }
+ ]
+}

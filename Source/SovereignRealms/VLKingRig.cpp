@@ -662,6 +662,7 @@ void AVLKing::RigLate(const FVLRigView& View)
 
 void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_RigLateUpdate);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	if (!World || !World->IsGameWorld() || GRigUnits.Num() == 0)
 	{
 		return;

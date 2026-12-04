@@ -1,6 +1,6 @@
 {
  "name": "SM_Dock_L1",
- "faces": 2198,
+ "faces": 2195,
  "collision": "none",
  "bounds": [
   [
@@ -17,5 +17,5 @@
  "lights": [],
  "lod_of": "SM_Dock",
  "voxel": 0.25,
- "triangles": 4396
+ "triangles": 4390
 }

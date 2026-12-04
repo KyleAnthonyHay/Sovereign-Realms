@@ -1,0 +1,19 @@
+{
+ "name": "SM_TroopShip_WreckB",
+ "faces": 3517,
+ "collision": "none",
+ "bounds": [
+  [
+   -0.375,
+   -1.25,
+   12.125
+  ],
+  [
+   2.875,
+   1.25,
+   17.375
+  ]
+ ],
+ "lights": [],
+ "wreck_of": "SM_TroopShip"
+}

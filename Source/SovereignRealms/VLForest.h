@@ -67,6 +67,9 @@ public:
 	UHierarchicalInstancedStaticMeshComponent* AddKind(UStaticMesh* Mesh, const TArray<FTransform>& Instances, EVLForestPart Part, float Reach,
 		bool bCollide, bool bCastShadow, float CullDistance);
 
+	/** A profiling aid (vl.Forest.Show): lists the kinds of a part (-1: all); Show / Shadow 0 or 1 set it, -1 leaves it. */
+	static int32 ShowPart(const UObject* WorldContext, int32 Part, int32 Show, int32 Shadow);
+
 	/** Number of instances of a part in every forest of the world (trees: count the trunks). */
 	UFUNCTION(BlueprintCallable, Category = "Voxel|Forest", meta = (WorldContext = "WorldContext"))
 	static int32 CountInstances(const UObject* WorldContext, EVLForestPart Part);
@@ -104,11 +107,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Voxel|Forest")
 	TArray<FVLForestKind> Kinds;
 
+	/** Puffs of the clearing's dust: each (X, Y, Z of a trunk's foot, W its height). PerTree: cubes each (0: the pool
+	 *  shared out among them). A tree felled by Builders uses it too (VLTrees.h). */
+	void Poof(const TArray<FVector4>& At, int32 PerTree = 0);
+
 private:
 	/** One forest's share of ClearTrees: adds to the counts, to the box whose grid cells changed, to the puffs. */
 	void ClearIn(const FVector2D& Centre, const FVector2D& HalfExtent, float YawDegrees, float Margin, bool bDryRun,
 		int32& Trees, int32& Crowns, int32& Plants, FBox2D& Changed, TArray<FVector4>* Poofs);
-	void Poof(const TArray<FVector4>& At);
 	static int32 ClearTreesImpl(const UObject* WorldContext, FVector2D Centre, FVector2D HalfExtent, float YawDegrees, float Margin, bool bPoof, bool bDryRun, FBox2D* OutChanged);
 	static bool FootprintOf(const AActor* Building, FVector2D& OutCentre, FVector2D& OutHalf, float& OutYaw);
 

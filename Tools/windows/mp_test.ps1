@@ -224,7 +224,7 @@ try {
     Send 'client' @('quit')
     [void]$Game.client.WaitForExit(30000)
     Start-Sleep -Seconds 3
-    $told = (Read-Text $Log.host) -match 'multiplayer: the other player has left'
+    $told = (Read-Text $Log.host) -match 'multiplayer: the other player has (left|disconnected)'
     Send 'host' @('quit')
     [void]$Game.host.WaitForExit(30000)
     $bad = @()

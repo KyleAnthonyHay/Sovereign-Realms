@@ -12,12 +12,14 @@
 #include "VLGameMode.h"
 #include "VLGrid.h"
 #include "VLFog.h"
+#include "VLGalleon.h"
 #include "VLTroopShip.h"
 #include "VLCommand.h"
 #include "AIController.h"
 #include "VLPlayerController.h"
 #include "VLFootDust.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
 #include "VLSwordsmanCombat.h"
 #include "VLBattle.h"
 #include "VLTroop.h"
@@ -509,6 +511,11 @@ void AVLKing::SelectByName(const FString& Name)
 	{
 		if (Name.Equals(TEXT("king"), ESearchCase::IgnoreCase) ? !It->IsTroop() : It->DisplayName.Equals(Name, ESearchCase::IgnoreCase))
 		{
+			if (AVLTroopShip* Ship = AVLTroopShip::Of(*It))
+			{
+				Selected = Ship;        // (2026-12-01: nobody aboard a ship is selected; the ship he is on is)
+				return;
+			}
 			Selected = *It;
 			if (Command)
 			{
@@ -549,6 +556,18 @@ FVector AVLKing::GetFeet() const
 void AVLKing::FollowPath(const TArray<FVector>& Points, bool bRun)
 {
 	Waypoints = Points;
+	// (2026-12-03, the "Velocity contains NaN" ensure of the warm-ups: a path with a point that is not a number never
+	// becomes a walk; the log says whose it was, so its maker can be found)
+	for (const FVector& P : Points)
+	{
+		if (P.ContainsNaN())
+		{
+			UE_LOG(LogSovereignRealms, Warning, TEXT("NAN path: %s (%s) was given a path of %d point(s) with one that is not a number; it stands (its goal %s, at %s)"),
+				*GetName(), *DisplayName, Points.Num(), *OrderGoal.ToString(), *GetActorLocation().ToString());
+			Waypoints.Reset();
+			break;
+		}
+	}
 	bAutoWalk = Waypoints.Num() > 0;
 	if (bAutoWalk)
 	{
@@ -678,7 +697,7 @@ void AVLKing::UpdateMovementSleep()
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	if (bMoveAsleep)
 	{
-		const UPrimitiveComponent* Base = Move->GetMovementBase();
+		const UPrimitiveComponent* Base = Cast<UPrimitiveComponent>(Move->GetMovementBaseObject());
 		const bool bFloorThere = Base && IsValid(Base) && Base == SleepBase.Get() && Base->IsQueryCollisionEnabled()
 			&& Base->GetComponentLocation().Equals(SleepBaseAt, 0.01);
 		if (!bStay || !bFloorThere || !GetActorLocation().Equals(SleepAt, 0.01))
@@ -692,7 +711,7 @@ void AVLKing::UpdateMovementSleep()
 		MoveStill = 0;
 		return;
 	}
-	const UPrimitiveComponent* Base = Move->GetMovementBase();
+	const UPrimitiveComponent* Base = Cast<UPrimitiveComponent>(Move->GetMovementBaseObject());
 	const bool bStill = Move->IsMovingOnGround() && Move->Velocity.IsNearlyZero() && Move->GetPendingInputVector().IsNearlyZero() && Move->GetCurrentAcceleration().IsNearlyZero()
 		&& Base && Base->Mobility != EComponentMobility::Movable && Move->CurrentFloor.IsWalkableFloor();
 	MoveStill = bStill ? MoveStill + 1 : 0;
@@ -707,6 +726,19 @@ void AVLKing::UpdateMovementSleep()
 
 void AVLKing::AddMovementInput(FVector WorldDirection, float ScaleValue, bool bForce)
 {
+	if (WorldDirection.ContainsNaN())
+	{
+		// (2026-12-03) never into the movement component: there it becomes a velocity that is not a number, an ensure
+		// (3 s of crash report in an editor build) and a unit that is nowhere. Logged with what could have made it.
+		static int32 Said = 0;
+		if (Said++ < 12)
+		{
+		UE_LOG(LogSovereignRealms, Warning, TEXT("NAN wish: %s (%s) asked to move by %s; dropped. At %s, velocity %s, %d waypoint(s), the first %s, its goal %s, yield wish %s, auto walk %d"),
+			*GetName(), *DisplayName, *WorldDirection.ToString(), *GetActorLocation().ToString(), *GetVelocity().ToString(), Waypoints.Num(),
+			Waypoints.Num() > 0 ? *Waypoints[0].ToString() : TEXT("-"), *OrderGoal.ToString(), *YieldWish.ToString(), bAutoWalk ? 1 : 0);
+		}
+		return;
+	}
 	if (bMoveAsleep)
 	{
 		SetMovementAwake(true);         // (asked to move: UpdateMovementSleep)
@@ -896,6 +928,13 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 			Dir += Push * (1.f - D / Personal) * 0.8f;
 		}
 	}
+	// (2026-12-03, the warm-ups' "Velocity contains NaN" ensure: Dir is not made a unit again between the others, so
+	// each push is taken off along a longer Dir and in a crowd (a hundred within reach, the test world's start) it
+	// doubles its exponent until it is infinite, and the unit vector of that is not a number. Then: the way itself.)
+	if (!FMath::IsFinite(Dir.X) || !FMath::IsFinite(Dir.Y))
+	{
+		Dir = (FVector2D(Waypoints[0]) - Pos).GetSafeNormal();
+	}
 	OutWish = FVector(Dir.GetSafeNormal(), 0.f);
 	return !OutWish.IsNearlyZero();
 }
@@ -1078,6 +1117,24 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 		}
 		return;
 	}
+	if (!Unit->CanBePlayed())
+	{
+		// (2026-12-01, the owner: POV is for the heroes and the Spy only; a troop is commanded from the overview)
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->PushAlert(TEXT("Only King David, Jonathan and the Spy can be played"));
+		}
+		return;
+	}
+	if (AVLTroopShip::Of(Unit) && !bDead)
+	{
+		// (2026-12-01, the owner: nobody aboard a ship is taken up; the controls go back to the king as one dies)
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->PushAlert(FString::Printf(TEXT("%s is aboard the ship: land it first"), *Unit->GetDisplayName()));
+		}
+		return;
+	}
 	if (IsNetCopy())
 	{
 		NetAskControlOf(Unit);      // multiplayer, the joining player: the host moves the possession (VLKingNet.cpp)
@@ -1208,7 +1265,7 @@ void AVLKing::HitDummies(float Share)
 	{
 		AActor* Struck = nullptr;
 		const UVLSwordsmanCombat* Combat = UVLSwordsmanCombat::For(this, false);
-		AActor* Fighting = Combat ? Combat->GetTarget() : nullptr;
+		AActor* Fighting = Combat ? Combat->GetStrikeTarget() : nullptr;     // (a new target waits for this blow: the old one takes it)
 		float Best = 240.f;
 		// (B: the units within the blade's reach from the battle's spatial hash, in the registry's order)
 		FVLUnits Near;
@@ -1421,9 +1478,14 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		*Ground = Hit.ImpactPoint;
 	}
 	// the king and the troops: their capsules do not stop a visibility trace, so test their outlines on the screen
-	// (the one nearest the camera wins)
+	// (the one nearest the camera wins). A FOE's outline counts EnemyPickScale times as large round its middle (the
+	// owner, 2026-11-30: enemy click areas slightly larger, no more; a click beside him is still a click on the
+	// ground); a unit whose own outline the pointer is on wins over a foe it only catches in that margin.
+	constexpr float EnemyPickScale = 1.2f;
 	AVLKing* Best = nullptr;
 	float BestDist = TNumericLimits<float>::Max();
+	AVLKing* BestMargin = nullptr;
+	float BestMarginDist = TNumericLimits<float>::Max();
 	const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
 	// (B: the units from the battle's registry; the selectable buildings below from its cached list)
 	const UVLBattle* PickBattle = UVLBattle::Get(this);
@@ -1441,22 +1503,42 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		{
 			continue;
 		}
+		if (Unit->Team == Team && AVLTroopShip::Of(Unit))
+		{
+			continue;               // (2026-12-01: one's own aboard a ship are not picked: the ship is)
+		}
 		FVector2D Feet, Head;
 		const float Half = Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		if (PC->ProjectWorldLocationToScreen(Unit->GetActorLocation() - FVector(0.f, 0.f, Half), Feet) && PC->ProjectWorldLocationToScreen(Unit->GetActorLocation() + FVector(0.f, 0.f, Half), Head))
 		{
 			const float Tall = FMath::Max(FMath::Abs(Feet.Y - Head.Y), 18.f);
 			const float Wide = Tall * 0.45f + 6.f;
+			const float D = FVector::DistSquared(Eye, Unit->GetActorLocation());
 			if (MX > Head.X - Wide && MX < Head.X + Wide && MY > FMath::Min(Head.Y, Feet.Y) - 8.f && MY < FMath::Max(Head.Y, Feet.Y) + 8.f)
 			{
-				const float D = FVector::DistSquared(Eye, Unit->GetActorLocation());
 				if (D < BestDist)
 				{
 					BestDist = D;
 					Best = Unit;
 				}
 			}
+			else if (Unit->Team != Team && Unit->Team >= 0)
+			{
+				// (the foe's box grown round its middle: half its width and half its height, each x EnemyPickScale)
+				const float MidY = 0.5f * (Head.Y + Feet.Y);
+				const float HalfTall = 0.5f * FMath::Abs(Feet.Y - Head.Y) + 8.f;
+				if (FMath::Abs(MX - Head.X) < Wide * EnemyPickScale && FMath::Abs(MY - MidY) < HalfTall * EnemyPickScale && D < BestMarginDist)
+				{
+					BestMarginDist = D;
+					BestMargin = Unit;
+				}
+			}
 		}
+	}
+	if (!Best && BestMargin)
+	{
+		Best = BestMargin;
+		BestDist = BestMarginDist;
 	}
 	// a troop ship (it has no collision: the pointer's ray against its hull and its sail), nearer than what the ray meets
 	float ShipDist = 0.f;
@@ -1574,6 +1656,10 @@ bool AVLKing::OrderAt(const FVector2D& Point, bool bRun, bool bQueue)
 	Command->GetSelection(Units);
 	FVector Ground = FVector::ZeroVector;
 	AActor* Hit = PickAt(PC, Point, &Ground, false);    // a foe or the tower only where the pointer is on the thing itself
+	if (AVLGalleon::OrderAttackFromView(this, Hit))
+	{
+		return true;            // (2026-12-01) a galleon is the selection and the click is on a foe's thing: its guns' mark
+	}
 	if (AVLTroopShip::OrderFromView(this, PC, Point, Ground, bQueue))
 	{
 		return true;            // a troop ship is the selection: it sails there (Shift: one more point of its course)
@@ -1636,6 +1722,32 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 			}
 		}
 	}
+	// Builders and a tree of the forest (the pointer on its trunk or its crown: the ray from the camera through the
+	// point the click found, against each tree's boxes): they go and fell it (VLTrees.*). The rest as usual
+	if (UVLTrees* Trees = UVLTrees::Get(this); Trees && (!Hit || UVLTrees::IsTree(Hit))
+		&& Units.ContainsByPredicate([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); }))
+	{
+		UVLTrees::FHit Tree;
+		const APlayerController* PC = Cast<APlayerController>(GetController());
+		if (PC && PC->IsLocalController() && PC->PlayerCameraManager)
+		{
+			const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+			const float Far = FVector::Dist(Eye, Ground);
+			Trees->PickOnRay(Eye, (Ground - Eye).GetSafeNormal(), Far + 60.f, Tree);
+		}
+		else
+		{
+			Trees->PickNear(Ground, 90.f, Tree);       // (no camera of this game's: the trunk nearest the point)
+		}
+		if (Tree.IsValid() && Trees->OrderClear(Units, Tree.Foot, bQueue))
+		{
+			Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
+			if (Units.Num() == 0)
+			{
+				return true;
+			}
+		}
+	}
 	// Builders and a free gold mine (a neutral one, or one fallen and abandoned): they claim it (the mine's price; it
 	// is theirs when they have worked it through). The rest of the selection takes the order as usual
 	if (UVLConstruction* Construction = UVLConstruction::Get(this); Hit && Construction && Construction->IsFreeMine(Hit)
@@ -1667,7 +1779,7 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 			return true;
 		}
 	}
-	if (Hit && Battle && Battle->IsHostile(Hit, Team) && Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); }))
+	if (Hit && Battle && Battle->IsHostile(Hit, Team) && (Cast<AVLTroopShip>(Hit) || Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); })))     // (a foe's ship: any troops storm it, UVLCommand::OrderChain)
 	{
 		// a foe (a unit, a building): attack it; Shift: after what they are doing, on the end of their chain
 		Command->OrderChain(Units, Hit, Ground, bRun, Command->SelectionFormation(), bQueue, Rejoin);
@@ -1688,9 +1800,10 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 			Command->OrderMove(Builders, Ground, bRun, Command->SelectionFormation(), bQueue);
 		}
 	}
-	else if (bQueue && Units.ContainsByPredicate([Command](const AVLKing* U) { return Command->HasChain(U) || UVLCommand::IsInOrderedFight(U); }))
+	else if (bQueue && Units.ContainsByPredicate([Command](const AVLKing* U) { return Command->HasQueuedOrders(U); }))
 	{
-		// Shift with a chain of attacks under way (or an attack they were ordered into): the walk is its next order
+		// Shift with a queue under way (a chain of orders, an attack-move, an attack they were ordered into): the walk goes
+		// on its end, first in first out (UVLCommand::HasQueuedOrders)
 		Command->OrderChain(Units, nullptr, Ground, bRun, Command->SelectionFormation(), true, Rejoin);
 	}
 	else
@@ -1769,10 +1882,22 @@ bool AVLKing::HeroPick(APlayerController* PC, AActor*& OutHit, FVector& OutGroun
 		return false;
 	}
 	// a unit drawn under it (never this one), as a click in the overview finds it
-	if (AVLKing* Unit = Cast<AVLKing>(PickAt(PC, Cross, nullptr, false, this)))
+	FVector PickGround = FVector::ZeroVector;
+	AActor* Picked = PickAt(PC, Cross, &PickGround, false, this);
+	if (AVLKing* Unit = Cast<AVLKing>(Picked))
 	{
 		OutHit = Unit;
 		OutGround = Unit->GetFeet();
+		return true;
+	}
+	// (2026-12-03) a ship (its hull has no collision: the pointer's boxes), as a click in the overview finds it: a foe's
+	// to attack (a galleon's mark, or troops sent at it), one's own to select or board. Never the one he stands on.
+	float ShipT = 0.f;
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Picked); Ship && Ship->IsAfloat() && Ship != AVLTroopShip::DeckOf(this) && Ship != AVLTroopShip::Of(this)
+		&& !(AVLTroopShip::Pick(GetWorld(), Origin, Dir, 1e6f, &ShipT) == Ship && ShipT < 150.f))    // (not one the camera is in: the hero by its side)
+	{
+		OutHit = Ship;
+		OutGround = PickGround.IsZero() ? Ship->HullAimPoint(Origin) : PickGround;
 		return true;
 	}
 	// else what the aim meets ahead of him (as the sword's and the bow's aim: nothing between the camera and him)
@@ -1873,6 +1998,10 @@ void AVLKing::SetCommandMode(bool bOn)
 	}
 	bChainHeldByTest = false;
 	HeroLastClicked = nullptr;
+	if (!bOn && Cast<AVLTroopShip>(Selected.Get()))
+	{
+		Selected = this;        // (2026-12-03: a ship selected in command mode is let go with it)
+	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("hero: command mode %s"), bOn ? TEXT("on") : TEXT("off"));
 	if (UVLBattle* Battle = UVLBattle::Get(this))
 	{
@@ -1980,9 +2109,30 @@ void AVLKing::CommandSelect(APlayerController* PC, bool bShift)
 		{
 			Battle->Play2D(TEXT("S_UIClick"), 0.4f);
 		}
+		if (Cast<AVLTroopShip>(Selected.Get()))
+		{
+			Selected = this;                // (troops now: the ship is let go)
+		}
 		return;
 	}
 	HeroLastClicked = nullptr;
+	// (2026-12-03) one of his own ships: it is the selection, as a click on it in the overview makes it (a galleon is
+	// then ordered with the right click: a foe's thing its mark, the water its course)
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Hit); Ship && Ship->GetTeam() == Team && Ship->IsAfloat())
+	{
+		Command->ClearSelection();
+		Selected = Ship;
+		UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: select the ship %s (%s)"), *Ship->GetName(), Ship->KindName());
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->Play2D(TEXT("S_UIClick"), 0.4f);
+		}
+		return;
+	}
+	if (!bShift && Cast<AVLTroopShip>(Selected.Get()))
+	{
+		Selected = this;                    // (a click off it: the ship is let go)
+	}
 	if (!bShift && Command->NumSelected() > 0)
 	{
 		Command->ClearSelection();          // a click off his own: the selection is let go
@@ -2004,6 +2154,21 @@ bool AVLKing::CommandOrder(APlayerController* PC, bool bQueue)
 	TArray<AVLKing*> Units;
 	Command->GetSelection(Units);
 	Units.Remove(this);
+	// (2026-12-03) a ship of his is the selection: a galleon fires on the foe's thing at the crosshair (its mark), else
+	// the ship sails there, as the overview's right click (AVLKing::OrderAt)
+	if (Units.Num() == 0 && AVLTroopShip::Selected(this))
+	{
+		AActor* Hit = nullptr;
+		FVector Ground;
+		FVector2D Cross;
+		if (!HeroPick(PC, Hit, Ground) || !HeroCrossPoint(PC, Cross))
+		{
+			return false;
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: order the ship %s, on %s, ground %s%s"), *AVLTroopShip::Selected(this)->GetName(), *GetNameSafe(Hit), *Ground.ToCompactString(),
+			bQueue ? TEXT(" (queued)") : TEXT(""));
+		return AVLGalleon::OrderAttackFromView(this, Hit) || AVLTroopShip::OrderFromView(this, PC, Cross, Ground, bQueue);
+	}
 	if (Units.Num() == 0 && bDouble)
 	{
 		// the second right click of a quick pair: the units just ordered (and let go) go at a run
@@ -2165,7 +2330,14 @@ bool AVLKing::HeroCommands(APlayerController* PC, bool bClickSpent)
 		{
 			HeroClickFrame = GFrameCounter;  // (the interface's click)
 		}
-		else if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && (bCtrl || HeroClickSelects(PC)))
+		else if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && (bCtrl || HeroClickSelects(PC) || [&]()
+			{
+				// (2026-12-03) or one of his own ships: CommandSelect makes it the selection
+				AActor* Hit = nullptr;
+				FVector Ground;
+				const AVLTroopShip* Ship = HeroPick(PC, Hit, Ground) ? Cast<AVLTroopShip>(Hit) : nullptr;
+				return Ship && Ship->GetTeam() == Team;
+			}()))
 		{
 			// a left click selects only on one of his own under the crosshair (Shift adds; twice: play it); on a foe,
 			// a building, the ground or the sky it is his own blow or shot, as out of command mode (the owner,
@@ -2548,9 +2720,9 @@ void AVLKing::BoxSelect(const FVector2D& A, const FVector2D& B, bool bShift)
 	TArray<AVLKing*> InBox;
 	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || It->Team != Team)
+		if (It->IsDead() || It->Team != Team || AVLTroopShip::Of(*It))
 		{
-			continue;           // the box gathers only the player's own
+			continue;           // the box gathers only the player's own (not those aboard a ship: the ship, below)
 		}
 		const FVector Probe[2] = { It->GetFeet(), It->GetActorLocation() + FVector(0.f, 0.f, 30.f) };
 		for (const FVector& P : Probe)
@@ -2790,7 +2962,9 @@ void AVLKing::SelectPlatoon(int32 Index, bool bLook)
 		return;
 	}
 	Command->Select(Members);
-	Selected = Members[0];
+	TArray<AVLKing*> Taken;
+	Command->GetSelection(Taken);
+	Selected = Taken.Num() > 0 ? Taken[0] : nullptr;     // (those aboard a ship are not selected)
 	if (bLook)
 	{
 		const FVector Centre = Command->PlatoonCentre(Index);
@@ -2822,6 +2996,26 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	const bool bAlt = PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt);
 	TArray<AVLKing*> Units;
 	Command->GetSelection(Units);
+
+	// (2026-12-01) a troop ship's Unload pick (its panel's Unload button): a left click on the ground lands its troops
+	// and sends them there; a right click lets it go and gives no order (Esc: AVLHUD). The pointer: AVLHUD
+	if (Command->GetArmed() == EVLArm::Unload)
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && bMouse)
+		{
+			if (!(HUD && HUD->OnMousePress(Mouse, false)))
+			{
+				AVLTroopShip::UnloadPickClick(this, PC, Mouse);
+			}
+			return;
+		}
+		if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f)
+		{
+			Command->Arm(EVLArm::None);
+			UE_LOG(LogSovereignRealms, Log, TEXT("ship: unload pick: cancelled (right click)"));
+			return;
+		}
+	}
 
 	if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && bMouse)
 	{
@@ -2931,7 +3125,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		}
 	}
 
-	// platoons: Ctrl / Cmd / Alt / Shift + 1..6 adds the selection to platoon N (forming it if it is empty), N selects it (twice: look at it)
+	// platoons: Ctrl / Cmd / Alt / Shift + 1..6 adds the selection to platoon N (forming it if it is empty), N selects it and the camera goes to it
 	static const FKey Digits[UVLCommand::MaxPlatoons] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
 	for (int32 i = 0; i < UVLCommand::MaxPlatoons; ++i)
 	{
@@ -2958,7 +3152,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			Command->GetPlatoon(i, Members);
 			if (Members.Num() > 0)
 			{
-				SelectPlatoon(i, LastPlatoonKey == i && Now - LastPlatoonTime < 0.4);
+				SelectPlatoon(i, true);     // the camera goes to it every time (the owner, 2026-12-01; it was: on a second press)
 				LastPlatoonKey = i;
 				LastPlatoonTime = Now;
 			}
@@ -3043,7 +3237,8 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Home))
 	{
-		// centre the view on the selection (or the selected building)
+		// centre the view on the selected troops (or the selected ship); no troop selected: back to the castle
+		// (the owner, 2026-12-01)
 		FVector C = FVector::ZeroVector;
 		for (const AVLKing* U : Units)
 		{
@@ -3054,16 +3249,24 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			C /= Units.Num();
 			OverviewFocus = FVector(C.X, C.Y, 0.f);
 		}
-		else if (Selected.IsValid())
+		else if (Selected.IsValid() && Selected->IsA<AVLTroopShip>())
 		{
 			OverviewFocus = FVector(Selected->GetActorLocation().X, Selected->GetActorLocation().Y, 0.f);
 		}
+		else if (Battle)
+		{
+			if (const AActor* Castle = Battle->GetCastle(Team))
+			{
+				OverviewFocus = FVector(Castle->GetActorLocation().X, Castle->GetActorLocation().Y, 0.f);
+			}
+		}
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton))
+	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton) && Command->GetArmed() != EVLArm::Unload)
 	{
-		Command->Arm(EVLArm::None);     // a right click lets an armed click go
+		Command->Arm(EVLArm::None);     // a right click lets an armed click go (the Unload pick's: as it is let go, above)
 	}
-	PC->CurrentMouseCursor = Command->GetArmed() != EVLArm::None ? EMouseCursor::Crosshairs : EMouseCursor::Default;     // (armed: the main game's crosshair)
+	// (armed: the main game's crosshair; the Unload pick: none, AVLHUD draws the Unload pointer in its place)
+	PC->CurrentMouseCursor = Command->GetArmed() == EVLArm::Unload ? EMouseCursor::None : (Command->GetArmed() != EVLArm::None ? EMouseCursor::Crosshairs : EMouseCursor::Default);
 	if (PC->WasInputKeyJustPressed(EKeys::Enter) && Command->IsPatrolDrafting())
 	{
 		if (Command->FinishPatrolDraft())
@@ -3075,7 +3278,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	{
 		if (AVLKing* Chosen = Cast<AVLKing>(Selected.Get()); Chosen && Chosen->Team == Team && Chosen->IsAlive())
 		{
-			TakeControlOf(Chosen);          // any of the player's own: the king, a swordsman, an archer
+			TakeControlOf(Chosen);          // one of the player's own it can play: the heroes and the Spy (CanBePlayed)
 		}
 	}
 }
@@ -4408,6 +4611,11 @@ namespace
 	}
 }
 
+bool AVLKing::IsSwingCommitted() const
+{
+	return !IsDead() && (bAttackQueued || (AttackTime >= 0.f && HitsLanded < Swings[FMath::Clamp(SwingKind, 0, 3)].Hits));
+}
+
 bool AVLKing::GetSwingCooldown(float& OutFill, bool& bOutReady) const
 {
 	OutFill = 1.f;
@@ -4524,6 +4732,13 @@ void AVLKing::Animate(float Dt, float AnimDt)
 	Gait = FMath::FInterpTo(Gait, WantGait, AnimDt, 9.f);
 	const float Stride = FMath::Max(40.f, Loaded->StrideLength) * StrideScale * (1.f + 0.35f * FMath::Clamp(Gait - 1.f, 0.f, 1.f));
 	Phase = FMath::Fmod(Phase + (Speed / Stride) * AnimDt * 2.f * PI, 2.f * PI);
+	if (!FMath::IsFinite(Phase))
+	{
+		// (one frame of a NaN velocity, which the movement component logs and clears, left the stride's clock NaN for
+		// good: every later pose of the unit built NaN rotations, and a Development build dumped a call stack for each,
+		// nine a frame, 60-80 ms of the game thread at the overview)
+		Phase = 0.f;
+	}
 	IdleTime += AnimDt;
 	Air = FMath::FInterpConstantTo(Air, bFalling ? 1.f : 0.f, AnimDt, bFalling ? 9.f : 14.f);
 	Rise = FMath::FInterpTo(Rise, FMath::Clamp(Velocity.Z / FMath::Max(Move->JumpZVelocity, 1.f), -1.f, 1.f), AnimDt, 14.f);

@@ -16,6 +16,7 @@
 #include "VLTroopShip.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -53,7 +54,48 @@ FString VLNet::Version()
 	{
 		Project = TEXT("1.0");
 	}
-	return FString::Printf(TEXT("%s-mp%d"), *Project, Protocol);
+	// (-e<economy>: a game with other prices is another build, VLRules::EconomyFingerprint)
+	return FString::Printf(TEXT("%s-mp%d-e%08x"), *Project, Protocol, VLRules::EconomyFingerprint());
+}
+
+namespace
+{
+	const TCHAR* const MPSection = TEXT("SovereignRealms.Multiplayer");
+	/** This game's player token (VLNet::PlayerToken), once read or made. */
+	FString GPlayerToken;
+}
+
+FString VLNet::PlayerToken()
+{
+	if (GPlayerToken.IsEmpty())
+	{
+		// -VLPlayerId=<text> (tests: two games on one computer as two players); else this install's own, made the first
+		// time and kept. It is a secret between this game and the hosts it joins: knowing the match's code is not enough
+		// to take this player's side (AVLGameMode::PreLogin)
+		FString Given;
+		if (FParse::Value(FCommandLine::Get(), TEXT("VLPlayerId="), Given) && !Given.IsEmpty())
+		{
+			GPlayerToken = Given;
+		}
+		else if (GConfig)
+		{
+			GConfig->GetString(MPSection, TEXT("PlayerToken"), GPlayerToken, GGameUserSettingsIni);
+			if (GPlayerToken.Len() < 16)
+			{
+				GPlayerToken = FGuid::NewGuid().ToString(EGuidFormats::Digits) + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+				GConfig->SetString(MPSection, TEXT("PlayerToken"), *GPlayerToken, GGameUserSettingsIni);
+				GConfig->Flush(false, GGameUserSettingsIni);
+				UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: this install's player token made"));
+			}
+		}
+	}
+	return GPlayerToken;
+}
+
+bool VLNet::IsPausedByHost(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	return World && IsClient(World) && World->IsPaused();
 }
 
 bool VLNet::IsClient(const UObject* WorldContext)
@@ -290,6 +332,10 @@ void AVLGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AVLGameState, MusicSong);
 	DOREPLIFETIME(AVLGameState, MusicStartedAt);
 	DOREPLIFETIME(AVLGameState, bFogOfWar);
+	DOREPLIFETIME(AVLGameState, ShipBuilds);
+	DOREPLIFETIME(AVLGameState, DayBase);
+	DOREPLIFETIME(AVLGameState, DayClockBase);
+	DOREPLIFETIME(AVLGameState, DayScale);
 }
 
 void AVLGameState::BeginPlay()
@@ -585,6 +631,53 @@ void UVLNetSession::Initialize(FSubsystemCollectionBase& Collection)
 		TravelFailHandle = GEngine->OnTravelFailure().AddUObject(this, &UVLNetSession::OnTravelFailure);
 	}
 	PostLoadHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &UVLNetSession::OnPostLoadMap);
+	if (GConfig)
+	{
+		// (a match this game left under way, the last time it ran: REJOIN is still offered)
+		GConfig->GetString(MPSection, TEXT("Rejoin"), Rejoin, GGameUserSettingsIni);
+	}
+}
+
+void UVLNetSession::SetRejoin(const FString& InRejoin)
+{
+	if (Rejoin == InRejoin)
+	{
+		return;
+	}
+	Rejoin = InRejoin;
+	if (GConfig)
+	{
+		GConfig->SetString(MPSection, TEXT("Rejoin"), *Rejoin, GGameUserSettingsIni);
+		if (!Rejoin.IsEmpty())
+		{
+			GConfig->SetString(MPSection, TEXT("LastAddress"), *Rejoin, GGameUserSettingsIni);     // (the Join field shows it)
+		}
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: rejoin %s"), Rejoin.IsEmpty() ? TEXT("cleared") : *FString::Printf(TEXT("offered with %s"), *Rejoin));
+}
+
+FString UVLNetSession::RejoinTarget(const UWorld* World) const
+{
+	const UVLOnline* Online = UVLOnline::Get(World);
+	return (Online && !Online->GetMatchCode().IsEmpty() && LastTravel.StartsWith(TEXT("[EOS:"))) ? Online->GetMatchCode() : LastTravel;
+}
+
+void UVLNetSession::TellGuestClosed(UWorld* World, const FString& Why)
+{
+	if (!World || World->GetNetMode() != NM_ListenServer)
+	{
+		return;
+	}
+	if (AVLPlayerController* Remote = VLNet::RemoteController(World))
+	{
+		Remote->ClientMatchClosed(Why);
+		if (UNetConnection* Connection = Remote->GetNetConnection())
+		{
+			Connection->FlushNet();     // (sent now: the connection goes right after)
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player is told: %s"), *Why);
+	}
 }
 
 void UVLNetSession::Deinitialize()
@@ -601,7 +694,7 @@ void UVLNetSession::Deinitialize()
 void UVLNetSession::Host(const UObject* WorldContext, int32 Map, bool bOnline)
 {
 	Note.Reset();
-	Rejoin.Reset();
+	SetRejoin(FString());
 	bJoining = false;
 	bLeaving = false;
 	UGameplayStatics::SetGamePaused(WorldContext, false);
@@ -650,7 +743,8 @@ bool UVLNetSession::Join(const UObject* WorldContext, const FString& Address, co
 	UGameplayStatics::SetGamePaused(WorldContext, false);
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: joining %s (version %s)"), *Where, *VLNet::Version());
 	// (the host compares the version and refuses another: AVLGameMode::PreLogin)
-	PC->ClientTravel(FString::Printf(TEXT("%s?VLVer=%s"), *Where, *VLNet::Version()), TRAVEL_Absolute);
+	// (?VLId=: this install's token, so that the host gives a match's seat back to this game only: AVLGameMode::PreLogin)
+	PC->ClientTravel(FString::Printf(TEXT("%s?VLVer=%s?VLId=%s"), *Where, *VLNet::Version(), *VLNet::PlayerToken()), TRAVEL_Absolute);
 	return true;
 }
 
@@ -675,32 +769,89 @@ void UVLNetSession::Leave(const UObject* WorldContext, const FString& Why)
 	}
 	bLeaving = true;
 	Note = Why;
-	Rejoin.Reset();
+	const UVLBattle* Battle = UVLBattle::Get(World);
+	const bool bUnderWay = Battle && Battle->IsPlaying();
+	if (VLNet::IsClient(World) && Why.IsEmpty() && bUnderWay)
+	{
+		// the joining player leaves a match under way on purpose (Quit to main menu): the match goes on, the host keeps
+		// their side (AVLGameMode::Logout), and the title screen offers REJOIN with the same code
+		SetRejoin(RejoinTarget(World));
+		Note = TEXT("You left the match: REJOIN takes you back to your side");
+	}
+	else
+	{
+		SetRejoin(FString());       // (the host closed the match, or it is over)
+	}
 	if (UVLOnline* Online = UVLOnline::Get(World))
 	{
-		Online->CloseLobby();
+		Online->CloseLobby();       // (the host's code: the match is over)
 	}
 	if (VLNet::IsClient(World))
 	{
-		// the joining player leaves on purpose: the host ends the match (as ever) rather than keep their place for a
-		// rejoin, as it does when a connection drops (AVLGameMode::Logout)
+		// the host is told it was on purpose (its alert says "left" rather than "disconnected")
 		if (AVLPlayerController* Mine = VLNet::LocalController(World))
 		{
 			Mine->ServerLeaving();
 		}
 	}
-	if (World->GetNetMode() == NM_ListenServer)
-	{
-		// the host leaves: the joining player is told why its match is over, before the connection goes
-		if (AVLPlayerController* Remote = VLNet::RemoteController(World))
-		{
-			Remote->ClientMatchClosed(TEXT("The host left the match"));
-		}
-	}
+	// the host leaves: the match is over for both; the joining player is told why, before the connection goes
+	TellGuestClosed(World, bUnderWay ? TEXT("The host ended the match") : TEXT("The host left the match"));
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: leaving the match%s%s"), Why.IsEmpty() ? TEXT("") : TEXT(": "), *Why);
 	UGameplayStatics::SetGamePaused(World, false);
 	// (opening a map on its own, without ?listen or an address, ends the connection: the title screen comes up)
 	UGameplayStatics::OpenLevel(World, FName(*AVLHUD::MapPath(1)), true, FString());
+}
+
+void UVLNetSession::QuittingGame(const UObject* WorldContext)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const UVLBattle* Battle = UVLBattle::Get(World);
+	if (!World || bLeaving)
+	{
+		return;
+	}
+	bLeaving = true;
+	const bool bUnderWay = Battle && Battle->IsPlaying();
+	if (World->GetNetMode() == NM_ListenServer)
+	{
+		TellGuestClosed(World, bUnderWay ? TEXT("The host ended the match") : TEXT("The host left the match"));
+		if (UVLOnline* Online = UVLOnline::Get(World))
+		{
+			Online->CloseLobby();
+		}
+	}
+	else if (VLNet::IsClient(World))
+	{
+		SetRejoin(bUnderWay ? RejoinTarget(World) : FString());     // (offered at the next start)
+		if (AVLPlayerController* Mine = VLNet::LocalController(World))
+		{
+			Mine->ServerLeaving();
+			if (UNetConnection* Connection = Mine->GetNetConnection())
+			{
+				Connection->FlushNet();
+			}
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: quitting the game in a match"));
+}
+
+bool UVLNetSession::SetMatchPaused(const UObject* WorldContext, bool bPause)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const UVLBattle* Battle = UVLBattle::Get(World);
+	if (!World || World->GetNetMode() != NM_ListenServer || !Battle || (bPause && !Battle->IsPlaying()))
+	{
+		return false;
+	}
+	if (UGameplayStatics::IsGamePaused(World) != bPause)
+	{
+		// (the engine's pause: the world settings' pauser replicates, so the joining game pauses too, and a game that
+		// joins meanwhile comes in paused)
+		UGameplayStatics::SetGamePaused(World, bPause);
+		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the host %s the match%s"), bPause ? TEXT("paused") : TEXT("resumed"),
+			VLNet::RemoteController(World) ? TEXT("") : TEXT(" (the other player is away)"));
+	}
+	return true;
 }
 
 void UVLNetSession::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Error)
@@ -715,19 +866,19 @@ void UVLNetSession::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetwork
 	{
 	case ENetworkFailure::FailureReceived:
 		Note = Error.IsEmpty() ? FString(TEXT("The host refused the connection")) : Error;      // (PreLogin's message: another version, a full match)
-		Rejoin.Reset();
+		SetRejoin(FString());
 		break;
 	case ENetworkFailure::OutdatedClient:
 	case ENetworkFailure::OutdatedServer:
 		Note = TEXT("The two games are different versions: both need the same build");
-		Rejoin.Reset();
+		SetRejoin(FString());
 		break;
 	case ENetworkFailure::PendingConnectionFailure:
 		// (with a message: the host's own refusal, another version, a full match or one that is over; without: nothing answered)
 		Note = Error.IsEmpty() ? FString::Printf(TEXT("No game answered at %s"), *LastAddress) : Error;
 		if (!Error.IsEmpty())
 		{
-			Rejoin.Reset();
+			SetRejoin(FString());   // (refused: the match is over, or the seat is another player's)
 		}
 		break;
 	case ENetworkFailure::ConnectionLost:
@@ -735,24 +886,17 @@ void UVLNetSession::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetwork
 		Note = bJoining ? FString::Printf(TEXT("No game answered at %s"), *LastAddress) : FString(TEXT("The connection to the host was lost"));
 		if (!bJoining)
 		{
-			// a match under way: the host keeps this player's place for a while (AVLGameMode::IsRejoinPending). The
-			// title screen offers to go back in: the code (online) or the host's address, in the Join field
+			// a match under way: the host keeps this player's side until the match ends (AVLGameMode::IsRejoinPending).
+			// The title screen offers to go back in: the code (online) or the host's address, in the Join field
 			const UWorld* InWorld = World ? World : (GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr);
 			const UVLBattle* Battle = InWorld ? UVLBattle::Get(InWorld) : nullptr;
-			const UVLOnline* Online = UVLOnline::Get(InWorld);
 			if (Battle && Battle->IsPlaying())
 			{
-				Rejoin = (Online && !Online->GetMatchCode().IsEmpty() && LastTravel.StartsWith(TEXT("[EOS:"))) ? Online->GetMatchCode() : LastTravel;
+				SetRejoin(RejoinTarget(InWorld));
 			}
 			if (!Rejoin.IsEmpty())
 			{
-				Note = TEXT("The connection to the host was lost: Multiplayer > REJOIN takes you back into the match");
-				if (GConfig)
-				{
-					GConfig->SetString(TEXT("SovereignRealms.Multiplayer"), TEXT("LastAddress"), *Rejoin, GGameUserSettingsIni);   // (the Join field shows it)
-					GConfig->Flush(false, GGameUserSettingsIni);
-				}
-				UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the match can be rejoined with %s"), *Rejoin);
+				Note = TEXT("The connection to the host was lost: REJOIN takes you back to your side");
 			}
 		}
 		break;
@@ -779,7 +923,7 @@ void UVLNetSession::OnPostLoadMap(UWorld* World)
 	if (VLNet::IsClient(World))
 	{
 		bJoining = false;       // (in: the host's level is up)
-		Rejoin.Reset();
+		SetRejoin(FString());
 	}
 }
 
@@ -808,6 +952,28 @@ namespace
 				}
 			}
 		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdVLNetPause(TEXT("vl.NetPause"), TEXT("vl.NetPause [1|0]: the host pauses (1, the default) or resumes (0) the whole multiplayer match"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UVLNetSession* Session = UVLNetSession::Get(World);
+			if (!Session || !Session->SetMatchPaused(World, Args.Num() == 0 || Args[0] != TEXT("0")))
+			{
+				UE_LOG(LogSovereignRealms, Warning, TEXT("vl.NetPause: only the host of a match under way pauses it"));
+			}
+		}));
+
+#if !UE_BUILD_SHIPPING
+	FAutoConsoleCommandWithWorldAndArgs CmdVLNetPlayerId(TEXT("vl.NetPlayerId"), TEXT("vl.NetPlayerId <text>: (tests) this game says it is another player when it joins next (as -VLPlayerId=)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*)
+		{
+			if (Args.Num() > 0 && !Args[0].IsEmpty())
+			{
+				GPlayerToken = Args[0];
+				UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: this game's player token is now a test one"));
+			}
+		}));
+#endif
 
 	FAutoConsoleCommandWithWorldAndArgs CmdVLLeave(TEXT("vl.Leave"), TEXT("vl.Leave: leave the multiplayer match (the host: ends it for both)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
@@ -903,8 +1069,10 @@ namespace
 			{
 				++Players;
 			}
-			UE_LOG(LogSovereignRealms, Log, TEXT("net: %s, version %s, my team %d, %d player controller(s), match state %d, clock %.0f, %d buildings here, %d in the list, %d units"),
+			const AVLGameMode* GM = AVLGameMode::Local(World);
+			UE_LOG(LogSovereignRealms, Log, TEXT("net: %s, version %s, my team %d, %d player controller(s), match state %d, clock %.0f, %d buildings here, %d in the list, %d units, paused %d, rejoin pending %d"),
 				World->GetNetMode() == NM_Client ? TEXT("joining game") : (World->GetNetMode() == NM_ListenServer ? TEXT("host") : TEXT("single player")), *VLNet::Version(),
-				UVLBattle::Mine(), Players, int32(Battle->GetState()), Battle->GetClock(), Battle->GetBuildings().Num(), Net ? Net->Buildings.Items.Num() : 0, Battle->AllUnits().Num());
+				UVLBattle::Mine(), Players, int32(Battle->GetState()), Battle->GetClock(), Battle->GetBuildings().Num(), Net ? Net->Buildings.Items.Num() : 0, Battle->AllUnits().Num(),
+				World->IsPaused() ? 1 : 0, GM && GM->IsRejoinPending() ? 1 : 0);
 		}));
 }

@@ -16,6 +16,7 @@ class UVLFootDust;
 class UVLSwordsmanCombat;
 class UVLArcherCombat;
 class UVLSpy;
+class UVLTorch;
 class UVLCatapultCombat;
 namespace VLRules { struct FTroop; }
 
@@ -49,7 +50,7 @@ UENUM()
 enum class EVLStance : uint8
 {
 	Aggressive,     // goes for any foe in its sight, and chases it
-	Defensive,      // goes for foes in its sight, but no further than VLRules::DefensiveLeash from its post, then back
+	Defensive,      // the owner's Guard: goes for foes in its sight within its view distance of its post (UVLBattle::GuardRadius), then back
 	Hold            // never moves to fight: strikes / shoots only what is already in reach
 };
 
@@ -185,6 +186,9 @@ public:
 	FVector GetFeet() const;
 	/** An archer: stands behind the melee in a formation, and can man the watch tower. */
 	bool IsRanged() const { const EVLUnitKind K = KindId(); return K == EVLUnitKind::Archer || K == EVLUnitKind::Jonathan || K == EVLUnitKind::Spy; }     // (the Spy: its weak bow, VLRules::Spy*)
+	/** Can the player take control of it (play it in POV)? Only the heroes, King David and Jonathan, and the Spy (the
+	 *  owner, 2026-12-01: "reserve POV mode for heroes and the spy"); troops are commanded from the overview. */
+	bool CanBePlayed() const { const EVLUnitKind K = KindId(); return !IsTroop() || K == EVLUnitKind::King || K == EVLUnitKind::Jonathan || K == EVLUnitKind::Spy; }
 	/** The catapult: a machine, not a man (no bow, no blade: UVLCatapultCombat throws its stones; it never closes
 	 *  with a foe, mans no tower, boards no ship, and stands at the back of a formation). */
 	bool IsSiege() const { return KindId() == EVLUnitKind::Catapult; }
@@ -206,6 +210,8 @@ public:
 	TObjectPtr<UVLArcherCombat> BowCombat;
 	UPROPERTY(Transient)
 	TObjectPtr<UVLSpy> SpyComp;
+	UPROPERTY(Transient)
+	TObjectPtr<UVLTorch> TorchComp;                 // its torch or belt lantern, once it has needed one (VLTorch.h)
 	UPROPERTY(Transient)
 	TObjectPtr<UVLCatapultCombat> SiegeCombat;      // (CompLooked bit 3)
 	uint8 CompLooked = 0;
@@ -326,12 +332,16 @@ public:
 	bool IsArmed() const { return bArmed; }
 	/** In the middle of a swing. */
 	bool IsSwinging() const { return AttackTime >= 0.f; }
+	/** A swing asked for or under way whose blow(s) have not all landed yet (its follow-through does not count): the
+	 *  attack UVLSwordsmanCombat finishes before it takes up a new target. */
+	bool IsSwingCommitted() const;
 	/** For the bar under the crosshair (AVLHUD::DrawHeroBits), the sword's answer to UVLArcherCombat::GetDrawState:
 	 *  OutFill 0..1 of the way from a swing's start to the moment the next click swings at once (its ChainAt; a click
 	 *  before then is queued and follows on); bOutReady from then on, and for a moment after the swing. False: no
 	 *  swing on or just over (or no sword). It only reads the swing's clock. */
 	bool GetSwingCooldown(float& OutFill, bool& bOutReady) const;
 	AActor* GetSelected() const { return Selected.Get(); }
+	void SetSelected(AActor* InSelected) { Selected = InSelected; }
 	FString GetSelectedName() const;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
@@ -717,6 +727,8 @@ public:
 	 * the crosshair is on the sky.
 	 */
 	bool HeroPick(APlayerController* PC, AActor*& OutHit, FVector& OutGround) const;
+	/** (2026-12-03) The point of the view HeroPick picks at (the crosshair, the pointer, or vl.HeroAim's): command mode's hint is drawn there. */
+	bool GetHeroCrossPoint(APlayerController* PC, FVector2D& Out) const { return HeroCrossPoint(PC, Out); }
 	/** The selection (without the unit played) takes the order under the crosshair. True if an order was given. */
 	bool HeroOrder(APlayerController* PC, bool bRun, bool bQueue);
 	/** Whom the hero commands (the selection, else his followers, else his platoon: the HUD's numbered plates); bOutFollowers: they are his followers. */
@@ -840,6 +852,7 @@ private:
 	bool bNetYawSet = false;
 	friend class AVLPlayerController;
 	friend class AVLGameMode;
+	friend class AVLTroopShip;      // (the deck frame turns the hero camera with the ship: VLTroopShipDeckFrame.cpp)
 	void StartSwing(int32 Kind);
 	/** Dt: the game's time (the swing's and the draw's own clocks). AnimDt: the time the pose moves on by (0 while a hit holds it). */
 	void Animate(float Dt, float AnimDt);

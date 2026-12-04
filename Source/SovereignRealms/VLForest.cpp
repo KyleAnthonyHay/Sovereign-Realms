@@ -2,6 +2,7 @@
 #include "SovereignRealms.h"
 #include "VLFootDust.h"
 #include "VLGrid.h"
+#include "VLTrees.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -91,14 +92,14 @@ void AVLForest::Tick(float DeltaSeconds)
 	}
 }
 
-void AVLForest::Poof(const TArray<FVector4>& At)
+void AVLForest::Poof(const TArray<FVector4>& At, int32 PerTree)
 {
 	if (!Dust || At.Num() == 0 || !GetWorld())
 	{
 		return;
 	}
 	// the pool is shared out: a few cubes a tree when a whole wood goes at once
-	const int32 Each = FMath::Clamp(Dust->PoolSize / At.Num(), 2, 14);
+	const int32 Each = PerTree > 0 ? PerTree : FMath::Clamp(Dust->PoolSize / At.Num(), 2, 14);
 	for (const FVector4& P : At)
 	{
 		const float Tall = P.W;
@@ -246,6 +247,18 @@ int32 AVLForest::CountTrees(const UObject* WorldContext, FVector2D Centre, FVect
 			}
 		}
 	}
+	// (and the trees Builders were sent to: taken out of the forest's components, VLTrees.h)
+	for (TActorIterator<AVLTree> It(World); It; ++It)
+	{
+		if (It->IsStanding())
+		{
+			const FVector P = It->Foot();
+			const FVector2D D(P.X - Centre.X, P.Y - Centre.Y);
+			const FVector2D L(D.X * C + D.Y * S, -D.X * S + D.Y * C);
+			const float Out = FVector2D(FMath::Max(FMath::Abs(L.X) - HalfExtent.X, 0.f), FMath::Max(FMath::Abs(L.Y) - HalfExtent.Y, 0.f)).Size();
+			Trees += Out > Margin + It->Reach * It->Scale ? 0 : 1;
+		}
+	}
 	return Trees;
 }
 
@@ -278,6 +291,44 @@ int32 AVLForest::ClearTreesImpl(const UObject* WorldContext, FVector2D Centre, F
 		if (bPoof && !bDryRun)
 		{
 			It->Poof(Poofs);
+		}
+		Stood.Append(Poofs);
+	}
+	// the trees Builders were sent to (taken out of the forest's components, VLTrees.h) go by the same rule
+	{
+		const float Yaw = FMath::DegreesToRadians(YawDegrees);
+		const float C = FMath::Cos(Yaw), S = FMath::Sin(Yaw);
+		const FVector2D Half = HalfExtent.GetAbs();
+		TArray<FVector4> Poofs;
+		AVLForest* Any = nullptr;
+		for (TActorIterator<AVLTree> It(World); It; ++It)
+		{
+			if (!It->IsStanding())
+			{
+				continue;
+			}
+			const FVector P = It->Foot();
+			const FVector2D D(P.X - Centre.X, P.Y - Centre.Y);
+			const FVector2D L(D.X * C + D.Y * S, -D.X * S + D.Y * C);
+			const float Out = FVector2D(FMath::Max(FMath::Abs(L.X) - Half.X, 0.f), FMath::Max(FMath::Abs(L.Y) - Half.Y, 0.f)).Size();
+			if (Out > FMath::Max(Margin, 0.f) + It->Reach * It->Scale)
+			{
+				continue;
+			}
+			++Trees;
+			++Crowns;
+			if (!bDryRun)
+			{
+				Changed += It->Ground();
+				Poofs.Add(FVector4(P.X, P.Y, P.Z, It->Tall()));
+				Any = It->Forest.Get() ? It->Forest.Get() : Any;
+				It->SetActorEnableCollision(false);
+				It->Destroy();
+			}
+		}
+		if (bPoof && Any)
+		{
+			Any->Poof(Poofs);
 		}
 		Stood.Append(Poofs);
 	}
@@ -362,8 +413,61 @@ int32 AVLForest::CountInstances(const UObject* WorldContext, EVLForestPart Part)
 	return N;
 }
 
+int32 AVLForest::ShowPart(const UObject* WorldContext, int32 Part, int32 Show, int32 Shadow)
+{
+	// (perf, 2026-12-03: a profiling aid. Which of the forest's populations costs the renderer what: each can be
+	// hidden, or its shadow switched off, from the console while a capture runs)
+	int32 N = 0;
+	if (UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr)
+	{
+		for (TActorIterator<AVLForest> It(World); It; ++It)
+		{
+			for (const FVLForestKind& Kind : It->Kinds)
+			{
+				UHierarchicalInstancedStaticMeshComponent* Comp = Kind.Component;
+				if (!Comp || (Part >= 0 && int32(Kind.Part) != Part))
+				{
+					continue;
+				}
+				if (Show >= 0)
+				{
+					Comp->SetVisibility(Show != 0);
+				}
+				if (Shadow >= 0)
+				{
+					Comp->SetCastShadow(Shadow != 0);
+				}
+				++N;
+				UE_LOG(LogSovereignRealms, Log, TEXT("forest: %s, part %d, %d instance(s), %s, shadow %d, cull %d to %d cm, Nanite %d"), *Comp->GetName(), int32(Kind.Part), Comp->GetInstanceCount(),
+					Comp->IsVisible() ? TEXT("shown") : TEXT("hidden"), Comp->CastShadow ? 1 : 0, Comp->InstanceStartCullDistance, Comp->InstanceEndCullDistance,
+					Comp->GetStaticMesh() && Comp->GetStaticMesh()->HasValidNaniteData() ? 1 : 0);     // (IsNaniteEnabled is editor-only data in 5.9)
+			}
+		}
+	}
+	return N;
+}
+
 namespace
 {
+	FAutoConsoleCommandWithWorldAndArgs CmdForestShow(TEXT("vl.Forest.Show"),
+		TEXT("vl.Forest.Show [undergrowth|trunks|crowns|all] [0|1] [shadow 0|1]: lists the forest's kinds (instances, cull distances); hides or shows a part, or switches its shadow (a profiling aid)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const FString What = Args.Num() > 0 ? Args[0].ToLower() : TEXT("all");
+			const int32 Part = What.StartsWith(TEXT("u")) ? 0 : (What.StartsWith(TEXT("t")) ? 1 : (What.StartsWith(TEXT("c")) ? 2 : -1));
+			int32 Show = -1, Shadow = -1;
+			if (Args.Num() > 2 && Args[1].Equals(TEXT("shadow"), ESearchCase::IgnoreCase))
+			{
+				Shadow = FCString::Atoi(*Args[2]);
+			}
+			else if (Args.Num() > 1)
+			{
+				Show = FCString::Atoi(*Args[1]);
+			}
+			const int32 N = AVLForest::ShowPart(World, Part, Show, Shadow);
+			UE_LOG(LogSovereignRealms, Log, TEXT("forest: %d kind(s) of part %s (show %d, shadow %d)"), N, *What, Show, Shadow);
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdClearTrees(TEXT("vl.ClearTrees"),
 		TEXT("vl.ClearTrees X Y [Radius] [count] | <building name> [Margin] [count] | buildings [Margin] [count]: clear the trees round a point (a square of that half side, default 600), "
 			"round every building of that name, or round every building; 'count' only counts them. vl.ClearTrees alone: how many trees there are"),

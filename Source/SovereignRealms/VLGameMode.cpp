@@ -23,6 +23,8 @@
 #include "EngineUtils.h"
 #include "VLPlayerController.h"
 #include "VLRocks.h"
+#include "VLTrees.h"
+#include "Engine/NetConnection.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -44,13 +46,6 @@
 
 extern ENGINE_API float GAverageFPS;
 extern ENGINE_API float GAverageMS;
-
-namespace
-{
-	// multiplayer: how long the host keeps a dropped player's place in a match under way (AVLGameMode::IsRejoinPending)
-	TAutoConsoleVariable<float> CVarVLRejoinMinutes(TEXT("vl.Net.RejoinMinutes"), 5.f,
-		TEXT("Multiplayer, the host: minutes a player whose connection dropped has to rejoin the match under way (with the same code) before it ends as abandoned; 0: it ends at once, as before"));
-}
 
 namespace
 {
@@ -308,7 +303,7 @@ namespace
 			}
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdMenu(TEXT("vl.Menu"), TEXT("vl.Menu 0|1|main|new|pause|settings|controls|end: close the menu / the pause menu / that screen"),
+	FAutoConsoleCommandWithWorldAndArgs CmdMenu(TEXT("vl.Menu"), TEXT("vl.Menu 0|1|main|new|pause|settings|controls|end|leave|yes: close the menu / the pause menu / that screen; leave: the pause menu's Leave question; yes: answer the question that is up"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr)
@@ -316,6 +311,11 @@ namespace
 				if (AVLHUD* HUD = Cast<AVLHUD>(PC->GetHUD()))
 				{
 					const FString W = Args.Num() ? Args[0].ToLower() : FString(TEXT("1"));
+					if (W == TEXT("leave") || W == TEXT("yes"))
+					{
+						W == TEXT("leave") ? HUD->TestAskLeave() : HUD->TestConfirm();
+						return;
+					}
 					const EVLScreen Screen = W == TEXT("main") ? EVLScreen::Main : W == TEXT("new") ? EVLScreen::NewGame : W == TEXT("settings") ? EVLScreen::Settings
 						: W == TEXT("end") ? EVLScreen::End : W == TEXT("controls") ? EVLScreen::Controls : (W == TEXT("0") ? EVLScreen::None : EVLScreen::Pause);
 					HUD->SetScreen(Screen);
@@ -1119,6 +1119,9 @@ void AVLGameMode::PreLogin(const FString& Options, const FString& Address, const
 	}
 	// a game from another build is refused, with a line its player can read (the title screen shows it)
 	const FString Theirs = UGameplayStatics::ParseOption(Options, TEXT("VLVer"));
+	const FString Who = JoinerIdentity(Options, Address);
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	const bool bUnderWay = bMatchStarted && Battle && Battle->IsPlaying();
 	if (Theirs != VLNet::Version())
 	{
 		ErrorMessage = FString::Printf(TEXT("Different versions: the host runs %s, this game is %s. Both players need the same build."), *VLNet::Version(),
@@ -1128,16 +1131,67 @@ void AVLGameMode::PreLogin(const FString& Options, const FString& Address, const
 	{
 		ErrorMessage = TEXT("That game is not hosting a multiplayer match");
 	}
-	else if (VLNet::RemoteController(this))
+	else if (Who.IsEmpty())
 	{
-		ErrorMessage = TEXT("The match is full: it is for two players");
+		ErrorMessage = TEXT("That game did not say who its player is: both players need the same build");
+	}
+	else if (AVLPlayerController* Remote = VLNet::RemoteController(this))
+	{
+		if (bUnderWay && Who == SeatOwner && Remote->GetNetConnection())
+		{
+			// the same player back while their old connection has not timed out yet (their game was closed or its
+			// network dropped a moment ago): the old one is let go (their side is kept: Logout), and they come in
+			UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player is back before their old connection timed out: it is closed"));
+			Remote->GetNetConnection()->Close();
+		}
+		else
+		{
+			ErrorMessage = TEXT("The match is full: it is for two players");
+		}
 	}
 	else if (bMatchStarted && !bRejoinPending)
 	{
 		ErrorMessage = TEXT("That match is over: ask the host to start a new one");
 	}
-	// (a match under way whose other player dropped: they are let back in, to their own side: RestartPlayer, PostLogin)
-	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: a game at %s asks to join (version %s): %s"), *Address, *Theirs, ErrorMessage.IsEmpty() ? TEXT("let in") : *ErrorMessage);
+	else if (bRejoinPending && Who != SeatOwner)
+	{
+		// the code (or the address) alone is not enough: the side is kept for the player who left
+		ErrorMessage = TEXT("That side belongs to the player who left the match: only they can rejoin it");
+	}
+	// (a match under way whose other player left: they are let back in, to their own side: RestartPlayer, PostLogin)
+	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: a game at %s asks to join (version %s, %s): %s"), *Address, *Theirs,
+		Who.IsEmpty() ? TEXT("unknown player") : (Who == SeatOwner ? TEXT("the seat's player") : (SeatOwner.IsEmpty() ? TEXT("a new player") : TEXT("another player"))),
+		ErrorMessage.IsEmpty() ? TEXT("let in") : *ErrorMessage);
+}
+
+FString AVLGameMode::JoinerIdentity(const FString& Options, const FString& Address)
+{
+	if (Address.StartsWith(TEXT("EOS:")) && Address.Len() > 4)
+	{
+		return TEXT("eos:") + Address.Mid(4);       // (an EOS P2P connection: "EOS:<product user id>", EOS's own word)
+	}
+	const FString Token = UGameplayStatics::ParseOption(Options, TEXT("VLId"));
+	return Token.IsEmpty() ? FString() : TEXT("lan:") + Token;
+}
+
+APlayerController* AVLGameMode::Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal, const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	APlayerController* PC = Super::Login(NewPlayer, InRemoteRole, Portal, Options, UniqueId, ErrorMessage);
+	if (AVLPlayerController* VPC = Cast<AVLPlayerController>(PC); VPC && bMPOption)
+	{
+		UNetConnection* Connection = Cast<UNetConnection>(NewPlayer);
+		VPC->NetIdentity = JoinerIdentity(Options, Connection ? Connection->LowLevelGetRemoteAddress() : FString());
+	}
+	return PC;
+}
+
+bool AVLGameMode::AllowPausing(APlayerController* PC)
+{
+	if (bMPOption)
+	{
+		return !PC || PC->IsLocalController();     // (the host's own: the joining game cannot pause the match)
+	}
+	return Super::AllowPausing(PC);
 }
 
 void AVLGameMode::PostLogin(APlayerController* NewPlayer)
@@ -1148,9 +1202,15 @@ void AVLGameMode::PostLogin(APlayerController* NewPlayer)
 		// (the match's code stays open for the whole match, so that a player whose connection drops can come back
 		// with it: it is closed when the match is over or the host leaves. A third player is refused: PreLogin)
 		UVLBattle* Battle = UVLBattle::Get(this);
+		if (const AVLPlayerController* VPC = Cast<AVLPlayerController>(NewPlayer); VPC && SeatOwner.IsEmpty())
+		{
+			SeatOwner = VPC->NetIdentity;       // (the seat is theirs: only they may take it back after leaving: PreLogin)
+			UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the joining seat belongs to this player now (%s)"), SeatOwner.StartsWith(TEXT("eos:")) ? TEXT("their EOS user") : TEXT("their game's token"));
+		}
 		if (bRejoinPending)
 		{
 			bRejoinPending = false;
+			bRemoteLeftOnPurpose = false;
 			UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has rejoined (team %d), playing %s"), VLNet::TeamOf(NewPlayer),
 				NewPlayer->GetPawn() ? *NewPlayer->GetPawn()->GetName() : TEXT("nothing"));
 			if (Battle)
@@ -1175,6 +1235,10 @@ void AVLGameMode::PostLogin(APlayerController* NewPlayer)
 			if (AVLPlayerController* Back = Cast<AVLPlayerController>(NewPlayer))
 			{
 				Back->ClientRejoined(Stances, int8(Rally), RocksCleared, RockWorkNames, RockWork);
+				if (const UVLTrees* Trees = UVLTrees::Get(this); Trees && Trees->GetCleared().Num() > 0)
+				{
+					Back->ClientTreesRejoined(Trees->GetCleared());     // (and the trees felled so far)
+				}
 			}
 		}
 		else
@@ -1200,22 +1264,27 @@ void AVLGameMode::Logout(AController* Exiting)
 		return;
 	}
 	UVLBattle* Battle = UVLBattle::Get(this);
-	if (!bOnPurpose && KeepsSideForRejoin())
+	if (KeepsSideForRejoin())
 	{
-		// the connection dropped in a match under way: the match goes on, their side stands as it is, and they may come
-		// back with the same code for a while (Tick; PreLogin lets them in, RestartPlayer gives them their unit again)
+		// the other player left a match under way (on purpose, or their connection dropped): the match goes on, their
+		// side stands as it is, and they may come back with the same code until the match ends (PreLogin lets them in,
+		// them alone; RestartPlayer gives them their unit again)
 		bRejoinPending = true;
-		RejoinDeadline = GetWorld()->GetRealTimeSeconds() + double(FMath::Max(0.f, CVarVLRejoinMinutes.GetValueOnGameThread())) * 60.0;
+		bRemoteLeftOnPurpose = bOnPurpose;
 		if (UVLCommand* Command = UVLCommand::Get(this))
 		{
 			Command->NetSetRemoteGuard(TArray<AVLKing*>(), UVLBattle::Enemy);     // (nobody plays a leader of theirs now)
 		}
 		const FString Hint = RejoinHint();
-		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has disconnected; their place is kept for %.1f min (%s)"), CVarVLRejoinMinutes.GetValueOnGameThread(), *Hint);
-		Battle->PushAlert(FString::Printf(TEXT("The other player has disconnected: they can rejoin with %s"), *Hint), EVLAlert::Lost);
+		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has %s; their side is kept until the match ends (%s)"), bOnPurpose ? TEXT("left the match") : TEXT("disconnected"), *Hint);
+		Battle->PushAlert(FString::Printf(TEXT("The other player has %s: they can rejoin with %s"), bOnPurpose ? TEXT("left the match") : TEXT("disconnected"), *Hint), EVLAlert::Lost);
 		return;
 	}
-	// the other player is gone (left the match, or dropped before it began): the host is told, and a match under way is over
+	if (!bMatchStarted)
+	{
+		SeatOwner.Reset();          // (left before the match began: the seat is free for whoever comes)
+	}
+	// the other player is gone (left before the match began, or as it ended): the host is told
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player has left%s"), bOnPurpose ? TEXT(" (on purpose)") : TEXT(""));
 	if (Battle)
 	{
@@ -1231,13 +1300,7 @@ bool AVLGameMode::KeepsSideForRejoin() const
 {
 	const UWorld* World = GetWorld();
 	const UVLBattle* Battle = UVLBattle::Get(this);
-	return bMPOption && bMatchStarted && !bStandIn && World && !World->bIsTearingDown && Battle && Battle->IsPlaying() && CVarVLRejoinMinutes.GetValueOnGameThread() > 0.f;
-}
-
-float AVLGameMode::RejoinSecondsLeft() const
-{
-	const UWorld* World = GetWorld();
-	return bRejoinPending && World ? float(FMath::Max(0.0, RejoinDeadline - World->GetRealTimeSeconds())) : 0.f;
+	return bMPOption && bMatchStarted && !bStandIn && World && !World->bIsTearingDown && Battle && Battle->IsPlaying();
 }
 
 FString AVLGameMode::RejoinHint() const
@@ -1816,19 +1879,12 @@ void AVLGameMode::Tick(float DeltaSeconds)
 	}
 	if (bMPOption && bMatchStarted && !bStandIn)
 	{
-		// the host of a match under way: a dropped player's wait runs out (the match ends as abandoned, as it did at
-		// once before), and a match that is over closes its code
+		// the host of a match under way: a side kept for the other player is kept until the match ends (no deadline),
+		// and a match that is over closes its code
 		UVLBattle* Battle = UVLBattle::Get(this);
 		if (bRejoinPending && (!Battle || !Battle->IsPlaying()))
 		{
 			bRejoinPending = false;
-		}
-		else if (bRejoinPending && GetWorld()->GetRealTimeSeconds() >= RejoinDeadline)
-		{
-			bRejoinPending = false;
-			UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player did not come back in time: the match is over"));
-			Battle->PushAlert(TEXT("The other player did not come back"), EVLAlert::Lost);
-			Battle->EndAbandoned(UVLBattle::Mine());
 		}
 		if (!bLobbyClosed && Battle && Battle->GetState() == EVLMatch::Ended)
 		{

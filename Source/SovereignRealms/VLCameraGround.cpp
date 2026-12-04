@@ -1,4 +1,5 @@
 #include "VLCameraGround.h"
+#include "VLTroopShip.h"
 #include "SovereignRealms.h"
 #include "VLGrid.h"
 #include "Components/StaticMeshComponent.h"
@@ -263,6 +264,20 @@ void UVLHeroBoom::UpdateDesiredArmLocation(bool bDoTrace, bool bDoLocationLag, b
 	{
 		Floor.bValid = false;
 		return;
+	}
+	// (2026-12-02) out of the ships' masts, castles and hulls (their camera boxes: VLTroopShipDeckFrame.cpp)
+	{
+		const FTransform Arm = FTransform(RelativeSocketRotation, RelativeSocketLocation) * GetComponentTransform();
+		FVector ArmEye = Arm.GetLocation();
+		const FVector Pivot = ArmEye + Arm.GetRotation().GetForwardVector() * TargetArmLength;
+		if (AVLTroopShip::KeepCameraOut(this, Pivot, ArmEye, ShipArm, ShipLift, ShipSwing, DeltaTime))
+		{
+			const FQuat Look = (ShipLift > 0.01f || FMath::Abs(ShipSwing) > 0.01f) ? (Pivot - ArmEye).ToOrientationQuat() : Arm.GetRotation();
+			const FTransform Rel = FTransform(Look, ArmEye).GetRelativeTransform(GetComponentTransform());
+			RelativeSocketLocation = Rel.GetLocation();
+			RelativeSocketRotation = Rel.GetRotation();
+			UpdateChildTransforms();
+		}
 	}
 	const FTransform Socket = FTransform(RelativeSocketRotation, RelativeSocketLocation) * GetComponentTransform();
 	FVector Eye = Socket.GetLocation();

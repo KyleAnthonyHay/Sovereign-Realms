@@ -9,7 +9,7 @@ is never half written) and reads the battle log (vl.BattleLog 1, vl.CombatLog 1)
     Tools/.venv/Scripts/python Tools/troop_probe.py [scenario ...] [--seconds S] [--keep]
     Tools/.venv/Scripts/python Tools/troop_probe.py --reanalyse <game log> <scenario ...>   (the numbers again)
 
-  scenarios  lines archers mixed attackmove moveinto focus platoon tower march stance big (default: all, in that order)
+  scenarios  lines archers mixed attackmove moveinto focus platoon tower march marchloose walkback stance big (default: all, in that order)
 
 For each scenario it prints, and writes to <build>/probe/results/<scenario>.json (+ .events.txt, the log by time): the
 outcome (who is left, how long), and per side and kind the share of unit-seconds spent swinging / moving / standing at a
@@ -114,7 +114,7 @@ class Game:
         # (the log is written a moment later, and may be read half written: the listing is whole once the line of the
         # command after it is there)
         self.send(["vl.Orders", "vl.Battle"])
-        end = time.time() + 5.0
+        end = time.time() + 15.0     # (a loaded machine: the log comes late)
         text = ""
         while time.time() < end:
             time.sleep(0.05)
@@ -124,7 +124,7 @@ class Game:
                 text = text[:i]
                 break
         else:
-            raise RuntimeError("no whole vl.Orders listing in 5 s")
+            raise RuntimeError("no whole vl.Orders listing in 15 s")
         units = {}
         for m in ORDERS.finditer(text):
             name, t, x, y, what, speed, walk, run, pace, stance = m.groups()
@@ -136,20 +136,21 @@ class Game:
         subprocess.call(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def spawn(kind, team, x, y, n):
+def spawn(kind, team, x, y, n, yaw=None):
     cmds = []
+    face = "" if yaw is None else " %.0f" % yaw     # (vl.SpawnTeam's sixth word: the way they face; default east)
     while n > 0:
         c = min(n, 40)
-        cmds.append("vl.SpawnTeam %s %d %.0f %.0f %d" % (kind, team, x, y, c))
+        cmds.append("vl.SpawnTeam %s %d %.0f %.0f %d%s" % (kind, team, x, y, c, face))
         y += 130.0 * math.ceil(c / 5.0)
         n -= c
     return cmds
 
 
-def block(kind, team, cx, cy, n, cols=5):
+def block(kind, team, cx, cy, n, cols=5, yaw=None):
     """n troops in rows of five, centred on cx, cy (vl.SpawnTeam lays them out from a corner, 1.3 m apart)."""
     rows = math.ceil(n / 5.0)
-    return spawn(kind, team, cx - 2 * 130.0, cy - (rows - 1) * 65.0, n)
+    return spawn(kind, team, cx - 2 * 130.0, cy - (rows - 1) * 65.0, n, yaw)
 
 
 # ---------------------------------------------------------------------------------------------------- the scenarios
@@ -157,7 +158,8 @@ def block(kind, team, cx, cy, n, cols=5):
 
 def sc_lines(cx, cy):
     # 15 swordsmen against 15, 30 m apart, no orders: they find each other by themselves (Acquire 40 m)
-    return [(block("Swordsman", 0, cx - 1500, cy, 15) + block("Swordsman", 1, cx + 1500, cy, 15), 0.0)]
+    # (each side set down facing the other: with all facing east the west block got a head start)
+    return [(block("Swordsman", 0, cx - 1500, cy, 15, yaw=0) + block("Swordsman", 1, cx + 1500, cy, 15, yaw=180), 0.0)]
 
 
 def sc_archers(cx, cy):
@@ -188,6 +190,22 @@ def sc_march(cx, cy):
     # retaliation while marching: 12 swordsmen walk (a plain move) past 8 enemy archers 22 m to the side of their way
     return [(block("Swordsman", 0, cx - 3500, cy - 1200, 12) + block("Archer", 1, cx, cy + 1100, 8), 1.5),
             (["vl.SelectUnits swordsmen", "vl.Formation line", "vl.Order swordsmen %.0f %.0f" % (cx + 3500, cy - 1200)], 0.0)]
+
+
+def sc_marchloose(cx, cy):
+    # the same march as loose units (Loose: no formation): those struck fight back, friends within the response radius
+    # come to their help, then they walk on (a march in a formation keeps its course instead: sc_march)
+    return [(block("Swordsman", 0, cx - 3500, cy - 1200, 12) + block("Archer", 1, cx, cy + 1100, 8), 1.5),
+            (["vl.SelectUnits swordsmen", "vl.Formation loose", "vl.Order swordsmen %.0f %.0f" % (cx + 3500, cy - 1200)], 0.0)]
+
+
+def sc_walkback(cx, cy):
+    # the walk back to a post (UVLBattle::ReturnToPost, vl.WalkBack): 8 swordsmen and 4 archers, 45 m east of 6 idle
+    # enemy swordsmen and 4 archers, walk back to a post 45 m west of them, straight through them: they must not stop to
+    # fight (no swing, no "goes for"); the archers may shoot on the way
+    return [(block("Swordsman", 1, cx, cy, 6) + block("Archer", 1, cx - 300, cy + 600, 4)
+             + block("Swordsman", 0, cx + 4500, cy, 8) + block("Archer", 0, cx + 4500, cy + 400, 4), 0.3),
+            (["vl.WalkBack troops %.0f %.0f" % (cx - 4500, cy)], 0.0)]
 
 
 def sc_stance(cx, cy):
@@ -241,6 +259,8 @@ SCENARIOS = collections.OrderedDict([
     ("platoon", ("a platoon of 15 in three blocks 25 m apart; 10 foes attack-move into one block", sc_platoon, 75)),
     ("tower", ("12 swords + 8 archers right-clicked onto the enemy hill tower, 6 swords + 4 archers defend it", sc_tower, 120, TOWER)),
     ("march", ("12 swordsmen on a plain move past 8 archers", sc_march, 60)),
+    ("marchloose", ("12 loose swordsmen (no formation) on a plain move past 8 archers", sc_marchloose, 60)),
+    ("walkback", ("8 swords + 4 archers walk back to their post through 6 swords + 4 archers", sc_walkback, 40)),
     ("stance", ("8 Defensive + 8 Aggressive swordsmen v 12 attack-moving swordsmen", sc_stance, 75)),
     ("big", ("60 v 60 (36 swords + 24 archers a side), team 0 attack-moves", sc_big, 120)),
 ])
@@ -397,7 +417,7 @@ def analyse(key, desc, series, text, before=()):
     for v in pool.values():
         v.sort()
     for t, e in events:
-        m = re.match(r"^command: vl.SpawnTeam (\w+) (\d) \S+ \S+ (\d+)$", e)
+        m = re.match(r"^command: vl.SpawnTeam (\w+) (\d) \S+ \S+ (\d+)(?: \S+)?$", e)
         if m:
             g = (int(m.group(2)), "S" if m.group(1) == "Swordsman" else "A")
             for _ in range(int(m.group(3))):
@@ -588,7 +608,7 @@ def main(argv):
     flag = r"C:\Dev\ThermalWatchdog\OVERHEAT.flag"
     game = Game("troops", "/Game/Maps/L_RealmV2?Match=1")
     try:
-        game.wait(r"match started on", 180)
+        game.wait(r"match started on", 420)      # (an editor binary on a source copy starts slower than the packaged game)
         time.sleep(4.0)
         game.send(["vl.AIForce 1 off", "vl.BattleLog 1", "vl.CombatLog 1", "vl.Mode overview", "vl.Fog 0"])
         time.sleep(1.0)

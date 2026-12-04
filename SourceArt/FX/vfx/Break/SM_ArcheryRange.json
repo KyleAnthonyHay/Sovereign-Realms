@@ -1,0 +1,62 @@
+{
+ "name": "SM_ArcheryRange",
+ "source": "SM_ArcheryRange.gltf",
+ "sections": [
+  {
+   "name": "SM_ArcheryRange_BrkBase",
+   "falls": false,
+   "triangles": 84,
+   "caps": 0,
+   "bounds": [
+    [
+     -3.375,
+     -2.375,
+     0.0
+    ],
+    [
+     -2.5,
+     -2.0,
+     0.25
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Brk1",
+   "falls": true,
+   "triangles": 40464,
+   "caps": 20,
+   "bounds": [
+    [
+     -4.375,
+     -2.375,
+     0.0
+    ],
+    [
+     4.375,
+     2.125,
+     2.75
+    ]
+   ],
+   "layer": 0
+  },
+  {
+   "name": "SM_ArcheryRange_Brk2",
+   "falls": true,
+   "triangles": 15656,
+   "caps": 20,
+   "bounds": [
+    [
+     -4.375,
+     -2.5,
+     2.75
+    ],
+    [
+     4.375,
+     2.375,
+     5.0
+    ]
+   ],
+   "layer": 1
+  }
+ ]
+}

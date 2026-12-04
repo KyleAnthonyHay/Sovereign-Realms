@@ -135,7 +135,14 @@ int32 UVLArcherCombat::OrderAttack(const TArray<AVLKing*>& Units, AActor* InTarg
 			{
 				U->StopOrder();
 			}
-			Combat->Begin(InTarget, bRun);
+			// (holding her ground in a fight of her own: she shoots from where she stands, never walks into range)
+			const UVLCommand* Command = UVLCommand::Get(U);
+			const bool bStay = Command && Command->bOwnFight && U->IsHolding();
+			if (!Combat->Defer(InTarget, bRun, bStay))
+			{
+				Combat->Begin(InTarget, bRun);
+				Combat->bStayPut = bStay;
+			}
 			++Ordered;
 		}
 	}
@@ -160,9 +167,53 @@ int32 UVLArcherCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const FV
 	return Ordered;
 }
 
+bool UVLArcherCombat::Defer(AActor* InTarget, bool bRun, bool bStay)
+{
+	// PROTECT A SHOT UNDER WAY (the owner, 2026-11-30): an arrow reached for, nocked, drawn or held on a target that
+	// still stands is loosed at it; the new target is taken up the moment it has left the string (TickComponent). Asked
+	// again meanwhile, the latest wins. Her beat (ReadyAt) is not touched either way.
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	const AActor* Drawn = ShotAt.Get();
+	if (bHands || !InTarget || !Drawn || InTarget == Drawn || !ShotUnderway() || (Battle && !Battle->IsAlive(Drawn)))
+	{
+		Pending = nullptr;
+		return false;
+	}
+	if (ArcherLogOn() && Pending.Get() != InTarget)
+	{
+		const AVLKing* Unit = Cast<AVLKing>(GetOwner());
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s looses her arrow at %s before she takes up %s"), Unit ? *Unit->GetDisplayName() : TEXT("?"), *Drawn->GetName(), *InTarget->GetName());
+	}
+	Pending = InTarget;
+	bPendingRun = bRun;
+	bPendingStay = bStay;
+	SetComponentTickEnabled(true);
+	return true;
+}
+
+void UVLArcherCombat::TakePending(AVLKing* Unit)
+{
+	AActor* Next = Pending.Get();
+	Pending = nullptr;
+	if (!Next || !Unit)
+	{
+		return;
+	}
+	if (bApproaching && Unit->HasOrder() && !Unit->IsGarrisoned() && !Unit->PendingGarrison.IsValid())
+	{
+		Unit->StopOrder();          // (her walk into range of the old one: the new one's takes its place)
+	}
+	Begin(Next, bPendingRun);
+	bStayPut = bPendingStay;
+}
+
 void UVLArcherCombat::Begin(AActor* InTarget, bool bRun)
 {
 	SetComponentTickEnabled(true);      // (it rests, unticked, while there is nothing for it to do: TickComponent)
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	bFresh = Now - LastFightAt > FreshFightSeconds && Now - LastShotAt > FreshFightSeconds;
+	Pending = nullptr;
+	bStayPut = false;
 	Mode = InTarget ? EMode::Actor : EMode::None;
 	Target = InTarget;
 	ShotsLeft = -1;
@@ -176,6 +227,9 @@ void UVLArcherCombat::Begin(AActor* InTarget, bool bRun)
 void UVLArcherCombat::BeginGround(const FVector& Ground, int32 InShots, bool bRun)
 {
 	SetComponentTickEnabled(true);
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	bFresh = Now - LastFightAt > FreshFightSeconds && Now - LastShotAt > FreshFightSeconds;
+	Pending = nullptr;
 	Mode = EMode::Ground;
 	Target = nullptr;
 	GroundTarget = Ground;
@@ -189,7 +243,12 @@ void UVLArcherCombat::BeginGround(const FVector& Ground, int32 InShots, bool bRu
 
 void UVLArcherCombat::Stop()
 {
-	if (bInternalOrder || Mode == EMode::None)
+	if (bInternalOrder)
+	{
+		return;
+	}
+	Pending = nullptr;
+	if (Mode == EMode::None)
 	{
 		return;
 	}
@@ -208,7 +267,12 @@ void UVLArcherCombat::SetMoveTarget(AActor* Foe)
 {
 	if (Foe && Foe != MoveTarget.Get())
 	{
-		MoveCooldown = FMath::FRandRange(0.1f, 0.5f);      // (she sees it, then reaches for an arrow)
+		// (a fight taken up fresh: she sees it, then reaches for an arrow. Already shooting: her beat goes on)
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		if (Now - LastFightAt > FreshFightSeconds && Now - LastShotAt > FreshFightSeconds)
+		{
+			ReadyAt = FMath::Max(ReadyAt, Now + FMath::FRandRange(0.1f, 0.5f));
+		}
 		if (ArcherLogOn())
 		{
 			const AVLKing* Unit = Cast<AVLKing>(GetOwner());
@@ -650,7 +714,7 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 		}
 	}
 	bBattle = bWantDraw || Phase != EPhase::Rest;
-	Unit->MoveSpeedCap = bBattle ? Unit->WalkSpeed * DrawMoveScale : 0.f;
+	Unit->MoveSpeedCap = bBattle ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
 	Move->bOrientRotationToMovement = !bBattle;        // she faces her aim, and strafes
 }
 
@@ -680,12 +744,49 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLArcherStand), false);
 	FVector Dest(At.X + Away.X * Stand, At.Y + Away.Y * Stand, Me.Z);
 	bool bFound = false;
+	// THE PERMITTED AREA (UVLBattle::IsInPermittedArea, the troop hierarchy): in a fight of her own (bAutoAttack; never
+	// on her commander's order) she only walks to a place within it, as the swordsmen's approach (UVLSwordsmanCombat::
+	// IsBounded: a Guard's or a ward's area always, an aggressive one's while nobody strikes her)
+	const UVLBattle* Battle = UVLBattle::Get(Unit);
+	const bool bBounded = Battle && Unit->bAutoAttack && (Unit->Stance == EVLStance::Defensive || Command->GuardWardOf(Unit) || World->GetTimeSeconds() - Unit->LastStruckTime > 2.0);
+	constexpr float AreaSlack = 100.f;
+	auto Allowed = [&](const FVector& P) { return !bBounded || Battle->IsInPermittedArea(Unit, P, AreaSlack); };
+	// SPREAD ROUND A BUILDING (the owner, 2026-12-01): at a building, each archer her own spot round it at shooting
+	// distance (UVLBattle::SiegeSlot: the free spot nearest her; others of her side take the ones beside it), not all
+	// on the line from where they came. A spot with no clear shot, or beyond where she may go, is passed over for the
+	// next; none: the search below, as before
+	if (UVLBattle* Sieges = UVLBattle::Get(Unit); Sieges && Mode == EMode::Actor && Target.IsValid() && Sieges->FindBuilding(Target.Get()))
+	{
+		const float Out = FMath::Max(Range * StandAt - 250.f, 300.f);
+		for (int32 Try = 0; Try < 4 && !bFound; ++Try)
+		{
+			FVector Spot;
+			if (!Sieges->SiegeSlot(Unit, Target.Get(), true, Out, Try > 0 || Approaches > 0, Spot))
+			{
+				break;
+			}
+			const FVector Aim = Sieges->AimPoint(Target.Get(), Spot);
+			if (Allowed(Spot) && FVector::Dist2D(Spot, Aim) <= Range && ClearShot(Unit, Spot + FVector(0.f, 0.f, 150.f), Aim))
+			{
+				Dest = Spot;
+				bFound = true;
+			}
+		}
+		if (!bFound)
+		{
+			Sieges->ReleaseSiegeSlot(Unit);
+		}
+	}
 	for (int32 N = 0; N < 3 && !bFound; ++N)
 	{
 		for (int32 T = 0; T < 5 && !bFound; ++T)
 		{
 			const FVector2D Way = Away.GetRotated(Turns[T]) * (Stand * Nearer[N]);
 			FVector Spot(At.X + Way.X, At.Y + Way.Y, Me.Z);
+			if (!Allowed(Spot))
+			{
+				continue;           // (beyond where she may go of her own accord)
+			}
 			FHitResult Hit;
 			// the ground there (from a little above the higher of the two: not a roof)
 			if (!World->LineTraceSingleByChannel(Hit, FVector(Spot.X, Spot.Y, Top), FVector(Spot.X, Spot.Y, Top - 4000.f), ECC_Visibility, Params))
@@ -703,6 +804,23 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 				bFound = true;
 			}
 		}
+	}
+	if (!bFound && !Allowed(Dest))
+	{
+		// (nowhere clear within her area: the area's nearest point to the target, if her bow reaches it from there;
+		// else she does not walk, and shoots from where she stands if an arrow carries, or lets go, TickOrders)
+		FVector AreaAt;
+		float AreaRadius = -1.f;
+		Battle->PermittedArea(Unit, AreaAt, AreaRadius);
+		const FVector2D ToTarget = FVector2D(At) - FVector2D(AreaAt);
+		const FVector2D Edge = FVector2D(AreaAt) + ToTarget.GetSafeNormal() * FMath::Min(float(ToTarget.Size()), FMath::Max(AreaRadius, 0.f) + AreaSlack);
+		if (FVector2D::Distance(Edge, FVector2D(At)) > Range)
+		{
+			++Approaches;
+			UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s has no place within her permitted area to shoot from: she does not walk"), *Unit->GetDisplayName());
+			return;
+		}
+		Dest = FVector(Edge.X, Edge.Y, Me.Z);
 	}
 	++Approaches;
 	bInternalOrder = true;          // (UVLCommand::OrderMove ends attacks: not this one)
@@ -765,6 +883,18 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 		Stop();
 		return;
 	}
+	const double Now = Unit->GetWorld()->GetTimeSeconds();
+	LastFightAt = Now;
+	if (Pending.IsValid())
+	{
+		// the arrow drawn on her target goes first (Defer): nothing else until it has left the string
+		if (Mode == EMode::Actor)
+		{
+			AimPoint = OrderTarget() + ShotScatter;
+			bHasAim = true;
+		}
+		return;
+	}
 	if (Unit->HasOrder())
 	{
 		if (!bApproaching)
@@ -782,6 +912,10 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 		const float Reach = bTower ? TowerRange : Range;
 		if (Dist > Reach * 1.06f)
 		{
+			if (bStayPut && !bTower)
+			{
+				return;             // holding her ground: out of her reach it is not shot at, nor walked to
+			}
 			if (!bTower && Approaches < 2)
 			{
 				Approach(Unit, At);
@@ -798,7 +932,7 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 				return;
 			}
 		}
-		else if (!bTower && Approaches < 3 && !ClearShot(Unit, Unit->GetActorLocation() + FVector(0.f, 0.f, 55.f), At))
+		else if (!bTower && !bStayPut && Approaches < 3 && !ClearShot(Unit, Unit->GetActorLocation() + FVector(0.f, 0.f, 55.f), At))
 		{
 			Approach(Unit, At);     // a wall right in front of her: somewhere with a clear shot
 			if (bApproaching)
@@ -807,7 +941,12 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 			}
 		}
 		bEngaged = true;
-		Cooldown = FMath::FRandRange(0.05f, FMath::Max(FirstShotDelay, 0.06f));
+		if (bFresh)
+		{
+			// (the start of a fight: each on her own beat, so a body of archers does not loose as one)
+			bFresh = false;
+			ReadyAt = FMath::Max(ReadyAt, Now + FMath::FRandRange(0.05f, FMath::Max(FirstShotDelay, 0.06f)));
+		}
 		UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s shoots at %s from %.0f cm%s"), *Unit->GetDisplayName(), Mode == EMode::Actor ? *Target->GetName() : *GroundTarget.ToCompactString(), Dist,
 			bTower ? TEXT(" (from the tower)") : TEXT(""));
 	}
@@ -828,8 +967,8 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 	// The wait between two shots runs from one shot's start to the next's, through the draw (reach, nock, draw,
 	// loose: 1.1 s) as well: ShotInterval is her rhythm. It used to run only while she stood at rest, so a shot came
 	// every 3.5 s, not 2.4, and she dealt 11 damage a second, not the 17 her arrow was set for (balance runs,
-	// 2026-11-22: ten swordsmen beat twelve archers without a loss).
-	Cooldown -= Dt;
+	// 2026-11-22: ten swordsmen beat twelve archers without a loss). It is hers, not her target's (ReadyAt): a new
+	// target neither restarts it nor cuts it short (the owner, 2026-11-30).
 	if (Phase != EPhase::Rest || bLooseQueued)
 	{
 		return;                     // a shot is on its way
@@ -839,9 +978,11 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 		Stop();                     // an attack-ground order: done
 		return;
 	}
-	if (Cooldown <= 0.f)
+	if (Now >= ReadyAt)
 	{
-		Cooldown = FMath::Max(ShotInterval, 0.2f) * (1.f + FMath::FRandRange(-ShotJitter, ShotJitter));
+		ReadyAt = Now + FMath::Max(ShotInterval, 0.2f) * (1.f + FMath::FRandRange(-ShotJitter, ShotJitter));
+		LastShotAt = Now;
+		ShotAt = Mode == EMode::Actor ? Target.Get() : nullptr;
 		if (ShotsLeft > 0)
 		{
 			--ShotsLeft;
@@ -899,10 +1040,14 @@ void UVLArcherCombat::TickMoveShots(AVLKing* Unit, float Dt)
 				AimPoint = At;
 				bHasAim = true;
 			}
-			MoveCooldown -= Dt;
-			if (Phase == EPhase::Rest && !bLooseQueued && MoveCooldown <= 0.f && ClearShot(Unit, Me + FVector(0.f, 0.f, 55.f), At, T))
+			const double Now = Unit->GetWorld()->GetTimeSeconds();
+			LastFightAt = Now;
+			if (Phase == EPhase::Rest && !bLooseQueued && Now >= ReadyAt && ClearShot(Unit, Me + FVector(0.f, 0.f, 55.f), At, T))
 			{
-				MoveCooldown = FMath::Max(ShotInterval * MoveShotSlow, 0.3f) * (1.f + FMath::FRandRange(-ShotJitter, ShotJitter));
+				// (her own beat, as standing: MoveShotSlow times as long until the next)
+				ReadyAt = Now + FMath::Max(ShotInterval * MoveShotSlow, 0.3f) * (1.f + FMath::FRandRange(-ShotJitter, ShotJitter));
+				LastShotAt = Now;
+				ShotAt = T;
 				bQuick = false;
 				bLooseQueued = true;
 				bMoveShot = true;
@@ -1354,6 +1499,21 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		return;
 	}
 	TickHands(Unit, DeltaTime);
+	if (Pending.IsValid())
+	{
+		// a target given her while an arrow was on its way: once it has left the string (or what it was drawn on has
+		// fallen), on to the new one
+		const UVLBattle* Battle = UVLBattle::Get(this);
+		const AActor* Drawn = ShotAt.Get();
+		if (Battle && !Battle->IsAlive(Pending.Get()))
+		{
+			Pending = nullptr;
+		}
+		else if (!ShotUnderway() || !Drawn || (Battle && !Battle->IsAlive(Drawn)))
+		{
+			TakePending(Unit);
+		}
+	}
 	TickOrders(Unit, DeltaTime);
 	TickMoveShots(Unit, DeltaTime);
 	if (Unit->RigPosedAtTick())
@@ -1380,7 +1540,7 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	Unit->RigDemandPose(bShot);
 	// nothing at all to do (no order, not the player's, the bow down and at rest): no tick until something wakes it
 	// (an order, the player's hands, vl.Bow)
-	if (!bShot && !bHands && Mode == EMode::None && !MoveTarget.IsValid() && !bMoveFacing && BashTime < 0.f && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn && !bTestDraw
+	if (!bShot && !bHands && Mode == EMode::None && !Pending.IsValid() && !MoveTarget.IsValid() && !bMoveFacing && BashTime < 0.f && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn && !bTestDraw
 		&& TestAimTime <= 0.f && TestLookTime <= 0.f && !Cast<APlayerController>(Unit->GetController()))
 	{
 		SetComponentTickEnabled(false);
@@ -1540,7 +1700,7 @@ void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
 	}
 	// her pace and her facing while the bow is up, as the host has them (the move is predicted here)
 	const bool bUp = (bRightKey && !bSpy && !bMenu && !bCmd) || bNetUp || Phase != EPhase::Rest;
-	Unit->MoveSpeedCap = bUp ? Unit->WalkSpeed * DrawMoveScale : 0.f;
+	Unit->MoveSpeedCap = bUp ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
 	Move->bOrientRotationToMovement = !bUp;
 }
 

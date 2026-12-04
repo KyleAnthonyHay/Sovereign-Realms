@@ -112,7 +112,7 @@ void UVLCommand::Select(const TArray<AVLKing*>& Units, bool bAdd)
 	}
 	for (AVLKing* U : Units)
 	{
-		if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bTowerGuard)        // the player commands only their own (not a tower's own archers)
+		if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bTowerGuard && !AVLTroopShip::Of(U))        // the player commands only their own (not a tower's own archers, nor those aboard a ship: 2026-12-01)
 		{
 			Selection.AddUnique(U);
 		}
@@ -129,7 +129,7 @@ void UVLCommand::Toggle(AVLKing* Unit)
 	{
 		Selection.Remove(Unit);
 	}
-	else
+	else if (!AVLTroopShip::Of(Unit))     // (nobody aboard a ship)
 	{
 		Selection.Add(Unit);
 	}
@@ -558,6 +558,14 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 			Units.AddUnique(U);
 		}
 	}
+	// Shift with a queue under way (a chain of orders, an attack-move, an attack they were ordered into): the walk goes
+	// on the end of THAT queue, first in first out (the owner, 2026-12-01). On the walkers' own pathway it came first,
+	// or an attack-move walked back to its point after it.
+	if (bQueue && !bInnerOrder && Units.ContainsByPredicate([this](const AVLKing* U) { return HasQueuedOrders(U); }))
+	{
+		OrderChain(Units, nullptr, Ground, bRun, Shape, true);
+		return;
+	}
 	AVLTroopShip::HoldAboard(Units);    // (aboard a ship at sea: they stay aboard)
 	if (Units.Num() == 0)
 	{
@@ -565,11 +573,23 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	}
 	if (!bInnerOrder)
 	{
-		ClearStanding(Units);       // a new order ends a patrol, a guard, a hold, a roam
+		// a new order ends a patrol, a guard, a hold, a roam; Shift leaves what they are doing to go on first
+		if (bQueue)
+		{
+			ClearStandingForQueue(Units);
+		}
+		else
+		{
+			ClearStanding(Units);
+		}
 	}
 	// march together: one march for the lot (a single unit, or Loose with the setting off: each at its own pace).
 	// Given once their walks are (FollowPath clears it), whichever way this returns; UpdateMarchPace sets the pace.
 	const int32 March = MarchTogether(Units, Shape) ? NextMarchId++ : 0;
+	if (March != 0 && Shape != EVLFormation::Loose)
+	{
+		FormationMarches.Add(March);        // (a march in formation keeps its course: IsFormationMarch)
+	}
 	ON_SCOPE_EXIT
 	{
 		for (AVLKing* U : Units)
@@ -585,11 +605,11 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	};
 	for (AVLKing* U : Units)
 	{
-		U->bAttackMove = false;     // a plain move (UVLBattle::AttackMove sets it again for the commander's)
-		if (bQueue && U->IsOnOrder())
+		if (bQueue && (U->IsOnOrder() || HasSavedWalk(U)))
 		{
-			continue;               // it finishes what it is doing first
+			continue;               // it finishes what it is doing first (a walk it broke off to fight back too)
 		}
+		U->bAttackMove = false;     // a plain move (UVLBattle::AttackMove sets it again for the commander's)
 		Detach(U);                  // a new order ends a march to the tower, and brings down whoever stands on it
 		StopAttack(U);              // and an attack
 		U->ClearQueue();            // and the rest of its pathway
@@ -603,6 +623,10 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 			if (bQueue && U->IsOnOrder())
 			{
 				U->QueueLeg(P, bRun);
+			}
+			else if (FSavedWalk* W = bQueue ? SavedWalks.Find(U) : nullptr)
+			{
+				W->Legs.Add(P);     // (fighting back on its walk: after the rest of it)
 			}
 			else
 			{
@@ -690,7 +714,7 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	const AVLKing* const* Leader = Units.FindByPredicate([this](const AVLKing* U) { return IsPlatoonLeader(U); });
 	VLFormation::ComputeSlots(Units, FVector2D(Dest), Slots2D, Shape, Leader ? *Leader : nullptr, MarchFwd);
 	TArray<FVector> Slots;
-	Grid->FitSlots(Dest, Slots2D, Slots);       // no slot over a cliff's edge, in the water or inside a wall
+	Grid->FitSlots(Dest, Slots2D, Slots, true); // no slot over a cliff's edge, in the water, inside a wall or on a building (a farm's field)
 
 	TArray<FVector> Starts;
 	for (AVLKing* U : Units)
@@ -787,6 +811,9 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("move: %s, %d of %d march in formation (%d points of the route)"), FormationName(Shape), InStep, Units.Num(), Centre.Num());
 	}
+	const UVLConstruction* Footprints = UVLConstruction::Get(this);
+	const bool bTell = Units[0]->Team == UVLBattle::Mine() && !bQuietMove;
+	int32 OnBuildings = 0, CutOff = 0;
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
 		TArray<FVector> Path = Paths.IsValidIndex(i) ? Paths[i] : TArray<FVector>();
@@ -794,11 +821,30 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 		// a walker cut off from the goal goes as near as its own ground comes, not to its slot
 		if (Ends.IsValidIndex(i) && FVector::DistSquared2D(Ends[i], Dest) > FMath::Square(Grid->GetCellSize()))
 		{
+			// (a goal walled in, as a farm's fenced field: its place on the open ground round it, if it has one, rather
+			// than the field's edge)
+			const bool bOpenSlot = Footprints && Slots.IsValidIndex(i) && !Footprints->OnFootprint(Slots[i]);
 			Slot = Ends[i];
+			TArray<FVector> Own;
+			if (bOpenSlot && Footprints->OnFootprint(Ends[i]) && Grid->FindPath(Units[i]->GetFeet(), Slots[i], Own) && Own.Num() > 0
+				&& FVector::DistSquared2D(Own.Last(), Slots[i]) < FMath::Square(Grid->GetCellSize() * 1.5f))
+			{
+				// (its own way there: the group's led to the fence)
+				Slot = Slots[i];
+				Own.Pop();
+				Path = MoveTemp(Own);
+			}
+			++CutOff;
 		}
+		OnBuildings += (bTell && Footprints && Footprints->OnFootprint(Slot)) ? 1 : 0;
 		if (bQueue && Units[i]->IsOnOrder())
 		{
 			Units[i]->QueueLeg(Slot, bRun);         // its route is planned when it gets there
+			continue;
+		}
+		if (FSavedWalk* W = bQueue ? SavedWalks.Find(Units[i]) : nullptr)
+		{
+			W->Legs.Add(Slot);                      // (fighting back on its walk: it walks there after the rest of it)
 			continue;
 		}
 		Path.Add(Slot);
@@ -807,6 +853,10 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	if (Units[0]->Team == UVLBattle::Mine() && !bQuietMove)
 	{
 		AddMarker(Dest);
+		if (OnBuildings > 0)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("move: %d of %d place(s) on a building's footprint (%d cut off from the goal)"), OnBuildings, Units.Num(), CutOff);
+		}
 	}
 }
 
@@ -1974,6 +2024,41 @@ void UVLCommand::ClearStanding(const TArray<AVLKing*>& Units)
 	}
 }
 
+void UVLCommand::ClearStandingForQueue(const TArray<AVLKing*>& Units)
+{
+	// (a Shift order: the standing orders end as for any order, but what they are doing now is what the queue comes
+	// after, so it is left to go on: a walk and its pathway, a walk broken off to fight back, an attack-move's way,
+	// an attack under way or broken off, a march on a target)
+	if (UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		Battle->NoteOrdered(Units);
+	}
+	for (AVLKing* U : Units)
+	{
+		if (!U)
+		{
+			continue;
+		}
+		U->bHoldOrder = false;
+		U->bSiege = false;
+		GuardPosts.RemoveAll([U](const FGuardPost& G) { return G.Unit.Get() == U; });
+		Followers.RemoveAll([U](const FFollower& F) { return F.Unit.Get() == U; });
+		Roamers.RemoveAll([U](const FRoamer& R) { return R.Unit.Get() == U; });
+	}
+	for (int32 i = Routes.Num() - 1; i >= 0; --i)
+	{
+		if (!Routes[i].bLoop)
+		{
+			continue;               // (an attack-move: walked to its end first)
+		}
+		Routes[i].Members.RemoveAll([&Units](const TWeakObjectPtr<AVLKing>& M) { return !M.IsValid() || Units.Contains(M.Get()); });
+		if (Routes[i].Members.Num() == 0)
+		{
+			Routes.RemoveAt(i);
+		}
+	}
+}
+
 void UVLCommand::OrderStop(const TArray<AVLKing*>& InUnits)
 {
 	if (VLNet::SendOrder(this, EVLNetOrder::Stop, InUnits))
@@ -2252,10 +2337,29 @@ void UVLCommand::OrderAttackMove(const TArray<AVLKing*>& InUnits, const FVector&
 	}
 	if (bQueue)
 	{
-		const int32 Existing = FindRoute(Units, false);
+		// FIRST IN, FIRST OUT (the owner, 2026-12-01): on the end of what they have queued. On a chain of orders: an
+		// attack-move item after its last one; else on the attack-move they are on together: one more point of its way;
+		// else, busy (a walk or its pathway, an attack they were ordered into, an attack-move of others), a chain that
+		// starts with it once that is done. (It used to end their chain, or their walk, and set off at once.)
+		const bool bChain = Units.ContainsByPredicate([this](const AVLKing* U) { return HasChain(U); });
+		const int32 Existing = bChain ? INDEX_NONE : FindRoute(Units, false);
 		if (Existing != INDEX_NONE)
 		{
 			Routes[Existing].Points.Add(Ground);
+			if (Units[0]->Team == UVLBattle::Mine())
+			{
+				AddMarker(Ground);
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("attack-move: %d unit(s), point %d of their way: %s"), Units.Num(), Routes[Existing].Points.Num(), *Ground.ToCompactString());
+			return;
+		}
+		if (bChain || Units.ContainsByPredicate([this](const AVLKing* U) { return HasQueuedOrders(U) || U->IsOnOrder() || HasSavedWalk(U); }))
+		{
+			FChainItem Item;
+			Item.bAttackMove = true;
+			Item.Ground = Ground;
+			Item.bRun = bRun;
+			QueueChainItem(Units, Item, Shape, nullptr);
 			if (Units[0]->Team == UVLBattle::Mine())
 			{
 				AddMarker(Ground);
@@ -2264,6 +2368,28 @@ void UVLCommand::OrderAttackMove(const TArray<AVLKing*>& InUnits, const FVector&
 		}
 	}
 	ClearStanding(Units);
+	StartAttackMoveRoute(Units, Ground, bRun, Shape);
+	if (Units[0]->Team == UVLBattle::Mine())
+	{
+		AddMarker(Ground);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("attack-move: %d unit(s) to %s"), Units.Num(), *Ground.ToCompactString());
+}
+
+int32 UVLCommand::StartAttackMoveRoute(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun, EVLFormation Shape)
+{
+	if (Units.Num() == 0)
+	{
+		return 0;
+	}
+	for (int32 i = Routes.Num() - 1; i >= 0; --i)
+	{
+		Routes[i].Members.RemoveAll([&Units](const TWeakObjectPtr<AVLKing>& M) { return !M.IsValid() || Units.Contains(M.Get()); });
+		if (Routes[i].Members.Num() == 0)
+		{
+			Routes.RemoveAt(i);
+		}
+	}
 	FRoute R;
 	for (AVLKing* U : Units)
 	{
@@ -2278,11 +2404,7 @@ void UVLCommand::OrderAttackMove(const TArray<AVLKing*>& InUnits, const FVector&
 	R.Id = NextRouteId++;
 	FRoute& Added = Routes.Add_GetRef(R);
 	IssueLeg(Added);
-	if (Units[0]->Team == UVLBattle::Mine())
-	{
-		AddMarker(Ground);
-	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("attack-move: %d unit(s) to %s"), Units.Num(), *Ground.ToCompactString());
+	return R.Id;
 }
 
 bool UVLCommand::CanBeGuarded(const AActor* Ward, int32 Team, bool bTroops) const
@@ -2789,7 +2911,7 @@ void UVLCommand::FormUpNow(const TArray<AVLKing*>& InUnits, EVLFormation Shape)
 	TArray<FVector> Slots;
 	if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->EnsureBuilt())
 	{
-		Grid->FitSlots(Ground, Slots2D, Slots);
+		Grid->FitSlots(Ground, Slots2D, Slots, true);     // (formed up on open ground, never in a field)
 	}
 	else
 	{
@@ -2904,6 +3026,16 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 	Item.Target = Target;
 	Item.Ground = Target ? Target->GetActorLocation() : Ground;
 	Item.bRun = bRun;
+	// (2026-12-02, the owner: "any troops can storm a boat if its capacity is enough") a foe's ship lying landed: they all
+	// storm it, as many as it has room for (AVLTroopShip::OrderStorm, VLTroopShipBoarding.cpp); the rest attack it as before
+	if (AVLTroopShip* Deck = Item.bAttack && !bQueue && Units.Num() > 0 ? AVLTroopShip::StormTarget(Cast<AVLTroopShip>(Target), Units[0]->Team) : nullptr)
+	{
+		Deck->OrderStorm(Units, bRun);
+		if (Units.Num() == 0)
+		{
+			return true;
+		}
+	}
 	if (Item.bAttack)
 	{
 		// (only those who can fight it: the others are left as they are)
@@ -2921,55 +3053,20 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 	const bool bPlayer = Units[0]->Team == UVLBattle::Mine();
 	if (bQueue)
 	{
-		// on the end of the chain they are on (the first's: the rest of them join it), else a new one that waits for
-		// what they are doing now
-		const int32 Ci = Chains.IndexOfByPredicate([&Units](const FChain& C) { return C.Members.Contains(Units[0]); });
-		if (Ci != INDEX_NONE)
-		{
-			TArray<AVLKing*> Newcomers = Units.FilterByPredicate([this, Ci](const AVLKing* U) { return !Chains[Ci].Members.Contains(U); });
-			if (Newcomers.Num() > 0)
-			{
-				ClearStanding(Newcomers);       // (out of any chain of their own; Ci is still the same chain)
-			}
-			const int32 Cj = Chains.IndexOfByPredicate([&Units](const FChain& C) { return C.Members.Contains(Units[0]); });
-			if (Cj != INDEX_NONE)
-			{
-				for (AVLKing* U : Newcomers)
-				{
-					Chains[Cj].Members.AddUnique(U);
-				}
-				Chains[Cj].Items.Add(Item);
-				if (bPlayer && !bQuietMove)
-				{
-					AddMarker(Item.Ground);
-				}
-				UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s), item %d: %s %s"), Chains[Cj].Id, Chains[Cj].Members.Num(), Chains[Cj].Items.Num(),
-					Item.bAttack ? TEXT("attack") : TEXT("walk to"), Item.bAttack ? *GetNameSafe(Target) : *Ground.ToCompactString());
-				return true;
-			}
-		}
-		ClearStanding(Units);               // (a patrol, a guard, a follow, a hold end; what they are doing now goes on)
-		FChain& C = Chains.AddDefaulted_GetRef();
-		C.Id = NextChainId++;
-		for (AVLKing* U : Units)
-		{
-			C.Members.Add(U);
-		}
-		C.Items.Add(Item);
-		C.Shape = Shape;
-		C.Rejoin = Rejoin;
-		C.bStarted = false;
+		// FIRST IN, FIRST OUT (the owner, 2026-12-01): on the end of the chain each is on (several chains: each its own;
+		// part of a chain: a copy of it), else a new one that waits for what they are doing now
+		QueueChainItem(Units, Item, Shape, Rejoin);
 		if (bPlayer && !bQuietMove)
 		{
 			AddMarker(Item.Ground);
 		}
-		UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s), item 1 (after what they are doing): %s %s"), C.Id, Units.Num(),
-			Item.bAttack ? TEXT("attack") : TEXT("walk to"), Item.bAttack ? *GetNameSafe(Target) : *Ground.ToCompactString());
 		return true;
 	}
 	// at once: whatever they were doing ends (the order's own call ends their standing orders and chains)
-	// THE ORDER STACK (MaxOrderStack): an attack given to units whose chain is on an attack under way is pushed onto
-	// it: what that chain still had to do stays under the new target. (Read before the order is given: that ends their
+	// THE ORDER STACK (MaxOrderStack), as it was until 2026-11-30: an attack given to units whose chain is on an attack
+	// under way was pushed onto it, what that chain still had to do staying under the new target. It is off now
+	// (bPushOnStack below, the owner: a fresh command replaces any objective it supersedes, never resumed later): a new
+	// attack, as a plain move, ends the old chain and starts one of its own. (Read before the order is given: that ends their
 	// old chain.) A plain move pushes nothing (the owner, 2026-11-30: "if you right-click, that's where they're going"):
 	// it clears the chain and they go there; so does an attack given to units whose chain is not on an attack now.
 	// Units from several chains (two groups sent at the tower one after the other, then selected together and sent at
@@ -3001,7 +3098,11 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 				if (Ci != INDEX_NONE)
 				{
 					const FChain& OldChain = Chains[Ci];
-					const bool bPush = Item.bAttack && OldChain.bStarted && OldChain.Items.Num() > 0 && OldChain.Items[0].bAttack;
+					// (NO PUSH since 2026-11-30, the owner: a fresh order replaces the objective it supersedes, the old target
+					// and what was queued after it alike; only the units' own interruptions save and resume one,
+					// SaveAttack / SaveWalk. Shift still queues on the end of the chain, above.)
+					constexpr bool bPushOnStack = false;
+					const bool bPush = bPushOnStack && Item.bAttack && OldChain.bStarted && OldChain.Items.Num() > 0 && OldChain.Items[0].bAttack;
 					for (int32 k = 0; bPush && k < OldChain.Items.Num(); ++k)
 					{
 						const FChainItem& Old = OldChain.Items[k];
@@ -3058,6 +3159,100 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 		}
 	}
 	return true;
+}
+
+void UVLCommand::QueueChainItem(const TArray<AVLKing*>& Units, const FChainItem& Item, EVLFormation Shape, AVLKing* Rejoin)
+{
+	const TCHAR* What = Item.bAttack ? TEXT("attack") : (Item.bAttackMove ? TEXT("attack-move to") : TEXT("walk to"));
+	const FString Where = Item.bAttack ? GetNameSafe(Item.Target.Get()) : Item.Ground.ToCompactString();
+	TArray<int32> Ids;                      // the chains they are on (by id: the array moves as copies are added)
+	TArray<AVLKing*> Free;
+	for (AVLKing* U : Units)
+	{
+		const FChain* On = Chains.FindByPredicate([U](const FChain& C) { return C.Members.Contains(U); });
+		if (On)
+		{
+			Ids.AddUnique(On->Id);
+		}
+		else
+		{
+			Free.Add(U);
+		}
+	}
+	for (const int32 Id : Ids)
+	{
+		const int32 Ci = Chains.IndexOfByPredicate([Id](const FChain& C) { return C.Id == Id; });
+		if (Ci == INDEX_NONE)
+		{
+			continue;
+		}
+		TArray<AVLKing*> Mine = Units.FilterByPredicate([this, Ci](const AVLKing* U) { return Chains[Ci].Members.Contains(U); });
+		const bool bWhole = !Chains[Ci].Members.ContainsByPredicate([&Units](const TWeakObjectPtr<AVLKing>& M) { return M.IsValid() && M->IsAlive() && !Units.Contains(M.Get()); });
+		if (bWhole)
+		{
+			FChain& C = Chains[Ci];
+			C.Items.Add(Item);
+			if (!C.Rejoin.IsValid() && Rejoin)
+			{
+				C.Rejoin = Rejoin;
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s), item %d: %s %s"), C.Id, C.Members.Num(), C.Items.Num(), What, *Where);
+			continue;
+		}
+		// a part of the chain selected alone: it takes a copy of it (what is under way and what is queued, in order) with
+		// the new item on its end; the others keep theirs as it was
+		FChain Copy = Chains[Ci];
+		Chains[Ci].Members.RemoveAll([&Mine](const TWeakObjectPtr<AVLKing>& M) { return !M.IsValid() || Mine.Contains(M.Get()); });
+		Copy.Members.Reset();
+		for (AVLKing* U : Mine)
+		{
+			Copy.Members.Add(U);
+		}
+		Copy.Id = NextChainId++;
+		Copy.Items.Add(Item);
+		if (!Copy.Rejoin.IsValid() && Rejoin)
+		{
+			Copy.Rejoin = Rejoin;
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s) of chain %d go on with a copy of it, item %d: %s %s"), Copy.Id, Mine.Num(), Id, Copy.Items.Num(), What, *Where);
+		Chains.Add(MoveTemp(Copy));
+	}
+	if (Free.Num() > 0)
+	{
+		ClearStandingForQueue(Free);        // (a patrol, a guard, a follow, a hold end; what they are doing now goes on)
+		FChain& C = Chains.AddDefaulted_GetRef();
+		C.Id = NextChainId++;
+		for (AVLKing* U : Free)
+		{
+			C.Members.Add(U);
+		}
+		C.Items.Add(Item);
+		C.Shape = Shape;
+		C.Rejoin = Rejoin;
+		C.bStarted = false;
+		UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s), item 1 (after what they are doing): %s %s"), C.Id, Free.Num(), What, *Where);
+	}
+}
+
+bool UVLCommand::OnAttackMove(const AVLKing* Unit) const
+{
+	if (!Unit)
+	{
+		return false;
+	}
+	if (VLNet::IsClient(this))
+	{
+		TArray<FVector> Points;
+		bool bLoop = true;
+		int32 Next = 0;
+		return GetRoute(Unit, Points, bLoop, Next) && !bLoop;
+	}
+	return Routes.ContainsByPredicate([Unit](const FRoute& R) { return !R.bLoop && R.Members.Contains(Unit); });
+}
+
+bool UVLCommand::HasQueuedOrders(const AVLKing* Unit) const
+{
+	return Unit && (HasChain(Unit) || OnAttackMove(Unit) || IsInOrderedFight(Unit));
 }
 
 void UVLCommand::SaveWalk(AVLKing* Unit)
@@ -3230,6 +3425,7 @@ void UVLCommand::GetChains(TArray<FChainView>& Out) const
 					Item.Ground = I.Ground;
 					Item.bAttack = (I.Bits & 1) != 0;
 					Item.bRun = (I.Bits & 2) != 0;
+					Item.bAttackMove = (I.Bits & 4) != 0;
 				}
 				At = &ById.Add(N.ChainId, Out.Num() - 1);
 			}
@@ -3266,6 +3462,13 @@ void UVLCommand::IssueChainItem(FChain& C)
 	}
 	C.bStarted = true;
 	C.Settle = 0.6f;
+	C.RouteId = 0;
+	// (an attack on a target that has fallen while it waited its turn is passed over: the next in order)
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	while (C.Items.Num() > 1 && C.Items[0].bAttack && (!C.Items[0].Target.IsValid() || (Battle && !Battle->IsAlive(C.Items[0].Target.Get()))))
+	{
+		C.Items.RemoveAt(0);
+	}
 	if (Live.Num() == 0 || C.Items.Num() == 0)
 	{
 		return;
@@ -3286,11 +3489,15 @@ void UVLCommand::IssueChainItem(FChain& C)
 			OrderAttack(Live, T, It.bRun, false);
 		}
 	}
+	else if (It.bAttackMove)
+	{
+		C.RouteId = StartAttackMoveRoute(Live, It.Ground, It.bRun, C.Shape);     // (done when its way is walked)
+	}
 	else
 	{
 		OrderMove(Live, It.Ground, It.bRun, C.Shape);
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s) on to %s %s (%d left)"), C.Id, Live.Num(), It.bAttack ? TEXT("attack") : TEXT("walk to"),
+	UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s) on to %s %s (%d left)"), C.Id, Live.Num(), It.bAttack ? TEXT("attack") : (It.bAttackMove ? TEXT("attack-move to") : TEXT("walk to")),
 		It.bAttack ? *GetNameSafe(It.Target.Get()) : *It.Ground.ToCompactString(), C.Items.Num());
 }
 
@@ -3322,7 +3529,7 @@ void UVLCommand::TickChains(float Dt)
 			bool bBusy = false;
 			for (const AVLKing* U : Live)
 			{
-				bBusy |= U->IsOnOrder() || (IsFightingNow(U) && !U->bAutoAttack) || HasSavedWalk(U) || HasSavedAttack(U);
+				bBusy |= U->IsOnOrder() || (IsFightingNow(U) && !U->bAutoAttack) || HasSavedWalk(U) || HasSavedAttack(U) || OnAttackMove(U);
 			}
 			if (!bBusy)
 			{
@@ -3347,6 +3554,12 @@ void UVLCommand::TickChains(float Dt)
 				}
 				bDone = !bOn;
 			}
+		}
+		else if (It.bAttackMove)
+		{
+			// its way walked to the end (fights on the way included: the route waits for them)
+			const int32 RouteId = C.RouteId;
+			bDone = RouteId == 0 || !Routes.ContainsByPredicate([RouteId](const FRoute& R) { return R.Id == RouteId; });
 		}
 		else
 		{
@@ -3407,44 +3620,52 @@ int32 UVLCommand::StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bR
 	{
 		return 0;                   // (a training dummy, a ship's hull at the shore: as they always were)
 	}
-	TArray<AVLKing*> Group = Units.FilterByPredicate([](const AVLKing* U)
+	// (one in a fight of its own, or on another target, right now is not left to it: the order takes precedence (the
+	// owner, 2026-12-01). It goes for the target straight away, by its own way, as one sent from close by: its
+	// combat's own order, which lets a swing or a draw under way finish first. Taken into the march, it would keep
+	// that fight until the march fell on the target.)
+	TArray<AVLKing*> Group = Units.FilterByPredicate([Target](const AVLKing* U)
 	{
-		return CanAttack(U) && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && !U->bTowerGuard && !PlayedByHand(U);
+		return CanAttack(U) && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && !U->bTowerGuard && !PlayedByHand(U)
+			&& !(IsFightingNow(U) && FightTarget(U) != Target);
 	});
 	if (Group.Num() < 2 || !Battle->IsHuman(Group[0]->Team))
 	{
 		return 0;                   // (one troop, or the enemy commander's: at once, as before)
 	}
-	const int32 P = PlatoonOf(Group);
+	// (the platoon's shape; a platoon with a Builder or one fighting elsewhere among it still marches in its own)
+	int32 P = PlatoonOf(Group);
+	if (P == INDEX_NONE)
+	{
+		P = PlatoonOf(Units);
+	}
 	const EVLFormation Shape = P != INDEX_NONE ? Platoons[P].Formation : LooseFormation;
 	if (!MarchTogether(Group, Shape))
 	{
 		return 0;                   // (Loose with March together off: each his own way, as before)
 	}
-	// the engagement range: the swordsmen's charge; with archers among them, their reach; with a catapult, its
-	float Engage = ApproachEngage;
-	for (const AVLKing* U : Group)
-	{
-		if (U->KindId() == EVLUnitKind::Catapult)
-		{
-			Engage = FMath::Max(Engage, VLRules::CatapultRange * 0.8f);
-		}
-		else if (U->IsRanged())
-		{
-			Engage = FMath::Max(Engage, GetDefault<UVLArcherCombat>()->Range * 0.85f);
-		}
-	}
+	// who marches: each member further from it than its own range (ApproachEngageOf) and ApproachMinExtra; one already
+	// about in range goes at once (an archer shoots from where she stands)
+	TArray<AVLKing*> March;
+	float Engage = TNumericLimits<float>::Max();
 	float Front = TNumericLimits<float>::Max();
-	for (const AVLKing* U : Group)
+	for (AVLKing* U : Group)
 	{
-		Front = FMath::Min(Front, Battle->DistanceTo(Target, U->GetFeet()));
+		const float Dist = Battle->DistanceTo(Target, U->GetFeet());
+		const float Own = ApproachEngageOf(U);
+		if (Dist > Own + ApproachMinExtra)
+		{
+			March.Add(U);
+			Engage = FMath::Min(Engage, Own);
+			Front = FMath::Min(Front, Dist);
+		}
 	}
-	if (Front <= Engage + ApproachMinExtra)
+	if (March.Num() < 2)
 	{
-		return 0;                   // (close already: they fall on it at once)
+		return 0;                   // (close already, or one left to march: they fall on it at once)
 	}
 	FApproach& A = Approaches.AddDefaulted_GetRef();
-	for (AVLKing* U : Group)
+	for (AVLKing* U : March)
 	{
 		A.Members.Add(U);
 	}
@@ -3454,9 +3675,29 @@ int32 UVLCommand::StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bR
 	A.bRun = bRun;
 	A.Clock = 0.5f;
 	AimApproach(A);
-	Units.RemoveAll([&Group](const AVLKing* U) { return Group.Contains(U); });
-	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) march on %s in %s (%.0f cm off), to fall on it from %.0f cm"), Group.Num(), *GetNameSafe(Target), FormationName(Shape), Front, Engage);
-	return Group.Num();
+	Units.RemoveAll([&March](const AVLKing* U) { return March.Contains(U); });
+	UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) march on %s in %s (%.0f cm off), each to break off within its own range (the shortest %.0f cm)%s"), March.Num(), *GetNameSafe(Target),
+		FormationName(Shape), Front, Engage, Group.Num() > March.Num() ? *FString::Printf(TEXT("; %d in range already go at once"), Group.Num() - March.Num()) : TEXT(""));
+	return March.Num();
+}
+
+float UVLCommand::ApproachEngageOf(const AVLKing* Unit)
+{
+	if (!Unit)
+	{
+		return ApproachEngage;
+	}
+	if (Unit->KindId() == EVLUnitKind::Catapult)
+	{
+		return VLRules::CatapultRange * 0.8f;
+	}
+	if (Unit->IsRanged())
+	{
+		// (most of her bow's reach, the Spy's shorter one too: she is in range there and shoots from where she stands)
+		const UVLArcherCombat* Bow = UVLArcherCombat::For(const_cast<AVLKing*>(Unit), false);
+		return (Bow ? Bow->Range : GetDefault<UVLArcherCombat>()->Range) * 0.85f;
+	}
+	return ApproachEngage;
 }
 
 void UVLCommand::AimApproach(FApproach& A)
@@ -3485,7 +3726,8 @@ void UVLCommand::AimApproach(FApproach& A)
 		return;
 	}
 	Mid /= float(Walk.Num());
-	// to a point short of it on their side, within the engagement range: the front reaches the range on the way
+	// to a point short of it on their side, well within the shortest range among them: every rank comes within its
+	// own range on the way (and breaks off there, TickApproaches)
 	FVector Near = T->GetActorLocation();
 	Battle->DistanceTo(T, Mid, &Near);
 	FVector Away = (Mid - Near).GetSafeNormal2D();
@@ -3493,7 +3735,7 @@ void UVLCommand::AimApproach(FApproach& A)
 	{
 		Away = (Mid - T->GetActorLocation()).GetSafeNormal2D();
 	}
-	const FVector Stage = Near + Away * (A.Engage * 0.7f);
+	const FVector Stage = Near + Away * FMath::Max(A.Engage * 0.7f, 300.f);
 	TGuardValue<bool> Inner(bInnerOrder, true);       // (the attack order's own march: its chain and stack stay)
 	TGuardValue<bool> Quiet(bQuietMove, true);
 	OrderMove(Walk, FVector(Stage.X, Stage.Y, Near.Z), A.bRun, A.Shape);
@@ -3509,7 +3751,17 @@ void UVLCommand::TickApproaches(float Dt)
 		AActor* T = A.Target.Get();
 		if (A.Members.Num() == 0 || !T || !Battle || !Battle->IsAlive(T))
 		{
-			Approaches.RemoveAt(i);     // (the target fell meanwhile: their chain, if any, moves on)
+			// (the target fell meanwhile: they stop marching there, and their chain, if any, gives its next item; with
+			// nothing queued they follow their stance, rather than walk on to the dead target's staging point)
+			for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+			{
+				if (AVLKing* U = M.Get(); U && U->IsAlive() && U->HasOrder() && !IsFightingNow(U) && !HasSavedWalk(U))
+				{
+					U->ClearQueue();
+					U->StopOrder();
+				}
+			}
+			Approaches.RemoveAt(i);
 			continue;
 		}
 		A.Clock -= Dt;
@@ -3519,14 +3771,29 @@ void UVLCommand::TickApproaches(float Dt)
 			continue;
 		}
 		A.Clock = 0.25f;
-		float Front = TNumericLimits<float>::Max();
+		// HOLD FORMATION UNTIL IN RANGE (the owner, 2026-12-01): each member breaks off alone once it is within its own
+		// range of the target (the order takes precedence over a fight it may have taken up of its own meanwhile; a swing
+		// under way finishes first); once nobody walks the march any more (there, or held up for good), or it has gone on
+		// too long, the rest all fall on it
 		bool bMarching = false;
 		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
 		{
-			Front = FMath::Min(Front, Battle->DistanceTo(T, M->GetFeet()));
 			bMarching |= M->IsOnOrder() || HasSavedWalk(M.Get()) || IsFightingNow(M.Get());
 		}
-		if (Front > A.Engage && bMarching && A.Age < ApproachMaxSeconds)
+		const bool bAll = !bMarching || A.Age >= ApproachMaxSeconds;
+		TArray<AVLKing*> Go;
+		float Front = TNumericLimits<float>::Max();
+		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+		{
+			AVLKing* U = M.Get();
+			const float Dist = Battle->DistanceTo(T, U->GetFeet());
+			Front = FMath::Min(Front, Dist);
+			if (bAll || Dist <= ApproachEngageOf(U))
+			{
+				Go.Add(U);
+			}
+		}
+		if (Go.Num() == 0)
 		{
 			// a foe's unit that walks on: the march aims again
 			if (Cast<AVLKing>(T) && FVector::Dist2D(T->GetActorLocation(), A.AimedAt) > 700.f && A.Age - A.LastAim > 1.5f)
@@ -3535,28 +3802,19 @@ void UVLCommand::TickApproaches(float Dt)
 			}
 			continue;
 		}
-		// in range (or there, or held up for good): they fall on it. One fighting back right now goes for it after
-		// his fight (SaveAttack: RETALIATION on an attack order)
-		TArray<AVLKing*> Go;
-		for (const TWeakObjectPtr<AVLKing>& M : A.Members)
+		for (AVLKing* U : Go)
 		{
-			AVLKing* U = M.Get();
-			if (IsFightingNow(U) && U->bAutoAttack)
-			{
-				DropSavedWalk(U);
-				SaveAttack(U, T);
-			}
-			else
-			{
-				Go.Add(U);
-			}
+			DropSavedWalk(U);
 		}
+		A.Members.RemoveAll([&Go](const TWeakObjectPtr<AVLKing>& M) { return Go.Contains(M.Get()); });
 		const bool bRun = A.bRun;
-		const int32 N = A.Members.Num();
-		const float Engage = A.Engage;
-		Approaches.RemoveAt(i);
-		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) in range of %s (%.0f cm, from %.0f): they fall on it"), N, *GetNameSafe(T), Front, Engage);
-		if (Go.Num() > 0)
+		const int32 Left = A.Members.Num();
+		if (Left == 0)
+		{
+			Approaches.RemoveAt(i);
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack: %d unit(s) in range of %s (the nearest %.0f cm off)%s: they break formation and fall on it, %d march on"), Go.Num(), *GetNameSafe(T), Front,
+			bAll ? (bMarching ? TEXT(" (the march has gone on too long)") : TEXT(" (the march is over)")) : TEXT(""), Left);
 		{
 			TGuardValue<bool> Inner(bInnerOrder, true);   // (the same attack order: its chain and stack stay)
 			TGuardValue<bool> ChainOrder(bChainOrder, false);
@@ -3916,7 +4174,7 @@ void UVLCommand::NetFillOrders(const AVLKing* U, FVLNetUnitOrders& Out) const
 			FVLNetOrderItem& O = N.Chain.AddDefaulted_GetRef();
 			O.Target = VLNet::MakeRef(this, I.Target.Get());
 			O.Ground = I.Ground;
-			O.Bits = uint8((I.bAttack ? 1 : 0) | (I.bRun ? 2 : 0));
+			O.Bits = uint8((I.bAttack ? 1 : 0) | (I.bRun ? 2 : 0) | (I.bAttackMove ? 4 : 0));
 		}
 	}
 	TArray<FVector> Route, Legs;
@@ -4108,6 +4366,11 @@ bool UVLCommand::MarchTogether(const TArray<AVLKing*>& Units, EVLFormation Shape
 	return P != INDEX_NONE ? Platoons[P].bMarchTogether : bLooseMarchTogether;
 }
 
+bool UVLCommand::IsFormationMarch(const AVLKing* Unit) const
+{
+	return Unit && Unit->MarchId != 0 && Unit->IsOnOrder() && !Unit->bAttackMove && FormationMarches.Contains(Unit->MarchId);
+}
+
 bool UVLCommand::SelectionMarchTogether() const
 {
 	TArray<AVLKing*> Units;
@@ -4131,6 +4394,10 @@ void UVLCommand::ToggleMarchTogether()
 	// a march under way follows the change at once: those of them on an order march together now, or each at its own pace
 	TArray<AVLKing*> Walking = Units.FilterByPredicate([](const AVLKing* U) { return U->IsOnOrder(); });
 	const int32 March = bNow && Walking.Num() > 1 ? NextMarchId++ : 0;
+	if (March != 0 && SelectionFormation() != EVLFormation::Loose)
+	{
+		FormationMarches.Add(March);
+	}
 	for (AVLKing* U : Walking)
 	{
 		U->MarchId = March;
@@ -4192,6 +4459,20 @@ void UVLCommand::UpdateMarchPace()
 			PlatoonPace[P] = FMath::Min(PlatoonPace[P], Own);
 		}
 		On.Add({ U, P, Own });
+	}
+	if (FormationMarches.Num() > 32)
+	{
+		// (the marches in formation nobody walks any more are forgotten)
+		TSet<int32> Live;
+		Live.Add(NextMarchId - 1);      // (one being given right now: its walkers take it as OrderMove returns)
+		for (const TWeakObjectPtr<AVLKing>& M : Marchers)
+		{
+			if (M.IsValid())
+			{
+				Live.Add(M->MarchId);
+			}
+		}
+		FormationMarches = FormationMarches.Intersect(Live);
 	}
 	// Closing up. Every troop has the same pace (420 / 760 cm/s), so the slowest one's pace alone kept nobody
 	// together: a gap that was there when the order came (members standing apart, some just back from a fight, a
@@ -4283,6 +4564,7 @@ void UVLCommand::Arm(EVLArm Mode)
 	case EVLArm::AttackMove: bOk = Units.ContainsByPredicate([](const AVLKing* U) { return CanAttack(U); }); break;
 	case EVLArm::Patrol: bOk = Units.Num() > 0 || AVLTroopShip::Selected(this) != nullptr; break;      // (a troop ship patrols too)
 	case EVLArm::Guard: bOk = SelectionCanGuard(); break;
+	case EVLArm::Unload: bOk = AVLTroopShip::Selected(this) && AVLTroopShip::Selected(this)->IsLanded() && AVLTroopShip::Selected(this)->NumAboard() > 0; break;
 	default: break;
 	}
 	if (bOk)
@@ -4298,7 +4580,7 @@ EVLArm UVLCommand::GetArmed() const
 	{
 		return EVLArm::None;
 	}
-	const float Lapse = Armed == EVLArm::AttackGround ? AttackGroundSeconds : ArmSeconds;
+	const float Lapse = Armed == EVLArm::AttackGround ? AttackGroundSeconds : (Armed == EVLArm::Unload ? 1e9f : ArmSeconds);     // (the Unload pick waits for its click)
 	return GetWorld()->GetRealTimeSeconds() - ArmedAt < Lapse ? Armed : EVLArm::None;
 }
 
@@ -4898,7 +5180,7 @@ namespace
 				for (const AVLKing* M : V.Members) { Who += (Who.IsEmpty() ? TEXT("") : TEXT(", ")) + M->GetDisplayName(); }
 				for (const UVLCommand::FChainItem& It : V.Items)
 				{
-					What += (What.IsEmpty() ? TEXT("") : TEXT(" > ")) + (It.bAttack ? TEXT("attack ") + GetNameSafe(It.Target.Get()) : TEXT("walk ") + It.Ground.ToCompactString());
+					What += (What.IsEmpty() ? TEXT("") : TEXT(" > ")) + (It.bAttack ? TEXT("attack ") + GetNameSafe(It.Target.Get()) : (It.bAttackMove ? TEXT("attack-move ") : TEXT("walk ")) + It.Ground.ToCompactString());
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("chain %d (%s%s): %s | %s"), V.Id, V.bStarted ? TEXT("under way") : TEXT("waiting"), V.Rejoin ? *(TEXT(", then back to ") + V.Rejoin->GetDisplayName()) : TEXT(""), *Who, *What);
 			}
@@ -5014,6 +5296,92 @@ namespace
 				UE_LOG(LogSovereignRealms, Log, TEXT("orders %-14s team %d at %6.0f %6.0f  %s%s  speed %.0f (walk %.0f run %.0f pace %.0f) stance %s%s"), *It->GetDisplayName(), It->Team, F.X, F.Y,
 					What.IsEmpty() ? TEXT("-") : *What, It->HasOrder() ? TEXT(" [walking]") : TEXT(""), It->GetVelocity().Size2D(), It->WalkSpeed, It->RunSpeed, It->PaceCap,
 					UVLCommand::StanceName(It->Stance), It->bAttackMove ? TEXT(" attack-move") : TEXT(""));
+			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdAttackUnit(TEXT("vl.AttackUnit"), TEXT("vl.AttackUnit <who> <unit name> | <who> X Y [click] [queue]: an attack order, as a right click on that foe's unit (or on the foe's building nearest X Y) gives it (click: through the right click itself, AVLKing::OrderOn; queue: a Shift + right click)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
+		{
+			UVLCommand* C = UVLCommand::Get(World);
+			const UVLBattle* Battle = UVLBattle::Get(World);
+			if (!C || !Battle || InArgs.Num() < 2)
+			{
+				return;
+			}
+			// (last words "click": as the overview's right click gives it, through AVLKing::OrderOn and OrderChain; "queue":
+			// a Shift + right click, on the end of their queue)
+			TArray<FString> Words(InArgs);
+			const bool bQueue = Words.RemoveAll([](const FString& A) { return A.Equals(TEXT("queue"), ESearchCase::IgnoreCase); }) > 0;
+			const bool bClick = Words.RemoveAll([](const FString& A) { return A.Equals(TEXT("click"), ESearchCase::IgnoreCase); }) > 0 || bQueue;
+			const TArray<FString>& Args = Words;
+			if (Args.Num() < 2)
+			{
+				return;
+			}
+			TArray<AVLKing*> Units;
+			WhoOf(World, Args[0], Units);
+			AActor* Target = nullptr;
+			if (Args.Num() >= 3)
+			{
+				const FVector P(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), 0.f);
+				float Best = 3000.f;
+				for (const FVLBuildingState& B : Battle->GetBuildings())
+				{
+					AActor* A = B.Actor.Get();
+					if (A && B.IsAlive() && B.Team != UVLBattle::Mine() && FVector::Dist2D(A->GetActorLocation(), P) < Best)
+					{
+						Best = FVector::Dist2D(A->GetActorLocation(), P);
+						Target = A;
+					}
+				}
+			}
+			else
+			{
+				const FString Name = Args[1].Replace(TEXT("_"), TEXT(" "));
+				for (TActorIterator<AVLKing> It(World); It; ++It)
+				{
+					if (It->IsAlive() && It->GetDisplayName().Equals(Name, ESearchCase::IgnoreCase))
+					{
+						Target = *It;
+					}
+				}
+			}
+			int32 N = 0;
+			if (Target && bClick)
+			{
+				APlayerController* PC = World->GetFirstPlayerController();
+				if (AVLKing* Me = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr)
+				{
+					N = Me->OrderOn(Units, Target, Target->GetActorLocation(), false, bQueue) ? Units.Num() : 0;
+				}
+			}
+			else if (Target)
+			{
+				N = C->OrderAttack(Units, Target, false);
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("attack unit %s: %d of %d unit(s) ordered%s"), Target ? *Target->GetName() : TEXT("(none)"), N, Units.Num(), bQueue ? TEXT(" (queued)") : (bClick ? TEXT(" (as a right click)") : TEXT("")));
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdTargets(TEXT("vl.Targets"), TEXT("log every troop's fight: what it is on, on an order or of its own accord, and the attack it goes back to"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		{
+			const UVLCommand* C = UVLCommand::Get(World);
+			if (!C)
+			{
+				return;
+			}
+			auto NameOf = [](const AActor* A) -> FString
+			{
+				const AVLKing* K = Cast<AVLKing>(A);
+				return K ? K->GetDisplayName().Replace(TEXT(" "), TEXT("_")) : (A ? A->GetName() : FString(TEXT("-")));
+			};
+			for (TActorIterator<AVLKing> It(World); It; ++It)
+			{
+				if (It->IsAlive() && It->IsTroop() && !It->bTowerGuard)
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("target %s team %d on %s %s saved %s"), *NameOf(*It), It->Team, *NameOf(FightTarget(*It)),
+						It->bAutoAttack ? TEXT("own") : TEXT("ordered"), *NameOf(C->SavedAttackOf(*It)));
+				}
 			}
 		}));
 }

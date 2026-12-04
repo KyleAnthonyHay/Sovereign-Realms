@@ -124,6 +124,7 @@ struct FVLSavedTask
 	UPROPERTY() int32 Building = -1;
 	UPROPERTY() bool bRun = false;
 	UPROPERTY() FString Rock;                   // a rock to clear (VLRocks.*): its actor's name
+	UPROPERTY() FVector Tree = FVector::ZeroVector;     // a tree to fell (VLTrees.*): where its trunk stands (zero: none)
 };
 
 /** A reference to something of the save: -1 nothing, 0.. a unit, 100000.. a building, 200000.. a ship. */
@@ -234,6 +235,24 @@ struct FVLSavedShip
 	UPROPERTY() TArray<FVector> Patrol;
 	UPROPERTY() int32 PatrolNext = 0;
 	UPROPERTY() bool bLanded = false;
+	/** Its hull (a save from before 2026-12-01: -1, whole). */
+	UPROPERTY() float Health = -1.f;
+	/** AVLTroopShip::ShipKind: 0 the troop ship, 1 the galleon (a save from before 2026-12-01: 0). */
+	UPROPERTY() uint8 Kind = 0;
+};
+
+/** A ship on order at a harbour (UVLHarbours' FVLShipOrder, VLDock.h): what it is, how far built, what was paid. */
+USTRUCT()
+struct FVLSavedShipOrder
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Harbour = -1;     // UVLHarbours::GetHarbours() (the map's own order)
+	UPROPERTY() int32 Team = 0;
+	UPROPERTY() int32 Offer = 0;        // UVLHarbours::Offers()
+	UPROPERTY() float Frac = 0.f;       // built, 0..1 (the first of its harbour's is the one being built)
+	UPROPERTY() int32 PaidGold = 0;
+	UPROPERTY() int32 PaidFood = 0;
 };
 
 USTRUCT()
@@ -356,11 +375,19 @@ public:
 	UPROPERTY() TArray<FVLSavedBuilding> Buildings;
 	UPROPERTY() TArray<FVLSavedUnit> Units;
 	UPROPERTY() TArray<FVLSavedShip> Ships;
+	/** (2026-12-01) Ships holds every ship afloat, bought ones too: a ship of the level missing from it had gone down (it is
+	 *  not put out again on loading). False in an older save. */
+	UPROPERTY() bool bShipsComplete = false;
+	/** (2026-12-02) The harbours' ships on order, in their queues' order, with their progress (none in an older save). */
+	UPROPERTY() TArray<FVLSavedShipOrder> ShipOrders;
 	UPROPERTY() TArray<FVLSavedCommander> Commanders;
 	UPROPERTY() FVLSavedFog Fog;            // (Dim 0: no fog then, or a save from before it)
 	UPROPERTY() TArray<FString> RocksCleared;   // the rocks Builders took away (their actors' names; VLRocks.*)
 	UPROPERTY() TArray<FString> RockWorkNames;  // rocks with work done on them, and how much (seconds of one Builder's)
 	UPROPERTY() TArray<float> RockWork;
+	UPROPERTY() TArray<FVector> TreesCleared;   // the trees Builders felled (where their trunks stood; VLTrees.*)
+	UPROPERTY() TArray<FVector> TreeWorkAt;     // trees with work done on them, and how much (seconds of one Builder's)
+	UPROPERTY() TArray<float> TreeWork;
 
 	// ---- the orders
 	UPROPERTY() TArray<FVLSavedPlatoon> Platoons;

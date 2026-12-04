@@ -26,7 +26,7 @@ class UStaticMeshComponent;
  * growing gently with the distance (ArcGrowth), never more arched than ArrowSpeed and ArrowGravity alone would have it.
  *
  * IN THE PLAYER'S HANDS (hero mode): pressing and holding the RIGHT mouse button draws and keeps her in the battle
- * state, for as long as it is held: she turns to face her aim, W A S D strafe relative to the camera at DrawMoveScale
+ * state, for as long as it is held: she turns to face her aim, W A S D strafe relative to the camera at HandsDrawMoveScale
  * of the walking speed, no running. Letting the button go looses (let go before the bow is fully drawn, she finishes
  * the draw and looses: a quick shot). A LEFT click while the right button is held LOCKS the draw: she stays drawn,
  * facing her aim, with the right button let go, and the next right press looses (that press draws nothing more: let
@@ -76,9 +76,10 @@ public:
 	void BeginGround(const FVector& Ground, int32 Shots, bool bRun);
 	/** No more shots on orders (an arrow on the string is still loosed). */
 	void Stop();
-	bool IsAttacking() const { return Mode != EMode::None; }
-	/** What she was ordered to shoot at (null for a spot of the ground). */
-	AActor* GetTarget() const { return Mode == EMode::Actor ? Target.Get() : nullptr; }
+	bool IsAttacking() const { return Mode != EMode::None || Pending.IsValid(); }
+	/** What she was ordered to shoot at (null for a spot of the ground); a target given her while an arrow was on its
+	 *  way (drawn, held, loosed) already: she shoots that arrow at the one she drew on, then takes this one up. */
+	AActor* GetTarget() const { return Pending.IsValid() ? Pending.Get() : (Mode == EMode::Actor ? Target.Get() : nullptr); }
 	/**
 	 * SHOOTING ON THE MOVE (the owner's call, 2026-11-29). On orders she shoots while she walks: at her target on her
 	 * way into range (a foe that keeps moving off is shot at as she follows it), and at a foe given here (UVLBattle's
@@ -221,9 +222,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
 	float SkyAimDistance = 3000.f;
 
-	/** Drawing in the player's hands: this share of the walking speed (and no running). */
+	/** Drawing on orders (an archer shooting on the move): this share of the walking speed (and no running). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
 	float DrawMoveScale = 0.55f;
+	/** Drawing in the player's hands: this share of the walking speed (and no running). Much slower than on orders
+	 *  (the owner, 2026-12-02: "the speed should be drastically reduced when drawing back the bow"). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
+	float HandsDrawMoveScale = 0.2f;
 
 	// ---- on orders
 	/** cm she shoots from: further off she walks to StandAt of it first. On the tower's lookout: TowerRange. */
@@ -236,7 +241,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float TowerRange = 5460.f;    // (4200 + 30%)
 
-	/** Seconds from one shot to the next, each off by up to ShotJitter of it; the first after up to FirstShotDelay. */
+	/** Seconds from one shot to the next, each off by up to ShotJitter of it: HER OWN BEAT (the owner, 2026-11-30), kept
+	 *  across targets (a new target neither restarts nor skips the wait). Only a fight taken up fresh (no shot and no
+	 *  target for FreshFightSeconds) waits a random 0.05..FirstShotDelay before its first, so a body of archers that
+	 *  sees a foe together does not loose as one. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float ShotInterval = 2.4f;
 
@@ -245,6 +253,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float FirstShotDelay = 0.9f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float FreshFightSeconds = 3.f;
 
 	/** Shooting on the move (SetMoveTarget): ShotInterval this many times over between shots (2.4 s: 3.8 s), and the
 	 *  reach, nock and draw this many times as long. */
@@ -335,6 +346,12 @@ private:
 	float ShotGravity(const FVector& From, const FVector& To) const;
 	FVector OrderTarget() const;
 	void ShowArrow(bool bShow);
+	/** An arrow on its way: asked for, or in the reach, the nock, the draw or the hold (not once loosed). */
+	bool ShotUnderway() const { return bLooseQueued || (Phase != EPhase::Rest && Phase != EPhase::Loose); }
+	/** PROTECT A SHOT UNDER WAY (the owner, 2026-11-30): a new target while her arrow is drawn on another that still
+	 *  stands is kept for later (true): the arrow goes where it was drawn, then she takes the new one up (TakePending). */
+	bool Defer(AActor* InTarget, bool bRun, bool bStay);
+	void TakePending(AVLKing* Unit);
 
 	// ---- the rig (found once): joints, and the figure's measures in its rest pose, cm, character space
 	bool bSetup = false;
@@ -444,10 +461,22 @@ private:
 	bool bApproaching = false;
 	bool bInternalOrder = false;    // the walk into range is her own order: it must not end the attack
 	int32 Approaches = 0;
-	float Cooldown = 0.f;
+	// her beat (world seconds): when she may start her next shot, and when she last did; the last moment she had
+	// something to shoot at; a fight taken up fresh waits a moment before its first shot
+	double ReadyAt = 0.0;
+	double LastShotAt = -1000.0;
+	double LastFightAt = -1000.0;
+	bool bFresh = false;
+	// what the arrow under way is for (null: a spot, or the player's), and a target given her meanwhile
+	TWeakObjectPtr<AActor> ShotAt;
+	TWeakObjectPtr<AActor> Pending;
+	bool bPendingRun = false;
+	bool bPendingStay = false;
+	// HOLD POSITION in a fight of her own (EVLStance::Hold, a hold order): she never walks into range; a target out of
+	// her reach is not shot at (UVLBattle lets it go). Set by OrderAttack after Begin.
+	bool bStayPut = false;
 	// ---- shots on the move
 	TWeakObjectPtr<AActor> MoveTarget;
-	float MoveCooldown = 0.f;
 	bool bMoveShot = false;         // the shot under way is one on the move (slower; she strafes)
 	bool bMoveFacing = false;       // she faces her aim for it (her turn to her way and her pace are held)
 };
