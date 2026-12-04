@@ -85,7 +85,7 @@ start() {
     open -n -a "$UE/Engine/Binaries/Mac/UnrealEditor.app" --args "$PROJECT"
     i=0
     until listening; do
-        i=$((i + 1)); [ $i -gt 240 ] && { echo "editor did not start (or its MCP server could not bind port 8000: quit it and start again)" >&2; return 1; }
+        i=$((i + 1)); [ $i -gt 240 ] && { echo "editor did not start (or its MCP server could not bind port 8000: quit it and start again). If it sits at a macOS prompt ('UnrealEditor.app would like to access files in your Documents folder': asked once per engine release), answer it on the screen." >&2; return 1; }
         sleep 1
     done
     # the port opens before the editor ticks: wait until the Python bridge (Content/Python/init_unreal.py) answers
