@@ -8,19 +8,21 @@ The game began as the VoxelLab sandbox in this repo. It replaced the first draft
 2026-11-23, and the first draft was deleted then. Its code, art and design documents are still in git history, last
 at commit `8d5aa621` (for example `git show 8d5aa621:Docs/UI.md`). "The first draft" below means that project.
 
-## The UE 5.9 trial (this branch, `ue59`)
+## Unreal Engine 5.9 (the main line since 3 Dec 2026)
 
-> **Since 3 Dec 2026 this is the main line** (`AGENTS.md`): `dev` was fast-forwarded to `ue59`, and the Mac moved to
-> 5.9 on 4 Dec 2026 (`mac` holds `dev`; `sh Tools/mac/editor.sh build`, `sh Tools/mac/package.sh` find 5.9 from the
-> `.uproject`; see *Platforms* and *Apple Silicon* below). What follows is the trial's own description, kept as written:
-> its "stays a branch of its own" and "the Mac stays on 5.8" no longer hold. `main` is still 5.8 until it is promoted.
+The project is on **Unreal Engine 5.9** on both machines: `dev` was fast-forwarded to the PC's `ue59` on 3 Dec 2026
+and the Mac moved to 5.9 on 4 Dec 2026. The PC's working branch is `ue59` (worktree `C:\Dev\SRW-ue59`), the Mac's is
+`mac`; they meet in `dev` (*Development workflow* below, `AGENTS.md`). `main` is still the old 5.8 line until the
+owner promotes `dev`. The old `windows` branch and `C:\Dev\SovereignRealms` are the 5.8 archive: nothing is built,
+committed or opened there any more, and an asset saved by 5.9 cannot be opened by 5.8.
 
-This branch is the project moved to **Unreal Engine 5.9**, with the engine groundwork for a new world
-(`Docs/UE59/Integration-Plan.md`, the owner's plan; `Docs/UE59/AUDIT.md`, what was done, measured and recommended).
+`Docs/UE59/Integration-Plan.md` is the owner's plan, `Docs/UE59/AUDIT.md` what the move to 5.9 did, measured and
+recommended, `Docs/UE59/VALLEY.md` the new world built on it.
 
-- **It stays a branch of its own.** The Mac and every other branch stay on 5.8, and an asset saved by 5.9 cannot be
-  opened by 5.8. Never merge it into `windows`, `dev` or `main`. Code-only fixes can be cherry-picked (AUDIT.md,
-  section 8).
+> *Historical (2 Dec 2026, superseded on 3 Dec 2026).* 5.9 began as a trial on a branch of its own, with the rule
+> "never merge it into `windows`, `dev` or `main`; the Mac and every other branch stay on 5.8". That rule ended when
+> the owner made 5.9 the main line. The commands below are still how the PC builds and runs it.
+
 - **Build:** `Build.bat SovereignRealmsEditor Win64 Development -Project=<this checkout>\SovereignRealms.uproject`
   from `C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles`. On the shared PC, use the lock script
   `C:\Dev\SR-batch-1201\sr_build59.ps1 -Root <checkout>`.
@@ -77,8 +79,9 @@ git checkout dev
 
 - **macOS**: `sh Tools/mac/editor.sh build` compiles the editor and `sh Tools/mac/editor.sh start` opens the project (or
   double-click `SovereignRealms.uproject`). `sh Tools/mac/package.sh` makes the playable app,
-  `Builds/Mac/SovereignRealms.app`. The engine is expected at `/Users/Shared/Epic Games/UnrealInstall/UE_<version>`, the
-  version being the `.uproject`'s `EngineAssociation` (5.9); set `UE_ROOT` to use another install.
+  `Builds/Mac/SovereignRealms.app` (`sh Tools/mac/package.sh Development`: `Builds/Mac/SovereignRealms-Development.app`).
+  The engine is expected at `/Users/Shared/Epic Games/UnrealInstall/UE_<version>`, the version being the `.uproject`'s
+  `EngineAssociation` (5.9), and it must be that release; set `UE_ROOT` to use another install on purpose.
 - **Windows**: right-click `SovereignRealms.uproject` > *Generate Visual Studio project files*, then open the project
   (it offers to compile the module on first launch) or build `SovereignRealms.sln` (Development Editor, Win64).
   Package from the editor (*Platforms > Windows > Package Project*) or with
@@ -103,37 +106,41 @@ work before pushing, and it never touches the other machine's branch.
 | Branch | Lives | Purpose |
 | --- | --- | --- |
 | `mac` | on the Mac (pushing it is optional) | day-to-day work on the Mac |
-| `windows` | on the Windows PC (pushing it is optional) | day-to-day work on Windows |
+| `ue59` | on the Windows PC (worktree `C:\Dev\SRW-ue59`; also on GitHub) | day-to-day work on Windows, since UE 5.9 |
+| `windows` | archive | the PC's branch of the UE 5.8 days: not used any more |
 | `dev` | on GitHub, shared | integration and testing: everything from both machines meets here |
 | `main` | on GitHub | production: only a `dev` commit that passed on both macOS and Windows |
 
-The working branches are created once per machine and kept: `git checkout -b mac dev` on the Mac,
-`git checkout -b windows dev` on the PC.
+The working branches are created once per machine and kept: `mac` on the Mac, `ue59` on the PC. The procedures
+themselves, step by step and with their failure cases, are in `AGENTS.md` (*Sync with dev*, *Push to dev*, *Promote to
+main*); this is the summary. `dev` and `main` only ever move by fast-forward: no merge is made on them.
 
-1. **Before working on either machine**, bring in the other machine's work: pull the latest `dev` and merge it into
-   this machine's branch.
+1. **Before working on either machine**, bring in the other machine's work: merge the latest `origin/dev` into this
+   machine's branch (the merge commit, if one is needed, is made on the working branch).
 
    ```sh
-   git checkout dev && git pull --ff-only origin dev
-   git checkout mac && git merge dev          # windows on the PC
+   git checkout mac                           # ue59 on the PC
+   git fetch origin && git merge origin/dev
    ```
 
-2. **Work and commit on the working branch** (`mac` or `windows`), never directly on `dev` or `main`.
-3. **When it is ready for integration and testing**, merge it into `dev` and push `dev`, so the other machine can pull
-   it.
+2. **Work and commit on the working branch** (`mac` or `ue59`), never directly on `dev` or `main`.
+3. **When it is ready for integration and testing**: sync as in step 1, compile, and check that the commit compiles
+   with **both** compilers when code or config changed (Clang on the Mac, MSVC on the PC: `sh Tools/mac/compile_check.sh
+   --rev <commit>`, `Tools\windows\compile_check.ps1 -Rev <commit>`; `AGENTS.md`, *Push to dev* step 3). Then move `dev`
+   up to the working branch, fast-forward only, and push it, so the other machine can pull it.
 
    ```sh
-   git checkout dev && git pull --ff-only origin dev
-   git merge mac                              # windows on the PC
-   # build and test on this machine
+   git checkout dev
+   git merge --ff-only origin/dev
+   git merge --ff-only mac                    # ue59 on the PC; if it refuses: back to step 1, never a plain merge here
    git push origin dev
    git checkout mac
    ```
 
-4. **Fixes go the same way**, on whichever platform they are made: commit on that machine's branch, merge into `dev`,
-   push `dev`. The other machine picks them up at step 1.
-5. **Backups** (optional): `git push -u origin mac` (or `windows`) keeps work that is not merged yet on GitHub too.
-   The branches do not have to be on GitHub otherwise.
+4. **Fixes go the same way**, on whichever platform they are made: commit on that machine's branch, fast-forward `dev`
+   to it, push `dev`. The other machine picks them up at step 1.
+5. **Backups** (optional): `git push -u origin mac` (or `ue59`) keeps work that is not merged yet on GitHub too. It
+   is also how a candidate commit reaches the other machine's compiler before `dev` moves (step 3).
 6. **Promoting `dev` to `main`**: test the same, latest `dev` commit on both macOS and Windows (compare
    `git rev-parse --short dev` on both machines). If anything else is merged into `dev` meanwhile (a fix found during
    testing, say), that is a new commit, so test again on both. Then fast-forward `main` to exactly that commit:
@@ -251,10 +258,10 @@ they find is not 5.9 (building and packaging with a newer engine is harmless: co
 | | macOS (Apple Silicon) | Windows 10 / 11 (64-bit) |
 | --- | --- | --- |
 | Needs | Unreal 5.9, Xcode; for the art tools Blender and `python3` (`Tools/.venv` for numpy / scipy / Pillow) | Unreal 5.9 (Epic launcher), Visual Studio 2022 or later with *Game development with C++*, git with git-lfs; a Direct3D 12 GPU. For the art tools Blender and Python 3 (without one on the `PATH`, the Windows scripts use the engine's own) |
-| Engine found at | `$UE_ROOT`, else `/Users/Shared/Epic Games/UnrealInstall/UE_<EngineAssociation>` (`UE_5.9`) | `%UE_ROOT%`, else the launcher's 5.9 (`C:\Program Files\Epic Games\UE_5.9`), else the newest `UE_5.*` there |
+| Engine found at | `/Users/Shared/Epic Games/UnrealInstall/UE_<EngineAssociation>` (`UE_5.9`), whose `Build.version` must say 5.9; nothing else is tried. `$UE_ROOT` replaces it for a comparison on another engine | the launcher's 5.9 (the registry, else `C:\Program Files\Epic Games\UE_5.9`), whose `Build.version` must say 5.9; no newer install is picked. `%UE_ROOT%` replaces it for a comparison |
 | Open the editor | `sh Tools/mac/editor.sh rebuild` (build the editor target, start it), or open `SovereignRealms.uproject` | double-click `Tools\windows\Editor.bat` (`editor.ps1`: builds `SovereignRealmsEditor Win64 Development`, then opens the project), or open `SovereignRealms.uproject` |
 | Package | `sh Tools/mac/package.sh [Shipping or Development]` | double-click `Tools\windows\Package.bat`, or `powershell -ExecutionPolicy Bypass -File Tools\windows\package.ps1 [Shipping or Development]` |
-| The build lands in | `Builds/Mac/SovereignRealms.app` | `Builds\Windows\SovereignRealms\SovereignRealms.exe` (the whole folder is the game; `Development` lands in `Builds\Windows\SovereignRealms-Development`; the symbols of each beside them in `Builds\Windows\Symbols`) |
+| The build lands in | `Builds/Mac/SovereignRealms.app` (`Development`: `Builds/Mac/SovereignRealms-Development.app`; the old build is replaced only once the new one is complete) | `Builds\Windows\SovereignRealms\SovereignRealms.exe` (the whole folder is the game; `Development` lands in `Builds\Windows\SovereignRealms-Development`; the symbols of each beside them in `Builds\Windows\Symbols`) |
 | Packaging log | `Saved/package.log` | `Saved\package.log` |
 | Renderer | Metal, SM6 shaders alone (`Config/Mac/`) | Direct3D 12, SM6 shaders alone, no Direct3D 11 fallback (`Config/Windows/`) |
 
@@ -3533,13 +3540,50 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   unchanged: 5.9's Mac defaults are still Metal 2.4, SM5 + SM6, universal binaries and ray tracing on
   (`BaseEngine.ini`), and `GMetalResourcePurgeOnDelete` still starts at 1, so every line of `Config/Mac/MacEngine.ini`
   still does its work, and the `RHI_RAYTRACING=1` of the two `Target.cs` files is still needed with the installed
-  engine. The one new question was Nanite, since the Valley's terrain and scenery are the game's first Nanite meshes
-  and the Mac runs `r.Nanite=0` (it draws their fallback, the full mesh). Measured with `python3 Tools/perf_game.py
-  valley --ab "nanite_on=r.Nanite 1|r.Nanite 0;..."` (it now runs on macOS too; the editor binary `-game`, 1920 x 1080,
-  M5 Pro, Hard against Hard): the hero view 35.8 fps (GPU 27.2 ms), the overview's angle 54.1 fps (GPU 17.9 ms, game
-  thread 2.6 ms); at the hero view later in the battle `r.Nanite 1` 31.7 fps against `r.Nanite 0` 32.5 fps: no
-  difference, so the profile stays as it was. The Valley is bound by the GPU on the Mac; Settings > Dynamic resolution
-  is the lever for it. `Saved/Perf/mac59_valley/` holds the captures.
+  engine. `Config/Mac/MacDeviceProfiles.ini` gained one line pair on 4 Dec 2026 (the fog grid, below), and
+  `r.TranslucencyLightingVolume=0`, said with the same value in the Mac's and the Windows profile, moved to
+  `Config/DefaultEngine.ini`.
+- **The Mac on the Valley: Nanite and the GPU levers, measured** (4 Dec 2026, M5 Pro). Two corrections first.
+  *The Valley's meshes had no Nanite:* `Tools/ue59/build_valley.py` set `enable_nanite`, but in 5.9 the bake options
+  carry a whole `nanite_settings` struct whose `enabled` defaults to False and is what the new mesh gets, so all 64
+  ground chunks and 26 scenery meshes were saved with `NaniteEnabled=False`. Fixed and rebaked: 90 meshes with valid
+  Nanite data, 6,892,016 Nanite triangles for 6,892,016 source triangles, the fallback asked to be every triangle
+  (what the Mac draws with `r.Nanite=0`, and the collision). The bake now checks this for each mesh and fails
+  otherwise. *The published baseline was not 1920 x 1080:* the window was asked for at 1920 x 1080, but this MacBook's
+  desktop is 1736 x 1133 points and the engine shrank the window to 1447 x 1085 (72 % of the pixels); the summary
+  repeated the request. So the first numbers (35.8 fps at the hero view, 54.1 at the overview's angle, and the
+  Nanite A/B "31.7 against 32.5 fps: no difference") were at 1447 x 1085 and compared two runs without Nanite: they
+  are withdrawn. `Tools/perf_game.py` now reads each capture's real back buffer from its CSV, prints requested and
+  observed, marks a mismatch and exits 3; `--highdpi` counts the window in the display's real pixels so that
+  1920 x 1080 fits a Retina desktop; and a command-line size is no longer replaced by the Mac's first-run window
+  rule (`AVLGameMode::BeginPlay`, as Windows always did).
+
+  The numbers, all at a **verified 1920 x 1080** (`python3 Tools/perf_game.py valley --highdpi`, the editor binary
+  `-game`, Hard against Hard, the same hero camera; `Saved/Perf/mac59_nanite`, `mac59_levers`, `mac59_after`):
+
+  | View | | fps | Frame ms | GPU ms | Game ms |
+  |---|---|---:|---:|---:|---:|
+  | Hero | before (r.Nanite 0, fog grid 8 px / 128) | 33.6 | 29.8 | 29.2 | 2.4 |
+  | Hero | after (fog grid 16 px / 64) | 34.7 | 28.8 | 28.3 | 2.4 |
+  | Overview's angle | before | 55.3 | 18.1 | 17.4 | 2.6 |
+  | Overview's angle | after | 57.6 | 17.4 | 16.8 | 2.3 |
+
+  (Two runs of one battle never agree to better than about a millisecond, so the levers were measured as pairs
+  instead: at the hero view, the setting off for 20 s and on for 20 s back to back, three pairs each, the battle
+  running; `--ab`, `--ab-repeat 3`. The battle and the time of day move on between items, which is why the "off"
+  column differs from row to row; only a row's own two columns are compared.)
+
+  | Lever (hero view, 3 off/on pairs of 20 s) | off: fps / GPU ms | on: fps / GPU ms | GPU | Taken? |
+  |---|---:|---:|---:|---|
+  | `r.Nanite 1` (the Valley's 90 Nanite meshes drawn as Nanite) | 32.7 / 28.9 | 31.2 / 30.5 | +1.6 ms | No: `r.Nanite=0` stays, the fallback is the full mesh |
+  | VSM bias `r.Shadow.Virtual.ResolutionLodBiasDirectional` and `...DirectionalMoving` -1.5 -> -0.5 | 32.7 / 29.9 | 32.7 / 30.0 | +0.1 ms | No: nothing won |
+  | Fog grid `r.VolumetricFog.GridPixelSize=16`, `GridSizeZ=64` (from 8 / 128) | 29.9 / 33.1 | 31.9 / 30.8 | **-2.3 ms** | **Yes** (Mac profile): faster in all three pairs, the haze the same in a matched pair of pictures |
+  | `r.Lumen.Reflections.DownsampleFactor 2` | 32.7 / 29.9 | 32.4 / 30.2 | +0.2 ms | No: nothing won |
+  | `vl.Gfx.DynRes 2` (25 ms budget) | 31.5 / 31.2 | 38.5 / 25.4 | -5.8 ms | Not as a default: it renders 50-73 % of the automatic resolution (a softer picture). It stays Settings > Dynamic resolution, and is the lever when 40 fps matters more |
+
+  The virtual shadow map's "Non-Nanite Marking Job Queue overflow" warning is still logged once on the Valley with
+  `r.Nanite=0` (the terrain is then non-Nanite geometry by choice); the shadow bias did not change the frame time, so
+  it is left. The Valley stays bound by the GPU on the Mac (game thread 2.4 ms).
 - **Music** is not loaded at all while its setting is 0; above 0 one song at a time is loaded in the background.
 - **Packaging**: `sh Tools/mac/package.sh` builds Shipping (no console, no log, no command inbox, symbols stripped);
   `sh Tools/mac/package.sh Development` for tests (on Windows `Tools\windows\package.ps1`, the same two builds: see
