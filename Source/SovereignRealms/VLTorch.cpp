@@ -561,7 +561,7 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 				VLFireColor(bLantern ? GTorchTune.LanternG : GTorchTune.TorchG, bLantern ? GTorchTune.LanternB : GTorchTune.TorchB, Warm));
 			if (bGTorchDebug)
 			{
-					GTorchDebug = FString::Printf(TEXT("%s lamp: intensity %.2f, inverse-square %d, units %d, temperature %d %.0f K, colour %s, radius %.0f, visible %d"), bLantern ? TEXT("lantern") : TEXT("torch"),
+				GTorchDebug = FString::Printf(TEXT("%s lamp: intensity %.2f, inverse-square %d, units %d, temperature %d %.0f K, colour %s, radius %.0f, visible %d"), bLantern ? TEXT("lantern") : TEXT("torch"),
 					Lamp->Intensity, int32(Lamp->bUseInverseSquaredFalloff), int32(Lamp->IntensityUnits), int32(Lamp->bUseTemperature), Lamp->Temperature, *Lamp->GetLightColor().ToString(), Lamp->AttenuationRadius, int32(Lamp->IsVisible()));
 			}
 			if (!bLantern && GTorchTune.Wander > 0.f)
