@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "VLFirelight.h"
 #include "VLFX.generated.h"
 
 class UNiagaraComponent;
@@ -42,7 +43,8 @@ class UPointLightComponent;
  * fire ONE warm point light that flickers (never one a particle; no shadows, kept out of the indirect lighting), strong
  * and wide at night and faint by day (UVLDayNight::Night). At most `vl.FX.FireLights` of them shine at once, the
  * nearest to the camera, and the troops' torches give up as many of their own (UVLTorch reads NumFireLightsOn): the two
- * share `vl.Torch.Lights`. The look's numbers: `vl.DN.Set FireLight | FireLightRadius | FireLightDay | FireLightFalloff`.
+ * share `vl.Torch.Lights`. The look's numbers: `vl.DN.Set FireLight | FireLightRadius | FireLightDay | FireG | FireB |
+ * FireFlicker | FireWander | FireHaze | FireHazeGlow` (the look itself: VLFirelight.h).
  */
 UENUM()
 enum class EVLFx : uint8
@@ -134,6 +136,7 @@ private:
 	void TickFireLights(float DeltaSeconds);
 	UPointLightComponent* TakeLamp();
 	TArray<FFireLight> FireLights;
+	FVLFireHalos FireHaze;        // (the faint warm haze over each lit fire: VLFirelight.h)
 	UPROPERTY()
 	TObjectPtr<AActor> LampHolder;
 	UPROPERTY()

@@ -3,6 +3,7 @@
 #include "VLFX.h"
 #include "SovereignRealms.h"
 #include "VLDayNight.h"
+#include "VLFirelight.h"
 #include "Components/PointLightComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -203,14 +204,8 @@ UPointLightComponent* UVLFX::TakeLamp()
 	Lamp->SetMobility(EComponentMobility::Movable);
 	Lamp->SetupAttachment(LampHolder->GetRootComponent());
 	Lamp->SetUsingAbsoluteLocation(true);
-	// (as a torch's: not the inverse-square falloff, which burns what is near it white; a broad, soft pool)
-	Lamp->bUseInverseSquaredFalloff = false;
-	Lamp->SetIntensity(0.f);
-	Lamp->SetLightColor(FLinearColor(1.f, 0.19f, 0.02f));        // (a deep orange, as the torches': orange on grass too; warmer than any lamp)
-	Lamp->SetSourceRadius(40.f);
-	Lamp->SetCastShadows(false);
-	Lamp->SetIndirectLightingIntensity(0.f);
-	Lamp->SetVolumetricScatteringIntensity(0.f);
+	// (one family with the torches' light: VLFirelight.h)
+	VLFireLampInit(Lamp, 40.f);
 	Lamp->SetVisibility(false);
 	Lamp->RegisterComponent();
 	return Lamp;
@@ -221,6 +216,7 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 	if (FireLights.Num() == 0)
 	{
 		FireLightsOn = 0;
+		FireHaze.Frame(GetWorld(), TConstArrayView<FVector4f>(), FLinearColor::Black, 0.f);
 		return;
 	}
 	const UWorld* World = GetWorld();
@@ -260,9 +256,16 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 		}
 	}
 	// ---- each: eased up and down, flickering, stronger and wider in the dark
+	// (2026-12-04, one family with the torches', VLFirelight.h: the inverse-square falloff, 600 candelas for a fire of
+	// size 1 (it hangs high over the roof: the ground is 6 to 10 m from it), the torches' amber a shade deeper. It was
+	// 7 with the exponent falloff, an even orange wash 21 m wide. FireTemp > 0: a black body's colour instead.)
 	const UVLDayNight* DN = UVLDayNight::Get(this);
 	const float Night = DN ? DN->Night() : 0.f;
-	const float Strength = VLDNTune(TEXT("FireLight"), 7.f) * FMath::Lerp(VLDNTune(TEXT("FireLightDay"), 0.12f), 1.f, Night);
+	const float Strength = VLDNTune(TEXT("FireLight"), 600.f) * FMath::Lerp(VLDNTune(TEXT("FireLightDay"), 0.12f), 1.f, Night);
+	const float Kelvin = VLDNTune(TEXT("FireTemp"), 0.f), Flicker = VLDNTune(TEXT("FireFlicker"), 0.26f), Wander = VLDNTune(TEXT("FireWander"), 14.f);
+	const bool bInvSq = VLDNTune(TEXT("TorchInvSq"), 1.f) > 0.5f;
+	const float HazeSize = VLDNTune(TEXT("FireHaze"), 600.f);
+	TArray<FVector4f, TInlineAllocator<16>> Haze;
 	const float Radius = VLDNTune(TEXT("FireLightRadius"), 2100.f) * FMath::Lerp(0.6f, 1.f, Night);
 	const float Falloff = VLDNTune(TEXT("FireLightFalloff"), 2.0f);
 	const float Clock = float(World->GetTimeSeconds());
@@ -299,15 +302,23 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 			Lamp->SetLightFalloffExponent(Falloff);
 			Lamp->SetVisibility(true);
 		}
-		// a gentle flicker: three slow waves that never line up, a tenth to a fifth of its strength
-		const float F = 1.f + 0.11f * FMath::Sin(Clock * 7.3f + L.Seed) + 0.07f * FMath::Sin(Clock * 12.9f + L.Seed * 1.7f) + 0.04f * FMath::Sin(Clock * 23.1f + L.Seed * 2.3f);
+		// a big fire's light breathes more than a torch's and slower to the eye (VLFireFlicker, its own seed); as it
+		// dips it goes a little redder, and it shifts a hand's width with the flames
+		const float Flick = VLFireFlicker(Clock * 0.8f, FMath::Frac(L.Seed * 0.0167f));
+		const float F = 1.f + Flicker * Flick;
 		Lamp->SetIntensity(Strength * FMath::Sqrt(L.Size) * L.Level * F);
-		// (as the flame dips its light goes a little redder)
-		const float Dip = FMath::Clamp((F - 0.78f) / 0.44f, 0.f, 1.f);
-		Lamp->SetLightColor(FLinearColor(1.f, FMath::Lerp(0.15f, 0.215f, Dip), FMath::Lerp(0.014f, 0.024f, Dip)));
+		VLFireLampLook(Lamp, bInvSq, Kelvin > 0.f ? Kelvin + 130.f * Flick : 0.f, VLFireColor(VLDNTune(TEXT("FireG"), 0.12f), VLDNTune(TEXT("FireB"), 0.012f), Flick));
 		Lamp->SetAttenuationRadius(Radius * FMath::Sqrt(L.Size));
+		Lamp->SetLightFalloffExponent(Falloff);
+		Lamp->SetWorldLocation(L.At + VLFireWander(Clock, FMath::Frac(L.Seed * 0.0311f)) * Wander * FMath::Sqrt(L.Size));
+		// (a very faint warm haze in the smoke over it, at night only)
+		if (HazeSize > 0.f && Night > 0.05f)
+		{
+			Haze.Add(FVector4f(float(L.At.X), float(L.At.Y), float(L.At.Z) + 120.f * L.Size, HazeSize * FMath::Sqrt(L.Size) * L.Level * Night * (1.f + 0.3f * Flicker * Flick)));
+		}
 		++On;
 	}
+	FireHaze.Frame(GetWorld(), Haze, FLinearColor(1.f, VLDNTune(TEXT("FireHazeG"), 0.36f), VLDNTune(TEXT("FireHazeB"), 0.08f)), VLDNTune(TEXT("FireHazeGlow"), 0.07f));
 	FireLightsOn = On;
 }
 
