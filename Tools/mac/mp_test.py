@@ -31,7 +31,9 @@ INBOX = {"host": os.path.join(SAVED, "VLHost.txt"), "client": os.path.join(SAVED
 GAME = {}
 FIRST = []
 FAILED = 0
-UE = os.environ.get("UE_ROOT", "/Users/Shared/Epic Games/UnrealInstall/UE_5.8")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import vl_env  # noqa: E402  (the engine: $UE_ROOT, else the release in the .uproject's EngineAssociation)
+UE = vl_env.engine_root()
 
 
 def use_editor():

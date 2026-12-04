@@ -8,7 +8,11 @@
 # The engine's own -archive step copies an app without its game data on this setup, so the complete staged app is
 # copied over it instead. Close the editor first (the game and the editor fight over the audio device otherwise).
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UnrealInstall/UE_5.8}"
+# The engine: $UE_ROOT if set, else the release the project is on (the .uproject's EngineAssociation), as
+# Tools/vl_env.py and Tools/windows/_env.ps1 find it.
+UE_VERSION="$(sed -n 's/.*"EngineAssociation"[^"]*"\([^"]*\)".*/\1/p' "$ROOT/SovereignRealms.uproject" | head -1)"
+UE="${UE_ROOT:-/Users/Shared/Epic Games/UnrealInstall/UE_${UE_VERSION:-5.9}}"
+[ -d "$UE/Engine" ] || { echo "no Unreal Engine at $UE (set UE_ROOT)"; exit 1; }
 CONFIG="${1:-Shipping}"
 case "$CONFIG" in
     Shipping) EXTRA="-nodebuginfo" ;;
