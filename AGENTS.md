@@ -28,7 +28,8 @@ procedures an agent follows when the owner says something short like "push to de
 | Branch | Who uses it |
 | --- | --- |
 | `mac` | the Mac only. It is the Mac's working branch, local (a backup copy on GitHub is optional) |
-| `windows` | the Windows PC only. It is the PC's working branch, local (a backup copy on GitHub is optional) |
+| `ue59` | the Windows PC only. It is the PC's working branch since UE 5.9 (worktree `C:\Dev\SRW-ue59`; also on GitHub as `origin/ue59`) |
+| `windows` | nobody. The PC's old UE 5.8 working branch, kept as an archive: never build, commit, merge or open it in 5.9 |
 | `dev` | both machines. It is the shared integration branch on GitHub |
 | `main` | production. It is updated only by *Promote to main* below |
 
@@ -38,14 +39,15 @@ Work this out before any git operation. Never guess from a branch name.
 
 - `uname -s` prints `Darwin`: this is the Mac, and the working branch is **`mac`**.
 - `uname -s` prints something starting with `MINGW`, `MSYS` or `CYGWIN`, or `$env:OS` / `%OS%` is `Windows_NT`: this
-  is the PC, and the working branch is **`windows`**.
+  is the PC, and the working branch is **`ue59`** (not `windows`, the archived 5.8 line).
 - Anything else: stop and ask the owner.
 
 ### Hard rules
 
 - **Never touch the other machine's branch.** On the Mac, do not check out, commit to, merge from, merge into, rebase,
-  push, delete or reset `windows`. On the PC, the same applies to `mac`. The other machine's work reaches you only
-  through `dev`.
+  push, delete or reset `ue59` (or the archived `windows`). On the PC, the same applies to `mac`. The other machine's
+  work reaches you only through `dev`. (Reading a commit of it for the compile check of *Push to dev* step 3,
+  `--rev <sha>`, checks nothing out and is allowed.)
 - Commit only on this machine's working branch. Never commit directly on `dev` or `main`: they move only by merging.
 - Never force-push, and never rewrite history that has been pushed (no `--force`, `reset --hard` to an older commit of
   a pushed branch, or rebase of `dev` or `main`).
@@ -55,7 +57,7 @@ Work this out before any git operation. Never guess from a branch name.
   `git fetch origin && git checkout -b <mine> origin/dev`. If `origin/<mine>` exists (an earlier backup), use
   `git checkout -b <mine> origin/<mine>` instead, then sync it with *Sync with dev*.
 
-`<mine>` below means `mac` or `windows`, whichever this machine is.
+`<mine>` below means `mac` or `ue59`, whichever this machine is.
 
 ## "Sync with dev" / "pull dev" / "get the latest"
 
@@ -78,11 +80,11 @@ and as the first part of *Push to dev*.
    nothing that `origin/dev` lacks, so first check that `git log --oneline origin/dev..dev` is empty. If it is not
    empty, stop and report.
 6. If the merge brought in changes to `Source/`, `Config/` or `*.uproject`, compile the editor target before carrying
-   on. On the Mac: `sh Tools/mac/editor.sh build` (the editor must be closed). If the editor is open, do not quit it. Copy
-   `Source/`, `Config/` and `SovereignRealms.uproject` into a temporary folder and run the engine's
-   `Engine/Build/BatchFiles/Mac/Build.sh SovereignRealmsEditor Mac Development -Project=<copy>/SovereignRealms.uproject`
-   on the copy, then delete the copy. On Windows: `Build.bat SovereignRealmsEditor Win64 Development
-   -Project="<path>\SovereignRealms.uproject"` from the engine's `Engine\Build\BatchFiles`.
+   on. On the Mac: `sh Tools/mac/editor.sh build` (the editor must be closed; its exit code is the compiler's). If the
+   editor is open, do not quit it: `sh Tools/mac/compile_check.sh` compiles a temporary copy of `Source/`, `Config/`
+   and `SovereignRealms.uproject` (the editor and the game targets) and deletes it, touching nothing of the live
+   project. On Windows: the build command of this file's header (`sr_build59.ps1`), or
+   `Tools\windows\compile_check.ps1`, the same temporary-copy compile with MSVC.
 
 ## "Push to dev"
 
@@ -92,8 +94,23 @@ say anything about pulling first. Always check for new work on `dev` yourself.
 1. Run *Sync with dev* steps 1 to 6 above. These commit any pending work on `<mine>` and merge any new `dev` commits
    into `<mine>`.
 2. If `git log --oneline origin/dev..<mine>` lists nothing, there is nothing to push. Say so and stop.
-3. Make sure it builds. If anything under `Source/`, `Config/` or `*.uproject` changed since `origin/dev`, the compile
-   from step 6 of *Sync* must have passed. Do not push a branch that does not compile.
+3. Make sure it builds, **with both compilers**. If anything under `Source/`, `Config/` or `*.uproject` changed since
+   `origin/dev` (`git diff --stat origin/dev..<mine> -- Source Config '*.uproject'`), the candidate commit
+   (`git rev-parse --short <mine>`) must compile with Clang on the Mac and with MSVC on the PC before `dev` moves:
+   code that one compiler takes can fail on the other (a local shadowing a field stopped the Mac build of a `dev`
+   that the PC had pushed, on 4 Dec 2026).
+   - This machine: the compile from step 6 of *Sync* must have passed on exactly that commit. For the committed
+     state alone, whatever is in the working tree: `sh Tools/mac/compile_check.sh --rev <mine>` (the PC:
+     `Tools\windows\compile_check.ps1 -Rev <mine>`). Both build the editor and the game targets; add `--no-unity` /
+     `-NoUnity` when files were added or includes changed.
+   - The other machine: publish the candidate without moving `dev` (`git push origin <mine>`, the working branch's
+     backup; allowed here without being asked), and have the other machine run its compile check on that commit:
+     `git fetch origin`, then `compile_check.ps1 -Rev <sha>` on the PC or `sh Tools/mac/compile_check.sh --rev <sha>`
+     on the Mac. That reads the commit's files into a temporary folder; it does not check out or merge the other
+     machine's branch. The PC is a linked environment of the Mac's agent, and the reverse: delegate the step there.
+   - If the other machine cannot be reached, stop and tell the owner; do not advance `dev` on one compiler alone
+     unless the owner says so.
+   Do not push a `dev` that does not compile on both.
 4. Update `dev` with a fast-forward only. `<mine>` already contains `origin/dev`, so this cannot create a merge commit:
 
    ```sh

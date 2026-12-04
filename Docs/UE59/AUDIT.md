@@ -7,9 +7,17 @@ This is phase A: move the project to Unreal Engine 5.9, lay the engine groundwor
 rest of the plan. Phase B (a Fable agent) builds the new world from the reference on this groundwork. The old worlds
 are not changed.
 
-**The branch is never merged into `windows`, `dev` or `main`.** The Mac stays on 5.8, and an asset saved by 5.9
-cannot be opened by 5.8. Code-only fixes found here can be cherry-picked into `windows` (see *Worth taking into
-windows*).
+> **Status, 4 Dec 2026.** This document is the record of the trial as it was written on 2 Dec 2026. Since 3 Dec 2026
+> UE 5.9 is the main line: `dev` was fast-forwarded to `ue59`, `ue59` is the PC's working branch in place of
+> `windows`, and the Mac runs 5.9 on `mac` since 4 Dec 2026 (`AGENTS.md`, the README's *Development workflow*). The
+> instruction below, and every later "the Mac stays on 5.8" or "take it into `windows`", is historical: `windows` is
+> the 5.8 archive now. One recommendation below needs a correction: baking with `enable_nanite` alone (section
+> *Nanite on the voxel meshes*) does not make a Nanite mesh in 5.9, and the Valley's meshes were without Nanite until
+> 4 Dec 2026 (`VALLEY.md`, *The 5.9 systems*, Nanite).
+
+*Historical (2 Dec 2026, superseded on 3 Dec 2026):* **The branch is never merged into `windows`, `dev` or `main`.**
+The Mac stays on 5.8, and an asset saved by 5.9 cannot be opened by 5.8. Code-only fixes found here can be
+cherry-picked into `windows` (see *Worth taking into windows*).
 
 ## 1. The engine
 
