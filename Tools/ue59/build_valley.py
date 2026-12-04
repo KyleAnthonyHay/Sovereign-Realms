@@ -121,6 +121,9 @@ def read_quads(path):
     return out
 
 
+NANITE_BAKED = []      # (name, source triangles, Nanite triangles) of every mesh baked with Nanite in this run
+
+
 def bake(name, collide, nanite, material=None):
     quads = read_quads(os.path.join(QUADS, name + ".bin"))
     dm = unreal.DynamicMesh()
@@ -154,6 +157,20 @@ def bake(name, collide, nanite, material=None):
     opt.enable_recompute_normals = False
     opt.enable_recompute_tangents = True
     opt.enable_nanite = nanite
+    if nanite:
+        # UE 5.9: enable_nanite alone bakes a mesh WITHOUT Nanite. The options carry a whole FMeshNaniteSettings
+        # (nanite_settings), whose own 'enabled' defaults to False, and CreateStaticMeshUtil.cpp copies that struct
+        # over the new mesh when enable_nanite is set. So the struct is what has to say it (and the fallback, the mesh
+        # a renderer with r.Nanite=0 draws and the collision's source, is asked to be every triangle: nothing coarser).
+        ns = opt.get_editor_property("nanite_settings")
+        ns.enabled = True
+        ns.keep_percent_triangles = 1.0
+        ns.trim_relative_error = 0.0
+        ns.generate_fallback = unreal.NaniteGenerateFallback.ENABLED
+        ns.fallback_target = unreal.NaniteFallbackTarget.PERCENT_TRIANGLES
+        ns.fallback_percent_triangles = 1.0
+        ns.fallback_relative_error = 0.0
+        opt.set_editor_property("nanite_settings", ns)
     opt.enable_collision = collide
     if collide:
         opt.collision_mode = unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE     # collision = the faces you see
@@ -166,6 +183,13 @@ def bake(name, collide, nanite, material=None):
         mats = [eal.load_asset(UE59 + "/Materials/" + far[SLOTS[s]]) if SLOTS[s] in far else m for m, s in zip(mats, used)]
     mesh.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=m, material_slot_name=unreal.Name(SLOTS[s])) for m, s in zip(mats, used)])
     eal.save_asset(path, only_if_is_dirty=False)
+    if nanite:
+        # checked, not assumed: the first bakes of the Valley all came out with NaniteEnabled=False
+        on = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).get_nanite_settings(mesh).enabled
+        if not on or not mesh.has_valid_nanite_data() or mesh.get_num_triangles(0) != tris:
+            raise RuntimeError("%s: Nanite %s, valid Nanite data %s, fallback %d triangles of %d" % (
+                path, on, mesh.has_valid_nanite_data(), mesh.get_num_triangles(0), tris))
+        NANITE_BAKED.append((name, tris, mesh.get_num_nanite_triangles()))
     return tris
 
 
@@ -184,6 +208,8 @@ def terrain():
                                     eal.load_asset(MATS + "MI_Vox_water") if kind == "water" else None)
     print("terrain: ground %d triangles in %d meshes, scenery %d in %d, water %d; nanite %s; %.0f s" % (
         total["ground"], len(index["ground"]), total["scenery"], len(index["scenery"]), total["water"], NANITE, time.time() - t0))
+    print("nanite: %d meshes enabled with valid Nanite data, %d Nanite triangles for %d source triangles; fallback = every triangle" % (
+        len(NANITE_BAKED), sum(b[2] for b in NANITE_BAKED), sum(b[1] for b in NANITE_BAKED)))
 
 
 # ------------------------------------------------------------------ the level

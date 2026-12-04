@@ -188,6 +188,12 @@ def bake_terrain(nanite=False):
             opt.enable_recompute_normals = False
             opt.enable_recompute_tangents = True
             opt.enable_nanite = nanite
+            if nanite:      # (5.9: the options' own Nanite settings are what the new mesh gets; see build_valley.py's bake)
+                ns = opt.get_editor_property("nanite_settings")
+                ns.enabled = True
+                ns.fallback_target = unreal.NaniteFallbackTarget.PERCENT_TRIANGLES
+                ns.fallback_percent_triangles = 1.0
+                opt.set_editor_property("nanite_settings", ns)
             opt.enable_collision = True
             opt.collision_mode = unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE     # collision = the faces you see
             mesh, outcome = unreal.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(dm, path, opt)
