@@ -30,7 +30,7 @@ recommended, `Docs/UE59/VALLEY.md` the new world built on it.
 - **Run:** add `<map> -game` to that command line.
 - **Package:** `Tools\windows\package.ps1 Development` (it finds 5.9 from the `.uproject`), or
   `sr_build59.ps1 -Package Development`. The build lands in this checkout's `Builds\Windows\`.
-- **Measure:** `python Tools/perf_game.py realmv3|havensound --tag <name>` (`UE_ROOT` picks the engine; the 5.8
+- **Measure:** `python Tools/perf_game.py realmv3|havensound|valley|realm --tag <name>` (`UE_ROOT` picks the engine; the 5.8
   baseline is in AUDIT.md). `python Tools/ue59/map_smoke.py` plays every map for 100 s.
 - **The new world's groundwork** is in `/Game/UE59`: a scratch level, a Nanite test, block terrain made with Geometry
   Script, and a PCG forest. `python Tools/ue_py.py Tools/ue59/groundwork.py` makes it again in the open editor.
@@ -3326,8 +3326,8 @@ takes the struck building's own colours (`User.Tint` its walls', `User.Tint2` it
 fire has ONE deep-amber point light that flickers and reddens as it dips, high over the burning building (never one a
 particle, no shadows): strong at night (`FireLight` 450 candelas, falling with the square of the distance; the look is
 the torches', `VLFirelight.h`), faint by day. At most
-`vl.FX.FireLights` (8; 5 / 4 on Medium / Low) shine at once, those the camera looks at first, and the troops' torches
-give up as many of their own lights: the two share `vl.Torch.Lights`.
+`vl.FX.FireLights` (16; 10 / 6 on Medium / Low) shine at once, those the camera looks at first, however far: a budget
+of their own (2026-12-05; it was 8 within 400 m, taken out of the torches' `vl.Torch.Lights`).
 
 A burst throws along its own +Z: turn it to throw its chips off a wall (`FRotationMatrix::MakeFromZ(Normal)`).
 
@@ -3451,9 +3451,48 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   small soft licks of flame with sparks), the torch and the lantern are built from boxes at run time (one mesh each, shared).
 - **Lanterns.** Archers and Jonathan (the bow takes the left hand) wear a small lantern on the belt at the left hip,
   always; it is lit in the dark, swings a little with the stride, and both hands stay free. The Spy keeps its own.
-- **The budget.** Only the `vl.Torch.Lights` (20) lit torches and lanterns nearest the camera have their point light on
-  (no shadows, out of the indirect lighting, eased in and out as the set changes; the rest show flame and glow), only
-  `vl.Torch.Flames` (48) within 80 m have the Niagara flame, and by day the whole pass is a pointer test per unit.
+- **The budget, and the overview** (the owner, 2026-12-05: "the lights are no longer rendered after we zoom out a certain
+  amount ... it makes the entire map look dark unless we zoom in. The same goes for torches"; "in a big crowd only some
+  troops seemed to have torches lit"). What cut them off: a torch's light only within 160 m of the camera and only for
+  the nearest 20 (the burning buildings' lights taken out of the same 20), the flame only within 80 m and on 48, the
+  halo only on those 48 and faded at a distance, the fires' lights only within 400 m, and the levels' lamps a baked
+  draw distance of 300 m that the Medium and Low presets cut to 225 and 150 m (`r.LightMaxDrawDistanceScale`), while
+  the overview stands 680 m and more (1,340 m with the whole of L_Realm in view) from the ground. Now:
+  - the `vl.Torch.Lights` (64; 40 / 24 on Medium / Low) lit torches and lanterns nearest the camera have a point light
+    of their own however far (`TorchLightFar` 0; no shadows, out of the indirect lighting, eased in and out);
+  - every other lit torch and lantern is lit by its **group's merged light** (`vl.Torch.Groups`, 48; 32 / 24): those
+    standing together on a 16 m grid (`TorchGroupCell`; coarser, x 1.5, until there are no more groups than that)
+    share one point light, as strong as their own lights together after the crowd's dimming, hung over the group's
+    middle as high as the group is wide (so the pool covers it evenly) and reaching past its edge (`TorchGroupGain`);
+    groups are matched pass to pass by place, so their lights glide and ease rather than jump. From the overview the
+    ground under every army is lit, not only under the nearest twenty men;
+  - every lit torch and lantern has its glowing head and its halo, however far; a far halo keeps about 1.6 milliradians
+    of width on the screen (`TorchHaloAngle`: a few pixels from the overview) instead of fading;
+  - the Niagara flame on the `vl.Torch.Flames` (96; 64 / 32) nearest within 250 m (`TorchFlameFar`);
+  - the fires' lights have their own `vl.FX.FireLights` (16; 10 / 6), however far;
+  - the levels' lamps and the glow lamps (below) have no draw distance (`LampDraw` 0), and from far up their pools are
+    `LampFarSpread` (1.3) times as wide (eased in from 150 m to 600 m of height).
+  By day the torch pass is still a pointer test per unit. `vl.Torches` and `vl.Lamps` say what is on.
+- **Every lantern lights** (the owner, 2026-12-05: "all lights should emit light, like the lanterns for buildings, etc.
+  Each one of them should be emitting their own light"). The glow lamps (`VLGlowLamps.cpp`): each lump of glowing voxels
+  of a mesh (its lanterns, lamps and lit windows; `VLGlowLamps.inl`, written by `python3 Tools/ue/gen_glow_lamps.py`
+  from the meshes' json, 154 on 33 meshes) has a lamp of the levels' lamps' look wherever the mesh stands: the
+  buildings raised in the match (farmsteads 7 each, barracks yard 7, archery hall 8, siege workshop 11, watch tower 5,
+  treasury 4, granary 3, a claimed mine 6), the ships (galleon 7, transport 12, troop ship 6, scout boat 1), and the
+  levels' props, castle and harbours. The game looks for them itself (a few hundred actors a frame, round and round,
+  `vl.Lamps.GlowLook`), makes the light on the mesh's own actor (so it sails with a ship and goes with its building),
+  and where the level builder already baked a lamp at that place it takes that one over instead of doubling it. A
+  glow lamp shines while its mesh is shown: not while a building is still rising, nor while it is hidden in the fog of
+  war, nor once it has fallen (a level's lamp taken over now does the same). On L_Realm's Test World: 85 meshes with
+  lanterns, 384 lights, 283 of them new. `vl.Lamps.Glow 0` puts the new ones out. Nothing else in the game looks like
+  a light without being one: troops carry torches and lanterns (above), the spy its lantern, burning buildings their
+  fire's light.
+- **What it costs** (M5 Pro, a verified 1920 x 1080, `python3 Tools/perf_game.py realm --highdpi --set "vl.Time
+  midnight,vl.Time scale 0,vl.Torch 2"`: L_Realm's Test World, Hard against Hard, midnight, every torch out, the whole
+  map in view; `Saved/Perf/lights_*`). Off/on pairs in one run, the old limits against the new
+  (`--ab`, three pairs of 15 s): the new torch, fire, lamp and glow lamp lights +0.2 ms of GPU with the lamps' far
+  spread at 1 (23.4 against 23.6 ms); the far spread x 1.3 another +1.2 ms (x 1.5 +3.8 ms, x 2 +5.6 ms: the lit area is
+  what costs, so it stays at 1.3). Together about +1.4 ms at the overview; game thread unchanged (8 to 9 ms).
 - **Fireflies** (`NS_FireflyPocket`; the owner, 2026-12-03: "more fireflies in the night ... everywhere, around the
   terrain"): at night only (from the end of dusk to the start of dawn), at most `vl.Fireflies.Max` (20; 14 / 8 on
   Medium / Low; it was 4) pockets at once within 140 m of the camera, anywhere on open ground in front of it (not only
@@ -3479,14 +3518,16 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   | Torch (`TorchLight`, `TorchRadius`) | 22 candelas, inverse-square falloff; standing together, each is dimmed as (1 + the lights within 9 m of it) ^ -0.5 (`TorchCrowd`, `TorchCrowdDist`), so n torches give about sqrt(n) of one's light: a troop is a warm glow, not a flood | golden for 2 to 3 m, gone by 6; clipped at 11 m | 1, 0.13, 0.015 (`TorchG`, `TorchB`): lit grass comes back red : green 1 : 0.53, as in a photograph of torches in grass; redder as it dips | 11 with the exponent falloff over 15 m, 1, 0.10, 0.01 (2026-12-03) |
   | Archer's lantern (`LanternLight`, `LanternRadius`) | 6 candelas, inverse-square (curbed together a third as much as the torches) | a small pool, clipped at 7 m | 1, 0.19, 0.03 (`LanternG`, `LanternB`) a little yellower than a torch | 3.8 with the exponent falloff over 9.5 m, 1, 0.38, 0.09 |
   | Spy's lantern | 1500 (unitless) | 6.2 m | 1, 0.47, 0.16 | 900 over 3.2 m |
-  | A level's lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m) | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m |
+  | A level's lamp and a glow lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`, `LampFarSpread`, `LampDraw`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m); x 1.3 from far up; no draw distance | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m, gone beyond 300 m |
+  | A group of torches (`vl.Torch.Groups`, `TorchGroupCell`, `TorchGroupGain`) | its members' together, each dimmed by the crowd | the group's width + its height + a torch's | a torch's, yellower by its share of lanterns | (none: beyond the nearest 20 nothing lit) |
   | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 450 candelas x the root of its size, inverse-square; x 0.12 by day | clipped at 21 m | 1, 0.12, 0.012 (`FireG`, `FireB`); redder as it dips | 7 with the exponent falloff, 1, 0.27, 0.045 |
 
   The levels' lamps are taken over as they are found (`UVLDayNight::TickLamps`: every point light actor of the level;
-  nothing is rebuilt in the maps). A torch's flame is 1.4 times the size it first had, with a brighter core.
+  nothing is rebuilt in the maps; the baked draw distance is cleared there, `Tools/ue/build_level.py` bakes none now). A torch's flame is 1.4 times the size it first had, with a brighter core.
 - **Console.** `vl.Time` (the hour, the sun, the moon, the torches); `vl.Time <seconds | sunrise | morning | noon |
   golden | sunset | dusk | night | midnight | predawn>`; `vl.Time scale <x>` (0 holds the hour; the host's, for both
-  games); `vl.Torch 0|1|2` (never / by the light / always), `vl.Torches`; `vl.DN.Set <name> <value>` changes one number
+  games); `vl.Torch 0|1|2` (never / by the light / always), `vl.Torches`, `vl.Torch.Lights`, `vl.Torch.Groups`,
+  `vl.Torch.Flames`; `vl.Lamps` (the lamps and glow lamps), `vl.Lamps.Glow 0|1`; `vl.DN.Set <name> <value>` changes one number
   of the look in a running game (alone: the list).
 - **Assets**: `Tools/ue/build_daynight.py` (in the editor: the collection, the stars' and embers' materials, `M_VoxUnit`
   and `M_VoxSky` again) and `Tools/fx/build_daynight_fx.py` (the two Niagara systems, with the effects library's
