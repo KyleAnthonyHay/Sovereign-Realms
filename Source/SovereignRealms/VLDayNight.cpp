@@ -413,6 +413,7 @@ void UVLDayNight::Tick(float DeltaSeconds)
 	Apply(DeltaSeconds);
 	TickFireflies(DeltaSeconds, Dark);
 	TickLamps(DeltaSeconds);
+	TickGlowLamps(DeltaSeconds);
 	UVLTorch::TickAll(World, DeltaSeconds, Light);
 }
 

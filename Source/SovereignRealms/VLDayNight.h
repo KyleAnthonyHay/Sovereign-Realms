@@ -14,6 +14,9 @@ class UMaterialParameterCollection;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UPointLightComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+class ULevel;
 
 /** One number of the look by its name (its value here unless `vl.DN.Set <name> <value>` gave another: for tuning in a running game). */
 SOVEREIGNREALMS_API float VLDNTune(const TCHAR* Name, float Default);
@@ -48,6 +51,13 @@ SOVEREIGNREALMS_API float VLDNTune(const TCHAR* Name, float Default);
  *                the camera stands (LampDraw 0: no draw distance; 2026-12-05, the owner: "the lights are no longer
  *                rendered after we zoom out a certain amount": the maps baked 300 m, the lower presets halved it,
  *                and the overview stands 680 m and more from the ground).
+ *   glow lamps   every lantern, lamp and lit window of a mesh, wherever it stands, has its own light (VLGlowLamps.cpp;
+ *                the owner, 2026-12-05: "all lights should emit light, like the lanterns for buildings"): each lump
+ *                of glowing voxels of a mesh (VLGlowLamps.inl, from the meshes' json) gets a lamp of the same look,
+ *                made on the mesh's actor and moving with it: buildings raised in the match, ships, the levels'
+ *                props. Where the level already has a lamp at that place, that lamp is taken instead of doubling it.
+ *                A glow lamp shines while its mesh is shown (not while a building is still rising, is hidden in the
+ *                fog of war or has fallen). `vl.GlowLamps` says how many.
  *
  * The troops' torches and the archers' lanterns read Daylight() (VLTorch.h).
  */
@@ -78,6 +88,8 @@ public:
 	void SetTime(float Seconds);
 	void SetScale(float Scale);
 	FString Describe() const;
+	/** The levels' lamps and the glow lamps: how many, how many shining. */
+	FString DescribeLamps() const;
 
 private:
 	void Find();
@@ -87,6 +99,8 @@ private:
 	void TickLamps(float DeltaSeconds);
 	/** A light of the levels' lamps' look (made or taken over), counted in with them. */
 	void AdoptLamp(UPointLightComponent* C, float Size, float Radius0);
+	void TickGlowLamps(float DeltaSeconds);           // VLGlowLamps.cpp
+	void GlowLook(AActor* Actor, ULevel* Level);
 	float ReadClock() const;
 
 	bool bLooked = false;
@@ -163,4 +177,22 @@ private:
 	float LampClock = 0.f;
 	float LampKey = -1.f;
 	bool bLampsNew = false;     // (a lamp was added since the strengths were last set)
+
+	// the glow lamps (VLGlowLamps.cpp): a mesh's lanterns and lit windows, each with its light
+	struct FGlowSite
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Comp;
+		TWeakObjectPtr<UStaticMesh> Mesh;               // (the mesh they were made for: another one, and they go)
+		TArray<TWeakObjectPtr<UPointLightComponent>, TInlineAllocator<4>> Lights;
+		TArray<bool, TInlineAllocator<4>> Made;         // made here (else a level's own lamp taken over)
+		bool bOn = true;
+	};
+	TArray<FGlowSite> GlowSites;
+	TSet<TWeakObjectPtr<UStaticMeshComponent>> GlowSeen;
+	TMap<TWeakObjectPtr<ULevel>, TArray<TPair<FVector, TWeakObjectPtr<UPointLightComponent>>>> GlowLevelLamps;
+	int32 GlowLevelIndex = 0;
+	int32 GlowCursor = 0;
+	float GlowClock = 0.f, GlowRest = 0.f;
+	bool bGlowEnabled = true;
+	int32 GlowMade = 0, GlowTaken = 0;
 };
