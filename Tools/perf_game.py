@@ -4,11 +4,12 @@ the same scenes on two engines (the 5.8 baseline and the 5.9 trial of Docs/UE59)
 
     python Tools/perf_game.py <scene> [--tag TAG] [--seconds 30] [--warmup 75] [--res 1920x1080] [--highdpi]
                               [--set "cmd,cmd"] [--ab "label=cmd,cmd|restore,restore;..."] [--ab-seconds 15] [--ab-repeat 1]
-                              [--allow-res-mismatch]
+                              [--log "cmd,cmd"] [--allow-res-mismatch]
     scenes: realmv3   L_RealmV3, AI against AI (Hard, Test World): 'battle' = the postcard overview over the armies,
                       'terrain' = the free camera over plateau A's rim and the pass (Tools/windows/realmv3_perf.ps1)
             havensound L_HavenSound, AI against AI: 'sound' = the postcard overview of the whole sound (terrain, sea, shore)
             valley     L_Valley (UE 5.9 only), AI against AI: 'hero' = the reference picture's view, 'rts' = the overview's angle
+            realm      L_Realm, AI against AI (Hard, Test World): 'far' = the overview zoomed all the way out, 'mid' = half way
     UE_ROOT            the engine (default: Tools/vl_env.py's choice)
     VL_PROBE_PROJECT   the .uproject (default: this checkout's)
 
@@ -58,6 +59,10 @@ SCENES = {
                 [("battle", "vl.View postcard"), ("terrain", "vl.View free -12600 -6600 4600 -16 28 70")]),
     "havensound": ("L_HavenSound", "?Match=1?Difficulty=2?AIvsAI=2",
                    [("sound", "vl.View postcard")]),
+    # (the main map, both sides at their most (Test World): 'far' = the overview zoomed all the way out (the whole map in
+    # view), 'mid' = half way. With --set "vl.Time midnight,vl.Time scale 0,vl.Torch 2" it is the night's lights' test)
+    "realm": ("L_Realm", "?Match=1?Difficulty=2?AIvsAI=2?TestWorld=1",
+              [("far", "vl.Look 0 0 1"), ("mid", "vl.Look 0 0 0.5")]),
     # (the UE 5.9 trial's new world: the hero view of the reference picture, the overview's angle over the bridge)
     "valley": ("L_Valley", "?Match=1?Difficulty=2?AIvsAI=2",
                [("hero", "vl.View free 0 30000 5375 -9.05 -90 50"), ("rts", "vl.View free -11000 28000 17000 -38.0 -57.0 40")]),
@@ -168,6 +173,7 @@ def main():
     ap.add_argument("--res", default="1920x1080")
     ap.add_argument("--ab", default="", help='"label=cmd,cmd|restore,restore;..." A/B settings at the first view: restore (off) then cmd (on)')
     ap.add_argument("--set", default="", help='"cmd,cmd": console commands for the whole run, sent before the warm-up (the state the views and the A/B are measured in)')
+    ap.add_argument("--log", default="", help='"cmd,cmd": console commands sent at the end of every capture (what the game says goes to game.log), e.g. "vl.Torches,vl.Lamps"')
     ap.add_argument("--ab-seconds", type=int, default=15)
     ap.add_argument("--ab-repeat", type=int, default=1, help="off/on pairs an item")
     ap.add_argument("--highdpi", action="store_true", help="the window in the display's real pixels (Retina Macs)")
@@ -210,7 +216,7 @@ def main():
             c0 = time.time()
             g.send(["vl.Battle", "csvprofile start"])
             time.sleep(seconds)
-            g.send(["csvprofile stop", "vl.Perf"])
+            g.send(["csvprofile stop", "vl.Perf"] + [c.strip() for c in a.log.split(",") if c.strip()])
             s1 = proc_stats(g.proc.pid)
             cpu = 100.0 * (s1[0] - s0[0]) / (time.time() - c0) if s0 and s1 else -1
             time.sleep(4)
