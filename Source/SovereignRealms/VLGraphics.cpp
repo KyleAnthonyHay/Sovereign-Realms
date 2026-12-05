@@ -66,13 +66,16 @@ namespace
 		// half-res Lumen reflections and smaller VSM page pool on Medium/Low (High keeps startup values untouched)
 		{ TEXT("r.Lumen.Reflections.DownsampleFactor"), TEXT("2"), TEXT("2") },
 		{ TEXT("r.Shadow.Virtual.MaxPhysicalPages"), TEXT("1024"), TEXT("1024") },
-		// the lamps' point lights fade out at MaxDrawDistance (Tools/ue/build_level.py lamps()): sooner on the lower presets
-		{ TEXT("r.LightMaxDrawDistanceScale"), TEXT("0.75"), TEXT("0.5") },
-		// (perf, 2026-12-03) the troops' torches and lanterns that light the ground: the nearest 16 and 12, not 20 (every torch
-		// keeps its flame and its glow; VLTorch.cpp)
-		{ TEXT("vl.Torch.Lights"), TEXT("16"), TEXT("12") },
-		// the fires' lights (a burning building's: VLFX.h), which come out of the torches' budget above
-		{ TEXT("vl.FX.FireLights"), TEXT("5"), TEXT("4") },
+		// (2026-12-05: r.LightMaxDrawDistanceScale 0.75 / 0.5 is gone. It cut the lamps' baked 300 m to 225 and 150 m, and the
+		// overview stands 680 m and more from the ground: the map went dark as one zoomed out. The lamps have no draw
+		// distance now, UVLDayNight::AdoptLamp; a lower preset has fewer lights near the camera instead, never none far off)
+		// the troops' torches and lanterns with a light of their own, the nearest to the camera (64 on High); the rest are lit
+		// by their group's merged light, at most so many groups (48 on High; VLTorch.h); the Niagara flames (96 on High)
+		{ TEXT("vl.Torch.Lights"), TEXT("40"), TEXT("24") },
+		{ TEXT("vl.Torch.Groups"), TEXT("32"), TEXT("24") },
+		{ TEXT("vl.Torch.Flames"), TEXT("64"), TEXT("32") },
+		// the fires' lights (a burning building's: VLFX.h), a budget of their own (16 on High)
+		{ TEXT("vl.FX.FireLights"), TEXT("10"), TEXT("6") },
 		{ TEXT("vl.FX.State.MaxPatches"), TEXT("64"), TEXT("44") },
 		// the fireflies' pockets round the camera (20 on High)
 		{ TEXT("vl.Fireflies.Max"), TEXT("14"), TEXT("8") },

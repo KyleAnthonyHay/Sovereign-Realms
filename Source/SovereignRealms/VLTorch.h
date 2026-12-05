@@ -26,10 +26,16 @@ class UStaticMeshComponent;
  *   no flicker  each unit has its own thresholds (dark enough to light: daylight under 0.30 .. 0.42; light enough to
  *               put away: 0.22 more) and waits 0.4 .. 3.4 s of its own before it acts, so the light's edge does not
  *               switch a torch on and off and an army does not move as one.
- *   the flame   NS_TorchFlame (Niagara: small cubes of fire and a few embers) on the torch's head, only within 80 m of
- *               the camera and on at most 48 torches; the head's own glow shows beyond that.
- *   the light   a small point light without shadows, kept out of the indirect lighting. Only the `vl.Torch.Lights`
- *               (20) lit ones nearest the camera have theirs on, each eased in and out; the rest show flame only.
+ *   the flame   NS_TorchFlame (Niagara: small cubes of fire and a few embers) on the torch's head, on the `vl.Torch.Flames`
+ *               (96) nearest the camera within 250 m (TorchFlameFar); every lit torch and lantern, however far, has its
+ *               glowing head and a soft warm halo that stays a few pixels wide from the overview (TorchHaloAngle).
+ *   the light   a small point light without shadows, kept out of the indirect lighting. The `vl.Torch.Lights` (64) lit
+ *               ones nearest the camera have one of their own, however far it stands (TorchLightFar 0: no limit), each
+ *               eased in and out. The rest are lit in groups (`vl.Torch.Groups`, 48): the lit torches and lanterns
+ *               standing together (a 16 m grid, coarser until there are no more than 48) share one merged light, as
+ *               strong as theirs together, hung over the group's middle and as wide as the group. So from the overview
+ *               the ground under every army is lit, not only the nearest twenty men's (the owner, 2026-12-05: "the
+ *               lights are no longer rendered after we zoom out a certain amount").
  *
  * Not a ticking component: UVLDayNight ticks them all in one pass (TickAll), and the unit's rig calls Pose.
  * Each game does this for itself from the shared clock: nothing of it is replicated.

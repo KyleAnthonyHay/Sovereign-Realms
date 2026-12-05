@@ -41,9 +41,9 @@ class UPointLightComponent;
  *
  * A FIRE'S LIGHT (the owner, 2026-12-03: "fire should emit light in the night time as well"): AddFireLight gives a whole
  * fire ONE warm point light that flickers (never one a particle; no shadows, kept out of the indirect lighting), strong
- * and wide at night and faint by day (UVLDayNight::Night). At most `vl.FX.FireLights` of them shine at once, the
- * nearest to the camera, and the troops' torches give up as many of their own (UVLTorch reads NumFireLightsOn): the two
- * share `vl.Torch.Lights`. The look's numbers: `vl.DN.Set FireLight | FireLightRadius | FireLightDay | FireG | FireB |
+ * and wide at night and faint by day (UVLDayNight::Night). At most `vl.FX.FireLights` (16) of them shine at once, the
+ * nearest to the camera (and in front of it) however far: a budget of their own, no longer the torches' (2026-12-05;
+ * it was 8 within 400 m, out of the torches' 20). The look's numbers: `vl.DN.Set FireLight | FireLightRadius | FireLightDay | FireG | FireB |
  * FireFlicker | FireWander | FireHaze | FireHazeGlow` (the look itself: VLFirelight.h).
  */
 UENUM()

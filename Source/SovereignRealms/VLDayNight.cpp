@@ -632,14 +632,38 @@ void UVLDayNight::Apply(float DeltaSeconds)
 
 // ------------------------------------------------------------------------------------------------ the lamps
 
+void UVLDayNight::AdoptLamp(UPointLightComponent* C, float Size, float Radius0)
+{
+	FLamp& L = Lamps.AddDefaulted_GetRef();
+	L.Light = C;
+	L.Size = FMath::Clamp(Size, 0.25f, 1.f);
+	L.Radius0 = Radius0;
+	C->SetMobility(EComponentMobility::Movable);
+	// as the torches: not the inverse-square falloff (to reach twice as far it would have to burn the lantern's
+	// own post white), a broad pool with a soft edge
+	C->bUseInverseSquaredFalloff = false;
+	C->SetSourceRadius(24.f);
+	C->SetIndirectLightingIntensity(0.f);
+	C->SetCastShadows(false);
+	C->SetLightColor(FLinearColor(1.f, 0.50f, 0.19f));       // (a lamp: warm yellow, about 2600 K; a flame is redder)
+	// (2026-12-05, the owner: "the lights are no longer rendered after we zoom out a certain amount ... it makes the entire
+	// map look dark unless we zoom in". The maps baked a draw distance of 300 m into every lamp (Tools/ue/build_level.py
+	// lamp_draw) and the lower presets cut it to 225 and 150 m (r.LightMaxDrawDistanceScale), while the overview stands
+	// 680 m and more from the ground: from there not one lamp shone. Now none: LampDraw > 0 brings one back.)
+	const float Draw = FMath::Max(VLDNTune(TEXT("LampDraw"), 0.f), 0.f);
+	C->SetMaxDrawDistance(Draw);
+	C->SetMaxDistanceFadeRange(Draw * 0.25f);
+	C->MarkRenderStateDirty();
+	bLampsNew = true;
+}
+
 void UVLDayNight::TickLamps(float DeltaSeconds)
 {
 	UWorld* World = GetWorld();
 	const float Bright = VLDNTune(TEXT("LampLight"), 4.f), Spread = VLDNTune(TEXT("LampSpread"), 2.1f), Day = VLDNTune(TEXT("LampDay"), 0.3f),
-		Falloff = VLDNTune(TEXT("LampFalloff"), 2.2f);
+		Falloff = VLDNTune(TEXT("LampFalloff"), 2.2f), Draw = FMath::Max(VLDNTune(TEXT("LampDraw"), 0.f), 0.f);
 	// ---- every two seconds: the level's lamps not yet taken over (a streamed part of the map brings its own)
 	LampClock -= DeltaSeconds;
-	bool bNew = false;
 	if (LampClock <= 0.f)
 	{
 		LampClock = 2.f;
@@ -651,28 +675,30 @@ void UVLDayNight::TickLamps(float DeltaSeconds)
 				continue;
 			}
 			LampsSeen.Add(C);
-			FLamp& L = Lamps.AddDefaulted_GetRef();
-			L.Light = C;
 			// (built with 9 candelas times its size, 0.25 .. 1, over 480 cm times 0.6 + 0.4 size)
-			L.Size = FMath::Clamp(C->Intensity / 9.f, 0.25f, 1.f);
-			L.Radius0 = C->AttenuationRadius;
-			C->SetMobility(EComponentMobility::Movable);
-			// as the torches: not the inverse-square falloff (to reach twice as far it would have to burn the lantern's
-			// own post white), a broad pool with a soft edge
-			C->bUseInverseSquaredFalloff = false;
-			C->SetSourceRadius(24.f);
-			C->SetIndirectLightingIntensity(0.f);
-			C->SetLightColor(FLinearColor(1.f, 0.50f, 0.19f));       // (a lamp: warm yellow, about 2600 K; a flame is redder)
-			C->MarkRenderStateDirty();
-			bNew = true;
+			AdoptLamp(C, C->Intensity / 9.f, C->AttenuationRadius);
 		}
 	}
+	// ---- from far up their pools are wider (2026-12-05): a lamp's few metres of light is a speck from the overview, 680 m
+	// and more from the ground, and the map read as dark; from 600 m up LampFarSpread (1.3) times as wide, eased in from
+	// 150 m up. In steps of a twentieth, so they are not set again for every frame of a zoom. (What it costs is the lit
+	// area: measured on the M5 Pro at 1920 x 1080 over L_Realm's 378 lamps at night from the whole-map overview, x 1.3
+	// +1.2 ms of GPU, x 1.5 +3.8 ms, x 2 +5.6 ms.)
+	float Wide = 1.f;
+	{
+		const APlayerController* PC = World->GetFirstPlayerController();
+		const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
+		const float Up = Cam ? float(Cam->GetCameraLocation().Z) : 0.f;
+		Wide = 1.f + (FMath::Max(VLDNTune(TEXT("LampFarSpread"), 1.3f), 1.f) - 1.f) * DNSmooth(15000.f, 60000.f, Up);
+		Wide = FMath::RoundToFloat(Wide * 20.f) / 20.f;
+	}
 	// ---- their strength follows the night (set when it has moved, not every frame)
-	const float Key = Dark + Bright * 7.f + Spread * 13.f + Day * 17.f + Falloff * 19.f;
-	if (!bNew && FMath::IsNearlyEqual(Key, LampKey, 0.004f))
+	const float Key = Dark + Bright * 7.f + Spread * 13.f + Day * 17.f + Falloff * 19.f + Draw * 0.001f + Wide * 23.f;
+	if (!bLampsNew && FMath::IsNearlyEqual(Key, LampKey, 0.004f))
 	{
 		return;
 	}
+	bLampsNew = false;
 	LampKey = Key;
 	for (int32 i = Lamps.Num() - 1; i >= 0; --i)
 	{
@@ -683,8 +709,13 @@ void UVLDayNight::TickLamps(float DeltaSeconds)
 			continue;
 		}
 		C->SetLightFalloffExponent(Falloff);
-		C->SetAttenuationRadius(Lamps[i].Radius0 * Spread);
+		C->SetAttenuationRadius(Lamps[i].Radius0 * Spread * Wide);
 		C->SetIntensity(Bright * (0.55f + 0.45f * Lamps[i].Size) * FMath::Lerp(Day, 1.f, Dark));
+		if (C->MaxDrawDistance != Draw)
+		{
+			C->SetMaxDrawDistance(Draw);
+			C->SetMaxDistanceFadeRange(Draw * 0.25f);
+		}
 	}
 }
 

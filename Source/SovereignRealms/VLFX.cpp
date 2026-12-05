@@ -18,7 +18,9 @@ namespace
 	TAutoConsoleVariable<float> CVarFxDistance(TEXT("vl.FX.Distance"), 1.f, TEXT("scales how far from the camera each effect of the shared library is still shown (1: as tuned)"));
 	TAutoConsoleVariable<int32> CVarFxPerFrame(TEXT("vl.FX.PerFrame"), 12, TEXT("at most this many new one-shot effects a frame; the rest of that frame's are left out"));
 	TAutoConsoleVariable<float> CVarFxCaps(TEXT("vl.FX.Caps"), 1.f, TEXT("scales how many of each effect may be alive at once (1: as tuned)"));
-	TAutoConsoleVariable<int32> CVarFxFireLights(TEXT("vl.FX.FireLights"), 8, TEXT("how many fires, those nearest the camera, light their surroundings (a point light each, no shadows); the torches' budget vl.Torch.Lights gives up as many"));
+	// (2026-12-05: 16 of their own, however far; it was 8, taken out of the torches' 20, and none beyond 400 m of the camera:
+	// from the overview a burning town lit nothing)
+	TAutoConsoleVariable<int32> CVarFxFireLights(TEXT("vl.FX.FireLights"), 16, TEXT("how many fires, those nearest the camera (and in front of it) however far, light their surroundings (a point light each, no shadows); a budget of their own, not the torches'"));
 
 	struct FVLFxKind
 	{
@@ -234,13 +236,13 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 			PC->GetPlayerViewPoint(At, Rot);
 			Fwd = Rot.Vector();
 		}
-		const float FarSq = FMath::Square(40000.f * FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f));
+		// (no distance limit: the overview stands 680 m and more from the ground, and a fire is seen from there)
 		TArray<TPair<float, int32>, TInlineAllocator<32>> Order;
 		for (int32 i = 0; i < FireLights.Num(); ++i)
 		{
 			FireLights[i].bAllowed = false;
 			const float DistSq = float(FVector::DistSquared(Eye, FireLights[i].At));
-			if (FireLights[i].bWanted && DistSq < FarSq)
+			if (FireLights[i].bWanted)
 			{
 				// (a big fire counts as nearer than a small one at the same distance; one the camera looks at as much
 				// nearer than one beside or behind it: the overview stands far back, and what is under it is not what is seen)
@@ -249,7 +251,7 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 			}
 		}
 		Order.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
-		const int32 Max = CVarFxEnable.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFxFireLights.GetValueOnGameThread(), 0, 16) : 0;
+		const int32 Max = CVarFxEnable.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFxFireLights.GetValueOnGameThread(), 0, 64) : 0;
 		for (int32 k = 0; k < FMath::Min(Max, Order.Num()); ++k)
 		{
 			FireLights[Order[k].Value].bAllowed = true;

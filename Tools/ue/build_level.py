@@ -48,12 +48,13 @@ P = dict(
     vignette=0.45,
     lamp_lumens=9.0,          # per litre of glow voxels... see lamps()
     lamp_radius=480.0,
-    # Each lamp is a point light of a few metres' reach: in daylight its pool of light cannot be told from the sunlit
-    # ground at the overview's middle zoom (190 m) and beyond. It is whole to 220 m and fades out over the next 80 m
-    # (the Graphics presets scale both down: r.LightMaxDrawDistanceScale, VLGraphics.cpp). Tools/ue/patch_optim.py puts
-    # the same on maps already built.
-    lamp_draw=30000.0,
-    lamp_fade=8000.0,
+    # Each lamp is a point light of a few metres' reach. It shines however far the camera stands (0: no draw distance;
+    # the owner, 2026-12-05: "the lights are no longer rendered after we zoom out a certain amount"). It was whole to
+    # 220 m and faded out over the next 80 m, which the lower presets halved, and from the overview (680 m and more)
+    # the map went dark. The game sets this on every lamp it finds anyway (UVLDayNight::AdoptLamp, vl.DN.Set LampDraw),
+    # so the maps built with 30000 / 8000 need not be built again. Tools/ue/patch_optim.py puts the same on built maps.
+    lamp_draw=0.0,
+    lamp_fade=0.0,
     lamp_color=(1.0, 0.76, 0.48),
 )
 P.update(LOOK)

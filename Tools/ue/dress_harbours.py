@@ -54,7 +54,7 @@ world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_wor
 # piles and lamps (SM_Port_PierLong.json), SLIP_W the clear water of a slip, FING_LEN a finger's length, STERN where the
 # longest hull's stern lies (its stem 1.5 m off the quay), LANE how far out a ship lines up to come in.
 T_HALF, FING_HALF, SLIP_W, FING_LEN, STERN, LANE = 4.25, 1.625, 9.0, 22.0, 27.5, 55.0
-LAMP = dict(lumens=9.0, radius=480.0, draw=30000.0, fade=8000.0, color=(1.0, 0.76, 0.48))       # build_level.py's lamps
+LAMP = dict(lumens=9.0, radius=480.0, draw=0.0, fade=0.0, color=(1.0, 0.76, 0.48))       # build_level.py's lamps
 
 
 def mesh_of(a):

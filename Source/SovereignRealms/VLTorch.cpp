@@ -26,8 +26,15 @@
 namespace
 {
 	TAutoConsoleVariable<int32> CVarTorches(TEXT("vl.Torch"), 1, TEXT("1: troops light torches and archers their belt lanterns in the dark. 0: never. 2: always (a test aid: as if it were night)"));
-	TAutoConsoleVariable<int32> CVarTorchLights(TEXT("vl.Torch.Lights"), 20, TEXT("how many torches and lanterns, those nearest the camera, light the ground (a point light each, no shadows); the rest show flame and glow only"));
-	TAutoConsoleVariable<int32> CVarTorchFlames(TEXT("vl.Torch.Flames"), 48, TEXT("how many torches, those nearest the camera and within 80 m, have their Niagara flame"));
+	// (the owner, 2026-12-05: "the lights are no longer rendered after we zoom out a certain amount ... it makes the entire
+	// map look dark unless we zoom in. The same goes for torches"; "in a big crowd only some troops seemed to have torches
+	// lit". It was 20 lights within 160 m, which the fires' lights came out of, and 48 flames within 80 m: from the
+	// overview, 680 m and more from the ground, not one torch lit it, and a crowd showed 48 flames among hundreds of
+	// dim heads. Now 64 lights of their own however far, the rest of the lit torches in merged lights a group
+	// (vl.Torch.Groups), a halo on every lit torch and lantern, and 96 flames within 250 m.)
+	TAutoConsoleVariable<int32> CVarTorchLights(TEXT("vl.Torch.Lights"), 64, TEXT("how many torches and lanterns, those nearest the camera, light the ground with a point light of their own (no shadows; however far: vl.DN.Set TorchLightFar <cm> limits it); the rest are lit by their group's merged light (vl.Torch.Groups)"));
+	TAutoConsoleVariable<int32> CVarTorchGroups(TEXT("vl.Torch.Groups"), 48, TEXT("at most this many merged lights for the lit torches and lanterns beyond the nearest vl.Torch.Lights: one a group standing together (the group's light, as wide as the group), so the ground under a far army is lit too. 0: none (those show flame and glow only)"));
+	TAutoConsoleVariable<int32> CVarTorchFlames(TEXT("vl.Torch.Flames"), 96, TEXT("how many torches, those nearest the camera and within TorchFlameFar (250 m), have their Niagara flame; every lit torch has its glowing head and its halo"));
 
 	const float TorchDrawSeconds = 1.2f;
 
@@ -273,7 +280,64 @@ namespace
 	FVLFireHalos GTorchHalos;
 	FString GTorchDebug;        // (vl.Torches: the last light stepped, as the engine has it; written only once it has been asked for)
 	bool bGTorchDebug = false;
-	int32 GTorchCount[5] = { 0, 0, 0, 0, 0 };       // torches out, lanterns lit, lights on, flames on, components
+	int32 GTorchCount[6] = { 0, 0, 0, 0, 0, 0 };    // torches out, lanterns lit, lights on, flames on, components, group lights
+
+	/**
+	 * (2026-12-05) A group's light: the lit torches and lanterns beyond the nearest vl.Torch.Lights, standing together,
+	 * lit by one point light instead of one each, so that the ground under a far army is lit as well as under the near
+	 * one without a light a man. As much light as its members' own would give together (each dimmed by the crowd as
+	 * a near one is: n torches about sqrt(n) of one), hung over the group's middle a little higher the wider it stands
+	 * (the pool as wide as the group, its middle as bright as the torches' would be), reaching past its edge. Matched
+	 * to the groups of the last pass by place, so a group's light glides and eases, never jumps or pops.
+	 */
+	struct FTorchGroup
+	{
+		TWeakObjectPtr<UPointLightComponent> Lamp;
+		FVector At = FVector::ZeroVector, Want = FVector::ZeroVector;
+		float Strength = 0.f, WantStrength = 0.f;
+		float Radius = 0.f, WantRadius = 0.f;
+		float Lantern = 0.f;        // the share of lanterns in it: their yellower light
+		float Seed = 0.f;
+		bool bMatched = false;
+	};
+	TArray<FTorchGroup> GTorchGroups;
+	TWeakObjectPtr<AActor> GTorchGroupHolder;
+	TArray<TWeakObjectPtr<UPointLightComponent>> GTorchGroupFree;
+
+	UPointLightComponent* TorchGroupLamp(UWorld* World)
+	{
+		while (GTorchGroupFree.Num() > 0)
+		{
+			if (UPointLightComponent* Lamp = GTorchGroupFree.Pop(EAllowShrinking::No).Get())
+			{
+				return Lamp;
+			}
+		}
+		AActor* Holder = GTorchGroupHolder.Get();
+		if (!Holder)
+		{
+			FActorSpawnParameters Spawn;
+			Spawn.ObjectFlags = RF_Transient;
+			Holder = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+			if (!Holder)
+			{
+				return nullptr;
+			}
+			USceneComponent* Root = NewObject<USceneComponent>(Holder, TEXT("Root"));
+			Root->SetMobility(EComponentMobility::Movable);
+			Holder->SetRootComponent(Root);
+			Root->RegisterComponent();
+			GTorchGroupHolder = Holder;
+		}
+		UPointLightComponent* Lamp = NewObject<UPointLightComponent>(Holder);
+		Lamp->SetMobility(EComponentMobility::Movable);
+		Lamp->SetupAttachment(Holder->GetRootComponent());
+		Lamp->SetUsingAbsoluteLocation(true);
+		VLFireLampInit(Lamp, 60.f);
+		Lamp->SetVisibility(false);
+		Lamp->RegisterComponent();
+		return Lamp;
+	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdTorches(TEXT("vl.Torches"), TEXT("vl.Torches: how many torches are out, lanterns lit, lights and flames on"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
@@ -309,8 +373,9 @@ int32 UVLTorch::KindFor(const AVLKing* Unit)
 FString UVLTorch::Describe(const UWorld* World)
 {
 	bGTorchDebug = true;
-	return FString::Printf(TEXT("torches out %d, lanterns lit %d, their lights on %d (of %d at most), flames %d, units with one %d"),
-		GTorchCount[0], GTorchCount[1], GTorchCount[2], CVarTorchLights.GetValueOnGameThread(), GTorchCount[3], GTorchCount[4]) + TEXT(" | ") + GTorchDebug;
+	return FString::Printf(TEXT("torches out %d, lanterns lit %d, their own lights on %d (of %d at most), group lights %d (of %d at most), flames %d, units with one %d"),
+		GTorchCount[0], GTorchCount[1], GTorchCount[2], CVarTorchLights.GetValueOnGameThread(), GTorchCount[5], CVarTorchGroups.GetValueOnGameThread(),
+		GTorchCount[3], GTorchCount[4]) + TEXT(" | ") + GTorchDebug;
 }
 
 bool UVLTorch::Setup(AVLKing* Unit)
@@ -641,6 +706,9 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 	{
 		GTorchWorld = World;
 		GTorchSort = 0.f;
+		GTorchGroups.Reset();
+		GTorchGroupFree.Reset();
+		GTorchGroupHolder = nullptr;
 	}
 	GTorchTune.Read();
 	const int32 Mode = CVarTorches.GetValueOnGameThread();
@@ -659,7 +727,8 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 	const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
 	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
 	int32 Out = 0, Lanterns = 0, Comps = 0;
-	TArray<FVector4f, TInlineAllocator<96>> Halos;
+	TArray<FVector4f, TInlineAllocator<256>> Halos;
+	const float HaloAngle = VLDNTune(TEXT("TorchHaloAngle"), 0.0016f);
 	for (AVLKing* Unit : Units)
 	{
 		if (!IsValid(Unit))
@@ -685,14 +754,19 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		}
 		++Comps;
 		T->Step(Unit, DeltaSeconds, Daylight);
-		// (the glow in the air round a flame that shows: the torches with their Niagara flame, the lit lanterns near enough)
-		if (T->Mesh && T->Flame > 0.3f && Halos.Num() < 96 && !Unit->IsHidden() && (T->bLantern ? T->bLightAllowed : T->bFlameOn) && GTorchTune.HaloSize > 0.f)
+		// the glow in the air round each flame: every lit torch and lantern that shows, near or far (2026-12-05: it was
+		// only the torches with a Niagara flame, the nearest 48 within 80 m, and the lanterns with a light: in a big crowd
+		// only some troops seemed to have their torch lit)
+		if (T->Mesh && T->Flame > 0.3f && !Unit->IsHidden() && GTorchTune.HaloSize > 0.f)
 		{
 			const FVector At = T->Mesh->GetComponentTransform().TransformPosition(T->bLantern ? FVector(0.f, 0.f, -17.f) : FVector(0.f, 0.f, 56.f));
 			const float Breath = 1.f + 0.5f * GTorchTune.Flicker * VLFireFlicker(T->Clock, T->Seed);
-			// (faint at a distance: from the overview a troop's dots would else run together into a string of beads)
-			const float Far = 1.f - 0.5f * TorchSmooth((float(FVector::Dist(Eye, At)) - 2500.f) / 3500.f);
-			Halos.Add(FVector4f(float(At.X), float(At.Y), float(At.Z), GTorchTune.HaloSize * (T->bLantern ? 0.6f : 1.f) * T->Flame * Breath * Far));
+			// (far off, no smaller on the screen than about TorchHaloAngle radians: from the overview each torch is a warm
+			// dot of a few pixels, not a speck. It used to be faded to half its size beyond 25 m, so that a troop's dots
+			// would not run together into a string of beads; the owner wants them seen)
+			const float Size = GTorchTune.HaloSize * (T->bLantern ? 0.6f : 1.f);
+			const float Shown = FMath::Max(Size, float(FVector::Dist(Eye, At)) * HaloAngle);
+			Halos.Add(FVector4f(float(At.X), float(At.Y), float(At.Z), Shown * T->Flame * Breath));
 		}
 		if (T->Flame > 0.f || T->bOut)
 		{
@@ -716,11 +790,13 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		// five times a second: the nearest to the camera get the point lights and the flames
 		GTorchSort = 0.2f;
 		Lit.Sort([](const FLit& A, const FLit& B) { return A.DistSq < B.DistSq; });
-		// (the fires' own lights come out of the same budget: UVLFX::AddFireLight; a few torches always keep theirs)
-		const int32 Budget = FMath::Clamp(CVarTorchLights.GetValueOnGameThread(), 0, 64);
-		const int32 MaxLights = FMath::Max(Budget - UVLFX::NumFireLightsOn(World), FMath::Min(Budget, 6));
-		const int32 MaxFlames = FMath::Clamp(CVarTorchFlames.GetValueOnGameThread(), 0, 256);
-		const float FlameFarSq = FMath::Square(VLDNTune(TEXT("TorchFlameFar"), 8000.f)), LightFarSq = FMath::Square(VLDNTune(TEXT("TorchLightFar"), 16000.f));
+		// (2026-12-05: the fires' lights have a budget of their own now, vl.FX.FireLights, and a torch's light reaches
+		// however far the camera stands: TorchLightFar 0, no limit. It was 16000, and from the overview no torch lit)
+		const int32 MaxLights = FMath::Clamp(CVarTorchLights.GetValueOnGameThread(), 0, 256);
+		const int32 MaxFlames = FMath::Clamp(CVarTorchFlames.GetValueOnGameThread(), 0, 512);
+		const float FlameFar = VLDNTune(TEXT("TorchFlameFar"), 25000.f), LightFar = VLDNTune(TEXT("TorchLightFar"), 0.f);
+		// (a hidden unit is at 1e18: never)
+		const float FlameFarSq = FlameFar > 0.f ? FMath::Square(FlameFar) : 1.e17f, LightFarSq = LightFar > 0.f ? FMath::Square(LightFar) : 1.e17f;
 		int32 Lights = 0, Flames = 0;
 		for (const FLit& L : Lit)
 		{
@@ -753,5 +829,174 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		}
 		GTorchCount[2] = Lights;
 		GTorchCount[3] = Flames;
+
+		// ---- the groups: every lit torch and lantern in view without a light of its own, binned on a grid of
+		// TorchGroupCell (16 m); the grid is made coarser (x 1.5) until there are no more bins than vl.Torch.Groups
+		const int32 MaxGroups = FMath::Clamp(CVarTorchGroups.GetValueOnGameThread(), 0, 128);
+		struct FBin
+		{
+			FVector Sum = FVector::ZeroVector, SumSq = FVector::ZeroVector;
+			float Weight = 0.f, Lanterns = 0.f, Half = 0.f;
+			int32 N = 0;
+		};
+		TArray<int32, TInlineAllocator<256>> Rest;
+		for (int32 i = 0; i < Lit.Num() && MaxGroups > 0; ++i)
+		{
+			if (!Lit[i].Torch->bLightAllowed && Lit[i].DistSq < 1.e17f && Lit[i].Torch->Flame > 0.3f && Lit[i].Torch->GetOwner())
+			{
+				Rest.Add(i);
+			}
+		}
+		TMap<FIntPoint, FBin> Bins;
+		float Cell = FMath::Max(VLDNTune(TEXT("TorchGroupCell"), 1600.f), 200.f);
+		for (int32 Pass = 0; Rest.Num() > 0; ++Pass)
+		{
+			Bins.Reset();
+			for (const int32 i : Rest)
+			{
+				const UVLTorch* T = Lit[i].Torch;
+				const AVLKing* Who = Cast<AVLKing>(T->GetOwner());
+				const FVector P = T->GetOwner()->GetActorLocation();
+				FBin& B = Bins.FindOrAdd(FIntPoint(FMath::FloorToInt32(float(P.X) / Cell), FMath::FloorToInt32(float(P.Y) / Cell)));
+				B.Sum += P;
+				B.SumSq += P * P;
+				B.Weight += (T->bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * T->Flame;
+				B.Lanterns += T->bLantern ? 1.f : 0.f;
+				B.Half += Who && Who->GetCapsuleComponent() ? Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
+				++B.N;
+			}
+			if (Bins.Num() <= MaxGroups || Pass >= 6)
+			{
+				break;
+			}
+			Cell *= 1.5f;
+		}
+		struct FWant
+		{
+			FVector At;
+			float Strength, Radius, Lantern, Weight;
+		};
+		TArray<FWant, TInlineAllocator<64>> Wants;
+		const float Gain = VLDNTune(TEXT("TorchGroupGain"), 1.f);
+		for (const TPair<FIntPoint, FBin>& KV : Bins)
+		{
+			const FBin& B = KV.Value;
+			const float N = float(B.N);
+			const FVector Mean = B.Sum / N;
+			const FVector Var = B.SumSq / N - Mean * Mean;
+			// how widely it stands: the root-mean-square distance of its members from its middle, on the ground
+			const float Spread = FMath::Sqrt(FMath::Max(0.f, float(Var.X + Var.Y)));
+			const float Lantern = B.Lanterns / N;
+			// the members' lights are 70 cm over the capsule's middle (a torch held up) or 12 cm under it (a lantern)
+			const float Over = FMath::Lerp(70.f, -12.f, Lantern);
+			const float H0 = B.Half / N + Over;
+			// hung as high as the group is wide, so its pool covers the group evenly (the ground at its edge gets about a
+			// third of what is under its middle)
+			const float H = FMath::Clamp(1.2f * Spread, H0, 1200.f);
+			// As much light as the members' own would give together, each dimmed by the crowd round it as a near light is
+			// ((1 + the others within CrowdDist, weighted by nearness) ^ -TorchCrowd): over a group of n spread over a disc
+			// of radius R that is about n D^2 / 3 R^2 others, at most n - 1. Its middle then gets what the ground there
+			// would get from the torches standing round it, on average (their hot spots under each are what is lost).
+			const float R = FMath::Max(1.414f * Spread, 100.f);
+			const float Others = FMath::Min(N - 1.f, N * FMath::Square(CrowdDist) / (3.f * FMath::Square(R)));
+			const float Strength = B.Weight * FMath::Pow(1.f + Others, -GTorchTune.Crowd * FMath::Lerp(1.f, 0.3f, Lantern)) * Gain;
+			const float Reach = FMath::Lerp(GTorchTune.TorchRadius, GTorchTune.LanternRadius, Lantern);
+			Wants.Add({ FVector(Mean.X, Mean.Y, Mean.Z - B.Half / N + H), Strength, FMath::Min(Reach + 2.5f * Spread + H, 8000.f), Lantern, B.Weight });
+		}
+		if (Wants.Num() > MaxGroups)
+		{
+			// (still too many after six coarsenings: the brightest)
+			Wants.Sort([](const FWant& A, const FWant& B) { return A.Weight > B.Weight; });
+			Wants.SetNum(MaxGroups);
+		}
+		// matched to the last pass's groups by place (the nearest within a cell and a half), so a group's light glides
+		for (FTorchGroup& G : GTorchGroups)
+		{
+			G.bMatched = false;
+		}
+		const int32 Old = GTorchGroups.Num();
+		for (const FWant& W : Wants)
+		{
+			int32 Best = INDEX_NONE;
+			float BestSq = FMath::Square(Cell * 1.5f);
+			for (int32 g = 0; g < Old; ++g)
+			{
+				const float D = float(FVector::DistSquared2D(GTorchGroups[g].Want, W.At));
+				if (!GTorchGroups[g].bMatched && D < BestSq)
+				{
+					Best = g;
+					BestSq = D;
+				}
+			}
+			if (Best == INDEX_NONE)
+			{
+				Best = GTorchGroups.AddDefaulted();
+				GTorchGroups[Best].At = W.At;
+				GTorchGroups[Best].Radius = W.Radius;
+				GTorchGroups[Best].Seed = FMath::FRand();
+			}
+			FTorchGroup& G = GTorchGroups[Best];
+			G.bMatched = true;
+			G.Want = W.At;
+			G.WantStrength = W.Strength;
+			G.WantRadius = W.Radius;
+			G.Lantern = W.Lantern;
+		}
+		for (FTorchGroup& G : GTorchGroups)
+		{
+			if (!G.bMatched)
+			{
+				G.WantStrength = 0.f;
+			}
+		}
 	}
+
+	// ---- the groups' lights, every frame: eased to where and how bright the last pass wants them
+	int32 GroupsOn = 0;
+	const float Now = float(World->GetTimeSeconds());
+	for (int32 g = GTorchGroups.Num() - 1; g >= 0; --g)
+	{
+		FTorchGroup& G = GTorchGroups[g];
+		G.Strength = FMath::FInterpTo(G.Strength, G.WantStrength, DeltaSeconds, 2.5f);
+		G.At = FMath::VInterpTo(G.At, G.Want, DeltaSeconds, 3.f);
+		G.Radius = FMath::FInterpTo(G.Radius, G.WantRadius, DeltaSeconds, 3.f);
+		UPointLightComponent* GL = G.Lamp.Get();
+		if (G.WantStrength <= 0.f && G.Strength < 0.5f)
+		{
+			if (GL)
+			{
+				GL->SetVisibility(false);
+				GTorchGroupFree.Add(GL);
+			}
+			GTorchGroups.RemoveAtSwap(g, EAllowShrinking::No);
+			continue;
+		}
+		if (!GL)
+		{
+			GL = TorchGroupLamp(World);
+			if (!GL)
+			{
+				continue;
+			}
+			G.Lamp = GL;
+			GL->SetVisibility(true);
+		}
+		// (many flames together: their flicker mostly averages out, a little is left)
+		const float Flick = VLFireFlicker(Now * 0.6f, G.Seed);
+		GL->SetWorldLocation(G.At);
+		GL->SetIntensity(G.Strength * (1.f + 0.3f * GTorchTune.Flicker * Flick));
+		if (FMath::Abs(GL->AttenuationRadius - G.Radius) > 10.f)
+		{
+			GL->SetAttenuationRadius(G.Radius);
+		}
+		if (GL->LightFalloffExponent != GTorchTune.Falloff)
+		{
+			GL->SetLightFalloffExponent(GTorchTune.Falloff);
+		}
+		const float Kelvin = FMath::Lerp(GTorchTune.TorchTemp, GTorchTune.LanternTemp, G.Lantern);
+		VLFireLampLook(GL, GTorchTune.InvSq > 0.5f, Kelvin > 0.f ? Kelvin + 60.f * Flick : 0.f,
+			VLFireColor(FMath::Lerp(GTorchTune.TorchG, GTorchTune.LanternG, G.Lantern), FMath::Lerp(GTorchTune.TorchB, GTorchTune.LanternB, G.Lantern), 0.3f * Flick));
+		++GroupsOn;
+	}
+	GTorchCount[5] = GroupsOn;
 }

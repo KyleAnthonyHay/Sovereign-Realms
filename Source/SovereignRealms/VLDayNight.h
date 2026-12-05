@@ -44,7 +44,10 @@ SOVEREIGNREALMS_API float VLDNTune(const TCHAR* Name, float Default);
  *   lamps        the levels' lamps (the point lights at the lanterns of towns and buildings) are taken over as they
  *                are found (TickLamps): a broad soft pool of warm light, twice as wide as they were built, strong
  *                at night and faint by day (the owner, 2026-12-03: every light source "should be more, and have
- *                more spread"). `vl.DN.Set LampLight | LampSpread | LampDay | LampFalloff`.
+ *                more spread"). `vl.DN.Set LampLight | LampSpread | LampDay | LampFalloff`. They shine however far
+ *                the camera stands (LampDraw 0: no draw distance; 2026-12-05, the owner: "the lights are no longer
+ *                rendered after we zoom out a certain amount": the maps baked 300 m, the lower presets halved it,
+ *                and the overview stands 680 m and more from the ground).
  *
  * The troops' torches and the archers' lanterns read Daylight() (VLTorch.h).
  */
@@ -82,6 +85,8 @@ private:
 	void TickFireflies(float DeltaSeconds, float Presence);
 	bool PlaceFireflies(int32 Free, const FVector& Eye, const FVector& Fwd);
 	void TickLamps(float DeltaSeconds);
+	/** A light of the levels' lamps' look (made or taken over), counted in with them. */
+	void AdoptLamp(UPointLightComponent* C, float Size, float Radius0);
 	float ReadClock() const;
 
 	bool bLooked = false;
@@ -157,4 +162,5 @@ private:
 	TSet<TWeakObjectPtr<UPointLightComponent>> LampsSeen;
 	float LampClock = 0.f;
 	float LampKey = -1.f;
+	bool bLampsNew = false;     // (a lamp was added since the strengths were last set)
 };
