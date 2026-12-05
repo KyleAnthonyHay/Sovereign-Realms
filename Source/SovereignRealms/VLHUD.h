@@ -94,10 +94,14 @@ public:
 	 *  vl.Map takes it (no match: the realm, 1). */
 	static int32 MapByName(const FString& Name);
 	int32 CurrentMap() const;
+	/** This match was opened in Dev Mode (?TestWorld=1: both sides maxed out, the dev tools on F10). */
+	bool CurrentDev() const;
 	/** The two maps that are not this one: Which 0 = the next round, 1 = the one after. */
 	int32 OtherMap(int32 Which) const { return (CurrentMap() + 1 + Which) % NumMaps(); }
-	/** Opens a map with a match started on it at a difficulty (the New Game screen, Restart, M, vl.Map). */
-	static void OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty);
+	/** Opens a map with a match started on it at a difficulty (the New Game screen, Restart, M, vl.Map). bDev: in Dev
+	 *  Mode, the Test World set-up (?TestWorld=1, UVLBattle::SetupTestWorld) on any battle map; a Test entry of the
+	 *  map table is always opened so. */
+	static void OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty, bool bDev = false);
 
 	/** A menu screen is up: the world's input is not read (kept for the bow and the cursor). */
 	bool bMenu = false;
@@ -495,6 +499,9 @@ private:
 	double StateTime = 0.0;            // real time the state was entered (fades)
 	int32 PickMap = 1;
 	int32 PickDifficulty = 1;
+	/** New Game's DEV MODE switch (the owner, 2026-12-05: dev on every map, one switch instead of a Test World card
+	 *  per map). Kept in the settings. */
+	bool bPickDev = false;
 	float PendingScale = 1.f;
 	bool bSettingsDirty = false;
 	bool bLookSpeedDirty = false;      // (the Mouse sensitivity slider moved: saved once it is let go)

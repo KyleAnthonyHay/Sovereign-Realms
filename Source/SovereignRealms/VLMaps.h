@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 
 /** What a map is for: a battle (New Game, and the maps a multiplayer host can pick), a sandbox (New Game only), or a test
- *  set-up (New Game's own TEST WORLDS section under the maps: a battle map with both sides maxed out and the dev tools,
- *  VLDevTools.h). */
+ *  set-up (a battle map with both sides maxed out and the dev tools, VLDevTools.h: for saves and vl.Map. New Game does
+ *  not show these as cards: its DEV MODE switch opens any battle map so, AVLHUD::OpenMatch). */
 enum class EVLMapKind : uint8
 {
 	Battle,

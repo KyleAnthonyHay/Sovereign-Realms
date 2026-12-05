@@ -157,8 +157,8 @@ main*); this is the summary. `dev` and `main` only ever move by fast-forward: no
 ## Levels
 
 Four levels, chosen on the New Game screen (or M while the Esc menu is open: the next one round), and under them New Game's
-own **TEST WORLDS** section (Stormcrag and Lanternwick Vale with both sides at their most, and the dev tools: see
-*The battle > The Test World*); the packaged game starts on the realm's title screen. The town (`L_Town`) and the village
+**DEV MODE** switch (any battle map opened as a Test World, both sides at their most, and the dev tools: see
+*The battle > The Test Worlds*); the packaged game starts on the realm's title screen. The town (`L_Town`) and the village
 (`L_VoxelVillage`) were removed on 2026-11-22 (their maps, and the assets only they used: see *Realm v2*, the end).
 
 - `L_RealmV2`: **Realm v2**, the third and biggest battle map, an island 640 m square: a mountain 184 m high with the
@@ -1574,13 +1574,16 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   or defeat screen comes 1.6 s later (time, map, difficulty, troops recruited / lost, enemies slain, buildings lost /
   razed; Play Again, Main Menu, Keep Watching). Esc pauses (Resume, Restart, New Game, Controls, Settings, Quit to Main
   Menu, Quit Game; those that end something ask first). A map with no enemy castle is a sandbox: the economy runs, no commander.
-- **The Test Worlds** (New Game > TEST WORLDS; `UVLBattle::SetupTestWorld`; the owner's calls, 2026-11-22 and 2026-12-03).
-  A battle map opened with `?TestWorld=1`: a match that starts with both sides at their most, for trying the balance.
-  Two of them, each a line of `VLMaps.cpp` of kind `EVLMapKind::Test`: **Stormcrag Test World** (`L_RealmV2`, key `test`)
-  and **Lanternwick Vale Test World** (`L_Valley`, the Valley, key `testvalley`; the player's town on the west plateau,
-  the enemy's on the east highland, their castles and `TeamStart` / `Rally` markers from the map's own layout). New Game
-  shows them in their own section under the maps, titled by their map, tagged TEST WORLD. Any battle map with both
-  castles can be one: add a Test line for its level. Each side: its
+- **The Test Worlds** (New Game > DEV MODE; `UVLBattle::SetupTestWorld`; the owner's calls, 2026-11-22, 2026-12-03 and
+  2026-12-05). A battle map opened with `?TestWorld=1`: a match that starts with both sides at their most, for trying the
+  balance. **Every battle map** can be one: New Game has one **DEV MODE** switch under the map cards (kept in the
+  settings, `[SovereignRealms.Game] DevMode`); on, the battle maps' cards are tagged DEV MODE and BEGIN opens the picked
+  map as a Test World (`AVLHUD::OpenMatch(..., bDev)`; a sandbox opens as it is: it has no enemy castle). Restart, Play
+  Again and M keep the mode of the match they leave. The two older lines of `VLMaps.cpp` of kind `EVLMapKind::Test`
+  stay in the table for saves and `vl.Map test` / `vl.Map testvalley` (**Stormcrag Test World**, `L_RealmV2`, and
+  **Lanternwick Vale Test World**, `L_Valley`; the player's town on the west plateau, the enemy's on the east highland,
+  their castles and `TeamStart` / `Rally` markers from the map's own layout), but New Game no longer shows them as cards:
+  the switch takes their place. A map needs both castles for it. Each side: its
   castle at level 7; two barracks, two archery ranges, a Granary, a Treasury, and farms and watch towers up to their
   limits (9 and 8), on rings round the castle by the construction's own placing (`FindPlacementNear`,
   `PlaceBuilding`, finished at once with `UVLConstruction::FinishNow`); every building at its top level, the map's

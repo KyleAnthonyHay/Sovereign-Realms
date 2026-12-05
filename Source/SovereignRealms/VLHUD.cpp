@@ -108,6 +108,7 @@ void AVLHUD::BeginPlay()
 			FrameCap = MapOld[FMath::Clamp(OldCap, 0, 3)];
 		}
 		GConfig->GetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);
 		GConfig->GetBool(TEXT("SovereignRealms.Interface"), TEXT("PlatoonsCollapsed"), bPlatoonsCollapsed, GGameUserSettingsIni);
 	}
 	MasterVolume = FMath::Clamp(MasterVolume, 0.f, 1.f);
@@ -154,6 +155,7 @@ void AVLHUD::SaveSettings()
 	GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("FrameCapV2"), FrameCap, GGameUserSettingsIni);
 	UVLGraphics::Save();
 	GConfig->SetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
+	GConfig->SetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);
 	GConfig->SetBool(TEXT("SovereignRealms.Interface"), TEXT("PlatoonsCollapsed"), bPlatoonsCollapsed, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
@@ -193,12 +195,18 @@ int32 AVLHUD::CurrentMap() const
 	return Map != INDEX_NONE ? Map : 1;
 }
 
+bool AVLHUD::CurrentDev() const
+{
+	const AVLGameMode* Mode = AVLGameMode::Local(this);
+	return Mode && Mode->IsTestWorld();
+}
+
 bool AVLHUD::InFlatlands() const
 {
 	return GetWorld() && GetWorld()->GetMapName().Contains(TEXT("Flatlands"));
 }
 
-void AVLHUD::OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty)
+void AVLHUD::OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty, bool bDev)
 {
 	if (VLNet::IsMultiplayer(WorldContext))
 	{
@@ -207,7 +215,10 @@ void AVLHUD::OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty)
 		return;
 	}
 	UGameplayStatics::SetGamePaused(WorldContext, false);
-	VLLoadingScreen::Travel(WorldContext, MapPath(Map), FString::Printf(TEXT("Match=1?Difficulty=%d%s"), FMath::Clamp(Difficulty, 0, 2), VLMaps::Get(Map).Kind == EVLMapKind::Test ? TEXT("?TestWorld=1") : TEXT("")));     // (the loading screen, playable at once)
+	// (Dev Mode on a battle map, or a Test entry of the table: the Test World set-up. A sandbox has no two castles for it)
+	const EVLMapKind Kind = VLMaps::Get(Map).Kind;
+	const bool bTest = Kind == EVLMapKind::Test || (bDev && Kind == EVLMapKind::Battle);
+	VLLoadingScreen::Travel(WorldContext, MapPath(Map), FString::Printf(TEXT("Match=1?Difficulty=%d%s"), FMath::Clamp(Difficulty, 0, 2), bTest ? TEXT("?TestWorld=1") : TEXT("")));     // (the loading screen, playable at once)
 }
 
 // ------------------------------------------------------------------------------------------------ screens
@@ -238,6 +249,17 @@ void AVLHUD::SetScreen(EVLScreen InScreen)
 		if (InScreen == EVLScreen::NewGame)
 		{
 			PickMap = Base == EVLScreen::Main ? 1 : CurrentMap();
+			if (Base != EVLScreen::Main)
+			{
+				bPickDev = CurrentDev();
+			}
+			// (New Game shows no Test entries: Dev Mode is the switch. A Test entry picked stands for its own map in Dev Mode)
+			if (VLMaps::Get(PickMap).Kind == EVLMapKind::Test)
+			{
+				const int32 Own = VLMaps::Find(VLMaps::Get(PickMap).Path, false);
+				PickMap = Own != INDEX_NONE ? Own : 1;
+				bPickDev = true;
+			}
 		}
 		if (InScreen == EVLScreen::Settings)
 		{
@@ -307,7 +329,7 @@ void AVLHUD::DoConfirmed()
 	switch (Confirm)
 	{
 	case EConfirm::Restart:
-		OpenMatch(this, CurrentMap(), Battle ? Battle->GetDifficulty() : PickDifficulty);
+		OpenMatch(this, CurrentMap(), Battle ? Battle->GetDifficulty() : PickDifficulty, CurrentDev());
 		break;
 	case EConfirm::MainMenu:
 		if (UVLNetSession* Session = UVLNetSession::Get(this); Session && Battle && Battle->IsNetGame())
@@ -452,7 +474,7 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		Click();
 		if (bConfirm) { DoConfirmed(); }
 		else if (Sub == EVLScreen::SaveGame || Sub == EVLScreen::LoadGame) { /* (a slot is picked with the pointer) */ }
-		else if (Sub == EVLScreen::NewGame) { SaveSettings(); OpenMatch(this, PickMap, PickDifficulty); }
+		else if (Sub == EVLScreen::NewGame) { SaveSettings(); OpenMatch(this, PickMap, PickDifficulty, bPickDev); }
 		else if (Sub == EVLScreen::Multiplayer)
 		{
 			// (Enter in the address box: join)
@@ -462,7 +484,7 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		else if (Sub != EVLScreen::None) { OpenSub(EVLScreen::None); }
 		else if (Base == EVLScreen::Main) { OpenSub(EVLScreen::NewGame); }
 		else if (Base == EVLScreen::Pause) { SetScreen(EVLScreen::None); }
-		else if (Base == EVLScreen::End) { OpenMatch(this, CurrentMap(), Battle ? Battle->GetDifficulty() : PickDifficulty); }
+		else if (Base == EVLScreen::End) { OpenMatch(this, CurrentMap(), Battle ? Battle->GetDifficulty() : PickDifficulty, CurrentDev()); }
 		return;
 	}
 	// the keys of the old Esc menu: M the next map, U music, V camera angle, L look speed, I invert, X quits
@@ -473,7 +495,7 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		if (Key(EKeys::M) && Base == EVLScreen::Pause && Sub == EVLScreen::None)
 		{
 			const UVLBattle* Battle = UVLBattle::Get(this);
-			OpenMatch(this, OtherMap(0), Battle ? Battle->GetDifficulty() : PickDifficulty);
+			OpenMatch(this, OtherMap(0), Battle ? Battle->GetDifficulty() : PickDifficulty, CurrentDev());
 		}
 		else if (Key(EKeys::U) && GM) { Click(); GM->CycleMusicVolume(); }
 		else if (Key(EKeys::V) && Me) { Click(); Me->CycleCameraAngle(); }

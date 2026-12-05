@@ -332,7 +332,7 @@ namespace
 			const AVLHUD* HUD = PC ? Cast<AVLHUD>(PC->GetHUD()) : nullptr;
 			if (HUD)
 			{
-				AVLHUD::OpenMatch(World, HUD->CurrentMap(), Args.Num() ? FCString::Atoi(*Args[0]) : (Battle ? Battle->GetDifficulty() : 1));
+				AVLHUD::OpenMatch(World, HUD->CurrentMap(), Args.Num() ? FCString::Atoi(*Args[0]) : (Battle ? Battle->GetDifficulty() : 1), HUD->CurrentDev());
 			}
 		}));
 

@@ -450,7 +450,7 @@ void AVLHUD::DrawEndScreen()
 	const float BW = (W - U(80.f) - U(14.f)) * 0.5f, BY = Y + H - U(82.f) - U(62.f);
 	if (MenuButton(FBox2D(FVector2D(X + U(40.f), BY), FVector2D(X + U(40.f) + BW, BY + U(54.f))), VLId::Menu + 20, TEXT("PLAY AGAIN"), !bNet))
 	{
-		OpenMatch(this, CurrentMap(), Battle->GetDifficulty());
+		OpenMatch(this, CurrentMap(), Battle->GetDifficulty(), CurrentDev());
 	}
 	if (MenuButton(FBox2D(FVector2D(X + W - U(40.f) - BW, BY), FVector2D(X + W - U(40.f), BY + U(54.f))), VLId::Menu + 21, TEXT("MAIN MENU")))
 	{
@@ -803,20 +803,23 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 void AVLHUD::DrawNewGamePanel(float CentreX)
 {
 	// the maps above the difficulties: a card each, its sky-view picture on the left, its name and note beside it; up to
-	// four to a row (three rows of two at most, then four). The Test Worlds (EVLMapKind::Test) have their own section
-	// under the maps, TEST WORLDS, on the same grid (the owner, 2026-12-03)
+	// four to a row (three rows of two at most, then four). Under them the DEV MODE switch: any battle map opened as a
+	// Test World, both sides maxed out and the dev tools on F10 (the owner, 2026-12-05: dev on every map, one switch
+	// instead of a Test World card per map; the table's Test entries stay for saves and vl.Map, not shown here)
 	const TArray<int32> All = VLMaps::InMenuOrder();
-	TArray<int32> Order, Tests;
+	TArray<int32> Order;
 	for (const int32 i : All)
 	{
-		(VLMaps::Get(i).Kind == EVLMapKind::Test ? Tests : Order).Add(i);
+		if (VLMaps::Get(i).Kind != EVLMapKind::Test)
+		{
+			Order.Add(i);
+		}
 	}
 	const int32 Cols = Order.Num() <= 4 ? FMath::Max(Order.Num(), 1) : FMath::Min(FMath::DivideAndRoundUp(Order.Num(), 2), 4);
 	const int32 Rows = FMath::DivideAndRoundUp(Order.Num(), Cols);
-	const int32 TestRows = FMath::DivideAndRoundUp(Tests.Num(), Cols);
-	const float CardH = 140.f, CardGap = 12.f, SectionH = 44.f;
+	const float CardH = 140.f, CardGap = 12.f, DevH = 56.f;
 	const float GridH = Rows * CardH + (Rows - 1) * CardGap;
-	const float TestsH = TestRows > 0 ? SectionH + TestRows * CardH + (TestRows - 1) * CardGap : 0.f;
+	const float TestsH = CardGap + DevH;
 	const float MapsH = GridH + TestsH;
 	const FFit Fit(*this, FitScale(1390.f, 92.f + MapsH + 16.f + 3.f * 86.f + 98.f));
 	const float W = U(1390.f), RowH = U(76.f), MapH = U(MapsH);
@@ -832,6 +835,8 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 		{
 			const FVLMap& M = VLMaps::Get(i);
 			const bool bTest = M.Kind == EVLMapKind::Test;
+			// (Dev Mode on: the battle maps' cards say so; a sandbox opens as it is)
+			const bool bDevCard = bPickDev && M.Kind == EVLMapKind::Battle;
 			const FBtn B = Button(Box, VLId::MapCard + i);
 			const bool bChosen = PickMap == i;
 			ButtonFrame(Box, B, true, bChosen);
@@ -851,9 +856,9 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 			Text(Own != INDEX_NONE ? VLMaps::Get(Own).Name : MapName(i), TX, Box.Min.Y + U(13.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
 			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(34.f), Box.Max.Y - U(34.f), U(24.f)); }
 			float LY = Box.Min.Y + U(41.f);
-			if (M.Kind != EVLMapKind::Battle)
+			if (M.Kind != EVLMapKind::Battle || bDevCard)
 			{
-				Text(bTest ? TEXT("TEST WORLD") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
+				Text(bTest || bDevCard ? TEXT("DEV MODE") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
 				LY += U(20.f);
 			}
 			// the note, wrapped to the card: as many lines as its height takes (a note longer than that ends in "...")
@@ -905,18 +910,18 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 			}
 		};
 		Grid(Order, RY);
-		if (Tests.Num() > 0)
 		{
-			// the section's heading, as the Settings screen's (gold capitals, a bronze rule to the right edge)
-			const float HY = RY + U(GridH) + U(12.f), LX = X + U(40.f), VX = X + W - U(40.f);
-			const TCHAR* Head = TEXT("TEST WORLDS");
-			Text(Head, LX, HY, U(14.f), Gold, AlignLeft, Bold, U(2.f));
-			const float HW = TextSize(Head, U(14.f), Bold, U(2.f)).X;
-			const FString SubLine = TEXT("both sides maxed out  ·  dev tools on F10");
-			const float SW = TextSize(SubLine, U(13.f)).X;
-			Text(SubLine, LX + HW + U(14.f), HY + U(1.f), U(13.f), DimInk);
-			Fill(LX + HW + U(14.f) + SW + U(12.f), HY + U(10.f), FMath::Max(0.f, VX - LX - HW - SW - U(26.f)), FMath::Max(1.f, U(1.f)), A(Bronze, 0.8f));
-			Grid(Tests, RY + U(GridH) + U(SectionH));
+			// the DEV MODE switch: a full-width row, on (gold, checked) or off; kept in the settings
+			const float DY = RY + U(GridH) + Gap;
+			const FBox2D Box(FVector2D(X + U(40.f), DY), FVector2D(X + W - U(40.f), DY + U(DevH)));
+			const FBtn B = Button(Box, VLId::Screen + 7);
+			ButtonFrame(Box, B, true, bPickDev);
+			Icon(bPickDev ? EVLIcon::Check : EVLIcon::Hammer, Box.Min.X + U(16.f), Box.Min.Y + U(14.f), U(28.f));
+			Text(bPickDev ? TEXT("DEV MODE: ON") : TEXT("DEV MODE: OFF"), Box.Min.X + U(60.f), Box.Min.Y + U(9.f), U(18.f), bPickDev ? GoldBright : Parchment, AlignLeft, Bold, U(2.f));
+			Text(bPickDev ? TEXT("Any battle map opens as a test world: both sides maxed out, dev tools on F10. Click to play normally.")
+				: TEXT("Click to open any battle map as a test world: both sides maxed out, dev tools on F10."),
+				Box.Min.X + U(60.f), Box.Min.Y + U(33.f), U(13.f), DimInk);
+			if (B.bClicked) { Click(); bPickDev = !bPickDev; bSettingsDirty = true; }
 		}
 		RY += MapH + U(16.f);
 	}
@@ -938,8 +943,8 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 	if (MenuButton(FBox2D(FVector2D(X + W - U(40.f) - BW, BY), FVector2D(X + W - U(40.f), BY + U(54.f))), VLId::Screen + 6, TEXT("BEGIN"), true, true))
 	{
 		SaveSettings();
-		UE_LOG(LogSovereignRealms, Log, TEXT("hud: new game on %s, %s"), MapName(PickMap), DifficultyNames[PickDifficulty]);
-		OpenMatch(this, PickMap, PickDifficulty);
+		UE_LOG(LogSovereignRealms, Log, TEXT("hud: new game on %s, %s%s"), MapName(PickMap), DifficultyNames[PickDifficulty], bPickDev ? TEXT(", dev mode") : TEXT(""));
+		OpenMatch(this, PickMap, PickDifficulty, bPickDev);
 	}
 }
 
