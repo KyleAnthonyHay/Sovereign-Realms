@@ -20,6 +20,7 @@
 
 void AVLHUD::DrawShipHealthBars()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawShipHealthBars);
 	using namespace VLStyle;
 	DrawHarbourBuildBars();         // (the harbours building ships: a bar over each hut)
 	const UVLFleet* Fleet = UVLFleet::Get(this);
@@ -64,6 +65,7 @@ void AVLHUD::DrawShipHealthBars()
 
 void AVLHUD::DrawShipUnloadPick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawShipUnloadPick);
 	UVLCommand* Command = UVLCommand::Get(this);
 	if (!Command || Command->GetArmed() != EVLArm::Unload || !PCtrl)
 	{

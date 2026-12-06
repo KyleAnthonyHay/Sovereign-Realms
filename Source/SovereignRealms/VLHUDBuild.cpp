@@ -501,6 +501,7 @@ void AVLHUD::GroundPlates(const TArray<FVector>& Centres, const FVector& AxisX, 
 
 void AVLHUD::DrawBuildFeedback()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawBuildFeedback);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLConstruction* C = UVLConstruction::Get(this);
 	if (!Battle || !C || Battle->GetState() == EVLMatch::Idle)
