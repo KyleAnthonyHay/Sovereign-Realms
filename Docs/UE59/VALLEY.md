@@ -59,6 +59,18 @@ was cut off by its hillside and now runs on into the mine's floor in a cutting.
   quarter slab or less is now drawn in its top's own surface and colour (97 % to 88 %), a faint line instead of a dark
   turf band. The mesher keys heights to the sixteenth of a metre. The flats take their heights from the ground before
   the blur, so nothing on them moves. (The meadow under the camera is a plane at 9 %: it keeps its step lines, finer.)
+- **Slopes from far up** (5 Dec, "banding when zoomed out all the way"). Each low riser faces the horizon and is lit
+  as a wall, bright towards the sun and unlit away from it, between treads lit as ground; from the overview that is
+  thousands of lines a fifth of a pixel wide and the renderer keeps their moire: broad bands along the contours (the
+  direct light alone: there with shadows, AO and Lumen off, gone unlit). `M_ValGround` is `M_Voxel` whose shading
+  normal eases to straight up between 200 m and 600 m from the camera; the ground meshes' grass, path, gravel,
+  cobble, dirt and mossy stone use instances of it (`Tools/ue59/valley_ground_material.py`; the bake does too). Rock
+  and the grass's tall sides keep `M_Voxel`. Close in nothing changes.
+- **The river from far up** (5 Dec, "the water breaks when zooming out"). What draws the River is the water zone's
+  quadtree mesh (not the river's static mesh: with `r.Water.WaterMesh.Enabled 0` there is no water at all), and its
+  tiles grow with the distance: from about 400 m a tile was wider than the stream and it broke into straight-edged
+  patches with dry bed between. `r.Water.WaterMesh.LODScaleBias=80` (`Config/DefaultEngine.ini`) keeps the finest
+  tiles out to the furthest overview.
 - **Paths' banks** (the hill's causeway stood on a sheer wall). Every path in `PATHS` is stamped in the same way:
   the walkway keeps its width and height; beyond its edge the ground may differ from it by at most `SHOULDER`
   (0.75 m a metre, a block per 1.3 blocks), a soft clamp (`tanh`) that eases into the natural ground at the toe and

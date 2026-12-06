@@ -178,6 +178,11 @@ def bake(name, collide, nanite, material=None):
     if outcome != unreal.GeometryScriptOutcomePins.SUCCESS:
         raise RuntimeError("could not bake " + path)
     mats = [material or slot_material(SLOTS[s]) for s in used]
+    if name.startswith("SM_ValleyGround_"):
+        # (the playable ground's slope surfaces: lit as flat ground from far off, no stripes on the slab steps;
+        # Tools/ue59/valley_ground_material.py makes the instances)
+        flat = {s: UE59 + "/Materials/MI_Val_ground_" + SLOTS[s] for s in used if SLOTS[s] in ("grass", "path", "gravel", "cobble", "dirt", "stone_mossy")}
+        mats = [eal.load_asset(flat[s]) if s in flat and eal.does_asset_exist(flat[s]) else m for m, s in zip(mats, used)]
     if name.startswith("SM_ValleyRange"):
         far = {"stone": "MI_Val_rock", "farleaf": "MI_Val_rangeleaf"}
         mats = [eal.load_asset(UE59 + "/Materials/" + far[SLOTS[s]]) if SLOTS[s] in far else m for m, s in zip(mats, used)]
