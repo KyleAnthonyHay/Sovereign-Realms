@@ -3440,6 +3440,29 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   sky. The sky light (captured live) follows, raised at night (x 4.4) so shadow sides stay blue, not black; the fog goes from
   the map's warm haze to a blue one; a post-process volume of ours over the map's own cools and slightly desaturates
   the night (it says exactly what the map's says at midday).
+- **The owner's pass of 2026-12-05** (before / after pictures: `Saved/BeforeAfter/`).
+  - *The night's fill* ("the shadows need not be as deep in the night"): the sky light at night x 5 of the level's
+    (`NightSky`, was 2.6), the moon 1.5 lux (`MoonLux`, was 1.25) and up to 1.7 times that while it is low (`MoonLow`),
+    the exposure +0.3 (`NightExposure`, was -0.1), no added contrast (`NightContrast` 1, was 1.04), the night's fog
+    x 1.2 of the day's (`NightFogDensity`, was 2.2), the troops' fill 0.1 (`NightFill`, was 0.05).
+  - *No dark dusk* ("dusk is too dark, can we skip the dusk phase"): the moon's light comes in as the sun's goes out
+    (`MoonFrom` 5 .. `MoonTo` -1.5 degrees of sun; it waited for the night, which came between 1 and 9 degrees under
+    the horizon: half a minute lit by neither) and the night's look is complete 5 degrees under (`NightAt`, about
+    12 s after sunset). Golden hour, then moonlit night; both lights cast shadows for the few seconds of the hand-over.
+  - *No haze from far up* ("there's a haze that comes when we zoom very out, at dawn too much"): the fog's density
+    (both layers), its glow towards the light, the air's Mie scattering and the aerial perspective ease down to
+    `FarHaze` 0.1 / `FarMie` 0.35 / `FarAerial` 0.35 of themselves as the camera rises from 120 m to 500 m over the
+    ground (`HazeFrom`, `HazeTo`). Near the ground nothing changes: the low view keeps its horizon haze.
+  - *The lights' cost* was not their shining but their being changed: every move or flicker of a light is an update
+    of the renderer's scene, about 50 microseconds of the render thread (64 torch lights and 40 group lights, each
+    moved and re-coloured every frame: 5.4 ms of a 17 ms render thread on the Valley's Test World at night). A torch's
+    light now has its own place and is moved only once it is off by more than shows from the camera (`TorchMoveShare`
+    0.003 of its distance, 6 cm .. 3 m), its flicker is passed on every frame within 80 m (`TorchFlickerNear`) and a
+    dozen times a second beyond, and from 150 m to 600 m up the torches with a light of their own go from
+    `vl.Torch.Lights` to a quarter of them (`TorchFarShare`), the groups' lights taking the rest: 0.8 ms. Every lamp
+    still shines from every distance.
+  - *The camera*: Battlefield (shallow) is 5 degrees under the horizontal close in (was 11) and stays low for longer
+    (the zoom to the power 1.5), 30.5 all the way out as before; the hero's Battlefield pitch -2.5 .. -17 (was -6 .. -23).
 - **`MPC_DayNight`** (`/Game/FX/daynight`) tells the materials: `RimColor`, `LightDir`, `RimPower`, `RimRound` (the
   troops' **rim light** in `M_VoxUnit`: the outline of each part of a figure catches the light that is up, on the side it
   stands, gold from the low sun and blue from the moon, hardly anything at midday; strongest looking towards the

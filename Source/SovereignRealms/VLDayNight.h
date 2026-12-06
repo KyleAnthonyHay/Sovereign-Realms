@@ -38,7 +38,8 @@ SOVEREIGNREALMS_API float VLDNTune(const TCHAR* Name, float Default);
  *                nothing on the ground.
  *   the moon     a second directional light made here (the atmosphere's light 1): it rises a minute before sunset,
  *                crosses, and sets a minute after sunrise. A bright disc in the sky, blue light on the ground with
- *                shadows, a deep blue sky. One of the two casts shadows at a time.
+ *                shadows, a deep blue sky. Its light comes in as the sun's goes out (no dark dusk between them:
+ *                2026-12-05), and for those few seconds both cast shadows; otherwise one of the two does.
  *   the rest     sky light, fog, exposure and grade follow, eased so nothing steps. MPC_DayNight tells the materials:
  *                the units' rim light (its colour and where the light stands), the clouds' tint, the stars.
  *   fireflies    at night only, a few pockets near trees or water round the camera, each coming and going
@@ -142,6 +143,7 @@ private:
 	float FogDensity0 = 0.01f;
 	FLinearColor FogHaze0 = FLinearColor::Black;
 	float FogHazeExp0 = 4.f, Mie0 = 1.f;
+	float FogSecond0 = 0.f, Aerial0 = 1.f;          // (the second fog layer's density, the atmosphere's aerial perspective: eased down as the camera climbs)
 	// a level built at golden hour (the Valley): its midday is worked out from what it was built with (Find, Apply)
 	bool bGoldLevel = false;
 	float BuiltLux = 0.f;

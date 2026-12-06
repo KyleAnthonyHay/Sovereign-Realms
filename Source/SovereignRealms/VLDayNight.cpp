@@ -1,6 +1,7 @@
 #include "VLDayNight.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLCameraGround.h"
 #include "VLForest.h"
 #include "VLNet.h"
 #include "VLTorch.h"
@@ -84,7 +85,7 @@ namespace
 	{
 		static const TPair<const TCHAR*, float> Words[] = {
 			{ TEXT("sunrise"), 0.f }, { TEXT("dawn"), 12.f }, { TEXT("morning"), 120.f }, { TEXT("start"), 210.f }, { TEXT("day"), 300.f }, { TEXT("noon"), 300.f }, { TEXT("midday"), 300.f },
-			{ TEXT("afternoon"), 450.f }, { TEXT("golden"), 548.f }, { TEXT("evening"), 570.f }, { TEXT("sunset"), 592.f }, { TEXT("dusk"), 606.f },
+			{ TEXT("afternoon"), 450.f }, { TEXT("golden"), 548.f }, { TEXT("evening"), 570.f }, { TEXT("sunset"), 592.f }, { TEXT("dusk"), 604.f },
 			{ TEXT("night"), 780.f }, { TEXT("midnight"), 900.f }, { TEXT("predawn"), 1185.f } };
 		for (const auto& W : Words)
 		{
@@ -293,6 +294,7 @@ void UVLDayNight::Find()
 		FogDensity0 = Fog->GetComponent()->FogDensity;
 		FogHaze0 = Fog->GetComponent()->DirectionalInscatteringLuminance;
 		FogHazeExp0 = Fog->GetComponent()->DirectionalInscatteringExponent;
+		FogSecond0 = Fog->GetComponent()->SecondFogData.FogDensity;
 	}
 	FActorSpawnParameters Spawn;
 	Spawn.ObjectFlags = RF_Transient;
@@ -330,6 +332,7 @@ void UVLDayNight::Find()
 	if (Atmosphere && Atmosphere->GetComponent())
 	{
 		Mie0 = Atmosphere->GetComponent()->MieScatteringScale;
+		Aerial0 = Atmosphere->GetComponent()->AerialPespectiveViewDistanceScale;
 	}
 	Moon = World->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-40.f, 0.f, 0.f)), Spawn);
 	if (UDirectionalLightComponent* M = Moon ? Cast<UDirectionalLightComponent>(Moon->GetLightComponent()) : nullptr)
@@ -453,10 +456,47 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	const FVector MoonDir = DNDir(SunAz0 - Sweep * 0.5f + VLDNTune(TEXT("MoonAzOff"), 25.f) + VLDNTune(TEXT("MoonSweep"), 130.f) * W, MoonElev);
 
 	// ---- how light it is
+	// No dark dusk (the owner, 2026-12-05: "dusk is too dark, is there any way we can skip the dusk phase"). It used to be:
+	// the sun's light gone at 1 degree under the horizon, the night (and with it the moon's light) coming in from there
+	// down to 9 degrees under: half a minute with neither, far darker than the night itself. Now the moon, which is
+	// already a hand high at sunset, takes over AS the sun's light goes (MoonFrom 5 .. MoonTo -1.5 degrees of sun), and
+	// the night's own look (the grade, the fog, the lamps: Dark) is complete at NightAt (5 degrees under, about twelve
+	// seconds after sunset; it was 9, twenty-eight). The golden hour before it is untouched. Dawn is the same, backwards.
 	Light = DNSmooth(-6.f, 8.f, SunElev);
-	Dark = 1.f - DNSmooth(-9.f, -1.f, SunElev);
+	Dark = 1.f - DNSmooth(-FMath::Max(VLDNTune(TEXT("NightAt"), 5.f), 1.5f), 1.f, SunElev);
 	const float Gold = DNSmooth(-4.f, 3.f, SunElev) * (1.f - DNSmooth(VLDNTune(TEXT("GoldFrom"), 9.f), VLDNTune(TEXT("GoldTo"), 27.f), SunElev));
-	const float MoonK = bMoonUp ? Dark * DNSmooth(1.f, 9.f, MoonElev) : 0.f;
+	const float MoonIn = 1.f - DNSmooth(VLDNTune(TEXT("MoonTo"), -1.5f), FMath::Max(VLDNTune(TEXT("MoonFrom"), 5.f), 0.f), SunElev);
+	const float MoonK = bMoonUp ? MoonIn * DNSmooth(1.f, 9.f, MoonElev) : 0.f;
+
+	// ---- the haze goes as the camera climbs (the owner, 2026-12-05: "there's a haze that comes when we zoom very out, not
+	// even just at dawn ... at dawn there's too much"). The levels' fog is built for a camera near the ground, which looks
+	// ALONG it to a horizon: from the overview the view goes down through all of it and then through kilometres of air,
+	// and the whole map was milk (a second, low layer on the Valley; thicker again in the golden hours and at night, with
+	// a glow towards the sun and more Mie scattering round the moon). So it is tied to the camera, not to the world: as
+	// the eye rises from HazeFrom (120 m) to HazeTo (500 m) over the ground under it, the fog's density (both layers), its
+	// glow towards the light, the air's Mie scattering and the atmosphere's aerial perspective ease down to FarHaze /
+	// FarMie / FarAerial of what they are near the ground. Low down nothing changes: the shallow view keeps its horizon.
+	float Clear = 0.f;
+	{
+		const APlayerController* PC = World->GetFirstPlayerController();
+		if (const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr)
+		{
+			const FVector Eye = Cam->GetCameraLocation();
+			float GroundZ = 0.f;
+			if (UVLCameraGround* Ground = UVLCameraGround::Get(this))
+			{
+				if (!Ground->IsActive() || !Ground->SurfaceAt(FVector2D(Eye), GroundZ))
+				{
+					GroundZ = 0.f;
+				}
+			}
+			const float From = VLDNTune(TEXT("HazeFrom"), 12000.f);
+			Clear = DNSmooth(From, FMath::Max(VLDNTune(TEXT("HazeTo"), 50000.f), From + 100.f), float(Eye.Z) - GroundZ);
+			// (in steps of a fortieth: the fog and the atmosphere are not told again for every frame of a zoom)
+			Clear = FMath::RoundToFloat(Clear * 40.f) / 40.f;
+		}
+	}
+	const float HazeK = FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("FarHaze"), 0.1f), 0.f, 1.f), Clear);
 
 	// ---- the sun. Its turn goes in steps (the shadow maps keep what has not changed between them: a light that turns
 	// every frame redraws them all every frame); its colour and strength move every frame
@@ -507,14 +547,17 @@ void UVLDayNight::Apply(float DeltaSeconds)
 				Moon->SetActorRotation((-MoonDir).Rotation());
 			}
 			// its light comes with the dark; its disc is as bright from the moment it clears the horizon
-			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 1.25f) * MoonK, 0.02f);
+			// (low in the sky it is brighter by as much as its slant takes from the ground: the first and the last minutes
+			// of the night, the moon a hand high, were half as light as midnight)
+			const float Low = FMath::Lerp(FMath::Max(VLDNTune(TEXT("MoonLow"), 1.7f), 1.f), 1.f, DNSmooth(15.f, 45.f, MoonElev));
+			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 1.5f) * Low * MoonK, 0.02f);
 			MoonC->SetIntensity(Lux);
 			MoonC->SetLightColor(MoonColor, false);
 			// (in the day's last light it is a pale disc, not a second sun)
 			const float Disc = VLDNTune(TEXT("MoonDisc"), 0.16f) * DNSmooth(0.f, 6.f, MoonElev) * FMath::Lerp(VLDNTune(TEXT("MoonDiscDay"), 0.1f), 1.f, Dark) / Lux;
 			MoonC->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc * 0.95f, Disc * 0.84f));
 			MoonC->SetVolumetricScatteringIntensity(VLDNTune(TEXT("MoonShafts"), 1.2f) * MoonK);
-			const bool bWantMoonShadows = !bSunLightsNow;
+			const bool bWantMoonShadows = !bSunLightsNow || MoonK > 0.04f;       // (for the few seconds of the hand-over both cast them: the moon at nearly full strength without shadows, then all of them at once, would show)
 			if (bWantMoonShadows != bMoonShadows)
 			{
 				bMoonShadows = bWantMoonShadows;
@@ -526,7 +569,10 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	// ---- the sky light, the fog
 	if (USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr)
 	{
-		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 2.6f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
+		// (the night's fill, 2026-12-05, the owner: "I don't think the shadows need to be as deep in the night": the sky
+		// light at night 5 times the level's, was 2.6; the moon 1.5 lux, was 1.25; the exposure +0.3, was -0.1; no added
+		// contrast, was 1.04. What the moon does not reach is dim blue, not black; it still reads as night)
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 5.f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold);
 		SkyC->SetIntensity(SkyIntensity0 * K);
 		SkyC->SetLightColor(DNMix(FLinearColor(VLDNTune(TEXT("NightSkyR"), 0.72f), VLDNTune(TEXT("NightSkyG"), 0.84f), 1.f), SkyColor0, Light));
 	}
@@ -535,18 +581,27 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		const FLinearColor NightFog(VLDNTune(TEXT("NightFogR"), 0.012f), VLDNTune(TEXT("NightFogG"), 0.022f), VLDNTune(TEXT("NightFogB"), 0.046f));
 		const FLinearColor GoldFog = FogColor0 * FLinearColor(1.25f, 0.95f, 0.7f);
 		FogC->SetFogInscatteringColor(DNMix(NightFog, DNMix(FogColor0, GoldFog, Gold), Light));
-		FogC->SetFogDensity(FogDensity0 * FMath::Lerp(VLDNTune(TEXT("NightFogDensity"), 2.2f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldFogDensity"), 0.35f) * Gold));
+		FogC->SetFogDensity(FogDensity0 * FMath::Lerp(VLDNTune(TEXT("NightFogDensity"), 1.2f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldFogDensity"), 0.35f) * Gold) * HazeK);
+		if (FogSecond0 > 0.f)
+		{
+			FogC->SetSecondFogDensity(FogSecond0 * HazeK);
+		}
 		// a glow in the haze towards the light: warm towards the low sun, a pale blue round the moon (beyond the
 		// volumetric fog's reach, where the height fog is drawn: the distance)
 		const FLinearColor GoldHaze = FLinearColor(1.f, 0.62f, 0.28f) * VLDNTune(TEXT("GoldHaze"), 1.2f);
 		const FLinearColor MoonHaze = FLinearColor(0.30f, 0.42f, 0.70f) * VLDNTune(TEXT("MoonHaze"), 0.22f);
-		FogC->SetDirectionalInscatteringColor(FogHaze0 * (Light * (1.f - Gold)) + GoldHaze * Gold + MoonHaze * MoonK);
+		FogC->SetDirectionalInscatteringColor((FogHaze0 * (Light * (1.f - Gold)) + GoldHaze * Gold + MoonHaze * MoonK) * HazeK);
 		FogC->SetDirectionalInscatteringExponent(FMath::Lerp(FogHazeExp0, VLDNTune(TEXT("HazeExponent"), 5.f), FMath::Max(Gold, MoonK)));
 	}
 	// the air's own glow round the moon (the atmosphere's Mie scattering: the halo), eased in with the night
 	if (USkyAtmosphereComponent* Air = Atmosphere ? Atmosphere->GetComponent() : nullptr)
 	{
-		const float Want = Mie0 * FMath::Lerp(1.f, VLDNTune(TEXT("NightMie"), 2.4f), Dark);
+		const float Want = Mie0 * FMath::Lerp(1.f, VLDNTune(TEXT("NightMie"), 2.4f), Dark) * FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("FarMie"), 0.35f), 0.f, 1.f), Clear);
+		const float WantAerial = Aerial0 * FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("FarAerial"), 0.35f), 0.f, 1.f), Clear);
+		if (!FMath::IsNearlyEqual(Air->AerialPespectiveViewDistanceScale, WantAerial, 0.002f))
+		{
+			Air->SetAerialPespectiveViewDistanceScale(WantAerial);
+		}
 		if (!FMath::IsNearlyEqual(Air->MieScatteringScale, Want, 0.002f))
 		{
 			Air->SetMieScatteringScale(Want);
@@ -568,11 +623,11 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	if (Grade)
 	{
 		FPostProcessSettings& S = Grade->Settings;
-		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), -0.1f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold;
+		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), 0.3f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold;
 		S.WhiteTemp = FMath::Lerp(WhiteTemp0, VLDNTune(TEXT("NightTemp"), 5900.f), Dark) + VLDNTune(TEXT("GoldTemp"), 500.f) * Gold;
 		const float Sat = FMath::Lerp(1.f, VLDNTune(TEXT("NightSat"), 0.85f), Dark) * (1.f + VLDNTune(TEXT("GoldSat"), 0.06f) * Gold);
 		S.ColorSaturation = FVector4(Saturation0.X * Sat, Saturation0.Y * Sat, Saturation0.Z * Sat, Saturation0.W);
-		const float Con = FMath::Lerp(1.f, VLDNTune(TEXT("NightContrast"), 1.04f), Dark);
+		const float Con = FMath::Lerp(1.f, VLDNTune(TEXT("NightContrast"), 1.f), Dark);
 		S.ColorContrast = FVector4(Contrast0.X * Con, Contrast0.Y * Con, Contrast0.Z * Con, Contrast0.W);
 		const FLinearColor Gain = DNMix(FLinearColor::White, FLinearColor(VLDNTune(TEXT("NightGainR"), 0.90f), VLDNTune(TEXT("NightGainG"), 0.97f), VLDNTune(TEXT("NightGainB"), 1.10f)), Dark);
 		S.ColorGain = FVector4(Gain.R, Gain.G, Gain.B, 1.0);
@@ -602,11 +657,11 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			const FLinearColor CloudDusk(0.30f, 0.26f, 0.36f);
 			FLinearColor Cloud = DNMix(FLinearColor::White, CloudGold, Gold);
 			Cloud = DNMix(CloudDusk, Cloud, DNSmooth(-3.f, 3.f, SunElev));
-			Cloud = DNMix(CloudNight, Cloud, DNSmooth(-9.f, -3.f, SunElev));
+			Cloud = DNMix(CloudNight, Cloud, 1.f - DNSmooth(0.4f, 1.f, Dark));
 			Cloud *= FMath::Lerp(1.f, VLDNTune(TEXT("CloudGoldDim"), 0.62f), Gold);
 			I->SetVectorParameterValue(TEXT("CloudTint"), Cloud);
 			// a little cool fill on the troops at night: the sides away from the moon stay dimly readable
-			I->SetVectorParameterValue(TEXT("FillColor"), FLinearColor(0.30f, 0.44f, 0.80f) * (VLDNTune(TEXT("NightFill"), 0.05f) * Dark));
+			I->SetVectorParameterValue(TEXT("FillColor"), FLinearColor(0.30f, 0.44f, 0.80f) * (VLDNTune(TEXT("NightFill"), 0.1f) * Dark));
 			I->SetScalarParameterValue(TEXT("Night"), Dark);
 			I->SetScalarParameterValue(TEXT("StarFade"), Dark * Dark * VLDNTune(TEXT("Stars"), 1.f));
 		}
