@@ -109,10 +109,10 @@ private:
 	bool Trace(const FVector2D& At, float FromZ, float ToZ, FHitResult& Out);
 
 	/** The top of the big things over a point, from FromZ down (trees, rocks, units and hidden walls passed through). */
-	bool BigTopAt(const FVector2D& At, float FromZ, float& OutZ);
-	bool IsBig(const FHitResult& Hit);
+	bool BigTopAt(const FVector2D& At, float FromZ, float& OutZ, bool* bOutGround = nullptr);
+	bool IsBig(const FHitResult& Hit, bool* bOutGround = nullptr);
 
-	TMap<uint32, bool> BigKnown;        // (a component's unique id: is it big)
+	TMap<uint32, uint8> BigKnown;       // (a component's unique id: 0 small, 1 big, 2 the ground)
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialParameterCollection> SightParams;
 	bool bSightLooked = false;

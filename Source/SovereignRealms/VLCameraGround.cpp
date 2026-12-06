@@ -22,6 +22,7 @@ namespace
 	TAutoConsoleVariable<int32> CVarCamOverhang(TEXT("vl.Cam.Overhang"), 1, TEXT("1: a camera may go under terrain that hangs over open air (an arch, an overhang). 0: it stays over the top of the terrain everywhere"));
 	TAutoConsoleVariable<int32> CVarCamRise(TEXT("vl.Cam.Rise"), 1, TEXT("1: the Battlefield (shallow) overview goes over the big things between it and the place it looks at (buildings, cliffs, terrain), and no overview's eye is ever inside one. 0: as before"));
 	TAutoConsoleVariable<float> CVarCamRiseMargin(TEXT("vl.Cam.RiseMargin"), 150.f, TEXT("cm the line of sight keeps over a big thing at the eye's end (tapering to nothing at the focus), and the eye over a roof"));
+	TAutoConsoleVariable<float> CVarCamRiseSlack(TEXT("vl.Cam.RiseSlack"), 150.f, TEXT("cm the ground may stand over the line of sight before the view rises for it (a meadow's swell does not; a cliff does)"));
 	TAutoConsoleVariable<float> CVarCamRiseCap(TEXT("vl.Cam.RiseCap"), 22.f, TEXT("degrees: the most the view is steepened to clear something (a tall tower does not throw it to top-down: a partial view instead)"));
 	TAutoConsoleVariable<float> CVarCamRiseUp(TEXT("vl.Cam.RiseUp"), 0.18f, TEXT("seconds the rise takes going up (critically damped)"));
 	TAutoConsoleVariable<float> CVarCamRiseDown(TEXT("vl.Cam.RiseDown"), 0.9f, TEXT("seconds it takes coming back down"));
@@ -323,19 +324,27 @@ float UVLCameraGround::RiseDownTime()
 	return FMath::Clamp(CVarCamRiseDown.GetValueOnGameThread(), 0.02f, 10.f);
 }
 
-bool UVLCameraGround::IsBig(const FHitResult& Hit)
+bool UVLCameraGround::IsBig(const FHitResult& Hit, bool* bOutGround)
 {
 	const UPrimitiveComponent* Comp = Hit.GetComponent();
 	const AActor* Actor = Hit.GetActor();
+	if (bOutGround)
+	{
+		*bOutGround = false;
+	}
 	if (!Comp || !Actor)
 	{
 		return true;
 	}
-	if (const bool* Known = BigKnown.Find(Comp->GetUniqueID()))
+	if (const uint8* Known = BigKnown.Find(Comp->GetUniqueID()))
 	{
-		return *Known;
+		if (bOutGround)
+		{
+			*bOutGround = *Known == 2;
+		}
+		return *Known != 0;
 	}
-	bool bBig = true;
+	bool bBig = true, bIsGround = false;
 	if (Actor->IsA<APawn>() || Actor->IsA<AVLForest>() || Actor->IsA<AVLTree>() || UVLGrid::IsUnseen(Actor))
 	{
 		bBig = false;
@@ -344,6 +353,7 @@ bool UVLCameraGround::IsBig(const FHitResult& Hit)
 	{
 		const FString Name = Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetName() : FString();
 		const bool bGround = Actor->ActorHasTag(TEXT("Ground")) || Name.StartsWith(TEXT("SM_Terrain")) || Name.StartsWith(TEXT("SM_Flat_"));
+		bIsGround = bGround;
 		if (!bGround)
 		{
 			// (what fades instead, and the plants; then by its size: a lantern post, a fence, a barrel are not gone over)
@@ -356,11 +366,15 @@ bool UVLCameraGround::IsBig(const FHitResult& Hit)
 			bBig = bBig && Size.Z >= 300.0 && FMath::Max(Size.X, Size.Y) >= 250.0;
 		}
 	}
-	BigKnown.Add(Comp->GetUniqueID(), bBig);
+	BigKnown.Add(Comp->GetUniqueID(), uint8(bIsGround ? 2 : bBig ? 1 : 0));
+	if (bOutGround)
+	{
+		*bOutGround = bIsGround;
+	}
 	return bBig;
 }
 
-bool UVLCameraGround::BigTopAt(const FVector2D& At, float FromZ, float& OutZ)
+bool UVLCameraGround::BigTopAt(const FVector2D& At, float FromZ, float& OutZ, bool* bOutGround)
 {
 	UWorld* World = GetWorld();
 	if (!World || !Collect())
@@ -377,7 +391,7 @@ bool UVLCameraGround::BigTopAt(const FVector2D& At, float FromZ, float& OutZ)
 		{
 			return false;
 		}
-		if (IsBig(Hit))
+		if (IsBig(Hit, bOutGround))
 		{
 			OutZ = float(Hit.ImpactPoint.Z);
 			return !Hit.bStartPenetrating;
@@ -410,15 +424,19 @@ float UVLCameraGround::SightRise(const FVector& Focus, float Yaw, float BasePitc
 	const float FromZ = FMath::Max(float(Focus.Z) + Dist * FMath::Sin(FMath::DegreesToRadians(FMath::Min(BasePitch + Cap, 89.f))), float(Bounds.Max.Z)) + 3000.f;
 	float Need = FMath::Tan(P0);
 	const float Skip = FMath::Max(350.f, 0.08f * Flat);     // (what stands on the place looked at is what is looked at)
+	const float GroundSlack = FMath::Max(CVarCamRiseSlack.GetValueOnGameThread(), 0.f);
 	constexpr int32 Steps = 14;
 	for (int32 i = 1; i <= Steps; ++i)
 	{
 		const float S = FMath::Pow(float(i) / float(Steps), 1.5f);
 		const float D = Flat * S;
 		float Top = 0.f;
-		if (D >= Skip && BigTopAt(FVector2D(Focus) + Back * D, FromZ, Top))
+		bool bGround = false;
+		if (D >= Skip && BigTopAt(FVector2D(Focus) + Back * D, FromZ, Top, &bGround))
 		{
-			Need = FMath::Max(Need, (Top + Margin * S - float(Focus.Z)) / D);
+			// (the ground itself counts only where it stands well over the line: a cliff, a bank, a hillside. The swell of
+			// a meadow hid a little of the view before and still does: in open country the angle is exactly as it was)
+			Need = FMath::Max(Need, bGround ? (Top - GroundSlack - float(Focus.Z)) / D : (Top + Margin * S - float(Focus.Z)) / D);
 		}
 	}
 	// round the eye itself (a wall beside it is as much in the picture as one under it)
@@ -426,7 +444,8 @@ float UVLCameraGround::SightRise(const FVector& Focus, float Yaw, float BasePitc
 	{
 		const FVector2D At = FVector2D(Focus) + Back * (Flat + (k == 0 ? 150.f : k == 1 ? -150.f : 0.f)) + Side * (k == 2 ? 150.f : k == 3 ? -150.f : 0.f);
 		float Top = 0.f;
-		if (BigTopAt(At, FromZ, Top))
+		bool bGround = false;
+		if (BigTopAt(At, FromZ, Top, &bGround) && !bGround)        // (the ground under the eye: KeepAbove's, as before)
 		{
 			Need = FMath::Max(Need, (Top + Margin - float(Focus.Z)) / Flat);
 		}
