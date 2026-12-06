@@ -3467,7 +3467,7 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   things"; `UVLCameraGround::SightRise`, `RoofAt`, `SetSight`). *Big* (the terrain, and whatever is 3 m high and 2.5 m
   wide that is not a tree, bush, rock or unit): fourteen traces down along the line from the focus to the eye and four
   round the eye read their tops, and the view is steepened at the same distance by as much as clears them
-  (`vl.Cam.RiseMargin` 150 cm at the eye's end, tapering to nothing at the focus; at most `vl.Cam.RiseCap` 22
+  (`vl.Cam.RiseMargin` 150 cm at the eye's end, tapering to nothing at the focus; the ground itself only where it stands `vl.Cam.RiseSlack` 150 cm over the line; at most `vl.Cam.RiseCap` 22
   degrees; up in `vl.Cam.RiseUp` 0.18 s, down in `vl.Cam.RiseDown` 0.9 s, critically damped). In every angle the eye
   is put over a roof it would be inside (75 cm). *Small*: trees, bushes, rocks and tall grass wear `MI_Fade_<slot>`
   on `M_VoxFade` (M_Voxel, masked), which dithers away what lies in the cone from the eye to a disc round the focus
