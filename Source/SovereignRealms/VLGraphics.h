@@ -114,6 +114,12 @@ private:
 	void ApplyToWorld();
 	void UpdateScreenPercentage(bool bForce);
 	void UpdateFarFog();
+	/** (perf, 2026-12-06) The renderer's light-primitive interactions only serve local lights that cast shadows: none
+	 *  in the world, they are not kept (r.Visibility.LocalLightPrimitiveInteraction 0), so a torch's light that moves
+	 *  is not matched again against every part of every unit round it. vl.Opt.LightInteractions. */
+	void UpdateLightInteractions(UWorld* World);
+	float LightCheckIn = 0.f;
+	int32 LightInteractionsSet = -1;
 	void UpdateThermalAndFrameCap(bool bForce);
 	static void ApplyPendingDisplay();
 
