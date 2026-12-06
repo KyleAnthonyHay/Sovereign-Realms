@@ -40,7 +40,10 @@ try {
         $tar = Join-Path $copy 'src.tar'
         & git -C $VLRoot archive -o $tar $sha Source Config SovereignRealms.uproject
         if ($LASTEXITCODE -ne 0) { Write-Host "could not read the files of $sha"; exit 1 }
-        & tar -xf $tar -C $copy
+        # Relative paths from inside the copy: Git's GNU tar (first on PATH under Git Bash) takes 'C:\...' for a
+        # remote host; Windows' own tar.exe is fine either way.
+        Push-Location -LiteralPath $copy
+        try { & tar -xf 'src.tar' } finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { Write-Host "could not unpack the files of $sha"; exit 1 }
         Remove-Item -LiteralPath $tar -Force
         $what = "commit $sha"
