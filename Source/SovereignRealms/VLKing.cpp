@@ -3752,7 +3752,9 @@ float AVLKing::HeroPitch(float InZoom) const
 {
 	// the camera-angle setting, as in the main game: Classic (the tuned pitches), Low, Battlefield (shallow, more of
 	// the land ahead). Near and far ends of the zoom each get their own pitch.
-	static const float Hero[3][2] = { { 0.f, 0.f }, { -11.f, -36.f }, { -6.f, -23.f } };
+	// (Battlefield, 2026-12-05, the owner: "the shallow POV should be even more shallow, like really shallow": it was
+	// -6 near and -23 far)
+	static const float Hero[3][2] = { { 0.f, 0.f }, { -11.f, -36.f }, { -2.5f, -17.f } };
 	const int32 A = FMath::Clamp(CameraAngle, 0, 2);
 	const float Near = A == 0 ? PitchNear : Hero[A][0];
 	const float Far = A == 0 ? PitchFar : Hero[A][1];
@@ -3864,11 +3866,17 @@ float AVLKing::WholeMapDistance(FVector2D& OutCentre) const
 
 float AVLKing::OverviewPitch(float InZoom) const
 {
-	static const float Over[3][2] = { { 0.f, 0.f }, { -16.f, -43.f }, { -11.f, -30.5f } };
+	// Battlefield (shallow), 2026-12-05, the owner: "the shallow POV should be even more shallow, like really shallow".
+	// Close in it now looks out across the land, 5 degrees under the horizontal (it was 11: the eye is then 2 m over
+	// the ground at the nearest zoom, just over the 1.5 m the camera keeps clear of it, UVLCameraGround), and it stays
+	// low for longer as the view pulls back (the zoom to the power 1.5: 7 degrees at the default zoom where it was
+	// 14.5, 14 half way out where it was 21); all the way out it is the 30.5 degrees it was, so the whole map still fits.
+	static const float Over[3][2] = { { 0.f, 0.f }, { -16.f, -43.f }, { -5.f, -30.5f } };
 	const int32 A = FMath::Clamp(CameraAngle, 0, 2);
 	const float Near = A == 0 ? OverviewPitchNear : Over[A][0];
 	const float Far = A == 0 ? OverviewPitchFar : Over[A][1];
-	return FMath::Lerp(Near, Far, FMath::Clamp(InZoom, 0.f, 1.f));
+	const float Z = FMath::Clamp(InZoom, 0.f, 1.f);
+	return FMath::Lerp(Near, Far, A == 2 ? FMath::Pow(Z, 1.5f) : Z);
 }
 
 const TCHAR* AVLKing::CameraAngleName(int32 Angle)
