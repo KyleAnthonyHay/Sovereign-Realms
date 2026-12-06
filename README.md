@@ -3463,6 +3463,17 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
     still shines from every distance.
   - *The camera*: Battlefield (shallow) is 5 degrees under the horizontal close in (was 11) and stays low for longer
     (the zoom to the power 1.5), 30.5 all the way out as before; the hero's Battlefield pitch -2.5 .. -17 (was -6 .. -23).
+- **The Battlefield camera and what stands in its way** (the owner, 2026-12-06: "go over big things, fade small
+  things"; `UVLCameraGround::SightRise`, `RoofAt`, `SetSight`). *Big* (the terrain, and whatever is 3 m high and 2.5 m
+  wide that is not a tree, bush, rock or unit): fourteen traces down along the line from the focus to the eye and four
+  round the eye read their tops, and the view is steepened at the same distance by as much as clears them
+  (`vl.Cam.RiseMargin` 150 cm at the eye's end, tapering to nothing at the focus; at most `vl.Cam.RiseCap` 22
+  degrees; up in `vl.Cam.RiseUp` 0.18 s, down in `vl.Cam.RiseDown` 0.9 s, critically damped). In every angle the eye
+  is put over a roof it would be inside (75 cm). *Small*: trees, bushes, rocks and tall grass wear `MI_Fade_<slot>`
+  on `M_VoxFade` (M_Voxel, masked), which dithers away what lies in the cone from the eye to a disc round the focus
+  (`vl.Cam.FadeRadius` 0.14 of the distance, to `vl.Cam.FadeMin` 0.15; shadows kept), told by one collection,
+  `MPC_Sight`. Only the Battlefield angle, eased out over the last of the zoom (60 % to 75 %). `vl.Cam.Rise 0`,
+  `vl.Cam.Fade 0` switch them off. Assets: `Tools/ue/build_sight_fade.py`.
 - **`MPC_DayNight`** (`/Game/FX/daynight`) tells the materials: `RimColor`, `LightDir`, `RimPower`, `RimRound` (the
   troops' **rim light** in `M_VoxUnit`: the outline of each part of a figure catches the light that is up, on the side it
   stands, gold from the low sun and blue from the moon, hardly anything at midday; strongest looking towards the

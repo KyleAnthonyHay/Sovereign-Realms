@@ -66,6 +66,29 @@ public:
 	 */
 	float KeepAbove(FVector& Eye, FVLCameraFloor& State, float DeltaSeconds, bool bSnap, float Clearance, const TCHAR* Who);
 
+	/**
+	 * The Battlefield (shallow) overview and what stands in its way (the owner, 2026-12-06: "go over big things, fade
+	 * small things"). Big: the terrain and whatever stands 3 m high and 2.5 m wide on it that is not a tree, a bush, a
+	 * rock or a unit (buildings, towers, bridges, ruins, ships). Small: the trees, bushes, rocks and tall grass, whose
+	 * materials fade out of the cone between the eye and the place it looks at (SetSight; Tools/ue/build_sight_fade.py).
+	 *
+	 * SightRise: how far under the horizontal (degrees) the view from Dist behind Focus, turned Yaw, must look to see
+	 * Focus over every big thing between and to have its eye over what is under it: BasePitch where nothing is in the
+	 * way, at most vl.Cam.RiseCap more. The tops are read with a dozen traces down along the line (closer together
+	 * near the focus) and four round the eye; a top counts with vl.Cam.RiseMargin over it at the eye, tapering to
+	 * nothing at the focus, so flat ground asks for nothing.
+	 */
+	float SightRise(const FVector& Focus, float Yaw, float BasePitch, float Dist);
+	/** The top of the big things at and round an eye (within 1.2 m of it). False: nothing there. */
+	bool RoofAt(const FVector& Eye, float& OutZ);
+	/** Tells the fading materials the view (MPC_Sight): On 0 fades nothing. */
+	void SetSight(const FVector& Eye, const FVector& Focus, float Dist, float On);
+	/** cm an eye stays over a roof it has ended up over (AVLKing::UpdateOverviewCamera holds it there at once). */
+	static float RoofClearance();
+	/** Seconds the rise takes going up and coming down (critically damped), the most it adds (degrees). */
+	static float RiseUpTime();
+	static float RiseDownTime();
+
 	/** The floor comes up at this rate and sinks at that one (1 / seconds, as FInterpTo's speed). */
 	float RiseRate = 12.f;
 	float FallRate = 2.5f;
@@ -84,6 +107,16 @@ private:
 	bool Collect();
 	/** The nearest thing of the terrain between two points, one over the other. */
 	bool Trace(const FVector2D& At, float FromZ, float ToZ, FHitResult& Out);
+
+	/** The top of the big things over a point, from FromZ down (trees, rocks, units and hidden walls passed through). */
+	bool BigTopAt(const FVector2D& At, float FromZ, float& OutZ);
+	bool IsBig(const FHitResult& Hit);
+
+	TMap<uint32, bool> BigKnown;        // (a component's unique id: is it big)
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialParameterCollection> SightParams;
+	bool bSightLooked = false;
+	float SightOnNow = -1.f;
 
 	TArray<FPiece> Pieces;
 	FBox Bounds = FBox(ForceInit);

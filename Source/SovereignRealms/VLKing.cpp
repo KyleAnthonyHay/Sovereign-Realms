@@ -1073,6 +1073,10 @@ void AVLKing::SetHeroMode(bool bHero)
 	{
 		Selected = this;
 		SetView(0, 0.7f);
+		if (UVLCameraGround* Ground = IsLocallyControlled() ? UVLCameraGround::Get(this) : nullptr)
+		{
+			Ground->SetSight(FVector::ZeroVector, FVector::ZeroVector, 0.f, 0.f);       // (nothing fades for the hero's camera)
+		}
 	}
 	else
 	{
@@ -1379,8 +1383,7 @@ void AVLKing::UpdateOverviewCamera(float DeltaSeconds, bool bSnap)
 	const bool bTitle = TitleDistance > 0.f;
 	FVector Focus = bTitle ? TitleFocus : OverviewFocus;
 	const float Dist = bTitle ? TitleDistance : OverviewDistance(OverviewZoom, Focus);
-	const float Pitch = bTitle ? TitlePitch : OverviewPitch(OverviewZoom);
-	const FRotator Rot(Pitch, OverviewYaw, 0.f);
+	float Pitch = bTitle ? TitlePitch : OverviewPitch(OverviewZoom);
 	// The camera and the ground (UVLCameraGround; not the title's shot, which is far over everything). The view turns
 	// about a point ON the ground: the focus rides the terrain's surface (it was at height 0 everywhere, so over high
 	// ground the whole view hung under it), smoothly, a little slower the further out the view is.
@@ -1415,12 +1418,47 @@ void AVLKing::UpdateOverviewCamera(float DeltaSeconds, bool bSnap)
 	{
 		bFocusGround = false;
 	}
+	// The Battlefield (shallow) angle and what stands in its way (the owner, 2026-12-06: "go over big things, fade small
+	// things"): the view is steepened, at the same distance, by as much as it takes to see the focus over the buildings,
+	// cliffs and ground between and to keep the eye over what is under it (UVLCameraGround::SightRise: at most
+	// vl.Cam.RiseCap, 22 degrees). Up quickly (0.18 s), back down slowly (0.9 s), critically damped, so a pan across a
+	// town glides. In open country it asks for nothing: the angle is the one of OverviewPitch. Only this angle, and
+	// not the last quarter of the zoom (the whole-map view), where it eases out.
+	const float SightShare = Ground && CameraAngle == 2 ? 1.f - FMath::SmoothStep(0.6f, 0.75f, OverviewZoom) : 0.f;
+	{
+		const float WantExtra = SightShare > 0.f ? (Ground->SightRise(Focus, OverviewYaw, -Pitch, Dist) + Pitch) * SightShare : 0.f;
+		if (bSnap || DeltaSeconds <= 0.f)
+		{
+			SightExtra = WantExtra;
+			SightExtraRate = 0.f;
+		}
+		else
+		{
+			FMath::CriticallyDampedSmoothing(SightExtra, SightExtraRate, WantExtra, 0.f, DeltaSeconds,
+				WantExtra > SightExtra ? UVLCameraGround::RiseUpTime() : UVLCameraGround::RiseDownTime());
+		}
+		Pitch -= FMath::Max(SightExtra, 0.f);
+	}
+	const FRotator Rot(Pitch, OverviewYaw, 0.f);
 	const FVector Want = Focus - Rot.Vector() * Dist;
 	FVector Eye = bSnap ? Want : FMath::VInterpTo(OverviewCamera->GetActorLocation(), Want, DeltaSeconds, 9.f);
 	FRotator Look = Rot;
 	// and the eye itself never comes nearer the ground under it than its clearance: it is lifted there (a low angle
 	// close in, a hill behind the view, a turn about a point on a slope), and looks down at the focus more steeply
-	if (Ground && Ground->KeepAbove(Eye, OverviewFloor, DeltaSeconds, bSnap, UVLCameraGround::OverviewClearance(), TEXT("overview")) > 0.f)
+	bool bLifted = Ground && Ground->KeepAbove(Eye, OverviewFloor, DeltaSeconds, bSnap, UVLCameraGround::OverviewClearance(), TEXT("overview")) > 0.f;
+	// (and never inside a building, in any angle: over its roof at once if the rise has not got it there yet, or could
+	// not: a tower taller than the rise's cap)
+	float Roof = 0.f;
+	if (Ground && Ground->RoofAt(Eye, Roof) && Eye.Z < Roof + UVLCameraGround::RoofClearance())
+	{
+		Eye.Z = Roof + UVLCameraGround::RoofClearance();
+		bLifted = true;
+	}
+	if (Ground)
+	{
+		Ground->SetSight(Eye, Focus, Dist, SightShare);
+	}
+	if (bLifted)
 	{
 		const float Flat = FMath::Max(Dist * FMath::Cos(FMath::DegreesToRadians(Pitch)), 1.f);
 		Look.Pitch = FMath::Clamp(-FMath::RadiansToDegrees(FMath::Atan2(float(Eye.Z - Focus.Z), Flat)), -89.f, Pitch);

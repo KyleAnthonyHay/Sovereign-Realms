@@ -2,6 +2,10 @@
 #include "VLTroopShip.h"
 #include "SovereignRealms.h"
 #include "VLGrid.h"
+#include "VLForest.h"
+#include "VLTrees.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -16,6 +20,14 @@ namespace
 	TAutoConsoleVariable<int32> CVarCamGround(TEXT("vl.Cam.Ground"), 1, TEXT("1: the cameras are kept out of the ground (lifted over the terrain under them). 0: as before, they go where the view puts them"));
 	TAutoConsoleVariable<float> CVarCamClearance(TEXT("vl.Cam.Clearance"), 150.f, TEXT("the overview camera stays this many cm over the ground under it (the hero camera: UVLHeroBoom::GroundClearance)"));
 	TAutoConsoleVariable<int32> CVarCamOverhang(TEXT("vl.Cam.Overhang"), 1, TEXT("1: a camera may go under terrain that hangs over open air (an arch, an overhang). 0: it stays over the top of the terrain everywhere"));
+	TAutoConsoleVariable<int32> CVarCamRise(TEXT("vl.Cam.Rise"), 1, TEXT("1: the Battlefield (shallow) overview goes over the big things between it and the place it looks at (buildings, cliffs, terrain), and no overview's eye is ever inside one. 0: as before"));
+	TAutoConsoleVariable<float> CVarCamRiseMargin(TEXT("vl.Cam.RiseMargin"), 150.f, TEXT("cm the line of sight keeps over a big thing at the eye's end (tapering to nothing at the focus), and the eye over a roof"));
+	TAutoConsoleVariable<float> CVarCamRiseCap(TEXT("vl.Cam.RiseCap"), 22.f, TEXT("degrees: the most the view is steepened to clear something (a tall tower does not throw it to top-down: a partial view instead)"));
+	TAutoConsoleVariable<float> CVarCamRiseUp(TEXT("vl.Cam.RiseUp"), 0.18f, TEXT("seconds the rise takes going up (critically damped)"));
+	TAutoConsoleVariable<float> CVarCamRiseDown(TEXT("vl.Cam.RiseDown"), 0.9f, TEXT("seconds it takes coming back down"));
+	TAutoConsoleVariable<int32> CVarCamFade(TEXT("vl.Cam.Fade"), 1, TEXT("1: trees, bushes, rocks and tall grass between the Battlefield overview's eye and the place it looks at fade (dithered). 0: they do not"));
+	TAutoConsoleVariable<float> CVarCamFadeShare(TEXT("vl.Cam.FadeRadius"), 0.14f, TEXT("the faded cone's radius at the focus, as a share of the view's distance (2.5 m at least, 25 m at most)"));
+	TAutoConsoleVariable<float> CVarCamFadeMin(TEXT("vl.Cam.FadeMin"), 0.15f, TEXT("what is left of a faded thing (0: nothing, 1: all of it)"));
 	TAutoConsoleVariable<int32> CVarCamLog(TEXT("vl.Cam.Log"), 0, TEXT("1: log, every half second, a camera that is being held up over the ground"));
 
 	constexpr float NoFloor = -1.e9f;
@@ -292,4 +304,183 @@ void UVLHeroBoom::UpdateDesiredArmLocation(bool bDoTrace, bool bDoLocationLag, b
 	RelativeSocketLocation = Rel.GetLocation();
 	RelativeSocketRotation = Rel.GetRotation();
 	UpdateChildTransforms();
+}
+
+// ------------------------------------------------------------------------------------------------ what stands in the way
+
+float UVLCameraGround::RoofClearance()
+{
+	return FMath::Clamp(CVarCamRiseMargin.GetValueOnGameThread() * 0.5f, 20.f, 500.f);
+}
+
+float UVLCameraGround::RiseUpTime()
+{
+	return FMath::Clamp(CVarCamRiseUp.GetValueOnGameThread(), 0.02f, 5.f);
+}
+
+float UVLCameraGround::RiseDownTime()
+{
+	return FMath::Clamp(CVarCamRiseDown.GetValueOnGameThread(), 0.02f, 10.f);
+}
+
+bool UVLCameraGround::IsBig(const FHitResult& Hit)
+{
+	const UPrimitiveComponent* Comp = Hit.GetComponent();
+	const AActor* Actor = Hit.GetActor();
+	if (!Comp || !Actor)
+	{
+		return true;
+	}
+	if (const bool* Known = BigKnown.Find(Comp->GetUniqueID()))
+	{
+		return *Known;
+	}
+	bool bBig = true;
+	if (Actor->IsA<APawn>() || Actor->IsA<AVLForest>() || Actor->IsA<AVLTree>() || UVLGrid::IsUnseen(Actor))
+	{
+		bBig = false;
+	}
+	else if (const UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Comp))
+	{
+		const FString Name = Mesh->GetStaticMesh() ? Mesh->GetStaticMesh()->GetName() : FString();
+		const bool bGround = Actor->ActorHasTag(TEXT("Ground")) || Name.StartsWith(TEXT("SM_Terrain")) || Name.StartsWith(TEXT("SM_Flat_"));
+		if (!bGround)
+		{
+			// (what fades instead, and the plants; then by its size: a lantern post, a fence, a barrel are not gone over)
+			static const TCHAR* Small[] = { TEXT("SM_Tree"), TEXT("SM_Bush"), TEXT("SM_Rock"), TEXT("SM_TallGrass"), TEXT("SM_Grass"), TEXT("SM_Flowers"), TEXT("SM_LilyPad") };
+			for (const TCHAR* Prefix : Small)
+			{
+				bBig = bBig && !Name.StartsWith(Prefix);
+			}
+			const FVector Size = Comp->Bounds.GetBox().GetSize();
+			bBig = bBig && Size.Z >= 300.0 && FMath::Max(Size.X, Size.Y) >= 250.0;
+		}
+	}
+	BigKnown.Add(Comp->GetUniqueID(), bBig);
+	return bBig;
+}
+
+bool UVLCameraGround::BigTopAt(const FVector2D& At, float FromZ, float& OutZ)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Collect())
+	{
+		return false;
+	}
+	static const FName TraceTag(TEXT("VLCameraSight"));
+	FCollisionQueryParams Params(TraceTag, false);
+	const FVector From(At.X, At.Y, FromZ), To(At.X, At.Y, Bounds.Min.Z - 50.0);
+	for (int32 Try = 0; Try < 6; ++Try)
+	{
+		FHitResult Hit;
+		if (!World->LineTraceSingleByChannel(Hit, From, To, ECC_Visibility, Params))
+		{
+			return false;
+		}
+		if (IsBig(Hit))
+		{
+			OutZ = float(Hit.ImpactPoint.Z);
+			return !Hit.bStartPenetrating;
+		}
+		if (Hit.GetComponent() && !Hit.GetActor()->IsA<APawn>())
+		{
+			Params.AddIgnoredComponent(Hit.GetComponent());
+		}
+		else if (Hit.GetActor())
+		{
+			Params.AddIgnoredActor(Hit.GetActor());
+		}
+	}
+	return false;
+}
+
+float UVLCameraGround::SightRise(const FVector& Focus, float Yaw, float BasePitch, float Dist)
+{
+	if (CVarCamRise.GetValueOnGameThread() == 0 || !IsActive())
+	{
+		return BasePitch;
+	}
+	const float Cap = FMath::Clamp(CVarCamRiseCap.GetValueOnGameThread(), 0.f, 80.f);
+	const float Margin = FMath::Max(CVarCamRiseMargin.GetValueOnGameThread(), 0.f);
+	const float P0 = FMath::DegreesToRadians(BasePitch);
+	const float Flat = FMath::Max(Dist * FMath::Cos(P0), 100.f);
+	const FVector2D Back(-FMath::Cos(FMath::DegreesToRadians(Yaw)), -FMath::Sin(FMath::DegreesToRadians(Yaw)));      // from the focus towards the eye
+	const FVector2D Side(-Back.Y, Back.X);
+	// (from over everything the steepest view could have its eye at)
+	const float FromZ = FMath::Max(float(Focus.Z) + Dist * FMath::Sin(FMath::DegreesToRadians(FMath::Min(BasePitch + Cap, 89.f))), float(Bounds.Max.Z)) + 3000.f;
+	float Need = FMath::Tan(P0);
+	const float Skip = FMath::Max(350.f, 0.08f * Flat);     // (what stands on the place looked at is what is looked at)
+	constexpr int32 Steps = 14;
+	for (int32 i = 1; i <= Steps; ++i)
+	{
+		const float S = FMath::Pow(float(i) / float(Steps), 1.5f);
+		const float D = Flat * S;
+		float Top = 0.f;
+		if (D >= Skip && BigTopAt(FVector2D(Focus) + Back * D, FromZ, Top))
+		{
+			Need = FMath::Max(Need, (Top + Margin * S - float(Focus.Z)) / D);
+		}
+	}
+	// round the eye itself (a wall beside it is as much in the picture as one under it)
+	for (int32 k = 0; k < 4; ++k)
+	{
+		const FVector2D At = FVector2D(Focus) + Back * (Flat + (k == 0 ? 150.f : k == 1 ? -150.f : 0.f)) + Side * (k == 2 ? 150.f : k == 3 ? -150.f : 0.f);
+		float Top = 0.f;
+		if (BigTopAt(At, FromZ, Top))
+		{
+			Need = FMath::Max(Need, (Top + Margin - float(Focus.Z)) / Flat);
+		}
+	}
+	return FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Need)), BasePitch, BasePitch + Cap);
+}
+
+bool UVLCameraGround::RoofAt(const FVector& Eye, float& OutZ)
+{
+	// (an eye over everything a map can hold has nothing to ask: its terrain's top and the tallest thing built on it)
+	if (CVarCamRise.GetValueOnGameThread() == 0 || !IsActive() || Eye.Z > Bounds.Max.Z + 3000.0)
+	{
+		return false;
+	}
+	bool bAny = false;
+	const float FromZ = float(Bounds.Max.Z) + 4000.f;
+	for (int32 k = 0; k < 5; ++k)
+	{
+		const FVector2D At(Eye.X + (k == 1 ? 120.0 : k == 2 ? -120.0 : 0.0), Eye.Y + (k == 3 ? 120.0 : k == 4 ? -120.0 : 0.0));
+		float Top = 0.f;
+		if (BigTopAt(At, FromZ, Top) && (!bAny || Top > OutZ))
+		{
+			OutZ = Top;
+			bAny = true;
+		}
+	}
+	return bAny;
+}
+
+void UVLCameraGround::SetSight(const FVector& Eye, const FVector& Focus, float Dist, float On)
+{
+	UWorld* World = GetWorld();
+	if (!bSightLooked)
+	{
+		bSightLooked = true;
+		SightParams = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/FX/camera/MPC_Sight.MPC_Sight"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	UMaterialParameterCollectionInstance* I = World && SightParams ? World->GetParameterCollectionInstance(SightParams) : nullptr;
+	if (!I)
+	{
+		return;
+	}
+	On = CVarCamFade.GetValueOnGameThread() != 0 ? FMath::Clamp(On, 0.f, 1.f) : 0.f;
+	if (On <= 0.f && SightOnNow == 0.f)
+	{
+		return;         // (off, and said so already)
+	}
+	SightOnNow = On;
+	I->SetScalarParameterValue(TEXT("SightOn"), On);
+	if (On > 0.f)
+	{
+		I->SetVectorParameterValue(TEXT("SightEye"), FLinearColor(float(Eye.X), float(Eye.Y), float(Eye.Z), 0.f));
+		I->SetVectorParameterValue(TEXT("SightFocus"), FLinearColor(float(Focus.X), float(Focus.Y), float(Focus.Z), 0.f));
+		I->SetScalarParameterValue(TEXT("SightRadius"), FMath::Clamp(CVarCamFadeShare.GetValueOnGameThread() * Dist, 250.f, 2500.f));
+		I->SetScalarParameterValue(TEXT("SightMin"), FMath::Clamp(CVarCamFadeMin.GetValueOnGameThread(), 0.f, 1.f));
+	}
 }

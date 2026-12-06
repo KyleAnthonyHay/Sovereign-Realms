@@ -1061,6 +1061,8 @@ private:
 	FVector2D FocusGroundAt = FVector2D::ZeroVector;
 	float FocusGroundWant = 0.f;
 	float FocusGroundZ = 0.f;
+	// (the Battlefield overview going over what stands in its way: the degrees added to its pitch, critically damped)
+	float SightExtra = 0.f, SightExtraRate = 0.f;
 	bool bFocusGround = false;
 	TWeakObjectPtr<AActor> Selected;
 	TWeakObjectPtr<AActor> LastClicked;
