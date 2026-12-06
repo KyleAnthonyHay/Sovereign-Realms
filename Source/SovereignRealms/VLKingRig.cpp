@@ -6,6 +6,9 @@
 #include "VLCharacterData.h"
 #include "VLHUD.h"
 #include "VLTroopShip.h"
+#include "VLFarmer.h"
+#include "VLFootDust.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "VLCameraGround.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -18,6 +21,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "HAL/IConsoleManager.h"
+#include "Async/ParallelFor.h"
 #include "Misc/App.h"
 #include "SceneView.h"
 #include "UnrealClient.h"
@@ -38,6 +42,10 @@ namespace
 		TEXT("1: units write custom depth (the silhouette) only in a match and within vl.Opt.UnitDepthFar of the camera. 0: always"));
 	TAutoConsoleVariable<float> CVarUnitDepthFar(TEXT("vl.Opt.UnitDepthFar"), 40000.f, TEXT("cm from the camera beyond which a unit writes no custom depth (back on at 0.9 of it)"));
 	TAutoConsoleVariable<int32> CVarUnitGI(TEXT("vl.Opt.UnitGI"), 0, TEXT("1: unit parts are in Lumen's scene and the indirect lighting cache, as before"));
+	TAutoConsoleVariable<int32> CVarRigParallel(TEXT("vl.Opt.RigParallel"), 1,
+		TEXT("1: the late pass works out the units' part transforms on the worker threads, side by side (the same result). 0: one unit after the other, on the game thread"));
+	TAutoConsoleVariable<float> CVarMoveLodHz(TEXT("vl.Opt.MoveLodHz"), 30.f,
+		TEXT("a troop walking on firm ground that the late pass poses as far off (beyond vl.Opt.RigFarDist) or does not pose at all (out of view) moves this many times a second (0: every frame). Never the unit played, a hero, a farmer, a unit aboard a ship or on a moving deck, nor one in the air"));
 	TAutoConsoleVariable<int32> CVarRigStats(TEXT("vl.RigStats"), 0, TEXT("1: log every 2 s how many units were posed and written, and how many parts were given to the renderer, per frame"));
 
 	TArray<AVLKing*> GRigUnits;
@@ -45,7 +53,7 @@ namespace
 	int32 GRigSerial = 0;
 
 	// (vl.RigStats) since the last line
-	int32 GStatFrames = 0, GStatUnits = 0, GStatPosed = 0, GStatFlushed = 0, GStatSent = 0;
+	int32 GStatFrames = 0, GStatUnits = 0, GStatPosed = 0, GStatFlushed = 0, GStatSent = 0, GStatMoveLod = 0, GStatMoveTicks = 0;
 	double GStatLast = 0.0;
 	bool GStatOn = false;
 	uint64 GStatPoseCycles = 0, GStatFlushCycles = 0, GStatLateCycles = 0;
@@ -387,7 +395,22 @@ void AVLKing::RigFlush(double Tolerance, bool bForce)
 	{
 		return;
 	}
-	FRigTimer Timer(GStatFlushCycles);
+	RigFlushCompute(Tolerance, bForce);
+	RigFlushFinish();
+}
+
+void AVLKing::RigFlushCompute(double Tolerance, bool bForce)
+{
+	// (perf, 2026-12-06) Run for many units side by side (RigLateUpdate): it touches only this unit's buffer and its own
+	// components' transforms and bounds. Telling the engine a part moved (MarkRenderTransformDirty), what else hangs
+	// from the joints and the counters are left to RigFlushFinish, on the game thread.
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_RigFlush);
+	RigSendNodes.Reset();
+	bRigRescan = false;
+	if (bRigLegacy || !Figure)
+	{
+		return;
+	}
 	const FTransform& Root = GetCapsuleComponent()->GetComponentTransform();
 	const double TolSq = FMath::Max(Tolerance * Tolerance, 1e-10);
 	const FTransform FigureWorld = FigureLocal * Root;
@@ -398,7 +421,6 @@ void AVLKing::RigFlush(double Tolerance, bool bForce)
 		Figure->SetComponentToWorld(FigureWorld);
 	}
 	bool bRescan = false;
-	int32 Sent = 0;
 	for (int32 i = 0; i < RigNodes.Num(); ++i)
 	{
 		FRigNode& N = RigNodes[i];
@@ -428,16 +450,35 @@ void AVLKing::RigFlush(double Tolerance, bool bForce)
 			if (bForce || !N.bSent || RigMoved(MeshWorld, N.Sent, N.Reach, TolSq))
 			{
 				N.Mesh->UpdateBounds();
-				N.Mesh->MarkRenderTransformDirty();
+				RigSendNodes.Add(i);
 				N.Sent = MeshWorld;
 				N.bSent = true;
-				++Sent;
 			}
 		}
 		bRescan |= N.Joint->GetNumChildrenComponents() != N.Children;
 	}
-	if (bRescan)
+	bRigRescan = bRescan;
+}
+
+void AVLKing::RigFlushFinish()
+{
+	if (bRigLegacy || !Figure)
 	{
+		return;
+	}
+	FRigTimer Timer(GStatFlushCycles);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(VL_RigSend);
+		for (const int32 i : RigSendNodes)
+		{
+			RigNodes[i].Mesh->MarkRenderTransformDirty();
+		}
+	}
+	const int32 Sent = RigSendNodes.Num();
+	RigSendNodes.Reset();
+	if (bRigRescan)
+	{
+		bRigRescan = false;
 		RigScanExtras();
 	}
 	for (const FRigExtra& Extra : RigExtras)
@@ -450,7 +491,7 @@ void AVLKing::RigFlush(double Tolerance, bool bForce)
 	bRigDirty = false;
 	bRigForce = false;
 	bRigStale = false;
-	RigFlushedAt = Root.GetLocation();
+	RigFlushedAt = GetCapsuleComponent()->GetComponentLocation();
 	++GStatFlushed;
 	GStatSent += Sent;
 }
@@ -512,6 +553,7 @@ void AVLKing::RigSelfCheck(double& OutCm, double& OutDeg)
 
 void AVLKing::PoseNow(bool bAtTick)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_PoseNow);
 	if (!Loaded || !Rig.Body || !Rig.Chest)
 	{
 		return;
@@ -533,7 +575,10 @@ void AVLKing::PoseNow(bool bAtTick)
 	bRigPosedThisFrame = true;
 	bRigPosedAtTick = bAtTick;
 	bRigDirty = true;
-	++GStatPosed;
+	if (GStatOn)
+	{
+		++GStatPosed;       // (only counted while vl.RigStats is on: the late pass then poses one unit after the other)
+	}
 	// what else poses parts of it (the bow arm, the spyglass): a ticking component does so in its own tick, after this
 	for (int32 i = RigPosers.Num() - 1; i >= 0; --i)
 	{
@@ -549,10 +594,60 @@ void AVLKing::PoseNow(bool bAtTick)
 	}
 }
 
+void AVLKing::UpdateMoveLod(const FVLRigView& View)
+{
+	// (perf, 2026-12-06) The movement component of a troop the late pass shows as far off (it is posed 30 or 20 times a
+	// second there, no more than 3/4 of a pixel of its own movement between two poses) or does not show at all, steps
+	// 30 times a second instead of every frame: at most 26 cm a step (no troop this applies to runs faster than
+	// 780 cm/s), inside the 28 cm in which a walk's last point counts as reached. What is played, a hero, a farmer (it
+	// sets its own), a net copy, anything aboard a ship or standing on something that moves (a deck: it must ride along
+	// every frame) or in the air keeps every frame. The units are spread over the frames by when each is let go to the
+	// lower rate. vl.Opt.MoveLodHz 0: every unit, every frame.
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move)
+	{
+		return;
+	}
+	const float Hz = CVarMoveLodHz.GetValueOnGameThread();
+	bool bWant = Hz > 0.f && View.bLod && View.bValid && bTroop && !IsJonathan() && !bDead && !IsNetCopy() && !IsPlayerControlled()
+		&& !IsA<AVLFarmer>() && !GarrisonIn.IsValid() && Move->IsMovingOnGround() && Move->MaxWalkSpeed <= 780.f
+		&& !MovementBaseUtility::UseRelativeLocation(Move->GetMovementBase());
+	if (bWant)
+	{
+		const FVector At = GetActorLocation();
+		const bool bSeen = !IsHidden() && View.Frustum.IntersectSphere(At, View.Margin);
+		bWant = !bSeen || FVector::DistSquared(View.Eye, At) > FMath::Square(View.FarDist);
+	}
+	if (!bWant && !bMoveLod)
+	{
+		return;     // (an interval set by anything else, a farmer's own, is left alone)
+	}
+	const float Interval = bWant ? 1.f / FMath::Max(Hz, 1.f) : 0.f;
+	if (Move->PrimaryComponentTick.TickInterval == Interval || (bWant && bMoveLod != bWant && ((GFrameCounter + uint64(RigSerial)) & 1) != 0))
+	{
+		return;     // (as it is; or to the lower rate on the other frame, which spreads the units over two frames)
+	}
+	bMoveLod = bWant;
+	Move->SetComponentTickInterval(Interval);
+}
+
+void AVLKing::CountMoveLod() const
+{
+	if (GStatOn)
+	{
+		const UCharacterMovementComponent* Move = GetCharacterMovement();
+		GStatMoveLod += bMoveLod ? 1 : 0;
+		GStatMoveTicks += (Move && Move->IsComponentTickEnabled() && Move->PrimaryComponentTick.GetLastTickGameTime() == GetWorld()->GetTimeSeconds()) ? 1 : 0;
+	}
+}
+
 void AVLKing::RigLate(const FVLRigView& View)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_RigLate);
 	const bool bPosed = bRigPosedThisFrame;
 	bRigPosedThisFrame = false;
+	UpdateMoveLod(View);
+	CountMoveLod();
 	if (!Loaded || !Figure)
 	{
 		return;
@@ -650,13 +745,20 @@ void AVLKing::RigLate(const FVLRigView& View)
 		bRigCapeHeld = bHoldCape;
 		bCapeStarted = bCapeStarted && bHoldCape;           // moving again: from where it hangs
 	}
-	if (!bPosed && !bDead)
+	// (perf, 2026-12-06) posed and written for every unit at once, after this pass, on the worker threads
+	// (RigLateUpdate): PoseNow (if it is posed here) and then the write, as here before. One with dust still in the
+	// air is posed here (the pose moves the dust's instances: game thread only).
+	bRigPoseLate = !bPosed && !bDead && Rig.Body && Rig.Chest;
+	if (bRigPoseLate && Dust && Dust->HasPuffs())
 	{
+		bRigPoseLate = false;
 		PoseNow(false);
 	}
-	if (bRigDirty || bRigForce || bRigStale)
+	if (bRigPoseLate || bRigDirty || bRigForce || bRigStale)
 	{
-		RigFlush(Tolerance, bRigForce || bRigStale);
+		bRigFlushPending = true;
+		RigFlushTolerance = Tolerance;
+		bRigFlushForce = bRigForce || bRigStale;
 	}
 }
 
@@ -699,14 +801,46 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 			}
 		}
 	}
+	static TArray<AVLKing*> Writes;
+	Writes.Reset();
 	for (int32 i = GRigUnits.Num() - 1; i >= 0; --i)
 	{
 		AVLKing* Unit = GRigUnits[i];
 		if (Unit && Unit->GetWorld() == World)
 		{
 			Unit->RigLate(View);
+			if (Unit->bRigFlushPending)
+			{
+				Writes.Add(Unit);
+			}
 		}
 	}
+	// (perf, 2026-12-06) The units' poses and writes: worked out side by side on the worker threads (each unit touches
+	// only its own pose buffer, its own components' transforms and bounds, and the members of what poses parts of it:
+	// the bow arm, the torch, the spyglass, a farmer's tool; a unit that raises dust or plays steps is posed in its
+	// Tick, never here), then the engine told which parts moved, here, in the order of the units as before. The same
+	// poses, the same transforms, the same parts sent, as one unit after the other. (vl.RigStats 1: one after the
+	// other, its counters are shared.)
+	{
+		FRigTimer WriteTimer(GStatFlushCycles);
+		const bool bWide = CVarRigParallel.GetValueOnGameThread() != 0 && Writes.Num() >= 8 && !GStatOn;
+		ParallelFor(TEXT("VL_RigPoseAndWrite"), Writes.Num(), 2, [](int32 i)
+		{
+			AVLKing* Unit = Writes[i];
+			if (Unit->bRigPoseLate)
+			{
+				Unit->bRigPoseLate = false;
+				Unit->PoseNow(false);
+			}
+			Unit->RigFlushCompute(Unit->RigFlushTolerance, Unit->bRigFlushForce);
+		}, bWide ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+	}
+	for (AVLKing* Unit : Writes)
+	{
+		Unit->bRigFlushPending = false;
+		Unit->RigFlushFinish();
+	}
+	Writes.Reset();
 	if (CVarRigStats.GetValueOnGameThread() != 0)
 	{
 		++GStatFrames;
@@ -717,10 +851,11 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 			const double Ms = 1000.0 * FPlatformTime::GetSecondsPerCycle64() * F;
 			// (pose: building the poses, in the units' ticks and in the late pass; on the old path that is where the
 			// components move. late: the whole late pass, its poses and writes included)
-			UE_LOG(LogSovereignRealms, Log, TEXT("rig: %.0f units, per frame %.1f posed, %.1f written, %.0f parts to the renderer | pose %.2f ms, write %.2f ms, late pass %.2f ms (batch %d, lod %d)"),
-				GStatUnits * F, GStatPosed * F, GStatFlushed * F, GStatSent * F, GStatPoseCycles * Ms, GStatFlushCycles * Ms, GStatLateCycles * Ms, View.bBatch ? 1 : 0, View.bLod ? 1 : 0);
+			UE_LOG(LogSovereignRealms, Log, TEXT("rig: %.0f units, per frame %.1f posed, %.1f written, %.0f parts to the renderer | pose %.2f ms, write %.2f ms, late pass %.2f ms (batch %d, lod %d) | movement: %.0f at %.0f Hz, %.0f stepped a frame"),
+				GStatUnits * F, GStatPosed * F, GStatFlushed * F, GStatSent * F, GStatPoseCycles * Ms, GStatFlushCycles * Ms, GStatLateCycles * Ms, View.bBatch ? 1 : 0, View.bLod ? 1 : 0,
+				GStatMoveLod * F, CVarMoveLodHz.GetValueOnGameThread(), GStatMoveTicks * F);
 			GStatLast = Now;
-			GStatFrames = GStatUnits = GStatPosed = GStatFlushed = GStatSent = 0;
+			GStatFrames = GStatUnits = GStatPosed = GStatFlushed = GStatSent = GStatMoveLod = GStatMoveTicks = 0;
 			GStatPoseCycles = GStatFlushCycles = GStatLateCycles = 0;
 		}
 	}

@@ -28,6 +28,9 @@ public:
 
 	virtual void BeginPlay() override;
 
+	/** Puffs still in the air (Advance moves them: the component's instances, game thread only). */
+	bool HasPuffs() const { return Alive > 0; }
+
 	/** Count cubes at a point on the ground (world), thrown along Back; Scale makes a bigger puff (a landing). */
 	void Emit(const FVector& At, const FVector& Back, int32 Count, float Scale = 1.f);
 	void Advance(float DeltaSeconds);

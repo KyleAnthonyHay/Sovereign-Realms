@@ -143,6 +143,7 @@ AActor* AVLHUD::SelectedBuilding() const
 
 void AVLHUD::DrawGameHUD()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawGameHUD);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	if (!PCtrl || !King || !Battle)
 	{
@@ -1098,6 +1099,7 @@ void AVLHUD::CaptureMinimap(const FBox2D& World)
 
 void AVLHUD::DrawMinimap(const FBox2D& Box)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawMinimap);
 	UVLBattle* Battle = UVLBattle::Get(this);
 	UVLCommand* Command = UVLCommand::Get(this);
 	const UVLGrid* Grid = UVLGrid::Get(this);
@@ -1259,6 +1261,7 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 	// the player's patrols: violet lines through their points (and the one being drafted), as in the world
 	if (const UVLCommand* PatrolCmd = UVLCommand::Get(this))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_MinimapPatrols);
 		auto MapLine = [&](const FVector& A0, const FVector& B0, const FLinearColor& C)
 		{
 			const FVector2D P0 = ToMap(FVector2D(A0)), P1 = ToMap(FVector2D(B0));
@@ -1316,6 +1319,7 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 	FVector Origin, Dir;
 	if (VX > 0 && PCtrl->DeprojectScreenPositionToWorld(VX * 0.5f, VY * 0.5f, Origin, Dir))
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_MinimapView);
 		// (Windows pass, batch 1: the ground under the view's middle is looked for again only when the view has moved;
 		// the same trace, the same answer while it stands)
 		static FVector LastOrigin(FVector::ZeroVector), LastDir(FVector::ZeroVector);

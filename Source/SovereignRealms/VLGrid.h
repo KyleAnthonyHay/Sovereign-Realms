@@ -249,6 +249,7 @@ private:
 	const FRouteMemo* FindMemo(int32 From, int32 To);
 	void AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& Corners);
 	TArray<uint8> NearWall;     // per node: FNode::bNearWall, for the search's inner loop
+	TArray<FIntPoint> NodeCellXY;   // per node: its cell's column and row (FNode::Cell % DimX, / DimX), for the heuristic
 	TArray<uint32> StartMark;   // per node: a start the running search has still to reach (== Stamp)
 	enum class ELineRule : uint8 { Any, Clear, Route };
 	bool WalkLine(int32 FromNode, const FVector2D& A, const FVector2D& B, int32 ToNode, ELineRule Rule, const uint32* Marks = nullptr, uint32 MarkStamp = 0) const;

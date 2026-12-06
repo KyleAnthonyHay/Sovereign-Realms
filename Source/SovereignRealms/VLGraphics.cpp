@@ -13,6 +13,8 @@
 #include "Engine/DirectionalLight.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
+#include "Components/LocalLightComponent.h"
+#include "UObject/UObjectIterator.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -782,6 +784,15 @@ void UVLGraphics::Tick(float DeltaTime)
 			UpdateFarFog();
 		}
 	}
+	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
+	{
+		LightCheckIn -= DeltaTime;
+		if (LightCheckIn <= 0.f)
+		{
+			LightCheckIn = 2.f;
+			UpdateLightInteractions(World);
+		}
+	}
 	ThermalCheckIn -= DeltaTime;
 	if (ThermalCheckIn <= 0.f)
 	{
@@ -794,6 +805,51 @@ void UVLGraphics::Tick(float DeltaTime)
 		WindowCheckIn = 1.f;
 		KeepWindowState();
 	}
+}
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarLightInteractions(TEXT("vl.Opt.LightInteractions"), 1,
+		TEXT("1: while no local light of the world casts shadows (the game's torches, lanterns, fires and lamps never do), the renderer keeps no light-primitive interactions (r.Visibility.LocalLightPrimitiveInteraction 0; they only serve local lights' shadows): a moving torch light is not matched again against every unit part round it. 0: the engine's default (2) always"));
+}
+
+void UVLGraphics::UpdateLightInteractions(UWorld* World)
+{
+	static IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Visibility.LocalLightPrimitiveInteraction"));
+	if (!Var || !World)
+	{
+		return;
+	}
+	bool bShadowed = false;
+	if (CVarLightInteractions.GetValueOnGameThread() != 0)
+	{
+		for (TObjectIterator<ULocalLightComponent> It; It && !bShadowed; ++It)
+		{
+			const ULocalLightComponent* L = *It;
+			bShadowed = L->GetWorld() == World && L->IsRegistered() && L->CastShadows && L->bAffectsWorld && !L->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject);
+		}
+	}
+	const int32 Want = (CVarLightInteractions.GetValueOnGameThread() != 0 && !bShadowed) ? 0 : 2;
+	if (Want == LightInteractionsSet && Var->GetInt() == Want)
+	{
+		return;
+	}
+	const bool bBackOn = Want != 0 && Var->GetInt() == 0;
+	Var->Set(Want, ECVF_SetByCode);
+	LightInteractionsSet = Want;
+	if (bBackOn)
+	{
+		// (a light that casts shadows, added while they were off, has none: made again, it gets them)
+		for (TObjectIterator<ULocalLightComponent> It; It; ++It)
+		{
+			if (ULocalLightComponent* L = *It; L->GetWorld() == World && L->IsRegistered() && L->CastShadows)
+			{
+				L->MarkRenderStateDirty();
+			}
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("light interactions: %s (%s)"), Want == 0 ? TEXT("off") : TEXT("on"),
+		bShadowed ? TEXT("a local light casts shadows") : TEXT("no local light casts shadows, or vl.Opt.LightInteractions 0"));
 }
 
 // ------------------------------------------------------------------------------------------------ the window

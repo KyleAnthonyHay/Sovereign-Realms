@@ -3595,6 +3595,21 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   re-sent to the renderer once it moved 0.25 px. King David and the unit you play are always full rate. Read a part's
   place with `AVLKing::RigWorld(RigFind(Name))`, never from its component (it is only current while in view). Only a
   pawn you have played has a spring arm and cameras. Custom depth is off on the title screen and beyond 400 m.
+- **Big battles, the game thread** (6 Dec 2026; the Valley Test World battle, ~340 units, 3840 x 2036, packaged
+  Development). The late pass poses its units and works out their parts' transforms on the worker threads, one unit
+  per task, then tells the engine which parts moved on the game thread (`vl.Opt.RigParallel`; the same poses and parts
+  as one after the other). A troop the late pass shows as far off (beyond `vl.Opt.RigFarDist`) or not at all moves
+  30 times a second (`vl.Opt.MoveLodHz`): never the unit played, a hero, a farmer, a unit aboard a ship or on a moving
+  deck, or one in the air. The far pips are two triangles and a tip pixel a layer, the same pixels as the rows
+  (`vl.Opt.PipTris`). The path search reads each node's cell column and row from a table. The renderer keeps no
+  light-primitive interactions while no local light of the world casts shadows (`vl.Opt.LightInteractions`; the game's
+  own lights never do): a moving torch light is no longer matched against every unit part round it. `vl.RigStats 1`
+  also says how many units move at the lower rate. Two battles of each build (frame ms, max zoom / mid zoom): night
+  20.4 / 22.6 and 19.8 / 24.9 before, 14.4 / 22.5 and 17.3 / 17.2 after; day 19.1 / 23.9 and 19.5 / 25.6 before,
+  14.2 / 26.5 and 16.5 / 31.5 after (the last two: a melee in view). The switches all off and all on in one battle by
+  day, four pairs each: max zoom 27.8 -> 18.7 ms (game thread 27.8 -> 18.5), mid zoom 32.5 -> 26.8 ms (game thread
+  22.4 -> 18.3, render thread 31.7 -> 26.0). Mid zoom is held by the render thread: about 70 primitives a unit to cull,
+  sort and draw (5,800 custom-depth draws), on the worker threads it waits for.
 - **Unit registry** (`UVLBattle::AllUnits`, `UnitsNear`, `Selectables`, `Dummies`; `EVLUnitKind`): every unit in spawn
   order and a 4 m spatial hash rebuilt once a frame, used by separation steering, target acquisition, defences, arrows,
   the HUD and the commander instead of scanning every actor.

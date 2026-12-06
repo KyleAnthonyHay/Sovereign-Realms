@@ -865,7 +865,14 @@ private:
 	void RigSetFigure(const FVector& Location, const FQuat& Q);
 	void RigSetLegacy(bool bLegacy);
 	void RigFlush(double Tolerance, bool bForce);
+	/** RigFlush in two halves (perf, 2026-12-06): the transforms worked out and written to this unit's own components
+	 *  (safe on a worker thread, one unit per thread), then what the engine itself must be told (game thread). */
+	void RigFlushCompute(double Tolerance, bool bForce);
+	void RigFlushFinish();
 	void RigLate(const struct FVLRigView& View);
+	/** (perf) the movement component's rate for a troop seen only from afar (vl.Opt.MoveLodHz) */
+	void UpdateMoveLod(const struct FVLRigView& View);
+	void CountMoveLod() const;
 	void RigSyncFromComponents();
 	void RigRegister(bool bRegister);
 	void WakeRigPosers();
@@ -991,6 +998,15 @@ private:
 	float RigSincePose = 0.f;      // seconds since it was posed
 	int32 RigSerial = 0;
 	FVector RigFlushedAt = FVector::ZeroVector;
+	// (the late pass: a write asked for by RigLate, done for all units at once in RigLateUpdate; what RigFlushCompute
+	// left for RigFlushFinish)
+	bool bRigFlushPending = false;
+	bool bRigPoseLate = false;     // RigLate asks for a pose, made with the write (RigLateUpdate)
+	bool bMoveLod = false;         // its movement component steps at vl.Opt.MoveLodHz (UpdateMoveLod)
+	bool bRigFlushForce = false;
+	bool bRigRescan = false;
+	double RigFlushTolerance = 0.0;
+	TArray<int32> RigSendNodes;
 	float BoomLagScale = 1.f;
 
 	// the cape: every column a chain of panels, each swung about the hinge at its top edge

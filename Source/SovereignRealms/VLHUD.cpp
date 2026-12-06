@@ -595,6 +595,7 @@ AVLHUD::FBtn AVLHUD::Button(const FBox2D& Box, uint32 Id, bool bEnabled)
 
 void AVLHUD::BeginFrame()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_BeginFrame);
 	PCtrl = GetOwningPlayerController();
 	King = Cast<AVLKing>(GetOwningPawn());
 	View = FVector2D(Canvas->SizeX, Canvas->SizeY);
@@ -636,6 +637,7 @@ float AVLHUD::PanelX(float CentreX, float W) const
 
 void AVLHUD::EndFrame()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_EndFrame);
 	DrawTooltip();
 	Press.bPending = false;                  // a press nothing answered is simply spent
 	if (!bMouseDown)
@@ -742,6 +744,7 @@ void AVLHUD::DrawHUD()
 
 void AVLHUD::UpdateTitleBackdrop()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_UpdateTitleBackdrop);
 	const bool bTitle = Base == EVLScreen::Main;
 	if (King)
 	{
@@ -1266,6 +1269,7 @@ namespace
 
 void AVLHUD::DrawUnitRings()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawUnitRings);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	if (!PCtrl || !King || !Battle || Battle->GetState() == EVLMatch::Idle)
 	{
@@ -1338,6 +1342,7 @@ void AVLHUD::DrawUnitRings()
 
 void AVLHUD::DrawSelectionBox()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawSelectionBox);
 	FVector2D P0, P1;
 	if (!King || King->IsHeroMode() || !King->GetSelectionBox(P0, P1))
 	{
@@ -1370,6 +1375,7 @@ namespace
 
 void AVLHUD::DrawHealthBars()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawHealthBars);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLCommand* Command = UVLCommand::Get(this);
 	if (!Battle || !King || Battle->GetState() == EVLMatch::Idle)
@@ -1469,6 +1475,7 @@ void AVLHUD::DrawHealthBars()
 
 void AVLHUD::DrawPlatoonTags()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawPlatoonTags);
 	// A numbered tag in the platoon's colour floats over each platoon, so it can be told apart at a glance: over its
 	// leader, crowned, if it has one. In the hero view only the platoons of the selection (and never over the head
 	// of the unit played).
@@ -1545,6 +1552,7 @@ void AVLHUD::DrawPlatoonTags()
 
 void AVLHUD::DrawPayoutPopups()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawPayoutPopups);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	if (!Battle)
 	{
@@ -1581,6 +1589,7 @@ namespace
 
 void AVLHUD::DrawGuardMarks()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawGuardMarks);
 	const UVLCommand* Command = UVLCommand::Get(this);
 	if (!Command || !King)
 	{
@@ -1610,6 +1619,7 @@ void AVLHUD::DrawGuardMarks()
 
 void AVLHUD::DrawUnitHighlight()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawUnitHighlight);
 	// (HoverUnit is last frame's: the list is drawn after the world's feedback)
 	const AVLKing* Un = HoverUnit.Get();
 	if (!Un || !Un->IsAlive() || !King || King->IsHeroMode())
@@ -1635,10 +1645,11 @@ void AVLHUD::DrawUnitHighlight()
 	}
 }
 
-static TAutoConsoleVariable<int32> CVarPipTris(TEXT("vl.Opt.PipTris"), 0, TEXT("1: a far unit's diamond is two triangles a layer (not the default: its edges were not compared pixel for pixel with the rows). 0: a canvas row for each of its lines, as it was"));
+static TAutoConsoleVariable<int32> CVarPipTris(TEXT("vl.Opt.PipTris"), 1, TEXT("1: a far unit's diamond is two triangles a layer and a pixel at each tip: the same pixels as the rows (perf, 2026-12-06). 0: a canvas row for each of its lines, as it was"));
 
 void AVLHUD::DrawFarPips()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawFarPips);
 	const UVLCommand* Command = UVLCommand::Get(this);
 	if (!PCtrl || !King || !PCtrl->PlayerCameraManager)
 	{
@@ -1709,20 +1720,25 @@ void AVLHUD::DrawFarPips()
 				continue;
 			}
 			const FLinearColor CL = Lin(C);     // (once for the diamond's rows)
-			if (RectBatch && bPipTris)
+			if (RectBatch && bPipTris && H == FMath::RoundToFloat(H))
 			{
-				// (Windows pass, batch 1) the diamond as two triangles instead of a row of the canvas for each of its
-				// lines: the same four corners (the rows ran from H above to H below the point, a pixel tall each)
+				// (perf, 2026-12-06) The rows below, a pixel each, are exactly the pixels whose centres lie inside the
+				// diamond of half-width H round (Xc, Yc + 1/2), plus one pixel at each tip (H is whole: U() rounds).
+				// Drawn as its left and right halves, split down the middle, where no pixel centre lies (nor on any
+				// other edge): no pixel the rasteriser could give either way. 6 triangles a layer instead of 2 H + 1
+				// rows of 2 (checked against the rows for H 3..14 at random sub-pixel points: the same pixels).
 				FLinearColor Actual = CL;
 				Actual.A *= Canvas->Canvas->AlphaModulate;
 				const FHitProxyId HitProxyId = Canvas->Canvas->GetHitProxyId();
-				const float Cx = FMath::RoundToFloat(P.X), Cy = float(P.Y) + 0.5f, R = H + 0.5f;
-				const int32 VL = RectBatch->AddVertexf(FVector4f(Cx - R, Cy, 0.f, 1.f), FVector2f(0.f, 0.5f), Actual, HitProxyId);
-				const int32 VT = RectBatch->AddVertexf(FVector4f(Cx, Cy - R, 0.f, 1.f), FVector2f(0.5f, 0.f), Actual, HitProxyId);
-				const int32 VR = RectBatch->AddVertexf(FVector4f(Cx + R, Cy, 0.f, 1.f), FVector2f(1.f, 0.5f), Actual, HitProxyId);
-				const int32 VB = RectBatch->AddVertexf(FVector4f(Cx, Cy + R, 0.f, 1.f), FVector2f(0.5f, 1.f), Actual, HitProxyId);
-				RectBatch->AddTriangleExtensive(VL, VT, VR, nullptr, GWhiteTexture, SE_BLEND_Translucent);
-				RectBatch->AddTriangleExtensive(VL, VR, VB, nullptr, GWhiteTexture, SE_BLEND_Translucent);
+				const float Xc = FMath::RoundToFloat(P.X), Yc = FMath::RoundToFloat(P.Y), Cy = Yc + 0.5f;
+				const int32 VT = RectBatch->AddVertexf(FVector4f(Xc, Cy - H, 0.f, 1.f), FVector2f(0.5f, 0.f), Actual, HitProxyId);
+				const int32 VB = RectBatch->AddVertexf(FVector4f(Xc, Cy + H, 0.f, 1.f), FVector2f(0.5f, 1.f), Actual, HitProxyId);
+				const int32 VL = RectBatch->AddVertexf(FVector4f(Xc - H, Cy, 0.f, 1.f), FVector2f(0.f, 0.5f), Actual, HitProxyId);
+				const int32 VR = RectBatch->AddVertexf(FVector4f(Xc + H, Cy, 0.f, 1.f), FVector2f(1.f, 0.5f), Actual, HitProxyId);
+				RectBatch->AddTriangleExtensive(VT, VB, VL, nullptr, GWhiteTexture, SE_BLEND_Translucent);
+				RectBatch->AddTriangleExtensive(VT, VR, VB, nullptr, GWhiteTexture, SE_BLEND_Translucent);
+				RectLinear(Xc, Yc - H, 1.f, 1.f, CL);
+				RectLinear(Xc, Yc + H, 1.f, 1.f, CL);
 				continue;
 			}
 			for (float dy = -H; dy <= H; dy += 1.f)
@@ -1737,6 +1753,7 @@ void AVLHUD::DrawFarPips()
 
 void AVLHUD::DrawRangeCircles()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawRangeCircles);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	if (!Battle || !King || King->IsHeroMode() || Battle->GetState() == EVLMatch::Idle)
 	{
@@ -1890,6 +1907,7 @@ void AVLHUD::DrawRangeCircles()
 
 void AVLHUD::DrawRouteLines()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawRouteLines);
 	// Dashed ground lines: the pathway of the selected troops (blue), their patrol (orange) or attack-move (red), and a
 	// selected barracks' or range's rally point.
 	LineStats = FLineStats();
@@ -2294,6 +2312,7 @@ void AVLHUD::DrawRouteLines()
 
 void AVLHUD::DrawFightingBack()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawFightingBack);
 	const UVLCommand* Command = UVLCommand::Get(this);
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	if (!Command || !Battle || !King || (King->IsHeroMode() && !King->IsCommandMode()))
@@ -2355,6 +2374,7 @@ void AVLHUD::DrawFightingBack()
 
 void AVLHUD::DrawOrderChains()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawOrderChains);
 	LineStats.OrderChains = LineStats.OrderBadges = 0;
 	const UVLCommand* Command = UVLCommand::Get(this);
 	const UVLBattle* Battle = UVLBattle::Get(this);
@@ -2570,6 +2590,7 @@ void AVLHUD::DrawTargetMark(const FVector& On, const FVector& Over, float Radius
 
 void AVLHUD::DrawOrderMarkers()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawOrderMarkers);
 	// where the last orders went: a ring closing on the spot
 	const UVLCommand* Command = UVLCommand::Get(this);
 	if (!Command || !King)
@@ -2590,6 +2611,7 @@ void AVLHUD::DrawOrderMarkers()
 
 void AVLHUD::DrawTrainingBars()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawTrainingBars);
 	// A building at work shows its progress over the roof even when nothing is selected: training (below) and, for
 	// your own buildings, a level being raised. Several stack upward.
 	const UVLBattle* Battle = UVLBattle::Get(this);

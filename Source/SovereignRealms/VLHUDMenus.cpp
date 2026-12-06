@@ -1457,6 +1457,7 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 
 void AVLHUD::DrawNetStatus()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawNetStatus);
 	// a multiplayer match that has not begun: who is waited for (the host: with the address the other player types)
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const AVLGameMode* GM = AVLGameMode::Local(this);

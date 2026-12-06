@@ -1424,9 +1424,11 @@ void UVLGrid::SyncSearchArrays()
 	// of which it does not need; the starts still to be reached, as a stamp per node)
 	const int32 N = Nodes.Num();
 	NearWall.SetNumUninitialized(N, EAllowShrinking::No);
+	NodeCellXY.SetNumUninitialized(N, EAllowShrinking::No);
 	for (int32 i = 0; i < N; ++i)
 	{
 		NearWall[i] = Nodes[i].bNearWall ? 1 : 0;
+		NodeCellXY[i] = FIntPoint(Nodes[i].Cell % DimX, Nodes[i].Cell / DimX);
 	}
 	StartMark.Init(0, N);
 	Memo.Reset();
@@ -1435,7 +1437,7 @@ void UVLGrid::SyncSearchArrays()
 bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Flood);
-	if (CVarFastFlood.GetValueOnGameThread() != 0 && NearWall.Num() == Nodes.Num() && StartMark.Num() == Nodes.Num())
+	if (CVarFastFlood.GetValueOnGameThread() != 0 && NearWall.Num() == Nodes.Num() && StartMark.Num() == Nodes.Num() && NodeCellXY.Num() == Nodes.Num())
 	{
 		return FloodFast(Goals, Starts);
 	}
@@ -1535,11 +1537,12 @@ bool UVLGrid::FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Start
 	}
 	const FNode* const Node = Nodes.GetData();
 	const uint8* const Wall = NearWall.GetData();
-	const int32 Dim = DimX;
+	// (perf, 2026-12-06) the cell's column and row from a table made with the search arrays (SyncSearchArrays), not two
+	// divisions of the cell index read from the 48-byte node for every node pushed: the same numbers
+	const FIntPoint* const CellXY = NodeCellXY.GetData();
 	auto H = [&](int32 I)
 	{
-		const int32 C = Node[I].Cell;
-		const int32 Cx = C % Dim, Cy = C / Dim;
+		const int32 Cx = CellXY[I].X, Cy = CellXY[I].Y;
 		const int32 Dx = FMath::Max3(BMin.X - Cx, 0, Cx - BMax.X);
 		const int32 Dy = FMath::Max3(BMin.Y - Cy, 0, Cy - BMax.Y);
 		return float(FMath::Max(Dx, Dy)) + (Diag - 1.f) * float(FMath::Min(Dx, Dy));
