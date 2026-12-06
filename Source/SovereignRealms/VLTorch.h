@@ -80,6 +80,7 @@ private:
 	float LightNow = 0.f;       // the point light's share, eased
 	float Crowd = 0.f;          // how many other lights stand close by (weighted by how close): TickAll
 	float CrowdNow = 0.f;       // ... eased
+	float LampHold = 0.f;       // seconds until the light is next told of its flicker (every frame near the camera)
 	float Seed = 0.f, Seed2 = 0.f;
 	float Swing = 0.f, SwingVel = 0.f;      // the lantern's
 	float Clock = 0.f;

@@ -283,6 +283,29 @@ namespace
 	int32 GTorchCount[6] = { 0, 0, 0, 0, 0, 0 };    // torches out, lanterns lit, lights on, flames on, components, group lights
 
 	/**
+	 * (2026-12-05, the frame rate at night) What a light costs is not its shining, it is being CHANGED: every change of a
+	 * light's place, strength or colour is an update of the light in the renderer's scene, about 50 microseconds of the
+	 * render thread each (measured on the Valley's Test World at night, 64 torch lights and 40 group lights, each moved
+	 * and re-coloured every frame: 5.4 ms of a 17 ms render thread, the largest single thing in it). So a light is
+	 * moved only once it is off by more than the eye can see from where the camera stands (TorchMoveShare of its
+	 * distance, 6 cm at least and 3 m at most), and its flicker is passed on every frame only near the camera
+	 * (TorchFlickerNear, 80 m), a dozen times a second further off, where it looks the same.
+	 */
+	FVector GTorchEye = FVector::ZeroVector;
+	float GTorchMoveShare = 0.003f, GTorchFlickerNearSq = 8000.f * 8000.f;
+
+	float TorchMoveSlack(const FVector& At)
+	{
+		return FMath::Clamp(float(FVector::Dist(GTorchEye, At)) * GTorchMoveShare, 6.f, 300.f);
+	}
+
+	/** Seconds until a light at that place is next told of its flicker: 0 near the camera (every frame). */
+	float TorchFlickerHold(const FVector& At, float Seed)
+	{
+		return FVector::DistSquared(GTorchEye, At) < GTorchFlickerNearSq ? 0.f : 0.07f + 0.03f * Seed;
+	}
+
+	/**
 	 * (2026-12-05) A group's light: the lit torches and lanterns beyond the nearest vl.Torch.Lights, standing together,
 	 * lit by one point light instead of one each, so that the ground under a far army is lit as well as under the near
 	 * one without a light a man. As much light as its members' own would give together (each dimmed by the crowd as
@@ -298,6 +321,7 @@ namespace
 		float Radius = 0.f, WantRadius = 0.f;
 		float Lantern = 0.f;        // the share of lanterns in it: their yellower light
 		float Seed = 0.f;
+		float Hold = 0.f;           // seconds until it is next told of its flicker
 		bool bMatched = false;
 	};
 	TArray<FTorchGroup> GTorchGroups;
@@ -457,8 +481,11 @@ void UVLTorch::MakeLamp(AVLKing* Unit)
 	Lamp = NewObject<UPointLightComponent>(Unit);
 	Lamp->SetMobility(EComponentMobility::Movable);
 	Lamp->SetupAttachment(Unit->GetCapsuleComponent());
+	// (its place is its own, set by Step when the unit has moved far enough to see: hung on the capsule it was moved,
+	// and the renderer's light with it, on every frame of every step)
+	Lamp->SetUsingAbsoluteLocation(true);
 	LampAt = bLantern ? FVector(20.f, -22.f, -12.f) : FVector(38.f, -26.f, 70.f);
-	Lamp->SetRelativeLocation(LampAt);
+	Lamp->SetWorldLocation(Unit->GetCapsuleComponent()->GetComponentTransform().TransformPosition(LampAt));
 	VLFireLampInit(Lamp, bLantern ? 8.f : 14.f);
 	VLFireLampLook(Lamp, GTorchTune.InvSq > 0.5f, bLantern ? GTorchTune.LanternTemp : GTorchTune.TorchTemp,
 		bLantern ? FLinearColor(1.f, GTorchTune.LanternG, GTorchTune.LanternB) : FLinearColor(1.f, GTorchTune.TorchG, GTorchTune.TorchB));
@@ -594,18 +621,29 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 	if (Lamp)
 	{
 		const bool bOn = LightNow > 0.01f;
-		if (Lamp->IsVisible() != bOn)
+		const bool bWasOn = Lamp->IsVisible();
+		if (bWasOn != bOn)
 		{
 			Lamp->SetVisibility(bOn);
 		}
-		if (bOn)
+		// (lights standing together share the ground: each is dimmer the more of them there are round it)
+		CrowdNow = FMath::FInterpTo(CrowdNow, Crowd, Dt, 2.5f);
+		// where it should be: on the unit (a torch's shifts a few centimetres with the flame), moved there once it shows
+		const FVector Where = Unit->GetCapsuleComponent()->GetComponentTransform().TransformPosition(
+			!bLantern && GTorchTune.Wander > 0.f ? LampAt + VLFireWander(Clock, Seed2) * GTorchTune.Wander : LampAt);
+		if (bOn && (bOn != bWasOn || FVector::DistSquared(Where, Lamp->GetComponentLocation()) > FMath::Square(TorchMoveSlack(Where))))
 		{
+			Lamp->SetWorldLocation(Where);
+		}
+		LampHold -= Dt;
+		// (while it comes on or goes out, every frame: the fade must not step)
+		if (bOn && (LampHold <= 0.f || bOn != bWasOn || LightNow != WantLight))
+		{
+			LampHold = TorchFlickerHold(Where, Seed);
 			// a torch's light wavers as a flame does (VLFireFlicker: smooth noise, each torch its own); a lantern's,
 			// behind its horn, a third as much
 			const float Flick = VLFireFlicker(Clock, Seed);
 			const float F = 1.f + GTorchTune.Flicker * (bLantern ? 0.35f : 1.f) * Flick;
-			// (lights standing together share the ground: each is dimmer the more of them there are round it)
-			CrowdNow = FMath::FInterpTo(CrowdNow, Crowd, Dt, 2.5f);
 			// (a lantern's small pool is curbed far less: five archers' lanterns together are still a soft light)
 			const float Share = FMath::Pow(1.f + CrowdNow, -GTorchTune.Crowd * (bLantern ? 0.3f : 1.f));
 			Lamp->SetIntensity((bLantern ? GTorchTune.LanternLight : GTorchTune.TorchLight) * LightNow * F * Share);
@@ -619,7 +657,7 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			{
 				Lamp->SetLightFalloffExponent(GTorchTune.Falloff);
 			}
-			// (as the flame dips its light goes a little redder, a lantern's a third as much; and it shifts a few centimetres)
+			// (as the flame dips its light goes a little redder, a lantern's a third as much)
 			const float Warm = (bLantern ? 0.35f : 1.f) * Flick;
 			const float Kelvin = bLantern ? GTorchTune.LanternTemp : GTorchTune.TorchTemp;
 			VLFireLampLook(Lamp, GTorchTune.InvSq > 0.5f, Kelvin > 0.f ? Kelvin + 120.f * Warm : 0.f,
@@ -628,10 +666,6 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 			{
 				GTorchDebug = FString::Printf(TEXT("%s lamp: intensity %.2f, inverse-square %d, units %d, temperature %d %.0f K, colour %s, radius %.0f, visible %d"), bLantern ? TEXT("lantern") : TEXT("torch"),
 					Lamp->Intensity, int32(Lamp->bUseInverseSquaredFalloff), int32(Lamp->IntensityUnits), int32(Lamp->bUseTemperature), Lamp->Temperature, *Lamp->GetLightColor().ToString(), Lamp->AttenuationRadius, int32(Lamp->IsVisible()));
-			}
-			if (!bLantern && GTorchTune.Wander > 0.f)
-			{
-				Lamp->SetRelativeLocation(LampAt + VLFireWander(Clock, Seed2) * GTorchTune.Wander);
 			}
 		}
 	}
@@ -726,6 +760,9 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 	const APlayerController* PC = World->GetFirstPlayerController();
 	const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
 	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+	GTorchEye = Eye;
+	GTorchMoveShare = FMath::Max(VLDNTune(TEXT("TorchMoveShare"), 0.003f), 0.f);
+	GTorchFlickerNearSq = FMath::Square(VLDNTune(TEXT("TorchFlickerNear"), 8000.f));
 	int32 Out = 0, Lanterns = 0, Comps = 0;
 	TArray<FVector4f, TInlineAllocator<256>> Halos;
 	const float HaloAngle = VLDNTune(TEXT("TorchHaloAngle"), 0.0016f);
@@ -792,7 +829,16 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		Lit.Sort([](const FLit& A, const FLit& B) { return A.DistSq < B.DistSq; });
 		// (2026-12-05: the fires' lights have a budget of their own now, vl.FX.FireLights, and a torch's light reaches
 		// however far the camera stands: TorchLightFar 0, no limit. It was 16000, and from the overview no torch lit)
-		const int32 MaxLights = FMath::Clamp(CVarTorchLights.GetValueOnGameThread(), 0, 256);
+		// From far up fewer torches have a light of their own, and the groups' lights take the rest (2026-12-05): from the
+		// overview a group's one pool and its members' many are the same picture, and every light of its own is one more
+		// to move and flicker. All of vl.Torch.Lights while the nearest lit torch is within 150 m; TorchFarShare (a
+		// quarter) of them from 600 m, eased between; never fewer than 8.
+		int32 MaxLights = FMath::Clamp(CVarTorchLights.GetValueOnGameThread(), 0, 256);
+		if (Lit.Num() > 0 && Lit[0].DistSq < 1.e17f)
+		{
+			const float FarT = FMath::SmoothStep(15000.f, 60000.f, FMath::Sqrt(Lit[0].DistSq));
+			MaxLights = FMath::Min(MaxLights, FMath::Max(8, FMath::RoundToInt32(float(MaxLights) * FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("TorchFarShare"), 0.25f), 0.f, 1.f), FarT))));
+		}
 		const int32 MaxFlames = FMath::Clamp(CVarTorchFlames.GetValueOnGameThread(), 0, 512);
 		const float FlameFar = VLDNTune(TEXT("TorchFlameFar"), 25000.f), LightFar = VLDNTune(TEXT("TorchLightFar"), 0.f);
 		// (a hidden unit is at 1e18: never)
@@ -979,13 +1025,25 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 				continue;
 			}
 			G.Lamp = GL;
+			G.Hold = 0.f;
 			GL->SetVisibility(true);
 		}
 		// (many flames together: their flicker mostly averages out, a little is left)
+		// (moved and told of its flicker no oftener than shows from where the camera stands: GTorchEye's note)
+		if (FVector::DistSquared(G.At, GL->GetComponentLocation()) > FMath::Square(TorchMoveSlack(G.At)))
+		{
+			GL->SetWorldLocation(G.At);
+		}
+		G.Hold -= DeltaSeconds;
+		if (G.Hold > 0.f)
+		{
+			++GroupsOn;
+			continue;
+		}
+		G.Hold = TorchFlickerHold(G.At, G.Seed);
 		const float Flick = VLFireFlicker(Now * 0.6f, G.Seed);
-		GL->SetWorldLocation(G.At);
 		GL->SetIntensity(G.Strength * (1.f + 0.3f * GTorchTune.Flicker * Flick));
-		if (FMath::Abs(GL->AttenuationRadius - G.Radius) > 10.f)
+		if (FMath::Abs(GL->AttenuationRadius - G.Radius) > FMath::Max(10.f, 0.02f * G.Radius))
 		{
 			GL->SetAttenuationRadius(G.Radius);
 		}
