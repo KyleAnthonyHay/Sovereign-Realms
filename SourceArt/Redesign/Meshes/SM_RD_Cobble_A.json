@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Cobble_A",
+ "quads": 6,
+ "slots": [
+  "stone"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.188,
+   -0.159,
+   -0.05
+  ],
+  [
+   0.188,
+   0.159,
+   0.05
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

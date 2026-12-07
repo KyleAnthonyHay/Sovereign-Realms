@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Vine_A",
+ "quads": 1,
+ "slots": [
+  "plants"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.5,
+   -0.03,
+   -1.0
+  ],
+  [
+   0.5,
+   -0.03,
+   0.0
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

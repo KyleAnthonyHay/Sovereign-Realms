@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Oak_C_Leaves",
+ "quads": 3855,
+ "slots": [
+  "leaves"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -5.627,
+   -8.267,
+   4.238
+  ],
+  [
+   4.965,
+   4.927,
+   9.663
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

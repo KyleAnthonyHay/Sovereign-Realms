@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Pickaxe",
+ "quads": 36,
+ "slots": [
+  "metal",
+  "wood"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.49,
+   -0.301,
+   -0.007
+  ],
+  [
+   0.49,
+   0.034,
+   1.232
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

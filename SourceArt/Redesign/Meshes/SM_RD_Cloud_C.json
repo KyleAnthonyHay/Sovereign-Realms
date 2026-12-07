@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Cloud_C",
+ "quads": 1,
+ "slots": [
+  "cloud"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -1.0,
+   0.0,
+   0.0
+  ],
+  [
+   1.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

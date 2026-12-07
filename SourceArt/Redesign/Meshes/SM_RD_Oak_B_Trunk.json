@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Oak_B_Trunk",
+ "quads": 108,
+ "slots": [
+  "bark"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -3.999,
+   -1.943,
+   -0.222
+  ],
+  [
+   3.101,
+   4.19,
+   10.347
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

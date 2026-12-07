@@ -50,8 +50,8 @@ def look(x, y, zoom, yaw=-90.0):
 PY = LAYOUT["portal"]["pos"][1]
 VIEWS = dict(
     hero=("golden", hero()), hero_noon=("noon", hero()),
-    rts_near=("golden", look(1.0, 22.0, 0.12)), rts_mid=("golden", look(0.0, 24.0, 0.38)), rts_far=("golden", look(0.0, 26.0, 0.7)),
-    rts_noon=("noon", look(0.0, 24.0, 0.38)),
+    rts_near=("golden", look(1.0, 26.0, 0.2)), rts_mid=("golden", look(0.0, 30.0, 0.45)), rts_far=("golden", look(0.0, 34.0, 0.8)),
+    rts_noon=("noon", look(0.0, 30.0, 0.45)),
     yard=("golden", free(-11.0, 8.0, 3.2, -4.0, 20.0, 1.2, 60.0)),            # the crane and the pallets
     mouth=("golden", free(1.5, PY - 9.0, 1.7, 4.0, PY, 1.6, 60.0)),           # the mine's mouth, close
     ledge=("golden", free(-14.0, 24.0, 4.2, -22.0, 30.0, 3.0, 60.0)),         # a bench's ledge and face

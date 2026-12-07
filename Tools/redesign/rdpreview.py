@@ -20,7 +20,7 @@ import rdkit as K
 
 TEXDIR = os.path.join(K.OUT, "Textures")
 SLOT_TEX = dict(stone="stone", stone_dark="stone_dark", ore="stone", wood="wood", wood_dark="wood", plank="plank", wood_end="wood_end", bark="bark", tile="tile",
-                leaves="leaves", metal="metal", rope="rope", glow="glow", plants="plants", ground="grass", ground_side="dirt", quarry_back="stone_dark",
+                leaves="leaves", metal="metal", rope="rope", glow="glow", paint="paint", plants="plants", ground="grass", ground_side="dirt", quarry_back="stone_dark",
                 cloud="cloud", backdrop="grass", farleaf="leaves")
 SLOT_TINT = dict(wood_dark=(0.62, 0.56, 0.5), ore=(0.85, 0.82, 0.8), glow=(1.6, 1.6, 1.6), farleaf=(0.9, 0.95, 0.9))
 MOSSY = ("stone", "tile", "ore", "bark", "ground_side")

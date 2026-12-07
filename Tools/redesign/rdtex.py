@@ -11,7 +11,8 @@ Row 0 of the arrays here is the BOTTOM of the texture (v = 0); the image is flip
   stone, stone_dark   cut stone (calm faces, a few cracks and chips) and the dark rock behind the joints
   dirt, path, gravel, cobble, grass, moss     the ground's five surfaces and the worn path's pale earth
   wood, plank, wood_end, bark                 timber: grain along U
-  tile, leaves, metal, rope, glow             roof tiles (rows of 25 cm), oak leaves, iron, rope, lamp glass
+  tile, leaves, metal, rope, glow, paint      roof tiles (rows of 25 cm), oak leaves, iron, rope, lamp glass, a plain
+                      face for tinted detail voxels (the flowers)
   plants (RGBA)       the plant cards' atlas, 4 x 4 cells of 32 x 32 texels (a cell is 1 m x 1 m)
   cloud (RGBA)        the soft pixel cumulus of the sky's cards, 4 clouds of 128 x 64
   noise (RGBA, linear) a random number a texel, four of them: the materials' dither
@@ -98,7 +99,7 @@ def walk(rng, img, col, n, length, drift=(0.35, 0.35)):
 
 def tex_stone(rng, dark=False):
     # warm light grey cut stone: calm faces of close shades in soft clumps, a little warm and cool drift, cracks, pits
-    cols = pal("#b3aea3", "#bdb8ac", "#a6a197", "#c6c1b4", "#9b968d", "#b0a898", "#a9a8a2")
+    cols = pal("#c0baad", "#cac4b6", "#b3ada1", "#d3cdbe", "#a39d92", "#bfb6a3", "#b7b5ad")
     img = cols[clumps(rng, [0.30, 0.22, 0.18, 0.08, 0.06, 0.10, 0.06], 2, own=0.22)]
     big = smooth(rng, 24.0)
     img = img * (0.93 + 0.14 * big)[..., None]
@@ -106,8 +107,8 @@ def tex_stone(rng, dark=False):
     img[..., 0] *= 1.0 + 0.05 * warm
     img[..., 2] *= 1.0 - 0.07 * warm
     walk(rng, img, 0.74, 14, 22)
-    pits = rng.random((N, N)) < 0.012
-    img[pits] *= 0.72
+    pits = rng.random((N, N)) < 0.03
+    img[pits] *= 0.76
     lights = rng.random((N, N)) < 0.014
     img[lights] *= 1.09
     if dark:
@@ -229,9 +230,10 @@ def grain_rows(rng, cols, weights, run=(5, 18), n=N):
 
 
 def tex_wood(rng, plank=False):
-    cols = pal("#a8682a", "#b57434", "#96592a", "#c08040", "#855024", "#9f6a38")
+    cols = pal("#9c6634", "#a8713c", "#8b5832", "#b37d48", "#7a4f2c", "#946a40")
     w = np.array([0.30, 0.22, 0.2, 0.08, 0.1, 0.1])
     img = grain_rows(rng, cols, w)
+    img = img * 0.72 + img.mean(axis=2, keepdims=True) * 0.28          # weathered: less orange than new-sawn timber
     img = img * (0.94 + 0.12 * smooth(rng, 30.0, octaves=2))[..., None]
     # knots
     for _ in range(5):
@@ -345,7 +347,7 @@ def tex_glow(rng):
     yy, xx = np.mgrid[0:N, 0:N]
     cx, cy = np.abs((xx % 8) - 3.5), np.abs((yy % 8) - 3.5)
     d = np.maximum(cx, cy)
-    cols = pal("#fff0b0", "#ffd870", "#ffb840", "#f09428")
+    cols = pal("#ffe08a", "#ffc552", "#fca832", "#e88a22")
     return cols[np.clip((d * 0.9).astype(int), 0, 3)]
 
 
@@ -549,6 +551,8 @@ def main(argv):
     made["metal"] = save("metal", tex_metal(rng(15)))
     made["rope"] = save("rope", tex_rope(rng(16)))
     made["glow"] = save("glow", tex_glow(rng(17)))
+    r21 = rng(21)                                             # paint: a plain face for tinted detail voxels (flowers): the colour is the tint
+    made["paint"] = save("paint", pal("#f4f4f4", "#ffffff", "#e9e9e9")[clumps(r21, [0.5, 0.3, 0.2], 2, own=0.3)])
     pi, pa = plants(rng(18))
     save("plants", pi, pa)
     ci, ca = clouds(rng(19))

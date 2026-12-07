@@ -50,14 +50,17 @@ TEXELS = 32.0
 # the look's numbers (LOOK overrides any while tuning). The level is built as its MIDDAY: the game's day and night
 # (UVLDayNight) takes what it finds for noon and moves the sun from there; `vl.Time golden` is 62 degrees further round.
 P = dict(
-    sun_lux=6.0, sun_color=(1.0, 0.90, 0.76), sun_shafts=2.6, sun_angle=1.6,
-    sky_intensity=2.2, sky_tint=(0.92, 0.96, 1.0),
-    fog_density=0.014, fog_falloff=0.10, fog_color=(0.42, 0.50, 0.62), fog_albedo=(1.0, 0.95, 0.86), fog_extinction=1.25, fog_scatter=0.55,
-    fog_start=0.0, fog_view=16000.0,
-    exposure=0.45, bloom=0.85, bloom_threshold=-1.0, saturation=1.04, contrast=1.06, white_temp=6300.0, vignette=0.38,
+    sun_lux=5.0, sun_color=(1.0, 0.94, 0.84), sun_shafts=6.0, sun_angle=1.6,
+    # the sky: the atmosphere's own blue is dim beside sunlit ground at this exposure, so its luminance is raised (and
+    # the sky light, which captures it, lowered to match); and the fog is thin and low, or the volumetric fog between
+    # the eye and the sky turns it grey-brown (measured: sky 149 124 114 with it, 33 58 86 without)
+    sky_intensity=1.5, sky_tint=(0.85, 0.93, 1.0), sky_factor=(2.2, 3.6, 6.2),
+    fog_density=0.005, fog_falloff=0.22, fog_color=(0.30, 0.42, 0.62), fog_albedo=(1.0, 0.96, 0.9), fog_extinction=1.0, fog_scatter=0.4,
+    fog_start=0.0, fog_view=16000.0, fog_max=0.55, fog_cutoff=60000.0,       # (no height fog beyond 600 m: the sky stays blue)
+    exposure=0.45, bloom=0.8, bloom_threshold=-1.0, saturation=1.0, contrast=1.0, white_temp=5600.0, vignette=0.32,
     lamp_cd=9.0, lamp_radius=520.0, lamp_color=(1.0, 0.72, 0.42),
-    cloud_bright=1.5, clouds=16,
-    flame_scale=0.16,
+    cloud_bright=1.5, clouds=22,
+    flame_scale=0.06,
 )
 P.update(LOOK)
 
@@ -105,6 +108,10 @@ def textures():
         tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS if (data or card) else unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
         tex.set_editor_property("srgb", not data)
         tex.set_editor_property("never_stream", True)
+        # (a texture imported over a loaded one can be left a blank placeholder, white in the level, though it reports
+        # the right size: changing a property makes its platform data anew. Tools/ue/import_assets.py found it.)
+        tex.set_editor_property("srgb", data)
+        tex.set_editor_property("srgb", not data)
         eal.save_loaded_asset(tex, False)
         n += 1
     print("textures:", n)
@@ -121,6 +128,8 @@ def masks():
         tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
         tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
         tex.set_editor_property("never_stream", True)
+        tex.set_editor_property("srgb", True)
+        tex.set_editor_property("srgb", False)
         eal.save_loaded_asset(tex, False)
         out.append(tex)
     return out
@@ -159,7 +168,12 @@ class Graph:
         e.set_editor_property("code", code)
         e.set_editor_property("output_type", out)
         e.set_editor_property("description", desc)
-        e.set_editor_property("inputs", [unreal.CustomInput(input_name=n) for n, _ in inputs])
+        ins = []
+        for n, _ in inputs:
+            ci = unreal.CustomInput()
+            ci.set_editor_property("input_name", n)
+            ins.append(ci)
+        e.set_editor_property("inputs", ins)
         for n, src in inputs:
             node, pin = src if isinstance(src, tuple) else (src, "")
             mel.connect_material_expressions(node, pin, e, n)
@@ -225,6 +239,27 @@ return float2(uv.x, 1.0 - uv.y);
 """.replace("TEXELS", "%.1f" % TEXELS)
 
 
+# a firelight's gentle flicker, -1 .. 1: a slow swell, a breath, a small quick tremble; p its own phase
+FLICKER_CODE = """
+float p = Ph * 41.0 + dot(OP.xy, float2(0.0131, 0.0217));
+float f = 0.5 * sin(T * 2.3 + p) + 0.32 * sin(T * 5.9 + p * 1.7) + 0.18 * sin(T * 13.7 + p * 2.9);
+return %s;
+"""
+
+
+def m_flicker():
+    """The lamps' light function: the lantern's point light dips and swells with the same flicker (a light function can
+    only dim, so the lamp rests a little under its full strength). Phase: an instance a lamp."""
+    g = Graph("M_RD_LampFlicker")
+    g.mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_LIGHT_FUNCTION)
+    t = g.node(unreal.MaterialExpressionTime)
+    zero = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
+    f = g.custom(FLICKER_CODE % "saturate(1.0 - Amp * (0.5 - 0.5 * f))", [("T", t), ("Ph", g.scalar("Phase", 0.0)), ("OP", zero), ("Amp", g.scalar("Amount", 0.3))],
+                 unreal.CustomMaterialOutputType.CMOT_FLOAT1, "flicker")
+    g.out(f, MP.MP_EMISSIVE_COLOR)
+    return g.done(nanite=False)
+
+
 def m_block():
     g = Graph("M_RD_Block")
     uv0 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0)
@@ -254,9 +289,11 @@ def m_block():
     g.out(g.scalar("Metallic", 0.0), MP.MP_METALLIC)
     g.out(g.scalar("Specular", 0.25), MP.MP_SPECULAR)
     # glow: the colour times Emissive, with a firelight's gentle flicker (two slow sines and a quick one)
+    # each lantern has its own phase: its glass's vertex alpha, and where its mesh stands
     t = g.node(unreal.MaterialExpressionTime)
-    fl = g.custom("return Col * Emissive * (1.0 + Flicker * (0.55 * sin(T * 7.3) + 0.3 * sin(T * 17.1 + 1.3) + 0.15 * sin(T * 31.7)));",
-                  [("Col", col), ("T", t), ("Emissive", g.scalar("Emissive", 0.0)), ("Flicker", g.scalar("Flicker", 0.0))], desc="glow")
+    op = g.node(unreal.MaterialExpressionObjectPositionWS)
+    fl = g.custom(FLICKER_CODE % "Col * Emissive * (1.0 + Flicker * f)",
+                  [("Col", col), ("T", t), ("Ph", (vc, "A")), ("OP", op), ("Emissive", g.scalar("Emissive", 0.0)), ("Flicker", g.scalar("Flicker", 0.0))], desc="glow")
     g.out(fl, MP.MP_EMISSIVE_COLOR)
     return g.done(nanite=True, instanced=True)
 
@@ -300,6 +337,10 @@ def m_plant():
     g.out(t, MP.MP_OPACITY_MASK, "A")
     g.out(g.scalar("Roughness", 0.9), MP.MP_ROUGHNESS)
     g.out(g.scalar("Specular", 0.1), MP.MP_SPECULAR)
+    # lit as the ground it grows on, from either side: a world-space normal straight up (a two-sided card's own normal is
+    # turned over for its back face, and half the cards of a tuft would be lit from below: black in shade)
+    g.mat.set_editor_property("tangent_space_normal", False)
+    g.out(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0, 0.0, 1.0, 0.0)), MP.MP_NORMAL)
     # a little wind: the corner's weight (the vertex alpha: 0 at the root) times two slow sines that travel with the place
     wp = g.node(unreal.MaterialExpressionWorldPosition)
     tm = g.node(unreal.MaterialExpressionTime)
@@ -331,12 +372,12 @@ def m_cloud():
 
 # slot -> (parent, texture, {scalars}, {vectors}, moss texture)
 SLOTS = {
-    "stone": ("T_RD_stone", dict(MossAmount=1.0, MossTop=1.1, MossBase=0.06, EdgeDark=0.6, EdgeMid=0.84, Roughness=0.92), dict(), "T_RD_moss"),
+    "stone": ("T_RD_stone", dict(MossAmount=0.85, MossTop=1.2, MossBase=0.05, MossDrip=6.0, EdgeDark=0.5, EdgeMid=0.8, Roughness=0.92), dict(Tint=(1.08, 1.08, 1.08)), "T_RD_moss"),
     "ore": ("T_RD_stone", dict(MossAmount=0.0, EdgeDark=0.72, EdgeMid=0.9, Roughness=0.85), dict(Tint=(1.0, 0.97, 0.93)), None),
     "stone_dark": ("T_RD_stone_dark", dict(EdgeDark=0.8, EdgeMid=0.94), dict(), None),
     "quarry_back": ("T_RD_stone_dark", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0), dict(Tint=(0.8, 0.8, 0.8)), None),
     "wood": ("T_RD_wood", dict(EdgeDark=0.66, EdgeMid=0.88, Roughness=0.85), dict(), None),
-    "wood_dark": ("T_RD_wood", dict(EdgeDark=0.62, EdgeMid=0.86, Roughness=0.88), dict(Tint=(0.66, 0.6, 0.55)), None),
+    "wood_dark": ("T_RD_wood", dict(EdgeDark=0.62, EdgeMid=0.86, Roughness=0.88), dict(Tint=(0.62, 0.58, 0.55)), None),
     "plank": ("T_RD_plank", dict(EdgeDark=0.7, EdgeMid=0.9, Roughness=0.85), dict(), None),
     "wood_end": ("T_RD_wood_end", dict(EdgeDark=0.7, EdgeMid=0.9), dict(), None),
     "bark": ("T_RD_bark", dict(EdgeDark=0.8, EdgeMid=0.94, EdgeLight=1.0, MossAmount=0.0, MossBase=0.04, Roughness=0.95), dict(), "T_RD_moss"),
@@ -345,7 +386,8 @@ SLOTS = {
     "farleaf": ("T_RD_leaves", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95, Specular=0.05), dict(Tint=(1.0, 1.06, 1.0)), None),
     "metal": ("T_RD_metal", dict(EdgeDark=0.7, EdgeMid=0.9, EdgeLight=1.25, Roughness=0.55, Metallic=0.3), dict(), None),
     "rope": ("T_RD_rope", dict(EdgeDark=1.0, EdgeMid=1.0), dict(), None),
-    "glow": ("T_RD_glow", dict(EdgeDark=1.0, EdgeMid=1.0, Emissive=7.0, Flicker=0.12, Roughness=0.6), dict(Tint=(1.0, 1.0, 1.0)), None),
+    "glow": ("T_RD_glow", dict(EdgeDark=1.0, EdgeMid=1.0, Emissive=3.0, Flicker=0.2, Roughness=0.6), dict(Tint=(1.0, 0.84, 0.62)), None),
+    "paint": ("T_RD_paint", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.85, Specular=0.15), dict(Tint=(1.0, 1.0, 1.0)), None),
     "ground_side": ("T_RD_dirt", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=1.0, MossTop=0.0, MossBase=0.0, MossDrip=14.0, Roughness=0.95), dict(MossTint=(0.93, 0.93, 0.93)), "T_RD_grass"),
 }
 
@@ -358,6 +400,7 @@ def instance(name, parent, folder=MAT):
 
 def materials():
     block, ground, plant, cloud = m_block(), m_ground(), m_plant(), m_cloud()
+    m_flicker()
     for slot, (tex, scalars, vectors, moss) in SLOTS.items():
         mi = instance("MI_RD_" + slot, block)
         mel.set_material_instance_texture_parameter_value(mi, "Tex", eal.load_asset(TEX + "/" + tex))
@@ -423,6 +466,10 @@ def import_mesh(path, folder, ground_mi=None):
     cards = "plants" in meta.get("slots", []) or "cloud" in meta.get("slots", [])
     collide = col or meta.get("collision") == "complex"
     nanite = not (cards or collide)                 # (what a unit stands on or bumps into keeps every triangle: its collision is its faces)
+    # (never over an existing mesh: a Nanite mesh imported over itself came out as broken triangles; it is deleted first,
+    # which is why meshes() leaves the level before it starts and level() places everything again)
+    if eal.does_asset_exist(folder + "/" + name):
+        eal.delete_asset(folder + "/" + name)
     task = unreal.AssetImportTask()
     task.filename = path
     task.destination_path = folder
@@ -451,6 +498,11 @@ def import_mesh(path, folder, ground_mi=None):
 
 
 def meshes(layout):
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if world and world.get_name() == MAP.rsplit("/", 1)[-1]:
+        les.save_current_level()
+        les.load_level("/Engine/Maps/Entry")                   # (the level holds the meshes about to be replaced)
+        unreal.SystemLibrary.collect_garbage()
     ground_mi = ground_instance(layout)
     n, tris, bad = 0, 0, []
     for folder, pattern in ((MESH, os.path.join(SRC, "Meshes", "*.glb")), (LVL, os.path.join(SRC, "LookMine", "*.glb"))):
@@ -522,7 +574,7 @@ def world_of(local, pos, yaw, scale):
     return (pos[0] + x * ca - y * sa, pos[1] + x * sa + y * ca, pos[2] + z)
 
 
-def lamp(p, size):
+def lamp(p, size, index=0):
     a = spawn(unreal.PointLight, vec(*p), None, None, "Lamps")
     lc = a.get_component_by_class(unreal.PointLightComponent)
     lc.set_mobility(unreal.ComponentMobility.STATIONARY)
@@ -533,6 +585,12 @@ def lamp(p, size):
     lc.set_editor_property("source_radius", 12.0)
     lc.set_editor_property("cast_shadows", False)
     lc.set_editor_property("volumetric_scattering_intensity", 0.6)
+    # its flicker: the light function, an instance a lamp so each has its own phase
+    mi = instance("MI_LookMine_Flicker_%02d" % index, eal.load_asset(MAT + "/M_RD_LampFlicker"), LVL)
+    mel.set_material_instance_scalar_parameter_value(mi, "Phase", (index * 0.6180339) % 1.0)
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    lc.set_editor_property("light_function_material", mi)
     return a
 
 
@@ -561,7 +619,10 @@ def lighting(layout):
     lc.set_editor_property("light_source_angle", P["sun_angle"])
     lc.set_editor_property("cast_shadows", True)
     lc.set_editor_property("dynamic_shadow_distance_movable_light", 40000.0)
-    spawn(unreal.SkyAtmosphere, label="SkyAtmosphere", folder="Light")
+    atmo = spawn(unreal.SkyAtmosphere, label="SkyAtmosphere", folder="Light")
+    ac = atmo.get_component_by_class(unreal.SkyAtmosphereComponent)
+    ac.set_editor_property("height_fog_contribution", 0.0)      # (the sky itself takes none of the height fog: it stays blue over the haze)
+    ac.set_editor_property("sky_luminance_factor", unreal.LinearColor(*P["sky_factor"], 1.0))
     sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 2000), label="SkyLight", folder="Light")
     sc = sky.get_component_by_class(unreal.SkyLightComponent)
     sc.set_mobility(unreal.ComponentMobility.MOVABLE)
@@ -574,6 +635,8 @@ def lighting(layout):
     fc.set_editor_property("fog_height_falloff", P["fog_falloff"])
     fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(*P["fog_color"], 1.0))
     fc.set_editor_property("start_distance", P["fog_start"])
+    fc.set_editor_property("fog_max_opacity", P["fog_max"])
+    fc.set_editor_property("fog_cutoff_distance", P["fog_cutoff"])
     fc.set_editor_property("enable_volumetric_fog", True)
     fc.set_editor_property("volumetric_fog_scattering_distribution", P["fog_scatter"])
     fc.set_editor_property("volumetric_fog_albedo", color8(P["fog_albedo"]))
@@ -711,21 +774,37 @@ def level(layout):
         if m.get("blockers") and blocker(p["mesh"], p["pos"], p["yaw"], p["scale"]):
             nb += 1
         for (lx, ly, lz, size) in m.get("lights", []):
-            lamp(world_of((lx, ly, lz), p["pos"], p["yaw"], p["scale"]), size)
+            lamp(world_of((lx, ly, lz), p["pos"], p["yaw"], p["scale"]), size, nl)
             nl += 1
-        for fl in m.get("flames", []):
+        for fl in m.get("flames", []):                      # (none now: the owner had the lanterns' flames out, 7 Dec; a mesh may still ask for one)
             if flame(world_of(fl, p["pos"], p["yaw"], p["scale"])):
                 nf += 1
+    # the trees: the game's own (/Game/Voxel/Meshes SM_Tree2_*: used, never written), trunk and crown as on every map; the
+    # ring's are their far meshes (_L2), which stop nothing
+    VOX = "/Game/Voxel/Meshes/"
+    nt = 0
     for t in layout["trees"]:
-        trunk = static(MESH + "/SM_RD_Oak_%s_Trunk" % t["v"], "Trees", t["pos"], t["yaw"], t["scale"], collide=False)
-        leaves = static(MESH + "/SM_RD_Oak_%s_Leaves" % t["v"], "Trees", t["pos"], t["yaw"], t["scale"], collide=False)
-        if leaves:
+        far = bool(t.get("far"))
+        # (the far mesh only where it is far: within 45 m of the playable square the overview looks straight at it)
+        away = max(abs(t["pos"][0] - layout["centre"][0]), abs(t["pos"][1] - layout["centre"][1])) - layout["half"]
+        suffix = "_L2" if far and away > 45.0 and eal.does_asset_exist(VOX + t["mesh"] + "_Leaves_L2") else ""
+        trunk = static(VOX + t["mesh"] + "_Trunk" + (suffix if eal.does_asset_exist(VOX + t["mesh"] + "_Trunk" + suffix) else ""), "Trees/Far" if far else "Trees",
+                       t["pos"], t["yaw"], t["scale"], collide=False if far else None)
+        leaves = static(VOX + t["mesh"] + "_Leaves" + suffix, "Trees/Far" if far else "Trees", t["pos"], t["yaw"], t["scale"], collide=False)
+        if trunk is None or leaves is None:
+            print("MISSING TREE", t["mesh"])
+            continue
+        nt += 1
+        c = leaves.static_mesh_component
+        c.set_editor_property("affect_distance_field_lighting", False)      # crowns shade the ground from the sun, not from the sky
+        c.set_editor_property("affect_dynamic_indirect_lighting", False)
+        if far:
+            leaves.tags = [unreal.Name("Backdrop")]
+            trunk.tags = [unreal.Name("Backdrop")]
+            trunk.static_mesh_component.set_editor_property("affect_distance_field_lighting", False)
+        else:
             leaves.tags = [unreal.Name("Canopy")]              # (AVLKing stops drawing a crown that hides him from the camera)
-            c = leaves.static_mesh_component
             c.set_mobility(unreal.ComponentMobility.STATIONARY)
-            c.set_editor_property("affect_distance_field_lighting", False)      # crowns shade the ground from the sun, not from the sky
-        if blocker("SM_RD_Oak_%s_Trunk" % t["v"], t["pos"], t["yaw"], t["scale"]):
-            nb += 1
     # the map's edge: hidden walls that stop pawns only
     cube = eal.load_asset("/Engine/BasicShapes/Cube")
     half = layout["half"] - 1.0
@@ -743,7 +822,7 @@ def level(layout):
         c.set_editor_property("cast_shadow", False)
         c.set_visibility(False)
     les.save_current_level()
-    print("lookmine level: %s; %d props, %d trees, %d blockers, %d lamps, %d flames" % (counts, len(layout["props"]), len(layout["trees"]), nb, nl, nf))
+    print("lookmine level: %s; %d props, %d trees, %d blockers, %d lamps, %d flames" % (counts, len(layout["props"]), nt, nb, nl, nf))
 
 
 layout = json.load(open(os.path.join(SRC, "lookmine.json")))

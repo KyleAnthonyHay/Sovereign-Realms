@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Poppy_B",
+ "quads": 132,
+ "slots": [
+  "paint"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.169,
+   -0.226,
+   -0.022
+  ],
+  [
+   0.202,
+   0.215,
+   0.597
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

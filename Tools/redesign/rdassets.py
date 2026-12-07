@@ -107,21 +107,21 @@ def wheel(m, c, r, thick, axis="y", slot="wood", tint=(0.8, 0.74, 0.68), hub="me
 
 
 def lantern(m, c, s=1.0, light=0.8):
-    """A box lantern hanging with its top at c: an iron cap and foot, four corner bars, amber glass."""
+    """A box lantern hanging with its top at c: an iron cap and foot, four corner bars, amber glass; a lamp in it."""
     c = np.asarray(c, np.float64)
     w, h = 0.36 * s, 0.44 * s
     iron = (0.62, 0.6, 0.6)
     m.box(c + (0, 0, -0.03 * s), (w + 0.12 * s, w + 0.12 * s, 0.06 * s), "metal", tint=iron, ground=1.0)
     m.box(c + (0, 0, 0.03 * s), (w * 0.5, w * 0.5, 0.07 * s), "metal", tint=iron, ground=1.0)
-    m.box(c + (0, 0, -0.06 * s - h * 0.5), (w - 0.07 * s, w - 0.07 * s, h), "glow", ground=1.0, edges=False)
+    # (the glass's alpha is this lantern's own phase: the material's flicker reads it, so no two pulse together)
+    m.box(c + (0, 0, -0.06 * s - h * 0.5), (w - 0.07 * s, w - 0.07 * s, h), "glow", ground=1.0, edges=False, moss=float(m.rng.random()))
     for sx in (-1, 1):
         for sy in (-1, 1):
             m.box(c + (sx * (w * 0.5 - 0.02 * s), sy * (w * 0.5 - 0.02 * s), -0.06 * s - h * 0.5), (0.06 * s, 0.06 * s, h), "metal", tint=iron, ground=1.0)
     for sx, sy, sw, sd in ((0, -1, w, 0.04 * s), (0, 1, w, 0.04 * s), (-1, 0, 0.04 * s, w), (1, 0, 0.04 * s, w)):   # a bar across the middle of each pane
         m.box(c + (sx * (w * 0.5 - 0.02 * s), sy * (w * 0.5 - 0.02 * s), -0.06 * s - h * 0.5), (sw if sx == 0 else 0.045 * s, sd if sy == 0 else 0.045 * s, 0.05 * s), "metal", tint=iron, ground=1.0)
     m.box(c + (0, 0, -0.06 * s - h - 0.03 * s), (w + 0.08 * s, w + 0.08 * s, 0.06 * s), "metal", tint=iron, ground=1.0)
-    m.lights.append([c[0], c[1], c[2] - 0.06 * s - h * 0.5, light])
-    m.flames.append([c[0], c[1], c[2] - 0.06 * s - h * 0.72])
+    m.lights.append([c[0], c[1], c[2] - 0.06 * s - h * 0.5, light])       # (no flame: the glass and the lamp flicker instead)
 
 
 def chain(m, top, length, link=0.09):
@@ -764,12 +764,89 @@ def build_fern(v=0):
     return m
 
 
+# Flowers are real little voxel models, not cards (the owner, 7 Dec 2026: "too two-dimensional"): stems are columns with
+# thickness, leaves small blades, heads clusters; detail voxels of 3 to 11 cm; they look right from every side and cast
+# their own small shadows. Slot `paint` (a plain face: the colour is the tint). No under faces (never seen).
+GREENS = ("#5f9a2c", "#76b236", "#8cc63e", "#4c8424")
+
+
+def _stem(m, r, base, h, lean=(0.0, 0.0), t=0.04, col=None):
+    """A stem from base, h high, its top leaning by `lean` metres: one column. -> its top."""
+    base = np.asarray(base, np.float64)
+    top = base + np.array([lean[0], lean[1], h])
+    beam(m, base, top, t, t, "paint", K.hexc(col or GREENS[int(r.integers(0, 2))]) * r.uniform(0.85, 1.0), up=(0, 1, 0), edges=False, skip=("-x",))
+    return top
+
+
+def _leaf(m, r, base, yaw, L=0.2, w=0.06, rise=50.0):
+    """A blade from the foot of a stem, out and up."""
+    a = math.radians(yaw)
+    d = np.array([math.cos(a) * math.cos(math.radians(rise)), math.sin(a) * math.cos(math.radians(rise)), math.sin(math.radians(rise))])
+    base = np.asarray(base, np.float64)
+    beam(m, base, base + d * L, w, 0.03, "paint", K.hexc(GREENS[int(r.integers(0, 3))]) * r.uniform(0.85, 1.0), edges=False, skip=("-x",))
+
+
+def _poppy(m, r, base):
+    """A poppy: a thin stem, a cup of four red petals round a dark heart, a blade or two at the foot."""
+    h = r.uniform(0.38, 0.62)
+    top = _stem(m, r, base, h, (r.uniform(-0.05, 0.05), r.uniform(-0.05, 0.05)), 0.035)
+    red = K.hexc(("#d83a22", "#ee5030", "#c9301c")[int(r.integers(0, 3))])
+    yaw0 = r.uniform(0, 90)
+    for k in range(4):                                         # the petals lean out: a cup
+        Rk = rot_z(yaw0 + 90 * k) @ rot_y(-24)
+        c = top + Rk @ np.array([0.055, 0.0, 0.035])
+        m.box(c, (0.035, 0.115, 0.1), "paint", R=Rk, tint=red * r.uniform(0.88, 1.0), ground=1.0, edges=False)
+    m.box(top + (0, 0, 0.0), (0.085, 0.085, 0.03), "paint", R=rot_z(yaw0), tint=red * 0.8, ground=1.0, edges=False, skip=("-z",))
+    m.box(top + (0, 0, 0.035), (0.05, 0.05, 0.045), "paint", R=rot_z(yaw0), tint=K.hexc("#2a1c18"), ground=1.0, edges=False, skip=("-z",))
+    _leaf(m, r, np.asarray(base) + (0, 0, 0.02), r.uniform(0, 360), r.uniform(0.14, 0.22))
+
+
+def _bluebell(m, r, base):
+    """A bluebell: a stem that arches over, bells hanging down the side it leans to, blades at the foot."""
+    az = r.uniform(0, 2 * math.pi)
+    d = np.array([math.cos(az), math.sin(az)])
+    h1 = r.uniform(0.2, 0.3)
+    p1 = _stem(m, r, base, h1, d * 0.02, 0.035)
+    p2 = _stem(m, r, p1, r.uniform(0.12, 0.18), d * 0.09, 0.035)
+    p3 = _stem(m, r, p2, 0.05, d * 0.1, 0.03)
+    blue = [K.hexc(c) for c in ("#4a5fd0", "#6278e8", "#3848b0", "#7f92f0")]
+    for k, (pt, drop) in enumerate(((p3, 0.07), (p2 + (p3 - p2) * 0.3, 0.085), (p2 - (p2 - p1) * 0.25, 0.07), (p1 + (p2 - p1) * 0.3, 0.06))[:int(r.integers(3, 5))]):
+        c = np.array([pt[0] + d[0] * 0.035, pt[1] + d[1] * 0.035, pt[2] - drop])
+        # (a bell: one voxel, wider than deep, its lower corners lighter: the flared lip without a second box)
+        m.box(c, (0.075, 0.075, 0.085), "paint", R=rot_z(math.degrees(az)), tint=blue[int(r.integers(0, 4))] * r.uniform(0.9, 1.0), ground=1.25, edges=False)
+    for k in range(2):
+        _leaf(m, r, np.asarray(base) + (0, 0, 0.01), math.degrees(az) + 120 + k * 120 + r.uniform(-30, 30), r.uniform(0.16, 0.26), 0.05, r.uniform(55, 72))
+
+
+def _white(m, r, base):
+    """A white flower spike: an upright stem set with small white blossoms round it, smaller towards the tip."""
+    h = r.uniform(0.42, 0.72)
+    top = _stem(m, r, base, h, (r.uniform(-0.03, 0.03), r.uniform(-0.03, 0.03)), 0.035)
+    base = np.asarray(base, np.float64)
+    white = [K.hexc(c) for c in ("#f6f2e4", "#e8e2ce", "#fffdf2")]
+    n = int(r.integers(4, 7))
+    a0 = r.uniform(0, 360)
+    for k in range(n):
+        t = 0.42 + 0.56 * k / (n - 1)
+        s = 0.075 * (1.0 - 0.45 * k / (n - 1))
+        a = math.radians(a0 + k * 137.5)
+        c = base + (top - base) * t + np.array([math.cos(a), math.sin(a), 0]) * (0.02 + s * 0.5)
+        m.box(c, (s, s, s * 0.9), "paint", R=rot_z(math.degrees(a)), tint=white[int(r.integers(0, 3))], ground=1.0, edges=False)
+    m.box(top + (0, 0, 0.02), (0.045, 0.045, 0.05), "paint", tint=K.hexc("#e9d98c"), ground=1.0, edges=False, skip=("-z",))
+    _leaf(m, r, base + (0, 0, 0.02), r.uniform(0, 360), r.uniform(0.16, 0.24), 0.06, 40.0)
+    _leaf(m, r, base + (0, 0, 0.02), r.uniform(0, 360), r.uniform(0.12, 0.2), 0.06, 55.0)
+
+
 def build_flower(kind, v=0):
-    cells = dict(Bluebell=((3, 1), (0, 2)), Poppy=((1, 2), (2, 2)), WhiteFlower=((3, 2), (0, 3)))[kind]
+    """A clump: v 0 two flowers, v 1 three, within a hand of each other."""
     m = Mesh("SM_RD_%s_%s" % (kind, "AB"[v]), seed=540 + v + len(kind))
     r = m.rng
-    for k in range(1 + v):
-        cross(m, cells[(v + k) % 2], 2, 1.0, 1.0, (1, 1, 1), r.uniform(0, 180), (r.uniform(-0.25, 0.25) * k, r.uniform(-0.25, 0.25) * k, -0.02), sway=0.8)
+    one = dict(Bluebell=_bluebell, Poppy=_poppy, WhiteFlower=_white)[kind]
+    n = 2 + v
+    for k in range(n):
+        a = k * 2 * math.pi / n + r.uniform(-0.5, 0.5)
+        d = r.uniform(0.06, 0.2) if n > 1 else 0.0
+        one(m, r, (math.cos(a) * d, math.sin(a) * d, -0.02))
     return m
 
 

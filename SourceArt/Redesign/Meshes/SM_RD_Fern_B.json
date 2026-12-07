@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Fern_B",
+ "quads": 7,
+ "slots": [
+  "plants"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.765,
+   -0.681,
+   0.0
+  ],
+  [
+   0.689,
+   0.853,
+   0.732
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

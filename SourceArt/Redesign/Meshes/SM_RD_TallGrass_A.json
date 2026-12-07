@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_TallGrass_A",
+ "quads": 6,
+ "slots": [
+  "plants"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.637,
+   -0.429,
+   -0.02
+  ],
+  [
+   0.429,
+   0.641,
+   0.879
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

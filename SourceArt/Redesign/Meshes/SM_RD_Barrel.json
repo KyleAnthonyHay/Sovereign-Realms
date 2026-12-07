@@ -1,0 +1,25 @@
+{
+ "name": "SM_RD_Barrel",
+ "quads": 144,
+ "slots": [
+  "metal",
+  "wood",
+  "wood_end"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -0.379,
+   -0.379,
+   0.0
+  ],
+  [
+   0.379,
+   0.379,
+   0.95
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

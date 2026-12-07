@@ -1,0 +1,24 @@
+{
+ "name": "SM_RD_Planks",
+ "quads": 114,
+ "slots": [
+  "wood",
+  "wood_dark"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -1.577,
+   -0.649,
+   0.0
+  ],
+  [
+   1.54,
+   0.6,
+   0.49
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

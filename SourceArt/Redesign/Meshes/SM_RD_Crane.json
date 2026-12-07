@@ -1,0 +1,27 @@
+{
+ "name": "SM_RD_Crane",
+ "quads": 598,
+ "slots": [
+  "metal",
+  "rope",
+  "stone",
+  "wood",
+  "wood_dark"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -2.874,
+   -1.4,
+   0.0
+  ],
+  [
+   4.983,
+   1.4,
+   5.146
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

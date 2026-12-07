@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Bluebell_A",
+ "quads": 92,
+ "slots": [
+  "paint"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.213,
+   -0.314,
+   -0.022
+  ],
+  [
+   0.242,
+   0.212,
+   0.492
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

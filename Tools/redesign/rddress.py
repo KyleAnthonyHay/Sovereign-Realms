@@ -114,7 +114,7 @@ def ground_layers(F, worn, track_d, track_w, cell, x0, y0, seed=0, yards=()):
 
 RULES = dict(
     # things a square metre where their rule holds fully
-    rubble_toe=1.3, pebble_toe=2.6, pebble_track=1.4, pebble_worn=0.22, cobble_track=1.5, cutblock_worn=0.012,
+    rubble_toe=1.3, pebble_toe=1.8, pebble_track=0.8, pebble_worn=0.12, cobble_track=1.5, cutblock_worn=0.012,
     grass=3.4, tallgrass=0.7, fern=0.36, bluebell=0.55, poppy=0.12, white=0.3, weed=0.5, bush=0.02,
     ledge_flowers=1.9,        # the benches' ledges carry more flowers than open ground
     gap=0.36,                 # the share of undisturbed ground left bare of plants (natural gaps)

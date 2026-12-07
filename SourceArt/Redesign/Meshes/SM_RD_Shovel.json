@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Shovel",
+ "quads": 18,
+ "slots": [
+  "metal",
+  "wood"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.13,
+   -0.295,
+   -0.004
+  ],
+  [
+   0.13,
+   0.02,
+   1.258
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

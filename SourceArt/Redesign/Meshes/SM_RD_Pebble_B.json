@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Pebble_B",
+ "quads": 10,
+ "slots": [
+  "stone"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.068,
+   -0.11,
+   -0.012
+  ],
+  [
+   0.063,
+   0.057,
+   0.059
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

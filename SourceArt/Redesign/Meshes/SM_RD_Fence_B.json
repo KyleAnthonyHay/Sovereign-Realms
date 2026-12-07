@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Fence_B",
+ "quads": 12,
+ "slots": [
+  "wood",
+  "wood_end"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.17,
+   -0.17,
+   0.0
+  ],
+  [
+   0.17,
+   0.17,
+   1.205
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

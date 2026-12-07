@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_WhiteFlower_A",
+ "quads": 94,
+ "slots": [
+  "paint"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.168,
+   -0.095,
+   -0.021
+  ],
+  [
+   0.238,
+   0.166,
+   0.734
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

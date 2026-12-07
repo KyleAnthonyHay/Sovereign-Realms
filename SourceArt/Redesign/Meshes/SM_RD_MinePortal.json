@@ -1,0 +1,47 @@
+{
+ "name": "SM_RD_MinePortal",
+ "quads": 635,
+ "slots": [
+  "glow",
+  "metal",
+  "plank",
+  "stone",
+  "stone_dark",
+  "wood",
+  "wood_dark"
+ ],
+ "collision": "complex",
+ "bounds": [
+  [
+   -2.34,
+   -0.764,
+   -0.2
+  ],
+  [
+   2.34,
+   6.0,
+   3.956
+  ]
+ ],
+ "lights": [
+  [
+   -1.87,
+   -0.56,
+   1.622,
+   0.7
+  ],
+  [
+   1.87,
+   -0.56,
+   1.622,
+   0.7
+  ],
+  [
+   0.0,
+   3.3,
+   1.9,
+   1.0
+  ]
+ ],
+ "flames": []
+}

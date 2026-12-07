@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Bush_A",
+ "quads": 147,
+ "slots": [
+  "leaves"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.75,
+   -1.081,
+   0.175
+  ],
+  [
+   1.503,
+   0.75,
+   1.175
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

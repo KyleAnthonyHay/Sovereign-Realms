@@ -49,8 +49,8 @@ CHUNK = 112                                 # cells a chunk (56 m): 2 x 2 chunks
 TRACK = [(0.4, -40.0), (0.5, -8.0), (0.9, 2.0), (1.3, 10.0), (2.6, 22.0), (3.8, 31.0), (4.0, 38.0), (4.0, 48.0)]
 TRACK_W = 2.1
 PORTAL_X = 4.0
-SUN_GOLD = (115.0, 17.0)                    # where the sun stands at `vl.Time golden`: bearing (clockwise from north), elevation
-SUN_NOON = (53.0, 46.0)                     # and as the level is built (its midday): the day's arc is 150 degrees
+SUN_GOLD = (115.0, 20.0)                    # where the sun stands at `vl.Time golden`: bearing (clockwise from north), elevation
+SUN_NOON = (53.0, 54.0)                     # and as the level is built (its midday): the day's arc is 150 degrees
 CAMERA = dict(pos=(0.3, 0.0), eye=1.62, yaw=0.0, pitch=1.2, fov=75.0, width=1672, height=941)
 
 
@@ -89,30 +89,37 @@ def land():
     dw = d_out + (n(9.0, 1) - 0.5) * 3.4 * calm
     dwq = dw.reshape(BN // 2, 2, BN // 2, 2).mean(axis=(1, 3)).repeat(2, axis=0).repeat(2, axis=1)     # the plan in 1 m blocks
     # the benches: five lifts of 2.5 m; the front of a bench is bitten into (blocks taken out, half lifts left standing)
-    lifts = [0.0, 3.2, 6.6, 9.8, 13.0]
+    # the benches: six lifts, low and broad by the floor (a metre: one sees their grass from the ground), higher behind;
+    # round the mine's mouth the first lift is 3.5 m, so the tunnel has rock over it. (distance out, lift)
+    open_lifts = [(0.0, 1.0), (4.0, 1.5), (7.5, 2.0), (10.5, 2.5), (13.0, 2.5), (15.5, 3.0)]
+    mouth_lifts = [(0.0, 3.5), (3.5, 2.5), (7.0, 2.5), (10.5, 2.5), (13.0, 1.5), (15.5, 0.0)]
+    at_mouth = (np.abs(np.floor(X) + 0.5 - PORTAL_X) < 7.0) & (Y > 30.0)
     south = smooth(5.0, 19.0, Y + (n(11.0, 2) - 0.5) * 5.0)
     southq = south.reshape(BN // 4, 4, BN // 4, 4).mean(axis=(1, 3)).repeat(4, axis=0).repeat(4, axis=1)       # (in 2 m blocks)
-    nl = np.floor(5.0 * southq + 0.5).astype(int)                 # how many lifts stand here: five at the back, none at the way in
+    nl = np.floor(6.0 * southq + 0.5).astype(int)                 # how many lifts stand here: six at the back, none at the way in
     hb = np.zeros(X.shape)
     bench = np.zeros(X.shape, int)
     n5 = K.value_noise(np.floor(X) + 0.5, np.floor(Y) + 0.5, 3.5, SEED + 5, 2)
-    for k, t in enumerate(lifts):
+    for k in range(6):
+        t = np.where(at_mouth, mouth_lifts[k][0], open_lifts[k][0])
+        lift = np.where(at_mouth, mouth_lifts[k][1], open_lifts[k][1])
         on = (dwq > t) & (k < nl)
-        hb += 2.5 * on
+        hb += lift * on
         bench += on
-        front = on & (dwq < t + 1.0)
+        front = on & (dwq < t + 1.0) & (lift >= 2.0) & ~at_mouth
         hb -= np.where(front & (n5 > 0.7), 1.0, 0.0) + np.where(front & (n5 > 0.84), 0.5, 0.0)
+    RIM = 15.5
     far = smooth(62.0, 125.0, np.hypot(X, Y - 30.0)) * 11.0                      # the far land rises to a wooded skyline
     meadow = np.maximum(0.0, n(13.0, 7) - 0.42) * 1.7 * smooth(0.5, 5.0, d_out)
     # beyond the last bench: the natural hill, smooth (eighth slabs), as high as the benches it stands behind
-    rim = (12.5 + smooth(13.0, 30.0, dw) * 2.2 + (n(16.0, 6) - 0.5) * 2.6) * smooth(0.0, 1.0, south * 1.02)
-    natural = dwq > 13.0
+    rim = (12.5 + smooth(RIM, 32.0, dw) * 2.2 + (n(16.0, 6) - 0.5) * 2.6) * smooth(0.0, 1.0, south * 1.02)
+    natural = dwq > RIM
     H = np.where(natural, q(np.maximum(rim, meadow) + far, 0.125), np.where(hb >= 0.5, q(hb, 0.5), q(meadow, 0.125)))
     # the floor: all but level; the track dead level
     td = track_distance(X, Y)
     relief = q(np.maximum(0.0, n(6.0, 8) - 0.55) * 0.5 * smooth(2.5, 6.0, td), 0.125)
     H = np.where(floor, relief, H)
-    return dict(X=X, Y=Y, H=H, floor=floor, dwq=dwq, bench=bench * (~floor) * (dwq <= 13.0), south=south, td=td, d_out=d_out)
+    return dict(X=X, Y=Y, H=H, floor=floor, dwq=dwq, bench=bench * (~floor) * (dwq <= RIM), south=south, td=td, d_out=d_out)
 
 
 def carve_mouth(L):
@@ -252,8 +259,8 @@ def facing(runs, rng, shelter_at, skip=None):
         courses = []
         while z < hi - 1e-6:
             left = hi - z
-            ch = float(rng.choice([0.5, 0.625, 0.75, 0.875, 1.0], p=[0.16, 0.22, 0.28, 0.18, 0.16]))
-            if left - ch < 0.4:
+            ch = float(rng.choice([0.625, 0.75, 0.875, 1.0, 1.25], p=[0.12, 0.22, 0.26, 0.26, 0.14]))
+            if left - ch < 0.5:
                 ch = left
             courses.append((z, ch))
             z += ch
@@ -261,15 +268,15 @@ def facing(runs, rng, shelter_at, skip=None):
             top = ci == len(courses) - 1
             s = -0.22 - float(rng.uniform(0.0, 0.6))
             while s < L + 0.22:
-                bl = float(rng.choice([0.5, 0.625, 0.75, 0.875, 1.0, 1.125, 1.25, 1.5, 1.625], p=[0.08, 0.1, 0.16, 0.16, 0.16, 0.12, 0.1, 0.08, 0.04]))
+                bl = float(rng.choice([0.625, 0.75, 0.875, 1.0, 1.125, 1.25, 1.5, 1.75, 2.0], p=[0.06, 0.1, 0.14, 0.18, 0.14, 0.14, 0.12, 0.08, 0.04]))
                 a0, a1 = max(s, -0.22), min(s + bl, L + 0.22)
                 s += bl
                 if a1 - a0 < 0.2:
                     continue
-                prot = float(rng.choice([0.03, 0.06, 0.09, 0.125, 0.19, 0.25, 0.28], p=[0.1, 0.2, 0.22, 0.2, 0.14, 0.1, 0.04])) + rng.uniform(0, 0.004)
+                prot = float(rng.choice([0.03, 0.06, 0.09, 0.125, 0.19, 0.25, 0.31, 0.4], p=[0.08, 0.16, 0.2, 0.2, 0.14, 0.1, 0.08, 0.04])) + rng.uniform(0, 0.004)
                 if rng.random() < 0.035 and not top:
                     continue                                   # a block gone: the dark rock behind shows
-                depth = 0.55
+                depth = 0.7
                 h = ch - 0.012
                 zt = z0 + ch
                 if top:
@@ -280,8 +287,8 @@ def facing(runs, rng, shelter_at, skip=None):
                     continue
                 sh = shelter_at(c[0] + n[0] * 0.4, c[1] + n[1] * 0.4)
                 foot = max(0.0, 1.0 - (z0 - lo) / 1.2)
-                moss = float(np.clip(0.12 + 0.55 * sh + 0.35 * foot * rng.random() + (0.45 if top else 0.0) + rng.uniform(-0.15, 0.2), 0, 1))
-                tint = A.stone_tint(rng, 0.93, 0.065, 0.035) * (0.94 + 0.06 * (1.0 - foot))
+                moss = float(np.clip(0.04 + 0.5 * sh + 0.3 * foot * rng.random() + (0.35 if top else 0.0) + rng.uniform(-0.22, 0.14), 0, 1))
+                tint = A.stone_tint(rng, 0.9, 0.11, 0.045) * (0.95 + 0.05 * (1.0 - foot))
                 A.chipped(m, c, (a1 - a0 - 0.014, depth, h), "stone", R=R, tint=tint, moss=moss, chips=int(rng.choice([0, 1, 1, 2, 2, 3])), rng=rng,
                           cell=0.125, faces="front", ground=1.0)
                 count += 1
@@ -304,23 +311,31 @@ def far_oak(v):
 
 
 def place_trees(L, rng):
-    """Oaks: the hero's (authored), then the rim and the meadow's sides by rule: rim ground (beyond the last bench) and
-    meadow away from the track and the camera's sight, no closer than 8.5 m to each other."""
+    """Trees: the hero's (authored), then the rim and the meadow's sides by rule: rim ground (beyond the last bench) and
+    meadow away from the track and the camera's sight, no closer than 7 to 9.5 m to each other. They are the game's own
+    trees (the owner, 7 Dec 2026: "use the original trees"): /Game/Voxel/Meshes SM_Tree2_D (most), SM_Tree2_C (one in
+    five), SM_Tree2_B (the broad ones by the camera), trunk and leaves; kind 0 = D, 1 = C, 2 = B.
+    (rdassets.py's SM_RD_Oak_* stay in the repo, unused.)"""
     H, X, Y = L["H"], L["X"], L["Y"]
-    trees = [(-10.5, 9.5, 0, 1.1, 200.0), (15.5, 16.5, 1, 0.9, 40.0), (-12.5, -3.0, 2, 1.05, 100.0), (9.5, -6.5, 0, 1.0, 300.0), (-15.5, 12.5, 1, 0.8, 10.0)]
-    ok = ((L["dwq"] > 13.6) | ((~L["floor"]) & (L["south"] < 0.25) & (L["d_out"] > 3.0)))
+    trees = [(-8.8, 8.8, 2, 0.8, 200.0), (15.5, 16.5, 2, 0.75, 40.0), (-12.5, -3.0, 2, 0.85, 100.0), (-15.5, 12.5, 1, 0.95, 10.0)]
+    ok = ((L["dwq"] > 16.2) | ((~L["floor"]) & (L["south"] < 0.25) & (L["d_out"] > 3.0)))
     ok &= (X > PX0 + 3) & (X < PX0 + PN * CELL - 3) & (Y > PY0 + 3) & (Y < PY0 + PN * CELL - 3)
-    ok &= ~((np.abs(X - track_x(Y)) < 9.0) & (Y < 16.0))
+    ok &= ~((np.abs(X - track_x(Y)) < 15.0) & (Y < 18.0))            # the way in stays open (the overview sees the yard, not crowns)
+    # and the evening sun's way to the foreground: no crown between it and the track's first metres (bearing 85 to 145 from there)
+    sb = np.degrees(np.arctan2(X - 0.5, Y - 6.0))
+    ok &= ~((sb > 85.0) & (sb < 145.0) & (np.hypot(X - 0.5, Y - 6.0) < 48.0))
     cand = np.argwhere(ok)
     rng.shuffle(cand)
     pts = [(t[0], t[1]) for t in trees]
     for (i, j) in cand[:9000]:
         x, y = X[i, j], Y[i, j]
-        rim = L["dwq"][i, j] > 13.6 and L["south"][i, j] > 0.5
+        rim = L["dwq"][i, j] > 16.2 and L["south"][i, j] > 0.5
         gap = 7.6 if rim else 9.5
         if all((x - px) ** 2 + (y - py) ** 2 > gap * gap for (px, py) in pts):
             pts.append((x, y))
-            trees.append((float(x), float(y), int(rng.integers(0, 3)), float(rng.uniform(0.58, 0.8) if rim else rng.uniform(0.8, 1.1)), float(rng.uniform(0, 360))))
+            kind = 1 if rng.random() < 0.2 else 0
+            sc = rng.uniform(0.8, 1.05) if kind == 1 else rng.uniform(1.0, 1.45)
+            trees.append((float(x), float(y), kind, float(sc), float(rng.uniform(0, 360))))
     return trees
 
 
@@ -347,29 +362,32 @@ def props(L):
         ("SM_RD_Planks", 3.6, 11.6, 24.0, 1.0, []), ("SM_RD_Crate_B", 4.6, 9.9, 12.0, 1.0, []), ("SM_RD_Crate_A", 9.6, 18.2, 40.0, 1.0, []),
         ("SM_RD_Barrel",) + wall(-2.0, 0.55) + (0.0, 1.0, []), ("SM_RD_Barrel", 10.6, 17.4, 30.0, 0.95, []),
         ("SM_RD_Pickaxe",) + wall(-1.1, 0.2) + (26.0, 1.0, []), ("SM_RD_Shovel",) + wall(-0.55, 0.2) + (26.0, 1.0, []),
-        ("SM_RD_LanternPost", -3.35, 4.7, 4.0, 1.0, []), ("SM_RD_LanternPost", 8.2, 31.0, 200.0, 0.9, []),
+        ("SM_RD_LanternPost", -3.1, 4.8, 4.0, 1.0, []), ("SM_RD_LanternPost", 8.2, 31.0, 200.0, 0.9, []),
         ("SM_RD_Crate_A", 7.9, 37.6, -15.0, 1.0, []), ("SM_RD_Barrel", 0.3, 38.4, 0.0, 1.0, []), ("SM_RD_Crate_B", 0.9, 37.3, 50.0, 1.0, []),
         ("SM_RD_Planks", 8.6, 35.0, 80.0, 1.0, []),
     ]
     # the fence in the foreground: bays from post to post along a line, an end post
-    line = [(-3.0, -1.4), (-2.6, 0.4), (-2.2, 2.2), (-1.8, 4.0)]
+    line = [(-5.6, 2.5), (-3.85, 2.75), (-2.15, 3.0), (-0.95, 3.35)]
     for (a, b) in zip(line[:-1], line[1:]):
         yaw = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
         sc = math.hypot(b[0] - a[0], b[1] - a[1]) / 2.4
         P.append(("SM_RD_Fence_A", a[0], a[1], yaw, sc, []))
-    P.append(("SM_RD_Fence_B", line[-1][0], line[-1][1], 77.0, 1.0, []))
+    P.append(("SM_RD_Fence_B", line[-1][0], line[-1][1], 16.0, 1.0, []))
     return [dict(mesh=p[0], pos=[round(p[1], 3), round(p[2], 3), round(height_at(L, p[1], p[2]), 3)], yaw=p[3], scale=p[4], tags=p[5]) for p in P]
 
 
-HERO = [  # the foreground's own dressing (kind, x, y, yaw, scale): what the eye-level view is composed with
-    ("SM_RD_CutBlock_D", 3.3, 2.6, 28.0, 1.0), ("SM_RD_CutBlock_A", -0.7, 5.3, 12.0, 0.95), ("SM_RD_Rubble_B", 1.9, 3.4, 40.0, 0.7), ("SM_RD_Rubble_A", 0.3, 6.4, 0.0, 0.6),
-    ("SM_RD_Cobble_B", 1.2, 2.3, 30.0, 1.1), ("SM_RD_Cobble_A", 2.1, 3.0, 80.0, 1.0), ("SM_RD_Rubble_E", -2.4, 8.2, 60.0, 0.9), ("SM_RD_CutBlock_C", -5.2, 9.9, 20.0, 1.0),
-    ("SM_RD_Fern_A", -3.1, 2.7, 0.0, 1.35), ("SM_RD_Fern_A", -2.9, 1.4, 70.0, 1.2), ("SM_RD_Fern_B", -3.7, 4.6, 30.0, 1.2), ("SM_RD_Fern_A", 3.6, 1.5, 10.0, 1.4),
-    ("SM_RD_Fern_B", 4.6, 2.9, 120.0, 1.25), ("SM_RD_Fern_A", 5.2, 1.7, 200.0, 1.3), ("SM_RD_Fern_B", 2.9, 1.2, 50.0, 1.1), ("SM_RD_Fern_B", -1.5, 2.2, 20.0, 1.0),
-    ("SM_RD_Bluebell_B", -1.4, 3.1, 0.0, 1.1), ("SM_RD_Bluebell_A", -1.1, 3.6, 40.0, 1.0), ("SM_RD_Bluebell_B", -1.5, 2.6, 80.0, 1.05), ("SM_RD_Bluebell_B", 4.3, 1.6, 0.0, 1.2),
-    ("SM_RD_Bluebell_A", 4.9, 2.3, 60.0, 1.1), ("SM_RD_Bluebell_B", 3.9, 3.8, 20.0, 1.0), ("SM_RD_Poppy_B", -0.9, 4.4, 0.0, 1.1), ("SM_RD_Poppy_A", -1.3, 4.9, 50.0, 1.0),
-    ("SM_RD_WhiteFlower_B", -2.7, 2.0, 0.0, 1.1), ("SM_RD_WhiteFlower_A", -2.6, 3.0, 30.0, 1.15), ("SM_RD_WhiteFlower_B", -1.4, 4.0, 70.0, 1.0),
-    ("SM_RD_TallGrass_A", -2.5, 2.5, 0.0, 1.2), ("SM_RD_TallGrass_B", -2.0, 1.5, 40.0, 1.1), ("SM_RD_TallGrass_A", 3.2, 2.0, 0.0, 1.2), ("SM_RD_TallGrass_B", 4.1, 1.1, 90.0, 1.15),
+HERO = [  # the foreground's own dressing (kind, x, y, yaw, scale): what the eye-level view is composed with. (From 1.62 m
+    # up with this lens the ground is seen from 4 m on, and 0.77 m to a side per metre of distance: nearer things show their tops.)
+    ("SM_RD_CutBlock_D", 2.95, 5.7, 28.0, 1.0), ("SM_RD_CutBlock_A", -0.55, 6.1, 12.0, 0.95), ("SM_RD_Rubble_B", 1.9, 6.4, 40.0, 0.7), ("SM_RD_Rubble_A", 0.3, 7.4, 0.0, 0.6),
+    ("SM_RD_Cobble_B", 1.0, 5.0, 30.0, 1.1), ("SM_RD_Cobble_A", 1.8, 5.6, 80.0, 1.0), ("SM_RD_Rubble_E", -2.6, 8.4, 60.0, 0.9), ("SM_RD_CutBlock_C", -5.2, 9.9, 20.0, 1.0),
+    ("SM_RD_Fern_A", 2.75, 3.6, 10.0, 1.35), ("SM_RD_Fern_B", 3.35, 4.6, 120.0, 1.3), ("SM_RD_Fern_A", 2.3, 2.8, 200.0, 1.25), ("SM_RD_Fern_A", 3.9, 5.6, 50.0, 1.3),
+    ("SM_RD_Fern_A", -2.7, 4.3, 0.0, 1.4), ("SM_RD_Fern_B", -2.9, 5.7, 30.0, 1.3), ("SM_RD_Fern_A", -1.6, 2.5, 70.0, 1.2), ("SM_RD_Fern_B", -3.6, 6.6, 20.0, 1.2),
+    ("SM_RD_Bluebell_B", 2.75, 4.0, 0.0, 1.2), ("SM_RD_Bluebell_B", 2.3, 3.2, 60.0, 1.2), ("SM_RD_Bluebell_A", 3.5, 5.0, 20.0, 1.1), ("SM_RD_Bluebell_B", 3.1, 3.6, 100.0, 1.1),
+    ("SM_RD_Bluebell_B", -1.25, 3.9, 0.0, 1.1), ("SM_RD_Bluebell_A", -1.45, 4.4, 40.0, 1.0), ("SM_RD_Bluebell_B", -1.05, 3.2, 80.0, 1.1), ("SM_RD_Bluebell_B", -2.3, 5.0, 30.0, 1.0),
+    ("SM_RD_Poppy_B", -0.8, 5.3, 0.0, 1.1), ("SM_RD_Poppy_A", -1.1, 5.8, 50.0, 1.0), ("SM_RD_Poppy_A", -0.6, 5.0, 100.0, 0.9),
+    ("SM_RD_WhiteFlower_B", -1.3, 3.4, 0.0, 1.15), ("SM_RD_WhiteFlower_A", -2.4, 3.7, 30.0, 1.15), ("SM_RD_WhiteFlower_B", -1.5, 4.9, 70.0, 1.0),
+    ("SM_RD_TallGrass_A", -2.5, 3.3, 0.0, 1.2), ("SM_RD_TallGrass_B", -1.65, 3.7, 40.0, 1.1), ("SM_RD_TallGrass_A", 3.0, 3.8, 0.0, 1.2), ("SM_RD_TallGrass_B", 2.5, 2.8, 90.0, 1.15),
+    ("SM_RD_Grass_A", -1.2, 4.6, 0.0, 1.1), ("SM_RD_Grass_B", 2.6, 4.7, 0.0, 1.1), ("SM_RD_Grass_A", 3.3, 5.3, 40.0, 1.0), ("SM_RD_Grass_C", -2.0, 5.5, 0.0, 1.1),
 ]
 
 
@@ -387,7 +405,8 @@ def build(preview=False, meshes=True):
     MX, MY = D.grid_xy((PN * MF, PN * MF), CELL / MF, PX0, PY0)
     plist = props(L)
     yards = [(-4.6, 22.5, 5.5), (-5.0, 14.5, 5.0), (5.0, 11.0, 5.0), (4.6, 20.4, 3.0), (PORTAL_X, L["portal_y"] - 2.0, 5.5), (8.5, 33.0, 4.0)]
-    layers = D.ground_layers(FM, D.up(floor.astype(float), MF, 0), track_distance(MX, MY), TRACK_W, CELL / MF, PX0, PY0, SEED, yards)
+    track_w = 1.45 + (TRACK_W - 1.45) * smooth(5.0, 13.0, MY)       # (narrower where it leaves the quarry: the foreground's plants stand at its edge)
+    layers = D.ground_layers(FM, D.up(floor.astype(float), MF, 0), track_distance(MX, MY), track_w, CELL / MF, PX0, PY0, SEED, yards)
     # (the mine's threshold and the shed's door: cobbles; the tunnel's floor: bare earth)
     th = np.exp(-(((MX - PORTAL_X) / 2.4) ** 2 + ((MY - (L["portal_y"] - 1.6)) / 1.8) ** 2))
     layers["cobble"] = np.clip(np.maximum(layers["cobble"], th * 1.1 * (0.6 + 0.6 * K.value_noise(MX, MY, 1.5, 77))), 0, 1)
@@ -398,7 +417,7 @@ def build(preview=False, meshes=True):
     Image.fromarray(maskA[::-1], "RGBA").save(os.path.join(OUT, "T_LookMine_MaskA.png"))
     Image.fromarray(maskB[::-1], "RGBA").save(os.path.join(OUT, "T_LookMine_MaskB.png"))
     # ---- the quarry's facing (on the land as it was before the mouth was cut, so the face over the tunnel is dressed)
-    zone = (L["dwq"] > -1.5) & (L["dwq"] < 14.5)
+    zone = (L["dwq"] > -1.5) & (L["dwq"] < 17.0)
     Hface = np.where(L["slot"], L["Horig"], L["H"])
     runs = wall_runs(Hface[win], PX0, PY0, CELL, zone[win]) + wall_runs(L["H"][win], PX0, PY0, CELL, L["slot"][win] | ndi.binary_dilation(L["slot"][win]))
     slot_x = (BX0 + L["slot_j"][0] * CELL, BX0 + L["slot_j"][1] * CELL)
@@ -428,7 +447,7 @@ def build(preview=False, meshes=True):
         e = row
         while e + 1 < i1 and float(L["Horig"][e + 1, L["slot_j"][0]:L["slot_j"][1]].max()) == ho:
             e += 1
-        if ho >= 4.0:
+        if ho >= 3.4:
             y0_, y1_ = BY0 + row * CELL, BY0 + (e + 1) * CELL
             face_mesh.box(((slot_x[0] + slot_x[1]) * 0.5, (y0_ + y1_) * 0.5, (3.25 + ho) * 0.5), (slot_x[1] - slot_x[0], y1_ - y0_, ho - 3.25), "quarry_back", top="ground",
                           ground=1.0, edges=False)
@@ -440,7 +459,7 @@ def build(preview=False, meshes=True):
     for (tx, ty, tv, ts, tyaw) in trees:
         tree_d = np.minimum(tree_d, np.hypot(PXg - tx, PYg - ty))
     keep = [(p["pos"][0], p["pos"][1], {"SM_RD_Shed": 3.6, "SM_RD_Crane": 2.6, "SM_RD_Cart": 1.5, "SM_RD_MinePortal": 2.4, "SM_RD_Planks": 1.6}.get(p["mesh"], 0.75)) for p in plist]
-    keep += [(tx, ty, 0.9 * ts) for (tx, ty, tv, ts, tyaw) in trees]
+    keep += [(tx, ty, 1.3 * ts) for (tx, ty, tv, ts, tyaw) in trees]
     keep += [(h[1], h[2], 0.45) for h in HERO]
     keep.append((CAMERA["pos"][0], CAMERA["pos"][1], 1.3))
     is_ledge = L["bench"][win] > 0
@@ -465,6 +484,7 @@ def build(preview=False, meshes=True):
     chunks = dict(ground=[], facing=[], scatter=[], plants=[], backdrop=[])
     counts = {}
     stats = dict(blocks=nblocks, vines=nv)
+    far_trees = []
     built = []
     if meshes:
         lip = np.clip(layers["grass"][1::2, 1::2] * 1.2, 0, 1)
@@ -514,24 +534,23 @@ def build(preview=False, meshes=True):
         hole = np.zeros(Hb.shape, bool)
         hole[PI // f:(PI + PN) // f, PJ // f:(PJ + PN) // f] = True
         ring = terrain("SM_LookMine_Ring", Hb, BX0, BY0, CELL * f, np.ones(Hb.shape), np.zeros(Hb.shape, bool), hole, skirt=4.0)
-        fo = [far_oak(v) for v in range(3)]
+        # the ring's woods: the game's trees again, their far meshes (SM_Tree2_*_L2), placed by the editor's builder
         tr = np.random.default_rng(SEED + 9)
         pts = []
-        nfar = 0
-        for _ in range(4000):
+        for _ in range(5000):
             x, y = tr.uniform(BX0 + 4, BX0 + BN * CELL - 4), tr.uniform(BY0 + 4, BY0 + BN * CELL - 4)
             if PX0 - 2 < x < PX0 + PN * CELL + 2 and PY0 - 2 < y < PY0 + PN * CELL + 2:
                 continue
-            if any((x - a) ** 2 + (y - b) ** 2 < 90.0 for (a, b) in pts):
+            if any((x - a) ** 2 + (y - b) ** 2 < 64.0 for (a, b) in pts):
                 continue
             pts.append((x, y))
-            g = tr.uniform(0.8, 1.0)
-            ring.add(fo[int(tr.integers(0, 3))], (x, y, float(Hb[int((y - BY0) / (CELL * f)), int((x - BX0) / (CELL * f))])), tr.uniform(0, 360), tr.uniform(0.8, 1.3), (g, g, g))
-            nfar += 1
+            kind = 1 if tr.random() < 0.25 else 0
+            far_trees.append(dict(mesh="SM_Tree2_%s" % "DC"[kind], far=True, pos=[round(x, 2), round(y, 2), round(float(Hb[int((y - BY0) / (CELL * f)), int((x - BX0) / (CELL * f))]) - 0.1, 2)],
+                                  scale=round(float(tr.uniform(0.9, 1.2) if kind else tr.uniform(1.1, 1.6)), 3), yaw=round(float(tr.uniform(0, 360)), 1)))
+        stats["far_trees"] = len(far_trees)
         ring.export(OUT)
         chunks["backdrop"].append(ring.name)
         built.append(ring)
-        stats["far_oaks"] = nfar
     # ---- the layout
     cam = dict(CAMERA)
     cam["pos"] = [CAMERA["pos"][0], CAMERA["pos"][1], height_at(L, *CAMERA["pos"]) + CAMERA["eye"]]
@@ -540,7 +559,8 @@ def build(preview=False, meshes=True):
         spawn=dict(pos=[0.5, -5.0, height_at(L, 0.5, -5.0)], yaw=90.0),
         mask=dict(x0=PX0, y0=PY0, size=PN * CELL), half=PN * CELL * 0.5, centre=[PX0 + PN * CELL * 0.5, PY0 + PN * CELL * 0.5],
         chunks=chunks, props=plist,
-        trees=[dict(v="ABC"[tv], pos=[round(tx, 2), round(ty, 2), round(height_at(L, tx, ty) - 0.1, 2)], scale=round(ts, 3), yaw=round(tyaw, 1)) for (tx, ty, tv, ts, tyaw) in trees],
+        trees=[dict(mesh="SM_Tree2_%s" % "DCB"[tv], v="ABC"[tv], pos=[round(tx, 2), round(ty, 2), round(height_at(L, tx, ty) - 0.12, 2)], scale=round(ts, 3), yaw=round(tyaw, 1))
+               for (tx, ty, tv, ts, tyaw) in trees] + far_trees,
         portal=dict(pos=[PORTAL_X, L["portal_y"] - 0.25, 0.0]), counts=counts, stats=stats)
     with open(os.path.join(K.OUT, "lookmine.json"), "w") as fjs:
         json.dump(layout, fjs, indent=1)
@@ -561,7 +581,9 @@ def previews(L, layout, built, layers):
         m.add(A.get(p["mesh"]), p["pos"], p["yaw"], p["scale"])
         scene.append(m)
     for t in layout["trees"]:
-        for part in ("Trunk", "Leaves"):
+        if t.get("far"):
+            continue
+        for part in ("Trunk", "Leaves"):                        # (the preview stands rdassets' oaks in for the game's trees)
             m = Mesh("t")
             m.add(A.get("SM_RD_Oak_%s_%s" % (t["v"], part)), t["pos"], t["yaw"], t["scale"])
             scene.append(m)

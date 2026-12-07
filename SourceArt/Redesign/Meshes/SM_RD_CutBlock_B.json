@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_CutBlock_B",
+ "quads": 16,
+ "slots": [
+  "stone"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.375,
+   -0.25,
+   0.0
+  ],
+  [
+   0.375,
+   0.25,
+   0.44
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

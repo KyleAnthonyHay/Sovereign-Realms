@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Rubble_B",
+ "quads": 39,
+ "slots": [
+  "stone"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.465,
+   -0.14,
+   -0.052
+  ],
+  [
+   0.346,
+   0.445,
+   0.29
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}
