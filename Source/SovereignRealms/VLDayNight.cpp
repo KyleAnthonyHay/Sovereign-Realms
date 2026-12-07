@@ -488,15 +488,15 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	// distance nor a greatest opacity (the engine says so), is twice as thick in the Valley's low second layer, thicker
 	// again in the golden hours, and lit by a sun made stronger then, scattering forward. So, from the camera's REACH
 	// (how far along its line the ground it looks at lies):
-	//   the start    both fogs begin beyond the ground in the middle of the screen: at the distance of the ground a little over it
+	//   the start    both fogs begin beyond the ground on the screen: at the distance of the ground just under its top edge
 	//                (HazeStartTop of the way from the middle to the top edge; never a ray flatter than HazeStartFlat
 	//                degrees: beyond that is the horizon's haze), eased in between a reach of HazeStartFrom and
-	//                HazeStartTo (30 .. 90 m: the close shallow view is as it was). The volumetric fog fades in over
-	//                HazeStartFade of that distance, so there is no line, and the far part of the picture keeps a thin veil.
-	//   the density  what is beyond it thins with the reach as it does with the height: HazeNear .. HazeFar (60 .. 400 m)
+	//                HazeStartTo (15 .. 50 m: the closest views keep their horizon haze). The volumetric fog fades in over
+	//                HazeStartFade of that distance, so there is no line.
+	//   the density  what is beyond it thins with the reach as it does with the height: HazeNear .. HazeFar (30 .. 200 m)
 	//                is to the reach what HazeFrom .. HazeTo is to the height; the greater of the two counts.
 	//   the shafts   the lights' scattering in the volumetric fog goes down to FarShafts with the same measure.
-	float Clear = 0.f, FogStart = 0.f, Unveiled = 0.f;
+	float Clear = 0.f, FogStart = 0.f, Unveiled = 0.f, High = 0.f;
 	{
 		const APlayerController* PC = World->GetFirstPlayerController();
 		if (const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr)
@@ -515,6 +515,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			}
 			const float From = VLDNTune(TEXT("HazeFrom"), 12000.f);
 			Clear = DNSmooth(From, FMath::Max(VLDNTune(TEXT("HazeTo"), 50000.f), From + 100.f), float(Eye.Z) - GroundZ);
+			High = FMath::RoundToFloat(Clear * 40.f) / 40.f;
 			// the reach: nothing for a view that looks out level (its ground is the horizon)
 			const float Down = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(-float(Dir.Z), -1.f, 1.f)));
 			const float Looks = DNSmooth(2.f, 6.f, Down);
@@ -542,9 +543,9 @@ void UVLDayNight::Apply(float DeltaSeconds)
 				}
 				const float Height = ReachHeight;
 				const float Reach = FMath::Min(Along(Height, FMath::Max(Down, Flat)), 400000.f) * Looks;
-				const float Near = VLDNTune(TEXT("HazeNear"), 6000.f);
-				Clear = FMath::Max(Clear, DNSmooth(Near, FMath::Max(VLDNTune(TEXT("HazeFar"), 40000.f), Near + 100.f), Reach));
-				// the ground a little over the middle of the screen, measured along the view (the fogs' start is a plane across it)
+				const float Near = VLDNTune(TEXT("HazeNear"), 3000.f);
+				Clear = FMath::Max(Clear, DNSmooth(Near, FMath::Max(VLDNTune(TEXT("HazeFar"), 20000.f), Near + 100.f), Reach));
+				// the ground just under the top of the screen, measured along the view (the fogs' start is a plane across it)
 				float Aspect = 16.f / 9.f;
 				int32 SizeX = 0, SizeY = 0;
 				PC->GetViewportSize(SizeX, SizeY);
@@ -553,10 +554,10 @@ void UVLDayNight::Apply(float DeltaSeconds)
 					Aspect = float(SizeX) / float(SizeY);
 				}
 				const float HalfV = FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Cam->GetFOVAngle(), 5.f, 150.f) * 0.5f)) / Aspect));
-				const float Up = HalfV * FMath::Clamp(VLDNTune(TEXT("HazeStartTop"), 0.2f), 0.f, 1.f);
+				const float Up = HalfV * FMath::Clamp(VLDNTune(TEXT("HazeStartTop"), 0.9f), 0.f, 1.f);
 				const float Far = FMath::Min(Along(Height, FMath::Max(Down - Up, Flat)) * FMath::Cos(FMath::DegreesToRadians(Up)), 600000.f);
-				const float StartFrom = VLDNTune(TEXT("HazeStartFrom"), 3000.f);
-				Unveiled = Looks * DNSmooth(StartFrom, FMath::Max(VLDNTune(TEXT("HazeStartTo"), 9000.f), StartFrom + 100.f), Reach);
+				const float StartFrom = VLDNTune(TEXT("HazeStartFrom"), 1500.f);
+				Unveiled = Looks * DNSmooth(StartFrom, FMath::Max(VLDNTune(TEXT("HazeStartTo"), 5000.f), StartFrom + 100.f), Reach);
 				FogStart = Far * Unveiled;
 				// (in steps of a fortieth of itself, and nothing under 5 m)
 				FogStart = FogStart < 500.f ? 0.f : FMath::Exp(FMath::RoundToFloat(FMath::Loge(FogStart) * 40.f) / 40.f);
@@ -569,7 +570,17 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	// (the first and the last third of a minute of the day, the sun under a hand high: its light comes through so much
 	// air that the land is darker than at night, and it was the lit fog that made the picture. Where the fog has been
 	// taken off the view, the sky light and the exposure give that light back: LowSunSky, LowSunExposure)
-	const float LowSun = Unveiled * DNSmooth(-3.f, 1.f, SunElev) * (1.f - DNSmooth(VLDNTune(TEXT("LowSunFrom"), 5.f), FMath::Max(VLDNTune(TEXT("LowSunTo"), 16.f), 6.f), SunElev));
+	// (2026-12-07, the owner's second look: "too dark and muddy": the grass olive-brown, the shadows near black, no warm
+	// dawn. The fill now reaches through the whole golden hour (LowSunFrom 10 .. LowSunTo 32 degrees of sun), is
+	// stronger, comes from a BLUER sky (LowSunBlue of the way to LowSunSkyR/G/B: the shadows a soft cool blue beside
+	// the sun's gold, the grass green again) and with a little exposure. A level built at golden hour (the Valley: a
+	// deep orange sun twice as strong, a grade made for it) has its own two numbers, for now the same: LowSunSkyGold,
+	// LowSunExposureGold. The troops' rim light is not touched)
+	const float LowSunFrom = VLDNTune(TEXT("LowSunFrom"), 10.f);
+	// (from the whole map's height the fill is LowSunFar of itself: there the shadows are what gives the land its shape)
+	const float LowSun = Unveiled * FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("LowSunFar"), 0.4f), 0.f, 1.f), High) * DNSmooth(-3.f, 1.f, SunElev) * (1.f - DNSmooth(LowSunFrom, FMath::Max(VLDNTune(TEXT("LowSunTo"), 32.f), LowSunFrom + 1.f), SunElev));
+	const float LowSunSky = bGoldLevel ? VLDNTune(TEXT("LowSunSkyGold"), 3.f) : VLDNTune(TEXT("LowSunSky"), 3.f);
+	const float LowSunExposure = bGoldLevel ? VLDNTune(TEXT("LowSunExposureGold"), 0.4f) : VLDNTune(TEXT("LowSunExposure"), 0.4f);
 	const float HazeK = FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("FarHaze"), 0.1f), 0.f, 1.f), Clear);
 	const float ShaftK = FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("FarShafts"), 0.5f), 0.f, 1.f), Clear);
 
@@ -647,9 +658,11 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		// (the night's fill, 2026-12-05, the owner: "I don't think the shadows need to be as deep in the night": the sky
 		// light at night 5 times the level's, was 2.6; the moon 1.5 lux, was 1.25; the exposure +0.3, was -0.1; no added
 		// contrast, was 1.04. What the moon does not reach is dim blue, not black; it still reads as night)
-		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 5.f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold) * (1.f + VLDNTune(TEXT("LowSunSky"), 1.2f) * LowSun);
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 5.f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold) * (1.f + LowSunSky * LowSun);
 		SkyC->SetIntensity(SkyIntensity0 * K);
-		SkyC->SetLightColor(DNMix(FLinearColor(VLDNTune(TEXT("NightSkyR"), 0.72f), VLDNTune(TEXT("NightSkyG"), 0.84f), 1.f), SkyColor0, Light));
+		const FLinearColor LowSunColor(VLDNTune(TEXT("LowSunSkyR"), 0.62f), VLDNTune(TEXT("LowSunSkyG"), 0.80f), VLDNTune(TEXT("LowSunSkyB"), 1.f));
+		const FLinearColor DayColor = DNMix(SkyColor0, LowSunColor, VLDNTune(TEXT("LowSunBlue"), 0.6f) * LowSun);
+		SkyC->SetLightColor(DNMix(FLinearColor(VLDNTune(TEXT("NightSkyR"), 0.72f), VLDNTune(TEXT("NightSkyG"), 0.84f), 1.f), DayColor, Light));
 	}
 	if (UExponentialHeightFogComponent* FogC = Fog ? Fog->GetComponent() : nullptr)
 	{
@@ -702,7 +715,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	if (Grade)
 	{
 		FPostProcessSettings& S = Grade->Settings;
-		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), 0.3f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold + VLDNTune(TEXT("LowSunExposure"), 0.f) * LowSun;
+		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), 0.3f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold + LowSunExposure * LowSun;
 		S.WhiteTemp = FMath::Lerp(WhiteTemp0, VLDNTune(TEXT("NightTemp"), 5900.f), Dark) + VLDNTune(TEXT("GoldTemp"), 500.f) * Gold;
 		const float Sat = FMath::Lerp(1.f, VLDNTune(TEXT("NightSat"), 0.85f), Dark) * (1.f + VLDNTune(TEXT("GoldSat"), 0.06f) * Gold);
 		S.ColorSaturation = FVector4(Saturation0.X * Sat, Saturation0.Y * Sat, Saturation0.Z * Sat, Saturation0.W);
