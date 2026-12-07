@@ -144,6 +144,9 @@ private:
 	FLinearColor FogHaze0 = FLinearColor::Black;
 	float FogHazeExp0 = 4.f, Mie0 = 1.f;
 	float FogSecond0 = 0.f, Aerial0 = 1.f;          // (the second fog layer's density, the atmosphere's aerial perspective: eased down as the camera climbs)
+	float FogStart0 = 0.f, VolStart0 = 0.f, VolFade0 = 0.f;      // (where the height fog and the volumetric fog begin, and the latter's fade in: pushed out beyond the ground the camera looks at)
+	FVector ReachEye = FVector(1e12), ReachDir = FVector::ZeroVector;      // (the camera the reach was last worked out for, and its height over the ground it looks at)
+	float ReachHeight = 0.f;
 	// a level built at golden hour (the Valley): its midday is worked out from what it was built with (Find, Apply)
 	bool bGoldLevel = false;
 	float BuiltLux = 0.f;

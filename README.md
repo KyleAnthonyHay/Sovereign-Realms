@@ -3463,6 +3463,27 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
     still shines from every distance.
   - *The camera*: Battlefield (shallow) is 5 degrees under the horizontal close in (was 11) and stays low for longer
     (the zoom to the power 1.5), 30.5 all the way out as before; the hero's Battlefield pitch -2.5 .. -17 (was -6 .. -23).
+- **The haze begins beyond what the camera looks at** (the owner, 2026-12-07: "still gotta fix the haze at some zoom
+  out levels ... particularly at dawn"; pictures: `Saved/Screenshots/VL/haze_before_*.png`, `haze_after_*.png`). Half
+  way out the eye is 50 to 150 m up, under `HazeFrom`, and looks at its ground along a line of 150 to 400 m. What lay
+  on that line was not the height fog (the Valley's starts 250 m out and is at most half opaque) but the **volumetric
+  fog** of the first 120 / 200 m, which knows neither a start distance nor a greatest opacity, takes the Valley's
+  thick low second layer whole, and is lit by the golden hours' stronger sun: with `r.VolumetricFog 0` the same view
+  had no haze at all. So the fog now follows the camera's **reach** (how far along its line the ground it looks at
+  lies; the eye's height over THAT ground, found along the line, and only again once the camera has moved):
+  - *The start*: both fogs (`StartDistance`, `VolumetricFogStartDistance`) begin at the distance of the ground a
+    little over the middle of the screen (`HazeStartTop` 0.2 of the way to its top edge; no ray flatter than
+    `HazeStartFlat` 3 degrees), eased in between a reach of 30 m and 90 m (`HazeStartFrom`, `HazeStartTo`), and the
+    volumetric fog fades in over as much again (`HazeStartFade` 1): the ground in view is clear, the far part of the
+    picture and the horizon keep a thin warm veil, and there is no line. In steps of a fortieth of itself.
+  - *The density* thins with the reach as with the height: `HazeNear` 60 m .. `HazeFar` 400 m of reach is what
+    `HazeFrom` .. `HazeTo` is of height (the greater of the two), and the lights' shafts in the volumetric fog go down
+    to `FarShafts` 0.5 with it.
+  - *The first and last seconds of the day*: with the sun under a hand high the land itself is darker than at night,
+    and it was the lit fog that made the picture; where the fog is taken off the view the sky light gives it back
+    (`LowSunSky` 1.2 more, between `LowSunFrom` 5 and `LowSunTo` 16 degrees of sun; `LowSunExposure` 0).
+  - The close shallow view (a reach under 30 m), the hero camera and any view that looks out level are as they were;
+    noon and night look the same at every zoom. All of it `vl.DN.Set <name> <value>`.
 - **The Battlefield camera and what stands in its way** (the owner, 2026-12-06: "go over big things, fade small
   things"; `UVLCameraGround::SightRise`, `RoofAt`, `SetSight`). *Big* (the terrain, and whatever is 3 m high and 2.5 m
   wide that is not a tree, bush, rock or unit): fourteen traces down along the line from the focus to the eye and four
