@@ -21,6 +21,7 @@
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SCanvas.h"
+#include "Widgets/Layout/SBox.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
@@ -1169,9 +1170,15 @@ void AVLHUD::SyncJoinBox(const FBox2D& Field, float Pixels)
 			+ SCanvas::Slot()
 			.Position(TAttribute<FVector2D>::CreateLambda([Weak]() { return Weak.IsValid() ? Weak->JoinBoxPos : FVector2D::ZeroVector; }))
 			.Size(TAttribute<FVector2D>::CreateLambda([Weak]() { return Weak.IsValid() ? Weak->JoinBoxSize : FVector2D::ZeroVector; }))
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
+			// (an SCanvas slot's alignment is where its Position sits on the widget: centre would put the box's middle on the
+			// frame's top edge. Top-left at Position, the size of the frame, and the text centred in it by the SBox)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Top)
 			[
+				SNew(SBox)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
 				SAssignNew(JoinBox, SEditableTextBox)
 				.Style(&Style)
 				.Font(Font(FontSize, Bold))
@@ -1205,6 +1212,7 @@ void AVLHUD::SyncJoinBox(const FBox2D& Field, float Pixels)
 						HUD->JoinTyped();
 					}
 				})
+				]
 			];
 		Holder->SetVisibility(EVisibility::Collapsed);
 		JoinBoxHolder = Holder;
