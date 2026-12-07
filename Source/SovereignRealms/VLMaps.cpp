@@ -53,6 +53,7 @@ namespace
 		{ TEXT("havensound"), TEXT("/Game/Maps/L_HavenSound"), TEXT("Haven Sound"), TEXT("The sea map: two village islands, a harbour and a cove each; three mine isles across open water."), TEXT("havensound"), EVLMapKind::Battle, 70 },
 		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80 },
 		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995 },
+		{ TEXT("valley2"), TEXT("/Game/Maps/L_ValleyV2"), TEXT("Lanternwick Falls"), TEXT("The valley's second plan: a waterfall and lake, the river round the ruins' island, three bridges, two quarries."), TEXT("valley2"), EVLMapKind::Battle, 90 },
 		// (new maps here, one line each)
 	};
 
