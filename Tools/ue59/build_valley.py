@@ -30,7 +30,11 @@ import unreal
 ROOT = os.path.abspath(unreal.Paths.project_dir())
 L = {"NO_MAIN": True, "__name__": "build_level", "LOOK": {}}
 exec(open(os.path.join(ROOT, "Tools", "ue", "build_level.py")).read(), L)
-L["MAP"] = "/Game/Maps/L_Valley"
+# VALLEY: which plan is built. "Valley" (the default): L_Valley, valley_plan.py, exactly as before. "Valley2":
+# L_ValleyV2 (Lanternwick Falls), valley2_plan.py: its own quads (Saved/Valley2), layout (valley2.json), meshes
+# (/Game/UE59/Valley2/SM_Valley2*) and forest (valley2_forest.py); it shares V1's materials and never writes V1's assets.
+NAME = globals().get("VALLEY") or "Valley"
+L["MAP"] = "/Game/Maps/L_Valley" if NAME == "Valley" else "/Game/Maps/L_ValleyV2"
 L["special_instance"] = lambda name, tex, tint, emissive: unreal.EditorAssetLibrary.load_asset("/Game/Voxel/Materials/" + name)   # (shared with the old maps: used, never written)
 L["SELECTABLE"].update({"SM_ValleyBridge": "Bridge", "SM_Farmstead_A": "Farm", "SM_Farmstead_B": "Farm"})
 SRC = L["SRC"]
@@ -43,8 +47,8 @@ STEPS = globals().get("STEPS") or ["assets", "terrain", "level", "forest"]
 NANITE = globals().get("NANITE", True)
 ONLY = globals().get("ONLY")                 # terrain: only the meshes whose names start so (ONLY=['SM_ValleyRange'])
 UE59 = "/Game/UE59"
-VALLEY = UE59 + "/Valley"
-QUADS = os.path.join(ROOT, "Saved", "Valley")
+VALLEY = UE59 + "/" + NAME
+QUADS = os.path.join(ROOT, "Saved", NAME)
 MATS = "/Game/Voxel/Materials/"
 SLOTS = ["grass", "dirt", "stone", "gravel", "stone_mossy", "cobble", "snow", "leaves", "grass_side", "path", "farleaf"]
 
@@ -88,7 +92,7 @@ def assets():
     # the masks of what grows where (the plan's, a texel a block): T_ValleyMask R trees, G the old flowers (unused),
     # B rocks, A bushes; T_ValleyCover the ground cover: R short grass, G tall grass, B flowers
     got = []
-    for name in ("T_ValleyMask", "T_ValleyCover"):
+    for name in (("T_ValleyMask", "T_ValleyCover") if NAME == "Valley" else ()):      # (V2 places its plants in the plan: no masks)
         task = unreal.AssetImportTask()
         task.filename = os.path.join(SRC, "Valley", name + ".png")
         task.destination_path = UE59
@@ -178,12 +182,12 @@ def bake(name, collide, nanite, material=None):
     if outcome != unreal.GeometryScriptOutcomePins.SUCCESS:
         raise RuntimeError("could not bake " + path)
     mats = [material or slot_material(SLOTS[s]) for s in used]
-    if name.startswith("SM_ValleyGround_"):
+    if name.startswith("SM_%sGround_" % NAME):
         # (the playable ground's slope surfaces: lit as flat ground from far off, no stripes on the slab steps;
         # Tools/ue59/valley_ground_material.py makes the instances)
         flat = {s: UE59 + "/Materials/MI_Val_ground_" + SLOTS[s] for s in used if SLOTS[s] in ("grass", "path", "gravel", "cobble", "dirt", "stone_mossy")}
         mats = [eal.load_asset(flat[s]) if s in flat and eal.does_asset_exist(flat[s]) else m for m, s in zip(mats, used)]
-    if name.startswith("SM_ValleyRange"):
+    if name.startswith("SM_%sRange" % NAME):
         far = {"stone": "MI_Val_rock", "farleaf": "MI_Val_rangeleaf"}
         mats = [eal.load_asset(UE59 + "/Materials/" + far[SLOTS[s]]) if SLOTS[s] in far else m for m, s in zip(mats, used)]
     mesh.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=m, material_slot_name=unreal.Name(SLOTS[s])) for m, s in zip(mats, used)])
@@ -198,6 +202,43 @@ def bake(name, collide, nanite, material=None):
     return tris
 
 
+# Valley V2's water (the game's block sheet, drawn: M_VoxWater, whose vertical faces are the falls): MI_Vox_water's copy,
+# bluer, and deep a few metres from the bank (MI_Vox_water's shallows reach 7 m out: a river 12 m wide was all shallows)
+WATER2_LOOK = dict(Shallow=(0.12, 0.47, 0.70), Mid=(0.045, 0.27, 0.60), Deep=(0.018, 0.12, 0.38), ShallowEnd=160.0, DeepStart=1000.0)
+
+
+def water_material():
+    if NAME == "Valley":
+        return eal.load_asset(MATS + "MI_Vox_water")
+    path = UE59 + "/Materials/MI_Val2_water"
+    if not eal.does_asset_exist(path):
+        eal.duplicate_asset(MATS + "MI_Vox_water", path)
+    mi = eal.load_asset(path)
+    for k, v in WATER2_LOOK.items():
+        if isinstance(v, tuple):
+            mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
+        else:
+            mel.set_material_instance_scalar_parameter_value(mi, k, float(v))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    return mi
+
+
+def water_far_material():
+    """V2's river beyond the map: the game gives its depth colours (DepthOn) only to the sheets tagged Water, and the
+    plain texture is nearly white: this copy has them on by itself, at one depth."""
+    path = UE59 + "/Materials/MI_Val2_water_far"
+    if not eal.does_asset_exist(path):
+        water_material()
+        eal.duplicate_asset(UE59 + "/Materials/MI_Val2_water", path)
+    mi = eal.load_asset(path)
+    for k, v in (("DepthOn", 1.0), ("ShoreOn", 0.0), ("DefaultDepth", 450.0)):
+        mel.set_material_instance_scalar_parameter_value(mi, k, v)
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    return mi
+
+
 def terrain():
     index = json.load(open(os.path.join(QUADS, "index.json")))
     t0 = time.time()
@@ -210,7 +251,7 @@ def terrain():
                 if e["quads"] == 0 or (ONLY and not e["name"].startswith(tuple(ONLY))):
                     continue
                 total[kind] += bake(e["name"], kind == "ground" or kind == "water", NANITE and kind != "water",
-                                    eal.load_asset(MATS + "MI_Vox_water") if kind == "water" else None)
+                                    water_material() if kind == "water" else None)
     print("terrain: ground %d triangles in %d meshes, scenery %d in %d, water %d; nanite %s; %.0f s" % (
         total["ground"], len(index["ground"]), total["scenery"], len(index["scenery"]), total["water"], NANITE, time.time() - t0))
     print("nanite: %d meshes enabled with valid Nanite data, %d Nanite triangles for %d source triangles; fallback = every triangle" % (
@@ -239,7 +280,17 @@ def ground_and_scenery():
             n += 1
     for e in index["water"]:
         a = static(VALLEY + "/" + e["name"], "Terrain")
-        if a:
+        if a and NAME != "Valley" and e["name"].endswith("WaterFar"):
+            # (V2: the river beyond the map is scenery. Tagged Water it stretched the game's shore map over 1.5 km and
+            # drew as one band of foam)
+            a.set_folder_path("Scenery")
+            a.tags = [unreal.Name("Backdrop")]
+            c = a.static_mesh_component
+            c.set_editor_property("use_default_collision", False)
+            c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            c.set_editor_property("cast_shadow", False)
+            c.set_material(0, water_far_material())
+        elif a:
             a.tags = [unreal.Name("Water")]
             c = a.static_mesh_component
             c.set_editor_property("use_default_collision", False)
@@ -255,7 +306,7 @@ def ground_and_scenery():
             c = a.static_mesh_component
             c.set_editor_property("use_default_collision", False)
             c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-            far = not e["name"].startswith("SM_ValleyRing_")
+            far = not e["name"].startswith(("SM_%sRing_" % NAME,) + (() if NAME == "Valley" else ("SM_%sRingB_" % NAME,)))      # (V2: the woods round the clearing are its frame, both rings shaded)
             c.set_editor_property("cast_shadow", not far)                  # (the near ring's crowns shade each other; the far lands do not)
             c.set_editor_property("affect_distance_field_lighting", False)
             c.set_editor_property("affect_dynamic_indirect_lighting", not far)
@@ -331,9 +382,9 @@ def light():
 
 
 def level():
-    layout = json.load(open(os.path.join(SRC, "valley.json")))
+    layout = json.load(open(os.path.join(SRC, NAME.lower() + ".json")))
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-    if world and world.get_name() == "L_Valley":
+    if world and world.get_name() == L["MAP"].rsplit("/", 1)[-1]:
         les.save_current_level()               # (a level left unsaved cannot be loaded over; no other level is ever saved from here)
     L["load_or_new_level"]()
     L["lighting"]()
@@ -380,7 +431,10 @@ def level():
     L["walls"](layout["terrain"]["half"] - 1.0)
     nsmoke, nmotes = L["ambience"](layout, L["LAMP_POINTS"])
     nclouds, nbirds = sky(layout)
-    bright = instance("MI_Val_cloud", "T_Vox_plaster", (2.6, 2.6, 2.7), parent="M_VoxSky")     # (white against the darkened sky)
+    if NAME == "Valley":
+        bright = instance("MI_Val_cloud", "T_Vox_plaster", (2.6, 2.6, 2.7), parent="M_VoxSky")     # (white against the darkened sky)
+    else:
+        bright = eal.load_asset(UE59 + "/Materials/MI_Val_cloud")                                  # (V1's: used, never written)
     for a in eas.get_all_level_actors():
         if isinstance(a, unreal.VLSky):
             a.set_editor_property("cloud_material", bright)
@@ -399,4 +453,4 @@ if "level" in STEPS:
 if "light" in STEPS:
     light()
 if "forest" in STEPS:
-    exec(open(os.path.join(ROOT, "Tools", "ue59", "valley_forest.py")).read(), {"__name__": "valley_forest", "PHASE": globals().get("PHASE", "generate")})
+    exec(open(os.path.join(ROOT, "Tools", "ue59", "valley_forest.py" if NAME == "Valley" else "valley2_forest.py")).read(), {"__name__": "valley_forest", "PHASE": globals().get("PHASE", "generate")})
