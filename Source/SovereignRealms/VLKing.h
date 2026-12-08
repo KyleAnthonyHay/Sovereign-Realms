@@ -657,25 +657,27 @@ public:
 
 	/** The view model (Minecraft's, the owner 2026-12-07), in camera space (cm: forward, right, up; vl.FirstPerson set
 	 *  <name> X Y Z tunes them live). The empty hand's arm is Minecraft's box in the unit's own colours (ArmBox; the
-	 *  owner, 2026-12-08), scaled by ArmScale and rolled by ArmRoll about its length: from below the bottom edge in the
-	 *  lower right along ArmDir to its hand's end at Hand. What it holds (its own sword, bow, torch: the real meshes) stands in the fist along
+	 *  owner, 2026-12-08), scaled by ArmScale and rolled by ArmRoll about its length: held straight out ahead, from the
+	 *  shoulder (below and right of the eyes, about level with them) along ArmDir (mostly forward, rising a little) to
+	 *  its hand's end at Hand. What it holds (its own sword, bow, torch: the real meshes) stands in the fist along
 	 *  ItemUp, its flat side towards ItemFace; SwordFace and BowFace are the ways (in the figure's own space) the sword's
 	 *  and the bow's flat sides look; ItemScale their sizes (sword, torch, bow). Pivot: what it swings and dips about. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonHand = FVector(55.f, 37.f, -19.f);
+	FVector FirstPersonHand = FVector(44.f, 32.f, -17.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonArmDir = FVector(0.15f, -0.2f, 0.97f);
+	FVector FirstPersonArmDir = FVector(0.88f, 0.2f, 0.43f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmScale = 0.6f;
+	float FirstPersonArmScale = 0.62f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmRoll = 50.f;
+	float FirstPersonArmRoll = 0.f;
 
-	/** The empty hand's arm is Minecraft's box (the owner, 2026-12-08): X its width as a share of its length. */
+	/** The empty hand's arm is Minecraft's box with its layers (the owner, 2026-12-08), as wide as the figure's own arm
+	 *  times X. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonArmBox = FVector(0.33f, 0.f, 0.f);
+	FVector FirstPersonArmBox = FVector(1.f, 0.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonItemUp = FVector(0.f, 0.f, 1.f);
@@ -690,7 +692,7 @@ public:
 	FVector FirstPersonBowFace = FVector(0.f, 1.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonItemScale = FVector(0.9f, 0.7f, 1.f);
+	FVector FirstPersonItemScale = FVector(0.9f, 0.7f, 0.85f);
 
 	/** Where the grip of what he holds is (camera space, cm): the thing stands alone, with no arm (the owner,
 	 *  2026-12-07, Minecraft's way), its handle cut off by the bottom of the view. ItemLift: how much higher the sword,
@@ -701,24 +703,26 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonItemLift = FVector(0.f, 8.f, 0.f);
 
-	/** The bow's grip from ItemAt (camera space, cm): at rest and fully drawn (in towards the middle, up and nearer).
-	 *  Minecraft's held bow (the owner's references, 2026-12-08): big and close, out of the lower right corner, cut by
-	 *  the right and bottom edges, its grip the nearest the middle, its upper limb leaning to the top right corner.
-	 *  BowTilt: degrees its top leans on the screen at rest (X) and drawn (Y; less than 0: to the right), and Z degrees
-	 *  it is turned about its length (0: its flat side towards ItemFace). BowLean: degrees its top leans away from the
+	/** The bow's grip from ItemAt (camera space, cm): at rest and fully drawn (in towards the middle and nearer).
+	 *  Minecraft's held bow (the owner, 2026-12-08: "if I had the bow resting at my side and brought my hand up forward
+	 *  ahead of me"): held upright in the right hand out ahead in the lower right, an archer's cant of its top to the
+	 *  right, turned so it is seen from behind and to its left, its string the near side and its belly arcing away (its
+	 *  D shown by the turn and the perspective, not by leaning it on the screen). BowTilt: degrees its top is canted at
+	 *  rest (X) and drawn (Y; less than 0: to the right), and Z degrees it is turned about its length (0: its flat side
+	 *  towards ItemFace). BowLean: degrees its top leans away from the
 	 *  eyes at rest (X) and drawn (Y), and Z degrees it is turned about the view's up at full draw (none at rest; less than 0:
 	 *  its face turned to the right, to the eyes as it comes in towards the middle). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowRest = FVector(-2.f, -10.f, 26.f);
+	FVector FirstPersonBowRest = FVector(0.f, -8.f, 22.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowDraw = FVector(-12.f, -38.f, 34.6f);
+	FVector FirstPersonBowDraw = FVector(-12.f, -36.f, 29.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowTilt = FVector(-60.f, -20.f, -10.f);
+	FVector FirstPersonBowTilt = FVector(-6.f, 0.f, -45.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowLean = FVector(35.f, 30.f, -25.f);
+	FVector FirstPersonBowLean = FVector(15.f, 10.f, -10.f);
 
 	/** The bow held at full draw trembles (Minecraft's): cm it shakes by, and degrees it rocks by. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
@@ -751,7 +755,7 @@ public:
 	FVector FirstPersonLantern = FVector(0.6f, 1.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonLanternAt = FVector(5.f, -15.f, 0.f);
+	FVector FirstPersonLanternAt = FVector(3.f, -17.f, 4.f);
 
 	/** (vl.FirstPerson set swingtest Kind Share) a swing held still at that share of it, for looking at; Y < 0: none. */
 	FVector FirstPersonSwingTest = FVector(0.f, -1.f, 0.f);
