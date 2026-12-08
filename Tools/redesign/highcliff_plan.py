@@ -1,0 +1,888 @@
+#!/usr/bin/env python3
+"""The plan of Highcliff Reach (/Game/Maps/L_Highcliff, map key highcliff): the redesign's first whole battle map, after the
+owner's concept picture (C:/Users/hayky/.t3/userdata/attachments/68153b01-...-350d-432f-9cf2-a956f5a6783c.png, copied to
+References/Redesign/highcliff_concept.png): tall layered cliff plateaus, a turquoise river from a mountain lake and its
+waterfall down to the sea, two stone arch bridges, a cottage with a smoking chimney, a ruined watchtower on a far ridge,
+snow mountains behind, golden hour.
+
+    Tools/.venv/Scripts/python.exe Tools/redesign/highcliff_plan.py [--walk] [--preview] [--no-mesh]
+
+THE MAP (560 m square, +X east, +Y north; the sea is level 0):
+  - the river runs from a mountain lake in the north-east (its waterfall drops 30 m out of the mountain wall) south-west
+    to the sea; in the middle it splits round KEEP ROCK, a rock island whose sheer 9 m cliffs carry the old keep's ruins
+    (the objective) and a gold mine cut into its north-east end; a stone arch bridge crosses each arm
+  - two bases on high plateaus (26 m) on a diagonal: north-west (the player) and south-east, each with its own mine cut
+    into the mountain wall behind it; the land steps down to the river in cliff-faced terraces, with ramps and switchback
+    paths at 12 % or less
+  - a contested mine at the lake's far end (the Falls Mine), reached round either shore (the north shore over a
+    footbridge in front of the falls)
+  - the sea in the south-west: a beach of pale stone and sand under low cliffs, sea stacks; the cottage on the west mesa,
+    an old sheepfold on the south mesa
+  - mountains on the north and east edges rise straight out of the map in tiered stone walls (scenery, not walkable)
+The layout is mirrored across the diagonal y = x (the river's line): the two sides are the same ground.
+
+Writes (see Docs/UE59/HIGHCLIFF.md):
+  SourceArt/highcliff.json                  the layout (buildings, props, markers, teams, camera, rivers) for the editor and the AI
+  SourceArt/highcliff_terrain.npz           heights, surfaces, water, moisture (the record of the ground)
+  SourceArt/Redesign/Highcliff/*.glb        the playable ground (49 chunks of 80 m), the cliffs' facing, the dressing
+  SourceArt/Redesign/Highcliff/T_*_Mask*    the ground's masks at 25 cm
+  SourceArt/Redesign/highcliff.json         the redesign level's own list (chunks, props, lamps, smoke)
+  Saved/Highcliff/*.bin, index.json         the water and the scenery (Tools/ue59/build_valley.py's baker, VALLEY='Highcliff')
+  Saved/Highcliff/scatter.json, .f32        every tree (AVLForest)
+"""
+import json
+import math
+import os
+import sys
+import time
+
+import numpy as np
+from scipy import ndimage, sparse
+from scipy.sparse import csgraph
+from scipy.spatial import cKDTree
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "ue59"))
+import valley_plan as VP  # noqa: E402  (V1's helpers: noise, the block mesher for water and scenery; nothing of V1 is written)
+from valley_plan import (noise, fbm, chaikin, Quads, write_quads, mine_frame)  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+SRC = os.path.join(ROOT, "SourceArt")
+OUT = os.path.join(ROOT, "Saved", "Highcliff")
+RD_OUT = os.path.join(SRC, "Redesign", "Highcliff")
+NAME = "Highcliff"
+HALF, CELL = 280.0, 0.5
+N = int(2 * HALF / CELL)                           # 1120 columns a side
+CHUNK = 160                                        # 80 m chunks: 7 x 7
+SLAB = CELL / 4.0
+SUN = (0.5, -0.87)                                 # towards the midday sun on the ground (south-south-east)
+SEA = 0.0
+
+
+def smooth(v, lo, hi):
+    t = np.clip((np.asarray(v, np.float64) - lo) / (hi - lo), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def gauss(a, sigma):
+    return ndimage.gaussian_filter(np.asarray(a, np.float64), sigma, mode="nearest")
+
+
+def slabs(h, cell=CELL):
+    q = cell / 4.0
+    return np.round(np.asarray(h) / q) * q
+
+
+def hash01(i, j, seed):
+    return VP._hash(np.asarray(i), np.asarray(j), seed)
+
+
+def lobe(theta, seed, amps=(0.10, 0.08, 0.05)):
+    ph = [6.2832 * float(hash01(np.int64(seed), np.int64(k), 77)) for k in (2, 3, 5)]
+    r = 1.0 + sum(a * np.sin(k * theta + p) for a, k, p in zip(amps, (2, 3, 5), ph))
+    return r / math.sqrt(1.0 + sum(a * a for a in amps) / 2.0)
+
+
+def pad_weight(X, Y, cx, cy, hx, hy, margin):
+    d = np.maximum(np.abs(X - cx) - hx, np.abs(Y - cy) - hy)
+    return 1.0 - smooth(d, 0.0, max(margin, 1e-3))
+
+
+def mir(p):
+    """The mirror across the diagonal y = x (the other side's twin)."""
+    return (p[1], p[0]) + tuple(p[2:])
+
+
+def AB(a, b):
+    """The island's frame -> the world: a along the diagonal (north-east), b across it (north-west)."""
+    s = 1.0 / math.sqrt(2.0)
+    return ((a - b) * s, (a + b) * s)
+
+
+def to_ab(X, Y):
+    s = 1.0 / math.sqrt(2.0)
+    return (X + Y) * s, (Y - X) * s
+
+
+# ------------------------------------------------------------------ the land's levels
+# Bench levels (m). The smooth land (Shepard interpolation of control points) is cut into these benches; where it
+# crosses a level the riser is a sheer stone face, so a drop of two or three levels is a stepped cliff.
+LEVELS = np.array([-8.0, 1.0, 4.5, 10.0, 16.0, 26.0, 34.0, 38.0, 43.0, 49.0, 56.0, 64.0, 72.0, 81.0, 91.0, 102.0, 114.0,
+                   127.0, 141.0, 156.0, 172.0, 190.0, 210.0, 232.0, 256.0, 282.0, 310.0, 340.0, 372.0, 406.0, 442.0, 480.0, 520.0, 562.0, 606.0, 652.0, 700.0, 750.0, 802.0])
+# control points of the north-west side (x, y, level); the south-east side is their mirror, the axis points are once
+_NW = [
+    # the north-west base's plateau (26 m)
+    (-165, 152, 26), (-205, 188, 26), (-125, 178, 26), (-218, 128, 26), (-150, 112, 26), (-112, 145, 26), (-245, 165, 26), (-185, 100, 26),
+    (-260, 205, 26), (-150, 205, 26), (-100, 205, 26),
+    # behind it, under the mountain wall
+    (-200, 232, 26), (-60, 225, 26), (-265, 240, 30),
+    # the west: a high shelf, the cottage's mesa (a spur of the plateau over the sea) and the coast's plateau
+    (-268, 100, 26), (-262, 45, 26), (-232, 70, 26), (-232, -22, 26), (-258, -48, 26), (-205, 2, 26), (-248, 20, 26), (-226, 40, 26), (-212, -62, 10), (-262, -82, 10),
+    (-190, -40, 10), (-180, 30, 16),
+    # the terraces between the base and the river
+    (-118, 92, 16), (-78, 118, 16), (-168, 72, 16), (-140, 40, 16), (-100, 62, 16), (-58, 98, 16), (-28, 125, 16), (-10, 160, 16), (28, 192, 16),
+    (-140, 0, 10), (-110, 20, 10),
+    # the river's north-west bank: meadows
+    (-68, 58, 10), (-92, 28, 10), (-112, -18, 10), (-122, -62, 4.5), (-98, -82, 4.5), (-60, 25, 10), (-30, 70, 10),
+    # towards the lake: its north-west shore and the ridge over it
+    (65, 132, 16), (100, 165, 16), (118, 218, 16), (62, 210, 16), (40, 238, 26), (95, 240, 16), (20, 105, 10),
+]
+_AXIS = [(0, 0, 10), (95, 95, 10), (-95, -95, 4.5), (250, 250, 26), (210, 210, 16), (-150, -150, 1)]
+CTRL = np.array([p for p in _NW] + [mir(p) for p in _NW] + _AXIS, np.float64)
+_k = np.clip(np.searchsorted(LEVELS, CTRL[:, 2] + 1e-6, side="right") - 1, 0, len(LEVELS) - 2)
+CTRL[:, 2] += 0.35 * (LEVELS[_k + 1] - LEVELS[_k])  # (a control point lies a third of the way up its bench: the noise keeps it there)
+R0 = 20.0
+
+# the waterfall and the lake
+LAKE = (170.0, 170.0, 38.0, 38.0)                  # x, y, radii
+PLUNGE = (160.0, 226.0, 6.5)                       # the falls' pool: an alcove off the lake's north shore
+LIP = (160.0, 240.0, 44.0)                         # the falls' lip: x, y, z
+# the sea: inside a lobed circle round the south-west corner
+SEA_C, SEA_R = (-335.0, -335.0), 240.0
+# Keep Rock: the island between the river's arms (in its own frame: a along the diagonal, b across)
+ISLE_A, ISLE_B = 55.0, 37.0                        # the island's half axes (to the water's edge, roughly)
+ROCK_A, ROCK_B = 36.0, 22.0                        # the rock's top
+ISLE_Z, ROCK_Z = 10.0, 19.0
+
+
+PEAKS = [(-360.0, 640.0, 520.0, 420.0), (-80.0, 560.0, 430.0, 330.0), (230.0, 720.0, 600.0, 460.0), (-640.0, 760.0, 470.0, 420.0), (560.0, 980.0, 640.0, 520.0)]
+PEAKS_AXIS = [(700.0, 700.0, 720.0, 520.0)]
+
+
+def mountain(X, Y):
+    """The mountain walls of the north and east edges (and their foothills round to the west and south): tiered stone
+    walls straight out of the map, much higher beyond it. A gorge for the falls' stream."""
+    X0, Y0 = X, Y
+    X, Y = np.minimum(X0, Y0), np.maximum(X0, Y0)                    # (the noise of the north wall is the east wall's)
+    def ridged(scale, seed, octaves=4):
+        v, amp, tot = 0.0, 1.0, 0.0
+        for o in range(octaves):
+            n = 1.0 - np.abs(noise(X, Y, scale / 2 ** o, seed + o * 7) * 2.0 - 1.0)
+            v, tot, amp = v + amp * n * n, tot + amp, amp * 0.5
+        return v / tot
+    r1 = ridged(380.0, 911)
+    r2 = ridged(140.0, 921)
+    wob = 9.0 * (noise(X, Y, 41.0, 931) - 0.5) * 2.0
+    yn = Y0 + wob
+    xe = X0 + wob
+    # (the wall's foot wanders: it stands back behind the bases' plateaus and comes close where the map is narrow)
+    foot_n = 228.0 + 6.0 * (noise(X0, X0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(X0, 90.0, 130.0)) + 4.0 * smooth(X0, 90.0, 130.0)
+    foot_e = 228.0 + 6.0 * (noise(Y0, Y0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(Y0, 90.0, 130.0)) + 4.0 * smooth(Y0, 90.0, 130.0)
+    def wall(d):
+        return 62.0 * smooth(d, 0.0, 24.0) + 150.0 * smooth(d, 30.0, 340.0) ** 1.2 + 230.0 * smooth(d, 250.0, 900.0)
+    hn = wall(yn - foot_n)
+    he = wall(xe - foot_e)
+    h = np.maximum(hn, he) + 0.35 * np.minimum(hn, he)
+    h = h * (0.62 + 0.38 * r1) + 26.0 * r2 * smooth(np.maximum(yn - foot_n, xe - foot_e), 20.0, 120.0)
+    # the massif beyond (none within 60 m of the wall's foot, so the map's own walls are as they were): ridged crests and
+    # valleys between them, and the peaks, snow-capped
+    dd = np.maximum(yn - foot_n, xe - foot_e)
+    r3 = ridged(720.0, 951)
+    massif = smooth(dd, 60.0, 520.0) * (260.0 * r3 ** 1.6 + 110.0 * r2 ** 1.3)
+    for (px, py, ph, pr) in PEAKS + [(b, a, c, d) for (a, b, c, d) in PEAKS] + PEAKS_AXIS:
+        dist = np.hypot(X0 - px, (Y0 - py) * 1.1 if px < py else (Y0 - py)) / pr
+        massif = np.maximum(massif, ph * np.clip(1.0 - dist, 0.0, 1.0) ** 1.3 * (0.72 + 0.28 * r2) * smooth(dd, 40.0, 200.0))
+    h = np.maximum(h, massif + 0.4 * h)
+    # the west's and the south's foothills (lower; none where the sea is)
+    fw = 46.0 * smooth(-X0 - 262.0 + wob, 0.0, 260.0) * (0.5 + 0.5 * r1)
+    fs = 46.0 * smooth(-Y0 - 262.0 + wob, 0.0, 260.0) * (0.5 + 0.5 * r1)
+    seaw = smooth(sea_sdf(X0, Y0), 20.0, 160.0)
+    h = np.maximum(h, np.maximum(fw, fs) * seaw)
+    # the falls' gorge: the stream from the north cuts the wall down to its own level
+    gx = np.interp(Y0, [230.0, 300.0, 420.0, 700.0, 1600.0], [160.0, 168.0, 186.0, 215.0, 260.0])
+    gd = np.abs(X0 - gx)
+    gz = LIP[2] - 17.0 + np.maximum(Y0 - LIP[1], 0.0) * 0.06
+    g = (1.0 - smooth(gd, 6.0 + 0.04 * np.maximum(Y0 - 240, 0), 30.0 + 0.12 * np.maximum(Y0 - 240, 0))) * smooth(Y0, LIP[1] - 4.0, LIP[1] + 2.0)
+    h = h * (1.0 - g) + np.minimum(h, gz + 0.45 * np.maximum(gd - 5.0, 0.0)) * g
+    return h
+
+
+def sea_sdf(X, Y):
+    """Metres from the coast (< 0 in the sea)."""
+    dx, dy = X - SEA_C[0], Y - SEA_C[1]
+    th = np.abs(np.arctan2(dy, dx) - math.pi / 4.0)                 # (the same at a point and its mirror)
+    xa, ya = np.minimum(X, Y), np.maximum(X, Y)
+    r = SEA_R * lobe(th * 3.0, 17, (0.05, 0.04, 0.03)) + 9.0 * (fbm(xa, ya, 37.0, 951, 2) - 0.5) * 2.0
+    # (and beyond the bay the open sea to the south-west horizon)
+    line = (X + Y) / math.sqrt(2.0) + 330.0 + 25.0 * (fbm(xa, ya, 160.0, 953, 2) - 0.5) * 2.0
+    return np.minimum(np.hypot(dx, dy) - r, line)
+
+
+def lake_sdf(X, Y):
+    cx, cy, rx, ry = LAKE
+    th = np.arctan2(Y - cy, X - cx)
+    rho = np.hypot((X - cx) / rx, (Y - cy) / ry) / lobe(th, 5, (0.06, 0.05, 0.03))
+    a = (rho - 1.0) * ry
+    b = np.hypot(X - PLUNGE[0], Y - PLUNGE[1]) - PLUNGE[2]
+    c = np.maximum(np.abs(X - PLUNGE[0]) - PLUNGE[2] + 0.5, np.abs(Y - (PLUNGE[1] + LAKE[1] + LAKE[3]) * 0.5) - (PLUNGE[1] - LAKE[1] - LAKE[3]) * 0.5 - 1.0)
+    return np.minimum.reduce([a, b, c])
+
+
+def isle_rho(X, Y, ra, rb, seed):
+    a, b = to_ab(X, Y)
+    th = np.arctan2(b / rb, a / ra)
+    return np.hypot(a / ra, b / rb) / lobe(th, seed, (0.05, 0.04, 0.03))
+
+
+def base(X, Y):
+    """The smooth land (before benches, water and paths), anywhere: the lands round the map continue it."""
+    X, Y = np.asarray(X, np.float64), np.asarray(Y, np.float64)
+    num = np.zeros(X.shape)
+    den = np.zeros(X.shape)
+    for (px, py, pz) in CTRL:
+        w = 1.0 / ((X - px) ** 2 + (Y - py) ** 2 + R0 * R0) ** 2
+        num += w * pz
+        den += w
+    h = num / den
+    # the contours wander (the noise is the same at a point and its mirror: the two sides stay one ground)
+    xa, ya = np.minimum(X, Y), np.maximum(X, Y)
+    h = h + 2.6 * (fbm(xa, ya, 64.0, 211, 3) - 0.5) * 2.0
+    h = np.maximum(h, h + mountain(X, Y) * 1.0)
+    # the coast: a beach, then the land
+    sd = sea_sdf(X, Y)
+    beach_w = 7.0 + 9.0 * noise(X, Y, 45.0, 961)
+    beach = 0.55 + 0.05 * np.maximum(sd, 0.0)
+    h = np.where(sd < beach_w + 8.0, np.minimum(h, beach + (h - beach) * smooth(sd, beach_w, beach_w + 3.0)), h)
+    h = np.where(sd < 0.0, np.maximum(SEA - 0.6 + 0.12 * sd, -7.0), h)
+    return h
+
+
+def terrace(b, soft, pair):
+    """The smooth land -> benches of LEVELS with sheer risers (or slopes where soft is 1); `pair` draws every second
+    riser towards the next, so two drops make one taller stepped face."""
+    k = np.clip(np.searchsorted(LEVELS, b, side="right") - 1, 0, len(LEVELS) - 2)
+    lo, hi = LEVELS[k], LEVELS[k + 1]
+    t = k + np.clip((b - lo) / (hi - lo), 0.0, 1.0)
+    u = t / 2.0
+    t = 2.0 * (u + pair / (2.0 * math.pi) * (np.cos(2.0 * math.pi * u) - 1.0))
+    k = np.clip(np.floor(t).astype(int), 0, len(LEVELS) - 2)
+    f = t - k
+    rho = 0.006 + 0.994 * soft ** 1.6
+    return LEVELS[k] + (LEVELS[k + 1] - LEVELS[k]) * smooth(f, 1.0 - rho, 1.0)
+
+
+# ------------------------------------------------------------------ the river
+_W = dict(stem_n=[(145, 151), (126, 130), (104, 104), (78, 80), (56, 56)],
+          arm_w=[AB(78, 0), AB(64, 22), AB(40, 41), AB(0, 47), AB(-40, 41), AB(-64, 22), AB(-78, 0)],
+          stem_s=[(-56, -56), (-80, -84), (-104, -108), (-132, -134), (-160, -158), (-190, -192), (-240, -238), (-300, -300)])
+REACH = dict(
+    upper=dict(pts=[(262, 1500), (220, 800), (190, 520), (176, 380), (166, 300), (161, 262), (160, 242), (160, 228)], w=3.6, depth=0.6),
+    stem_n=dict(pts=_W["stem_n"], w=5.2, depth=0.9),
+    arm_w=dict(pts=_W["arm_w"], w=4.2, depth=0.9),
+    arm_e=dict(pts=[mir(p) for p in _W["arm_w"]], w=4.2, depth=0.9),
+    stem_s=dict(pts=_W["stem_s"], w=6.2, depth=1.1),
+)
+# the water's level along each reach (downstream order: (fraction of the reach, level)): pools and falls are made from it
+PROFILE = dict(stem_n=[(0.0, 13.75), (1.0, 9.75)], arm_w=[(0.0, 9.75), (1.0, 5.5)], arm_e=[(0.0, 9.75), (1.0, 5.5)], stem_s=[(0.0, 5.5), (0.62, 1.5), (0.78, 0.25), (1.0, 0.0)])
+BRIDGE_AT = dict(west=("arm_w", AB(0, 47)), east=("arm_e", AB(0, -47)), falls=("lake", (160.0, 214.0)))
+BRIDGE_LEN = dict(west=16.0, east=16.0, falls=15.0)
+DECK = dict(west=2.25, east=2.25, falls=1.5)       # the deck over the water
+DS = 0.5
+REACH_SLOPE, MAX_STEP, MIN_STEP, FALL_SPACING = 0.004, 1.0, 0.5, 30.0
+CURL_TILE, CURL_AMOUNT = 110.0, 7.0
+BANK_ANGLE, SHOULDER_MIN, SHOULDER_MAX = 34.0, 3.0, 8.0
+STEEP_NARROW = 4.0
+SCOUR, BAR = 0.5, 0.75
+
+
+def resample(x, y, ds=DS):
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+    t = np.linspace(0.0, s[-1], max(2, int(round(s[-1] / ds)) + 1))
+    return np.interp(t, s, x), np.interp(t, s, y), t
+
+
+def curl(x, y):
+    def psi(x, y):
+        return noise(x, y, CURL_TILE, 401) + 0.5 * noise(x, y, CURL_TILE * 0.5, 402)
+    e = 1.0
+    return (psi(x, y + e) - psi(x, y - e)) / (2 * e) * CURL_TILE * 0.5, -(psi(x + e, y) - psi(x - e, y)) / (2 * e) * CURL_TILE * 0.5
+
+
+def frame(x, y):
+    tx, ty = np.gradient(x), np.gradient(y)
+    L = np.hypot(tx, ty) + 1e-9
+    tx, ty = tx / L, ty / L
+    return tx, ty, -ty, tx
+
+
+def box1(a, half):
+    return ndimage.uniform_filter1d(a, 2 * half + 1, mode="nearest") if half > 0 else a
+
+
+def step_bed(ref, ds, end=None):
+    n = len(ref)
+    y = ref.copy()
+    if end is not None:
+        y[-1] = min(ref[-1], end)
+    falls = []
+    last = n - 1
+    for i in range(n - 2, -1, -1):
+        b = min(ref[i], y[i + 1] + REACH_SLOPE * ds)
+        deficit = ref[i] - b
+        if deficit >= MAX_STEP or (deficit >= MIN_STEP and (last - i) * ds >= FALL_SPACING):
+            b = y[i + 1] + math.floor((ref[i] - y[i + 1]) / SLAB) * SLAB
+            falls.append((i, b - y[i + 1]))
+            last = i
+        y[i] = b
+    return y, falls
+
+
+def network():
+    R = {}
+    for name, d in REACH.items():
+        pts = chaikin([(float(a), float(b)) for a, b in d["pts"]], 3)
+        x, y, s = resample(np.array([p[0] for p in pts]), np.array([p[1] for p in pts]))
+        fade = smooth(s, 0.0, 30.0) * (1.0 - smooth(s, s[-1] - 30.0, s[-1]))
+        for b, (rn, (bx, by)) in BRIDGE_AT.items():
+            if rn == name:
+                fade = fade * smooth(np.hypot(x - bx, y - by), 8.0, 26.0)
+        if name in ("upper", "arm_w", "arm_e"):
+            fade = fade * 0.0                                            # (the arms keep the island's shape; the falls' stream its gorge)
+        tx, ty, nx, ny = frame(x, y)
+        fx, fy = curl(np.minimum(x, y), np.maximum(x, y))
+        push = CURL_AMOUNT * fade * (fx * nx + fy * ny)
+        s_old = s
+        x, y, s = resample(x + push * nx, y + push * ny)
+        fade = np.interp(s / s[-1], s_old / s_old[-1], fade)
+        x, y = box1(x, 3), box1(y, 3)
+        tx, ty, nx, ny = frame(x, y)
+        w0 = d["w"] * (1.0 + 0.22 * (noise(s, s * 0.0, 33.0, 411 + len(name)) - 0.5) * 2.0)
+        for b, (rn, (bx, by)) in BRIDGE_AT.items():
+            if rn == name:
+                near = 1.0 - smooth(np.hypot(x - bx, y - by), 5.0, 16.0)
+                w0 = w0 * (1 - near) + np.minimum(w0, 4.6) * near
+        wl = wr = w0
+        if name in PROFILE:
+            f = s / s[-1]
+            pf = PROFILE[name]
+            ref = np.interp(f, [p[0] for p in pf], [p[1] for p in pf])
+        else:
+            ref = np.where(y > LIP[1], LIP[2] + (y - LIP[1]) * 0.05, 14.0)
+            ref = np.minimum.accumulate(ref)
+        R[name] = dict(x=x, y=y, s=s, nx=nx, ny=ny, tx=tx, ty=ty, w0=w0, wl=wl, wr=wr, ref=ref, depth=d["depth"])
+    u = R["upper"]
+    lip = int(np.argmax(lake_sdf(u["x"], u["y"]) < 0.0))
+    for k in list(u):
+        if isinstance(u[k], np.ndarray):
+            u[k] = u[k][:lip + 1]
+    falls = {}
+    R["stem_s"]["lvl"], falls["stem_s"] = step_bed(R["stem_s"]["ref"], DS)
+    for a in ("arm_w", "arm_e"):
+        R[a]["lvl"], falls[a] = step_bed(R[a]["ref"], DS, end=R["stem_s"]["lvl"][0])
+    R["stem_n"]["lvl"], falls["stem_n"] = step_bed(R["stem_n"]["ref"], DS, end=max(R["arm_w"]["lvl"][0], R["arm_e"]["lvl"][0]))
+    lake = 14.0
+    R["upper"]["lvl"], falls["upper"] = step_bed(R["upper"]["ref"], DS)
+    for name, r in R.items():
+        r["lvl"] = np.floor(r["lvl"] / SLAB + 1e-6) * SLAB
+        if name == "stem_n":
+            r["lvl"] = np.minimum(r["lvl"], lake)
+        n = len(r["lvl"])
+        pool = np.zeros(n)
+        for (i, hgt) in falls[name]:
+            L = max(2, int(0.75 * 2.0 * r["w0"][i] / DS))
+            j = np.arange(i + 1, min(n, i + 1 + L))
+            pool[j] = np.maximum(pool[j], 0.5 * min(hgt, 3.0) * (1.0 - (j - i - 1) / float(L)))
+        r["pool"] = pool
+        grade = box1(np.abs(np.gradient(r["lvl"], DS)), int(6.0 / DS))
+        k = 1.0 / (1.0 + 2.0 * STEEP_NARROW * np.minimum(grade, 0.1))
+        r["wl"], r["wr"], r["w0"] = r["wl"] * k, r["wr"] * k, r["w0"] * k
+        ang = np.arctan2(r["ty"], r["tx"])
+        kappa = np.gradient(np.unwrap(ang), DS)
+        width = 2.0 * float(r["w0"].mean())
+        kappa = box1(kappa, max(1, int(0.5 * width / DS)))
+        lag = max(1, int(0.5 * width / DS))
+        kl = np.concatenate([np.full(lag, kappa[0]), kappa[:-lag]]) if n > lag else kappa
+        r["lean"] = np.clip(-kl * width / 0.4, -1.0, 1.0)
+        r["falls"] = falls[name]
+    u = R["upper"]
+    names = list(R)
+    cat = lambda k: np.concatenate([R[nm][k] for nm in names])
+    S = dict(x=cat("x"), y=cat("y"), nx=cat("nx"), ny=cat("ny"), lvl=cat("lvl"), wl=cat("wl"), wr=cat("wr"), lean=cat("lean"), pool=cat("pool"),
+             depth=np.concatenate([np.full(len(R[nm]["x"]), R[nm]["depth"]) for nm in names]))
+    S["tree"] = cKDTree(np.stack([S["x"], S["y"]], axis=1))
+    bridges = {}
+    for b, (rn, (bx, by)) in BRIDGE_AT.items():
+        if rn == "lake":
+            c, n = (bx, by), (1.0, 0.0)
+            water = lake
+        else:
+            r = R[rn]
+            i = int(np.argmin(np.hypot(r["x"] - bx, r["y"] - by)))
+            c = (float(r["x"][i]), float(r["y"][i]))
+            n = (float(r["nx"][i]), float(r["ny"][i]))
+            water = float(r["lvl"][i])
+        L = BRIDGE_LEN[b]
+        a = (c[0] + n[0] * L / 2, c[1] + n[1] * L / 2)
+        e = (c[0] - n[0] * L / 2, c[1] - n[1] * L / 2)
+        if (a[0] - a[1]) > (e[0] - e[1]):
+            a, e = e, a                                              # a: the north-west side's end
+        bridges[b] = dict(a=a, b=e, z=float(slabs(water + DECK[b])), water=water)
+    # (the two arch bridges are one bridge mirrored: the same deck)
+    zz = max(bridges["west"]["z"], bridges["east"]["z"])
+    bridges["west"]["z"] = bridges["east"]["z"] = zz
+    return dict(R=R, S=S, lake=lake, lip=LIP, bridges=bridges)
+
+
+def river_field(NET, X, Y, reach=70.0):
+    S = NET["S"]
+    d, i = S["tree"].query(np.stack([X.ravel(), Y.ravel()], axis=1), distance_upper_bound=reach, workers=-1)
+    far_ = ~np.isfinite(d)
+    i = np.where(far_, 0, i)
+    d = np.where(far_, 1e3, d).reshape(X.shape)
+    i = i.reshape(X.shape)
+    side = np.sign((X - S["x"][i]) * S["nx"][i] + (Y - S["y"][i]) * S["ny"][i])
+    side = np.where(side == 0, 1.0, side)
+    W = np.where(side > 0, S["wl"][i], S["wr"][i])
+    return dict(D=d, lvl=S["lvl"][i], W=W, side=side, lean=S["lean"][i], pool=S["pool"][i], depth=S["depth"][i])
+
+
+# ------------------------------------------------------------------ the sites (the north-west side; the south-east is the mirror)
+CASTLE0 = (-178.0, 160.0)
+CASTLE1 = mir(CASTLE0)
+TOWER0 = (-140.0, 132.0)
+HUB0 = (-128.0, 118.0)                             # where the base's roads leave it
+PADS = dict(
+    town0=(-170.0, 156.0, 54.0, 44.0, 26.0, 16.0),
+    # the home mine's yard under the mountain wall, the Falls Mine's yard, Keep Rock's yard and top, the mesas
+    yard0=(-104.0, 218.0, 13.0, 9.0, 26.0, 6.0),
+    falls_yard=(214.0, 214.0, 12.0, 12.0, 16.0, 6.0),
+    shore_n=(118.0, 218.0, 20.0, 6.0, 16.0, 5.0),
+    shore_e=(218.0, 118.0, 6.0, 20.0, 16.0, 5.0),
+    cottage=(-232.0, -20.0, 14.0, 12.0, 26.0, 7.0),
+    flat_w=(-120.0, 60.0, 12.0, 10.0, 0.0, 6.0),
+    flat_nw=(-60.0, 150.0, 14.0, 12.0, 0.0, 6.0),
+    flat_lake=(80.0, 150.0, 12.0, 9.0, 0.0, 6.0),
+)
+for _k in list(PADS):
+    if _k.endswith("0"):
+        PADS[_k[:-1] + "1"] = mir(PADS[_k][:2]) + PADS[_k][3:1:-1] + PADS[_k][4:]
+    elif _k in ("cottage", "flat_w", "flat_nw", "flat_lake"):
+        PADS[_k + "_se"] = mir(PADS[_k][:2]) + PADS[_k][3:1:-1] + PADS[_k][4:]
+PADS["fold"] = PADS.pop("cottage_se")              # (the south mesa: the old sheepfold)
+MINES = dict(
+    mine0=((-104.0, 228.5), 0.0, 0),               # (the portal's threshold, its yaw: the mouth faces -Y turned by it, the team)
+    mine1=((228.5, -104.0), -90.0, 1),
+    falls=((226.0, 226.0), -45.0, "Neutral"),
+    keep=(AB(36.0, 0.0), 135.0, "Neutral"),
+)
+RUINS = AB(-4.0, 0.0)                              # the keep's ruins on Keep Rock's top
+PATH_WIDTH = 3.0
+SHOULDER = 0.6
+PATH_GRADE, PATH_CUT = 0.115, 3.0
+LEDGE = ("isle_up_nw", "isle_up_se", "top")         # paths cut into a face as a ledge: no banks laid back
+
+
+def paths(B):
+    """[(name, nodes)]: the north-west side's paths; the south-east's are their mirrors (the island's own paths are
+    written once a side)."""
+    bw, bf = B["west"], B["falls"]
+    isle_w = AB(0.0, 33.0)                                  # (the west bridge's island end lies about here)
+    nw = [
+        ("base_mine", [(-132.0, 190.0), (-120.0, 206.0), (-104.0, 214.0)]),
+        ("base_down", [HUB0, (-104.0, 104.0), (-84.0, 112.0), (-66.0, 104.0), (-62.0, 86.0), (-74.0, 70.0), (-62.0, 56.0), bw["a"]]),
+        ("isle_yard", [isle_w, AB(16.0, 29.0), AB(32.0, 23.0), AB(40.0, 16.0), AB(46.0, 0.0)]),
+        ("isle_up", [AB(36.0, 19.0), AB(28.0, 20.0), AB(0.0, 19.5), AB(-24.0, 16.0), AB(-36.0, 8.0), AB(-38.0, 0.0)]),
+        ("lake", [(-118.0, 196.0), (-70.0, 182.0), (-30.0, 178.0), (10.0, 186.0), (48.0, 196.0), (84.0, 206.0), (110.0, 214.0), bf["a"]]),
+        ("lake_low", [(-62.0, 86.0), (-30.0, 108.0), (20.0, 120.0), (60.0, 136.0), (84.0, 152.0), (104.0, 176.0), (110.0, 205.0)]),
+        ("coast", [(-214.0, 118.0), (-236.0, 84.0), (-240.0, 40.0), (-236.0, 0.0), (-232.0, -20.0)]),
+        ("coast_down", [(-222.0, -34.0), (-205.0, -55.0), (-178.0, -70.0), (-150.0, -84.0), (-128.0, -100.0)]),
+        ("beach", [(-178.0, -70.0), (-200.0, -84.0), (-226.0, -92.0), (-250.0, -98.0), (-266.0, -100.0)]),
+        ("meadow", [(-74.0, 70.0), (-96.0, 40.0), (-112.0, 4.0), (-124.0, -40.0), (-128.0, -100.0)]),
+    ]
+    out = []
+    for name, pts in nw:
+        out.append((name + "_nw", pts))
+    for name, pts in nw:
+        if name == "lake":                                  # (the south-east's runs up the lake's east shore to the yard: no footbridge)
+            out.append((name + "_se", [mir(p) for p in pts[:-1]] + [(220.0, 140.0), (220.0, 172.0), (217.0, 196.0), (214.0, 204.0)]))
+            continue
+        out.append((name + "_se", [mir(p) for p in pts]))
+    out.append(("falls_w", [bf["b"], (184.0, 214.0), (204.0, 212.0)]))
+    out.append(("top", [AB(-38.0, 0.0), AB(-31.0, 0.0), AB(-20.0, 0.0)]))
+    return out
+
+
+def path_profile(pts, hgt, pins, earlier):
+    q = chaikin([(float(a), float(b)) for a, b in pts], 2)
+    x, y, s = resample(np.array([p[0] for p in q]), np.array([p[1] for p in q]))
+    j = np.clip(((y + HALF) / CELL).astype(int), 0, N - 1)
+    i = np.clip(((x + HALF) / CELL).astype(int), 0, N - 1)
+    g = hgt[j, i]
+    z = np.clip(box1(g, int(6.0 / DS)), g - PATH_CUT, g + PATH_CUT)
+    pin = {}
+    for k in (0, len(x) - 1):
+        for (px, py, pz) in pins:
+            if math.hypot(x[k] - px, y[k] - py) < 3.0:
+                pin[k] = pz
+        if k not in pin and earlier is not None:
+            d, m = earlier[0].query([x[k], y[k]])
+            if d < 4.0:
+                pin[k] = float(earlier[1][m])
+    lim = PATH_GRADE * DS
+    for _ in range(80):
+        for k, v in pin.items():
+            z[k] = v
+        for a in range(1, len(z)):
+            z[a] = min(max(z[a], z[a - 1] - lim), z[a - 1] + lim)
+        for k, v in pin.items():
+            z[k] = v
+        for a in range(len(z) - 2, -1, -1):
+            z[a] = min(max(z[a], z[a + 1] - lim), z[a + 1] + lim)
+    z = box1(z, 2)
+    for k, v in pin.items():
+        z[k] = v
+    return x, y, z
+
+
+# ------------------------------------------------------------------ the playable ground
+def playable():
+    xs = -HALF + CELL * (np.arange(N) + 0.5)
+    X, Y = np.meshgrid(xs, xs)
+    t0 = time.time()
+    NET = network()
+    B = NET["bridges"]
+    RF = river_field(NET, X, Y)
+    D, LV = RF["D"], RF["lvl"]
+    b0 = base(X, Y)
+    sds = sea_sdf(X, Y)
+    sdl = lake_sdf(X, Y)
+    dwater0 = np.minimum.reduce([D - RF["W"], sdl, sds])
+    xa, ya = np.minimum(X, Y), np.maximum(X, Y)                      # (noise read in the north-west half: the mirror is the same)
+    # ---- benches
+    town = np.zeros(X.shape)
+    for name in ("town0", "town1"):
+        cx, cy, hx, hy, z, margin = PADS[name]
+        town = np.maximum(town, pad_weight(X, Y, cx, cy, hx, hy, 30.0))
+    wild = smooth(mountain(X, Y), 2.0, 6.0)                          # (the mountain wall: tiered, never soft, not walked)
+    soft = np.maximum.reduce([smooth(fbm(xa, ya, 52.0, 201, 2), 0.68, 0.78),
+                              1.0 - smooth(dwater0, 4.0, 14.0),
+                              0.35 * town,
+                              (1.0 - smooth(sds, 10.0, 40.0)) * 0.0])
+    soft = np.clip(soft * (1.0 - wild), 0.0, 1.0)
+    pair = 0.95 * smooth(fbm(xa, ya, 80.0, 205, 2), 0.25, 0.45)
+    pair = np.maximum(pair, 0.9 * wild)
+    h = terrace(b0, soft, pair)
+    # gentle ground: blurred before it is quantised (not near a face)
+    hs = gauss(h, 6.0)
+    gy, gx = np.gradient(hs, CELL)
+    faces = (ndimage.maximum_filter(h, 3) - ndimage.minimum_filter(h, 3)) > 0.7
+    gentle = (1.0 - smooth(np.hypot(gx, gy), 0.10, 0.17)) * (1.0 - smooth(gauss(faces * 1.0, 5.0), 0.02, 0.15))
+    h_raw = h.copy()
+    h = h + gentle * (hs - h)
+    # ---- Keep Rock: the island's low ground, the rock (a sheer face of 9 m, a ledge in places), the river round it
+    ir = isle_rho(X, Y, ISLE_A, ISLE_B, 31)
+    rr = isle_rho(X, Y, ROCK_A, ROCK_B, 33) + 0.05 * (noise(xa, ya, 7.0, 34) - 0.5)
+    isle = ir < 1.25
+    h = np.where(isle, ISLE_Z + 0.25 * smooth(1.25 - ir, 0.0, 0.5), h)
+    ledge = (noise(xa, ya, 9.0, 35) > 0.55)
+    h = np.where(isle & (rr < 1.0 + 0.14 * ledge), np.where(rr < 1.0, ROCK_Z, 13.0), h)
+    # ---- the pads
+    padz = {}
+    pads_w = np.zeros(X.shape)
+    pads = dict(PADS)
+    for bname, b in B.items():
+        (ax, ay), (bx, by) = b["a"], b["b"]
+        L = math.hypot(bx - ax, by - ay)
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        pads["bridge_%s_a" % bname] = (ax - ux * 1.6, ay - uy * 1.6, 2.4, 2.4, b["z"], 3.0)
+        pads["bridge_%s_b" % bname] = (bx + ux * 1.6, by + uy * 1.6, 2.4, 2.4, b["z"], 3.0)
+    for name, (cx, cy, hx, hy, z, margin) in pads.items():
+        if name.startswith("flat_"):
+            z = float(slabs(np.median(h_raw[(np.abs(X - cx) < hx) & (np.abs(Y - cy) < hy)])))
+        padz[name] = z
+        w = pad_weight(X, Y, cx, cy, hx, hy, margin)
+        h = h * (1 - w) + z * w
+        pads_w = np.maximum(pads_w, w)
+    # the island's yard (the Keep mine) and top: level ground
+    a_, b_ = to_ab(X, Y)
+    kyard = (np.hypot((a_ - 42.0) / 12.0, b_ / 15.0) < 1.0) & isle
+    h = np.where(kyard, ISLE_Z, h)
+    # ---- the mines: a portal cut into a face, the face built up round it, cut benches stepping into the slope
+    mine_mask = np.zeros(X.shape, bool)
+    mines = {}
+    for name, ((mx, my), yaw, team) in MINES.items():
+        (ex, ey), (fx, fy) = mine_frame(mx, my, yaw)
+        u, v = (X - mx) * ex + (Y - my) * ey, (X - mx) * fx + (Y - my) * fy      # v: into the hill
+        floor = float(np.round(np.median(h[(np.abs(u) < 3.0) & (v > -10.0) & (v < -3.0)]) / SLAB) * SLAB)
+        floor = {"mine0": 26.0, "mine1": 26.0, "falls": 16.0, "keep": ISLE_Z}[name]
+        # the rock over the tunnel: at least 4.5 m over the floor round the mouth, more behind it
+        over = floor + 5.0 + 2.5 * smooth(v, 0.0, 8.0) + 1.5 * (noise(X, Y, 3.0, 61) - 0.5)
+        hood = (v > -0.2) & (np.abs(u) < 7.0 + 0.6 * np.maximum(v, 0.0)) & (v < 16.0)
+        if name == "keep":
+            hood &= isle
+        h = np.where(hood, np.maximum(h, slabs(over)), h)
+        # the yard in front: level, worn; benches stepping up at its sides (1.5 m a step, 2.5 m deep)
+        yard = (v < 0.0) & (v > -18.0) & (np.abs(u) < 11.0 + 0.4 * np.maximum(-v - 6.0, 0.0))
+        h = np.where(yard & (h < floor + 3.0) | yard & (np.abs(u) < 8.5), floor, h)
+        side = (v < 2.0) & (v > -16.0) & (np.abs(u) >= 8.5) & (np.abs(u) < 17.0)
+        bench = floor + 1.5 * np.ceil((np.abs(u) - 8.5) / 2.75)
+        h = np.where(side & (h > bench), np.maximum(bench, floor), h)
+        # the tunnel: a slot 4 m wide and 6.5 m deep into the hill (ground a unit can walk on; its roof is dressing)
+        slot = (np.abs(u) < 2.0) & (v > -0.2) & (v < 6.5)
+        h = np.where(slot, floor, h)
+        mine_mask |= (np.abs(u) < 9.0) & (v > -6.0) & (v < 7.0)
+        mines[name] = dict(pos=(mx, my), yaw=yaw, floor=floor, team=team, slot=slot)
+    # ---- the river, the lake, the sea
+    W = RF["W"]
+    tt = np.clip(D / np.maximum(W, 1e-3), 0.0, 4.0)
+    lean = RF["lean"]
+    outer = (RF["side"] > 0) == (lean > 0)
+    a_l = np.abs(lean)
+    fsec = 1.0 - smooth(tt, 0.7, 1.0)
+    sec = np.where(outer, fsec * (1.0 + SCOUR * a_l * smooth(tt / 0.6, 0.0, 1.0)), fsec * (1.0 - BAR * a_l * smooth(tt, 0.0, 1.0)))
+    lake = sdl < 0.0
+    sea = sds < 0.0
+    lip = LV + 0.25
+    e = D - W
+    hb = gauss(h, 4.0)
+    S = np.clip(1.5 * np.abs(hb - lip) / math.tan(math.radians(BANK_ANGLE)), SHOULDER_MIN, SHOULDER_MAX)
+    S = S * np.where(outer, 1.0 - 0.3 * a_l, 1.0 + 0.5 * a_l)
+    hold = np.maximum.reduce([pads_w, isle * (ir < 1.0) * 1.0, mine_mask * 1.0])
+    keep_cliff = isle & (rr < 1.15)                                       # (Keep Rock's faces stand in the water)
+    h = np.where((e > 0) & (e < S) & ~keep_cliff, lip + (h - lip) * (1.0 - (1.0 - smooth(e, 0.0, S)) * (1.0 - 0.6 * hold)), h)
+    h = np.where((e > 0) & (D < 40.0), np.maximum(h, lip + 0.25 * smooth(e, 0.0, 6.0)), h)
+    barzone = (~outer) & (a_l > 0.3) & (e > 0) & (e < 1.0 + 3.0 * a_l)
+    LL = NET["lake"]
+    Sl = np.clip(1.5 * np.abs(hb - (LL + 0.25)) / math.tan(math.radians(BANK_ANGLE)), SHOULDER_MIN, 6.0)
+    under_falls = (np.hypot(X - PLUNGE[0], Y - PLUNGE[1]) < PLUNGE[2] + 7.0) & (Y > PLUNGE[1] - 2.0)
+    shore = (sdl > 0) & (sdl < Sl) & ~under_falls
+    h = np.where(shore, (LL + 0.25) + (h - (LL + 0.25)) * smooth(sdl, 0.0, Sl), h)
+    h = np.where((sdl > 0) & (sdl < 25.0) & ~under_falls, np.maximum(h, LL + 0.25), h)
+    riverbed = LV - 0.25 - RF["depth"] * sec - RF["pool"] * fsec
+    lakebed = LL - 0.5 - 2.6 * smooth(-sdl, 0.0, 14.0) - 1.6 * np.exp(-((X - PLUNGE[0]) ** 2 + (Y - PLUNGE[1]) ** 2) / 49.0)
+    river = (D < W) & ~sea & ~lake
+    h = np.where(river, riverbed, h)
+    h = np.where(lake, lakebed, h)
+    h = np.where(sea, np.minimum(h, SEA - 0.5 + 0.1 * np.minimum(sds, 0.0)), h)
+    h = np.where(sea, np.maximum(h, -7.0), h)
+    water = np.where(river, LV, np.nan)
+    water = np.where(lake, LL, water)
+    water = np.where(sea, SEA, water)
+    bed = ~np.isnan(water)
+    dwater = ndimage.distance_transform_edt(~bed) * CELL
+    # ---- the paths
+    pathd = np.full(X.shape, 1e9)
+    walkway = np.zeros(X.shape, bool)
+    holdp = np.maximum.reduce([pads_w, mine_mask * 1.0, (dwater < 1.0) * 1.0])
+    pins = []
+    for b in B.values():
+        pins += [b["a"] + (b["z"],), b["b"] + (b["z"],)]
+    for name, m in mines.items():
+        (ex, ey), (fx, fy) = mine_frame(m["pos"][0], m["pos"][1], m["yaw"])
+        pins.append((m["pos"][0] - fx * 12.0, m["pos"][1] - fy * 12.0, m["floor"]))
+    pins.append(AB(-20.0, 0.0) + (ROCK_Z,))
+    pins.append(AB(-38.0, 0.0) + (ROCK_Z,))
+    pins.append(AB(46.0, 0.0) + (ISLE_Z,))
+    pins.append((204.0, 212.0, 16.0))
+    pins.append((214.0, 206.0, 16.0))
+    done_xy, done_z = [], []
+    PL = {}
+    grades = {}
+    XY = np.stack([X.ravel(), Y.ravel()], axis=1)
+    for name, pts in paths(B):
+        earlier = (cKDTree(np.concatenate(done_xy)), np.concatenate(done_z)) if done_xy else None
+        px, py, pz = path_profile(pts, h, pins, earlier)
+        PL[name] = (px, py, pz)
+        grades[name] = float(np.max(np.abs(pz[8:] - pz[:-8])) / (8 * DS)) if len(pz) > 8 else 0.0
+        print("  path %-14s %5.0f m, %.2f -> %.2f" % (name, len(pz) * DS, pz[0], pz[-1]))
+        tr = cKDTree(np.stack([px, py], axis=1))
+        d, i = tr.query(XY, distance_upper_bound=30.0, workers=-1)
+        nearp = np.isfinite(d).reshape(X.shape)
+        i = np.where(np.isfinite(d), i, 0).reshape(X.shape)
+        d = np.where(np.isfinite(d), d, 1e3).reshape(X.shape)
+        z = pz[i]
+        ee = d - PATH_WIDTH * 0.5
+        core = (ee <= 0.0) & ~bed
+        lim = np.maximum(ee, 0.0) * SHOULDER + 1e-3
+        dz = h - z
+        bank_h = z + lim * np.tanh(dz / lim)
+        reach = (1.0 - smooth(ee - np.abs(dz) / SHOULDER, 4.0, 14.0)) * nearp
+        apply = ~core & ~walkway & ~bed
+        if name not in LEDGE:
+            h = np.where(apply, h + reach * (1.0 - holdp) * (bank_h - h), h)
+        h = np.where(core & (holdp < 0.5), z, h)
+        walkway |= core
+        pathd = np.minimum(pathd, d)
+        done_xy.append(np.stack([px, py], axis=1))
+        done_z.append(pz)
+    for b in B.values():
+        (ax, ay), (bx, by) = b["a"], b["b"]
+        d, _, _ = VP.polyline(X, Y, [(ax, ay, 0), (bx, by, 0)])
+        h = np.where((d < 3.2) & (h > b["z"]) & ~bed, b["z"], h)
+        b["d"] = d
+    # ---- slabs: quarter blocks; gentle ground in eighth slabs
+    gy, gx = np.gradient(h, CELL)
+    fine = gauss(np.hypot(gx, gy), 2.0) < 0.125
+    h = np.where(fine, np.round(h / (SLAB / 2.0)) * (SLAB / 2.0), slabs(h))
+    h = np.where(bed, np.minimum(h, water - 0.25), h)
+    for name, m in mines.items():                                       # (the tunnel's floor dead level)
+        h = np.where(m["slot"], m["floor"], h)
+    print("playable: %.0f s; path grades %s" % (time.time() - t0, ", ".join("%s %.0f%%" % (k, 100 * v) for k, v in grades.items() if v > 0.13)))
+    G = dict(xs=xs, X=X, Y=Y, h=h, water=water, bed=bed, D=D, W=W, padz=padz, pads=pads, NET=NET, PL=PL, mines=mines, pathd=pathd, dwater=dwater,
+             pads_w=pads_w, mine_mask=mine_mask, town=town, lake=lake, sea=sea, sds=sds, isle=isle, rr=rr, barzone=barzone, wild=wild, grades=grades,
+             walkway=walkway, kyard=kyard)
+    return G
+
+
+# ------------------------------------------------------------------ can the ground be walked?
+def walk(G, quiet=False):
+    h = G["h"].copy()
+    ok = ~G["bed"]
+    B = G["NET"]["bridges"]
+    for b in B.values():
+        deck = b["d"] < 1.7
+        h[deck] = b["z"]
+        ok = ok | deck
+    for m in G["mines"].values():                                       # (the mine is a building: its threshold is the goal)
+        pass
+    idx = np.arange(N * N).reshape(N, N)
+    rows, cols = [], []
+    for (a, b_) in (((slice(None), slice(0, N - 1)), (slice(None), slice(1, N))), ((slice(0, N - 1), slice(None)), (slice(1, N), slice(None)))):
+        m = ok[a] & ok[b_] & (np.abs(h[a] - h[b_]) <= 0.5 + 1e-6)
+        rows.append(idx[a][m])
+        cols.append(idx[b_][m])
+    rows, cols = np.concatenate(rows), np.concatenate(cols)
+    g = sparse.coo_matrix((np.ones(len(rows), np.float32), (rows, cols)), shape=(N * N, N * N)).tocsr()
+
+    def cell(x, y):
+        return int((y + HALF) / CELL) * N + int((x + HALF) / CELL)
+
+    starts = dict(start0=(CASTLE0[0] + 18.0, CASTLE0[1] - 8.0), start1=mir((CASTLE0[0] + 18.0, CASTLE0[1] - 8.0)))
+    mid = lambda b: ((b["a"][0] + b["b"][0]) / 2, (b["a"][1] + b["b"][1]) / 2)
+    places = {}
+    for name, m in G["mines"].items():
+        (ex, ey), (fx, fy) = mine_frame(m["pos"][0], m["pos"][1], m["yaw"])
+        places["mine_" + name] = (m["pos"][0] - fx * 8.0, m["pos"][1] - fy * 8.0)
+    for k, b in B.items():
+        places["bridge_" + k] = mid(b)
+    places.update(ruins=AB(-12.0, 0.0), cottage=PADS["cottage"][:2], fold=PADS["fold"][:2], beach_w=(-262.0, -96.0), beach_s=(-96.0, -262.0), other_start=None)
+    d = csgraph.dijkstra(g, directed=False, unweighted=True, indices=[cell(*p) for p in starts.values()])
+    fail = 0
+    reached = np.isfinite(d).any(axis=0).reshape(N, N)
+    G["reached"] = reached
+    inner = ok & (G["wild"] < 0.5) & ~G["mine_mask"]
+    pct = 100.0 * (reached & inner).sum() / inner.sum()
+    lines = []
+    dist = {}
+    for k, (sn, sp) in enumerate(starts.items()):
+        row = []
+        for nm, p in places.items():
+            p = p or list(starts.values())[1 - k]
+            v = d[k, cell(*p)]
+            dist[(sn, nm)] = v * CELL if np.isfinite(v) else None
+            row.append("%s %s" % (nm, "%.0f m" % (v * CELL) if np.isfinite(v) else "NOT REACHED"))
+            fail += 0 if np.isfinite(v) else 1
+        lines.append("  from %s: %s" % (sn, ", ".join(row)))
+    lab, nlab = ndimage.label(inner & ~reached)
+    sizes = np.sort(ndimage.sum(np.ones(lab.shape), lab, np.arange(1, nlab + 1)))[::-1] * CELL * CELL if nlab else np.array([])
+    if not quiet:
+        print("walk (steps of 50 cm): %.1f %% of the dry ground below the mountain walls reached; dead zones %d (%.0f m2; the largest %s m2)" % (
+            pct, nlab, sizes.sum(), ", ".join("%.0f" % s for s in sizes[:8])))
+        for l in lines:
+            print(l)
+        print("walk: %s" % ("every place reached from both starts" if fail == 0 else "%d NOT REACHED" % fail))
+    G["dist"] = dist
+    return fail, pct
+
+
+# ------------------------------------------------------------------ pictures of the plan
+def plan_picture(path, G):
+    from PIL import Image
+    h = G["h"]
+    col = np.zeros(h.shape + (3,), np.float32)
+    col[:] = (96, 150, 52)
+    col[G["walkway"]] = (205, 165, 105)
+    gy, gx = np.gradient(gauss(h, 1.0), CELL)
+    col = col * np.clip(1.0 + 0.45 * (-gx * SUN[0] - gy * SUN[1]), 0.55, 1.3)[..., None]
+    drop = (ndimage.maximum_filter(h, 3) - ndimage.minimum_filter(h, 3)) > 1.2
+    col[drop] = (130, 128, 124)
+    hz = np.clip((h - 0.0) / 80.0, 0, 1)[..., None]
+    col = col * (0.75 + 0.5 * hz)
+    col[~np.isnan(G["water"])] = (52, 150, 200)
+    if "reached" in G:
+        dead = ~G["reached"] & ~G["bed"] & (G["wild"] < 0.5) & ~G["mine_mask"]
+        col[dead] = col[dead] * 0.4 + np.float32((255, 40, 40)) * 0.6
+    for b in G["NET"]["bridges"].values():
+        col[b["d"] < 1.7] = (200, 60, 200)
+    Image.fromarray(np.clip(col[::-1], 0, 255).astype(np.uint8)).save(path)
+    print("plan:", path)
+
+
+def oblique(path, G, step=1, el=34.0):
+    """The plan seen as the concept is: from the south, 34 degrees down (a painter's picture, far rows first), true
+    proportions, cliffs drawn in stone, the ground lit from the sun."""
+    from PIL import Image
+    h = G["h"][::step, ::step]
+    wat = G["water"][::step, ::step]
+    n = h.shape[0]
+    px = CELL * step                                           # metres a pixel across
+    YS, ZS = math.sin(math.radians(el)), math.cos(math.radians(el)) / px
+    col = np.zeros(h.shape + (3,), np.float32)
+    col[:] = (82, 140, 44)
+    col[G["walkway"][::step, ::step]] = (200, 165, 110)
+    col[h > 60] = (160, 156, 150)
+    col[h > 150] = (235, 238, 245)
+    gy, gx = np.gradient(gauss(h, 1.0), px)
+    lit = np.clip(1.0 + 0.6 * (-gx * SUN[0] - gy * SUN[1]), 0.55, 1.4)
+    col = col * lit[..., None]
+    wm = ~np.isnan(wat)
+    top = np.where(wm, wat, h)
+    col[wm] = (40, 168, 196)
+    if "reached" in G:
+        dead = (~G["reached"] & ~G["bed"] & (G["wild"] < 0.5) & ~G["mine_mask"])[::step, ::step]
+        col[dead] = (230, 40, 40)
+    Hpx = int(n * YS + (top.max() + 10) * ZS) + 4
+    img = np.zeros((Hpx, n, 3), np.float32)
+    img[:] = (150, 190, 230)
+    cols = np.arange(n)
+    stone = np.float32((150, 144, 134))
+    for j in range(n - 1, -1, -1):
+        yb = Hpx - 2 - int(j * YS)
+        zi = ((np.maximum(top[j], -3.0) + 3.0) * ZS).astype(int)
+        c = col[j]
+        zmax = int(zi.max()) + 1
+        for dz in range(0, zmax + 1):
+            m = zi >= dz
+            if not m.any():
+                break
+            yy = np.clip(yb - zi + dz, 0, Hpx - 1)
+            if dz == 0:
+                img[yy[m], cols[m]] = c[m]
+            else:
+                img[yy[m], cols[m]] = stone[None, :] * (0.55 + 0.12 * ((dz // 3) % 2) + 0.08 * ((cols[m] // 4) % 2))[:, None]
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(path)
+    print("oblique:", path)
+
+
+def report(G):
+    NET = G["NET"]
+    print("water: lake %.2f, bridges %s" % (NET["lake"], ", ".join("%s deck %.2f over %.2f" % (k, b["z"], b["water"]) for k, b in NET["bridges"].items())))
+    for nm, r in NET["R"].items():
+        print("  %-7s %4.0f m, level %.2f -> %.2f, width %.1f..%.1f, falls %s" % (nm, r["s"][min(len(r["s"]), len(r["lvl"])) - 1], r["lvl"][0], r["lvl"][-1],
+              (r["wl"] + r["wr"]).min(), (r["wl"] + r["wr"]).max(), ", ".join("%.2f" % f[1] for f in r["falls"][::-1]) or "none"))
+    print("pads: %s" % ", ".join("%s %.2f" % (k, v) for k, v in G["padz"].items() if not k.startswith("bridge")))
+    inner = ~G["bed"] & (G["wild"] < 0.5)
+    hh = G["h"]
+    gy_, gx_ = np.abs(np.diff(hh, axis=0)), np.abs(np.diff(hh, axis=1))
+    for thr in (4.0, 6.0, 9.0):
+        k = (np.abs(ndimage.maximum_filter(hh, 7) - ndimage.minimum_filter(hh, 7)) >= thr) & inner
+        print("  ground within 3 m of a drop of %.0f m or more: %.0f m2" % (thr, k.sum() * CELL * CELL))
+
+
+def main(argv):
+    G = playable()
+    print("heights %.1f..%.1f m, water %d cells" % (G["h"].min(), G["h"].max(), (~np.isnan(G["water"])).sum()))
+    report(G)
+    fail, pct = walk(G)
+    os.makedirs(os.path.join(RD_OUT, "Previews"), exist_ok=True)
+    if "--preview" in argv or "--walk" in argv:
+        plan_picture(os.path.join(RD_OUT, "Previews", "highcliff_plan.png"), G)
+        oblique(os.path.join(RD_OUT, "Previews", "highcliff_oblique.png"), G)
+    if "--walk" in argv:
+        return 1 if fail else 0
+    return 1 if fail else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,25 @@
+{
+ "name": "SM_RD_Woodpile",
+ "quads": 96,
+ "slots": [
+  "bark",
+  "metal",
+  "wood_end"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -1.214,
+   -0.186,
+   0.0
+  ],
+  [
+   1.239,
+   0.572,
+   1.21
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

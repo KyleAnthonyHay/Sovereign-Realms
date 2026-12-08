@@ -1,0 +1,26 @@
+{
+ "name": "SM_RD_FootBridge",
+ "quads": 3951,
+ "slots": [
+  "cobble",
+  "plants",
+  "stone",
+  "stone_dark"
+ ],
+ "collision": "complex",
+ "bounds": [
+  [
+   -8.085,
+   -2.074,
+   -3.3
+  ],
+  [
+   8.085,
+   2.074,
+   1.07
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 2
+}

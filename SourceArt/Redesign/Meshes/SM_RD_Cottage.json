@@ -1,0 +1,53 @@
+{
+ "name": "SM_RD_Cottage",
+ "quads": 7280,
+ "slots": [
+  "bark",
+  "glow",
+  "metal",
+  "paint",
+  "plank",
+  "stone",
+  "stone_dark",
+  "tile",
+  "wood",
+  "wood_dark",
+  "wood_end"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -5.347,
+   -3.748,
+   0.0
+  ],
+  [
+   4.485,
+   3.241,
+   7.275
+  ]
+ ],
+ "lights": [
+  [
+   0.4,
+   0.0,
+   1.7,
+   0.7
+  ],
+  [
+   -2.15,
+   -2.86,
+   1.804,
+   0.6
+  ]
+ ],
+ "flames": [],
+ "blockers": 4,
+ "smoke": [
+  [
+   3.92,
+   0.0,
+   7.309999999999999
+  ]
+ ]
+}

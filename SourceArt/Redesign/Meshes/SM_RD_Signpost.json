@@ -1,0 +1,27 @@
+{
+ "name": "SM_RD_Signpost",
+ "quads": 194,
+ "slots": [
+  "plank",
+  "stone",
+  "stone_dark",
+  "wood_dark",
+  "wood_end"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -1.197,
+   -1.252,
+   -0.018
+  ],
+  [
+   1.434,
+   0.705,
+   2.66
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

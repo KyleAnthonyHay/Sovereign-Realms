@@ -1,0 +1,25 @@
+{
+ "name": "SM_RD_KeepRuin",
+ "quads": 12738,
+ "slots": [
+  "plants",
+  "stone",
+  "stone_dark"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -10.073,
+   -9.011,
+   -0.821
+  ],
+  [
+   10.002,
+   9.002,
+   9.294
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 52
+}

@@ -1,0 +1,24 @@
+{
+ "name": "SM_RD_WatchtowerRuin",
+ "quads": 10107,
+ "slots": [
+  "plants",
+  "stone"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -5.739,
+   -6.877,
+   -0.158
+  ],
+  [
+   5.96,
+   6.129,
+   14.214
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

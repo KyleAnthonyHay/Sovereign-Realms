@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Rails",
+ "quads": 66,
+ "slots": [
+  "metal",
+  "wood_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -2.0,
+   -0.694,
+   -0.02
+  ],
+  [
+   2.044,
+   0.68,
+   0.151
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

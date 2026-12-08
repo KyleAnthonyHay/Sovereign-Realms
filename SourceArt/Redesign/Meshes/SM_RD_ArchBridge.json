@@ -1,0 +1,26 @@
+{
+ "name": "SM_RD_ArchBridge",
+ "quads": 7470,
+ "slots": [
+  "cobble",
+  "plants",
+  "stone",
+  "stone_dark"
+ ],
+ "collision": "complex",
+ "bounds": [
+  [
+   -8.585,
+   -3.01,
+   -4.05
+  ],
+  [
+   8.585,
+   3.01,
+   1.21
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 2
+}

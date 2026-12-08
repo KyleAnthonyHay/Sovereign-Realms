@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Boulder_C",
+ "quads": 58,
+ "slots": [
+  "stone"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -0.565,
+   -1.737,
+   -0.2
+  ],
+  [
+   1.522,
+   0.951,
+   1.146
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

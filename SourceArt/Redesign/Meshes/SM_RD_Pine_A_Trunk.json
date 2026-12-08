@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Pine_A_Trunk",
+ "quads": 36,
+ "slots": [
+  "bark"
+ ],
+ "collision": "complex",
+ "bounds": [
+  [
+   -0.296,
+   -0.293,
+   -0.405
+  ],
+  [
+   0.324,
+   0.327,
+   9.025
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

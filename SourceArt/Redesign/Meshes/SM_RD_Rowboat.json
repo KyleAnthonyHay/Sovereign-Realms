@@ -1,0 +1,24 @@
+{
+ "name": "SM_RD_Rowboat",
+ "quads": 222,
+ "slots": [
+  "plank",
+  "wood"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -1.915,
+   -0.711,
+   -0.022
+  ],
+  [
+   1.915,
+   0.578,
+   0.663
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

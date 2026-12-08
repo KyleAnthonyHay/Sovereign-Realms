@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_Pine_B_Leaves",
+ "quads": 690,
+ "slots": [
+  "leaves"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -2.513,
+   -2.316,
+   1.837
+  ],
+  [
+   2.737,
+   2.559,
+   9.3
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}
