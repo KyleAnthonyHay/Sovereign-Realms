@@ -222,7 +222,7 @@ def lake_sdf(X, Y):
 def isle_rho(X, Y, ra, rb, seed):
     a, b = to_ab(X, Y)
     th = np.arctan2(b / rb, a / ra)
-    return np.hypot(a / ra, b / rb) / lobe(th, seed, (0.05, 0.04, 0.03))
+    return np.hypot(a / ra, b / rb) / lobe(th, seed, (0.09, 0.07, 0.05))
 
 
 def base(X, Y):
@@ -268,10 +268,10 @@ _W = dict(stem_n=[(145, 151), (126, 130), (104, 104), (78, 80), (56, 56)],
           stem_s=[(-56, -56), (-80, -84), (-104, -108), (-132, -134), (-160, -158), (-190, -192), (-240, -238), (-300, -300)])
 REACH = dict(
     upper=dict(pts=[(262, 1500), (220, 800), (190, 520), (176, 380), (166, 300), (161, 262), (160, 242), (160, 228)], w=3.6, depth=0.6),
-    stem_n=dict(pts=_W["stem_n"], w=5.2, depth=0.9),
+    stem_n=dict(pts=_W["stem_n"], w=6.4, depth=1.0),
     arm_w=dict(pts=_W["arm_w"], w=5.0, depth=1.0),
     arm_e=dict(pts=[mir(p) for p in _W["arm_w"]], w=5.0, depth=1.0),
-    stem_s=dict(pts=_W["stem_s"], w=6.2, depth=1.1),
+    stem_s=dict(pts=_W["stem_s"], w=7.6, depth=1.2),
 )
 # the water's level along each reach (downstream order: (fraction of the reach, level)): pools and falls are made from it
 PROFILE = dict(stem_n=[(0.0, 15.75), (1.0, 11.0)], arm_w=[(0.0, 11.0), (1.0, 6.0)], arm_e=[(0.0, 11.0), (1.0, 6.0)], stem_s=[(0.0, 6.0), (0.62, 1.5), (0.78, 0.25), (1.0, 0.0)])
@@ -340,7 +340,7 @@ def network():
         if name == "upper":
             fade = fade * 0.0
         if name in ("arm_w", "arm_e"):
-            fade = fade * 0.45                                            # (the arms keep the island's shape; the falls' stream its gorge)
+            fade = fade * 1.25                                           # (the arms wander: Keep Rock is no moat's island)                                            # (the arms keep the island's shape; the falls' stream its gorge)
         tx, ty, nx, ny = frame(x, y)
         fx, fy = curl(np.minimum(x, y), np.maximum(x, y))
         push = CURL_AMOUNT * fade * (fx * nx + fy * ny)

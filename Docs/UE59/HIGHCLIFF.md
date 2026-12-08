@@ -112,15 +112,19 @@ python Tools/look_harness.py highcliff
 - The plan: 1120 x 1120 columns of 50 cm, heights -8 to 127 m in the map; the bake: 49 ground chunks (673 k quads,
   collision = their faces), 110 k rock and 7 k cut facing blocks in 54 chunks, 181 k things dressed (stone baked: 42
   chunks of 80 m, 294 pebble chunks of 28 m; plants 135 k in the forest), 433 vines, 12.5 k decor blockers, 2.5 M baked
-  quads in 469 meshes; the scenery 1.2 M quads in 20 Nanite meshes (2.4 M triangles); 1,670 to 1,900 trees (the
+  quads in 466 meshes; the scenery 1.2 M quads in 20 Nanite meshes (2.4 M triangles); 2,132 trees (the
   game's `SM_Tree2_*` and the redesign's pines); 149 props, 93 lamps.
 - **The walk** (`highcliff_plan.py --walk`, steps of 50 cm): every mine, bridge, the ruins, the mesas and both beaches
-  from both starts; 98.9 % of the dry ground below the mountain walls reached; 712 dead zones of 2,492 m2 in all, the
-  largest 254 m2 (small ledges and pockets; the game's trap wall deals with them). Walked metres, either start: own
-  mine 124, Keep Mine 341 / 340, Falls Mine 448 / 448, own bridge 258, the ruins 451 / 450, the other start 672.
-- **The frame** (`Tools/look_harness.py`, 300 m view at noon, 200 troops fighting, a plain match after a warm-up, the
-  side copy's idle editor open on both): Highcliff GPU 4.56 ms, draw 7.45, game 3.07, 60 fps (capped); the Valley in
-  a plain match (`valleyp`) GPU 5.45 ms, draw 6.71, game 4.12, 60 fps. **-0.9 ms GPU against the Valley.**
+  from both starts; 98.8 % of the dry ground below the mountain walls reached; 722 dead zones of 2,692 m2 in all, the
+  largest 317 m2 (small ledges and pockets). Walked metres, either start: own mine 124, Keep Mine 339 / 339, Falls Mine
+  448 / 448, own bridge 258, the ruins 449 / 449, the other start 674. The game's own count when the map opens: 1,031
+  dead zones (449 traps fenced, 582 ledges left open), 1,006,549 grid nodes, the main region 857,738.
+- **Smoke** (`Tools/ue59/map_smoke.py L_Highcliff --seconds 120`): up in 13 s, both commanders built 6 and trained
+  18 in two minutes, no errors or ensures.
+- **The frame** (`Tools/look_harness.py`, 300 m view at noon, 200 troops fighting, a plain match after a warm-up,
+  nothing else running): Highcliff GPU 4.53 ms, draw 7.25, game 3.74, 60 fps (capped); the Valley in a plain match
+  (`valleyp`) GPU 5.45 ms, draw 5.71, game 3.53, 60 fps. **-0.9 ms GPU against the Valley** (the render thread +1.5 ms).
+  No "[VSM] Non-Nanite Marking Job Queue overflow" in the logs.
 - Building it: the plan 30 s, the bake 3 min, the editor's import of the 474 glbs 15 to 30 min, the scenery's bake 4
   min, the level and the forest 2 min.
 
@@ -141,11 +145,23 @@ python Tools/look_harness.py highcliff
 - **Open land is brighter than a quarry**: the same `GrassTint` read neon in the open; the deep green here is
   `GrassTint` (0.14, 0.24, 0.055) and the cards' own instance `MI_HC_plants`; the cut stone read white beside it, so
   the cliffs take `MI_HC_rock` (a mid grey, a little warm) and the paths a warmer earth (`T_HC_path`).
+- **Put the golden-hour sun across the judging cameras, not behind them**: the level's midday sun (`SUN_NOON`) is
+  what `UVLDayNight` turns to the golden hour (62 degrees further round, 20 degrees up). With the midday at bearing 170
+  the low sun stood behind the harness's cameras (looking north-north-east) and the long shadows fell away from them,
+  hidden; at 230 the golden sun comes from the west-north-west across every view.
+- **A harness focus needs ground at or under its own height behind it**: the battle and eye cameras stand 15 to 24 m
+  back at the focus's height plus 1.7 m, and from the meadow under the terraces they were inside the slope. The hero's
+  park is dropped from 22 m: a park on the 32 m plateau put him under the ground and the camera went back to him in
+  the dusk and night blocks.
 - **The import is the slow part**: 474 glbs through Interchange took up to half an hour; re-import only what changed
   (`ONLY=['SM_Highcliff_Ground']`).
 
 ## Open
 
-- Keep Rock's river ring still reads a little like a moat from 500 m (the arms are mirrored ellipses with a little curl).
+- Keep Rock's river ring still reads a little round from 500 m (the arms wander with the curl now, but are near mirror images).
+- The golden hour is the day and night's redesign look: warmer than noon but nowhere near the concept's orange gold; the
+  grass is a cool deep green (asked for), the concept's a warm yellow-green.
+- The mountain wall inside the map is a tall tiered face with pines on its ledges; the peaks beyond only show from the
+  low, far views (the RTS cameras look down past them).
 - The eye-level views are a bonus and were not tuned beyond the grass and the stripes.
 - The waterfall has no mist (no looping mist system yet).

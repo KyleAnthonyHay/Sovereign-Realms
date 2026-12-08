@@ -242,7 +242,6 @@
    "SM_Highcliff_Pebbles_6_3",
    "SM_Highcliff_Pebbles_6_4",
    "SM_Highcliff_Pebbles_6_5",
-   "SM_Highcliff_Pebbles_6_6",
    "SM_Highcliff_Pebbles_6_7",
    "SM_Highcliff_Pebbles_6_8",
    "SM_Highcliff_Pebbles_6_10",
@@ -462,10 +461,8 @@
    "SM_Highcliff_Pebbles_19_19"
   ],
   "plants": [
-   "SM_Highcliff_Vines_0_1",
    "SM_Highcliff_Vines_0_2",
    "SM_Highcliff_Vines_0_6",
-   "SM_Highcliff_Vines_1_0",
    "SM_Highcliff_Vines_1_1",
    "SM_Highcliff_Vines_1_2",
    "SM_Highcliff_Vines_1_3",
@@ -479,13 +476,13 @@
    "SM_Highcliff_Vines_3_0",
    "SM_Highcliff_Vines_3_1",
    "SM_Highcliff_Vines_3_3",
+   "SM_Highcliff_Vines_3_4",
    "SM_Highcliff_Vines_3_6",
    "SM_Highcliff_Vines_4_1",
    "SM_Highcliff_Vines_4_2",
+   "SM_Highcliff_Vines_4_3",
    "SM_Highcliff_Vines_4_4",
-   "SM_Highcliff_Vines_4_5",
    "SM_Highcliff_Vines_4_6",
-   "SM_Highcliff_Vines_5_3",
    "SM_Highcliff_Vines_5_6",
    "SM_Highcliff_Vines_6_0",
    "SM_Highcliff_Vines_6_1",
@@ -1362,8 +1359,8 @@
   {
    "mesh": "SM_RD_ArchBridge",
    "pos": [
-    -33.273,
-    33.343,
+    -33.292,
+    33.315,
     10.375
    ],
    "yaw": -34.28,
@@ -1377,8 +1374,8 @@
   {
    "mesh": "SM_RD_LanternPost",
    "pos": [
-    -39.351,
-    41.116,
+    -39.369,
+    41.088,
     10.375
    ],
    "yaw": -124.28,
@@ -1388,9 +1385,9 @@
   {
    "mesh": "SM_RD_LanternPost",
    "pos": [
-    -23.816,
-    30.528,
-    10.125
+    -23.835,
+    30.499,
+    10.0
    ],
    "yaw": 55.72,
    "scale": 0.85,
@@ -1399,11 +1396,11 @@
   {
    "mesh": "SM_RD_ArchBridge",
    "pos": [
-    33.493,
-    -33.171,
+    33.462,
+    -33.192,
     10.375
    ],
-   "yaw": -55.75,
+   "yaw": -55.74,
    "scale": 1.0,
    "tags": [
     "Selectable",
@@ -1414,22 +1411,22 @@
   {
    "mesh": "SM_RD_LanternPost",
    "pos": [
-    30.682,
-    -23.713,
+    30.651,
+    -23.733,
     10.375
    ],
-   "yaw": -145.75,
+   "yaw": -145.74,
    "scale": 0.85,
    "tags": []
   },
   {
    "mesh": "SM_RD_LanternPost",
    "pos": [
-    41.263,
-    -39.252,
-    10.375
+    41.233,
+    -39.272,
+    10.25
    ],
-   "yaw": 34.25,
+   "yaw": 34.26,
    "scale": 0.85,
    "tags": []
   },
@@ -1717,22 +1714,22 @@
   {
    "mesh": "SM_RD_LanternPost",
    "pos": [
-    -89.472,
-    76.889,
+    -89.469,
+    76.892,
     19.0
    ],
-   "yaw": -230.98,
+   "yaw": -231.02,
    "scale": 0.85,
    "tags": []
   },
   {
    "mesh": "SM_RD_LanternPost",
    "pos": [
-    72.849,
-    -86.199,
+    72.85,
+    -86.197,
     19.0
    ],
-   "yaw": -219.02,
+   "yaw": -218.98,
    "scale": 0.85,
    "tags": []
   },
@@ -2494,29 +2491,29 @@
   "birds_per_flock": 6
  },
  "counts": {
-  "SM_RD_Pine_A_Trunk": 168,
-  "SM_RD_Pine_B_Trunk": 538,
+  "SM_RD_Pine_A_Trunk": 169,
+  "SM_RD_Pine_B_Trunk": 532,
   "SM_RD_Pine_C_Trunk": 2,
-  "SM_Tree2_A_Trunk": 30,
+  "SM_Tree2_A_Trunk": 28,
   "SM_Tree2_B_Trunk": 27,
-  "SM_Tree2_C_Trunk": 378,
-  "SM_Tree2_D_Trunk": 994,
-  "SM_RD_Grass_B": 38223,
-  "SM_RD_Grass_A": 39363,
-  "SM_RD_Grass_C": 39560,
-  "SM_RD_Weed": 1115,
-  "SM_RD_TallGrass_A": 5760,
-  "SM_RD_TallGrass_B": 5721,
-  "SM_RD_Fern_B": 2640,
-  "SM_RD_Fern_A": 2611,
-  "SM_RD_Bluebell_A": 2668,
-  "SM_RD_Bluebell_B": 2589,
-  "SM_RD_WhiteFlower_B": 1932,
-  "SM_RD_WhiteFlower_A": 1891,
-  "SM_RD_Poppy_B": 725,
-  "SM_RD_Poppy_A": 702,
-  "SM_RD_Bush_A": 310,
-  "SM_RD_Bush_B": 312
+  "SM_Tree2_C_Trunk": 377,
+  "SM_Tree2_D_Trunk": 997,
+  "SM_RD_Grass_B": 38003,
+  "SM_RD_Grass_A": 39113,
+  "SM_RD_Grass_C": 39304,
+  "SM_RD_Weed": 1130,
+  "SM_RD_TallGrass_A": 5701,
+  "SM_RD_TallGrass_B": 5722,
+  "SM_RD_Fern_B": 2583,
+  "SM_RD_Fern_A": 2613,
+  "SM_RD_Bluebell_A": 2643,
+  "SM_RD_Bluebell_B": 2577,
+  "SM_RD_WhiteFlower_B": 1915,
+  "SM_RD_WhiteFlower_A": 1886,
+  "SM_RD_Poppy_B": 673,
+  "SM_RD_Poppy_A": 657,
+  "SM_RD_Bush_B": 301,
+  "SM_RD_Bush_A": 305
  },
  "focus": {
   "nw": [

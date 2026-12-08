@@ -33,7 +33,7 @@ STEPS = globals().get("STEPS") or ["materials", "props", "meshes", "terrain", "l
 ONLY = globals().get("ONLY")
 QUADS_DIR = globals().get("QUADS") or os.path.join(ROOT, "Saved", "Highcliff")
 GRASS_TINT = globals().get("GRASS_TINT") or (0.14, 0.24, 0.055)          # (a deep green: the open land catches the whole sky)
-ROCK_TINT = globals().get("ROCK_TINT") or (0.64, 0.61, 0.56)
+ROCK_TINT = globals().get("ROCK_TINT") or (0.54, 0.49, 0.42)          # (a warm grey-brown, as the concept's cliffs)
 PLANT_TINT = globals().get("PLANT_TINT") or (0.62, 0.7, 0.46)
 MAP = "/Game/Maps/L_Highcliff"
 LVL = "/Game/Redesign/Highcliff"
@@ -57,7 +57,7 @@ layout = json.load(open(os.path.join(ROOT, "SourceArt", "highcliff.json")))
 EXTRA = {
     "cobble": ("T_RD_cobble", dict(EdgeDark=0.62, EdgeMid=0.86, MossAmount=0.6, MossTop=0.6, MossBase=0.0, MossDrip=0.0, Roughness=0.9), dict(Tint=(1.0, 1.0, 1.0)), "T_RD_moss"),
     "far_grass": ("T_RD_grass", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95, Specular=0.15), dict(Tint=(0.6, 0.82, 0.5)), None),
-    "far_stone": ("T_RD_stone", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=0.0, MossBase=0.18, MossTop=0.0, Roughness=0.92), dict(Tint=(1.0, 1.0, 1.0)), "T_RD_moss"),
+    "far_stone": ("T_RD_stone", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=0.0, MossBase=0.18, MossTop=0.0, Roughness=0.92), dict(Tint=(0.8, 0.74, 0.65)), "T_RD_moss"),
     "far_gravel": ("T_RD_gravel", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.0, 1.0, 1.0)), None),
     "far_dirt": ("T_RD_dirt", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.0, 1.0, 1.0)), None),
     "far_sand": ("T_RD_path", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.15, 1.1, 1.0)), None),
