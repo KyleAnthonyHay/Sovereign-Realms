@@ -599,9 +599,51 @@ public:
 	/** In the overview, V is Guard (OverviewCommands) when troops that can guard are selected; else it is first person. */
 	bool VKeyGuards() const;
 
-	/** Degrees, vertical (Minecraft's "Normal"). */
+	/** Degrees, vertical (Minecraft's "Normal"): the Wide first-person lens. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonFOV = 70.f;
+
+	/** Degrees, vertical: the Medium first-person lens (the setting "First-person view": about the hero camera's own,
+	 *  none of the wide lens's stretch towards the edges). 0: the hero camera's own lens exactly (CameraFOV, which is
+	 *  horizontal, as a vertical angle in the view's shape: about 23 degrees in 16:9). The view model keeps its own
+	 *  lens (FirstPersonModelFOV) under either. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonMediumFOV = 0.f;
+
+	/** The first-person lens the player chose (Settings, "First-person view": 0 Wide, 1 Medium; saved; the player's,
+	 *  not a unit's). It applies at once, also in first person. */
+	static int32 GetFirstPersonLens();
+	static void SetFirstPersonLens(int32 Lens, bool bSave = true);
+	static const TCHAR* FirstPersonLensName(int32 Lens);
+	/** The first-person lens's vertical angle now: the chosen lens, and its widening at a run (as much of
+	 *  FirstPersonRunFOV as the lens is of the Wide one). */
+	float FirstPersonLensFOV() const;
+
+	/** The wheel as a way in and out (the owner, 2026-12-07): in the hero view at its closest zoom, two notches further
+	 *  in within FirstPersonWheelSeconds go to first person (as V); in first person two notches out go back to the hero
+	 *  view at its closest zoom, behind him. The first notch at the limit only arms it. Not while a bow is drawn or
+	 *  the spyglass is up. Notch: -1 in, +1 out. True: the wheel is used up (no zoom from it). */
+	bool WheelToFirstPerson(int32 Notch);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonWheelSeconds = 0.35f;
+
+	/** First person: how long the view model flashes white when he is hurt, and the least time between two flashes. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonFlashSeconds = 0.09f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonFlashGap = 0.15f;
+
+	/** First person: the lens narrows to this share as a bow is drawn (full at full draw, eased back as the arrow
+	 *  leaves or the draw is let down), the way the Spy's glass does (UVLSpy::ZoomFOV). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonBowZoom = 0.8f;
+
+	/** How much slower the mouse turns the view while the lens is narrowed (the spyglass, a drawn bow in first
+	 *  person): the narrowed lens's share of the hero camera's own, by their tangents, so a turn of the hand moves the
+	 *  picture as far as it does unzoomed. 1 when it is not narrowed. */
+	float LookZoomScale() const;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonBlendSeconds = 0.25f;
@@ -616,16 +658,16 @@ public:
 	 *  ItemUp, its flat side towards ItemFace; SwordFace and BowFace are the ways (in the figure's own space) the sword's
 	 *  and the bow's flat sides look; ItemScale their sizes (sword, torch, bow). Pivot: what it swings and dips about. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonHand = FVector(52.f, 42.f, -23.f);
+	FVector FirstPersonHand = FVector(50.f, 27.f, -15.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonArmDir = FVector(0.55f, -0.32f, 0.77f);
+	FVector FirstPersonArmDir = FVector(0.35f, -0.42f, 0.84f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmScale = 1.25f;
+	float FirstPersonArmScale = 0.66f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmRoll = 90.f;
+	float FirstPersonArmRoll = 180.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonItemUp = FVector(0.f, 0.f, 1.f);
@@ -640,11 +682,32 @@ public:
 	FVector FirstPersonBowFace = FVector(0.f, 1.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonItemScale = FVector(0.62f, 0.7f, 0.5f);
+	FVector FirstPersonItemScale = FVector(0.9f, 0.7f, 0.3f);
 
-	/** Where in the fist the held thing's grip sits, from the middle of the hand (camera space, cm). */
+	/** Where the grip of what he holds is (camera space, cm): the thing stands alone, with no arm (the owner,
+	 *  2026-12-07, Minecraft's way), its handle cut off by the bottom of the view. ItemLift: how much higher the sword,
+	 *  the torch and the bow stand (the bow's grip is its middle). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonGrip = FVector(0.f, 0.f, 0.f);
+	FVector FirstPersonItemAt = FVector(52.f, 50.f, -43.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonItemLift = FVector(0.f, 8.f, 0.f);
+
+	/** The bow's grip from ItemAt (camera space, cm): at rest (small, low, mostly off the right edge) and fully drawn
+	 *  (in, up and nearer: big). BowTilt: degrees its top leans at rest (X) and drawn (Y; less than 0: to the right), and Z degrees
+	 *  it is turned about its length (0: its flat side towards ItemFace). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBowRest = FVector(6.f, 8.f, 20.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBowDraw = FVector(-22.f, -24.f, 35.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBowTilt = FVector(-50.f, -38.f, -60.f);
+
+	/** First person: his own side's units nearer his eyes than this are not drawn in his view (cm; 0: all drawn). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonClearRadius = 250.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonPivot = FVector(10.f, 48.f, -42.f);
@@ -653,14 +716,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonGlass = FVector(1.f, 0.f, 0.f);
 
-	/** Jonathan's belt lantern, its strap in his bow hand's fingers while it is lit: X its size, Y how far it swings
-	 *  (1: as tuned), Z degrees the bow is turned about its length (0: its flat side towards ItemFace). LanternAt:
-	 *  where its strap hangs from, from the middle of the hand (camera space, cm). */
+	/** Jonathan's belt lantern, hung by its strap beside his bow while it is lit: X its size, Y how far it swings
+	 *  (1: as tuned). LanternAt: where its strap hangs from, from the bow's grip (camera space, cm). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonLantern = FVector(0.6f, 1.f, 60.f);
+	FVector FirstPersonLantern = FVector(0.6f, 1.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonLanternAt = FVector(2.f, -11.f, 6.f);
+	FVector FirstPersonLanternAt = FVector(0.f, -16.f, 8.f);
 
 	/** (vl.FirstPerson set swingtest Kind Share) a swing held still at that share of it, for looking at; Y < 0: none. */
 	FVector FirstPersonSwingTest = FVector(0.f, -1.f, 0.f);
@@ -687,9 +749,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonRunFOV = 4.f;
 
-	/** The torch's Niagara fire on its head: X its scale, Y its height over the fist (cm of the torch). */
+	/** The torch's Niagara fire on its head: X its size on the screen, Y its height over the fist (cm of the torch). Small (the owner,
+	 *  2026-12-07: the fire in the hand covered the top right of the view): compact, just over the torch's head. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonFlame = FVector(1.f, 48.f, 0.f);
+	FVector FirstPersonFlame = FVector(0.4f, 48.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonModelFOV = 70.f;
@@ -1051,6 +1114,23 @@ private:
 	void BuildViewModel();
 	void PoseViewModel(float DeltaSeconds, float Shown);
 	void ShowOwnBody(bool bShow);
+	/** His own side's units close to his eyes are not drawn in his first-person view (bOn false: all shown again). */
+	void HideNearUnits(APlayerController* PC, bool bOn, float DeltaSeconds);
+	TArray<TWeakObjectPtr<AActor>> FPNearHidden;
+	// (damage, the owner 2026-12-07: no effect over the whole view; what the view shows of him, the held thing or the
+	// arm, flashes white as his figure does, FlashMID over its own materials, for FirstPersonFlashSeconds, and not
+	// again within FirstPersonFlashGap)
+	float FPFlashLeft = 0.f, FPFlashGap = 0.f, FPFlashSeen = 0.f;
+	// (the layers of its motion are added up, each eased: the bob, the sway's springs, the action, the equip; these
+	// keep them free of jumps: the swing as shown, eased after the swing's own curve so a blow that follows another
+	// carries on from where the blade is, and the view's turn rates, eased before they drive the sway)
+	FRotator FPSwingRot = FRotator::ZeroRotator;
+	FVector FPSwingAt = FVector::ZeroVector;
+	float FPYawRate = 0.f, FPPitchRate = 0.f;
+	double FPWheelArmedAt = -100.0;         // when the wheel's first notch past the limit came
+	int32 FPWheelDir = 0;
+	bool bFPFlash = false;
+	float FPNearClock = 0.f;
 	AVLKing* FirstPersonHero();
 	/** The eye over the capsule's middle, from the head part (cm). */
 	float EyeHeight() const;
@@ -1098,6 +1178,18 @@ private:
 	TObjectPtr<USceneComponent> FPSwordFrame;
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> FPBowFrame;
+	// (the bow's own string, drawn with the pull, and a nocked arrow, the figure's own: the bow's frame, cm, as
+	// UVLArcherCombat measures them: each half of the string on a joint at its limb's tip, laid along the joint's Z)
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPStringJoint[2];
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPArrowJoint;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FPArrow;
+	FQuat FPStringFix[2] = { FQuat::Identity, FQuat::Identity };
+	FVector FPStringEnd[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	FVector FPStringMid = FVector::ZeroVector, FPBowAxis = FVector::UpVector, FPBowString = FVector::BackwardVector;
+	float FPStringPull = 0.f;                       // how far back the string is, 0..1 of the draw (Minecraft's three stages)
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> FPGlassFrame;       // the Spy's spyglass
 	UPROPERTY(Transient)

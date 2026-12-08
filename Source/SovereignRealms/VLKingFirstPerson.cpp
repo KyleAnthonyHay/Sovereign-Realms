@@ -8,6 +8,7 @@
 #include "VLCharacterData.h"
 #include "VLBattle.h"
 #include "VLArcherCombat.h"
+#include "VLArrow.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
 #include "VLSpy.h"
@@ -73,6 +74,8 @@ namespace
 
 	/** A component of the view model: drawn only for its owner, at the first-person lens and depth, no shadow (none
 	 *  into the virtual shadow maps either). */
+	constexpr float FPBoundsScale = 40.f;
+
 	UStaticMeshComponent* FPPiece(AActor* Owner, const FString& Name, UStaticMesh* Mesh, USceneComponent* Parent)
 	{
 		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(Owner, *Name);
@@ -93,12 +96,17 @@ namespace
 		M->SetOnlyOwnerSee(true);
 		M->SetHiddenInSceneCapture(true);
 		M->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		// (it is culled by the view's own lens, not its own: under a narrow one (the Medium lens, a drawn bow's or the
+		// glass's zoom) a piece at the edge of the view model's wider lens fell outside it and vanished. Its bounds
+		// are made big enough to take in the eyes)
+		M->SetBoundsScale(FPBoundsScale);
 		M->RegisterComponent();
 		return M;
 	}
 
 	/** The view model's swing (the owner, 2026-12-07: upright at rest, it tilts and arcs only while it swings), on
-	 *  Minecraft's curves (ItemInHandRenderer.applyItemArmAttackTransform): the chop goes by the sine of a ROOT of the
+	 *  Minecraft's curves (its first-person item renderer's swing, read in the decompiled 1.8.9 client, MCP names:
+	 *  ItemRenderer.transformFirstPersonItem and renderPlayerArm; README, "First person", the sources): the chop goes by the sine of a ROOT of the
 	 *  swing's progress (out fast, back slowly), a twist by the sine of its SQUARE (late), the hand in towards the
 	 *  middle and forward with it, up a little first and then down. Share: 0..1 of the swing (its own length: the blow
 	 *  lands by the real one). Kind: the sword's three blows (a cut across, a cut down, the rising cut), 3 a blow
@@ -115,7 +123,7 @@ namespace
 		{
 			return P;
 		}
-		const float Root = FMath::Pow(Share, 0.55f);
+		const float Root = FMath::Sqrt(Share);
 		const float G = FMath::Sin(Root * PI);                  // out fast, back slowly
 		const float G2 = FMath::Sin(Root * 2.f * PI);           // up first, then down
 		const float F = FMath::Sin(Share * Share * PI);         // late
@@ -134,9 +142,9 @@ namespace
 			P.R = FRotator(-44.f * G, -40.f * G + 30.f * F, -46.f * G + 22.f * F);
 			P.T = FVector(6.f * M, -10.f * G + 6.f * F, -6.f * G + 7.f * F);
 			break;
-		default:    // straight down
-			P.R = FRotator(-66.f * G, -16.f * G, -8.f * G);
-			P.T = FVector(9.f * M, -5.f * G, 3.f * G2 - 4.f * G);
+		default:    // the empty arm's (renderPlayerArm): in across the view and forward, up a little and down
+			P.R = FRotator(-24.f * G, -60.f * G, -20.f * F);
+			P.T = FVector(20.f * M, -16.f * G, 12.f * G2 - 4.f * G);
 			break;
 		}
 		P.R *= Arc;
@@ -151,7 +159,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdFirstPerson(TEXT("vl.FirstPerson"),
-		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|grip|armdir|pivot X Y Z | set fov View Model Run | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing BowTurn | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
+		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AVLKing* King = FPPlayer(World);
@@ -375,6 +383,58 @@ void AVLKing::SetFirstPerson(bool bOn, bool bRestore)
 		OverviewFocus.X, OverviewFocus.Y, OverviewYaw, OverviewZoom, CamYaw, Zoom);
 }
 
+bool AVLKing::WheelToFirstPerson(int32 Notch)
+{
+	if (Notch == 0 || !bHeroMode || bDead)
+	{
+		return false;
+	}
+	// (a bow being drawn, the spyglass up: the wheel does nothing to the view)
+	float Fill = 0.f;
+	bool bReady = false;
+	const UVLArcherCombat* Bow = UVLArcherCombat::For(this, false);
+	const UVLSpy* Spy = UVLSpy::IsSpy(this) ? UVLSpy::For(this, false) : nullptr;
+	if ((Bow && Bow->GetDrawState(Fill, bReady)) || (Spy && Spy->GetRaise() > 0.f))
+	{
+		FPWheelArmedAt = -100.0;
+		return true;
+	}
+	// past the limit: further in at the hero view's closest zoom, or out of the eyes
+	const bool bPast = bFirstPerson ? Notch > 0 : (Notch < 0 && Zoom <= 0.001f && ViewMode == 0);
+	if (!bPast)
+	{
+		FPWheelArmedAt = -100.0;
+		return bFirstPerson;        // (the eyes do not zoom)
+	}
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (FPWheelDir != Notch || Now - FPWheelArmedAt > FirstPersonWheelSeconds)
+	{
+		FPWheelArmedAt = Now;       // the first notch only arms it: one stray notch changes nothing
+		FPWheelDir = Notch;
+		return true;
+	}
+	FPWheelArmedAt = -100.0;
+	if (!bFirstPerson)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("first person: by the wheel, pushed in past the closest zoom"));
+		SetFirstPerson(true);
+	}
+	else
+	{
+		// out to the hero view at its closest zoom, behind him the way he looks (wherever V had come from): scrolling
+		// on out zooms out from there
+		UE_LOG(LogSovereignRealms, Log, TEXT("first person: by the wheel, out to the hero view at its closest zoom"));
+		FPReturn = FirstPersonReturnNow();
+		FPReturn.bOverview = false;
+		FPReturn.Zoom = 0.f;
+		FPReturn.LookPitch = 0.f;
+		FPReturn.ManualPitch = 0.f;
+		FPReturn.ManualArm = 0.f;
+		SetFirstPerson(false);
+	}
+	return true;
+}
+
 void AVLKing::SetFirstPersonLook(float Yaw, float Pitch)
 {
 	CamYaw = Yaw;
@@ -411,7 +471,68 @@ float AVLKing::HorizontalFOV(float VerticalDegrees) const
 
 float AVLKing::HeroFOV() const
 {
-	return FMath::Lerp(CameraFOV, HorizontalFOV(FirstPersonFOV + FPRunFov), FPSmooth(FPBlend));
+	return FMath::Lerp(CameraFOV, HorizontalFOV(FirstPersonLensFOV()), FPSmooth(FPBlend));
+}
+
+namespace
+{
+	int32 GFirstPersonLens = -1;        // (-1: not read from the user settings yet)
+}
+
+int32 AVLKing::GetFirstPersonLens()
+{
+	if (GFirstPersonLens < 0)
+	{
+		int32 Saved = 0;
+		if (GConfig)
+		{
+			GConfig->GetInt(TEXT("SovereignRealms.Camera"), TEXT("FirstPersonLens"), Saved, GGameUserSettingsIni);
+		}
+		GFirstPersonLens = FMath::Clamp(Saved, 0, 1);
+	}
+	return GFirstPersonLens;
+}
+
+void AVLKing::SetFirstPersonLens(int32 Lens, bool bSave)
+{
+	GFirstPersonLens = FMath::Clamp(Lens, 0, 1);
+	if (bSave && GConfig)
+	{
+		GConfig->SetInt(TEXT("SovereignRealms.Camera"), TEXT("FirstPersonLens"), GFirstPersonLens, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("first person: the lens is %s"), FirstPersonLensName(GFirstPersonLens));
+}
+
+const TCHAR* AVLKing::FirstPersonLensName(int32 Lens)
+{
+	return Lens == 1 ? TEXT("Medium") : TEXT("Wide");
+}
+
+float AVLKing::FirstPersonLensFOV() const
+{
+	float Base = FirstPersonFOV;
+	if (GetFirstPersonLens() == 1)
+	{
+		// Medium: the hero camera's own lens (its CameraFOV is across; here it is the vertical angle that is that one
+		// in the view's shape), unless a lens of its own is given
+		const float Across = HorizontalFOV(90.f);
+		const float Aspect = FMath::Tan(FMath::DegreesToRadians(Across) * 0.5f);      // (tan 45 is 1: the view's shape)
+		Base = FirstPersonMediumFOV > 0.f ? FirstPersonMediumFOV
+			: FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(CameraFOV) * 0.5f) / FMath::Max(Aspect, 0.1f)));
+	}
+	return Base + FPRunFov * Base / FMath::Max(FirstPersonFOV, 1.f);
+}
+
+float AVLKing::LookZoomScale() const
+{
+	if (!Camera || !bHeroMode)
+	{
+		return 1.f;
+	}
+	const float Wide = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(HeroFOV(), 5.f, 170.f)) * 0.5f);
+	const float Now = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Camera->FieldOfView, 5.f, 170.f)) * 0.5f);
+	return FMath::Clamp(Now / Wide, 0.2f, 1.f);
 }
 
 float AVLKing::EyeHeight() const
@@ -463,7 +584,9 @@ void AVLKing::TickFirstPerson(APlayerController* PC, float DeltaSeconds, float T
 		}
 		if (!bSpyLens)
 		{
-			Camera->SetFieldOfView(HeroFOV());
+			// (a bow drawn in first person narrows the lens with the draw, as the Spy's glass does; the view model has
+			// its own lens and keeps its place)
+			Camera->SetFieldOfView(HeroFOV() * FMath::Lerp(1.f, FMath::Clamp(FirstPersonBowZoom, 0.2f, 1.f), FPBowPull * A));
 		}
 	}
 	InOutPitch = FMath::Lerp(TargetPitch, FPPitch, A);
@@ -498,6 +621,7 @@ void AVLKing::TickFirstPerson(APlayerController* PC, float DeltaSeconds, float T
 	}
 	// his own body: hidden from his camera once it is close to his eyes (its shadow stays)
 	ShowOwnBody(A < 0.7f);
+	HideNearUnits(PC, bFirstPerson && A > 0.7f, DeltaSeconds);
 	PoseViewModel(DeltaSeconds, bFirstPerson ? A : 0.f);
 }
 
@@ -512,6 +636,59 @@ void AVLKing::ClearFirstPersonNow()
 	if (Boom)
 	{
 		Boom->TargetArmLength = TargetArm;
+	}
+}
+
+void AVLKing::HideNearUnits(APlayerController* PC, bool bOn, float DeltaSeconds)
+{
+	// (the owner, 2026-12-07: a follower at his shoulder filled a third of the view) his own side's units within
+	// FirstPersonClearRadius of his eyes are not drawn in this view (the player's own list of hidden actors: the view
+	// alone, nothing of the game); they come back half a metre further out, so one at the edge does not flicker
+	if (!bOn && FPNearHidden.Num() == 0)
+	{
+		return;
+	}
+	FPNearClock -= DeltaSeconds;
+	if (bOn && FPNearClock > 0.f)
+	{
+		return;
+	}
+	FPNearClock = 0.1f;
+	TArray<TWeakObjectPtr<AActor>> Was = MoveTemp(FPNearHidden);
+	FPNearHidden.Reset();
+	if (bOn && Camera && FirstPersonClearRadius > 0.f)
+	{
+		const FVector Eye = Camera->GetComponentLocation();
+		for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
+		{
+			AVLKing* U = *It;
+			if (U == this || U->Team != Team || U->IsDead())
+			{
+				continue;
+			}
+			const float Reach = FirstPersonClearRadius + (Was.Contains(U) ? 50.f : 0.f);
+			if (FVector::DistSquared2D(U->GetActorLocation(), Eye) < FMath::Square(Reach))
+			{
+				FPNearHidden.Add(U);
+			}
+		}
+	}
+	if (PC)
+	{
+		for (const TWeakObjectPtr<AActor>& W : Was)
+		{
+			if (AActor* Actor = W.Get(); Actor && !FPNearHidden.Contains(W))
+			{
+				PC->HiddenActors.Remove(Actor);
+			}
+		}
+		for (const TWeakObjectPtr<AActor>& W : FPNearHidden)
+		{
+			if (AActor* Actor = W.Get())
+			{
+				PC->HiddenActors.AddUnique(Actor);
+			}
+		}
 	}
 }
 
@@ -623,53 +800,77 @@ void AVLKing::BuildViewModel()
 		}
 		return Frame;
 	};
-	// the arm: the unit's own right forearm and hand (and what rides on them: a gauntlet, a cuff), in its own colours,
-	// turned so the forearm runs along the arm's +x (elbow at 0, the hand's end at FPFistEnd)
-	if (const FVLPart* Fore = ByName.FindRef(TEXT("ForeR")))
+	// the arm (the owner, 2026-12-07: shown only while the hand is empty; what he holds is shown alone, Minecraft's
+	// way): the unit's own right arm, whole, as its figure has it (the sleeve or the armour, its trims, the gauntlet or
+	// the hand, and what rides on them), in its own colours, turned so it runs along the arm's +x from the shoulder
+	// (at 0) to its end (at FPFistEnd), which is what is put at FirstPersonHand
 	{
-		// (the forearm's way: from its joint to the middle of its mesh, as modelled; the heroes' wrists are not all
-		// straight below their elbows, an archer's forearm is modelled bent)
-		const FVLPart* Hand = ByName.FindRef(TEXT("HandR"));
-		const FVector Wrist = Hand ? Hand->Pivot - Fore->Pivot : FVector(0.f, 0.f, -22.f);
-		const FVector Middle = Fore->Mesh ? FRotator(0.f, Loaded->MeshYaw, 0.f).RotateVector(Fore->Mesh->GetBoundingBox().GetCenter()) : Wrist;
-		const FVector Axis = Middle.GetSafeNormal(UE_SMALL_NUMBER, FVector(0.f, 0.f, -1.f));
-		const float HandHalf = Hand && Hand->Mesh ? 0.5f * Hand->Mesh->GetBoundingBox().GetSize().GetMax() : 6.f;
-		FPFistEnd = FMath::Max(FVector::DotProduct(Wrist, Axis), 2.f * Middle.Size()) + HandHalf * 0.6f;
-		USceneComponent* Frame = NewObject<USceneComponent>(this, TEXT("FirstPerson_ArmFrame"));
-		Frame->SetupAttachment(FPArm);
-		Frame->SetRelativeRotation(FPTurn(Axis, FVector(1.f, 0.f, 0.f), FVector(1.f, 0.f, 0.f), FVector(0.f, 0.f, 1.f)));
-		// (the middle of the hand, which is what is put at FirstPersonHand and what holds the item: the heroes' hands
-		// do not all sit the same way on their forearms)
-		FPHandAt = Hand && Hand->Mesh
-			? Frame->GetRelativeRotation().Quaternion().RotateVector(Wrist + FRotator(0.f, Loaded->MeshYaw, 0.f).RotateVector(Hand->Mesh->GetBoundingBox().GetCenter()))
-			: FVector(FPFistEnd - HandHalf, 0.f, 0.f);
-		Frame->RegisterComponent();
-		static const TSet<FName> Held = { TEXT("Sword"), TEXT("Hammer"), TEXT("Bow"), TEXT("BowStringU"), TEXT("BowStringL"), TEXT("Arrow"), TEXT("Spyglass"), TEXT("Quiver") };
-		TSet<FName> Chain;
-		Chain.Add(Fore->Name);
-		for (const FVLPart& P : Loaded->Parts)
+		const FVLPart* Root = ByName.FindRef(TEXT("ArmR"));
+		if (!Root)
 		{
-			if (!P.Parent.IsNone() && Chain.Contains(P.Parent) && !Held.Contains(P.Name))
-			{
-				Chain.Add(P.Name);
-			}
+			Root = ByName.FindRef(TEXT("ForeR"));
 		}
-		for (const FVLPart& P : Loaded->Parts)
+		if (Root)
 		{
-			if (!P.Mesh || !Chain.Contains(P.Name))
+			static const TSet<FName> Held = { TEXT("Sword"), TEXT("Hammer"), TEXT("Bow"), TEXT("BowStringU"), TEXT("BowStringL"), TEXT("Arrow"), TEXT("HandL"), TEXT("Spyglass"), TEXT("Quiver") };
+			TSet<FName> Chain;
+			Chain.Add(Root->Name);
+			for (const FVLPart& P : Loaded->Parts)
 			{
-				continue;
-			}
-			UStaticMeshComponent* M = FPPiece(this, FString::Printf(TEXT("FirstPerson_%s"), *P.Name.ToString()), P.Mesh, Frame);
-			M->SetRelativeLocationAndRotation(P.Pivot - Fore->Pivot, FRotator(0.f, Loaded->MeshYaw, 0.f));
-			if (const UStaticMeshComponent* Src = RigMesh(RigFind(P.Name)))
-			{
-				for (int32 i = 0; i < Src->GetNumMaterials(); ++i)
+				if (!P.Parent.IsNone() && Chain.Contains(P.Parent) && !Held.Contains(P.Name))
 				{
-					M->SetMaterial(i, Src->GetMaterial(i));
+					Chain.Add(P.Name);
 				}
 			}
-			FPMeshes.Add(M);
+			const FRotator MeshTurn(0.f, Loaded->MeshYaw, 0.f);
+			auto Middle = [&](const FVLPart* P)
+			{
+				return P->Pivot - Root->Pivot + (P->Mesh ? MeshTurn.RotateVector(P->Mesh->GetBoundingBox().GetCenter()) : FVector::ZeroVector);
+			};
+			// (its way: from the shoulder to the middle of its last part as modelled, the hand, else the forearm; an
+			// arm of one part: through its own middle)
+			const FVLPart* Hand = ByName.FindRef(TEXT("HandR"));
+			const FVLPart* Fore = ByName.FindRef(TEXT("ForeR"));
+			const FVLPart* End = Hand && Chain.Contains(Hand->Name) ? Hand : Fore && Chain.Contains(Fore->Name) ? Fore : Root;
+			const FVector Axis = Middle(End).GetSafeNormal(UE_SMALL_NUMBER, FVector(0.f, 0.f, -1.f));
+			float Tip = 0.f;
+			for (const FVLPart& P : Loaded->Parts)
+			{
+				if (!P.Mesh || !Chain.Contains(P.Name))
+				{
+					continue;
+				}
+				const FBox B = P.Mesh->GetBoundingBox();
+				for (int32 c = 0; c < 8; ++c)
+				{
+					const FVector Corner((c & 1) ? B.Max.X : B.Min.X, (c & 2) ? B.Max.Y : B.Min.Y, (c & 4) ? B.Max.Z : B.Min.Z);
+					Tip = FMath::Max(Tip, float(FVector::DotProduct(P.Pivot - Root->Pivot + MeshTurn.RotateVector(Corner), Axis)));
+				}
+			}
+			FPFistEnd = Tip;
+			FPHandAt = FVector(Tip, 0.f, 0.f);
+			USceneComponent* Frame = NewObject<USceneComponent>(this, TEXT("FirstPerson_ArmFrame"));
+			Frame->SetupAttachment(FPArm);
+			Frame->SetRelativeRotation(FPTurn(Axis, FVector(1.f, 0.f, 0.f), FVector(1.f, 0.f, 0.f), FVector(0.f, 0.f, 1.f)));
+			Frame->RegisterComponent();
+			for (const FVLPart& P : Loaded->Parts)
+			{
+				if (!P.Mesh || !Chain.Contains(P.Name))
+				{
+					continue;
+				}
+				UStaticMeshComponent* M = FPPiece(this, FString::Printf(TEXT("FirstPerson_%s"), *P.Name.ToString()), P.Mesh, Frame);
+				M->SetRelativeLocationAndRotation(P.Pivot - Root->Pivot, MeshTurn);
+				if (const UStaticMeshComponent* Src = RigMesh(RigFind(P.Name)))
+				{
+					for (int32 i = 0; i < Src->GetNumMaterials(); ++i)
+					{
+						M->SetMaterial(i, Src->GetMaterial(i));
+					}
+				}
+				FPMeshes.Add(M);
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("first person: the arm of %s, %d parts, %.0f cm long"), *GetDisplayName(), Chain.Num(), Tip);
 		}
 	}
 	// King David's sword: its grip is its origin, its blade along SwordBladeDir as modelled in his hand
@@ -683,13 +884,59 @@ void AVLKing::BuildViewModel()
 		const FVLPart* B = ByName.FindRef(TEXT("Bow"));
 		const FVector Flat = U && L && B ? FVector::CrossProduct(Along, (U->Pivot + L->Pivot) * 0.5f - B->Pivot).GetSafeNormal(UE_SMALL_NUMBER, FirstPersonBowFace) : FirstPersonBowFace;
 		FPBowFrame = Item(TEXT("Bow"), Along, Flat, TEXT("Bow"));
+		// its string comes back with the draw, and an arrow (the figure's own) lies on it while he draws (the owner,
+		// 2026-12-07: the item alone, no hand): each half of the string on a joint of its own at its limb's tip, laid
+		// along the joint's Z so that it can be turned and stretched to the nock, as UVLArcherCombat does in his hands
+		if (FPBowFrame && U && L && B)
+		{
+			const FQuat MeshQ = FRotator(0.f, Loaded->MeshYaw, 0.f).Quaternion();
+			FPStringEnd[0] = U->Pivot - B->Pivot;
+			FPStringEnd[1] = L->Pivot - B->Pivot;
+			FPStringMid = (FPStringEnd[0] + FPStringEnd[1]) * 0.5f;
+			FPBowAxis = (FPStringEnd[0] - FPStringEnd[1]).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+			FPBowString = (FPStringMid - FPBowAxis * FVector::DotProduct(FPStringMid, FPBowAxis)).GetSafeNormal(UE_SMALL_NUMBER, FVector::BackwardVector);
+			for (int32 Half = 0; Half < 2; ++Half)
+			{
+				const FString Name = Half == 0 ? TEXT("FirstPerson_BowStringU") : TEXT("FirstPerson_BowStringL");
+				TObjectPtr<UStaticMeshComponent>* Found = FPMeshes.FindByPredicate([&](const UStaticMeshComponent* M) { return M && M->GetName() == Name; });
+				if (!Found)
+				{
+					continue;
+				}
+				const FQuat Fix = FQuat::FindBetweenNormals((FPStringMid - FPStringEnd[Half]).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector), FVector::UpVector);
+				USceneComponent* Joint = NewObject<USceneComponent>(this, *(Name + TEXT("Joint")));
+				Joint->SetupAttachment(FPBowFrame);
+				Joint->SetRelativeLocationAndRotation(FPStringEnd[Half], Fix.Inverse());
+				Joint->RegisterComponent();
+				(*Found)->AttachToComponent(Joint, FAttachmentTransformRules::KeepRelativeTransform);
+				(*Found)->SetRelativeLocationAndRotation(FVector::ZeroVector, Fix * MeshQ);
+				FPStringJoint[Half] = Joint;
+				FPStringFix[Half] = Fix;
+			}
+			if (const FVLPart* A = ByName.FindRef(TEXT("Arrow")); A && A->Mesh)
+			{
+				FPArrowJoint = NewObject<USceneComponent>(this, TEXT("FirstPerson_ArrowJoint"));
+				FPArrowJoint->SetupAttachment(FPBowFrame);
+				FPArrowJoint->RegisterComponent();
+				FPArrow = FPPiece(this, TEXT("FirstPerson_Arrow"), A->Mesh, FPArrowJoint);
+				FPArrow->SetRelativeRotation(MeshQ);
+				if (const UStaticMeshComponent* Src = RigMesh(RigFind(A->Name)))
+				{
+					for (int32 i = 0; i < Src->GetNumMaterials(); ++i)
+					{
+						FPArrow->SetMaterial(i, Src->GetMaterial(i));
+					}
+				}
+				FPMeshes.Add(FPArrow);
+			}
+		}
 	}
 	// the Spy's spyglass: its grip is its origin, its big lens up
 	if (UVLSpy::IsSpy(this))
 	{
 		FPGlassFrame = Item(TEXT("Spyglass"), GetDefault<UVLSpy>()->GlassDir, FVector(0.f, 1.f, 0.f), TEXT("Spyglass"));
 	}
-	// Jonathan's lantern (UVLTorch's mesh, given once he has one: PoseViewModel), hung from the bow hand
+	// Jonathan's lantern (UVLTorch's mesh, given once he has one: PoseViewModel), hung by its strap beside the bow
 	if (UVLTorch::KindFor(this) == 2)
 	{
 		FPLantern = FPPiece(this, TEXT("FirstPerson_Lantern"), nullptr, FPRoot);
@@ -705,7 +952,7 @@ void AVLKing::BuildViewModel()
 	FPLight->SetVisibility(false);
 	FPLight->RegisterComponent();
 	// a light a hand's breadth from the view model burns it white: while the torch burns the view model takes its
-	// light from a twin of it, as warm and from the same place but an eighth as strong, on lighting channel 1 (the
+	// light from a twin of it, as warm and from the same place but a quarter as strong, on lighting channel 1 (the
 	// view model's alone then; the world keeps the torch's own on channel 0)
 	FPFill = NewObject<UPointLightComponent>(this, TEXT("FirstPerson_TorchFill"));
 	FPFill->SetMobility(EComponentMobility::Movable);
@@ -726,6 +973,7 @@ void AVLKing::BuildViewModel()
 		FPFlame->SetOnlyOwnerSee(true);
 		FPFlame->SetHiddenInSceneCapture(true);
 		FPFlame->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		FPFlame->SetBoundsScale(FPBoundsScale);
 		FPFlame->RegisterComponent();
 	}
 	FPRoot->SetVisibility(false, true);
@@ -829,12 +1077,12 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		}
 	};
 	const bool bAtEye = Glass > 0.75f;          // (the glass at his eye: the view is the glass's, VLSpy.cpp)
-	Show(FPArm, bShow && !bAtEye);
+	Show(FPArm, bShow && !bAtEye && FPItemShown == 0);      // (the arm only while the hand is empty)
 	Show(FPSwordFrame, bShow && FPItemShown == 1);
 	Show(FPTorch, bShow && FPItemShown == 2);
 	Show(FPBowFrame, bShow && FPItemShown == 3);
 	Show(FPGlassFrame, bShow && FPItemShown == 4 && !bAtEye);
-	// Jonathan's lantern: lit, it hangs by its strap from his bow hand (it comes up as it is lit and goes down as it goes out)
+	// Jonathan's lantern: lit, it hangs by its strap beside the bow (it comes up as it is lit and goes down as it goes out)
 	FPLit = FMath::FInterpConstantTo(FPLit, bShow && Hung && TorchComp->IsLit() ? 1.f : 0.f, Dt, bShow ? 2.5f : 100.f);
 	Show(FPLantern, bShow && FPLit > 0.01f);
 	if (Hung && FPLantern && Hung->GetNumMaterials() > 1 && FPLantern->GetMaterial(1) != Hung->GetMaterial(1))
@@ -874,7 +1122,7 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		if (bLit)
 		{
 			UVLTorch::LightAsTorch(FPLight, FPClock, 0.37f, Burn);
-			UVLTorch::LightAsTorch(FPFill, FPClock, 0.37f, Burn / 8.f);
+			UVLTorch::LightAsTorch(FPFill, FPClock, 0.37f, Burn / 4.f);
 		}
 		if (bLit != bFPOwnChannel)
 		{
@@ -886,6 +1134,31 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 			}
 		}
 	}
+	// hurt: the view model flashes white with his figure (its overlay, FlashMID: UpdateFlash), briefly, and not
+	// again at once however fast the blows come
+	{
+		const bool bNewFlash = bFlashOn && FlashLeft > FPFlashSeen + 1e-3f;      // (a flash begun, or begun again)
+		FPFlashSeen = bFlashOn ? FlashLeft : 0.f;
+		FPFlashGap = FMath::Max(FPFlashGap - Dt, 0.f);
+		if (bNewFlash && FPFlashGap <= 0.f && bShow)
+		{
+			FPFlashLeft = FirstPersonFlashSeconds;
+			FPFlashGap = FirstPersonFlashGap;
+		}
+		else
+		{
+			FPFlashLeft = FMath::Max(FPFlashLeft - Dt, 0.f);
+		}
+		const bool bFlashNow = bShow && FPFlashLeft > 0.f && FlashMID;
+		if (bFlashNow != bFPFlash)
+		{
+			bFPFlash = bFlashNow;
+			for (UStaticMeshComponent* M : FPMeshes)
+			{
+				M->SetOverlayMaterial(bFlashNow ? FlashMID : nullptr);
+			}
+		}
+	}
 	const UCharacterMovementComponent* Move = GetCharacterMovement();
 	const bool bFalling = Move && Move->IsFalling();
 	const FVector Vel = GetVelocity();
@@ -894,6 +1167,12 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	if (!bShow)
 	{
 		FPShots = Archer ? Archer->GetShots() : 0;
+		FPBowPull = 0.f;
+		FPSwingRot = FRotator::ZeroRotator;
+		FPSwingAt = FVector::ZeroVector;
+		FPYawRate = FPPitchRate = 0.f;
+		FPLastYaw = CamYaw;
+		FPLastPitch = FPPitch;
 		FPHits = HitsLanded;
 		bFPFalling = bFalling;
 		return;
@@ -903,33 +1182,80 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		Camera->SetFirstPersonFieldOfView(HorizontalFOV(FirstPersonModelFOV));      // (its own lens, whatever the view's shape)
 		Camera->SetFirstPersonScale(FMath::Clamp(FirstPersonScale, 0.05f, 1.f));
 	}
-	// the arm from the lower right corner up to the hand (live: vl.FirstPerson set), what it holds in its fist
-	// (its +z, the back of the hand, up as far as the arm's way allows; then rolled about the arm)
+	// the empty hand's arm: out of the bottom edge in the lower right, up and in towards the middle, its end at
+	// FirstPersonHand (live: vl.FirstPerson set); rolled about its length. What he holds stands alone at
+	// FirstPersonItemAt (the bow higher: its grip is its middle), its handle cut off by the bottom of the view
 	const FQuat ArmQ = FPTurn(FVector(1.f, 0.f, 0.f), FVector(0.f, 1.f, 0.f), FirstPersonArmDir, FVector(-FirstPersonArmDir.Y, FirstPersonArmDir.X, 0.f) + FVector(0.f, 1e-3f, 0.f))
 		* FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FirstPersonArmRoll));
 	const float S = FMath::Max(FirstPersonArmScale, 0.05f);
 	FPArm->SetRelativeLocationAndRotation(FirstPersonHand - FirstPersonPivot - ArmQ.RotateVector(FPHandAt * S), ArmQ);
 	FPArm->SetRelativeScale3D(FVector(S));
-	const FVector Fist = FirstPersonHand + FirstPersonGrip;
-	// the bow's draw (Minecraft's: it comes in towards the middle and up, cants, and trembles a little held at full
-	// draw); loosed, it kicks forward and springs back
+	const FVector Fist = FPItemShown == 0 ? FirstPersonHand : FPItemShown == 3 ? FirstPersonItemAt + FirstPersonBowRest
+		: FirstPersonItemAt + FVector(0.f, 0.f, FPItemShown == 1 ? FirstPersonItemLift.X : FPItemShown == 2 ? FirstPersonItemLift.Y : 0.f);
+	// the bow (the owner's Minecraft references, 2026-12-07): at rest small, low and angled, mostly off the right
+	// edge; drawn it comes in and nearer, big and diagonal, its upper limb towards the top right corner and its curve
+	// towards the middle, and trembles a little held at full draw; loosed, it kicks forward and springs back
 	FPBowPull = FMath::FInterpTo(FPBowPull, FPItemShown == 3 && bDrawing ? FPSmooth(BowFill) : 0.f, Dt, bDrawing ? 14.f : 9.f);
 	FVector HoldAt = Fist - FirstPersonPivot;
 	FQuat HoldQ = FPTurn(FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f), FirstPersonItemUp, FirstPersonItemFace);
 	if (FPItemShown == 3)
 	{
 		const float Tremble = bBowReady ? FMath::Sin(FPClock * 41.f) * 0.10f + FMath::Sin(FPClock * 27.f) * 0.06f : 0.f;
-		HoldAt += FVector(-5.f, -13.f, 5.f + Tremble) * FPBowPull;
-		HoldQ = FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(-12.f * FPBowPull)) * HoldQ * FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonLantern.Z));
+		HoldAt += (FirstPersonBowDraw - FirstPersonBowRest + FVector(0.f, 0.f, Tremble)) * FPBowPull;
+		HoldQ = FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowTilt.X, FirstPersonBowTilt.Y, FPBowPull))) * HoldQ
+			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowTilt.Z));
 	}
-	// the swing: the sword's own cuts (its three blows), the empty hand's and the torch's a punch down. The forearm
-	// turns about the elbow by two fifths of it and the wrist does the rest: the blade tips right over, the fist stays
-	// in view and the elbow down out of it
+	// its string, back with the draw in Minecraft's three pulling stages (its bow's "pulling" models: from the start,
+	// at 0.65 and at 0.9 of the pull), each come to quickly; loosed it snaps forward. An arrow lies on it while he draws
+	{
+		auto Ease = [](float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * (3.f - 2.f * X); };
+		float StringWant = 0.f;
+		if (FPItemShown == 3 && bDrawing)
+		{
+			StringWant = bBowReady ? 1.f : FMath::Lerp(FMath::Lerp(0.45f * Ease(BowFill / 0.15f), 0.78f, Ease((BowFill - 0.65f) / 0.08f)), 1.f, Ease((BowFill - 0.9f) / 0.06f));
+		}
+		FPStringPull = FMath::FInterpTo(FPStringPull, StringWant, Dt, StringWant > FPStringPull ? 18.f : 60.f);
+		const float MaxDraw = FMath::Max(VLArrowGeom::Length - float(FVector::DotProduct(FPStringMid, FPBowString)) - 6.f, 10.f);
+		const FVector Apex = FPStringMid + FPBowString * MaxDraw * FPStringPull;
+		for (int32 Half = 0; Half < 2; ++Half)
+		{
+			if (USceneComponent* Joint = FPStringJoint[Half])
+			{
+				const FVector Rest = FPStringMid - FPStringEnd[Half], Now = Apex - FPStringEnd[Half];
+				const float RestLength = FMath::Max(float(Rest.Size()), 1.f);
+				Joint->SetRelativeRotation(FQuat::FindBetweenNormals(Rest / RestLength, Now.GetSafeNormal(UE_SMALL_NUMBER, Rest / RestLength)) * FPStringFix[Half].Inverse());
+				Joint->SetRelativeScale3D(FVector(1.f, 1.f, FMath::Max(float(Now.Size()) / RestLength, 0.05f)));
+			}
+		}
+		if (FPArrowJoint && FPArrow)
+		{
+			const float Above = Archer ? Archer->NockAbove : 8.f;
+			const FVector Nock = Apex + FPBowAxis * Above;
+			const FVector Way = (FPBowAxis * Above - Nock).GetSafeNormal(UE_SMALL_NUMBER, -FPBowString);
+			FPArrowJoint->SetRelativeLocationAndRotation(Nock + Way * VLArrowGeom::NockOffset, FQuat::FindBetweenNormals(VLArrowGeom::Dir.GetSafeNormal(), Way));
+			const bool bNocked = bShow && FPItemShown == 3 && bDrawing;
+			if (FPArrow->IsVisible() != bNocked)
+			{
+				FPArrow->SetVisibility(bNocked);
+			}
+		}
+	}
+	// the swing: the sword's own cuts (its three blows), the empty hand's and the torch's a punch down. Of an item's,
+	// two fifths turns it about the elbow (out of view) and the rest about its own grip: the blade tips right over and
+	// stays in view; the empty arm swings whole
 	const bool bSwingTest = FirstPersonSwingTest.Y >= 0.f;
-	const FFPSwingPose Swing = bSwingTest ? FPSwing(FMath::RoundToInt(FirstPersonSwingTest.X), FirstPersonSwingTest.Y, FirstPersonSwing.Y, FirstPersonSwing.Z)
+	FFPSwingPose Swing = bSwingTest ? FPSwing(FMath::RoundToInt(FirstPersonSwingTest.X), FirstPersonSwingTest.Y, FirstPersonSwing.Y, FirstPersonSwing.Z)
 		: SwingTime >= 0.f && FPItemShown != 3 && FPItemShown != 4
 		? FPSwing(FPItemShown == 1 ? SwingKind : 3, SwingTime / FMath::Max(FirstPersonSwing.X, 0.05f), FirstPersonSwing.Y, FirstPersonSwing.Z) : FFPSwingPose();
-	const FRotator ArmSwing = Swing.R * 0.4f;
+	// (eased after its curve, 0.03 s: a combo's next blow starts where the blade is, not from upright in one frame)
+	{
+		const float Ease = bSwingTest ? 1.f : 1.f - FMath::Exp(-Dt / 0.03f);
+		FPSwingRot += (Swing.R - FPSwingRot) * Ease;
+		FPSwingAt += (Swing.T - FPSwingAt) * Ease;
+		Swing.R = FPSwingRot;
+		Swing.T = FPSwingAt;
+	}
+	const FRotator ArmSwing = Swing.R * (FPItemShown == 0 ? 0.8f : 0.4f);
 	FPHold->SetRelativeLocationAndRotation(HoldAt, (Swing.R * 0.6f).Quaternion() * HoldQ);
 	if (FPSwordFrame)
 	{
@@ -950,9 +1276,8 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	}
 	if (FPFlame)
 	{
-		// (the torch's own: on its head, at the torch's size; FirstPersonFlame tunes it)
-		FPFlame->SetRelativeLocation(FVector(0.f, 0.f, FirstPersonFlame.Y));
-		FPFlame->SetRelativeScale3D(FVector(FMath::Max(FirstPersonFlame.X, 0.01f)));
+		// (the torch's own, on its head: placed below, once the view model is posed; FirstPersonFlame tunes it)
+		FPFlame->SetRelativeScale3D(FVector(1.f));
 		FPLight->SetRelativeLocation(FVector(0.f, 0.f, FirstPersonFlame.Y));
 		FPFill->SetRelativeLocation(FVector(0.f, 0.f, FirstPersonFlame.Y));
 	}
@@ -969,12 +1294,16 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	const float Amp = FMath::Pow(FPWalk, 0.7f);
 	const float Still = 1.f - FMath::Min(Amp * 2.f, 1.f);
 	const float BobSide = FMath::Sin(FPBob) * Amp;
-	const float BobDown = FMath::Abs(FMath::Cos(FPBob)) * Amp;
+	// (|cosine| with its corner rounded off: the step's bounce without a jerk at its lowest point)
+	const float BobCos = FMath::Cos(FPBob);
+	const float BobDown = (FMath::Sqrt(BobCos * BobCos + 0.03f) - FMath::Sqrt(0.03f)) / (FMath::Sqrt(1.03f) - FMath::Sqrt(0.03f)) * Amp;
 	// a breath standing still
 	const float Breath = FMath::Sin(FPClock * 1.5f) * Still;
 	// the sway (ItemInHandRenderer's hand lagging the view, here a spring): a turn of the view leaves it behind
-	const float YawRate = FMath::FindDeltaAngleDegrees(FPLastYaw, CamYaw) / Dt;
-	const float PitchRate = (FPPitch - FPLastPitch) / Dt;
+	// (the turn's rate eased first, 0.05 s: one slow frame or one jerk of the mouse does not kick the springs)
+	FPYawRate += (FMath::FindDeltaAngleDegrees(FPLastYaw, CamYaw) / Dt - FPYawRate) * (1.f - FMath::Exp(-Dt / 0.05f));
+	FPPitchRate += ((FPPitch - FPLastPitch) / Dt - FPPitchRate) * (1.f - FMath::Exp(-Dt / 0.05f));
+	const float YawRate = FPYawRate, PitchRate = FPPitchRate;
 	FPLastYaw = CamYaw;
 	FPLastPitch = FPPitch;
 	const float SwayMax = FirstPersonSway.Y, SwayHz = FirstPersonSway.Z;
@@ -1025,15 +1354,26 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	const FVector At(
 		Swing.T.X + FPRecoil.X - FPSurge.X * 1.2f - Glass * 10.f,
 		BobSide * FirstPersonBob.X + FPSwayYaw.X * 0.3f - FPStrafe.X * 1.6f + Swing.T.Y - Low * 5.f - Glass * 16.f,
-		-BobDown * FirstPersonBob.Y + Breath * 0.3f + FPHeave.X + FPSwayPitch.X * 0.25f - FMath::Abs(FPSurge.X) * 0.8f + Swing.T.Z - Low * 36.f + Glass * 12.f);
+		-BobDown * FirstPersonBob.Y + Breath * 0.3f + FPHeave.X + FPSwayPitch.X * 0.25f - FMath::Abs(FPSurge.X) * 0.8f + Swing.T.Z - Low * 62.f + Glass * 12.f);
 	const FRotator Rot(
 		FPSwayPitch.X + ArmSwing.Pitch - BobDown * 1.6f + FMath::Sin(FPClock * 1.5f + 0.8f) * Still * 0.35f - Low * 30.f + FPRecoil.X * 0.9f - FPHeave.X * 0.8f - Glass * 55.f,
 		FPSwayYaw.X + ArmSwing.Yaw - Glass * 12.f,
 		FPSwayRoll.X + ArmSwing.Roll + BobSide * FirstPersonBob.Z + FPStrafe.X * 2.8f + FMath::Sin(FPClock * 0.9f) * Still * 0.25f);
 	// (... and the hand is carried by the swing's own way, not flung down by the turn about the elbow)
-	const FVector HandFrom = FirstPersonHand - FirstPersonPivot;
+	const FVector HandFrom = Fist - FirstPersonPivot;
 	FPRoot->SetRelativeLocationAndRotation(FirstPersonPivot + At + (HandFrom - ArmSwing.RotateVector(HandFrom)) * 0.6f, Rot);
-	// Jonathan's lantern on its strap from his fingers: it hangs straight down whatever way he looks, and swings with
+	if (FPFlame && FPTorch && Camera)
+	{
+		// the torch's fire, small and compact on its head (the owner, 2026-12-07: the fire in the hand covered the top right
+		// of the view). Its sprites have sizes of their own in the world, which no scale of the component changes, so it
+		// is drawn further out along the line from the eye through the torch's head, 1 / FirstPersonFlame.X as far, at the
+		// torch's scale: in the same place on the screen, X its size there (it is a first-person primitive: drawn at the
+		// view model's lens and depth wherever it is)
+		const FVector Head = FPTorch->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, FirstPersonFlame.Y));
+		const FVector Eye = Camera->GetComponentLocation();
+		FPFlame->SetWorldLocation(Eye + (Head - Eye) / FMath::Clamp(FirstPersonFlame.X, 0.1f, 1.f));
+	}
+	// Jonathan's lantern on its strap beside the bow (no hand shows): it hangs straight down whatever way he looks, and swings with
 	// his stride, his turns and his sidesteps (a slow pendulum that rings on a little)
 	if (FPLantern && FPLit > 0.01f)
 	{
@@ -1043,7 +1383,7 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		const float Look = FMath::DegreesToRadians(FMath::Clamp(FPPitch, -55.f, 55.f));
 		const FQuat Hang = FPTurn(FVector(0.f, 0.f, -1.f), FVector(1.f, 0.f, 0.f), FVector(-FMath::Sin(Look), 0.f, -FMath::Cos(Look)), FVector(1.f, 0.f, 0.f))
 			* FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FPHangSide.X)) * FQuat(FVector(0.f, 1.f, 0.f), FMath::DegreesToRadians(FPHangFore.X));
-		const FVector Wrist = FirstPersonHand + FirstPersonLanternAt - FirstPersonPivot;
+		const FVector Wrist = Fist + FirstPersonLanternAt - FirstPersonPivot;
 		FPLantern->SetRelativeLocationAndRotation(Wrist + FVector(0.f, 0.f, -(1.f - FPSmooth(FPLit)) * 30.f), Rot.Quaternion().Inverse() * Hang);
 		FPLantern->SetRelativeScale3D(FVector(FMath::Max(FirstPersonLantern.X, 0.01f)));
 	}
@@ -1056,7 +1396,7 @@ bool AVLKing::SetFirstPersonTune(const FString& Name, const FVector& V)
 		: N == TEXT("bowface") ? &FirstPersonBowFace : N == TEXT("itemscale") ? &FirstPersonItemScale : N == TEXT("hand") ? &FirstPersonHand
 		: N == TEXT("armdir") ? &FirstPersonArmDir : N == TEXT("pivot") ? &FirstPersonPivot : N == TEXT("bob") ? &FirstPersonBob
 		: N == TEXT("stride") ? &FirstPersonStride : N == TEXT("sway") ? &FirstPersonSway : N == TEXT("swing") ? &FirstPersonSwing
-		: N == TEXT("grip") ? &FirstPersonGrip : N == TEXT("lanternat") ? &FirstPersonLanternAt : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("lantern") ? &FirstPersonLantern : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
+		: N == TEXT("itemat") ? &FirstPersonItemAt : N == TEXT("bowrest") ? &FirstPersonBowRest : N == TEXT("bowdraw") ? &FirstPersonBowDraw : N == TEXT("bowtilt") ? &FirstPersonBowTilt : N == TEXT("itemlift") ? &FirstPersonItemLift : N == TEXT("lanternat") ? &FirstPersonLanternAt : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("lantern") ? &FirstPersonLantern : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
 	if (Target)
 	{
 		*Target = V;
@@ -1070,6 +1410,15 @@ bool AVLKing::SetFirstPersonTune(const FString& Name, const FVector& V)
 	else if (N == TEXT("scale"))
 	{
 		FirstPersonScale = V.X;
+	}
+	else if (N == TEXT("lens"))
+	{
+		SetFirstPersonLens(FMath::RoundToInt(V.X), true);      // (0 Wide, 1 Medium: the setting, saved)
+		FirstPersonMediumFOV = V.Y > 0.f ? V.Y : V.Y < 0.f ? 0.f : FirstPersonMediumFOV;      // (Y < 0: the hero camera's own again)
+	}
+	else if (N == TEXT("bowzoom"))
+	{
+		FirstPersonBowZoom = V.X;
 	}
 	else if (N == TEXT("armscale"))
 	{

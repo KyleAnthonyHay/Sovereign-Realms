@@ -3690,7 +3690,8 @@ void AVLKing::PollInput(float DeltaSeconds)
 	{
 		// the hero view: the mouse looks round (up is up); the pointer is hidden, a crosshair shows where he aims
 		// the setting (100% = MouseLookSpeed), and calmer the further out the view is
-		const float Speed = MouseLookSpeed * LookSpeedSetting * (bFirstPerson ? 1.f : FMath::Lerp(1.f, LookSpeedFar, FMath::Clamp(Zoom, 0.f, 1.f)));
+		// (through the spyglass, or a bow drawn in first person, the view turns slower by as much as the lens is narrowed)
+		const float Speed = MouseLookSpeed * LookSpeedSetting * LookZoomScale() * (bFirstPerson ? 1.f : FMath::Lerp(1.f, LookSpeedFar, FMath::Clamp(Zoom, 0.f, 1.f)));
 		// (the user found the first way round inverted on a trackpad: this is the default now; the Esc menu's
 		// "Invert look" setting turns either axis back)
 		const float SX = (LookInvert & 1) ? -1.f : 1.f;
@@ -3736,6 +3737,13 @@ void AVLKing::PollInput(float DeltaSeconds)
 	{
 		Turn -= Pad.X * 0.12f;
 		Step += Pad.Y * 0.0018f;
+	}
+	// (the wheel pushed in past the hero view's closest zoom goes to first person, and pushed out of it comes back:
+	// VLKingFirstPerson.cpp)
+	if (bHeroMode && PC->GetPawn() == this
+		&& WheelToFirstPerson((PC->WasInputKeyJustPressed(EKeys::MouseScrollDown) ? 1 : 0) - (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) ? 1 : 0)))
+	{
+		Step = 0.f;
 	}
 	if (bFirstPerson)
 	{

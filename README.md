@@ -412,7 +412,7 @@ battle's spatial hash. Logs: "X makes way", "X is back at its spot", "X stays wh
 
 | Input | Does |
 | --- | --- |
-| Hold right mouse (right trigger) | it raises the spyglass to its right eye and turns to face the way the view looks; the view looks 26 m ahead of it through a narrower lens (`LookAhead`, `ZoomFOV`); W A S D creep at 30 % of its walking speed. Let go: the glass comes down and the view comes back |
+| Hold right mouse (right trigger) | it raises the spyglass to its right eye and turns to face the way the view looks; the view looks 26 m ahead of it through a much narrower lens (`LookAhead`; `ZoomFOV` 0.45, about 2.2 times, the owner's buff of 2026-12-07 from 0.72; the mouse turns the view slower by as much while it is up); W A S D creep at 30 % of its walking speed. Let go: the glass comes down and the view comes back |
 | Left click | a light blow (8 damage) |
 | Q / E | turn the view (the right button does not, while a spy is played) |
 
@@ -457,7 +457,8 @@ bow), `vl.Arrows`, `vl.ArcherLog 1`, `vl.Bow draw 0|1 | shoot | lock | cancel | 
 
 **Both**: mouse wheel zooms (the view steepens as it pulls back; far out to 219 m in the hero view and 680 m in the
 overview, which takes in most of the realm: `ArmFar`, `PitchFar`, `OverviewFar`, `OverviewPitchFar`, `ZoomStep` on the actor, Voxel > Camera; zooming
-while the postcard view is up goes back to the view that zooms), Q / E or a right-button drag turn the view (**Q turns
+while the postcard view is up goes back to the view that zooms; **in the hero view at its closest zoom, scrolling in
+again (two notches) goes to first person, and scrolling out of first person comes back**: see *First person*), Q / E or a right-button drag turn the view (**Q turns
 it clockwise seen from above, to the right, and E the other way**: each the opposite of what it did before 2026-11-22, the
 owner's call, in both views; `vl.Cam.KeyTurn -1` is the old way round), R turns
 it back, V is the first-person view (below; the camera angle, Classic steep / Low / Battlefield shallow, as in the first draft and saved, is cycled in the Esc menu with V, or in the settings), N shows the postcard view (the reference picture's camera; it was C until 2026-12-07, when C became follow me), Esc (or P) opens the pause menu (an armed
@@ -468,45 +469,78 @@ angle, L look speed, I invert look, X quits).
 play: from the hero view that unit; from the overview the hero (or Spy) selected, else the unit you play, else (King David
 fallen) Jonathan if he stands; with no hero standing a toast says so and nothing changes. The hero camera's own arm is
 pulled in to his eye height over 0.25 s (`FirstPersonBlendSeconds`; from the overview the view blends straight to his
-eyes), the lens opens to 70 degrees vertical (`FirstPersonFOV`, Minecraft's "Normal"), and the mouse looks round (pitch
+eyes), the lens opens to 70 degrees vertical (`FirstPersonFOV`, Minecraft's "Normal"; the setting **First-person view**
+in Settings, Camera: *Wide*, this one and the default, or *Medium*, the hero camera's own lens (`CameraFOV`, 40 degrees across, about 23 high in 16:9; `FirstPersonMediumFOV` gives it one of its own), not stretched
+towards the edges; saved, applied at once, `vl.FirstPerson set lens 0|1`; the view model keeps its own lens and its
+framing under either), and the mouse looks round (pitch
 to +-80 degrees; the Look speed and Invert look settings apply). His own figure is hidden from that camera (owner-no-see;
-its shadow stays). **The view model, Minecraft's way**: his own right forearm and hand (his figure's parts, in his colours)
-big in the lower right corner, holding one thing at a time, his figure's real meshes, upright at rest: King David's
+its shadow stays). **The view model, Minecraft's way** (the owner's corrections of 2026-12-07): what he holds is shown
+ALONE, with no hand or arm, in the lower right, its handle cut off by the bottom of the view (`FirstPersonItemAt`); only
+while the hand is empty his own right arm shows, whole, his figure's real parts in his colours (David's armoured sleeve
+and gauntlet, Jonathan's sleeve), out of the bottom edge right of the middle and up and in at about 30 degrees, most of
+it below the edge (`FirstPersonHand`, `FirstPersonArmDir`, `FirstPersonArmScale`). One thing at a time, his figure's real meshes, upright at rest: King David's
 sword while it is drawn (F; a click draws it), else at dusk and night the torch he carries (`UVLTorch`'s mesh, with the
 torches' Niagara fire `NS_TorchFlame` on its head and the torch's golden flickering light, `UVLTorch::LightAsTorch`; his
-own torch lamp is dark meanwhile), else the empty hand; Jonathan always his bow (turned so its curve and string show),
-and at night his lit belt lantern hangs by its strap from the bow hand, swinging as a pendulum; the Spy his spyglass
+own torch lamp is dark meanwhile; the fire is kept small and compact on its head, `FirstPersonFlame` X 0.4 of its size
+on the screen, by being drawn further out along the line from the eye, as a sprite's size is its own), else the empty hand's arm; Jonathan always his bow, the very part his figure holds
+(after the owner's two Minecraft pictures: at rest small, low and angled, mostly off the right edge; drawn, in and near,
+big and diagonal, its upper limb towards the top right corner and its curve towards the middle: `FirstPersonBowRest`,
+`FirstPersonBowDraw`, `FirstPersonBowTilt`), and at night his lit belt lantern hangs by its strap beside the bow, swinging
+as a pendulum; the Spy his spyglass
 (his bow while he draws it; raising the glass carries it to his eye and out of view). It is drawn
 as engine first-person primitives (its own lens `FirstPersonModelFOV` and depth `FirstPersonScale`: it never cuts into a
-wall) and casts no shadow (none into the virtual shadow maps). Its numbers are `FirstPerson*` on the actor
+wall), casts no shadow (none into the virtual shadow maps), and has bounds big enough to take in the eyes (culled
+by the view's lens, a piece at the edge vanished under a narrow one: the Medium lens, the zooms). Its numbers are `FirstPerson*` on the actor
 (`vl.FirstPerson set <name> X Y Z` tunes them live; `set swingtest Kind Share` holds a swing still to look at).
-**How it moves** (the second pass, 2026-12-07; the owner's reference `References/Redesign/fp_minecraft_reference.mp4`):
-the middle of the hero's own hand is put at `FirstPersonHand`, low in the right of the view, the arm (`FirstPersonArmScale`
-1.25) coming up to it from the corner, and the item stands in the fist, tall and upright. *The bob* is Minecraft's: sideways by
+**How it moves** (the second pass, 2026-12-07; the owner's reference `References/Redesign/fp_minecraft_reference.mp4`;
+all of it moves the item alone, or the arm when the hand is empty). *The bob* is Minecraft's: sideways by
 the sine of the way walked and down by its |cosine| (a bounce each step), a little roll with it, as strong as he is fast
 (`FirstPersonBob`, `FirstPersonStride`), and a slow breath standing still. *The sway*: a damped spring (3.2 Hz, damping
 0.55, so it overshoots a little and settles) leaves the arm behind a turn of the view (`FirstPersonSway`); it also trails a
 sidestep and leans into it, sits back as he sets off, lags a jump and dips as he lands. *The swing* (`FirstPersonSwing`, 0.40
 s) goes by the sine of a root of its progress, out fast and back slowly, with a late twist by the sine of its square: the
-blade tips over and in towards the middle of the view, the hand dipping with it, and snaps back upright; two fifths of the
-turn is the forearm about the elbow and the wrist does the rest, so the fist stays in view. The sword's three blows are three
-arcs (across, down, the rising cut); the empty hand and the torch punch down; a blow that lands jolts it. *The equip*: an
+blade tips over and in towards the middle of the view, dipping as it goes, and snaps back upright; two fifths of the
+turn is about the elbow (out of view) and the rest about the item's own grip, so it stays in view. The sword's three blows
+are three arcs (across, down, the rising cut); the empty arm swings in across the view and forward (Minecraft's arm); a
+blow that lands jolts it. *The equip*: an
 item goes down fast and the next comes up a little past its place and settles (0.42 s; entering first person it comes up the
-same way). *The bow*: drawing brings it in and up and cants it, it trembles a little held at full draw, and kicks forward on a
-spring when the arrow leaves. The lens opens 4 degrees at a run (`FirstPersonRunFOV`). **Sources**: Epic's *First Person
-Rendering* documentation (dev.epicgames.com/documentation/en-us/unreal-engine/first-person-rendering: the first-person
-primitive type, its own field of view, the scale towards the camera that keeps it out of walls, no scene shadows); Minecraft's
-client as Mojang's mappings name it, from memory of the decompiled code and not checked line by line
-(`GameRenderer.bobView`, `ItemInHandRenderer.applyItemArmTransform` / `applyItemArmAttackTransform` and the hand's lag
-behind the view; the methods are listed at nekoyue.github.io/ForgeJavaDocs-NG/javadoc/1.21.x-neoforge/net/minecraft/client/renderer/ItemInHandRenderer.html);
+same way). *The bow*: drawing brings it in and up, its own string comes back in Minecraft's three pulling stages (from
+the start, at 0.65 and at 0.9 of the draw) with his arrow lying on it, it trembles a little held at full draw, and
+kicks forward on a spring when the arrow leaves, the string snapping back; **the lens narrows with the draw** to 0.80 of itself at full draw (`FirstPersonBowZoom`,
+about 1.25 times, eased back as the arrow leaves or the draw is let down; first person only), as the Spy's glass narrows
+it (`UVLSpy::ZoomFOV`, now 0.45: about 2.2 times, in both views), and while either narrows it the mouse turns the view
+slower by as much (`AVLKing::LookZoomScale`). The lens opens 4 degrees at a run (`FirstPersonRunFOV`; less under the
+Medium lens, in proportion). *Hurt*: no effect over the whole view; the item (or the arm) flashes white for 0.09 s with his
+figure's own flash overlay, and not again within 0.15 s (`FirstPersonFlashSeconds`, `FirstPersonFlashGap`). His own
+side's units within 2.5 m of his eyes are not drawn in this view (`FirstPersonClearRadius`: a follower at his shoulder
+filled a third of it; they are cut, not faded: the units' materials have no fade), back at 3 m. **The wheel** is a way in
+and out: in the hero view at its closest zoom two notches further in within 0.35 s go to first person, and in first person
+two notches out go back to the hero view at its closest zoom, behind him (`AVLKing::WheelToFirstPerson`; the first notch
+at the limit only arms it; not while a bow is drawn or the glass is up; the overview's wheel is untouched). **Sources**:
+Epic's *First Person Rendering* documentation (dev.epicgames.com/documentation/en-us/unreal-engine/first-person-rendering:
+the first-person primitive type, its own field of view, the scale towards the camera that keeps it out of walls, no scene
+shadows). Minecraft's first-person renderer, read in the decompiled 1.8.9 client with MCP names
+(github.com/Marcelektro/MCP-919, `net/minecraft/client/renderer/ItemRenderer.java` and `EntityRenderer.java`):
+`transformFirstPersonItem` (the item at 0.56, -0.52, -0.72 blocks, down 0.6 by the equip progress, which steps 0.4 a tick;
+the swing turns it by -20 sin(p^2 pi) about Y and by -20 and -80 sin(sqrt(p) pi) about Z and X), `renderPlayerArm` (the
+empty arm: moved -0.3 sin(sqrt(p) pi), 0.4 sin(2 sqrt(p) pi), -0.4 sin(p pi), turned 70 sin(sqrt(p) pi) about Y and -20
+sin(p^2 pi) about Z), `rotateWithPlayerRotations` (the hand lags the view: a tenth of the view's angle less the arm's
+eased one), `doBowTransformations` (the pull (t^2 + 2t) / 3, a sine tremble past 0.1 of it) and
+`EntityRenderer.setupViewBobbing` (sideways sin(d pi) h / 2, down |cos(d pi) h|, roll 3 sin(d pi) h, pitch 5 |cos(d pi -
+0.2) h| for the way walked d and the eased speed h). Used here: those curves and proportions; ours differ where the
+owner's rules do (upright at rest, where Minecraft's item model leans 25 degrees: `firstperson_righthand` in
+docs.minecraftforge.net/en/1.20.x/rendering/modelloaders/transform), in springs where Minecraft is stiff, and in a
+stronger roll. Today's names of the same methods (`ItemInHandRenderer.applyItemArmTransform` /
+`applyItemArmAttackTransform` / `renderPlayerArm`, `GameRenderer.bobView`) are listed at
+nekoyue.github.io/ForgeJavaDocs-NG/javadoc/1.21.x-neoforge/net/minecraft/client/renderer/ItemInHandRenderer.html;
 spring-driven sway as in KINEMATION's sway modifier (kinemation.gitbook.io/character-animation-system-docs/fps-addon/modifiers/sway-modifier)
 and the mass-spring-damper view model of US patent application 20250099852 (patents.justia.com/patent/20250099852). While his torch burns the view model is lit by a weaker twin of the
 torch's light on lighting channel 1, so the light a hand's breadth away does not burn it white. A small dot in the middle
 of the view is the crosshair: swings, arrows and command mode's picks go where it points. W A S D walk relative to the
 view (he faces the way he looks; A / D strafe), Shift runs, Space jumps, the left click is his blow (an archer's draw and
 the Spy's glass as in the hero view; the glass narrows the lens at the eyes), R command mode, C follow me; the wheel does
-not zoom. The top bar, the hero chip, the minimap and the health bar stay (they take no clicks); the platoon panel is
-hidden and the line of controls kept left of the arm (the overview's box select, edge pan, build placement and minimap
+not zoom (two notches out leave: above). The top bar, the hero chip, the minimap and the health bar stay (they take no
+clicks); the platoon panel is hidden (the overview's box select, edge pan, build placement and minimap
 clicks are the overview's; a building being placed or an armed order is let go on the way in). **V again puts back
 exactly the camera you had** (the overview where it looked, its zoom and turn; or the hero camera's yaw, zoom and tilt),
 easing out over the same 0.25 s; Tab does the same when first person was taken from the overview. It ends by itself when

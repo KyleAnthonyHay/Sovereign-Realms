@@ -98,6 +98,7 @@ namespace
 		{ TEXT("Ctrl + 1-6"), TEXT("Its recruits join that platoon (again: none)") },
 		{ nullptr, TEXT("HERO") },
 		{ TEXT("Tab / V"), TEXT("Hero view / overview; V: first-person view on / off") },
+		{ TEXT("Wheel"), TEXT("Scroll in at closest zoom: first person (out: back)") },
 		{ TEXT("WASD, Shift, Space"), TEXT("Walk, run (or double-tap), jump") },
 		{ TEXT("F"), TEXT("Draw or sheathe the sword") },
 		{ TEXT("Hold RMB"), TEXT("Archer: draw (let go: shoot). Spy: the spyglass") },
@@ -558,9 +559,9 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	AVLGameMode* GM = AVLGameMode::Local(this);
 	AVLKing* Me = King;
 #if PLATFORM_MAC
-	const int32 NumRows = 13;
+	const int32 NumRows = 14;
 #else
-	const int32 NumRows = 14;       // (Display mode and Resolution where the Mac has its Window row)
+	const int32 NumRows = 15;       // (Display mode and Resolution where the Mac has its Window row)
 #endif
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
@@ -827,6 +828,10 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	RY += RowH;
 	Label(TEXT("Invert look"));
 	if (Choice(VLId::Setting + 7, AVLKing::LookInvertName(Me ? Me->GetLookInvert() : 0), IsTitle() ? nullptr : TEXT("I")) && Me) { Me->CycleLookInvert(); }
+	RY += RowH;
+	// (the first-person lens, V: Wide as it was, or Medium, less stretched; the owner, 2026-12-07)
+	Label(TEXT("First-person view"));
+	if (Choice(VLId::Setting + 8, AVLKing::FirstPersonLensName(AVLKing::GetFirstPersonLens()), nullptr)) { AVLKing::SetFirstPersonLens(1 - AVLKing::GetFirstPersonLens()); }
 	RY += RowH;
 
 	// (each row's own key is on its row: under them only the way back, 2026-12-07)
