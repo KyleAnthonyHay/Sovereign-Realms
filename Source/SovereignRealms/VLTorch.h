@@ -83,11 +83,14 @@ public:
 	UStaticMeshComponent* GetLampMesh() const { return Mesh; }
 	/** 0 out .. 1 burning. */
 	float GetFlame() const { return Flame; }
-	/** First person (AVLKing, V): the view model's torch gives the light of the unit's own torch (whose lamp then
-	 *  stays dark): set up a light as a torch's lamp, then each frame its strength (Share of a torch's), warmth and
-	 *  flicker as Step gives a torch's. */
+	/** First person (AVLKing, V): the view model's light gives the light of the unit's own torch or lantern (whose lamp
+	 *  then stays dark): set up a light as a torch's lamp, then each frame its strength (Share of a torch's or a
+	 *  lantern's), warmth and flicker as Step gives one; bPool: the world's, in a wider, softer pool (the first
+	 *  person's); else the view model's, as the lamp's own. */
 	static void InitTorchLight(UPointLightComponent* Light);
-	static void LightAsTorch(UPointLightComponent* Light, float Clock, float Seed, float Share);
+	static void LightInFirstPerson(UPointLightComponent* Light, bool bLanternLight, bool bPool, float Clock, float Seed, float Share);
+	/** Where a lantern's light hangs on its bearer's capsule: at the belt, at the left hip (cm). */
+	static FVector LanternLightAt() { return FVector(20.f, -22.f, -12.f); }
 	/** Sways a torch's flame (FVLFlameSway): stands it upright in the world and leans it away from its motion. Each
 	 *  frame, for a flame component whose sprites simulate in local space. */
 	static void SwayFlame(USceneComponent* Flame, FVLFlameSway& Sway, float Dt, float Clock, float Seed);

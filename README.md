@@ -415,7 +415,6 @@ battle's spatial hash. Logs: "X makes way", "X is back at its spot", "X stays wh
 | Hold right mouse (right trigger) | it raises the spyglass to its right eye and turns to face the way the view looks; the view looks 26 m ahead of it through a much narrower lens (`LookAhead`; `ZoomFOV` 0.45, about 2.2 times, the owner's buff of 2026-12-07 from 0.72; the mouse turns the view slower by as much while it is up); W A S D creep at 30 % of its walking speed. Let go: the glass comes down and the view comes back |
 | Hold left mouse (left shoulder) | **draws its bow and holds it drawn** for as long as it is held (2026-12-08, the owner: "hold its bow charged"; `UVLArcherCombat::bChargedDraw`), with the archer's draw and pose (third and first person; a slight tremble at full draw), at 20 % of its walking speed, facing the aim. **Let go: it shoots.** At full draw (after 0.86 s: reach, nock, draw) a full arrow, 18 damage at 52 m/s; let go while the string is coming back (the last 0.34 s) the arrow leaves at once, **40 % to 100 % of the damage and the speed** by how far back the string is (`VLRules::SpyMinCharge`; slower under the same pull, it drops sooner and carries less far); a **tap** (let go before the string is drawn) finishes the draw itself and looses a full arrow, the quick shot of before. The hints: "Hold LMB: Draw bow", "Hold RMB: Spyglass"; while drawing "Release LMB: Shoot" |
 | Spyglass and bow together | hold the right button and draw with the left: the glass leaves the eye as its hand goes for an arrow (the same hand draws), but **the glass's lens stays** while the right button is held, so it aims through it; after the shot the glass comes back up to the eye. In first person the drawn bow shows (the item alone, as Jonathan's) and the lens is the narrower of the glass's and the drawn bow's, never both multiplied. Online the host looses the arrow and the draw shows on every game, as Jonathan's. Spies on orders or the AI's shoot as before |
-| The spyglass's view | while the glass's lens is on, the view is **seen through the glass** (the owner's reference of 2026-12-08; `VLSpyScope.cpp`): one round view a little under the window's height across, black outside it, in a chunky brass ring with a thin green trim and a stud at 12, 3, 6 and 9 o'clock (`T_UI_SpyScope`, a quarter drawn four times mirrored; `Tools/ue/gen_spy_scope.py`), a thin gold mark inside the ring at each and a small open cross in the middle. The glass itself is a post-process material on the played Spy's camera (`M_SpyScope`, `Tools/ue/build_spy_scope.py`; no pass while the glass is down): a gentle bulge and a hair of colour fringe at the rim, a little darker there, a soft reflection along its upper left; the middle is untouched. It closes in from beyond the corners as the glass comes up and opens as it goes down, round at every window shape. The rest of the interface is left out meanwhile: only the Spy's health and the keys stay; in first person nothing held shows. Only for the Spy played at this machine |
 | Q / E | turn the view (the right button does not, while a spy is played) |
 
 Her aim (`AVLKing::GetAimPoint`, which the king's swing uses too) is where the crosshair's ray meets the world **ahead of
@@ -491,7 +490,13 @@ bracer, the sleeve's cuff, the puffed sleeve, the capelet's gold border, the cap
 sword while it is drawn (F; a click draws it), else the empty hand's arm. **The torch is never shown in first person**
 (he carries it in his LEFT hand; the view shows the right): at dusk and night its golden flickering light still
 shines while it burns, from where his left hand holds it, out of view (`FirstPersonTorchLightAt`,
-`UVLTorch::LightAsTorch`; his own torch lamp is dark meanwhile). Jonathan always his bow, the very part his figure holds
+`UVLTorch::LightInFirstPerson`; his own torch lamp is dark meanwhile). **His own flame never shows in his view** (the
+owner, 2026-12-08): his figure's Niagara fire is hidden from his eyes with the rest of him and his torch's glow in the air
+is left out on his own game (other players still see his torch burn). In first person the light is a **wider, softer
+pool** than the lamp's (the owner, 2026-12-08: "increase the feather and surface area"): the exponent falloff
+(`TorchEyesFalloff` 8) over 1.8 times the reach (`TorchEyesReach`: a torch's 11 m to 19.8 m, a lantern's 7 m to
+12.6 m) from a 40 cm source (`TorchEyesSource`), as bright at his feet as the lamp's inverse-square light; the view
+model keeps a quarter-strength twin of the lamp's own light on lighting channel 1. Jonathan always his bow, the very part his figure holds
 (only the bow, no hand: in the view model its grip's iron wrap is the bow's own dark wood, `FirstPersonBowGrip`, so it
 does not read as a fist; held as Minecraft holds its bow, by Minecraft's own numbers (the owner, 2026-12-08): the
 vanilla bow model's `firstperson_righthand` display (rotation 0 -90 25, translation 1.13 3.2 1.13 px, scale 0.68) and
@@ -501,8 +506,8 @@ its tip-to-tip line running forward and up, so its D shows from behind and to it
 right of the middle up off the right edge, its grip at about (0.82, 0.74); drawn it is brought in nearer the middle
 and bigger, its top to the top right corner, the string back towards the eye and the arrow pointing ahead into the
 scene (`FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean` nudge it from Minecraft's pose); it trembles
-held at full draw: `FirstPersonBowRest`, `FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean`, `FirstPersonBowTremble`), and at night his lit belt lantern hangs by its strap beside the bow, swinging
-as a pendulum; the Spy his spyglass
+held at full draw: `FirstPersonBowRest`, `FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean`, `FirstPersonBowTremble`); at night his belt lantern is not shown (the owner, 2026-12-08: it floated in the air
+beside the bow), its light shines from his hip as the torch's does; the Spy his spyglass
 (his bow while he draws it; raising the glass carries it to his eye and out of view). It is drawn
 as engine first-person primitives (its own lens `FirstPersonModelFOV` and depth `FirstPersonScale`: it never cuts into a
 wall), casts no shadow (none into the virtual shadow maps), and has bounds big enough to take in the eyes (culled

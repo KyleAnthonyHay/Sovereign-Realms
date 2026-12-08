@@ -228,7 +228,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdFirstPerson(TEXT("vl.FirstPerson"),
-		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox ProudPx [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1|2 [MediumFOV] (Wide | Medium | Close, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
+		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox ProudPx [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1|2 [MediumFOV] (Wide | Medium | Close, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AVLKing* King = FPPlayer(World);
@@ -514,7 +514,7 @@ void AVLKing::LogFirstPerson() const
 {
 	const APlayerController* PC = Cast<APlayerController>(GetController());
 	const FVector Eye = Camera ? Camera->GetComponentLocation() : FVector::ZeroVector;
-	UE_LOG(LogSovereignRealms, Log, TEXT("first person: %s, %s, blend %.2f, hero %d view %d, eyes at %.0f %.0f %.0f (%.0f over his feet), pitch %.1f yaw %.1f, fov %.1f, body hidden %d (%d parts), view model %s, overview at %.0f %.0f yaw %.1f zoom %.3f, hero camera yaw %.1f zoom %.3f look %.1f, crosshair %.2f, holding %d, torch light %s %.1f cd at %.0f %.0f %.0f"),
+	UE_LOG(LogSovereignRealms, Log, TEXT("first person: %s, %s, blend %.2f, hero %d view %d, eyes at %.0f %.0f %.0f (%.0f over his feet), pitch %.1f yaw %.1f, fov %.1f, body hidden %d (%d parts), view model %s, overview at %.0f %.0f yaw %.1f zoom %.3f, hero camera yaw %.1f zoom %.3f look %.1f, crosshair %.2f, holding %d, torch or lantern light %s %.1f at %.0f %.0f %.0f"),
 		*GetDisplayName(), bFirstPerson ? TEXT("ON") : TEXT("off"), FPBlend, bHeroMode ? 1 : 0, ViewMode, Eye.X, Eye.Y, Eye.Z, Eye.Z - GetFeet().Z,
 		PC ? FRotator::NormalizeAxis(PC->GetControlRotation().Pitch) : 0.f, PC ? PC->GetControlRotation().Yaw : 0.f, Camera ? Camera->FieldOfView : 0.f,
 		bFPBodyHidden ? 1 : 0, FPHidden.Num(), FPArm && FPArm->IsVisible() ? (FPItemShown == 1 ? TEXT("shown, the sword in hand") : FPItemShown == 2 ? TEXT("shown, the torch in hand") : FPItemShown == 3 ? TEXT("shown, the bow in hand") : FPItemShown == 4 ? TEXT("shown, the spyglass in hand") : TEXT("shown, the hand empty")) : TEXT("hidden"),
@@ -1049,13 +1049,7 @@ void AVLKing::BuildViewModel()
 	{
 		FPGlassFrame = Item(TEXT("Spyglass"), GetDefault<UVLSpy>()->GlassDir, FVector(0.f, 1.f, 0.f), TEXT("Spyglass"));
 	}
-	// Jonathan's lantern (UVLTorch's mesh, given once he has one: PoseViewModel), hung by its strap beside the bow
-	if (UVLTorch::KindFor(this) == 2)
-	{
-		FPLantern = FPPiece(this, TEXT("FirstPerson_Lantern"), nullptr, FPRoot);
-		FPMeshes.Add(FPLantern);
-	}
-	// the torch (its mesh is UVLTorch's, given once he has one: PoseViewModel), the fire on its head, its light
+	// the torch (its mesh is UVLTorch's, given once he has one: PoseViewModel), the fire on its head, its light (or his lantern's)
 	FPTorch = FPPiece(this, TEXT("FirstPerson_Torch"), nullptr, FPHold);
 	FPMeshes.Add(FPTorch);
 	FPLight = NewObject<UPointLightComponent>(this, TEXT("FirstPerson_TorchLight"));
@@ -1120,7 +1114,7 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	// torch while it is up (dusk to dawn, as he carries it: UVLTorch), else nothing. Jonathan: his bow, always. The
 	// Spy: his spyglass, and his bow while he draws it (and a moment after the shot).
 	UStaticMeshComponent* Lamp = TorchComp && !TorchComp->IsLantern() ? TorchComp->GetLampMesh() : nullptr;
-	UStaticMeshComponent* Hung = TorchComp && TorchComp->IsLantern() ? TorchComp->GetLampMesh() : nullptr;
+	const bool bLantern = TorchComp && TorchComp->IsLantern();
 	const float Drawn = Lamp ? TorchComp->GetDrawn() : 0.f;
 	const UVLArcherCombat* Archer = FPBowFrame ? UVLArcherCombat::For(this, false) : nullptr;
 	float BowFill = 0.f;
@@ -1153,10 +1147,6 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	if (Lamp && FPTorch && FPTorch->GetStaticMesh() != Lamp->GetStaticMesh())
 	{
 		FPTorch->SetStaticMesh(Lamp->GetStaticMesh());
-	}
-	if (Hung && FPLantern && FPLantern->GetStaticMesh() != Hung->GetStaticMesh())
-	{
-		FPLantern->SetStaticMesh(Hung->GetStaticMesh());
 	}
 	// changing it (Minecraft's equip): quickly down out of view, up again with the other and a little past its place
 	// before it settles; entering first person it comes up the same way
@@ -1199,22 +1189,9 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	Show(FPTorch, bShow && FPItemShown == 2);
 	Show(FPBowFrame, bShow && FPItemShown == 3);
 	Show(FPGlassFrame, bShow && FPItemShown == 4 && !bAtEye);
-	// (the spyglass's view, VLSpyScope.cpp: his eye is at the glass, so nothing he holds shows in it: a bow drawn
-	// meanwhile neither, nor its arrow)
-	if (const bool bScope = Spy && Spy->GetScopeShare() > 0.75f; FPBowFrame && FPBowFrame->bHiddenInGame != bScope)
-	{
-		FPBowFrame->SetHiddenInGame(bScope, true);
-	}
-	// Jonathan's lantern: lit, it hangs by its strap beside the bow (it comes up as it is lit and goes down as it goes out)
-	FPLit = FMath::FInterpConstantTo(FPLit, bShow && Hung && TorchComp->IsLit() ? 1.f : 0.f, Dt, bShow ? 2.5f : 100.f);
-	Show(FPLantern, bShow && FPLit > 0.01f);
-	if (Hung && FPLantern && Hung->GetNumMaterials() > 1 && FPLantern->GetMaterial(1) != Hung->GetMaterial(1))
-	{
-		FPLantern->SetMaterial(0, Hung->GetMaterial(0));
-		FPLantern->SetMaterial(1, Hung->GetMaterial(1));        // (its glass glows as his own does)
-	}
-	// the torch: its head glows as his own does; its fire and its light while his torch burns
-	const float Burn = Lamp ? TorchComp->GetFlame() * FMath::Clamp((Drawn - 0.3f) / 0.7f, 0.f, 1.f) : 0.f;
+	// the torch: its head glows as his own does; its fire and its light while his torch burns. Jonathan's lantern is not
+	// shown either (the owner, 2026-12-08: it floated in the air beside the bow), only its light while it is lit
+	const float Burn = Lamp ? TorchComp->GetFlame() * FMath::Clamp((Drawn - 0.3f) / 0.7f, 0.f, 1.f) : bLantern ? TorchComp->GetFlame() : 0.f;
 	if (Lamp && FPTorch && Lamp->GetNumMaterials() > 1 && FPTorch->GetMaterial(1) != Lamp->GetMaterial(1))
 	{
 		FPTorch->SetMaterial(0, Lamp->GetMaterial(0));
@@ -1238,14 +1215,14 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	}
 	if (FPLight)
 	{
-		// (whatever the hand shows while his torch burns: it is his torch's light, and his own lamp is dark meanwhile)
+		// (whatever the hand shows while his torch or lantern burns: it is its light, and his own lamp is dark meanwhile)
 		const bool bLit = bShow && Burn > 0.01f;
 		Show(FPLight, bLit);
 		Show(FPFill, bLit);
 		if (bLit)
 		{
-			UVLTorch::LightAsTorch(FPLight, FPClock, 0.37f, Burn);
-			UVLTorch::LightAsTorch(FPFill, FPClock, 0.37f, Burn / 4.f);
+			UVLTorch::LightInFirstPerson(FPLight, bLantern, true, FPClock, 0.37f, Burn);
+			UVLTorch::LightInFirstPerson(FPFill, bLantern, false, FPClock, 0.37f, Burn / 4.f);
 		}
 		if (bLit != bFPOwnChannel)
 		{
@@ -1533,26 +1510,14 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		FPFlame->SetWorldLocation(Eye + (Head - Eye) / FMath::Clamp(FirstPersonFlame.X, 0.1f, 1.f));
 	}
 	// his torch's light while it burns (the torch itself not shown: it is in his left hand), from where that hand holds
-	// it up, out of view to the left of the eyes (camera space: FirstPersonTorchLightAt)
+	// it up, out of view to the left of the eyes (camera space: FirstPersonTorchLightAt); his lantern's from where it
+	// hangs at his belt, low at his left hip, out of view (UVLTorch::LanternLightAt)
 	if (FPLight && FPFill && Camera && FPLight->IsVisible())
 	{
-		const FVector Held = Camera->GetComponentTransform().TransformPosition(FirstPersonTorchLightAt);
+		const FVector Held = bLantern ? GetCapsuleComponent()->GetComponentTransform().TransformPosition(UVLTorch::LanternLightAt())
+			: Camera->GetComponentTransform().TransformPosition(FirstPersonTorchLightAt);
 		FPLight->SetWorldLocation(Held);
 		FPFill->SetWorldLocation(Held);
-	}
-	// Jonathan's lantern on its strap beside the bow (no hand shows): it hangs straight down whatever way he looks, and swings with
-	// his stride, his turns and his sidesteps (a slow pendulum that rings on a little)
-	if (FPLantern && FPLit > 0.01f)
-	{
-		const float Swing01 = FirstPersonLantern.Y;
-		FPHangSide.Step((FMath::Clamp(YawRate * 0.05f, -16.f, 16.f) + FPStrafe.X * 12.f + BobSide * 7.f) * Swing01, Dt, 1.7f, 0.2f);
-		FPHangFore.Step((FMath::Clamp(-PitchRate * 0.04f, -12.f, 12.f) - FPSurge.X * 9.f + (BobDown - 0.6f * Amp) * 5.f) * Swing01, Dt, 1.7f, 0.2f);
-		const float Look = FMath::DegreesToRadians(FMath::Clamp(FPPitch, -55.f, 55.f));
-		const FQuat Hang = FPTurn(FVector(0.f, 0.f, -1.f), FVector(1.f, 0.f, 0.f), FVector(-FMath::Sin(Look), 0.f, -FMath::Cos(Look)), FVector(1.f, 0.f, 0.f))
-			* FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FPHangSide.X)) * FQuat(FVector(0.f, 1.f, 0.f), FMath::DegreesToRadians(FPHangFore.X));
-		const FVector Wrist = Fist + FirstPersonLanternAt - FirstPersonPivot;
-		FPLantern->SetRelativeLocationAndRotation(Wrist + FVector(0.f, 0.f, -(1.f - FPSmooth(FPLit)) * 30.f), Rot.Quaternion().Inverse() * Hang);
-		FPLantern->SetRelativeScale3D(FVector(FMath::Max(FirstPersonLantern.X, 0.01f)));
 	}
 }
 
@@ -1563,7 +1528,7 @@ bool AVLKing::SetFirstPersonTune(const FString& Name, const FVector& V)
 		: N == TEXT("bowface") ? &FirstPersonBowFace : N == TEXT("itemscale") ? &FirstPersonItemScale : N == TEXT("hand") ? &FirstPersonHand
 		: N == TEXT("armdir") ? &FirstPersonArmDir : N == TEXT("pivot") ? &FirstPersonPivot : N == TEXT("bob") ? &FirstPersonBob
 		: N == TEXT("stride") ? &FirstPersonStride : N == TEXT("sway") ? &FirstPersonSway : N == TEXT("swing") ? &FirstPersonSwing
-		: N == TEXT("itemat") ? &FirstPersonItemAt : N == TEXT("bowrest") ? &FirstPersonBowRest : N == TEXT("bowdraw") ? &FirstPersonBowDraw : N == TEXT("bowtilt") ? &FirstPersonBowTilt : N == TEXT("bowlean") ? &FirstPersonBowLean : N == TEXT("bowtremble") ? &FirstPersonBowTremble : N == TEXT("torchlightat") ? &FirstPersonTorchLightAt : N == TEXT("armbox") ? &FirstPersonArmBox : N == TEXT("itemlift") ? &FirstPersonItemLift : N == TEXT("lanternat") ? &FirstPersonLanternAt : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("lantern") ? &FirstPersonLantern : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
+		: N == TEXT("itemat") ? &FirstPersonItemAt : N == TEXT("bowrest") ? &FirstPersonBowRest : N == TEXT("bowdraw") ? &FirstPersonBowDraw : N == TEXT("bowtilt") ? &FirstPersonBowTilt : N == TEXT("bowlean") ? &FirstPersonBowLean : N == TEXT("bowtremble") ? &FirstPersonBowTremble : N == TEXT("torchlightat") ? &FirstPersonTorchLightAt : N == TEXT("armbox") ? &FirstPersonArmBox : N == TEXT("itemlift") ? &FirstPersonItemLift : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
 	if (Target)
 	{
 		*Target = V;

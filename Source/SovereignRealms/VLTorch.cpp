@@ -50,6 +50,7 @@ namespace
 		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
 		float InvSq = 1.f, TorchTemp = 0.f, LanternTemp = 0.f, Flicker = 0.2f, Wander = 3.f, HaloSize = 90.f, HaloGlow = 0.3f;
 		float SwayMax = 20.f, SwaySpeed = 420.f, SwayHz = 1.5f, SwayDamp = 0.42f, SwayIdle = 2.5f, SwayAccel = 0.06f, SwaySmooth = 0.1f;
+		float EyesReach = 1.8f, EyesFalloff = 8.f, EyesSource = 40.f;
 		void Read()
 		{
 			// the flame's sway (FVLFlameSway, the owner, 2026-12-07): leaning away from the way it is carried by at most
@@ -98,6 +99,10 @@ namespace
 			LanternRadius = VLDNTune(TEXT("LanternRadius"), 700.f);
 			TorchRadius = VLDNTune(TEXT("TorchRadius"), 1100.f);
 			Falloff = VLDNTune(TEXT("TorchFalloff"), 2.f);
+			// (first person: the played hero's own light, a wider, softer pool: LightInFirstPerson)
+			EyesReach = FMath::Max(VLDNTune(TEXT("TorchEyesReach"), 1.8f), 0.1f);
+			EyesFalloff = FMath::Max(VLDNTune(TEXT("TorchEyesFalloff"), 8.f), 0.5f);
+			EyesSource = FMath::Max(VLDNTune(TEXT("TorchEyesSource"), 40.f), 0.f);
 			// (2026-12-03, the pools: "torch and fire light on grass reads yellow-green". What is seen is the light times
 			// the ground: grass gives back about twice the green it does red, so an amber of 1 / 0.29 / 0.05 came back
 			// from it yellow-green. The flame's light is now a deeper orange, 1 / 0.17 / 0.02: orange on grass, a
@@ -507,7 +512,7 @@ void UVLTorch::MakeLamp(AVLKing* Unit)
 	// (its place is its own, set by Step when the unit has moved far enough to see: hung on the capsule it was moved,
 	// and the renderer's light with it, on every frame of every step)
 	Lamp->SetUsingAbsoluteLocation(true);
-	LampAt = bLantern ? FVector(20.f, -22.f, -12.f) : FVector(38.f, -26.f, 70.f);
+	LampAt = bLantern ? LanternLightAt() : FVector(38.f, -26.f, 70.f);
 	Lamp->SetWorldLocation(Unit->GetCapsuleComponent()->GetComponentTransform().TransformPosition(LampAt));
 	VLFireLampInit(Lamp, bLantern ? 8.f : 14.f);
 	VLFireLampLook(Lamp, GTorchTune.InvSq > 0.5f, bLantern ? GTorchTune.LanternTemp : GTorchTune.TorchTemp,
@@ -640,8 +645,8 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 		MakeFire(Unit);
 	}
 	SetFlameOn(bFlameNow);
-	// (the unit played in first person, V: the torch in its view model gives the light instead, at its flame: LightAsTorch)
-	const bool bEyes = !bLantern && Unit->IsFirstPersonView() && Unit->IsLocallyControlled();
+	// (the unit played in first person, V: its view model gives its torch's or lantern's light instead: LightInFirstPerson)
+	const bool bEyes = Unit->IsFirstPersonView() && Unit->IsLocallyControlled();
 	const float WantLight = bLightAllowed && !bHidden && !bEyes ? Flame : 0.f;
 	if (WantLight > 0.f && !Lamp)
 	{
@@ -860,8 +865,11 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		}
 		// the glow in the air round each flame: every lit torch and lantern that shows, near or far (2026-12-05: it was
 		// only the torches with a Niagara flame, the nearest 48 within 80 m, and the lanterns with a light: in a big crowd
-		// only some troops seemed to have their torch lit)
-		if (T->Mesh && T->Flame > 0.3f && !Unit->IsHidden() && GTorchTune.HaloSize > 0.f)
+		// only some troops seemed to have their torch lit). Not the one of the unit played in first person here (the owner,
+		// 2026-12-08: no flame of his own in his view; his figure, its Niagara flame with it, is hidden from his eyes:
+		// AVLKing::ShowOwnBody); its light still shines (LightInFirstPerson), and every other game still shows his
+		const bool bOwnEyes = Unit->IsFirstPersonView() && Unit->IsLocallyControlled();
+		if (T->Mesh && T->Flame > 0.3f && !Unit->IsHidden() && !bOwnEyes && GTorchTune.HaloSize > 0.f)
 		{
 			const FVector At = T->Mesh->GetComponentTransform().TransformPosition(T->bLantern ? FVector(0.f, 0.f, -17.f) : FVector(0.f, 0.f, 56.f));
 			const float Breath = 1.f + 0.5f * GTorchTune.Flicker * VLFireFlicker(T->Clock, T->Seed);
@@ -1196,26 +1204,47 @@ void UVLTorch::SwayFlame(USceneComponent* Flame, FVLFlameSway& S, float Dt, floa
 	}
 }
 
-void UVLTorch::LightAsTorch(UPointLightComponent* Light, float Clock, float Seed, float Share)
+void UVLTorch::LightInFirstPerson(UPointLightComponent* Light, bool bLanternLight, bool bPool, float Clock, float Seed, float Share)
 {
 	if (!Light)
 	{
 		return;
 	}
-	// a torch's lamp, as Step keeps one (its warmth, reach, falloff and flicker), at Share of its strength
+	// a torch's or a lantern's lamp, as Step keeps one (its warmth and flicker), at Share of its strength. The world's
+	// (bPool) in a wider, softer pool (the owner, 2026-12-08: "increase the feather and surface area of the lantern light
+	// when in POV"). From a light at his hip or his shoulder the inverse-square falloff is a hot spot at his feet, gone a
+	// metre or two round them (from 85 cm up, the ground 3 m off has about a fiftieth of the light at his feet). So in
+	// first person it falls off by the exponent instead: over TorchEyesReach times the reach (1.8: a lantern's 7 m to
+	// 12.6 m, a torch's 11 m to 19.8 m) with the exponent TorchEyesFalloff (8: a bell's soft shoulder and edge, no rim; a
+	// lantern's keeps about three fifths at 3 m and an eighth at 6 m), from a soft, wide source (TorchEyesSource cm: it
+	// wraps round edges). At his feet it is as bright as before: the candelas' light at the distance from the light to
+	// the ground there (85 cm from a lantern at his belt, 150 from a torch held up at his shoulder). The view model's
+	// (not bPool) stays the lamp's own, inverse-square: it lights what he holds as before
 	GTorchTune.Read();
 	const float Flick = VLFireFlicker(Clock, Seed);
-	Light->SetIntensity(GTorchTune.TorchLight * Share * (1.f + GTorchTune.Flicker * Flick));
-	if (Light->AttenuationRadius != GTorchTune.TorchRadius)
+	const float Warm = (bLanternLight ? 0.35f : 1.f) * Flick;
+	const float Candelas = bLanternLight ? GTorchTune.LanternLight : GTorchTune.TorchLight;
+	const float Feet = bLanternLight ? 85.f : 150.f;
+	Light->SetIntensity((bPool ? Candelas * 1.e4f / FMath::Square(Feet) : Candelas) * Share * (1.f + GTorchTune.Flicker * Warm));
+	const float Reach = (bLanternLight ? GTorchTune.LanternRadius : GTorchTune.TorchRadius) * (bPool ? GTorchTune.EyesReach : 1.f);
+	if (Light->AttenuationRadius != Reach)
 	{
-		Light->SetAttenuationRadius(GTorchTune.TorchRadius);
+		Light->SetAttenuationRadius(Reach);
 	}
-	if (Light->LightFalloffExponent != GTorchTune.Falloff)
+	const float Exponent = bPool ? GTorchTune.EyesFalloff : GTorchTune.Falloff;
+	if (Light->LightFalloffExponent != Exponent)
 	{
-		Light->SetLightFalloffExponent(GTorchTune.Falloff);
+		Light->SetLightFalloffExponent(Exponent);
 	}
-	VLFireLampLook(Light, GTorchTune.InvSq > 0.5f, GTorchTune.TorchTemp > 0.f ? GTorchTune.TorchTemp + 120.f * Flick : 0.f,
-		VLFireColor(GTorchTune.TorchG, GTorchTune.TorchB, Flick));
+	const float Source = bPool ? GTorchTune.EyesSource : bLanternLight ? 8.f : 14.f;
+	if (Light->SourceRadius != Source)
+	{
+		Light->SetSourceRadius(Source);
+		Light->SetSoftSourceRadius(Source);
+	}
+	const float Kelvin = bLanternLight ? GTorchTune.LanternTemp : GTorchTune.TorchTemp;
+	VLFireLampLook(Light, !bPool && GTorchTune.InvSq > 0.5f, Kelvin > 0.f ? Kelvin + 120.f * Warm : 0.f,
+		VLFireColor(bLanternLight ? GTorchTune.LanternG : GTorchTune.TorchG, bLanternLight ? GTorchTune.LanternB : GTorchTune.TorchB, Warm));
 }
 
 void UVLTorch::InitTorchLight(UPointLightComponent* Light)

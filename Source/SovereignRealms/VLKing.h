@@ -756,14 +756,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonGlass = FVector(1.f, 0.f, 0.f);
 
-	/** Jonathan's belt lantern, hung by its strap beside his bow while it is lit: X its size, Y how far it swings
-	 *  (1: as tuned). LanternAt: where its strap hangs from, from the bow's grip (camera space, cm). */
-	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonLantern = FVector(0.6f, 1.f, 0.f);
-
-	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonLanternAt = FVector(-24.f, -38.f, 10.f);
-
 	/** (vl.FirstPerson set swingtest Kind Share) a swing held still at that share of it, for looking at; Y < 0: none. */
 	FVector FirstPersonSwingTest = FVector(0.f, -1.f, 0.f);
 
@@ -1192,12 +1184,10 @@ private:
 	FFPSpring FPSwayYaw, FPSwayPitch, FPSwayRoll;   // a turn of the view (degrees)
 	FFPSpring FPStrafe, FPSurge, FPHeave;           // his own going: sideways and forward (shares of a run), up and down (cm)
 	FFPSpring FPRecoil;                             // the bow loosed, a blow landed (cm, forward)
-	FFPSpring FPHangSide, FPHangFore;               // Jonathan's lantern on its strap (degrees)
 	float FPRunFov = 0.f;                           // the lens at a run, eased (degrees over FirstPersonFOV)
 	float FPBowPull = 0.f;                          // the bow's draw as shown, eased
 	float FPBowShake = 0.f;                         // how much the bow trembles (held at full draw), eased
 	float FPBowHold = 0.f;                          // the Spy: seconds his bow stays in hand after a shot
-	float FPLit = 0.f;                              // the lantern in view: 0 down .. 1 hung up
 	int32 FPShots = 0;                              // arrows loosed, as last seen (the bow's kick)
 	int32 FPHits = 0;                               // blows landed, as last seen (the sword's jolt)
 	bool bFPFalling = false;
@@ -1234,8 +1224,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> FPGlassFrame;       // the Spy's spyglass
 	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> FPLantern;     // Jonathan's lantern (UVLTorch's mesh)
-	UPROPERTY(Transient)
 	TObjectPtr<class UNiagaraComponent> FPFlame;    // the torch's fire
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> FPTorch;
@@ -1243,7 +1231,7 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> FPArmBands;    // the empty hand's arm's bands (raised ones tagged "Raised")
 	float FPWalk = 0.f;                             // how fast he goes, eased (the bob)
 	UPROPERTY(Transient)
-	TObjectPtr<class UPointLightComponent> FPLight; // the torch's own light, at its flame (the world's: channel 0)
+	TObjectPtr<class UPointLightComponent> FPLight; // his torch's or lantern's own light (the world's: channel 0)
 	UPROPERTY(Transient)
 	TObjectPtr<class UPointLightComponent> FPFill;  // ... and the same, far weaker, for the view model only (channel 1)
 	bool bFPOwnChannel = false;
