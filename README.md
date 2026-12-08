@@ -2094,49 +2094,78 @@ widgets), on this project's battle (`UVLBattle`), orders (`UVLCommand`) and unit
 | --- | --- |
 | Frame, input, primitives (panel, text, icon, button, slider, tooltip), world-space feedback | `Source/SovereignRealms/VLHUD.{h,cpp}` |
 | In-game HUD | `Source/SovereignRealms/VLHUDGame.cpp` |
+| The hero views' own (the hero chip and its card, the other hero's chip, command mode's sign, the bottom: health, keys, Follow me) | `Source/SovereignRealms/VLHUDHero.cpp` |
 | Menus and shared screens | `Source/SovereignRealms/VLHUDMenus.cpp` |
-| Palette, world colours, button ids | `Source/SovereignRealms/VLHUDStyle.h` |
+| Palette, radii, borders, sizes, world colours, button ids (every look in one place) | `Source/SovereignRealms/VLHUDStyle.h` |
 | Icon atlas and title lettering (the first draft's) | `SourceArt/UI/*.png` -> `/Game/Voxel/UI` (`python3 Tools/ue_py.py Tools/ue/import_ui.py`) |
 | Unit portraits (the voxel characters' heads) | `Tools/blender/render_portraits.py` -> `SourceArt/UI/T_UI_Portraits.png` (King, Swordsman, Archer, Spy, Builder, Jonathan; 128 px cells; an atlas without Jonathan's cell shows the archer's face for him) -> the same import |
 
-**Look.** Dark navy translucent panels with a bronze edge, a thin gold rule and gold corner brackets; parchment text,
-gold headings, parchment tooltips with dark ink; team blue / enemy red. The engine's Roboto through the Slate font
-cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everything is laid out in design units
-(pixels at 1080p) times `UI = max(view height / 1080, 0.8) x Interface scale`, capped so the bottom row fits.
+**Look** (the revamp of 2026-12-07, after the owner's first-person mock-up; the font is the same, it is the logo's).
+Compact dark see-through pills with rounded corners and a thin gold border, a lot of empty screen, and keys shown as
+keycap chips with what they do beside them ("[Hold RMB] Draw bow | [LMB] Bash | [R] Command"); parchment text, gold
+headings, parchment tooltips with dark ink; team blue / enemy red. **Minimal: each thing is said in one place.** What
+matters is always up (the resources and housing, the played unit's health, the crosshair or the selection, two or three
+keys for what can be done now, the minimap); the rest is behind a chevron that remembers whether it was left open
+(below). Every colour, radius, border, opacity and size is in `VLHUDStyle.h` (`PanelFill`, `MenuFill`, `Hairline`,
+`Divider`, `KeyFill` / `KeyEdge`, `ActiveFill`, `Track`, `RadiusPanel` / `Menu` / `Button` / `Key`, `BorderW`, `ChipH`,
+`KeyH`, `Margin`), drawn by the primitives of `VLHUD.cpp`: `Panel` / `HudPanel`, `Chip`, `ButtonFrame`, `MenuButton`,
+`Pill` (a toast), `KeyCap`, `KeyHint` / `HintRow` (a row of keycaps with faint rules between), `Meter` (a rounded
+track), `Rule`, the tooltip; all on `RoundBox` (`VLHUDStats.cpp`: the border a ring round the fill, so a see-through
+panel keeps its colour). The engine's Roboto through the Slate font cache (sharp at every size); 16 px pixel-art icons
+drawn point-filtered. Everything is laid out in design units (pixels at 1080p) times
+`UI = max(view height / 1080, 0.8) x Interface scale`, capped so the bottom row fits.
+
+**First person** (V; the mock-up itself): the resource bar top centre; top left the chip `HERO · Jonathan` and, under it,
+a small chip for the other hero (face, a dot green while he stands, his name over a hair of health, the key J; fallen:
+the time until he is back; a click plays him); top right the ? and pause buttons and, in a Test World, `DEV [F10]`;
+bottom left a small gold-framed minimap with an N on its north edge; bottom centre the played unit's health (face, name,
+numbers, bar; red for a moment on a hit) with two or three keycaps under it for what he can do now (King David: LMB
+Attack, F Draw sword, R Command; Jonathan: Hold RMB Draw bow, LMB Bash, R Command; while drawing: Release RMB Shoot, LMB
+Lock draw; command mode: LMB Select, RMB Attack / move, R Done; the Spy, a swordsman, a builder, the catapult theirs;
+never W A S D); bottom right `[Tab] Overview  [Esc] Menu`; a small open cross in the middle. Nothing is drawn over the
+view model in the lower right: the platoons are hidden there and Follow me stands left of the health bar.
+**The hero view** (third person) is the same with `[V] First person` in the corner and the platoons' strip (or panel)
+under it, Follow me right of the health bar. **Command mode** (R): a small pulsing `COMMAND MODE` chip under the top bar,
+its keys under the health bar, and at the crosshair what a click there does; the long explanation is on the hero card.
 
 **While playing** (overview):
 
     +---------------------------------------------------------------------------+
-    | [mode]   [ gold | food | troops | clock | enemy ]                [?] [||] |
-    |                    attack-ground hint, alerts (newest first)              |
-    |                                                                PLATOONS   |
-    |  +---------+ +--------- selection panel ---------+               1 ...     |
-    |  | minimap | +-----------------------------------+               2..6      |
+    |      ( gold | food | housing | Builders | heroes | Spy | time )  [?][||][DEV]|
+    |                 an order's pill and keycaps, alerts (newest first)        |
+    |                                                                           |
+    |  +-------+ +-+ +------- selection panel (v folds) -------+                |
+    |  |minimap| |B| +-----------------------------------------+  [1][2][3] ^   |
     +---------------------------------------------------------------------------+
 
-- **Resource bar**: gold and food (amount / what the stores hold, income a minute; shakes red on a refused purchase, the
-  icon swells when income lands, amber when the stores are full), troops `alive+training/cap` (amber at the cap), the
-  then the **hero, Builders and Spy chips** (`T_UI_Portraits`: King David's health, or "back in 0:12" while fallen; the
-  Builders alive/limit and +in training; the Spy 0/1, the wait before the next, greyed below castle level 3; **a click
-  on the Builders' or the Spy's chip opens the list of them** (`AVLHUD::DrawChipList`: what each is doing; click a row to
-  go to it and select it, hover to mark it in the world); a click on the hero's chip selects him and a double click
-  enters his hero view, as Enter with him selected), the clock, the enemy ("Enemy attacking!" pulsing while an attack is
-  out; nothing otherwise: no countdown, no "Enemy watching", the owner 2026-12-02). Tooltips on each, **shown only while Option (Alt) is held**
-  (every tooltip of the interface: `AVLHUD::DrawTooltip`). Top right: Controls (F1) and Pause.
+- **Resource bar** (one slim pill, top centre, in every view): gold and food (`7,100 / 7,100` and, small under it,
+  `+230/min`; shakes red on a refused purchase, the icon swells when income lands, amber when the stores are full),
+  housing `taken / cap` (amber at the cap), the **Builders, heroes and Spy chips** (`T_UI_Portraits`: the Builders
+  alive/limit and +in training; the heroes standing of those you have, `1/2`, or the time until King David is back;
+  the Spy 0/1, greyed below castle level 3; **a click on a chip opens its list** (`AVLHUD::DrawChipList`: what each is
+  doing; click a row to go to it and select it, hover to mark it in the world), then the time of day with a sun or a
+  moon (a map with no day and night: the match's clock), the enemy ("Enemy attacking!" pulsing while an attack is out).
+  A hero's health is not on the bar: it is the bottom bar's in his view and the heroes' list's. Tooltips on each (the
+  match's clock, what the stores hold and why, housing in the field / in training / free), **shown only while Option
+  (Alt) is held** (every tooltip of the interface: `AVLHUD::DrawTooltip`). Top right: small square Controls (F1) and
+  Pause buttons and, in a Test World, the `DEV [F10]` chip.
 - **Build button and menu** (left of the selection panel, B): see *Building*. **A click off the menu** (the world, or
   another panel) **puts it away** and the Build button goes dark; the click is still the usual one, so on the ground it
   also lets the selection go. Sites show a hammer bar over them (red
-  "needs a Builder" while nobody works at one), repairs a green one.
-- **Alerts**: plates with an icon and an accent per kind (attack / lost red, done green, housing amber, info gold);
+  "needs a Builder" while nobody works at one), repairs a green one. Placing a building or an armed order (attack-move,
+  patrol, guard, attack ground, unload) shows a small pill under the top bar that names it, with its keys as keycaps
+  under it (`[LMB] Place | [Shift LMB] Place more | [T] Rotate | [Esc] Cancel`).
+- **Alerts**: round-ended pills with an icon and a border per kind (attack / lost red, done green, housing amber, info gold);
   in over 150 ms, out over the last second of six. Those with a place ping the minimap.
-- **Minimap** (bottom left): a picture of the map from straight above (its unlit colours, captured once when the overview
+- **Minimap** (bottom left; a thin gold frame and an N on the edge that is north; 240 in the overview, 200 in the hero views): a picture of the map from straight above (its unlit colours, captured once when the overview
   first shows, units hidden), your buildings blue and the enemy's red (castles larger with a gold core), contested mines gold, troops
   as dots (selected white, King David with a gold rim), alert pings, and the camera's view of the ground. **Up the map is
   the way the default camera looks**, to the nearest quarter turn (`AVLHUD::MapYaw` from `AVLKing::GetHomeYaw`, the
   postcard camera's yaw: the picture, the dots, the pings, the view box and the clicks all go through one pair of
   functions); it was +X up, a quarter turn off the view. The map is fixed: Q / E turn the view box on it, not the map.
   Left click (drag): look there. Right click: the selection goes there (a barracks / range selected: its rally point).
-- **Selection panel** (bottom middle, with a selection): troops (portrait and count per kind, health, how many are
+- **Selection panel** (bottom middle, with a selection; **the chevron tab on its top edge folds it to one line**, what
+  is selected, and a click on that line opens it again; remembered; its keys work either way): troops (portrait and count per kind, health, how many are
   fighting, the circles' key, the standing order it is on ("Patrolling", "Guarding the Castle", ...), and the main
   game's command card, trimmed on 2026-11-22: **Assign** (to a platoon: a picker of the six over the button), Patrol [P], Guard [V],
   Roam [O] with a Spy, Stance [G], Formation [F; right click too], March together [M] (Together / Free), Disband [Del]
@@ -2149,12 +2178,15 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
   Ctrl 10; flashes gold or red) with the queue, its progress and the **Joins** chips (none / 1-6) on the left, and the
   watch tower's **Lookout** (who mans it; click: send them out). Farms and mines show their payout meter, storehouses
   the kingdom's stores, the castle its archers.
-- **Platoon panel** (bottom right): six slots; a formed platoon shows its number in its colour, its kind, counts,
+- **Platoon panel** (bottom right). **Folded, as it is until opened** (remembered): a strip of the formed platoons'
+  numbers, each in its colour with its health as a tick under it (burning red while it fights; gold while selected); a
+  number selects that platoon, the chevron opens the panel, its tooltip says how to form one. Open: a row for each
+  formed platoon (no rows for empty ones: one line under them says Ctrl + 1-6 forms one); a formed platoon shows its number in its colour, its kind, counts,
   health, a burning edge while it fights, and buttons for formation, stance, **the recruits' flag** (lit on the one
   platoon new troops join; a click sets it there, a second clears it; the platoon's tag over the troops carries a small
   flag too) and disband; click selects, twice within 0.35 s also looks at it; **Option + click: the selection guards
-  that platoon**; empty slots read "Ctrl+N to form". The
-  header folds it away (remembered). **It and the minimap stay up in the hero view.**
+  that platoon**. The header folds it back to the strip. **It and the minimap stay up in the hero view** (not in first
+  person, where the lower right is the view model's).
 - **Castle card**: raising the castle a level shows what the level brings (14 s, or **Onward**).
 - **Portraits**: every troop portrait (selection panel, queue, recruit and lookout buttons, training bars, platoon rows,
   the hero's bar) is a render of the voxel character's head and shoulders; an enemy's is reddened.
@@ -2173,14 +2205,15 @@ cache (sharp at every size); 16 px pixel-art icons drawn point-filtered. Everyth
   line, and keeps the order markers); while an order is armed, its hint under the top bar and a crosshair pointer; the selected troops' sight (dashed blue) and bow range
   (solid orange) and a tower's / the castle's reach; team-coloured pips over troops zoomed far out; the order markers;
   the green selection box.
-- **This game's own**: the mode box top left (HERO / OVERVIEW; the unit in focus with its portrait, name and health:
-  the first selected troop, "+N selected" for a group, in the hero view the first besides the unit played, else an
-  enemy's unit looked at, else the unit played, so King David when nothing is selected; who is played, King David's
-  fall), the hero view's
-  crosshair, its line of controls along the bottom and, over it, the played unit's health bar (portrait, name, bar,
-  numbers; it flashes red on a hit), with the **Follow me  G** button to its right (above its right end when the
-  platoon panel leaves no room; `VLId::FollowMe`) while someone would follow you: a click is G's follow me (hold
-  Alt / Option for the pointer in the mouse-look view), Alt held over it shows its tooltip.
+- **This game's own** (`VLHUDHero.cpp`): in the hero views the **hero chip** top left (`HERO · <the unit played>`; its
+  chevron opens **the hero card**, closed by default and remembered: the troop selected or looked at, whom he commands
+  (his platoon, his followers, the King's guard) and, in command mode, how the mouse commands them; no health), the
+  **other hero's chip** under it, the crosshair, and the **bottom**: the played unit's health bar (the one place it is
+  shown), the two or three keys for now as keycaps under it, `[Tab] Overview  [Esc] Menu` in the corner, and the
+  **Follow me [C]** switch beside the health bar while someone would follow you or follows already: off a plain button
+  `Follow me`, on lit gold with a green dot, `Following`; a click or C turns it on or off (hold Alt / Option for the
+  pointer in the mouse-look view; `VLId::FollowMe`). In the overview the selection panel says what the hero card did;
+  King David's fall is a red chip top left.
 - **Title backdrop**: the overview camera circles the middle of the map's ground (`UVLGrid` bounds, so any size of map)
   from 1.6 x its width at -38 degrees (`AVLKing::SetTitleShot`, past the overview's zoom limits); the units' see-through
   silhouettes (`M_Silhouette` on the post-process volume) are off while it shows and back when the match starts.
@@ -2204,7 +2237,8 @@ down), interface scale (applied when the slider is let go), Graphics (Quality Hi
 dynamic resolution), frame-rate limit, **Window** (Windowed / Full screen; the editor's play window says "Editor
 window"; on Windows **Display mode**, **Resolution** and **VSync** in its place: see *Platforms*), camera angle (V), look speed (L), invert look (I). **Every setting is kept across launches** in
 `GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `Effects`, `MusicV2` (a new key:
-the old `Music` could hold the 0 of the days it was off by default), `[SovereignRealms.Interface] Scale`, `PlatoonsCollapsed`,
+the old `Music` could hold the 0 of the days it was off by default), `[SovereignRealms.Interface] Scale`, the folding
+panels `PlatoonsOpen`, `HeroCardOpen`, `SelectionFolded`, `DevPanelOpen` (all closed, the selection open, until changed),
 `[SovereignRealms.Video] Quality`, `RenderScale`, `DynamicRes`, `FrameCapV2`, `WindowX` / `WindowY` (the window's own size, to
 come back to from full screen), `[SovereignRealms.Camera] CameraAngle`, `LookSpeed`, `LookInvertV2`, `[SovereignRealms.Game]
 Difficulty`, and the engine's `[/Script/Engine.GameUserSettings] FullscreenMode`, `ResolutionSizeX / Y`. Each is
@@ -2235,7 +2269,8 @@ Esc clears the search, then goes back to Settings. Tests: `vl.Menu stats`, `vl.S
 answered by the `Button()` under it while the HUD draws, and never reaches the world. `vl.UIClick U V [right]` takes the
 same path; `vl.HUD` lists the buttons drawn last frame with their ids (`VLHUDStyle.h`, `VLId`).
 
-**Changed from the first draft** (layout): the mode box top left and the hero view's help line and health bar are new;
+**Changed from the first draft** (layout): the hero chip top left and the hero view's keys and health bar are new (the
+first draft's bronze frames and corner brackets gave way to the pills of 2026-12-07);
 the top bar's chips show the hero as well as the Builders and the Spy (the Builders' and the Spy's open a list), and the enemy's status after
 the clock; the build menu's tabs are clicked (no Tab key); the castle's panel is wider (Builder, Spy, upgrade); the recruit buttons have no hotkey cap; the platoon rows have the main
 game's four small buttons (formation, stance, the recruits' flag, disband; a building's own Joins chips come before the
