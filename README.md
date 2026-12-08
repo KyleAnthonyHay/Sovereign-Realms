@@ -476,13 +476,15 @@ framing under either), and the mouse looks round (pitch
 to +-80 degrees; the Look speed and Invert look settings apply). His own figure is hidden from that camera (owner-no-see;
 its shadow stays). **The view model, Minecraft's way** (the owner's corrections of 2026-12-07): what he holds is shown
 ALONE, with no hand or arm, in the lower right, its handle cut off by the bottom of the view (`FirstPersonItemAt`); only
-while the hand is empty his right arm shows, as Minecraft's arm (the owner's reference, 2026-12-08): held straight out
-ahead, reaching forward (from the shoulder below and right of the eyes, rising a little), so it is foreshortened and its
-upper side shows from above; a long box of square section with flat ends, his hand and bare arm the base box and his
-cuff, vambrace or bracer, trims and pauldron or sleeve shells over it a voxel or two proud, each stepping out where it
-starts, read off his figure's own arm (David: his bare fist, leather cuff, big steel vambrace, gold band, pauldron;
-Jonathan: glove, cuff, steel vambrace with gold bands, bare arm, pauldron; the Spy: glove, banded leather bracer, the
-sleeve's cuff, the puffed sleeve, the capelet's gold border) (`FirstPersonHand`, `FirstPersonArmDir`, `FirstPersonArmScale`,
+while the hand is empty his right arm shows, as Minecraft's arm (the owner, 2026-12-08): the same box for every hero,
+Minecraft's 4 by 4 by 12 pixels (a pixel 6.25 cm), where Minecraft puts it (`ItemInHandRenderer.renderPlayerArm` and the
+player model's right arm, rebuilt in `MCArmPose`): reaching forward from below the right of the view, its hand's end on
+top at about 0.72 down, x about 0.69-0.90; only its style is the hero's own, read off his figure's arm: the bare hand
+and arm are the box, the cuff, vambrace or bracer, trims and pauldron or sleeve are raised over it by the same thin 0.6
+pixel on every hero (David: bare fist, leather cuff, steel vambrace with darker edges, gold band, pauldron with gold
+edging; Jonathan: glove, cuff, steel vambrace with gold bands, bare arm, lame, pauldron; the Spy: glove, banded leather
+bracer, the sleeve's cuff, the puffed sleeve, the capelet's gold border, the capelet) (`FirstPersonHand`,
+`FirstPersonArmDir` nudge it from Minecraft's pose, `FirstPersonArmScale`,
 `FirstPersonArmBox`). One thing at a time, his figure's real meshes, upright at rest: King David's
 sword while it is drawn (F; a click draws it), else the empty hand's arm. **The torch is never shown in first person**
 (he carries it in his LEFT hand; the view shows the right): at dusk and night its golden flickering light still

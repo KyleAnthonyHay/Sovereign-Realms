@@ -122,6 +122,29 @@ namespace
 		OutAt = MCToCamera(StringMid) * MCBlockCm;
 	}
 
+	/** Minecraft's first-person arm (the empty hand), by its own numbers (the owner, 2026-12-08: one shape for every
+	 *  hero, Minecraft's): net.minecraft.client.renderer.ItemInHandRenderer.renderPlayerArm for the right arm, no swing,
+	 *  fully equipped: translate (0.64, -0.6, -0.72), Y 45, translate (-1, 3.6, 3.5), Z 120, X 200, Y -135, translate
+	 *  (5.6, 0, 0); then the player model's right arm (PlayerModel: its pivot (-5, 2, 0) px, its box from (-3, -2, -2),
+	 *  4 by 12 by 4 px, +y down the arm to the hand). -> the middle of its shoulder end (camera space, cm) and its turn
+	 *  (its frame: +x down the arm to the hand, y and z across it); a pixel is MCBlockCm / 16. */
+	constexpr float MCArmPx = 12.f, MCArmWidePx = 4.f;
+
+	void MCArmPose(FVector& OutAt, FQuat& OutQ)
+	{
+		auto Turn = [](const FVector& Axis, float Deg) { return FQuat(Axis, FMath::DegreesToRadians(Deg)); };
+		const FVector X(1.f, 0.f, 0.f), Y(0.f, 1.f, 0.f), Z(0.f, 0.f, 1.f);
+		FVector T(0.64f, -0.6f, -0.72f);
+		FQuat M = Turn(Y, 45.f);
+		T += M.RotateVector(FVector(-1.f, 3.6f, 3.5f));
+		M = M * Turn(Z, 120.f) * Turn(X, 200.f) * Turn(Y, -135.f);
+		T += M.RotateVector(FVector(5.6f, 0.f, 0.f));
+		const FVector Shoulder = T + M.RotateVector(FVector(-5.f - 1.f, 2.f - 2.f, 0.f) / 16.f);
+		const FVector Along = MCToCamera(M.RotateVector(Y)), Across = MCToCamera(M.RotateVector(X));
+		OutQ = FMatrix(Along, Across, FVector::CrossProduct(Along, Across), FVector::ZeroVector).ToQuat();
+		OutAt = MCToCamera(Shoulder) * MCBlockCm;
+	}
+
 	UStaticMeshComponent* FPPiece(AActor* Owner, const FString& Name, UStaticMesh* Mesh, USceneComponent* Parent)
 	{
 		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(Owner, *Name);
@@ -205,7 +228,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdFirstPerson(TEXT("vl.FirstPerson"),
-		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox Width [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
+		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox ProudPx [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AVLKing* King = FPPlayer(World);
@@ -846,138 +869,95 @@ void AVLKing::BuildViewModel()
 		}
 		return Frame;
 	};
-	// the arm (the owner, 2026-12-07: shown only while the hand is empty; what he holds is shown alone, Minecraft's
-	// way): as long as the unit's own right arm, as its figure has it, from the shoulder (at 0) along the arm's +x to
-	// its end (at FPFistEnd), which is what is put at FirstPersonHand; drawn as Minecraft's box (below)
+	// the arm (shown only while the hand is empty; what he holds is shown alone, Minecraft's way): Minecraft's arm, the
+	// same box for every hero (the owner, 2026-12-08): 4 by 4 by 12 pixels, along +x from the shoulder (0) to the
+	// hand's end (12), placed as Minecraft places it (MCArmPose); only its style is the hero's own
 	{
 		const FVLPart* Root = ByName.FindRef(TEXT("ArmR"));
-		if (!Root)
+		Root = Root ? Root : ByName.FindRef(TEXT("ForeR"));
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		const UStaticMeshComponent* RootSrc = Root ? RigMesh(RigFind(Root->Name)) : nullptr;
+		UMaterialInterface* Paint = nullptr;
+		if (RootSrc)
 		{
-			Root = ByName.FindRef(TEXT("ForeR"));
+			for (int32 i = 0; i < RootSrc->GetNumMaterials() && !Paint; ++i)
+			{
+				UMaterialInterface* Mat = RootSrc->GetMaterial(i);
+				Paint = Mat && Mat->GetName().Contains(TEXT("paint")) ? Mat : nullptr;
+			}
+			Paint = Paint ? Paint : RootSrc->GetMaterial(0);
 		}
-		if (Root)
+		// its style, read off each figure's own arm as modelled (its colours, sRGB, and where each starts and ends,
+		// in pixels from the hand's end): Tools/blender/assets/king.py, jonathan.py, troop_spy.py (build_arm). The
+		// bare hand and arm are the box itself; the cuff, the vambrace or bracer, the trims and the pauldron or sleeve
+		// are raised over it, all by the same thin FirstPersonArmBox.X pixels (the owner: "a rectangle with some added
+		// layers on top", flat, a step that shows but no more)
+		struct FBand { float From, To; bool bRaised; const TCHAR* Hex; };
+		static const FBand KingArm[] = {
+			{ 0.f, 2.5f, false, TEXT("A85A2C") },           // the bare fist
+			{ 2.5f, 3.2f, false, TEXT("3E2A1E") },          // the leather cuff
+			{ 3.2f, 3.7f, true, TEXT("8F9198") },           // the big vambrace, its plates' edges darker
+			{ 3.7f, 6.4f, true, TEXT("B1B3B9") },
+			{ 6.4f, 6.9f, true, TEXT("8F9198") },
+			{ 6.9f, 7.6f, true, TEXT("E9A013") },           // the gold band
+			{ 3.2f, 7.6f, false, TEXT("B1B3B9") },
+			{ 7.6f, 8.8f, false, TEXT("A85A2C") },          // the bare upper arm
+			{ 8.8f, 9.5f, true, TEXT("E9A013") },           // the pauldron, its gold edging
+			{ 9.5f, 12.f, true, TEXT("8F9198") },
+			{ 8.8f, 12.f, false, TEXT("8F9198") },
+		};
+		static const FBand JonathanArm[] = {
+			{ 0.f, 2.f, false, TEXT("8A4A2A") },            // the glove
+			{ 2.f, 2.4f, false, TEXT("6E381E") },           // its cuff
+			{ 2.4f, 3.3f, true, TEXT("FFB616") },           // the steel vambrace, gold bands at both ends
+			{ 3.3f, 5.f, true, TEXT("B6B2B3") },
+			{ 5.f, 5.9f, true, TEXT("FFB616") },
+			{ 2.4f, 5.9f, false, TEXT("B6B2B3") },
+			{ 5.9f, 8.9f, false, TEXT("C06A30") },          // the bare arm
+			{ 8.9f, 9.8f, true, TEXT("A19EA2") },           // the lame
+			{ 9.8f, 10.3f, true, TEXT("FFB616") },          // the pauldron, its gold edging
+			{ 10.3f, 12.f, true, TEXT("B6B2B3") },
+			{ 8.9f, 12.f, false, TEXT("B6B2B3") },
+		};
+		static const FBand SpyArm[] = {
+			{ 0.f, 2.f, false, TEXT("96592A") },            // the glove
+			{ 2.f, 2.8f, false, TEXT("78441E") },           // its wrist
+			{ 2.8f, 3.3f, true, TEXT("4E2F1A") },           // the leather bracer, its two straps and its upper lip
+			{ 3.3f, 4.1f, true, TEXT("6A4226") },
+			{ 4.1f, 5.f, true, TEXT("96602F") },
+			{ 5.f, 5.5f, true, TEXT("6A4226") },
+			{ 5.5f, 5.9f, true, TEXT("82532F") },
+			{ 5.9f, 6.8f, true, TEXT("EBD09A") },           // the sleeve's cuff turned back over it
+			{ 2.8f, 6.8f, false, TEXT("6A4226") },
+			{ 6.8f, 7.2f, false, TEXT("C2A066") },          // the sleeve gathered at the elbow
+			{ 7.2f, 9.4f, true, TEXT("DCBC80") },           // the puffed sleeve
+			{ 9.4f, 10.3f, true, TEXT("FFB616") },          // the capelet's gold border
+			{ 10.3f, 12.f, true, TEXT("566E20") },          // the capelet
+			{ 7.2f, 12.f, false, TEXT("DCBC80") },
+		};
+		const bool bSpy = UVLSpy::IsSpy(this);
+		const FBand* Bands = IsJonathan() ? JonathanArm : bSpy ? SpyArm : KingArm;
+		const int32 NumBands = IsJonathan() ? UE_ARRAY_COUNT(JonathanArm) : bSpy ? UE_ARRAY_COUNT(SpyArm) : UE_ARRAY_COUNT(KingArm);
+		for (int32 b = 0; b < NumBands && Cube; ++b)
 		{
-			static const TSet<FName> Held = { TEXT("Sword"), TEXT("Hammer"), TEXT("Bow"), TEXT("BowStringU"), TEXT("BowStringL"), TEXT("Arrow"), TEXT("HandL"), TEXT("Spyglass"), TEXT("Quiver") };
-			TSet<FName> Chain;
-			Chain.Add(Root->Name);
-			for (const FVLPart& P : Loaded->Parts)
+			const FBand& L = Bands[b];
+			UStaticMeshComponent* M = FPPiece(this, FString::Printf(TEXT("FirstPerson_ArmBand%d"), b), Cube, FPArm);
+			M->ComponentTags.Add(L.bRaised ? TEXT("Raised") : TEXT("Base"));
+			// (x: from the hand's end at 12 back towards the shoulder at 0; a raised band runs a hair past the box's
+			// shoulder end, so no two end faces lie in one plane)
+			const float Near = MCArmPx - L.To - (L.bRaised && L.To >= MCArmPx ? 0.02f : 0.f), Far = MCArmPx - L.From;
+			M->SetRelativeLocation(FVector((Near + Far) * 0.5f, 0.f, 0.f));
+			M->SetRelativeScale3D(FVector(Far - Near, MCArmWidePx, MCArmWidePx) / 100.f);
+			if (Paint)
 			{
-				if (!P.Parent.IsNone() && Chain.Contains(P.Parent) && !Held.Contains(P.Name))
-				{
-					Chain.Add(P.Name);
-				}
+				UMaterialInstanceDynamic* Band = UMaterialInstanceDynamic::Create(Paint, this);
+				Band->SetVectorParameterValue(TEXT("Tint"), FLinearColor(FColor::FromHex(L.Hex)));
+				M->SetMaterial(0, Band);
 			}
-			const FRotator MeshTurn(0.f, Loaded->MeshYaw, 0.f);
-			auto Middle = [&](const FVLPart* P)
-			{
-				return P->Pivot - Root->Pivot + (P->Mesh ? MeshTurn.RotateVector(P->Mesh->GetBoundingBox().GetCenter()) : FVector::ZeroVector);
-			};
-			// (its way: from the shoulder to the middle of its last part as modelled, the hand, else the forearm; an
-			// arm of one part: through its own middle)
-			const FVLPart* Hand = ByName.FindRef(TEXT("HandR"));
-			const FVLPart* Fore = ByName.FindRef(TEXT("ForeR"));
-			const FVLPart* End = Hand && Chain.Contains(Hand->Name) ? Hand : Fore && Chain.Contains(Fore->Name) ? Fore : Root;
-			const FVector Axis = Middle(End).GetSafeNormal(UE_SMALL_NUMBER, FVector(0.f, 0.f, -1.f));
-			float Tip = 0.f;
-			for (const FVLPart& P : Loaded->Parts)
-			{
-				if (!P.Mesh || !Chain.Contains(P.Name))
-				{
-					continue;
-				}
-				const FBox B = P.Mesh->GetBoundingBox();
-				for (int32 c = 0; c < 8; ++c)
-				{
-					const FVector Corner((c & 1) ? B.Max.X : B.Min.X, (c & 2) ? B.Max.Y : B.Min.Y, (c & 4) ? B.Max.Z : B.Min.Z);
-					Tip = FMath::Max(Tip, float(FVector::DotProduct(P.Pivot - Root->Pivot + MeshTurn.RotateVector(Corner), Axis)));
-				}
-			}
-			FPFistEnd = Tip;
-			FPHandAt = FVector(Tip, 0.f, 0.f);
-			// Minecraft's arm (the owner, 2026-12-08: "more rectangular", his empty-hand reference): a long box of square
-			// section with flat ends, along +x from the shoulder (0) to the hand's end (Tip), in the hero's own colours
-			// and his own materials, tinted; FirstPersonArmBox.X widens or narrows it (live, as it is posed)
-			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-			const UStaticMeshComponent* RootSrc = RigMesh(RigFind(Root->Name));
-			UMaterialInterface* Paint = nullptr;
-			if (RootSrc)
-			{
-				for (int32 i = 0; i < RootSrc->GetNumMaterials() && !Paint; ++i)
-				{
-					UMaterialInterface* Mat = RootSrc->GetMaterial(i);
-					Paint = Mat && Mat->GetName().Contains(TEXT("paint")) ? Mat : nullptr;
-				}
-				Paint = Paint ? Paint : RootSrc->GetMaterial(0);
-			}
-			// its layers (the owner, 2026-12-08: "a rectangle with some added layers on top"): the hand and the bare
-			// arm are the base box; the cuff, the vambrace or bracer, the trims and the pauldron or sleeve are shells
-			// over it, a voxel or two proud, so each steps out where it starts. Read off each figure's own arm as it is
-			// modelled (its colours, sRGB, and its proportions along the arm from the hand's end to the shoulder, 0..1,
-			// and across it, shares of its length): Tools/blender/assets/king.py (build_arm), jonathan.py (build_arm),
-			// troop_spy.py (build_arm)
-			struct FLayer { float From, To, Width; const TCHAR* Hex; };
-			static const FLayer KingArm[] = {
-				{ 0.f, 0.21f, 0.316f, TEXT("A85A2C") },         // the bare fist
-				{ 0.21f, 0.263f, 0.316f, TEXT("3E2A1E") },      // the leather cuff
-				{ 0.263f, 0.579f, 0.421f, TEXT("B1B3B9") },     // the big vambrace
-				{ 0.263f, 0.31f, 0.44f, TEXT("8F9198") },       // its plates' edges
-				{ 0.53f, 0.579f, 0.44f, TEXT("8F9198") },
-				{ 0.579f, 0.632f, 0.45f, TEXT("E9A013") },      // the gold band
-				{ 0.632f, 0.737f, 0.316f, TEXT("A85A2C") },     // the bare upper arm
-				{ 0.737f, 1.f, 0.421f, TEXT("8F9198") },        // the pauldron
-				{ 0.737f, 0.79f, 0.44f, TEXT("E9A013") },       // its gold edging
-			};
-			static const FLayer JonathanArm[] = {
-				{ 0.f, 0.164f, 0.182f, TEXT("8A4A2A") },        // the glove
-				{ 0.164f, 0.2f, 0.182f, TEXT("6E381E") },       // its cuff
-				{ 0.2f, 0.49f, 0.255f, TEXT("B6B2B3") },        // the steel vambrace
-				{ 0.2f, 0.273f, 0.265f, TEXT("FFB616") },       // its gold bands at both ends
-				{ 0.418f, 0.49f, 0.265f, TEXT("FFB616") },
-				{ 0.49f, 0.745f, 0.218f, TEXT("C06A30") },      // the bare arm
-				{ 0.745f, 0.818f, 0.236f, TEXT("A19EA2") },     // the lame
-				{ 0.818f, 1.f, 0.29f, TEXT("B6B2B3") },         // the pauldron
-				{ 0.818f, 0.855f, 0.3f, TEXT("FFB616") },       // its gold edging
-			};
-			static const FLayer SpyArm[] = {
-				{ 0.f, 0.164f, 0.182f, TEXT("96592A") },        // the glove
-				{ 0.164f, 0.236f, 0.182f, TEXT("78441E") },     // its wrist
-				{ 0.236f, 0.49f, 0.255f, TEXT("6A4226") },      // the leather bracer
-				{ 0.236f, 0.273f, 0.262f, TEXT("4E2F1A") },     // its two straps
-				{ 0.345f, 0.418f, 0.262f, TEXT("96602F") },
-				{ 0.455f, 0.48f, 0.273f, TEXT("82532F") },      // its upper lip
-				{ 0.49f, 0.564f, 0.255f, TEXT("EBD09A") },      // the sleeve's cuff turned back over it
-				{ 0.564f, 0.6f, 0.218f, TEXT("C2A066") },       // the sleeve gathered at the elbow
-				{ 0.6f, 0.855f, 0.29f, TEXT("DCBC80") },        // the big puffed sleeve
-				{ 0.782f, 0.855f, 0.364f, TEXT("FFB616") },     // the capelet's gold border
-				{ 0.855f, 1.f, 0.29f, TEXT("566E20") },         // the capelet
-			};
-			const FLayer* ArmLayers = IsJonathan() ? JonathanArm : UVLSpy::IsSpy(this) ? SpyArm : KingArm;
-			const int32 NumLayers = IsJonathan() ? UE_ARRAY_COUNT(JonathanArm) : UVLSpy::IsSpy(this) ? UE_ARRAY_COUNT(SpyArm) : UE_ARRAY_COUNT(KingArm);
-			float Thinnest = 1.f;
-			for (int32 b = 0; b < NumLayers; ++b)
-			{
-				Thinnest = FMath::Min(Thinnest, ArmLayers[b].Width);
-			}
-			for (int32 b = 0; b < NumLayers && Cube; ++b)
-			{
-				// (from the hand's end, Tip, back to the shoulder, 0; a shell runs a hair past its ends, the more the
-				// prouder it is, so its end faces lie outside those of what it covers: no two in one plane)
-				const FLayer& L = ArmLayers[b];
-				const float Past = (L.Width - Thinnest) * 0.05f * Tip;
-				const float Near = Tip * (1.f - L.To) - Past, Far = Tip * (1.f - L.From) + (L.From > 0.f ? Past : 0.f);
-				UStaticMeshComponent* M = FPPiece(this, FString::Printf(TEXT("FirstPerson_ArmLayer%d"), b), Cube, FPArm);
-				M->SetRelativeLocation(FVector((Near + Far) * 0.5f, 0.f, 0.f));
-				M->SetRelativeScale3D(FVector(Far - Near, Tip * L.Width, Tip * L.Width) / 100.f);
-				if (Paint)
-				{
-					UMaterialInstanceDynamic* Layer = UMaterialInstanceDynamic::Create(Paint, this);
-					Layer->SetVectorParameterValue(TEXT("Tint"), FLinearColor(FColor::FromHex(L.Hex)));
-					M->SetMaterial(0, Layer);
-				}
-				FPMeshes.Add(M);
-			}
-			UE_LOG(LogSovereignRealms, Log, TEXT("first person: the arm of %s, %d parts, %.0f cm long"), *GetDisplayName(), Chain.Num(), Tip);
+			FPMeshes.Add(M);
+			FPArmBands.Add(M);
 		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("first person: the arm of %s, Minecraft's 4 by 4 by 12, %d bands"), *GetDisplayName(), NumBands);
 	}
 	// King David's sword: its grip is its origin, its blade along SwordBladeDir as modelled in his hand
 	FPSwordFrame = Item(TEXT("Sword"), Loaded->SwordBladeDir, FirstPersonSwordFace, TEXT("Sword"));
@@ -1308,14 +1288,28 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		Camera->SetFirstPersonFieldOfView(HorizontalFOV(FirstPersonModelFOV));      // (its own lens, whatever the view's shape)
 		Camera->SetFirstPersonScale(FMath::Clamp(FirstPersonScale, 0.05f, 1.f));
 	}
-	// the empty hand's arm: out of the bottom edge in the lower right, up and in towards the middle, its end at
-	// FirstPersonHand (live: vl.FirstPerson set); rolled about its length. What he holds stands alone at
-	// FirstPersonItemAt (the bow higher: its grip is its middle), its handle cut off by the bottom of the view
-	const FQuat ArmQ = FPTurn(FVector(1.f, 0.f, 0.f), FVector(0.f, 1.f, 0.f), FirstPersonArmDir, FVector(-FirstPersonArmDir.Y, FirstPersonArmDir.X, 0.f) + FVector(0.f, 1e-3f, 0.f))
-		* FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FirstPersonArmRoll));
-	const float S = FMath::Max(FirstPersonArmScale, 0.05f);
-	FPArm->SetRelativeLocationAndRotation(FirstPersonHand - FirstPersonPivot - ArmQ.RotateVector(FPHandAt * S), ArmQ);
-	FPArm->SetRelativeScale3D(FVector(S, S * FMath::Max(FirstPersonArmBox.X, 0.05f), S * FMath::Max(FirstPersonArmBox.X, 0.05f)));
+	// the empty hand's arm: Minecraft's, where Minecraft puts it (MCArmPose), a pixel MCBlockCm / 16 times ArmScale;
+	// Hand (cm) and ArmDir (degrees: roll, pitch, yaw) nudge it from there, ArmRoll turns it about its length. What he
+	// holds stands alone at FirstPersonItemAt (the bow: Minecraft's own pose, below)
+	FVector ArmAt;
+	FQuat ArmQ;
+	MCArmPose(ArmAt, ArmQ);
+	ArmQ = FRotator(FirstPersonArmDir.Y, FirstPersonArmDir.Z, FirstPersonArmDir.X).Quaternion() * ArmQ * FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FirstPersonArmRoll));
+	const float ArmPx = MCBlockCm / 16.f * FMath::Max(FirstPersonArmScale, 0.05f);
+	ArmAt += FirstPersonHand;
+	FPArm->SetRelativeLocationAndRotation(ArmAt - FirstPersonPivot, ArmQ);
+	FPArm->SetRelativeScale3D(FVector(ArmPx));
+	for (UStaticMeshComponent* Band : FPArmBands)
+	{
+		// (its raised bands proud of the box by ArmBox.X pixels all round)
+		const float Wide = (MCArmWidePx + (Band->ComponentHasTag(TEXT("Raised")) ? 2.f * FMath::Max(FirstPersonArmBox.X, 0.f) : 0.f)) / 100.f;
+		const FVector Was = Band->GetRelativeScale3D();
+		if (!FMath::IsNearlyEqual(Was.Y, Wide))
+		{
+			Band->SetRelativeScale3D(FVector(Was.X, Wide, Wide));
+		}
+	}
+	const FVector ArmHand = ArmAt + ArmQ.RotateVector(FVector(MCArmPx * ArmPx, 0.f, 0.f));
 	// the bow: Minecraft's own pose (MCBowPose: its item model's first-person transform and ItemInHandRenderer's), at
 	// rest and drawn, with its own draw between them; BowRest / BowDraw (cm) and BowTilt / BowLean (degrees) nudge it
 	// from there (0: Minecraft's). Held at full draw it trembles; loosed, it kicks forward and springs back to rest
@@ -1331,7 +1325,7 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		MCRestAt -= MCRestQ.RotateVector(MidInHold * Size);
 		MCDrawAt -= MCDrawQ.RotateVector(MidInHold * Size);
 	}
-	const FVector Fist = FPItemShown == 0 ? FirstPersonHand : FPItemShown == 3 ? MCRestAt + FirstPersonBowRest
+	const FVector Fist = FPItemShown == 0 ? ArmHand : FPItemShown == 3 ? MCRestAt + FirstPersonBowRest
 		: FirstPersonItemAt + FVector(0.f, 0.f, FPItemShown == 1 ? FirstPersonItemLift.X : FPItemShown == 2 ? FirstPersonItemLift.Y : 0.f);
 	FPBowPull = FMath::FInterpTo(FPBowPull, FPItemShown == 3 && bDrawing ? FPSmooth(BowFill) : 0.f, Dt, bDrawing ? 14.f : 9.f);
 	FVector HoldAt = Fist - FirstPersonPivot;

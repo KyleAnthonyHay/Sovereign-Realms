@@ -656,28 +656,29 @@ public:
 	float FirstPersonPitchLimit = 80.f;
 
 	/** The view model (Minecraft's, the owner 2026-12-07), in camera space (cm: forward, right, up; vl.FirstPerson set
-	 *  <name> X Y Z tunes them live). The empty hand's arm is Minecraft's box in the unit's own colours (ArmBox; the
-	 *  owner, 2026-12-08), scaled by ArmScale and rolled by ArmRoll about its length: held straight out ahead, from the
-	 *  shoulder (below and right of the eyes, about level with them) along ArmDir (mostly forward, rising a little) to
-	 *  its hand's end at Hand. What it holds (its own sword, bow, torch: the real meshes) stands in the fist along
+	 *  <name> X Y Z tunes them live). The empty hand's arm is Minecraft's arm, the same 4 by 4 by 12 pixel box for every
+	 *  hero in his own style, where Minecraft puts it (ItemInHandRenderer.renderPlayerArm; the owner, 2026-12-08): Hand
+	 *  (cm) and ArmDir (degrees: roll, pitch, yaw) nudge it from there (0: Minecraft's), ArmScale its size (1:
+	 *  Minecraft's), ArmRoll turns it about its length. What it holds (its own sword, bow, torch: the real meshes) stands in the fist along
 	 *  ItemUp, its flat side towards ItemFace; SwordFace and BowFace are the ways (in the figure's own space) the sword's
 	 *  and the bow's flat sides look; ItemScale their sizes (sword, torch, bow). Pivot: what it swings and dips about. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonHand = FVector(44.f, 32.f, -17.f);
+	FVector FirstPersonHand = FVector(0.f, 0.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonArmDir = FVector(0.88f, 0.2f, 0.43f);
+	FVector FirstPersonArmDir = FVector(0.f, 0.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmScale = 0.62f;
+	float FirstPersonArmScale = 1.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonArmRoll = 0.f;
 
-	/** The empty hand's arm is Minecraft's box with its layers (the owner, 2026-12-08), as wide as the figure's own arm
-	 *  times X. */
+	/** The empty hand's arm's raised bands (cuff, vambrace or bracer, trims, pauldron or sleeve): X pixels proud of the
+	 *  box all round, the same on every hero (the owner, 2026-12-08: flat, half a pixel to a pixel). Y 1: the empty arm
+	 *  shown whatever he holds (to look at it). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonArmBox = FVector(1.f, 0.f, 0.f);
+	FVector FirstPersonArmBox = FVector(0.6f, 0.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonItemUp = FVector(0.f, 0.f, 1.f);
@@ -1233,8 +1234,8 @@ private:
 	TObjectPtr<class UNiagaraComponent> FPFlame;    // the torch's fire
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> FPTorch;
-	float FPFistEnd = 30.f;                         // from the elbow to the hand's end, along the forearm (cm, unscaled)
-	FVector FPHandAt = FVector(25.f, 0.f, 0.f);     // the middle of the hand, in the arm's frame (cm, unscaled)
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> FPArmBands;    // the empty hand's arm's bands (raised ones tagged "Raised")
 	float FPWalk = 0.f;                             // how fast he goes, eased (the bob)
 	UPROPERTY(Transient)
 	TObjectPtr<class UPointLightComponent> FPLight; // the torch's own light, at its flame (the world's: channel 0)
