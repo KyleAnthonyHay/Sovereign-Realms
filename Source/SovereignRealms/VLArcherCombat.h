@@ -265,7 +265,7 @@ public:
 
 	/** Drawing on orders (an archer shooting on the move): this share of the walking speed (and no running). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
-	float DrawMoveScale = 0.55f;
+	float DrawMoveScale = 0.2f;     // (as HandsDrawMoveScale: an archer on orders slows as much as Jonathan in hand, the owner 2026-12-08; was 0.55)
 	/** Drawing in the player's hands: this share of the walking speed (and no running). Much slower than on orders
 	 *  (the owner, 2026-12-02: "the speed should be drastically reduced when drawing back the bow"). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
