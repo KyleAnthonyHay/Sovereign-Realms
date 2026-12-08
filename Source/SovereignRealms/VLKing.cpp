@@ -3,6 +3,7 @@
 #include "VLCharacterData.h"
 #include "VLPartMesh.h"
 #include "VLHUD.h"
+#include "VLDevTools.h"
 #include "VLGraphics.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
@@ -3873,7 +3874,8 @@ void AVLKing::PollInput(float DeltaSeconds)
 		// (the pointer shown in the hero view, C's postcard or mouse look off: the minimap and the platoon panel take
 		// their clicks first, as in the overview)
 		bool bHudClick = false;
-		if (HUD && !bMouseLookActive && !bFirstPerson)      // (first person: the minimap and the panels take no clicks)
+		// (first person: the minimap and the panels take no clicks; the Test World's dev tools panel, open, does)
+		if (HUD && !bMouseLookActive && (!bFirstPerson || UVLDevTools::IsPanelShown(this)))
 		{
 			float HX = 0.f, HY = 0.f;
 			if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && PC->GetMousePosition(HX, HY))
@@ -4206,7 +4208,9 @@ void AVLKing::UpdateCursorMode(APlayerController* PC, const AVLHUD* HUD)
 	// (Alt / Option held: the pointer is free for as long, to click the hero view's buttons: Follow me, the minimap,
 	// the platoon panel; their tooltips show while it is held too)
 	const bool bAltFree = PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt);
-	const bool bWant = bMouseLook && bHeroMode && ViewMode == 0 && !bAltFree && !(HUD && HUD->bMenu) && PC->GetPawn() == this;
+	// (the Test World's dev tools panel open, F10: the pointer free for its buttons, as for the menu; 2026-12-07, its Fog
+	// button "always off": a click on it in the hero view was the hero's swing)
+	const bool bWant = bMouseLook && bHeroMode && ViewMode == 0 && !bAltFree && !(HUD && HUD->bMenu) && !UVLDevTools::IsPanelShown(this) && PC->GetPawn() == this;
 	// At launch the window can come up without the keyboard and mouse focus (the input mode is applied before the
 	// window is in front): until the game viewport really has the mouse, focus it and capture again, twice a second.
 	if (bWant && bCursorModeSet)

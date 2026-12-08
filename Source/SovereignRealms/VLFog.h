@@ -63,7 +63,8 @@ class APostProcessVolume;
  * light mist (vl.Fog.Density 0.0016 / cm): the ground shows dimly through it, the enemy is not drawn there anyway.
  * The fog texture's alpha is the minimap's veil.
  *
- * Off on the Test World (vl.Fog.TestWorld 1 for it there), on sandboxes and the title screen. The enemy commander
+ * Off on the Test World until its dev tools turn it on (SetTestWorldFog: the panel's Fog button, vl.Dev.Fog;
+ * vl.Fog.TestWorld mirrors it), on sandboxes and the title screen. The enemy commander
  * keeps its own perception (VLEnemyAI: sightings within 26 m), untouched.
  * Console: vl.Fog 0|1, vl.Fog.Reveal [0|1], vl.Fog.Info, vl.Fog.Eyes; cvars vl.Fog.*.
  */
@@ -89,6 +90,15 @@ public:
 	static void SetFogSetting(bool bOn);
 	/** Is the fog wanted in this world now by the settings: the host's choice in a joining game, else the player's. */
 	static bool FogWanted(const UObject* WorldContext);
+	/** The fog of war on a Test World (off there by default): the dev tools' Fog button (UVLDevTools::SetFog,
+	 *  vl.Dev.Fog). The game's own state, kept for the session (as the Test Worlds that follow keep it), read by Tick; on
+	 *  a Test World it rules alone, Settings > Fog of war not consulted (the button says what is so). vl.Fog.TestWorld
+	 *  only mirrors it: set from the console, the state follows it. */
+	static void SetTestWorldFog(bool bOn);
+	static bool IsTestWorldFog();
+	/** Is the fog wanted in this world now: on a single-player Test World, SetTestWorldFog's state; elsewhere the
+	 *  settings (FogWanted). vl.Fog 0 and a match not playing aside: what Tick goes by. */
+	static bool FogWantedHere(const UObject* WorldContext);
 	/** Is this unit hidden from the player by the fog (an enemy unit not seen now)? False whenever the fog is off. */
 	static bool HidesUnit(const AVLKing* Unit);
 	/** The same for any actor: a unit, an enemy building not seen yet, an enemy ship not seen now. */

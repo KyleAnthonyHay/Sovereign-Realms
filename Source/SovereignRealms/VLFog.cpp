@@ -29,7 +29,7 @@
 #include "Math/Float16.h"
 
 static TAutoConsoleVariable<int32> CVarFog(TEXT("vl.Fog"), 1, TEXT("Fog of war for the player: 1 on (battles), 0 off."));
-static TAutoConsoleVariable<int32> CVarFogTestWorld(TEXT("vl.Fog.TestWorld"), 0, TEXT("1: the fog of war on the Test World too (off there by default)."));
+static TAutoConsoleVariable<int32> CVarFogTestWorld(TEXT("vl.Fog.TestWorld"), 0, TEXT("1: the fog of war on the Test World too (off there by default). A mirror of the dev tools' Fog button (UVLFog::SetTestWorldFog): set here, the button follows."));
 static TAutoConsoleVariable<float> CVarFogEye(TEXT("vl.Fog.EyeHeight"), 2000.f, TEXT("cm: the eye over a unit's (or a building's) feet; with vl.Fog.Angle it gives the view radius (20 m, 30 deg: 34.6 m on flat ground)."));
 static TAutoConsoleVariable<float> CVarFogAngle(TEXT("vl.Fog.Angle"), 30.f, TEXT("degrees below the horizontal the eye looks down at; where that cone meets the terrain is how far it sees."));
 static TAutoConsoleVariable<float> CVarFogMax(TEXT("vl.Fog.MaxRadius"), 9000.f, TEXT("cm: the longest a view ray is marched (before the kind's scale)."));
@@ -646,6 +646,55 @@ void UVLFog::SetFogSetting(bool bOn)
 	UE_LOG(LogSovereignRealms, Log, TEXT("settings: fog of war %s"), bOn ? TEXT("on") : TEXT("off"));
 }
 
+namespace
+{
+	// the Test World's fog (UVLFog::SetTestWorldFog): the game's own flag, what Tick and the dev panel's button both read
+	// (no gameplay toggle kept in a console variable "set by console"); vl.Fog.TestWorld is its mirror, and a value typed
+	// into it since it was last seen is taken up (SyncTestWorldFog)
+	bool GTestWorldFog = false;
+	int32 GTestWorldFogCVarSeen = 0;
+
+	void SyncTestWorldFog()
+	{
+		const int32 Now = CVarFogTestWorld.GetValueOnGameThread();
+		if (Now != GTestWorldFogCVarSeen)
+		{
+			GTestWorldFogCVarSeen = Now;
+			GTestWorldFog = Now != 0;
+			UE_LOG(LogSovereignRealms, Log, TEXT("fog: vl.Fog.TestWorld %d: the Test World's fog %s"), Now, GTestWorldFog ? TEXT("on") : TEXT("off"));
+		}
+	}
+}
+
+void UVLFog::SetTestWorldFog(bool bOn)
+{
+	SyncTestWorldFog();
+	GTestWorldFog = bOn;
+	// (the mirror, for vl.Fog.TestWorld's readers; whether or not it takes, the flag above is what counts)
+	if (IConsoleVariable* CVar = CVarFogTestWorld.AsVariable())
+	{
+		CVar->Set(bOn ? 1 : 0, ECVF_SetByConsole);
+	}
+	GTestWorldFogCVarSeen = CVarFogTestWorld.GetValueOnGameThread();
+}
+
+bool UVLFog::IsTestWorldFog()
+{
+	SyncTestWorldFog();
+	return GTestWorldFog;
+}
+
+bool UVLFog::FogWantedHere(const UObject* WorldContext)
+{
+	const UVLBattle* Battle = UVLBattle::Get(WorldContext);
+	if (Battle && Battle->IsTestWorld())
+	{
+		// (the dev tools are single-player only: a Test World in a multiplayer match keeps the host's choice as well)
+		return IsTestWorldFog() && (!Battle->IsNetGame() || FogWanted(WorldContext));
+	}
+	return FogWanted(WorldContext);
+}
+
 bool UVLFog::FogWanted(const UObject* WorldContext)
 {
 	const UVLBattle* Battle = UVLBattle::Get(WorldContext);
@@ -666,7 +715,7 @@ void UVLFog::Tick(float DeltaSeconds)
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Fog);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	UVLBattle* Battle = UVLBattle::Get(this);
 	const bool bPlaying = Battle && Battle->IsBattle() && Battle->GetState() != EVLMatch::Idle;
-	const bool bWant = bPlaying && CVarFog.GetValueOnGameThread() != 0 && FogWanted(this) && (!Battle->IsTestWorld() || CVarFogTestWorld.GetValueOnGameThread() != 0);
+	const bool bWant = bPlaying && CVarFog.GetValueOnGameThread() != 0 && FogWantedHere(this);
 	if (bPlaying && !bWasPlaying)
 	{
 		// a new match: nothing explored yet; the level's own buildings are noted

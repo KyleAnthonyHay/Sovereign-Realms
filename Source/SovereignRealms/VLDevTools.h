@@ -25,6 +25,9 @@ public:
 	bool IsAvailable() const;
 	/** The HUD's panel is open (F10, its DEV button, vl.Dev 0|1). */
 	bool bPanelOpen = false;
+	/** The panel is up in this world (open, a Test World, a match on): the hero view and first person free the pointer
+	 *  for it and let its buttons take their clicks (AVLKing::UpdateCursorMode), as the menu does. */
+	static bool IsPanelShown(const UObject* WorldContext);
 
 	// ---- time of day (through UVLDayNight's SetTime / SetScale, as vl.Time)
 	/** Jumps to that second of the day's cycle (0 sunrise, 300 noon, 600 sunset, 900 midnight). */
@@ -55,7 +58,8 @@ public:
 	int32 FinishAllBuilds();
 
 	// ---- the map
-	/** The fog of war on this Test World (vl.Fog.TestWorld; off there by default). */
+	/** The fog of war on this Test World (off there by default): UVLFog::SetTestWorldFog, the game's own state (the
+	 *  button reads it back); vl.Fog.TestWorld mirrors it. */
 	void SetFog(bool bOn);
 	bool IsFogOn() const;
 	/** Heal & repair: every unit of the player's side back to full health, its buildings whole (their smoke and fire

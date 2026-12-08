@@ -257,6 +257,13 @@ bool UVLDevTools::IsAvailable() const
 	return Battle && Battle->IsTestWorld() && !Battle->IsNetGame();
 }
 
+bool UVLDevTools::IsPanelShown(const UObject* WorldContext)
+{
+	const UVLDevTools* Dev = Get(WorldContext);
+	const UVLBattle* Battle = UVLBattle::Get(WorldContext);
+	return Dev && Dev->bPanelOpen && Battle && Battle->GetState() != EVLMatch::Idle && Dev->IsAvailable();
+}
+
 bool UVLDevTools::Check(const TCHAR* What) const
 {
 	if (IsAvailable())
@@ -460,8 +467,7 @@ void UVLDevTools::ApplyShipScale(bool bInstant)
 
 bool UVLDevTools::IsFogOn() const
 {
-	const IConsoleVariable* Fog = DevCVar(TEXT("vl.Fog.TestWorld"));
-	return Fog && Fog->GetInt() != 0 && UVLFog::FogWanted(this);
+	return UVLFog::FogWantedHere(this);
 }
 
 void UVLDevTools::SetFog(bool bOn)
@@ -470,11 +476,9 @@ void UVLDevTools::SetFog(bool bOn)
 	{
 		return;
 	}
-	if (IConsoleVariable* Fog = DevCVar(TEXT("vl.Fog.TestWorld")))
-	{
-		Fog->Set(bOn ? 1 : 0, ECVF_SetByConsole);
-	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("dev: fog of war %s%s"), bOn ? TEXT("on") : TEXT("off (the map revealed)"), bOn && !UVLFog::FogWanted(this) ? TEXT(" (but Settings > Fog of war is Off)") : TEXT(""));
+	UVLFog::SetTestWorldFog(bOn);
+	const IConsoleVariable* Fog = DevCVar(TEXT("vl.Fog"));
+	UE_LOG(LogSovereignRealms, Log, TEXT("dev: fog of war %s%s"), bOn ? TEXT("on") : TEXT("off (the map revealed)"), bOn && Fog && Fog->GetInt() == 0 ? TEXT(" (but vl.Fog is 0)") : TEXT(""));
 }
 
 int32 UVLDevTools::HealAll()
