@@ -302,6 +302,7 @@ void UVLArcherCombat::LetDown()
 	bLetDown = true;
 	bWantDraw = false;
 	bLooseQueued = false;
+	bLooseNow = false;
 }
 
 void UVLArcherCombat::StartBash()
@@ -392,6 +393,26 @@ void UVLArcherCombat::Shoot()
 	}
 	bLooseQueued = true;
 	SetComponentTickEnabled(true);
+}
+
+void UVLArcherCombat::ReleaseCharged()
+{
+	if (Phase == EPhase::Draw)
+	{
+		// let go while the string comes back: the arrow leaves now, as strong as the draw has got (MinCharge .. 1)
+		const float Scale = (bQuick ? FMath::Max(QuickScale, 0.1f) : 1.f) * (bMoveShot ? FMath::Max(MoveDrawSlow, 0.1f) : 1.f);     // (as TickShot steps it)
+		const float Pull = FMath::Clamp(PhaseTime / FMath::Max(DrawSeconds * Scale, 0.01f), 0.f, 1.f);
+		ShotCharge = FMath::Lerp(FMath::Clamp(MinCharge, 0.05f, 1.f), 1.f, Pull);
+		bLooseNow = true;
+		bLooseQueued = true;
+		SetComponentTickEnabled(true);
+		return;
+	}
+	// at full draw: a full arrow at once; a tap (the reach, the nock): the draw is finished, and a full arrow, as the
+	// click's quick shot was
+	ShotCharge = 1.f;
+	bTapShot = Phase != EPhase::Hold;
+	Shoot();
 }
 
 bool UVLArcherCombat::GetDrawState(float& OutDrawn, bool& bOutReady) const
@@ -588,6 +609,7 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 			bWasHeld = false;
 			bWasRight = false;
 			bLocked = false;
+			bLeftHeld = false;
 		}
 		else
 		{
@@ -597,6 +619,9 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 			bWantDraw = false;
 			bBattle = false;
 			bLooseQueued = false;
+			bLooseNow = false;
+			bLeftHeld = false;
+			bCapped = false;
 			bLocked = false;
 			bTestDraw = false;
 			bWasHeld = false;
@@ -614,7 +639,9 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 		return;
 	}
 	// THE SPY'S BOW (its weak one, AVLTroop::BeginPlay): its right button is its spyglass (UVLSpy, which owns the right
-	// button then), so its bow is the left button: a click is a quick draw and shot at the crosshair
+	// button then), so its bow is the LEFT button (the left shoulder): held, it draws and keeps the bow drawn; let go,
+	// it looses (bChargedDraw: a tap is the quick shot of before, a partial draw a weaker arrow). The spyglass may be
+	// held up meanwhile: its lens stays, its hand is the string's (UVLSpy)
 	const bool bSpy = Unit->KindId() == EVLUnitKind::Spy;
 	if (!bSpy)
 	{
@@ -642,9 +669,28 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 	// while it is held LOCKS the draw: she stays drawn with the right button let go, and the next right press looses.
 	// The left button on a locked draw lets the string down; with no draw at all it is a blow with the bow.
 	const bool bRightKey = bRemote ? (NetInBits & 1) != 0 : (PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) > 0.4f);
-	const bool bRight = bTestDraw || (!bSpy && !bMenu && !bCmd && bRightKey);
 	const bool bLeftClick = bRemote ? (NetClicksPending > 0 && NetClicksPending-- > 0)
 		: ((PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !CommandModifier(PC) && !Unit->HeroClickTaken()) || PC->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder));
+	if (bSpy)
+	{
+		// the Spy's draw: from a left press that was the bow's (not a click that selected or ordered), for as long as
+		// the button stays down. (Joining: the press comes as a click, the button as bit 4: a tap whose release came in
+		// the same update is a press and a release here, one frame apart)
+		const bool bLeftDown = bRemote ? (NetInBits & 16) != 0 : (PC->IsInputKeyDown(EKeys::LeftMouseButton) || PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder));
+		if (bMenu || bCmd)
+		{
+			bLeftHeld = false;
+		}
+		else if (bLeftClick && BashTime < 0.f)
+		{
+			bLeftHeld = true;
+		}
+		else if (!bLeftDown)
+		{
+			bLeftHeld = false;
+		}
+	}
+	const bool bRight = bTestDraw || (bSpy ? bLeftHeld : (!bMenu && !bCmd && bRightKey));
 	const bool bRightPressed = bRight && !bWasRight;
 	bWasRight = bRight;
 	if (bMenu || (bCmd && bLocked))
@@ -659,22 +705,22 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 			bLocked = false;
 			bLetDown = true;
 		}
-		else if (bLeftClick)
+		else if (bLeftClick && !bSpy)
 		{
-			if (!bSpy)
-			{
-				LeftButton();       // (a click that selected or ordered, AVLKing::HeroCommands, is not the bow's)
-			}
-			else if (Phase == EPhase::Rest && BashTime < 0.f)
-			{
-				Shoot();            // (the Spy: a quick shot)
-			}
+			LeftButton();           // (a click that selected or ordered, AVLKing::HeroCommands, is not the bow's. The Spy's: its draw, above)
 		}
 	}
 	const bool bHeld = bRight && !bLetDown && BashTime < 0.f;
 	if (bWasHeld && !bHeld && !bLetDown && !bLocked)
 	{
-		Shoot();                    // let go: loose (finishing the draw first, if need be)
+		if (bChargedDraw)
+		{
+			ReleaseCharged();       // let go: a full arrow at full draw, a weaker one now while the string comes back, else the draw finished
+		}
+		else
+		{
+			Shoot();                // let go: loose (finishing the draw first, if need be)
+		}
 	}
 	bWantDraw = bHeld || bLocked;
 	bWasHeld = bHeld;
@@ -731,8 +777,14 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 		}
 	}
 	bBattle = bWantDraw || Phase != EPhase::Rest;
-	Unit->MoveSpeedCap = bBattle ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
-	Move->bOrientRotationToMovement = !bBattle;        // she faces her aim, and strafes
+	// (the Spy: its pace and facing are the bow's while it is up, and its spyglass's otherwise, UVLSpy: the bow gives
+	// them back once, as it comes down)
+	if (!bSpy || bBattle || bCapped)
+	{
+		Unit->MoveSpeedCap = bBattle ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
+		Move->bOrientRotationToMovement = !bBattle;    // she faces her aim, and strafes
+	}
+	bCapped = bSpy && bBattle;
 }
 
 // ------------------------------------------------------------------------------------------------ orders
@@ -1157,11 +1209,14 @@ void UVLArcherCombat::Loose(AVLKing* Unit)
 			}
 		}
 	}
-	// the pull on this arrow: what gives the shallow arc wanted over this distance (the same for the aim and the flight)
+	// the pull on this arrow: what gives the shallow arc wanted over this distance (the same for the aim and the flight).
+	// A charged draw let go early (ShotCharge < 1) flies slower under the same pull as a full one, and hurts less
+	const float Charge = FMath::Clamp(ShotCharge, 0.05f, 1.f);
+	const float Speed = ArrowSpeed * Charge;
 	const float Gravity = bHasAim ? ShotGravity(Tip, At) : ArrowGravity;
 	if (bHasAim && !bSky)
 	{
-		bReach = UVLArrows::SolveArc(Tip, At, ArrowSpeed, Gravity, Dir);
+		bReach = UVLArrows::SolveArc(Tip, At, Speed, Gravity, Dir);
 	}
 	FRotator Way = Dir.Rotation();
 	if (!bExact)
@@ -1182,12 +1237,20 @@ void UVLArcherCombat::Loose(AVLKing* Unit)
 		Way.Pitch += FMath::FRandRange(-1.f, 1.f) * PitchSpread;
 		Dir = Way.Vector();
 	}
-	Arrows->Fire(Unit, Tip, Dir * ArrowSpeed, Gravity, Unit->GarrisonIn.Get(), ArrowDamage);
+	Arrows->Fire(Unit, Tip, Dir * Speed, Gravity, Unit->GarrisonIn.Get(), ArrowDamage * Charge);
 	if (Unit->GetNetMode() != NM_Standalone)
 	{
 		Unit->ForceNetUpdate();     // (multiplayer: the joining game's copy lets its string go now, not at its next update)
 	}
 	++Shots;
+	if (bChargedDraw && bHands)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s looses a %s arrow %d: %.0f%% of a full one, damage %.1f, speed %.0f cm/s%s"), *Unit->GetDisplayName(),
+			Charge < 1.f ? TEXT("part-drawn") : bTapShot ? TEXT("tapped (draw finished)") : TEXT("fully drawn"), Shots, Charge * 100.f, ArrowDamage * Charge, Speed, bReach ? TEXT("") : TEXT(" (falls short of the aim)"));
+	}
+	ShotCharge = 1.f;
+	bLooseNow = false;
+	bTapShot = false;
 	if (Unit->IsRemotelyPlayed())
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %s looses arrow %d by the joining player's hands"), *Unit->GetDisplayName(), Shots);
@@ -1264,6 +1327,9 @@ void UVLArcherCombat::TickShot(AVLKing* Unit, float Dt)
 		else
 		{
 			bQuick = false;
+			ShotCharge = 1.f;       // (a charged draw let down, or nothing under way: the next arrow is a full one until let go early)
+			bLooseNow = false;
+			bTapShot = false;
 		}
 		break;
 	case EPhase::Reach:
@@ -1297,6 +1363,14 @@ void UVLArcherCombat::TickShot(AVLKing* Unit, float Dt)
 		{
 			ShowArrow(false);
 			Go(EPhase::Rest);
+		}
+		else if (bLooseNow && bLooseQueued && (bFacing || PhaseTime > 0.7f))
+		{
+			// a charged draw let go part way (ReleaseCharged): the arrow leaves now, from the string where it is
+			bLooseQueued = false;
+			Loose(Unit);
+			ShowArrow(false);
+			Go(EPhase::Loose);
 		}
 		else if (PhaseTime >= DrawSeconds * Scale)
 		{
@@ -1396,6 +1470,16 @@ void UVLArcherCombat::Pose(AVLKing* Unit, float Dt)
 		const FQuat UpperAim = FQuat::FindBetweenNormals(ChestQ.RotateVector(UpperL.GetSafeNormal()), Elbow.GetSafeNormal(UE_SMALL_NUMBER, Aim)) * ChestQ;
 		UpperQ = FQuat::Slerp(UpperCarry, UpperAim, W);
 		ForeQ = FQuat::Slerp(ForeCarry, ForeAim, W);
+		if (HoldTremble > 0.f && Phase == EPhase::Hold)
+		{
+			// held at full draw the bow arm trembles a little (two uneven shakes, up and across, as first person's),
+			// coming on over a moment of the hold
+			const float Clock = float(Unit->GetWorld()->GetTimeSeconds());
+			const float Shake = FMath::DegreesToRadians(HoldTremble) * ArcherSmooth(HoldTime / 0.35f) * W;
+			const float ShakeUp = FMath::Sin(Clock * 41.f) * 0.62f + FMath::Sin(Clock * 27.f) * 0.38f;
+			const float ShakeSide = FMath::Sin(Clock * 33.f + 1.3f) * 0.6f + FMath::Sin(Clock * 19.f + 0.4f) * 0.4f;
+			ForeQ = FQuat(Right, Shake * ShakeUp) * FQuat(Up, Shake * ShakeSide) * ForeQ;
+		}
 	}
 	if (BashW > 0.f)
 	{
@@ -1547,10 +1631,11 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	TickShot(Unit, DeltaTime);
 	if (Unit->KindId() == EVLUnitKind::Spy)
 	{
-		// the Spy's spyglass is in its drawing hand: put away while it shoots (UVLSpy raises it again)
+		// the Spy's spyglass is in its drawing hand: put away while it shoots, halfway to the quiver, and back halfway
+		// from the string (UVLSpy eases the glass down from the eye and up again by the same hand's weight)
 		if (USceneComponent* Glass = Unit->GetJoint(TEXT("Spyglass")))
 		{
-			const bool bShow = Phase == EPhase::Rest || Phase == EPhase::Loose;
+			const bool bShow = HandW < 0.5f;       // (put away as the hand goes for an arrow, back as it comes off the string)
 			if (Glass->IsVisible() != bShow)
 			{
 				Glass->SetVisibility(bShow, true);
@@ -1632,7 +1717,7 @@ void UVLArcherCombat::NetMirror(AVLKing* Unit, float Dt)
 	{
 		if (USceneComponent* Glass = Unit->GetJoint(TEXT("Spyglass")))
 		{
-			const bool bShow = Phase == EPhase::Rest || Phase == EPhase::Loose;
+			const bool bShow = HandW < 0.5f;       // (put away as the hand goes for an arrow, back as it comes off the string)
 			if (Glass->IsVisible() != bShow)
 			{
 				Glass->SetVisibility(bShow, true);
@@ -1702,17 +1787,23 @@ void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
 		}
 		LocalAim = Point;
 	}
-	const uint8 Bits = uint8((bRightKey ? 1 : 0) | (bMenu ? 2 : 0) | (bCmd ? 4 : 0) | (bLocalAim ? 8 : 0));
+	// (the Spy: the left button held, bit 4; its press is the click above, so the host starts the draw from it)
+	const bool bSpyLeft = bSpy && (bTestDraw || PC->IsInputKeyDown(EKeys::LeftMouseButton) || PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder));
+	if (bSpy && bTestDraw && !(NetOutBits & 16))
+	{
+		++NetClicksOut;             // (vl.Bow draw 1: a press)
+	}
+	const uint8 Bits = uint8((bRightKey ? 1 : 0) | (bMenu ? 2 : 0) | (bCmd ? 4 : 0) | (bLocalAim ? 8 : 0) | (bSpyLeft ? 16 : 0));
 	// at once when a button changes; ten times a second while drawing, and for a second after any change (the call is
 	// unreliable: a lost one is made good by the next)
 	NetSendClock += Dt;
 	NetResend -= Dt;
-	const bool bChanged = (Bits & 7) != (NetOutBits & 7) || NetClicksOut != NetClicksSent;
+	const bool bChanged = (Bits & 23) != (NetOutBits & 23) || NetClicksOut != NetClicksSent;
 	if (bChanged)
 	{
 		NetResend = 1.f;
 	}
-	if (bChanged || (NetSendClock >= 0.1f && (bRightKey || NetResend > 0.f || Phase != EPhase::Rest)))
+	if (bChanged || (NetSendClock >= 0.1f && (bRightKey || bSpyLeft || NetResend > 0.f || Phase != EPhase::Rest)))
 	{
 		if (AVLPlayerController* Mine = Cast<AVLPlayerController>(PC))
 		{
@@ -1724,8 +1815,13 @@ void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
 	}
 	// her pace and her facing while the bow is up, as the host has them (the move is predicted here)
 	const bool bUp = (bRightKey && !bSpy && !bMenu && !bCmd) || bNetUp || Phase != EPhase::Rest;
-	Unit->MoveSpeedCap = bUp ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
-	Move->bOrientRotationToMovement = !bUp;
+	// (the Spy: the bow's while it is up, else its spyglass's, UVLSpy; given back once as the bow comes down)
+	if (!bSpy || bUp || bCapped)
+	{
+		Unit->MoveSpeedCap = bUp ? Unit->WalkSpeed * HandsDrawMoveScale : 0.f;
+		Move->bOrientRotationToMovement = !bUp;
+	}
+	bCapped = bSpy && bUp;
 }
 
 void UVLArcherCombat::NetTakeInput(uint8 Bits, uint8 Clicks, const FVector& Aim)

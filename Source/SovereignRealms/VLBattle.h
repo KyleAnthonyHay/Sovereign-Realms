@@ -226,6 +226,10 @@ namespace VLRules
 	constexpr float SpyBowRange = 2200.f;
 	constexpr float SpyTowerRange = 3800.f;
 	constexpr float SpyArrowSpeed = 5200.f;
+	// played, its draw is held on the left button (UVLArcherCombat::bChargedDraw, the owner 2026-12-08): let go at full
+	// draw or tapped (the draw finished for it), a full arrow as above; let go while the string comes back, at once and
+	// this share (at the string's start) .. 1 (at full draw) of the damage and the speed: 7.2 .. 18, 2080 .. 5200 cm/s
+	constexpr float SpyMinCharge = 0.4f;
 	// JONATHAN, the archer prince: the second hero (unit kind "Jonathan": an AVLTroop with the played archer's bow).
 	// He is not there at the start: he is UNLOCKED when the castle reaches JonathanCastleLevel and then BOUGHT from the
 	// hero list (UVLBattle::BuyJonathan; the owner's call, 2026-11-24): JonathanCost, no training time, he steps out

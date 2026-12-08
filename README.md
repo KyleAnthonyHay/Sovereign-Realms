@@ -413,7 +413,8 @@ battle's spatial hash. Logs: "X makes way", "X is back at its spot", "X stays wh
 | Input | Does |
 | --- | --- |
 | Hold right mouse (right trigger) | it raises the spyglass to its right eye and turns to face the way the view looks; the view looks 26 m ahead of it through a much narrower lens (`LookAhead`; `ZoomFOV` 0.45, about 2.2 times, the owner's buff of 2026-12-07 from 0.72; the mouse turns the view slower by as much while it is up); W A S D creep at 30 % of its walking speed. Let go: the glass comes down and the view comes back |
-| Left click | a light blow (8 damage) |
+| Hold left mouse (left shoulder) | **draws its bow and holds it drawn** for as long as it is held (2026-12-08, the owner: "hold its bow charged"; `UVLArcherCombat::bChargedDraw`), with the archer's draw and pose (third and first person; a slight tremble at full draw), at 20 % of its walking speed, facing the aim. **Let go: it shoots.** At full draw (after 0.86 s: reach, nock, draw) a full arrow, 18 damage at 52 m/s; let go while the string is coming back (the last 0.34 s) the arrow leaves at once, **40 % to 100 % of the damage and the speed** by how far back the string is (`VLRules::SpyMinCharge`; slower under the same pull, it drops sooner and carries less far); a **tap** (let go before the string is drawn) finishes the draw itself and looses a full arrow, the quick shot of before. The hints: "Hold LMB: Draw bow", "Hold RMB: Spyglass"; while drawing "Release LMB: Shoot" |
+| Spyglass and bow together | hold the right button and draw with the left: the glass leaves the eye as its hand goes for an arrow (the same hand draws), but **the glass's lens stays** while the right button is held, so it aims through it; after the shot the glass comes back up to the eye. In first person the drawn bow shows (the item alone, as Jonathan's) and the lens is the narrower of the glass's and the drawn bow's, never both multiplied. Online the host looses the arrow and the draw shows on every game, as Jonathan's. Spies on orders or the AI's shoot as before |
 | Q / E | turn the view (the right button does not, while a spy is played) |
 
 Her aim (`AVLKing::GetAimPoint`, which the king's swing uses too) is where the crosshair's ray meets the world **ahead of
@@ -1824,8 +1825,9 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   panel has its recruit button (the Scout's: "Castle level 3" / "In training" / "In the field · 3:12" / "Ready in
   3:12"), the upgrade button one slot to its left. **Very fast**: 8.75 m/s on the march and 11 m/s at a run (a
   swordsman 4.2 / 7.6), a 2.6 m stride. **Picks no fights**: no sight of its own to go for foes, it answers no calls
-  for help and joins no recruit platoon; played, **a left click is a quick shot of its bow** at the crosshair (the right
-  button stays its spyglass). **Hard to notice** (`FTroop::Notice`
+  for help and joins no recruit platoon; played, **the left button held draws its bow and holds it, let go it shoots**
+  at the crosshair (a tap: the quick shot; let go part drawn: a weaker arrow; see *Playing a spy*; the right button
+  stays its spyglass). **Hard to notice** (`FTroop::Notice`
   0.45): enemy troops go for it only within 45% of their sight (a swordsman at 7.6 m instead of 16.9 m, an archer at
   8.8 m) and let it go at 45% of their usual chase; towers and the castle's walls shoot it only inside 45% of their
   reach; the enemy commander sees it (its memory, its "foes at my buildings" alarm) only at 45% of its 26 m. A direct

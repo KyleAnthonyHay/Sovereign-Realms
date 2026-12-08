@@ -1,5 +1,6 @@
 #include "VLSpy.h"
 #include "SovereignRealms.h"
+#include "VLArcherCombat.h"
 #include "VLKing.h"
 #include "VLBattle.h"
 #include "VLHUD.h"
@@ -191,8 +192,15 @@ void UVLSpy::TickGlass(AVLKing* Unit, float Dt)
 	Raise = FMath::Clamp(Raise + (bWant ? Dt : -Dt) * RaiseSpeed, 0.f, 1.f);
 	const float H = SpySmooth(Raise);
 
+	// THE BOW DRAWN MEANWHILE (its string hand is the glass's: UVLArcherCombat, the left button): the glass leaves the
+	// eye as that hand goes for an arrow and comes back to it as the hand comes off the string, both eased by how far
+	// the hand is on the arrow; the lens (the look ahead, the narrower view) stays while the right button is held, so
+	// the spy aims through it. While the bow is up its pace and facing are the bow's.
+	const UVLArcherCombat* Bow = UVLArcherCombat::For(Unit, false);
+	const float BowHand = Bow ? SpySmooth(Bow->GetHandWeight()) : 0.f;
+	const bool bBowUp = Bow && Bow->InBattleState();
 	// played: it faces the way the camera looks, and creeps; the camera looks far ahead through a narrower lens
-	if (bNow)
+	if (bNow && !bBowUp)
 	{
 		Unit->MoveSpeedCap = Raise > 0.f ? Unit->WalkSpeed * LookMoveScale : 0.f;
 		if (Raise > 0.f)
@@ -208,10 +216,11 @@ void UVLSpy::TickGlass(AVLKing* Unit, float Dt)
 		const FVector Ahead = FRotator(0.f, PC ? PC->GetControlRotation().Yaw : Unit->GetActorRotation().Yaw, 0.f).Vector();
 		// (first person, V: the lens narrows at the eyes, without the look ahead)
 		Unit->Boom->TargetOffset = Unit->IsFirstPersonView() ? FVector::ZeroVector : Ahead * (LookAhead * Share);
-		Unit->Camera->SetFieldOfView(FMath::Lerp(Unit->HeroFOV(), Unit->HeroFOV() * ZoomFOV, Share));
+		// (a bow drawn in first person narrows it too, AVLKing::FirstPersonBowLens: the narrower of the two, not both)
+		Unit->Camera->SetFieldOfView(Unit->HeroFOV() * FMath::Min(FMath::Lerp(1.f, ZoomFOV, Share), Unit->FirstPersonBowLens()));
 		bCamera = Share > 0.f;
 	}
-	GlassShare = H;
+	GlassShare = H * (1.f - BowHand);
 	if (H <= 0.f)
 	{
 		EyeError = AimError = 0.f;

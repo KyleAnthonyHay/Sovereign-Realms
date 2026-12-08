@@ -276,7 +276,9 @@ void AVLHUD::DrawHeroBottom()
 	}
 	else if (bSpy)
 	{
-		Hints = { FHint(TEXT("Hold RMB"), TEXT("Spyglass")), FHint(TEXT("LMB"), TEXT("Shoot")) };
+		// (its bow on the left button, held: UVLArcherCombat::bChargedDraw; the glass may stay up while it draws)
+		Hints = bDrawing && Bow->IsDrawHeld() ? TArray<FHint>{ FHint(TEXT("Release LMB"), TEXT("Shoot")), FHint(TEXT("Hold RMB"), TEXT("Spyglass")) }
+			: TArray<FHint>{ FHint(TEXT("Hold LMB"), TEXT("Draw bow")), FHint(TEXT("Hold RMB"), TEXT("Spyglass")) };
 	}
 	else if (King->IsRanged())
 	{

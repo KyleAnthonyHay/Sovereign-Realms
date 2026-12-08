@@ -70,6 +70,11 @@ void AVLTroop::BeginPlay()
 			Bow->TowerRange = VLRules::SpyTowerRange;
 			Bow->ArrowSpeed = VLRules::SpyArrowSpeed;
 			Bow->BashDamage = 4.f;
+			// played: the left button held draws and keeps the bow drawn, trembling a little at full draw; let go, it
+			// looses, a part-drawn arrow weaker (VLRules::SpyMinCharge .. 1 of the damage and the speed)
+			Bow->bChargedDraw = true;
+			Bow->MinCharge = VLRules::SpyMinCharge;
+			Bow->HoldTremble = 1.2f;
 			// its quiver (SM_Spy.json "quiver"): small, low on the back, its mouth leaning to the LEFT shoulder (22 degrees)
 			Bow->QuiverAxis = FVector(0.f, -0.37461f, 0.92718f);
 			Bow->QuiverMouth = 16.25f;

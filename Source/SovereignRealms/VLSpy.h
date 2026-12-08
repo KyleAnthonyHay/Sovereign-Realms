@@ -17,6 +17,10 @@ class UPointLightComponent;
  *                  the player plays the spy: as long as the RIGHT MOUSE BUTTON (right trigger) is held; the spy then
  *                  faces the way the camera looks, walks slowly, and the camera looks far ahead (LookAhead) through a
  *                  narrower lens (ZoomFOV). A spy standing idle on its own raises it too, now and then: it is looking.
+ *                  Its bow (UVLArcherCombat, the LEFT button held) is drawn with the same hand: the glass leaves the
+ *                  eye as the hand goes for an arrow and comes back as it leaves the string, but its lens stays while
+ *                  the right button is held, so the spy aims through it (in first person the narrower of the glass's
+ *                  and the drawn bow's lens, AVLKing::FirstPersonBowLens).
  *   the hood       swings the hood's loose tail (parts "HoodA" > "HoodB", hinged on the head) as cloth: streamed back
  *                  by its speed, thrown by its acceleration, lifted in a fall, with a flutter; never forward into the
  *                  head. (The wind's own flutter is in its material: slot "sway", M_VoxSway by the vertex alpha.)

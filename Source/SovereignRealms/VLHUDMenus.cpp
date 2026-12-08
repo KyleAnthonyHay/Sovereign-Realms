@@ -101,7 +101,7 @@ namespace
 		{ TEXT("Wheel"), TEXT("Scroll in at closest zoom: first person (out: back)") },
 		{ TEXT("WASD, Shift, Space"), TEXT("Walk, run (or double-tap), jump") },
 		{ TEXT("F"), TEXT("Draw or sheathe the sword") },
-		{ TEXT("Hold RMB"), TEXT("Archer: draw (let go: shoot). Spy: the spyglass") },
+		{ TEXT("Hold RMB"), TEXT("Archer: draw (let go: shoot). Spy: glass (LMB: bow)") },
 		{ TEXT("LMB"), TEXT("Attack: your own blow (command mode: on a troop, select)") },
 		{ TEXT("R"), TEXT("Command mode on / off: clicks at the crosshair command") },
 		{ TEXT("Cmd mode: LMB troop"), TEXT("Select it alone (Shift: add / remove; twice: play)") },

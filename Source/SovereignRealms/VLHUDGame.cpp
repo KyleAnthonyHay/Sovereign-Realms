@@ -2171,7 +2171,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 				if (bLocked) { Lines.Add(FString::Printf(TEXT("Locked: raise the castle to level %d."), VLRules::SpyCastleLevel)); }
 				else if (bSpyOut) { Lines.Add(SQueued > 0 ? TEXT("Your Spy is in training.") : TEXT("Your Spy is in the field.")); }
 				else if (!Why.IsEmpty()) { Lines.Add(Why + TEXT(".")); }
-				Lines.Add(TEXT("Play it (Enter): hold the right mouse button to look through its spyglass."));
+				Lines.Add(TEXT("Play it (Enter): hold the right mouse button to look through its spyglass, the left to draw its bow."));
 				SetTooltip(R, TEXT("Spy"), Lines);
 			}
 		}

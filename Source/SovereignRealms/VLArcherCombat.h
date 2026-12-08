@@ -37,6 +37,9 @@ class UStaticMeshComponent;
  * The right button does not turn the camera while she is played (the mouse, or Q / E, do). Gamepad: the right trigger
  * is the right button, the left shoulder the left.
  *
+ * THE SPY played (its right button is its spyglass, UVLSpy): the LEFT button held draws and holds (bChargedDraw), let
+ * go it looses; let go part drawn, a weaker arrow at once (MinCharge); no lock and no blow with the bow.
+ *
  * HER AIM is AVLKing::GetAimPoint: where the crosshair's ray meets the world ahead of her. What the ray meets between
  * the camera and her (a tree, a roof or a fence near the lens, drawn under the crosshair) does not count, nor do
  * friendly units or the tree crowns the camera cuts away; a foe's body does. The arrow is solved to pass exactly
@@ -108,6 +111,9 @@ public:
 	void LeftButton();
 	/** Let the string down without a shot (and end a lock). */
 	void LetDown();
+	/** The charged draw let go (bChargedDraw): at full draw a full arrow at once; while the string comes back a weaker
+	 *  one at once; before that (a tap) the draw is finished and the arrow is a full one. */
+	void ReleaseCharged();
 	/** A blow with the bow, if she is not drawing or shooting. */
 	void StartBash();
 	bool IsDrawLocked() const { return bLocked; }
@@ -126,6 +132,10 @@ public:
 	void SetTestLook(const FVector& Point, float Seconds) { TestLook = Point; TestLookTime = Seconds; SetComponentTickEnabled(true); }
 	/** Drawing, holding or loosing: she faces her aim and strafes. */
 	bool InBattleState() const { return bBattle; }
+	/** 0 the string hand as the figure has it .. 1 on the arrow (the Spy's spyglass is in that hand: UVLSpy lowers it). */
+	float GetHandWeight() const { return HandW; }
+	/** The button that draws is held now (the Spy played: the left; an archer: the right). */
+	bool IsDrawHeld() const { return bWasHeld; }
 	// ---- multiplayer (VLNet.h): the bow as the joining player's game shows it
 	/** The host: this unit's AVLKing::NetBow / NetBowTarget / NetBowAim from how the shot stands (AVLKing::PreReplication). */
 	void NetFill(AVLKing* Unit) const;
@@ -179,6 +189,23 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
 	float QuickScale = 0.7f;
+
+	/** THE CHARGED DRAW (the Spy played; the owner, 2026-12-08: "the ability for the spy to hold its bow charged"). The
+	 *  LEFT button held draws and keeps the bow drawn, for as long as it is held; let go, it looses. Let go while the
+	 *  string is coming back (the Draw part of the shot), the arrow leaves at once with MinCharge .. 1 of a full one's
+	 *  damage and speed, by how far back the string is (the same pull on a slower arrow: it drops sooner, so it carries
+	 *  less far). Let go before the string is drawn (a tap: the reach, the nock), the draw is finished and the arrow is
+	 *  a full one, as the click's quick shot was before; let go at full draw (Hold), a full one at once. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
+	bool bChargedDraw = false;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
+	float MinCharge = 0.4f;
+
+	/** Degrees the bow arm trembles by while held at full draw (the third-person figure; first person has its own,
+	 *  AVLKing::FirstPersonBowTremble). 0: it holds still. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Pose")
+	float HoldTremble = 0.f;
 
 	/** MINECRAFT'S DRAW (Jonathan: 3). Its bow shows three pulling models: one as the pull starts, the next at 0.65 of
 	 *  the pull and the last at 0.9 (the item's "pulling" / "pull" predicates), the string further back in each. With
@@ -457,6 +484,11 @@ private:
 	bool bWasRight = false;         // the right button was down last frame
 	bool bLocked = false;           // the draw is locked (a left click while drawing): it stays until the next right press looses it
 	bool bLetDown = true;           // the right button does nothing until it has been let go (after a let-down, a locked shot, taking her over, the menu)
+	bool bLeftHeld = false;         // the Spy: the left button holds its draw (from a press that was the bow's)
+	bool bCapped = false;           // the Spy: its pace and facing were the bow's last frame (else they are its spyglass's: UVLSpy)
+	bool bLooseNow = false;         // a charged draw let go while the string comes back: loosed at once, ShotCharge of a full arrow
+	float ShotCharge = 1.f;         // the arrow under way: its share of a full one's damage and speed
+	bool bTapShot = false;          // ... a charged draw let go before the string came back: the draw finished for it (logged)
 	float BashTime = -1.f;          // seconds into a blow with the bow, or < 0
 	bool bBashLanded = false;
 	void Bash(AVLKing* Unit);

@@ -593,6 +593,11 @@ float AVLKing::FirstPersonLensFOV() const
 	return Base + FPRunFov * Base / FMath::Max(FirstPersonFOV, 1.f);
 }
 
+float AVLKing::FirstPersonBowLens() const
+{
+	return FMath::Lerp(1.f, FMath::Clamp(FirstPersonBowZoom, 0.2f, 1.f), FMath::Clamp(FPBowPull, 0.f, 1.f) * FPSmooth(FPBlend));
+}
+
 float AVLKing::LookZoomScale() const
 {
 	if (!Camera || !bHeroMode)
@@ -657,7 +662,7 @@ void AVLKing::TickFirstPerson(APlayerController* PC, float DeltaSeconds, float T
 		{
 			// (a bow drawn in first person narrows the lens with the draw, as the Spy's glass does; the view model has
 			// its own lens and keeps its place)
-			Camera->SetFieldOfView(HeroFOV() * FMath::Lerp(1.f, FMath::Clamp(FirstPersonBowZoom, 0.2f, 1.f), FPBowPull * A));
+			Camera->SetFieldOfView(HeroFOV() * FirstPersonBowLens());
 		}
 	}
 	InOutPitch = FMath::Lerp(TargetPitch, FPPitch, A);
@@ -1125,7 +1130,9 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	if (FPGlassFrame)
 	{
 		FPBowHold = bDrawing ? 1.2f : FMath::Max(FPBowHold - Dt, 0.f);
-		Want = FPBowFrame && FPBowHold > 0.f && Glass <= 0.f ? 3 : 4;
+		// (the bow while he draws it, the glass up or not: the glass's lens stays, the hand is the bow's; Jonathan's view
+		// model, the item alone)
+		Want = FPBowFrame && FPBowHold > 0.f ? 3 : 4;
 	}
 	else if (FPBowFrame)
 	{
@@ -1492,13 +1499,16 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		Low += FPSwitch < FPSwitchDown ? FMath::Square(FPSwitch / FPSwitchDown) : 1.f - BackOut((FPSwitch - FPSwitchDown) / (1.f - FPSwitchDown));
 	}
 	Low = FMath::Clamp(Low, -0.2f, 1.f);
+	// (the glass raised to his eye takes the hand up with it; not while the hand shows the bow: the Spy drawing with
+	// the glass up, its lens stays and the bow is held as Jonathan holds his)
+	const float GlassPose = FPItemShown == 3 ? 0.f : Glass;
 	const FVector At(
-		Swing.T.X + FPRecoil.X - FPSurge.X * 1.2f - Glass * 10.f,
-		BobSide * FirstPersonBob.X + FPSwayYaw.X * 0.3f - FPStrafe.X * 1.6f + Swing.T.Y - Low * 5.f - Glass * 16.f,
-		-BobDown * FirstPersonBob.Y + Breath * 0.3f + FPHeave.X + FPSwayPitch.X * 0.25f - FMath::Abs(FPSurge.X) * 0.8f + Swing.T.Z - Low * 62.f + Glass * 12.f);
+		Swing.T.X + FPRecoil.X - FPSurge.X * 1.2f - GlassPose * 10.f,
+		BobSide * FirstPersonBob.X + FPSwayYaw.X * 0.3f - FPStrafe.X * 1.6f + Swing.T.Y - Low * 5.f - GlassPose * 16.f,
+		-BobDown * FirstPersonBob.Y + Breath * 0.3f + FPHeave.X + FPSwayPitch.X * 0.25f - FMath::Abs(FPSurge.X) * 0.8f + Swing.T.Z - Low * 62.f + GlassPose * 12.f);
 	const FRotator Rot(
-		FPSwayPitch.X + ArmSwing.Pitch - BobDown * 1.6f + FMath::Sin(FPClock * 1.5f + 0.8f) * Still * 0.35f - Low * 30.f + FPRecoil.X * 0.9f - FPHeave.X * 0.8f - Glass * 55.f,
-		FPSwayYaw.X + ArmSwing.Yaw - Glass * 12.f,
+		FPSwayPitch.X + ArmSwing.Pitch - BobDown * 1.6f + FMath::Sin(FPClock * 1.5f + 0.8f) * Still * 0.35f - Low * 30.f + FPRecoil.X * 0.9f - FPHeave.X * 0.8f - GlassPose * 55.f,
+		FPSwayYaw.X + ArmSwing.Yaw - GlassPose * 12.f,
 		FPSwayRoll.X + ArmSwing.Roll + BobSide * FirstPersonBob.Z + FPStrafe.X * 2.8f + FMath::Sin(FPClock * 0.9f) * Still * 0.25f);
 	// (... and the hand is carried by the swing's own way, not flung down by the turn about the elbow)
 	const FVector HandFrom = Fist - FirstPersonPivot;

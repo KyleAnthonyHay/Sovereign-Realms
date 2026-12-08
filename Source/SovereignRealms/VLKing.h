@@ -644,6 +644,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonBowZoom = 0.8f;
 
+	/** The share of HeroFOV a bow drawn in first person narrows the lens to now (1: not narrowed; in the hero view
+	 *  always 1). The Spy's glass takes the narrower of it and its own (UVLSpy), never the two multiplied. */
+	float FirstPersonBowLens() const;
+
 	/** How much slower the mouse turns the view while the lens is narrowed (the spyglass, a drawn bow in first
 	 *  person): the narrowed lens's share of the hero camera's own, by their tangents, so a turn of the hand moves the
 	 *  picture as far as it does unzoomed. 1 when it is not narrowed. */
