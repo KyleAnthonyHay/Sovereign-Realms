@@ -1,27 +1,27 @@
 {
  "name": "SM_Jonathan_Bow",
- "faces": 1364,
+ "faces": 1047,
  "collision": "none",
  "bounds": [
   [
-   -0.0593,
-   -0.2702,
-   -0.8645
+   -0.4286,
+   -0.2191,
+   -0.7794
   ],
   [
-   0.4086,
-   0.3065,
-   0.9021
+   0.073,
+   0.2997,
+   0.863
   ]
  ],
  "lights": [],
  "pivot": [
-  0.35921,
+  -0.35921,
   -0.316,
   0.78168
  ],
  "part": "Bow",
- "parent": "ForeL",
- "triangles": 2728,
- "blocks": 103
+ "parent": "ForeR",
+ "triangles": 2094,
+ "blocks": 51
 }

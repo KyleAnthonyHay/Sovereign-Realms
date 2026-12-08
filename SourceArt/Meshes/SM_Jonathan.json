@@ -4,9 +4,9 @@
  "voxel": 0.0125,
  "mesh_yaw": -90.0,
  "stride": 1.8,
- "elbow_l": 50.0,
- "elbow_r": 25.0,
- "wrist_l": 25.0,
+ "elbow_l": 25.0,
+ "elbow_r": 50.0,
+ "wrist_r": 25.0,
  "cape": {
   "cols": 5,
   "rows": 4
@@ -57,6 +57,15 @@
    ],
    "parent": "ArmL"
   },
+  "HandL": {
+   "mesh": "SM_Jonathan_HandL",
+   "pivot": [
+    0.372,
+    -0.13245,
+    0.68387
+   ],
+   "parent": "ForeL"
+  },
   "ArmR": {
    "mesh": "SM_Jonathan_ArmR",
    "pivot": [
@@ -78,9 +87,9 @@
   "HandR": {
    "mesh": "SM_Jonathan_HandR",
    "pivot": [
-    -0.372,
-    -0.13245,
-    0.68387
+    -0.36351,
+    -0.23383,
+    0.76463
    ],
    "parent": "ForeR"
   },
@@ -312,34 +321,34 @@
   "Bow": {
    "mesh": "SM_Jonathan_Bow",
    "pivot": [
-    0.35921,
+    -0.35921,
     -0.316,
     0.78168
    ],
-   "parent": "ForeL"
+   "parent": "ForeR"
   },
   "BowStringU": {
    "mesh": "SM_Jonathan_BowStringU",
    "pivot": [
-    0.5918,
-    -0.44582,
-    1.4582
+    -0.58628,
+    -0.47781,
+    1.58172
    ],
    "parent": "Bow"
   },
   "BowStringL": {
    "mesh": "SM_Jonathan_BowStringL",
    "pivot": [
-    0.72508,
-    -0.10417,
-    0.19016
+    -0.74531,
+    -0.07017,
+    0.06872
    ],
    "parent": "Bow"
   },
   "Quiver": {
    "mesh": "SM_Jonathan_Quiver",
    "pivot": [
-    -0.0875,
+    0.0875,
     0.525,
     1.075
    ],
@@ -348,54 +357,54 @@
   "Arrow": {
    "mesh": "SM_Jonathan_Arrow",
    "pivot": [
-    -0.3752,
+    0.3752,
     -0.19919,
     0.62951
    ],
-   "parent": "HandR"
+   "parent": "HandL"
   }
  },
  "bow": {
   "part": "Bow",
-  "hand": "L",
-  "parent": "ForeL",
+  "hand": "R",
+  "parent": "ForeR",
   "grip": [
-   0.35921,
+   -0.35921,
    -0.316,
    0.78168
   ],
   "axis": [
-   -0.10097,
+   0.10097,
    -0.25882,
    0.96063
   ],
   "string_dir": [
-   0.98108,
+   -0.98108,
    0.13443,
    0.13933
   ],
   "shoot_dir": [
-   -0.98108,
+   0.98108,
    -0.13443,
    -0.13933
   ],
   "length": 1.65,
-  "string_offset": 0.305,
+  "string_offset": 0.3125,
   "nock": [
-   0.65844,
-   -0.27499,
-   0.82418
+   -0.6658,
+   -0.27399,
+   0.82522
   ],
   "string_ends": [
    [
-    0.5918,
-    -0.44582,
-    1.4582
+    -0.58628,
+    -0.47781,
+    1.58172
    ],
    [
-    0.72508,
-    -0.10417,
-    0.19016
+    -0.74531,
+    -0.07017,
+    0.06872
    ]
   ],
   "string_parts": [
@@ -405,15 +414,15 @@
  },
  "arrow": {
   "part": "Arrow",
-  "hand": "R",
-  "parent": "HandR",
+  "hand": "L",
+  "parent": "HandL",
   "grip": [
-   -0.3752,
+   0.3752,
    -0.19919,
    0.62951
   ],
   "dir": [
-   0.04418,
+   -0.04418,
    -0.90631,
    0.4203
   ],
@@ -425,17 +434,17 @@
   "part": "Quiver",
   "parent": "Chest",
   "pivot": [
-   -0.0875,
+   0.0875,
    0.525,
    1.075
   ],
   "axis": [
-   -0.49384,
+   0.49384,
    -0.15643,
    0.85536
   ],
   "mouth": [
-   -0.25417,
+   0.25417,
    0.4722,
    1.36369
   ],

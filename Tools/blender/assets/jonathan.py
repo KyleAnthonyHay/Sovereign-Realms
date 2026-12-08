@@ -8,18 +8,20 @@ those joints by the engine.
 
 A young bearded man with a big brown voxel afro, a green cape with a gold hem and studs, a cream fur mantle, grey plate
 armour with a gold sun medallion and a brown baldric, cream tabard strips, a gold-trimmed brown belt, grey greaves and
-boots, a big recurve bow (brown limbs, gold tips and studs) in his left hand and a quiver full of arrows on his back.
+boots, a big chunky bow (Minecraft's: a deep stepped D of dark wood with tan highlights and pale tips, an iron-grey grip
+wrap, a light string from tip to tip) in his RIGHT hand (the owner, 2026-12-07; his left draws the string) and a quiver
+full of arrows on his back, its mouth over his left shoulder.
 
 Units: "u" = 1.25 cm. World axes: +X is his LEFT (he faces -Y), z = 0 is the ground between his feet.
 
 What is whose:
   * King David's (king_b.py): the legs, the skirt, the pelvis and belt, the torso and its sun medallion, the fur
     mantle, the cape and its panels, the skull and the face (archer_face, his square beard), the pauldrons.
-  * the archer's (troop_archer.py): the part names and the way the bow hand, the bow, its two string halves, the loose
-    arrow and the quiver are built and exported, so UVLArcherCombat carries, draws and looses his bow as it does hers
-    (SM_Jonathan.json carries the same "bow", "arrow" and "quiver" entries as SM_Archer.json).
-  * his own: the afro, the bare upper arms and gloves, the baldric, the bigger bow with gold tips and studs, the big
-    quiver with its gold bands and plate.
+  * the archer's (troop_archer.py): the part names and the way the bow, its two string halves, the loose arrow and the
+    quiver are built and exported, so UVLArcherCombat carries, draws and looses his bow as it does hers, MIRRORED: his
+    bow rides on ForeR and his string hand is HandL (the component sees the HandL part and swaps its sides).
+  * his own: the afro, the bare upper arms and gloves, the baldric, the Minecraft bow, the big quiver with its gold
+    bands and plate.
 
 The block engine (Part, Grid, emit, cull, shading, mesh building, preview stage) is a copy of troop_archer.py's (itself
 king_b.py's), kept in this file as the other figures keep theirs, so nothing here depends on those scripts.
@@ -52,22 +54,22 @@ REF = os.path.join(V.ROOT, "References", "StyleRefs", "Jonathan_turnaround.png")
 # ---------------------------------------------------------------------------------------------------- RIG
 # THE PART / JOINT TABLE: the archer's parts (troop_archer.py) on King David's joints (king_b.py). The figure is a tree
 # of rigid parts (PARENT; no entry = the figure's root). Body is the pelvis, Chest turns on it at the waist; each arm
-# is an upper arm and a forearm (the left with its hand, which holds the bow; the right hand is its own part, HandR,
-# turning at the wrist); each leg is a thigh (with its half of the skirt) and a shin (with the boot); the cape is a
+# is an upper arm, a forearm and a hand of its own at the wrist (HandR is the bow fist, modelled turned up a little; HandL
+# is the string hand); each leg is a thigh (with its half of the skirt) and a shin (with the boot); the cape is a
 # yoke on the shoulders ("Cape") and CAPE_COLS chains of CAPE_ROWS panels hanging from it ("Cape<col><row>", col 0 on
-# his RIGHT, -x). Bow rides on ForeL, BowStringU / BowStringL on the bow (each hinged at its limb's nock: the engine
-# swings and stretches them to the drawing hand), Quiver on Chest, Arrow on HandR.
+# his RIGHT, -x). Bow rides on ForeR, BowStringU / BowStringL on the bow (each hinged at its limb's nock: the engine
+# swings and stretches them to the drawing hand), Quiver on Chest, Arrow on HandL.
 # Joints marked None are set while the parts are built (they depend on the arm frames / the cape's folds).
-ORDER = ["Body", "Chest", "Head", "ArmL", "ForeL", "ArmR", "ForeR", "HandR", "LegL", "ShinL", "LegR", "ShinR", "Cape",
+ORDER = ["Body", "Chest", "Head", "ArmL", "ForeL", "HandL", "ArmR", "ForeR", "HandR", "LegL", "ShinL", "LegR", "ShinR", "Cape",
          "Bow", "BowStringU", "BowStringL", "Quiver", "Arrow"]
-PARENT = {"Chest": "Body", "Head": "Chest", "ArmL": "Chest", "ArmR": "Chest", "ForeL": "ArmL", "ForeR": "ArmR", "HandR": "ForeR",
+PARENT = {"Chest": "Body", "Head": "Chest", "ArmL": "Chest", "ArmR": "Chest", "ForeL": "ArmL", "ForeR": "ArmR", "HandR": "ForeR", "HandL": "ForeL",
           "ShinL": "LegL", "ShinR": "LegR", "Cape": "Chest",
-          "Bow": "ForeL", "BowStringU": "Bow", "BowStringL": "Bow", "Quiver": "Chest", "Arrow": "HandR"}
+          "Bow": "ForeR", "BowStringU": "Bow", "BowStringL": "Bow", "Quiver": "Chest", "Arrow": "HandL"}
 CAPE_COLS, CAPE_ROWS = 5, 4
 CAPE_U = (-0.72, -0.25, 0.25, 0.72)           # the columns' borders, as a share of the cape's half width
 CAPE_L = ((16, 36, 56, 76), (20, 40, 60, 80)) # where the rows start, u below the collar (even / odd columns: staggered)
-ELBOW = {"L": 50.0, "R": 25.0}                # the bend the forearms are modelled with (degrees): the archer's
-WRIST_L = 25.0                                # the left fist is modelled turned up this much more (it holds the bow)
+ELBOW = {"L": 25.0, "R": 50.0}                # the bend the forearms are modelled with (degrees): the archer's, mirrored
+WRIST_BOW = 25.0                              # the right fist is modelled turned up this much more (it holds the bow)
 KNEE_Z = 28.0
 SHOULDER_X, SHOULDER_Z = 25.0, 100.0
 ELBOW_Z = 76.0                                # in the arm's own frame
@@ -77,14 +79,14 @@ HEIGHT, RADIUS, STRIDE = 1.7, 0.42, 1.8       # metres, for the character JSON (
 JOINTS = {                                    # u, world
     "Body": (0, 0, 56), "Chest": (0, 0, 73), "Head": (0, 0, 104),
     "ArmL": (SHOULDER_X, 0, SHOULDER_Z), "ArmR": (-SHOULDER_X, 0, SHOULDER_Z),
-    "ForeL": None, "ForeR": None, "HandR": None,
+    "ForeL": None, "ForeR": None, "HandR": None, "HandL": None,
     "LegL": (12, 0, 54), "LegR": (-12, 0, 54),
     "ShinL": (12, 0, KNEE_Z), "ShinR": (-12, 0, KNEE_Z),
     "Cape": (0, 16, 104),
-    "Bow": None,                              # the middle of the grip, in his left fist
+    "Bow": None,                              # the middle of the grip, in his right fist
     "BowStringU": None, "BowStringL": None,   # the two halves of the string, each hinged where it leaves its limb
-    "Arrow": None,                            # where the right fist holds the shaft
-    "Quiver": (-7, 42, 86),                   # the middle of the quiver on his back, outside the cape
+    "Arrow": None,                            # where the left fist holds the shaft
+    "Quiver": (7, 42, 86),                    # the middle of the quiver on his back, outside the cape
 }
 
 MATN = ["paint", "gold", "metal", "wool"]
@@ -117,6 +119,9 @@ _PAL = [
     ("shaft",    "#8A5226", "paint", "leather"), ("shaft_l", "#C9853E", "paint", "leather"),
     ("fletch",   "#F0E4C8", "paint", "cloth"), ("fletch_d", "#D4C39C", "paint", "cloth"),
     ("string",   "#E6DABE", "paint", "cloth"),
+    # the Minecraft bow: dark wood, its lit side, the tan highlights along the limbs, the pale tips
+    ("bow",      "#8A5A28", "paint", "leather"), ("bow_d", "#38220F", "paint", "leather"), ("bow_l", "#CC9C52", "paint", "leather"),
+    ("bow_t",    "#DDBE7E", "paint", "leather"),
     ("sole",     "#6B4426", "paint", "leather"), ("sole_d", "#4C2E18", "paint", "leather"),
     ("white",    "#F4EFE4", "paint", "gem"), ("pupil", "#15100E", "paint", "hair"),
     ("gem",      "#D8551C", "paint", "gem"), ("gem_l", "#FF9A4A", "paint", "gem"), ("gem_w", "#FFF4DA", "paint", "gem"),
@@ -952,8 +957,8 @@ def fist(part, frame, s):
 def build_arm(s):
     """-> (upper arm, forearm). King David's arm, bare under the pauldron: the shoulder drum, the pauldron plate with
     its gold edging and corner block, the bare upper arm; the elbow is where the forearm's frame is bent. The forearm
-    carries a steel vambrace with gold bands at both ends and a leather glove. The left forearm carries its fist (which
-    holds the bow, as the archer's does); the right hand is its own part (HandR) and holds the arrow."""
+    carries a steel vambrace with gold bands at both ends and a leather glove. Each hand is its own part: HandR holds
+    the bow (the fist turned up a little at the wrist), HandL the arrow."""
     side = "L" if s > 0 else "R"
     P = Part("Arm" + side)
     A = Frame().sub(RY(-s * 6.0), P.joint)
@@ -992,40 +997,41 @@ def build_arm(s):
     f(24.0, 26.0, -9.0, -8.0, 61.0, 63.0, "gold")
     f(17.4, 32.6, -7.6, 7.6, 69.2, 70.6, "gold_l")            # lips of the two gold bands
     f(17.4, 32.6, -7.6, 7.6, 53.4, 54.8, "gold_d")
-    if s > 0:
+    JOINTS["Hand" + side] = tuple(float(v) for v in Fo.w((s * cx, -0.5, WRIST_Z)))
+    H = Part("Hand" + side)
+    P.hand_part = H
+    if s < 0:
         # the bow hand: the fist is modelled turned up a little more at the wrist, so the bow stands nearly upright
-        Hf = Fo.sub(RX(-WRIST_L), (s * cx, 0.0, WRIST_Z))
+        Hf = Fo.sub(RX(-WRIST_BOW), (s * cx, 0.0, WRIST_Z))
         f(cx - 3.5, cx + 3.5, -4.4, 3.4, 49.0, 53.0, "glove_d")
-        grip = fist(Q, Hf, s)
+        grip = fist(H, Hf, s)
         P.bow_part = build_bow(Hf, grip, s)
     else:
-        JOINTS["HandR"] = tuple(float(v) for v in Fo.w((s * cx, -0.5, WRIST_Z)))
-        H = Part("HandR")
         grip = fist(H, Fo, s)
-        P.hand_part = H
         P.arrow_part = build_arrow(Fo, grip)
     return P, Q
 
 
-BOW_H, BOW_D = 66.0, 24.0                     # half length; how far the limbs come back from the grip toward the string
-BOW_NOCK = 0.80                               # the string leaves the limbs at this share of the half length
+BOW_PX = 6.0                                  # one "pixel" of the bow: a 7.5 cm cube (the limbs are one thick, two deep)
+# how far each pixel row of a limb stands back from the grip toward the string, in pixels, from the grip out to the tip:
+# Minecraft's deep D, stepped (flat through the grip, then back faster and faster)
+BOW_ROWS = (0.0, 0.0, 0.5, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0)
+BOW_H = BOW_PX * len(BOW_ROWS)                # half length: 66 u, 1.65 m in all (as his bow was)
+BOW_D = BOW_PX * BOW_ROWS[-1]                 # how far the tips stand back from the grip: 24 u
+BOW_NOCK = (BOW_H - 0.5 * BOW_PX) / BOW_H     # the string is tied at the middle of each tip pixel
 BOW_R = np.eye(3)                             # the bow frame as modelled (set by build_bow)
 BOW_CANT = 82.0                               # the string's side is turned this far outward from the forearm (it clears the vambrace)
 
 
-def bow_curve(z):
-    """How far the limb stands back (toward the string) at z along the bow: out to the nock, then recurving forward."""
-    t = np.minimum(np.abs(z) / BOW_H, 1.0)
-    a = BOW_D * (t / BOW_NOCK) ** 1.55
-    b = BOW_D * (1.0 - 0.55 * (np.maximum(t - BOW_NOCK, 0.0) / (1.0 - BOW_NOCK)) ** 1.2)
-    return np.where(t <= BOW_NOCK, a, b)
-
-
 def build_bow(Hf, grip, s):
-    """The big recurve bow as its own part, origin at the middle of the grip, modelled as it sits in his left fist (the
-    archer troop's bow, a sixth longer: 1.65 m). Its frame: +z up the upper limb, +y from the grip toward the string, x
-    through its thickness. Brown limbs with gold bands and studs, a gold block with a pale stone on each tip, a grip
-    wrapped in cream cord."""
+    """The bow as its own part, origin at the middle of the grip, modelled as it sits in his right fist. Its frame: +z up
+    the upper limb, +y from the grip toward the string, x through its thickness.
+
+    MINECRAFT'S BOW in this game's blocks (the owner's references, 2026-12-07; the vanilla item's 16 px sprite: a dark
+    wooden D, a lighter line along it, pale tips, a grey string): each limb is a run of stepped 7.5 cm pixel rows, dark
+    wood on the belly (the far side from the string), the wood's lit colour on the string side with a tan highlight on
+    every other row, a pale tan tip block with a notch for the string; the grip is wrapped in iron grey with a small
+    metal fitting at its middle and an arrow shelf above the fist; the string runs from tip to tip."""
     JOINTS["Bow"] = tuple(float(v) for v in grip)
     P = Part("Bow")
     c, sn = math.cos(math.radians(BOW_CANT)), math.sin(math.radians(BOW_CANT))
@@ -1035,44 +1041,49 @@ def build_bow(Hf, grip, s):
     B = Frame(np.stack([bx, by, bz], axis=1), grip)
     P.frame = B
     BOW_R[:] = B.R
-    g = Grid(B, -3, 3, -9, 36, -69, 69, cs=3)
-    Y, Z = g.Y, g.Z
-    y0, y1 = bow_curve(Z - 1.5), bow_curve(Z + 1.5)
-    limb = (Y > np.minimum(y0, y1) - 3.0) & (Y < np.maximum(y0, y1) + 3.0) & (np.abs(Z) < BOW_H) & (np.abs(Z) > 6)
-    g.fill(limb, "wood")
-    AZ = np.abs(Z)
-    g.paint(limb & (((AZ > 9) & (AZ < 12)) | ((AZ > 27) & (AZ < 30)) | ((AZ > 45) & (AZ < 48))), "gold")    # gold bands along the limbs
-    g.paint(limb & (AZ > 60), "gold")                                                    # gold tips
-    emit(P, g, lim=((6, 6), (6, 9), (6, 15)), pref="z", lims={"gold": ((6, 6), (6, 9), (3, 6))}, shade=0.5, proud_p=0.3, seed=91)
     b = lambda *q, **k: P.blk(B, *q, **k)
-    for i, z in enumerate((-8.0, -2.8, 2.8)):                 # the grip, wrapped: leather under the fist, cream cord either side
-        b(-3.0, 3.0, -3.6, 3.6, z, z + (5.2 if i != 1 else 5.6), ("cream_d", "belt", "cream")[i], bevel=0.12)
-    for z in (9.0, 27.0, 45.0, -12.0, -30.0, -48.0):          # lips of the gold bands
-        y = float(bow_curve(np.array(z + 1.5)))
-        b(-3.6, 3.6, y - 4.0, y + 4.0, z, z + 3.0, "gold_l")
+    px, hx = BOW_PX, 3.0
+    n = len(BOW_ROWS)
     for sg in (1.0, -1.0):
-        for az in (19.0, 37.0):                               # square gold studs on both faces of each limb
-            y = float(bow_curve(np.array(az)))
-            b(-3.9, 3.9, y - 2.0, y + 2.0, sg * az - 2.0, sg * az + 2.0, "gold", bevel=0.15)
-        yt = float(bow_curve(np.array(BOW_H)))                # the tips: a gold block, a lighter cap, a pale stone on each face
-        z0, z1 = sorted((sg * (BOW_H - 3.0), sg * (BOW_H + 5.0)))
-        b(-4.4, 4.4, yt - 4.6, yt + 4.6, z0, z1, "gold")
-        z0, z1 = sorted((sg * (BOW_H + 5.0), sg * (BOW_H + 6.4)))
-        b(-3.2, 3.2, yt - 3.4, yt + 3.4, z0, z1, "gold_l")
-        zc = sg * (BOW_H + 1.0)
-        b(-5.0, 5.0, yt - 1.8, yt + 1.8, zc - 1.8, zc + 1.8, "gem_w", bevel=0.15)
-    # the string: a thin line of blocks from nock to nock, as two parts (upper and lower half), each with its origin
-    # where it leaves the limb: the engine swings and stretches them to the drawing hand
-    ys = BOW_D + 0.4
+        for i in range(1, n):
+            yc, yp = px * BOW_ROWS[i], px * BOW_ROWS[i - 1]
+            z0, z1 = sorted((sg * px * i, sg * px * (i + 1)))
+            if i == n - 1:
+                # the tip: a pale block a little proud of the limb, a paler cap, the dark notch the string is tied in
+                b(-hx - 0.5, hx + 0.5, yc - 3.4, yc + 3.4, z0, z1, "bow_t", bevel=0.12)
+                zc0, zc1 = sorted((sg * (BOW_H - 0.2), sg * (BOW_H + 1.6)))
+                b(-hx + 0.6, hx - 0.6, yc - 2.2, yc + 2.2, zc0, zc1, "bow_l", bevel=0.15)
+                zn0, zn1 = sorted((sg * (px * i + 2.0), sg * (px * i + 4.0)))
+                b(-hx - 0.9, hx + 0.9, yc + 1.4, yc + 3.8, zn0, zn1, "bow_d", bevel=0.15)
+                continue
+            # two pixels deep: the belly dark (reaching back to the row before it, so the steps stay joined), the
+            # string side lit, tan on every other row: Minecraft's two-tone line along the limb
+            lit = "bow_l" if i % 2 == 0 else "bow"
+            tint = (1.0, 0.94, 1.05)[i % 3]
+            b(-hx, hx, min(yc, yp) - 3.0, yc - 0.6, z0, z1, "bow_d", bevel=0.1, tint=tint)
+            b(-hx - 0.3, hx + 0.3, yc - 0.6, yc + 3.2, z0, z1, lit, bevel=0.1, tint=tint)
+    # the grip: dark wood under an iron-grey wrap in three bands, a lighter collar at each end, the small metal fitting
+    # at its middle on the belly, and the arrow shelf above the fist on the string side
+    b(-hx, hx, -3.0, 3.0, -px, px, "bow_d", bevel=0.1)
+    for z0, z1, nm in ((-8.0, -2.6, "steel_d"), (-2.6, 2.6, "steel_dd"), (2.6, 8.0, "steel_d")):
+        b(-hx - 0.7, hx + 0.7, -3.7, 3.7, z0, z1, nm, bevel=0.12)
+    for z0, z1 in ((8.0, 10.6), (-10.6, -8.0)):
+        b(-hx - 1.1, hx + 1.1, -4.1, 4.1, z0, z1, "steel_l", bevel=0.15)
+    b(-1.6, 1.6, -5.2, -3.6, -1.6, 1.6, "steel_ll", bevel=0.15)          # the fitting
+    b(-0.8, 0.8, -5.8, -5.0, -0.8, 0.8, "steel", bevel=0.15)
+    b(-hx - 0.4, hx + 0.4, 3.0, 5.2, 10.6, 12.0, "steel", bevel=0.15)    # the shelf
+    # the string: a line of blocks from tip to tip, as two parts (upper and lower half), each with its origin where it
+    # leaves the limb: the engine swings and stretches them to the drawing hand
+    ys = BOW_D + 1.0
     zn = BOW_H * BOW_NOCK
     P.string_parts = {}
     for key, sg in (("BowStringU", 1.0), ("BowStringL", -1.0)):
         JOINTS[key] = tuple(float(v) for v in B.w((0.0, ys, sg * zn)))
         S = Part(key)
-        cuts = np.linspace(0.0, sg * zn, 5)
-        for i in range(4):
-            S.blk(B, -0.45, 0.45, ys - 0.45, ys + 0.45, cuts[i], cuts[i + 1], "string", bevel=0.2, tint=(1.0, 0.93)[i % 2], cull=False)
-        S.blk(B, -0.8, 0.8, ys - 0.8, ys + 0.8, 0.0, sg * 2.5, "belt_l", bevel=0.2, cull=False)     # the serving at the nocking point
+        cuts = np.linspace(0.0, sg * zn, 6)
+        for i in range(5):
+            S.blk(B, -0.6, 0.6, ys - 0.6, ys + 0.6, cuts[i], cuts[i + 1], "string", bevel=0.2, tint=(1.0, 0.9)[i % 2], cull=False)
+        S.blk(B, -0.95, 0.95, ys - 0.95, ys + 0.95, 0.0, sg * 2.5, "steel_d", bevel=0.2, cull=False)     # the serving at the nocking point
         P.string_parts[key] = S
     P.string_y = ys
     return P
@@ -1082,7 +1093,7 @@ ARROW_TIP, ARROW_NOCK = -40.0, 20.0           # along the arrow from the fist: t
 
 
 def build_arrow(Fo, grip):
-    """The loose arrow as its own part, origin where the right fist holds it; -z runs to the point (forward, across
+    """The loose arrow as its own part, origin where the left fist holds it; -z runs to the point (forward, across
     the forearm), as the King's sword does."""
     JOINTS["Arrow"] = tuple(float(v) for v in grip)
     P = Part("Arrow")
@@ -1102,14 +1113,14 @@ def build_arrow(Fo, grip):
 
 
 QUIVER_ARROWS = 11                            # arrows standing in the quiver
-QUIVER_TILT = -30.0                           # its mouth leans toward his right shoulder
+QUIVER_TILT = 30.0                            # its mouth leans toward his LEFT shoulder (his left hand takes the arrows)
 QUIVER_BACK = -9.0                            # ... and its foot stands back, along the slope of the cape
 QUIVER_MOUTH = 27.0                           # the rim, u above the part's joint along its length
 
 
 def build_quiver():
     """The big leather quiver slung across his back, outside the cape, with its arrows (part of the mesh): foot toward
-    his left hip, mouth up over his right shoulder. Three gold bands (foot, middle, rim), a gold plate with a pale stone
+    his right hip, mouth up over his left shoulder. Three gold bands (foot, middle, rim), a gold plate with a pale stone
     on its back, a full sheaf of cream-fletched arrows."""
     P = Part("Quiver")
     Qf = Frame(RY(QUIVER_TILT) @ RX(-QUIVER_BACK), P.joint)
@@ -1476,19 +1487,21 @@ def build_body(arms, head):
     # the sun medallion: plates on plates, petals and rays turned about its centre, a pale stone set as a diamond
     zc = 95.0
 
-    # the baldric (the quiver's strap): brown leather from his right shoulder, under the fur, across the breastplate
-    # (below the medallion) down to his left hip, in three lengths; a hollow gold diamond buckle on his right breast
+    # the baldric (the quiver's strap): brown leather from his LEFT shoulder, under the fur, across the breastplate
+    # (below the medallion) down to his right hip, in three lengths; a hollow gold diamond buckle on his left breast
+    # (built as it was for the other shoulder and mirrored in x: MIR)
+    MIR = -1
     bx, bz, bdeg = -1.0, 87.0, 39.0
-    FB = FT.sub(RY(bdeg), (bx, 0, bz))
+    FB = FT.sub(RY(-bdeg), (-bx, 0, bz))
     for (x0, x1, y0, nm) in ((-22.0, -7.0, -14.1, "belt"), (-7.0, 8.0, -14.1, "belt_l"), (8.0, 21.0, -12.6, "belt")):
-        P.blk(FB, bx + x0, bx + x1, y0, y0 + 3.4, bz - 2.7, bz + 2.7, nm, bevel=0.12)
+        P.blk(FB, bx + x0, bx + x1, y0, y0 + 3.4, bz - 2.7, bz + 2.7, nm, bevel=0.12, sx=MIR)
     for x in (-19.0, 3.0, 15.0):                              # its studs
-        P.blk(FB, bx + x - 1.0, bx + x + 1.0, (-12.6 if x > 8 else -14.1) - 0.6, -11.0, bz - 1.0, bz + 1.0, "gold", bevel=0.15)
+        P.blk(FB, bx + x - 1.0, bx + x + 1.0, (-12.6 if x > 8 else -14.1) - 0.6, -11.0, bz - 1.0, bz + 1.0, "gold", bevel=0.15, sx=MIR)
     cb, sb = math.cos(math.radians(bdeg)), math.sin(math.radians(bdeg))
-    FD = FT.sub(RY(45.0), (bx - 9.5 * cb, 0, bz + 9.5 * sb))
+    FD = FT.sub(RY(-45.0), (-(bx - 9.5 * cb), 0, bz + 9.5 * sb))
     dx_, dz_ = bx - 9.5 * cb, bz + 9.5 * sb
     for (a0, a1, b0, b1, nm) in ((-3.6, 3.6, -3.6, -1.6, "gold"), (-3.6, 3.6, 1.6, 3.6, "gold_l"), (-3.6, -1.6, -1.6, 1.6, "gold"), (1.6, 3.6, -1.6, 1.6, "gold_d")):
-        P.blk(FD, dx_ + a0, dx_ + a1, -16.4, -14.2, dz_ + b0, dz_ + b1, nm, bevel=0.15)
+        P.blk(FD, dx_ + a0, dx_ + a1, -16.4, -14.2, dz_ + b0, dz_ + b1, nm, bevel=0.15, sx=MIR)
 
     def turned(deg):
         return FT.sub(RY(deg), (0, 0, zc))
@@ -1594,8 +1607,8 @@ WHOLE = ["Body", "Head", "ArmL", "ArmR", "LegL", "LegR", "Cape", "Quiver"]
 def wholes(parts):
     """The limbs as the single rigid pieces they are while every elbow, knee, wrist and cape hinge is at rest."""
     return {"Body": Combo(parts["Body"], parts["Chest"]), "Head": parts["Head"],
-            "ArmL": Combo(parts["ArmL"], parts["ForeL"], parts["Bow"], parts["BowStringU"], parts["BowStringL"]),
-            "ArmR": Combo(parts["ArmR"], parts["ForeR"], parts["HandR"], parts["Arrow"]),
+            "ArmL": Combo(parts["ArmL"], parts["ForeL"], parts["HandL"], parts["Arrow"]),
+            "ArmR": Combo(parts["ArmR"], parts["ForeR"], parts["HandR"], parts["Bow"], parts["BowStringU"], parts["BowStringL"]),
             "LegL": Combo(parts["LegL"], parts["ShinL"]), "LegR": Combo(parts["LegR"], parts["ShinR"]),
             "Cape": Combo(*[parts[k] for k in ORDER if k.startswith("Cape")]), "Quiver": parts["Quiver"]}
 
@@ -1607,8 +1620,9 @@ def build_jonathan():
         parts["Leg" + side], parts["Shin" + side] = build_leg(s_)
         parts["Arm" + side], parts["Fore" + side] = build_arm(s_)
     parts["HandR"] = parts["ArmR"].hand_part
-    parts["Arrow"] = parts["ArmR"].arrow_part
-    parts["Bow"] = parts["ArmL"].bow_part
+    parts["HandL"] = parts["ArmL"].hand_part
+    parts["Arrow"] = parts["ArmL"].arrow_part
+    parts["Bow"] = parts["ArmR"].bow_part
     parts.update(parts["Bow"].string_parts)
     parts["Head"] = build_head()
     parts["Quiver"] = build_quiver()
@@ -1617,7 +1631,7 @@ def build_jonathan():
         q.finalize()
     # (the fur mantle keeps clear of the arms' swing and the head's turn: the bare arms and the head, without the bow)
     parts["Body"], parts["Chest"] = [q.finalize() for q in build_body(
-        [Combo(parts["ArmL"], parts["ForeL"]), Combo(parts["ArmR"], parts["ForeR"], parts["HandR"])], parts["Head"])]
+        [Combo(parts["ArmL"], parts["ForeL"], parts["HandL"]), Combo(parts["ArmR"], parts["ForeR"], parts["HandR"])], parts["Head"])]
     missing = [k for k in ORDER if JOINTS.get(k) is None or k not in parts]
     assert not missing, missing
     print("sculpted in %.1f s" % (time.time() - t0))
@@ -1897,7 +1911,7 @@ def rig(obs):
 def pose(obs, bow_world=None, **ang):
     """Turn joints by degrees about x (Head: about z), keyed by the part's name in lower case: legl, shinl, arml, forel,
     handr, chest, head ...; a tuple (x, y, z) turns about all three axes; "cape" turns every top panel, "capelow" every
-    panel below. Positive swings a hanging limb backwards. Bow, Arrow and Quiver ride on their parents (ForeL, HandR,
+    panel below. Positive swings a hanging limb backwards. Bow, Arrow and Quiver ride on their parents (ForeR, HandL,
     Chest). bow_world = (axis, string_dir): turn the bow in the fist so it points that way in the world (previews)."""
     from mathutils import Matrix
     for key, ob in obs.items():
@@ -1950,10 +1964,10 @@ def stack(paths, out, W=1536, crops=None):
     print("stack", out)
 
 
-# the sheet's pose (previews only): the bow upright in the left fist, its string toward his body, as it is drawn there
-SHEET = dict(arml=(0.0, -26.0, 0.0), forel=-10.0, bow_world=((0.0, 0.0, 1.0), (-0.15, 1.0, 0.0)))
-WALK = dict(legl=30, shinl=-10, legr=-25, shinr=35, arml=-30, forel=-25, armr=35, forer=10, chest=-6, cape=20, capelow=4)
-JUMP = dict(legl=-55, shinl=85, legr=-40, shinr=75, arml=-35, forel=-20, armr=-150, forer=-30, chest=4, cape=32, capelow=10, head=0)
+# the sheet's pose (previews only): the bow upright in the right fist, its string toward his body (the sheet's, mirrored)
+SHEET = dict(armr=(0.0, 26.0, 0.0), forer=-10.0, bow_world=((0.0, 0.0, 1.0), (0.15, 1.0, 0.0)))
+WALK = dict(legl=30, shinl=-10, legr=-25, shinr=35, armr=-30, forer=-25, arml=35, forel=10, chest=-6, cape=20, capelow=4)
+JUMP = dict(legl=-55, shinl=85, legr=-40, shinr=75, armr=-35, forer=-20, arml=-150, forel=-30, chest=4, cape=32, capelow=10, head=0)
 
 
 def main():
@@ -1996,11 +2010,11 @@ def main():
     bow, arrow, quiver = parts["Bow"], parts["Arrow"], parts["Quiver"]
     bz, by = bow.frame.R[:, 2], bow.frame.R[:, 1]
     meta = dict(height=HEIGHT, radius=RADIUS, voxel=U, mesh_yaw=-90.0, stride=STRIDE,
-                elbow_l=ELBOW["L"], elbow_r=ELBOW["R"], wrist_l=WRIST_L,
+                elbow_l=ELBOW["L"], elbow_r=ELBOW["R"], wrist_r=WRIST_BOW,
                 cape=dict(cols=CAPE_COLS, rows=CAPE_ROWS),
                 parts={key: dict(mesh=PREFIX + key, pivot=pivot(key), parent=PARENT.get(key, "")) for key in ORDER},
                 # metres and unit vectors in Blender axes (+x his left, -y forward, z up), in the modelled rest pose
-                bow=dict(part="Bow", hand="L", parent=PARENT["Bow"], grip=pivot("Bow"),
+                bow=dict(part="Bow", hand="R", parent=PARENT["Bow"], grip=pivot("Bow"),
                          axis=r5(bz),                                     # along the bow, toward the upper limb
                          string_dir=r5(by),                               # from the grip toward the string (the archer's side)
                          shoot_dir=r5(-by),                               # the way an arrow on the string would fly
@@ -2008,7 +2022,7 @@ def main():
                          nock=r5(bow.frame.w((0, bow.string_y, 0)) * U),  # the middle of the string
                          string_ends=[r5(bow.frame.w((0, bow.string_y, sg * BOW_H * BOW_NOCK)) * U) for sg in (1, -1)],
                          string_parts=["BowStringU", "BowStringL"]),     # upper, lower: from its end to the middle
-                arrow=dict(part="Arrow", hand="R", parent=PARENT["Arrow"], grip=pivot("Arrow"),
+                arrow=dict(part="Arrow", hand="L", parent=PARENT["Arrow"], grip=pivot("Arrow"),
                            dir=r5(arrow.frame.R @ np.array([0.0, 0.0, -1.0])),         # from the fist to the point
                            length=round((ARROW_NOCK - ARROW_TIP) * U, 5), tip_offset=round(-ARROW_TIP * U, 5),
                            nock_offset=round(ARROW_NOCK * U, 5)),
@@ -2025,7 +2039,7 @@ def main():
         return
 
     to_preview(obs, parts)
-    obs["Arrow"].hide_render = True              # (his right hand is empty until he takes an arrow from the quiver)
+    obs["Arrow"].hide_render = True              # (his left hand is empty until he takes an arrow from the quiver)
     stage()
     rig(obs)
     Pv = V.PREVIEWS

@@ -50,6 +50,13 @@ class UStaticMeshComponent;
  * ShotInterval seconds, each archer on her own beat, until given another order; at a spot of the ground GroundShots
  * times.
  *
+ * THE OTHER HAND (Jonathan, the owner 2026-12-07: "the bow in his right hand"). A figure with a HandL part carries the
+ * bow in its RIGHT fist (Bow on ForeR) and draws with its left (the Arrow on HandL): the component then takes the right
+ * arm as its bow arm and the left as its string arm, and every sideways measure of the pose is mirrored (the chest's
+ * turn, the cheek the string comes back to, the elbows, the blow with the bow, the carry). Below, "L" names the BOW
+ * side and "R" the STRING side: her left and right, his right and left. The shot itself is the same: the arrow is
+ * solved from where its point is on the bow through the aim.
+ *
  * Console: vl.Bow draw 0|1 | shoot | lock | cancel | bash | aim X Y [Z] | off (the played archer), vl.ShootAt <who> X Y [Z] [shots],
  * vl.Archers (every archer's state and how she holds the bow), vl.ArcherLog 1.
  */
@@ -172,6 +179,13 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
 	float QuickScale = 0.7f;
+
+	/** MINECRAFT'S DRAW (Jonathan: 3). Its bow shows three pulling models: one as the pull starts, the next at 0.65 of
+	 *  the pull and the last at 0.9 (the item's "pulling" / "pull" predicates), the string further back in each. With
+	 *  3 here the string hand comes back in those three steps over the same DrawSeconds (a quick, eased move into each)
+	 *  instead of one even pull; 0: the even pull. Only how the draw is shown: the shot's clock is the same. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
+	int32 DrawStages = 0;
 
 	/** Seconds the bow arm takes to come up to the aim, or back down. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer")
@@ -353,7 +367,10 @@ private:
 	bool Defer(AActor* InTarget, bool bRun, bool bStay);
 	void TakePending(AVLKing* Unit);
 
-	// ---- the rig (found once): joints, and the figure's measures in its rest pose, cm, character space
+	// ---- the rig (found once): joints, and the figure's measures in its rest pose, cm, character space.
+	// "L" is the BOW side and "R" the STRING side: for a figure with the bow in its right hand (bMirror) they are its
+	// right and left parts
+	bool bMirror = false;
 	bool bSetup = false;
 	bool bBroken = false;
 	UPROPERTY(Transient)

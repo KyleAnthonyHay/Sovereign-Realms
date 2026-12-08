@@ -3243,8 +3243,9 @@ reaching the hilt (`UpdateSword`). Tuning is on the actor (Details, category Vox
 ## Jonathan, the archer prince (the second hero)
 
 The owner's sheet: `References/StyleRefs/Jonathan_turnaround.png`. A young bearded man with a big brown afro, King
-David's armour, fur mantle and green cape, a brown baldric, a big recurve bow in his left hand and a full quiver on
-his back.
+David's armour, fur mantle and green cape, a brown baldric, a big bow in his **right** hand (the owner, 2026-12-07:
+"put the bow in Jonathan's right hand instead of his left"; his left hand takes the arrows and draws the string) and
+a full quiver on his back, its mouth over his left shoulder.
 
 - **Buying him** (the owner's call, 2026-11-24). Not at the start: King David is the starting hero. Jonathan is
   always in the hero list (the top bar's hero chip opens it whenever you have a castle): **locked** and greyed
@@ -3300,6 +3301,26 @@ his back.
   -> `/Game/Voxel/Troops/Jonathan/DA_Jonathan`. King David's joints and the archer's part names (Bow, BowStringU / L,
   Quiver, Arrow), so `AVLKing` swings him and `UVLArcherCombat` draws his bow with no code of his own. Not done: a
   portrait of his own (the HUD shows the archer's), far levels of detail, a place in the top bar next to the king.
+- **The bow in his right hand (2026-12-07).** In `jonathan.py` the bow rides on `ForeR` in the fist `HandR` (modelled
+  turned up at the wrist), the loose arrow is in a new part `HandL`, the quiver's mouth is over his left shoulder and
+  the baldric runs from that shoulder. `UVLArcherCombat` sees the `HandL` part and mirrors itself (`bMirror`): the
+  right arm is the bow arm and the left the string arm (a two-bone reach to the quiver, the nock and the string, as
+  before), and every sideways measure of the pose changes sign (the chest's turn, the cheek the string comes back
+  to, the elbows, the carry before the hip, the blow with the bow). The archer troops and the Spy have no `HandL` and
+  are as they were. The shot is unchanged: the arrow is still solved from its point on the bow through the aim, with
+  the same speeds, arcs and spread. The first-person view takes the same parts (`Bow`, `BowStringU` / `L`).
+- **The bow's look: Minecraft's** (the owner's references, 2026-12-07). The vanilla bow's sprite in this game's
+  blocks: a deep D of stepped 7.5 cm pixel rows (`BOW_ROWS`), dark wood on the belly, the lit wood on the string side
+  with a tan highlight on every other row, pale tips with a notch, an iron-grey grip wrap with a small fitting and an
+  arrow shelf, a light string from tip to tip; as long as it was (1.65 m), the string as far from the grip, so the
+  draw length is the same. **The draw goes in Minecraft's three pulling stages** (`UVLArcherCombat::DrawStages` 3,
+  his alone): the bow's item model changes as the pull starts, at 0.65 and at 0.9 of it, and the string hand comes
+  back in those three eased steps over the same `DrawSeconds`, the arrow on the string all the way. Importing him
+  without an open editor: `UnrealEditor-Cmd <project> -run=pythonscript -script=<a file that sets KING, DST, DA,
+  NO_LODS and runs import_king.py>`; a commandlet has no renderer, so the shared materials the script rebuilds
+  (`MI_King_*`, `M_KingFlash`, the dust) must be looked up instead of made (they were left as they are). His stats
+  picture: `render_clean.py -- Jonathan Enemy_Jonathan`, `codex_atlas.py`, `import_ui.py` with
+  `ONLY=['T_UI_CodexPortraits']`.
 
 ## Sounds
 

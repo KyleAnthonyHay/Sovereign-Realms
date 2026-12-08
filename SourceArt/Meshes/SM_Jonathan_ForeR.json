@@ -1,17 +1,17 @@
 {
  "name": "SM_Jonathan_ForeR",
- "faces": 439,
+ "faces": 460,
  "collision": "none",
  "bounds": [
   [
-   -0.1248,
-   -0.2037,
-   -0.3069
+   -0.1204,
+   -0.2912,
+   -0.2597
   ],
   [
-   0.0917,
-   0.0762,
-   0.0887
+   0.0969,
+   0.0801,
+   0.0842
   ]
  ],
  "lights": [],
@@ -22,6 +22,6 @@
  ],
  "part": "ForeR",
  "parent": "ArmR",
- "triangles": 878,
- "blocks": 49
+ "triangles": 920,
+ "blocks": 50
 }

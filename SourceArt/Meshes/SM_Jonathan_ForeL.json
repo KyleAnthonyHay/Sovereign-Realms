@@ -1,17 +1,17 @@
 {
  "name": "SM_Jonathan_ForeL",
- "faces": 563,
+ "faces": 392,
  "collision": "none",
  "bounds": [
   [
-   -0.0969,
-   -0.3936,
-   -0.2597
+   -0.0917,
+   -0.2037,
+   -0.3065
   ],
   [
-   0.1204,
-   0.0801,
-   0.0842
+   0.1248,
+   0.0762,
+   0.0887
   ]
  ],
  "lights": [],
@@ -22,6 +22,6 @@
  ],
  "part": "ForeL",
  "parent": "ArmL",
- "triangles": 1126,
- "blocks": 54
+ "triangles": 784,
+ "blocks": 46
 }

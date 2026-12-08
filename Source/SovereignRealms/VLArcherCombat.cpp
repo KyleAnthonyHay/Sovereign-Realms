@@ -68,6 +68,15 @@ namespace
 		OutFore = FQuat::FindBetweenNormals(OutUpper.RotateVector(Fore / L2), (Fist - Elbow).GetSafeNormal()) * OutUpper;
 	}
 
+	/** Minecraft's three pulling models as a draw (UVLArcherCombat::DrawStages): how far back the string is, 0..1, at
+	 *  P of the pull's time: the first stage as the pull starts, the second at 0.65, the last at 0.9. */
+	float ArcherStagedDraw(float P)
+	{
+		float V = 0.45f * ArcherSmooth(P / 0.2f);
+		V = FMath::Lerp(V, 0.78f, ArcherSmooth((P - 0.65f) / 0.12f));
+		return FMath::Lerp(V, 1.f, ArcherSmooth((P - 0.9f) / 0.1f));
+	}
+
 	bool ArcherInHands(const AVLKing* Unit)
 	{
 		return Unit && Unit->IsHeroMode() && Cast<APlayerController>(Unit->GetController()) != nullptr;
@@ -448,13 +457,21 @@ bool UVLArcherCombat::Setup(AVLKing* Unit)
 	}
 	if (!bSetup)
 	{
+		// (a figure with a HandL part holds the bow in its right hand: Jonathan. Then the bow side is its right arm
+		// and the string side its left)
+		bMirror = Unit->RigFind(TEXT("HandL")) >= 0;
+		const TCHAR* BowArm = bMirror ? TEXT("ArmR") : TEXT("ArmL");
+		const TCHAR* BowFore = bMirror ? TEXT("ForeR") : TEXT("ForeL");
+		const TCHAR* StringArm = bMirror ? TEXT("ArmL") : TEXT("ArmR");
+		const TCHAR* StringFore = bMirror ? TEXT("ForeL") : TEXT("ForeR");
+		const TCHAR* StringHand = bMirror ? TEXT("HandL") : TEXT("HandR");
 		Chest = Unit->GetJoint(TEXT("Chest"));
 		Head = Unit->GetJoint(TEXT("Head"));
-		ArmL = Unit->GetJoint(TEXT("ArmL"));
-		ForeL = Unit->GetJoint(TEXT("ForeL"));
-		ArmR = Unit->GetJoint(TEXT("ArmR"));
-		ForeR = Unit->GetJoint(TEXT("ForeR"));
-		HandR = Unit->GetJoint(TEXT("HandR"));
+		ArmL = Unit->GetJoint(BowArm);
+		ForeL = Unit->GetJoint(BowFore);
+		ArmR = Unit->GetJoint(StringArm);
+		ForeR = Unit->GetJoint(StringFore);
+		HandR = Unit->GetJoint(StringHand);
 		Bow = Unit->GetJoint(TEXT("Bow"));
 		StringU = Unit->GetJoint(TEXT("BowStringU"));
 		StringL = Unit->GetJoint(TEXT("BowStringL"));
@@ -462,11 +479,11 @@ bool UVLArcherCombat::Setup(AVLKing* Unit)
 		Quiver = Unit->GetJoint(TEXT("Quiver"));
 		iChest = Unit->RigFind(TEXT("Chest"));
 		iHead = Unit->RigFind(TEXT("Head"));
-		iArmL = Unit->RigFind(TEXT("ArmL"));
-		iForeL = Unit->RigFind(TEXT("ForeL"));
-		iArmR = Unit->RigFind(TEXT("ArmR"));
-		iForeR = Unit->RigFind(TEXT("ForeR"));
-		iHandR = Unit->RigFind(TEXT("HandR"));
+		iArmL = Unit->RigFind(BowArm);
+		iForeL = Unit->RigFind(BowFore);
+		iArmR = Unit->RigFind(StringArm);
+		iForeR = Unit->RigFind(StringFore);
+		iHandR = Unit->RigFind(StringHand);
 		iBow = Unit->RigFind(TEXT("Bow"));
 		iStringU = Unit->RigFind(TEXT("BowStringU"));
 		iStringL = Unit->RigFind(TEXT("BowStringL"));
@@ -525,19 +542,19 @@ bool UVLArcherCombat::Setup(AVLKing* Unit)
 		}
 		ArrowMesh = Unit->RigMesh(iArrow);
 		bArrowShown = true;
-		ShowArrow(false);           // her right hand is empty until she takes an arrow from the quiver
+		ShowArrow(false);           // her string hand is empty until she takes an arrow from the quiver
 		BuiltCant = -1000.f;
 	}
 	if (BuiltCant != BowCant)
 	{
 		// The bow is turned in the fist, about its own length, until its string lies BowCant degrees inside the
-		// forearm (towards her body when the forearm points ahead) instead of out to her left as it was modelled.
+		// forearm (towards her body when the forearm points ahead) instead of out to her side as it was modelled.
 		BuiltCant = BowCant;
 		const FVector ToElbow = (-GripL - BowAxis * FVector::DotProduct(-GripL, BowAxis)).GetSafeNormal(UE_SMALL_NUMBER, FVector::BackwardVector);
 		FVector Inside = FVector::CrossProduct(BowAxis, ToElbow);
-		if (Inside.Y < 0.f)
+		if (Inside.Y * (bMirror ? -1.f : 1.f) < 0.f)
 		{
-			Inside = -Inside;       // her right
+			Inside = -Inside;       // her right (his left: the bow is in his right hand)
 		}
 		const float C = FMath::DegreesToRadians(BowCant);
 		BowStringCanted = (ToElbow * FMath::Cos(C) + Inside * FMath::Sin(C)).GetSafeNormal();
@@ -1324,23 +1341,26 @@ void UVLArcherCombat::Pose(AVLKing* Unit, float Dt)
 	const FVector Up = FigQ.GetUpVector(), Fwd = FigQ.GetForwardVector(), Right = FigQ.GetRightVector();
 	const float W = ArcherSmooth(AimW);
 	const float Scale = bQuick ? FMath::Max(QuickScale, 0.1f) : 1.f;
+	// the bow in the right hand: every sideways measure of the pose is mirrored (Side -1)
+	const float Side = bMirror ? -1.f : 1.f;
 
-	// what the gait gave the bow arm (before it is changed)
+	// what the gait gave the bow arm (before it is changed; a right arm's roll is away from the body when negative)
 	const FRotator Gait = Unit->RigRelRotator(iArmL);
-	const float GaitSwing = FRotator::NormalizeAxis(Gait.Pitch), GaitOut = FRotator::NormalizeAxis(Gait.Roll);
+	const float GaitSwing = FRotator::NormalizeAxis(Gait.Pitch), GaitOut = Side * FRotator::NormalizeAxis(Gait.Roll);
 
-	// ---- a blow with the bow: wound back to her left, swept across her front, and back to the carry
+	// ---- a blow with the bow: wound back to her bow side, swept across her front, and back to the carry
 	float BashW = 0.f, BashYaw = 0.f;
 	if (BashTime >= 0.f)
 	{
 		const float U = FMath::Clamp(BashTime / FMath::Max(BashSeconds, 0.05f), 0.f, 1.f);
 		BashYaw = U < 0.3f ? FMath::Lerp(0.f, -65.f, ArcherSmooth(U / 0.3f)) : FMath::Lerp(-65.f, 60.f, 1.f - FMath::Square(1.f - FMath::Clamp((U - 0.3f) / 0.3f, 0.f, 1.f)));
+		BashYaw *= Side;
 		BashW = FMath::Min(ArcherSmooth(U / 0.2f), 1.f - ArcherSmooth((U - 0.7f) / 0.3f));
 	}
 	// ---- aiming: the chest side on, the head still on the target
 	if (W > 0.f || BashW > 0.f)
 	{
-		Unit->RigSetWorldRot(iChest, FQuat(Up, FMath::DegreesToRadians(ChestTwist * W + BashYaw * 0.5f * BashW)) * Unit->RigWorldRot(iChest));
+		Unit->RigSetWorldRot(iChest, FQuat(Up, FMath::DegreesToRadians(Side * ChestTwist * W + BashYaw * 0.5f * BashW)) * Unit->RigWorldRot(iChest));
 	}
 	if (W > 0.f)
 	{
@@ -1352,15 +1372,15 @@ void UVLArcherCombat::Pose(AVLKing* Unit, float Dt)
 	const FQuat ChestQ = Unit->RigWorldRot(iChest);
 
 	// ---- the bow arm. The bow is rigid in the fist, so where the bow is to stand decides the forearm.
-	// carried: upright before her left hip, leaning forward a little (more at a run), its string towards her body
+	// carried: upright before the hip of her bow side, leaning forward a little (more at a run), its string towards her body
 	const float Run = FMath::GetMappedRangeValueClamped(FVector2D(Unit->WalkSpeed, FMath::Max(Unit->RunSpeed, Unit->WalkSpeed + 1.f)), FVector2D(0.f, 1.f), float(Unit->GetVelocity().Size2D()));
 	const float Lean = FMath::DegreesToRadians(CarryTilt + RunTilt * Run);
 	const float In = FMath::DegreesToRadians(CarryStringIn);
-	const FQuat ForeCarry = ArcherFrame(Up * FMath::Cos(Lean) + Fwd * FMath::Sin(Lean), -Fwd * FMath::Cos(In) + Right * FMath::Sin(In)) * BowRestFrame;
-	const FQuat UpperCarry = ChestQ * FRotator(CarryArmPitch + CarrySwing * GaitSwing, 0.f, CarryArmOut + 0.3f * GaitOut).Quaternion();
+	const FQuat ForeCarry = ArcherFrame(Up * FMath::Cos(Lean) + Fwd * FMath::Sin(Lean), -Fwd * FMath::Cos(In) + Right * (Side * FMath::Sin(In))) * BowRestFrame;
+	const FQuat UpperCarry = ChestQ * FRotator(CarryArmPitch + CarrySwing * GaitSwing, 0.f, Side * (CarryArmOut + 0.3f * GaitOut)).Quaternion();
 	FQuat UpperQ = UpperCarry, ForeQ = ForeCarry;
 	const FVector Aim = FigQ.RotateVector(FRotator(AimPitch, 0.f, 0.f).Vector());
-	const FVector Cheek = (Head ? Unit->RigWorldLoc(iHead) : Unit->RigWorldLoc(iChest) + Up * 30.f) + FigQ.RotateVector(Anchor);
+	const FVector Cheek = (Head ? Unit->RigWorldLoc(iHead) : Unit->RigWorldLoc(iChest) + Up * 30.f) + FigQ.RotateVector(FVector(Anchor.X, Side * Anchor.Y, Anchor.Z));
 	if (W > 0.f)
 	{
 		// aimed: upright in the plane of the shot, the string straight back along it; the grip as far out along the
@@ -1382,7 +1402,7 @@ void UVLArcherCombat::Pose(AVLKing* Unit, float Dt)
 		// the bow held out like a staff, level, pointing where the swipe has got to
 		const float Yaw = FMath::DegreesToRadians(BashYaw);
 		const FVector Out = (Fwd * FMath::Cos(Yaw) + Right * FMath::Sin(Yaw)) * 0.97f + Up * 0.24f;
-		UpperQ = FQuat::Slerp(UpperQ, ChestQ * FRotator(58.f, BashYaw * 0.45f, 14.f).Quaternion(), BashW);
+		UpperQ = FQuat::Slerp(UpperQ, ChestQ * FRotator(58.f, BashYaw * 0.45f, Side * 14.f).Quaternion(), BashW);
 		ForeQ = FQuat::Slerp(ForeQ, ArcherFrame(Out, -Up) * BowRestFrame, BashW);
 	}
 	Unit->RigSetWorldRot(iArmL, UpperQ);
@@ -1407,8 +1427,8 @@ void UVLArcherCombat::Pose(AVLKing* Unit, float Dt)
 	{
 		const FVector QuiverAt = Quiver ? Unit->RigWorld(iQuiver).TransformPositionNoScale(QuiverAxis.GetSafeNormal() * (QuiverMouth + GrabAbove))
 			: Unit->RigWorldLoc(iArmR) - Fwd * 30.f + Up * 8.f;
-		const FVector PoleReach = Fwd * 0.3f + Right * 0.8f + Up * 0.6f;
-		const FVector PoleDraw = -Fwd * 0.5f + Right * 0.85f + Up * 0.05f;
+		const FVector PoleReach = Fwd * 0.3f + Right * (Side * 0.8f) + Up * 0.6f;
+		const FVector PoleDraw = -Fwd * 0.5f + Right * (Side * 0.85f) + Up * 0.05f;
 		FVector Goal = Full, Pole = PoleDraw;
 		switch (Phase)
 		{
@@ -1419,15 +1439,19 @@ void UVLArcherCombat::Pose(AVLKing* Unit, float Dt)
 		case EPhase::Nock:
 		{
 			const float U = ArcherSmooth(PhaseTime / FMath::Max(NockSeconds * Scale, 0.01f));
-			const FVector Round = (QuiverAt + Brace) * 0.5f + Right * 14.f + Up * 6.f;      // round her head, not through it
+			const FVector Round = (QuiverAt + Brace) * 0.5f + Right * (Side * 14.f) + Up * 6.f;      // round her head, not through it
 			Goal = FMath::Lerp(FMath::Lerp(QuiverAt, Round, U), FMath::Lerp(Round, Brace, U), U);
 			Pole = FMath::Lerp(PoleReach, PoleDraw, U);
 			break;
 		}
 		case EPhase::Draw:
-			Goal = FMath::Lerp(Brace, Full, ArcherSmooth(PhaseTime / FMath::Max(DrawSeconds * Scale, 0.01f)));
+		{
+			// (Minecraft's three pulling stages where asked for, else one even pull)
+			const float Pull = FMath::Clamp(PhaseTime / FMath::Max(DrawSeconds * Scale, 0.01f), 0.f, 1.f);
+			Goal = FMath::Lerp(Brace, Full, DrawStages >= 3 ? ArcherStagedDraw(Pull) : ArcherSmooth(Pull));
 			bStringHeld = true;
 			break;
+		}
 		case EPhase::Hold:
 			bStringHeld = true;
 			break;

@@ -43,13 +43,16 @@ void AVLTroop::BeginPlay()
 			Bow->ArrowSpeed = VLRules::JonathanArrowSpeed;
 			Bow->ArrowDamage = Rules.Damage;
 			Bow->ShotInterval = VLRules::JonathanShotInterval;
-			// his quiver (SM_Jonathan.json "quiver"): bigger than hers, slung across the back outside the cape
-			Bow->QuiverAxis = FVector(0.15643f, 0.49384f, 0.85543f);
+			// his quiver (SM_Jonathan.json "quiver"): bigger than hers, slung across the back outside the cape, its
+			// mouth over his LEFT shoulder (the bow is in his right hand, the owner 2026-12-07: his left takes the arrows)
+			Bow->QuiverAxis = FVector(0.15643f, -0.49384f, 0.85543f);
 			Bow->QuiverMouth = 33.75f;
 			Bow->GrabAbove = 26.f;
 			// the bow carried a little further out and forward: clear of the fur mantle on his shoulders
 			Bow->CarryArmOut = 16.f;
 			Bow->CarryArmPitch = 32.f;
+			// Minecraft's draw: the string comes back in its bow's three pulling stages
+			Bow->DrawStages = 3;
 		}
 	}
 	else if (KindId() == EVLUnitKind::Archer)
