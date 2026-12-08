@@ -1,0 +1,312 @@
+{
+ "name": "V2Slice",
+ "rect": [
+  -320.0,
+  -240.0,
+  -80.0,
+  80.0
+ ],
+ "mask": {
+  "x0": -320.0,
+  "y0": -240.0,
+  "size": 320.0
+ },
+ "chunks": {
+  "ground": [
+   "SM_V2Slice_Ground_0_1",
+   "SM_V2Slice_Ground_1_1",
+   "SM_V2Slice_Ground_2_1",
+   "SM_V2Slice_Ground_0_2",
+   "SM_V2Slice_Ground_1_2",
+   "SM_V2Slice_Ground_2_2",
+   "SM_V2Slice_Ground_0_3",
+   "SM_V2Slice_Ground_1_3",
+   "SM_V2Slice_Ground_2_3",
+   "SM_V2Slice_Ground_0_4",
+   "SM_V2Slice_Ground_1_4",
+   "SM_V2Slice_Ground_2_4"
+  ],
+  "facing": [
+   "SM_V2Slice_Facing_0_2",
+   "SM_V2Slice_Facing_0_3",
+   "SM_V2Slice_Facing_1_-1",
+   "SM_V2Slice_Facing_1_0",
+   "SM_V2Slice_Facing_1_1",
+   "SM_V2Slice_Facing_1_2",
+   "SM_V2Slice_Facing_2_0",
+   "SM_V2Slice_Facing_2_1",
+   "SM_V2Slice_Facing_2_2",
+   "SM_V2Slice_Facing_3_0",
+   "SM_V2Slice_Facing_3_1",
+   "SM_V2Slice_Facing_3_2",
+   "SM_V2Slice_Facing_4_1",
+   "SM_V2Slice_Facing_4_2"
+  ],
+  "scatter": [
+   "SM_V2Slice_Scatter_0_0",
+   "SM_V2Slice_Scatter_0_1",
+   "SM_V2Slice_Scatter_0_2",
+   "SM_V2Slice_Scatter_1_0",
+   "SM_V2Slice_Scatter_1_1",
+   "SM_V2Slice_Scatter_1_2",
+   "SM_V2Slice_Scatter_2_0",
+   "SM_V2Slice_Scatter_2_1",
+   "SM_V2Slice_Scatter_2_2",
+   "SM_V2Slice_Scatter_3_0",
+   "SM_V2Slice_Scatter_3_1",
+   "SM_V2Slice_Scatter_3_2"
+  ],
+  "pebbles": [
+   "SM_V2Slice_Pebbles_0_5",
+   "SM_V2Slice_Pebbles_0_6",
+   "SM_V2Slice_Pebbles_0_7",
+   "SM_V2Slice_Pebbles_1_4",
+   "SM_V2Slice_Pebbles_1_5",
+   "SM_V2Slice_Pebbles_1_6",
+   "SM_V2Slice_Pebbles_2_7",
+   "SM_V2Slice_Pebbles_2_8",
+   "SM_V2Slice_Pebbles_3_1",
+   "SM_V2Slice_Pebbles_3_5",
+   "SM_V2Slice_Pebbles_3_6",
+   "SM_V2Slice_Pebbles_3_7",
+   "SM_V2Slice_Pebbles_3_8",
+   "SM_V2Slice_Pebbles_4_0",
+   "SM_V2Slice_Pebbles_4_1",
+   "SM_V2Slice_Pebbles_4_2",
+   "SM_V2Slice_Pebbles_4_4",
+   "SM_V2Slice_Pebbles_4_5",
+   "SM_V2Slice_Pebbles_4_6",
+   "SM_V2Slice_Pebbles_4_7",
+   "SM_V2Slice_Pebbles_4_8",
+   "SM_V2Slice_Pebbles_5_0",
+   "SM_V2Slice_Pebbles_5_1",
+   "SM_V2Slice_Pebbles_5_2",
+   "SM_V2Slice_Pebbles_5_3",
+   "SM_V2Slice_Pebbles_5_4",
+   "SM_V2Slice_Pebbles_5_5",
+   "SM_V2Slice_Pebbles_5_6",
+   "SM_V2Slice_Pebbles_5_7",
+   "SM_V2Slice_Pebbles_5_8",
+   "SM_V2Slice_Pebbles_6_1",
+   "SM_V2Slice_Pebbles_6_2",
+   "SM_V2Slice_Pebbles_6_3",
+   "SM_V2Slice_Pebbles_6_4",
+   "SM_V2Slice_Pebbles_6_5",
+   "SM_V2Slice_Pebbles_6_6",
+   "SM_V2Slice_Pebbles_6_8",
+   "SM_V2Slice_Pebbles_7_0",
+   "SM_V2Slice_Pebbles_7_1",
+   "SM_V2Slice_Pebbles_7_2",
+   "SM_V2Slice_Pebbles_7_3",
+   "SM_V2Slice_Pebbles_7_4",
+   "SM_V2Slice_Pebbles_7_5",
+   "SM_V2Slice_Pebbles_7_6",
+   "SM_V2Slice_Pebbles_7_8",
+   "SM_V2Slice_Pebbles_8_1",
+   "SM_V2Slice_Pebbles_8_2",
+   "SM_V2Slice_Pebbles_8_3",
+   "SM_V2Slice_Pebbles_8_4",
+   "SM_V2Slice_Pebbles_8_5",
+   "SM_V2Slice_Pebbles_9_1",
+   "SM_V2Slice_Pebbles_9_2",
+   "SM_V2Slice_Pebbles_9_4",
+   "SM_V2Slice_Pebbles_9_5",
+   "SM_V2Slice_Pebbles_10_1",
+   "SM_V2Slice_Pebbles_10_3",
+   "SM_V2Slice_Pebbles_10_4",
+   "SM_V2Slice_Pebbles_10_5",
+   "SM_V2Slice_Pebbles_10_6",
+   "SM_V2Slice_Pebbles_11_4",
+   "SM_V2Slice_Pebbles_11_5",
+   "SM_V2Slice_Pebbles_11_6",
+   "SM_V2Slice_Pebbles_11_7"
+  ],
+  "flowers": [
+   "SM_V2Slice_Flowers_0_0",
+   "SM_V2Slice_Flowers_0_1",
+   "SM_V2Slice_Flowers_0_2",
+   "SM_V2Slice_Flowers_1_0",
+   "SM_V2Slice_Flowers_1_1",
+   "SM_V2Slice_Flowers_1_2",
+   "SM_V2Slice_Flowers_2_0",
+   "SM_V2Slice_Flowers_2_1",
+   "SM_V2Slice_Flowers_2_2",
+   "SM_V2Slice_Flowers_3_0",
+   "SM_V2Slice_Flowers_3_1",
+   "SM_V2Slice_Flowers_3_2"
+  ],
+  "plants": [
+   "SM_V2Slice_Plants_0_0",
+   "SM_V2Slice_Plants_0_1",
+   "SM_V2Slice_Plants_0_2",
+   "SM_V2Slice_Plants_1_0",
+   "SM_V2Slice_Plants_1_1",
+   "SM_V2Slice_Plants_1_2",
+   "SM_V2Slice_Plants_2_0",
+   "SM_V2Slice_Plants_2_1",
+   "SM_V2Slice_Plants_2_2",
+   "SM_V2Slice_Plants_3_0",
+   "SM_V2Slice_Plants_3_1",
+   "SM_V2Slice_Plants_3_2"
+  ],
+  "ferns": [
+   "SM_V2Slice_Ferns_0_2",
+   "SM_V2Slice_Ferns_1_0",
+   "SM_V2Slice_Ferns_1_1",
+   "SM_V2Slice_Ferns_1_2",
+   "SM_V2Slice_Ferns_2_0",
+   "SM_V2Slice_Ferns_2_1",
+   "SM_V2Slice_Ferns_2_2",
+   "SM_V2Slice_Ferns_3_0",
+   "SM_V2Slice_Ferns_3_1",
+   "SM_V2Slice_Ferns_3_2"
+  ],
+  "blockers": [
+   "SM_V2Slice_Decor_Col"
+  ]
+ },
+ "props": [
+  {
+   "mesh": "SM_RD_Crane",
+   "pos": [
+    -250.0,
+    -25.0,
+    7.5
+   ],
+   "yaw": 20.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Shed",
+   "pos": [
+    -231.0,
+    -30.0,
+    7.5
+   ],
+   "yaw": 60.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    -244.0,
+    -29.0,
+    7.5
+   ],
+   "yaw": 200.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    -234.0,
+    -19.0,
+    7.5
+   ],
+   "yaw": 10.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Pallet_A",
+   "pos": [
+    -236.5,
+    -16.0,
+    7.5
+   ],
+   "yaw": -8.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Pallet_B",
+   "pos": [
+    -252.0,
+    -18.0,
+    7.5
+   ],
+   "yaw": 80.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    -229.0,
+    -24.0,
+    7.5
+   ],
+   "yaw": 30.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    -247.0,
+    -33.0,
+    7.5
+   ],
+   "yaw": 15.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -233.5,
+    -26.0,
+    7.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -244.5,
+    -37.0,
+    7.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -236.0,
+    -37.0,
+    7.5
+   ],
+   "yaw": 180.0,
+   "scale": 1.0
+  }
+ ],
+ "counts": {
+  "Rubble": 1851,
+  "Pebble": 4540,
+  "Cobble": 1538,
+  "CutBlock": 6,
+  "Grass": 29240,
+  "Weed": 287,
+  "TallGrass": 1132,
+  "Fern": 335,
+  "Bluebell": 2182,
+  "WhiteFlower": 2079,
+  "Poppy": 706,
+  "Bush": 212
+ },
+ "stats": {
+  "blocks": 5627,
+  "things": 44108,
+  "quads": 1120319,
+  "decor_blockers": 2068
+ },
+ "focus": {
+  "slice": [
+   -200.0,
+   -92.0,
+   8.75
+  ],
+  "untouched": [
+   200.0,
+   104.0,
+   15.88
+  ]
+ }
+}

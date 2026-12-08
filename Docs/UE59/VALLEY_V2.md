@@ -183,3 +183,26 @@ What the dressing tools can read:
   faces is `foot`, moss in shelter `sunf < 0` or `wet`, plants on edges `brink` and `ledge`. Add them to the `.npz`
   in `main()` when a tool wants them.
 - `Saved/Valley2/scatter.json` + `scatter.f32` (not in git; the plan writes them): a mesh's x, y, z, yaw, scale.
+
+## The redesign's slice (phase B, 7 Dec 2026): tried, measured, taken out again
+
+`Tools/redesign/v2slice_plan.py` + `build_v2slice.py` put a slice of V2 into the new look inside this level:
+x -320 .. -80, y -240 .. 80 (240 x 320 m: twelve whole 80 m ground chunks, the smallest block of them that holds the
+west quarry, the south-west base, the west bridge and the terraces between). The slice's heights are V2's own, so
+navigation, pads and the walk flood did not change. What it did: the twelve ground actors took `M_RD_Ground` meshes
+(masks at 25 cm from `mat`, `wet`, the paths, the water's banks, the quarry's yard); 5,627 cut blocks faced every
+face a metre high or more; 44,108 things were dressed by rule (thinned beside V2's own cover); 2,068 blockers; the
+quarry got the kit's crane, shed, cart, pallets and lantern posts (V2's own mine actor kept).
+
+**It failed the frame cap by far and is not in the level.** At the 300 m view at noon in a plain match with 200
+troops fighting: with the slice 6.6 fps (GPU 189 ms, render thread 236 ms), and the untouched north-east 10 fps
+with it in the level; without it 31 fps (GPU 15.6 ms, render thread 32 ms) and the north-east 52 fps (11.9 / 19).
+The cost is the level's as a whole, not the view's, which points at the shadow maps or the Lumen scene taking the
+dressing (a million quads of small separate boxes in Nanite: flowers, rubble, facing), not at what is on screen. Not
+found yet. `UNDO=True; exec(build_v2slice.py)` took it out; the committed level is V2's own.
+Pictures of it while it was in: `Saved/Screenshots/VL/harness/valley2_sheet.png`, `valley2_vs_valley2ne_<time>.png`,
+`valley2_vs_valley_<time>.png`.
+
+Not done in the slice: the taller terrace faces (6 to 9 m: they need the plan's terraces and ramps authored again,
+with the walk flood), trees into the forest's instances beyond what V2 already has there (V2's trees are already
+`AVLForest`'s), taking V2's old cover out of the slice, the bridge's timber, the walk check.

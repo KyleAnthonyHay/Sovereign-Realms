@@ -290,3 +290,19 @@ with a lower noon sun gets more gold and went orange).
   ferns and flowers stamp `MaskB`'s alpha, which the ground draws as dark green flecks (`CoverTint`). `GrassTint`
   brings the meadow down to the game's trees.
 - **No crowns over the yard** (they hid the troops from the overview; the silhouette pass painted them yellow).
+
+## Phase B (7 Dec 2026, night): the V2 slice, and what it taught
+
+The slice of Valley V2 (`Docs/UE59/VALLEY_V2.md`, "The redesign's slice") was built with this kit and **failed the
+frame cap by a wide margin** (6.6 fps against 31 at the 300 m view), so it was taken out again. What scales and what
+does not, as far as it was measured:
+
+- The ground material and its masks scale: a 320 m square at 25 cm is two 1280 x 1280 masks; V2's `mat`, `wet`, paths
+  and water give the layers with no hand work.
+- **Baking the dressing as geometry does not scale as it stands.** 614 k quads were fine on the 112 m test map; 1.1 M
+  quads of small separate boxes in a real map cost the whole level its frame rate, whatever the camera looked at.
+  Before the next try: the facing as instanced block meshes (a few dozen block shapes, instanced) or merged per face
+  into one skin; flowers and stones as the forest's instances with a cull distance; nothing of it in the Lumen scene
+  or the distance fields; and the harness's frame cost read on the slice before anything else is built on it.
+- The harness's frame cost needs a warm-up block before it (the first block after loading reads several times too
+  high) and a plain match (the Test World's own armies fight in the south-west town and confound it).

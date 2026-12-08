@@ -121,7 +121,7 @@ RULES = dict(
 )
 
 
-def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_ledge=None, tree_d=None, density=1.0, window=None):
+def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_ledge=None, tree_d=None, density=1.0, window=None, allow=None):
     """H, F (analyse) on the height grid; L (ground_layers) on the mask grid, mask_f times as fine. keep_out: [(x, y, r)]
     where nothing is put (props' feet). is_ledge: bool on the height grid (a bench's top). tree_d: metres to the nearest
     trunk (ferns and bluebells like the shade there). window: (x0, y0, x1, y1) to dress only that part.
@@ -151,6 +151,8 @@ def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_l
     ok = np.ones(PX.shape, bool)
     for (kx, ky, kr) in keep_out:
         ok &= np.hypot(PX - kx, PY - ky) > kr
+    if allow is not None:                                          # (bool on the height grid: where anything may be put at all)
+        ok &= allow[i, j]
     # a point is not put astride a step: its cell and the cells round it at one height (or it would hang or sink)
     flat = (ndi.maximum_filter(H, size=3, mode="nearest") - ndi.minimum_filter(H, size=3, mode="nearest"))[i, j] < 0.2
     area = step * step * density

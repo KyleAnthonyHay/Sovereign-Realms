@@ -40,6 +40,9 @@ SHOTS = os.path.join(ROOT, "Saved", "Screenshots", "VL")
 MAPS = dict(
     # (park: where the player's own unit is put first, out of the battle: a hero who is struck takes the camera back)
     lookmine=dict(url="/Game/Maps/L_LookMine?Match=1?Difficulty=0", focus=(0.0, 22.0, 0.0), bearing=0.0, park=(-48.0, 88.0)),
+    # Valley V2: the redesign's slice (the south-west: quarry, base, bridge) and its untouched mirror in the north-east
+    valley2=dict(url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0?TestWorld=1", focus=(-200.0, -92.0, 8.75), bearing=0.0),
+    valley2ne=dict(url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0?TestWorld=1", focus=(200.0, 104.0, 15.88), bearing=180.0),
     valley=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0?TestWorld=1", focus=(18.0, -262.0, 43.0), bearing=20.0),
 )
 # name: (distance from the focus in metres, degrees looked down, field of view)
