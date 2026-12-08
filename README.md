@@ -3592,6 +3592,25 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
     noon and night look the same at every zoom. All of it `vl.DN.Set <name> <value>`. Pictures of the second pass:
     `haze_v1_*` (the first pass) against `haze_v2_*`, and the far half of the screen side by side in
     `haze_farhalf_valley_*.png`.
+- **Lighter shadows** (the owner, 2026-12-07: "shadows are a little bit too deep for my liking overall ... lighten up
+  the shadows a bit, or reduce the contrast"; the Valley at noon from half way up, the trees' shadows and the forest
+  floor near black). What is in shadow is lit by the sky light alone, and it was too weak beside the sun; the film
+  curve's toe then pressed what little there was to black. Lumen's occlusion, its bounce and the canopy were each tried
+  alone and were not it. Measured from the same views (linear luminance): the trees' shadows on the grass were 1/16 of
+  the sunlit grass on the Valley at noon, a shaded cliff 1/11 of the sunlit plateau on RealmV2; now 1/3.8 and 1/4.4,
+  the shade green (and blue on stone), not black, the sun still warm beside it. On every map and at every hour:
+  - *The sky light* is `ShadeSky` 2.6 times what it was by day, `ShadeSkyGold` 1.4 while the sun is low (the low sun's
+    fill span, `LowSunFrom` .. `LowSunTo`: it is already lifted there), `ShadeSkyNight` 1.2 at night (on top of
+    `NightSky`). A level built at golden hour (the Valley) takes `ShadeSkyNoonGold` 1.1 more at its midday (its eased
+    sky, `NoonSkyPlain`, took light from the sky light too). The Redesign levels' `RdSky` is multiplied the same way.
+  - *The leak*: under a canopy or between walls `ShadeLeak` 0.1 of the sky comes through anyway (Lumen's skylight
+    leaking), so the forest floor is dim green.
+  - *The curve*: the gamma of the grade's shadow range only, `ShadeGamma` 1.15 by day, `ShadeGammaNight` 1.06 at night;
+    sunlit ground is untouched. `ShadeToe` (0.55, the engine's) and `ShadeContrast` (1) are there to tune with and
+    do nothing as they are: both wash the colours grey.
+  - The sun, the moon, the torches and lamps, the troops' rim light and the haze off the view are as they were.
+    Pictures: `Saved/Screenshots/VL/shade_before_*` / `shade_after_*` (the Valley at noon, golden hour and night, its
+    trees' shadows at noon, RealmV2 at noon).
 - **The Battlefield camera and what stands in its way** (the owner, 2026-12-06: "go over big things, fade small
   things"; `UVLCameraGround::SightRise`, `RoofAt`, `SetSight`). *Big* (the terrain, and whatever is 3 m high and 2.5 m
   wide that is not a tree, bush, rock or unit): fourteen traces down along the line from the focus to the eye and four

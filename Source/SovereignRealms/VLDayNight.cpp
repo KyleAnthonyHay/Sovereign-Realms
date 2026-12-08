@@ -405,6 +405,10 @@ void UVLDayNight::Find()
 		S.bOverride_ColorContrast = true;
 		S.bOverride_ColorGain = true;
 		S.bOverride_BloomIntensity = true;
+		// (the shade: Apply)
+		S.bOverride_LumenSkylightLeaking = true;
+		S.bOverride_FilmToe = true;
+		S.bOverride_ColorGammaShadows = true;
 		// no depth-of-field blur, in any view (the owner, 2026-12-07: none in the RTS views; the game has no lens to focus)
 		S.bOverride_DepthOfFieldFocalDistance = true;
 		S.DepthOfFieldFocalDistance = 0.f;
@@ -667,6 +671,30 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	const float HazeK = FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("FarHaze"), 0.1f), 0.f, 1.f), Clear);
 	const float ShaftK = FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("FarShafts"), 0.5f), 0.f, 1.f), Clear);
 
+	// ---- the shade (the owner, 2026-12-07: "shadows are a little bit too deep for my liking overall ... lighten up the
+	// shadows a bit, or reduce the contrast": the Valley at noon from half way up, the trees' shadows on the grass and
+	// their own shadow sides near black). Measured from the same views (the pictures' linear luminance): the trees'
+	// shadows on the grass were 1/16 of the sunlit grass on the Valley at noon, a shaded cliff 1/11 of the sunlit plateau
+	// on RealmV2; now 1/3.8 and 1/4.4 (shade_before_* / shade_after_*). What is in shadow is lit by the sky light
+	// alone, and that was too weak beside the sun; the film curve's toe then pressed the little there was to black.
+	// Lumen's occlusion, its bounce and the canopy were not it (each tried by itself: next to nothing). So, on every map,
+	// at every hour:
+	//   the sky      the sky light is ShadeSky times what it was by day, ShadeSkyGold while the sun is low (dawn and the
+	//                golden hour, where the low sun's fill is already at work: the same span, LowSunFrom .. LowSunTo) and
+	//                ShadeSkyNight at night. It is the shadows' own light, and it is cool: the sun stays warm beside it.
+	//                A level built at golden hour (the Valley) has its sky eased toward plain at its worked-out midday
+	//                (NoonSkyPlain), which took light from its sky light too: there it is ShadeSkyNoonGold more.
+	//   the leak     under a canopy or between walls Lumen shuts the sky out whole: ShadeLeak of it comes through anyway
+	//                (the engine's skylight leaking), so the forest floor is dim green, not black.
+	//   the curve    the dark end of the grade is raised (the gamma of the shadows' range only: ShadeGamma by day,
+	//                ShadeGammaNight at night, where the whole picture is in that range); sunlit ground is not touched.
+	//                ShadeToe (the film curve's toe, the engine's 0.55) and ShadeContrast (times the level's contrast)
+	//                are there to tune with and say nothing: both lift the shadows, and both wash the colours grey.
+	// The sun, the moon, the lamps and the troops' rim light are what they were.
+	const float ShadeLow = 1.f - DNSmooth(LowSunFrom, FMath::Max(VLDNTune(TEXT("LowSunTo"), 32.f), LowSunFrom + 1.f), SunElev);
+	const float ShadeNoonGold = bGoldLevel ? FMath::Lerp(1.f, VLDNTune(TEXT("ShadeSkyNoonGold"), 1.1f), Light * (1.f - Gold) * (1.f - ShadeLow)) : 1.f;
+	const float ShadeSky = FMath::Lerp(VLDNTune(TEXT("ShadeSkyNight"), 1.2f), FMath::Lerp(VLDNTune(TEXT("ShadeSky"), 2.6f), VLDNTune(TEXT("ShadeSkyGold"), 1.4f), ShadeLow), Light) * ShadeNoonGold;
+
 	// ---- the sun. Its turn goes in steps (the shadow maps keep what has not changed between them: a light that turns
 	// every frame redraws them all every frame); its colour and strength move every frame
 	const float Step = FMath::Cos(FMath::DegreesToRadians(VLDNTune(TEXT("SunStep"), 0.2f)));
@@ -783,7 +811,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		// (the night's fill, 2026-12-05, the owner: "I don't think the shadows need to be as deep in the night": the sky
 		// light at night 5 times the level's, was 2.6; the moon 1.5 lux, was 1.25; the exposure +0.3, was -0.1; no added
 		// contrast, was 1.04. What the moon does not reach is dim blue, not black; it still reads as night)
-		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 5.f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold) * (1.f + LowSunSky * LowSun);
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 5.f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold) * (1.f + LowSunSky * LowSun) * ShadeSky;
 		SkyC->SetIntensity(SkyIntensity0 * K);
 		const FLinearColor LowSunColor(VLDNTune(TEXT("LowSunSkyR"), 0.62f), VLDNTune(TEXT("LowSunSkyG"), 0.80f), VLDNTune(TEXT("LowSunSkyB"), 1.f));
 		const FLinearColor DayColor = DNMix(SkyColor0, LowSunColor, VLDNTune(TEXT("LowSunBlue"), 0.6f) * LowSun);
@@ -844,8 +872,13 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		S.WhiteTemp = FMath::Lerp(WhiteTemp0, VLDNTune(TEXT("NightTemp"), 5900.f), Dark) + VLDNTune(TEXT("GoldTemp"), 500.f) * Gold;
 		const float Sat = FMath::Lerp(1.f, VLDNTune(TEXT("NightSat"), 0.85f), Dark) * (1.f + VLDNTune(TEXT("GoldSat"), 0.06f) * Gold);
 		S.ColorSaturation = FVector4(Saturation0.X * Sat, Saturation0.Y * Sat, Saturation0.Z * Sat, Saturation0.W);
-		const float Con = FMath::Lerp(1.f, VLDNTune(TEXT("NightContrast"), 1.f), Dark);
+		const float Con = FMath::Lerp(1.f, VLDNTune(TEXT("NightContrast"), 1.f), Dark) * VLDNTune(TEXT("ShadeContrast"), 1.f);
 		S.ColorContrast = FVector4(Contrast0.X * Con, Contrast0.Y * Con, Contrast0.Z * Con, Contrast0.W);
+		// (the shade, above)
+		S.LumenSkylightLeaking = FMath::Clamp(VLDNTune(TEXT("ShadeLeak"), 0.1f), 0.f, 1.f);
+		S.FilmToe = FMath::Clamp(VLDNTune(TEXT("ShadeToe"), 0.55f), 0.f, 1.f);
+		const float ShadeGamma = FMath::Max(FMath::Lerp(VLDNTune(TEXT("ShadeGamma"), 1.15f), VLDNTune(TEXT("ShadeGammaNight"), 1.06f), Dark), 0.1f);
+		S.ColorGammaShadows = FVector4(ShadeGamma, ShadeGamma, ShadeGamma, 1.0);
 		const FLinearColor Gain = DNMix(FLinearColor::White, FLinearColor(VLDNTune(TEXT("NightGainR"), 0.90f), VLDNTune(TEXT("NightGainG"), 0.97f), VLDNTune(TEXT("NightGainB"), 1.10f)), Dark);
 		S.ColorGain = FVector4(Gain.R, Gain.G, Gain.B, 1.0);
 		S.BloomIntensity = Bloom0 * FMath::Lerp(1.f, VLDNTune(TEXT("NightBloom"), 1.0f), Dark);
