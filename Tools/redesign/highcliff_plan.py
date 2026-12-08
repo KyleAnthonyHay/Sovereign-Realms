@@ -141,20 +141,29 @@ LIP = (160.0, 252.0, 50.0)                         # the falls' lip: x, y, z
 # the sea: inside a lobed circle round the south-west corner
 SEA_C, SEA_R = (-335.0, -335.0), 240.0
 # Keep Rock: the island between the river's arms (in its own frame: a along the diagonal, b across)
-ISLE_A, ISLE_B = 55.0, 37.0                        # the island's half axes (to the water's edge, roughly)
+ISLE_A, ISLE_B = 62.0, 33.0                        # the island's half axes (to the water's edge, roughly; a long lens, second pass)
 ROCK_A, ROCK_B = 36.0, 22.0                        # the rock's top
 ISLE_Z, ROCK_Z = 11.0, 21.0
 
 
-PEAKS = [(-360.0, 640.0, 520.0, 420.0), (-80.0, 560.0, 430.0, 330.0), (230.0, 720.0, 600.0, 460.0), (-640.0, 760.0, 470.0, 420.0), (560.0, 980.0, 640.0, 520.0)]
-PEAKS_AXIS = [(700.0, 700.0, 720.0, 520.0)]
+# the peaks (x, y, height above the land, radius) on the north side (the east's are their mirrors). The first five stand
+# just beyond the forested slopes (second pass, 8 Dec: close enough to frame the low and battle views), the rest are the
+# far range of the first pass.
+PEAKS = [(-290.0, 400.0, 250.0, 170.0), (-110.0, 372.0, 200.0, 140.0), (60.0, 420.0, 290.0, 180.0), (-470.0, 450.0, 240.0, 200.0), (230.0, 500.0, 330.0, 220.0),
+         (-360.0, 640.0, 520.0, 420.0), (-80.0, 560.0, 430.0, 330.0), (230.0, 720.0, 600.0, 460.0), (-640.0, 760.0, 470.0, 420.0), (560.0, 980.0, 640.0, 520.0)]
+PEAKS_AXIS = [(420.0, 420.0, 360.0, 230.0), (700.0, 700.0, 720.0, 520.0)]
+# crags: rock the slopes are built up to round the waterfall's lip and over the home mines (x, y, rise above the land, radius)
+CRAGS = [(160.0, 262.0, 30.0, 42.0), (-104.0, 240.0, 12.0, 26.0)]
 
 
 def mountain(X, Y):
-    """The mountain walls of the north and east edges (and their foothills round to the west and south): tiered stone
-    walls straight out of the map, much higher beyond it. A gorge for the falls' stream."""
+    """The mountains of the north and east edges, above the land under them. Second pass (8 Dec 2026, the owner: "it
+    reads as a canyon"): no longer tall pale walls straight out of the map but a stepped, FORESTED hillside: a first band
+    of rock of 6 to 10 m at the plateau's edge (a cliff where the game wants one), then ledges climbing about 40 m over
+    the next 120 m, spurs and gullies along it (the foot wanders in long lobes), and beyond it the snow peaks, close.
+    The west's and south's low hills round the sea; a gorge for the falls' stream."""
     X0, Y0 = X, Y
-    X, Y = np.minimum(X0, Y0), np.maximum(X0, Y0)                    # (the noise of the north wall is the east wall's)
+    X, Y = np.minimum(X0, Y0), np.maximum(X0, Y0)                    # (the noise of the north side is the east side's)
     def ridged(scale, seed, octaves=4):
         v, amp, tot = 0.0, 1.0, 0.0
         for o in range(octaves):
@@ -163,38 +172,46 @@ def mountain(X, Y):
         return v / tot
     r1 = ridged(380.0, 911)
     r2 = ridged(140.0, 921)
-    wob = 9.0 * (noise(X, Y, 41.0, 931) - 0.5) * 2.0
+    # spurs and gullies: the foot wanders 9 m quickly and 16 m in long lobes
+    wob = 9.0 * (noise(X, Y, 41.0, 931) - 0.5) * 2.0 + 16.0 * (noise(X, Y, 95.0, 935) - 0.5) * 2.0
     yn = Y0 + wob
     xe = X0 + wob
-    # (the wall's foot wanders: it stands back behind the bases' plateaus and comes close where the map is narrow)
     foot_n = 228.0 + 6.0 * (noise(X0, X0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(X0, 90.0, 130.0)) + 4.0 * smooth(X0, 90.0, 130.0)
     foot_e = 228.0 + 6.0 * (noise(Y0, Y0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(Y0, 90.0, 130.0)) + 4.0 * smooth(Y0, 90.0, 130.0)
-    def wall(d):
-        return 84.0 * smooth(d, 0.0, 46.0) + 150.0 * smooth(d, 30.0, 340.0) ** 1.2 + 230.0 * smooth(d, 250.0, 900.0)
-    hn = wall(yn - foot_n)
-    he = wall(xe - foot_e)
-    h = np.maximum(hn, he) + 0.35 * np.minimum(hn, he)
-    h = h * (0.62 + 0.38 * r1) + 26.0 * r2 * smooth(np.maximum(yn - foot_n, xe - foot_e), 20.0, 120.0)
-    # the massif beyond (none within 60 m of the wall's foot, so the map's own walls are as they were): ridged crests and
-    # valleys between them, and the peaks, snow-capped
+    band = 7.0 + 3.5 * r2                                             # (the first rock band's height)
+
+    def slope(d):
+        return band * smooth(d, 0.0, 5.0) + 30.0 * smooth(d, 4.0, 85.0) + 26.0 * smooth(d, 50.0, 170.0)
+    hn = slope(yn - foot_n)
+    he = slope(xe - foot_e)
+    h = np.maximum(hn, he) + 0.25 * np.minimum(hn, he)
     dd = np.maximum(yn - foot_n, xe - foot_e)
-    r3 = ridged(720.0, 951)
-    massif = smooth(dd, 60.0, 520.0) * (260.0 * r3 ** 1.6 + 110.0 * r2 ** 1.3)
+    h = h * (0.8 + 0.2 * r1) + 9.0 * r2 * smooth(dd, 10.0, 90.0)
+    # the peaks beyond: ridged crests rising from about 60 m behind the foot, and the peaks, snow-capped
+    r3 = ridged(300.0, 951)
+    massif = smooth(dd, 70.0, 420.0) * (150.0 * r3 ** 2.0 + 60.0 * r2 ** 1.2)      # (low saddles between the peaks: each reads by itself)
     for (px, py, ph, pr) in PEAKS + [(b, a, c, d) for (a, b, c, d) in PEAKS] + PEAKS_AXIS:
-        dist = np.hypot(X0 - px, (Y0 - py) * 1.1 if px < py else (Y0 - py)) / pr
-        massif = np.maximum(massif, ph * np.clip(1.0 - dist, 0.0, 1.0) ** 1.3 * (0.72 + 0.28 * r2) * smooth(dd, 40.0, 200.0))
-    h = np.maximum(h, massif + 0.4 * h)
-    # the west's and the south's foothills (lower; none where the sea is)
-    fw = 46.0 * smooth(-X0 - 262.0 + wob, 0.0, 260.0) * (0.5 + 0.5 * r1)
-    fs = 46.0 * smooth(-Y0 - 262.0 + wob, 0.0, 260.0) * (0.5 + 0.5 * r1)
+        dist = np.hypot(X0 - px, (Y0 - py) * 1.1 if px < py else (Y0 - py)) / (pr * 1.25)
+        massif = np.maximum(massif, ph * np.clip(1.0 - dist, 0.0, 1.0) ** 1.35 * (0.74 + 0.26 * r2) * smooth(dd, 45.0, 150.0))
+    h = np.maximum(h, massif + 0.6 * h)
+    for (cx, cy, rise, rad) in CRAGS + [(b, a, c, d) for (a, b, c, d) in CRAGS[1:]]:
+        back = (Y0 - cy) if cy > cx else (X0 - cx)                 # (only behind the face: nothing towards the map)
+        c = rise * (1.0 - smooth(np.hypot(X0 - cx, Y0 - cy), rad * 0.45, rad)) * smooth(back, -24.0, -12.0)
+        h = np.maximum(h, c)
+    # the west's and the south's low hills (none where the sea is): the valley opens to the coast
+    fw = 22.0 * smooth(-X0 - 262.0 + wob, 0.0, 260.0) * (0.5 + 0.5 * r1)
+    fs = 22.0 * smooth(-Y0 - 262.0 + wob, 0.0, 260.0) * (0.5 + 0.5 * r1)
     seaw = smooth(sea_sdf(X0, Y0), 20.0, 160.0)
     h = np.maximum(h, np.maximum(fw, fs) * seaw)
-    # the falls' gorge: the stream from the north cuts the wall down to its own level
+    # the falls' gorge: the stream from the north cuts the slopes down to its own level
     gx = np.interp(Y0, [230.0, 300.0, 420.0, 700.0, 1600.0], [160.0, 168.0, 186.0, 215.0, 260.0])
     gd = np.abs(X0 - gx)
-    gz = LIP[2] - 19.0 + np.maximum(Y0 - LIP[1], 0.0) * 0.06
-    g = (1.0 - smooth(gd, 6.0 + 0.04 * np.maximum(Y0 - 240, 0), 30.0 + 0.12 * np.maximum(Y0 - 240, 0))) * smooth(Y0, LIP[1] - 4.0, LIP[1] + 2.0)
-    h = h * (1.0 - g) + np.minimum(h, gz + 0.45 * np.maximum(gd - 5.0, 0.0)) * g
+    # (second pass: a V cut down to the stream's own level, its sides at 0.8; the first pass blended a cut 19 m under the
+    # stream into the slopes over 40 m, which made each side of the gorge a sheer face of up to 200 m in the peaks)
+    gz = LIP[2] - 2.0 + np.maximum(Y0 - LIP[1], 0.0) * 0.05
+    behind = smooth(Y0, LIP[1] - 4.0, LIP[1] + 2.0)
+    cut = np.minimum(h, gz + 0.8 * np.maximum(gd - 5.0, 0.0) + 4.0 * (noise(X0, Y0, 23.0, 933) - 0.5))
+    h = h * (1.0 - behind) + cut * behind
     return h
 
 
@@ -219,10 +236,10 @@ def lake_sdf(X, Y):
     return np.minimum.reduce([a, b, c])
 
 
-def isle_rho(X, Y, ra, rb, seed):
+def isle_rho(X, Y, ra, rb, seed, amps=(0.09, 0.07, 0.05)):
     a, b = to_ab(X, Y)
-    th = np.arctan2(b / rb, a / ra)
-    return np.hypot(a / ra, b / rb) / lobe(th, seed, (0.09, 0.07, 0.05))
+    th = np.arctan2(np.abs(b) / rb, a / ra)                          # (|b|: the same on both sides of the river's line)
+    return np.hypot(a / ra, b / rb) / lobe(th, seed, amps)
 
 
 def base(X, Y):
@@ -248,6 +265,17 @@ def base(X, Y):
     return h
 
 
+def wild_steps(xa, ya, mnt):
+    """How the mountains' slopes are benched (second pass): the first rock band at the foot sheer; above it, in patches
+    (a third of the slope), the risers laid back into grassy slopes between the rock ledges, so the hillside reads as
+    ledges, grass lips and stands of pines, not one wall. The pairing light (0.3): many low ledges, not a few tall faces.
+    -> (soft, pair) where the mountains are."""
+    up = smooth(mnt, 11.0, 18.0)                                     # (above the first band)
+    soft = up * smooth(fbm(xa, ya, 34.0, 207, 2), 0.42, 0.56) * 0.95
+    pair = 0.3 + 0.2 * smooth(fbm(xa, ya, 60.0, 208, 2), 0.4, 0.6)
+    return soft, pair
+
+
 def terrace(b, soft, pair):
     """The smooth land -> benches of LEVELS with sheer risers (or slopes where soft is 1); `pair` draws every second
     riser towards the next, so two drops make one taller stepped face."""
@@ -264,7 +292,7 @@ def terrace(b, soft, pair):
 
 # ------------------------------------------------------------------ the river
 _W = dict(stem_n=[(145, 151), (126, 130), (104, 104), (78, 80), (56, 56)],
-          arm_w=[AB(78, 0), AB(66, 25), AB(44, 40), AB(14, 50), AB(0, 47), AB(-18, 44), AB(-44, 43), AB(-68, 19), AB(-78, 0)],
+          arm_w=[AB(79, 0), AB(62, 17), AB(38, 33), AB(12, 41), AB(0, 42), AB(-14, 41.5), AB(-42, 35), AB(-63, 20), AB(-79, 0)],      # (a long lens: pointed where the stems part and meet, no round moat)
           stem_s=[(-56, -56), (-80, -84), (-104, -108), (-132, -134), (-160, -158), (-190, -192), (-240, -238), (-300, -300)])
 REACH = dict(
     upper=dict(pts=[(262, 1500), (220, 800), (190, 520), (176, 380), (166, 300), (161, 262), (160, 242), (160, 228)], w=3.6, depth=0.6),
@@ -275,7 +303,7 @@ REACH = dict(
 )
 # the water's level along each reach (downstream order: (fraction of the reach, level)): pools and falls are made from it
 PROFILE = dict(stem_n=[(0.0, 15.75), (1.0, 11.0)], arm_w=[(0.0, 11.0), (1.0, 6.0)], arm_e=[(0.0, 11.0), (1.0, 6.0)], stem_s=[(0.0, 6.0), (0.62, 1.5), (0.78, 0.25), (1.0, 0.0)])
-BRIDGE_AT = dict(west=("arm_w", AB(0, 47)), east=("arm_e", AB(0, -47)), falls=("lake", (160.0, 214.0)))
+BRIDGE_AT = dict(west=("arm_w", AB(0, 42)), east=("arm_e", AB(0, -42)), falls=("lake", (160.0, 214.0)))
 BRIDGE_LEN = dict(west=16.0, east=16.0, falls=15.0)
 DECK = dict(west=2.25, east=2.25, falls=1.5)       # the deck over the water
 DS = 0.5
@@ -479,7 +507,7 @@ def paths(B):
     """[(name, nodes)]: the north-west side's paths; the south-east's are their mirrors (the island's own paths are
     written once a side)."""
     bw, bf = B["west"], B["falls"]
-    isle_w = AB(0.0, 33.0)                                  # (the west bridge's island end lies about here)
+    isle_w = AB(0.0, 30.0)                                  # (the west bridge's island end lies about here)
     nw = [
         ("base_mine", [(-132.0, 190.0), (-120.0, 206.0), (-104.0, 214.0)]),
         ("base_down", [HUB0, (-104.0, 104.0), (-80.0, 116.0), (-60.0, 108.0), (-58.0, 90.0), (-82.0, 80.0), (-98.0, 66.0), (-84.0, 52.0), (-62.0, 50.0), bw["a"]]),
@@ -557,14 +585,16 @@ def playable():
     for name in ("town0", "town1"):
         cx, cy, hx, hy, z, margin = PADS[name]
         town = np.maximum(town, pad_weight(X, Y, cx, cy, hx, hy, 30.0))
-    wild = smooth(mountain(X, Y), 2.0, 6.0)                          # (the mountain wall: tiered, never soft, not walked)
+    mnt = mountain(X, Y)
+    wild = smooth(mnt, 2.0, 6.0)                                     # (the mountains: not walked)
     soft = np.maximum.reduce([smooth(fbm(xa, ya, 52.0, 201, 2), 0.68, 0.78),
                               1.0 - smooth(dwater0, 4.0, 14.0),
                               0.35 * town,
                               (1.0 - smooth(sds, 10.0, 40.0)) * 0.0])
-    soft = np.clip(soft * (1.0 - wild), 0.0, 1.0)
+    soft_w, pair_w = wild_steps(xa, ya, mnt)
+    soft = np.clip(soft * (1.0 - wild) + soft_w * wild, 0.0, 1.0)
     pair = 0.45 * smooth(fbm(xa, ya, 80.0, 205, 2), 0.25, 0.45)            # (more would sink a bench under the one below it)
-    pair = np.maximum(pair, 0.6 * wild)
+    pair = pair * (1.0 - wild) + pair_w * wild
     h = terrace(b0, soft, pair)
     # gentle ground: blurred before it is quantised (not near a face)
     hs = gauss(h, 6.0)
@@ -573,13 +603,18 @@ def playable():
     gentle = (1.0 - smooth(np.hypot(gx, gy), 0.10, 0.17)) * (1.0 - smooth(gauss(faces * 1.0, 5.0), 0.02, 0.15))
     h_raw = h.copy()
     h = h + gentle * (hs - h)
-    # ---- Keep Rock: the island's low ground, the rock (a sheer face of 9 m, a ledge in places), the river round it
+    # ---- Keep Rock: the island's low ground (rolling, not a flat ring), the rock (second pass, 8 Dec: an outcrop, not a
+    # round mesa in a moat: a strongly lobed outline with spurs and bays, a shelf half way up in places and low steps of
+    # rock at its foot, so its side is layered and broken; the top level for the keep)
     ir = isle_rho(X, Y, ISLE_A, ISLE_B, 31)
-    rr = isle_rho(X, Y, ROCK_A, ROCK_B, 33) + 0.05 * (noise(xa, ya, 7.0, 34) - 0.5)
+    rr = isle_rho(X, Y, ROCK_A, ROCK_B, 33, (0.17, 0.13, 0.09)) + 0.16 * (noise(xa, ya, 16.0, 34) - 0.5) + 0.05 * (noise(xa, ya, 6.0, 36) - 0.5)
     isle = ir < 1.25
-    h = np.where(isle, ISLE_Z + 0.25 * smooth(1.25 - ir, 0.0, 0.5), h)
-    ledge = (noise(xa, ya, 9.0, 35) > 0.55)
-    h = np.where(isle & (rr < 1.0 + 0.14 * ledge), np.where(rr < 1.0, ROCK_Z, 13.0), h)
+    roll = 1.6 * (fbm(xa, ya, 22.0, 37, 2) - 0.5) * 2.0 * smooth(rr, 1.35, 1.7) * (1.0 - smooth(ir, 0.85, 1.05))
+    h = np.where(isle, ISLE_Z + 0.25 * smooth(1.25 - ir, 0.0, 0.5) + np.maximum(roll, -0.3), h)
+    shelf = noise(xa, ya, 12.0, 35)
+    h = np.where(isle & (rr < 1.32) & (shelf > 0.6), 13.0, h)                              # (low steps of rock)
+    h = np.where(isle & (rr < 1.17) & (shelf > 0.38), 16.5, h)                             # (a shelf half way up)
+    h = np.where(isle & (rr < 1.0), ROCK_Z, h)
     # ---- the pads
     padz = {}
     pads_w = np.zeros(X.shape)
@@ -714,10 +749,10 @@ def playable():
         d, _, _ = VP.polyline(X, Y, [(ax, ay, 0), (bx, by, 0)])
         h = np.where((d < 3.2) & (h > b["z"]) & ~bed, b["z"], h)
         b["d"] = d
-    # ---- slabs: quarter blocks; gentle ground in eighth slabs
-    gy, gx = np.gradient(h, CELL)
-    fine = gauss(np.hypot(gx, gy), 2.0) < 0.125
-    h = np.where(fine, np.round(h / (SLAB / 2.0)) * (SLAB / 2.0), slabs(h))
+    # ---- slabs: quarter blocks everywhere (12.5 cm). (The first pass had gentle ground in eighth slabs: a gentle slope was
+    # then a dense stair of 6 cm slivers, noise from every view; a quarter slab is half as many, each a clean little
+    # terrace with its turf lip.) The blur before them (`gentle`) keeps their contours smooth curves.
+    h = slabs(h)
     h = np.where(bed, np.minimum(h, water - 0.25), h)
     for name, m in mines.items():                                       # (the tunnel's floor dead level)
         h = np.where(m["slot"], m["floor"], h)

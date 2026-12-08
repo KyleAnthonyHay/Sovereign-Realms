@@ -45,6 +45,15 @@ namespace
 		return Map;
 	}
 
+	/** A level's own numbers (its sun's tags `DN:<name>=<value>`, read as the level begins, Find): they stand before the
+	 *  game-wide ones for that level only, so one map can have its own light (Highcliff's golden hour) and no other map
+	 *  changes. `vl.DN.Set <name>` takes the name back from the level for the rest of its game. */
+	TMap<FName, float>& DNLevelTunables()
+	{
+		static TMap<FName, float> Map;
+		return Map;
+	}
+
 	float DNSmooth(float A, float B, float X)
 	{
 		const float T = FMath::Clamp((X - A) / (B - A), 0.f, 1.f);
@@ -134,6 +143,7 @@ namespace
 			if (Args.Num() >= 2)
 			{
 				DNTunables().FindOrAdd(FName(*Args[0])) = FCString::Atof(*Args[1]);
+				DNLevelTunables().Remove(FName(*Args[0]));
 				return;
 			}
 			TArray<FName> Names;
@@ -148,7 +158,10 @@ namespace
 
 float VLDNTune(const TCHAR* Name, float Default)
 {
-	return DNTunables().FindOrAdd(FName(Name), Default);
+	const FName Key(Name);
+	const float Game = DNTunables().FindOrAdd(Key, Default);
+	const float* Level = DNLevelTunables().Find(Key);
+	return Level ? *Level : Game;
 }
 
 UVLDayNight* UVLDayNight::Get(const UObject* WorldContext)
@@ -298,6 +311,7 @@ void UVLDayNight::ApplyLevelLook(UDirectionalLightComponent* SunC)
 void UVLDayNight::Find()
 {
 	bLooked = true;
+	DNLevelTunables().Reset();                // (a level's own numbers are its own: none carried from the last level)
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -334,6 +348,19 @@ void UVLDayNight::Find()
 		{
 			Look = *It;
 		}
+	}
+	// the level's own numbers: its sun's tags `DN:<name>=<value>` (Tools/redesign/build_highcliff.py writes Highcliff's)
+	for (const FName& Tag : Sun->Tags)
+	{
+		FString T = Tag.ToString(), Name, Value;
+		if (T.RemoveFromStart(TEXT("DN:")) && T.Split(TEXT("="), &Name, &Value) && !Name.IsEmpty())
+		{
+			DNLevelTunables().Add(FName(*Name), FCString::Atof(*Value));
+		}
+	}
+	if (DNLevelTunables().Num() > 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("daynight: this level has %d numbers of its own (its sun's DN: tags)"), DNLevelTunables().Num());
 	}
 	UDirectionalLightComponent* SunC = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
 	SunC->SetMobility(EComponentMobility::Movable);

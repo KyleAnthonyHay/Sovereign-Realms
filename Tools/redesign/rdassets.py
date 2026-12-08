@@ -133,14 +133,44 @@ def chain(m, top, length, link=0.09):
 
 
 def ore_heap(m, c, rx, ry, h, n, rng, slot="ore", size=(0.14, 0.3)):
-    """A heap of broken stone: small turned lumps piled into a mound."""
+    """A heap of broken stone: small turned lumps piled into a mound. Every lump RESTS on what is under it (2 cm into
+    it): a stepped core of the same stone gives the mound its shape, and each lump is dropped onto the core and the lumps
+    already there (a height map of 5 cm), so nothing floats (8 Dec 2026: lumps had been put at a height of their own)."""
     c = np.asarray(c, np.float64)
+    g = 0.05
+    nx, ny = int(math.ceil(2 * rx / g)) + 9, int(math.ceil(2 * ry / g)) + 9
+    hm = np.zeros((ny, nx))
+    gx = (np.arange(nx) + 0.5) * g - nx * g * 0.5
+    gy = (np.arange(ny) + 0.5) * g - ny * g * 0.5
+    # the core: a stepped dome of 12.5 cm cells, 0.8 of the heap's radii and 0.7 of its height
+    if h > 0.2:
+        cell = 0.125
+        kx, ky = max(1, int(round(1.6 * rx / cell))), max(1, int(round(1.6 * ry / cell)))
+        kz = max(1, int(round(0.7 * h / cell)))
+        u = ((np.arange(kx) + 0.5) * cell - kx * cell * 0.5) / (0.8 * rx)
+        v = ((np.arange(ky) + 0.5) * cell - ky * cell * 0.5) / (0.8 * ry)
+        rho2 = u[:, None] ** 2 + v[None, :] ** 2
+        col = np.floor(np.clip(1.0 - rho2, 0.0, 1.0) * kz + 0.5).astype(int)
+        occ = np.arange(kz)[None, None, :] < col[..., None]
+        if occ.any():
+            m.lump(occ, (cell, cell, cell), (-kx * cell * 0.5, -ky * cell * 0.5, -0.02), slot, pos=c, tint=stone_tint(rng, 0.86, 0.05), ground=0.95)
+            cu = np.clip(((gx[None, :] + kx * cell * 0.5) / cell).astype(int), 0, kx - 1)
+            cv = np.clip(((gy[:, None] + ky * cell * 0.5) / cell).astype(int), 0, ky - 1)
+            inside = (np.abs(gx[None, :]) < kx * cell * 0.5) & (np.abs(gy[:, None]) < ky * cell * 0.5)
+            hm = np.where(inside, col[cu, cv] * cell - 0.02, hm)
     for _ in range(n):
         a, r = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random())
         x, y = math.cos(a) * r * rx, math.sin(a) * r * ry
-        z = h * (1.0 - r * r) * rng.uniform(0.35, 1.0)
         s = rng.uniform(size[0], size[1], 3) * (1.0 - 0.3 * r)
-        R = rot_z(rng.uniform(0, 90)) @ rot_x(rng.uniform(-25, 25)) @ rot_y(rng.uniform(-25, 25))
+        R = rot_z(rng.uniform(0, 90)) @ rot_x(rng.uniform(-10, 10)) @ rot_y(rng.uniform(-10, 10))
+        q = 0.35 * min(s[0], s[1])                         # (the square surely under the lump, whatever its turn)
+        i0, i1 = np.searchsorted(gx, x - q), np.searchsorted(gx, x + q) + 1
+        j0, j1 = np.searchsorted(gy, y - q), np.searchsorted(gy, y + q) + 1
+        base = float(hm[j0:j1, i0:i1].max()) if j1 > j0 and i1 > i0 else 0.0
+        if base > h * (1.0 - r * r) + 0.03:                # (the mound keeps its shape: no tower of lumps)
+            continue
+        z = base + s[2] * 0.5 - 0.035
+        hm[j0:j1, i0:i1] = np.maximum(hm[j0:j1, i0:i1], z + s[2] * 0.5 - 0.03)
         m.box(c + (x, y, z), s, slot, R=R, tint=stone_tint(rng, 0.94, 0.07), ground=0.95)
 
 
@@ -208,10 +238,10 @@ def build_pallet(v=0):
                 if k == nz - 1 and v == 1 and i == 2 and j == 1:
                     continue
                 s = np.array([b - 0.03, b - 0.03, b - 0.03]) + r.uniform(-0.012, 0.0, 3)
-                c = (-(nx - 1) * b * 0.5 + i * b + r.uniform(-0.012, 0.012), -(ny - 1) * b * 0.5 + j * b + r.uniform(-0.012, 0.012), 0.15 + k * b + s[2] * 0.5)
+                c = (-(nx - 1) * b * 0.5 + i * b + r.uniform(-0.012, 0.012), -(ny - 1) * b * 0.5 + j * b + r.uniform(-0.012, 0.012), 0.145 + k * (b - 0.035) + s[2] * 0.5)
                 chipped(m, c, s, "stone", R=rot_z(r.uniform(-1.5, 1.5)), tint=stone_tint(r, 0.96, 0.045), chips=int(r.integers(0, 3)), cell=0.0625 * 2, ground=0.9)
     if v == 2:
-        ore_heap(m, (0.2, 0, 0.15 + nz * b), 0.8, 0.42, 0.34, 26, r, "stone")
+        ore_heap(m, (0.2, 0, 0.145 + nz * (b - 0.035) - 0.03), 0.8, 0.42, 0.34, 26, r, "stone")      # (each layer rests on the one under it)
     m.block((0, 0, (0.15 + nz * b) * 0.5), (W, D, 0.15 + nz * b))
     return m
 
@@ -469,7 +499,7 @@ def build_crane():
     m.box(drum, (0.4, 0.5, 0.4), "rope", R=rot_y(45), ground=1.0, edges=False)
     m.box(drum, (0.4, 0.5, 0.4), "rope", ground=1.0, edges=False)
     beam(m, drum + (0.1, 0, 0.2), pc + np.array([-0.3, 0, 0.3]), 0.05, 0.05, "rope", edges=False)
-    hook = pc + np.array([0.44, 0, -1.55])
+    hook = pc + np.array([0.4, 0, -1.55])                       # (the rope leaves the wheel inside its rim: no gap)
     m.box((hook[0], 0, (pc[2] + hook[2]) * 0.5), (0.05, 0.05, pc[2] - hook[2]), "rope", ground=1.0, edges=False)
     m.box(hook, (0.16, 0.16, 0.2), "metal", tint=iron, ground=1.0)
     # the slung load: a board, 2 x 2 cut blocks, four sling ropes
@@ -596,7 +626,7 @@ def build_shed():
     for x in (-hx + 0.55, 0.0, hx - 0.55):
         m.box((x, hy - 0.5, 0.5), (0.12, 0.6, 0.9), "wood_dark", tint=dk(), grain=True, ground=0.8)
     for z in (1.6, 2.15):
-        m.box((0, hy - 0.28, z), (W - 0.9, 0.34, 0.06), "wood", tint=wood_tint(r, 0.88), grain=True, ground=1.0)
+        m.box((0, hy - 0.2, z), (W - 0.9, 0.44, 0.06), "wood", tint=wood_tint(r, 0.88), grain=True, ground=1.0)      # (back to the boards)
         x = -hx + 0.7
         while x < hx - 0.7:                                     # things on the shelves
             w = r.uniform(0.16, 0.34)
@@ -606,8 +636,8 @@ def build_shed():
     for x, w in ((-0.8, 0.5), (0.2, 0.42), (0.9, 0.36)):        # on the bench
         h = r.uniform(0.18, 0.36)
         m.box((x, hy - 0.5, 1.0 + h * 0.5), (w, 0.36, h), r.choice(["wood", "wood_dark"]), tint=wood_tint(r, 0.85), grain=True, ground=1.0)
-    chain(m, (0.5, -hy + 1.0, wall_h + 0.0), 0.3)
-    lantern(m, (0.5, -hy + 1.0, wall_h - 0.3), 1.0, 1.0)
+    chain(m, (0.5, -hy, wall_h + 0.0), 0.3)                    # (from the front tie beam's underside)
+    lantern(m, (0.5, -hy, wall_h - 0.3), 1.0, 1.0)
     m.lights.append([-0.3, 0.8, 1.9, 1.0])
     # outside: a coil of rope on the front post, a lantern at the door
     for k in range(5):

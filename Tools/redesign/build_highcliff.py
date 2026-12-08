@@ -4,6 +4,7 @@
     python Tools/ue_py.py -c "SAFE_ROOT='SRMap3Build'; STEPS=['materials','meshes','terrain','level','forest']; exec(open(r'<abs>/Tools/redesign/build_highcliff.py', encoding='utf-8').read())" 7200
 
 STEPS (default all, in this order):
+  ground     the ground's side textures (T_RD_bank, T_RD_pathbank) and M_RD_Ground made again (shared: build_look.py)
   materials  the slots this map adds to the redesign's (MI_RD_cobble, the scenery's MI_RD_far_*), MI_Highcliff_Ground (the
              masks, the deep green)
   props      Highcliff's own props (SourceArt/Redesign/Meshes/SM_RD_<hcassets>.glb) -> /Game/Redesign/Meshes
@@ -13,6 +14,7 @@ STEPS (default all, in this order):
              blockers, the props, lamps and the chimney's smoke, the realm's buildings, markers, walls, water, scenery
   forest     every tree and plant (Saved/Highcliff/scatter.*) into the level's AVLForest
   light      (not in the default) the light, sky and clouds again, from SourceArt/Redesign/highcliff.json's sun
+  look       (not in the default) only the sun's DN: tags (LOOK: this map's own numbers of the day and night)
 QUADS: where the plan's quads are (default <project>/Saved/Highcliff; the side copy's builder points it at the checkout's).
 SAFE_ROOT: the script refuses to run in an editor whose project folder does not end with it.
 """
@@ -29,12 +31,23 @@ if SAFE_ROOT and not ROOT.replace("\\", "/").rstrip("/").endswith(SAFE_ROOT):
     raise RuntimeError("build_highcliff.py: this editor's project is %s, not %s" % (ROOT, SAFE_ROOT))
 if unreal.get_editor_subsystem(unreal.LevelEditorSubsystem) is None:
     raise RuntimeError("the editor's, not a game's")
-STEPS = globals().get("STEPS") or ["materials", "props", "meshes", "terrain", "level", "forest"]
+STEPS = globals().get("STEPS") or ["ground", "materials", "props", "meshes", "terrain", "level", "forest"]
 ONLY = globals().get("ONLY")
 QUADS_DIR = globals().get("QUADS") or os.path.join(ROOT, "Saved", "Highcliff")
-GRASS_TINT = globals().get("GRASS_TINT") or (0.14, 0.24, 0.055)          # (a deep green: the open land catches the whole sky)
-ROCK_TINT = globals().get("ROCK_TINT") or (0.54, 0.49, 0.42)          # (a warm grey-brown, as the concept's cliffs)
-PLANT_TINT = globals().get("PLANT_TINT") or (0.62, 0.7, 0.46)
+# the grass (second pass, 8 Dec: the first, (0.14, 0.24, 0.055), took the red and blue out of the texture: a neon green).
+# Now a natural deep green that the lush mask warms (MI_Highcliff_Ground's Warm 1): GRASS_TINT the cool, deep green of
+# wet and shaded ground, GRASS_WARM the warm yellow-green of sunlit tops and slopes, GRASS_DRY the straw of dry tufts
+GRASS_TINT = globals().get("GRASS_TINT") or (0.24, 0.25, 0.28)
+GRASS_WARM = globals().get("GRASS_WARM") or (0.6, 0.4, 0.33)
+GRASS_DRY = globals().get("GRASS_DRY") or (1.5, 0.6, 1.2)
+ROCK_TINT = globals().get("ROCK_TINT") or (0.43, 0.37, 0.3)           # (a warm grey-brown, as the concept's cliffs; the first pass's 0.54 / 0.49 / 0.42 read pale)
+STONE_TINT = globals().get("STONE_TINT") or (0.84, 0.76, 0.64)         # (the props' cut stone: warm, not the kit's cool grey)
+PLANT_TINT = globals().get("PLANT_TINT") or (0.64, 0.68, 0.42)
+# the map's own light: numbers of the day and night (Source/SovereignRealms/VLDayNight.cpp) for this level only, as its
+# sun's tags `DN:<name>=<value>`. The golden hour of the concept: the gold from a higher sun (GoldFrom .. GoldTo degrees),
+# deeper and stronger; a warmer midday sun; the low sun's fill less blue. Every other map keeps the game's numbers.
+LOOK = globals().get("LOOK") or dict(GoldFrom=14.0, GoldTo=40.0, GoldR=1.0, GoldG=0.62, GoldB=0.32, GoldBoost=1.2, GoldHaze=1.4, LowSunBlue=0.4,
+                                     RdSunG=234.0, RdSunB=198.0)
 MAP = "/Game/Maps/L_Highcliff"
 LVL = "/Game/Redesign/Highcliff"
 
@@ -56,8 +69,8 @@ layout = json.load(open(os.path.join(ROOT, "SourceArt", "highcliff.json")))
 # the slots this map adds: (texture, scalars, vectors)
 EXTRA = {
     "cobble": ("T_RD_cobble", dict(EdgeDark=0.62, EdgeMid=0.86, MossAmount=0.6, MossTop=0.6, MossBase=0.0, MossDrip=0.0, Roughness=0.9), dict(Tint=(1.0, 1.0, 1.0)), "T_RD_moss"),
-    "far_grass": ("T_RD_grass", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95, Specular=0.15), dict(Tint=(0.6, 0.82, 0.5)), None),
-    "far_stone": ("T_RD_stone", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=0.0, MossBase=0.18, MossTop=0.0, Roughness=0.92), dict(Tint=(0.8, 0.74, 0.65)), "T_RD_moss"),
+    "far_grass": ("T_RD_grass", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95, Specular=0.15), dict(Tint=(0.66, 0.7, 0.5)), None),
+    "far_stone": ("T_RD_stone", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=0.0, MossBase=0.18, MossTop=0.0, Roughness=0.92), dict(Tint=(0.5, 0.45, 0.38)), "T_RD_moss"),
     "far_gravel": ("T_RD_gravel", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.0, 1.0, 1.0)), None),
     "far_dirt": ("T_RD_dirt", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.0, 1.0, 1.0)), None),
     "far_sand": ("T_RD_path", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.15, 1.1, 1.0)), None),
@@ -91,13 +104,31 @@ def materials():
     mel.set_material_instance_vector_parameter_value(mi, "MossTint", unreal.LinearColor(0.62, 0.72, 0.5, 1.0))
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, False)
+    # the props' cut stone: the kit's stone, warm (the sheepfold's walls read blue-grey beside the grass)
+    mi = B["instance"]("MI_HC_stone", block, LVL)
+    mel.set_material_instance_texture_parameter_value(mi, "Tex", eal.load_asset(B["TEX"] + "/T_RD_stone"))
+    mel.set_material_instance_texture_parameter_value(mi, "MossTex", eal.load_asset(B["TEX"] + "/T_RD_moss"))
+    for k, v in dict(MossAmount=0.85, MossTop=1.2, MossBase=0.05, MossDrip=6.0, EdgeDark=0.5, EdgeMid=0.8, Roughness=0.92).items():
+        mel.set_material_instance_scalar_parameter_value(mi, k, v)
+    mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(STONE_TINT[0], STONE_TINT[1], STONE_TINT[2], 1.0))
+    mel.set_material_instance_vector_parameter_value(mi, "MossTint", unreal.LinearColor(0.7, 0.72, 0.5, 1.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
     # the plants' cards a deeper green than the mine test's (an instance of their own: the mine test keeps its)
     mi = B["instance"]("MI_HC_plants", eal.load_asset(MAT + "/M_RD_Plant"), LVL)
     mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(PLANT_TINT[0], PLANT_TINT[1], PLANT_TINT[2], 1.0))
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, False)
     ground_mi()
-    print("materials: %d slots, MI_HC_rock, MI_HC_plants, MI_Highcliff_Ground" % len(EXTRA))
+    print("materials: %d slots, MI_HC_rock, MI_HC_stone, MI_HC_plants, MI_Highcliff_Ground" % len(EXTRA))
+
+
+def ground_master():
+    """The ground's sides (second pass): T_RD_bank and T_RD_pathbank, and M_RD_Ground made again with them (build_look.py
+    m_ground: an upright face drawn as the ground's side on its own axis; the far ground's normal eased up). Shared with
+    the mine test and the V2 slice: their tops are drawn as before (Warm 0; their risers are their own block faces)."""
+    B["textures"](["T_RD_bank", "T_RD_pathbank"])
+    B["m_ground"]()
 
 
 def ground_mi():
@@ -119,7 +150,10 @@ def ground_mi():
     mel.set_material_instance_texture_parameter_value(mi, "MaskB", masks[1])
     m = rd["mask"]
     mel.set_material_instance_vector_parameter_value(mi, "MaskOrigin", unreal.LinearColor(m["x0"], m["y0"], m["size"], 1.0))
-    mel.set_material_instance_vector_parameter_value(mi, "GrassTint", unreal.LinearColor(GRASS_TINT[0], GRASS_TINT[1], GRASS_TINT[2], 1.0))
+    for k, v in (("GrassTint", GRASS_TINT), ("GrassWarm", GRASS_WARM), ("GrassDry", GRASS_DRY)):
+        mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
+    mel.set_material_instance_scalar_parameter_value(mi, "Warm", 1.0)
+    mel.set_material_instance_scalar_parameter_value(mi, "DryTufts", 0.14)
     pt = B["import_png"](os.path.join(SRC_RD, "Highcliff", "T_HC_path.png"), LVL)
     if pt:
         pt.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
@@ -132,6 +166,15 @@ def ground_mi():
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, False)
     return mi
+
+
+def tag_sun():
+    """The level's own light: LOOK as its sun's DN: tags, beside DayLook:Redesign."""
+    for a in eas.get_all_level_actors():
+        if isinstance(a, unreal.DirectionalLight) and "DayLook:Redesign" in [str(t) for t in a.tags]:
+            a.tags = [unreal.Name("DayLook:Redesign")] + [unreal.Name("DN:%s=%g" % (k, v)) for k, v in sorted(LOOK.items())]
+            return [str(t) for t in a.tags]
+    return None
 
 
 def leave_level():
@@ -205,6 +248,7 @@ def level_step():
         les.save_current_level()
     L["load_or_new_level"]()
     B["lighting"](rd)
+    tag_sun()
     L["postcard"](layout)
     counts = {}
     # the ground a unit stands on, and what dresses it (no collision); small decor out of the distance fields and Lumen
@@ -251,6 +295,11 @@ def level_step():
             continue
         if p.get("tags"):
             a.tags = [unreal.Name(t) for t in p["tags"]]
+        stone = eal.load_asset(LVL + "/MI_HC_stone")
+        pc = a.static_mesh_component
+        for i, slot in enumerate(pc.get_material_slot_names()):
+            if str(slot) in ("RD_stone", "stone") and stone:
+                pc.set_material(i, stone)
         if "Backdrop" in p.get("tags", []):
             a.set_folder_path("Scenery")
         elif meta.get("blockers") and B["blocker"](p["mesh"], p["pos"], p["yaw"], p["scale"]):
@@ -356,6 +405,8 @@ def forest_step():
     print("forest: %d trees, %d plants in %d kinds" % (n["trees"], n["plants"], len(kinds)))
 
 
+if "ground" in STEPS:                                      # (the ground's master material and its side textures)
+    ground_master()
 if "materials" in STEPS:
     materials()
 if "props" in STEPS:
@@ -370,3 +421,11 @@ if "forest" in STEPS:
     forest_step()
 if "light" in STEPS:                                       # (only the light, the sky and the clouds again: the sun's midday from the json)
     B["relight"](rd)
+    tag_sun()
+    les.save_current_level()
+if "look" in STEPS:                                        # (only the sun's DN: tags: the map's own light numbers)
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if not world or world.get_name() != MAP.rsplit("/", 1)[-1]:
+        les.load_level(MAP)
+    print("sun tags:", tag_sun())
+    les.save_current_level()

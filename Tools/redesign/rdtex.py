@@ -10,6 +10,8 @@ Row 0 of the arrays here is the BOTTOM of the texture (v = 0); the image is flip
 
   stone, stone_dark   cut stone (calm faces, a few cracks and chips) and the dark rock behind the joints
   dirt, path, gravel, cobble, grass, moss     the ground's five surfaces and the worn path's pale earth
+  bank, pathbank      the ground's sides (M_RD_Ground on an upright face): soil with roots under the turf, earth and
+                      stone strata deeper; a path's packed edge (read from the face's top down)
   wood, plank, wood_end, bark                 timber: grain along U
   tile, leaves, metal, rope, glow, paint      roof tiles (rows of 25 cm), oak leaves, iron, rope, lamp glass, a plain
                       face for tinted detail voxels (the flowers)
@@ -531,8 +533,72 @@ def clouds(rng):
     return img, al
 
 
+def tex_bank(rng):
+    """The side of a grass bank (a riser of the ground, a step's face under the turf): soil with roots and small stones
+    under the turf, layered earth and stone deeper down. Row 0 of the ARRAY is the bottom; the material reads it from
+    the TOP down (v 0 at the face's top edge, a texel a texel), so the top rows are what lies under the grass lip."""
+    cols = pal("#6e4a2c", "#7a5433", "#62412a", "#845d3a", "#58391f", "#735036")
+    img = cols[clumps(rng, [0.28, 0.24, 0.18, 0.10, 0.10, 0.10], 2, own=0.28)]
+    img = img * (0.9 + 0.18 * smooth(rng, 18.0))[..., None]
+    top = np.arange(N)[::-1][:, None] * np.ones((1, N))          # texels from the top edge (row N-1 is the top)
+    # deeper: strata of paler earth and grey stone, wavering bands
+    wav = (smooth(rng, 40.0, octaves=2) - 0.5) * 6.0
+    band = np.floor((top + wav) / 7.0)
+    stone = pal("#8f897d", "#a09a8c", "#7e786d", "#b0a99a")
+    sb = (np.abs(np.sin(band * 12.9898) * 43758.5453) % 1.0)
+    deep = np.clip((top - 40.0) / 30.0, 0.0, 1.0)
+    st = (sb > 0.55) & (smooth(rng, 7.0) > 0.42 + 0.3 * (1.0 - deep)) & (deep > 0.05)
+    img = np.where(st[..., None], stone[rng.integers(0, 4, (N, N))] * (0.9 + 0.12 * smooth(rng, 10.0))[..., None], img)
+    pale = (sb < 0.2) & (deep > 0.3)
+    img[pale] *= np.array([1.12, 1.08, 1.02])
+    # small stones in the soil, a shade under each
+    grit = pal("#b9b2a2", "#a39c8e", "#cbc4b3", "#8e887c")
+    for _ in range(150):
+        x, y = rng.integers(0, N, 2)
+        w = int(rng.choice([1, 1, 2]))
+        for dx in range(w):
+            img[y, (x + dx) % N] = grit[rng.integers(0, 4)]
+            img[(y - 1) % N, (x + dx) % N] *= 0.72
+    # roots: thin pale and dark threads hanging from the turf through the upper soil
+    for _ in range(46):
+        x = int(rng.integers(0, N))
+        y = N - 1 - int(rng.integers(0, 3))
+        c = pal("#a68a62", "#3f2a18", "#8c7350")[rng.choice(3, p=[0.45, 0.35, 0.2])]
+        for _ in range(int(rng.integers(6, 30))):
+            img[y % N, x % N] = c
+            y -= 1
+            if rng.random() < 0.3:
+                x += int(rng.choice([-1, 1]))
+            if N - 1 - y > 44:
+                break
+    # a darker band right under the turf (its shade and the humus)
+    img *= (1.0 - 0.22 * np.clip(1.0 - top / 5.0, 0, 1))[..., None]
+    return img
+
+
+def tex_pathbank(rng):
+    """The edge of a worn path where it steps: packed earth with gravel, pressed lighter near the top."""
+    img = tex_dirt(rng, True) * 0.86
+    stones = pal("#b5b0a5", "#a29d93", "#c4bfb3", "#8f8a81", "#b3a58c")
+    for _ in range(420):
+        x, y = rng.integers(0, N, 2)
+        w = int(rng.choice([1, 2, 2]))
+        c = stones[rng.integers(0, len(stones))] * rng.uniform(0.9, 1.05)
+        for dx in range(w):
+            img[y, (x + dx) % N] = c
+            img[(y - 1) % N, (x + dx) % N] *= 0.72
+    top = np.arange(N)[::-1][:, None] * np.ones((1, N))
+    img *= (0.92 + 0.12 * np.clip(1.0 - top / 6.0, 0, 1))[..., None]
+    return img
+
+
 def main(argv):
     rng = lambda s: np.random.default_rng(s)
+    if "--bank" in argv:                                      # (only the ground's side textures: the others stay as they are)
+        save("bank", tex_bank(rng(23)))
+        save("pathbank", tex_pathbank(rng(24)))
+        print("textures: bank, pathbank")
+        return
     made = {}
     made["stone"] = save("stone", tex_stone(rng(1)))
     made["stone_dark"] = save("stone_dark", tex_stone(rng(2), True))
@@ -551,6 +617,8 @@ def main(argv):
     made["metal"] = save("metal", tex_metal(rng(15)))
     made["rope"] = save("rope", tex_rope(rng(16)))
     made["glow"] = save("glow", tex_glow(rng(17)))
+    made["bank"] = save("bank", tex_bank(rng(23)))
+    made["pathbank"] = save("pathbank", tex_pathbank(rng(24)))
     r21 = rng(21)                                             # paint: a plain face for tinted detail voxels (flowers): the colour is the tint
     made["paint"] = save("paint", pal("#f4f4f4", "#ffffff", "#e9e9e9")[clumps(r21, [0.5, 0.3, 0.2], 2, own=0.3)])
     pi, pa = plants(rng(18))

@@ -78,10 +78,12 @@ def import_png(path, folder):
     return eal.load_asset(folder + "/" + os.path.splitext(os.path.basename(path))[0])
 
 
-def textures():
+def textures(only=None):
     n = 0
     for p in sorted(glob.glob(os.path.join(SRC, "Textures", "T_RD_*.png"))):
         name = os.path.splitext(os.path.basename(p))[0]
+        if only and name not in only:
+            continue
         tex = import_png(p, TEX)
         if not tex:
             print("texture missing after import:", name)
@@ -206,26 +208,77 @@ GROUND_CODE = """
 // five surfaces in one ground: each texel takes the last layer whose weight beats that texel's dither, so a boundary
 // is a broken edge of whole texels, never a blend
 float th = (Noise.r * 0.6 + Noise.a * 0.4) * 0.92 + 0.04;
-float3 col = Grass * GrassTint * (0.86 + 0.28 * B.g);
+float3 gt = GrassTint * (0.86 + 0.28 * B.g);
+// (Warm > 0: the grass's own warmth by the lush mask: B.g 0 is a dry, sunlit, warm yellow-green, 1 a cool deep green;
+// dry tufts of straw where it is driest. Warm 0 is the look as it was)
+gt = lerp(gt, lerp(GrassWarm, GrassTint * 0.9, B.g), Warm);
+gt = lerp(gt, GrassDry, Warm * step(Noise.b, DryTufts * saturate(0.55 - B.g)));
+float3 col = Grass * gt;
 col = lerp(col, Moss, step(th, B.r));
 col = lerp(col, Dirt, step(th, A.r));
 col = lerp(col, Path, step(th, A.g));
 col = lerp(col, Gravel, step(th, A.b));
 col = lerp(col, Cobble, step(th, A.a));
 col = lerp(col, CoverTint, step(th, B.a * 0.6) * (1.0 - max(max(A.r, A.g), max(A.b, A.a))));   // flecks where ferns and flowers stand (they are not drawn far off)
-float2 cell = floor(WP.xy / 50.0);                                       // per-block variation: the 50 cm columns
+// an upright face (a step's riser, a bank): the ground's SIDE, chosen by the face (|N.z| under 0.7), on its own axis.
+// Under grass a bank: the turf's lip (2 to 4 texels, ragged by the column) over soil with roots and stones, earth and
+// stone strata deeper down (T_RD_bank, read from the face's top edge: UV1, UV2 are the face's own metres). Under a
+// path, gravel or cobble: the path's packed edge (T_RD_pathbank) under a worn top texel
+float side = step(abs(N.z), 0.7);
+float2 P = WP.xy - N.xy * 12.5 * side;                                   // (on a side: a point of the column above it)
+if (side > 0.5)
+{
+    float along = abs(N.x) > abs(N.y) ? WP.y : WP.x;
+    float colid = floor(along / 100.0 * TEXELS + 0.001);
+    float dt = floor(max(UV2.y - UV1.y, 0.0) * TEXELS + 0.001);
+    float h1 = frac(sin(colid * 12.9898 + floor(WP.z / 6.25) * 4.1414) * 43758.5453);
+    float hT = floor(UV2.y * TEXELS + 0.001);                            // (the face's height in texels)
+    float lip = hT <= 6.5 ? hT : 2.0 + floor(h1 * 3.0);                  // (a low step, 20 cm or less, is turf all the way down)
+    float3 turf = dt < lip ? Grass * gt * (dt < 1.0 ? 1.0 : 0.82) : Bank * (dt < lip + 1.0 ? 0.8 : 1.0);
+    float worn = max(max(A.g, A.b), A.a);
+    float3 edge = dt < 1.0 ? Path : PathBank;
+    col = lerp(turf, edge, step(th, worn));
+    col = lerp(col, Bank * 0.9, step(th, A.r) * (1.0 - step(th, worn)) * step(lip, dt + 1.0));
+}
+float2 cell = floor(P / 50.0);                                           // per-block variation: the 50 cm columns
 float j = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
 col *= (1.0 - Shade * B.b) * (1.0 + BlockVar * (j - 0.5));
 return col * Tint;
-"""
+""".replace("TEXELS", "%.1f" % TEXELS)
 
 MASKUV_CODE = """
-// the masks' UV for this texel: the world position snapped to the texel's middle, in the mask's square
-float2 m = float2(WP.x, -WP.y) / 100.0;
+// the masks' UV for this texel: the world position snapped to the texel's middle, in the mask's square (on an upright
+// face: a point 12.5 cm into the column above it, so a riser takes its column's own layers)
+float2 p = WP.xy - N.xy * 12.5 * step(abs(N.z), 0.7);
+float2 m = float2(p.x, -p.y) / 100.0;
 m = (floor(m * TEXELS) + 0.5) / TEXELS;
 float2 uv = (m - Origin.xy) / Origin.z;
 return float2(uv.x, 1.0 - uv.y);
 """.replace("TEXELS", "%.1f" % TEXELS)
+
+TEXUV_CODE = """
+// the tiles' UV: from above on a top, on the face's own axis on an upright face (32 texels a metre, the grid's own)
+if (abs(N.z) < 0.7)
+{
+    float along = abs(N.x) > abs(N.y) ? WP.y : WP.x;
+    return float2(along, -WP.z) / 100.0 * (TEXELS / 128.0);
+}
+return WP.xy / 100.0 * (TEXELS / 128.0);
+""".replace("TEXELS", "%.1f" % TEXELS)
+
+BANKUV_CODE = """
+// a side's UV: along the face, and down from its top edge a texel a texel (UV1, UV2: the face's own metres)
+float along = abs(N.x) > abs(N.y) ? WP.y : WP.x;
+float dt = floor(max(UV2.y - UV1.y, 0.0) * TEXELS + 0.001);
+return float2(along / 100.0 * (TEXELS / 128.0), (dt + 0.5) / 128.0);
+""".replace("TEXELS", "%.1f" % TEXELS)
+
+# the shading normal of the ground: the face's own close by (a riser is lit as the little wall it is), easing to straight
+# up from FlatNear to FlatFar (from far off thousands of sub-pixel risers lit as walls are moire bands: M_ValGround's cure)
+FLAT_CODE = """
+float t = saturate((distance(Cam, WP) - Near) / max(Far - Near, 1.0)) * Amount;
+return normalize(lerp(N, float3(0, 0, 1), t));
+"""
 
 
 # a firelight's gentle flicker, -1 .. 1: a slow swell, a breath, a small quick tremble; p its own phase
@@ -305,9 +358,13 @@ def m_block():
 def m_ground():
     g = Graph("M_RD_Ground")
     wp = g.node(unreal.MaterialExpressionWorldPosition)
+    nrm = g.node(unreal.MaterialExpressionVertexNormalWS)
+    uv1 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
+    uv2 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=2)
     origin = g.vector("MaskOrigin", (-56.0, -16.0, 112.0))          # x0, y0 (metres, +Y north) and the square's size
-    muv = g.custom(MASKUV_CODE, [("WP", wp), ("Origin", origin)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "mask uv")
-    tuv = g.custom("return WP.xy / 100.0 * (%.1f / 128.0);" % TEXELS, [("WP", wp)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "texel uv")
+    muv = g.custom(MASKUV_CODE, [("WP", wp), ("N", nrm), ("Origin", origin)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "mask uv")
+    tuv = g.custom(TEXUV_CODE, [("WP", wp), ("N", nrm)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "texel uv")
+    buv = g.custom(BANKUV_CODE, [("WP", wp), ("N", nrm), ("UV1", uv1), ("UV2", uv2)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "side uv")
     lin = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
     A = g.tex("MaskA", TEX + "/T_RD_noise", (muv, ""), lin)
     B = g.tex("MaskB", TEX + "/T_RD_noise", (muv, ""), lin)
@@ -320,11 +377,20 @@ def m_ground():
         return a
 
     layers = [(n, (g.tex(n + "Tex", TEX + "/T_RD_" + n.lower(), (tuv, "")), "RGB")) for n in ("Grass", "Moss", "Dirt", "Path", "Gravel", "Cobble")]
-    col = g.custom(GROUND_CODE, layers + [("A", rgba(A)), ("B", rgba(B)), ("Noise", rgba(noise)), ("WP", wp), ("Tint", g.vector("Tint", (1, 1, 1))), ("CoverTint", g.vector("CoverTint", (0.045, 0.13, 0.02))), ("GrassTint", g.vector("GrassTint", (0.74, 0.82, 0.66))),
+    layers += [(n, (g.tex(n + "Tex", TEX + "/T_RD_" + n.lower(), (buv, "")), "RGB")) for n in ("Bank", "PathBank")]
+    col = g.custom(GROUND_CODE, layers + [("A", rgba(A)), ("B", rgba(B)), ("Noise", rgba(noise)), ("WP", wp), ("N", nrm), ("UV1", uv1), ("UV2", uv2),
+                                          ("Tint", g.vector("Tint", (1, 1, 1))), ("CoverTint", g.vector("CoverTint", (0.045, 0.13, 0.02))), ("GrassTint", g.vector("GrassTint", (0.74, 0.82, 0.66))),
+                                          ("GrassWarm", g.vector("GrassWarm", (0.3, 0.34, 0.08))), ("GrassDry", g.vector("GrassDry", (0.62, 0.52, 0.2))),
+                                          ("Warm", g.scalar("Warm", 0.0)), ("DryTufts", g.scalar("DryTufts", 0.12)),
                                           ("Shade", g.scalar("Shade", 0.3)), ("BlockVar", g.scalar("BlockVar", 0.07))], desc="ground")
     g.out(col, MP.MP_BASE_COLOR)
     g.out(g.scalar("Roughness", 0.95), MP.MP_ROUGHNESS)
     g.out(g.scalar("Specular", 0.2), MP.MP_SPECULAR)
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS)
+    flat = g.custom(FLAT_CODE, [("N", nrm), ("WP", wp), ("Cam", cam), ("Near", g.scalar("FlatNear", 4000.0)), ("Far", g.scalar("FlatFar", 12000.0)),
+                                ("Amount", g.scalar("FarFlat", 1.0))], desc="far flat")
+    g.mat.set_editor_property("tangent_space_normal", False)
+    g.out(flat, MP.MP_NORMAL)
     return g.done(nanite=True)
 
 

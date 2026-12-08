@@ -107,6 +107,15 @@ def layers(G, F):
     L["gravel"] = np.where(wm > 0.5, np.clip(0.55 + 0.6 * (n2 - 0.5), 0, 1), L["gravel"])
     L["dirt"] = np.where(wm > 0.5, np.clip(0.4 + 0.8 * (n3 - 0.5), 0, 1), L["dirt"])
     L["path"] = np.where((wm > 0.5) & (sea_d < 0), np.clip(0.7 + 0.5 * (n3 - 0.5), 0, 1), L["path"])
+    # the grass's warmth (M_RD_Ground's lush mask, B.g: 0 a dry, sunlit, warm yellow-green, 1 a cool deep green): the
+    # sun-facing slopes and the open tops and brinks warm and dry, the wet ground, the shade of the woods and of the
+    # slopes turned from the sun cool and deep; broad patches and a fine grain so no field is one colour (second pass)
+    sunf = up1(np.clip(G["sunf"], -1, 1))
+    wet = up1(G["wet"])
+    woods = up1(np.clip(G["treeb"] * 2.0, 0, 1))
+    brink = up1(np.clip(P.smooth(G["drop3"], 0.3, 1.0) + 0.0, 0, 1))
+    patch = K.value_noise(MX, MY, 38.0, SEED + 11) - 0.5
+    L["lush"] = np.clip(0.5 + 0.55 * (wet - 0.45) - 0.9 * sunf + 0.45 * woods - 0.15 * brink + 0.5 * patch + 0.25 * (n2 - 0.5) + 0.25 * L["shade"], 0, 1)
     # the mountain walls' ledges: scree and moss, little grass
     wild = up1(G["wild"])
     L["gravel"] = np.clip(np.maximum(L["gravel"], wild * D.smooth(0.45, 0.65, n2) * 0.9), 0, 1)
@@ -117,19 +126,16 @@ def layers(G, F):
 
 # ------------------------------------------------------------------------------------------------ the ground's mesh
 def terrain(name, H, x0, y0, cell, lip, back, skirt=40.0, ghost=None):
-    """lookmine_plan.terrain, but a riser of half a metre or less (the slab steps of a slope) is drawn as the ground
-    it belongs to: the ground's own material, lit as level ground. Lit as the upright faces they are, the slab steps
-    of a long slope read as stripes from every RTS camera."""
+    """lookmine_plan.terrain, but every upright face of the ground that no rock stands in front of (a step's riser, a
+    bank) is the GROUND's own: M_RD_Ground draws it as the ground's side (a turf lip over soil with roots and stones
+    under grass, a packed edge under a path, earth and stone strata deeper), on the face's own axis, lit as the face it
+    is close by and as level ground from far off (Tools/redesign/build_look.py GROUND_CODE, FLAT_CODE). Its UV1 and UV2
+    stay the face's own metres: the material reads the depth under the face's top edge from them.
+    (8 Dec, first pass: risers of half a metre or less were moved into the ground with a normal straight up and the
+    tops' mapping from above: every riser drew its column's texel smeared down the face, vertical streaks.)"""
     m = LP.terrain(name, H, x0, y0, cell, lip, back, skirt=skirt, ghost=ghost)
-    low = []
-    for q in m.q.get("ground_side", []):
-        P_, N_, U0, U1, U2, C = q
-        if U2[1] <= 0.55:
-            low.append(q)
-    keep = [q for q in m.q.get("ground_side", []) if q[4][1] > 0.55]
-    m.q["ground_side"] = keep
-    for (P_, N_, U0, U1, U2, C) in low:
-        m.q.setdefault("ground", []).append((P_, np.array([0.0, 0.0, 1.0]), U0, np.full((4, 2), 500.0), np.array([1000.0, 1000.0]), C))
+    sides = m.q.pop("ground_side", [])
+    m.q.setdefault("ground", []).extend(sides)
     return m
 
 
@@ -301,7 +307,8 @@ def ecology(G, F):
             c = (int((cy - Y0) / CELL), int((cx - X0) / CELL))
             if hard[c] > 0.5:
                 continue
-            suit = 0.42 + 0.45 * wet[c] + 1.2 * footb[c] + 0.4 * bankband[c] + 0.5 * G["wild"][c] - 1.0 * (1.0 - P.smooth(town_d[c], 60.0, 110.0))
+            isle_low = 0.35 * float(G["isle"][c] and G["rr"][c] > 1.3)       # (groves on Keep Rock's low ground break its ring)
+            suit = 0.42 + 0.45 * wet[c] + 1.2 * footb[c] + 0.4 * bankband[c] + 0.5 * G["wild"][c] + isle_low - 1.0 * (1.0 - P.smooth(town_d[c], 60.0, 110.0))
             if float(P.hash01(np.int64(i), np.int64(j), 503)) > suit:
                 continue
             R = 7.0 + 13.0 * float(P.hash01(np.int64(i), np.int64(j), 504)) ** 1.6
@@ -317,7 +324,9 @@ def ecology(G, F):
     lone = (VP.noise(X, Y, 3.2, 151) > 0.952) * 0.6                          # (single trees on the open plateaus, as the concept's)
     # (the mountain walls' ledges: pines wherever a ledge is wide enough to stand on, the slope of the wall as a whole aside)
     ledge_ok = (1.0 - P.smooth(drop3, 0.4, 1.0)) * (1.0 - P.smooth(ndi.maximum_filter(drop3, 3), 0.8, 2.0) * 0.6)
-    wildtrees = 0.8 * G["wild"] * P.smooth(VP.fbm(X, Y, 15.0, 507, 2), 0.36, 0.5) * ledge_ok * (h < 120.0)
+    # (second pass: the forested hillside: pines climbing every ledge and grassy slope, thinning in a few clearings and
+    # on the first rock band, none on the peaks)
+    wildtrees = 0.95 * G["wild"] * P.smooth(VP.fbm(X, Y, 22.0, 507, 2), 0.28, 0.42) * ledge_ok * (h < 110.0)
     trees = np.clip(np.maximum(np.maximum.reduce([0.95 * clump, lines, lone]) * stand, wildtrees), 0, 1) * (hard < 0.5)
     treeb = P.gauss(trees, 6.0)
     depth = np.maximum(core, 0.0) * P.smooth(treeb, 0.35, 0.8)
@@ -386,12 +395,18 @@ def dress(G, F, L):
     # thin the plants far from paths, water and woods (the stones stay: they are where the land puts them)
     rng = np.random.default_rng(SEED + 7)
     out = []
+    Hmin = ndi.minimum_filter(H, 3)                        # (the lowest ground within half a metre)
     for t in things:
         k = t[0]
         if any(p in k for p in PLANTS):
             w = 0.35 + 0.65 * float(at(near, t[1], t[2]))
             if rng.random() > w:
                 continue
+        elif any(p in k for p in ("Rubble", "CutBlock", "SetStone", "Pebble")):
+            # (a stone on a slab step's edge sat on the upper tread and hung over the lower: down to the lower, 2 cm in)
+            lo = float(at(Hmin, t[1], t[2]))
+            if t[3] - lo < 0.6:
+                t = (t[0], t[1], t[2], min(t[3], lo - 0.02)) + tuple(t[4:])
         out.append(t)
     print("dress: %d things (%d before thinning); %.0f s" % (len(out), len(things), time.time() - t0))
     return out
@@ -544,6 +559,28 @@ def props(G):
     return out
 
 
+def seat(G, mesh, x, y, yaw, sc):
+    """A prop's height on the ground: the LOWEST ground under its footprint (a 25 cm grid over its turned bounds), so no
+    edge of it stands in the air over a slab step (8 Dec, second pass: lantern posts and signposts were set at the
+    ground under their middle and hung over the step beside them), 2 cm into it; never more than 35 cm under the ground
+    at its middle (a post by a bank keeps its height). -> (z, the largest gap left under its edge)."""
+    lo, hi = A.get(mesh).bounds()
+    lo, hi = lo * sc, hi * sc
+    xs = np.arange(lo[0], hi[0] + 0.01, 0.25)
+    ys = np.arange(lo[1], hi[1] + 0.01, 0.25)
+    U, V = np.meshgrid(xs, ys)
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    wx, wy = x + U * c - V * s_, y + U * s_ + V * c
+    if abs(x) < HALF - 1.0 and abs(y) < HALF - 1.0:
+        hh = at(G["h"], wx, wy)
+        mid = hz(G, x, y)
+    else:                                                  # (beyond the map: the scenery's own ground, as outer() makes it)
+        hh = outer(wx, wy, G["NET"])[0]
+        mid = float(outer(np.array([[x]]), np.array([[y]]), G["NET"])[0][0, 0])
+    z = max(float(hh.min()), mid - 0.35) - 0.02
+    return z, float(max(0.0, z - float(hh.min())))
+
+
 def layout(G, plist):
     """The layout for the editor's old builder and the AI: the realm's buildings (castle, tower, farms ...), markers,
     teams, the camera, the rivers; the redesign's props travel in the redesign json."""
@@ -643,9 +680,13 @@ def outer(X, Y, NET):
     """The land beyond the playable square: the same land (benched as the map is), the river's upper stream in its gorge, the sea."""
     b = P.base(X, Y)
     xa, ya = np.minimum(X, Y), np.maximum(X, Y)
-    soft = P.smooth(VP.fbm(xa, ya, 52.0, 201, 2), 0.68, 0.78)
-    pair = np.maximum(0.45 * P.smooth(VP.fbm(xa, ya, 80.0, 205, 2), 0.25, 0.45), 0.9 * P.smooth(P.mountain(X, Y), 2.0, 6.0))
-    h = P.terrace(b, soft * 0.0, pair)
+    mnt = P.mountain(X, Y)
+    wild = P.smooth(mnt, 2.0, 6.0)
+    soft_w, pair_w = P.wild_steps(xa, ya, mnt)                     # (benched as the map's own slopes are)
+    pair = 0.45 * P.smooth(VP.fbm(xa, ya, 80.0, 205, 2), 0.25, 0.45) * (1.0 - wild) + pair_w * wild
+    # (the peaks above the slopes are laid back, not benched: benched, a steep flank came out as one sheer pale face of
+    # 150 m with ledges a block wide, a wall in every low view; now they are rock and snow on the scenery's own blocks)
+    h = P.terrace(b, np.maximum(soft_w * wild, 0.9 * P.smooth(b, 95.0, 150.0)), pair)
     RF = P.river_field(NET, X, Y, 120.0)
     D_, W, LV = RF["D"], RF["W"] + 0.5, RF["lvl"]
     h = np.where(D_ < 60.0, np.minimum(h, LV + 0.5 + np.maximum(D_ - W, 0.0) * 0.9), h)
@@ -707,7 +748,7 @@ def scenery(NET):
         steep = np.hypot(gx, gy)
         mat[steep > 1.2] = STONE
         mat[(h > 70.0) & (VP.noise(X, Y, 37.0, 971) > 0.45)] = STONE
-        mat[(h > 150.0 + 40.0 * (VP.fbm(X, Y, 120.0, 972, 2) - 0.5)) & (steep < 1.5)] = SNOW
+        mat[(h > 118.0 + 40.0 * (VP.fbm(X, Y, 120.0, 972, 2) - 0.5)) & (steep < 1.8)] = SNOW         # (second pass: the snow line lower, the close peaks white-capped)
         mat[~np.isnan(water)] = GRAVEL
         mat[(sds > 0) & (sds < 10.0) & (h < 2.0)] = PATH
         inside = (np.abs(X) < HALF) & (np.abs(Y) < HALF)
@@ -736,7 +777,7 @@ def scenery(NET):
     steep = np.hypot(gx, gy)
     mat = np.full(X.shape, FARLEAF, np.uint8)
     mat[(steep > 0.7) | (h > 120.0)] = STONE
-    mat[(h > 170.0 + 50.0 * (VP.fbm(X, Y, 300.0, 974, 2) - 0.5)) & (steep < 1.6)] = SNOW
+    mat[(h > 135.0 + 50.0 * (VP.fbm(X, Y, 300.0, 974, 2) - 0.5)) & (steep < 1.8)] = SNOW
     mat[(sds > 0) & (sds < 30.0) & (h < 3.0)] = PATH
     mat[~np.isnan(water)] = GRAVEL
     inside = (np.abs(X) < 900.0) & (np.abs(Y) < 900.0)
@@ -957,8 +998,25 @@ def main(argv):
     np.savez_compressed(os.path.join(P.SRC, "highcliff_terrain.npz"), h=G["h"].astype(np.float32), water=G["water"].astype(np.float32),
                         wet=(G["wet"] * 255).astype(np.uint8), path=(G["walkway"]).astype(np.uint8))
     props_out = []
+    hung = []
     for (mesh, x, y, yaw, sc, tags, z) in plist:
-        props_out.append(dict(mesh=mesh, pos=[round(x, 3), round(y, 3), round(hz(G, x, y) if z is None else z, 3)], yaw=round(yaw, 2), scale=round(sc, 3), tags=tags))
+        if z is None:
+            z, gap_ = seat(G, mesh, x, y, yaw, sc)
+            if gap_ > 0.02 and mesh in ("SM_RD_Signpost", "SM_RD_LanternPost"):        # (a small post by a bank: a step aside to level ground)
+                best = (gap_, x, y, z)
+                for rr in (0.75, 1.5, 2.25, 3.0):
+                    for k in range(8):
+                        nx_, ny_ = x + rr * math.cos(k * math.pi / 4), y + rr * math.sin(k * math.pi / 4)
+                        z2, g2 = seat(G, mesh, nx_, ny_, yaw, sc)
+                        if g2 < best[0] - 1e-3 and at(G["pathd"], nx_, ny_) > P.PATH_WIDTH * 0.5 + 0.4:
+                            best = (g2, nx_, ny_, z2)
+                    if best[0] <= 0.02:
+                        break
+                gap_, x, y, z = best
+            if gap_ > 0.02:
+                hung.append((mesh, round(x, 1), round(y, 1), round(gap_, 2)))
+        props_out.append(dict(mesh=mesh, pos=[round(x, 3), round(y, 3), round(z, 3)], yaw=round(yaw, 2), scale=round(sc, 3), tags=tags))
+    print("props seated: %d; %d still over a drop of more than 2 cm somewhere under them%s" % (len(props_out), len(hung), (": %s" % hung[:12]) if hung else ""))
     smoke = [[s[0], s[1], round(hz(G, s[0], s[1] - 2.0) if s[2] is None else s[2], 3)] for s in G["smoke"]]
     tower = G["tower"]
     rd = dict(name="Highcliff", map="/Game/Maps/L_Highcliff", sun=dict(noon=list(SUN_NOON)), mask=dict(x0=X0, y0=Y0, size=2 * HALF), half=HALF, centre=[0.0, 0.0],

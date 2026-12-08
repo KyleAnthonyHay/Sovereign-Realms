@@ -2,10 +2,11 @@
 """The fixed judging harness of the look tests: the same shot set on any map, from the game itself.
 
     python Tools/look_harness.py <map> [<map> ...] [--times dawn,noon,golden,dusk,night] [--cams ...] [--no-troops]
-                                 [--compare <mapA> <mapB>] [--copy-to <checkout>]
+                                 [--compare <mapA> <mapB>] [--copy-to <checkout>] [--no-extra]
 
     <map>      a key of MAPS below (lookmine, valley): the level, the point the cameras look at, the way they look
     --compare  no game: the side-by-side contact sheets of two maps already shot
+    --no-extra leave out a map's own extra cameras (MAPS[...]["extra"]: Highcliff's concept view and low 300 m view)
 
 Six cameras (CAMS): the oblique RTS view from 40, 120, 300 and 500 m, the shallow battle view, eye level.
 Five times of day through the game's own day and night (`vl.Time dawn | noon | golden | dusk | night`, the cycle held).
@@ -50,7 +51,10 @@ MAPS = dict(
     valley=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0?TestWorld=1", focus=(18.0, -262.0, 43.0), bearing=20.0),
     valleyp=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0", focus=(18.0, -262.0, 43.0), bearing=20.0),      # (the Valley in a plain match: the frame's yardstick)
     # Highcliff Reach: the terrace over the river's north stem, looking north-north-east to the lake, the falls and the mountain wall (park: a meadow by the river: the hero is dropped from 22 m)
-    highcliff=dict(url="/Game/Maps/L_Highcliff?Match=1?Difficulty=0", focus=(-20.0, 130.0, 19.0), bearing=20.0, park=(-112.0, -18.0)),
+    highcliff=dict(url="/Game/Maps/L_Highcliff?Match=1?Difficulty=0", focus=(-20.0, 130.0, 19.0), bearing=20.0, park=(-112.0, -18.0),
+                   # (beside the gate: the whole valley as the concept sees it, from over the sea, and the Battlefield camera's
+                   # far zoom, 30.5 degrees down, toward the mountains)
+                   extra=dict(concept=((30.0, 30.0, 10.0), 45.0, 720.0, 24.0, 55.0), low300=((-20.0, 130.0, 19.0), 20.0, 300.0, 30.5, 50.0))),
 )
 # name: (distance from the focus in metres, degrees looked down, field of view)
 CAMS = dict(rts40=(40.0, 38.0, 50.0), rts120=(120.0, 45.0, 50.0), rts300=(300.0, 52.0, 50.0), rts500=(500.0, 60.0, 50.0),
@@ -59,15 +63,19 @@ TIMES = ["dawn", "noon", "golden", "dusk", "night"]
 
 
 def view(m, cam):
-    d, down, fov = CAMS[cam]
-    fx, fy, fz = m["focus"]
-    b = math.radians(m["bearing"])
+    if cam in CAMS:
+        d, down, fov = CAMS[cam]
+        fx, fy, fz = m["focus"]
+        bearing = m["bearing"]
+    else:                                                    # (a map's own extra camera: its own focus and bearing)
+        (fx, fy, fz), bearing, d, down, fov = m["extra"][cam]
+    b = math.radians(bearing)
     if cam == "eye":
         x, y, z, pitch = fx - math.sin(b) * d, fy - math.cos(b) * d, fz + 1.7, 0.0
     else:
         p = math.radians(down)
         x, y, z, pitch = fx - math.sin(b) * math.cos(p) * d, fy - math.cos(b) * math.cos(p) * d, fz + math.sin(p) * d, -down
-    return "vl.View free %.0f %.0f %.0f %.2f %.2f %.0f" % (x * 100, -y * 100, z * 100, pitch, m["bearing"] - 90.0, fov)
+    return "vl.View free %.0f %.0f %.0f %.2f %.2f %.0f" % (x * 100, -y * 100, z * 100, pitch, bearing - 90.0, fov)
 
 
 def troops(m):
@@ -139,7 +147,7 @@ class Game:
                 self.proc.kill()
 
 
-def run(key, times, cams, with_troops):
+def run(key, times, cams, with_troops, extra=True):
     m = MAPS[key]
     g = Game(m["url"], "harness_" + key)
     perf = {}
@@ -156,7 +164,7 @@ def run(key, times, cams, with_troops):
         for ti, t in enumerate(times):
             g.send(["vl.Time " + t] + (troops(m) if with_troops else []) + [view(m, cams[0])])
             time.sleep(24 if ti == 0 else 14)                  # (Lumen, the shadows and the sky settle; the two sides meet)
-            for c in cams:
+            for c in cams + [k for k in m.get("extra", {}) if extra]:
                 g.send([view(m, c)])
                 time.sleep(7)
                 if not g.shot("%s_%s_%s" % (key, c, t)):
@@ -177,7 +185,7 @@ def run(key, times, cams, with_troops):
         print("%s perf: %s" % (key, perf))
     finally:
         g.quit()
-    sheet(key, times, cams)
+    sheet(key, times, cams + [k for k in m.get("extra", {}) if extra])
     return 0
 
 
@@ -234,7 +242,7 @@ def main(argv):
             if name in argv:
                 skip.add(argv[argv.index(name) + 1])
         for key in [a for a in argv if not a.startswith("--") and a not in skip]:
-            if run(key, times, cams, "--no-troops" not in argv):
+            if run(key, times, cams, "--no-troops" not in argv, "--no-extra" not in argv):
                 return 1
     if copy_to:
         dst = os.path.join(copy_to, "Saved", "Screenshots", "VL", "harness")

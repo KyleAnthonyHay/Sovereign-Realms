@@ -222,7 +222,7 @@ def build_bridge(name="SM_RD_ArchBridge", L=16.0, W=4.4, arches=((-7.55, -4.45, 
         x = -L * 0.5
         while x < L * 0.5 - 0.05:                          # coping: wider stones, a little gap between, some lifted
             bl = min(float(r.choice([0.7, 0.85, 1.0])), L * 0.5 - x)
-            m.box((x + bl * 0.5, sy * (hw - pt * 0.5), parapet - 0.04 + (0.02 if r.random() < 0.15 else 0.0)), (bl - 0.03, pt + 0.1, 0.13), "stone",
+            m.box((x + bl * 0.5, sy * (hw - pt * 0.5), parapet - 0.04), (bl - 0.03, pt + 0.1, 0.13), "stone",
                   tint=stone_tint(r, 0.98, 0.04), moss=float(np.clip(r.uniform(-0.5, 0.5), 0, 1)), ground=1.0)
             x += bl
         for xe in (-L * 0.5, L * 0.5):                     # the end posts
@@ -296,6 +296,8 @@ def build_cottage():
     eave_y, eave_z = hy + 0.6, wall_h + 0.05
     for sy in (-1, 1):
         roof_slope(m, r, -hx - 0.55, hx + 0.55, sy * eave_y, 0.0, eave_z, ridge_z + 0.12, moss=0.4)
+    for sy in (-1, 1):                                     # the wall plates the rafters sit on (notched over them)
+        m.box((0.0, sy * hy, wall_h + 0.08), (W + 0.3, 0.32, 0.16), "wood_dark", tint=wood_tint(r, 0.7), grain=True, ground=1.0)
     for x in np.linspace(-hx - 0.45, hx + 0.45, 6):
         for sy in (-1, 1):
             beam(m, (x, sy * (eave_y - 0.05), eave_z - 0.1), (x, 0.0, ridge_z - 0.08), 0.14, 0.2, "wood_dark", wood_tint(r, 0.68))
@@ -326,7 +328,7 @@ def build_cottage():
         for j in range(3 - (i // 2)):
             for k2 in range(2):
                 y = -1.4 + j * 0.95 + (0.12 if i % 2 else 0.0)
-                m.box((-hx - 0.55 - k2 * 0.36, y, 0.17 + i * 0.3), (0.34, 0.86, 0.28), "bark", tint=wood_tint(r, 0.8, 0.1), ground=0.85 if i == 0 else 1.0,
+                m.box((-hx - 0.55 - k2 * 0.36, y, 0.13 + i * 0.27), (0.34, 0.86, 0.28), "bark", tint=wood_tint(r, 0.8, 0.1), ground=0.85 if i == 0 else 1.0,
                       top="wood_end")
     for y in (-1.8, 1.0):
         beam(m, (-hx - 1.35, y, 0.0), (-hx - 1.35, y, 1.75), 0.16, 0.16, "wood_dark", wood_tint(r, 0.7))
@@ -477,35 +479,84 @@ def build_watchtower_ruin():
 
 
 def build_sheepfold():
-    """A dry-stone fold, 14 m across, a gap to the south-west; a lean-to of timber and tile on its north side; hay."""
+    """A dry-stone fold, 14 m across, a gap to the south-west; a timber lean-to shelter inside its north wall; hay.
+    (8 Dec 2026, second pass, the owner: "a shed that has a floating roof": the first one's roof floated over posts that
+    carried nothing, coping stones hung over a lower ragged top and the hay overlapped the wall. Now every part rests on
+    the one under it, checked by Tools/redesign/prop_audit.py.)"""
     m = Mesh("SM_RD_Sheepfold", seed=800)
     r = m.rng
     Rf = 7.0
     n = 18
+    sink = 0.2                                             # (the walls and posts go this far into the ground: no light under them)
+    H = 1.02
+    th = 0.62
     for k in range(n):
         a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
         if 9 <= k <= 10:
             continue
         p0 = np.array([math.cos(a0), math.sin(a0)]) * Rf
         p1 = np.array([math.cos(a1), math.sin(a1)]) * Rf
-        course_wall(m, p0, p1, 0.0, 1.15, 0.62, r, top=ragged(20 + k, 0.8, 1.2, 0.8), moss=0.5, base_moss=0.9, lengths=(0.32, 0.4, 0.5, 0.6), courses=(0.22, 0.26, 0.3),
-                    tint=0.86)
+        course_wall(m, p0, p1, -sink, H + sink, th, r, moss=0.5, base_moss=0.9, lengths=(0.32, 0.4, 0.5, 0.6), courses=(0.22, 0.26, 0.3), tint=0.86)
         c = (p0 + p1) * 0.5
         m.block((c[0], c[1], 0.6), (2.5, 0.8, 1.2), math.degrees(a0 + math.pi / n) + 90.0)
-    for k in range(12):                                    # the coping: stones on edge along the top
-        a = 2 * math.pi * r.random()
-        if 9 * 2 * math.pi / n - 0.1 < a < 11 * 2 * math.pi / n + 0.1:
-            continue
-        chipped(m, (math.cos(a) * Rf, math.sin(a) * Rf, 1.25), (0.5, 0.2, 0.32), "stone", R=rot_z(math.degrees(a) + 90.0), tint=stone_tint(r, 0.9), moss=0.7, chips=1, rng=r,
-                cell=0.0625, ground=1.0)
-    # the lean-to
-    for (x, y) in ((-2.0, 6.2), (2.0, 6.2), (-2.0, 4.0), (2.0, 4.0)):
-        m.box((x, y, 1.0), (0.2, 0.2, 2.0 + (0.5 if y > 5 else 0.0)), "wood_dark", tint=wood_tint(r, 0.7), grain=True, ground=0.8)
+        # the coping: stones on edge across the wall, sitting on its top course, now and then one gone
+        L = float(np.linalg.norm(p1 - p0))
+        d = (p1 - p0) / L
+        yaw = math.degrees(math.atan2(d[1], d[0]))
+        t = 0.0
+        while t < L - 0.12:
+            w = min(float(r.choice([0.18, 0.22, 0.26, 0.3])), L - t)
+            if r.random() > 0.08:
+                hh = float(r.choice([0.26, 0.3, 0.34]))
+                p = p0 + d * (t + w * 0.5)
+                chipped(m, (p[0], p[1], H - 0.01 + hh * 0.5), (w - 0.015, th - 0.04, hh), "stone", R=rot_z(yaw + r.uniform(-4, 4)), tint=stone_tint(r, 0.9),
+                        moss=float(np.clip(0.55 + r.uniform(-0.3, 0.3), 0, 1)), chips=1, rng=r, cell=0.0625, ground=1.0)
+            t += w
+    # the lean-to: four posts, a wall plate on each pair, rafters on the plates, a roof of boards on the rafters
+    x0, x1 = -2.3, 2.3
+    yf, yb = 3.9, 5.9                                      # the front and back plates (the fold's wall is ~6.7 m out here)
+    zf = 2.05                                              # the front posts' tops
+    pitch = math.radians(22.0)
+    tp, cp = math.tan(pitch), math.cos(pitch)
+    pw, plate, rd = 0.22, 0.18, 0.16                       # post, plate and rafter sizes
+    zr = lambda y: zf + plate + (rd * 0.5) / cp + (y - yf) * tp           # the rafters' centre line
+    zb = zr(yb) - (rd * 0.5) / cp - plate                  # the back posts' tops
+    wood = lambda: wood_tint(r, 0.9, 0.08)
+    for x in (x0 + 0.15, 0.0, x1 - 0.15):
+        for (y, top) in ((yf, zf), (yb, zb)):
+            m.box((x, y, (top - sink) * 0.5), (pw, pw, top + sink), "wood", tint=wood(), grain=True, ground=0.8)
+            m.block((x, y, 1.0), (0.4, 0.4, 2.0))
+    for (y, top) in ((yf, zf), (yb, zb)):                  # the plates, lying on the posts' tops
+        m.box((0.0, y, top + plate * 0.5), (x1 - x0 + 0.2, plate, plate), "wood_dark", tint=wood_tint(r, 0.8, 0.06), grain=True, ground=1.0)
+    ye, yr = yf - 0.45, yb + 0.25                          # the rafters run past the front plate (the eave) to the back plate's far side
+    for x in np.linspace(x0, x1, 6):
+        beam(m, (x, ye, zr(ye)), (x, yr, zr(yr)), 0.12, rd, "wood", wood_tint(r, 0.86, 0.08))
+    for (x, y) in ((x0 + 0.15, yf), (x1 - 0.15, yf)):      # braces from the front posts to the plate
+        beam(m, (x, y, zf - 0.55), (x + (0.45 if x < 0 else -0.45), y, zf - 0.02), 0.1, 0.1, "wood", wood_tint(r, 0.85, 0.08))
+    line = lambda y: zr(y) + (rd * 0.5) / cp - 0.012      # the rafters' top: the boards' bed
     sub = Mesh("lt", seed=801)
-    roof_slope(sub, sub.rng, -2.4, 2.4, 3.6, 6.6, 2.05, 2.55, moss=0.9)
+    roof_slope(sub, sub.rng, x0 - 0.25, x1 + 0.25, ye, yr, line(ye), line(yr), slot="plank", moss=0.6)
     m.add(sub)
-    for k in range(5):
-        m.box((r.uniform(-1.5, 1.5), r.uniform(4.6, 5.8), 0.25 + 0.5 * (k // 3)), (1.0, 0.6, 0.5), "rope", R=rot_z(r.uniform(-20, 20)), tint=(1.1, 1.0, 0.7), ground=0.9)
+    # hay: bales stacked under the roof (a second row lying on the first), loose hay before them, a hay rack on the plate
+    hay = lambda: np.array([1.12, 1.0, 0.62]) * r.uniform(0.92, 1.05)
+    bw, bd, bh = 0.95, 0.5, 0.42
+    for i, x in enumerate((-1.55, -0.55, 0.45)):
+        m.box((x, 5.25, bh * 0.5 - 0.01), (bw - 0.02, bd, bh), "rope", R=rot_z(r.uniform(-3, 3)), tint=hay(), ground=0.9)
+    for x in (-1.05, -0.05):
+        m.box((x, 5.25, bh * 1.5 - 0.02), (bw - 0.02, bd, bh), "rope", R=rot_z(r.uniform(-3, 3)), tint=hay(), ground=1.0)
+    m.box((1.5, 4.85, bh * 0.5 - 0.01), (bw - 0.02, bd, bh), "rope", R=rot_z(70.0), tint=hay(), ground=0.9)
+    for k in range(14):
+        m.box((r.uniform(-1.8, 1.6), r.uniform(4.2, 4.6), 0.03), (r.uniform(0.2, 0.45), r.uniform(0.15, 0.3), 0.06), "rope", R=rot_z(r.uniform(0, 180)),
+              tint=hay() * 0.95, ground=1.0)
+    m.block((-0.6, 5.25, 0.45), (3.0, 0.7, 0.9))
+    # a stone trough by the gap, water in it
+    tx, ty = -4.2, -3.2
+    for (dx, dy, sx_, sy_) in ((0, -0.28, 1.5, 0.12), (0, 0.28, 1.5, 0.12), (-0.69, 0, 0.12, 0.44), (0.69, 0, 0.12, 0.44)):
+        chipped(m, (tx + dx, ty + dy, 0.2), (sx_, sy_, 0.5), "stone", R=rot_z(30.0) if False else None, tint=stone_tint(r, 0.9), moss=0.4, chips=0, rng=r, cell=0.0625,
+                ground=0.85)
+    m.box((tx, ty, -0.02), (1.42, 0.46, 0.08), "stone", tint=stone_tint(r, 0.85), ground=1.0)
+    m.box((tx, ty, 0.36), (1.26, 0.44, 0.02), "stone_dark", tint=(0.22, 0.32, 0.34), ground=1.0, edges=False)
+    m.block((tx, ty, 0.3), (1.6, 0.8, 0.6))
     return m
 
 
