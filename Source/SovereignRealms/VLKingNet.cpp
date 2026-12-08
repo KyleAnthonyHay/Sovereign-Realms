@@ -143,9 +143,9 @@ void AVLKing::NetAskControlOf(AVLKing* Unit)
 	Mine->ServerTakeControl(Unit);
 	// the one taken leads its platoon, and the platoon's idle members fall in behind it (this game's platoons: the
 	// Follow orders go to the host)
-	if (UVLCommand* Command = UVLCommand::Get(this))
+	if (UVLCommand* Command = UVLCommand::Get(this); Command && Unit->IsHero())
 	{
-		Command->MakeLeader(Unit, true);
+		Command->MakeLeader(Unit, !Unit->bFollowMeHeld);     // (only a hero leads and calls: 2026-12-07)
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: asking the host to play %s"), *Unit->GetDisplayName());
 }

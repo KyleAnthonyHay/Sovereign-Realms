@@ -4046,6 +4046,25 @@ FString UVLBattle::JonathanBuyRefusal(int32 Team) const
 	return FString();
 }
 
+void UVLBattle::OnJonathanDismissed(AVLKing* Unit)
+{
+	const int32 t = Unit ? Unit->Team : -1;
+	if (t != Player && t != Enemy)
+	{
+		return;
+	}
+	// a troop dismissed is gone for good, with no refund: so is he (the owner, 2026-12-07); bought again, he comes
+	// to the castle as the first time
+	if (Jonathans[t].Get() == Unit)
+	{
+		Jonathans[t] = nullptr;
+	}
+	bJonathanBought[t] = false;
+	bJonathanCame[t] = false;
+	JonathanWait[t] = 0.f;
+	UE_LOG(LogSovereignRealms, Log, TEXT("Jonathan (team %d) dismissed: gone, for sale in the hero list again"), t);
+}
+
 bool UVLBattle::BuyJonathan(int32 Team)
 {
 	if (VLNet::SendBuilding(this, EVLNetBuildingAsk::BuyJonathan, nullptr))

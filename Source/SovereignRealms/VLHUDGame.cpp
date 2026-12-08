@@ -1546,7 +1546,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 			const bool bAsked = Command->IsDismissAsked();
 			Commands.Add({ CmdDismiss, EVLIcon::Cancel, TEXT("K"), bAsked ? TEXT("Sure?") : TEXT("Dismiss"), TEXT("Dismiss   [K]"),
 				bAsked ? TEXT("Click (or K) again to dismiss the selected troops. They are gone for good: no refund.")
-					: TEXT("Send the selected troops away (one that is stuck, say). Asks first. No refund. King David stays."), bAsked });
+					: TEXT("Send the selected troops away (one that is stuck, say). Asks first. No refund (Jonathan too: buy him again). King David stays."), bAsked });
 		}
 		if (Total == 1 && First != King && First->CanBePlayed())     // (POV: the heroes and the Spy only)
 		{
@@ -2459,8 +2459,8 @@ void AVLHUD::DrawHeroBits()
 			FString SubLine = Sel.Num() > 0
 				? FString::Printf(TEXT("%d selected  ·  Right click: attack / move  ·  Shift + right click: queue  ·  Left click on a troop: select (Shift adds)  ·  R: off"), Sel.Num())
 				: (Army.Num() > 0 ? FString::Printf(TEXT("%s: %d  ·  Right click: attack / move  ·  Left click a troop to select it instead (Shift adds)  ·  R: off"),
-					Whose == 1 ? TEXT("Your platoon") : (Whose == 2 ? TEXT("Following you") : TEXT("King's guard")), Army.Num())
-					: FString(TEXT("No guard: select troops (left click a troop, Shift adds)  ·  R: off")));
+					Whose == 1 ? TEXT("Your platoon") : (Whose == 2 ? TEXT("Following you") : (King->IsJonathan() ? TEXT("King's guard (David's)") : TEXT("King's guard"))), Army.Num())
+					: FString(King->IsJonathan() ? TEXT("No troops of yours: select troops (left click a troop, Shift adds)  ·  R: off") : TEXT("No guard: select troops (left click a troop, Shift adds)  ·  R: off")));
 			if (const AVLTroopShip* SelShip = Sel.Num() == 0 ? AVLTroopShip::Selected(King) : nullptr)
 			{
 				// (2026-12-03) a ship of his is the selection (a left click on it): its own orders
@@ -2535,7 +2535,7 @@ void AVLHUD::DrawHeroBits()
 			}
 			else if (Battle && Battle->IsHostile(Hit, King->Team) && !Name.IsEmpty())
 			{
-				const FString Who = Sel.Num() > 0 ? FString() : FString::Printf(TEXT(" (%s: %d)"), Whose == 1 ? TEXT("your platoon") : (Whose == 2 ? TEXT("following you") : TEXT("king's guard")), Army.Num());
+				const FString Who = Sel.Num() > 0 ? FString() : FString::Printf(TEXT(" (%s: %d)"), Whose == 1 ? TEXT("your platoon") : (Whose == 2 ? TEXT("following you") : (King->IsJonathan() ? TEXT("king's guard (David's)") : TEXT("king's guard"))), Army.Num());
 				Hint = Sel.Num() == 0 && Army.Num() == 0 ? FString(TEXT("No guard: select troops")) : bShiftDown ? TEXT("Shift + right click: then attack ") + Name + Who : TEXT("Right click: attack ") + Name + Who + TEXT("  ·  Shift: queue it");
 				HintCol = Refuse;
 			}
@@ -2596,7 +2596,7 @@ void AVLHUD::DrawHeroBits()
 		}
 		// the hero view: whom he commands from here (the crosshair picks), and how
 		FString Commanding;
-		if (bHero && !King->IsDead())
+		if (bHero && !King->IsDead() && King->IsHero())     // (only the heroes command: 2026-12-07)
 		{
 			const int32 P = Command ? Command->PlatoonIndexOf(King) : INDEX_NONE;
 			const bool bLeads = P != INDEX_NONE && Command->GetPlatoonLeader(P) == King;
@@ -2606,30 +2606,27 @@ void AVLHUD::DrawHeroBits()
 			// (2026-11-26, the owner's call: command mode changes only the title, HERO  ·  COMMAND; the card keeps its size
 			// and has no line of its own for it. The card is laid out for the line it has outside command mode.)
 			Commanding = Sel.Num() > 0
-				? FString::Printf(TEXT("Commanding %d  ·  right click: attack / move  ·  R: command mode  ·  G: follow me  ·  Esc: let go"), Sel.Num())
-				: (bFollowers ? FString::Printf(TEXT("%d follow you  ·  R: command mode"), Commanded.Num())
-				: (Commanded.Num() > 0 ? FString::Printf(TEXT("Your platoon (%d)  ·  R: command mode  ·  G: follow me"), Commanded.Num())
+				? FString::Printf(TEXT("Commanding %d  ·  right click: attack / move  ·  R: command mode  ·  C: follow me  ·  Esc: let go"), Sel.Num())
+				: (bFollowers ? FString::Printf(TEXT("%d follow you  ·  R: command mode  ·  C: stop them"), Commanded.Num())
+				: (Commanded.Num() > 0 ? FString::Printf(TEXT("Your platoon (%d)  ·  R: command mode  ·  C: follow me"), Commanded.Num())
 				: FString(TEXT("R: command mode, to select troops with the mouse and order them (or 1-6)"))));
 			if (Sel.Num() == 0 && Commanded.Num() == 0 && King->IsJonathan())
 			{
-				// (2026-12-07) Jonathan with no platoon or followers of his own: command mode's right click orders the
-				// King's guard; with the King fallen G calls it behind him too
-				TArray<AVLKing*> Guard, Would;
+				// (2026-12-07) Jonathan with no platoon or followers of his own: the King's guard is the King's, but with
+				// the King fallen it is Jonathan's to command (R) and call (C)
+				TArray<AVLKing*> Guard;
 				King->GetKingsGuard(Guard);
-				King->GetFollowMeUnits(Would);
-				if (Guard.Num() > 0)
-				{
-					Commanding = FString::Printf(TEXT("King's guard (%d)  ·  R: command mode%s"), Guard.Num(), Would.Num() > 0 ? TEXT("  ·  G: follow me") : TEXT(""));
-				}
+				Commanding = Guard.Num() > 0 ? FString::Printf(TEXT("King's guard (David's) (%d)  ·  R: command mode  ·  C: follow me"), Guard.Num())
+					: FString(TEXT("R: command mode, to select troops and order them  ·  Ctrl+1-6: a platoon of yours"));
 			}
 			else if (Sel.Num() == 0 && King->IsJonathan() && Command && Command->GetFallenKingPlatoon() != INDEX_NONE)
 			{
-				// (with King David fallen G calls his guard behind Jonathan as well as his own)
+				// (with King David fallen C calls his guard behind Jonathan as well as his own)
 				TArray<AVLKing*> Would;
 				King->GetFollowMeUnits(Would);
 				if (Would.Num() > Commanded.Num())
 				{
-					Commanding += TEXT("  ·  G: the King's guard too");
+					Commanding += TEXT("  ·  C: the King's guard (David's) too");
 				}
 			}
 			if (bLeads)
@@ -2732,16 +2729,16 @@ void AVLHUD::DrawHeroBits()
 	{
 		FString Help = King->IsTroop()
 			? (King->IsJonathan()
-				? TEXT("WASD move   Shift run   Space jump   Hold right mouse: draw (a long draw), let go: shoot   Left click while drawing: lock the draw   Left click: bash with the bow   R command mode   G follow me   J: King David   Tab overview   Esc menu")
+				? TEXT("WASD move   Shift run   Space jump   Hold right mouse: draw (a long draw), let go: shoot   Left click while drawing: lock the draw   Left click: bash with the bow   R command mode   C follow me   J: King David   Tab overview   Esc menu")
 				: King->IsRanged() && King->GetKind() != TEXT("Spy")
 				? TEXT("WASD move   Hold right mouse: draw, let go: shoot   Left click while drawing: lock the draw (right click shoots, left click lets down)   Left click: bash with the bow   Tab overview   Esc menu")
 				: King->IsSiege()
-				? TEXT("WASD drive (slowly)   Left click: throw a stone at the crosshair (12 to 50 m; it turns to it first)   R command mode   Tab overview (select the king + Enter to go back to him)   Esc menu")
+				? TEXT("WASD drive (slowly)   Left click: throw a stone at the crosshair (12 to 50 m; it turns to it first)   Tab overview (select the king + Enter to go back to him)   Esc menu")
 				: (King->GetKind() == TEXT("Spy")
 					? TEXT("WASD move   Shift run   Space jump   Hold right mouse: look through the spyglass (far ahead)   Left click: a quick shot of its bow   Tab overview   Esc menu")
 					: (King->GetKind() == TEXT("Builder")
 						? TEXT("WASD move   Shift run   Space jump   Left click: swing the hammer   Tab overview (select the king + Enter to go back to him)   Esc menu")
-						: TEXT("WASD move   Shift run   Space jump   Left click swing   R command mode   Tab overview (select the king + Enter to go back to him)   Esc menu"))))
+						: TEXT("WASD move   Shift run   Space jump   Left click swing   Tab overview (select the king + Enter to go back to him)   Esc menu"))))
 			: TEXT("WASD move   Shift run   Space jump   F draw / sheathe   Left click attack   R command mode   Tab overview   Esc menu");
 		Help.ReplaceInline(TEXT("   Esc menu"), King->IsFirstPersonView() ? TEXT("   V leave first person   Esc menu") : TEXT("   V first person   Esc menu"));
 		if (King->IsCommandMode())
@@ -2777,13 +2774,15 @@ void AVLHUD::DrawHeroBits()
 			const float Hit = FMath::Clamp(1.f - float(GetWorld()->GetTimeSeconds() - King->LastHurtTime) / 0.4f, 0.f, 1.f);
 			Meter(TX, HB.Min.Y + U(33.f), MW, U(13.f), Frac, FMath::Lerp(Health(Frac), Refuse, Hit * 0.7f));
 
-			// "Follow me" (G), right of the health bar (above its right end when the platoon panel leaves no room),
-			// while someone would follow (the selection, or his platoon: AVLKing::GetFollowMeUnits). Clicked with the
-			// pointer: Alt / Option held frees it in the mouse-look view (AVLKing::UpdateCursorMode); with mouse look
-			// off, or in C's postcard, it is free anyway.
+			// "Follow me" (C; G until 2026-12-07), right of the health bar (above its right end when the platoon panel
+			// leaves no room), while someone would follow (the selection, or his platoon: AVLKing::GetFollowMeUnits) or
+			// someone follows him already (on: the active look and "Following"; a click turns it off, AVLKing::FollowMe).
+			// Clicked with the pointer: Alt / Option held frees it in the mouse-look view (AVLKing::UpdateCursorMode);
+			// with mouse look off, or in N's postcard, it is free anyway.
 			TArray<AVLKing*> Would;
 			King->GetFollowMeUnits(Would);
-			if (Would.Num() > 0)
+			const bool bFollowOn = King->IsFollowMeOn();
+			if (Would.Num() > 0 || bFollowOn)
 			{
 				const float BW = U(168.f), BH = HH, Gap = U(10.f);
 				const float RoomR = PlatoonRect.bIsValid ? PlatoonRect.Min.X - Gap : RightEdge;
@@ -2792,20 +2791,22 @@ void AVLHUD::DrawHeroBits()
 					: FBox2D(FVector2D(HB.Max.X - BW, HB.Min.Y - Gap - U(40.f)), FVector2D(HB.Max.X, HB.Min.Y - Gap));
 				Block(FB);
 				const FBtn B = Button(FB, VLId::FollowMe);
-				ButtonFrame(FB, B, true);
+				ButtonFrame(FB, B, true, bFollowOn);        // (on: the game's active button, as the build tabs and the platoon chips)
 				const float Lift = B.bHeld ? U(1.f) : 0.f;
 				const float KeyW = U(19.f);
-				const float LabelW = TextSize(TEXT("Follow me"), U(15.f), Bold).X;
+				const TCHAR* Label = bFollowOn ? TEXT("Following") : TEXT("Follow me");
+				const float LabelW = TextSize(Label, U(15.f), Bold).X;
 				const float LX = FMath::RoundToFloat(FB.GetCenter().X - (LabelW + U(10.f) + KeyW) * 0.5f);
-				Text(TEXT("Follow me"), LX, FB.GetCenter().Y - U(10.f) + Lift, U(15.f), B.bHover ? GoldBright : Parchment, AlignLeft, Bold);
-				KeyCap(TEXT("G"), LX + LabelW + U(10.f) + KeyW, FB.GetCenter().Y - U(9.5f) + Lift, true);
+				Text(Label, LX, FB.GetCenter().Y - U(10.f) + Lift, U(15.f), (B.bHover || bFollowOn) ? GoldBright : Parchment, AlignLeft, Bold);
+				KeyCap(TEXT("C"), LX + LabelW + U(10.f) + KeyW, FB.GetCenter().Y - U(9.5f) + Lift, true);
 				if (B.bHover)
 				{
-					SetTooltip(FB, FString::Printf(TEXT("Follow me   ·   %d would fall in behind you"), Would.Num()), {
-						TEXT("The selection falls in behind you; nobody selected: the rest of your platoon."),
-						TEXT("Playing one of the king's guard: only the selection (never King David); the King keeps his guard."),
-						TEXT("Jonathan, with King David fallen and no platoon of his own: the King's guard follows him."),
-						TEXT("Click (hold Alt / Option for the pointer in the mouse-look view), or press G.") });
+					SetTooltip(FB, bFollowOn ? FString(TEXT("Following you   ·   click or C: they stop and stand"))
+						: FString::Printf(TEXT("Follow me   ·   %d would fall in behind you"), Would.Num()), {
+						TEXT("On / off. The selection falls in behind you; nobody selected: the platoon you lead."),
+						TEXT("Again: they stop following and stand where they are. Any other order to them ends it too."),
+						TEXT("King David's guard is his; Jonathan calls it only once the King has fallen."),
+						TEXT("Click (hold Alt / Option for the pointer in the mouse-look view), or press C.") });
 				}
 				if (B.bClicked)
 				{

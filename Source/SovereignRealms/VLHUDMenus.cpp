@@ -72,7 +72,7 @@ namespace
 		{ TEXT("Mouse wheel"), TEXT("Zoom") },
 #endif
 		{ TEXT("Q / E, RMB drag"), TEXT("Turn the view right / left (R: back; hero view: Home)") },
-		{ TEXT("V / C"), TEXT("First-person view (no troops chosen) / postcard") },
+		{ TEXT("V / N"), TEXT("First-person view (no troops chosen) / postcard") },
 #if PLATFORM_MAC
 		{ TEXT("Trackpad"), TEXT("Two fingers pan, twist turns, Ctrl+click = RMB") },       // (the Mac trackpad's gestures)
 #endif
@@ -104,12 +104,12 @@ namespace
 		{ TEXT("LMB"), TEXT("Attack: your own blow (command mode: on a troop, select)") },
 		{ TEXT("R"), TEXT("Command mode on / off: clicks at the crosshair command") },
 		{ TEXT("Cmd mode: LMB troop"), TEXT("Select it alone (Shift: add / remove; twice: play)") },
-		{ TEXT("Cmd mode: RMB"), TEXT("Attack / go there: the selection, else king's guard") },
+		{ TEXT("Cmd mode: RMB"), TEXT("Attack / go there: the selection, else your platoon") },
 		{ TEXT("Cmd mode: Shift + RMB"), TEXT("Queue: building A, then B, a walk, then C") },
 		{ TEXT("... the order given"), TEXT("They keep it and are let go (Shift: once let go)") },
 		{ TEXT("RMB friend / King"), TEXT("Troop: follow it. King, Builder, building: guard") },
 		{ TEXT("Esc"), TEXT("Let the selection go (Esc again: the menu)") },
-		{ TEXT("G"), TEXT("Follow me: the selection falls in behind you") },
+		{ TEXT("C"), TEXT("Follow me on / off (heroes): your troops fall in behind you") },
 		{ nullptr, TEXT("GAME") },
 		{ TEXT("Esc / P"), TEXT("Cancel, then pause (P: nobody selected)") },
 		{ TEXT("M  U  V  L  I  X"), TEXT("In the pause menu: next map, music, camera, look") },

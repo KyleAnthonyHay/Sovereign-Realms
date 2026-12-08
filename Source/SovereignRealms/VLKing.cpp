@@ -1186,9 +1186,10 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 	PC->SetControlRotation(FRotator(HeroPitch(Zoom), CamYaw, 0.f));
 	Unit->SetHeroMode(true);
 	// the one the player takes control of leads its platoon, and the platoon's idle members fall in behind it
-	if (UVLCommand* Command = UVLCommand::Get(this))
+	// (2026-12-07, the owner: only a hero, King David or Jonathan, and only while his follow me is not turned off)
+	if (UVLCommand* Command = UVLCommand::Get(this); Command && Unit->IsHero())
 	{
-		Command->MakeLeader(Unit, true);
+		Command->MakeLeader(Unit, !Unit->bFollowMeHeld);
 	}
 }
 
@@ -2003,9 +2004,9 @@ void AVLKing::HeroCommanded(TArray<AVLKing*>& Out, bool* bOutFollowers) const
 		*bOutFollowers = false;
 	}
 	const UVLCommand* Command = UVLCommand::Get(this);
-	if (!Command)
+	if (!Command || !IsHero())
 	{
-		return;
+		return;                     // (only the heroes command)
 	}
 	// the selection (never the unit played); else those following him; else his platoon
 	Command->GetSelection(Out);
@@ -2074,9 +2075,9 @@ void AVLKing::GetKingsGuard(TArray<AVLKing*>& Out, int32* OutWhose) const
 	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLCommand* Command = UVLCommand::Get(this);
-	if (!Battle || !Command)
+	if (!Battle || !Command || !IsHero())
 	{
-		return;
+		return;                             // (only the heroes command: a troop or the Spy played has no guard)
 	}
 	const AVLKing* David = nullptr;
 	for (AVLKing* U : Battle->AllUnits())
@@ -2087,7 +2088,7 @@ void AVLKing::GetKingsGuard(TArray<AVLKing*>& Out, int32* OutWhose) const
 			break;
 		}
 	}
-	int32 P = David ? Command->PlatoonIndexOf(David) : INDEX_NONE;
+	const int32 P = David ? Command->PlatoonIndexOf(David) : INDEX_NONE;
 	TArray<AVLKing*> Members;
 	auto Take = [&](const TArray<AVLKing*>& From)
 	{
@@ -2101,11 +2102,11 @@ void AVLKing::GetKingsGuard(TArray<AVLKing*>& Out, int32* OutWhose) const
 	};
 	if (IsJonathan())
 	{
-		// (2026-12-07) Jonathan played commands as King David does: his own platoon (one the King is not in), else
-		// those following him; else the King's guard. With the King fallen the platoon he fell from is Jonathan's to
-		// command too (with his own)
+		// (2026-12-07) Jonathan played commands as King David does: the platoon he leads (his own; King David's while
+		// he is played in it: UVLCommand::HeroIn), else those following him. The King's guard is the King's: never
+		// while he lives; with the King fallen the platoon he fell from is Jonathan's to command too (with his own)
 		int32 Whose = 0;
-		if (const int32 Own = Command->PlatoonIndexOf(this); Own != INDEX_NONE && Own != P)
+		if (const int32 Own = Command->PlatoonIndexOf(this); Own != INDEX_NONE && Command->GetPlatoonLeader(Own) == this)
 		{
 			Command->GetPlatoon(Own, Members);
 			Take(Members);
@@ -2127,10 +2128,7 @@ void AVLKing::GetKingsGuard(TArray<AVLKing*>& Out, int32* OutWhose) const
 			Command->GetPlatoon(Command->GetFallenKingPlatoon(), Members);
 			Take(Members);
 		}
-		if (Out.Num() > 0 || bKingDown)
-		{
-			return;
-		}
+		return;
 	}
 	if (P == INDEX_NONE)
 	{
@@ -2359,6 +2357,25 @@ bool AVLKing::HeroCommands(APlayerController* PC, bool bClickSpent)
 		bHeroHoverSelect = Own != nullptr;  // (the hint: in command mode a click selects it)
 	}
 	bool bTook = bClickSpent;
+	if (!IsHero())
+	{
+		// (2026-12-07, the owner: only the heroes command) a troop or the Spy played gives no orders: no command mode,
+		// no right click order, no follow me, no platoon keys; it fights with its own blow or shot
+		SetCommandMode(false);
+		if (bClickSpent)
+		{
+			HeroClickFrame = GFrameCounter;  // (the interface's click: not a swing)
+		}
+		if ((PC->WasInputKeyJustPressed(EKeys::R) && !bCtrl) || PC->WasInputKeyJustPressed(EKeys::C))
+		{
+			if (UVLBattle* Battle = UVLBattle::Get(this))
+			{
+				Battle->PushAlert(TEXT("Only King David and Jonathan command troops"));
+				Battle->Play2D(TEXT("S_UIError"), 0.4f);
+			}
+		}
+		return bTook;
+	}
 	// R: command mode on / off (IsCommandMode)
 	if (PC->WasInputKeyJustPressed(EKeys::R) && !bCtrl)
 	{
@@ -2517,11 +2534,24 @@ bool AVLKing::HeroCommands(APlayerController* PC, bool bClickSpent)
 	}
 	// G: "follow me": the selection (none selected: his platoon) falls in behind the one played; his own platoon's
 	// members following him make him its leader (FollowMe; the HUD's Follow me button by the health bar does the same)
-	if (PC->WasInputKeyJustPressed(EKeys::G))
+	// (2026-12-07, the owner: C, was G; a toggle: again, they stop following and stand)
+	if (PC->WasInputKeyJustPressed(EKeys::C))
 	{
 		FollowMe();
 	}
 	return bTook;
+}
+
+bool AVLKing::IsFollowMeOn() const
+{
+	const UVLCommand* Command = UVLCommand::Get(this);
+	if (!Command || !IsHero())
+	{
+		return false;
+	}
+	TArray<AVLKing*> Now;
+	Command->GetFollowers(this, Now);
+	return Now.ContainsByPredicate([this](const AVLKing* U) { return U && U->IsAlive() && U->Team == Team; });
 }
 
 void AVLKing::GetFollowMeUnits(TArray<AVLKing*>& Out) const
@@ -2529,9 +2559,9 @@ void AVLKing::GetFollowMeUnits(TArray<AVLKing*>& Out) const
 	Out.Reset();
 	const UVLCommand* Command = UVLCommand::Get(this);
 	const UVLBattle* Battle = UVLBattle::Get(this);
-	if (!Command)
+	if (!Command || !IsHero())
 	{
-		return;
+		return;                     // (only the heroes command: a troop or the Spy played calls nobody)
 	}
 	// King David, and whether the one played is of his guard (in his platoon, not the King himself)
 	AVLKing* David = nullptr;
@@ -2547,8 +2577,10 @@ void AVLKing::GetFollowMeUnits(TArray<AVLKing*>& Out) const
 		}
 	}
 	const int32 Mine = Command->PlatoonIndexOf(this);
-	const bool bGuard = David && David != this && Mine != INDEX_NONE && Command->PlatoonIndexOf(David) == Mine;
-	auto Drop = [this](const AVLKing* U) { return !U || U == this || !U->IsAlive() || U->Team != Team || U->IsGarrisoned(); };
+	// (2026-12-07: Jonathan played in King David's platoon leads it while he is played, UVLCommand::HeroIn: then it is
+	// his to call, but for the King himself, whom only the player's own hand moves)
+	const bool bGuard = David && David != this && Mine != INDEX_NONE && Command->PlatoonIndexOf(David) == Mine && Command->GetPlatoonLeader(Mine) != this;
+	auto Drop = [this, David](const AVLKing* U) { return !U || U == this || !U->IsAlive() || U->Team != Team || U->IsGarrisoned() || (IsJonathan() && U == David); };
 	Command->GetSelection(Out);
 	if (bGuard)
 	{
@@ -2578,10 +2610,39 @@ void AVLKing::GetFollowMeUnits(TArray<AVLKing*>& Out) const
 bool AVLKing::FollowMe()
 {
 	UVLCommand* Command = UVLCommand::Get(this);
+	if (!IsHero())
+	{
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->PushAlert(TEXT("Only King David and Jonathan command troops"));
+			Battle->Play2D(TEXT("S_UIError"), 0.4f);
+		}
+		return false;
+	}
+	// (2026-12-07, the owner) a toggle: those following him already, with nobody new selected, stop and stand where
+	// they are (an order of their own, OrderStop: their follow ends, as any other order ends it)
+	if (Command)
+	{
+		TArray<AVLKing*> Now, Sel;
+		Command->GetFollowers(this, Now);
+		Now.RemoveAll([this](const AVLKing* U) { return !U || U->IsDead() || U->Team != Team; });
+		Command->GetSelection(Sel);
+		const bool bSelNew = Sel.ContainsByPredicate([this, Command](const AVLKing* U) { return U && U != this && U->IsAlive() && Command->FollowedBy(U) != this; });
+		if (Now.Num() > 0 && !bSelNew)
+		{
+			Command->OrderStop(Now);
+			bFollowMeHeld = true;
+			UE_LOG(LogSovereignRealms, Log, TEXT("follow me: off for %s, %d stop and stand"), *GetDisplayName(), Now.Num());
+			AVLGameMode::PlayOrderSound(this);
+			return true;
+		}
+	}
 	TArray<AVLKing*> Units;
 	GetFollowMeUnits(Units);
 	if (Command && Units.Num() > 0 && Command->OrderFollow(Units, this) > 0)
 	{
+		bFollowMeHeld = false;
+		UE_LOG(LogSovereignRealms, Log, TEXT("follow me: on for %s"), *GetDisplayName());
 		AVLGameMode::PlayOrderSound(this);
 		return true;
 	}
@@ -3560,7 +3621,8 @@ void AVLKing::PollInput(float DeltaSeconds)
 			return;                 // V took the controls to the selected hero
 		}
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::C))
+	// N: the postcard view on / off (it was C until 2026-12-07, when C became the hero's follow me, the owner's call)
+	if (PC->WasInputKeyJustPressed(EKeys::N))
 	{
 		if (bFirstPerson)
 		{

@@ -609,6 +609,9 @@ public:
 	FString JonathanBuyRefusal(int32 Team) const;
 	/** Pays and brings him to the castle's door now. False (the player: an alert says why) if refused. */
 	bool BuyJonathan(int32 Team);
+	/** (2026-12-07, the owner) He was dismissed as any troop is (UVLCommand::Dismiss: K twice, the Dismiss button):
+	 *  gone for good, no refund, no free return; he is for sale in the hero list again. */
+	void OnJonathanDismissed(AVLKing* Unit);
 	/** Troops alive (not the king), and waiting in training queues. */
 	int32 GetPopulation(int32 Team) const;
 	int32 GetQueuedPopulation(int32 Team) const;

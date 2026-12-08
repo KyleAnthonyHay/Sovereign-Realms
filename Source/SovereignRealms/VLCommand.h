@@ -691,6 +691,10 @@ private:
 	int32 RallyPlatoon = INDEX_NONE;
 	int32 KingPlatoon = INDEX_NONE;     // the platoon King David fell from: he goes back into it when he rises
 	int32 JonathanPlatoon = INDEX_NONE; // the platoon Jonathan fell from: he goes back into it when he returns
+	/** (2026-12-07) Units given an order of the commander's own (ClearStanding, not an inner order) since they last
+	 *  followed: an order ends follow me for them, so the played hero's platoon does not call them back by itself
+	 *  (TickPlatoonLeads, MakeLeader's rally) until follow me is given them again (OrderFollow). */
+	TSet<TWeakObjectPtr<AVLKing>> OrderedApart;
 	EVLFormation LooseFormation = EVLFormation::Smart;
 	TArray<FTower> Towers;
 	TArray<FMarker> Markers;

@@ -1330,7 +1330,8 @@ bool UVLCommand::MakeLeader(AVLKing* Unit, bool bRally)
 		for (AVLKing* M : Members)
 		{
 			if (M != Unit && FollowedBy(M) != Unit && !M->IsGarrisoned() && !M->PendingGarrison.IsValid() && !M->bTowerGuard
-				&& !UVLBuilderWork::IsAtWork(M) && !(Cast<APlayerController>(M->GetController()) && M->IsHeroMode()))
+				&& !UVLBuilderWork::IsAtWork(M) && !(Cast<APlayerController>(M->GetController()) && M->IsHeroMode())
+				&& !OrderedApart.Contains(M) && !(Unit->IsJonathan() && M->KindId() == EVLUnitKind::King))     // (2026-12-07: one ordered away is left to it; the King follows no one)
 			{
 				const UVLSwordsmanCombat* Sw = UVLSwordsmanCombat::For(M, false);
 				const UVLArcherCombat* Bw = UVLArcherCombat::For(M, false);
@@ -2009,6 +2010,10 @@ void UVLCommand::ClearStanding(const TArray<AVLKing*>& Units)
 		{
 			continue;
 		}
+		if (!bInnerOrder)
+		{
+			OrderedApart.Add(U);        // (follow me ends for it: TickPlatoonLeads leaves it be)
+		}
 		U->bHoldOrder = false;
 		U->bSiege = false;
 		SavedWalks.Remove(U);           // (a walk it broke off to fight back: the new order takes its place)
@@ -2057,6 +2062,10 @@ void UVLCommand::ClearStandingForQueue(const TArray<AVLKing*>& Units)
 		if (!U)
 		{
 			continue;
+		}
+		if (!bInnerOrder)
+		{
+			OrderedApart.Add(U);        // (follow me ends for it)
 		}
 		U->bHoldOrder = false;
 		U->bSiege = false;
@@ -2819,6 +2828,18 @@ int32 UVLCommand::Dismiss(const TArray<AVLKing*>& InUnits)
 		}
 		ClearStanding({ U });
 		OnUnitDied(U);
+		if (U->IsJonathan())
+		{
+			// (2026-12-07) dismissed as any troop: gone for good, not back to his platoon nor to the castle for free
+			if (U->Team == UVLBattle::Mine())
+			{
+				JonathanPlatoon = INDEX_NONE;
+			}
+			if (UVLBattle* Battle = UVLBattle::Get(this))
+			{
+				Battle->OnJonathanDismissed(U);
+			}
+		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("dismiss: %s at %s"), *U->GetDisplayName(), *U->GetFeet().ToCompactString());
 		U->Die();                   // quietly: no cry, not counted as lost
 		++N;
@@ -2978,6 +2999,7 @@ int32 UVLCommand::OrderFollow(const TArray<AVLKing*>& InUnits, AVLKing* Leader, 
 		StopAttack(U);
 		U->ClearQueue();
 		Followers.Add({ U, Leader });
+		OrderedApart.Remove(U); // (following again: its platoon's played hero keeps it with him)
 	}
 	// following one of their own platoon makes it the platoon's leader
 	const int32 P = PlatoonIndexOf(Leader);
@@ -3945,22 +3967,27 @@ AVLKing* UVLCommand::KingIn(int32 Index) const
 
 AVLKing* UVLCommand::HeroIn(int32 Index) const
 {
-	if (AVLKing* King = KingIn(Index))
-	{
-		return King;
-	}
+	// King David leads the platoon he is in, Jonathan one without the King; both in it: the King, but for while the
+	// player plays Jonathan (the owner, 2026-12-07: the hero played commands the platoon; back to David, David leads)
 	if (Index < 0 || Index >= MaxPlatoons)
 	{
 		return nullptr;
 	}
+	AVLKing* Prince = nullptr;
 	for (const TWeakObjectPtr<AVLKing>& M : Platoons[Index].Members)
 	{
 		if (AVLKing* U = M.Get(); U && U->IsAlive() && U->IsJonathan() && U->Team == UVLBattle::Mine())
 		{
-			return U;
+			Prince = U;
+			break;
 		}
 	}
-	return nullptr;
+	AVLKing* King = KingIn(Index);
+	if (King && Prince && Cast<APlayerController>(Prince->GetController()))
+	{
+		return Prince;
+	}
+	return King ? King : Prince;
 }
 
 void UVLCommand::TickJonathanRejoin()
@@ -4003,6 +4030,13 @@ bool UVLCommand::IsFreeToFollow(const AVLKing* M) const
 void UVLCommand::TickPlatoonLeads()
 {
 	TickJonathanRejoin();
+	for (auto It = OrderedApart.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid() || (*It)->IsDead())
+		{
+			It.RemoveCurrent();
+		}
+	}
 	for (int32 i = 0; i < MaxPlatoons; ++i)
 	{
 		// King David leads the platoon he is in (after a load, a re-forming, his rising again: whatever left it else);
@@ -4013,8 +4047,10 @@ void UVLCommand::TickPlatoonLeads()
 			UE_LOG(LogSovereignRealms, Log, TEXT("platoon %d: %s leads it again"), i + 1, *Hero->GetDisplayName());
 		}
 		// the leader the player plays: the rest of his platoon keeps with him; those that come free fall back in
+		// (2026-12-07, the owner: only a hero, and only while his follow me is on; one ordered away since is left to
+		// its order, and the King follows no one)
 		AVLKing* L = GetPlatoonLeader(i);
-		if (!L || !PlayedByHand(L))
+		if (!L || !PlayedByHand(L) || !L->IsHero() || L->bFollowMeHeld)
 		{
 			continue;
 		}
@@ -4022,7 +4058,7 @@ void UVLCommand::TickPlatoonLeads()
 		GetPlatoon(i, Members);
 		for (AVLKing* M : Members)
 		{
-			if (M != L && IsFreeToFollow(M))
+			if (M != L && IsFreeToFollow(M) && !OrderedApart.Contains(M) && M->KindId() != EVLUnitKind::King)
 			{
 				Free.Add(M);
 			}
@@ -4037,12 +4073,12 @@ void UVLCommand::TickPlatoonLeads()
 	if (AVLPlayerController* Remote = VLNet::RemoteController(this); Remote && RemoteGuard.Num() > 0)
 	{
 		AVLKing* L = Cast<AVLKing>(Remote->GetPawn());
-		if (L && L->IsAlive() && PlayedByHand(L))
+		if (L && L->IsAlive() && PlayedByHand(L) && L->IsHero())
 		{
 			TArray<AVLKing*> Free;
 			for (const TWeakObjectPtr<AVLKing>& W : RemoteGuard)
 			{
-				if (AVLKing* M = W.Get(); M && M != L && M->Team == L->Team && IsFreeToFollow(M))
+				if (AVLKing* M = W.Get(); M && M != L && M->Team == L->Team && IsFreeToFollow(M) && !OrderedApart.Contains(M) && M->KindId() != EVLUnitKind::King)
 				{
 					Free.Add(M);
 				}
@@ -4345,7 +4381,8 @@ void UVLCommand::NetTickGuard(float Dt)
 	const AVLKing* Played = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
 	// the platoon whose leader is the unit played (none: nobody keeps with it)
 	TArray<AVLKing*> Members;
-	const int32 P = Played && Played->IsAlive() ? PlatoonIndexOf(Played) : INDEX_NONE;
+	// (2026-12-07: only a hero's, and only while his follow me is on; the host leaves those ordered away to their order)
+	const int32 P = Played && Played->IsAlive() && Played->IsHero() && !Played->bFollowMeHeld ? PlatoonIndexOf(Played) : INDEX_NONE;
 	if (P != INDEX_NONE && GetPlatoonLeader(P) == Played)
 	{
 		GetPlatoon(P, Members);
@@ -5173,7 +5210,7 @@ namespace
 			}
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdHeroOrder(TEXT("vl.HeroOrder"), TEXT("vl.HeroOrder [run] [queue] | select [add] | mode on|off | cselect [add] | corder [queue] | cend | click | follow: the played unit's right click / command mode's left click (add: with Shift) / plain left click at the crosshair / G's follow me"),
+	FAutoConsoleCommandWithWorldAndArgs CmdHeroOrder(TEXT("vl.HeroOrder"), TEXT("vl.HeroOrder [run] [queue] | select [add] | mode on|off | cselect [add] | corder [queue] | cend | click | follow: the played unit's right click / command mode's left click (add: with Shift) / plain left click at the crosshair / C's follow me (a toggle)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			APlayerController* PC = World->GetFirstPlayerController();
@@ -5210,7 +5247,8 @@ namespace
 			{
 				TArray<AVLKing*> Would;
 				Me->GetFollowMeUnits(Would);
-				UE_LOG(LogSovereignRealms, Log, TEXT("vl.HeroOrder follow: %s, %d would follow; given %d"), *Me->GetDisplayName(), Would.Num(), Me->FollowMe() ? 1 : 0);
+				const bool bGiven = Me->FollowMe();
+				UE_LOG(LogSovereignRealms, Log, TEXT("vl.HeroOrder follow: %s, %d would follow; given %d; now %s"), *Me->GetDisplayName(), Would.Num(), bGiven ? 1 : 0, Me->IsFollowMeOn() ? TEXT("on") : TEXT("off"));
 				return;
 			}
 			if (Args.Contains(TEXT("select")))

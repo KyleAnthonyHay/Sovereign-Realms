@@ -195,6 +195,9 @@ public:
 	bool IsSiege() const { return KindId() == EVLUnitKind::Catapult; }
 	/** Jonathan, the archer prince: a troop in the code (ordered, selected and taken over as one), a hero in the game. */
 	bool IsJonathan() const { return KindId() == EVLUnitKind::Jonathan; }
+	/** A hero, King David or Jonathan: only the heroes command other troops (the owner, 2026-12-07: a played troop or
+	 *  the Spy calls and orders nobody: no command mode, no follow me, no guard, no platoon of its own to lead). */
+	bool IsHero() const { return !IsTroop() || IsJonathan(); }
 	const FString& GetKind() const { return UnitKind; }
 	void SetKind(const FString& InKind) { UnitKind = InKind; CachedKind = EVLUnitKind::Unknown; CachedRules = nullptr; }
 	// ---- B: unit caches (UVLBattle's registry; CacheKind is in VLBattle.cpp). UnitKind as a number and its rules,
@@ -891,22 +894,33 @@ public:
 	/** Command mode's right click (and P's patrol) with nobody selected goes to them: the king's guard, the troops of
 	 *  the platoon King David is in (platoon 1 from the match's start), not King David, the unit played, nor those
 	 *  garrisoned. Empty: no guard (the hint says so; nothing is ordered).
-	 *  (2026-12-07) Jonathan played: his own platoon (one King David is not in), else those following him, else the
-	 *  King's guard as above, and with King David fallen the platoon he fell from (UVLCommand::GetFallenKingPlatoon).
-	 *  OutWhose: 0 the King's guard, 1 the hero's own platoon, 2 those following him (the HUD's words). */
+	 *  (2026-12-07, the owner) Only the heroes command: anyone else played has no guard. Jonathan played: the platoon
+	 *  he leads (his own; King David's while he is played in it: HeroIn), else those following him; never the King's
+	 *  guard while the King lives; with King David fallen, the platoon the King fell from too
+	 *  (UVLCommand::GetFallenKingPlatoon). OutWhose: 0 the King's guard, 1 the hero's own platoon, 2 those following
+	 *  him (the HUD's words). */
 	void GetKingsGuard(TArray<AVLKing*>& Out, int32* OutWhose = nullptr) const;
 	/**
 	 * "Follow me" (G in the hero view, and the HUD's Follow me button by the health bar): who falls in behind the unit
 	 * played: the selection, or with nobody selected the rest of his platoon. Played as one of the king's guard (in
 	 * King David's platoon, not the King): only the selection, and never King David, so the guard is not taken from
 	 * the King, who keeps leading it. Without the unit played, the dead or the garrisoned. Empty: nobody to follow.
-	 * (2026-12-07) Jonathan played, nobody selected and no platoon of his own: with King David fallen, the platoon
-	 * the King fell from (Jonathan takes his guard); with the King alive, nobody (the guard stays the King's).
+	 * (2026-12-07, the owner) Only the heroes: anyone else played calls nobody. Jonathan: the selection, else the
+	 * platoon he leads (King David's too while Jonathan is played in it), never King David himself; with King David
+	 * fallen, nobody selected, the platoon the King fell from as well; with the King alive his guard stays his.
 	 */
 	void GetFollowMeUnits(TArray<AVLKing*>& Out) const;
 	/** Gives "follow me" (GetFollowMeUnits): the order's sound, or with nobody to follow the alert and the error sound.
-	 *  True if anyone follows. */
+	 *  True if anyone follows. (2026-12-07) A toggle (C, the Follow me button): with troops following him already
+	 *  (IsFollowMeOn) they stop and stand where they are (OrderStop) and his platoon no longer keeps with him by
+	 *  itself (bFollowMeHeld) until it is given again. */
 	bool FollowMe();
+	/** Is his follow me on: does anyone of his side follow him (UVLCommand::GetFollowers; the joining game: the host's
+	 *  word, so it is the same on both machines)? Any other order to them ends it for them. Kept per hero. */
+	bool IsFollowMeOn() const;
+	/** Follow me turned off by hand (C): the platoon he leads no longer falls in behind him by itself (TickPlatoonLeads,
+	 *  taking control of him) until he gives it again. Each hero his own. */
+	bool bFollowMeHeld = false;
 	/** Those ordered from command mode who are still on it (their plan shows in command mode). */
 	void GetCommandPlanned(TArray<AVLKing*>& Out) const;
 	/** (tests) A Shift chain stays open (its selection held) until EndCommandChain, with no Shift key down. */
