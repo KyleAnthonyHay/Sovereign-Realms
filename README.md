@@ -3859,6 +3859,38 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   day, four pairs each: max zoom 27.8 -> 18.7 ms (game thread 27.8 -> 18.5), mid zoom 32.5 -> 26.8 ms (game thread
   22.4 -> 18.3, render thread 31.7 -> 26.0). Mid zoom is held by the render thread: about 70 primitives a unit to cull,
   sort and draw (5,800 custom-depth draws), on the worker threads it waits for.
+- **Troops' movement drawn every frame** (8 Dec 2026; the owner: troop movement "feels like 3 frames per second").
+  Measured with `vl.SmoothProbe [s] [per band] [tag]`: every rendered frame, three moving troops per band of distance
+  (inside `vl.Opt.RigFarDist`, to twice that, beyond). It logs where the capsule is and where the figure and a part are
+  drawn, and whether the unit moved, was posed, written or given to the renderer that frame. It writes a summary per band
+  and `Saved/Logs/SmoothProbe_<tag>.csv`. Valley Test World battle, about 300 units, 1920 x 1080, views at about 40, 100
+  and 280 m. **The cause:** a pose the late pass made set the flag "posed in this frame's Tick" after the pass had
+  cleared it. The next frame's late pass took the unit as posed already, so it neither posed nor wrote it. Every troop
+  left to the late pass, near ones too, was drawn every other frame and stood still in between. Near troops were drawn
+  27 times a second at 65 fps, with per-frame steps of 35 0 27 0 30 0 cm. Mid ones 28 at 43 fps; far ones 8 at 12 fps.
+  This beat against the far troops' 30 Hz movement steps (`vl.Opt.MoveLodHz`) and the far pose holds.
+  **The fix:** only a pose made in the Tick counts. A troop whose movement steps 30 times a second (a farmhand's 10 or
+  4) has its figure's root carried every frame from where it is drawn to the movement's last step, over a step and a
+  frame. That is an even walk at its own speed, about one step behind the capsule. A stop is reached a step later and
+  never passed. Leaving the lower rate, the root catches up within a step.
+  - Not drawn between steps: the unit played, a net copy (the engine's smoothing, `NetEase`), anything aboard, in a
+    ship's frame or on a moving deck. These are drawn at the capsule; the deck jitter test still gives 0.00 cm a frame.
+  - Selection, hits and the grid keep the capsule's place. The far pips, health bars and platoon tags follow the drawn
+    place (`AVLKing::GetDrawnLocation`).
+  - Beyond twice `vl.Opt.RigFarDist` a held unit may step up to twice `vl.Opt.RigHoldPx`, an even step now.
+  - After the fix: near 38 written of 44 fps, steps 12-16 cm; mid 37 of 46; far 16 of 16. The spread of the drawn
+    per-frame speed fell from 0.7-1.2 to 0.37-0.47.
+  - **Cost** (`vl.SmoothBench [s]`): `vl.Opt.Smooth` off and on a second at a time, each frame counted under its own
+    setting. Off -> on:
+
+    | View | Late pass | Game thread | Render thread | Units written a frame |
+    | --- | --- | --- | --- | --- |
+    | Overview | +0.05 / +0.07 ms | +0.47 / -0.49 ms | +0.72 / +0.08 ms | 52-58 -> 53-62 |
+    | Mid | +0.26 ms | +0.40 ms | +0.94 ms | 53 -> 73 |
+    | Near | +0.35 ms | +0.52 ms | +1.17 ms | 49 -> 85 |
+
+    These were measured on the shared PC with other editors running. `vl.Opt.Smooth 0` restores the old path for
+    comparing.
 - **Unit registry** (`UVLBattle::AllUnits`, `UnitsNear`, `Selectables`, `Dummies`; `EVLUnitKind`): every unit in spawn
   order and a 4 m spatial hash rebuilt once a frame, used by separation steering, target acquisition, defences, arrows,
   the HUD and the commander instead of scanning every actor.
@@ -3933,7 +3965,7 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   (`Config/Windows/WindowsEngine.ini`); the NNE plugins are off; the old `SM_King_*`, `SM_KingA_*`, `SM_KingB_*` (in Meshes), `SM_KingT_*` meshes are never cooked.
 - **Switches** for comparing old and new paths in one session (all default to the new path):
   `vl.Opt.RigBatch`, `vl.Opt.RigLOD`, `vl.Opt.RigPixelError`, `vl.Opt.RigFarDist`, `vl.Opt.RigCullMargin`,
-  `vl.Opt.UnitDepth`, `vl.Opt.UnitDepthFar`, `vl.Opt.UnitGI`, `vl.RigStats 1`, `vl.RigCheck`; `vl.Opt.Registry`,
+  `vl.Opt.UnitDepth`, `vl.Opt.UnitDepthFar`, `vl.Opt.UnitGI`, `vl.RigStats 1`, `vl.RigCheck`, `vl.Opt.Smooth`, `vl.Opt.RigHoldPx`, `vl.SmoothProbe`, `vl.SmoothBench`; `vl.Opt.Registry`,
   `vl.Opt.Hud`, `vl.Opt.Ambience`, `vl.Opt.RegistryCheck 1`, `vl.Opt.Timing`; `vl.Opt.FarFog`, `vl.Opt.MinimapFast`;
   `vl.Opt.ParallelGrid`, `vl.Opt.FastRegions`, `vl.Opt.Placement`, `vl.Opt.GridChecksum 1`, `vl.PlacementLog`,
   `vl.PlacementBench <kind> X Y [n]`, `vl.Music [0..1]`.

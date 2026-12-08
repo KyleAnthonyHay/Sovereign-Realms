@@ -305,6 +305,10 @@ public:
 	double LastHurtTime = -100.0;
 	bool IsAlive() const { return !bDead; }
 	bool IsDead() const { return bDead; }
+	/** Where its figure is drawn this frame: the capsule's place, or a little behind it while it is drawn between the
+	 *  steps of a movement that steps 30 times a second (vl.Opt.Smooth). For what is drawn over it (pips, bars, tags);
+	 *  the game itself (selection, hits, the grid) uses GetActorLocation. */
+	FVector GetDrawnLocation() const { return bDrawnOff ? SmoothLoc : GetActorLocation(); }
 	/** Health 0: it falls (and, a troop, is gone CorpseSeconds later; the king rises again at his castle). */
 	void Die();
 	/** The king, back on his feet at a point with full health. */
@@ -1333,6 +1337,21 @@ private:
 	bool bRigRescan = false;
 	double RigFlushTolerance = 0.0;
 	TArray<int32> RigSendNodes;
+	// (smoothing, 2026-12-07: vl.Opt.Smooth) A troop whose movement component steps 30 times a second (bMoveLod) is
+	// drawn between its steps: the figure's root is carried from where it is drawn to the last step over a step and a
+	// frame, every frame, at the speed it walks. The game (selection, hits, the grid) keeps the capsule's place.
+	void UpdateDrawnRoot(const struct FVLRigView& View);
+	FTransform DrawnRoot = FTransform::Identity;   // the capsule's transform as drawn this frame (bDrawnOff)
+	FVector SmoothLoc = FVector::ZeroVector;       // drawn
+	FQuat SmoothRot = FQuat::Identity;
+	FVector SmoothToLoc = FVector::ZeroVector;     // the movement component's last step
+	FQuat SmoothToRot = FQuat::Identity;
+	float SmoothLeft = 0.f;                        // seconds left to reach it
+	bool bSmoothOn = false;
+	bool bDrawnOff = false;                        // drawn somewhere other than the capsule
+	uint32 ProbePoses = 0, ProbeWrites = 0;        // (vl.SmoothProbe)
+	uint8 ProbeExit = 0;                           // (vl.SmoothProbe) where RigLate left it this frame
+	friend struct FVLSmoothProbe;
 	float BoomLagScale = 1.f;
 
 	// the cape: every column a chain of panels, each swung about the hinge at its top edge

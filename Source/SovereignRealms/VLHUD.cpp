@@ -1483,7 +1483,7 @@ void AVLHUD::DrawHealthBars()
 		{
 			continue;
 		}
-		Bar(Unit->GetActorLocation() + FVector(0.f, 0.f, 120.f), U(HealthBarW), FMath::Max(3.f, U(HealthBarH + 1.f)), Frac, Unit->Team == UVLBattle::Foe(), 0.f, Alpha);
+		Bar(Unit->GetDrawnLocation() + FVector(0.f, 0.f, 120.f), U(HealthBarW), FMath::Max(3.f, U(HealthBarH + 1.f)), Frac, Unit->Team == UVLBattle::Foe(), 0.f, Alpha);
 	}
 	EndRects();
 	for (const FVLBuildingState& Bs : Battle->GetBuildings())
@@ -1568,7 +1568,7 @@ void AVLHUD::DrawPlatoonTags()
 		{
 			continue;
 		}
-		const FVector S = Project(Anchor->GetActorLocation() + FVector(0.f, 0.f, 190.f));
+		const FVector S = Project(Anchor->GetDrawnLocation() + FVector(0.f, 0.f, 190.f));
 		if (S.Z <= 0.f || S.X < -50.f || S.Y < -50.f || S.X > View.X + 50.f || S.Y > View.Y + 50.f)
 		{
 			continue;
@@ -1731,12 +1731,12 @@ void AVLHUD::DrawFarPips()
 			continue;
 		}
 		const float Alpha = bHero ? FMath::GetMappedRangeValueClamped(FVector2f(HeroNear, HeroFull), FVector2f(0.f, 1.f), float(FVector::Dist(HeroAt, Unit->GetActorLocation())))
-			: FMath::GetMappedRangeValueClamped(FVector2f(7500.f, 11000.f), FVector2f(0.f, 1.f), float(FVector::Dist(Eye, Unit->GetActorLocation())));
+			: FMath::GetMappedRangeValueClamped(FVector2f(7500.f, 11000.f), FVector2f(0.f, 1.f), float(FVector::Dist(Eye, Unit->GetDrawnLocation())));
 		if (Alpha <= 0.01f)
 		{
 			continue;
 		}
-		const FVector P = Project(Unit->GetActorLocation() + FVector(0.f, 0.f, 140.f));
+		const FVector P = Project(Unit->GetDrawnLocation() + FVector(0.f, 0.f, 140.f));     // (where it is drawn: vl.Opt.Smooth)
 		if (P.Z <= 0.f)
 		{
 			continue;

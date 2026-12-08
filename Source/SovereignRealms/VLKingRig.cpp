@@ -23,6 +23,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Async/ParallelFor.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "RenderTimer.h"
 #include "SceneView.h"
 #include "UnrealClient.h"
 
@@ -49,6 +52,10 @@ namespace
 	TAutoConsoleVariable<int32> CVarRigCarried(TEXT("vl.Opt.RigCarried"), 1,
 		TEXT("1: a unit carried by what it stands on (aboard a ship, on a moving deck) has its figure written every frame its capsule is carried, never held as a far one (the troops aboard a sailing ship no longer hop after it). 0: as before, for comparing"));
 	TAutoConsoleVariable<int32> CVarRigStats(TEXT("vl.RigStats"), 0, TEXT("1: log every 2 s how many units were posed and written, and how many parts were given to the renderer, per frame"));
+	TAutoConsoleVariable<int32> CVarSmooth(TEXT("vl.Opt.Smooth"), 1,
+		TEXT("1: a troop whose movement steps at vl.Opt.MoveLodHz is drawn between its steps, every frame (the game keeps the capsule's place). 0: drawn where each step leaves it, as before, for comparing"));
+	TAutoConsoleVariable<float> CVarRigHoldPx(TEXT("vl.Opt.RigHoldPx"), 0.75f,
+		TEXT("pixels: a far unit (beyond vl.Opt.RigFarDist) is posed and written 30 or 20 times a second only while its own movement between two writes stays under one frame's and this (with vl.Opt.Smooth, twice this beyond twice vl.Opt.RigFarDist)"));
 
 	TArray<AVLKing*> GRigUnits;
 	FDelegateHandle GRigLateHandle;
@@ -59,6 +66,7 @@ namespace
 	double GStatLast = 0.0;
 	bool GStatOn = false;
 	uint64 GStatPoseCycles = 0, GStatFlushCycles = 0, GStatLateCycles = 0;
+	bool GSmoothOn = true;      // vl.Opt.Smooth, as this frame's late pass read it
 
 	/** (vl.RigStats) the time spent in a scope, added up. */
 	struct FRigTimer
@@ -114,7 +122,315 @@ struct FVLRigView
 	bool bUnitGI = false;
 	bool bTitle = false;
 	double DepthFar = 40000.0;
+	bool bSmooth = true;        // vl.Opt.Smooth
+	double HoldPx = 0.75;       // a far unit is held while its own movement since the last write is under this (pixels)
+	double Now = 0.0;           // the world's time
 };
+
+/** (vl.SmoothProbe, 2026-12-07) Every rendered frame, for a few troops near, mid and far: where the capsule is, where
+ *  the figure and a part are drawn, and whether it moved, was posed, written or given to the renderer that frame.
+ *  At the end a summary per unit and tier (rates in Hz, the drawn speed's spread) and a CSV in Saved/Logs. */
+struct FVLSmoothProbe
+{
+	struct FUnit
+	{
+		TWeakObjectPtr<AVLKing> Unit;
+		int32 Tier = 0;             // 0 near (inside vl.Opt.RigFarDist), 1 mid (to twice that), 2 far
+		uint32 Poses = 0, Writes = 0;
+		FVector Capsule = FVector::ZeroVector, Drawn = FVector::ZeroVector, Part = FVector::ZeroVector;
+		bool bHave = false;
+	};
+	struct FRow
+	{
+		uint64 Frame = 0;
+		double T = 0.0;
+		float Dt = 0.f, Dist = 0.f, Speed = 0.f, Yaw = 0.f, DrawnYaw = 0.f;
+		int32 Unit = 0;
+		FVector Capsule = FVector::ZeroVector, Drawn = FVector::ZeroVector, Part = FVector::ZeroVector;
+		bool bMoveTick = false, bCapsuleMoved = false, bPosed = false, bWritten = false, bPartSent = false, bMoveLod = false;
+		uint8 Exit = 0;             // where the late pass left it: 0 posed/written as due, 1 hidden, 2 out of view, 3 held (far)
+	};
+	static inline TArray<FUnit> Units;
+	static inline TArray<FRow> Rows;
+	static inline double Seconds = 0.0, StartAt = -1.0;
+	static inline int32 PerTier = 3;
+	static inline bool bPick = false;
+	static inline FString Tag;
+
+	static void Start(float InSeconds, int32 InPerTier, const FString& InTag)
+	{
+		Units.Reset();
+		Rows.Reset();
+		Seconds = FMath::Max(InSeconds, 0.5f);
+		PerTier = FMath::Clamp(InPerTier, 1, 10);
+		Tag = InTag;
+		StartAt = -1.0;
+		bPick = true;
+	}
+
+	static int32 PartNode(const AVLKing* U)
+	{
+		if (U->RigNodes.IsValidIndex(U->Rig.iBody) && U->RigNodes[U->Rig.iBody].Mesh)
+		{
+			return U->Rig.iBody;
+		}
+		return U->RigNodes.IndexOfByPredicate([](const AVLKing::FRigNode& N) { return N.Mesh != nullptr; });
+	}
+
+	static void Frame(UWorld* World, const FVLRigView& View)
+	{
+		if (!bPick && Units.Num() == 0)
+		{
+			return;
+		}
+		if (bPick)
+		{
+			bPick = false;
+			// the troops in view, moving ones first, in three bands of distance from the eye
+			TArray<AVLKing*> Bands[3];
+			for (AVLKing* U : GRigUnits)
+			{
+				if (!U || U->GetWorld() != World || !U->bTroop || U->IsDead() || U->IsHidden() || !View.bValid || PartNode(U) == INDEX_NONE
+					|| !View.Frustum.IntersectSphere(U->GetActorLocation(), 100.f))
+				{
+					continue;
+				}
+				const double D = FVector::Dist(View.Eye, U->GetActorLocation());
+				Bands[D < View.FarDist ? 0 : (D < 2.0 * View.FarDist ? 1 : 2)].Add(U);
+			}
+			for (int32 b = 0; b < 3; ++b)
+			{
+				Bands[b].Sort([](const AVLKing& A, const AVLKing& B) { return A.GetVelocity().SizeSquared2D() > B.GetVelocity().SizeSquared2D(); });
+				for (int32 i = 0; i < FMath::Min(PerTier, Bands[b].Num()); ++i)
+				{
+					FUnit& P = Units.AddDefaulted_GetRef();
+					P.Unit = Bands[b][i];
+					P.Tier = b;
+				}
+			}
+			StartAt = View.Now;
+			UE_LOG(LogSovereignRealms, Log, TEXT("smooth probe '%s': %d units (%d near, %d mid, %d far in view), %.1f s, vl.Opt.Smooth %d, vl.Opt.MoveLodHz %.0f"),
+				*Tag, Units.Num(), Bands[0].Num(), Bands[1].Num(), Bands[2].Num(), Seconds, View.bSmooth ? 1 : 0, CVarMoveLodHz.GetValueOnGameThread());
+			if (Units.Num() == 0)
+			{
+				return;
+			}
+		}
+		for (int32 i = 0; i < Units.Num(); ++i)
+		{
+			FUnit& P = Units[i];
+			const AVLKing* U = P.Unit.Get();
+			if (!U || U->IsDead())
+			{
+				continue;
+			}
+			const UCharacterMovementComponent* Move = U->GetCharacterMovement();
+			const int32 Node = PartNode(U);
+			FRow& R = Rows.AddDefaulted_GetRef();
+			R.Frame = GFrameCounter;
+			R.T = View.Now - StartAt;
+			R.Dt = float(View.RealDt);
+			R.Unit = i;
+			R.Capsule = U->GetActorLocation();
+			R.Yaw = float(U->GetActorRotation().Yaw);
+			R.Drawn = U->Figure ? U->Figure->GetComponentLocation() : R.Capsule;
+			R.DrawnYaw = U->Figure ? float(U->Figure->GetComponentRotation().Yaw) : R.Yaw;
+			R.Part = (Node != INDEX_NONE && U->RigNodes[Node].bSent) ? U->RigNodes[Node].Sent.GetLocation() : R.Drawn;
+			R.Dist = float(FVector::Dist(View.Eye, R.Capsule));
+			R.Speed = float(U->GetVelocity().Size2D());
+			R.bMoveTick = Move && FMath::Abs(double(Move->PrimaryComponentTick.GetLastTickGameTime()) - World->GetTimeSeconds()) < 1e-3;
+			R.bMoveLod = U->bMoveLod;
+			R.Exit = U->ProbeExit;
+			R.bCapsuleMoved = P.bHave && !R.Capsule.Equals(P.Capsule, 0.001);
+			R.bPosed = P.bHave && U->ProbePoses != P.Poses;
+			R.bWritten = P.bHave && U->ProbeWrites != P.Writes;
+			R.bPartSent = P.bHave && !R.Part.Equals(P.Part, 0.001);
+			P.Capsule = R.Capsule;
+			P.Drawn = R.Drawn;
+			P.Part = R.Part;
+			P.Poses = U->ProbePoses;
+			P.Writes = U->ProbeWrites;
+			P.bHave = true;
+		}
+		if (View.Now - StartAt >= Seconds)
+		{
+			Finish();
+		}
+	}
+
+	static void Finish()
+	{
+		static const TCHAR* TierName[3] = { TEXT("near"), TEXT("mid"), TEXT("far") };
+		FString Csv = TEXT("frame,t,dt,unit,tier,dist,speed,move_lod,capsule_x,capsule_y,capsule_z,yaw,drawn_x,drawn_y,drawn_z,drawn_yaw,part_x,part_y,part_z,move_tick,capsule_moved,posed,written,part_sent,late_exit\n");
+		for (const FRow& R : Rows)
+		{
+			Csv += FString::Printf(TEXT("%llu,%.4f,%.4f,%d,%s,%.0f,%.1f,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d,%d,%d,%d,%d\n"),
+				R.Frame, R.T, R.Dt, R.Unit, TierName[Units[R.Unit].Tier], R.Dist, R.Speed, R.bMoveLod ? 1 : 0, R.Capsule.X, R.Capsule.Y, R.Capsule.Z, R.Yaw,
+				R.Drawn.X, R.Drawn.Y, R.Drawn.Z, R.DrawnYaw, R.Part.X, R.Part.Y, R.Part.Z, R.bMoveTick ? 1 : 0, R.bCapsuleMoved ? 1 : 0, R.bPosed ? 1 : 0,
+				R.bWritten ? 1 : 0, R.bPartSent ? 1 : 0, int32(R.Exit));
+		}
+		const FString Path = FPaths::ProjectLogDir() / FString::Printf(TEXT("SmoothProbe_%s.csv"), Tag.IsEmpty() ? TEXT("run") : *Tag);
+		FFileHelper::SaveStringToFile(Csv, *Path);
+		// per unit: how often each layer changed (Hz) while it walked, and how even the drawn part's speed was from one
+		// frame to the next (the spread of its per-frame speed against its mean: 0 is perfectly even)
+		double TierSum[3][7] = {};
+		int32 TierN[3] = {};
+		for (int32 u = 0; u < Units.Num(); ++u)
+		{
+			int32 Frames = 0, Moves = 0, Moved = 0, Posed = 0, Written = 0, Sent = 0;
+			double Time = 0.0, SumV = 0.0, SumV2 = 0.0, WorstHold = 0.0, Hold = 0.0, Dist = 0.0;
+			int32 NV = 0;
+			const FRow* Last = nullptr;
+			for (const FRow& R : Rows)
+			{
+				if (R.Unit != u)
+				{
+					continue;
+				}
+				if (Last && R.Speed > 50.f && Last->Speed > 50.f)
+				{
+					const double Dt = FMath::Max(R.T - Last->T, 1e-4);
+					++Frames;
+					Time += Dt;
+					Moves += R.bMoveTick ? 1 : 0;
+					Moved += R.bCapsuleMoved ? 1 : 0;
+					Posed += R.bPosed ? 1 : 0;
+					Written += R.bWritten ? 1 : 0;
+					Sent += R.bPartSent ? 1 : 0;
+					const double V = FVector::Dist2D(R.Part, Last->Part) / Dt;
+					SumV += V;
+					SumV2 += V * V;
+					++NV;
+					Hold = R.bPartSent ? 0.0 : Hold + Dt;
+					WorstHold = FMath::Max(WorstHold, Hold);
+					Dist += R.Dist;
+				}
+				Last = &R;
+			}
+			if (Frames < 4 || Time <= 0.0)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("smooth probe %s unit %d: walked too little to judge"), TierName[Units[u].Tier], u);
+				continue;
+			}
+			const double Mean = SumV / NV;
+			const double Spread = Mean > 1.0 ? FMath::Sqrt(FMath::Max(SumV2 / NV - Mean * Mean, 0.0)) / Mean : 0.0;
+			const double Vals[7] = { Frames / Time, Moves / Time, Moved / Time, Posed / Time, Written / Time, Sent / Time, Spread };
+			UE_LOG(LogSovereignRealms, Log, TEXT("smooth probe %s unit %d (%.0f m, %.0f cm/s): frames %.1f Hz | movement ticks %.1f Hz, capsule moved %.1f Hz | posed %.1f Hz, written %.1f Hz, part to the renderer %.1f Hz (longest still %.0f ms) | drawn speed spread %.2f"),
+				TierName[Units[u].Tier], u, Dist / Frames / 100.0, Mean, Vals[0], Vals[1], Vals[2], Vals[3], Vals[4], Vals[5], WorstHold * 1000.0, Spread);
+			for (int32 k = 0; k < 7; ++k)
+			{
+				TierSum[Units[u].Tier][k] += Vals[k];
+			}
+			++TierN[Units[u].Tier];
+		}
+		for (int32 t = 0; t < 3; ++t)
+		{
+			if (TierN[t] > 0)
+			{
+				const double N = TierN[t];
+				UE_LOG(LogSovereignRealms, Log, TEXT("smooth probe '%s' %s (%d units): frames %.1f Hz | movement %.1f Hz, capsule %.1f Hz | posed %.1f Hz, written %.1f Hz, renderer %.1f Hz | drawn speed spread %.2f"),
+					*Tag, TierName[t], TierN[t], TierSum[t][0] / N, TierSum[t][1] / N, TierSum[t][2] / N, TierSum[t][3] / N, TierSum[t][4] / N, TierSum[t][5] / N, TierSum[t][6] / N);
+			}
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("smooth probe '%s': done, %d rows in %s"), *Tag, Rows.Num(), *Path);
+		Units.Reset();
+		Rows.Reset();
+	}
+};
+
+/** (vl.SmoothBench, 2026-12-07) The cost of vl.Opt.Smooth in a running battle, on a busy machine: it is switched off and
+ *  on every second, and each frame is counted under the setting it ran with (the two frames after a switch left out):
+ *  the late pass's time on the game thread (its poses and writes on the worker threads included, as it waits for them),
+ *  the game and render threads' times (stat unit's), the units written and the parts given to the renderer. */
+struct FVLSmoothBench
+{
+	static inline double EndAt = -1.0, SwitchAt = 0.0;
+	static inline int32 Mode = 0, Skip = 0, Restore = 1;
+	static inline double N[2] = {}, Late[2] = {}, Game[2] = {}, Render[2] = {}, Units[2] = {}, Parts[2] = {};
+
+	static void Set(int32 Value)
+	{
+		CVarSmooth.AsVariable()->Set(Value, ECVF_SetByConsole);
+	}
+
+	static void Start(float Seconds)
+	{
+		Restore = CVarSmooth.GetValueOnGameThread();
+		for (int32 m = 0; m < 2; ++m)
+		{
+			N[m] = Late[m] = Game[m] = Render[m] = Units[m] = Parts[m] = 0.0;
+		}
+		const double Now = FPlatformTime::Seconds();
+		EndAt = Now + FMath::Max(Seconds, 4.f);
+		SwitchAt = Now + 1.0;
+		Mode = 0;
+		Skip = 2;
+		Set(0);
+	}
+
+	static void Frame(uint64 LateCycles, int32 Written, int32 Sent)
+	{
+		if (EndAt < 0.0)
+		{
+			return;
+		}
+		const double Now = FPlatformTime::Seconds();
+		if (Skip > 0)
+		{
+			--Skip;
+		}
+		else
+		{
+			N[Mode] += 1.0;
+			Late[Mode] += FPlatformTime::ToMilliseconds64(LateCycles);
+			Game[Mode] += FPlatformTime::ToMilliseconds(GGameThreadTime);
+			Render[Mode] += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+			Units[Mode] += Written;
+			Parts[Mode] += Sent;
+		}
+		if (Now >= EndAt)
+		{
+			EndAt = -1.0;
+			Set(Restore);
+			double V[2][5] = {};
+			for (int32 m = 0; m < 2; ++m)
+			{
+				const double F = FMath::Max(N[m], 1.0);
+				V[m][0] = Late[m] / F; V[m][1] = Game[m] / F; V[m][2] = Render[m] / F; V[m][3] = Units[m] / F; V[m][4] = Parts[m] / F;
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("smooth bench: off %.0f frames, on %.0f | late pass %.3f -> %.3f ms (%+.3f) | game thread %.2f -> %.2f ms (%+.2f) | render thread %.2f -> %.2f ms (%+.2f) | units written %.1f -> %.1f, parts to the renderer %.0f -> %.0f a frame"),
+				N[0], N[1], V[0][0], V[1][0], V[1][0] - V[0][0], V[0][1], V[1][1], V[1][1] - V[0][1], V[0][2], V[1][2], V[1][2] - V[0][2], V[0][3], V[1][3], V[0][4], V[1][4]);
+			return;
+		}
+		if (Now >= SwitchAt)
+		{
+			Mode = 1 - Mode;
+			Set(Mode);
+			SwitchAt = Now + 1.0;
+			Skip = 2;
+		}
+	}
+};
+
+namespace
+{
+	FAutoConsoleCommand CmdSmoothBench(TEXT("vl.SmoothBench"),
+		TEXT("vl.SmoothBench [seconds=30]: vl.Opt.Smooth off and on, a second each, in turn; logs the late pass's, the game thread's and the render thread's milliseconds a frame under each, and the parts given to the renderer"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			FVLSmoothBench::Start(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 30.f);
+		}));
+}
+
+namespace
+{
+	FAutoConsoleCommand CmdSmoothProbe(TEXT("vl.SmoothProbe"),
+		TEXT("vl.SmoothProbe [seconds=4] [per band=3] [tag]: log, every rendered frame, a few troops near, mid and far (capsule, drawn figure, a part as given to the renderer; moved, posed, written); a summary per unit and band, and Saved/Logs/SmoothProbe_<tag>.csv"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			FVLSmoothProbe::Start(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 4.f, Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 3, Args.Num() > 2 ? Args[2] : FString());
+		}));
+}
 
 // ------------------------------------------------------------------------------------------------ the buffer
 
@@ -413,7 +729,7 @@ void AVLKing::RigFlushCompute(double Tolerance, bool bForce)
 	{
 		return;
 	}
-	const FTransform& Root = GetCapsuleComponent()->GetComponentTransform();
+	const FTransform& Root = bDrawnOff ? DrawnRoot : GetCapsuleComponent()->GetComponentTransform();     // (drawn between steps: UpdateDrawnRoot)
 	const double TolSq = FMath::Max(Tolerance * Tolerance, 1e-10);
 	const FTransform FigureWorld = FigureLocal * Root;
 	if (!Figure->GetComponentTransform().Equals(FigureWorld, 0.0))
@@ -493,6 +809,7 @@ void AVLKing::RigFlushFinish()
 	bRigDirty = false;
 	bRigForce = false;
 	bRigStale = false;
+	++ProbeWrites;
 	RigFlushedAt = GetCapsuleComponent()->GetComponentLocation();
 	++GStatFlushed;
 	GStatSent += Sent;
@@ -505,7 +822,7 @@ void AVLKing::RigCompare(double& OutCm, double& OutDeg) const
 	{
 		return;
 	}
-	const FTransform& Root = GetCapsuleComponent()->GetComponentTransform();
+	const FTransform& Root = bDrawnOff ? DrawnRoot : GetCapsuleComponent()->GetComponentTransform();
 	for (int32 i = 0; i < RigNodes.Num(); ++i)
 	{
 		uint64 Stamp = 0;
@@ -574,9 +891,17 @@ void AVLKing::PoseNow(bool bAtTick)
 	bRigResume = false;
 	RigPoseDt = 0.f;
 	RigSincePose = 0.f;
-	bRigPosedThisFrame = true;
+	// (2026-12-07) Only a pose made in this frame's Tick counts as "posed this frame" for the late pass. A pose the late
+	// pass makes itself (it runs after that pass has read and cleared the flag) once set it too: the next frame's late
+	// pass took the unit as posed already, neither posed nor wrote it, and every troop left to the late pass (most of
+	// them, near ones too) was drawn every other frame. vl.Opt.Smooth 0: as before, for comparing.
+	if (bAtTick || !GSmoothOn)
+	{
+		bRigPosedThisFrame = true;
+	}
 	bRigPosedAtTick = bAtTick;
 	bRigDirty = true;
+	++ProbePoses;
 	if (GStatOn)
 	{
 		++GStatPosed;       // (only counted while vl.RigStats is on: the late pass then poses one unit after the other)
@@ -643,6 +968,68 @@ void AVLKing::CountMoveLod() const
 	}
 }
 
+void AVLKing::UpdateDrawnRoot(const FVLRigView& View)
+{
+	// (smoothing, 2026-12-07; the owner: the troops' movement "feels like 3 frames per second") A troop seen from afar
+	// moves 30 times a second (UpdateMoveLod), so its capsule stands still for a frame or two and then jumps; drawn
+	// where the capsule is, the figure did the same, and with the far poses held on frames of their own the steps drawn
+	// came at an uneven beat. Here the figure's root follows the capsule every frame instead: from where it is drawn to
+	// the movement's last step, over a step and a frame. At an even walk that is the walk's own speed, every frame, a
+	// step behind (10-15 cm); a stop is reached a step later, never passed; a turn is turned through. Leaving the lower
+	// rate, it catches the capsule up within a step. Nothing of the game reads it: selection, hits and the grid keep the
+	// capsule's place, as before. Not a net copy (the engine's smoothing, NetEase), nor anything aboard,
+	// in a ship's frame or standing on a moving deck: drawn at its capsule at once, which rides the hull exactly.
+	// A farmhand's movement steps 10 times a second far off (4 out of view: AVLFarmer::UpdateTickRate): drawn between
+	// its steps the same way. The unit played (taken over, first person) is drawn at its capsule at once.
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	const bool bStep = bMoveLod || (Move && Move->PrimaryComponentTick.TickInterval > 0.f && Move->IsComponentTickEnabled() && Move->IsMovingOnGround() && IsA<AVLFarmer>());
+	if (!View.bSmooth || bDead || IsNetCopy() || IsPlayerControlled() || GarrisonIn.IsValid() || Capsule->GetAttachParent() != nullptr
+		|| (Move && MovementBaseUtility::UseRelativeLocation(Move->GetMovementBase())) || (!bStep && !bSmoothOn))
+	{
+		bSmoothOn = false;
+		bDrawnOff = false;
+		return;
+	}
+	const FTransform& C = Capsule->GetComponentTransform();
+	const FVector Loc = C.GetLocation();
+	const FQuat Rot = C.GetRotation();
+	if (!bSmoothOn)
+	{
+		bSmoothOn = true;
+		SmoothLoc = SmoothToLoc = Loc;
+		SmoothRot = SmoothToRot = Rot;
+		SmoothLeft = 0.f;
+	}
+	else if (!Loc.Equals(SmoothToLoc, 0.001) || !Rot.Equals(SmoothToRot, 1e-6))
+	{
+		if (FVector::DistSquared(Loc, SmoothLoc) > FMath::Square(250.0))
+		{
+			SmoothLoc = Loc;        // (put somewhere else: there at once)
+			SmoothRot = Rot;
+		}
+		SmoothToLoc = Loc;
+		SmoothToRot = Rot;
+		if (bStep)
+		{
+			SmoothLeft = FMath::Min((Move ? Move->PrimaryComponentTick.TickInterval : 1.f / 30.f) + View.Dt, 0.4f);
+		}
+	}
+	const float Dt = FMath::Max(View.Dt, 0.f);
+	const float F = SmoothLeft > Dt ? Dt / SmoothLeft : 1.f;
+	SmoothLoc = FMath::Lerp(SmoothLoc, SmoothToLoc, double(F));
+	SmoothRot = FQuat::Slerp(SmoothRot, SmoothToRot, F);
+	SmoothLeft = FMath::Max(SmoothLeft - Dt, 0.f);
+	if (F >= 1.f && !bStep)
+	{
+		bSmoothOn = false;          // (caught up, moving every frame again)
+		bDrawnOff = false;
+		return;
+	}
+	DrawnRoot = FTransform(SmoothRot, SmoothLoc, C.GetScale3D());
+	bDrawnOff = !SmoothLoc.Equals(Loc, 1e-3) || !SmoothRot.Equals(Rot, 1e-7);
+}
+
 void AVLKing::RigLate(const FVLRigView& View)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_RigLate);
@@ -650,6 +1037,7 @@ void AVLKing::RigLate(const FVLRigView& View)
 	bRigPosedThisFrame = false;
 	UpdateMoveLod(View);
 	CountMoveLod();
+	UpdateDrawnRoot(View);
 	if (!Loaded || !Figure)
 	{
 		return;
@@ -706,10 +1094,12 @@ void AVLKing::RigLate(const FVLRigView& View)
 		}
 	}
 	++GStatUnits;
+	ProbeExit = 1;
 	if (bRigLegacy || IsHidden())
 	{
 		return;
 	}
+	ProbeExit = 2;
 	// ---- is it seen? (where it is, and where its parts were left if they were not moved with it)
 	const bool bHero = !bTroop || IsPlayerControlled();
 	const bool bLod = View.bLod && View.bValid && !bHero;
@@ -718,6 +1108,7 @@ void AVLKing::RigLate(const FVLRigView& View)
 		bRigStale = true;
 		return;
 	}
+	ProbeExit = 3;
 	// ---- carried (2026-12-07, the owner: the troops aboard a sailing ship "glitching when you look at them"): a unit
 	// in a ship's frame (attached to its hull, its movement off) or standing on anything else that moves has its capsule
 	// carried there every frame, with no velocity of its own (GetVelocity() is its own step on the deck). Its figure is
@@ -749,7 +1140,10 @@ void AVLKing::RigLate(const FVLRigView& View)
 			const double StepPx = GetVelocity().Size() * View.Dt / CmPerPx;
 			if (StepPx > 1e-3)
 			{
-				Every = FMath::Min(Every, 1 + int32(0.75 / StepPx));
+				// (smoothing on: the figure's root is carried at an even speed, so a held unit's next write is an even step
+				// too; beyond twice vl.Opt.RigFarDist, where a troop is a few dozen pixels tall, up to twice as far a step)
+				const double HoldPx = View.HoldPx * ((View.bSmooth && bHoldCape) ? 2.0 : 1.0);
+				Every = FMath::Min(Every, 1 + int32(HoldPx / StepPx));
 			}
 			if (Every > 1 && ((GFrameCounter + uint64(RigSerial)) % uint64(Every)) != 0)
 			{
@@ -757,6 +1151,7 @@ void AVLKing::RigLate(const FVLRigView& View)
 			}
 		}
 	}
+	ProbeExit = 0;
 	if (bHoldCape != bRigCapeHeld)
 	{
 		bRigCapeHeld = bHoldCape;
@@ -788,6 +1183,7 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 	}
 	GStatOn = CVarRigStats.GetValueOnGameThread() != 0;
 	FRigTimer Timer(GStatLateCycles);
+	const uint64 BenchStart = FPlatformTime::Cycles64();
 	FVLRigView View;
 	View.bBatch = CVarRigBatch.GetValueOnGameThread() != 0;
 	View.bLod = CVarRigLOD.GetValueOnGameThread() != 0;
@@ -799,6 +1195,10 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 	View.DepthFar = FMath::Max(CVarUnitDepthFar.GetValueOnGameThread(), 1000.f);
 	View.RealDt = float(FApp::GetDeltaTime());
 	View.Dt = DeltaSeconds;
+	View.bSmooth = CVarSmooth.GetValueOnGameThread() != 0;
+	GSmoothOn = View.bSmooth;
+	View.HoldPx = FMath::Max(CVarRigHoldPx.GetValueOnGameThread(), 0.f);
+	View.Now = World->GetTimeSeconds();
 	if (const APlayerController* PC = World->GetFirstPlayerController())
 	{
 		const AVLHUD* HUD = Cast<AVLHUD>(PC->GetHUD());
@@ -852,12 +1252,17 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 			Unit->RigFlushCompute(Unit->RigFlushTolerance, Unit->bRigFlushForce);
 		}, bWide ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 	}
+	int32 PartsSent = 0;
 	for (AVLKing* Unit : Writes)
 	{
 		Unit->bRigFlushPending = false;
+		PartsSent += Unit->RigSendNodes.Num();
 		Unit->RigFlushFinish();
 	}
+	const int32 Written = Writes.Num();
 	Writes.Reset();
+	FVLSmoothProbe::Frame(World, View);
+	FVLSmoothBench::Frame(FPlatformTime::Cycles64() - BenchStart, Written, PartsSent);
 	if (CVarRigStats.GetValueOnGameThread() != 0)
 	{
 		++GStatFrames;
