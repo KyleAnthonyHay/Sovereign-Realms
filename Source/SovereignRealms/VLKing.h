@@ -740,9 +740,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonTorchLightAt = FVector(30.f, -45.f, -5.f);
 
-	/** First person: his own side's units nearer his eyes than this are not drawn in his view (cm; 0: all drawn). */
+	/** First person: his own side's units nearer his eyes than this are not drawn in his view (cm; 0: all drawn). 120:
+	 *  only one at his elbow (the owner, 2026-12-08: it was 250, and too many vanished). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonClearRadius = 250.f;
+	float FirstPersonClearRadius = 120.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonPivot = FVector(10.f, 48.f, -42.f);

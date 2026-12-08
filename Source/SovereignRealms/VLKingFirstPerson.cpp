@@ -712,7 +712,7 @@ void AVLKing::HideNearUnits(APlayerController* PC, bool bOn, float DeltaSeconds)
 {
 	// (the owner, 2026-12-07: a follower at his shoulder filled a third of the view) his own side's units within
 	// FirstPersonClearRadius of his eyes are not drawn in this view (the player's own list of hidden actors: the view
-	// alone, nothing of the game); they come back half a metre further out, so one at the edge does not flicker
+	// alone, nothing of the game); they come back 30 cm further out, so one at the edge does not flicker
 	if (!bOn && FPNearHidden.Num() == 0)
 	{
 		return;
@@ -735,7 +735,7 @@ void AVLKing::HideNearUnits(APlayerController* PC, bool bOn, float DeltaSeconds)
 			{
 				continue;
 			}
-			const float Reach = FirstPersonClearRadius + (Was.Contains(U) ? 50.f : 0.f);
+			const float Reach = FirstPersonClearRadius + (Was.Contains(U) ? 30.f : 0.f);
 			if (FVector::DistSquared2D(U->GetActorLocation(), Eye) < FMath::Square(Reach))
 			{
 				FPNearHidden.Add(U);
