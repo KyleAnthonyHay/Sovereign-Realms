@@ -3587,7 +3587,7 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   light"). All are point lights without shadows, kept out of the indirect lighting. **Flames** (torch, archer's
   lantern, burning building) are one family, `VLFirelight.h` (the owner, 2026-12-04: "the torch light is a bit too much
   now. Also it should be a warm fire look"; after photographs of torches and camp fires and Kingdom Come's torch,
-  `C:\Dev\SR-batch-1203irelight\RESEARCH.md`): the inverse-square falloff (hot by the flame, golden a few metres
+  `C:\Dev\SR-batch-1203\firelight\RESEARCH.md`): the inverse-square falloff (hot by the flame, golden a few metres
   out, then the night: a small pool, not an even disc), far less strength, a colour that leaves grass warmly lit grass
   and stone warmly lit stone, a flicker of smooth noise at about 1.7, 4.3 and 9.5 Hz that no two flames share
   (`TorchFlicker` 0.2, `FireFlicker` 0.26: about a tenth either way) with a few centimetres of wander, and a soft warm
