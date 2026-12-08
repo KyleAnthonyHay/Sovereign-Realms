@@ -829,9 +829,10 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	Label(TEXT("Invert look"));
 	if (Choice(VLId::Setting + 7, AVLKing::LookInvertName(Me ? Me->GetLookInvert() : 0), IsTitle() ? nullptr : TEXT("I")) && Me) { Me->CycleLookInvert(); }
 	RY += RowH;
-	// (the first-person lens, V: Wide as it was, or Medium, less stretched; the owner, 2026-12-07)
+	// (the first-person lens, V: Wide as it was, Medium, less stretched (the owner, 2026-12-07), or Close, the hero
+	// view's own zoom (2026-12-08))
 	Label(TEXT("First-person view"));
-	if (Choice(VLId::Setting + 8, AVLKing::FirstPersonLensName(AVLKing::GetFirstPersonLens()), nullptr)) { AVLKing::SetFirstPersonLens(1 - AVLKing::GetFirstPersonLens()); }
+	if (Choice(VLId::Setting + 8, AVLKing::FirstPersonLensName(AVLKing::GetFirstPersonLens()), nullptr)) { AVLKing::SetFirstPersonLens((AVLKing::GetFirstPersonLens() + 1) % 3); }
 	RY += RowH;
 
 	// (each row's own key is on its row: under them only the way back, 2026-12-07)
