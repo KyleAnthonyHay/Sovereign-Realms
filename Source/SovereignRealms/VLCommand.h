@@ -527,9 +527,36 @@ private:
 		TWeakObjectPtr<AVLKing> Leader;
 		FVector2D SentFor = FVector2D(1e9f, 1e9f);  // where the leader was when it was last sent after it
 		double SentAt = -100.0;
+		// (2026-12-08, calm following: TickFollowGroup)
+		FVector2D Local = FVector2D::ZeroVector;    // its place in the formation behind the leader: along the way it goes, to its right
+		bool bSlot = false;                         // (it has a place: kept from one update to the next)
+		FVector Goal = FVector::ZeroVector;         // where its place is on the ground now
+		FVector Sent = FVector::ZeroVector;         // the goal it was last sent to
+		bool bSent = false;                         // (false: to be sent again, as after a fight)
+		double NextPlan = 0.0;                      // no new walk for it before this (its own beat: not all on one frame)
+		FVector2D LastDir = FVector2D::ZeroVector;  // (vl.Follow.Log: the way it went a tick ago)
 	};
 	TArray<FFollower> Followers;
+	/** A leader's followers as one formation (2026-12-08, the owner: "every movement causes the troops to recalculate,
+	 *  which makes them just scramble in place"). The formation is anchored where the leader last stood and faces the
+	 *  way he TRAVELS (from one anchor to the next), not the way he looks; it is moved only once he is FollowDeadband
+	 *  from the anchor, and no more than twice a second. */
+	struct FFollowGroup
+	{
+		TWeakObjectPtr<AVLKing> Leader;
+		FVector Anchor = FVector::ZeroVector;
+		FVector2D Heading = FVector2D(1.f, 0.f);
+		FVector2D SlotHeading = FVector2D(1.f, 0.f);    // the heading the places were given out for
+		int32 Slots = 0;                                // how many places were given out
+		float Look = 0.f;                               // he is on the move: the goals are this far ahead of the places
+		bool bInit = false;
+		bool bMoving = false;
+		bool bDirty = true;                             // the goals are to be worked out again
+		double AnchoredAt = -100.0;
+	};
+	TArray<FFollowGroup> FollowGroups;
 	void TickFollowers();
+	void TickFollowGroup(AVLKing* Leader, const TArray<int32>& All, const TArray<int32>& Free, double Clock);
 	/** King David leads his platoon; the members of a played leader's platoon follow it (see GetPlatoonLeader). */
 	void TickPlatoonLeads();
 	/** Multiplayer, the host: the troops of the joining player's played leader's platoon (NetSetRemoteGuard). */

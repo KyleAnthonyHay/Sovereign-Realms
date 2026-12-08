@@ -2351,6 +2351,24 @@ Reimplemented here from the first draft's ideas (`SRGridSubsystem`, `SRFormation
   pass through one another while on the march (capsules that block jam a gate), and plan afresh from where they stand
   if they stop making way. The king ordered from the overview, troops, and troops leaving a building after training
   all go this way. A unit that falls in the water is put back where it last stood on land.
+- **Following** (`UVLCommand::TickFollowers / TickFollowGroup`; Follow me, a platoon behind its played hero, a recruit
+  behind its platoon's leader; 2026-12-08, the owner: "every movement causes the troops to recalculate, which makes
+  them just scramble in place"). The followers keep **one formation anchored behind the leader's way of travel**
+  (from one anchor to the next; never the way he looks). The anchor moves only once he is 3 m from it (4.5 m for a
+  turn aside, 7 m for a turn back: a few steps back among his troops turn nobody about), at most twice a second, and
+  the formation swings round a bend 40 degrees at a time. **Each keeps its place** from one update to the next; the
+  places are dealt out again only when someone joins, a quarter have gone, or he turns right about. A follower gets
+  a new walk about once a second at most, each on its own beat, straight to its place where the ground allows (no
+  route search); one within 1.1 m of its place stands. While he moves its goal is 1.7 s of his travel ahead of its
+  place, so it never arrives and stops between updates, and its pace (`AVLKing::PaceCap`) is his: more when behind
+  its place, less when ahead, a run from 6 m behind; when he stops it walks the last of the way and slows into its
+  place (one a step past it stands where it is). Where he stands on ground they cannot reach (a rock, a roof, the
+  water) the formation rests on the nearest ground of theirs, and a follower with no way there asks for a route
+  only every 3 s. Fights are as before (they fight what they meet, let go 24 m from him, and go back to their
+  places after). The host runs it; a joining game sees the result. `vl.Follow.Calm 0`: as before, for comparing;
+  `vl.Follow.Log 1`: a line a second (new walks, route searches, mean speed, starts and sharp turns a second). With 39
+  following on Realm v3: walking, 39 new walks and 39 route searches a second before, 22 and 4 after; steps of 3 m
+  back and forth, 23 and 23 before, 6 and 0 after; standing, none either way.
 - **`UVLCommand`** (`VLCommand.*`): the selection, six platoons, `VLFormation::ComputeSlots` (the first draft's ranks:
   melee in front, archers behind, everyone keeping their side), `OrderMove`, and the tower: `build_town.py` tags the
   watch tower `Lookout:z;x0;y0;x1;y1` from `SM_WatchTower.json`; an archer that reaches its door is put on one of

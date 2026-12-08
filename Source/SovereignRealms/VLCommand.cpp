@@ -3864,10 +3864,51 @@ void UVLCommand::TickApproaches(float Dt)
 	}
 }
 
+// ------------------------------------------------------------------------------------------------ following
+// (2026-12-08, the owner: "With Follow Me, right now every movement causes the troops to recalculate, which makes them
+// just scramble in place.") It was: every 2.6 m the leader moved, the whole group was given a new group move (routes
+// for all on one frame, and their places in the formation dealt out afresh from where each stood), the formation
+// facing the way he went or, standing, the way he LOOKED (the mouse). So a step or a look round turned the formation
+// about, gave everyone another place and set them all off across each other. Now (TickFollowGroup):
+//   - the formation is anchored where the leader last stood and faces the way he travels, from one anchor to the next;
+//     it moves only once he is FollowDeadband from the anchor (further for a turn aside or back: a few steps back
+//     among his troops turn nobody about), at most twice a second, and swings round a bend 40 degrees at a time.
+//     Steps and looks round inside that move nobody;
+//   - each keeps its place (FFollower::Local) from one update to the next; they are dealt out again only when
+//     someone joins, when a quarter have gone, or when he turns right about (the nearest then take the front);
+//   - a follower is given a new walk at most about once a second, each on its own beat, and only when its place has
+//     moved; one standing within FollowStand of its place stands;
+//   - a new walk replaces the old one on the move (AVLKing::FollowPath does not stop it), straight there when the
+//     ground allows (no route search). While he is on the move its goal is FollowLook seconds of his travel ahead of
+//     its place, so it never arrives and stops between two updates; its pace (AVLKing::PaceCap) is his, a little
+//     more when it is behind its place and less when ahead, a run when far behind; when he stops it walks the last
+//     of the way to its place and slows into it.
+// vl.Follow.Calm 0: as before, for comparing. vl.Follow.Log 1: a line a second with what it costs.
+namespace
+{
+	TAutoConsoleVariable<int32> CVarFollowCalm(TEXT("vl.Follow.Calm"), 1,
+		TEXT("1: followers keep their places in a formation anchored behind the leader's way of travel, moved only when he has gone a few metres, each given a new walk about once a second at most. 0: as before 2026-12-08 (the whole group re-ordered every 2.6 m he moves)"));
+	TAutoConsoleVariable<int32> CVarFollowLog(TEXT("vl.Follow.Log"), 0,
+		TEXT("1: every second, log how many follow, the new walks and route searches they were given a second, their mean speed, and how many started off or turned sharply a second"));
+
+	constexpr float FollowDeadband = 300.f;     // the leader's steps within this of the formation's anchor move nobody
+	constexpr float FollowBack = Spacing * 2.2f;    // the formation's front rank behind him
+	constexpr float FollowStand = 110.f;        // one this near its place stands
+	constexpr float FollowLook = 1.7f;          // seconds of his travel the goals are ahead of the places while he moves
+	constexpr double FollowAnchorEvery = 0.5;   // seconds between two moves of the anchor, at least
+
+	struct FFollowStats
+	{
+		double From = -1.0;
+		int32 Plans = 0, Searches = 0, Turns = 0, Starts = 0, Samples = 0, Ticks = 0, Count = 0;
+		double Speed = 0.0, LeaderSpeed = 0.0;
+	} GFollowStats;
+}
+
 void UVLCommand::TickFollowers()
 {
-	// each leader's followers as one group: sent after it (in their formation, behind it) once it has moved on, or
-	// to it when one has strayed; a fight on the way is let go of FollowLeash from the leader
+	// each leader's followers as one group, in their formation behind it (TickFollowGroup; above: how, and why); a
+	// fight on the way is let go of FollowLeash from the leader
 	const double Clock = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	for (int32 i = Followers.Num() - 1; i >= 0; --i)
 	{
@@ -3883,15 +3924,21 @@ void UVLCommand::TickFollowers()
 			Followers.RemoveAt(i);
 		}
 	}
-	TMap<AVLKing*, TArray<int32>> Groups;
+	TMap<AVLKing*, TArray<int32>> Groups, Everyone;
 	for (int32 i = 0; i < Followers.Num(); ++i)
 	{
 		FFollower& F = Followers[i];
 		AVLKing* U = F.Unit.Get();
 		AVLKing* L = F.Leader.Get();
+		Everyone.FindOrAdd(L).Add(i);
 		if (FightTarget(U))
 		{
 			F.SentFor = FVector2D(1e9f, 1e9f);  // (after the fight: sent again)
+			F.bSent = false;
+			if (U->MarchId == 0)
+			{
+				U->PaceCap = 0.f;               // (the fight at its own speed, not the follow's pace)
+			}
 			if (FVector::Dist2D(U->GetFeet(), L->GetFeet()) > FollowLeash)
 			{
 				StopAttack(U);
@@ -3904,6 +3951,61 @@ void UVLCommand::TickFollowers()
 			continue;
 		}
 		Groups.FindOrAdd(L).Add(i);
+	}
+	if (CVarFollowLog.GetValueOnGameThread() != 0)
+	{
+		// what following costs and how restless they are: a line a second
+		FFollowStats& S = GFollowStats;
+		if (S.From < 0.0)
+		{
+			S = FFollowStats();
+			S.From = Clock;
+		}
+		++S.Ticks;
+		S.Count = Followers.Num();
+		for (FFollower& F : Followers)
+		{
+			const FVector2D V(F.Unit->GetVelocity());
+			const float Speed = V.Size();
+			const FVector2D Dir = Speed > 60.f ? V / Speed : FVector2D::ZeroVector;
+			S.Speed += Speed;
+			++S.Samples;
+			S.Starts += (F.LastDir.IsZero() && !Dir.IsZero()) ? 1 : 0;
+			S.Turns += (!F.LastDir.IsZero() && !Dir.IsZero() && FVector2D::DotProduct(F.LastDir, Dir) < 0.5f) ? 1 : 0;
+			F.LastDir = Dir;
+		}
+		for (const TPair<AVLKing*, TArray<int32>>& G : Everyone)
+		{
+			S.LeaderSpeed += G.Key->GetVelocity().Size2D() / float(Everyone.Num());
+		}
+		if (const double T = Clock - S.From; T >= 1.0)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("follow stats: %d follow (calm %d), leader %.0f cm/s, new walks %.1f/s, route searches %.1f/s, troop speed %.0f cm/s, starts %.1f/s, sharp turns %.1f/s"),
+				S.Count, CVarFollowCalm.GetValueOnGameThread() != 0 ? 1 : 0, S.LeaderSpeed / FMath::Max(S.Ticks, 1), S.Plans / T, S.Searches / T, S.Speed / FMath::Max(S.Samples, 1), S.Starts / T, S.Turns / T);
+			S = FFollowStats();
+			S.From = Clock;
+		}
+	}
+	else
+	{
+		GFollowStats.From = -1.0;
+	}
+	FollowGroups.RemoveAll([&Everyone](const FFollowGroup& G) { return !Everyone.Contains(G.Leader.Get()); });
+	if (CVarFollowCalm.GetValueOnGameThread() != 0)
+	{
+		static const TArray<int32> None;
+		for (const TPair<AVLKing*, TArray<int32>>& G : Everyone)
+		{
+			const TArray<int32>* Free = Groups.Find(G.Key);
+			TickFollowGroup(G.Key, G.Value, Free ? *Free : None, Clock);
+		}
+		return;
+	}
+	FollowGroups.Reset();
+	for (FFollower& F : Followers)
+	{
+		F.bSlot = false;            // (vl.Follow.Calm 0: as it was, below; back to 1, their places are dealt out anew)
+		F.bSent = false;
 	}
 	for (TPair<AVLKing*, TArray<int32>>& G : Groups)
 	{
@@ -3929,6 +4031,8 @@ void UVLCommand::TickFollowers()
 			Followers[i].SentFor = FVector2D(Feet);
 			Followers[i].SentAt = Clock;
 		}
+		GFollowStats.Plans += Units.Num();
+		GFollowStats.Searches += Units.Num();       // (a group move: a route for each of them, UVLGrid::FindGroupPaths)
 		// behind it, the way it faces (walking: the way it goes)
 		FVector2D Ahead(L->GetVelocity());
 		Ahead = Ahead.SizeSquared() > FMath::Square(60.f) ? Ahead.GetSafeNormal() : FVector2D(L->GetActorForwardVector()).GetSafeNormal();
@@ -3945,6 +4049,280 @@ void UVLCommand::TickFollowers()
 		{
 			U->bAttackMove = true;          // they fight what they meet on the way
 			U->Post = FVector(Behind.X, Behind.Y, Feet.Z);
+		}
+	}
+}
+
+void UVLCommand::TickFollowGroup(AVLKing* L, const TArray<int32>& All, const TArray<int32>& Free, double Clock)
+{
+	FFollowGroup* Found = FollowGroups.FindByPredicate([L](const FFollowGroup& X) { return X.Leader.Get() == L; });
+	FFollowGroup& G = Found ? *Found : FollowGroups.AddDefaulted_GetRef();
+	G.Leader = L;
+	const FVector Feet = L->GetFeet();
+	const FVector2D Feet2(Feet);
+	const float Speed = L->GetVelocity().Size2D();
+	const UCharacterMovementComponent* Move = L->GetCharacterMovement();
+	bool bStopped = false;
+
+	// ---- the anchor and the heading: where he last stood, and the way he has travelled since the anchor before
+	if (!G.bInit)
+	{
+		// (as they fall in: behind the way he goes; standing, on the far side of him from them, so nobody walks round
+		// him; the way he looks only when they stand all about him)
+		FVector2D H(L->GetVelocity());
+		if (H.SizeSquared() < FMath::Square(80.f))
+		{
+			FVector2D Mid = FVector2D::ZeroVector;
+			for (int32 i : All)
+			{
+				Mid += FVector2D(Followers[i].Unit->GetFeet()) / float(All.Num());
+			}
+			H = Feet2 - Mid;
+			if (H.SizeSquared() < FMath::Square(150.f))
+			{
+				H = FVector2D(L->GetActorForwardVector());
+			}
+		}
+		G.Heading = H.GetSafeNormal();
+		if (G.Heading.IsNearlyZero())
+		{
+			G.Heading = FVector2D(1.f, 0.f);
+		}
+		G.Anchor = Feet;
+		G.AnchoredAt = Clock;
+		G.bInit = true;
+		G.bDirty = true;
+	}
+	else if (!Move || Move->IsMovingOnGround())     // (in a jump: where he lands)
+	{
+		const FVector2D Step = Feet2 - FVector2D(G.Anchor);
+		const FVector2D Way = Step.GetSafeNormal();
+		const float Cos = FVector2D::DotProduct(Way, G.Heading);
+		// (on the way he was going: FollowDeadband. A turn aside or back is believed only once he has really gone that
+		// way: a few steps back among his own troops turn nobody about)
+		const float Need = Cos > 0.5f ? FollowDeadband : (Cos > -0.5f ? FollowDeadband * 1.5f : FollowDeadband * 2.4f);
+		if (Step.SizeSquared() > FMath::Square(Need) && Clock - G.AnchoredAt >= FollowAnchorEvery)
+		{
+			if (Cos <= 0.5f)
+			{
+				G.Heading = Way;
+			}
+			else if (Cos < 0.978f)      // (12 degrees and more: a wobble turns nobody)
+			{
+				// (a bend: the formation swings round over a few updates, 40 degrees at a time, not at once)
+				const float Turn = FMath::Min(FMath::Acos(FMath::Clamp(Cos, -1.f, 1.f)), FMath::DegreesToRadians(40.f)) * (FVector2D::CrossProduct(G.Heading, Way) < 0.f ? -1.f : 1.f);
+				G.Heading = G.Heading.GetRotated(FMath::RadiansToDegrees(Turn)).GetSafeNormal();
+			}
+			G.Anchor = Feet;
+			G.AnchoredAt = Clock;
+			G.bMoving = Speed > 80.f;
+			G.Look = G.bMoving ? FMath::Min(Speed * FollowLook, 1300.f) : 0.f;
+			G.bDirty = true;
+		}
+		else if (G.bMoving && (Speed < 40.f || Clock - G.AnchoredAt > 1.2))
+		{
+			// he has stopped (or goes about within a few steps): the formation comes to rest behind where he stands
+			G.bMoving = false;
+			G.Look = 0.f;
+			G.Anchor = Feet;
+			G.AnchoredAt = Clock;
+			G.bDirty = true;
+			bStopped = true;
+		}
+	}
+	const FVector2D H = G.Heading, Right(-H.Y, H.X);
+
+	// ---- their places: kept; dealt out again when someone has joined, a quarter have gone, or he has turned right about
+	if (All.ContainsByPredicate([this](int32 i) { return !Followers[i].bSlot; }) || (G.Slots - All.Num()) * 4 > G.Slots || FVector2D::DotProduct(H, G.SlotHeading) < -0.17f)
+	{
+		TArray<AVLKing*> Units;
+		for (int32 i : All)
+		{
+			Units.Add(Followers[i].Unit.Get());
+		}
+		const int32 P = PlatoonIndexOf(L);
+		const FVector2D Origin = Feet2 - H * FollowBack;
+		TArray<FVector2D> Slots;
+		VLFormation::ComputeSlots(Units, Origin, Slots, P != INDEX_NONE ? Platoons[P].Formation : LooseFormation, nullptr, H);
+		float Front = -1e9f;
+		for (int32 k = 0; k < All.Num(); ++k)
+		{
+			FFollower& F = Followers[All[k]];
+			const FVector2D Off = (Slots.IsValidIndex(k) ? Slots[k] : Origin) - Origin;
+			F.Local = FVector2D(FVector2D::DotProduct(Off, H), FVector2D::DotProduct(Off, Right));
+			F.bSlot = true;
+			Front = FMath::Max(Front, float(F.Local.X));
+		}
+		for (int32 i : All)
+		{
+			Followers[i].Local.X -= Front;      // (whatever the shape: its front rank FollowBack behind him)
+		}
+		G.Slots = All.Num();
+		G.SlotHeading = H;
+		G.bDirty = true;
+	}
+
+	// ---- where the places are on the ground: worked out when the anchor has moved, not every tick
+	UVLGrid* Grid = UVLGrid::Get(this);
+	if (Grid && !Grid->EnsureBuilt())
+	{
+		Grid = nullptr;
+	}
+	if (G.bDirty)
+	{
+		G.bDirty = false;
+		const FVector2D Front = FVector2D(G.Anchor) + H * (G.Look - FollowBack);
+		TArray<FVector2D> Slots;
+		for (int32 i : All)
+		{
+			Slots.Add(Front + H * Followers[i].Local.X + Right * Followers[i].Local.Y);
+		}
+		FVector Dest(Front.X, Front.Y, G.Anchor.Z);
+		TArray<FVector> Fit;
+		if (Grid)
+		{
+			// (as a move's goal, OrderMove: ground the followers can walk to, beside where he stands if he stands
+			// where they cannot go: a rock, a roof, the water; and no place over an edge or inside a wall)
+			const FVector From = Followers[Free.Num() > 0 ? Free[0] : All[0]].Unit->GetFeet();
+			int32 Lead = Grid->NodeAt(From);
+			if (Lead == INDEX_NONE)
+			{
+				Lead = Grid->NearestNode(From, 6);
+			}
+			int32 DestNode = Grid->NearestNode(Dest, 60, Grid->RegionOf(Lead));
+			if (DestNode == INDEX_NONE)
+			{
+				DestNode = Grid->NearestNode(Dest, 60);
+			}
+			if (DestNode != INDEX_NONE)
+			{
+				const FVector At = Grid->NodePos(DestNode);
+				const bool bOwn = FMath::Abs(Dest.X - At.X) <= Grid->GetCellSize() * 0.5f && FMath::Abs(Dest.Y - At.Y) <= Grid->GetCellSize() * 0.5f;
+				if (!bOwn)
+				{
+					// (the formation with it: beside the rock, not spread under it)
+					for (FVector2D& S : Slots)
+					{
+						S += FVector2D(At) - FVector2D(Dest);
+					}
+				}
+				Dest = bOwn ? FVector(Dest.X, Dest.Y, At.Z) : At;
+				Grid->FitSlots(Dest, Slots, Fit, !G.bMoving);       // (at rest: off the fields too)
+			}
+		}
+		for (int32 k = 0; k < All.Num(); ++k)
+		{
+			Followers[All[k]].Goal = Fit.IsValidIndex(k) ? Fit[k] : FVector(Slots[k].X, Slots[k].Y, Dest.Z);
+		}
+	}
+
+	// ---- each free follower (not in a fight): a new walk when its place has moved and its own beat allows, and its pace
+	const FVector Drift = G.bMoving ? FVector(Feet2 - FVector2D(G.Anchor), 0.f) : FVector::ZeroVector;      // (how far he is past the anchor)
+	int32 Budget = FMath::Max(6, Free.Num() / 2 + 1);
+	for (int32 k = 0; k < Free.Num(); ++k)
+	{
+		FFollower& F = Followers[Free[k]];
+		AVLKing* U = F.Unit.Get();
+		const FVector UFeet = U->GetFeet();
+		const FVector Target = F.Goal + Drift;
+		const float Dist = FVector::Dist2D(UFeet, Target);
+		if (bStopped)
+		{
+			F.NextPlan = FMath::Min(F.NextPlan, Clock + ((k & 1) ? 0.2 : 0.0));     // (to their places now, on two beats: none walks on past his)
+		}
+		bool bWant;
+		if (bStopped && Dist < (FVector2D::DotProduct(FVector2D(UFeet - Target), H) > 0.f ? 180.f : FollowStand))
+		{
+			// (he has stopped and it is as good as in its place, or a step past it: it stops where it is, rather than
+			// turn about for a step)
+			if (U->HasOrder())
+			{
+				U->StopOrder();
+				U->Post = UFeet;
+			}
+			F.Sent = Target;
+			F.bSent = true;
+			bWant = false;
+		}
+		else if (bStopped)
+		{
+			bWant = true;       // (to its place, not on to where he was going)
+		}
+		else if (!F.bSent)
+		{
+			bWant = G.bMoving || Dist > FollowStand;        // (first, and after a fight: back to its place)
+		}
+		else if (FVector::DistSquared2D(Target, F.Sent) > FMath::Square(140.f))
+		{
+			bWant = G.bMoving || U->HasOrder() || Dist > FollowStand;       // (its place has moved; near enough already: it stands)
+		}
+		else
+		{
+			bWant = !U->HasOrder() && Dist > 230.f && Clock - F.SentAt > 1.5;       // (strayed, pushed off, or it gave up on the way)
+		}
+		if (bWant && Clock >= F.NextPlan && Budget > 0)
+		{
+			--Budget;
+			F.Sent = Target;
+			F.bSent = true;
+			F.SentAt = Clock;
+			F.NextPlan = Clock + FMath::FRandRange(0.9f, 1.3f);
+			TArray<AVLKing*> One = { U };
+			if (AVLTroopShip::Of(U))
+			{
+				AVLTroopShip::HoldAboard(One);              // (aboard a ship at sea: it stays aboard)
+			}
+			TArray<FVector> Path;
+			FVector At = Target;
+			if (One.Num() == 0)
+			{
+				// (held aboard: no walk)
+			}
+			else if (!Grid)
+			{
+				Path = { Target };
+			}
+			else if (Grid->CanWalkStraight(UFeet, Target, true, &At))
+			{
+				Path = { At };                              // (open ground between: no route search)
+			}
+			else
+			{
+				++GFollowStats.Searches;
+				if (!Grid->FindPath(UFeet, Target, Path) || Path.Num() == 0)
+				{
+					Path.Reset();                           // (no way at all: it stands rather than walk at a wall or into the water)
+				}
+				if (Path.Num() == 0 || FVector::DistSquared2D(Path.Last(), Target) > FMath::Square(Grid->GetCellSize() * 1.5f))
+				{
+					F.NextPlan = Clock + 3.0;               // (he is where it cannot go: as near as its ground comes, and no search every second)
+				}
+			}
+			if (Path.Num() > 0)
+			{
+				++GFollowStats.Plans;
+				const bool bRun = G.bMoving ? (Speed > L->WalkSpeed + 40.f || Dist > 900.f + G.Look) : Dist > 600.f;
+				U->FollowPath(Path, bRun);                  // (on the move already: it walks on, to the new goal)
+				U->bAttackMove = true;                      // they fight what they meet on the way
+				U->Post = F.Goal;
+			}
+		}
+		// its pace: with him while he moves (catching up when behind its place, easing off when ahead), a run from far
+		// behind; into its place at a walk, slowing over the last steps
+		if (U->HasOrder() && F.bSent)
+		{
+			const float Fastest = FMath::Max(U->RunSpeed, U->WalkSpeed);
+			if (G.bMoving)
+			{
+				const FVector2D Place = FVector2D(Target) - H * G.Look;
+				const float Lag = FVector2D::DotProduct(Place - FVector2D(UFeet), H);
+				U->PaceCap = FVector2D::DistSquared(Place, FVector2D(UFeet)) > FMath::Square(600.f) ? Fastest
+					: FMath::Clamp(Speed * (1.f + Lag / 400.f), FMath::Max(Speed * 0.6f, 150.f), Fastest);
+			}
+			else
+			{
+				U->PaceCap = Dist > 600.f ? Fastest : FMath::Clamp(Dist * 2.2f, 140.f, U->WalkSpeed);
+			}
 		}
 	}
 }
