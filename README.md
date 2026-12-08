@@ -489,12 +489,14 @@ sword while it is drawn (F; a click draws it), else the empty hand's arm. **The 
 shines while it burns, from where his left hand holds it, out of view (`FirstPersonTorchLightAt`,
 `UVLTorch::LightAsTorch`; his own torch lamp is dark meanwhile). Jonathan always his bow, the very part his figure holds
 (only the bow, no hand: in the view model its grip's iron wrap is the bow's own dark wood, `FirstPersonBowGrip`, so it
-does not read as a fist; after the owner's Minecraft pictures and words, 2026-12-08: held as a real bow in the right
-hand out ahead, "the string closer to my body, the wooden shaft pointing out": upright (a small cant of its top to the
-right, within about 10 degrees), its plane along the view, the string the near side and the belly arcing away into the
-scene, so it is seen from behind and to its left and its D shows by the perspective; its grip at about (0.80, 0.74) at
-rest; drawn, the same upright bow comes in, its grip at about (0.62, 0.62), the string back towards the eye and the
-arrow pointing ahead into the scene; it trembles
+does not read as a fist; held as Minecraft holds its bow, by Minecraft's own numbers (the owner, 2026-12-08): the
+vanilla bow model's `firstperson_righthand` display (rotation 0 -90 25, translation 1.13 3.2 1.13 px, scale 0.68) and
+`ItemInHandRenderer`'s right-hand offset (0.56, -0.52, -0.72) and bow-use transform, rebuilt in `MCBowPose`
+(VLKingFirstPerson.cpp): the bow's plane along the view, the string towards the body and the wood arcing out ahead,
+its tip-to-tip line running forward and up, so its D shows from behind and to its left; at rest the wood runs from low
+right of the middle up off the right edge, its grip at about (0.82, 0.74); drawn it is brought in nearer the middle
+and bigger, its top to the top right corner, the string back towards the eye and the arrow pointing ahead into the
+scene (`FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean` nudge it from Minecraft's pose); it trembles
 held at full draw: `FirstPersonBowRest`, `FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean`, `FirstPersonBowTremble`), and at night his lit belt lantern hangs by its strap beside the bow, swinging
 as a pendulum; the Spy his spyglass
 (his bow while he draws it; raising the glass carries it to his eye and out of view). It is drawn

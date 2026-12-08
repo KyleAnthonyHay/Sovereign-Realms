@@ -77,6 +77,51 @@ namespace
 	 *  into the virtual shadow maps either). */
 	constexpr float FPBoundsScale = 40.f;
 
+	/** Minecraft's held bow, by its own numbers (the owner, 2026-12-08: the references are Minecraft's, so its maths):
+	 *  the vanilla item model assets/minecraft/models/item/bow.json, display.firstperson_righthand: rotation [0, -90, 25]
+	 *  (JOML rotationXYZ: X, then Y, then Z, applied innermost first), translation [1.13, 3.2, 1.13] pixels, scale 0.68;
+	 *  net.minecraft.client.renderer.ItemInHandRenderer: applyItemArmTransform's (0.56, -0.52, -0.72) for the right hand,
+	 *  and while the bow is used (UseAnim.BOW) its translate (-0.2785682, 0.18344387, 0.15731531), its turns X -13.935,
+	 *  Y 35.3, Z -9.785, the pull's z + 0.04 and Y -45, before the item's own transform; the item model centred, a pixel
+	 *  1/16 of a block. The sprite (textures/item/bow.png) has its string from pixel (13, 4) to (4, 13) and the middle
+	 *  of its grip at (5.5, 5.5): its tip-to-tip line runs along the diagonal, its wood arcing to the top left corner.
+	 *  In Minecraft's view space (x right, y up, z towards the eye; right-handed turns, as FQuat's axis-angle), in blocks.
+	 *  -> where the middle of his bow's string goes (camera space, cm: its string matched to the sprite's, nock to nock,
+	 *  the shape of the wood his bow's own) and how it is turned (its frame: +z up the bow, -y towards the string, x
+	 *  through it). Using: the drawn pose, Pull its draw 0..1. */
+	constexpr float MCBlockCm = 100.f;                                   // (a block as 1 m: the lens only sees the angles)
+	const float MCBowSpanCm = FMath::Sqrt(162.f) * 0.68f / 16.f * MCBlockCm;    // (the string's length, nock to nock)
+
+	FVector MCToCamera(const FVector& V)
+	{
+		return FVector(-V.Z, V.X, V.Y);
+	}
+
+	void MCBowPose(bool bUsing, float Pull, FVector& OutAt, FQuat& OutQ)
+	{
+		auto Turn = [](const FVector& Axis, float Deg) { return FQuat(Axis, FMath::DegreesToRadians(Deg)); };
+		const FVector X(1.f, 0.f, 0.f), Y(0.f, 1.f, 0.f), Z(0.f, 0.f, 1.f);
+		FVector T(0.56f, -0.52f, -0.72f);
+		FQuat M = FQuat::Identity;
+		if (bUsing)
+		{
+			T += FVector(-0.2785682f, 0.18344387f, 0.15731531f);
+			M = Turn(X, -13.935f) * Turn(Y, 35.3f) * Turn(Z, -9.785f);
+			T += M.RotateVector(FVector(0.f, 0.f, Pull * 0.04f));
+			M = M * Turn(Y, -45.f);
+		}
+		T += M.RotateVector(FVector(1.13f, 3.2f, 1.13f) / 16.f);
+		M = M * (Turn(X, 0.f) * Turn(Y, -90.f) * Turn(Z, 25.f));
+		const FVector StringMid = T + M.RotateVector(FVector(1.f, -1.f, 0.f) * (0.68f / 16.f));
+		const FVector Along = M.RotateVector(FVector(1.f, 1.f, 0.f).GetSafeNormal());       // (tip to tip, up the bow)
+		const FVector ToString = M.RotateVector(FVector(1.f, -1.f, 0.f).GetSafeNormal());   // (from the grip to the string)
+		const FVector Through = M.RotateVector(FVector(0.f, 0.f, -1.f));
+		// (into this camera's axes, which are left-handed against Minecraft's: the frame's x taken through the bow the
+		// other way, which a bow, flat on its plane, does not show)
+		OutQ = FMatrix(-MCToCamera(Through), -MCToCamera(ToString), MCToCamera(Along), FVector::ZeroVector).ToQuat();
+		OutAt = MCToCamera(StringMid) * MCBlockCm;
+	}
+
 	UStaticMeshComponent* FPPiece(AActor* Owner, const FString& Name, UStaticMesh* Mesh, USceneComponent* Parent)
 	{
 		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(Owner, *Name);
@@ -1271,13 +1316,23 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	const float S = FMath::Max(FirstPersonArmScale, 0.05f);
 	FPArm->SetRelativeLocationAndRotation(FirstPersonHand - FirstPersonPivot - ArmQ.RotateVector(FPHandAt * S), ArmQ);
 	FPArm->SetRelativeScale3D(FVector(S, S * FMath::Max(FirstPersonArmBox.X, 0.05f), S * FMath::Max(FirstPersonArmBox.X, 0.05f)));
-	const FVector Fist = FPItemShown == 0 ? FirstPersonHand : FPItemShown == 3 ? FirstPersonItemAt + FirstPersonBowRest
+	// the bow: Minecraft's own pose (MCBowPose: its item model's first-person transform and ItemInHandRenderer's), at
+	// rest and drawn, with its own draw between them; BowRest / BowDraw (cm) and BowTilt / BowLean (degrees) nudge it
+	// from there (0: Minecraft's). Held at full draw it trembles; loosed, it kicks forward and springs back to rest
+	FVector MCRestAt, MCDrawAt;
+	FQuat MCRestQ, MCDrawQ;
+	MCBowPose(false, 0.f, MCRestAt, MCRestQ);
+	MCBowPose(true, FPBowPull, MCDrawAt, MCDrawQ);
+	{
+		// (from the string's middle to his bow's grip, the frame's origin: back across the D and down the bow, at its size)
+		const float Span = (FPStringEnd[0] - FPStringEnd[1]).Size();
+		const float Size = FirstPersonItemScale.Z * (Span > 1.f ? MCBowSpanCm / Span : 1.f);
+		const FVector MidInHold(0.f, -float(FVector::DotProduct(FPStringMid, FPBowString)), float(FVector::DotProduct(FPStringMid, FPBowAxis)));
+		MCRestAt -= MCRestQ.RotateVector(MidInHold * Size);
+		MCDrawAt -= MCDrawQ.RotateVector(MidInHold * Size);
+	}
+	const FVector Fist = FPItemShown == 0 ? FirstPersonHand : FPItemShown == 3 ? MCRestAt + FirstPersonBowRest
 		: FirstPersonItemAt + FVector(0.f, 0.f, FPItemShown == 1 ? FirstPersonItemLift.X : FPItemShown == 2 ? FirstPersonItemLift.Y : 0.f);
-	// the bow (the owner's Minecraft references, 2026-12-08): big and close out of the lower right corner, cut by the
-	// right and bottom edges, its face to the eyes, its grip the nearest the middle, its upper limb leaning about 50
-	// degrees to the top right corner and its top leant away (its lower limb near the eyes, straight down); drawn it
-	// comes in towards the middle and up, a little more upright, and trembles held at full draw; loosed, it kicks
-	// forward and springs back to rest
 	FPBowPull = FMath::FInterpTo(FPBowPull, FPItemShown == 3 && bDrawing ? FPSmooth(BowFill) : 0.f, Dt, bDrawing ? 14.f : 9.f);
 	FVector HoldAt = Fist - FirstPersonPivot;
 	FQuat HoldQ = FPTurn(FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f), FirstPersonItemUp, FirstPersonItemFace);
@@ -1287,12 +1342,10 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		FPBowShake = FMath::FInterpTo(FPBowShake, bDrawing && bBowReady ? 1.f : 0.f, Dt, 6.f);
 		const float ShakeUp = (FMath::Sin(FPClock * 41.f) * 0.62f + FMath::Sin(FPClock * 27.f) * 0.38f) * FPBowShake;
 		const float ShakeSide = (FMath::Sin(FPClock * 33.f + 1.3f) * 0.6f + FMath::Sin(FPClock * 19.f + 0.4f) * 0.4f) * FPBowShake;
-		HoldAt += (FirstPersonBowDraw - FirstPersonBowRest) * FPBowPull + FVector(0.f, ShakeSide * 0.7f, ShakeUp) * FirstPersonBowTremble.X;
-		// (turned about the view's up as it comes in, its face kept to the eyes; its top leant away from the eyes, then
-		// leant on the screen; and about its length)
+		HoldAt += (MCDrawAt + FirstPersonBowDraw - MCRestAt - FirstPersonBowRest) * FPBowPull + FVector(0.f, ShakeSide * 0.7f, ShakeUp) * FirstPersonBowTremble.X;
 		HoldQ = FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowTilt.X, FirstPersonBowTilt.Y, FPBowPull) + ShakeSide * FirstPersonBowTremble.Y))
 			* FQuat(FVector(0.f, 1.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowLean.X, FirstPersonBowLean.Y, FPBowPull)))
-			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowLean.Z * FPBowPull)) * HoldQ
+			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowLean.Z * FPBowPull)) * FQuat::Slerp(MCRestQ, MCDrawQ, FPBowPull)
 			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowTilt.Z));
 	}
 	// its string, back with the draw in Minecraft's three pulling stages (its bow's "pulling" models: from the start,
@@ -1357,7 +1410,9 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	}
 	if (FPBowFrame)
 	{
-		FPBowFrame->SetRelativeScale3D(FVector(FirstPersonItemScale.Z));
+		// (Minecraft's size: its string as long on the screen as the sprite's, ItemScale.Z times)
+		const float Span = (FPStringEnd[0] - FPStringEnd[1]).Size();
+		FPBowFrame->SetRelativeScale3D(FVector(FirstPersonItemScale.Z * (Span > 1.f ? MCBowSpanCm / Span : 1.f)));
 	}
 	if (FPGlassFrame)
 	{
