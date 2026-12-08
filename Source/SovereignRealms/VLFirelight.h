@@ -14,13 +14,20 @@ class UWorld;
  * one family, after photographs of torches and camp fires at night and a game that gets it right
  * (C:\Dev\SR-batch-1203\firelight\RESEARCH.md):
  *
- *   the colour   amber, chosen by what comes back from the ground, not by the lamp: lit grass measures red : green
- *                1 : 0.53, as it does in a photograph of torches standing in grass. This game's grass is so green
- *                that a black body's own 1900 K came back lemon-green, so the lamps are a deeper amber than that
- *                (a torch 1 / 0.13 / 0.015, a lantern a little yellower, a big fire a shade deeper). What it falls on
- *                keeps its own colour, warmed, because there is far less of it than there was. (A temperature in
- *                kelvin can still be used: VLFireLampLook.)
- *   the pool     the inverse-square falloff: hot and yellow at the flame, amber a few metres out, then the night. Small
+ *   the colour   the golden hour's (the owner, 2026-12-07: "make the torch fire light be similar to the dawn golden hour
+ *                light as it relates to the color"): the low sun is 1 / 0.66 / 0.36 (GoldR/G/B, VLDayNight.cpp), and
+ *                the flames are that gold, deepened as far as this game's grass asks. The grass gives back nearly
+ *                three times the green it does red: the sun's own colour from a torch came back plain bright green
+ *                (lit grass red : green 1 : 3.9, the troops green with it), as a black body's 1900 K came back
+ *                lemon-green before. So: a lantern nearest the sun's, 1 / 0.40 / 0.13; a torch a touch deeper,
+ *                1 / 0.32 / 0.09; a big fire a shade deeper still, 1 / 0.26 / 0.06 (fire is warmer than lamp light);
+ *                the glow dots in the air, which fall on no grass, 1 / 0.62 / 0.30 (a fire's haze 1 / 0.50 / 0.20).
+ *                Paths, stone and the troops come back golden (they were pink-red in the deep amber of 2026-12-04,
+ *                1 / 0.13 / 0.015), grass a warm olive, as both do under the low sun. The golden light carries more
+ *                green, which is most of its brightness, so the strengths went down with it (torch 12 cd from 22,
+ *                lantern 3.6 from 6, fire 300 from 450): the pools are as bright as they were, not brighter. (A
+ *                temperature in kelvin can still be used: VLFireLampLook.)
+ *   the pool     the inverse-square falloff: hot and yellow at the flame, golden a few metres out, then the night. Small
  *                and close, not a wide even disc.
  *   the flicker  VLFireFlicker: three octaves of smooth noise (about 1.7, 4.3 and 9.5 Hz: a flame's flicker is mostly
  *                under 5 Hz, with a puff near 10), never a sine and never two flames in step. The light dims, goes a

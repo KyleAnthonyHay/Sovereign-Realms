@@ -3342,8 +3342,8 @@ each in a process of its own (`UnrealEditor-Cmd -run=pythonscript -nullrhi`) to 
 takes the struck building's own colours (`User.Tint` its walls', `User.Tint2` its roof's: `UVLFX::BurstTinted`).
 
 **A fire's light** (`UVLFX::AddFireLight`; the owner: "fire should emit light in the night time as well"): a whole
-fire has ONE deep-amber point light that flickers and reddens as it dips, high over the burning building (never one a
-particle, no shadows): strong at night (`FireLight` 450 candelas, falling with the square of the distance; the look is
+fire has ONE deep-golden point light that flickers and reddens as it dips, high over the burning building (never one a
+particle, no shadows): strong at night (`FireLight` 300 candelas, falling with the square of the distance; the look is
 the torches', `VLFirelight.h`), faint by day. At most
 `vl.FX.FireLights` (16; 10 / 6 on Medium / Low) shine at once, those the camera looks at first, however far: a budget
 of their own (2026-12-05; it was 8 within 400 m, taken out of the torches' `vl.Torch.Lights`).
@@ -3587,23 +3587,35 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   light"). All are point lights without shadows, kept out of the indirect lighting. **Flames** (torch, archer's
   lantern, burning building) are one family, `VLFirelight.h` (the owner, 2026-12-04: "the torch light is a bit too much
   now. Also it should be a warm fire look"; after photographs of torches and camp fires and Kingdom Come's torch,
-  `C:\Dev\SR-batch-1203irelight\RESEARCH.md`): the inverse-square falloff (hot by the flame, amber a few metres
-  out, then the night: a small pool, not an even disc), far less strength, an amber that leaves grass warmly lit grass
+  `C:\Dev\SR-batch-1203irelight\RESEARCH.md`): the inverse-square falloff (hot by the flame, golden a few metres
+  out, then the night: a small pool, not an even disc), far less strength, a colour that leaves grass warmly lit grass
   and stone warmly lit stone, a flicker of smooth noise at about 1.7, 4.3 and 9.5 Hz that no two flames share
   (`TorchFlicker` 0.2, `FireFlicker` 0.26: about a tenth either way) with a few centimetres of wander, and a soft warm
   dot in the air round each flame (`TorchHalo` 90 cm, `TorchHaloGlow` 0.3; over a burning building a fainter, wider
   one, `FireHaze`, `FireHazeGlow`): one instanced draw for all of them. `TorchInvSq 0` and `TorchTemp` / `LanternTemp`
   / `FireTemp` (kelvin) are there to compare the old falloff and a black body's colour. The spy's lantern and the
-  levels' lamps keep the soft exponent falloff:
+  levels' lamps keep the soft exponent falloff.
+
+  **The flames' colour is the golden hour's** (the owner, 2026-12-07: "make the torch fire light be similar to the
+  dawn golden hour light as it relates to the color"). The low sun is 1, 0.66, 0.36 (`GoldR/G/B`). That very colour
+  from a torch came back from this game's grass, which gives back nearly three times the green it does red, plain
+  bright green, the troops with it (lit grass red : green 1 : 3.9): no fire in it. So the flames are the sun's gold
+  deepened as far as the grass asks: a lantern nearest it, a torch a touch deeper, a big fire a shade deeper still,
+  the glow dots in the air (which fall on no grass) nearly the sun's own (`TorchHaloG` 0.62, `TorchHaloB` 0.30; a
+  fire's haze `FireHazeG` 0.50, `FireHazeB` 0.20). Paths, stone and the troops come back golden where the deep amber
+  of 2026-12-04 left them pink-red; grass a warm olive, as under the low sun. The golden light carries more green,
+  which is most of a light's brightness, so the strengths came down to about 0.55 to 0.67 of what they were: the
+  pools measure as bright on grass as before, not brighter. `vl.DN.Set TorchG 0.66` / `TorchB 0.36` shows the sun's
+  own colour, `TorchG 0.13` / `TorchB 0.015` / `TorchLight 22` the amber before:
 
   | Light | Strength | Reach | Colour (linear) | Before |
   | --- | --- | --- | --- | --- |
-  | Torch (`TorchLight`, `TorchRadius`) | 22 candelas, inverse-square falloff; standing together, each is dimmed as (1 + the lights within 9 m of it) ^ -0.5 (`TorchCrowd`, `TorchCrowdDist`), so n torches give about sqrt(n) of one's light: a troop is a warm glow, not a flood | golden for 2 to 3 m, gone by 6; clipped at 11 m | 1, 0.13, 0.015 (`TorchG`, `TorchB`): lit grass comes back red : green 1 : 0.53, as in a photograph of torches in grass; redder as it dips | 11 with the exponent falloff over 15 m, 1, 0.10, 0.01 (2026-12-03) |
-  | Archer's lantern (`LanternLight`, `LanternRadius`) | 6 candelas, inverse-square (curbed together a third as much as the torches) | a small pool, clipped at 7 m | 1, 0.19, 0.03 (`LanternG`, `LanternB`) a little yellower than a torch | 3.8 with the exponent falloff over 9.5 m, 1, 0.38, 0.09 |
+  | Torch (`TorchLight`, `TorchRadius`) | 12 candelas, inverse-square falloff; standing together, each is dimmed as (1 + the lights within 9 m of it) ^ -0.5 (`TorchCrowd`, `TorchCrowdDist`), so n torches give about sqrt(n) of one's light: a troop is a warm glow, not a flood | golden for 2 to 3 m, gone by 6; clipped at 11 m | 1, 0.32, 0.09 (`TorchG`, `TorchB`): the golden hour's, a touch deeper than a lantern's; redder as it dips | 22 candelas, 1, 0.13, 0.015 (2026-12-04: lit grass red : green 1 : 0.53, as in a photograph of torches in grass); 11 with the exponent falloff over 15 m, 1, 0.10, 0.01 (2026-12-03) |
+  | Archer's lantern (`LanternLight`, `LanternRadius`) | 3.6 candelas, inverse-square (curbed together a third as much as the torches) | a small pool, clipped at 7 m | 1, 0.40, 0.13 (`LanternG`, `LanternB`): the nearest to the golden hour's sun | 6 candelas, 1, 0.19, 0.03 (2026-12-04); 3.8 with the exponent falloff over 9.5 m, 1, 0.38, 0.09 |
   | Spy's lantern | 1500 (unitless) | 6.2 m | 1, 0.47, 0.16 | 900 over 3.2 m |
   | A level's lamp and a glow lamp (`LampLight`, `LampSpread`, `LampDay`, `LampFalloff`, `LampFarSpread`, `LampDraw`) | 4 x (0.55 to 1 by its size); x 0.3 by day | 2.1 x what it was built with (6 to 10 m); x 1.3 from far up; no draw distance | 1, 0.50, 0.19 | 2.25 to 9 cd, inverse square, over 2.9 to 4.8 m, gone beyond 300 m |
   | A group of torches (`vl.Torch.Groups`, `TorchGroupCell`, `TorchGroupGain`) | its members' together, each dimmed by the crowd | the group's width + its height + a torch's | a torch's, yellower by its share of lanterns | (none: beyond the nearest 20 nothing lit) |
-  | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 450 candelas x the root of its size, inverse-square; x 0.12 by day | clipped at 21 m | 1, 0.12, 0.012 (`FireG`, `FireB`); redder as it dips | 7 with the exponent falloff, 1, 0.27, 0.045 |
+  | A fire (`FireLight`, `FireLightRadius`, `FireLightDay`) | 300 candelas x the root of its size, inverse-square; x 0.12 by day | clipped at 21 m | 1, 0.26, 0.06 (`FireG`, `FireB`): a shade deeper than a torch's; redder as it dips | 450 candelas, 1, 0.12, 0.012 (2026-12-04); 7 with the exponent falloff, 1, 0.27, 0.045 |
 
   The levels' lamps are taken over as they are found (`UVLDayNight::TickLamps`: every point light actor of the level;
   nothing is rebuilt in the maps; the baked draw distance is cleared there, `Tools/ue/build_level.py` bakes none now). A torch's flame is 1.4 times the size it first had, with a brighter core.

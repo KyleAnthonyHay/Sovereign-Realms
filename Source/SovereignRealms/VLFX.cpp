@@ -261,9 +261,11 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 	// (2026-12-04, one family with the torches', VLFirelight.h: the inverse-square falloff, 450 candelas for a fire of
 	// size 1 (it hangs high over the roof: the ground is 6 to 10 m from it), the torches' amber a shade deeper. It was
 	// 7 with the exponent falloff, an even orange wash 21 m wide. FireTemp > 0: a black body's colour instead.)
+	// (2026-12-07, the golden hour's colour, VLFirelight.h: 1 / 0.26 / 0.06 from 1 / 0.12 / 0.012, still a shade deeper
+	// than a torch's; 300 candelas from 450, since the golden light carries more green: the pool is as bright as it was)
 	const UVLDayNight* DN = UVLDayNight::Get(this);
 	const float Night = DN ? DN->Night() : 0.f;
-	const float Strength = VLDNTune(TEXT("FireLight"), 450.f) * FMath::Lerp(VLDNTune(TEXT("FireLightDay"), 0.12f), 1.f, Night);
+	const float Strength = VLDNTune(TEXT("FireLight"), 300.f) * FMath::Lerp(VLDNTune(TEXT("FireLightDay"), 0.12f), 1.f, Night);
 	const float Kelvin = VLDNTune(TEXT("FireTemp"), 0.f), Flicker = VLDNTune(TEXT("FireFlicker"), 0.26f), Wander = VLDNTune(TEXT("FireWander"), 14.f);
 	const bool bInvSq = VLDNTune(TEXT("TorchInvSq"), 1.f) > 0.5f;
 	const float HazeSize = VLDNTune(TEXT("FireHaze"), 600.f);
@@ -309,7 +311,7 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 		const float Flick = VLFireFlicker(Clock * 0.8f, FMath::Frac(L.Seed * 0.0167f));
 		const float F = 1.f + Flicker * Flick;
 		Lamp->SetIntensity(Strength * FMath::Sqrt(L.Size) * L.Level * F);
-		VLFireLampLook(Lamp, bInvSq, Kelvin > 0.f ? Kelvin + 130.f * Flick : 0.f, VLFireColor(VLDNTune(TEXT("FireG"), 0.12f), VLDNTune(TEXT("FireB"), 0.012f), Flick));
+		VLFireLampLook(Lamp, bInvSq, Kelvin > 0.f ? Kelvin + 130.f * Flick : 0.f, VLFireColor(VLDNTune(TEXT("FireG"), 0.26f), VLDNTune(TEXT("FireB"), 0.06f), Flick));
 		Lamp->SetAttenuationRadius(Radius * FMath::Sqrt(L.Size));
 		Lamp->SetLightFalloffExponent(Falloff);
 		Lamp->SetWorldLocation(L.At + VLFireWander(Clock, FMath::Frac(L.Seed * 0.0311f)) * Wander * FMath::Sqrt(L.Size));
@@ -320,7 +322,7 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 		}
 		++On;
 	}
-	FireHaze.Frame(GetWorld(), Haze, FLinearColor(1.f, VLDNTune(TEXT("FireHazeG"), 0.36f), VLDNTune(TEXT("FireHazeB"), 0.08f)), VLDNTune(TEXT("FireHazeGlow"), 0.07f));
+	FireHaze.Frame(GetWorld(), Haze, FLinearColor(1.f, VLDNTune(TEXT("FireHazeG"), 0.50f), VLDNTune(TEXT("FireHazeB"), 0.20f)), VLDNTune(TEXT("FireHazeGlow"), 0.07f));
 	FireLightsOn = On;
 }
 

@@ -45,8 +45,8 @@ namespace
 	 */
 	struct FTorchTune
 	{
-		float LanternLight = 6.f, TorchLight = 22.f, LanternRadius = 700.f, TorchRadius = 1100.f, Falloff = 2.f;
-		float TorchG = 0.13f, TorchB = 0.015f, LanternG = 0.19f, LanternB = 0.03f, Crowd = 0.5f, CrowdDist = 900.f;
+		float LanternLight = 3.6f, TorchLight = 12.f, LanternRadius = 700.f, TorchRadius = 1100.f, Falloff = 2.f;
+		float TorchG = 0.32f, TorchB = 0.09f, LanternG = 0.40f, LanternB = 0.13f, Crowd = 0.5f, CrowdDist = 900.f;
 		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
 		float InvSq = 1.f, TorchTemp = 0.f, LanternTemp = 0.f, Flicker = 0.2f, Wander = 3.f, HaloSize = 90.f, HaloGlow = 0.3f;
 		void Read()
@@ -77,8 +77,11 @@ namespace
 			// the 2.8 it had been, since most of what the eye takes for brightness was the green in that light, and a
 			// dozen together hardly lit the ground. One torch is now a wide orange pool by itself: 11 over 15 m, a gentler
 			// falloff; a lantern a clear soft yellow one, 3.8 over 9.5 m)
-			LanternLight = VLDNTune(TEXT("LanternLight"), 6.f);
-			TorchLight = VLDNTune(TEXT("TorchLight"), 22.f);
+			// (2026-12-07, the golden hour's colour, below: 12 and 3.6 candelas from 22 and 6. The golden light carries more
+			// green, which is most of what the eye and this game's grass take for brightness, so the same pool needs about
+			// 0.55 of the strength: measured on lit grass, the pools are as bright as they were, not brighter)
+			LanternLight = VLDNTune(TEXT("LanternLight"), 3.6f);
+			TorchLight = VLDNTune(TEXT("TorchLight"), 12.f);
 			LanternRadius = VLDNTune(TEXT("LanternRadius"), 700.f);
 			TorchRadius = VLDNTune(TEXT("TorchRadius"), 1100.f);
 			Falloff = VLDNTune(TEXT("TorchFalloff"), 2.f);
@@ -90,10 +93,17 @@ namespace
 			// 1 / 0.10 / 0.01 one torch's pool and a troop's glow are both orange on grass. A lantern's yellow is a
 			// little warmer too, 1 / 0.38 / 0.09 from 1 / 0.47 / 0.16, which was a pale green-white on grass.)
 			// (2026-12-04: 1 / 0.13 / 0.015 and 1 / 0.19 / 0.03, at far less strength: see above)
-			TorchG = VLDNTune(TEXT("TorchG"), 0.13f);
-			TorchB = VLDNTune(TEXT("TorchB"), 0.015f);
-			LanternG = VLDNTune(TEXT("LanternG"), 0.19f);
-			LanternB = VLDNTune(TEXT("LanternB"), 0.03f);
+			// (the owner, 2026-12-07: "make the torch fire light be similar to the dawn golden hour light as it relates to
+			// the color". The golden hour's sun is 1 / 0.66 / 0.36 (GoldR/G/B, VLDayNight.cpp). That very colour from a
+			// torch came back from this game's grass plain bright green, troops and all (lit grass red : green 1 : 3.9): no
+			// fire in it. So the flames went from the deep amber toward the sun's gold as far as the grass allows:
+			// a torch 1 / 0.32 / 0.09, a lantern nearer the sun's, 1 / 0.40 / 0.13. Stone, paths and the troops now come
+			// back golden, not pink-red, as they do under the low sun; grass a warm olive, as it does under the low sun.
+			// vl.DN.Set TorchG 0.66 / TorchB 0.36 is the sun's own, to compare.)
+			TorchG = VLDNTune(TEXT("TorchG"), 0.32f);
+			TorchB = VLDNTune(TEXT("TorchB"), 0.09f);
+			LanternG = VLDNTune(TEXT("LanternG"), 0.40f);
+			LanternB = VLDNTune(TEXT("LanternB"), 0.13f);
 			// ("a dozen torches together brighten the ground a lot": each light is dimmed by how many others stand close
 			// by, as (1 + crowd) ^ -Crowd. At 0.5 the lights of n torches standing together add up to about sqrt(n) of
 			// one torch's: a troop's glow is clearly brighter and wider than one man's, never darker, and does not
@@ -818,7 +828,7 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 			T->bLightAllowed = T->bFlameAllowed = false;
 		}
 	}
-	GTorchHalos.Frame(World, Halos, FLinearColor(1.f, VLDNTune(TEXT("TorchHaloG"), 0.42f), VLDNTune(TEXT("TorchHaloB"), 0.10f)), GTorchTune.HaloGlow);
+	GTorchHalos.Frame(World, Halos, FLinearColor(1.f, VLDNTune(TEXT("TorchHaloG"), 0.62f), VLDNTune(TEXT("TorchHaloB"), 0.30f)), GTorchTune.HaloGlow);
 	GTorchCount[0] = Out;
 	GTorchCount[1] = Lanterns;
 	GTorchCount[4] = Comps;
