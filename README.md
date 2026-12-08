@@ -1695,7 +1695,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
     the moment they start, the training queues let a troop out every tick, and ships ordered are launched at once
     (`vl.Ship.BuildScale` 0 while it is on, put back after). Finish all builds now does the same once for everything
     under way.
-  - **Map**: Fog on / off (`vl.Fog.TestWorld`; off on a Test World by default); **Heal & repair**: the player's units
+  - **Map**: Fog on / off (Settings > Fog of war itself: one switch, the same in the panel and in Settings); **Heal & repair**: the player's units
     to full health, their buildings whole (a site to what its walls have so far; their smoke and fire go out, as
     `UVLDestruction`'s states follow the health; a repair under way ends; the castle's corners whole, archers back) and
     their ships' hulls.
@@ -2044,8 +2044,9 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
 
 The player's view of the map (the owner's call, 2026-11-23), on cells of 2 m over the map's square:
 **unexplored** (dense fog), **explored** (seen before, not now: a lighter fog, the ground greyed, buildings as they
-stood, no enemy units) and **visible** (clear). On in every battle; off on the Test World (`vl.Fog.TestWorld 1` for it
-there), on Flatlands and the title screen. The enemy commander keeps its own perception (sightings within 26 m,
+stood, no enemy units) and **visible** (clear). On in every battle and on a single-player Test World by Settings > Fog of
+war (the Test World's dev panel Fog button is that same setting); off on a multiplayer Test World (`vl.Fog.TestWorld 1`
+for it there), on Flatlands and the title screen. The enemy commander keeps its own perception (sightings within 26 m,
 `VLEnemyAI`): it is not given a fog.
 
 - **How far an eye sees** (the owner's rule): an eye 20 m over the unit's feet looks down at 30 degrees all round;

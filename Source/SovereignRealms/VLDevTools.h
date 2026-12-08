@@ -58,8 +58,8 @@ public:
 	int32 FinishAllBuilds();
 
 	// ---- the map
-	/** The fog of war on this Test World (off there by default): UVLFog::SetTestWorldFog, the game's own state (the
-	 *  button reads it back); vl.Fog.TestWorld mirrors it. */
+	/** The fog of war on this Test World: Settings > Fog of war itself (UVLFog::SetFogSetting, saved), so the panel's
+	 *  button and the Settings row are one switch; IsFogOn is whether the fog is on (the setting and vl.Fog). */
 	void SetFog(bool bOn);
 	bool IsFogOn() const;
 	/** Heal & repair: every unit of the player's side back to full health, its buildings whole (their smoke and fire

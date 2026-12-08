@@ -146,7 +146,7 @@ namespace
 			}
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdDevFog(TEXT("vl.Dev.Fog"), TEXT("vl.Dev.Fog [0|1]: the fog of war on this Test World (off by default; no argument: toggled)"),
+	FAutoConsoleCommandWithWorldAndArgs CmdDevFog(TEXT("vl.Dev.Fog"), TEXT("vl.Dev.Fog [0|1]: the fog of war on this Test World: Settings > Fog of war, the same switch (no argument: toggled)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (UVLDevTools* Dev = DevFor(World))
@@ -467,7 +467,9 @@ void UVLDevTools::ApplyShipScale(bool bInstant)
 
 bool UVLDevTools::IsFogOn() const
 {
-	return UVLFog::FogWantedHere(this);
+	// (what the fog goes by, UVLFog::Tick: the setting and vl.Fog; the button shows it selected exactly when it is on)
+	const IConsoleVariable* Fog = DevCVar(TEXT("vl.Fog"));
+	return UVLFog::FogWantedHere(this) && (!Fog || Fog->GetInt() != 0);
 }
 
 void UVLDevTools::SetFog(bool bOn)
@@ -476,9 +478,15 @@ void UVLDevTools::SetFog(bool bOn)
 	{
 		return;
 	}
-	UVLFog::SetTestWorldFog(bOn);
-	const IConsoleVariable* Fog = DevCVar(TEXT("vl.Fog"));
-	UE_LOG(LogSovereignRealms, Log, TEXT("dev: fog of war %s%s"), bOn ? TEXT("on") : TEXT("off (the map revealed)"), bOn && Fog && Fog->GetInt() == 0 ? TEXT(" (but vl.Fog is 0)") : TEXT(""));
+	// the one fog setting, Settings > Fog of war (saved, as the Settings screen saves it): the button and the Settings
+	// row are the same switch, on the Test World and in the battles that follow
+	UVLFog::SetFogSetting(bOn);
+	IConsoleVariable* Fog = DevCVar(TEXT("vl.Fog"));
+	if (bOn && Fog && Fog->GetInt() == 0)
+	{
+		Fog->Set(1, ECVF_SetByConsole);      // (turned off from the console: the button turns it on for real)
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("dev: fog of war %s"), bOn ? TEXT("on") : TEXT("off (the map revealed)"));
 }
 
 int32 UVLDevTools::HealAll()
