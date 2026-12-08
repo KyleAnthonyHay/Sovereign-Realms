@@ -1,0 +1,2533 @@
+{
+ "name": "Highcliff",
+ "map": "/Game/Maps/L_Highcliff",
+ "sun": {
+  "noon": [
+   230.0,
+   55.0
+  ]
+ },
+ "mask": {
+  "x0": -280.0,
+  "y0": -280.0,
+  "size": 560.0
+ },
+ "half": 280.0,
+ "centre": [
+  0.0,
+  0.0
+ ],
+ "chunks": {
+  "ground": [
+   "SM_Highcliff_Ground_0_0",
+   "SM_Highcliff_Ground_1_0",
+   "SM_Highcliff_Ground_2_0",
+   "SM_Highcliff_Ground_3_0",
+   "SM_Highcliff_Ground_4_0",
+   "SM_Highcliff_Ground_5_0",
+   "SM_Highcliff_Ground_6_0",
+   "SM_Highcliff_Ground_0_1",
+   "SM_Highcliff_Ground_1_1",
+   "SM_Highcliff_Ground_2_1",
+   "SM_Highcliff_Ground_3_1",
+   "SM_Highcliff_Ground_4_1",
+   "SM_Highcliff_Ground_5_1",
+   "SM_Highcliff_Ground_6_1",
+   "SM_Highcliff_Ground_0_2",
+   "SM_Highcliff_Ground_1_2",
+   "SM_Highcliff_Ground_2_2",
+   "SM_Highcliff_Ground_3_2",
+   "SM_Highcliff_Ground_4_2",
+   "SM_Highcliff_Ground_5_2",
+   "SM_Highcliff_Ground_6_2",
+   "SM_Highcliff_Ground_0_3",
+   "SM_Highcliff_Ground_1_3",
+   "SM_Highcliff_Ground_2_3",
+   "SM_Highcliff_Ground_3_3",
+   "SM_Highcliff_Ground_4_3",
+   "SM_Highcliff_Ground_5_3",
+   "SM_Highcliff_Ground_6_3",
+   "SM_Highcliff_Ground_0_4",
+   "SM_Highcliff_Ground_1_4",
+   "SM_Highcliff_Ground_2_4",
+   "SM_Highcliff_Ground_3_4",
+   "SM_Highcliff_Ground_4_4",
+   "SM_Highcliff_Ground_5_4",
+   "SM_Highcliff_Ground_6_4",
+   "SM_Highcliff_Ground_0_5",
+   "SM_Highcliff_Ground_1_5",
+   "SM_Highcliff_Ground_2_5",
+   "SM_Highcliff_Ground_3_5",
+   "SM_Highcliff_Ground_4_5",
+   "SM_Highcliff_Ground_5_5",
+   "SM_Highcliff_Ground_6_5",
+   "SM_Highcliff_Ground_0_6",
+   "SM_Highcliff_Ground_1_6",
+   "SM_Highcliff_Ground_2_6",
+   "SM_Highcliff_Ground_3_6",
+   "SM_Highcliff_Ground_4_6",
+   "SM_Highcliff_Ground_5_6",
+   "SM_Highcliff_Ground_6_6"
+  ],
+  "facing": [
+   "SM_Highcliff_Facing_-1_2",
+   "SM_Highcliff_Facing_-1_3",
+   "SM_Highcliff_Facing_-1_6",
+   "SM_Highcliff_Facing_0_1",
+   "SM_Highcliff_Facing_0_2",
+   "SM_Highcliff_Facing_0_3",
+   "SM_Highcliff_Facing_0_4",
+   "SM_Highcliff_Facing_0_6",
+   "SM_Highcliff_Facing_1_0",
+   "SM_Highcliff_Facing_1_1",
+   "SM_Highcliff_Facing_1_2",
+   "SM_Highcliff_Facing_1_3",
+   "SM_Highcliff_Facing_1_4",
+   "SM_Highcliff_Facing_1_6",
+   "SM_Highcliff_Facing_2_-1",
+   "SM_Highcliff_Facing_2_0",
+   "SM_Highcliff_Facing_2_1",
+   "SM_Highcliff_Facing_2_2",
+   "SM_Highcliff_Facing_2_3",
+   "SM_Highcliff_Facing_2_4",
+   "SM_Highcliff_Facing_2_5",
+   "SM_Highcliff_Facing_2_6",
+   "SM_Highcliff_Facing_3_-1",
+   "SM_Highcliff_Facing_3_0",
+   "SM_Highcliff_Facing_3_1",
+   "SM_Highcliff_Facing_3_2",
+   "SM_Highcliff_Facing_3_3",
+   "SM_Highcliff_Facing_3_4",
+   "SM_Highcliff_Facing_3_5",
+   "SM_Highcliff_Facing_3_6",
+   "SM_Highcliff_Facing_4_0",
+   "SM_Highcliff_Facing_4_1",
+   "SM_Highcliff_Facing_4_2",
+   "SM_Highcliff_Facing_4_3",
+   "SM_Highcliff_Facing_4_4",
+   "SM_Highcliff_Facing_4_5",
+   "SM_Highcliff_Facing_4_6",
+   "SM_Highcliff_Facing_5_2",
+   "SM_Highcliff_Facing_5_3",
+   "SM_Highcliff_Facing_5_4",
+   "SM_Highcliff_Facing_5_5",
+   "SM_Highcliff_Facing_5_6",
+   "SM_Highcliff_Facing_6_-1",
+   "SM_Highcliff_Facing_6_0",
+   "SM_Highcliff_Facing_6_1",
+   "SM_Highcliff_Facing_6_2",
+   "SM_Highcliff_Facing_6_3",
+   "SM_Highcliff_Facing_6_4",
+   "SM_Highcliff_Facing_6_5",
+   "SM_Highcliff_Facing_6_6",
+   "SM_Highcliff_Facing_6_7",
+   "SM_Highcliff_Facing_7_5",
+   "SM_Highcliff_Facing_7_6",
+   "SM_Highcliff_TunnelRoofs"
+  ],
+  "scatter": [
+   "SM_Highcliff_Scatter_0_2",
+   "SM_Highcliff_Scatter_0_3",
+   "SM_Highcliff_Scatter_0_4",
+   "SM_Highcliff_Scatter_0_6",
+   "SM_Highcliff_Scatter_1_1",
+   "SM_Highcliff_Scatter_1_2",
+   "SM_Highcliff_Scatter_1_3",
+   "SM_Highcliff_Scatter_1_4",
+   "SM_Highcliff_Scatter_1_6",
+   "SM_Highcliff_Scatter_2_0",
+   "SM_Highcliff_Scatter_2_1",
+   "SM_Highcliff_Scatter_2_2",
+   "SM_Highcliff_Scatter_2_3",
+   "SM_Highcliff_Scatter_2_4",
+   "SM_Highcliff_Scatter_2_5",
+   "SM_Highcliff_Scatter_2_6",
+   "SM_Highcliff_Scatter_3_0",
+   "SM_Highcliff_Scatter_3_1",
+   "SM_Highcliff_Scatter_3_2",
+   "SM_Highcliff_Scatter_3_3",
+   "SM_Highcliff_Scatter_3_4",
+   "SM_Highcliff_Scatter_3_5",
+   "SM_Highcliff_Scatter_3_6",
+   "SM_Highcliff_Scatter_4_0",
+   "SM_Highcliff_Scatter_4_1",
+   "SM_Highcliff_Scatter_4_2",
+   "SM_Highcliff_Scatter_4_3",
+   "SM_Highcliff_Scatter_4_4",
+   "SM_Highcliff_Scatter_4_5",
+   "SM_Highcliff_Scatter_4_6",
+   "SM_Highcliff_Scatter_5_2",
+   "SM_Highcliff_Scatter_5_3",
+   "SM_Highcliff_Scatter_5_4",
+   "SM_Highcliff_Scatter_5_5",
+   "SM_Highcliff_Scatter_5_6",
+   "SM_Highcliff_Scatter_6_0",
+   "SM_Highcliff_Scatter_6_1",
+   "SM_Highcliff_Scatter_6_2",
+   "SM_Highcliff_Scatter_6_3",
+   "SM_Highcliff_Scatter_6_4",
+   "SM_Highcliff_Scatter_6_5",
+   "SM_Highcliff_Scatter_6_6"
+  ],
+  "pebbles": [
+   "SM_Highcliff_Pebbles_0_5",
+   "SM_Highcliff_Pebbles_0_6",
+   "SM_Highcliff_Pebbles_0_7",
+   "SM_Highcliff_Pebbles_0_8",
+   "SM_Highcliff_Pebbles_0_9",
+   "SM_Highcliff_Pebbles_0_12",
+   "SM_Highcliff_Pebbles_0_13",
+   "SM_Highcliff_Pebbles_0_18",
+   "SM_Highcliff_Pebbles_0_19",
+   "SM_Highcliff_Pebbles_1_6",
+   "SM_Highcliff_Pebbles_1_7",
+   "SM_Highcliff_Pebbles_1_8",
+   "SM_Highcliff_Pebbles_1_9",
+   "SM_Highcliff_Pebbles_1_10",
+   "SM_Highcliff_Pebbles_1_11",
+   "SM_Highcliff_Pebbles_1_12",
+   "SM_Highcliff_Pebbles_1_13",
+   "SM_Highcliff_Pebbles_1_18",
+   "SM_Highcliff_Pebbles_1_19",
+   "SM_Highcliff_Pebbles_2_5",
+   "SM_Highcliff_Pebbles_2_6",
+   "SM_Highcliff_Pebbles_2_7",
+   "SM_Highcliff_Pebbles_2_8",
+   "SM_Highcliff_Pebbles_2_9",
+   "SM_Highcliff_Pebbles_2_10",
+   "SM_Highcliff_Pebbles_2_12",
+   "SM_Highcliff_Pebbles_2_13",
+   "SM_Highcliff_Pebbles_2_17",
+   "SM_Highcliff_Pebbles_2_18",
+   "SM_Highcliff_Pebbles_2_19",
+   "SM_Highcliff_Pebbles_3_4",
+   "SM_Highcliff_Pebbles_3_5",
+   "SM_Highcliff_Pebbles_3_6",
+   "SM_Highcliff_Pebbles_3_7",
+   "SM_Highcliff_Pebbles_3_8",
+   "SM_Highcliff_Pebbles_3_9",
+   "SM_Highcliff_Pebbles_3_10",
+   "SM_Highcliff_Pebbles_3_13",
+   "SM_Highcliff_Pebbles_3_17",
+   "SM_Highcliff_Pebbles_3_18",
+   "SM_Highcliff_Pebbles_3_19",
+   "SM_Highcliff_Pebbles_4_3",
+   "SM_Highcliff_Pebbles_4_4",
+   "SM_Highcliff_Pebbles_4_5",
+   "SM_Highcliff_Pebbles_4_6",
+   "SM_Highcliff_Pebbles_4_7",
+   "SM_Highcliff_Pebbles_4_8",
+   "SM_Highcliff_Pebbles_4_9",
+   "SM_Highcliff_Pebbles_4_10",
+   "SM_Highcliff_Pebbles_4_13",
+   "SM_Highcliff_Pebbles_4_18",
+   "SM_Highcliff_Pebbles_4_19",
+   "SM_Highcliff_Pebbles_5_0",
+   "SM_Highcliff_Pebbles_5_3",
+   "SM_Highcliff_Pebbles_5_4",
+   "SM_Highcliff_Pebbles_5_6",
+   "SM_Highcliff_Pebbles_5_7",
+   "SM_Highcliff_Pebbles_5_8",
+   "SM_Highcliff_Pebbles_5_9",
+   "SM_Highcliff_Pebbles_5_10",
+   "SM_Highcliff_Pebbles_5_12",
+   "SM_Highcliff_Pebbles_5_13",
+   "SM_Highcliff_Pebbles_5_16",
+   "SM_Highcliff_Pebbles_5_17",
+   "SM_Highcliff_Pebbles_5_18",
+   "SM_Highcliff_Pebbles_5_19",
+   "SM_Highcliff_Pebbles_6_0",
+   "SM_Highcliff_Pebbles_6_1",
+   "SM_Highcliff_Pebbles_6_2",
+   "SM_Highcliff_Pebbles_6_3",
+   "SM_Highcliff_Pebbles_6_4",
+   "SM_Highcliff_Pebbles_6_5",
+   "SM_Highcliff_Pebbles_6_6",
+   "SM_Highcliff_Pebbles_6_7",
+   "SM_Highcliff_Pebbles_6_8",
+   "SM_Highcliff_Pebbles_6_10",
+   "SM_Highcliff_Pebbles_6_11",
+   "SM_Highcliff_Pebbles_6_12",
+   "SM_Highcliff_Pebbles_6_13",
+   "SM_Highcliff_Pebbles_6_14",
+   "SM_Highcliff_Pebbles_6_15",
+   "SM_Highcliff_Pebbles_6_16",
+   "SM_Highcliff_Pebbles_6_17",
+   "SM_Highcliff_Pebbles_6_18",
+   "SM_Highcliff_Pebbles_6_19",
+   "SM_Highcliff_Pebbles_7_0",
+   "SM_Highcliff_Pebbles_7_1",
+   "SM_Highcliff_Pebbles_7_2",
+   "SM_Highcliff_Pebbles_7_3",
+   "SM_Highcliff_Pebbles_7_4",
+   "SM_Highcliff_Pebbles_7_5",
+   "SM_Highcliff_Pebbles_7_6",
+   "SM_Highcliff_Pebbles_7_7",
+   "SM_Highcliff_Pebbles_7_8",
+   "SM_Highcliff_Pebbles_7_9",
+   "SM_Highcliff_Pebbles_7_10",
+   "SM_Highcliff_Pebbles_7_11",
+   "SM_Highcliff_Pebbles_7_12",
+   "SM_Highcliff_Pebbles_7_13",
+   "SM_Highcliff_Pebbles_7_14",
+   "SM_Highcliff_Pebbles_7_16",
+   "SM_Highcliff_Pebbles_7_17",
+   "SM_Highcliff_Pebbles_7_18",
+   "SM_Highcliff_Pebbles_7_19",
+   "SM_Highcliff_Pebbles_8_0",
+   "SM_Highcliff_Pebbles_8_1",
+   "SM_Highcliff_Pebbles_8_2",
+   "SM_Highcliff_Pebbles_8_3",
+   "SM_Highcliff_Pebbles_8_4",
+   "SM_Highcliff_Pebbles_8_5",
+   "SM_Highcliff_Pebbles_8_6",
+   "SM_Highcliff_Pebbles_8_7",
+   "SM_Highcliff_Pebbles_8_8",
+   "SM_Highcliff_Pebbles_8_9",
+   "SM_Highcliff_Pebbles_8_10",
+   "SM_Highcliff_Pebbles_8_11",
+   "SM_Highcliff_Pebbles_8_12",
+   "SM_Highcliff_Pebbles_8_13",
+   "SM_Highcliff_Pebbles_8_16",
+   "SM_Highcliff_Pebbles_8_17",
+   "SM_Highcliff_Pebbles_8_18",
+   "SM_Highcliff_Pebbles_8_19",
+   "SM_Highcliff_Pebbles_9_0",
+   "SM_Highcliff_Pebbles_9_1",
+   "SM_Highcliff_Pebbles_9_2",
+   "SM_Highcliff_Pebbles_9_3",
+   "SM_Highcliff_Pebbles_9_4",
+   "SM_Highcliff_Pebbles_9_5",
+   "SM_Highcliff_Pebbles_9_7",
+   "SM_Highcliff_Pebbles_9_8",
+   "SM_Highcliff_Pebbles_9_9",
+   "SM_Highcliff_Pebbles_9_10",
+   "SM_Highcliff_Pebbles_9_11",
+   "SM_Highcliff_Pebbles_9_12",
+   "SM_Highcliff_Pebbles_9_13",
+   "SM_Highcliff_Pebbles_9_14",
+   "SM_Highcliff_Pebbles_9_16",
+   "SM_Highcliff_Pebbles_9_18",
+   "SM_Highcliff_Pebbles_9_19",
+   "SM_Highcliff_Pebbles_10_1",
+   "SM_Highcliff_Pebbles_10_2",
+   "SM_Highcliff_Pebbles_10_3",
+   "SM_Highcliff_Pebbles_10_4",
+   "SM_Highcliff_Pebbles_10_5",
+   "SM_Highcliff_Pebbles_10_6",
+   "SM_Highcliff_Pebbles_10_7",
+   "SM_Highcliff_Pebbles_10_8",
+   "SM_Highcliff_Pebbles_10_9",
+   "SM_Highcliff_Pebbles_10_11",
+   "SM_Highcliff_Pebbles_10_12",
+   "SM_Highcliff_Pebbles_10_14",
+   "SM_Highcliff_Pebbles_10_15",
+   "SM_Highcliff_Pebbles_10_16",
+   "SM_Highcliff_Pebbles_10_18",
+   "SM_Highcliff_Pebbles_10_19",
+   "SM_Highcliff_Pebbles_11_1",
+   "SM_Highcliff_Pebbles_11_6",
+   "SM_Highcliff_Pebbles_11_7",
+   "SM_Highcliff_Pebbles_11_8",
+   "SM_Highcliff_Pebbles_11_9",
+   "SM_Highcliff_Pebbles_11_10",
+   "SM_Highcliff_Pebbles_11_11",
+   "SM_Highcliff_Pebbles_11_12",
+   "SM_Highcliff_Pebbles_11_13",
+   "SM_Highcliff_Pebbles_11_14",
+   "SM_Highcliff_Pebbles_11_16",
+   "SM_Highcliff_Pebbles_11_17",
+   "SM_Highcliff_Pebbles_11_18",
+   "SM_Highcliff_Pebbles_11_19",
+   "SM_Highcliff_Pebbles_12_0",
+   "SM_Highcliff_Pebbles_12_1",
+   "SM_Highcliff_Pebbles_12_2",
+   "SM_Highcliff_Pebbles_12_5",
+   "SM_Highcliff_Pebbles_12_6",
+   "SM_Highcliff_Pebbles_12_7",
+   "SM_Highcliff_Pebbles_12_8",
+   "SM_Highcliff_Pebbles_12_9",
+   "SM_Highcliff_Pebbles_12_10",
+   "SM_Highcliff_Pebbles_12_11",
+   "SM_Highcliff_Pebbles_12_12",
+   "SM_Highcliff_Pebbles_12_13",
+   "SM_Highcliff_Pebbles_12_14",
+   "SM_Highcliff_Pebbles_12_15",
+   "SM_Highcliff_Pebbles_12_17",
+   "SM_Highcliff_Pebbles_12_18",
+   "SM_Highcliff_Pebbles_12_19",
+   "SM_Highcliff_Pebbles_13_0",
+   "SM_Highcliff_Pebbles_13_1",
+   "SM_Highcliff_Pebbles_13_2",
+   "SM_Highcliff_Pebbles_13_3",
+   "SM_Highcliff_Pebbles_13_4",
+   "SM_Highcliff_Pebbles_13_5",
+   "SM_Highcliff_Pebbles_13_6",
+   "SM_Highcliff_Pebbles_13_7",
+   "SM_Highcliff_Pebbles_13_8",
+   "SM_Highcliff_Pebbles_13_9",
+   "SM_Highcliff_Pebbles_13_11",
+   "SM_Highcliff_Pebbles_13_12",
+   "SM_Highcliff_Pebbles_13_13",
+   "SM_Highcliff_Pebbles_13_14",
+   "SM_Highcliff_Pebbles_13_15",
+   "SM_Highcliff_Pebbles_13_16",
+   "SM_Highcliff_Pebbles_13_17",
+   "SM_Highcliff_Pebbles_13_18",
+   "SM_Highcliff_Pebbles_13_19",
+   "SM_Highcliff_Pebbles_14_7",
+   "SM_Highcliff_Pebbles_14_9",
+   "SM_Highcliff_Pebbles_14_10",
+   "SM_Highcliff_Pebbles_14_11",
+   "SM_Highcliff_Pebbles_14_12",
+   "SM_Highcliff_Pebbles_14_13",
+   "SM_Highcliff_Pebbles_14_14",
+   "SM_Highcliff_Pebbles_14_15",
+   "SM_Highcliff_Pebbles_14_16",
+   "SM_Highcliff_Pebbles_14_17",
+   "SM_Highcliff_Pebbles_14_18",
+   "SM_Highcliff_Pebbles_14_19",
+   "SM_Highcliff_Pebbles_15_6",
+   "SM_Highcliff_Pebbles_15_10",
+   "SM_Highcliff_Pebbles_15_12",
+   "SM_Highcliff_Pebbles_15_13",
+   "SM_Highcliff_Pebbles_15_14",
+   "SM_Highcliff_Pebbles_15_17",
+   "SM_Highcliff_Pebbles_15_18",
+   "SM_Highcliff_Pebbles_15_19",
+   "SM_Highcliff_Pebbles_16_6",
+   "SM_Highcliff_Pebbles_16_7",
+   "SM_Highcliff_Pebbles_16_8",
+   "SM_Highcliff_Pebbles_16_9",
+   "SM_Highcliff_Pebbles_16_10",
+   "SM_Highcliff_Pebbles_16_11",
+   "SM_Highcliff_Pebbles_16_13",
+   "SM_Highcliff_Pebbles_16_17",
+   "SM_Highcliff_Pebbles_16_18",
+   "SM_Highcliff_Pebbles_16_19",
+   "SM_Highcliff_Pebbles_17_2",
+   "SM_Highcliff_Pebbles_17_3",
+   "SM_Highcliff_Pebbles_17_5",
+   "SM_Highcliff_Pebbles_17_6",
+   "SM_Highcliff_Pebbles_17_7",
+   "SM_Highcliff_Pebbles_17_8",
+   "SM_Highcliff_Pebbles_17_11",
+   "SM_Highcliff_Pebbles_17_12",
+   "SM_Highcliff_Pebbles_17_13",
+   "SM_Highcliff_Pebbles_17_14",
+   "SM_Highcliff_Pebbles_17_15",
+   "SM_Highcliff_Pebbles_17_16",
+   "SM_Highcliff_Pebbles_17_17",
+   "SM_Highcliff_Pebbles_17_18",
+   "SM_Highcliff_Pebbles_17_19",
+   "SM_Highcliff_Pebbles_18_0",
+   "SM_Highcliff_Pebbles_18_1",
+   "SM_Highcliff_Pebbles_18_2",
+   "SM_Highcliff_Pebbles_18_3",
+   "SM_Highcliff_Pebbles_18_4",
+   "SM_Highcliff_Pebbles_18_5",
+   "SM_Highcliff_Pebbles_18_6",
+   "SM_Highcliff_Pebbles_18_7",
+   "SM_Highcliff_Pebbles_18_8",
+   "SM_Highcliff_Pebbles_18_9",
+   "SM_Highcliff_Pebbles_18_10",
+   "SM_Highcliff_Pebbles_18_11",
+   "SM_Highcliff_Pebbles_18_12",
+   "SM_Highcliff_Pebbles_18_13",
+   "SM_Highcliff_Pebbles_18_14",
+   "SM_Highcliff_Pebbles_18_15",
+   "SM_Highcliff_Pebbles_18_16",
+   "SM_Highcliff_Pebbles_18_17",
+   "SM_Highcliff_Pebbles_18_18",
+   "SM_Highcliff_Pebbles_18_19",
+   "SM_Highcliff_Pebbles_19_0",
+   "SM_Highcliff_Pebbles_19_1",
+   "SM_Highcliff_Pebbles_19_2",
+   "SM_Highcliff_Pebbles_19_3",
+   "SM_Highcliff_Pebbles_19_4",
+   "SM_Highcliff_Pebbles_19_5",
+   "SM_Highcliff_Pebbles_19_6",
+   "SM_Highcliff_Pebbles_19_7",
+   "SM_Highcliff_Pebbles_19_8",
+   "SM_Highcliff_Pebbles_19_9",
+   "SM_Highcliff_Pebbles_19_10",
+   "SM_Highcliff_Pebbles_19_11",
+   "SM_Highcliff_Pebbles_19_12",
+   "SM_Highcliff_Pebbles_19_13",
+   "SM_Highcliff_Pebbles_19_14",
+   "SM_Highcliff_Pebbles_19_15",
+   "SM_Highcliff_Pebbles_19_16",
+   "SM_Highcliff_Pebbles_19_17",
+   "SM_Highcliff_Pebbles_19_18",
+   "SM_Highcliff_Pebbles_19_19"
+  ],
+  "plants": [
+   "SM_Highcliff_Vines_0_1",
+   "SM_Highcliff_Vines_0_2",
+   "SM_Highcliff_Vines_0_6",
+   "SM_Highcliff_Vines_1_0",
+   "SM_Highcliff_Vines_1_1",
+   "SM_Highcliff_Vines_1_2",
+   "SM_Highcliff_Vines_1_3",
+   "SM_Highcliff_Vines_1_4",
+   "SM_Highcliff_Vines_1_6",
+   "SM_Highcliff_Vines_2_0",
+   "SM_Highcliff_Vines_2_1",
+   "SM_Highcliff_Vines_2_2",
+   "SM_Highcliff_Vines_2_4",
+   "SM_Highcliff_Vines_2_6",
+   "SM_Highcliff_Vines_3_0",
+   "SM_Highcliff_Vines_3_1",
+   "SM_Highcliff_Vines_3_3",
+   "SM_Highcliff_Vines_3_6",
+   "SM_Highcliff_Vines_4_1",
+   "SM_Highcliff_Vines_4_2",
+   "SM_Highcliff_Vines_4_4",
+   "SM_Highcliff_Vines_4_5",
+   "SM_Highcliff_Vines_4_6",
+   "SM_Highcliff_Vines_5_3",
+   "SM_Highcliff_Vines_5_6",
+   "SM_Highcliff_Vines_6_0",
+   "SM_Highcliff_Vines_6_1",
+   "SM_Highcliff_Vines_6_2",
+   "SM_Highcliff_Vines_6_3",
+   "SM_Highcliff_Vines_6_4",
+   "SM_Highcliff_Vines_6_5",
+   "SM_Highcliff_Vines_6_6"
+  ],
+  "backdrop": [
+   "SM_Highcliff_Stacks"
+  ],
+  "blockers": [
+   "SM_Highcliff_Decor_Col"
+  ]
+ },
+ "props": [
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    -104.0,
+    228.5,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:0",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -107.2,
+    226.5,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -100.6,
+    226.3,
+    32.0
+   ],
+   "yaw": 180.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -104.0,
+    228.5,
+    31.94
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -104.0,
+    224.5,
+    31.94
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -104.0,
+    220.5,
+    31.94
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -104.0,
+    216.5,
+    31.94
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    -104.0,
+    219.5,
+    32.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    -112.5,
+    220.5,
+    32.0
+   ],
+   "yaw": 20.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    -96.2,
+    217.0,
+    32.0
+   ],
+   "yaw": -35.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -108.6,
+    225.5,
+    32.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -109.3,
+    224.9,
+    32.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    -99.2,
+    225.1,
+    32.0
+   ],
+   "yaw": 12.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    -98.4,
+    224.0,
+    32.0
+   ],
+   "yaw": -20.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    -106.6,
+    228.05,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    -106.2,
+    228.05,
+    32.0
+   ],
+   "yaw": 5.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    -110.0,
+    216.0,
+    32.0
+   ],
+   "yaw": 75.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shed",
+   "pos": [
+    -112.6,
+    215.0,
+    32.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crane",
+   "pos": [
+    -97.0,
+    219.0,
+    32.0
+   ],
+   "yaw": -70.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    228.5,
+    -104.0,
+    32.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:1",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    226.5,
+    -100.8,
+    32.0
+   ],
+   "yaw": -90.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    226.3,
+    -107.4,
+    32.0
+   ],
+   "yaw": 90.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    228.5,
+    -104.0,
+    31.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    224.5,
+    -104.0,
+    31.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    220.5,
+    -104.0,
+    31.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    216.5,
+    -104.0,
+    31.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    219.5,
+    -104.0,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    220.5,
+    -95.5,
+    32.0
+   ],
+   "yaw": -70.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    217.0,
+    -111.8,
+    32.0
+   ],
+   "yaw": -125.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    225.5,
+    -99.4,
+    32.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    224.9,
+    -98.7,
+    32.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    225.1,
+    -108.8,
+    32.0
+   ],
+   "yaw": -78.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    224.0,
+    -109.6,
+    32.0
+   ],
+   "yaw": -110.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    228.05,
+    -101.4,
+    32.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    228.05,
+    -101.8,
+    32.0
+   ],
+   "yaw": -85.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    216.0,
+    -98.0,
+    32.0
+   ],
+   "yaw": -15.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shed",
+   "pos": [
+    215.0,
+    -95.4,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crane",
+   "pos": [
+    219.0,
+    -111.0,
+    32.0
+   ],
+   "yaw": -160.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    226.0,
+    226.0,
+    18.0
+   ],
+   "yaw": -45.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:Neutral",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    222.323,
+    226.849,
+    18.0
+   ],
+   "yaw": -45.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    226.849,
+    222.04,
+    18.0
+   ],
+   "yaw": 135.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    226.0,
+    226.0,
+    17.94
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    223.172,
+    223.172,
+    17.94
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    220.343,
+    220.343,
+    17.94
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    217.515,
+    217.515,
+    17.94
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    219.636,
+    219.636,
+    18.0
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    214.333,
+    226.354,
+    18.0
+   ],
+   "yaw": -25.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    223.384,
+    212.353,
+    18.0
+   ],
+   "yaw": -80.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    220.626,
+    227.131,
+    18.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    219.707,
+    227.202,
+    18.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    226.99,
+    220.202,
+    18.0
+   ],
+   "yaw": -33.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    226.778,
+    218.858,
+    18.0
+   ],
+   "yaw": -65.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    223.843,
+    227.52,
+    18.0
+   ],
+   "yaw": -45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    224.126,
+    227.237,
+    18.0
+   ],
+   "yaw": -40.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    212.919,
+    221.404,
+    18.0
+   ],
+   "yaw": 30.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    224.939,
+    215.747,
+    18.0
+   ],
+   "yaw": -35.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_A",
+   "pos": [
+    219.636,
+    212.565,
+    18.0
+   ],
+   "yaw": -53.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    25.456,
+    25.456,
+    11.0
+   ],
+   "yaw": 135.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:Neutral",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    29.133,
+    24.607,
+    11.0
+   ],
+   "yaw": 135.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    24.607,
+    29.416,
+    11.0
+   ],
+   "yaw": 315.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    25.456,
+    25.456,
+    10.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    28.284,
+    28.284,
+    10.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    31.113,
+    31.113,
+    10.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    33.941,
+    33.941,
+    10.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    31.82,
+    31.82,
+    11.0
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    37.123,
+    25.102,
+    11.0
+   ],
+   "yaw": 155.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    28.072,
+    39.103,
+    11.0
+   ],
+   "yaw": 100.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    30.83,
+    24.324,
+    11.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    31.749,
+    24.254,
+    11.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    24.466,
+    31.254,
+    11.0
+   ],
+   "yaw": 147.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    24.678,
+    32.598,
+    11.0
+   ],
+   "yaw": 115.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    27.613,
+    23.936,
+    11.0
+   ],
+   "yaw": 135.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    27.33,
+    24.218,
+    11.0
+   ],
+   "yaw": 140.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    38.537,
+    30.052,
+    11.0
+   ],
+   "yaw": 210.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    26.517,
+    35.709,
+    11.0
+   ],
+   "yaw": 145.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_A",
+   "pos": [
+    31.82,
+    38.891,
+    11.0
+   ],
+   "yaw": 127.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_ArchBridge",
+   "pos": [
+    -33.273,
+    33.343,
+    10.375
+   ],
+   "yaw": -34.28,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -39.351,
+    41.116,
+    10.375
+   ],
+   "yaw": -124.28,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -23.816,
+    30.528,
+    10.125
+   ],
+   "yaw": 55.72,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_ArchBridge",
+   "pos": [
+    33.493,
+    -33.171,
+    10.375
+   ],
+   "yaw": -55.75,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    30.682,
+    -23.713,
+    10.375
+   ],
+   "yaw": -145.75,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    41.263,
+    -39.252,
+    10.375
+   ],
+   "yaw": 34.25,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_FootBridge",
+   "pos": [
+    160.0,
+    214.0,
+    17.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    151.1,
+    217.0,
+    17.125
+   ],
+   "yaw": -90.0,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    168.9,
+    217.0,
+    17.125
+   ],
+   "yaw": 90.0,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cottage",
+   "pos": [
+    -232.0,
+    -18.0,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Fence_A",
+   "pos": [
+    -239.0,
+    -25.0,
+    32.0
+   ],
+   "yaw": -14.04,
+   "scale": 1.031,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Fence_A",
+   "pos": [
+    -236.6,
+    -25.6,
+    32.0
+   ],
+   "yaw": -9.46,
+   "scale": 1.014,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Fence_B",
+   "pos": [
+    -234.2,
+    -26.0,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Fence_A",
+   "pos": [
+    -229.6,
+    -26.0,
+    32.0
+   ],
+   "yaw": 7.13,
+   "scale": 1.008,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Fence_A",
+   "pos": [
+    -227.2,
+    -25.7,
+    32.0
+   ],
+   "yaw": 16.26,
+   "scale": 1.042,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Fence_A",
+   "pos": [
+    -224.8,
+    -25.0,
+    32.0
+   ],
+   "yaw": 60.26,
+   "scale": 1.008,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Fence_B",
+   "pos": [
+    -223.6,
+    -22.9,
+    32.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -233.0,
+    -29.0,
+    32.0
+   ],
+   "yaw": 200.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Sheepfold",
+   "pos": [
+    -20.0,
+    -232.0,
+    32.0
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_KeepRuin",
+   "pos": [
+    -2.828,
+    -2.828,
+    21.0
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_WatchtowerRuin",
+   "pos": [
+    300.0,
+    52.0,
+    102.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.15,
+   "tags": [
+    "Backdrop"
+   ]
+  },
+  {
+   "mesh": "SM_RD_Rowboat",
+   "pos": [
+    -258.0,
+    -103.0,
+    10.0
+   ],
+   "yaw": 130.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rowboat",
+   "pos": [
+    -103.0,
+    -258.0,
+    10.125
+   ],
+   "yaw": 320.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -131.0,
+    121.0,
+    32.0
+   ],
+   "yaw": 30.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    121.0,
+    -131.0,
+    32.0
+   ],
+   "yaw": 60.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -62.0,
+    86.0,
+    21.5
+   ],
+   "yaw": 120.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    86.0,
+    -62.0,
+    21.5
+   ],
+   "yaw": -30.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -74.0,
+    70.0,
+    15.5
+   ],
+   "yaw": 200.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    70.0,
+    -74.0,
+    15.5
+   ],
+   "yaw": -110.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -178.0,
+    -70.0,
+    20.75
+   ],
+   "yaw": 80.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -70.0,
+    -178.0,
+    20.75
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -89.472,
+    76.889,
+    19.0
+   ],
+   "yaw": -230.98,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    72.849,
+    -86.199,
+    19.0
+   ],
+   "yaw": -219.02,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    45.615,
+    198.116,
+    19.0
+   ],
+   "yaw": 105.12,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    93.27,
+    206.144,
+    19.0
+   ],
+   "yaw": -73.39,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    139.991,
+    216.6,
+    18.25
+   ],
+   "yaw": 90.0,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    193.071,
+    46.878,
+    19.0
+   ],
+   "yaw": 164.88,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    211.091,
+    91.664,
+    19.0
+   ],
+   "yaw": -16.61,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    216.557,
+    139.412,
+    18.125
+   ],
+   "yaw": 174.47,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    220.688,
+    187.44,
+    19.125
+   ],
+   "yaw": 8.53,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    -150.984,
+    27.351,
+    18.8
+   ],
+   "yaw": 21.47,
+   "scale": 1.011,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    -148.739,
+    29.331,
+    18.8
+   ],
+   "yaw": 216.68,
+   "scale": 1.029,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -149.752,
+    30.211,
+    18.8
+   ],
+   "yaw": 229.41,
+   "scale": 0.719,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    -200.267,
+    60.575,
+    18.8
+   ],
+   "yaw": 279.45,
+   "scale": 1.059,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -199.802,
+    60.37,
+    18.8
+   ],
+   "yaw": 190.67,
+   "scale": 0.944,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -200.945,
+    60.886,
+    18.8
+   ],
+   "yaw": 129.84,
+   "scale": 0.824,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    39.848,
+    151.247,
+    18.8
+   ],
+   "yaw": 184.54,
+   "scale": 0.837,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    39.632,
+    150.628,
+    18.738
+   ],
+   "yaw": 81.82,
+   "scale": 0.832,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    -100.122,
+    -40.416,
+    9.8
+   ],
+   "yaw": 179.48,
+   "scale": 0.786,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -100.465,
+    -39.122,
+    9.8
+   ],
+   "yaw": 110.7,
+   "scale": 0.75,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -250.373,
+    119.684,
+    31.8
+   ],
+   "yaw": 19.27,
+   "scale": 0.916,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -250.31,
+    120.26,
+    31.8
+   ],
+   "yaw": 353.3,
+   "scale": 1.06,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -30.972,
+    199.172,
+    18.863
+   ],
+   "yaw": 205.69,
+   "scale": 0.969,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    -30.269,
+    201.677,
+    18.8
+   ],
+   "yaw": 237.1,
+   "scale": 1.039,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    30.189,
+    -150.172,
+    18.8
+   ],
+   "yaw": 333.17,
+   "scale": 0.963,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    29.095,
+    -147.886,
+    18.8
+   ],
+   "yaw": 50.67,
+   "scale": 1.148,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    61.215,
+    -202.567,
+    18.8
+   ],
+   "yaw": 153.98,
+   "scale": 0.842,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    62.655,
+    -201.0,
+    18.8
+   ],
+   "yaw": 281.49,
+   "scale": 0.714,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    149.612,
+    38.894,
+    18.738
+   ],
+   "yaw": 35.76,
+   "scale": 1.138,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    150.178,
+    40.224,
+    18.738
+   ],
+   "yaw": 82.75,
+   "scale": 0.842,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    149.357,
+    41.164,
+    18.675
+   ],
+   "yaw": 218.02,
+   "scale": 1.075,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    148.005,
+    40.416,
+    18.613
+   ],
+   "yaw": 163.31,
+   "scale": 0.754,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    -39.142,
+    -100.749,
+    9.8
+   ],
+   "yaw": 171.14,
+   "scale": 0.998,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    -39.957,
+    -101.349,
+    9.8
+   ],
+   "yaw": 88.4,
+   "scale": 1.058,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    -39.51,
+    -100.578,
+    9.8
+   ],
+   "yaw": 78.09,
+   "scale": 0.718,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    -40.631,
+    -99.067,
+    9.8
+   ],
+   "yaw": 318.76,
+   "scale": 0.851,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    117.731,
+    -250.253,
+    31.8
+   ],
+   "yaw": 73.4,
+   "scale": 0.808,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    121.404,
+    -248.662,
+    31.8
+   ],
+   "yaw": 295.37,
+   "scale": 0.777,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_B",
+   "pos": [
+    120.789,
+    -250.297,
+    31.8
+   ],
+   "yaw": 327.58,
+   "scale": 0.874,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    199.103,
+    -32.692,
+    18.863
+   ],
+   "yaw": 337.4,
+   "scale": 0.846,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    202.12,
+    -31.814,
+    18.8
+   ],
+   "yaw": 350.06,
+   "scale": 0.765,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_A",
+   "pos": [
+    200.188,
+    -29.915,
+    18.8
+   ],
+   "yaw": 110.72,
+   "scale": 0.838,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Boulder_C",
+   "pos": [
+    199.026,
+    -31.437,
+    18.863
+   ],
+   "yaw": 337.83,
+   "scale": 0.811,
+   "tags": []
+  }
+ ],
+ "smoke": [
+  [
+   -228.08,
+   -18.0,
+   32.0
+  ]
+ ],
+ "sky": {
+  "clouds": [
+   [
+    -139.2,
+    367.8,
+    268.2,
+    82.3,
+    87.2,
+    17.5
+   ],
+   [
+    -777.1,
+    283.8,
+    293.3,
+    109.2,
+    94.6,
+    26.7
+   ],
+   [
+    694.5,
+    479.6,
+    290.5,
+    159.1,
+    52.7,
+    20.6
+   ],
+   [
+    -234.4,
+    629.6,
+    340.4,
+    120.5,
+    53.9,
+    14.9
+   ],
+   [
+    251.5,
+    369.9,
+    243.8,
+    77.0,
+    69.2,
+    19.7
+   ],
+   [
+    -163.7,
+    -397.8,
+    313.4,
+    124.3,
+    91.3,
+    14.5
+   ],
+   [
+    -461.2,
+    2.2,
+    267.4,
+    71.2,
+    72.3,
+    25.3
+   ],
+   [
+    -0.7,
+    396.7,
+    377.4,
+    112.7,
+    93.7,
+    15.4
+   ],
+   [
+    183.5,
+    494.9,
+    233.4,
+    90.7,
+    41.8,
+    27.1
+   ],
+   [
+    313.6,
+    562.9,
+    375.3,
+    107.1,
+    58.6,
+    27.7
+   ],
+   [
+    -219.8,
+    -14.6,
+    294.7,
+    95.7,
+    88.2,
+    21.9
+   ],
+   [
+    245.6,
+    -445.3,
+    338.4,
+    157.5,
+    78.2,
+    20.8
+   ],
+   [
+    -746.7,
+    -805.8,
+    365.0,
+    69.4,
+    54.5,
+    22.7
+   ],
+   [
+    73.1,
+    -511.3,
+    279.2,
+    142.6,
+    71.4,
+    14.7
+   ],
+   [
+    -484.0,
+    -971.0,
+    286.1,
+    98.2,
+    90.8,
+    23.5
+   ],
+   [
+    -56.5,
+    -263.3,
+    313.5,
+    76.3,
+    74.2,
+    26.5
+   ],
+   [
+    413.2,
+    756.1,
+    352.6,
+    67.9,
+    89.8,
+    14.9
+   ],
+   [
+    -154.4,
+    384.6,
+    281.1,
+    96.7,
+    57.0,
+    15.4
+   ],
+   [
+    -67.3,
+    -151.7,
+    289.6,
+    73.9,
+    77.3,
+    17.8
+   ],
+   [
+    49.9,
+    83.5,
+    352.2,
+    93.1,
+    89.4,
+    28.4
+   ],
+   [
+    79.3,
+    234.4,
+    244.4,
+    77.3,
+    55.2,
+    17.2
+   ],
+   [
+    811.8,
+    462.7,
+    364.4,
+    140.7,
+    92.5,
+    22.4
+   ],
+   [
+    167.8,
+    146.3,
+    284.5,
+    65.1,
+    62.7,
+    19.6
+   ],
+   [
+    447.0,
+    -151.9,
+    370.0,
+    65.2,
+    75.3,
+    27.2
+   ],
+   [
+    -268.4,
+    201.4,
+    288.5,
+    139.3,
+    90.6,
+    18.4
+   ],
+   [
+    -13.5,
+    -176.3,
+    367.1,
+    132.4,
+    89.4,
+    18.1
+   ],
+   [
+    6.4,
+    337.3,
+    315.2,
+    98.1,
+    48.9,
+    20.5
+   ],
+   [
+    3.0,
+    -144.1,
+    361.4,
+    142.4,
+    85.4,
+    17.0
+   ],
+   [
+    -47.0,
+    200.5,
+    295.7,
+    112.8,
+    52.9,
+    19.5
+   ],
+   [
+    -338.2,
+    716.5,
+    243.5,
+    149.9,
+    57.0,
+    20.3
+   ],
+   [
+    -66.5,
+    -103.9,
+    236.2,
+    77.8,
+    77.3,
+    21.0
+   ],
+   [
+    -257.3,
+    -216.0,
+    298.5,
+    66.6,
+    93.7,
+    20.7
+   ],
+   [
+    624.1,
+    -727.4,
+    242.9,
+    108.8,
+    85.8,
+    19.4
+   ],
+   [
+    -120.6,
+    1065.3,
+    303.2,
+    142.7,
+    77.7,
+    20.0
+   ]
+  ],
+  "flocks": [
+   [
+    0.0,
+    0.0,
+    70.0,
+    60.0
+   ],
+   [
+    -170.0,
+    150.0,
+    80.0,
+    60.0
+   ],
+   [
+    150.0,
+    -170.0,
+    80.0,
+    60.0
+   ],
+   [
+    170.0,
+    170.0,
+    90.0,
+    50.0
+   ],
+   [
+    -200.0,
+    -200.0,
+    60.0,
+    70.0
+   ]
+  ],
+  "birds_per_flock": 6
+ },
+ "counts": {
+  "SM_RD_Pine_A_Trunk": 168,
+  "SM_RD_Pine_B_Trunk": 538,
+  "SM_RD_Pine_C_Trunk": 2,
+  "SM_Tree2_A_Trunk": 30,
+  "SM_Tree2_B_Trunk": 27,
+  "SM_Tree2_C_Trunk": 378,
+  "SM_Tree2_D_Trunk": 994,
+  "SM_RD_Grass_B": 38223,
+  "SM_RD_Grass_A": 39363,
+  "SM_RD_Grass_C": 39560,
+  "SM_RD_Weed": 1115,
+  "SM_RD_TallGrass_A": 5760,
+  "SM_RD_TallGrass_B": 5721,
+  "SM_RD_Fern_B": 2640,
+  "SM_RD_Fern_A": 2611,
+  "SM_RD_Bluebell_A": 2668,
+  "SM_RD_Bluebell_B": 2589,
+  "SM_RD_WhiteFlower_B": 1932,
+  "SM_RD_WhiteFlower_A": 1891,
+  "SM_RD_Poppy_B": 725,
+  "SM_RD_Poppy_A": 702,
+  "SM_RD_Bush_A": 310,
+  "SM_RD_Bush_B": 312
+ },
+ "focus": {
+  "nw": [
+   -120.0,
+   96.0,
+   23.75
+  ],
+  "centre": [
+   0.0,
+   0.0,
+   21.0
+  ]
+ }
+}

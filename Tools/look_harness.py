@@ -48,6 +48,9 @@ MAPS = dict(
     valley2sne=dict(url="/Game/Maps/L_ValleyV2_Slice?Match=1?Difficulty=0", focus=(200.0, 104.0, 15.88), bearing=180.0),
     valley2ne=dict(url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0", focus=(200.0, 104.0, 15.88), bearing=180.0),
     valley=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0?TestWorld=1", focus=(18.0, -262.0, 43.0), bearing=20.0),
+    valleyp=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0", focus=(18.0, -262.0, 43.0), bearing=20.0),      # (the Valley in a plain match: the frame's yardstick)
+    # Highcliff Reach: the terrace over the river's north stem, looking north-north-east to the lake, the falls and the mountain wall (park: a meadow by the river: the hero is dropped from 22 m)
+    highcliff=dict(url="/Game/Maps/L_Highcliff?Match=1?Difficulty=0", focus=(-20.0, 130.0, 19.0), bearing=20.0, park=(-112.0, -18.0)),
 )
 # name: (distance from the focus in metres, degrees looked down, field of view)
 CAMS = dict(rts40=(40.0, 38.0, 50.0), rts120=(120.0, 45.0, 50.0), rts300=(300.0, 52.0, 50.0), rts500=(500.0, 60.0, 50.0),

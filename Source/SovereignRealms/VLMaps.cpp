@@ -55,6 +55,7 @@ namespace
 		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995 },
 		{ TEXT("valley2"), TEXT("/Game/Maps/L_ValleyV2"), TEXT("Lanternwick Falls"), TEXT("The valley's second plan: a waterfall and lake, the river round the ruins' island, three bridges, two quarries."), TEXT("valley2"), EVLMapKind::Battle, 90 },
 		{ TEXT("lookmine"), TEXT("/Game/Maps/L_LookMine"), TEXT("Quarry Look Test"), TEXT("The redesign's first look test: a small quarry and mine entrance (Docs/UE59/REDESIGN_LOOK.md)."), nullptr, EVLMapKind::Sandbox, 910 },
+		{ TEXT("highcliff"), TEXT("/Game/Maps/L_Highcliff"), TEXT("Highcliff Reach"), TEXT("Tall cliff plateaus over a river to the sea: the mountain lake and its falls, Keep Rock's ruins, two arch bridges, four mines."), TEXT("highcliff"), EVLMapKind::Battle, 100 },
 		// (new maps here, one line each)
 	};
 

@@ -46,7 +46,7 @@ N, CELL, HALF, CHUNK = P.N, P.CELL, P.HALF, P.CHUNK
 X0 = Y0 = -HALF
 MF = 2                                                    # the masks: 25 cm
 SEED = 31
-SUN_NOON = (170.0, 55.0)                                  # bearing (clockwise from north) and elevation of the level's midday sun
+SUN_NOON = (230.0, 55.0)                                  # bearing (clockwise from north) and elevation of the level's midday sun
 SUNV = (math.sin(math.radians(SUN_NOON[0])), math.cos(math.radians(SUN_NOON[0])), SUN_NOON[1])
 
 
@@ -315,7 +315,10 @@ def ecology(G, F):
     lines = np.maximum(0.7 * P.smooth(footb, 0.12, 0.3) * patch, 0.5 * bankband * P.smooth(VP.fbm(X, Y, 22.0, 506, 2), 0.5, 0.6))
     lines = lines * P.smooth(town_d, 60.0, 100.0)
     lone = (VP.noise(X, Y, 3.2, 151) > 0.952) * 0.6                          # (single trees on the open plateaus, as the concept's)
-    trees = np.clip(np.maximum.reduce([0.95 * clump, lines, lone, 0.55 * G["wild"] * P.smooth(VP.fbm(X, Y, 15.0, 507, 2), 0.42, 0.55)]) * stand, 0, 1) * (hard < 0.5)
+    # (the mountain walls' ledges: pines wherever a ledge is wide enough to stand on, the slope of the wall as a whole aside)
+    ledge_ok = (1.0 - P.smooth(drop3, 0.4, 1.0)) * (1.0 - P.smooth(ndi.maximum_filter(drop3, 3), 0.8, 2.0) * 0.6)
+    wildtrees = 0.8 * G["wild"] * P.smooth(VP.fbm(X, Y, 15.0, 507, 2), 0.36, 0.5) * ledge_ok * (h < 120.0)
+    trees = np.clip(np.maximum(np.maximum.reduce([0.95 * clump, lines, lone]) * stand, wildtrees), 0, 1) * (hard < 0.5)
     treeb = P.gauss(trees, 6.0)
     depth = np.maximum(core, 0.0) * P.smooth(treeb, 0.35, 0.8)
     edge = P.smooth(treeb, 0.06, 0.22) * (1.0 - P.smooth(treeb, 0.4, 0.7))
@@ -766,7 +769,7 @@ def write_quads_all(G, ring, far, rng_):
             pass
         shades = VP.SHADES
         total = 0
-        for tag, S, step in (("Ring", ring[0], 440), ("RingB", ring[1], 450), ("Far", far, 225), ("Range", rng_, 250)):
+        for tag, S, step in (("Ring", ring[0], 440), ("RingB", ring[1], 450), ("Far", far, 225), ("Peaks", rng_, 250)):      # ("Peaks", not "Range": build_valley.py gives a Range V1's own materials)
             ny, nx = S["h"].shape
             for cj in range(0, ny, step):
                 for ci in range(0, nx, step):

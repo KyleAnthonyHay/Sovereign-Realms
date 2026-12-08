@@ -136,8 +136,8 @@ R0 = 20.0
 
 # the waterfall and the lake
 LAKE = (170.0, 170.0, 38.0, 38.0)                  # x, y, radii
-PLUNGE = (160.0, 226.0, 6.5)                       # the falls' pool: an alcove off the lake's north shore
-LIP = (160.0, 240.0, 49.0)                         # the falls' lip: x, y, z
+PLUNGE = (160.0, 234.0, 6.5)                       # the falls' pool: an alcove off the lake's north shore
+LIP = (160.0, 252.0, 50.0)                         # the falls' lip: x, y, z
 # the sea: inside a lobed circle round the south-west corner
 SEA_C, SEA_R = (-335.0, -335.0), 240.0
 # Keep Rock: the island between the river's arms (in its own frame: a along the diagonal, b across)
@@ -170,7 +170,7 @@ def mountain(X, Y):
     foot_n = 228.0 + 6.0 * (noise(X0, X0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(X0, 90.0, 130.0)) + 4.0 * smooth(X0, 90.0, 130.0)
     foot_e = 228.0 + 6.0 * (noise(Y0, Y0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(Y0, 90.0, 130.0)) + 4.0 * smooth(Y0, 90.0, 130.0)
     def wall(d):
-        return 84.0 * smooth(d, 0.0, 24.0) + 150.0 * smooth(d, 30.0, 340.0) ** 1.2 + 230.0 * smooth(d, 250.0, 900.0)
+        return 84.0 * smooth(d, 0.0, 46.0) + 150.0 * smooth(d, 30.0, 340.0) ** 1.2 + 230.0 * smooth(d, 250.0, 900.0)
     hn = wall(yn - foot_n)
     he = wall(xe - foot_e)
     h = np.maximum(hn, he) + 0.35 * np.minimum(hn, he)
@@ -564,7 +564,7 @@ def playable():
                               (1.0 - smooth(sds, 10.0, 40.0)) * 0.0])
     soft = np.clip(soft * (1.0 - wild), 0.0, 1.0)
     pair = 0.45 * smooth(fbm(xa, ya, 80.0, 205, 2), 0.25, 0.45)            # (more would sink a bench under the one below it)
-    pair = np.maximum(pair, 0.9 * wild)
+    pair = np.maximum(pair, 0.6 * wild)
     h = terrace(b0, soft, pair)
     # gentle ground: blurred before it is quantised (not near a face)
     hs = gauss(h, 6.0)

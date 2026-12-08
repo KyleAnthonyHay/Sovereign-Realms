@@ -12,6 +12,7 @@ STEPS (default all, in this order):
   level      the level: light (the sun tagged DayLook:Redesign), the ground (tag Ground), the facing and dressing, the
              blockers, the props, lamps and the chimney's smoke, the realm's buildings, markers, walls, water, scenery
   forest     every tree and plant (Saved/Highcliff/scatter.*) into the level's AVLForest
+  light      (not in the default) the light, sky and clouds again, from SourceArt/Redesign/highcliff.json's sun
 QUADS: where the plan's quads are (default <project>/Saved/Highcliff; the side copy's builder points it at the checkout's).
 SAFE_ROOT: the script refuses to run in an editor whose project folder does not end with it.
 """
@@ -367,3 +368,5 @@ if "level" in STEPS:
     level_step()
 if "forest" in STEPS:
     forest_step()
+if "light" in STEPS:                                       # (only the light, the sky and the clouds again: the sun's midday from the json)
+    B["relight"](rd)
