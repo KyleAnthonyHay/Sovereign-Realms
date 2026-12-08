@@ -72,7 +72,7 @@ namespace VLRules
 		// the Spy 440 + 250 (350 + 200), the Builder 150 + 100 (120 + 80), the catapult 325 + 175 (260 + 140).
 		// King David: the hero (the main game had none). Worth two swordsmen and a half; he takes no housing. His pace
 		// is a troop's, 420 / 760 cm/s (the owner's call, 2026-11-22: he walks with his men; it was 520 / 950).
-		static const FTroop King = [] { FTroop T; T.Health = 600.f; T.Damage = 45.f; T.BuildingScale = 1.f; T.Acquire = 4000.f; T.Sight = 1690.f; T.Pop = 0; T.TrainSeconds = 0.f;
+		static const FTroop King = [] { FTroop T; T.Health = 600.f; T.Damage = 90.f;   /* 45 x2, the owner 2026-12-08 */ T.BuildingScale = 1.f; T.Acquire = 4000.f; T.Sight = 1690.f; T.Pop = 0; T.TrainSeconds = 0.f;
 			T.WalkSpeed = 420.f; T.RunSpeed = 760.f; return T; }();
 		// The Spy (the main game's Scout): 90 hp, picks no fights (no acquire range), sees 26 m, noticed at 45% of the
 		// usual distance, 875 cm/s (a Shieldbearer did 450: 1.94x), 350 gold + 200 food, 12 s at the castle. Its weapon
