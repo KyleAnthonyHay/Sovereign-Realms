@@ -1751,7 +1751,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   range 31 m. **Her shot comes every 2.4 s from the start of one to the start of the next** (`UVLArcherCombat`, the
   balance runs of 2026-11-22): the wait used to run only while she stood at rest, not through the 1.1 s draw, so she
   shot every 3.5 s and dealt 11 damage a second, not 17; ten swordsmen then beat twelve archers without a loss (see
-  *Computer against computer and the balance*). King David: 600 health, 45 a swing, no housing, a troop's pace (4.2 m/s on the march, 7.6 at a run; it
+  *Computer against computer and the balance*). King David: 600 health, 90 a swing (45 until 2026-12-08), no housing, a troop's pace (4.2 m/s on the march, 7.6 at a run; it
   was 5.2 / 9.5); **if he falls he rises again at his castle 100 s later** (not if it has fallen;
   `VLRules::KingRespawnSeconds`, five times the 20 s it was: the owner's call, 2026-11-22. It is his only cooldown:
   he has no ability on a timer, and his sword's swing is as it was).
