@@ -608,7 +608,7 @@ public:
 	 *  horizontal, as a vertical angle in the view's shape: about 23 degrees in 16:9). The view model keeps its own
 	 *  lens (FirstPersonModelFOV) under either. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonMediumFOV = 0.f;
+	float FirstPersonMediumFOV = 56.f;
 
 	/** The first-person lens the player chose (Settings, "First-person view": 0 Wide, 1 Medium; saved; the player's,
 	 *  not a unit's). It applies at once, also in first person. */
