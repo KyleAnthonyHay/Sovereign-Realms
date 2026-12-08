@@ -656,22 +656,26 @@ public:
 	float FirstPersonPitchLimit = 80.f;
 
 	/** The view model (Minecraft's, the owner 2026-12-07), in camera space (cm: forward, right, up; vl.FirstPerson set
-	 *  <name> X Y Z tunes them live). The arm is the unit's own right forearm and hand (its figure's parts), scaled up
-	 *  by ArmScale and rolled by ArmRoll about its length: from beside the eyes in the lower right corner along ArmDir
-	 *  to its hand's end at Hand. What it holds (its own sword, bow, torch: the real meshes) stands in the fist along
+	 *  <name> X Y Z tunes them live). The empty hand's arm is Minecraft's box in the unit's own colours (ArmBox; the
+	 *  owner, 2026-12-08), scaled by ArmScale and rolled by ArmRoll about its length: from below the bottom edge in the
+	 *  lower right along ArmDir to its hand's end at Hand. What it holds (its own sword, bow, torch: the real meshes) stands in the fist along
 	 *  ItemUp, its flat side towards ItemFace; SwordFace and BowFace are the ways (in the figure's own space) the sword's
 	 *  and the bow's flat sides look; ItemScale their sizes (sword, torch, bow). Pivot: what it swings and dips about. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonHand = FVector(50.f, 27.f, -15.f);
+	FVector FirstPersonHand = FVector(55.f, 37.f, -19.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonArmDir = FVector(0.35f, -0.42f, 0.84f);
+	FVector FirstPersonArmDir = FVector(0.15f, -0.2f, 0.97f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmScale = 0.66f;
+	float FirstPersonArmScale = 0.6f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmRoll = 180.f;
+	float FirstPersonArmRoll = 50.f;
+
+	/** The empty hand's arm is Minecraft's box (the owner, 2026-12-08): X its width as a share of its length. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonArmBox = FVector(0.33f, 0.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonItemUp = FVector(0.f, 0.f, 1.f);
@@ -702,22 +706,33 @@ public:
 	 *  the right and bottom edges, its grip the nearest the middle, its upper limb leaning to the top right corner.
 	 *  BowTilt: degrees its top leans on the screen at rest (X) and drawn (Y; less than 0: to the right), and Z degrees
 	 *  it is turned about its length (0: its flat side towards ItemFace). BowLean: degrees its top leans away from the
-	 *  eyes at rest (X) and drawn (Y), and Z degrees it is turned about the view's up (more than 0: its face to the left). */
+	 *  eyes at rest (X) and drawn (Y), and Z degrees it is turned about the view's up at full draw (none at rest; less than 0:
+	 *  its face turned to the right, to the eyes as it comes in towards the middle). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonBowRest = FVector(-2.f, -10.f, 26.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowDraw = FVector(-4.f, -23.5f, 38.3f);
+	FVector FirstPersonBowDraw = FVector(-12.f, -38.f, 34.6f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowTilt = FVector(-52.f, -40.f, -10.f);
+	FVector FirstPersonBowTilt = FVector(-60.f, -20.f, -10.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowLean = FVector(35.f, 30.f, 0.f);
+	FVector FirstPersonBowLean = FVector(35.f, 30.f, -25.f);
 
 	/** The bow held at full draw trembles (Minecraft's): cm it shakes by, and degrees it rocks by. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonBowTremble = FVector(0.4f, 0.5f, 0.f);
+
+	/** The bow's grip wrap in first person: its metal's tint, which makes it the bow's own dark wood (only the bow shows,
+	 *  no hand: the iron wrap read as a fist on it). His figure's bow keeps its iron wrap. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBowGrip = FVector(1.f, 0.41f, 0.08f);
+
+	/** First person: where his torch's light shines from while it burns (camera space, cm). The torch itself is not
+	 *  shown (it is in his left hand; the view shows the right hand only), its light is: from his left hand, out of view. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonTorchLightAt = FVector(30.f, -45.f, -5.f);
 
 	/** First person: his own side's units nearer his eyes than this are not drawn in his view (cm; 0: all drawn). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")

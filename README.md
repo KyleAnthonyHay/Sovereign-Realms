@@ -476,18 +476,23 @@ framing under either), and the mouse looks round (pitch
 to +-80 degrees; the Look speed and Invert look settings apply). His own figure is hidden from that camera (owner-no-see;
 its shadow stays). **The view model, Minecraft's way** (the owner's corrections of 2026-12-07): what he holds is shown
 ALONE, with no hand or arm, in the lower right, its handle cut off by the bottom of the view (`FirstPersonItemAt`); only
-while the hand is empty his own right arm shows, whole, his figure's real parts in his colours (David's armoured sleeve
-and gauntlet, Jonathan's sleeve), out of the bottom edge right of the middle and up and in at about 30 degrees, most of
-it below the edge (`FirstPersonHand`, `FirstPersonArmDir`, `FirstPersonArmScale`). One thing at a time, his figure's real meshes, upright at rest: King David's
-sword while it is drawn (F; a click draws it), else at dusk and night the torch he carries (`UVLTorch`'s mesh, with the
-torches' Niagara fire `NS_TorchFlame` on its head and the torch's golden flickering light, `UVLTorch::LightAsTorch`; his
-own torch lamp is dark meanwhile; the fire is kept small and compact on its head, `FirstPersonFlame` X 0.4 of its size
-on the screen, by being drawn further out along the line from the eye, as a sprite's size is its own), else the empty hand's arm; Jonathan always his bow, the very part his figure holds
-(after the owner's two Minecraft pictures, 2026-12-08: big and close out of the lower right corner, cut by the right and
-bottom edges, its face to the eyes and its grip the nearest the middle, about the right quarter of the view and its
-lower 60 percent, its upper limb leaning about 50 degrees to the top right corner; drawn, it comes in towards the
-middle and up, a little more upright (about 40 degrees), its grip at about 70 percent across, and trembles held at full
-draw: `FirstPersonBowRest`, `FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean`, `FirstPersonBowTremble`), and at night his lit belt lantern hangs by its strap beside the bow, swinging
+while the hand is empty his right arm shows, as Minecraft's arm (the owner's reference, 2026-12-08): one clean long box of
+square section with flat ends, as long as his figure's arm, in his own colours as bands across it from the hand's end
+(David: his brown glove, a dark cuff, a gold band, his steel vambrace; Jonathan: his glove, cuff, gold band and pale
+vambrace), out of the bottom edge at about x 0.70-0.88, its end at about 0.74 down, nearly upright and leaning a little
+to the upper left, seen from just above so its end shows (`FirstPersonHand`, `FirstPersonArmDir`, `FirstPersonArmScale`,
+`FirstPersonArmBox`). One thing at a time, his figure's real meshes, upright at rest: King David's
+sword while it is drawn (F; a click draws it), else the empty hand's arm. **The torch is never shown in first person**
+(he carries it in his LEFT hand; the view shows the right): at dusk and night its golden flickering light still
+shines while it burns, from where his left hand holds it, out of view (`FirstPersonTorchLightAt`,
+`UVLTorch::LightAsTorch`; his own torch lamp is dark meanwhile). Jonathan always his bow, the very part his figure holds
+(only the bow, no hand: in the view model its grip's iron wrap is the bow's own dark wood, `FirstPersonBowGrip`, so it
+does not read as a fist; after the owner's Minecraft pictures, 2026-12-08: big and close out of the lower right corner,
+cut by the right and bottom edges, its face to the eyes and its grip the nearest the middle, at about (0.79, 0.74), its
+upper limb leaning about 60 degrees off the right edge at about 0.45 down, its lower limb straight down off the bottom;
+drawn, it comes in big to just right of the middle, its grip at about (0.62, 0.62), its upper limb to the top right
+corner at about 30 degrees, its face turned to the eyes, the arrow running from the grip to the lower right, and trembles
+held at full draw: `FirstPersonBowRest`, `FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean`, `FirstPersonBowTremble`), and at night his lit belt lantern hangs by its strap beside the bow, swinging
 as a pendulum; the Spy his spyglass
 (his bow while he draws it; raising the glass carries it to his eye and out of view). It is drawn
 as engine first-person primitives (its own lens `FirstPersonModelFOV` and depth `FirstPersonScale`: it never cuts into a

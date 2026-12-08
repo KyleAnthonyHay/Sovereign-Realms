@@ -19,6 +19,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/StrongObjectPtr.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -159,7 +160,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdFirstPerson(TEXT("vl.FirstPerson"),
-		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
+		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AVLKing* King = FPPlayer(World);
@@ -801,9 +802,8 @@ void AVLKing::BuildViewModel()
 		return Frame;
 	};
 	// the arm (the owner, 2026-12-07: shown only while the hand is empty; what he holds is shown alone, Minecraft's
-	// way): the unit's own right arm, whole, as its figure has it (the sleeve or the armour, its trims, the gauntlet or
-	// the hand, and what rides on them), in its own colours, turned so it runs along the arm's +x from the shoulder
-	// (at 0) to its end (at FPFistEnd), which is what is put at FirstPersonHand
+	// way): as long as the unit's own right arm, as its figure has it, from the shoulder (at 0) along the arm's +x to
+	// its end (at FPFistEnd), which is what is put at FirstPersonHand; drawn as Minecraft's box (below)
 	{
 		const FVLPart* Root = ByName.FindRef(TEXT("ArmR"));
 		if (!Root)
@@ -849,26 +849,45 @@ void AVLKing::BuildViewModel()
 			}
 			FPFistEnd = Tip;
 			FPHandAt = FVector(Tip, 0.f, 0.f);
-			USceneComponent* Frame = NewObject<USceneComponent>(this, TEXT("FirstPerson_ArmFrame"));
-			Frame->SetupAttachment(FPArm);
-			Frame->SetRelativeRotation(FPTurn(Axis, FVector(1.f, 0.f, 0.f), FVector(1.f, 0.f, 0.f), FVector(0.f, 0.f, 1.f)));
-			Frame->RegisterComponent();
-			for (const FVLPart& P : Loaded->Parts)
+			// Minecraft's arm (the owner, 2026-12-08: "more rectangular", his empty-hand reference): one clean long box of
+			// square section with flat ends, along +x from the shoulder (0) to the hand's end (Tip), dressed in the
+			// hero's own colours as bands across it like a sleeve, from the hand's end: his glove, a dark cuff, a light
+			// band, then his vambrace or sleeve down to the shoulder (his own materials, tinted). FirstPersonArmBox.X:
+			// its width as a share of its length (Minecraft's 4 by 12: a third)
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			const UStaticMeshComponent* RootSrc = RigMesh(RigFind(Root->Name));
+			UMaterialInterface* Paint = nullptr;
+			if (RootSrc)
 			{
-				if (!P.Mesh || !Chain.Contains(P.Name))
+				for (int32 i = 0; i < RootSrc->GetNumMaterials() && !Paint; ++i)
 				{
-					continue;
+					UMaterialInterface* Mat = RootSrc->GetMaterial(i);
+					Paint = Mat && Mat->GetName().Contains(TEXT("paint")) ? Mat : nullptr;
 				}
-				UStaticMeshComponent* M = FPPiece(this, FString::Printf(TEXT("FirstPerson_%s"), *P.Name.ToString()), P.Mesh, Frame);
-				M->SetRelativeLocationAndRotation(P.Pivot - Root->Pivot, MeshTurn);
-				if (const UStaticMeshComponent* Src = RigMesh(RigFind(P.Name)))
+				Paint = Paint ? Paint : RootSrc->GetMaterial(0);
+			}
+			struct FBand { float Share; const TCHAR* Hex; };
+			// (sRGB, from each figure's own palette: Tools/blender/king_paint.py, Tools/blender/assets/jonathan.py)
+			// (the end is what shows: the glove, the cuff and the gold band within its last fifth)
+			static const FBand KingBands[] = { { 0.10f, TEXT("A8602C") }, { 0.03f, TEXT("6A3C18") }, { 0.04f, TEXT("F0B020") }, { 0.83f, TEXT("9C9CA2") } };
+			static const FBand JonathanBands[] = { { 0.10f, TEXT("8A4A2A") }, { 0.03f, TEXT("6E381E") }, { 0.04f, TEXT("FFB616") }, { 0.83f, TEXT("B6B2B3") } };
+			const FBand* Bands = IsJonathan() ? JonathanBands : KingBands;
+			const float Width = Tip * FMath::Max(FirstPersonArmBox.X, 0.05f);
+			float From = Tip;                // (from the hand's end back to the shoulder)
+			for (int32 b = 0; b < 4 && Cube; ++b)
+			{
+				const float Len = Tip * Bands[b].Share;
+				UStaticMeshComponent* M = FPPiece(this, FString::Printf(TEXT("FirstPerson_ArmBand%d"), b), Cube, FPArm);
+				M->SetRelativeLocation(FVector(From - Len * 0.5f, 0.f, 0.f));
+				M->SetRelativeScale3D(FVector(Len, Width, Width) / 100.f);
+				if (Paint)
 				{
-					for (int32 i = 0; i < Src->GetNumMaterials(); ++i)
-					{
-						M->SetMaterial(i, Src->GetMaterial(i));
-					}
+					UMaterialInstanceDynamic* Band = UMaterialInstanceDynamic::Create(Paint, this);
+					Band->SetVectorParameterValue(TEXT("Tint"), FLinearColor(FColor::FromHex(Bands[b].Hex)));
+					M->SetMaterial(0, Band);
 				}
 				FPMeshes.Add(M);
+				From -= Len;
 			}
 			UE_LOG(LogSovereignRealms, Log, TEXT("first person: the arm of %s, %d parts, %.0f cm long"), *GetDisplayName(), Chain.Num(), Tip);
 		}
@@ -884,6 +903,24 @@ void AVLKing::BuildViewModel()
 		const FVLPart* B = ByName.FindRef(TEXT("Bow"));
 		const FVector Flat = U && L && B ? FVector::CrossProduct(Along, (U->Pivot + L->Pivot) * 0.5f - B->Pivot).GetSafeNormal(UE_SMALL_NUMBER, FirstPersonBowFace) : FirstPersonBowFace;
 		FPBowFrame = Item(TEXT("Bow"), Along, Flat, TEXT("Bow"));
+		// only the bow, no hand (the owner, 2026-12-08: the grip's big iron-grey wrap read as a Minecraft fist on it): in
+		// the view model the wrap's metal is the bow's own dark wood, so it reads as a plain wooden bow (his figure's bow
+		// keeps its iron wrap)
+		if (TObjectPtr<UStaticMeshComponent>* BowMesh = FPMeshes.FindByPredicate([](const UStaticMeshComponent* M) { return M && M->GetName() == TEXT("FirstPerson_Bow"); }))
+		{
+			for (int32 i = 0; i < (*BowMesh)->GetNumMaterials(); ++i)
+			{
+				UMaterialInterface* Mat = (*BowMesh)->GetMaterial(i);
+				if (Mat && Mat->GetName().Contains(TEXT("metal")))
+				{
+					UMaterialInstanceDynamic* Wood = UMaterialInstanceDynamic::Create(Mat, this);
+					Wood->SetVectorParameterValue(TEXT("Tint"), FLinearColor(FirstPersonBowGrip));
+					Wood->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+					Wood->SetScalarParameterValue(TEXT("Roughness"), 0.85f);
+					(*BowMesh)->SetMaterial(i, Wood);
+				}
+			}
+		}
 		// its string comes back with the draw, and an arrow (the figure's own) lies on it while he draws (the owner,
 		// 2026-12-07: the item alone, no hand): each half of the string on a joint of its own at its limb's tip, laid
 		// along the joint's Z so that it can be turned and stretched to the nock, as UVLArcherCombat does in his hands
@@ -1029,10 +1066,8 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	{
 		Want = 1;
 	}
-	else if (Lamp && Drawn > 0.5f)
-	{
-		Want = 2;
-	}
+	// (the torch is never shown (the owner, 2026-12-08): he carries it in his LEFT hand, and the view shows only the
+	// right; its light still shines while it burns, from where his left hand holds it: below)
 	if (Lamp && FPTorch && FPTorch->GetStaticMesh() != Lamp->GetStaticMesh())
 	{
 		FPTorch->SetStaticMesh(Lamp->GetStaticMesh());
@@ -1207,10 +1242,11 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		const float ShakeUp = (FMath::Sin(FPClock * 41.f) * 0.62f + FMath::Sin(FPClock * 27.f) * 0.38f) * FPBowShake;
 		const float ShakeSide = (FMath::Sin(FPClock * 33.f + 1.3f) * 0.6f + FMath::Sin(FPClock * 19.f + 0.4f) * 0.4f) * FPBowShake;
 		HoldAt += (FirstPersonBowDraw - FirstPersonBowRest) * FPBowPull + FVector(0.f, ShakeSide * 0.7f, ShakeUp) * FirstPersonBowTremble.X;
-		// (turned about the view's up, its top leant away from the eyes, then leant on the screen; and about its length)
+		// (turned about the view's up as it comes in, its face kept to the eyes; its top leant away from the eyes, then
+		// leant on the screen; and about its length)
 		HoldQ = FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowTilt.X, FirstPersonBowTilt.Y, FPBowPull) + ShakeSide * FirstPersonBowTremble.Y))
 			* FQuat(FVector(0.f, 1.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowLean.X, FirstPersonBowLean.Y, FPBowPull)))
-			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowLean.Z)) * HoldQ
+			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowLean.Z * FPBowPull)) * HoldQ
 			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowTilt.Z));
 	}
 	// its string, back with the draw in Minecraft's three pulling stages (its bow's "pulling" models: from the start,
@@ -1381,6 +1417,14 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 		const FVector Eye = Camera->GetComponentLocation();
 		FPFlame->SetWorldLocation(Eye + (Head - Eye) / FMath::Clamp(FirstPersonFlame.X, 0.1f, 1.f));
 	}
+	// his torch's light while it burns (the torch itself not shown: it is in his left hand), from where that hand holds
+	// it up, out of view to the left of the eyes (camera space: FirstPersonTorchLightAt)
+	if (FPLight && FPFill && Camera && FPLight->IsVisible())
+	{
+		const FVector Held = Camera->GetComponentTransform().TransformPosition(FirstPersonTorchLightAt);
+		FPLight->SetWorldLocation(Held);
+		FPFill->SetWorldLocation(Held);
+	}
 	// Jonathan's lantern on its strap beside the bow (no hand shows): it hangs straight down whatever way he looks, and swings with
 	// his stride, his turns and his sidesteps (a slow pendulum that rings on a little)
 	if (FPLantern && FPLit > 0.01f)
@@ -1404,7 +1448,7 @@ bool AVLKing::SetFirstPersonTune(const FString& Name, const FVector& V)
 		: N == TEXT("bowface") ? &FirstPersonBowFace : N == TEXT("itemscale") ? &FirstPersonItemScale : N == TEXT("hand") ? &FirstPersonHand
 		: N == TEXT("armdir") ? &FirstPersonArmDir : N == TEXT("pivot") ? &FirstPersonPivot : N == TEXT("bob") ? &FirstPersonBob
 		: N == TEXT("stride") ? &FirstPersonStride : N == TEXT("sway") ? &FirstPersonSway : N == TEXT("swing") ? &FirstPersonSwing
-		: N == TEXT("itemat") ? &FirstPersonItemAt : N == TEXT("bowrest") ? &FirstPersonBowRest : N == TEXT("bowdraw") ? &FirstPersonBowDraw : N == TEXT("bowtilt") ? &FirstPersonBowTilt : N == TEXT("bowlean") ? &FirstPersonBowLean : N == TEXT("bowtremble") ? &FirstPersonBowTremble : N == TEXT("itemlift") ? &FirstPersonItemLift : N == TEXT("lanternat") ? &FirstPersonLanternAt : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("lantern") ? &FirstPersonLantern : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
+		: N == TEXT("itemat") ? &FirstPersonItemAt : N == TEXT("bowrest") ? &FirstPersonBowRest : N == TEXT("bowdraw") ? &FirstPersonBowDraw : N == TEXT("bowtilt") ? &FirstPersonBowTilt : N == TEXT("bowlean") ? &FirstPersonBowLean : N == TEXT("bowtremble") ? &FirstPersonBowTremble : N == TEXT("torchlightat") ? &FirstPersonTorchLightAt : N == TEXT("itemlift") ? &FirstPersonItemLift : N == TEXT("lanternat") ? &FirstPersonLanternAt : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("lantern") ? &FirstPersonLantern : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
 	if (Target)
 	{
 		*Target = V;
