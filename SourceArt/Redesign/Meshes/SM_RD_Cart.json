@@ -1,6 +1,6 @@
 {
  "name": "SM_RD_Cart",
- "quads": 606,
+ "quads": 510,
  "slots": [
   "metal",
   "ore",
@@ -17,7 +17,7 @@
   [
    2.11,
    0.73,
-   1.185
+   1.303
   ]
  ],
  "lights": [],

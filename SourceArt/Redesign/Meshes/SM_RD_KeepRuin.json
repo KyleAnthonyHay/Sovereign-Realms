@@ -1,6 +1,6 @@
 {
  "name": "SM_RD_KeepRuin",
- "quads": 12738,
+ "quads": 13264,
  "slots": [
   "plants",
   "stone",
@@ -10,7 +10,7 @@
  "bounds": [
   [
    -10.073,
-   -9.011,
+   -9.016,
    -0.821
   ],
   [

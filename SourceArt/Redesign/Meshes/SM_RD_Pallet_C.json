@@ -1,6 +1,6 @@
 {
  "name": "SM_RD_Pallet_C",
- "quads": 441,
+ "quads": 425,
  "slots": [
   "stone",
   "wood",
@@ -16,7 +16,7 @@
   [
    1.14,
    0.627,
-   1.7
+   1.558
   ]
  ],
  "lights": [],

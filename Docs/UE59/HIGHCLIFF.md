@@ -20,13 +20,15 @@ distance from either start to its own things.
 | 0 | the sea in the south-west: a beach of pale sand and shingle under the sea cliffs, sea stacks, two rowboats drawn up |
 | 1 to 11 | the river's meadows (10), Keep Rock's low ground (11), the bridges' decks (10.4) |
 | 16 to 19 | the mountain lake (16) and its shores (18), the terraces between the river and the bases (19) |
+| 13, 16.5 | Keep Rock's rock steps and its shelf half way up |
 | 21 | the top of Keep Rock: the old keep's ruins |
 | 32 | the bases' plateaus (north-west, the player; south-east), the west and south mesas (the cottage, the sheepfold) |
-| 40 to 130 | the mountain walls of the north and east edges, tiered stone with pines on their ledges (not walkable) |
-| up to 400 | the mountains beyond (scenery), snow above about 160 m |
+| 39 to 72 | the forested hillside of the north and east edges: a 7 to 10 m rock band at the foot, then ledges and grassy slopes with pines, spurs and gullies (not walkable) |
+| up to 560 | the snow peaks beyond (scenery, from about 60 m behind the slopes' foot), snow above about 118 m |
 
 - **The river** leaves the lake at its south-west, falls in pools and small drops (pool and drop, 0.5 to 1 m falls,
-  plunge pools), splits round **Keep Rock** (the island: a 10 m sheer rock on a low ring of meadow) and reaches the sea.
+  plunge pools), splits round **Keep Rock** (the island: a lobed rocky outcrop with a shelf and rock steps on its
+  sides, on rolling low ground with groves; the arms a long lens pointed where they part and meet) and reaches the sea.
   A stone **arch bridge** crosses each arm (three arches, two piers with cutwaters and refuges): both bridges land on
   the island, so the middle is a chokepoint and the island the objective.
 - **The waterfall** drops 34 m out of the north wall into an alcove of the lake; a stone **footbridge** crosses the
@@ -66,9 +68,13 @@ python Tools/look_harness.py highcliff
   riser is a sheer face (`rho` 0.006), or a slope where `soft` is 1 (the river's banks, a fifth of the land by noise).
   Every second riser is drawn towards the next (`pair`, up to 0.45 on the map, 0.9 on the mountain walls), so the 13 m
   face of the bases' plateaus and the 9 m one under the terraces come close in places as one stepped cliff of 22 m.
-- **The mountain walls** rise from a foot that wanders round the north and east edges, 84 m in the first 46 m and on
-  to 400 m, ridged noise and eleven peaks (to 720 m, snow above about 160 m) from 60 m beyond the foot; benched like
-  the map, pair 0.6: tiers of 6 to 10 m faces with ledges deep enough for pines.
+- **The mountains** (second pass, `mountain()`, `wild_steps()`): from a foot that wanders round the north and east
+  edges (9 m quickly, 16 m in long lobes: spurs and gullies), a rock band of 7 to 10 m (the plateau's edge), then 30 m
+  over the next 85 m and 26 m more by 170 m: ledges, and in patches (`soft` up to 0.95 above the band) risers laid back
+  into grassy slopes; pair 0.3 to 0.5 (many low ledges). Pines climb all of it below 110 m. Crags round the falls'
+  lip and over the home mines. The peaks (`PEAKS`, the first five close, 60 to 200 m behind the foot, up to 560 m)
+  rise from low ridged saddles; the scenery lays them back (soft from 95 m up) instead of benching them, and their
+  snow starts about 118 m. The falls' stream runs in a V gorge cut to its own level (sides 0.8).
 - **The river**: V2's network (`Docs/UE59/VALLEY_V2.md`): a stepped bed from each reach's profile (reach slope 0.4 %,
   falls of a slab multiple 0.5 to 1 m, plunge pools half a fall deep, three quarters of the width long), bends (outer
   scour, inner bars), curl meanders on the stems (not the arms: they keep the island's shape), banks laid back
@@ -107,26 +113,52 @@ python Tools/look_harness.py highcliff
 - `SM_RD_WatchtowerRuin`, `SM_RD_Sheepfold`, `SM_RD_Signpost` (carved boards), `SM_RD_Rails`, `SM_RD_Spoil_A/B`,
   `SM_RD_Pine_A..C` (trunk and tiers), `SM_RD_Boulder_A..C`, `SM_RD_Rowboat`, `SM_RD_Woodpile`.
 
-## Numbers (8 Dec 2026)
+## Second pass (8 Dec 2026, the owner's critique)
 
-- The plan: 1120 x 1120 columns of 50 cm, heights -8 to 127 m in the map; the bake: 49 ground chunks (673 k quads,
-  collision = their faces), 110 k rock and 7 k cut facing blocks in 54 chunks, 181 k things dressed (stone baked: 42
-  chunks of 80 m, 294 pebble chunks of 28 m; plants 135 k in the forest), 433 vines, 12.5 k decor blockers, 2.5 M baked
-  quads in 466 meshes; the scenery 1.2 M quads in 20 Nanite meshes (2.4 M triangles); 2,132 trees (the
-  game's `SM_Tree2_*` and the redesign's pines); 149 props, 93 lamps.
-- **The walk** (`highcliff_plan.py --walk`, steps of 50 cm): every mine, bridge, the ruins, the mesas and both beaches
-  from both starts; 98.8 % of the dry ground below the mountain walls reached; 722 dead zones of 2,692 m2 in all, the
-  largest 317 m2 (small ledges and pockets). Walked metres, either start: own mine 124, Keep Mine 339 / 339, Falls Mine
-  448 / 448, own bridge 258, the ruins 449 / 449, the other start 674. The game's own count when the map opens: 1,031
-  dead zones (449 traps fenced, 582 ledges left open), 1,006,549 grid nodes, the main region 857,738.
-- **Smoke** (`Tools/ue59/map_smoke.py L_Highcliff --seconds 120`): up in 13 s, both commanders built 6 and trained
-  18 in two minutes, no errors or ensures.
-- **The frame** (`Tools/look_harness.py`, 300 m view at noon, 200 troops fighting, a plain match after a warm-up,
-  nothing else running): Highcliff GPU 4.53 ms, draw 7.25, game 3.74, 60 fps (capped); the Valley in a plain match
-  (`valleyp`) GPU 5.45 ms, draw 5.71, game 3.53, 60 fps. **-0.9 ms GPU against the Valley** (the render thread +1.5 ms).
-  No "[VSM] Non-Nanite Marking Job Queue overflow" in the logs.
-- Building it: the plan 30 s, the bake 3 min, the editor's import of the 474 glbs 15 to 30 min, the scenery's bake 4
-  min, the level and the forest 2 min.
+"It reads as a canyon", "the colour is off", "Keep Rock reads as a round moat", the stretched riser textures, a shed
+with a floating roof. What changed:
+
+- **The ground's sides** (`build_look.py` GROUND_CODE / TEXUV / BANKUV / FLAT): M_RD_Ground draws a face whose normal
+  is under 0.7 up as the ground's side, mapped on the face's own axis at 32 texels a metre: under grass a turf lip of
+  2 to 4 texels over soil with roots and stones and earth and stone strata deeper (`T_RD_bank`, read from the face's top
+  edge by UV1 / UV2), under a path the packed edge (`T_RD_pathbank`); a step of 20 cm or less is turf all the way
+  down. The mask is read 12.5 cm into the column above the face (its own layers). The normal is the face's own close
+  by and eases to straight up from 40 to 120 m (`FlatNear`, `FlatFar`: M_ValGround's cure for riser moire). Every riser
+  of the map's ground is in the ground's slot (`highcliff_bake.terrain`), and slabs are quarter slabs everywhere. The
+  mine test and the V2 slice share M_RD_Ground: their tops are as before (their risers are block faces of their own).
+- **The grass**: `MI_Highcliff_Ground` Warm 1: the lush mask (`highcliff_bake.layers`) is the grass's warmth, sun-facing
+  slopes and dry brinks a warm yellow-green (`GRASS_WARM`), wet, wooded and shaded ground a cool deep green
+  (`GRASS_TINT`), straw tufts where driest (`GRASS_DRY`), in broad patches. The first pass's tint took red and blue out
+  of the texture (neon).
+- **The light** (`build_highcliff.LOOK`): the map's own numbers of the day and night as its sun's tags
+  `DN:<name>=<value>` (UVLDayNight reads them for this level only): the gold from 14 to 40 degrees of sun (the harness's
+  golden hour, 20 degrees, was a quarter gold), GoldR/G/B 1 / 0.62 / 0.32, GoldBoost 1.2, GoldHaze 1.4, LowSunBlue 0.4,
+  a warmer midday sun (RdSunG 234, RdSunB 198). The troops' rim light and the night are untouched.
+- **Stone**: the cliffs' `MI_HC_rock` darker and browner (0.43 / 0.37 / 0.30); the props' cut stone `MI_HC_stone`
+  (0.84 / 0.76 / 0.64) instead of the kit's cool grey; the scenery's stone 0.5 / 0.45 / 0.38.
+- **Props** (`Tools/redesign/prop_audit.py`: every box and lump of a prop as a turned box; a part touching the ground
+  or a grounded part within 2 cm is held; 0 floating groups in the 30 props Highcliff places): the sheepfold's lean-to
+  rebuilt (posts, plates, rafters, boards; coping on the wall's top; hay stacked under it; a trough), `ore_heap` stacks
+  lumps on a stepped core, the pallets' layers, the bridges' coping, the cottage's woodpile and wall plates, the shed's
+  shelves and lantern, the crane's rope. Props are seated on the lowest ground under their footprint (`seat`), small
+  posts step off banks, and dressing stones on a step's edge go down to the lower tread.
+- **Harness**: Highcliff's extra cameras (`MAPS["highcliff"]["extra"]`): `concept` (720 m from over the sea, 24 degrees
+  down: the concept's view) and `low300` (the Battlefield camera's far zoom).
+
+## Numbers (8 Dec 2026, second pass)
+
+- The plan: 1120 x 1120 columns of 50 cm, heights -8 to 72 m in the map; the bake: 49 ground chunks (718 k quads,
+  collision = their faces), 90 k rock and 8 k cut facing blocks, 178 k things dressed, 311 vines, 7 k decor blockers,
+  2.2 M baked quads in 475 meshes; the scenery 1.93 M quads in 20 Nanite meshes (4.6 M triangles); 2,616 trees (1,295
+  pines, 1,321 broadleaf), 147 k plants; 149 props, 93 lamps.
+- **The walk** (`highcliff_plan.py --walk`): every mine, bridge, the ruins, the mesas and both beaches from both
+  starts; 99.0 % of the dry ground below the mountains reached; 717 dead zones of 2,254 m2, the largest 297 m2. Walked
+  metres from either start: own mine 124, Keep Mine 347 / 345, Falls Mine 448 / 448, own bridge 266, the ruins 384 /
+  385, the other start 692.
+- **The frame** (`Tools/look_harness.py`, 300 m view at noon, 200 troops fighting, plain match, nothing else running):
+  Highcliff GPU 4.59 ms, draw 4.74, game 3.87; the Valley (`valleyp`) GPU 5.46, draw 5.85, game 3.59: **-0.9 ms GPU**.
+- Building it: the plan 30 s, the bake 4 min, the editor's import of the 475 glbs about 25 min (re-import only what
+  changed: compare the glbs' hashes and pass ONLY), the scenery 5 min, the level and the forest 2 min.
 
 ## Lessons
 
@@ -155,13 +187,24 @@ python Tools/look_harness.py highcliff
   the dusk and night blocks.
 - **The import is the slow part**: 474 glbs through Interchange took up to half an hour; re-import only what changed
   (`ONLY=['SM_Highcliff_Ground']`).
+- **A riser needs its own mapping and its own normal** (second pass): a top's mapping from above draws a riser as its
+  column's texel smeared down the face, and a normal straight up hides that the face is a face; the Valley's way (the
+  face's own UVs and normal, the normal eased up only far off) is the right one.
+- **A steep camera cannot see what is behind the map's edge**: what stands at the edge fills the top of the frame, so
+  the edge must be low and broken (forest, ledges) and the big mountains are for the low views.
+- **Benching a steep peak makes a wall**: levels 30 to 50 m apart on a flank of slope 2 to 4 are one sheer face with
+  ledges a block wide. Lay the peaks back.
+- **Golden-hour gold depends on the sun's height at the judging time**: the harness's golden (548 s) has the sun 20
+  degrees up, where the game's gold (9 to 27 degrees) was a quarter strength.
 
 ## Open
 
-- Keep Rock's river ring still reads a little round from 500 m (the arms wander with the curl now, but are near mirror images).
-- The golden hour is the day and night's redesign look: warmer than noon but nowhere near the concept's orange gold; the
-  grass is a cool deep green (asked for), the concept's a warm yellow-green.
-- The mountain wall inside the map is a tall tiered face with pines on its ledges; the peaks beyond only show from the
-  low, far views (the RTS cameras look down past them).
-- The eye-level views are a bonus and were not tuned beyond the grass and the stripes.
-- The waterfall has no mist (no looping mist system yet).
+- **Peaks in the steep RTS views.** The judging cameras look 45 to 60 degrees down: the top edge of the 300 m view meets
+  the ground about 120 m beyond its point, the 500 m view's about 200 m (just past the map's edge), so a peak can
+  only show there as a slope running out of the top of the frame (the first pass's "canyon" walls were exactly that).
+  The slopes are now low and forested at the edge, and the snow peaks read from the battle, eye, Battlefield and
+  concept views; from the steep Classic overview they stay out of frame.
+- Keep Rock still has a sheer face most of the way round (the keep needs a level top and the ledge paths a face to be
+  cut into); from 140 m it reads as a rock with shelves and groves, the river a lens round it.
+- The props' pale stone reads a little cool at noon under the blue sky light.
+- The eye-level views are a bonus; the waterfall has no mist (no looping mist system yet).

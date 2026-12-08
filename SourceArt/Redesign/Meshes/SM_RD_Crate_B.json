@@ -1,6 +1,6 @@
 {
  "name": "SM_RD_Crate_B",
- "quads": 306,
+ "quads": 264,
  "slots": [
   "ore",
   "wood",
@@ -16,7 +16,7 @@
   [
    0.417,
    0.442,
-   0.797
+   0.856
   ]
  ],
  "lights": [],
