@@ -1199,6 +1199,12 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	Show(FPTorch, bShow && FPItemShown == 2);
 	Show(FPBowFrame, bShow && FPItemShown == 3);
 	Show(FPGlassFrame, bShow && FPItemShown == 4 && !bAtEye);
+	// (the spyglass's view, VLSpyScope.cpp: his eye is at the glass, so nothing he holds shows in it: a bow drawn
+	// meanwhile neither, nor its arrow)
+	if (const bool bScope = Spy && Spy->GetScopeShare() > 0.75f; FPBowFrame && FPBowFrame->bHiddenInGame != bScope)
+	{
+		FPBowFrame->SetHiddenInGame(bScope, true);
+	}
 	// Jonathan's lantern: lit, it hangs by its strap beside the bow (it comes up as it is lit and goes down as it goes out)
 	FPLit = FMath::FInterpConstantTo(FPLit, bShow && Hung && TorchComp->IsLit() ? 1.f : 0.f, Dt, bShow ? 2.5f : 100.f);
 	Show(FPLantern, bShow && FPLit > 0.01f);

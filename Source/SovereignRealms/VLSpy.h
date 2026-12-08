@@ -7,6 +7,7 @@
 class AVLKing;
 class USceneComponent;
 class UPointLightComponent;
+class UMaterialInstanceDynamic;
 
 /**
  * The Spy's own (the main game's Scout; the troop's rules are VLRules::Troop("Spy"), UVLBattle): made on every spy
@@ -42,6 +43,12 @@ public:
 	bool IsLooking() const { return Raise > 0.5f; }
 	float GetRaise() const { return Raise; }
 	void SetTestRaise(bool bOn) { bTestRaise = bOn; }
+	/** The spyglass's view (VLSpyScope.cpp): how far the glass is at the eye of the player at this machine, 0..1 (a spy
+	 *  on its own, or another player's: 0). The glass's radius is ScopeGlass of the view's height when fully up, and
+	 *  ScopeRadius on the way (from beyond the view's corners; Aspect: the view's width over its height). */
+	float GetScopeShare() const { return ScopeShare; }
+	static constexpr float ScopeGlass = 0.468f;        // (GLASS of Tools/ue/gen_spy_scope.py)
+	static float ScopeRadius(float Share, float Aspect);
 	FString Describe() const;
 
 	// ---- the spyglass (character space: X forward, Y right, Z up; cm). From SM_Spy.json (Tools/blender/assets/troop_spy.py).
@@ -118,6 +125,8 @@ private:
 	bool Setup(AVLKing* Unit);
 	void TickGlass(AVLKing* Unit, float Dt);
 	void TickHood(AVLKing* Unit, float Dt);
+	/** The glass over the played spy's camera (the material M_SpyScope), by how far it is up: VLSpyScope.cpp. */
+	void TickScope(AVLKing* Unit);
 	/** The arm and the hood as the two above have them, written to the unit's pose buffer (AVLKing::Rig...): in this
 	 *  component's tick when the unit was posed in its own, else when the unit is posed (seen, later in the frame). */
 	void PoseGlass(AVLKing* Unit);
@@ -143,6 +152,10 @@ private:
 	TObjectPtr<USceneComponent> HoodB;
 	UPROPERTY(Transient)
 	TObjectPtr<UPointLightComponent> Lantern;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ScopeMID;
+	float ScopeShare = 0.f;
+	bool bScopeTried = false;
 
 	bool bSetup = false;
 	bool bBroken = false;

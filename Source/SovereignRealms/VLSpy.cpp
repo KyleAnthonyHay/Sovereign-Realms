@@ -149,6 +149,7 @@ void UVLSpy::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponent
 		return;
 	}
 	TickGlass(Unit, DeltaTime);
+	TickScope(Unit);            // (the glass's view while the player holds it up: VLSpyScope.cpp)
 	TickHood(Unit, DeltaTime);
 	if (Unit->RigPosedAtTick())
 	{

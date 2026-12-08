@@ -222,6 +222,12 @@ private:
 	void DrawHeroCard(AVLKing* Focus, bool bFocusSelected, bool bFocusEnemy, int32 NumSelected, const FString& Info, const FLinearColor& InfoCol, const FString& Commanding);
 	/** The hero view's bottom: the played unit's health, the keys that matter now, Follow me, Tab / Esc. */
 	void DrawHeroBottom();
+	/** The played Spy's spyglass at his eye (VLSpyScope.cpp): how far (0: not), and its black surround, brass ring and
+	 *  marks. DrawGameHUD leaves the rest of the interface out while it is up. */
+	float ScopeShare() const;
+	void DrawScope(float Share);
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> ScopeRing;
+	bool bScopeRingTried = false;
 	/** Command mode's sign under the top bar; its long line of how the mouse commands is kept for the open hero card. */
 	void DrawCommandSign(const FString& Line);
 	FString CommandLine;

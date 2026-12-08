@@ -159,6 +159,17 @@ void AVLHUD::DrawGameHUD()
 	{
 		return;
 	}
+	// the played Spy's spyglass at his eye (VLSpyScope.cpp): the view is the glass's. The interface goes behind its
+	// black surround as that closes in; then only his health and the keys that matter are drawn, over it
+	const float Scope = ScopeShare();
+	if (Scope >= 0.5f)
+	{
+		MapRect = PlatoonRect = FBox2D(ForceInit);
+		bAssignOpen = false;
+		DrawScope(Scope);
+		DrawHeroBottom();
+		return;
+	}
 	DrawTopBar();
 	const float Y = DrawHints(U(10.f + 52.f + 8.f));
 	DrawAlerts(Y);
@@ -199,6 +210,10 @@ void AVLHUD::DrawGameHUD()
 	DrawCastleCard();
 	DrawChipList();
 	DrawDevPanel();         // (a Test World's dev tools, top right: VLHUDDev.cpp)
+	if (Scope > 0.f)
+	{
+		DrawScope(Scope);
+	}
 }
 
 // ---------------------------------------------------------------------------- the Builders' / Spy's list
