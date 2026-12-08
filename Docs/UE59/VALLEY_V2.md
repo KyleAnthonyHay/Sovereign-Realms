@@ -147,10 +147,49 @@ sloped wooded banks instead of a straight-walled trench, and there is no flat le
 - The game's own count when the map opens: 489 dead zones (89 traps fenced, 400 ledges left open), the fewest of the
   battle maps. Smoke (`valley2_shots.py --smoke`): the battle comes up, the AI builds and trains, six swordsmen run
   from the start into the west quarry.
-- Numbers: ground 1.32 M triangles in 64 Nanite chunks, scenery 5.8 M in 34, 8,103 trees (A 307, B 448, C 2,154,
-  D 5,194), 45,840 plants, 267 boulders.
+- Numbers: ground 1.32 M triangles in 64 Nanite chunks, scenery 5.8 M in 34, 5,119 trees (A 133, B 223, C 1,164,
+  D 3,599), 28,117 plants, 267 boulders (before the thinning of 8 Dec 2026, below: 8,103 trees, 45,840 plants).
 - Markers: `TeamStart`, `Rally`, `Middle`, `Bridge`, `EastBridge`, `NorthBridge`, `Island`, `Ruins`, `Lake`,
   `QuarryWest`, `QuarryEast`, five `Landmass`.
+
+## Less vegetation (8 Dec 2026)
+
+The owner: "less vegetation overall on Lanternwick Falls". Everything about 35 to 45 % fewer, thinned at the source
+(the plan's `ecology()` and the slice's rules) so a rebuild gives the same, and with intent rather than a uniform cull:
+open grassland with groves, the forest's edge kept, flowers sparse and on ledges.
+
+| Kind | Before | After |
+|---|---|---|
+| Trees (`AVLForest`) | 8,103 (A 307, B 448, C 2,154, D 5,194) | 5,119 (A 133, B 223, C 1,164, D 3,599): -37 % |
+| Bushes | 4,280 | 2,691: -37 % |
+| Grass tufts | 21,592 | 13,300: -38 % |
+| Tall grass | 15,588 | 9,419: -40 % |
+| Flowers | 4,060 | 2,387: -41 % |
+| Slice: grass (and weeds) | 29,240 (287) | 16,695 (167): -43 % (-42 %) |
+| Slice: tall grass, ferns | 1,132, 335 | 648, 196: -43 %, -41 % |
+| Slice: bluebells, white flowers, poppies | 2,182, 2,079, 706 | 1,203, 1,143, 396: -45 %, -45 %, -44 % |
+| Slice: bushes | 212 | 137: -35 % |
+
+How (`Tools/ue59/valley2_plan.py`, `ecology()`):
+- **The forest rim** (5,254 of the 8,103 trees stood beyond the clearing's edge): the edge stays a wall; from 12 to 30 m
+  behind it `THIN_DEEP` (0.7) of the trees go, and lobed glades open (38 m noise, `glade`) where nearly all go. Within
+  22 m of the map's own edge it closes again, so there is no seam against the ring's full canopy. The thinned wood
+  still shades its floor (`shadeb`: the unthinned density except in glades), so it grows no edge belts or meadow
+  cover, and its trees keep their sizes (`depth` reads the unthinned density).
+- **Groves in the clearing**: `GROVES` (0.36) of the suitable sites get a clump, so whole clumps go and the rest keep
+  their lobed outlines; the lines of trees at cliff feet and along the water two thirds as strong; strays rarer.
+- **Undergrowth**: bushes, tall grass and grass coefficients about 0.6 to 0.7 of the first pass's; the meadows' grass
+  in fewer, clearer patches (`gpatch` 0.48 to 0.64); the open ground's flowers halved while the ledges' stay.
+- **The slice** (`Tools/redesign/v2slice_plan.py`'s rules; the kit's `rddress.RULES` are unchanged): every plant about
+  40 % fewer, wider bare gaps (`gap` 0.44, the kit's 0.36), flowers drawn to the ledges (`ledge_flowers` 1.6).
+
+Rebuilt with `valley2_plan.py --no-mesh` (the terrain, layout and record are byte for byte as before; only
+`T_Valley2Mask.png` changes), `valley2_forest.py`, `v2slice_plan.py` and `build_v2slice.py`. The walk flood is unchanged
+(it reads the ground only): every quarry, mine, bridge, flat and the island reached from both starts, at the same
+distances, 99.9 % of the clearing's dry ground. The game's own grid, which counts the trunks as solids, gained: its
+main region 1,397,109 to 1,455,213 nodes, 709 dead zones to 599 (traps 306 to 277). The map thumbnail was taken again.
+Pictures (`look_harness.py valley2 --times noon --cams rts120,rts300,eye --no-troops`):
+`Saved/Screenshots/VL/harness/valley2before_vs_valley2_noon.png`.
 
 ## Still off from the concept
 

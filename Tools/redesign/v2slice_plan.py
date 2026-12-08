@@ -96,8 +96,12 @@ def main():
     keep = [(p["pos"][0], p["pos"][1], {"SM_RD_Shed": 3.8, "SM_RD_Crane": 2.8}.get(p["mesh"], 1.2)) for p in plist]
     keep += [(i["pos"][0], i["pos"][1], 2.0) for i in lay["instances"] if X0 < i["pos"][0] < X1 and Y0 < i["pos"][1] < Y1 and not i["mesh"].startswith("SM_Wheat")]
     keep += [(t[0], t[1], 1.2) for t in lay.get("trees", []) if isinstance(t, (list, tuple)) and X0 < t[0] < X1 and Y0 < t[1] < Y1]
-    # (V2's own old cover of grass still stands in the slice's forest: the short grass here is thinned so the two do not pile up)
-    things = D.scatter(H, CELL, MX0, MY0, F, L, MF, SEED + 3, rules=dict(grass=0.6, tallgrass=0.3, bluebell=0.13, white=0.08, poppy=0.04, bush=0.004, ledge_flowers=1.0, pebble_toe=1.0, pebble_track=0.5), keep_out=keep, allow=allow)
+    # (V2's own old cover of grass still stands in the slice's forest: the short grass here is thinned so the two do not pile up.
+    # 8 Dec 2026, less vegetation: every plant about 40 % fewer, wider bare gaps (gap 0.44, was the kit's 0.36), the
+    # flowers halved on open ground and drawn to the ledges (ledge_flowers 1.6, was 1.0). Was: grass 0.6, tallgrass 0.3,
+    # fern 0.36, bluebell 0.13, white 0.08, poppy 0.04, bush 0.004, weed 0.5)
+    things = D.scatter(H, CELL, MX0, MY0, F, L, MF, SEED + 3, rules=dict(grass=0.45, tallgrass=0.23, fern=0.26, bluebell=0.095, white=0.06, poppy=0.03, bush=0.0024,
+                       weed=0.32, ledge_flowers=1.6, gap=0.44, pebble_toe=1.0, pebble_track=0.5), keep_out=keep, allow=allow)
     # ---- the decoration rules (as L_LookMine): blockers over 15 cm, cull groups, what is culled is in the ground
     col = Mesh("SM_V2Slice_Decor_Col")
     cover = np.zeros(L["moss"].shape)

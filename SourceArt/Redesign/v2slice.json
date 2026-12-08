@@ -282,20 +282,20 @@
   "Pebble": 4540,
   "Cobble": 1538,
   "CutBlock": 6,
-  "Grass": 29240,
-  "Weed": 287,
-  "TallGrass": 1132,
-  "Fern": 335,
-  "Bluebell": 2182,
-  "WhiteFlower": 2079,
-  "Poppy": 706,
-  "Bush": 212
+  "Grass": 16695,
+  "Weed": 167,
+  "TallGrass": 648,
+  "Fern": 196,
+  "Bluebell": 1203,
+  "WhiteFlower": 1143,
+  "Poppy": 396,
+  "Bush": 137
  },
  "stats": {
   "blocks": 5627,
-  "things": 44108,
-  "quads": 1120319,
-  "decor_blockers": 2068
+  "things": 28520,
+  "quads": 757349,
+  "decor_blockers": 1993
  },
  "focus": {
   "slice": [

@@ -669,6 +669,8 @@ def playable():
 
 # ------------------------------------------------------------------ TECHNIQUE 6: what grows where (hash placement)
 TREE_PITCH = 4.4
+THIN_DEEP = 0.7                                    # the share of the deep forest's trees taken out (glades: nearly all)
+GROVES = 0.36                                      # the clearing's groves: the share of the suitable sites that get one
 # kinds: (mesh stem, the trunk's reach for clearing: valley2.json trees.clear)
 
 
@@ -704,6 +706,13 @@ def ecology(G):
     stand = (1.0 - smooth(G["slope"], 0.45, 1.1)) * (1.0 - smooth(G["drop3"], 0.5, 1.2))
     # the forest rim: full beyond the clearing's edge, a ragged fringe inside it
     forest = np.maximum(smooth(csd, -10.0, 14.0), G["top"])          # (and the plateau over the falls: forest to the cliff's rim)
+    # LESS VEGETATION (the owner, 8 Dec 2026): the forest's edge stays a wall, but some 20 m behind it the trees stand
+    # apart (THIN_DEEP of them go) and lobed glades open in it (38 m noise); towards the map's own edge it closes again
+    # (the ring of scenery crowns beyond is a full canopy: no seam at the square)
+    deep = smooth(csd, 12.0, 30.0) * smooth(HALF - np.maximum(np.abs(X), np.abs(Y)), 4.0, 22.0)
+    glade = smooth(fbm(X, Y, 38.0, 508, 2), 0.6, 0.7)
+    forest0 = forest
+    forest = forest * (1.0 - deep * (THIN_DEEP + (0.95 - THIN_DEEP) * glade))
     # groves: clumps with lobed outlines (harmonics 2, 3, 5; the area conserved) where the land suits trees: wet hollows,
     # the feet of cliffs, the water's banks; none on the open meadows round the bases
     clump = np.zeros(X.shape)
@@ -719,7 +728,7 @@ def ecology(G):
         c = (int((cy + HALF) / CELL), int((cx + HALF) / CELL))
         if csd[c] > -6.0 or hard[c] > 0.5:
             continue
-        suit = 0.36 + 0.5 * wet[c] + 1.3 * footb[c] + 0.45 * bankband[c] - 0.9 * (1.0 - smooth(base_d[c], 55.0, 110.0))
+        suit = GROVES * (0.36 + 0.5 * wet[c] + 1.3 * footb[c] + 0.45 * bankband[c] - 0.9 * (1.0 - smooth(base_d[c], 55.0, 110.0)))
         if float(hash01(np.int64(i), np.int64(j), 503)) > suit:
             continue
         R = 8.0 + 14.0 * float(hash01(np.int64(i), np.int64(j), 504)) ** 1.6
@@ -730,30 +739,36 @@ def ecology(G):
         clump[j0:j1, i0:i1] = np.maximum(clump[j0:j1, i0:i1], 1.0 - smooth(u, 0.7, 1.0))
         core[j0:j1, i0:i1] = np.maximum(core[j0:j1, i0:i1], np.clip(1.0 - u, 0.0, 1.0))
     patch = smooth(fbm(X, Y, 17.0, 505, 2), 0.5, 0.62)
-    lines = np.maximum(0.75 * smooth(footb, 0.12, 0.3) * patch, 0.55 * bankband * smooth(fbm(X, Y, 22.0, 506, 2), 0.5, 0.6))
+    lines = np.maximum(0.5 * smooth(footb, 0.12, 0.3) * patch, 0.36 * bankband * smooth(fbm(X, Y, 22.0, 506, 2), 0.5, 0.6))
     lines = lines * smooth(base_d, 60.0, 100.0)
-    stray = (noise(X, Y, 3.0, 151) > 0.955) * 0.3
+    stray = (noise(X, Y, 3.0, 151) > 0.975) * 0.3
     trees = np.clip(np.maximum.reduce([forest, 0.95 * clump, lines, stray]) * stand, 0.0, 1.0) * (hard < 0.5)
     treeb = gauss(trees, 6.0)
+    # (the thinned deep forest still shades its floor as before: no edge belts or meadow cover in it, only in its glades;
+    # and the trees left there are as big as they were)
+    treeb0 = gauss(np.clip(np.maximum.reduce([forest0, 0.95 * clump, lines, stray]) * stand, 0.0, 1.0) * (hard < 0.5), 6.0)
+    shadeb = np.maximum(treeb, treeb0 * (1.0 - glade))
     # bigger trees in a clump's middle and deep in the forest; the edges thin out into small ones
-    depth = np.maximum(core, smooth(csd, 4.0, 45.0)) * smooth(treeb, 0.35, 0.8)
-    edge = smooth(treeb, 0.06, 0.22) * (1.0 - smooth(treeb, 0.4, 0.7))        # the belt round a wood
-    openg = grass * (hard < 0.5) * (1.0 - smooth(treeb, 0.3, 0.6))
+    depth = np.maximum(core, smooth(csd, 4.0, 45.0)) * smooth(treeb0, 0.35, 0.8)
+    edge = smooth(shadeb, 0.06, 0.22) * (1.0 - smooth(shadeb, 0.4, 0.7))        # the belt round a wood
+    openg = grass * (hard < 0.5) * (1.0 - smooth(shadeb, 0.3, 0.6))
     sunny = np.clip(0.5 + 2.0 * sunf, 0.0, 1.0)
     dry = 1.0 - wet
     verge = np.exp(-((pathd - PATH_WIDTH * 0.5 - 1.2) / 1.0) ** 2)
     bankg = np.exp(-(np.maximum(dwater - 1.0, 0.0) / 2.5) ** 2) * (dwater > 0.3)
     ledges = np.maximum(G["ledge"] * 1.0, brink * (G["drop3"] < 0.3))
     fpatch = smooth(noise(X, Y, 6.0, 131) * 0.7 + noise(X, Y, 2.2, 132) * 0.3, 0.6, 0.72)
-    gpatch = smooth(fbm(X, Y, 30.0, 507, 2), 0.42, 0.6)
+    gpatch = smooth(fbm(X, Y, 30.0, 507, 2), 0.48, 0.64)
     lg = (G["mat"] == GRASS) | (G["mat"] == MOSSY)
+    # (8 Dec 2026, less vegetation: every cover about 40 % thinner than the first pass; the meadows' grass in fewer,
+    # clearer patches, the open ground's flowers halved while the ledges' stay)
     dens = dict(
         trees=trees,
-        bushes=np.clip(0.55 * edge + 0.25 * foot * patch + 0.12 * wet * clump, 0, 1) * grass * (hard < 0.5) * stand,
-        grass=np.clip(0.05 + 0.34 * gpatch * (0.4 + 0.6 * dry) * (0.5 + 0.5 * sunny), 0, 1) * openg + 0.25 * ledges * lg * (pit > 0),
-        tall=np.clip(0.02 + 0.4 * smooth(wet, 0.5, 0.8) * patch + 0.45 * bankg + 0.2 * verge + 0.33 * edge + 0.3 * foot, 0, 1) * openg
-             + 0.05 * wet * grass * (treeb > 0.6) * (hard < 0.5) + 0.2 * ledges * lg * (pit > 0),
-        flowers=np.clip(0.012 + 0.5 * fpatch * sunny * (0.35 + 0.65 * dry) * smooth(treeb, 0.5, 0.1), 0, 1) * openg + 0.3 * ledges * fpatch * lg * (pit > 0)
+        bushes=np.clip(0.4 * edge + 0.16 * foot * patch + 0.08 * wet * clump, 0, 1) * grass * (hard < 0.5) * stand,
+        grass=np.clip(0.015 + 0.25 * gpatch * (0.4 + 0.6 * dry) * (0.5 + 0.5 * sunny), 0, 1) * openg + 0.22 * ledges * lg * (pit > 0),
+        tall=np.clip(0.008 + 0.2 * smooth(wet, 0.5, 0.8) * patch + 0.3 * bankg + 0.08 * verge + 0.2 * edge + 0.2 * foot, 0, 1) * openg
+             + 0.03 * wet * grass * (shadeb > 0.6) * (hard < 0.5) + 0.18 * ledges * lg * (pit > 0),
+        flowers=np.clip(0.004 + 0.25 * fpatch * sunny * (0.35 + 0.65 * dry) * smooth(shadeb, 0.5, 0.1), 0, 1) * openg + 0.3 * ledges * fpatch * lg * (pit > 0)
                 + 0.12 * brink * fpatch * openg,
         rocks=np.clip(0.30 * foot * (noise(X, Y, 5.0, 91) > 0.5) + 0.22 * bankg * (noise(X, Y, 6.0, 92) > 0.6) + 0.05 * dry * (noise(X, Y, 40.0, 93) > 0.62), 0, 1)
               * (hard < 0.5) * (pathd > 3.5) * (G["town"] < 0.3) * (G["drop3"] < 0.6),
