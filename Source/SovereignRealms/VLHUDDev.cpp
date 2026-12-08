@@ -20,14 +20,24 @@ void AVLHUD::DrawDevPanel()
 	{
 		return;
 	}
+	if (DevPanelSynced.Get() != Dev)
+	{
+		DevPanelSynced = Dev;
+		Dev->bPanelOpen = bDevPanelOpen;        // (open or closed as it was left, in the settings; closed at first)
+	}
 	if (PCtrl && Base == EVLScreen::None && PCtrl->WasInputKeyJustPressed(EKeys::F10))
 	{
 		Dev->bPanelOpen = !Dev->bPanelOpen;
 		UE_LOG(LogSovereignRealms, Log, TEXT("dev: panel %s (F10)"), Dev->bPanelOpen ? TEXT("open") : TEXT("closed"));
 	}
-	// (the pause and help buttons: DrawTopBar, 46 square at the right edge, 10 + 4 down)
-	const float M = U(14.f), PW = U(304.f), Pad = U(10.f), Gap = U(4.f), BH = U(26.f);
-	const float Right = View.X - M, Top = U(10.f + 4.f + 46.f + 8.f);
+	// (2026-12-07: the DEV chip is in the top right row, right of the pause button: DrawTopBar leaves its place,
+	// DevChipRect; the panel opens under it and is closed until asked for)
+	if (!DevChipRect.bIsValid)
+	{
+		return;
+	}
+	const float PW = U(304.f), Pad = U(10.f), Gap = U(4.f), BH = U(26.f);
+	const float Right = DevChipRect.Max.X;
 	const FLinearColor DevTint = Amber;
 	auto Label = [&](const FBox2D& Box, const FString& S, bool bOn, float Pixels)
 	{
@@ -43,12 +53,12 @@ void AVLHUD::DrawDevPanel()
 	};
 	// ---- the DEV button: a tab at the right edge
 	{
-		const float TW = U(64.f);
-		const FBox2D Tab(FVector2D(Right - TW, Top), FVector2D(Right, Top + BH));
+		const FBox2D Tab = DevChipRect;
 		Block(Tab);
 		const FBtn B = Button(Tab, VLId::Dev + 0);
 		ButtonFrame(Tab, B, true, Dev->bPanelOpen);
-		TextIn(Tab, TEXT("DEV"), U(13.f), Dev->bPanelOpen ? GoldBright : DevTint, AlignCentre, Bold, U(2.f));
+		TextIn(FBox2D(Tab.Min + FVector2D(U(12.f), 0.f), Tab.Max), TEXT("DEV"), U(13.f), Dev->bPanelOpen ? GoldBright : DevTint, AlignLeft, Bold, U(1.5f));
+		KeyCap(TEXT("F10"), Tab.Max.X - U(9.f), Tab.Min.Y + FMath::RoundToFloat((Tab.GetSize().Y - U(20.f)) * 0.5f), true);
 		if (B.bClicked)
 		{
 			Click();
@@ -59,6 +69,11 @@ void AVLHUD::DrawDevPanel()
 			SetTooltip(Tab, TEXT("Dev tools (F10)"), { TEXT("Time of day, resources, instant builds, fog, healing."), TEXT("Test Worlds only. Console: vl.Dev.*") });
 		}
 	}
+	if (Dev->bPanelOpen != bDevPanelOpen)
+	{
+		bDevPanelOpen = Dev->bPanelOpen;
+		SaveSettings();
+	}
 	if (!Dev->bPanelOpen)
 	{
 		return;
@@ -66,13 +81,12 @@ void AVLHUD::DrawDevPanel()
 	// ---- the panel
 	const float RowStep = BH + Gap, HeadH = U(22.f);
 	const float PH = Pad + U(24.f) + 4.f * (HeadH + RowStep) + RowStep * 3.f + U(20.f) + Pad;
-	const FBox2D P(FVector2D(Right - PW, Top + BH + U(6.f)), FVector2D(Right, Top + BH + U(6.f) + PH));
+	const FBox2D P(FVector2D(Right - PW, DevChipRect.Max.Y + U(8.f)), FVector2D(Right, DevChipRect.Max.Y + U(8.f) + PH));
 	HudPanel(P);
 	const float LX = P.Min.X + Pad, RX = P.Max.X - Pad, IW = RX - LX;
 	float Y = P.Min.Y + Pad;
 	Text(TEXT("DEV TOOLS"), LX, Y + U(2.f), U(14.f), DevTint, AlignLeft, Bold, U(2.f));
-	KeyCap(TEXT("F10"), RX, Y, true);
-	Text(TEXT("TEST WORLD"), RX - U(40.f), Y + U(4.f), U(11.f), DimInk, AlignRight, Bold, U(1.5f));
+	Text(TEXT("TEST WORLD"), RX, Y + U(4.f), U(11.f), DimInk, AlignRight, Bold, U(1.5f));
 	Y += U(24.f);
 	auto Head = [&](const TCHAR* Name, const FString& RightText)
 	{
@@ -84,7 +98,7 @@ void AVLHUD::DrawDevPanel()
 			RW = TextSize(RightText, U(12.f)).X + U(8.f);
 			Text(RightText, RX, Y + U(4.f), U(12.f), Parchment, AlignRight);
 		}
-		Fill(LX + HW + U(8.f), Y + U(12.f), FMath::Max(0.f, IW - HW - U(8.f) - RW - U(4.f)), FMath::Max(1.f, U(1.f)), A(Bronze, 0.8f));
+		Fill(LX + HW + U(8.f), Y + U(12.f), FMath::Max(0.f, IW - HW - U(8.f) - RW - U(4.f)), FMath::Max(1.f, U(1.f)), Divider);
 		Y += HeadH;
 	};
 	// (a row of N equal buttons)
@@ -144,5 +158,5 @@ void AVLHUD::DrawDevPanel()
 		if (Btn(Cell(1, 2), 16, TEXT("Heal & repair"))) { Dev->HealAll(); }
 		Y += RowStep;
 	}
-	Text(TEXT("console: vl.Dev.*   ·   F10 hides"), LX + IW * 0.5f, Y + U(3.f), U(11.f), DimInk, AlignCentre);
+	Text(TEXT("console: vl.Dev.*"), LX + IW * 0.5f, Y + U(3.f), U(11.f), DimInk, AlignCentre);
 }

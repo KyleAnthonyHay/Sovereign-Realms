@@ -319,9 +319,7 @@ void AVLHUD::DrawPauseMenu()
 		const FLinearColor Accent = bMatchPaused ? Amber : Gold;
 		const FLinearColor Warm(1.f, 0.80f, 0.45f, 1.f);
 		const FBox2D Strip(FVector2D(X + U(34.f), Y + U(94.f)), FVector2D(X + W - U(34.f), Y + U(94.f) + U(34.f)));
-		const float E = FMath::Max(1.f, U(1.f));
-		Fill(Strip.Min.X, Strip.Min.Y, Strip.GetSize().X, Strip.GetSize().Y, A(Accent, bMatchPaused ? 0.55f : 0.30f));
-		Fill(Strip.Min.X + E, Strip.Min.Y + E, Strip.GetSize().X - 2.f * E, Strip.GetSize().Y - 2.f * E, bMatchPaused ? FLinearColor(0.115f, 0.070f, 0.018f, 0.96f) : Inset);
+		RoundBox(Strip, U(RadiusButton), bMatchPaused ? FLinearColor(0.115f, 0.070f, 0.018f, 0.96f) : Inset, A(Accent, bMatchPaused ? 0.75f : 0.45f), FMath::Max(1.f, U(BorderW)));
 		const float IS = bMatchPaused ? U(18.f) : 0.f, IGap = bMatchPaused ? U(8.f) : 0.f;
 		const float TW = TextSize(State, U(14.f), Bold).X;
 		const float TX = FMath::RoundToFloat((Strip.Min.X + Strip.Max.X - (IS + IGap + TW)) * 0.5f);
@@ -390,7 +388,9 @@ void AVLHUD::DrawPauseMenu()
 		X + W * 0.5f, BY - U(4.f), U(14.f), DimInk, AlignCentre);
 	if (!bNet)
 	{
-		Text(FString::Printf(TEXT("Enter resume  ·  F5 save  ·  F9 load  ·  M %s  ·  X quit"), MapName(OtherMap(0))), X + W * 0.5f, BY + U(14.f), U(13.f), DimInk, AlignCentre);
+		// (the old Esc menu's keys as keycaps; M and X, the other map and quit, are in F1's list)
+		HintRow({ TPair<FString, FString>(TEXT("Enter"), TEXT("Resume")), TPair<FString, FString>(TEXT("F5"), TEXT("Save")), TPair<FString, FString>(TEXT("F9"), TEXT("Load")) },
+			X + W * 0.5f, BY + U(16.f), AlignCentre, 0.85f);
 	}
 	if (!JoinLine.IsEmpty())
 	{
@@ -399,9 +399,7 @@ void AVLHUD::DrawPauseMenu()
 		if (!JoinLine.Split(TEXT(":  "), &Name, &Value)) { Value = JoinLine; }
 		Name = Name.ToUpper();
 		const FBox2D Box(FVector2D(X + U(34.f), BY + U(24.f)), FVector2D(X + W - U(34.f), BY + U(24.f) + U(38.f)));
-		Fill(Box.Min.X, Box.Min.Y, Box.GetSize().X, Box.GetSize().Y, A(Bronze, 0.9f));
-		const float E = FMath::Max(1.f, U(1.f));
-		Fill(Box.Min.X + E, Box.Min.Y + E, Box.GetSize().X - 2.f * E, Box.GetSize().Y - 2.f * E, Inset);
+		RoundBox(Box, U(RadiusButton), Inset, Hairline, FMath::Max(1.f, U(BorderW)));
 		const float NameW = TextSize(Name, U(12.f), Bold, U(1.5f)).X, Mid = U(12.f);
 		const float Room = Box.GetSize().X - U(24.f) - NameW - Mid;
 		const float VK = FMath::Clamp(Room / FMath::Max(TextSize(Value, U(18.f), Bold, U(1.f)).X, 1.f), 0.5f, 1.f);      // (several addresses: smaller, inside the box)
@@ -831,7 +829,8 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	if (Choice(VLId::Setting + 7, AVLKing::LookInvertName(Me ? Me->GetLookInvert() : 0), IsTitle() ? nullptr : TEXT("I")) && Me) { Me->CycleLookInvert(); }
 	RY += RowH;
 
-	Text(IsTitle() ? TEXT("Esc back") : TEXT("U music   V camera angle   L mouse sensitivity   I invert look   Esc back"), X + W * 0.5f, RY + U(8.f), U(14.f), DimInk, AlignCentre);
+	// (each row's own key is on its row: under them only the way back, 2026-12-07)
+	HintRow({ TPair<FString, FString>(TEXT("Esc"), TEXT("Back")) }, X + W * 0.5f, RY + U(6.f), AlignCentre, 0.9f);
 	const float BW = U(220.f);
 	if (MenuButton(FBox2D(FVector2D(X + (W - BW) * 0.5f, Y + H - U(74.f)), FVector2D(X + (W + BW) * 0.5f, Y + H - U(24.f))), VLId::Screen, TEXT("DONE")))
 	{

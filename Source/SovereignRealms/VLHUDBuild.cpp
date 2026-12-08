@@ -82,12 +82,11 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 	}
 	const bool bOpen = C->IsMenuOpen();
 
-	// ---- the Build button: as tall as the minimap
-	const float BW = U(76.f), BH = U(266.f);
+	// ---- the Build button: as tall as the overview's minimap (DrawGameHUD)
+	const float BW = U(76.f), BH = U(240.f);
 	const FBox2D Toggle(FVector2D(X, Bottom - BH), FVector2D(X + BW, Bottom));
 	Block(Toggle);
 	const FBtn T = Button(Toggle, VLId::Build);
-	Fill(Toggle.Min.X + U(2.f), Toggle.Min.Y + U(4.f), BW, BH, FLinearColor(0.f, 0.f, 0.f, 0.35f));
 	ButtonFrame(Toggle, T, true, bOpen || C->IsPlacing());
 	const float Lift = T.bHeld ? U(1.f) : 0.f;
 	Icon(EVLIcon::Hammer, Toggle.Min.X + (BW - U(46.f)) * 0.5f, Toggle.Min.Y + BH * 0.5f - U(40.f) + Lift, U(46.f));
@@ -223,7 +222,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			default: break;
 			}
 			Lines.Add(S.Kind == EVLBuilding::Mine ? FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health)
-				: FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder (or by itself within %.0f m of the castle)   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, VLBuild::CastleZone / 100.f, Lv.Health));
+				: FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder, half with two (or by itself within %.0f m of the castle)   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, VLBuild::CastleZone / 100.f, Lv.Health));
 			Lines.Add(S.Kind == EVLBuilding::Workshop ? FString::Printf(TEXT("Rule: a castle of level %d; level, dry, open ground. Trees in the way are cleared."), VLRules::WorkshopCastleLevel)
 				: S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
 				: FString(TEXT("Rule: level, dry, open ground. Trees in the way are cleared.")));
@@ -232,7 +231,8 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			HoverWhy = Why;
 		}
 	}
-	Text(TEXT("1-6 pick  ·  Esc close  ·  two Builders build twice as fast"), PX + PW * 0.5f, Box.Max.Y - U(26.f), U(13.f), DimInk, AlignCentre);
+	// (the keys as keycaps; that two Builders build twice as fast is on each card's description)
+	HintRow({ TPair<FString, FString>(TEXT("1-6"), TEXT("Pick")), TPair<FString, FString>(TEXT("Esc"), TEXT("Close")) }, PX + PW * 0.5f, Box.Max.Y - U(30.f), AlignCentre, 0.85f);
 	if (HoverSpec)
 	{
 		DrawBuildDescription(*HoverSpec, HoverLines, HoverWhy, FBox2D(FVector2D(PX, PY), FVector2D(PX + PW, PY)));
@@ -953,8 +953,7 @@ void AVLHUD::DrawBuilderButton(const FBox2D& R, AActor* Castle)
 
 float AVLHUD::TopChipsWidth() const
 {
-	const bool bCompact = View.X < U(1700.f);
-	return bCompact ? U(118.f) + 2.f * U(96.f) : U(156.f) + 2.f * U(120.f);
+	return 3.f * U(View.X < U(1700.f) ? 98.f : 110.f);
 }
 
 void AVLHUD::DrawTopChips(float X, float Y, float H)
@@ -969,7 +968,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 		return;
 	}
 	const bool bCompact = View.X < U(1700.f);
-	const float Wide[3] = { bCompact ? U(118.f) : U(156.f), bCompact ? U(96.f) : U(120.f), bCompact ? U(96.f) : U(120.f) };
+	const float Wide[3] = { bCompact ? U(98.f) : U(110.f), bCompact ? U(98.f) : U(110.f), bCompact ? U(98.f) : U(110.f) };
 	auto Row = [&](float AtX) { return FBox2D(FVector2D(AtX, Y), FVector2D(AtX + U(300.f), Y + H)); };
 	float CX = X;
 	for (int32 i = 0; i < 3; ++i)
@@ -995,16 +994,19 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			AVLKing* Hero = PlayersKing(GetWorld());
 			if (Hero && Hero->IsAlive())
 			{
+				// (2026-12-07: how many heroes stand of those he has, as the Builders' chip; a hero's health is in one
+				// place only: the hero view's bottom bar, the heroes' list, his bar in the world)
 				Who.Add(Hero);
-				Bar = Hero->GetHealthFrac();
-				Count = FString::Printf(TEXT("%d"), FMath::CeilToInt(Hero->GetHealth()));
-				Col = Bar < 0.34f ? Refuse : Parchment;
+				const bool bHasJonathan = Battle->GetJonathan(UVLBattle::Mine()) || Battle->HasJonathanCome(UVLBattle::Mine()) || Battle->IsJonathanBought(UVLBattle::Mine());
+				const AVLTroop* Jon = Battle->GetJonathan(UVLBattle::Mine());
+				Count = FString::Printf(TEXT("%d/%d"), 1 + (Jon && Jon->IsAlive() ? 1 : 0), 1 + (bHasJonathan ? 1 : 0));
+				Col = Hero->GetHealthFrac() < 0.34f ? Refuse : Parchment;
 				Lines.Add(FString::Printf(TEXT("Your hero: %.0f / %.0f health."), Hero->GetHealth(), Hero->MaxHealth));
 			}
 			else if (Hero)
 			{
 				const float Left = FMath::Max(0.f, VLRules::KingRespawnSeconds - Hero->DeadFor());
-				Count = Battle->GetCastle(UVLBattle::Mine()) ? FString::Printf(TEXT("back in %s"), *Countdown(Left)) : FString(TEXT("fallen"));
+				Count = Battle->GetCastle(UVLBattle::Mine()) ? Countdown(Left) : FString(TEXT("fallen"));
 				Col = Refuse;
 				Lines.Add(Battle->GetCastle(UVLBattle::Mine()) ? FString::Printf(TEXT("Fallen: he rises again at the castle in %s."), *Countdown(Left)) : FString(TEXT("Fallen, and his castle with him.")));
 			}
@@ -1089,8 +1091,8 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			Lines.Add(TEXT("Trained at the castle: one at a time. Fast, sees far, hard to notice."));
 		}
 		const FBtn B = Button(Seg, VLId::TopChip + i);
-		if (B.Hot > 0.f && Who.Num() > 0) { Fill(Seg.Min.X, Seg.Min.Y + U(6.f), Seg.Max.X - Seg.Min.X, H - U(12.f), A(ButtonHot, 0.5f * B.Hot)); }
-		const float PS = U(34.f);
+		if (B.Hot > 0.f && Who.Num() > 0) { RoundBox(FBox2D(FVector2D(Seg.Min.X, Seg.Min.Y + U(6.f)), FVector2D(Seg.Max.X, Seg.Max.Y - U(6.f))), U(RadiusButton), A(ButtonHot, 0.5f * B.Hot)); }
+		const float PS = U(32.f);
 		Portrait(Face, CX, Y + (H - PS) * 0.5f, PS, bLocked ? FLinearColor(0.45f, 0.45f, 0.5f, 0.85f) : (Who.Num() == 0 && i == 0 ? FLinearColor(1.f, 0.55f, 0.5f, 0.85f) : FLinearColor::White));
 		const float TX = CX + PS + U(6.f);
 		if (Bar >= 0.f)
@@ -1101,8 +1103,8 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 		}
 		else
 		{
-			const float CW = TextIn(Row(TX), Count, Count.Len() > 5 ? U(15.f) : U(21.f), Col, AlignLeft, Bold);
-			if (!SubText.IsEmpty()) { TextIn(Row(TX + CW + U(5.f)), SubText, U(14.f), DimInk, AlignLeft); }
+			const float CW = TextIn(Row(TX), Count, Count.Len() > 5 ? U(15.f) : U(20.f), Col, AlignLeft, Bold);
+			if (!SubText.IsEmpty()) { TextIn(Row(TX + CW + U(4.f)), SubText, U(13.f), DimInk, AlignLeft); }
 		}
 		const int32 ListId = bHeroes ? 3 : i;
 		if (bHeroes)
@@ -1117,7 +1119,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 		if ((i > 0 || bHeroes) && ChipList == ListId)
 		{
 			// (its list is open under it: lit, with a chevron)
-			Fill(Seg.Min.X, Seg.Max.Y - U(9.f), Seg.Max.X - Seg.Min.X, U(3.f), GoldBright);
+			RoundBox(FBox2D(FVector2D(Seg.Min.X + U(8.f), Seg.Max.Y - U(8.f)), FVector2D(Seg.Max.X - U(8.f), Seg.Max.Y - U(5.f))), U(2.f), GoldBright);
 			ChipListChip = Seg;
 		}
 		if (B.bHover && ChipList == 0) { SetTooltip(FBox2D(FVector2D(CX, Y), FVector2D(CX, Y + H + U(4.f))), Title, Lines); }
@@ -1169,6 +1171,6 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			}
 		}
 		CX += Wide[i];
-		Fill(CX - U(12.f), Y + U(11.f), FMath::Max(1.f, U(1.f)), H - U(22.f), A(Bronze, 0.9f));
+		Fill(CX - U(12.f), Y + U(13.f), FMath::Max(1.f, U(1.f)), H - U(26.f), Divider);
 	}
 }

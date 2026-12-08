@@ -19,6 +19,8 @@
 #include "VLArcherCombat.h"
 #include "VLCatapult.h"
 #include "VLSwordsmanCombat.h"
+#include "VLDevTools.h"
+#include "VLDayNight.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
@@ -35,6 +37,14 @@ namespace
 	{
 		const int32 S = FMath::Max(0, FMath::FloorToInt(Seconds));
 		return FString::Printf(TEXT("%d:%02d"), S / 60, S % 60);
+	}
+
+	/** 7100 -> "7,100". */
+	FString Thousands(int32 N)
+	{
+		FString S = FString::FromInt(FMath::Abs(N));
+		for (int32 i = S.Len() - 3; i > 0; i -= 3) { S.InsertAt(i, TEXT(",")); }
+		return N < 0 ? TEXT("-") + S : S;
 	}
 
 	EVLIcon FormationIcon(EVLFormation Shape)
@@ -150,7 +160,7 @@ void AVLHUD::DrawGameHUD()
 		return;
 	}
 	DrawTopBar();
-	const float Y = DrawHints(U(10.f + 54.f + 8.f));
+	const float Y = DrawHints(U(10.f + 52.f + 8.f));
 	DrawAlerts(Y);
 	MapRect = PlatoonRect = FBox2D(ForceInit);
 	bAssignDrawn = false;
@@ -159,7 +169,8 @@ void AVLHUD::DrawGameHUD()
 		// ... platoons on the right edge. The hero view keeps the minimap and the platoon panel (the owner's call,
 		// 2026-11-22): the build menu and the selection panel are the overview's.
 		const bool bHero = King->IsHeroMode();
-		const float M = U(14.f), MapSize = U(266.f);
+		// (2026-12-07: a small map in the hero views, as the owner's mock-up; the overview's a little smaller than it was)
+		const float M = U(Margin), MapSize = U(bHero ? 200.f : 240.f);
 		const FBox2D MapBox(FVector2D(M, View.Y - M - MapSize), FVector2D(M + MapSize, View.Y - M));
 		DrawMinimap(MapBox);
 		if (!bHero)
@@ -813,10 +824,46 @@ void AVLHUD::DrawCastleCard()
 
 // ---------------------------------------------------------------------------- resource bar
 
+void AVLHUD::DrawSunMoon(float X, float Y, float Size, bool bNight)
+{
+	// a crescent moon or a sun with rays, in pixel rows
+	const float R = FMath::Max(3.f, FMath::RoundToFloat(Size * (bNight ? 0.44f : 0.26f)));
+	const float CX = FMath::RoundToFloat(X + Size * 0.5f), CY = FMath::RoundToFloat(Y + Size * 0.5f);
+	const FLinearColor Col = bNight ? FLinearColor(0.93f, 0.93f, 0.88f, 1.f) : GoldBright;
+	BeginRects();
+	for (float DY = -R; DY < R; DY += 1.f)
+	{
+		const float Mid = DY + 0.5f;
+		const float HW = FMath::RoundToFloat(FMath::Sqrt(FMath::Max(R * R - Mid * Mid, 0.f)));
+		float Right = HW;
+		if (bNight)
+		{
+			// (the bite: a circle up and to the right)
+			const float BR = R * 0.86f, BX = R * 0.52f, BY = -R * 0.22f;
+			const float D = Mid - BY;
+			if (FMath::Abs(D) < BR) { Right = FMath::Min(Right, FMath::RoundToFloat(BX - FMath::Sqrt(BR * BR - D * D))); }
+		}
+		Rect(CX - HW, CY + DY, Right + HW, 1.f, Col);
+	}
+	if (!bNight)
+	{
+		const float T = FMath::Max(1.f, FMath::RoundToFloat(Size * 0.09f)), L = FMath::Max(2.f, FMath::RoundToFloat(Size * 0.13f)), G = R + FMath::Max(2.f, FMath::RoundToFloat(Size * 0.08f));
+		Rect(CX - T * 0.5f, CY - G - L, T, L, Col); Rect(CX - T * 0.5f, CY + G, T, L, Col);
+		Rect(CX - G - L, CY - T * 0.5f, L, T, Col); Rect(CX + G, CY - T * 0.5f, L, T, Col);
+		const float Dg = FMath::RoundToFloat(G * 0.72f);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			Rect(CX + ((k & 1) ? Dg : -Dg - T), CY + ((k & 2) ? Dg : -Dg - T), T, T, Col);
+		}
+	}
+	EndRects();
+}
+
 void AVLHUD::DrawTopBar()
 {
 	UVLBattle* Battle = UVLBattle::Get(this);
 	TopBarRect = FBox2D(ForceInit);
+	DevChipRect = FBox2D(ForceInit);
 	if (!Battle || Battle->GetState() == EVLMatch::Idle)
 	{
 		return;
@@ -824,31 +871,43 @@ void AVLHUD::DrawTopBar()
 	const FVLKingdom& K = Battle->GetKingdom(UVLBattle::Mine());
 	FLinearColor EnemyCol = DimInk;
 	const FString Enemy = Battle->EnemyStatus(&EnemyCol);
-	// top-right: controls, pause (drawn last; the bar keeps clear of them)
-	const float Y = U(10.f), BS = U(46.f);
-	const FBox2D PauseBox(FVector2D(View.X - U(14.f) - BS, Y + U(4.f)), FVector2D(View.X - U(14.f), Y + U(4.f) + BS));
+	// (2026-12-07, the owner's mock-up) One slim pill in the middle of the top edge: gold, food, housing, the Builders,
+	// the heroes and the Spy, the time; each group an icon and its number, a faint rule between them. What each number
+	// means, the stores' limits spelled out and the rest are on the groups' cards (Alt / Option held), not on the bar.
+	// Top right: small square buttons (controls, pause) and, in a Test World, the DEV chip (VLHUDDev.cpp).
+	const float Y = U(10.f), H = U(52.f), BS = U(40.f), BY = Y + FMath::RoundToFloat((H - BS) * 0.5f);
+	float Right = View.X - U(Margin);
+	if (const UVLDevTools* Dev = UVLDevTools::Get(this); Dev && Dev->IsAvailable())
+	{
+		const float DW = U(96.f);
+		DevChipRect = FBox2D(FVector2D(Right - DW, BY), FVector2D(Right, BY + BS));
+		Right -= DW + U(8.f);
+	}
+	const FBox2D PauseBox(FVector2D(Right - BS, BY), FVector2D(Right, BY + BS));
 	const FBox2D HelpBox(PauseBox.Min - FVector2D(BS + U(8.f), 0.f), PauseBox.Max - FVector2D(BS + U(8.f), 0.f));
-	// The bar sits in the middle of the view. On a narrow one (4:3, 3:2) its right end would run under the two
-	// buttons: it moves left as far as it has to, and where even the room between the left edge and the buttons is
-	// less than its width, it is drawn smaller (FFit). On a view with room it is where and as it always was.
+	// The bar sits in the middle of the view. On a narrow one (4:3, 3:2) its ends would run under the hero chip or
+	// the buttons: it moves as far as it has to, and where even the room between them is less than its width, it is
+	// drawn smaller (FFit). On a view with room it is in the middle at its design size.
+	const float ResW = 206.f, PopW = 150.f, ClockW = 112.f;
 	auto BarWidth = [&]()
 	{
-		const float EnemyW = Enemy.IsEmpty() ? 0.f : U(12.f) + U(30.f) + TextSize(Enemy, U(17.f), Bold).X + U(14.f);
-		return U(18.f) + 2.f * U(252.f) + U(176.f) + TopChipsWidth() + U(112.f) + EnemyW;
+		const float EnemyW = Enemy.IsEmpty() ? 0.f : U(12.f) + U(28.f) + TextSize(Enemy, U(16.f), Bold).X + U(14.f);
+		return U(20.f) + 2.f * U(ResW) + U(PopW) + TopChipsWidth() + U(ClockW) + EnemyW;
 	};
-	const float BarLeft = U(14.f), BarRight = HelpBox.Min.X - U(10.f);
+	const float BarLeft = HeroChipRect.bIsValid && HeroChipRect.Max.Y > Y + U(4.f) && HeroChipRect.Min.Y < Y + H ? HeroChipRect.Max.X + U(10.f) : U(Margin);
+	const float BarRight = HelpBox.Min.X - U(10.f);
 	TOptional<FFit> Fit;
 	Fit.Emplace(*this, (BarRight - BarLeft) / FMath::Max(BarWidth(), 1.f));
-	const float H = U(54.f);
 	const float W = FMath::Min(BarWidth(), BarRight - BarLeft);
 	const float X = FMath::Max(FMath::Min(FMath::RoundToFloat((View.X - W) * 0.5f), BarRight - W), BarLeft);
 	const FBox2D Bar(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	TopBarRect = Bar;
-	HudPanel(Bar);
-	auto Divider = [&](float AtX) { Fill(AtX, Y + U(11.f), FMath::Max(1.f, U(1.f)), H - U(22.f), A(Bronze, 0.9f)); };
+	RoundBox(Bar, U(RadiusPanel + 4.f), PanelFill, Hairline, FMath::Max(1.f, U(BorderW)));
+	Block(Bar);
+	auto Rule = [&](float AtX) { Fill(AtX, Y + U(13.f), FMath::Max(1.f, U(1.f)), H - U(26.f), Divider); };
 	auto Row = [&](float AtX) { return FBox2D(FVector2D(AtX, Y), FVector2D(AtX + U(400.f), Y + H)); };
 
-	float CX = X + U(18.f);
+	float CX = X + U(20.f);
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const EVLRes Res = i == 0 ? EVLRes::Gold : EVLRes::Food;
@@ -856,25 +915,27 @@ void AVLHUD::DrawTopBar()
 		const float Pulse = K.Pulse[i];
 		// Refused purchase: the counter that fell short shakes and burns red. Income landing: the icon swells.
 		const float Shake = Flash > 0.f ? FMath::RoundToFloat(FMath::Sin(float(Now) * 62.f) * U(5.f) * Flash) : 0.f;
-		const float IS = U(30.f) + (Pulse > 0.5f ? U(4.f) : 0.f);
-		Icon(i == 0 ? EVLIcon::Coin : EVLIcon::Food, CX + Shake - (IS - U(30.f)) * 0.5f, Y + (H - IS) * 0.5f, IS);
+		const float IS = U(28.f) + (Pulse > 0.5f ? U(4.f) : 0.f);
+		Icon(i == 0 ? EVLIcon::Coin : EVLIcon::Food, CX + Shake - (IS - U(28.f)) * 0.5f, Y + (H - IS) * 0.5f, IS);
 		const FLinearColor BaseCol = i == 0 ? GoldBright : FoodColor;
-		// the stores' limit (the castle's level): shown beside the amount, amber when full (income is being lost)
+		// the stores' limit (the castle's level): small beside the amount, amber when full (income is being lost);
+		// under them, smaller still, what comes in a minute
 		const int32 Have = Battle->GetStock(UVLBattle::Mine(), Res), Store = Battle->GetStorage(UVLBattle::Mine(), Res);
 		const bool bFull = Have >= Store;
 		const FLinearColor Color = FMath::Lerp(FMath::Lerp(bFull ? Amber : Parchment, BaseCol, bFull ? 0.f : 0.35f + 0.65f * Pulse), Refuse, FMath::Clamp(Flash * 1.4f, 0.f, 1.f));
-		const float AW = TextIn(Row(CX + Shake + U(38.f)), FString::FromInt(Have), U(25.f), Color, AlignLeft, Bold);
-		const float SW = TextIn(Row(CX + U(40.f) + AW), FString::Printf(TEXT("/%d"), Store), U(14.f), bFull ? Amber : DimInk, AlignLeft);
-		TextIn(Row(CX + U(48.f) + AW + SW), FString::Printf(TEXT("+%.0f/min"), Battle->GetIncomePerMinute(UVLBattle::Mine(), Res)), U(14.f), DimInk, AlignLeft);
-		if (bInputOpen && bMouse && FBox2D(FVector2D(CX - U(8.f), Y), FVector2D(CX + U(200.f), Y + H)).IsInside(Mouse))
+		const float TX = CX + U(38.f);
+		const float AW = Text(Thousands(Have), TX + Shake, Y + U(6.f), U(20.f), Color, AlignLeft, Bold);
+		Text(FString::Printf(TEXT("/ %s"), *Thousands(Store)), TX + AW + U(5.f), Y + U(12.f), U(13.f), bFull ? Amber : DimInk);
+		Text(FString::Printf(TEXT("+%s/min"), *Thousands(FMath::RoundToInt(Battle->GetIncomePerMinute(UVLBattle::Mine(), Res)))), TX, Y + U(30.f), U(12.f), DimInk);
+		if (bInputOpen && bMouse && FBox2D(FVector2D(CX - U(8.f), Y), FVector2D(CX + U(ResW) - U(20.f), Y + H)).IsInside(Mouse))
 		{
 			SetTooltip(FBox2D(FVector2D(CX, Y), FVector2D(CX, Y + H + U(4.f))), i == 0 ? TEXT("Gold") : TEXT("Food"),
 				{ i == 0 ? TEXT("Pays for raising buildings a level. Dug by Gold Mines.") : TEXT("Pays for troops. Grown by Farms."),
 				  FString::Printf(TEXT("Your stores hold %d; income beyond that is lost."), Store),
 				  i == 0 ? TEXT("Raise the castle (or a Treasury) to hold more.") : TEXT("Raise the castle (or a Granary) to hold more.") });
 		}
-		CX += U(252.f);
-		Divider(CX - U(12.f));
+		CX += U(ResW);
+		Rule(CX - U(13.f));
 	}
 
 	// population: housing taken (troops alive + the ones paid for and still training: their place is held for them)
@@ -882,38 +943,59 @@ void AVLHUD::DrawTopBar()
 	{
 		const int32 Pop = Battle->GetPopulation(UVLBattle::Mine()), Queued = Battle->GetQueuedPopulation(UVLBattle::Mine()), Cap = Battle->GetPopulationCap(UVLBattle::Mine());
 		const int32 Taken = Pop + Queued;
-		Icon(EVLIcon::Pop, CX, Y + (H - U(30.f)) * 0.5f, U(30.f));
+		Icon(EVLIcon::Pop, CX, Y + (H - U(26.f)) * 0.5f, U(26.f));
 		const FLinearColor Color = Taken >= Cap ? Amber : Parchment;
-		TextIn(Row(CX + U(38.f)), FString::Printf(TEXT("%d/%d"), Taken, Cap), U(23.f), Color, AlignLeft, Bold);
-		if (bInputOpen && bMouse && FBox2D(FVector2D(CX - U(8.f), Y), FVector2D(CX + U(160.f), Y + H)).IsInside(Mouse))
+		TextIn(Row(CX + U(34.f)), FString::Printf(TEXT("%d / %d"), Taken, Cap), U(20.f), Color, AlignLeft, Bold);
+		if (bInputOpen && bMouse && FBox2D(FVector2D(CX - U(8.f), Y), FVector2D(CX + U(PopW) - U(20.f), Y + H)).IsInside(Mouse))
 		{
 			SetTooltip(FBox2D(FVector2D(CX, Y), FVector2D(CX, Y + H + U(4.f))), TEXT("Population"), {
 				FString::Printf(TEXT("%d in the field, %d in training, %d free."), Pop, Queued, FMath::Max(0, Cap - Taken)),
 				TEXT("A troop takes its place when you pay for it."), TEXT("Farms and the castle house troops.") });
 		}
-		CX += U(176.f);
-		Divider(CX - U(12.f));
+		CX += U(PopW);
+		Rule(CX - U(13.f));
 	}
 
-	// the hero, the Builders and the Spy (the main game's Builders and Scout counters; VLHUDBuild.cpp)
+	// the Builders, the heroes and the Spy (VLHUDBuild.cpp)
 	DrawTopChips(CX, Y, H);
 	CX += TopChipsWidth();
 
-	// match clock
-	Icon(EVLIcon::Clock, CX, Y + (H - U(24.f)) * 0.5f, U(24.f));
-	TextIn(Row(CX + U(31.f)), Clock(Battle->GetClock()), U(21.f), Parchment, AlignLeft, Bold);
-	CX += U(112.f);
+	// the time of day with a moon or a sun (a map with no sun: the match's clock); the match's clock is on its card
+	{
+		const UVLDayNight* DN = UVLDayNight::Get(this);
+		const bool bDay = DN && DN->IsRunning();
+		FString Shown = Clock(Battle->GetClock());
+		if (bDay)
+		{
+			// (the cycle's 1200 s as a 24-hour clock: 0 sunrise is 6:00, 600 sunset 18:00; UVLDevTools::DescribeTime)
+			const int32 Minutes = FMath::FloorToInt(FMath::Fmod(DN->GetTime() / UVLDayNight::CycleSeconds * 24.f * 60.f + 6.f * 60.f, 24.f * 60.f));
+			Shown = FString::Printf(TEXT("%d:%02d"), Minutes / 60, Minutes % 60);
+			DrawSunMoon(CX, Y + (H - U(24.f)) * 0.5f, U(24.f), DN->Night() > 0.5f);
+		}
+		else
+		{
+			Icon(EVLIcon::Clock, CX, Y + (H - U(22.f)) * 0.5f, U(22.f));
+		}
+		TextIn(Row(CX + U(32.f)), Shown, U(20.f), Parchment, AlignLeft, Bold);
+		if (bInputOpen && bMouse && FBox2D(FVector2D(CX - U(8.f), Y), FVector2D(CX + U(ClockW) - U(14.f), Y + H)).IsInside(Mouse))
+		{
+			SetTooltip(FBox2D(FVector2D(CX, Y), FVector2D(CX, Y + H + U(4.f))), bDay ? TEXT("Time of day") : TEXT("Match clock"), {
+				FString::Printf(TEXT("The match has run %s."), *Clock(Battle->GetClock())),
+				TEXT("A day is 20 minutes: 10 of daylight, 10 of night.") });
+		}
+		CX += U(ClockW);
+	}
 
 	// the enemy: ready in m:ss, watching, attacking (pulsing red)
 	if (!Enemy.IsEmpty())
 	{
-		Divider(CX - U(12.f));
+		Rule(CX - U(12.f));
 		const bool bAttack = Enemy.StartsWith(TEXT("Enemy attacking"));
 		// dim, amber under a minute, pulsing red while an attack is out
 		FLinearColor Col = EnemyCol.R > 0.99f ? Amber : DimInk;
 		if (bAttack) { Col = FMath::Lerp(Refuse, GoldBright, 0.5f + 0.5f * FMath::Sin(float(Now) * 6.f)); }
-		Icon(EVLIcon::RecruitFlag, CX, Y + (H - U(24.f)) * 0.5f, U(24.f), FLinearColor::White, true);
-		TextIn(Row(CX + U(30.f)), Enemy, U(17.f), Col, AlignLeft, Bold);
+		Icon(EVLIcon::RecruitFlag, CX, Y + (H - U(22.f)) * 0.5f, U(22.f), FLinearColor::White, true);
+		TextIn(Row(CX + U(28.f)), Enemy, U(16.f), Col, AlignLeft, Bold);
 		if (bInputOpen && bMouse && FBox2D(FVector2D(CX - U(8.f), Y), FVector2D(Bar.Max.X, Y + H)).IsInside(Mouse))
 		{
 			SetTooltip(FBox2D(FVector2D(CX, Y), FVector2D(CX, Y + H + U(4.f))), TEXT("The enemy"), {
@@ -941,39 +1023,51 @@ void AVLHUD::DrawTopBar()
 float AVLHUD::DrawHints(float Y)
 {
 	const UVLCommand* Command = UVLCommand::Get(this);
-	if (!Command || !King || King->IsHeroMode())
+	if (!Command || !King)
 	{
 		return Y;
 	}
-	FString Hint;
+	if (King->IsHeroMode())
+	{
+		// (command mode's sign stands under the top bar in the hero view: DrawCommandSign; the alerts go under it)
+		return King->IsCommandMode() && !King->IsDead() ? Y + U(30.f) + U(8.f) : Y;
+	}
+	// (2026-12-07) What a click does now, in an armed mode or placing a building: a small pill that names it and, under
+	// it, its keys as keycaps (the long line of the old hint is gone; F1 lists every key)
+	typedef TPair<FString, FString> FHint;
+	FString Title;
+	TArray<FHint> Keys;
 	EVLIcon Which = EVLIcon::Swords;
 	FLinearColor Accent = Refuse;
 	switch (Command->GetArmed())
 	{
-	case EVLArm::AttackGround: Hint = TEXT("Attack ground    LMB the ground: the archers shoot there   ·   A: attack-move   ·   RMB / Esc cancel"); break;
-	case EVLArm::AttackMove: Hint = TEXT("Attack-move    LMB a destination or a foe   ·   Shift + LMB: more points   ·   RMB / Esc cancel"); break;
-	case EVLArm::Patrol: Hint = TEXT("Patrol    LMB: between here and there   ·   Shift + LMB: one more point   ·   RMB / Esc cancel"); Which = EVLIcon::Patrol; Accent = Amber; break;
-	case EVLArm::Guard: Hint = TEXT("Guard    LMB one of your buildings or units (a troop in a platoon: the platoon)   ·   RMB / Esc cancel"); Which = EVLIcon::Shield; Accent = Gold; break;
-	case EVLArm::Unload: Hint = TEXT("Unload    LMB the ground: they land and go there   ·   RMB / Esc cancel"); Which = EVLIcon::ChevronDown; Accent = Gold; break;
+	case EVLArm::AttackGround: Title = TEXT("Attack ground"); Keys = { FHint(TEXT("LMB"), TEXT("Shoot there")), FHint(TEXT("A"), TEXT("Attack-move")), FHint(TEXT("Esc"), TEXT("Cancel")) }; break;
+	case EVLArm::AttackMove: Title = TEXT("Attack-move"); Keys = { FHint(TEXT("LMB"), TEXT("Go there")), FHint(TEXT("Shift LMB"), TEXT("More points")), FHint(TEXT("Esc"), TEXT("Cancel")) }; break;
+	case EVLArm::Patrol: Title = TEXT("Patrol"); Keys = { FHint(TEXT("LMB"), TEXT("Between here and there")), FHint(TEXT("Shift LMB"), TEXT("One more point")), FHint(TEXT("Esc"), TEXT("Cancel")) }; Which = EVLIcon::Patrol; Accent = Amber; break;
+	case EVLArm::Guard: Title = TEXT("Guard"); Keys = { FHint(TEXT("LMB"), TEXT("A building or unit of yours")), FHint(TEXT("Esc"), TEXT("Cancel")) }; Which = EVLIcon::Shield; Accent = Gold; break;
+	case EVLArm::Unload: Title = TEXT("Unload"); Keys = { FHint(TEXT("LMB"), TEXT("Land there")), FHint(TEXT("Esc"), TEXT("Cancel")) }; Which = EVLIcon::ChevronDown; Accent = Gold; break;
 	default: break;
 	}
 	if (Command->IsPatrolDrafting())
 	{
-		Hint = FString::Printf(TEXT("Patrol    LMB: drop point %d   ·   Enter: start (%d point%s)   ·   RMB / Esc cancel"), Command->GetPatrolDraft().Num() + 1, Command->GetPatrolDraft().Num(),
-			Command->GetPatrolDraft().Num() == 1 ? TEXT("") : TEXT("s"));
+		const int32 N = Command->GetPatrolDraft().Num();
+		Title = FString::Printf(TEXT("Patrol  ·  %d point%s"), N, N == 1 ? TEXT("") : TEXT("s"));
+		Keys = { FHint(TEXT("LMB"), FString::Printf(TEXT("Point %d"), N + 1)), FHint(TEXT("Enter"), TEXT("Start")), FHint(TEXT("Esc"), TEXT("Cancel")) };
 		Which = EVLIcon::Patrol;
 		Accent = Amber;
 	}
 	if (const UVLConstruction* Construction = UVLConstruction::Get(this); Construction && Construction->IsPlacing())
 	{
-		Hint = FString::Printf(TEXT("Placing: %s    LMB place   ·   Shift + LMB place more   ·   T rotate   ·   RMB / Esc cancel   ·   Q / E: it turns with the view"), VLRules::Name(Construction->GetPlacing()));
+		Title = FString::Printf(TEXT("Placing  ·  %s"), VLRules::Name(Construction->GetPlacing()));
+		Keys = { FHint(TEXT("LMB"), TEXT("Place")), FHint(TEXT("Shift LMB"), TEXT("Place more")), FHint(TEXT("T"), TEXT("Rotate")), FHint(TEXT("Esc"), TEXT("Cancel")) };
 		Which = EVLIcon::Hammer;
 		Accent = Gold;
 	}
-	if (!Hint.IsEmpty())
+	if (!Title.IsEmpty())
 	{
-		const FBox2D Box = Pill(Hint, View.X * 0.5f, Y, U(16.f), Which, Accent);
-		Y = Box.Max.Y + U(6.f);
+		const FBox2D Box = Pill(Title, View.X * 0.5f, Y, U(15.f), Which, Accent);
+		const FBox2D Row = HintRow(Keys, View.X * 0.5f, Box.Max.Y + U(6.f), AlignCentre, 0.95f);
+		Y = Row.Max.Y + U(8.f);
 	}
 	return Y;
 }
@@ -1110,8 +1204,10 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 	{
 		return;
 	}
-	HudPanel(Box);
-	const float In = U(7.f);
+	// (2026-12-07: a thin gold frame round the picture, an N on the edge that is north)
+	RoundBox(Box, U(RadiusButton), PanelFill, Hairline, FMath::Max(1.f, U(BorderW)));
+	Block(Box);
+	const float In = U(5.f);
 	MapRect = FBox2D(Box.Min + FVector2D(In, In), Box.Max - FVector2D(In, In));
 	const FVector2D Size = MapRect.GetSize();
 	// the ground the grid covers, made square round its middle
@@ -1374,7 +1470,16 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 			}
 		}
 	}
-	Outline(MapRect, A(Bronze, 0.9f), FMath::Max(1.f, U(1.f)));
+	Outline(MapRect, HairlineDim, FMath::Max(1.f, U(1.f)));
+	{
+		// north is the plans' +Y, the world's -Y (yaw -90): on the edge of the map that looks that way
+		const int32 Quarter = ((FMath::RoundToInt((-90.f - MapYaw) / 90.f) % 4) + 4) % 4;      // 0 up, 1 right, 2 down, 3 left
+		const FVector2D C = Box.GetCenter();
+		const FVector2D At = Quarter == 0 ? FVector2D(C.X, Box.Min.Y) : (Quarter == 1 ? FVector2D(Box.Max.X, C.Y) : (Quarter == 2 ? FVector2D(C.X, Box.Max.Y) : FVector2D(Box.Min.X, C.Y)));
+		const float NR = U(9.f);
+		RoundBox(FBox2D(At - FVector2D(NR, NR), At + FVector2D(NR, NR)), NR, FLinearColor(PanelFill.R, PanelFill.G, PanelFill.B, 0.96f), Hairline, FMath::Max(1.f, U(1.f)));
+		TextIn(FBox2D(At - FVector2D(NR, NR), At + FVector2D(NR, NR)), TEXT("N"), U(11.f), KeyText, AlignCentre, Bold, 0.f, false);
+	}
 
 	// LMB (and drag): look there. RMB: send the selection there (or move a barracks' / range's rally point).
 	const FBtn B = Button(MapRect, VLId::Minimap);
@@ -1469,8 +1574,34 @@ void AVLHUD::DrawSelectionPanel(float X, float Bottom, float Room)
 	}
 	// Less room than that (a 3:2 or 4:3 view, where the platoon panel stands closer): the whole panel, its cards and
 	// its text are drawn smaller, by as much as it takes to end short of the platoon panel. With room: as designed.
+	// (2026-12-07) It folds: a tab on its top edge puts it away to one line (what is selected), the same tab brings it
+	// back; remembered in the settings. The keys of its buttons work either way.
+	if (bSelectionFolded)
+	{
+		const FVLBuildingState* St = Building && Battle ? Battle->FindBuilding(Building) : nullptr;
+		const FString What = Building ? (St ? St->Name : FString(TEXT("Building"))) : (Units.Num() == 1 ? Units[0]->GetDisplayName() : FString::Printf(TEXT("%d selected"), Units.Num()));
+		const float CW = U(16.f) + TextSize(What, U(15.f), Bold).X + U(14.f) + U(18.f) + U(12.f);
+		const FBox2D C(FVector2D(X, Bottom - U(ChipH)), FVector2D(X + CW, Bottom));
+		Block(C);
+		const FBtn B = Button(C, VLId::Fold);
+		Chip(C, B.Hot);
+		TextIn(FBox2D(C.Min + FVector2D(U(16.f), 0.f), C.Max), What, U(15.f), Parchment, AlignLeft, Bold);
+		Icon(EVLIcon::ChevronUp, C.Max.X - U(12.f) - U(18.f), C.Min.Y + (U(ChipH) - U(18.f)) * 0.5f, U(18.f), FLinearColor(1.f, 1.f, 1.f, 0.7f + 0.3f * B.Hot));
+		if (B.bHover) { SetTooltip(C, TEXT("Selection"), { TEXT("Click: the selection's panel (its numbers and buttons).") }); }
+		if (B.bClicked) { Click(); bSelectionFolded = false; SaveSettings(); }
+		return;
+	}
 	const FFit Fit(*this, Room / FMath::Max(U(DesignW), 1.f));
 	const FBox2D Panel(FVector2D(X, Bottom - U(152.f)), FVector2D(X + FMath::Min(U(DesignW), FMath::Max(Room, 1.f)), Bottom));
+	{
+		const FBox2D Tab(FVector2D(Panel.Min.X + U(14.f), Panel.Min.Y - U(20.f)), FVector2D(Panel.Min.X + U(14.f) + U(44.f), Panel.Min.Y + FMath::Max(1.f, U(BorderW))));
+		Block(Tab);
+		const FBtn B = Button(Tab, VLId::Fold);
+		RoundBox(Tab, U(RadiusButton), FMath::Lerp(PanelFill, ButtonHot, B.Hot * 0.6f), FMath::Lerp(Hairline, GoldBright, B.Hot), FMath::Max(1.f, U(BorderW)));
+		Icon(EVLIcon::ChevronDown, Tab.GetCenter().X - U(8.f), Tab.Min.Y + U(2.f), U(16.f), FLinearColor(1.f, 1.f, 1.f, 0.7f + 0.3f * B.Hot));
+		if (B.bHover) { SetTooltip(Tab, TEXT("Fold"), { TEXT("Click: put the selection's panel away (one line stays).") }); }
+		if (B.bClicked) { Click(); bSelectionFolded = true; SaveSettings(); }
+	}
 	HudPanel(Panel);
 	if (Building) { DrawBuildingSelection(Panel, Building); }
 	else { DrawTroopSelection(Panel, Units); }
@@ -2192,7 +2323,11 @@ void AVLHUD::DrawPlatoonPanel()
 		return;
 	}
 	const int32 Num = UVLCommand::MaxPlatoons;
-	const float W = U(292.f), HeaderH = U(34.f), RowH = U(56.f), EmptyH = U(28.f), Gap = U(4.f), Pad = U(8.f);
+	// (2026-12-07) Folded (as it is until its chevron is clicked; remembered in the settings): a strip of the platoons'
+	// numbers, each in its colour with its health as a tick under it; a click on a number selects that platoon. Open:
+	// a row for each platoon there is (its troops, health, formation, stance, the recruits' flag, disband).
+	const bool bPlatoonsCollapsed = !bPlatoonsOpen;
+	const float W = U(292.f), HeaderH = U(34.f), RowH = U(56.f), EmptyH = U(26.f), Gap = U(4.f), Pad = U(8.f);
 
 	struct FInfo { TArray<AVLKing*> Members; int32 Swords = 0, Archers = 0, Kings = 0, Others = 0, Engaged = 0; float Health = 0.f; };
 	TArray<FInfo, TInlineAllocator<6>> Infos;
@@ -2214,9 +2349,60 @@ void AVLHUD::DrawPlatoonPanel()
 		}
 		Info.Health = Info.Members.Num() > 0 ? Info.Health / Info.Members.Num() : 0.f;
 		Formed += Info.Members.Num() > 0 ? 1 : 0;
-		if (!bPlatoonsCollapsed) { Height += (Info.Members.Num() > 0 ? RowH : EmptyH) + Gap; }
+		if (!bPlatoonsCollapsed && Info.Members.Num() > 0) { Height += RowH + Gap; }
 	}
-	const float X = View.X - U(14.f) - W, Y = View.Y - U(14.f) - Height;
+	if (!bPlatoonsCollapsed && Formed < Num) { Height += EmptyH; }
+	if (bPlatoonsCollapsed)
+	{
+		const float Cell = U(30.f), CG = U(4.f), CH = U(ChipH), ChevW = U(30.f);
+		const float SW = U(8.f) + Formed * (Cell + CG) + ChevW + (Formed == 0 ? U(22.f) : 0.f);
+		const FBox2D Strip(FVector2D(View.X - U(Margin) - SW, View.Y - U(Margin) - CH), FVector2D(View.X - U(Margin), View.Y - U(Margin)));
+		PlatoonRect = Strip;
+		Block(Strip);
+		TArray<AVLKing*> Sel;
+		Command->GetSelection(Sel);
+		const int32 Selected = Command->PlatoonOf(Sel);
+		float CX = Strip.Min.X + U(8.f);
+		// (the numbers claim their clicks before the strip's own button does)
+		TArray<FBtn, TInlineAllocator<6>> Cells;
+		for (int32 i = 0; i < Num; ++i)
+		{
+			if (Infos[i].Members.Num() > 0) { Cells.Add(Button(FBox2D(FVector2D(CX + Cells.Num() * (Cell + CG), Strip.Min.Y), FVector2D(CX + Cells.Num() * (Cell + CG) + Cell, Strip.Max.Y)), VLId::Slot + i * 5)); }
+		}
+		const FBtn SB = Button(Strip, VLId::Fold + 2);
+		Chip(Strip, SB.Hot);
+		if (Formed == 0) { Icon(EVLIcon::Pop, CX, Strip.Min.Y + (CH - U(18.f)) * 0.5f, U(18.f), FLinearColor(1.f, 1.f, 1.f, 0.6f)); }
+		int32 k = 0;
+		for (int32 i = 0; i < Num; ++i)
+		{
+			const FInfo& Info = Infos[i];
+			if (Info.Members.Num() == 0) { continue; }
+			const FBtn& B = Cells[k++];
+			const FBox2D C(FVector2D(CX, Strip.Min.Y + U(5.f)), FVector2D(CX + Cell, Strip.Max.Y - U(5.f)));
+			const FLinearColor PCol = PlatoonColor(i);
+			const bool bSel = Selected == i;
+			RoundBox(C, U(5.f), bSel ? ActiveFill : FLinearColor(PCol.R * 0.22f, PCol.G * 0.22f, PCol.B * 0.22f, 0.85f + 0.1f * B.Hot),
+				Info.Engaged > 0 ? A(Refuse, 0.65f + 0.35f * FMath::Sin(float(Now) * 8.f)) : (bSel ? GoldBright : A(PCol, 0.55f + 0.45f * B.Hot)), FMath::Max(1.f, U(1.f)));
+			TextIn(FBox2D(C.Min, C.Max - FVector2D(0.f, U(4.f))), FString::FromInt(i + 1), U(15.f), PCol, AlignCentre, Bold, 0.f, false);
+			Meter(C.Min.X + U(5.f), C.Max.Y - U(6.f), Cell - U(10.f), FMath::Max(2.f, U(3.f)), Info.Health, Health(Info.Health));
+			if (B.bHover)
+			{
+				SetTooltip(C, FString::Printf(TEXT("Platoon %d   ·   %s"), i + 1, KindName(Info.Swords, Info.Archers, Info.Kings, Info.Others)), {
+					FString::Printf(TEXT("%d troops  ·  %d%% health%s"), Info.Members.Num(), FMath::RoundToInt(Info.Health * 100.f), Info.Engaged > 0 ? TEXT("  ·  fighting") : TEXT("")),
+					FString::Printf(TEXT("Click or press %d to select it. The chevron opens the platoons' panel."), i + 1) });
+			}
+			if (B.bClicked) { Click(); King->SelectPlatoon(i, true); }
+			CX += Cell + CG;
+		}
+		Icon(EVLIcon::ChevronUp, Strip.Max.X - U(8.f) - U(18.f), Strip.Min.Y + (CH - U(18.f)) * 0.5f, U(18.f), FLinearColor(1.f, 1.f, 1.f, 0.7f + 0.3f * SB.Hot));
+		if (SB.bHover && !Cells.ContainsByPredicate([](const FBtn& B) { return B.bHover; }))
+		{
+			SetTooltip(Strip, FString::Printf(TEXT("Platoons   ·   %d of %d"), Formed, Num), { TEXT("Click: the platoons' panel (formation, stance, recruits, disband)."), TEXT("Ctrl + 1-6 forms a platoon of the selection.") });
+		}
+		if (SB.bClicked) { Click(); bPlatoonsOpen = true; SaveSettings(); }
+		return;
+	}
+	const float X = View.X - U(Margin) - W, Y = View.Y - U(Margin) - Height;
 	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + Height));
 	PlatoonRect = Box;
 	HudPanel(Box);
@@ -2226,16 +2412,12 @@ void AVLHUD::DrawPlatoonPanel()
 	const FBtn HB = Button(Header, VLId::PlatoonHeader);
 	TextIn(FBox2D(Header.Min + FVector2D(U(14.f), U(2.f)), Header.Max), TEXT("PLATOONS"), U(15.f), FMath::Lerp(Gold, GoldBright, HB.Hot), AlignLeft, Bold, U(2.f));
 	TextIn(FBox2D(Header.Min + FVector2D(U(124.f), U(2.f)), Header.Max), FString::Printf(TEXT("%d / %d"), Formed, Num), U(14.f), DimInk, AlignLeft);
-	Icon(bPlatoonsCollapsed ? EVLIcon::ChevronUp : EVLIcon::ChevronDown, Header.Max.X - U(30.f), Header.Min.Y + U(9.f), U(18.f), FLinearColor(1.f, 1.f, 1.f, 0.7f + 0.3f * HB.Hot));
+	Icon(EVLIcon::ChevronDown, Header.Max.X - U(30.f), Header.Min.Y + U(9.f), U(18.f), FLinearColor(1.f, 1.f, 1.f, 0.7f + 0.3f * HB.Hot));
 	if (HB.bClicked)
 	{
 		Click();
-		bPlatoonsCollapsed = !bPlatoonsCollapsed;
+		bPlatoonsOpen = false;
 		SaveSettings();
-	}
-	if (bPlatoonsCollapsed)
-	{
-		return;
 	}
 
 	TArray<AVLKing*> Sel;
@@ -2246,17 +2428,14 @@ void AVLHUD::DrawPlatoonPanel()
 	{
 		const FInfo& Info = Infos[i];
 		const bool bExists = Info.Members.Num() > 0;
-		const float H = bExists ? RowH : EmptyH;
+		if (!bExists)
+		{
+			continue;       // (no row for a platoon that is not formed: one line under the rows says how to form one)
+		}
+		const float H = RowH;
 		const FBox2D Row(FVector2D(X + Pad, RY), FVector2D(X + W - Pad, RY + H));
 		RY += H + Gap;
 		const FBox2D Badge(Row.Min, FVector2D(Row.Min.X + U(26.f), Row.Max.Y));
-		if (!bExists)
-		{
-			Fill(Row.Min.X, Row.Min.Y, Row.Max.X - Row.Min.X, H, A(Inset, 0.6f));
-			TextIn(Badge, FString::FromInt(i + 1), U(16.f), A(DimInk, 0.7f), AlignCentre, Bold);
-			TextIn(FBox2D(Row.Min + FVector2D(U(34.f), 0.f), Row.Max), FString::Printf(TEXT("Ctrl+%d to form"), i + 1), U(14.f), A(DimInk, 0.75f), AlignLeft);
-			continue;
-		}
 
 		// the small buttons (formation, stance, the recruits' flag, disband) claim their clicks before the row itself does
 		const int32 NSmall = 4;
@@ -2272,14 +2451,11 @@ void AVLHUD::DrawPlatoonPanel()
 		}
 		const FBtn RB = Button(Row, VLId::Slot + i * 5);
 		const bool bSelected = Selected == i;
-		Fill(Row.Min.X, Row.Min.Y, Row.Max.X - Row.Min.X, H, bSelected ? FLinearColor(0.20f, 0.155f, 0.05f, 0.95f) : FMath::Lerp(Inset, ButtonHot, RB.Hot * 0.7f));
-		if (bSelected) { Outline(Row, Gold, FMath::Max(1.f, U(1.f))); }
+		RoundBox(Row, U(RadiusButton), bSelected ? ActiveFill : FMath::Lerp(A(Inset, 0.7f), ButtonHot, RB.Hot * 0.7f), bSelected ? Gold : HairlineDim, FMath::Max(1.f, U(1.f)));
 		// the platoon's own colour: the badge behind its number (and its tag over the troops); engaged, the edge burns
 		const FLinearColor PCol = PlatoonColor(i);
-		Fill(Row.Min.X, Row.Min.Y, U(5.f), H, Info.Engaged > 0 ? A(Refuse, 0.65f + 0.35f * FMath::Sin(float(Now) * 8.f)) : PCol);
-		Fill(Badge.Min.X + U(6.f), Badge.Min.Y + U(6.f), Badge.Max.X - Badge.Min.X - U(3.f), H - U(12.f), FLinearColor(PCol.R * 0.28f, PCol.G * 0.28f, PCol.B * 0.28f, 0.95f));
-		Outline(FBox2D(Badge.Min + FVector2D(U(6.f), U(6.f)), FVector2D(Badge.Max.X + U(3.f), Badge.Max.Y - U(6.f))), PCol, FMath::Max(1.f, U(1.f)));
-		TextIn(FBox2D(Badge.Min + FVector2D(U(4.5f), 0.f), Badge.Max + FVector2D(U(4.5f), 0.f)), FString::FromInt(i + 1), U(20.f), PCol, AlignCentre, Black);
+		RoundBox(FBox2D(FVector2D(Row.Min.X + U(3.f), Row.Min.Y + U(8.f)), FVector2D(Row.Min.X + U(6.f), Row.Max.Y - U(8.f))), U(2.f), Info.Engaged > 0 ? A(Refuse, 0.65f + 0.35f * FMath::Sin(float(Now) * 8.f)) : PCol);
+		TextIn(FBox2D(Badge.Min + FVector2D(U(5.5f), 0.f), Badge.Max + FVector2D(U(5.5f), 0.f)), FString::FromInt(i + 1), U(20.f), PCol, AlignCentre, Black);
 		if (Info.Kings > 0 || (Info.Others == 0 && (Info.Swords == 0 || Info.Archers == 0)))
 		{
 			Portrait(Info.Kings > 0 ? EVLPortrait::King : (Info.Swords == 0 ? EVLPortrait::Archer : EVLPortrait::Swordsman), Row.Min.X + U(31.f), Row.Min.Y + (H - U(32.f)) * 0.5f, U(32.f));
@@ -2377,6 +2553,10 @@ void AVLHUD::DrawPlatoonPanel()
 				FString::Printf(TEXT("Click or press %d to select; twice to go there. ") VL_ALT_KEY TEXT(" + click: the selection guards it."), i + 1) });
 		}
 	}
+	if (Formed < Num)
+	{
+		TextIn(FBox2D(FVector2D(X, RY), FVector2D(X + W, RY + EmptyH - U(4.f))), Formed == 0 ? TEXT("Ctrl + 1-6: a platoon of the selection") : TEXT("Ctrl + 1-6: one more of the selection"), U(13.f), A(DimInk, 0.85f), AlignCentre);
+	}
 }
 
 // ---------------------------------------------------------------------------- this game's own: the hero view
@@ -2393,10 +2573,14 @@ void AVLHUD::DrawHeroBits()
 		const float L = U(7.f), G = U(4.f), T = FMath::Max(1.f, U(2.f));
 		if (King->IsFirstPersonView())
 		{
-			// first person (V): a small dot in the middle of the view, with a dark rim so it reads on the sky and on snow
-			const float D = FMath::Max(2.f, FMath::RoundToFloat(U(4.f)));
-			Fill(FMath::RoundToFloat(CX - D * 0.5f) - 1.f, FMath::RoundToFloat(CY - D * 0.5f) - 1.f, D + 2.f, D + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.45f));
-			Fill(FMath::RoundToFloat(CX - D * 0.5f), FMath::RoundToFloat(CY - D * 0.5f), D, D, Cross);
+			// first person (V): a small thin cross with an open middle (the owner's mock-up, 2026-12-07), a dark rim
+			// round each tick so it reads on the sky and on snow
+			const float FL = FMath::Max(3.f, FMath::RoundToFloat(U(6.f))), FG = FMath::Max(2.f, FMath::RoundToFloat(U(5.f))), FT = FMath::Max(1.f, FMath::RoundToFloat(U(1.5f)));
+			const float PX = FMath::RoundToFloat(CX), PY = FMath::RoundToFloat(CY), HT = FMath::FloorToFloat(FT * 0.5f);
+			const FLinearColor Rim(0.f, 0.f, 0.f, 0.40f);
+			const float Ticks[4][4] = { { PX - FG - FL, PY - HT, FL, FT }, { PX + FG, PY - HT, FL, FT }, { PX - HT, PY - FG - FL, FT, FL }, { PX - HT, PY + FG, FT, FL } };
+			for (const float* K : Ticks) { Fill(K[0] - 1.f, K[1] - 1.f, K[2] + 2.f, K[3] + 2.f, Rim); }
+			for (const float* K : Ticks) { Fill(K[0], K[1], K[2], K[3], Cross); }
 		}
 		else
 		{
@@ -2474,15 +2658,9 @@ void AVLHUD::DrawHeroBits()
 				CmdC->GetPatrolDraftUnits(Who);
 				SubLine = FString::Printf(TEXT("PATROL for %d  ·  Left click: drop point %d at the crosshair  ·  Enter: start  ·  Right click / Esc: cancel"), Who.Num(), CmdC->GetPatrolDraft().Num() + 1);
 			}
-			const float TS = U(17.f), SS = U(13.f);
-			const float W = FMath::Max(TextSize(Title, TS, Bold).X + U(40.f), TextSize(SubLine, SS).X + U(32.f)), H = U(52.f);
-			const float Y0 = TopBarRect.bIsValid ? TopBarRect.Max.Y + U(8.f) : U(10.f);
-			const FBox2D B(FVector2D(FMath::RoundToFloat(View.X * 0.5f - W * 0.5f), Y0), FVector2D(FMath::RoundToFloat(View.X * 0.5f + W * 0.5f), Y0 + H));
-			const float Pulse = 0.5f + 0.5f * FMath::Sin(float(GetWorld()->GetRealTimeSeconds()) * 3.f);
-			Fill(B.Min.X - U(2.f), B.Min.Y - U(2.f), B.Max.X - B.Min.X + U(4.f), B.Max.Y - B.Min.Y + U(4.f), A(GoldBright, 0.55f + 0.35f * Pulse));
-			Panel(B, false, 0.92f);
-			TextIn(FBox2D(B.Min, FVector2D(B.Max.X, B.Min.Y + U(28.f))), Title, TS, GoldBright, AlignCentre, Bold);
-			TextIn(FBox2D(FVector2D(B.Min.X, B.Min.Y + U(26.f)), B.Max), SubLine, SS, Parchment, AlignCentre);
+			// (2026-12-07: the sign is a small pulsing chip; its long line of how the mouse commands is on the open hero
+			// card, and the keys that matter are under the health bar: VLHUDHero.cpp)
+			DrawCommandSign(SubLine);
 		}
 		// (at the crosshair: the mouse still looks round in command mode; the pointer with C's postcard)
 		float MX = View.X * 0.5f, MY = View.Y * King->CrosshairY();
@@ -2634,186 +2812,15 @@ void AVLHUD::DrawHeroBits()
 				Commanding = FString::Printf(TEXT("Leader of platoon %d  ·  "), P + 1) + Commanding;
 			}
 		}
-		const FString Name = Focus->GetDisplayName();
-		const FString More = Sel.Num() > 1 ? FString::Printf(TEXT("%d selected"), Sel.Num()) : FString();
-		const float PS = U(38.f), RowY = U(34.f);
-		const float RowW = PS + U(10.f) + TextSize(Name, U(15.f), Bold).X + (More.IsEmpty() ? 0.f : U(10.f) + TextSize(More, U(13.f)).X) + U(16.f) + TextSize(TEXT("100 / 100"), U(13.f), Bold).X;
-		const float W = FMath::Max(U(300.f), FMath::Max(RowW, FMath::Max(TextSize(Info, U(14.f)).X, TextSize(Commanding, U(13.f)).X)) + U(36.f));
-		const float H = U(Commanding.IsEmpty() ? 102.f : 124.f);
-		// top left; under the resource bar's row when a narrow window would have them overlap
-		const float BY = (TopBarRect.bIsValid && U(14.f) + W > TopBarRect.Min.X - U(8.f)) ? TopBarRect.Max.Y + U(8.f) : U(10.f);
-		const FBox2D Box(FVector2D(U(14.f), BY), FVector2D(U(14.f) + W, BY + H));
-		HudPanel(Box);
-		Text(bHero ? (King->IsCommandMode() ? TEXT("HERO  ·  COMMAND") : TEXT("HERO")) : TEXT("OVERVIEW"), Box.Min.X + U(16.f), Box.Min.Y + U(8.f), U(18.f), GoldBright, AlignLeft, Bold, U(3.f));
-		Text(bFocusSelected ? (bFocusEnemy ? TEXT("LOOKED AT") : TEXT("SELECTED")) : TEXT("PLAYED"), Box.Max.X - U(16.f), Box.Min.Y + U(12.f), U(12.f), DimInk, AlignRight, Bold, U(2.f));
-		// the unit in focus: portrait, name (and how many more are selected), health
-		{
-			const float PX = Box.Min.X + U(16.f), PY = Box.Min.Y + RowY;
-			const bool bDown = Focus->IsDead();
-			Portrait(VLPortraitOf(Focus->GetKind()), PX, PY, PS, bDown ? FLinearColor(0.5f, 0.45f, 0.45f, 0.8f) : FLinearColor::White, bFocusEnemy);
-			const float TX = PX + PS + U(10.f), MW = Box.Max.X - U(16.f) - TX;
-			const float NW = Text(Name, TX, PY - U(1.f), U(15.f), bFocusEnemy ? Refuse : GoldBright, AlignLeft, Bold);
-			if (!More.IsEmpty())
-			{
-				Text(More, TX + NW + U(10.f), PY + U(1.f), U(13.f), DimInk);
-			}
-			const float Frac = bDown ? 0.f : Focus->GetHealthFrac();
-			Text(FString::Printf(TEXT("%.0f / %.0f"), FMath::CeilToFloat(bDown ? 0.f : Focus->GetHealth()), Focus->MaxHealth), Box.Max.X - U(16.f), PY + U(1.f), U(13.f), Frac < HealthBarRed ? Refuse : Parchment, AlignRight, Bold);
-			const float Hit = FMath::Clamp(1.f - float(GetWorld()->GetTimeSeconds() - Focus->LastHurtTime) / 0.4f, 0.f, 1.f);
-			Meter(TX, PY + U(24.f), MW, U(9.f), Frac, FMath::Lerp(Health(Frac), Refuse, Hit * 0.7f));
-		}
-		Text(Info, Box.Min.X + U(16.f), Box.Min.Y + RowY + PS + U(6.f), U(14.f), InfoCol);
-		if (!Commanding.IsEmpty() && !(bHero && King->IsCommandMode()))
-		{
-			Text(Commanding, Box.Min.X + U(16.f), Box.Min.Y + RowY + PS + U(28.f), U(13.f), DimInk);
-		}
-		// more than one hero (Jonathan has come): the box drops down a row for each of the others, as the Builders' chip
-		// drops its list (the top bar's hero chip opens the full list in the overview: DrawHeroList). Each row: face,
-		// name, health, state ("J: play him", "Fallen: back in 1:12"); with the pointer shown a click plays him (J)
-		if (Battle)
-		{
-			AVLKing* David = nullptr;
-			for (AVLKing* Un : Battle->AllUnits())
-			{
-				if (Un && !Un->IsTroop() && Un->Team == UVLBattle::Mine())
-				{
-					David = Un;
-					break;
-				}
-			}
-			AVLTroop* Jonathan = Battle->GetJonathan(UVLBattle::Mine());
-			if (David && (Jonathan || Battle->HasJonathanCome(UVLBattle::Mine())))
-			{
-				const APawn* Played = PCtrl ? PCtrl->GetPawn() : nullptr;
-				struct FOther { AVLKing* Unit; const TCHAR* Name; EVLPortrait Face; float Wait; };
-				TArray<FOther, TInlineAllocator<2>> Others;
-				if (Played != David) { Others.Add({ David, TEXT("King David"), EVLPortrait::King, David->IsAlive() ? 0.f : FMath::Max(0.f, VLRules::KingRespawnSeconds - David->DeadFor()) }); }
-				if (!Jonathan || Played != Jonathan) { Others.Add({ Jonathan, TEXT("Jonathan"), EVLPortrait::Jonathan, Jonathan && Jonathan->IsAlive() ? 0.f : Battle->GetJonathanWait(UVLBattle::Mine()) }); }
-				float OY = Box.Max.Y;
-				for (int32 i = 0; i < Others.Num(); ++i)
-				{
-					const FOther& O = Others[i];
-					AVLKing* Un = O.Unit && O.Unit->IsAlive() ? O.Unit : nullptr;
-					const FBox2D Row(FVector2D(Box.Min.X, OY), FVector2D(Box.Max.X, OY + U(40.f)));
-					OY = Row.Max.Y;
-					HudPanel(Row);
-					const FBtn B = Button(Row, VLId::CornerRepair + 1 + i);
-					if (Un && B.Hot > 0.f) { Fill(Row.Min.X + U(4.f), Row.Min.Y + U(4.f), Row.Max.X - Row.Min.X - U(8.f), U(32.f), A(ButtonHot, 0.5f * B.Hot)); }
-					const float FS = U(28.f);
-					Portrait(O.Face, Row.Min.X + U(16.f), Row.Min.Y + U(6.f), FS, Un ? FLinearColor::White : FLinearColor(1.f, 0.55f, 0.5f, 0.85f));
-					const float TX = Row.Min.X + U(16.f) + FS + U(10.f);
-					Text(O.Name, TX, Row.Min.Y + U(4.f), U(14.f), Un ? Parchment : DimInk, AlignLeft, Bold);
-					Text(Un ? FString(TEXT("J: play him")) : FString::Printf(TEXT("Fallen  ·  back in %s"), *Countdown(O.Wait)), TX, Row.Min.Y + U(21.f), U(12.f), Un ? DimInk : Refuse);
-					if (Un)
-					{
-						const float F = Un->GetHealthFrac();
-						Text(FString::Printf(TEXT("%.0f / %.0f"), FMath::CeilToFloat(Un->GetHealth()), Un->MaxHealth), Row.Max.X - U(16.f), Row.Min.Y + U(5.f), U(12.f), F < HealthBarRed ? Refuse : Parchment, AlignRight, Bold);
-						Meter(Row.Max.X - U(16.f) - U(80.f), Row.Min.Y + U(24.f), U(80.f), U(6.f), F, Health(F));
-						if (B.bClicked)
-						{
-							Click();
-							PendingHeroView = Un;        // (played, as J does)
-							UE_LOG(LogSovereignRealms, Log, TEXT("hud: hero box: %s played"), O.Name);
-						}
-					}
-					else if (B.bClicked)
-					{
-						Click(true);
-					}
-				}
-			}
-		}
+		// (2026-12-07: a chip that says which view and who; a click opens the card with whom he commands and how; the
+		// other hero's chip under it: VLHUDHero.cpp. The played unit's health is the bottom bar's alone.)
+		DrawHeroCard(Focus, bFocusSelected, bFocusEnemy, Sel.Num(), Info, InfoCol, Commanding);
 	}
-	// the controls of the hero view along the bottom
+	// the hero view's bottom (2026-12-07, VLHUDHero.cpp): the played unit's health, two or three keys under it, Follow me,
+	// Tab / Esc. (The line of every control that was drawn here is gone, in first person and out of it: the ? button
+	// lists them.)
 	if (bHero)
 	{
-		FString Help = King->IsTroop()
-			? (King->IsJonathan()
-				? TEXT("WASD move   Shift run   Space jump   Hold right mouse: draw (a long draw), let go: shoot   Left click while drawing: lock the draw   Left click: bash with the bow   R command mode   C follow me   J: King David   Tab overview   Esc menu")
-				: King->IsRanged() && King->GetKind() != TEXT("Spy")
-				? TEXT("WASD move   Hold right mouse: draw, let go: shoot   Left click while drawing: lock the draw (right click shoots, left click lets down)   Left click: bash with the bow   Tab overview   Esc menu")
-				: King->IsSiege()
-				? TEXT("WASD drive (slowly)   Left click: throw a stone at the crosshair (12 to 50 m; it turns to it first)   Tab overview (select the king + Enter to go back to him)   Esc menu")
-				: (King->GetKind() == TEXT("Spy")
-					? TEXT("WASD move   Shift run   Space jump   Hold right mouse: look through the spyglass (far ahead)   Left click: a quick shot of its bow   Tab overview   Esc menu")
-					: (King->GetKind() == TEXT("Builder")
-						? TEXT("WASD move   Shift run   Space jump   Left click: swing the hammer   Tab overview (select the king + Enter to go back to him)   Esc menu")
-						: TEXT("WASD move   Shift run   Space jump   Left click swing   Tab overview (select the king + Enter to go back to him)   Esc menu"))))
-			: TEXT("WASD move   Shift run   Space jump   F draw / sheathe   Left click attack   R command mode   Tab overview   Esc menu");
-		Help.ReplaceInline(TEXT("   Esc menu"), King->IsFirstPersonView() ? TEXT("   V leave first person   Esc menu") : TEXT("   V first person   Esc menu"));
-		if (King->IsCommandMode())
-		{
-			Help = TEXT("COMMAND MODE (at the crosshair)   Left click: your troop: select (Shift adds), else attack   Right click: attack / move   Shift + right click: queue   P: patrol   WASD move   R: off");
-		}
-		// between the minimap and the platoon panel (both stay up in the hero view): smaller in a narrow window
-		// (first person: left of the arm, which takes the lower right third: AVLKing::FirstPersonHand)
-		const float RightEdge = King->IsFirstPersonView() ? View.X * 0.64f : View.X - U(14.f);
-		const float SpanL = MapRect.bIsValid ? MapRect.Max.X + U(16.f) : U(14.f), SpanR = PlatoonRect.bIsValid ? PlatoonRect.Min.X - U(10.f) : RightEdge;
-		float P = U(15.f);
-		while (P > U(10.f) && TextSize(Help, P).X + U(32.f) > SpanR - SpanL) { P -= 1.f; }
-		const float W = TextSize(Help, P).X + U(32.f), H = U(32.f);
-		const float Mid = W <= SpanR - SpanL ? (SpanL + SpanR) * 0.5f : View.X * 0.5f;
-		// (still too wide for the gap: over the panels, on the row above them)
-		const float BaseY = W <= SpanR - SpanL ? View.Y - U(14.f) : FMath::Min(MapRect.bIsValid ? MapRect.Min.Y : View.Y, PlatoonRect.bIsValid ? PlatoonRect.Min.Y : View.Y) - U(10.f);
-		const FBox2D Box(FVector2D(FMath::RoundToFloat(Mid - W * 0.5f), BaseY - H), FVector2D(FMath::RoundToFloat(Mid + W * 0.5f), BaseY));
-		Panel(Box, false, 0.85f);
-		TextIn(Box, Help, P, Parchment, AlignCentre);
-
-		// the played unit's health, front and centre over the line of controls: its portrait, name, bar and numbers
-		if (!King->IsDead())
-		{
-			const float Frac = King->GetHealthFrac();
-			const float HW = U(440.f), HH = U(58.f);
-			const FBox2D HB(FVector2D(FMath::RoundToFloat(Mid - HW * 0.5f), Box.Min.Y - U(10.f) - HH), FVector2D(FMath::RoundToFloat(Mid + HW * 0.5f), Box.Min.Y - U(10.f)));
-			Panel(HB, false, 0.9f);
-			Portrait(VLPortraitOf(King->GetKind()), HB.Min.X + U(8.f), HB.Min.Y + U(5.f), U(48.f));
-			const float TX = HB.Min.X + U(66.f), MW = HB.Max.X - U(16.f) - TX;
-			Text(King->GetDisplayName(), TX, HB.Min.Y + U(7.f), U(15.f), GoldBright, AlignLeft, Bold);
-			Text(FString::Printf(TEXT("%.0f / %.0f"), FMath::CeilToFloat(King->GetHealth()), King->MaxHealth), HB.Max.X - U(16.f), HB.Min.Y + U(7.f), U(15.f), Frac < HealthBarRed ? Refuse : Parchment, AlignRight, Bold);
-			// a hit flashes the bar red for a moment
-			const float Hit = FMath::Clamp(1.f - float(GetWorld()->GetTimeSeconds() - King->LastHurtTime) / 0.4f, 0.f, 1.f);
-			Meter(TX, HB.Min.Y + U(33.f), MW, U(13.f), Frac, FMath::Lerp(Health(Frac), Refuse, Hit * 0.7f));
-
-			// "Follow me" (C; G until 2026-12-07), right of the health bar (above its right end when the platoon panel
-			// leaves no room), while someone would follow (the selection, or his platoon: AVLKing::GetFollowMeUnits) or
-			// someone follows him already (on: the active look and "Following"; a click turns it off, AVLKing::FollowMe).
-			// Clicked with the pointer: Alt / Option held frees it in the mouse-look view (AVLKing::UpdateCursorMode);
-			// with mouse look off, or in N's postcard, it is free anyway.
-			TArray<AVLKing*> Would;
-			King->GetFollowMeUnits(Would);
-			const bool bFollowOn = King->IsFollowMeOn();
-			if (Would.Num() > 0 || bFollowOn)
-			{
-				const float BW = U(168.f), BH = HH, Gap = U(10.f);
-				const float RoomR = PlatoonRect.bIsValid ? PlatoonRect.Min.X - Gap : RightEdge;
-				const FBox2D FB = HB.Max.X + Gap + BW <= RoomR
-					? FBox2D(FVector2D(HB.Max.X + Gap, HB.Min.Y), FVector2D(HB.Max.X + Gap + BW, HB.Max.Y))
-					: FBox2D(FVector2D(HB.Max.X - BW, HB.Min.Y - Gap - U(40.f)), FVector2D(HB.Max.X, HB.Min.Y - Gap));
-				Block(FB);
-				const FBtn B = Button(FB, VLId::FollowMe);
-				ButtonFrame(FB, B, true, bFollowOn);        // (on: the game's active button, as the build tabs and the platoon chips)
-				const float Lift = B.bHeld ? U(1.f) : 0.f;
-				const float KeyW = U(19.f);
-				const TCHAR* Label = bFollowOn ? TEXT("Following") : TEXT("Follow me");
-				const float LabelW = TextSize(Label, U(15.f), Bold).X;
-				const float LX = FMath::RoundToFloat(FB.GetCenter().X - (LabelW + U(10.f) + KeyW) * 0.5f);
-				Text(Label, LX, FB.GetCenter().Y - U(10.f) + Lift, U(15.f), (B.bHover || bFollowOn) ? GoldBright : Parchment, AlignLeft, Bold);
-				KeyCap(TEXT("C"), LX + LabelW + U(10.f) + KeyW, FB.GetCenter().Y - U(9.5f) + Lift, true);
-				if (B.bHover)
-				{
-					SetTooltip(FB, bFollowOn ? FString(TEXT("Following you   ·   click or C: they stop and stand"))
-						: FString::Printf(TEXT("Follow me   ·   %d would fall in behind you"), Would.Num()), {
-						TEXT("On / off. The selection falls in behind you; nobody selected: the platoon you lead."),
-						TEXT("Again: they stop following and stand where they are. Any other order to them ends it too."),
-						TEXT("King David's guard is his; Jonathan calls it only once the King has fallen."),
-						TEXT("Click (hold Alt / Option for the pointer in the mouse-look view), or press C.") });
-				}
-				if (B.bClicked)
-				{
-					Click();
-					King->FollowMe();
-				}
-			}
-		}
+		DrawHeroBottom();
 	}
 }

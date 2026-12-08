@@ -109,7 +109,11 @@ void AVLHUD::BeginPlay()
 		}
 		GConfig->GetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
 		GConfig->GetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);
-		GConfig->GetBool(TEXT("SovereignRealms.Interface"), TEXT("PlatoonsCollapsed"), bPlatoonsCollapsed, GGameUserSettingsIni);
+		// (the panels that fold: closed until asked for, 2026-12-07)
+		GConfig->GetBool(TEXT("SovereignRealms.Interface"), TEXT("PlatoonsOpen"), bPlatoonsOpen, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("SovereignRealms.Interface"), TEXT("HeroCardOpen"), bHeroCardOpen, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("SovereignRealms.Interface"), TEXT("SelectionFolded"), bSelectionFolded, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("SovereignRealms.Interface"), TEXT("DevPanelOpen"), bDevPanelOpen, GGameUserSettingsIni);
 	}
 	MasterVolume = FMath::Clamp(MasterVolume, 0.f, 1.f);
 	FrameCap = FMath::Clamp(FrameCap, 0, 4);
@@ -156,7 +160,10 @@ void AVLHUD::SaveSettings()
 	UVLGraphics::Save();
 	GConfig->SetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
 	GConfig->SetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);
-	GConfig->SetBool(TEXT("SovereignRealms.Interface"), TEXT("PlatoonsCollapsed"), bPlatoonsCollapsed, GGameUserSettingsIni);
+	GConfig->SetBool(TEXT("SovereignRealms.Interface"), TEXT("PlatoonsOpen"), bPlatoonsOpen, GGameUserSettingsIni);
+	GConfig->SetBool(TEXT("SovereignRealms.Interface"), TEXT("HeroCardOpen"), bHeroCardOpen, GGameUserSettingsIni);
+	GConfig->SetBool(TEXT("SovereignRealms.Interface"), TEXT("SelectionFolded"), bSelectionFolded, GGameUserSettingsIni);
+	GConfig->SetBool(TEXT("SovereignRealms.Interface"), TEXT("DevPanelOpen"), bDevPanelOpen, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -941,33 +948,15 @@ void AVLHUD::Outline(const FBox2D& Box, const FLinearColor& Color, float T)
 
 void AVLHUD::Panel(const FBox2D& Box, bool bOrnate, float Alpha)
 {
-	const float X = Box.Min.X, Y = Box.Min.Y, W = Box.Max.X - Box.Min.X, H = Box.Max.Y - Box.Min.Y;
-	const float B = FMath::Max(1.f, U(2.f)), I = FMath::Max(1.f, U(1.f));
+	// (2026-12-07, the owner's mock-up: a dark see-through pill with rounded corners and a thin gold border; no
+	// bronze frame, sheen or corner brackets. A menu's panel (bOrnate) is the same, less see-through, with a soft shadow.)
 	if (bOrnate)
 	{
-		MenuPanelLeft = FMath::Min(MenuPanelLeft, X);      // (the title screen's open panel: DrawMainMenu)
+		MenuPanelLeft = FMath::Min(MenuPanelLeft, float(Box.Min.X));      // (the title screen's open panel: DrawMainMenu)
+		const float S = U(3.f);
+		RoundBox(FBox2D(Box.Min + FVector2D(0.f, S), Box.Max + FVector2D(0.f, S)), U(RadiusMenu), A(FLinearColor(0.f, 0.f, 0.f, 0.30f), Alpha));
 	}
-	Fill(X + B, Y + 2.f * B, W, H, A(FLinearColor(0.f, 0.f, 0.f, 0.40f), Alpha));          // drop shadow
-	Fill(X, Y, W, H, A(Bronze, Alpha));
-	Fill(X + B, Y + B, W - 2.f * B, H - 2.f * B, A(PanelFill, Alpha));
-	Fill(X + B, Y + B, W - 2.f * B, FMath::RoundToFloat(FMath::Min(H * 0.4f, U(46.f))), A(PanelSheen, Alpha * 0.55f));   // a lighter top: a slight sheen
-	// a thin gold rule inside the bronze
-	const float G = B + (bOrnate ? U(4.f) : U(2.f));
-	Outline(FBox2D(FVector2D(X + G, Y + G), FVector2D(X + W - G, Y + H - G)), A(Gold, Alpha * (bOrnate ? 0.55f : 0.32f)), I);
-	// corner brackets
-	const float L = U(bOrnate ? 16.f : 9.f), T = FMath::Max(1.f, U(2.f));
-	for (int32 c = 0; c < 4; ++c)
-	{
-		const bool bR = (c & 1) != 0, bD = (c & 2) != 0;
-		const float CX = bR ? X + W - G : X + G, CY = bD ? Y + H - G : Y + G;
-		Fill(bR ? CX - L : CX, bD ? CY - T : CY, L, T, A(GoldBright, Alpha));
-		Fill(bR ? CX - T : CX, bD ? CY - L : CY, T, L, A(GoldBright, Alpha));
-		if (bOrnate)
-		{
-			const float D = U(4.f);
-			Fill((bR ? CX - U(8.f) - D : CX + U(8.f)), (bD ? CY - U(8.f) - D : CY + U(8.f)), D, D, A(Gold, Alpha));
-		}
-	}
+	RoundBox(Box, U(bOrnate ? RadiusMenu : RadiusPanel), A(bOrnate ? MenuFill : PanelFill, Alpha), A(bOrnate ? Gold : Hairline, Alpha), FMath::Max(1.f, U(BorderW)));
 }
 
 void AVLHUD::HudPanel(const FBox2D& Box)
@@ -1065,65 +1054,117 @@ void AVLHUD::Portrait(EVLPortrait Which, float X, float Y, float Size, const FLi
 
 void AVLHUD::Meter(float X, float Y, float W, float H, float Frac, const FLinearColor& FillColor)
 {
-	const float B = FMath::Max(1.f, U(1.f));
+	// a rounded track and a rounded fill (no frame)
 	const float FW = FMath::RoundToFloat(W * FMath::Clamp(Frac, 0.f, 1.f));
-	Fill(X - B, Y - B, W + 2.f * B, H + 2.f * B, A(Bronze, FillColor.A));
-	Fill(X, Y, W, H, A(FLinearColor(0.012f, 0.016f, 0.028f, 1.f), FillColor.A));
-	Fill(X, Y, FW, H, FillColor);
-	Fill(X, Y, FW, FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.22f * FillColor.A));
+	const float R = FMath::Max(1.f, FMath::FloorToFloat(H * 0.5f));
+	RoundBox(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), R, A(Track, FillColor.A));
+	if (FW >= 1.f)
+	{
+		RoundBox(FBox2D(FVector2D(X, Y), FVector2D(X + FMath::Max(FW, FMath::Min(2.f * R, W)), Y + H)), R, FillColor);
+	}
 }
 
 void AVLHUD::KeyCap(const FString& Key, float RightX, float Y, bool bEnabled)
 {
 	const float P = U(13.f);
-	const float W = FMath::Max(U(19.f), TextSize(Key, P, Bold).X + U(9.f)), H = U(19.f);
+	const float W = FMath::Max(U(20.f), TextSize(Key, P, Bold).X + U(10.f)), H = U(20.f);
 	const FBox2D Box(FVector2D(RightX - W, Y), FVector2D(RightX, Y + H));
-	Fill(Box.Min.X, Box.Min.Y, W, H, bEnabled ? Gold : A(Bronze, 0.9f));
-	const float B = FMath::Max(1.f, U(1.f));
-	Fill(Box.Min.X + B, Box.Min.Y + B, W - 2.f * B, H - 2.f * B, FLinearColor(0.02f, 0.028f, 0.05f, 1.f));
-	TextIn(Box, Key, P, bEnabled ? GoldBright : DimInk, AlignCentre, Bold, 0.f, false);
+	RoundBox(Box, U(RadiusKey - 1.f), KeyFill, bEnabled ? KeyEdge : HairlineDim, FMath::Max(1.f, U(1.f)));
+	TextIn(Box, Key, P, bEnabled ? KeyText : DimInk, AlignCentre, Bold, 0.f, false);
+}
+
+float AVLHUD::KeyHintWidth(const FString& Key, const FString& Label) const
+{
+	FString Pre, Main = Key;
+	Key.Split(TEXT(" "), &Pre, &Main, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+	const float KW = FMath::Max(U(KeyH + 4.f), (Pre.IsEmpty() ? 0.f : TextSize(Pre, U(12.f)).X + U(4.f)) + TextSize(Main, U(13.f), Bold).X + U(16.f));
+	return KW + (Label.IsEmpty() ? 0.f : U(9.f) + TextSize(Label, U(14.f)).X);
+}
+
+float AVLHUD::KeyHint(const FString& Key, const FString& Label, float X, float Y, float Alpha)
+{
+	// a keycap chip and what the key does: "[Hold RMB] Draw bow". The key's last word is bold, a word before it
+	// ("Hold") is small beside it inside the cap.
+	FString Pre, Main = Key;
+	Key.Split(TEXT(" "), &Pre, &Main, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+	const float H = U(KeyH);
+	const float PreW = Pre.IsEmpty() ? 0.f : TextSize(Pre, U(12.f)).X + U(4.f), MainW = TextSize(Main, U(13.f), Bold).X;
+	const float KW = FMath::Max(U(KeyH + 4.f), PreW + MainW + U(16.f));
+	X = FMath::RoundToFloat(X); Y = FMath::RoundToFloat(Y);
+	const FBox2D Cap(FVector2D(X, Y), FVector2D(X + KW, Y + H));
+	RoundBox(Cap, U(RadiusKey), A(KeyFill, Alpha), A(KeyEdge, Alpha), FMath::Max(1.f, U(1.f)));
+	const float TX = FMath::RoundToFloat(X + (KW - PreW - MainW) * 0.5f);
+	if (!Pre.IsEmpty()) { TextIn(FBox2D(FVector2D(TX, Y + U(1.f)), FVector2D(TX + PreW, Y + H)), Pre, U(12.f), A(KeyText, 0.8f * Alpha), AlignLeft, Regular, 0.f, false); }
+	TextIn(FBox2D(FVector2D(TX + PreW, Y), FVector2D(TX + PreW + MainW, Y + H)), Main, U(13.f), A(KeyText, Alpha), AlignLeft, Bold, 0.f, false);
+	float W = KW;
+	if (!Label.IsEmpty())
+	{
+		W += U(9.f) + TextIn(FBox2D(FVector2D(X + KW + U(9.f), Y), FVector2D(X + KW + U(400.f), Y + H)), Label, U(14.f), A(Parchment, Alpha), AlignLeft);
+	}
+	return W;
+}
+
+FBox2D AVLHUD::HintRow(const TArray<TPair<FString, FString>>& Hints, float X, float Y, int32 Align, float Alpha)
+{
+	const float Gap = U(14.f), Bar = FMath::Max(1.f, U(1.f));
+	float W = 0.f;
+	for (int32 i = 0; i < Hints.Num(); ++i)
+	{
+		W += KeyHintWidth(Hints[i].Key, Hints[i].Value) + (i > 0 ? 2.f * Gap + Bar : 0.f);
+	}
+	float CX = FMath::RoundToFloat(Align == AlignCentre ? X - W * 0.5f : (Align == AlignRight ? X - W : X));
+	const FBox2D Box(FVector2D(CX, Y), FVector2D(CX + W, Y + U(KeyH)));
+	// (a faint borderless shade under the row, so its words read over bright ground)
+	RoundBox(FBox2D(Box.Min - FVector2D(U(8.f), U(3.f)), Box.Max + FVector2D(U(10.f), U(3.f))), U(RadiusKey + 3.f), A(HintShade, Alpha));
+	for (int32 i = 0; i < Hints.Num(); ++i)
+	{
+		if (i > 0)
+		{
+			Fill(CX + Gap, Y + U(5.f), Bar, U(KeyH - 10.f), A(Parchment, 0.35f * Alpha));
+			CX += 2.f * Gap + Bar;
+		}
+		CX += KeyHint(Hints[i].Key, Hints[i].Value, CX, Y, Alpha);
+	}
+	return Box;
+}
+
+void AVLHUD::Chip(const FBox2D& Box, float Hot, bool bActive, float Alpha)
+{
+	RoundBox(Box, U(RadiusButton + 2.f), A(bActive ? ActiveFill : FMath::Lerp(PanelFill, ButtonHot, Hot * 0.6f), Alpha),
+		A(bActive ? GoldBright : FMath::Lerp(Hairline, GoldBright, Hot), Alpha), FMath::Max(1.f, U(BorderW)));
 }
 
 void AVLHUD::Rule(float X, float Y, float W, float Alpha)
 {
-	// a gold hairline with a small diamond at its middle
-	const float T = FMath::Max(1.f, U(1.f)), D = U(3.f);
-	Fill(X, Y, W, T, A(Gold, 0.55f * Alpha));
-	const float CX = FMath::RoundToFloat(X + W * 0.5f);
-	Fill(CX - D, Y - T, 2.f * D, 3.f * T, A(GoldBright, Alpha));
-	Fill(CX - T, Y - D, 2.f * T, 2.f * D + T, A(GoldBright, Alpha));
+	// a gold hairline, brighter at its middle
+	const float T = FMath::Max(1.f, U(1.f));
+	Fill(X, Y, W, T, A(Gold, 0.40f * Alpha));
+	Fill(FMath::RoundToFloat(X + W * 0.25f), Y, FMath::RoundToFloat(W * 0.5f), T, A(GoldBright, 0.35f * Alpha));
 }
 
 FBox2D AVLHUD::Pill(const FString& Label, float X, float Y, float Pixels, EVLIcon Which, const FLinearColor& Accent, float Alpha, bool bCentre)
 {
-	const float IS = FMath::RoundToFloat(Pixels * 1.35f), Pad = FMath::RoundToFloat(Pixels * 0.6f);
-	const float H = FMath::RoundToFloat(Pixels * 1.95f);
-	const float W = Pad + U(4.f) + IS + Pad * 0.6f + TextSize(Label, Pixels, Bold).X + Pad;
+	const float IS = FMath::RoundToFloat(Pixels * 1.25f), Pad = FMath::RoundToFloat(Pixels * 0.8f);
+	const float H = FMath::RoundToFloat(Pixels * 2.05f);
+	const float W = Pad + IS + Pad * 0.5f + TextSize(Label, Pixels, Bold).X + Pad * 1.2f;
 	if (bCentre) { X -= W * 0.5f; }
 	X = FMath::RoundToFloat(FMath::Clamp(X, U(6.f), FMath::Max(U(6.f), View.X - W - U(6.f))));
 	Y = FMath::RoundToFloat(Y);
-	const float B = FMath::Max(1.f, U(1.f));
-	Fill(X + B, Y + 2.f * B, W, H, FLinearColor(0.f, 0.f, 0.f, 0.35f * Alpha));
-	Fill(X, Y, W, H, A(Accent, 0.75f * Alpha));
-	Fill(X + B, Y + B, W - 2.f * B, H - 2.f * B, A(PanelFill, Alpha * 1.05f));
-	Fill(X + B, Y + B, U(4.f), H - 2.f * B, A(Accent, Alpha));
-	Icon(Which, X + Pad + U(4.f), Y + (H - IS) * 0.5f, IS, FLinearColor(1.f, 1.f, 1.f, Alpha));
 	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
-	TextIn(FBox2D(FVector2D(X + Pad + U(4.f) + IS + Pad * 0.6f, Y), Box.Max), Label, Pixels, A(Parchment, Alpha), AlignLeft, Bold);
+	// (the accent is the pill's border: red an attack, amber a warning, green good news, gold the rest)
+	RoundBox(Box, H * 0.5f, A(PanelFill, Alpha * 1.1f), A(Accent, 0.85f * Alpha), FMath::Max(1.f, U(BorderW)));
+	Icon(Which, X + Pad, Y + (H - IS) * 0.5f, IS, FLinearColor(1.f, 1.f, 1.f, Alpha));
+	TextIn(FBox2D(FVector2D(X + Pad + IS + Pad * 0.5f, Y), Box.Max), Label, Pixels, A(Parchment, Alpha), AlignLeft, Bold);
 	return Box;
 }
 
 void AVLHUD::ButtonFrame(const FBox2D& Box, const FBtn& B, bool bEnabled, bool bActive)
 {
 	const float Down = B.bHeld ? FMath::Max(1.f, U(1.f)) : 0.f;
-	const float X = Box.Min.X, Y = Box.Min.Y + Down, W = Box.Max.X - Box.Min.X, H = Box.Max.Y - Box.Min.Y;
-	const float E = FMath::Max(1.f, U(2.f));
-	const FLinearColor Border = !bEnabled ? A(Bronze, 0.75f) : (bActive ? GoldBright : FMath::Lerp(A(Gold, 0.8f), GoldBright, B.Hot));
+	const FLinearColor Border = !bEnabled ? HairlineDim : (bActive ? GoldBright : FMath::Lerp(Hairline, GoldBright, B.Hot));
 	FLinearColor Body = !bEnabled ? ButtonOff : FMath::Lerp(ButtonFill, ButtonHot, B.bHeld ? 0.3f : B.Hot);
-	if (bActive) { Body = FMath::Lerp(Body, FLinearColor(0.30f, 0.22f, 0.07f, 0.98f), 0.6f); }
-	Fill(X, Y, W, H, Border);
-	Fill(X + E, Y + E, W - 2.f * E, H - 2.f * E, Body);
-	if (bEnabled) { Fill(X + E, Y + E, W - 2.f * E, FMath::RoundToFloat(H * 0.42f), FLinearColor(1.f, 1.f, 1.f, 0.035f + 0.04f * B.Hot)); }
+	if (bActive) { Body = FMath::Lerp(Body, ActiveFill, 0.75f); }
+	RoundBox(FBox2D(Box.Min + FVector2D(0.f, Down), Box.Max + FVector2D(0.f, Down)), U(RadiusButton), Body, Border, FMath::Max(1.f, U(BorderW)));
 }
 
 AVLHUD::FBtn AVLHUD::IconButton(const FBox2D& Box, uint32 Id, EVLIcon Which, const TCHAR* Key, bool bEnabled, bool bActive)
@@ -1142,13 +1183,12 @@ bool AVLHUD::MenuButton(const FBox2D& Box, uint32 Id, const FString& Label, bool
 	const FBtn B = Button(Box, Id, bEnabled);
 	const float X = Box.Min.X, Y = Box.Min.Y + (B.bHeld ? U(1.f) : 0.f), W = Box.Max.X - Box.Min.X, H = Box.Max.Y - Box.Min.Y;
 	const float Hot = bSelected ? 1.f : B.Hot;
-	Fill(X, Y, W, H, FMath::Lerp(A(Bronze, 0.85f), GoldBright, Hot));
-	const float E = FMath::Max(1.f, U(2.f));
-	Fill(X + E, Y + E, W - 2.f * E, H - 2.f * E, bSelected ? FLinearColor(0.20f, 0.15f, 0.05f, 0.97f) : FMath::Lerp(ButtonFill, ButtonHot, Hot));
-	Fill(X + E, Y + E, W - 2.f * E, FMath::RoundToFloat(H * 0.45f), FLinearColor(1.f, 1.f, 1.f, 0.03f + 0.03f * Hot));
-	// gold accent on the left, growing with the hover
-	Fill(X + E, Y + E, U(4.f) + U(6.f) * Hot, H - 2.f * E, FMath::Lerp(Gold, GoldBright, Hot));
-	const FBox2D Inner(FVector2D(X + U(26.f) + U(6.f) * Hot, Y), FVector2D(X + W - U(12.f), Y + H));
+	RoundBox(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), U(RadiusPanel), bSelected ? ActiveFill : FMath::Lerp(ButtonFill, ButtonHot, Hot),
+		!bEnabled ? HairlineDim : FMath::Lerp(Hairline, GoldBright, Hot), FMath::Max(1.f, U(BorderW)));
+	// a short gold tick on the left, growing with the hover
+	const float TH = FMath::RoundToFloat(H * (0.30f + 0.20f * Hot));
+	RoundBox(FBox2D(FVector2D(X + U(10.f), Y + (H - TH) * 0.5f), FVector2D(X + U(13.f), Y + (H + TH) * 0.5f)), U(2.f), bEnabled ? FMath::Lerp(Gold, GoldBright, Hot) : HairlineDim);
+	const FBox2D Inner(FVector2D(X + U(26.f) + U(4.f) * Hot, Y), FVector2D(X + W - U(12.f), Y + H));
 	TextIn(Inner, Label, U(21.f), bEnabled ? FMath::Lerp(Parchment, GoldBright, Hot) : DimInk, AlignLeft, Bold, U(1.f));
 	if (B.bClicked) { Click(); }
 	return B.bClicked;
@@ -1172,9 +1212,8 @@ bool AVLHUD::Slider(const FBox2D& Box, uint32 Id, float& Value, float Min, float
 	const float TH = U(8.f);
 	Meter(X, FMath::RoundToFloat(CY - TH * 0.5f), W, TH, T, FMath::Lerp(Gold, GoldBright, B.Hot));
 	const float KX = FMath::RoundToFloat(X + T * (W - Knob));
-	Fill(KX, CY - U(11.f), Knob, U(22.f), B.bHeld || B.bHover ? GoldBright : Gold);
-	Fill(KX + U(2.f), CY - U(9.f), Knob - U(4.f), U(18.f), FLinearColor(0.10f, 0.13f, 0.21f, 1.f));
-	Fill(KX + U(6.f), CY - U(5.f), U(2.f), U(10.f), GoldBright);
+	RoundBox(FBox2D(FVector2D(KX, CY - U(10.f)), FVector2D(KX + Knob, CY + U(10.f))), U(5.f), FLinearColor(0.10f, 0.13f, 0.21f, 1.f),
+		B.bHeld || B.bHover ? GoldBright : Gold, FMath::Max(1.f, U(BorderW)));
 	return bChanged;
 }
 
@@ -1209,11 +1248,9 @@ void AVLHUD::DrawTooltip()
 	if (X < U(8.f)) { X = FMath::Clamp(TooltipAnchor.Min.X, U(8.f), View.X - W - U(8.f)); Y = TooltipAnchor.Min.Y - H - U(10.f); }
 	Y = FMath::Clamp(Y, U(8.f), View.Y - H - U(8.f));
 	X = FMath::RoundToFloat(X); Y = FMath::RoundToFloat(Y);
-	const float B = FMath::Max(1.f, U(2.f));
-	Fill(X + B, Y + 2.f * B, W, H, FLinearColor(0.f, 0.f, 0.f, 0.45f));
-	Fill(X, Y, W, H, Bronze);
-	Fill(X + B, Y + B, W - 2.f * B, H - 2.f * B, ParchmentFill);
-	Fill(X + B, Y + B, W - 2.f * B, U(3.f), FLinearColor(1.f, 1.f, 1.f, 0.25f));
+	const float B = FMath::Max(1.f, U(BorderW));
+	RoundBox(FBox2D(FVector2D(X, Y + 2.f * B), FVector2D(X + W, Y + H + 2.f * B)), U(RadiusPanel), FLinearColor(0.f, 0.f, 0.f, 0.35f));
+	RoundBox(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), U(RadiusPanel), ParchmentFill, Bronze, B);
 	Text(TooltipTitle, X + Pad, Y + Pad - U(2.f), TP, Ink, AlignLeft, Bold, 0.f, false);
 	Fill(X + Pad, Y + Pad + U(23.f), W - 2.f * Pad, FMath::Max(1.f, U(1.f)), A(Bronze, 0.8f));
 	for (int32 i = 0; i < TooltipLines.Num(); ++i)

@@ -10,7 +10,7 @@
  */
 namespace VLStyle
 {
-	const FLinearColor PanelFill(0.022f, 0.032f, 0.058f, 0.90f);
+	const FLinearColor PanelFill(0.034f, 0.048f, 0.082f, 0.80f);
 	const FLinearColor PanelSheen(0.050f, 0.070f, 0.115f, 0.90f);
 	const FLinearColor Inset(0.010f, 0.014f, 0.026f, 0.85f);
 	const FLinearColor Bronze(0.36f, 0.25f, 0.10f, 1.f);
@@ -27,11 +27,34 @@ namespace VLStyle
 	const FLinearColor Amber(1.f, 0.62f, 0.16f, 1.f);
 	const FLinearColor Good(0.35f, 0.85f, 0.32f, 1.f);
 	const FLinearColor FoodColor(0.93f, 0.80f, 0.36f, 1.f);
-	const FLinearColor ButtonFill(0.060f, 0.085f, 0.145f, 0.96f);
-	const FLinearColor ButtonHot(0.115f, 0.160f, 0.270f, 0.98f);
-	const FLinearColor ButtonOff(0.040f, 0.046f, 0.060f, 0.92f);
+	const FLinearColor ButtonFill(0.060f, 0.085f, 0.145f, 0.90f);
+	const FLinearColor ButtonHot(0.115f, 0.160f, 0.270f, 0.95f);
+	const FLinearColor ButtonOff(0.040f, 0.046f, 0.060f, 0.80f);
 	const FLinearColor TeamBlue(0.22f, 0.48f, 1.f, 1.f);
 	const FLinearColor TeamRed(0.95f, 0.22f, 0.15f, 1.f);
+
+	// ---- The look of 2026-12-07 (the owner's first-person mock-up; README, "The interface"): compact dark translucent
+	// pills with rounded corners and a thin gold border, a lot of empty screen, keys as keycap chips. Every panel,
+	// button, pill, keycap, meter and tooltip is drawn by the primitives of VLHUD.cpp from these numbers (design units:
+	// pixels at 1080p), so a change here changes every view.
+	const FLinearColor MenuFill(0.028f, 0.040f, 0.070f, 0.94f);     // a menu's panel: less see-through, it carries text
+	const FLinearColor Hairline(0.82f, 0.64f, 0.28f, 0.78f);        // the gold border of a panel, a chip, a button at rest
+	const FLinearColor HairlineDim(0.62f, 0.52f, 0.30f, 0.42f);     // ... of something off, or secondary
+	const FLinearColor Divider(1.f, 0.95f, 0.85f, 0.14f);           // the faint upright rule between a bar's groups
+	const FLinearColor KeyFill(0.045f, 0.060f, 0.095f, 0.92f);      // a keycap
+	const FLinearColor KeyEdge(0.84f, 0.80f, 0.70f, 0.85f);
+	const FLinearColor KeyText(0.97f, 0.95f, 0.90f, 1.f);
+	const FLinearColor ActiveFill(0.24f, 0.175f, 0.055f, 0.94f);    // a button or chip that is on (Follow me, a tab)
+	const FLinearColor Track(0.012f, 0.016f, 0.028f, 0.85f);        // a meter's empty track
+	const FLinearColor HintShade(0.010f, 0.014f, 0.026f, 0.42f);    // the faint shade under a row of keycaps (legible on sand and snow)
+	constexpr float RadiusPanel = 10.f;     // a HUD panel
+	constexpr float RadiusMenu = 14.f;      // a menu's panel
+	constexpr float RadiusButton = 7.f;     // a button, a chip
+	constexpr float RadiusKey = 5.f;        // a keycap
+	constexpr float BorderW = 1.5f;         // the hairline (at least one pixel)
+	constexpr float ChipH = 34.f;           // a chip's height (the hero chip, the platoon strip, a folded panel)
+	constexpr float KeyH = 24.f;            // a keycap of a hint row
+	constexpr float Margin = 14.f;          // the view's edge to the panels
 
 	// world-space colours of the main game (USRFeelSettings defaults; these are linear, drawn as lines)
 	const FLinearColor SelectionRing(0.25f, 1.f, 0.35f, 1.f);
@@ -94,6 +117,7 @@ namespace VLId
 		Ship = 500,       // the troop ship's Unload (VLTroopShipHUD.cpp)
 		CornerRepair = 510, // the castle panel's Repair of its corners (VLHUDGame.cpp); + 1, 2: the hero box's other heroes
 		ShipCancel = 520, // + 0..2: the Harbour panel's Cancel of a ship on order (VLTroopShipHUD.cpp)
+		Fold = 530,       // + 0 the selection panel's fold tab, 1 the hero chip (opens its card), 2 the platoon strip's chevron
 		MapCard = 600,    // + map index (VLMaps.h): New Game's map cards
 		HostMap = 700,    // + map index: Multiplayer's host maps
 		Dev = 800,        // + 0 the DEV tab, 1.. the Test World's dev tools panel (VLHUDDev.cpp)

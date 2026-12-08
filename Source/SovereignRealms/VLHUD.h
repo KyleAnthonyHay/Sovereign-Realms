@@ -209,6 +209,33 @@ private:
 	void Meter(float X, float Y, float W, float H, float Frac, const FLinearColor& FillColor);
 	void KeyCap(const FString& Key, float RightX, float Y, bool bEnabled);
 	void Rule(float X, float Y, float W, float Alpha = 1.f);
+	// ---- the look of 2026-12-07 (VLHUDStyle.h): keys as keycap chips, chips, folding panels
+	/** A keycap chip and what the key does, from X rightwards ("Hold RMB" + "Draw bow"); returns the width it took. */
+	float KeyHint(const FString& Key, const FString& Label, float X, float Y, float Alpha = 1.f);
+	float KeyHintWidth(const FString& Key, const FString& Label) const;
+	/** A row of them with a faint rule between each (Align: where X is, of the row); returns the row's box. */
+	FBox2D HintRow(const TArray<TPair<FString, FString>>& Hints, float X, float Y, int32 Align = AlignCentre, float Alpha = 1.f);
+	/** A chip: a small pill (the hero chip, a platoon's number, a folded panel). Hot: 0..1 hover; bActive: it is on. */
+	void Chip(const FBox2D& Box, float Hot = 0.f, bool bActive = false, float Alpha = 1.f);
+	// ---- the hero views (VLHUDHero.cpp): the chip top left (which view, who is played; open: whom he commands and
+	// how), the other hero's chip under it, the played unit's health at the bottom with two or three keys under it
+	void DrawHeroCard(AVLKing* Focus, bool bFocusSelected, bool bFocusEnemy, int32 NumSelected, const FString& Info, const FLinearColor& InfoCol, const FString& Commanding);
+	/** The hero view's bottom: the played unit's health, the keys that matter now, Follow me, Tab / Esc. */
+	void DrawHeroBottom();
+	/** Command mode's sign under the top bar; its long line of how the mouse commands is kept for the open hero card. */
+	void DrawCommandSign(const FString& Line);
+	FString CommandLine;
+	/** The top bar's last group: the time of day with a sun or a moon (a map with no sun: the match's clock). */
+	void DrawSunMoon(float X, float Y, float Size, bool bNight);
+	/** The panels that fold, each remembered in the settings: the hero card (closed: a chip), the platoon panel (closed:
+	 *  a strip of the platoons' numbers), the selection panel (closed: one line). */
+	bool bHeroCardOpen = false;
+	bool bPlatoonsOpen = false;
+	bool bSelectionFolded = false;
+	bool bDevPanelOpen = false;                 // (the Test World's dev tools panel, F10: remembered too)
+	TWeakObjectPtr<UObject> DevPanelSynced;     // (the match's UVLDevTools it was given to)
+	FBox2D HeroChipRect = FBox2D(ForceInit);
+	FBox2D DevChipRect = FBox2D(ForceInit);
 	FBox2D Pill(const FString& Label, float X, float Y, float Pixels, EVLIcon Which, const FLinearColor& Accent, float Alpha = 1.f, bool bCentre = true);
 	FBtn Button(const FBox2D& Box, uint32 Id, bool bEnabled = true);
 	void ButtonFrame(const FBox2D& Box, const FBtn& B, bool bEnabled, bool bActive = false);
@@ -540,7 +567,6 @@ private:
 	bool bLookSpeedDirty = false;      // (the Mouse sensitivity slider moved: saved once it is let go)
 	float MasterVolume = 1.f;
 	int32 FrameCap = 2;                // 30, 40, 60, 120, unlimited
-	bool bPlatoonsCollapsed = false;
 	double RecruitFlashTime = -10.0;
 	bool bRecruitAccepted = false;
 	int32 LastSlotClicked = -1;

@@ -452,27 +452,51 @@ void AVLHUD::RoundBox(const FBox2D& Box, float Radius, const FLinearColor& FillC
 	{
 		return;
 	}
-	BeginRects();
-	auto Shape = [this](float X, float Y, float W, float H, float R, const FLinearColor& C)
+	// (2026-12-07: the edge is a ring round the fill, not a shape under it, so a see-through fill keeps its own colour:
+	// every panel, button and chip of the interface is one of these)
+	const bool bOwn = RectBatch == nullptr;
+	if (bOwn) { BeginRects(); }
+	const float T = Edge.A > 0.f ? FMath::Clamp(FMath::RoundToFloat(EdgeW), 0.f, FMath::FloorToFloat(FMath::Min(W0, H0) * 0.5f)) : 0.f;
+	const int32 No = FMath::Clamp(FMath::RoundToInt(FMath::Min3(Radius, W0 * 0.5f, H0 * 0.5f)), 0, 64);
+	const int32 Ni = FMath::Max(No - int32(T), 0);
+	// (a quarter circle in pixel rows: how far row i of a corner of radius N stands in from the box's side)
+	auto In = [](int32 N, int32 i)
 	{
-		const int32 N = FMath::Clamp(FMath::RoundToInt(FMath::Min3(R, W * 0.5f, H * 0.5f)), 0, 64);
-		for (int32 i = 0; i < N; ++i)
-		{
-			// (a quarter circle in pixel rows: how far this row stands in from the box's side)
-			const float D = float(N) - (i + 0.5f);
-			const float In = FMath::CeilToFloat(float(N) - FMath::Sqrt(FMath::Max(float(N * N) - D * D, 0.f)) - 0.25f);
-			Rect(X + In, Y + i, W - 2.f * In, 1.f, C);
-			Rect(X + In, Y + H - 1.f - i, W - 2.f * In, 1.f, C);
-		}
-		Rect(X, Y + N, W, H - 2.f * N, C);
+		const float D = float(N) - (i + 0.5f);
+		return i < N ? FMath::Max(FMath::CeilToFloat(float(N) - FMath::Sqrt(FMath::Max(float(N * N) - D * D, 0.f)) - 0.25f), 0.f) : 0.f;
 	};
-	const float T = Edge.A > 0.f ? FMath::Max(FMath::RoundToFloat(EdgeW), 0.f) : 0.f;
-	if (T > 0.f)
+	const int32 Rows = FMath::Min(FMath::Max(No, int32(T)), FMath::FloorToInt(H0 * 0.5f));
+	for (int32 d = 0; d < Rows; ++d)
 	{
-		Shape(X0, Y0, W0, H0, Radius, Edge);
+		const float Io = In(No, d);
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const float Y = Side == 0 ? Y0 + d : Y0 + H0 - 1.f - d;
+			if (d < int32(T))
+			{
+				Rect(X0 + Io, Y, W0 - 2.f * Io, 1.f, Edge);
+				continue;
+			}
+			const float Ii = FMath::Max(T + In(Ni, d - int32(T)), Io);
+			if (T > 0.f)
+			{
+				Rect(X0 + Io, Y, Ii - Io, 1.f, Edge);
+				Rect(X0 + W0 - Ii, Y, Ii - Io, 1.f, Edge);
+			}
+			Rect(X0 + Ii, Y, W0 - 2.f * Ii, 1.f, FillColor);
+		}
 	}
-	Shape(X0 + T, Y0 + T, W0 - 2.f * T, H0 - 2.f * T, FMath::Max(Radius - T, 0.f), FillColor);
-	EndRects();
+	const float MidH = H0 - 2.f * Rows;
+	if (MidH > 0.f)
+	{
+		if (T > 0.f)
+		{
+			Rect(X0, Y0 + Rows, T, MidH, Edge);
+			Rect(X0 + W0 - T, Y0 + Rows, T, MidH, Edge);
+		}
+		Rect(X0 + T, Y0 + Rows, W0 - 2.f * T, MidH, FillColor);
+	}
+	if (bOwn) { EndRects(); }
 }
 
 void AVLHUD::StatIcon(int32 Which, float X, float Y, float Size, const FLinearColor& Tint)
