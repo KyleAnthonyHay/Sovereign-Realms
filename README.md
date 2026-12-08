@@ -2632,6 +2632,26 @@ without a reference picture, from the grain ship's art language).
   biggest step in the ship's space 43 cm a frame (234 to 588 cm when it was only brought in; 7 cm with no boxes, the
   eye then in the masts); standing while it turns: 0.7 cm a frame. `vl.Deck.CamBoxes 0|1|2` (0: off, as before; 2: the
   boxes drawn and the arm's choice logged).
+- **The troops as drawn aboard** (2026-12-07, the owner: "the troops are kind of glitching when you look at them while
+  the boat's moving"; the heroes were not). The capsules rode the hull exactly (0.000 cm a frame), but a unit's figure
+  (its ~70 voxel parts) is placed in the world by the rig's late pass (`AVLKing::RigLate`, `VLKingRig.cpp`), and a
+  troop beyond `vl.Opt.RigFarDist` (75 m: the usual overview is 100-150 m off) was posed there only 20-30 times a
+  second, its hold limited by its own velocity, which aboard is nil. So between poses the drawn troop stood still in
+  the world while its capsule sailed on with the hull, then jumped after it. The heroes are never held (they are
+  posed every frame), which is why King David and Jonathan rode smoothly beside them. Now a unit **carried** by what
+  it stands on (attached to a movable hull, or on a moving base) whose figure is out of step with its capsule is
+  written every frame at any distance, never held as a far one, and a body fallen on a deck is written too
+  (`vl.Opt.RigCarried 0`: as before, for comparing). Out of view a unit is still left unposed, and put right as it
+  comes in. Measured (`deck_probe.py --only jitter`, Sundered Isles, 20 troops seated, the ship sailing out and
+  turning; `vl.Deck track` now also takes the figure as drawn in the ship's space, only while it is drawn): the
+  overview camera kept over the ship 120-150 m off, the figures moved 54-83 cm a frame in the ship's space before
+  (every frame seen), 0.00 cm now; every troop counted far (`vl.Opt.RigFarDist 100`): up to 183 cm a frame before,
+  0.00 now. King David played on the deck (`--only herofp`) while the ship sailed 315-329 m and turned: in the hero
+  view his body 0.000 cm a frame standing, figure 0.010 cm; in first person (V) body 0.040, figure 0.18 cm. Unloaded
+  at the pier: 21 of 21 ashore at their places, none left in the ship's frame. Multiplayer: the joining game runs the
+  same late pass on its own copies (attached by the replicated relative transform, eased in the hull's space), so the
+  same fix holds there (`Tools/deck_mp_probe.py`: a host and a joining game on this PC, the host's ship sailing with 20
+  troops aboard, tracked in the joining game 124 m off: 36-96 cm a frame before, 0.00 now; their capsules 0.00).
 - **Boarding** (`OrderBoard`; a right click on the ship, also command mode's): they march to the gangplank's
   foot and go up it one every 0.3 s. Only where the ship is LANDED: lying still within a gangplank's reach (6.2 m)
   of ground of the path grid's main region that is no more than 1.9 m under or 1.2 m over the port's sill. **Nobody

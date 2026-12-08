@@ -46,6 +46,8 @@ namespace
 		TEXT("1: the late pass works out the units' part transforms on the worker threads, side by side (the same result). 0: one unit after the other, on the game thread"));
 	TAutoConsoleVariable<float> CVarMoveLodHz(TEXT("vl.Opt.MoveLodHz"), 30.f,
 		TEXT("a troop walking on firm ground that the late pass poses as far off (beyond vl.Opt.RigFarDist) or does not pose at all (out of view) moves this many times a second (0: every frame). Never the unit played, a hero, a farmer, a unit aboard a ship or on a moving deck, nor one in the air"));
+	TAutoConsoleVariable<int32> CVarRigCarried(TEXT("vl.Opt.RigCarried"), 1,
+		TEXT("1: a unit carried by what it stands on (aboard a ship, on a moving deck) has its figure written every frame its capsule is carried, never held as a far one (the troops aboard a sailing ship no longer hop after it). 0: as before, for comparing"));
 	TAutoConsoleVariable<int32> CVarRigStats(TEXT("vl.RigStats"), 0, TEXT("1: log every 2 s how many units were posed and written, and how many parts were given to the renderer, per frame"));
 
 	TArray<AVLKing*> GRigUnits;
@@ -716,6 +718,21 @@ void AVLKing::RigLate(const FVLRigView& View)
 		bRigStale = true;
 		return;
 	}
+	// ---- carried (2026-12-07, the owner: the troops aboard a sailing ship "glitching when you look at them"): a unit
+	// in a ship's frame (attached to its hull, its movement off) or standing on anything else that moves has its capsule
+	// carried there every frame, with no velocity of its own (GetVelocity() is its own step on the deck). Its figure is
+	// placed in the world by this pass, so a far pose held for a frame or three (below) left the drawn troop behind its
+	// capsule and the hull, then jumped it after them, 20-30 times a second. The heroes are never held (bHero), which is
+	// why King David and Jonathan rode smoothly beside them. A carried figure out of step with its capsule is written
+	// every frame, at any distance (vl.Opt.RigCarried 0: as before, for comparing).
+	bool bCarried = false;
+	if (CVarRigCarried.GetValueOnGameThread() != 0)
+	{
+		const USceneComponent* Carrier = GetCapsuleComponent()->GetAttachParent();
+		const UCharacterMovementComponent* Move = GetCharacterMovement();
+		bCarried = ((Carrier && Carrier->Mobility == EComponentMobility::Movable) || (Move && MovementBaseUtility::UseRelativeLocation(Move->GetMovementBase())))
+			&& !Figure->GetComponentTransform().Equals(FigureLocal * GetCapsuleComponent()->GetComponentTransform(), 1e-4);
+	}
 	double Tolerance = 0.0;
 	bool bHoldCape = false;
 	if (bLod)
@@ -723,7 +740,7 @@ void AVLKing::RigLate(const FVLRigView& View)
 		const double Dist = FVector::Dist(View.Eye, At);
 		const double CmPerPx = FMath::Max(Dist * View.CmPerPx, 1e-4);
 		Tolerance = View.PixelError * CmPerPx;
-		if (Dist > View.FarDist && !bRigStale && !bRigForce)
+		if (Dist > View.FarDist && !bRigStale && !bRigForce && !bCarried)
 		{
 			// far off: 30 times a second, 20 beyond twice as far; but never so seldom that it would be seen to hop
 			// (no more than 3/4 of a pixel of its own movement between two poses)
@@ -754,7 +771,7 @@ void AVLKing::RigLate(const FVLRigView& View)
 		bRigPoseLate = false;
 		PoseNow(false);
 	}
-	if (bRigPoseLate || bRigDirty || bRigForce || bRigStale)
+	if (bRigPoseLate || bRigDirty || bRigForce || bRigStale || bCarried)       // (bCarried: a body fallen on a deck too, never posed again)
 	{
 		bRigFlushPending = true;
 		RigFlushTolerance = Tolerance;

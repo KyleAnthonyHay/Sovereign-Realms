@@ -1193,6 +1193,12 @@ namespace
 		bool bFirstStill = false, bCam = false;
 		int32 Frames = 0, Still = 0, CamFrames = 0;
 		double SumStill = 0.0, MaxStill = 0.0, Drift = 0.0, MaxCam = 0.0, Travel = 0.0, Turned = 0.0;
+		// (2026-12-07) the figure as drawn (its parts hang from it; the rig's late pass places it in the world), in the
+		// ship's space: the capsule can ride exactly while what is seen of the unit does not
+		FVector LastFig = FVector::ZeroVector, FirstStillFig = FVector::ZeroVector;
+		bool bFigSeen = false;
+		double SumFig = 0.0, MaxFig = 0.0, FigDrift = 0.0, SumEye = 0.0;
+		int32 FigHops = 0, EyeFrames = 0, FigSeen = 0;      // (FigSeen: the frames it was drawn in; a unit out of view is not posed)
 		FBox CamBox = FBox(ForceInit);
 	};
 	TArray<FDeckTrack> GTracks;
@@ -1216,6 +1222,8 @@ namespace
 		UE_LOG(LogSovereignRealms, Log, TEXT("deck track: %s on %s: frames %d (standing %d), the ship went %.1f m and turned %.0f deg; feet in the ship's space while standing: max %.2f cm a frame (mean %.3f), drift %.2f cm; camera in the ship's space: %s"),
 			U ? *U->GetDisplayName() : TEXT("(gone)"), *T.ShipName, T.Frames, T.Still, T.Travel / 100.0, T.Turned, T.MaxStill, T.Still > 0 ? T.SumStill / T.Still : 0.0, T.Drift,
 			T.CamFrames > 0 ? *FString::Printf(TEXT("max %.2f cm a frame, spread %.1f cm (%d frames)"), T.MaxCam, T.CamBox.GetSize().Size(), T.CamFrames) : TEXT("-"));
+		UE_LOG(LogSovereignRealms, Log, TEXT("deck track figure: %s on %s: standing %d frames, %d seen; the figure as drawn in the ship's space: max %.2f cm a frame (mean %.3f), drift %.2f cm, frames it moved over 1 cm %d; the camera %.0f m off"),
+			U ? *U->GetDisplayName() : TEXT("(gone)"), *T.ShipName, T.Still, T.FigSeen, T.MaxFig, T.FigSeen > 0 ? T.SumFig / T.FigSeen : 0.0, T.FigDrift, T.FigHops, T.EyeFrames > 0 ? T.SumEye / T.EyeFrames / 100.0 : 0.0);
 	}
 
 	void TrackStop()
@@ -1265,6 +1273,7 @@ namespace
 			// (the body's middle: its feet are its middle less half its height along the world's up, which leans with
 			// the deck's roll and pitch by a few cm)
 			const FVector L = Xf.InverseTransformPosition(U->GetActorLocation());
+			const FVector Fig = U->Figure ? Xf.InverseTransformPosition(U->Figure->GetComponentLocation()) : L;
 			const FVector ShipAt = Ship->GetActorLocation();
 			const float ShipYaw = Ship->GetActorRotation().Yaw;
 			const bool bStill = U->GetCharacterMovement()->Velocity.Size() < 5.f;
@@ -1287,10 +1296,30 @@ namespace
 						T.FirstStillL = L;
 					}
 					T.Drift = FMath::Max(T.Drift, double(FVector::Dist(L, T.FirstStillL)));
+					// (only while it is drawn: the rig leaves a unit out of view where it was, and puts it right as it comes in)
+					const double DF = FVector::Dist(Fig, T.LastFig);
+					if (U->WasRecentlyRendered(0.05f) && T.bFigSeen)
+					{
+						++T.FigSeen;
+						T.SumFig += DF;
+						T.MaxFig = FMath::Max(T.MaxFig, DF);
+						T.FigHops += DF > 1.0 ? 1 : 0;
+					}
+					if (PC && PC->PlayerCameraManager)
+					{
+						T.SumEye += FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), U->GetActorLocation());
+						++T.EyeFrames;
+					}
+					if (T.FirstStillFig.IsZero())
+					{
+						T.FirstStillFig = Fig;
+					}
+					T.FigDrift = FMath::Max(T.FigDrift, double(FVector::Dist(Fig, T.FirstStillFig)));
 				}
 				else
 				{
 					T.bFirstStill = false;
+					T.FirstStillFig = FVector::ZeroVector;
 				}
 				if (bCam && T.bCam)
 				{
@@ -1300,12 +1329,14 @@ namespace
 				}
 				if (GTrackVerbose)
 				{
-					UE_LOG(LogSovereignRealms, Log, TEXT("deck track f: %s t=%.3f ship=%.0f,%.0f yaw=%.2f local=%.2f,%.2f,%.2f d=%.3f still=%d cam=%.1f,%.1f,%.1f"), *U->GetDisplayName(), World->GetTimeSeconds(), ShipAt.X, ShipAt.Y, ShipYaw,
-						L.X, L.Y, L.Z, D, bStill ? 1 : 0, Cam.X, Cam.Y, Cam.Z);
+					UE_LOG(LogSovereignRealms, Log, TEXT("deck track f: %s t=%.3f ship=%.0f,%.0f yaw=%.2f local=%.2f,%.2f,%.2f d=%.3f still=%d cam=%.1f,%.1f,%.1f fig=%.2f,%.2f,%.2f"), *U->GetDisplayName(), World->GetTimeSeconds(), ShipAt.X, ShipAt.Y, ShipYaw,
+						L.X, L.Y, L.Z, D, bStill ? 1 : 0, Cam.X, Cam.Y, Cam.Z, Fig.X, Fig.Y, Fig.Z);
 				}
 			}
 			T.bHas = true;
 			T.LastL = L;
+			T.LastFig = Fig;
+			T.bFigSeen = U->WasRecentlyRendered(0.05f);
 			T.LastShip = ShipAt;
 			T.LastShipYaw = ShipYaw;
 			T.LastCam = Cam;

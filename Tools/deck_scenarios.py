@@ -618,3 +618,151 @@ def mastcam(p):
 
 
 SCENARIOS["mastcam"] = mastcam
+
+
+FIG = re.compile(r"deck track figure: (.*?) on (.*?): standing (\d+) frames, (\d+) seen; the figure as drawn in the ship's space: max ([\d.]+) cm a frame \(mean ([\d.]+)\), drift ([\d.]+) cm, frames it moved over 1 cm (\d+); the camera (\d+) m off")
+
+
+def figures(p, since):
+    return [dict(unit=m.group(1), ship=m.group(2), standing=int(m.group(3)), seen=int(m.group(4)), max=float(m.group(5)), mean=float(m.group(6)), drift=float(m.group(7)),
+                 hops=int(m.group(8)), eye=float(m.group(9))) for m in FIG.finditer(p.g.text(since))]
+
+
+def jitter(p):
+    """2026-12-07, the owner: the troops aboard "glitching when you look at them while the boat's moving" (the heroes do
+    not). Not the capsules (they ride the hull exactly) but the figures as drawn, taken in the ship's space every frame
+    while it sails out and turns, in turns of a few seconds: the rig's carried fix off (vl.Opt.RigCarried 0, as before)
+    and on; with every troop counted 'far' (vl.Opt.RigFarDist 1 m, none culled) and as the game is, the overview camera
+    over the ship at its usual zoom (beyond 75 m: the far troops were posed 20-30 times a second)."""
+    g = p.g
+    s = p.ship(0)
+    print("ship %s at %.0f %.0f landed %s" % (s["name"], s["x"], s["y"], s["landed"]))
+    g.send(["vl.SpawnUnit Swordsman 8", "vl.SpawnUnit Archer 4"])
+    time.sleep(1.5)
+    g.ask(["vl.Ship #%d put heroes" % s["i"], "vl.Ship #%d put all" % s["i"]], 1.0)
+    g.send(["vl.Mode overview", "vl.Look %.0f %.0f 0.4" % (s["x"], s["y"])])
+    time.sleep(2.0)
+    p.shot("jitter_aboard")
+    chart = smp.Chart(g.ask("vl.Ship #%d chart 120" % s["i"], 2.0), (s["x"], s["y"]))
+    deep = chart.nearest_open(s["x"], s["y"], deep=True)       # (from a harbour's slip: its water is not 'open')
+    t = smp.pick_targets(chart, chart.world(*deep) if deep else (s["x"], s["y"]))
+    rows = []
+    modes = [("far", 0), ("far", 1), ("game", 0), ("game", 1)]
+    k = 0
+
+    def segment(mode, carried, secs, shots=None):
+        s2 = p.refresh(s)
+        far = mode == "far"
+        g.send(["vl.Opt.RigCarried %d" % carried, "vl.Opt.RigFarDist %d" % (100 if far else 7500), "vl.Opt.RigCullMargin %d" % (10000000 if far else 900),
+                "vl.Look %.0f %.0f 0.4" % (s2["x"], s2["y"])])
+        time.sleep(0.6)
+        since = g.size()
+        g.send("vl.Deck track aboard %.1f" % secs)
+        if shots:
+            for n in range(6):
+                time.sleep(secs / 7.0)
+                p.shot("%s%d" % (shots, n))
+        elif far:
+            time.sleep(secs + 0.2)
+        else:
+            # as a player watches it: the overview camera kept over the ship (each look glides there)
+            end = time.time() + secs + 0.2
+            while time.time() < end:
+                s3 = p.refresh(s)
+                g.send("vl.Look %.0f %.0f 0.4" % (s3["x"], s3["y"]))
+                time.sleep(0.3)
+        time.sleep(0.6)
+        fs = [f for f in figures(p, since) if f["seen"] > 10 and "King" not in f["unit"] and "Jonathan" not in f["unit"]]
+        tr = p.tracks(since)
+        if fs:
+            row = dict(mode=mode, carried=carried, n=len(fs), max=max(f["max"] for f in fs), mean=sum(f["mean"] for f in fs) / len(fs), hops=sum(f["hops"] for f in fs),
+                       frames=sum(f["seen"] for f in fs), eye=sum(f["eye"] for f in fs) / len(fs), body=max((x["max"] for x in tr), default=-1.0),
+                       went=max((x["went"] for x in tr), default=0.0), turned=max((x["turned"] for x in tr), default=0.0))
+            rows.append(row)
+            print("  %-4s carried=%d: %2d troops, %5d frames seen, camera %3.0f m, ship went %5.1f m turned %3.0f deg; figure in the ship's space max %6.2f cm/frame mean %.3f, frames over 1 cm %4d; capsule max %.3f" % (
+                mode, carried, row["n"], row["frames"], row["eye"], row["went"], row["turned"], row["max"], row["mean"], row["hops"], row["body"]))
+
+    for leg, goal in (("out", t["open"]), ("turn", None)):
+        s = p.refresh(s)
+        if goal is None:
+            yaw0 = s["yaw"]
+            goal = None
+            chart = smp.Chart(g.ask("vl.Ship #%d chart 120" % s["i"], 2.0), (s["x"], s["y"]))
+            for d in (15000.0, 12000.0, 9000.0, 6000.0, 4000.0):
+                q = (s["x"] - d * math.cos(math.radians(yaw0)), s["y"] - d * math.sin(math.radians(yaw0)))
+                if chart.at(*chart.cell(*q)) in " o":
+                    goal = q
+                    break
+            goal = goal or (s["x"] - 3000.0 * math.cos(math.radians(yaw0)), s["y"] - 3000.0 * math.sin(math.radians(yaw0)))
+        print("leg %s: sail to %.0f %.0f" % (leg, goal[0], goal[1]))
+        since = smp.order(g, s["i"], "sail %.0f %.0f" % tuple(goal), s["name"], 0, wait_end=False)
+        end = time.time() + 120
+        while time.time() < end and not re.search(r"shiplog: end %s what=" % re.escape(s["name"]), g.text(since)):
+            mode, carried = modes[k % 4]
+            shots = ("jitter_%s_%s%d_" % (leg, mode, carried)) if leg == "turn" and mode == "game" and k < 8 else None
+            segment(mode, carried, 4.0, shots)
+            k += 1
+    g.send(["vl.Opt.RigCarried 1", "vl.Opt.RigFarDist 7500", "vl.Opt.RigCullMargin 900"])
+    for mode in ("far", "game"):
+        for carried in (0, 1):
+            rr = [r for r in rows if r["mode"] == mode and r["carried"] == carried]
+            if rr:
+                print("SUMMARY %-4s carried=%d: %d segments, %d troop-frames; figure in the ship's space max %.2f cm/frame, mean %.3f; frames over 1 cm %d (%.1f%%); camera %.0f m" % (
+                    mode, carried, len(rr), sum(r["frames"] for r in rr), max(r["max"] for r in rr), sum(r["mean"] for r in rr) / len(rr), sum(r["hops"] for r in rr),
+                    100.0 * sum(r["hops"] for r in rr) / max(1, sum(r["frames"] for r in rr)), sum(r["eye"] for r in rr) / len(rr)))
+
+
+def unload(p):
+    """Home, docked, unloaded: everyone off the ship's frame, walking on the ground again."""
+    g = p.g
+    s = p.refresh(p.ship(0))
+    dock_home(p, s)
+    s = p.refresh(s)
+    since = g.size()
+    g.ask("vl.Ship #%d unload" % s["i"], 0.5)
+    m = g.wait(r"ship: landing done: [^\n]*", 90, since)
+    print("unload: %s" % (m.group(0) if m else "NO RECORD"))
+    time.sleep(3.0)
+    st = state(p)
+    for name, sh in st["ships"].items():
+        print("after unload: ship %s: %d in its frame, %d aboard, %d riders" % (name, sh["inframe"], sh["aboard"], sh["riders"]))
+    p.shot("unloaded")
+
+
+SCENARIOS["jitter"] = jitter
+SCENARIOS["unload"] = unload
+
+
+def herofp(p):
+    """The King played aboard in the hero view, third person then first person (V), walked on the deck while the ship
+    sails out and turns: his body, figure and camera in the ship's space (vl.Deck track played)."""
+    g = p.g
+    s = p.refresh(p.ship(0))
+    st = state(p)
+    if not st["played"] or st["played"]["on"] != s["name"]:
+        g.ask(["vl.Ship #%d put heroes" % s["i"]], 1.0)
+    for view in ("third", "first"):
+        g.send(["vl.Mode hero", "vl.FirstPerson %d" % (1 if view == "first" else 0)])
+        time.sleep(1.5)
+        since = g.size()
+        g.send("vl.Deck track played 40")
+        time.sleep(0.3)
+
+        def walk():
+            g.send("vl.Deck steer 1 0 2.0")
+            time.sleep(2.3)
+            g.send("vl.Deck steer -1 0.2 1.5")
+        sail_turn(p, p.refresh(s), "hero_%s" % view, walk=walk)
+        g.send("vl.Deck stop")
+        time.sleep(0.8)
+        for t in p.tracks(since):
+            print("%s person: %s: frames %d standing %d, ship went %.1f m turned %.0f; body max %.3f cm/frame drift %.3f; cam %s" % (
+                view, t["unit"], t["frames"], t["standing"], t["went"], t["turned"], t["max"], t["drift"], t["cam"]))
+        for f in figures(p, since):
+            print("%s person: %s figure max %.3f cm/frame mean %.4f, over 1 cm %d" % (view, f["unit"], f["max"], f["mean"], f["hops"]))
+        st = state(p)
+        print("%s person after: on %s riding %s local %.0f,%.0f" % (view, st["played"]["on"], st["played"]["riding"], st["played"]["lx"], st["played"]["ly"]))
+    g.send(["vl.FirstPerson 0", "vl.Mode overview"])
+
+
+SCENARIOS["herofp"] = herofp
