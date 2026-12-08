@@ -11,7 +11,9 @@ Six cameras (CAMS): the oblique RTS view from 40, 120, 300 and 500 m, the shallo
 Five times of day through the game's own day and night (`vl.Time dawn | noon | golden | dusk | night`, the cycle held).
 About 200 troops of two sides (120 swordsmen, 80 archers) meet at the cameras' point in every block of shots, so the
 RTS views are judged with units on screen and a battle running; no fog of war, no interface.
-The frame's cost is read at the 300 m view at noon with the battle on (`vl.Perf`, six readings a second apart).
+The frame's cost is read at the 300 m view at noon with the battle on (`vl.Perf`, six readings a second apart), in a
+plain match (no Test World: its own armies fight where they like) after a warm-up block. Read it with nothing else
+running: a cook or a package on the same machine made one reading thirty times too slow (7 Dec 2026).
 
 Out (Saved/Screenshots/VL/harness/ of the project the script runs from):
     <map>_<cam>_<time>.png        the thirty pictures
@@ -41,8 +43,10 @@ MAPS = dict(
     # (park: where the player's own unit is put first, out of the battle: a hero who is struck takes the camera back)
     lookmine=dict(url="/Game/Maps/L_LookMine?Match=1?Difficulty=0", focus=(0.0, 22.0, 0.0), bearing=0.0, park=(-48.0, 88.0)),
     # Valley V2: the redesign's slice (the south-west: quarry, base, bridge) and its untouched mirror in the north-east
-    valley2=dict(url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0?TestWorld=1", focus=(-200.0, -92.0, 8.75), bearing=0.0),
-    valley2ne=dict(url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0?TestWorld=1", focus=(200.0, 104.0, 15.88), bearing=180.0),
+    valley2=dict(url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0", focus=(-200.0, -92.0, 8.75), bearing=0.0),
+    valley2s=dict(url="/Game/Maps/L_ValleyV2_Slice?Match=1?Difficulty=0", focus=(-200.0, -92.0, 8.75), bearing=0.0),       # (the slice's trial copy of the level)
+    valley2sne=dict(url="/Game/Maps/L_ValleyV2_Slice?Match=1?Difficulty=0", focus=(200.0, 104.0, 15.88), bearing=180.0),
+    valley2ne=dict(url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0", focus=(200.0, 104.0, 15.88), bearing=180.0),
     valley=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0?TestWorld=1", focus=(18.0, -262.0, 43.0), bearing=20.0),
 )
 # name: (distance from the focus in metres, degrees looked down, field of view)
@@ -142,6 +146,10 @@ def run(key, times, cams, with_troops):
             return 1
         time.sleep(10)
         g.send(["ShowHUD", "vl.Fog 0", "vl.Time scale 0"] + (["vl.Teleport %.0f %.0f 2200" % (m["park"][0] * 100, -m["park"][1] * 100)] if m.get("park") else []) + [view(m, cams[0])])
+        # a warm-up block first: the first minute after loading reads several times too slow (shaders, Nanite, Lumen and the
+        # shadow maps fill), and the frame's cost was once read in it
+        g.send(["vl.Time " + times[0], view(m, "rts300")])
+        time.sleep(45)
         for ti, t in enumerate(times):
             g.send(["vl.Time " + t] + (troops(m) if with_troops else []) + [view(m, cams[0])])
             time.sleep(24 if ti == 0 else 14)                  # (Lumen, the shadows and the sky settle; the two sides meet)

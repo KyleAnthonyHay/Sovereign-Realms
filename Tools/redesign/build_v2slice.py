@@ -21,7 +21,11 @@ eal, eas, les, mel = B["eal"], B["eas"], B["les"], B["mel"]
 UNDO = globals().get("UNDO", False)
 SRC = os.path.join(ROOT, "SourceArt", "Redesign", "V2Slice")
 DST = "/Game/Redesign/V2Slice"
-MAP = "/Game/Maps/L_ValleyV2"
+BASE = "/Game/Maps/L_ValleyV2"
+MAP = globals().get("MAP") or BASE          # MAP='/Game/Maps/L_ValleyV2_Slice': a trial copy of the level (made from V2's when it is not there)
+if MAP != BASE and not eal.does_asset_exist(MAP):
+    eal.duplicate_asset(BASE, MAP)
+    eal.save_asset(MAP, only_if_is_dirty=False)
 lay = json.load(open(os.path.join(ROOT, "SourceArt", "Redesign", "v2slice.json")))
 
 les.load_level(MAP)
@@ -62,6 +66,8 @@ else:
     mel.set_material_instance_texture_parameter_value(mi, "MaskB", masks[1])
     m = lay["mask"]
     mel.set_material_instance_vector_parameter_value(mi, "MaskOrigin", unreal.LinearColor(m["x0"], m["y0"], m["size"], 1.0))
+    # (the slice's grass at V2's own depth of green, or the slice shows as a lighter rectangle from 500 m)
+    mel.set_material_instance_vector_parameter_value(mi, "GrassTint", unreal.LinearColor(0.39, 0.56, 0.36, 1.0))
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, False)
     # (the level holds the ground meshes about to be replaced: the actors let go of them first)
@@ -91,8 +97,9 @@ else:
             c = a.static_mesh_component
             if far:
                 c.set_editor_property("ld_max_draw_distance", float(far))
-            if kind in ("plants", "ferns"):
+            if kind != "facing":                               # small decor: not in the distance fields, not in the Lumen scene
                 c.set_editor_property("affect_distance_field_lighting", False)
+                c.set_editor_property("affect_dynamic_indirect_lighting", False)
             n += 1
     for name in lay["chunks"]["blockers"]:
         a = static(DST + "/" + name, "Redesign/Blockers", shadow=False)

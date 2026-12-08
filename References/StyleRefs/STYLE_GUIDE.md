@@ -67,7 +67,7 @@ track's shoulders and under faces, cobbles in a track's middle and at thresholds
   (gravel where pebbles lie, dark green flecks where ferns and flowers stand), so nobody sees them go.
 - Lanterns have no flame; their glass and their light flicker gently, each on its own phase.
 
-**Cost is part of the look** (learned on the V2 slice, 7 Dec): dressing is instanced, not baked as loose geometry; a map
+**Cost is part of the look** (the V2 slice, 7 Dec): baked dressing passed once it was measured alone; a map
 in the look may cost at most 2 ms of GPU over today's at the 300 m view with a battle on, and that is measured first.
 
 **Light.** One look for every map that takes it, in the day and night system (a level's sun tagged

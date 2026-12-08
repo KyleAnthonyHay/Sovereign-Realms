@@ -206,3 +206,20 @@ Pictures of it while it was in: `Saved/Screenshots/VL/harness/valley2_sheet.png`
 Not done in the slice: the taller terrace faces (6 to 9 m: they need the plan's terraces and ramps authored again,
 with the walk flood), trees into the forest's instances beyond what V2 already has there (V2's trees are already
 `AVLForest`'s), taking V2's old cover out of the slice, the bridge's timber, the walk check.
+
+> **Correction (7 Dec 2026, late): the slice did not fail; the measurement did.** The 6.6 fps / 189 ms GPU reading was
+> taken while a Shipping package was cooking on the same machine (free memory was down to about 1 GB): every number of
+> that hour, with or without the slice, is that cook's. Profiled again with nothing else running, in a plain match
+> after a warm-up block (`Tools/redesign/v2slice_profile.py`), the 300 m view at noon with 200 troops is 60 fps: GPU
+> 7.3 ms, render thread 12.8 ms, and switching off the virtual shadow maps, Lumen, the distance-field AO or Nanite in
+> turn moves the GPU by under a millisecond each (only all shadows off moves the render thread: 12.8 to 3.8 ms). In the
+> same level and the same run of the harness: the slice GPU 16.2 ms, render thread 8.9; the untouched north-east GPU
+> 17.0, render thread 6.3 (the machine was loaded by another build: both read high alike). **Within the cap: -0.8 ms GPU,
+> +2.5 ms render thread.** The slice is in `L_ValleyV2` (alone on the machine: 58 fps, GPU 8.0 ms, render thread 7.3).
+> The baked dressing therefore stays as it is (small decor out of the distance fields and the Lumen scene, pebbles culled
+> at 60 m, flowers and ferns at 170 m); instancing it is no longer needed for the frame, only for memory on whole maps.
+> The slice's grass takes V2's depth of green (`GrassTint` 0.39 / 0.56 / 0.36) so it is no lighter rectangle from 500 m.
+> The smoke walk: four swordsmen ran from the south-west town to the quarry's door (120 m) and stood on its floor.
+> Sheets: `Saved/Screenshots/VL/harness/valley2s_sheet.png`, `valley2sne_sheet.png`, `valley2s_vs_valley2sne_<time>.png`,
+> `valley2s_vs_valley_<time>.png` (taken on a trial copy of the level, before the grass tint).
+> Still not done: the taller terrace faces, V2's old cover taken out of the slice, the kit's mine portal, the bridge.
