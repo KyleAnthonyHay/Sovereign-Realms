@@ -70,7 +70,7 @@ public:
 	float ZoomFOV = 0.15f;      // (about 6.7 times; the owner asked for much more, 2026-12-08: it was 0.45, 2.2 times; 0.72, 1.4 times before)
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Spy")
-	float LookMoveScale = 0.3f;
+	float LookMoveScale = 0.6f;     // (was 0.3: the owner, 2026-12-08, wanted it to move quicker with the glass up)
 
 	/** A spy standing idle on its own looks through it after this long, for IdleLookSeconds at a time. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Spy")

@@ -601,7 +601,9 @@ float AVLKing::LookZoomScale() const
 	}
 	const float Wide = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(HeroFOV(), 5.f, 170.f)) * 0.5f);
 	const float Now = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Camera->FieldOfView, 5.f, 170.f)) * 0.5f);
-	return FMath::Clamp(Now / Wide, 0.2f, 1.f);
+	// (the owner, 2026-12-08: through the spyglass the view panned too slowly; the square root of the narrowing, and
+	// never under 0.45: a narrowed lens still turns calmer, but not by its whole 6.7 times)
+	return FMath::Clamp(FMath::Sqrt(Now / Wide), 0.45f, 1.f);
 }
 
 float AVLKing::EyeHeight() const
