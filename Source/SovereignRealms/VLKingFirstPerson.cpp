@@ -228,7 +228,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdFirstPerson(TEXT("vl.FirstPerson"),
-		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox ProudPx [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1|2 [MediumFOV] (Wide | Medium | Close, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
+		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox ProudPx [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AVLKing* King = FPPlayer(World);
@@ -557,14 +557,14 @@ int32 AVLKing::GetFirstPersonLens()
 		{
 			GConfig->GetInt(TEXT("SovereignRealms.Camera"), TEXT("FirstPersonLens"), Saved, GGameUserSettingsIni);
 		}
-		GFirstPersonLens = FMath::Clamp(Saved, 0, 2);
+		GFirstPersonLens = FMath::Clamp(Saved, 0, 1);
 	}
 	return GFirstPersonLens;
 }
 
 void AVLKing::SetFirstPersonLens(int32 Lens, bool bSave)
 {
-	GFirstPersonLens = FMath::Clamp(Lens, 0, 2);
+	GFirstPersonLens = FMath::Clamp(Lens, 0, 1);
 	if (bSave && GConfig)
 	{
 		GConfig->SetInt(TEXT("SovereignRealms.Camera"), TEXT("FirstPersonLens"), GFirstPersonLens, GGameUserSettingsIni);
@@ -575,29 +575,33 @@ void AVLKing::SetFirstPersonLens(int32 Lens, bool bSave)
 
 const TCHAR* AVLKing::FirstPersonLensName(int32 Lens)
 {
-	return Lens == 2 ? TEXT("Close") : Lens == 1 ? TEXT("Medium") : TEXT("Wide");
+	return Lens == 1 ? TEXT("Medium") : TEXT("Wide");
 }
 
 float AVLKing::FirstPersonLensFOV() const
 {
 	float Base = FirstPersonFOV;
-	const int32 Lens = GetFirstPersonLens();
-	if (Lens >= 1)
+	if (GetFirstPersonLens() == 1)
 	{
-		// Close: the hero camera's own lens, the same zoom as the hero view behind him (the owner, 2026-12-08; its
-		// CameraFOV is across; here it is the vertical angle that is that one in the view's shape). Medium: a lens of
-		// its own (FirstPersonMediumFOV), or that one if none is given
+		// Medium: a lens of its own (FirstPersonMediumFOV), or the hero camera's own if none is given (its CameraFOV is
+		// across; here it is the vertical angle that is that one in the view's shape). (A third, Close, the hero
+		// camera's own, was a setting for an hour on 2026-12-08: the owner wants that zoom only while a bow is drawn,
+		// FirstPersonBowLens)
 		const float Across = HorizontalFOV(90.f);
 		const float Aspect = FMath::Tan(FMath::DegreesToRadians(Across) * 0.5f);      // (tan 45 is 1: the view's shape)
-		const float Hero = FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(CameraFOV) * 0.5f) / FMath::Max(Aspect, 0.1f)));
-		Base = Lens == 1 && FirstPersonMediumFOV > 0.f ? FirstPersonMediumFOV : Hero;
+		Base = FirstPersonMediumFOV > 0.f ? FirstPersonMediumFOV
+			: FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(CameraFOV) * 0.5f) / FMath::Max(Aspect, 0.1f)));
 	}
 	return Base + FPRunFov * Base / FMath::Max(FirstPersonFOV, 1.f);
 }
 
 float AVLKing::FirstPersonBowLens() const
 {
-	return FMath::Lerp(1.f, FMath::Clamp(FirstPersonBowZoom, 0.2f, 1.f), FMath::Clamp(FPBowPull, 0.f, 1.f) * FPSmooth(FPBlend));
+	// (the owner, 2026-12-08: drawn, the lens closes in to the hero view's own zoom, the hero camera's CameraFOV: the
+	// share of the first-person lens that is; FirstPersonBowZoom of the way there)
+	const float Close = FMath::Clamp(CameraFOV / FMath::Max(HeroFOV(), 1.f), 0.2f, 1.f);
+	const float Target = FMath::Lerp(1.f, Close, FMath::Clamp(FirstPersonBowZoom, 0.f, 1.f));
+	return FMath::Lerp(1.f, Target, FMath::Clamp(FPBowPull, 0.f, 1.f) * FPSmooth(FPBlend));
 }
 
 float AVLKing::LookZoomScale() const
@@ -1551,7 +1555,7 @@ bool AVLKing::SetFirstPersonTune(const FString& Name, const FVector& V)
 	}
 	else if (N == TEXT("lens"))
 	{
-		SetFirstPersonLens(FMath::RoundToInt(V.X), true);      // (0 Wide, 1 Medium, 2 Close: the setting, saved)
+		SetFirstPersonLens(FMath::RoundToInt(V.X), true);      // (0 Wide, 1 Medium: the setting, saved)
 		FirstPersonMediumFOV = V.Y > 0.f ? V.Y : V.Y < 0.f ? 0.f : FirstPersonMediumFOV;      // (Y < 0: the hero camera's own again)
 	}
 	else if (N == TEXT("bowzoom"))

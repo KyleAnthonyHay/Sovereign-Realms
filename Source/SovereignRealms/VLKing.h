@@ -639,10 +639,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonFlashGap = 0.15f;
 
-	/** First person: the lens narrows to this share as a bow is drawn (full at full draw, eased back as the arrow
-	 *  leaves or the draw is let down), the way the Spy's glass does (UVLSpy::ZoomFOV). */
+	/** First person: as a bow is drawn (Jonathan's, the Spy's, a played archer's) the lens closes in this share of the
+	 *  way to the hero view's own zoom (the hero camera's CameraFOV; full at full draw, eased back as the arrow leaves
+	 *  or the draw is let down), the way the Spy's glass does (UVLSpy::ZoomFOV). 1: all the way (the owner,
+	 *  2026-12-08; it was a fixed 0.8 of the lens). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonBowZoom = 0.8f;
+	float FirstPersonBowZoom = 1.f;
 
 	/** The share of HeroFOV a bow drawn in first person narrows the lens to now (1: not narrowed; in the hero view
 	 *  always 1). The Spy's glass takes the narrower of it and its own (UVLSpy), never the two multiplied. */
