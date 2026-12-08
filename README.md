@@ -474,12 +474,33 @@ its shadow stays). **The view model, Minecraft's way**: his own right forearm an
 big in the lower right corner, holding one thing at a time, his figure's real meshes, upright at rest: King David's
 sword while it is drawn (F; a click draws it), else at dusk and night the torch he carries (`UVLTorch`'s mesh, with the
 torches' Niagara fire `NS_TorchFlame` on its head and the torch's golden flickering light, `UVLTorch::LightAsTorch`; his
-own torch lamp is dark meanwhile), else the empty hand; Jonathan always his bow, which comes in as he draws. It is drawn
+own torch lamp is dark meanwhile), else the empty hand; Jonathan always his bow (turned so its curve and string show),
+and at night his lit belt lantern hangs by its strap from the bow hand, swinging as a pendulum; the Spy his spyglass
+(his bow while he draws it; raising the glass carries it to his eye and out of view). It is drawn
 as engine first-person primitives (its own lens `FirstPersonModelFOV` and depth `FirstPersonScale`: it never cuts into a
-wall), casts no shadow (none into the virtual shadow maps), bobs and sways with his walk (stronger at a run, settling
-when he stops) and lags a turn a little; a swing arcs it down and across to the left and back (0.36 s, its own timing:
-the blow is the real one); changing the item dips it out of view and back. Its numbers are `FirstPerson*` on the actor
-(`vl.FirstPerson set <name> X Y Z` tunes them live). While his torch burns the view model is lit by a weaker twin of the
+wall) and casts no shadow (none into the virtual shadow maps). Its numbers are `FirstPerson*` on the actor
+(`vl.FirstPerson set <name> X Y Z` tunes them live; `set swingtest Kind Share` holds a swing still to look at).
+**How it moves** (the second pass, 2026-12-07; the owner's reference `References/Redesign/fp_minecraft_reference.mp4`):
+the middle of the hero's own hand is put at `FirstPersonHand`, low in the right of the view, the arm (`FirstPersonArmScale`
+1.25) coming up to it from the corner, and the item stands in the fist, tall and upright. *The bob* is Minecraft's: sideways by
+the sine of the way walked and down by its |cosine| (a bounce each step), a little roll with it, as strong as he is fast
+(`FirstPersonBob`, `FirstPersonStride`), and a slow breath standing still. *The sway*: a damped spring (3.2 Hz, damping
+0.55, so it overshoots a little and settles) leaves the arm behind a turn of the view (`FirstPersonSway`); it also trails a
+sidestep and leans into it, sits back as he sets off, lags a jump and dips as he lands. *The swing* (`FirstPersonSwing`, 0.40
+s) goes by the sine of a root of its progress, out fast and back slowly, with a late twist by the sine of its square: the
+blade tips over and in towards the middle of the view, the hand dipping with it, and snaps back upright; two fifths of the
+turn is the forearm about the elbow and the wrist does the rest, so the fist stays in view. The sword's three blows are three
+arcs (across, down, the rising cut); the empty hand and the torch punch down; a blow that lands jolts it. *The equip*: an
+item goes down fast and the next comes up a little past its place and settles (0.42 s; entering first person it comes up the
+same way). *The bow*: drawing brings it in and up and cants it, it trembles a little held at full draw, and kicks forward on a
+spring when the arrow leaves. The lens opens 4 degrees at a run (`FirstPersonRunFOV`). **Sources**: Epic's *First Person
+Rendering* documentation (dev.epicgames.com/documentation/en-us/unreal-engine/first-person-rendering: the first-person
+primitive type, its own field of view, the scale towards the camera that keeps it out of walls, no scene shadows); Minecraft's
+client as Mojang's mappings name it, from memory of the decompiled code and not checked line by line
+(`GameRenderer.bobView`, `ItemInHandRenderer.applyItemArmTransform` / `applyItemArmAttackTransform` and the hand's lag
+behind the view; the methods are listed at nekoyue.github.io/ForgeJavaDocs-NG/javadoc/1.21.x-neoforge/net/minecraft/client/renderer/ItemInHandRenderer.html);
+spring-driven sway as in KINEMATION's sway modifier (kinemation.gitbook.io/character-animation-system-docs/fps-addon/modifiers/sway-modifier)
+and the mass-spring-damper view model of US patent application 20250099852 (patents.justia.com/patent/20250099852). While his torch burns the view model is lit by a weaker twin of the
 torch's light on lighting channel 1, so the light a hand's breadth away does not burn it white. A small dot in the middle
 of the view is the crosshair: swings, arrows and command mode's picks go where it points. W A S D walk relative to the
 view (he faces the way he looks; A / D strafe), Shift runs, Space jumps, the left click is his blow (an archer's draw and

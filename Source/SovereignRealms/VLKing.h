@@ -569,10 +569,10 @@ public:
 	// ---- first person (V; the owner's request of 2026-12-07: VLKingFirstPerson.cpp). The hero view through the played
 	// unit's own eyes: the camera at its eye height, the mouse looking round (pitch to +-FirstPersonPitchLimit), W A S D
 	// walking relative to the view, the left click its usual blow. Its own body is hidden from that camera (its shadow
-	// stays). A view model in the Minecraft manner (the owner, 2026-12-07) is drawn instead: a blocky arm in the lower
-	// right holding the sword as a pixel sprite one pixel thick, a torch or lantern sprite in the left at night; its
-	// own lens and depth (the engine's first-person primitives), so it never cuts into a wall. Its swing, bob and
-	// raising are its own: the blow itself is the real one. V again puts back the camera the player had (the overview where it looked, or
+	// stays). A view model in the Minecraft manner (the owner, 2026-12-07) is drawn instead: his own big arm from
+	// the lower right corner holding one thing upright, his figure's real meshes (the sword, the bow, the torch at
+	// night, the Spy's glass); its own lens and depth (the engine's first-person primitives), so it never cuts into a
+	// wall. Its swing, bob, sway and raising are its own (Minecraft's curves, on springs): the blow itself is the real one. V again puts back the camera the player had (the overview where it looked, or
 	// the hero camera as it was); dying, the match ending, the title, Tab (to the overview) or taking another unit end
 	// it. The camera alone is this game's own: nothing of it is replicated.
 	bool IsFirstPersonView() const { return bFirstPerson; }
@@ -613,13 +613,13 @@ public:
 	 *  ItemUp, its flat side towards ItemFace; SwordFace and BowFace are the ways (in the figure's own space) the sword's
 	 *  and the bow's flat sides look; ItemScale their sizes (sword, torch, bow). Pivot: what it swings and dips about. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonHand = FVector(55.f, 35.6f, -11.f);
+	FVector FirstPersonHand = FVector(52.f, 42.f, -23.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonArmDir = FVector(0.35f, -0.3f, 0.89f);
+	FVector FirstPersonArmDir = FVector(0.55f, -0.32f, 0.77f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	float FirstPersonArmScale = 1.f;
+	float FirstPersonArmScale = 1.25f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonArmRoll = 90.f;
@@ -637,10 +637,52 @@ public:
 	FVector FirstPersonBowFace = FVector(0.f, 1.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonItemScale = FVector(0.6f, 0.6f, 0.22f);
+	FVector FirstPersonItemScale = FVector(0.62f, 0.7f, 0.5f);
+
+	/** Where in the fist the held thing's grip sits, from the middle of the hand (camera space, cm). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonGrip = FVector(0.f, 0.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonPivot = FVector(20.f, 40.f, -30.f);
+	FVector FirstPersonPivot = FVector(10.f, 48.f, -42.f);
+
+	/** The Spy's glass in the fist: X its size, Y how far it stands out of the fist (cm of the glass). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonGlass = FVector(1.f, 0.f, 0.f);
+
+	/** Jonathan's belt lantern, its strap in his bow hand's fingers while it is lit: X its size, Y how far it swings
+	 *  (1: as tuned), Z degrees the bow is turned about its length (0: its flat side towards ItemFace). LanternAt:
+	 *  where its strap hangs from, from the middle of the hand (camera space, cm). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonLantern = FVector(0.6f, 1.f, 60.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonLanternAt = FVector(2.f, -11.f, 6.f);
+
+	/** (vl.FirstPerson set swingtest Kind Share) a swing held still at that share of it, for looking at; Y < 0: none. */
+	FVector FirstPersonSwingTest = FVector(0.f, -1.f, 0.f);
+
+	/** The walk's bob (Minecraft's: sideways by the sine of the way walked, down by |cosine|, twice a stride): X cm
+	 *  sideways, Y cm down, Z degrees of roll, at a run (a walk has about two thirds of it). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBob = FVector(2.2f, 3.0f, 2.2f);
+
+	/** The way walked per full bob (cm): X at a walk, Y at a run. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonStride = FVector(330.f, 430.f, 0.f);
+
+	/** The sway (the view model lags a turn of the view and springs back): X degrees per degree a second, Y the most
+	 *  degrees, Z the spring's frequency (Hz; its damping is 0.55, a little overshoot). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonSway = FVector(0.014f, 5.f, 3.2f);
+
+	/** The swing: X its length (s), Y how far it arcs (1: as tuned), Z how far it reaches (1: as tuned). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonSwing = FVector(0.40f, 1.f, 1.f);
+
+	/** Degrees the lens opens at a run (Minecraft's sprint, a little of it). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonRunFOV = 4.f;
 
 	/** The torch's Niagara fire on its head: X its scale, Y its height over the fist (cm of the torch). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
@@ -1001,7 +1043,25 @@ private:
 	float FPBlend = 0.f;                    // 0 the hero camera .. 1 at the eyes (eased where it is applied)
 	float FPPitch = 0.f;
 	float FPYawFrom = 0.f;                  // leaving: the yaw the eyes looked, eased back to the camera's
-	float FPBob = 0.f, FPSwayYaw = 0.f, FPSwayPitch = 0.f, FPLower = 1.f, FPLastYaw = 0.f, FPLastPitch = 0.f;
+	float FPBob = 0.f, FPLower = 1.f, FPLastYaw = 0.f, FPLastPitch = 0.f;
+	/** A damped spring (the view model's inertia: it lags, overshoots a little and settles). */
+	struct FFPSpring
+	{
+		float X = 0.f, V = 0.f;
+		void Step(float Target, float Dt, float Hz, float Damping);
+	};
+	FFPSpring FPSwayYaw, FPSwayPitch, FPSwayRoll;   // a turn of the view (degrees)
+	FFPSpring FPStrafe, FPSurge, FPHeave;           // his own going: sideways and forward (shares of a run), up and down (cm)
+	FFPSpring FPRecoil;                             // the bow loosed, a blow landed (cm, forward)
+	FFPSpring FPHangSide, FPHangFore;               // Jonathan's lantern on its strap (degrees)
+	float FPRunFov = 0.f;                           // the lens at a run, eased (degrees over FirstPersonFOV)
+	float FPBowPull = 0.f;                          // the bow's draw as shown, eased
+	float FPBowHold = 0.f;                          // the Spy: seconds his bow stays in hand after a shot
+	float FPLit = 0.f;                              // the lantern in view: 0 down .. 1 hung up
+	int32 FPShots = 0;                              // arrows loosed, as last seen (the bow's kick)
+	int32 FPHits = 0;                               // blows landed, as last seen (the sword's jolt)
+	bool bFPFalling = false;
+	float FPFallSpeed = 0.f;
 	bool bFPBodyHidden = false;
 	bool bFPRigSaved = false;
 	FVector FPBoomRest = FVector::ZeroVector;
@@ -1020,10 +1080,15 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> FPBowFrame;
 	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPGlassFrame;       // the Spy's spyglass
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FPLantern;     // Jonathan's lantern (UVLTorch's mesh)
+	UPROPERTY(Transient)
 	TObjectPtr<class UNiagaraComponent> FPFlame;    // the torch's fire
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> FPTorch;
 	float FPFistEnd = 30.f;                         // from the elbow to the hand's end, along the forearm (cm, unscaled)
+	FVector FPHandAt = FVector(25.f, 0.f, 0.f);     // the middle of the hand, in the arm's frame (cm, unscaled)
 	float FPWalk = 0.f;                             // how fast he goes, eased (the bob)
 	UPROPERTY(Transient)
 	TObjectPtr<class UPointLightComponent> FPLight; // the torch's own light, at its flame (the world's: channel 0)
@@ -1031,7 +1096,7 @@ private:
 	TObjectPtr<class UPointLightComponent> FPFill;  // ... and the same, far weaker, for the view model only (channel 1)
 	bool bFPOwnChannel = false;
 	float FPSwitch = -1.f;                  // the item changing: 0..1 down and up, < 0 none
-	int32 FPItemShown = 0;                  // 0 the empty hand, 1 the sword, 2 the torch, 3 the bow
+	int32 FPItemShown = 0;                  // 0 the empty hand, 1 the sword, 2 the torch, 3 the bow, 4 the spyglass
 	float FPClock = 0.f;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> FPHidden;   // hidden from its own camera (owner-no-see), to show again
 	FVector TitleFocus = FVector::ZeroVector;
