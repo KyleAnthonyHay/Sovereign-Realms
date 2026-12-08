@@ -2452,12 +2452,14 @@ void AVLHUD::DrawHeroBits()
 		if (CmdC) { CmdC->GetSelection(Sel); }
 		Sel.Remove(King);
 		TArray<AVLKing*> Army;
-		if (Sel.Num() == 0) { King->GetKingsGuard(Army); }
+		int32 Whose = 0;        // (0 the King's guard; Jonathan's: 1 his platoon, 2 his followers)
+		if (Sel.Num() == 0) { King->GetKingsGuard(Army, &Whose); }
 		{
 			const FString Title = TEXT("COMMAND MODE");
 			FString SubLine = Sel.Num() > 0
 				? FString::Printf(TEXT("%d selected  ·  Right click: attack / move  ·  Shift + right click: queue  ·  Left click on a troop: select (Shift adds)  ·  R: off"), Sel.Num())
-				: (Army.Num() > 0 ? FString::Printf(TEXT("King's guard: %d  ·  Right click: attack / move  ·  Left click a troop to select it instead (Shift adds)  ·  R: off"), Army.Num())
+				: (Army.Num() > 0 ? FString::Printf(TEXT("%s: %d  ·  Right click: attack / move  ·  Left click a troop to select it instead (Shift adds)  ·  R: off"),
+					Whose == 1 ? TEXT("Your platoon") : (Whose == 2 ? TEXT("Following you") : TEXT("King's guard")), Army.Num())
 					: FString(TEXT("No guard: select troops (left click a troop, Shift adds)  ·  R: off")));
 			if (const AVLTroopShip* SelShip = Sel.Num() == 0 ? AVLTroopShip::Selected(King) : nullptr)
 			{
@@ -2533,7 +2535,7 @@ void AVLHUD::DrawHeroBits()
 			}
 			else if (Battle && Battle->IsHostile(Hit, King->Team) && !Name.IsEmpty())
 			{
-				const FString Who = Sel.Num() > 0 ? FString() : FString::Printf(TEXT(" (king's guard: %d)"), Army.Num());
+				const FString Who = Sel.Num() > 0 ? FString() : FString::Printf(TEXT(" (%s: %d)"), Whose == 1 ? TEXT("your platoon") : (Whose == 2 ? TEXT("following you") : TEXT("king's guard")), Army.Num());
 				Hint = Sel.Num() == 0 && Army.Num() == 0 ? FString(TEXT("No guard: select troops")) : bShiftDown ? TEXT("Shift + right click: then attack ") + Name + Who : TEXT("Right click: attack ") + Name + Who + TEXT("  ·  Shift: queue it");
 				HintCol = Refuse;
 			}
@@ -2608,6 +2610,28 @@ void AVLHUD::DrawHeroBits()
 				: (bFollowers ? FString::Printf(TEXT("%d follow you  ·  R: command mode"), Commanded.Num())
 				: (Commanded.Num() > 0 ? FString::Printf(TEXT("Your platoon (%d)  ·  R: command mode  ·  G: follow me"), Commanded.Num())
 				: FString(TEXT("R: command mode, to select troops with the mouse and order them (or 1-6)"))));
+			if (Sel.Num() == 0 && Commanded.Num() == 0 && King->IsJonathan())
+			{
+				// (2026-12-07) Jonathan with no platoon or followers of his own: command mode's right click orders the
+				// King's guard; with the King fallen G calls it behind him too
+				TArray<AVLKing*> Guard, Would;
+				King->GetKingsGuard(Guard);
+				King->GetFollowMeUnits(Would);
+				if (Guard.Num() > 0)
+				{
+					Commanding = FString::Printf(TEXT("King's guard (%d)  ·  R: command mode%s"), Guard.Num(), Would.Num() > 0 ? TEXT("  ·  G: follow me") : TEXT(""));
+				}
+			}
+			else if (Sel.Num() == 0 && King->IsJonathan() && Command && Command->GetFallenKingPlatoon() != INDEX_NONE)
+			{
+				// (with King David fallen G calls his guard behind Jonathan as well as his own)
+				TArray<AVLKing*> Would;
+				King->GetFollowMeUnits(Would);
+				if (Would.Num() > Commanded.Num())
+				{
+					Commanding += TEXT("  ·  G: the King's guard too");
+				}
+			}
 			if (bLeads)
 			{
 				Commanding = FString::Printf(TEXT("Leader of platoon %d  ·  "), P + 1) + Commanding;
@@ -2708,7 +2732,7 @@ void AVLHUD::DrawHeroBits()
 	{
 		FString Help = King->IsTroop()
 			? (King->IsJonathan()
-				? TEXT("WASD move   Shift run   Space jump   Hold right mouse: draw (a long draw), let go: shoot   Left click while drawing: lock the draw   Left click: bash with the bow   J: King David   Tab overview   Esc menu")
+				? TEXT("WASD move   Shift run   Space jump   Hold right mouse: draw (a long draw), let go: shoot   Left click while drawing: lock the draw   Left click: bash with the bow   R command mode   G follow me   J: King David   Tab overview   Esc menu")
 				: King->IsRanged() && King->GetKind() != TEXT("Spy")
 				? TEXT("WASD move   Hold right mouse: draw, let go: shoot   Left click while drawing: lock the draw (right click shoots, left click lets down)   Left click: bash with the bow   Tab overview   Esc menu")
 				: King->IsSiege()
@@ -2780,6 +2804,7 @@ void AVLHUD::DrawHeroBits()
 					SetTooltip(FB, FString::Printf(TEXT("Follow me   ·   %d would fall in behind you"), Would.Num()), {
 						TEXT("The selection falls in behind you; nobody selected: the rest of your platoon."),
 						TEXT("Playing one of the king's guard: only the selection (never King David); the King keeps his guard."),
+						TEXT("Jonathan, with King David fallen and no platoon of his own: the King's guard follows him."),
 						TEXT("Click (hold Alt / Option for the pointer in the mouse-look view), or press G.") });
 				}
 				if (B.bClicked)

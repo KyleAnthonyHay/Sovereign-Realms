@@ -890,13 +890,18 @@ public:
 	bool CommandOrder(APlayerController* PC, bool bQueue);
 	/** Command mode's right click (and P's patrol) with nobody selected goes to them: the king's guard, the troops of
 	 *  the platoon King David is in (platoon 1 from the match's start), not King David, the unit played, nor those
-	 *  garrisoned. Empty: no guard (the hint says so; nothing is ordered). */
-	void GetKingsGuard(TArray<AVLKing*>& Out) const;
+	 *  garrisoned. Empty: no guard (the hint says so; nothing is ordered).
+	 *  (2026-12-07) Jonathan played: his own platoon (one King David is not in), else those following him, else the
+	 *  King's guard as above, and with King David fallen the platoon he fell from (UVLCommand::GetFallenKingPlatoon).
+	 *  OutWhose: 0 the King's guard, 1 the hero's own platoon, 2 those following him (the HUD's words). */
+	void GetKingsGuard(TArray<AVLKing*>& Out, int32* OutWhose = nullptr) const;
 	/**
 	 * "Follow me" (G in the hero view, and the HUD's Follow me button by the health bar): who falls in behind the unit
 	 * played: the selection, or with nobody selected the rest of his platoon. Played as one of the king's guard (in
 	 * King David's platoon, not the King): only the selection, and never King David, so the guard is not taken from
 	 * the King, who keeps leading it. Without the unit played, the dead or the garrisoned. Empty: nobody to follow.
+	 * (2026-12-07) Jonathan played, nobody selected and no platoon of his own: with King David fallen, the platoon
+	 * the King fell from (Jonathan takes his guard); with the King alive, nobody (the guard stays the King's).
 	 */
 	void GetFollowMeUnits(TArray<AVLKing*>& Out) const;
 	/** Gives "follow me" (GetFollowMeUnits): the order's sound, or with nobody to follow the alert and the error sound.

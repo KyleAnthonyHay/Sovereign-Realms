@@ -393,6 +393,7 @@ public:
 	UPROPERTY() TArray<FVLSavedPlatoon> Platoons;
 	UPROPERTY() int32 RallyPlatoon = -1;
 	UPROPERTY() int32 KingPlatoon = -1;     // the platoon King David fell from (he rises into it again)
+	UPROPERTY() int32 JonathanPlatoon = -1; // the platoon Jonathan fell from (he goes back into it when he returns)
 	UPROPERTY() uint8 LooseFormation = 0;
 	UPROPERTY() bool bLooseMarchTogether = true;
 	UPROPERTY() TArray<FVLSavedRoute> Routes;

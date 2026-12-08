@@ -2063,11 +2063,15 @@ void AVLKing::SetCommandMode(bool bOn)
 	}
 }
 
-void AVLKing::GetKingsGuard(TArray<AVLKing*>& Out) const
+void AVLKing::GetKingsGuard(TArray<AVLKing*>& Out, int32* OutWhose) const
 {
 	// the king's guard: the troops of the platoon King David is in (platoon 1 from the start of a match), not King
 	// David himself, not the unit played, not those on a tower's lookout or aboard a ship (garrisoned)
 	Out.Reset();
+	if (OutWhose)
+	{
+		*OutWhose = 0;
+	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLCommand* Command = UVLCommand::Get(this);
 	if (!Battle || !Command)
@@ -2083,20 +2087,57 @@ void AVLKing::GetKingsGuard(TArray<AVLKing*>& Out) const
 			break;
 		}
 	}
-	const int32 P = David ? Command->PlatoonIndexOf(David) : INDEX_NONE;
+	int32 P = David ? Command->PlatoonIndexOf(David) : INDEX_NONE;
+	TArray<AVLKing*> Members;
+	auto Take = [&](const TArray<AVLKing*>& From)
+	{
+		for (AVLKing* U : From)
+		{
+			if (U && U != this && U != David && U->IsAlive() && U->IsTroop() && !U->bTowerGuard && !U->IsGarrisoned())
+			{
+				Out.AddUnique(U);
+			}
+		}
+	};
+	if (IsJonathan())
+	{
+		// (2026-12-07) Jonathan played commands as King David does: his own platoon (one the King is not in), else
+		// those following him; else the King's guard. With the King fallen the platoon he fell from is Jonathan's to
+		// command too (with his own)
+		int32 Whose = 0;
+		if (const int32 Own = Command->PlatoonIndexOf(this); Own != INDEX_NONE && Own != P)
+		{
+			Command->GetPlatoon(Own, Members);
+			Take(Members);
+			Whose = Out.Num() > 0 ? 1 : 0;
+		}
+		if (Out.Num() == 0)
+		{
+			Command->GetFollowers(this, Members);
+			Take(Members);
+			Whose = Out.Num() > 0 ? 2 : 0;
+		}
+		if (OutWhose)
+		{
+			*OutWhose = Whose;
+		}
+		const bool bKingDown = P == INDEX_NONE && (!David || David->IsDead());
+		if (bKingDown)
+		{
+			Command->GetPlatoon(Command->GetFallenKingPlatoon(), Members);
+			Take(Members);
+		}
+		if (Out.Num() > 0 || bKingDown)
+		{
+			return;
+		}
+	}
 	if (P == INDEX_NONE)
 	{
 		return;
 	}
-	TArray<AVLKing*> Members;
 	Command->GetPlatoon(P, Members);
-	for (AVLKing* U : Members)
-	{
-		if (U && U != this && U != David && U->IsAlive() && U->IsTroop() && !U->bTowerGuard && !U->IsGarrisoned())
-		{
-			Out.Add(U);
-		}
-	}
+	Take(Members);
 }
 
 void AVLKing::GetCommandPlanned(TArray<AVLKing*>& Out) const
@@ -2245,7 +2286,8 @@ bool AVLKing::CommandOrder(APlayerController* PC, bool bQueue)
 	{
 		if (Battle)
 		{
-			Battle->PushAlert(TEXT("No guard: King David's platoon has no troops. Select troops (left click) to command them"));
+			Battle->PushAlert(IsJonathan() ? TEXT("No troops to command: select troops (left click), or form a platoon with you in it (Ctrl + 1-6)")
+				: TEXT("No guard: King David's platoon has no troops. Select troops (left click) to command them"));
 			Battle->Play2D(TEXT("S_UIError"), 0.4f);
 		}
 		return false;
@@ -2513,10 +2555,23 @@ void AVLKing::GetFollowMeUnits(TArray<AVLKing*>& Out) const
 		Out.Remove(David);          // (the King keeps leading his guard)
 	}
 	Out.RemoveAll(Drop);
+	const bool bNoneSelected = Out.Num() == 0;
 	if (Out.Num() == 0 && !bGuard && Mine != INDEX_NONE)
 	{
 		Command->GetPlatoon(Mine, Out);     // (one of the guard: not his platoon, the King's)
 		Out.RemoveAll(Drop);
+	}
+	if (bNoneSelected && IsJonathan() && (!David || David->IsDead()))
+	{
+		// (2026-12-07) King David fallen: Jonathan takes his guard with his own platoon (the platoon the King fell
+		// from falls in behind him; it stays the King's platoon, and when he rises he leads it again)
+		TArray<AVLKing*> KingsGuard;
+		Command->GetPlatoon(Command->GetFallenKingPlatoon(), KingsGuard);
+		KingsGuard.RemoveAll(Drop);
+		for (AVLKing* U : KingsGuard)
+		{
+			Out.AddUnique(U);
+		}
 	}
 }
 

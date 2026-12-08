@@ -4,6 +4,7 @@
 #include "SovereignRealms.h"
 #include "VLGrid.h"
 #include "VLKing.h"
+#include "VLTroop.h"
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
 #include "VLCatapult.h"
@@ -995,6 +996,10 @@ void UVLCommand::OnUnitDied(AVLKing* Unit)
 		{
 			KingPlatoon = i;                // (he goes back into it when he rises at the castle: OnKingRevived)
 		}
+		if (bWas && Unit->IsJonathan() && Unit->Team == UVLBattle::Mine())
+		{
+			JonathanPlatoon = i;            // (the same for Jonathan when he comes back: TickJonathanRejoin)
+		}
 		if (P.Leader.Get() == Unit)
 		{
 			// the leader is gone: the platoon has none now (no one steps up; it carries on as a plain group)
@@ -1168,7 +1173,7 @@ void UVLCommand::AssignPlatoon(int32 Index, const TArray<AVLKing*>& Units)
 	Platoons[Index].Members.Reset();
 	Platoons[Index].Leader = nullptr;
 	AddToPlatoon(Index, Units);
-	if (OldLeader && Platoons[Index].Members.Contains(OldLeader) && !KingIn(Index))
+	if (OldLeader && Platoons[Index].Members.Contains(OldLeader) && !HeroIn(Index))
 	{
 		Platoons[Index].Leader = OldLeader;
 	}
@@ -1236,7 +1241,12 @@ void UVLCommand::AddToPlatoon(int32 Index, const TArray<AVLKing*>& Units)
 		Platoons[Index].Leader = *King;     // (King David always leads the platoon he is in)
 		UE_LOG(LogSovereignRealms, Log, TEXT("platoon %d: King David joins and leads it"), Index + 1);
 	}
-	UpdateMarchPace();              // (a newcomer on a march: the platoon's pace is the slowest's again)
+	else if (Joined.ContainsByPredicate([](const AVLKing* U) { return U->IsJonathan(); }) && HeroIn(Index) && Platoons[Index].Leader.Get() != HeroIn(Index))
+	{
+		Platoons[Index].Leader = HeroIn(Index);     // (Jonathan leads the platoon he joins, unless King David is in it)
+		UE_LOG(LogSovereignRealms, Log, TEXT("platoon %d: %s joins and leads it"), Index + 1, *Platoons[Index].Leader->GetDisplayName());
+	}
+	UpdateMarchPace();             // (a newcomer on a march: the platoon's pace is the slowest's again)
 }
 
 AVLKing* UVLCommand::PickLeader(const TArray<AVLKing*>& Units)
@@ -1245,6 +1255,11 @@ AVLKing* UVLCommand::PickLeader(const TArray<AVLKing*>& Units)
 	if (AVLKing* const* King = Units.FindByPredicate([](const AVLKing* U) { return U && U->IsAlive() && U->KindId() == EVLUnitKind::King; }))
 	{
 		return *King;
+	}
+	// (2026-12-07) else Jonathan, the other hero, if he is among them
+	if (AVLKing* const* Prince = Units.FindByPredicate([](const AVLKing* U) { return U && U->IsAlive() && U->IsJonathan(); }))
+	{
+		return *Prince;
 	}
 	AVLKing* Best = nullptr;
 	float BestScore = -1.f;
@@ -1297,9 +1312,9 @@ bool UVLCommand::MakeLeader(AVLKing* Unit, bool bRally)
 	{
 		return false;
 	}
-	if (const AVLKing* King = KingIn(P); King && King != Unit)
+	if (const AVLKing* Hero = HeroIn(P); Hero && Hero != Unit)
 	{
-		return false;               // (King David leads the king's guard: nobody takes it from him)
+		return false;               // (King David leads the king's guard, Jonathan his platoon: nobody takes it from them)
 	}
 	if (Platoons[P].Leader.Get() != Unit)
 	{
@@ -1383,6 +1398,10 @@ void UVLCommand::DisbandPlatoon(int32 Index)
 		if (KingPlatoon == Index)
 		{
 			KingPlatoon = INDEX_NONE;       // (broken up while the king was down: he rises into none)
+		}
+		if (JonathanPlatoon == Index)
+		{
+			JonathanPlatoon = INDEX_NONE;   // (the same for Jonathan)
 		}
 		if (RallyPlatoon == Index)
 		{
@@ -3924,6 +3943,50 @@ AVLKing* UVLCommand::KingIn(int32 Index) const
 	return nullptr;
 }
 
+AVLKing* UVLCommand::HeroIn(int32 Index) const
+{
+	if (AVLKing* King = KingIn(Index))
+	{
+		return King;
+	}
+	if (Index < 0 || Index >= MaxPlatoons)
+	{
+		return nullptr;
+	}
+	for (const TWeakObjectPtr<AVLKing>& M : Platoons[Index].Members)
+	{
+		if (AVLKing* U = M.Get(); U && U->IsAlive() && U->IsJonathan() && U->Team == UVLBattle::Mine())
+		{
+			return U;
+		}
+	}
+	return nullptr;
+}
+
+void UVLCommand::TickJonathanRejoin()
+{
+	// Jonathan back from the castle after a fall (a new figure): into the platoon he fell from, leading it, as King
+	// David rises into his (OnKingRevived); one he has joined meanwhile is his choice
+	if (JonathanPlatoon == INDEX_NONE)
+	{
+		return;
+	}
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	AVLKing* Prince = Battle ? Battle->GetJonathan(UVLBattle::Mine()) : nullptr;
+	if (!Prince || Prince->IsDead())
+	{
+		return;
+	}
+	const int32 P = JonathanPlatoon;
+	JonathanPlatoon = INDEX_NONE;
+	if (PlatoonIndexOf(Prince) != INDEX_NONE || P < 0 || P >= MaxPlatoons || Platoons[P].Members.Num() == 0)
+	{
+		return;                         // (in one already, or that platoon is no more)
+	}
+	AddToPlatoon(P, { Prince });        // (he takes its lead unless King David is in it: AddToPlatoon, HeroIn)
+	UE_LOG(LogSovereignRealms, Log, TEXT("Jonathan is back and joins platoon %d again"), P + 1);
+}
+
 bool UVLCommand::IsFreeToFollow(const AVLKing* M) const
 {
 	if (!M || M->IsDead() || PlayedByHand(M) || M->IsOnOrder() || M->IsGarrisoned() || M->PendingGarrison.IsValid() || M->bTowerGuard
@@ -3939,13 +4002,15 @@ bool UVLCommand::IsFreeToFollow(const AVLKing* M) const
 
 void UVLCommand::TickPlatoonLeads()
 {
+	TickJonathanRejoin();
 	for (int32 i = 0; i < MaxPlatoons; ++i)
 	{
-		// King David leads the platoon he is in (after a load, a re-forming, his rising again: whatever left it else)
-		if (AVLKing* King = KingIn(i); King && Platoons[i].Leader.Get() != King)
+		// King David leads the platoon he is in (after a load, a re-forming, his rising again: whatever left it else);
+		// Jonathan the one he is in without the King (2026-12-07)
+		if (AVLKing* Hero = HeroIn(i); Hero && Platoons[i].Leader.Get() != Hero)
 		{
-			Platoons[i].Leader = King;
-			UE_LOG(LogSovereignRealms, Log, TEXT("platoon %d: King David leads it again"), i + 1);
+			Platoons[i].Leader = Hero;
+			UE_LOG(LogSovereignRealms, Log, TEXT("platoon %d: %s leads it again"), i + 1, *Hero->GetDisplayName());
 		}
 		// the leader the player plays: the rest of his platoon keeps with him; those that come free fall back in
 		AVLKing* L = GetPlatoonLeader(i);
@@ -4239,6 +4304,7 @@ void UVLCommand::NetTickGuard(float Dt)
 			}
 		}
 	}
+	TickJonathanRejoin();           // (this player's Jonathan back from the castle: into his platoon again)
 	if (NetRestoreRally != INDEX_NONE)
 	{
 		TArray<AVLKing*> Flagged;
@@ -5107,7 +5173,7 @@ namespace
 			}
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdHeroOrder(TEXT("vl.HeroOrder"), TEXT("vl.HeroOrder [run] [queue] | select [add] | mode on|off | cselect [add] | corder [queue] | cend | click: the played unit's right click / command mode's left click (add: with Shift) / plain left click at the crosshair"),
+	FAutoConsoleCommandWithWorldAndArgs CmdHeroOrder(TEXT("vl.HeroOrder"), TEXT("vl.HeroOrder [run] [queue] | select [add] | mode on|off | cselect [add] | corder [queue] | cend | click | follow: the played unit's right click / command mode's left click (add: with Shift) / plain left click at the crosshair / G's follow me"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			APlayerController* PC = World->GetFirstPlayerController();
@@ -5138,6 +5204,13 @@ namespace
 			if (Args.Contains(TEXT("cend")))
 			{
 				Me->EndCommandChain();
+				return;
+			}
+			if (Args.Contains(TEXT("follow")))
+			{
+				TArray<AVLKing*> Would;
+				Me->GetFollowMeUnits(Would);
+				UE_LOG(LogSovereignRealms, Log, TEXT("vl.HeroOrder follow: %s, %d would follow; given %d"), *Me->GetDisplayName(), Would.Num(), Me->FollowMe() ? 1 : 0);
 				return;
 			}
 			if (Args.Contains(TEXT("select")))
