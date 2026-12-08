@@ -839,6 +839,48 @@ def swept(part, axis, lo, hi, step=2.0, grow=1):
     return dilate(g, grow) if grow else g
 
 
+# THE BOW'S DRAW, as UVLArcherCombat poses it (the owner, 2026-12-08: "Jonathan's arm looks weird when he's pulling
+# back on the bow"). The engine's draw is the archer's, mirrored, and the same to within a degree; but she has no fur on
+# her shoulders, and his mantle was carved clear only of the arms' swing fore and aft (swept about x, +-48 deg). Drawn,
+# both his upper arms rise forward to the shoulder's height and higher (the chest turned 48 deg side on to the shot)
+# and went INTO the fur: the string arm vanished in the mantle up to the elbow, which stuck out of it as a lone block.
+# These are the arms' turns, chest-local, at the moments of the draw (from the end of the nock to the full draw held; the
+# engine's quaternions, Unreal axes, logged off his figure in the game): the mantle is carved clear of the arms swept
+# through them too, as it is of their swing. Rows: string arm (ArmL, ForeL+HandL), bow arm (ArmR, ForeR+HandR).
+BOW_DRAW = [
+    ((0.29070, -0.79178, 0.08322, 0.53071), (0.24706, -0.47550, 0.63568, 0.55567), (0.32868, -0.75838, -0.07971, 0.55720), (-0.02611, -0.14081, 0.13341, 0.98066)),
+    ((0.59447, -0.52885, 0.05559, 0.60319), (0.56748, -0.26829, 0.30322, 0.71697), (0.32894, -0.75872, -0.07975, 0.55657), (-0.02615, -0.14153, 0.13338, 0.98056)),
+    ((0.34275, -0.73630, 0.07739, 0.57827), (0.32300, -0.41064, 0.60512, 0.60073), (0.32921, -0.75904, -0.07978, 0.55597), (-0.02621, -0.14226, 0.13336, 0.98046)),
+    ((0.20509, -0.79290, 0.08334, 0.56772), (0.19500, -0.48958, 0.70312, 0.47740), (0.32947, -0.75932, -0.07981, 0.55543), (-0.02628, -0.14292, 0.13334, 0.98036)),
+    ((-0.04703, -0.83530, 0.08780, 0.54069), (-0.01680, -0.61284, 0.76516, 0.19663), (0.33086, -0.76075, -0.07996, 0.55262), (-0.02674, -0.14647, 0.13324, 0.97984)),
+    ((-0.21423, -0.82604, 0.08682, 0.51403), (0.13418, 0.66589, -0.73381, -0.01076), (0.33243, -0.76229, -0.08012, 0.54953), (-0.02727, -0.15040, 0.13313, 0.97924)),
+]
+UE_AXES = np.array([[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])   # Unreal (x ahead, y his right) from Blender, and back
+
+
+def ue_turn(q):
+    """An Unreal quaternion (x, y, z, w) of the figure's frame -> the same turn as a matrix on Blender's axes."""
+    x, y, z, w = q
+    R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                  [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                  [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    return UE_AXES @ R @ UE_AXES
+
+
+def drawn(upper, lower, k_up, k_lo, steps=4, grow=0):
+    """Where an arm (upper arm; forearm and hand) is through BOW_DRAW, and between its moments: an occupancy grid."""
+    S, E = np.asarray(upper.joint, np.float64), np.asarray(lower.joint, np.float64)
+    Pu, Pl = part_points(upper, step=0.7, cores=False), part_points(lower, step=0.7, cores=False)
+    g = np.zeros(SW_N, bool)
+    for a, b in zip(BOW_DRAW, BOW_DRAW[1:] + BOW_DRAW[-1:]):
+        for t in np.linspace(0.0, 1.0, steps, endpoint=False):
+            qu, ql = [np.asarray(a[k]) * (1 - t) + np.asarray(b[k]) * t * np.sign(np.dot(a[k], b[k])) for k in (k_up, k_lo)]
+            Ru, Rl = ue_turn(qu / np.linalg.norm(qu)), ue_turn(ql / np.linalg.norm(ql))
+            E2 = S + Ru @ (E - S)
+            g |= occ_grid(np.concatenate([(Pu - S) @ Ru.T + S, (Pl - E) @ Rl.T + E2]))
+    return dilate(g, grow) if grow else g
+
+
 def in_grid(g, P, cell=1.0):
     q = np.floor((np.asarray(P) - SW_LO) / cell).astype(np.int64)
     ok = np.all((q >= 0) & (q < np.array(g.shape)), axis=1)
@@ -1425,7 +1467,7 @@ def torso_tiers(Z):
     return hw, hd
 
 
-def build_body(arms, head):
+def build_body(arms, head, drawn_arms=()):
     P = Part("Body")
     blk = lambda *a, **k: P.blk(IDENT, *a, **k)
     # ---- pelvis: the top of the skirt, the belt
@@ -1542,6 +1584,8 @@ def build_body(arms, head):
     for a in arms:
         keep_out |= swept(a, "x", -48, 48, step=2.0, grow=1)
     keep_out |= swept(head, "z", -22, 22, step=2.0, grow=1)
+    for upper, lower, k_up, k_lo in drawn_arms:
+        keep_out |= drawn(upper, lower, k_up, k_lo)                # (the bow drawn: BOW_DRAW)
     cs = 4.0
     f = Grid(IDENT, -52, 52, -28, 32, 82, 118, cs=cs)
     X, Y, Z = f.X, f.Y, f.Z
@@ -1631,7 +1675,9 @@ def build_jonathan():
         q.finalize()
     # (the fur mantle keeps clear of the arms' swing and the head's turn: the bare arms and the head, without the bow)
     parts["Body"], parts["Chest"] = [q.finalize() for q in build_body(
-        [Combo(parts["ArmL"], parts["ForeL"], parts["HandL"]), Combo(parts["ArmR"], parts["ForeR"], parts["HandR"])], parts["Head"])]
+        [Combo(parts["ArmL"], parts["ForeL"], parts["HandL"]), Combo(parts["ArmR"], parts["ForeR"], parts["HandR"])], parts["Head"],
+        # (and of both arms as the bow is drawn: the string arm his left, the bow arm his right)
+        [(parts["ArmL"], Combo(parts["ForeL"], parts["HandL"]), 0, 1), (parts["ArmR"], Combo(parts["ForeR"], parts["HandR"]), 2, 3)])]
     missing = [k for k in ORDER if JOINTS.get(k) is None or k not in parts]
     assert not missing, missing
     print("sculpted in %.1f s" % (time.time() - t0))
