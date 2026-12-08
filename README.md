@@ -2160,6 +2160,22 @@ second, `UVLGraphics::KeepWindowState`). An explicit choice (the music off, a wi
 *Performance* below. Controls
 (F1, or HOW TO PLAY): every key, two columns. Victory / defeat: the match's numbers, PLAY AGAIN, MAIN MENU, KEEP WATCHING.
 
+**Stats** (Settings > the STATS tab, from the title screen and the pause menu; `VLHUDStats.cpp`, the owner's mock-ups of
+2026-12-07). Every troop, ship and building as a card (picture, name, class, health; a building's levels), paged, with
+the Troops / Buildings tabs, filter chips (the troops' classes and Ships; the build menu's Military / Economy /
+Defence) and a search box (just type). The picked one's panel beside it: its numbers and a line on what it is for; a
+building with levels has a row of level buttons, a table of every level and every number that changes with it, what
+the picked level adds to the one before, and what raising it costs. In a match: how many of each the player has, the
+building's own level ("Current") and state, **Upgrade** (`UVLBattle::Upgrade`, as the building's panel) and **Find**
+(the overview goes there and selects it). **No number is written there**: all are read from `VLRules::Troop` /
+`VLRules::Level`, `VLBuild::Specs`, `UVLHarbours::Offers`, the ships' classes and the bows' and blades' defaults, the
+footprints from the meshes, so a rule changed shows there. The pictures are the clean renders (`References/Clean`,
+see *Clean PNGs*) in one atlas: `python Tools/codex_atlas.py` -> `SourceArt/UI/T_UI_CodexPortraits.png` -> the
+import of the table above (`ONLY=['T_UI_CodexPortraits']`); a new unit or building is one more name at the end of its
+`CELLS` and of `ECell`. Keys: arrows pick, Tab the other tab, the wheel or Page Up / Down the pages, 1-7 a level,
+Esc clears the search, then goes back to Settings. Tests: `vl.Menu stats`, `vl.Stats <troops|buildings> [filter]
+[entry] [level]`, `vl.Stats find <text>`.
+
 **Input.** `AVLKing::OverviewCommands` hands every left press (and a right click let go without dragging) to
 `AVLHUD::OnMousePress` first: over a panel drawn last frame (or with a menu or the controls overlay up) it is queued and
 answered by the `Button()` under it while the HUD draws, and never reaches the world. `vl.UIClick U V [right]` takes the

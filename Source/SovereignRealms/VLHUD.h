@@ -25,7 +25,8 @@ enum class EVLScreen : uint8
 	Controls,   // every key (F1)
 	SaveGame,   // the slots to save the match to (over the pause menu; VLHUDSaves.cpp)
 	LoadGame,   // the slots to load (over the pause menu or the title screen)
-	Multiplayer // host a match on a map, or join one by its address (over the title screen; VLNet.h)
+	Multiplayer,// host a match on a map, or join one by its address (over the title screen; VLNet.h)
+	Stats       // Settings > Stats: every troop, ship and building with its numbers (VLHUDStats.cpp)
 };
 
 /** Cells of the icon atlas /Game/Voxel/UI/T_UI_Icons (the main game's, Tools/ui/gen_ui_art.py), in its order. */
@@ -133,8 +134,12 @@ public:
 	static bool IsSubScreen(EVLScreen Screen)
 	{
 		return Screen == EVLScreen::NewGame || Screen == EVLScreen::Settings || Screen == EVLScreen::Controls || Screen == EVLScreen::SaveGame || Screen == EVLScreen::LoadGame
-			|| Screen == EVLScreen::Multiplayer;
+			|| Screen == EVLScreen::Multiplayer || Screen == EVLScreen::Stats;
 	}
+	/** The Stats screen's search text (typed there; vl.Stats find <text> for tests). */
+	void SetStatsSearch(const FString& Text);
+	/** vl.Stats <troops|buildings> [filter] [entry] [level]: the Stats screen's tab, filter chip, picked entry and level (tests). */
+	void SetStatsView(int32 Tab, int32 Filter, int32 Pick, int32 Level);
 
 private:
 	enum class EConfirm : uint8 { Restart, MainMenu, Quit };
@@ -413,6 +418,34 @@ private:
 	/** "Keep this display mode?" with its countdown, over everything, while UVLGraphics waits for the answer. */
 	void DrawDisplayConfirm();
 	void DimScreen(float Alpha);
+	// ---- the Stats screen (VLHUDStats.cpp; Settings > Stats, from the title screen and the pause menu): every troop,
+	// ship and building as a card (its picture of the atlas T_UI_CodexPortraits, name, class, health), paged, with the
+	// Troops / Buildings tabs, filter chips and a search box; the picked one's panel beside it: its numbers, read from
+	// the rules the match itself uses (VLRules, VLBuild, the ships' and the weapons' defaults), and for a building its
+	// levels: a row of level buttons, a table of every level, what the picked level adds and what raising it costs.
+	// In a match: how many the player has, the building's level and state, Upgrade and Find.
+	void DrawStatsPanel(float CentreX);
+	/** Its keys (MenuInput): typing searches, arrows pick, Tab the other tab, the wheel and Page Up / Down the pages, 1-7 a level. */
+	void StatsInput(APlayerController* PC);
+	/** A box with stepped round corners (pixel rows), an edge of EdgeW round a fill. */
+	void RoundBox(const FBox2D& Box, float Radius, const FLinearColor& FillColor, const FLinearColor& Edge = FLinearColor::Transparent, float EdgeW = 0.f);
+	/** An icon of the Stats screen: >= 0 a cell of the icon atlas (EVLIcon), < 0 one of its own pixel glyphs (heart, eye, ...). */
+	void StatIcon(int32 Which, float X, float Y, float Size, const FLinearColor& Tint = FLinearColor::White);
+	/** A cell of the Stats atlas, fitted into a box, standing on its lower edge. */
+	void StatsPortrait(int32 Cell, const FBox2D& In, float Alpha = 1.f);
+	/** Text wrapped to a width; returns the height it took. */
+	float WrapText(const FString& String, float X, float Y, float W, float Pixels, const FLinearColor& Color, float LineH, int32 Weight = Regular);
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> StatsAtlas;
+	bool bStatsAtlasTried = false;
+	int32 StatsTab = 0;                 // 0 troops, 1 buildings
+	int32 StatsFilter[2] = { 0, 0 };
+	int32 StatsPage[2] = { 0, 0 };
+	int32 StatsPick[2] = { 0, 0 };      // the entry picked in each tab (its index in the tab's list)
+	int32 StatsLevel = 1;               // the building level looked at
+	bool bStatsLevelSet = false;        // (false: the picked building's own level in a match, 1 otherwise)
+	bool bStatsDetail = true;
+	FString StatsSearch;
+	int32 StatsMove = 0;                // a pick step asked by the keys this frame (-1 / +1, +-100 a row)
 
 	UPROPERTY(Transient) TObjectPtr<UFont> UIFont;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> IconAtlas;

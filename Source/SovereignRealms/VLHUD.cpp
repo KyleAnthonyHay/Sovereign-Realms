@@ -421,6 +421,16 @@ void AVLHUD::OnEscape()
 		SaveAsk = INDEX_NONE;       // (the question over a slot: no)
 		return;
 	}
+	if (Sub == EVLScreen::Stats)
+	{
+		// the Stats screen (VLHUDStats.cpp): only Esc itself (P is a letter of its search); the search is cleared first,
+		// then it goes back to Settings, which it was opened from
+		const APlayerController* PC = GetOwningPlayerController();
+		if (PC && !PC->WasInputKeyJustPressed(EKeys::Escape)) { return; }
+		if (!StatsSearch.IsEmpty()) { SetStatsSearch(FString()); }
+		else { OpenSub(EVLScreen::Settings); }
+		return;
+	}
 	if (Sub != EVLScreen::None)
 	{
 		OpenSub(EVLScreen::None);
@@ -461,6 +471,11 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 	{
 		// "Keep this display mode?": Enter keeps it (Esc goes back: OnEscape); no other key of the menus meanwhile
 		if (Key(EKeys::Enter)) { Click(); UVLGraphics::ConfirmDisplay(); }
+		return;
+	}
+	if (Sub == EVLScreen::Stats && !bConfirm)
+	{
+		StatsInput(PC);         // (the Stats screen takes the keys: its search is typed)
 		return;
 	}
 	// the title screen: no shortcut keys (only Esc, a question's Enter: yes, and the Join box's typing with its Enter)

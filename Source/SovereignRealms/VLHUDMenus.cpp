@@ -190,6 +190,9 @@ void AVLHUD::DrawMainMenu()
 	const int32 N = 7, Quit = N - 1;
 	const TCHAR* Labels[N] = { TEXT("CONTINUE"), TEXT("NEW GAME"), TEXT("MULTIPLAYER"), TEXT("LOAD GAME"), TEXT("HOW TO PLAY"), TEXT("SETTINGS"), TEXT("QUIT") };
 	const EVLScreen Opens[N] = { EVLScreen::None, EVLScreen::NewGame, EVLScreen::Multiplayer, EVLScreen::LoadGame, EVLScreen::Controls, EVLScreen::Settings, EVLScreen::None };
+	// (the Stats screen, Settings' second section, covers the whole view: the entries under it take no clicks)
+	const bool bStats = Sub == EVLScreen::Stats && !bConfirm;
+	bInputOpen = !bStats;
 	for (int32 i = 0; i < N; ++i)
 	{
 		if (i == 0 && !bCanContinue)
@@ -197,7 +200,7 @@ void AVLHUD::DrawMainMenu()
 			continue;               // (no save to go on with: no Continue)
 		}
 		const FBox2D Box(FVector2D(X, Y), FVector2D(X + BW, Y + BH));
-		const bool bOpen = i == Quit ? bConfirm : (i > 0 && Sub == Opens[i] && !bConfirm);
+		const bool bOpen = i == Quit ? bConfirm : (i > 0 && (Sub == Opens[i] || (bStats && Opens[i] == EVLScreen::Settings)) && !bConfirm);
 		if (MenuButton(Box, VLId::Menu + i, Labels[i], i > 0 || bCanContinue, bOpen))
 		{
 			if (i == 0)
@@ -225,7 +228,14 @@ void AVLHUD::DrawMainMenu()
 	}
 
 	MenuPanelLeft = View.X;     // (the open panel's left edge, for the wordmark's room next frame)
-	if (Sub != EVLScreen::None || bConfirm)
+	bInputOpen = true;
+	if (bStats)
+	{
+		DimScreen(0.55f * In);
+		DrawSub(View.X * 0.5f);
+		MenuPanelLeft = View.X;     // (it is no panel beside the entries: the wordmark keeps its size under it)
+	}
+	else if (Sub != EVLScreen::None || bConfirm)
 	{
 		// (the panel keeps right of the entries: on a narrow view it is drawn smaller to fit beside them, FitScale)
 		PanelLeft = X + BW + U(14.f);
@@ -497,6 +507,7 @@ void AVLHUD::DrawSub(float CentreX)
 	case EVLScreen::Settings: DrawSettingsPanel(CentreX); break;
 	case EVLScreen::SaveGame: DrawSavesPanel(CentreX, true); break;
 	case EVLScreen::LoadGame: DrawSavesPanel(CentreX, false); break;
+	case EVLScreen::Stats: DrawStatsPanel(CentreX); break;
 	default: break;
 	}
 }
@@ -555,9 +566,10 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 #endif
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
-	const FFit Fit(*this, FitScale(600.f, 92.f + NumRows * 46.f + NumHeads * 34.f + 96.f + 24.f));
+	const float TabsH = 50.f;       // (the Options / Stats tabs under the title)
+	const FFit Fit(*this, FitScale(600.f, 92.f + TabsH + NumRows * 46.f + NumHeads * 34.f + 96.f + 24.f));
 	const float W = U(600.f), RowH = U(46.f), HeadH = U(34.f);
-	const float H = U(92.f) + NumRows * RowH + NumHeads * HeadH + U(96.f) + U(24.f);
+	const float H = U(92.f) + U(TabsH) + NumRows * RowH + NumHeads * HeadH + U(96.f) + U(24.f);
 	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
 	Text(TEXT("SETTINGS"), X + W * 0.5f, Y + U(22.f), U(26.f), GoldBright, AlignCentre, Bold, U(5.f));
@@ -565,6 +577,32 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 
 	const float LX = X + U(40.f), SX = X + U(250.f), SW = U(230.f), VX = X + W - U(40.f);
 	float RY = Y + U(88.f);
+	// its two sections: the options below, and Stats (every troop, ship and building with its numbers: VLHUDStats.cpp)
+	for (int32 t = 0; t < 2; ++t)
+	{
+		const float Gap = U(6.f), TW = (VX - LX - Gap) * 0.5f;
+		const float L = FMath::RoundToFloat(LX + t * (TW + Gap));
+		const FBox2D Box(FVector2D(L, RY - U(6.f)), FVector2D(FMath::RoundToFloat(L + TW), RY + U(TabsH) - U(16.f)));
+		const FBtn B = Button(Box, VLId::Stats + 90 + t);
+		if (t == 0)
+		{
+			Fill(Box.Min.X, Box.Min.Y, Box.Max.X - Box.Min.X, Box.Max.Y - Box.Min.Y, A(Gold, 0.30f));
+			Outline(Box, GoldBright, FMath::Max(1.f, U(1.5f)));
+		}
+		else
+		{
+			ButtonFrame(Box, B, true);
+		}
+		TextIn(FBox2D(Box.Min + FVector2D(0.f, B.bHeld && t == 1 ? U(1.f) : 0.f), Box.Max), t == 0 ? TEXT("OPTIONS") : TEXT("STATS"), U(15.f),
+			t == 0 ? GoldBright : FMath::Lerp(Parchment, GoldBright, B.Hot), AlignCentre, Bold, U(2.f));
+		if (t == 1 && B.bClicked)
+		{
+			Click();
+			OpenSub(EVLScreen::Stats);
+			return;
+		}
+	}
+	RY += U(TabsH);
 	auto Label = [&](const TCHAR* Name) { TextIn(FBox2D(FVector2D(LX, RY), FVector2D(SX, RY + RowH)), Name, U(17.f), Parchment, AlignLeft); };
 	auto Value = [&](const FString& String) { TextIn(FBox2D(FVector2D(SX + SW, RY), FVector2D(VX, RY + RowH)), String, U(16.f), GoldBright, AlignRight, Bold); };
 	auto SliderBox = [&]() { return FBox2D(FVector2D(SX, RY + U(6.f)), FVector2D(SX + SW, RY + RowH - U(6.f))); };

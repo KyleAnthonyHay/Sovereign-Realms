@@ -30,7 +30,7 @@ What is in it (ITEMS below; the names are the game's own: UVLBattle's building n
               Granary, Treasury, with the props their sidecars list (dummies, wheat, sheep). A building's model does NOT
               change with its level in this game (UVLBattle::ApplyLevel changes its health and numbers only), so there
               is one picture of each, not one per level.
-  ships       Troop Ship, Grain Ship (SM_Boat: the grain ship took the rowing boat's place, there is no other boat).
+  ships       Troop Ship, Galleon, Hulk, Scout Boat, Grain Ship (SM_Boat: the grain ship took the rowing boat's place, there is no other boat).
   port        Dock, Port Arch, Port Crane, Port Tower, Port Warehouse.
   scenery     Bridge, Windmill, Gold Mine Hill (the mound a mine is set into).
   Buildings and ships are seen from the front left, 35 degrees down: the game's three-quarter angle (a ship is
@@ -123,6 +123,9 @@ ITEMS = [
     ("Siege_Workshop", "Siege Workshop", "structures", "building", "SM_SiegeWorkshop"),
     ("Troop_Ship", "Troop Ship", "ships", "ship", "SM_TroopShip"),
     ("Grain_Ship", "Grain Ship", "ships", "ship", "SM_Boat"),
+    ("Galleon", "Galleon", "ships", "ship", "SM_Galleon"),
+    ("Hulk", "Hulk", "ships", "ship", "SM_Transport"),
+    ("Scout_Boat", "Scout Boat", "ships", "ship", "SM_ScoutBoat"),
     ("Dock", "Dock", "port", "building", "SM_Dock"),
     ("Port_Arch", "Port Arch", "port", "building", "SM_Port_Arch"),
     ("Port_Crane", "Port Crane", "port", "building", "SM_Port_Crane"),
@@ -161,6 +164,10 @@ GENERATORS = [
     ("catapult", [], ["SM_Catapult_", "SM_CatapultStone"]),
     ("siege_workshop", [], ["SM_SiegeWorkshop"]),
     ("troopship", [], ["SM_TroopShip"]),
+    # (these three write a deck plan for the game too: kept out of Source/, in the build folder)
+    ("galleon", ["--inl", os.path.join(BUILD_ROOT, "logs", "VLGalleonDeck.inl")], ["SM_Galleon"]),
+    ("transport", ["--inl", os.path.join(BUILD_ROOT, "logs", "VLTransportDeck.inl")], ["SM_Transport"]),
+    ("scoutboat", ["--inl", os.path.join(BUILD_ROOT, "logs", "VLScoutBoatDeck.inl")], ["SM_ScoutBoat"]),
     ("dock", [], ["SM_Dock", "SM_Boat"]),
     ("ports", [], ["SM_Port_"]),
     ("props", [], ["SM_Bridge", "SM_Barrel", "SM_Crate", "SM_CrateStack"]),

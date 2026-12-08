@@ -317,7 +317,7 @@ namespace
 						return;
 					}
 					const EVLScreen Screen = W == TEXT("main") ? EVLScreen::Main : W == TEXT("new") ? EVLScreen::NewGame : W == TEXT("settings") ? EVLScreen::Settings
-						: W == TEXT("end") ? EVLScreen::End : W == TEXT("controls") ? EVLScreen::Controls : (W == TEXT("0") ? EVLScreen::None : EVLScreen::Pause);
+						: W == TEXT("end") ? EVLScreen::End : W == TEXT("controls") ? EVLScreen::Controls : W == TEXT("stats") ? EVLScreen::Stats : (W == TEXT("0") ? EVLScreen::None : EVLScreen::Pause);
 					HUD->SetScreen(Screen);
 					UE_LOG(LogSovereignRealms, Log, TEXT("menu: screen %d"), int32(Screen));
 				}
