@@ -317,7 +317,9 @@ def place_trees(L, rng):
     five), SM_Tree2_B (the broad ones by the camera), trunk and leaves; kind 0 = D, 1 = C, 2 = B.
     (rdassets.py's SM_RD_Oak_* stay in the repo, unused.)"""
     H, X, Y = L["H"], L["X"], L["Y"]
-    trees = [(-8.8, 8.8, 2, 0.8, 200.0), (15.5, 16.5, 2, 0.75, 40.0), (-12.5, -3.0, 2, 0.85, 100.0), (-15.5, 12.5, 1, 0.95, 10.0)]
+    # (no crown over the yard: from the overview it hides the units under it, and the RTS view wins. The three that framed
+    # the eye-level picture from inside the quarry are gone; the one by the way in stays.)
+    trees = [(-12.5, -3.0, 2, 0.85, 100.0)]
     ok = ((L["dwq"] > 16.2) | ((~L["floor"]) & (L["south"] < 0.25) & (L["d_out"] > 3.0)))
     ok &= (X > PX0 + 3) & (X < PX0 + PN * CELL - 3) & (Y > PY0 + 3) & (Y < PY0 + PN * CELL - 3)
     ok &= ~((np.abs(X - track_x(Y)) < 15.0) & (Y < 18.0))            # the way in stays open (the overview sees the yard, not crowns)
@@ -340,6 +342,17 @@ def place_trees(L, rng):
 
 
 # ------------------------------------------------------------------------------------------------ the plan
+def sky_plan():
+    """Blocky clouds (AVLSky: boxes of cloud, the troops' own style) over and round the map, and two flocks of birds."""
+    r = np.random.default_rng(SEED + 20)
+    clouds = []
+    for k in range(30):
+        a, d = r.uniform(0, 2 * math.pi), r.uniform(60.0, 950.0)
+        clouds.append([round(math.sin(a) * d, 1), round(30.0 + math.cos(a) * d, 1), round(r.uniform(190.0, 330.0), 1),
+                       round(r.uniform(60.0, 150.0), 1), round(r.uniform(40.0, 95.0), 1), round(r.uniform(14.0, 28.0), 1)])
+    return dict(clouds=clouds, flocks=[[-40.0, 60.0, 70.0, 30.0], [60.0, -10.0, 90.0, 35.0]], birds_per_flock=5)
+
+
 def height_at(L, x, y):
     j = int(np.clip((x - BX0) / CELL, 0, BN - 1))
     i = int(np.clip((y - BY0) / CELL, 0, BN - 1))
@@ -411,11 +424,6 @@ def build(preview=False, meshes=True):
     th = np.exp(-(((MX - PORTAL_X) / 2.4) ** 2 + ((MY - (L["portal_y"] - 1.6)) / 1.8) ** 2))
     layers["cobble"] = np.clip(np.maximum(layers["cobble"], th * 1.1 * (0.6 + 0.6 * K.value_noise(MX, MY, 1.5, 77))), 0, 1)
     layers["grass"] = np.clip(1.0 - np.maximum.reduce([layers["dirt"], layers["path"], layers["gravel"] * 0.9, layers["cobble"]]), 0, 1)
-    to8 = lambda a: np.clip(np.round(a * 255.0), 0, 255).astype(np.uint8)
-    maskA = np.dstack([to8(layers[k]) for k in ("dirt", "path", "gravel", "cobble")])
-    maskB = np.dstack([to8(layers["moss"]), to8(layers["lush"]), to8(layers["shade"]), np.full(layers["moss"].shape, 255, np.uint8)])
-    Image.fromarray(maskA[::-1], "RGBA").save(os.path.join(OUT, "T_LookMine_MaskA.png"))
-    Image.fromarray(maskB[::-1], "RGBA").save(os.path.join(OUT, "T_LookMine_MaskB.png"))
     # ---- the quarry's facing (on the land as it was before the mouth was cut, so the face over the tunnel is dressed)
     zone = (L["dwq"] > -1.5) & (L["dwq"] < 17.0)
     Hface = np.where(L["slot"], L["Horig"], L["H"])
@@ -480,8 +488,38 @@ def build(preview=False, meshes=True):
                 things.append(("SM_RD_Vine_%s" % "AB"[int(vr.integers(0, 2))], p[0], p[1], hi + 0.06, yaw, float(vr.uniform(0.8, 1.3)), (0.95, 1.0, 0.95)))
                 nv += 1
             s += vr.uniform(0.8, 2.0)
-    # ---- bake: ground, facing, scatter (stone and bushes), plants (cards), by chunk of 56 m
-    chunks = dict(ground=[], facing=[], scatter=[], plants=[], backdrop=[])
+    # ---- the decoration rules (the owner, 7 Dec 2026):
+    #   on walkable ground a thing with no collision is under 15 cm; a taller one (rubble, a cut block, a bush) gets a
+    #   blocker box, so the path grid leaves its cell out and no unit stands in it
+    #   pebbles are not drawn beyond 60 m, ferns and flowers beyond 170 m; so that nobody sees them go, what they cover is
+    #   in the ground itself: gravel where pebbles lie, dark flecks of green where ferns and flowers stand (MaskB's alpha)
+    TALL = ("Rubble", "CutBlock", "Bush")
+    col = Mesh("SM_LookMine_Decor_Col")
+    cover = np.zeros(layers["moss"].shape)
+    res = CELL / MF
+    for (k, x, y, z, yaw, sc, tint) in things:
+        j, i = int((x - PX0) / res), int((y - PY0) / res)
+        if not (1 <= i < cover.shape[0] - 1 and 1 <= j < cover.shape[1] - 1):
+            continue
+        if "Pebble" in k:
+            layers["gravel"][i - 1:i + 2, j - 1:j + 2] = np.maximum(layers["gravel"][i - 1:i + 2, j - 1:j + 2], 0.42)
+        elif any(t in k for t in ("Fern", "Bluebell", "Poppy", "WhiteFlower")):
+            cover[i - 1:i + 2, j - 1:j + 2] += 0.3
+            cover[i, j] += 0.3
+        if any(t in k for t in TALL):
+            lo, hi = A.get(k).bounds()
+            if (hi[2] - 0.0) * sc > 0.15:
+                w = max(0.3, min(hi[0] - lo[0], hi[1] - lo[1]) * sc * 0.85)
+                col.box((x, y, z + 0.6), (w, w, 1.2), "col", R=rot_z(yaw), edges=False, ground=1.0)
+    layers["cover"] = np.clip(cover, 0, 1)
+    layers["grass"] = np.clip(1.0 - np.maximum.reduce([layers["dirt"], layers["path"], layers["gravel"] * 0.9, layers["cobble"]]), 0, 1)
+    to8 = lambda a: np.clip(np.round(a * 255.0), 0, 255).astype(np.uint8)
+    maskA = np.dstack([to8(layers[k]) for k in ("dirt", "path", "gravel", "cobble")])
+    maskB = np.dstack([to8(layers["moss"]), to8(layers["lush"]), to8(layers["shade"]), to8(layers["cover"])])
+    Image.fromarray(maskA[::-1], "RGBA").save(os.path.join(OUT, "T_LookMine_MaskA.png"))
+    Image.fromarray(maskB[::-1], "RGBA").save(os.path.join(OUT, "T_LookMine_MaskB.png"))
+    # ---- bake: ground, facing, and the dressing in groups that are culled alike, by chunk
+    chunks = dict(ground=[], facing=[], scatter=[], pebbles=[], flowers=[], plants=[], ferns=[], backdrop=[], blockers=[])
     counts = {}
     stats = dict(blocks=nblocks, vines=nv)
     far_trees = []
@@ -514,20 +552,33 @@ def build(preview=False, meshes=True):
             fm[key].export(OUT)
             chunks["facing"].append(fm[key].name)
             built.append(fm[key])
-        sm, pm = {}, {}
+        # (group, the chunk's side in metres): stone, bushes and grass are always drawn; pebbles in small chunks (60 m);
+        # flowers (voxels) and ferns (cards) in the 56 m chunks (170 m)
+        def group_of(k):
+            if "Pebble" in k:
+                return "pebbles", 28.0
+            if any(t in k for t in ("Bluebell", "Poppy", "WhiteFlower")):
+                return "flowers", 56.0
+            if "Fern" in k:
+                return "ferns", 56.0
+            return ("plants" if "plants" in A.get(k).q else "scatter"), 56.0
+
+        groups = {}
         for (k, x, y, z, yaw, sc, tint) in things:
             kind = k[6:-2] if k[-2] == "_" else k[6:]
             counts[kind] = counts.get(kind, 0) + 1
-            src = A.get(k)
-            card = "plants" in src.q
-            key = chunk_of(x, y)
-            dst = (pm if card else sm).setdefault(key, Mesh("SM_LookMine_%s_%d_%d" % (("Plants" if card else "Scatter",) + key)))
-            dst.add(src, (x, y, z), yaw, sc, tint)
-        for group, name in ((sm, "scatter"), (pm, "plants")):
-            for key in sorted(group):
-                group[key].export(OUT)
-                chunks[name].append(group[key].name)
-                built.append(group[key])
+            g, side = group_of(k)
+            key = (g, int((y - PY0) // side), int((x - PX0) // side))
+            dst = groups.setdefault(key, Mesh("SM_LookMine_%s_%d_%d" % ((g.capitalize(),) + key[1:])))
+            dst.add(A.get(k), (x, y, z), yaw, sc, tint)
+        for key in sorted(groups):
+            groups[key].export(OUT)
+            chunks[key[0]].append(groups[key].name)
+            built.append(groups[key])
+        if col.count():
+            col.export(OUT)
+            chunks["blockers"].append(col.name)
+            stats["decor_blockers"] = col.count() // 6
         # ---- the ring round the map: 2 m columns, far oaks baked in
         f = 4
         Hb = q(L["H"].reshape(BN // f, f, BN // f, f).mean(axis=(1, 3)), 0.5)
@@ -548,6 +599,14 @@ def build(preview=False, meshes=True):
             far_trees.append(dict(mesh="SM_Tree2_%s" % "DC"[kind], far=True, pos=[round(x, 2), round(y, 2), round(float(Hb[int((y - BY0) / (CELL * f)), int((x - BX0) / (CELL * f))]) - 0.1, 2)],
                                   scale=round(float(tr.uniform(0.9, 1.2) if kind else tr.uniform(1.1, 1.6)), 3), yaw=round(float(tr.uniform(0, 360)), 1)))
         stats["far_trees"] = len(far_trees)
+        # beyond the ring: one plain of grass out to 1.6 km, a little under the ring's rim, so the far overview (300 m and
+        # more) looks at land, not at the world's end. A test map's stand-in for a map's far lands: no woods on it.
+        zf = float(np.percentile(np.concatenate([Hb[0], Hb[-1], Hb[:, 0], Hb[:, -1]]), 20)) - 0.6
+        E = 1600.0
+        x0, x1, y0, y1 = BX0 + 1.0, BX0 + BN * CELL - 1.0, BY0 + 1.0, BY0 + BN * CELL - 1.0        # (a frame round the ring: four pieces, none over the map)
+        for (ax, ay, bx, by) in ((-E, 30.0 - E, E, y0), (-E, y1, E, 30.0 + E), (-E, y0, x0, y1), (x1, y0, E, y1)):
+            ring.quad("ground", [[ax, ay, zf], [bx, ay, zf], [bx, by, zf], [ax, by, zf]], np.array([[ax, ay], [bx, ay], [bx, by], [ax, by]]) * K.UVS,
+                      None, (1000.0, 1000.0), (1, 1, 1, 0), (0, 0, 1))
         ring.export(OUT)
         chunks["backdrop"].append(ring.name)
         built.append(ring)
@@ -558,7 +617,7 @@ def build(preview=False, meshes=True):
         name="LookMine", camera=cam, sun=dict(noon=SUN_NOON, golden=SUN_GOLD),
         spawn=dict(pos=[0.5, -5.0, height_at(L, 0.5, -5.0)], yaw=90.0),
         mask=dict(x0=PX0, y0=PY0, size=PN * CELL), half=PN * CELL * 0.5, centre=[PX0 + PN * CELL * 0.5, PY0 + PN * CELL * 0.5],
-        chunks=chunks, props=plist,
+        chunks=chunks, props=plist, sky=sky_plan(),
         trees=[dict(mesh="SM_Tree2_%s" % "DCB"[tv], v="ABC"[tv], pos=[round(tx, 2), round(ty, 2), round(height_at(L, tx, ty) - 0.12, 2)], scale=round(ts, 3), yaw=round(tyaw, 1))
                for (tx, ty, tv, ts, tyaw) in trees] + far_trees,
         portal=dict(pos=[PORTAL_X, L["portal_y"] - 0.25, 0.0]), counts=counts, stats=stats)
@@ -588,7 +647,7 @@ def previews(L, layout, built, layers):
             m.add(A.get("SM_RD_Oak_%s_%s" % (t["v"], part)), t["pos"], t["yaw"], t["scale"])
             scene.append(m)
     ground = dict(x0=PX0, y0=PY0, res=CELL / MF, A=np.dstack([layers[k] for k in ("dirt", "path", "gravel", "cobble")]),
-                  B=np.dstack([layers["moss"], layers["lush"], layers["shade"], layers["moss"]]))
+                  B=np.dstack([layers["moss"], layers["lush"], layers["shade"], layers["cover"]]))
     sun = (math.sin(math.radians(SUN_GOLD[0])) * 0.9, math.cos(math.radians(SUN_GOLD[0])) * 0.9, 0.45)
     c = layout["camera"]
     yaw, pitch = math.radians(c["yaw"]), math.radians(c["pitch"])

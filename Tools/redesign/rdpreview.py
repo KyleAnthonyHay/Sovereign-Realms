@@ -59,6 +59,7 @@ def ground_color(g, wx, wy, tu, tv, noise):
     for name, w in (("moss", B[..., 0]), ("dirt", A[..., 0]), ("path", A[..., 1]), ("gravel", A[..., 2]), ("cobble", A[..., 3])):
         pick = w > th * 0.92 + 0.04
         rgb = np.where(pick[..., None], tex(name)[tv, tu][..., :3], rgb)
+    rgb = np.where((B[..., 3] * 0.6 > th)[..., None], np.array([0.20, 0.36, 0.11]), rgb)        # cover: flecks where ferns and flowers stand
     return rgb * (1.0 - 0.3 * B[..., 2])[..., None]
 
 

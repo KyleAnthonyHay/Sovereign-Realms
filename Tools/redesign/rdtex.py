@@ -557,6 +557,11 @@ def main(argv):
     save("plants", pi, pa)
     ci, ca = clouds(rng(19))
     save("cloud", ci, ca)
+    # cloudmap: where the drifting cloud shadows fall: blocky shapes, 64 x 64 texels of 8 m (a tile is 512 m), a third covered,
+    # two steps of shade at their edges
+    cm = smooth(rng(22), 10.0, 64, 2)
+    cm = np.where(cm > 0.56, 1.0, np.where(cm > 0.53, 0.5, 0.0))
+    Image.fromarray((np.dstack([cm, cm, cm]) * 255).astype(np.uint8), "RGB").save(os.path.join(OUT, "T_RD_cloudmap.png"))
     r = rng(20)
     noise = r.random((N, N, 4))
     noise[..., 3] = np.repeat(np.repeat(r.random((N // 4, N // 4)), 4, axis=0), 4, axis=1)     # A: clumps of 4 texels

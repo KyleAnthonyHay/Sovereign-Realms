@@ -47,21 +47,9 @@ sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 MP = unreal.MaterialProperty
 TEXELS = 32.0
 
-# the look's numbers (LOOK overrides any while tuning). The level is built as its MIDDAY: the game's day and night
-# (UVLDayNight) takes what it finds for noon and moves the sun from there; `vl.Time golden` is 62 degrees further round.
-P = dict(
-    sun_lux=5.0, sun_color=(1.0, 0.94, 0.84), sun_shafts=6.0, sun_angle=1.6,
-    # the sky: the atmosphere's own blue is dim beside sunlit ground at this exposure, so its luminance is raised (and
-    # the sky light, which captures it, lowered to match); and the fog is thin and low, or the volumetric fog between
-    # the eye and the sky turns it grey-brown (measured: sky 149 124 114 with it, 33 58 86 without)
-    sky_intensity=1.5, sky_tint=(0.85, 0.93, 1.0), sky_factor=(2.2, 3.6, 6.2),
-    fog_density=0.005, fog_falloff=0.22, fog_color=(0.30, 0.42, 0.62), fog_albedo=(1.0, 0.96, 0.9), fog_extinction=1.0, fog_scatter=0.4,
-    fog_start=0.0, fog_view=16000.0, fog_max=0.55, fog_cutoff=60000.0,       # (no height fog beyond 600 m: the sky stays blue)
-    exposure=0.45, bloom=0.8, bloom_threshold=-1.0, saturation=1.0, contrast=1.0, white_temp=5600.0, vignette=0.32,
-    lamp_cd=9.0, lamp_radius=520.0, lamp_color=(1.0, 0.72, 0.42),
-    cloud_bright=1.5, clouds=22,
-    flame_scale=0.06,
-)
+# The lamps' numbers. The light's own are not here any more: the level's sun is tagged DayLook:Redesign and UVLDayNight
+# sets them (VLDayNight.cpp, "A LOOK BY NAME"; `vl.DN.Set Rd...` while tuning).
+P = dict(lamp_cd=9.0, lamp_radius=520.0, lamp_color=(1.0, 0.72, 0.42), flame_scale=0.06)
 P.update(LOOK)
 
 
@@ -98,7 +86,7 @@ def textures():
         if not tex:
             print("texture missing after import:", name)
             continue
-        data = name in ("T_RD_noise",)
+        data = name in ("T_RD_noise", "T_RD_cloudmap")
         card = name in ("T_RD_plants", "T_RD_cloud")
         tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP if data else unreal.TextureCompressionSettings.TC_EDITOR_ICON)
@@ -218,12 +206,13 @@ GROUND_CODE = """
 // five surfaces in one ground: each texel takes the last layer whose weight beats that texel's dither, so a boundary
 // is a broken edge of whole texels, never a blend
 float th = (Noise.r * 0.6 + Noise.a * 0.4) * 0.92 + 0.04;
-float3 col = Grass * (0.86 + 0.28 * B.g);
+float3 col = Grass * GrassTint * (0.86 + 0.28 * B.g);
 col = lerp(col, Moss, step(th, B.r));
 col = lerp(col, Dirt, step(th, A.r));
 col = lerp(col, Path, step(th, A.g));
 col = lerp(col, Gravel, step(th, A.b));
 col = lerp(col, Cobble, step(th, A.a));
+col = lerp(col, CoverTint, step(th, B.a * 0.6) * (1.0 - max(max(A.r, A.g), max(A.b, A.a))));   // flecks where ferns and flowers stand (they are not drawn far off)
 float2 cell = floor(WP.xy / 50.0);                                       // per-block variation: the 50 cm columns
 float j = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
 col *= (1.0 - Shade * B.b) * (1.0 + BlockVar * (j - 0.5));
@@ -256,6 +245,21 @@ def m_flicker():
     zero = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
     f = g.custom(FLICKER_CODE % "saturate(1.0 - Amp * (0.5 - 0.5 * f))", [("T", t), ("Ph", g.scalar("Phase", 0.0)), ("OP", zero), ("Amp", g.scalar("Amount", 0.3))],
                  unreal.CustomMaterialOutputType.CMOT_FLOAT1, "flicker")
+    g.out(f, MP.MP_EMISSIVE_COLOR)
+    return g.done(nanite=False)
+
+
+def m_cloudshadow():
+    """The sun's light function (UVLDayNight sets it on a level that takes the Redesign look, and its Strength by the
+    camera's height): blocky cloud shadows drifting over the ground. T_RD_cloudmap: a texel is 8 m, a tile 512 m."""
+    g = Graph("M_RD_CloudShadow")
+    g.mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_LIGHT_FUNCTION)
+    wp = g.node(unreal.MaterialExpressionWorldPosition)
+    t = g.node(unreal.MaterialExpressionTime)
+    uv = g.custom("return (WP.xy + T * float2(WindX, WindY)) / Size;", [("WP", wp), ("T", t), ("WindX", g.scalar("WindX", 260.0)), ("WindY", g.scalar("WindY", 110.0)),
+                                                                         ("Size", g.scalar("Size", 51200.0))], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "drift")
+    c = g.tex("Map", TEX + "/T_RD_cloudmap", (uv, ""), unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    f = g.custom("return saturate(1.0 - Strength * C);", [("C", (c, "R")), ("Strength", g.scalar("Strength", 0.35))], unreal.CustomMaterialOutputType.CMOT_FLOAT1, "shade")
     g.out(f, MP.MP_EMISSIVE_COLOR)
     return g.done(nanite=False)
 
@@ -316,7 +320,7 @@ def m_ground():
         return a
 
     layers = [(n, (g.tex(n + "Tex", TEX + "/T_RD_" + n.lower(), (tuv, "")), "RGB")) for n in ("Grass", "Moss", "Dirt", "Path", "Gravel", "Cobble")]
-    col = g.custom(GROUND_CODE, layers + [("A", rgba(A)), ("B", rgba(B)), ("Noise", rgba(noise)), ("WP", wp), ("Tint", g.vector("Tint", (1, 1, 1))),
+    col = g.custom(GROUND_CODE, layers + [("A", rgba(A)), ("B", rgba(B)), ("Noise", rgba(noise)), ("WP", wp), ("Tint", g.vector("Tint", (1, 1, 1))), ("CoverTint", g.vector("CoverTint", (0.045, 0.13, 0.02))), ("GrassTint", g.vector("GrassTint", (0.74, 0.82, 0.66))),
                                           ("Shade", g.scalar("Shade", 0.3)), ("BlockVar", g.scalar("BlockVar", 0.07))], desc="ground")
     g.out(col, MP.MP_BASE_COLOR)
     g.out(g.scalar("Roughness", 0.95), MP.MP_ROUGHNESS)
@@ -401,6 +405,7 @@ def instance(name, parent, folder=MAT):
 def materials():
     block, ground, plant, cloud = m_block(), m_ground(), m_plant(), m_cloud()
     m_flicker()
+    m_cloudshadow()
     for slot, (tex, scalars, vectors, moss) in SLOTS.items():
         mi = instance("MI_RD_" + slot, block)
         mel.set_material_instance_texture_parameter_value(mi, "Tex", eal.load_asset(TEX + "/" + tex))
@@ -414,8 +419,6 @@ def materials():
         eal.save_loaded_asset(mi, False)
     for name, parent in (("MI_RD_plants", plant), ("MI_RD_cloud", cloud)):
         mi = instance(name, parent)
-        if name == "MI_RD_cloud":
-            mel.set_material_instance_scalar_parameter_value(mi, "Brightness", P["cloud_bright"])
         mel.update_material_instance(mi)
         eal.save_loaded_asset(mi, False)
     print("materials: M_RD_Block (%d instances), M_RD_Ground, M_RD_Plant, M_RD_Cloud" % len(SLOTS))
@@ -605,67 +608,37 @@ def flame(p):
 
 
 def lighting(layout):
+    """The level's light, bare: a sun where the level's midday has it, tagged DayLook:Redesign, a sky atmosphere, a sky
+    light, a height fog and an unbound post-process volume. Every number of the look (the sun's strength and colour, the
+    sky's blue, the fog, the exposure and grade, the shafts, the cloud shadows) is UVLDayNight's, set as play begins
+    (Source/SovereignRealms/VLDayNight.cpp, "A LOOK BY NAME"): one place for every map that takes the look, and all the
+    day's hours from the same numbers. In the editor the level is therefore plainly lit."""
     bearing, elev = layout["sun"]["noon"]
     b, e = math.radians(bearing), math.radians(elev)
     # the light travels away from the sun: map direction (-sin b cos e, -cos b cos e, -sin e) -> Unreal (x, -y, z)
     dx, dy = -math.sin(b) * math.cos(e), math.cos(b) * math.cos(e)
     sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 3000), unreal.Rotator(roll=0, pitch=-elev, yaw=math.degrees(math.atan2(dy, dx))), "Sun", "Light")
+    sun.tags = [unreal.Name("DayLook:Redesign")]
     lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
     lc.set_mobility(unreal.ComponentMobility.MOVABLE)
-    lc.set_editor_property("intensity", P["sun_lux"])
-    lc.set_editor_property("light_color", color8(P["sun_color"]))
+    lc.set_editor_property("intensity", 5.0)
     lc.set_editor_property("atmosphere_sun_light", True)
-    lc.set_editor_property("volumetric_scattering_intensity", P["sun_shafts"])
-    lc.set_editor_property("light_source_angle", P["sun_angle"])
     lc.set_editor_property("cast_shadows", True)
-    lc.set_editor_property("dynamic_shadow_distance_movable_light", 40000.0)
-    atmo = spawn(unreal.SkyAtmosphere, label="SkyAtmosphere", folder="Light")
-    ac = atmo.get_component_by_class(unreal.SkyAtmosphereComponent)
-    ac.set_editor_property("height_fog_contribution", 0.0)      # (the sky itself takes none of the height fog: it stays blue over the haze)
-    ac.set_editor_property("sky_luminance_factor", unreal.LinearColor(*P["sky_factor"], 1.0))
+    spawn(unreal.SkyAtmosphere, label="SkyAtmosphere", folder="Light")
     sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 2000), label="SkyLight", folder="Light")
     sc = sky.get_component_by_class(unreal.SkyLightComponent)
     sc.set_mobility(unreal.ComponentMobility.MOVABLE)
     sc.set_editor_property("real_time_capture", True)
-    sc.set_editor_property("intensity", P["sky_intensity"])
-    sc.set_editor_property("light_color", color8(P["sky_tint"]))
     fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), label="Fog", folder="Light")
-    fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    fc.set_editor_property("fog_density", P["fog_density"])
-    fc.set_editor_property("fog_height_falloff", P["fog_falloff"])
-    fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(*P["fog_color"], 1.0))
-    fc.set_editor_property("start_distance", P["fog_start"])
-    fc.set_editor_property("fog_max_opacity", P["fog_max"])
-    fc.set_editor_property("fog_cutoff_distance", P["fog_cutoff"])
-    fc.set_editor_property("enable_volumetric_fog", True)
-    fc.set_editor_property("volumetric_fog_scattering_distribution", P["fog_scatter"])
-    fc.set_editor_property("volumetric_fog_albedo", color8(P["fog_albedo"]))
-    fc.set_editor_property("volumetric_fog_extinction_scale", P["fog_extinction"])
-    fc.set_editor_property("volumetric_fog_distance", P["fog_view"])
+    fog.get_component_by_class(unreal.ExponentialHeightFogComponent).set_editor_property("enable_volumetric_fog", True)
     ppv = spawn(unreal.PostProcessVolume, label="Look", folder="Light")
     ppv.set_editor_property("unbound", True)
     s = ppv.get_editor_property("settings")
-
-    def setp(name, value):
-        s.set_editor_property("override_" + name, True)
-        s.set_editor_property(name, value)
-
-    setp("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
-    setp("auto_exposure_bias", P["exposure"])
     try:
-        setp("auto_exposure_apply_physical_camera_exposure", False)
-    except Exception:
-        pass
-    setp("bloom_intensity", P["bloom"])
-    setp("bloom_threshold", P["bloom_threshold"])
-    setp("vignette_intensity", P["vignette"])
-    setp("white_temp", P["white_temp"])
-    setp("color_saturation", unreal.Vector4(P["saturation"], P["saturation"], P["saturation"], 1.0))
-    setp("color_contrast", unreal.Vector4(P["contrast"], P["contrast"], P["contrast"], 1.0))
-    setp("motion_blur_amount", 0.0)
-    try:
-        setp("lumen_scene_detail", 2.0)
-        setp("lumen_final_gather_quality", 2.0)
+        s.set_editor_property("override_lumen_scene_detail", True)
+        s.set_editor_property("lumen_scene_detail", 2.0)
+        s.set_editor_property("override_lumen_final_gather_quality", True)
+        s.set_editor_property("lumen_final_gather_quality", 2.0)
     except Exception:
         pass
     sil = eal.load_asset("/Game/Voxel/Materials/M_Silhouette")           # (as on every map: the hero shows through trees and buildings)
@@ -676,32 +649,20 @@ def lighting(layout):
 
 
 def clouds(layout):
-    """Soft pixel cumulus: cards round the horizon, a few kilometres off, each facing the map's middle."""
-    import random
-    rnd = random.Random(11)
-    cx, cy = layout["centre"]
-    mi = eal.load_asset(MAT + "/MI_RD_cloud")
-    n = int(P["clouds"])
-    for k in range(n):
-        ang = (k + rnd.uniform(-0.3, 0.3)) * 2.0 * math.pi / n
-        dist = rnd.uniform(2600.0, 4200.0)
-        w = rnd.uniform(700.0, 1300.0)
-        z = rnd.uniform(420.0, 1500.0)
-        x, y = cx + math.sin(ang) * dist, cy + math.cos(ang) * dist
-        a = eas.spawn_actor_from_object(eal.load_asset(MESH + "/SM_RD_Cloud_" + "ABCD"[k % 4]), vec(x, y, z), unreal.Rotator(roll=0, pitch=0, yaw=-(-math.degrees(ang))))
-        a.set_actor_scale3d(unreal.Vector(w * 0.5, 1.0, w * 0.5))
-        a.set_folder_path("Light/Clouds")
-        a.set_actor_label("Cloud_%02d" % k)
-        a.tags = [unreal.Name("Backdrop")]
-        c = a.static_mesh_component
-        c.set_mobility(unreal.ComponentMobility.STATIC)
-        c.set_editor_property("use_default_collision", False)
-        c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
-        c.set_editor_property("cast_shadow", False)
-        c.set_editor_property("affect_distance_field_lighting", False)
-        c.set_editor_property("affect_dynamic_indirect_lighting", False)
-        if mi:
-            c.set_material(0, mi)
+    """Blocky clouds and birds: the game's own AVLSky (the troops' style; one cloud style for the game), with the other
+    maps' materials (used, never written). Their shadows on the ground are the sun's light function (M_RD_CloudShadow)."""
+    sk = layout.get("sky")
+    if not sk:
+        return
+    a = spawn(unreal.VLSky, unreal.Vector(0, 0, 0), None, "Sky", "Light")
+    a.set_editor_property("cloud_centres", [vec(c[0], c[1], c[2]) for c in sk["clouds"]])
+    a.set_editor_property("cloud_sizes", [unreal.Vector(c[3] * 100.0, c[4] * 100.0, c[5] * 100.0) for c in sk["clouds"]])
+    a.set_editor_property("flock_centres", [vec(f[0], f[1], f[2]) for f in sk["flocks"]])
+    a.set_editor_property("flock_radii", [f[3] * 100.0 for f in sk["flocks"]])
+    a.set_editor_property("birds_per_flock", int(sk.get("birds_per_flock", 6)))
+    for prop, name in (("cloud_material", "MI_Vox_cloud"), ("bird_material", "MI_Vox_bird")):
+        if eal.does_asset_exist("/Game/Voxel/Materials/" + name):
+            a.set_editor_property(prop, eal.load_asset("/Game/Voxel/Materials/" + name))
 
 
 def relight(layout):
@@ -741,17 +702,21 @@ def level(layout):
     spawn(unreal.PlayerStart, vec(sp["pos"][0], sp["pos"][1], sp["pos"][2] + 1.2), unreal.Rotator(roll=0, pitch=0, yaw=-sp["yaw"]), "KingStart", "Cameras")
     # the ground a unit stands on (tag Ground: the path grid samples exactly these), and what dresses it (no collision)
     counts = {}
-    for kind, folder, tags, collide, shadow in (("ground", "Terrain", ["Ground"], None, True), ("facing", "Dressing/Facing", [], False, True),
-                                                ("scatter", "Dressing/Scatter", [], False, True), ("plants", "Dressing/Plants", [], False, False),
-                                                ("backdrop", "Scenery", ["Backdrop"], False, True)):
-        for name in layout["chunks"][kind]:
+    # (kind, folder, tags, collision, shadows, not drawn beyond: pebbles 60 m, ferns and flowers 170 m, from their chunk's middle)
+    for kind, folder, tags, collide, shadow, far in (("ground", "Terrain", ["Ground"], None, True, 0), ("facing", "Dressing/Facing", [], False, True, 0),
+                                                     ("scatter", "Dressing/Scatter", [], False, True, 0), ("pebbles", "Dressing/Pebbles", [], False, False, 6000),
+                                                     ("flowers", "Dressing/Flowers", [], False, True, 17000), ("plants", "Dressing/Plants", [], False, False, 0),
+                                                     ("ferns", "Dressing/Ferns", [], False, False, 17000), ("backdrop", "Scenery", ["Backdrop"], False, True, 0)):
+        for name in layout["chunks"].get(kind, []):
             a = static(LVL + "/" + name, folder, collide=collide, shadow=shadow)
             if a is None:
                 print("MISSING", name)
                 continue
             a.tags = [unreal.Name(t) for t in tags]
             c = a.static_mesh_component
-            if kind == "plants":
+            if far:
+                c.set_editor_property("ld_max_draw_distance", float(far))
+            if kind in ("plants", "ferns"):
                 try:
                     c.set_editor_property("world_position_offset_disable_distance", 6000)
                 except Exception:
@@ -760,6 +725,15 @@ def level(layout):
             if kind == "backdrop":
                 c.set_editor_property("affect_distance_field_lighting", False)
             counts[kind] = counts.get(kind, 0) + 1
+    for name in layout["chunks"].get("blockers", []):          # what is taller than 15 cm on walkable ground: its cell is blocked
+        a = static(LVL + "/" + name, "Blockers", shadow=False)
+        if a:
+            a.set_actor_hidden_in_game(True)
+            c = a.static_mesh_component
+            c.set_editor_property("use_default_collision", False)
+            c.set_collision_response_to_all_channels(unreal.CollisionResponseType.ECR_IGNORE)
+            c.set_collision_response_to_channel(unreal.CollisionChannel.ECC_PAWN, unreal.CollisionResponseType.ECR_BLOCK)
+            c.set_visibility(False)
     # the props: an actor each; what a unit must walk round has its hidden blocker; lamps and flames at the lanterns
     nl = nf = nb = 0
     for p in layout["props"]:

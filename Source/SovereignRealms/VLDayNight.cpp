@@ -28,6 +28,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 
@@ -216,6 +217,84 @@ FString UVLDayNight::Describe() const
 		State ? State->DayScale : 1.f, Glowing, Pockets.Num(), *Where, *UVLTorch::Describe(World));
 }
 
+// A LOOK BY NAME (the redesign, 2026-12-07). A level whose sun carries the tag `DayLook:Redesign` leaves its light to this
+// system: its sun, sky light, atmosphere, height fog and post-process volume are placed bare (only the sun's direction
+// is the level's: its midday), and their numbers are set here, each a tunable (`vl.DN.Set Rd...`, read as the level
+// begins). So the look is one place for every map that asks for it, and the day's five hours all come from the same
+// numbers. What the look is: Docs/UE59/REDESIGN_LOOK.md, References/StyleRefs/STYLE_GUIDE.md.
+//   a blue sky     the atmosphere's blue is dim beside sunlit ground at this exposure: its luminance is raised and the sky
+//                  light, which captures it, lowered to match; the sky takes no height fog; the fog is thin and low.
+//   the shafts     the sun's scattering in the volumetric fog is strong (RdShafts) only for a camera near the ground
+//                  (whole under RdShaftFrom, 6 m over the ground; gone at RdShaftTo, 40 m): no veil over the overview.
+//   cloud shadows  a light function on the sun (M_RD_CloudShadow: blocky cloud shapes drifting over the ground), strong
+//                  from the overview (RdCloudShade), faint at eye level (RdCloudShadeLow).
+void UVLDayNight::ApplyLevelLook(UDirectionalLightComponent* SunC)
+{
+	bRedesign = Sun && Sun->ActorHasTag(TEXT("DayLook:Redesign"));
+	if (!bRedesign || !SunC)
+	{
+		return;
+	}
+	SunC->SetIntensity(VLDNTune(TEXT("RdSunLux"), 5.f));
+	SunC->SetLightFColor(FColor(255, uint8(VLDNTune(TEXT("RdSunG"), 240.f)), uint8(VLDNTune(TEXT("RdSunB"), 214.f))));
+	SunC->SetVolumetricScatteringIntensity(VLDNTune(TEXT("RdShafts"), 6.f));
+	SunC->SetLightSourceAngle(1.6f);
+	SunC->SetDynamicShadowDistanceMovableLight(40000.f);
+	if (USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr)
+	{
+		SkyC->SetIntensity(VLDNTune(TEXT("RdSky"), 1.5f));
+		SkyC->SetLightColor(FLinearColor(FColor(217, 237, 255)));
+	}
+	if (USkyAtmosphereComponent* Air = Atmosphere ? Atmosphere->GetComponent() : nullptr)
+	{
+		Air->SetSkyLuminanceFactor(FLinearColor(VLDNTune(TEXT("RdSkyR"), 2.2f), VLDNTune(TEXT("RdSkyG"), 3.6f), VLDNTune(TEXT("RdSkyB"), 6.2f)));
+		Air->SetHeightFogContribution(0.f);
+	}
+	if (UExponentialHeightFogComponent* FogC = Fog ? Fog->GetComponent() : nullptr)
+	{
+		FogC->SetFogDensity(VLDNTune(TEXT("RdFog"), 0.005f));
+		FogC->SetFogHeightFalloff(VLDNTune(TEXT("RdFogFalloff"), 0.22f));
+		FogC->SetFogInscatteringColor(FLinearColor(0.30f, 0.42f, 0.62f));
+		FogC->SetFogMaxOpacity(0.55f);
+		FogC->SetFogCutoffDistance(60000.f);
+		FogC->SetStartDistance(0.f);
+		FogC->SetVolumetricFog(true);
+		FogC->SetVolumetricFogScatteringDistribution(0.4f);
+		FogC->SetVolumetricFogAlbedo(FColor(255, 245, 230));
+		FogC->SetVolumetricFogExtinctionScale(VLDNTune(TEXT("RdFogExtinction"), 1.f));
+		FogC->SetVolumetricFogDistance(16000.f);
+	}
+	if (Look)
+	{
+		FPostProcessSettings& S = Look->Settings;
+		S.bOverride_AutoExposureMethod = true;
+		S.AutoExposureMethod = AEM_Manual;
+		S.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		S.AutoExposureApplyPhysicalCameraExposure = false;
+		S.bOverride_AutoExposureBias = true;
+		S.AutoExposureBias = VLDNTune(TEXT("RdExposure"), 0.45f);
+		S.bOverride_BloomIntensity = true;
+		S.BloomIntensity = VLDNTune(TEXT("RdBloom"), 0.8f);
+		S.bOverride_VignetteIntensity = true;
+		S.VignetteIntensity = 0.32f;
+		S.bOverride_WhiteTemp = true;
+		S.WhiteTemp = VLDNTune(TEXT("RdTemp"), 5600.f);
+		S.bOverride_ColorSaturation = true;
+		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+		S.bOverride_ColorContrast = true;
+		S.ColorContrast = FVector4(1.0, 1.0, 1.0, 1.0);
+		S.bOverride_MotionBlurAmount = true;
+		S.MotionBlurAmount = 0.f;
+	}
+	if (UMaterialInterface* Shade = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Redesign/Materials/M_RD_CloudShadow.M_RD_CloudShadow")))
+	{
+		CloudShade = UMaterialInstanceDynamic::Create(Shade, this);
+		SunC->SetLightFunctionMaterial(CloudShade);
+		SunC->SetLightFunctionFadeDistance(400000.f);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("daynight: this level takes the Redesign look (its sun is tagged DayLook:Redesign)%s"), CloudShade ? TEXT(", with cloud shadows") : TEXT(""));
+}
+
 void UVLDayNight::Find()
 {
 	bLooked = true;
@@ -258,6 +337,7 @@ void UVLDayNight::Find()
 	}
 	UDirectionalLightComponent* SunC = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
 	SunC->SetMobility(EComponentMobility::Movable);
+	ApplyLevelLook(SunC);       // (a level that asks for a look by name gets it here, before its midday is read)
 	SunDir0 = -Sun->GetActorForwardVector();
 	SunElev0 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(SunDir0.Z), -1.f, 1.f)));
 	SunAz0 = FMath::RadiansToDegrees(FMath::Atan2(float(SunDir0.Y), float(SunDir0.X)));
@@ -325,6 +405,9 @@ void UVLDayNight::Find()
 		S.bOverride_ColorContrast = true;
 		S.bOverride_ColorGain = true;
 		S.bOverride_BloomIntensity = true;
+		// no depth-of-field blur, in any view (the owner, 2026-12-07: none in the RTS views; the game has no lens to focus)
+		S.bOverride_DepthOfFieldFocalDistance = true;
+		S.DepthOfFieldFocalDistance = 0.f;
 		S.AutoExposureBias = Exposure0;
 		S.WhiteTemp = WhiteTemp0;
 		S.ColorSaturation = Saturation0;
@@ -598,7 +681,49 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	const float Glow = DNSmooth(-14.f, -2.f, SunElev);
 	SunC->SetIntensity(SunLux0 * (bSunLightsNow ? FMath::Max(Direct, 0.02f) : Glow * VLDNTune(TEXT("DuskGlow"), 0.6f)));
 	SunC->SetLightColor(DNMix(SunColor0, GoldColor, Gold), false);
-	SunC->SetVolumetricScatteringIntensity(bSunLightsNow ? SunShafts0 * (1.f + VLDNTune(TEXT("GoldShafts"), 0.6f) * Gold) * ShaftK : 0.f);
+	// (the Redesign look: shafts for a camera near the ground only; cloud shadows stronger from the overview)
+	float RdLow = 1.f;
+	if (bRedesign)
+	{
+		float Over = 0.f;
+		const APlayerController* RdPC = World->GetFirstPlayerController();
+		if (const APlayerCameraManager* RdCam = RdPC ? RdPC->PlayerCameraManager.Get() : nullptr)
+		{
+			const FVector RdEye = RdCam->GetCameraLocation();
+			float RdGround = 0.f;
+			if (UVLCameraGround* Ground = UVLCameraGround::Get(this))
+			{
+				if (!Ground->IsActive() || !Ground->SurfaceAt(FVector2D(RdEye), RdGround))
+				{
+					RdGround = 0.f;
+				}
+			}
+			Over = float(RdEye.Z) - RdGround;
+		}
+		const float From = VLDNTune(TEXT("RdShaftFrom"), 600.f);
+		RdLow = 1.f - DNSmooth(From, FMath::Max(VLDNTune(TEXT("RdShaftTo"), 4000.f), From + 100.f), Over);
+		// the sky's raised blue is the day's: under the moon it would flood the night blue, so it eases to the night's own
+		if (USkyAtmosphereComponent* RdAir = Atmosphere ? Atmosphere->GetComponent() : nullptr)
+		{
+			const FLinearColor DaySky(VLDNTune(TEXT("RdSkyR"), 2.2f), VLDNTune(TEXT("RdSkyG"), 3.6f), VLDNTune(TEXT("RdSkyB"), 6.2f));
+			const FLinearColor NightSky(VLDNTune(TEXT("RdNightSkyR"), 0.5f), VLDNTune(TEXT("RdNightSkyG"), 0.7f), VLDNTune(TEXT("RdNightSkyB"), 1.1f));
+			const FLinearColor Factor = DNMix(NightSky, DaySky, Light);
+			if (!Factor.Equals(RdAir->SkyLuminanceFactor, 0.02f))
+			{
+				RdAir->SetSkyLuminanceFactor(Factor);
+			}
+		}
+		if (CloudShade)
+		{
+			const float Want = bSunLightsNow ? FMath::Lerp(VLDNTune(TEXT("RdCloudShadeLow"), 0.2f), VLDNTune(TEXT("RdCloudShade"), 0.7f), DNSmooth(1500.f, 9000.f, Over)) : 0.f;
+			if (!FMath::IsNearlyEqual(Want, CloudShadeNow, 0.01f))
+			{
+				CloudShadeNow = Want;
+				CloudShade->SetScalarParameterValue(TEXT("Strength"), Want);
+			}
+		}
+	}
+	SunC->SetVolumetricScatteringIntensity(bSunLightsNow ? SunShafts0 * (1.f + VLDNTune(TEXT("GoldShafts"), 0.6f) * Gold) * ShaftK * RdLow : 0.f);
 	if (bSunLightsNow != bSunLights)
 	{
 		bSunLights = bSunLightsNow;

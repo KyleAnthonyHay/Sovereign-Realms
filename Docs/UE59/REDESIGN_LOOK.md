@@ -5,6 +5,11 @@ detailed voxel world with chunky silhouettes, crisp pixel textures and warm medi
 `References/Redesign/target_mine_quarry.png` (a golden-hour quarry and mine); `References/Redesign/style_*.png` are
 four more pictures the later maps are held to.
 
+> **The look's rules are in `References/StyleRefs/STYLE_GUIDE.md` ("The world's look: the redesign"): texel size, palette,
+> what may leave the cube grid, roof colours, the one cloud style, the decoration rules, what is judged. That is the one
+> source of truth. This file is the technical how-to: how each piece is made and made again.** Where the two differ, the
+> guide wins; the sections below on light, sky, clouds and culling are superseded by *Phase A* at the end.
+
 The first look-development test is a small mine entrance: `/Game/Maps/L_LookMine` (map key `lookmine`, "Quarry Look
 Test", a Sandbox in New Game). This file is what it established: the rules, the numbers, how every piece is made and
 made again, and how it extends to whole maps.
@@ -262,3 +267,26 @@ with a lower noon sun gets more gold and went orange).
 - At noon the shaded faces go blue (the raised sky): the sky light's tint wants a look with the day and night.
 - `SourceArt/Redesign/LookMine/*.glb` (the level's baked meshes, 170 MB) are not in git: `lookmine_plan.py` makes them
   again in 20 seconds, the same every time.
+
+## Phase A (7 Dec 2026, evening): the look in the day and night, the harness, the rules applied
+
+- **The judging harness**: `python Tools/look_harness.py <map> ...` then `--compare <mapA> <mapB>`. Six cameras
+  (rts40, rts120, rts300, rts500, battle, eye) x five times (`vl.Time dawn | noon | golden | dusk | night`), 200 troops
+  of two sides fighting at the cameras' point, the frame's cost at rts300 noon. `MAPS` holds a map's level, focus and
+  bearing: add a line a map. Sheets in `Saved/Screenshots/VL/harness/`.
+- **The light is the day and night's** (`VLDayNight.cpp`, "A LOOK BY NAME"). A level's sun tagged `DayLook:Redesign`
+  hands its light over: the level places bare actors (`build_look.py` `lighting()`), and `ApplyLevelLook` sets the
+  sun, sky light, atmosphere, fog and post-process from tunables (`vl.DN.Set RdSunLux | RdShafts | RdSky | RdSkyR/G/B |
+  RdFog | RdFogFalloff | RdFogExtinction | RdExposure | RdBloom | RdTemp`, read as the level begins). Per frame: shafts
+  only for a low camera (`RdShaftFrom` 6 m, `RdShaftTo` 40 m over the ground), the raised sky blue eased to the
+  night's own (`RdNightSkyR/G/B`), cloud shadows by camera height (`RdCloudShadeLow` 0.2, `RdCloudShade` 0.7). For
+  every level: no depth-of-field (the grade's focal distance 0). The haze agent's behaviour and the rim light are
+  untouched.
+- **Clouds**: `AVLSky` blocks (the plan's `sky_plan()`), and `M_RD_CloudShadow` on the sun: `T_RD_cloudmap` (8 m a
+  texel, 512 m a tile) drifting 2.6 m/s. The cloud cards (`M_RD_Cloud`, `SM_RD_Cloud_*`) are no longer placed.
+- **Decoration rules in the plan**: things taller than 15 cm on walkable ground (rubble, cut blocks, bushes) get a box
+  in `SM_LookMine_Decor_Col` (hidden, blocks pawns: their cells leave the grid); pebbles are baked in 28 m chunks
+  not drawn beyond 60 m, flowers and ferns in 56 m chunks not drawn beyond 170 m; pebbles stamp gravel into `MaskA`,
+  ferns and flowers stamp `MaskB`'s alpha, which the ground draws as dark green flecks (`CoverTint`). `GrassTint`
+  brings the meadow down to the game's trees.
+- **No crowns over the yard** (they hid the troops from the overview; the silhouette pass painted them yellow).

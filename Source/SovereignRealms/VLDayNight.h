@@ -10,6 +10,7 @@ class APostProcessVolume;
 class ASkyAtmosphere;
 class ASkyLight;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialParameterCollection;
 class UNiagaraComponent;
 class UNiagaraSystem;
@@ -94,6 +95,8 @@ public:
 
 private:
 	void Find();
+	/** A level whose sun is tagged `DayLook:Redesign`: its light's numbers are set here (VLDayNight.cpp, "A LOOK BY NAME"). */
+	void ApplyLevelLook(class UDirectionalLightComponent* SunC);
 	void Apply(float DeltaSeconds);
 	void TickFireflies(float DeltaSeconds, float Presence);
 	bool PlaceFireflies(int32 Free, const FVector& Eye, const FVector& Fwd);
@@ -149,6 +152,10 @@ private:
 	float ReachHeight = 0.f;
 	// a level built at golden hour (the Valley): its midday is worked out from what it was built with (Find, Apply)
 	bool bGoldLevel = false;
+	bool bRedesign = false;
+	float CloudShadeNow = -1.f;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CloudShade;       // the sun's light function: drifting cloud shadows
 	float BuiltLux = 0.f;
 	FLinearColor SkyFactor0 = FLinearColor::White;
 	float Exposure0 = 0.f, WhiteTemp0 = 6500.f, Bloom0 = 0.675f;
