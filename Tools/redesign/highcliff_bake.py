@@ -79,7 +79,7 @@ def layers(G, F):
         worn = np.maximum(worn, ((v < 0.5) & (v > -17.0) & (np.abs(u) < 10.5 + 0.3 * np.maximum(-v - 6, 0))) * 1.0)
         yards += [(m["pos"][0] - fx * 2.0, m["pos"][1] - fy * 2.0, 5.5), (m["pos"][0] - fx * 9.0 + ex * 5.0, m["pos"][1] - fy * 9.0 + ey * 5.0, 4.0)]
     a_, b_ = P.to_ab(G["X"], G["Y"])
-    keep = (np.hypot((a_ - P.RUINS[0] * 0 - (-4.0)) / 12.0, b_ / 10.0) < 1.0) & (G["h"] > P.ROCK_Z - 0.5)
+    keep = (np.hypot((a_ + 4.0) / 12.0, b_ / 10.0) < 1.0) & (G["h"] > P.ROCK_Z - 0.5)
     worn = np.maximum(worn, keep * 0.75)
     for k in ("cottage", "fold"):
         cx, cy = P.PADS[k][:2]
@@ -113,6 +113,24 @@ def layers(G, F):
     L["moss"] = np.clip(np.maximum(L["moss"], wild * D.smooth(0.5, 0.7, n3) * 0.7), 0, 1)
     print("layers: %.0f s" % (time.time() - t0))
     return L, FM
+
+
+# ------------------------------------------------------------------------------------------------ the ground's mesh
+def terrain(name, H, x0, y0, cell, lip, back, skirt=40.0, ghost=None):
+    """lookmine_plan.terrain, but a riser of half a metre or less (the slab steps of a slope) is drawn as the ground
+    it belongs to: the ground's own material, lit as level ground. Lit as the upright faces they are, the slab steps
+    of a long slope read as stripes from every RTS camera."""
+    m = LP.terrain(name, H, x0, y0, cell, lip, back, skirt=skirt, ghost=ghost)
+    low = []
+    for q in m.q.get("ground_side", []):
+        P_, N_, U0, U1, U2, C = q
+        if U2[1] <= 0.55:
+            low.append(q)
+    keep = [q for q in m.q.get("ground_side", []) if q[4][1] > 0.55]
+    m.q["ground_side"] = keep
+    for (P_, N_, U0, U1, U2, C) in low:
+        m.q.setdefault("ground", []).append((P_, np.array([0.0, 0.0, 1.0]), U0, np.full((4, 2), 500.0), np.array([1000.0, 1000.0]), C))
+    return m
 
 
 # ------------------------------------------------------------------------------------------------ the cliffs' facing
@@ -283,7 +301,7 @@ def ecology(G, F):
             c = (int((cy - Y0) / CELL), int((cx - X0) / CELL))
             if hard[c] > 0.5:
                 continue
-            suit = 0.3 + 0.45 * wet[c] + 1.2 * footb[c] + 0.4 * bankband[c] + 0.5 * G["wild"][c] - 1.0 * (1.0 - P.smooth(town_d[c], 60.0, 110.0))
+            suit = 0.42 + 0.45 * wet[c] + 1.2 * footb[c] + 0.4 * bankband[c] + 0.5 * G["wild"][c] - 1.0 * (1.0 - P.smooth(town_d[c], 60.0, 110.0))
             if float(P.hash01(np.int64(i), np.int64(j), 503)) > suit:
                 continue
             R = 7.0 + 13.0 * float(P.hash01(np.int64(i), np.int64(j), 504)) ** 1.6
@@ -296,7 +314,7 @@ def ecology(G, F):
     patch = P.smooth(VP.fbm(X, Y, 17.0, 505, 2), 0.5, 0.62)
     lines = np.maximum(0.7 * P.smooth(footb, 0.12, 0.3) * patch, 0.5 * bankband * P.smooth(VP.fbm(X, Y, 22.0, 506, 2), 0.5, 0.6))
     lines = lines * P.smooth(town_d, 60.0, 100.0)
-    lone = (VP.noise(X, Y, 3.2, 151) > 0.962) * 0.5                          # (single trees on the open plateaus, as the concept's)
+    lone = (VP.noise(X, Y, 3.2, 151) > 0.952) * 0.6                          # (single trees on the open plateaus, as the concept's)
     trees = np.clip(np.maximum.reduce([0.95 * clump, lines, lone, 0.55 * G["wild"] * P.smooth(VP.fbm(X, Y, 15.0, 507, 2), 0.42, 0.55)]) * stand, 0, 1) * (hard < 0.5)
     treeb = P.gauss(trees, 6.0)
     depth = np.maximum(core, 0.0) * P.smooth(treeb, 0.35, 0.8)
@@ -623,7 +641,7 @@ def outer(X, Y, NET):
     b = P.base(X, Y)
     xa, ya = np.minimum(X, Y), np.maximum(X, Y)
     soft = P.smooth(VP.fbm(xa, ya, 52.0, 201, 2), 0.68, 0.78)
-    pair = np.maximum(0.95 * P.smooth(VP.fbm(xa, ya, 80.0, 205, 2), 0.25, 0.45), 0.9 * P.smooth(P.mountain(X, Y), 2.0, 6.0))
+    pair = np.maximum(0.45 * P.smooth(VP.fbm(xa, ya, 80.0, 205, 2), 0.25, 0.45), 0.9 * P.smooth(P.mountain(X, Y), 2.0, 6.0))
     h = P.terrace(b, soft * 0.0, pair)
     RF = P.river_field(NET, X, Y, 120.0)
     D_, W, LV = RF["D"], RF["W"] + 0.5, RF["lvl"]
@@ -830,8 +848,8 @@ def bake_ground(G, L, F, things, facing, runs):
             a0, a1, b0, b1 = max(0, cj * CHUNK - 1), min(N, (cj + 1) * CHUNK + 1), max(0, ci * CHUNK - 1), min(N, (ci + 1) * CHUNK + 1)
             ghost = np.ones((a1 - a0, b1 - b0), bool)
             ghost[cj * CHUNK - a0:(cj + 1) * CHUNK - a0, ci * CHUNK - b0:(ci + 1) * CHUNK - b0] = False
-            gm = LP.terrain("SM_Highcliff_Ground_%d_%d" % (ci, cj), H[a0:a1, b0:b1], X0 + b0 * CELL, Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1],
-                            skirt=40.0, ghost=ghost)
+            gm = terrain("SM_Highcliff_Ground_%d_%d" % (ci, cj), H[a0:a1, b0:b1], X0 + b0 * CELL, Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1],
+                         skirt=40.0, ghost=ghost)
             gm.export(P.RD_OUT, collision="complex")
             chunks["ground"].append(gm.name)
             nq += gm.count()
@@ -875,6 +893,14 @@ def bake_ground(G, L, F, things, facing, runs):
         chunks["blockers"].append(col.name)
     print("baked: %d quads in %d meshes, %d vines, %d decor blockers; %.0f s" % (nq + st.count(), sum(len(v) for v in chunks.values()), nv, col.count() // 6, time.time() - t0))
     return chunks, plants
+
+
+def path_texture():
+    """T_HC_path: the redesign's pale path, warmer and darker (the concept's tan earth tracks; the pale one read white
+    from the RTS cameras in the low sun)."""
+    src = os.path.join(K.OUT, "Textures", "T_RD_path.png")
+    a = np.asarray(Image.open(src).convert("RGB"), np.float32) * np.float32((0.84, 0.74, 0.58))
+    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB").save(os.path.join(P.RD_OUT, "T_HC_path.png"))
 
 
 def write_scatter(SC):
@@ -922,6 +948,7 @@ def main(argv):
         write_scatter(SC)
     else:
         chunks = json.load(open(os.path.join(K.OUT, "highcliff.json")))["chunks"]
+    path_texture()
     lay = layout(G, plist)
     json.dump(lay, open(os.path.join(P.SRC, "highcliff.json"), "w"), indent=1)
     np.savez_compressed(os.path.join(P.SRC, "highcliff_terrain.npz"), h=G["h"].astype(np.float32), water=G["water"].astype(np.float32),

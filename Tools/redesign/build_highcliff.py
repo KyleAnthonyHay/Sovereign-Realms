@@ -31,7 +31,9 @@ if unreal.get_editor_subsystem(unreal.LevelEditorSubsystem) is None:
 STEPS = globals().get("STEPS") or ["materials", "props", "meshes", "terrain", "level", "forest"]
 ONLY = globals().get("ONLY")
 QUADS_DIR = globals().get("QUADS") or os.path.join(ROOT, "Saved", "Highcliff")
-GRASS_TINT = globals().get("GRASS_TINT") or (0.33, 0.56, 0.25)
+GRASS_TINT = globals().get("GRASS_TINT") or (0.14, 0.24, 0.055)          # (a deep green: the open land catches the whole sky)
+ROCK_TINT = globals().get("ROCK_TINT") or (0.64, 0.61, 0.56)
+PLANT_TINT = globals().get("PLANT_TINT") or (0.62, 0.7, 0.46)
 MAP = "/Game/Maps/L_Highcliff"
 LVL = "/Game/Redesign/Highcliff"
 
@@ -53,7 +55,7 @@ layout = json.load(open(os.path.join(ROOT, "SourceArt", "highcliff.json")))
 # the slots this map adds: (texture, scalars, vectors)
 EXTRA = {
     "cobble": ("T_RD_cobble", dict(EdgeDark=0.62, EdgeMid=0.86, MossAmount=0.6, MossTop=0.6, MossBase=0.0, MossDrip=0.0, Roughness=0.9), dict(Tint=(1.0, 1.0, 1.0)), "T_RD_moss"),
-    "far_grass": ("T_RD_grass", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95, Specular=0.15), dict(Tint=(0.78, 1.0, 0.7)), None),
+    "far_grass": ("T_RD_grass", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95, Specular=0.15), dict(Tint=(0.6, 0.82, 0.5)), None),
     "far_stone": ("T_RD_stone", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=0.0, MossBase=0.18, MossTop=0.0, Roughness=0.92), dict(Tint=(1.0, 1.0, 1.0)), "T_RD_moss"),
     "far_gravel": ("T_RD_gravel", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.0, 1.0, 1.0)), None),
     "far_dirt": ("T_RD_dirt", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.0, 1.0, 1.0)), None),
@@ -78,8 +80,23 @@ def materials():
             mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
         mel.update_material_instance(mi)
         eal.save_loaded_asset(mi, False)
+    # the cliffs' rock: the stone, a mid grey a little warm (the pale cut stone read white beside the grass from far off)
+    mi = B["instance"]("MI_HC_rock", block, LVL)
+    mel.set_material_instance_texture_parameter_value(mi, "Tex", eal.load_asset(B["TEX"] + "/T_RD_stone"))
+    mel.set_material_instance_texture_parameter_value(mi, "MossTex", eal.load_asset(B["TEX"] + "/T_RD_moss"))
+    for k, v in dict(MossAmount=0.85, MossTop=1.2, MossBase=0.05, MossDrip=6.0, EdgeDark=0.5, EdgeMid=0.8, Roughness=0.92).items():
+        mel.set_material_instance_scalar_parameter_value(mi, k, v)
+    mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(ROCK_TINT[0], ROCK_TINT[1], ROCK_TINT[2], 1.0))
+    mel.set_material_instance_vector_parameter_value(mi, "MossTint", unreal.LinearColor(0.62, 0.72, 0.5, 1.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    # the plants' cards a deeper green than the mine test's (an instance of their own: the mine test keeps its)
+    mi = B["instance"]("MI_HC_plants", eal.load_asset(MAT + "/M_RD_Plant"), LVL)
+    mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(PLANT_TINT[0], PLANT_TINT[1], PLANT_TINT[2], 1.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
     ground_mi()
-    print("materials: %d slots, MI_Highcliff_Ground" % len(EXTRA))
+    print("materials: %d slots, MI_HC_rock, MI_HC_plants, MI_Highcliff_Ground" % len(EXTRA))
 
 
 def ground_mi():
@@ -102,6 +119,15 @@ def ground_mi():
     m = rd["mask"]
     mel.set_material_instance_vector_parameter_value(mi, "MaskOrigin", unreal.LinearColor(m["x0"], m["y0"], m["size"], 1.0))
     mel.set_material_instance_vector_parameter_value(mi, "GrassTint", unreal.LinearColor(GRASS_TINT[0], GRASS_TINT[1], GRASS_TINT[2], 1.0))
+    pt = B["import_png"](os.path.join(SRC_RD, "Highcliff", "T_HC_path.png"), LVL)
+    if pt:
+        pt.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+        pt.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
+        pt.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
+        pt.set_editor_property("srgb", False)
+        pt.set_editor_property("srgb", True)
+        eal.save_loaded_asset(pt, False)
+        mel.set_material_instance_texture_parameter_value(mi, "PathTex", pt)
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, False)
     return mi
@@ -150,7 +176,16 @@ def meshes_step():
             if r:
                 n += 1
                 tris += r[0].get_num_triangles(0)
-    print("meshes: %d imported, %d triangles (LOD 0)" % (n, tris))
+    # (what an earlier bake made and this one did not: gone, so the folder holds this plan's meshes only)
+    gone = 0
+    if not ONLY:
+        keep = set(names) | set(n_ + "_Col" for n_ in names)
+        for path in eal.list_assets(LVL, recursive=False, include_folder=False):
+            nm = path.rsplit("/", 1)[-1].split(".")[0]
+            if nm.startswith("SM_Highcliff_") and nm not in keep:
+                eal.delete_asset(path.split(".")[0])
+                gone += 1
+    print("meshes: %d imported, %d triangles (LOD 0); %d old ones deleted" % (n, tris, gone))
 
 
 def terrain_step():
@@ -189,6 +224,11 @@ def level_step():
                 c.set_editor_property("affect_dynamic_indirect_lighting", False)
             if kind == "plants":
                 c.set_editor_property("world_position_offset_disable_distance", 6000)
+            if kind in ("facing", "backdrop"):
+                rock = eal.load_asset(LVL + "/MI_HC_rock")
+                for i, slot in enumerate(c.get_material_slot_names()):
+                    if str(slot) in ("RD_stone", "stone") and rock:
+                        c.set_material(i, rock)
             counts[kind] = counts.get(kind, 0) + 1
     for name in rd["chunks"].get("blockers", []):
         a = static(LVL + "/" + name, "Blockers", shadow=False)
@@ -306,6 +346,10 @@ def forest_step():
             c = forest.add_kind(sm, ts, unreal.VLForestPart.UNDERGROWTH, 0.0, False, not name.startswith(NO_SHADOW), cull)
             if c:
                 c.set_editor_property("world_position_offset_disable_distance", 6000)
+                plants = eal.load_asset(LVL + "/MI_HC_plants")
+                for i, slot in enumerate(c.get_material_slot_names()):
+                    if "plants" in str(slot) and plants:
+                        c.set_material(i, plants)
             n["plants"] += len(ts)
     les.save_current_level()
     print("forest: %d trees, %d plants in %d kinds" % (n["trees"], n["plants"], len(kinds)))
