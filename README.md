@@ -342,6 +342,7 @@ There are two ways to play, switched with **Tab**.
 | Esc | let the selection go (Esc first lets go, a second Esc opens the menu) |
 | | The top-left mode box shows **the selected unit** (its portrait, name and health, "3 selected" when there are several), else the unit you play; it says whom you command and how |
 | Home | the hero camera back to its starting angle (R was this until R took the commands: now command mode; in the overview R is still "back to north") |
+| **V** | **first-person view on / off** (the owner, 2026-12-07; see *First person* below). V was the camera angle, which is now in the Esc menu (V there) and the settings |
 | (minimap, platoon panel) | **both stay up in the hero view** (bottom left and bottom right, as in the overview; the line of controls and the health bar sit between them). The pointer is hidden while the mouse looks round; **hold Alt / Option to free the pointer** (the view stops turning while it is held; the tooltips show too), or with the pointer shown anyway (C's postcard, mouse look off) their clicks work as in the overview: a platoon's row selects it, a click on the minimap goes to the overview there |
 | **Follow me** button (right of the health bar), or **G** | **follow me**: the selection, or else the rest of your platoon, falls in behind you (`AVLKing::FollowMe`). The button ("Follow me  G") shows only while someone would follow; click it with the pointer (hold Alt / Option in the mouse-look view). **Playing one of the king's guard (not the King): only the selection follows, never King David, and the King keeps leading his guard** (nobody selected: nothing to follow) |
 | (enemy diamonds) | every enemy troop from 5 m of the unit you play (full from 12 m: `vl.HeroPips.Near` / `.Full`, cm) carries the red diamond the overview shows from afar, so foes read among trees and at a distance. Your own troops carry none here |
@@ -369,7 +370,7 @@ There are two ways to play, switched with **Tab**.
 | S (a tap) | stop (drop every order). With units selected a tap of A or S is the order and a hold (over 0.17 s) pans, as in the first draft; with nobody selected they pan at once. **H (hold ground) is gone**: the stance cycle (G) has Hold ground. Neither A nor S has a button on the command card now |
 | Option (Alt), held | **the cards over buttons** (the tooltip of whatever the pointer is on: "Upgrade the Castle [U]" with what it brings and costs, a build card, a command) **show only while Option is held**; without it hovering shows nothing |
 | P (or the Patrol button), then left clicks, then **Enter** | **a patrol** (the owner, 2026-11-24): each left click drops a point (a numbered violet diamond; the way through them and a pale line to the next click show as you go); Enter starts it, Esc or a right click cancels. They first go to **the first point** (where they stand is no part of it), then walk first > ... > last and **back along the same points** (1 2 3 2 1 2 ...), fighting what they meet, until another order. One point: they go there and stay. In the hero view's command mode P does the same at the crosshair, for the selection (nobody selected: the same troops a right click would command); Enter lets the selection go. Patrols are drawn **violet** everywhere (the world, the minimap, a ship's patrol), apart from the blue of moves and courses and the red of attacks. P is the pause key only when nobody is selected (and not in command mode). (The enemy commander's patrols, `OrderPatrol`, are as they were) |
-| V, then left click (or right click on it) | guard one of your buildings, a Builder or King David: posts in a ring round it, fighting what comes within 18 m of it; the order ends when it falls. **V + left click on a troop guards it too** (one in a platoon: the whole platoon); a right click on a troop is still "follow it". With no troops selected V is the camera angle |
+| V, then left click (or right click on it) | guard one of your buildings, a Builder or King David: posts in a ring round it, fighting what comes within 18 m of it; the order ends when it falls. **V + left click on a troop guards it too** (one in a platoon: the whole platoon); a right click on a troop is still "follow it". With no troops selected (nobody, or only King David, Jonathan or the Spy) V is the **first-person view** (below) |
 | O | the selected Spy roams (struck, it runs home to the castle) |
 | M | march together on / off (the slowest sets the pace; in a formation always, so it only matters with Loose) |
 | K K | dismiss the selected troops (the first press asks; no refund; not King David) |
@@ -459,9 +460,41 @@ overview, which takes in most of the realm: `ArmFar`, `PitchFar`, `OverviewFar`,
 while the postcard view is up goes back to the view that zooms), Q / E or a right-button drag turn the view (**Q turns
 it clockwise seen from above, to the right, and E the other way**: each the opposite of what it did before 2026-11-22, the
 owner's call, in both views; `vl.Cam.KeyTurn -1` is the old way round), R turns
-it back, V cycles the camera angle (Classic steep / Low / Battlefield shallow, as in the first draft; saved), C shows the postcard view (the reference picture's camera), Esc (or P) opens the pause menu (an armed
+it back, V is the first-person view (below; the camera angle, Classic steep / Low / Battlefield shallow, as in the first draft and saved, is cycled in the Esc menu with V, or in the settings), C shows the postcard view (the reference picture's camera), Esc (or P) opens the pause menu (an armed
 attack-ground is cancelled first; see *The interface*; in it Enter resumes, M goes to the next map, U music, V camera
 angle, L look speed, I invert look, X quits).
+
+**First person** (V; `VLKingFirstPerson.cpp`, the owner's request of 2026-12-07). V looks through the eyes of the unit you
+play: from the hero view that unit; from the overview the hero (or Spy) selected, else the unit you play, else (King David
+fallen) Jonathan if he stands; with no hero standing a toast says so and nothing changes. The hero camera's own arm is
+pulled in to his eye height over 0.25 s (`FirstPersonBlendSeconds`; from the overview the view blends straight to his
+eyes), the lens opens to 70 degrees vertical (`FirstPersonFOV`, Minecraft's "Normal"), and the mouse looks round (pitch
+to +-80 degrees; the Look speed and Invert look settings apply). His own figure is hidden from that camera (owner-no-see;
+its shadow stays). **The view model, Minecraft's way**: his own right forearm and hand (his figure's parts, in his colours)
+big in the lower right corner, holding one thing at a time, his figure's real meshes, upright at rest: King David's
+sword while it is drawn (F; a click draws it), else at dusk and night the torch he carries (`UVLTorch`'s mesh, with the
+torches' Niagara fire `NS_TorchFlame` on its head and the torch's golden flickering light, `UVLTorch::LightAsTorch`; his
+own torch lamp is dark meanwhile), else the empty hand; Jonathan always his bow, which comes in as he draws. It is drawn
+as engine first-person primitives (its own lens `FirstPersonModelFOV` and depth `FirstPersonScale`: it never cuts into a
+wall), casts no shadow (none into the virtual shadow maps), bobs and sways with his walk (stronger at a run, settling
+when he stops) and lags a turn a little; a swing arcs it down and across to the left and back (0.36 s, its own timing:
+the blow is the real one); changing the item dips it out of view and back. Its numbers are `FirstPerson*` on the actor
+(`vl.FirstPerson set <name> X Y Z` tunes them live). While his torch burns the view model is lit by a weaker twin of the
+torch's light on lighting channel 1, so the light a hand's breadth away does not burn it white. A small dot in the middle
+of the view is the crosshair: swings, arrows and command mode's picks go where it points. W A S D walk relative to the
+view (he faces the way he looks; A / D strafe), Shift runs, Space jumps, the left click is his blow (an archer's draw and
+the Spy's glass as in the hero view; the glass narrows the lens at the eyes), R command mode, G follow me; the wheel does
+not zoom. The top bar, the hero chip, the minimap and the health bar stay (they take no clicks); the platoon panel is
+hidden and the line of controls kept left of the arm (the overview's box select, edge pan, build placement and minimap
+clicks are the overview's; a building being placed or an armed order is let go on the way in). **V again puts back
+exactly the camera you had** (the overview where it looked, its zoom and turn; or the hero camera's yaw, zoom and tilt),
+easing out over the same 0.25 s; Tab does the same when first person was taken from the overview. It ends by itself when
+he falls (to the view you had, then the overview as ever), when the match is over, behind the title, and when the
+postcard (C) or the minimap takes the view; J (or a double click in command mode) carries it to the hero taken over. Esc
+still opens the pause menu over it. Multiplayer: only the camera and the view model are this game's own; walking, blows
+and arrows go the way the hero view sends them (the joining player's through the host, `ServerSwing`, `ServerSetPace`;
+the swing faces where he looks). Console: `vl.FirstPerson [1|0] | look Yaw Pitch | set ... | state` (no argument: as V),
+each logging its state (`first person: ...`).
 
 **Trackpad**: pinch zooms, a two-finger twist turns the view. Two-finger scroll pans the overview (the ground follows
 the fingers) and in hero mode turns the view (sideways) and zooms (up / down). A two-finger click is a right click;

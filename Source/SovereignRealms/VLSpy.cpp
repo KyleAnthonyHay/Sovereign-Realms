@@ -206,8 +206,9 @@ void UVLSpy::TickGlass(AVLKing* Unit, float Dt)
 	{
 		const float Share = bNow ? H : 0.f;
 		const FVector Ahead = FRotator(0.f, PC ? PC->GetControlRotation().Yaw : Unit->GetActorRotation().Yaw, 0.f).Vector();
-		Unit->Boom->TargetOffset = Ahead * (LookAhead * Share);
-		Unit->Camera->SetFieldOfView(FMath::Lerp(Unit->CameraFOV, Unit->CameraFOV * ZoomFOV, Share));
+		// (first person, V: the lens narrows at the eyes, without the look ahead)
+		Unit->Boom->TargetOffset = Unit->IsFirstPersonView() ? FVector::ZeroVector : Ahead * (LookAhead * Share);
+		Unit->Camera->SetFieldOfView(FMath::Lerp(Unit->HeroFOV(), Unit->HeroFOV() * ZoomFOV, Share));
 		bCamera = Share > 0.f;
 	}
 	GlassShare = H;

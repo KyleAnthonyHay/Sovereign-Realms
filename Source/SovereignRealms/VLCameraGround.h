@@ -141,6 +141,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float GroundClearance = 60.f;
 
+	/** First person (AVLKing, V): the camera is at the unit's eyes, kept neither over the ground nor out of a ship. */
+	bool bEyeView = false;
+
 protected:
 	virtual void UpdateDesiredArmLocation(bool bDoTrace, bool bDoLocationLag, bool bDoRotationLag, float DeltaTime) override;
 

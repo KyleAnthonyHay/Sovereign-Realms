@@ -72,7 +72,7 @@ namespace
 		{ TEXT("Mouse wheel"), TEXT("Zoom") },
 #endif
 		{ TEXT("Q / E, RMB drag"), TEXT("Turn the view right / left (R: back; hero view: Home)") },
-		{ TEXT("V / C"), TEXT("Camera angle (no troops chosen) / postcard") },
+		{ TEXT("V / C"), TEXT("First-person view (no troops chosen) / postcard") },
 #if PLATFORM_MAC
 		{ TEXT("Trackpad"), TEXT("Two fingers pan, twist turns, Ctrl+click = RMB") },       // (the Mac trackpad's gestures)
 #endif
@@ -97,7 +97,7 @@ namespace
 		{ TEXT("RMB"), TEXT("Rally point (Barracks or Range selected)") },
 		{ TEXT("Ctrl + 1-6"), TEXT("Its recruits join that platoon (again: none)") },
 		{ nullptr, TEXT("HERO") },
-		{ TEXT("Tab"), TEXT("Hero view / overview") },
+		{ TEXT("Tab / V"), TEXT("Hero view / overview; V: first-person view on / off") },
 		{ TEXT("WASD, Shift, Space"), TEXT("Walk, run (or double-tap), jump") },
 		{ TEXT("F"), TEXT("Draw or sheathe the sword") },
 		{ TEXT("Hold RMB"), TEXT("Archer: draw (let go: shoot). Spy: the spyglass") },

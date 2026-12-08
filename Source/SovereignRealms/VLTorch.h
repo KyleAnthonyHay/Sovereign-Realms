@@ -58,6 +58,15 @@ public:
 	bool IsLantern() const { return bLantern; }
 	/** 0 put away .. 1 held up (a torch). */
 	float GetDrawn() const { return Blend; }
+	/** The torch or lantern itself (its flame hangs from it), once made: first person shows it (AVLKing, V). */
+	UStaticMeshComponent* GetLampMesh() const { return Mesh; }
+	/** 0 out .. 1 burning. */
+	float GetFlame() const { return Flame; }
+	/** First person (AVLKing, V): the view model's torch gives the light of the unit's own torch (whose lamp then
+	 *  stays dark): set up a light as a torch's lamp, then each frame its strength (Share of a torch's), warmth and
+	 *  flicker as Step gives a torch's. */
+	static void InitTorchLight(UPointLightComponent* Light);
+	static void LightAsTorch(UPointLightComponent* Light, float Clock, float Seed, float Share);
 
 private:
 	bool Setup(AVLKing* Unit);

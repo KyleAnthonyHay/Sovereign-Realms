@@ -622,7 +622,9 @@ void UVLTorch::Step(AVLKing* Unit, float Dt, float Daylight)
 		MakeFire(Unit);
 	}
 	SetFlameOn(bFlameNow);
-	const float WantLight = bLightAllowed && !bHidden ? Flame : 0.f;
+	// (the unit played in first person, V: the torch in its view model gives the light instead, at its flame: LightAsTorch)
+	const bool bEyes = !bLantern && Unit->IsFirstPersonView() && Unit->IsLocallyControlled();
+	const float WantLight = bLightAllowed && !bHidden && !bEyes ? Flame : 0.f;
 	if (WantLight > 0.f && !Lamp)
 	{
 		MakeLamp(Unit);
@@ -1067,4 +1069,34 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		++GroupsOn;
 	}
 	GTorchCount[5] = GroupsOn;
+}
+
+void UVLTorch::LightAsTorch(UPointLightComponent* Light, float Clock, float Seed, float Share)
+{
+	if (!Light)
+	{
+		return;
+	}
+	// a torch's lamp, as Step keeps one (its warmth, reach, falloff and flicker), at Share of its strength
+	GTorchTune.Read();
+	const float Flick = VLFireFlicker(Clock, Seed);
+	Light->SetIntensity(GTorchTune.TorchLight * Share * (1.f + GTorchTune.Flicker * Flick));
+	if (Light->AttenuationRadius != GTorchTune.TorchRadius)
+	{
+		Light->SetAttenuationRadius(GTorchTune.TorchRadius);
+	}
+	if (Light->LightFalloffExponent != GTorchTune.Falloff)
+	{
+		Light->SetLightFalloffExponent(GTorchTune.Falloff);
+	}
+	VLFireLampLook(Light, GTorchTune.InvSq > 0.5f, GTorchTune.TorchTemp > 0.f ? GTorchTune.TorchTemp + 120.f * Flick : 0.f,
+		VLFireColor(GTorchTune.TorchG, GTorchTune.TorchB, Flick));
+}
+
+void UVLTorch::InitTorchLight(UPointLightComponent* Light)
+{
+	if (Light)
+	{
+		VLFireLampInit(Light, 14.f);
+	}
 }

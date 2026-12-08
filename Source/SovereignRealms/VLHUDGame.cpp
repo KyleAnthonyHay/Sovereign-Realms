@@ -170,7 +170,10 @@ void AVLHUD::DrawGameHUD()
 			// narrower than about 16:9 that is less than the panel's design width: it is drawn smaller there)
 			DrawSelectionPanel(SX, View.Y - M, View.X - M - U(292.f) - U(8.f) - SX);
 		}
-		DrawPlatoonPanel();
+		if (!King->IsFirstPersonView())
+		{
+			DrawPlatoonPanel();         // (first person: the lower right is the arm's; the platoons are the overview's)
+		}
 		if (!bHero)
 		{
 			DrawPlacement();
@@ -1513,7 +1516,9 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 			TEXT("Then left click the points (one after another), Enter starts: they go to the first, then walk to the last and back again, fighting what they meet, until given another order. Esc / right click cancels."), Armed == EVLArm::Patrol || Command->IsPatrolDrafting() });
 		if (Command->SelectionCanGuard())
 		{
-			Commands.Add({ CmdGuard, EVLIcon::Shield, TEXT("V"), TEXT("Guard"), TEXT("Guard   [V]"),
+			// (V is Guard only with troops that can guard selected: a hero or the Spy alone, V is first person)
+			const bool bVGuards = King && King->VKeyGuards();
+			Commands.Add({ CmdGuard, EVLIcon::Shield, bVGuards ? TEXT("V") : nullptr, TEXT("Guard"), bVGuards ? TEXT("Guard   [V]") : TEXT("Guard"),
 				TEXT("Then click one of your buildings or units: stay by it and fight what comes near (a troop in a platoon: the whole platoon). Or right-click a building, a Builder or King David."), Armed == EVLArm::Guard || Command->GuardWardOf(First) != nullptr });
 		}
 		if (Count[3] > 0)
@@ -2383,13 +2388,23 @@ void AVLHUD::DrawHeroBits()
 	// the crosshair of the mouse-look hero view
 	if (King->IsMouseLooking())
 	{
-		const float CX = View.X * 0.5f, CY = View.Y * King->CrosshairHeight;
+		const float CX = View.X * 0.5f, CY = View.Y * King->CrosshairY();
 		const FLinearColor Cross(1.f, 0.97f, 0.88f, 0.85f);
 		const float L = U(7.f), G = U(4.f), T = FMath::Max(1.f, U(2.f));
-		Fill(CX - G - L, CY - T * 0.5f, L, T, Cross);
-		Fill(CX + G, CY - T * 0.5f, L, T, Cross);
-		Fill(CX - T * 0.5f, CY - G - L, T, L, Cross);
-		Fill(CX - T * 0.5f, CY + G, T, L, Cross);
+		if (King->IsFirstPersonView())
+		{
+			// first person (V): a small dot in the middle of the view, with a dark rim so it reads on the sky and on snow
+			const float D = FMath::Max(2.f, FMath::RoundToFloat(U(4.f)));
+			Fill(FMath::RoundToFloat(CX - D * 0.5f) - 1.f, FMath::RoundToFloat(CY - D * 0.5f) - 1.f, D + 2.f, D + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.45f));
+			Fill(FMath::RoundToFloat(CX - D * 0.5f), FMath::RoundToFloat(CY - D * 0.5f), D, D, Cross);
+		}
+		else
+		{
+			Fill(CX - G - L, CY - T * 0.5f, L, T, Cross);
+			Fill(CX + G, CY - T * 0.5f, L, T, Cross);
+			Fill(CX - T * 0.5f, CY - G - L, T, L, Cross);
+			Fill(CX - T * 0.5f, CY + G, T, L, Cross);
+		}
 		// The bow's draw, just under the crosshair, while the played archer draws (UVLArcherCombat::GetDrawState): a bar
 		// that fills from the button going down to the bow fully drawn. Until then letting go only queues the shot (she
 		// finishes the draw first): the bar is white as it fills. Once it is full it turns green, with a tick under it: let go, and the
@@ -2468,7 +2483,7 @@ void AVLHUD::DrawHeroBits()
 			TextIn(FBox2D(FVector2D(B.Min.X, B.Min.Y + U(26.f)), B.Max), SubLine, SS, Parchment, AlignCentre);
 		}
 		// (at the crosshair: the mouse still looks round in command mode; the pointer with C's postcard)
-		float MX = View.X * 0.5f, MY = View.Y * King->CrosshairHeight;
+		float MX = View.X * 0.5f, MY = View.Y * King->CrosshairY();
 		AActor* Hit = nullptr;
 		FVector Ground;
 		FVector2D PickAtPt;      // (2026-12-03: the hint where the pick looks, also vl.HeroAim's point for the tests' shots)
@@ -2704,12 +2719,15 @@ void AVLHUD::DrawHeroBits()
 						? TEXT("WASD move   Shift run   Space jump   Left click: swing the hammer   Tab overview (select the king + Enter to go back to him)   Esc menu")
 						: TEXT("WASD move   Shift run   Space jump   Left click swing   R command mode   Tab overview (select the king + Enter to go back to him)   Esc menu"))))
 			: TEXT("WASD move   Shift run   Space jump   F draw / sheathe   Left click attack   R command mode   Tab overview   Esc menu");
+		Help.ReplaceInline(TEXT("   Esc menu"), King->IsFirstPersonView() ? TEXT("   V leave first person   Esc menu") : TEXT("   V first person   Esc menu"));
 		if (King->IsCommandMode())
 		{
 			Help = TEXT("COMMAND MODE (at the crosshair)   Left click: your troop: select (Shift adds), else attack   Right click: attack / move   Shift + right click: queue   P: patrol   WASD move   R: off");
 		}
 		// between the minimap and the platoon panel (both stay up in the hero view): smaller in a narrow window
-		const float SpanL = MapRect.bIsValid ? MapRect.Max.X + U(16.f) : U(14.f), SpanR = PlatoonRect.bIsValid ? PlatoonRect.Min.X - U(10.f) : View.X - U(14.f);
+		// (first person: left of the arm, which takes the lower right third: AVLKing::FirstPersonHand)
+		const float RightEdge = King->IsFirstPersonView() ? View.X * 0.64f : View.X - U(14.f);
+		const float SpanL = MapRect.bIsValid ? MapRect.Max.X + U(16.f) : U(14.f), SpanR = PlatoonRect.bIsValid ? PlatoonRect.Min.X - U(10.f) : RightEdge;
 		float P = U(15.f);
 		while (P > U(10.f) && TextSize(Help, P).X + U(32.f) > SpanR - SpanL) { P -= 1.f; }
 		const float W = TextSize(Help, P).X + U(32.f), H = U(32.f);
@@ -2744,7 +2762,7 @@ void AVLHUD::DrawHeroBits()
 			if (Would.Num() > 0)
 			{
 				const float BW = U(168.f), BH = HH, Gap = U(10.f);
-				const float RoomR = PlatoonRect.bIsValid ? PlatoonRect.Min.X - Gap : View.X - U(14.f);
+				const float RoomR = PlatoonRect.bIsValid ? PlatoonRect.Min.X - Gap : RightEdge;
 				const FBox2D FB = HB.Max.X + Gap + BW <= RoomR
 					? FBox2D(FVector2D(HB.Max.X + Gap, HB.Min.Y), FVector2D(HB.Max.X + Gap + BW, HB.Max.Y))
 					: FBox2D(FVector2D(HB.Max.X - BW, HB.Min.Y - Gap - U(40.f)), FVector2D(HB.Max.X, HB.Min.Y - Gap));

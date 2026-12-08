@@ -1054,8 +1054,12 @@ void AVLKing::SetView(int32 Mode, float Blend)
 	PC->SetViewTargetWithBlend(Target, Blend, VTBlend_Cubic);
 }
 
-void AVLKing::SetHeroMode(bool bHero)
+void AVLKing::SetHeroMode(bool bHero, float Blend)
 {
+	if (!bHero && bFirstPerson)
+	{
+		SetFirstPerson(false, false);       // (out of the hero view by other means: the minimap, the title, vl.Mode ...)
+	}
 	bHeroMode = bHero;
 	if (IsNetCopy() && bNetHeroSent != bHero)
 	{
@@ -1072,7 +1076,7 @@ void AVLKing::SetHeroMode(bool bHero)
 	if (bHero)
 	{
 		Selected = this;
-		SetView(0, 0.7f);
+		SetView(0, Blend);
 		if (UVLCameraGround* Ground = IsLocallyControlled() ? UVLCameraGround::Get(this) : nullptr)
 		{
 			Ground->SetSight(FVector::ZeroVector, FVector::ZeroVector, 0.f, 0.f);       // (nothing fades for the hero's camera)
@@ -1084,7 +1088,7 @@ void AVLKing::SetHeroMode(bool bHero)
 		OverviewFocus = FVector(GetActorLocation().X, GetActorLocation().Y, 0.f);
 		OverviewYaw = CamYaw;
 		UpdateOverviewCamera(0.f, true);
-		SetView(3, 0.7f);
+		SetView(3, Blend);
 	}
 }
 
@@ -1139,6 +1143,14 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 		}
 		return;
 	}
+	if (bFirstPerson && !Unit->bFirstPersonOnPossess && !Unit->IsDead())
+	{
+		// first person goes with the controls (J, a double click in command mode): the new one is seen through too,
+		// and V there still goes back to the view the player had before first person
+		Unit->bFirstPersonOnPossess = true;
+		Unit->FirstPersonAskedAt = GetWorld()->GetRealTimeSeconds();
+		Unit->FPReturn = FPReturn;
+	}
 	if (IsNetCopy())
 	{
 		NetAskControlOf(Unit);      // multiplayer, the joining player: the host moves the possession (VLKingNet.cpp)
@@ -1147,6 +1159,10 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 	if (Unit->IsDead() && Unit->IsTroop())
 	{
 		return;
+	}
+	if (bFirstPerson || FPBlend > 0.f)
+	{
+		ClearFirstPersonNow();
 	}
 	// the new one looks the way this one did
 	Unit->CamYaw = CamYaw;
@@ -1867,7 +1883,7 @@ bool AVLKing::HeroCrossPoint(APlayerController* PC, FVector2D& Out) const
 	{
 		int32 SX = 0, SY = 0;
 		PC->GetViewportSize(SX, SY);
-		Out = FVector2D(SX * 0.5f, SY * CrosshairHeight);
+		Out = FVector2D(SX * 0.5f, SY * CrosshairY());
 		return SX > 0;
 	}
 	float MX = 0.f, MY = 0.f;
@@ -3243,7 +3259,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		Command->Arm(EVLArm::Patrol);   // a troop ship's: then a click (Shift: more points)
 		UIClick();
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::V) && Command->SelectionCanGuard())
+	if (PC->WasInputKeyJustPressed(EKeys::V) && VKeyGuards())
 	{
 		Command->Arm(EVLArm::Guard);    // then a click on a building or a unit of one's own
 		UIClick();
@@ -3376,6 +3392,25 @@ void AVLKing::PollInput(float DeltaSeconds)
 	}
 	// the menus: Esc (or P) opens the pause menu (and backs out of a screen); while one is up the world's input is not read
 	AVLHUD* HUD = Cast<AVLHUD>(PC->GetHUD());
+	if (bFirstPerson)
+	{
+		// first person ends by itself when he falls, when the match is over, behind the title screen
+		const UVLBattle* FPBattle = UVLBattle::Get(this);
+		if (bDead || (FPBattle && FPBattle->GetState() == EVLMatch::Ended) || (HUD && HUD->IsTitle()))
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("first person: ends (%s)"), bDead ? TEXT("fallen") : (HUD && HUD->IsTitle() ? TEXT("the title") : TEXT("the match is over")));
+			SetFirstPerson(false);
+		}
+	}
+	else if (bFirstPersonOnPossess && PC->GetPawn() == this)
+	{
+		// the controls came to this unit by V (or J in first person): seen through as it is played
+		bFirstPersonOnPossess = false;
+		if (!bDead && GetWorld()->GetRealTimeSeconds() - FirstPersonAskedAt < 3.0)
+		{
+			SetFirstPerson(true, false);
+		}
+	}
 	UpdateCursorMode(PC, HUD);
 	if (HUD)
 	{
@@ -3451,19 +3486,31 @@ void AVLKing::PollInput(float DeltaSeconds)
 	}
 	if ((PC->WasInputKeyJustPressed(EKeys::Tab) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)) && !bDead)
 	{
-		SetHeroMode(!bHeroMode);
-	}
-	if (PC->WasInputKeyJustPressed(EKeys::V))
-	{
-		// (in the overview with troops selected V is Guard, as in the main game: OverviewCommands)
-		const UVLCommand* Cmd = UVLCommand::Get(this);
-		if (bHeroMode || !Cmd || !Cmd->SelectionCanGuard())
+		if (bFirstPerson && FPReturn.bValid && FPReturn.bOverview)
 		{
-			CycleCameraAngle();     // Classic (steep) > Low > Battlefield (shallow), as in the main game
+			SetFirstPerson(false);  // (first person taken from the overview: Tab goes back to it as it was, as V does)
+		}
+		else
+		{
+			SetHeroMode(!bHeroMode);
+		}
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::V) && !VKeyGuards())
+	{
+		// V: first person on / off (the owner, 2026-12-07; it was the camera angle, which is in the Esc menu and the
+		// settings). In the overview with troops selected V is still Guard, as in the main game: OverviewCommands
+		ToggleFirstPerson();
+		if (PC->GetPawn() != this)
+		{
+			return;                 // V took the controls to the selected hero
 		}
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::C))
 	{
+		if (bFirstPerson)
+		{
+			SetFirstPerson(false, false);       // (the postcard: from the hero view)
+		}
 		SetView(ViewMode == 1 ? (bHeroMode ? 0 : 3) : 1);
 	}
 
@@ -3526,13 +3573,20 @@ void AVLKing::PollInput(float DeltaSeconds)
 	{
 		// the hero view: the mouse looks round (up is up); the pointer is hidden, a crosshair shows where he aims
 		// the setting (100% = MouseLookSpeed), and calmer the further out the view is
-		const float Speed = MouseLookSpeed * LookSpeedSetting * FMath::Lerp(1.f, LookSpeedFar, FMath::Clamp(Zoom, 0.f, 1.f));
+		const float Speed = MouseLookSpeed * LookSpeedSetting * (bFirstPerson ? 1.f : FMath::Lerp(1.f, LookSpeedFar, FMath::Clamp(Zoom, 0.f, 1.f)));
 		// (the user found the first way round inverted on a trackpad: this is the default now; the Esc menu's
 		// "Invert look" setting turns either axis back)
 		const float SX = (LookInvert & 1) ? -1.f : 1.f;
 		const float SY = (LookInvert & 2) ? -1.f : 1.f;
 		Turn += SX * MouseX * Speed;
-		LookPitch = FMath::Clamp(LookPitch + SY * MouseY * Speed * 0.8f, -40.f, 32.f);
+		if (bFirstPerson)
+		{
+			FPPitch = FMath::Clamp(FPPitch + SY * MouseY * Speed * 0.8f, -FirstPersonPitchLimit, FirstPersonPitchLimit);     // (the eyes' own pitch)
+		}
+		else
+		{
+			LookPitch = FMath::Clamp(LookPitch + SY * MouseY * Speed * 0.8f, -40.f, 32.f);
+		}
 	}
 	else if (PC->IsInputKeyDown(EKeys::RightMouseButton) && !(bHeroMode && bRightMouseAims))      // (an archer's right button draws her bow)
 	{
@@ -3565,6 +3619,10 @@ void AVLKing::PollInput(float DeltaSeconds)
 	{
 		Turn -= Pad.X * 0.12f;
 		Step += Pad.Y * 0.0018f;
+	}
+	if (bFirstPerson)
+	{
+		Step = 0.f;                 // (the eyes do not zoom: the hero camera's zoom is kept for V back)
 	}
 	if (Step != 0.f && ViewMode != (bHeroMode ? 0 : 3) && PC->GetPawn() == this)
 	{
@@ -3658,6 +3716,7 @@ void AVLKing::PollInput(float DeltaSeconds)
 		if (bReset)
 		{
 			LookPitch = 0.f;
+			FPPitch = 0.f;
 			CamYaw = HomeYaw;
 			ManualPitch = ManualArm = 0.f;
 		}
@@ -3689,7 +3748,7 @@ void AVLKing::PollInput(float DeltaSeconds)
 		// (the pointer shown in the hero view, C's postcard or mouse look off: the minimap and the platoon panel take
 		// their clicks first, as in the overview)
 		bool bHudClick = false;
-		if (HUD && !bMouseLookActive)
+		if (HUD && !bMouseLookActive && !bFirstPerson)      // (first person: the minimap and the panels take no clicks)
 		{
 			float HX = 0.f, HY = 0.f;
 			if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) && PC->GetMousePosition(HX, HY))
@@ -3724,10 +3783,17 @@ void AVLKing::PollInput(float DeltaSeconds)
 		TargetArm = ManualArm > 0.f ? ManualArm : FMath::Lerp(ArmNear, ArmFar, Curve);
 		const float Pitch = FMath::Clamp((ManualPitch != 0.f ? ManualPitch : HeroPitch(Zoom)) + LookPitch, -80.f, 8.f);
 		const FRotator Now = PC->GetControlRotation();
-		PC->SetControlRotation(FRotator(FMath::FInterpTo(Now.Pitch > 180.f ? Now.Pitch - 360.f : Now.Pitch, Pitch, DeltaSeconds, 6.f), CamYaw, 0.f));
+		float NewPitch = FMath::FInterpTo(Now.Pitch > 180.f ? Now.Pitch - 360.f : Now.Pitch, Pitch, DeltaSeconds, 6.f);
+		float NewArm = Boom ? FMath::FInterpTo(Boom->TargetArmLength, TargetArm, DeltaSeconds, 6.f) : TargetArm;
+		float NewYaw = CamYaw;
+		if (bFirstPerson || FPBlend > 0.f || bFPBodyHidden)
+		{
+			TickFirstPerson(PC, DeltaSeconds, Pitch, NewPitch, NewArm, NewYaw);     // (VLKingFirstPerson.cpp)
+		}
+		PC->SetControlRotation(FRotator(NewPitch, NewYaw, 0.f));
 		if (Boom)
 		{
-			Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, TargetArm, DeltaSeconds, 6.f);
+			Boom->TargetArmLength = NewArm;
 		}
 	}
 
@@ -3776,6 +3842,11 @@ void AVLKing::PollInput(float DeltaSeconds)
 	if (!bTroop || !FindComponentByClass<UVLArcherCombat>())
 	{
 		FaceMouseLeft = FMath::Max(0.f, FaceMouseLeft - DeltaSeconds);
+		if (bFirstPerson && bHeroMode)
+		{
+			FaceYaw = CamYaw;       // first person: he faces the way his eyes look (strafing with A / D)
+			FaceMouseLeft = FMath::Max(FaceMouseLeft, 0.1f);
+		}
 		const bool bFace = bFaceMouseWhenArmed && bHeroMode && FaceMouseLeft > 0.f && !bAutoWalk;
 		GetCharacterMovement()->bOrientRotationToMovement = !bFace;
 		if (bFace)
@@ -4000,7 +4071,7 @@ bool AVLKing::GetAimRay(APlayerController* PC, FVector& Origin, FVector& Dir) co
 		// through the crosshair (a little above the middle of the view, ahead of him)
 		int32 SX = 0, SY = 0;
 		PC->GetViewportSize(SX, SY);
-		return SX > 0 && PC->DeprojectScreenPositionToWorld(SX * 0.5f, SY * CrosshairHeight, Origin, Dir);
+		return SX > 0 && PC->DeprojectScreenPositionToWorld(SX * 0.5f, SY * CrosshairY(), Origin, Dir);
 	}
 	return PC->DeprojectMousePositionToWorld(Origin, Dir);
 }
@@ -4680,6 +4751,11 @@ bool AVLKing::GetSwingCooldown(float& OutFill, bool& bOutReady) const
 	}
 	// just after the swing: still shown, full and ready, for a moment (the battle stance's clock: GuardHold)
 	return GuardHold > 0.f && GuardSeconds - GuardHold < 0.5f;
+}
+
+float AVLKing::SwingShare() const
+{
+	return SwingTime < 0.f ? -1.f : SwingTime / FMath::Max(Swings[FMath::Clamp(SwingKind, 0, 3)].Seconds, 0.01f);
 }
 
 void AVLKing::Animate(float Dt, float AnimDt)

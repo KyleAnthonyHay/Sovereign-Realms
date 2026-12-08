@@ -273,7 +273,7 @@ void UVLHeroBoom::UpdateDesiredArmLocation(bool bDoTrace, bool bDoLocationLag, b
 	// (only while the view is this unit's own: behind the overview the arm goes on following him, unasked)
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
-	if (!Ground || !PC || PC->GetViewTarget() != Pawn)
+	if (!Ground || !PC || PC->GetViewTarget() != Pawn || bEyeView)
 	{
 		Floor.bValid = false;
 		return;

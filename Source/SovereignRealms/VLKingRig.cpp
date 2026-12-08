@@ -933,6 +933,10 @@ void AVLKing::PossessedBy(AController* NewController)
 
 void AVLKing::UnPossessed()
 {
+	if (bFirstPerson || FPBlend > 0.f || bFPBodyHidden)
+	{
+		ClearFirstPersonNow();      // (the joining player's: the host moved the controls to another unit)
+	}
 	Super::UnPossessed();
 	SetNetUpdateFrequency(10.f);            // (multiplayer: a unit's usual rate again)
 	WakeRigPosers();

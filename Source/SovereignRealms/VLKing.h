@@ -9,6 +9,7 @@
 class USpringArmComponent;
 class UCameraComponent;
 class UStaticMeshComponent;
+class UPrimitiveComponent;
 class UVLCharacterData;
 class ACameraActor;
 class UMaterialInstanceDynamic;
@@ -233,7 +234,7 @@ public:
 	/** 0 hero camera, 1 postcard camera, 2 free camera, 3 overview camera. */
 	void SetView(int32 Mode, float Blend = 0.6f);
 	void SetFreeCamera(const FVector& Location, const FRotator& Rotation, float FOV);
-	void SetHeroMode(bool bHero);
+	void SetHeroMode(bool bHero, float Blend = 0.7f);
 	/** The overview, over a point (vl.Look). Zoom < 0 and Yaw = max keep what they are. */
 	void LookAt(const FVector& Point, float InZoom, float InYaw);
 	void SetArmed(bool bDrawn) { bArmed = bDrawn; }
@@ -564,6 +565,93 @@ public:
 	float CrosshairHeight = 0.36f;
 
 	bool IsMouseLooking() const { return bMouseLookActive; }
+
+	// ---- first person (V; the owner's request of 2026-12-07: VLKingFirstPerson.cpp). The hero view through the played
+	// unit's own eyes: the camera at its eye height, the mouse looking round (pitch to +-FirstPersonPitchLimit), W A S D
+	// walking relative to the view, the left click its usual blow. Its own body is hidden from that camera (its shadow
+	// stays). A view model in the Minecraft manner (the owner, 2026-12-07) is drawn instead: a blocky arm in the lower
+	// right holding the sword as a pixel sprite one pixel thick, a torch or lantern sprite in the left at night; its
+	// own lens and depth (the engine's first-person primitives), so it never cuts into a wall. Its swing, bob and
+	// raising are its own: the blow itself is the real one. V again puts back the camera the player had (the overview where it looked, or
+	// the hero camera as it was); dying, the match ending, the title, Tab (to the overview) or taking another unit end
+	// it. The camera alone is this game's own: nothing of it is replicated.
+	bool IsFirstPersonView() const { return bFirstPerson; }
+	/** V: first person on (the selected hero, else this unit; none alive: a toast) or off (the camera before it). */
+	void ToggleFirstPerson();
+	/** On: from the view as it is now (kept, to come back to). Off: bRestore puts that view back. */
+	void SetFirstPerson(bool bOn, bool bRestore = true);
+	/** (vl.FirstPerson look) turn the first-person view to this yaw and pitch. */
+	void SetFirstPersonLook(float Yaw, float Pitch);
+	/** (vl.FirstPerson) its state in the log: on or off, the blend, the eyes, the view model, both cameras. */
+	void LogFirstPerson() const;
+	/** Where the crosshair sits (0..1 from the top): the middle of the view in first person, else CrosshairHeight. */
+	float CrosshairY() const { return bFirstPerson ? 0.5f : CrosshairHeight; }
+	/** The hero camera's field of view (horizontal, as the camera takes it): CameraFOV, eased to FirstPersonFOV (a
+	 *  vertical angle, Minecraft's "Normal" 70) in first person (the spyglass narrows it). */
+	float HeroFOV() const;
+	/** The horizontal angle that is this vertical one in the view as it is shaped now (16:9 when there is no view). */
+	float HorizontalFOV(float VerticalDegrees) const;
+	/** (vl.FirstPerson set ...) a number of the view model, for tuning it in a running game. */
+	bool SetFirstPersonTune(const FString& Name, const FVector& Value);
+	/** In the overview, V is Guard (OverviewCommands) when troops that can guard are selected; else it is first person. */
+	bool VKeyGuards() const;
+
+	/** Degrees, vertical (Minecraft's "Normal"). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonFOV = 70.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonBlendSeconds = 0.25f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonPitchLimit = 80.f;
+
+	/** The view model (Minecraft's, the owner 2026-12-07), in camera space (cm: forward, right, up; vl.FirstPerson set
+	 *  <name> X Y Z tunes them live). The arm is the unit's own right forearm and hand (its figure's parts), scaled up
+	 *  by ArmScale and rolled by ArmRoll about its length: from beside the eyes in the lower right corner along ArmDir
+	 *  to its hand's end at Hand. What it holds (its own sword, bow, torch: the real meshes) stands in the fist along
+	 *  ItemUp, its flat side towards ItemFace; SwordFace and BowFace are the ways (in the figure's own space) the sword's
+	 *  and the bow's flat sides look; ItemScale their sizes (sword, torch, bow). Pivot: what it swings and dips about. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonHand = FVector(55.f, 35.6f, -11.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonArmDir = FVector(0.35f, -0.3f, 0.89f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonArmScale = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonArmRoll = 90.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonItemUp = FVector(0.f, 0.f, 1.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonItemFace = FVector(-0.7f, -0.7f, 0.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonSwordFace = FVector(0.f, 1.f, 0.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBowFace = FVector(0.f, 1.f, 0.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonItemScale = FVector(0.6f, 0.6f, 0.22f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonPivot = FVector(20.f, 40.f, -30.f);
+
+	/** The torch's Niagara fire on its head: X its scale, Y its height over the fist (cm of the torch). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonFlame = FVector(1.f, 48.f, 0.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonModelFOV = 70.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonScale = 0.8f;      // (0.3 put it inside his own hidden body: its shadow darkened the view model)
+
 	/** The ray aims follow: through the crosshair while mouse-looking, else through the pointer. */
 	bool GetAimRay(APlayerController* PC, FVector& Origin, FVector& Dir) const;
 	/** The point an aim lands on: where the aim ray meets the world AHEAD. While mouse-looking the ray is only followed
@@ -884,6 +972,68 @@ private:
 	void UpdateFlash(float Dt);
 	void PollInput(float DeltaSeconds);
 	void UpdateOverviewCamera(float DeltaSeconds, bool bSnap = false);
+	// first person (VLKingFirstPerson.cpp)
+	struct FFirstPersonReturn
+	{
+		bool bValid = false;
+		bool bOverview = false;
+		FVector OverviewFocus = FVector::ZeroVector;
+		float OverviewYaw = 0.f, OverviewZoom = 0.f, CamYaw = 0.f, LookPitch = 0.f, Zoom = 0.f, ManualPitch = 0.f, ManualArm = 0.f;
+	};
+	FFirstPersonReturn FirstPersonReturnNow() const;
+	/** The camera's part, each frame from PollInput: the blend to and from the eyes (the arm, its height, the pitch,
+	 *  the lens), the body hidden from the camera, the view model. InOutPitch / InOutArm / InOutYaw: the hero camera's
+	 *  as the hero view would have them; blended here. */
+	void TickFirstPerson(APlayerController* PC, float DeltaSeconds, float TargetPitch, float& InOutPitch, float& InOutArm, float& InOutYaw);
+	/** Everything of first person undone at once (the controls going to another unit). */
+	void ClearFirstPersonNow();
+	void BuildViewModel();
+	void PoseViewModel(float DeltaSeconds, float Shown);
+	void ShowOwnBody(bool bShow);
+	AVLKing* FirstPersonHero();
+	/** The eye over the capsule's middle, from the head part (cm). */
+	float EyeHeight() const;
+	/** The swing under way as a share of its length (as shown), or < 0. */
+	float SwingShare() const;
+	bool bFirstPerson = false;
+	bool bFirstPersonOnPossess = false;     // the controls were handed to this unit by V: first person as it is played
+	double FirstPersonAskedAt = -100.0;
+	float FPBlend = 0.f;                    // 0 the hero camera .. 1 at the eyes (eased where it is applied)
+	float FPPitch = 0.f;
+	float FPYawFrom = 0.f;                  // leaving: the yaw the eyes looked, eased back to the camera's
+	float FPBob = 0.f, FPSwayYaw = 0.f, FPSwayPitch = 0.f, FPLower = 1.f, FPLastYaw = 0.f, FPLastPitch = 0.f;
+	bool bFPBodyHidden = false;
+	bool bFPRigSaved = false;
+	FVector FPBoomRest = FVector::ZeroVector;
+	FVector FPSocketRest = FVector::ZeroVector;
+	FFirstPersonReturn FPReturn;
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPRoot;
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPArm;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> FPMeshes;
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPHold;             // in the fist: what it holds stands up its +z
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPSwordFrame;
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> FPBowFrame;
+	UPROPERTY(Transient)
+	TObjectPtr<class UNiagaraComponent> FPFlame;    // the torch's fire
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FPTorch;
+	float FPFistEnd = 30.f;                         // from the elbow to the hand's end, along the forearm (cm, unscaled)
+	float FPWalk = 0.f;                             // how fast he goes, eased (the bob)
+	UPROPERTY(Transient)
+	TObjectPtr<class UPointLightComponent> FPLight; // the torch's own light, at its flame (the world's: channel 0)
+	UPROPERTY(Transient)
+	TObjectPtr<class UPointLightComponent> FPFill;  // ... and the same, far weaker, for the view model only (channel 1)
+	bool bFPOwnChannel = false;
+	float FPSwitch = -1.f;                  // the item changing: 0..1 down and up, < 0 none
+	int32 FPItemShown = 0;                  // 0 the empty hand, 1 the sword, 2 the torch, 3 the bow
+	float FPClock = 0.f;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> FPHidden;   // hidden from its own camera (owner-no-see), to show again
 	FVector TitleFocus = FVector::ZeroVector;
 	float TitleDistance = 0.f;
 	// WholeMapDistance's cache: the key (ground min, ground max, aspect, FOV, pitch) and the answer
