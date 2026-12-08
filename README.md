@@ -483,9 +483,11 @@ sword while it is drawn (F; a click draws it), else at dusk and night the torch 
 torches' Niagara fire `NS_TorchFlame` on its head and the torch's golden flickering light, `UVLTorch::LightAsTorch`; his
 own torch lamp is dark meanwhile; the fire is kept small and compact on its head, `FirstPersonFlame` X 0.4 of its size
 on the screen, by being drawn further out along the line from the eye, as a sprite's size is its own), else the empty hand's arm; Jonathan always his bow, the very part his figure holds
-(after the owner's two Minecraft pictures: at rest small, low and angled, mostly off the right edge; drawn, in and near,
-big and diagonal, its upper limb towards the top right corner and its curve towards the middle: `FirstPersonBowRest`,
-`FirstPersonBowDraw`, `FirstPersonBowTilt`), and at night his lit belt lantern hangs by its strap beside the bow, swinging
+(after the owner's two Minecraft pictures, 2026-12-08: big and close out of the lower right corner, cut by the right and
+bottom edges, its face to the eyes and its grip the nearest the middle, about the right quarter of the view and its
+lower 60 percent, its upper limb leaning about 50 degrees to the top right corner; drawn, it comes in towards the
+middle and up, a little more upright (about 40 degrees), its grip at about 70 percent across, and trembles held at full
+draw: `FirstPersonBowRest`, `FirstPersonBowDraw`, `FirstPersonBowTilt`, `FirstPersonBowLean`, `FirstPersonBowTremble`), and at night his lit belt lantern hangs by its strap beside the bow, swinging
 as a pendulum; the Spy his spyglass
 (his bow while he draws it; raising the glass carries it to his eye and out of view). It is drawn
 as engine first-person primitives (its own lens `FirstPersonModelFOV` and depth `FirstPersonScale`: it never cuts into a

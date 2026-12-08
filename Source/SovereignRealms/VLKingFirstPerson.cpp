@@ -159,7 +159,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdFirstPerson(TEXT("vl.FirstPerson"),
-		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
+		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set lantern Scale Swing | set lanternat X Y Z | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AVLKing* King = FPPlayer(World);
@@ -1192,17 +1192,25 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	FPArm->SetRelativeScale3D(FVector(S));
 	const FVector Fist = FPItemShown == 0 ? FirstPersonHand : FPItemShown == 3 ? FirstPersonItemAt + FirstPersonBowRest
 		: FirstPersonItemAt + FVector(0.f, 0.f, FPItemShown == 1 ? FirstPersonItemLift.X : FPItemShown == 2 ? FirstPersonItemLift.Y : 0.f);
-	// the bow (the owner's Minecraft references, 2026-12-07): at rest small, low and angled, mostly off the right
-	// edge; drawn it comes in and nearer, big and diagonal, its upper limb towards the top right corner and its curve
-	// towards the middle, and trembles a little held at full draw; loosed, it kicks forward and springs back
+	// the bow (the owner's Minecraft references, 2026-12-08): big and close out of the lower right corner, cut by the
+	// right and bottom edges, its face to the eyes, its grip the nearest the middle, its upper limb leaning about 50
+	// degrees to the top right corner and its top leant away (its lower limb near the eyes, straight down); drawn it
+	// comes in towards the middle and up, a little more upright, and trembles held at full draw; loosed, it kicks
+	// forward and springs back to rest
 	FPBowPull = FMath::FInterpTo(FPBowPull, FPItemShown == 3 && bDrawing ? FPSmooth(BowFill) : 0.f, Dt, bDrawing ? 14.f : 9.f);
 	FVector HoldAt = Fist - FirstPersonPivot;
 	FQuat HoldQ = FPTurn(FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f), FirstPersonItemUp, FirstPersonItemFace);
 	if (FPItemShown == 3)
 	{
-		const float Tremble = bBowReady ? FMath::Sin(FPClock * 41.f) * 0.10f + FMath::Sin(FPClock * 27.f) * 0.06f : 0.f;
-		HoldAt += (FirstPersonBowDraw - FirstPersonBowRest + FVector(0.f, 0.f, Tremble)) * FPBowPull;
-		HoldQ = FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowTilt.X, FirstPersonBowTilt.Y, FPBowPull))) * HoldQ
+		// (held at full draw it trembles: two uneven shakes, up and across, and a rock with them)
+		FPBowShake = FMath::FInterpTo(FPBowShake, bDrawing && bBowReady ? 1.f : 0.f, Dt, 6.f);
+		const float ShakeUp = (FMath::Sin(FPClock * 41.f) * 0.62f + FMath::Sin(FPClock * 27.f) * 0.38f) * FPBowShake;
+		const float ShakeSide = (FMath::Sin(FPClock * 33.f + 1.3f) * 0.6f + FMath::Sin(FPClock * 19.f + 0.4f) * 0.4f) * FPBowShake;
+		HoldAt += (FirstPersonBowDraw - FirstPersonBowRest) * FPBowPull + FVector(0.f, ShakeSide * 0.7f, ShakeUp) * FirstPersonBowTremble.X;
+		// (turned about the view's up, its top leant away from the eyes, then leant on the screen; and about its length)
+		HoldQ = FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowTilt.X, FirstPersonBowTilt.Y, FPBowPull) + ShakeSide * FirstPersonBowTremble.Y))
+			* FQuat(FVector(0.f, 1.f, 0.f), FMath::DegreesToRadians(FMath::Lerp(FirstPersonBowLean.X, FirstPersonBowLean.Y, FPBowPull)))
+			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowLean.Z)) * HoldQ
 			* FQuat(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(FirstPersonBowTilt.Z));
 	}
 	// its string, back with the draw in Minecraft's three pulling stages (its bow's "pulling" models: from the start,
@@ -1396,7 +1404,7 @@ bool AVLKing::SetFirstPersonTune(const FString& Name, const FVector& V)
 		: N == TEXT("bowface") ? &FirstPersonBowFace : N == TEXT("itemscale") ? &FirstPersonItemScale : N == TEXT("hand") ? &FirstPersonHand
 		: N == TEXT("armdir") ? &FirstPersonArmDir : N == TEXT("pivot") ? &FirstPersonPivot : N == TEXT("bob") ? &FirstPersonBob
 		: N == TEXT("stride") ? &FirstPersonStride : N == TEXT("sway") ? &FirstPersonSway : N == TEXT("swing") ? &FirstPersonSwing
-		: N == TEXT("itemat") ? &FirstPersonItemAt : N == TEXT("bowrest") ? &FirstPersonBowRest : N == TEXT("bowdraw") ? &FirstPersonBowDraw : N == TEXT("bowtilt") ? &FirstPersonBowTilt : N == TEXT("itemlift") ? &FirstPersonItemLift : N == TEXT("lanternat") ? &FirstPersonLanternAt : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("lantern") ? &FirstPersonLantern : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
+		: N == TEXT("itemat") ? &FirstPersonItemAt : N == TEXT("bowrest") ? &FirstPersonBowRest : N == TEXT("bowdraw") ? &FirstPersonBowDraw : N == TEXT("bowtilt") ? &FirstPersonBowTilt : N == TEXT("bowlean") ? &FirstPersonBowLean : N == TEXT("bowtremble") ? &FirstPersonBowTremble : N == TEXT("itemlift") ? &FirstPersonItemLift : N == TEXT("lanternat") ? &FirstPersonLanternAt : N == TEXT("swingtest") ? &FirstPersonSwingTest : N == TEXT("lantern") ? &FirstPersonLantern : N == TEXT("glass") ? &FirstPersonGlass : N == TEXT("flame") ? &FirstPersonFlame : nullptr;
 	if (Target)
 	{
 		*Target = V;

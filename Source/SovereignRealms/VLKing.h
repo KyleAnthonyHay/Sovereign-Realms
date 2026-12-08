@@ -686,7 +686,7 @@ public:
 	FVector FirstPersonBowFace = FVector(0.f, 1.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonItemScale = FVector(0.9f, 0.7f, 0.3f);
+	FVector FirstPersonItemScale = FVector(0.9f, 0.7f, 1.f);
 
 	/** Where the grip of what he holds is (camera space, cm): the thing stands alone, with no arm (the owner,
 	 *  2026-12-07, Minecraft's way), its handle cut off by the bottom of the view. ItemLift: how much higher the sword,
@@ -697,17 +697,27 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	FVector FirstPersonItemLift = FVector(0.f, 8.f, 0.f);
 
-	/** The bow's grip from ItemAt (camera space, cm): at rest (small, low, mostly off the right edge) and fully drawn
-	 *  (in, up and nearer: big). BowTilt: degrees its top leans at rest (X) and drawn (Y; less than 0: to the right), and Z degrees
-	 *  it is turned about its length (0: its flat side towards ItemFace). */
+	/** The bow's grip from ItemAt (camera space, cm): at rest and fully drawn (in towards the middle, up and nearer).
+	 *  Minecraft's held bow (the owner's references, 2026-12-08): big and close, out of the lower right corner, cut by
+	 *  the right and bottom edges, its grip the nearest the middle, its upper limb leaning to the top right corner.
+	 *  BowTilt: degrees its top leans on the screen at rest (X) and drawn (Y; less than 0: to the right), and Z degrees
+	 *  it is turned about its length (0: its flat side towards ItemFace). BowLean: degrees its top leans away from the
+	 *  eyes at rest (X) and drawn (Y), and Z degrees it is turned about the view's up (more than 0: its face to the left). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowRest = FVector(6.f, 8.f, 20.f);
+	FVector FirstPersonBowRest = FVector(-2.f, -10.f, 26.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowDraw = FVector(-22.f, -24.f, 35.f);
+	FVector FirstPersonBowDraw = FVector(-4.f, -23.5f, 38.3f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonBowTilt = FVector(-50.f, -38.f, -60.f);
+	FVector FirstPersonBowTilt = FVector(-52.f, -40.f, -10.f);
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBowLean = FVector(35.f, 30.f, 0.f);
+
+	/** The bow held at full draw trembles (Minecraft's): cm it shakes by, and degrees it rocks by. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	FVector FirstPersonBowTremble = FVector(0.4f, 0.5f, 0.f);
 
 	/** First person: his own side's units nearer his eyes than this are not drawn in his view (cm; 0: all drawn). */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
@@ -726,7 +736,7 @@ public:
 	FVector FirstPersonLantern = FVector(0.6f, 1.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
-	FVector FirstPersonLanternAt = FVector(0.f, -16.f, 8.f);
+	FVector FirstPersonLanternAt = FVector(5.f, -15.f, 0.f);
 
 	/** (vl.FirstPerson set swingtest Kind Share) a swing held still at that share of it, for looking at; Y < 0: none. */
 	FVector FirstPersonSwingTest = FVector(0.f, -1.f, 0.f);
@@ -1159,6 +1169,7 @@ private:
 	FFPSpring FPHangSide, FPHangFore;               // Jonathan's lantern on its strap (degrees)
 	float FPRunFov = 0.f;                           // the lens at a run, eased (degrees over FirstPersonFOV)
 	float FPBowPull = 0.f;                          // the bow's draw as shown, eased
+	float FPBowShake = 0.f;                         // how much the bow trembles (held at full draw), eased
 	float FPBowHold = 0.f;                          // the Spy: seconds his bow stays in hand after a shot
 	float FPLit = 0.f;                              // the lantern in view: 0 down .. 1 hung up
 	int32 FPShots = 0;                              // arrows loosed, as last seen (the bow's kick)
