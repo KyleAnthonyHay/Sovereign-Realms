@@ -67,7 +67,7 @@ public:
 	float LookAhead = 2600.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Spy")
-	float ZoomFOV = 0.45f;      // (about 2.2 times; it was 0.72, 1.4 times: the owner, 2026-12-07)
+	float ZoomFOV = 0.15f;      // (about 6.7 times; the owner asked for much more, 2026-12-08: it was 0.45, 2.2 times; 0.72, 1.4 times before)
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Spy")
 	float LookMoveScale = 0.3f;
