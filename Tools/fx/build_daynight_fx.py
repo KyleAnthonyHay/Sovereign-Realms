@@ -8,7 +8,8 @@ torch's fire is the library's fire, smaller; delete the .uasset first, the edito
 The editor must be open on the project with  -EnablePlugins=NiagaraToolsets  (UE_MCP_URL: its MCP server). Save after.
 
   NS_TorchFlame      on a torch's head (UVLTorch): a dozen small licks of flame a second (sprites), a few hotter ones
-                     inside, a spark or two a second drifting up and away. About 9 sprites alive.
+                     inside, a spark or two a second drifting up and away. About 9 sprites alive. All in the torch's own
+                     frame (local space): one flame, carried, that the game sways (UVLTorch::SwayFlame).
   NS_FireflyPocket   one pocket of fireflies (UVLDayNight): about eight small yellow-green dots of light (1.2 a second living
                      5 to 8 s; it was 1.5 a second until the owner asked for a fifth fewer, 2026-12-03) drifting slowly in a flat
                      ball 3.6 m across the ground and 1.3 m deep; each BLINKS (its size over its 5 to 8 seconds: out,
@@ -29,8 +30,12 @@ BLINK = [(0.0, 0.0), (0.10, 1.0), (0.24, 0.15), (0.40, 1.0), (0.56, 0.1), (0.72,
 
 # (the library's fire, a tenth the size, with the torch's own material: a 2 cm depth fade, it stands on the torch's head)
 # (the owner, later the same day: "the fires from the torches should be a bit bigger": 1.4 times what they were first)
+# (the owner, 2026-12-07: "it seems to have a dotted trail behind it. I just want it to be one flame ... sway over to the
+# left and ... right, similar to how a flower or a grass blade would behave in the wind": its licks lived in the world, so
+# a running man left a line of them behind him. Now all of it lives in the torch's frame (local), each lick drawn along
+# its rise, and the game leans the whole flame away from the way it is carried, on a spring: UVLTorch::SwayFlame)
 TORCH = fx.flames(size=(31, 45), radius=2.6, speed=34, rate=12, spark_rate=1.5, material=fx.FIRE_TORCH, life=(0.34, 0.56),
-                  spark=fx.sparks(1.3, 2.0, 55, width=1.0, length=(2.5, 5.0), life=(0.5, 1.0), cone=24))
+                  spark=fx.sparks(1.3, 2.0, 55, width=1.0, length=(2.5, 5.0), life=(0.5, 1.0), cone=24), local=True)
 
 fx.DIR = "/Game/FX/daynight"
 fx.SYSTEMS = {

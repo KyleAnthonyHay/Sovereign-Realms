@@ -9,8 +9,27 @@ class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UPointLightComponent;
+class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+
+/**
+ * A torch's flame swaying as a blade of grass does in the wind (the owner, 2026-12-07: "I just want it to be one
+ * flame ... sway over to the left and sway over to the right ... rather than having it trail"). The flame's sprites
+ * live in the flame's own frame (NS_TorchFlame simulates in local space, each lick drawn along its rise), so the whole
+ * flame leans when its component is turned. The flame stands upright in the world whatever the hand does, and leans
+ * away from the way it is carried, on a damped spring (it overshoots a little and settles), with a breath of idle sway.
+ * UVLTorch::SwayFlame steps it; the numbers are vl.DN.Set TorchSway*.
+ */
+struct FVLFlameSway
+{
+	FVector2f Lean = FVector2f::ZeroVector;         // the lean: toward where the tip goes, its length the angle (radians)
+	FVector2f LeanVel = FVector2f::ZeroVector;
+	FVector2f Vel = FVector2f::ZeroVector;          // the flame's own velocity over the ground (cm/s), smoothed
+	FVector Last = FVector::ZeroVector;             // where it was last frame
+	FQuat Shown = FQuat::Identity;                  // the turn the component was last given
+	bool bHas = false, bShown = false;
+};
 
 /**
  * A unit's light in the dark (the owner's call, 2026-12-03), driven by the day and night (UVLDayNight::Daylight).
@@ -26,7 +45,9 @@ class UStaticMeshComponent;
  *   no flicker  each unit has its own thresholds (dark enough to light: daylight under 0.30 .. 0.42; light enough to
  *               put away: 0.22 more) and waits 0.4 .. 3.4 s of its own before it acts, so the light's edge does not
  *               switch a torch on and off and an army does not move as one.
- *   the flame   NS_TorchFlame (Niagara: small cubes of fire and a few embers) on the torch's head, on the `vl.Torch.Flames`
+ *   the flame   NS_TorchFlame (Niagara: soft licks of flame, a hotter core and a few embers, simulated in the flame's
+ *               own frame so it is one flame that never trails, swaying as grass does: FVLFlameSway) on the torch's
+ *               head, on the `vl.Torch.Flames`
  *               (96) nearest the camera within 250 m (TorchFlameFar); every lit torch and lantern, however far, has its
  *               glowing head and a soft warm halo that stays a few pixels wide from the overview (TorchHaloAngle).
  *   the light   a small point light without shadows, kept out of the indirect lighting. The `vl.Torch.Lights` (64) lit
@@ -67,6 +88,9 @@ public:
 	 *  flicker as Step gives a torch's. */
 	static void InitTorchLight(UPointLightComponent* Light);
 	static void LightAsTorch(UPointLightComponent* Light, float Clock, float Seed, float Share);
+	/** Sways a torch's flame (FVLFlameSway): stands it upright in the world and leans it away from its motion. Each
+	 *  frame, for a flame component whose sprites simulate in local space. */
+	static void SwayFlame(USceneComponent* Flame, FVLFlameSway& Sway, float Dt, float Clock, float Seed);
 
 private:
 	bool Setup(AVLKing* Unit);
@@ -96,6 +120,10 @@ private:
 	int32 iArmL = -1, iForeL = -1, iBody = -1, iChest = -1;
 	FVector Fist = FVector(0.f, 0.f, -22.f);        // the left fist, in the forearm's frame
 	FVector LampAt = FVector::ZeroVector;           // the light's place on the capsule (it wanders a little round it)
+	FVLFlameSway Sway;                              // the flame's (SwayFlame)
+	FVLFlameSway EyesSway;                          // the first-person view model's flame's, while the unit is played so (V)
+	TWeakObjectPtr<UNiagaraComponent> EyesFire;     // ... that flame (AVLKing's FirstPerson_Flame), found once
+	float EyesLook = 0.f;                           // seconds until it is looked for again
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Mesh;

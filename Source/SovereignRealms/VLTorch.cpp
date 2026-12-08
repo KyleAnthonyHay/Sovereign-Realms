@@ -49,8 +49,21 @@ namespace
 		float TorchG = 0.32f, TorchB = 0.09f, LanternG = 0.40f, LanternB = 0.13f, Crowd = 0.5f, CrowdDist = 900.f;
 		float ArmPitch = 36.f, ArmIn = -4.f, ArmOut = 20.f, Elbow = 52.f, TiltFwd = 10.f, TiltSide = -8.f;
 		float InvSq = 1.f, TorchTemp = 0.f, LanternTemp = 0.f, Flicker = 0.2f, Wander = 3.f, HaloSize = 90.f, HaloGlow = 0.3f;
+		float SwayMax = 20.f, SwaySpeed = 420.f, SwayHz = 1.5f, SwayDamp = 0.42f, SwayIdle = 2.5f, SwayAccel = 0.06f, SwaySmooth = 0.1f;
 		void Read()
 		{
+			// the flame's sway (FVLFlameSway, the owner, 2026-12-07): leaning away from the way it is carried by at most
+			// TorchSwayMax degrees, nearly that at a run (TorchSwaySpeed: the speed in cm/s at which it is three quarters
+			// of it), a moment more as it speeds up or stops (TorchSwayAccel s of the change); on a spring of TorchSwayHz
+			// damped TorchSwayDamp (under 1: it swings a little past and settles); TorchSwayIdle degrees of breeze
+			// standing still; its velocity smoothed over TorchSwaySmooth s, so a stride's bob is not a gust
+			SwayMax = FMath::Clamp(VLDNTune(TEXT("TorchSwayMax"), 20.f), 0.f, 25.f);
+			SwaySpeed = FMath::Max(VLDNTune(TEXT("TorchSwaySpeed"), 420.f), 1.f);
+			SwayHz = FMath::Clamp(VLDNTune(TEXT("TorchSwayHz"), 1.5f), 0.2f, 8.f);
+			SwayDamp = FMath::Clamp(VLDNTune(TEXT("TorchSwayDamp"), 0.42f), 0.05f, 2.f);
+			SwayIdle = FMath::Clamp(VLDNTune(TEXT("TorchSwayIdle"), 2.5f), 0.f, 10.f);
+			SwayAccel = FMath::Clamp(VLDNTune(TEXT("TorchSwayAccel"), 0.06f), 0.f, 0.5f);
+			SwaySmooth = FMath::Clamp(VLDNTune(TEXT("TorchSwaySmooth"), 0.1f), 0.f, 1.f);
 			// (the owner, 2026-12-04: "the torch light is a bit too much now. Also it should be a warm fire look": it was
 			// 11 with the exponent falloff over 15 m, 1 / 0.10 / 0.01, which kept four fifths of its strength out to
 			// 5 m and then stopped at an edge: a wide even orange disc, a coloured spotlight, and stone went pink in it.
@@ -515,6 +528,9 @@ void UVLTorch::MakeFire(AVLKing* Unit)
 	Fire = NewObject<UNiagaraComponent>(Unit);
 	Fire->SetupAttachment(Mesh);
 	Fire->SetRelativeLocation(FVector(0.f, 0.f, 60.f));        // (the flame's sprites stand on the head: their feet are a little under their middle)
+	// (it stands upright in the world, not along the torch, and leans as SwayFlame says: its own turn, not the hand's)
+	Fire->SetUsingAbsoluteRotation(true);
+	Fire->SetRelativeRotation(FQuat::Identity);
 	Fire->SetAutoActivate(false);
 	Fire->SetAsset(Shared.Flame.Get());
 	Fire->SetCastShadow(false);
@@ -532,6 +548,8 @@ void UVLTorch::SetFlameOn(bool bOn)
 	{
 		if (bOn)
 		{
+			// (lit afresh: upright, its sway starting from where it is now)
+			Sway = FVLFlameSway();
 			Fire->Activate(false);
 		}
 		else
@@ -803,6 +821,43 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		}
 		++Comps;
 		T->Step(Unit, DeltaSeconds, Daylight);
+		// the flame sways (FVLFlameSway): the torch's own, and the one in the first-person view model while the unit is
+		// played so (AVLKing's FirstPerson_Flame, made with the view model: found once, looked for twice a second till then)
+		if (T->Fire && T->bFlameOn)
+		{
+			SwayFlame(T->Fire, T->Sway, DeltaSeconds, T->Clock, T->Seed);
+		}
+		if (!T->bLantern && Unit->IsFirstPersonView() && Unit->IsLocallyControlled())
+		{
+			if (!T->EyesFire.IsValid() && (T->EyesLook -= DeltaSeconds) <= 0.f)
+			{
+				T->EyesLook = 0.5f;
+				static const FName EyesName(TEXT("FirstPerson_Flame"));
+				TInlineComponentArray<UNiagaraComponent*> Fires(Unit);
+				for (UNiagaraComponent* C : Fires)
+				{
+					if (C && C->GetFName() == EyesName)
+					{
+						T->EyesFire = C;
+						T->EyesSway = FVLFlameSway();
+						break;
+					}
+				}
+			}
+			UNiagaraComponent* Eyes = T->EyesFire.Get();
+			if (Eyes && Eyes->IsActive())
+			{
+				SwayFlame(Eyes, T->EyesSway, DeltaSeconds, T->Clock, T->Seed2);
+			}
+			else
+			{
+				T->EyesSway.bHas = false;       // (out: its motion is measured afresh when it burns again)
+			}
+		}
+		else
+		{
+			T->EyesSway.bHas = false;
+		}
 		// the glow in the air round each flame: every lit torch and lantern that shows, near or far (2026-12-05: it was
 		// only the torches with a Niagara flame, the nearest 48 within 80 m, and the lanterns with a light: in a big crowd
 		// only some troops seemed to have their torch lit)
@@ -1069,6 +1124,76 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		++GroupsOn;
 	}
 	GTorchCount[5] = GroupsOn;
+}
+
+void UVLTorch::SwayFlame(USceneComponent* Flame, FVLFlameSway& S, float Dt, float Clock, float Seed)
+{
+	if (!Flame || Dt <= 0.f)
+	{
+		return;
+	}
+	// (a hitch is not a gust: a long frame is taken as a short one)
+	Dt = FMath::Min(Dt, 0.1f);
+	if (!Flame->IsUsingAbsoluteRotation())
+	{
+		Flame->SetUsingAbsoluteRotation(true);
+		S.bShown = false;
+	}
+	// how the flame moves over the ground, smoothed (a stride's bob, the arm's swing, are not a wind); a jump of more than
+	// 30 m/s is a teleport, a respawn or a cut, not a motion
+	const FVector At = Flame->GetComponentLocation();
+	FVector2f Now = S.Vel;
+	if (S.bHas)
+	{
+		const FVector D = (At - S.Last) / Dt;
+		Now = D.SizeSquared2D() < FMath::Square(3000.f) ? FVector2f(float(D.X), float(D.Y)) : FVector2f::ZeroVector;
+	}
+	else
+	{
+		S.Vel = Now = FVector2f::ZeroVector;
+	}
+	S.Last = At;
+	S.bHas = true;
+	const FVector2f Before = S.Vel;
+	S.Vel += (Now - S.Vel) * (GTorchTune.SwaySmooth > 0.f ? 1.f - FMath::Exp(-Dt / GTorchTune.SwaySmooth) : 1.f);
+	// what the flame feels: the air going by (its velocity), and a moment more of it as it speeds up or stops
+	const FVector2f Felt = S.Vel + (S.Vel - Before) / Dt * GTorchTune.SwayAccel;
+	const float Speed = Felt.Size();
+	const float Max = FMath::DegreesToRadians(GTorchTune.SwayMax);
+	// it leans away from the motion: toward where the air comes from, no further than SwayMax however fast (tanh of the
+	// speed over SwaySpeed)
+	FVector2f Want = Speed > 1.f ? Felt * (-Max * (1.f - 2.f / (FMath::Exp(2.f * Speed / GTorchTune.SwaySpeed) + 1.f)) / Speed) : FVector2f::ZeroVector;
+	// and the air is never quite still: a breeze of its own, a few degrees, slow and uneven
+	const float Idle = FMath::DegreesToRadians(GTorchTune.SwayIdle);
+	Want += FVector2f(
+		0.65f * FMath::Sin(Clock * 1.3f + Seed * 6.3f) + 0.35f * FMath::Sin(Clock * 3.1f + Seed * 17.f),
+		0.65f * FMath::Sin(Clock * 1.1f + Seed * 9.1f) + 0.35f * FMath::Sin(Clock * 2.7f + Seed * 23.f)) * Idle;
+	// a damped spring, as a blade of grass: it swings a little past and settles (stepped at 120 Hz or finer)
+	const float W = 2.f * PI * GTorchTune.SwayHz, Z = GTorchTune.SwayDamp;
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt32(Dt * 120.f), 1, 12);
+	const float H = Dt / float(Steps);
+	for (int32 i = 0; i < Steps; ++i)
+	{
+		S.LeanVel += ((Want - S.Lean) * (W * W) - S.LeanVel * (2.f * Z * W)) * H;
+		S.Lean += S.LeanVel * H;
+	}
+	// (never past 25 degrees, the swing past included: a flame, not a streak)
+	const float Hard = FMath::DegreesToRadians(25.f);
+	if (S.Lean.SizeSquared() > Hard * Hard)
+	{
+		S.Lean *= Hard / S.Lean.Size();
+		S.LeanVel *= 0.5f;
+	}
+	// the flame's up, turned from the vertical toward the lean
+	const float A = S.Lean.Size();
+	const FQuat Q = A > 1.e-4f ? FQuat(FVector(-S.Lean.Y, S.Lean.X, 0.f) / A, A) : FQuat::Identity;
+	// (turned only when it shows: a tenth of a degree)
+	if (!S.bShown || S.Shown.AngularDistance(Q) > 0.0017f)
+	{
+		Flame->SetWorldRotation(Q);
+		S.Shown = Q;
+		S.bShown = true;
+	}
 }
 
 void UVLTorch::LightAsTorch(UPointLightComponent* Light, float Clock, float Seed, float Share)

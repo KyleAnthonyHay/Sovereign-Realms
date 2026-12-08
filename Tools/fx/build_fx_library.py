@@ -121,15 +121,19 @@ def P(name, material=FOAM_MAT, size=(100, 160), life=(1.5, 2.5), curve=FOAM_GROW
 
 
 def S(name, material, count=0, rate=0.0, life=(0.5, 1.0), color=WHITE, value=None, size=(40, 80), stretch=None, radius=0.0, flat=1.0,
-      cone=40.0, speed=(100, 200), gravity=(0, 0, 0), drag=1.0, grow=SWELL, fade=THIN, turn=True, flip=False, each=1, scaled=False, axis=None, box=None):
+      cone=40.0, speed=(100, 200), gravity=(0, 0, 0), drag=1.0, grow=SWELL, fade=THIN, turn=True, flip=False, each=1, scaled=False, axis=None, box=None,
+      local=False, upright=False):
     """One emitter of SPRITES (what is gas, and sparks): count at once, or rate a second for a loop (`each` at a time).
     size: the sprite's side in cm, least and most; stretch (width, length least, length most): a spark, drawn along its
     velocity. turn: each sprite turned at random (not a flame: it stands up); flip: mirrored at random. grow: its
     size over its life; fade: its alpha over its life (a flame's heat, a puff's density). scaled: its size and speed
     are times the system's User.Scale (1 unless the game sets it: UVLFX::StartLoop; a big building's smoke). axis, box:
-    as E's."""
+    as E's. local: simulated in the system's own frame (carried with what holds it, never left behind as a trail);
+    upright: drawn along its velocity, so a rising lick stands along the system's up and leans when the system is
+    turned (a torch's flame: UVLTorch::SwayFlame)."""
     return dict(kind="sprite", name=name, material=material, count=count, rate=rate, life=life, color=color, value=value, size=size, stretch=stretch, radius=radius,
-                flat=flat, cone=cone, speed=speed, gravity=gravity, drag=drag, grow=grow, fade=fade, turn=turn, flip=flip, each=each, scaled=scaled, axis=axis, box=box)
+                flat=flat, cone=cone, speed=speed, gravity=gravity, drag=drag, grow=grow, fade=fade, turn=turn, flip=flip, each=each, scaled=scaled, axis=axis, box=box,
+                local=local, upright=upright)
 
 
 def sparks(rate, radius, speed, width=3.0, length=(9, 20), life=(0.8, 1.6), cone=26):
@@ -138,17 +142,19 @@ def sparks(rate, radius, speed, width=3.0, length=(9, 20), life=(0.8, 1.6), cone
              speed=(speed, speed * 2.2), gravity=(35, 12, 55), drag=0.9, grow=SOLID, fade=GLINT, turn=False)
 
 
-def flames(size, radius, speed, rate, spark_rate, material=FIRE, life=(0.7, 1.1), spark=None):
+def flames(size, radius, speed, rate, spark_rate, material=FIRE, life=(0.7, 1.1), spark=None, local=False):
     """A fire: sheets of flame licking up (each a sprite that plays the lick's flipbook), smaller hotter ones inside,
-    sparks."""
+    sparks. local: a carried flame (a torch's): all of it simulated in its own frame, so it is one flame that goes where
+    it is carried and never leaves a trail of licks behind, each lick drawn along its rise so the flame leans when it is
+    turned (S's local and upright)."""
     s0, s1 = size
     out = [
         S("Flames", material, rate=rate, life=life, size=(s0, s1), radius=radius, flat=0.35, cone=9, speed=(speed * 0.5, speed), gravity=(0, 0, speed * 0.9), drag=0.5,
-          grow=LICK, fade=BURN, turn=False, flip=True),
+          grow=LICK, fade=BURN, turn=False, flip=True, local=local, upright=local),
         S("Core", material, rate=rate * 0.7, life=(life[0] * 0.6, life[1] * 0.65), size=(s0 * 0.55, s1 * 0.6), radius=radius * 0.5, flat=0.35, cone=7,
-          speed=(speed * 0.3, speed * 0.6), gravity=(0, 0, speed * 0.6), drag=0.5, grow=LICK, fade=BURN, turn=False, flip=True)]
+          speed=(speed * 0.3, speed * 0.6), gravity=(0, 0, speed * 0.6), drag=0.5, grow=LICK, fade=BURN, turn=False, flip=True, local=local, upright=local)]
     if spark_rate > 0:
-        out.append(spark or sparks(spark_rate, radius * 0.7, speed * 1.6))
+        out.append(dict(spark or sparks(spark_rate, radius * 0.7, speed * 1.6), local=local))
     return out
 
 
@@ -450,9 +456,11 @@ def build_sprites(system, spec):
     curve_input(e, PU, "ScaleSpriteSize", ["Scale Factor", "Value", "FloatCurve"], spec["grow"])
     # ---- drawn with one of the soft materials; a spark along its velocity
     props = {"Material": {"refPath": spec["material"]}, "bCastShadows": False, "SortMode": "ViewDepth" if spec["material"] in (SMOKE_MAT, SMOKE_FIRE, MIST_MAT) else "None"}
-    if spec["stretch"]:
+    if spec["stretch"] or spec.get("upright"):
         props["Alignment"] = "VelocityAligned"
     tool("SetRendererData", rendererRef={"system": system, "emitterName": e.name, "rendererIndex": 0}, rendererData={"propertyValues": json.dumps(props)})
+    if spec.get("local"):
+        tool("SetEmitterData", emitterRef=e.ref(), emitterData={"propertyValues": json.dumps({"bLocalSpace": True})})
     return e
 
 
@@ -528,9 +536,9 @@ def build_emitter(system, spec):
 
 def build(name):
     water = name in WATER
-    DIR = WATER_DIR if water else LIB
+    where = WATER_DIR if water else DIR        # (DIR: the library's, or what a caller such as build_daynight_fx.py set)
     half, emitters = (WATER if water else SYSTEMS)[name]
-    system = {"refPath": "%s/%s.%s" % (DIR, name, name)}
+    system = {"refPath": "%s/%s.%s" % (where, name, name)}
     try:
         summary = tool("GetSystemSummary", system=system)
     except ToolError:
@@ -542,7 +550,7 @@ def build(name):
         if not os.environ.get("VL_FX_REBUILD"):
             raise ToolError("%s exists: close the editor, delete its .uasset, open the editor and run this again" % name)
     else:
-        tool("CreateNiagaraSystem", assetName=name, assetPath=DIR, templateSystem={"refPath": TEMPLATE_SYSTEM})
+        tool("CreateNiagaraSystem", assetName=name, assetPath=where, templateSystem={"refPath": TEMPLATE_SYSTEM})
         summary = tool("GetSystemSummary", system=system)
     for em in summary.get("emitters", []):
         tool("RemoveEmitter", emitterRef={"system": system, "emitterName": em["emitterName"]})
