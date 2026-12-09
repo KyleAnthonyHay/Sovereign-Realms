@@ -1157,7 +1157,7 @@ bool UVLArcherCombat::ClearShot(const AVLKing* Unit, const FVector& From, const 
 		return true;
 	}
 	// THE WHOLE ARC, as UVLArrows will fly it (the same speed, pull and solve as Loose), in a few straight pieces, each
-	// traced as the arrow traces its flight (ECC_Visibility: units pass, so her friends do not block her; her own body
+	// swept as the arrow traces its flight (ECC_Visibility: units pass, so her friends do not block her; her own body
 	// and the tower or wall she shoots from are left out). It looked at only the first 7 m along the launch, once, as
 	// she took the fight up: a ridge further on, or a foe that went behind one later, was shot into for good.
 	const float Gravity = ShotGravity(From, At);
@@ -1186,7 +1186,9 @@ bool UVLArcherCombat::ClearShot(const AVLKing* Unit, const FVector& From, const 
 		const float T = Flight * float(i) / float(Pieces);
 		const FVector B = i == Pieces ? At : From + Velocity * T - FVector(0.f, 0.f, 0.5f * Gravity * T * T);
 		FHitResult Hit;
-		if (World->LineTraceSingleByChannel(Hit, A, B, ECC_Visibility, Params))
+		// (as thick as the arrow may stray: where she holds the bow, her spread, the arc's own pull. A line that only
+		// grazes a block's edge put arrows into it 1 m in front of her: the edge counts as in the way)
+		if (World->SweepSingleByChannel(Hit, A, B, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(FMath::Max(LineClearance, 1.f)), Params))
 		{
 			const AActor* What = Hit.GetActor();
 			if (Aimed && What && (What == Aimed || What->GetAttachParentActor() == Aimed || What->GetOwner() == Aimed))

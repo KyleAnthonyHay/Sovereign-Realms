@@ -336,7 +336,7 @@ public:
 	float AimHeight = 95.f;
 
 	/** THE LINE OF FIRE (HasLineTo). The bow is this high above her feet, cm (where the arc is looked along from); what
-	 *  the arc meets within LineSlack cm of the point aimed at counts as the target; a line looked at is good for
+	 *  the arc meets within LineSlack cm of the point aimed at counts as the target (the arc swept LineClearance thick); a line looked at is good for
 	 *  LineMemoSeconds (while neither end moves much); blocked, she looks again every LineRetry seconds, and a target
 	 *  she found no place to shoot from is let be for GiveUpSeconds. */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
@@ -344,6 +344,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float LineSlack = 100.f;
+
+	/** The arc is swept this thick (a ball's radius, cm): what it only grazes counts as in the way. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float LineClearance = 15.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float LineMemoSeconds = 0.5f;
