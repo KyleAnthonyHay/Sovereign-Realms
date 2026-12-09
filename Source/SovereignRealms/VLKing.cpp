@@ -1186,6 +1186,12 @@ void AVLKing::TakeControlOf(AVLKing* Unit)
 	{
 		return;
 	}
+	// (2026-12-08) his follow me ends with the controls: those following him stop and stand where they are (the
+	// host here for a joining player too: ServerTakeControl)
+	if (UVLCommand* Command = UVLCommand::Get(this); Command && IsHero())
+	{
+		Command->EndFollow(this);
+	}
 	if (bFirstPerson || FPBlend > 0.f)
 	{
 		ClearFirstPersonNow();

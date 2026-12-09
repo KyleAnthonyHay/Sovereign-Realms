@@ -1374,6 +1374,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 		FVLUnits Friends;
 		GetAllUnits(Friends);
 		const int32 BuildingTeam = B->Team;         // (an order may register a building: B is not kept over the loop)
+		const UVLCommand* Command = UVLCommand::Get(this);
 		for (AVLKing* F : Friends)
 		{
 			if (!F->IsAlive() || F->Team != BuildingTeam)
@@ -1383,7 +1384,8 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 			bool bBusy = false;
 			CombatTarget(F, &bBusy);
 			if (!bBusy && !InPlayersHands(F) && (!F->HasOrder() || F->bAttackMove) && !F->IsHolding() && !F->IsSiege() && UVLCommand::CanAttack(F)
-				&& DistanceTo(Target, F->GetFeet()) < VLRules::ResponseRadius && DistanceTo(Striker, F->GetFeet()) <= F->KindRules().Acquire)
+				&& DistanceTo(Target, F->GetFeet()) < VLRules::ResponseRadius && DistanceTo(Striker, F->GetFeet()) <= F->KindRules().Acquire
+				&& (!Command || Command->FollowAllowsFight(F, Striker)))       // (following: only close to its leader)
 			{
 				Engage(F, Striker);
 				Helping.Add(F);
@@ -3159,7 +3161,8 @@ void UVLBattle::TickAutoCombat(float Dt)
 		// against): an archer, her bow's reach (she shoots from where she stands, she never steps back); a blade, its
 		// view and no more than it notices; holding its ground: its reach. (And always its stance's area: Accept)
 		const float AnswerRange = U->IsHolding() ? Reach * 1.1f : (U->IsRanged() ? BowReach : FMath::Min(View, Sight));
-		auto Accept = [this, &WardAccepts, U](const AActor* T) { return WardAccepts(U, T) && CanPursue(U, T); };
+		const bool bFollows = Command->FollowedBy(U) != nullptr;     // (following: UVLCommand::FollowAllowsFight, 2026-12-08)
+		auto Accept = [this, &WardAccepts, Command, bFollows, U](const AActor* T) { return WardAccepts(U, T) && CanPursue(U, T) && (!bFollows || Command->FollowAllowsFight(U, T)); };
 		bool bAttacking = false;
 		AActor* Current = CombatTarget(U, &bAttacking);
 		const AVLKing* CurrentUnit = Cast<AVLKing>(Current);
@@ -3223,6 +3226,15 @@ void UVLBattle::TickAutoCombat(float Dt)
 				continue;
 			}
 			U->LastAutoFightTime = Now;
+			// (2026-12-08, follow me first) a following archer shoots from her place: a foe gone out of her bow's reach is
+			// let go of, never walked after (TickFollowers: a blade lets go once its leader is FollowLeash off)
+			if (bFollows && U->IsRanged() && !U->IsGarrisoned() && DistanceTo(Current, U->GetFeet()) > BowReach * 1.05f)
+			{
+				Command->StopAttack(U);
+				U->bAutoAttack = false;
+				Assign.Set(U, nullptr);
+				continue;
+			}
 			// fighting a building of its own accord: a troop that comes into sight comes first (not while it fights back
 			// against a tower or the castle on an order or a walk: it answers what strikes it, the focus rule below)
 			const bool bFightingBack = Command->HasSavedAttack(U) || Command->HasSavedWalk(U);
@@ -3496,7 +3508,10 @@ void UVLBattle::TickAutoCombat(float Dt)
 		}
 		// (DEFERRED: the picks of this look are made once every unit has been looked at, below, those nearest a foe first)
 		const bool bHold = U->IsHolding();
-		Idle.Add({ U, bHold ? Reach : (bDefensive ? DefRange : Sight), BowReach, bHold, bDefensive, 0.f });
+		// (2026-12-08: a following archer, what her bow reaches from her place; a following blade, only what comes near
+		// its leader: Accept, UVLCommand::FollowAllowsFight)
+		const bool bFollowBow = bFollows && U->IsRanged() && !U->IsGarrisoned();
+		Idle.Add({ U, bHold ? Reach : (bFollowBow ? BowReach : (bDefensive ? DefRange : Sight)), BowReach, bHold, bDefensive, 0.f });
 	}
 	// THE IDLE PICKS, nearest a foe first: the front rank of each side takes its foes before the ranks behind it, so the
 	// order the units happen to be listed in (a block spawned back to front on one side and front to back on the other)
@@ -3514,7 +3529,8 @@ void UVLBattle::TickAutoCombat(float Dt)
 		const bool bDefensive = P.bDefensive;
 		const float Range = P.Range;
 		const float BowReach = P.BowReach;
-		auto Accept = [this, &WardAccepts, U](const AActor* T) { return WardAccepts(U, T) && CanPursue(U, T); };
+		const bool bFollows = Command->FollowedBy(U) != nullptr;     // (following: UVLCommand::FollowAllowsFight, 2026-12-08)
+		auto Accept = [this, &WardAccepts, Command, bFollows, U](const AActor* T) { return WardAccepts(U, T) && CanPursue(U, T) && (!bFollows || Command->FollowAllowsFight(U, T)); };
 		AActor* Target = nullptr;
 		bool bForFriend = false;
 		// (a swordsman shot by an archer on a lookout: the tower she shoots from, Answer)
@@ -3575,6 +3591,16 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// (a foe it took for a friend's sake, not its own attacker: it is helping, and calls nobody)
 			const TArray<const AVLKing*, TInlineAllocator<4>>* Of = Assign.Victims.Find(Target);
 			bForFriend |= Of && !Of->Contains(U) && AttacksNear(Target, U);
+			// (2026-12-08, follow me first: a following archer on her way to her place shoots as she walks, and keeps to it)
+			if (UVLArcherCombat* Bow = bFollows && U->IsRanged() && U->HasOrder() ? UVLArcherCombat::For(U, false) : nullptr)
+			{
+				const AActor* Shot = Bow->GetMoveTarget();
+				if (!Shot || !IsAlive(Shot) || DistanceTo(Shot, U->GetFeet()) > BowReach)
+				{
+					Bow->SetMoveTarget(Target);
+				}
+				continue;
+			}
 			if ((U->IsOnOrder() || U->bAttackMove) && !BreakOff.Contains(U))
 			{
 				BreakOff.Add(U, U->GetFeet());      // (on an attack-move: its stance's area is round where it took the fight up)
@@ -3761,6 +3787,10 @@ void UVLBattle::TickCohesion(float Dt)
 			}
 			// sent to the platoon's fight: its post stays where it stood, so its leash is measured from there; once it
 			// has met a foe (or has arrived) it is no longer on an attack-move, and its stance has it again
+			if (C.bSent && Command->FollowedBy(B.Unit))
+			{
+				C.bSent = false;        // (2026-12-08: following now: its leader's formation has it, not the platoon's fight)
+			}
 			if (C.bSent)
 			{
 				B.Unit->Post = C.Home;

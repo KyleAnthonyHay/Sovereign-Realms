@@ -201,14 +201,25 @@ public:
 	/** Troops gone for good, quietly (no refund; the king cannot be dismissed). Returns how many. */
 	int32 Dismiss(const TArray<AVLKing*>& Units);
 	/** Units (Leader left out) fall in behind Leader in their formation and keep with it wherever it goes, re-sent
-	 *  as it moves; they fight what they meet on the way and let go of a chase FollowLeash from it. Ends with any
-	 *  other order, or when Leader falls. If the followers and Leader share a platoon, Leader becomes its leader.
-	 *  Returns how many follow. */
+	 *  as it moves. FOLLOW ME COMES FIRST (2026-12-08): it ends whatever they were doing (an order, a post, a route,
+	 *  a fight, a walk), and nothing of their own takes them off it (FollowAllowsFight); a fight is let go of once
+	 *  Leader is FollowLeash from the follower, and it runs back. Ends with any other order, or when Leader falls or
+	 *  the player hands over the controls (EndFollow): then they stand where they are. If the followers and Leader
+	 *  share a platoon, Leader becomes its leader. Returns how many follow. */
 	int32 OrderFollow(const TArray<AVLKing*>& Units, AVLKing* Leader, bool bMarker = true);
 	/** The unit it follows (OrderFollow), if any. */
 	AVLKing* FollowedBy(const AVLKing* Unit) const;
 	/** Those following Leader (OrderFollow). */
 	void GetFollowers(const AVLKing* Leader, TArray<AVLKing*>& Out) const;
+	/** (2026-12-08) May Unit take a fight with Foe up of its own accord (an idle pick, fighting back, a friend's or a
+	 *  building's call for help)? True unless it follows someone: then a blade only a foe within FollowEngage of its
+	 *  leader, or one that strikes it from that close; an archer whatever her bow reaches from her place, but not while
+	 *  he walks on and she stands (she shoots on the move once sent after him); and nothing while he is FollowLeash
+	 *  from it (it is on its way back to him). */
+	bool FollowAllowsFight(const AVLKing* Unit, const AActor* Foe) const;
+	/** (2026-12-08) The player hands over the controls of Leader: those following him stop and stand where they are
+	 *  (not an order apart: back on him, his platoon falls in again). */
+	void EndFollow(AVLKing* Leader);
 
 	// ---- order chains: Shift + click on foes and the ground queues them (attack unit 1, then unit 2, then a building,
 	// then walk there), for the selection or, in the hero view, those under the hero's command
@@ -275,7 +286,10 @@ public:
 		int32 Id = 0;
 	};
 	void GetChains(TArray<FChainView>& Out) const;
-	static constexpr float FollowLeash = 2400.f;
+	/** (2026-12-08, follow me first) A follower in a fight lets go of it once its leader is this far from it (it was 24 m). */
+	static constexpr float FollowLeash = 1600.f;
+	/** ... and takes a fight up only with a foe this near its leader (or one that strikes it from that close). */
+	static constexpr float FollowEngage = 1100.f;
 	/** Ends whatever standing order these units are on (patrol, attack-move route, guard, hold, roam). */
 	void ClearStanding(const TArray<AVLKing*>& Units);
 	/** Walks the patrols and attack-moves, keeps guards at their posts, moves the roamers on (UVLBattle::Tick). */

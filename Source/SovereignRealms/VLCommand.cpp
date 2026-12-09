@@ -2998,6 +2998,8 @@ int32 UVLCommand::OrderFollow(const TArray<AVLKing*>& InUnits, AVLKing* Leader, 
 		Detach(U);              // (one walking to the tower stays down)
 		StopAttack(U);
 		U->ClearQueue();
+		U->StopOrder();         // (2026-12-08: and the walk it was on: it forms up on him now, TickFollowGroup)
+		U->bAutoAttack = false;
 		Followers.Add({ U, Leader });
 		OrderedApart.Remove(U); // (following again: its platoon's played hero keeps it with him)
 	}
@@ -3047,6 +3049,46 @@ void UVLCommand::GetFollowers(const AVLKing* Leader, TArray<AVLKing*>& Out) cons
 			Out.AddUnique(U);
 		}
 	}
+}
+
+bool UVLCommand::FollowAllowsFight(const AVLKing* Unit, const AActor* Foe) const
+{
+	// FOLLOW ME COMES FIRST (2026-12-08, the owner: "the follow me command [hasn't] proper priority"): it is the
+	// player's order, and a follower's own fights stay close to him: nothing at its full 40 m, no chase away from him
+	const AVLKing* L = Unit && Foe ? FollowedBy(Unit) : nullptr;
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!L || !Battle)
+	{
+		return true;
+	}
+	const FVector Me = Unit->GetFeet();
+	if (FVector::DistSquared2D(Me, L->GetFeet()) > FMath::Square(FollowLeash))
+	{
+		return false;           // (on its way back to him: nothing on the way draws it off)
+	}
+	if (Unit->IsRanged())
+	{
+		// (from her place, at what her bow reaches: she never walks up to a foe; standing while he walks on: she
+		// waits to be sent after him and shoots on the move)
+		const UVLArcherCombat* Bow = UVLArcherCombat::For(const_cast<AVLKing*>(Unit), false);
+		return (!Bow || Battle->DistanceTo(Foe, Me) <= Bow->Range) && (Unit->HasOrder() || L->GetVelocity().SizeSquared2D() < FMath::Square(150.f));
+	}
+	const UWorld* World = GetWorld();
+	const bool bStruck = World && Unit->LastStruckBy.Get() == Foe && World->GetTimeSeconds() - Unit->LastStruckTime < 3.0;
+	return Battle->DistanceTo(Foe, L->GetFeet()) <= FollowEngage || (bStruck && Battle->DistanceTo(Foe, Me) <= FollowEngage);
+}
+
+void UVLCommand::EndFollow(AVLKing* Leader)
+{
+	TArray<AVLKing*> Units;
+	GetFollowers(Leader, Units);
+	if (Units.Num() == 0)
+	{
+		return;
+	}
+	TGuardValue<bool> Inner(bInnerOrder, true);     // (not ordered apart: TickPlatoonLeads calls them in again once he is played)
+	OrderStop(Units);
+	UE_LOG(LogSovereignRealms, Log, TEXT("follow: %s is no longer played, %d stop following and stand"), *Leader->GetDisplayName(), Units.Num());
 }
 
 // ------------------------------------------------------------------------------------------------ order chains
@@ -3920,6 +3962,12 @@ void UVLCommand::TickFollowers()
 			{
 				U->Post = U->GetFeet();         // the leader fell: they stand where they are
 				U->bAttackMove = false;
+				if ((!L || L->IsDead()) && !U->IsGarrisoned() && !PlayedByHand(U))
+				{
+					U->StopOrder();             // (2026-12-08: there, not at the end of the walk they were on)
+					U->PaceCap = 0.f;
+					UE_LOG(LogSovereignRealms, Log, TEXT("follow: %s's leader has fallen, it stands where it is"), *U->GetDisplayName());
+				}
 			}
 			Followers.RemoveAt(i);
 		}
@@ -3939,12 +3987,16 @@ void UVLCommand::TickFollowers()
 			{
 				U->PaceCap = 0.f;               // (the fight at its own speed, not the follow's pace)
 			}
-			if (FVector::Dist2D(U->GetFeet(), L->GetFeet()) > FollowLeash)
+			// (2026-12-08, follow me first) he is FollowLeash from it: it lets go mid-fight and comes back at a run (sent
+			// at once, below); an archer as soon as he walks on (she shoots on the move from her place)
+			const float Away = FVector::Dist2D(U->GetFeet(), L->GetFeet());
+			if (Away <= FollowLeash && !(U->IsRanged() && L->GetVelocity().SizeSquared2D() > FMath::Square(150.f)))
 			{
-				StopAttack(U);
-				U->bAutoAttack = false;
+				continue;
 			}
-			continue;
+			UE_LOG(LogSovereignRealms, Log, TEXT("follow: %s lets go of %s, %s is %.0f m off: back to him"), *U->GetDisplayName(), *GetNameSafe(FightTarget(U)), *L->GetDisplayName(), Away / 100.f);
+			StopAttack(U);
+			U->bAutoAttack = false;
 		}
 		if (IsFightingNow(U))
 		{

@@ -2778,12 +2778,17 @@ void UVLConstruction::TickJobs(float Dt)
 	}
 	const float Step = 0.5f;
 	JobClock = Step;
+	const UVLCommand* Command = UVLCommand::Get(this);
 	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 	{
 		AVLKing* U = *It;
 		if (!U->IsAlive() || !UVLBuilderWork::IsBuilder(U) || InPlayersHands(U) || U->IsOnOrder() || U->Team < 0 || U->IsGarrisoned() || U->PendingGarrison.IsValid())
 		{
 			continue;               // (aboard a ship, or on its way up the gangplank: no work from there)
+		}
+		if (Command && Command->FollowedBy(U))
+		{
+			continue;               // (2026-12-08: following its hero, standing in its place: no work from there)
 		}
 		UVLBuilderWork* W = UVLBuilderWork::For(U);
 		if (!W || W->GetJob() || W->HasTasks())
