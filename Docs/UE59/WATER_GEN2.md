@@ -21,6 +21,12 @@ Everything new is gated on `Gen == 2` or lives in assets only those levels use (
 `/Game/FX/water2`, the levels' `Water2` folder). No shared material, texture, system or mesh was edited: the second
 generation reads `/Game/FX/water`'s lace texture and particle materials as they are.
 
+**Highcliff Reach does not wade** (the owner, 9 Dec: "disable river travel on that map, so re-add the walls"):
+`FVLMap::bWade` is false for it (`VLMaps::Wades`), so its grid has no floor under water, the water wall stands at the
+waterline on every shore and the rivers are crossed by the four bridges. The beach strip went with the rivers: one
+water sheet carries the sea and the rivers alike and the lower river meets the sea at its level, so the grid cannot
+keep one and shut the other cleanly. Its water still looks as below (no unit stands in it, so no ripples).
+
 ## The parts
 
 | Part | What | Where |

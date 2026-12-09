@@ -68,7 +68,7 @@ namespace
 		TEXT("1: a wall nobody sees along every shore keeps troops out of the water (built with the path grid). 0: none (the grid still routes nobody into the water). Read when a map opens"));
 	// (2026-12-09, the owner: troops wade on the second-generation maps)
 	TAutoConsoleVariable<int32> CVarWade(TEXT("vl.Wade"), 1,
-		TEXT("1: on the second-generation maps (VLMaps::IsSecondGen) units walk in water up to vl.Wade.Depth deep: through the rivers on their beds, and the strip of shallows off a beach; the water wall stands where the bed drops. 0: no floor under water there either. Read when a map opens"));
+		TEXT("1: on the second-generation maps that wade (VLMaps::Wades: not Highcliff Reach, whose rivers are crossed by its bridges) units walk in water up to vl.Wade.Depth deep: through the rivers on their beds, and the strip of shallows off a beach; the water wall stands where the bed drops. 0: no floor under water there either. Read when a map opens"));
 	TAutoConsoleVariable<float> CVarWadeDepth(TEXT("vl.Wade.Depth"), 85.f,
 		TEXT("The deepest water a unit wades in on a second-generation map, cm (the beds are made 25 to 75 cm deep where units cross and 100 or more where they do not). Read when a map opens"));
 	TAutoConsoleVariable<int32> CVarEdgeWall(TEXT("vl.EdgeWall"), 1,
@@ -202,7 +202,8 @@ void UVLGrid::Build()
 		Old->Destroy();             // (built again below, from the new grid)
 	}
 	WaterWall = nullptr;
-	WadeMax = CVarWade.GetValueOnGameThread() != 0 && VLMaps::IsSecondGen(World) ? FMath::Clamp(CVarWadeDepth.GetValueOnGameThread(), 0.f, 120.f) : 0.f;
+	// (Highcliff wades nowhere, FVLMap::bWade: its rivers are crossed by the bridges, the wall stands at the waterline)
+	WadeMax = CVarWade.GetValueOnGameThread() != 0 && VLMaps::Wades(World) ? FMath::Clamp(CVarWadeDepth.GetValueOnGameThread(), 0.f, 120.f) : 0.f;
 	const double T0 = FPlatformTime::Seconds();
 	const bool bParallel = CVarParallelGrid.GetValueOnGameThread() != 0;
 	Cell = FMath::Max(CellSize, 10.f);
@@ -344,14 +345,22 @@ void UVLGrid::Build()
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("GRID checksum %016llx (%d nodes, built %s)"), Checksum(), Nodes.Num(), bParallel ? TEXT("on worker threads") : TEXT("on the game thread"));
 	}
-	if (WadeMax > 0.f)
+	if (WadeMax > 0.f || VLMaps::IsSecondGen(World))
 	{
 		int32 Wading = 0;
 		for (const FNode& Node : Nodes)
 		{
 			Wading += WaterZ[Node.Cell] > Node.Z + 15.f ? 1 : 0;
 		}
-		UE_LOG(LogSovereignRealms, Log, TEXT("GRID wading: a second-generation map, floors under up to %.0f cm of water are ground: %d node(s) in the water (vl.Wade, vl.Wade.Depth)"), WadeMax, Wading);
+		if (WadeMax > 0.f)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("GRID wading: a second-generation map, floors under up to %.0f cm of water are ground: %d node(s) in the water (vl.Wade, vl.Wade.Depth)"), WadeMax, Wading);
+		}
+		else
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("GRID wading: off on this second-generation map (%s): %d node(s) in the water, the water wall at the waterline"),
+				VLMaps::Wades(World) ? TEXT("vl.Wade 0") : TEXT("FVLMap::bWade false"), Wading);
+		}
 	}
 	BuildWaterWall();
 	BuildTrapWall();

@@ -37,6 +37,12 @@ struct FVLMap
 	 *  made after Lanternwick Vale: the Water System's water, wading: Docs/UE59/WATER_GEN2.md), 0 = neither (Haven
 	 *  Sound and Lanternwick Vale themselves: left as they are). Only generation 2 gets the new water and its rules. */
 	int32 Gen = 0;
+	/** (2026-12-09, the owner on Highcliff: "disable river travel on that map, so re-add the walls") A second-generation
+	 *  map whose units wade (UVLGrid::GetWadeMax: through the rivers on their beds, the strip off a beach). false: no
+	 *  wading at all, the water wall on every shore at the waterline as before wading; the rivers are crossed by the
+	 *  bridges. (One water sheet carries a map's sea, lakes and rivers alike, and a river's mouth lies at the sea's
+	 *  level, so the grid has no clean way to keep a beach's strip and shut the rivers: it is all or nothing.) */
+	bool bWade = true;
 };
 
 namespace VLMaps
@@ -60,6 +66,8 @@ namespace VLMaps
 	int32 GenOf(const UWorld* World);
 	/** That world's level is a second-generation map: the Water System's water, wading in shallows and rivers. */
 	inline bool IsSecondGen(const UWorld* World) { return GenOf(World) == 2; }
+	/** That world's level is a second-generation map whose units wade in its water (FVLMap::bWade). */
+	bool Wades(const UWorld* World);
 	/** One line per map for the log (vl.Maps): index, key, kind, level, name. Tools read it. */
 	void LogAll();
 }
