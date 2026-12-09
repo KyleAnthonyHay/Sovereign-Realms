@@ -8,6 +8,8 @@
 class AVLKing;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class UVLFootDust;
 
 /**
@@ -40,9 +42,25 @@ class UVLFootDust;
  *   multiplayer     the host runs all of it; the joining game shows each shot from the unit's replicated words
  *                   (AVLKing::NetBow: the shot's count, winding; NetBowAim: where it lands), with no damage
  *
- * Its figure (Tools/blender/assets/catapult.py, /Game/Voxel/Troops/Catapult/DA_Catapult): the parts Chassis, Arm,
- * Stone, Rope and four wheels; this component turns the wheels with the ground it covers, swings the arm, hides the
- * load while the bucket is empty and runs the rope from the winch to the arm.
+ * Its figure (the redesign's, the owner's picture of 2026-12-09: Tools/units/catapult_art.py, Tools/units/crewman.py,
+ * Tools/ue/import_catapult.py -> /Game/Units/Catapult and /Game/Voxel/Troops/Catapult/DA_Catapult): a torsion engine,
+ * its arm through a drum between two A-frames, a windlass with a crank, a release lever, a transom to push it by,
+ * and A CREWMAN who works it. All of it is one rig, posed here from the shot's phase alone (so the joining game's
+ * copy shows the same without a word more on the wire):
+ *
+ *   rolling         he walks behind it, both hands on the transom, leaning into it; the wheels turn
+ *   the throw       the arm flies up, quivers and settles; the frame rocks on its wheels; he watches the shot go
+ *   reloading       he winds the windlass (both hands on the crank, four turns: the arm comes down to its catch),
+ *                   steps round to the back, takes a shot from the crate, lifts it into the bucket, steps back
+ *   ready           the arm cocked, the shot in the bucket; with a mark, his hand on the lever
+ *   winding up      (CatapultWindUp) he hauls the lever back with his left hand; the arm lets go as it ends
+ *   the fire        the shot is lit as it is laid in the bucket when the engine has a mark (else as the lever is
+ *                   pulled) and burns there, then in the air: UVLSiege's fires (below)
+ *   destroyed       its arm, two wheels, its crank and its pennant are thrown off as rigid bodies
+ *                   (UVLDestruction::ThrowPart, the buildings' budget), timber and dust fly, the rest lists and sinks
+ *                   as before; the man falls as a man does
+ * The hands are brought to the crank, the lever, the transom, the crate and the bucket by a two-bone solve to the
+ * rig's own joints (CrankGrip, LeverGrip, PushL / PushR, Crate, Bucket), so they meet them whatever the model.
  */
 UCLASS()
 class SOVEREIGNREALMS_API UVLCatapultCombat : public UActorComponent
@@ -87,15 +105,33 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Combat")
 	float FaceWithin = 6.f;
 
-	// the arm (Tools/blender/assets/catapult.py: EASE, COCKED, LOOSED, ARM_REACH, ROPE_ON_ARM, ROPE_LEN)
+	// the arm (Tools/units/catapult_art.py: EASE, COCKED, LOOSED, ARM_REACH, ROPE_ON_ARM; the rope part is 1 m)
 	static constexpr float ArmEase = 30.f;
-	static constexpr float ArmCocked = -8.f;
+	static constexpr float ArmCocked = -6.f;
 	static constexpr float ArmLoosed = 78.f;
 	static constexpr float ArmReach = 175.f;
-	static constexpr float RopeOnArm = 81.25f;
+	static constexpr float RopeOnArm = 125.f;
 	static constexpr float RopeLength = 100.f;
-	static constexpr float WheelRadius = 40.6f;
-	static constexpr float LooseSeconds = 0.16f;       // the arm's swing from cocked to the stop bar
+	static constexpr float WheelRadius = 40.f;
+	static constexpr float LooseSeconds = 0.16f;       // the arm's swing from its catch to the top
+	// the reload, as shares of CatapultReload: the arm settles, he winds it down, walks round, takes a shot, lifts it
+	// into the bucket (the shot lies in it from LoadAt on), walks back to the lever
+	static constexpr float WindFrom = 0.07f;
+	static constexpr float WindTo = 0.60f;
+	static constexpr float PickFrom = 0.68f;
+	static constexpr float LiftFrom = 0.78f;
+	static constexpr float LoadAt = 0.90f;
+	static constexpr float CrankTurns = 4.f;
+	/** Is the shot in its bucket burning? (the HUD, tests) */
+	bool IsLit() const { return bLit; }
+	/** The worst gap between a hand and what it holds since the last call, cm (vl.Catapult hands: the detail audit). */
+	float TakeWorstGrip() { const float W = WorstGrip; WorstGrip = 0.f; return W; }
+	/** ... and which hand on what that was. */
+	FString WorstGripWhat() const
+	{
+		static const TCHAR* Names[] = { TEXT("rest"), TEXT("the crank"), TEXT("the lever"), TEXT("the transom"), TEXT("the crate"), TEXT("the bucket") };
+		return WorstHold < 0 ? FString(TEXT("nothing held yet")) : FString::Printf(TEXT("his %s hand on %s"), (WorstHold & 1) ? TEXT("right") : TEXT("left"), Names[FMath::Clamp(WorstHold / 2, 0, 5)]);
+	}
 
 private:
 	enum class EPhase : uint8 { Ready, Winding, Loosing, Reloading };
@@ -124,8 +160,58 @@ private:
 	bool bNetSeenSet = false;
 	float Creak = 0.f;
 
+	// ---- the rest of the machine (the rig's nodes; INDEX_NONE where an older figure has none)
+	int32 ChassisNode = -1, EmbersNode = -1, CrankNode = -1, LeverNode = -1, PennantNode = -1, ShotNode = -1;
+	int32 BucketNode = -1, RopeTieNode = -1, CrankGripNode = -1, LeverGripNode = -1, PushNode[2] = { -1, -1 }, CrateNode = -1;
+	float CrankAngle = 0.f, LeverAngle = -20.f;
+	float Rock = 0.f, RockRate = 0.f;       // the frame rocking on its wheels after a throw (degrees, degrees a second)
+	float PennantYaw = 0.f;
+	bool bLit = false;              // the shot in the bucket burns
+	int32 Fire = 0;                 // ... its flame (UVLSiege's handle)
+	float Unmarked = 0.f;           // seconds lit with no mark: it is snuffed after a few
+	bool bBroken = false;           // destroyed: its parts have been thrown off
+	float DeadFor = 0.f;
+	// ---- the crewman (nodes "Crew<Part>"; none: an older figure, nobody is posed)
+	enum class EHold : uint8 { Rest, Crank, Lever, Push, Crate, Bucket };
+	struct FCrew
+	{
+		int32 Root = -1, Body = -1, Chest = -1, Head = -1, Arm[2] = { -1, -1 }, Fore[2] = { -1, -1 }, HandR = -1, Leg[2] = { -1, -1 }, Shin[2] = { -1, -1 };
+		FVector BodyRest = FVector::ZeroVector;         // the pelvis over the ground between his feet
+		FVector Upper[2], Lower[2];                     // shoulder -> elbow, elbow -> the fist's middle, as modelled (0 left, 1 right)
+		FVector HandRest[2];                            // the fists hanging at his sides, from the ground between his feet
+		FVector LegRest[2];                             // the hips
+		float Thigh = 33.f, Shank = 35.f;
+		FVector Stand[2];                               // where he stands (the figure's frame): 0 at the crank and lever, 1 behind the transom
+		FVector At = FVector::ZeroVector;               // where he is (the figure's frame)
+		float Yaw = 0.f;                                // ... and faces, against the machine's forward
+		float Stride = 0.f;                             // his walk's phase, radians
+		float Pace = 0.f;                               // how fast his feet cover the ground, cm/s (smoothed)
+		FVector LastWorld = FVector::ZeroVector;
+		bool bHasLast = false;
+		float GroundZ = 0.f, GroundWant = 0.f;
+		bool bHasGround = false;
+		float GroundIn = 0.f;
+		EHold Hold[2] = { EHold::Rest, EHold::Rest };
+		FVector HandFrom[2], HandNow[2];                // the figure's frame
+		float HandBlend[2] = { 1.f, 1.f };
+		bool bHandSet = false;
+	};
+	FCrew Crew;
+	float WorstGrip = 0.f;
+	int32 WorstHold = -1;
+
 	void FindRig(AVLKing* Unit);
 	void PoseRig(AVLKing* Unit, float Dt);
+	/** The crewman, the crank, the lever and the shot in his hands, after the arm (PoseRig). */
+	void PoseCrew(AVLKing* Unit, float Dt, bool bLoad);
+	/** A hand of his brought to a point of the world: the upper arm and the forearm turned to reach it. */
+	float ReachHand(AVLKing* Unit, int32 Side, const FVector& Goal, const FVector& Pole);
+	/** The shot's fire: lit, carried with the bucket, snuffed (UVLSiege's fires). */
+	void TendFire(AVLKing* Unit, float Dt, bool bLoad);
+	/** Destroyed: its loose parts thrown off as rigid bodies, timber and dust (once). */
+	void BreakUp(AVLKing* Unit);
+	/** Where the shot lies in the bucket, in the world (the rig's "Bucket"). */
+	FVector BucketPoint(AVLKing* Unit) const;
 	/** The point the stone is thrown at for a target (a unit: where it stands; a building: well inside its walls). */
 	FVector MarkPoint(const AVLKing* Unit, const AActor* To) const;
 	/** How far the mark is, as the reach is measured: a unit's feet, a building's walls, the spot itself. */
@@ -160,8 +246,32 @@ public:
 	/** Seconds a stone is in the air over Distance cm (on the ground plane), and how high its arc rises. */
 	static float FlightSeconds(float Distance);
 	static float ArcHeight(float Distance);
-	/** A stone leaves From for To. bReal: it does its damage where it lands (the host's; the joining game's are shown only). */
-	void Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal);
+	/** A stone leaves From for To. bReal: it does its damage where it lands (the host's; the joining game's are shown only).
+	 *  Fire: the bucket's flame (LightFire's handle), which the shot takes with it. */
+	void Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire = 0);
+
+	// ---- THE FIRE (the owner, 2026-12-09: "it should send flaming projectiles ... use niagara fluids for this").
+	// A burning shot's flame is a small Niagara Fluids gas simulation (/Game/FX/catapult/NS_Cat_FluidFire: the engine's
+	// moving-grid fire, 48 cells, a 2 x 2 x 4 m grid that goes with the shot), and its blast another (NS_Cat_FluidBlast:
+	// the engine's gas explosion, 64 cells: a fireball and the smoke that rolls off it, vl.Catapult.BlastSeconds).
+	// Their size is the component's scale (vl.Catapult.FireScale, vl.Catapult.BlastScale); their smoke is drawn thin
+	// (vl.Catapult.Smoke -> User.Smoke) and one put out is faded (User.Smoke, User.Flame), never cut. Tools/fx/build_catapult_fx.py makes them.
+	// A grid simulation costs GPU time whatever it shows, so they are budgeted here:
+	//   vl.Catapult.Fluids          fluid simulations alive at once, flames and blasts together (5; 3 / 0 on Medium / Low)
+	//   vl.Catapult.FluidDistance   none farther than this from the camera (cm, 14000)
+	// Over the cap or beyond that distance a flame is the library's flipbook sprites (NS_Cat_Flame) and a blast a
+	// burst of them (NS_Cat_Blast); nothing at all beyond vl.Catapult.FxDistance (45000). Every shot in the air leaves
+	// a thin trail of smoke and embers (NS_Cat_Trail, sprites). A blast has one small warm light for under a second
+	// (UVLFX::AddFireLight) and leaves a little fire for three (the library's NS_Fire_Small; vl.Catapult.Burn seconds).
+	// None of it is replicated: each game lights what its own copy of the catapults does.
+	/** A flame at a point. Returns its handle (0: none shown). */
+	int32 LightFire(const FVector& At);
+	void MoveFire(int32 Handle, const FVector& At, bool bShown);
+	/** Puts it out; the handle is cleared. */
+	void SnuffFire(int32& Handle);
+	int32 NumFluids() const;
+	int32 NumFires() const { return Fires.Num(); }
+	int32 FluidShown = 0, LiteShown = 0;        // since the map opened (vl.Catapult)
 	/** The blast at a point, now (Launch's landing; tests). Returns the damage done in all. */
 	float Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal);
 	int32 NumInFlight() const { return Shots.Num(); }
@@ -193,10 +303,46 @@ private:
 		FVector SpinAxis = FVector::RightVector;
 		float SpinRate = 200.f;
 		TWeakObjectPtr<UStaticMeshComponent> Mesh;
+		int32 Fire = 0;
+		TWeakObjectPtr<UNiagaraComponent> Trail;
 	};
 	TArray<FShot> Shots;
 	FBlast Blast;
 	void Puff(const FVector& At, int32 Count, float Scale);
+
+	enum { FxFluidFire, FxFluidBlast, FxFlame, FxBlast, FxTrail, FxSparks, FxCount };
+	struct FFire
+	{
+		int32 Handle = 0;
+		TWeakObjectPtr<UNiagaraComponent> Comp;
+		bool bFluid = false;
+		float Dying = -1.f;         // seconds since it was put out; < 0: burning
+	};
+	struct FAfter
+	{
+		int32 Light = 0;            // the blast's light (UVLFX)
+		float LightLeft = 0.f;
+		TWeakObjectPtr<UNiagaraComponent> Burn;     // the little fire it leaves (UVLFX's loop)
+		float BurnLeft = 0.f;
+	};
+	UNiagaraSystem* Fx(int32 Which);
+	UNiagaraComponent* Spawn(int32 Which, const FVector& At, bool bAutoDestroy, float Scale = 1.f);
+	/** May another fluid simulation start at this point? */
+	bool FluidAllowed(const FVector& At) const;
+	/** The blast's fire, seen: the fireball, the sparks, the light, the little fire left behind. */
+	void Fireball(const FVector& At);
+	TArray<FFire> Fires;
+	TArray<FAfter> Afters;
+	struct FBlastFx
+	{
+		TWeakObjectPtr<UNiagaraComponent> Comp;
+		float Age = 0.f;
+	};
+	TArray<FBlastFx> Blasts;
+	int32 NextFire = 1;
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> FxSystems[6];
+	bool bFxLooked[FxCount] = {};
 
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> Holder;

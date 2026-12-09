@@ -99,6 +99,12 @@ public:
 	 *  (on a building: its roof or wall top over the point). */
 	static FVector StoneHit(const UObject* WorldContext, AActor* Building, const FVector& At);
 
+	/** A loose part of a machine destroyed (a catapult's arm, a wheel: UVLCatapultCombat::BreakUp) thrown off as a
+	 *  rigid body, as a building's section is: Part's mesh and materials at World, with that velocity (cm/s) and spin
+	 *  (degrees a second); it comes to rest, sinks and is gone. The buildings' pool and budget (vl.FX.Break.MaxBodies,
+	 *  vl.FX.Break.Distance, vl.FX.Break 0). False: not thrown (the caller leaves the part where it is). */
+	bool ThrowPart(const UStaticMeshComponent* Part, const FTransform& World, const FVector& Velocity, const FVector& Spin);
+
 	/** Where a building's first roof is (where its smoke rises); with no sections, where it stands. */
 	FVector RoofPoint(const AActor* Building);
 	void LogStats() const;
