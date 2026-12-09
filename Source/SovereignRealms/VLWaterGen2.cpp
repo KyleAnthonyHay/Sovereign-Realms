@@ -31,7 +31,9 @@ namespace
 	TAutoConsoleVariable<float> CVarMid(TEXT("vl.Water2.Mid"), 150.f, TEXT("m from the camera within which a wading unit leaves ripples"));
 	TAutoConsoleVariable<float> CVarFar(TEXT("vl.Water2.Far"), 340.f, TEXT("m from the camera within which a wading unit leaves a faint wide ring now and then (beyond: nothing)"));
 	TAutoConsoleVariable<float> CVarRate(TEXT("vl.Water2.Rate"), 1.f, TEXT("A scale of how many ripples and splashes a second are let through (near 30, mid 36, far 24, stepping in 8)"));
-	TAutoConsoleVariable<int32> CVarFluids(TEXT("vl.Water2.Fluids"), 2, TEXT("Niagara Fluids simulations (a patch of real ripples round troops wading near the camera) at once, at most (0 to 2); 0: none, the particles only"));
+	// (0 by default since 2026-12-09: the simulation runs and its normals are right (vl.Water2Info), but the patch still shows
+	// as a hard-edged blue square on the water at eye level; the particles are what is shown until that is cured)
+	TAutoConsoleVariable<int32> CVarFluids(TEXT("vl.Water2.Fluids"), 0, TEXT("Niagara Fluids simulations (a patch of real ripples round troops wading near the camera) at once, at most (0 to 2); 0: none, the particles only"));
 	TAutoConsoleVariable<float> CVarSim(TEXT("vl.Water2.Sim"), 32.f, TEXT("m from the camera within which wading troops get a simulation"));
 	TAutoConsoleVariable<float> CVarFallDist(TEXT("vl.Water2.FallDist"), 260.f, TEXT("m from the camera within which a fall's spray runs (a great fall's mist: twice that)"));
 
@@ -473,6 +475,9 @@ void UVLWaterGen2::TickSims(float Dt, const FVector& EyeAt)
 				Fx->SetVariableInt(TEXT("ResolutionMaxAxis"), SimCells);
 				Fx->SetVariableFloat(TEXT("BottomDepth"), -60.f);
 				Fx->SetVariableTextureRenderTarget(TEXT("NormalRT"), SimNormals[S.Slot]);
+				// (nothing of the system itself is drawn: the template's own water plane showed as a hard-edged blue square
+				// on the river. The simulation runs on; what is seen of it is its normals in the water's material)
+				Fx->SetRenderingEnabled(false);
 				PlaceLegs(EyeAt);
 				TArray<AActor*> Sources;
 				for (AStaticMeshActor* Leg : Legs)
