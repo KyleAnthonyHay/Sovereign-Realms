@@ -13,6 +13,7 @@
 #include "VLCatapult.h"
 #include "VLGameMode.h"
 #include "VLGrid.h"
+#include "VLWading.h"
 #include "VLFog.h"
 #include "VLGalleon.h"
 #include "VLTroopShip.h"
@@ -65,7 +66,8 @@ namespace
 	}
 }
 
-AVLKing::AVLKing()
+AVLKing::AVLKing(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UVLWadeMovement>(ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bTickEvenWhenPaused = true;        // (paused, only the menu's input is read: Tick)
@@ -5675,6 +5677,7 @@ void AVLKing::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	bRigPosedAtTick = false;
+	UpdateWading();
 	if (GetWorld()->IsPaused())
 	{
 		// the pause menu is up: only its input

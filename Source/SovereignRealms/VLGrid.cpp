@@ -4,6 +4,7 @@
 #include "VLBattle.h"
 #include "SovereignRealms.h"
 #include "VLForest.h"
+#include "VLMaps.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Components/StaticMeshComponent.h"
@@ -64,6 +65,11 @@ namespace
 		TEXT("1: the levels' hidden walls tagged Barrier block pawns again (round the meadows, along the rims, the lid over the forest floor), as before batch 4. 0: they stop nothing; the water wall alone keeps troops in. Read when a map opens"));
 	TAutoConsoleVariable<int32> CVarWaterWall(TEXT("vl.WaterWall"), 1,
 		TEXT("1: a wall nobody sees along every shore keeps troops out of the water (built with the path grid). 0: none (the grid still routes nobody into the water). Read when a map opens"));
+	// (2026-12-09, the owner: troops wade on the second-generation maps)
+	TAutoConsoleVariable<int32> CVarWade(TEXT("vl.Wade"), 1,
+		TEXT("1: on the second-generation maps (VLMaps::IsSecondGen) units walk in water up to vl.Wade.Depth deep: through the rivers on their beds, and the strip of shallows off a beach; the water wall stands where the bed drops. 0: no floor under water there either. Read when a map opens"));
+	TAutoConsoleVariable<float> CVarWadeDepth(TEXT("vl.Wade.Depth"), 85.f,
+		TEXT("The deepest water a unit wades in on a second-generation map, cm (the beds are made 25 to 75 cm deep where units cross and 100 or more where they do not). Read when a map opens"));
 	TAutoConsoleVariable<int32> CVarEdgeWall(TEXT("vl.EdgeWall"), 1,
 		TEXT("1: hidden walls round the map's ground, wherever it ends in nothing (not at water), stop pawns walking off the world (UVLGrid::BuildEdgeWall). 0: none. Read when a map opens"));
 	// (the dead zone audit, 2026-11-30: with the Barrier walls gone, troops dropped onto ground they could not leave)
@@ -191,6 +197,7 @@ void UVLGrid::Build()
 		Old->Destroy();             // (built again below, from the new grid)
 	}
 	WaterWall = nullptr;
+	WadeMax = CVarWade.GetValueOnGameThread() != 0 && VLMaps::IsSecondGen(World) ? FMath::Clamp(CVarWadeDepth.GetValueOnGameThread(), 0.f, 120.f) : 0.f;
 	const double T0 = FPlatformTime::Seconds();
 	const bool bParallel = CVarParallelGrid.GetValueOnGameThread() != 0;
 	Cell = FMath::Max(CellSize, 10.f);
@@ -363,6 +370,15 @@ void UVLGrid::Build()
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("GRID checksum %016llx (%d nodes, built %s)"), Checksum(), Nodes.Num(), bParallel ? TEXT("on worker threads") : TEXT("on the game thread"));
 	}
+	if (WadeMax > 0.f)
+	{
+		int32 Wading = 0;
+		for (const FNode& Node : Nodes)
+		{
+			Wading += WaterZ[Node.Cell] > Node.Z + 15.f ? 1 : 0;
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("GRID wading: a second-generation map, floors under up to %.0f cm of water are ground: %d node(s) in the water (vl.Wade, vl.Wade.Depth)"), WadeMax, Wading);
+	}
 	BuildWaterWall();
 	BuildTrapWall();
 	BuildEdgeWall();
@@ -526,7 +542,9 @@ void UVLGrid::BuildWaterWall()
 			for (int32 k = 0; k < Count[C]; ++k)
 			{
 				const float Z = Nodes[First[C] + k].Z;
-				bStand |= Z < W + UnitHeight + 40.f;
+				// (wading: a floor in the shallows is one to stand on; one deeper than a unit wades, where there is
+				// such a node at all, is not)
+				bStand |= Z < W + UnitHeight + 40.f && Z > W - WetLimit() - 5.f;
 				Cap = FMath::Min(Cap, Z - 50.f);
 			}
 			if (bStand)
@@ -546,17 +564,19 @@ void UVLGrid::BuildWaterWall()
 				for (int32 k = 0; k < Count[NI]; ++k)
 				{
 					const FNode& Node = Nodes[First[NI] + k];
-					if (Node.Region > 0 && Node.Z > W - 60.f && Node.Z < W + 300.f)
+					// (wading: the bed of the shallows beside it counts too, so the wall stands at their far edge)
+					if (Node.Region > 0 && Node.Z > W - FMath::Max(60.f, WadeMax + 10.f) && Node.Z < W + 300.f)
 					{
 						Top = FMath::Max(Top, Node.Z);
 						Low = FMath::Min(Low, Node.Z);
 					}
 				}
 			}
-			if (Top < W - 100.f)
+			if (Top < W - FMath::Max(100.f, WadeMax + 20.f))
 			{
 				continue;
 			}
+			// (wading: over the head of a unit that stands in the water beside it, and of one on the bank)
 			const float Hi = FMath::Min(Top + Over, Cap);
 			if (Hi <= W)
 			{
@@ -729,7 +749,7 @@ int32 UVLGrid::SampleFloors(UWorld* World, int32 C, const FCollisionQueryParams&
 					&& !Up.bStartPenetrating && Up.ImpactPoint.Z - FZ >= UnitHeight;
 				Inside += bRoom ? 0 : 1;
 			}
-			if (bRoom && WaterZ[C] > FZ + 15.f)
+			if (bRoom && WaterZ[C] > FZ + WetLimit())     // (deeper than a hand of water; where units wade, than they wade)
 			{
 				bRoom = false;
 				++Wet;
@@ -1472,7 +1492,19 @@ float UVLGrid::WaterLevelAt(const FVector& Point) const
 bool UVLGrid::Submerged(const FVector& Feet) const
 {
 	FIntPoint C;
-	return ToCell(FVector2D(Feet), C) && WaterZ[CellIdx(C)] > Feet.Z + 25.f && NodeAt(Feet, 60.f) == INDEX_NONE;
+	// (wading: only water deeper than a unit wades in drowns it, wherever the grid's nodes are)
+	return ToCell(FVector2D(Feet), C) && WaterZ[CellIdx(C)] > Feet.Z + FMath::Max(25.f, WadeMax + 10.f) && NodeAt(Feet, 60.f) == INDEX_NONE;
+}
+
+float UVLGrid::WadeDepthAt(const FVector& Feet) const
+{
+	FIntPoint C;
+	if (WadeMax <= 0.f || !IsBuilt() || !ToCell(FVector2D(Feet), C))
+	{
+		return 0.f;
+	}
+	const float Depth = WaterZ[CellIdx(C)] - Feet.Z;
+	return Depth > 5.f ? Depth : 0.f;
 }
 
 bool UVLGrid::WalkLine(int32 FromNode, const FVector2D& A, const FVector2D& B, int32 ToNode, ELineRule Rule, const uint32* Marks, uint32 MarkStamp) const
@@ -2616,7 +2648,7 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 		FHitResult Hit;
 		for (int32 Hop = 0; Hop < 40; ++Hop)
 		{
-			if (WaterZ[CellIdx(C)] > Z + 15.f)
+			if (WaterZ[CellIdx(C)] > Z + WetLimit())
 			{
 				return 0;       // (into the water: put back on land, AVLKing::UpdateSafety)
 			}

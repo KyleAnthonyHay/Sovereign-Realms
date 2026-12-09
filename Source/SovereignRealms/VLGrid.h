@@ -153,6 +153,19 @@ public:
 	float WaterLevelAt(const FVector& Point) const;
 	/** Is this point under water (a unit that fell in is put back on land)? */
 	bool Submerged(const FVector& Feet) const;
+	/**
+	 * (2026-12-09, the owner: wading on the second-generation maps, VLMaps::IsSecondGen; the beds' conventions:
+	 * WATER_GEN2.md / the batch's WATER_CONTRACT.md) The deepest water a unit walks in (cm): a floor under no more
+	 * water than this is ground like any other (a river's bed from bank to bank, the two columns of shallows off a
+	 * beach or a lake's shore), so units are routed and walk through it, and the water wall stands at the far edge of
+	 * the shallows, where the bed drops, not at the waterline. 0 on every other map (and with vl.Wade 0): no floor
+	 * under water, the wall on every shore, as it always was.
+	 */
+	float GetWadeMax() const { return WadeMax; }
+	/** How deep in water feet at this point stand (cm; the water's surface over them, less their height): 0 on dry
+	 *  ground, over the water (a bridge, a deck), and on every map without wading. An array read: cheap enough for
+	 *  every unit every frame (AVLKing::GetWadeDepth: the pace in water, the ripples round a wader). */
+	float WadeDepthAt(const FVector& Feet) const;
 
 	/**
 	 * A dead zone (the audit of 2026-11-30, after the levels' Barrier walls went): a piece of ground that is not the
@@ -274,6 +287,9 @@ private:
 	TArray<int32> First;       // per cell: its first node (they are stored highest first)
 	TArray<uint8> Count;
 	TArray<float> WaterZ;      // per cell: the water's surface, or far below
+	float WadeMax = 0.f;       // (2026-12-09) GetWadeMax: set when the grid is built
+	/** How far under the water a floor may lie and still be one: a hand of water, or the wading depth. */
+	float WetLimit() const { return FMath::Max(15.f, WadeMax); }
 	int32 Main = 0;
 	TArray<uint8> Major;       // per region: 1 it counts as the map (IsMajor)
 	int32 NumMajor = 1;

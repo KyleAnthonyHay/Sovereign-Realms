@@ -93,7 +93,7 @@ class SOVEREIGNREALMS_API AVLKing : public ACharacter
 	GENERATED_BODY()
 
 public:
-	AVLKing();
+	AVLKing(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());   // (its movement component: UVLWadeMovement)
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -185,6 +185,16 @@ public:
 	const TArray<FVector>& GetWaypoints() const { return Waypoints; }
 	/** The point of the ground under it. */
 	FVector GetFeet() const;
+	/**
+	 * (2026-12-09, wading on the second-generation maps: VLWading.h, UVLGrid::GetWadeMax) How deep its feet stand in
+	 * water, cm: 0 on dry ground, aboard a ship, on a bridge, and on every map without wading. Kept up to date every
+	 * frame on every machine (the host's units and a joining game's copies alike, from where the unit is: nothing is
+	 * sent), so the looks may read it (the ripples and splashes round a wader: with GetVelocity() for "moving").
+	 */
+	float GetWadeDepth() const { return WadeDepth; }
+	bool IsWading() const { return WadeDepth > 15.f; }
+	/** What its walking speed is multiplied by where it stands (1 out of the water; UVLWadeMovement::GetMaxSpeed). */
+	float GetWadePace() const;
 	/** An archer: stands behind the melee in a formation, and can man the watch tower. */
 	bool IsRanged() const { const EVLUnitKind K = KindId(); return K == EVLUnitKind::Archer || K == EVLUnitKind::Jonathan || K == EVLUnitKind::Spy; }     // (the Spy: its weak bow, VLRules::Spy*)
 	/** Can the player take control of it (play it in POV)? Only the heroes, King David and Jonathan, and the Spy (the
@@ -1497,6 +1507,8 @@ private:
 	bool bHasSafe = false;
 	float SafeTimer = 0.f;
 	float WetTime = 0.f;
+	float WadeDepth = 0.f, WadeMax = 0.f;   // (GetWadeDepth; the map's wading depth, UVLGrid::GetWadeMax)
+	void UpdateWading();
 	float TrapTime = 0.f;       // how long it has stood on ground off the map (UVLGrid::OffMap): UpdateSafety
 	void UpdateSafety(float DeltaSeconds);
 	void UpdateMovementSleep();
