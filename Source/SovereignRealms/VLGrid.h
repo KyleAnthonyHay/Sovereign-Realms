@@ -21,7 +21,10 @@ struct FCollisionQueryParams;
  *    capsule fits there clear of everything taller than a step (walls, fences, trunks, the faces of cliffs), and if
  *    it is not under water (the meshes tagged Water are asked where their surface lies);
  *  - nodes of neighbouring cells are joined where the step between them is at most StepHeight (the 50 cm block
- *    of the voxel ground); a diagonal only where both cells beside it are joined too (no cutting corners).
+ *    of the voxel ground); a diagonal only where both cells beside it are joined too (no cutting corners);
+ *  - (2026-12-09) side by side floors of the terrain further apart than a step but within HopHeight (a ledge of two
+ *    blocks) are joined by a HOP: the units that jump take it (jumping up, stepping off down), at a cost, the others
+ *    do not; a route never straightens across one (the corners either side of it tell the walker where to jump).
  * Everything else is the main game's: regions of connected ground, one search outward from the goal that serves a
  * whole group, routes kept off walls where there is room and pulled straight to a few corners, clicks on a roof /
  * cliff / water taken to the nearest ground the walker can reach, formation slots moved onto standable ground.
@@ -82,6 +85,9 @@ public:
 		int32 Region = 0;
 		int32 Nb[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 		bool bNearWall = false;
+		/** (2026-12-09) Bit n: the join Nb[n] (a side, never a diagonal) is a HOP, a ledge of the terrain higher than a
+		 *  step and no higher than HopHeight: jumped up, stepped off down. Only walkers that can jump take it. */
+		uint8 HopMask = 0;
 	};
 
 	int32 NumNodes() const { return Nodes.Num(); }
@@ -121,9 +127,18 @@ public:
 	 * (the goal itself is not appended: the caller adds each walker's own slot). OutGoals[i] is where its route ends:
 	 * the goal, or for a walker cut off from it the nearest point its own ground comes to it.
 	 */
-	bool FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal, TArray<TArray<FVector>>& OutPaths, TArray<FVector>* OutGoals = nullptr);
-	/** One walker's corners, the goal (or the nearest point it can reach) appended. */
-	bool FindPath(const FVector& From, const FVector& Goal, TArray<FVector>& OutPath);
+	bool FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal, TArray<TArray<FVector>>& OutPaths, TArray<FVector>* OutGoals = nullptr, bool bHop = true);
+	/** One walker's corners, the goal (or the nearest point it can reach) appended. bHop false: a walker that cannot
+	 *  jump (the catapult): no hops, and "cut off" means cut off on foot. */
+	bool FindPath(const FVector& From, const FVector& Goal, TArray<FVector>& OutPath, bool bHop = true);
+	/**
+	 * (2026-12-09, "it should know that it can jump") Does this route go up or down a hop (a ledge only a jump
+	 * climbs)? Two of its points (From first) a cell or so apart and more than a step apart in height: a route the
+	 * grid made for a walker that jumps. AVLKing::FollowPath plans again on foot for one that cannot.
+	 */
+	bool HasHop(const FVector& From, TConstArrayView<FVector> Points) const;
+	/** How many hops the grid has (the joins over ledges of the terrain that only a jump climbs). */
+	int32 NumHopJoins() const { return NumHops; }
 	/**
 	 * (Windows pass, batch 4) Routes that are about to be asked for one after another with FindPath (the commander
 	 * weighing the ways round for a raid: a score of searches across the map in one frame), searched now side by side
@@ -196,7 +211,10 @@ public:
 	 *  each edge of its nodes: vl.DeadZones at X Y [R] (with vl.TrapWall 0 before the map opens: as the level is). */
 	void DebugDeadZones(const FBox2D& Area) const;
 
-	/** Draws the nodes round a point for a while (green open, yellow beside a wall): vl.Grid. */
+	/** (2026-12-09) Logs the hops nearest a point (their lower and higher ends, how high): vl.HopList [X Y [N]]. */
+	void LogHops(const FVector2D& Near, int32 Max) const;
+	/** Draws the nodes round a point for a while (green open, yellow beside a wall, blue a hop's end, a line up each
+	 *  hop): vl.Grid. */
 	void DebugDraw(const FVector& Around, float Radius, float Seconds) const;
 	/**
 	 * (2026-12-09, Highcliff's east bridge: troops could not cross it, its island end landing on a terrace boxed in by
@@ -225,6 +243,24 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float WallPenalty = 1.5f;
 
+	/**
+	 * (2026-12-09, the owner on Highcliff: "it should know that it can jump and incorporate that in its pathfinding")
+	 * The tallest ledge of the terrain a unit jumps up: two blocks. Two side-by-side floors of the terrain (the
+	 * actors tagged Ground: never a roof, a wall, a fence, a deck, a prop) further apart in height than a step and no
+	 * further than this are joined as a HOP, if there is headroom over the lower one for the jump. A hop is jumped up
+	 * and stepped off down (AVLKing::AutoSteer), by the units whose jump clears it (AVLKing::CanHop: every troop and
+	 * hero, 1.12 m and 1.21 m; not the catapult, which does not jump). vl.Hops 0 (before the map opens): none.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float HopHeight = 100.f;
+
+	/** What a hop costs a route, in cells of walking, over the cell itself: up (a jump), down (a step off). A way round
+	 *  on foot is taken if it is no longer than this. */
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float HopUpCost = 8.f;
+	UPROPERTY(EditAnywhere, Category = "Voxel")
+	float HopDownCost = 4.f;
+
 private:
 	/** One cell's floors, found as the class comment says, highest first into OutZ (room for MaxLayers); returns how
 	 *  many. Reads the world and this grid only (it runs on worker threads: SampleCells). */
@@ -244,22 +280,44 @@ private:
 	FIntPoint CellOf(int32 Node) const { const int32 C = Nodes[Node].Cell; return FIntPoint(C % DimX, C / DimX); }
 	FVector2D CellCentre(const FIntPoint& C) const { return Origin + (FVector2D(C) + 0.5f) * Cell; }
 	bool InGrid(const FIntPoint& C) const { return C.X >= 0 && C.Y >= 0 && C.X < DimX && C.Y < DimY; }
-	bool Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts);
-	bool FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Starts);
+	bool Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts, bool bHop = true);
+	bool FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Starts, bool bHop = true);
+
+	// ---- (2026-12-09) hops: the joins over ledges a jump climbs (HopHeight)
+	/** Node I's four sides joined: a step to the neighbouring cell's nearest floor (as ever), else a hop to its nearest
+	 *  floor of the terrain within HopHeight. A hop is only checked (terrain both ends, headroom: HopOk) from its lower
+	 *  end; the higher end takes it on trust, and FixHops drops it there if the lower one did not. Writes node I only. */
+	void JoinSides(int32 I, UWorld* World, const FCollisionQueryParams& Params, const TSet<const UPrimitiveComponent*>& Ground, bool bHops);
+	/** Node I's diagonals (between two sides joined by steps, never round a hop) and its wall flag. Writes node I only. */
+	void JoinDiagonals(int32 I);
+	/** Are both floors the terrain, with room over the lower one for the jump? (Scene queries: worker threads too.) */
+	bool HopOk(UWorld* World, const FCollisionQueryParams& Params, const TSet<const UPrimitiveComponent*>& Ground, int32 Low, int32 High) const;
+	/** Hops that do not go both ways are dropped (the cells Lo..Hi; all of them if Hi.X < 0); NumHops counted afresh,
+	 *  and the regions on foot (FootRegion) made again after the caller's LabelRegions. */
+	void FixHops(const FIntPoint& Lo, const FIntPoint& Hi);
+	void LabelFootRegions();
+	/** A node's piece of ground on foot (without hops): FootRegion's, or the region itself when the grid has no hops. */
+	int32 FootOf(int32 Node) const { return FootRegion.Num() == Nodes.Num() ? FootRegion[Node] : Nodes[Node].Region; }
+	/** NearestNode for a piece of ground on foot (FootOf). */
+	int32 NearestFoot(const FVector& Point, int32 MaxRing, int32 Foot) const;
+	TArray<int32> FootRegion;  // per node: its piece of ground on foot (empty: the grid has no hops)
+	int32 NumHops = 0;
+	bool bHopsOn = true;       // vl.Hops, when the grid was built
 	void SyncSearchArrays();
 	// (Windows pass, batch 1) the last one-walker searches: the corners StringPull gave between two nodes
 	struct FRouteMemo
 	{
 		int32 From = INDEX_NONE, To = INDEX_NONE;
 		bool bFound = false;
+		bool bHop = true;       // (a route of a walker that jumps)
 		TArray<FVector> Corners;
 		uint64 Used = 0;
 	};
 	static constexpr int32 MemoSize = 96;
 	TArray<FRouteMemo> Memo;
 	uint64 MemoClock = 0;
-	const FRouteMemo* FindMemo(int32 From, int32 To);
-	void AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& Corners);
+	const FRouteMemo* FindMemo(int32 From, int32 To, bool bHop = true);
+	void AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& Corners, bool bHop = true);
 	TArray<uint8> NearWall;     // per node: FNode::bNearWall, for the search's inner loop
 	TArray<FIntPoint> NodeCellXY;   // per node: its cell's column and row (FNode::Cell % DimX, / DimX), for the heuristic
 	TArray<uint32> StartMark;   // per node: a start the running search has still to reach (== Stamp)
