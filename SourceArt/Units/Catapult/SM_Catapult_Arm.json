@@ -1,0 +1,32 @@
+{
+ "name": "SM_Catapult_Arm",
+ "quads": 270,
+ "slots": [
+  "metal",
+  "plank",
+  "rope",
+  "stone_dark",
+  "wood"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.35,
+   -0.465,
+   -0.244
+  ],
+  [
+   0.35,
+   2.07,
+   0.285
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Arm",
+ "pivot": [
+  0.0,
+  -0.3,
+  1.6
+ ]
+}

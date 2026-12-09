@@ -1,0 +1,28 @@
+{
+ "name": "SM_Catapult_Rope",
+ "quads": 48,
+ "slots": [
+  "rope"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.022,
+   -0.022,
+   0.0
+  ],
+  [
+   0.022,
+   0.022,
+   1.0
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Rope",
+ "pivot": [
+  0.0,
+  1.15,
+  1.17
+ ]
+}

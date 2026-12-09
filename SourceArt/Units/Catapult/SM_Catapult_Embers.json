@@ -1,0 +1,28 @@
+{
+ "name": "SM_Catapult_Embers",
+ "quads": 48,
+ "slots": [
+  "ember"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.212,
+   1.588,
+   0.215
+  ],
+  [
+   0.216,
+   1.906,
+   0.435
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Embers",
+ "pivot": [
+  0.0,
+  -0.3,
+  1.6
+ ]
+}

@@ -1,0 +1,29 @@
+{
+ "name": "SM_Catapult_Crank",
+ "quads": 30,
+ "slots": [
+  "metal",
+  "wood"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.341,
+   -0.055,
+   -0.055
+  ],
+  [
+   -0.02,
+   0.055,
+   0.238
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Crank",
+ "pivot": [
+  -0.64,
+  1.15,
+  1.02
+ ]
+}

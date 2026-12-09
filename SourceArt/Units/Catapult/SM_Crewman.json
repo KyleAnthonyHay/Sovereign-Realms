@@ -1,0 +1,186 @@
+{
+ "height": 1.75,
+ "radius": 0.42,
+ "voxel": 0.0125,
+ "elbow_l": 14.0,
+ "elbow_r": 33.0,
+ "cape": {
+  "cols": 0,
+  "rows": 0
+ },
+ "has_sheath": false,
+ "parts": {
+  "Body": {
+   "mesh": "SM_Crewman_Body",
+   "pivot": [
+    0.0,
+    0.0,
+    0.7
+   ],
+   "parent": ""
+  },
+  "Chest": {
+   "mesh": "SM_Crewman_Chest",
+   "pivot": [
+    0.0,
+    0.0,
+    0.9125
+   ],
+   "parent": "Body"
+  },
+  "Head": {
+   "mesh": "SM_Crewman_Head",
+   "pivot": [
+    0.0,
+    0.0,
+    1.3
+   ],
+   "parent": "Chest"
+  },
+  "ArmL": {
+   "mesh": "SM_Crewman_ArmL",
+   "pivot": [
+    0.3125,
+    0.0,
+    1.25
+   ],
+   "parent": "Chest"
+  },
+  "ForeL": {
+   "mesh": "SM_Crewman_ForeL",
+   "pivot": [
+    0.34906,
+    0.0,
+    0.95224
+   ],
+   "parent": "ArmL"
+  },
+  "ArmR": {
+   "mesh": "SM_Crewman_ArmR",
+   "pivot": [
+    -0.3125,
+    0.0,
+    1.25
+   ],
+   "parent": "Chest"
+  },
+  "ForeR": {
+   "mesh": "SM_Crewman_ForeR",
+   "pivot": [
+    -0.34386,
+    0.0,
+    0.95164
+   ],
+   "parent": "ArmR"
+  },
+  "HandR": {
+   "mesh": "SM_Crewman_HandR",
+   "pivot": [
+    -0.3698,
+    -0.16863,
+    0.70481
+   ],
+   "parent": "ForeR"
+  },
+  "LegL": {
+   "mesh": "SM_Crewman_LegL",
+   "pivot": [
+    0.15,
+    0.0,
+    0.675
+   ],
+   "parent": ""
+  },
+  "ShinL": {
+   "mesh": "SM_Crewman_ShinL",
+   "pivot": [
+    0.15,
+    0.0,
+    0.35
+   ],
+   "parent": "LegL"
+  },
+  "LegR": {
+   "mesh": "SM_Crewman_LegR",
+   "pivot": [
+    -0.15,
+    0.0,
+    0.675
+   ],
+   "parent": ""
+  },
+  "ShinR": {
+   "mesh": "SM_Crewman_ShinR",
+   "pivot": [
+    -0.15,
+    0.0,
+    0.35
+   ],
+   "parent": "LegR"
+  },
+  "GripL": {
+   "mesh": "",
+   "pivot": [
+    0.39324,
+    -0.11619,
+    0.60266
+   ],
+   "parent": "ForeL"
+  },
+  "GripR": {
+   "mesh": "",
+   "pivot": [
+    -0.37198,
+    -0.24229,
+    0.66022
+   ],
+   "parent": "HandR"
+  }
+ },
+ "sword": {
+  "blade_dir": [
+   0.05693,
+   -0.83867,
+   0.54166
+  ],
+  "has_sheath": false,
+  "length": 0.6,
+  "grip": [
+   -0.37198,
+   -0.24229,
+   0.66022
+  ],
+  "tip": [
+   -0.33782,
+   -0.7455,
+   0.98521
+  ],
+  "sheath_dir": [
+   0.05693,
+   -0.83867,
+   0.54166
+  ],
+  "sheath_pos": [
+   -0.37198,
+   -0.24229,
+   0.66022
+  ],
+  "delta": [
+   [
+    1.0,
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    1.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.0,
+    1.0
+   ]
+  ]
+ }
+}

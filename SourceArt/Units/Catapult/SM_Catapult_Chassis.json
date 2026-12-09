@@ -1,0 +1,35 @@
+{
+ "name": "SM_Catapult_Chassis",
+ "quads": 1352,
+ "slots": [
+  "cloth",
+  "metal",
+  "plank",
+  "rope",
+  "stone_dark",
+  "wood",
+  "wood_dark",
+  "wood_end"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -1.04,
+   -1.47,
+   0.255
+  ],
+  [
+   1.04,
+   1.673,
+   2.58
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Chassis",
+ "pivot": [
+  0.0,
+  0.0,
+  0.0
+ ]
+}

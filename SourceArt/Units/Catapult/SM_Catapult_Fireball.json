@@ -1,0 +1,23 @@
+{
+ "name": "SM_Catapult_Fireball",
+ "quads": 165,
+ "slots": [
+  "ember",
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.219,
+   -0.203,
+   -0.239
+  ],
+  [
+   0.208,
+   0.218,
+   0.235
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

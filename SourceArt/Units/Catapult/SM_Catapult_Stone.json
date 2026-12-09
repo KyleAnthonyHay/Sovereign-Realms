@@ -1,0 +1,28 @@
+{
+ "name": "SM_Catapult_Stone",
+ "quads": 119,
+ "slots": [
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.223,
+   1.525,
+   0.057
+  ],
+  [
+   0.253,
+   1.993,
+   0.392
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Stone",
+ "pivot": [
+  0.0,
+  -0.3,
+  1.6
+ ]
+}

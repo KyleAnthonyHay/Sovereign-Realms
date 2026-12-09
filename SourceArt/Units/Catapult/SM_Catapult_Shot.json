@@ -1,0 +1,28 @@
+{
+ "name": "SM_Catapult_Shot",
+ "quads": 123,
+ "slots": [
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.182,
+   -0.168,
+   -0.187
+  ],
+  [
+   0.176,
+   0.176,
+   0.153
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Shot",
+ "pivot": [
+  0.0,
+  1.5,
+  1.1
+ ]
+}

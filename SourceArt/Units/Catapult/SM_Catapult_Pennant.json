@@ -1,0 +1,28 @@
+{
+ "name": "SM_Catapult_Pennant",
+ "quads": 48,
+ "slots": [
+  "cloth"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.017,
+   0.0,
+   -0.14
+  ],
+  [
+   0.017,
+   0.595,
+   0.14
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Pennant",
+ "pivot": [
+  0.58,
+  -0.275,
+  2.34
+ ]
+}
