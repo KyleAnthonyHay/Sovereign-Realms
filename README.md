@@ -248,6 +248,15 @@ and a swordsman put down inside it, King David told to walk home from a ledge). 
 running game; `vl.DeadZones at X Y [R]` logs the cells round a point (floors, regions, posts) and how the search goes
 over each edge there.
 
+**Every bridge is a way over** (2026-12-09, Highcliff's east bridge: troops could not cross it). The path grid is the
+only pathfinding (no navmesh): a bridge is walkable when its deck's collision gives floors and both ends meet ground a
+step (58 cm) from them. `UVLGrid::CheckBridges` (`vl.Bridges`, and in the log whenever the grid is built, but not in a
+Shipping build) takes every actor tagged `Name:Bridge` and walks from 8 m past one end to 8 m past the other; more than
+twice the straight line plus 20 m is `GRID bridge ...: CUT`, naming the end that does not land. A map's builder runs it
+after placing a bridge. It was the terrain, not the game's mode: a DEV MODE and a normal or online match build the
+same grid, and the east bridge's island end lands on a terrace boxed in by a 2 to 4 m rise with no ramp (the west
+bridge, team 0's, has one).
+
 ## Platforms
 
 The game is made on a Mac (Apple Silicon) and also builds and runs on Windows. One project, one engine version on
