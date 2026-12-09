@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+class UWorld;
+
 /** What a map is for: a battle (New Game, and the maps a multiplayer host can pick), a sandbox (New Game only), or a test
  *  set-up (a battle map with both sides maxed out and the dev tools, VLDevTools.h: for saves and vl.Map. New Game does
  *  not show these as cards: its DEV MODE switch opens any battle map so, AVLHUD::OpenMatch). */
@@ -31,6 +33,10 @@ struct FVLMap
 	EVLMapKind Kind;
 	/** Where it stands in New Game, left to right then down (smaller first; gaps of 10 leave room). */
 	int32 MenuOrder;
+	/** The map's generation (the owner, 2026-12-09): 1 = first (the maps older than Haven Sound), 2 = second (the maps
+	 *  made after Lanternwick Vale: the Water System's water, wading: Docs/UE59/WATER_GEN2.md), 0 = neither (Haven
+	 *  Sound and Lanternwick Vale themselves: left as they are). Only generation 2 gets the new water and its rules. */
+	int32 Gen = 0;
 };
 
 namespace VLMaps
@@ -50,6 +56,10 @@ namespace VLMaps
 	TArray<int32> InMenuOrder();
 	/** The picture's object path: a Test entry shows the picture of its level's own entry. */
 	FString ThumbObjectPath(int32 Index);
+	/** The generation (FVLMap::Gen) of the level that world has open; 0 for a level not in the table. */
+	int32 GenOf(const UWorld* World);
+	/** That world's level is a second-generation map: the Water System's water, wading in shallows and rivers. */
+	inline bool IsSecondGen(const UWorld* World) { return GenOf(World) == 2; }
 	/** One line per map for the log (vl.Maps): index, key, kind, level, name. Tools read it. */
 	void LogAll();
 }
