@@ -272,7 +272,7 @@ def m_water():
                                                   ("RippleFar", g.scalar("RippleFar", 60000.0))], F3, "normal")
     g.out(nrm, MP.MP_NORMAL)
     f = g.custom(hlsl("water_foam"), [("Shore", shore), ("FoamA", fa), ("FoamB", fb), ("T", t), ("Wash", g.scalar("FoamWash", 2.2)), ("Near", g.scalar("FoamNear", 20.0)),
-                                      ("Far", g.scalar("FoamFar", 60.0)), ("Flecks", g.scalar("FoamFlecks", 0.5)), ("Rapids", g.scalar("Rapids", 0.0))], F1, "foam")
+                                      ("Far", g.scalar("FoamFar", 60.0)), ("Flecks", g.scalar("FoamFlecks", 0.5)), ("Rapids", g.scalar("Rapids", 0.0)), ("Soft", g.vector("FoamSoft", (0.30, 0.66, 0.0)))], F1, "foam")
     c = g.custom("return lerp(Deep.rgb, FoamCol.rgb, F);", [("F", f), ("Deep", g.vector("SurfaceTint", (0.004, 0.012, 0.022))),
                                                            ("FoamCol", g.vector("FoamColor", (0.86, 0.90, 0.93)))], F3, "colour")
     g.out(c, MP.MP_BASE_COLOR)
@@ -280,7 +280,7 @@ def m_water():
     g.out(g.custom("return lerp(Calm, 0.7, F);", [("F", f), ("Calm", g.scalar("Roughness", 0.09))], F1, "roughness"), MP.MP_ROUGHNESS)
     g.out(g.scalar("Specular", 0.255), MP.MP_SPECULAR)
     slw = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput)
-    sc = g.custom(hlsl("water_scatter"), [("Shore", shore), ("FoamA", fa), ("F", f), ("Aerated", g.scalar("Aerated", 16.0)),
+    sc = g.custom(hlsl("water_scatter"), [("Shore", shore), ("FoamA", fa), ("F", f), ("Aerated", g.scalar("Aerated", 16.0)), ("Churn", g.scalar("Churn", 0.6)),
                                           ("Scatter", g.vector("Scatter", (0.02, 0.10, 0.20, 0.012))), ("ScatterShore", g.vector("ScatterShore", (0.10, 0.52, 0.56)))], F3, "scatter")
     mel.connect_material_expressions(sc, "", slw, "ScatteringCoefficients")
     ab = g.custom("return A.rgb * A.a;", [("A", g.vector("Absorb", (0.55, 0.12, 0.05, 0.012)))], F3, "absorb")
@@ -299,7 +299,8 @@ def m_cloud():
                                  ("Block", g.scalar("Block", 4000.0)), ("Bottom", g.scalar("Bottom", 21000.0)), ("Top", g.scalar("Top", 76000.0)),
                                  ("Thresh", g.scalar("Thresh", 0.52)), ("Density", g.scalar("Density", 0.06)), ("Centre", g.vector("Centre", (0.0, -40000.0, 0.0))),
                                  ("Radius", g.scalar("Radius", 900000.0)), ("Open", g.scalar("Open", 0.35)),
-                                 ("Cap", g.vector("Cap", (0.0, 0.0, 0.0, 0.0))), ("Sun", g.vector("Sun", (0.0, -1.0, 1.0, 0.0))), ("CapBottom", g.scalar("CapBottom", 12000.0))], F1, "blocky cloud")
+                                 ("Cap", g.vector("Cap", (0.0, 0.0, 0.0, 0.0))), ("Rough", g.scalar("Rough", 0.3)), ("Heap", g.scalar("Heap", 0.7)),
+                                 ("CapH", g.scalar("CapH", 9000.0)), ("CapDensity", g.scalar("CapDensity", 0.02)), ("Sun", g.vector("Sun", (0.0, -1.0, 1.0, 0.0))), ("CapBottom", g.scalar("CapBottom", 12000.0))], F1, "blocky cloud")
     g.out(g.vector("Albedo", (0.86, 0.87, 0.9)), MP.MP_BASE_COLOR)
     # (a deck this thick is lit under by what the sea and the land throw back up: its own grey, where there is cloud)
     g.out(g.custom("return A.rgb * step(0.000001, D);", [("A", g.vector("Ambient", (0.0, 0.0, 0.0))), ("D", d)], F3, "ambient"), MP.MP_EMISSIVE_COLOR)
@@ -360,7 +361,9 @@ def scene_materials():
 def cloud_instance():
     cx, cy = LAYOUT.get("cloud_centre", [0.0, 400.0])
     return mi_set(instance("MI_%s_Cloud" % NAME, eal.load_asset(MAT + "/M_Ref_Cloud"), MESH),
-                  dict(Tile=P["cloud_tile"], Block=P["cloud_block"], Bottom=P["cloud_bottom"] * 100000.0, Top=(P["cloud_bottom"] + P["cloud_height"]) * 100000.0,
+                  dict(Tile=P["cloud_tile"], Block=P["cloud_block"], Bottom=P.get("cloud_deck", P["cloud_bottom"]) * 100000.0, Top=(P["cloud_bottom"] + P["cloud_height"]) * 100000.0,
+                       Rough=P.get("cloud_rough", 0.3), Heap=P.get("cloud_heap", 0.7), CapH=(P.get("cloud_cap") or {}).get("height", 90.0) * 100.0,
+                       CapDensity=(P.get("cloud_cap") or {}).get("density", 0.02),
                        Thresh=P["cloud_thresh"], Density=P["cloud_density"], Radius=P.get("cloud_radius", 900000.0), Open=P.get("cloud_open", 0.35),
                        CapBottom=(P.get("cloud_cap") or {}).get("bottom", 120.0) * 100.0),
                   dict(Wind=(P["cloud_wind"][0], P["cloud_wind"][1], 0.0), Albedo=P["cloud_albedo"], Centre=(cx * 100.0, -cy * 100.0, 0.0),
@@ -412,6 +415,10 @@ def is_water(name):
     return "Ocean" in name or "River" in name
 
 
+def is_gobo(name):
+    return "Gobo" in name
+
+
 def import_mesh(path):
     name = os.path.splitext(os.path.basename(path))[0]
     if eal.does_asset_exist(MESH + "/" + name):
@@ -420,7 +427,7 @@ def import_mesh(path):
     task.filename = path
     task.destination_path = MESH
     task.automated, task.replace_existing, task.save = True, True, False
-    task.options = pipeline(not is_water(name))
+    task.options = pipeline(not (is_water(name) or is_gobo(name)))
     tools.import_asset_tasks([task])
     sm = eal.load_asset(MESH + "/" + name)
     if not isinstance(sm, unreal.StaticMesh):
@@ -526,7 +533,7 @@ def lighting():
     fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, P.get("fog_z", 0.0) * 100.0), label="Fog", folder="Light")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
     setp(fc, fog_density=P["fog_density"], fog_height_falloff=P["fog_falloff"], start_distance=P["fog_start"], fog_max_opacity=P["fog_max_opacity"],
-         fog_inscattering_luminance=lc(P["fog_inscatter"]), directional_inscattering_luminance=lc(P["fog_dir"]),
+         fog_cutoff_distance=P.get("fog_cutoff", 0.0), fog_inscattering_luminance=lc(P["fog_inscatter"]), directional_inscattering_luminance=lc(P["fog_dir"]),
          directional_inscattering_exponent=P["fog_dir_exp"], directional_inscattering_start_distance=4000.0,
          enable_volumetric_fog=True, volumetric_fog_scattering_distribution=P["vol_g"], volumetric_fog_albedo=c8(P["vol_albedo"]),
          volumetric_fog_extinction_scale=P["vol_extinction"], volumetric_fog_distance=P["vol_distance"])
@@ -603,6 +610,10 @@ def level():
             name = f[:-4]
             water = is_water(name)
             a = static(MESH + "/" + name, "Water" if water else "Terrain", pos=(0, 0, LAYOUT.get("water_z", 0.0) if water else 0.0), shadow=not water)
+            if a and is_gobo(name):                              # (never drawn; its shadow is: the shafts)
+                a.set_actor_hidden_in_game(True)
+                setp(a.static_mesh_component, cast_hidden_shadow=True, affect_dynamic_indirect_lighting=False, affect_distance_field_lighting=False,
+                     visible_in_ray_tracing=False)
             if a and "Scrub" in name:
                 setp(a.static_mesh_component, world_position_offset_disable_distance=20000)
     bed = static("/Engine/BasicShapes/Plane", "Water", pos=(0, 0, LAYOUT.get("seabed_z", -40.0)), scale=(20000, 20000, 1), label="Seabed", shadow=False)

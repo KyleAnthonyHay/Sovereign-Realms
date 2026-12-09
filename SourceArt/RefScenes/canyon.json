@@ -90,8 +90,8 @@
   }
  },
  "sun": {
-  "bearing": 24.0,
-  "elevation": 47.0
+  "bearing": 62.0,
+  "elevation": 36.0
  },
  "shore": {
   "x0": -384.0,
@@ -106,21 +106,27 @@
  ],
  "meshes": {
   "SM_Canyon_Near": {
-   "top": 342761,
-   "side": 251052
+   "top": 301584,
+   "side": 241730
   },
   "SM_Canyon_Far": {
-   "top": 122673,
-   "side": 83810
+   "top": 96179,
+   "side": 73299
   },
   "SM_Canyon_Scrub": {
-   "scrub": 106410
+   "scrub": 360015
+  },
+  "SM_Canyon_Crags": {
+   "side": 17160
+  },
+  "SM_Canyon_Gobo": {
+   "side": 5952
   },
   "SM_Canyon_River": {
    "river": 272000
   }
  },
- "scrub": 21282,
+ "scrub": 12873,
  "water_z": 0.0,
  "seabed_z": -6.0,
  "cloud_centre": [

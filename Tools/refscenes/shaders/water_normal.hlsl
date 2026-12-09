@@ -11,7 +11,7 @@ for (int i = 0; i < 4; i++)
     float ph = k * dot(dirs[i], p) - sqrt(9.8 * k) * T * Speed;
     g += dirs[i] * (A[i] * k * cos(ph));
 }
-g *= VC.a;
+// (the far sheet's points do not move, but it is shaded with the same swell: no seam where the fine grid ends)
 float2 r = (N1.xy * 2.0 - 1.0) * Ripple + (N2.xy * 2.0 - 1.0) * Ripple * 0.7 + (N3.xy * 2.0 - 1.0) * Ripple * 0.5;
 r *= lerp(1.0, 0.4, saturate(distance(Cam, WP) / RippleFar));
 return normalize(float3(-g.x - r.x, -g.y + r.y, 1.0));

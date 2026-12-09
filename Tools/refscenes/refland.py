@@ -51,7 +51,7 @@ class Grid:
         return (ndimage.distance_transform_edt(mask) - ndimage.distance_transform_edt(~mask)) * self.cell
 
 
-def strata_cliff(g, d, top, seed=0, lift=2.5, base=0.16, ledge=0.24, ledge_w=(0.8, 3.2), rough=0.5, zmax=None, widen=None, tiers=()):
+def strata_cliff(g, d, top, seed=0, lift=2.5, base=0.16, ledge=0.24, ledge_w=(0.8, 3.2), rough=0.5, zmax=None, widen=None, tiers=(), crevice=0.0):
     """The height a cliff reaches d metres inside its coast: sheer lifts of `lift` metres (varied), each set back a
     little from the one below, now and then by a ledge; ragged by the column. Capped by `top` (the plateau)."""
     zmax = float(top.max()) if zmax is None else zmax
@@ -61,6 +61,9 @@ def strata_cliff(g, d, top, seed=0, lift=2.5, base=0.16, ledge=0.24, ledge_w=(0.
     rag = (g.noise(2.2, seed + 3, 2) - 0.5) * 2.0 * rough + (g.noise(9.0, seed + 5, 2) - 0.5) * 2.4 * rough
     rag = rag + (g.noise(24.0, seed + 7, 2) - 0.5) * 3.2 * rough                      # buttresses and bays
     rag = rag + (rdkit.hash2(np.floor(g.X / 1.0).astype(np.int64), np.floor(g.Y / 1.0).astype(np.int64), seed + 9) - 0.5) * 0.8 * rough   # metre columns: organ pipes
+    if crevice:                                                    # narrow clefts running up the face, deep
+        cv = g.noise(7.0, seed + 13, 2)
+        rag = rag - np.clip(1.0 - np.abs(cv - 0.5) * 16.0, 0, 1) * crevice
     rng = np.random.default_rng(seed)
     out = rough * 1.6 + 0.5 * sum(tw * share for (_, tw, share) in tiers)      # (the brow stays about where the coast was drawn)
     z = 0.0
@@ -226,6 +229,83 @@ def ocean_grid(near=(-520.0, -260.0, 520.0, 900.0), cell=2.0, far=60000.0):
     idx = (np.arange(n, dtype=np.uint32)[:, None] * 4 + np.array([0, 1, 2, 0, 2, 3], np.uint32)).reshape(-1)
     z2 = np.zeros((n * 4, 2), np.float32)
     return P4, np.tile(np.array([0, 0, 1], np.float32), (n * 4, 1)), z2, z2, z2, C4, idx
+
+
+def crags(g, H, tint, rng, sub, overhang=0.10, column=0.03, min_drop=5.0):
+    """What a heightfield cannot be: slabs that hang out of a cliff's face over the ground below, and columns standing on
+    its ledges. Boxes (with under faces), the rock's own tint. sub: where (a bool mask). Returns one slot's arrays, count."""
+    Hl = np.where(H > 0, H, 0.0)
+    C, S, T = [], [], []
+    for (dx, dy) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nb = np.roll(Hl, (-dx, -dy), axis=(0, 1))
+        drop = nb - Hl
+        pick = (drop > min_drop) & sub & (rng.random(H.shape) < overhang)
+        pick[:2, :] = pick[-2:, :] = False                           # (np.roll wraps: nothing at the grid's edge)
+        pick[:, :2] = pick[:, -2:] = False
+        i, j = np.nonzero(pick)
+        n = len(i)
+        if not n:
+            continue
+        top = nb[i, j] - rng.uniform(0.5, 1.0, n) * drop[i, j] * rng.uniform(0.1, 0.7, n)
+        hgt = rng.choice([1.0, 1.5, 2.0, 3.0, 4.0], n)
+        wid = rng.choice([0.5, 1.0, 1.0, 1.5, 2.0], n)
+        out = rng.choice([0.5, 0.75, 1.0, 1.5], n)
+        cx = g.X[i, j] + dx * (g.cell * 0.5 - out * 0.5 + 0.25)           # (a quarter metre inside the wall)
+        cy = g.Y[i, j] + dy * (g.cell * 0.5 - out * 0.5 + 0.25)
+        C.append(np.stack([cx, cy, np.maximum(top - hgt * 0.5, Hl[i, j] + 0.25)], 1))
+        S.append(np.stack([np.where(dx != 0, out + 0.5, wid), np.where(dy != 0, out + 0.5, wid), hgt], 1))
+        T.append(tint[i + dx, j + dy] * rng.uniform(0.82, 1.08, (n, 1)))       # (the wall's own rock)
+    ledge = sub & (Hl > 3.0) & (rng.random(H.shape) < column)
+    i, j = np.nonzero(ledge)
+    n = len(i)
+    if n:
+        hgt = rng.choice([1.5, 2.0, 3.0, 4.0, 6.0], n)
+        wid = rng.choice([0.5, 1.0, 1.0, 1.5], n)
+        C.append(np.stack([g.X[i, j], g.Y[i, j], Hl[i, j] + hgt * 0.5 - 0.5], 1))
+        S.append(np.stack([wid, wid, hgt + 1.0], 1))
+        T.append(tint[i, j] * rng.uniform(0.85, 1.1, (n, 1)))
+    C, S, T = np.concatenate(C), np.concatenate(S), np.concatenate(T)
+    return boxes(C, S, np.clip(T, 0, 1), alpha=0.0, bottom=True), len(C)
+
+
+def shrubs(X, Y, Z, rng, palette, size=1.0):
+    """Voxel shrubs at the points: each a heap of five to seven small boxes, wider below, lighter above, no two alike.
+    palette: [(share, rgb)]. Returns one slot's arrays, count."""
+    n = len(X)
+    k = rng.random(n)
+    base = np.zeros((n, 3))
+    acc = 0.0
+    for share, rgb in palette:
+        m = (k >= acc) & (k < acc + share)
+        base[m] = np.asarray(rgb)
+        acc += share
+    base *= rng.uniform(0.75, 1.25, (n, 1))
+    s = rng.uniform(0.7, 1.3, n) * size
+    C, S, T = [], [], []
+    # (dx, dy, z0, w, h, light) in shrub units: a core, four shoulders, a crown, a sprig
+    parts = ((0, 0, 0.0, 0.75, 0.5, 0.80), (0.3, 0.1, 0.0, 0.5, 0.375, 0.72), (-0.3, -0.05, 0.0, 0.5, 0.5, 0.76), (0.05, 0.3, 0.0, 0.5, 0.375, 0.70),
+             (-0.1, -0.3, 0.0, 0.5, 0.25, 0.74), (0.05, -0.02, 0.5, 0.5, 0.375, 1.0), (-0.12, 0.1, 0.875, 0.25, 0.25, 1.18))
+    for q, (dx, dy, z0, w, h, light) in enumerate(parts):
+        m = rng.random(n) < (1.0 if q in (0, 5) else 0.72)
+        j = rng.uniform(-0.08, 0.08, (m.sum(), 2))
+        C.append(np.stack([X[m] + (dx + j[:, 0]) * s[m], Y[m] + (dy + j[:, 1]) * s[m], Z[m] + (z0 + h * 0.5) * s[m]], 1))
+        S.append(np.stack([w * s[m], w * s[m], h * s[m]], 1))
+        T.append(base[m] * light * rng.uniform(0.9, 1.1, (m.sum(), 1)))
+    C, S, T = np.concatenate(C), np.concatenate(S), np.concatenate(T)
+    return boxes(C, S, np.clip(T, 0, 1), alpha=1.0), n
+
+
+def gobo(x0, y0, x1, y1, z, cell=20.0, cover=0.55, seed=0, thick=10.0):
+    """A broken ceiling of slabs high over the scene, never drawn, casting shadow: what breaks the sun into shafts in the
+    volumetric fog (and dapples the ground) under an overcast sky. One slot's arrays."""
+    nx, ny = int((x1 - x0) / cell), int((y1 - y0) / cell)
+    xs, ys = np.meshgrid(x0 + (np.arange(nx) + 0.5) * cell, y0 + (np.arange(ny) + 0.5) * cell, indexing="ij")
+    n = rdkit.value_noise(xs, ys, cell * 5.0, seed, 3)
+    on = n > np.quantile(n, 1.0 - cover)
+    i, j = np.nonzero(on)
+    C = np.stack([xs[i, j], ys[i, j], np.full(len(i), z)], 1)
+    S = np.tile([cell, cell, thick], (len(i), 1))
+    return boxes(C, S, np.full((len(i), 3), 0.5), bottom=True)
 
 
 def write(path, name, slots):

@@ -77,6 +77,7 @@ if fog:
     if "vol_g" in P: fc.set_volumetric_fog_scattering_distribution(P["vol_g"])
     if "vol_albedo" in P: fc.set_volumetric_fog_albedo(unreal.Color(int(P["vol_albedo"][2] * 255), int(P["vol_albedo"][1] * 255), int(P["vol_albedo"][0] * 255), 255))
     if "vol_distance" in P: fc.set_volumetric_fog_distance(P["vol_distance"])
+    if "fog_cutoff" in P: fc.set_editor_property("fog_cutoff_distance", P["fog_cutoff"])
     if "fog_z" in P: fog.set_actor_location(unreal.Vector(0, 0, P["fog_z"] * 100.0), False, False)
 cl = first(unreal.VolumetricCloud)
 if cl:
@@ -84,7 +85,8 @@ if cl:
     if "cloud_bottom" in P: cc.set_layer_bottom_altitude(P["cloud_bottom"])
     if "cloud_height" in P: cc.set_layer_height(P["cloud_height"])
     if "cloud_samples" in P: cc.set_view_sample_count_scale(P["cloud_samples"])
-    keys = dict(cloud_tile="Tile", cloud_block="Block", cloud_thresh="Thresh", cloud_density="Density", cloud_radius="Radius", cloud_open="Open")
+    keys = dict(cloud_tile="Tile", cloud_block="Block", cloud_thresh="Thresh", cloud_density="Density", cloud_radius="Radius", cloud_open="Open",
+                cloud_rough="Rough", cloud_heap="Heap", cloud_cap_h="CapH", cloud_cap_density="CapDensity", cloud_deck_cm="Bottom", cloud_top_cm="Top")
     if any(k in P for k in list(keys) + ["cloud_bottom", "cloud_height", "cloud_albedo", "cloud_ambient", "cloud_wind", "cloud_centre", "cloud_capv", "cloud_cap_bottom"]):
         m = cc.get_editor_property("material")
         if not isinstance(m, unreal.MaterialInstanceDynamic):
@@ -92,7 +94,7 @@ if cl:
             cc.set_material(m)
         for k, n in keys.items():
             if k in P: m.set_scalar_parameter_value(n, P[k])
-        if "cloud_bottom" in P or "cloud_height" in P:
+        if ("cloud_bottom" in P or "cloud_height" in P) and "cloud_deck_cm" not in P:
             b = cc.get_editor_property("layer_bottom_altitude")
             h = cc.get_editor_property("layer_height")
             m.set_scalar_parameter_value("Bottom", b * 100000.0)

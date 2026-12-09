@@ -98,8 +98,8 @@
   }
  },
  "sun": {
-  "bearing": 22.0,
-  "elevation": 13.0
+  "bearing": 34.0,
+  "elevation": 8.0
  },
  "shore": {
   "x0": -384.0,
@@ -114,15 +114,18 @@
  ],
  "meshes": {
   "SM_SeaCliff_Near": {
-   "top": 61841,
-   "side": 48615
+   "top": 65617,
+   "side": 54345
   },
   "SM_SeaCliff_Far": {
-   "top": 113734,
-   "side": 116635
+   "top": 114684,
+   "side": 118225
   },
   "SM_SeaCliff_Scrub": {
-   "scrub": 26905
+   "scrub": 84575
+  },
+  "SM_SeaCliff_Crags": {
+   "side": 8472
   },
   "SM_Ref_Ocean": {
    "ocean": 301608
@@ -132,7 +135,7 @@
   -2.0,
   440.0
  ],
- "scrub": 5381,
+ "scrub": 3020,
  "cloud_centre": [
   -100.0,
   100.0
