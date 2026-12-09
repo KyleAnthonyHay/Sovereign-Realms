@@ -1818,7 +1818,7 @@ void AVLHUD::DrawRangeCircles()
 	{
 		AActor* B = SelectedBuilding();
 		const FVLBuildingState* St = B ? Battle->FindBuilding(B) : nullptr;
-		const float Reach = (St && (St->Kind == EVLBuilding::Tower || St->Kind == EVLBuilding::Castle)) ? VLRules::Level(St->Kind, St->Level).Range : 0.f;
+		const float Reach = (St && (St->Kind == EVLBuilding::Tower || St->Kind == EVLBuilding::Castle || St->Kind == EVLBuilding::CatapultTower)) ? VLRules::Level(St->Kind, St->Level).Range : 0.f;
 		const UStaticMeshComponent* SMC = B ? B->FindComponentByClass<UStaticMeshComponent>() : nullptr;
 		if (Reach > 0.f && SMC && SMC->GetStaticMesh())
 		{

@@ -285,7 +285,8 @@ bool FVLNetBuilding::SameAs(const FVLNetBuilding& O) const
 		&& Health == O.Health && MaxHealth == O.MaxHealth && Level == O.Level && UpgradeLeft == O.UpgradeLeft && UpgradeTotal == O.UpgradeTotal && Build == O.Build
 		&& Flags == O.Flags && BuildersAt == O.BuildersAt && Queue == O.Queue && TrainClock == O.TrainClock && Rally.Equals(O.Rally, 1.) && PaidGold == O.PaidGold
 		&& PaidFood == O.PaidFood && CornerHealth[0] == O.CornerHealth[0] && CornerHealth[1] == O.CornerHealth[1] && CornerHealth[2] == O.CornerHealth[2]
-		&& CornerHealth[3] == O.CornerHealth[3] && CornerBits == O.CornerBits && CornerLevel == O.CornerLevel;
+		&& CornerHealth[3] == O.CornerHealth[3] && CornerBits == O.CornerBits && CornerLevel == O.CornerLevel && EngineNet == O.EngineNet
+		&& EngineAim.Equals(O.EngineAim, 1.);
 }
 
 // (the joining game works from the whole list in its tick, AVLGameState::Tick: it only needs to know something came)
@@ -399,6 +400,8 @@ namespace
 			I.CornerBits |= (B.bCornerRepair[c] ? 1 : 0) << (4 + c);
 		}
 		I.CornerLevel = uint8(FMath::Clamp(B.CornerLevel, 0, 255));
+		I.EngineNet = B.EngineNet;
+		I.EngineAim = B.EngineAim;
 	}
 }
 

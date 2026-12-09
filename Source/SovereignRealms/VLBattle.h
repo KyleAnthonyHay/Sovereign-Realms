@@ -67,7 +67,8 @@ enum class EVLBuilding : uint8
 	Granary,    // holds food on top of the castle's stores
 	Treasury,   // holds gold on top of the castle's stores
 	Hall,       // the town hall: no work of its own, but it can be burned
-	Workshop    // the siege workshop: builds catapults (last, so the numbers before it keep their meaning)
+	Workshop,   // the siege workshop: builds catapults (last, so the numbers before it keep their meaning)
+	CatapultTower   // the catapult tower: a stone tower whose engine throws burning shot by itself (added last, as the workshop was)
 };
 
 enum class EVLRes : uint8 { Gold, Food };
@@ -294,6 +295,21 @@ namespace VLRules
 	constexpr float CatapultScatter = 160.f;
 	/** The castle level a kingdom needs before it can lay a Siege Workshop. */
 	constexpr int32 WorkshopCastleLevel = 4;         // the owner (2026-11-29): castle level 4
+	// THE CATAPULT TOWER (EVLBuilding::CatapultTower, SM_CatapultTower; the owner's picture of 2026-12-09): a round stone
+	// tower with a torsion catapult and its crewman on the deck. Builders raise it (Defence tab) once the side has a
+	// Siege Workshop standing; at most CatTowerLimit of them. Its engine throws by itself, the host's game deciding:
+	// burning shot at foes between CatTowerMinRange and CatTowerRange of its middle (a watch tower reaches 43 / 49 / 54 m
+	// from its walls, the catapult 50 m from where it stands), one every CatTowerReload + CatapultWindUp seconds. The shot is the
+	// catapult's: its damage (VLRules::Troop(Catapult).Damage, 150), its blast (CatapultSplash, CatapultCore,
+	// CatapultEdgeShare), CatTowerBuildingScale against a foe's building; it never hurts its own side. It picks where
+	// the most foes stand together, then a foe's ship, then a foe's building, then a lone troop (UVLCatapultCombat::
+	// FindTowerMark). One level. Its numbers as a building are VLRules::Level(CatapultTower, 1).
+	constexpr float CatTowerRange = 6000.f;          // cm from the tower's middle (its engine): some 55 m from its walls
+	constexpr float CatTowerMinRange = 1500.f;       // ... nothing nearer than this (some 10 m from its walls)
+	constexpr float CatTowerReload = 10.f;
+	constexpr float CatTowerBuildingScale = 2.f;
+	constexpr float CatTowerDeck = 750.f;            // the deck's height over the tower's foot, cm (Tools/blender/assets/catapult_tower.py: Z_DECK)
+	constexpr int32 CatTowerLimit = 2;               // a side's catapult towers, raised in the match
 }
 
 /** A building of the game, as the battle keeps it. */
@@ -310,6 +326,10 @@ struct FVLBuildingState
 	float UpgradeTotal = 0.f;
 	float Payout = 0.f;                 // a farm's / mine's clock
 	float Defence = 0.f;                // a tower's / the castle's clock
+	// a catapult tower's engine, as the host's game has it (UVLCatapultCombat::TickTower writes them, the joining
+	// game's engine follows them): the shots' count and its phase (as AVLKing::NetBow for a catapult), and its mark
+	uint8 EngineNet = 2;
+	FVector EngineAim = FVector::ZeroVector;
 	bool bDestroyed = false;
 	float Collapse = -1.f;              // seconds into its collapse
 	FVector Rest = FVector::ZeroVector;

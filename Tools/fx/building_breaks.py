@@ -53,6 +53,7 @@ CUTS = {
     "SM_Treasury": dict(zcuts=[4.5], split=[None, "x"]),
     "SM_Granary": dict(zcuts=[3.5], split=[None, "x"]),
     "SM_WatchTower": dict(zcuts=[7.5, 13.0]),                        # lower shaft, upper shaft with the lookout, roof
+    "SM_CatapultTower": dict(zcuts=[3.25, 5.6]),                     # the foot and the door, the shaft with its windows, the crown
     "SM_TownHall": dict(zcuts=[4.0, 8.0]),                           # walls, roofs, the belfry and the chimney top
     "SM_Barracks": dict(zcuts=[4.0]),
     "SM_ArcheryRange": dict(zcuts=[2.75]),

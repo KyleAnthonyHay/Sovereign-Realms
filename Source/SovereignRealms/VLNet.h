@@ -418,6 +418,13 @@ struct FVLNetBuilding : public FFastArraySerializerItem
 	UPROPERTY()
 	uint8 CornerLevel = 0;
 
+	// a catapult tower's engine (FVLBuildingState::EngineNet, EngineAim)
+	UPROPERTY()
+	uint8 EngineNet = 2;
+
+	UPROPERTY()
+	FVector_NetQuantize EngineAim;
+
 	void PreReplicatedRemove(const struct FVLNetBuildingArray& Array);
 	void PostReplicatedAdd(const struct FVLNetBuildingArray& Array);
 	void PostReplicatedChange(const struct FVLNetBuildingArray& Array);

@@ -49,7 +49,8 @@ namespace
 	/** Built of stone (chips of stone) or of timber (chips of wood)? */
 	bool IsStone(EVLBuilding Kind)
 	{
-		return Kind == EVLBuilding::Castle || Kind == EVLBuilding::Tower || Kind == EVLBuilding::Treasury || Kind == EVLBuilding::Hall || Kind == EVLBuilding::Mine;
+		return Kind == EVLBuilding::Castle || Kind == EVLBuilding::Tower || Kind == EVLBuilding::Treasury || Kind == EVLBuilding::Hall || Kind == EVLBuilding::Mine
+			|| Kind == EVLBuilding::CatapultTower;
 	}
 
 	FRotator Along(const FVector& Normal)

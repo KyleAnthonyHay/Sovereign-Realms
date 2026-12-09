@@ -40,6 +40,7 @@ namespace
 		case EVLBuilding::Treasury: return EVLIcon::Treasury;
 		case EVLBuilding::Granary: return EVLIcon::Granary;
 		case EVLBuilding::Workshop: return EVLIcon::Workshop;
+		case EVLBuilding::CatapultTower: return EVLIcon::PortraitCatapult;
 		default: return EVLIcon::Castle;
 		}
 	}
@@ -205,6 +206,12 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 					VLRules::CatapultRange / 100.f, VLRules::CatapultReload + VLRules::CatapultWindUp, Engine.Health));
 				break;
 			}
+			case EVLBuilding::CatapultTower:
+				Lines.Add(FString::Printf(TEXT("Its crew throws burning shot by itself: %.0f damage to every foe within %.1f m of where it lands (full within %.1f m)."), Lv.Damage, VLRules::CatapultSplash / 100.f,
+					VLRules::CatapultCore / 100.f));
+				Lines.Add(FString::Printf(TEXT("Reach %.0f to %.0f m, a shot every %.0f s; it picks where the most foes stand, ships and buildings. Raised: %d of %d."), VLRules::CatTowerMinRange / 100.f,
+					VLRules::CatTowerRange / 100.f, Lv.Interval, Have, Limit));
+				break;
 			case EVLBuilding::Tower:
 				Lines.Add(FString::Printf(TEXT("%.0f damage every %.1f s, reach %.0f m; %d archers of its own on the lookout (free; +1 a level)."), Lv.Damage, Lv.Interval, Lv.Range / 100.f, VLRules::TowerGuards(1)));
 				Lines.Add(FString::Printf(TEXT("Towers raised: %d of %d (castle levels allow 3, 3, 4, 4, 5, 5, 6)."), Have, Limit));
@@ -224,6 +231,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			Lines.Add(S.Kind == EVLBuilding::Mine ? FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health)
 				: FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder, half with two (or by itself within %.0f m of the castle)   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, VLBuild::CastleZone / 100.f, Lv.Health));
 			Lines.Add(S.Kind == EVLBuilding::Workshop ? FString::Printf(TEXT("Rule: a castle of level %d; level, dry, open ground. Trees in the way are cleared."), VLRules::WorkshopCastleLevel)
+				: S.Kind == EVLBuilding::CatapultTower ? FString(TEXT("Rule: a Siege Workshop standing; level, dry, open ground. Trees in the way are cleared."))
 				: S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
 				: FString(TEXT("Rule: level, dry, open ground. Trees in the way are cleared.")));
 			HoverSpec = &S;

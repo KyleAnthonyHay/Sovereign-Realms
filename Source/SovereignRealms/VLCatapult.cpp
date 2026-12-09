@@ -12,6 +12,7 @@
 #include "VLKing.h"
 #include "VLSwordsmanCombat.h"
 #include "VLTroopShip.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -221,9 +222,14 @@ void UVLCatapultCombat::Stop()
 	}
 }
 
+float UVLCatapultCombat::ReloadSeconds() const
+{
+	return bTower ? VLRules::CatTowerReload : VLRules::CatapultReload;
+}
+
 float UVLCatapultCombat::GetReadiness() const
 {
-	return Phase == EPhase::Reloading ? FMath::Clamp(PhaseTime / FMath::Max(VLRules::CatapultReload, 0.1f), 0.f, 1.f) : (Phase == EPhase::Loosing ? 0.f : 1.f);
+	return Phase == EPhase::Reloading ? FMath::Clamp(PhaseTime / FMath::Max(ReloadSeconds(), 0.1f), 0.f, 1.f) : (Phase == EPhase::Loosing ? 0.f : 1.f);
 }
 
 bool UVLCatapultCombat::InBand(const FVector& Point) const
@@ -434,12 +440,21 @@ void UVLCatapultCombat::Loose(AVLKing* Unit)
 	// the bucket, at the angle the stone leaves it
 	const float Rad = FMath::DegreesToRadians(60.f);
 	const FVector Bucket = Unit->GetFeet() + Unit->GetActorQuat().RotateVector(ArmPivot + FVector(-FMath::Cos(Rad), 0.f, FMath::Sin(Rad)) * ArmReach + FVector(0.f, 0.f, 30.f));
-	const bool bReal = !Unit->IsNetCopy();
+	// (a tower's engine is each game's own figure, never a copy: the joining game's shows the shot, the host's does the harm)
+	const UVLBattle* Rules = UVLBattle::Get(this);
+	const bool bReal = bTower ? !(Rules && Rules->IsNetClient()) : !Unit->IsNetCopy();
 	if (!bLit)
 	{
 		Fire = Siege->LightFire(Bucket);        // (a shot is never thrown cold)
 	}
-	Siege->Launch(Unit, Bucket, AimAt, bReal, Fire);     // (the shot takes the bucket's flame with it)
+	if (bTower)
+	{
+		Siege->LaunchFor(Tower.Get(), Unit->Team, Unit, Bucket, AimAt, bReal, Fire, VLRules::Troop(EVLUnitKind::Catapult).Damage, VLRules::CatTowerBuildingScale);
+	}
+	else
+	{
+		Siege->Launch(Unit, Bucket, AimAt, bReal, Fire);     // (the shot takes the bucket's flame with it)
+	}
 	Fire = 0;
 	bLit = false;
 	RockRate = -34.f;                       // the frame kicks as the arm lets go
@@ -482,16 +497,25 @@ void UVLCatapultCombat::HeroInput(AVLKing* Unit)
 	BeginGround(Spot);
 }
 
+uint8 UVLCatapultCombat::NetWord() const
+{
+	return uint8(((Shots & 0x3F) << 2) | (Phase == EPhase::Winding ? 1 : 0) | (Phase == EPhase::Ready ? 2 : 0));
+}
+
 void UVLCatapultCombat::NetFill(AVLKing* Unit)
 {
-	Unit->NetBow = uint8(((Shots & 0x3F) << 2) | (Phase == EPhase::Winding ? 1 : 0) | (Phase == EPhase::Ready ? 2 : 0));
+	Unit->NetBow = NetWord();
 	Unit->NetBowAim = AimAt;
 	Unit->NetBowTarget = nullptr;
 }
 
 void UVLCatapultCombat::NetMirror(AVLKing* Unit)
 {
-	const uint8 Net = Unit->NetBow;
+	NetFollow(Unit->NetBow, Unit->NetBowAim);
+}
+
+void UVLCatapultCombat::NetFollow(uint8 Net, const FVector& Aim)
+{
 	if (!bNetSeenSet)
 	{
 		// (as it stood when this copy arrived: no shot is played for the ones before)
@@ -503,7 +527,7 @@ void UVLCatapultCombat::NetMirror(AVLKing* Unit)
 	}
 	if ((Net >> 2) != (NetSeen >> 2))
 	{
-		AimAt = Unit->NetBowAim;
+		AimAt = Aim;
 		Phase = EPhase::Loosing;
 		PhaseTime = 0.f;
 		bStoneAway = false;
@@ -657,7 +681,7 @@ void UVLCatapultCombat::PoseRig(AVLKing* Unit, float Dt)
 	}
 	// the arm: on its catch with the shot in the bucket; thrown up; quivering at the top; wound down by the windlass
 	// while it reloads (the same curve turns the crank: PoseCrew)
-	const float T = PhaseTime / FMath::Max(VLRules::CatapultReload, 0.1f);
+	const float T = PhaseTime / FMath::Max(ReloadSeconds(), 0.1f);
 	float Want = ArmCocked;
 	bool bLoad = true;
 	bool bSnap = false;
@@ -798,7 +822,7 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 {
 	UWorld* World = GetWorld();
 	const bool bDead = Unit->IsDead();
-	const float T = Phase == EPhase::Reloading ? PhaseTime / FMath::Max(VLRules::CatapultReload, 0.1f) : 0.f;
+	const float T = Phase == EPhase::Reloading ? PhaseTime / FMath::Max(ReloadSeconds(), 0.1f) : 0.f;
 	const float Pull = Phase == EPhase::Winding ? Smooth(Ramp(PhaseTime / FMath::Max(VLRules::CatapultWindUp, 0.05f), 0.35f, 0.95f)) : 0.f;
 	// ---- the crank goes round as the arm comes down; the lever tips back as it is pulled
 	CrankAngle = Phase == EPhase::Reloading ? 360.f * CrankTurns * Smooth(Ramp(T, WindFrom, WindTo)) : 0.f;
@@ -1093,6 +1117,11 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	{
 		return;
 	}
+	if (bTower)
+	{
+		TickTower(Unit, DeltaTime);     // a catapult tower's engine: no orders, no rolling, the host's word (below)
+		return;
+	}
 	UVLBattle* Battle = UVLBattle::Get(this);
 	const bool bCopy = Unit->IsNetCopy();
 	if (Unit->IsDead())
@@ -1123,12 +1152,12 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	{
 		// the winch creaks as the arm comes back down
 		Creak -= DeltaTime;
-		if (Creak <= 0.f && PhaseTime < VLRules::CatapultReload * 0.8f && Battle)
+		if (Creak <= 0.f && PhaseTime < ReloadSeconds() * 0.8f && Battle)
 		{
 			Creak = 1.7f;
 			Battle->PlayAt(TEXT("S_Woodwork"), Unit->GetActorLocation(), 0.3f, 3500.f, 0.3f);
 		}
-		if (PhaseTime >= VLRules::CatapultReload)
+		if (PhaseTime >= ReloadSeconds())
 		{
 			Phase = EPhase::Ready;
 			PhaseTime = 0.f;
@@ -1316,6 +1345,340 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	PoseRig(Unit, DeltaTime);
 }
 
+// ------------------------------------------------------------------------------------------------ the catapult tower's engine
+
+AVLTowerEngine::AVLTowerEngine(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	bAmbient = true;                    // (set before it is spawned: the battle's registry leaves it out)
+	bReplicates = false;                // (each game of a multiplayer match has its own, run from the tower's replicated words)
+	bTowerGuard = true;                 // (a tower's own: no outline through walls, no diamond, never anybody's to order)
+	DisplayName = TEXT("Tower Catapult");
+	UnitKind = TEXT("Catapult");        // (the catapult's kind: its combat component, its break-up, no jump; its figure is the tower's own rig)
+}
+
+FVector AVLTowerEngine::DeckPoint(const AActor* InTower)
+{
+	return InTower ? InTower->GetActorLocation() + FVector(0.f, 0.f, VLRules::CatTowerDeck * float(InTower->GetActorScale3D().Z)) : FVector::ZeroVector;
+}
+
+AVLTowerEngine* AVLTowerEngine::Spawn(UWorld* World, AActor* InTower, int32 InTeam)
+{
+	const TSoftObjectPtr<UVLCharacterData> Data = AVLTroop::DataFor(TEXT("CatapultTower"));
+	const UVLCharacterData* Loaded = World && InTower ? Data.LoadSynchronous() : nullptr;
+	if (!Loaded)
+	{
+		static bool bWarned = false;
+		if (!bWarned)
+		{
+			bWarned = true;
+			UE_LOG(LogSovereignRealms, Warning, TEXT("CATAPULT TOWER: no character data for its engine (%s; Tools/ue/import_catapult_tower.py)"), *Data.ToString());
+		}
+		return nullptr;
+	}
+	// facing out of the tower's front, its feet on the deck
+	FRotator Face = InTower->GetActorRotation();
+	if (const UVLBattle* Battle = UVLBattle::Get(World))
+	{
+		FVector Door, Rally, Front;
+		Battle->FrontOf(InTower, Door, Rally, Front);
+		Face = Front.Rotation();
+	}
+	const FTransform T(FRotator(0.f, Face.Yaw, 0.f), DeckPoint(InTower) + FVector(0.f, 0.f, Loaded->Height * 0.5f + 4.f));
+	AVLTowerEngine* E = World->SpawnActorDeferred<AVLTowerEngine>(AVLTowerEngine::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!E)
+	{
+		return nullptr;
+	}
+	E->SetCharacterData(Data);
+	E->SetKind(TEXT("Catapult"));
+	E->Team = InTeam;
+	E->Tower = InTower;
+	E->FinishSpawning(T);
+	E->SetActorLocation(E->GetActorLocation() + (DeckPoint(InTower) - E->GetFeet()));      // (its feet on the boards, whatever its capsule)
+	return E;
+}
+
+void AVLTowerEngine::BeginPlay()
+{
+	Super::BeginPlay();                 // (AVLTroop: the catapult's combat component)
+	// it stands where it is put: nothing walks it, pushes it or lets it fall; nothing is traced or struck through it
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	GetCharacterMovement()->SetComponentTickEnabled(false);
+	if (UVLCatapultCombat* Combat = UVLCatapultCombat::For(this, true))
+	{
+		Combat->SetTower(Tower.Get());
+	}
+}
+
+void UVLCatapultCombat::TickTower(AVLKing* Unit, float Dt)
+{
+	UWorld* World = GetWorld();
+	UVLBattle* Battle = UVLBattle::Get(this);
+	AActor* A = Tower.Get();
+	FVLBuildingState* B = (Battle && A) ? Battle->FindBuilding(A) : nullptr;
+	if (Unit->IsDead() || !B || !B->IsAlive() || B->IsSite() || B->Kind != EVLBuilding::CatapultTower)
+	{
+		// it goes with its tower: the machine breaks up as a catapult does, the man falls (PoseRig's dead branch), and
+		// what is left of both comes down with the deck that was under them, to the ground the tower stood on
+		if (!Unit->IsDead())
+		{
+			Unit->Die();
+		}
+		FallSpeed += 980.f * Dt;
+		FVector At = Unit->GetActorLocation();
+		const float Floor = TowerFootZ + float(At.Z - Unit->GetFeet().Z) + 20.f;
+		if (At.Z > Floor)
+		{
+			At.Z = FMath::Max(double(Floor), At.Z - FallSpeed * Dt);
+			Unit->SetActorLocation(At);
+		}
+		Target = nullptr;
+		bGround = false;
+		Phase = EPhase::Ready;
+		PoseRig(Unit, Dt);
+		return;
+	}
+	// the tower's side (it may change hands: vl.SetTeam), seen when its tower is
+	if (Unit->Team != B->Team || LookTeam != B->Team)
+	{
+		Unit->Team = B->Team;
+		LookTeam = B->Team;
+		TInlineComponentArray<UStaticMeshComponent*> Parts(Unit);
+		for (UStaticMeshComponent* Part : Parts)
+		{
+			AVLKing::ApplyPartLook(Part, B->Team);
+		}
+	}
+	if (Unit->IsHidden() != A->IsHidden())
+	{
+		Unit->SetActorHiddenInGame(A->IsHidden());
+	}
+	TowerFootZ = float(A->GetActorLocation().Z);
+	// ---- the shot under way (as the catapult's own clocks)
+	PhaseTime += Dt;
+	if (Phase == EPhase::Loosing)
+	{
+		if (!bStoneAway && PhaseTime >= LooseSeconds * 0.6f)
+		{
+			bStoneAway = true;
+			Loose(Unit);
+		}
+		if (PhaseTime >= LooseSeconds)
+		{
+			Phase = EPhase::Reloading;
+			PhaseTime = 0.f;
+			Creak = 0.8f;
+		}
+	}
+	else if (Phase == EPhase::Reloading)
+	{
+		Creak -= Dt;
+		if (Creak <= 0.f && PhaseTime < ReloadSeconds() * 0.8f)
+		{
+			Creak = 1.7f;
+			Battle->PlayAt(TEXT("S_Woodwork"), Unit->GetActorLocation(), 0.3f, 3500.f, 0.3f);
+		}
+		if (PhaseTime >= ReloadSeconds())
+		{
+			Phase = EPhase::Ready;
+			PhaseTime = 0.f;
+		}
+	}
+	const FVector Me = Unit->GetFeet();
+	auto TurnTo = [&](const FVector& Spot, float Rate)
+	{
+		FVector To = Spot - Me;
+		To.Z = 0.f;
+		const float WantYaw = To.SizeSquared() > 1.f ? float(To.Rotation().Yaw) : float(Unit->GetActorRotation().Yaw);
+		Unit->SetActorRotation(FRotator(0.f, FMath::FixedTurn(float(Unit->GetActorRotation().Yaw), WantYaw, Rate * Dt), 0.f));
+		return FMath::Abs(FMath::FindDeltaAngleDegrees(float(Unit->GetActorRotation().Yaw), WantYaw)) <= FaceWithin;
+	};
+	if (Battle->IsNetClient())
+	{
+		// ---- the joining game: the host's words (the tower's replicated state)
+		NetFollow(B->EngineNet, B->EngineAim);
+		bGround = !B->EngineAim.IsZero();           // (a mark: the shot is lit as it is laid in, his hand goes to the lever)
+		GroundAim = B->EngineAim;
+		if (Phase == EPhase::Winding && PhaseTime > VLRules::CatapultWindUp + 1.f)
+		{
+			Phase = EPhase::Ready;
+		}
+		if (bGround && Phase != EPhase::Loosing)
+		{
+			TurnTo(GroundAim, TurnRate * 1.5f);
+		}
+		PoseRig(Unit, Dt);
+		return;
+	}
+	// ---- the host: its mark, looked for twice a second while nothing is being thrown
+	AActor* Mark = Target.Get();
+	const bool bWorking = B->IsWorking() && Battle->IsPlaying();
+	LookIn -= Dt;
+	if (!bWorking)
+	{
+		Mark = nullptr;
+		Target = nullptr;
+	}
+	else if (LookIn <= 0.f && Phase != EPhase::Winding && Phase != EPhase::Loosing)
+	{
+		LookIn = 0.5f;
+		AActor* Found = FindTowerMark(Unit, *B);
+		if (Found != Mark && SiegeLog())
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("%s: its mark is %s"), *B->Name, Found ? *Found->GetName() : TEXT("nothing"));
+		}
+		Mark = Found;
+		Target = Found;
+	}
+	else if (Target.IsStale() || (Mark && !Battle->IsAlive(Mark)))
+	{
+		Mark = nullptr;
+		Target = nullptr;
+	}
+	if (!Mark)
+	{
+		if (Phase == EPhase::Winding)
+		{
+			Phase = EPhase::Ready;
+			PhaseTime = 0.f;
+		}
+		B->EngineNet = NetWord();
+		B->EngineAim = FVector::ZeroVector;
+		PoseRig(Unit, Dt);
+		return;
+	}
+	TowerSpot = MarkPoint(Unit, Mark);
+	const bool bFacing = TurnTo(TowerSpot, TurnRate);
+	if (Phase == EPhase::Ready && bFacing)
+	{
+		Phase = EPhase::Winding;
+		PhaseTime = 0.f;
+		Battle->PlayAt(TEXT("S_Woodwork"), Unit->GetActorLocation(), 0.45f, 4500.f, 0.15f);
+	}
+	else if (Phase == EPhase::Winding && PhaseTime >= VLRules::CatapultWindUp)
+	{
+		// the arm lets go. From up here the crew sees a column coming: the shot is thrown where its mark will be when
+		// it lands (the catapult on the ground throws where its mark stands), a little off, more at a distance
+		FVector Spot = TowerSpot;
+		const float Dist = float(FVector::Dist2D(Spot, Me));
+		if (const AVLKing* Foe = Cast<AVLKing>(Mark))
+		{
+			FVector Ahead = Foe->GetVelocity() * UVLSiege::FlightSeconds(Dist);
+			Ahead.Z = 0.f;
+			Spot += Ahead.GetClampedToMaxSize(2600.f);
+			// (never inside its least distance: a column coming straight at it gets the shot at the band's inner edge)
+			FVector Out = Spot - Me;
+			Out.Z = 0.f;
+			if (Out.SizeSquared() < FMath::Square(VLRules::CatTowerMinRange))
+			{
+				const FVector Dir = Out.GetSafeNormal(UE_SMALL_NUMBER, (TowerSpot - Me).GetSafeNormal2D());
+				Spot = FVector(Me.X + Dir.X * VLRules::CatTowerMinRange, Me.Y + Dir.Y * VLRules::CatTowerMinRange, Spot.Z);
+			}
+			if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->IsBuilt())
+			{
+				const int32 Node = Grid->NearestNode(Spot + FVector(0.f, 0.f, 150.f), 3);
+				Spot.Z = Node != INDEX_NONE ? Grid->NodePos(Node).Z : Spot.Z;      // (the ground there, not where he stands now)
+			}
+		}
+		const float Off = VLRules::CatapultScatter * (0.5f + 0.5f * FMath::Clamp(Dist / VLRules::CatTowerRange, 0.f, 1.f)) * FMath::Sqrt(FMath::FRand());
+		const float Around = FMath::FRandRange(0.f, 2.f * PI);
+		AimAt = Spot + FVector(FMath::Cos(Around), FMath::Sin(Around), 0.f) * Off;
+		Phase = EPhase::Loosing;
+		PhaseTime = 0.f;
+		bStoneAway = false;
+		LookIn = 0.f;                   // (a new look as soon as the arm is away)
+	}
+	// the host's word: the phase and the shots' count; the mark, in whole metres (the shot's own point once it is thrown)
+	B->EngineNet = NetWord();
+	B->EngineAim = Phase == EPhase::Loosing || (Phase == EPhase::Reloading && PhaseTime < 1.f) ? AimAt
+		: FVector(FMath::RoundToFloat(TowerSpot.X / 100.f) * 100.f, FMath::RoundToFloat(TowerSpot.Y / 100.f) * 100.f, FMath::RoundToFloat(TowerSpot.Z / 100.f) * 100.f + 1.f);
+	PoseRig(Unit, Dt);
+}
+
+AActor* UVLCatapultCombat::FindTowerMark(AVLKing* Unit, const FVLBuildingState& B) const
+{
+	UVLBattle* Battle = UVLBattle::Get(this);
+	UWorld* World = GetWorld();
+	if (!Battle || !World)
+	{
+		return nullptr;
+	}
+	const FVector Me = Unit->GetFeet();
+	const float Min = VLRules::CatTowerMinRange, Max = VLRules::CatTowerRange;
+	AActor* Best = nullptr;
+	float BestScore = 0.f;
+	// ---- the foe's troops: each is worth what stands in the blast with him (three together outweigh a ship or a building)
+	FVLUnits Near;
+	Battle->UnitsNear(Me, Max, Near);
+	TArray<AVLKing*, TInlineAllocator<64>> Foes;
+	for (AVLKing* F : Near)
+	{
+		if (F && F->IsAlive() && F->Team >= 0 && F->Team != B.Team && !F->bAmbient && !F->IsGarrisoned() && !AVLTroopShip::Of(F))
+		{
+			Foes.Add(F);
+		}
+	}
+	for (AVLKing* F : Foes)
+	{
+		const FVector At = F->GetFeet();
+		const float D = float(FVector::Dist2D(At, Me));
+		if (D < Min || D > Max || !UVLBattle::IsNoticed(F, D, Max))
+		{
+			continue;
+		}
+		int32 Together = 0;
+		for (const AVLKing* O : Foes)
+		{
+			Together += FVector::DistSquared2D(O->GetFeet(), At) <= FMath::Square(VLRules::CatapultSplash) ? 1 : 0;
+		}
+		const float Score = 100.f * FMath::Min(Together, 8) - D * 0.004f - (F->GetVelocity().SizeSquared2D() > FMath::Square(60.f) ? 15.f : 0.f) + (F == Target.Get() ? 60.f : 0.f);       // (it keeps the mark it has over an equal one)
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = F;
+		}
+	}
+	// ---- a foe's ship in reach (empty or not), as the watch tower shoots at one
+	if (const UVLFleet* Fleet = World->GetSubsystem<UVLFleet>())
+	{
+		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+		{
+			AVLTroopShip* Ship = S.Get();
+			if (!Ship || !Ship->IsAfloat() || Ship->GetTeam() < 0 || Ship->GetTeam() == B.Team)
+			{
+				continue;
+			}
+			const float D = float(FVector::Dist2D(Ship->GetActorLocation(), Me));
+			const float Score = 250.f - D * 0.004f;
+			if (D >= Min && D <= Max && Score > BestScore)
+			{
+				BestScore = Score;
+				Best = Ship;
+			}
+		}
+	}
+	// ---- a foe's building in reach (a site too: it is knocked down before it stands)
+	for (const FVLBuildingState& S : Battle->GetBuildings())
+	{
+		AActor* A = S.Actor.Get();
+		if (!A || !S.IsAlive() || S.Team < 0 || S.Team == B.Team)
+		{
+			continue;
+		}
+		const float D = Battle->DistanceTo(A, Me);
+		const float Score = 220.f - D * 0.004f;
+		if (D >= Min && D <= Max && Score > BestScore)
+		{
+			BestScore = Score;
+			Best = A;
+		}
+	}
+	return Best;
+}
+
 // ------------------------------------------------------------------------------------------------ the stones
 
 UVLSiege* UVLSiege::Get(const UObject* WorldContext)
@@ -1335,6 +1698,7 @@ void UVLSiege::Deinitialize()
 	Fires.Reset();
 	Afters.Reset();
 	Blasts.Reset();
+	Engines.Reset();
 	Holder = nullptr;
 	Dust = nullptr;
 	Super::Deinitialize();
@@ -1504,6 +1868,12 @@ void UVLSiege::Fireball(const FVector& At)
 
 void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire)
 {
+	const VLRules::FTroop& Rules = VLRules::Troop(EVLUnitKind::Catapult);
+	LaunchFor(nullptr, By ? By->Team : UVLBattle::Neutral, By, From, To, bReal, Fire, Rules.Damage, Rules.BuildingScale);
+}
+
+void UVLSiege::LaunchFor(AActor* Credit, int32 Team, AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire, float Damage, float BuildingScale)
+{
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -1540,11 +1910,13 @@ void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool 
 	const float Dist = float(FVector::Dist2D(From, To));
 	S.Flight = FlightSeconds(Dist);
 	S.Apex = ArcHeight(Dist);
-	S.By = By;
-	S.Team = By ? By->Team : UVLBattle::Neutral;
-	const VLRules::FTroop& Rules = VLRules::Troop(EVLUnitKind::Catapult);
-	S.Damage = Rules.Damage;
-	S.BuildingScale = Rules.BuildingScale;
+	// (a tower's shot: the blows are the tower's, not its engine's, which is nobody's unit; its own side is spared)
+	S.By = Credit ? nullptr : By;
+	S.Credit = Credit;
+	S.bSpareFriends = Credit != nullptr;
+	S.Team = Team;
+	S.Damage = Damage;
+	S.BuildingScale = BuildingScale;
 	S.bReal = bReal;
 	S.SpinAxis = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-0.3f, 0.3f)).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
 	S.SpinRate = FMath::FRandRange(160.f, 320.f);
@@ -1571,6 +1943,42 @@ void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool 
 		S.Trail = Spawn(FxTrail, From, true);
 	}
 	Shots.Add(S);
+}
+
+void UVLSiege::TendEngines()
+{
+	UWorld* World = GetWorld();
+	UVLBattle* Battle = UVLBattle::Get(this);
+	if (!World || !Battle)
+	{
+		return;
+	}
+	for (auto It = Engines.CreateIterator(); It; ++It)
+	{
+		// (a tower gone or fallen: its engine sees that itself and breaks up, UVLCatapultCombat::TickTower; here it is only forgotten)
+		const FVLBuildingState* B = It.Key().IsValid() ? Battle->FindBuilding(It.Key().Get()) : nullptr;
+		if (!B || !B->IsAlive() || !It.Value().IsValid() || It.Value()->IsDead())
+		{
+			if (AVLKing* Left = It.Value().Get(); Left && !It.Key().IsValid())
+			{
+				Left->Destroy();        // (the tower's actor itself is gone: a level torn down)
+			}
+			It.RemoveCurrent();
+		}
+	}
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		AActor* A = B.Actor.Get();
+		if (B.Kind != EVLBuilding::CatapultTower || !A || !B.IsAlive() || B.IsSite() || Engines.Contains(A))
+		{
+			continue;
+		}
+		if (AVLTowerEngine* E = AVLTowerEngine::Spawn(World, A, B.Team))
+		{
+			Engines.Add(A, E);
+			UE_LOG(LogSovereignRealms, Log, TEXT("CATAPULT TOWER %s (team %d): its engine stands on the deck at %s"), *B.Name, B.Team, *E->GetFeet().ToCompactString());
+		}
+	}
 }
 
 void UVLSiege::Puff(const FVector& At, int32 Count, float Scale)
@@ -1604,7 +2012,7 @@ void UVLSiege::Puff(const FVector& At, int32 Count, float Scale)
 	DustUntil = World->GetTimeSeconds() + 2.f;
 }
 
-float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal)
+float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit, bool bSpareFriends)
 {
 	UWorld* World = GetWorld();
 	UVLBattle* Battle = UVLBattle::Get(this);
@@ -1619,7 +2027,8 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 	if (bReal && !Battle->IsNetClient())
 	{
 		const float Splash = VLRules::CatapultSplash, Core = VLRules::CatapultCore;
-		const float Friendly = FMath::Clamp(CVarFriendlyFire.GetValueOnGameThread(), 0.f, 1.f);
+		const float Friendly = bSpareFriends ? 0.f : FMath::Clamp(CVarFriendlyFire.GetValueOnGameThread(), 0.f, 1.f);
+		AActor* Striker = By ? static_cast<AActor*>(By) : Credit;       // (a tower's shot: the tower, as its arrows would be)
 		// ---- every unit in the blast, friend and foe (a copy: some die of it and leave the registry)
 		FVLUnits Near;
 		Battle->UnitsNear(At, Splash + 60.f, Near);
@@ -1638,7 +2047,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 			const float Share = D <= Core ? 1.f : FMath::Lerp(1.f, VLRules::CatapultEdgeShare, (D - Core) / FMath::Max(Splash - Core, 1.f));
 			if (U->Team != Team)
 			{
-				B.Damage += Battle->Damage(U, Damage * Share, By, Team);
+				B.Damage += Battle->Damage(U, Damage * Share, Striker, Team);
 				++B.Units;
 			}
 			else if (Friendly > 0.f)
@@ -1663,7 +2072,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 		{
 			const bool bOwner = By && By->IsSiege();
 			const float Amount = bOwner ? Damage : Damage * BuildingScale / FMath::Max(VLRules::Troop(EVLUnitKind::Archer).BuildingScale, 0.01f);
-			B.Damage += Battle->DamageAt(A, Amount, bOwner ? By : nullptr, Team, At);
+			B.Damage += Battle->DamageAt(A, Amount, bOwner ? static_cast<AActor*>(By) : Credit, Team, At);
 			++B.Buildings;
 			bOnBuilding = true;
 		}
@@ -1712,6 +2121,12 @@ void UVLSiege::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	EngineClock -= DeltaSeconds;
+	if (EngineClock <= 0.f)
+	{
+		EngineClock = 0.5f;
+		TendEngines();
+	}
 	for (int32 i = Shots.Num() - 1; i >= 0; --i)
 	{
 		FShot& S = Shots[i];
@@ -1751,7 +2166,7 @@ void UVLSiege::Tick(float DeltaSeconds)
 			{
 				Trail->Deactivate();        // (it destroys itself once its last puff is gone)
 			}
-			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal);
+			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal, Done.Credit.Get(), Done.bSpareFriends);
 		}
 	}
 	if (Dust && World->GetTimeSeconds() < DustUntil)
@@ -1893,6 +2308,14 @@ namespace
 				UE_LOG(LogSovereignRealms, Log, TEXT("catapult %s (team %d) at %s yaw %.0f health %.0f: %s%s; the crewman's hands were at most %.2f cm off what they held (%s)"), *U->GetDisplayName(), U->Team,
 					*U->GetFeet().ToCompactString(), U->GetActorRotation().Yaw, U->GetHealth(), Combat ? *Combat->Describe() : TEXT("no component"), Combat && Combat->IsLit() ? TEXT(", its shot burning") : TEXT(""),
 					Combat ? Combat->TakeWorstGrip() : 0.f, Combat ? *Combat->WorstGripWhat() : TEXT(""));
+			}
+			for (TActorIterator<AVLTowerEngine> It(World); It; ++It)
+			{
+				UVLCatapultCombat* Combat = UVLCatapultCombat::For(*It, false);
+				UE_LOG(LogSovereignRealms, Log, TEXT("tower engine on %s (team %d) at %s yaw %.0f%s: %s%s; the crewman's hands were at most %.2f cm off what they held (%s)"),
+					It->Tower.IsValid() ? *It->Tower->GetName() : TEXT("no tower"), It->Team, *It->GetFeet().ToCompactString(), It->GetActorRotation().Yaw, It->IsDead() ? TEXT(" BROKEN") : TEXT(""),
+					Combat ? *Combat->Describe() : TEXT("no component"), Combat && Combat->IsLit() ? TEXT(", its shot burning") : TEXT(""), Combat ? Combat->TakeWorstGrip() : 0.f,
+					Combat ? *Combat->WorstGripWhat() : TEXT(""));
 			}
 			const UVLSiege* Siege = UVLSiege::Get(World);
 			if (Siege)

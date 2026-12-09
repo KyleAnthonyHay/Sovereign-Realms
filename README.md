@@ -3251,6 +3251,22 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   gives each side a workshop and two catapults. `Tools/catapult_probe.py` takes the pictures of the cycle, the
   close-ups of his hands, and measures the cost.
 
+### The Catapult Tower (`EVLBuilding::CatapultTower`, `AVLTowerEngine`, `UVLCatapultCombat`'s tower mode)
+
+The owner's picture of 2026-12-09 (`SM_CatapultTower`, `Tools/blender/assets/catapult_tower.py`): a round stone tower on a
+stepped foot with a torsion catapult and its crewman on the deck. Build menu > Defence, 300 gold (375 with the price
+scale), 60 s (120), 2600 health, one level, at most 2 a side, and it needs a Siege Workshop standing. Its engine is the
+catapult's own rig without the wheels, on a timber bed (`/Game/Voxel/Troops/CatapultTower/DA_CatapultTower`,
+`Tools/units/catapult_tower_engine.py`, `Tools/ue/import_catapult_tower.py`): a figure of the scenery each game spawns
+for itself (`UVLSiege::TendEngines`), run by the catapult's component in its tower mode, so the crewman's round is the
+catapult's (wind, load, the shot lit, the lever, the throw). The host picks the mark (where the most foes stand in one
+blast, then a ship, a building, a lone troop: `FindTowerMark`), 15 m to 60 m from the tower's middle, a shot every
+10.9 s, thrown where a moving mark will be; the catapult's 150 and its blast, x2 against buildings, never its own
+side. The joining game's engine follows `FVLBuildingState::EngineNet` / `EngineAim` (replicated in `FVLNetBuilding`).
+When the tower falls the engine breaks up and comes down with it. The enemy commander lays one before its castle once
+its workshop stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
+`Tools/catapult_tower_probe.py`.
+
 ## The water's depth (`UVLWaterLook`, `VLWaterLook.*`; `M_VoxWater`)
 
 The depth of the water is drawn, not modelled ("it can be simulated depth", the owner, 2026-11-23): the beds are a
