@@ -22,6 +22,7 @@
 #include "NiagaraDataInterfaceRigidMeshCollisionQuery.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "TextureResource.h"
 
 namespace
 {
@@ -52,6 +53,10 @@ namespace
 		{
 			const UVLWaterGen2* W = UVLWaterGen2::Get(World);
 			UE_LOG(LogSovereignRealms, Log, TEXT("water2: %s"), W ? *W->Describe() : TEXT("no subsystem"));
+			if (W)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("water2 sims:%s"), *W->SimProbe());
+			}
 		}));
 }
 
@@ -76,6 +81,41 @@ FString UVLWaterGen2::Describe() const
 	return FString::Printf(TEXT("on; wading now %d (most %d); shown near %d, mid %d, far %d, stepping in %d; over the count near %d, mid %d, far %d; falls %d of %d running; simulations %d now (most %d, made %d, cap %d, %s)"),
 		WadingNow, WadingMost, Shown[0], Shown[1], Shown[2], Entered, Capped[0], Capped[1], Capped[2], FallsOn, Falls.Num(), Sims.Num(), SimsMost, SimsMade,
 		CVarFluids.GetValueOnGameThread(), FluidSys ? TEXT("NS_W2_FluidRipples loaded") : TEXT("no fluid system: particles only"));
+}
+
+FString UVLWaterGen2::SimProbe() const
+{
+	FString Out;
+	for (const FSim& S : Sims)
+	{
+		UTextureRenderTarget2D* RT = SimNormals.IsValidIndex(S.Slot) ? SimNormals[S.Slot].Get() : nullptr;
+		FTextureRenderTargetResource* Res = RT ? RT->GameThread_GetRenderTargetResource() : nullptr;
+		TArray<FFloat16Color> Px;
+		if (!Res || !Res->ReadFloat16Pixels(Px) || Px.Num() == 0)
+		{
+			Out += FString::Printf(TEXT(" [place %d: no pixels]"), S.Slot);
+			continue;
+		}
+		int32 Unit = 0, Tilted = 0;
+		float MaxXY = 0.f, SumZ = 0.f, MaxAbs = 0.f;
+		for (const FFloat16Color& C : Px)
+		{
+			const FVector3f N(C.R.GetFloat(), C.G.GetFloat(), C.B.GetFloat());
+			const float L = N.Size();
+			MaxAbs = FMath::Max(MaxAbs, N.GetAbsMax());
+			if (L > 0.85f && L < 1.15f && N.Z > 0.35f)
+			{
+				++Unit;
+				const float XY = FMath::Sqrt(N.X * N.X + N.Y * N.Y);
+				MaxXY = FMath::Max(MaxXY, XY);
+				SumZ += N.Z;
+				Tilted += XY > 0.01f ? 1 : 0;
+			}
+		}
+		Out += FString::Printf(TEXT(" [place %d at %s, age %.1f s: %d x %d, %d of %d texels unit normals facing up (mean z %.3f), %d of them tilted, steepest xy %.3f, largest value %.2f]"),
+			S.Slot, *S.At.ToCompactString(), S.Age, RT->SizeX, RT->SizeY, Unit, Px.Num(), Unit > 0 ? SumZ / Unit : 0.f, Tilted, MaxXY, MaxAbs);
+	}
+	return Out.IsEmpty() ? FString(TEXT(" none running")) : Out;
 }
 
 bool UVLWaterGen2::Load()
