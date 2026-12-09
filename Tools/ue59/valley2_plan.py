@@ -168,6 +168,10 @@ BRIDGE_LEN, DECK = 12.5 * BRIDGE_SCALE, 1.5        # the span, and the deck over
 DS = 0.5
 # TECHNIQUE 1, the stepped bed (pool and drop): reaches no steeper than REACH_SLOPE, the rest of the drop in falls
 REACH_SLOPE, MAX_STEP, MIN_STEP, FALL_SPACING = 0.004, 1.25, 0.625, 40.0
+# the wading contract (9 Dec 2026): a river's bed lies 25 cm under the water at its edge and WADE_BED more in the middle;
+# a plunge pool POOL_BED deeper than that; wading water is WADE_MAX deep at most, deep water DEEP_MIN at least; a lake's
+# shore has a wading strip WADE_STRIP wide
+WADE_BED, POOL_BED, WADE_MAX, DEEP_MIN, WADE_STRIP = 0.5, 0.5, 0.75, 1.25, 1.0
 BANK = 1.0                                         # the water lies this far under the land it runs through
 # TECHNIQUE 3, meanders from curl noise
 CURL_TILE, CURL_AMOUNT = 120.0, 15.0                 # (the amount: at most a quarter of the tiling)
@@ -550,7 +554,10 @@ def playable():
     shore = (sdl > 0) & (sdl < Sl) & (hold_cliff < 0.5)
     h = np.where(shore, (LL + 0.25) + (h - (LL + 0.25)) * smooth(sdl, 0.0, Sl), h)
     h = np.where((sdl > 0) & (sdl < 30.0) & (hold_cliff < 0.5), np.maximum(h, LL + 0.25), h)
-    riverbed = LV - 0.25 - RF["depth"] * sec - RF["pool"] * fsec
+    # (9 Dec 2026, the wading contract below: a river's bed is wading water from bank to bank, 25 cm at the edge and
+    # WADE_BED more in the middle whatever the reach's own depth was (0.6 to 1.1 m), no deeper in an outer bend; only the
+    # plunge pools stay deep: POOL_BED and half the fall's height more)
+    riverbed = LV - 0.25 - WADE_BED * np.minimum(sec, 1.0) - np.where(RF["pool"] > 0.02, (POOL_BED + RF["pool"]) * fsec, 0.0)
     lakebed = LL - 0.4 - 2.2 * smooth(-sdl, 0.0, 14.0) - 1.5 * np.exp(-((X - PLUNGE[0]) ** 2 + (Y - PLUNGE[1] + 5.0) ** 2) / 49.0)
     h = np.where(D < W, riverbed, h)
     h = np.where(lake, lakebed, h)
@@ -608,6 +615,23 @@ def playable():
     fine = gauss(np.hypot(gx, gy), 2.0) < 0.125
     h = np.where(fine, np.round(h / (SLAB / 2.0)) * (SLAB / 2.0), slabs(h))
     h = np.where(bed, np.minimum(h, water - 0.25), h)
+
+    # ---- the wading contract (Docs/UE59/WATER_GEN2.md, 9 Dec 2026): how deep the water is says where troops wade.
+    # Depths are quarter slabs; 75 cm or less is wading water, 1.25 m or more is not, nothing lies between.
+    # A river: 25 to 75 cm from bank to bank, its plunge pools deep. The lake: a strip of WADE_STRIP from the waterline
+    # (25 cm in the first column, 50 cm in the next), then a drop to 1.25 m at once and on down as before.
+    dep = np.where(bed, np.round((water - h) / SLAB) * SLAB, 0.0)
+    dshore = ndimage.distance_transform_edt(bed) * CELL                  # a water cell's centre to the nearest dry cell's: 0.5, 0.7, 1.0 ...
+    dep = np.where(lake & (dshore <= WADE_STRIP + 1e-3), np.where(dshore < 0.6, 0.25, 0.5), dep)
+    dep = np.where(lake & (dshore > WADE_STRIP + 1e-3), np.maximum(dep, DEEP_MIN), dep)
+    dep = np.where(bed & ~lake & (dep > WADE_MAX) & (dep < DEEP_MIN), np.where(dep < 1.0, WADE_MAX, DEEP_MIN), dep)
+    # (a river's edge as well: its first column is 25 cm deep everywhere, the next 50 cm at most, so the step down from
+    # the bank's lip, 25 cm over the water, is 50 cm all along it: a unit steps 58. Left as the cross-section rounded it, a
+    # third of the bank was a step of 62 cm and troops walked round by the bridge)
+    dep = np.where(bed & ~lake & (dshore < 0.8), 0.25, dep)
+    dep = np.where(bed & ~lake & (dshore >= 0.8) & (dshore < 1.2), np.minimum(dep, 0.5), dep)
+    dep = np.where(bed, np.maximum(dep, 0.25), dep)
+    h = np.where(bed, water - dep, h)
 
     # ---- TECHNIQUE 6, the landforms' ecology
     hs = gauss(h, 6.0)
