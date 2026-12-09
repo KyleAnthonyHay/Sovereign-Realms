@@ -58,6 +58,9 @@ struct FVLMap
 	 *  (UVLShore: as vl.Shore.On 0) and the water's drawn depth off (UVLWaterLook: as vl.Water.Depth 0). The old island
 	 *  town (L_Town) is its own picture only so (README, Haven Sound). */
 	bool bAsBuilt = false;
+	/** A preview's time of day as it opens (UVLDayNight's seconds of the cycle: 548 golden hour); < 0: midday, the
+	 *  level as built. T steps on from it (VLPreview.h). */
+	float PreviewTime = -1.f;
 };
 
 namespace VLMaps

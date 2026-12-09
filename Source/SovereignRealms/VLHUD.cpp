@@ -245,7 +245,7 @@ void AVLHUD::OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty,
 	if (Kind == EVLMapKind::Preview)
 	{
 		// a preview: no match, the free camera (VLPreview.h)
-		VLLoadingScreen::Travel(WorldContext, MapPath(Map), TEXT("Preview=1"));
+		VLLoadingScreen::Travel(WorldContext, MapPath(Map), UVLPreview::TravelOptions());
 		return;
 	}
 	const bool bTest = Kind == EVLMapKind::Test || (bDev && Kind == EVLMapKind::Battle);

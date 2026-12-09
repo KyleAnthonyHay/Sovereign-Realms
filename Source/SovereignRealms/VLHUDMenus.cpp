@@ -314,7 +314,7 @@ void AVLHUD::DrawPauseMenu()
 	}
 	else
 	{
-		Text((bNet && !bMatchPaused) ? TEXT("MENU") : TEXT("PAUSED"), X + W * 0.5f, Y + U(26.f), U(32.f), GoldBright, AlignCentre, Bold, U(6.f));
+		Text(((bNet && !bMatchPaused) || bPreview) ? TEXT("MENU") : TEXT("PAUSED"), X + W * 0.5f, Y + U(26.f), U(32.f), GoldBright, AlignCentre, Bold, U(6.f));      // (a preview is not paused: nothing runs in it)
 	}
 	Rule(X + U(40.f), Y + U(78.f), W - U(80.f));
 	if (bNet)
@@ -943,7 +943,9 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 				TX = Box.Min.X + In + Side + U(14.f);
 			}
 			const float TW = Box.Max.X - U(12.f) - TX;
-			Text(MapName(i), TX, Box.Min.Y + U(13.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
+			// (a long name drawn smaller to stay inside the card)
+			const float NameK = FMath::Clamp(TW / FMath::Max(TextSize(MapName(i), U(18.f), Bold, U(1.f)).X, 1.f), 0.75f, 1.f);
+			Text(MapName(i), TX, Box.Min.Y + U(13.f) + FMath::RoundToFloat(U(18.f) * (1.f - NameK) * 0.5f), U(18.f) * NameK, bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f) * NameK);
 			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(34.f), Box.Max.Y - U(34.f), U(24.f)); }
 			float LY = Box.Min.Y + U(41.f);
 			if (M.Kind == EVLMapKind::Sandbox || bDevCard)

@@ -38,6 +38,10 @@ public:
 	static UVLPreview* Get(const UObject* WorldContext);
 	/** That world was opened as a preview (?Preview=1). */
 	static bool IsOn(const UObject* WorldContext);
+	/** The options a preview's level is opened with: ?Preview=1, and this game's own game mode whatever the level's World
+	 *  Settings say (the reference scenes are built with the engine's plain GameModeBase: without it they would have no
+	 *  HUD, no menu and no King to put away). */
+	static FString TravelOptions();
 
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;

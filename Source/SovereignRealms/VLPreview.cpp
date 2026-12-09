@@ -4,10 +4,12 @@
 #include "SovereignRealms.h"
 #include "VLCameraGround.h"
 #include "VLDayNight.h"
+#include "VLGameMode.h"
 #include "VLGraphics.h"
 #include "VLGrid.h"
 #include "VLHUD.h"
 #include "VLKing.h"
+#include "VLMaps.h"
 #include "VLPlayerController.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -76,6 +78,11 @@ UVLPreview* UVLPreview::Get(const UObject* WorldContext)
 {
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
 	return World ? World->GetSubsystem<UVLPreview>() : nullptr;
+}
+
+FString UVLPreview::TravelOptions()
+{
+	return FString::Printf(TEXT("Preview=1?game=%s"), *AVLGameMode::StaticClass()->GetPathName());
 }
 
 bool UVLPreview::IsOn(const UObject* WorldContext)
@@ -170,7 +177,8 @@ void UVLPreview::FindShowcase()
 		// wide): its horizontal field of view over its own shape, turned into the vertical, and back out over the view's
 		const float SrcAspect = C->AspectRatio > 0.1f ? C->AspectRatio : 16.f / 9.f;
 		const float HalfV = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(C->FieldOfView * 0.5f)) / SrcAspect);
-		ShowFOV = FMath::Clamp(FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(HalfV) * ViewAspect())), MinFOV, 110.f);
+		// (at most 80 across: a portrait reference's whole height on a wide window would be a fish-eye of 110 and more)
+		ShowFOV = FMath::Clamp(FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(HalfV) * ViewAspect())), MinFOV, 80.f);
 		const FVector From = C->GetComponentLocation();
 		const FVector Dir = R.Vector();
 		const float Ahead = DistanceAhead(From, Dir, 300000.f);
@@ -242,8 +250,15 @@ void UVLPreview::Setup(APlayerController* PC)
 		Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
 	}
 	FindShowcase();
-	// the level as it was built: midday, held (no match: the day's clock stands still)
+	// the time of day the table gives the preview (FVLMap::PreviewTime), else the level as it was built: midday; held
+	// (no match: the day's clock stands still)
+	const int32 Map = VLMaps::Find(World->GetMapName());
+	const float Wanted = Map != INDEX_NONE ? VLMaps::Get(Map).PreviewTime : -1.f;
 	TimePreset = NumTimes - 1;
+	for (int32 k = 0; k < NumTimes && Wanted >= 0.f; ++k)
+	{
+		TimePreset = FMath::Abs(TimeSeconds[k] - Wanted) < 1.f ? (k + NumTimes - 1) % NumTimes : TimePreset;
+	}
 	NextTime();
 	GoShowcase();
 	UE_LOG(LogSovereignRealms, Log, TEXT("preview: ready: %s"), *Describe());
@@ -256,7 +271,7 @@ void UVLPreview::GoShowcase()
 	Pitch = ShowPitch;
 	Dist = ShowDist;
 	FOV = ShowFOV;
-	FlySpeed = FMath::Clamp(ShowDist * 0.4f, 500.f, 5000.f);
+	FlySpeed = FMath::Clamp(ShowDist * 0.12f, 300.f, 3000.f);
 	Apply();
 }
 
@@ -436,7 +451,7 @@ void UVLPreview::ReadInput(APlayerController* PC, float Dt)
 
 	// ---- orbit: round Focus
 	const float Fast = bShift ? 3.f : 1.f;
-	FVector Pan = (Fwd * F + Right * Rt).GetClampedToMaxSize(1.f) * Dist * 0.8f * Fast * Dt;
+	FVector Pan = (Fwd * F + Right * Rt).GetClampedToMaxSize(1.f) * Dist * 0.5f * Fast * Dt;
 	Pan.Z += (Axis(EKeys::SpaceBar, EKeys::SpaceBar, EKeys::LeftControl, EKeys::RightControl) + Lift) * Dist * 0.5f * Fast * Dt;      // (Space / Ctrl: the point up or down a cliff's face)
 	if (Down(EKeys::RightMouseButton) || Down(EKeys::MiddleMouseButton))
 	{

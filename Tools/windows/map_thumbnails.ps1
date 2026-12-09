@@ -116,7 +116,7 @@ try {
         Write-Host "  $($map.Key): opening $($map.Path) ..."
         $from = (Read-Log).Length
         $preview = ($map.Kind -eq 'preview')
-        Send-Commands @("open $($map.Path)$(if ($preview) { '?Preview=1' })")
+        Send-Commands @("open $($map.Path)$(if ($preview) { '?Preview=1?game=/Script/SovereignRealms.VLGameMode' })")
         [void](Wait-Log ('LoadMap\(' + [regex]::Escape($map.Path)) $from 600)
         Start-Sleep -Seconds 4
         Send-Commands @('vl.Maps') 600                 # (the level ticks: its game mode reads the inbox again)
