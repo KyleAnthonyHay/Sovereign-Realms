@@ -226,6 +226,10 @@ public:
 
 	/** (2026-12-09) Logs the hops nearest a point (their lower and higher ends, how high): vl.HopList [X Y [N]]. */
 	void LogHops(const FVector2D& Near, int32 Max) const;
+	/** (2026-12-09, jumpfix) Logs the cells round a point: each floor's height, region, its four sides (the step to the
+	 *  neighbour, H a hop, - none), what it stands on; a cell with no floor: what the sampling hit there and what fills
+	 *  the capsule: vl.GridCells X Y [R]. */
+	void LogCells(const FVector2D& At, int32 R) const;
 	/** Draws the nodes round a point for a while (green open, yellow beside a wall, blue a hop's end, a line up each
 	 *  hop): vl.Grid. */
 	void DebugDraw(const FVector& Around, float Radius, float Seconds) const;
@@ -269,8 +273,9 @@ public:
 	/**
 	 * (2026-12-09, the owner on Highcliff: "it should know that it can jump and incorporate that in its pathfinding")
 	 * The tallest ledge of the terrain a unit jumps up: two blocks. Two side-by-side floors of the terrain (the
-	 * actors tagged Ground: never a roof, a wall, a fence, a deck, a prop) further apart in height than a step and no
-	 * further than this are joined as a HOP, if there is headroom over the lower one for the jump. A hop is jumped up
+	 * actors tagged Ground; since jumpfix also a broad floor of the map that never moves, as a bridge's deck or a
+	 * stair: never a roof, a wall, a side's building, a ship's deck, a fence or a post: HopOk) further apart in height
+	 * than a step and no further than this are joined as a HOP, if there is headroom over the lower one for the jump. A hop is jumped up
 	 * and stepped off down (AVLKing::AutoSteer), by the units whose jump clears it (AVLKing::CanHop: every troop and
 	 * hero, 1.12 m and 1.21 m; not the catapult, which does not jump). vl.Hops 0 (before the map opens): none.
 	 */

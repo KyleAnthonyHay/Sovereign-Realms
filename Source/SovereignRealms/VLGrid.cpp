@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -552,15 +553,40 @@ bool UVLGrid::HopOk(UWorld* World, const FCollisionQueryParams& Params, const TS
 	{
 		return false;
 	}
-	// both floors the terrain itself: no hop onto (or off) a roof, a wall's top, a fence, a deck, a barrel, a prop
+	// both floors the terrain itself, or (jumpfix, the owner 2026-12-09: "they should be able to jump as part of their
+	// pathing") a broad floor of the map that never moves: a bridge's deck or landing, a stair, a slab of a path. Never
+	// a roof, a wall's top, a tower (anything of a side's: Selectable, Team:), a ship's deck (it moves), a fence or a
+	// post (the floor must run on a unit's width round the cell's middle: a rail's or a post's top does not)
 	for (const int32 End : { Low, High })
 	{
 		const FVector P = NodePos(End);
 		FHitResult Hit;
-		if (!World->LineTraceSingleByChannel(Hit, P + FVector(0.f, 0.f, 12.f), P - FVector(0.f, 0.f, 12.f), ECC_Visibility, Params)
-			|| Hit.bStartPenetrating || !Ground.Contains(Hit.GetComponent()))
+		if (!World->LineTraceSingleByChannel(Hit, P + FVector(0.f, 0.f, 12.f), P - FVector(0.f, 0.f, 12.f), ECC_Visibility, Params) || Hit.bStartPenetrating)
 		{
 			return false;
+		}
+		const UPrimitiveComponent* Comp = Hit.GetComponent();
+		if (Ground.Contains(Comp))
+		{
+			continue;
+		}
+		const AActor* Owner = Hit.GetActor();
+		if (!Comp || !Owner || Comp->Mobility != EComponentMobility::Static || Owner->IsA<APawn>()
+			|| ((Owner->ActorHasTag(TEXT("Selectable")) || Owner->Tags.ContainsByPredicate([](const FName& T) { return T.ToString().StartsWith(TEXT("Team:")); }))
+				&& !Owner->ActorHasTag(TEXT("Name:Bridge"))))
+		{
+			return false;
+		}
+		const float Broad = UnitRadius * 0.85f;
+		for (const FVector2D& Off : { FVector2D(Broad, 0.f), FVector2D(-Broad, 0.f), FVector2D(0.f, Broad), FVector2D(0.f, -Broad) })
+		{
+			const FVector Q(P.X + Off.X, P.Y + Off.Y, P.Z);
+			FHitResult Under;
+			if (!World->LineTraceSingleByChannel(Under, Q + FVector(0.f, 0.f, 12.f), Q - FVector(0.f, 0.f, 12.f), ECC_Visibility, Params) || Under.bStartPenetrating
+				|| Under.ImpactNormal.Z < 0.7f)
+			{
+				return false;
+			}
 		}
 	}
 	// room over the lower one for the jump: its head goes a unit's height over the higher floor (a bridge's deck, an
@@ -722,7 +748,7 @@ bool UVLGrid::HasHop(const FVector& From, TConstArrayView<FVector> Points) const
 	FVector Prev = From;
 	for (const FVector& P : Points)
 	{
-		if (FVector::DistSquared2D(Prev, P) < FMath::Square(Cell * 1.6f) && FMath::Abs(P.Z - Prev.Z) > StepHeight + 4.f
+		if (FVector::DistSquared2D(Prev, P) < FMath::Square(Cell * 1.6f) && FMath::Abs(P.Z - Prev.Z) > StepHeight + 1.f
 			&& FMath::Abs(P.Z - Prev.Z) < HopHeight + 30.f)
 		{
 			return true;
@@ -3808,8 +3834,101 @@ void UVLGrid::LogHops(const FVector2D& Near, int32 Max) const
 	}
 }
 
+void UVLGrid::LogCells(const FVector2D& At, int32 R) const
+{
+	UWorld* World = GetWorld();
+	FIntPoint C0;
+	if (!World || !ToCell(At, C0))
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("CELLS: %.0f %.0f is off the grid"), At.X, At.Y);
+		return;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLGridCells), true);
+	for (TActorIterator<APawn> It(World); It; ++It)
+	{
+		Params.AddIgnoredActor(*It);
+	}
+	auto What = [](const UPrimitiveComponent* Comp)
+	{
+		const AActor* Owner = Comp ? Comp->GetOwner() : nullptr;
+		const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Comp);
+		return FString::Printf(TEXT("%s/%s%s"), Owner ? *Owner->GetName() : TEXT("-"), SMC && SMC->GetStaticMesh() ? *SMC->GetStaticMesh()->GetName() : (Comp ? *Comp->GetName() : TEXT("-")),
+			Owner && Owner->ActorHasTag(TEXT("Ground")) ? TEXT(" [Ground]") : TEXT(""));
+	};
+	const float Lift = StepHeight + 4.f;
+	const FCollisionShape Body = FCollisionShape::MakeCapsule(UnitRadius, FMath::Max((UnitHeight - Lift) * 0.5f, UnitRadius));
+	UE_LOG(LogSovereignRealms, Log, TEXT("CELLS round %.0f %.0f (cell %d %d), %d cells each way; sides +x -x +y -y"), At.X, At.Y, C0.X, C0.Y, R);
+	for (int32 dy = -R; dy <= R; ++dy)
+	{
+		for (int32 dx = -R; dx <= R; ++dx)
+		{
+			const FIntPoint C(C0.X + dx, C0.Y + dy);
+			if (!InGrid(C))
+			{
+				continue;
+			}
+			const FVector2D P = CellCentre(C);
+			const int32 CI = CellIdx(C);
+			for (int32 k = 0; k < Count[CI]; ++k)
+			{
+				const int32 I = First[CI] + k;
+				const FNode& Node = Nodes[I];
+				FString Sides;
+				for (int32 n = 0; n < 4; ++n)
+				{
+					const int32 J = Node.Nb[n];
+					Sides += J < 0 ? TEXT(" -") : FString::Printf(TEXT(" %s%+.0f"), (Node.HopMask & (1 << n)) ? TEXT("H") : TEXT(""), Nodes[J].Z - Node.Z);
+				}
+				FHitResult Hit;
+				World->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, Node.Z + 12.f), FVector(P.X, P.Y, Node.Z - 12.f), ECC_Visibility, Params);
+				UE_LOG(LogSovereignRealms, Log, TEXT("CELL %.0f %.0f node z %.1f region %d%s sides%s on %s"), P.X, P.Y, Node.Z, Node.Region, Node.bNearWall ? TEXT(" wall") : TEXT(""), *Sides,
+					*What(Hit.GetComponent()));
+			}
+			if (Count[CI] == 0)
+			{
+				// no floor: the first things the sampling meets, and what fills the capsule over the top one
+				FString Hits;
+				float Z = SampleTop, TopZ = 0.f;
+				for (int32 L = 0; L < 3; ++L)
+				{
+					FHitResult Hit;
+					if (!World->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, Z), FVector(P.X, P.Y, SampleBottom), ECC_Visibility, Params) || Hit.bStartPenetrating)
+					{
+						break;
+					}
+					TopZ = L == 0 ? float(Hit.ImpactPoint.Z) : TopZ;
+					Hits += FString::Printf(TEXT(" [z %.1f nz %.2f %s]"), Hit.ImpactPoint.Z, Hit.ImpactNormal.Z, *What(Hit.GetComponent()));
+					Z = float(Hit.ImpactPoint.Z) - 15.f;
+				}
+				TArray<FOverlapResult> Over;
+				World->OverlapMultiByChannel(Over, FVector(P.X, P.Y, TopZ + Lift + Body.GetCapsuleHalfHeight()), FQuat::Identity, ECC_Pawn, Body, Params);
+				FString Fill;
+				for (const FOverlapResult& O : Over)
+				{
+					if (O.bBlockingHit)
+					{
+						Fill += TEXT(" ") + What(O.GetComponent());
+					}
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("CELL %.0f %.0f NO FLOOR (water %.0f): hits%s; the capsule over the top meets%s"), P.X, P.Y, WaterZ[CI] > -1e6f ? WaterZ[CI] : 0.f,
+					*Hits, Fill.IsEmpty() ? TEXT(" nothing") : *Fill);
+			}
+		}
+	}
+}
+
 namespace
 {
+	FAutoConsoleCommandWithWorldAndArgs CmdGridCells(TEXT("vl.GridCells"), TEXT("vl.GridCells X Y [R]: log the path grid's cells round a point (floors, joins, hops, what they stand on; why a cell has none)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const UVLGrid* Grid = UVLGrid::Get(World);
+			if (Grid && Grid->IsBuilt() && Args.Num() >= 2)
+			{
+				Grid->LogCells(FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])), Args.Num() >= 3 ? FMath::Clamp(FCString::Atoi(*Args[2]), 0, 12) : 3);
+			}
+		}));
+
 	FAutoConsoleCommandWithWorld CmdBridges(TEXT("vl.Bridges"), TEXT("vl.Bridges: is every bridge of the level (tagged Name:Bridge) a way over in the path grid? A line each; a CUT one names the end that does not land"),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
