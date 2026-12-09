@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""The second-generation maps' water from the game itself (the editor binary with -game; Docs/UE59/WATER_GEN2.md):
+
+    python Tools/water2_probe.py valley2 | highcliff [name ...] [--wade] [--time noon|golden|night] [--stat]
+
+Pictures of the map's water (Saved/Screenshots/VL/water2_<map>_<name>.png): the RTS view of the coast and the river, the
+shallows and the bed close up, a fall. Without names: all of the map's views.
+--wade   a platoon of the player's swordsmen is sent through the river (the map's ford: FORD below) and pictures are
+         taken as they wade: from the RTS camera, from the battle camera and close up; vl.Water2Info says what was drawn.
+--stat   the frame at the RTS view over the ford while they wade, with vl.Water2 1 and 0 (stat unit's numbers in the log).
+A worktree runs it with its Content junctioned (the tools' ROOT is the worktree: its own binaries, inbox and log).
+"""
+import os
+import re
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "Tools"))
+from valley_shots import Game, command, SHOTS  # noqa: E402
+
+MAPS = dict(
+    valley2=dict(
+        url="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0",
+        views=dict(
+            rts=(-110.0, -250.0, 170.0, -40.0, -60.0, 6.0, 40.0),            # the overview's angle over the island and both arms
+            rts_lake=(-30.0, 20.0, 120.0, -45.0, 150.0, 10.0, 40.0),        # the lake, the falls, the stem
+            falls=(-70.0, 128.0, 20.0, -55.0, 186.0, 16.0, 55.0),           # the great waterfall, its plunge pool
+            lakeshore=(-88.0, 126.0, 13.5, -82.0, 141.0, 9.8, 50.0),        # the lake's wading strip and the drop, close
+            river=(-84.0, -128.0, 24.0, -112.0, -93.0, 7.0, 50.0),          # the west arm at its bridge
+            shallows=(-124.0, -70.0, 11.0, -136.0, -60.0, 6.6, 55.0),       # the west arm's bed, close
+            rapid=(-128.0, 6.0, 14.0, -134.0, -14.0, 7.5, 55.0),            # a fall of the west arm
+        ),
+        ford=dict(a=(-150.0, -70.0), b=(-112.0, -62.0), rts=(-150.0, -150.0, 110.0, -130.0, -64.0, 6.0, 40.0), battle=(-150.0, -96.0, 26.0, -130.0, -64.0, 6.5, 50.0),
+                  close=(-137.0, -74.0, 9.0, -130.0, -64.0, 6.6, 60.0)),
+    ),
+    highcliff=dict(
+        url="/Game/Maps/L_Highcliff?Match=1?Difficulty=0",
+        views=dict(
+            rts_coast=(-150.0, -330.0, 150.0, -190.0, -150.0, 0.0, 40.0),   # the beach, the sea cliffs, the river's mouth
+            rts_river=(40.0, -160.0, 150.0, -10.0, 0.0, 6.0, 40.0),         # the arms round Keep Rock, both bridges
+            beach=(-232.0, -112.0, 5.0, -246.0, -124.0, 0.0, 55.0),         # the wading strip and the drop, close
+            seabed=(-214.0, -150.0, 16.0, -240.0, -170.0, 0.0, 50.0),       # shallow to deep off the beach
+            river=(-70.0, -40.0, 22.0, -40.0, -10.0, 9.0, 50.0),            # the west arm
+            lake=(120.0, 60.0, 60.0, 170.0, 150.0, 16.0, 50.0),             # the mountain lake and its falls
+        ),
+        ford=dict(a=(-92.0, -20.0), b=(-60.0, -52.0), rts=(-110.0, -150.0, 120.0, -76.0, -36.0, 6.0, 40.0), battle=(-104.0, -66.0, 30.0, -76.0, -36.0, 9.0, 50.0),
+                  close=(-88.0, -46.0, 11.5, -76.0, -36.0, 9.0, 60.0)),
+    ),
+)
+TIMES = dict(noon="vl.DayNight time 0.5", golden="vl.DayNight time 0.78", night="vl.DayNight time 0.02")
+
+
+def main(argv):
+    name = next((a for a in argv if a in MAPS), "valley2")
+    M = MAPS[name]
+    names = [a for a in argv if not a.startswith("--") and a not in MAPS and a not in TIMES] or list(M["views"])
+    g = Game(url=M["url"], tag="water2_" + name)
+    out = []
+    try:
+        if not g.up():
+            print("the level did not come up (see %s)" % g.log)
+            return 1
+        time.sleep(8)
+        first = ["ShowHUD", "vl.Fog 0", command(M["views"][names[0]] if names[0] in M["views"] else M["ford"]["rts"])]
+        if "--time" in argv:
+            first.append(TIMES[argv[argv.index("--time") + 1]])
+        g.send(first)
+        time.sleep(16.0)
+        if "--wade" not in argv or len(names) < len(M["views"]):
+            for n in names:
+                if n in M["views"]:
+                    g.send([command(M["views"][n])])
+                    time.sleep(7)
+                    out.append(g.shot("water2_%s_%s" % (name, n)) or "no screenshot: " + n)
+        if "--wade" in argv:
+            F = M["ford"]
+            (ax, ay), (bx, by) = F["a"], F["b"]
+            # twelve swordsmen put on the near bank, sent to the far one and back
+            g.send(["vl.AIForce 1 off", "vl.Spawn Swordsman %.0f %.0f 12" % (ax * 100, -ay * 100), command(F["rts"])])
+            time.sleep(3)
+            g.send(["vl.Order swordsmen %.0f %.0f run" % (bx * 100, -by * 100)])
+            time.sleep(5.0)
+            out.append(g.shot("water2_%s_wade_rts" % name) or "no screenshot: wade_rts")
+            g.send([command(F["battle"])])
+            time.sleep(2.5)
+            out.append(g.shot("water2_%s_wade_battle" % name) or "no screenshot: wade_battle")
+            g.send(["vl.Order swordsmen %.0f %.0f run" % (ax * 100, -ay * 100), command(F["close"])])
+            time.sleep(5.0)
+            out.append(g.shot("water2_%s_wade_close" % name) or "no screenshot: wade_close")
+            g.send(["vl.Water2Info"])
+            time.sleep(1.0)
+            if "--stat" in argv:
+                for on in (1, 0, 1):
+                    g.send(["vl.Water2 %d" % on, command(F["rts"]), "vl.Order swordsmen %.0f %.0f run" % ((ax, bx)[on] * 100, -(ay, by)[on] * 100)])
+                    time.sleep(5.0)
+                    g.send(["vl.Perf"])
+                    time.sleep(1.0)
+        for p in out:
+            print(p)
+        for l in g.logged(r"LogSovereignRealms.*(water2|water:|waterfx: the|GRID built|perf|fps)")[-30:]:
+            print(re.sub(r"^\[[^\]]*\]\[[ \d]*\]", "", l)[:400])
+    finally:
+        g.quit()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
