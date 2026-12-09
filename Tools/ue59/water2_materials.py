@@ -163,7 +163,7 @@ g += fdir * ((r1 * 0.6 + r2 * 0.4) * FlowSlope * fl);
 // ---- nearby simulations (Niagara Fluids' shallow water, UVLWaterGen2): the simulated surface's normals inside its
 // patch, fading to nothing at the patch's edge
 float2 u0 = (p - SimRect0.xy) * SimRect0.zw;
-float e0 = saturate(min(min(u0.x, 1.0 - u0.x), min(u0.y, 1.0 - u0.y)) * 8.0) * SimOn0;
+float e0 = smoothstep(0.0, 1.0, saturate((0.5 - length(u0 - 0.5)) * 3.0)) * SimOn0;      // (a round patch, fading out over its outer two thirds: no edge)
 if (e0 > 0.0)
 {
     // (the simulation's normal, unit length and facing up, or nothing: a target not written yet is no wave; and no
@@ -174,7 +174,7 @@ if (e0 > 0.0)
     g += clamp(-n0.xy / max(n0.z, 0.35), -SimMax, SimMax) * (ok0 * e0 * SimSlope);
 }
 float2 u1 = (p - SimRect1.xy) * SimRect1.zw;
-float e1 = saturate(min(min(u1.x, 1.0 - u1.x), min(u1.y, 1.0 - u1.y)) * 8.0) * SimOn1;
+float e1 = smoothstep(0.0, 1.0, saturate((0.5 - length(u1 - 0.5)) * 3.0)) * SimOn1;      // (a round patch, fading out over its outer two thirds: no edge)
 if (e1 > 0.0)
 {
     float3 n1 = Texture2DSampleLevel(Sim1, Sim1Sampler, u1, 0).xyz;
@@ -196,7 +196,9 @@ float band = (1.0 - smoothstep(0.0, FoamWidth, d)) * lace * 0.8;
 float ph = d / WashGap + T * WashRate + lb * 0.35;
 float wv = frac(ph);
 float front = smoothstep(0.0, 0.1, wv) * (1.0 - smoothstep(0.1, 0.55, wv));
-float wash = front * (1.0 - smoothstep(WashReach * 0.35, WashReach, d)) * saturate(open * 1.5) * (1.0 - fl) * (0.06 + 1.25 * lace) * Wash;
+// (on still, open water only: the sea and a lake. Where a current runs at all, or the water is a river's, there is
+// none: its fronts follow the shore's distance, and in a river they were thin white lines down its middle)
+float wash = front * (1.0 - smoothstep(WashReach * 0.35, WashReach, d)) * saturate((open - 0.25) * 6.0) * (1.0 - smoothstep(0.02, 0.12, fl)) * (0.06 + 1.25 * lace) * Wash;
 // ---- a river: streaks of foam carried by the current
 float2 q = p / StreakSize;
 float sa = dot(q, fdir), sc = dot(q, fside);
@@ -247,7 +249,7 @@ def water():
                   ("Sim0", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex0", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("Sim1", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex1", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("SimRect0", g.colour("SimRect0", 0, 0, 0, 0), "RGBA"), ("SimRect1", g.colour("SimRect1", 0, 0, 0, 0), "RGBA"),
-                  ("SimOn0", g.scalar("SimOn0", 0.0)), ("SimOn1", g.scalar("SimOn1", 0.0)), ("SimSlope", g.scalar("SimSlope", 0.7)), ("SimMax", g.scalar("SimMax", 0.3)),
+                  ("SimOn0", g.scalar("SimOn0", 0.0)), ("SimOn1", g.scalar("SimOn1", 0.0)), ("SimSlope", g.scalar("SimSlope", 0.4)), ("SimMax", g.scalar("SimMax", 0.16)),
                   ("FallSize", g.scalar("FallSize", 260.0)), ("FallRate", g.scalar("FallRate", 0.5)), ("FallFoam", g.scalar("FallFoam", 0.96))],
                  "water: swell, foam", outputs=[("Foam", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1)])
     g.out(c, MP.MP_NORMAL)

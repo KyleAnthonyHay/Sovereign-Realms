@@ -22,7 +22,7 @@
   "cell": 0.5,
   "half": 280.0,
   "chunk": 160,
-  "zmin": -8.0,
+  "zmin": -7.0,
   "top": 54.875,
   "surfaces": [
    "grass",

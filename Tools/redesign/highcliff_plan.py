@@ -852,7 +852,11 @@ def playable():
     # none). They are sea. (b) A beach comes down to the waterline: within BEACH_RUN of the water, ground no higher
     # than BEACH_TOP is at most 25 cm over the sea at the waterline and a quarter slab more a column inland (a slope
     # of 1 in 2 in slab steps), so troops walk down it into the wading strip. Cliffs (higher ground) are left.
-    trench = ~bed & (h < SEA - 0.05) & (ndimage.distance_transform_edt(~sea) * CELL < 3.0)
+    # (every such column that is joined to the sea, by a flood from it: within 3 m only, as first done, two pits of
+    # 150 m2 beside the west and south beaches, up to 8 m under the sea's level, stayed dry holes)
+    low = ~bed & (h < SEA - 0.05)
+    lab, _ = ndimage.label(sea | low)
+    trench = low & np.isin(lab, np.unique(lab[sea]))
     sea = sea | trench
     water = np.where(trench, SEA, water)
     bed = ~np.isnan(water)
