@@ -1665,6 +1665,19 @@ void UVLArcherCombat::TickShot(AVLKing* Unit, float Dt)
 			ShowArrow(false);       // let down
 			Go(EPhase::Rest);
 		}
+		else if (bLooseQueued && (bFacing || HoldTime > 0.7f) && !bHands && bHasAim && !LineOfFire(Unit, AimPoint, ShotAt.Get()))
+		{
+			// (on orders: the line was clear when she reached for the arrow, but she has walked on as she drew, or the
+			// foe has gone behind something: she lets the string down, and the next shot's look finds her a line)
+			bLooseQueued = false;
+			ShowArrow(false);
+			Go(EPhase::Rest);
+			if (const UWorld* World = Unit->GetWorld())
+			{
+				ReadyAt = FMath::Max(ReadyAt - FMath::Max(ShotInterval, 0.2f), World->GetTimeSeconds() + 0.3);
+			}
+			UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s lets her string down: no clear line at the loose"), *Unit->GetDisplayName());
+		}
 		else if (bLooseQueued && (bFacing || HoldTime > 0.7f))
 		{
 			bLooseQueued = false;
