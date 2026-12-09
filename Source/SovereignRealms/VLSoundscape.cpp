@@ -11,6 +11,8 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
@@ -58,7 +60,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdSoundscape(TEXT("vl.Soundscape"),
-		TEXT("vl.Soundscape: the soundscape's state (the water it found, the beds, the ships and catapults heard). vl.Soundscape look X Y [zoom]: the overview there. vl.Soundscape go coast | river | land: the overview to the nearest sea shore / river, or the land farthest from water"),
+		TEXT("vl.Soundscape: the soundscape's state (the water it found, the beds, the ships and catapults heard). vl.Soundscape look X Y [zoom]: the overview there. vl.Soundscape go coast | river | land: the overview to the nearest sea shore / river, or the land farthest from water. vl.Soundscape map: a picture of the sea and the rivers it found (Saved/Soundscape_<level>.pgm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLSoundscape* S = UVLSoundscape::Get(World);
@@ -73,6 +75,10 @@ namespace
 				{
 					Me->LookAt(FVector(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), 0.f), Args.Num() >= 4 ? FCString::Atof(*Args[3]) : -1.f, 1e31f);
 				}
+			}
+			else if (Args.Num() >= 1 && Args[0] == TEXT("map"))
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("soundscape: %s"), *S->WriteMap());
 			}
 			else if (Args.Num() >= 2 && Args[0] == TEXT("go"))
 			{
@@ -193,6 +199,7 @@ bool UVLSoundscape::BuildWater()
 	}
 	LatticeX = NX;
 	LatticeY = NY;
+	LatticeMin = B.Min;
 	const int32 N = NX * NY;
 	auto Mid = [&](int32 x, int32 y) { return B.Min + (FVector2D(x, y) + 0.5f) * Lattice; };
 	// the water's surface in each cell: the highest of four samples on the grid's 50 cm cells (a brook a metre wide is found)
@@ -393,6 +400,15 @@ bool UVLSoundscape::BuildWater()
 				CoastPoints.Add(P);
 			}
 		}
+	}
+	Kinds.Init(0, N);
+	for (int32 i = 0; i < N; ++i)
+	{
+		Kinds[i] = W[i] <= -1e6f ? 0 : IsSea(i) ? 1 : Level[i] ? 3 : 4;
+	}
+	for (const FVector& P : CoastPoints)
+	{
+		Kinds[FMath::FloorToInt((P.Y - B.Min.Y) / Lattice) * NX + FMath::FloorToInt((P.X - B.Min.X) / Lattice)] = 2;
 	}
 	if (DryBest >= 0)
 	{
@@ -683,6 +699,34 @@ FString UVLSoundscape::Describe() const
 		RiverFlat >= 0.f ? *FString::Printf(TEXT("%.0f m away at %.0f %.0f"), RiverFlat / 100.f, RiverAt.X, RiverAt.Y) : TEXT("none"), *Loop(River), River.Want,
 		DN ? DN->Night() : 0.f, *Loop(Night), Night.Want, *Units, UVLBattle::EffectsVolume, AmbienceVolume,
 		LatticeX, LatticeY, SeaZ, SeaCells, CoastPoints.Num(), RiverCells);
+}
+
+FString UVLSoundscape::WriteMap() const
+{
+	if (Kinds.Num() != LatticeX * LatticeY || Kinds.Num() == 0)
+	{
+		return TEXT("no water map");
+	}
+	// grey levels: land dark, the sea white, its shore light grey, narrow sea-level water and higher water mid greys
+	static const uint8 Grey[5] = { 30, 255, 200, 150, 100 };
+	TArray<uint8> Bytes;
+	const FString Head = FString::Printf(TEXT("P5\n%d %d\n255\n"), LatticeX, LatticeY);
+	for (const TCHAR C : Head)
+	{
+		Bytes.Add(uint8(C));
+	}
+	for (int32 y = LatticeY - 1; y >= 0; --y)       // (north, +Y, up)
+	{
+		for (int32 x = 0; x < LatticeX; ++x)
+		{
+			Bytes.Add(Grey[FMath::Min<int32>(Kinds[y * LatticeX + x], 4)]);
+		}
+	}
+	const FString Path = FPaths::ProjectSavedDir() / FString::Printf(TEXT("Soundscape_%s.pgm"), GetWorld() ? *GetWorld()->GetMapName() : TEXT("map"));
+	return FFileHelper::SaveArrayToFile(Bytes, *Path)
+		? FString::Printf(TEXT("the water map (%d x %d cells of %.0f m from %.0f %.0f; white the sea, light grey its shore, mid grey narrow sea-level water, darker grey higher water: both river) in %s"),
+			LatticeX, LatticeY, Lattice / 100.f, LatticeMin.X, LatticeMin.Y, *FPaths::ConvertRelativePathToFull(Path))
+		: FString(TEXT("the water map could not be written"));
 }
 
 bool UVLSoundscape::GoTo(int32 Kind)

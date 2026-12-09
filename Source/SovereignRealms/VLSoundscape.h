@@ -129,4 +129,11 @@ private:
 	FVector LandFar = FVector::ZeroVector;      // the dry cell farthest from any water (vl.Soundscape go land)
 	float SeaZ = 0.f;
 	int32 LatticeX = 0, LatticeY = 0, SeaCells = 0, RiverCells = 0;
+	FVector2D LatticeMin = FVector2D::ZeroVector;
+	/** Per lattice cell (vl.Soundscape map): 0 land, 1 the sea, 2 the sea's shore, 3 water at the sea's level too narrow
+	 *  to be the sea, 4 higher water (both river). */
+	TArray<uint8> Kinds;
+public:
+	/** Writes Kinds as a picture, Saved/Soundscape_<level>.pgm (north up), and says where. */
+	FString WriteMap() const;
 };
