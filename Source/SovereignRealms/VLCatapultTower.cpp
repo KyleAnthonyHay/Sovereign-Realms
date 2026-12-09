@@ -640,8 +640,11 @@ void UVLTowerCatapult::TendFire(AVLKing* Unit, float Dt, bool bLoad)
 		return;
 	}
 	const bool bWant = !bBroken && bLoad;
-	const bool bWantLite = !(bHasMark || Phase == EPhase::Winding);
-	if (Fire != 0 && (!bWant || (bFireLite && !bWantLite)))
+	// (at rest too it is the fluid flame, as the picture has it, while fewer than two other simulations run: the
+	// catapults' shots and blasts keep the rest of the shared budget, vl.Catapult.Fluids)
+	const int32 Others = Siege->NumFluids() - ((Fire != 0 && !bFireLite) ? 1 : 0);
+	const bool bWantLite = !(bHasMark || Phase == EPhase::Winding) && Others >= 2;
+	if (Fire != 0 && (!bWant || bFireLite != bWantLite))
 	{
 		Siege->SnuffFire(Fire);
 	}

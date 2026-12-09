@@ -122,7 +122,7 @@ def fire(game, b, foe_team):
     front = math.radians(e["yaw"])
     print("engine:", e)
 
-    def foes(side=0.0, n=8, far=4600.0):
+    def foes(side=0.0, n=5, far=4600.0):
         # archers: they walk into their bows' reach of the tower (31 m from its walls) and stand there shooting at it,
         # in its engine's band; swordsmen run in under its least distance and pull it down
         a = b.get("out", front) + side                           # (away from the castle and its watch towers)
@@ -194,7 +194,7 @@ def fire(game, b, foe_team):
     # the next one from behind and above the tower, along the boulder's way: in the air, the blast
     time.sleep(max(0.0, t1 + RELOAD * 0.35 - time.time()))
     since = game.size()
-    foes(0.5, 10, far=4300.0)
+    foes(0.5, 7, far=4300.0)
     wait_for(game, r"looses at", since, 60.0)
     aim = re.findall(r"looses at V\(X=(-?[\d.]+), Y=(-?[\d.]+), Z=(-?[\d.]+)", game.text(since))[-1]
     fx, fy, fz = float(aim[0]), float(aim[1]), float(aim[2])

@@ -3267,6 +3267,8 @@ When the tower falls the engine breaks up and comes down with it. The enemy comm
 its workshop stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
 `Tools/catapult_tower_probe.py`.
 
+**Remade 2026-12-09 (the owner: "its own integrated catapult", "the ball ... much bigger"):** the engine is no longer the mobile catapult's rig. It is its own big torsion engine on a turntable let into the deck (`Tools/units/catapult_tower_engine.py` -> `/Game/Units/CatapultTower/SM_CatTower_*`, rig `DA_CatapultTower`), run and posed by its own component, `UVLTowerCatapult` (`VLCatapultTower.*`): the arm rests raised with a burning boulder, is wound down to its catch when there is a mark (2 s), thrown, and reloaded in 9 s (wind down, a boulder carried from the cradle to the bucket, the arm let up): a shot every 11 s. The crewman is 1.25 times a troop (`CrewScale`), his hands solved in the world. The boulder (`SM_CatTower_Boulder`) is 2.2 times a catapult shot across (`VLRules::CatTowerBig`: mesh, fluid fire, trail, fireball, light) and its blast 6 m wide, full within 2.4 m (`CatTowerSplash`, `CatTowerCore`); the damage at its middle is still 150.
+
 ## The water's depth (`UVLWaterLook`, `VLWaterLook.*`; `M_VoxWater`)
 
 The depth of the water is drawn, not modelled ("it can be simulated depth", the owner, 2026-11-23): the beds are a
