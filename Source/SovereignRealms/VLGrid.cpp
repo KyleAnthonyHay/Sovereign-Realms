@@ -69,6 +69,10 @@ namespace
 	// (the dead zone audit, 2026-11-30: with the Barrier walls gone, troops dropped onto ground they could not leave)
 	TAutoConsoleVariable<int32> CVarTrapWall(TEXT("vl.TrapWall"), 1,
 		TEXT("1: posts nobody sees at the rim of every drop onto ground with no way back (a sunken bank, a beach under a cliff, a pit: vl.DeadZones), and routes that leave a ledge by its drop. 0: neither. Read when a map opens"));
+	// (2026-12-09, the owner on Highcliff: "it should know that it can jump and incorporate that in its pathfinding")
+	TAutoConsoleVariable<int32> CVarHops(TEXT("vl.Hops"), 1,
+		TEXT("1: ledges of the terrain up to two blocks high (UVLGrid::HopHeight) are joined in the path grid as hops: troops and heroes route over them, jumping up and stepping off down; the catapult does not. 0: none (a ledge higher than a step stops every route, as before). Read when a map opens"));
+	const int32 OppositeSide[8] = { 1, 0, 3, 2, 7, 6, 5, 4 };
 }
 
 FBoxSphereBounds UVLWaterWall::CalcBounds(const FTransform& LocalToWorld) const
@@ -293,60 +297,25 @@ void UVLGrid::Build()
 	// joins: a step of at most StepHeight to the neighbouring cell's nearest floor; diagonals only between joined sides
 	// (each node writes its own joins only, from floors that no longer change: the nodes are shared out to the workers.
 	// The diagonals read the sides of other nodes, all written by then, and write the node's own diagonals)
+	// (2026-12-09) else a hop over a ledge of the terrain (HopHeight), checked from its lower end (a few scene queries
+	// on the workers, as the floors' own), and kept where both ends have it (FixHops)
 	const EParallelForFlags JoinFlags = bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
-	ParallelFor(TEXT("VLGridSides"), Nodes.Num(), 8192, [this](int32 I)
+	bHopsOn = CVarHops.GetValueOnGameThread() != 0 && HopHeight > StepHeight;
+	ParallelFor(TEXT("VLGridSides"), Nodes.Num(), 8192, [this, World, &Params, &Ground](int32 I)
 	{
-		FNode& Node = Nodes[I];
-		const FIntPoint C = CellOf(I);
-		for (int32 n = 0; n < 4; ++n)
-		{
-			const FIntPoint NC = C + Neighbours[n];
-			if (!InGrid(NC))
-			{
-				continue;
-			}
-			const int32 NI = CellIdx(NC);
-			float Best = StepHeight;
-			for (int32 k = 0; k < Count[NI]; ++k)
-			{
-				const float D = FMath::Abs(Nodes[First[NI] + k].Z - Node.Z);
-				if (D <= Best)
-				{
-					Best = D;
-					Node.Nb[n] = First[NI] + k;
-				}
-			}
-		}
+		JoinSides(I, World, Params, Ground, bHopsOn);
 	}, JoinFlags);
 	ParallelFor(TEXT("VLGridDiagonals"), Nodes.Num(), 8192, [this](int32 I)
 	{
-		FNode& Node = Nodes[I];
-		for (int32 n = 4; n < 8; ++n)
-		{
-			const int32 A = Node.Nb[DirIndex(Neighbours[n].X, 0)], B = Node.Nb[DirIndex(0, Neighbours[n].Y)];
-			if (A < 0 || B < 0)
-			{
-				continue;
-			}
-			// the same corner cell reached both ways round, within a step of here
-			const int32 ViaA = Nodes[A].Nb[DirIndex(0, Neighbours[n].Y)], ViaB = Nodes[B].Nb[DirIndex(Neighbours[n].X, 0)];
-			if (ViaA >= 0 && ViaA == ViaB && FMath::Abs(Nodes[ViaA].Z - Node.Z) <= StepHeight)
-			{
-				Node.Nb[n] = ViaA;
-			}
-		}
-		bool bWall = false;
-		for (int32 n = 0; n < 8; ++n)
-		{
-			bWall |= Node.Nb[n] < 0;
-		}
-		Node.bNearWall = bWall;
+		JoinDiagonals(I);
 	}, JoinFlags);
+	FixHops(FIntPoint(0, 0), FIntPoint(-1, -1));
 	const double T3 = FPlatformTime::Seconds();
 
-	// regions of connected ground
+	// regions of connected ground (a hop joins: the troops jump it)
 	int32 MainSize = 0;
 	const int32 Regions = LabelRegions(MainSize);
+	LabelFootRegions();
 	Cost.Init(0.f, Nodes.Num());
 	Next.Init(INDEX_NONE, Nodes.Num());
 	Seen.Init(0, Nodes.Num());
@@ -357,6 +326,8 @@ void UVLGrid::Build()
 	const double T4 = FPlatformTime::Seconds();
 	UE_LOG(LogSovereignRealms, Log, TEXT("GRID built: %dx%d cells of %.0f cm, %d nodes in %d regions (the main one %d), rejected: %d under water (%d sheets), %d too tight, %d inside solids; in %.0f ms"),
 		DimX, DimY, Cell, Nodes.Num(), Regions, MainSize, Wet, Water.Num(), Tight, Inside, (T4 - T0) * 1000.0);
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID hops: %d ledge(s) of the terrain from %.0f to %.0f cm joined for the units that jump (vl.Hops %d)"),
+		NumHops, StepHeight, HopHeight, bHopsOn ? 1 : 0);
 	UE_LOG(LogSovereignRealms, Log, TEXT("GRID timing (%s): water %.0f ms, floors %.0f ms, joins %.0f ms, regions %.0f ms"), bParallel ? TEXT("worker threads") : TEXT("game thread only"),
 		(T1 - T0) * 1000.0, (T2 - T1) * 1000.0, (T3 - T2) * 1000.0, (T4 - T3) * 1000.0);
 	if (CVarGridChecksum.GetValueOnGameThread() != 0)
@@ -366,6 +337,271 @@ void UVLGrid::Build()
 	BuildWaterWall();
 	BuildTrapWall();
 	BuildEdgeWall();
+}
+
+// ------------------------------------------------------------------------------------------------ joins and hops
+
+void UVLGrid::JoinSides(int32 I, UWorld* World, const FCollisionQueryParams& Params, const TSet<const UPrimitiveComponent*>& Ground, bool bHops)
+{
+	FNode& Node = Nodes[I];
+	const FIntPoint C = CellOf(I);
+	Node.HopMask = 0;
+	for (int32 n = 0; n < 4; ++n)
+	{
+		Node.Nb[n] = -1;
+		const FIntPoint NC = C + Neighbours[n];
+		if (!InGrid(NC))
+		{
+			continue;
+		}
+		const int32 NI = CellIdx(NC);
+		float Best = StepHeight;
+		for (int32 k = 0; k < Count[NI]; ++k)
+		{
+			const float D = FMath::Abs(Nodes[First[NI] + k].Z - Node.Z);
+			if (D <= Best)
+			{
+				Best = D;
+				Node.Nb[n] = First[NI] + k;
+			}
+		}
+		if (Node.Nb[n] >= 0 || !bHops)
+		{
+			continue;
+		}
+		// no step there: a ledge of the terrain a jump climbs? (the nearest such floor in height)
+		int32 Hop = INDEX_NONE;
+		float BestHop = HopHeight;
+		for (int32 k = 0; k < Count[NI]; ++k)
+		{
+			const float D = FMath::Abs(Nodes[First[NI] + k].Z - Node.Z);
+			if (D <= BestHop)
+			{
+				BestHop = D;
+				Hop = First[NI] + k;
+			}
+		}
+		// checked from the lower end only (the higher takes it on trust: FixHops drops it if the lower did not)
+		if (Hop != INDEX_NONE && (Nodes[Hop].Z > Node.Z ? HopOk(World, Params, Ground, I, Hop) : true))
+		{
+			Node.Nb[n] = Hop;
+			Node.HopMask |= uint8(1 << n);
+		}
+	}
+}
+
+void UVLGrid::JoinDiagonals(int32 I)
+{
+	FNode& Node = Nodes[I];
+	for (int32 n = 4; n < 8; ++n)
+	{
+		Node.Nb[n] = -1;
+		const int32 SideA = DirIndex(Neighbours[n].X, 0), SideB = DirIndex(0, Neighbours[n].Y);
+		const int32 A = Node.Nb[SideA], B = Node.Nb[SideB];
+		if (A < 0 || B < 0 || (Node.HopMask & ((1 << SideA) | (1 << SideB))) != 0)
+		{
+			continue;           // (never round a hop: a corner cut over a ledge)
+		}
+		// the same corner cell reached both ways round, within a step of here
+		const int32 ViaA = Nodes[A].Nb[SideB], ViaB = Nodes[B].Nb[SideA];
+		if (ViaA >= 0 && ViaA == ViaB && (Nodes[A].HopMask & (1 << SideB)) == 0 && (Nodes[B].HopMask & (1 << SideA)) == 0
+			&& FMath::Abs(Nodes[ViaA].Z - Node.Z) <= StepHeight)
+		{
+			Node.Nb[n] = ViaA;
+		}
+	}
+	bool bWall = Node.HopMask != 0;     // (a hop's ends stand at a ledge's face or lip: hard against it)
+	for (int32 n = 0; n < 8; ++n)
+	{
+		bWall |= Node.Nb[n] < 0;
+	}
+	Node.bNearWall = bWall;
+}
+
+bool UVLGrid::HopOk(UWorld* World, const FCollisionQueryParams& Params, const TSet<const UPrimitiveComponent*>& Ground, int32 Low, int32 High) const
+{
+	if (!World)
+	{
+		return false;
+	}
+	// both floors the terrain itself: no hop onto (or off) a roof, a wall's top, a fence, a deck, a barrel, a prop
+	for (const int32 End : { Low, High })
+	{
+		const FVector P = NodePos(End);
+		FHitResult Hit;
+		if (!World->LineTraceSingleByChannel(Hit, P + FVector(0.f, 0.f, 12.f), P - FVector(0.f, 0.f, 12.f), ECC_Visibility, Params)
+			|| Hit.bStartPenetrating || !Ground.Contains(Hit.GetComponent()))
+		{
+			return false;
+		}
+	}
+	// room over the lower one for the jump: its head goes a unit's height over the higher floor (a bridge's deck, an
+	// overhang, a tunnel's roof over it: no hop)
+	const FVector P = NodePos(Low);
+	const float Lift = StepHeight + 4.f;
+	FHitResult Up;
+	return !World->LineTraceSingleByChannel(Up, P + FVector(0.f, 0.f, Lift), FVector(P.X, P.Y, Nodes[High].Z + UnitHeight + 20.f), ECC_Visibility, Params);
+}
+
+void UVLGrid::FixHops(const FIntPoint& Lo, const FIntPoint& Hi)
+{
+	// a hop is kept only where it goes both ways (its lower end found the terrain and the headroom: HopOk), so the
+	// regions stay pieces of ground walked (and jumped) both ways
+	auto Fix = [this](int32 I)
+	{
+		FNode& Node = Nodes[I];
+		for (int32 n = 0; n < 4 && Node.HopMask != 0; ++n)
+		{
+			if ((Node.HopMask & (1 << n)) == 0)
+			{
+				continue;
+			}
+			const int32 J = Node.Nb[n];
+			const int32 Back = OppositeSide[n];
+			if (J < 0 || Nodes[J].Nb[Back] != I || (Nodes[J].HopMask & (1 << Back)) == 0)
+			{
+				Node.Nb[n] = -1;
+				Node.HopMask &= uint8(~(1 << n));
+			}
+		}
+	};
+	if (Hi.X < 0)
+	{
+		for (int32 I = 0; I < Nodes.Num(); ++I)
+		{
+			Fix(I);
+		}
+	}
+	else
+	{
+		for (int32 y = FMath::Max(Lo.Y, 0); y <= FMath::Min(Hi.Y, DimY - 1); ++y)
+		{
+			for (int32 x = FMath::Max(Lo.X, 0); x <= FMath::Min(Hi.X, DimX - 1); ++x)
+			{
+				const int32 C = y * DimX + x;
+				for (int32 k = 0; k < Count[C]; ++k)
+				{
+					Fix(First[C] + k);
+				}
+			}
+		}
+	}
+	int32 Ends = 0;
+	for (const FNode& Node : Nodes)
+	{
+		Ends += FMath::CountBits(Node.HopMask);
+	}
+	NumHops = Ends / 2;
+}
+
+void UVLGrid::LabelFootRegions()
+{
+	// the pieces of ground on foot alone (the catapult's): the regions without the hops. None to make without hops
+	FootRegion.Reset();
+	if (NumHops == 0)
+	{
+		return;
+	}
+	const int32 N = Nodes.Num();
+	FootRegion.Init(0, N);
+	TArray<int32> Stack;
+	int32 Label = 0;
+	for (int32 Seed = 0; Seed < N; ++Seed)
+	{
+		if (FootRegion[Seed] != 0)
+		{
+			continue;
+		}
+		if (Nodes[Seed].Region < 0)
+		{
+			FootRegion[Seed] = -1;      // (dead: no floor any more)
+			continue;
+		}
+		FootRegion[Seed] = ++Label;
+		Stack.Push(Seed);
+		while (Stack.Num() > 0)
+		{
+			const int32 I = Stack.Pop(EAllowShrinking::No);
+			const FNode& Node = Nodes[I];
+			for (int32 n = 0; n < 8; ++n)
+			{
+				const int32 J = Node.Nb[n];
+				if (J >= 0 && (Node.HopMask & (1 << n)) == 0 && FootRegion[J] == 0)
+				{
+					FootRegion[J] = Label;
+					Stack.Push(J);
+				}
+			}
+		}
+	}
+}
+
+int32 UVLGrid::NearestFoot(const FVector& Point, int32 MaxRing, int32 Foot) const
+{
+	// NearestNode (Region given, strict), for a piece of ground on foot
+	if (DimX <= 0)
+	{
+		return INDEX_NONE;
+	}
+	const FVector2D P(Point);
+	const FIntPoint C = ToCellClamped(P);
+	const float WallCost = FMath::Square(Cell * 1.2f);
+	float BestScore = TNumericLimits<float>::Max();
+	int32 Best = INDEX_NONE;
+	int32 Last = MaxRing;
+	for (int32 R = 0; R <= Last; ++R)
+	{
+		for (int32 dy = -R; dy <= R; ++dy)
+		{
+			for (int32 dx = -R; dx <= R; ++dx)
+			{
+				const FIntPoint NC(C.X + dx, C.Y + dy);
+				if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != R || !InGrid(NC))
+				{
+					continue;
+				}
+				const int32 CI = CellIdx(NC);
+				for (int32 k = 0; k < Count[CI]; ++k)
+				{
+					const int32 I = First[CI] + k;
+					if (FootOf(I) != Foot)
+					{
+						continue;
+					}
+					const FNode& Node = Nodes[I];
+					const float Score = FVector2D::DistSquared(CellCentre(NC), P) + (R > 0 && Node.bNearWall ? WallCost : 0.f)
+						+ FMath::Square(FMath::Min(FMath::Abs(Node.Z - float(Point.Z)), 400.f) * 0.25f);
+					if (Score < BestScore)
+					{
+						BestScore = Score;
+						Best = I;
+					}
+				}
+			}
+		}
+		if (Best != INDEX_NONE && Last == MaxRing)
+		{
+			Last = FMath::Min(MaxRing, R + 1);
+		}
+	}
+	return Best;
+}
+
+bool UVLGrid::HasHop(const FVector& From, TConstArrayView<FVector> Points) const
+{
+	// (the corners either side of a hop are the middles of the two cells, one cell apart: StringPull never straightens
+	// across one. Nothing walked is that steep: a step is at most StepHeight per cell)
+	FVector Prev = From;
+	for (const FVector& P : Points)
+	{
+		if (FVector::DistSquared2D(Prev, P) < FMath::Square(Cell * 1.6f) && FMath::Abs(P.Z - Prev.Z) > StepHeight + 4.f
+			&& FMath::Abs(P.Z - Prev.Z) < HopHeight + 30.f)
+		{
+			return true;
+		}
+		Prev = P;
+	}
+	return false;
 }
 
 void UVLGrid::BuildEdgeWall()
@@ -858,7 +1094,7 @@ uint64 UVLGrid::Checksum() const
 		P.Cell = N.Cell;
 		P.Region = N.Region;
 		FMemory::Memcpy(P.Nb, N.Nb, sizeof(P.Nb));
-		P.Wall = N.bNearWall ? 1 : 0;
+		P.Wall = (N.bNearWall ? 1 : 0) | (int32(N.HopMask) << 1);
 	}
 	H = CityHash64WithSeed(reinterpret_cast<const char*>(Packed.GetData()), Packed.Num() * sizeof(FPacked), H);
 	return CityHash64WithSeed(reinterpret_cast<const char*>(&Main), sizeof(Main), H);
@@ -1193,14 +1429,20 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 				{
 					if (Old.Nb[n] >= 0)
 					{
-						for (int32& Back : Nodes[Old.Nb[n]].Nb)
+						FNode& Other = Nodes[Old.Nb[n]];
+						for (int32 m = 0; m < 8; ++m)
 						{
-							Back = Back == First[C] + k ? -1 : Back;
+							if (Other.Nb[m] == First[C] + k)
+							{
+								Other.Nb[m] = -1;
+								Other.HopMask &= uint8(~(1 << m));
+							}
 						}
 						Old.Nb[n] = -1;
 					}
 				}
 				Old.Region = -1;
+				Old.HopMask = 0;
 			}
 			Count[C] = 0;
 		}
@@ -1224,27 +1466,7 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 			const int32 C = y * DimX + x;
 			for (int32 k = 0; k < Count[C]; ++k)
 			{
-				FNode& Node = Nodes[First[C] + k];
-				for (int32 n = 0; n < 4; ++n)
-				{
-					Node.Nb[n] = -1;
-					const FIntPoint NC = FIntPoint(x, y) + Neighbours[n];
-					if (!InGrid(NC))
-					{
-						continue;
-					}
-					const int32 NI = CellIdx(NC);
-					float Best = StepHeight;
-					for (int32 j = 0; j < Count[NI]; ++j)
-					{
-						const float D = FMath::Abs(Nodes[First[NI] + j].Z - Node.Z);
-						if (D <= Best)
-						{
-							Best = D;
-							Node.Nb[n] = First[NI] + j;
-						}
-					}
-				}
+				JoinSides(First[C] + k, World, Params, Ground, bHopsOn);
 			}
 		}
 	}
@@ -1259,33 +1481,16 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 			const int32 C = y * DimX + x;
 			for (int32 k = 0; k < Count[C]; ++k)
 			{
-				FNode& Node = Nodes[First[C] + k];
-				Node.bNearWall = false;
-				for (int32 n = 4; n < 8; ++n)
-				{
-					Node.Nb[n] = -1;
-					const int32 A = Node.Nb[DirIndex(Neighbours[n].X, 0)], B = Node.Nb[DirIndex(0, Neighbours[n].Y)];
-					if (A < 0 || B < 0)
-					{
-						continue;
-					}
-					const int32 ViaA = Nodes[A].Nb[DirIndex(0, Neighbours[n].Y)], ViaB = Nodes[B].Nb[DirIndex(Neighbours[n].X, 0)];
-					if (ViaA >= 0 && ViaA == ViaB && FMath::Abs(Nodes[ViaA].Z - Node.Z) <= StepHeight)
-					{
-						Node.Nb[n] = ViaA;
-					}
-				}
-				for (int32 n = 0; n < 8; ++n)
-				{
-					Node.bNearWall |= Node.Nb[n] < 0;
-				}
+				JoinDiagonals(First[C] + k);
 			}
 		}
 	}
+	FixHops(Lo2, Hi2);      // (the hops of the ring round the area: theirs into it were joined again from their side)
 	const double T3 = FPlatformTime::Seconds();
 	// 4. the regions of connected ground, over again (cleared ground may join two that were apart)
 	int32 MainSize = 0;
 	const int32 Regions = LabelRegions(MainSize);
+	LabelFootRegions();
 	Cost.SetNumZeroed(Nodes.Num());
 	Next.Init(INDEX_NONE, Nodes.Num());
 	Seen.Init(0, Nodes.Num());
@@ -1527,6 +1732,10 @@ bool UVLGrid::WalkLine(int32 FromNode, const FVector2D& A, const FVector2D& B, i
 			Dir = DirIndex(0, Sy);
 			C.Y += Sy; TY += TDy;
 		}
+		if (Nodes[Cur].HopMask & (1 << Dir))
+		{
+			return false;       // (2026-12-09) a ledge is no straight walk: a route keeps the corners either side of its hop
+		}
 		Cur = Nodes[Cur].Nb[Dir];
 		if (Cur < 0 || !Open(Cur))
 		{
@@ -1552,12 +1761,12 @@ void UVLGrid::SyncSearchArrays()
 	Memo.Reset();
 }
 
-bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
+bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts, bool bHop)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Flood);
 	if (CVarFastFlood.GetValueOnGameThread() != 0 && NearWall.Num() == Nodes.Num() && StartMark.Num() == Nodes.Num() && NodeCellXY.Num() == Nodes.Num())
 	{
-		return FloodFast(Goals, Starts);
+		return FloodFast(Goals, Starts, bHop);
 	}
 	++Stamp;
 	if (Stamp == 0)
@@ -1612,8 +1821,17 @@ bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 			{
 				continue;
 			}
+			float Hop = 0.f;            // (a hop: the walker goes from J to I, up or down)
+			if (Nodes[I].HopMask & (1 << n))
+			{
+				if (!bHop)
+				{
+					continue;
+				}
+				Hop = Nodes[I].Z > Nodes[J].Z ? HopUpCost : HopDownCost;
+			}
 			const float There = Nodes[J].bNearWall ? 1.f + WallPenalty : 1.f;
-			const float NewCost = GCost + (n >= 4 ? Diag : 1.f) * 0.5f * (Here + There);
+			const float NewCost = GCost + (n >= 4 ? Diag : 1.f) * 0.5f * (Here + There) + Hop;
 			if (Seen[J] != Stamp || NewCost < Cost[J])
 			{
 				Seen[J] = Stamp;
@@ -1626,7 +1844,7 @@ bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
 	return Remaining.Num() == 0;
 }
 
-bool UVLGrid::FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Starts)
+bool UVLGrid::FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Starts, bool bHop)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_FloodFast);
 	// Flood, step for step: the same order of expansion, the same costs and the same Next. Two things differ in how it
@@ -1700,6 +1918,7 @@ bool UVLGrid::FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Start
 		}
 		const float Here = Wall[I] ? WallCost : 1.f;
 		const int32* const Nb = Node[I].Nb;
+		const uint8 Hops = Node[I].HopMask;
 		for (int32 n = 0; n < 8; ++n)
 		{
 			const int32 J = Nb[n];
@@ -1707,8 +1926,17 @@ bool UVLGrid::FloodFast(TConstArrayView<int32> Goals, const TArray<int32>& Start
 			{
 				continue;
 			}
+			float Hop = 0.f;            // (a hop, as Flood's)
+			if (Hops & (1 << n))
+			{
+				if (!bHop)
+				{
+					continue;
+				}
+				Hop = Node[I].Z > Node[J].Z ? HopUpCost : HopDownCost;
+			}
 			const float There = Wall[J] ? WallCost : 1.f;
-			const float NewCost = GCost + (n >= 4 ? Diag : 1.f) * 0.5f * (Here + There);
+			const float NewCost = GCost + (n >= 4 ? Diag : 1.f) * 0.5f * (Here + There) + Hop;
 			if (SeenAt[J] != Now || NewCost < CostAt[J])
 			{
 				SeenAt[J] = Now;
@@ -1760,7 +1988,7 @@ void UVLGrid::StringPull(const TArray<int32>& Chain, TArray<FVector>& Out)
 	}
 }
 
-bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal, TArray<TArray<FVector>>& OutPaths, TArray<FVector>* OutGoals)
+bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal, TArray<TArray<FVector>>& OutPaths, TArray<FVector>* OutGoals, bool bHop)
 {
 	OutPaths.SetNum(Starts.Num());
 	for (TArray<FVector>& P : OutPaths)
@@ -1785,7 +2013,10 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 	FIntPoint GC;
 	const bool bExact = ToCell(FVector2D(Goal), GC) && CellIdx(GC) == Nodes[GoalNode].Cell;
 	const FVector G = bExact ? FVector(Goal.X, Goal.Y, Nodes[GoalNode].Z) : NodePos(GoalNode);
-	const int32 GoalRegion = Nodes[GoalNode].Region;
+	// (2026-12-09) walkers that do not jump: their pieces of ground are those on foot (no hops), and no hop is searched
+	const bool bFoot = !bHop && FootRegion.Num() == Nodes.Num();
+	auto GroundOf = [this, bFoot](int32 Node) { return bFoot ? FootRegion[Node] : Nodes[Node].Region; };
+	const int32 GoalRegion = GroundOf(GoalNode);
 	if (OutGoals)
 	{
 		OutGoals->Init(G, Starts.Num());
@@ -1820,7 +2051,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 		}
 		// (2026-11-30) on ground off the map that no drop leads off (a pocket between rocks or trunks, a sill beside the
 		// path): routed from the map's ground right beside it at its height, if there is any; it walks straight over
-		if (TrapNode.Num() > 0 && Nodes[W.Node].Region != GoalRegion && !IsMajor(Nodes[W.Node].Region) && !(LedgeNode.IsValidIndex(W.Node) && LedgeNode[W.Node]))
+		if (TrapNode.Num() > 0 && Nodes[W.Node].Region != Nodes[GoalNode].Region && !IsMajor(Nodes[W.Node].Region) && !(LedgeNode.IsValidIndex(W.Node) && LedgeNode[W.Node]))
 		{
 			const int32 Beside = NearestNode(NodePos(W.Node), 3, Main);
 			if (Beside != INDEX_NONE && FMath::Abs(Nodes[Beside].Z - Nodes[W.Node].Z) <= StepHeight)
@@ -1829,7 +2060,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 				W.bSnapped = true;
 			}
 		}
-		const int32 Region = Nodes[W.Node].Region;
+		const int32 Region = GroundOf(W.Node);
 		if (Region == GoalRegion && !W.bSnapped && WalkLine(W.Node, FVector2D(Starts[i]), FVector2D(G), GoalNode, ELineRule::Clear))
 		{
 			continue;
@@ -1847,7 +2078,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 		// it and on, not to the nearest point of the ledge
 		TArray<FWalker> Stay;
 		const TArray<FWalker>* Walkers = &Pair.Value;
-		if (Pair.Key != GoalRegion && !IsMajor(Pair.Key) && WaysOut.Num() > 0)
+		if (!bFoot && Pair.Key != GoalRegion && !IsMajor(Pair.Key) && WaysOut.Num() > 0)
 		{
 			for (const FWalker& W : Pair.Value)
 			{
@@ -1874,7 +2105,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 		}
 		if (Pair.Key != GoalRegion)
 		{
-			To = NearestNode(Goal, 80, Pair.Key, true);
+			To = bFoot ? NearestFoot(Goal, 80, Pair.Key) : NearestNode(Goal, 80, Pair.Key, true);
 			for (const FWalker& W : *Walkers)
 			{
 				if (OutGoals)
@@ -1891,7 +2122,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 		// one grid are always the same ones, so the last answer for the pair is the answer (the memo is emptied
 		// whenever the grid changes: SyncSearchArrays).
 		const int32 MemoMode = Starts.Num() == 1 ? CVarRouteMemo.GetValueOnGameThread() : 0;
-		const FRouteMemo* Known = MemoMode != 0 ? FindMemo((*Walkers)[0].Node, To) : nullptr;
+		const FRouteMemo* Known = MemoMode != 0 ? FindMemo((*Walkers)[0].Node, To, bHop) : nullptr;
 		FRouteMemo KnownCopy;
 		if (Known)
 		{
@@ -1922,7 +2153,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 		{
 			StartNodes.Add(W.Node);
 		}
-		Flood(MakeArrayView(&To, 1), StartNodes);
+		Flood(MakeArrayView(&To, 1), StartNodes, bHop);
 		for (const FWalker& W : *Walkers)
 		{
 			if (Seen[W.Node] != Stamp)
@@ -1933,7 +2164,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 					{
 						UE_LOG(LogSovereignRealms, Warning, TEXT("GRID memo: %d -> %d was found before and is not now"), W.Node, To);
 					}
-					AddMemo(W.Node, To, false, TArray<FVector>());
+					AddMemo(W.Node, To, false, TArray<FVector>(), bHop);
 				}
 				continue;
 			}
@@ -1950,7 +2181,7 @@ bool UVLGrid::FindGroupPaths(const TArray<FVector>& Starts, const FVector& Goal,
 				{
 					UE_LOG(LogSovereignRealms, Warning, TEXT("GRID memo: %d -> %d differs from the search (%d corners against %d)"), W.Node, To, Known->Corners.Num(), Path.Num());
 				}
-				AddMemo(W.Node, To, true, Path);
+				AddMemo(W.Node, To, true, Path, bHop);
 			}
 			if (Path.Num() > 0)
 			{
@@ -2016,6 +2247,7 @@ bool UVLGrid::SearchOne(FSearchScratch& S, uint32 JobStamp, int32 Start, int32 T
 		}
 		const float Here = Wall[I] ? WallCost : 1.f;
 		const int32* const Nb = Node[I].Nb;
+		const uint8 Hops = Node[I].HopMask;
 		for (int32 n = 0; n < 8; ++n)
 		{
 			const int32 J = Nb[n];
@@ -2023,8 +2255,10 @@ bool UVLGrid::SearchOne(FSearchScratch& S, uint32 JobStamp, int32 Start, int32 T
 			{
 				continue;
 			}
+			// (a hop, as Flood's: the routes searched here are for walkers that jump)
+			const float Hop = (Hops & (1 << n)) ? (Node[I].Z > Node[J].Z ? HopUpCost : HopDownCost) : 0.f;
 			const float There = Wall[J] ? WallCost : 1.f;
-			const float NewCost = GCost + (n >= 4 ? Diag : 1.f) * 0.5f * (Here + There);
+			const float NewCost = GCost + (n >= 4 ? Diag : 1.f) * 0.5f * (Here + There) + Hop;
 			if (SeenAt[J] != JobStamp || NewCost < CostAt[J])
 			{
 				SeenAt[J] = JobStamp;
@@ -2159,11 +2393,11 @@ void UVLGrid::PrewarmRoutes(TConstArrayView<TPair<FVector, FVector>> Pairs)
 	UE_LOG(LogSovereignRealms, Log, TEXT("PATH %d route(s) of %d searched side by side on %d worker(s) in %.1f ms"), Jobs.Num(), Pairs.Num(), Workers, (FPlatformTime::Seconds() - T0) * 1000.0);
 }
 
-const UVLGrid::FRouteMemo* UVLGrid::FindMemo(int32 From, int32 To)
+const UVLGrid::FRouteMemo* UVLGrid::FindMemo(int32 From, int32 To, bool bHop)
 {
 	for (FRouteMemo& M : Memo)
 	{
-		if (M.From == From && M.To == To)
+		if (M.From == From && M.To == To && M.bHop == bHop)
 		{
 			M.Used = ++MemoClock;
 			return &M;
@@ -2172,12 +2406,12 @@ const UVLGrid::FRouteMemo* UVLGrid::FindMemo(int32 From, int32 To)
 	return nullptr;
 }
 
-void UVLGrid::AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& Corners)
+void UVLGrid::AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& Corners, bool bHop)
 {
 	FRouteMemo* Slot = nullptr;
 	for (FRouteMemo& M : Memo)
 	{
-		if (M.From == From && M.To == To)
+		if (M.From == From && M.To == To && M.bHop == bHop)
 		{
 			Slot = &M;
 			break;
@@ -2205,15 +2439,16 @@ void UVLGrid::AddMemo(int32 From, int32 To, bool bFound, const TArray<FVector>& 
 	Slot->To = To;
 	Slot->bFound = bFound;
 	Slot->Corners = Corners;
+	Slot->bHop = bHop;
 	Slot->Used = ++MemoClock;
 }
 
-bool UVLGrid::FindPath(const FVector& From, const FVector& Goal, TArray<FVector>& OutPath)
+bool UVLGrid::FindPath(const FVector& From, const FVector& Goal, TArray<FVector>& OutPath, bool bHop)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_FindPath);      // Unreal Insights (-trace=cpu): Docs/UE59/AUDIT.md
 	TArray<TArray<FVector>> Paths;
 	TArray<FVector> Goals;
-	const bool bOk = FindGroupPaths({ From }, Goal, Paths, &Goals);
+	const bool bOk = FindGroupPaths({ From }, Goal, Paths, &Goals, bHop);
 	OutPath = Paths.Num() > 0 ? Paths[0] : TArray<FVector>();
 	OutPath.Add(Goals.Num() > 0 ? Goals[0] : Goal);
 	return bOk;
@@ -2496,8 +2731,17 @@ void UVLGrid::DebugDraw(const FVector& Around, float Radius, float Seconds) cons
 			for (int32 k = 0; k < Count[CI]; ++k)
 			{
 				const FNode& Node = Nodes[First[CI] + k];
-				const FColor Colour = Node.Region != Main ? FColor(255, 60, 200) : (Node.bNearWall ? FColor(255, 210, 40) : FColor(60, 255, 90));
+				const FColor Colour = Node.Region != Main ? FColor(255, 60, 200) : Node.HopMask != 0 ? FColor(40, 200, 255) : (Node.bNearWall ? FColor(255, 210, 40) : FColor(60, 255, 90));
 				DrawDebugPoint(World, NodePos(First[CI] + k) + FVector(0.f, 0.f, 8.f), 5.f, Colour, false, Seconds);
+				// (2026-12-09) a hop: a line up the ledge, from its lower end (blue: the end a jump starts from)
+				for (int32 n = 0; n < 4; ++n)
+				{
+					const int32 J = Node.Nb[n];
+					if ((Node.HopMask & (1 << n)) && J >= 0 && Nodes[J].Z > Node.Z)
+					{
+						DrawDebugLine(World, NodePos(First[CI] + k) + FVector(0.f, 0.f, 8.f), NodePos(J) + FVector(0.f, 0.f, 8.f), FColor(40, 200, 255), false, Seconds, 0, 2.f);
+					}
+				}
 			}
 		}
 	}
@@ -3293,8 +3537,51 @@ bool UVLGrid::RouteOff(const FVector& Start, int32 Node, const FVector& Goal, TA
 	return bOk;
 }
 
+void UVLGrid::LogHops(const FVector2D& Near, int32 Max) const
+{
+	struct FHop
+	{
+		int32 Low, High;
+		double D;
+	};
+	TArray<FHop> Hops;
+	for (int32 I = 0; I < Nodes.Num(); ++I)
+	{
+		for (int32 n = 0; n < 4; ++n)
+		{
+			const int32 J = Nodes[I].Nb[n];
+			if ((Nodes[I].HopMask & (1 << n)) && J >= 0 && Nodes[J].Z > Nodes[I].Z)
+			{
+				Hops.Add({ I, J, FVector2D::DistSquared(FVector2D(NodePos(I)), Near) });
+			}
+		}
+	}
+	Hops.Sort([](const FHop& A, const FHop& B) { return A.D < B.D; });
+	UE_LOG(LogSovereignRealms, Log, TEXT("HOPS: %d in the grid (vl.Hops %d, %.0f to %.0f cm); the %d nearest %.0f %.0f:"), NumHops, bHopsOn ? 1 : 0, StepHeight, HopHeight,
+		FMath::Min(Max, Hops.Num()), Near.X, Near.Y);
+	for (int32 i = 0; i < FMath::Min(Max, Hops.Num()); ++i)
+	{
+		const FVector L = NodePos(Hops[i].Low), H = NodePos(Hops[i].High);
+		UE_LOG(LogSovereignRealms, Log, TEXT("HOP %.0f %.0f %.0f -> %.0f %.0f %.0f (up %.1f cm, %.1f m off; region %d, on foot %d / %d)"), L.X, L.Y, L.Z, H.X, H.Y, H.Z, H.Z - L.Z,
+			FMath::Sqrt(Hops[i].D) / 100.0, Nodes[Hops[i].Low].Region, FootOf(Hops[i].Low), FootOf(Hops[i].High));
+	}
+}
+
 namespace
 {
+	FAutoConsoleCommandWithWorldAndArgs CmdHopList(TEXT("vl.HopList"), TEXT("vl.HopList [X Y [N]]: log the path grid's hops (ledges the troops jump) nearest a point (default: the map's middle, 20 of them)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const UVLGrid* Grid = UVLGrid::Get(World);
+			if (!Grid || !Grid->IsBuilt())
+			{
+				UE_LOG(LogSovereignRealms, Warning, TEXT("HOPS: no path grid on this level"));
+				return;
+			}
+			const FVector2D At = Args.Num() >= 2 ? FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])) : Grid->GetBounds().GetCenter();
+			Grid->LogHops(At, Args.Num() >= 3 ? FCString::Atoi(*Args[2]) : 20);
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdDeadZones(TEXT("vl.DeadZones"), TEXT("vl.DeadZones [draw]: log every piece of ground off the map that a unit can still drop onto from the map and cannot walk back from (TRAP: no way out, fenced by the trap wall unless vl.TrapWall 0; LEDGE: left by another drop, which routes use); draw: mark them for 60 s"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{

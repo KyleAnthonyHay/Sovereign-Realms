@@ -570,6 +570,18 @@ void AVLKing::FollowPath(const TArray<FVector>& Points, bool bRun)
 			break;
 		}
 	}
+	// (2026-12-09) a route up or down a ledge (a hop of the path grid: made for those that jump, as a group's order or
+	// one planned elsewhere is) for a unit that does not jump (the catapult): its own way there on foot
+	if (Waypoints.Num() > 0 && !CanHop())
+	{
+		UVLGrid* Grid = UVLGrid::Get(this);
+		TArray<FVector> OnFoot;
+		if (Grid && Grid->IsBuilt() && Grid->NumHopJoins() > 0 && Grid->HasHop(GetFeet(), Waypoints)
+			&& Grid->FindPath(GetFeet(), Waypoints.Last(), OnFoot, false) && OnFoot.Num() > 0)
+		{
+			Waypoints = MoveTemp(OnFoot);
+		}
+	}
 	bAutoWalk = Waypoints.Num() > 0;
 	if (bAutoWalk)
 	{
@@ -629,7 +641,7 @@ bool AVLKing::StartNextLeg()
 	}
 	TArray<FVector> Path;
 	UVLGrid* Grid = UVLGrid::Get(this);
-	if (!(Grid && Grid->EnsureBuilt() && Grid->FindPath(GetFeet(), Slot, Path) && Path.Num() > 0))
+	if (!(Grid && Grid->EnsureBuilt() && Grid->FindPath(GetFeet(), Slot, Path, CanHop()) && Path.Num() > 0))
 	{
 		Path = { Slot };
 	}
@@ -841,6 +853,10 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 		{
 			break;
 		}
+		if (Waypoints.Num() > 1 && HopAhead())
+		{
+			break;          // (2026-12-09) the top of a ledge is reached once it is up on it, not under it
+		}
 		Waypoints.RemoveAt(0);
 	}
 	if (Waypoints.Num() == 0)
@@ -862,8 +878,8 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 		else
 		{
 			++StuckCount;
-			// someone stands on its spot: beside it will do
-			if (FVector2D::Distance(Pos, FVector2D(OrderGoal)) < (StuckCount >= 2 ? 230.f : 140.f))
+			// someone stands on its spot: beside it will do (not under the ledge it is jumping up: HopAhead)
+			if (!HopAhead() && FVector2D::Distance(Pos, FVector2D(OrderGoal)) < (StuckCount >= 2 ? 230.f : 140.f))
 			{
 				FinishOrder(true);
 				return false;
@@ -873,7 +889,7 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 				// stuck: plan the rest of the way again from where it stands (as the main game's units do)
 				UVLGrid* Grid = UVLGrid::Get(this);
 				TArray<FVector> Fresh;
-				if (Replans < 4 && Grid && Grid->EnsureBuilt() && Grid->FindPath(GetFeet(), OrderGoal, Fresh) && Fresh.Num() > 0)
+				if (Replans < 4 && Grid && Grid->EnsureBuilt() && Grid->FindPath(GetFeet(), OrderGoal, Fresh, CanHop()) && Fresh.Num() > 0)
 				{
 					++Replans;
 					StuckCount = 0;
@@ -886,6 +902,14 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 				}
 			}
 		}
+	}
+	// (2026-12-09, "it should know that it can jump") a ledge on its route (a hop of the path grid): jumped from close
+	// under it; in the air it steers on at the corner on top, over the lip (its AirControl). The host's call for the
+	// units it runs, the joining game's for the one it plays (a predicted jump, as Space is)
+	if (HopAhead() && GetCharacterMovement()->IsMovingOnGround() && FVector::DistSquared2D(Waypoints[0], GetFeet()) < FMath::Square(95.f)
+		&& CanHop() && CanJump())
+	{
+		Jump();
 	}
 	FVector2D Dir = (FVector2D(Waypoints[0]) - Pos).GetSafeNormal();
 	// keep a little apart from the others on the way (their capsules would only block each other)
@@ -939,6 +963,33 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 	}
 	OutWish = FVector(Dir.GetSafeNormal(), 0.f);
 	return !OutWish.IsNearlyZero();
+}
+
+bool AVLKing::CanHop() const
+{
+	// its jump's height (v^2 / 2g, its own gravity) against the grid's hops, with a hand to spare: the feet must be over
+	// the lip, not on its edge
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move || Move->JumpZVelocity <= 0.f || IsSiege())
+	{
+		return false;
+	}
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	const float Gravity = FMath::Max(FMath::Abs(Move->GetGravityZ()), 1.f);
+	return FMath::Square(Move->JumpZVelocity) / (2.f * Gravity) >= (Grid ? Grid->HopHeight : 100.f) + 8.f;
+}
+
+bool AVLKing::HopAhead() const
+{
+	// the corners either side of a hop are the middles of two cells side by side (UVLGrid::HasHop): the next corner
+	// close ahead and higher than a step over its feet is the top of a ledge
+	if (Waypoints.Num() == 0)
+	{
+		return false;
+	}
+	const FVector Feet = GetFeet();
+	const float Up = float(Waypoints[0].Z - Feet.Z);
+	return Up > GetCharacterMovement()->MaxStepHeight + 4.f && Up < 200.f && FVector::DistSquared2D(Waypoints[0], Feet) < FMath::Square(130.f);
 }
 
 void AVLKing::UpdateSafety(float DeltaSeconds)

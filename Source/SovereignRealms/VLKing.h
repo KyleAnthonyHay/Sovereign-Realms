@@ -193,6 +193,13 @@ public:
 	/** The catapult: a machine, not a man (no bow, no blade: UVLCatapultCombat throws its stones; it never closes
 	 *  with a foe, mans no tower, boards no ship, and stands at the back of a formation). */
 	bool IsSiege() const { return KindId() == EVLUnitKind::Catapult; }
+	/**
+	 * (2026-12-09) Does its jump clear the path grid's hops (UVLGrid::HopHeight, a ledge of two blocks), so its routes
+	 * may go up and down them? From its own jump (JumpZVelocity, its gravity): every troop (1.12 m) and hero (1.21 m),
+	 * the builders and farmhands too; never the catapult (it does not jump). Its routes are then planned with hops, and
+	 * on its way it jumps up each ledge it comes to (AutoSteer); one that cannot is given a way round on foot.
+	 */
+	bool CanHop() const;
 	/** Jonathan, the archer prince: a troop in the code (ordered, selected and taken over as one), a hero in the game. */
 	bool IsJonathan() const { return KindId() == EVLUnitKind::Jonathan; }
 	/** A hero, King David or Jonathan: only the heroes command other troops (the owner, 2026-12-07: a played troop or
@@ -1491,6 +1498,8 @@ private:
 	int32 Replans = 0;
 	/** The way to walk this frame on the order it has; false: it has none (any more). */
 	bool AutoSteer(float DeltaSeconds, FVector& OutWish);
+	/** (2026-12-09) Its next corner is up a ledge (a hop of the path grid) close ahead: to be jumped onto, not walked. */
+	bool HopAhead() const;
 	void FinishOrder(bool bArrived);
 	// fallen in the water: back to where it last stood on walkable ground
 	FVector LastSafe = FVector::ZeroVector;
