@@ -242,8 +242,11 @@ public:
 	void Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire = 0);
 
 	// ---- THE FIRE (the owner, 2026-12-09: "it should send flaming projectiles ... use niagara fluids for this").
-	// A burning shot's flame is a small Niagara Fluids gas simulation (/Game/FX/catapult/NS_Cat_FluidFire: a grid that
-	// goes with the shot), and its blast another (NS_Cat_FluidBlast: a fireball and its smoke, a second and a half).
+	// A burning shot's flame is a small Niagara Fluids gas simulation (/Game/FX/catapult/NS_Cat_FluidFire: the engine's
+	// moving-grid fire, 48 cells, a 2 x 2 x 4 m grid that goes with the shot), and its blast another (NS_Cat_FluidBlast:
+	// the engine's gas explosion, 64 cells: a fireball and the smoke that rolls off it, vl.Catapult.BlastSeconds).
+	// Their size is the component's scale (vl.Catapult.FireScale, vl.Catapult.BlastScale); one put out is faded by its
+	// User.Fade, never cut. Tools/fx/build_catapult_fx.py makes them.
 	// A grid simulation costs GPU time whatever it shows, so they are budgeted here:
 	//   vl.Catapult.Fluids          fluid simulations alive at once, flames and blasts together (5; 3 / 0 on Medium / Low)
 	//   vl.Catapult.FluidDistance   none farther than this from the camera (cm, 14000)
@@ -314,14 +317,19 @@ private:
 		float BurnLeft = 0.f;
 	};
 	UNiagaraSystem* Fx(int32 Which);
-	UNiagaraComponent* Spawn(int32 Which, const FVector& At, bool bAutoDestroy);
+	UNiagaraComponent* Spawn(int32 Which, const FVector& At, bool bAutoDestroy, float Scale = 1.f);
 	/** May another fluid simulation start at this point? */
 	bool FluidAllowed(const FVector& At) const;
 	/** The blast's fire, seen: the fireball, the sparks, the light, the little fire left behind. */
 	void Fireball(const FVector& At);
 	TArray<FFire> Fires;
 	TArray<FAfter> Afters;
-	TArray<double> FluidBlastUntil;
+	struct FBlastFx
+	{
+		TWeakObjectPtr<UNiagaraComponent> Comp;
+		float Age = 0.f;
+	};
+	TArray<FBlastFx> Blasts;
 	int32 NextFire = 1;
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraSystem> FxSystems[6];

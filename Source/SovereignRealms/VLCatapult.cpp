@@ -35,6 +35,12 @@ namespace
 		TEXT("Niagara Fluids simulations of the catapults' fire alive at once, flames and blasts together; over it they are flipbook sprites (0: sprites only)"));
 	TAutoConsoleVariable<float> CVarFluidDistance(TEXT("vl.Catapult.FluidDistance"), 14000.f, TEXT("no fluid simulation of a catapult's fire farther than this from the camera (cm): sprites instead"));
 	TAutoConsoleVariable<float> CVarFireDistance(TEXT("vl.Catapult.FxDistance"), 45000.f, TEXT("no fire of a catapult's shot is shown farther than this from the camera (cm)"));
+	// (the fluid systems are the engine's templates at their own size: the game scales the component, and with it the
+	// grid, the burning ball and the fireball)
+	TAutoConsoleVariable<float> CVarFireScale(TEXT("vl.Catapult.FireScale"), 0.4f, TEXT("the size of a shot's fluid flame: 1 is a 5 x 5 x 10 m grid round a ball of fire 0.8 m across"));
+	TAutoConsoleVariable<float> CVarFireLift(TEXT("vl.Catapult.FireLift"), 0.f, TEXT("how far over the shot its fluid flame's grid is put (cm)"));
+	TAutoConsoleVariable<float> CVarBlastScale(TEXT("vl.Catapult.BlastScale"), 1.3f, TEXT("the size of a blast's fluid fireball: 1 is a 3 x 3 x 6 m grid"));
+	TAutoConsoleVariable<float> CVarBlastSeconds(TEXT("vl.Catapult.BlastSeconds"), 2.4f, TEXT("seconds a blast's fluid simulation lives (its smoke thins out over the last third)"));
 	TAutoConsoleVariable<float> CVarBurn(TEXT("vl.Catapult.Burn"), 3.f, TEXT("seconds a small fire burns where a catapult's shot came down (0: none); at most 6 at once"));
 
 	bool SiegeLog()
@@ -1286,7 +1292,7 @@ void UVLSiege::Deinitialize()
 	Shots.Reset();
 	Fires.Reset();
 	Afters.Reset();
-	FluidBlastUntil.Reset();
+	Blasts.Reset();
 	Holder = nullptr;
 	Dust = nullptr;
 	Super::Deinitialize();
@@ -1324,7 +1330,7 @@ UNiagaraSystem* UVLSiege::Fx(int32 Which)
 	return FxSystems[Which];
 }
 
-UNiagaraComponent* UVLSiege::Spawn(int32 Which, const FVector& At, bool bAutoDestroy)
+UNiagaraComponent* UVLSiege::Spawn(int32 Which, const FVector& At, bool bAutoDestroy, float Scale)
 {
 	UWorld* World = GetWorld();
 	UNiagaraSystem* System = Fx(Which);
@@ -1333,12 +1339,12 @@ UNiagaraComponent* UVLSiege::Spawn(int32 Which, const FVector& At, bool bAutoDes
 		return nullptr;
 	}
 	// (not pooled: a grid simulation given back to the pool keeps its last frame; these are few)
-	return UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, At, FRotator::ZeroRotator, FVector::OneVector, bAutoDestroy, true, ENCPoolMethod::None, true);
+	return UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, At, FRotator::ZeroRotator, FVector(Scale), bAutoDestroy, true, ENCPoolMethod::None, true);
 }
 
 int32 UVLSiege::NumFluids() const
 {
-	int32 N = FluidBlastUntil.Num();
+	int32 N = Blasts.Num();
 	for (const FFire& F : Fires)
 	{
 		N += F.bFluid && F.Comp.IsValid() ? 1 : 0;
@@ -1361,7 +1367,7 @@ int32 UVLSiege::LightFire(const FVector& At)
 	}
 	FFire F;
 	F.bFluid = FluidAllowed(At) && Fx(FxFluidFire);
-	F.Comp = Spawn(F.bFluid ? FxFluidFire : FxFlame, At, false);
+	F.Comp = F.bFluid ? Spawn(FxFluidFire, At + FVector(0.f, 0.f, CVarFireLift.GetValueOnGameThread()), false, CVarFireScale.GetValueOnGameThread()) : Spawn(FxFlame, At, false);
 	if (!F.Comp.IsValid() && F.bFluid)
 	{
 		F.bFluid = false;
@@ -1385,7 +1391,7 @@ void UVLSiege::MoveFire(int32 Handle, const FVector& At, bool bShown)
 		{
 			if (UNiagaraComponent* C = F.Comp.Get())
 			{
-				C->SetWorldLocation(At);
+				C->SetWorldLocation(F.bFluid ? At + FVector(0.f, 0.f, CVarFireLift.GetValueOnGameThread()) : At);
 				if (C->IsVisible() != bShown)
 				{
 					C->SetVisibility(bShown);
@@ -1403,13 +1409,9 @@ void UVLSiege::SnuffFire(int32& Handle)
 		if (F.Handle == Handle && F.Dying < 0.f)
 		{
 			F.Dying = 0.f;
-			if (UNiagaraComponent* C = F.Comp.Get())
+			if (UNiagaraComponent* C = F.Comp.Get(); C && !F.bFluid)
 			{
-				C->SetVariableFloat(TEXT("Emit"), 0.f);       // (User.Emit: the fluid's source stops; what burns thins out)
-				if (!F.bFluid)
-				{
-					C->Deactivate();
-				}
+				C->Deactivate();        // (sprites: no new ones, those in the air live out their time. A fluid is faded: Tick)
 			}
 		}
 	}
@@ -1425,9 +1427,12 @@ void UVLSiege::Fireball(const FVector& At)
 		return;
 	}
 	const FVector Up = At + FVector(0.f, 0.f, 30.f);
-	if (FluidAllowed(At) && Spawn(FxFluidBlast, Up, true))
+	UNiagaraComponent* Fluid = FluidAllowed(At) ? Spawn(FxFluidBlast, Up, false, CVarBlastScale.GetValueOnGameThread()) : nullptr;
+	if (Fluid)
 	{
-		FluidBlastUntil.Add(World->GetTimeSeconds() + 2.4);
+		FBlastFx B;
+		B.Comp = Fluid;
+		Blasts.Add(B);
 		++FluidShown;
 		Spawn(FxSparks, Up, true);
 	}
@@ -1718,7 +1723,11 @@ void UVLSiege::Tick(float DeltaSeconds)
 		{
 			F.Dying += DeltaSeconds;
 		}
-		if (!F.Comp.IsValid() || F.Dying > (F.bFluid ? 0.9f : 1.6f))
+		if (UNiagaraComponent* C = F.Comp.Get(); C && F.bFluid && F.Dying >= 0.f)
+		{
+			C->SetVariableFloat(TEXT("Fade"), FMath::Clamp(1.f - F.Dying / 0.45f, 0.f, 1.f));     // (User.Fade: its smoke thins, its flame dims)
+		}
+		if (!F.Comp.IsValid() || F.Dying > (F.bFluid ? 0.5f : 1.6f))
 		{
 			if (UNiagaraComponent* C = F.Comp.Get())
 			{
@@ -1727,8 +1736,26 @@ void UVLSiege::Tick(float DeltaSeconds)
 			Fires.RemoveAtSwap(i);
 		}
 	}
-	const double Now = World->GetTimeSeconds();
-	FluidBlastUntil.RemoveAllSwap([Now](double Until) { return Until <= Now; }, EAllowShrinking::No);
+	// a blast's fluid: its fireball is gone in half a second, its smoke rolls for two and thins out
+	const float BlastLife = FMath::Max(CVarBlastSeconds.GetValueOnGameThread(), 0.5f);
+	for (int32 i = Blasts.Num() - 1; i >= 0; --i)
+	{
+		FBlastFx& B = Blasts[i];
+		B.Age += DeltaSeconds;
+		UNiagaraComponent* C = B.Comp.Get();
+		if (C)
+		{
+			C->SetVariableFloat(TEXT("Fade"), FMath::Clamp((BlastLife - B.Age) / (BlastLife * 0.35f), 0.f, 1.f));
+		}
+		if (!C || B.Age >= BlastLife)
+		{
+			if (C)
+			{
+				C->DestroyComponent();
+			}
+			Blasts.RemoveAtSwap(i);
+		}
+	}
 	UVLFX* Lib = UVLFX::Get(this);
 	for (int32 i = Afters.Num() - 1; i >= 0; --i)
 	{
