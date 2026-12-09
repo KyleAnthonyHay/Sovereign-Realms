@@ -1,0 +1,32 @@
+{
+ "name": "SM_CatTower_Bed",
+ "quads": 180,
+ "slots": [
+  "metal",
+  "plank",
+  "wood",
+  "wood_dark",
+  "wood_end"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -1.288,
+   -1.286,
+   0.0
+  ],
+  [
+   1.288,
+   1.286,
+   0.52
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Bed",
+ "pivot": [
+  0.0,
+  0.0,
+  0.0
+ ]
+}
