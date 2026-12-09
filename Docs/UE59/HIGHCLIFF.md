@@ -23,14 +23,15 @@ distance from either start to its own things.
 | 13, 16.5 | Keep Rock's rock steps and its shelf half way up |
 | 21 | the top of Keep Rock: the old keep's ruins |
 | 32 | the bases' plateaus (north-west, the player; south-east), the west and south mesas (the cottage, the sheepfold) |
-| 39 to 72 | the forested hillside of the north and east edges: a 7 to 10 m rock band at the foot, then ledges and grassy slopes with pines, spurs and gullies (not walkable) |
-| up to 560 | the snow peaks beyond (scenery, from about 60 m behind the slopes' foot), snow above about 118 m |
+| 39 to 52 | the wooded shelf of the north and east edges: a 7 to 10 m rock band at the foot, then low ledges with pines (not walkable), level for 330 to 510 m behind the foot (third pass) |
+| up to 560 | the slopes and the snow peaks beyond the shelf (scenery, from about 400 m outside the map's side), snow above about 118 m |
 
 - **The river** leaves the lake at its south-west, falls in pools and small drops (pool and drop, 0.5 to 1 m falls,
   plunge pools), splits round **Keep Rock** (the island: a lobed rocky outcrop with a shelf and rock steps on its
   sides, on rolling low ground with groves; the arms a long lens pointed where they part and meet) and reaches the sea.
   A stone **arch bridge** crosses each arm (three arches, two piers with cutwaters and refuges): both bridges land on
-  the island, so the middle is a chokepoint and the island the objective.
+  the island, so the middle is a chokepoint and the island the objective. A third, the **south bridge** (third pass),
+  crosses the south stem where the meadow roads of both sides meet it, 160 m down the river from the island.
 - **The waterfall** drops 34 m out of the north wall into an alcove of the lake; a stone **footbridge** crosses the
   alcove's mouth, so the north shore is a way round.
 - **Four mines**, each a portal cut into a face with the hill built up over it, cut benches stepping up at its sides,
@@ -144,6 +145,52 @@ with a floating roof. What changed:
   posts step off banks, and dressing stones on a step's edge go down to the lower tread.
 - **Harness**: Highcliff's extra cameras (`MAPS["highcliff"]["extra"]`): `concept` (720 m from over the sea, 24 degrees
   down: the concept's view) and `low300` (the Battlefield camera's far zoom).
+
+## Third pass (9 Dec 2026, the owner: a bridge nobody could leave, a bridge missing, the camera inside the mountains)
+
+- **"This path is not traversable ... not as easily accessible on the enemy side"** (the east bridge's island end).
+  The game's grid gave the enemy 805 m from its base to the island's middle and the player 294 m (`vl.Path`): the east
+  bridge's landing was cut off. Three faults of the plan, on both arms and elsewhere:
+  - the island's path started 3.8 m from the bridge's end, outside the 3 m a path's end is pinned within, 1.4 m over the
+    deck: the landing was a pit with a sheer step up to the path (the notch in the owner's picture). Now the path
+    starts at the bridge's end, at the deck's level;
+  - the river's laid-back bank ran through the landing's pad, 50 to 70 cm under the deck at the bridge's very end (over
+    the 58 cm a unit steps on the east arm, just under it on the west). A landing is now the deck's level, whole: 2.8 m
+    round a point 1.2 m beyond the end, its sides eased down as a path's are (all four bridges);
+  - a pad (a town, a yard, a build flat, a landing) held its level ground AND its eased margin against a path, so a
+    road left a pad over whatever the margin was: full-block stairs of 50 to 62 cm a column where each base's road
+    leaves the plateau, a 2.9 m step where the lake's lower road crosses a build flat, 1 m where the meadow road crossed
+    the base's road. Now only a pad's level ground is held, the path takes the pad's height there and climbs to it at
+    the paths' grade (`path_profile`'s `level`), and a path takes an earlier path's height where it crosses it.
+  A road is 4.5 m wide over its last metres to a bridge (`BRIDGE_ROAD`). The cottage's and the sheepfold's mesas, which
+  the old road down never joined (it left the pad's margin 4.7 m under the mesa), have a road of 210 m winding down
+  across the 19 m terrace to the meadow road, and the 19 m bench under each mesa a track down to the beach's road.
+- **The easy walk** (`highcliff_plan.walk`, a second flood): the first flood takes any step of 50 cm, so a stair of
+  full blocks beside a broken road passed it. The second takes half-slab steps only (25 cm a column), no column 72 cm
+  higher beside (the grid's capsule test), and wants the columns either side within a half slab (a file abreast);
+  every mine, bridge, the ruins, the mesas and the other start must be reached that way from both starts. Easy metres
+  from either start: own bridge 288, the south bridge 419 / 430, the ruins 479 / 478, the other start 740.
+- **"At the bottom of that same map, also needs a bridge."** `BRIDGE_AT["south"]`: a third `SM_RD_ArchBridge` on the
+  south stem at (-114, -114), deck 6.12 m over water at 3.88; the stem runs on the diagonal under it, so its two ends
+  are mirrors. The meadow roads of both sides come down to its ends (they stopped on banks 10 m over the water). The
+  thin lines across the river in the owner's picture are the river's own falls (pool and drop: half-metre steps of the
+  water every 30 m, with the cut banks' rock at their ends), not walls or ropes; they are left.
+- **"Increase the distance between the edge of the map and any mountain elevations."** The overview camera's focus
+  pans to the map's side, 52 m behind the mountains' foot, and its eye stands up to 365 m behind the focus (zoom 0.75),
+  which was inside the slopes and peaks at every zoom when the view was turned to look back into the map
+  (`highcliff_plan.py --camera`: the land 28 to 313 m over the sight line; now +4 to -11 m, what
+  `UVLCameraGround` rides over). `SHELF` (420 m, its far edge wandering 330 to 510): behind the foot's rock band the
+  land stays a low wooded shelf (`SHELF_RISE` 9 m) and the slopes, the peaks and the far range stand that much
+  further out; the falls' stream crosses the shelf on a low swell of the land (1.2 % up to the mountains, then its
+  gorge). The 2 m ring of the scenery goes to 1200 m (`RING2`, was 900) so the first peaks stay in 2 m blocks. The
+  map's edge walls (`rim()`) are where they were. The watchtower's ruin stands on the shelf east of the map.
+- **Checked in the game** (9 Dec, `vl.Path`, the game's own grid): from either base to the island's middle 295 / 294 m
+  (was 294 / 805), bank to bank at the south bridge 46 m (was 984), base to base 555 m (was 768). Troops ordered from
+  the north-west base crossed the south bridge, came back over the east bridge's landing and climbed Keep Rock; troops
+  from the south-east base crossed the south bridge the other way; none gave up.
+- **Numbers**: 487 baked meshes (1.93 M quads), 143 props, 2,933 trees, 178 k plants; the scenery 3.2 M quads in 25
+  Nanite meshes (6.5 M triangles; was 1.93 M quads). The frame was NOT measured against the second pass's 4.59 ms
+  (other games were running on the machine): measure it alone before trusting it (`Tools/look_harness.py highcliff`).
 
 ## Numbers (8 Dec 2026, second pass)
 

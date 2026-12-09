@@ -515,15 +515,15 @@ def props(G):
     # Keep Rock: the keep's ruins on top (its gate towards the path's arrival from the south-west)
     rx, ry = P.RUINS
     add("SM_RD_KeepRuin", rx, ry, 45.0, 1.0, (), P.ROCK_Z)
-    # the watchtower on the far ridge (scenery: east of the map on the mountain's shoulder)
-    out_tower = (300.0, 52.0)
+    # the watchtower beyond the east side (scenery: on the wooded shelf under the mountains)
+    out_tower = (301.0, 40.5)                                # (level ground of the shelf beyond the east side: at (300, 52) a ledge ran under it)
     add("SM_RD_WatchtowerRuin", *out_tower, 0.0, 1.15, ["Backdrop"], None)
     G["tower"] = out_tower
     # the beach: a rowboat drawn up, a few boulders
     add("SM_RD_Rowboat", -258.0, -103.0, 130.0, 1.0, (), None)
     add("SM_RD_Rowboat", -103.0, -258.0, 320.0, 1.0, (), None)
     # signposts where the roads part; lantern posts along the main roads
-    for (x, y, yaw) in ((P.HUB0[0] - 3.0, P.HUB0[1] + 3.0, 30.0), (-62.0, 86.0, 120.0), (-74.0, 70.0, 200.0), (-178.0, -70.0, 80.0)):
+    for (x, y, yaw) in ((P.HUB0[0] - 3.0, P.HUB0[1] + 3.0, 30.0), (-62.0, 86.0, 120.0), (-74.0, 70.0, 200.0), (-128.0, -50.5, 80.0)):
         add("SM_RD_Signpost", x, y, yaw)
         add("SM_RD_Signpost", *P.mir((x, y)), 90.0 - yaw)
     k = 0
@@ -631,6 +631,7 @@ def layout(G, plist):
     mk("Bridge", *mid(B["west"]))
     mk("EastBridge", *mid(B["east"]))
     mk("NorthBridge", *mid(B["falls"]))
+    mk("SouthBridge", *mid(B["south"]))
     mk("Island", *P.AB(10.0, 30.0))
     mk("Ruins", *P.AB(-20.0, 0.0))
     mk("Lake", 214.0, 204.0)
@@ -730,15 +731,19 @@ def crowns(X, Y, h, cell, seed, where, spacing, crown_r, crown_h, lift, cone):
     return top, leaf
 
 
+RING2 = 1200.0
+
+
 def scenery(NET):
-    """The ring (1 m blocks to 440 m, 2 m to 900 m) and the far lands (16 m blocks to 3.6 km), the V1 snow range beyond."""
+    """The ring (1 m blocks to 440 m, 2 m to RING2) and the far lands (16 m blocks to 3.6 km), the V1 snow range beyond.
+    (RING2 was 900 m; 1200 since the peaks stand P.SHELF further out, 9 Dec 2026: the first peaks' near flanks stay in 2 m blocks.)"""
     t0 = time.time()
     out = []
-    xs2 = -900.0 + 2.0 * (np.arange(900) + 0.5)
+    xs2 = -RING2 + 2.0 * (np.arange(int(RING2)) + 0.5)
     X2, Y2 = np.meshgrid(xs2, xs2)
     zone2 = (np.abs(X2) < 440.0) & (np.abs(Y2) < 440.0)
     for cell in (1.0, 2.0):
-        half = 440.0 if cell == 1.0 else 900.0
+        half = 440.0 if cell == 1.0 else RING2
         n = int(2 * half / cell)
         xs = -half + cell * (np.arange(n) + 0.5)
         X, Y = np.meshgrid(xs, xs)
@@ -752,7 +757,11 @@ def scenery(NET):
         mat[~np.isnan(water)] = GRAVEL
         mat[(sds > 0) & (sds < 10.0) & (h < 2.0)] = PATH
         inside = (np.abs(X) < HALF) & (np.abs(Y) < HALF)
-        wood = np.isnan(water) & (sds > 14.0) & (steep < 0.9) & (h < 165.0) & (VP.fbm(X, Y, 90.0, 973, 3) > 0.42) & ~inside
+        # (the shelf behind the mountains' foot is woodland nearly throughout, 9 Dec 2026: it is what stands at the map's
+        # side now, and its open glades were flat bright lawns from the base; the slopes and the coast keep their glades)
+        mnt = P.mountain(X, Y)
+        shelf = P.smooth(mnt, 4.0, 8.0) * (1.0 - P.smooth(mnt, 30.0, 45.0))
+        wood = np.isnan(water) & (sds > 14.0) & (steep < 0.9) & (h < 165.0) & (VP.fbm(X, Y, 90.0, 973, 3) > 0.42 - 0.3 * shelf) & ~inside
         cone = P.smooth(h, 28.0, 50.0) + 0.0
         if cell == 1.0:
             top, leaf = crowns(X, Y, h, cell, 7, wood, 5.0, 3.0, 4.2, 3.0, cone)
@@ -780,7 +789,7 @@ def scenery(NET):
     mat[(h > 135.0 + 50.0 * (VP.fbm(X, Y, 300.0, 974, 2) - 0.5)) & (steep < 1.8)] = SNOW
     mat[(sds > 0) & (sds < 30.0) & (h < 3.0)] = PATH
     mat[~np.isnan(water)] = GRAVEL
-    inside = (np.abs(X) < 900.0) & (np.abs(Y) < 900.0)
+    inside = (np.abs(X) < RING2) & (np.abs(Y) < RING2)
     top = P.slabs(np.where(mat == FARLEAF, h + 6.0, h), cell)
     far = dict(xs=xs, X=X, Y=Y, h=top, mat=mat, tint=VP.relief(h, cell, 2.6), shade_all=True, water=np.where(inside, np.nan, water), hole=inside, cell=cell)
     print("scenery: %.0f s" % (time.time() - t0))
@@ -1004,7 +1013,7 @@ def main(argv):
             z, gap_ = seat(G, mesh, x, y, yaw, sc)
             if gap_ > 0.02 and mesh in ("SM_RD_Signpost", "SM_RD_LanternPost"):        # (a small post by a bank: a step aside to level ground)
                 best = (gap_, x, y, z)
-                for rr in (0.75, 1.5, 2.25, 3.0):
+                for rr in (0.75, 1.5, 2.25, 3.0, 3.75, 4.5):
                     for k in range(8):
                         nx_, ny_ = x + rr * math.cos(k * math.pi / 4), y + rr * math.sin(k * math.pi / 4)
                         z2, g2 = seat(G, mesh, nx_, ny_, yaw, sc)

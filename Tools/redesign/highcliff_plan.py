@@ -152,8 +152,28 @@ ISLE_Z, ROCK_Z = 11.0, 21.0
 PEAKS = [(-290.0, 400.0, 250.0, 170.0), (-110.0, 372.0, 200.0, 140.0), (60.0, 420.0, 290.0, 180.0), (-470.0, 450.0, 240.0, 200.0), (230.0, 500.0, 330.0, 220.0),
          (-360.0, 640.0, 520.0, 420.0), (-80.0, 560.0, 430.0, 330.0), (230.0, 720.0, 600.0, 460.0), (-640.0, 760.0, 470.0, 420.0), (560.0, 980.0, 640.0, 520.0)]
 PEAKS_AXIS = [(420.0, 420.0, 360.0, 230.0), (700.0, 700.0, 720.0, 520.0)]
+# The shelf (third pass, 9 Dec 2026, the owner: "increase the distance between the edge of the map and any mountain
+# elevations. When we pan the camera to it, it runs into the mountain"): behind the foot's rock band the land stays a
+# low wooded shelf (SHELF_RISE over SHELF metres) before the slopes and the peaks start, so the overview camera at the
+# pan's limit (the map's side, 52 m behind the foot) has open air behind it at every zoom: the eye of the shallow
+# Battlefield angle stands 82 m back and 13 m up at zoom 0.3, 250 m and 76 m at 0.6, 365 m and 145 m at 0.75. The peaks
+# and the far range stand SHELF further out (the axis' peaks 0.75 of it each way); `--camera` checks it.
+SHELF, SHELF_RISE = 420.0, 9.0
+PEAKS = [(a, b + SHELF, c, d) for (a, b, c, d) in PEAKS]
+PEAKS_AXIS = [(a + 0.75 * SHELF, b + 0.75 * SHELF, c, d) for (a, b, c, d) in PEAKS_AXIS]
+
+
+def stream_level(y):
+    """The falls' stream north of its lip: nearly level across the shelf (1.2 %), then 5 % up into the mountains."""
+    d = np.maximum(np.asarray(y, np.float64) - LIP[1], 0.0)
+    return LIP[2] + 0.012 * np.minimum(d, SHELF) + 0.05 * np.maximum(d - SHELF, 0.0)
 # crags: rock the slopes are built up to round the waterfall's lip and over the home mines (x, y, rise above the land, radius)
 CRAGS = [(160.0, 262.0, 30.0, 42.0), (-104.0, 240.0, 12.0, 26.0)]
+
+
+def stream_x(y):
+    """Where the falls' stream runs (its x at a y north of the lake)."""
+    return np.interp(y, [230.0, 300.0, 420.0, 700.0, 1600.0], [160.0, 168.0, 186.0, 215.0, 260.0])
 
 
 def mountain(X, Y):
@@ -179,20 +199,22 @@ def mountain(X, Y):
     foot_n = 228.0 + 6.0 * (noise(X0, X0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(X0, 90.0, 130.0)) + 4.0 * smooth(X0, 90.0, 130.0)
     foot_e = 228.0 + 6.0 * (noise(Y0, Y0 * 0.0, 70.0, 941) - 0.5) * 2.0 * (1.0 - smooth(Y0, 90.0, 130.0)) + 4.0 * smooth(Y0, 90.0, 130.0)
     band = 7.0 + 3.5 * r2                                             # (the first rock band's height)
+    # (the shelf's far edge wanders in long lobes, 330 to 510 m behind the foot: the slopes' foot is no ruled line)
+    sh = SHELF + 90.0 * (noise(X, Y, 260.0, 943) - 0.5) * 2.0
 
     def slope(d):
-        return band * smooth(d, 0.0, 5.0) + 30.0 * smooth(d, 4.0, 85.0) + 26.0 * smooth(d, 50.0, 170.0)
+        return band * smooth(d, 0.0, 5.0) + SHELF_RISE * smooth(d, 5.0, SHELF) + 30.0 * smooth(d - sh, 4.0, 85.0) + 26.0 * smooth(d - sh, 50.0, 170.0)
     hn = slope(yn - foot_n)
     he = slope(xe - foot_e)
     h = np.maximum(hn, he) + 0.25 * np.minimum(hn, he)
     dd = np.maximum(yn - foot_n, xe - foot_e)
-    h = h * (0.8 + 0.2 * r1) + 9.0 * r2 * smooth(dd, 10.0, 90.0)
+    h = h * (0.8 + 0.2 * r1) + 4.0 * r2 * smooth(dd, 10.0, 90.0) + 5.0 * r2 * smooth(dd - sh, 10.0, 90.0)
     # the peaks beyond: ridged crests rising from about 60 m behind the foot, and the peaks, snow-capped
     r3 = ridged(300.0, 951)
-    massif = smooth(dd, 70.0, 420.0) * (150.0 * r3 ** 2.0 + 60.0 * r2 ** 1.2)      # (low saddles between the peaks: each reads by itself)
+    massif = smooth(dd - sh, 70.0, 420.0) * (150.0 * r3 ** 2.0 + 60.0 * r2 ** 1.2)      # (low saddles between the peaks: each reads by itself)
     for (px, py, ph, pr) in PEAKS + [(b, a, c, d) for (a, b, c, d) in PEAKS] + PEAKS_AXIS:
         dist = np.hypot(X0 - px, (Y0 - py) * 1.1 if px < py else (Y0 - py)) / (pr * 1.25)
-        massif = np.maximum(massif, ph * np.clip(1.0 - dist, 0.0, 1.0) ** 1.35 * (0.74 + 0.26 * r2) * smooth(dd, 45.0, 150.0))
+        massif = np.maximum(massif, ph * np.clip(1.0 - dist, 0.0, 1.0) ** 1.35 * (0.74 + 0.26 * r2) * smooth(dd - sh, 45.0, 150.0))
     h = np.maximum(h, massif + 0.6 * h)
     for (cx, cy, rise, rad) in CRAGS + [(b, a, c, d) for (a, b, c, d) in CRAGS[1:]]:
         back = (Y0 - cy) if cy > cx else (X0 - cx)                 # (only behind the face: nothing towards the map)
@@ -204,11 +226,11 @@ def mountain(X, Y):
     seaw = smooth(sea_sdf(X0, Y0), 20.0, 160.0)
     h = np.maximum(h, np.maximum(fw, fs) * seaw)
     # the falls' gorge: the stream from the north cuts the slopes down to its own level
-    gx = np.interp(Y0, [230.0, 300.0, 420.0, 700.0, 1600.0], [160.0, 168.0, 186.0, 215.0, 260.0])
+    gx = stream_x(Y0)
     gd = np.abs(X0 - gx)
     # (second pass: a V cut down to the stream's own level, its sides at 0.8; the first pass blended a cut 19 m under the
     # stream into the slopes over 40 m, which made each side of the gorge a sheer face of up to 200 m in the peaks)
-    gz = LIP[2] - 2.0 + np.maximum(Y0 - LIP[1], 0.0) * 0.05
+    gz = stream_level(Y0) - 2.0
     behind = smooth(Y0, LIP[1] - 4.0, LIP[1] + 2.0)
     cut = np.minimum(h, gz + 0.8 * np.maximum(gd - 5.0, 0.0) + 4.0 * (noise(X0, Y0, 23.0, 933) - 0.5))
     h = h * (1.0 - behind) + cut * behind
@@ -256,6 +278,13 @@ def base(X, Y):
     xa, ya = np.minimum(X, Y), np.maximum(X, Y)
     h = h + 2.6 * (fbm(xa, ya, 64.0, 211, 3) - 0.5) * 2.0
     h = np.maximum(h, h + mountain(X, Y) * 1.0)
+    # the falls' stream crosses the shelf on a low swell of the land (the shelf is under the falls' lip: without it the
+    # stream's bed would stand over the ground as a wall): the stream's level and 3 m, easing down over 170 m each side
+    gd = np.abs(X - stream_x(Y))
+    swell = (stream_level(Y) + 3.0 + 2.0 * (noise(X, Y, 31.0, 937) - 0.5)) * (1.0 - smooth(gd, 30.0, 170.0)) * smooth(Y, LIP[1] - 8.0, LIP[1] - 2.0)
+    swell = swell * (1.0 - smooth(Y, LIP[1] + SHELF - 30.0, LIP[1] + SHELF + 90.0))       # (only across the shelf: in the mountains the stream has its gorge)
+    cut = stream_level(Y) - 2.0 + 0.8 * np.maximum(gd - 5.0, 0.0)                # (its gorge, as mountain() cuts it)
+    h = np.maximum(h, np.minimum(swell, np.where(Y > LIP[1] - 2.0, cut, 1e9)))
     # the coast: a beach, then the land
     sd = sea_sdf(X, Y)
     beach_w = 7.0 + 9.0 * noise(X, Y, 45.0, 961)
@@ -291,9 +320,10 @@ def terrace(b, soft, pair):
 
 
 # ------------------------------------------------------------------ the river
+SOUTH_AT = (-114.0, -114.0)                        # the south bridge: where the meadow and coast roads of both sides meet the south stem
 _W = dict(stem_n=[(145, 151), (126, 130), (104, 104), (78, 80), (56, 56)],
           arm_w=[AB(79, 0), AB(62, 17), AB(38, 33), AB(12, 41), AB(0, 42), AB(-14, 41.5), AB(-42, 35), AB(-63, 20), AB(-79, 0)],      # (a long lens: pointed where the stems part and meet, no round moat)
-          stem_s=[(-56, -56), (-80, -84), (-104, -108), (-132, -134), (-160, -158), (-190, -192), (-240, -238), (-300, -300)])
+          stem_s=[(-56, -56), (-80, -84), (-100, -101), (-114, -114), (-128, -127), (-160, -158), (-190, -192), (-240, -238), (-300, -300)])
 REACH = dict(
     upper=dict(pts=[(262, 1500), (220, 800), (190, 520), (176, 380), (166, 300), (161, 262), (160, 242), (160, 228)], w=3.6, depth=0.6),
     stem_n=dict(pts=_W["stem_n"], w=6.4, depth=1.0),
@@ -303,9 +333,12 @@ REACH = dict(
 )
 # the water's level along each reach (downstream order: (fraction of the reach, level)): pools and falls are made from it
 PROFILE = dict(stem_n=[(0.0, 15.75), (1.0, 11.0)], arm_w=[(0.0, 11.0), (1.0, 6.0)], arm_e=[(0.0, 11.0), (1.0, 6.0)], stem_s=[(0.0, 6.0), (0.62, 1.5), (0.78, 0.25), (1.0, 0.0)])
-BRIDGE_AT = dict(west=("arm_w", AB(0, 42)), east=("arm_e", AB(0, -42)), falls=("lake", (160.0, 214.0)))
-BRIDGE_LEN = dict(west=16.0, east=16.0, falls=15.0)
-DECK = dict(west=2.25, east=2.25, falls=1.5)       # the deck over the water
+# (south, 9 Dec 2026, the owner: "at the bottom of that same map, also needs a bridge": the meadow and coast roads of both
+# sides met the south stem on 10 m banks with nothing across; a third arch bridge on the river's line, the roads brought
+# down to its ends)
+BRIDGE_AT = dict(west=("arm_w", AB(0, 42)), east=("arm_e", AB(0, -42)), falls=("lake", (160.0, 214.0)), south=("stem_s", SOUTH_AT))
+BRIDGE_LEN = dict(west=16.0, east=16.0, falls=15.0, south=16.0)
+DECK = dict(west=2.25, east=2.25, falls=1.5, south=2.25)       # the deck over the water
 DS = 0.5
 REACH_SLOPE, MAX_STEP, MIN_STEP, FALL_SPACING = 0.004, 1.0, 0.5, 30.0
 CURL_TILE, CURL_AMOUNT = 110.0, 7.0
@@ -388,7 +421,7 @@ def network():
             pf = PROFILE[name]
             ref = np.interp(f, [p[0] for p in pf], [p[1] for p in pf])
         else:
-            ref = np.where(y > LIP[1], LIP[2] + (y - LIP[1]) * 0.05, 16.0)
+            ref = np.where(y > LIP[1], stream_level(y), 16.0)
             ref = np.minimum.accumulate(ref)
         R[name] = dict(x=x, y=y, s=s, nx=nx, ny=ny, tx=tx, ty=ty, w0=w0, wl=wl, wr=wr, ref=ref, depth=d["depth"])
     u = R["upper"]
@@ -498,6 +531,7 @@ MINES = dict(
 )
 RUINS = AB(-4.0, 0.0)                              # the keep's ruins on Keep Rock's top
 PATH_WIDTH = 3.0
+BRIDGE_ROAD = 4.5                                  # a road's width where it meets a bridge
 SHOULDER = 0.6
 PATH_GRADE, PATH_CUT = 0.115, 3.0
 LEDGE = ("isle_up_nw", "isle_up_se", "top")         # paths cut into a face as a ledge: no banks laid back
@@ -506,8 +540,11 @@ LEDGE = ("isle_up_nw", "isle_up_se", "top")         # paths cut into a face as a
 def paths(B):
     """[(name, nodes)]: the north-west side's paths; the south-east's are their mirrors (the island's own paths are
     written once a side)."""
-    bw, bf = B["west"], B["falls"]
-    isle_w = AB(0.0, 30.0)                                  # (the west bridge's island end lies about here)
+    bw, bf, bs = B["west"], B["falls"], B["south"]
+    # (third pass: the island's paths start AT the bridge's island end, at the deck's level. They started 3.8 m from it,
+    # outside the 3 m a path's end is pinned within, 1.4 m over the deck: the bridge's landing was a pit with a sheer
+    # step of 1 to 1.4 m up to the path, on both arms; units got round it only by a stair of full blocks beside it)
+    isle_w = bw["b"]
     nw = [
         ("base_mine", [(-132.0, 190.0), (-120.0, 206.0), (-104.0, 214.0)]),
         ("base_down", [HUB0, (-104.0, 104.0), (-80.0, 116.0), (-60.0, 108.0), (-58.0, 90.0), (-82.0, 80.0), (-98.0, 66.0), (-84.0, 52.0), (-62.0, 50.0), bw["a"]]),
@@ -516,10 +553,17 @@ def paths(B):
         ("lake", [(-118.0, 196.0), (-70.0, 182.0), (-30.0, 178.0), (10.0, 186.0), (48.0, 196.0), (84.0, 206.0), (110.0, 214.0), bf["a"]]),
         ("lake_low", [(-58.0, 90.0), (-30.0, 108.0), (20.0, 120.0), (60.0, 136.0), (84.0, 152.0), (104.0, 176.0), (110.0, 205.0)]),
         ("coast", [(-214.0, 118.0), (-236.0, 84.0), (-240.0, 40.0), (-236.0, 0.0), (-232.0, -20.0)]),
-        ("coast_down", [(-222.0, -34.0), (-205.0, -55.0), (-178.0, -70.0), (-150.0, -84.0), (-128.0, -100.0)]),
-        ("beach", [(-178.0, -70.0), (-200.0, -84.0), (-226.0, -92.0), (-250.0, -98.0), (-266.0, -100.0)]),
+        ("meadow", [(-91.0, 59.0), (-96.0, 40.0), (-112.0, 4.0), (-124.0, -40.0), (-130.0, -84.0), (-131.0, -97.0), bs["a"]]),
+        # (third pass: the mesa's road down. It left the cottage's pad at the pad's eased margin, 4.7 m under the mesa, and
+        # fell 13 m in 116 m to end on a 10 m bank over the river: never joined to the mesa. Now from the pad's level
+        # ground it winds down across the 19 m terrace, 210 m at the paths' grade, and joins the meadow road; the beach's
+        # road leaves the meadow road)
+        ("coast_down", [(-224.0, -30.0), (-212.0, -30.0), (-201.0, -22.0), (-193.0, -8.0), (-182.0, 8.0), (-178.0, 30.0), (-150.0, 34.0), (-130.0, 12.0), (-134.0, -12.0),
+                        (-152.0, -28.0), (-148.0, -46.0), (-124.4, -47.0)]),
+        ("beach", [(-127.0, -65.0), (-146.0, -68.0), (-162.0, -70.0), (-180.0, -75.0), (-200.0, -84.0), (-226.0, -92.0), (-250.0, -98.0), (-266.0, -100.0)]),
         ("beach2", [(-226.0, -92.0), (-226.0, -108.0), (-214.0, -122.0)]),
-        ("meadow", [(-82.0, 80.0), (-96.0, 40.0), (-112.0, 4.0), (-124.0, -40.0), (-128.0, -100.0)]),
+        # (the 19 m bench under the cottage's mesa: the old road's bank was its only way on; a track of its own down to the beach's road)
+        ("bench", [(-272.0, -52.0), (-262.0, -56.0), (-250.0, -60.0), (-236.0, -66.0), (-222.0, -74.0), (-213.0, -88.0)]),
     ]
     out = []
     for name, pts in nw:
@@ -528,13 +572,23 @@ def paths(B):
         if name == "lake":                                  # (the south-east's runs up the lake's east shore to the yard: no footbridge)
             out.append((name + "_se", [mir(p) for p in pts[:-1]] + [(220.0, 140.0), (220.0, 172.0), (217.0, 196.0), (214.0, 204.0)]))
             continue
-        out.append((name + "_se", [mir(p) for p in pts]))
+        se = [mir(p) for p in pts]
+        if name == "meadow":
+            se[-1] = bs["b"]
+        elif name in ("isle_yard",):
+            se[0] = B["east"]["a"]
+        out.append((name + "_se", se))
     out.append(("falls_w", [bf["b"], (184.0, 214.0), (204.0, 212.0)]))
     out.append(("top", [AB(-38.0, 0.0), AB(-31.0, 0.0), AB(-20.0, 0.0)]))
     return out
 
 
-def path_profile(pts, hgt, pins, earlier):
+def path_profile(pts, hgt, pins, earlier, level=None):
+    """level: (the level ground's own height, NaN elsewhere) on the map's grid: where a path crosses a pad's level
+    ground (a town, a yard, a build flat, a bridge's landing) it takes that height, and climbs to it and from it at the
+    paths' grade. (Third pass: a pad held its ground and its eased margin against the path, so a road left a pad over
+    whatever the margin was: full-block stairs of 50 to 62 cm a column where the bases' roads leave the plateau, a
+    2.9 m step at a build flat.)"""
     q = chaikin([(float(a), float(b)) for a, b in pts], 2)
     x, y, s = resample(np.array([p[0] for p in q]), np.array([p[1] for p in q]))
     j = np.clip(((y + HALF) / CELL).astype(int), 0, N - 1)
@@ -542,6 +596,14 @@ def path_profile(pts, hgt, pins, earlier):
     g = hgt[j, i]
     z = np.clip(box1(g, int(6.0 / DS)), g - PATH_CUT, g + PATH_CUT)
     pin = {}
+    if level is not None:
+        lv = level[j, i]
+        for k in np.where(~np.isnan(lv))[0]:
+            pin[int(k)] = float(lv[k])
+    if earlier is not None:                                  # (where it crosses or runs onto an earlier path: that path's height)
+        dd, mm = earlier[0].query(np.stack([x, y], axis=1))
+        for k in np.where(dd < 0.8)[0]:
+            pin.setdefault(int(k), float(earlier[1][mm[k]]))
     for k in (0, len(x) - 1):
         for (px, py, pz) in pins:
             if math.hypot(x[k] - px, y[k] - py) < 3.0:
@@ -702,7 +764,14 @@ def playable():
     # ---- the paths
     pathd = np.full(X.shape, 1e9)
     walkway = np.zeros(X.shape, bool)
-    holdp = np.maximum.reduce([pads_w, mine_mask * 1.0, (dwater < 1.0) * 1.0])
+    # (third pass: only a pad's level ground itself is held against a path, not its eased margin, and the path takes
+    # the pad's height there: path_profile's `level`)
+    level = np.full(X.shape, np.nan)
+    for name, (cx, cy, hx, hy, z, margin) in pads.items():
+        level = np.where((np.abs(X - cx) <= hx) & (np.abs(Y - cy) <= hy), padz[name], level)
+    level = np.where(bed | mine_mask, np.nan, level)
+    holdp = np.maximum.reduce([(~np.isnan(level)) * 1.0, mine_mask * 1.0, (dwater < 1.0) * 1.0])
+    ends = [e for b in B.values() for e in (b["a"], b["b"])]
     pins = []
     for b in B.values():
         pins += [b["a"] + (b["z"],), b["b"] + (b["z"],)]
@@ -720,7 +789,7 @@ def playable():
     XY = np.stack([X.ravel(), Y.ravel()], axis=1)
     for name, pts in paths(B):
         earlier = (cKDTree(np.concatenate(done_xy)), np.concatenate(done_z)) if done_xy else None
-        px, py, pz = path_profile(pts, h, pins, earlier)
+        px, py, pz = path_profile(pts, h, pins, earlier, level)
         PL[name] = (px, py, pz)
         grades[name] = float(np.max(np.abs(pz[8:] - pz[:-8])) / (8 * DS)) if len(pz) > 8 else 0.0
         print("  path %-14s %5.0f m, %.2f -> %.2f" % (name, len(pz) * DS, pz[0], pz[-1]))
@@ -730,7 +799,10 @@ def playable():
         i = np.where(np.isfinite(d), i, 0).reshape(X.shape)
         d = np.where(np.isfinite(d), d, 1e3).reshape(X.shape)
         z = pz[i]
-        ee = d - PATH_WIDTH * 0.5
+        # (a road is 3 m wide, and 4.5 m over its last metres to a bridge's end: a company goes onto the deck abreast)
+        dend = np.min([np.hypot(px - ex, py - ey) for (ex, ey) in ends], axis=0)
+        wide = PATH_WIDTH + (BRIDGE_ROAD - PATH_WIDTH) * (1.0 - smooth(dend, 9.0, 18.0))
+        ee = d - wide[i] * 0.5
         core = (ee <= 0.0) & ~bed
         lim = np.maximum(ee, 0.0) * SHOULDER + 1e-3
         dz = h - z
@@ -749,6 +821,15 @@ def playable():
         d, _, _ = VP.polyline(X, Y, [(ax, ay, 0), (bx, by, 0)])
         h = np.where((d < 3.2) & (h > b["z"]) & ~bed, b["z"], h)
         b["d"] = d
+        # (third pass: a bridge's landing is the deck's level, whole. The river's laid-back bank ran through the landing's
+        # pad, 50 to 70 cm under the deck at the bridge's very end: a step no troop takes on the east bridge's island
+        # end. The landing: 2.8 m round a point 1.2 m beyond the end, its sides eased down as a path's are)
+        L_ = math.hypot(bx - ax, by - ay)
+        ux, uy = (bx - ax) / L_, (by - ay) / L_
+        for (ex, ey, sg) in ((ax, ay, -1.0), (bx, by, 1.0)):
+            dl = np.hypot(X - (ex + ux * sg * 1.2), Y - (ey + uy * sg * 1.2))
+            h = np.where((dl < 2.8) & ~bed, b["z"], h)
+            h = np.where((dl >= 2.8) & (dl < 14.0) & ~bed & ~walkway, np.maximum(h, b["z"] - SHOULDER * (dl - 2.8)), h)
     # ---- slabs: quarter blocks everywhere (12.5 cm). (The first pass had gentle ground in eighth slabs: a gentle slope was
     # then a dense stair of 6 cm slivers, noise from every view; a quarter slab is half as many, each a clean little
     # terrace with its turf lip.) The blur before them (`gentle`) keeps their contours smooth curves.
@@ -821,7 +902,48 @@ def walk(G, quiet=False):
             print(l)
         print("walk: %s" % ("every place reached from both starts" if fail == 0 else "%d NOT REACHED" % fail))
     G["dist"] = dist
-    return fail, pct
+    # ---- the easy walk (third pass, 9 Dec 2026, the owner: "this path is not traversable"): the flood above takes any
+    # step of 50 cm, so a stair of full blocks beside a broken road passed it; the game's grid (UVLGrid) also drops a
+    # node whose capsule (38 cm, lifted 62 cm) meets a face beside it, and a troop on a full-block stair hangs on every
+    # riser. Here: half-slab steps at most (25 cm a column), no column 72 cm higher beside (86 cm diagonally), and room
+    # for a file abreast (the columns either side within a half slab too). Every place must be reached this way.
+    hp = np.pad(h, 1, mode="edge")
+    tight = np.zeros(h.shape, bool)
+    flat3 = np.ones(h.shape, bool)
+    for dj, di in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+        nb = hp[1 + dj:N + 1 + dj, 1 + di:N + 1 + di]
+        tight |= nb - h >= (0.72 if dj == 0 or di == 0 else 0.86)
+        flat3 &= np.abs(nb - h) <= 0.375 + 1e-6
+    ok2 = ok & ~tight & flat3
+    rows, cols = [], []
+    for (a, b_) in (((slice(None), slice(0, N - 1)), (slice(None), slice(1, N))), ((slice(0, N - 1), slice(None)), (slice(1, N), slice(None)))):
+        m = ok2[a] & ok2[b_] & (np.abs(h[a] - h[b_]) <= 0.25 + 1e-6)
+        rows.append(idx[a][m])
+        cols.append(idx[b_][m])
+    rows, cols = np.concatenate(rows), np.concatenate(cols)
+    g2 = sparse.coo_matrix((np.ones(len(rows), np.float32), (rows, cols)), shape=(N * N, N * N)).tocsr()
+    d2 = csgraph.dijkstra(g2, directed=False, unweighted=True, indices=[cell(*p) for p in starts.values()])
+    G["easy"] = np.isfinite(d2).any(axis=0).reshape(N, N)
+    efail = 0
+    for k, (sn, sp) in enumerate(starts.items()):
+        row = []
+        for nm, p in places.items():
+            if nm.startswith("beach"):
+                continue
+            p = p or list(starts.values())[1 - k]
+            c = cell(*p)
+            v = d2[k, c]
+            if not np.isfinite(v):                                      # (the place's own column may be a prop's: the nearest easy ground within 3 m)
+                jj, ii = divmod(c, N)
+                near = d2[k].reshape(N, N)[max(0, jj - 6):jj + 7, max(0, ii - 6):ii + 7]
+                v = near[np.isfinite(near)].min() if np.isfinite(near).any() else np.inf
+            row.append("%s %s" % (nm, "%.0f m" % (v * CELL) if np.isfinite(v) else "NOT REACHED"))
+            efail += 0 if np.isfinite(v) else 1
+        if not quiet:
+            print("  easy from %s: %s" % (sn, ", ".join(row)))
+    if not quiet:
+        print("easy walk (half-slab steps, clear of faces, a file abreast): %s" % ("every place reached from both starts" if efail == 0 else "%d NOT REACHED" % efail))
+    return fail + efail, pct
 
 
 # ------------------------------------------------------------------ pictures of the plan
@@ -908,7 +1030,40 @@ def report(G):
         print("  ground within 3 m of a drop of %.0f m or more: %.0f m2" % (thr, k.sum() * CELL * CELL))
 
 
+def camera_check(quiet=False):
+    """The overview camera at the pan's limit (the map's side) with its back to the land beyond (9 Dec 2026, the owner:
+    "it runs into the mountain and ends up becoming behind the mountain"). The eye of the shallow Battlefield angle
+    (AVLKing::OverviewPitch / OverviewDistance: 24 m + 656 m x zoom^2 back along a pitch of 5 + 25.5 x zoom^1.5 degrees,
+    no help from UVLCameraGround's rise) from focus points along the north and east sides, looking straight in and 45
+    degrees either way: how far the land (base(): the smooth land, the benches are within a few metres of it) stands
+    over the eye. -> the worst (metres over the eye; negative: clear), printed by zoom."""
+    worst = {}
+    t = np.arange(-270.0, 271.0, 20.0)
+    for zoom in (0.0, 0.15, 0.3, 0.45, 0.6, 0.75):
+        dist = 24.0 + 656.0 * zoom * zoom
+        pitch = math.radians(5.0 + 25.5 * zoom ** 1.5)
+        back, up = dist * math.cos(pitch), dist * math.sin(pitch)
+        w = -1e9
+        for side in ("n", "e"):
+            for turn in (-45.0, 0.0, 45.0):
+                a = math.radians(turn)
+                fx, fy = (t, np.full(t.shape, HALF - 1.0)) if side == "n" else (np.full(t.shape, HALF - 1.0), t)
+                ox, oy = (math.sin(a), math.cos(a)) if side == "n" else (math.cos(a), math.sin(a))      # (outward: where the eye stands)
+                focus = base(fx, fy)
+                for f in np.linspace(0.15, 1.0, 12):                                                   # (the eye, and the sight line down to the focus)
+                    land = base(fx + ox * back * f, fy + oy * back * f)
+                    w = max(w, float(np.max(land - (focus + up * f + 1.5))))
+        worst[zoom] = w
+    if not quiet:
+        print("camera at the pan's limit, back to the mountains (Battlefield angle, no rise): the land over the sight line by %s" % ", ".join(
+            "zoom %.2f: %+.0f m" % (z, v) for z, v in worst.items()))
+    return worst
+
+
 def main(argv):
+    if "--camera" in argv:
+        camera_check()
+        return 0
     G = playable()
     print("heights %.1f..%.1f m, water %d cells" % (G["h"].min(), G["h"].max(), (~np.isnan(G["water"])).sum()))
     report(G)
