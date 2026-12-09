@@ -18,6 +18,7 @@
 #include "VLSwordsmanCombat.h"
 #include "VLGraphics.h"
 #include "VLFog.h"
+#include "VLSoundscape.h"
 #include "AudioDevice.h"
 #include "CanvasItem.h"
 #include "Components/StaticMeshComponent.h"
@@ -100,6 +101,11 @@ void AVLHUD::BeginPlay()
 		{
 			UVLBattle::EffectsVolume = FMath::Clamp(Effects, 0.f, 1.f);
 		}
+		float Ambience = UVLSoundscape::AmbienceVolume;
+		if (GConfig->GetFloat(TEXT("SovereignRealms.Audio"), TEXT("Ambience"), Ambience, GGameUserSettingsIni))
+		{
+			UVLSoundscape::AmbienceVolume = FMath::Clamp(Ambience, 0.f, 1.f);
+		}
 		int32 OldCap = -1;
 		if (!GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("FrameCapV2"), FrameCap, GGameUserSettingsIni)
 			&& GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("FrameCap"), OldCap, GGameUserSettingsIni))
@@ -156,6 +162,7 @@ void AVLHUD::SaveSettings()
 	GConfig->SetFloat(TEXT("SovereignRealms.Interface"), TEXT("Scale"), InterfaceScale, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("MasterVolume"), MasterVolume, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("Effects"), UVLBattle::EffectsVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("Ambience"), UVLSoundscape::AmbienceVolume, GGameUserSettingsIni);
 	GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("FrameCapV2"), FrameCap, GGameUserSettingsIni);
 	UVLGraphics::Save();
 	GConfig->SetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
