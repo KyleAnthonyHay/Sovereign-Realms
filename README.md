@@ -157,8 +157,9 @@ main*); this is the summary. `dev` and `main` only ever move by fast-forward: no
 ## Levels
 
 The levels are chosen on the New Game screen (or M while the Esc menu is open: the next one round), in three tabs (the
-owner, 2026-12-09): **OLD MAPS** (the first generation, the Proving Grounds, Haven Sound and Lanternwick Vale), **NEW
-MAPS** (the second generation: Lanternwick Falls, Highcliff Reach) and **PREVIEWS** (levels to look at with a free
+owner, 2026-12-09): **OLD MAPS** (the first generation, the Proving Grounds, Haven Sound), **NEW
+MAPS** (Lanternwick Vale, "a part of the new maps" though its water stays generation 0, then the second generation:
+Lanternwick Falls, Highcliff Reach) and **PREVIEWS** (levels to look at with a free
 camera, no battle: see *Previews* below). Under the battle tabs New Game's **DEV MODE** switch (any battle map opened as
 a Test World, both sides at their most, and the dev tools: see *The battle > The Test Worlds*); the packaged game starts
 on the realm's title screen. The village (`L_VoxelVillage`) was removed on 2026-11-22, and so was the town (`L_Town`),

@@ -864,8 +864,8 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 void AVLHUD::DrawNewGamePanel(float CentreX)
 {
 	// The maps in three sections, a tab each over the cards (the owner, 2026-12-09: "separate it into the old maps, the
-	// new maps, and then previews"): OLD MAPS (the first generation, the Proving Grounds, Haven Sound and Lanternwick
-	// Vale), NEW MAPS (the second generation), PREVIEWS (levels to look at with the free camera, no match: VLPreview.h).
+	// new maps, and then previews"): OLD MAPS (the first generation, the Proving Grounds, Haven Sound), NEW MAPS
+	// (Lanternwick Vale, "a part of the new maps", and the second generation), PREVIEWS (levels to look at with the free camera, no match: VLPreview.h).
 	// VLMaps::SectionOf sorts them; each keeps the table's MenuOrder. A card each: its picture on the left, its name and
 	// note beside it, up to four to a row (a short row centred). Under a battle section the DEV MODE switch (any battle
 	// map opened as a Test World, both sides maxed out and the dev tools on F10; the owner, 2026-12-05: one switch
