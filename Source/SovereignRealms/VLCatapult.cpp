@@ -110,8 +110,20 @@ int32 UVLCatapultCombat::OrderAttack(const TArray<AVLKing*>& Units, AActor* InTa
 		}
 		if (UVLCatapultCombat* Combat = For(U))
 		{
+			// An attack takes the place of the walk it is on, as an archer's does (2026-12-09, the owner: "they behave
+			// like swordsmen instead of archers"). Left on it, the tick took the walk for the commander's and never
+			// rolled into reach of its own: a catapult in a group's march on the target (UVLCommand::StartApproach)
+			// rolled on with the swordsmen to their staging point a few metres from the foe, inside its least
+			// distance, and there held (a troop) or backed out again (a building); one sent from a walk walked it to
+			// its end first. Now it stops where it is, and rolls only as far as its own reach (Approach). (Not one on
+			// its way aboard a ship, nor its own answer to a blow, UVLBattle::Engage, which never moves it.)
+			const UVLCommand* Command = UVLCommand::Get(U);
+			if (U->HasOrder() && !U->PendingGarrison.IsValid() && !(Command && Command->bOwnFight))
+			{
+				U->StopOrder();
+			}
 			// (it rolls into reach, or backs away, from its tick: by then it is known whether this was an order or
-			// its own answer to a blow, UVLBattle::Engage, which never moves it)
+			// its own answer to a blow)
 			Combat->Begin(InTarget);
 			++Ordered;
 		}
@@ -134,6 +146,10 @@ int32 UVLCatapultCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const 
 		}
 		if (UVLCatapultCombat* Combat = For(U))
 		{
+			if (U->HasOrder() && !U->PendingGarrison.IsValid())
+			{
+				U->StopOrder();         // (as an attack on a target: the spot is thrown at from its reach, not walked to)
+			}
 			Combat->BeginGround(Ground);
 			++Ordered;
 		}
@@ -250,7 +266,8 @@ void UVLCatapultCombat::Approach(AVLKing* Unit, const FVector& Mark, bool bAway)
 	{
 		Out = -Unit->GetActorForwardVector().GetSafeNormal2D();
 	}
-	// into reach: a point at nine tenths of its reach on the line to it; away: to a little beyond its least distance
+	// into reach: a point well inside its reach (0.88) on the line from it to where the catapult stands (it halts sooner, once
+	// the mark is in reach: the tick); away: to a little beyond its least distance
 	const FVector Goal = Mark + Out * (bAway ? VLRules::CatapultMinRange + 300.f : VLRules::CatapultRange * 0.88f);
 	TArray<FVector> Path;
 	UVLGrid* Grid = UVLGrid::Get(this);
@@ -264,6 +281,7 @@ void UVLCatapultCombat::Approach(AVLKing* Unit, const FVector& Mark, bool bAway)
 	}
 	Unit->FollowPath(Path, false);
 	bApproach = true;
+	bBackingAway = bAway;
 	RepathIn = 2.5f;
 }
 
@@ -697,7 +715,12 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	{
 		if (bApproach)
 		{
-			const bool bThere = Dist <= Max * 0.93f && Dist >= Min + 100.f;
+			// rolling into reach: it halts the moment the mark is inside it, with a margin (a troop, which may walk on,
+			// a little more), and never rolls on towards it. One that comes at it meanwhile, nearer than its least
+			// distance, stops it too: it holds there (below), it does not drive on past him. Backing away: until it is
+			// beyond its least distance again.
+			const bool bTroop = Cast<AVLKing>(Mark) != nullptr;
+			const bool bThere = Dist <= Max * (bTroop ? 0.9f : 0.93f) && (Dist >= Min + 100.f || (bTroop && !bBackingAway));
 			RepathIn -= DeltaTime;
 			if (bThere)
 			{

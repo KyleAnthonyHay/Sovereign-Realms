@@ -28,7 +28,8 @@ class UVLFootDust;
  *                   it, vl.Catapult.FriendlyFire; never its own buildings); every foe's building whose walls the
  *                   point is in or within CatapultBuildingReach of takes the stone in full, times the catapult's
  *                   BuildingScale (a castle's corner takes it if it lands there, as an arrow's does)
- *   on orders       UVLCommand::OrderAttack (a right click on a foe, a chain, the order stack): out of reach it
+ *   on orders       UVLCommand::OrderAttack (a right click on a foe, a chain, the order stack): the walk it is on
+ *                   ends (as an archer's; a march in formation ends for it once within 0.8 of its reach); out of reach it
  *                   rolls into reach first; too near, it backs away to its least distance; then it throws until the
  *                   mark has fallen or it gets another order. It never closes with anything
  *   by itself       standing with no order it throws at what is within its reach from where it stands (a foe's
@@ -106,6 +107,7 @@ private:
 	bool bStoneAway = false;        // this swing's stone has left the bucket
 	FVector AimAt = FVector::ZeroVector;    // where the stone being thrown will land (fixed as the arm lets go)
 	bool bApproach = false;         // rolling into reach / backing away on its order
+	bool bBackingAway = false;      // (that roll is the backing away)
 	float RepathIn = 0.f;
 	float LookIn = 0.f;             // seconds until it next looks for a mark of its own
 	float BackOffIn = 0.f;
