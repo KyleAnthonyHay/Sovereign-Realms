@@ -299,14 +299,25 @@ namespace VLRules
 	// tower with a torsion catapult and its crewman on the deck. Builders raise it (Defence tab) once the side has a
 	// Siege Workshop standing; at most CatTowerLimit of them. Its engine throws by itself, the host's game deciding:
 	// burning shot at foes between CatTowerMinRange and CatTowerRange of its middle (a watch tower reaches 43 / 49 / 54 m
-	// from its walls, the catapult 50 m from where it stands), one every CatTowerReload + CatapultWindUp seconds. The shot is the
-	// catapult's: its damage (VLRules::Troop(Catapult).Damage, 150), its blast (CatapultSplash, CatapultCore,
-	// CatapultEdgeShare), CatTowerBuildingScale against a foe's building; it never hurts its own side. It picks where
+	// from its walls, the catapult 50 m from where it stands), one every CatTowerReload + CatTowerWindUp seconds. The shot's
+	// damage is the catapult's (VLRules::Troop(Catapult).Damage, 150), its blast its own (CatTowerSplash, below),
+	// CatTowerBuildingScale against a foe's building; it never hurts its own side. It picks where
 	// the most foes stand together, then a foe's ship, then a foe's building, then a lone troop (UVLCatapultCombat::
 	// FindTowerMark). One level. Its numbers as a building are VLRules::Level(CatapultTower, 1).
 	constexpr float CatTowerRange = 6000.f;          // cm from the tower's middle (its engine): some 55 m from its walls
 	constexpr float CatTowerMinRange = 1500.f;       // ... nothing nearer than this (some 10 m from its walls)
-	constexpr float CatTowerReload = 10.f;
+	constexpr float CatTowerReload = 9.f;            // from the throw to the arm at rest again, a boulder burning in the bucket
+	constexpr float CatTowerWindUp = 2.f;            // the arm wound down from its rest to its catch, then let go: a shot every 11 s
+	// ITS OWN ENGINE AND ITS BOULDER (the owner, 2026-12-09: "its own integrated catapult", "the ball ... much bigger"):
+	// UVLTowerCatapult (VLCatapultTower.*). The boulder is CatTowerBig times a catapult's shot across (its mesh, its
+	// fire, its trail, its fireball and its light), and its blast is as much wider: every foe within CatTowerSplash
+	// (6 m; the catapult's 3.75), in full within CatTowerCore (2.4 m; 1.5), 35% at the rim, a foe's building within
+	// CatTowerBuildingReach. The damage at its middle stays the catapult's 150: one foe alone takes 150 every 11 s
+	// (13.6 a second, as before the boulder grew); a block of troops loses far more of itself to each one.
+	constexpr float CatTowerBig = 2.2f;
+	constexpr float CatTowerSplash = 600.f;
+	constexpr float CatTowerCore = 240.f;
+	constexpr float CatTowerBuildingReach = 240.f;
 	constexpr float CatTowerBuildingScale = 2.f;
 	constexpr float CatTowerDeck = 750.f;            // the deck's height over the tower's foot, cm (Tools/blender/assets/catapult_tower.py: Z_DECK)
 	constexpr int32 CatTowerLimit = 2;               // a side's catapult towers, raised in the match

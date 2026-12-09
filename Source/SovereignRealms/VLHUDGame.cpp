@@ -2091,9 +2091,9 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 	case EVLBuilding::CatapultTower:
 	{
 		// its engine, as the host's word has it (FVLBuildingState::EngineNet: 1 winding, 2 ready, else reloading)
-		const TCHAR* Doing = St->IsSite() ? TEXT("") : (!St->IsWorking() ? TEXT("   ·   out of action") : ((St->EngineNet & 1) ? TEXT("   ·   loosing")
+		const TCHAR* Doing = St->IsSite() ? TEXT("") : (!St->IsWorking() ? TEXT("   ·   out of action") : ((St->EngineNet & 1) ? TEXT("   ·   winding down")
 			: ((St->EngineNet & 2) ? (St->EngineAim.IsZero() ? TEXT("   ·   ready, no foe in reach") : TEXT("   ·   taking aim")) : TEXT("   ·   reloading"))));
-		Text(FString::Printf(TEXT("Burning shot: %.0f in a %.1f m blast every %.0f s%s"), Lv.Damage, VLRules::CatapultSplash / 100.f, Lv.Interval, Doing), X, LY, U(15.f), Parchment);
+		Text(FString::Printf(TEXT("Burning boulders: %.0f in a %.0f m blast every %.0f s%s"), Lv.Damage, VLRules::CatTowerSplash / 100.f, Lv.Interval, Doing), X, LY, U(15.f), Parchment);
 		Text(FString::Printf(TEXT("Reach %.0f to %.0f m (the orange circle); it throws by itself, never at its own side"), VLRules::CatTowerMinRange / 100.f, VLRules::CatTowerRange / 100.f),
 			X, LY + U(22.f), U(14.f), DimInk);
 		return;

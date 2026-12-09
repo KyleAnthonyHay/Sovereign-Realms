@@ -214,7 +214,7 @@ namespace VLRules
 				// reach are here for the interface (Archers 0: UVLBattle::TickDefence shoots no arrows from it)
 				{
 					FLevel L = Make(0, 0, 0.f, 2600.f);
-					L.Damage = Troop(EVLUnitKind::Catapult).Damage; L.Interval = CatTowerReload + CatapultWindUp; L.Range = CatTowerRange - 500.f;   // (from its walls, as every reach here)
+					L.Damage = Troop(EVLUnitKind::Catapult).Damage; L.Interval = CatTowerReload + CatTowerWindUp; L.Range = CatTowerRange - 500.f;   // (from its walls, as every reach here)
 					CatTower.Add(L);
 				}
 			}
@@ -2366,7 +2366,7 @@ FString UVLBattle::Describe(const FVLBuildingState& B) const
 		return FString::Printf(TEXT("Builds catapults (%d gold + %d food, %.0f s each)"), T.Cost.Gold, T.Cost.Food, TrainSeconds(B.Actor.Get()));
 	}
 	case EVLBuilding::CatapultTower:
-		return FString::Printf(TEXT("Its catapult throws burning shot by itself: %.0f in a %.1f m blast every %.0f s, from %.0f m to %.0f m"), L.Damage, VLRules::CatapultSplash / 100.f, L.Interval,
+		return FString::Printf(TEXT("Its catapult throws burning boulders by itself: %.0f in a %.0f m blast every %.0f s, from %.0f m to %.0f m"), L.Damage, VLRules::CatTowerSplash / 100.f, L.Interval,
 			VLRules::CatTowerMinRange / 100.f, VLRules::CatTowerRange / 100.f);
 	case EVLBuilding::Granary:
 		return FString::Printf(TEXT("Holds %d food on top of the castle's stores"), L.Storage);

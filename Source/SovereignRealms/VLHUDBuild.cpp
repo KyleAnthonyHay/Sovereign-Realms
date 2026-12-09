@@ -207,8 +207,8 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 				break;
 			}
 			case EVLBuilding::CatapultTower:
-				Lines.Add(FString::Printf(TEXT("Its crew throws burning shot by itself: %.0f damage to every foe within %.1f m of where it lands (full within %.1f m)."), Lv.Damage, VLRules::CatapultSplash / 100.f,
-					VLRules::CatapultCore / 100.f));
+				Lines.Add(FString::Printf(TEXT("Its crew throws burning boulders by itself: %.0f damage to every foe within %.0f m of where one lands (full within %.1f m)."), Lv.Damage, VLRules::CatTowerSplash / 100.f,
+					VLRules::CatTowerCore / 100.f));
 				Lines.Add(FString::Printf(TEXT("Reach %.0f to %.0f m, a shot every %.0f s; it picks where the most foes stand, ships and buildings. Raised: %d of %d."), VLRules::CatTowerMinRange / 100.f,
 					VLRules::CatTowerRange / 100.f, Lv.Interval, Have, Limit));
 				break;
