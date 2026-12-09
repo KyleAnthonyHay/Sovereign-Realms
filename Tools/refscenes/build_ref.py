@@ -299,7 +299,7 @@ def m_cloud():
                                  ("Block", g.scalar("Block", 4000.0)), ("Bottom", g.scalar("Bottom", 21000.0)), ("Top", g.scalar("Top", 76000.0)),
                                  ("Thresh", g.scalar("Thresh", 0.52)), ("Density", g.scalar("Density", 0.06)), ("Centre", g.vector("Centre", (0.0, -40000.0, 0.0))),
                                  ("Radius", g.scalar("Radius", 900000.0)), ("Open", g.scalar("Open", 0.35)),
-                                 ("Cap", g.vector("Cap", (0.0, 0.0, 0.0, 0.0))), ("CapBottom", g.scalar("CapBottom", 12000.0))], F1, "blocky cloud")
+                                 ("Cap", g.vector("Cap", (0.0, 0.0, 0.0, 0.0))), ("Sun", g.vector("Sun", (0.0, -1.0, 1.0, 0.0))), ("CapBottom", g.scalar("CapBottom", 12000.0))], F1, "blocky cloud")
     g.out(g.vector("Albedo", (0.86, 0.87, 0.9)), MP.MP_BASE_COLOR)
     # (a deck this thick is lit under by what the sea and the land throw back up: its own grey, where there is cloud)
     g.out(g.custom("return A.rgb * step(0.000001, D);", [("A", g.vector("Ambient", (0.0, 0.0, 0.0))), ("D", d)], F3, "ambient"), MP.MP_EMISSIVE_COLOR)
@@ -364,7 +364,13 @@ def cloud_instance():
                        Thresh=P["cloud_thresh"], Density=P["cloud_density"], Radius=P.get("cloud_radius", 900000.0), Open=P.get("cloud_open", 0.35),
                        CapBottom=(P.get("cloud_cap") or {}).get("bottom", 120.0) * 100.0),
                   dict(Wind=(P["cloud_wind"][0], P["cloud_wind"][1], 0.0), Albedo=P["cloud_albedo"], Centre=(cx * 100.0, -cy * 100.0, 0.0),
-                       Cap=cap_vector(), Ambient=P.get("cloud_ambient", (0.0, 0.0, 0.0))))
+                       Cap=cap_vector(), Ambient=P.get("cloud_ambient", (0.0, 0.0, 0.0)), Sun=sun_vector()))
+
+
+def sun_vector():
+    """(x, y) toward the sun in Unreal's plan, and how much the deck opens away from the sun (1: the same all round)."""
+    b = math.radians(P.get("sun_bearing", LAYOUT["sun"]["bearing"]))
+    return (math.sin(b), -math.cos(b), P.get("cloud_open_all", 1.0))
 
 
 def cap_vector():
@@ -476,7 +482,22 @@ def static(path, folder, pos=(0, 0, 0), scale=(1, 1, 1), label=None, shadow=True
     return a
 
 
+def own_level():
+    """The scene's own level open, and nothing else: every step that changes a level goes through here. (The editor opens
+    the project's startup map; a `light` or `stage` step run straight after starting it would otherwise relight that map.)"""
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if not (world and world.get_name() == MAP.rsplit("/", 1)[-1]):
+        if not eal.does_asset_exist(MAP):
+            raise RuntimeError("no level %s yet: run the `level` step" % MAP)
+        les.load_level(MAP)
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if not world.get_path_name().startswith(RS + "/"):
+        raise RuntimeError("the open level is %s, not one of /Game/RefScenes: nothing done" % world.get_path_name())
+    return world
+
+
 def lighting():
+    own_level()
     kinds = (unreal.DirectionalLight, unreal.SkyLight, unreal.SkyAtmosphere, unreal.ExponentialHeightFog, unreal.VolumetricCloud, unreal.LocalFogVolume,
              unreal.PostProcessVolume)
     for a in eas.get_all_level_actors():
@@ -544,6 +565,7 @@ def lighting():
 
 
 def camera():
+    own_level()
     c = LAYOUT["camera"]
     for a in eas.get_all_level_actors():
         if a.actor_has_tag("RefCam"):
@@ -589,13 +611,54 @@ def level():
     spawn(unreal.PlayerStart, unreal.Vector(*LAYOUT["camera"]["location"]), label="PlayerStart", folder="Camera")
     camera()
     lighting()
+    stage()
     les.save_current_level()
     print("level:", MAP)
+
+
+def stage():
+    """The layout's stage: buildings and troops at the game's own scale (a troop is its data asset's parts, each at its
+    joint: standing still). Folder Stage; nothing of the game runs them."""
+    own_level()
+    for a in eas.get_all_level_actors():
+        if str(a.get_folder_path()).startswith("Stage"):
+            eas.destroy_actor(a)
+    st = LAYOUT.get("stage") or {}
+    n = 0
+    for b in st.get("buildings", []):
+        a = static(b["mesh"], "Stage", pos=(b["x"], b["y"], b["z"]), label=b["mesh"].rsplit("/", 1)[-1])
+        if a:
+            a.set_actor_rotation(unreal.Rotator(roll=0, pitch=0, yaw=b.get("yaw", 0.0) - 90.0), False)
+            n += 1
+    for i, t in enumerate(st.get("troops", [])):
+        da = eal.load_asset("/Game/Voxel/Troops/%s/DA_%s" % (t["kind"], t["kind"]))
+        if da is None:
+            print("no data asset for", t["kind"])
+            continue
+        yaw = t.get("yaw", 0.0) - 90.0 + float(da.get_editor_property("mesh_yaw"))
+        rot = unreal.Rotator(roll=0, pitch=0, yaw=yaw)
+        base = vec(t["x"], t["y"], t["z"])
+        for part in da.get_editor_property("parts"):
+            mesh = part.get_editor_property("mesh")
+            name = str(part.get_editor_property("name"))
+            if mesh is None or name.startswith("Cape"):
+                continue
+            off = unreal.MathLibrary.greater_greater_vector_rotator(part.get_editor_property("pivot"), rot)
+            a = eas.spawn_actor_from_object(mesh, unreal.Vector(base.x + off.x, base.y + off.y, base.z + off.z), rot)
+            a.set_folder_path("Stage/%s_%02d" % (t["kind"], i))
+            a.set_actor_label("%s_%02d_%s" % (t["kind"], i, name))
+            c = a.static_mesh_component
+            c.set_mobility(unreal.ComponentMobility.STATIC)
+            c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        n += 1
+    les.save_current_level()
+    print("stage:", n)
 
 
 def shot():
     """The RefCam's picture at the reference's size; or VIEW = (x, y, z, pitch down, bearing, hfov, width, height) in the
     plan's metres: any other view (a ShotCam is moved there)."""
+    own_level()
     c = LAYOUT["camera"]
     view = globals().get("VIEW")
     out = OUT or os.path.join(ROOT, "Saved", "RefScenes", SCENE + ".png")
@@ -626,4 +689,4 @@ if globals().get("MATS"):                                         # (only these 
     for m in MATS:
         dict(terrain=m_terrain, scrub=m_scrub, water=m_water, cloud=m_cloud, seabed=m_seabed)[m]()
 for step in STEPS:
-    dict(textures=textures, materials=materials, instances=scene_materials, meshes=meshes, level=level, light=relight, shot=shot)[step]()
+    dict(textures=textures, materials=materials, instances=scene_materials, meshes=meshes, level=level, light=relight, shot=shot, stage=stage)[step]()

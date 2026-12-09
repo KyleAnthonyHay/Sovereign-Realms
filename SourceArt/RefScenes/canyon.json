@@ -1,4 +1,70 @@
 {
+ "stage": {
+  "buildings": [],
+  "troops": [
+   {
+    "kind": "Swordsman",
+    "x": -11.75,
+    "y": 150.25,
+    "z": 1.0,
+    "yaw": 200.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": -10.25,
+    "y": 150.25,
+    "z": 1.0,
+    "yaw": 200.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": -8.75,
+    "y": 150.25,
+    "z": 1.0,
+    "yaw": 200.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": -7.25,
+    "y": 150.25,
+    "z": 1.0,
+    "yaw": 200.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": -11.75,
+    "y": 151.75,
+    "z": 1.0,
+    "yaw": 200.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": -10.25,
+    "y": 151.75,
+    "z": 1.0,
+    "yaw": 200.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": -8.75,
+    "y": 151.75,
+    "z": 1.0,
+    "yaw": 200.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": -7.25,
+    "y": 151.75,
+    "z": 1.0,
+    "yaw": 200.0
+   }
+  ],
+  "focus": [
+   -9.75,
+   151.25,
+   1.0
+  ]
+ },
  "camera": {
   "location": [
    0.0,
@@ -40,21 +106,21 @@
  ],
  "meshes": {
   "SM_Canyon_Near": {
-   "top": 342601,
-   "side": 249235
+   "top": 342761,
+   "side": 251052
   },
   "SM_Canyon_Far": {
-   "top": 122003,
-   "side": 81092
+   "top": 122673,
+   "side": 83810
   },
   "SM_Canyon_Scrub": {
-   "scrub": 102805
+   "scrub": 106410
   },
   "SM_Canyon_River": {
    "river": 272000
   }
  },
- "scrub": 20561,
+ "scrub": 21282,
  "water_z": 0.0,
  "seabed_z": -6.0,
  "cloud_centre": [

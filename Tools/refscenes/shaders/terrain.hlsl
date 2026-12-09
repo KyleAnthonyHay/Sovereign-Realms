@@ -38,7 +38,7 @@ else
     float grow = (VC.a + Moss * (0.35 + 0.65 * hb)) * saturate(1.0 - UV1.y / Hang);   // growth hangs from the top edge: none Hang metres down
     if (VC.a > 0.12 && dt < lip * saturate(VC.a * 3.0))
         col = TurfTint.rgb * (0.78 + 0.44 * grain) * (dt < 1.0 ? 0.92 : RiserTurf);
-    else if (grow * (0.5 + G.b) > th + 0.22)
+    else if (grow * (0.5 + G.b) > th * 0.75 + 0.12)
         col = lerp(ScrubTint.rgb, EarthTint.rgb, step(0.6, hb) * (1.0 - saturate(Moss * 2.0))) * (0.7 + 0.6 * grain);
 }
 float wet = saturate(1.0 - m.z / WetH);

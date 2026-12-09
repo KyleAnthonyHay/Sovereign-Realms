@@ -1,17 +1,17 @@
 {
  "seacliff": {
-  "sun_lux": 2.0,
+  "sun_lux": 2.2,
   "sun_color": [
    1.0,
-   0.9,
-   0.76
+   0.78,
+   0.5
   ],
-  "sun_shafts": 0.8,
+  "sun_shafts": 1.4,
   "sun_cloud_shadow": 0.0,
   "sky_intensity": 7.0,
   "sky_color": [
-   0.8,
-   0.86,
+   0.92,
+   0.94,
    1.0
   ],
   "fog_density": 0.02,
@@ -23,9 +23,9 @@
    0.42
   ],
   "fog_dir": [
-   1.0,
-   0.72,
-   0.42
+   1.5,
+   0.95,
+   0.45
   ],
   "fog_dir_exp": 10.0,
   "fog_max_opacity": 0.95,
@@ -39,8 +39,8 @@
   "vol_distance": 90000.0,
   "cloud_bottom": 0.12,
   "cloud_height": 0.85,
-  "cloud_density": 0.06,
-  "cloud_thresh": 0.36,
+  "cloud_density": 0.03,
+  "cloud_thresh": 0.33,
   "cloud_tile": 900000.0,
   "cloud_block": 4000.0,
   "cloud_wind": [
@@ -52,71 +52,72 @@
    0.82,
    0.86
   ],
-  "exposure": 1.4,
+  "exposure": 1.2,
   "bloom": 0.55,
   "saturation": [
-   0.96,
-   0.98,
-   1.04
+   0.9,
+   0.92,
+   0.96
   ],
-  "contrast": 1.08,
+  "contrast": 1.18,
   "gain": [
    1.0,
    0.99,
    0.97
   ],
-  "temp": 6500.0,
-  "vignette": 0.35,
+  "temp": 6900.0,
+  "vignette": 0.45,
   "shadows_tint": [
-   0.94,
-   0.99,
-   1.08
+   1.0,
+   1.0,
+   1.0
   ],
   "toe": 0.6,
   "mist": [
    {
     "x": -2,
     "y": 445,
-    "z": 150,
-    "rx": 110,
-    "ry": 110,
-    "rz": 38,
-    "ext": 0.25,
+    "z": 146,
+    "rx": 120,
+    "ry": 120,
+    "rz": 34,
+    "ext": 0.07,
     "albedo": [
-     0.7,
-     0.72,
-     0.78
+     0.38,
+     0.4,
+     0.44
     ]
    }
   ],
   "cloud_radius": 300000.0,
-  "cloud_open": 0.6,
+  "cloud_open": 0.9,
   "sun_angle": 3.0,
   "water": {
    "scalars": {
-    "FoamWash": 3.4,
-    "FoamNear": 24.0,
-    "FoamFar": 60.0,
+    "FoamWash": 2.6,
+    "FoamNear": 17.0,
+    "FoamFar": 46.0,
     "WaveAmp": 0.85,
-    "Ripple": 0.26
+    "Ripple": 0.34,
+    "Aerated": 24.0
    },
    "vectors": {
     "Scatter": [
-     0.035,
-     0.07,
-     0.1,
-     0.0032
+     0.02,
+     0.075,
+     0.12,
+     0.0024
     ],
     "ScatterShore": [
-     0.1,
-     0.42,
+     0.09,
+     0.4,
      0.46
     ]
    }
   },
   "terrain": {
    "scalars": {
-    "Stain": 0.16,
+    "Stain": 0.24,
     "WetH": 1.5,
     "Hang": 12.0
    },
@@ -131,6 +132,21 @@
      0.99,
      0.78,
      0.5
+    ],
+    "ScrubTint": [
+     0.16,
+     0.24,
+     0.08
+    ],
+    "EarthTint": [
+     0.36,
+     0.25,
+     0.14
+    ],
+    "Tint": [
+     1.0,
+     0.98,
+     0.94
     ]
    }
   },
@@ -142,7 +158,7 @@
   "cloud_cap": {
    "radius": 140.0,
    "strength": 1.0,
-   "bottom": 100.0,
+   "bottom": 104.0,
    "dy": 10.0
   },
   "scrub": {
@@ -155,33 +171,34 @@
    }
   },
   "cloud_ambient": [
-   0.0008,
-   0.0009,
-   0.0011
-  ]
+   0.0013,
+   0.0014,
+   0.0017
+  ],
+  "cloud_open_all": 0.3
  },
  "canyon": {
-  "sun_lux": 5.5,
+  "sun_lux": 10.0,
   "sun_color": [
    1.0,
-   0.9,
-   0.72
+   0.86,
+   0.62
   ],
   "sun_shafts": 4.0,
   "sun_cloud_shadow": 0.9,
-  "sky_intensity": 1.15,
+  "sky_intensity": 3.0,
   "sky_color": [
    0.92,
    0.95,
    1.0
   ],
-  "fog_density": 0.03,
+  "fog_density": 0.022,
   "fog_falloff": 0.02,
   "fog_start": 1500.0,
   "fog_inscatter": [
-   0.42,
-   0.44,
-   0.4
+   0.3,
+   0.3,
+   0.25
   ],
   "fog_dir": [
    1.0,
@@ -189,19 +206,19 @@
    0.66
   ],
   "fog_dir_exp": 6.0,
-  "fog_max_opacity": 0.97,
-  "vol_extinction": 1.6,
+  "fog_max_opacity": 0.8,
+  "vol_extinction": 1.3,
   "vol_albedo": [
-   0.95,
-   0.96,
-   0.92
+   0.8,
+   0.78,
+   0.7
   ],
   "vol_g": 0.75,
   "vol_distance": 60000.0,
   "cloud_bottom": 0.45,
   "cloud_height": 0.5,
-  "cloud_density": 0.05,
-  "cloud_thresh": 0.4,
+  "cloud_density": 0.08,
+  "cloud_thresh": 0.42,
   "cloud_tile": 700000.0,
   "cloud_block": 3000.0,
   "cloud_wind": [
@@ -213,26 +230,133 @@
    0.88,
    0.86
   ],
-  "exposure": 0.3,
+  "exposure": 1.0,
   "bloom": 0.7,
   "saturation": [
    0.95,
    1.0,
    0.95
   ],
-  "contrast": 1.1,
+  "contrast": 1.2,
   "gain": [
    1.0,
    1.0,
    0.96
   ],
-  "temp": 6100.0,
+  "temp": 7200.0,
   "vignette": 0.45,
   "shadows_tint": [
    0.96,
    1.0,
    0.98
   ],
-  "toe": 0.6
+  "toe": 0.6,
+  "terrain": {
+   "scalars": {
+    "Moss": 0.16,
+    "Hang": 80.0,
+    "WetH": 0.6,
+    "Stain": 0.3,
+    "BedH": 3.0
+   },
+   "vectors": {
+    "TurfTint": [
+     0.22,
+     0.3,
+     0.05
+    ],
+    "ScrubTint": [
+     0.1,
+     0.15,
+     0.03
+    ],
+    "EarthTint": [
+     0.2,
+     0.19,
+     0.15
+    ],
+    "WetTint": [
+     0.7,
+     0.7,
+     0.7
+    ],
+    "WarmBed": [
+     1.05,
+     1.0,
+     0.92,
+     0.4
+    ],
+    "Tint": [
+     1.08,
+     1.0,
+     0.86
+    ]
+   }
+  },
+  "water": {
+   "scalars": {
+    "FoamWash": 0.25,
+    "FoamNear": 0.5,
+    "FoamFar": 0.8,
+    "FoamFlecks": 0.06,
+    "Rapids": 1.0,
+    "WaveAmp": 0.04,
+    "WaveLength": 7.0,
+    "Ripple": 0.12,
+    "FoamSize": 14.0,
+    "Aerated": 1.5,
+    "Roughness": 0.2
+   },
+   "vectors": {
+    "Flow": [
+     -0.25,
+     -1.6,
+     0.0
+    ],
+    "Scatter": [
+     0.02,
+     0.085,
+     0.14,
+     0.003
+    ],
+    "ScatterShore": [
+     0.14,
+     0.36,
+     0.42
+    ],
+    "Absorb": [
+     0.6,
+     0.12,
+     0.14,
+     0.02
+    ],
+    "SurfaceTint": [
+     0.01,
+     0.03,
+     0.03
+    ]
+   }
+  },
+  "scrub": {
+   "vectors": {
+    "Tint": [
+     1.0,
+     0.95,
+     0.7
+    ]
+   }
+  },
+  "cloud_open_all": 1.0,
+  "cloud_ambient": [
+   0.0006,
+   0.0006,
+   0.00055
+  ],
+  "cloud_lum": [
+   0.6,
+   0.58,
+   0.52
+  ],
+  "cloud_open": 0.35
  }
 }

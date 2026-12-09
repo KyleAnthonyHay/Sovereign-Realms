@@ -11,4 +11,4 @@ float f = wash * (0.75 + 1.3 * FoamA.g + 0.5 * FoamA.r) + (FoamA.r * 1.2 + sheet
 f += FoamB.r * saturate(FoamA.g * 3.0 - 1.9) * Flecks;
 f += Shore.b * Rapids * (0.35 + FoamA.r * 0.9 + FoamB.r * 0.5);
 f *= 1.0 - saturate(Shore.g * 4.0 - 3.0);
-return saturate((f - 0.36) / 0.26) * (0.82 + 0.18 * FoamA.b);
+return smoothstep(0.30, 0.66, f) * (0.80 + 0.20 * FoamA.b);

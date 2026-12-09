@@ -1,4 +1,78 @@
 {
+ "stage": {
+  "buildings": [
+   {
+    "mesh": "/Game/Voxel/Meshes/SM_WatchTower",
+    "x": 5.25,
+    "y": 112.25,
+    "z": 29.0,
+    "yaw": 180.0
+   }
+  ],
+  "troops": [
+   {
+    "kind": "Swordsman",
+    "x": 1.25,
+    "y": 107.75,
+    "z": 29.0,
+    "yaw": 180.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": 2.75,
+    "y": 107.75,
+    "z": 29.0,
+    "yaw": 180.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": 4.25,
+    "y": 107.75,
+    "z": 29.0,
+    "yaw": 180.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": 5.75,
+    "y": 107.75,
+    "z": 29.0,
+    "yaw": 180.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": 1.25,
+    "y": 106.25,
+    "z": 29.0,
+    "yaw": 180.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": 2.75,
+    "y": 106.25,
+    "z": 29.0,
+    "yaw": 180.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": 4.25,
+    "y": 106.25,
+    "z": 29.0,
+    "yaw": 180.0
+   },
+   {
+    "kind": "Swordsman",
+    "x": 5.75,
+    "y": 106.25,
+    "z": 29.0,
+    "yaw": 180.0
+   }
+  ],
+  "focus": [
+   4.0,
+   110.0,
+   29.0
+  ]
+ },
  "camera": {
   "location": [
    0.0,
@@ -40,15 +114,15 @@
  ],
  "meshes": {
   "SM_SeaCliff_Near": {
-   "top": 63336,
-   "side": 49154
+   "top": 61841,
+   "side": 48615
   },
   "SM_SeaCliff_Far": {
-   "top": 114802,
-   "side": 117923
+   "top": 113734,
+   "side": 116635
   },
   "SM_SeaCliff_Scrub": {
-   "scrub": 21705
+   "scrub": 26905
   },
   "SM_Ref_Ocean": {
    "ocean": 301608
@@ -58,7 +132,7 @@
   -2.0,
   440.0
  ],
- "scrub": 4341,
+ "scrub": 5381,
  "cloud_centre": [
   -100.0,
   100.0

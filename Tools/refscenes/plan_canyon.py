@@ -26,6 +26,7 @@ REF = os.path.join(SRC, "Reference", "canyon_target.png")
 CAM = dict(pos=(0.0, 0.0, 85.0), pitch=22.6, bearing=0.0, hfov=50.0, w=973, h=1758)
 SUN = dict(bearing=24.0, elevation=47.0)
 X0, Y0, X1, Y1 = -190.0, -40.0, 210.0, 640.0
+STAGE = (-11.75, 150.25)         # where the troops stand for the gameplay-distance pictures: the bar on the west bank
 
 # the river's middle, read off the reference through the camera (pixels -> the water's plane), and on behind the camera
 RIVER = [(30, -40), (27, 0), (23, 26), (15, 46), (3, 52), (-11, 58), (-17, 68), (-16, 82), (-9, 102), (-3, 123), (3, 160), (11, 204), (20, 266),
@@ -95,7 +96,8 @@ def build():
         sheer = np.minimum(sheer, blob(X, Y, sx, sy, sr * 1.2, sr * 2.0, st))
     lean = np.where(right, 1.05, 1.5) * (0.7 + 0.6 * g.noise(30.0, 15, 2))
     base = np.where(sheer < 1.0, 0.22, lean)
-    cliff = rl.strata_cliff(g, d, top, seed=14, lift=3.0, base=base, ledge=0.2, ledge_w=(0.6, 2.4), rough=0.8)
+    cliff = rl.strata_cliff(g, d, top, seed=14, lift=3.0, base=base, ledge=0.2, ledge_w=(0.6, 2.4), rough=0.9,
+                            tiers=((10.0, 3.0, 0.55), (26.0, 3.5, 0.5), (44.0, 4.0, 0.5), (60.0, 3.0, 0.5)))
     H = rl.quant(cliff, 0.5)
 
     # ---- the floor: the channel under the water, bars and banks over it, boulders, the mossy mound the river rounds
@@ -111,10 +113,12 @@ def build():
     slope = np.clip(1.0 - blob(X, Y, -6, -2, 46, 48, 0), 0, 1) > 0
     bed = np.where(slope, np.maximum(bed, np.clip((np.interp(Y, ry, rx) - 14.0 - X) * 1.1, 0, 34.0) + (g.noise(5.0, 27, 2) - 0.5) * 3.0), bed)
     # boulders: in the channel and on the bars, more in the rapids
-    rap = np.clip(1.0 - np.abs(Y - 80.0) / 30.0, 0, 1) + np.clip(1.0 - np.abs(Y - 262.0) / 16.0, 0, 1) + 0.6 * np.clip(1.0 - np.abs(Y - 30.0) / 20.0, 0, 1)
+    rap = np.clip(1.0 - np.abs(Y - 72.0) / 16.0, 0, 1) + np.clip(1.0 - np.abs(Y - 262.0) / 12.0, 0, 1) + 0.6 * np.clip(1.0 - np.abs(Y - 30.0) / 9.0, 0, 1)
     bn = g.noise(2.6, 24, 2)
     boulder = (bn > 0.70 - 0.10 * np.clip(rap, 0, 1)) & (dr < chan + 9.0) & (g.noise(9.0, 25, 2) > 0.42)
     bed = np.where(boulder, np.maximum(bed, 0.5 + 2.6 * (bn - 0.6) / 0.4 * (0.5 + g.noise(5.0, 26, 1))), bed)
+    sr = np.hypot(X - (STAGE[0] + 2.25), Y - (STAGE[1] + 0.75))
+    bed = np.where((sr < 5.0) & ~rock, 1.0, bed)                                         # (the bar the troops stand on: level, clear of boulders)
     floor = rl.quant(bed, 0.25)
     H = np.where(rock, np.maximum(H, floor), floor)
     H = np.maximum(H, -2.0)
@@ -127,19 +131,19 @@ def build():
     moss_a = np.array([0.17, 0.30, 0.055]) * (0.8 + 0.5 * lush[..., None]) * (0.9 + 0.2 * jit)
     moss_b = np.array([0.36, 0.47, 0.10]) * (0.9 + 0.2 * jit)
     moss = np.where((lush + fine * 0.4 > 0.86)[..., None], moss_b, moss_a)
-    stone = np.array([0.23, 0.235, 0.23]) * (0.8 + 0.4 * jit) * (0.85 + 0.3 * g.noise(9.0, 44, 2)[..., None])
+    stone = np.array([0.19, 0.185, 0.17]) * (0.8 + 0.4 * jit) * (0.85 + 0.3 * g.noise(9.0, 44, 2)[..., None])
     gravel = np.array([0.42, 0.40, 0.36]) * (0.8 + 0.4 * jit)
     wetrock = np.array([0.16, 0.155, 0.15]) * (0.8 + 0.4 * jit)
     is_floor = ~rock
     cover = np.where(rock, np.clip(0.55 + (fine - 0.5) * 1.2 + (lush - 0.5) * 0.8 + 0.5 * on_top, 0, 1), 0.0)
-    cover = np.where(is_floor, np.clip((H - 1.25) / 1.5, 0, 1) * np.clip(0.4 + (lush - 0.4) * 2.0 + mound + green, 0, 1), cover)
+    cover = np.where(is_floor, np.clip((H - 1.25) / 1.5, 0, 1) * np.clip(0.4 + (lush - 0.4) * 2.0 + mound + green + slope, 0, 1), cover)
     tint_top = np.where((cover > 0.45)[..., None], moss, np.where(is_floor[..., None], np.where(boulder[..., None], wetrock, gravel), stone))
     wet = np.clip(1.0 - (H + 0.2) / 0.9, 0, 1) * is_floor
     tint_top = tint_top * (1.0 - 0.5 * wet[..., None])
     tint_side = np.where(is_floor[..., None], wetrock * 1.15, stone)
     cover_side = np.where(rock, np.clip(0.35 + (fine - 0.5) * 0.9 + (lush - 0.5) * 0.9, 0, 1), np.clip((H - 1.0) / 2.0, 0, 1) * 0.6)
     water = (H < 0.0)
-    rapid = np.clip(rap, 0, 1) * (dr < chan + 4.0)
+    rapid = np.clip(rap, 0, 1) * (dr < chan) * np.clip(g.noise(6.0, 28, 2) * 3.0 - 0.9, 0, 1)        # white water: in the rapids' reaches, in streaks
     return dict(g=g, H=H, top=top, d=d, rock=rock, land=H > 0.0, tint_top=np.clip(tint_top, 0, 1), cover_top=np.clip(cover, 0, 1),
                 tint_side=np.clip(tint_side, 0, 1), cover_side=cover_side, on_top=on_top, fine=fine, lush=lush, water=water, rapid=rapid, dr=dr, chan=chan)
 
@@ -202,7 +206,13 @@ def mesh(p):
     Image.fromarray(img).save(os.path.join(out, "T_Canyon_Shore.png"))
     cam = Cam(**CAM)
     loc, pitch, yaw, hfov = cam.unreal()
-    layout = dict(camera=dict(location=loc, pitch=pitch, yaw=yaw, hfov=hfov, width=CAM["w"], height=CAM["h"], metres=CAM),
+    # the stage: two files of swordsmen on the gravel bar by the river, each on its own column's height
+    def zat(x, y):
+        return float(H[int((x - g.x0) / g.cell), int((y - g.y0) / g.cell)])
+    sx, sy = STAGE
+    stage = dict(buildings=[], troops=[dict(kind="Swordsman", x=sx + 1.5 * (k % 4), y=sy + 1.5 * (k // 4), z=max(zat(sx + 1.5 * (k % 4), sy + 1.5 * (k // 4)), 0.0),
+                                            yaw=200.0) for k in range(8)], focus=[sx + 2.0, sy + 1.0, max(zat(sx + 2.0, sy + 1.0), 0.0)])
+    layout = dict(stage=stage, camera=dict(location=loc, pitch=pitch, yaw=yaw, hfov=hfov, width=CAM["w"], height=CAM["h"], metres=CAM),
                   sun=SUN, shore=dict(x0=sx0, y0=sy0, size=size), bounds=[X0, Y0, X1, Y1], meshes=stats, scrub=nb, water_z=0.0, seabed_z=-6.0,
                   cloud_centre=[0.0, 300.0])
     with open(os.path.join(SRC, "canyon.json"), "w") as f:

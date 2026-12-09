@@ -8,6 +8,7 @@ no editor viewport between the scene and the picture). The level's RefCam is the
     python Tools/refscenes/gameshot.py <scene> perf <label> [--seconds 12] [--view ...]     -> Saved/RefScenes/perf_<scene>_<label>.txt
     python Tools/refscenes/gameshot.py <scene> cmd "<console command>"
     python Tools/refscenes/gameshot.py <scene> stop
+    --stage on|off (any command): the staged tower and troops shown or hidden (the reference pictures: off)
 
 The game runs the project's Python bridge (Content/Python/init_unreal.py), so the commands go through Tools/ue_py.py.
 --view is in the plan's metres (x east, y north, z up), pitch down, bearing clockwise from north.
@@ -51,6 +52,12 @@ if view:
     fb.set_editor_property("sensor_height", sw * size[1] / size[0])
     cc.set_editor_property("filmback", fb)
     cc.set_editor_property("current_focal_length", (sw / 2.0) / math.tan(math.radians(hfov) / 2.0))
+stage = %(stage)r
+if stage is not None:                                    # (the staged tower and troops: the game's own meshes, shown or hidden)
+    for a in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.StaticMeshActor):
+        sm = a.static_mesh_component.static_mesh
+        if sm and sm.get_path_name().startswith("/Game/Voxel/"):
+            a.set_actor_hidden_in_game(not stage)
 pc.set_view_target_with_blend(cam, 0.0)
 for c in %(cmds)r:
     unreal.SystemLibrary.execute_console_command(world, c)
@@ -65,13 +72,16 @@ def ue_py(code, timeout=120):
     return r.stdout
 
 
+STAGE = None          # None: as it is; True / False: the staged tower and troops shown / hidden (--stage on|off)
+
+
 def in_game(scene, cmds, view=None, size=None):
     lay = json.load(open(os.path.join(ROOT, "SourceArt", "RefScenes", scene + ".json")))["camera"]
     size = size or (lay["width"], lay["height"])
     if view is None:                                              # (back to the RefCam's own place: it may have been moved)
         m = lay["metres"]
         view = (m["pos"][0], m["pos"][1], m["pos"][2], m["pitch"], m["bearing"], m["hfov"])
-    return ue_py(IN_GAME % dict(name=NAMES[scene], view=tuple(view), size=tuple(size), cmds=list(cmds)))
+    return ue_py(IN_GAME % dict(name=NAMES[scene], view=tuple(view), size=tuple(size), cmds=list(cmds), stage=STAGE))
 
 
 def start(scene):
@@ -138,7 +148,10 @@ if __name__ == "__main__":
     ap.add_argument("--n", type=int, default=6)
     ap.add_argument("--dt", type=float, default=0.5)
     ap.add_argument("--seconds", type=float, default=12.0)
+    ap.add_argument("--stage", choices=["on", "off"])
     a = ap.parse_args()
+    if a.stage:
+        STAGE = a.stage == "on"
     size = tuple(int(v) for v in a.size.split("x")) if a.size else None
     if a.what == "start":
         start(a.scene)
