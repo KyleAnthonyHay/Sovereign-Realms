@@ -1677,7 +1677,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 			Commands.Add({ CmdRoam, EVLIcon::Patrol, TEXT("O"), TEXT("Roam"), TEXT("Roam   [O]"),
 				TEXT("The Spy wanders on its own, to ground it has not been to lately, clear of foes' towers. If it is attacked it runs home to the castle."), Command->IsRoaming(First) });
 		}
-		Commands.Add({ CmdStance, StanceIcon(Stance), TEXT("G"), TEXT("Stance"), FString::Printf(TEXT("Stance: %s   [G]"), UVLCommand::StanceName(Stance)), TEXT("Aggressive > Defensive > Hold ground."), false });
+		Commands.Add({ CmdStance, StanceIcon(Stance), TEXT("G"), TEXT("Stance"), FString::Printf(TEXT("Stance: %s   [G]"), UVLCommand::StanceName(Stance)), TEXT("Aggressive > Defensive > Hold ground. Hold ground: archers stay put and shoot what is in reach; swordsmen fight only within half their view of their post, then step back."), false });
 		Commands.Add({ CmdForm, FormationIcon(Shape), TEXT("F"), Shape == EVLFormation::Loose ? TEXT("Loose") : TEXT("Form"), FString::Printf(TEXT("Formation: %s   [F]"), UVLCommand::FormationName(Shape)),
 			TEXT("Click (or F): the next shape, and they form up in it now. Smart (heroes lead, swordsmen in front, archers behind, the Spy on the flanks) > Line > Column > Wedge > Square > Loose (no formation)."), Shape != EVLFormation::Loose });
 		if (Total > 1)

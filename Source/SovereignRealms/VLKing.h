@@ -52,7 +52,8 @@ enum class EVLStance : uint8
 {
 	Aggressive,     // goes for any foe in its sight, and chases it
 	Defensive,      // the owner's Guard: goes for foes in its sight within its view distance of its post (UVLBattle::GuardRadius), then back
-	Hold            // never moves to fight: strikes / shoots only what is already in reach
+	Hold            // "Hold ground" (the owner, 2026-12-09): a unit that shoots stays put and shoots only what is in reach;
+	                // a blade guards half its view round its post (VLRules::HoldGuardShare), then steps back (AVLKing::IsHoldGuard)
 };
 
 /** The recorded steps of one surface, and which was played last (never the same twice running). */
@@ -295,15 +296,28 @@ public:
 	EVLStance Stance = EVLStance::Aggressive;
 	/** On a move it fights what it meets (the commander's orders); a plain move ignores foes. */
 	bool bAttackMove = false;
+	/** ON ITS COMMANDER'S PLAIN MOVE (the owner, 2026-12-09: "if i tell a troop to go south ... it keeps turning around"):
+	 *  set by UVLCommand::OrderMove for a move given as an order (the player's, the commander's, dev control's, the
+	 *  joining player's through the host, a chain's walk item), not one a unit takes of its own accord (a walk back to
+	 *  its post, an archer's walk into range, a follower's or a guard's step). While it is on that walk it obeys it:
+	 *  nothing that strikes it, no friend's call, no foe in sight takes it off its way; an archer shoots as she walks
+	 *  (UVLArcherCombat::SetMoveTarget). Arrival or any other order ends it (UVLBattle::IsObeyingMove). */
+	bool bMoveOrder = false;
 	/** The attack it is on was its own idea (a foe in its sight), not an order: it lets go by its stance. */
 	bool bAutoAttack = false;
 	/** At a castle's walls on its commander's order (a siege): only a foe at its side (or one that struck it) draws it
 	 *  off the walls, not every troop within its reach (UVLBattle::TickAutoCombat). Cleared by its next order. */
 	bool bSiege = false;
-	/** H (UVLCommand::OrderHold): it stands where it is and strikes only what is in reach, until its next order. */
+	/** H (UVLCommand::OrderHold): it holds its ground (as the Hold stance) until its next order. */
 	bool bHoldOrder = false;
-	/** Holding its ground: the Hold stance, or a hold order. */
-	bool IsHolding() const { return bHoldOrder || Stance == EVLStance::Hold; }
+	/** HOLD GROUND (the owner, 2026-12-09): the Hold stance, or a hold order. What it means depends on the unit:
+	 *  - IsHolding, a unit that shoots (an archer, Jonathan, the Spy, a catapult): it stays where it stands and shoots
+	 *    only what is already in its reach;
+	 *  - IsHoldGuard, a blade (a swordsman, King David): as the Guard stance, with an area of half its view round its
+	 *    post (VLRules::HoldGuardShare of UVLBattle::GuardRadius): it goes for foes inside that, then back to its post. */
+	bool IsHoldStance() const { return bHoldOrder || Stance == EVLStance::Hold; }
+	bool IsHolding() const { return IsHoldStance() && (IsRanged() || IsSiege()); }
+	bool IsHoldGuard() const { return IsHoldStance() && !IsRanged() && !IsSiege(); }
 	/** March together (UVLCommand::UpdateMarchPace): its speed on its order (cm/s, never over its run; 0 = its own pace). */
 	float PaceCap = 0.f;
 	/** The march it walks with (UVLCommand::OrderMove gives every group order that marches together one; 0 = none,
