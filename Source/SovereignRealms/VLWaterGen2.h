@@ -59,6 +59,8 @@ public:
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLWaterGen2, STATGROUP_Tickables); }
 
 	FString Describe() const;
+	/** (tests) What each running simulation's normals' target holds: how many of its texels are unit normals facing up, and how steep they are. */
+	FString SimProbe() const;
 	/** This world's map is a second-generation one and its systems are loaded. */
 	bool IsOn() const { return bLoaded; }
 

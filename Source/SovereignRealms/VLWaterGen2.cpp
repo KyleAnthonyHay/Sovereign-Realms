@@ -22,6 +22,7 @@
 #include "NiagaraDataInterfaceRigidMeshCollisionQuery.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "TextureResource.h"
 
 namespace
 {
@@ -30,7 +31,9 @@ namespace
 	TAutoConsoleVariable<float> CVarMid(TEXT("vl.Water2.Mid"), 150.f, TEXT("m from the camera within which a wading unit leaves ripples"));
 	TAutoConsoleVariable<float> CVarFar(TEXT("vl.Water2.Far"), 340.f, TEXT("m from the camera within which a wading unit leaves a faint wide ring now and then (beyond: nothing)"));
 	TAutoConsoleVariable<float> CVarRate(TEXT("vl.Water2.Rate"), 1.f, TEXT("A scale of how many ripples and splashes a second are let through (near 30, mid 36, far 24, stepping in 8)"));
-	TAutoConsoleVariable<int32> CVarFluids(TEXT("vl.Water2.Fluids"), 2, TEXT("Niagara Fluids simulations (a patch of real ripples round troops wading near the camera) at once, at most (0 to 2); 0: none, the particles only"));
+	// (0 by default since 2026-12-09: the simulation runs and its normals are right (vl.Water2Info), but the patch still shows
+	// as a hard-edged blue square on the water at eye level; the particles are what is shown until that is cured)
+	TAutoConsoleVariable<int32> CVarFluids(TEXT("vl.Water2.Fluids"), 0, TEXT("Niagara Fluids simulations (a patch of real ripples round troops wading near the camera) at once, at most (0 to 2); 0: none, the particles only"));
 	TAutoConsoleVariable<float> CVarSim(TEXT("vl.Water2.Sim"), 32.f, TEXT("m from the camera within which wading troops get a simulation"));
 	TAutoConsoleVariable<float> CVarFallDist(TEXT("vl.Water2.FallDist"), 260.f, TEXT("m from the camera within which a fall's spray runs (a great fall's mist: twice that)"));
 
@@ -52,6 +55,10 @@ namespace
 		{
 			const UVLWaterGen2* W = UVLWaterGen2::Get(World);
 			UE_LOG(LogSovereignRealms, Log, TEXT("water2: %s"), W ? *W->Describe() : TEXT("no subsystem"));
+			if (W)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("water2 sims:%s"), *W->SimProbe());
+			}
 		}));
 }
 
@@ -76,6 +83,41 @@ FString UVLWaterGen2::Describe() const
 	return FString::Printf(TEXT("on; wading now %d (most %d); shown near %d, mid %d, far %d, stepping in %d; over the count near %d, mid %d, far %d; falls %d of %d running; simulations %d now (most %d, made %d, cap %d, %s)"),
 		WadingNow, WadingMost, Shown[0], Shown[1], Shown[2], Entered, Capped[0], Capped[1], Capped[2], FallsOn, Falls.Num(), Sims.Num(), SimsMost, SimsMade,
 		CVarFluids.GetValueOnGameThread(), FluidSys ? TEXT("NS_W2_FluidRipples loaded") : TEXT("no fluid system: particles only"));
+}
+
+FString UVLWaterGen2::SimProbe() const
+{
+	FString Out;
+	for (const FSim& S : Sims)
+	{
+		UTextureRenderTarget2D* RT = SimNormals.IsValidIndex(S.Slot) ? SimNormals[S.Slot].Get() : nullptr;
+		FTextureRenderTargetResource* Res = RT ? RT->GameThread_GetRenderTargetResource() : nullptr;
+		TArray<FFloat16Color> Px;
+		if (!Res || !Res->ReadFloat16Pixels(Px) || Px.Num() == 0)
+		{
+			Out += FString::Printf(TEXT(" [place %d: no pixels]"), S.Slot);
+			continue;
+		}
+		int32 Unit = 0, Tilted = 0;
+		float MaxXY = 0.f, SumZ = 0.f, MaxAbs = 0.f;
+		for (const FFloat16Color& C : Px)
+		{
+			const FVector3f N(C.R.GetFloat(), C.G.GetFloat(), C.B.GetFloat());
+			const float L = N.Size();
+			MaxAbs = FMath::Max(MaxAbs, N.GetAbsMax());
+			if (L > 0.85f && L < 1.15f && N.Z > 0.35f)
+			{
+				++Unit;
+				const float XY = FMath::Sqrt(N.X * N.X + N.Y * N.Y);
+				MaxXY = FMath::Max(MaxXY, XY);
+				SumZ += N.Z;
+				Tilted += XY > 0.01f ? 1 : 0;
+			}
+		}
+		Out += FString::Printf(TEXT(" [place %d at %s, age %.1f s: %d x %d, %d of %d texels unit normals facing up (mean z %.3f), %d of them tilted, steepest xy %.3f, largest value %.2f]"),
+			S.Slot, *S.At.ToCompactString(), S.Age, RT->SizeX, RT->SizeY, Unit, Px.Num(), Unit > 0 ? SumZ / Unit : 0.f, Tilted, MaxXY, MaxAbs);
+	}
+	return Out.IsEmpty() ? FString(TEXT(" none running")) : Out;
 }
 
 bool UVLWaterGen2::Load()
@@ -433,6 +475,9 @@ void UVLWaterGen2::TickSims(float Dt, const FVector& EyeAt)
 				Fx->SetVariableInt(TEXT("ResolutionMaxAxis"), SimCells);
 				Fx->SetVariableFloat(TEXT("BottomDepth"), -60.f);
 				Fx->SetVariableTextureRenderTarget(TEXT("NormalRT"), SimNormals[S.Slot]);
+				// (nothing of the system itself is drawn: the template's own water plane showed as a hard-edged blue square
+				// on the river. The simulation runs on; what is seen of it is its normals in the water's material)
+				Fx->SetRenderingEnabled(false);
 				PlaceLegs(EyeAt);
 				TArray<AActor*> Sources;
 				for (AStaticMeshActor* Leg : Legs)

@@ -39,7 +39,7 @@ MAPS = dict(
         views=dict(
             rts_coast=(-140.0, -10.0, 140.0, -200.0, -116.0, 0.0, 40.0),    # the west beach, the sea cliffs
             rts_river=(40.0, -160.0, 150.0, -10.0, 0.0, 6.0, 40.0),         # the arms round Keep Rock, the bridges
-            beach=(-195.0, -101.0, 5.5, -203.0, -118.0, 0.0, 55.0),         # the wading strip and the drop, close
+            beach=(-198.9, -108.5, 3.3, -201.6, -114.0, 0.1, 65.0),         # the wading strip and the drop, close (standing on the beach)
             seabed=(-188.0, -92.0, 22.0, -206.0, -124.0, 0.0, 50.0),        # shallow to deep off the beach
             mouth=(-170.0, -250.0, 60.0, -215.0, -215.0, 0.0, 50.0),        # the river's mouth
             river=(-70.0, -40.0, 30.0, -40.0, -8.0, 9.0, 50.0),             # the west arm
@@ -48,8 +48,8 @@ MAPS = dict(
         ford=dict(a=(-139.0, -121.0), b=(-121.0, -139.0), rts=(-190.0, -250.0, 110.0, -130.0, -130.0, 3.0, 40.0), battle=(-162.0, -168.0, 26.0, -130.0, -130.0, 3.5, 50.0),
                   close=(-141.0, -142.0, 8.0, -130.0, -130.0, 3.5, 60.0)),
         # (the beach: sent into the sea, they stop at the wading strip's edge, a metre out)
-        beach=dict(a=(-198.0, -106.0), b=(-205.0, -121.0), rts=(-150.0, -40.0, 90.0, -201.0, -114.0, 0.0, 40.0), battle=(-186.0, -94.0, 16.0, -202.0, -115.0, 0.0, 50.0),
-                   close=(-194.0, -105.0, 4.0, -202.0, -115.0, 0.2, 60.0)),
+        beach=dict(a=(-198.6, -107.9), b=(-205.0, -121.0), rts=(-150.0, -40.0, 90.0, -201.0, -114.0, 0.0, 40.0), battle=(-197.6, -105.9, 5.2, -201.6, -114.0, 0.2, 60.0),
+                   close=(-198.9, -108.5, 3.3, -201.6, -114.0, 0.1, 65.0)),
     ),
 )
 TIMES = dict(noon="vl.DayNight time 0.5", golden="vl.DayNight time 0.78", night="vl.DayNight time 0.02")
@@ -92,7 +92,11 @@ def main(argv):
             time.sleep(2.5)
             out.append(g.shot("water2_%s_%s_battle" % (name, tagw)) or "no screenshot: wade_battle")
             g.send(["vl.Order swordsmen %.0f %.0f run" % (ax * 100, -ay * 100), command(F["close"])])
-            time.sleep(5.0)
+            for k in (1, 2, 3):                 # (the platoon comes back through the close view: three moments of it)
+                time.sleep(1.6)
+                out.append(g.shot("water2_%s_%s_close%d" % (name, tagw, k)) or "no screenshot")
+                g.send(["vl.Water2Info"])
+            time.sleep(1.0)
             out.append(g.shot("water2_%s_%s_close" % (name, tagw)) or "no screenshot: wade_close")
             g.send(["vl.Water2Info", "vl.WaterFX wade"])
             time.sleep(1.0)
@@ -105,9 +109,22 @@ def main(argv):
                     time.sleep(7.0)
                     g.send(["vl.Perf", "vl.Water2Info"])
                     time.sleep(1.0)
+        if "--lines" in argv:                   # the same view with the game's shore map on and off (the foam it draws; the contact line stays)
+            g.send([command(M["ford"]["battle"]), "vl.Water.Depth 1"])
+            time.sleep(4)
+            out.append(g.shot("water2_%s_lines_on" % name) or "no screenshot")
+            g.send(["vl.Water.Depth 0"])
+            time.sleep(3)
+            out.append(g.shot("water2_%s_lines_off" % name) or "no screenshot")
+            g.send(["vl.Water.Depth 1"])
+        if "--bridges" in argv:
+            g.send(["vl.Bridges"])
+            time.sleep(2)
+            for l in g.logged(r"LogSovereignRealms.*(?i:bridge)")[-14:]:
+                print(re.sub(r"^\[[^\]]*\]\[[ \d]*\]", "", l)[:300])
         for p in out:
             print(p)
-        for l in g.logged(r"LogSovereignRealms.*(water2|water:|waterfx: (the|wade)|GRID built|perf|fps|order:)")[-40:]:
+        for l in g.logged(r"LogSovereignRealms.*(water2|water:|GRID built|perf:)")[-40:]:
             print(re.sub(r"^\[[^\]]*\]\[[ \d]*\]", "", l)[:400])
     finally:
         g.quit()

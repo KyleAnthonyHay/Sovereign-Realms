@@ -90,17 +90,18 @@ python Tools/water2_probe.py valley2 [--wade] [--stat]                        # 
 
 ## Open (9 Dec)
 
-- **The simulation's picture is not confirmed.** `NS_W2_FluidRipples` runs (made near the camera, two at most, let go
-  when the waders leave; `vl.Water2Info` counts them) and its normals' target is handed to the water's material. The
-  first try drew the patch as a dark square (the target held something other than a calm surface's normals), so the
-  material now takes only unit normals that face up and bounds their slope (`SimSlope`, `SimMax`); no close picture
-  since shows the square, and none shows its waves beyond doubt either. To look at: a first-person walk through a
-  river; `vl.Water2.Fluids 0` is the particles alone.
-- **Two dry pits beside Highcliff's west and south beaches** (round -188, -118 and -119, -187 m; about 150 m2 each,
-  up to 8 m under the sea's level, joined to the sea): the plan's third pass left them dry. They should be sea: in
-  `highcliff_plan.py`'s coast block take every dry column under the sea's level that is joined to the sea (a flood
-  from it), not only those within 3 m, then bake and build again.
-- **The frame was measured on a busy machine** (other agents' games on the same GPU): see the budget.
+- **The nearby simulation is off by default** (`vl.Water2.Fluids 0`; 1 or 2 turns it on). It runs and is right inside:
+  `vl.Water2Info` reads its normals' target back (128 x 128 unit normals facing up, nearly all tilted while troops
+  wade). But at eye level its patch still shows as a hard-edged blue square on the river. Two causes were taken out
+  and it is still there: the water's material now takes the normals in a round patch that fades over its outer two
+  thirds, bounded in slope; and `UVLWaterGen2` asks the component not to render (`SetRenderingEnabled(false)`), since
+  the template's own water plane (`DebugWaterMaterial` on a mesh renderer) is what a square that size would be. Next
+  to try: take the mesh renderer out of `NS_W2_FluidRipples` itself (the builder's `SetRendererData` did not).
+- **Done since the first report** (9 Dec, later): the thin white lines down Highcliff's river were creases, not foam:
+  the material ran two ripple trains along the map's direction of flow, whose phase jumped wherever that 8-bit
+  direction stepped. The ripples are now the same swell, quicker and steeper with the current, and the streaks are
+  carried by the flow in two blended phases. The two dry pits beside Highcliff's beaches are sea (a flood from the
+  sea in the plan's coast block). `vl.Bridges` on Highcliff: 4 of 4 a way over.
 - The far water (`SM_<Map>WaterFar`) has the block sheet's small steps still (beyond the map: scenery).
 
 ## The budget (big battles)
@@ -116,11 +117,8 @@ python Tools/water2_probe.py valley2 [--wade] [--stat]                        # 
   `vl.Water2.Sim` (32 m) of the camera, let go 2.5 s after the last wader leaves the patch. In the RTS view there is
   none: the particles are the fallback. `vl.Water2.Fluids 0`: never.
 - `vl.Water2 0` switches all of it off (the surface stays); `vl.Water2Info` logs what was drawn.
-- **Measured** (`Tools/water2_probe.py valley2 --wade --stat`, the RTS view 110 m over the west arm's ford, 1672 x 941):
-  with the new surface and its ten falls running and nobody in the water **60 fps: game 3.0 to 3.5 ms, draw 6.8 to
-  7.3 ms, GPU 4.9 ms** (the one reading taken while nothing else ran on the machine). Every later reading, with the
-  effects on or off alike, was taken while other agents' games shared the GPU (5 to 15 fps, GPU 50 to 190 ms in the same
-  view with `vl.Water2 0` too), so the troops' effects could not be told apart from the noise. By count: twelve
-  swordsmen crossing drew 13 near splashes, 51 ripples and 20 step-in splashes in about 12 s, each a one-shot of one
-  to nine particles; at the caps (near 30, mid 36, far 24 a second, lives about a second) that is at most some 90 live
-  one-shots and 250 particles however large the army. To be measured again alone.
+- **Measured** (`Tools/water2_probe.py valley2 --wade --stat`, the RTS view 110 m over Lanternwick Falls' west arm, 1672 x
+  941, twelve swordsmen crossing, nothing else running on the machine): with `vl.Water2 1` **60 fps: game 2.94 ms, draw
+  5.43 ms, GPU 5.45 ms**; with `vl.Water2 0` game 2.84, draw 5.70, GPU 4.96. So the troops' ripples, the falls' spray
+  and the rest cost about half a millisecond of GPU and a tenth of game thread there. By count the caps (near 30, mid 36,
+  far 24 a second, lives about a second) allow some 90 live one-shots and 250 particles however large the army.
