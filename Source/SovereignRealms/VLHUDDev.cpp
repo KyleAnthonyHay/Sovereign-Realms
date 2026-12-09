@@ -36,6 +36,11 @@ void AVLHUD::DrawDevPanel()
 		Dev->SetControl(EVLControl((int32(Dev->GetControl()) + 1) % 3));      // Player > Enemy > Both > Player
 		Click();
 	}
+	if (PCtrl && Base == EVLScreen::None && PCtrl->WasInputKeyJustPressed(EKeys::F8))
+	{
+		Dev->UnstickSelected();     // (2026-12-09) the selection back along its trail
+		Click();
+	}
 	// ---- whose side is played (dev control): a frame round the view in its colour, and a tag under the DEV chip (under
 	// the panel while it is open)
 	const EVLControl Control = Dev->GetControl();
@@ -100,7 +105,7 @@ void AVLHUD::DrawDevPanel()
 		}
 		if (B.bHover && !Dev->bPanelOpen)
 		{
-			SetTooltip(Tab, TEXT("Dev tools (F10)"), { TEXT("Time of day, resources, instant builds, fog, healing, and which side you control (F7)."), TEXT("Test Worlds only. Console: vl.Dev.*") });
+			SetTooltip(Tab, TEXT("Dev tools (F10)"), { TEXT("Time of day, resources, instant builds, fog, healing, unsticking the selection (F8), and which side you control (F7)."), TEXT("Test Worlds only. Console: vl.Dev.*") });
 		}
 	}
 	if (Dev->bPanelOpen != bDevPanelOpen)
@@ -115,7 +120,7 @@ void AVLHUD::DrawDevPanel()
 	}
 	// ---- the panel
 	const float RowStep = BH + Gap, HeadH = U(22.f);
-	const float PH = Pad + U(24.f) + 5.f * (HeadH + RowStep) + RowStep * 4.f + U(20.f) + Pad;
+	const float PH = Pad + U(24.f) + 5.f * (HeadH + RowStep) + RowStep * 5.f + U(20.f) + Pad;
 	const FBox2D P(FVector2D(Right - PW, DevChipRect.Max.Y + U(8.f)), FVector2D(Right, DevChipRect.Max.Y + U(8.f) + PH));
 	HudPanel(P);
 	const float LX = P.Min.X + Pad, RX = P.Max.X - Pad, IW = RX - LX;
@@ -205,6 +210,9 @@ void AVLHUD::DrawDevPanel()
 		const bool bFog = Dev->IsFogOn();
 		if (Btn(Cell(0, 2), 15, bFog ? TEXT("Fog: ON") : TEXT("Fog: off"), bFog)) { Dev->SetFog(!bFog); }
 		if (Btn(Cell(1, 2), 16, TEXT("Heal & repair"))) { Dev->HealAll(); }
+		Y += RowStep;
+		// (2026-12-09) the selected units back along their trail (F8 too, the panel open or not: above)
+		if (Btn(FBox2D(FVector2D(LX, Y), FVector2D(RX, Y + BH)), 21, TEXT("Unstick selected  (F8)"))) { Dev->UnstickSelected(); }
 		Y += RowStep;
 	}
 	Text(TEXT("console: vl.Dev.*"), LX + IW * 0.5f, Y + U(3.f), U(11.f), DimInk, AlignCentre);

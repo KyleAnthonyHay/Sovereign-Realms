@@ -1774,7 +1774,10 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   - **Map**: Fog on / off (Settings > Fog of war itself: one switch, the same in the panel and in Settings); **Heal & repair**: the player's units
     to full health, their buildings whole (a site to what its walls have so far; their smoke and fire go out, as
     `UVLDestruction`'s states follow the health; a repair under way ends; the castle's corners whole, archers back) and
-    their ships' hulls.
+    their ships' hulls. **Unstick selected** (2026-12-09; **F8**, the panel open or not): the selected units, either
+    side's (nothing selected: the unit you play), put back at once on the last point of their trail 1.5 m or more
+    from where they stand, then on to their orders (see *Stuck units go back* below; units on a tower or a ship are
+    left be).
   - **Control** (the owner, 2026-12-09: "control the enemy troops as well in dev mode, as well as the buildings, make
     troops"; **F7** cycles it): **Player** (as ever), **Enemy** (the enemy's kingdom played as if it were yours: select,
     box-select and order its troops, heroes, ships and catapults; select its buildings, train from them, raise them,
@@ -1792,7 +1795,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   Every button is a console command too: `vl.Dev [0|1]` (the panel), `vl.Dev.Control [player|enemy|both]`,
   `vl.Dev.EnemyAIPause [0|1]`, `vl.Dev.Time <dawn|noon|golden|dusk|night|s>`,
   `vl.Dev.TimePause [0|1]`, `vl.Dev.TimeSpeed <x>`, `vl.Dev.Gold [N]`, `vl.Dev.Food [N]`, `vl.Dev.Infinite [0|1]`,
-  `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`. Outside a Test World they are
+  `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`, `vl.Dev.Unstick`. Outside a Test World they are
   refused with a line in the log. `vl.Dev.Footprints` (read-only, any map) counts each side's troops standing on a
   building's footprint, names the buildings, and says how far in (more than 1.5 m: in the crops; less: against the
   fence outside, the footprint being the mesh's box) and whether they fight, walk (crossing) or rest.

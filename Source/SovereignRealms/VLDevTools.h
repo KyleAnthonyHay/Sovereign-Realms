@@ -68,6 +68,10 @@ public:
 	 *  out, the castle's corners and their archers back; a site to what its walls have so far) and its ships' hulls.
 	 *  Returns how many were mended. */
 	int32 HealAll();
+	/** (2026-12-09) Unstick: the selected units (either side's; none selected: the unit you play) put back at once on
+	 *  the last good point of their trail, 1.5 m or more from where they stand, their orders' routes planned again
+	 *  (AVLKing::UnstickNow, VLKingStuck.cpp). Units on a tower or a ship are left be. F8, vl.Dev.Unstick. Returns how many moved. */
+	int32 UnstickSelected();
 
 	// ---- control (the owner, 2026-12-09: "control the enemy troops as well in dev mode, the buildings, make troops")
 	/** Which side the interface commands (UVLBattle::Control): Player as ever; Enemy, the enemy's kingdom played as if
