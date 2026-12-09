@@ -28,6 +28,8 @@
 //        Kind       EVLMapKind::Battle (New Game and multiplayer), Sandbox (New Game only) or Test (New Game's TEST
 //                   WORLDS section: the same level opened with ?TestWorld=1, UVLBattle::SetupTestWorld, the dev tools)
 //        MenuOrder  where it stands in New Game (the battles are 10..50 now; take the next free tens: 60, 70 ...)
+//        Gen        the generation: 2 for a new map (the Water System's water, wading: Docs/UE59/WATER_GEN2.md). The table's
+//                   1 are the maps older than Haven Sound, its 0 Haven Sound and Lanternwick Vale: none of them changes
 //   2. Add the level to Config/DefaultGame.ini: +MapsToCook=(FilePath="/Game/Maps/L_Islands")
 //   3. Take its sky-view picture (the editor closed, the editor target built):
 //        powershell -ExecutionPolicy Bypass -File Tools\windows\map_thumbnails.ps1 -Maps islands
@@ -41,21 +43,21 @@ namespace
 {
 	const FVLMap GMaps[] =
 	{
-		//  Key           Path                        Name                Note                                                              AIData       Kind                 MenuOrder
-		{ TEXT("realmv2"),   TEXT("/Game/Maps/L_RealmV2"),   TEXT("Stormcrag"),       TEXT("The great battle: a mountain, two rivers, five mines, the ruins."),       TEXT("realmv2"),  EVLMapKind::Battle,  20 },
-		{ TEXT("realm"),     TEXT("/Game/Maps/L_Realm"),     TEXT("Kingsford"),       TEXT("The battle: two kingdoms with a river and a bridge between."),        TEXT("realm"),    EVLMapKind::Battle,  10 },
-		{ TEXT("flatlands"), TEXT("/Game/Maps/L_Flatlands"), TEXT("Proving Grounds"), TEXT("Every building side by side, to look at and try out."),              nullptr,          EVLMapKind::Sandbox, 900 },
-		{ TEXT("highlands"), TEXT("/Game/Maps/L_Highlands"), TEXT("Crownfall"),       TEXT("The bigger battle: bluffs, a gorge, the Crown."),                     TEXT("highland"), EVLMapKind::Battle,  40 },
-		{ TEXT("test"),      TEXT("/Game/Maps/L_RealmV2"),   TEXT("Stormcrag Test World"), TEXT("Both sides start maxed out, on Stormcrag. Dev tools: F10."),      TEXT("realmv2"),  EVLMapKind::Test,    990 },
-		{ TEXT("realmv3"),   TEXT("/Game/Maps/L_RealmV3"),   TEXT("Twinhold Isle"),   TEXT("The tight island: two plateaus, one pass, the basin's two mines."),  TEXT("realmv3"),  EVLMapKind::Battle,  30 },
-		{ TEXT("stonebridge"), TEXT("/Game/Maps/L_StonebridgeVale"), TEXT("Stonebridge Vale"), TEXT("The river valley: four stone bridges, one gold mine in the middle, a harbour each."), TEXT("stonebridgevale"), EVLMapKind::Battle, 50 },
-		{ TEXT("sunderedisles"), TEXT("/Game/Maps/L_SunderedIsles"), TEXT("Sundered Isles"), TEXT("The naval battle: two cliff isles, a harbour each; the island's one gold mine only by ship."), TEXT("sunderedisles"), EVLMapKind::Battle, 60 },
-		{ TEXT("havensound"), TEXT("/Game/Maps/L_HavenSound"), TEXT("Haven Sound"), TEXT("The sea map: two village islands, a harbour and a cove each; three mine isles across open water."), TEXT("havensound"), EVLMapKind::Battle, 70 },
-		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80 },
-		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995 },
-		{ TEXT("valley2"), TEXT("/Game/Maps/L_ValleyV2"), TEXT("Lanternwick Falls"), TEXT("The valley's second plan: a waterfall and lake, the river round the ruins' island, three bridges, two quarries."), TEXT("valley2"), EVLMapKind::Battle, 90 },
-		{ TEXT("lookmine"), TEXT("/Game/Maps/L_LookMine"), TEXT("Quarry Look Test"), TEXT("The redesign's first look test: a small quarry and mine entrance (Docs/UE59/REDESIGN_LOOK.md)."), nullptr, EVLMapKind::Sandbox, 910 },
-		{ TEXT("highcliff"), TEXT("/Game/Maps/L_Highcliff"), TEXT("Highcliff Reach"), TEXT("Tall cliff plateaus over a river to the sea: the mountain lake and its falls, Keep Rock's ruins, two arch bridges, four mines."), TEXT("highcliff"), EVLMapKind::Battle, 100 },
+		//  Key           Path                        Name                Note                                                              AIData       Kind                 MenuOrder  Gen
+		{ TEXT("realmv2"),   TEXT("/Game/Maps/L_RealmV2"),   TEXT("Stormcrag"),       TEXT("The great battle: a mountain, two rivers, five mines, the ruins."),       TEXT("realmv2"),  EVLMapKind::Battle,  20, 1 },
+		{ TEXT("realm"),     TEXT("/Game/Maps/L_Realm"),     TEXT("Kingsford"),       TEXT("The battle: two kingdoms with a river and a bridge between."),        TEXT("realm"),    EVLMapKind::Battle,  10, 1 },
+		{ TEXT("flatlands"), TEXT("/Game/Maps/L_Flatlands"), TEXT("Proving Grounds"), TEXT("Every building side by side, to look at and try out."),              nullptr,          EVLMapKind::Sandbox, 900, 1 },
+		{ TEXT("highlands"), TEXT("/Game/Maps/L_Highlands"), TEXT("Crownfall"),       TEXT("The bigger battle: bluffs, a gorge, the Crown."),                     TEXT("highland"), EVLMapKind::Battle,  40, 1 },
+		{ TEXT("test"),      TEXT("/Game/Maps/L_RealmV2"),   TEXT("Stormcrag Test World"), TEXT("Both sides start maxed out, on Stormcrag. Dev tools: F10."),      TEXT("realmv2"),  EVLMapKind::Test,    990, 1 },
+		{ TEXT("realmv3"),   TEXT("/Game/Maps/L_RealmV3"),   TEXT("Twinhold Isle"),   TEXT("The tight island: two plateaus, one pass, the basin's two mines."),  TEXT("realmv3"),  EVLMapKind::Battle,  30, 1 },
+		{ TEXT("stonebridge"), TEXT("/Game/Maps/L_StonebridgeVale"), TEXT("Stonebridge Vale"), TEXT("The river valley: four stone bridges, one gold mine in the middle, a harbour each."), TEXT("stonebridgevale"), EVLMapKind::Battle, 50, 1 },
+		{ TEXT("sunderedisles"), TEXT("/Game/Maps/L_SunderedIsles"), TEXT("Sundered Isles"), TEXT("The naval battle: two cliff isles, a harbour each; the island's one gold mine only by ship."), TEXT("sunderedisles"), EVLMapKind::Battle, 60, 1 },
+		{ TEXT("havensound"), TEXT("/Game/Maps/L_HavenSound"), TEXT("Haven Sound"), TEXT("The sea map: two village islands, a harbour and a cove each; three mine isles across open water."), TEXT("havensound"), EVLMapKind::Battle, 70, 0 },
+		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80, 0 },
+		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995, 0 },
+		{ TEXT("valley2"), TEXT("/Game/Maps/L_ValleyV2"), TEXT("Lanternwick Falls"), TEXT("The valley's second plan: a waterfall and lake, the river round the ruins' island, three bridges, two quarries."), TEXT("valley2"), EVLMapKind::Battle, 90, 2 },
+		{ TEXT("lookmine"), TEXT("/Game/Maps/L_LookMine"), TEXT("Quarry Look Test"), TEXT("The redesign's first look test: a small quarry and mine entrance (Docs/UE59/REDESIGN_LOOK.md)."), nullptr, EVLMapKind::Sandbox, 910, 2 },
+		{ TEXT("highcliff"), TEXT("/Game/Maps/L_Highcliff"), TEXT("Highcliff Reach"), TEXT("Tall cliff plateaus over a river to the sea: the mountain lake and its falls, Keep Rock's ruins, two arch bridges, four mines."), TEXT("highcliff"), EVLMapKind::Battle, 100, 2 },
 		// (new maps here, one line each)
 	};
 
@@ -217,12 +219,18 @@ FString VLMaps::ThumbObjectPath(int32 Index)
 	return FString::Printf(TEXT("/Game/Voxel/UI/MapThumbs/T_MapThumb_%s.T_MapThumb_%s"), Key, Key);
 }
 
+int32 VLMaps::GenOf(const UWorld* World)
+{
+	const int32 Index = World ? Find(World->GetMapName()) : INDEX_NONE;
+	return Index != INDEX_NONE ? GMaps[Index].Gen : 0;
+}
+
 void VLMaps::LogAll()
 {
 	static const TCHAR* Kinds[] = { TEXT("battle"), TEXT("sandbox"), TEXT("test") };
 	for (int32 i = 0; i < Num(); ++i)
 	{
 		const FVLMap& M = GMaps[i];
-		UE_LOG(LogSovereignRealms, Log, TEXT("map %d: %s %s %s \"%s\""), i, M.Key, Kinds[uint8(M.Kind)], M.Path, M.Name);
+		UE_LOG(LogSovereignRealms, Log, TEXT("map %d: %s %s %s \"%s\" gen %d"), i, M.Key, Kinds[uint8(M.Kind)], M.Path, M.Name, M.Gen);
 	}
 }
