@@ -1041,8 +1041,18 @@ public:
 	 * does not give way at all. They yield only onto ground that can be walked (the path grid's, the same region,
 	 * never into the water). Units are found through the battle's spatial hash (UnitsNear).
 	 * Off (bActive false): everything it passes through is solid again.
+	 * The same, by rank (WayRank), for a hero or a Builder on its way (or a Builder at work, for those standing in it):
+	 * only its own side's units of a lower rank make way for it; foes and its equals are left as they are.
 	 */
 	void MakeWay(float DeltaSeconds, bool bActive);
+	/**
+	 * Who makes way for whom on the move (the owner, 2026-12-09: "heroes, and the hero the player controls, take
+	 * priority, then builders, then regular troops"): 3 the unit a player plays (in the hero view), 2 a hero (King
+	 * David, Jonathan), 1 a Builder with a job (walking to it or at work), 0 any other. A unit walking an order does not
+	 * steer round its own side's units of a lower rank (AutoSteer); they step aside for it (MakeWay). Equals keep
+	 * apart as before. Decided by the host (multiplayer: its troops' moves are the host's).
+	 */
+	int32 WayRank() const;
 	/** Asked by the unit the player plays to step out of its way (a push this frame: Dir on the ground, 0..1). */
 	void YieldTo(const FVector2D& Dir, float Strength, float Speed, AVLKing* From = nullptr);
 

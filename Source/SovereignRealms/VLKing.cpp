@@ -905,9 +905,16 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 		}
 	}
 	const FVector MyLocation = GetActorLocation();
+	// (2026-12-09) a hero or a Builder on its way does not steer round its own side's units of a lower rank: they step
+	// aside for it (MakeWay), so a crowd of idle troops no longer turns a Builder away from the site it is sent to
+	const int32 MyRank = Near.Num() > 1 ? WayRank() : 0;
 	for (const AVLKing* Other : Near)
 	{
 		if (Other == this)
+		{
+			continue;
+		}
+		if (MyRank > 0 && Other->Team == Team && Other->WayRank() < MyRank)
 		{
 			continue;
 		}
@@ -2688,6 +2695,24 @@ bool AVLKing::FollowMe()
 
 // ------------------------------------------------------------------------------------------------ making way
 
+int32 AVLKing::WayRank() const
+{
+	if (bHeroMode && Cast<APlayerController>(GetController()))
+	{
+		return 3;                   // the unit a player plays (the host's, or on the host the joining player's)
+	}
+	if (IsHero())
+	{
+		return 2;
+	}
+	if (KindId() == EVLUnitKind::Builder)
+	{
+		const UVLBuilderWork* W = FindComponentByClass<UVLBuilderWork>();
+		return W && W->GetJob() ? 1 : 0;    // (on its way to a site, a repair, a rock, a tree; or at it)
+	}
+	return 0;
+}
+
 void AVLKing::MakeWay(float DeltaSeconds, bool bActive)
 {
 	UCapsuleComponent* Cap = GetCapsuleComponent();
@@ -2695,6 +2720,10 @@ void AVLKing::MakeWay(float DeltaSeconds, bool bActive)
 	TArray<AVLKing*, TInlineAllocator<16>> Near;
 	if (bActive && Battle && IsAlive() && Cap)
 	{
+		// (2026-12-09) by rank: the played unit as before (all of its own, and foes not fighting, at half); a hero or a
+		// Builder walking (WayRank) only its own side's units of a lower rank
+		const int32 Rank = WayRank();
+		const bool bPlayed = Rank >= 3;
 		const FVector Loc = GetActorLocation();
 		const FVector2D Vel(GetVelocity());
 		const float Speed = Vel.Size();
@@ -2710,6 +2739,10 @@ void AVLKing::MakeWay(float DeltaSeconds, bool bActive)
 			if (O == this || O->IsDead() || O->IsGarrisoned())
 			{
 				continue;           // (one on the tower's lookout is up there)
+			}
+			if (!bPlayed && (O->Team != Team || O->WayRank() >= Rank))
+			{
+				continue;           // (a hero's, a Builder's way: foes and equals are left as they are)
 			}
 			const FVector OL = O->GetActorLocation();
 			const FVector2D Rel(OL - Loc);
@@ -3501,7 +3534,7 @@ void AVLKing::PollInput(float DeltaSeconds)
 		bCommandMode = bCommandChain = bChainHeldByTest = false;
 		// (its own troops make way for it here as they do for the host's hero: that game's copy of it passes through
 		// the same ones, so the two agree about where it can walk)
-		MakeWay(DeltaSeconds, bHeroMode && !bDead);
+		MakeWay(DeltaSeconds, !bDead && (bHeroMode || bAutoWalk));     // (in the overview, walking an order: by its rank, WayRank)
 		return;
 	}
 	if (!PC)
@@ -3532,9 +3565,12 @@ void AVLKing::PollInput(float DeltaSeconds)
 		{
 			AddMovementInput(Wish, 1.f);    // stepping out of the played unit's way, or back to its spot (MakeWay)
 		}
-		if (WayIgnored.Num() > 0)
+		// (2026-12-09) a hero walking an order, a Builder walking to its job or at it: the troops in its way step aside
+		// (WayRank). The host's call (its moves are the host's; the joining game has no controller for it)
+		const bool bWay = !bDead && GetController() && HasAuthority() && (bAutoWalk || UVLBuilderWork::IsAtWork(this)) && WayRank() > 0;
+		if (bWay || WayIgnored.Num() > 0)
 		{
-			MakeWay(DeltaSeconds, false);   // (played no more)
+			MakeWay(DeltaSeconds, bWay);    // (off: played no more, or arrived; what it passed through is solid again)
 		}
 		return;
 	}
@@ -3994,7 +4030,7 @@ void AVLKing::PollInput(float DeltaSeconds)
 		AddMovementInput(Wish, 1.f);
 	}
 	// his own way: the player's units he walks into step aside (foes do not)
-	MakeWay(DeltaSeconds, bHeroMode && !bDead);
+	MakeWay(DeltaSeconds, !bDead && (bHeroMode || bAutoWalk));     // (in the overview, walking an order: by its rank, WayRank)
 	// after a swing he faces where it was aimed (the pointer when clicked) for FaceMouseHoldSeconds, WASD strafing; then
 	// he turns back to his way of walking (the movement component's own turn). Archers aim with their own component.
 	if (!bTroop || !FindComponentByClass<UVLArcherCombat>())
