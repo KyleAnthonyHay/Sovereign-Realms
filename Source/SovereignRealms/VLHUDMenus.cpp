@@ -14,6 +14,7 @@
 #include "VLNet.h"
 #include "VLOnline.h"
 #include "VLFog.h"
+#include "VLSoundscape.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Engine/GameViewportClient.h"
@@ -559,9 +560,9 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	AVLGameMode* GM = AVLGameMode::Local(this);
 	AVLKing* Me = King;
 #if PLATFORM_MAC
-	const int32 NumRows = 14;
+	const int32 NumRows = 15;
 #else
-	const int32 NumRows = 15;       // (Display mode and Resolution where the Mac has its Window row)
+	const int32 NumRows = 16;       // (Display mode and Resolution where the Mac has its Window row)
 #endif
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
@@ -606,7 +607,8 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	auto Value = [&](const FString& String) { TextIn(FBox2D(FVector2D(SX + SW, RY), FVector2D(VX, RY + RowH)), String, U(16.f), GoldBright, AlignRight, Bold); };
 	auto SliderBox = [&]() { return FBox2D(FVector2D(SX, RY + U(6.f)), FVector2D(SX + SW, RY + RowH - U(6.f))); };
 
-	// volumes: the whole game's sound, the effects (UVLBattle's sounds), the music (the game mode's songs)
+	// volumes: the whole game's sound, the effects (UVLBattle's sounds), the ambience (UVLSoundscape's beds: the sea, the
+	// rivers, the night), the music (the game mode's songs)
 	Label(TEXT("Master volume"));
 	if (Slider(SliderBox(), VLId::Setting + 0, MasterVolume, 0.f, 1.f)) { ApplySettings(); bSettingsDirty = true; }
 	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(MasterVolume * 100.f)));
@@ -614,6 +616,10 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	Label(TEXT("Effects"));
 	if (Slider(SliderBox(), VLId::Setting + 1, UVLBattle::EffectsVolume, 0.f, 1.f)) { bSettingsDirty = true; }
 	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(UVLBattle::EffectsVolume * 100.f)));
+	RY += RowH;
+	Label(TEXT("Ambience"));
+	if (Slider(SliderBox(), VLId::Setting + 4, UVLSoundscape::AmbienceVolume, 0.f, 1.f)) { bSettingsDirty = true; }
+	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(UVLSoundscape::AmbienceVolume * 100.f)));
 	RY += RowH;
 	Label(TEXT("Music"));
 	{

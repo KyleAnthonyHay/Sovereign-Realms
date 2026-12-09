@@ -11,6 +11,7 @@
 #include "VLFootDust.h"
 #include "VLGrid.h"
 #include "VLKing.h"
+#include "VLSoundscape.h"
 #include "VLSwordsmanCombat.h"
 #include "VLTroopShip.h"
 #include "Components/CapsuleComponent.h"
@@ -1139,6 +1140,12 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	{
 		// the winch creaks as the arm comes back down
 		Creak -= DeltaTime;
+		// (the owner's sound, 2026-12-09) the arm comes down onto its latch: a click, in each game of a match (the copy's
+		// clocks run as the host's)
+		if (const float Latch = WindTo * ReloadSeconds(); PhaseTime - DeltaTime < Latch && PhaseTime >= Latch)
+		{
+			UVLSoundscape::PlayCatapultLoad(this, Unit->GetActorLocation(), false);
+		}
 		if (Creak <= 0.f && PhaseTime < ReloadSeconds() * 0.8f && Battle)
 		{
 			Creak = 1.7f;

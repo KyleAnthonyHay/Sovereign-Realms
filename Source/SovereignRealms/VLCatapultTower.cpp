@@ -9,6 +9,7 @@
 #include "VLFX.h"
 #include "VLGrid.h"
 #include "VLKing.h"
+#include "VLSoundscape.h"
 #include "VLTroopShip.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -165,6 +166,11 @@ void UVLTowerCatapult::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	{
 		const float T = PhaseTime / VLRules::CatTowerReload;
 		Creak -= Dt;
+		// (the owner's sound, 2026-12-09) the arm wound down onto its latch: a click (each game runs its own engine)
+		if ((PhaseTime - Dt) / VLRules::CatTowerReload < WindTo && T >= WindTo)
+		{
+			UVLSoundscape::PlayCatapultLoad(this, Unit->GetActorLocation(), true);
+		}
 		if (Creak <= 0.f && ((T > WindFrom && T < WindTo) || T > RaiseFrom))
 		{
 			Creak = 1.5f;
