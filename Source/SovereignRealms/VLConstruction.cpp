@@ -243,6 +243,9 @@ namespace VLBuild
 			// longer to raise; it needs a castle of level VLRules::WorkshopCastleLevel (BuildRefusal)
 			Add(EVLBuilding::Workshop, TEXT("SM_SiegeWorkshop"), 220, 44.f, 1, TEXT("Builds catapults: slow, fragile siege engines that break walls from afar."));
 			Add(EVLBuilding::Tower, TEXT("SM_WatchTower"), 160, 54.f, 2, TEXT("Shoots at foes in reach; archers can man its lookout."));
+			// the Catapult Tower (2026-12-09; Tools/blender/assets/catapult_tower.py): dearer and longer to raise than the
+			// watch tower and the workshop; it needs a Siege Workshop standing (BuildRefusal); VLRules::CatTower*
+			Add(EVLBuilding::CatapultTower, TEXT("SM_CatapultTower"), 300, 60.f, 2, TEXT("Its catapult throws burning shot at foes far off: a blast that hurts all who stand in it."));
 			return L;
 		}();
 		return S;
@@ -623,6 +626,7 @@ int32 UVLConstruction::BuildLimit(EVLBuilding Kind, int32 Team) const
 	// the storehouses: one of each per kingdom, as in the main game (raise it a level to hold more)
 	case EVLBuilding::Granary:
 	case EVLBuilding::Treasury: return 1;
+	case EVLBuilding::CatapultTower: return VLRules::CatTowerLimit;
 	default: return INDEX_NONE;
 	}
 }
@@ -679,7 +683,24 @@ FString UVLConstruction::BuildRefusal(EVLBuilding Kind, int32 Team) const
 		{
 			return FString::Printf(TEXT("Only one %s per kingdom: raise it a level to hold more"), VLRules::Name(Kind));
 		}
+		if (Kind == EVLBuilding::CatapultTower)
+		{
+			return FString::Printf(TEXT("Catapult Tower limit %d reached"), Limit);
+		}
 		return FString::Printf(TEXT("%s limit %d reached: raise the castle for another"), VLRules::Name(Kind), Limit);
+	}
+	if (Kind == EVLBuilding::CatapultTower)
+	{
+		// its engine is the workshop's work: a Siege Workshop of the side's own, standing and finished
+		bool bWorkshop = false;
+		for (const FVLBuildingState& B : Battle->GetBuildings())
+		{
+			bWorkshop |= B.Kind == EVLBuilding::Workshop && B.Team == Team && B.IsAlive() && !B.IsSite();
+		}
+		if (!bWorkshop)
+		{
+			return TEXT("The Catapult Tower needs a Siege Workshop");
+		}
 	}
 	if (Kind == EVLBuilding::Workshop && Battle->GetCastleLevel(Team) < VLRules::WorkshopCastleLevel)
 	{
@@ -3447,6 +3468,7 @@ namespace
 		if (S.StartsWith(TEXT("range"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("arch"), ESearchCase::IgnoreCase)) { return EVLBuilding::Range; }
 		if (S.StartsWith(TEXT("farm"), ESearchCase::IgnoreCase)) { return EVLBuilding::Farm; }
 		if (S.StartsWith(TEXT("mine"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("gold"), ESearchCase::IgnoreCase)) { return EVLBuilding::Mine; }
+		if (S.StartsWith(TEXT("cat"), ESearchCase::IgnoreCase)) { return EVLBuilding::CatapultTower; }
 		if (S.StartsWith(TEXT("tower"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("watch"), ESearchCase::IgnoreCase)) { return EVLBuilding::Tower; }
 		if (S.StartsWith(TEXT("work"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("siege"), ESearchCase::IgnoreCase)) { return EVLBuilding::Workshop; }
 		return EVLBuilding::None;
@@ -4168,6 +4190,8 @@ bool UVLConstruction::NetApplyBuilding(const FVLNetBuilding& Item)
 		B->Build = Item.Build;
 		ShowRising(*B, B->Build);       // the walls, a course higher
 	}
+	B->EngineNet = Item.EngineNet;              // (a catapult tower's engine: UVLCatapultCombat::TickTower follows them)
+	B->EngineAim = Item.EngineAim;
 	if (Kind == EVLBuilding::Castle)
 	{
 		// the corners' archers: up where the corner stands, gone where it is knocked out

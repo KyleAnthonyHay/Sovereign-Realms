@@ -41,7 +41,7 @@ uint32 VLRules::EconomyFingerprint()
 			Tenths(S.Seconds);
 		}
 		for (const EVLBuilding K : { EVLBuilding::Castle, EVLBuilding::Barracks, EVLBuilding::Range, EVLBuilding::Farm, EVLBuilding::Mine, EVLBuilding::Tower,
-			EVLBuilding::Granary, EVLBuilding::Treasury, EVLBuilding::Workshop })
+			EVLBuilding::Granary, EVLBuilding::Treasury, EVLBuilding::Workshop, EVLBuilding::CatapultTower })
 		{
 			V.Add(int32(K));
 			for (int32 L = 1; L <= NumLevels(K); ++L)
@@ -92,6 +92,7 @@ namespace
 		case EVLBuilding::Range: return { 125, 0 };
 		case EVLBuilding::Workshop: return { 220, 0 };
 		case EVLBuilding::Tower: return { 160, 0 };
+		case EVLBuilding::CatapultTower: return { 300, 0 };
 		default: return { -1, -1 };
 		}
 	}
@@ -118,6 +119,7 @@ namespace
 		case EVLBuilding::Granary: return At(Granary, 3);
 		case EVLBuilding::Treasury: return At(Treasury, 3);
 		case EVLBuilding::Workshop: return At(Workshop, 3);
+		case EVLBuilding::CatapultTower: return Level == 1 ? FBase{ 0, 0 } : FBase{ -1, -1 };
 		default: return { -1, -1 };
 		}
 	}

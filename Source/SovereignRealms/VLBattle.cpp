@@ -139,7 +139,7 @@ namespace VLRules
 
 		struct FTables
 		{
-			TArray<FLevel> Castle, Tower, Farm, Mine, Barracks, Range, Granary, Treasury, Hall, Workshop;
+			TArray<FLevel> Castle, Tower, Farm, Mine, Barracks, Range, Granary, Treasury, Hall, Workshop, CatTower;
 			FTables()
 			{
 				// the Citadel (FSRCastleLevel): price, time, housing, troop ceiling, walls, stores, archers, arrow
@@ -210,6 +210,13 @@ namespace VLRules
 					W.TrainSpeed = X.Speed;
 					Workshop.Add(W);
 				}
+				// the catapult tower: one level. Heavier walls than a watch tower's (1800 / 2300 / 2800); its shot and its
+				// reach are here for the interface (Archers 0: UVLBattle::TickDefence shoots no arrows from it)
+				{
+					FLevel L = Make(0, 0, 0.f, 2600.f);
+					L.Damage = Troop(EVLUnitKind::Catapult).Damage; L.Interval = CatTowerReload + CatapultWindUp; L.Range = CatTowerRange - 500.f;   // (from its walls, as every reach here)
+					CatTower.Add(L);
+				}
 			}
 			const TArray<FLevel>& Of(EVLBuilding Kind) const
 			{
@@ -224,6 +231,7 @@ namespace VLRules
 				case EVLBuilding::Granary: return Granary;
 				case EVLBuilding::Treasury: return Treasury;
 				case EVLBuilding::Workshop: return Workshop;
+				case EVLBuilding::CatapultTower: return CatTower;
 				default: return Hall;
 				}
 			}
@@ -261,6 +269,7 @@ namespace VLRules
 		case EVLBuilding::Treasury: return TEXT("Treasury");
 		case EVLBuilding::Hall: return TEXT("Town Hall");
 		case EVLBuilding::Workshop: return TEXT("Siege Workshop");
+		case EVLBuilding::CatapultTower: return TEXT("Catapult Tower");
 		default: return TEXT("-");
 		}
 	}
@@ -277,6 +286,7 @@ namespace VLRules
 		if (N.Equals(TEXT("Treasury"), ESearchCase::IgnoreCase)) { return EVLBuilding::Treasury; }
 		if (N.Equals(TEXT("Town Hall"), ESearchCase::IgnoreCase)) { return EVLBuilding::Hall; }
 		if (N.Equals(TEXT("Siege Workshop"), ESearchCase::IgnoreCase) || N.Equals(TEXT("Workshop"), ESearchCase::IgnoreCase)) { return EVLBuilding::Workshop; }
+		if (N.Equals(TEXT("Catapult Tower"), ESearchCase::IgnoreCase) || N.Equals(TEXT("CatapultTower"), ESearchCase::IgnoreCase)) { return EVLBuilding::CatapultTower; }
 		return EVLBuilding::None;
 	}
 }
@@ -2355,6 +2365,9 @@ FString UVLBattle::Describe(const FVLBuildingState& B) const
 		const VLRules::FTroop& T = VLRules::Troop(EVLUnitKind::Catapult);
 		return FString::Printf(TEXT("Builds catapults (%d gold + %d food, %.0f s each)"), T.Cost.Gold, T.Cost.Food, TrainSeconds(B.Actor.Get()));
 	}
+	case EVLBuilding::CatapultTower:
+		return FString::Printf(TEXT("Its catapult throws burning shot by itself: %.0f in a %.1f m blast every %.0f s, from %.0f m to %.0f m"), L.Damage, VLRules::CatapultSplash / 100.f, L.Interval,
+			VLRules::CatTowerMinRange / 100.f, VLRules::CatTowerRange / 100.f);
 	case EVLBuilding::Granary:
 		return FString::Printf(TEXT("Holds %d food on top of the castle's stores"), L.Storage);
 	case EVLBuilding::Treasury:
@@ -4424,7 +4437,7 @@ void UVLBattle::SetupTestWorld()
 		};
 		const FWant Wants[] = {
 			{ EVLBuilding::Barracks, 2, 4200.f, 0.9f }, { EVLBuilding::Range, 2, 4200.f, 2.2f }, { EVLBuilding::Granary, 1, 3400.f, 1.57f }, { EVLBuilding::Treasury, 1, 3400.f, -1.57f },
-			{ EVLBuilding::Workshop, 1, 5000.f, -0.75f },
+			{ EVLBuilding::Workshop, 1, 5000.f, -0.75f }, { EVLBuilding::CatapultTower, 1, 6200.f, 0.45f },
 			{ EVLBuilding::Farm, 99, 5600.f, 0.35f }, { EVLBuilding::Tower, 99, 7000.f, 0.f } };
 		int32 Laid = 0, Missed = 0;
 		for (const FWant& W : Wants)

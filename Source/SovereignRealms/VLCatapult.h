@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "VLTroop.h"
 #include "VLCatapult.generated.h"
 
 class AVLKing;
@@ -11,6 +12,7 @@ class UStaticMeshComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UVLFootDust;
+struct FVLBuildingState;
 
 /**
  * THE CATAPULT (unit kind "Catapult": an AVLTroop, built at the Siege Workshop; the owner's brief of 2026-11-29). A
@@ -124,6 +126,19 @@ public:
 	static constexpr float CrankTurns = 4.f;
 	/** Is the shot in its bucket burning? (the HUD, tests) */
 	bool IsLit() const { return bLit; }
+
+	// ---- THE CATAPULT TOWER (EVLBuilding::CatapultTower; the owner's picture of 2026-12-09). Its engine is this same
+	// machine and crewman (AVLTowerEngine, below) standing on the tower's deck, and this component in its tower mode:
+	// no orders, no rolling, nobody's hands. The host's game picks its mark (FindTowerMark), turns the engine to it,
+	// winds, looses and reloads with the catapult's own phases (so the crewman's whole round is the catapult's), and
+	// writes the shots' count, the phase and the mark into the tower's FVLBuildingState (EngineNet, EngineAim), which
+	// the joining game's engine follows. The shot is UVLSiege's, thrown for the tower (LaunchFor): the tower's side,
+	// the tower's credit, VLRules::CatTower*, never its own side's troops.
+	void SetTower(AActor* InTower) { Tower = InTower; bTower = true; }
+	bool IsTowerEngine() const { return bTower; }
+	AActor* GetTower() const { return Tower.Get(); }
+	/** Seconds from a shot to the next being ready (the catapult's, or the tower's). */
+	float ReloadSeconds() const;
 	/** The worst gap between a hand and what it holds since the last call, cm (vl.Catapult hands: the detail audit). */
 	float TakeWorstGrip() { const float W = WorstGrip; WorstGrip = 0.f; return W; }
 	/** ... and which hand on what that was. */
@@ -200,6 +215,20 @@ private:
 	float WorstGrip = 0.f;
 	int32 WorstHold = -1;
 
+	// ---- the tower's engine
+	bool bTower = false;
+	TWeakObjectPtr<AActor> Tower;
+	FVector TowerSpot = FVector::ZeroVector;        // where its mark is (the host's), or the host's word of it (the joining game's)
+	int32 LookTeam = -100;                          // the side its cloth was last coloured for
+	float TowerFootZ = 0.f;                         // the ground its tower stands on: where it comes down when the tower falls
+	float FallSpeed = 0.f;
+	void TickTower(AVLKing* Unit, float Dt);
+	/** The tower's mark, the host's choice: where the most foes stand together, a foe's ship, a foe's building, a troop. */
+	AActor* FindTowerMark(AVLKing* Unit, const FVLBuildingState& B) const;
+	/** The host's word for the joining game (as NetFill's), and the joining game following it (as NetMirror). */
+	uint8 NetWord() const;
+	void NetFollow(uint8 Net, const FVector& Aim);
+
 	void FindRig(AVLKing* Unit);
 	void PoseRig(AVLKing* Unit, float Dt);
 	/** The crewman, the crank, the lever and the shot in his hands, after the arm (PoseRig). */
@@ -226,6 +255,29 @@ private:
 };
 
 /**
+ * A CATAPULT TOWER's engine: the catapult and its crewman on the tower's deck (the rig /Game/Voxel/Troops/CatapultTower/
+ * DA_CatapultTower: DA_Catapult's without the wheels, on a timber bed; Tools/ue/import_catapult_tower.py). A figure of
+ * the scenery as the farms' hands are (AVLKing::bAmbient: not in the battle's registry, never selected, ordered,
+ * struck or counted), of the tower's side (its cloth), not replicated: each game of a match gives every finished
+ * catapult tower its own (UVLSiege::TendEngines) and its UVLCatapultCombat runs it in the tower mode. It goes with
+ * its tower: when that falls the engine breaks up as a catapult does and the man falls.
+ */
+UCLASS()
+class SOVEREIGNREALMS_API AVLTowerEngine : public AVLTroop
+{
+	GENERATED_BODY()
+
+public:
+	AVLTowerEngine(const FObjectInitializer& ObjectInitializer);
+	virtual void BeginPlay() override;
+	/** The engine of Tower, standing on its deck. Null if its character data is missing. */
+	static AVLTowerEngine* Spawn(UWorld* World, AActor* Tower, int32 InTeam);
+	/** Where an engine stands on a tower: the middle of its deck (the engine's feet). */
+	static FVector DeckPoint(const AActor* Tower);
+	TWeakObjectPtr<AActor> Tower;
+};
+
+/**
  * The stones in the air, and what they do where they land (the catapults' shots; see UVLCatapultCombat). One place
  * for every catapult's stones: their flight (a parabola from the bucket to the point aimed at), the blast, its dust
  * and its sound. Console: vl.Catapult (every catapult and what it is doing), vl.Catapult fire X Y (the selected or
@@ -249,6 +301,13 @@ public:
 	/** A stone leaves From for To. bReal: it does its damage where it lands (the host's; the joining game's are shown only).
 	 *  Fire: the bucket's flame (LightFire's handle), which the shot takes with it. */
 	void Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire = 0);
+	/** The same for a catapult tower's engine: the shot is Team's and its blows are Credit's (the tower: who is struck
+	 *  answers it as he answers a watch tower's arrow); Seen: the engine (hidden in the fog, so is its shot at first).
+	 *  It never hurts Team's own troops, whatever vl.Catapult.FriendlyFire says. */
+	void LaunchFor(AActor* Credit, int32 Team, AVLKing* Seen, const FVector& From, const FVector& To, bool bReal, int32 Fire, float Damage, float BuildingScale);
+	/** Every finished catapult tower has its engine, in each game of a match (called from Tick, twice a second). */
+	void TendEngines();
+	int32 NumEngines() const { return Engines.Num(); }
 
 	// ---- THE FIRE (the owner, 2026-12-09: "it should send flaming projectiles ... use niagara fluids for this").
 	// A burning shot's flame is a small Niagara Fluids gas simulation (/Game/FX/catapult/NS_Cat_FluidFire: the engine's
@@ -273,7 +332,7 @@ public:
 	int32 NumFires() const { return Fires.Num(); }
 	int32 FluidShown = 0, LiteShown = 0;        // since the map opened (vl.Catapult)
 	/** The blast at a point, now (Launch's landing; tests). Returns the damage done in all. */
-	float Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal);
+	float Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit = nullptr, bool bSpareFriends = false);
 	int32 NumInFlight() const { return Shots.Num(); }
 	/** For the HUD and the tests: the last blast (where, when, how many units and buildings it hurt). */
 	struct FBlast
@@ -305,8 +364,12 @@ private:
 		TWeakObjectPtr<UStaticMeshComponent> Mesh;
 		int32 Fire = 0;
 		TWeakObjectPtr<UNiagaraComponent> Trail;
+		TWeakObjectPtr<AActor> Credit;      // a tower's shot: the tower
+		bool bSpareFriends = false;
 	};
 	TArray<FShot> Shots;
+	TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AVLKing>> Engines;      // the catapult towers' engines, by tower
+	float EngineClock = 0.f;
 	FBlast Blast;
 	void Puff(const FVector& At, int32 Count, float Scale);
 

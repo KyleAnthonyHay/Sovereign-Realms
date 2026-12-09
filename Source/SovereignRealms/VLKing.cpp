@@ -284,7 +284,8 @@ namespace
 		const UStaticMesh* Asset = Mesh->GetStaticMesh();
 		for (int32 i = 0; Asset && i < Asset->GetStaticMaterials().Num(); ++i)
 		{
-			Mesh->SetMaterial(i, bEnemy && !bAmbient ? VLEnemyTwin(Asset->GetMaterial(i)) : nullptr);      // (null: the mesh's own)
+			// (a figure of the scenery has no side: the farms' hands. One that has, a catapult tower's engine, wears it)
+			Mesh->SetMaterial(i, bEnemy && (!bAmbient || Team > 0) ? VLEnemyTwin(Asset->GetMaterial(i)) : nullptr);      // (null: the mesh's own)
 		}
 	}
 }

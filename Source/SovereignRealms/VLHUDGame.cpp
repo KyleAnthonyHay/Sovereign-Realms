@@ -76,6 +76,7 @@ namespace
 		case EVLBuilding::Granary: return EVLIcon::Granary;
 		case EVLBuilding::Treasury: return EVLIcon::Treasury;
 		case EVLBuilding::Workshop: return EVLIcon::Workshop;
+		case EVLBuilding::CatapultTower: return EVLIcon::PortraitCatapult;
 		default: return EVLIcon::Castle;
 		}
 	}
@@ -2085,6 +2086,16 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 			if (UVLCommand::IsTower(Building)) { DrawLookoutButton(RightSlot(0), Building); }
 			if (bUpgradable) { DrawUpgradeButton(RightSlot(UVLCommand::IsTower(Building) ? 1 : 0), Building); }
 		}
+		return;
+	}
+	case EVLBuilding::CatapultTower:
+	{
+		// its engine, as the host's word has it (FVLBuildingState::EngineNet: 1 winding, 2 ready, else reloading)
+		const TCHAR* Doing = St->IsSite() ? TEXT("") : (!St->IsWorking() ? TEXT("   ·   out of action") : ((St->EngineNet & 1) ? TEXT("   ·   loosing")
+			: ((St->EngineNet & 2) ? (St->EngineAim.IsZero() ? TEXT("   ·   ready, no foe in reach") : TEXT("   ·   taking aim")) : TEXT("   ·   reloading"))));
+		Text(FString::Printf(TEXT("Burning shot: %.0f in a %.1f m blast every %.0f s%s"), Lv.Damage, VLRules::CatapultSplash / 100.f, Lv.Interval, Doing), X, LY, U(15.f), Parchment);
+		Text(FString::Printf(TEXT("Reach %.0f to %.0f m (the orange circle); it throws by itself, never at its own side"), VLRules::CatTowerMinRange / 100.f, VLRules::CatTowerRange / 100.f),
+			X, LY + U(22.f), U(14.f), DimInk);
 		return;
 	}
 	case EVLBuilding::Granary:

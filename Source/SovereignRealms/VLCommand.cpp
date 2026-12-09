@@ -2757,7 +2757,7 @@ bool UVLCommand::PickRoamPoint(FRoamer& R)
 		{
 			for (const FVLBuildingState& B : Battle->GetBuildings())
 			{
-				if (B.IsAlive() && B.Team >= 0 && B.Team != U->Team && (B.Kind == EVLBuilding::Tower || B.Kind == EVLBuilding::Castle)
+				if (B.IsAlive() && B.Team >= 0 && B.Team != U->Team && (B.Kind == EVLBuilding::Tower || B.Kind == EVLBuilding::Castle || B.Kind == EVLBuilding::CatapultTower)
 					&& Battle->DistanceTo(B.Actor.Get(), P) < VLRules::Level(B.Kind, B.Level).Range + 600.f)
 				{
 					Score -= 6000.f;

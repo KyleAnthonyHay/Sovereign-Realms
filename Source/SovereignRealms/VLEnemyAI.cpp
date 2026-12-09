@@ -302,7 +302,7 @@ bool FVLCommander::InFoeReach(UVLBattle* B, const FVector& P, float Margin, cons
 {
 	for (const FVLBuildingState& S : B->GetBuildings())
 	{
-		if (S.Team == Foe() && S.IsWorking() && (S.Kind == EVLBuilding::Tower || S.Kind == EVLBuilding::Castle)
+		if (S.Team == Foe() && S.IsWorking() && (S.Kind == EVLBuilding::Tower || S.Kind == EVLBuilding::Castle || S.Kind == EVLBuilding::CatapultTower)
 			&& B->DistanceTo(S.Actor.Get(), P) < VLRules::Level(S.Kind, S.Level).Range + Margin)
 		{
 			if (OutBy)
@@ -606,6 +606,7 @@ AActor* FVLCommander::PickTarget(UVLBattle* B, const FVector& From, float Power,
 		case EVLBuilding::Workshop:
 		case EVLBuilding::Range: Value = 2.6f; break;
 		case EVLBuilding::Tower: Value = 1.f; break;
+		case EVLBuilding::CatapultTower: Value = 1.4f; break;
 		case EVLBuilding::Castle: Value = 4.f; break;
 		case EVLBuilding::Granary:
 		case EVLBuilding::Treasury: Value = 2.f; break;
@@ -1692,6 +1693,12 @@ void FVLCommander::ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine)
 		{
 			Want(EVLBuilding::Workshop, TEXT("siege engines"));
 		}
+		// a catapult tower (one) before its castle, once its workshop stands and there is gold to spare
+		if (B->CountBuildings(EVLBuilding::CatapultTower, Team) == 0 && B->CountBuildings(EVLBuilding::Workshop, Team) > 0 && Towers > 0 && Gold > 500
+			&& C->BuildRefusal(EVLBuilding::CatapultTower, Team).IsEmpty())
+		{
+			Want(EVLBuilding::CatapultTower, TEXT("a catapult over the approach"));
+		}
 		Want(EVLBuilding::Farm, TEXT("more"));
 		if (Gold > 600) { Want(EVLBuilding::Mine, TEXT("gold to spare")); Want(EVLBuilding::Tower, TEXT("gold to spare")); }      // gold to spare
 	}
@@ -1840,6 +1847,7 @@ bool FVLCommander::TryBuild(UVLBattle* B, EVLBuilding Kind, const FVector* Near)
 		case EVLBuilding::Barracks:
 		case EVLBuilding::Workshop:
 		case EVLBuilding::Range: At = Base + Fwd * 600.f + Side * (FMath::RandBool() ? 1.f : -1.f) * FMath::FRandRange(2400.f, 3200.f); break;   // beside it, toward the foe
+		case EVLBuilding::CatapultTower: At = Base + Fwd * 2200.f + Side * FMath::FRandRange(-1200.f, 1200.f); Radius = 3000.f; break;         // before the castle, over the way the foe comes
 		default: break;
 		}
 		bFound = C->FindPlacementNear(Kind, Team, At, Radius, FacingCastle(At), P, 70) && Safe(P.Location);
