@@ -1520,6 +1520,11 @@ private:
 	bool AutoSteer(float DeltaSeconds, FVector& OutWish);
 	/** (2026-12-09) Its next corner is up a ledge (a hop of the path grid) close ahead: to be jumped onto, not walked. */
 	bool HopAhead() const;
+	/** (jumpfix) A ledge right in front of it, the way Dir: its face at its knees, a floor on top higher than a step and
+	 *  within its jump, room for it up there; OutUp: how high. What AutoSteer jumps when it is held up there. */
+	bool LedgeAhead(const FVector2D& Dir, float& OutUp) const;
+	float LedgeHeld = 0.f;          // (jumpfix) how long it has been held up on its way (not moving along it)
+	float LedgeJumpAt = -10.f;      // (jumpfix) when it last jumped a ledge it was held up by
 	void FinishOrder(bool bArrived);
 	// fallen in the water: back to where it last stood on walkable ground
 	FVector LastSafe = FVector::ZeroVector;

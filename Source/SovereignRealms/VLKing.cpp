@@ -907,15 +907,42 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 			}
 		}
 	}
+	FVector2D Dir = (FVector2D(Waypoints[0]) - Pos).GetSafeNormal();
 	// (2026-12-09, "it should know that it can jump") a ledge on its route (a hop of the path grid): jumped from close
 	// under it; in the air it steers on at the corner on top, over the lip (its AirControl). The host's call for the
-	// units it runs, the joining game's for the one it plays (a predicted jump, as Space is)
-	if (HopAhead() && GetCharacterMovement()->IsMovingOnGround() && FVector::DistSquared2D(Waypoints[0], GetFeet()) < FMath::Square(95.f)
-		&& CanHop() && CanJump())
+	// units it runs, the joining game's for the one it plays (a predicted jump, as Space is: the movement component
+	// sends it with the move, so the host and every other game see the same jump).
+	// (jumpfix) Also when it stands against the ledge's face off the hop's own column (the group spread along the lip:
+	// the corner on top is then further than 95 cm), and, whatever the route says, when it has been held up for a
+	// moment by a ledge in front that its jump clears (LedgeAhead: a lip the grid did not join, a step the movement
+	// would not take): the safety net, never the plan.
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	const bool bHopAhead = HopAhead();
+	float LedgeUp = 0.f;
+	if (Move->IsMovingOnGround() && !Dir.IsNearlyZero())
 	{
-		Jump();
+		const float Along = float(FVector2D::DotProduct(FVector2D(Move->Velocity), Dir));
+		LedgeHeld = Along < Move->GetMaxSpeed() * 0.3f ? LedgeHeld + DeltaSeconds : 0.f;
+		const float Now = GetWorld()->GetTimeSeconds();
+		const bool bPlanned = bHopAhead && (FVector::DistSquared2D(Waypoints[0], GetFeet()) < FMath::Square(95.f) || (LedgeHeld > 0.1f && LedgeAhead(Dir, LedgeUp)));
+		const bool bHeld = !bPlanned && LedgeHeld > 0.35f && Now - LedgeJumpAt > 0.9f && LedgeAhead(Dir, LedgeUp);
+		if ((bPlanned || bHeld) && CanHop() && CanJump())
+		{
+			Jump();
+			LedgeJumpAt = Now;
+			LedgeHeld = 0.f;
+			static const IConsoleVariable* BattleLog = IConsoleManager::Get().FindConsoleVariable(TEXT("vl.BattleLog"));
+			if (bHeld || (BattleLog && BattleLog->GetInt() != 0))
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("%s jumps %s at %.0f %.0f %.0f (%s)"), *DisplayName, bHeld ? TEXT("a ledge it was held up by") : TEXT("the ledge on its route"),
+					GetFeet().X, GetFeet().Y, GetFeet().Z, LedgeUp > 0.f ? *FString::Printf(TEXT("%.0f cm up"), LedgeUp) : TEXT("the hop's corner"));
+			}
+		}
 	}
-	FVector2D Dir = (FVector2D(Waypoints[0]) - Pos).GetSafeNormal();
+	else
+	{
+		LedgeHeld = 0.f;
+	}
 	// keep a little apart from the others on the way (their capsules would only block each other)
 	const float Personal = 115.f;
 	// (B: only the units of the cells round it, from the battle's spatial hash, in the registry's order; the rules
@@ -962,7 +989,9 @@ bool AVLKing::AutoSteer(float DeltaSeconds, FVector& OutWish)
 			// sideways rather than back: two walking the same way pass, they do not push each other off the road
 			FVector2D Push = Away / D;
 			Push -= Dir * FMath::Min(FVector2D::DotProduct(Push, Dir), 0.f) * 0.7f;
-			Dir += Push * (1.f - D / Personal) * 0.8f;
+			// (jumpfix, the owner's "padding": at a ledge it is about to jump, the ones crowding behind and beside it no
+			// longer push it off the lip along the face; it goes up, and they follow)
+			Dir += Push * (1.f - D / Personal) * (bHopAhead ? 0.2f : 0.8f);
 		}
 	}
 	// (2026-12-03, the warm-ups' "Velocity contains NaN" ensure: Dir is not made a unit again between the others, so
@@ -998,9 +1027,66 @@ bool AVLKing::HopAhead() const
 	{
 		return false;
 	}
+	// (jumpfix: measured from the floor it stands on. The capsule floats a couple of centimetres over it
+	// (CurrentFloor.FloorDist), so from its feet the commonest hop of the voxel ground, 62.5 cm (a block and an eighth),
+	// read 60.4, under the old MaxStepHeight + 4: no hop, and a step the movement does not take either. Lanternwick
+	// Vale's small bridge: seven of eight swordsmen stood against its stair's first riser until they gave up.)
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
 	const FVector Feet = GetFeet();
-	const float Up = float(Waypoints[0].Z - Feet.Z);
-	return Up > GetCharacterMovement()->MaxStepHeight + 4.f && Up < 200.f && FVector::DistSquared2D(Waypoints[0], Feet) < FMath::Square(130.f);
+	const float Floor = float(Feet.Z) - (Move->IsMovingOnGround() && Move->CurrentFloor.bBlockingHit ? Move->CurrentFloor.FloorDist : 0.f);
+	const float Up = float(Waypoints[0].Z) - Floor;
+	return Up > Move->MaxStepHeight + 1.f && Up < 200.f && FVector::DistSquared2D(Waypoints[0], Feet) < FMath::Square(130.f);
+}
+
+bool AVLKing::LedgeAhead(const FVector2D& Dir, float& OutUp) const
+{
+	// a face right in front of its capsule, at its knees; a floor on top of it within its jump (with a hand to spare)
+	// and higher than a step; room for its body up there. Against what stops a unit's capsule (the Pawn channel: the
+	// level, the hidden blockers round the decor, the water and edge walls), its own body aside. A troop standing
+	// there is no ledge (its head is out of reach)
+	OutUp = 0.f;
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	const UCapsuleComponent* Cap = GetCapsuleComponent();
+	UWorld* World = GetWorld();
+	if (!Move || !Cap || !World || Dir.IsNearlyZero() || Move->JumpZVelocity <= 0.f)
+	{
+		return false;
+	}
+	const float Radius = Cap->GetScaledCapsuleRadius(), Half = Cap->GetScaledCapsuleHalfHeight();
+	const float Gravity = FMath::Max(FMath::Abs(Move->GetGravityZ()), 1.f);
+	const float Reach = FMath::Square(Move->JumpZVelocity) / (2.f * Gravity) - 8.f;
+	const FVector Feet = GetFeet();
+	const float Floor = float(Feet.Z) - (Move->CurrentFloor.bBlockingHit ? Move->CurrentFloor.FloorDist : 0.f);
+	const FVector D(Dir.GetSafeNormal(), 0.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLLedgeAhead), false, this);
+	FHitResult Face;
+	const FVector Knee(Feet.X, Feet.Y, Floor + 30.f);
+	if (!World->LineTraceSingleByChannel(Face, Knee, Knee + D * (Radius + 30.f), ECC_Pawn, Params) || Face.bStartPenetrating
+		|| FMath::Abs(Face.ImpactNormal.Z) > 0.5f || Cast<APawn>(Face.GetActor()))
+	{
+		return false;
+	}
+	const FVector Over = Face.ImpactPoint + D * (Radius * 0.6f);
+	FHitResult Top;
+	if (!World->LineTraceSingleByChannel(Top, FVector(Over.X, Over.Y, Floor + Reach + 40.f), FVector(Over.X, Over.Y, Floor + 20.f), ECC_Pawn, Params)
+		|| Top.bStartPenetrating || Top.ImpactNormal.Z < 0.7f || Cast<APawn>(Top.GetActor()))
+	{
+		return false;
+	}
+	const float Up = float(Top.ImpactPoint.Z) - Floor;
+	if (Up <= Move->MaxStepHeight - 6.f || Up > Reach)
+	{
+		return false;
+	}
+	// its body on top, a little in from the lip
+	FCollisionQueryParams Body(SCENE_QUERY_STAT(VLLedgeRoom), false, this);
+	const FVector Stand(Over.X, Over.Y, Top.ImpactPoint.Z + Half + 4.f);
+	if (World->OverlapBlockingTestByChannel(Stand, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius * 0.9f, Half), Body))
+	{
+		return false;
+	}
+	OutUp = Up;
+	return true;
 }
 
 void AVLKing::UpdateSafety(float DeltaSeconds)
