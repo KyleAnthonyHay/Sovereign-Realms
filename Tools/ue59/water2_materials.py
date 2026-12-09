@@ -144,7 +144,7 @@ float2 p = P.xy;
 // ---- a gentle swell: six crossing waves (world cm), their slopes summed, finer ripples among them; more of it the
 // more open the water is
 float2 g = float2(0.0, 0.0);
-float t = T * Speed;
+float t = T * Speed * (1.0 + 1.5 * fl * FlowSpeed);
 float amp = Slope * lerp(0.5, 1.0, open);
 static const float2 dir[6] = { float2(0.94, 0.34), float2(-0.42, 0.91), float2(0.71, -0.70), float2(-0.88, -0.47), float2(0.17, 0.98), float2(0.56, 0.83) };
 static const float len[6] = { 1.0, 0.63, 0.41, 0.27, 0.17, 0.11 };
@@ -155,11 +155,10 @@ for (int i = 0; i < 6; ++i)
     float a = lerp(amp, amp * Ripple, saturate((float)i / 3.0 - 0.34));
     g += dir[i] * (a * cos(dot(dir[i], p) * k - t * w + (float)i * 1.7));
 }
-// ---- a river: two trains of ripples carried down the current
-float al = dot(p, fdir), ac = dot(p, fside);
-float r1 = cos(al * 0.045 - T * FlowSpeed * 2.6 + sin(ac * 0.021) * 1.7);
-float r2 = cos(al * 0.083 - T * FlowSpeed * 3.9 + sin(ac * 0.047 + 1.3) * 1.3);
-g += fdir * ((r1 * 0.6 + r2 * 0.4) * FlowSlope * fl);
+// ---- a river: the same ripples, quicker and a little steeper the faster it runs. (Not wave trains laid along the
+// current: their phase was the place along the map's direction of flow, which the map holds in 8 bits a 1.25 m cell,
+// so every step of that direction was a crease in the surface, a thin bright line running down the river.)
+g *= 1.0 + FlowSlope * 8.0 * fl;
 // ---- nearby simulations (Niagara Fluids' shallow water, UVLWaterGen2): the simulated surface's normals inside its
 // patch, fading to nothing at the patch's edge
 float2 u0 = (p - SimRect0.xy) * SimRect0.zw;
@@ -200,12 +199,15 @@ float front = smoothstep(0.0, 0.1, wv) * (1.0 - smoothstep(0.1, 0.55, wv));
 // none: its fronts follow the shore's distance, and in a river they were thin white lines down its middle)
 float wash = front * (1.0 - smoothstep(WashReach * 0.35, WashReach, d)) * saturate((open - 0.25) * 6.0) * (1.0 - smoothstep(0.02, 0.12, fl)) * (0.06 + 1.25 * lace) * Wash;
 // ---- a river: streaks of foam carried by the current
+// (the lace carried along the map's flow in two phases half a cycle apart, each fading out as it has run its length
+// and starting again: no place's pattern depends on the direction's exact value, so no seams where it steps)
 float2 q = p / StreakSize;
-float sa = dot(q, fdir), sc = dot(q, fside);
-float s1 = Texture2DSample(Lace, LaceSampler, float2(sa * 0.3 - T * FlowRate, sc)).r;
-float s2 = Texture2DSample(Lace, LaceSampler, float2(sa * 0.3 - T * FlowRate * 1.31 + 0.5, sc * 1.4 + 0.31)).r;
+float ph0 = frac(T * FlowRate), ph1 = frac(T * FlowRate + 0.5);
+float s1 = Texture2DSample(Lace, LaceSampler, q - flow * (ph0 * 0.6)).r * Texture2DSample(Lace, LaceSampler, q * 1.7 + 0.31 - flow * (ph0 * 0.9)).r;
+float s2 = Texture2DSample(Lace, LaceSampler, q + 0.5 - flow * (ph1 * 0.6)).r * Texture2DSample(Lace, LaceSampler, q * 1.7 + 0.83 - flow * (ph1 * 0.9)).r;
+float sblend = lerp(s1, s2, abs(1.0 - 2.0 * ph0));
 // (near the camera only: from the RTS view they are finer than a pixel and would be a grey veil)
-float streak = saturate((s1 * s2 - StreakFloor) * 5.0) * fl * Streaks * (1.0 - smoothstep(3500.0, 9000.0, PixelZ));
+float streak = saturate((sblend - StreakFloor) * 5.0) * fl * Streaks * (1.0 - smoothstep(3500.0, 9000.0, PixelZ));
 Foam = saturate(edge + band + wash + streak) * TopFoam;
 Rough = lerp(Roughness, 0.6, Foam);
 return normalize(float3(-g.x, -g.y, 1.0));
@@ -244,7 +246,7 @@ def water():
                   ("FlowSlope", g.scalar("FlowSlope", 0.05)), ("FlowSpeed", g.scalar("FlowSpeed", 1.0)),
                   ("Contact", g.scalar("Contact", 34.0)), ("LaceSize", g.scalar("LaceSize", 520.0)), ("FoamWidth", g.scalar("FoamWidth", 110.0)),
                   ("WashGap", g.scalar("WashGap", 260.0)), ("WashRate", g.scalar("WashRate", 0.16)), ("WashReach", g.scalar("WashReach", 620.0)), ("Wash", g.scalar("Wash", 0.9)),
-                  ("StreakSize", g.scalar("StreakSize", 700.0)), ("FlowRate", g.scalar("FlowRate", 0.22)), ("StreakFloor", g.scalar("StreakFloor", 0.2)),
+                  ("StreakSize", g.scalar("StreakSize", 700.0)), ("FlowRate", g.scalar("FlowRate", 0.22)), ("StreakFloor", g.scalar("StreakFloor", 0.12)),
                   ("Streaks", g.scalar("Streaks", 0.55)), ("TopFoam", g.scalar("TopFoam", 0.9)),
                   ("Sim0", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex0", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("Sim1", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex1", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
