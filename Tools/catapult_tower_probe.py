@@ -23,7 +23,7 @@ fp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fp)
 
 ENGINE = re.compile(r"tower engine on (\S+) \(team (-?\d+)\) at V?\(?X=(-?[\d.]+),? Y=(-?[\d.]+),? Z=(-?[\d.]+)\)? yaw (-?\d+)(?: BROKEN)?: (\w+)")
-RELOAD, WINDUP = 10.0, 0.9
+RELOAD, WINDUP = 9.0, 2.0
 OUT = None
 
 
@@ -68,8 +68,9 @@ def raise_tower(game, castle):
     """A second tower of the player's on open ground, 140 m from the castle toward the map's middle (out of its watch
     towers' reach): laid as the build menu lays one (vl.Build: paid, a Builder sent), then finished at once. Returns it."""
     d = math.hypot(castle["x"], castle["y"]) or 1.0
-    for far in (8500.0, 9500.0, 10500.0, 12000.0):
-        px, py = castle["x"] - castle["x"] / d * far, castle["y"] - castle["y"] / d * far
+    base = math.atan2(-castle["y"], -castle["x"])
+    for far, turn in [(f, t) for f in (8500.0, 9500.0, 10500.0, 7500.0, 12000.0) for t in (0.0, 0.35, -0.35, 0.7, -0.7)]:
+        px, py = castle["x"] + math.cos(base + turn) * far, castle["y"] + math.sin(base + turn) * far
         since = game.size()
         game.send("vl.Build cat %.0f %.0f 0 near" % (px, py))
         time.sleep(1.5)
@@ -91,8 +92,8 @@ def look(game, b, tag=""):
     """The tower at the reference's angle, from eight sides, and close: its foot and its crown from four sides."""
     e = engine_of(game, b)
     front = e["yaw"]                    # (with no mark it faces out of the tower's front)
-    mid = (b["x"], b["y"], b["z"] + 420.0)
-    view(game, mid, 5200, -27, front + 180.0 + 20.0, fov=30.0)
+    mid = (b["x"], b["y"], b["z"] + 600.0)
+    view(game, mid, 6000, -27, front + 180.0 + 20.0, fov=30.0)
     time.sleep(1.5)
     shot(game, tag + "ref")
     if tag:
@@ -129,57 +130,88 @@ def fire(game, b, foe_team):
         game.send("vl.SpawnTeam Archer %d %.0f %.0f %d" % (foe_team, x - 200, y - 65, n))
         return x, y
 
-    def close(pitch=-16, off=-48, dist=720, up=95):
-        now = engine_of(game, b)
-        view(game, deck, dist, pitch, now["yaw"] + off, fov=40.0, up=up)
-        return now
+    facing = [e["yaw"]]
 
+    def close(pitch=-18, off=-52, dist=1250, up=190, ask=False):
+        # (ask: where the engine faces now, which takes a second; else as it last was: it holds its mark while it reloads)
+        if ask:
+            facing[0] = engine_of(game, b)["yaw"]
+        view(game, deck, dist, pitch, facing[0] + off, fov=40.0, up=up)
+
+    def at(share):
+        time.sleep(max(0.0, t0 + RELOAD * share - time.time()))
+
+    # at rest, before any foe: the arm raised, the boulder burning (close, and from above)
+    close()
+    time.sleep(1.0)
+    shot(game, "engine_rest")
+    close(pitch=-38, off=-140, dist=1500, up=150)
+    time.sleep(0.5)
+    shot(game, "engine_rest_b")
     since = game.size()
     began = time.time()
     foes()
+    wait_for(game, r"its mark is VLTroop", since, 30.0)
+    time.sleep(1.2)
+    close(ask=True)
+    shot(game, "winddown")
     t0 = wait_for(game, r"looses at", since, 40.0)
+    time.sleep(0.08)
+    shot(game, "throw")
+    time.sleep(0.35)
+    shot(game, "recoil")
     landed = wait_for(game, r"stone lands at", since, 10.0)
     print("first shot: %.1f s from the foes' coming to the throw, %.1f s in the air" % (t0 - began, landed - t0))
     print("  ", re.findall(r"stone lands at.*", game.text(since))[-1][:200])
-    close()
-    time.sleep(max(0.0, t0 + RELOAD * 0.33 - time.time()))
+    close(ask=True)
+    at(0.24)
     shot(game, "wind")
-    time.sleep(max(0.0, t0 + RELOAD * 0.42 - time.time()))
-    foes(0.3)                                                    # (so it has a mark as the shot is laid in: it is lit there)
-    time.sleep(max(0.0, t0 + RELOAD * 0.745 - time.time()))
-    close(off=-100, dist=640)
+    at(0.30)
+    foes(0.3)                                                    # (a mark while it reloads)
+    at(0.50)
+    close(off=-150, dist=1150)
     shot(game, "pick")
-    time.sleep(max(0.0, t0 + RELOAD * 0.875 - time.time()))
+    at(0.60)
+    close(off=-95, dist=1250)
+    shot(game, "carry")
+    at(0.725)
     shot(game, "lift")
-    since = game.size()
-    view(game, (b["x"], b["y"], b["z"] + 420.0), 5200, -27, e["yaw"] + 180.0 + 20.0, fov=30.0)       # the reference's angle, the shot burning
-    time.sleep(max(0.0, t0 + RELOAD * 0.94 - time.time()))
-    shot(game, "ref_lit")
-    close()
-    time.sleep(max(0.0, t0 + RELOAD * 0.985 - time.time()))
+    at(0.80)
     shot(game, "lit")
-    t1 = wait_for(game, r"looses at", since, 30.0)
-    time.sleep(0.10)
-    shot(game, "throw")
-    time.sleep(0.5)
-    shot(game, "recoil")
-    wait_for(game, r"stone lands at", since, 10.0)
-    # the next one from afar, the tower and where the shot comes down in one picture: the shot in the air, the blast
-    time.sleep(max(0.0, t1 + RELOAD * 0.45 - time.time()))
+    at(0.93)
+    close()
+    shot(game, "raise")
     since = game.size()
-    fx, fy = foes(-0.3, 10)
-    wait_for(game, r"looses at", since, 60.0)
-    aim = re.findall(r"looses at V\(X=(-?[\d.]+), Y=(-?[\d.]+)", game.text(since))[-1]
-    fx, fy = float(aim[0]), float(aim[1])
-    # (from behind and above the tower, along the shot's way: the engine, the shot going, where it comes down)
-    view(game, (b["x"], b["y"], b["z"] + 900.0), 3000, -21, math.degrees(math.atan2(fy - b["y"], fx - b["x"])) + 9.0, fov=50.0)
-    time.sleep(0.9)
-    shot(game, "flight")
-    wait_for(game, r"stone lands at", since, 10.0)
-    time.sleep(0.12)
-    shot(game, "blast")
+    # the reference's angle while it winds down for the next one: the fluid flame on the boulder
+    view(game, (b["x"], b["y"], b["z"] + 600.0), 6000, -27, e["yaw"] + 180.0 + 20.0, fov=30.0)
+    wait_for(game, r"its mark is VLTroop|looses at", since, 30.0)
+    time.sleep(0.6)
+    shot(game, "ref_firing")
+    t1 = wait_for(game, r"looses at", since, 40.0)
     time.sleep(0.45)
+    shot(game, "ref_thrown")
+    wait_for(game, r"stone lands at", since, 10.0)
+    # the next one from behind and above the tower, along the boulder's way: in the air, the blast
+    time.sleep(max(0.0, t1 + RELOAD * 0.35 - time.time()))
+    since = game.size()
+    foes(0.5, 10, far=4300.0)
+    wait_for(game, r"looses at", since, 60.0)
+    aim = re.findall(r"looses at V\(X=(-?[\d.]+), Y=(-?[\d.]+), Z=(-?[\d.]+)", game.text(since))[-1]
+    fx, fy, fz = float(aim[0]), float(aim[1]), float(aim[2])
+    view(game, (b["x"], b["y"], b["z"] + 950.0), 3200, -20, math.degrees(math.atan2(fy - b["y"], fx - b["x"])) + 8.0, fov=52.0)
+    time.sleep(0.55)
+    shot(game, "flight")
+    time.sleep(0.5)
+    shot(game, "flight2")
+    # the blast, close: from 22 m off, looking down at where it lands
+    view(game, (fx, fy, fz + 150.0), 3400, -58, math.degrees(math.atan2(fy - b["y"], fx - b["x"])) + 35.0, fov=45.0)
+    wait_for(game, r"stone lands at", since, 10.0)
+    time.sleep(0.10)
+    shot(game, "blast")
+    time.sleep(0.35)
     shot(game, "blast2")
+    time.sleep(0.8)
+    shot(game, "blast3")
     for line in re.findall(r"stone lands at.*|looses at.*|its mark is.*", game.text(0))[-10:]:
         print("  ", line[:200])
     for line in game.ask("vl.Catapult", 0.8).strip().splitlines():

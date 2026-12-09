@@ -50,12 +50,12 @@ R_SHAFT = 26                         # 6.5 m across
 R_DECK = 29                          # the plank deck inside the parapet (7.25 m across)
 R_PAR = 34                           # the parapet's outer face (8.5 m across)
 Z_RING = 45                          # the timber ring under the overhang starts here
-Z_STONE = 50                         # ... and the parapet's stone here
+Z_STONE = 51                         # ... and the parapet's stone here
 Z_DECK = 60                          # the deck's top: 7.5 m
 WALL_H = 4                           # the parapet's low wall above the deck (0.5 m), the crenels' sill
-MERLON_H = 10                        # the merlons' tops above the deck (1.25 m)
+MERLON_H = 9                         # the merlons' tops above the deck (1.25 m)
 N_MERLON = 16
-ENGINE_CLEAR = 2.45                  # metres round the deck's middle kept clear for the engine and its crewman
+ENGINE_CLEAR = 3.40                  # metres round the deck's middle kept clear for the engine and its crewman
 
 
 # ====================================================================================================== helpers
@@ -228,7 +228,7 @@ def base(v):
     are alike), the outer ones broken by gaps. Nothing in front of the door."""
     rng = np.random.default_rng(77)
     R, TH, Z = v._polar
-    rings = ((31, 18, 18.0, 0.0), (35, 13, 20.0, 0.05), (39, 8, 22.5, 0.12), (43, 4, 22.5, 0.24))
+    rings = ((31, 16, 18.0, 0.0), (35, 11, 20.0, 0.03), (39, 7, 22.5, 0.08), (43, 3, 22.5, 0.20))
     for k, (r1, h, sector, gap) in enumerate(rings):
         r0 = R_SHAFT - 1
         n = int(round(360.0 / sector))
@@ -237,7 +237,7 @@ def base(v):
             a = wrap(off + i * sector)
             if rng.random() < gap:
                 continue
-            hh = int(max(3, h + rng.integers(-1, 2) * 2))
+            hh = int(max(2, h + rng.integers(-1, 2)))
             rr = r1 + int(rng.integers(0, 2)) * 2
             # the door's bay: the inner rings stand back from it and stay low beside it
             front = abs(a) < 34
@@ -387,7 +387,7 @@ def crown(v):
         F.box(-0.5, 0.5, R_PAR - 1, R_PAR + 5, Z_DECK + 1, Z_DECK + 2, "metal", "iron")
         F.box(-0.5, 0.5, R_PAR, R_PAR + 1, Z_DECK - 2, Z_DECK + 1, "metal", "iron")
         x, y = F.voxel(0, R_PAR + 3.6)
-        hanging_lantern(v, x, y, Z_DECK - 8, glow_h=5)
+        hanging_lantern(v, x, y, Z_DECK - 6, glow_h=3)
         v.box(x, y, Z_DECK, x + 1, y + 1, Z_DECK + 1, "metal", "iron")
 
 
@@ -419,7 +419,7 @@ def pennants(v):
 # ====================================================================================================== clutter, ivy
 
 def deck_things(v):
-    """A barrel and a crate against the parapet at the back left, outside the engine's circle."""
+    """(Not used since the tower has its own engine: that fills the deck and turns on it, its barrel and crate with it.)"""
     for (ang, r, g) in ((-150, 25.0, K.barrel()), (-124, 25.2, crate(6)), (148, 25.6, crate(5))):
         F = Face(v, ang)
         x, y = F.voxel(0, r)
@@ -487,7 +487,6 @@ def build():
     door(v)
     crown(v)
     pennants(v)
-    deck_things(v)
     clutter(v)
     vines(v)
 
