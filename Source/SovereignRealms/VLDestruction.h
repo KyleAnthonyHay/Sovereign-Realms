@@ -158,6 +158,11 @@ private:
 		int32 State = 0;
 		TArray<TWeakObjectPtr<UNiagaraComponent>> Loops;
 		int32 Light = 0;                // its fire's light (UVLFX::AddFireLight), while it burns
+		int32 Ninja = 0;                // its fluid smoke and flame (UVLNinja::StartFire: the second-generation maps), while it has one
+		TWeakObjectPtr<UNiagaraComponent> FirstSmoke;      // the first roof's sprite column: what it shows while it has no fluid smoke
+		FVector SmokeAt = FVector::ZeroVector;             // where that smoke rises (the first roof)
+		float SmokeScale = 1.f;
+		float NinjaRetry = 0.f;         // seconds until it asks for a simulation again
 		FVector FireAt = FVector::ZeroVector;
 		// the fire itself: patches of flame on the building's own surface, which creep from one to the next
 		TArray<FPatch> Patches;

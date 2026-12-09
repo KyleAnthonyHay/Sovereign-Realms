@@ -1,0 +1,298 @@
+// Sovereign Realms: FluidNinja LIVE-2's simulations in the game (the second-generation maps only).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "VLNinja.generated.h"
+
+class AActor;
+class ULevelStreamingDynamic;
+class UMaterialInstanceDynamic;
+class UNiagaraComponent;
+class UNiagaraSystem;
+
+/** The kinds of simulation container the game keeps (each a few pooled NinjaLive actors of the template level). */
+UENUM()
+enum class EVLNinjaSim : uint8
+{
+	Fire,           // a flame and its smoke: a pane that faces the camera, 4 m
+	Smoke,          // a column of smoke: a pane that faces the camera, 16 m
+	Dust,           // a burst of dust in the air: a pane that faces the camera, 10 m
+	GroundDust,     // dust rolling out over the ground: flat on the ground, 15 m
+	Count
+};
+
+/** The particle sources that feed a simulation (Niagara systems of the product that write to its data channel). */
+UENUM()
+enum class EVLNinjaSrc : uint8
+{
+	Fire,           // a fire's fuel, looping
+	Smoke,          // a smoke column's source, looping
+	Burst,          // a burst thrown out all round, once
+	Puff,           // a small burst, once
+	Count
+};
+
+/** What a catapult's stone (or a falling section) struck: the dust takes its colour and character from it. */
+UENUM()
+enum class EVLNinjaSurface : uint8
+{
+	Dirt,           // open ground, a path, a field
+	Grass,          // a meadow: earth under the green
+	Sand,           // a beach
+	Stone,          // masonry: a castle, a tower, a wall; bare rock
+	Wood,           // timber buildings: pale splinters and old dust
+	Thatch,         // a thatched roof: straw-yellow chaff
+	Count
+};
+
+/** One kind of dust: how it looks and behaves (Project Settings > Game > Sovereign Realms: FluidNinja). */
+USTRUCT()
+struct FVLNinjaDust
+{
+	GENERATED_BODY()
+
+	/** The dust's colour where it is thick. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dust")
+	FLinearColor Dense = FLinearColor(0.42f, 0.36f, 0.28f);
+	/** ... and where it thins out. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dust")
+	FLinearColor Thin = FLinearColor(0.60f, 0.55f, 0.47f);
+	/** How much is thrown up (1: as the template is tuned). */
+	UPROPERTY(Config, EditAnywhere, Category = "Dust", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float Amount = 1.f;
+	/** How long it hangs (a scale of the burst's seconds). */
+	UPROPERTY(Config, EditAnywhere, Category = "Dust", meta = (ClampMin = "0.2", ClampMax = "4.0"))
+	float Linger = 1.f;
+};
+
+/** One user parameter of one of the product's particle sources, as the game plays it. */
+USTRUCT()
+struct FVLNinjaSourceValue
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Config, EditAnywhere, Category = "Source")
+	EVLNinjaSrc Source = EVLNinjaSrc::Burst;
+	/** The system's user parameter (`vl.Ninja` lists each source's, with the product's defaults). */
+	UPROPERTY(Config, EditAnywhere, Category = "Source")
+	FName Parameter;
+	UPROPERTY(Config, EditAnywhere, Category = "Source")
+	float Value = 1.f;
+};
+
+/**
+ * The tuning that is not a template's (Project Settings > Game > Sovereign Realms: FluidNinja; Config/DefaultGame.ini,
+ * [/Script/SovereignRealms.VLNinjaSettings]). A simulation's own look (its resolution, its fluid's behaviour, its output
+ * material) is its template's in /Game/FX/ninja/L_NinjaSetups: open that level, change the actor's Details, save.
+ * The console's `vl.Ninja.*` variables scale these at run time (VLNinja.cpp); `vl.Ninja.Enable 0` switches all of it off.
+ */
+UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Sovereign Realms: FluidNinja"))
+class SOVEREIGNREALMS_API UVLNinjaSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	UVLNinjaSettings();
+	virtual FName GetCategoryName() const override { return TEXT("Game"); }
+
+	// ---- a catapult's stone
+	/** The burst's size where a stone lands (1: the template's brush). */
+	UPROPERTY(Config, EditAnywhere, Category = "Impact", meta = (ClampMin = "0.2", ClampMax = "4.0"))
+	float ImpactSize = 1.f;
+	/** How much dust (a scale of every surface's Amount). */
+	UPROPERTY(Config, EditAnywhere, Category = "Impact", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float ImpactIntensity = 1.f;
+	/** Seconds a burst's container is held before it may be given to another place. */
+	UPROPERTY(Config, EditAnywhere, Category = "Impact", meta = (ClampMin = "1.0", ClampMax = "20.0"))
+	float ImpactSeconds = 6.f;
+	/** How much one burst differs from the next in size and amount (0: none; 0.3: by up to 30 %). */
+	UPROPERTY(Config, EditAnywhere, Category = "Impact", meta = (ClampMin = "0.0", ClampMax = "0.9"))
+	float ImpactVariation = 0.3f;
+	/** The dust of each surface, in EVLNinjaSurface's order: dirt, grass, sand, stone, wood, thatch. */
+	UPROPERTY(Config, EditAnywhere, Category = "Impact", EditFixedSize)
+	TArray<FVLNinjaDust> Surfaces;
+
+	// ---- a building on fire
+	/** The smoke of a damaged building: 1 as the template is tuned (its source's rate). */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float SmokeAmount = 1.f;
+	/** The fluid flame on a burning building's roof (its source's rate). */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float FlameAmount = 1.f;
+	/** Seconds the smoke is still simulated after its fire is out or its building has fallen (it thins and drifts off). */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "0.5", ClampMax = "30.0"))
+	float SmokeFade = 7.f;
+	/** The smoke's colour where it is thick, and where it thins out. */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire")
+	FLinearColor SmokeDense = FLinearColor(0.030f, 0.028f, 0.027f);
+	UPROPERTY(Config, EditAnywhere, Category = "Fire")
+	FLinearColor SmokeThin = FLinearColor(0.20f, 0.19f, 0.185f);
+
+	// ---- the particle sources (what feeds a simulation)
+	/** The product's sources played with these values of their user parameters (the rest: the product's defaults). */
+	UPROPERTY(Config, EditAnywhere, Category = "Sources")
+	TArray<FVLNinjaSourceValue> SourceValues;
+
+	// ---- the budget (all effects together)
+	/** Simulations running at once, of every kind together, in the overhead view. */
+	UPROPERTY(Config, EditAnywhere, Category = "Budget", meta = (ClampMin = "0", ClampMax = "16"))
+	int32 MaxSims = 8;
+	/** ... and in the on-foot views (the hero's camera, the first-person view): each fills more of the screen. */
+	UPROPERTY(Config, EditAnywhere, Category = "Budget", meta = (ClampMin = "0", ClampMax = "16"))
+	int32 MaxSimsOnFoot = 6;
+	/** Metres from the camera beyond which nothing is simulated (the sprite effects of /Game/FX/vfx are shown instead). */
+	UPROPERTY(Config, EditAnywhere, Category = "Budget", meta = (ClampMin = "10.0"))
+	float Distance = 260.f;
+	/** Of the budget, how many simulations are kept free for bursts (a stone's dust, a collapse): fires, which last,
+	 *  never take the last ones. */
+	UPROPERTY(Config, EditAnywhere, Category = "Budget", meta = (ClampMin = "0", ClampMax = "8"))
+	int32 KeptForBursts = 2;
+};
+
+/**
+ * FLUIDNINJA LIVE-2 IN THE GAME (the owner's brief, 2026-12-09; Docs/UE59/FLUIDNINJA.md). Only on a map whose
+ * FVLMap::Gen is 2 (VLMaps.h): everywhere else this does nothing and every effect is as it was.
+ *
+ * FluidNinja simulates a fluid on a small 2D grid (a "container": a NinjaLive actor) and draws it. The game does not
+ * make those actors: it has a TEMPLATE LEVEL, /Game/FX/ninja/L_NinjaSetups, in which a few containers of each kind
+ * stand, pasted from the product's demo levels and tuned (Tools/ninja/build_setups.py: the manual's own way of porting
+ * a setup). On a second-generation map that level is streamed in beside the map, far under it. Its containers are the
+ * POOL: when an effect is wanted, an idle container of the right kind is moved to the place and switched on, and a
+ * particle source of the product (a Niagara system that writes to its data channel) is played there: the stone's
+ * burst, a fire's fuel. When the effect is over the container goes back under the map, hidden and paused. So:
+ *   - the count of simulations is bounded by the level's contents and the budget below, never by the battle;
+ *   - nothing of the product is edited, and nothing of it is named here: what the level references is cooked with it;
+ *   - a look is retuned in the level, in the editor.
+ *
+ * Looks only. Nothing here moves, hurts or stops anything; nothing replicates and nothing is saved. Every game shows
+ * its own from what its own copy of the battle does (a stone landing, a building's health, a collapse), exactly as
+ * UVLFX and UVLDestruction do: the manual's "Ninja is not replicated".
+ *
+ * THE BUDGET: at most MaxSims containers run at once (MaxSimsOnFoot in the hero's views), none farther than Distance
+ * from the camera; an effect that gets no container is simply the sprite effect it always was (UVLFX). Idle
+ * containers are hidden and their simulation paused. `vl.Ninja` logs what runs.
+ *
+ * Console: `vl.Ninja` (what is loaded and running), `vl.Ninja show <Fire|Smoke|Dust|GroundDust> X Y Z [seconds]`,
+ * `vl.Ninja src <Fire|Smoke|Burst|Puff> X Y Z [seconds]`, `vl.Ninja impact X Y Z [surface]`, `vl.Ninja clear`,
+ * `vl.Ninja set <kind> <Property> <value>` (a property of that kind's containers' NinjaLiveComponent, as text: to
+ * try a tuning before it goes into the template level).
+ */
+UCLASS()
+class SOVEREIGNREALMS_API UVLNinja : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UVLNinja* Get(const UObject* WorldContext);
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLNinja, STATGROUP_Tickables); }
+	virtual void Deinitialize() override;
+
+	/** The template level is in, its containers were found and vl.Ninja.Enable is not 0: effects can be asked for. */
+	bool IsOn() const;
+
+	/** A catapult's stone came down at a point (Normal: out of what it struck). True: a burst of FluidNinja dust was
+	 *  shown there (the caller may then leave out its own sprite dust). */
+	bool Impact(const FVector& At, const FVector& Normal, EVLNinjaSurface Surface, float Big = 1.f);
+
+	/** A building smokes (bFlames: and burns) at a place on its roof: a column of fluid smoke rising from it and, if it
+	 *  burns, a fluid flame at its foot. Returns its handle (0: no simulation free, too far: the caller shows its
+	 *  sprite smoke instead). It runs until StopFire. Size: 1 a town building. */
+	int32 StartFire(const FVector& At, float Size, bool bFlames);
+	/** Its sources stop; the smoke already in the air is simulated for the settings' SmokeFade more, then its
+	 *  container is free again. The handle is cleared. */
+	void StopFire(int32& Fire);
+	bool HasFlames(int32 Fire) const;
+	/** Does that fire still run? Not when it was let go here: the camera left it out of reach, the budget shrank (the
+	 *  overhead view to the hero's), vl.Ninja.Enable 0. Its owner then shows its sprite smoke again. */
+	bool IsFire(int32 Fire) const;
+
+	/** A container of a kind put at a place for some seconds (tests, and the building blocks of the effects).
+	 *  Returns its handle (0: none free, too far, over the budget). bOutJoined: one of its kind already ran there and
+	 *  was given the place (its handle is returned): the new effect goes into the same fluid. */
+	int32 Show(EVLNinjaSim Kind, const FVector& At, float Seconds, bool* bOutJoined = nullptr);
+	/** The same by a template's name (its tag VLNinja.<Name> in the template level): also one the game has no kind for,
+	 *  put in the level to try it out (vl.Ninja show <Name> ...). */
+	int32 ShowNamed(FName Name, const FVector& At, float Seconds, bool* bOutJoined = nullptr);
+	/** Holds a container shown before for longer, or lets it go (Seconds 0: after its fade). */
+	void Keep(int32 Handle, float Seconds);
+	/** A particle source played at a place. Seconds > 0: a looping source, stopped after that long. Scale: how far and
+	 *  how fast it throws (its EmitSphereRadius and VeloMultiplier); Amount: how many particles (its SpawnRate). */
+	UNiagaraComponent* Source(EVLNinjaSrc Kind, const FVector& At, float Seconds = 0.f, float Scale = 1.f, float Amount = 1.f);
+	/** One of a source's user parameters, for every one played from now on (the product's: SpawnRate, LifeTime,
+	 *  VeloMultiplier, EmitSphereRadius ...: `vl.Ninja` lists them with their defaults). */
+	void SetSourceParameter(EVLNinjaSrc Kind, FName Parameter, float Value);
+
+	/** Two colours for a container's output material (the product's "Color 1" and "Color 2"). */
+	void Tint(int32 Handle, const FLinearColor& Dense, const FLinearColor& Thin);
+	/** A property of a kind's containers' NinjaLiveComponent set from text (vl.Ninja set). How many took it. */
+	int32 SetProperty(FName Name, const FString& Property, const FString& Value);
+
+	void LogStats() const;
+	int32 NumRunning() const;
+	static const TCHAR* NameOf(EVLNinjaSim Kind);
+	static const TCHAR* NameOf(EVLNinjaSrc Kind);
+	static const TCHAR* NameOf(EVLNinjaSurface Surface);
+
+private:
+	struct FSim
+	{
+		TWeakObjectPtr<AActor> Actor;
+		TWeakObjectPtr<UNiagaraComponent> Comp;
+		EVLNinjaSim Kind = EVLNinjaSim::Count;
+		FName Name;                             // its template's name (the tag VLNinja.<Name>)
+		FVector Home = FVector::ZeroVector;     // where it stands while idle (under the map)
+		FVector Extent = FVector(500.f);        // half its simulation area, cm
+		bool bCameraFacing = false;
+		int32 Handle = 0;                       // 0: idle
+		float Left = 0.f;                       // seconds until it is let go
+		double Since = 0.0;                     // when it was taken (world seconds)
+	};
+	struct FLoop
+	{
+		TWeakObjectPtr<UNiagaraComponent> Comp;
+		float Left = 0.f;
+	};
+	/** A building's fire: its smoke's container and source, its flame's container and source. */
+	struct FFire
+	{
+		int32 Id = 0;
+		int32 Smoke = 0, Flame = 0;
+		TWeakObjectPtr<UNiagaraComponent> SmokeSrc, FlameSrc;
+		FVector At = FVector::ZeroVector;
+	};
+
+	void Load();
+	void Collect();
+	void Park(FSim& S);
+	void DropFire(int32 Index);
+	void Wake(FSim& S, const FVector& At);
+	FSim* Find(int32 Handle);
+	/** An idle container of that kind, or one of that kind already running whose area holds the point. */
+	FSim* Take(FName Name, const FVector& At, bool& bOutShared);
+	UMaterialInstanceDynamic* OutputMaterial(const FSim& S) const;
+	bool Eye(FVector& Out, bool& bOutOnFoot) const;
+	int32 Budget(bool bOnFoot) const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULevelStreamingDynamic> Streaming;
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> Sources[int32(EVLNinjaSrc::Count)];
+	TArray<FSim> Sims;
+	TArray<FLoop> Loops;
+	TArray<FFire> Fires;
+	TMap<FName, float> SourceSet[int32(EVLNinjaSrc::Count)];
+	int32 NextFire = 1;
+	int32 FiresStarted = 0, FiresRefused = 0, FiresDropped = 0;
+	float CullClock = 0.f;
+	bool bTried = false, bReady = false;
+	int32 NextHandle = 1;
+	float LoadWait = 0.f;
+	// (what was done, for vl.Ninja and the report)
+	int32 Shown[int32(EVLNinjaSim::Count)] = {}, Refused[int32(EVLNinjaSim::Count)] = {}, Shared[int32(EVLNinjaSim::Count)] = {};
+	int32 Played[int32(EVLNinjaSrc::Count)] = {};
+	int32 MostRunning = 0;
+};

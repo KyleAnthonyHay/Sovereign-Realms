@@ -4,6 +4,8 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLFX.h"
+#include "VLGrid.h"
+#include "VLNinja.h"
 #include "NiagaraComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
@@ -56,6 +58,57 @@ namespace
 	FRotator Along(const FVector& Normal)
 	{
 		return FRotationMatrix::MakeFromZ(Normal.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector)).Rotator();
+	}
+
+	/** What a building's dust is like when a stone strikes it (UVLNinja: FluidNinja's dust on the second-generation maps). */
+	EVLNinjaSurface DustOf(EVLBuilding Kind)
+	{
+		return IsStone(Kind) ? EVLNinjaSurface::Stone : ((Kind == EVLBuilding::Granary || Kind == EVLBuilding::Farm) ? EVLNinjaSurface::Thatch : EVLNinjaSurface::Wood);
+	}
+
+	/** What the open ground is at a point, from the name of the material under it (the terrain is baked block meshes
+	 *  whose collision is their own faces: a trace knows the face, and so its material). False: water (no dust). */
+	bool GroundDust(const UObject* WorldContext, const FVector& At, EVLNinjaSurface& Out)
+	{
+		Out = EVLNinjaSurface::Dirt;
+		const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+		if (!World)
+		{
+			return false;
+		}
+		if (const UVLGrid* Grid = UVLGrid::Get(WorldContext); Grid && Grid->WaterLevelAt(At) > At.Z + 10.f)
+		{
+			return false;
+		}
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(VLGroundDust), true);
+		Params.bReturnFaceIndex = true;
+		FHitResult Hit;
+		if (!World->LineTraceSingleByChannel(Hit, At + FVector(0.f, 0.f, 250.f), At - FVector(0.f, 0.f, 250.f), ECC_Visibility, Params))
+		{
+			return true;
+		}
+		int32 Section = 0;
+		const UPrimitiveComponent* Comp = Hit.GetComponent();
+		const UMaterialInterface* Mat = Comp ? Comp->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section) : nullptr;
+		const FString Name = Mat ? Mat->GetName().ToLower() : FString();
+		auto Has = [&Name](std::initializer_list<const TCHAR*> Words)
+		{
+			for (const TCHAR* W : Words)
+			{
+				if (Name.Contains(W))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		Out = Has({ TEXT("sand"), TEXT("beach") }) ? EVLNinjaSurface::Sand
+			: Has({ TEXT("stone"), TEXT("rock"), TEXT("cobble"), TEXT("cliff"), TEXT("gravel"), TEXT("brick"), TEXT("slate"), TEXT("scree") }) ? EVLNinjaSurface::Stone
+			: Has({ TEXT("grass"), TEXT("moss"), TEXT("meadow"), TEXT("turf"), TEXT("leaf"), TEXT("flower") }) ? EVLNinjaSurface::Grass
+			: Has({ TEXT("plank"), TEXT("wood"), TEXT("beam"), TEXT("timber") }) ? EVLNinjaSurface::Wood
+			: EVLNinjaSurface::Dirt;
+		UE_LOG(LogSovereignRealms, Verbose, TEXT("fx: the ground at %s is %s (%s)"), *At.ToCompactString(), *Name, UVLNinja::NameOf(Out));
+		return true;
 	}
 }
 
@@ -599,6 +652,11 @@ void UVLDestruction::StopBurn(FBurn& Burn)
 	}
 	Burn.Loops.Reset();
 	Burn.State = 0;
+	if (UVLNinja* Ninja = UVLNinja::Get(this))
+	{
+		Ninja->StopFire(Burn.Ninja);       // (its sources stop; the smoke in the air thins out by itself)
+	}
+	Burn.Ninja = 0;
 	if (Fx)
 	{
 		Fx->RemoveFireLight(Burn.Light);
@@ -1096,9 +1154,32 @@ void UVLDestruction::StartBurn(FBurn& Burn, int32 State)
 	// by the footprint, smoothly, 0.6 for a hut of 6 m to 1.7 for a hall of 20 m (the system's User.Scale)
 	const FVector Foot = Comp->GetStaticMesh()->GetBoundingBox().GetSize();
 	const float SmokeScale = FMath::Clamp(FMath::Sqrt(float(Foot.X * Foot.Y)) / 1150.f, 0.6f, 1.7f);
+	// (the second-generation maps: the smoke is FluidNinja's, one column of fluid from the first roof, with a fluid
+	// flame at its foot while the building burns; the flames on the surface, the embers and the light are as ever. With
+	// no simulation free, or too far, the sprite columns as before)
+	UVLNinja* Ninja = UVLNinja::Get(this);
+	Burn.SmokeScale = SmokeScale;
+	Burn.NinjaRetry = 2.f;
+	if (Set->Roofs.Num() > 0)
+	{
+		Burn.SmokeAt = T.TransformPosition(Set->Roofs[0] + FVector(0.f, 0.f, State >= 2 ? 90.f : 20.f));
+		if (Ninja && Ninja->IsOn())
+		{
+			Burn.Ninja = Ninja->StartFire(Burn.SmokeAt, SmokeScale, State >= 2);
+		}
+	}
 	for (int32 i = 0; i < Set->Roofs.Num(); ++i)
 	{
+		if (i == 0 && Burn.Ninja != 0)
+		{
+			continue;
+		}
+		const int32 Before = Burn.Loops.Num();
 		Add(EVLFx::SmokeColumn, Set->Roofs[i] + FVector(0.f, 0.f, State >= 2 ? 90.f : 20.f), SmokeScale);
+		if (i == 0 && Burn.Loops.Num() > Before)
+		{
+			Burn.FirstSmoke = Burn.Loops.Last();
+		}
 	}
 	if (State >= 2)
 	{
@@ -1217,6 +1298,49 @@ void UVLDestruction::TickStates()
 			}
 		}
 	}
+	// the fluid smoke of the second-generation maps (UVLNinja), the nearest buildings first: one that lost its
+	// simulation (the camera left, the budget shrank) shows its sprite column again; one without asks again now and
+	// then, and gives its sprite column up when it gets one
+	if (UVLNinja* Ninja = UVLNinja::Get(this))
+	{
+		for (const FWant& W : Want)
+		{
+			FBurn* Have = Burning.FindByPredicate([&](const FBurn& X) { return X.Building.Get() == W.Building; });
+			if (!Have || Have->State <= 0 || Have->SmokeAt.IsZero())
+			{
+				continue;
+			}
+			if (Have->Ninja != 0 && !Ninja->IsFire(Have->Ninja))
+			{
+				Have->Ninja = 0;
+				Have->NinjaRetry = 3.f;
+				if (!Have->FirstSmoke.IsValid())
+				{
+					if (UNiagaraComponent* C = Fx->StartLoop(EVLFx::SmokeColumn, Have->SmokeAt, Have->SmokeScale))
+					{
+						Have->Loops.Add(C);
+						Have->FirstSmoke = C;
+					}
+				}
+			}
+			else if (Have->Ninja == 0 && Ninja->IsOn())
+			{
+				Have->NinjaRetry -= 0.2f;
+				if (Have->NinjaRetry <= 0.f)
+				{
+					Have->NinjaRetry = 2.f;
+					Have->Ninja = Ninja->StartFire(Have->SmokeAt, Have->SmokeScale, Have->State >= 2);
+					UNiagaraComponent* Sprite = Have->FirstSmoke.Get();
+					if (Have->Ninja != 0 && Sprite)
+					{
+						Have->Loops.RemoveAll([Sprite](const TWeakObjectPtr<UNiagaraComponent>& L) { return L.Get() == Sprite; });
+						Fx->StopLoop(Sprite);
+						Have->FirstSmoke = nullptr;
+					}
+				}
+			}
+		}
+	}
 	// how many patches of flame each burning building should have: by its size and how far gone it is, the nearest first
 	// out of the budget (every burning building keeps two)
 	int32 Budget = FMath::Max(CVarStatePatches.GetValueOnGameThread(), 0);
@@ -1327,9 +1451,17 @@ FVector UVLDestruction::StoneHit(const UObject* WorldContext, AActor* Building, 
 	}
 	const UVLBattle* Battle = UVLBattle::Get(WorldContext);
 	const FVLBuildingState* B = (Battle && Building) ? Battle->FindBuilding(Building) : nullptr;
+	// (the second-generation maps: FluidNinja's dust rises from what was struck, in its colour; the lumps, chips and
+	// clods below are the solid part of the same blow)
+	UVLNinja* Ninja = UVLNinja::Get(WorldContext);
 	if (!B)
 	{
 		Fx->Burst(EVLFx::ImpactDirt, At + FVector(0.f, 0.f, 10.f), FRotator::ZeroRotator, 1.5f);
+		EVLNinjaSurface Ground = EVLNinjaSurface::Dirt;
+		if (Ninja && Ninja->IsOn() && GroundDust(WorldContext, At, Ground))
+		{
+			Ninja->Impact(At, FVector::UpVector, Ground);
+		}
 		return At;
 	}
 	// where it met the building: the roof or the wall top over the point it was thrown at (which is inside the walls)
@@ -1374,6 +1506,10 @@ FVector UVLDestruction::StoneHit(const UObject* WorldContext, AActor* Building, 
 		: FLinearColor(0.10f, 0.20f, 0.07f);                                                                                                // green tiles
 	Fx->BurstTinted(EVLFx::DebrisBurst, P + N * 20.f, Along(N), Walls, Roof);
 	Fx->Burst(IsStone(B->Kind) ? EVLFx::ImpactStone : EVLFx::ImpactWood, P + N * 20.f, Along(N), 1.6f);
+	if (Ninja && Ninja->IsOn())
+	{
+		Ninja->Impact(P, N, DustOf(B->Kind));
+	}
 	return P;
 }
 
