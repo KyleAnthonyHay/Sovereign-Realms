@@ -1,0 +1,23 @@
+{
+ "name": "SM_CatTower_Boulder",
+ "quads": 246,
+ "slots": [
+  "ember",
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.427,
+   -0.447,
+   -0.47
+  ],
+  [
+   0.515,
+   0.469,
+   0.513
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

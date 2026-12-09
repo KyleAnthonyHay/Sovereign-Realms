@@ -5,7 +5,7 @@
   {
    "name": "SM_CatapultTower_BrkBase",
    "falls": false,
-   "triangles": 9924,
+   "triangles": 9744,
    "caps": 0,
    "bounds": [
     [
@@ -23,8 +23,8 @@
   {
    "name": "SM_CatapultTower_Brk1",
    "falls": true,
-   "triangles": 27788,
-   "caps": 41,
+   "triangles": 27176,
+   "caps": 39,
    "bounds": [
     [
      -5.0,
@@ -42,8 +42,8 @@
   {
    "name": "SM_CatapultTower_Brk2",
    "falls": true,
-   "triangles": 16952,
-   "caps": 119,
+   "triangles": 16954,
+   "caps": 117,
    "bounds": [
     [
      -4.25,
@@ -61,7 +61,7 @@
   {
    "name": "SM_CatapultTower_Brk3",
    "falls": true,
-   "triangles": 39580,
+   "triangles": 38164,
    "caps": 78,
    "bounds": [
     [
@@ -72,7 +72,7 @@
     [
      4.5075,
      4.5075,
-     8.75
+     8.625
     ]
    ],
    "layer": 2

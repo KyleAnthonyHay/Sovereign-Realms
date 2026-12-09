@@ -1,0 +1,28 @@
+{
+ "name": "SM_CatTower_Shot",
+ "quads": 163,
+ "slots": [
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.525,
+   -0.456,
+   -0.435
+  ],
+  [
+   0.522,
+   0.508,
+   0.492
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Shot",
+ "pivot": [
+  -1.25,
+  -0.98,
+  0.755
+ ]
+}

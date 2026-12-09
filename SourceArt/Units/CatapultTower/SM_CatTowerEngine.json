@@ -1,0 +1,185 @@
+{
+ "height": 2.0,
+ "radius": 0.8,
+ "mesh_yaw": -90.0,
+ "stride": 2.5,
+ "kind": "machine",
+ "parts": {
+  "Body": {
+   "mesh": "",
+   "pivot": [
+    0.0,
+    0.0,
+    0.6
+   ],
+   "parent": ""
+  },
+  "Chest": {
+   "mesh": "",
+   "pivot": [
+    0.0,
+    0.0,
+    1.2
+   ],
+   "parent": "Body"
+  },
+  "Chassis": {
+   "mesh": "SM_CatTower_Chassis",
+   "pivot": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "parent": ""
+  },
+  "Arm": {
+   "mesh": "SM_CatTower_Arm",
+   "pivot": [
+    0.0,
+    -0.45,
+    2.35
+   ],
+   "parent": "Chassis"
+  },
+  "Stone": {
+   "mesh": "SM_CatTower_Stone",
+   "pivot": [
+    0.0,
+    -0.45,
+    2.35
+   ],
+   "parent": "Arm"
+  },
+  "Embers": {
+   "mesh": "SM_CatTower_Embers",
+   "pivot": [
+    0.0,
+    -0.45,
+    2.35
+   ],
+   "parent": "Arm"
+  },
+  "Bucket": {
+   "mesh": "",
+   "pivot": [
+    0.0,
+    2.5,
+    2.865
+   ],
+   "parent": "Arm"
+  },
+  "RopeTie": {
+   "mesh": "",
+   "pivot": [
+    0.0,
+    1.7,
+    2.2
+   ],
+   "parent": "Arm"
+  },
+  "Rope": {
+   "mesh": "SM_CatTower_Rope",
+   "pivot": [
+    0.0,
+    1.25,
+    1.19
+   ],
+   "parent": "Chassis"
+  },
+  "Crank": {
+   "mesh": "SM_CatTower_Crank",
+   "pivot": [
+    -1.1,
+    1.25,
+    0.98
+   ],
+   "parent": "Chassis"
+  },
+  "CrankGrip": {
+   "mesh": "",
+   "pivot": [
+    -1.36,
+    1.25,
+    1.28
+   ],
+   "parent": "Crank"
+  },
+  "Lever": {
+   "mesh": "SM_CatTower_Lever",
+   "pivot": [
+    -0.78,
+    1.9,
+    0.54
+   ],
+   "parent": "Chassis"
+  },
+  "LeverGrip": {
+   "mesh": "",
+   "pivot": [
+    -0.78,
+    1.9,
+    1.39
+   ],
+   "parent": "Lever"
+  },
+  "Pile": {
+   "mesh": "",
+   "pivot": [
+    -1.25,
+    -0.98,
+    0.755
+   ],
+   "parent": "Chassis"
+  },
+  "StandCrank": {
+   "mesh": "",
+   "pivot": [
+    -1.42,
+    2.02,
+    0.0
+   ],
+   "parent": ""
+  },
+  "StandPile": {
+   "mesh": "",
+   "pivot": [
+    -1.95,
+    -0.62,
+    0.0
+   ],
+   "parent": ""
+  },
+  "StandLoad": {
+   "mesh": "",
+   "pivot": [
+    -1.32,
+    2.3,
+    0.0
+   ],
+   "parent": ""
+  },
+  "Shot": {
+   "mesh": "SM_CatTower_Shot",
+   "pivot": [
+    -1.25,
+    -0.98,
+    0.755
+   ],
+   "parent": ""
+  }
+ },
+ "arm": {
+  "rest": 28.0,
+  "cocked": -24.0,
+  "loosed": 78.0,
+  "reach": 2.95
+ },
+ "rope": {
+  "length": 1.0,
+  "on_arm": 2.15
+ },
+ "crank_radius": 0.3,
+ "boulder": 0.95,
+ "table_radius": 2.45,
+ "shot": "SM_CatTower_Boulder"
+}

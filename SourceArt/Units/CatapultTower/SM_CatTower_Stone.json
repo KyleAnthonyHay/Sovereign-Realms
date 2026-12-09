@@ -1,0 +1,28 @@
+{
+ "name": "SM_CatTower_Stone",
+ "quads": 155,
+ "slots": [
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.463,
+   2.508,
+   0.044
+  ],
+  [
+   0.458,
+   3.397,
+   1.007
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Stone",
+ "pivot": [
+  0.0,
+  -0.45,
+  2.35
+ ]
+}

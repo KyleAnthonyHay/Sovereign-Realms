@@ -1,0 +1,28 @@
+{
+ "name": "SM_CatTower_Rope",
+ "quads": 48,
+ "slots": [
+  "rope"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.035,
+   -0.035,
+   0.0
+  ],
+  [
+   0.035,
+   0.035,
+   1.0
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Rope",
+ "pivot": [
+  0.0,
+  1.25,
+  1.19
+ ]
+}

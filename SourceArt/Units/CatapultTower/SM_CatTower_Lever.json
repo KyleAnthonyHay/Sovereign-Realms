@@ -1,0 +1,30 @@
+{
+ "name": "SM_CatTower_Lever",
+ "quads": 24,
+ "slots": [
+  "metal",
+  "rope",
+  "wood_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.052,
+   -0.065,
+   0.0
+  ],
+  [
+   0.052,
+   0.065,
+   0.985
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Lever",
+ "pivot": [
+  -0.78,
+  1.9,
+  0.54
+ ]
+}

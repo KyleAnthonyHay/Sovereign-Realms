@@ -1,0 +1,29 @@
+{
+ "name": "SM_CatTower_Crank",
+ "quads": 30,
+ "slots": [
+  "metal",
+  "wood"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.482,
+   -0.085,
+   -0.085
+  ],
+  [
+   0.01,
+   0.085,
+   0.355
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "Crank",
+ "pivot": [
+  -1.1,
+  1.25,
+  0.98
+ ]
+}
