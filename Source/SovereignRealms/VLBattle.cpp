@@ -1399,6 +1399,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 			bool bBusy = false;
 			CombatTarget(F, &bBusy);
 			if (!bBusy && !InPlayersHands(F) && (!F->HasOrder() || F->bAttackMove) && !F->IsHolding() && !F->IsSiege() && UVLCommand::CanAttack(F)
+				&& (!F->IsHoldGuard() || CanPursue(F, Striker))          // (a blade holding its ground: within its half-view round its post)
 				&& DistanceTo(Target, F->GetFeet()) < VLRules::ResponseRadius && DistanceTo(Striker, F->GetFeet()) <= F->KindRules().Acquire
 				&& (!Command || Command->FollowAllowsFight(F, Striker)))       // (following: only close to its leader)
 			{
@@ -3013,7 +3014,9 @@ void UVLBattle::PermittedArea(const AVLKing* U, FVector& OutCentre, float& OutRa
 	{
 		OutCentre = U->GetFeet();
 	}
-	OutRadius = U->IsHolding() ? 150.f : (U->Stance == EVLStance::Defensive ? GuardRadius(U) : VLRules::AggressiveLeash);
+	OutRadius = U->IsHolding() ? 150.f
+		: U->IsHoldGuard() ? GuardRadius(U) * VLRules::HoldGuardShare      // (a blade holding its ground: half its view, 2026-12-09)
+		: (U->Stance == EVLStance::Defensive ? GuardRadius(U) : VLRules::AggressiveLeash);
 }
 
 bool UVLBattle::IsInPermittedArea(const AVLKing* U, const FVector& Point, float Extra) const
@@ -3195,7 +3198,8 @@ void UVLBattle::TickAutoCombat(float Dt)
 		const float Sight = U->IsGarrisoned() ? BowReach : R.Acquire;
 		const float Reach = U->IsRanged() ? BowReach : 240.f;
 		// GUARD (defensive): what it sees, within its guard area round its anchor (Accept: CanPursue, GuardRadius)
-		const bool bDefensive = U->Stance == EVLStance::Defensive && !U->IsGarrisoned();
+		// (a blade holding its ground is a Guard with half the area: AVLKing::IsHoldGuard, PermittedArea)
+		const bool bDefensive = (U->Stance == EVLStance::Defensive || U->IsHoldGuard()) && !U->IsGarrisoned();
 		const float DefRange = Sight;
 		// RETALIATION's view: how far it sees, as the fog of war has it on flat ground (an eye 20 m up looking down at
 		// 30 degrees: 34.6 m for a swordsman; archers and Jonathan x1.15, the Spy x2, by FTroop::Sight)
@@ -3856,7 +3860,7 @@ void UVLBattle::TickCohesion(float Dt)
 			TArray<FVector> RoutePoints;
 			bool bLoop = false;
 			int32 RouteNext = 0;
-			if (C.bApart || B.bFighting || M->IsOnOrder() || M->Stance != EVLStance::Aggressive || M->IsHolding() || M->KindId() == EVLUnitKind::King || InPlayersHands(M)
+			if (C.bApart || B.bFighting || M->IsOnOrder() || M->Stance != EVLStance::Aggressive || M->IsHoldStance() || M->KindId() == EVLUnitKind::King || InPlayersHands(M)
 				|| Now - C.SentAt < 2.0 || Command->FollowedBy(M) || Command->GuardWardOf(M) || Command->HasChain(M) || Command->IsRoaming(M)
 				|| Command->GetRoute(M, RoutePoints, bLoop, RouteNext))
 			{

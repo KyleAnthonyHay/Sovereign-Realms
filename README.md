@@ -1851,8 +1851,11 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   19.5 m. Stance per platoon or unit (G): Aggressive (40 / 42 m; lets a chase go at 1.5 times that unless struck, and
   goes no further than 50 m from its post, `VLRules::AggressiveLeash`: then, and after letting a chase go, it walks
   back there), Guard / Defensive (only foes within its view distance of its post, 34.6 m a swordsman, 39.8 m an archer:
-  `UVLBattle::GuardRadius`; past that, and once no foe is left in its reach, it walks back to its post), Hold ground (only
-  what is already in its weapon's reach; it never walks after a foe or to a friend). The **post** is the unit's anchor:
+  `UVLBattle::GuardRadius`; past that, and once no foe is left in its reach, it walks back to its post), Hold ground
+  (the owner, 2026-12-09: a unit that shoots, an archer, Jonathan, the Spy, a catapult, stays put and shoots only what
+  is already in its reach, `AVLKing::IsHolding`; a blade, a swordsman or King David, is a Guard with half the area,
+  `VLRules::HoldGuardShare` of its view, 17.3 m a swordsman, `AVLKing::IsHoldGuard`: it goes for foes inside that, then
+  back to its post). The **post** is the unit's anchor:
   set where the player last put it (a move order, Stop, Hold, the stance set there), never moved by a fight or a help
   (the owner, 2026-11-30); one place decides where a unit may go of its own accord, `UVLBattle::IsInPermittedArea`. Units on an
   attack-move, following, guarding or on a chain of orders are brought back by that order instead of a post. A plain move ignores foes (a march too, until it arrives); a left or right

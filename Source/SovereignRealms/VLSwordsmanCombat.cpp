@@ -742,7 +742,7 @@ bool UVLSwordsmanCombat::IsBounded(const AVLKing* Unit) const
 	{
 		return false;
 	}
-	if (Unit->Stance == EVLStance::Defensive || Unit->IsHolding())
+	if (Unit->Stance == EVLStance::Defensive || Unit->IsHolding() || Unit->IsHoldGuard())
 	{
 		return true;
 	}

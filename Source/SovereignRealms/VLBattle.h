@@ -183,12 +183,17 @@ namespace VLRules
 	 *  orders is brought back by that order instead). With the longer reach a troop would otherwise run down one foe
 	 *  after another into the enemy's base. */
 	constexpr float AggressiveLeash = 5000.f;
+	/** HOLD GROUND for a blade (the owner, 2026-12-09: "non-range troops ... move to half of their view range"): its
+	 *  area round its post is this share of a Guard's (UVLBattle::GuardRadius): 17.3 m a swordsman. A unit that shoots
+	 *  holding its ground stays put (AVLKing::IsHolding). */
+	constexpr float HoldGuardShare = 0.5f;
 	/** THE RESPONSE RADIUS (the owner, 2026-11-30: "use a response radius for helping attacked allies"; was HelpRadius,
 	 *  12 m, until then). Friends within this of an ally that is PERSONALLY attacked (struck in the last 1.5 s; not one
 	 *  that is itself only helping: helpers never call more helpers, so no wave spreads) come to its help, platoon or
 	 *  not: idle ones, ones on a plain move of loose units (they walk on after) and ones on an attack order on a building
 	 *  (they go back to the building after). They are spread over the attackers (VLRules::AssignSlack's counts), and
-	 *  each keeps its own stance (Guard: inside its guard area; Hold: only what is already in its weapon's reach),
+	 *  each keeps its own stance (Guard: inside its guard area; Hold: a unit that shoots, only what is already in its
+	 *  weapon's reach, a blade inside half a guard area),
 	 *  the attacker within what it notices and reachable, and its guard limits. Never: a swordsman already fighting a
 	 *  troop, a unit walking back to its post, a member of a group moving in formation. 14 m: a little more than the
 	 *  width of a Line of ten (about 12 m), so a block answers as one, and well short of the 40 m at which troops notice
@@ -750,7 +755,9 @@ public:
 	 * unit's ANCHOR (AVLKing::Post: where the player last put it, by a move order or by setting its stance there; a
 	 * fight or a help never moves it), or, while it fights back on an order, the point it broke off at.
 	 *   Guard (EVLStance::Defensive)   its view distance (GuardRadius: 34.6 m a swordsman, 39.8 m an archer)
-	 *   Hold Position (EVLStance::Hold, or a hold order)   where it stands (150 cm): it strikes only what is in reach
+	 *   Hold ground (EVLStance::Hold, or a hold order), a unit that shoots (AVLKing::IsHolding)   where it stands
+	 *                                   (150 cm): it shoots only what is in reach
+	 *   Hold ground, a blade (AVLKing::IsHoldGuard)   half a Guard's (VLRules::HoldGuardShare: 17.3 m a swordsman)
 	 *   Aggressive                      VLRules::AggressiveLeash (50 m); none on an attack-move, a follow or a chain
 	 *   on guard of a ward (V)          UVLCommand::GuardLeash round the ward
 	 * IsInPermittedArea: is Point (a place to stand, Extra cm more allowed) inside it. The one test for every caller,
