@@ -24,7 +24,7 @@ REF = os.path.join(SRC, "Reference", "canyon_target.png")
 
 # the reference's camera (973 x 1758): at the rim's height over the river, looking down the gorge
 CAM = dict(pos=(0.0, 0.0, 85.0), pitch=22.6, bearing=0.0, hfov=50.0, w=973, h=1758)
-SUN = dict(bearing=62.0, elevation=36.0)
+SUN = dict(bearing=8.0, elevation=48.0)           # ahead of the camera and high: the gorge is lit from behind its walls
 X0, Y0, X1, Y1 = -190.0, -40.0, 210.0, 640.0
 STAGE = (-11.75, 150.25)         # where the troops stand for the gameplay-distance pictures: the bar on the west bank
 
@@ -75,7 +75,7 @@ def build():
     #   the bend's opening on the east side, where the mossy mound stands
     dw = np.minimum(dw, -1.0 + 9.0 * (blob(X, Y, 8, 90, 19, 24, 15) - 1.0))
     #   spires where the valley opens
-    for (sx, sy, sr, st) in ((30, 372, 9, 0), (4, 400, 8, 20), (52, 330, 10, -10), (-22, 300, 12, 10)):
+    for (sx, sy, sr, st) in ((30, 372, 15, 0), (4, 400, 13, 20), (52, 330, 16, -10), (-22, 300, 19, 10)):
         dw = np.maximum(dw, 9.0 * (1.0 - blob(X, Y, sx, sy, sr, sr * 1.7, st)))
     #   nothing stands where the camera hangs: under it a mossy slope falls from the west to the river
     dw = np.minimum(dw, -1.0 + 12.0 * (blob(X, Y, -6, -2, 44, 46, 0) - 1.0))
@@ -96,13 +96,19 @@ def build():
     # how sheer: the pillar, the fin and the spires stand straight up; the left wall leans back in mossy steps, the
     # right falls to the river in ridged buttresses
     sheer = np.minimum(blob(X, Y, -34, 70, 17, 36, 8), blob(X, Y, -29, 138, 6.5, 25, -6))
-    for (sx, sy, sr, st) in ((30, 372, 9, 0), (4, 400, 8, 20), (52, 330, 10, -10), (-22, 300, 12, 10)):
+    for (sx, sy, sr, st) in ((30, 372, 15, 0), (4, 400, 13, 20), (52, 330, 16, -10), (-22, 300, 19, 10)):
         sheer = np.minimum(sheer, blob(X, Y, sx, sy, sr * 1.2, sr * 2.0, st))
-    lean = np.where(right, 1.5, 1.7) * (0.5 + 1.0 * g.noise(30.0, 15, 2))
-    base = np.where(sheer < 1.0, 0.12, lean)
-    cliff = rl.strata_cliff(g, d, top, seed=14, lift=7.0, base=base, ledge=0.3, ledge_w=(1.0, 3.5), rough=1.1, crevice=2.5,
-                            tiers=((9.0, 4.5, 0.6), (24.0, 5.0, 0.55), (41.0, 5.5, 0.55), (58.0, 4.0, 0.5)))
-    H = rl.quant(cliff, 0.5)
+    # the walls: beds of rock stacked on one another (refland.strata_solid). They lean: each bed stands back from the one
+    # under it (the right wall most: it falls to the river in mossed steps), in buttresses and bays; the pillar, the fin
+    # and the spires stand nearly sheer
+    lean = np.where(right, 0.85, 0.55) * (0.55 + 0.9 * g.noise(30.0, 15, 2))
+    lean = np.where(sheer < 1.0, 0.12, lean)
+    H0 = rl.quant(top, 0.5)
+    layers, Henv = rl.strata_solid(g, d, top, H0, seed=14, z0=-2.0, zmax=float(top.max()) + 0.5, thick=(2.0, 2.5, 3.0, 3.0, 3.5), cap=0.4,
+                                   step=(0.5, 1.0, 1.0, 1.5, 2.0), ledge=0.22, ledge_w=(2.0, 4.5), rough=1.6, edge=1.3, crevice=2.5, lean=lean, out=3.0,
+                                   tiers=((9.0, 4.5, 0.6), (24.0, 5.0, 0.55), (41.0, 5.5, 0.55), (58.0, 4.0, 0.5)),
+                                   palette=(((1.0, 1.0, 1.0), 0.45), ((1.12, 1.02, 0.88), 0.2), ((0.74, 0.80, 0.74), 0.35)))
+    solid = Henv > -1.5
 
     # ---- the floor: the channel under the water, bars and banks over it, boulders, the mossy mound the river rounds
     chan = 6.5 + 3.5 * (g.noise(20.0, 21, 2) - 0.5) + 6.0 * far
@@ -124,35 +130,59 @@ def build():
     bed = np.where(boulder, np.maximum(bed, 0.5 + 2.6 * (bn - 0.6) / 0.4 * (0.5 + g.noise(5.0, 26, 1))), bed)
     sr = np.hypot(X - (STAGE[0] + 2.25), Y - (STAGE[1] + 0.75))
     bed = np.where((sr < 5.0) & ~rock, 1.0, bed)                                         # (the bar the troops stand on: level, clear of boulders)
-    floor = rl.quant(bed, 0.25)
-    H = np.where(rock, np.maximum(H, floor), floor)
-    H = np.maximum(H, -2.0)
+    # the slope under the camera is rough ground, not a ramp: lumps and standing blocks of moss
+    lumps = np.round((g.noise(3.0, 71, 2) - 0.35) * 5.0) * 0.5 + (rl.rdkit.hash2(np.floor(X).astype(np.int64), np.floor(Y).astype(np.int64), 73) > 0.86) * 1.5
+    bed = np.where(slope & (bed > 2.0), bed + np.clip(lumps, 0.0, 3.0), bed)
+    floor = np.maximum(rl.quant(bed, 0.25), -2.0)
+    floor = np.where(d > 12.0, -2.0, floor)                                 # (deep in the rock nothing shows: one flat sheet)
+    H = np.where(solid, np.maximum(Henv, floor), floor)
 
     # ---- the looks: moss on everything that is not sheer; dark wet rock; pale gravel on the bars
     lush = g.noise(16.0, 41, 3)
     fine = g.noise(2.5, 42, 2)
+    broad = g.noise(38.0, 43, 2)
     jit = rl.rdkit.hash2(np.floor(X / 0.5).astype(np.int64), np.floor(Y / 0.5).astype(np.int64), 5)[..., None]
-    on_top = rock & ((top - H) < 0.6)
-    moss_a = np.array([0.17, 0.30, 0.055]) * (0.8 + 0.5 * lush[..., None]) * (0.9 + 0.2 * jit)
-    moss_b = np.array([0.36, 0.47, 0.10]) * (0.9 + 0.2 * jit)
-    moss = np.where((lush + fine * 0.4 > 0.86)[..., None], moss_b, moss_a)
-    stone = np.array([0.20, 0.19, 0.18]) * (0.8 + 0.4 * jit) * (0.85 + 0.3 * g.noise(9.0, 44, 2)[..., None])
-    gravel = np.array([0.47, 0.47, 0.47]) * (0.8 + 0.4 * jit)
+    on_top = solid & ((top - H) < 0.6)
+    moss_a = np.array([0.17, 0.26, 0.04]) * (0.75 + 0.5 * lush[..., None]) * (0.9 + 0.2 * jit)
+    moss_b = np.array([0.30, 0.38, 0.07]) * (0.9 + 0.2 * jit)
+    moss = np.where((lush * 0.7 + broad * 0.5 + fine * 0.15 > 0.80)[..., None], moss_b, moss_a)       # the light moss in patches, not by the row
+    stone = np.array([0.20, 0.19, 0.18]) * (0.85 + 0.3 * g.noise(9.0, 44, 2)[..., None])
+    gravel = np.array([0.31, 0.295, 0.27]) * (0.8 + 0.4 * jit)
     wetrock = np.array([0.16, 0.155, 0.15]) * (0.8 + 0.4 * jit)
-    is_floor = ~rock
-    cover = np.where(rock, np.clip(0.75 + (fine - 0.5) * 0.9 + (lush - 0.5) * 0.6 + 0.5 * on_top, 0, 1), 0.0)       # every ledge and top is mossed
-    cover = np.where(is_floor, np.clip((H - 1.25) / 1.5, 0, 1) * np.clip(0.4 + (lush - 0.4) * 2.0 + mound + green + slope, 0, 1), cover)
-    tint_top = np.where((cover > 0.45)[..., None], moss, np.where(is_floor[..., None], np.where(boulder[..., None], wetrock, gravel), stone))
-    wet = np.clip(1.0 - (H + 0.2) / 0.9, 0, 1) * is_floor
-    tint_top = tint_top * (1.0 - 0.5 * wet[..., None])
-    tint_side = np.where(is_floor[..., None], wetrock * 1.15, stone)
-    proud = np.clip((H - ndimage.uniform_filter(H, 9)) * 0.06, -0.45, 0.15)                      # clefts darker, noses lighter
-    tint_side = tint_side * (1.0 + proud[..., None])
-    cover_side = np.where(rock, np.clip(0.30 + (fine - 0.5) * 0.9 + (lush - 0.5) * 0.9, 0, 1), np.clip((H - 1.0) / 2.0, 0, 1) * 0.6)
+    is_floor = ~solid
+    cover = np.clip((floor - 1.25) / 1.5, 0, 1) * np.clip(0.4 + (lush - 0.4) * 2.0 + mound + green + slope, 0, 1)
+    tint_floor = np.where((cover > 0.45)[..., None], moss * np.where(slope, 0.8, 1.0)[..., None], np.where(boulder[..., None], wetrock, gravel))
+    wet = np.clip(1.0 - (floor + 0.2) / 0.9, 0, 1)
+    tint_floor = tint_floor * (1.0 - 0.5 * wet[..., None])
+    side_floor = wetrock * 1.15
+    cside_floor = np.clip((floor - 1.0) / 2.0, 0, 1) * 0.6
+    ix = lambda x: np.clip(((x - g.x0) / g.cell).astype(np.int64), 0, g.nx - 1)
+    iy = lambda y: np.clip(((y - g.y0) / g.cell).astype(np.int64), 0, g.ny - 1)
+
+    def top_look(x, y, z, L):
+        i, j = ix(x), iy(y)
+        ontop = (top[i, j] - z) < 0.6
+        cov = np.clip(0.78 + (fine[i, j] - 0.5) * 0.9 + (lush[i, j] - 0.5) * 0.6 + 0.5 * ontop, 0, 1)        # every ledge and top is mossed
+        cov = cov * np.clip((z - 0.5) / 2.0, 0, 1)                                                          # (not the river's edge)
+        rgb = np.where((cov > 0.45)[:, None], moss[i, j], stone[i, j] * L["tint"] * (0.9 + 0.2 * jit[i, j]))
+        return np.clip(rgb, 0, 1), cov
+
+    def side_look(x, y, z, L):
+        i, j = ix(x), iy(y)
+        blk = rl.rdkit.hash2(i // 2 + 7919 * L["n"], j // 2, 17)
+        rgb = stone[i, j] * (0.9 + 0.2 * blk[:, None])
+        grow = np.clip(0.30 + (fine[i, j] - 0.5) * 0.9 + (lush[i, j] - 0.5) * 0.9, 0, 1) * np.clip((z - 0.5) / 2.0, 0, 1)
+        return rgb, grow
+
+    tt, ct = top_look(X.ravel(), Y.ravel(), H.ravel(), dict(tint=np.ones(3), n=0))
+    tint_top = np.where(solid[..., None], tt.reshape(H.shape + (3,)), tint_floor)
+    cover_top = np.where(solid, ct.reshape(H.shape), cover)
     water = (H < 0.0)
     rapid = np.clip(rap, 0, 1) * (dr < chan + 2.0)                                               # the rapids' reaches (mesh() makes the white water of them)
-    return dict(g=g, H=H, top=top, d=d, rock=rock, land=H > 0.0, tint_top=np.clip(tint_top, 0, 1), cover_top=np.clip(cover, 0, 1),
-                tint_side=np.clip(tint_side, 0, 1), cover_side=cover_side, on_top=on_top, fine=fine, lush=lush, water=water, rapid=rapid, dr=dr, chan=chan)
+    return dict(g=g, H=H, top=top, d=d, rock=solid, land=H > 0.0, tint_top=np.clip(tint_top, 0, 1), cover_top=np.clip(cover_top, 0, 1),
+                tint_side=np.clip(stone, 0, 1), on_top=on_top, fine=fine, lush=lush, water=water, rapid=rapid, dr=dr, chan=chan,
+                layers=layers, H0=H0, floor=floor, tint_floor=np.clip(tint_floor, 0, 1), cover_floor=cover, side_floor=np.clip(side_floor, 0, 1),
+                cside_floor=cside_floor, top_look=top_look, side_look=side_look)
 
 
 def clumps(p, rng):
@@ -163,33 +193,34 @@ def clumps(p, rng):
     ledge = p["rock"] & ~p["on_top"] & (p["cover_top"] > 0.5)
     brink = p["on_top"] & (p["d"] < 6.0)
     bank = (~p["rock"]) & (p["cover_top"] > 0.5)
-    dens = (0.10 * ledge + 0.07 * brink + 0.03 * p["on_top"] + 0.06 * bank) * near
+    dens = (0.07 * ledge + 0.05 * brink + 0.015 * p["on_top"] + 0.04 * bank) * near
     pick = rng.random(H.shape) < dens
     i, j = np.nonzero(pick)
-    return rl.shrubs(X[i, j] + rng.uniform(-0.2, 0.2, len(i)), Y[i, j] + rng.uniform(-0.2, 0.2, len(i)), H[i, j], rng,
-                     [(0.6, (0.12, 0.21, 0.045)), (0.4, (0.30, 0.40, 0.08))], size=1.1)
+    return rl.bushes(X[i, j] + rng.uniform(-0.2, 0.2, len(i)), Y[i, j] + rng.uniform(-0.2, 0.2, len(i)), H[i, j], p["tint_top"][i, j], rng, dry=0.0, olive=0.15)
 
 
 def mesh(p):
     g, H = p["g"], p["H"]
     out = os.path.join(SRC, "Canyon")
-    args = (g, H, p["tint_top"], p["cover_top"], p["tint_side"], p["cover_side"])
     near = g.Y < 230.0
     stats = {}
-    kw = dict(sea=-3.0)
-    stats["SM_Canyon_Near"] = rl.write(os.path.join(out, "SM_Canyon_Near.glb"), "SM_Canyon_Near", rl.mesh_heightfield(*args, sub=near, **kw))
-    stats["SM_Canyon_Far"] = rl.write(os.path.join(out, "SM_Canyon_Far.glb"), "SM_Canyon_Far", rl.mesh_heightfield(*args, sub=~near, step=2, **kw))
+    # the floor (a heightfield, everywhere: the walls stand in it) and the walls (the stacked beds)
+    fl = (g, p["floor"], p["tint_floor"], p["cover_floor"], p["side_floor"], p["cside_floor"])
+    for name, sub, step in (("SM_Canyon_Near", near, 1), ("SM_Canyon_Far", ~near, 2)):
+        slots = rl.merge(rl.mesh_solid(g, p["layers"], p["H0"], p["top_look"], p["side_look"], sub=sub, step=step),
+                         rl.mesh_heightfield(*fl, sea=-3.0, sub=sub, step=step))
+        stats[name] = rl.write(os.path.join(out, name + ".glb"), name, slots)
     b, nb = clumps(p, np.random.default_rng(19))
     stats["SM_Canyon_Scrub"] = rl.write(os.path.join(out, "SM_Canyon_Scrub.glb"), "SM_Canyon_Scrub", {"scrub": b})
     walls = p["rock"] & (~p["on_top"]) & (g.Y < 260.0) & (g.Y > -20.0)
-    cr, ncr = rl.crags(g, H, p["tint_side"], np.random.default_rng(21), walls, overhang=0.07, column=0.012, min_drop=5.0)
+    cr, ncr = rl.crags(g, H, p["tint_side"], np.random.default_rng(21), walls, overhang=0.0, column=0.008, min_drop=5.0)
     stats["SM_Canyon_Crags"] = rl.write(os.path.join(out, "SM_Canyon_Crags.glb"), "SM_Canyon_Crags", {"side": cr})
     # the broken ceiling that makes the shafts: up the sun's own way from the gorge
     b_, e_ = np.radians(SUN["bearing"]), np.radians(SUN["elevation"])
     gz = 320.0
     ox, oy = np.sin(b_) * gz / np.tan(e_), np.cos(b_) * gz / np.tan(e_)
     stats["SM_Canyon_Gobo"] = rl.write(os.path.join(out, "SM_Canyon_Gobo.glb"), "SM_Canyon_Gobo",
-                                       {"side": rl.gobo(X0 - 60 + ox, Y0 - 60 + oy, X1 + 60 + ox, Y1 + 60 + oy, gz, cell=16.0, cover=0.62, seed=5)})
+                                       {"side": rl.gobo(X0 - 60 + ox, Y0 - 60 + oy, X1 + 60 + ox, Y1 + 60 + oy, gz, cell=14.0, cover=0.64, seed=5)})
     stats["SM_Canyon_River"] = rl.write(os.path.join(out, "SM_Canyon_River.glb"), "SM_Canyon_River",
                                         {"river": rl.ocean_grid(near=(X0, Y0, X1, Y1), cell=1.0, far=0.0)})
     # the river's map: R metres to the nearest thing standing out of the water (over 64 m), G the land, B the rapids
@@ -235,7 +266,7 @@ def main(argv):
     if "--preview" in argv:
         b, e = np.radians(SUN["bearing"]), np.radians(SUN["elevation"])
         sun = (np.sin(b) * np.cos(e), np.cos(b) * np.cos(e), np.sin(e))
-        side = np.where((p["cover_side"] > 0.55)[..., None], np.array([0.16, 0.26, 0.06]), p["tint_side"])
+        side = p["tint_side"]
         im = rl.preview(cam, g, H, p["tint_top"], side, sun=sun, sea_col=(0.20, 0.42, 0.44), sea=0.3)
         out = os.path.join(SRC, "Previews", "canyon_preview.png")
         rl.side_by_side(REF, im, out, ("reference", "the plan (software preview)"))

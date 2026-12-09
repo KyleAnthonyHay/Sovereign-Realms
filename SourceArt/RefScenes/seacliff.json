@@ -114,18 +114,15 @@
  ],
  "meshes": {
   "SM_SeaCliff_Near": {
-   "top": 65617,
-   "side": 54345
+   "top": 83864,
+   "side": 124103
   },
   "SM_SeaCliff_Far": {
-   "top": 114684,
-   "side": 118225
+   "top": 145109,
+   "side": 237742
   },
   "SM_SeaCliff_Scrub": {
-   "scrub": 84575
-  },
-  "SM_SeaCliff_Crags": {
-   "side": 8472
+   "scrub": 26085
   },
   "SM_Ref_Ocean": {
    "ocean": 301608
@@ -135,7 +132,7 @@
   -2.0,
   440.0
  ],
- "scrub": 3020,
+ "scrub": 1994,
  "cloud_centre": [
   -100.0,
   100.0

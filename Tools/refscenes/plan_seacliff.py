@@ -69,52 +69,87 @@ def build():
     r = np.hypot((X - MESA[0]) * np.where(X > MESA[0], 0.7, 1.0), (Y - MESA[1]) * 0.85) + (g.noise(40.0, 9, 3) - 0.5) * 22.0 + (g.noise(12.0, 10, 2) - 0.5) * 8.0
     mesa = np.interp(r, [0.0, 36.0, 50.0, 78.0, 150.0, 400.0], [141.0, 138.0, 104.0, 82.0, 40.0, -100.0])
     top = np.maximum(top, mesa)
-    cliff = rl.strata_cliff(g, d, top, seed=4, lift=2.5, base=0.2, ledge=0.15, ledge_w=(0.5, 2.0), rough=1.5, crevice=4.5,
-                            tiers=((5.0, 4.0, 0.45), (13.0, 3.0, 0.4), (20.0, 2.5, 0.45), (34.0, 4.0, 0.5), (52.0, 5.0, 0.5)))
-    # whole blocks on the cliffs; half slabs on the plateau, so its gentle ground is terraces a slab high, not stairs
-    H = rl.quant(cliff, 0.5)
-    # the mesa's flanks are cliffs of their own: the same lifts, set back from where the flank starts
-    # (cheap: quantise the steep ground to whole lifts so it reads as ledged rock, not a ramp)
+    # ---- the cliffs: beds of rock stacked on one another (refland.strata_solid), not a heightfield: each bed has its
+    # own edge, hard caps stand out as slabs, soft beds are weathered back, so the faces are ledged and overhung and
+    # their lines run level. The plateau on them is in half slabs (terraces a slab high, not stairs)
+    H0 = rl.quant(top, 0.5)
+    # the mesa's flanks are cliffs of their own: where the ground itself is steep, whole beds
     gx, gy = np.gradient(ndimage.gaussian_filter(top, 3.0), g.cell)
-    steep = np.hypot(gx, gy)
-    lifts = np.round(H / 3.0 + (g.noise(6.0, 21, 2) - 0.5) * 0.9) * 3.0
-    H = np.where((steep > 0.75) & (d > 6.0), np.minimum(lifts, 141.0), H)
-    # the skirt: rocks awash at the cliffs' feet
-    skirt_w = 1.5 + 7.0 * np.clip(g.noise(16.0, 31, 2) * 1.6 - 0.45, 0, 1) + 5.0 * np.exp(-((X - 12.0) ** 2 + (Y - 62.0) ** 2) / 22.0 ** 2)   # (the stack's apron)
-    sk = (d <= 0) & (d > -skirt_w)
-    rock = (0.6 + 3.2 * g.noise(3.0, 33, 2)) * np.clip(1.0 + d / skirt_w, 0, 1) ** 0.7 * (g.noise(1.4, 35, 1) > 0.22)
-    H = np.where(sk, rl.quant(rock, 0.5), H)
-    H = np.where(land | sk, H, -4.0)
-    H = np.where(H < 0.25, -4.0, H)
+    steep = (np.hypot(gx, gy) > 0.75) & (d > 6.0)
+    layers, Henv = rl.strata_solid(g, d, top, H0, seed=4, z0=-1.0, zmax=141.5, rough=1.5, edge=1.0, crevice=4.5, steep=steep, out=4.0,
+                                   step=(0.0, 0.0, 0.0, 0.0, 0.5), ledge=0.08, ledge_w=(1.5, 3.0),
+                                   tiers=((5.0, 2.0, 0.3), (13.0, 2.0, 0.35), (20.0, 2.0, 0.4), (34.0, 4.0, 0.5), (52.0, 5.0, 0.5)))
+    solid = Henv > 0.0
+    # the skirt: dark boulders awash at the cliffs' feet, water between them (the surf fills it)
+    foot = layers[0]["on"] | layers[1]["on"]
+    df = g.sdist(foot)
+    skirt_w = 1.0 + 6.0 * np.clip(g.noise(16.0, 31, 2) * 1.6 - 0.5, 0, 1) + 3.0 * np.exp(-((X - 12.0) ** 2 + (Y - 62.0) ** 2) / 22.0 ** 2)   # (the stack's apron)
+    sk = (df <= 0) & (df > -skirt_w)
+    lump = g.noise(4.5, 33, 2)
+    rock = (0.4 + 2.2 * np.clip(lump - 0.38, 0, 1) * 2.0) * np.clip(1.0 + df / skirt_w, 0, 1) ** 0.6 * (lump > 0.44)
+    rock = np.round(ndimage.maximum_filter(rock, 3) / 0.5) * 0.5 * (ndimage.uniform_filter((lump > 0.44).astype(np.float32), 3) > 0.5)   # boulders, not spikes
+    Hs = np.where(sk & (rock >= 0.5), rock, -4.0)
+    H = np.where(solid, Henv, Hs)
     island = H > 0
 
     # ---- the looks
-    rim = np.clip(1.0 - (top - H) / 7.0, 0, 1)                    # 1 on the plateau, 0 seven metres down the face
-    on_top = (top - H) < 0.6
     lush = g.noise(18.0, 41, 3)
     fine = g.noise(2.5, 42, 2)
-    # the turf: bright yellow-green on open terraces, darker where it is rough; by the block
+    patch = g.noise(9.0, 46, 2)
+    tide = 1.5 + 2.5 * g.noise(8.0, 47, 2)                         # how high the tide's dark band and the weed over it reach
     jit = rl.rdkit.hash2(np.floor(X / 0.5).astype(np.int64), np.floor(Y / 0.5).astype(np.int64), 5)[..., None]
-    grass = np.array([0.43, 0.54, 0.15]) * (0.72 + 0.56 * lush[..., None]) * (0.93 + 0.14 * jit)
-    grass = np.where((g.noise(9.0, 46, 2) > 0.62)[..., None], grass * np.array([0.72, 0.80, 0.70]), grass)          # olive patches: rougher turf
-    scrub = np.array([0.20, 0.30, 0.11]) * (0.9 + 0.2 * jit)
-    stone = np.array([0.52, 0.525, 0.53]) * (0.86 + 0.28 * jit) * (0.9 + 0.2 * g.noise(9.0, 44, 2)[..., None])
-    earth = np.array([0.36, 0.25, 0.15]) * (0.85 + 0.3 * jit)
-    cover = np.where(on_top, 1.0, np.clip(rim * 1.25 - 0.25 + (fine - 0.5) * 0.7, 0, 1))        # ledges near the top carry turf and scrub
-    wet = np.clip(1.0 - H / (3.5 + 5.0 * g.noise(8.0, 47, 2)), 0, 1)       # the tide's band and the weed-grown foot over it
-    cover = cover * (1 - wet)
-    tint_top = np.where((cover > 0.5)[..., None], np.where((fine > 0.62)[..., None] & ~on_top[..., None], scrub, grass), stone)
-    tint_top = np.where(((cover > 0.3) & (cover <= 0.5))[..., None], earth, tint_top)
-    # the rocks awash and the cliffs' feet: brown, weed-grown, a little darker for the wet
-    brown = np.array([0.44, 0.35, 0.26]) * (0.8 + 0.4 * jit)
-    tint_top = np.where((wet > 0.35)[..., None], brown, tint_top) * (1.0 - 0.2 * wet[..., None])
-    tint_side = np.where((wet > 0.35)[..., None], brown, stone) * (1.0 - 0.2 * wet[..., None])
-    # crevices: a column standing back among its neighbours is darker, one standing out lighter (the face's own shading)
-    proud = np.clip((np.where(H > 0, H, 0.0) - ndimage.uniform_filter(np.where(H > 0, H, 0.0), 9)) * 0.07, -0.42, 0.12)
-    tint_side = tint_side * (1.0 + proud[..., None])
-    cover_side = np.clip(rim * 0.9 + (fine - 0.5) * 0.5, 0, 1) * (1 - wet)
-    return dict(stone=np.clip(tint_side, 0, 1), g=g, H=H, top=top, d=d, land=island, tint_top=np.clip(tint_top, 0, 1), cover_top=np.clip(cover, 0, 1),
-                tint_side=np.clip(tint_side, 0, 1), cover_side=cover_side, rim=rim, on_top=on_top, fine=fine, lush=lush)
+    # the turf: yellow-green where it is open, olive where it is rough, a little dry; by the block
+    grass = np.array([0.35, 0.44, 0.14]) * (0.62 + 0.60 * lush[..., None]) * (0.92 + 0.16 * jit)
+    grass = np.where((patch > 0.62)[..., None], grass * np.array([0.66, 0.74, 0.62]), grass)                          # olive patches: rougher turf
+    grass = np.where((patch < 0.30)[..., None] & (fine > 0.5)[..., None], grass * np.array([1.22, 1.10, 0.86]), grass)     # sun-dried yellow
+    scrub = np.array([0.17, 0.25, 0.09]) * (0.9 + 0.2 * jit)
+    stone = np.array([0.50, 0.49, 0.47]) * (0.88 + 0.24 * g.noise(9.0, 44, 2)[..., None]) * (0.94 + 0.12 * g.noise(40.0, 45, 2)[..., None])
+    earth = np.array([0.26, 0.195, 0.125]) * (0.85 + 0.3 * jit)
+    weed = np.array([0.14, 0.118, 0.09]) * (0.8 + 0.4 * jit)          # the tide's rock: dark, brown with weed
+    ix = lambda x: np.clip(((x - g.x0) / g.cell).astype(np.int64), 0, g.nx - 1)
+    iy = lambda y: np.clip(((y - g.y0) / g.cell).astype(np.int64), 0, g.ny - 1)
+    one = dict(tint=np.ones(3), n=0)
+    va, vb = g.noise(26.0, 48, 2) - 0.5, g.noise(26.0, 49, 2) - 0.5      # (two fields, mixed by the bed: each bed's tone changes along the face its own way)
+
+    def top_look(x, y, z, L):
+        i, j = ix(x), iy(y)
+        dep = top[i, j] - z                                         # metres under the plateau
+        ontop = dep < np.where(steep[i, j], 2.0, 0.6)
+        rim = np.clip(1.0 - dep / 15.0, 0, 1)
+        cover = np.where(ontop, 1.0, np.clip(rim * 1.5 - 0.15 + (fine[i, j] - 0.5) * 0.9 + (lush[i, j] - 0.5) * 0.5, 0, 1))      # the upper ledges carry turf and scrub
+        wet = np.clip(1.0 - z / tide[i, j], 0, 1)
+        cover = cover * (1 - wet)
+        bare = stone[i, j] * L["tint"] * (0.66 + 0.26 * jit[i, j]) * np.array([1.0, 0.97, 0.92])       # a bare ledge: rubble and dirt on it
+        ledge_turf = np.where((fine[i, j] > 0.62)[:, None], scrub[i, j], grass[i, j] * np.array([0.80, 0.84, 0.74]))
+        rgb = np.where((cover > 0.5)[:, None], np.where(ontop[:, None], grass[i, j], ledge_turf), bare)
+        rgb = np.where(((cover > 0.3) & (cover <= 0.5))[:, None], earth[i, j], rgb)
+        rgb = np.where((wet > 0.3)[:, None], weed[i, j], rgb)
+        return np.clip(rgb, 0, 1), np.clip(cover, 0, 1)
+
+    def side_look(x, y, z, L):
+        i, j = ix(x), iy(y)
+        dep = top[i, j] - z
+        rim = np.clip(1.0 - dep / 15.0, 0, 1)
+        wet = np.clip(1.0 - z / tide[i, j], 0, 1)
+        blk = rl.rdkit.hash2(i // 2 + 7919 * L["n"], j // 2, 17)        # by the block of the bed, not by the column
+        tone = va[i, j] * np.cos(L["n"] * 2.4) + vb[i, j] * np.sin(L["n"] * 2.4)                         # -0.5 .. 0.5
+        own = 1.0 + (np.asarray(L["tint"]) - 1.0) * np.clip(0.6 + 2.0 * tone, 0, 1)[:, None]            # the bed's colour comes and goes along it
+        rgb = stone[i, j] * (0.93 + 0.14 * blk[:, None]) * (1.0 + 0.3 * tone)[:, None] * own / np.asarray(L["tint"])
+        rgb = np.where((wet > 0.3)[:, None], weed[i, j], rgb)
+        grow = np.clip(rim * 0.95 - 0.1 + (fine[i, j] - 0.5) * 0.6, 0, 1) * (1 - wet)
+        return rgb, grow
+
+    # (by the column, for the bushes, the skirt and the preview: the look of each column's highest top)
+    tt, ct = top_look(X.ravel(), Y.ravel(), H.ravel(), one)
+    tint_top, cover = tt.reshape(H.shape + (3,)), ct.reshape(H.shape)
+    on_top = solid & ((top - H) < 0.6)
+    boulder = np.array([0.26, 0.245, 0.23]) * (0.8 + 0.4 * jit)
+    tint_top = np.where((~solid)[..., None], np.where((H > 1.25)[..., None], weed, boulder), tint_top)
+    cover = np.where(solid, cover, 0.0)
+    tint_side = np.where((~solid)[..., None], boulder, stone)
+    return dict(stone=np.clip(stone, 0, 1), g=g, H=H, top=top, d=d, land=island, tint_top=np.clip(tint_top, 0, 1), cover_top=np.clip(cover, 0, 1),
+                tint_side=np.clip(tint_side, 0, 1), cover_side=np.zeros_like(cover), on_top=on_top, fine=fine, lush=lush,
+                layers=layers, H0=H0, solid=solid, top_look=top_look, side_look=side_look)
 
 
 def main(argv):
@@ -126,7 +161,7 @@ def main(argv):
     if "--preview" in argv:
         b, e = np.radians(SUN["bearing"]), np.radians(SUN["elevation"])
         sun = (np.sin(b) * np.cos(e), np.cos(b) * np.cos(e), np.sin(e))
-        side = np.where((p["cover_side"] > 0.55)[..., None], np.array([0.22, 0.30, 0.12]), p["tint_side"])
+        side = p["tint_side"]
         im = rl.preview(cam, g, H, p["tint_top"], side, sun=sun)
         out = os.path.join(SRC, "Previews", "seacliff_preview.png")
         rl.side_by_side(REF, im, out, ("reference", "the plan (software preview)"))
@@ -137,7 +172,7 @@ def main(argv):
 
 
 def bushes(p, rng):
-    """Scrub: small dark boxes along the cliffs' rims, on the ledges under them and on the terraces' steps; a few dry
+    """Shrubs: small cube bushes (refland.bushes) along the cliffs' rims, on the ledges under them and on the terraces' steps; a few dry
     ones (ochre). Close to the camera only: far off it is the tint's work."""
     g, H = p["g"], p["H"]
     X, Y = g.X, g.Y
@@ -145,28 +180,29 @@ def bushes(p, rng):
     gx, gy = np.gradient(H, g.cell)
     step_edge = (np.hypot(gx, gy) > 0.4) & p["on_top"]                     # a terrace's lip
     brink = p["on_top"] & (p["d"] < 5.0) & (p["d"] > 0)                    # the plateau's last metres
-    ledge = (~p["on_top"]) & (p["cover_top"] > 0.3) & p["land"]
+    ledge = (~p["on_top"]) & (p["cover_top"] > 0.3) & p["solid"]
     patch = g.noise(7.0, 51, 2)
-    dens = (0.03 * step_edge + 0.08 * brink + 0.40 * ledge + 0.05 * p["on_top"] * np.clip(patch * 3.0 - 1.2, 0, 1)) * near * (H > 3.0)
+    dens = (0.012 * step_edge + 0.05 * brink + 0.20 * ledge + 0.014 * p["on_top"] * np.clip(patch * 3.0 - 1.2, 0, 1)) * near * (H > 3.0)
     pick = rng.random(H.shape) < dens
     i, j = np.nonzero(pick)
-    return rl.shrubs(X[i, j] + rng.uniform(-0.2, 0.2, len(i)), Y[i, j] + rng.uniform(-0.2, 0.2, len(i)), H[i, j], rng,
-                     [(0.62, (0.15, 0.25, 0.08)), (0.25, (0.27, 0.32, 0.10)), (0.08, (0.36, 0.40, 0.14)), (0.05, (0.42, 0.27, 0.10))], size=1.15)
+    return rl.bushes(X[i, j] + rng.uniform(-0.2, 0.2, len(i)), Y[i, j] + rng.uniform(-0.2, 0.2, len(i)), H[i, j], p["tint_top"][i, j], rng)
 
 
 def mesh(p):
     g, H = p["g"], p["H"]
     out = os.path.join(SRC, "SeaCliff")
-    args = (g, H, p["tint_top"], p["cover_top"], p["tint_side"], p["cover_side"])
     near = g.Y < 300.0
     stats = {}
-    stats["SM_SeaCliff_Near"] = rl.write(os.path.join(out, "SM_SeaCliff_Near.glb"), "SM_SeaCliff_Near", rl.mesh_heightfield(*args, sub=near))
-    stats["SM_SeaCliff_Far"] = rl.write(os.path.join(out, "SM_SeaCliff_Far.glb"), "SM_SeaCliff_Far", rl.mesh_heightfield(*args, sub=~near, step=2))
+    # the cliffs and the plateau: the stacked beds; the boulders awash at their feet: a heightfield of their own
+    cl = rl.mesh_solid(g, p["layers"], p["H0"], p["top_look"], p["side_look"], sub=near)
+    sk = rl.mesh_heightfield(g, np.where(p["solid"], -4.0, H), p["tint_top"], p["cover_top"], p["tint_side"], p["cover_side"], sub=near & ~p["solid"])
+    stats["SM_SeaCliff_Near"] = rl.write(os.path.join(out, "SM_SeaCliff_Near.glb"), "SM_SeaCliff_Near", rl.merge(cl, sk))
+    cl = rl.mesh_solid(g, p["layers"], p["H0"], p["top_look"], p["side_look"], sub=~near, step=2)
+    sk = rl.mesh_heightfield(g, np.where(p["solid"], -4.0, H), p["tint_top"], p["cover_top"], p["tint_side"], p["cover_side"], sub=~near & ~p["solid"], step=2)
+    stats["SM_SeaCliff_Far"] = rl.write(os.path.join(out, "SM_SeaCliff_Far.glb"), "SM_SeaCliff_Far", rl.merge(cl, sk))
     b, nb = bushes(p, np.random.default_rng(9))
     stats["SM_SeaCliff_Scrub"] = rl.write(os.path.join(out, "SM_SeaCliff_Scrub.glb"), "SM_SeaCliff_Scrub", {"scrub": b})
-    cliffs = (~p["on_top"]) & (g.Y < 330.0)
-    cr, ncr = rl.crags(g, H, p["stone"], np.random.default_rng(11), cliffs)
-    stats["SM_SeaCliff_Crags"] = rl.write(os.path.join(out, "SM_SeaCliff_Crags.glb"), "SM_SeaCliff_Crags", {"side": cr})
+    # (no crags here now: the hanging slabs and the stacks at the foot are the beds' own)
     stats["SM_Ref_Ocean"] = rl.write(os.path.join(out, "SM_Ref_Ocean.glb"), "SM_Ref_Ocean", {"ocean": rl.ocean_grid()})
     # the shore's map for the surf: R metres to the nearest rock (0 .. 64 m over 0 .. 1), G the land itself
     size, px = 768.0, 1024

@@ -6,7 +6,7 @@
     "kind": "Swordsman",
     "x": -11.75,
     "y": 150.25,
-    "z": 1.0,
+    "z": 6.5,
     "yaw": 200.0
    },
    {
@@ -41,7 +41,7 @@
     "kind": "Swordsman",
     "x": -10.25,
     "y": 151.75,
-    "z": 1.0,
+    "z": 3.0,
     "yaw": 200.0
    },
    {
@@ -90,8 +90,8 @@
   }
  },
  "sun": {
-  "bearing": 62.0,
-  "elevation": 36.0
+  "bearing": 8.0,
+  "elevation": 48.0
  },
  "shore": {
   "x0": -384.0,
@@ -106,27 +106,27 @@
  ],
  "meshes": {
   "SM_Canyon_Near": {
-   "top": 301584,
-   "side": 241730
+   "top": 344822,
+   "side": 472607
   },
   "SM_Canyon_Far": {
-   "top": 96179,
-   "side": 73299
+   "top": 133277,
+   "side": 225544
   },
   "SM_Canyon_Scrub": {
-   "scrub": 360015
+   "scrub": 127620
   },
   "SM_Canyon_Crags": {
-   "side": 17160
+   "side": 5400
   },
   "SM_Canyon_Gobo": {
-   "side": 5952
+   "side": 8100
   },
   "SM_Canyon_River": {
    "river": 272000
   }
  },
- "scrub": 12873,
+ "scrub": 9843,
  "water_z": 0.0,
  "seabed_z": -6.0,
  "cloud_centre": [

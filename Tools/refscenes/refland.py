@@ -109,7 +109,8 @@ def mesh_heightfield(g, H, tint_top, cover_top, tint_side, cover_side, sea=-3.0,
     whole drop). Returns {slot: (P, N, UV0, UV1, UV2, C, idx)} arrays for rdkit.write_glb.
 
     The vertex layout (the terrain material reads it): colour RGB the block's tint, A its cover (tops: grass 1 .. bare
-    rock 0; risers: how much hangs over them); UV1 = (the riser's height, metres below its top edge), tops (0, 0).
+    rock 0; risers: how much grows on them); UV1 = (the cover of the top over the riser: its turf hangs over the edge,
+    metres below its top edge), tops (0, 0); UV2 = (how far it stands under an overhang, the bed's own number): 0 here.
     sub: a bool mask of the columns to mesh (their risers too). step: columns merged step x step (far terrain).
     """
     if step > 1:
@@ -157,7 +158,8 @@ def mesh_heightfield(g, H, tint_top, cover_top, tint_side, cover_side, sea=-3.0,
             a, b = (xa, ya), (xa + cell, ya)
         P = np.stack([np.stack([a[0], a[1], zb], 1), np.stack([b[0], b[1], zb], 1), np.stack([b[0], b[1], zt], 1), np.stack([a[0], a[1], zt], 1)], 1)
         hgt = zt - zb
-        U = np.stack([np.stack([hgt, hgt], 1), np.stack([hgt, hgt], 1), np.stack([hgt, 0 * hgt], 1), np.stack([hgt, 0 * hgt], 1)], 1)
+        lip = cover_top[i, jj]
+        U = np.stack([np.stack([lip, hgt], 1), np.stack([lip, hgt], 1), np.stack([lip, 0 * hgt], 1), np.stack([lip, 0 * hgt], 1)], 1)
         Ps.append(P)
         Ns.append(np.tile([dx, dy, 0.0], (len(i), 1)))
         Us.append(U)
@@ -166,7 +168,208 @@ def mesh_heightfield(g, H, tint_top, cover_top, tint_side, cover_side, sea=-3.0,
     return out
 
 
-def _pack(P, N, U1, C):
+# ------------------------------------------------------------------------------------------------ the solid: stacked beds
+def strata_solid(g, d, top, H0, seed=0, z0=-1.0, zmax=None, thick=(1.5, 2.0, 2.0, 2.5, 3.0), cap=0.45, cap_out=(0.5, 1.0, 1.0, 1.5),
+                 step=(0.0, 0.0, 0.5, 0.5, 1.0), back=(0.0, 0.0, 0.0, 0.5, 1.0), ledge=0.2, ledge_w=(2.0, 4.0), rough=1.0, edge=1.0,
+                 crevice=0.0, tiers=(), steep=None, lean=1.0, out=None, hang=3, palette=None):
+    """A cliff as what it is: beds of rock lying one on another, each with its own edge. Not a heightfield: a bed may
+    stand out over the one below it (a hard cap a slab thick, a bed's own ragged edge), so the face has ledges, notches
+    and overhangs that cast their own shadows, and its lines run level.
+
+    d: metres inside the coast (the cliff's foot); top: the ground the land rises to; H0: that ground in blocks.
+    Beds `thick` metres, a hard cap (half a metre, standing `cap_out` out) on a share `cap` of them; each bed set back
+    `step` from the one under it, here and there by a ledge `ledge_w` wide; soft beds weathered `back`. `lean` (a number
+    or a field) scales the setbacks: 0 sheer. steep: where the ground itself is a cliff (a mesa's flank): whole beds there.
+    hang: the most a bed overhangs the one below (cells). Returns (layers, Henv): layers [dict(z0, z1, on, full, tint,
+    cap, n)], and the highest top of each column."""
+    zmax = float(top.max()) if zmax is None else zmax
+    rng = np.random.default_rng(seed)
+    shared = (g.noise(9.0, seed + 5, 2) - 0.5) * 2.4 * rough + (g.noise(24.0, seed + 7, 2) - 0.5) * 3.2 * rough      # buttresses and bays: every bed's
+    if crevice:                                                    # narrow clefts running up the face, deep
+        cv = g.noise(7.0, seed + 13, 2)
+        shared = shared - np.clip(1.0 - np.abs(cv - 0.5) * 16.0, 0, 1) * crevice
+    out = rough * 1.2 if out is None else out
+    ix, iy = np.floor(g.X / 1.0).astype(np.int64), np.floor(g.Y / 1.0).astype(np.int64)
+    palette = palette or (((1.0, 1.0, 1.0), 0.40), ((1.10, 1.0, 0.85), 0.22), ((0.66, 0.70, 0.64), 0.23), ((1.08, 1.06, 1.02), 0.15))
+    pc, pw = np.array([c for c, _ in palette]), np.array([w for _, w in palette])
+    S = np.zeros_like(d)
+    Henv = np.full(d.shape, -1e3, np.float32)
+    layers = []
+    z, k, was_cap, below = z0, 0, True, None
+    while z < zmax:
+        is_cap = (not was_cap) and rng.random() < cap
+        t = 0.5 if is_cap else float(rng.choice(thick))
+        own = (g.noise(rng.uniform(3.0, 6.0), seed + 11 + k * 7, 2) - 0.5) * 2.0 * edge                     # the bed's own edge
+        own = own + (rdkit.hash2(ix, iy, seed + 900 + k) - 0.5) * 0.6 * edge                                # blocks fallen out of it
+        proud = float(rng.choice(cap_out)) if is_cap else -float(rng.choice(back))
+        coast = (d + shared + out + proud + own) > S
+        if steep is not None:
+            full = steep & ((top + own * 1.5) > z + 0.5 * t)
+            on = coast & np.where(steep, full, H0 > z)
+        else:
+            full = None
+            on = coast & (H0 > z)
+        if below is not None and hang:
+            on = on & ndimage.binary_dilation(below, iterations=hang)
+        tint = pc[rng.choice(len(pc), p=pw / pw.sum())] * rng.uniform(0.86, 1.08)
+        if is_cap:
+            tint = np.array([1.04, 1.03, 1.0]) * rng.uniform(0.92, 1.06)                                      # the hard bands are pale
+        layers.append(dict(z0=z, z1=z + t, on=on, full=(full & on) if full is not None else None, tint=tint, cap=is_cap, n=k))
+        zt = np.where(layers[-1]["full"], z + t, np.minimum(z + t, H0)) if full is not None else np.minimum(z + t, H0)
+        Henv = np.where(on, np.maximum(Henv, zt), Henv).astype(np.float32)
+        # the next bed's setback: mostly on a cap's top (a ledge), now and then a wide ledge
+        sb = float(rng.choice(step))
+        n = g.noise(rng.uniform(7, 16), seed + 300 + k * 3, 2)
+        w = np.where(n > 1.0 - ledge, ledge_w[0] + (ledge_w[1] - ledge_w[0]) * g.noise(5.0, seed + 500 + k, 1), 0.0)
+        S = S + (sb + w) * lean
+        for ti, (tz, tw, share) in enumerate(tiers):
+            tzz = tz + (g.noise(30.0, seed + 600 + ti, 2) - 0.5) * 5.0                                       # (the storey's height wanders along the cliff)
+            here = (tzz >= z) & (tzz < z + t)
+            S = S + np.where(here & (g.noise(17.0, seed + 700 + ti, 2) > 1.0 - share), tw * (0.6 + 0.8 * g.noise(6.0, seed + 800 + ti, 1)), 0.0) * np.minimum(lean + 0.35, 1.0)
+        below, was_cap = on, is_cap
+        z += t
+        k += 1
+    return layers, Henv
+
+
+def _pool(a, step, f):
+    nx, ny = (a.shape[0] // step) * step, (a.shape[1] // step) * step
+    return f(a[:nx, :ny].reshape(nx // step, step, ny // step, step), axis=(1, 3))
+
+
+def mesh_solid(g, layers, H0, top_look, side_look, sub=None, step=1, origin=(0.0, 0.0), zmin=-1e9):
+    """Quads of a stack of beds (strata_solid): each bed's tops where nothing lies on it, its sides where its neighbour
+    column is lower or away, its under faces where it overhangs. Returns {"top": ..., "side": ...} as mesh_heightfield.
+
+    top_look(x, y, z, layer) -> (rgb (n, 3), cover (n,)); side_look(x, y, z, layer) -> (rgb, growth): the faces' looks at
+    world points (z: the face's top edge). The sides' UV1 = (the cover of the top over them or 0, metres below the top
+    edge); UV2 = (how far under an overhang: 0 .. 1, the bed's own number 0 .. 1). The sides' colour carries the bed's
+    tint and how shut in the face is (a cleft is dark, a nose light). step: columns merged (far terrain)."""
+    cell = g.cell * step
+    ox, oy = g.x0 - origin[0], g.y0 - origin[1]
+    if step > 1:
+        H0 = _pool(H0, step, np.max)
+        sub = _pool(sub, step, np.any) if sub is not None else None
+    nx, ny = H0.shape
+
+    def get(k):
+        if k < 0 or k >= len(layers):
+            return None, None
+        L = layers[k]
+        on, full = L["on"], L["full"]
+        if step > 1:
+            on = _pool(on, step, np.any)
+            full = _pool(full, step, np.any) if full is not None else None
+        zt = np.minimum(L["z1"], H0)
+        if full is not None:
+            zt = np.where(full, L["z1"], zt)
+        zt = np.where(on, np.maximum(zt, L["z0"] + 0.25), L["z0"])
+        return on, zt
+
+    def xy(i, j):
+        return ox + origin[0] + (i + 0.5) * cell, oy + origin[1] + (j + 0.5) * cell
+
+    tops, sides = [], []
+    cur = get(0)
+    below = (None, None)
+    for k, L in enumerate(layers):
+        on, zt = cur
+        above = get(k + 1)
+        if L["z1"] <= zmin or not on.any():
+            below, cur = cur, above
+            continue
+        up = above[0] if above[0] is not None else np.zeros_like(on)
+        m = on if sub is None else (on & sub)
+        # ---- tops
+        ex = m & ~(up & (zt >= L["z1"] - 1e-6))
+        ii, jj = np.nonzero(ex)
+        cover_k = np.zeros(on.shape, np.float32)
+        if len(ii):
+            x, y = xy(ii, jj)
+            rgb, cov = top_look(x, y, zt[ii, jj], L)
+            cover_k[ii, jj] = cov
+            q = (np.round((zt + 64.0) * 8).astype(np.int64) << 20)
+            qq = np.full(on.shape, -1, np.int64)
+            qq[ii, jj] = q[ii, jj] | (np.round(cov * 15).astype(np.int64) << 12) | ((rgb * 15.99).astype(np.int64) @ np.array([256, 16, 1]))
+            col = np.zeros(on.shape + (3,), np.float32)
+            col[ii, jj] = rgb
+            j, i0, i1 = _runs(qq)
+            z = zt[i0, j]
+            x0, x1, y0, y1 = ox + i0 * cell, ox + i1 * cell, oy + j * cell, oy + (j + 1) * cell
+            P = np.stack([np.stack([x0, y0, z], 1), np.stack([x1, y0, z], 1), np.stack([x1, y1, z], 1), np.stack([x0, y1, z], 1)], 1)
+            n = len(z)
+            tops.append((P, np.tile([0, 0, 1.0], (n, 1)), np.zeros((n, 4, 2)), np.concatenate([col[i0, j], cover_k[i0, j][:, None]], 1), np.zeros((n, 4, 2))))
+        # ---- under faces: where the bed stands out over nothing
+        if below[0] is not None and L["z0"] > 0.2:
+            qq = np.where(m & ~below[0], 1, -1).astype(np.int64)
+            j, i0, i1 = _runs(qq)
+            if len(j):
+                z = np.full(len(j), L["z0"])
+                x0, x1, y0, y1 = ox + i0 * cell, ox + i1 * cell, oy + j * cell, oy + (j + 1) * cell
+                P = np.stack([np.stack([x0, y1, z], 1), np.stack([x1, y1, z], 1), np.stack([x1, y0, z], 1), np.stack([x0, y0, z], 1)], 1)
+                n = len(z)
+                x, y = xy((i0 + i1 - 1) // 2, j)
+                rgb, _ = side_look(x, y, z, L)
+                sides.append((P, np.tile([0, 0, -1.0], (n, 1)), np.zeros((n, 4, 2)), np.concatenate([rgb * L["tint"] * 0.6, np.zeros((n, 1))], 1), np.zeros((n, 4, 2))))
+        # ---- sides
+        shut = ndimage.uniform_filter(on.astype(np.float32), 7, mode="nearest")           # how much rock stands round a cell: 0.5 on a flat wall
+        onp, ztp, upp, shp = np.pad(on, 4), np.pad(zt, 4, constant_values=L["z0"]), np.pad(up, 4), np.pad(shut, 4, mode="edge")
+        for (dx, dy) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            sl = lambda a, r=1: a[4 + dx * r:nx + 4 + dx * r, 4 + dy * r:ny + 4 + dy * r]
+            bot = np.where(sl(onp), sl(ztp), L["z0"])
+            ii, jj = np.nonzero(m & (zt > bot + 1e-6))
+            if not len(ii):
+                continue
+            ztq, zbq = zt[ii, jj], bot[ii, jj]
+            hung = sl(upp, 1)[ii, jj].astype(np.float32) + (sl(upp, 1) & sl(upp, 2))[ii, jj] + (sl(upp, 1) & sl(upp, 2) & sl(upp, 3))[ii, jj]
+            hung = np.where(ztq >= L["z1"] - 1e-6, np.clip(hung / 2.0, 0, 1), 0.0)
+            ao = 1.0 - np.clip((sl(shp)[ii, jj] - 0.42) * 2.2, -0.15, 0.65)
+            lip = np.where(ex[ii, jj], cover_k[ii, jj], 0.0)
+            x, y = xy(ii, jj)
+            rgb, grow = side_look(x, y, ztq, L)
+            rgb = rgb * L["tint"] * ao[:, None]
+            xa, ya = ox + ii * cell, oy + jj * cell
+            if dx == 1:
+                a, b = (xa + cell, ya), (xa + cell, ya + cell)
+            elif dx == -1:
+                a, b = (xa, ya + cell), (xa, ya)
+            elif dy == 1:
+                a, b = (xa + cell, ya + cell), (xa, ya + cell)
+            else:
+                a, b = (xa, ya), (xa + cell, ya)
+            P = np.stack([np.stack([a[0], a[1], zbq], 1), np.stack([b[0], b[1], zbq], 1), np.stack([b[0], b[1], ztq], 1), np.stack([a[0], a[1], ztq], 1)], 1)
+            hgt = ztq - zbq
+            U1 = np.stack([np.stack([lip, hgt], 1), np.stack([lip, hgt], 1), np.stack([lip, 0 * hgt], 1), np.stack([lip, 0 * hgt], 1)], 1)
+            bh = np.full(len(ii), (L["n"] * 0.6180339) % 1.0)
+            U2 = np.repeat(np.stack([hung, bh], 1)[:, None, :], 4, axis=1)
+            sides.append((P, np.tile([dx, dy, 0.0], (len(ii), 1)), U1, np.concatenate([rgb, grow[:, None]], 1), U2))
+        below, cur = cur, above
+
+    def join(parts):
+        if not parts:
+            z = np.zeros((0, 4, 2))
+            return _pack(np.zeros((0, 4, 3)), np.zeros((0, 3)), z, np.zeros((0, 4)), z)
+        P, N, U1, C, U2 = (np.concatenate([p[q] for p in parts]) for q in range(5))
+        return _pack(P, N, U1, np.clip(C, 0, 1), U2)
+    return {"top": join(tops), "side": join(sides)}
+
+
+def merge(*slotsets):
+    """Slot dicts joined (the same slots' arrays one after another)."""
+    out = {}
+    for s in slotsets:
+        for name, a in s.items():
+            if not len(a[0]):
+                continue
+            if name not in out:
+                out[name] = a
+            else:
+                b = out[name]
+                out[name] = tuple(np.concatenate([b[q], a[q]]) for q in range(6)) + (np.concatenate([b[6], a[6] + len(b[0])]),)
+    return out
+
+
+def _pack(P, N, U1, C, U2=None):
     n = len(P)
     P4 = P.reshape(n * 4, 3).astype(np.float32)
     N4 = np.repeat(N, 4, axis=0).astype(np.float32)
@@ -174,7 +377,8 @@ def _pack(P, N, U1, C):
     U1 = U1.reshape(n * 4, 2).astype(np.float32)
     C4 = np.repeat(C, 4, axis=0).astype(np.float32)
     idx = (np.arange(n, dtype=np.uint32)[:, None] * 4 + np.array([0, 1, 2, 0, 2, 3], np.uint32)).reshape(-1)
-    return P4, N4, U0, U1, np.zeros_like(U1), C4, idx
+    U2 = np.zeros_like(U1) if U2 is None else U2.reshape(n * 4, 2).astype(np.float32)
+    return P4, N4, U0, U1, U2, C4, idx
 
 
 def boxes(centres, sizes, tints, alpha=0.0, bottom=False):
@@ -292,6 +496,30 @@ def shrubs(X, Y, Z, rng, palette, size=1.0):
         S.append(np.stack([w * s[m], w * s[m], h * s[m]], 1))
         T.append(base[m] * light * rng.uniform(0.9, 1.1, (m.sum(), 1)))
     C, S, T = np.concatenate(C), np.concatenate(S), np.concatenate(T)
+    return boxes(C, S, np.clip(T, 0, 1), alpha=1.0), n
+
+
+def bushes(X, Y, Z, turf, rng, size=1.0, dry=0.04, olive=0.25):
+    """Shrubs as the second pass had them: a cube bush (a box, on most a smaller one on top), now tapered into the ground:
+    a low wide foot under it, coloured half way to the turf it stands on. Their greens are the turf's own, deeper (never
+    near black: from far off a shrub is a darker tuft in the grass, not a hole in it). turf: (n, 3) the ground's tint
+    at each. Returns one slot's arrays, count."""
+    n = len(X)
+    w = rng.choice([0.5, 0.5, 0.75, 1.0], n) * size
+    hh = rng.choice([0.5, 0.5, 0.75], n) * size
+    turf = np.asarray(turf, np.float64)
+    tint = turf * rng.uniform(0.60, 0.80, (n, 1)) * np.array([0.90, 1.0, 0.82])
+    k = rng.random(n)
+    tint = np.where((k < olive)[:, None], turf * np.array([0.86, 0.80, 0.60]) * rng.uniform(0.75, 0.95, (n, 1)), tint)
+    tint = np.where((k > 1.0 - dry)[:, None], np.array([0.40, 0.27, 0.11]) * rng.uniform(0.85, 1.15, (n, 1)), tint)
+    tint = np.maximum(tint, np.array([0.10, 0.15, 0.055]))
+    c = np.stack([X, Y, Z + hh * 0.5], 1)
+    foot = np.stack([X, Y, Z + 0.0625], 1)
+    m = rng.random(n) < 0.6
+    c2 = c[m] + np.stack([rng.uniform(-0.12, 0.12, m.sum()) * size, rng.uniform(-0.12, 0.12, m.sum()) * size, hh[m] * 0.5 + 0.125 * size], 1)
+    C = np.concatenate([foot, c, c2])
+    S = np.concatenate([np.stack([w + 0.5, w + 0.5, np.full(n, 0.125)], 1), np.stack([w, w, hh], 1), np.stack([w[m] * 0.6, w[m] * 0.6, np.full(m.sum(), 0.25 * size)], 1)])
+    T = np.concatenate([tint * 0.45 + turf * 0.55, tint, tint[m] * 1.12])
     return boxes(C, S, np.clip(T, 0, 1), alpha=1.0), n
 
 

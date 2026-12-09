@@ -1,17 +1,17 @@
 {
  "seacliff": {
-  "sun_lux": 3.0,
+  "sun_lux": 7.0,
   "sun_color": [
    1.0,
-   0.74,
-   0.42
+   0.82,
+   0.6
   ],
   "sun_shafts": 1.4,
   "sun_cloud_shadow": 0.0,
-  "sky_intensity": 7.0,
+  "sky_intensity": 3.6,
   "sky_color": [
-   0.86,
-   0.9,
+   0.8,
+   0.88,
    1.0
   ],
   "fog_density": 0.008,
@@ -52,7 +52,7 @@
    0.84,
    0.88
   ],
-  "exposure": 1.05,
+  "exposure": 1.22,
   "bloom": 0.55,
   "saturation": [
    0.82,
@@ -95,31 +95,31 @@
   "water": {
    "scalars": {
     "FoamWash": 1.5,
-    "FoamNear": 7.0,
-    "FoamFar": 14.0,
+    "FoamNear": 10.0,
+    "FoamFar": 48.0,
     "WaveAmp": 0.85,
     "Ripple": 0.3,
     "Aerated": 14.0,
-    "Rapids": 0.78,
-    "Churn": 1.0,
-    "FoamFlecks": 0.2,
+    "Rapids": 0.12,
+    "Churn": 0.4,
+    "FoamFlecks": 0.0,
     "FoamSize": 22.0
    },
    "vectors": {
     "Scatter": [
-     0.02,
-     0.038,
-     0.046,
-     0.0014
+     0.008,
+     0.024,
+     0.07,
+     0.0018
     ],
     "ScatterShore": [
-     0.07,
-     0.36,
-     0.4
+     0.05,
+     0.22,
+     0.34
     ],
     "FoamSoft": [
-     0.25,
-     0.95,
+     0.2,
+     0.8,
      0.0
     ],
     "FoamColor": [
@@ -131,26 +131,29 @@
      0.7,
      0.7,
      0.0
+    ],
+    "Absorb": [
+     0.3,
+     0.24,
+     0.12,
+     0.012
     ]
    }
   },
   "terrain": {
    "scalars": {
-    "Stain": 0.3,
-    "WetH": 1.5,
-    "Hang": 14.0
+    "WetH": 3.0,
+    "Hang": 14.0,
+    "Under": 0.85,
+    "UnderH": 2.0,
+    "Seam": 0.7,
+    "RiserTurf": 0.5
    },
    "vectors": {
     "WetTint": [
-     1.0,
-     0.95,
-     0.9
-    ],
-    "WarmBed": [
-     1.18,
-     0.99,
-     0.78,
-     0.5
+     0.6,
+     0.58,
+     0.56
     ],
     "ScrubTint": [
      0.16,
@@ -185,9 +188,9 @@
   "scrub": {
    "vectors": {
     "Tint": [
-     1.25,
-     1.2,
-     1.1
+     1.0,
+     1.0,
+     1.0
     ]
    }
   },
@@ -201,45 +204,47 @@
   "cloud_rough": 0.6,
   "cloud_heap": 0.8,
   "fog_cutoff": 0.0,
-  "cloud_samples": 4.0
+  "cloud_samples": 4.0,
+  "sun_bearing": 45.0,
+  "sun_elevation": 15.0
  },
  "canyon": {
-  "sun_lux": 6.5,
+  "sun_lux": 10.0,
   "sun_color": [
    1.0,
-   0.95,
-   0.84
+   0.93,
+   0.8
   ],
-  "sun_shafts": 5.0,
+  "sun_shafts": 3.2,
   "sun_cloud_shadow": 0.0,
   "sky_intensity": 3.2,
   "sky_color": [
-   0.92,
    0.95,
-   1.0
+   0.96,
+   0.92
   ],
-  "fog_density": 0.03,
+  "fog_density": 0.026,
   "fog_falloff": 0.09,
   "fog_start": 1500.0,
   "fog_inscatter": [
-   0.2,
-   0.2,
-   0.19
+   0.16,
+   0.17,
+   0.17
   ],
   "fog_dir": [
-   0.4,
-   0.4,
-   0.38
+   0.15,
+   0.15,
+   0.14
   ],
   "fog_dir_exp": 6.0,
-  "fog_max_opacity": 0.7,
+  "fog_max_opacity": 0.55,
   "vol_extinction": 1.2,
   "vol_albedo": [
    0.82,
    0.81,
    0.77
   ],
-  "vol_g": 0.8,
+  "vol_g": 0.6,
   "vol_distance": 60000.0,
   "cloud_bottom": 0.35,
   "cloud_height": 0.6,
@@ -256,14 +261,14 @@
    0.88,
    0.86
   ],
-  "exposure": 0.95,
+  "exposure": 0.9,
   "bloom": 0.7,
   "saturation": [
    0.85,
    0.9,
    0.9
   ],
-  "contrast": 1.25,
+  "contrast": 1.3,
   "gain": [
    1.0,
    1.0,
@@ -279,12 +284,13 @@
   "toe": 0.6,
   "terrain": {
    "scalars": {
-    "Moss": 0.28,
+    "Moss": 0.4,
     "Hang": 10.0,
     "WetH": 0.6,
-    "Stain": 0.35,
-    "BedH": 3.0,
-    "JointTop": 0.93
+    "JointTop": 0.93,
+    "Under": 0.85,
+    "UnderH": 2.0,
+    "Seam": 0.7
    },
    "vectors": {
     "TurfTint": [
@@ -307,16 +313,10 @@
      0.7,
      0.7
     ],
-    "WarmBed": [
-     1.1,
-     1.0,
-     0.9,
-     0.3
-    ],
     "Tint": [
-     1.1,
      1.05,
-     0.94
+     1.0,
+     0.9
     ]
    }
   },
@@ -343,15 +343,15 @@
      0.0
     ],
     "Scatter": [
-     0.014,
-     0.05,
-     0.085,
-     0.005
+     0.012,
+     0.035,
+     0.055,
+     0.003
     ],
     "ScatterShore": [
-     0.07,
-     0.17,
-     0.21
+     0.05,
+     0.12,
+     0.15
     ],
     "Absorb": [
      0.6,
@@ -374,9 +374,9 @@
   "scrub": {
    "vectors": {
     "Tint": [
-     0.75,
-     0.72,
-     0.5
+     1.0,
+     1.0,
+     1.0
     ]
    }
   },
@@ -387,9 +387,9 @@
    0.0058
   ],
   "cloud_lum": [
-   0.5,
-   0.48,
-   0.42
+   0.09,
+   0.09,
+   0.085
   ],
   "cloud_open": 0.0,
   "fog_cutoff": 0.0,

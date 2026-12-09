@@ -61,7 +61,11 @@ def lc(c, a=1.0):
 
 
 def c8(c):
-    return unreal.Color(int(min(c[2], 1.0) * 255), int(min(c[1], 1.0) * 255), int(min(c[0], 1.0) * 255), 255)
+    """A look's colour (linear, as Tools/refscenes/gamelook.py sets it on the running game's lights) as the bytes a light's
+    or a fog's colour property holds (sRGB): the level built here is lit as the look was tuned."""
+    enc = lambda v: 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1.0 / 2.4) - 0.055
+    r, g, b = (int(round(enc(min(max(v, 0.0), 1.0)) * 255)) for v in c[:3])
+    return unreal.Color(b, g, r, 255)
 
 
 def setp(obj, **props):
@@ -213,10 +217,12 @@ def m_terrain():
     uv = g.custom(hlsl("terrain_uv"), [("WP", wp), ("N", n)], F2, "grain uv")
     gr = g.rgba(g.tex("Grain", TEX + "/T_Ref_grain", uv))
     uv1 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
-    c = g.custom(hlsl("terrain"), [("WP", wp), ("N", n), ("G", gr), ("VC", g.vcol()), ("UV1", uv1),
-                                   ("JointTop", g.scalar("JointTop", 0.84)), ("BedH", g.scalar("BedH", 2.5)), ("BlockL", g.scalar("BlockL", 1.0)),
-                                   ("Stain", g.scalar("Stain", 0.3)), ("WetH", g.scalar("WetH", 2.5)), ("Moss", g.scalar("Moss", 0.0)), ("Hang", g.scalar("Hang", 7.0)), ("RiserTurf", g.scalar("RiserTurf", 0.6)),
-                                   ("WarmBed", g.vector("WarmBed", (1.22, 0.98, 0.72, 0.85))), ("TurfTint", g.vector("TurfTint", (0.36, 0.50, 0.14))),
+    uv2 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=2)
+    c = g.custom(hlsl("terrain"), [("WP", wp), ("N", n), ("G", gr), ("VC", g.vcol()), ("UV1", uv1), ("UV2", uv2),
+                                   ("JointTop", g.scalar("JointTop", 0.84)), ("BlockL", g.scalar("BlockL", 1.0)), ("Seam", g.scalar("Seam", 0.72)),
+                                   ("Under", g.scalar("Under", 0.7)), ("UnderH", g.scalar("UnderH", 1.5)),
+                                   ("WetH", g.scalar("WetH", 2.5)), ("Moss", g.scalar("Moss", 0.0)), ("Hang", g.scalar("Hang", 7.0)), ("RiserTurf", g.scalar("RiserTurf", 0.6)),
+                                   ("TurfTint", g.vector("TurfTint", (0.36, 0.50, 0.14))),
                                    ("ScrubTint", g.vector("ScrubTint", (0.13, 0.20, 0.07))), ("EarthTint", g.vector("EarthTint", (0.33, 0.22, 0.12))),
                                    ("WetTint", g.vector("WetTint", (0.34, 0.31, 0.27))), ("Tint", g.vector("Tint", (1, 1, 1)))], F4, "terrain")
     g.out(g.mask(c, r=True, g=True, b=True), MP.MP_BASE_COLOR)
@@ -615,7 +621,8 @@ def level():
                 setp(a.static_mesh_component, cast_hidden_shadow=True, affect_dynamic_indirect_lighting=False, affect_distance_field_lighting=False,
                      visible_in_ray_tracing=False)
             if a and "Scrub" in name:
-                setp(a.static_mesh_component, world_position_offset_disable_distance=20000)
+                # (a shrub's own shadow, long under a low sun, made each a black spot from far off: they cast none)
+                setp(a.static_mesh_component, world_position_offset_disable_distance=20000, cast_shadow=False)
     bed = static("/Engine/BasicShapes/Plane", "Water", pos=(0, 0, LAYOUT.get("seabed_z", -40.0)), scale=(20000, 20000, 1), label="Seabed", shadow=False)
     if bed:
         bed.static_mesh_component.set_material(0, eal.load_asset(MAT + "/M_Ref_Seabed"))
