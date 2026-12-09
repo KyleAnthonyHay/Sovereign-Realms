@@ -1,0 +1,234 @@
+"""Scene 2 of the reference clip, the mossy canyon: the plan (heightfield, looks, moss clumps, the river's map) and
+its meshes.
+
+    Tools/.venv/Scripts/python.exe Tools/refscenes/plan_canyon.py [--preview] [--mesh]
+
+--preview  SourceArt/RefScenes/Previews/canyon_preview.png: the plan through the reference's camera, beside the reference
+--mesh     SourceArt/RefScenes/Canyon/*.glb, T_Canyon_Shore.png, and SourceArt/RefScenes/canyon.json (the layout)
+"""
+import json
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import refland as rl  # noqa: E402
+from refcam import Cam  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SRC = os.path.join(ROOT, "SourceArt", "RefScenes")
+REF = os.path.join(SRC, "Reference", "canyon_target.png")
+
+# the reference's camera (973 x 1758): at the rim's height over the river, looking down the gorge
+CAM = dict(pos=(0.0, 0.0, 85.0), pitch=22.6, bearing=0.0, hfov=50.0, w=973, h=1758)
+SUN = dict(bearing=24.0, elevation=47.0)
+X0, Y0, X1, Y1 = -190.0, -40.0, 210.0, 640.0
+
+# the river's middle, read off the reference through the camera (pixels -> the water's plane), and on behind the camera
+RIVER = [(30, -40), (27, 0), (23, 26), (15, 46), (3, 52), (-11, 58), (-17, 68), (-16, 82), (-9, 102), (-3, 123), (3, 160), (11, 204), (20, 266),
+         (22, 330), (12, 420), (-10, 520), (-20, 640)]
+
+
+def polyline_mask(g, pts, width=1):
+    im = Image.new("L", (g.nx, g.ny), 0)
+    ImageDraw.Draw(im).line([((x - g.x0) / g.cell, (y - g.y0) / g.cell) for x, y in pts], fill=255, width=width)
+    return np.asarray(im).T > 0
+
+
+def blob(X, Y, x, y, rx, ry, turn=0.0):
+    a = np.radians(turn)
+    u = (X - x) * np.cos(a) + (Y - y) * np.sin(a)
+    v = -(X - x) * np.sin(a) + (Y - y) * np.cos(a)
+    return np.hypot(u / rx, v / ry)
+
+
+def build():
+    g = rl.Grid(X0, Y0, X1, Y1)
+    X, Y = g.X, g.Y
+    line = polyline_mask(g, RIVER)
+    dr = ndimage.distance_transform_edt(~line) * g.cell                    # metres to the river's middle
+    ry = np.array([p[1] for p in RIVER], float)
+    rx = np.array([p[0] for p in RIVER], float)
+    right = X > np.interp(Y, ry, rx)                                         # (east of the river)
+
+    # ---- the gorge's floor: how wide it is, by the place
+    far = np.clip((Y - 190.0) / 160.0, 0, 1)
+    w = 15.0 + 7.0 * (g.noise(26.0, 3, 2) - 0.5) + 16.0 * far                 # it opens out down the valley
+    w = np.where(right, w - 1.0, w + 2.0)
+    # the walls stand in and out in great buttresses and recesses
+    butt = (g.noise(34.0, 5, 2) - 0.5) * 20.0 + (g.noise(13.0, 6, 2) - 0.5) * 8.0
+    dw = dr - w + butt * np.clip((dr - 6.0) / 12.0, 0, 1)
+    # what the picture shows by name:
+    #   the pillar at the camera's left hand, the fin beyond it standing out into the gorge, the gully between them
+    dw = np.maximum(dw, 9.0 * (1.0 - blob(X, Y, -34, 70, 15, 34, 8)))
+    dw = np.maximum(dw, 7.0 * (1.0 - blob(X, Y, -30, 138, 7.5, 21, -6)))
+    dw = np.minimum(dw, -1.0 + 9.0 * (blob(X, Y, -40, 112, 16, 6.5, 20) - 1.0))
+    #   the buttresses on the right: two that step forward, a recess between them
+    dw = np.maximum(dw, 8.0 * (1.0 - blob(X, Y, 28, 66, 15, 24, -12)))
+    dw = np.maximum(dw, 8.0 * (1.0 - blob(X, Y, 32, 128, 16, 26, 10)))
+    dw = np.maximum(dw, 8.0 * (1.0 - blob(X, Y, 44, 196, 16, 30, 0)))
+    #   spires where the valley opens
+    for (sx, sy, sr, st) in ((30, 372, 9, 0), (4, 400, 8, 20), (52, 330, 10, -10), (-22, 300, 12, 10)):
+        dw = np.maximum(dw, 9.0 * (1.0 - blob(X, Y, sx, sy, sr, sr * 1.7, st)))
+    #   nothing stands where the camera hangs: under it a mossy slope falls from the west to the river
+    dw = np.minimum(dw, -1.0 + 12.0 * (blob(X, Y, -6, -2, 44, 46, 0) - 1.0))
+    rock = dw > 0
+    rock = ndimage.binary_opening(rock, iterations=2)
+    d = g.sdist(rock)
+
+    # ---- the tops: the left a plateau at the camera's own height, the right ridged and lower, rising down the valley
+    ridged = 1.0 - np.abs(g.noise(22.0, 11, 3) - 0.5) * 2.0
+    top_l = 77.0 + 6.0 * np.clip((d - 8.0) / 40.0, 0, 1) + (g.noise(18.0, 12, 2) - 0.5) * 5.0
+    top_r = 52.0 + 17.0 * np.clip((Y - 60.0) / 140.0, 0, 1) + 16.0 * ridged ** 2 + np.clip(d * 0.5, 0, 16) + (g.noise(9.0, 13, 2) - 0.5) * 5.0
+    top = np.where(right, top_r, top_l)
+    top = ndimage.gaussian_filter(top, 2.0)
+    top = np.minimum(top, 79.0 + 12.0 * np.clip(np.hypot(X, Y) / 120.0 - 0.35, 0, 1))      # (nothing over the camera's own place)
+    # the fin and the spires are blades: their tops fall off fast from their crest
+    top = np.where(blob(X, Y, -30, 138, 9, 23, -6) < 1.0, 76.0 - 10.0 * blob(X, Y, -30, 138, 9, 23, -6) ** 2 + (g.noise(6.0, 14, 2) - 0.5) * 6.0, top)
+    # how sheer: the pillar, the fin and the spires stand straight up; the left wall leans back in mossy steps, the
+    # right falls to the river in ridged buttresses
+    sheer = np.minimum(blob(X, Y, -34, 70, 17, 36, 8), blob(X, Y, -30, 138, 9, 23, -6))
+    for (sx, sy, sr, st) in ((30, 372, 9, 0), (4, 400, 8, 20), (52, 330, 10, -10), (-22, 300, 12, 10)):
+        sheer = np.minimum(sheer, blob(X, Y, sx, sy, sr * 1.2, sr * 2.0, st))
+    lean = np.where(right, 1.05, 1.5) * (0.7 + 0.6 * g.noise(30.0, 15, 2))
+    base = np.where(sheer < 1.0, 0.22, lean)
+    cliff = rl.strata_cliff(g, d, top, seed=14, lift=3.0, base=base, ledge=0.2, ledge_w=(0.6, 2.4), rough=0.8)
+    H = rl.quant(cliff, 0.5)
+
+    # ---- the floor: the channel under the water, bars and banks over it, boulders, the mossy mound the river rounds
+    chan = 6.5 + 3.5 * (g.noise(20.0, 21, 2) - 0.5) + 6.0 * far
+    bed = -1.5 + np.clip((dr - chan) / 5.0, 0, 1) * (2.2 + 2.0 * g.noise(12.0, 22, 2))       # the bars rise out of the water
+    bed += np.clip(-d / 6.0, 0, 1) * 0.0
+    bank = np.clip(1.0 + d / 5.0, 0, 1)                                       # the last metres to the wall's foot: scree and moss banked up
+    bed = bed + bank * (1.5 + 3.0 * g.noise(7.0, 23, 2))
+    mound = np.clip(1.0 - blob(X, Y, 5, 88, 13, 17, 20), 0, 1)
+    bed = np.maximum(bed, 19.0 * mound ** 0.7 - 1.0)
+    green = np.clip(1.0 - blob(X, Y, -6, 215, 16, 42, 8), 0, 1)                # the grassy bank down the valley
+    bed = np.maximum(bed, 9.0 * green ** 0.8 - 1.5)
+    slope = np.clip(1.0 - blob(X, Y, -6, -2, 46, 48, 0), 0, 1) > 0
+    bed = np.where(slope, np.maximum(bed, np.clip((np.interp(Y, ry, rx) - 14.0 - X) * 1.1, 0, 34.0) + (g.noise(5.0, 27, 2) - 0.5) * 3.0), bed)
+    # boulders: in the channel and on the bars, more in the rapids
+    rap = np.clip(1.0 - np.abs(Y - 80.0) / 30.0, 0, 1) + np.clip(1.0 - np.abs(Y - 262.0) / 16.0, 0, 1) + 0.6 * np.clip(1.0 - np.abs(Y - 30.0) / 20.0, 0, 1)
+    bn = g.noise(2.6, 24, 2)
+    boulder = (bn > 0.70 - 0.10 * np.clip(rap, 0, 1)) & (dr < chan + 9.0) & (g.noise(9.0, 25, 2) > 0.42)
+    bed = np.where(boulder, np.maximum(bed, 0.5 + 2.6 * (bn - 0.6) / 0.4 * (0.5 + g.noise(5.0, 26, 1))), bed)
+    floor = rl.quant(bed, 0.25)
+    H = np.where(rock, np.maximum(H, floor), floor)
+    H = np.maximum(H, -2.0)
+
+    # ---- the looks: moss on everything that is not sheer; dark wet rock; pale gravel on the bars
+    lush = g.noise(16.0, 41, 3)
+    fine = g.noise(2.5, 42, 2)
+    jit = rl.rdkit.hash2(np.floor(X / 0.5).astype(np.int64), np.floor(Y / 0.5).astype(np.int64), 5)[..., None]
+    on_top = rock & ((top - H) < 0.6)
+    moss_a = np.array([0.17, 0.30, 0.055]) * (0.8 + 0.5 * lush[..., None]) * (0.9 + 0.2 * jit)
+    moss_b = np.array([0.36, 0.47, 0.10]) * (0.9 + 0.2 * jit)
+    moss = np.where((lush + fine * 0.4 > 0.86)[..., None], moss_b, moss_a)
+    stone = np.array([0.23, 0.235, 0.23]) * (0.8 + 0.4 * jit) * (0.85 + 0.3 * g.noise(9.0, 44, 2)[..., None])
+    gravel = np.array([0.42, 0.40, 0.36]) * (0.8 + 0.4 * jit)
+    wetrock = np.array([0.16, 0.155, 0.15]) * (0.8 + 0.4 * jit)
+    is_floor = ~rock
+    cover = np.where(rock, np.clip(0.55 + (fine - 0.5) * 1.2 + (lush - 0.5) * 0.8 + 0.5 * on_top, 0, 1), 0.0)
+    cover = np.where(is_floor, np.clip((H - 1.25) / 1.5, 0, 1) * np.clip(0.4 + (lush - 0.4) * 2.0 + mound + green, 0, 1), cover)
+    tint_top = np.where((cover > 0.45)[..., None], moss, np.where(is_floor[..., None], np.where(boulder[..., None], wetrock, gravel), stone))
+    wet = np.clip(1.0 - (H + 0.2) / 0.9, 0, 1) * is_floor
+    tint_top = tint_top * (1.0 - 0.5 * wet[..., None])
+    tint_side = np.where(is_floor[..., None], wetrock * 1.15, stone)
+    cover_side = np.where(rock, np.clip(0.35 + (fine - 0.5) * 0.9 + (lush - 0.5) * 0.9, 0, 1), np.clip((H - 1.0) / 2.0, 0, 1) * 0.6)
+    water = (H < 0.0)
+    rapid = np.clip(rap, 0, 1) * (dr < chan + 4.0)
+    return dict(g=g, H=H, top=top, d=d, rock=rock, land=H > 0.0, tint_top=np.clip(tint_top, 0, 1), cover_top=np.clip(cover, 0, 1),
+                tint_side=np.clip(tint_side, 0, 1), cover_side=cover_side, on_top=on_top, fine=fine, lush=lush, water=water, rapid=rapid, dr=dr, chan=chan)
+
+
+def clumps(p, rng):
+    """Moss in heaps and small bushes: on the ledges, the tops' brinks and the banks; near the camera only."""
+    g, H = p["g"], p["H"]
+    X, Y = g.X, g.Y
+    near = np.clip((250.0 - Y) / 90.0, 0, 1) * (Y > -10)
+    ledge = p["rock"] & ~p["on_top"] & (p["cover_top"] > 0.5)
+    brink = p["on_top"] & (p["d"] < 6.0)
+    bank = (~p["rock"]) & (p["cover_top"] > 0.5)
+    dens = (0.14 * ledge + 0.10 * brink + 0.03 * p["on_top"] + 0.08 * bank) * near
+    pick = rng.random(H.shape) < dens
+    i, j = np.nonzero(pick)
+    n = len(i)
+    w = rng.choice([0.5, 0.75, 1.0, 1.0, 1.5], n)
+    hh = rng.choice([0.25, 0.5, 0.5, 0.75, 1.0], n)
+    c = np.stack([X[i, j] + rng.uniform(-0.2, 0.2, n), Y[i, j] + rng.uniform(-0.2, 0.2, n), H[i, j] + hh * 0.5], 1)
+    dark = np.array([0.10, 0.19, 0.04]) * rng.uniform(0.7, 1.3, (n, 1))
+    bright = np.array([0.34, 0.46, 0.09]) * rng.uniform(0.8, 1.2, (n, 1))
+    k = rng.random(n)
+    tint = np.where((k < 0.32)[:, None], bright, dark)
+    m = rng.random(n) < 0.5
+    c2 = c[m] + np.stack([rng.uniform(-0.25, 0.25, m.sum()), rng.uniform(-0.25, 0.25, m.sum()), hh[m] * 0.5 + 0.125], 1)
+    s2 = np.stack([w[m] * 0.6, w[m] * 0.6, np.full(m.sum(), 0.25)], 1)
+    C = np.concatenate([c, c2])
+    S = np.concatenate([np.stack([w, w, hh], 1), s2])
+    T = np.concatenate([tint, tint[m] * 1.15])
+    return rl.boxes(C, S, np.clip(T, 0, 1), alpha=1.0), len(C)
+
+
+def mesh(p):
+    g, H = p["g"], p["H"]
+    out = os.path.join(SRC, "Canyon")
+    args = (g, H, p["tint_top"], p["cover_top"], p["tint_side"], p["cover_side"])
+    near = g.Y < 230.0
+    stats = {}
+    kw = dict(sea=-3.0)
+    stats["SM_Canyon_Near"] = rl.write(os.path.join(out, "SM_Canyon_Near.glb"), "SM_Canyon_Near", rl.mesh_heightfield(*args, sub=near, **kw))
+    stats["SM_Canyon_Far"] = rl.write(os.path.join(out, "SM_Canyon_Far.glb"), "SM_Canyon_Far", rl.mesh_heightfield(*args, sub=~near, step=2, **kw))
+    b, nb = clumps(p, np.random.default_rng(19))
+    stats["SM_Canyon_Scrub"] = rl.write(os.path.join(out, "SM_Canyon_Scrub.glb"), "SM_Canyon_Scrub", {"scrub": b})
+    stats["SM_Canyon_River"] = rl.write(os.path.join(out, "SM_Canyon_River.glb"), "SM_Canyon_River",
+                                        {"river": rl.ocean_grid(near=(X0, Y0, X1, Y1), cell=1.0, far=0.0)})
+    # the river's map: R metres to the nearest thing standing out of the water (over 64 m), G the land, B the rapids
+    size, px = 768.0, 1024
+    sx0, sy0 = -384.0, -80.0
+    xs = sx0 + (np.arange(px) + 0.5) * size / px
+    ys = sy0 + (np.arange(px) + 0.5) * size / px
+    ii = np.clip((xs - g.x0) / g.cell - 0.5, 0, g.nx - 1)
+    jj = np.clip((ys - g.y0) / g.cell - 0.5, 0, g.ny - 1)
+    land = H > 0.0
+    dist = ndimage.distance_transform_edt(~land) * g.cell
+    co = np.meshgrid(ii, jj, indexing="ij")
+    img = np.zeros((px, px, 3), np.uint8)
+    img[..., 0] = np.clip(ndimage.map_coordinates(dist, co, order=1, mode="nearest") / 64.0, 0, 1).T[::-1] * 255
+    img[..., 1] = ndimage.map_coordinates(land.astype(np.float32), co, order=1, mode="nearest").T[::-1] * 255
+    img[..., 2] = np.clip(ndimage.map_coordinates(ndimage.gaussian_filter(p["rapid"].astype(np.float32), 3.0), co, order=1, mode="nearest"), 0, 1).T[::-1] * 255
+    Image.fromarray(img).save(os.path.join(out, "T_Canyon_Shore.png"))
+    cam = Cam(**CAM)
+    loc, pitch, yaw, hfov = cam.unreal()
+    layout = dict(camera=dict(location=loc, pitch=pitch, yaw=yaw, hfov=hfov, width=CAM["w"], height=CAM["h"], metres=CAM),
+                  sun=SUN, shore=dict(x0=sx0, y0=sy0, size=size), bounds=[X0, Y0, X1, Y1], meshes=stats, scrub=nb, water_z=0.0, seabed_z=-6.0,
+                  cloud_centre=[0.0, 300.0])
+    with open(os.path.join(SRC, "canyon.json"), "w") as f:
+        json.dump(layout, f, indent=1)
+    print(json.dumps(stats))
+    np.savez_compressed(os.path.join(SRC, "canyon_plan.npz"), H=H.astype(np.float32), d=p["d"].astype(np.float32))
+
+
+def main(argv):
+    p = build()
+    g, H = p["g"], p["H"]
+    cam = Cam(**CAM)
+    print("grid %d x %d, highest %.1f m" % (g.nx, g.ny, H.max()))
+    os.makedirs(os.path.join(SRC, "Previews"), exist_ok=True)
+    if "--preview" in argv:
+        b, e = np.radians(SUN["bearing"]), np.radians(SUN["elevation"])
+        sun = (np.sin(b) * np.cos(e), np.cos(b) * np.cos(e), np.sin(e))
+        side = np.where((p["cover_side"] > 0.55)[..., None], np.array([0.16, 0.26, 0.06]), p["tint_side"])
+        im = rl.preview(cam, g, H, p["tint_top"], side, sun=sun, sea_col=(0.20, 0.42, 0.44), sea=0.3)
+        out = os.path.join(SRC, "Previews", "canyon_preview.png")
+        rl.side_by_side(REF, im, out, ("reference", "the plan (software preview)"))
+        print("preview:", out)
+    if "--mesh" in argv:
+        mesh(p)
+    return p
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

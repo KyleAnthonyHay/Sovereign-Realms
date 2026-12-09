@@ -1,0 +1,66 @@
+{
+ "camera": {
+  "location": [
+   0.0,
+   -0.0,
+   7500.0
+  ],
+  "pitch": -21.3,
+  "yaw": -90.0,
+  "hfov": 50.0,
+  "width": 988,
+  "height": 1757,
+  "metres": {
+   "pos": [
+    0.0,
+    0.0,
+    75.0
+   ],
+   "pitch": 21.3,
+   "bearing": 0.0,
+   "hfov": 50.0,
+   "w": 988,
+   "h": 1757
+  }
+ },
+ "sun": {
+  "bearing": 22.0,
+  "elevation": 13.0
+ },
+ "shore": {
+  "x0": -384.0,
+  "y0": -40.0,
+  "size": 768.0
+ },
+ "bounds": [
+  -280.0,
+  30.0,
+  340.0,
+  720.0
+ ],
+ "meshes": {
+  "SM_SeaCliff_Near": {
+   "top": 63336,
+   "side": 49154
+  },
+  "SM_SeaCliff_Far": {
+   "top": 114802,
+   "side": 117923
+  },
+  "SM_SeaCliff_Scrub": {
+   "scrub": 21705
+  },
+  "SM_Ref_Ocean": {
+   "ocean": 301608
+  }
+ },
+ "mesa": [
+  -2.0,
+  440.0
+ ],
+ "scrub": 4341,
+ "cloud_centre": [
+  -100.0,
+  100.0
+ ]
+}

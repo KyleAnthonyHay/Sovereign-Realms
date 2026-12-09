@@ -1,0 +1,3 @@
+# the plans make these again (Tools/refscenes/plan_*.py --mesh): hundreds of megabytes, the same every time
+*.glb
+*.npz

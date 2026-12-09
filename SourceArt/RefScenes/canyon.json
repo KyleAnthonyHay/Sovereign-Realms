@@ -1,0 +1,64 @@
+{
+ "camera": {
+  "location": [
+   0.0,
+   -0.0,
+   8500.0
+  ],
+  "pitch": -22.6,
+  "yaw": -90.0,
+  "hfov": 50.0,
+  "width": 973,
+  "height": 1758,
+  "metres": {
+   "pos": [
+    0.0,
+    0.0,
+    85.0
+   ],
+   "pitch": 22.6,
+   "bearing": 0.0,
+   "hfov": 50.0,
+   "w": 973,
+   "h": 1758
+  }
+ },
+ "sun": {
+  "bearing": 24.0,
+  "elevation": 47.0
+ },
+ "shore": {
+  "x0": -384.0,
+  "y0": -80.0,
+  "size": 768.0
+ },
+ "bounds": [
+  -190.0,
+  -40.0,
+  210.0,
+  640.0
+ ],
+ "meshes": {
+  "SM_Canyon_Near": {
+   "top": 342601,
+   "side": 249235
+  },
+  "SM_Canyon_Far": {
+   "top": 122003,
+   "side": 81092
+  },
+  "SM_Canyon_Scrub": {
+   "scrub": 102805
+  },
+  "SM_Canyon_River": {
+   "river": 272000
+  }
+ },
+ "scrub": 20561,
+ "water_z": 0.0,
+ "seabed_z": -6.0,
+ "cloud_centre": [
+  0.0,
+  300.0
+ ]
+}
