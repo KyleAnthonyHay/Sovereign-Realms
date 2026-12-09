@@ -79,6 +79,32 @@ public:
 	 * nothing at the focus, so flat ground asks for nothing.
 	 */
 	float SightRise(const FVector& Focus, float Yaw, float BasePitch, float Dist);
+	/**
+	 * The overview at the map's edge (the owner, 2026-12-09: panned to the edge of a map that is not an island, the
+	 * camera "runs into the mountain and ends up becoming behind the mountain"). The focus may go to the map's very
+	 * side, and the eye is Dist behind it: past a side where the land runs on, that is in the lands round the map (the
+	 * Backdrop's wooded hills, which have no collision: KeepAbove knows nothing of them) or over the mountains the map
+	 * itself ends in, with their shoulder between the eye and the place looked at. So near such a side (UVLGrid::
+	 * LandEdgeNear: within vl.Cam.EdgeBand of it, fading out over as much again) the view is steepened, at the same
+	 * distance, in every camera angle:
+	 *  - the eye leaves the map only high over the lands beyond the side: vl.Cam.EdgeHead (22 m: the woods' canopy
+	 *    from well above, not from among its blocks) over the side's own height, and vl.Cam.EdgeSlope more a metre out
+	 *    (how fast those lands may rise). Close in, where the view is not that high, it stays over the map and looks
+	 *    down steeply; further out it floats over the forest beyond the side, a little steeper than usual;
+	 *  - and it sees the focus over the map's own ground between (the terrain only, vl.Cam.RiseSlack over the line).
+	 * It comes on as the focus nears the side (from 40 m before the eye has reached it), so a pan to the
+	 * edge tilts the view smoothly; AVLKing damps it like the Battlefield view's rise.
+	 * Returns the degrees under the horizontal the view must look, BasePitch (nothing in the way, a shore, an island
+	 * map, vl.Cam.Edge 0) to 78. A dozen short traces against the terrain while the eye is near such a side, else none.
+	 */
+	float EdgeRise(const FVector& Focus, float Yaw, float BasePitch, float Dist);
+	/**
+	 * And the overview's focus stops short of such a side, by vl.Cam.EdgeInset of the view's distance (a fifth: 5 m
+	 * close in, 9 m at the usual zoom, 40 m at most): the side is then still in the picture whichever way the view is
+	 * turned (the picture is wider than that on either hand of the focus), and less of it is the woods beyond the map.
+	 * At a shore the focus goes to the side as before. True: Focus was brought in.
+	 */
+	bool KeepFocusIn(FVector& Focus, float Dist);
 	/** The top of the big things at and round an eye (within 1.2 m of it). False: nothing there. */
 	bool RoofAt(const FVector& Eye, float& OutZ);
 	/** Tells the fading materials the view (MPC_Sight): On 0 fades nothing. */
@@ -120,6 +146,7 @@ private:
 
 	TArray<FPiece> Pieces;
 	FBox Bounds = FBox(ForceInit);
+	bool bLandsRound = false;           // the level has scenery (Backdrop) reaching out past its ground
 	double NextCollect = 0.0;
 	double NextLog = 0.0;
 };

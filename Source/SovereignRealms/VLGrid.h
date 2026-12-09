@@ -231,6 +231,16 @@ public:
 	/** The bottom of the level's ground (its lowest point, the grid's sampling floor): a unit far under it has fallen
 	 *  out of the world (AVLKing::UpdateSafety puts it back). */
 	float GetGroundBottom() const { return SampleBottom; }
+	/**
+	 * (2026-12-09, the camera at the map's edge) How near a point is to a side of the map where the ground runs out to
+	 * the side itself (land, with the lands round the map beyond it: not a shore): 1 at such a side and beyond it, down
+	 * to 0 from Near to Far cm inside it; 0 at a side of water (an island map everywhere). Each side's lines are land or
+	 * not as BuildEdgeWall reads them, blurred 20 m along the side, so a river's mouth is no jump. OutOnEdge: the point
+	 * of the map's sides nearest to At (At itself inside the map); OutBeyond: how far At is outside the map (0 inside).
+	 */
+	float LandEdgeNear(const FVector2D& At, float Near, float Far, FVector2D* OutOnEdge = nullptr, float* OutBeyond = nullptr) const;
+	/** The share of land (0 .. 1) at a side of the map (0 Y min, 1 Y max, 2 X min, 3 X max) where At stands along it. */
+	float LandAtSide(int32 Side, const FVector2D& At) const;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float CellSize = 50.f;
@@ -380,6 +390,9 @@ private:
 	 */
 	void BuildEdgeWall();
 	TWeakObjectPtr<AActor> EdgeWall;
+	/** Per side (Y min, Y max, X min, X max), per line along it: the share of land at the side there (LandEdgeNear). */
+	void BuildEdgeLand();
+	TArray<float> EdgeLand[4];
 	TBitArray<> TrapNode;      // per node (of Build's): it lies in a trap
 	TBitArray<> LedgeNode;     // per node (of Build's): it lies on a ledge (a dead zone with a way out)
 	TArray<uint8> TrapPost;    // per cell: a post of the trap wall stands in it

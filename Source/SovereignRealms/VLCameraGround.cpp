@@ -29,6 +29,11 @@ namespace
 	TAutoConsoleVariable<int32> CVarCamFade(TEXT("vl.Cam.Fade"), 1, TEXT("1: trees, bushes, rocks and tall grass between the Battlefield overview's eye and the place it looks at fade (dithered). 0: they do not"));
 	TAutoConsoleVariable<float> CVarCamFadeShare(TEXT("vl.Cam.FadeRadius"), 0.14f, TEXT("the faded cone's radius at the focus, as a share of the view's distance (2.5 m at least, 25 m at most)"));
 	TAutoConsoleVariable<float> CVarCamFadeMin(TEXT("vl.Cam.FadeMin"), 0.15f, TEXT("what is left of a faded thing (0: nothing, 1: all of it)"));
+	TAutoConsoleVariable<int32> CVarCamEdge(TEXT("vl.Cam.Edge"), 1, TEXT("1: near a side of the map where the land runs on (not a shore), the overview steepens to keep its eye over the lands round the map and the focus in sight over the map's own mountains (UVLCameraGround::EdgeRise). 0: as before"));
+	TAutoConsoleVariable<float> CVarCamEdgeSlope(TEXT("vl.Cam.EdgeSlope"), 1.f, TEXT("how fast the lands round the map are taken to rise from its side (metres a metre): the eye stays over that"));
+	TAutoConsoleVariable<float> CVarCamEdgeHead(TEXT("vl.Cam.EdgeHead"), 2200.f, TEXT("cm over the map's side the eye must be to leave the map (the woods round it seen from well above their canopy)"));
+	TAutoConsoleVariable<float> CVarCamEdgeInset(TEXT("vl.Cam.EdgeInset"), 0.2f, TEXT("the overview's focus stops this share of the view's distance short of a land side of the map (40 m at most; 0: it goes to the side)"));
+	TAutoConsoleVariable<float> CVarCamEdgeBand(TEXT("vl.Cam.EdgeBand"), 15000.f, TEXT("cm from a land side of the map within which the overview keeps its focus in sight over the map's ground (fading out over as much again)"));
 	TAutoConsoleVariable<int32> CVarCamLog(TEXT("vl.Cam.Log"), 0, TEXT("1: log, every half second, a camera that is being held up over the ground"));
 
 	constexpr float NoFloor = -1.e9f;
@@ -68,11 +73,16 @@ bool UVLCameraGround::Collect()
 	}
 	NextCollect = World->GetRealTimeSeconds() + 1.0;        // (a level with no ground: asked again once a second, not every frame)
 	Bounds = FBox(ForceInit);
+	FBox Lands(ForceInit);
 	// the ground as the path grid knows it (UVLGrid::Build)
 	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 	{
 		UStaticMeshComponent* Comp = It->GetStaticMeshComponent();
 		const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+		if (Mesh && It->ActorHasTag(TEXT("Backdrop")) && !It->ActorHasTag(TEXT("Water")))
+		{
+			Lands += Comp->Bounds.GetBox();
+		}
 		if (!Mesh || It->ActorHasTag(TEXT("Water")) || It->ActorHasTag(TEXT("Backdrop")))
 		{
 			continue;
@@ -86,8 +96,13 @@ bool UVLCameraGround::Collect()
 			Bounds += Piece.Box;
 		}
 	}
+	// (the lands round the map: scenery reaching 50 m and more past the ground on some side, and standing over its lowest)
+	bLandsRound = Pieces.Num() > 0 && Lands.IsValid && Lands.Max.Z > Bounds.Min.Z
+		&& (Lands.Min.X < Bounds.Min.X - 5000.0 || Lands.Max.X > Bounds.Max.X + 5000.0 || Lands.Min.Y < Bounds.Min.Y - 5000.0 || Lands.Max.Y > Bounds.Max.Y + 5000.0);
 	if (Pieces.Num() > 0)
 	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("camera ground: lands round the map %s (scenery to X %.0f..%.0f Y %.0f..%.0f m, top %.0f m)"), bLandsRound ? TEXT("yes") : TEXT("no"),
+			Lands.IsValid ? Lands.Min.X / 100.0 : 0.0, Lands.IsValid ? Lands.Max.X / 100.0 : 0.0, Lands.IsValid ? Lands.Min.Y / 100.0 : 0.0, Lands.IsValid ? Lands.Max.Y / 100.0 : 0.0, Lands.IsValid ? Lands.Max.Z / 100.0 : 0.0);
 		UE_LOG(LogSovereignRealms, Log, TEXT("camera ground: %d piece(s) of terrain, %.0f x %.0f m, heights %.1f to %.1f m; the cameras stay %.0f cm (overview) over it"),
 			Pieces.Num(), Bounds.GetSize().X / 100.0, Bounds.GetSize().Y / 100.0, Bounds.Min.Z / 100.0, Bounds.Max.Z / 100.0, OverviewClearance());
 	}
@@ -451,6 +466,120 @@ float UVLCameraGround::SightRise(const FVector& Focus, float Yaw, float BasePitc
 		}
 	}
 	return FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Need)), BasePitch, BasePitch + Cap);
+}
+
+bool UVLCameraGround::KeepFocusIn(FVector& Focus, float Dist)
+{
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	const float Inset = FMath::Min(FMath::Max(CVarCamEdgeInset.GetValueOnGameThread(), 0.f) * Dist, 4000.f);
+	if (CVarCamEdge.GetValueOnGameThread() == 0 || Inset <= 0.f || !IsActive() || !bLandsRound || !Grid || !Grid->IsBuilt())
+	{
+		return false;
+	}
+	const FBox2D Map = Grid->GetBounds();
+	const FVector2D At(Focus);
+	// (each side by its own land where the focus stands along it: nothing at a shore, and no jump at a river's mouth)
+	const double MinY = Map.Min.Y + Inset * Grid->LandAtSide(0, At), MaxY = Map.Max.Y - Inset * Grid->LandAtSide(1, At);
+	const double MinX = Map.Min.X + Inset * Grid->LandAtSide(2, At), MaxX = Map.Max.X - Inset * Grid->LandAtSide(3, At);
+	const FVector Was = Focus;
+	if (MinX < MaxX)
+	{
+		Focus.X = FMath::Clamp(Focus.X, MinX, MaxX);
+	}
+	if (MinY < MaxY)
+	{
+		Focus.Y = FMath::Clamp(Focus.Y, MinY, MaxY);
+	}
+	return !Focus.Equals(Was, 0.01);
+}
+
+float UVLCameraGround::EdgeRise(const FVector& Focus, float Yaw, float BasePitch, float Dist)
+{
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	if (CVarCamEdge.GetValueOnGameThread() == 0 || !IsActive() || !bLandsRound || !Grid || !Grid->IsBuilt())
+	{
+		return BasePitch;
+	}
+	constexpr float Steepest = 78.f;
+	if (BasePitch >= Steepest)
+	{
+		return BasePitch;
+	}
+	const float P0 = FMath::DegreesToRadians(BasePitch);
+	const float Flat = FMath::Max(Dist * FMath::Cos(P0), 100.f);
+	const FVector2D Back(-FMath::Cos(FMath::DegreesToRadians(Yaw)), -FMath::Sin(FMath::DegreesToRadians(Yaw)));      // from the focus towards the eye
+	const float Band = FMath::Max(CVarCamEdgeBand.GetValueOnGameThread(), 100.f);
+	const FBox2D Map = Grid->GetBounds();
+	FVector2D OnEdge = FVector2D::ZeroVector;
+	const float Share = Grid->LandEdgeNear(FVector2D(Focus) + Back * Flat, Band, Band * 2.f, &OnEdge);
+	if (Share <= 0.001f)
+	{
+		return BasePitch;
+	}
+	float Need = P0;
+	// 1. the eye over the lands beyond the map's side. What it must be over, from the side's own height: nothing 40 m
+	// inside the side, rising to the canopy's 12 m at the side (so the view is already tilting when the eye gets
+	// there: no kick), to Head 15 m out, and Slope beyond
+	{
+		constexpr float Lead = 4000.f, Canopy = 1200.f, Reach = 1500.f;
+		const float Head = FMath::Max(CVarCamEdgeHead.GetValueOnGameThread(), 0.f), Slope = FMath::Max(CVarCamEdgeSlope.GetValueOnGameThread(), 0.f);
+		float EdgeZ = float(Focus.Z), Surface = 0.f;
+		SurfaceAt(OnEdge, Surface, &EdgeZ);
+		auto Clear = [&](float P)
+		{
+			const FVector2D Eye = FVector2D(Focus) + Back * (Dist * FMath::Cos(P));
+			// (each side by how far out of it the eye is, and by the land it has there: a shore asks for nothing)
+			const double Outs[4] = { Map.Min.Y - Eye.Y, Eye.Y - Map.Max.Y, Map.Min.X - Eye.X, Eye.X - Map.Max.X };
+			float Over = 0.f;
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				const float Out = float(Outs[Side]);
+				if (Out > -Lead)
+				{
+					Over = FMath::Max(Over, Grid->LandAtSide(Side, Eye) * (Out <= 0.f ? Canopy * (1.f + Out / Lead)
+						: Out <= Reach ? Canopy + (FMath::Max(Head, Canopy) - Canopy) * Out / Reach + Slope * Out : FMath::Max(Head, Canopy) + Slope * Out));
+				}
+			}
+			return Over <= 0.f || float(Focus.Z) + Dist * FMath::Sin(P) >= EdgeZ + Over;
+		};
+		if (!Clear(P0))
+		{
+			float Lo = P0, Hi = FMath::DegreesToRadians(Steepest);
+			for (int32 i = 0; i < 16 && Clear(Hi); ++i)
+			{
+				const float Mid = 0.5f * (Lo + Hi);
+				(Clear(Mid) ? Hi : Lo) = Mid;
+			}
+			Need = Hi;
+		}
+	}
+	// 2. the focus in sight over the map's own ground between (a mountain the map ends in)
+	{
+		const float Skip = FMath::Max(350.f, 0.08f * Flat);
+		const float Slack = FMath::Max(CVarCamRiseSlack.GetValueOnGameThread(), 0.f);
+		float Tan = FMath::Tan(P0);
+		constexpr int32 Steps = 12;
+		for (int32 i = 1; i <= Steps; ++i)
+		{
+			const float D = Flat * FMath::Pow(float(i) / float(Steps), 1.5f);
+			float Top = 0.f;
+			if (D >= Skip && TopAt(FVector2D(Focus) + Back * D, Top))
+			{
+				Tan = FMath::Max(Tan, (Top - Slack - float(Focus.Z)) / D);
+			}
+		}
+		Need = FMath::Max(Need, FMath::Lerp(P0, FMath::Atan(Tan), Share));      // (this one within the band only)
+	}
+	const float Out = FMath::Clamp(FMath::RadiansToDegrees(Need), BasePitch, Steepest);
+	if (CVarCamLog.GetValueOnGameThread() != 0 && Out > BasePitch + 0.5f)
+	{
+		if (const UWorld* World = GetWorld(); World && World->GetRealTimeSeconds() >= NextLog)
+		{
+			NextLog = World->GetRealTimeSeconds() + 0.5;
+			UE_LOG(LogSovereignRealms, Log, TEXT("camera ground: the overview at %.0f %.0f steepened from %.1f to %.1f degrees at the map's edge (land share %.2f)"), Focus.X, Focus.Y, BasePitch, Out, Share);
+		}
+	}
+	return Out;
 }
 
 bool UVLCameraGround::RoofAt(const FVector& Eye, float& OutZ)
