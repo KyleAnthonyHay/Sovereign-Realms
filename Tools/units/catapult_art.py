@@ -8,7 +8,7 @@ MI_RD_*), so it reads as the new world's timber does. A chunky A-frame on a timb
 torsion drum between the frames' heads with the throwing arm through it (lashed with rope), a bucket of blocky stones,
 a windlass with two coils of rope and a crank, a release lever, a transom to push it by with a crate of shot, four
 solid wheels with iron tyres, a pennant and an apron in the side's colour (slot "cloth": MI_Cat_cloth, the enemy's
-twin red).
+twin red); the coals in the shot are slot "ember" (MI_Cat_ember: they glow orange and flicker).
 
 It is cut into the rigid parts the engine moves (UVLCatapultCombat, VLCatapult.*). Each part's mesh has its origin at
 its joint. Art axes: metres, +X the machine's LEFT, +Y its BACK (it faces -Y, as every unit is modelled), +Z up; the
@@ -305,7 +305,7 @@ def build_embers(name=NAME + "_Embers", at=None, seed=904):
     b = np.array([0.0, ARM_REACH, 0.0]) if at is None else np.asarray(at, np.float64)
     for (x, y, z, s) in ((0.0, -0.10, 0.27, 0.07), (-0.02, 0.10, 0.28, 0.06), (0.11, 0.0, 0.27, 0.06), (-0.12, -0.02, 0.24, 0.05),
                          (0.03, 0.02, 0.40, 0.07), (-0.07, 0.08, 0.385, 0.05), (0.19, 0.13, 0.25, 0.04), (-0.19, -0.14, 0.25, 0.04)):
-        m.box(b + (x, y, z), (s, s, s), "glow", R=rot_z(r.uniform(0, 90)), ground=1.0, edges=False, moss=float(r.random()))
+        m.box(b + (x, y, z), (s, s, s), "ember", R=rot_z(r.uniform(0, 90)), ground=1.0, edges=False, moss=float(r.random()))
     return m
 
 
@@ -319,7 +319,7 @@ def build_ball(name, seed, coals=True, size=1.0):
     if coals:
         for (x, y, z, s) in ((0.0, -0.11, 0.02, 0.07), (0.0, 0.12, 0.0, 0.07), (0.12, 0.0, 0.03, 0.06), (-0.12, 0.0, 0.02, 0.06), (0.02, 0.01, 0.2, 0.07),
                              (0.0, 0.0, -0.2, 0.06), (-0.14, -0.1, 0.1, 0.045), (0.14, 0.11, 0.1, 0.045)):
-            m.box(np.array([x, y, z]) * size, (s * size, s * size, s * size), "glow", R=rot_z(r.uniform(0, 90)), ground=1.0, edges=False, moss=float(r.random()))
+            m.box(np.array([x, y, z]) * size, (s * size, s * size, s * size), "ember", R=rot_z(r.uniform(0, 90)), ground=1.0, edges=False, moss=float(r.random()))
     return m
 
 
@@ -478,6 +478,7 @@ def preview(ps):
     import rdpreview as P
     P.TEXDIR = TEXDIR
     P.SLOT_TEX["cloth"] = "paint"
+    P.SLOT_TEX["ember"] = "glow"
     folder = os.path.join(OUT, "Previews")
     os.makedirs(folder, exist_ok=True)
     ground = Mesh("g")

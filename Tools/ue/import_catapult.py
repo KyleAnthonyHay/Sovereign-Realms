@@ -8,7 +8,7 @@ after Tools/units/catapult_art.py (the machine: rdkit .glb parts) and Tools/unit
 
   SM_Catapult_<Part>.glb   -> /Game/Units/Catapult        the machine's parts, the redesign's materials (MI_RD_<slot>);
                                                           slot "cloth": MI_Cat_cloth (green; MI_Cat_cloth_Enemy red,
-                                                          which AVLKing swaps in by its name)
+                                                          which AVLKing swaps in by its name); slot "ember": MI_Cat_ember
   SM_Catapult_Fireball     -> /Game/Units/Catapult        the shot in flight (UVLSiege)
   SM_Crewman_<Part>.gltf   -> /Game/Units/Catapult/Crew   the crewman's parts, the troops' materials (MI_King_<slot>: the
                                                           rim light, the enemy's red cloth)
@@ -83,10 +83,27 @@ def cloth():
 CLOTH = cloth()
 
 
+def ember():
+    """MI_Cat_ember: the coals in the shot. The redesign's block material, glowing a deep orange, flickering."""
+    path = DST + "/MI_Cat_ember"
+    mi = eal.load_asset(path) if eal.does_asset_exist(path) else tools.create_asset("MI_Cat_ember", DST, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, eal.load_asset(RD_MAT + "/M_RD_Block"))
+    mel.set_material_instance_texture_parameter_value(mi, "Tex", eal.load_asset("/Game/Redesign/Textures/T_RD_glow"))
+    for k, v in dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.7, Emissive=1.6, Flicker=0.4).items():
+        mel.set_material_instance_scalar_parameter_value(mi, k, v)
+    mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(1.0, 0.30, 0.05, 1.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    return mi
+
+
+EMBER = ember()
+
+
 def material(slot):
     if slot.startswith("RD_"):
         key = slot[3:]
-        return CLOTH if key == "cloth" else eal.load_asset(RD_MAT + "/MI_RD_" + key)
+        return CLOTH if key == "cloth" else EMBER if key == "ember" else eal.load_asset(RD_MAT + "/MI_RD_" + key)
     key = slot[4:] if slot.startswith("Vox_") else slot
     return eal.load_asset(KING_MAT + "/MI_King_" + key)
 

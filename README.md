@@ -3123,7 +3123,7 @@ own in place of a sword or a bow.
 
 | | Catapult | for comparison |
 | --- | --- | --- |
-| Health | 150 | archer 125, swordsman 280 |
+| Health | 300 (150 until the owner doubled it, 2026-12-08) | archer 125, swordsman 280 |
 | A stone | 150 at the middle of its blast | arrow 40, blow 29 |
 | Against buildings | x4: 600 a stone | swordsman x1, archer x0.5 |
 | Blast | 3.75 m round where it lands: in full within 1.5 m, falling to 35% at the rim | |
@@ -3135,12 +3135,49 @@ own in place of a sword or a bow.
 
 The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*` (`VLBattle.h`).
 
-- **The shot.** It turns to its mark (slowly), winches the arm down, looses; the stone flies a high arc and comes down
-  **where the mark stood when the arm let go** (no lead), so troops on the march walk out from under it and troops
-  standing in ranks, and buildings, are hit. Then the arm is winched back and a stone laid in the bucket: the arm's
-  angle shows how far the reload is.
-- **The blast hurts friend and foe.** Every unit within the blast takes it; **its own side's troops take half**
-  (`vl.Catapult.FriendlyFire`, 0 to 1; never its own buildings). Against a building it aims well inside the walls, so
+- **The shot.** It turns to its mark (slowly), its crewman hauls the release lever back (the 0.9 s), the arm flies up;
+  the burning shot flies a high arc and comes down **where the mark stood when the arm let go** (no lead), so troops
+  on the march walk out from under it and troops standing in ranks, and buildings, are hit. Then the reload, which
+  reads as what it is (the redesign, 2026-12-09; the times are shares of the 8 s): the arm quivers at the top and
+  settles and the frame rocks on its wheels (to 7%), he winds the windlass and the arm comes down to its catch with
+  the crank's four turns (7% to 60%), walks round to the back, takes a shot from the crate (68%), lifts it into the
+  bucket (78% to 90%: it lies there from 90% on), and steps back to the lever. It stands ready with the arm cocked
+  and the shot in the bucket.
+- **The crewman** (the owner, 2026-12-09: "a man should be handling the catapult"). One soldier in the side's colours
+  (the Swordsman's sculpt with a flat green cap, no cape, no sword: `Tools/units/crewman.py`; the troops' materials,
+  so their sun and moon rim light and the enemy's red cloth are his) works every catapult. He is part of the unit:
+  his parts are in the catapult's own rig (`Crew<Part>` under `CrewRoot`), so he is hidden by the fog, flashed,
+  replicated and removed with it, takes no orders, no room and no blows of his own, and falls when it is destroyed.
+  Rolling, he walks behind it with both hands on the transom, leaning into it; winding, loading and pulling he is
+  where the work is. His hands are brought to the rig's own grips by a two-bone solve
+  (`UVLCatapultCombat::ReachHand`), so they meet the crank, the lever, the transom, the crate and the bucket whatever
+  the model (`vl.Catapult` logs the worst gap since it was last asked, and which hand on what).
+  All of it is posed from the shot's phase alone, so the joining game's copy shows the same.
+- **The fire** (the owner: "it should send flaming projectiles that give area damage. use niagara fluids for this").
+  The shot is lit as it is laid in the bucket when the engine has a mark (else as the lever is pulled), burns there,
+  flies burning and bursts in a ball of fire. **The damage is the blast's, unchanged** (the table above; the host's;
+  no friendly fire). The flame and the fireball are **Niagara Fluids** gas simulations made from the engine's own
+  templates (`Tools/fx/build_catapult_fx.py`: `NS_Cat_FluidFire` from `Grid3D_MovingGridFire`, 48 cells, a
+  2.5 x 2.5 x 5 m grid carried with the shot; `NS_Cat_FluidBlast` from `Grid3D_Gas_Explosion`, 64 cells, a
+  3.9 x 3.9 x 7.8 m grid for 2.2 s), under a budget (`UVLSiege`): at most `vl.Catapult.Fluids` simulations alive at
+  once (5; 3 / 0 on Medium / Low), none farther than `vl.Catapult.FluidDistance` (140 m) from the camera; over the
+  cap or beyond it the flame and the blast are the effects library's flipbook sprites (`NS_Cat_Flame`,
+  `NS_Cat_Blast`), and nothing at all beyond `vl.Catapult.FxDistance` (450 m). Every shot in the air leaves a thin
+  trail of soot and embers (`NS_Cat_Trail`, sprites); a blast has one small warm light for 0.6 s
+  (`UVLFX::AddFireLight`) and leaves a little fire for 3 s (the library's `NS_Fire_Small`, at most 6;
+  `vl.Catapult.Burn`: it does no damage). In the air the flame is carried with the shot (the template's "Compensate
+  For Actor Motion" is off): blown back by the shot's own 12 to 20 m/s it left the small grid at once. The project needs the NiagaraFluids plugin and mesh
+  distance fields (both on). Measured (2026-12-09, UE 5.9 Development, `-game` 1600 x 900, Realm v3, seven
+  catapults throwing together, the frame rate uncapped): five fluid simulations cost about 1.8 ms of render thread and
+  under 0.4 ms of GPU a frame over sprites only (10.2 ms a frame against 8.4), the sprites and their lights 1.4 ms
+  over no fire at all, the seven crewmen 0.5 ms. Nothing of the fire is replicated: each game lights what its own
+  copy of the catapults does.
+- **Destroyed**, it breaks up (`UVLCatapultCombat::BreakUp`): its arm, two wheels, its crank and its pennant are
+  thrown off as rigid bodies by the buildings' breakup (`UVLDestruction::ThrowPart`: the same pool and budget), with
+  timber and dust; the rest lists and sinks as before, and the man falls as a man does.
+- **The blast hurts every foe within it, and no friend** (the owner, 2026-11-29: no friendly fire;
+  `VLRules::CatapultFriendlyShare` 0. `vl.Catapult.FriendlyFire`, 0 to 1, is the share its own side's troops would
+  take; never its own buildings). Against a building it aims well inside the walls, so
   troops at the walls of a big one are spared and those round a small one are not. A foe's building the stone lands in
   (or within 1.5 m of) takes it in full; a castle's corner takes it if it lands there, as it takes an arrow. A foe's
   troop ship it lands on takes 300.
@@ -3169,15 +3206,27 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   (the bow's: `AVLKing::NetBow` is the shots' count and "winding", `NetBowAim` where the stone lands) and shows the
   stone and its blast without damage. The joining player orders its catapults as its troops; the left-click throw of a
   catapult played by hand is the host's player's only.
-- **The art.** `Tools/blender/assets/catapult.py` (the parts `SM_Catapult_Chassis` / `Arm` / `Stone` / `Rope` /
-  `Wheel*`, the stone in flight `SM_CatapultStone`, the rig `SM_Catapult.json`) and `siege_workshop.py`
-  (`SM_SiegeWorkshop`: the unit's own model stands in its yard); `python Tools/ue_py.py Tools/ue/import_catapult.py`
-  imports both and makes `/Game/Voxel/Troops/Catapult/DA_Catapult`. The catapult is built as the buildings are (the
-  tiling wood, stone and iron textures, `MI_Vox_<slot>`), not as the troops (vertex colours): its banner is the cloth
-  slot, red on the enemy's. Clean renders: `Catapult`, `Siege_Workshop` and their `Enemy_` twins.
-- **Console**: `vl.Catapult` (every catapult and what it is doing, the last blast), `vl.Catapult fire X Y [name]` (throw
-  at that spot), `vl.Catapult stop`, `vl.Catapult.Log 1`, `vl.Build workshop X Y [enemy] [near]`,
-  `vl.Spawn Catapult`. The Test World gives each side a workshop and two catapults.
+- **The art** (the redesign, after the owner's picture of 2026-12-09: a torsion engine with its man at the windlass).
+  `Tools/units/catapult_art.py` (plain Python, the redesign's kit `rdkit`: an A-frame on a timber base with iron
+  plates and bolts, the torsion drum with the arm through it, a bucket of blocky pitch-black stones, a windlass with
+  two coils of rope and a crank, a release lever, a transom with a crate of shot, four solid wheels in iron tyres, a
+  pennant and an apron in the side's colour) writes the parts `SM_Catapult_Chassis` / `Arm` / `Stone` / `Embers` /
+  `Rope` / `Crank` / `Lever` / `Pennant` / `Wheel*` / `Shot`, the shot in flight `SM_Catapult_Fireball` and the rig
+  `SM_Catapult.json` to `SourceArt/Units/Catapult`; the rig also holds, as joints without a mesh, every place the
+  code needs (`CrankGrip`, `LeverGrip`, `Bucket`, `RopeTie`, `PushL` / `PushR`, `Crate`, `StandCrank`, `StandRear`),
+  so nothing is typed twice. `Tools/units/crewman.py` (Blender) writes the crewman's parts beside them.
+  `Tools/ue/import_catapult.py` (in the editor, or headless with `-run=pythonscript`) imports both to
+  `/Game/Units/Catapult` and makes `/Game/Voxel/Troops/Catapult/DA_Catapult`, ONE rig for the machine and the man.
+  The machine takes the redesign's materials (`MI_RD_<slot>`; its cloth `MI_Cat_cloth`, the enemy's twin red; the
+  coals `MI_Cat_ember`), the man the troops'. The old model (`Tools/blender/assets/catapult.py`, `SM_Catapult*` in
+  `/Game/Voxel/Troops/Catapult`, `SM_CatapultStone`) is no longer used by the unit; the Siege Workshop's mesh still
+  shows it in its yard until that mesh is built again.
+- **Console**: `vl.Catapult` (every catapult and what it is doing, its crewman's hands, the fire's budget, the last
+  blast), `vl.Catapult fire X Y [name]` (throw at that spot), `vl.Catapult stop [name]`, `vl.Catapult.Log 1`,
+  `vl.Catapult.Fluids` / `.FluidDistance` / `.FxDistance` / `.FireScale` / `.BlastScale` / `.BlastSeconds` /
+  `.Smoke` / `.Burn` / `.Crew`, `vl.Build workshop X Y [enemy] [near]`, `vl.Spawn Catapult X Y [n]`. The Test World
+  gives each side a workshop and two catapults. `Tools/catapult_probe.py` takes the pictures of the cycle, the
+  close-ups of his hands, and measures the cost.
 
 ## The water's depth (`UVLWaterLook`, `VLWaterLook.*`; `M_VoxWater`)
 

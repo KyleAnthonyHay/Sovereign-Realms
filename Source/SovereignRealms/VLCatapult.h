@@ -52,7 +52,7 @@ class UVLFootDust;
  *   reloading       he winds the windlass (both hands on the crank, four turns: the arm comes down to its catch),
  *                   steps round to the back, takes a shot from the crate, lifts it into the bucket, steps back
  *   ready           the arm cocked, the shot in the bucket; with a mark, his hand on the lever
- *   winding up      (CatapultWindUp) he hauls the lever back; the arm lets go as it ends
+ *   winding up      (CatapultWindUp) he hauls the lever back with his left hand; the arm lets go as it ends
  *   the fire        the shot is lit as it is laid in the bucket when the engine has a mark (else as the lever is
  *                   pulled) and burns there, then in the air: UVLSiege's fires (below)
  *   destroyed       its arm, two wheels, its crank and its pennant are thrown off as rigid bodies
@@ -125,6 +125,12 @@ public:
 	bool IsLit() const { return bLit; }
 	/** The worst gap between a hand and what it holds since the last call, cm (vl.Catapult hands: the detail audit). */
 	float TakeWorstGrip() { const float W = WorstGrip; WorstGrip = 0.f; return W; }
+	/** ... and which hand on what that was. */
+	FString WorstGripWhat() const
+	{
+		static const TCHAR* Names[] = { TEXT("rest"), TEXT("the crank"), TEXT("the lever"), TEXT("the transom"), TEXT("the crate"), TEXT("the bucket") };
+		return WorstHold < 0 ? FString(TEXT("nothing held yet")) : FString::Printf(TEXT("his %s hand on %s"), (WorstHold & 1) ? TEXT("right") : TEXT("left"), Names[FMath::Clamp(WorstHold / 2, 0, 5)]);
+	}
 
 private:
 	enum class EPhase : uint8 { Ready, Winding, Loosing, Reloading };
@@ -190,6 +196,7 @@ private:
 	};
 	FCrew Crew;
 	float WorstGrip = 0.f;
+	int32 WorstHold = -1;
 
 	void FindRig(AVLKing* Unit);
 	void PoseRig(AVLKing* Unit, float Dt);
@@ -245,8 +252,8 @@ public:
 	// A burning shot's flame is a small Niagara Fluids gas simulation (/Game/FX/catapult/NS_Cat_FluidFire: the engine's
 	// moving-grid fire, 48 cells, a 2 x 2 x 4 m grid that goes with the shot), and its blast another (NS_Cat_FluidBlast:
 	// the engine's gas explosion, 64 cells: a fireball and the smoke that rolls off it, vl.Catapult.BlastSeconds).
-	// Their size is the component's scale (vl.Catapult.FireScale, vl.Catapult.BlastScale); one put out is faded by its
-	// User.Fade, never cut. Tools/fx/build_catapult_fx.py makes them.
+	// Their size is the component's scale (vl.Catapult.FireScale, vl.Catapult.BlastScale); their smoke is drawn thin
+	// (vl.Catapult.Smoke -> User.Smoke) and one put out is faded (User.Smoke, User.Flame), never cut. Tools/fx/build_catapult_fx.py makes them.
 	// A grid simulation costs GPU time whatever it shows, so they are budgeted here:
 	//   vl.Catapult.Fluids          fluid simulations alive at once, flames and blasts together (5; 3 / 0 on Medium / Low)
 	//   vl.Catapult.FluidDistance   none farther than this from the camera (cm, 14000)

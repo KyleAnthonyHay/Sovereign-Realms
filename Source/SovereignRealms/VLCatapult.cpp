@@ -37,10 +37,13 @@ namespace
 	TAutoConsoleVariable<float> CVarFireDistance(TEXT("vl.Catapult.FxDistance"), 45000.f, TEXT("no fire of a catapult's shot is shown farther than this from the camera (cm)"));
 	// (the fluid systems are the engine's templates at their own size: the game scales the component, and with it the
 	// grid, the burning ball and the fireball)
-	TAutoConsoleVariable<float> CVarFireScale(TEXT("vl.Catapult.FireScale"), 0.4f, TEXT("the size of a shot's fluid flame: 1 is a 5 x 5 x 10 m grid round a ball of fire 0.8 m across"));
-	TAutoConsoleVariable<float> CVarFireLift(TEXT("vl.Catapult.FireLift"), 0.f, TEXT("how far over the shot its fluid flame's grid is put (cm)"));
+	TAutoConsoleVariable<float> CVarFireScale(TEXT("vl.Catapult.FireScale"), 0.5f, TEXT("the size of a shot's fluid flame: 1 is a 5 x 5 x 10 m grid round a ball of fire 0.8 m across"));
+	TAutoConsoleVariable<float> CVarFireLift(TEXT("vl.Catapult.FireLift"), -100.f,
+		TEXT("where a shot's fluid flame is put against the shot, cm at scale 1 (the template's ball of fire burns 1 m over its grid's origin: -100 brings it down onto the shot)"));
 	TAutoConsoleVariable<float> CVarBlastScale(TEXT("vl.Catapult.BlastScale"), 1.3f, TEXT("the size of a blast's fluid fireball: 1 is a 3 x 3 x 6 m grid"));
-	TAutoConsoleVariable<float> CVarBlastSeconds(TEXT("vl.Catapult.BlastSeconds"), 2.4f, TEXT("seconds a blast's fluid simulation lives (its smoke thins out over the last third)"));
+	TAutoConsoleVariable<float> CVarBlastSeconds(TEXT("vl.Catapult.BlastSeconds"), 2.2f, TEXT("seconds a blast's fluid simulation lives (its smoke thins out over the second half)"));
+	TAutoConsoleVariable<float> CVarSmoke(TEXT("vl.Catapult.Smoke"), 0.45f, TEXT("how thick the fluid fire's smoke is drawn (the simulation's own: 1; thin and soft: under a half)"));
+	TAutoConsoleVariable<int32> CVarCrew(TEXT("vl.Catapult.Crew"), 1, TEXT("0: the catapults' crewmen are not posed (they stand as modelled): to measure what posing them costs"));
 	TAutoConsoleVariable<float> CVarBurn(TEXT("vl.Catapult.Burn"), 3.f, TEXT("seconds a small fire burns where a catapult's shot came down (0: none); at most 6 at once"));
 
 	bool SiegeLog()
@@ -603,6 +606,20 @@ void UVLCatapultCombat::PoseRig(AVLKing* Unit, float Dt)
 	{
 		BreakUp(Unit);
 	}
+	if (bDead)
+	{
+		// (the blow that broke it flashes it white, as every unit's; a wreck does not stay white while it lists and sinks)
+		const float Before = DeadFor;
+		DeadFor += Dt;
+		if (Before < 0.18f && DeadFor >= 0.18f)
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Parts(Unit);
+			for (UStaticMeshComponent* Part : Parts)
+			{
+				Part->SetOverlayMaterial(nullptr);
+			}
+		}
+	}
 	// the wheels turn with the ground it covers along its own length
 	const FVector At = Unit->GetActorLocation();
 	if (bHasLast)
@@ -780,7 +797,7 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 	LeverAngle = Dt > 0.f ? FMath::FInterpTo(LeverAngle, WantLever, Dt, 16.f) : WantLever;
 	Unit->RigSetRelRot(LeverNode, FRotator(LeverAngle, 0.f, 0.f).Quaternion());
 	FCrew& C = Crew;
-	if (C.Root < 0 || !World)
+	if (C.Root < 0 || !World || CVarCrew.GetValueOnGameThread() == 0)
 	{
 		Unit->RigSetRelScale(ShotNode, FVector(0.001f));
 		return;
@@ -813,7 +830,7 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 			// winding: the grip goes round in front of him; he leans after it and gives at the knees as it comes low
 			Hold[0] = Hold[1] = EHold::Crank;
 			const float Rad = FMath::DegreesToRadians(CrankAngle);
-			Lean = -7.f - 12.f * (0.5f + 0.5f * FMath::Sin(Rad));
+			Lean = -8.f - 17.f * (0.5f + 0.5f * FMath::Sin(Rad));
 			Bow = -4.f;
 			Squat = 4.f + 7.f * (0.5f - 0.5f * FMath::Cos(Rad));
 			Nod = -8.f;
@@ -851,7 +868,7 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 	}
 	else if (Phase == EPhase::Winding || Phase == EPhase::Loosing)
 	{
-		Hold[0] = Hold[1] = EHold::Lever;       // both hands haul it back
+		Hold[0] = EHold::Lever;                 // his left hand hauls it back (it stands before his left shoulder; his right cannot reach across to it)
 		Lean = Phase == EPhase::Loosing ? 9.f : FMath::Lerp(-6.f, 9.f, Pull);
 		Nod = Phase == EPhase::Loosing ? 12.f : 0.f;
 	}
@@ -877,7 +894,6 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 	if (bDead)
 	{
 		// he falls as a man does (AVLKing::TickDeath), and goes into the ground with the wreck
-		DeadFor += Dt;
 		const float Fall = Smooth(DeadFor / 0.55f);
 		RootQ = RootQ * FRotator(0.f, 0.f, -84.f * Fall).Quaternion();
 		RootAt.Z += 16.f * Fall;
@@ -903,7 +919,9 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 			}
 		}
 		C.GroundZ = FMath::FInterpTo(C.GroundZ, C.GroundWant, Dt, 16.f);
-		RootAt.Z = C.GroundZ;
+		// (a step or a slab's edge under him, not a slope: the machine itself stands level on a slope, its wheels'
+		// plane the capsule's, and he keeps to that plane with it, or his hands would leave what they hold)
+		RootAt.Z = FMath::Clamp(C.GroundZ, float(RootAt.Z) - 10.f, float(RootAt.Z) + 10.f);
 	}
 	Unit->RigSetWorldLocRot(C.Root, RootAt, RootQ);
 	// ---- his walk: the feet's phase from the ground his own feet cover
@@ -960,7 +978,7 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 			Goal = Unit->RigWorldLoc(CrankGripNode) + FigQ.RotateVector(FVector(0.f, Side * 7.f, 0.f));
 			break;
 		case EHold::Lever:
-			Goal = Unit->RigWorldLoc(LeverGripNode) + Unit->RigWorldRot(LeverNode).RotateVector(FVector(0.f, 0.f, i == 0 ? 2.f : -9.f));
+			Goal = Unit->RigWorldLoc(LeverGripNode);
 			break;
 		case EHold::Push:
 			Goal = Unit->RigWorldLoc(PushNode[i]);
@@ -980,9 +998,10 @@ void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
 		HandAt[i] = FMath::Lerp(Fig.TransformPosition(C.HandFrom[i]), Goal, Smooth(C.HandBlend[i]));
 		C.HandNow[i] = Fig.InverseTransformPosition(HandAt[i]);
 		const float Gap = ReachHand(Unit, i, HandAt[i], RootQ.RotateVector(FVector(-0.35f, Side * 0.55f, -1.f)));
-		if (Hold[i] != EHold::Rest && C.HandBlend[i] >= 1.f && !bDead)
+		if (Hold[i] != EHold::Rest && C.HandBlend[i] >= 1.f && !bDead && Gap > WorstGrip)
 		{
-			WorstGrip = FMath::Max(WorstGrip, Gap);
+			WorstGrip = Gap;
+			WorstHold = int32(Hold[i]) * 2 + i;
 		}
 	}
 	C.bHandSet = true;
@@ -1367,7 +1386,8 @@ int32 UVLSiege::LightFire(const FVector& At)
 	}
 	FFire F;
 	F.bFluid = FluidAllowed(At) && Fx(FxFluidFire);
-	F.Comp = F.bFluid ? Spawn(FxFluidFire, At + FVector(0.f, 0.f, CVarFireLift.GetValueOnGameThread()), false, CVarFireScale.GetValueOnGameThread()) : Spawn(FxFlame, At, false);
+	F.Comp = F.bFluid ? Spawn(FxFluidFire, At + FVector(0.f, 0.f, CVarFireLift.GetValueOnGameThread() * CVarFireScale.GetValueOnGameThread()), false, CVarFireScale.GetValueOnGameThread())
+		: Spawn(FxFlame, At, false);
 	if (!F.Comp.IsValid() && F.bFluid)
 	{
 		F.bFluid = false;
@@ -1391,7 +1411,7 @@ void UVLSiege::MoveFire(int32 Handle, const FVector& At, bool bShown)
 		{
 			if (UNiagaraComponent* C = F.Comp.Get())
 			{
-				C->SetWorldLocation(F.bFluid ? At + FVector(0.f, 0.f, CVarFireLift.GetValueOnGameThread()) : At);
+				C->SetWorldLocation(F.bFluid ? At + FVector(0.f, 0.f, CVarFireLift.GetValueOnGameThread() * CVarFireScale.GetValueOnGameThread()) : At);
 				if (C->IsVisible() != bShown)
 				{
 					C->SetVisibility(bShown);
@@ -1723,9 +1743,12 @@ void UVLSiege::Tick(float DeltaSeconds)
 		{
 			F.Dying += DeltaSeconds;
 		}
-		if (UNiagaraComponent* C = F.Comp.Get(); C && F.bFluid && F.Dying >= 0.f)
+		if (UNiagaraComponent* C = F.Comp.Get(); C && F.bFluid)
 		{
-			C->SetVariableFloat(TEXT("Fade"), FMath::Clamp(1.f - F.Dying / 0.45f, 0.f, 1.f));     // (User.Fade: its smoke thins, its flame dims)
+			// (User.Smoke, User.Flame: thin soft smoke while it burns; put out, its smoke thins and its flame dims)
+			const float Left = F.Dying >= 0.f ? FMath::Clamp(1.f - F.Dying / 0.45f, 0.f, 1.f) : 1.f;
+			C->SetVariableFloat(TEXT("Smoke"), CVarSmoke.GetValueOnGameThread() * Left);
+			C->SetVariableFloat(TEXT("Flame"), Left);
 		}
 		if (!F.Comp.IsValid() || F.Dying > (F.bFluid ? 0.5f : 1.6f))
 		{
@@ -1745,7 +1768,7 @@ void UVLSiege::Tick(float DeltaSeconds)
 		UNiagaraComponent* C = B.Comp.Get();
 		if (C)
 		{
-			C->SetVariableFloat(TEXT("Fade"), FMath::Clamp((BlastLife - B.Age) / (BlastLife * 0.35f), 0.f, 1.f));
+			C->SetVariableFloat(TEXT("Smoke"), CVarSmoke.GetValueOnGameThread() * FMath::Clamp((BlastLife - B.Age) / (BlastLife * 0.5f), 0.f, 1.f));
 		}
 		if (!C || B.Age >= BlastLife)
 		{
@@ -1784,7 +1807,7 @@ void UVLSiege::Tick(float DeltaSeconds)
 namespace
 {
 	FAutoConsoleCommandWithWorldAndArgs CmdCatapult(TEXT("vl.Catapult"),
-		TEXT("vl.Catapult: every catapult and what it is doing. vl.Catapult fire X Y [name]: the catapult named (else the first of the selection, else the first there is) throws at that spot of the ground. vl.Catapult stop"),
+		TEXT("vl.Catapult: every catapult and what it is doing. vl.Catapult fire X Y [name]: the catapult named (else the first of the selection, else the first there is) throws at that spot of the ground. vl.Catapult stop [name]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLBattle* Battle = UVLBattle::Get(World);
@@ -1806,9 +1829,9 @@ namespace
 			if (bFire || bStop)
 			{
 				AVLKing* Pick = nullptr;
-				if (bFire && Args.Num() >= 4)
+				if ((bFire && Args.Num() >= 4) || (bStop && Args.Num() >= 2))
 				{
-					const FString Name = Args[3].Replace(TEXT("_"), TEXT(" "));
+					const FString Name = Args[bFire ? 3 : 1].Replace(TEXT("_"), TEXT(" "));
 					for (AVLKing* U : All)
 					{
 						Pick = U->GetDisplayName().Equals(Name, ESearchCase::IgnoreCase) ? U : Pick;
@@ -1844,9 +1867,9 @@ namespace
 			for (AVLKing* U : All)
 			{
 				UVLCatapultCombat* Combat = UVLCatapultCombat::For(U, false);
-				UE_LOG(LogSovereignRealms, Log, TEXT("catapult %s (team %d) at %s yaw %.0f health %.0f: %s%s; the crewman's hands were at most %.2f cm off what they held"), *U->GetDisplayName(), U->Team,
+				UE_LOG(LogSovereignRealms, Log, TEXT("catapult %s (team %d) at %s yaw %.0f health %.0f: %s%s; the crewman's hands were at most %.2f cm off what they held (%s)"), *U->GetDisplayName(), U->Team,
 					*U->GetFeet().ToCompactString(), U->GetActorRotation().Yaw, U->GetHealth(), Combat ? *Combat->Describe() : TEXT("no component"), Combat && Combat->IsLit() ? TEXT(", its shot burning") : TEXT(""),
-					Combat ? Combat->TakeWorstGrip() : 0.f);
+					Combat ? Combat->TakeWorstGrip() : 0.f, Combat ? *Combat->WorstGripWhat() : TEXT(""));
 			}
 			const UVLSiege* Siege = UVLSiege::Get(World);
 			if (Siege)

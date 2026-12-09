@@ -20,9 +20,14 @@ touched), each a small 3-D gas grid on the GPU:
   NS_Cat_FluidBlast   from Grid3D_Gas_Explosion: the fireball of the blast and the smoke that rolls off it. The game
                       spawns it at BLAST_SCALE of the template's 3 x 3 x 6 m, 64 cells: a 3.9 x 3.9 x 7.8 m grid
 
-  their user parameters:  ResolutionMaxAxis (the cells on the longest axis: the cost), DrawBounds off, and "Fade"
-  (1: as simulated; towards 0 the smoke thins and the flame dims: the game fades a fire it puts out and a blast's
-  smoke at its end, so nothing pops out of sight). Fade drives the emitter's Density Gain and Temperature Opacity Gain.
+  their user parameters:  ResolutionMaxAxis (the cells on the longest axis: the cost), DrawBounds off, "Smoke" (the
+  emitter's Density Gain: how thick the smoke is drawn; the game keeps it thin and soft, and brings it to 0 to let a
+  blast's smoke go) and "Flame" (its Temperature Opacity Gain: 1 as simulated, 0 no flame; the game dims a fire it
+  puts out), so nothing pops out of sight. In NS_Cat_FluidFire the emitter's "Compensate For Actor Motion" is
+  switched OFF (a static switch: it cannot follow a user parameter): with it on, the template blows the gas back as
+  the grid moves, and at a shot's 12 to 20 m/s every bit of flame has left the small grid within a tenth of a second
+  (looked at in the game: a bare stone in the air). Off, the flame burns on the shot as on a carried torch, and the
+  sprite trail is what streams behind it.
 
 THE SPRITES (the effects library's own soft flipbook flame and smoke, /Game/FX/vfx: Tools/fx/build_fx_library.py's
 recipes, built here through the same toolset): what stands in for a fluid over the budget or far from the camera, and
@@ -98,6 +103,7 @@ SPRITES = {
 }
 
 # ------------------------------------------------------------------------------------------------ the fluids
+FLOAT = "/Script/Niagara.NiagaraFloat"
 GAS = "/NiagaraFluids/Templates/Gas/3D/Systems/"
 EMITTER = "Grid3D_Gas_Master_Emitter"
 FLUIDS = {
@@ -105,16 +111,15 @@ FLUIDS = {
     "NS_Cat_FluidFire": (GAS + "Grid3D_MovingGridFire.Grid3D_MovingGridFire", 48),
     "NS_Cat_FluidBlast": (GAS + "Grid3D_Gas_Explosion.Grid3D_Gas_Explosion", 64),
 }
-FLOAT = "/Script/Niagara.NiagaraFloat"
 
 
 def user(name, kind, value):
     return {"name": name, "type": {"classStructOrEnum": {"refPath": kind}, "bIsStatic": False}, "defaultValue": {"struct": {"refPath": kind}, "value": {"value": value}}}
 
 
-def linked(name):
+def linked(name, kind=FLOAT):
     return {"struct": {"refPath": "/Script/NiagaraEditor.NiagaraExt_StackInputData_Linked"},
-            "value": {"linkedVariable": {"name": "User." + name, "type": {"classStructOrEnum": {"refPath": FLOAT}}}}}
+            "value": {"linkedVariable": {"name": "User." + name, "type": {"classStructOrEnum": {"refPath": kind}}}}}
 
 
 def exists(name):
@@ -128,11 +133,14 @@ def build_fluid(name):
     tool("AddUserVariables", system=system, variablesToAdd=[
         user("DrawBounds", "/Script/Niagara.NiagaraBool", 0),
         user("ResolutionMaxAxis", "/Script/Niagara.NiagaraInt32", cells),
-        user("Fade", FLOAT, 1.0)])
-    for script in ("EmitterUpdateScript",):
-        for inp in ("Density Gain", "Temperature Opacity Gain"):
-            tool("SetStackInputData", stackInputRef={"system": system, "emitterName": EMITTER, "scriptName": script, "moduleName": "Grid3D_Gas_MaterialControls", "inputNameStack": [inp]},
-                 inputData=linked("Fade"))
+        user("Smoke", FLOAT, 1.0),
+        user("Flame", FLOAT, 1.0)])
+    for inp, var in (("Density Gain", "Smoke"), ("Temperature Opacity Gain", "Flame")):
+        tool("SetStackInputData", stackInputRef={"system": system, "emitterName": EMITTER, "scriptName": "EmitterUpdateScript", "moduleName": "Grid3D_Gas_MaterialControls",
+                                                 "inputNameStack": [inp]}, inputData=linked(var))
+    if name == "NS_Cat_FluidFire":
+        tool("SetStackInputData", stackInputRef={"system": system, "emitterName": EMITTER, "scriptName": "EmitterUpdateScript", "moduleName": "Grid3D_Gas_UpdateEmitter",
+                                                 "inputNameStack": ["Compensate For Actor Motion"]}, inputData=fx.B(False))
     # (no shadow of its own; never pooled by the game: UVLSiege::Spawn)
     tool("SetSystemData", system=system, systemData={"propertyValues": json.dumps({"bOverrideCastShadow": True})})
     tool("SetSystemData", system=system, systemData={"propertyValues": json.dumps({"bCastShadow": False})})
