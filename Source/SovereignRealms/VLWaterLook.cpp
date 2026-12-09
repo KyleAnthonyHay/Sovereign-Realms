@@ -2,6 +2,7 @@
 
 #include "SovereignRealms.h"
 #include "VLGrid.h"
+#include "VLMaps.h"
 #include "VLTroopShip.h"
 
 #include "Async/ParallelFor.h"
@@ -485,7 +486,7 @@ void UVLWaterLook::Build()
 	// The body's material reads the same map: how far the shore is, how open the water, the way a river runs. Found by
 	// class name, so the game's module needs nothing of the Water plugin's.)
 	Bodies = 0;
-	for (TActorIterator<AActor> It(World); It; ++It)
+	for (TActorIterator<AActor> It(World); It && VLMaps::IsSecondGen(World); ++It)        // (Lanternwick Vale's own river is left as it is)
 	{
 		if (!It->GetClass()->GetName().StartsWith(TEXT("WaterBody")))
 		{
@@ -494,6 +495,11 @@ void UVLWaterLook::Build()
 		TInlineComponentArray<UMeshComponent*> Meshes(*It);
 		for (UMeshComponent* Comp : Meshes)
 		{
+			// (a unit's silhouette shows where something hides it: the scene's depth before its custom depth, M_Silhouette.
+			// Clear water over a wading unit's legs is not hiding them: the water writes custom depth too, with the stencil
+			// of what is never shown (2, the enemy's), so under the water there is no silhouette and over it all is as before)
+			Comp->SetRenderCustomDepth(true);
+			Comp->SetCustomDepthStencilValue(2);
 			for (int32 i = 0; i < Comp->GetNumMaterials(); ++i)
 			{
 				UMaterialInterface* Mat = Comp->GetMaterial(i);

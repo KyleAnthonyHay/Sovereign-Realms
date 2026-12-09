@@ -31,21 +31,22 @@ MAPS = dict(
             shallows=(-124.0, -70.0, 11.0, -136.0, -60.0, 6.6, 55.0),       # the west arm's bed, close
             rapid=(-128.0, 6.0, 14.0, -134.0, -14.0, 7.5, 55.0),            # a fall of the west arm
         ),
-        ford=dict(a=(-150.0, -70.0), b=(-112.0, -62.0), rts=(-150.0, -150.0, 110.0, -130.0, -64.0, 6.0, 40.0), battle=(-150.0, -96.0, 26.0, -130.0, -64.0, 6.5, 50.0),
-                  close=(-137.0, -74.0, 9.0, -130.0, -64.0, 6.6, 60.0)),
+        ford=dict(a=(-137.0, -86.0), b=(-108.0, -74.0), rts=(-150.0, -170.0, 110.0, -122.0, -80.0, 6.0, 40.0), battle=(-146.0, -106.0, 24.0, -122.0, -80.0, 6.5, 50.0),
+                  close=(-130.0, -90.0, 9.5, -122.0, -80.0, 6.4, 60.0)),
     ),
     highcliff=dict(
         url="/Game/Maps/L_Highcliff?Match=1?Difficulty=0",
         views=dict(
-            rts_coast=(-150.0, -330.0, 150.0, -190.0, -150.0, 0.0, 40.0),   # the beach, the sea cliffs, the river's mouth
-            rts_river=(40.0, -160.0, 150.0, -10.0, 0.0, 6.0, 40.0),         # the arms round Keep Rock, both bridges
-            beach=(-232.0, -112.0, 5.0, -246.0, -124.0, 0.0, 55.0),         # the wading strip and the drop, close
-            seabed=(-214.0, -150.0, 16.0, -240.0, -170.0, 0.0, 50.0),       # shallow to deep off the beach
-            river=(-70.0, -40.0, 22.0, -40.0, -10.0, 9.0, 50.0),            # the west arm
-            lake=(120.0, 60.0, 60.0, 170.0, 150.0, 16.0, 50.0),             # the mountain lake and its falls
+            rts_coast=(-170.0, -30.0, 150.0, -262.0, -100.0, 0.0, 40.0),    # the west beach, the sea cliffs
+            rts_river=(40.0, -160.0, 150.0, -10.0, 0.0, 6.0, 40.0),         # the arms round Keep Rock, the bridges
+            beach=(-252.0, -86.0, 6.0, -266.0, -102.0, 0.0, 55.0),          # the wading strip and the drop, close
+            seabed=(-238.0, -78.0, 24.0, -272.0, -112.0, 0.0, 50.0),        # shallow to deep off the beach
+            mouth=(-170.0, -250.0, 60.0, -215.0, -215.0, 0.0, 50.0),        # the river's mouth
+            river=(-70.0, -40.0, 30.0, -40.0, -8.0, 9.0, 50.0),             # the west arm
+            lake=(110.0, 110.0, 70.0, 165.0, 190.0, 16.0, 50.0),            # the mountain lake and its falls
         ),
-        ford=dict(a=(-92.0, -20.0), b=(-60.0, -52.0), rts=(-110.0, -150.0, 120.0, -76.0, -36.0, 6.0, 40.0), battle=(-104.0, -66.0, 30.0, -76.0, -36.0, 9.0, 50.0),
-                  close=(-88.0, -46.0, 11.5, -76.0, -36.0, 9.0, 60.0)),
+        ford=dict(a=(-139.0, -121.0), b=(-121.0, -139.0), rts=(-190.0, -250.0, 110.0, -130.0, -130.0, 3.0, 40.0), battle=(-162.0, -168.0, 26.0, -130.0, -130.0, 3.5, 50.0),
+                  close=(-141.0, -142.0, 8.0, -130.0, -130.0, 3.5, 60.0)),
     ),
 )
 TIMES = dict(noon="vl.DayNight time 0.5", golden="vl.DayNight time 0.78", night="vl.DayNight time 0.02")
@@ -88,7 +89,7 @@ def main(argv):
             g.send(["vl.Order swordsmen %.0f %.0f run" % (ax * 100, -ay * 100), command(F["close"])])
             time.sleep(5.0)
             out.append(g.shot("water2_%s_wade_close" % name) or "no screenshot: wade_close")
-            g.send(["vl.Water2Info"])
+            g.send(["vl.Water2Info", "vl.WaterFX wade"])
             time.sleep(1.0)
             if "--stat" in argv:
                 for on in (1, 0, 1):
@@ -98,7 +99,7 @@ def main(argv):
                     time.sleep(1.0)
         for p in out:
             print(p)
-        for l in g.logged(r"LogSovereignRealms.*(water2|water:|waterfx: the|GRID built|perf|fps)")[-30:]:
+        for l in g.logged(r"LogSovereignRealms.*(water2|water:|waterfx: (the|wade)|GRID built|perf|fps|order:)")[-40:]:
             print(re.sub(r"^\[[^\]]*\]\[[ \d]*\]", "", l)[:400])
     finally:
         g.quit()
