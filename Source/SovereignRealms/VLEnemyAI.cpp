@@ -1693,8 +1693,9 @@ void FVLCommander::ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine)
 		{
 			Want(EVLBuilding::Workshop, TEXT("siege engines"));
 		}
-		// a catapult tower (one) before its castle, once its workshop stands and there is gold to spare
-		if (B->CountBuildings(EVLBuilding::CatapultTower, Team) == 0 && B->CountBuildings(EVLBuilding::Workshop, Team) > 0 && Towers > 0 && Gold > 500
+		// a catapult tower (one) before its castle, once a watch tower stands and there is gold to spare (no workshop
+		// needed since 2026-12-09)
+		if (B->CountBuildings(EVLBuilding::CatapultTower, Team) == 0 && Towers > 0 && Gold > 500
 			&& C->BuildRefusal(EVLBuilding::CatapultTower, Team).IsEmpty())
 		{
 			Want(EVLBuilding::CatapultTower, TEXT("a catapult over the approach"));

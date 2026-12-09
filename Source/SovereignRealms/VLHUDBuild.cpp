@@ -231,7 +231,6 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			Lines.Add(S.Kind == EVLBuilding::Mine ? FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health)
 				: FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder, half with two (or by itself within %.0f m of the castle)   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, VLBuild::CastleZone / 100.f, Lv.Health));
 			Lines.Add(S.Kind == EVLBuilding::Workshop ? FString::Printf(TEXT("Rule: a castle of level %d; level, dry, open ground. Trees in the way are cleared."), VLRules::WorkshopCastleLevel)
-				: S.Kind == EVLBuilding::CatapultTower ? FString(TEXT("Rule: a Siege Workshop standing; level, dry, open ground. Trees in the way are cleared."))
 				: S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
 				: FString(TEXT("Rule: level, dry, open ground. Trees in the way are cleared.")));
 			HoverSpec = &S;

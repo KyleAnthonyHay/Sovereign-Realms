@@ -3333,7 +3333,7 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
 
 The owner's picture of 2026-12-09 (`SM_CatapultTower`, `Tools/blender/assets/catapult_tower.py`): a round stone tower on a
 stepped foot with a torsion catapult and its crewman on the deck. Build menu > Defence, 300 gold (375 with the price
-scale), 60 s (120), 2600 health, one level, at most 2 a side, and it needs a Siege Workshop standing. Its engine is the
+scale), 60 s (120), 2600 health, one level, at most 2 a side (no Siege Workshop needed since 2026-12-09, the owner). Its engine is the
 catapult's own rig without the wheels, on a timber bed (`/Game/Voxel/Troops/CatapultTower/DA_CatapultTower`,
 `Tools/units/catapult_tower_engine.py`, `Tools/ue/import_catapult_tower.py`): a figure of the scenery each game spawns
 for itself (`UVLSiege::TendEngines`), run by the catapult's component in its tower mode, so the crewman's round is the
@@ -3342,7 +3342,7 @@ blast, then a ship, a building, a lone troop: `FindTowerMark`), 15 m to 60 m fro
 10.9 s, thrown where a moving mark will be; the catapult's 150 and its blast, x2 against buildings, never its own
 side. The joining game's engine follows `FVLBuildingState::EngineNet` / `EngineAim` (replicated in `FVLNetBuilding`).
 When the tower falls the engine breaks up and comes down with it. The enemy commander lays one before its castle once
-its workshop stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
+a watch tower of its stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
 `Tools/catapult_tower_probe.py`.
 
 **Remade 2026-12-09 (the owner: "its own integrated catapult", "the ball ... much bigger"):** the engine is no longer the mobile catapult's rig. It is its own big torsion engine on a turntable let into the deck (`Tools/units/catapult_tower_engine.py` -> `/Game/Units/CatapultTower/SM_CatTower_*`, rig `DA_CatapultTower`), run and posed by its own component, `UVLTowerCatapult` (`VLCatapultTower.*`): the arm rests raised with a burning boulder, is wound down to its catch when there is a mark (2 s), thrown, and reloaded in 9 s (wind down, a boulder carried from the cradle to the bucket, the arm let up): a shot every 11 s. The crewman is 1.25 times a troop (`CrewScale`), his hands solved in the world. The boulder (`SM_CatTower_Boulder`) is 2.2 times a catapult shot across (`VLRules::CatTowerBig`: mesh, fluid fire, trail, fireball, light) and its blast 6 m wide, full within 2.4 m (`CatTowerSplash`, `CatTowerCore`); the damage at its middle is still 150.

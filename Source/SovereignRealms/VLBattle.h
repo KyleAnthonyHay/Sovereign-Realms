@@ -296,8 +296,8 @@ namespace VLRules
 	/** The castle level a kingdom needs before it can lay a Siege Workshop. */
 	constexpr int32 WorkshopCastleLevel = 4;         // the owner (2026-11-29): castle level 4
 	// THE CATAPULT TOWER (EVLBuilding::CatapultTower, SM_CatapultTower; the owner's picture of 2026-12-09): a round stone
-	// tower with a torsion catapult and its crewman on the deck. Builders raise it (Defence tab) once the side has a
-	// Siege Workshop standing; at most CatTowerLimit of them. Its engine throws by itself, the host's game deciding:
+	// tower with a torsion catapult and its crewman on the deck. Builders raise it (Defence tab)
+	// (no Siege Workshop needed since 2026-12-09); at most CatTowerLimit of them. Its engine throws by itself, the host's game deciding:
 	// burning shot at foes between CatTowerMinRange and CatTowerRange of its middle (a watch tower reaches 43 / 49 / 54 m
 	// from its walls, the catapult 50 m from where it stands), one every CatTowerReload + CatTowerWindUp seconds. The shot's
 	// damage is the catapult's (VLRules::Troop(Catapult).Damage, 150), its blast its own (CatTowerSplash, below),
