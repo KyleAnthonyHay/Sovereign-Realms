@@ -34,13 +34,17 @@ SOVEREIGNREALMS_API float VLDNTune(const TCHAR* Name, float Default);
  *                lights the atmosphere), sky light, height fog and unbound post-process volume as play begins, keeps
  *                what they were built with as MIDDAY, and moves them from there: at 300 s every map looks exactly as it
  *                was built. A level without a sun is left alone.
- *   the sun      rises, crosses the sky through the place the level put it, and sets; the sky atmosphere turns it and
- *                the sky gold as it nears the horizon. Below the horizon it still lights the sky (the dusk's glow) but
- *                nothing on the ground.
- *   the moon     a second directional light made here (the atmosphere's light 1): it rises a minute before sunset,
- *                crosses, and sets a minute after sunrise. A bright disc in the sky, blue light on the ground with
- *                shadows, a deep blue sky. Its light comes in as the sun's goes out (no dark dusk between them:
- *                2026-12-05), and for those few seconds both cast shadows; otherwise one of the two does.
+ *   the sun      goes round ONE CIRCLE of the sky (the owner, 2026-12-08: as in Minecraft, but north to south): it rises
+ *                due north as the minimap has it (the world's -Y; SunAxis), stands at midday as high as the level put
+ *                it, due east or west (the side nearer the bearing the level built it at; SunSide, SunPeak), and sets
+ *                due south; the sky atmosphere turns it and the sky gold as it nears the horizon. Below the horizon
+ *                it still lights the sky (the dusk's glow) but nothing on the ground.
+ *   the moon     a second directional light made here (the atmosphere's light 1), always across the sky from the sun
+ *                (MoonDir = -SunDir): it rises in the north as the sun sets in the south, and sets as the sun rises.
+ *                A bright disc in the sky, blue light on the ground with shadows, a deep blue sky. Its light comes
+ *                in with its height, and while both stand on the horizon the sky carries the picture (the twilight:
+ *                DuskSky, DuskExposure): no dark dusk between them (2026-12-05). Each takes up and lays down its
+ *                shadows while it has no light to cast them with, so the change does not show.
  *   the rest     sky light, fog, exposure and grade follow, eased so nothing steps. MPC_DayNight tells the materials:
  *                the units' rim light (its colour and where the light stands), the clouds' tint, the stars.
  *   fireflies    at night only, a few pockets near trees or water round the camera, each coming and going
@@ -90,6 +94,11 @@ public:
 	void SetTime(float Seconds);
 	void SetScale(float Scale);
 	FString Describe() const;
+	/** Towards the sun at that second of the cycle: one great circle of the sky, the moon always across it from the sun
+	 *  (VLDayNight.cpp, "ONE CIRCLE"). */
+	FVector SunAt(float Seconds) const;
+	/** vl.DN.Path: the sun's and the moon's bearing and height through the cycle, to the log. */
+	void LogPath(int32 Steps) const;
 	/** The levels' lamps and the glow lamps: how many, how many shining. */
 	FString DescribeLamps() const;
 
@@ -113,11 +122,17 @@ private:
 	float Light = 1.f;
 	float Dark = 0.f;
 	float SunElev = 40.f, MoonElev = -10.f;
+	FVector SunTo = FVector(0.f, 0.f, 1.f);         // towards the sun now (the moon: the other way)
+	int32 CurveSecond = -1;                         // (vl.DN.Curve: the second last written)
+	float CurveRim = 0.f, CurveCloud = 0.f;
+	float CurveFill = 0.f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ADirectionalLight> Sun;
 	UPROPERTY(Transient)
 	TObjectPtr<ADirectionalLight> Moon;
+	UPROPERTY(Transient)
+	TObjectPtr<ADirectionalLight> MoonFill;     // the low moon's light without shadows, from the moon's direction
 	UPROPERTY(Transient)
 	TObjectPtr<ASkyLight> Sky;
 	UPROPERTY(Transient)
@@ -137,7 +152,7 @@ private:
 
 	// the level as it was built (midday)
 	FVector SunDir0 = FVector(0.f, 0.f, 1.f);       // towards the sun
-	float SunAz0 = 0.f, SunElev0 = 42.f;
+	float SunElev0 = 42.f;
 	float SunLux0 = 5.5f, SunShafts0 = 1.f;
 	FLinearColor SunColor0 = FLinearColor::White;
 	float SkyIntensity0 = 1.f;

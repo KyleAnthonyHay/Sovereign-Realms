@@ -3655,7 +3655,37 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   atmosphere), sky light, height fog and unbound post-process volume when play begins and keeps what they were built
   with as **midday**: at 300 s a map looks exactly as `Tools/ue/build_level.py` (or the map's own build) made it. A level
   without such a sun is left alone. `vl.DayNight 0` holds every map at midday.
-- **The sun** rises, passes through the place the level put it and sets (150 degrees of bearing; its height the
+- **One circle** (the owner, 2026-12-08: "similar to Minecraft, we want the sun to rise in the north and set in the
+  south, and the moon to follow that on the opposite side"; "a smooth transition between day and night").
+  `UVLDayNight::SunAt`: the sun goes round one great circle of the sky and the moon is always across it from the sun
+  (`MoonDir = -SunDir`), so as the sun sets in the south the moon rises in the north.
+  - *The axis*: sunrise due north, sunset due south, as the minimap has them (its N is the world's -Y). `SunAxis` is
+    the compass bearing of the sunrise (0 north; 90 east, the real Minecraft; 180 the other way round).
+  - *The tilt*: the circle leans so the midday sun is not overhead: at noon it is as high as the level built its sun
+    (a golden-hour level's worked-out `NoonElev`; `SunPeak` says it outright), due east or due west: the side nearer
+    the bearing the level's sun was built at, so a map's lit faces stay about as made (the Valley, built at bearing
+    150: east, 48 degrees; Highcliff, built at 230: west, 55 degrees). `SunSide` 1 / -1 says the side outright. A
+    level's own: its sun's tags `DN:SunAxis=`, `DN:SunSide=`, `DN:SunPeak=`.
+  - *The pace*: 600 s of day, 600 of night as before. The height is the level's times a broad arc (a sine times
+    1 + `SunBroad` 0.42 of its cosine squared): at the golden hour's time as high as it was, but it crosses the horizon
+    at a third of a degree a second (the old arc: a degree a second), so the hand-over has half a minute.
+  - *The hand-over* is a function of the sun's height alone, nothing switches. The sun's light is `SunLow` 1.3 times
+    stronger on the horizon and gone a degree under; its glow in the sky comes in as its light goes (`GlowTop` 3 ..
+    `GlowFull` -0.5 degrees, `DuskGlow`) and stays gold; the moon's light comes with its height (`MoonRise` 0.3 ..
+    `MoonFull` 6 degrees up; `MoonHorizon` 2 times stronger on the horizon, eased out by `MoonHorizonTo` 24, on top of
+    `MoonLow`); while neither is up the sky carries the land: the twilight (`TwiOver` 3 .. `TwiTop` -1.8 degrees of
+    sun in, `TwiHold` 1.8 .. `TwiUnder` 4.6 under out) raises the sky light `DuskSky` 11 times (`DuskExposure` 0).
+    While the moon is low a share of its light comes without shadows from its own direction (a second light:
+    `MoonFill` 0.7 of it up to `MoonFillFrom` 25 degrees, none from `MoonFillTo` 50), so a moon behind a cliff
+    (Highcliff's north wall) does not leave the first minutes of the night darker than the rest. Each light takes up
+    and lays down its shadows while it has no strength. The troops' rim swings from the sun over the top to the moon
+    by their shares (`RimMoonFull` 4), never jumping sides.
+  - *Gone*: `SunSweep`, `SunDip`, `MoonLead`, `MoonPeak`, `MoonAzOff`, `MoonSweep`, `MoonFrom`, `MoonTo`.
+  - *To see it*: `vl.DN.Path [steps]` (the sun's and the moon's bearing and height through the cycle), `vl.DN.Curve 1`
+    (a log line a second of what is set) and `Tools/dn_curves.py <map>` (the table, the curves plotted and searched
+    for steps, the dusk every 5 s against the night, two pictures from straight above). Valley, 2026-12-08: no steps
+    in any curve; the ground through dusk 0.97 to 2.1 of the night's light (the old dusk: 0.58).
+- **The sun** rises, crosses and sets on that circle (its height the
   level's times a broad arc, so most of the day is near the built look and the last 90 s are the golden hour). The sky
   atmosphere reddens it as it sinks; on top of that its colour goes to gold and its strength is held up (`GoldBoost`).
   **A level built at golden hour** (its sun under 30 degrees: the Valley, 22 degrees up, deep orange) is not at its
@@ -3664,8 +3694,8 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   by day (`NoonSkyPlain`); its dawn, golden hour and night are as built.
   Under the horizon it lights the sky only (the dusk) and casts nothing. It turns in steps of 0.2 degrees, not every
   frame: a light that turns every frame makes the virtual shadow maps redraw everything every frame.
-- **The moon** is a second directional light made at run time, the atmosphere's light 1: up from a minute before
-  sunset to a minute after sunrise, a bright disc (4.6 degrees; pale while the sun is up), blue light with shadows
+- **The moon** is a second directional light made at run time, the atmosphere's light 1: across the sky from the sun,
+  up from sunset to sunrise, a bright disc (4.6 degrees; pale while the sun is up), blue light with shadows
   (2 lux against the sun's 5.5; one of the two lights casts shadows at a time), and through it the deep blue night
   sky. The sky light (captured live) follows, raised at night (x 4.4) so shadow sides stay blue, not black; the fog goes from
   the map's warm haze to a blue one; a post-process volume of ours over the map's own cools and slightly desaturates
@@ -3856,7 +3886,7 @@ The owner's call, 2026-12-03: **three whole cycles an hour, ten minutes of day a
   golden | sunset | dusk | night | midnight | predawn>`; `vl.Time scale <x>` (0 holds the hour; the host's, for both
   games); `vl.Torch 0|1|2` (never / by the light / always), `vl.Torches`, `vl.Torch.Lights`, `vl.Torch.Groups`,
   `vl.Torch.Flames`; `vl.Lamps` (the lamps and glow lamps), `vl.Lamps.Glow 0|1`; `vl.DN.Set <name> <value>` changes one number
-  of the look in a running game (alone: the list).
+  of the look in a running game (alone: the list); `vl.DN.Path`, `vl.DN.Curve` (above).
 - **Assets**: `Tools/ue/build_daynight.py` (in the editor: the collection, the stars' and embers' materials, `M_VoxUnit`
   and `M_VoxSky` again) and `Tools/fx/build_daynight_fx.py` (the two Niagara systems, with the effects library's
   builder). A shared material cannot be saved while any game that shares the Content runs: the script tries for six

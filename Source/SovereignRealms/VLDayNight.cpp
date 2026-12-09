@@ -67,6 +67,14 @@ namespace
 		return FMath::Sign(S) * FMath::Pow(FMath::Abs(S), 0.75f);
 	}
 
+	/** The compass bearing of a direction as the minimap has it: 0 north (the world's -Y), 90 east (+X), 180 south, 270 west. */
+	float DNBearing(const FVector& Dir)
+	{
+		return FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(float(Dir.X), -float(Dir.Y))) + 360.f, 360.f);
+	}
+
+	TAutoConsoleVariable<int32> CVarDNCurve(TEXT("vl.DN.Curve"), 0, TEXT("1: a line in the log for every second of the day and night that passes (dncurve: what the lights, the sky, the fog, the grade and the rim are set to), to plot the cycle with (Tools/dn_curves.py)"));
+
 	FVector DNDir(float AzDeg, float ElevDeg)
 	{
 		const float A = FMath::DegreesToRadians(AzDeg), E = FMath::DegreesToRadians(ElevDeg);
@@ -135,6 +143,15 @@ namespace
 				}
 			}
 			UE_LOG(LogSovereignRealms, Log, TEXT("%s"), *DN->Describe());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdDNPath(TEXT("vl.DN.Path"), TEXT("vl.DN.Path [steps 16]: where the sun and the moon stand through the cycle (compass bearing as the minimap has it, 0 north, 90 east; degrees up), a line a step"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (const UVLDayNight* DN = UVLDayNight::Get(World))
+			{
+				DN->LogPath(Args.Num() >= 1 ? FMath::Clamp(FCString::Atoi(*Args[0]), 2, 1200) : 16);
+			}
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs CmdDNTune(TEXT("vl.DN.Set"), TEXT("vl.DN.Set <name> <value>: one number of the day and night's look (vl.DN.Set alone lists them)"),
@@ -225,8 +242,8 @@ FString UVLDayNight::Describe() const
 			Where += FString::Printf(TEXT(" (%.0f %.0f %.0f)"), P.At.X, P.At.Y, P.At.Z);
 		}
 	}
-	return FString::Printf(TEXT("day and night: %s, %.0f s of 1200 (%s), sun %.1f deg, moon %.1f deg, daylight %.2f, night %.2f, scale %g, firefly pockets %d of %d%s; %s"),
-		bFound ? TEXT("running") : TEXT("no sun in this level"), Time, Time < DaySeconds ? TEXT("day") : TEXT("night"), SunElev, MoonElev, Light, Dark,
+	return FString::Printf(TEXT("day and night: %s, %.0f s of 1200 (%s), sun %.1f deg up bearing %.0f, moon %.1f deg up bearing %.0f (0 north, 90 east), daylight %.2f, night %.2f, scale %g, firefly pockets %d of %d%s; %s"),
+		bFound ? TEXT("running") : TEXT("no sun in this level"), Time, Time < DaySeconds ? TEXT("day") : TEXT("night"), SunElev, DNBearing(SunTo), MoonElev, DNBearing(-SunTo), Light, Dark,
 		State ? State->DayScale : 1.f, Glowing, Pockets.Num(), *Where, *UVLTorch::Describe(World));
 }
 
@@ -367,7 +384,6 @@ void UVLDayNight::Find()
 	ApplyLevelLook(SunC);       // (a level that asks for a look by name gets it here, before its midday is read)
 	SunDir0 = -Sun->GetActorForwardVector();
 	SunElev0 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(SunDir0.Z), -1.f, 1.f)));
-	SunAz0 = FMath::RadiansToDegrees(FMath::Atan2(float(SunDir0.Y), float(SunDir0.X)));
 	SunLux0 = SunC->Intensity;
 	SunColor0 = SunC->GetLightColor();
 	SunShafts0 = SunC->VolumetricScatteringIntensity;
@@ -464,6 +480,18 @@ void UVLDayNight::Find()
 		M->SetVolumetricScatteringIntensity(1.f);
 		M->SetVisibility(false);
 	}
+	// (the low moon's light without shadows: Apply)
+	MoonFill = World->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(-40.f, 0.f, 0.f)), Spawn);
+	if (UDirectionalLightComponent* F = MoonFill ? Cast<UDirectionalLightComponent>(MoonFill->GetLightComponent()) : nullptr)
+	{
+		F->SetMobility(EComponentMobility::Movable);
+		F->SetAtmosphereSunLight(false);
+		F->SetIntensity(0.f);
+		F->SetCastShadows(false);
+		F->SetVolumetricScatteringIntensity(0.f);
+		F->SetIndirectLightingIntensity(0.f);
+		F->SetVisibility(false);
+	}
 	Params = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/FX/daynight/MPC_DayNight.MPC_DayNight"));
 	FireflySystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/daynight/NS_FireflyPocket.NS_FireflyPocket"));
 	// the stars: small cubes on a dome that goes with the camera, lit by the material as the night comes
@@ -503,9 +531,64 @@ void UVLDayNight::Find()
 		}
 	}
 	bFound = true;
-	UE_LOG(LogSovereignRealms, Log, TEXT("day and night: the level's sun at %.0f deg up, bearing %.0f, %.1f lux; sky light %s, fog %s, look %s; MPC %s, stars %s, fireflies %s"),
-		SunElev0, SunAz0, SunLux0, Sky ? TEXT("yes") : TEXT("no"), Fog ? TEXT("yes") : TEXT("no"), Look ? TEXT("yes") : TEXT("no"),
+	UE_LOG(LogSovereignRealms, Log, TEXT("day and night: the level's sun at %.0f deg up, bearing %.0f (0 north, 90 east), %.1f lux; sky light %s, fog %s, look %s; MPC %s, stars %s, fireflies %s"),
+		SunElev0, DNBearing(SunDir0), SunLux0, Sky ? TEXT("yes") : TEXT("no"), Fog ? TEXT("yes") : TEXT("no"), Look ? TEXT("yes") : TEXT("no"),
 		Params ? TEXT("yes") : TEXT("no"), Stars ? TEXT("yes") : TEXT("no"), FireflySystem ? TEXT("yes") : TEXT("no"));
+}
+
+// ONE CIRCLE (the owner, 2026-12-08: "similar to Minecraft, we want the sun to rise in the north and set in the south,
+// and the moon to follow that on the opposite side. If it was a circle, it'd be two opposite sides of that"; "as the sun
+// sets in the south the moon rises in the north"). The sun goes round one great circle of the sky and the moon stands
+// across it from the sun, always: MoonDir = -SunDir. The circle:
+//   its axis    it meets the horizon where the sun rises and, across from that, where it sets: due north and due south
+//               as the minimap has them (its N: the world's -Y). SunAxis is the compass bearing of the sunrise (0 north,
+//               90 east as in the real Minecraft, 180 the other way round), for every map or one (a sun's tag DN:SunAxis=).
+//   its tilt    the circle leans to one side, so the midday sun is not overhead (a sun overhead leaves an RTS no shadows
+//               to read the land by): at noon it is SunElev0 up (what the level was built with, or a golden-hour level's
+//               worked-out NoonElev; SunPeak, when not 0, says it outright), due east or due west of the axis: the side
+//               nearer the bearing the level's sun was built at, so a map's lit faces stay about as they were made
+//               (SunSide 1 / -1 says it outright: clockwise of the sunrise, east with the axis north, or the other).
+//   its pace    the height through the day is the level's height times a broad arc, as it was: up fast, long near its
+//               height, down fast, and at the golden hour's judged time (548 s) exactly as high as before. But the arc
+//               that was (a sine to the power 0.75) crosses the horizon at its very fastest, a degree a second, where
+//               everything changes at once; this one (a sine times 1 + SunBroad of its cosine squared, SunBroad 0.42)
+//               crosses it at a third of a degree a second: the hand-over from the sun to the moon has half a minute.
+//               The night is the same arc under the horizon, which is the moon's over it.
+// What was: 150 degrees of bearing round the level's built bearing by day and the rest of the turn by night, 38 degrees
+// under at midnight (SunSweep, SunDip), and a moon with an arc of its own on the sun's side of the sky, up a minute
+// before sunset (MoonLead, MoonPeak, MoonAzOff, MoonSweep). Those six numbers are gone.
+FVector UVLDayNight::SunAt(float Seconds) const
+{
+	const float Peak = FMath::Clamp(VLDNTune(TEXT("SunPeak"), 0.f) > 0.f ? VLDNTune(TEXT("SunPeak"), 0.f) : SunElev0, 5.f, 90.f);
+	const float Axis = FMath::DegreesToRadians(VLDNTune(TEXT("SunAxis"), 0.f));
+	const FVector Rise(FMath::Sin(Axis), -FMath::Cos(Axis), 0.f);               // (+X east, -Y north)
+	const FVector Clockwise(FMath::Cos(Axis), FMath::Sin(Axis), 0.f);          // (east of a sunrise in the north)
+	const float Said = VLDNTune(TEXT("SunSide"), 0.f);
+	const float Side = Said != 0.f ? FMath::Sign(Said) : (FVector::DotProduct(Clockwise, FVector(SunDir0.X, SunDir0.Y, 0.f)) >= 0.f ? 1.f : -1.f);
+	const float PeakR = FMath::DegreesToRadians(Peak);
+	const FVector Noon = Clockwise * (Side * FMath::Cos(PeakR)) + FVector(0.f, 0.f, FMath::Sin(PeakR));
+	// how far round: 0 sunrise, a quarter turn noon, a half sunset, three quarters midnight
+	const float T = FMath::Fmod(FMath::Fmod(Seconds, CycleSeconds) + CycleSeconds, CycleSeconds);
+	const bool bDay = T < DaySeconds;
+	const float X = bDay ? T / DaySeconds : (T - DaySeconds) / (CycleSeconds - DaySeconds);
+	const float Up = PeakR * FMath::Max(FMath::Sin(PI * X), 0.f) * (1.f + FMath::Clamp(VLDNTune(TEXT("SunBroad"), 0.42f), 0.f, 0.49f) * FMath::Square(FMath::Cos(PI * X)));
+	const float Quarter = FMath::Asin(FMath::Clamp(FMath::Sin(Up) / FMath::Sin(PeakR), 0.f, 1.f));
+	const float Round = (X <= 0.5f ? Quarter : PI - Quarter) + (bDay ? 0.f : PI);
+	return (Rise * FMath::Cos(Round) + Noon * FMath::Sin(Round)).GetSafeNormal();
+}
+
+void UVLDayNight::LogPath(int32 Steps) const
+{
+	UE_LOG(LogSovereignRealms, Log, TEXT("dnpath: sunrise bearing %.0f (SunAxis), noon %.1f deg up to the %s; the level's sun was built at bearing %.0f, %.1f deg up"),
+		DNBearing(SunAt(0.f)), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(SunAt(DaySeconds * 0.5f).Z), -1.f, 1.f))),
+		*FString::Printf(TEXT("bearing %.0f"), DNBearing(SunAt(DaySeconds * 0.5f))), DNBearing(SunDir0), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(SunDir0.Z), -1.f, 1.f))));
+	for (int32 i = 0; i <= Steps; ++i)
+	{
+		const float T = CycleSeconds * float(i) / float(Steps);
+		const FVector S = SunAt(T);
+		const float E = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(S.Z), -1.f, 1.f)));
+		UE_LOG(LogSovereignRealms, Log, TEXT("dnpath: %6.1f s  sun bearing %5.1f  up %6.1f   moon bearing %5.1f  up %6.1f"), T, DNBearing(S), E, DNBearing(-S), -E);
+	}
 }
 
 void UVLDayNight::Tick(float DeltaSeconds)
@@ -550,27 +633,13 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		SunLux0 = BuiltLux * VLDNTune(TEXT("NoonLuxShare"), 0.55f);
 		SunColor0 = FLinearColor(VLDNTune(TEXT("NoonSunR"), 1.f), VLDNTune(TEXT("NoonSunG"), 0.84f), VLDNTune(TEXT("NoonSunB"), 0.66f));
 	}
-	// ---- where they stand
-	const float Sweep = VLDNTune(TEXT("SunSweep"), 150.f);
-	FVector SunDir;
-	if (Time < DaySeconds)
-	{
-		const float U = Time / DaySeconds;
-		SunElev = SunElev0 * DNArc(U);
-		SunDir = DNDir(SunAz0 + (U - 0.5f) * Sweep, SunElev);
-	}
-	else
-	{
-		const float V = (Time - DaySeconds) / (CycleSeconds - DaySeconds);
-		SunElev = -VLDNTune(TEXT("SunDip"), 38.f) * DNArc(V);
-		SunDir = DNDir(SunAz0 + Sweep * 0.5f + (360.f - Sweep) * V, SunElev);
-	}
-	// the moon: up from a minute before sunset to a minute after sunrise, on the sun's side of the sky
-	const float Lead = VLDNTune(TEXT("MoonLead"), 60.f);
-	const float W = FMath::Fmod(Time - (DaySeconds - Lead) + CycleSeconds, CycleSeconds) / (CycleSeconds - DaySeconds + 2.f * Lead);
-	const bool bMoonUp = W < 1.f;
-	MoonElev = bMoonUp ? VLDNTune(TEXT("MoonPeak"), 50.f) * DNArc(W) : -10.f;
-	const FVector MoonDir = DNDir(SunAz0 - Sweep * 0.5f + VLDNTune(TEXT("MoonAzOff"), 25.f) + VLDNTune(TEXT("MoonSweep"), 130.f) * W, MoonElev);
+	// ---- where they stand: one circle, the moon across it from the sun (SunAt)
+	const FVector SunDir = SunAt(Time);
+	const FVector MoonDir = -SunDir;
+	SunTo = SunDir;
+	SunElev = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(float(SunDir.Z), -1.f, 1.f)));
+	MoonElev = -SunElev;
+	const bool bMoonUp = MoonElev > 0.f;
 
 	// ---- how light it is
 	// No dark dusk (the owner, 2026-12-05: "dusk is too dark, is there any way we can skip the dusk phase"). It used to be:
@@ -579,11 +648,22 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	// already a hand high at sunset, takes over AS the sun's light goes (MoonFrom 5 .. MoonTo -1.5 degrees of sun), and
 	// the night's own look (the grade, the fog, the lamps: Dark) is complete at NightAt (5 degrees under, about twelve
 	// seconds after sunset; it was 9, twenty-eight). The golden hour before it is untouched. Dawn is the same, backwards.
+	//
+	// One circle (2026-12-08): the moon is no longer a hand high at sunset, it RISES as the sun sets, across the sky from
+	// it. So for the third of a minute round the horizon neither stands high enough to light the ground (the sun's light
+	// is out a degree under, as it was; the moon's comes in with its height, MoonRise .. MoonFull degrees up, and is
+	// stronger while it is low, MoonLow), and what carries the picture across is the sky: the twilight (Twi: in from
+	// TwiOver degrees of sun down to TwiTop, whole to TwiHold degrees under, out by TwiUnder degrees under, where the
+	// moon stands high enough) raises the sky light (DuskSky) and the exposure (DuskExposure), so that dusk and dawn
+	// are never darker than the night that follows. Everything here is a smooth function of the sun's height alone:
+	// nothing switches.
 	Light = DNSmooth(-6.f, 8.f, SunElev);
 	Dark = 1.f - DNSmooth(-FMath::Max(VLDNTune(TEXT("NightAt"), 5.f), 1.5f), 1.f, SunElev);
 	const float Gold = DNSmooth(-4.f, 3.f, SunElev) * (1.f - DNSmooth(VLDNTune(TEXT("GoldFrom"), 9.f), VLDNTune(TEXT("GoldTo"), 27.f), SunElev));
-	const float MoonIn = 1.f - DNSmooth(VLDNTune(TEXT("MoonTo"), -1.5f), FMath::Max(VLDNTune(TEXT("MoonFrom"), 5.f), 0.f), SunElev);
-	const float MoonK = bMoonUp ? MoonIn * DNSmooth(1.f, 9.f, MoonElev) : 0.f;
+	const float MoonRise = FMath::Max(VLDNTune(TEXT("MoonRise"), 0.3f), 0.f);
+	const float MoonK = bMoonUp ? DNSmooth(MoonRise, FMath::Max(VLDNTune(TEXT("MoonFull"), 6.f), MoonRise + 0.5f), MoonElev) : 0.f;
+	const float TwiTop = VLDNTune(TEXT("TwiTop"), -1.8f), TwiHold = VLDNTune(TEXT("TwiHold"), 1.8f);
+	const float Twi = (1.f - DNSmooth(TwiTop, FMath::Max(VLDNTune(TEXT("TwiOver"), 3.f), TwiTop + 0.5f), SunElev)) * DNSmooth(-FMath::Max(VLDNTune(TEXT("TwiUnder"), 4.6f), TwiHold + 0.5f), -TwiHold, SunElev);
 
 	// ---- the haze goes as the camera climbs (the owner, 2026-12-05: "there's a haze that comes when we zoom very out, not
 	// even just at dawn ... at dawn there's too much"). The levels' fog is built for a camera near the ground, which looks
@@ -731,11 +811,20 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		Sun->SetActorRotation((-SunDir).Rotation());
 	}
 	const FLinearColor GoldColor(VLDNTune(TEXT("GoldR"), 1.f), VLDNTune(TEXT("GoldG"), 0.66f), VLDNTune(TEXT("GoldB"), 0.36f));
-	const float Direct = DNSmooth(-1.f, 4.f, SunElev) * (1.f + VLDNTune(TEXT("GoldBoost"), 1.1f) * Gold);
-	// under the horizon it lights the sky only (the dusk's glow, fading as it sinks)
-	const float Glow = DNSmooth(-14.f, -2.f, SunElev);
-	SunC->SetIntensity(SunLux0 * (bSunLightsNow ? FMath::Max(Direct, 0.02f) : Glow * VLDNTune(TEXT("DuskGlow"), 0.6f)));
-	SunC->SetLightColor(DNMix(SunColor0, GoldColor, Gold), false);
+	// (on the horizon its light comes through so much air that next to none of it arrives: SunLow times as strong there,
+	// eased in from SunLowFrom degrees up, so the low gold sun still lights the land until it is down)
+	const float Direct = DNSmooth(-1.f, FMath::Max(VLDNTune(TEXT("SunOutTop"), 4.f), 0.f), SunElev) * (1.f + VLDNTune(TEXT("GoldBoost"), 1.1f) * Gold)
+		* FMath::Lerp(FMath::Max(VLDNTune(TEXT("SunLow"), 1.3f), 1.f), 1.f, DNSmooth(0.f, FMath::Max(VLDNTune(TEXT("SunLowFrom"), 6.f), 1.f), SunElev));
+	// under the horizon it lights the sky only (the dusk's glow, fading as it sinks). The glow comes in as the sun's own
+	// light goes (from GlowTop degrees up, whole by GlowFull), so the strength is one unbroken line through the horizon
+	// and the sky above it never goes dark between the two. (It used to be switched on whole a degree under, where the
+	// light had fallen to a fiftieth: the sky dimmed and jumped back.) The ground stops taking the sun's light a degree
+	// under, where it comes level through a horizon's worth of air and falls on nothing that faces up
+	const float GlowFull = VLDNTune(TEXT("GlowFull"), -0.5f);
+	const float Glow = DNSmooth(-14.f, -2.f, SunElev) * (1.f - DNSmooth(GlowFull, FMath::Max(VLDNTune(TEXT("GlowTop"), 3.f), GlowFull + 0.5f), SunElev));
+	SunC->SetIntensity(SunLux0 * FMath::Max3(Direct, Glow * VLDNTune(TEXT("DuskGlow"), 0.6f), 0.02f));
+	// (its colour stays the gold as it goes under: the glow it leaves in the sky and the haze is the sunset's, not white)
+	SunC->SetLightColor(DNMix(SunColor0, GoldColor, FMath::Max(Gold, 1.f - DNSmooth(0.f, 3.f, SunElev))), false);
 	// (the Redesign look: shafts for a camera near the ground only; cloud shadows stronger from the overview)
 	float RdLow = 1.f;
 	if (bRedesign)
@@ -800,11 +889,16 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	const FLinearColor MoonColor(VLDNTune(TEXT("MoonR"), 0.50f), VLDNTune(TEXT("MoonG"), 0.68f), VLDNTune(TEXT("MoonB"), 1.f));
 	if (MoonC)
 	{
-		const bool bShow = bMoonUp && MoonElev > 0.f && SunElev < 14.f;
+		const bool bShow = bMoonUp;
 		if (bShow != bMoonShown)
 		{
 			bMoonShown = bShow;
 			MoonC->SetVisibility(bShow);
+			if (!bShow && MoonFill)
+			{
+				MoonFill->GetLightComponent()->SetVisibility(false);
+				CurveFill = 0.f;
+			}
 		}
 		if (bShow)
 		{
@@ -815,7 +909,10 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			// its light comes with the dark; its disc is as bright from the moment it clears the horizon
 			// (low in the sky it is brighter by as much as its slant takes from the ground: the first and the last minutes
 			// of the night, the moon a hand high, were half as light as midnight)
-			const float Low = FMath::Lerp(FMath::Max(VLDNTune(TEXT("MoonLow"), 1.7f), 1.f), 1.f, DNSmooth(15.f, 45.f, MoonElev));
+			// (and on the horizon, where it now rises, it comes through as much air as the setting sun: MoonHorizon times
+			// as strong there, eased out by MoonHorizonTo degrees up)
+			const float Low = FMath::Lerp(FMath::Max(VLDNTune(TEXT("MoonLow"), 1.7f), 1.f), 1.f, DNSmooth(15.f, 45.f, MoonElev))
+				* FMath::Lerp(FMath::Max(VLDNTune(TEXT("MoonHorizon"), 2.f), 1.f), 1.f, DNSmooth(0.f, FMath::Max(VLDNTune(TEXT("MoonHorizonTo"), 24.f), 1.f), MoonElev));
 			const float Lux = FMath::Max(VLDNTune(TEXT("MoonLux"), 1.5f) * Low * MoonK, 0.02f);
 			MoonC->SetIntensity(Lux);
 			MoonC->SetLightColor(MoonColor, false);
@@ -823,7 +920,33 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			const float Disc = VLDNTune(TEXT("MoonDisc"), 0.16f) * DNSmooth(0.f, 6.f, MoonElev) * FMath::Lerp(VLDNTune(TEXT("MoonDiscDay"), 0.1f), 1.f, Dark) / Lux;
 			MoonC->SetAtmosphereSunDiskColorScale(FLinearColor(Disc, Disc * 0.95f, Disc * 0.84f));
 			MoonC->SetVolumetricScatteringIntensity(VLDNTune(TEXT("MoonShafts"), 1.2f) * MoonK * ShaftK);
-			const bool bWantMoonShadows = !bSunLightsNow || MoonK > 0.04f;       // (for the few seconds of the hand-over both cast them: the moon at nearly full strength without shadows, then all of them at once, would show)
+			// (it casts its shadows from the moment it is up, when it has no light yet to cast them with, and the sun
+			// stops casting its own a degree under the horizon, when it has none left: neither change shows. For the
+			// second and a half between both cast them)
+			const bool bWantMoonShadows = true;
+			// (a moon that rises behind a mountain wall, or stands low behind a cliff, leaves the land before it in that
+			// shadow for the first minutes of the night, at a quarter of the light of the night that follows: Highcliff,
+			// whose north is its mountains. So while it is low a share of its light comes without shadows, from the very
+			// same direction (a second light, not the atmosphere's: MoonFill of the moon's strength up to MoonFillFrom
+			// degrees up, none from MoonFillTo), through whatever stands before it, as in the game the owner takes
+			// this from. The moon's own light and shadows are whole all the while: nothing is switched)
+			if (UDirectionalLightComponent* FillC = MoonFill ? Cast<UDirectionalLightComponent>(MoonFill->GetLightComponent()) : nullptr)
+			{
+				const float FillFrom = VLDNTune(TEXT("MoonFillFrom"), 25.f);
+				const float Fill = Lux * FMath::Max(VLDNTune(TEXT("MoonFill"), 0.7f), 0.f) * (1.f - DNSmooth(FillFrom, FMath::Max(VLDNTune(TEXT("MoonFillTo"), 50.f), FillFrom + 1.f), MoonElev));
+				const bool bFill = Fill > 0.005f;
+				if (FillC->IsVisible() != bFill)
+				{
+					FillC->SetVisibility(bFill);
+				}
+				if (bFill)
+				{
+					MoonFill->SetActorRotation(Moon->GetActorRotation());
+					FillC->SetIntensity(Fill);
+					FillC->SetLightColor(MoonColor, false);
+				}
+				CurveFill = bFill ? Fill : 0.f;
+			}
 			if (bWantMoonShadows != bMoonShadows)
 			{
 				bMoonShadows = bWantMoonShadows;
@@ -838,7 +961,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 		// (the night's fill, 2026-12-05, the owner: "I don't think the shadows need to be as deep in the night": the sky
 		// light at night 5 times the level's, was 2.6; the moon 1.5 lux, was 1.25; the exposure +0.3, was -0.1; no added
 		// contrast, was 1.04. What the moon does not reach is dim blue, not black; it still reads as night)
-		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 5.f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold) * (1.f + LowSunSky * LowSun) * ShadeSky;
+		const float K = FMath::Lerp(VLDNTune(TEXT("NightSky"), 5.f), 1.f, Light) * (1.f + VLDNTune(TEXT("GoldSky"), 0.25f) * Gold) * (1.f + LowSunSky * LowSun) * ShadeSky * (1.f + VLDNTune(TEXT("DuskSky"), 11.f) * Twi);
 		SkyC->SetIntensity(SkyIntensity0 * K);
 		const FLinearColor LowSunColor(VLDNTune(TEXT("LowSunSkyR"), 0.62f), VLDNTune(TEXT("LowSunSkyG"), 0.80f), VLDNTune(TEXT("LowSunSkyB"), 1.f));
 		const FLinearColor DayColor = DNMix(SkyColor0, LowSunColor, VLDNTune(TEXT("LowSunBlue"), 0.6f) * LowSun);
@@ -895,7 +1018,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 	if (Grade)
 	{
 		FPostProcessSettings& S = Grade->Settings;
-		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), 0.3f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold + LowSunExposure * LowSun;
+		S.AutoExposureBias = Exposure0 + VLDNTune(TEXT("NightExposure"), 0.3f) * Dark + VLDNTune(TEXT("GoldExposure"), 0.f) * Gold + LowSunExposure * LowSun + VLDNTune(TEXT("DuskExposure"), 0.f) * Twi;
 		S.WhiteTemp = FMath::Lerp(WhiteTemp0, VLDNTune(TEXT("NightTemp"), 5900.f), Dark) + VLDNTune(TEXT("GoldTemp"), 500.f) * Gold;
 		const float Sat = FMath::Lerp(1.f, VLDNTune(TEXT("NightSat"), 0.85f), Dark) * (1.f + VLDNTune(TEXT("GoldSat"), 0.06f) * Gold);
 		S.ColorSaturation = FVector4(Saturation0.X * Sat, Saturation0.Y * Sat, Saturation0.Z * Sat, Saturation0.W);
@@ -921,8 +1044,14 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			const FLinearColor RimGold = FLinearColor(1.f, 0.62f, 0.26f) * VLDNTune(TEXT("RimGold"), 1.0f);
 			const FLinearColor RimNight = FLinearColor(0.34f, 0.56f, 1.f) * VLDNTune(TEXT("RimNight"), 0.6f);
 			const float SunShare = DNSmooth(-3.f, 1.f, SunElev);
-			const FLinearColor Rim = DNMix(RimDay, RimGold, Gold) * SunShare + RimNight * MoonK;
-			const FVector To = SunShare > 0.f && !(MoonK > SunShare) ? SunDir : MoonDir;
+			// (the moon's rim comes with its height, sooner than its light: RimMoonFull degrees up. The sun and the moon
+			// stand across the sky from each other, and for the few seconds both have a share the rim's direction
+			// swings from the one over the top to the other, by their shares: it never jumps from side to side, and the
+			// figures are never without it)
+			const float MoonShare = bMoonUp ? DNSmooth(0.f, FMath::Max(VLDNTune(TEXT("RimMoonFull"), 4.f), 0.5f), MoonElev) : 0.f;
+			const FLinearColor Rim = DNMix(RimDay, RimGold, Gold) * SunShare + RimNight * MoonShare;
+			const FVector To = (SunDir * (SunShare - MoonShare) + FVector(0.f, 0.f, 2.f * FMath::Min(SunShare, MoonShare) + 1e-4f)).GetSafeNormal();
+			CurveRim = Rim.GetLuminance();
 			I->SetVectorParameterValue(TEXT("RimColor"), Rim);
 			I->SetVectorParameterValue(TEXT("LightDir"), FLinearColor(float(To.X), float(To.Y), float(To.Z), 0.f));
 			// (how thin the rim is, and how much of it follows the part's outline, not its blocks' faces)
@@ -937,6 +1066,7 @@ void UVLDayNight::Apply(float DeltaSeconds)
 			Cloud = DNMix(CloudNight, Cloud, 1.f - DNSmooth(0.4f, 1.f, Dark));
 			Cloud *= FMath::Lerp(1.f, VLDNTune(TEXT("CloudGoldDim"), 0.62f), Gold);
 			I->SetVectorParameterValue(TEXT("CloudTint"), Cloud);
+			CurveCloud = Cloud.GetLuminance();
 			// a little cool fill on the troops at night: the sides away from the moon stay dimly readable
 			I->SetVectorParameterValue(TEXT("FillColor"), FLinearColor(0.30f, 0.44f, 0.80f) * (VLDNTune(TEXT("NightFill"), 0.1f) * Dark));
 			I->SetScalarParameterValue(TEXT("Night"), Dark);
@@ -960,6 +1090,18 @@ void UVLDayNight::Apply(float DeltaSeconds)
 				StarActor->SetActorLocation(Cam->GetCameraLocation());
 			}
 		}
+	}
+
+	// ---- vl.DN.Curve 1: what was set, a line for every second of the cycle that passes
+	if (CVarDNCurve.GetValueOnGameThread() != 0 && FMath::FloorToInt(Time) != CurveSecond)
+	{
+		CurveSecond = FMath::FloorToInt(Time);
+		const USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr;
+		const UExponentialHeightFogComponent* FogC = Fog ? Fog->GetComponent() : nullptr;
+		UE_LOG(LogSovereignRealms, Log, TEXT("dncurve: t=%.2f sunup=%.3f sunlux=%.4f sunlit=%d sunshadow=%d moonlux=%.4f moonfill=%.4f sky=%.4f exposure=%.4f fog=%.6f foglum=%.5f rim=%.4f cloud=%.4f light=%.4f dark=%.4f gold=%.4f twi=%.4f stars=%.4f lamps=%.4f"),
+			Time, SunElev, SunC->IsVisible() ? SunC->Intensity : 0.f, bSunLights ? 1 : 0, bSunShadows ? 1 : 0, MoonC && bMoonShown ? MoonC->Intensity : 0.f, CurveFill,
+			SkyC ? SkyC->Intensity : 0.f, Grade ? Grade->Settings.AutoExposureBias : 0.f, FogC ? FogC->FogDensity : 0.f, FogC ? FogC->FogInscatteringLuminance.GetLuminance() : 0.f,
+			CurveRim, CurveCloud, Light, Dark, Gold, Twi, Dark * Dark * VLDNTune(TEXT("Stars"), 1.f), FMath::Lerp(VLDNTune(TEXT("LampDay"), 0.3f), 1.f, Dark));
 	}
 }
 
