@@ -172,6 +172,8 @@ public:
 	/** An order taken off the queue, its price given back (RefundOf). False: no such order of that side's. */
 	bool Cancel(int32 Harbour, int32 Team, int32 OrderId, bool bQuiet = false);
 	bool Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQuiet = false);
+	/** The side an Ask is for: this game's player's, or (dev mode's control switch) the harbour's own if the switch gives it. */
+	int32 AskerOf(int32 Harbour);
 	/** The interface's: done here, or the joining game asks the host (AVLPlayerController::ServerHarbour). */
 	void AskBuy(int32 Harbour, int32 Offer = 0);
 	void AskCancel(int32 Harbour, int32 OrderId);

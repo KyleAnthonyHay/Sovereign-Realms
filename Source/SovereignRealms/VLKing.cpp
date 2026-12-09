@@ -1748,7 +1748,7 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 		{
 			continue;
 		}
-		if (Unit->Team == Team && AVLTroopShip::Of(Unit))
+		if (UVLBattle::Commands(Unit->Team) && AVLTroopShip::Of(Unit))
 		{
 			continue;               // (2026-12-01: one's own aboard a ship are not picked: the ship is)
 		}
@@ -1767,7 +1767,7 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 					Best = Unit;
 				}
 			}
-			else if (Unit->Team != Team && Unit->Team >= 0)
+			else if (!UVLBattle::Commands(Unit->Team) && Unit->Team >= 0)
 			{
 				// (the foe's box grown round its middle: half its width and half its height, each x EnemyPickScale)
 				const float MidY = 0.5f * (Head.Y + Feet.Y);
@@ -1795,7 +1795,7 @@ AActor* AVLKing::PickAt(APlayerController* PC, const FVector2D& Point, FVector* 
 	if (Best && !(Ship && FMath::Square(ShipDist) < BestDist))
 	{
 		// one of a tower's own archers of this side (never selected or ordered): its tower is what was clicked
-		if (Best->bTowerGuard && Best->Team == Team && Best->GarrisonIn.IsValid())
+		if (Best->bTowerGuard && UVLBattle::Commands(Best->Team) && Best->GarrisonIn.IsValid())
 		{
 			return Best->GarrisonIn.Get();
 		}
@@ -1920,6 +1920,21 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 	{
 		return false;
 	}
+	// (dev mode's control switch, Both: a selection of both sides' units. Each side takes the order as its own: a unit
+	// of the other side is a foe to one and a friend to the other)
+	const int32 Side = Units[0] ? Units[0]->Team : Team;
+	if (Units.ContainsByPredicate([Side](const AVLKing* U) { return U && U->Team != Side; }))
+	{
+		bool bAny = false;
+		for (const int32 Each : { UVLBattle::Player, UVLBattle::Enemy })
+		{
+			if (TArray<AVLKing*> Part = Units.FilterByPredicate([Each](const AVLKing* U) { return U && U->Team == Each; }); Part.Num() > 0)
+			{
+				bAny |= OrderOn(Part, Hit, InGround, bRun, bQueue, Rejoin);
+			}
+		}
+		return bAny;
+	}
 	// a click off the playable map (the sea, the backdrop round it, zoomed all the way out): the nearest ground of the
 	// map instead (UVLGrid::SnapToLand). (A troop ship's own course is not this: AVLTroopShip::OrderFromView.)
 	FVector Ground = InGround;
@@ -1933,7 +1948,7 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 		}
 	}
 	// a troop ship of their side: they go aboard it (AVLTroopShip::OrderBoard)
-	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Hit); Ship && Ship->GetTeam() == Team)
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Hit); Ship && Ship->GetTeam() == Side)
 	{
 		Ship->OrderBoard(Units, bRun);
 		return true;
@@ -1941,7 +1956,7 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 	// one of the player's own troops (or anyone of the selection itself, as a platoon's member): the others follow
 	// it; members of its platoon following it make it the platoon's leader. (King David and Builders not in the
 	// selection are guarded, below.)
-	if (AVLKing* Lead = Cast<AVLKing>(Hit); Lead && Lead->Team == Team && Lead->IsAlive())
+	if (AVLKing* Lead = Cast<AVLKing>(Hit); Lead && Lead->Team == Side && Lead->IsAlive())
 	{
 		const bool bInSelection = Units.Contains(Lead);
 		if (bInSelection || (Lead->IsTroop() && !UVLBuilderWork::IsBuilder(Lead)))
@@ -1998,14 +2013,14 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 	if (UVLConstruction* Construction = UVLConstruction::Get(this); Hit && Construction && Construction->IsFreeMine(Hit)
 		&& Units.ContainsByPredicate([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); }))
 	{
-		Construction->ClaimMine(Hit, Team, Units.FilterByPredicate([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); }), nullptr, false, bQueue);      // (refused: it says why; Shift: queued)
+		Construction->ClaimMine(Hit, Side, Units.FilterByPredicate([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); }), nullptr, false, bQueue);      // (refused: it says why; Shift: queued)
 		Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
 		if (Units.Num() == 0)
 		{
 			return true;
 		}
 	}
-	if (UVLConstruction* Construction = UVLConstruction::Get(this); Hit && Battle && Battle->TeamOf(Hit) == Team && Construction && Construction->OrderWork(Units, Hit, true, bQueue))
+	if (UVLConstruction* Construction = UVLConstruction::Get(this); Hit && Battle && Battle->TeamOf(Hit) == Side && Construction && Construction->OrderWork(Units, Hit, true, bQueue))
 	{
 		Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
 		if (Units.Num() == 0)
@@ -2015,7 +2030,7 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 	}
 	// Shift with Builders: a walk on the end of their queues (after their jobs too, not only their walks)
 	// (not on a foe: Builders take no part in an attack)
-	if (UVLConstruction* Construction = UVLConstruction::Get(this); bQueue && Construction && !(Hit && Battle && Battle->IsHostile(Hit, Team))
+	if (UVLConstruction* Construction = UVLConstruction::Get(this); bQueue && Construction && !(Hit && Battle && Battle->IsHostile(Hit, Side))
 		&& Construction->QueueMove(Units, Ground, bRun))
 	{
 		Units.RemoveAll([](const AVLKing* U) { return UVLBuilderWork::IsBuilder(U); });
@@ -2024,17 +2039,17 @@ bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGrou
 			return true;
 		}
 	}
-	if (Hit && Battle && Battle->IsHostile(Hit, Team) && (Cast<AVLTroopShip>(Hit) || Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); })))     // (a foe's ship: any troops storm it, UVLCommand::OrderChain)
+	if (Hit && Battle && Battle->IsHostile(Hit, Side) && (Cast<AVLTroopShip>(Hit) || Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttack(U); })))     // (a foe's ship: any troops storm it, UVLCommand::OrderChain)
 	{
 		// a foe (a unit, a building): attack it; Shift: after what they are doing, on the end of their chain
 		Command->OrderChain(Units, Hit, Ground, bRun, Command->SelectionFormation(), bQueue, Rejoin);
 	}
-	else if (UVLCommand::bAllowTroopsUpTowers && Hit && UVLCommand::IsTower(Hit) && (!Battle || Battle->TeamOf(Hit) == Team || Battle->TeamOf(Hit) == UVLBattle::Neutral)
+	else if (UVLCommand::bAllowTroopsUpTowers && Hit && UVLCommand::IsTower(Hit) && (!Battle || Battle->TeamOf(Hit) == Side || Battle->TeamOf(Hit) == UVLBattle::Neutral)
 		&& Units.ContainsByPredicate([](const AVLKing* U) { return U->IsRanged(); }))
 	{
 		Command->OrderGarrison(Units, Hit, bRun);       // onto the watch tower
 	}
-	else if (Hit && !bQueue && Command->CanBeGuarded(Hit, Team) && Units.ContainsByPredicate([](const AVLKing* U) { return U->GetKind() != TEXT("Builder"); }))
+	else if (Hit && !bQueue && Command->CanBeGuarded(Hit, Side) && Units.ContainsByPredicate([](const AVLKing* U) { return U->GetKind() != TEXT("Builder"); }))
 	{
 		// one of the player's own buildings, Builders or King David: the troops guard it (the main game's right
 		// click); Builders with them go there
@@ -3106,9 +3121,9 @@ void AVLKing::BoxSelect(const FVector2D& A, const FVector2D& B, bool bShift)
 	TArray<AVLKing*> InBox;
 	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 	{
-		if (It->IsDead() || It->Team != Team || AVLTroopShip::Of(*It))
+		if (It->IsDead() || !UVLBattle::Commands(It->Team) || AVLTroopShip::Of(*It))
 		{
-			continue;           // the box gathers only the player's own (not those aboard a ship: the ship, below)
+			continue;           // the box gathers only the player's own (dev mode: the sides its control switch gives; not those aboard a ship: the ship, below)
 		}
 		const FVector Probe[2] = { It->GetFeet(), It->GetActorLocation() + FVector(0.f, 0.f, 30.f) };
 		for (const FVector& P : Probe)
@@ -3125,7 +3140,12 @@ void AVLKing::BoxSelect(const FVector2D& A, const FVector2D& B, bool bShift)
 	{
 		// none of his troops in it: his troop ship, if it is (a box drawn round it, or a click on it that slipped a few
 		// pixels and became a box). It is the selection alone, as a click on it makes it.
-		if (AVLTroopShip* Ship = AVLTroopShip::InBox(PC, Team, Lo, Hi))
+		AVLTroopShip* Ship = AVLTroopShip::InBox(PC, UVLBattle::Ctl(), Lo, Hi);
+		if (!Ship && UVLBattle::Control == EVLControl::Both)
+		{
+			Ship = AVLTroopShip::InBox(PC, 1 - UVLBattle::Ctl(), Lo, Hi);     // (dev mode, Both: either side's)
+		}
+		if (Ship)
 		{
 			Command->ClearSelection();
 			Selected = Ship;
@@ -3152,12 +3172,15 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 	AActor* Hit = PickAt(PC, Point);
 	AVLKing* HitUnit = Cast<AVLKing>(Hit);
 	UVLBattle* Battle = UVLBattle::Get(this);
+	// the side the click is for: this one's, or the one dev mode's control switch gives (the selection's under Both)
+	const int32 Side = UVLBattle::Ctl();
 	// an armed click (P, V, A: the main game's patrol, guard, attack-move)
 	if (const EVLArm Armed = Command->GetArmed(); Armed == EVLArm::Patrol || Armed == EVLArm::Guard || Armed == EVLArm::AttackMove)
 	{
 		TArray<AVLKing*> Sel;
 		Command->GetSelection(Sel);
 		Command->Arm(EVLArm::None);
+		const int32 SelSide = Sel.Num() > 0 ? Sel[0]->Team : Side;
 		if (Armed == EVLArm::Patrol && AVLTroopShip::PatrolClick(this, PC, Point, bShift))
 		{
 			if (bShift)
@@ -3169,7 +3192,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		if (Armed == EVLArm::Guard)
 		{
 			// (a troop too, since 2026-11-22: its platoon if it is in one and the guards are not all of it)
-			if (HitUnit && HitUnit->Team == Team && HitUnit->IsTroop() && Command->CanBeGuarded(Hit, Team, true))
+			if (HitUnit && HitUnit->Team == SelSide && HitUnit->IsTroop() && Command->CanBeGuarded(Hit, SelSide, true))
 			{
 				const int32 P = Command->PlatoonIndexOf(HitUnit);
 				const bool bPlatoon = P != INDEX_NONE && Sel.ContainsByPredicate([Command, P](const AVLKing* U) { return Command->PlatoonIndexOf(U) != P; });
@@ -3178,7 +3201,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 					return true;
 				}
 			}
-			else if (Hit && Command->CanBeGuarded(Hit, Team) && Command->OrderGuard(Sel, Hit) > 0)
+			else if (Hit && Command->CanBeGuarded(Hit, SelSide) && Command->OrderGuard(Sel, Hit) > 0)
 			{
 				return true;
 			}
@@ -3189,7 +3212,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 			}
 			return false;
 		}
-		if (Armed == EVLArm::AttackMove && Hit && Battle && Battle->IsHostile(Hit, Team))
+		if (Armed == EVLArm::AttackMove && Hit && Battle && Battle->IsHostile(Hit, SelSide))
 		{
 			// A, then a click on a foe: attack it (pushed on their order stack: UVLCommand::MaxOrderStack)
 			Command->OrderChain(Sel, Hit, Hit->GetActorLocation(), OrderRuns(PC, false), Command->SelectionFormation(), bShift);
@@ -3224,7 +3247,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		}
 		return true;
 	}
-	if (Hit && Battle && Battle->IsHostile(Hit, Team))
+	if (Hit && Battle && Battle->IsHostile(Hit, Side) && !UVLBattle::Commands(Battle->TeamOf(Hit)))
 	{
 		// a foe (a unit or a building), with fighters selected: they attack it (at a run: OrderRuns; Shift: queued after their
 		// other orders, the owner 2026-11-30, it was at a run). Without: it is shown
@@ -3244,7 +3267,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		}
 		return false;
 	}
-	if (HitUnit && HitUnit->Team != Team)
+	if (HitUnit && !UVLBattle::Commands(HitUnit->Team))
 	{
 		HitUnit = nullptr;          // (a fallen or neutral one)
 		Hit = nullptr;
@@ -3277,7 +3300,7 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		}
 	}
 	const double Now = GetWorld()->GetRealTimeSeconds();
-	if (HitUnit && Hit == LastClicked.Get() && Now - LastClickTime < 0.4 && !bShift)
+	if (HitUnit && HitUnit->Team == Team && Hit == LastClicked.Get() && Now - LastClickTime < 0.4 && !bShift)
 	{
 		TakeControlOf(HitUnit);     // double click on a unit: take control of it
 		return false;
@@ -3311,7 +3334,7 @@ bool AVLKing::SelectKindAt(const FVector2D& Point, bool bAdd)
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	UVLCommand* Command = UVLCommand::Get(this);
 	AVLKing* Of = PC ? Cast<AVLKing>(PickAt(PC, Point)) : nullptr;
-	if (!Command || !Of || Of->IsDead() || Of->Team != Team)
+	if (!Command || !Of || Of->IsDead() || !UVLBattle::Commands(Of->Team))
 	{
 		return false;
 	}
@@ -3321,7 +3344,7 @@ bool AVLKing::SelectKindAt(const FVector2D& Point, bool bAdd)
 	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 	{
 		FVector2D Screen;
-		if (It->IsAlive() && It->Team == Team && It->GetKind() == Of->GetKind() && It->IsTroop() == Of->IsTroop()
+		if (It->IsAlive() && It->Team == Of->Team && It->GetKind() == Of->GetKind() && It->IsTroop() == Of->IsTroop()
 			&& PC->ProjectWorldLocationToScreen(It->GetActorLocation(), Screen) && Screen.X >= 0.f && Screen.Y >= 0.f && Screen.X <= SizeX && Screen.Y <= SizeY)
 		{
 			Same.Add(*It);
@@ -3469,7 +3492,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		Command->GetSelection(Units);
 	}
 	UVLBattle* Battle = UVLBattle::Get(this);
-	AActor* SelBuilding = (Selected.IsValid() && !Cast<AVLKing>(Selected.Get()) && Battle && Battle->FindBuilding(Selected.Get()) && Battle->TeamOf(Selected.Get()) == Team) ? Selected.Get() : nullptr;
+	AActor* SelBuilding = (Selected.IsValid() && !Cast<AVLKing>(Selected.Get()) && Battle && Battle->FindBuilding(Selected.Get()) && UVLBattle::Commands(Battle->TeamOf(Selected.Get()))) ? Selected.Get() : nullptr;
 	if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f && Command->IsPatrolDrafting())
 	{
 		Command->CancelPatrolDraft();       // a right click lets a patrol being drafted go
@@ -3564,9 +3587,9 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	{
 		Battle->Upgrade(SelBuilding);   // raise the selected building a level
 	}
-	else if (PC->WasInputKeyJustPressed(EKeys::U) && !Selected.IsValid() && Units.Num() == 0 && Battle && Battle->GetCastle(Team))
+	else if (PC->WasInputKeyJustPressed(EKeys::U) && !Selected.IsValid() && Units.Num() == 0 && Battle && Battle->GetCastle(UVLBattle::Ctl()))
 	{
-		Battle->Upgrade(Battle->GetCastle(Team));      // nothing selected: the castle (the main game's U)
+		Battle->Upgrade(Battle->GetCastle(UVLBattle::Ctl()));      // nothing selected: the castle (the main game's U; dev mode: the controlled side's)
 	}
 	// ---- the main game's orders (the command card has them too)
 	auto UIClick = [Battle]() { if (Battle) { Battle->Play2D(TEXT("S_UIClick"), 0.4f); } };
@@ -3641,7 +3664,7 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		}
 		else if (Battle)
 		{
-			if (const AActor* Castle = Battle->GetCastle(Team))
+			if (const AActor* Castle = Battle->GetCastle(UVLBattle::Ctl()))       // (dev mode: the controlled side's)
 			{
 				OverviewFocus = FVector(Castle->GetActorLocation().X, Castle->GetActorLocation().Y, 0.f);
 			}

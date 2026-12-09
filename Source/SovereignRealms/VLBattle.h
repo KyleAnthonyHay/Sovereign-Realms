@@ -418,6 +418,15 @@ enum class EVLMatch : uint8
 	Ended
 };
 
+/** Dev mode's control switch (the owner, 2026-12-09; UVLDevTools::SetControl: F7, the dev panel, vl.Dev.Control): which
+ *  side the interface commands. Player everywhere but a single-player Test World. */
+enum class EVLControl : uint8
+{
+	Player,     // as ever: the player's side
+	Enemy,      // the enemy's kingdom, played as if it were the player's (its resources, build menu, units)
+	Both        // either side's: each unit and building to its own side, the interface showing the selection's side
+};
+
 UENUM()
 enum class EVLAlert : uint8
 {
@@ -509,9 +518,30 @@ public:
 	/** The other side. */
 	static int32 Foe() { return 1 - LocalTeam; }
 	static int32 LocalTeam;
-	/** A side a person plays (it gets alerts, refusals said aloud, the player's rules): the player's, and in a
-	 *  multiplayer match the joining player's too. */
-	bool IsHuman(int32 Team) const { return Team == Player || (bNetHost && Team == Enemy); }
+	/** A side a person plays (it gets alerts, refusals said aloud, the player's rules): the player's, in a multiplayer
+	 *  match the joining player's too, and a side dev mode's control switch plays with its commander paused. */
+	bool IsHuman(int32 Team) const { return Team == Player || (bNetHost && Team == Enemy) || IsDevAIPaused(Team); }
+
+	// ---- dev mode's control switch (UVLDevTools::SetControl; a single-player Test World only, Player elsewhere).
+	// Mine() stays this game's own side (the fog's colours, victory and defeat, the scores, the match log); what the
+	// interface commands (the selection, the resources, the build menu, training, limits) goes by these.
+	static EVLControl Control;
+	static int32 ControlTeam;
+	/** The controlled side's commander held (the dev panel's toggle; on by default under Enemy, off under Both). */
+	static bool bDevAIPause;
+	/** The side the interface acts for: Mine(), the enemy's under Enemy, under Both the side of what is selected. */
+	static int32 Ctl() { return ControlTeam; }
+	/** May the interface command a unit, building or ship of Team: Ctl()'s; under Both either side's. */
+	static bool Commands(int32 Team) { return Control == EVLControl::Both ? (Team == Player || Team == Enemy) : Team == ControlTeam; }
+	/** Does the fog of war show what Team sees: Mine()'s; under Enemy the enemy's, under Both both sides'. */
+	static bool Sees(int32 Team) { return Control == EVLControl::Player ? Team == LocalTeam : Commands(Team); }
+	/** Team is controlled through the switch (not Mine()) and its commander is held: this game's player gives its orders. */
+	static bool IsDevAIPaused(int32 Team) { return bDevAIPause && Control != EVLControl::Player && Team != LocalTeam && Commands(Team); }
+	/** Orders of Team are this game's own player's (their markers, alerts and refusals): Mine()'s, or a side under
+	 *  the switch with its commander held. */
+	static bool PlaysHere(int32 Team) { return Team == LocalTeam || IsDevAIPaused(Team); }
+	/** Back to normal play (a new world, the dev tools out of reach). */
+	static void ResetControl() { Control = EVLControl::Player; ControlTeam = LocalTeam; bDevAIPause = false; }
 	/** The joining player's game: the battle's rules do not run here, its state arrives from the host (AVLGameState). */
 	bool IsNetClient() const { return bNetClient; }
 	bool IsNetHost() const { return bNetHost; }

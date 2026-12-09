@@ -1,7 +1,9 @@
 #include "VLDevTools.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLCommand.h"
 #include "VLConstruction.h"
+#include "VLDock.h"
 #include "VLDayNight.h"
 #include "VLFog.h"
 #include "VLKing.h"
@@ -10,6 +12,7 @@
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 
 namespace
@@ -224,6 +227,31 @@ namespace
 			}
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs CmdDevControl(TEXT("vl.Dev.Control"), TEXT("vl.Dev.Control [player|enemy|both]: which side you command (no argument: the next, as F7) (Test World)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (UVLDevTools* Dev = DevFor(World))
+			{
+				EVLControl Mode = EVLControl(((int32)Dev->GetControl() + 1) % 3);
+				if (Args.Num() > 0)
+				{
+					const FString& A = Args[0];
+					Mode = (A.StartsWith(TEXT("e"), ESearchCase::IgnoreCase) || A == TEXT("1")) ? EVLControl::Enemy
+						: (A.StartsWith(TEXT("b"), ESearchCase::IgnoreCase) || A == TEXT("2")) ? EVLControl::Both : EVLControl::Player;
+				}
+				Dev->SetControl(Mode);
+			}
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdDevEnemyAI(TEXT("vl.Dev.EnemyAIPause"), TEXT("vl.Dev.EnemyAIPause [0|1]: the enemy's commander held while you control its side (no argument: toggled) (Test World)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (UVLDevTools* Dev = DevFor(World))
+			{
+				Dev->SetEnemyAIPaused(DevOnOff(Args, !Dev->IsEnemyAIPaused()));
+			}
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdDevHeal(TEXT("vl.Dev.Heal"), TEXT("vl.Dev.Heal: heal & repair: every unit of your side back to full health, its buildings (the castle's corners too) and ships mended (Test World)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
 		{
@@ -354,7 +382,7 @@ void UVLDevTools::Give(EVLRes Res, int32 Amount)
 	{
 		return;
 	}
-	const int32 Me = UVLBattle::Mine();
+	const int32 Me = UVLBattle::Ctl();      // (the side the interface commands: dev control's)
 	Battle->AddStock(Me, Res, Amount, true);
 	UE_LOG(LogSovereignRealms, Log, TEXT("dev: +%d %s: %d gold, %d food"), Amount, Res == EVLRes::Gold ? TEXT("gold") : TEXT("food"), Battle->GetStock(Me, EVLRes::Gold), Battle->GetStock(Me, EVLRes::Food));
 }
@@ -405,13 +433,12 @@ int32 UVLDevTools::FinishNowStep(bool bLog)
 	{
 		return 0;
 	}
-	const int32 Me = UVLBattle::Mine();
 	// the sites (gathered first: finishing one changes the list's entries)
 	TArray<TWeakObjectPtr<AActor>> Sites;
 	int32 Upgrades = 0, Training = 0;
 	for (FVLBuildingState& B : Battle->GetBuildingsMutable())
 	{
-		if (B.Team != Me || !B.IsAlive())
+		if (!UVLBattle::Commands(B.Team) || !B.IsAlive())      // (the sides the interface commands: dev control's)
 		{
 			continue;
 		}
@@ -496,9 +523,17 @@ int32 UVLDevTools::HealAll()
 	{
 		return 0;
 	}
-	const int32 Me = UVLBattle::Mine();
+	// (the sides the interface commands: dev control's)
 	TArray<AVLKing*> Units;
-	Battle->GetUnits(Me, Units, false);
+	for (int32 t = 0; t < 2; ++t)
+	{
+		if (UVLBattle::Commands(t))
+		{
+			TArray<AVLKing*> Side;
+			Battle->GetUnits(t, Side, false);
+			Units.Append(Side);
+		}
+	}
 	int32 Hurt = 0;
 	for (AVLKing* U : Units)
 	{
@@ -514,7 +549,7 @@ int32 UVLDevTools::HealAll()
 	int32 Mended = 0;
 	for (FVLBuildingState& B : Battle->GetBuildingsMutable())
 	{
-		if (B.Team != Me || !B.IsAlive())
+		if (!UVLBattle::Commands(B.Team) || !B.IsAlive())
 		{
 			continue;
 		}
@@ -547,7 +582,7 @@ int32 UVLDevTools::HealAll()
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
 			AVLTroopShip* Ship = S.Get();
-			if (Ship && Ship->GetTeam() == Me && Ship->IsAfloat() && Ship->Health < Ship->GetMaxHealth())
+			if (Ship && UVLBattle::Commands(Ship->GetTeam()) && Ship->IsAfloat() && Ship->Health < Ship->GetMaxHealth())
 			{
 				Ship->Health = Ship->GetMaxHealth();
 				Ship->ForceNetUpdate();
@@ -566,7 +601,15 @@ void UVLDevTools::Tick(float DeltaSeconds)
 	if (!IsAvailable())
 	{
 		bPanelOpen = false;
+		if (UVLBattle::Control != EVLControl::Player)
+		{
+			UVLBattle::ResetControl();          // (never outside a single-player Test World)
+		}
 		return;
+	}
+	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		SyncControlSide(Cast<AVLKing>(PC->GetPawn()));
 	}
 	UVLBattle* Battle = UVLBattle::Get(this);
 	if (!Battle || !Battle->IsPlaying())
@@ -575,14 +618,20 @@ void UVLDevTools::Tick(float DeltaSeconds)
 	}
 	if (bInfinite)
 	{
-		const int32 Me = UVLBattle::Mine();
-		for (const EVLRes Res : { EVLRes::Gold, EVLRes::Food })
+		for (int32 Me = 0; Me < 2; ++Me)
 		{
-			const int32 Want = FMath::Max(Battle->GetStorage(Me, Res), TopUpFloor);
-			const int32 Have = Battle->GetStock(Me, Res);
-			if (Have < Want)
+			if (!UVLBattle::Commands(Me))
 			{
-				Battle->AddStock(Me, Res, Want - Have, true);
+				continue;           // (the sides the interface commands: dev control's)
+			}
+			for (const EVLRes Res : { EVLRes::Gold, EVLRes::Food })
+			{
+				const int32 Want = FMath::Max(Battle->GetStorage(Me, Res), TopUpFloor);
+				const int32 Have = Battle->GetStock(Me, Res);
+				if (Have < Want)
+				{
+					Battle->AddStock(Me, Res, Want - Have, true);
+				}
 			}
 		}
 	}
@@ -593,5 +642,125 @@ void UVLDevTools::Tick(float DeltaSeconds)
 	if (FlushFrames > 0 && --FlushFrames == 0 && !bInstantBuild)
 	{
 		ApplyShipScale(false);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ control
+
+const TCHAR* UVLDevTools::ControlName(EVLControl Mode)
+{
+	return Mode == EVLControl::Enemy ? TEXT("Enemy") : Mode == EVLControl::Both ? TEXT("Both") : TEXT("Player");
+}
+
+EVLControl UVLDevTools::GetControl() const
+{
+	return UVLBattle::Control;
+}
+
+bool UVLDevTools::IsEnemyAIPaused() const
+{
+	return UVLBattle::bDevAIPause;
+}
+
+void UVLDevTools::SetControl(EVLControl Mode)
+{
+	if (!Check(TEXT("control")))
+	{
+		return;
+	}
+	const EVLControl Was = UVLBattle::Control;
+	UVLBattle::Control = Mode;
+	UVLBattle::ControlTeam = Mode == EVLControl::Enemy ? UVLBattle::Foe() : UVLBattle::Mine();
+	if (Mode != Was)
+	{
+		UVLBattle::bDevAIPause = Mode == EVLControl::Enemy;      // (the owner's default: held on Enemy, running on Both)
+	}
+	// what was selected and may no longer be commanded is let go; an armed click, a patrol being drafted and a
+	// building being placed go with it (they were for the other side)
+	UVLCommand* Command = UVLCommand::Get(this);
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	AVLKing* Commander = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+	if (Command)
+	{
+		TArray<AVLKing*> Sel;
+		Command->GetSelection(Sel);
+		Command->Select(Sel);           // (Select keeps only those the switch lets the interface command)
+		Command->Arm(EVLArm::None);
+		if (Command->IsPatrolDrafting())
+		{
+			Command->CancelPatrolDraft();
+		}
+	}
+	if (UVLConstruction* Construction = UVLConstruction::Get(this))
+	{
+		Construction->CancelPlacement();
+	}
+	if (Commander && Commander->GetSelected() && !Cast<AVLKing>(Commander->GetSelected()))
+	{
+		const UVLBattle* Battle = UVLBattle::Get(this);
+		const int32 T = Battle ? Battle->TeamOf(Commander->GetSelected()) : UVLBattle::Neutral;
+		if ((T == UVLBattle::Player || T == UVLBattle::Enemy) && !UVLBattle::Commands(T) && Cast<AVLTroopShip>(Commander->GetSelected()))
+		{
+			Commander->SetSelected(nullptr);        // (a ship of the side let go; a building stays, shown read-only)
+		}
+	}
+	if (Commander && Command && Command->NumSelected() > 0)
+	{
+		TArray<AVLKing*> Sel;
+		Command->GetSelection(Sel);
+		Commander->SetSelected(Sel[0]);
+	}
+	else if (Commander && Cast<AVLKing>(Commander->GetSelected()))
+	{
+		Commander->SetSelected(nullptr);
+	}
+	SyncControlSide(Commander);
+	UE_LOG(LogSovereignRealms, Log, TEXT("dev: control %s (the interface acts for team %d); the enemy's commander %s"), ControlName(Mode), UVLBattle::Ctl(),
+		Mode == EVLControl::Player ? TEXT("runs") : (UVLBattle::bDevAIPause ? TEXT("held") : TEXT("runs")));
+}
+
+void UVLDevTools::SetEnemyAIPaused(bool bPause)
+{
+	if (!Check(TEXT("enemy AI pause")))
+	{
+		return;
+	}
+	UVLBattle::bDevAIPause = bPause;
+	UE_LOG(LogSovereignRealms, Log, TEXT("dev: the enemy's commander %s while its side is controlled%s"), bPause ? TEXT("held") : TEXT("running"),
+		UVLBattle::Control == EVLControl::Player ? TEXT(" (control is Player now: it runs)") : TEXT(""));
+}
+
+void UVLDevTools::SyncControlSide(const AVLKing* Commander) const
+{
+	if (UVLBattle::Control != EVLControl::Both)
+	{
+		return;
+	}
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	const UVLCommand* Command = UVLCommand::Get(this);
+	if (!Battle || !Command)
+	{
+		return;
+	}
+	int32 T = UVLBattle::Neutral;
+	TArray<AVLKing*> Sel;
+	Command->GetSelection(Sel);
+	if (Sel.Num() > 0)
+	{
+		T = Sel[0]->Team;
+	}
+	else if (const AActor* S = Commander ? Commander->GetSelected() : nullptr)
+	{
+		T = Battle->TeamOf(S);
+		if (T == UVLBattle::Neutral)
+		{
+			UVLHarbours* Harbours = UVLHarbours::Get(this);
+			const int32 H = Harbours ? Harbours->IndexOf(S) : INDEX_NONE;
+			T = H != INDEX_NONE ? Harbours->GetHarbours()[H].Team : UVLBattle::Neutral;
+		}
+	}
+	if (T == UVLBattle::Player || T == UVLBattle::Enemy)
+	{
+		UVLBattle::ControlTeam = T;
 	}
 }

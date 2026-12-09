@@ -1728,8 +1728,22 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
     to full health, their buildings whole (a site to what its walls have so far; their smoke and fire go out, as
     `UVLDestruction`'s states follow the health; a repair under way ends; the castle's corners whole, archers back) and
     their ships' hulls.
+  - **Control** (the owner, 2026-12-09: "control the enemy troops as well in dev mode, as well as the buildings, make
+    troops"; **F7** cycles it): **Player** (as ever), **Enemy** (the enemy's kingdom played as if it were yours: select,
+    box-select and order its troops, heroes, ships and catapults; select its buildings, train from them, raise them,
+    set their rally points with its gold and food; its Builders lay and upgrade its buildings; the top bar, the build
+    menu, limits and prerequisites are its), **Both** (either side's units and buildings: a selection of both takes an
+    order side by side, each to its own side, so a unit of one is a foe to the other; the interface shows the side of
+    what is selected). Under the buttons, **Enemy AI**: its commander held while you control it (on by default under
+    Enemy, off under Both). While it is not Player a frame round the view in red (Enemy) or violet (Both) and a tag
+    under the DEV chip say so. Mine() stays your side (victory and defeat, scores, the match log, the teams' colours:
+    an enemy unit or building selected keeps its red), while the interface goes by `UVLBattle::Ctl()` / `Commands()`;
+    the fog of war shows what the controlled side sees (`UVLBattle::Sees`: both sides' under Both). The resources,
+    Infinite, Instant build, Finish all and Heal act on the controlled side(s). King David and Jonathan are still played
+    (hero view) only on your side, and the platoons stay yours. Player again is normal play.
 
-  Every button is a console command too: `vl.Dev [0|1]` (the panel), `vl.Dev.Time <dawn|noon|golden|dusk|night|s>`,
+  Every button is a console command too: `vl.Dev [0|1]` (the panel), `vl.Dev.Control [player|enemy|both]`,
+  `vl.Dev.EnemyAIPause [0|1]`, `vl.Dev.Time <dawn|noon|golden|dusk|night|s>`,
   `vl.Dev.TimePause [0|1]`, `vl.Dev.TimeSpeed <x>`, `vl.Dev.Gold [N]`, `vl.Dev.Food [N]`, `vl.Dev.Infinite [0|1]`,
   `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`. Outside a Test World they are
   refused with a line in the log. `vl.Dev.Footprints` (read-only, any map) counts each side's troops standing on a

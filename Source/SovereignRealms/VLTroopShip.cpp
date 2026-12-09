@@ -219,12 +219,12 @@ void AVLTroopShip::SetTeam(int32 InTeam)
 	// game's player's: out of his selection; his now: shown, whatever the fog of war hid while it was the foe's
 	if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
-		if (AVLKing* King = Cast<AVLKing>(PC->GetPawn()); King && King->GetSelected() == this && King->Team != Team)
+		if (AVLKing* King = Cast<AVLKing>(PC->GetPawn()); King && King->GetSelected() == this && !UVLBattle::Commands(Team))
 		{
 			King->SetSelected(nullptr);
 		}
 	}
-	if (Team == UVLBattle::Mine() && IsHidden() && IsAfloat())
+	if (UVLBattle::Sees(Team) && IsHidden() && IsAfloat())
 	{
 		SetActorHiddenInGame(false);
 	}
@@ -3112,7 +3112,7 @@ AVLTroopShip* AVLTroopShip::Pick(const UWorld* World, const FVector& Origin, con
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		AVLTroopShip* Ship = S.Get();
-		if (!Ship || Ship->IsSunk() || Ship->IsHidden() || (Ship->Team != UVLBattle::Mine() && UVLFog::HidesActor(Ship)))
+		if (!Ship || Ship->IsSunk() || Ship->IsHidden() || (!UVLBattle::Sees(Ship->Team) && UVLFog::HidesActor(Ship)))
 		{
 			continue;           // (a foe's in the fog of war is no more to be clicked than its troops there)
 		}
@@ -3200,7 +3200,7 @@ AVLTroopShip* AVLTroopShip::Selected(const UObject* WorldContext)
 	const AVLKing* Commander = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
 	AVLTroopShip* Ship = Commander ? Cast<AVLTroopShip>(Commander->GetSelected()) : nullptr;
 	const UVLCommand* Command = UVLCommand::Get(World);
-	return Ship && Command && Ship->Team == Commander->Team && Command->NumSelected() == 0 ? Ship : nullptr;
+	return Ship && Command && UVLBattle::Commands(Ship->Team) && Command->NumSelected() == 0 ? Ship : nullptr;     // (dev mode: the sides its control switch gives)
 }
 
 namespace

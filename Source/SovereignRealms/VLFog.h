@@ -206,6 +206,7 @@ private:
 	bool bInit = false;
 	bool bRevealAll = false;
 	bool bWasPlaying = false;
+	int32 ViewMask = -1;            // (whose eyes the fog went by, a bit a side: UVLBattle::Sees, dev mode's control switch)
 	// a saved game's fog, waiting for the match's first update (RestoreLater)
 	TArray<uint8> PendingExplored;
 	int32 PendingDim = 0;

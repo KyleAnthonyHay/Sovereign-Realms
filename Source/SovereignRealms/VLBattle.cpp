@@ -405,6 +405,7 @@ void UVLBattle::OnWorldBeginPlay(UWorld& InWorld)
 	bAbandoned = false;
 	NextNetId = 1;
 	LocalTeam = bNetClient ? Enemy : Player;
+	ResetControl();             // (dev mode's control switch: the player's side until asked, UVLDevTools::SetControl)
 	if (IsNetGame())
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: this game is the %s (its player commands team %d), version %s"), bNetHost ? TEXT("host") : TEXT("joining player's"), LocalTeam, *VLNet::Version());
@@ -451,6 +452,7 @@ void UVLBattle::Deinitialize()
 	Registered.Reset();
 	Commanders[0].Reset();
 	Commanders[1].Reset();
+	ResetControl();
 	Super::Deinitialize();
 }
 
@@ -467,6 +469,9 @@ namespace
 }
 
 int32 UVLBattle::LocalTeam = 0;
+EVLControl UVLBattle::Control = EVLControl::Player;
+int32 UVLBattle::ControlTeam = 0;
+bool UVLBattle::bDevAIPause = false;
 bool FVLOptTiming::bOn = false;
 CSV_DEFINE_CATEGORY_MODULE(SOVEREIGNREALMS_API, VL, true);
 const ANSICHAR* const FVLOptTiming::TraceNames[FVLOptTiming::Num] = { "VL_Steer", "VL_BattleTick", "VL_AutoCombat", "VL_Arrows", "VL_HudWorld", "VL_Shuffle", "VL_Ambience", "VL_Minimap" };
@@ -1667,7 +1672,7 @@ bool UVLBattle::TrySpend(int32 Team, const FVLCost& Cost, bool bQuiet)
 
 bool UVLBattle::TrySpendSaid(const FVLCost& Cost)
 {
-	const int32 Team = Mine();
+	const int32 Team = Ctl();       // (the side the build menu is for: dev mode's control switch)
 	if (CanAfford(Team, Cost))
 	{
 		return false;
@@ -4796,7 +4801,7 @@ void UVLBattle::Tick(float DeltaSeconds)
 	TickCastleCorners(DeltaSeconds);
 	for (int32 t = 0; t < 2; ++t)
 	{
-		if (FVLCommander* C = Commanders[t].Get(); C && C->bActive)
+		if (FVLCommander* C = Commanders[t].Get(); C && C->bActive && !IsDevAIPaused(t))      // (dev mode: held while its side is played)
 		{
 			C->Step(this, DeltaSeconds);
 		}
@@ -4930,7 +4935,7 @@ void UVLBattle::AddPopup(const FVector& At, int32 Amount, bool bGold)
 
 void UVLBattle::PushAlertTo(int32 Team, const FString& Text, EVLAlert Kind, const FVector* At)
 {
-	if (Team == Mine())
+	if (PlaysHere(Team))            // (Mine(), or a side dev mode's control switch plays)
 	{
 		PushAlert(Text, Kind, At);
 	}
@@ -4945,7 +4950,7 @@ void UVLBattle::PushAlertTo(int32 Team, const FString& Text, EVLAlert Kind, cons
 
 void UVLBattle::Play2DTo(int32 Team, const TCHAR* Base, float Volume)
 {
-	if (Team == Mine())
+	if (PlaysHere(Team))
 	{
 		Play2D(Base, Volume);
 	}

@@ -62,7 +62,7 @@ namespace
 	{
 		for (TActorIterator<AVLKing> It(World); It; ++It)
 		{
-			if (!It->IsTroop() && It->Team == UVLBattle::Mine())
+			if (!It->IsTroop() && It->Team == UVLBattle::Ctl())
 			{
 				return *It;
 			}
@@ -147,9 +147,9 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 	for (int32 i = 0; i < Entries.Num() && i < 6; ++i)
 	{
 		const VLBuild::FSpec& S = *Entries[i];
-		const FString Why = C->BuildRefusal(S.Kind, UVLBattle::Mine());
-		const int32 Limit = C->BuildLimit(S.Kind, UVLBattle::Mine());
-		const int32 Have = C->CountRaised(S.Kind, UVLBattle::Mine());
+		const FString Why = C->BuildRefusal(S.Kind, UVLBattle::Ctl());
+		const int32 Limit = C->BuildLimit(S.Kind, UVLBattle::Ctl());
+		const int32 Have = C->CountRaised(S.Kind, UVLBattle::Ctl());
 		const bool bCapped = Limit != INDEX_NONE && Have >= Limit;
 		const bool bAfford = Why.IsEmpty();
 		const FBox2D Card(FVector2D(PX + Pad + i * (CardW + Gap), CY), FVector2D(PX + Pad + i * (CardW + Gap) + CardW, CY + CardH));
@@ -165,7 +165,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 		const FString Cost = FString::FromInt(S.Cost.Gold);
 		const float CW = U(16.f) + U(4.f) + TextSize(Cost, U(16.f), Bold).X;
 		const float CX = Card.Min.X + (CardW - CW) * 0.5f, CostY = Card.Max.Y - U(30.f) + L;
-		const bool bGold = Battle->GetStock(UVLBattle::Mine(), EVLRes::Gold) >= S.Cost.Gold;
+		const bool bGold = Battle->GetStock(UVLBattle::Ctl(), EVLRes::Gold) >= S.Cost.Gold;
 		Icon(EVLIcon::Coin, CX, CostY + U(2.f), U(16.f), bGold ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f, 0.9f));
 		Text(Cost, CX + U(20.f), CostY, U(16.f), bGold ? GoldBright : Refuse, AlignLeft, Bold);
 		if (Limit != INDEX_NONE)
@@ -348,7 +348,7 @@ void AVLHUD::DrawClearHint()
 	}
 	TArray<AVLKing*> Sel;
 	SelectedUnits(Sel);
-	const int32 Crew = Sel.FilterByPredicate([](const AVLKing* U) { return U && U->IsAlive() && U->Team == UVLBattle::Mine() && UVLBuilderWork::IsBuilder(U); }).Num();
+	const int32 Crew = Sel.FilterByPredicate([](const AVLKing* U) { return U && U->IsAlive() && UVLBattle::Commands(U->Team) && UVLBuilderWork::IsBuilder(U); }).Num();
 	if (Crew == 0)
 	{
 		return;
@@ -534,7 +534,7 @@ void AVLHUD::DrawBuildFeedback()
 		// inside rises by itself, no Builder needed (the main game's dashed ring)
 		FVector2D ZC, ZH;
 		float ZYaw = 0.f;
-		if (C->GetPlacing() != EVLBuilding::Mine && C->CastleFootprint(UVLBattle::Mine(), ZC, ZH, ZYaw))
+		if (C->GetPlacing() != EVLBuilding::Mine && C->CastleFootprint(UVLBattle::Ctl(), ZC, ZH, ZYaw))
 		{
 			const float RefZ = P.Location.Z;
 			const FVector2D DX = FVector2D(1.f, 0.f).GetRotated(ZYaw), DY = FVector2D(0.f, 1.f).GetRotated(ZYaw);
@@ -571,7 +571,7 @@ void AVLHUD::DrawBuildFeedback()
 	if (const UVLConstruction* Cons = UVLConstruction::Get(this))
 	{
 		TArray<AVLKing*> Crew;
-		Cons->GetBuilders(UVLBattle::Mine(), Crew);
+		Cons->GetBuilders(UVLBattle::Ctl(), Crew);
 		for (AVLKing* Bu : Crew)
 		{
 			const UVLBuilderWork* BW = UVLBuilderWork::For(Bu, false);
@@ -596,7 +596,7 @@ void AVLHUD::DrawBuildFeedback()
 	}
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
-		if (!B.IsAlive() || (!B.IsSite() && !B.bRepairing) || (B.Team != UVLBattle::Mine() && !B.IsSite()) || !UVLFog::InSight(B.Actor.Get()))
+		if (!B.IsAlive() || (!B.IsSite() && !B.bRepairing) || (!UVLBattle::Commands(B.Team) && !B.IsSite()) || !UVLFog::InSight(B.Actor.Get()))
 		{
 			continue;
 		}
@@ -676,7 +676,7 @@ void AVLHUD::DrawBuildFeedback()
 	}
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
-		if (B.Kind != EVLBuilding::Castle || !B.IsAlive() || B.Team != UVLBattle::Mine() || !B.Actor.IsValid())
+		if (B.Kind != EVLBuilding::Castle || !B.IsAlive() || !UVLBattle::Commands(B.Team) || !B.Actor.IsValid())
 		{
 			continue;
 		}
@@ -705,7 +705,7 @@ bool AVLHUD::DrawSitePanel(const FBox2D& Box, AActor* Building)
 	{
 		return false;
 	}
-	const bool bPlayer = St->Team == UVLBattle::Mine();
+	const bool bPlayer = UVLBattle::Commands(St->Team);
 	const float X = Box.Min.X + U(18.f), Y = Box.Min.Y + U(12.f);
 	Icon(BuildIcon(St->Kind), X, Y, U(42.f), FLinearColor::White, St->Team == UVLBattle::Foe());
 	Text(St->Name, X + U(52.f), Y - U(2.f), U(22.f), bPlayer ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
@@ -774,7 +774,7 @@ float AVLHUD::DrawDemolishTab(const FBox2D& Box, AActor* Building)
 	UVLBattle* Battle = UVLBattle::Get(this);
 	UVLConstruction* C = UVLConstruction::Get(this);
 	const FVLBuildingState* St = Battle ? Battle->FindBuilding(Building) : nullptr;
-	if (!St || !C || !St->IsAlive() || St->IsSite() || St->Team != UVLBattle::Mine() || St->Kind == EVLBuilding::Castle)
+	if (!St || !C || !St->IsAlive() || St->IsSite() || !UVLBattle::Commands(St->Team) || St->Kind == EVLBuilding::Castle)
 	{
 		return Box.Max.X - U(16.f);
 	}
@@ -809,7 +809,7 @@ void AVLHUD::DrawRotateTab(const FBox2D& Box, AActor* Building, float RightX)
 	UVLBattle* Battle = UVLBattle::Get(this);
 	UVLConstruction* C = UVLConstruction::Get(this);
 	const FVLBuildingState* St = Battle ? Battle->FindBuilding(Building) : nullptr;
-	if (!St || !C || !St->IsAlive() || St->IsSite() || St->Team != UVLBattle::Mine() || St->Kind == EVLBuilding::Castle)
+	if (!St || !C || !St->IsAlive() || St->IsSite() || !UVLBattle::Commands(St->Team) || St->Kind == EVLBuilding::Castle)
 	{
 		return;
 	}
@@ -863,16 +863,16 @@ void AVLHUD::DrawClaimPanel(const FBox2D& Box, AActor* Mine)
 	const VLRules::FLevel& Lv = VLRules::Level(EVLBuilding::Mine, 1);
 	const float LY = Y + U(60.f);
 	Icon(EVLIcon::Coin, X, LY, U(20.f));
-	Text(FString::Printf(TEXT("+%d gold every %.0f s to whoever claims it"), FMath::RoundToInt(Lv.Yield * Battle->IncomeScale(UVLBattle::Mine())), VLRules::PayoutInterval), X + U(27.f), LY, U(15.f), Parchment);
+	Text(FString::Printf(TEXT("+%d gold every %.0f s to whoever claims it"), FMath::RoundToInt(Lv.Yield * Battle->IncomeScale(UVLBattle::Ctl())), VLRules::PayoutInterval), X + U(27.f), LY, U(15.f), Parchment);
 	Portrait(EVLPortrait::Builder, X, LY + U(25.f), U(22.f));
 	Text(TEXT("Select Builders and right-click it, or press Claim"), X + U(27.f), LY + U(28.f), U(14.f), DimInk);
 	if (!Battle->IsPlaying())
 	{
 		return;
 	}
-	const FString Why = C->ClaimRefusal(Mine, UVLBattle::Mine());
+	const FString Why = C->ClaimRefusal(Mine, UVLBattle::Ctl());
 	const bool bEnabled = Why.IsEmpty();
-	const bool bGold = Battle->GetStock(UVLBattle::Mine(), EVLRes::Gold) >= Spec->Cost.Gold;
+	const bool bGold = Battle->GetStock(UVLBattle::Ctl(), EVLRes::Gold) >= Spec->Cost.Gold;
 	const float RW = U(190.f);
 	const FBox2D R(FVector2D(Box.Max.X - U(16.f) - RW, Box.Min.Y + U(16.f)), FVector2D(Box.Max.X - U(16.f), Box.Max.Y - U(16.f)));
 	FBtn B = Button(R, VLId::ClaimMine);
@@ -898,7 +898,7 @@ void AVLHUD::DrawClaimPanel(const FBox2D& Box, AActor* Mine)
 	{
 		TArray<AVLKing*> Units;
 		if (Command) { Command->GetSelection(Units); }
-		const bool bOk = C->ClaimMine(Mine, UVLBattle::Mine(), Units.FilterByPredicate([](const AVLKing* U2) { return UVLBuilderWork::IsBuilder(U2); })) != nullptr;
+		const bool bOk = C->ClaimMine(Mine, UVLBattle::Ctl(), Units.FilterByPredicate([](const AVLKing* U2) { return UVLBuilderWork::IsBuilder(U2); })) != nullptr;
 		if (bOk) { Click(); }
 		UE_LOG(LogSovereignRealms, Log, TEXT("hud: claim the mine -> %s"), bOk ? TEXT("claimed") : *Why);
 	}
@@ -916,12 +916,12 @@ void AVLHUD::DrawBuilderButton(const FBox2D& R, AActor* Castle)
 	}
 	const VLRules::FTroop& T = VLRules::Troop(TEXT("Builder"));
 	int32 Queued = 0;
-	const int32 Have = C->CountBuilders(UVLBattle::Mine(), &Queued);
-	const int32 Max = VLBuild::MaxBuilders(Battle->GetCastleLevel(UVLBattle::Mine()));
+	const int32 Have = C->CountBuilders(UVLBattle::Ctl(), &Queued);
+	const int32 Max = VLBuild::MaxBuilders(Battle->GetCastleLevel(UVLBattle::Ctl()));
 	const FString Why = Battle->TrainRefusal(Castle, TEXT("Builder"));
 	const bool bEnabled = Why.IsEmpty();
-	const bool bGold = Battle->GetStock(UVLBattle::Mine(), EVLRes::Gold) >= T.Cost.Gold;
-	const bool bFood = Battle->GetStock(UVLBattle::Mine(), EVLRes::Food) >= T.Cost.Food;
+	const bool bGold = Battle->GetStock(UVLBattle::Ctl(), EVLRes::Gold) >= T.Cost.Gold;
+	const bool bFood = Battle->GetStock(UVLBattle::Ctl(), EVLRes::Food) >= T.Cost.Food;
 	const bool bCapped = Have + Queued >= Max;
 	FBtn B = Button(R, VLId::RecruitBuilder);
 	if (!bEnabled) { B.Hot *= 0.3f; }
@@ -992,9 +992,9 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 		bool bLocked = false;
 		// the heroes (King David, and Jonathan: locked until the castle's level 3, then for sale, then in the field):
 		// with a castle the hero's chip always opens their list, as the Builders' does (DrawChipList 3)
-		AVLTroop* Jonathan = Battle->GetJonathan(UVLBattle::Mine());
-		const bool bJonathanOwned = Jonathan || Battle->HasJonathanCome(UVLBattle::Mine()) || Battle->IsJonathanBought(UVLBattle::Mine());
-		const bool bHeroes = i == 0 && (bJonathanOwned || (Battle->GetCastle(UVLBattle::Mine()) && UVLBattle::JonathanFor(UVLBattle::Mine())));
+		AVLTroop* Jonathan = Battle->GetJonathan(UVLBattle::Ctl());
+		const bool bJonathanOwned = Jonathan || Battle->HasJonathanCome(UVLBattle::Ctl()) || Battle->IsJonathanBought(UVLBattle::Ctl());
+		const bool bHeroes = i == 0 && (bJonathanOwned || (Battle->GetCastle(UVLBattle::Ctl()) && UVLBattle::JonathanFor(UVLBattle::Ctl())));
 		if (i == 0)
 		{
 			// the hero: his health, or how long until he rises again at the castle
@@ -1005,8 +1005,8 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 				// (2026-12-07: how many heroes stand of those he has, as the Builders' chip; a hero's health is in one
 				// place only: the hero view's bottom bar, the heroes' list, his bar in the world)
 				Who.Add(Hero);
-				const bool bHasJonathan = Battle->GetJonathan(UVLBattle::Mine()) || Battle->HasJonathanCome(UVLBattle::Mine()) || Battle->IsJonathanBought(UVLBattle::Mine());
-				const AVLTroop* Jon = Battle->GetJonathan(UVLBattle::Mine());
+				const bool bHasJonathan = Battle->GetJonathan(UVLBattle::Ctl()) || Battle->HasJonathanCome(UVLBattle::Ctl()) || Battle->IsJonathanBought(UVLBattle::Ctl());
+				const AVLTroop* Jon = Battle->GetJonathan(UVLBattle::Ctl());
 				Count = FString::Printf(TEXT("%d/%d"), 1 + (Jon && Jon->IsAlive() ? 1 : 0), 1 + (bHasJonathan ? 1 : 0));
 				Col = Hero->GetHealthFrac() < 0.34f ? Refuse : Parchment;
 				Lines.Add(FString::Printf(TEXT("Your hero: %.0f / %.0f health."), Hero->GetHealth(), Hero->MaxHealth));
@@ -1014,9 +1014,9 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			else if (Hero)
 			{
 				const float Left = FMath::Max(0.f, VLRules::KingRespawnSeconds - Hero->DeadFor());
-				Count = Battle->GetCastle(UVLBattle::Mine()) ? Countdown(Left) : FString(TEXT("fallen"));
+				Count = Battle->GetCastle(UVLBattle::Ctl()) ? Countdown(Left) : FString(TEXT("fallen"));
 				Col = Refuse;
-				Lines.Add(Battle->GetCastle(UVLBattle::Mine()) ? FString::Printf(TEXT("Fallen: he rises again at the castle in %s."), *Countdown(Left)) : FString(TEXT("Fallen, and his castle with him.")));
+				Lines.Add(Battle->GetCastle(UVLBattle::Ctl()) ? FString::Printf(TEXT("Fallen: he rises again at the castle in %s."), *Countdown(Left)) : FString(TEXT("Fallen, and his castle with him.")));
 			}
 			else
 			{
@@ -1032,9 +1032,9 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 				}
 				else if (bJonathanOwned)
 				{
-					Lines.Add(FString::Printf(TEXT("Jonathan: fallen, back at the castle in %s."), *Countdown(Battle->GetJonathanWait(UVLBattle::Mine()))));
+					Lines.Add(FString::Printf(TEXT("Jonathan: fallen, back at the castle in %s."), *Countdown(Battle->GetJonathanWait(UVLBattle::Ctl()))));
 				}
-				else if (!Battle->IsJonathanUnlocked(UVLBattle::Mine()))
+				else if (!Battle->IsJonathanUnlocked(UVLBattle::Ctl()))
 				{
 					Lines.Add(FString::Printf(TEXT("Jonathan, the archer prince: locked (unlocks at Castle level %d)."), VLRules::JonathanCastleLevel));
 				}
@@ -1055,9 +1055,9 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			Title = TEXT("Builders");
 			Face = EVLPortrait::Builder;
 			int32 Queued = 0;
-			C->GetBuilders(UVLBattle::Mine(), Who);
-			C->CountBuilders(UVLBattle::Mine(), &Queued);
-			const int32 Max = VLBuild::MaxBuilders(Battle->GetCastleLevel(UVLBattle::Mine()));
+			C->GetBuilders(UVLBattle::Ctl(), Who);
+			C->CountBuilders(UVLBattle::Ctl(), &Queued);
+			const int32 Max = VLBuild::MaxBuilders(Battle->GetCastleLevel(UVLBattle::Ctl()));
 			Count = FString::Printf(TEXT("%d/%d"), Who.Num(), Max);
 			SubText = Queued > 0 ? FString::Printf(TEXT("+%d"), Queued) : FString();
 			Col = Who.Num() == 0 ? DimInk : (Who.Num() + Queued >= Max ? Amber : Parchment);
@@ -1077,12 +1077,12 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			Title = TEXT("Spy");
 			Face = EVLPortrait::Spy;
 			int32 Queued = 0;
-			const int32 Alive = Battle->GetSpyCount(UVLBattle::Mine(), &Queued);
-			bLocked = Battle->GetCastleLevel(UVLBattle::Mine()) < VLRules::SpyCastleLevel;
-			const float Wait = Battle->GetSpyCooldown(UVLBattle::Mine());
+			const int32 Alive = Battle->GetSpyCount(UVLBattle::Ctl(), &Queued);
+			bLocked = Battle->GetCastleLevel(UVLBattle::Ctl()) < VLRules::SpyCastleLevel;
+			const float Wait = Battle->GetSpyCooldown(UVLBattle::Ctl());
 			for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 			{
-				if (It->IsAlive() && It->Team == UVLBattle::Mine() && It->GetKind() == TEXT("Spy"))
+				if (It->IsAlive() && It->Team == UVLBattle::Ctl() && It->GetKind() == TEXT("Spy"))
 				{
 					Who.Add(*It);
 				}
@@ -1121,7 +1121,7 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			const float JS = U(20.f);
 			// (not his yet: grey while locked, gold-washed when he can be bought; fallen: red)
 			const FLinearColor JT = Jonathan && Jonathan->IsAlive() ? FLinearColor::White : (bJonathanOwned ? FLinearColor(1.f, 0.55f, 0.5f, 0.85f)
-				: (Battle->IsJonathanUnlocked(UVLBattle::Mine()) ? FLinearColor(1.f, 0.86f, 0.45f, 0.95f) : FLinearColor(0.45f, 0.45f, 0.5f, 0.8f)));
+				: (Battle->IsJonathanUnlocked(UVLBattle::Ctl()) ? FLinearColor(1.f, 0.86f, 0.45f, 0.95f) : FLinearColor(0.45f, 0.45f, 0.5f, 0.8f)));
 			Portrait(EVLPortrait::Jonathan, CX + PS - JS * 0.6f, Y + (H - PS) * 0.5f + PS - JS * 0.75f, JS, JT);
 		}
 		if ((i > 0 || bHeroes) && ChipList == ListId)

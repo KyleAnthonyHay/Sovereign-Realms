@@ -1421,7 +1421,7 @@ namespace
 	 *  above them. */
 	int32 OverheadRows(const FVLBuildingState& B)
 	{
-		return (B.Queue.Num() > 0 ? 1 : 0) + ((B.Team == UVLBattle::Mine() && B.UpgradeLeft >= 0.f) ? 1 : 0);
+		return (B.Queue.Num() > 0 ? 1 : 0) + ((UVLBattle::Commands(B.Team) && B.UpgradeLeft >= 0.f) ? 1 : 0);
 	}
 }
 
@@ -1853,7 +1853,7 @@ void AVLHUD::DrawRangeCircles()
 			}
 			// what the player's tower sees (the fog of war's outline, dashed: its reach x vl.Fog.TowerView and the ground's lie)
 			TArray<FVector> TowerView;
-			if (St->Team == UVLBattle::Mine() && UVLFog::Get(this) && UVLFog::Get(this)->Outline(B, TowerView))
+			if (UVLBattle::Sees(St->Team) && UVLFog::Get(this) && UVLFog::Get(this)->Outline(B, TowerView))
 			{
 				for (int32 i = 0; i < TowerView.Num(); i += 2)
 				{
@@ -2238,7 +2238,7 @@ void AVLHUD::DrawRouteLines()
 		if (const UVLConstruction* Cons = UVLConstruction::Get(this))
 		{
 			TArray<AVLKing*> Crew;
-			Cons->GetBuilders(UVLBattle::Mine(), Crew);
+			Cons->GetBuilders(UVLBattle::Ctl(), Crew);
 			for (AVLKing* B : Crew)
 			{
 				if (const UVLBuilderWork* BW = UVLBuilderWork::For(B, false); BW && BW->HasTasks())
@@ -2353,7 +2353,7 @@ void AVLHUD::DrawRouteLines()
 		LineStats.Chains = Chains.Num();
 	}
 	// (a barracks' / range's only when one was set: without one its recruits wait in its yard)
-	if (const FVLBuildingState* St = Battle->FindBuilding(SelectedBuilding()); St && St->Trains() && St->Team == UVLBattle::Mine() && (St->bHasRally || St->Kind == EVLBuilding::Castle))
+	if (const FVLBuildingState* St = Battle->FindBuilding(SelectedBuilding()); St && St->Trains() && UVLBattle::Commands(St->Team) && (St->bHasRally || St->Kind == EVLBuilding::Castle))
 	{
 		FVector Door, Rally, Front;
 		Battle->FrontOf(St->Actor.Get(), Door, Rally, Front);
@@ -2673,7 +2673,7 @@ void AVLHUD::DrawTrainingBars()
 	}
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
-		if (!B.IsAlive() || B.Team != UVLBattle::Mine() || B.UpgradeLeft < 0.f)
+		if (!B.IsAlive() || !UVLBattle::Commands(B.Team) || B.UpgradeLeft < 0.f)
 		{
 			continue;
 		}

@@ -255,7 +255,7 @@ AActor* AVLGalleon::FindMark(int32 Side) const
 		}
 	}
 	// (what the player's own fog of war hides is not fired at: the guns would give it away)
-	const bool bFog = Team == UVLBattle::Mine();
+	const bool bFog = UVLBattle::Sees(Team);        // (dev mode: a side its control switch gives sees as the player)
 	AActor* Best = nullptr;
 	float BestScore = 1e9f;
 	auto Take = [&](AActor* A, const FVector& P, float Weight)
@@ -530,7 +530,7 @@ void AVLGalleon::EndPursuit(const TCHAR* Why, bool bAlert)
 {
 	const AActor* M = AttackMark.Get();
 	UE_LOG(LogSovereignRealms, Log, TEXT("galleon: %s (team %d) leaves its mark %s: %s"), *GetName(), Team, *GetNameSafe(M), Why);
-	if (bAlert && M && Team == UVLBattle::Mine())
+	if (bAlert && M && UVLBattle::PlaysHere(Team))
 	{
 		if (UVLBattle* Battle = UVLBattle::Get(this))
 		{
