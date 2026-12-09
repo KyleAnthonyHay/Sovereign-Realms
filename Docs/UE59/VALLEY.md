@@ -180,3 +180,23 @@ one of them from the player's start.
   wall), rather than the picture's earth path lying on the hillside.
 - The bridge is small in the hero view, the stream has no falls or foam, the far woods are a leaf blanket rather than
   crowns, and the meadow under the camera is denser with flowers than the picture's.
+
+## The paths' landings at the bridges (9 Dec 2026, the owner: "this path should be smooth at this bridge")
+
+The north bridge's east end: troops stood at the foot of the path to the hill's mine. A path climbed from a bridge's
+very end at its leg's grade, and the rule that nothing stands up into a deck then cut its first 2.6 m back down to the
+deck, so a lip stood where the cut stopped, grade x 2.6 m high: 62 cm there, 50 cm at the wooden bridge's east end, 88
+to 100 cm at its west end (the hill's stair). Units step 58 cm. The plan's `--walk` never saw it (it found a way round
+over the grass beside the path) and the game's `vl.Bridges` said 2 of 2 for the same reason.
+
+- `valley_plan.landed()`: a path that starts or ends on a bridge's end gets a node `LANDING` (2.4 m) along at the
+  deck's height. Rounded, the path lies level with the deck for 1.5 m and then climbs in quarter slabs.
+- The deck's rule leaves the walkways alone (`& ~walkway` in `playable()`).
+- Steps along the paths within 12 m of a bridge's end are now 12.5 cm, 25 at most (were 62, 50, 100). The legs are a
+  little steeper for it: the north bridge's east path 27 % (was 24.5), the hill's stair 39 % (was 33).
+- Rebuilt without a whole rebuild: the plan, then only the seven ground chunks it changed
+  (`ONLY=['SM_ValleyGround_3_2', ...]`, `STEPS=['terrain']`), then the level's own things that stood on the moved
+  ground (130 plants, five trees, eight boulders, three lantern posts) moved by the ground's change. The stream, the
+  forest and the rest of the level are as they were. In game: eight swordsmen ran from the west bank over the north
+  bridge and up the path without stopping (before, all eight stood at the lip); the wooden bridge is walked straight
+  (28.6 m for 28.6 m; was 29.3).

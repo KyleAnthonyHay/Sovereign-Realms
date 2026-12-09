@@ -130,6 +130,29 @@ def chaikin(pts, n=2):
 
 STREAM = chaikin(STREAM)
 
+# LANDINGS (the owner 2026-12-09, the north bridge: "this path should be smooth at this bridge"). A path used to climb
+# from the bridge's very end at its leg's grade, and the rule that nothing stands up into a deck then cut its first
+# 2.6 m back down to the deck: a lip of grade x 2.6 m where the cut stopped (62 cm at the north bridge's east end,
+# 50 cm at the wooden bridge's east end, 88 to 100 cm at its west end: more than the 58 cm a unit steps, so troops
+# stood there). Now a path that starts or ends on a bridge's end gets a node LANDING metres along at the deck's
+# height: rounded, it lies level with the deck for five eighths of that (1.5 m) and eases into its climb, and the
+# deck's rule leaves the walkways alone (playable()).
+LANDING = 2.4
+
+
+def landed(pts):
+    """A path's nodes with a level landing at each end that stands on a bridge's end."""
+    ends = [b[k] + (b["z"],) for b in (BRIDGE, BRIDGE2) for k in ("a", "b")]
+    on = lambda p: any(math.hypot(p[0] - e[0], p[1] - e[1]) < 0.05 and abs(p[2] - e[2]) < 1e-6 for e in ends)
+    pts = list(pts)
+    for first in (True, False):
+        (p, q) = (pts[0], pts[1]) if first else (pts[-1], pts[-2])
+        L = math.hypot(q[0] - p[0], q[1] - p[1])
+        if on(p) and L > LANDING * 2.0:
+            node = (p[0] + (q[0] - p[0]) * LANDING / L, p[1] + (q[1] - p[1]) * LANDING / L, p[2])
+            pts.insert(1 if first else len(pts) - 1, node)
+    return pts
+
 # ------------------------------------------------------------------ the building sites: flat pads (x, y, half x, half y, z, margin)
 CASTLE0, CASTLE1 = (-230.0, -30.0), (240.0, -235.0)
 
@@ -406,7 +429,7 @@ def playable():
     walkway = np.zeros(X.shape, bool)
     hold = np.maximum.reduce([pads_w, mine_mask * 1.0, (D < W + 1.0) * 1.0])
     for name, pts in PATHS.items():
-        pts = chaikin(pts)
+        pts = chaikin(landed(pts))
         d, z, s = polyline(X, Y, pts)
         e = d - PATH_WIDTH * 0.5                                 # outwards from the walkway's edge
         core = (e <= 0.0) & ~bed
@@ -436,7 +459,7 @@ def playable():
     for b in (BRIDGE, BRIDGE2):                                  # nothing stands up into a bridge's deck
         (ax, ay), (bx, by) = b["a"], b["b"]
         d, _, _ = polyline(X, Y, [(ax, ay, 0), (bx, by, 0)])
-        h = np.where((d < 2.6) & (h > b["z"]), b["z"], h)
+        h = np.where((d < 2.6) & (h > b["z"]) & ~walkway, b["z"], h)       # (not a walkway: it leaves the deck on its own landing)
 
     # gentle ground steps in eighth slabs (6.25 cm): its step lines lie twice as close and cast half the shadow, so the
     # slope reads as a soft grain rather than dark stripes; everywhere else block, half and quarter slab as before
