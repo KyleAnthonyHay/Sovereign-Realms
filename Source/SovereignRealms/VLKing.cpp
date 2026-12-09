@@ -28,6 +28,7 @@
 #include "VLTroop.h"
 #include "VLConstruction.h"
 #include "VLNet.h"
+#include "VLMovement.h"
 #include "Camera/CameraActor.h"
 #include "Components/SkeletalMeshComponent.h"      // (these four: the file also builds on its own, outside the unity blob)
 #include "Engine/Engine.h"
@@ -67,7 +68,7 @@ namespace
 }
 
 AVLKing::AVLKing(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass<UVLWadeMovement>(ACharacter::CharacterMovementComponentName))
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UVLWadeMovement>(ACharacter::CharacterMovementComponentName))     // (UVLWadeMovement is a UVLMovement: the pace goes with each move online, VLMovement.h; slower in water, VLWading.h)
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bTickEvenWhenPaused = true;        // (paused, only the menu's input is read: Tick)

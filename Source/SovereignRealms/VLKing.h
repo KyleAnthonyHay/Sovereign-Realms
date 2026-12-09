@@ -93,7 +93,7 @@ class SOVEREIGNREALMS_API AVLKing : public ACharacter
 	GENERATED_BODY()
 
 public:
-	AVLKing(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());   // (its movement component: UVLWadeMovement)
+	AVLKing(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());   // (its movement component: UVLWadeMovement, a UVLMovement)
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;

@@ -38,7 +38,7 @@ class SOVEREIGNREALMS_API AVLFarmer : public AVLTroop
 	GENERATED_BODY()
 
 public:
-	AVLFarmer();
+	AVLFarmer(const FObjectInitializer& ObjectInitializer);
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 

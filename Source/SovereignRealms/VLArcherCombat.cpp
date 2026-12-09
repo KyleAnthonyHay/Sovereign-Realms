@@ -1629,6 +1629,18 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		Pose(Unit, DeltaTime);      // (as the shot stands: its arrow leaves from where this puts it)
 	}
 	TickShot(Unit, DeltaTime);
+	if (bHands && Unit->IsRemotelyPlayed())
+	{
+		// (multiplayer, the archer the joining player plays: Jonathan, the Spy) the draw shows on that player's screen
+		// from the host's word (NetMirror). A unit whose words have not changed for a while is sent only twice a second
+		// (adaptive net update frequency), so a draw begun or let down now goes at once, not up to half a second late
+		const uint8 Was = Unit->NetBow;
+		NetFill(Unit);
+		if (Unit->NetBow != Was)
+		{
+			Unit->ForceNetUpdate();
+		}
+	}
 	if (Unit->KindId() == EVLUnitKind::Spy)
 	{
 		// the Spy's spyglass is in its drawing hand: put away while it shoots, halfway to the quiver, and back halfway

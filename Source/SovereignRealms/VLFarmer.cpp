@@ -42,7 +42,8 @@ namespace
 		}));
 }
 
-AVLFarmer::AVLFarmer()
+AVLFarmer::AVLFarmer(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	bAmbient = true;                    // (set before it is spawned: the battle's registry leaves it out)
 	bReplicates = false;                // (scenery: each game of a multiplayer match has its own farm hands)
