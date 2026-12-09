@@ -5,6 +5,7 @@
 #include "VLWaterLook.generated.h"
 
 class UMaterialInstanceDynamic;
+class UTexture;
 class UTexture2D;
 
 /**
@@ -48,6 +49,9 @@ public:
 	float ShoreDistance(const FVector2D& P) const;
 	/** The current at that point of the water (2026-12-03): its way, as long as it is a river's (0: still water, the sea). */
 	FVector2D FlowAt(const FVector2D& P) const;
+	/** (second-generation maps, UVLWaterGen2) A nearby simulation's surface, seen through the water's material: its
+	 *  normals' texture, the patch (X, Y of its corner in cm, 1 / its sides) and how much of it shows (0: none). Place 0 or 1. */
+	void SetSimPatch(int32 Place, UTexture* Normals, const FLinearColor& Rect, float Strength);
 	/** A point of a river of this level (tests, pictures). False: it has none. */
 	bool RiverPoint(FVector2D& Out) const;
 	FString Describe() const;
@@ -69,5 +73,6 @@ private:
 	FVector2D Origin = FVector2D::ZeroVector;
 	int32 DimX = 0, DimY = 0;
 	int32 Sheets = 0, WaterCells = 0;
+	int32 Bodies = 0;           // materials of the Water System's bodies that read the map (second-generation maps)
 	double BuildMs = 0.0;
 };

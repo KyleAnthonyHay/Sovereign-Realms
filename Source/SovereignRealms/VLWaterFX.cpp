@@ -7,6 +7,7 @@
 #include "VLFog.h"
 #include "VLGrid.h"
 #include "VLKing.h"
+#include "VLMaps.h"
 #include "VLTroopShip.h"
 #include "VLWaterLook.h"
 
@@ -708,7 +709,8 @@ void UVLWaterFX::TickWades(float Dt, const FVector& EyeAt)
 {
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLGrid* Grid = UVLGrid::Get(this);
-	if (!Battle || !Grid || !Grid->IsBuilt())
+	// (a second-generation map's troops wade in real water and their ripples are UVLWaterGen2's: by the camera's distance)
+	if (!Battle || !Grid || !Grid->IsBuilt() || VLMaps::IsSecondGen(GetWorld()))
 	{
 		return;
 	}
