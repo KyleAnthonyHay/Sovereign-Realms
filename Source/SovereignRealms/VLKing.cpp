@@ -5921,6 +5921,7 @@ void AVLKing::Tick(float DeltaSeconds)
 	{
 		UpdateMovementSleep();
 		UpdateSafety(DeltaSeconds);
+		UpdateStuck(DeltaSeconds);      // (VLKingStuck.cpp)
 	}
 	else if (NetGarrison != 0 && !GarrisonIn.IsValid())
 	{

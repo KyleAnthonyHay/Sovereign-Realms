@@ -22,8 +22,8 @@ enum class EVLMapKind : uint8
 /** New Game's three sections (the owner, 2026-12-09: "the old maps, the new maps, and then previews"). */
 enum class EVLMapSection : uint8
 {
-	Old,        // the first generation (Gen 1) and Haven Sound and Lanternwick Vale (Gen 0)
-	New,        // the second generation (Gen 2)
+	Old,        // the first generation (Gen 1) and Haven Sound (Gen 0)
+	New,        // the second generation (Gen 2) and Lanternwick Vale (Gen 0, shown here: VLMaps::SectionOf)
 	Previews,   // EVLMapKind::Preview
 };
 

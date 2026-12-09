@@ -157,8 +157,9 @@ main*); this is the summary. `dev` and `main` only ever move by fast-forward: no
 ## Levels
 
 The levels are chosen on the New Game screen (or M while the Esc menu is open: the next one round), in three tabs (the
-owner, 2026-12-09): **OLD MAPS** (the first generation, the Proving Grounds, Haven Sound and Lanternwick Vale), **NEW
-MAPS** (the second generation: Lanternwick Falls, Highcliff Reach) and **PREVIEWS** (levels to look at with a free
+owner, 2026-12-09): **OLD MAPS** (the first generation, the Proving Grounds, Haven Sound), **NEW
+MAPS** (Lanternwick Vale, "a part of the new maps" though its water stays generation 0, then the second generation:
+Lanternwick Falls, Highcliff Reach) and **PREVIEWS** (levels to look at with a free
 camera, no battle: see *Previews* below). Under the battle tabs New Game's **DEV MODE** switch (any battle map opened as
 a Test World, both sides at their most, and the dev tools: see *The battle > The Test Worlds*); the packaged game starts
 on the realm's title screen. The village (`L_VoxelVillage`) was removed on 2026-11-22, and so was the town (`L_Town`),
@@ -1774,7 +1775,10 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   - **Map**: Fog on / off (Settings > Fog of war itself: one switch, the same in the panel and in Settings); **Heal & repair**: the player's units
     to full health, their buildings whole (a site to what its walls have so far; their smoke and fire go out, as
     `UVLDestruction`'s states follow the health; a repair under way ends; the castle's corners whole, archers back) and
-    their ships' hulls.
+    their ships' hulls. **Unstick selected** (2026-12-09; **F8**, the panel open or not): the selected units, either
+    side's (nothing selected: the unit you play), put back at once on the last point of their trail 1.5 m or more
+    from where they stand, then on to their orders (see *Stuck units go back* below; units on a tower or a ship are
+    left be).
   - **Control** (the owner, 2026-12-09: "control the enemy troops as well in dev mode, as well as the buildings, make
     troops"; **F7** cycles it): **Player** (as ever), **Enemy** (the enemy's kingdom played as if it were yours: select,
     box-select and order its troops, heroes, ships and catapults; select its buildings, train from them, raise them,
@@ -1792,7 +1796,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   Every button is a console command too: `vl.Dev [0|1]` (the panel), `vl.Dev.Control [player|enemy|both]`,
   `vl.Dev.EnemyAIPause [0|1]`, `vl.Dev.Time <dawn|noon|golden|dusk|night|s>`,
   `vl.Dev.TimePause [0|1]`, `vl.Dev.TimeSpeed <x>`, `vl.Dev.Gold [N]`, `vl.Dev.Food [N]`, `vl.Dev.Infinite [0|1]`,
-  `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`. Outside a Test World they are
+  `vl.Dev.InstantBuild [0|1]`, `vl.Dev.FinishAll`, `vl.Dev.Fog [0|1]`, `vl.Dev.Heal`, `vl.Dev.Unstick`. Outside a Test World they are
   refused with a line in the log. `vl.Dev.Footprints` (read-only, any map) counts each side's troops standing on a
   building's footprint, names the buildings, and says how far in (more than 1.5 m: in the crops; less: against the
   fence outside, the footprint being the mesh's box) and whether they fight, walk (crossing) or rest.
@@ -2444,6 +2448,20 @@ Reimplemented here from the first draft's ideas (`SRGridSubsystem`, `SRFormation
   pass through one another while on the march (capsules that block jam a gate), and plan afresh from where they stand
   if they stop making way. The king ordered from the overview, troops, and troops leaving a building after training
   all go this way. A unit that falls in the water is put back where it last stood on land.
+- **Stuck units go back** (2026-12-09, the owner: "if we try to move a troop and it doesn't move, teleport it back ...
+  where it was before it got to that XY coordinate"; `AVLKing::UpdateStuck / UnstickNow`, `VLKingStuck.cpp`). Every
+  unit the host runs keeps a trail of the walkable ground it stood on lately (a point every metre, the last 40: map
+  ground of the path grid, out of the water, not aboard). A unit on its way (an order, a march, a Builder's errand)
+  that has moved less than 50 cm in 3 s is put back on the latest point of its trail at least 3 m from where it
+  stuck (clear of walls and buildings, off footprints where it can be), and plans its route again from there. Stuck
+  again at the same spot (within 3 m, within a minute): 6 m back, then 9 m; a fourth time it gives up its order there
+  rather than go round and round. One log line each (`STUCK <unit> at ...`). Not watched: a fight (its own, ordered,
+  or struck in the last 2 s), a Builder at work, a unit on a tower or a ship or on its way to a ship's gangplank, one
+  on a moving floor, one held (H), one within 3 m of its goal (AutoSteer's own "someone is on its spot" ends that),
+  and in a multiplayer match the joining game's copies (they follow the host's place) and the unit the joining player
+  plays. The Hold stance alone does not stop the watch (a held unit given a move walks it). `vl.Stuck 0` switches it
+  off (the trail is kept for the dev tools' Unstick); `vl.Stuck.Seconds` (3), `vl.Stuck.MinMove` (50 cm),
+  `vl.Stuck.Back` (300 cm), `vl.Stuck.Tries` (3), `vl.Stuck.Memory` (60 s).
 - **Following** (`UVLCommand::TickFollowers / TickFollowGroup`; Follow me, a platoon behind its played hero, a recruit
   behind its platoon's leader; 2026-12-08, the owner: "every movement causes the troops to recalculate, which makes
   them just scramble in place"). The followers keep **one formation anchored behind the leader's way of travel**
@@ -3316,7 +3334,7 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
 
 The owner's picture of 2026-12-09 (`SM_CatapultTower`, `Tools/blender/assets/catapult_tower.py`): a round stone tower on a
 stepped foot with a torsion catapult and its crewman on the deck. Build menu > Defence, 300 gold (375 with the price
-scale), 60 s (120), 2600 health, one level, at most 2 a side, and it needs a Siege Workshop standing. Its engine is the
+scale), 60 s (120), 2600 health, one level, at most 2 a side (no Siege Workshop needed since 2026-12-09, the owner). Its engine is the
 catapult's own rig without the wheels, on a timber bed (`/Game/Voxel/Troops/CatapultTower/DA_CatapultTower`,
 `Tools/units/catapult_tower_engine.py`, `Tools/ue/import_catapult_tower.py`): a figure of the scenery each game spawns
 for itself (`UVLSiege::TendEngines`), run by the catapult's component in its tower mode, so the crewman's round is the
@@ -3325,7 +3343,7 @@ blast, then a ship, a building, a lone troop: `FindTowerMark`), 15 m to 60 m fro
 10.9 s, thrown where a moving mark will be; the catapult's 150 and its blast, x2 against buildings, never its own
 side. The joining game's engine follows `FVLBuildingState::EngineNet` / `EngineAim` (replicated in `FVLNetBuilding`).
 When the tower falls the engine breaks up and comes down with it. The enemy commander lays one before its castle once
-its workshop stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
+a watch tower of its stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
 `Tools/catapult_tower_probe.py`.
 
 **Remade 2026-12-09 (the owner: "its own integrated catapult", "the ball ... much bigger"):** the engine is no longer the mobile catapult's rig. It is its own big torsion engine on a turntable let into the deck (`Tools/units/catapult_tower_engine.py` -> `/Game/Units/CatapultTower/SM_CatTower_*`, rig `DA_CatapultTower`), run and posed by its own component, `UVLTowerCatapult` (`VLCatapultTower.*`): the arm rests raised with a burning boulder, is wound down to its catch when there is a mark (2 s), thrown, and reloaded in 9 s (wind down, a boulder carried from the cradle to the bucket, the arm let up): a shot every 11 s. The crewman is 1.25 times a troop (`CrewScale`), his hands solved in the world. The boulder (`SM_CatTower_Boulder`) is 2.2 times a catapult shot across (`VLRules::CatTowerBig`: mesh, fluid fire, trail, fireball, light) and its blast 6 m wide, full within 2.4 m (`CatTowerSplash`, `CatTowerCore`); the damage at its middle is still 150.

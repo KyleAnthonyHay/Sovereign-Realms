@@ -30,7 +30,7 @@
 //                   it for any battle map) or Preview (New Game's PREVIEWS section: opened with ?Preview=1, no match,
 //                   the free camera of VLPreview.h; its showcase view is the level's RefCam / Postcard camera)
 //        MenuOrder  where it stands in its New Game section (the battles are 10..100 now; take the next free tens;
-//                   the previews 2010 ...). The section: Preview kind, else the generation (VLMaps::SectionOf)
+//                   the previews 2010 ...). The section: Preview kind, else the generation (VLMaps::SectionOf; Lanternwick Vale: NEW)
 //        Gen        the generation: 2 for a new map (the Water System's water, wading: Docs/UE59/WATER_GEN2.md). The table's
 //                   1 are the maps older than Haven Sound, its 0 Haven Sound and Lanternwick Vale: none of them changes
 //   2. Add the level to Config/DefaultGame.ini: +MapsToCook=(FilePath="/Game/Maps/L_Islands")
@@ -252,6 +252,12 @@ EVLMapSection VLMaps::SectionOf(int32 Index)
 	if (M.Kind == EVLMapKind::Preview)
 	{
 		return EVLMapSection::Previews;
+	}
+	// (the owner, 2026-12-09: "Lanternwick is a part of the new maps") shown with the new maps, its generation (0: its
+	// water and its rules) left as it is
+	if (FCString::Strcmp(M.Key, TEXT("valley")) == 0 || FCString::Strcmp(M.Key, TEXT("testvalley")) == 0)
+	{
+		return EVLMapSection::New;
 	}
 	return M.Gen == 2 ? EVLMapSection::New : EVLMapSection::Old;
 }

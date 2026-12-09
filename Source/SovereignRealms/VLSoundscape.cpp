@@ -23,9 +23,9 @@ namespace
 {
 	// the levels (the owner likes them sparse and subtle). The wavs are levelled (Tools/audio/prep_owner_audio.py):
 	// the beds about -28..-33 dBFS RMS, the unit loops -24..-28, the click peaks at 0.7; S_AmbientLoop (-26) plays at 0.15
-	TAutoConsoleVariable<float> CVarCoast(TEXT("vl.Soundscape.Coast"), 0.28f, TEXT("the sea's waves and gulls by the shore, at the shore"));
-	TAutoConsoleVariable<float> CVarRiver(TEXT("vl.Soundscape.River"), 0.3f, TEXT("a river's or a brook's run, by its water"));
-	TAutoConsoleVariable<float> CVarNight(TEXT("vl.Soundscape.Night"), 0.2f, TEXT("the night's bed (2D) in the dead of night"));
+	TAutoConsoleVariable<float> CVarCoast(TEXT("vl.Soundscape.Coast"), 0.2f, TEXT("the sea's waves and gulls by the shore, at the shore"));
+	TAutoConsoleVariable<float> CVarRiver(TEXT("vl.Soundscape.River"), 0.21f, TEXT("a river's or a brook's run, by its water"));
+	TAutoConsoleVariable<float> CVarNight(TEXT("vl.Soundscape.Night"), 0.14f, TEXT("the night's bed (2D) in the dead of night"));
 	TAutoConsoleVariable<float> CVarBoat(TEXT("vl.Soundscape.Boat"), 0.3f, TEXT("a ship at full way, close by"));
 	TAutoConsoleVariable<float> CVarRoll(TEXT("vl.Soundscape.Roll"), 0.28f, TEXT("a catapult rolling at its pace, close by"));
 	TAutoConsoleVariable<float> CVarLoad(TEXT("vl.Soundscape.Load"), 0.35f, TEXT("a catapult's arm caught on its latch, close by (a tower's 15% louder)"));

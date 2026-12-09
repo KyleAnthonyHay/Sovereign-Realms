@@ -182,6 +182,14 @@ public:
 	/** Drops the order it is on (it stops where it is). */
 	void StopOrder();
 	bool HasOrder() const { return bAutoWalk; }
+	/**
+	 * (2026-12-09, the owner: "if we try to move a troop and it doesn't move, teleport it back to where it was before
+	 * it got to that XY", VLKingStuck.cpp) Back now to the latest place of its trail (the walkable ground it stood on
+	 * lately, every metre or so) at least MinBack cm from where it stands, clear of buildings and walls; on an order,
+	 * its route planned afresh from there. Why: for the log. False: no such place (it stays). The stuck watch calls it
+	 * by itself (vl.Stuck.*), the dev tools' Unstick (vl.Dev.Unstick, F8) on the selection. The host's (authority) only.
+	 */
+	bool UnstickNow(float MinBack, const TCHAR* Why);
 	const TArray<FVector>& GetWaypoints() const { return Waypoints; }
 	/** The point of the ground under it. */
 	FVector GetFeet() const;
@@ -1535,6 +1543,17 @@ private:
 	void UpdateWading();
 	float TrapTime = 0.f;       // how long it has stood on ground off the map (UVLGrid::OffMap): UpdateSafety
 	void UpdateSafety(float DeltaSeconds);
+	// (2026-12-09) stuck on its way: its trail of good ground, and the watch (VLKingStuck.cpp, UnstickNow)
+	TArray<FVector> Trail;                  // where it stood on walkable ground lately (actor locations), oldest first
+	float TrailClock = 0.f;
+	TArray<FVector2D> StuckSampleAt;        // where it was on its way, every StuckSampleStep s, over the last vl.Stuck.Seconds
+	TArray<double> StuckSampleTime;
+	FVector2D StuckSpot = FVector2D::ZeroVector;   // where it was last found stuck, when, and how many times there running
+	double StuckSpotTime = -1000.0;
+	int32 StuckTries = 0;
+	void UpdateStuck(float DeltaSeconds);
+	/** Is it walking a way of its own that the stuck watch looks after (not fighting, working, aboard, held, ...)? */
+	bool IsStuckWatched() const;
 	void UpdateMovementSleep();
 	bool bMoveAsleep = false;
 	FVector SleepAt = FVector::ZeroVector;                  // where it fell asleep, and on what

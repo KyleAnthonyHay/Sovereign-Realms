@@ -260,6 +260,15 @@ namespace
 				Dev->HealAll();
 			}
 		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdDevUnstick(TEXT("vl.Dev.Unstick"), TEXT("vl.Dev.Unstick: the selected units (either side's; none: the unit you play) back to the last good point of their trail, their routes planned again (F8) (Test World)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		{
+			if (UVLDevTools* Dev = DevFor(World))
+			{
+				Dev->UnstickSelected();
+			}
+		}));
 }
 
 UVLDevTools* UVLDevTools::Get(const UObject* WorldContext)
@@ -660,6 +669,39 @@ EVLControl UVLDevTools::GetControl() const
 bool UVLDevTools::IsEnemyAIPaused() const
 {
 	return UVLBattle::bDevAIPause;
+}
+
+int32 UVLDevTools::UnstickSelected()
+{
+	UVLCommand* Command = UVLCommand::Get(this);
+	if (!Check(TEXT("unstick")) || !Command)
+	{
+		return 0;
+	}
+	TArray<AVLKing*> Units;
+	Command->GetSelection(Units);
+	if (Units.Num() == 0)
+	{
+		// nothing selected: the unit you play
+		const UWorld* World = GetWorld();
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		if (AVLKing* Played = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr; Played && Played->IsAlive())
+		{
+			Units.Add(Played);
+		}
+	}
+	int32 Moved = 0, Left = 0;
+	for (AVLKing* U : Units)
+	{
+		if (!U || U->IsGarrisoned() || AVLTroopShip::DeckOf(U))
+		{
+			++Left;
+			continue;
+		}
+		Moved += U->UnstickNow(150.f, TEXT("dev Unstick")) ? 1 : 0;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("dev: unstick: %d of %d unit(s) put back%s"), Moved, Units.Num(), Left > 0 ? *FString::Printf(TEXT(" (%d on a tower or a ship left be)"), Left) : TEXT(""));
+	return Moved;
 }
 
 void UVLDevTools::SetControl(EVLControl Mode)

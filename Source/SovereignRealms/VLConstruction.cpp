@@ -244,7 +244,7 @@ namespace VLBuild
 			Add(EVLBuilding::Workshop, TEXT("SM_SiegeWorkshop"), 220, 44.f, 1, TEXT("Builds catapults: slow, fragile siege engines that break walls from afar."));
 			Add(EVLBuilding::Tower, TEXT("SM_WatchTower"), 160, 54.f, 2, TEXT("Shoots at foes in reach; archers can man its lookout."));
 			// the Catapult Tower (2026-12-09; Tools/blender/assets/catapult_tower.py): dearer and longer to raise than the
-			// watch tower and the workshop; it needs a Siege Workshop standing (BuildRefusal); VLRules::CatTower*
+			// watch tower and the workshop; no Siege Workshop needed (the owner, 2026-12-09); VLRules::CatTower*
 			Add(EVLBuilding::CatapultTower, TEXT("SM_CatapultTower"), 300, 60.f, 2, TEXT("Its catapult throws burning shot at foes far off: a blast that hurts all who stand in it."));
 			return L;
 		}();
@@ -689,19 +689,8 @@ FString UVLConstruction::BuildRefusal(EVLBuilding Kind, int32 Team) const
 		}
 		return FString::Printf(TEXT("%s limit %d reached: raise the castle for another"), VLRules::Name(Kind), Limit);
 	}
-	if (Kind == EVLBuilding::CatapultTower)
-	{
-		// its engine is the workshop's work: a Siege Workshop of the side's own, standing and finished
-		bool bWorkshop = false;
-		for (const FVLBuildingState& B : Battle->GetBuildings())
-		{
-			bWorkshop |= B.Kind == EVLBuilding::Workshop && B.Team == Team && B.IsAlive() && !B.IsSite();
-		}
-		if (!bWorkshop)
-		{
-			return TEXT("The Catapult Tower needs a Siege Workshop");
-		}
-	}
+	// (the Catapult Tower needs no Siege Workshop: the owner, 2026-12-09, "we shouldn't need the catapult maker in order
+	// to make the catapult building"; its limit, price and placement are as for any building)
 	if (Kind == EVLBuilding::Workshop && Battle->GetCastleLevel(Team) < VLRules::WorkshopCastleLevel)
 	{
 		return FString::Printf(TEXT("The Siege Workshop needs a castle of level %d"), VLRules::WorkshopCastleLevel);
