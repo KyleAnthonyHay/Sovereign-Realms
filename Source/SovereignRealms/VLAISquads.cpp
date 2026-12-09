@@ -1696,9 +1696,9 @@ void FVLCommander::FocusFire(UVLBattle* B, FVLSquad& S, const TArray<AVLKing*>& 
 		for (AVLKing* F : Near)
 		{
 			const float D = float(FVector::Dist2D(F->GetFeet(), U->GetFeet()));
-			if (D > Reach || (!U->IsRanged() && F->IsGarrisoned()))
+			if (D > Reach || (!U->IsRanged() && F->IsGarrisoned()) || UVLArcherCombat::NoLineTo(U, F))
 			{
-				continue;
+				continue;           // (an archer: not one she found no clear line to a moment ago, UVLArcherCombat::GaveUpOn)
 			}
 			const float V = FoeValue(F) + (F == Common ? 0.35f : 0.f) - D / Reach * 0.4f;
 			if (V > BestV)

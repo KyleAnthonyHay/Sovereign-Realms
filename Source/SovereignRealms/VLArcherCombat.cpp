@@ -231,6 +231,9 @@ void UVLArcherCombat::Begin(AActor* InTarget, bool bRun)
 	bEngaged = false;
 	bApproaching = false;
 	Approaches = 0;
+	Repositions = 0;
+	SearchAgainAt = 0.0;
+	bWaitLogged = false;
 }
 
 void UVLArcherCombat::BeginGround(const FVector& Ground, int32 InShots, bool bRun)
@@ -248,6 +251,9 @@ void UVLArcherCombat::BeginGround(const FVector& Ground, int32 InShots, bool bRu
 	bEngaged = false;
 	bApproaching = false;
 	Approaches = 0;
+	Repositions = 0;
+	SearchAgainAt = 0.0;
+	bWaitLogged = false;
 }
 
 void UVLArcherCombat::Stop()
@@ -789,13 +795,13 @@ void UVLArcherCombat::TickHands(AVLKing* Unit, float Dt)
 
 // ------------------------------------------------------------------------------------------------ orders
 
-void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
+bool UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At, bool bOnlyClear)
 {
 	UVLCommand* Command = UVLCommand::Get(Unit);
 	UWorld* World = Unit->GetWorld();
 	if (!Command || !World)
 	{
-		return;
+		return false;
 	}
 	const FVector Me = Unit->GetFeet();
 	const FVector2D Away = (FVector2D(Me) - FVector2D(At)).GetSafeNormal();
@@ -835,7 +841,7 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 				break;
 			}
 			const FVector Aim = Sieges->AimPoint(Target.Get(), Spot);
-			if (Allowed(Spot) && FVector::Dist2D(Spot, Aim) <= Range && ClearShot(Unit, Spot + FVector(0.f, 0.f, 150.f), Aim))
+			if (Allowed(Spot) && FVector::Dist2D(Spot, Aim) <= Range && ClearShot(Unit, BowFrom(Spot, Aim), Aim))
 			{
 				Dest = Spot;
 				bFound = true;
@@ -867,12 +873,16 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 			{
 				continue;           // not ground to stand on; or where she stands now, which was no good
 			}
-			if (ClearShot(Unit, Spot + FVector(0.f, 0.f, 150.f), At))
+			if (ClearShot(Unit, BowFrom(Spot, At), At))
 			{
 				Dest = Spot;
 				bFound = true;
 			}
 		}
+	}
+	if (!bFound && bOnlyClear)
+	{
+		return false;               // (looking for a clear line only: none here, she does not walk)
 	}
 	if (!bFound && !Allowed(Dest))
 	{
@@ -887,25 +897,246 @@ void UVLArcherCombat::Approach(AVLKing* Unit, const FVector& At)
 		{
 			++Approaches;
 			UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s has no place within her permitted area to shoot from: she does not walk"), *Unit->GetDisplayName());
-			return;
+			return false;
 		}
 		Dest = FVector(Edge.X, Edge.Y, Me.Z);
 	}
 	++Approaches;
+	WalkTo(Unit, Dest);
+	if (ArcherLogOn())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s walks into range: to %s, %.0f cm from the target%s"), *Unit->GetDisplayName(), *Dest.ToCompactString(), FVector::Dist2D(Dest, At),
+			bFound ? TEXT("") : TEXT(" (no clear place found)"));
+	}
+	return bFound;
+}
+
+void UVLArcherCombat::WalkTo(AVLKing* Unit, const FVector& Dest)
+{
+	UVLCommand* Command = UVLCommand::Get(Unit);
+	if (!Command)
+	{
+		return;
+	}
 	bInternalOrder = true;          // (UVLCommand::OrderMove ends attacks: not this one)
 	{
 		TGuardValue<bool> Inner(Command->bInnerOrder, true);    // nor a patrol or a guard she is on
 		// At a run when it is more than a few steps (UVLSwordsmanCombat::ChargeBeyond, as the swordsmen close with a
 		// foe): archers and swordsmen sent at the same foe travel together, and she stops at her range. (She walked
 		// unless the order said run, while the swordsmen ran their foe down: the archers fell behind.)
-		Command->OrderMove({ Unit }, Dest, bOrderRun || FVector::Dist2D(Me, Dest) > UVLSwordsmanCombat::ChargeBeyond, EVLFormation::Line);
+		Command->OrderMove({ Unit }, Dest, bOrderRun || FVector::Dist2D(Unit->GetFeet(), Dest) > UVLSwordsmanCombat::ChargeBeyond, EVLFormation::Line);
 	}
 	bInternalOrder = false;
 	bApproaching = Unit->HasOrder();
-	if (ArcherLogOn())
+}
+
+FVector UVLArcherCombat::BowFrom(const FVector& Feet, const FVector& At) const
+{
+	// (her bow, held out a little towards the target)
+	const FVector2D Way = (FVector2D(At) - FVector2D(Feet)).GetSafeNormal();
+	return FVector(Feet.X + Way.X * 20.f, Feet.Y + Way.Y * 20.f, Feet.Z + BowRise);
+}
+
+bool UVLArcherCombat::MayStandAt(const AVLKing* Unit, const FVector& P) const
+{
+	// (as Approach's: in a fight of her own, within UVLBattle's permitted area; never on her commander's order)
+	const UVLBattle* Battle = UVLBattle::Get(Unit);
+	UVLCommand* Command = UVLCommand::Get(Unit);
+	const UWorld* World = Unit->GetWorld();
+	const bool bBounded = Battle && Command && World && Unit->bAutoAttack
+		&& (Unit->Stance == EVLStance::Defensive || Command->GuardWardOf(Unit) || World->GetTimeSeconds() - Unit->LastStruckTime > 2.0);
+	return !bBounded || Battle->IsInPermittedArea(Unit, P, 100.f);
+}
+
+bool UVLArcherCombat::LineOfFire(const AVLKing* Unit, const FVector& At, const AActor* Aimed) const
+{
+	const UWorld* World = Unit->GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	const FVector From = BowFrom(Unit->GetFeet(), At);
+	// (looked at a moment ago from about here at about there: the same answer, no trace)
+	int32 Oldest = INDEX_NONE;
+	double OldestWhen = TNumericLimits<double>::Max();
+	for (int32 i = 0; i < LineMemos.Num(); ++i)
 	{
-		UE_LOG(LogSovereignRealms, Log, TEXT("%s walks into range: to %s, %.0f cm from the target%s"), *Unit->GetDisplayName(), *Dest.ToCompactString(), FVector::Dist2D(Dest, At),
-			bFound ? TEXT("") : TEXT(" (no clear place found)"));
+		const FLineMemo& M = LineMemos[i];
+		if (M.Aimed.Get() == Aimed && Now - M.When < LineMemoSeconds && FVector::DistSquared(M.From, From) < FMath::Square(60.f) && FVector::DistSquared(M.To, At) < FMath::Square(120.f))
+		{
+			return M.bClear;
+		}
+		if (M.When < OldestWhen)
+		{
+			OldestWhen = M.When;
+			Oldest = i;
+		}
+	}
+	const bool bClear = ClearShot(Unit, From, At, Aimed);
+	FLineMemo Memo;
+	Memo.Aimed = Aimed;
+	Memo.From = From;
+	Memo.To = At;
+	Memo.When = Now;
+	Memo.bClear = bClear;
+	if (LineMemos.Num() < 6)
+	{
+		LineMemos.Add(Memo);
+	}
+	else
+	{
+		LineMemos[Oldest] = Memo;
+	}
+	return bClear;
+}
+
+bool UVLArcherCombat::HasLineTo(const AVLKing* Unit, const AActor* Foe) const
+{
+	const UVLBattle* Battle = UVLBattle::Get(Unit);
+	if (!Unit || !Foe || !Battle)
+	{
+		return true;
+	}
+	return LineOfFire(Unit, Battle->AimPoint(Foe, Unit->GetActorLocation()), Foe);
+}
+
+bool UVLArcherCombat::GaveUpOn(const AActor* Foe) const
+{
+	if (!Foe)
+	{
+		return false;
+	}
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	for (const TPair<TWeakObjectPtr<const AActor>, double>& N : NoLine)
+	{
+		if (N.Key.Get() == Foe && Now - N.Value < GiveUpSeconds)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UVLArcherCombat::NoLineTo(const AVLKing* Unit, const AActor* Foe)
+{
+	const UVLArcherCombat* Bow = Unit && Unit->IsRanged() ? For(const_cast<AVLKing*>(Unit), false) : nullptr;
+	return Bow && Bow->GaveUpOn(Foe);
+}
+
+bool UVLArcherCombat::FindClearSpot(AVLKing* Unit, const FVector& At, FVector& OutSpot) const
+{
+	UVLGrid* Grid = UVLGrid::Get(Unit);
+	if (!Grid || !Grid->EnsureBuilt())
+	{
+		return false;
+	}
+	const FVector Me = Unit->GetFeet();
+	const FVector2D Ahead = (FVector2D(At) - FVector2D(Me)).GetSafeNormal();
+	if (Ahead.IsNearlyZero())
+	{
+		return false;
+	}
+	const FVector2D Across(-Ahead.Y, Ahead.X);
+	// on ground she can walk to from here (her piece of the grid: its ledges are hops, so a ridge's top is on it)
+	int32 Here = Grid->NodeAt(Me);
+	if (Here == INDEX_NONE)
+	{
+		Here = Grid->NearestNode(Me, 6);
+	}
+	const int32 Region = Here != INDEX_NONE ? Grid->RegionOf(Here) : 0;
+	// the steps she tries, nearest first, cm (ahead towards the target, across): up onto what is in front of her,
+	// aside round it, both, further on, a little back
+	static const FVector2D Steps[] = {
+		{ 300.f, 0.f }, { 0.f, 450.f }, { 0.f, -450.f }, { 600.f, 0.f }, { 450.f, 450.f }, { 450.f, -450.f },
+		{ 0.f, 900.f }, { 0.f, -900.f }, { 1000.f, 0.f }, { 800.f, 800.f }, { 800.f, -800.f }, { -500.f, 0.f },
+		{ 1500.f, 0.f }, { 0.f, 1400.f }, { 0.f, -1400.f }, { 2200.f, 0.f } };
+	const float Reach = Range * 0.95f;
+	int32 Looked = 0;
+	for (const FVector2D& S : Steps)
+	{
+		const FVector2D P = FVector2D(Me) + Ahead * S.X + Across * S.Y;
+		const float ToTarget = float(FVector2D::Distance(P, FVector2D(At)));
+		if (ToTarget > Reach || ToTarget < 300.f)
+		{
+			continue;               // (out of her reach from there, or on top of it)
+		}
+		// (the floor nearest that spot; of two, rather the higher: up onto a ridge rather than under it)
+		const int32 Node = Grid->NearestNode(FVector(P.X, P.Y, Me.Z + 200.f), 2, Region, Region != 0);
+		if (Node == INDEX_NONE)
+		{
+			continue;
+		}
+		const FVector Spot = Grid->NodePos(Node);
+		if (FVector::DistSquared2D(Spot, Me) < FMath::Square(150.f) || FVector::Dist2D(Spot, At) > Reach || !MayStandAt(Unit, Spot))
+		{
+			continue;
+		}
+		if (ClearShot(Unit, BowFrom(Spot, At), At))
+		{
+			OutSpot = Spot;
+			return true;
+		}
+		if (++Looked >= 12)
+		{
+			break;
+		}
+	}
+	return false;
+}
+
+void UVLArcherCombat::OnBlocked(AVLKing* Unit, const FVector& At, double Now)
+{
+	// (not every tick: she looks again in a moment)
+	ReadyAt = FMath::Max(ReadyAt, Now + FMath::Max(LineRetry, 0.1f));
+	AActor* T = Mode == EMode::Actor ? Target.Get() : nullptr;
+	const bool bTower = Unit->IsGarrisoned();
+	// SOMEWHERE WITH A CLEAR LINE: a few steps (up, aside, nearer), else a place at shooting distance round the target.
+	// Not holding her ground, nor on a lookout or the walls; a few walks at most before she has shot again
+	if (!bTower && !bStayPut && Repositions < 3 && Now >= SearchAgainAt && !(Unit->bAutoAttack && GaveUpOn(T)))
+	{
+		FVector Spot;
+		if (FindClearSpot(Unit, At, Spot))
+		{
+			++Repositions;
+			bEngaged = false;       // (she walks facing her way; there she takes the fight up again at once)
+			WalkTo(Unit, Spot);
+			UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s has no clear line at %s: she moves %.0f cm to %s"), *Unit->GetDisplayName(), T ? *T->GetName() : *At.ToCompactString(),
+				FVector::Dist2D(Unit->GetFeet(), Spot), *Spot.ToCompactString());
+			if (bApproaching)
+			{
+				return;
+			}
+		}
+		else if (Approach(Unit, At, true))
+		{
+			++Repositions;
+			bEngaged = false;
+			if (bApproaching)
+			{
+				return;
+			}
+		}
+		// (none: not looked for again for a while; then, on an order, she tries once more)
+		SearchAgainAt = Now + GiveUpSeconds;
+		Repositions = 0;
+	}
+	// NOWHERE TO SHOOT IT FROM (or she keeps her place): in a fight of her own she lets that foe go, and her side's
+	// picks give her one in a clear line (UVLBattle::PickFoe passes this one over for GiveUpSeconds); on an order she
+	// waits, bow up, and looks again every LineRetry. Never an arrow into the ground in front of her.
+	if (T && !GaveUpOn(T))
+	{
+		NoLine.RemoveAll([Now, this](const TPair<TWeakObjectPtr<const AActor>, double>& N) { return !N.Key.IsValid() || Now - N.Value >= GiveUpSeconds; });
+		NoLine.Add(TPair<TWeakObjectPtr<const AActor>, double>(T, Now));
+	}
+	if (T && Unit->bAutoAttack)
+	{
+		UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s has no clear line at %s from anywhere she may go: she lets it go"), *Unit->GetDisplayName(), *T->GetName());
+		Stop();
+		return;
+	}
+	if (!bWaitLogged)
+	{
+		bWaitLogged = true;
+		UE_CLOG(ArcherLogOn(), LogSovereignRealms, Log, TEXT("%s has no clear line at %s: she waits%s"), *Unit->GetDisplayName(), T ? *T->GetName() : *At.ToCompactString(),
+			bTower ? TEXT(" (on her post)") : bStayPut ? TEXT(" (holding her ground)") : TEXT(""));
 	}
 }
 
@@ -921,23 +1152,64 @@ bool UVLArcherCombat::ClearShot(const AVLKing* Unit, const FVector& From, const 
 		Aimed = Target.Get();
 	}
 	UWorld* World = Unit->GetWorld();
+	if (!World)
+	{
+		return true;
+	}
+	// THE WHOLE ARC, as UVLArrows will fly it (the same speed, pull and solve as Loose), in a few straight pieces, each
+	// traced as the arrow traces its flight (ECC_Visibility: units pass, so her friends do not block her; her own body
+	// and the tower or wall she shoots from are left out). It looked at only the first 7 m along the launch, once, as
+	// she took the fight up: a ridge further on, or a foe that went behind one later, was shot into for good.
+	const float Gravity = ShotGravity(From, At);
 	FVector Dir;
-	UVLArrows::SolveArc(From, At, ArrowSpeed, ShotGravity(From, At), Dir);
+	if (!UVLArrows::SolveArc(From, At, ArrowSpeed, Gravity, Dir))
+	{
+		return true;                // (beyond an arrow's reach: her range decides that, not this)
+	}
+	const float Flat = float(FVector::Dist2D(From, At));
+	const float Horizontal = FMath::Max(float(FVector2D(Dir.X, Dir.Y).Size()) * ArrowSpeed, 1.f);
+	const float Flight = Flat / Horizontal;
+	const FVector Velocity = Dir * ArrowSpeed;
+	const int32 Pieces = FMath::Clamp(FMath::CeilToInt(Flat / 500.f), 2, 8);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLArcherClear), true);
 	Params.AddIgnoredActor(Unit);
 	if (const AActor* Tower = Unit->GarrisonIn.Get())
 	{
 		Params.AddIgnoredActor(Tower);
 	}
-	FHitResult Hit;
-	const float Far = FMath::Min(700.f, float(FVector::Dist(From, At)) * 0.7f);
-	if (!World || !World->LineTraceSingleByChannel(Hit, From, From + Dir * Far, ECC_Visibility, Params) || Hit.GetActor() == Aimed)
-	{
-		return true;
-	}
-	// a building aimed at: what the trace met (its props, the mound, its eaves) inside its hit box is the building
 	const UVLBattle* Battle = UVLBattle::Get(Unit);
-	return Battle && Aimed && Battle->FindBuilding(Aimed) && Battle->BuildingAt(Hit.ImpactPoint, Unit->Team) == Aimed;
+	const bool bBuilding = Battle && Aimed && Battle->FindBuilding(Aimed);
+	const AVLTroopShip* Ship = Cast<AVLTroopShip>(Aimed);
+	FVector A = From;
+	for (int32 i = 1; i <= Pieces; ++i)
+	{
+		const float T = Flight * float(i) / float(Pieces);
+		const FVector B = i == Pieces ? At : From + Velocity * T - FVector(0.f, 0.f, 0.5f * Gravity * T * T);
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, A, B, ECC_Visibility, Params))
+		{
+			const AActor* What = Hit.GetActor();
+			if (Aimed && What && (What == Aimed || What->GetAttachParentActor() == Aimed || What->GetOwner() == Aimed))
+			{
+				return true;        // (what she aims at, or a piece of it)
+			}
+			// a building aimed at: what the trace met (its props, the mound, its eaves) inside its hit box is the building
+			if (bBuilding && Battle->BuildingAt(Hit.ImpactPoint, Unit->Team) == Aimed)
+			{
+				return true;
+			}
+			// a ship aimed at: its sides, which have no collision of their own (the arrow strikes them first: UVLArrows)
+			float ShipT = 2.f;
+			if (Ship && AVLTroopShip::HullOnPath(World, A, B, Unit->Team, ShipT) == Ship && ShipT <= Hit.Time + 0.02f)
+			{
+				return true;
+			}
+			// (the ground at its feet, the near side of a spot of the ground: there, as near as an arrow lands)
+			return FVector::DistSquared(Hit.ImpactPoint, At) <= FMath::Square(LineSlack);
+		}
+		A = B;
+	}
+	return true;
 }
 
 void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
@@ -1001,14 +1273,7 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 				return;
 			}
 		}
-		else if (!bTower && !bStayPut && Approaches < 3 && !ClearShot(Unit, Unit->GetActorLocation() + FVector(0.f, 0.f, 55.f), At))
-		{
-			Approach(Unit, At);     // a wall right in front of her: somewhere with a clear shot
-			if (bApproaching)
-			{
-				return;
-			}
-		}
+		// (in reach: whether the arrow gets there is looked at for each shot, below: no clear line, she moves first)
 		bEngaged = true;
 		if (bFresh)
 		{
@@ -1049,6 +1314,15 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 	}
 	if (Now >= ReadyAt)
 	{
+		// THE LINE OF FIRE, once for each shot: the arrow's arc from her bow to it clear of the ground, a ridge's lip, a
+		// wall. Blocked: no shot; she goes somewhere with a clear line, or lets it go, or waits (OnBlocked)
+		if (!LineOfFire(Unit, At, Mode == EMode::Actor ? Target.Get() : nullptr))
+		{
+			OnBlocked(Unit, At, Now);
+			return;
+		}
+		Repositions = 0;
+		bWaitLogged = false;
 		ReadyAt = Now + FMath::Max(ShotInterval, 0.2f) * (1.f + FMath::FRandRange(-ShotJitter, ShotJitter));
 		LastShotAt = Now;
 		ShotAt = Mode == EMode::Actor ? Target.Get() : nullptr;
@@ -1111,7 +1385,11 @@ void UVLArcherCombat::TickMoveShots(AVLKing* Unit, float Dt)
 			}
 			const double Now = Unit->GetWorld()->GetTimeSeconds();
 			LastFightAt = Now;
-			if (Phase == EPhase::Rest && !bLooseQueued && Now >= ReadyAt && ClearShot(Unit, Me + FVector(0.f, 0.f, 55.f), At, T))
+			if (Phase == EPhase::Rest && !bLooseQueued && Now >= ReadyAt && !LineOfFire(Unit, At, T))
+			{
+				ReadyAt = Now + 0.4f;       // (no clear line from here: she walks on, and looks again in a moment)
+			}
+			else if (Phase == EPhase::Rest && !bLooseQueued && Now >= ReadyAt)
 			{
 				// (her own beat, as standing: MoveShotSlow times as long until the next)
 				ReadyAt = Now + FMath::Max(ShotInterval * MoveShotSlow, 0.3f) * (1.f + FMath::FRandRange(-ShotJitter, ShotJitter));

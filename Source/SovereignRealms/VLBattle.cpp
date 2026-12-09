@@ -2876,6 +2876,14 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 	}
 	Cands.Sort([](const FCand& A, const FCand& B) { return A.Score < B.Score || (A.Score == B.Score && A.D < B.D); });
 	int32 Blocked = 0;
+	// AN ARCHER'S LINE OF FIRE (UVLArcherCombat::HasLineTo, the owner 2026-12-09): of the foes her bow reaches from where
+	// she stands, those she has a clear line to first (up to four looked at, each line remembered a moment); one she
+	// found no place to shoot from a moment ago is passed over (GaveUpOn). None in a clear line: the first one, from
+	// which she finds a place to shoot (not when she may not move: holding her ground, on a lookout)
+	const UVLArcherCombat* Bow = bMelee ? nullptr : UVLArcherCombat::For(const_cast<AVLKing*>(U), false);
+	const float BowReach = Bow ? (U->IsGarrisoned() ? Bow->TowerRange : Bow->Range) * 1.06f : 0.f;
+	AActor* NoLine = nullptr;
+	int32 LinesLooked = 0;
 	for (const FCand& C : Cands)
 	{
 		if (!Accept(C.Foe))
@@ -2890,7 +2898,24 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 			}
 			continue;
 		}
+		if (Bow && Bow->GaveUpOn(C.Foe))
+		{
+			continue;
+		}
+		if (Bow && C.D <= BowReach && LinesLooked < 4)
+		{
+			++LinesLooked;
+			if (!Bow->HasLineTo(U, C.Foe))
+			{
+				NoLine = NoLine ? NoLine : C.Foe;
+				continue;
+			}
+		}
 		return C.Foe;
+	}
+	if (NoLine && !U->IsGarrisoned() && !U->IsHolding())
+	{
+		return NoLine;
 	}
 	if (bUnitsOnly || bHelpOnly)
 	{
@@ -3209,7 +3234,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 					if (FoeUnit && !FoeUnit->IsGarrisoned() && bFoeOnMe && FoeUnit->IsAlive())
 					{
 						const float ToStriker = DistanceTo(Foe, U->GetFeet());
-						if (ToStriker <= Close && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && Accept(Foe) && CanGetAt(U, Foe, Reach))
+						if (ToStriker <= Close && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && Accept(Foe) && CanGetAt(U, Foe, Reach) && !UVLArcherCombat::NoLineTo(U, Foe))
 						{
 							Command->SaveAttack(U, Current);
 							BreakOff.Add(U, U->GetFeet());  // (its stance's area is round where it broke off; the anchor stays)
@@ -3279,7 +3304,8 @@ void UVLBattle::TickAutoCombat(float Dt)
 				const AVLKing* FoeUnit = Cast<AVLKing>(Foe);
 				const bool bCurrentOnMe = CurrentUnit && CombatTarget(const_cast<AVLKing*>(CurrentUnit)) == U;
 				const bool bFoeOnMe = U->IsRanged() || !FoeUnit || FoeUnit->IsGarrisoned() || CombatTarget(const_cast<AVLKing*>(FoeUnit)) == U;
-				if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && ((FoeUnit && !FoeUnit->IsGarrisoned()) || !CurrentUnit))
+				// (an archer: not one she found no place to shoot from a moment ago, UVLArcherCombat::GaveUpOn)
+				if (Foe && Foe != Current && IsAlive(Foe) && !bCurrentOnMe && bFoeOnMe && ((FoeUnit && !FoeUnit->IsGarrisoned()) || !CurrentUnit) && !UVLArcherCombat::NoLineTo(U, Foe))
 				{
 					const float ToStriker = DistanceTo(Foe, U->GetFeet());
 					if (ToStriker <= (U->IsRanged() ? BowReach : View) && (!U->IsHolding() || ToStriker <= Reach * 1.1f) && Accept(Foe))
@@ -3548,7 +3574,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 		bool bForFriend = false;
 		// (a swordsman shot by an archer on a lookout: the tower she shoots from, Answer)
 		AActor* Striker = Now - U->LastStruckTime < 3.0 ? Answer(U, U->LastStruckBy.Get()) : nullptr;
-		if (Striker && U->IsRanged() && DistanceTo(Striker, U->GetFeet()) <= (bHold ? Range : BowReach) && Accept(Striker))
+		if (Striker && U->IsRanged() && DistanceTo(Striker, U->GetFeet()) <= (bHold ? Range : BowReach) && Accept(Striker) && !UVLArcherCombat::NoLineTo(U, Striker))
 		{
 			Target = Striker;
 		}
@@ -3556,7 +3582,7 @@ void UVLBattle::TickAutoCombat(float Dt)
 		{
 			Target = PickFoe(U, Range, false, false, Accept);
 			// (no troop in reach, but a tower or the castle shooting it: that, before the nearest building)
-			if (Striker && !Cast<AVLKing>(Striker) && (!Target || !Cast<AVLKing>(Target)) && DistanceTo(Striker, U->GetFeet()) <= Range && Accept(Striker))
+			if (Striker && !Cast<AVLKing>(Striker) && (!Target || !Cast<AVLKing>(Target)) && DistanceTo(Striker, U->GetFeet()) <= Range && Accept(Striker) && !UVLArcherCombat::NoLineTo(U, Striker))
 			{
 				Target = Striker;
 			}
