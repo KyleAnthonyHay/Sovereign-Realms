@@ -102,6 +102,24 @@ public:
 	void SetMoveTarget(AActor* Foe);
 	AActor* GetMoveTarget() const { return MoveTarget.Get(); }
 
+	/**
+	 * THE LINE OF FIRE (the owner, 2026-12-09: "if there's a ridge, it would end up shooting the ridge continuously
+	 * without moving"). Before each shot on orders or on the move she looks along the arrow's own arc, from her bow to
+	 * the target, as UVLArrows will fly it (ClearShot: the arc in a few straight pieces, against what stops an arrow;
+	 * her own body, her tower and every unit pass, as they pass an arrow). Blocked by the ground, a ledge or a building:
+	 * no shot. She walks to a place near by with a clear line within her reach (up onto the ridge, aside, nearer:
+	 * FindClearSpot, on the path grid's ground she can walk to; else a place at shooting distance round the target,
+	 * Approach), and shoots from there. Nowhere to go (holding her ground, on a lookout, or no such place): in a fight
+	 * of her own she lets that foe go and UVLBattle gives her one in a clear line (PickFoe prefers those, GaveUpOn);
+	 * on an order she waits and looks again. A line once looked at is remembered for a moment (LineOfFire), so a
+	 * battle of many archers traces once per shot, not per tick. The host's alone: nothing new is sent.
+	 */
+	bool HasLineTo(const AVLKing* Unit, const AActor* Foe) const;
+	/** She found no place to shoot it from a moment ago (GiveUpSeconds): her own picks pass it over. */
+	bool GaveUpOn(const AActor* Foe) const;
+	/** GaveUpOn for a unit's bow (false for one without a bow). */
+	static bool NoLineTo(const AVLKing* Unit, const AActor* Foe);
+
 	// ---- the player's hands (also vl.Bow)
 	/** As if the right mouse button were held / let go (letting go looses). */
 	void SetTestDraw(bool bHeld) { bTestDraw = bHeld; SetComponentTickEnabled(true); }
@@ -317,6 +335,29 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float AimHeight = 95.f;
 
+	/** THE LINE OF FIRE (HasLineTo). The bow is this high above her feet, cm (where the arc is looked along from); what
+	 *  the arc meets within LineSlack cm of the point aimed at counts as the target (the arc swept LineClearance thick); a line looked at is good for
+	 *  LineMemoSeconds (while neither end moves much); blocked, she looks again every LineRetry seconds, and a target
+	 *  she found no place to shoot from is let be for GiveUpSeconds. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float BowRise = 135.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float LineSlack = 100.f;
+
+	/** The arc is swept this thick (a ball's radius, cm): what it only grazes counts as in the way. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float LineClearance = 15.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float LineMemoSeconds = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float LineRetry = 0.7f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
+	float GiveUpSeconds = 6.f;
+
 	// ---- the pose
 	/** Carrying the bow: the upper arm this far forward and out (degrees), following this share of the gait's arm
 	 *  swing; the bow leaning forward by CarryTilt, and RunTilt more at a full run; its string towards her body,
@@ -379,9 +420,23 @@ private:
 	void TickShot(AVLKing* Unit, float Dt);
 	void Pose(AVLKing* Unit, float Dt);
 	void Loose(AVLKing* Unit);
-	void Approach(AVLKing* Unit, const FVector& At);
-	/** Is the first stretch of a shot from there to At free (no wall or roof right in front of the bow)? */
+	/** Walk to a place at shooting distance from At. bOnlyClear: only to one with a clear line (else nowhere). True: a
+	 *  place with a clear line was found. */
+	bool Approach(AVLKing* Unit, const FVector& At, bool bOnlyClear = false);
+	/** Her own walk (not an order that ends the attack) to Dest. */
+	void WalkTo(AVLKing* Unit, const FVector& Dest);
+	/** Is the arrow's whole arc from there to At free (no ground, ledge, wall or roof before it gets there)? */
 	bool ClearShot(const AVLKing* Unit, const FVector& From, const FVector& At, const AActor* Aimed = nullptr) const;   // (Aimed: what she shoots at; null: her target)
+	/** Where her bow is, standing with her feet at Feet and facing At. */
+	FVector BowFrom(const FVector& Feet, const FVector& At) const;
+	/** ClearShot from where she stands, remembered for LineMemoSeconds. */
+	bool LineOfFire(const AVLKing* Unit, const FVector& At, const AActor* Aimed) const;
+	/** A place near her she can walk to and stand on, within her reach of At, with a clear line to it. */
+	bool FindClearSpot(AVLKing* Unit, const FVector& At, FVector& OutSpot) const;
+	/** May she walk to P in a fight of her own (UVLBattle's permitted area)? */
+	bool MayStandAt(const AVLKing* Unit, const FVector& P) const;
+	/** The shot due now has no clear line: go somewhere that has one, or let the target go, or wait. */
+	void OnBlocked(AVLKing* Unit, const FVector& At, double Now);
 	/** The pull (cm/s2) on an arrow shot from From at To: what gives the arc ArcPeak, ArcPeakDistance and ArcGrowth
 	 *  ask for at that distance over the ground, at most ArrowGravity. */
 	float ShotGravity(const FVector& From, const FVector& To) const;
@@ -524,6 +579,21 @@ private:
 	// HOLD POSITION in a fight of her own (EVLStance::Hold, a hold order): she never walks into range; a target out of
 	// her reach is not shot at (UVLBattle lets it go). Set by OrderAttack after Begin.
 	bool bStayPut = false;
+	// ---- the line of fire: lines looked at lately (LineOfFire), targets given up on (GaveUpOn), the walks to a clear
+	// line since her last shot, when she may look for a place again, and whether her wait has been logged
+	struct FLineMemo
+	{
+		TWeakObjectPtr<const AActor> Aimed;
+		FVector From = FVector::ZeroVector;
+		FVector To = FVector::ZeroVector;
+		double When = -1000.0;
+		bool bClear = true;
+	};
+	mutable TArray<FLineMemo, TInlineAllocator<4>> LineMemos;
+	TArray<TPair<TWeakObjectPtr<const AActor>, double>, TInlineAllocator<2>> NoLine;
+	int32 Repositions = 0;
+	double SearchAgainAt = 0.0;
+	bool bWaitLogged = false;
 	// ---- shots on the move
 	TWeakObjectPtr<AActor> MoveTarget;
 	bool bMoveShot = false;         // the shot under way is one on the move (slower; she strafes)
