@@ -302,6 +302,17 @@ private:
 	 * Built once with the grid, after the water wall; vl.TrapWall 0 (before the map opens): neither.
 	 */
 	void BuildTrapWall();
+	/**
+	 * (2026-12-08, "falling off the world") The map's edge: the levels' own edge walls are tagged Barrier and stop
+	 * nothing since batch 4, and the scenery beyond the ground has no collision, so a unit could walk over the side of
+	 * the ground and fall out of the world. Hidden boxes round the grid's sides, filling the empty cells between each side
+	 * and the ground's own edge (from outside the side in to the first cell with ground), from far under its lowest
+	 * ground to far over its highest, blocking pawns only (clicks, arrows, the camera pass; ships move without sweeps).
+	 * None where water comes first from the side, so a deck's troops on a ship at sea are not pushed off it. Built once
+	 * with the grid; vl.EdgeWall 0 (before the map opens): none.
+	 */
+	void BuildEdgeWall();
+	TWeakObjectPtr<AActor> EdgeWall;
 	TBitArray<> TrapNode;      // per node (of Build's): it lies in a trap
 	TBitArray<> LedgeNode;     // per node (of Build's): it lies on a ledge (a dead zone with a way out)
 	TArray<uint8> TrapPost;    // per cell: a post of the trap wall stands in it

@@ -196,7 +196,7 @@ with a floating roof. What changed:
   ledges a block wide. Lay the peaks back.
 - **Golden-hour gold depends on the sun's height at the judging time**: the harness's golden (548 s) has the sun 20
   degrees up, where the game's gold (9 to 27 degrees) was a quarter strength.
-- **Falling off the world** (8 Dec, the owner): the ground was whole (49 chunks, collision = their faces; 1.25 M downward traces at every column, 0 holes), but the map's edge walls were the old builder's, tagged Barrier (no collision since batch 4) and only 30 m high under 50 to 72 m ground, so the hero ran off the S and W plateaus and the N and E slopes into the scenery (no collision). Now `rim()` (STEPS `rim`): hidden, untagged walls, pawns only, -30 to 160 m; and any unit 5 m under the ground's bottom is put back on the nearest ground of the map (`AVLKing::UpdateSafety`, every map).
+- **Falling off the world** (8 Dec, the owner): the ground was whole (49 chunks, collision = their faces; 1.25 M downward traces at every column, 0 holes), but the map's edge walls were the old builder's, tagged Barrier (no collision since batch 4) and only 30 m high under 50 to 72 m ground, so the hero ran off the S and W plateaus and the N and E slopes into the scenery (no collision). Now `rim()` (STEPS `rim`): hidden, untagged walls, pawns only, -30 to 160 m; and any unit 5 m under the ground's bottom is put back on the nearest ground of the map (`AVLKing::UpdateSafety`, every map). Every map now also gets a working edge at play (`UVLGrid::BuildEdgeWall`, vl.EdgeWall): hidden pawn-only boxes filling the void between the grid's sides and its ground, none where water meets the side (ships, decks).
 
 ## Open
 

@@ -12,6 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Components/BoxComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Async/ParallelFor.h"
@@ -63,6 +64,8 @@ namespace
 		TEXT("1: the levels' hidden walls tagged Barrier block pawns again (round the meadows, along the rims, the lid over the forest floor), as before batch 4. 0: they stop nothing; the water wall alone keeps troops in. Read when a map opens"));
 	TAutoConsoleVariable<int32> CVarWaterWall(TEXT("vl.WaterWall"), 1,
 		TEXT("1: a wall nobody sees along every shore keeps troops out of the water (built with the path grid). 0: none (the grid still routes nobody into the water). Read when a map opens"));
+	TAutoConsoleVariable<int32> CVarEdgeWall(TEXT("vl.EdgeWall"), 1,
+		TEXT("1: hidden walls round the map's ground, wherever it ends in nothing (not at water), stop pawns walking off the world (UVLGrid::BuildEdgeWall). 0: none. Read when a map opens"));
 	// (the dead zone audit, 2026-11-30: with the Barrier walls gone, troops dropped onto ground they could not leave)
 	TAutoConsoleVariable<int32> CVarTrapWall(TEXT("vl.TrapWall"), 1,
 		TEXT("1: posts nobody sees at the rim of every drop onto ground with no way back (a sunken bank, a beach under a cliff, a pit: vl.DeadZones), and routes that leave a ledge by its drop. 0: neither. Read when a map opens"));
@@ -362,6 +365,121 @@ void UVLGrid::Build()
 	}
 	BuildWaterWall();
 	BuildTrapWall();
+	BuildEdgeWall();
+}
+
+void UVLGrid::BuildEdgeWall()
+{
+	UWorld* World = GetWorld();
+	if (AActor* Old = EdgeWall.Get())
+	{
+		Old->Destroy();
+	}
+	if (!World || !IsBuilt() || DimX < 4 || DimY < 4 || CVarEdgeWall.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	constexpr int32 MaxDepth = 120;     // how far in from a side its ground is looked for (60 m)
+	constexpr float Half = 25.f;        // half the thickness of the wall outside the side
+	const float Lo = SampleBottom - 2000.f, Hi = SampleTop + 2000.f;
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Spawn.ObjectFlags |= RF_Transient;
+	AActor* Wall = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+	if (!Wall)
+	{
+		return;
+	}
+	USceneComponent* Root = NewObject<USceneComponent>(Wall, TEXT("Root"), RF_Transient);
+	Root->SetMobility(EComponentMobility::Static);
+	Wall->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Wall->Tags.Add(TEXT("Barrier"));        // (UVLGrid::IsUnseen: no click, aim or ship's chart stops at it)
+	Wall->Tags.Add(TEXT("EdgeWall"));
+	EdgeWall = Wall;
+	const FBox2D B = GetBounds();
+	int32 Boxes = 0, Cells = 0, Sides = 0;
+	// Each side, line by line across it: from the side inward, the first cell with ground (a node) or water. Ground:
+	// the empty cells before it (nothing to stand on: the void past the ground's edge) are filled, from a wall's
+	// thickness outside the side to that cell, so no unit steps off the ground there, along it or across it. Water
+	// first, or nothing within MaxDepth: open (the water wall keeps units out of the water; ships sail on).
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		const bool bAlongX = Side < 2;
+		const int32 Len = bAlongX ? DimX : DimY;
+		const int32 Across = bAlongX ? DimY : DimX;
+		TArray<int32> Fill;             // per line: the empty cells before its ground, or -1 (open)
+		Fill.Init(-1, Len);
+		for (int32 i = 0; i < Len; ++i)
+		{
+			for (int32 d = 0; d < FMath::Min(MaxDepth, Across); ++d)
+			{
+				const FIntPoint C = bAlongX ? FIntPoint(i, Side == 0 ? d : DimY - 1 - d) : FIntPoint(Side == 2 ? d : DimX - 1 - d, i);
+				const int32 CI = CellIdx(C);
+				if (Count[CI] > 0)
+				{
+					Fill[i] = d;
+					++Cells;
+					break;
+				}
+				if (WaterZ.IsValidIndex(CI) && WaterZ[CI] > -1e29f)
+				{
+					break;
+				}
+			}
+		}
+		bool bAny = false;
+		for (int32 i = 0; i < Len;)
+		{
+			if (Fill[i] < 0)
+			{
+				++i;
+				continue;
+			}
+			int32 j = i;
+			while (j + 1 < Len && Fill[j + 1] == Fill[i])
+			{
+				++j;
+			}
+			// lines i..j: a box from the wall's thickness outside the side in to Fill cells inside it (the end lines'
+			// boxes reach past the grid's corners)
+			const double Base = bAlongX ? Origin.X : Origin.Y;
+			const double A = Base + i * Cell - (i == 0 ? 2.0 * Half : 0.0);
+			const double E = Base + (j + 1) * Cell + (j == Len - 1 ? 2.0 * Half : 0.0);
+			const double In = Fill[i] * Cell;
+			double C0, C1;      // across the side
+			switch (Side)
+			{
+			case 0: C0 = B.Min.Y - 2.0 * Half; C1 = B.Min.Y + In; break;
+			case 1: C0 = B.Max.Y - In; C1 = B.Max.Y + 2.0 * Half; break;
+			case 2: C0 = B.Min.X - 2.0 * Half; C1 = B.Min.X + In; break;
+			default: C0 = B.Max.X - In; C1 = B.Max.X + 2.0 * Half; break;
+			}
+			UBoxComponent* Box = NewObject<UBoxComponent>(Wall, NAME_None, RF_Transient);
+			Box->SetMobility(EComponentMobility::Static);
+			Box->SetupAttachment(Root);
+			const double Mid = (A + E) * 0.5, Ext = (E - A) * 0.5, CM = (C0 + C1) * 0.5, CE = (C1 - C0) * 0.5;
+			Box->SetRelativeLocation(bAlongX ? FVector(Mid, CM, (Lo + Hi) * 0.5f) : FVector(CM, Mid, (Lo + Hi) * 0.5f));
+			Box->SetBoxExtent(bAlongX ? FVector(Ext, CE, (Hi - Lo) * 0.5f) : FVector(CE, Ext, (Hi - Lo) * 0.5f), false);
+			Box->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Box->SetCollisionObjectType(ECC_WorldStatic);
+			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Box->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Box->SetCanEverAffectNavigation(false);
+			Box->SetGenerateOverlapEvents(false);
+			Box->SetHiddenInGame(true);
+			Box->SetCastShadow(false);
+			Wall->AddInstanceComponent(Box);
+			Box->RegisterComponent();
+			++Boxes;
+			bAny = true;
+			i = j + 1;
+		}
+		Sides += bAny ? 1 : 0;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID edge wall: %d box(es) on %d side(s), %d line(s) with ground, round X %.0f..%.0f Y %.0f..%.0f, z %.0f to %.0f (vl.EdgeWall)"),
+		Boxes, Sides, Cells, B.Min.X, B.Max.X, B.Min.Y, B.Max.Y, Lo, Hi);
 }
 
 void UVLGrid::BuildWaterWall()
