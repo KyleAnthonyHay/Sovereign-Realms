@@ -156,10 +156,13 @@ main*); this is the summary. `dev` and `main` only ever move by fast-forward: no
 
 ## Levels
 
-Four levels, chosen on the New Game screen (or M while the Esc menu is open: the next one round), and under them New Game's
-**DEV MODE** switch (any battle map opened as a Test World, both sides at their most, and the dev tools: see
-*The battle > The Test Worlds*); the packaged game starts on the realm's title screen. The town (`L_Town`) and the village
-(`L_VoxelVillage`) were removed on 2026-11-22 (their maps, and the assets only they used: see *Realm v2*, the end).
+The levels are chosen on the New Game screen (or M while the Esc menu is open: the next one round), in three tabs (the
+owner, 2026-12-09): **OLD MAPS** (the first generation, the Proving Grounds, Haven Sound and Lanternwick Vale), **NEW
+MAPS** (the second generation: Lanternwick Falls, Highcliff Reach) and **PREVIEWS** (levels to look at with a free
+camera, no battle: see *Previews* below). Under the battle tabs New Game's **DEV MODE** switch (any battle map opened as
+a Test World, both sides at their most, and the dev tools: see *The battle > The Test Worlds*); the packaged game starts
+on the realm's title screen. The village (`L_VoxelVillage`) was removed on 2026-11-22, and so was the town (`L_Town`),
+which came back on 2026-12-09 as a preview, *The Island Village* (see *Previews*).
 
 - `L_RealmV2`: **Realm v2**, the third and biggest battle map, an island 640 m square: a mountain 184 m high with the
   sea's arms round it, five gold mines, the ruins plateau, a port for each side (see *Realm v2*).
@@ -185,6 +188,45 @@ Four levels, chosen on the New Game screen (or M while the Esc menu is open: the
   front, for reviewing them and checking the look (the Treasury and the Granary too). Across the road: King David and
   every troop in a line (the farmer woman and man too; static, in their modelled pose), the harbour (the dock running
   out into a pond, the grain ship moored at it), and the newest props (Realm v2's ruins and port pieces).
+
+### Previews (`UVLPreview`, `VLPreview.*`; the panel `VLHUDPreview.cpp`)
+
+The owner, 2026-12-09: "add the different previews we made ... so we can view it ... change the camera perspective on
+those". New Game's PREVIEWS tab: the map table's `EVLMapKind::Preview` entries (`VLMaps.cpp`), each with its picture.
+VIEW opens the level with `?Preview=1`: **no match** (no kingdoms, commander, economy, victory or defeat), King David put
+away, no interface but a small panel top left (the level's name, the camera's mode, field of view and time of day, and
+the keys; **H** or F1 folds the keys away).
+
+| Preview | Level | |
+| --- | --- | --- |
+| The Island Village (`town`) | `/Game/Maps/L_Town` | the first sandbox's island town (the owner's "vibe village": the keep, barracks and archery yards, farms, windmill, watch tower, the stream's falls and bridge, the dock). Removed on 2026-11-22 with its ground meshes; brought back as it was from `4f34e1ab^` (`L_Town.umap`, `SM_TownGround_*`, `SM_TownSea`, `SM_TownWater`), loading in 5.9 through the `/Script/VoxelLab` redirect. Its coast and water as built (`FVLMap::bAsBuilt`: no beaches from the shore maker, no drawn water depth). Its buildings are today's meshes |
+| Sea-Cliff Headland (`seacliff`) | `/Game/RefScenes/L_Ref_SeaCliff` | the first reference scene (`Tools/refscenes`) |
+| The Canyon (`canyon`) | `/Game/RefScenes/L_Ref_Canyon` | the second reference scene |
+| Quarry Look Test (`lookmine`) | `/Game/Maps/L_LookMine` | the redesign's first look test (a Sandbox card until 2026-12-09) |
+
+The camera starts at the **showcase view**: the level's own picture camera (a reference scene's matched CineCamera,
+tag `RefCam`; else the postcard camera, tag `Postcard`; else the first camera in the level; else a view over its
+ground), its vertical angle kept on any window shape, its post-process taken over (not its depth of field).
+
+| Input | Does |
+| --- | --- |
+| Drag LMB | orbit round the point looked at |
+| Drag RMB / MMB, W A S D / arrows | pan (Shift: three times as fast) |
+| Wheel, + / - | zoom |
+| Q / E, Z / X | turn, tilt |
+| Space / Ctrl | the point up / down (along a cliff's face) |
+| **Tab** | **free fly**: the pointer hidden, the mouse looks (Settings' look speed and invert), W A S D fly where it looks, Space / E up, Ctrl / Q down, Shift four times as fast, the wheel the speed. Tab again: orbit round what is ahead |
+| [ / ] | field of view, 10 to 120 degrees |
+| R | back to the showcase view |
+| T | time of day: as built (midday), golden hour, dusk, night, dawn (held: no match, no clock) |
+| H / F1 | the keys shown / hidden |
+| Esc | the menu: RESUME, NEW GAME (another map or preview), SETTINGS, **BACK TO MENU** (the title screen, New Game open on the Previews tab; nothing asked), QUIT GAME |
+
+Console: `vl.Preview` (the state), `vl.Preview showcase | orbit | fly | help | time | shot | overlay 0|1`, `vl.Preview hold
+<forward> <right> <up> <turn> <tilt> <seconds>` (as if keys were held). A preview's New Game picture is its showcase
+view: `Tools\windows\map_thumbnails.ps1 -Maps <key>` opens it as a preview and takes `vl.Preview shot`. Every preview
+level is in `MapsToCook` (`Config/DefaultGame.ini`). A new preview: one line of `VLMaps.cpp` with `EVLMapKind::Preview`
+(appended), its level in `MapsToCook`, its picture.
 
 Reference renders of each building on flat ground, King David beside it for scale, are in `References/Buildings/`
 (`<Name>.png` three-quarter view, `<Name>_front.png`, `Lineup.png` all of them at one scale).
@@ -1330,7 +1372,8 @@ seeded). It carries the realm's contract (the tags, `TeamStart:0/1`, `Rally:0/1`
   zone and buildable area: all found, as long as the plan says), `build` (a barracks laid in every buildable area and
   zone and on the plateau and the bluffs, a tower on the upper terrace), `stuck` (every unit on the plan's ground).
   Movement and battles are tested apart.
-- **Town and Village removed** (2026-11-22): `L_Town` and `L_VoxelVillage`, their menu entries, `MapsToCook`, the
+- **Town and Village removed** (2026-11-22; the town is back since 2026-12-09 as a preview, *The Island Village*, with
+  its ground meshes, `SM_TownSea` and `SM_TownWater`: see *Levels > Previews*): `L_Town` and `L_VoxelVillage`, their menu entries, `MapsToCook`, the
   town's level builder (`Tools/ue/build_town.py`, `Tools/town_rebuild.sh`, `assets/town_terrain.py`) and the 76 assets
   only they used (`Saved/town_village_only.json` lists them: the village's `SM_Terrain_*`, the town's
   `SM_TownGround_*`, `SM_TownWater`, `SM_TownSea`, the windmill and its sails, the hay cart, the old `SM_Tree_A..D`,
@@ -2311,7 +2354,7 @@ its keys under the health bar, and at the crosshair what a click there does; the
   outside a side (the pan's stop brings it in), `vl.Cam.Log 1` logs the steepening.
 
 **Menus.** Title screen (the live map drifting behind; crown, title lettering, NEW GAME, HOW TO PLAY, SETTINGS, QUIT;
-Enter: New Game). New Game: the map (the battle maps and Flatlands; under them the TEST WORLDS section: Stormcrag, Lanternwick Vale) and Easy / Normal / Hard, BEGIN. Pause (Esc):
+Enter: New Game). New Game: the map in three tabs, OLD MAPS / NEW MAPS / PREVIEWS (`VLMaps::SectionOf`; the panel's top stays put from tab to tab), under a battle tab the DEV MODE switch and Easy / Normal / Hard, BEGIN; under PREVIEWS the viewer's keys and VIEW (see *Levels > Previews*). Pause (Esc):
 RESUME, RESTART, NEW GAME (another map), CONTROLS, SETTINGS, QUIT TO MAIN MENU, QUIT GAME; restart and the quits ask
 first (CANCEL / yes). Settings: master volume, effects, music (sliders; music on, 100 %, until the player turns it
 down), interface scale (applied when the slider is let go), Graphics (Quality High / Medium / Low, Render scale 100-50 %,

@@ -14,6 +14,17 @@ enum class EVLMapKind : uint8
 	Battle,
 	Sandbox,
 	Test,
+	/** A level to look at, not to play (the owner, 2026-12-09): New Game's PREVIEWS section. It opens with ?Preview=1:
+	 *  no match, no kingdoms, no interface but a small help panel, and a free camera (VLPreview.h). */
+	Preview,
+};
+
+/** New Game's three sections (the owner, 2026-12-09: "the old maps, the new maps, and then previews"). */
+enum class EVLMapSection : uint8
+{
+	Old,        // the first generation (Gen 1) and Haven Sound and Lanternwick Vale (Gen 0)
+	New,        // the second generation (Gen 2)
+	Previews,   // EVLMapKind::Preview
 };
 
 /** One map of the table. */
@@ -43,6 +54,10 @@ struct FVLMap
 	 *  bridges. (One water sheet carries a map's sea, lakes and rivers alike, and a river's mouth lies at the sea's
 	 *  level, so the grid has no clean way to keep a beach's strip and shut the rivers: it is all or nothing.) */
 	bool bWade = true;
+	/** (2026-12-09, the previews) The level's coast and water as its file has them: no beaches from the shore maker
+	 *  (UVLShore: as vl.Shore.On 0) and the water's drawn depth off (UVLWaterLook: as vl.Water.Depth 0). The old island
+	 *  town (L_Town) is its own picture only so (README, Haven Sound). */
+	bool bAsBuilt = false;
 };
 
 namespace VLMaps
@@ -68,6 +83,14 @@ namespace VLMaps
 	inline bool IsSecondGen(const UWorld* World) { return GenOf(World) == 2; }
 	/** That world's level is a second-generation map whose units wade in its water (FVLMap::bWade). */
 	bool Wades(const UWorld* World);
+	/** That world's level keeps its coast and water as built (FVLMap::bAsBuilt). */
+	bool AsBuilt(const UWorld* World);
+	/** The New Game section a map is shown in (a Test entry: its own level's). */
+	EVLMapSection SectionOf(int32 Index);
+	/** "OLD MAPS", "NEW MAPS", "PREVIEWS". */
+	const TCHAR* SectionName(EVLMapSection Section);
+	/** A preview: opened with ?Preview=1 (no match, the free camera). */
+	inline bool IsPreview(int32 Index) { return Get(Index).Kind == EVLMapKind::Preview; }
 	/** One line per map for the log (vl.Maps): index, key, kind, level, name. Tools read it. */
 	void LogAll();
 }

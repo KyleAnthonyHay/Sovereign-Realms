@@ -4,6 +4,7 @@
 #include "VLPartMesh.h"
 #include "VLHUD.h"
 #include "VLDevTools.h"
+#include "VLPreview.h"
 #include "VLGraphics.h"
 #include "GameFramework/WorldSettings.h"
 #include "Engine/GameViewportClient.h"
@@ -3783,6 +3784,10 @@ void AVLKing::PollInput(float DeltaSeconds)
 			}
 			return;
 		}
+	}
+	if (UVLPreview::IsOn(this))
+	{
+		return;         // (a preview, ?Preview=1: its own camera reads the keys and the mouse, VLPreview.h; he is put away)
 	}
 	if (bDead)
 	{

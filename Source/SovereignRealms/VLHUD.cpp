@@ -6,6 +6,7 @@
 #include "VLNet.h"
 #include "VLOnline.h"
 #include "VLLoadingScreen.h"
+#include "VLPreview.h"
 #include "VLHUDStyle.h"
 #include "SovereignRealms.h"
 #include "VLKing.h"
@@ -202,6 +203,23 @@ int32 AVLHUD::CurrentMap() const
 	return Map != INDEX_NONE ? Map : 1;
 }
 
+int32 AVLHUD::OtherMap(int32 Which) const
+{
+	int32 Map = CurrentMap();
+	for (int32 Step = 0; Step <= Which; ++Step)
+	{
+		for (int32 Tries = 0; Tries < NumMaps(); ++Tries)
+		{
+			Map = (Map + 1) % NumMaps();
+			if (!VLMaps::IsPreview(Map))
+			{
+				break;
+			}
+		}
+	}
+	return Map;
+}
+
 bool AVLHUD::CurrentDev() const
 {
 	const AVLGameMode* Mode = AVLGameMode::Local(this);
@@ -224,6 +242,12 @@ void AVLHUD::OpenMatch(const UObject* WorldContext, int32 Map, int32 Difficulty,
 	UGameplayStatics::SetGamePaused(WorldContext, false);
 	// (Dev Mode on a battle map, or a Test entry of the table: the Test World set-up. A sandbox has no two castles for it)
 	const EVLMapKind Kind = VLMaps::Get(Map).Kind;
+	if (Kind == EVLMapKind::Preview)
+	{
+		// a preview: no match, the free camera (VLPreview.h)
+		VLLoadingScreen::Travel(WorldContext, MapPath(Map), TEXT("Preview=1"));
+		return;
+	}
 	const bool bTest = Kind == EVLMapKind::Test || (bDev && Kind == EVLMapKind::Battle);
 	VLLoadingScreen::Travel(WorldContext, MapPath(Map), FString::Printf(TEXT("Match=1?Difficulty=%d%s"), FMath::Clamp(Difficulty, 0, 2), bTest ? TEXT("?TestWorld=1") : TEXT("")));     // (the loading screen, playable at once)
 }
@@ -267,6 +291,7 @@ void AVLHUD::SetScreen(EVLScreen InScreen)
 				PickMap = Own != INDEX_NONE ? Own : 1;
 				bPickDev = true;
 			}
+			PickSection = int32(VLMaps::SectionOf(PickMap));      // (the section the map picked is in: old, new, previews)
 		}
 		if (InScreen == EVLScreen::Settings)
 		{
@@ -452,7 +477,11 @@ void AVLHUD::OnEscape()
 
 void AVLHUD::ToggleLegend()
 {
-	if (Base == EVLScreen::None)
+	if (Base == EVLScreen::None && UVLPreview::IsOn(this))
+	{
+		UVLPreview::Get(this)->ToggleHelp();       // (a preview: F1 is its own help panel, as H)
+	}
+	else if (Base == EVLScreen::None)
 	{
 		bLegend = !bLegend;
 	}
@@ -514,7 +543,7 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 	if (Base == EVLScreen::Pause && Sub != EVLScreen::Multiplayer)
 	{
 		AVLGameMode* GM = AVLGameMode::Local(this);
-		if (Key(EKeys::M) && Base == EVLScreen::Pause && Sub == EVLScreen::None)
+		if (Key(EKeys::M) && Base == EVLScreen::Pause && Sub == EVLScreen::None && !UVLPreview::IsOn(this))
 		{
 			const UVLBattle* Battle = UVLBattle::Get(this);
 			OpenMatch(this, OtherMap(0), Battle ? Battle->GetDifficulty() : PickDifficulty, CurrentDev());
@@ -691,12 +720,23 @@ void AVLHUD::DrawHUD()
 	{
 		bBooted = true;
 		const AVLGameMode* GM = AVLGameMode::Local(this);
-		if (GM && !GM->HasMatchOption() && Battle && !Battle->IsPlaying() && Base == EVLScreen::None)
+		if (GM && !GM->HasMatchOption() && Battle && !Battle->IsPlaying() && Base == EVLScreen::None && !UVLPreview::IsOn(this))
 		{
 			SetScreen(EVLScreen::Main);
 			if (const UVLNetSession* Session = UVLNetSession::Get(this); Session && !Session->GetRejoin().IsEmpty())
 			{
 				OpenSub(EVLScreen::Multiplayer);    // (a match this game dropped out of: REJOIN is one click away, its code in the field)
+			}
+			else if (GetWorld()->URL.HasOption(TEXT("Menu")))
+			{
+				// (Back to menu from a preview, ?Menu=<its key>: New Game open again on it, in its section)
+				const int32 Back = VLMaps::FindByWord(GetWorld()->URL.GetOption(TEXT("Menu="), TEXT("")));
+				OpenSub(EVLScreen::NewGame);
+				if (Back != INDEX_NONE)
+				{
+					PickMap = Back;
+					PickSection = int32(VLMaps::SectionOf(Back));
+				}
 			}
 		}
 	}
@@ -713,7 +753,15 @@ void AVLHUD::DrawHUD()
 	UpdateTitleBackdrop();
 	SaveKeys();                 // F5 the quicksave, F9 loads it
 
-	if (Base != EVLScreen::Main)
+	if (Base != EVLScreen::Main && UVLPreview::IsOn(this))
+	{
+		// a preview: no match, so none of its interface; the viewer's help panel while it is looked at
+		if (Base == EVLScreen::None)
+		{
+			DrawPreviewOverlay();
+		}
+	}
+	else if (Base != EVLScreen::Main)
 	{
 		// the match's own interface; under a menu it is still drawn but takes no input
 		bInputOpen = Base == EVLScreen::None && !bLegend;

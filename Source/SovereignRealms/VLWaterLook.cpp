@@ -151,6 +151,7 @@ float UVLWaterLook::ShoreDistance(const FVector2D& P) const
 
 void UVLWaterLook::SetOn(bool bOn)
 {
+	bOn = bOn && !VLMaps::AsBuilt(GetWorld());        // (a level kept as built, FVLMap::bAsBuilt: the island town's flat water)
 	for (UMaterialInstanceDynamic* MID : Instances)
 	{
 		if (MID)

@@ -11,6 +11,7 @@
 #include "VLBattle.h"
 #include "VLSave.h"
 #include "VLLoadingScreen.h"
+#include "VLPreview.h"
 #include "VLNet.h"
 #include "VLOnline.h"
 #include "VLFog.h"
@@ -287,7 +288,12 @@ void AVLHUD::DrawPauseMenu()
 	// A multiplayer match: the rows it has no use for (saves, restart, new game) are left out, so the menu is the short
 	// list that works there; under its title a strip says what the match is doing (going on, paused, paused by the host),
 	// and the code or address to share stands in a box of its own at the foot.
-	auto RowShown = [bNet, bNetHost](int32 i) { return !bNet || i == 0 || i >= 5 || (bNetHost && i == 1); };
+	// A preview (VLPreview.h): no match, so only Resume, New Game (another map or preview), Settings, Back to menu, Quit.
+	const bool bPreview = UVLPreview::IsOn(this);
+	auto RowShown = [bNet, bNetHost, bPreview](int32 i)
+	{
+		return bPreview ? (i == 0 || i == 4 || i == 6 || i == 7 || i == 8) : (!bNet || i == 0 || i >= 5 || (bNetHost && i == 1));
+	};
 	int32 Shown = 0;
 	for (int32 i = 0; i < N; ++i) { Shown += RowShown(i) ? 1 : 0; }
 	const float StripH = bNet ? 46.f : 0.f;
@@ -348,7 +354,7 @@ void AVLHUD::DrawPauseMenu()
 		const bool bOff = bPauseRow ? !Battle->IsPlaying() : ((i == 1 && !bCanSave) || (bNet && i >= 1 && i <= 4));
 		// (a paused multiplayer match: the first row only puts this menu away; the match resumes with the host's row)
 		const TCHAR* Label = bPauseRow ? (bMatchPaused ? TEXT("RESUME THE MATCH") : TEXT("PAUSE THE MATCH"))
-			: ((bNet && i == 7) ? TEXT("LEAVE THE MATCH") : ((bMatchPaused && i == 0) ? TEXT("CLOSE MENU") : Labels[i]));
+			: ((bNet && i == 7) ? TEXT("LEAVE THE MATCH") : ((bMatchPaused && i == 0) ? TEXT("CLOSE MENU") : ((bPreview && i == 7) ? TEXT("BACK TO MENU") : Labels[i])));
 		// (the host's pause row: lit while the match is paused, the pause sign at its right end)
 		const bool bClicked = MenuButton(Box, VLId::Menu + 10 + i, Label, !bOff, bPauseRow && bMatchPaused && !bOff);
 		if (bPauseRow)
@@ -377,17 +383,22 @@ void AVLHUD::DrawPauseMenu()
 		case 4: OpenSub(EVLScreen::NewGame); break;
 		case 5: OpenSub(EVLScreen::Controls); break;
 		case 6: OpenSub(EVLScreen::Settings); break;
-		case 7: AskConfirm(EConfirm::MainMenu); break;
+		case 7: if (bPreview) { BackToMenu(); } else { AskConfirm(EConfirm::MainMenu); } break;      // (a preview has no match to lose: nothing asked)
 		default: AskConfirm(EConfirm::Quit); break;
 		}
 	}
 	// where and how this match is played, and the old Esc menu's keys
-	const FString Note = Battle && Battle->IsBattle()
+	const FString Note = bPreview ? FString::Printf(TEXT("%s  ·  preview"), MapName(CurrentMap()))
+		: Battle && Battle->IsBattle()
 		? FString::Printf(TEXT("%s  ·  %s  ·  %s"), MapName(CurrentMap()), UVLBattle::DifficultyName(Battle->GetDifficulty()), *ClockText(Battle->GetClock()))
 		: FString::Printf(TEXT("%s  ·  sandbox"), MapName(CurrentMap()));
 	Text(bNet ? FString::Printf(TEXT("%s  ·  multiplayer (%s)  ·  %s"), MapName(CurrentMap()), Battle->IsNetHost() ? TEXT("host") : TEXT("joined"), *ClockText(Battle->GetClock())) : Note,
 		X + W * 0.5f, BY - U(4.f), U(14.f), DimInk, AlignCentre);
-	if (!bNet)
+	if (bPreview)
+	{
+		HintRow({ TPair<FString, FString>(TEXT("Enter"), TEXT("Resume")), TPair<FString, FString>(TEXT("Esc"), TEXT("Resume")) }, X + W * 0.5f, BY + U(16.f), AlignCentre, 0.85f);
+	}
+	else if (!bNet)
 	{
 		// (the old Esc menu's keys as keycaps; M and X, the other map and quit, are in F1's list)
 		HintRow({ TPair<FString, FString>(TEXT("Enter"), TEXT("Resume")), TPair<FString, FString>(TEXT("F5"), TEXT("Save")), TPair<FString, FString>(TEXT("F9"), TEXT("Load")) },
@@ -846,39 +857,76 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 
 void AVLHUD::DrawNewGamePanel(float CentreX)
 {
-	// the maps above the difficulties: a card each, its sky-view picture on the left, its name and note beside it; up to
-	// four to a row (three rows of two at most, then four). Under them the DEV MODE switch: any battle map opened as a
-	// Test World, both sides maxed out and the dev tools on F10 (the owner, 2026-12-05: dev on every map, one switch
-	// instead of a Test World card per map; the table's Test entries stay for saves and vl.Map, not shown here)
-	const TArray<int32> All = VLMaps::InMenuOrder();
-	TArray<int32> Order;
-	for (const int32 i : All)
+	// The maps in three sections, a tab each over the cards (the owner, 2026-12-09: "separate it into the old maps, the
+	// new maps, and then previews"): OLD MAPS (the first generation, the Proving Grounds, Haven Sound and Lanternwick
+	// Vale), NEW MAPS (the second generation), PREVIEWS (levels to look at with the free camera, no match: VLPreview.h).
+	// VLMaps::SectionOf sorts them; each keeps the table's MenuOrder. A card each: its picture on the left, its name and
+	// note beside it, up to four to a row (a short row centred). Under a battle section the DEV MODE switch (any battle
+	// map opened as a Test World, both sides maxed out and the dev tools on F10; the owner, 2026-12-05: one switch
+	// instead of a Test World card per map; the table's Test entries stay for saves and vl.Map, not shown here) and the
+	// difficulties; under PREVIEWS the viewer's keys. The panel's top stays where it is from tab to tab (placed for the
+	// tallest one); a tab with fewer rows ends higher.
+	TArray<int32> Sections[3];
+	for (const int32 i : VLMaps::InMenuOrder())
 	{
 		if (VLMaps::Get(i).Kind != EVLMapKind::Test)
 		{
-			Order.Add(i);
+			Sections[int32(VLMaps::SectionOf(i))].Add(i);
 		}
 	}
-	const int32 Cols = Order.Num() <= 4 ? FMath::Max(Order.Num(), 1) : FMath::Min(FMath::DivideAndRoundUp(Order.Num(), 2), 4);
-	const int32 Rows = FMath::DivideAndRoundUp(Order.Num(), Cols);
-	const float CardH = 140.f, CardGap = 12.f, DevH = 56.f;
-	const float GridH = Rows * CardH + (Rows - 1) * CardGap;
-	const float TestsH = CardGap + DevH;
-	const float MapsH = GridH + TestsH;
-	const FFit Fit(*this, FitScale(1390.f, 92.f + MapsH + 16.f + 3.f * 86.f + 98.f));
-	const float W = U(1390.f), RowH = U(76.f), MapH = U(MapsH);
-	const float H = U(92.f) + MapH + U(16.f) + 3.f * (RowH + U(10.f)) + U(98.f);
-	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
+	PickSection = FMath::Clamp(PickSection, 0, 2);
+	const TArray<int32>& Order = Sections[PickSection];
+	const bool bPreviews = PickSection == int32(EVLMapSection::Previews);
+	constexpr int32 Cols = 4;
+	int32 MaxRows = 1;
+	for (const TArray<int32>& S : Sections)
+	{
+		MaxRows = FMath::Max(MaxRows, FMath::DivideAndRoundUp(S.Num(), Cols));
+	}
+	const int32 Rows = FMath::Max(1, FMath::DivideAndRoundUp(Order.Num(), Cols));
+	const float CardH = 140.f, CardGap = 12.f, DevH = 56.f, TabH = 48.f, TabGap = 16.f;
+	auto GridOf = [&](int32 R) { return R * CardH + (R - 1) * CardGap; };
+	// (under the cards: the switch and the three difficulties, or the viewer's keys in as much room)
+	const float LowerH = CardGap + DevH + 16.f + 3.f * 86.f;
+	auto HeightOf = [&](int32 R) { return 92.f + TabH + TabGap + GridOf(R) + LowerH + 98.f; };
+	const FFit Fit(*this, FitScale(1390.f, HeightOf(MaxRows)));
+	const float W = U(1390.f), RowH = U(76.f);
+	const float H = U(HeightOf(Rows));
+	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - U(HeightOf(MaxRows))) * 0.5f, U(8.f)));
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
 	Text(TEXT("NEW GAME"), X + W * 0.5f, Y + U(22.f), U(26.f), GoldBright, AlignCentre, Bold, U(5.f));
 	Rule(X + U(40.f), Y + U(66.f), W - U(80.f));
 	float RY = Y + U(88.f);
+	const float Gap = U(CardGap);
 	{
-		const float Gap = U(CardGap), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(CardH);
+		// the three tabs: the section's name and how many maps it has
+		const float TW = FMath::FloorToFloat((W - U(80.f) - 2.f * Gap) / 3.f);
+		for (int32 k = 0; k < 3; ++k)
+		{
+			const float TX = X + U(40.f) + k * (TW + Gap);
+			const FBox2D Box(FVector2D(TX, RY), FVector2D(TX + TW, RY + U(TabH)));
+			const FBtn B = Button(Box, VLId::Screen + 11 + k);
+			const bool bOn = PickSection == k;
+			ButtonFrame(Box, B, true, bOn);
+			TextIn(Box, FString::Printf(TEXT("%s   %d"), VLMaps::SectionName(EVLMapSection(k)), Sections[k].Num()), U(17.f), bOn ? GoldBright : Parchment, AlignCentre, Bold, U(2.f));
+			if (B.bClicked && !bOn)
+			{
+				Click();
+				PickSection = k;
+				// (BEGIN opens a map of the tab shown: its first, unless the one picked is in it)
+				if (int32(VLMaps::SectionOf(PickMap)) != k && Sections[k].Num() > 0)
+				{
+					PickMap = Sections[k][0];
+				}
+			}
+		}
+		RY += U(TabH + TabGap);
+	}
+	{
+		const float MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(CardH);
 		auto Card = [&](int32 i, const FBox2D& Box)
 		{
 			const FVLMap& M = VLMaps::Get(i);
-			const bool bTest = M.Kind == EVLMapKind::Test;
 			// (Dev Mode on: the battle maps' cards say so; a sandbox opens as it is)
 			const bool bDevCard = bPickDev && M.Kind == EVLMapKind::Battle;
 			const FBtn B = Button(Box, VLId::MapCard + i);
@@ -895,14 +943,12 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 				TX = Box.Min.X + In + Side + U(14.f);
 			}
 			const float TW = Box.Max.X - U(12.f) - TX;
-			// (a Test World's card under its section's heading: the name of its level's own map, "Stormcrag")
-			const int32 Own = bTest ? VLMaps::Find(M.Path, false) : INDEX_NONE;
-			Text(Own != INDEX_NONE ? VLMaps::Get(Own).Name : MapName(i), TX, Box.Min.Y + U(13.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
+			Text(MapName(i), TX, Box.Min.Y + U(13.f), U(18.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold, U(1.f));
 			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(34.f), Box.Max.Y - U(34.f), U(24.f)); }
 			float LY = Box.Min.Y + U(41.f);
-			if (M.Kind != EVLMapKind::Battle || bDevCard)
+			if (M.Kind == EVLMapKind::Sandbox || bDevCard)
 			{
-				Text(bTest || bDevCard ? TEXT("DEV MODE") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
+				Text(bDevCard ? TEXT("DEV MODE") : TEXT("SANDBOX"), TX, LY, U(12.f), Amber, AlignLeft, Bold, U(2.f));
 				LY += U(20.f);
 			}
 			// the note, wrapped to the card: as many lines as its height takes (a note longer than that ends in "...")
@@ -945,19 +991,43 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 			}
 			if (B.bClicked) { Click(); PickMap = i; }
 		};
-		auto Grid = [&](const TArray<int32>& Maps, float Top)
+		for (int32 k = 0; k < Order.Num(); ++k)
 		{
-			for (int32 k = 0; k < Maps.Num(); ++k)
+			// (a row with fewer than four cards stands in the middle)
+			const int32 Row = k / Cols, InRow = FMath::Min(Cols, Order.Num() - Row * Cols);
+			const float RowInset = (Cols - InRow) * (MW + Gap) * 0.5f;
+			const float MX = FMath::RoundToFloat(X + U(40.f) + RowInset + (k % Cols) * (MW + Gap)), MY = RY + Row * (MH + Gap);
+			Card(Order[k], FBox2D(FVector2D(MX, MY), FVector2D(MX + MW, MY + MH)));
+		}
+		RY += U(GridOf(Rows)) + Gap;
+	}
+	if (bPreviews)
+	{
+		// the viewer's keys (VLPreview.h), in the room the switch and the difficulties take elsewhere
+		const FBox2D Box(FVector2D(X + U(40.f), RY), FVector2D(X + W - U(40.f), RY + U(LowerH - CardGap)));
+		RoundBox(Box, U(RadiusButton), Inset, Hairline, FMath::Max(1.f, U(BorderW)));
+		Text(TEXT("A preview opens with no battle: look round it with the free camera. Esc: the menu (Back to menu)."), Box.Min.X + U(24.f), Box.Min.Y + U(16.f), U(16.f), Parchment, AlignLeft, Bold);
+		// (a key's last word is the cap's bold one: "Drag LMB")
+		static const TCHAR* Keys[2][6][2] = {
+			{ { TEXT("Drag LMB"), TEXT("Orbit round the point looked at") }, { TEXT("Drag RMB/MMB"), TEXT("Pan") }, { TEXT("Wheel"), TEXT("Zoom (also + and -)") },
+			  { TEXT("WASD"), TEXT("Pan (Shift: faster)") }, { TEXT("Q/E"), TEXT("Turn;  Z/X: tilt") }, { TEXT("Space/Ctrl"), TEXT("The point up / down (a cliff's face)") } },
+			{ { TEXT("Tab"), TEXT("Free fly: mouse look, WASD, Space / Ctrl up and down, Shift") }, { TEXT("[/]"), TEXT("Field of view") }, { TEXT("R"), TEXT("Back to the showcase view") },
+			  { TEXT("T"), TEXT("Time of day") }, { TEXT("H"), TEXT("Show / hide the keys (also F1)") }, { TEXT("Esc"), TEXT("Menu: Back to menu") } } };
+		const float ColW = (Box.GetSize().X - U(48.f)) * 0.5f, KY = Box.Min.Y + U(58.f), KStep = U(40.f);
+		for (int32 c = 0; c < 2; ++c)
+		{
+			for (int32 r = 0; r < 6; ++r)
 			{
-				const float MX = X + U(40.f) + (k % Cols) * (MW + Gap), MY = Top + (k / Cols) * (MH + Gap);
-				Card(Maps[k], FBox2D(FVector2D(MX, MY), FVector2D(MX + MW, MY + MH)));
+				KeyHint(Keys[c][r][0], Keys[c][r][1], Box.Min.X + U(24.f) + c * ColW, KY + r * KStep);
 			}
-		};
-		Grid(Order, RY);
+		}
+		RY += U(LowerH);
+	}
+	else
+	{
 		{
 			// the DEV MODE switch: a full-width row, on (gold, checked) or off; kept in the settings
-			const float DY = RY + U(GridH) + Gap;
-			const FBox2D Box(FVector2D(X + U(40.f), DY), FVector2D(X + W - U(40.f), DY + U(DevH)));
+			const FBox2D Box(FVector2D(X + U(40.f), RY), FVector2D(X + W - U(40.f), RY + U(DevH)));
 			const FBtn B = Button(Box, VLId::Screen + 7);
 			ButtonFrame(Box, B, true, bPickDev);
 			Icon(bPickDev ? EVLIcon::Check : EVLIcon::Hammer, Box.Min.X + U(16.f), Box.Min.Y + U(14.f), U(28.f));
@@ -966,28 +1036,30 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 				: TEXT("Click to open any battle map as a test world: both sides maxed out, dev tools on F10."),
 				Box.Min.X + U(60.f), Box.Min.Y + U(33.f), U(13.f), DimInk);
 			if (B.bClicked) { Click(); bPickDev = !bPickDev; bSettingsDirty = true; }
+			RY += U(DevH) + U(16.f);
 		}
-		RY += MapH + U(16.f);
+		for (int32 i = 0; i < 3; ++i, RY += RowH + U(10.f))
+		{
+			const FBox2D Box(FVector2D(X + U(40.f), RY), FVector2D(X + W - U(40.f), RY + RowH));
+			const FBtn B = Button(Box, VLId::Screen + 1 + i);
+			const bool bChosen = PickDifficulty == i;
+			ButtonFrame(Box, B, true, bChosen);
+			static const EVLIcon Icons[3] = { EVLIcon::StanceDefensive, EVLIcon::Swords, EVLIcon::AlertAttack };
+			Icon(Icons[i], Box.Min.X + U(18.f), Box.Min.Y + U(18.f), U(40.f));
+			Text(DifficultyNames[i], Box.Min.X + U(76.f), Box.Min.Y + U(12.f), U(22.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold);
+			Text(DifficultyNotes[i], Box.Min.X + U(76.f), Box.Min.Y + U(43.f), U(15.f), DimInk);
+			if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(46.f), Box.Min.Y + U(24.f), U(28.f)); }
+			if (B.bClicked) { Click(); PickDifficulty = i; }
+		}
 	}
-	for (int32 i = 0; i < 3; ++i, RY += RowH + U(10.f))
-	{
-		const FBox2D Box(FVector2D(X + U(40.f), RY), FVector2D(X + W - U(40.f), RY + RowH));
-		const FBtn B = Button(Box, VLId::Screen + 1 + i);
-		const bool bChosen = PickDifficulty == i;
-		ButtonFrame(Box, B, true, bChosen);
-		static const EVLIcon Icons[3] = { EVLIcon::StanceDefensive, EVLIcon::Swords, EVLIcon::AlertAttack };
-		Icon(Icons[i], Box.Min.X + U(18.f), Box.Min.Y + U(18.f), U(40.f));
-		Text(DifficultyNames[i], Box.Min.X + U(76.f), Box.Min.Y + U(12.f), U(22.f), bChosen ? GoldBright : Parchment, AlignLeft, Bold);
-		Text(DifficultyNotes[i], Box.Min.X + U(76.f), Box.Min.Y + U(43.f), U(15.f), DimInk);
-		if (bChosen) { Icon(EVLIcon::Check, Box.Max.X - U(46.f), Box.Min.Y + U(24.f), U(28.f)); }
-		if (B.bClicked) { Click(); PickDifficulty = i; }
-	}
+	const bool bView = VLMaps::IsPreview(PickMap);
 	const float BW = (W - U(80.f) - U(14.f)) * 0.5f, BY = Y + H - U(78.f);
 	if (MenuButton(FBox2D(FVector2D(X + U(40.f), BY), FVector2D(X + U(40.f) + BW, BY + U(54.f))), VLId::Screen + 5, TEXT("BACK"))) { OpenSub(EVLScreen::None); }
-	if (MenuButton(FBox2D(FVector2D(X + W - U(40.f) - BW, BY), FVector2D(X + W - U(40.f), BY + U(54.f))), VLId::Screen + 6, TEXT("BEGIN"), true, true))
+	if (MenuButton(FBox2D(FVector2D(X + W - U(40.f) - BW, BY), FVector2D(X + W - U(40.f), BY + U(54.f))), VLId::Screen + 6, bView ? TEXT("VIEW") : TEXT("BEGIN"), true, true))
 	{
 		SaveSettings();
-		UE_LOG(LogSovereignRealms, Log, TEXT("hud: new game on %s, %s%s"), MapName(PickMap), DifficultyNames[PickDifficulty], bPickDev ? TEXT(", dev mode") : TEXT(""));
+		UE_LOG(LogSovereignRealms, Log, TEXT("hud: %s %s%s"), bView ? TEXT("preview of") : TEXT("new game on"), MapName(PickMap),
+			bView ? TEXT("") : *FString::Printf(TEXT(", %s%s"), DifficultyNames[PickDifficulty], bPickDev ? TEXT(", dev mode") : TEXT("")));
 		OpenMatch(this, PickMap, PickDifficulty, bPickDev);
 	}
 }
