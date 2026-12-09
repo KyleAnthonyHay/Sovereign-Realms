@@ -37,16 +37,19 @@ MAPS = dict(
     highcliff=dict(
         url="/Game/Maps/L_Highcliff?Match=1?Difficulty=0",
         views=dict(
-            rts_coast=(-170.0, -30.0, 150.0, -262.0, -100.0, 0.0, 40.0),    # the west beach, the sea cliffs
+            rts_coast=(-140.0, -10.0, 140.0, -200.0, -116.0, 0.0, 40.0),    # the west beach, the sea cliffs
             rts_river=(40.0, -160.0, 150.0, -10.0, 0.0, 6.0, 40.0),         # the arms round Keep Rock, the bridges
-            beach=(-252.0, -86.0, 6.0, -266.0, -102.0, 0.0, 55.0),          # the wading strip and the drop, close
-            seabed=(-238.0, -78.0, 24.0, -272.0, -112.0, 0.0, 50.0),        # shallow to deep off the beach
+            beach=(-195.0, -101.0, 5.5, -203.0, -118.0, 0.0, 55.0),         # the wading strip and the drop, close
+            seabed=(-188.0, -92.0, 22.0, -206.0, -124.0, 0.0, 50.0),        # shallow to deep off the beach
             mouth=(-170.0, -250.0, 60.0, -215.0, -215.0, 0.0, 50.0),        # the river's mouth
             river=(-70.0, -40.0, 30.0, -40.0, -8.0, 9.0, 50.0),             # the west arm
             lake=(110.0, 110.0, 70.0, 165.0, 190.0, 16.0, 50.0),            # the mountain lake and its falls
         ),
         ford=dict(a=(-139.0, -121.0), b=(-121.0, -139.0), rts=(-190.0, -250.0, 110.0, -130.0, -130.0, 3.0, 40.0), battle=(-162.0, -168.0, 26.0, -130.0, -130.0, 3.5, 50.0),
                   close=(-141.0, -142.0, 8.0, -130.0, -130.0, 3.5, 60.0)),
+        # (the beach: sent into the sea, they stop at the wading strip's edge, a metre out)
+        beach=dict(a=(-198.0, -106.0), b=(-205.0, -121.0), rts=(-150.0, -40.0, 90.0, -201.0, -114.0, 0.0, 40.0), battle=(-186.0, -94.0, 16.0, -202.0, -115.0, 0.0, 50.0),
+                   close=(-194.0, -105.0, 4.0, -202.0, -115.0, 0.2, 60.0)),
     ),
 )
 TIMES = dict(noon="vl.DayNight time 0.5", golden="vl.DayNight time 0.78", night="vl.DayNight time 0.02")
@@ -55,8 +58,9 @@ TIMES = dict(noon="vl.DayNight time 0.5", golden="vl.DayNight time 0.78", night=
 def main(argv):
     name = next((a for a in argv if a in MAPS), "valley2")
     M = MAPS[name]
-    names = [a for a in argv if not a.startswith("--") and a not in MAPS and a not in TIMES] or list(M["views"])
-    g = Game(url=M["url"], tag="water2_" + name)
+    names = [a for a in argv if not a.startswith("--") and a not in MAPS and a not in TIMES and "=" not in a] or list(M["views"])
+    extra = ["-dpcvars=" + argv[argv.index("--cvars") + 1]] if "--cvars" in argv else []        # --cvars vl.Water2.Fluids=0,...
+    g = Game(url=M["url"], tag="water2_" + name, extra=extra)
     out = []
     try:
         if not g.up():
@@ -68,34 +72,38 @@ def main(argv):
             first.append(TIMES[argv[argv.index("--time") + 1]])
         g.send(first)
         time.sleep(16.0)
-        if "--wade" not in argv or len(names) < len(M["views"]):
+        if "--wade" not in argv or "--views" in argv or len(names) < len(M["views"]):
             for n in names:
                 if n in M["views"]:
                     g.send([command(M["views"][n])])
                     time.sleep(7)
                     out.append(g.shot("water2_%s_%s" % (name, n)) or "no screenshot: " + n)
         if "--wade" in argv:
-            F = M["ford"]
+            F = M["beach"] if "--beach" in argv else M["ford"]
+            tagw = "beach" if "--beach" in argv else "wade"
             (ax, ay), (bx, by) = F["a"], F["b"]
             # twelve swordsmen put on the near bank, sent to the far one and back
             g.send(["vl.AIForce 1 off", "vl.Spawn Swordsman %.0f %.0f 12" % (ax * 100, -ay * 100), command(F["rts"])])
             time.sleep(3)
             g.send(["vl.Order swordsmen %.0f %.0f run" % (bx * 100, -by * 100)])
             time.sleep(5.0)
-            out.append(g.shot("water2_%s_wade_rts" % name) or "no screenshot: wade_rts")
+            out.append(g.shot("water2_%s_%s_rts" % (name, tagw)) or "no screenshot: wade_rts")
             g.send([command(F["battle"])])
             time.sleep(2.5)
-            out.append(g.shot("water2_%s_wade_battle" % name) or "no screenshot: wade_battle")
+            out.append(g.shot("water2_%s_%s_battle" % (name, tagw)) or "no screenshot: wade_battle")
             g.send(["vl.Order swordsmen %.0f %.0f run" % (ax * 100, -ay * 100), command(F["close"])])
             time.sleep(5.0)
-            out.append(g.shot("water2_%s_wade_close" % name) or "no screenshot: wade_close")
+            out.append(g.shot("water2_%s_%s_close" % (name, tagw)) or "no screenshot: wade_close")
             g.send(["vl.Water2Info", "vl.WaterFX wade"])
             time.sleep(1.0)
             if "--stat" in argv:
-                for on in (1, 0, 1):
-                    g.send(["vl.Water2 %d" % on, command(F["rts"]), "vl.Order swordsmen %.0f %.0f run" % ((ax, bx)[on] * 100, -(ay, by)[on] * 100)])
-                    time.sleep(5.0)
-                    g.send(["vl.Perf"])
+                # the frame while they wade: the RTS view with the effects on and off, the close view with the simulations on and off
+                k = 0
+                for view, cmds in (("rts", ["vl.Water2 1"]), ("rts", ["vl.Water2 0"]), ("close", ["vl.Water2 1", "vl.Water2.Fluids 2"]), ("close", ["vl.Water2.Fluids 0"])):
+                    k += 1
+                    g.send(cmds + [command(F[view]), "vl.Order swordsmen %.0f %.0f run" % ((bx, ax)[k % 2] * 100, -(by, ay)[k % 2] * 100)])
+                    time.sleep(7.0)
+                    g.send(["vl.Perf", "vl.Water2Info"])
                     time.sleep(1.0)
         for p in out:
             print(p)

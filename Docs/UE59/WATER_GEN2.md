@@ -25,7 +25,7 @@ generation reads `/Game/FX/water`'s lace texture and particle materials as they 
 
 | Part | What | Where |
 |---|---|---|
-| The surface | A body of Unreal's Water System (`AWaterBodyCustom` `W2_Water`, a `WaterZone`) on the plan's own water mesh: every pool flat at its level, the lake, the sea, the falls' faces. A second one, `W2_WaterFar`, for the water beyond the map | `Tools/ue59/water2_bodies.py` |
+| The surface | A body of Unreal's Water System (`AWaterBodyCustom` `W2_Water`, a `WaterZone`) on the plan's own water, `SM_<Map>Water2`: every pool flat at its level, the lake, the sea, the falls' faces; a step of level of 30 cm or less (a reach comes down by many of 12.5 cm) is a slope, not a face (as faces they drew as white lines across the river). A second body, `W2_WaterFar`, for the water beyond the map | `Tools/ue59/water2_plan.py` (the quads), `water2_bodies.py` (the bake, the bodies) |
 | The water | `M_W2_Water`: Single Layer Water. Clear: the bed is seen through the shallows and goes as the water deepens (absorption and scattering per cm), so shallow-to-deep is the real bed's depth | `Tools/ue59/water2_materials.py` |
 | Foam and wash | The same material's top layer (lit by the sun and the moon): a lace line wherever the water meets anything (the scene's depth), a soft band along the shore, thin sheets of foam running in to the shore one after another on open water, streaks carried by a river's current, white water down the falls' faces | the same |
 | What kind of water | `UVLWaterLook`'s shore map (distance to the shore, how open the water is, the way a river runs), measured when the map opens from the game's own block sheet, handed to the bodies' material | `VLWaterLook.cpp` |
@@ -38,6 +38,11 @@ generation reads `/Game/FX/water`'s lace texture and particle materials as they 
 **The game's truth is unchanged**: the block sheet actor tagged `Water` (`SM_Valley2Water`, `SM_HighcliffWater`) stays in the
 level with its collision for the grid's, the fog's and the shore map's queries, and is only not drawn (as `L_Valley`'s).
 The Water System's bodies have no collision and no tag.
+
+**Silhouettes.** A unit hidden by something shows through as a silhouette (`M_Silhouette`: the scene's depth before the
+unit's custom depth). Clear water over a wading unit's legs is not hiding them, so on a second-generation map the
+bodies write custom depth too, with the stencil that is never shown (2): no silhouette under the water, everything
+over it as before (`UVLWaterLook::Build`). `M_Silhouette` itself is untouched.
 
 **Why a Custom body** and not River / Lake / Ocean bodies (tried first): a spline river cannot be a stair of flat pools
 with falls, a lake cannot have a cliff in it, and with no Landscape the zone's water mesh draws nothing while a body's
@@ -55,7 +60,16 @@ the game says it is.
 - **A lake or sea shore**: a wading strip of two 50 cm columns (25 cm, then 50 cm deep), **1.0 m wide**, then a drop to
   1.25 m at once and on down to the deep. The drop is more than a unit's step, so the ground agrees with the wall
   `wading` puts there.
+- **A beach** (Highcliff's coast) comes down to the waterline: within 5 m of the water, ground no higher than 2.6 m is at
+  most 25 cm over the sea at the waterline and a quarter slab more a column inland (1 in 2, in slab steps); cliffs are
+  left. Off the strip the seabed is a shelf (22 cm a metre from 1.25 m) before it is deep, so the shallows read
+  turquoise and darken outwards.
 - `Tools/ue59/water2_plan.py <map> --check` measures a map's record against this.
+  Lanternwick Falls: 44,627 wading cells, 17,640 deep, none between; the lake's strip edge 1.00 m out.
+  Highcliff Reach: 23,263 wading, 113,964 deep, none between; the sea's and the lake's strip edges 1.00 m out.
+- Checked in the game with the `wading` agent's rules (its commit on a local test branch): a platoon of twelve crossed
+  Lanternwick Falls' west arm and Highcliff's lower river from bank to bank; sent into Highcliff's sea from its west
+  beach it stopped in the strip at the waterline.
 
 ## Building it
 
@@ -74,6 +88,21 @@ python Tools/water2_probe.py valley2 [--wade] [--stat]                        # 
 
 `MODE='clear'` of `water2_bodies.py` takes the bodies out and draws the block sheet again.
 
+## Open (9 Dec)
+
+- **The simulation's picture is not confirmed.** `NS_W2_FluidRipples` runs (made near the camera, two at most, let go
+  when the waders leave; `vl.Water2Info` counts them) and its normals' target is handed to the water's material. The
+  first try drew the patch as a dark square (the target held something other than a calm surface's normals), so the
+  material now takes only unit normals that face up and bounds their slope (`SimSlope`, `SimMax`); no close picture
+  since shows the square, and none shows its waves beyond doubt either. To look at: a first-person walk through a
+  river; `vl.Water2.Fluids 0` is the particles alone.
+- **Two dry pits beside Highcliff's west and south beaches** (round -188, -118 and -119, -187 m; about 150 m2 each,
+  up to 8 m under the sea's level, joined to the sea): the plan's third pass left them dry. They should be sea: in
+  `highcliff_plan.py`'s coast block take every dry column under the sea's level that is joined to the sea (a flood
+  from it), not only those within 3 m, then bake and build again.
+- **The frame was measured on a busy machine** (other agents' games on the same GPU): see the budget.
+- The far water (`SM_<Map>WaterFar`) has the block sheet's small steps still (beyond the map: scenery).
+
 ## The budget (big battles)
 
 - **The surface**: one Single Layer Water draw a body; the foam is the same pixel shader (three lace samples and the
@@ -87,3 +116,11 @@ python Tools/water2_probe.py valley2 [--wade] [--stat]                        # 
   `vl.Water2.Sim` (32 m) of the camera, let go 2.5 s after the last wader leaves the patch. In the RTS view there is
   none: the particles are the fallback. `vl.Water2.Fluids 0`: never.
 - `vl.Water2 0` switches all of it off (the surface stays); `vl.Water2Info` logs what was drawn.
+- **Measured** (`Tools/water2_probe.py valley2 --wade --stat`, the RTS view 110 m over the west arm's ford, 1672 x 941):
+  with the new surface and its ten falls running and nobody in the water **60 fps: game 3.0 to 3.5 ms, draw 6.8 to
+  7.3 ms, GPU 4.9 ms** (the one reading taken while nothing else ran on the machine). Every later reading, with the
+  effects on or off alike, was taken while other agents' games shared the GPU (5 to 15 fps, GPU 50 to 190 ms in the same
+  view with `vl.Water2 0` too), so the troops' effects could not be told apart from the noise. By count: twelve
+  swordsmen crossing drew 13 near splashes, 51 ripples and 20 step-in splashes in about 12 s, each a one-shot of one
+  to nine particles; at the caps (near 30, mid 36, far 24 a second, lives about a second) that is at most some 90 live
+  one-shots and 250 particles however large the army. To be measured again alone.
