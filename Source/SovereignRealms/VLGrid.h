@@ -198,6 +198,15 @@ public:
 
 	/** Draws the nodes round a point for a while (green open, yellow beside a wall): vl.Grid. */
 	void DebugDraw(const FVector& Around, float Radius, float Seconds) const;
+	/**
+	 * (2026-12-09, Highcliff's east bridge: troops could not cross it, its island end landing on a terrace boxed in by
+	 * a 2 to 4 m rise with no ramp) Is every bridge of the level (an actor tagged Name:Bridge) a way over? For each: the
+	 * walk from the ground 8 m past one end to 8 m past the other, against the straight line; a walk more than twice
+	 * as long plus 20 m (or none) means an end does not land on the ground round it, and the end whose ground is far
+	 * round from the deck is named. Logs a line per bridge (a warning when cut); returns how many are cut. Run when
+	 * the grid is built (not in a Shipping build) and by vl.Bridges.
+	 */
+	int32 CheckBridges();
 	float GetCellSize() const { return Cell; }
 	/** The ground the grid covers (the level's terrain), world XY. */
 	FBox2D GetBounds() const { return FBox2D(Origin, Origin + FVector2D(float(DimX), float(DimY)) * Cell); }

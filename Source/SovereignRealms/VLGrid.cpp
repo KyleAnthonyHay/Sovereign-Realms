@@ -204,7 +204,9 @@ void UVLGrid::Build()
 	Anchors.Reset();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		if (It->IsA<APawn>())
+		// (pawns, and the edge wall of an earlier Build: it is built again from this grid, after it. Its boxes block
+		// pawns, so the capsule test would take the cells beside it out and the next wall would creep inward)
+		if (It->IsA<APawn>() || *It == EdgeWall.Get())
 		{
 			Params.AddIgnoredActor(*It);
 			continue;
@@ -366,6 +368,115 @@ void UVLGrid::Build()
 	BuildWaterWall();
 	BuildTrapWall();
 	BuildEdgeWall();
+#if !UE_BUILD_SHIPPING
+	CheckBridges();         // (a bridge that is no way over shows in the log of every test run: vl.Bridges)
+#endif
+}
+
+int32 UVLGrid::CheckBridges()
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsBuilt())
+	{
+		return 0;
+	}
+	constexpr float Out = 800.f;        // how far past each end the ground is taken
+	// the walk between two nodes (2D, by the route's corners); false: none, or it stops short of To
+	auto Walk = [this](int32 From, int32 To, float& OutLen)
+	{
+		TArray<FVector> Path;
+		const FVector S = NodePos(From), G = NodePos(To);
+		OutLen = 0.f;
+		if (!FindPath(S, G, Path) || Path.Num() == 0)
+		{
+			return false;
+		}
+		FVector Prev = S;
+		for (const FVector& P : Path)
+		{
+			OutLen += FVector::Dist2D(Prev, P);
+			Prev = P;
+		}
+		return FVector::Dist2D(Prev, G) < 150.f && FMath::Abs(Prev.Z - G.Z) < 150.f;
+	};
+	auto Far = [](float Len, float Straight) { return Len > Straight * 2.f + 2000.f; };
+	int32 Num = 0, Cut = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("Name:Bridge")))
+		{
+			continue;
+		}
+		const UStaticMeshComponent* SMC = It->FindComponentByClass<UStaticMeshComponent>();
+		if (!SMC || !SMC->GetStaticMesh())
+		{
+			continue;
+		}
+		++Num;
+		// its long axis (the mesh's box, turned and scaled with it), its ends at the middle of the deck's line
+		const FBox Local = SMC->GetStaticMesh()->GetBoundingBox();
+		const FTransform& Xf = SMC->GetComponentTransform();
+		const FVector Scale = Xf.GetScale3D().GetAbs();
+		const FVector Ext = Local.GetExtent();
+		const bool bAlongX = Ext.X * Scale.X >= Ext.Y * Scale.Y;
+		const FVector Top(Local.GetCenter().X, Local.GetCenter().Y, Local.Max.Z);
+		const FVector Half = bAlongX ? FVector(Ext.X, 0.f, 0.f) : FVector(0.f, Ext.Y, 0.f);
+		const FVector EndA = Xf.TransformPosition(Top - Half), EndB = Xf.TransformPosition(Top + Half), Mid = Xf.TransformPosition(Top);
+		const FVector2D Dir = FVector2D(EndB - EndA).GetSafeNormal();
+		const FString Name = FString::Printf(TEXT("%s (%s) at (%.0f, %.0f)"), *It->GetName(), *SMC->GetStaticMesh()->GetName(), Mid.X, Mid.Y);
+		// the deck: the floor nearest the top of its middle (the parapets' tops are a metre over it, the water far under)
+		const int32 Deck = NearestNode(Mid, 6);
+		if (Deck == INDEX_NONE || FMath::Abs(Nodes[Deck].Z - Mid.Z) > 400.f || FVector::Dist2D(NodePos(Deck), Mid) > 250.f)
+		{
+			++Cut;
+			UE_LOG(LogSovereignRealms, Warning, TEXT("GRID bridge %s: CUT, no floor a unit stands on in the middle of its deck (its collision? something on it?)"), *Name);
+			continue;
+		}
+		const float DeckZ = Nodes[Deck].Z;
+		auto Past = [&](const FVector& End, float Sign)
+		{
+			return NearestNode(FVector(End.X + Dir.X * Sign * Out, End.Y + Dir.Y * Sign * Out, DeckZ), 8);
+		};
+		const int32 A = Past(EndA, -1.f), B = Past(EndB, 1.f);
+		if (A == INDEX_NONE || B == INDEX_NONE)
+		{
+			++Cut;
+			UE_LOG(LogSovereignRealms, Warning, TEXT("GRID bridge %s: CUT, no ground %.0f m past its %s end"), *Name, Out / 100.f, A == INDEX_NONE ? TEXT("first") : TEXT("second"));
+			continue;
+		}
+		const float Straight = FVector::Dist2D(NodePos(A), NodePos(B));
+		float Len = 0.f;
+		if (Walk(A, B, Len) && !Far(Len, Straight))
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("GRID bridge %s: a way over (%.1f m walked from %.0f m past one end to as far past the other, %.1f m straight)"),
+				*Name, Len / 100.f, Out / 100.f, Straight / 100.f);
+			continue;
+		}
+		++Cut;
+		// which end does not land: the one whose ground is far round (or out of reach) from the deck
+		FString Ends;
+		for (int32 E = 0; E < 2; ++E)
+		{
+			const int32 To = E == 0 ? A : B;
+			const FVector End = E == 0 ? EndA : EndB;
+			float L = 0.f;
+			const bool bWalk = Walk(Deck, To, L);
+			if (!bWalk || Far(L, FVector::Dist2D(NodePos(Deck), NodePos(To))))
+			{
+				const FVector G = NodePos(To);
+				Ends += FString::Printf(TEXT("; the end at (%.0f, %.0f, deck %.0f) does not land: the ground %.0f m past it, (%.0f, %.0f, %.0f), is %s from the deck"),
+					End.X, End.Y, DeckZ, Out / 100.f, G.X, G.Y, G.Z, bWalk ? *FString::Printf(TEXT("%.0f m round"), L / 100.f) : TEXT("out of reach"));
+			}
+		}
+		UE_LOG(LogSovereignRealms, Warning, TEXT("GRID bridge %s: CUT, %s from %.0f m past one end to as far past the other (%.1f m straight)%s"),
+			*Name, Len > 0.f ? *FString::Printf(TEXT("%.0f m round"), Len / 100.f) : TEXT("no walk"), Out / 100.f, Straight / 100.f,
+			Ends.IsEmpty() ? TEXT("; both ends reach the deck: the ground past them is cut off elsewhere") : *Ends);
+	}
+	if (Num > 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("GRID bridges: %d of %d a way over (vl.Bridges)"), Num - Cut, Num);
+	}
+	return Cut;
 }
 
 void UVLGrid::BuildEdgeWall()
@@ -1161,7 +1272,8 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLGridArea), true);
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		if (It->IsA<APawn>() || It->ActorHasTag(TEXT("Water")) || *It == WaterWall.Get())
+		// (the edge wall too, as the water wall: built from the grid, never part of what it samples)
+		if (It->IsA<APawn>() || It->ActorHasTag(TEXT("Water")) || *It == WaterWall.Get() || *It == EdgeWall.Get())
 		{
 			Params.AddIgnoredActor(*It);
 			continue;
@@ -3295,6 +3407,15 @@ bool UVLGrid::RouteOff(const FVector& Start, int32 Node, const FVector& Goal, TA
 
 namespace
 {
+	FAutoConsoleCommandWithWorld CmdBridges(TEXT("vl.Bridges"), TEXT("vl.Bridges: is every bridge of the level (tagged Name:Bridge) a way over in the path grid? A line each; a CUT one names the end that does not land"),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (UVLGrid* Grid = UVLGrid::Get(World); Grid && Grid->EnsureBuilt())
+			{
+				Grid->CheckBridges();
+			}
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdDeadZones(TEXT("vl.DeadZones"), TEXT("vl.DeadZones [draw]: log every piece of ground off the map that a unit can still drop onto from the map and cannot walk back from (TRAP: no way out, fenced by the trap wall unless vl.TrapWall 0; LEDGE: left by another drop, which routes use); draw: mark them for 60 s"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
