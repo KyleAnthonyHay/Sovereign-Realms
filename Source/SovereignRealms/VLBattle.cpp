@@ -3019,6 +3019,35 @@ void UVLBattle::PermittedArea(const AVLKing* U, FVector& OutCentre, float& OutRa
 		: (U->Stance == EVLStance::Defensive ? GuardRadius(U) : VLRules::AggressiveLeash);
 }
 
+bool UVLBattle::HasFoeToFight(const AVLKing* U) const
+{
+	const UVLCommand* Command = UVLCommand::Get(this);
+	if (!U || !Command || !U->IsAlive() || !UVLCommand::CanAttack(U) || U->IsSiege())
+	{
+		return false;
+	}
+	// (as its own picks in TickAutoCombat: what it notices, within its stance's area, its ward's, its leader's)
+	const UVLArcherCombat* Bow = UVLArcherCombat::For(const_cast<AVLKing*>(U), false);
+	const float Range = U->IsGarrisoned() ? (Bow ? Bow->TowerRange : 0.f) : (U->IsHolding() ? (Bow ? Bow->Range : 240.f) : U->KindRules().Acquire);
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const bool bFollows = Command->FollowedBy(U) != nullptr;
+	return PickFoe(U, Range, false, false, [this, Command, bFollows, U, Now](const AActor* T)
+	{
+		float Leash = 0.f;
+		if (const AActor* Ward = Command->GuardWardOf(U, &Leash))
+		{
+			const AVLKing* WardUnit = Cast<AVLKing>(Ward);
+			const FVector WardAt = WardUnit ? WardUnit->GetFeet() : Ward->GetActorLocation();
+			const bool bStruck = Now - U->LastStruckTime < 3.0 && U->LastStruckBy.Get() == T;
+			if (DistanceTo(T, WardAt) > Leash * (bStruck ? 1.8f : 0.85f))
+			{
+				return false;
+			}
+		}
+		return CanPursue(U, T) && (!bFollows || Command->FollowAllowsFight(U, T));
+	}) != nullptr;
+}
+
 bool UVLBattle::IsObeyingMove(const AVLKing* U)
 {
 	return U && U->bMoveOrder && U->HasOrder() && !U->bAttackMove && !U->IsGarrisoned();
@@ -3340,7 +3369,11 @@ void UVLBattle::TickAutoCombat(float Dt)
 			const float ToFoe = DistanceTo(Current, U->GetFeet());
 			// GUARD: it stops and goes back once it or its foe is out of its guard area (GuardRadius round its anchor);
 			// HOLD: once the foe is out of its weapon's reach (it never walks after one)
-			const bool bOutOfArea = bDefensive && (!IsInPermittedArea(U, U->GetFeet(), 300.f) || !CanPursue(U, Current));
+			// (2026-12-09: itself outside its area only counts once it stands and its foe, one it may go for, is out of its
+			// weapon's reach: on its way to a place to strike it from, which its approach keeps within the area, it is
+			// walking back in, and at its foe's side it fights on, at the edge of its area)
+			const bool bAtFoe = ToFoe <= (U->IsRanged() ? BowReach : Reach * 1.25f);
+			const bool bOutOfArea = bDefensive && (!CanPursue(U, Current) || (!U->HasOrder() && !bAtFoe && !IsInPermittedArea(U, U->GetFeet(), 300.f)));
 			const bool bHoldLetGo = U->IsHolding() && ToFoe > Reach * 1.25f;
 			// RETALIATION on a walk (below): it fought back on an interruptible move; once the foe is out of its sight
 			// (and has not struck it for 2 s), or it has gone its stance's leash from where it broke off, it walks on
@@ -3386,13 +3419,19 @@ void UVLBattle::TickAutoCombat(float Dt)
 			}
 			// (one on an attack-move, following, guarding or on a chain: its order brings it back, not its post)
 			const bool bFree = !U->bAttackMove && !U->IsGarrisoned() && !Command->FollowedBy(U) && !Command->GuardWardOf(U) && !Command->HasChain(U);
-			// back to its post: straight there (ReturnToPost; the owner, 2026-11-30: no attack-move, no stopping to fight)
+			// back to its post: straight there (ReturnToPost; the owner, 2026-11-30: no attack-move, no stopping to fight).
+			// NOT WHILE THERE IS STILL A FIGHT FOR IT (the owner, 2026-12-09: "troops are kinda stupid still ... they will
+			// WALK back to their way point"): a foe it may go for left within its area (HasFoeToFight), it lets this one go
+			// and takes that one up at the next look; only with none left does it walk back
 			if (bOutOfArea)
 			{
 				Command->StopAttack(U);
 				U->bAutoAttack = false;
 				Assign.Set(U, nullptr);
-				ReturnToPost(U);
+				if (!HasFoeToFight(U))
+				{
+					ReturnToPost(U);
+				}
 			}
 			// holding its ground: it lets go of a foe that is no longer in reach, and steps back to where it stood
 			else if (bHoldLetGo && !U->IsGarrisoned())
@@ -3405,13 +3444,18 @@ void UVLBattle::TickAutoCombat(float Dt)
 					ReturnToPost(U);
 				}
 			}
-			// an aggressive one gone too far from where it took the fight up: back there (not while it is being struck)
-			else if (U->Stance == EVLStance::Aggressive && bFree && FromPost > VLRules::AggressiveLeash && Now - U->LastStruckTime > 2.0)
+			// an aggressive one gone too far from where it took the fight up: back there (not while it is being struck).
+			// (2026-12-09: not while its foe is still within its area: its approach keeps to the area, so it fights on
+			// from inside it; nor while another foe is: that one at the next look, HasFoeToFight)
+			else if (U->Stance == EVLStance::Aggressive && bFree && FromPost > VLRules::AggressiveLeash && Now - U->LastStruckTime > 2.0 && !CanPursue(U, Current))
 			{
 				Command->StopAttack(U);
 				U->bAutoAttack = false;
 				Assign.Set(U, nullptr);
-				ReturnToPost(U);
+				if (!HasFoeToFight(U))
+				{
+					ReturnToPost(U);
+				}
 			}
 			// (a hard-to-notice foe, the Spy, slips away at its share of that distance)
 			else if (ToFoe > FMath::Max(Sight * VLRules::ChaseLetGo, BowReach * 1.2f) * (CurrentUnit ? CurrentUnit->KindRules().Notice : 1.f)
@@ -3420,9 +3464,9 @@ void UVLBattle::TickAutoCombat(float Dt)
 				Command->StopAttack(U);
 				U->bAutoAttack = false;
 				Assign.Set(U, nullptr);
-				if (bFree && FromPost > 600.f)
+				if (bFree && FromPost > 600.f && !HasFoeToFight(U))
 				{
-					ReturnToPost(U);        // (and back to where it took the fight up, not on to the next foe from there)
+					ReturnToPost(U);        // (and back to where it took the fight up; a foe left within its area first, 2026-12-09)
 				}
 			}
 			continue;

@@ -889,7 +889,24 @@ bool UVLSwordsmanCombat::ApproachPoint(const AVLKing* Unit, const AActor* Goal, 
 	float AreaRadius = -1.f;
 	Battle->PermittedArea(Unit, AreaAt, AreaRadius);
 	const FVector2D ToGoal = FVector2D(bWalls ? Wall : Centre) - FVector2D(AreaAt);
-	const FVector2D Edge = FVector2D(AreaAt) + ToGoal.GetSafeNormal() * FMath::Min(float(ToGoal.Size()), FMath::Max(AreaRadius, 0.f) + AreaSlack);
+	FVector2D Edge = FVector2D(AreaAt) + ToGoal.GetSafeNormal() * FMath::Min(float(ToGoal.Size()), FMath::Max(AreaRadius, 0.f) + AreaSlack);
+	if (bWalls && !Ship)
+	{
+		// A BUILDING: the point of its walls nearest the AREA's centre, not the one nearest the unit (2026-12-09, "if there
+		// is a building close to them in the middle of a battle they will WALK back"). UVLBattle::CanPursue lets it go
+		// for a building by the building's nearest point to the area; measured from the wall on the unit's side (a big
+		// building, the unit beyond it or along it) the area's edge was often out of a blow's reach of the walls, so it
+		// let go of a building it had just been allowed, and walked all the way back to its post in mid-battle. A step out
+		// from that point towards the centre (as the slots: 80 cm), or the area's edge on that line.
+		FVector Near;
+		Battle->DistanceTo(Goal, AreaAt, &Near);
+		const FVector2D ToNear = FVector2D(Near) - FVector2D(AreaAt);
+		const float D = ToNear.Size();
+		if (D > 1.f)
+		{
+			Edge = FVector2D(AreaAt) + ToNear / D * FMath::Min(FMath::Max(D - 80.f, 0.f), FMath::Max(AreaRadius, 0.f) + AreaSlack);
+		}
+	}
 	const FVector P(Edge.X, Edge.Y, Me.Z);
 	const float Gap = Ship ? Ship->HullDistance(P) - (VLRules::MeleeShipReach - BlowReach)
 		: bWalls ? FMath::Max(0.f, Battle->DistanceTo(Goal, P) - VLRules::MeleeBuildingPad) + 100.f
@@ -913,11 +930,13 @@ void UVLSwordsmanCombat::LetGo(AVLKing* Unit, const AActor* Goal)
 	}
 	Stop();
 	// (as UVLBattle's leash: a free unit away from its post walks straight back to it; one fighting back on an order or
-	// on a walk takes that up again on the battle's next look, TickAutoCombat)
+	// on a walk takes that up again on the battle's next look, TickAutoCombat. Not while a foe it may go for is left
+	// within its area, other than this one: it takes that one up at the next look, UVLBattle::HasFoeToFight, 2026-12-09)
 	UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLCommand* Command = UVLCommand::Get(this);
 	if (Battle && Command && !Unit->HasOrder() && !Unit->bAttackMove && !Unit->IsGarrisoned() && !Command->HasSavedAttack(Unit) && !Command->HasSavedWalk(Unit)
-		&& !Command->FollowedBy(Unit) && !Command->GuardWardOf(Unit) && !Command->HasChain(Unit) && FVector::Dist2D(Unit->GetFeet(), Unit->Post) > 600.f)
+		&& !Command->FollowedBy(Unit) && !Command->GuardWardOf(Unit) && !Command->HasChain(Unit) && FVector::Dist2D(Unit->GetFeet(), Unit->Post) > 600.f
+		&& !Battle->HasFoeToFight(Unit))
 	{
 		Unit->bAutoAttack = false;
 		Battle->ReturnToPost(Unit);

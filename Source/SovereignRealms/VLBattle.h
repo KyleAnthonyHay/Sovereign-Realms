@@ -746,9 +746,15 @@ public:
 	 * back. It walks straight to its post (Post): no attack-move, nothing of its own (fighting back, coming to help, a
 	 * foe in sight) stops it or turns it aside; an archer shoots on the way (UVLArcherCombat::SetMoveTarget) without
 	 * stopping. Any other order ends it. IsReturningToPost: it is on that walk now.
+	 * (2026-12-09, "troops are kinda stupid still": it is only sent back once nothing is left for it to fight within its
+	 * permitted area, HasFoeToFight; a foe still there is taken up instead, by the next look of TickAutoCombat.)
 	 */
 	void ReturnToPost(AVLKing* Unit);
 	bool IsReturningToPost(const AVLKing* Unit);
+	/** Is there a foe (a troop, a ship or a building, as its own picks have them: PickFoe) within what it notices that
+	 *  it may go for of its own accord (its permitted area, its ward, its leader), other than one it has just given up
+	 *  on? A unit that lets a fight go is sent back to its post only when there is none (ReturnToPost). */
+	bool HasFoeToFight(const AVLKing* Unit) const;
 	/** On its commander's plain move, and obeying it (AVLKing::bMoveOrder; the owner, 2026-12-09): no fight of its own
 	 *  takes it off its way. */
 	static bool IsObeyingMove(const AVLKing* Unit);

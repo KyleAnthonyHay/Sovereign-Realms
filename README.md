@@ -1843,10 +1843,18 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   helps nobody until that foe falls; an archer turns on whoever attacks her, within her bow's reach,
   from where she stands. **The response radius** (`VLRules::ResponseRadius`, 14 m; it was a 12 m call for help that
   sent friends at a striker at any distance): friends within it of an ally personally attacked (struck; helpers never call more helpers) come to its help, spread over the attackers, idle or on a
-  plain move of loose units (they walk on after), platoon or not (never one on an attack order: the order comes first), against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
+  walk of their own (a regroup, a follower's step: they walk on after), platoon or not (never one on an attack order: the order comes first), against an attacker within what they notice (34.6 m for a blade, an archer her bow's reach),
   keeping their guard limits; troops within it of a building that is struck come to its defence. A troop **walking
-  back to its post** (`UVLBattle::ReturnToPost`) and a group **moving in a formation** (`UVLCommand::IsFormationMarch`)
-  keep their course: no fighting back, no chase, no help; their archers shoot on the move. An idle troop with no foe in
+  back to its post** (`UVLBattle::ReturnToPost`), a group **moving in a formation** (`UVLCommand::IsFormationMarch`)
+  and **any plain move the player (or the commander, dev control, the joining player) gave** (`AVLKing::bMoveOrder`,
+  `UVLBattle::IsObeyingMove`; the owner, 2026-12-09: "if i tell a troop to go south and it gets attacked it TURNS
+  around and chases") keep their course: no fighting back, no chase, no help; their archers shoot on the move without
+  stopping. On arrival the stance takes over again from the new post; an attack-move is the move that fights. A troop
+  in a fight of its own is sent back to its post only once **nothing is left for it to fight** within its permitted
+  area (`UVLBattle::HasFoeToFight`, 2026-12-09: "if there is a building close to them in the middle of a battle they
+  will WALK back"); a foe still there is taken up instead. A swordsman's place to strike a building from, at the edge
+  of its area, is measured from the wall nearest the area's centre (`UVLSwordsmanCombat::ApproachPoint`), as the area
+  test itself is. An idle troop with no foe in
   its reach goes for the foe of a friend fighting within its reach (up to 10 m beyond it). Sight (the Spy's notice; the fog of war's kind scale, see *Fog of war*) stays 16.9 /
   19.5 m. Stance per platoon or unit (G): Aggressive (40 / 42 m; lets a chase go at 1.5 times that unless struck, and
   goes no further than 50 m from its post, `VLRules::AggressiveLeash`: then, and after letting a chase go, it walks
@@ -1858,7 +1866,7 @@ first draft's, the voxel troops keeping their own swing (1.25 s) and shot (2.4 s
   back to its post). The **post** is the unit's anchor:
   set where the player last put it (a move order, Stop, Hold, the stance set there), never moved by a fight or a help
   (the owner, 2026-11-30); one place decides where a unit may go of its own accord, `UVLBattle::IsInPermittedArea`. Units on an
-  attack-move, following, guarding or on a chain of orders are brought back by that order instead of a post. A plain move ignores foes (a march too, until it arrives); a left or right
+  attack-move, following, guarding or on a chain of orders are brought back by that order instead of a post. A plain move ignores foes, even one that strikes it (a march too, until it arrives); a left or right
   click on a foe's unit or building attacks it. Swordsmen run a moving foe down (a fresh route every 0.6 s, each to its own slot
   round it; an approach that makes no headway tries another slot and after four gives the foe up, which its own picks
   then pass over for 5 s: `UVLSwordsmanCombat::CannotReach` in `UVLBattle::PickFoe`) and go for a building's walls; in a
