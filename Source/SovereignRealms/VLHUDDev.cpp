@@ -1,6 +1,7 @@
 // The Test World's dev tools panel (the owner, 2026-12-03; UVLDevTools, VLDevTools.h): a small DEV button under the
 // pause and help buttons (top right) and, open, a compact panel under it. F10 toggles it. Only in a Test World, never in
-// a multiplayer match. Every button is also a vl.Dev.* console command.
+// a multiplayer match. Every button is also a vl.Dev.* console command. Its CONTROL row (F7) plays the enemy's kingdom,
+// or both (UVLDevTools::SetControl); while it does, a coloured frame round the view and a tag under the DEV chip say so.
 #include "VLHUD.h"
 #include "VLHUDStyle.h"
 #include "SovereignRealms.h"
@@ -30,6 +31,39 @@ void AVLHUD::DrawDevPanel()
 		Dev->bPanelOpen = !Dev->bPanelOpen;
 		UE_LOG(LogSovereignRealms, Log, TEXT("dev: panel %s (F10)"), Dev->bPanelOpen ? TEXT("open") : TEXT("closed"));
 	}
+	if (PCtrl && Base == EVLScreen::None && PCtrl->WasInputKeyJustPressed(EKeys::F7))
+	{
+		Dev->SetControl(EVLControl((int32(Dev->GetControl()) + 1) % 3));      // Player > Enemy > Both > Player
+		Click();
+	}
+	// ---- whose side is played (dev control): a frame round the view in its colour, and a tag under the DEV chip (under
+	// the panel while it is open)
+	const EVLControl Control = Dev->GetControl();
+	const bool bControlTag = Control != EVLControl::Player;
+	const FLinearColor ControlCol = Control == EVLControl::Enemy ? Refuse : PatrolViolet;
+	auto ControlTag = [&](float TagY)
+	{
+		if (!bControlTag || !DevChipRect.bIsValid)
+		{
+			return;
+		}
+		const float T = FMath::Max(2.f, U(3.f));
+		const FLinearColor Edge(ControlCol.R, ControlCol.G, ControlCol.B, 0.8f);
+		Fill(0.f, 0.f, View.X, T, Edge);
+		Fill(0.f, View.Y - T, View.X, T, Edge);
+		Fill(0.f, 0.f, T, View.Y, Edge);
+		Fill(View.X - T, 0.f, T, View.Y, Edge);
+		const FString Head = Control == EVLControl::Enemy ? FString(TEXT("CONTROLLING: ENEMY")) : FString(TEXT("CONTROLLING: BOTH SIDES"));
+		const FString Sub = FString::Printf(TEXT("%s%s  ·  F7"), Control == EVLControl::Both ? (UVLBattle::Ctl() == UVLBattle::Mine() ? TEXT("showing yours  ·  ") : TEXT("showing the enemy's  ·  ")) : TEXT(""),
+			Dev->IsEnemyAIPaused() ? TEXT("enemy AI held") : TEXT("enemy AI running"));
+		const float TW = FMath::Max(TextSize(Head, U(14.f), Bold, U(1.5f)).X, TextSize(Sub, U(12.f)).X) + U(24.f);
+		const FBox2D Tag(FVector2D(DevChipRect.Max.X - TW, TagY), FVector2D(DevChipRect.Max.X, TagY + U(44.f)));
+		HudPanel(Tag);
+		Fill(Tag.Min.X, Tag.Min.Y, FMath::Max(2.f, U(4.f)), Tag.GetSize().Y, ControlCol);
+		Text(Head, Tag.Max.X - U(12.f), Tag.Min.Y + U(6.f), U(14.f), ControlCol, AlignRight, Bold, U(1.5f));
+		Text(Sub, Tag.Max.X - U(12.f), Tag.Min.Y + U(25.f), U(12.f), Parchment, AlignRight);
+		Block(Tag);
+	};
 	// (2026-12-07: the DEV chip is in the top right row, right of the pause button: DrawTopBar leaves its place,
 	// DevChipRect; the panel opens under it and is closed until asked for)
 	if (!DevChipRect.bIsValid)
@@ -66,7 +100,7 @@ void AVLHUD::DrawDevPanel()
 		}
 		if (B.bHover && !Dev->bPanelOpen)
 		{
-			SetTooltip(Tab, TEXT("Dev tools (F10)"), { TEXT("Time of day, resources, instant builds, fog, healing."), TEXT("Test Worlds only. Console: vl.Dev.*") });
+			SetTooltip(Tab, TEXT("Dev tools (F10)"), { TEXT("Time of day, resources, instant builds, fog, healing, and which side you control (F7)."), TEXT("Test Worlds only. Console: vl.Dev.*") });
 		}
 	}
 	if (Dev->bPanelOpen != bDevPanelOpen)
@@ -76,11 +110,12 @@ void AVLHUD::DrawDevPanel()
 	}
 	if (!Dev->bPanelOpen)
 	{
+		ControlTag(DevChipRect.Max.Y + U(8.f));
 		return;
 	}
 	// ---- the panel
 	const float RowStep = BH + Gap, HeadH = U(22.f);
-	const float PH = Pad + U(24.f) + 4.f * (HeadH + RowStep) + RowStep * 3.f + U(20.f) + Pad;
+	const float PH = Pad + U(24.f) + 5.f * (HeadH + RowStep) + RowStep * 4.f + U(20.f) + Pad;
 	const FBox2D P(FVector2D(Right - PW, DevChipRect.Max.Y + U(8.f)), FVector2D(Right, DevChipRect.Max.Y + U(8.f) + PH));
 	HudPanel(P);
 	const float LX = P.Min.X + Pad, RX = P.Max.X - Pad, IW = RX - LX;
@@ -130,10 +165,24 @@ void AVLHUD::DrawDevPanel()
 		}
 		Y += RowStep;
 	}
-	// ---- resources
+	// ---- control: whose units, buildings and resources the interface commands (UVLDevTools::SetControl)
 	{
-		const int32 Me = UVLBattle::Mine();
-		Head(TEXT("RESOURCES"), FString::Printf(TEXT("%d gold  %d food"), Battle->GetStock(Me, EVLRes::Gold), Battle->GetStock(Me, EVLRes::Food)));
+		Head(TEXT("CONTROL"), FString::Printf(TEXT("acting for %s  ·  F7"), UVLBattle::Ctl() == UVLBattle::Mine() ? TEXT("you") : TEXT("the enemy")));
+		static const TCHAR* Names[3] = { TEXT("Player"), TEXT("Enemy"), TEXT("Both") };
+		for (int32 k = 0; k < 3; ++k)
+		{
+			if (Btn(Cell(k, 3), 17 + k, Names[k], int32(Control) == k)) { Dev->SetControl(EVLControl(k)); }
+		}
+		Y += RowStep;
+		const bool bHeld = Dev->IsEnemyAIPaused();
+		const FString AI = Control == EVLControl::Player ? FString(TEXT("Enemy AI: runs (you play your side)")) : (bHeld ? FString(TEXT("Enemy AI: HELD while you control it")) : FString(TEXT("Enemy AI: running")));
+		if (Btn(FBox2D(FVector2D(LX, Y), FVector2D(RX, Y + BH)), 20, AI, bHeld && Control != EVLControl::Player)) { Dev->SetEnemyAIPaused(!bHeld); }
+		Y += RowStep;
+	}
+	// ---- resources (the controlled side's)
+	{
+		const int32 Me = UVLBattle::Ctl();
+		Head(TEXT("RESOURCES"), FString::Printf(TEXT("%s%d gold  %d food"), Me == UVLBattle::Mine() ? TEXT("") : TEXT("enemy: "), Battle->GetStock(Me, EVLRes::Gold), Battle->GetStock(Me, EVLRes::Food)));
 		if (Btn(Cell(0, 2), 10, TEXT("+1,000 gold"))) { Dev->Give(EVLRes::Gold, 1000); }
 		if (Btn(Cell(1, 2), 11, TEXT("+1,000 food"))) { Dev->Give(EVLRes::Food, 1000); }
 		Y += RowStep;
@@ -159,4 +208,5 @@ void AVLHUD::DrawDevPanel()
 		Y += RowStep;
 	}
 	Text(TEXT("console: vl.Dev.*"), LX + IW * 0.5f, Y + U(3.f), U(11.f), DimInk, AlignCentre);
+	ControlTag(P.Max.Y + U(8.f));
 }

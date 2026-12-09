@@ -113,7 +113,7 @@ void UVLCommand::Select(const TArray<AVLKing*>& Units, bool bAdd)
 	}
 	for (AVLKing* U : Units)
 	{
-		if (U && U->IsAlive() && U->Team == UVLBattle::Mine() && !U->bTowerGuard && !AVLTroopShip::Of(U))        // the player commands only their own (not a tower's own archers, nor those aboard a ship: 2026-12-01)
+		if (U && U->IsAlive() && UVLBattle::Commands(U->Team) && !U->bTowerGuard && !AVLTroopShip::Of(U))        // the player commands only their own (dev mode: the sides its control switch gives) (not a tower's own archers, nor those aboard a ship: 2026-12-01)
 		{
 			Selection.AddUnique(U);
 		}
@@ -122,7 +122,7 @@ void UVLCommand::Select(const TArray<AVLKing*>& Units, bool bAdd)
 
 void UVLCommand::Toggle(AVLKing* Unit)
 {
-	if (!Unit || Unit->IsDead() || Unit->Team != UVLBattle::Mine() || Unit->bTowerGuard)
+	if (!Unit || Unit->IsDead() || !UVLBattle::Commands(Unit->Team) || Unit->bTowerGuard)
 	{
 		return;
 	}
@@ -634,7 +634,7 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 				U->FollowPath({ P }, bRun);       // no grid in this level: straight there
 			}
 		}
-		if (Units[0]->Team == UVLBattle::Mine() && !bQuietMove)
+		if (UVLBattle::PlaysHere(Units[0]->Team) && !bQuietMove)
 		{
 			AddMarker(Ground);
 		}
@@ -663,7 +663,7 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 		Dest.Y = Ground.Y;
 	}
 
-	if (Units[0]->Team == UVLBattle::Mine() && !bQuietMove)
+	if (UVLBattle::PlaysHere(Units[0]->Team) && !bQuietMove)
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("move: ground %s lead %s (node %d region %d, main %d) dest node %d region %d at %s"), *Ground.ToCompactString(), *Units[0]->GetFeet().ToCompactString(),
 			Lead, Grid->RegionOf(Lead), Grid->MainRegion(), DestNode, Grid->RegionOf(DestNode), *Dest.ToCompactString());
@@ -808,12 +808,12 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 			}
 		}
 	}
-	if (Units[0]->Team == UVLBattle::Mine() && !bQuietMove && Centre.Num() >= 2)
+	if (UVLBattle::PlaysHere(Units[0]->Team) && !bQuietMove && Centre.Num() >= 2)
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("move: %s, %d of %d march in formation (%d points of the route)"), FormationName(Shape), InStep, Units.Num(), Centre.Num());
 	}
 	const UVLConstruction* Footprints = UVLConstruction::Get(this);
-	const bool bTell = Units[0]->Team == UVLBattle::Mine() && !bQuietMove;
+	const bool bTell = UVLBattle::PlaysHere(Units[0]->Team) && !bQuietMove;
 	int32 OnBuildings = 0, CutOff = 0;
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
@@ -851,7 +851,7 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 		Path.Add(Slot);
 		Units[i]->FollowPath(Path, bRun);
 	}
-	if (Units[0]->Team == UVLBattle::Mine() && !bQuietMove)
+	if (UVLBattle::PlaysHere(Units[0]->Team) && !bQuietMove)
 	{
 		AddMarker(Dest);
 		if (OnBuildings > 0)
@@ -974,7 +974,7 @@ int32 UVLCommand::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* Target, b
 	Ordered += UVLSwordsmanCombat::OrderAttack(Direct, Target, bRun);       // the swordsmen among them
 	Ordered += UVLArcherCombat::OrderAttack(Direct, Target, bRun);          // the archers (those on the tower shoot from it)
 	Ordered += UVLCatapultCombat::OrderAttack(Direct, Target, bRun);        // the catapults (they roll into reach and throw)
-	if (Ordered > 0 && bMarker && Units[0]->Team == UVLBattle::Mine())
+	if (Ordered > 0 && bMarker && UVLBattle::PlaysHere(Units[0]->Team))
 	{
 		AddMarker(Target->GetActorLocation());
 	}
@@ -2211,7 +2211,7 @@ void UVLCommand::OrderPatrol(const TArray<AVLKing*>& InUnits, const TArray<FVect
 	R.Id = NextRouteId++;
 	FRoute& Added = Routes.Add_GetRef(R);
 	IssueLeg(Added);
-	if (Units[0]->Team == UVLBattle::Mine())
+	if (UVLBattle::PlaysHere(Units[0]->Team))
 	{
 		AddMarker(Points[0]);
 	}
@@ -2233,7 +2233,7 @@ void UVLCommand::ExtendPatrol(const TArray<AVLKing*>& InUnits, const FVector& Po
 		return;
 	}
 	Routes[Existing].Points.Add(Point);     // they carry on where they are; the loop now runs through it too
-	if (Units.Num() > 0 && Units[0]->Team == UVLBattle::Mine())
+	if (Units.Num() > 0 && UVLBattle::PlaysHere(Units[0]->Team))
 	{
 		AddMarker(Point);
 	}
@@ -2278,7 +2278,7 @@ void UVLCommand::OrderPatrolRoute(const TArray<AVLKing*>& InUnits, const TArray<
 	R.Id = NextRouteId++;
 	FRoute& Added = Routes.Add_GetRef(R);
 	IssueLeg(Added);
-	if (Units[0]->Team == UVLBattle::Mine())
+	if (UVLBattle::PlaysHere(Units[0]->Team))
 	{
 		AddMarker(Points[0]);
 	}
@@ -2374,7 +2374,7 @@ void UVLCommand::OrderAttackMove(const TArray<AVLKing*>& InUnits, const FVector&
 		if (Existing != INDEX_NONE)
 		{
 			Routes[Existing].Points.Add(Ground);
-			if (Units[0]->Team == UVLBattle::Mine())
+			if (UVLBattle::PlaysHere(Units[0]->Team))
 			{
 				AddMarker(Ground);
 			}
@@ -2388,7 +2388,7 @@ void UVLCommand::OrderAttackMove(const TArray<AVLKing*>& InUnits, const FVector&
 			Item.Ground = Ground;
 			Item.bRun = bRun;
 			QueueChainItem(Units, Item, Shape, nullptr);
-			if (Units[0]->Team == UVLBattle::Mine())
+			if (UVLBattle::PlaysHere(Units[0]->Team))
 			{
 				AddMarker(Ground);
 			}
@@ -2397,7 +2397,7 @@ void UVLCommand::OrderAttackMove(const TArray<AVLKing*>& InUnits, const FVector&
 	}
 	ClearStanding(Units);
 	StartAttackMoveRoute(Units, Ground, bRun, Shape);
-	if (Units[0]->Team == UVLBattle::Mine())
+	if (UVLBattle::PlaysHere(Units[0]->Team))
 	{
 		AddMarker(Ground);
 	}
@@ -2627,7 +2627,7 @@ int32 UVLCommand::OrderGuard(const TArray<AVLKing*>& InUnits, AActor* Ward, bool
 		G.bSent = true;
 		G.SentFor = C2;
 	}
-	if (Guards[0]->Team == UVLBattle::Mine())
+	if (UVLBattle::PlaysHere(Guards[0]->Team))
 	{
 		AddMarker(Centre);
 	}
@@ -3009,7 +3009,7 @@ int32 UVLCommand::OrderFollow(const TArray<AVLKing*>& InUnits, AVLKing* Leader, 
 	{
 		MakeLeader(Leader);
 	}
-	if (Leader->Team == UVLBattle::Mine() && !bQuietMove && bMarker)
+	if (UVLBattle::PlaysHere(Leader->Team) && !bQuietMove && bMarker)
 	{
 		AddMarker(Leader->GetFeet());
 	}
@@ -3133,7 +3133,7 @@ bool UVLCommand::OrderChain(const TArray<AVLKing*>& InUnits, AActor* Target, con
 	{
 		return false;
 	}
-	const bool bPlayer = Units[0]->Team == UVLBattle::Mine();
+	const bool bPlayer = UVLBattle::PlaysHere(Units[0]->Team);
 	if (bQueue)
 	{
 		// FIRST IN, FIRST OUT (the owner, 2026-12-01): on the end of the chain each is on (several chains: each its own;

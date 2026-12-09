@@ -121,7 +121,7 @@ bool UVLFog::InSight(const AActor* Building)
 	}
 	const UVLBattle* Battle = UVLBattle::Get(Building);
 	const FVLBuildingState* B = Battle ? Battle->FindBuilding(Building) : nullptr;
-	return !B || B->Team == UVLBattle::Mine() || Fog->InSightNow.Contains(Building);
+	return !B || UVLBattle::Sees(B->Team) || Fog->InSightNow.Contains(Building);
 }
 
 bool UVLFog::ToCell(const FVector2D& P, int32& Out) const
@@ -478,7 +478,7 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 	E.Notice = 1.f;
 	if (const AVLKing* K = Cast<AVLKing>(A))
 	{
-		if (K->IsDead() || K->Team != UVLBattle::Mine() || K->bAmbient || K->bTowerGuard)
+		if (K->IsDead() || !UVLBattle::Sees(K->Team) || K->bAmbient || K->bTowerGuard)
 		{
 			return false;
 		}
@@ -497,7 +497,7 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 	}
 	if (const AVLTroopShip* Ship = Cast<AVLTroopShip>(A))
 	{
-		if (Ship->GetTeam() != UVLBattle::Mine())
+		if (!UVLBattle::Sees(Ship->GetTeam()))
 		{
 			return false;
 		}
@@ -513,12 +513,12 @@ bool UVLFog::EyeParams(const AActor* A, FEye& E) const
 	const int32* Lookout = B ? nullptr : Lookouts.Find(A);     // (a harbour tower: scenery that sees as a watch tower)
 	if (Lookout)
 	{
-		if (*Lookout != UVLBattle::Mine())
+		if (!UVLBattle::Sees(*Lookout))
 		{
 			return false;
 		}
 	}
-	else if (!B || !B->IsAlive() || B->Team != UVLBattle::Mine())
+	else if (!B || !B->IsAlive() || !UVLBattle::Sees(B->Team))
 	{
 		return false;
 	}
@@ -736,6 +736,19 @@ void UVLFog::Tick(float DeltaSeconds)
 		bActive = true;
 		NextUpdate = 0.0;
 		UE_LOG(LogSovereignRealms, Log, TEXT("fog: on"));
+	}
+	// (dev mode's control switch, UVLBattle::Sees: another side's eyes now. What the old ones hid or remembered goes
+	// and the fog is worked out again at once; what was explored stays)
+	if (const int32 Viewers = (UVLBattle::Sees(UVLBattle::Player) ? 1 : 0) | (UVLBattle::Sees(UVLBattle::Enemy) ? 2 : 0); Viewers != ViewMask)
+	{
+		if (ViewMask != -1)
+		{
+			Reset();
+			Eyes.Reset();
+			NextUpdate = 0.0;
+			UE_LOG(LogSovereignRealms, Log, TEXT("fog: by the eyes of %s now"), Viewers == 3 ? TEXT("both sides") : (Viewers == 2 ? TEXT("the enemy") : TEXT("the player")));
+		}
+		ViewMask = Viewers;
 	}
 	SetupVisual();
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -1001,7 +1014,7 @@ void UVLFog::UpdateBuildings()
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
 		AActor* A = B.Actor.Get();
-		if (!A || B.Team == UVLBattle::Mine())
+		if (!A || UVLBattle::Sees(B.Team))
 		{
 			continue;
 		}
@@ -1084,7 +1097,7 @@ void UVLFog::GetKnownBuildings(TArray<FKnownBuilding>& Out) const
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
 		const AActor* A = B.Actor.Get();
-		if (!A || B.Team == UVLBattle::Mine() || !B.IsAlive())
+		if (!A || UVLBattle::Sees(B.Team) || !B.IsAlive())
 		{
 			continue;
 		}
@@ -1118,7 +1131,7 @@ void UVLFog::UpdateHidden()
 	};
 	for (AVLKing* U : Battle->AllUnits())
 	{
-		if (U->Team == UVLBattle::Mine() || U->bAmbient)
+		if (UVLBattle::Sees(U->Team) || U->bAmbient)
 		{
 			continue;
 		}
@@ -1143,7 +1156,7 @@ void UVLFog::UpdateHidden()
 	{
 		for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 		{
-			if (AVLTroopShip* Ship = S.Get(); Ship && Ship->GetTeam() != UVLBattle::Mine())
+			if (AVLTroopShip* Ship = S.Get(); Ship && !UVLBattle::Sees(Ship->GetTeam()))
 			{
 				const bool bShow = Shown(FVector2D(Ship->GetActorLocation()));
 				if (!bShow) { HiddenNow.Add(Ship); }

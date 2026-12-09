@@ -982,6 +982,13 @@ bool UVLHarbours::Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQu
 	return true;
 }
 
+int32 UVLHarbours::AskerOf(int32 Harbour)
+{
+	// this game's player; dev mode's control switch: the harbour's own side, if the switch gives it
+	const int32 Team = GetHarbours().IsValidIndex(Harbour) ? Harbours[Harbour].Team : UVLBattle::Neutral;
+	return UVLBattle::Commands(Team) ? Team : UVLBattle::Mine();
+}
+
 void UVLHarbours::AskBuy(int32 Harbour, int32 Offer)
 {
 	if (VLNet::IsClient(this))
@@ -992,7 +999,7 @@ void UVLHarbours::AskBuy(int32 Harbour, int32 Offer)
 		}
 		return;
 	}
-	Buy(Harbour, UVLBattle::Mine(), Offer);
+	Buy(Harbour, AskerOf(Harbour), Offer);
 }
 
 void UVLHarbours::AskCancel(int32 Harbour, int32 OrderId)
@@ -1005,7 +1012,7 @@ void UVLHarbours::AskCancel(int32 Harbour, int32 OrderId)
 		}
 		return;
 	}
-	Cancel(Harbour, UVLBattle::Mine(), OrderId);
+	Cancel(Harbour, AskerOf(Harbour), OrderId);
 }
 
 void UVLHarbours::AskRepair(int32 Harbour, AVLTroopShip* Ship)
@@ -1018,7 +1025,7 @@ void UVLHarbours::AskRepair(int32 Harbour, AVLTroopShip* Ship)
 		}
 		return;
 	}
-	Repair(Harbour, UVLBattle::Mine(), Ship);
+	Repair(Harbour, AskerOf(Harbour), Ship);
 }
 
 void UVLHarbours::NetAsk(int32 Team, uint8 Ask, uint8 Offer, AActor* HarbourActor, AVLTroopShip* Ship)

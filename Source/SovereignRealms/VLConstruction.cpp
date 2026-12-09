@@ -3001,7 +3001,7 @@ void UVLConstruction::BeginPlacement(EVLBuilding Kind)
 	{
 		return;
 	}
-	const FString Why = Kind == EVLBuilding::Mine ? FString(TEXT("A mine is claimed, not built: right-click a free mine with Builders selected")) : BuildRefusal(Kind, UVLBattle::Mine());
+	const FString Why = Kind == EVLBuilding::Mine ? FString(TEXT("A mine is claimed, not built: right-click a free mine with Builders selected")) : BuildRefusal(Kind, UVLBattle::Ctl());
 	if (!Why.IsEmpty())
 	{
 		if (Why.StartsWith(TEXT("Not enough")))
@@ -3114,7 +3114,7 @@ void UVLConstruction::UpdateGhost(APlayerController* PC, AVLHUD* HUD, AVLKing* M
 		LastYaw = Yaw;
 		CheckedAt = Now;
 		const double T0 = FPlatformTime::Seconds();
-		CheckPlacementForGhost(Placing, UVLBattle::Mine(), Ground, Yaw, Current);
+		CheckPlacementForGhost(Placing, UVLBattle::Ctl(), Ground, Yaw, Current);
 		if (CVarPlacementLog.GetValueOnGameThread() != 0)
 		{
 			UE_LOG(LogSovereignRealms, Log, TEXT("PLACEMENT check: %.3f ms (%d plates, %s)"), (FPlatformTime::Seconds() - T0) * 1000.0, Current.Cells.Num(), Current.bValid ? TEXT("fits") : *Current.Reason);
@@ -3223,7 +3223,7 @@ bool UVLConstruction::OverviewInput(APlayerController* PC, AVLHUD* HUD, AVLKing*
 	{
 		AActor* Sel = Me->GetSelected();
 		const FVLBuildingState* St = Battle->FindBuilding(Sel);
-		if (St && St->IsAlive() && St->Team == Me->Team && !Cast<AVLKing>(Sel))
+		if (St && St->IsAlive() && UVLBattle::Commands(St->Team) && !Cast<AVLKing>(Sel))
 		{
 			AskDemolish(Sel);
 		}
@@ -3234,7 +3234,7 @@ bool UVLConstruction::OverviewInput(APlayerController* PC, AVLHUD* HUD, AVLKing*
 	{
 		AActor* Sel = Me->GetSelected();
 		const FVLBuildingState* St = Battle->FindBuilding(Sel);
-		if (St && St->IsAlive() && St->Team == Me->Team && !Cast<AVLKing>(Sel) && Rotate(Sel))
+		if (St && St->IsAlive() && UVLBattle::Commands(St->Team) && !Cast<AVLKing>(Sel) && Rotate(Sel))
 		{
 			AVLGameMode::PlayOrderSound(Me);
 		}
@@ -3284,7 +3284,7 @@ bool UVLConstruction::OverviewInput(APlayerController* PC, AVLHUD* HUD, AVLKing*
 			{
 				AVLGameMode::PlayOrderSound(Me);
 				// Shift: another of the same (as long as it can be had)
-				if (!bShift || !BuildRefusal(Placing, UVLBattle::Mine()).IsEmpty())
+				if (!bShift || !BuildRefusal(Placing, UVLBattle::Ctl()).IsEmpty())
 				{
 					CancelPlacement();
 				}

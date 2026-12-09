@@ -106,7 +106,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		const AVLTroopShip* Ship = S.Get();
-		if (!Ship || Ship->GetTeam() != UVLBattle::Mine())
+		if (!Ship || !UVLBattle::Commands(Ship->GetTeam()))
 		{
 			continue;
 		}
@@ -129,7 +129,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	}
 	// the selected ship's course: the troops' route lines (AVLHUD::DrawRouteLines), on the water. Blue: the corners
 	// and the queued points of the course it sails; orange: a patrol's whole loop, a square on its first point
-	if (Sel && Sel->GetTeam() == UVLBattle::Mine() && Command->NumSelected() == 0)
+	if (Sel && UVLBattle::Commands(Sel->GetTeam()) && Command->NumSelected() == 0)
 	{
 		auto Dashed = [this](const FVector& A0, const FVector& B0, const FLinearColor& Color)
 		{
@@ -172,7 +172,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		AVLTroopShip* Ship = S.Get();
-		if (!Ship || Ship->GetTeam() != UVLBattle::Mine() || !Ship->CanDock())
+		if (!Ship || !UVLBattle::Commands(Ship->GetTeam()) || !Ship->CanDock())
 		{
 			continue;
 		}
@@ -211,7 +211,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	const FFit Fit(*this, Room / FMath::Max(U(DesignW), 1.f));
 	const FBox2D Box(FVector2D(X, Bottom - U(152.f)), FVector2D(X + FMath::Min(U(DesignW), FMath::Max(Room, 1.f)), Bottom));
 	HudPanel(Box);
-	const bool bMine = Sel->GetTeam() == UVLBattle::Mine();
+	const bool bMine = UVLBattle::Commands(Sel->GetTeam());
 	const float TX = Box.Min.X + U(18.f), TY = Box.Min.Y + U(12.f);
 	TArray<AVLKing*> In;
 	Sel->GetAboard(In);
@@ -228,8 +228,9 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		else { ++Others; }
 	}
 	const int32 Troops = Sel->bHeroesAsTroops ? In.Num() : Swords + Bows + Others;      // (the scout boat: a hero takes a soldier's place)
-	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, !bMine);
-	const FString Title = FString(bMine ? TEXT("") : TEXT("Enemy ")) + Sel->KindName();        // ("Troop Ship", "Galleon")
+	const bool bFoes = Sel->GetTeam() != UVLBattle::Mine();      // (dev mode's control switch: commanded, still the enemy's)
+	Icon(EVLIcon::Shield, TX, TY, U(42.f), FLinearColor::White, bFoes);
+	const FString Title = FString(bFoes ? TEXT("Enemy ") : TEXT("")) + Sel->KindName();        // ("Troop Ship", "Galleon")
 	Text(Title, TX + U(52.f), TY - U(2.f), U(22.f), bMine ? GoldBright : FLinearColor(1.f, 0.55f, 0.45f, 1.f), AlignLeft, Bold);
 	Text(Sel->DescribeState(), TX + U(52.f), TY + U(25.f), U(14.f), DimInk);
 	// its hull: on the title's row, after the name, so it never covers the state line under it
@@ -329,7 +330,7 @@ void AVLHUD::DrawHarbourBuildBars()
 	{
 		Harbours->GetOrders(h, Q);
 		const AActor* On = All[h].Clickable();
-		const bool bEnemy = All[h].Team != UVLBattle::Mine();
+		const bool bEnemy = !UVLBattle::Sees(All[h].Team);
 		if (Q.Num() == 0 || !On || (bEnemy && !UVLFog::InSight(On)))
 		{
 			continue;
@@ -399,7 +400,7 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 	const int32 UnderIdx = Under && Under != Sel ? Harbours->IndexOf(Under) : INDEX_NONE;
 	if (UnderIdx != INDEX_NONE)
 	{
-		const bool bOwn = Harbours->GetHarbours()[UnderIdx].Team == UVLBattle::Mine();
+		const bool bOwn = UVLBattle::Commands(Harbours->GetHarbours()[UnderIdx].Team);
 		Footprint(Under, bOwn ? HoverRing : FLinearColor(EnemyRing.R, EnemyRing.G, EnemyRing.B, 0.6f), FMath::Max(1.f, U(1.5f)));
 		FVector Origin, Extent;
 		Under->GetActorBounds(true, Origin, Extent);
@@ -430,8 +431,8 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 		return false;
 	}
 	const FVLHarbour& Hb = Harbours->GetHarbours()[SelIdx];
-	const bool bMine = Hb.Team == UVLBattle::Mine();
-	Footprint(Sel, bMine ? SelectionRing : EnemyRing, FMath::Max(1.f, U(2.5f)));
+	const bool bMine = UVLBattle::Commands(Hb.Team);      // (dev mode: the sides its control switch gives)
+	Footprint(Sel, Hb.Team == UVLBattle::Mine() ? SelectionRing : EnemyRing, FMath::Max(1.f, U(2.5f)));
 	if (!bPanel)
 	{
 		return false;

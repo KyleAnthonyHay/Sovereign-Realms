@@ -8,6 +8,8 @@
 #include "VLDevTools.generated.h"
 
 enum class EVLRes : uint8;
+enum class EVLControl : uint8;
+class AVLKing;
 
 UCLASS()
 class SOVEREIGNREALMS_API UVLDevTools : public UTickableWorldSubsystem
@@ -42,14 +44,14 @@ public:
 	/** "Noon 5:00" style: the time of day for the panel. */
 	FString DescribeTime() const;
 
-	// ---- resources (the player's side)
+	// ---- resources (the side the interface commands, UVLBattle::Ctl: the player's unless dev control says otherwise)
 	void Give(EVLRes Res, int32 Amount);
 	/** Gold and food kept at the full stores, at least TopUpFloor (each tick). */
 	void SetInfinite(bool bOn);
 	bool IsInfinite() const { return bInfinite; }
 	static constexpr int32 TopUpFloor = 10000;
 
-	// ---- builds (the player's side)
+	// ---- builds (the sides the interface commands: UVLBattle::Commands)
 	/** Every new site finishes as it is laid, an upgrade the moment it starts, troops and ships as they are ordered. */
 	void SetInstantBuild(bool bOn);
 	bool IsInstantBuild() const { return bInstantBuild; }
@@ -66,6 +68,22 @@ public:
 	 *  out, the castle's corners and their archers back; a site to what its walls have so far) and its ships' hulls.
 	 *  Returns how many were mended. */
 	int32 HealAll();
+
+	// ---- control (the owner, 2026-12-09: "control the enemy troops as well in dev mode, the buildings, make troops")
+	/** Which side the interface commands (UVLBattle::Control): Player as ever; Enemy, the enemy's kingdom played as if
+	 *  it were the player's (its units, buildings, gold and food, build menu, limits); Both, either side's (each order
+	 *  to the unit's own side, the interface showing the selection's side). Its commander is held under Enemy and runs
+	 *  under Both until SetEnemyAIPaused says otherwise. The selection keeps only what may still be commanded; Player
+	 *  again is normal play (the commander runs). F7 cycles it, the panel's CONTROL row, vl.Dev.Control. */
+	void SetControl(EVLControl Mode);
+	EVLControl GetControl() const;
+	static const TCHAR* ControlName(EVLControl Mode);
+	/** The enemy's commander held while its side is controlled (no effect under Player). */
+	void SetEnemyAIPaused(bool bPause);
+	bool IsEnemyAIPaused() const;
+	/** Under Both: the side the interface acts for (UVLBattle::Ctl) follows the selection: the first selected unit's,
+	 *  else the selected building's, ship's or harbour's. The HUD calls it as it draws; the tick too. */
+	void SyncControlSide(const AVLKing* Commander) const;
 
 private:
 	/** Says why not in the log (a refused console command) and returns false outside a Test World. */
