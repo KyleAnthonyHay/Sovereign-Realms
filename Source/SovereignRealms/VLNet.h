@@ -39,12 +39,13 @@ struct FVLBuildingState;
 namespace VLNet
 {
 	/** Bumped whenever what the two games send each other changes: a game of another number is refused at the door. */
-	constexpr int32 Protocol = 7;       // 2: the joining player plays any unit; troop ships; the music shared
+	constexpr int32 Protocol = 8;       // 2: the joining player plays any unit; troop ships; the music shared
 	                                    // 3: the joining player's platoons told to the host (recruits join them); its orders shown
 	                                    // 4: a dropped player rejoins the match under way (ClientRejoined, ServerLeaving)
 	                                    // 5: the seat is the original player's alone (?VLId=); leaving keeps it; the host pauses
 	                                    // 6: the harbours' ships on order (AVLGameState::ShipBuilds; ServerHarbour's cancel)
 	                                    // 7: the day and night shared (AVLGameState::DayBase, DayClockBase, DayScale)
+	                                    // 8: the pace of the joining player's unit goes with each of its moves (UVLMovement)
 	constexpr int32 DefaultPort = 7777;
 	/** "<project version>-mp<Protocol>-e<VLRules::EconomyFingerprint>": what a joining game shows the host (?VLVer=), and
 	 *  the host compares (a game with other prices is refused too). */

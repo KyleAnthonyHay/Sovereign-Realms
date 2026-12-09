@@ -78,7 +78,14 @@ immediate and local).
 The joining player possesses its own King David, an *autonomous proxy*: `CharacterMovementComponent`'s built-in client
 prediction moves him at once and the host confirms. Around that:
 
-- his pace (walk / run) is told to the host (`ServerSetPace`) so both simulate at the same speed;
+- his pace (walk / run / a march's / held down while an archer draws) goes with each of his moves (`UVLMovement`,
+  `VLMovement.h`: the move data and the saved moves carry `MaxWalkSpeed`), so the host moves each move at the pace it
+  was made at and a correction replays each at its own; `ServerSetPace` is only the fallback. (Until 2026-12-09 the
+  pace went by itself, unreliable, once per change: online, every draw of Jonathan's bow cut his pace to a fifth and
+  the host's moves and the corrections' replays ran at the wrong pace, pulling the joining player's Jonathan back and
+  forth; at home with no lag it did not show);
+- the draw of the archer it plays (Jonathan, the Spy) is sent to its game at once when it starts or ends
+  (`ForceNetUpdate`), not at the unit's next update;
 - a click of the sword swings locally at once and asks the host (`ServerSwing`); the host's swing is the one that
   deals damage;
 - when he is given a walk by the host (an order in the overview, the approach to a fight), the path is sent to his

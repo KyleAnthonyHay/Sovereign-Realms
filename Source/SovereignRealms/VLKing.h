@@ -93,7 +93,7 @@ class SOVEREIGNREALMS_API AVLKing : public ACharacter
 	GENERATED_BODY()
 
 public:
-	AVLKing();
+	AVLKing(const FObjectInitializer& ObjectInitializer);
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;

@@ -16,7 +16,7 @@ class SOVEREIGNREALMS_API AVLTroop : public AVLKing
 	GENERATED_BODY()
 
 public:
-	AVLTroop();
+	AVLTroop(const FObjectInitializer& ObjectInitializer);
 	virtual void BeginPlay() override;
 
 	/** "Swordsman", "Archer" or "Spy": its character data. */

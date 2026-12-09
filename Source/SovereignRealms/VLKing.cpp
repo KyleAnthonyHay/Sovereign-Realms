@@ -27,6 +27,7 @@
 #include "VLTroop.h"
 #include "VLConstruction.h"
 #include "VLNet.h"
+#include "VLMovement.h"
 #include "Camera/CameraActor.h"
 #include "Components/SkeletalMeshComponent.h"      // (these four: the file also builds on its own, outside the unity blob)
 #include "Engine/Engine.h"
@@ -65,7 +66,8 @@ namespace
 	}
 }
 
-AVLKing::AVLKing()
+AVLKing::AVLKing(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UVLMovement>(ACharacter::CharacterMovementComponentName))     // (the pace goes with each move online: VLMovement.h)
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bTickEvenWhenPaused = true;        // (paused, only the menu's input is read: Tick)

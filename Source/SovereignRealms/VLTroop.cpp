@@ -7,7 +7,8 @@
 #include "SovereignRealms.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
-AVLTroop::AVLTroop()
+AVLTroop::AVLTroop(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	bTroop = true;
 	bFootDust = false;
