@@ -5,6 +5,7 @@
 #include "VLHUD.h"
 #include "VLDevTools.h"
 #include "VLGraphics.h"
+#include "GameFramework/WorldSettings.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SWindow.h"
@@ -948,6 +949,30 @@ void AVLKing::UpdateSafety(float DeltaSeconds)
 		return;
 	}
 	const FVector Feet = GetFeet();
+	// (2026-12-08, Highcliff's "falling off the world") under the map's lowest ground (5 m under it, or near the world's
+	// KillZ): fallen through a gap or off the map's edge. Back on the nearest walkable ground of the map, not lost
+	const AWorldSettings* WS = GetWorld()->GetWorldSettings();
+	const float Under = FMath::Max(Grid->GetGroundBottom() - 500.f, WS && WS->bEnableWorldBoundsChecks ? WS->KillZ + 300.f : -1.e9f);
+	if (Feet.Z < Under)
+	{
+		const FVector Query(Feet.X, Feet.Y, bHasSafe ? LastSafe.Z : Grid->GetGroundBottom() + 500.f);
+		int32 N = Grid->NearestNode(Query, UVLGrid::SnapRing, Grid->MainRegion());
+		if (N == INDEX_NONE)
+		{
+			N = Grid->NearestNode(Grid->SnapToLand(Query), 8, Grid->MainRegion());
+		}
+		const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector Back = N != INDEX_NONE ? Grid->NodePos(N) + FVector(0.f, 0.f, Half + 20.f) : bHasSafe ? LastSafe + FVector(0.f, 0.f, 20.f) : FVector::ZeroVector;
+		if (N != INDEX_NONE || bHasSafe)
+		{
+			SetActorLocation(Back, false, nullptr, ETeleportType::TeleportPhysics);
+			GetCharacterMovement()->StopMovementImmediately();
+			WetTime = TrapTime = 0.f;
+			UE_LOG(LogSovereignRealms, Log, TEXT("%s fell under the map (feet %.0f, ground's bottom %.0f): back on the ground at %s"),
+				*DisplayName, Feet.Z, Grid->GetGroundBottom(), *Back.ToCompactString());
+			return;
+		}
+	}
 	SafeTimer += DeltaSeconds;
 	if (SafeTimer > 0.3f)
 	{

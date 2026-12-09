@@ -201,6 +201,9 @@ public:
 	float GetCellSize() const { return Cell; }
 	/** The ground the grid covers (the level's terrain), world XY. */
 	FBox2D GetBounds() const { return FBox2D(Origin, Origin + FVector2D(float(DimX), float(DimY)) * Cell); }
+	/** The bottom of the level's ground (its lowest point, the grid's sampling floor): a unit far under it has fallen
+	 *  out of the world (AVLKing::UpdateSafety puts it back). */
+	float GetGroundBottom() const { return SampleBottom; }
 
 	UPROPERTY(EditAnywhere, Category = "Voxel")
 	float CellSize = 50.f;

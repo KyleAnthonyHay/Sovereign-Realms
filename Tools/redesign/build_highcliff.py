@@ -15,6 +15,7 @@ STEPS (default all, in this order):
   forest     every tree and plant (Saved/Highcliff/scatter.*) into the level's AVLForest
   light      (not in the default) the light, sky and clouds again, from SourceArt/Redesign/highcliff.json's sun
   look       (not in the default) only the sun's DN: tags (LOOK: this map's own numbers of the day and night)
+  rim        (not in the default; part of level) only the map's edge walls again (rim(): hidden, untagged, pawns only)
 QUADS: where the plan's quads are (default <project>/Saved/Highcliff; the side copy's builder points it at the checkout's).
 SAFE_ROOT: the script refuses to run in an editor whose project folder does not end with it.
 """
@@ -342,12 +343,44 @@ def level_step():
         nl += L["lamps"](it["mesh"], x, y, z, it.get("yaw", 0.0), sc, "Lamps")
     for m in layout.get("markers", []):
         V["marker"](m["tag"], m["pos"], m.get("yaw", 0.0))
-    L["walls"](layout["terrain"]["half"] - 1.0)
+    rim()
     L["ambience"](layout, L["LAMP_POINTS"])
     ng, nsc = V["ground_and_scenery"]()
     les.save_current_level()
     print("highcliff level: %s; %d props, %d blockers, %d lamps, %d realm buildings (teams %s), %d markers, %d water sheets, %d scenery meshes" % (
         counts, len(rd["props"]), nb, nl, placed, teams, len(layout["markers"]), ng, nsc))
+
+
+def rim():
+    """The map's edge (8 Dec, the owner's "falling off the world"): the ground ends at the square's side, and the
+    scenery beyond it (the slopes, the peaks) has no collision, so whoever walked over the side fell out of the world.
+    The old builder's walls (L["walls"]) were tagged Barrier, which stops nothing since batch 4 (UVLGrid::
+    ApplyLevelCollision, vl.Barriers 0), and stood 40 m tall from -10 m, under the 50 to 72 m ground of the north and
+    east edges. These are hidden and untagged: the map's edge walls, pawns only (clicks, arrows, the camera pass), from
+    under the sea's floor to far over the highest ground."""
+    for a in eas.get_all_level_actors():
+        if str(a.get_folder_path()) == "Bounds":
+            eas.destroy_actor(a)
+    cube = eal.load_asset("/Engine/BasicShapes/Cube")
+    half = layout["terrain"]["half"] - 1.0             # (the wall's middle a metre in: its inner face 1.5 m from the side)
+    lo, hi = -30.0, 160.0
+    for (x, y, sx, sy) in ((half, 0, 1, 2 * half + 2), (-half, 0, 1, 2 * half + 2), (0, half, 2 * half + 2, 1), (0, -half, 2 * half + 2, 1)):
+        a = eas.spawn_actor_from_object(cube, L["vec"](x, y, (lo + hi) * 0.5), unreal.Rotator(0, 0, 0))
+        a.set_actor_scale3d(unreal.Vector(sx, sy, hi - lo))
+        a.set_folder_path("Bounds")
+        a.set_actor_label("MapEdge")
+        a.set_actor_hidden_in_game(True)
+        a.tags = []
+        c = a.static_mesh_component
+        c.set_mobility(unreal.ComponentMobility.STATIC)
+        c.set_editor_property("use_default_collision", False)
+        c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS)
+        c.set_collision_object_type(unreal.CollisionChannel.ECC_WORLD_STATIC)
+        c.set_collision_response_to_all_channels(unreal.CollisionResponseType.ECR_IGNORE)
+        c.set_collision_response_to_channel(unreal.CollisionChannel.ECC_PAWN, unreal.CollisionResponseType.ECR_BLOCK)
+        c.set_editor_property("cast_shadow", False)
+        c.set_visibility(False)
+    return 4
 
 
 CULL = {"SM_RD_Grass": 11000.0, "SM_RD_Weed": 11000.0, "SM_RD_TallGrass": 15000.0, "SM_RD_Fern": 17000.0, "SM_RD_Bluebell": 17000.0, "SM_RD_Poppy": 17000.0,
@@ -419,6 +452,12 @@ if "level" in STEPS:
     level_step()
 if "forest" in STEPS:
     forest_step()
+if "rim" in STEPS:                                         # (only the map's edge walls again: rim())
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if not world or world.get_name() != MAP.rsplit("/", 1)[-1]:
+        les.load_level(MAP)
+    print("rim: %d walls" % rim())
+    les.save_current_level()
 if "light" in STEPS:                                       # (only the light, the sky and the clouds again: the sun's midday from the json)
     B["relight"](rd)
     tag_sun()
