@@ -534,7 +534,13 @@ MINES = dict(
     falls=((226.0, 226.0), -45.0, "Neutral"),
     keep=(AB(36.0, 0.0), 135.0, "Neutral"),
 )
-RUINS = AB(-4.0, 0.0)                              # the keep's ruins on Keep Rock's top
+RUINS_AB = (-4.0, 0.0)
+RUINS = AB(*RUINS_AB)                              # the keep's ruins on Keep Rock's top
+# the keep's yard, in the island's frame round RUINS (the keep is turned along the island: its X is a, its Y is b): the half
+# sizes of the ground SM_RD_KeepRuin stands on (its walls, its tower's stump, its spilled blocks: bounds 20.1 x 18 m),
+# the grade of the grass bank that comes down from it to the ground about (1 in 2) and how far out that bank may go (it
+# stops short of the rock's brink and of the ledges cut in its faces, 7 m and more from the yard: no cliff changes).
+KEEP_YARD = (10.75, 9.75, 0.5, 6.0)
 PATH_WIDTH = 3.0
 BRIDGE_ROAD = 4.5                                  # a road's width where it meets a bridge
 SHOULDER = 0.6
@@ -838,6 +844,14 @@ def playable():
             dl = np.hypot(X - (ex + ux * sg * 1.2), Y - (ey + uy * sg * 1.2))
             h = np.where((dl < 2.8) & ~bed, b["z"], h)
             h = np.where((dl >= 2.8) & (dl < 14.0) & ~bed & ~walkway, np.maximum(h, b["z"] - SHOULDER * (dl - 2.8)), h)
+    # ---- the keep's yard (9 Dec 2026, the owner: "the castle in the middle is floating"). The keep's ruin stands at ROCK_Z,
+    # the level the rock's top is given above, but the laid-back banks of the island's low roads (isle_yard, at 11 m, 25
+    # to 30 m away) reach up over a face 10 m high and took the top down with them (a soft minimum): 0.4 to 1.5 m off
+    # the ground under the keep's side walls, tower and spill, which hung in the air over a top left a ridge 6 to 8 m
+    # wide. The ground the ruin stands on is level at ROCK_Z again, and a grass bank comes down from it to the ground
+    # about. Only ever up, never a road, and no further out than KEEP_YARD[3].
+    kd = np.hypot(np.maximum(np.abs(a_ - RUINS_AB[0]) - KEEP_YARD[0], 0.0), np.maximum(np.abs(b_ - RUINS_AB[1]) - KEEP_YARD[1], 0.0))
+    h = np.where(isle & (rr < 1.0) & ~walkway & ~bed & (kd <= KEEP_YARD[3]), np.maximum(h, ROCK_Z - KEEP_YARD[2] * kd), h)
     # ---- slabs: quarter blocks everywhere (12.5 cm). (The first pass had gentle ground in eighth slabs: a gentle slope was
     # then a dense stair of 6 cm slivers, noise from every view; a quarter slab is half as many, each a clean little
     # terrace with its turf lip.) The blur before them (`gentle`) keeps their contours smooth curves.
@@ -883,7 +897,7 @@ def playable():
     print("playable: %.0f s; path grades %s" % (time.time() - t0, ", ".join("%s %.0f%%" % (k, 100 * v) for k, v in grades.items() if v > 0.13)))
     G = dict(xs=xs, X=X, Y=Y, h=h, water=water, bed=bed, D=D, W=W, padz=padz, pads=pads, NET=NET, PL=PL, mines=mines, pathd=pathd, dwater=dwater,
              pads_w=pads_w, mine_mask=mine_mask, town=town, lake=lake, sea=sea, sds=sds, isle=isle, rr=rr, barzone=barzone, wild=wild, grades=grades,
-             walkway=walkway, kyard=kyard)
+             walkway=walkway, kyard=kyard, keep_yard=kd <= 0.0)
     return G
 
 

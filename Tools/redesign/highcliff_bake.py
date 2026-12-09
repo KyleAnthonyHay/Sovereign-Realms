@@ -336,12 +336,20 @@ def ecology(G, F):
     return trees
 
 
+TREE_CLEAR = 1.0                                          # a tree's trunk and roots: metres clear of a prop's keep_out
+
+
 def place_trees(G):
     """-> {mesh: (n, 5) x, y, z, yaw, scale}: the game's broadleaf trees (SM_Tree2_*) in the valleys and the redesign's
     pines (SM_RD_Pine_*) high and cold, many small and few large, the large ones in a grove's middle."""
     out = {}
     x, y, r1, r2, r3 = jitter(P.HALF * 0 + 4.6, 601)
     keep = r1 < at(G["trees"], x, y) * 0.9
+    # (9 Dec, the detail audit: no tree in a prop. A tree stood in the rowboat drawn up on the west beach, two came up
+    # through boulders, one stood at a signpost: the trees knew the towns, yards, roads and water, not the props set
+    # down later. Its trunk and roots, a metre, clear of what a prop keeps clear, props()'s keep_out.)
+    for (kx, ky, kr) in G.get("keep_out", []):
+        keep &= np.hypot(x - kx, y - ky) > kr + TREE_CLEAR
     x, y, r2, r3 = x[keep], y[keep], r2[keep], r3[keep]
     dep = at(G["depth"], x, y)
     cold = at(G["cold"], x, y)
@@ -514,7 +522,10 @@ def props(G):
     add("SM_RD_Sheepfold", fx_, fy_, 45.0)
     # Keep Rock: the keep's ruins on top (its gate towards the path's arrival from the south-west)
     rx, ry = P.RUINS
-    add("SM_RD_KeepRuin", rx, ry, 45.0, 1.0, (), P.ROCK_Z)
+    # (9 Dec, "the castle in the middle is floating": it stood at ROCK_Z over a top the roads' banks had taken down 0.4
+    # to 1.4 m under its sides. The plan holds the keep's yard level now (highcliff_plan.KEEP_YARD); the ruin stands 4 cm
+    # into it, and main() checks that the ground under it is level (ON_LEVEL))
+    add("SM_RD_KeepRuin", rx, ry, 45.0, 1.0, (), P.ROCK_Z - 0.04)
     # the watchtower beyond the east side (scenery: on the wooded shelf under the mountains)
     out_tower = (301.0, 40.5)                                # (level ground of the shelf beyond the east side: at (300, 52) a ledge ran under it)
     add("SM_RD_WatchtowerRuin", *out_tower, 0.0, 1.15, ["Backdrop"], None)
@@ -579,6 +590,22 @@ def seat(G, mesh, x, y, yaw, sc):
         mid = float(outer(np.array([[x]]), np.array([[y]]), G["NET"])[0][0, 0])
     z = max(float(hh.min()), mid - 0.35) - 0.02
     return z, float(max(0.0, z - float(hh.min())))
+
+
+def under(G, mesh, x, y, yaw, sc, of="h"):
+    """The ground under a prop's footprint (a 25 cm grid over its turned bounds), inside the map: -> (lowest, highest).
+    of="drop3": the steps of the ground there instead (the highest: 1 m or more is a face, where the rock facing stands)."""
+    lo, hi = A.get(mesh).bounds()
+    lo, hi = lo * sc, hi * sc
+    U, V = np.meshgrid(np.arange(lo[0], hi[0] + 0.01, 0.25), np.arange(lo[1], hi[1] + 0.01, 0.25))
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    hh = at(G[of], x + U * c - V * s_, y + U * s_ + V * c)
+    return float(hh.min()), float(hh.max())
+
+
+# props placed at a height of their own (z given) that stand ON the ground with all of their footprint: the ground under
+# them must be level with that height, or they hang in the air over it or are sunk in it (the keep's ruin did: 9 Dec)
+ON_LEVEL = ("SM_RD_KeepRuin",)
 
 
 def layout(G, plist):
@@ -1017,13 +1044,21 @@ def main(argv):
                     for k in range(8):
                         nx_, ny_ = x + rr * math.cos(k * math.pi / 4), y + rr * math.sin(k * math.pi / 4)
                         z2, g2 = seat(G, mesh, nx_, ny_, yaw, sc)
-                        if g2 < best[0] - 1e-3 and at(G["pathd"], nx_, ny_) > P.PATH_WIDTH * 0.5 + 0.4:
+                        # (9 Dec, the detail audit: not to the foot of a face either. The signpost of the south-east side's
+                        # meadow road had stepped 4.5 m aside to level ground under a rock step of 1.75 m and stood in its
+                        # facing, its boards in the rock)
+                        if g2 < best[0] - 1e-3 and at(G["pathd"], nx_, ny_) > P.PATH_WIDTH * 0.5 + 0.4 and under(G, mesh, nx_, ny_, yaw, sc, "drop3")[1] < 1.0:
                             best = (g2, nx_, ny_, z2)
                     if best[0] <= 0.02:
                         break
                 gap_, x, y, z = best
             if gap_ > 0.02:
                 hung.append((mesh, round(x, 1), round(y, 1), round(gap_, 2)))
+        elif mesh in ON_LEVEL:
+            g0, g1 = under(G, mesh, x, y, yaw, sc)
+            if z - g0 > 0.06 or g1 - z > 0.3:
+                hung.append((mesh, round(x, 1), round(y, 1), round(z - g0, 2)))
+                print("NOT LEVEL under %s at %.1f %.1f: it stands at %.2f, the ground under it is %.2f to %.2f" % (mesh, x, y, z, g0, g1))
         props_out.append(dict(mesh=mesh, pos=[round(x, 3), round(y, 3), round(z, 3)], yaw=round(yaw, 2), scale=round(sc, 3), tags=tags))
     print("props seated: %d; %d still over a drop of more than 2 cm somewhere under them%s" % (len(props_out), len(hung), (": %s" % hung[:12]) if hung else ""))
     smoke = [[s[0], s[1], round(hz(G, s[0], s[1] - 2.0) if s[2] is None else s[2], 3)] for s in G["smoke"]]
