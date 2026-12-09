@@ -25,18 +25,23 @@
 //        Name       what the player reads: TEXT("The Shattered Isles")
 //        Note       one line for the New Game card: what is special about the map
 //        AIData     the SourceArt/<file>.json stem the enemy AI reads markers from in the editor, or nullptr
-//        Kind       EVLMapKind::Battle (New Game and multiplayer), Sandbox (New Game only) or Test (New Game's TEST
-//                   WORLDS section: the same level opened with ?TestWorld=1, UVLBattle::SetupTestWorld, the dev tools)
-//        MenuOrder  where it stands in New Game (the battles are 10..50 now; take the next free tens: 60, 70 ...)
+//        Kind       EVLMapKind::Battle (New Game and multiplayer), Sandbox (New Game only), Test (not shown: the same
+//                   level opened with ?TestWorld=1, UVLBattle::SetupTestWorld, the dev tools; New Game's DEV MODE does
+//                   it for any battle map) or Preview (New Game's PREVIEWS section: opened with ?Preview=1, no match,
+//                   the free camera of VLPreview.h; its showcase view is the level's RefCam / Postcard camera)
+//        MenuOrder  where it stands in its New Game section (the battles are 10..100 now; take the next free tens;
+//                   the previews 2010 ...). The section: Preview kind, else the generation (VLMaps::SectionOf)
 //        Gen        the generation: 2 for a new map (the Water System's water, wading: Docs/UE59/WATER_GEN2.md). The table's
 //                   1 are the maps older than Haven Sound, its 0 Haven Sound and Lanternwick Vale: none of them changes
 //   2. Add the level to Config/DefaultGame.ini: +MapsToCook=(FilePath="/Game/Maps/L_Islands")
+//      (a preview too: a level not in MapsToCook is not in the packaged game)
 //   3. Take its sky-view picture (the editor closed, the editor target built):
 //        powershell -ExecutionPolicy Bypass -File Tools\windows\map_thumbnails.ps1 -Maps islands
 //      It opens the map, frames its whole ground from straight above with no interface, writes
 //      SourceArt/UI/MapThumbs/T_MapThumb_islands.png and imports it as /Game/Voxel/UI/MapThumbs/T_MapThumb_islands
 //      (cooked with the rest of /Game/Voxel). Commit both. Without a picture the card shows the name only.
-//      No -Maps: every map's picture is taken again.
+//      No -Maps: every map's picture is taken again. A preview's picture is its showcase view (the level opened as a
+//      preview, `vl.Preview shot`), not the sky view.
 // ================================================================================================================
 
 namespace
@@ -56,8 +61,12 @@ namespace
 		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80, 0 },
 		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995, 0 },
 		{ TEXT("valley2"), TEXT("/Game/Maps/L_ValleyV2"), TEXT("Lanternwick Falls"), TEXT("The valley's second plan: a waterfall and lake, the river round the ruins' island, three bridges, two quarries."), TEXT("valley2"), EVLMapKind::Battle, 90, 2 },
-		{ TEXT("lookmine"), TEXT("/Game/Maps/L_LookMine"), TEXT("Quarry Look Test"), TEXT("The redesign's first look test: a small quarry and mine entrance (Docs/UE59/REDESIGN_LOOK.md)."), nullptr, EVLMapKind::Sandbox, 910, 2 },
+		{ TEXT("lookmine"), TEXT("/Game/Maps/L_LookMine"), TEXT("Quarry Look Test"), TEXT("The redesign's first look test: a small quarry and mine entrance."), nullptr, EVLMapKind::Preview, 2040, 2 },     // (a Sandbox until 2026-12-09)
 		{ TEXT("highcliff"), TEXT("/Game/Maps/L_Highcliff"), TEXT("Highcliff Reach"), TEXT("Tall cliff plateaus over a river to the sea: the mountain lake and its falls, Keep Rock's ruins, two arch bridges, four mines."), TEXT("highcliff"), EVLMapKind::Battle, 100, 2, false },     // (no wading: the owner, 2026-12-09)
+		// the previews (the owner, 2026-12-09): levels to look at with the free camera, no match (VLPreview.h)
+		{ TEXT("town"), TEXT("/Game/Maps/L_Town"), TEXT("The Island Village"), TEXT("The first sandbox's island town: the keep and its yards, the farms and windmill, the stream's falls, the dock."), nullptr, EVLMapKind::Preview, 2010, 1, true, true, 548.f },     // (removed 2026-11-22, back from 4f34e1ab^; its coast as built; the golden light of the owner's picture)
+		{ TEXT("seacliff"), TEXT("/Game/RefScenes/L_Ref_SeaCliff"), TEXT("Sea-Cliff Headland"), TEXT("Reference scene: a headland of stacked rock beds over a surf-white sea, low gold sun."), nullptr, EVLMapKind::Preview, 2020, 0 },
+		{ TEXT("canyon"), TEXT("/Game/RefScenes/L_Ref_Canyon"), TEXT("The Canyon"), TEXT("Reference scene: mossy stepped walls, a blue river with rapids, light through a broken ceiling."), nullptr, EVLMapKind::Preview, 2030, 0 },
 		// (new maps here, one line each)
 	};
 
@@ -231,9 +240,35 @@ bool VLMaps::Wades(const UWorld* World)
 	return Index != INDEX_NONE && GMaps[Index].Gen == 2 && GMaps[Index].bWade;
 }
 
+bool VLMaps::AsBuilt(const UWorld* World)
+{
+	const int32 Index = World ? Find(World->GetMapName()) : INDEX_NONE;
+	return Index != INDEX_NONE && GMaps[Index].bAsBuilt;
+}
+
+EVLMapSection VLMaps::SectionOf(int32 Index)
+{
+	const FVLMap& M = Get(Index);
+	if (M.Kind == EVLMapKind::Preview)
+	{
+		return EVLMapSection::Previews;
+	}
+	return M.Gen == 2 ? EVLMapSection::New : EVLMapSection::Old;
+}
+
+const TCHAR* VLMaps::SectionName(EVLMapSection Section)
+{
+	switch (Section)
+	{
+	case EVLMapSection::New: return TEXT("NEW MAPS");
+	case EVLMapSection::Previews: return TEXT("PREVIEWS");
+	default: return TEXT("OLD MAPS");
+	}
+}
+
 void VLMaps::LogAll()
 {
-	static const TCHAR* Kinds[] = { TEXT("battle"), TEXT("sandbox"), TEXT("test") };
+	static const TCHAR* Kinds[] = { TEXT("battle"), TEXT("sandbox"), TEXT("test"), TEXT("preview") };
 	for (int32 i = 0; i < Num(); ++i)
 	{
 		const FVLMap& M = GMaps[i];

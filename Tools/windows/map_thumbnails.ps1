@@ -5,7 +5,8 @@ The maps' sky-view pictures for the New Game cards, taken again in one command:
 For each map of the table (Source/SovereignRealms/VLMaps.cpp; the Test entries are skipped, they show their level's
 picture) it opens the level in the game (the editor binary with -game: the editor target must be built, the
 project's editor need not be closed), frames the whole ground from straight above with no interface and no fog of
-war (vl.MapView), takes a screenshot (vl.Shot), cuts the middle square out, scales it to -Size and writes
+war (vl.MapView; a preview, kind "preview": the level opened as a preview and its showcase view, `vl.Preview shot`),
+takes a screenshot (vl.Shot), cuts the middle square out, scales it to -Size and writes
   SourceArt/UI/MapThumbs/T_MapThumb_<key>.png
 then imports them as /Game/Voxel/UI/MapThumbs/T_MapThumb_<key> (Tools/ue/import_map_thumbs.py): through the open
 editor's Python bridge when an editor is running, else in a headless editor. /Game/Voxel is always cooked, so the
@@ -114,7 +115,8 @@ try {
     foreach ($map in $todo) {
         Write-Host "  $($map.Key): opening $($map.Path) ..."
         $from = (Read-Log).Length
-        Send-Commands @("open $($map.Path)")
+        $preview = ($map.Kind -eq 'preview')
+        Send-Commands @("open $($map.Path)$(if ($preview) { '?Preview=1?game=/Script/SovereignRealms.VLGameMode' })")
         [void](Wait-Log ('LoadMap\(' + [regex]::Escape($map.Path)) $from 600)
         Start-Sleep -Seconds 4
         Send-Commands @('vl.Maps') 600                 # (the level ticks: its game mode reads the inbox again)
@@ -122,8 +124,13 @@ try {
         $from = (Read-Log).Length
         # (the map as it was built: the day and night cycle off (it starts mid morning: low sun, long shadows), noon held
         # as well; as the pictures taken before the cycle were)
-        Send-Commands @('vl.DayNight 0', 'vl.Time noon scale 0', 'vl.MapView')
-        [void](Wait-Log 'mapview: ' $from 60)
+        if ($preview) {
+            Send-Commands @('vl.DayNight 0', 'vl.Time noon scale 0', 'vl.Preview shot')
+            [void](Wait-Log 'preview: ' $from 60)
+        } else {
+            Send-Commands @('vl.DayNight 0', 'vl.Time noon scale 0', 'vl.MapView')
+            [void](Wait-Log 'mapview: ' $from 60)
+        }
         Start-Sleep -Seconds 8                         # (textures and far meshes stream in; the clouds puff away)
         $name = "mapthumb_$($map.Key)"
         $png = Join-Path $Shots "$name.png"

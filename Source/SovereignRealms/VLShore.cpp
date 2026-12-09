@@ -308,7 +308,8 @@ void UVLShore::OnWorldBeginPlay(UWorld& InWorld)
 	// then on, and must find the beaches in it)
 	// (not on a second-generation map, 2026-12-09: its seabed is authored, a wading strip of a metre and then the
 	// drop, Docs/UE59/WATER_GEN2.md; the beach made here would bury it under sand that stands over the sea)
-	if (CVarShoreOn.GetValueOnGameThread() != 0 && !VLMaps::IsSecondGen(&InWorld))
+	// (nor on a level kept as built, FVLMap::bAsBuilt: the old island town's cliffs are its picture, 2026-12-09)
+	if (CVarShoreOn.GetValueOnGameThread() != 0 && !VLMaps::IsSecondGen(&InWorld) && !VLMaps::AsBuilt(&InWorld))
 	{
 		Build();
 	}

@@ -97,8 +97,9 @@ public:
 	int32 CurrentMap() const;
 	/** This match was opened in Dev Mode (?TestWorld=1: both sides maxed out, the dev tools on F10). */
 	bool CurrentDev() const;
-	/** The two maps that are not this one: Which 0 = the next round, 1 = the one after. */
-	int32 OtherMap(int32 Which) const { return (CurrentMap() + 1 + Which) % NumMaps(); }
+	/** The two maps that are not this one: Which 0 = the next round, 1 = the one after (the previews passed over: M
+	 *  goes round the maps to play). */
+	int32 OtherMap(int32 Which) const;
 	/** Opens a map with a match started on it at a difficulty (the New Game screen, Restart, M, vl.Map). bDev: in Dev
 	 *  Mode, the Test World set-up (?TestWorld=1, UVLBattle::SetupTestWorld) on any battle map; a Test entry of the
 	 *  map table is always opened so. */
@@ -411,6 +412,14 @@ private:
 	void DrawControlsPanel(float CentreX, bool bCloseButton);
 	void DrawSettingsPanel(float CentreX);
 	void DrawNewGamePanel(float CentreX);
+	/** New Game's section shown (EVLMapSection: 0 old maps, 1 new maps, 2 previews; the owner, 2026-12-09). */
+	int32 PickSection = 0;
+	// ---- the preview viewer (VLHUDPreview.cpp; VLPreview.h): a level opened with ?Preview=1 has no match and none of its
+	// interface, only this: the level's name and the viewer's keys (H / F1 folds them to one line)
+	void DrawPreviewOverlay();
+	/** The pause menu's Back to menu in a preview: the title screen (on the game's first map) with New Game open again
+	 *  on this preview, nothing to ask (there is no match to lose). */
+	void BackToMenu();
 	// multiplayer (VLNet.h): the title screen's Host / Join panel, and what a match says while it waits for a player
 	void DrawMultiplayerPanel(float CentreX);
 	void DrawNetStatus();
