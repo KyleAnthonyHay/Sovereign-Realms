@@ -193,7 +193,8 @@ which came back on 2026-12-09 as a preview, *The Island Village* (see *Previews*
 
 The owner, 2026-12-09: "add the different previews we made ... so we can view it ... change the camera perspective on
 those". New Game's PREVIEWS tab: the map table's `EVLMapKind::Preview` entries (`VLMaps.cpp`), each with its picture.
-VIEW opens the level with `?Preview=1`: **no match** (no kingdoms, commander, economy, victory or defeat), King David put
+VIEW opens the level with `?Preview=1` and this game's own game mode (`?game=`, `UVLPreview::TravelOptions`: the
+reference scenes are built with the engine's plain GameModeBase): **no match** (no kingdoms, commander, economy, victory or defeat), King David put
 away, no interface but a small panel top left (the level's name, the camera's mode, field of view and time of day, and
 the keys; **H** or F1 folds the keys away).
 
@@ -206,19 +207,22 @@ the keys; **H** or F1 folds the keys away).
 
 The camera starts at the **showcase view**: the level's own picture camera (a reference scene's matched CineCamera,
 tag `RefCam`; else the postcard camera, tag `Postcard`; else the first camera in the level; else a view over its
-ground), its vertical angle kept on any window shape, its post-process taken over (not its depth of field).
+ground), its vertical angle kept on any window shape (at most 80 degrees across: the reference scenes' cameras are
+portrait), its post-process taken over (not its depth of field). The time of day is the level as built (midday), or
+the table's `FVLMap::PreviewTime` (the Island Village: golden hour, as the owner's picture of it).
 
 | Input | Does |
 | --- | --- |
 | Drag LMB | orbit round the point looked at |
 | Drag RMB / MMB, W A S D / arrows | pan (Shift: three times as fast) |
+| (the menu) | Esc opens it; nothing runs behind it in a preview, so its title is MENU |
 | Wheel, + / - | zoom |
 | Q / E, Z / X | turn, tilt |
 | Space / Ctrl | the point up / down (along a cliff's face) |
 | **Tab** | **free fly**: the pointer hidden, the mouse looks (Settings' look speed and invert), W A S D fly where it looks, Space / E up, Ctrl / Q down, Shift four times as fast, the wheel the speed. Tab again: orbit round what is ahead |
 | [ / ] | field of view, 10 to 120 degrees |
 | R | back to the showcase view |
-| T | time of day: as built (midday), golden hour, dusk, night, dawn (held: no match, no clock) |
+| T | time of day, the next of: as built (midday), golden hour, dusk, night, dawn (held: no match, no clock) |
 | H / F1 | the keys shown / hidden |
 | Esc | the menu: RESUME, NEW GAME (another map or preview), SETTINGS, **BACK TO MENU** (the title screen, New Game open on the Previews tab; nothing asked), QUIT GAME |
 
