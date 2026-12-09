@@ -2286,6 +2286,20 @@ its keys under the health bar, and at the crosshair what a click there does; the
   while the eye is higher than everything on the map, else one to two line traces against the terrain tile under it.
   The title shot, the postcard and the free camera are left alone. Console: `vl.Cam.Ground 0|1`,
   `vl.Cam.Clearance <cm>`, `vl.Cam.Overhang 0|1`, `vl.Cam.Log 1` (logs a camera being held up).
+- **The overview at the map's edge** (9 Dec 2026; `UVLCameraGround::EdgeRise` / `KeepFocusIn`, `UVLGrid::LandEdgeNear`).
+  On a map that is not an island the lands round it (the `Backdrop` hills and woods) have no collision, so an overview
+  panned to the edge put its eye, which is the view's distance behind the focus, inside them or behind them. Now, at
+  every side of the map where the ground runs out to the side itself (read per line of the grid's side, as the edge
+  wall does; a shore is not one, so island maps are untouched) and the level has scenery beyond its ground: the focus
+  stops a fifth of the view's distance short of the side (`vl.Cam.EdgeInset`, 40 m at most), and the view steepens, at
+  the same distance and in every camera angle, so that the eye leaves the map only well over what lies beyond: 12 m
+  over the side's height at the side, `vl.Cam.EdgeHead` (22 m) 15 m out, `vl.Cam.EdgeSlope` (1 m a metre) from there.
+  Close in the eye therefore stays over the map and looks down steeply (5 to 66 degrees at the nearest Battlefield
+  zoom); far out it floats over the forest beyond, barely steeper than usual. The tilt begins when the eye is 40 m
+  inside the side and is damped like the Battlefield rise, so a pan to the edge swings up smoothly. Within
+  `vl.Cam.EdgeBand` (150 m, fading over as much again) of such a side the focus is also kept in sight over the map's
+  own ground (a mountain the map ends in), in every angle. `vl.Cam.Edge 0`: as before. Check: `vl.Look X Y Zoom Yaw` with a point far
+  outside a side (the pan's stop brings it in), `vl.Cam.Log 1` logs the steepening.
 
 **Menus.** Title screen (the live map drifting behind; crown, title lettering, NEW GAME, HOW TO PLAY, SETTINGS, QUIT;
 Enter: New Game). New Game: the map (the battle maps and Flatlands; under them the TEST WORLDS section: Stormcrag, Lanternwick Vale) and Easy / Normal / Hard, BEGIN. Pause (Esc):

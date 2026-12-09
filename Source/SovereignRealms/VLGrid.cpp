@@ -366,6 +366,103 @@ void UVLGrid::Build()
 	BuildWaterWall();
 	BuildTrapWall();
 	BuildEdgeWall();
+	BuildEdgeLand();
+}
+
+void UVLGrid::BuildEdgeLand()
+{
+	constexpr int32 MaxDepth = 40;      // ground within 20 m of the side: the land runs out to it
+	constexpr int32 Blur = 40;          // (20 m to either hand)
+	int32 Land = 0, All = 0;
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		EdgeLand[Side].Reset();
+		if (!IsBuilt() || DimX < 4 || DimY < 4)
+		{
+			continue;
+		}
+		const bool bAlongX = Side < 2;
+		const int32 Len = bAlongX ? DimX : DimY;
+		const int32 Across = bAlongX ? DimY : DimX;
+		TArray<int32> Sum;              // (running sums of the raw lines)
+		Sum.SetNumUninitialized(Len + 1);
+		Sum[0] = 0;
+		for (int32 i = 0; i < Len; ++i)
+		{
+			int32 Raw = 0;
+			for (int32 d = 0; d < FMath::Min(MaxDepth, Across); ++d)
+			{
+				const FIntPoint C = bAlongX ? FIntPoint(i, Side == 0 ? d : DimY - 1 - d) : FIntPoint(Side == 2 ? d : DimX - 1 - d, i);
+				const int32 CI = CellIdx(C);
+				if (Count[CI] > 0)
+				{
+					Raw = 1;
+					break;
+				}
+				if (WaterZ.IsValidIndex(CI) && WaterZ[CI] > -1e29f)
+				{
+					break;
+				}
+			}
+			Sum[i + 1] = Sum[i] + Raw;
+		}
+		EdgeLand[Side].SetNumUninitialized(Len);
+		for (int32 i = 0; i < Len; ++i)
+		{
+			const int32 A = FMath::Max(i - Blur, 0), E = FMath::Min(i + Blur + 1, Len);
+			EdgeLand[Side][i] = float(Sum[E] - Sum[A]) / float(E - A);
+		}
+		Land += Sum[Len];
+		All += Len;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID land edges: %d of %d line(s) round the map end in land (the rest in water or nothing)"), Land, All);
+}
+
+float UVLGrid::LandAtSide(int32 Side, const FVector2D& At) const
+{
+	if (Side < 0 || Side > 3 || EdgeLand[Side].Num() == 0 || !IsBuilt() || Cell <= 0.f)
+	{
+		return 0.f;
+	}
+	// (between two lines)
+	const TArray<float>& Line = EdgeLand[Side];
+	const double Along = FMath::Clamp(((Side < 2 ? At.X - Origin.X : At.Y - Origin.Y) / Cell) - 0.5, 0.0, double(Line.Num() - 1));
+	const int32 I0 = FMath::Min(int32(Along), Line.Num() - 1), I1 = FMath::Min(I0 + 1, Line.Num() - 1);
+	return FMath::Lerp(Line[I0], Line[I1], float(Along - I0));
+}
+
+float UVLGrid::LandEdgeNear(const FVector2D& At, float Near, float Far, FVector2D* OutOnEdge, float* OutBeyond) const
+{
+	const FBox2D B = GetBounds();
+	const FVector2D In(FMath::Clamp(At.X, B.Min.X, B.Max.X), FMath::Clamp(At.Y, B.Min.Y, B.Max.Y));
+	if (OutBeyond)
+	{
+		*OutBeyond = float(FVector2D::Distance(At, In));
+	}
+	// (inside the map, the nearest side's point; outside it, the map's nearest)
+	const double Inside[4] = { At.Y - B.Min.Y, B.Max.Y - At.Y, At.X - B.Min.X, B.Max.X - At.X };
+	if (OutOnEdge)
+	{
+		*OutOnEdge = In;
+		if (In.Equals(At, 0.01))
+		{
+			int32 Best = 0;
+			for (int32 Side = 1; Side < 4; ++Side)
+			{
+				Best = Inside[Side] < Inside[Best] ? Side : Best;
+			}
+			(Best < 2 ? OutOnEdge->Y : OutOnEdge->X) = Best == 0 ? B.Min.Y : Best == 1 ? B.Max.Y : Best == 2 ? B.Min.X : B.Max.X;
+		}
+	}
+	float Share = 0.f;
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		if (Inside[Side] < Far)
+		{
+			Share = FMath::Max(Share, LandAtSide(Side, At) * (1.f - FMath::SmoothStep(Near, FMath::Max(Far, Near + 1.f), float(Inside[Side]))));
+		}
+	}
+	return Share;
 }
 
 void UVLGrid::BuildEdgeWall()

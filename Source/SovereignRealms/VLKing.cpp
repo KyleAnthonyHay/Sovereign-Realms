@@ -1443,6 +1443,7 @@ void AVLKing::UpdateOverviewCamera(float DeltaSeconds, bool bSnap)
 	}
 	if (Ground)
 	{
+		Ground->KeepFocusIn(Focus, Dist);       // (a view put somewhere at once, LookAt and the like: the pan's own stop is in Tick)
 		if (!bFocusGround || !FocusGroundAt.Equals(FVector2D(Focus), 5.f))      // (asked again only once the focus has moved)
 		{
 			float Z = 0.f;
@@ -1475,7 +1476,16 @@ void AVLKing::UpdateOverviewCamera(float DeltaSeconds, bool bSnap)
 	// not the last quarter of the zoom (the whole-map view), where it eases out.
 	const float SightShare = Ground && CameraAngle == 2 ? 1.f - FMath::SmoothStep(0.6f, 0.75f, OverviewZoom) : 0.f;
 	{
-		const float WantExtra = SightShare > 0.f ? (Ground->SightRise(Focus, OverviewYaw, -Pitch, Dist) + Pitch) * SightShare : 0.f;
+		float WantExtra = SightShare > 0.f ? (Ground->SightRise(Focus, OverviewYaw, -Pitch, Dist) + Pitch) * SightShare : 0.f;
+		// And at the map's edge, in every angle (the owner, 2026-12-09: panned to the edge of a map that is not an island
+		// the camera went into the mountains round it and ended up behind them): near a side where the land runs on, the
+		// view is steepened the same way, by as much as keeps the eye over the lands beyond the side and the focus in
+		// sight over the map's own mountains (UVLCameraGround::EdgeRise). Nothing at a shore, so island maps are as
+		// they were; it comes on gradually as the focus nears the side, so a pan to the edge tilts the view, no jump.
+		if (Ground)
+		{
+			WantExtra = FMath::Max(WantExtra, Ground->EdgeRise(Focus, OverviewYaw, -Pitch, Dist) + Pitch);
+		}
 		if (bSnap || DeltaSeconds <= 0.f)
 		{
 			SightExtra = WantExtra;
@@ -3856,6 +3866,13 @@ void AVLKing::PollInput(float DeltaSeconds)
 		}
 		OverviewFocus.X = FMath::Clamp(OverviewFocus.X, Roam.Min.X, Roam.Max.X);
 		OverviewFocus.Y = FMath::Clamp(OverviewFocus.Y, Roam.Min.Y, Roam.Max.Y);
+		// (and a little short of a side of the map where the land runs on, the more the further out the view is: the
+		// map's edge, 2026-12-09, UVLCameraGround::KeepFocusIn. Nothing at a shore)
+		if (UVLCameraGround* Ground = UVLCameraGround::Get(this))
+		{
+			FVector At = OverviewFocus;
+			Ground->KeepFocusIn(OverviewFocus, OverviewDistance(OverviewZoom, At));
+		}
 		if (ViewMode == 3)
 		{
 			UpdateOverviewCamera(DeltaSeconds);
