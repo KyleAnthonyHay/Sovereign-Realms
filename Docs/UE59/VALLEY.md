@@ -200,3 +200,26 @@ over the grass beside the path) and the game's `vl.Bridges` said 2 of 2 for the 
   forest and the rest of the level are as they were. In game: eight swordsmen ran from the west bank over the north
   bridge and up the path without stopping (before, all eight stood at the lip); the wooden bridge is walked straight
   (28.6 m for 28.6 m; was 29.3).
+
+## The player's mine behind its base (9 Dec 2026, the owner: "the mine should be behind the base, just like it is from the opposite side. It keeps it balanced")
+
+The enemy's mine stood 58 m straight behind its castle, on the side away from the foe; the player's 100 m north of its
+castle, beside the town. Now the two are mirrored.
+
+- `MINES["mine0"]` is (-288, -30), yaw 90 (was (-215, 72), yaw 0): 58 m west of the castle at (-230, -30), its mouth to
+  the east, to the town, its floor at the town's 40 m. The mine's floor and the town's pad are one level: from the
+  start to the mouth no step at all (`--walk`: 65 m). Its crag (`ROCKS`) moved with it to (-302, -30), as the enemy's
+  at (312, -235): the mound stands against the map's west edge, 18 m beyond the buildable pad (the enemy's 11 m).
+- The town's lanes: the one north to the old mine is gone; one runs west from the castle to the mouth (the enemy's
+  mirrored), and a short one north-east to the well.
+- The old site (north of the town) is a wooded hillside again. With the mine's floor and crag gone a straight scarp of
+  3 to 4 m showed across it (the stream's level, which the hills' height starts from, steps where the nearest leg of
+  the stream changes): the ground is eased over it there (`heal` in `playable()`). The scarp is still there further
+  north-west, in the woods towards the map's corner, as it always was.
+- The mine's cart and lamps go with the mine (the layout); `--walk`'s `mine0` is the new mouth. The code knows the
+  mines by their tags (`Team:0`, `Mounded`, `Name:Gold Mine`), not by place: nothing in `Source/` changed.
+- Rebuilt: the plan; the six ground chunks and the one ring mesh it changed (`SM_ValleyGround_0_3..5`, `_1_3..5`,
+  `SM_ValleyRing_1_1`: `STEPS=['terrain']`, `ONLY=[...]`); the masks `T_ValleyMask` / `T_ValleyCover` (they also take
+  in the bridges' landings of the same day); then the level, the forest and the river by the driver
+  (`valley_rebuild.py level --no-plan`). The PCG gave the same forest elsewhere (1,262 trees and 22,369 plants, were
+  1,272 and 22,394; 237 boulders, were 236). In game: six swordsmen ran from the start to the mouth and stood there.

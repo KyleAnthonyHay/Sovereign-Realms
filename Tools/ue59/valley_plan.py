@@ -178,7 +178,11 @@ PADS = dict(
     flat_k1=(-96.0, -42.0, 11.0, 9.0, 0.0, 3.0), flat_k2=(12.0, -18.0, 10.0, 8.0, 0.0, 3.0), flat_k3=(-48.0, -90.0, 10.0, 8.0, 0.0, 3.0),
 )
 # the mines: (x, y, yaw, floor z, team): SM_MineCliff is 16 x 11 m, its mouth on -Y; the hill is drawn up round its back
-MINES = dict(mine0=(-215.0, 72.0, 0.0, 40.0, 0), mine1=(298.0, -235.0, -90.0, 42.0, 1), mine_n=(MINE_N[0], MINE_N[1], 0.0, 30.5, "Neutral"))
+# BEHIND THE BASE (the owner 2026-12-09: "the mine should be behind the base, just like it is from the opposite side.
+# It keeps it balanced"): the player's mine stood 100 m north of its castle, beside the town; the enemy's 58 m behind
+# its castle, on the side away from the foe. Now each side's mine is 58 m straight behind its castle, its mouth to
+# the town, on the town's own level (no step between them), mounded into a crag at the map's edge.
+MINES = dict(mine0=(-288.0, -30.0, 90.0, 40.0, 0), mine1=(298.0, -235.0, -90.0, 42.0, 1), mine_n=(MINE_N[0], MINE_N[1], 0.0, 30.5, "Neutral"))
 # THE TOWNS' CHARACTER (the owner 2 Dec: "some character" on the flat towns): each pad keeps a clear core round the
 # castle, the farms and the start and rally points (radius m); outside it the ground has low rises (a quarter or half
 # slab) and dips (a quarter), worn lanes of path flush with the ground run from the castle to the farms and the ways
@@ -189,7 +193,8 @@ TOWNS = dict(
                lanes=[[(-222.0, -30.0), (-200.0, -26.0), (-182.0, -31.0), (-160.0, -30.0)],          # east, to the crest's road
                       [(-232.0, -40.0), (-238.0, -58.0), (-244.0, -72.0)],                            # the south farm
                       [(-232.0, -20.0), (-238.0, 2.0), (-244.0, 12.0)],                               # the north farm
-                      [(-226.0, -20.0), (-212.0, 8.0), (-219.0, 40.0), (-215.0, 61.0)]]),             # north, to the mine
+                      [(-226.0, -20.0), (-210.0, 4.0), (-188.0, 24.0)],                               # north-east, to the well
+                      [(-238.0, -37.0), (-258.0, -39.0), (-277.0, -30.0)]]),                          # west, to the mine's mouth
     town1=dict(core=[(240.0, -235.0, 34.0), (262.0, -198.0, 17.0), (262.0, -274.0, 17.0), (224.0, -235.0, 8.0), (200.0, -231.0, 9.0)], seed=1,
                lanes=[[(232.0, -235.0), (215.0, -230.0), (196.0, -236.0), (165.0, -234.0)],          # west, to the enemy's road
                       [(246.0, -226.0), (253.0, -212.0), (260.0, -205.0)],
@@ -211,7 +216,7 @@ BLOBS = [T(-30, -20) + (26 * K, 30 * K, 5.0 * K),          # the village hill
          T(-85, 150) + (95 * K, 60 * K, 8.0 * K), (-330.0, 40.0, 110.0, 260.0, 16.0),             # the ridge behind the village hill, the hills west of the town
          (330.0, -120.0, 90.0, 260.0, 14.0), (-200.0, -300.0, 150.0, 80.0, 12.0)]
 ROCKS = [(MINE_N[0], MINE_N[1] + 27, 26, 10.0), (118, 55, 12, 6.0), (195, 40, 14, 7.0), (-90, -100, 8, 4.0), (-100, 40, 12, 6.0), (95, -85, 10, 5.0),
-         (-215, 96, 28, 12.0), (312, -235, 22, 10.0), (-5, -5, 10, 5.0), (75, 170, 12, 6.0),
+         (-302, -30, 22, 10.0), (312, -235, 22, 10.0), (-5, -5, 10, 5.0), (75, 170, 12, 6.0),
          (205, 140, 16, 8.0), (240, 235, 18, 9.0), (125, 110, 11, 6.0), (268, 150, 13, 7.0), (60, -30, 7, 3.5), (-30, -210, 7, 4.0)]
 
 
@@ -369,6 +374,12 @@ def playable():
     keep = np.maximum.reduce([smooth(k, 0.02, 0.2), smooth(f, 0.02, 0.2), smooth(blur((rock > 0) * 1.0, 4.0), 0.0, 0.15), 1.0 - smooth(D - stream_width(along, X, Y), 4.0, 12.0)])
     gentle = (1.0 - smooth(np.hypot(gx, gy), 0.10, 0.17)) * (1.0 - keep)
     h = h + gentle * (hs - h)
+
+    # the old mine's site (north of the player's town, till 2026-12-09): with the mine, its floor and its crag gone, a
+    # straight scarp of 3 to 4 m showed there (the stream's level steps where the nearest leg of the stream changes, far
+    # from the stream); the ground is eased over it, so the site is a wooded hillside like the land round it
+    heal = smooth(np.exp(-((X + 236.0) / 44.0) ** 2 - ((Y - 66.0) / 32.0) ** 2), 0.25, 0.7)
+    h = h + heal * (blur(h, 16.0) - h)
 
     # the flats
     padz = {}
@@ -1261,7 +1272,7 @@ def walk(G):
         dist[new] = step
         front = new
     places = dict(bridge_w=BRIDGE["a"], bridge_e=BRIDGE["b"], hill_top=PATHS["hill"][-1][:2], tower=(TOWER0[0], TOWER0[1] - 11.0), north_bridge=BRIDGE2["a"],
-                  mine0=(MINES["mine0"][0], MINES["mine0"][1] - 9.0), mine_n=(MINES["mine_n"][0], MINES["mine_n"][1] - 9.0), mine1=(MINES["mine1"][0] - 9.0, MINES["mine1"][1]),
+                  mine0=(MINES["mine0"][0] + 9.0, MINES["mine0"][1]), mine_n=(MINES["mine_n"][0], MINES["mine_n"][1] - 9.0), mine1=(MINES["mine1"][0] - 9.0, MINES["mine1"][1]),
                   meadow=(7.4, -250.4), enemy_start=(CASTLE1[0] - 16.0, CASTLE1[1]))
     print("walk from the player's start: %.0f %% of the dry ground reached" % (100.0 * (dist >= 0).sum() / ok.sum()))
     for nm, (x, y) in places.items():
