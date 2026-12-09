@@ -87,16 +87,24 @@ def surface(name, rec, cfg):
     n = rec.n
     L = np.where(wet, w, np.inf)
     P = np.pad(L, 1, constant_values=np.inf)
-    Z = np.zeros((2, 2) + w.shape)
+    # A corner of the grid has up to four wet cells round it. Their levels, sorted, fall into groups wherever two
+    # neighbours in that order are more than SMALL apart; every cell of a group takes the group's lowest level at this
+    # corner. So cells a small step apart share one height there (a slope, no face, no sliver), and across a real
+    # fall the upper cells keep theirs.
     np.seterr(invalid="ignore")                         # (dry cells are infinitely high: inf - inf below)
+    Z = np.zeros((2, 2) + w.shape)
+    C = np.stack([P[0:n + 1, 0:n + 1], P[0:n + 1, 1:n + 2], P[1:n + 2, 0:n + 1], P[1:n + 2, 1:n + 2]])     # the four cells round corner (j, i): (j-1, i-1), (j-1, i), (j, i-1), (j, i)
+    order = np.argsort(C, axis=0)
+    S = np.take_along_axis(C, order, axis=0)
+    low = S.copy()
+    for k in range(1, 4):
+        low[k] = np.where(S[k] - S[k - 1] <= SMALL + 1e-6, low[k - 1], S[k])
+    G = np.empty_like(C)
+    np.put_along_axis(G, order, low, axis=0)            # each cell's height at this corner
+    # (cell (j, i)'s corner (dj, di) is grid corner (j + dj, i + di), where the cell is the one at offset (1 - dj, 1 - di))
     for dj in (0, 1):
         for di in (0, 1):
-            z = L.copy()
-            for oj in (dj - 1, dj):
-                for oi in (di - 1, di):
-                    Ln = P[1 + oj:1 + oj + n, 1 + oi:1 + oi + n]
-                    z = np.where((Ln <= L) & (L - Ln <= SMALL + 1e-6), np.minimum(z, Ln), z)
-            Z[dj, di] = z
+            Z[dj, di] = G[(1 - dj) * 2 + (1 - di)][dj:dj + n, di:di + n]
     xs = -rec.half + np.arange(n + 1) * rec.cell
     jj, ii = np.nonzero(wet)
     quads, normals = [], []

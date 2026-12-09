@@ -62,6 +62,7 @@ SEA = 0.0
 # a plunge pool POOL_BED deeper than that; wading water is WADE_MAX deep at most, deep water DEEP_MIN at least; a lake's
 # and the sea's shore has a wading strip WADE_STRIP wide
 WADE_BED, POOL_BED, WADE_MAX, DEEP_MIN, WADE_STRIP = 0.5, 0.5, 0.75, 1.25, 1.0
+BEACH_RUN, BEACH_TOP, SEA_SHELF = 5.0, 2.6, 0.22          # the beach's slope to the waterline; the seabed's shelf off the strip
 
 
 def smooth(v, lo, hi):
@@ -846,11 +847,26 @@ def playable():
     # Depths are quarter slabs; 75 cm or less is wading water, 1.25 m or more is not, nothing lies between.
     # A river: 25 to 75 cm from bank to bank, its plunge pools deep. The lake and the sea: a strip of WADE_STRIP from the
     # waterline (25 cm in the first column, 50 cm in the next), then a drop to 1.25 m at once and on down as before.
+    # The coast first. (a) The sea's outline left a trench dry: columns under the sea's level, a column or two wide,
+    # between the beach and the water (the runtime beach, UVLShore, used to cover it; a second-generation map has
+    # none). They are sea. (b) A beach comes down to the waterline: within BEACH_RUN of the water, ground no higher
+    # than BEACH_TOP is at most 25 cm over the sea at the waterline and a quarter slab more a column inland (a slope
+    # of 1 in 2 in slab steps), so troops walk down it into the wading strip. Cliffs (higher ground) are left.
+    trench = ~bed & (h < SEA - 0.05) & (ndimage.distance_transform_edt(~sea) * CELL < 3.0)
+    sea = sea | trench
+    water = np.where(trench, SEA, water)
+    bed = ~np.isnan(water)
+    dsea = ndimage.distance_transform_edt(~sea) * CELL
+    beachy = ~bed & (dsea <= BEACH_RUN) & (h <= BEACH_TOP)
+    h = np.where(beachy, np.minimum(h, SEA + 0.25 + 0.5 * (dsea - 0.5)), h)
+    h = np.where(sea, np.minimum(h, SEA - 0.25), h)
+    # ... and off the strip the sea's bed goes down gently before it is deep: SEA_SHELF m a metre from 1.25 m
     still = lake | sea
     dep = np.where(bed, np.round((water - h) / SLAB) * SLAB, 0.0)
     dshore = ndimage.distance_transform_edt(bed) * CELL                  # a water cell's centre to the nearest dry cell's: 0.5, 0.7, 1.0 ...
     dep = np.where(still & (dshore <= WADE_STRIP + 1e-3), np.where(dshore < 0.6, 0.25, 0.5), dep)
     dep = np.where(still & (dshore > WADE_STRIP + 1e-3), np.maximum(dep, DEEP_MIN), dep)
+    dep = np.where(sea & (dshore > WADE_STRIP + 1e-3), np.minimum(dep, np.round((DEEP_MIN + SEA_SHELF * (dshore - WADE_STRIP)) / SLAB) * SLAB), dep)
     dep = np.where(bed & ~still & (dep > WADE_MAX) & (dep < DEEP_MIN), np.where(dep < 1.0, WADE_MAX, DEEP_MIN), dep)
     # (a river's edge as well: its first column is 25 cm deep everywhere, the next 50 cm at most, so the step down from
     # the bank's lip, 25 cm over the water, is 50 cm all along it: a unit steps 58)

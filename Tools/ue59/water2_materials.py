@@ -166,15 +166,21 @@ float2 u0 = (p - SimRect0.xy) * SimRect0.zw;
 float e0 = saturate(min(min(u0.x, 1.0 - u0.x), min(u0.y, 1.0 - u0.y)) * 8.0) * SimOn0;
 if (e0 > 0.0)
 {
-    float4 n0 = Texture2DSampleLevel(Sim0, Sim0Sampler, u0, 0);
-    g += (-n0.xy / max(n0.z, 0.25)) * (e0 * SimSlope);
+    // (the simulation's normal, unit length and facing up, or nothing: a target not written yet is no wave; and no
+    // steeper than SimMax, so what a body thrown about does to the grid stays a ripple)
+    float3 n0 = Texture2DSampleLevel(Sim0, Sim0Sampler, u0, 0).xyz;
+    float l0 = length(n0);
+    float ok0 = step(0.85, l0) * step(l0, 1.15) * step(0.35, n0.z);
+    g += clamp(-n0.xy / max(n0.z, 0.35), -SimMax, SimMax) * (ok0 * e0 * SimSlope);
 }
 float2 u1 = (p - SimRect1.xy) * SimRect1.zw;
 float e1 = saturate(min(min(u1.x, 1.0 - u1.x), min(u1.y, 1.0 - u1.y)) * 8.0) * SimOn1;
 if (e1 > 0.0)
 {
-    float4 n1 = Texture2DSampleLevel(Sim1, Sim1Sampler, u1, 0);
-    g += (-n1.xy / max(n1.z, 0.25)) * (e1 * SimSlope);
+    float3 n1 = Texture2DSampleLevel(Sim1, Sim1Sampler, u1, 0).xyz;
+    float l1 = length(n1);
+    float ok1 = step(0.85, l1) * step(l1, 1.15) * step(0.35, n1.z);
+    g += clamp(-n1.xy / max(n1.z, 0.35), -SimMax, SimMax) * (ok1 * e1 * SimSlope);
 }
 // ---- lace: two layers drifting across each other, so the threads form and part
 float2 uv = p / LaceSize;
@@ -215,7 +221,7 @@ def water():
     g = G(mat)
     # (the Single Layer Water output first: without it every link compiles a broken material)
     slw = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput)
-    dens = g.scalar("Density", 1.5)
+    dens = g.scalar("Density", 1.3)
     for name, pin, rgb in (("Scattering", "ScatteringCoefficients", (0.0005, 0.0019, 0.0022)), ("Absorption", "AbsorptionCoefficients", (0.0058, 0.0016, 0.0010))):
         m = g.node(unreal.MaterialExpressionMultiply)
         g.link(g.colour(name, *rgb), m, "A")
@@ -241,7 +247,7 @@ def water():
                   ("Sim0", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex0", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("Sim1", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex1", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("SimRect0", g.colour("SimRect0", 0, 0, 0, 0), "RGBA"), ("SimRect1", g.colour("SimRect1", 0, 0, 0, 0), "RGBA"),
-                  ("SimOn0", g.scalar("SimOn0", 0.0)), ("SimOn1", g.scalar("SimOn1", 0.0)), ("SimSlope", g.scalar("SimSlope", 1.0)),
+                  ("SimOn0", g.scalar("SimOn0", 0.0)), ("SimOn1", g.scalar("SimOn1", 0.0)), ("SimSlope", g.scalar("SimSlope", 0.7)), ("SimMax", g.scalar("SimMax", 0.3)),
                   ("FallSize", g.scalar("FallSize", 260.0)), ("FallRate", g.scalar("FallRate", 0.5)), ("FallFoam", g.scalar("FallFoam", 0.96))],
                  "water: swell, foam", outputs=[("Foam", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1)])
     g.out(c, MP.MP_NORMAL)
@@ -251,7 +257,7 @@ def water():
     g.out(g.scalar("Specular", 0.255), MP.MP_SPECULAR)
     g.out(g.scalar("Metallic", 0.0), MP.MP_METALLIC)
     g.finish()
-    # (per cm, times Density 1.5: at 25 cm the bed is as it is, at 75 cm it is tinted turquoise (a river reads as water
+    # (per cm, times Density 1.3: at 25 cm the bed is as it is, at 75 cm it is tinted turquoise (a river reads as water
     # from the RTS view: at Density 1 it was the pale gravel of its bed), at 1.25 m and more it darkens, at 5 m the
     # water is its own blue)
     instance("MI_W2_Water", mat)
