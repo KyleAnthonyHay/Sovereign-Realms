@@ -2444,6 +2444,20 @@ Reimplemented here from the first draft's ideas (`SRGridSubsystem`, `SRFormation
   pass through one another while on the march (capsules that block jam a gate), and plan afresh from where they stand
   if they stop making way. The king ordered from the overview, troops, and troops leaving a building after training
   all go this way. A unit that falls in the water is put back where it last stood on land.
+- **Stuck units go back** (2026-12-09, the owner: "if we try to move a troop and it doesn't move, teleport it back ...
+  where it was before it got to that XY coordinate"; `AVLKing::UpdateStuck / UnstickNow`, `VLKingStuck.cpp`). Every
+  unit the host runs keeps a trail of the walkable ground it stood on lately (a point every metre, the last 40: map
+  ground of the path grid, out of the water, not aboard). A unit on its way (an order, a march, a Builder's errand)
+  that has moved less than 50 cm in 3 s is put back on the latest point of its trail at least 3 m from where it
+  stuck (clear of walls and buildings, off footprints where it can be), and plans its route again from there. Stuck
+  again at the same spot (within 3 m, within a minute): 6 m back, then 9 m; a fourth time it gives up its order there
+  rather than go round and round. One log line each (`STUCK <unit> at ...`). Not watched: a fight (its own, ordered,
+  or struck in the last 2 s), a Builder at work, a unit on a tower or a ship or on its way to a ship's gangplank, one
+  on a moving floor, one held (H), one within 3 m of its goal (AutoSteer's own "someone is on its spot" ends that),
+  and in a multiplayer match the joining game's copies (they follow the host's place) and the unit the joining player
+  plays. The Hold stance alone does not stop the watch (a held unit given a move walks it). `vl.Stuck 0` switches it
+  off (the trail is kept for the dev tools' Unstick); `vl.Stuck.Seconds` (3), `vl.Stuck.MinMove` (50 cm),
+  `vl.Stuck.Back` (300 cm), `vl.Stuck.Tries` (3), `vl.Stuck.Memory` (60 s).
 - **Following** (`UVLCommand::TickFollowers / TickFollowGroup`; Follow me, a platoon behind its played hero, a recruit
   behind its platoon's leader; 2026-12-08, the owner: "every movement causes the troops to recalculate, which makes
   them just scramble in place"). The followers keep **one formation anchored behind the leader's way of travel**
