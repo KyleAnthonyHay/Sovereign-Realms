@@ -288,6 +288,13 @@ public:
 	EVLStance Stance = EVLStance::Aggressive;
 	/** On a move it fights what it meets (the commander's orders); a plain move ignores foes. */
 	bool bAttackMove = false;
+	/** ON ITS COMMANDER'S PLAIN MOVE (the owner, 2026-12-09: "if i tell a troop to go south ... it keeps turning around"):
+	 *  set by UVLCommand::OrderMove for a move given as an order (the player's, the commander's, dev control's, the
+	 *  joining player's through the host, a chain's walk item), not one a unit takes of its own accord (a walk back to
+	 *  its post, an archer's walk into range, a follower's or a guard's step). While it is on that walk it obeys it:
+	 *  nothing that strikes it, no friend's call, no foe in sight takes it off its way; an archer shoots as she walks
+	 *  (UVLArcherCombat::SetMoveTarget). Arrival or any other order ends it (UVLBattle::IsObeyingMove). */
+	bool bMoveOrder = false;
 	/** The attack it is on was its own idea (a foe in its sight), not an order: it lets go by its stance. */
 	bool bAutoAttack = false;
 	/** At a castle's walls on its commander's order (a siege): only a foe at its side (or one that struck it) draws it

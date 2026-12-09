@@ -611,6 +611,9 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 			continue;               // it finishes what it is doing first (a walk it broke off to fight back too)
 		}
 		U->bAttackMove = false;     // a plain move (UVLBattle::AttackMove sets it again for the commander's)
+		// (given as an order, its commander's (or a chain's walk item: IssueChainItem), it is obeyed: nothing of its own
+		// takes it off its way, UVLBattle::IsObeyingMove; a walk of its own, bInnerOrder, can be broken off to fight back)
+		U->bMoveOrder = !bInnerOrder;
 		Detach(U);                  // a new order ends a march to the tower, and brings down whoever stands on it
 		StopAttack(U);              // and an attack
 		U->ClearQueue();            // and the rest of its pathway
@@ -954,6 +957,7 @@ int32 UVLCommand::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* Target, b
 		if (U && U->IsAlive() && (bDummy || !Battle || Battle->IsHostile(Target, U->Team)))
 		{
 			U->bAutoAttack = false;
+			U->bMoveOrder = false;  // (an attack is not a plain move: UVLBattle::IsObeyingMove)
 			U->PaceCap = 0.f;       // a fight is fought at full speed
 			Units.Add(U);
 		}
@@ -2016,6 +2020,7 @@ void UVLCommand::ClearStanding(const TArray<AVLKing*>& Units)
 		}
 		U->bHoldOrder = false;
 		U->bSiege = false;
+		U->bMoveOrder = false;          // (a move given now sets it again: OrderMove)
 		SavedWalks.Remove(U);           // (a walk it broke off to fight back: the new order takes its place)
 		SavedAttacks.Remove(U);         // (and an attack order it broke off to fight back)
 		GuardPosts.RemoveAll([U](const FGuardPost& G) { return G.Unit.Get() == U; });
@@ -3579,6 +3584,10 @@ void UVLCommand::IssueChainItem(FChain& C)
 	else
 	{
 		OrderMove(Live, It.Ground, It.bRun, C.Shape);
+		for (AVLKing* U : Live)
+		{
+			U->bMoveOrder = true;       // (the player's walk, given through his chain: obeyed as his plain move is, UVLBattle::IsObeyingMove)
+		}
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("chain %d: %d unit(s) on to %s %s (%d left)"), C.Id, Live.Num(), It.bAttack ? TEXT("attack") : (It.bAttackMove ? TEXT("attack-move to") : TEXT("walk to")),
 		It.bAttack ? *GetNameSafe(It.Target.Get()) : *It.Ground.ToCompactString(), C.Items.Num());

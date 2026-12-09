@@ -3019,6 +3019,11 @@ void UVLBattle::PermittedArea(const AVLKing* U, FVector& OutCentre, float& OutRa
 		: (U->Stance == EVLStance::Defensive ? GuardRadius(U) : VLRules::AggressiveLeash);
 }
 
+bool UVLBattle::IsObeyingMove(const AVLKing* U)
+{
+	return U && U->bMoveOrder && U->HasOrder() && !U->bAttackMove && !U->IsGarrisoned();
+}
+
 bool UVLBattle::IsInPermittedArea(const AVLKing* U, const FVector& Point, float Extra) const
 {
 	FVector Centre;
@@ -3451,7 +3456,10 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// she never stops, chases or leaves her way for it.
 			// (and one marching on the target the player sent it at, THE APPROACH IN FORMATION: the order is the player's,
 			// nothing of its own takes it off the way: the owner, 2026-12-01)
-			if (IsReturningToPost(U) || Command->IsFormationMarch(U) || Command->ApproachTargetOf(U))
+			// (and ANY MOVE ITS COMMANDER GAVE IT, in formation or not, one unit or many: the owner, 2026-12-09, "if i tell
+			// a troop to go south and it gets attacked it TURNS around and chases ... thats not good". A plain move is
+			// obeyed: it walks on whoever strikes it; an attack-move is the order that fights. IsObeyingMove)
+			if (IsReturningToPost(U) || Command->IsFormationMarch(U) || Command->ApproachTargetOf(U) || IsObeyingMove(U))
 			{
 				if (Bow && U->IsRanged() && !U->IsGarrisoned())
 				{
@@ -3469,6 +3477,8 @@ void UVLBattle::TickAutoCombat(float Dt)
 				}
 				continue;
 			}
+			// (Since 2026-12-09 a move its commander gave it is obeyed, above, and what follows is for a walk of a unit's own:
+			// a platoon's regroup, a follower's step, a walk resumed after fighting back.)
 			// A plain move ignores foes it meets, but not one that strikes it (RETALIATION, the owner's call,
 			// 2026-11-29): a move is an INTERRUPTIBLE order. Struck by a foe within its view (View: the fog's 34.6 m; a troop, a tower's archer,
 			// a tower or the castle shooting; a swordsman goes for the tower an archer on its lookout shoots from), it
@@ -3547,6 +3557,10 @@ void UVLBattle::TickAutoCombat(float Dt)
 		if (!U->IsOnOrder() && ReAnchor.Remove(U) > 0)
 		{
 			U->Post = U->GetFeet();
+		}
+		if (!U->IsOnOrder())
+		{
+			U->bMoveOrder = false;      // (its commander's move is walked: its stance from its new post, IsObeyingMove)
 		}
 		// (one waiting on the march at a target the player sent it at, THE APPROACH IN FORMATION, falls on that target with
 		// the rest: no fight of its own meanwhile)

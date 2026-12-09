@@ -749,6 +749,9 @@ public:
 	 */
 	void ReturnToPost(AVLKing* Unit);
 	bool IsReturningToPost(const AVLKing* Unit);
+	/** On its commander's plain move, and obeying it (AVLKing::bMoveOrder; the owner, 2026-12-09): no fight of its own
+	 *  takes it off its way. */
+	static bool IsObeyingMove(const AVLKing* Unit);
 	/**
 	 * THE PERMITTED AREA (the owner's troop hierarchy, 2026-11-30, priority 2: each troop's own stance). Where a unit
 	 * may go of its own accord (pursuit, self-defence, helping a friend), as a circle on the ground: its centre is the
