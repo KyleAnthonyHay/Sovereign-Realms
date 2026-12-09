@@ -453,6 +453,50 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 	return true;
 }
 
+bool UVLDestruction::ThrowPart(const UStaticMeshComponent* Part, const FTransform& World, const FVector& Velocity, const FVector& Spin)
+{
+	const UVLFX* Fx = UVLFX::Get(this);
+	UStaticMesh* Asset = Part ? Part->GetStaticMesh() : nullptr;
+	if (!Fx || !Asset || CVarBreak.GetValueOnGameThread() == 0 || Fx->ViewDistance(World.GetLocation()) > CVarBreakDistance.GetValueOnGameThread()
+		|| NumBodies() + 1 > CVarBreakBodies.GetValueOnGameThread())
+	{
+		return false;
+	}
+	UBoxComponent* Box = nullptr;
+	UStaticMeshComponent* Mesh = nullptr;
+	AActor* Chunk = TakeChunkActor(Box, Mesh);
+	if (!Chunk)
+	{
+		return false;
+	}
+	const FBox LB = Asset->GetBoundingBox();
+	Box->SetSimulatePhysics(false);
+	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Box->SetBoxExtent((LB.GetExtent() * World.GetScale3D().GetAbs() * 0.94f).ComponentMax(FVector(4.f)), false);
+	Chunk->SetActorTransform(FTransform(World.GetRotation(), World.TransformPosition(LB.GetCenter())), false, nullptr, ETeleportType::ResetPhysics);
+	Mesh->SetStaticMesh(Asset);
+	Mesh->EmptyOverrideMaterials();
+	for (int32 i = 0; i < Asset->GetStaticMaterials().Num(); ++i)
+	{
+		Mesh->SetMaterial(i, Part->GetMaterial(i));     // (the part's own: the enemy's red cloth)
+	}
+	Mesh->SetCastShadow(true);
+	Mesh->SetWorldTransform(World);
+	Chunk->SetActorHiddenInGame(false);
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	FChunk C;
+	C.Actor = Chunk;
+	C.Box = Box;
+	C.Mesh = Mesh;
+	C.Velocity = Velocity;
+	C.Spin = Spin;
+	C.Delay = 0.f;
+	C.Life = FMath::Min(CVarBreakSeconds.GetValueOnGameThread(), 2.4f);
+	C.SinkSeconds = 1.2f;
+	Chunks.Add(C);
+	return true;
+}
+
 void UVLDestruction::TickChunks(float Dt)
 {
 	UVLFX* Fx = UVLFX::Get(this);

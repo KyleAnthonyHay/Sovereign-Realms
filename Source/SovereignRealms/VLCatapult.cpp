@@ -4,6 +4,7 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLDestruction.h"
+#include "VLFX.h"
 #include "VLCharacterData.h"
 #include "VLCommand.h"
 #include "VLFootDust.h"
@@ -19,6 +20,9 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 
 namespace
 {
@@ -26,9 +30,21 @@ namespace
 		TEXT("the share of a catapult stone's damage its own side's troops take in the blast (0: none; 1: as much as the foe)"));
 	TAutoConsoleVariable<int32> CVarSiegeLog(TEXT("vl.Catapult.Log"), 0, TEXT("1: log every catapult's shot and every blast"));
 
+	// the fire's budget (VLCatapult.h, "THE FIRE")
+	TAutoConsoleVariable<int32> CVarFluids(TEXT("vl.Catapult.Fluids"), 5,
+		TEXT("Niagara Fluids simulations of the catapults' fire alive at once, flames and blasts together; over it they are flipbook sprites (0: sprites only)"));
+	TAutoConsoleVariable<float> CVarFluidDistance(TEXT("vl.Catapult.FluidDistance"), 14000.f, TEXT("no fluid simulation of a catapult's fire farther than this from the camera (cm): sprites instead"));
+	TAutoConsoleVariable<float> CVarFireDistance(TEXT("vl.Catapult.FxDistance"), 45000.f, TEXT("no fire of a catapult's shot is shown farther than this from the camera (cm)"));
+	TAutoConsoleVariable<float> CVarBurn(TEXT("vl.Catapult.Burn"), 3.f, TEXT("seconds a small fire burns where a catapult's shot came down (0: none); at most 6 at once"));
+
 	bool SiegeLog()
 	{
 		return CVarSiegeLog.GetValueOnGameThread() != 0;
+	}
+
+	float Ramp(float X, float From, float To)
+	{
+		return FMath::Clamp((X - From) / FMath::Max(To - From, 1.e-4f), 0.f, 1.f);
 	}
 
 	/** The player of THIS game plays it in the hero view. */
@@ -392,7 +408,14 @@ void UVLCatapultCombat::Loose(AVLKing* Unit)
 	const float Rad = FMath::DegreesToRadians(60.f);
 	const FVector Bucket = Unit->GetFeet() + Unit->GetActorQuat().RotateVector(ArmPivot + FVector(-FMath::Cos(Rad), 0.f, FMath::Sin(Rad)) * ArmReach + FVector(0.f, 0.f, 30.f));
 	const bool bReal = !Unit->IsNetCopy();
-	Siege->Launch(Unit, Bucket, AimAt, bReal);
+	if (!bLit)
+	{
+		Fire = Siege->LightFire(Bucket);        // (a shot is never thrown cold)
+	}
+	Siege->Launch(Unit, Bucket, AimAt, bReal, Fire);     // (the shot takes the bucket's flame with it)
+	Fire = 0;
+	bLit = false;
+	RockRate = -34.f;                       // the frame kicks as the arm lets go
 	if (UVLBattle* Battle = UVLBattle::Get(this))
 	{
 		Battle->PlayAt(TEXT("S_TargetThunk"), Unit->GetActorLocation(), 0.75f, 7000.f, 0.1f);       // the arm against the stop bar
@@ -498,6 +521,65 @@ void UVLCatapultCombat::FindRig(AVLKing* Unit)
 			RopePivot = P.Pivot;
 		}
 	}
+	// the redesign's machine (Tools/units/catapult_art.py)
+	ChassisNode = Unit->RigFind(TEXT("Chassis"));
+	EmbersNode = Unit->RigFind(TEXT("Embers"));
+	CrankNode = Unit->RigFind(TEXT("Crank"));
+	LeverNode = Unit->RigFind(TEXT("Lever"));
+	PennantNode = Unit->RigFind(TEXT("Pennant"));
+	ShotNode = Unit->RigFind(TEXT("Shot"));
+	BucketNode = Unit->RigFind(TEXT("Bucket"));
+	RopeTieNode = Unit->RigFind(TEXT("RopeTie"));
+	CrankGripNode = Unit->RigFind(TEXT("CrankGrip"));
+	LeverGripNode = Unit->RigFind(TEXT("LeverGrip"));
+	PushNode[0] = Unit->RigFind(TEXT("PushL"));
+	PushNode[1] = Unit->RigFind(TEXT("PushR"));
+	CrateNode = Unit->RigFind(TEXT("Crate"));
+	// its crewman (Tools/units/crewman.py: the troops' rig under "CrewRoot"). Everything is read as it was built:
+	// the joints' places at rest are the model's own measures
+	FCrew& C = Crew;
+	C.Root = Unit->RigFind(TEXT("CrewRoot"));
+	C.Body = Unit->RigFind(TEXT("CrewBody"));
+	C.Chest = Unit->RigFind(TEXT("CrewChest"));
+	C.Head = Unit->RigFind(TEXT("CrewHead"));
+	C.Arm[0] = Unit->RigFind(TEXT("CrewArmL"));
+	C.Arm[1] = Unit->RigFind(TEXT("CrewArmR"));
+	C.Fore[0] = Unit->RigFind(TEXT("CrewForeL"));
+	C.Fore[1] = Unit->RigFind(TEXT("CrewForeR"));
+	C.HandR = Unit->RigFind(TEXT("CrewHandR"));
+	C.Leg[0] = Unit->RigFind(TEXT("CrewLegL"));
+	C.Leg[1] = Unit->RigFind(TEXT("CrewLegR"));
+	C.Shin[0] = Unit->RigFind(TEXT("CrewShinL"));
+	C.Shin[1] = Unit->RigFind(TEXT("CrewShinR"));
+	const int32 StandNode[2] = { Unit->RigFind(TEXT("StandCrank")), Unit->RigFind(TEXT("StandRear")) };
+	if (C.Root < 0 || C.Body < 0 || C.Chest < 0 || C.Arm[0] < 0 || C.Arm[1] < 0 || C.Fore[0] < 0 || C.Fore[1] < 0 || C.Leg[0] < 0 || C.Leg[1] < 0 || StandNode[0] < 0 || StandNode[1] < 0)
+	{
+		C.Root = INDEX_NONE;        // (an older figure: no crewman)
+		return;
+	}
+	C.BodyRest = Unit->RigRelLoc(C.Body);
+	const int32 Grip[2] = { Unit->RigFind(TEXT("CrewGripL")), Unit->RigFind(TEXT("CrewGripR")) };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		C.Stand[i] = Unit->RigRelLoc(StandNode[i]);
+		C.Upper[i] = Unit->RigRelLoc(C.Fore[i]);
+		C.Lower[i] = (i == 1 && C.HandR >= 0 ? Unit->RigRelLoc(C.HandR) : FVector::ZeroVector) + (Grip[i] >= 0 ? Unit->RigRelLoc(Grip[i]) : FVector(0.f, 0.f, -36.f));
+		C.HandRest[i] = C.BodyRest + Unit->RigRelLoc(C.Chest) + Unit->RigRelLoc(C.Arm[i]) + C.Upper[i] + C.Lower[i];
+		C.LegRest[i] = Unit->RigRelLoc(C.Leg[i]);
+	}
+	C.Thigh = C.Shin[0] >= 0 ? float(Unit->RigRelLoc(C.Shin[0]).Size()) : 33.f;
+	C.Shank = FMath::Max(float(C.LegRest[0].Z) - C.Thigh, 10.f);
+	C.At = C.Stand[0];
+}
+
+FVector UVLCatapultCombat::BucketPoint(AVLKing* Unit) const
+{
+	if (BucketNode >= 0)
+	{
+		return Unit->RigWorldLoc(BucketNode);
+	}
+	const float Rad = FMath::DegreesToRadians(ArmAngle);
+	return Unit->GetFeet() + Unit->GetActorQuat().RotateVector(ArmPivot + FVector(-FMath::Cos(Rad), 0.f, FMath::Sin(Rad)) * ArmReach + FVector(0.f, 0.f, 20.f));
 }
 
 void UVLCatapultCombat::PoseRig(AVLKing* Unit, float Dt)
@@ -509,6 +591,11 @@ void UVLCatapultCombat::PoseRig(AVLKing* Unit, float Dt)
 		{
 			return;
 		}
+	}
+	const bool bDead = Unit->IsDead();
+	if (bDead && !bBroken)
+	{
+		BreakUp(Unit);
 	}
 	// the wheels turn with the ground it covers along its own length
 	const FVector At = Unit->GetActorLocation();
@@ -527,47 +614,430 @@ void UVLCatapultCombat::PoseRig(AVLKing* Unit, float Dt)
 	{
 		Unit->RigSetRelRot(WheelNode[i], Roll);
 	}
-	// the arm: at ease, winched down, thrown up against the stop bar, winched back while it reloads
-	float Want = ArmEase;
+	// the arm: on its catch with the shot in the bucket; thrown up; quivering at the top; wound down by the windlass
+	// while it reloads (the same curve turns the crank: PoseCrew)
+	const float T = PhaseTime / FMath::Max(VLRules::CatapultReload, 0.1f);
+	float Want = ArmCocked;
 	bool bLoad = true;
+	bool bSnap = false;
 	switch (Phase)
 	{
 	case EPhase::Winding:
-		Want = FMath::Lerp(ArmEase, ArmCocked, Smooth(PhaseTime / FMath::Max(VLRules::CatapultWindUp, 0.05f)));
+		Want = ArmCocked - 1.5f * Smooth(PhaseTime / FMath::Max(VLRules::CatapultWindUp, 0.05f));      // (it strains at the catch as the lever comes back)
 		break;
 	case EPhase::Loosing:
 		Want = FMath::Lerp(ArmCocked, ArmLoosed, FMath::Pow(FMath::Clamp(PhaseTime / LooseSeconds, 0.f, 1.f), 1.6f));
 		bLoad = !bStoneAway;
+		bSnap = true;
 		break;
 	case EPhase::Reloading:
 	{
-		// it quivers at the bar, stands a moment, comes down over most of the reload; the stone is laid in at the end
-		const float T = PhaseTime / FMath::Max(VLRules::CatapultReload, 0.1f);
-		const float Quiver = 5.f * FMath::Exp(-7.f * PhaseTime) * FMath::Cos(PhaseTime * 30.f);
-		Want = FMath::Lerp(ArmLoosed, ArmEase, Smooth((T - 0.12f) / 0.7f)) - FMath::Abs(Quiver);
-		bLoad = T > 0.9f;
+		// it overshoots, springs back and settles; then the windlass brings it down; the shot is laid in near the end
+		const float Quiver = 9.f * FMath::Exp(-5.f * PhaseTime) * FMath::Cos(PhaseTime * 26.f);
+		Want = FMath::Lerp(ArmLoosed, ArmCocked, Smooth(Ramp(T, WindFrom, WindTo))) + Quiver;
+		bLoad = T >= LoadAt;
+		bSnap = true;
 		break;
 	}
 	default:
 		break;
 	}
-	if (Unit->IsDead())
+	if (bDead)
 	{
 		Want = ArmCocked - 14.f;        // broken: the arm drops
 		bLoad = false;
+		bSnap = false;
 	}
-	ArmAngle = Dt > 0.f && Phase != EPhase::Loosing ? FMath::FInterpTo(ArmAngle, Want, Dt, 14.f) : Want;
+	ArmAngle = Dt > 0.f && !bSnap ? FMath::FInterpTo(ArmAngle, Want, Dt, 14.f) : Want;
 	Unit->RigSetRelRot(ArmNode, FRotator(-ArmAngle, 0.f, 0.f).Quaternion());
-	Unit->RigSetRelScale(StoneNode, bLoad ? FVector::OneVector : FVector(0.001f));
-	// the rope: from the winch's drum to where it is tied to the arm
-	const float Rad = FMath::DegreesToRadians(ArmAngle);
-	const FVector Tie = ArmPivot + FVector(-FMath::Cos(Rad), 0.f, FMath::Sin(Rad)) * RopeOnArm;
-	const FVector Run = Tie - RopePivot;
-	const float Len = float(Run.Size());
-	if (Len > 1.f)
+	if (!bBroken)
 	{
-		Unit->RigSetRelRot(RopeNode, FQuat::FindBetweenNormals(FVector::UpVector, Run / Len));
-		Unit->RigSetRelScale(RopeNode, FVector(1.f, 1.f, Len / RopeLength));
+		Unit->RigSetRelScale(StoneNode, bLoad ? FVector::OneVector : FVector(0.001f));
+		Unit->RigSetRelScale(EmbersNode, bLoad && bLit ? FVector::OneVector : FVector(0.001f));
+	}
+	// the frame rocks on its wheels as the arm lets go, and settles
+	if (Dt > 0.f)
+	{
+		const float Step = FMath::Min(Dt, 0.05f);
+		RockRate += (-Rock * 120.f - RockRate * 7.f) * Step;
+		Rock = FMath::Clamp(Rock + RockRate * Step, -1.4f, 1.4f);
+	}
+	Unit->RigSetRelRot(ChassisNode, FRotator(bDead ? 0.f : Rock, 0.f, 0.f).Quaternion());
+	// the rope: from the windlass to where it is tied on the arm, while the windlass holds the arm (let go for the
+	// throw, made fast again as he starts to wind)
+	if (RopeNode >= 0 && RopeTieNode >= 0)
+	{
+		const bool bRope = !bBroken && Phase != EPhase::Loosing && !(Phase == EPhase::Reloading && T < WindFrom);
+		const FTransform Above = Unit->RigWorld(ChassisNode);
+		const FVector Run = Above.InverseTransformVectorNoScale(Unit->RigWorldLoc(RopeTieNode) - Unit->RigWorldLoc(RopeNode));
+		const float Len = float(Run.Size());
+		if (bRope && Len > 1.f)
+		{
+			Unit->RigSetRelRot(RopeNode, FQuat::FindBetweenNormals(FVector::UpVector, Run / Len));
+			Unit->RigSetRelScale(RopeNode, FVector(1.f, 1.f, Len / RopeLength));
+		}
+		else
+		{
+			Unit->RigSetRelScale(RopeNode, FVector(0.001f));
+		}
+	}
+	// the pennant swings a little about its pole
+	if (PennantNode >= 0 && !bBroken)
+	{
+		const float Time = GetWorld() ? float(GetWorld()->GetTimeSeconds()) : 0.f;
+		const float Seed = float(GetUniqueID() % 97);
+		PennantYaw = 9.f * FMath::Sin(Time * 1.7f + Seed) + 4.f * FMath::Sin(Time * 3.9f + Seed * 2.f);
+		Unit->RigSetRelRot(PennantNode, FRotator(0.f, PennantYaw, 0.f).Quaternion());
+	}
+	TendFire(Unit, Dt, bLoad);
+	PoseCrew(Unit, Dt, bLoad);
+}
+
+void UVLCatapultCombat::TendFire(AVLKing* Unit, float Dt, bool bLoad)
+{
+	UVLSiege* Siege = UVLSiege::Get(this);
+	if (!Siege)
+	{
+		return;
+	}
+	// lit as the shot is laid in the bucket when there is something to throw it at, else as the lever is pulled; with
+	// no mark for a while it is snuffed (a fire nobody is going to throw is not kept burning)
+	const bool bMark = IsAttacking() || Phase == EPhase::Winding;
+	const bool bThrowing = Phase == EPhase::Loosing;
+	if (bLit)
+	{
+		Unmarked = bMark ? 0.f : Unmarked + Dt;
+	}
+	const bool bWant = !Unit->IsDead() && bLoad && (bMark || (bLit && Unmarked < 2.5f));
+	if (bWant && !bLit && !bThrowing)
+	{
+		bLit = true;
+		Unmarked = 0.f;
+		Fire = Siege->LightFire(BucketPoint(Unit));
+	}
+	else if (!bWant && bLit && !bThrowing)
+	{
+		bLit = false;
+		Siege->SnuffFire(Fire);
+	}
+	if (bLit && Fire != 0)
+	{
+		Siege->MoveFire(Fire, BucketPoint(Unit) + FVector(0.f, 0.f, 10.f), !Unit->IsHidden());
+	}
+}
+
+float UVLCatapultCombat::ReachHand(AVLKing* Unit, int32 Side, const FVector& Goal, const FVector& Pole)
+{
+	const FCrew& C = Crew;
+	const FQuat Above = Unit->RigWorldRot(C.Chest);
+	const FVector Shoulder = Unit->RigWorldLoc(C.Arm[Side]);
+	const float A = float(C.Upper[Side].Size()), B = float(C.Lower[Side].Size());
+	const FVector To = Goal - Shoulder;
+	const float Far = float(To.Size());
+	const FVector Dir = Far > 1.f ? To / Far : Above.RotateVector(FVector(0.f, 0.f, -1.f));
+	const float Len = FMath::Clamp(Far, FMath::Abs(A - B) + 1.f, A + B - 0.1f);
+	const float Cos = FMath::Clamp((A * A + Len * Len - B * B) / (2.f * A * Len), -1.f, 1.f);
+	const float Sin = FMath::Sqrt(FMath::Max(0.f, 1.f - Cos * Cos));
+	FVector Out = Pole - Dir * FVector::DotProduct(Pole, Dir);
+	if (!Out.Normalize())
+	{
+		Out = FVector::CrossProduct(Dir, Above.GetRightVector()).GetSafeNormal(UE_SMALL_NUMBER, FVector::DownVector);
+	}
+	const FVector Elbow = Shoulder + Dir * (A * Cos) + Out * (A * Sin);
+	const FVector Fist = Shoulder + Dir * Len;
+	// (each bone turned the least from where the chest carries it: no twist of its own)
+	const FQuat UpperQ = FQuat::FindBetweenVectors(Above.RotateVector(C.Upper[Side]), Elbow - Shoulder) * Above;
+	const FQuat LowerQ = FQuat::FindBetweenVectors(UpperQ.RotateVector(C.Lower[Side]), Fist - Elbow) * UpperQ;
+	Unit->RigSetWorldRot(C.Arm[Side], UpperQ);
+	Unit->RigSetWorldRot(C.Fore[Side], LowerQ);
+	return FMath::Abs(Far - Len);
+}
+
+void UVLCatapultCombat::PoseCrew(AVLKing* Unit, float Dt, bool bLoad)
+{
+	UWorld* World = GetWorld();
+	const bool bDead = Unit->IsDead();
+	const float T = Phase == EPhase::Reloading ? PhaseTime / FMath::Max(VLRules::CatapultReload, 0.1f) : 0.f;
+	const float Pull = Phase == EPhase::Winding ? Smooth(Ramp(PhaseTime / FMath::Max(VLRules::CatapultWindUp, 0.05f), 0.35f, 0.95f)) : 0.f;
+	// ---- the crank goes round as the arm comes down; the lever tips back as it is pulled
+	CrankAngle = Phase == EPhase::Reloading ? 360.f * CrankTurns * Smooth(Ramp(T, WindFrom, WindTo)) : 0.f;
+	Unit->RigSetRelRot(CrankNode, FRotator(-CrankAngle, 0.f, 0.f).Quaternion());
+	float WantLever = -20.f;
+	if (Phase == EPhase::Winding)
+	{
+		WantLever = FMath::Lerp(-20.f, 6.f, Pull);
+	}
+	else if (Phase == EPhase::Loosing || (Phase == EPhase::Reloading && T < WindFrom))
+	{
+		WantLever = 6.f;
+	}
+	LeverAngle = Dt > 0.f ? FMath::FInterpTo(LeverAngle, WantLever, Dt, 16.f) : WantLever;
+	Unit->RigSetRelRot(LeverNode, FRotator(LeverAngle, 0.f, 0.f).Quaternion());
+	FCrew& C = Crew;
+	if (C.Root < 0 || !World)
+	{
+		Unit->RigSetRelScale(ShotNode, FVector(0.001f));
+		return;
+	}
+	// ---- what he is doing: where he stands, what each hand holds, how he bends
+	const bool bRolling = !bDead && Unit->GetVelocity().SizeSquared2D() > FMath::Square(30.f);
+	int32 Station = 0;
+	EHold Hold[2] = { EHold::Rest, EHold::Rest };
+	float Lean = 0.f, Bow = 0.f, Squat = 0.f, Nod = 0.f;      // chest and pelvis pitch (forward: negative), knees, head
+	bool bCarry = false;
+	if (bDead)
+	{
+	}
+	else if (bRolling)
+	{
+		Station = 1;                // behind it, both hands on the transom, leaning into it
+		Hold[0] = Hold[1] = EHold::Push;
+		Lean = -14.f;
+		Bow = -8.f;
+	}
+	else if (Phase == EPhase::Reloading)
+	{
+		if (T < WindFrom)
+		{
+			Lean = 5.f;             // he watches the shot go
+			Nod = 20.f;
+		}
+		else if (T < WindTo)
+		{
+			// winding: the grip goes round in front of him; he leans after it and gives at the knees as it comes low
+			Hold[0] = Hold[1] = EHold::Crank;
+			const float Rad = FMath::DegreesToRadians(CrankAngle);
+			Lean = -7.f - 12.f * (0.5f + 0.5f * FMath::Sin(Rad));
+			Bow = -4.f;
+			Squat = 4.f + 7.f * (0.5f - 0.5f * FMath::Cos(Rad));
+			Nod = -8.f;
+		}
+		else if (T < PickFrom)
+		{
+			Station = 1;            // round to the back
+		}
+		else if (T < LiftFrom)
+		{
+			Station = 1;            // he bends to the crate and takes a shot in both hands
+			Hold[0] = Hold[1] = EHold::Crate;
+			const float U = Smooth(Ramp(T, PickFrom, PickFrom + 0.05f));
+			Bow = -30.f * U;
+			Lean = -16.f * U;
+			Squat = 20.f * U;
+			Nod = -14.f * U;
+			bCarry = T > PickFrom + 0.055f;
+		}
+		else if (T < LoadAt)
+		{
+			Station = 1;            // and lifts it into the bucket
+			Hold[0] = Hold[1] = EHold::Bucket;
+			const float U = Smooth(Ramp(T, LiftFrom, LoadAt - 0.02f));
+			Bow = FMath::Lerp(-30.f, -5.f, U);
+			Lean = FMath::Lerp(-16.f, -6.f, U);
+			Squat = 20.f * (1.f - U);
+			Nod = FMath::Lerp(-14.f, 14.f, U);
+			bCarry = true;
+		}
+		else if (IsAttacking() && T > 0.965f)
+		{
+			Hold[0] = EHold::Lever;     // back at the lever
+		}
+	}
+	else if (Phase == EPhase::Winding || Phase == EPhase::Loosing)
+	{
+		Hold[0] = Hold[1] = EHold::Lever;       // both hands haul it back
+		Lean = Phase == EPhase::Loosing ? 9.f : FMath::Lerp(-6.f, 9.f, Pull);
+		Nod = Phase == EPhase::Loosing ? 12.f : 0.f;
+	}
+	else if (IsAttacking())
+	{
+		Hold[0] = EHold::Lever;                 // ready: a hand on the lever
+	}
+	// ---- his place: he walks from one station to the other (in the machine's frame, so he goes with it)
+	FVector To = C.Stand[Station] - C.At;
+	To.Z = 0.f;
+	const float Off = float(To.Size());
+	const float Step = 240.f * Dt;
+	const bool bWalking = Off > 1.f && !bDead;
+	if (bWalking)
+	{
+		C.At = Off <= Step ? C.Stand[Station] : C.At + To / Off * Step;
+	}
+	const float WantYaw = bWalking && Off > 14.f ? float(FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X))) : 0.f;
+	C.Yaw = FMath::FixedTurn(C.Yaw, WantYaw, 540.f * Dt);
+	const FTransform Fig = Unit->RigWorld(AVLKing::RigFigure);
+	FVector RootAt = Fig.TransformPosition(C.At);
+	FQuat RootQ = Fig.GetRotation() * FRotator(0.f, C.Yaw, 0.f).Quaternion();
+	if (bDead)
+	{
+		// he falls as a man does (AVLKing::TickDeath), and goes into the ground with the wreck
+		DeadFor += Dt;
+		const float Fall = Smooth(DeadFor / 0.55f);
+		RootQ = RootQ * FRotator(0.f, 0.f, -84.f * Fall).Quaternion();
+		RootAt.Z += 16.f * Fall;
+	}
+	else
+	{
+		// his feet on the ground he stands on, not the machine's (a slope, a step)
+		C.GroundIn -= Dt;
+		if (C.GroundIn <= 0.f || !C.bHasGround)
+		{
+			C.GroundIn = (bRolling || bWalking) ? 0.04f : 0.5f;
+			FHitResult Hit;
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(CatapultCrew), false, Unit);
+			C.GroundWant = float(RootAt.Z);
+			if (World->LineTraceSingleByObjectType(Hit, RootAt + FVector(0.f, 0.f, 90.f), RootAt - FVector(0.f, 0.f, 160.f), FCollisionObjectQueryParams(ECC_WorldStatic), Query))
+			{
+				C.GroundWant = float(Hit.ImpactPoint.Z);
+			}
+			if (!C.bHasGround)
+			{
+				C.GroundZ = C.GroundWant;
+				C.bHasGround = true;
+			}
+		}
+		C.GroundZ = FMath::FInterpTo(C.GroundZ, C.GroundWant, Dt, 16.f);
+		RootAt.Z = C.GroundZ;
+	}
+	Unit->RigSetWorldLocRot(C.Root, RootAt, RootQ);
+	// ---- his walk: the feet's phase from the ground his own feet cover
+	if (C.bHasLast && Dt > 0.f)
+	{
+		const float Moved = float(FVector::Dist2D(RootAt, C.LastWorld));
+		if (Moved < 200.f)
+		{
+			C.Stride = FMath::Fmod(C.Stride + Moved / 150.f * 2.f * PI, 2.f * PI);
+			C.Pace = FMath::FInterpTo(C.Pace, Moved / Dt, Dt, 10.f);
+		}
+	}
+	C.LastWorld = RootAt;
+	C.bHasLast = true;
+	const float Gait = bDead ? 0.f : FMath::Clamp(C.Pace / 170.f, 0.f, 1.f);
+	const float Swing = FMath::Sin(C.Stride);
+	const float Drop = (C.Thigh + C.Shank) * (1.f - FMath::Cos(FMath::DegreesToRadians(Squat))) + Gait * 1.5f * FMath::Abs(Swing);
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const float S = i == 0 ? Swing : -Swing;
+		const float Thigh = Squat + 30.f * Gait * S;
+		const float Knee = -(2.f * Squat + Gait * (6.f + 30.f * FMath::Max(0.f, -S)));
+		Unit->RigSetWorldLocRot(C.Leg[i], RootAt + RootQ.RotateVector(C.LegRest[i] - FVector(0.f, 0.f, Drop)), RootQ * FRotator(Thigh, 0.f, 0.f).Quaternion());
+		Unit->RigSetRelRot(C.Shin[i], FRotator(Knee, 0.f, 0.f).Quaternion());
+	}
+	Unit->RigSetWorldLocRot(C.Body, RootAt + RootQ.RotateVector(C.BodyRest - FVector(0.f, 0.f, Drop)), RootQ * FRotator(Bow, 0.f, 0.f).Quaternion());
+	Unit->RigSetRelRot(C.Chest, FRotator(Lean, 0.f, 0.f).Quaternion());
+	Unit->RigSetRelRot(C.Head, FRotator(Nod - Bow * 0.5f - Lean * 0.5f, 0.f, 0.f).Quaternion());
+	Unit->RigSetRelRot(C.HandR, FQuat::Identity);
+	// ---- his hands: each goes to what it holds and stays on it
+	const FQuat FigQ = Fig.GetRotation();
+	FVector HandAt[2];
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const float Side = i == 0 ? -1.f : 1.f;
+		const FVector RestAt = RootAt + RootQ.RotateVector(C.HandRest[i] + FVector(7.f + 13.f * Gait * -Side * Swing, -Side * 2.f, 2.f - Drop));
+		if (!C.bHandSet)
+		{
+			C.HandNow[i] = Fig.InverseTransformPosition(RestAt);
+			C.HandFrom[i] = C.HandNow[i];
+			C.HandBlend[i] = 1.f;
+		}
+		if (Hold[i] != C.Hold[i])
+		{
+			C.Hold[i] = Hold[i];
+			C.HandFrom[i] = C.HandNow[i];
+			C.HandBlend[i] = 0.f;
+		}
+		FVector Goal = RestAt;
+		float Rate = 5.f;
+		switch (bDead ? EHold::Rest : Hold[i])
+		{
+		case EHold::Crank:
+			Goal = Unit->RigWorldLoc(CrankGripNode) + FigQ.RotateVector(FVector(0.f, Side * 7.f, 0.f));
+			break;
+		case EHold::Lever:
+			Goal = Unit->RigWorldLoc(LeverGripNode) + Unit->RigWorldRot(LeverNode).RotateVector(FVector(0.f, 0.f, i == 0 ? 2.f : -9.f));
+			break;
+		case EHold::Push:
+			Goal = Unit->RigWorldLoc(PushNode[i]);
+			break;
+		case EHold::Crate:
+			Goal = Unit->RigWorldLoc(CrateNode) + FigQ.RotateVector(FVector(0.f, Side * 17.f, 0.f));
+			Rate = 3.2f;
+			break;
+		case EHold::Bucket:
+			Goal = Unit->RigWorldLoc(BucketNode) + FigQ.RotateVector(FVector(-4.f, Side * 17.f, 0.f));
+			Rate = 1.25f;
+			break;
+		default:
+			break;
+		}
+		C.HandBlend[i] = FMath::Min(1.f, C.HandBlend[i] + Dt * Rate);
+		HandAt[i] = FMath::Lerp(Fig.TransformPosition(C.HandFrom[i]), Goal, Smooth(C.HandBlend[i]));
+		C.HandNow[i] = Fig.InverseTransformPosition(HandAt[i]);
+		const float Gap = ReachHand(Unit, i, HandAt[i], RootQ.RotateVector(FVector(-0.35f, Side * 0.55f, -1.f)));
+		if (Hold[i] != EHold::Rest && C.HandBlend[i] >= 1.f && !bDead)
+		{
+			WorstGrip = FMath::Max(WorstGrip, Gap);
+		}
+	}
+	C.bHandSet = true;
+	// the shot he carries, between his fists
+	if (bCarry && !bDead)
+	{
+		Unit->RigSetRelScale(ShotNode, FVector::OneVector);
+		Unit->RigSetWorldLocRot(ShotNode, (HandAt[0] + HandAt[1]) * 0.5f + FVector(0.f, 0.f, 5.f), FigQ);
+	}
+	else
+	{
+		Unit->RigSetRelScale(ShotNode, FVector(0.001f));
+	}
+}
+
+void UVLCatapultCombat::BreakUp(AVLKing* Unit)
+{
+	bBroken = true;
+	if (UVLSiege* Siege = UVLSiege::Get(this))
+	{
+		Siege->SnuffFire(Fire);
+	}
+	bLit = false;
+	const FVector At = Unit->GetFeet();
+	const FQuat Q = Unit->GetActorQuat();
+	UVLDestruction* Wreck = UVLDestruction::Get(this);
+	// its loose parts are thrown off as rigid bodies, as a building's sections are (the same pool and budget); a part
+	// over the budget stays on the wreck and goes into the ground with it
+	auto Throw = [&](int32 Node, const FVector& Out, float Speed, float Up)
+	{
+		UStaticMeshComponent* Mesh = Node >= 0 ? Unit->RigMesh(Node) : nullptr;
+		if (!Wreck || !Mesh || !Mesh->GetStaticMesh())
+		{
+			return;
+		}
+		const FTransform World = FTransform(Unit->RigMeshRot(Node)) * Unit->RigWorld(Node);
+		const FVector Way = Q.RotateVector(Out).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const FVector Spin = FVector::CrossProduct(FVector::UpVector, Way) * FMath::FRandRange(90.f, 220.f) + FMath::VRand() * 40.f;
+		if (Wreck->ThrowPart(Mesh, World, Way * Speed * FMath::FRandRange(0.8f, 1.2f) + FVector(0.f, 0.f, Up), Spin))
+		{
+			Unit->RigSetRelScale(Node, FVector(0.001f));
+		}
+	};
+	Throw(ArmNode, FVector(-1.f, 0.25f, 0.f), 230.f, 420.f);
+	Throw(WheelNode[0], FVector(0.5f, -1.f, 0.f), 330.f, 180.f);
+	Throw(WheelNode[3], FVector(-0.5f, 1.f, 0.f), 300.f, 160.f);
+	Throw(CrankNode, FVector(-0.4f, 1.f, 0.f), 260.f, 300.f);
+	Throw(PennantNode, FVector(0.3f, -1.f, 0.f), 150.f, 260.f);
+	Unit->RigSetRelScale(RopeNode, FVector(0.001f));
+	Unit->RigSetRelScale(StoneNode, FVector(0.001f));
+	Unit->RigSetRelScale(EmbersNode, FVector(0.001f));
+	if (UVLFX* Fx = UVLFX::Get(this))
+	{
+		const FLinearColor Timber(0.30f, 0.18f, 0.09f), Dark(0.16f, 0.10f, 0.06f);
+		Fx->Burst(EVLFx::ImpactWood, At + FVector(0.f, 0.f, 150.f), FRotator::ZeroRotator, 1.5f);
+		Fx->BurstTinted(EVLFx::DebrisBurst, At + FVector(0.f, 0.f, 90.f), FRotator::ZeroRotator, Timber, Dark);
+		Fx->Burst(EVLFx::DustBurst, At + FVector(0.f, 0.f, 40.f));
+	}
+	if (UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		Battle->PlayAt(TEXT("S_BuildingHit"), At, 0.8f, 8000.f, 0.1f);
 	}
 }
 
@@ -814,6 +1284,9 @@ bool UVLSiege::DoesSupportWorldType(const EWorldType::Type WorldType) const
 void UVLSiege::Deinitialize()
 {
 	Shots.Reset();
+	Fires.Reset();
+	Afters.Reset();
+	FluidBlastUntil.Reset();
 	Holder = nullptr;
 	Dust = nullptr;
 	Super::Deinitialize();
@@ -829,7 +1302,159 @@ float UVLSiege::ArcHeight(float Distance)
 	return 220.f + FMath::Max(Distance, 0.f) * 0.26f;         // 12 m: 5.3 m; 50 m: 15 m
 }
 
-void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal)
+// ---- the fire (VLCatapult.h, "THE FIRE")
+
+UNiagaraSystem* UVLSiege::Fx(int32 Which)
+{
+	static const TCHAR* Names[FxCount] = { TEXT("NS_Cat_FluidFire"), TEXT("NS_Cat_FluidBlast"), TEXT("NS_Cat_Flame"), TEXT("NS_Cat_Blast"), TEXT("NS_Cat_Trail"), TEXT("NS_Cat_Sparks") };
+	if (Which < 0 || Which >= FxCount)
+	{
+		return nullptr;
+	}
+	if (!bFxLooked[Which])
+	{
+		bFxLooked[Which] = true;
+		const FString Path = FString::Printf(TEXT("/Game/FX/catapult/%s.%s"), Names[Which], Names[Which]);
+		FxSystems[Which] = LoadObject<UNiagaraSystem>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!FxSystems[Which])
+		{
+			UE_LOG(LogSovereignRealms, Warning, TEXT("no %s (Tools/fx/build_catapult_fx.py): that part of a catapult's fire is not shown"), *Path);
+		}
+	}
+	return FxSystems[Which];
+}
+
+UNiagaraComponent* UVLSiege::Spawn(int32 Which, const FVector& At, bool bAutoDestroy)
+{
+	UWorld* World = GetWorld();
+	UNiagaraSystem* System = Fx(Which);
+	if (!World || !System || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return nullptr;
+	}
+	// (not pooled: a grid simulation given back to the pool keeps its last frame; these are few)
+	return UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, At, FRotator::ZeroRotator, FVector::OneVector, bAutoDestroy, true, ENCPoolMethod::None, true);
+}
+
+int32 UVLSiege::NumFluids() const
+{
+	int32 N = FluidBlastUntil.Num();
+	for (const FFire& F : Fires)
+	{
+		N += F.bFluid && F.Comp.IsValid() ? 1 : 0;
+	}
+	return N;
+}
+
+bool UVLSiege::FluidAllowed(const FVector& At) const
+{
+	const UVLFX* Lib = UVLFX::Get(this);
+	return Lib && NumFluids() < CVarFluids.GetValueOnGameThread() && Lib->ViewDistance(At) <= CVarFluidDistance.GetValueOnGameThread();
+}
+
+int32 UVLSiege::LightFire(const FVector& At)
+{
+	const UVLFX* Lib = UVLFX::Get(this);
+	if (!Lib || Lib->ViewDistance(At) > CVarFireDistance.GetValueOnGameThread())
+	{
+		return 0;
+	}
+	FFire F;
+	F.bFluid = FluidAllowed(At) && Fx(FxFluidFire);
+	F.Comp = Spawn(F.bFluid ? FxFluidFire : FxFlame, At, false);
+	if (!F.Comp.IsValid() && F.bFluid)
+	{
+		F.bFluid = false;
+		F.Comp = Spawn(FxFlame, At, false);
+	}
+	if (!F.Comp.IsValid())
+	{
+		return 0;
+	}
+	++(F.bFluid ? FluidShown : LiteShown);
+	F.Handle = NextFire++;
+	Fires.Add(F);
+	return F.Handle;
+}
+
+void UVLSiege::MoveFire(int32 Handle, const FVector& At, bool bShown)
+{
+	for (FFire& F : Fires)
+	{
+		if (F.Handle == Handle)
+		{
+			if (UNiagaraComponent* C = F.Comp.Get())
+			{
+				C->SetWorldLocation(At);
+				if (C->IsVisible() != bShown)
+				{
+					C->SetVisibility(bShown);
+				}
+			}
+			return;
+		}
+	}
+}
+
+void UVLSiege::SnuffFire(int32& Handle)
+{
+	for (FFire& F : Fires)
+	{
+		if (F.Handle == Handle && F.Dying < 0.f)
+		{
+			F.Dying = 0.f;
+			if (UNiagaraComponent* C = F.Comp.Get())
+			{
+				C->SetVariableFloat(TEXT("Emit"), 0.f);       // (User.Emit: the fluid's source stops; what burns thins out)
+				if (!F.bFluid)
+				{
+					C->Deactivate();
+				}
+			}
+		}
+	}
+	Handle = 0;
+}
+
+void UVLSiege::Fireball(const FVector& At)
+{
+	UWorld* World = GetWorld();
+	UVLFX* Lib = UVLFX::Get(this);
+	if (!World || !Lib || Lib->ViewDistance(At) > CVarFireDistance.GetValueOnGameThread())
+	{
+		return;
+	}
+	const FVector Up = At + FVector(0.f, 0.f, 30.f);
+	if (FluidAllowed(At) && Spawn(FxFluidBlast, Up, true))
+	{
+		FluidBlastUntil.Add(World->GetTimeSeconds() + 2.4);
+		++FluidShown;
+		Spawn(FxSparks, Up, true);
+	}
+	else
+	{
+		Spawn(FxBlast, Up, true);
+		++LiteShown;
+	}
+	// one small warm light for a moment, and a little fire left where it came down
+	FAfter A;
+	A.Light = Lib->AddFireLight(At + FVector(0.f, 0.f, 110.f), 0.8f);
+	A.LightLeft = 0.6f;
+	int32 Burning = 0;
+	for (const FAfter& O : Afters)
+	{
+		Burning += O.Burn.IsValid() ? 1 : 0;
+	}
+	const float Seconds = CVarBurn.GetValueOnGameThread();
+	if (Seconds > 0.f && Burning < 6)
+	{
+		A.Burn = Lib->StartLoop(EVLFx::FireSmall, At + FVector(0.f, 0.f, 8.f), 0.75f);
+		A.BurnLeft = Seconds;
+	}
+	Afters.Add(A);
+}
+
+void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -851,10 +1476,14 @@ void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool 
 	if (!bMeshLooked)
 	{
 		bMeshLooked = true;
-		StoneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Voxel/Meshes/SM_CatapultStone.SM_CatapultStone"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		StoneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Units/Catapult/SM_Catapult_Fireball.SM_Catapult_Fireball"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 		if (!StoneMesh)
 		{
-			UE_LOG(LogSovereignRealms, Warning, TEXT("no SM_CatapultStone (Tools/blender/assets/catapult.py, then Tools/ue/import_catapult.py): the stones fly unseen"));
+			StoneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Voxel/Meshes/SM_CatapultStone.SM_CatapultStone"), nullptr, LOAD_NoWarn | LOAD_Quiet);       // (the stone of before the redesign)
+		}
+		if (!StoneMesh)
+		{
+			UE_LOG(LogSovereignRealms, Warning, TEXT("no SM_Catapult_Fireball (Tools/units/catapult_art.py, then Tools/ue/import_catapult.py): the shots fly unseen"));
 		}
 	}
 	FShot S;
@@ -886,6 +1515,12 @@ void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool 
 		// (a stone out of the fog: the engine that threw it is hidden, the stone shows once it is half way)
 		Mesh->SetVisibility(!(By && By->IsHidden()));
 		S.Mesh = Mesh;
+	}
+	// its flame (the bucket's, or one of its own) and the thin trail it leaves
+	S.Fire = Fire != 0 ? Fire : LightFire(From);
+	if (const UVLFX* Lib = UVLFX::Get(this); Lib && Lib->ViewDistance(From) <= CVarFireDistance.GetValueOnGameThread())
+	{
+		S.Trail = Spawn(FxTrail, From, true);
 	}
 	Shots.Add(S);
 }
@@ -1011,7 +1646,8 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 	Blast = B;
 	// the blast, seen and heard
 	Puff(At, 26, 1.5f);
-	UVLDestruction::StoneHit(this, bOnBuilding ? Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
+	const FVector Seen = UVLDestruction::StoneHit(this, bOnBuilding ? Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
+	Fireball(bOnBuilding ? Seen : At);          // the burning shot bursts: a ball of fire and its smoke (on a building: on its roof or wall top)
 	Battle->PlayAt(TEXT("S_BuildingHit"), At, bOnBuilding ? 0.95f : 0.7f, 9000.f, 0.05f);
 	Battle->PlayAt(TEXT("S_TargetThunk"), At, 0.6f, 6000.f, 0.05f);
 	if (SiegeLog())
@@ -1033,13 +1669,24 @@ void UVLSiege::Tick(float DeltaSeconds)
 		FShot& S = Shots[i];
 		S.Time += DeltaSeconds;
 		const float T = FMath::Clamp(S.Time / FMath::Max(S.Flight, 0.05f), 0.f, 1.f);
+		const FVector P = FMath::Lerp(S.From, S.To, T) + FVector(0.f, 0.f, S.Apex * 4.f * T * (1.f - T));
+		bool bSeen = true;
 		if (UStaticMeshComponent* Mesh = S.Mesh.Get())
 		{
-			const FVector P = FMath::Lerp(S.From, S.To, T) + FVector(0.f, 0.f, S.Apex * 4.f * T * (1.f - T));
 			Mesh->SetWorldLocationAndRotation(P, FQuat(S.SpinAxis, FMath::DegreesToRadians(S.SpinRate * S.Time)));
 			if (T > 0.5f && !Mesh->IsVisible())
 			{
 				Mesh->SetVisibility(true);
+			}
+			bSeen = Mesh->IsVisible();
+		}
+		MoveFire(S.Fire, P, bSeen);
+		if (UNiagaraComponent* Trail = S.Trail.Get())
+		{
+			Trail->SetWorldLocation(P);
+			if (Trail->IsVisible() != bSeen)
+			{
+				Trail->SetVisibility(bSeen);
 			}
 		}
 		if (T >= 1.f)
@@ -1050,12 +1697,58 @@ void UVLSiege::Tick(float DeltaSeconds)
 			{
 				Mesh->DestroyComponent();
 			}
+			int32 Flame = Done.Fire;
+			SnuffFire(Flame);
+			if (UNiagaraComponent* Trail = Done.Trail.Get())
+			{
+				Trail->Deactivate();        // (it destroys itself once its last puff is gone)
+			}
 			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal);
 		}
 	}
 	if (Dust && World->GetTimeSeconds() < DustUntil)
 	{
 		Dust->Advance(DeltaSeconds);
+	}
+	// the fires put out die down and are taken away; the blasts' lights go out, the little fires burn out
+	for (int32 i = Fires.Num() - 1; i >= 0; --i)
+	{
+		FFire& F = Fires[i];
+		if (F.Dying >= 0.f)
+		{
+			F.Dying += DeltaSeconds;
+		}
+		if (!F.Comp.IsValid() || F.Dying > (F.bFluid ? 0.9f : 1.6f))
+		{
+			if (UNiagaraComponent* C = F.Comp.Get())
+			{
+				C->DestroyComponent();
+			}
+			Fires.RemoveAtSwap(i);
+		}
+	}
+	const double Now = World->GetTimeSeconds();
+	FluidBlastUntil.RemoveAllSwap([Now](double Until) { return Until <= Now; }, EAllowShrinking::No);
+	UVLFX* Lib = UVLFX::Get(this);
+	for (int32 i = Afters.Num() - 1; i >= 0; --i)
+	{
+		FAfter& A = Afters[i];
+		A.LightLeft -= DeltaSeconds;
+		A.BurnLeft -= DeltaSeconds;
+		if (A.Light != 0 && A.LightLeft <= 0.f && Lib)
+		{
+			Lib->RemoveFireLight(A.Light);
+		}
+		if (A.Burn.IsValid() && A.BurnLeft <= 0.f && Lib)
+		{
+			UNiagaraComponent* Loop = A.Burn.Get();
+			Lib->StopLoop(Loop);
+			A.Burn = nullptr;
+		}
+		if (A.LightLeft <= 0.f && A.BurnLeft <= 0.f)
+		{
+			Afters.RemoveAtSwap(i);
+		}
 	}
 }
 
@@ -1123,11 +1816,17 @@ namespace
 			}
 			for (AVLKing* U : All)
 			{
-				const UVLCatapultCombat* Combat = UVLCatapultCombat::For(U, false);
-				UE_LOG(LogSovereignRealms, Log, TEXT("catapult %s (team %d) at %s yaw %.0f health %.0f: %s"), *U->GetDisplayName(), U->Team, *U->GetFeet().ToCompactString(), U->GetActorRotation().Yaw,
-					U->GetHealth(), Combat ? *Combat->Describe() : TEXT("no component"));
+				UVLCatapultCombat* Combat = UVLCatapultCombat::For(U, false);
+				UE_LOG(LogSovereignRealms, Log, TEXT("catapult %s (team %d) at %s yaw %.0f health %.0f: %s%s; the crewman's hands were at most %.2f cm off what they held"), *U->GetDisplayName(), U->Team,
+					*U->GetFeet().ToCompactString(), U->GetActorRotation().Yaw, U->GetHealth(), Combat ? *Combat->Describe() : TEXT("no component"), Combat && Combat->IsLit() ? TEXT(", its shot burning") : TEXT(""),
+					Combat ? Combat->TakeWorstGrip() : 0.f);
 			}
 			const UVLSiege* Siege = UVLSiege::Get(World);
+			if (Siege)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("the fire: %d flame(s) alive, %d fluid simulation(s) of at most %d; since the map opened %d fluid, %d sprite"), Siege->NumFires(), Siege->NumFluids(),
+					CVarFluids.GetValueOnGameThread(), Siege->FluidShown, Siege->LiteShown);
+			}
 			const UVLSiege::FBlast Last = Siege ? Siege->LastBlast() : UVLSiege::FBlast();
 			UE_LOG(LogSovereignRealms, Log, TEXT("%d catapult(s), %d stone(s) in the air; the last blast at %s, %.1f s ago: %d foe(s), %d friend(s), %d building(s), %.0f damage"), All.Num(), Siege ? Siege->NumInFlight() : 0,
 				*Last.At.ToCompactString(), World->GetTimeSeconds() - Last.Time, Last.Units, Last.Friends, Last.Buildings, Last.Damage);

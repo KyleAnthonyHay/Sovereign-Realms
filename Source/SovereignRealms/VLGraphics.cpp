@@ -79,6 +79,8 @@ namespace
 		// the fires' lights (a burning building's: VLFX.h), a budget of their own (16 on High)
 		{ TEXT("vl.FX.FireLights"), TEXT("10"), TEXT("6") },
 		{ TEXT("vl.FX.State.MaxPatches"), TEXT("64"), TEXT("44") },
+		// the catapults' fire as Niagara Fluids simulations (5 on High; sprites beyond: VLCatapult.h)
+		{ TEXT("vl.Catapult.Fluids"), TEXT("3"), TEXT("0") },
 		// the fireflies' pockets round the camera (20 on High)
 		{ TEXT("vl.Fireflies.Max"), TEXT("14"), TEXT("8") },
 	};
