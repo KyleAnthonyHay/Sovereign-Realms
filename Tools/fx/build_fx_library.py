@@ -12,6 +12,8 @@ process of its own (UnrealEditor-Cmd -run=pythonscript -nullrhi) to prove it loa
 
 The water's systems, /Game/FX/water/NS_* (VLWaterFX.h; their materials: Tools/ue/build_water_fx.py), are recipes
 here too (WATER below):  build_fx_library.py water   builds all of them, or name them.
+The second-generation maps' water, /Game/FX/water2/NS_W2_* (VLWaterGen2.h; WATER2 below; their effect type:
+Tools/ue/build_water2_fx.py):  build_fx_library.py water2
 
 THE LOOK (the owner, 2026-12-03, second word: "the niagara effects dont have to be blocky they can look more realistic";
 still restrained: a building's fire is a few licking sheets of flame, smoke and some sparks, not a fireball):
@@ -283,6 +285,50 @@ WATER = {
         P("Foam", rate=12.0, size=(150, 300), life=(1.6, 2.8), box=SINK_BOX)]),
 }
 
+# ---------------------------------------------------------------------------------------------- second-generation water
+# The second-generation maps' own systems, /Game/FX/water2 (UVLWaterGen2, VLWaterGen2.h; the owner, 2026-12-09:
+# "subtle ripples and splashes around moving troops, scaling effects with camera distance", "Niagara particles for
+# spray and splashes"). Restrained and sparse, soft. They use /Game/FX/water's materials as they are and their own
+# effect type (FXT_Water2: Tools/ue/build_water2_fx.py). The troops' are ONE-SHOTS from Niagara's pool, left where the
+# foot fell; UVLWaterGen2 picks one by the camera's distance and scales the far ones up:
+WATER2_DIR = "/Game/FX/water2"
+WATER2_TYPE = WATER2_DIR + "/FXT_Water2.FXT_Water2"
+RIPPLE_FADE = [(0.0, 0.0), (0.12, 0.7), (0.45, 0.45), (1.0, 0.0)]          # a troop's ripple: fainter than a splash's
+FAR_FADE = [(0.0, 0.0), (0.2, 0.55), (0.6, 0.35), (1.0, 0.0)]
+MIST_RISE = [(0.0, 0.6), (0.4, 1.2), (1.0, 2.1)]
+MIST_FADE = [(0.0, 0.0), (0.2, 0.34), (0.6, 0.22), (1.0, 0.0)]             # a fall's standing mist: thin
+FALL_BOX = ((-40.0, -280.0, 0.0), (140.0, 280.0, 0.0))                    # the foot of a fall 6 m wide (X: the way the water runs)
+WATER2 = {
+    # near the camera, a stride through the water: a ripple, a few drops kicked ahead, a wisp of spray
+    "NS_W2_Step": ((260, 60, 220), [
+        P("Ripple", RING_MAT, count=1, size=(55, 80), life=(0.8, 1.1), curve=RING_GROW, fade=RIPPLE_FADE, radius=6, flat=0.01),
+        drops("Drops", (110.0, 230.0), count=4, life=(0.28, 0.46), radius=10, cone=48, axis=(0.45, 0, 1), width=2.2, length=(7, 14)),
+        spray("Spray", (22, 38), (0.3, 0.5), (50.0, 110.0), count=1, radius=10, cone=50, gravity=-200, drag=2.2)]),
+    # further off: the ripple alone (drawn up to 2.4 times as large by the game: it stays a mark of a few pixels)
+    "NS_W2_Ripple": ((300, 40, 60), [
+        P("Ripple", RING_MAT, count=1, size=(70, 95), life=(0.9, 1.3), curve=RING_GROW, fade=RIPPLE_FADE, radius=8, flat=0.01)]),
+    # the RTS view: one faint wide ring (drawn 2 to 4.5 times as large)
+    "NS_W2_RippleFar": ((500, 40, 60), [
+        P("Ripple", RING_MAT, count=1, size=(80, 105), life=(1.2, 1.7), curve=RING_GROW, fade=FAR_FADE, radius=10, flat=0.01)]),
+    # a unit steps into the water: a small splash thrown ahead, foam left behind, a ripple
+    "NS_W2_Enter": ((320, 60, 320), [
+        spray("Spray", (30, 52), (0.4, 0.65), (110.0, 220.0), count=3, radius=14, cone=42, axis=(0.5, 0, 1), gravity=-380, drag=1.8),
+        drops("Drops", (170.0, 330.0), count=7, life=(0.32, 0.55), radius=12, cone=40, axis=(0.5, 0, 1), width=2.6, length=(9, 18)),
+        P("Foam", count=1, size=(60, 90), life=(1.0, 1.5), radius=14, flat=0.01),
+        P("Ripple", RING_MAT, count=1, size=(95, 125), life=(1.0, 1.3), curve=RING_GROW, fade=RING_FADE, radius=6, flat=0.01)]),
+    # the foot of a fall (drawn for one a metre high and 6 m wide; the game scales it to the fall's width and height):
+    # spray welling up along its foot, drops, foam carried off by the current. A loop
+    "NS_W2_FallSpray": ((700, 100, 500), [
+        spray("Spray", (55, 100), (0.6, 1.0), (60.0, 190.0), rate=5.0, cone=40, axis=(0.35, 0, 1), gravity=-260, drag=1.9, box=FALL_BOX),
+        drops("Drops", (120.0, 300.0), rate=7.0, life=(0.3, 0.55), cone=42, axis=(0.4, 0, 1), width=2.6, length=(8, 18)),
+        P("Foam", rate=4.0, size=(90, 160), life=(1.6, 2.6), speed=(40.0, 90.0), axis=(1.0, 0, 0), cone=14.0, drag=0.5, box=FALL_BOX)]),
+    # under a great fall: a standing cloud of thin mist drifting up and off (the same footprint, scaled by the game). A loop
+    "NS_W2_FallMist": ((1800, 200, 2200), [
+        S("Mist", MIST_MAT, rate=2.6, life=(2.6, 4.2), color=MIST, value=(0.8, 1.0), size=(260, 420), cone=50, speed=(40.0, 120.0), gravity=(0, 0, 26), drag=0.7,
+          grow=MIST_RISE, fade=MIST_FADE, axis=(0.3, 0, 1), box=FALL_BOX),
+        spray("Burst", (90, 170), (0.8, 1.3), (150.0, 420.0), rate=3.0, cone=34, axis=(0.3, 0, 1), gravity=-300, drag=1.6, box=FALL_BOX)]),
+}
+
 # ------------------------------------------------------------------------------------------------------ the editor
 
 _sid = None
@@ -535,9 +581,9 @@ def build_emitter(system, spec):
 
 
 def build(name):
-    water = name in WATER
-    where = WATER_DIR if water else DIR        # (DIR: the library's, or what a caller such as build_daynight_fx.py set)
-    half, emitters = (WATER if water else SYSTEMS)[name]
+    water, water2 = name in WATER, name in WATER2
+    where = WATER2_DIR if water2 else (WATER_DIR if water else DIR)        # (DIR: the library's, or what a caller such as build_daynight_fx.py set)
+    half, emitters = (WATER2 if water2 else (WATER if water else SYSTEMS))[name]
     system = {"refPath": "%s/%s.%s" % (where, name, name)}
     try:
         summary = tool("GetSystemSummary", system=system)
@@ -566,11 +612,14 @@ def build(name):
     xy, down, up = half
     box = {"min": {"x": -xy, "y": -xy, "z": -down}, "max": {"x": xy, "y": xy, "z": up}, "isValid": True}
     # (a property with an edit condition is set after the switch it depends on, in a call of its own)
-    tool("SetSystemData", system=system, systemData={"propertyValues": json.dumps({"bFixedBounds": True, "bOverrideCastShadow": True, "MaxPoolSize": 48, "PoolPrimeSize": 0})})
+    # (the second generation's one-shots: a ripple a wading unit, many at once in a big crossing)
+    tool("SetSystemData", system=system, systemData={"propertyValues": json.dumps({"bFixedBounds": True, "bOverrideCastShadow": True, "MaxPoolSize": 96 if water2 else 48, "PoolPrimeSize": 0})})
     tool("SetSystemData", system=system, systemData={"propertyValues": json.dumps({"FixedBounds": box, "bCastShadow": False})})
     if water:
         # (the water's effect type: culled beyond 160 m, 48 instances at most; UVLWaterFX caps and pools them besides)
         tool("SetSystemData", system=system, systemData={"propertyValues": json.dumps({"EffectType": {"refPath": WATER_TYPE}})})
+    if water2:
+        tool("SetSystemData", system=system, systemData={"propertyValues": json.dumps({"EffectType": {"refPath": WATER2_TYPE}})})
     state = tool("GetSystemCompileState", system=system)
     issues = tool("GetStackIssues", system=system)
     bad = [i for i in (issues or {}).get("issues", []) if str(i.get("severity", "")).lower() in ("error", "warning")]
@@ -581,7 +630,7 @@ def main(argv):
     bad = 0
     names = []
     for a in (argv or list(SYSTEMS)):
-        names += list(WATER) if a == "water" else [a]
+        names += list(WATER) if a == "water" else (list(WATER2) if a == "water2" else [a])
     for name in names:
         try:
             build(name)

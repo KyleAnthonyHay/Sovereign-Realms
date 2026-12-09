@@ -2,6 +2,7 @@
 
 #include "SovereignRealms.h"
 #include "VLGrid.h"
+#include "VLMaps.h"
 #include "VLTroopShip.h"
 
 #include "Async/ParallelFor.h"
@@ -91,8 +92,25 @@ void UVLWaterLook::OnWorldBeginPlay(UWorld& InWorld)
 
 FString UVLWaterLook::Describe() const
 {
-	return DimX > 0 ? FString::Printf(TEXT("%d sheet(s), shore measured on %d x %d cells of %.2f m (%d of water, %d of them a river's) in %.0f ms, %d material instance(s), depth %s"), Sheets, DimX, DimY, CellSize / 100.f, WaterCells, RiverCells,
-		BuildMs, Instances.Num(), CVarWaterDepth.GetValueOnGameThread() != 0 ? TEXT("on") : TEXT("off")) : FString(TEXT("no water measured in this level"));
+	return DimX > 0 ? FString::Printf(TEXT("%d sheet(s), shore measured on %d x %d cells of %.2f m (%d of water, %d of them a river's) in %.0f ms, %d material instance(s) (%d of the Water System's bodies), depth %s"), Sheets, DimX, DimY, CellSize / 100.f, WaterCells, RiverCells,
+		BuildMs, Instances.Num(), Bodies, CVarWaterDepth.GetValueOnGameThread() != 0 ? TEXT("on") : TEXT("off")) : FString(TEXT("no water measured in this level"));
+}
+
+void UVLWaterLook::SetSimPatch(int32 Place, UTexture* Normals, const FLinearColor& Rect, float Strength)
+{
+	const FName Tex = Place == 0 ? TEXT("SimTex0") : TEXT("SimTex1"), Where = Place == 0 ? TEXT("SimRect0") : TEXT("SimRect1"), On = Place == 0 ? TEXT("SimOn0") : TEXT("SimOn1");
+	for (UMaterialInstanceDynamic* MID : Instances)
+	{
+		if (MID)
+		{
+			if (Normals)
+			{
+				MID->SetTextureParameterValue(Tex, Normals);
+				MID->SetVectorParameterValue(Where, Rect);
+			}
+			MID->SetScalarParameterValue(On, Normals ? Strength : 0.f);
+		}
+	}
 }
 
 FVector2D UVLWaterLook::FlowAt(const FVector2D& P) const
@@ -461,6 +479,45 @@ void UVLWaterLook::Build()
 				Instances.Add(MID);
 			}
 			Comp->SetMaterial(i, MID);
+		}
+	}
+	// (second-generation maps, 2026-12-09: the water that is drawn is a body of Unreal's Water System, a WaterBodyCustom
+	// on the sheet's own mesh with M_W2_Water; the sheet, tagged Water, is in the level undrawn and was measured above.
+	// The body's material reads the same map: how far the shore is, how open the water, the way a river runs. Found by
+	// class name, so the game's module needs nothing of the Water plugin's.)
+	Bodies = 0;
+	for (TActorIterator<AActor> It(World); It && VLMaps::IsSecondGen(World); ++It)        // (Lanternwick Vale's own river is left as it is)
+	{
+		if (!It->GetClass()->GetName().StartsWith(TEXT("WaterBody")))
+		{
+			continue;
+		}
+		TInlineComponentArray<UMeshComponent*> Meshes(*It);
+		for (UMeshComponent* Comp : Meshes)
+		{
+			// (a unit's silhouette shows where something hides it: the scene's depth before its custom depth, M_Silhouette.
+			// Clear water over a wading unit's legs is not hiding them: the water writes custom depth too, with the stencil
+			// of what is never shown (2, the enemy's), so under the water there is no silhouette and over it all is as before)
+			Comp->SetRenderCustomDepth(true);
+			Comp->SetCustomDepthStencilValue(2);
+			for (int32 i = 0; i < Comp->GetNumMaterials(); ++i)
+			{
+				UMaterialInterface* Mat = Comp->GetMaterial(i);
+				UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Mat);
+				if (!MID && Mat)
+				{
+					MID = UMaterialInstanceDynamic::Create(Mat, this);
+					Comp->SetMaterial(i, MID);
+				}
+				if (MID && !Instances.Contains(MID))
+				{
+					MID->SetTextureParameterValue(TEXT("ShoreTex"), ShoreTex);
+					MID->SetVectorParameterValue(TEXT("ShoreRect"), Rect);
+					MID->SetScalarParameterValue(TEXT("ShoreRange"), ShoreRange);
+					Instances.Add(MID);
+					++Bodies;
+				}
+			}
 		}
 	}
 	SetOn(CVarWaterDepth.GetValueOnGameThread() != 0);

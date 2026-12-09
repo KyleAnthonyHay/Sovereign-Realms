@@ -3,6 +3,7 @@
 #include "SovereignRealms.h"
 #include "VLForest.h"
 #include "VLGrid.h"
+#include "VLMaps.h"
 #include "VLRocks.h"
 #include "VLTroopShip.h"
 #include "VLTroopShipDeck.inl"
@@ -305,7 +306,9 @@ void UVLShore::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 	// (before the actors' BeginPlay: the path grid, the fog, the cameras and the ships' chart sample the level from
 	// then on, and must find the beaches in it)
-	if (CVarShoreOn.GetValueOnGameThread() != 0)
+	// (not on a second-generation map, 2026-12-09: its seabed is authored, a wading strip of a metre and then the
+	// drop, Docs/UE59/WATER_GEN2.md; the beach made here would bury it under sand that stands over the sea)
+	if (CVarShoreOn.GetValueOnGameThread() != 0 && !VLMaps::IsSecondGen(&InWorld))
 	{
 		Build();
 	}

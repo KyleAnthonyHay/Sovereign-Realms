@@ -3285,6 +3285,29 @@ Measured: Sundered Isles 688 x 688 cells in 0.09 to 0.19 s (416 of 368,531 water
 624 x 624 in 0.09 s (8,412 of 254,010: its streams). The Valley's stream (`ue59`) is the Water plugin's river and
 moves by the plugin's own material; its block sheet, not drawn, still gives the game its water.
 
+## Second-generation water (`UVLWaterGen2`, `VLWaterGen2.*`; `/Game/Materials/water2`, `/Game/FX/water2`)
+
+The maps have **generations** (the owner, 2026-12-09; `FVLMap::Gen` in `VLMaps.cpp`): 1 the maps older than Haven Sound, 2
+the maps made after Lanternwick Vale (Lanternwick Falls, Highcliff Reach, the Quarry Look Test), 0 Haven Sound and
+Lanternwick Vale themselves. Only generation 2 has the water below; every other map's water is the two sections above
+and the one after this, unchanged. All of it: `Docs/UE59/WATER_GEN2.md`.
+
+- **The surface** is a body of Unreal's Water System (`AWaterBodyCustom` on the plan's own water mesh, a `WaterZone`;
+  `Tools/ue59/water2_bodies.py`) with `M_W2_Water` (`Tools/ue59/water2_materials.py`): Single Layer Water, clear, so the
+  **bed is seen through the shallows** and goes as the water deepens; its top layer is the **foam**, lit as the land is:
+  a lace line wherever the water meets anything, a band along the shore, the **wave wash** (thin sheets running in to the
+  shore), streaks on a river's current, white water down the falls. `UVLWaterLook` hands it the same shore map
+  `M_VoxWater` reads. The block sheet tagged `Water` stays in the level, undrawn: it is still the game's water.
+- **The beds are shaped for wading** (the plans): a river 25 to 75 cm deep from bank to bank, deep only in the plunge
+  pools; a lake's or the sea's shore a strip of a metre (25 and 50 cm) and then a drop to 1.25 m. Water of 80 cm or
+  less is wading water: the path grid keeps a floor under it and the water wall stands at the strip's edge (`UVLGrid`,
+  `VLWading.h`). No runtime beach (`UVLShore`) on these maps.
+- **Troops in the water** (`UVLWaterGen2`): ripples and splashes as Niagara one-shots **by the camera's distance** (a
+  stride's splash near, a ripple further off, a faint wide ring in the RTS view), each step with its own count a
+  second; spray and mist at the falls the level marks (`Water2Fall:` markers); and, near the camera, **Niagara Fluids'
+  shallow water** on an 8 m patch round the waders, shown through the water's own material. `vl.Water2 0|1`,
+  `vl.Water2.Close / .Mid / .Far`, `vl.Water2.Rate`, `vl.Water2.Fluids`, `vl.Water2Info`.
+
 ## The water round ships and troops (`UVLWaterFX`, `VLWaterFX.*`; `/Game/FX/water`)
 
 Wakes, spray, splashes, wading, and how a ship is sunk (the owner's brief, 2026-12-03). Looks only: nothing here
