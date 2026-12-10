@@ -47,6 +47,7 @@ namespace
 			{ TEXT("NS_Impact_Dirt"), false, 1.3f, 26000.f, 12, false },
 			{ TEXT("NS_Debris_Burst"), false, 2.2f, 40000.f, 10, false },
 			{ TEXT("NS_Chimney_Smoke"), true, 5.0f, 30000.f, 24, false },
+			{ TEXT("NS_Blaze_Embers"), true, 3.4f, 30000.f, 6, false },
 		};
 		return K[FMath::Clamp(int32(Kind), 0, int32(EVLFx::Count) - 1)];
 	}
@@ -161,6 +162,16 @@ int32 UVLFX::AddFireLight(const FVector& At, float Size)
 	L.Seed = FMath::FRand() * 60.f;
 	FireSort = 0.f;
 	return L.Handle;
+}
+
+void UVLFX::DriveFireLight(int32 Handle, const FVector& At, float Size)
+{
+	if (FFireLight* L = Handle ? FireLights.FindByPredicate([&](const FFireLight& X) { return X.Handle == Handle; }) : nullptr)
+	{
+		L->At = At;
+		L->Size = FMath::Clamp(Size, 0.2f, 3.5f);
+		L->bFluid = true;
+	}
 }
 
 void UVLFX::RemoveFireLight(int32& Handle)
@@ -310,8 +321,11 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 		// dips it goes a little redder, and it shifts a hand's width with the flames
 		const float Flick = VLFireFlicker(Clock * 0.8f, FMath::Frac(L.Seed * 0.0167f));
 		const float F = 1.f + Flicker * Flick;
-		Lamp->SetIntensity(Strength * FMath::Sqrt(L.Size) * L.Level * F);
-		VLFireLampLook(Lamp, bInvSq, Kelvin > 0.f ? Kelvin + 130.f * Flick : 0.f, VLFireColor(VLDNTune(TEXT("FireG"), 0.26f), VLDNTune(TEXT("FireB"), 0.06f), Flick));
+		// (a fluid fire's light: the golden-hour sun's hue, a little stronger; a battle fire warms what is round it, it
+		// does not dye it red)
+		Lamp->SetIntensity(Strength * (L.bFluid ? VLDNTune(TEXT("FluidFireLight"), 1.35f) : 1.f) * FMath::Sqrt(L.Size) * L.Level * F);
+		VLFireLampLook(Lamp, bInvSq, Kelvin > 0.f ? Kelvin + 130.f * Flick : 0.f, L.bFluid ? VLFireColor(VLDNTune(TEXT("FluidFireG"), 0.66f), VLDNTune(TEXT("FluidFireB"), 0.36f), Flick * 0.5f)
+			: VLFireColor(VLDNTune(TEXT("FireG"), 0.26f), VLDNTune(TEXT("FireB"), 0.06f), Flick));
 		Lamp->SetAttenuationRadius(Radius * FMath::Sqrt(L.Size));
 		Lamp->SetLightFalloffExponent(Falloff);
 		Lamp->SetWorldLocation(L.At + VLFireWander(Clock, FMath::Frac(L.Seed * 0.0311f)) * Wander * FMath::Sqrt(L.Size));

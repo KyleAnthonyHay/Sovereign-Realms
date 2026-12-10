@@ -7,6 +7,8 @@
 class AActor;
 class UBoxComponent;
 class UDecalComponent;
+class UGeometryCollection;
+class UGeometryCollectionComponent;
 class UMaterialInterface;
 class UNiagaraComponent;
 class UPhysicalMaterial;
@@ -126,6 +128,9 @@ private:
 		// (Tools/fx/building_grid.py: /Game/FX/vfx/Break/<mesh>_Grd1..N, _GrdBase); empty: it has none, or another map
 		TArray<UStaticMesh*> Grid;
 		UStaticMesh* GridBase = nullptr;
+		// (2026-12-10) the grid fragments as one Chaos Geometry Collection (/Game/FX/vfx/Break/GC_<mesh>, made from them
+		// by `vl.FX.Break.Collections` in the editor): what FluidNinja's destructibles reader takes its chunks from
+		UGeometryCollection* Collection = nullptr;
 		TArray<FVector> Roofs;          // where smoke rises and the roof burns
 		TArray<FVector> Windows;        // where flames show in the walls
 	};
@@ -148,6 +153,7 @@ private:
 		FVector Spin = FVector::ZeroVector;
 		bool bLoose = false;
 		bool bGrid = false;             // a grid fragment: it throws dust where it strikes the ground
+		bool bBurning = false;          // of a building that fell while it burned: it feeds the fluid's fire as it falls
 		bool bLanded = false;
 		float LastVz = 0.f;
 		uint8 Dust = 0;                 // what its building is built of (EVLNinjaSurface), for that dust
@@ -230,6 +236,26 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<AActor>> FreeActors;              // section actors waiting to be used again
 	TArray<FChunk> Chunks;
+	/** A building that fell as a Geometry Collection: Chaos breaks it, its pieces lie as rubble, then go under. */
+	struct FRubble
+	{
+		TWeakObjectPtr<AActor> Actor;
+		TWeakObjectPtr<UGeometryCollectionComponent> Comp;
+		TArray<FVector> Velocity, Spin;         // each piece's push as it is let go (cm/s, degrees/s)
+		TArray<FVector> Centre, Last;           // each piece's middle in the building's space, and where it was a frame ago
+		TArray<float> Radius, LastVz;
+		TArray<bool> Landed;
+		float Age = 0.f, Life = 3.f, SinkSeconds = 1.2f;
+		bool bKicked = false, bDropped = false, bBurning = false, bHasLast = false;
+		uint8 Dust = 0;                         // what the building is built of (EVLNinjaSurface)
+		int32 Blaze = 0;                        // a burning building's: the blaze that goes down with its pieces (UVLNinja)
+	};
+	TArray<FRubble> Rubbles;
+	void TickRubbles(float Dt);
+	UPROPERTY()
+	TArray<TObjectPtr<UGeometryCollection>> KeptCollections;
+	int32 ChaosBroken = 0;
+	bool bWarmedChaos = false;      // the first collection of a map was made and broken once, out of sight (its first use is a hitch)
 	TArray<FCollapse> Collapses;
 	TArray<FBurn> Burning;
 	TArray<FWreckFire> WreckFires;

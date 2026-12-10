@@ -1,6 +1,7 @@
 // The catapult: the siege engine's shots (UVLCatapultCombat) and its stones in the air (UVLSiege). See VLCatapult.h.
 
 #include "VLCatapult.h"
+#include "VLNinja.h"
 #include "VLCatapultTower.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
@@ -1504,6 +1505,11 @@ int32 UVLSiege::LightFire(const FVector& At, float Big, bool bLite)
 	{
 		return 0;
 	}
+	// (the second-generation maps: a brief glow at the arm as the shot is lit and thrown, in the fluid fires' light)
+	if (UVLNinja* Ninja = UVLNinja::Get(this))
+	{
+		Ninja->Flash(At + FVector(0.f, 0.f, 60.f), 0.8f * Big, 0.7f);
+	}
 	FFire F;
 	F.Big = Big;
 	F.bFluid = !bLite && FluidAllowed(At) && Fx(FxFluidFire);
@@ -1568,6 +1574,11 @@ void UVLSiege::Fireball(const FVector& At, float Big)
 		return;
 	}
 	const FVector Up = At + FVector(0.f, 0.f, 30.f * Big);
+	// (the second-generation maps: the burst is a ball of FluidNinja's flame too, with its own light)
+	if (UVLNinja* Ninja = UVLNinja::Get(this))
+	{
+		Ninja->Fireball(At, Big);
+	}
 	UNiagaraComponent* Fluid = FluidAllowed(At) ? Spawn(FxFluidBlast, Up, false, CVarBlastScale.GetValueOnGameThread() * Big) : nullptr;
 	if (Fluid)
 	{
@@ -1890,6 +1901,12 @@ void UVLSiege::Tick(float DeltaSeconds)
 			bSeen = Mesh->IsVisible();
 		}
 		MoveFire(S.Fire, P, bSeen);
+		// (the second-generation maps: the burning shot leaves a trail of FluidNinja's flame)
+		if (UVLNinja* Ninja = (bSeen && S.Fire != 0) ? UVLNinja::Get(this) : nullptr; Ninja && Ninja->IsOn())
+		{
+			const FVector Way = (S.To - S.From) / FMath::Max(S.Flight, 0.05f) + FVector(0.f, 0.f, S.Apex * 4.f * (1.f - 2.f * T) / FMath::Max(S.Flight, 0.05f));
+			Ninja->Trail(S.Mesh.IsValid() ? S.Mesh->GetUniqueID() : uint32(i + 1), P, Way);
+		}
 		if (UNiagaraComponent* Trail = S.Trail.Get())
 		{
 			Trail->SetWorldLocation(P);

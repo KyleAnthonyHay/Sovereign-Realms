@@ -121,22 +121,17 @@ FString UVLWaterGen2::SimProbe() const
 	return Out.IsEmpty() ? FString(TEXT(" none running")) : Out;
 }
 
-bool UVLWaterGen2::GreatFallNear(const FVector& From, float Reach, FVector& OutFoot, float& OutHeight) const
+void UVLWaterGen2::ListFalls(TArray<FVLFall>& Out) const
 {
-	double Best = FMath::Square(double(Reach));
-	bool bAny = false;
+	Out.Reset();
 	for (const FFall& F : Falls)
 	{
-		const double D = FVector::DistSquared(From, F.At);
-		if (F.Height >= BigFall && D < Best)
-		{
-			Best = D;
-			OutFoot = F.At;
-			OutHeight = F.Height;
-			bAny = true;
-		}
+		FVLFall& O = Out.AddDefaulted_GetRef();
+		O.Foot = F.At;
+		O.Yaw = F.Yaw;
+		O.Height = F.Height;
+		O.Width = F.Width;
 	}
-	return bAny;
 }
 
 bool UVLWaterGen2::Load()
@@ -257,7 +252,10 @@ void UVLWaterGen2::TickFalls(const FVector& EyeAt)
 	for (FFall& F : Falls)
 	{
 		const bool bBig = F.Height >= BigFall;
-		const bool bWant = bAny && FVector::DistSquared(EyeAt, F.At) < FMath::Square(bBig ? Near * 2.f : Near);
+		// (2026-12-09, the owner: "keep the existing Niagara fall systems only as the cheap distant fallback": a fall that
+		// has its FluidNinja setup, UVLNinja::HasFall, shows none of these)
+		const UVLNinja* Ninja = UVLNinja::Get(this);
+		const bool bWant = bAny && FVector::DistSquared(EyeAt, F.At) < FMath::Square(bBig ? Near * 2.f : Near) && !(Ninja && Ninja->HasFall(F.At));
 		if (bWant && !F.Spray.IsValid())
 		{
 			// (the systems are drawn for a fall a metre high and six wide: the component is scaled to this one's width

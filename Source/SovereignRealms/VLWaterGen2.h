@@ -11,6 +11,13 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UTextureRenderTarget2D;
 
+/** A marked fall of the level: its foot (on the water it falls into), the way its water runs, its height and width (cm). */
+struct FVLFall
+{
+	FVector Foot = FVector::ZeroVector;
+	float Yaw = 0.f, Height = 0.f, Width = 0.f;
+};
+
 /**
  * The water of the SECOND-GENERATION maps as it moves round troops and under falls (the owner's brief, 2026-12-09;
  * Docs/UE59/WATER_GEN2.md). Only on a map whose FVLMap::Gen is 2 (VLMaps.h): on every other map this does nothing and
@@ -61,8 +68,8 @@ public:
 	FString Describe() const;
 	/** (tests) What each running simulation's normals' target holds: how many of its texels are unit normals facing up, and how steep they are. */
 	FString SimProbe() const;
-	/** The great fall (4 m and more) nearest a point, within Reach: the foot of it and its height. False: none. */
-	bool GreatFallNear(const FVector& From, float Reach, FVector& OutFoot, float& OutHeight) const;
+	/** Every marked fall of the level (UVLNinja gives the nearest their FluidNinja setups). */
+	void ListFalls(TArray<FVLFall>& Out) const;
 	/** This world's map is a second-generation one and its systems are loaded. */
 	bool IsOn() const { return bLoaded; }
 

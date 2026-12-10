@@ -12,6 +12,7 @@ public class SovereignRealms : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "EOSShared", "EOSSDK", "SocketSubsystemEOS", "OnlineSubsystemUtils" });   // internet play (VLOnline.*): Epic Online Services' sign-in, lobbies and relayed P2P connections
 		PrivateDependencyModuleNames.Add("JsonUtilities");     // vl.SaveDump writes the match as JSON (VLSave.cpp)
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription" });   // the shorelines are built as static meshes when a map opens (VLShore.cpp)
+		PrivateDependencyModuleNames.AddRange(new string[] { "Chaos", "GeometryCollectionEngine", "AssetRegistry" });   // a destroyed building as a Chaos Geometry Collection, the input FluidNinja's destructibles reader takes (VLDestruction.cpp; the second-generation maps)
 		PrivateDependencyModuleNames.AddRange(new string[] { "Niagara", "PhysicsCore" });   // battle effects from the Niagara library /Game/FX/vfx (VLFX.*); the falling sections of a destroyed building (VLDestruction.*); the water's wakes, spray and splashes (VLWaterFX.cpp); the torch flames and the fireflies (VLTorch.cpp, VLDayNight.cpp)
 		PublicDependencyModuleNames.Add("DeveloperSettings");   // FluidNinja's tuning in Project Settings (UVLNinjaSettings, VLNinja.h)
 	}

@@ -25,6 +25,15 @@
 #include "UObject/UObjectIterator.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "GeometryCollection/GeometryCollectionComponent.h"
+#include "GeometryCollection/GeometryCollectionObject.h"
+#if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "GeometryCollection/GeometryCollection.h"
+#include "GeometryCollection/GeometryCollectionClusteringUtility.h"
+#include "GeometryCollection/GeometryCollectionEngineConversion.h"
+#include "UObject/SavePackage.h"
+#endif
 
 namespace
 {
@@ -37,6 +46,7 @@ namespace
 	// (2026-12-09, the second-generation maps: a building falls in the fragments Tools/fx/building_grid.py cut it into)
 	TAutoConsoleVariable<int32> CVarGrid(TEXT("vl.FX.Break.Grid"), 1, TEXT("1: on a second-generation map a destroyed building falls in its grid fragments (/Game/FX/vfx/Break/<mesh>_Grd*: Tools/fx/building_grid.py); 0: in its few sections, as everywhere else"));
 	TAutoConsoleVariable<int32> CVarGridBodies(TEXT("vl.FX.Break.Grid.MaxBodies"), 44, TEXT("grid fragments (rigid bodies) in the world at one time; a building that would go over it falls in its sections instead, or slumps"));
+	TAutoConsoleVariable<int32> CVarChaos(TEXT("vl.FX.Break.Chaos"), 1, TEXT("1: where FluidNinja runs (a second-generation map) a building's grid fragments fall as one Chaos Geometry Collection (/Game/FX/vfx/Break/GC_<mesh>), whose chunks FluidNinja's own destructibles reader takes for the dust and the fire off them; 0: as separate rigid boxes, fed to FluidNinja by the game"));
 	TAutoConsoleVariable<float> CVarGridPush(TEXT("vl.FX.Break.Grid.Push"), 1.f, TEXT("scales how hard the grid fragments are pushed outwards as they are let go (1: a crumble, not a blast)"));
 	TAutoConsoleVariable<float> CVarGridSeconds(TEXT("vl.FX.Break.Grid.Seconds"), 3.0f, TEXT("the longest a grid fragment stays a rigid body (it falls, tumbles and lies as rubble) before it sinks; the footprint is given back to the troops 0.6 s after that, the rubble then half under. Set it the same on every machine of a match"));
 	TAutoConsoleVariable<int32> CVarState(TEXT("vl.FX.State"), 1, TEXT("1: damaged buildings smoke (below vl.FX.State.Smoke of their health) and burn (below vl.FX.State.Fire); 0: none"));
@@ -206,6 +216,15 @@ const UVLDestruction::FBreakSet* UVLDestruction::SetFor(const UStaticMesh* Mesh)
 			Set.Grid.Add(M);
 		}
 		Set.GridBase = Set.Grid.Num() > 0 ? LoadGrid(TEXT("Base")) : nullptr;
+		if (Set.Grid.Num() > 0)
+		{
+			const FString Asset = TEXT("GC_") + Name;
+			Set.Collection = LoadObject<UGeometryCollection>(nullptr, *FString::Printf(TEXT("/Game/FX/vfx/Break/%s.%s"), *Asset, *Asset), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Set.Collection)
+			{
+				KeptCollections.AddUnique(Set.Collection);
+			}
+		}
 	}
 	// where its smoke and its flames come from. The roofs: the upper sections (with one layer only, the sections
 	// themselves); the windows: the long walls of the lower sections
@@ -272,6 +291,47 @@ void UVLDestruction::Preload(const UStaticMesh* Mesh)
 		Parts.Add(FString::FromInt(i));
 	}
 	const bool bGrid = VLMaps::IsSecondGen(GetWorld());
+	if (bGrid)
+	{
+		// (its Geometry Collection too: loaded in the fall's own frame it was a hitch of half a second)
+		const FString Asset = TEXT("GC_") + Name;
+		const FString Package = TEXT("/Game/FX/vfx/Break/") + Asset;
+		if (FPackageName::DoesPackageExist(Package))
+		{
+			LoadPackageAsync(Package, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, Asset](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type)
+			{
+				if (UGeometryCollection* GC = Loaded ? FindObject<UGeometryCollection>(Loaded, *Asset) : nullptr)
+				{
+					KeptCollections.AddUnique(GC);
+					UWorld* World = GetWorld();
+					if (!bWarmedChaos && World && World->HasBegunPlay() && CVarChaos.GetValueOnGameThread() != 0)
+					{
+						// (the first Geometry Collection of a map costs half a second where it is first made and broken:
+						// one is made and broken now, far under the map, so that the first building to fall does not)
+						bWarmedChaos = true;
+						FActorSpawnParameters SP;
+						SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+						SP.ObjectFlags |= RF_Transient;
+						if (AActor* Holder = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(FVector(0.f, 0.f, -60000.f)), SP))
+						{
+							UGeometryCollectionComponent* G = NewObject<UGeometryCollectionComponent>(Holder, TEXT("Warm"));
+							G->SetMobility(EComponentMobility::Movable);
+							G->SetRestCollection(GC);
+							G->SetCollisionResponseToAllChannels(ECR_Ignore);
+							G->SetCanEverAffectNavigation(false);
+							G->SetCastShadow(false);
+							G->SetEnableGravity(false);
+							Holder->SetRootComponent(G);
+							G->RegisterComponent();
+							G->SetSimulatePhysics(true);
+							G->CrumbleActiveClusters();
+							Holder->SetLifeSpan(1.5f);
+						}
+					}
+				}
+			}));
+		}
+	}
 	for (const TCHAR* Kind : { TEXT("_Brk"), TEXT("_Grd") })
 	{
 		if (Kind[1] == TEXT('G'))
@@ -381,6 +441,10 @@ int32 UVLDestruction::NumBodies() const
 	{
 		N += (C.bFalls && C.Sink < 0.f) ? 1 : 0;
 	}
+	for (const FRubble& R : Rubbles)
+	{
+		N += R.Velocity.Num();
+	}
 	return N;
 }
 
@@ -423,10 +487,19 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 		return false;
 	}
 	// (its smoke and flames end with it)
+	bool bWasBurning = false;
+	int32 FallBlaze = 0;
 	for (int32 i = Burning.Num() - 1; i >= 0; --i)
 	{
 		if (Burning[i].Building.Get() == A)
 		{
+			bWasBurning = bWasBurning || Burning[i].State >= 2;
+			if (UVLNinja* Ninja = Burning[i].State >= 2 ? UVLNinja::Get(this) : nullptr)
+			{
+				// (its own blaze burns on through the fall: the fragments feed it)
+				const int32 Held = Ninja->HoldFlame(Burning[i].Ninja, GetDefault<UVLNinjaSettings>()->FireballSeconds);
+				FallBlaze = Held != 0 ? Held : FallBlaze;
+			}
 			StopBurn(Burning[i]);
 			Burning.RemoveAtSwap(i);
 		}
@@ -511,10 +584,109 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 		Middle += C / float(Pieces.Num());
 	}
 	const float Push = CVarBreakPush.GetValueOnGameThread() * (bGrid ? CVarGridPush.GetValueOnGameThread() : 1.f);
+	// (a building that falls while it burns: a blaze stands over its place for the fall, and every falling fragment
+	// feeds it where it is, so fire streams off the fragments and trails behind them. The owner, 2026-12-09)
+	bool bFlamingFall = false;
+	if (UVLNinja* Ninja = (bWasBurning && bGrid) ? UVLNinja::Get(this) : nullptr; Ninja && Ninja->IsOn())
+	{
+		if (FallBlaze == 0)
+		{
+			FallBlaze = Ninja->Blaze(T.TransformPosition(FVector(Middle.X, Middle.Y, (LowZ + HighZ) * 0.5f)) + FVector(0.f, 0.f, 150.f), GetDefault<UVLNinjaSettings>()->FireballSeconds);
+		}
+		bFlamingFall = FallBlaze != 0;
+	}
 	// (sections standing on each other, a tower's stages, have no "outward": they go over one way, this fall's)
 	const FVector OneWay = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	// (2026-12-10, the owner: "base our buildings' breaking on FluidNinja's own destructibles logic") where FluidNinja
+	// runs, the grid fragments are one Chaos Geometry Collection: the building is swapped for it, Chaos breaks it, and
+	// FluidNinja's containers at the fall read its chunks themselves (the Chaos data interface's trailing data: the
+	// product's "SIM INPUT: DESTRUCTIBLES"), dust in the dust containers and fire in the blaze. Docs/UE59/FLUIDNINJA.md
+	UGeometryCollectionComponent* Fallen = nullptr;
+	if (UVLNinja* Ninja = (bGrid && Set->Collection && CVarChaos.GetValueOnGameThread() != 0) ? UVLNinja::Get(this) : nullptr; Ninja && Ninja->IsOn())
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SP.ObjectFlags |= RF_Transient;
+		if (AActor* Holder = World->SpawnActor<AActor>(AActor::StaticClass(), T, SP))
+		{
+			if (!RubbleSurface)
+			{
+				RubbleSurface = NewObject<UPhysicalMaterial>(this, TEXT("VLRubble"), RF_Transient);
+				RubbleSurface->Friction = 0.22f;
+				RubbleSurface->StaticFriction = 0.22f;
+				RubbleSurface->Restitution = 0.12f;
+			}
+			Fallen = NewObject<UGeometryCollectionComponent>(Holder, TEXT("Rubble"));
+			Fallen->SetMobility(EComponentMobility::Movable);
+			Fallen->SetRestCollection(Set->Collection);
+			// (as the boxes: it strikes the ground, the other buildings and the other rubble; never a unit, a trace or the camera)
+			Fallen->SetCollisionObjectType(ECC_PhysicsBody);
+			Fallen->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Fallen->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+			Fallen->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+			Fallen->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			Fallen->SetCanEverAffectNavigation(false);
+			Fallen->SetGenerateOverlapEvents(false);
+			Fallen->SetPhysMaterialOverride(RubbleSurface);
+			Fallen->SetCastShadow(Comp->CastShadow);
+			// (what FluidNinja's reader asks of a chunk's component: it reports its trailing, and has a physical material)
+			Fallen->SetNotifyTrailings(true);
+			Fallen->SetNotifyBreaks(true);
+			Fallen->bNotifyCollisions = true;
+			// the building's own materials (the enemy's red cloth), wherever the collection's is one of the mesh's
+			const TArray<FStaticMaterial>& Own = Comp->GetStaticMesh()->GetStaticMaterials();
+			for (int32 i = 0; i < Set->Collection->Materials.Num(); ++i)
+			{
+				const UMaterialInterface* Has = Set->Collection->Materials[i];
+				const int32 Slot = Own.IndexOfByPredicate([Has](const FStaticMaterial& M) { return M.MaterialInterface == Has; });
+				if (UMaterialInterface* M = Slot != INDEX_NONE ? Comp->GetMaterial(Slot) : nullptr)
+				{
+					Fallen->SetMaterial(i, M);
+				}
+			}
+			Holder->SetRootComponent(Fallen);
+			Fallen->SetWorldTransform(T);
+			Fallen->RegisterComponent();
+			Fallen->SetSimulatePhysics(true);
+			Fallen->CrumbleActiveClusters();        // (all of it gives way at once: the pieces are pushed a moment later, TickRubbles)
+			FRubble R;
+			R.Actor = Holder;
+			R.Comp = Fallen;
+			R.Life = FMath::Clamp(CVarGridSeconds.GetValueOnGameThread(), 1.5f, 8.f);
+			for (const UStaticMesh* M : Pieces)
+			{
+				// (the pushes of the boxes: the foot is kicked out along the ground, what is over it comes down turning)
+				const FVector LC = M->GetBoundingBox().GetCenter();
+				const float H = HighZ > LowZ + 50.f ? float((LC.Z - LowZ) / (HighZ - LowZ)) : 0.f;
+				FVector Out = T.TransformVector(FVector(LC.X - Middle.X, LC.Y - Middle.Y, 0.f));
+				Out.Z = 0.f;
+				if (Out.SizeSquared() < FMath::Square(60.f))
+				{
+					Out = OneWay.RotateAngleAxis(FMath::FRandRange(-25.f, 25.f), FVector::UpVector);
+				}
+				Out = Out.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+				// (a good deal gentler than the boxes': the pieces are not held back by each other as those are)
+				R.Velocity.Add((Out * (H < 0.34f ? FMath::FRandRange(330.f, 460.f) : 150.f + 170.f * H + FMath::FRandRange(0.f, 80.f)) + FVector::UpVector * (H > 0.5f ? FMath::FRandRange(-40.f, 60.f) : -30.f)) * Push * 0.55f);
+				R.Spin.Add((FVector::CrossProduct(FVector::UpVector, Out) * (45.f + 60.f * H + FMath::FRandRange(0.f, 40.f)) + FMath::VRand() * 30.f) * Push);
+				R.Centre.Add(LC);
+				R.Radius.Add(float(M->GetBoundingBox().GetExtent().Size() * Scale.GetAbsMax()));
+			}
+			R.Last.SetNumZeroed(R.Centre.Num());
+			R.LastVz.SetNumZeroed(R.Centre.Num());
+			R.Landed.SetNumZeroed(R.Centre.Num());
+			R.bBurning = bFlamingFall;
+			R.Blaze = FallBlaze;
+			R.Dust = uint8(Rubble);
+			Rubbles.Add(R);
+			++ChaosBroken;
+		}
+	}
 	for (UStaticMesh* M : Pieces)
 	{
+		if (Fallen)
+		{
+			break;      // (the collection is all of them)
+		}
 		UBoxComponent* Box = nullptr;
 		UStaticMeshComponent* Mesh = nullptr;
 		AActor* Chunk = TakeChunkActor(Box, Mesh);
@@ -575,6 +747,7 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 			C.SinkSeconds = 1.2f;
 			C.bGrid = true;
 			C.Dust = uint8(Rubble);
+			C.bBurning = bFlamingFall;
 		}
 		else
 		{
@@ -663,6 +836,190 @@ bool UVLDestruction::ThrowPart(const UStaticMeshComponent* Part, const FTransfor
 	return true;
 }
 
+void UVLDestruction::TickRubbles(float Dt)
+{
+	for (int32 i = Rubbles.Num() - 1; i >= 0; --i)
+	{
+		FRubble& R = Rubbles[i];
+		AActor* A = R.Actor.Get();
+		UGeometryCollectionComponent* G = R.Comp.Get();
+		if (!A || !G)
+		{
+			Rubbles.RemoveAtSwap(i);
+			continue;
+		}
+		R.Age += Dt;
+		if (!R.bKicked && R.Age > 0.06f)
+		{
+			// (the cluster has broken by now: each piece is a body of its own; a piece's index is its fragment's)
+			R.bKicked = true;
+			for (int32 k = 0; k < R.Velocity.Num(); ++k)
+			{
+				G->ApplyLinearVelocity(k, R.Velocity[k]);
+				G->ApplyAngularVelocity(k, FVector(FMath::DegreesToRadians(R.Spin[k].X), FMath::DegreesToRadians(R.Spin[k].Y), FMath::DegreesToRadians(R.Spin[k].Z)));
+			}
+		}
+		// the chunks into FluidNinja's simulations at the fall, as its destructibles demo feeds them: where each piece is
+		// and how it moves, every frame. A moving piece trails dust (fire, off a burning building's), and throws up dust
+		// where it strikes the ground. (FluidNinja's own Chaos reader is given the same pieces by the solver, but paints
+		// nothing from them in the game's pooled containers: Docs/UE59/FLUIDNINJA.md. This is the product's point input.)
+		UVLNinja* Ninja = (!R.bDropped && Dt > UE_SMALL_NUMBER) ? UVLNinja::Get(this) : nullptr;
+		if (Ninja && Ninja->IsOn())
+		{
+			const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+			const TArray<FTransform> Now = G->GetComponentSpaceTransforms();
+			const FTransform& ToWorld = G->GetComponentTransform();
+			FVector Sum = FVector::ZeroVector;
+			for (int32 k = 0; k < R.Centre.Num() && k < Now.Num(); ++k)
+			{
+				const FVector P = ToWorld.TransformPosition(Now[k].TransformPosition(R.Centre[k]));
+				Sum += P;
+				if (R.bHasLast)
+				{
+					const FVector V = (P - R.Last[k]) / Dt;
+					const float Speed = float(V.Size());
+					if (R.bBurning)
+					{
+						for (int32 n = 0; n < 2; ++n)
+						{
+							Ninja->Point(P + FMath::VRand() * R.Radius[k] * 0.45f, V * 0.3f + FVector(0.f, 0.f, 320.f), Set->FlamePointSize * 1.15f);
+						}
+					}
+					else if (Speed > 90.f)
+					{
+						Ninja->Point(P + FMath::VRand() * R.Radius[k] * 0.4f, V * 0.25f + FVector(0.f, 0.f, 40.f), Set->BurstPointSize * FMath::Clamp(R.Radius[k] / 160.f, 0.8f, 2.2f) * Set->DebrisAmount);
+					}
+					if (!R.Landed[k] && R.LastVz[k] < -220.f && V.Z > -70.f)
+					{
+						R.Landed[k] = true;
+						Ninja->Debris(P - FVector(0.f, 0.f, R.Radius[k] * 0.5f), R.Radius[k] / 200.f, EVLNinjaSurface(R.Dust));
+					}
+					R.LastVz[k] = float(V.Z);
+				}
+				R.Last[k] = P;
+			}
+			R.bHasLast = true;
+			if (R.Blaze != 0 && R.Centre.Num() > 0)
+			{
+				// (the blaze goes down with the pieces: the fire is where they are, in the air and then on the ground)
+				Ninja->MoveSim(R.Blaze, Sum / float(R.Centre.Num()) + FVector(0.f, 0.f, 220.f));
+			}
+		}
+		if (!R.bDropped && R.Age >= R.Life)
+		{
+			// its time as rubble is over: it lets go of the ground and goes under, as the boxes do
+			R.bDropped = true;
+			A->SetActorEnableCollision(false);
+			for (int32 k = 0; k < R.Velocity.Num(); ++k)
+			{
+				G->ApplyLinearVelocity(k, FVector(0.f, 0.f, -90.f));      // (and wakes: a sleeping piece would hang where it lay)
+			}
+		}
+		if (R.Age >= R.Life + R.SinkSeconds)
+		{
+			A->Destroy();
+			Rubbles.RemoveAtSwap(i);
+		}
+	}
+}
+
+#if WITH_EDITOR
+namespace
+{
+	/** The editor's `vl.FX.Break.Collections`: every building's grid fragments (/Game/FX/vfx/Break/<mesh>_Grd1..N, the
+	 *  block-grid cut of Tools/fx/building_grid.py) as one Chaos Geometry Collection, GC_<mesh>, beside them: a piece
+	 *  per fragment in the fragments' order, all under one root, each with a box for its collision. Made again from
+	 *  the fragments whenever they change (the chunk size and the per-building overrides are the grid tool's). */
+	FAutoConsoleCommand BuildCollectionsCommand(TEXT("vl.FX.Break.Collections"), TEXT("(the editor) builds /Game/FX/vfx/Break/GC_<mesh> from each building's grid fragments, <mesh>_Grd1..N"),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			FAssetRegistryModule& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+			TArray<FAssetData> Assets;
+			Registry.Get().GetAssetsByPath(FName(TEXT("/Game/FX/vfx/Break")), Assets, false);
+			int32 Made = 0, Failed = 0;
+			for (const FAssetData& First : Assets)
+			{
+				const FString FirstName = First.AssetName.ToString();
+				if (!FirstName.EndsWith(TEXT("_Grd1")))
+				{
+					continue;
+				}
+				const FString Name = FirstName.LeftChop(5);
+				TArray<UStaticMesh*> Pieces;
+				for (int32 i = 1; i <= 32; ++i)
+				{
+					const FString Asset = FString::Printf(TEXT("%s_Grd%d"), *Name, i);
+					UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/FX/vfx/Break/%s.%s"), *Asset, *Asset), nullptr, LOAD_NoWarn | LOAD_Quiet);
+					if (!M)
+					{
+						break;
+					}
+					Pieces.Add(M);
+				}
+				const FString AssetName = TEXT("GC_") + Name;
+				const FString PackageName = TEXT("/Game/FX/vfx/Break/") + AssetName;
+				UPackage* Package = CreatePackage(*PackageName);
+				Package->FullyLoad();
+				UGeometryCollection* GC = FindObject<UGeometryCollection>(Package, *AssetName);
+				const bool bNew = GC == nullptr;
+				if (!GC)
+				{
+					GC = NewObject<UGeometryCollection>(Package, *AssetName, RF_Public | RF_Standalone);
+				}
+				GC->Materials.Reset();
+				GC->SetGeometryCollection(MakeShared<FGeometryCollection, ESPMode::ThreadSafe>());
+				bool bOk = Pieces.Num() > 0;
+				for (const UStaticMesh* M : Pieces)
+				{
+					TArray<UMaterialInterface*> Materials;
+					for (const FStaticMaterial& Slot : M->GetStaticMaterials())
+					{
+						Materials.Add(Slot.MaterialInterface);
+					}
+					bOk = FGeometryCollectionEngineConversion::AppendStaticMesh(M, Materials, FTransform::Identity, GC, false, false, false, false) && bOk;
+				}
+				if (!bOk)
+				{
+					++Failed;
+					UE_LOG(LogSovereignRealms, Warning, TEXT("fx collections: %s FAILED (%d fragment(s))"), *AssetName, Pieces.Num());
+					continue;
+				}
+				GC->GetGeometryCollection()->ReindexMaterials();
+				GC->InitializeMaterials();
+				FGeometryCollectionClusteringUtility::ClusterAllBonesUnderNewRoot(GC->GetGeometryCollection().Get());
+				// each piece's collision: a box, a good deal smaller than the piece (with room between them the blocks drop,
+				// slide and turn instead of standing as the wall they were)
+				FGeometryCollectionSizeSpecificData& Size = GC->GetDefaultSizeSpecificData();
+				if (Size.CollisionShapes.Num() == 0)
+				{
+					Size.CollisionShapes.AddDefaulted();
+				}
+				Size.CollisionShapes[0].CollisionType = ECollisionTypeEnum::Chaos_Volumetric;
+				Size.CollisionShapes[0].ImplicitType = EImplicitTypeEnum::Chaos_Implicit_Box;
+				Size.CollisionShapes[0].CollisionObjectReductionPercentage = 20.f;
+				GC->EnableNanite = false;
+				GC->EnableClustering = true;
+				GC->InvalidateCollection();
+				GC->CreateSimulationData();
+				GC->RebuildRenderData();
+				Package->MarkPackageDirty();
+				if (bNew)
+				{
+					FAssetRegistryModule::AssetCreated(GC);
+				}
+				FSavePackageArgs Args;
+				Args.TopLevelFlags = RF_Public | RF_Standalone;
+				const bool bSaved = UPackage::SavePackage(Package, GC, *FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()), Args);
+				Made += bSaved ? 1 : 0;
+				Failed += bSaved ? 0 : 1;
+				UE_LOG(LogSovereignRealms, Log, TEXT("fx collections: %s: %d piece(s), %d transform(s), %d material(s)%s"), *AssetName, Pieces.Num(),
+					GC->GetGeometryCollection()->NumElements(FGeometryCollection::TransformGroup), GC->Materials.Num(), bSaved ? TEXT("") : TEXT(" NOT SAVED"));
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("fx collections: %d made, %d failed"), Made, Failed);
+		}));
+}
+#endif
+
 void UVLDestruction::TickChunks(float Dt)
 {
 	UVLFX* Fx = UVLFX::Get(this);
@@ -699,6 +1056,18 @@ void UVLDestruction::TickChunks(float Dt)
 				const float Loose = C.Age - C.Delay;
 				// (a section that has come to rest goes under at once; a grid fragment lies as rubble for its time)
 				bSink = Loose >= C.Life || (!C.bGrid && Loose > 0.6f && !Box->RigidBodyIsAwake());
+				if (C.bBurning && !bSink)
+				{
+					// (a fragment of a burning building: flames off it as it falls and as it lies)
+					if (UVLNinja* Ninja = UVLNinja::Get(this))
+					{
+						const FVector V = Box->GetPhysicsLinearVelocity();
+						for (int32 k = 0; k < 3; ++k)
+						{
+							Ninja->Point(Box->Bounds.Origin + FMath::VRand() * float(Box->Bounds.SphereRadius) * 0.6f, V * 0.3f + FVector(0.f, 0.f, 320.f), GetDefault<UVLNinjaSettings>()->FlamePointSize * 1.5f);
+						}
+					}
+				}
 				if (C.bGrid && !C.bLanded && !bSink)
 				{
 					// the moment it strikes the ground: it was falling fast and now it is not. Its dust is FluidNinja's
@@ -1250,6 +1619,39 @@ void UVLDestruction::TickPatches(float Dt)
 			RemovePatch(Burn);
 			Burn.Creep = 0.6f;
 		}
+		// (the second-generation maps: every burning place feeds the building's blaze, so the fluid's flames rise from all
+		// of them and roll together; and the fire's light is where the fire is, as big as there is fire)
+		UVLNinja* Ninja = Burn.Ninja != 0 ? UVLNinja::Get(this) : nullptr;
+		if (Ninja && Ninja->HasFlames(Burn.Ninja))
+		{
+			const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+			FVector Sum = FVector::ZeroVector;
+			int32 Lit = 0;
+			for (const FPatch& Patch : Burn.Patches)
+			{
+				const UNiagaraComponent* Flames = Patch.Fire.Get();
+				if (!Flames)
+				{
+					continue;
+				}
+				const FVector At = Flames->GetComponentLocation();
+				Sum += At;
+				++Lit;
+				// (three points of fire a frame from each burning place, spread over it: the flames stand as wide as the patch
+				// and rise; the fluid rolls them together)
+				const int32 Feed = FMath::RoundToInt(3.f * Set->BlazeAmount);
+				for (int32 k = 0; k < Feed; ++k)
+				{
+					Ninja->Point(At + FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(10.f, 90.f)),
+						FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(300.f, 520.f)), Set->FlamePointSize * FMath::Clamp(Patch.Size / 150.f, 0.7f, 1.6f));
+				}
+			}
+			if (UVLFX* Fx = Lit > 0 ? UVLFX::Get(this) : nullptr)
+			{
+				const FVector Middle = Sum / float(Lit);
+				Fx->DriveFireLight(Burn.Light, FVector(Middle.X, Middle.Y, FMath::Max(Middle.Z + 180.f, Burn.FireAt.Z - 120.f)), FMath::Min(1.f + 0.14f * float(Lit), 2.8f));
+			}
+		}
 		// the scorch spreads round each patch for its first seconds
 		for (FPatch& Patch : Burn.Patches)
 		{
@@ -1319,9 +1721,9 @@ void UVLDestruction::StartBurn(FBurn& Burn, int32 State)
 	}
 	for (int32 i = 0; i < Set->Roofs.Num(); ++i)
 	{
-		if (i == 0 && Burn.Ninja != 0)
+		if (i == 0 && Burn.Ninja != 0 && Ninja && Ninja->HasSmoke(Burn.Ninja))
 		{
-			continue;
+			continue;       // (the fluid's column stands there)
 		}
 		const int32 Before = Burn.Loops.Num();
 		Add(EVLFx::SmokeColumn, Set->Roofs[i] + FVector(0.f, 0.f, State >= 2 ? 90.f : 20.f), SmokeScale);
@@ -1480,7 +1882,7 @@ void UVLDestruction::TickStates()
 					Have->NinjaRetry = 2.f;
 					Have->Ninja = Ninja->StartFire(Have->SmokeAt, Have->SmokeScale, Have->State >= 2);
 					UNiagaraComponent* Sprite = Have->FirstSmoke.Get();
-					if (Have->Ninja != 0 && Sprite)
+					if (Have->Ninja != 0 && Sprite && Ninja->HasSmoke(Have->Ninja))
 					{
 						Have->Loops.RemoveAll([Sprite](const TWeakObjectPtr<UNiagaraComponent>& L) { return L.Get() == Sprite; });
 						Fx->StopLoop(Sprite);
@@ -1523,6 +1925,7 @@ void UVLDestruction::Tick(float DeltaSeconds)
 	{
 		const double T0 = FPlatformTime::Seconds();
 		TickChunks(DeltaSeconds);
+		TickRubbles(DeltaSeconds);
 		++Falling.Frames;
 		Falling.Sum += Frame;
 		if (Frame > Falling.Worst)

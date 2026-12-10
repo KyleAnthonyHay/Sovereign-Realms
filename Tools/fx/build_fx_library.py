@@ -184,6 +184,12 @@ SYSTEMS = {
         sparks(6.0, 90, 200, life=(1.2, 2.2), cone=24),
         S("Embers", SPARK, rate=3.0, life=(1.6, 2.8), color=EMBER, value=(0.4, 1.0), size=(5, 9), radius=110, cone=30, speed=(90, 220), gravity=(40, 14, 45), drag=0.7,
           grow=SOLID, fade=GLINT, turn=False)]),
+    # a FluidNinja blaze's embers (UVLNinja, the second-generation maps; the owner's picture, 2026-12-09: "heavy
+    # embers"): many, thrown high and wide off a burning building, a fireball, a burning shot, a burning collapse
+    "NS_Blaze_Embers": ((1100, 200, 1900), [
+        sparks(34.0, 240, 420, life=(1.2, 2.4), cone=36),
+        S("Embers", SPARK, rate=24.0, life=(1.8, 3.4), color=EMBER, value=(0.5, 1.0), size=(6, 12), radius=300, cone=40, speed=(160, 460), gravity=(60, 20, 90), drag=0.6,
+          grow=SOLID, fade=GLINT, turn=False)]),
     "NS_Impact_Wood": ((360, 240, 360), [
         E("Chips", count=7, life=(0.5, 0.85), color=WOOD, value=(0.6, 1.0), size=(8, 18), radius=10, cone=45, speed=(220, 480), drag=0.3, spin=3.0, curve=HOLD),
         dust(3, (40, 70), (0.5, 0.85), 12, (50, 140))]),

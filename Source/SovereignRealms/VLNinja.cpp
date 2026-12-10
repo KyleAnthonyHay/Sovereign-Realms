@@ -1,9 +1,15 @@
 // FluidNinja LIVE-2's simulations in the game: the template level's containers as a pool (VLNinja.h; Docs/UE59/FLUIDNINJA.md).
 #include "VLNinja.h"
+#include "EventManager.h"
+#include "EventsData.h"
+#include "PBDRigidsSolver.h"
+#include "Chaos/Framework/PhysicsProxyBase.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLDayNight.h"
+#include "VLFX.h"
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLMaps.h"
@@ -54,7 +60,7 @@ namespace
 	constexpr float FadeSeconds = 3.f;          // a container's last seconds: its fluid is made to thin out, so that nothing pops off when it is put away
 	constexpr double FadeAccumulation = 0.9;    // ... by this DensityAccumulation (the product's persistence: under 1 the fluid is gone in a second or two)
 
-	const TCHAR* SimNames[int32(EVLNinjaSim::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Dust"), TEXT("GroundDust"), TEXT("Water") };
+	const TCHAR* SimNames[int32(EVLNinjaSim::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Dust"), TEXT("GroundDust"), TEXT("Water"), TEXT("FallFace"), TEXT("FallPool"), TEXT("Blaze") };
 	const TCHAR* SrcNames[int32(EVLNinjaSrc::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Burst"), TEXT("Puff") };
 	const TCHAR* SurfaceNames[int32(EVLNinjaSurface::Count)] = { TEXT("Dirt"), TEXT("Grass"), TEXT("Sand"), TEXT("Stone"), TEXT("Wood"), TEXT("Thatch") };
 
@@ -123,7 +129,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdNinja(TEXT("vl.Ninja"),
-		TEXT("vl.Ninja: what is loaded and running. vl.Ninja show <Fire|Smoke|Dust|GroundDust> X Y Z [seconds] | burst X Y Z [size] [amount] [up share] | src <Fire|Smoke|Burst|Puff> X Y Z [seconds] [scale] [amount] | srcset <source> <UserParameter> <value> | impact X Y Z [Dirt|Grass|Sand|Stone|Wood|Thatch] [big] | fire X Y Z | collapse X Y Z [surface] | probe (each running simulation's density, read back) | call <template> <Function> | set <kind> <Property> <value> | clear"),
+		TEXT("vl.Ninja: what is loaded and running. vl.Ninja show <Fire|Smoke|Dust|GroundDust> X Y Z [seconds] | burst X Y Z [size] [amount] [up share] | src <Fire|Smoke|Burst|Puff> X Y Z [seconds] [scale] [amount] | srcset <source> <UserParameter> <value> | impact X Y Z [Dirt|Grass|Sand|Stone|Wood|Thatch] [big] | fire X Y Z | fireball X Y Z [big] | collapse X Y Z [surface] | probe (each running simulation's density, read back) | call <template> <Function> | set <kind> <Property> <value> | clear"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLNinja* N = UVLNinja::Get(World);
@@ -181,6 +187,11 @@ namespace
 				// that run: RePlay, Shutdown, "Restart Sim" (underscores for spaces); reinit: Niagara's ReinitializeSystem)
 				const FString Function = Args[2].Replace(TEXT("_"), TEXT(" "));
 				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %s on %d running container(s) of %s"), *Function, N->CallOnRunning(FName(*Args[1]), Function), *Args[1]);
+			}
+			else if (Verb == TEXT("fireball") && Args.Num() >= 4)
+			{
+				N->Fireball(At(1), Args.Num() > 4 ? FCString::Atof(*Args[4]) : 1.f);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: fireball"));
 			}
 			else if (Verb == TEXT("collapse") && Args.Num() >= 4)
 			{
@@ -402,6 +413,7 @@ void UVLNinja::Collect()
 				S.Name = FName(*T.RightChop(8));
 				S.Kind = ByName(T.RightChop(8), SimNames, EVLNinjaSim::Count);      // (Count: a template being tried out, for vl.Ninja show)
 				S.Home = A->GetActorLocation();
+				S.HomeRotation = A->GetActorRotation();
 				FVector Metres(10.f);
 				ReadVector(Comp, TEXT("ExtentsXYZ"), Metres);
 				S.Extent = Metres * 50.f;
@@ -458,12 +470,14 @@ void UVLNinja::Collect()
 
 void UVLNinja::Park(FSim& S)
 {
+	// (put away before its fade was over: it still holds fluid, and starts from nothing when next taken)
+	S.bDirty = S.bDirty || (S.Handle != 0 && !(S.bFading && S.Left <= 0.2f));
 	S.Handle = 0;
 	S.Left = 0.f;
 	if (AActor* A = S.Actor.Get())
 	{
 		A->SetActorHiddenInGame(true);
-		A->SetActorLocation(S.Home, false, nullptr, ETeleportType::TeleportPhysics);
+		A->SetActorLocationAndRotation(S.Home, S.HomeRotation, false, nullptr, ETeleportType::TeleportPhysics);
 		A->SetActorTickEnabled(false);
 		if (UNiagaraComponent* C = S.Comp.Get())
 		{
@@ -485,17 +499,23 @@ void UVLNinja::Wake(FSim& S, const FVector& At)
 			S.bFading = false;
 			C->SetComponentTickEnabled(true);
 			C->SetPaused(false);
-			// a clean simulation every time: what it held when it was put away (it was only paused) is gone. Its
-			// system starts again and its own targets are wiped
-			C->ReinitializeSystem();
-			for (const TCHAR* Target : { TEXT("RT_Painter"), TEXT("RT_VelocityDensity"), TEXT("RT_PressureDivergence") })
+			// a clean simulation every time. One that was put away after its fade holds nothing (the usual case:
+			// nothing to do). One put away with fluid in it (it was only paused) starts again: its system is
+			// initialised anew and its targets wiped. That costs a few milliseconds of game thread, once
+			if (S.bDirty)
 			{
-				const FObjectProperty* P = CastField<FObjectProperty>(C->GetClass()->FindPropertyByName(Target));
-				if (UTextureRenderTarget2D* RT = P ? Cast<UTextureRenderTarget2D>(P->GetObjectPropertyValue_InContainer(C)) : nullptr)
+				C->ReinitializeSystem();
+				for (const TCHAR* Target : { TEXT("RT_Painter"), TEXT("RT_VelocityDensity"), TEXT("RT_PressureDivergence") })
 				{
-					UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0.f, 0.f, 0.f, 0.f));
+					const FObjectProperty* P = CastField<FObjectProperty>(C->GetClass()->FindPropertyByName(Target));
+					if (UTextureRenderTarget2D* RT = P ? Cast<UTextureRenderTarget2D>(P->GetObjectPropertyValue_InContainer(C)) : nullptr)
+					{
+						UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0.f, 0.f, 0.f, 0.f));
+					}
 				}
+				++Reinits;
 			}
+			S.bDirty = false;
 		}
 		A->SetActorHiddenInGame(false);
 	}
@@ -678,7 +698,7 @@ UNiagaraComponent* UVLNinja::Source(EVLNinjaSrc Kind, const FVector& At, float S
 	return C;
 }
 
-void UVLNinja::Burst(const FVector& At, const FVector& Along, float Size, float Amount, float UpShare)
+void UVLNinja::Burst(const FVector& At, const FVector& Along, float Size, float Amount, float UpShare, float Seconds)
 {
 	if (!IsOn() || !Channel || Amount <= 0.01f || Size <= 0.01f)
 	{
@@ -691,6 +711,9 @@ void UVLNinja::Burst(const FVector& At, const FVector& Along, float Size, float 
 	B.UpShare = FMath::Clamp(UpShare, 0.f, 1.f);
 	B.Count = FMath::Clamp(FMath::RoundToInt(float(GetDefault<UVLNinjaSettings>()->BurstPoints) * Amount), 2, 600);
 	B.Seed = FMath::Rand();
+	// (Seconds: how long it goes on feeding the fluid. A fire's burst feeds for seconds: its points come to rest where
+	// they were thrown and burn there, a flame lives only while it is fed)
+	B.Life = Seconds > 0.f ? Seconds : FMath::Max(GetDefault<UVLNinjaSettings>()->BurstSeconds, 0.05f);
 	++BurstsWritten;
 }
 
@@ -702,12 +725,11 @@ void UVLNinja::WriteBursts(UWorld* World, ELevelTick TickType, float DeltaSecond
 		return;
 	}
 	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
-	const float Life = FMath::Max(Set->BurstSeconds, 0.05f);
 	const float Dt = FMath::Clamp(DeltaSeconds, 0.001f, 0.1f);
 	int32 Total = 0;
 	for (int32 i = Bursts.Num() - 1; i >= 0; --i)
 	{
-		if (Bursts[i].Age >= Life)
+		if (Bursts[i].Age >= Bursts[i].Life)
 		{
 			Bursts.RemoveAtSwap(i, EAllowShrinking::No);
 		}
@@ -815,6 +837,25 @@ void UVLNinja::Tint(int32 Handle, const FLinearColor& Dense, const FLinearColor&
 	}
 }
 
+namespace
+{
+	/** `vl.Ninja probe`: counts the Chaos solver's trailing data as it is handed out (what FluidNinja's reader is given). */
+	struct FVLTrailingSpy
+	{
+		int32 Events = 0, Entries = 0, Collections = 0;
+		void On(const Chaos::FTrailingEventData& Event)
+		{
+			++Events;
+			Entries += Event.TrailingData.AllTrailingsArray.Num();
+			for (const Chaos::FTrailingData& D : Event.TrailingData.AllTrailingsArray)
+			{
+				Collections += (D.Proxy && D.Proxy->GetType() == EPhysicsProxyType::GeometryCollectionType) ? 1 : 0;
+			}
+		}
+	};
+	FVLTrailingSpy GTrailingSpy;
+}
+
 FString UVLNinja::Probe() const
 {
 	// what each running simulation holds: its velocity + density target read back (B is the fluid's density)
@@ -847,9 +888,40 @@ FString UVLNinja::Probe() const
 		}
 		FVector Where = FVector::ZeroVector;
 		ReadVector(C, TEXT("SimulationPosition"), Where);
-		Out += FString::Printf(TEXT(" [%s #%d at %s, %.1f s left: %d x %d, %.1f%% of its texels hold fluid, the densest %.2f, mean %.4f; the Blueprint's SimulationPosition %s]"), *S.Name.ToString(), S.Handle,
+		// (its Chaos readers, FluidNinja's destructibles input: which of the solver's events each one takes)
+		FString Readers;
+		TArray<UObject*> Subs;
+		GetObjectsWithOuter(C, Subs, EGetObjectsFlags::IncludeNestedObjects);
+		for (const UObject* O : Subs)
+		{
+			if (O->GetClass()->GetName().Contains(TEXT("ChaosDestruction")))
+			{
+				FString V;
+				if (const FProperty* Type = O->GetClass()->FindPropertyByName(TEXT("DataSourceType")))
+				{
+					Type->ExportTextItem_InContainer(V, O, nullptr, nullptr, PPF_None);
+				}
+				Readers += FString::Printf(TEXT(" %s"), *V.Replace(TEXT("ChaosNiagara_DataSourceType_"), TEXT("")));
+			}
+		}
+		Out += FString::Printf(TEXT(" [%s #%d at %s, %.1f s left: %d x %d, %.1f%% of its texels hold fluid, the densest %.2f, mean %.4f; chaos readers:%s; the Blueprint's SimulationPosition %s]"), *S.Name.ToString(), S.Handle,
 			S.Actor.IsValid() ? *S.Actor->GetActorLocation().ToCompactString() : TEXT("?"), S.Left, RT->SizeX, RT->SizeY, 100.f * float(Dense) / float(Px.Num()), Most, float(Sum / double(Px.Num())),
-			*Where.ToCompactString());
+			*Readers, *Where.ToCompactString());
+	}
+	// (the Chaos solver's trailing data, what FluidNinja's destructibles reader takes: is it made, and of what)
+	if (UWorld* World = GetWorld(); World && World->GetPhysicsScene() && World->GetPhysicsScene()->GetSolver())
+	{
+		Chaos::FPhysicsSolver* Solver = World->GetPhysicsScene()->GetSolver();
+		static TWeakObjectPtr<UWorld> SpiedOn;
+		if (SpiedOn.Get() != World && Solver->GetEventManager())
+		{
+			SpiedOn = World;
+			GTrailingSpy = FVLTrailingSpy();
+			Solver->GetEventManager()->RegisterHandler<Chaos::FTrailingEventData>(Chaos::EEventType::Trailing, &GTrailingSpy, &FVLTrailingSpy::On);
+		}
+		Out += FString::Printf(TEXT(" {chaos trailing: %s; since the last probe %d event(s), %d entr(ies), %d of a Geometry Collection}"),
+			Solver->GetEventFilters()->IsTrailingEventEnabled() ? TEXT("made") : TEXT("NOT made"), GTrailingSpy.Events, GTrailingSpy.Entries, GTrailingSpy.Collections);
+		GTrailingSpy.Events = GTrailingSpy.Entries = GTrailingSpy.Collections = 0;
 	}
 	return Out.IsEmpty() ? FString(TEXT(" nothing runs")) : Out;
 }
@@ -1009,6 +1081,125 @@ void UVLNinja::Debris(const FVector& At, float Size, EVLNinjaSurface Surface)
 	++DebrisShown;
 	const float Big = FMath::Clamp(Size, 0.4f, 2.f);
 	Burst(At + FVector(0.f, 0.f, 25.f), FVector::UpVector, 0.7f * Big, 0.5f * Amount * Big, 0.15f);
+}
+
+int32 UVLNinja::Blaze(const FVector& Middle, float Seconds, bool bLight)
+{
+	int32 Handle = 0;
+	for (FSim& S : Sims)
+	{
+		// (one that burns there already, a little further off than fluid is shared otherwise: a building that falls
+		// while it burns keeps its own blaze, whatever the budget is doing)
+		const AActor* A = S.Handle != 0 && S.Kind == EVLNinjaSim::Blaze ? S.Actor.Get() : nullptr;
+		if (A && FVector::DistSquared2D(A->GetActorLocation(), Middle) < FMath::Square(S.Extent.X * 0.85) && FMath::Abs(A->GetActorLocation().Z - Middle.Z) < S.Extent.X)
+		{
+			S.Left = FMath::Max(S.Left, Seconds + FadeSeconds);
+			Handle = S.Handle;
+			break;
+		}
+	}
+	if (Handle == 0)
+	{
+		Handle = Show(EVLNinjaSim::Blaze, Middle, Seconds + FadeSeconds);
+	}
+	UVLFX* Fx = UVLFX::Get(this);
+	if (Handle != 0 && bLight && Fx && NumFluidLights() < GetDefault<UVLNinjaSettings>()->MaxFluidLights
+		&& !BlazeLights.ContainsByPredicate([Handle](const FBlazeLight& L) { return L.Handle == Handle; }))
+	{
+		FBlazeLight& L = BlazeLights.AddDefaulted_GetRef();
+		L.Handle = Handle;
+		L.Size = L.Settle = 1.5f;
+		L.Light = Fx->AddFireLight(Middle, L.Size);
+		Fx->DriveFireLight(L.Light, Middle, L.Size);
+	}
+	return Handle;
+}
+
+void UVLNinja::Flash(const FVector& At, float Size, float Seconds)
+{
+	UVLFX* Fx = UVLFX::Get(this);
+	if (!IsOn() || !Fx || NumFluidLights() >= GetDefault<UVLNinjaSettings>()->MaxFluidLights)
+	{
+		return;
+	}
+	FBlazeLight& L = BlazeLights.AddDefaulted_GetRef();
+	L.At = At;
+	L.Size = L.Settle = Size;
+	L.Flash = Seconds;
+	L.Light = Fx->AddFireLight(At, Size);
+	Fx->DriveFireLight(L.Light, At, Size);
+}
+
+void UVLNinja::Fireball(const FVector& At, float Big)
+{
+	if (!IsOn())
+	{
+		return;
+	}
+	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+	const int32 Handle = Blaze(At + FVector(0.f, 0.f, 330.f), Set->FireballSeconds);
+	if (Handle != 0)
+	{
+		// the ball of flame: thrown out of the point, most of it up, and burning where it fell for half its time
+		Burst(At + FVector(0.f, 0.f, 45.f), FVector::UpVector, 0.95f * FMath::Min(Big, 2.f), 1.6f * Set->BlazeAmount, 0.7f, Set->FireballSeconds * 0.5f);
+		// (its light: a flare as it bursts, settling to the glow of what burns on)
+		if (FBlazeLight* L = BlazeLights.FindByPredicate([Handle](const FBlazeLight& X) { return X.Handle == Handle; }))
+		{
+			L->Size = 2.8f * FMath::Min(Big, 1.6f);
+			L->Settle = 1.2f;
+		}
+		++Fireballs;
+	}
+}
+
+void UVLNinja::Trail(uint32 Key, const FVector& At, const FVector& Velocity)
+{
+	UWorld* World = GetWorld();
+	if (!IsOn() || !World)
+	{
+		return;
+	}
+	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+	FTrail* T = Trails.FindByPredicate([Key](const FTrail& X) { return X.Key == Key; });
+	if (!T)
+	{
+		if (Trails.Num() >= Set->MaxTrails)
+		{
+			return;
+		}
+		const int32 Handle = Show(EVLNinjaSim::Blaze, At, FadeSeconds + 1.f);
+		if (Handle == 0)
+		{
+			return;
+		}
+		T = &Trails.AddDefaulted_GetRef();
+		T->Key = Key;
+		T->Handle = Handle;
+		if (UVLFX* Fx = UVLFX::Get(this); Fx && NumFluidLights() <= Set->MaxFluidLights)
+		{
+			T->Light = Fx->AddFireLight(At, 0.9f);
+		}
+		++TrailsStarted;
+	}
+	T->Seen = World->GetTimeSeconds();
+	if (FSim* S = Find(T->Handle))
+	{
+		// the blaze goes with the shot (the product keeps the fluid where it is in the world: what was fed a moment
+		// ago stays behind as the trail), and is fed where the shot is
+		S->Left = FMath::Max(S->Left, FadeSeconds + 1.f);
+		if (AActor* A = S->Actor.Get())
+		{
+			A->SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		for (int32 k = 0; k < 8; ++k)
+		{
+			Point(At + FMath::VRand() * 45.f, Velocity * -0.12f + FMath::VRand() * 110.f + FVector(0.f, 0.f, 120.f), Set->FlamePointSize);
+		}
+	}
+	if (UVLFX* Fx = UVLFX::Get(this))
+	{
+		Fx->DriveFireLight(T->Light, At, 0.9f);
+	}
 }
 
 void UVLNinja::Point(const FVector& At, const FVector& Velocity, float Size)
@@ -1217,25 +1408,151 @@ void UVLNinja::TickWater(float DeltaSeconds)
 			Point(Found[k].At, Found[k].Velocity, Found[k].Size);
 		}
 	}
-	// ---- a great fall near the camera: a standing cloud of fluid mist at its foot (looked for twice a second)
+	// ---- the falls near the camera: each of the nearest has its FluidNinja setup (chosen twice a second)
 	WaterClock -= DeltaSeconds;
 	if (WaterClock <= 0.f)
 	{
 		WaterClock = 0.5f;
-		FVector Foot = FVector::ZeroVector;
-		float Height = 0.f;
+		TArray<FVLFall> All;
 		const UVLWaterGen2* Gen2 = UVLWaterGen2::Get(this);
-		const bool bFall = bOn && Set->FallMistDistance > 0.f && Gen2 && Gen2->GreatFallNear(EyeAt, Set->FallMistDistance * 100.f, Foot, Height);
-		if (Mist != 0 && (!bFall || !IsFire(Mist) || FVector::DistSquared(Foot, MistAt) > 1.f))
+		if (bOn && Gen2 && Set->FallMistDistance > 0.f)
 		{
-			StopFire(Mist);
+			Gen2->ListFalls(All);
 		}
-		if (bFall && Mist == 0)
+		const float Reach = Set->FallMistDistance * 100.f;
+		All.RemoveAll([&](const FVLFall& F) { return F.Height < 50.f || FVector::DistSquared(EyeAt, F.Foot) > FMath::Square(Reach); });
+		All.Sort([&](const FVLFall& A, const FVLFall& B) { return FVector::DistSquared(EyeAt, A.Foot) < FVector::DistSquared(EyeAt, B.Foot); });
+		All.SetNum(FMath::Min(All.Num(), FMath::Max(bOnFoot ? Set->MaxFallsOnFoot : Set->MaxFalls, 0)), EAllowShrinking::No);
+		// those no longer among the nearest (the camera moved on), or whose simulations were taken back
+		for (int32 i = FallSetups.Num() - 1; i >= 0; --i)
 		{
-			MistAt = Foot;
-			Mist = StartFire(Foot + FVector(0.f, 0.f, 60.f), FMath::Clamp(Height / 600.f, 0.6f, 1.6f), false, &Set->MistDense, &Set->MistThin);
+			FFallSetup& F = FallSetups[i];
+			const bool bStill = All.ContainsByPredicate([&F](const FVLFall& X) { return FVector::DistSquared(X.Foot, F.Foot) < 1.f; });
+			const bool bLost = (F.Face != 0 && !Find(F.Face)) || (F.Pool != 0 && !Find(F.Pool)) || (F.Face == 0 && F.Pool == 0);
+			if (!bStill || bLost)
+			{
+				StopFall(F);
+				FallSetups.RemoveAtSwap(i);
+			}
+		}
+		for (const FVLFall& X : All)
+		{
+			if (FallSetups.ContainsByPredicate([&X](const FFallSetup& F) { return FVector::DistSquared(X.Foot, F.Foot) < 1.f; }))
+			{
+				continue;
+			}
+			// (falls are scenery: they leave the budget's last simulations to the battle's bursts, as fires do)
+			if (NumRunning() + 3 > Budget(bOnFoot) - Set->KeptForBursts)
+			{
+				break;
+			}
+			FFallSetup F;
+			F.Foot = X.Foot;
+			F.Yaw = X.Yaw;
+			F.Height = X.Height;
+			F.Width = X.Width;
+			const FVector Flow = FRotator(0.f, X.Yaw, 0.f).Vector();
+			const FVector Across = FVector::CrossProduct(FVector::UpVector, Flow);
+			// the churn on the pool: flat, its long side running on from the foot the way the water runs
+			if (const FSim* Proto2 = Sims.FindByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::FallPool; }))
+			{
+				F.Pool = Show(EVLNinjaSim::FallPool, X.Foot + Flow * (float(Proto2->Extent.X) * 0.62f) + FVector(0.f, 0.f, 6.f), 4.f);
+				Tint(F.Pool, Set->MistDense, Set->MistThin);
+				if (FSim* S = Find(F.Pool))
+				{
+					if (AActor* A = S->Actor.Get())
+					{
+						A->SetActorRotation(FRotator(0.f, X.Yaw, 0.f), ETeleportType::TeleportPhysics);
+					}
+				}
+			}
+			// the fall itself, from two metres up: a sheet stood on its face, its long side down, its top at the crest
+			if (X.Height >= 200.f)
+			{
+				if (const FSim* Proto3 = Sims.FindByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::FallFace; }))
+				{
+					const FVector Middle = X.Foot + Flow * 22.f + FVector(0.f, 0.f, X.Height - float(Proto3->Extent.X) * 0.92f);
+					F.Face = Show(EVLNinjaSim::FallFace, Middle, 4.f);
+					Tint(F.Face, Set->MistDense, Set->MistThin);
+					if (FSim* S = Find(F.Face))
+					{
+						if (AActor* A = S->Actor.Get())
+						{
+							A->SetActorRotation(FRotationMatrix::MakeFromXY(-FVector::UpVector, Across).Rotator(), ETeleportType::TeleportPhysics);
+						}
+					}
+				}
+			}
+			// under a great fall: the mist, and the spray thrown up into it
+			if (X.Height >= 400.f)
+			{
+				F.Mist = StartFire(X.Foot + FVector(0.f, 0.f, 60.f), FMath::Clamp(X.Height / 600.f, 0.6f, 1.6f), false, &Set->MistDense, &Set->MistThin);
+			}
+			if (F.Face != 0 || F.Pool != 0)
+			{
+				FallSetups.Add(F);
+				++FallsStarted;
+			}
+			else
+			{
+				StopFall(F);
+			}
 		}
 	}
+	// ---- every frame: each fall's simulations are kept, and fed along its crest and its foot
+	const float Feed = Set->FallAmount;
+	for (FFallSetup& F : FallSetups)
+	{
+		const FVector Flow = FRotator(0.f, F.Yaw, 0.f).Vector();
+		const FVector Across = FVector::CrossProduct(FVector::UpVector, Flow);
+		const float Wide = FMath::Clamp(F.Width * 0.5f, 60.f, 380.f);
+		for (const int32 Handle : { F.Face, F.Pool })
+		{
+			if (FSim* S = Find(Handle))
+			{
+				S->Left = FMath::Max(S->Left, FadeSeconds + 1.5f);
+			}
+		}
+		if (Feed <= 0.f)
+		{
+			continue;
+		}
+		const int32 N = FMath::Clamp(FMath::RoundToInt(F.Width / 90.f * Feed), 3, 12);
+		for (int32 k = 0; k < N; ++k)
+		{
+			const float U = (float(k) + FMath::FRand()) / float(N) * 2.f - 1.f;
+			if (F.Face != 0)
+			{
+				// the water going over the crest: down the face
+				Point(F.Foot + Flow * 22.f + Across * (U * Wide) + FVector(0.f, 0.f, F.Height - FMath::FRandRange(0.f, 60.f)), FVector(0.f, 0.f, -FMath::FRandRange(500.f, 800.f)), 16.f);
+			}
+			if (F.Pool != 0)
+			{
+				// where it strikes the pool: thrown out the way the water runs, and a little to the sides
+				Point(F.Foot + Flow * FMath::FRandRange(20.f, 110.f) + Across * (U * Wide) + FVector(0.f, 0.f, 8.f),
+					Flow * FMath::FRandRange(180.f, 420.f) + Across * (U * 140.f), 22.f);
+			}
+		}
+		if (F.Mist != 0 && FMath::FRand() < 0.5f)
+		{
+			// the spray: thrown up out of the foot into the mist
+			Point(F.Foot + Across * FMath::FRandRange(-Wide, Wide) + FVector(0.f, 0.f, FMath::FRandRange(20.f, 160.f)),
+				FVector(FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(250.f, 520.f)) + Flow * 120.f, 14.f);
+		}
+	}
+}
+
+void UVLNinja::StopFall(FFallSetup& F)
+{
+	Keep(F.Face, 0.f);
+	Keep(F.Pool, 0.f);
+	StopFire(F.Mist);
+	F.Face = F.Pool = 0;
+}
+
+bool UVLNinja::HasFall(const FVector& Foot) const
+{
+	return FallSetups.ContainsByPredicate([&Foot](const FFallSetup& F) { return FVector::DistSquared(F.Foot, Foot) < 1.f; });
 }
 
 int32 UVLNinja::StartFire(const FVector& At, float Size, bool bFlames, const FLinearColor* Dense, const FLinearColor* Thin)
@@ -1248,36 +1565,99 @@ int32 UVLNinja::StartFire(const FVector& At, float Size, bool bFlames, const FLi
 	FVector EyeAt;
 	bool bOnFoot = false;
 	// (fires last: they leave the budget's last simulations to the bursts)
-	if (!Eye(EyeAt, bOnFoot) || NumRunning() + 1 > Budget(bOnFoot) - Set->KeptForBursts)
+	if (!Eye(EyeAt, bOnFoot))
 	{
 		++FiresRefused;
 		return 0;
+	}
+	if (NumRunning() + 1 > Budget(bOnFoot) - Set->KeptForBursts)
+	{
+		// (over the budget: a fire a good deal nearer the camera than the farthest one that has the fluid takes its
+		// place; that one burns on in its sprites, and asks again later)
+		int32 Farthest = INDEX_NONE;
+		double FarthestSq = 0.0;
+		for (int32 i = 0; i < Fires.Num(); ++i)
+		{
+			const double DSq = FVector::DistSquared(EyeAt, Fires[i].At);
+			if (DSq > FarthestSq)
+			{
+				FarthestSq = DSq;
+				Farthest = i;
+			}
+		}
+		if (Farthest == INDEX_NONE || FarthestSq < FVector::DistSquared(EyeAt, At) * FMath::Square(1.35))
+		{
+			++FiresRefused;
+			return 0;
+		}
+		DropFire(Farthest);
+		if (NumRunning() + 1 > Budget(bOnFoot) - Set->KeptForBursts)
+		{
+			++FiresRefused;
+			return 0;
+		}
 	}
 	const float S = FMath::Clamp(Size, 0.5f, 2.f);
 	FFire F;
-	// the smoke's pane (16 m) stands with the fire in its lower part: the column has the height to rise and bend
-	const FSim* Proto = Sims.FindByPredicate([](const FSim& X) { return X.Kind == EVLNinjaSim::Smoke; });
-	const float Half = Proto ? float(Proto->Extent.X) : 800.f;
-	bool bJoined = false;
-	F.Smoke = Show(EVLNinjaSim::Smoke, At + FVector(0.f, 0.f, Half * 0.7f), 2.f, &bJoined);
-	if (F.Smoke == 0)
+	// (a building in flames: the blaze, 12 m, is its one simulation. Its burning places feed it every frame,
+	// UVLDestruction::TickPatches, so its flames rise from all of them and roll together; its dark smoke over the
+	// flames stays the sprite column, which costs nothing of the budget: a burning building is one simulation, not
+	// two, and twice as many can burn at once. With no blaze free: the fluid smoke and the small flame, as below)
+	bool bBlaze = bFlames && Sims.ContainsByPredicate([](const FSim& X) { return X.Kind == EVLNinjaSim::Blaze && X.Handle == 0; });
+	if (bFlames && !bBlaze)
 	{
-		++FiresRefused;
-		return 0;
+		// (every blaze is taken: the one farthest from the camera, if this fire is a good deal nearer, comes here; the
+		// building it leaves burns on in its sprites)
+		int32 Farthest = INDEX_NONE;
+		double FarthestSq = 0.0;
+		for (int32 i = 0; i < Fires.Num(); ++i)
+		{
+			const FSim* Has = Find(Fires[i].Flame);
+			const double DSq = FVector::DistSquared(EyeAt, Fires[i].At);
+			if (Has && Has->Kind == EVLNinjaSim::Blaze && DSq > FarthestSq)
+			{
+				FarthestSq = DSq;
+				Farthest = i;
+			}
+		}
+		if (Farthest != INDEX_NONE && FarthestSq >= FVector::DistSquared(EyeAt, At) * FMath::Square(1.35))
+		{
+			DropFire(Farthest);
+			bBlaze = Sims.ContainsByPredicate([](const FSim& X) { return X.Kind == EVLNinjaSim::Blaze && X.Handle == 0; });
+		}
 	}
-	if (!bJoined)
+	if (!bBlaze)
 	{
-		Tint(F.Smoke, Dense ? *Dense : Set->SmokeDense, Thin ? *Thin : Set->SmokeThin);
+		// the smoke's pane (16 m) stands with the fire in its lower part: the column has the height to rise and bend
+		const FSim* Proto = Sims.FindByPredicate([](const FSim& X) { return X.Kind == EVLNinjaSim::Smoke; });
+		const float Half = Proto ? float(Proto->Extent.X) : 800.f;
+		bool bJoined = false;
+		F.Smoke = Show(EVLNinjaSim::Smoke, At + FVector(0.f, 0.f, Half * 0.7f), 2.f, &bJoined);
+		if (F.Smoke == 0)
+		{
+			++FiresRefused;
+			return 0;
+		}
+		if (!bJoined)
+		{
+			Tint(F.Smoke, Dense ? *Dense : Set->SmokeDense, Thin ? *Thin : Set->SmokeThin);
+		}
+		F.SmokeSrc = Source(EVLNinjaSrc::Smoke, At, 1.e7f, S, Set->SmokeAmount);        // (until StopFire: EndSource)
 	}
-	F.SmokeSrc = Source(EVLNinjaSrc::Smoke, At, 1.e7f, S, Set->SmokeAmount);        // (until StopFire: EndSource)
 	if (bFlames)
 	{
-		const FSim* Flame = Sims.FindByPredicate([](const FSim& X) { return X.Kind == EVLNinjaSim::Fire; });
+		const EVLNinjaSim Kind = bBlaze ? EVLNinjaSim::Blaze : EVLNinjaSim::Fire;
+		const FSim* Flame = Sims.FindByPredicate([Kind](const FSim& X) { return X.Kind == Kind; });
 		const float FlameHalf = Flame ? float(Flame->Extent.X) : 200.f;
-		F.Flame = Show(EVLNinjaSim::Fire, At + FVector(0.f, 0.f, FlameHalf * 0.6f), 2.f);
+		F.Flame = Show(Kind, At + FVector(0.f, 0.f, FlameHalf * (bBlaze ? 0.42f : 0.6f)), 2.f);
 		if (F.Flame != 0)
 		{
 			F.FlameSrc = Source(EVLNinjaSrc::Fire, At, 1.e7f, S, Set->FlameAmount);
+		}
+		else if (bBlaze)
+		{
+			++FiresRefused;
+			return 0;
 		}
 	}
 	F.Id = NextFire++;
@@ -1285,6 +1665,12 @@ int32 UVLNinja::StartFire(const FVector& At, float Size, bool bFlames, const FLi
 	Fires.Add(F);
 	++FiresStarted;
 	return F.Id;
+}
+
+bool UVLNinja::HasSmoke(int32 Fire) const
+{
+	const FFire* F = Fire != 0 ? Fires.FindByPredicate([Fire](const FFire& X) { return X.Id == Fire; }) : nullptr;
+	return F && F->Smoke != 0;
 }
 
 bool UVLNinja::HasFlames(int32 Fire) const
@@ -1316,8 +1702,41 @@ void UVLNinja::StopFire(int32& Fire)
 	}
 	if (FSim* S = Find(F.Flame))
 	{
-		S->Left = FadeSeconds;
+		S->Left = FadeSeconds + F.Hold;
 	}
+}
+
+void UVLNinja::MoveSim(int32 Handle, const FVector& At)
+{
+	const FSim* S = Find(Handle);
+	if (AActor* A = S ? S->Actor.Get() : nullptr)
+	{
+		A->SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
+int32 UVLNinja::HoldFlame(int32 Fire, float Seconds)
+{
+	FFire* F = Fire != 0 ? Fires.FindByPredicate([Fire](const FFire& X) { return X.Id == Fire; }) : nullptr;
+	const FSim* S = F ? Find(F->Flame) : nullptr;
+	const AActor* A = (S && S->Kind == EVLNinjaSim::Blaze) ? S->Actor.Get() : nullptr;
+	if (!A)
+	{
+		return 0;
+	}
+	F->Hold = FMath::Max(Seconds, 0.f);
+	const int32 Handle = S->Handle;
+	UVLFX* Fx = UVLFX::Get(this);
+	if (Fx && NumFluidLights() < GetDefault<UVLNinjaSettings>()->MaxFluidLights && !BlazeLights.ContainsByPredicate([Handle](const FBlazeLight& L) { return L.Handle == Handle; }))
+	{
+		FBlazeLight& L = BlazeLights.AddDefaulted_GetRef();
+		L.Handle = Handle;
+		L.Size = 2.2f;          // (the flare as it gives way, settling to the glow of what burns on)
+		L.Settle = 1.4f;
+		L.Light = Fx->AddFireLight(A->GetActorLocation(), L.Size);
+		Fx->DriveFireLight(L.Light, A->GetActorLocation(), L.Size);
+	}
+	return Handle;
 }
 
 void UVLNinja::Tick(float DeltaSeconds)
@@ -1371,6 +1790,54 @@ void UVLNinja::Tick(float DeltaSeconds)
 	}
 	DebrisTokens = FMath::Min(DebrisTokens + DeltaSeconds * float(GetDefault<UVLNinjaSettings>()->DebrisPerSecond), 6.f);
 	TickWater(DeltaSeconds);
+	// a shot that has landed leaves its trail to thin out; a light goes when its blaze does, dying down as it fades
+	UVLFX* Lights = UVLFX::Get(this);
+	const double Now = World->GetTimeSeconds();
+	for (int32 i = Trails.Num() - 1; i >= 0; --i)
+	{
+		if (Now - Trails[i].Seen > 0.25)
+		{
+			if (Lights)
+			{
+				Lights->RemoveFireLight(Trails[i].Light);
+			}
+			Keep(Trails[i].Handle, 0.f);
+			Trails.RemoveAtSwap(i);
+		}
+	}
+	for (int32 i = BlazeLights.Num() - 1; i >= 0; --i)
+	{
+		FBlazeLight& L = BlazeLights[i];
+		L.Size = FMath::FInterpTo(L.Size, L.Settle, DeltaSeconds, 3.5f);
+		if (L.Flash >= 0.f)
+		{
+			// (a brief glow: no blaze of its own)
+			L.Flash -= DeltaSeconds;
+			if (L.Flash <= 0.f)
+			{
+				if (Lights)
+				{
+					Lights->RemoveFireLight(L.Light);
+				}
+				BlazeLights.RemoveAtSwap(i);
+			}
+			continue;
+		}
+		const FSim* S = Find(L.Handle);
+		const AActor* A = S ? S->Actor.Get() : nullptr;
+		if (!A)
+		{
+			if (Lights)
+			{
+				Lights->RemoveFireLight(L.Light);
+			}
+			BlazeLights.RemoveAtSwap(i);
+		}
+		else if (Lights)
+		{
+			Lights->DriveFireLight(L.Light, A->GetActorLocation() - FVector(0.f, 0.f, 150.f), L.Size * FMath::Clamp(S->Left / FadeSeconds, 0.15f, 1.f));
+		}
+	}
 	// the fires against the budget and the reach, twice a second: one the camera has left behind is let go, and with
 	// more running than the view allows (the camera went from the overhead view to the hero's) the farthest are
 	CullClock -= DeltaSeconds;
@@ -1410,7 +1877,45 @@ void UVLNinja::Tick(float DeltaSeconds)
 		{
 			if (FSim* S = Find(Handle))
 			{
-				S->Left = FMath::Max(S->Left, 2.f);
+				S->Left = FMath::Max(S->Left, FadeSeconds + 1.f);      // (above the fading seconds: a fire that burns is not thinning out)
+			}
+		}
+	}
+	// the embers: every blaze that burns throws them up (the owner's picture: "heavy embers"), where the blaze is now
+	// (a shot's goes with it and leaves them behind); they stop as the blaze dies down
+	if (Lights)
+	{
+		const int32 MaxEmbers = GetDefault<UVLNinjaSettings>()->MaxEmbers;
+		for (int32 i = Embers.Num() - 1; i >= 0; --i)
+		{
+			const FSim* S = Find(Embers[i].Handle);
+			const AActor* A = S ? S->Actor.Get() : nullptr;
+			UNiagaraComponent* Loop = Embers[i].Loop.Get();
+			if (!A || !Loop || S->bFading)
+			{
+				if (Loop)
+				{
+					Lights->StopLoop(Loop);
+				}
+				Embers.RemoveAtSwap(i);
+			}
+			else
+			{
+				Loop->SetWorldLocation(A->GetActorLocation() - FVector(0.f, 0.f, float(S->Extent.X) * 0.3f));
+			}
+		}
+		for (const FSim& S : Sims)
+		{
+			const AActor* A = S.Actor.Get();
+			if (S.Handle != 0 && S.Kind == EVLNinjaSim::Blaze && A && !S.bFading && Embers.Num() < MaxEmbers
+				&& !Embers.ContainsByPredicate([&S](const FEmber& E) { return E.Handle == S.Handle; }))
+			{
+				if (UNiagaraComponent* Loop = Lights->StartLoop(EVLFx::BlazeEmbers, A->GetActorLocation() - FVector(0.f, 0.f, float(S.Extent.X) * 0.3f)))
+				{
+					FEmber& E = Embers.AddDefaulted_GetRef();
+					E.Handle = S.Handle;
+					E.Loop = Loop;
+				}
 			}
 		}
 	}
@@ -1459,9 +1964,8 @@ void UVLNinja::LogStats() const
 	FVector EyeAt = FVector::ZeroVector;
 	bool bOnFoot = false;
 	Eye(EyeAt, bOnFoot);
-	UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %d container(s) pooled, %d running now (most %d), budget %d (%s view; %d kept for bursts), reach %.0f m; fires %d burning, %d started, %d refused, %d let go (out of reach or over the budget); collapses %d shown, %d refused; fragments' dust %d shown, %d left out; bursts %d (%d points written, %d being written now); water: %d wading and %d boat(s) under way near the camera, %d simulation(s) now (%d started), %d of its points written, mist %s"), Sims.Num(), NumRunning(), MostRunning, Budget(bOnFoot),
-		bOnFoot ? TEXT("the on-foot") : TEXT("the overhead"), GetDefault<UVLNinjaSettings>()->KeptForBursts, GetDefault<UVLNinjaSettings>()->Distance * CVarDistance.GetValueOnGameThread(), Fires.Num(), FiresStarted, FiresRefused, FiresDropped, Collapses, CollapsesRefused, DebrisShown, DebrisLeftOut, BurstsWritten, PointsWritten, Bursts.Num(), WadersNow, BoatsNow, (Waters[0].Handle != 0 ? 1 : 0) + (Waters[1].Handle != 0 ? 1 : 0), WatersStarted, WaterPointsWritten,
-		Mist != 0 ? TEXT("at a fall") : TEXT("none"));
+	UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %d container(s) pooled, %d running now (most %d), budget %d (%s view; %d kept for bursts), reach %.0f m; fires %d burning, %d started, %d refused, %d let go (out of reach or over the budget); collapses %d shown, %d refused; fragments' dust %d shown, %d left out; bursts %d (%d points written, %d being written now); water: %d wading and %d boat(s) under way near the camera, %d simulation(s) now (%d started), %d of its points written; falls with a setup %d now (%d started); simulations started again from nothing %d; fire: %d shot trail(s) started, %d fireball(s), %d light(s) following fluid fires now"), Sims.Num(), NumRunning(), MostRunning, Budget(bOnFoot),
+		bOnFoot ? TEXT("the on-foot") : TEXT("the overhead"), GetDefault<UVLNinjaSettings>()->KeptForBursts, GetDefault<UVLNinjaSettings>()->Distance * CVarDistance.GetValueOnGameThread(), Fires.Num(), FiresStarted, FiresRefused, FiresDropped, Collapses, CollapsesRefused, DebrisShown, DebrisLeftOut, BurstsWritten, PointsWritten, Bursts.Num(), WadersNow, BoatsNow, (Waters[0].Handle != 0 ? 1 : 0) + (Waters[1].Handle != 0 ? 1 : 0), WatersStarted, WaterPointsWritten, FallSetups.Num(), FallsStarted, Reinits, TrailsStarted, Fireballs, NumFluidLights());
 	for (int32 k = 0; k < int32(EVLNinjaSim::Count); ++k)
 	{
 		int32 Have = 0, Busy = 0;

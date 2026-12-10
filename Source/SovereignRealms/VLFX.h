@@ -60,6 +60,7 @@ enum class EVLFx : uint8
 	ImpactDirt,
 	DebrisBurst,
 	ChimneySmoke,
+	BlazeEmbers,        // NS_Blaze_Embers: a FluidNinja blaze's embers, many (UVLNinja; the second-generation maps)
 	Count
 };
 
@@ -88,6 +89,11 @@ public:
 	/** A fire's light at a place (Size 1: a roof on fire; a window's flames about 0.5). Returns its handle; it shines
 	 *  until RemoveFireLight (it comes up and dies down over half a second). */
 	int32 AddFireLight(const FVector& At, float Size = 1.f);
+	/** A fire's light that follows a FluidNinja fire (UVLNinja, the second-generation maps: the owner, 2026-12-09, "the
+	 *  ambient lighting comes from the fluid effects"): moved to where the fire is now and sized to how much of it
+	 *  there is, every frame or so. Such a light is the golden-hour hue (1, 0.66, 0.36), not the torches' deep orange
+	 *  ("surfaces should be warmed, not dyed"): `vl.DN.Set FluidFireG | FluidFireB | FluidFireLight`. */
+	void DriveFireLight(int32 Handle, const FVector& At, float Size);
 	/** Puts a fire's light out; the handle is cleared. */
 	void RemoveFireLight(int32& Handle);
 	/** How many fires' lights shine now (the torches leave that many of their own budget to them). */
@@ -131,6 +137,7 @@ private:
 		float Level = 0.f;          // 0 out .. 1 burning: eased
 		bool bWanted = true;        // false: dying down, then forgotten
 		bool bAllowed = false;      // among the nearest to the camera
+		bool bFluid = false;        // it follows a FluidNinja fire: the golden hue
 		TWeakObjectPtr<UPointLightComponent> Lamp;
 	};
 	void TickFireLights(float DeltaSeconds);

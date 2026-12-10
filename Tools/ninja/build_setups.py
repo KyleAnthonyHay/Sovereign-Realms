@@ -31,6 +31,7 @@ SRC = "/Game/FluidNinjaLive/Input/Niagara/"
 MATERIALS = dict(
     MI_VLNinja_Smoke=(MAT + "Surface_Various/MI_SimOutput_DetailMappedSmoke", {}, {"Color 1": (0.05, 0.05, 0.055, 1.0), "Color 2": (0.20, 0.20, 0.21, 1.0)}),
     MI_VLNinja_Dust=(MAT + "Surface_Various/MI_SimOutput_DetailMappedSmoke", {}, {"Color 1": (0.34, 0.26, 0.17, 1.0), "Color 2": (0.52, 0.44, 0.33, 1.0)}),
+    MI_VLNinja_FallWater=(MAT + "Surface_Various/MI_SimOutput_DetailMappedSmoke", {}, {"Color 1": (0.80, 0.86, 0.90, 1.0), "Color 2": (0.93, 0.96, 0.98, 1.0)}),
     MI_VLNinja_GroundDust=(MAT + "Surface_Various/MI_SimOutput_DetailMappedSmoke", {}, {"Color 1": (0.34, 0.26, 0.17, 1.0), "Color 2": (0.52, 0.44, 0.33, 1.0)}),
 )
 
@@ -41,7 +42,7 @@ SETUPS = dict(
     # a flame with its smoke, camera facing, 4 m: the bonfire fed by particles (Fire_Smoke_Explosive, stage 2)
     Fire=dict(level="Fire_Smoke_Explosive", actor="BonfireSim2", at=(0, 0, 0), pool=4),
     # a column of smoke, camera facing, 16 m (stage 6's, without its smoke volume: a surface material instead)
-    Smoke=dict(level="Fire_Smoke_Explosive", actor="BonfireSmoke2", at=(3000, 0, 0), mat="MI_VLNinja_Smoke", pool=3,
+    Smoke=dict(level="Fire_Smoke_Explosive", actor="BonfireSmoke2", at=(3000, 0, 0), mat="MI_VLNinja_Smoke", pool=4,
                comp=dict(SVolumeRender=False, ForceHideVisualizationMesh=False, ResolutionX=384, ResolutionY=384, ComponentActivatedByPawnProximity=False)),
     # a burst of dust in the air, camera facing, 10 m: stage 6's smoke column again, made to hang instead of rise and
     # to keep its density for some seconds (tried and left: stage 16's airborne smoke, which stays empty without its
@@ -50,13 +51,13 @@ SETUPS = dict(
               props=dict(TraceMeshSize=unreal.Vector(10, 10, 10), InteractionVolumeSize=unreal.Vector(10, 10, 10)),
               comp=dict(SVolumeRender=False, ForceHideVisualizationMesh=False, ResolutionX=256, ResolutionY=256, ComponentActivatedByPawnProximity=False,
                         ExtentsXYZ=unreal.Vector(10, 10, 10), DirectVelocityZ=0.06, DensityAccumulation=1.02, SimSpeed=0.7,
-                        ParticleBrushSize=1.2, BrushStrength=0.3)),
+                        ParticleBrushSize=1.2, BrushStrength=0.3, DestructibleBrushSize=2.0)),
     # dust rolling out over the ground, flat, 15 m: the same column laid down (tried and left: stage 16's ground smoke)
     GroundDust=dict(level="Fire_Smoke_Explosive", actor="BonfireSmoke2", at=(9000, 0, 0), mat="MI_VLNinja_GroundDust", pool=2,
                     props=dict(TraceMeshSize=unreal.Vector(15, 15, 2), InteractionVolumeSize=unreal.Vector(15, 15, 2)),
                     comp=dict(SVolumeRender=False, ForceHideVisualizationMesh=False, ResolutionX=384, ResolutionY=384, ComponentActivatedByPawnProximity=False,
                               ExtentsXYZ=unreal.Vector(15, 15, 2), CameraFacing=False, DirectVelocityZ=0.0, DirectVelocityInWorldSpace=False,
-                              DensityAccumulation=1.02)),
+                              DensityAccumulation=1.02, DestructibleBrushSize=2.0)),
     # the water round wading troops and boats, flat on the water, 24 m: the ship's sea of Misc/Water_Sparse_Sea_Ship
     # made small. It is never drawn itself (its mesh is hidden, so it must not pause when "not visible"): the game's own
     # water material reads its density target inside a round patch (UVLNinja::TickWater, M_W2_Water's SimKind)
@@ -65,6 +66,26 @@ SETUPS = dict(
                comp=dict(ExtentsXYZ=unreal.Vector(24, 24, 6), ResolutionX=512, ResolutionY=512, ForceHideVisualizationMesh=True, PauseSimWhenNotVisible=False,
                          EnableMeshDistanceFieldReader=False, DriveNiagaraComponentInTaggedActors="", ExposeOutputMaterialToSurfaceAlignedNiagaraMeshes=False,
                          ComponentActivatedByPawnProximity=False, SimSpeed=0.6)),
+    # A WATERFALL (the owner, 2026-12-09: "a real FluidNinja setup at each waterfall ... the fall itself, its plunge
+    # pool, the mist and spray, and the churn where it hits the river"): the product's own waterfall, stage 2 of
+    # Water_Sparse_River, its two simulations. The game stands the first on a fall's face and lays the second on its
+    # pool (UVLNinja::TickWater), and feeds both itself along the fall's crest and foot, so each fits its fall's width:
+    # the demo's bitmap sources are off (DensityTxtMult 0), and so are its rocks' distance fields and its volumes.
+    # Each draws its own mesh as white water (MI_VLNinja_FallWater): the product's own waterfall material (MI_Waterfall2)
+    # refracts what is behind it and stood as a dark pane over the block art's bright fall.
+    FallFace=dict(level="Water_Sparse_River", actor="Waterfall1base", at=(15000, 0, 0), pool=2, mat="MI_VLNinja_FallWater",
+                  comp=dict(HVolumeRender=False, ForceHideVisualizationMesh=False, Apply1stOutMatToActorsWithTag="", EnableMeshDistanceFieldReader=False,
+                            UseAsCollisionMask=False, ComponentActivatedByPawnProximity=False, DensityTxtMult=0.0, PauseSimWhenNotVisible=True)),
+    FallPool=dict(level="Water_Sparse_River", actor="Waterfall1splashbottom", at=(18000, 0, 0), pool=2, mat="MI_VLNinja_FallWater",
+                  comp=dict(HVolumeRender=False, SVolumeRender=False, ForceHideVisualizationMesh=False, Apply2ndOutMatToActorsWithTag="",
+                            ComponentActivatedByPawnProximity=False, DensityTxtMult=0.0, PauseSimWhenNotVisible=True)),
+    # A GREAT FIRE (the owner, 2026-12-09: "fire must be spectacular"; References/FluidNinja/fire_reference.png): the
+    # particle-fed bonfire of stage 2 again, three times the size. The game feeds it itself, a point of fire a frame
+    # from every burning place of a building, from a burning shot in flight, from the falling fragments of a building
+    # that fell while it burned (UVLNinja::Point), so its flames rise from all of them and roll together.
+    Blaze=dict(level="Fire_Smoke_Explosive", actor="BonfireSim2", at=(21000, 0, 0), pool=6,      # (6: four burning buildings leave two for a shot's trail and its fireball)
+               props=dict(TraceMeshSize=unreal.Vector(12, 12, 12), InteractionVolumeSize=unreal.Vector(12, 12, 12)),
+               comp=dict(ExtentsXYZ=unreal.Vector(12, 12, 12), ResolutionX=512, ResolutionY=512, ParticleBrushSize=3.5, BrushStrength=0.32, DensityAccumulation=1.0, DestructibleBrushSize=3.0)),      # (0.6 burnt out to a white ball once a burning fire was no longer held in its fade: 2026-12-10)
 )
 # HOW LONG DUST HANGS is DensityAccumulation, and it is touchy (measured 2026-12-09 with `vl.Ninja probe`, one burst
 # into the 10 m dust container): 1.0 and below, the dust is gone in three seconds; 1.02, it spreads and halves in

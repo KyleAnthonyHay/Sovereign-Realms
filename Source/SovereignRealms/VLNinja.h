@@ -22,6 +22,9 @@ enum class EVLNinjaSim : uint8
 	Dust,           // a burst of dust in the air: a pane that faces the camera, 10 m
 	GroundDust,     // dust rolling out over the ground: flat on the ground, 15 m
 	Water,          // the water round wading troops and boats: flat on the water, 24 m, drawn by the water's own material
+	FallFace,       // a waterfall itself: a sheet of falling water stood on the fall's face, 16 m down by 8 m across
+	FallPool,       // the churn where a fall meets its pool: flat on the pool at its foot, 12 by 8 m
+	Blaze,          // a great fire: rolling flames with their smoke, a pane that faces the camera, 12 m
 	Count
 };
 
@@ -160,6 +163,27 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Collapse", meta = (ClampMin = "0", ClampMax = "60"))
 	int32 DebrisPerSecond = 10;
 
+	// ---- battle fire (the owner, 2026-12-09: "fire must be spectacular"; References/FluidNinja/fire_reference.png)
+	/** How much fire a burning place feeds the blaze every frame (1: as tuned). */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float BlazeAmount = 1.f;
+	/** The size of a point of fire to the fluid's brush. */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "1.0", ClampMax = "200.0"))
+	float FlamePointSize = 22.f;
+	/** Burning shots in flight that leave a trail of fluid flame at once (each is one simulation that follows it). */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "0", ClampMax = "6"))
+	int32 MaxTrails = 2;
+	/** Seconds a burning shot's fireball, and the flames off a burning building's falling fragments, are simulated. */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "1.0", ClampMax = "20.0"))
+	float FireballSeconds = 5.f;
+	/** Lights that follow fluid fires other than a burning building's own (a shot's trail, a fireball, a burning
+	 *  collapse) at once. They come out of UVLFX's budget of fire lights (vl.FX.FireLights). */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "0", ClampMax = "8"))
+	int32 MaxFluidLights = 4;
+	/** Blazes that throw up embers at once (NS_Blaze_Embers: the picture's "heavy embers"). 0: none. */
+	UPROPERTY(Config, EditAnywhere, Category = "Fire", meta = (ClampMin = "0", ClampMax = "6"))
+	int32 MaxEmbers = 4;
+
 	// ---- the water (wading troops, boats, great falls)
 	/** Water simulations at once: the water's material shows two. 0: none (the particle ripples and wakes only). */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0", ClampMax = "2"))
@@ -181,9 +205,19 @@ public:
 	/** Seconds a water simulation stays after the last wader or boat has left it. */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.5", ClampMax = "30.0"))
 	float WaterLinger = 4.f;
-	/** A great fall within this many metres of the camera has a standing cloud of fluid mist at its foot (0: none). */
+	/** A fall within this many metres of the camera has its FluidNinja setup: the falling sheet on its face, the churn
+	 *  on its pool, and under a great fall the mist and spray (0: none). Further off: the Niagara particles. */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.0"))
-	float FallMistDistance = 140.f;
+	float FallMistDistance = 150.f;
+	/** Falls with a FluidNinja setup at once, the nearest to the camera (each is two or three simulations of the
+	 *  budget), in the overhead view and on foot. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0", ClampMax = "4"))
+	int32 MaxFalls = 2;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0", ClampMax = "4"))
+	int32 MaxFallsOnFoot = 1;
+	/** How much water the falling sheet, the churn and the spray are fed (1: as tuned). */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float FallAmount = 1.f;
 	/** The mist's colour where it is thick, and where it thins out. */
 	UPROPERTY(Config, EditAnywhere, Category = "Water")
 	FLinearColor MistDense = FLinearColor(0.62f, 0.66f, 0.68f);
@@ -271,14 +305,35 @@ public:
 	 *  burns, a fluid flame at its foot. Returns its handle (0: no simulation free, too far: the caller shows its
 	 *  sprite smoke instead). It runs until StopFire. Size: 1 a town building. */
 	int32 StartFire(const FVector& At, float Size, bool bFlames, const FLinearColor* Dense = nullptr, const FLinearColor* Thin = nullptr);
+	/** A burning shot in flight (Key: any number of its own): a blaze follows it and is fed where it is, so it leaves
+	 *  a trail of flame behind it, and a light goes with it. Call it every frame the shot flies; it ends by itself. */
+	void Trail(uint32 Key, const FVector& At, const FVector& Velocity);
+	/** A burning shot bursts at a place: a ball of fluid flame there, and its light. */
+	void Fireball(const FVector& At, float Big = 1.f);
+	/** A blaze put somewhere for some seconds, to be fed with Point (the flames off a burning building's falling
+	 *  fragments). bLight: with a light of its own. Returns its handle (0: none free). */
+	int32 Blaze(const FVector& Middle, float Seconds, bool bLight = true);
+	/** A brief glow with no fire of its own (a catapult lighting and throwing its shot): a fluid fire's light at a
+	 *  place for a moment. */
+	void Flash(const FVector& At, float Size = 0.8f, float Seconds = 0.6f);
 	/** One point in the water (or anywhere) for this frame, written with the bursts' into the data channel: where it
 	 *  is, how it moves (cm/s), its size to the fluid's brush. Call it every frame the thing is there. */
 	void Point(const FVector& At, const FVector& Velocity, float Size);
 	/** FluidNinja's water runs here (the map's water material's two simulation places are its). */
 	bool OwnsWaterPlaces() const;
+	/** The fall whose foot is there has its FluidNinja setup now (its Niagara particles stand down). */
+	bool HasFall(const FVector& Foot) const;
 	/** Its sources stop; the smoke already in the air is simulated for the settings' SmokeFade more, then its
 	 *  container is free again. The handle is cleared. */
 	void StopFire(int32& Fire);
+	/** A burning building that falls: its blaze is kept for the seconds given after StopFire (the fragments feed it as
+	 *  they fall), with a light of its own. Returns the blaze's handle; 0: that fire has no blaze (the small flame, or none). */
+	int32 HoldFlame(int32 Fire, float Seconds);
+	/** A running simulation goes to another place (the fluid stays where it is in the world): a falling building's
+	 *  blaze goes down with its fragments. */
+	void MoveSim(int32 Handle, const FVector& At);
+	/** Has that fire a fluid smoke column (a building in flames with a blaze has not: its smoke is the sprite column)? */
+	bool HasSmoke(int32 Fire) const;
 	bool HasFlames(int32 Fire) const;
 	/** Does that fire still run? Not when it was let go here: the camera left it out of reach, the budget shrank (the
 	 *  overhead view to the hero's), vl.Ninja.Enable 0. Its owner then shows its sprite smoke again. */
@@ -297,7 +352,7 @@ public:
 	 *  BurstSeconds (the product's own "burst" sources are demo emitters that pulse for ever: not used). Along: out of
 	 *  the surface; Size: how far and how fast; Amount: how many points; UpShare: the share thrown up along Along (the
 	 *  rest go out over the surface). Whatever simulation stands there takes it. */
-	void Burst(const FVector& At, const FVector& Along, float Size = 1.f, float Amount = 1.f, float UpShare = 0.3f);
+	void Burst(const FVector& At, const FVector& Along, float Size = 1.f, float Amount = 1.f, float UpShare = 0.3f, float Seconds = 0.f);
 	/** One of the product's particle sources played at a place for Seconds (they loop: every one is stopped; 0: one
 	 *  second). Scale: how far and how fast it throws (its EmitSphereRadius and VeloMultiplier); Amount: how many
 	 *  particles (its SpawnRate). */
@@ -335,6 +390,8 @@ private:
 		bool bCameraFacing = false;
 		double Accumulation = 1.0;              // its template's DensityAccumulation: how long its fluid hangs
 		bool bFading = false;                   // its last seconds: the fluid is made to thin out
+		bool bDirty = false;                    // put away with fluid in it (not faded out): it starts again from nothing when next taken
+		FRotator HomeRotation = FRotator::ZeroRotator;
 		int32 Handle = 0;                       // 0: idle
 		float Left = 0.f;                       // seconds until it is let go
 		double Since = 0.0;                     // when it was taken (world seconds)
@@ -349,7 +406,7 @@ private:
 	{
 		FVector At = FVector::ZeroVector;
 		FVector Along = FVector::UpVector;
-		float Size = 1.f, UpShare = 0.3f, Age = 0.f;
+		float Size = 1.f, UpShare = 0.3f, Age = 0.f, Life = 0.45f;
 		int32 Count = 0;
 		int32 Seed = 0;
 	};
@@ -360,6 +417,7 @@ private:
 		int32 Smoke = 0, Flame = 0;
 		TWeakObjectPtr<UNiagaraComponent> SmokeSrc, FlameSrc;
 		FVector At = FVector::ZeroVector;
+		float Hold = 0.f;       // HoldFlame: its blaze burns on this long after the fire is stopped
 	};
 
 	void Load();
@@ -403,11 +461,46 @@ private:
 		int32 Members = 0;
 	};
 	FWater Waters[2];
+	/** A fall's FluidNinja setup: the sheet on its face, the churn on its pool, its mist (a fire's handle, no flames). */
+	struct FFallSetup
+	{
+		FVector Foot = FVector::ZeroVector;
+		float Yaw = 0.f, Height = 0.f, Width = 0.f;
+		int32 Face = 0, Pool = 0, Mist = 0;
+	};
+	TArray<FFallSetup> FallSetups;
+	/** A burning shot's trail: its blaze and its light. */
+	struct FTrail
+	{
+		uint32 Key = 0;
+		int32 Handle = 0, Light = 0;
+		double Seen = 0.0;
+	};
+	TArray<FTrail> Trails;
+	/** A light that follows a blaze for as long as it runs (a fireball's, a burning collapse's). */
+	struct FBlazeLight
+	{
+		int32 Handle = 0, Light = 0;
+		float Size = 1.f, Settle = 1.f;     // it flares up as the fire bursts and settles to this
+		float Flash = -1.f;                 // >= 0: no blaze of its own: seconds left of a brief glow
+		FVector At = FVector::ZeroVector;
+	};
+	TArray<FBlazeLight> BlazeLights;
+	/** A blaze's embers (NS_Blaze_Embers, a loop of UVLFX's that goes where the blaze is). */
+	struct FEmber
+	{
+		int32 Handle = 0;
+		TWeakObjectPtr<UNiagaraComponent> Loop;
+	};
+	TArray<FEmber> Embers;
+	int32 NumFluidLights() const { return Trails.Num() + BlazeLights.Num(); }
+	int32 TrailsStarted = 0, Fireballs = 0;
+	void StopFall(FFallSetup& F);
+	int32 FallsStarted = 0;
 	TMap<uint32, FVector> ShipLast;      // where each ship was a frame ago (its way through the water)
-	int32 Mist = 0;                     // the great fall's mist (a fire's handle, without flames)
-	FVector MistAt = FVector::ZeroVector;
 	float WaterClock = 0.f;
 	int32 WadersNow = 0, BoatsNow = 0, WaterPointsWritten = 0, WatersStarted = 0;
+	int32 Reinits = 0;
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraDataChannelAsset> Channel;
 	FDelegateHandle TickStartHandle;

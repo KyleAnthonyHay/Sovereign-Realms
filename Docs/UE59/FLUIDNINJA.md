@@ -16,9 +16,10 @@ committed after each milestone.
 |---|---|
 | 1. Installation and UE 5.9 compatibility | **done** (9 Dec 2026) |
 | 2. One catapult impact, one burning building | **done** (9 Dec 2026) |
-| 3. Reusable building destruction, collapse dust | **done** (9 Dec 2026) |
+| 3. Reusable building destruction, collapse dust | **done** (9 Dec 2026); since 10 Dec the fragments fall as a Chaos Geometry Collection (see "Destruction on FluidNinja's destructibles logic") |
 | 4. Shoreline wading, rivers, waterfalls, boats | **done** (9 Dec 2026); boats verified by numbers only: no second-generation map has a harbour |
-| 5. Extend across applicable content; battle and water validation; packaged build | in progress |
+| 5. Extend across applicable content; battle and water validation; packaged build | **done** (10 Dec 2026): both maps, the battle validation; the water validation is milestone 4's; see "Milestone 5" |
+| Later asks: FluidNinja waterfalls, spectacular fire, light from the fire, the catapult's fire ball, destructibles | **built** (10 Dec 2026); the owner tests the look: "What to test, and how to trigger it" |
 
 ## Where things are
 
@@ -308,7 +309,8 @@ seam.
   Niagara Fluids' old patch (`vl.Water2.Fluids`, the hard-edged blue square) stands down where FluidNinja's water runs.
 - **Distant boats and troops** keep what they had: `UVLWaterFX`'s particle wakes and bow spray, `UVLWaterGen2`'s
   ripples and splashes. Nothing of those was changed.
-- **Waterfalls**: a great fall (4 m and more) within `FallMistDistance` (140 m) of the camera has a standing cloud of
+- **Waterfalls** (as first built; since 10 Dec each great fall has a whole FluidNinja setup, see "Waterfalls" below):
+  a great fall (4 m and more) within `FallMistDistance` (140 m) of the camera has a standing cloud of
   fluid mist at its foot: a `Smoke` container with the `Smoke` source, in the mist's colours (`MistDense`,
   `MistThin`), one at a time, the nearest. The spray and foam particles of every fall are as before.
 - **Wading and its limit are the game's own rules, untouched** (the `wading` work of 9 Dec): the path grid has a
@@ -338,9 +340,258 @@ seam.
 So one water simulation is **under 1 ms of GPU and about 0.5 to 0.9 ms of game thread** (the Blueprint's tick and
 the points), and the fall's mist a quarter of a millisecond.
 
+## Waterfalls: a FluidNinja setup at each great fall (10 Dec 2026)
+
+The owner, 9 Dec: "waterfalls must use FluidNinja too ... the fall itself, its plunge pool, the mist and spray, and the
+churn where it hits the river. Keep the existing Niagara fall systems only as the cheap distant fallback."
+
+- `UVLWaterGen2::ListFalls()` gives every great fall of the map (`FVLFall`: its foot, the way it faces, its height and
+  width). `UVLNinja::TickWater` chooses, twice a second, the falls nearest the camera within `FallMistDistance`
+  (150 m): `MaxFalls` (2) in the overhead view, `MaxFallsOnFoot` (1) on foot. Each chosen fall gets a **setup**
+  (`FFallSetup`): `FallFace`, the falling sheet (the product's river demo `Waterfall1base`, 16 x 8 x 4 m, stood on the
+  face); `FallPool`, the churn on the plunge pool and where it meets the river (`Waterfall1splashbottom`, 12 x 8 x 2 m,
+  flat at the foot); and the mist, a `Smoke` container in the mist's colours. The game feeds them points every frame
+  along the crest (falling) and along the foot (thrown out and up), `FallAmount` scaling how many.
+- Both water containers show through `MI_VLNinja_FallWater` (white water; the product's own `MI_Waterfall2` read as a
+  dark pane over our water).
+- **The Niagara fall systems are the distant fallback**: `UVLWaterGen2` leaves a fall's own particle sheet and foam off
+  while `UVLNinja::HasFall(foot)` is true, and shows them again when the setup is let go (out of reach, over the
+  budget, `vl.Ninja.Water 0`). A setup's two or three simulations come out of the same shared budget as everything
+  else, so near a fall fewer are left for fires.
+- **Not confirmed by eye after the material change.** The setups start and run (the smoke run: "falls with a setup 2
+  now (2 started)", their probes hold fluid), but the last picture taken of the great fall was of fogged ground. On
+  the owner's list below.
+
+## Fire: the blaze, a shot's trail, the fireball, embers and light (9 and 10 Dec 2026)
+
+The owner's picture (`References/FluidNinja/fire_reference.png`) is the specification for battle and destruction
+fire: big rolling flames with bright cores, a flame trailing off a burning shot, fire streaming off the falling pieces
+of a burning building, heavy embers. Torches are untouched (one coherent flame, no trail). Impacts that are not fire
+stay dust only.
+
+- **The `Blaze` template** (the product's `BonfireSim2`, 12 m, 512 x 512, facing the camera; six pooled). Whatever
+  points are written inside it burn. `ParticleBrushSize` 3.5, `BrushStrength` 0.32, `DensityAccumulation` 1.0.
+  (`BrushStrength` 0.6 burnt out to a white ball; it is live, `vl.Ninja set Blaze BrushStrength <x>` tries a value on
+  the running blazes.)
+- **A burning building is one simulation**: its blaze. Every burning place on it (the game's existing patches of
+  flame) feeds the blaze three points a frame (`UVLDestruction::TickPatches`), so the flames stand as wide as the
+  fire and roll together. Its dark smoke over the flames is the sprite column as before (it costs nothing of the
+  budget). A building that only smokes has the fluid `Smoke` column as in milestone 2. Before this a burning building
+  took two simulations and the budget ran out at two or three buildings.
+- **Who gets the fluid**: fires are refused over the budget (and burn in sprites, asking again every 2 s). A fire a
+  good deal nearer the camera (1.35 times) than the farthest one that has a simulation or a blaze takes its place.
+- **A burning shot** (catapult and Catapult Tower; `VLCatapult.cpp` calls into `UVLNinja`): in flight
+  `UVLNinja::Trail` moves a blaze with the ball and feeds it eight points a frame; the product keeps fluid where it
+  is in the world, so what was fed a moment ago stays behind as the trailing flame. `MaxTrails` (2) at once; farther
+  shots keep the old sprite fire. On impact `UVLNinja::Fireball`: a burst of fire thrown up out of the point, burning
+  on for half of `FireballSeconds` (5). At the throw `UVLNinja::Flash`: a brief warm glow at the arm (0.7 s).
+  The catapult's older Niagara Fluids fire ball (`vl.Catapult.Fluids`) was left as it is.
+- **A burning building that falls** keeps its own blaze through the fall (`UVLNinja::HoldFlame`), the blaze goes down
+  with the middle of its pieces (`MoveSim`), and every piece feeds it two points a frame where it is: fire off the
+  pieces in the air and on the ground, for `FireballSeconds`.
+- **Embers**: every blaze that burns has `NS_Blaze_Embers` over it (a new recipe in `Tools/fx/build_fx_library.py`:
+  34 sparks and 24 embers a second, thrown high and wide), at most `MaxEmbers` (4) at once, moved with the blaze and
+  stopped as it dies down. They are Niagara sprites, not driven by the fluid's velocity.
+- **Light comes from the fire** ("the ambient lighting comes from the fluid effects"). LIVE-2 has no light output of
+  its own (its output is an unlit emissive material), so the game's pooled fire lights (`UVLFX`, `vl.FX.FireLights`
+  16) are **driven by the fire**: a building's light sits over the middle of its burning places and grows with how
+  many burn; a trail's light goes with the ball; a fireball's and a falling building's flare up and settle to the glow
+  of what burns on; all die down with the blaze's fade. `MaxFluidLights` (4) caps the ones that are not a building's
+  own. Hue **(1, 0.66, 0.36)** and 1.35 times the usual strength: `vl.DN.Set FluidFireG | FluidFireB | FluidFireLight`.
+  The troops' sun and moon rim light is untouched. On water the lights give highlights; the flames themselves are
+  translucent and appear in the water only where its screen-space reflection catches them (not looked at).
+  **Cost**: not measured on its own; it is inside the battle numbers below (the lights are the existing pooled ones,
+  no new kind).
+- **A found fault**: a burning fire's containers were kept at 2 s of life, which is inside the 3 s fade, so every
+  fire ran in its fade-out (`DensityAccumulation` 0.9) the whole time. They are now kept above it.
+
+Seen (dusk and day, Lanternwick Falls, overhead): the castle and a farm in a rolling blaze; a burning farm falling in
+a ball of fire with a flare on the ground; a catapult's ball trailing a long flame from the throw, with the glow at the
+arm. The falling building's fire was toned down once after that (fewer, smaller points) and not looked at again.
+
+## Destruction on FluidNinja's destructibles logic (10 Dec 2026)
+
+The owner, 9 Dec: base the breaking on FluidNinja's own destructibles logic; then, 10 Dec: the notes are intent, take
+the better route where there is one and record why.
+
+### How the product does it (studied in the demo and the engine source)
+
+The demo is `Fire_Smoke_Explosive`, Stage 16 "Explosive Block" (and `Sand_Destructibles`, `Misc/Destructibles_as_*`):
+
+- **The destructible**: a `GeometryCollectionActor` (`FracturedMesh_136chunks`, fractured ahead of time in the Fracture
+  editor, `MaxClusterLevel` 10), with **Notify Breaks, Collisions and Trailing on**, tagged `GeometryCollection`. A
+  radial force breaks it.
+- **Two ways a NinjaLive container reads it** (the tooltips: "set up one method exclusively"):
+  1. **As a field**: `EnableGeometryCollection...` + `GetGeometryCollectionFromTaggedActor`. Niagara's Geometry
+     Collection data interface (`User.GeometryCollectionActor`) gives the chunks' shapes as an SDF. One collection per
+     simulation area; it is dropped `StopReadingActiveGeoCollectionAfterNSeconds` (3) after it breaks and the next is
+     picked up; a placeholder collection is fed in afterwards to stop a memory leak in the engine's reader. The demo's
+     airborne smoke (`ExplosiveSmokeAirborne`, 10 x 10 x 3 m, facing the camera) does this.
+  2. **As points**: `DestructiblePointReaderEnabled` (on by default) -> `Painter.DestructiblePointReaderEnabled`;
+     Niagara's Chaos Destruction data interface (`User.TrackedDestructiblesChaos`, source **Trailing**, sorted by mass,
+     50 entries) gives each moving chunk's position and velocity, painted as brush strokes scaled by
+     `DestructibleBrushSize`. No tagging: every chunk in the volume. The demo's ground smoke (`ExplosiveSmokeGround`,
+     15 x 15 x 1 m, flat) does this.
+- **What the engine's reader accepts** (`NiagaraDataInterfaceChaosDestruction::HandleTrailingEvents`): the solver's
+  trailing data, but only of a body that belongs to a **Geometry Collection component with Notify Trailing on and a
+  physical material**, moving faster than 50 cm/s. Plain rigid bodies are ignored: the milestone-3 fragments (boxes)
+  could never feed it. Tested: a whole tower falling in boxes through a container that had nothing else: 0.0 % fluid.
+
+### What was built
+
+- **The fracture stays ahead of time and by rule** (`Tools/fx/building_grid.py`, milestone 3): cells on the 0.5 m block
+  grid, the chunk size and per-building overrides in the tool, 9 to 14 fragments a building. Not Voronoi, and not at
+  run time: block-aligned pieces, the same on every machine, no cost when a building falls.
+- **Each building's fragments are one Chaos Geometry Collection**: `/Game/FX/vfx/Break/GC_<mesh>` (14 of them), made by
+  the editor command **`vl.FX.Break.Collections`** (`VLDestruction.cpp`, editor only): a piece per fragment in the
+  fragments' order under one root, a box for each piece's collision (20 % smaller than the piece, so they drop and
+  turn instead of standing as a wall). Run it again whenever the fragments are rebuilt.
+- **At run time** (`UVLDestruction::BeginCollapse`, where FluidNinja runs and `vl.FX.Break.Chaos` is 1): the building
+  is hidden and its collection stands in its place in the building's own materials, with Notify Breaks, Collisions and
+  Trailing on and the rubble's physical material; `CrumbleActiveClusters` lets Chaos break it; a moment later each
+  piece gets its push (the foot kicked out, the top turning over). The pieces lie as rubble until
+  `vl.FX.Break.Grid.Seconds` (3.0), then let go of the ground and go under, and the actor is destroyed. What does not
+  fall (`_GrdBase`) sinks as before. Each map makes and breaks one collection out of sight as it loads its first,
+  because the first use cost a frame of half a second (after: the first fall's worst frame 26 ms).
+- **The chunks into the simulations**: `UVLDestruction::TickRubbles` reads every piece's place each frame and writes it
+  to FluidNinja's point input (the data channel): a moving piece trails dust in the `Dust` and `GroundDust` containers
+  at the fall, throws up a burst where it strikes the ground (`UVLNinja::Debris`), and feeds the blaze if the building
+  burned.
+- **Gameplay is the server's as before**: the building's death, its footprint and when the troops get it back
+  (`CollapseSeconds`, the same on every machine) are `UVLBattle`'s. The collection is each machine's own picture of
+  it and is not replicated. The trigger, the damage and burn states and the Catapult Tower's sections are unchanged.
+- **Caps**: a building's pieces count against `vl.FX.Break.Grid.MaxBodies` (44); beyond `vl.FX.Break.Distance` a
+  building slumps without pieces. `vl.FX.Break.Chaos 0` (or a map where FluidNinja is off) gives milestone 3's boxes;
+  `vl.FX.Break.Grid 0` the old few sections.
+
+### Where the demo's logic did not fit, and what was kept
+
+**FluidNinja's own Chaos reader paints nothing from our collections**, and the reason was not found. What is known:
+the containers have the point reader on and both their Chaos interfaces in Trailing mode (`vl.Ninja probe` prints
+them); our collection meets everything the engine's reader asks for; the solver hands out the trailing data
+(`vl.Ninja probe`: 432 to 504 entries every 0.7 s during a fall, every one a Geometry Collection's); and a container
+fed by nothing else stayed at 0.0 % through a castle's whole fall. The product's Niagara graph could not be read
+further. It may be 5.9 (the manual names 5.6 to 5.8; the demo's Stage 16 was not run on 5.9), or the pooled, moved
+containers. The reader is left on (it costs nothing and will add to the picture if it starts to work), and the
+**chunk-to-simulation feeding is done by the game through the product's other point input**, the same data (each
+chunk's position and velocity, every frame) by another door. The field method was not used: one collection per
+simulation area and a known leak, against several buildings falling at once.
+
+## Milestone 5: the second-generation maps, validation, the packaged build
+
+- Everything above is keyed on `VLMaps::IsSecondGen` and so runs on Lanternwick Falls, Highcliff Reach and the Quarry
+  Look Test, and nowhere else (an old map logs "ninja: off: not a second-generation map").
+- **Battle validation** (`Tools/ninja_probe.py battle --map valley2 | highcliff`; the map's Test World, the enemy's
+  town of 24 buildings burning, a catapult's stone every 1.5 s, two buildings falling, in the overhead view and on
+  foot; `vl.Perf`, FluidNinja on / off / on again; Radeon RX 9070, a 1672 x 941 window; run with the Geometry
+  Collections and one blaze a building, before the falling fire was toned down):
+
+| Map, view | Frame ms on / off / on | GPU ms on / off / on |
+|---|---|---|
+| Lanternwick Falls, overhead | 21.4 / 18.5 / 19.5 | 5.7 / 5.3 / 6.6 |
+| Lanternwick Falls, on foot | 32.2 / 28.9 / 31.5 | 20.3 / 19.1 / 21.0 |
+| Highcliff Reach, overhead | 22.6 / 17.7 / 18.5 | 7.2 / 4.6 / 4.9 |
+| Highcliff Reach, on foot | 18.0 / 17.0 / 18.2 | 5.8 / 4.7 / 5.3 |
+
+  So a full battle's FluidNinja is 1 to 5 ms of frame overhead and 1 to 3 ms on foot (the first "on" reading of each
+  set includes the effects starting). The Lanternwick on-foot view is heavy with or without it. Navigation and cleanup:
+  the footprints came back and no rubble was left (`vl.FX`: 0 falling, 0 sinking at the end); no errors or ensures in
+  the logs.
+- **Water validation**: milestone 4's table. Not run again alongside combat (the owner, 10 Dec: keep testing
+  conservative).
+- **Multiplayer**: run on 9 Dec with a host and a joining game, before the Geometry Collections (fires 4 of 4, dust 4
+  of 4, grid collapses 3 of 3 reproduced in the joining game from the host's events, no errors). Not run again since;
+  what changed is cosmetic and local to each machine.
+- **Smoke run** (10 Dec, Lanternwick Falls, the editor binary with `-game`): a stone, a fireball, a tower falling, the
+  town burning, a catapult's burning shot, the great fall in reach. No error, no ensure. The first fall's worst frame
+  25.8 ms.
+
+- **The packaged build** (10 Dec; `sr_build59.ps1 -Root C:\Dev\SRW-ue59 -Package Development`, `VLOnlineKeys.h`
+  present, so it is online-ready): `Builds\Windows\SovereignRealms-Development`, 6.22 GB (2.52 GB before FluidNinja:
+  the product's content, and 226 MB of collections). **The first package had no FluidNinja at all**: a level is only
+  cooked if it is in `MapsToCook` (`/Game/FX` being always cooked covers its assets, not its level), so the template
+  level was missing and the game said so and ran without. `/Game/FX/ninja/L_NinjaSetups` is now in `MapsToCook`
+  (`Config/DefaultGame.ini`). Checked in the packaged game on Lanternwick Falls: the template level in, 25 containers
+  pooled, two buildings in a blaze, a burning tower falling in its pieces (in the building's own materials) with fire
+  off them and dust at its foot, two falls with a setup, no error and no ensure in its log.
+
+## What to test, and how to trigger it
+
+Maps: **Lanternwick Falls** and **Highcliff Reach** (their Test Worlds have both towns built out and the dev panel).
+Console, in the game: `vl.Ninja` prints what runs (containers, fires, trails, falls, lights); `vl.Ninja.Enable 0 | 1`
+switches all of it off and on for a comparison. From a shell, `Tools/ninja/session.py start valley2 | highcliff`
+keeps a game open and `send "<console line>"`, `view`, `shot <name>` drive it.
+
+| Look at | How |
+|---|---|
+| Impact dust, by surface | `vl.FX stone X Y Z` (a catapult's stone strikes there), or a catapult: `vl.SpawnUnit Catapult 1`, `vl.Catapult fire X Y` |
+| A burning building | `vl.FX health 0.04 mine` (or `enemy`, `all`); flames after about 10 s. Builders repair, so look soon. `vl.FX list` gives every building's place |
+| Fire light and its hue | The same at dusk or night: `vl.Time dusk`, `vl.Time scale 0` holds the clock. `vl.DN.Set FluidFireG 0.66`, `FluidFireB 0.36`, `FluidFireLight 1.35` |
+| A catapult's fire ball | `vl.SpawnUnit Catapult 1`, `vl.Catapult fire X Y` some 40 m off; `slomo 0.15` to watch the trail, the glow at the arm and the impact. `vl.Ninja fireball X Y Z` is the impact alone |
+| A building falling | `vl.FX collapse 1 mine X Y` (never a castle). `vl.FX.Break.Chaos 0` for the boxes, `vl.FX.Break.Grid 0` for the old sections, to compare |
+| A burning building falling | Set it burning as above, wait for flames, then collapse it |
+| Embers | Any blaze, from close (the on-foot view, key V) |
+| Wading | Order troops through a ford (Lanternwick's west arm): foam trails behind each man; `vl.Ninja.Water 0` for the particles alone |
+| The wading limit | Order troops into deep water: they stop at the shore. `vl.Wade.Info X Y` |
+| Waterfalls | Go within 150 m of Lanternwick's great fall, overhead and on foot: the sheet on the face, the churn on the pool, the mist. `vl.Ninja.Water 0` shows the Niagara fallback |
+| Boats | No second-generation map has a harbour. On Haven Sound's Test World `vl.Ninja.AnyMap 1` before the map opens runs the simulations, but that map's water shows nothing of them |
+| Both cameras | Tab / `vl.HeroOrder mode on` is the overhead view (8 simulations), V first person (6) |
+| Multiplayer | Host and join on a second-generation map; burn and destroy buildings on the host; `vl.Ninja` and `vl.FX` in each game count the same fires, dust and falls |
+| Readability | Units and health bars near a blaze and in collapse dust, in both cameras |
+
+## Tuning controls
+
+- **Project Settings > Game > VL Ninja** (`UVLNinjaSettings`, `DefaultGame.ini`): the budget (`MaxSims` 8,
+  `MaxSimsOnFoot` 6, `KeptForBursts` 2, `Distance` 260 m); dust (`ImpactSize`, `ImpactIntensity`, `ImpactSeconds`,
+  `ImpactVariation`, the six `Surfaces` with their colours, amount and linger, `BurstPoints`, `BurstSpeed`,
+  `BurstPointSize`, `CollapseAmount`, `CollapseSeconds`, `DebrisAmount`, `DebrisPerSecond`); fire (`SmokeAmount`,
+  `FlameAmount`, `BlazeAmount`, `FlamePointSize`, `SmokeFade`, `SmokeDense`, `SmokeThin`, `MaxTrails`,
+  `FireballSeconds`, `MaxFluidLights`, `MaxEmbers`); water (`MaxWaterSims`, `WadeDistance`, `BoatDistance`,
+  `WaterStrength`, `WadePointSize`, `BoatPointSize`, `WaterLinger`, `FallMistDistance`, `MaxFalls`, `MaxFallsOnFoot`,
+  `FallAmount`, `MistDense`, `MistThin`).
+- **Console variables**: `vl.Ninja.Enable`, `vl.Ninja.Sims` (scales the budget), `vl.Ninja.Distance` (scales the
+  reach), `vl.Ninja.Dust.Size | .Intensity | .Seconds | .Variation`, `vl.Ninja.NightDim`, `vl.Ninja.Water`,
+  `vl.Ninja.Water.Strength`, `vl.FX.Break.Chaos`, `vl.FX.Break.Grid`, `vl.FX.Break.Grid.MaxBodies | .Push | .Seconds`,
+  `vl.FX.Break.Distance`, `vl.FX.FireLights`, `vl.DN.Set FluidFireG | FluidFireB | FluidFireLight`.
+- **The templates' own numbers** (resolution, size, brush size and strength, persistence, pool sizes):
+  `Tools/ninja/build_setups.py`, then the template level is rebuilt with the editor open. `vl.Ninja set <template>
+  <property> <value>` tries a number on the running containers first.
+- **The fracture**: `Tools/fx/building_grid.py` (cell size, per-building overrides, the cap of fragments), then
+  `Tools/ue/import_fx_breaks.py`, then `vl.FX.Break.Collections` in the editor.
+
+## Known limits and open items
+
+- FluidNinja's own Chaos reader paints nothing from our collections (above); the game feeds the chunks instead.
+- A building falls in its 9 to 14 grid fragments, whole; the cut faces are dark. Finer pieces mean a smaller cell in
+  the grid tool and more bodies.
+- The collapse dust is thin at midday and pale at dusk; the falling fire and the impact fireball were sized by eye in
+  a few runs and may want `FlamePointSize`, `BlazeAmount` or the blaze's `BrushStrength` changed.
+- At most six blazes exist and the budget is 8 simulations (6 on foot): with a fall's setup in reach, three or four
+  buildings burn in fluid and the rest in sprites.
+- The waterfall setups' look was not confirmed after the white-water material; boat wakes are unseen for want of a
+  harbour on a second-generation map.
+- Embers are sprites, not carried by the fluid. The flames are not reflected in water as such.
+- The ground of the redesign slice is one material, so every ground impact there is "dirt" dust.
+- `Tools/ninja_probe.py battle` prints the first fall's line twice (for "on" and "off"); the table above is from
+  `vl.Perf` and is not affected.
+- The product is 672 MB of Git LFS in a repository that may be shared: a licence question for the owner.
+
 ## Decisions
 
 - **No Heterogeneous Volumes** (cost, the SM5 compiler crash above, and they need Lumen translucency). Smoke, dust and
   fire use camera-facing or ground simulations with surface output materials.
 - **The product folder is never edited.** Game-side assets live in `/Game/FX/ninja`.
 - **The Chaos Vehicles plugin stays off.**
+- **Fracture ahead of time, by rule, on the block grid; break at run time with Chaos** (10 Dec). The pieces are
+  block-aligned and the same on every machine, and a fall costs no fracturing. The Geometry Collection is built from
+  those fragments, not cut again in the Fracture editor.
+- **The chunks are fed to the simulations by the game, through the data channel**, not by the product's Chaos reader,
+  which paints nothing from our collections (10 Dec). Same data, a door that works.
+- **Destruction lives in `UVLDestruction` (C++)**, effects in `UVLNinja` (C++), the product's Blueprints and Niagara
+  are used as they are (pooled template containers); nothing of the game's is a Blueprint. One place for the rules,
+  the caps and the budget, and nothing to merge when the product is updated.
+- **A burning building is one simulation (its blaze) with sprite smoke**, not a blaze and a fluid smoke column: twice
+  as many buildings burn in fluid for the same budget, and the flames hide most of the column anyway (10 Dec).
+- **The fire's light is the game's pooled lights driven by the fire**, since LIVE-2 has no light output (10 Dec).
+- **The collection is cosmetic and local**: not replicated; the server's rules decide the building's death and its
+  footprint.
