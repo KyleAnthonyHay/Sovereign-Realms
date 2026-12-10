@@ -692,8 +692,35 @@ void AVLKing::TickFirstPerson(APlayerController* PC, float DeltaSeconds, float T
 			FPSocketRest = Boom->SocketOffset;
 			bFPRigSaved = true;
 		}
+		// (2026-12-10, the owner on walking the beach: "no sudden walls, steps or stops at the waterline") The eye has no
+		// lag, so every step of the ground was a jolt of the whole view: a bed that goes down a quarter slab every half
+		// metre shook it eight times a second at a walk. A step taken on foot (not a fall, a jump or a move from afar) is
+		// now ridden over: the eye stays where it was and eases to its new height (FirstPersonStepRate a second). The
+		// player's own view only: nothing of the unit moves differently, on this machine or any other
+		if (A > 0.f)
+		{
+			const float Z = float(GetActorLocation().Z);
+			const UCharacterMovementComponent* Walk = GetCharacterMovement();
+			const float Dz = Z - FPLastZ;
+			if (bFPLastZSet && FMath::Abs(Dz) <= 65.f && Walk && Walk->IsMovingOnGround())
+			{
+				FPStepZ = FMath::Clamp(FPStepZ - Dz, -70.f, 70.f);
+			}
+			else if (FMath::Abs(Dz) > 65.f)
+			{
+				FPStepZ = 0.f;
+			}
+			FPLastZ = Z;
+			bFPLastZSet = true;
+			FPStepZ = FMath::FInterpTo(FPStepZ, 0.f, DeltaSeconds, FMath::Max(FirstPersonStepRate, 1.f));
+		}
+		else
+		{
+			FPStepZ = 0.f;
+			bFPLastZSet = false;
+		}
 		// the arm pulled in to nothing, at the height of his eyes; it trails him less and less on the way (none at the eyes)
-		Boom->SetRelativeLocation(FMath::Lerp(FPBoomRest, FVector(0.f, 0.f, EyeHeight()), A));
+		Boom->SetRelativeLocation(FMath::Lerp(FPBoomRest, FVector(0.f, 0.f, EyeHeight() + FPStepZ), A));
 		Boom->SocketOffset = FMath::Lerp(FPSocketRest, FVector::ZeroVector, A);
 		InOutArm = FMath::Lerp(TargetArm, 0.f, A);
 		Boom->bEnableCameraLag = A < 0.999f;

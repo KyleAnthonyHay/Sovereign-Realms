@@ -206,6 +206,13 @@ public:
 	bool IsWading() const { return WadeDepth > 15.f; }
 	/** What its walking speed is multiplied by where it stands (1 out of the water; UVLWadeMovement::GetMaxSpeed). */
 	float GetWadePace() const;
+	/** (2026-12-10, walking the beach as in the FluidNinja demo: "no sudden walls or stops") The share of its pace a
+	 *  PLAYED unit keeps as it wades out towards water too deep to wade (the way it is pushed: Way): 1 anywhere else and
+	 *  for every unit nobody plays; falling over the last metre and a half of the shallows to a tenth, so the hero comes
+	 *  to a stand in the deepening water and does not run into the wall nobody sees at full pace. Back towards the
+	 *  shore, or along it, 1 at once. Worked out from where the unit is and the way it is pushed, the same on the host
+	 *  and in the joining player's game (UVLWadeMovement::GetMaxSpeed). vl.Wade.Shelf 0: 1 always. */
+	float GetShelfPace(const FVector& Way) const;
 	/** An archer: stands behind the melee in a formation, and can man the watch tower. */
 	bool IsRanged() const { const EVLUnitKind K = KindId(); return K == EVLUnitKind::Archer || K == EVLUnitKind::Jonathan || K == EVLUnitKind::Spy; }     // (the Spy: its weak bow, VLRules::Spy*)
 	/** Can the player take control of it (play it in POV)? Only the heroes, King David and Jonathan, and the Spy (the
@@ -717,6 +724,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonBlendSeconds = 0.25f;
+	/** (2026-12-10) How fast the first-person eye comes to its new height after a step taken on foot, a second (the
+	 *  view rides over the ground's steps and does not jolt at each). */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera", meta = (ClampMin = "1.0", ClampMax = "60.0"))
+	float FirstPersonStepRate = 11.f;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonPitchLimit = 80.f;
@@ -1290,6 +1301,11 @@ private:
 	bool bFPBodyHidden = false;
 	bool bFPRigSaved = false;
 	FVector FPBoomRest = FVector::ZeroVector;
+	// (2026-12-10, walking the beach: "no sudden steps") the eye rides over a step taken on foot: how far it still is
+	// from where the feet put it, and the height it was last seen at (TickFirstPerson)
+	float FPStepZ = 0.f;
+	float FPLastZ = 0.f;
+	bool bFPLastZSet = false;
 	FVector FPSocketRest = FVector::ZeroVector;
 	FFirstPersonReturn FPReturn;
 	UPROPERTY(Transient)

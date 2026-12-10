@@ -52,6 +52,9 @@ public:
 	/** (second-generation maps, UVLWaterGen2) A nearby simulation's surface, seen through the water's material: its
 	 *  normals' texture, the patch (X, Y of its corner in cm, 1 / its sides) and how much of it shows (0: none). Place 0 or 1. */
 	void SetSimPatch(int32 Place, UTexture* Normals, const FLinearColor& Rect, float Strength, int32 Kind = 0);
+	/** (2026-12-10, vl.Water2.Set) A parameter of every water material instance of the level, to try a value in the
+	 *  running game: one number is a scalar, three or four a colour. Returns how many instances took it. */
+	int32 SetParam(FName Name, const TArray<float>& Values);
 	/** A point of a river of this level (tests, pictures). False: it has none. */
 	bool RiverPoint(FVector2D& Out) const;
 	FString Describe() const;

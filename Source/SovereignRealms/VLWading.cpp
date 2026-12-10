@@ -10,6 +10,10 @@ namespace
 	TAutoConsoleVariable<float> CVarWadeSlow(TEXT("vl.Wade.Slow"), 0.28f,
 		TEXT("How much slower a unit walks in water at the full wading depth (0.28: 28% off; less in shallower water, nothing in a hand of it). 0: no slowing. Second-generation maps only"));
 
+	// (2026-12-10, walking the beach as in the FluidNinja demo)
+	TAutoConsoleVariable<int32> CVarWadeShelf(TEXT("vl.Wade.Shelf"), 1,
+		TEXT("1: a unit a player plays slows over the last metre and a half as it wades out towards water too deep to wade, to a stand in the deepening water (AVLKing::GetShelfPace); back to the shore or along it at its pace. 0: it meets the wall nobody sees at its full wading pace, as before"));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdWadeInfo(TEXT("vl.Wade.Info"), TEXT("vl.Wade.Info [X Y]: log the map's wading depth and every unit that stands in water (how deep, its pace); with X Y: the water, the floor and the depth at that point"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
@@ -49,7 +53,8 @@ float UVLWadeMovement::GetMaxSpeed() const
 {
 	const float Speed = Super::GetMaxSpeed();
 	const AVLKing* Unit = MovementMode == MOVE_Walking ? Cast<AVLKing>(CharacterOwner) : nullptr;
-	return Unit ? Speed * Unit->GetWadePace() : Speed;
+	// (the way it is pushed: the move's own acceleration, the player's on this machine and the same one on the host)
+	return Unit ? Speed * Unit->GetWadePace() * Unit->GetShelfPace(Acceleration) : Speed;
 }
 
 void AVLKing::UpdateWading()
@@ -77,6 +82,41 @@ void AVLKing::UpdateWading()
 	WadeDepth = WadeMax > 0.f ? Grid->WadeDepthAt(GetFeet()) : 0.f;
 	bWadeChecked = true;
 	WadeGridRev = Rev;
+}
+
+float AVLKing::GetShelfPace(const FVector& Way) const
+{
+	// only a unit a player plays, standing in the water, pushed some way
+	if (WadeDepth <= 15.f || WadeMax <= 15.f || !IsPlayerControlled() || CVarWadeShelf.GetValueOnAnyThread() == 0)
+	{
+		return 1.f;
+	}
+	const FVector Dir = Way.GetSafeNormal2D();
+	const UVLGrid* Grid = Dir.IsNearlyZero() ? nullptr : UVLGrid::Get(this);
+	if (!Grid || !Grid->IsBuilt())
+	{
+		return 1.f;
+	}
+	// how deep the water is a stride and two strides on: a bed to stand on there (the grid's own floor under the
+	// water) says; water with no floor is too deep to wade, deeper than any bed (the wall stands there); land is 0
+	const FVector Feet = GetFeet();
+	const float Over = WadeMax + 40.f;
+	auto Ahead = [&](float Far)
+	{
+		const FVector P = Feet + Dir * Far;
+		const float Water = Grid->WaterLevelAt(P);
+		if (Water < -1.e29f)
+		{
+			return 0.f;
+		}
+		const int32 Node = Grid->NodeAt(FVector(P.X, P.Y, Feet.Z), 110.f);
+		return Node != INDEX_NONE ? FMath::Max(Water - float(Grid->NodePos(Node).Z), 0.f) : Over;
+	};
+	// (from just under the deepest bed a unit wades: a river's own middle, 75 cm with a floor, slows nobody. Three
+	// looks ahead, so the pace comes down in steps the movement's own braking smooths: 0.7, 0.4, 0.1)
+	const float From = WadeMax - 5.f;
+	const float Deep = FMath::SmoothStep(From, Over, Ahead(60.f)) + FMath::SmoothStep(From, Over, Ahead(120.f)) + FMath::SmoothStep(From, Over, Ahead(180.f));
+	return FMath::Clamp(1.f - 0.3f * Deep, 0.1f, 1.f);
 }
 
 float AVLKing::GetWadePace() const

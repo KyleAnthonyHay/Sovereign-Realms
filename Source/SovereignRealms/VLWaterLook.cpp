@@ -70,6 +70,23 @@ namespace
 			}
 			UE_LOG(LogSovereignRealms, Log, TEXT("water: %s"), *Look->Describe());
 		}));
+	// (2026-12-10, the demo's look: Docs/UE59/WATER_GEN2.md) a value tried on the running game's water before it is written
+	// into Tools/ue59/water2_materials.py
+	FAutoConsoleCommandWithWorldAndArgs CmdWater2Set(TEXT("vl.Water2.Set"), TEXT("vl.Water2.Set <Parameter> <value> | <r> <g> <b> [a]: a scalar or colour parameter of the level's water material instances (M_W2_Water's), until the map is left"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UVLWaterLook* Look = UVLWaterLook::Get(World);
+			if (!Look || Args.Num() < 2)
+			{
+				return;
+			}
+			TArray<float> Values;
+			for (int32 i = 1; i < Args.Num(); ++i)
+			{
+				Values.Add(FCString::Atof(*Args[i]));
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("water: %s set on %d instance(s)"), *Args[0], Look->SetParam(FName(*Args[0]), Values));
+		}));
 }
 
 UVLWaterLook* UVLWaterLook::Get(const UObject* WorldContext)
@@ -115,6 +132,27 @@ void UVLWaterLook::SetSimPatch(int32 Place, UTexture* Normals, const FLinearColo
 			MID->SetScalarParameterValue(On, Normals ? Strength : 0.f);
 		}
 	}
+}
+
+int32 UVLWaterLook::SetParam(FName Name, const TArray<float>& Values)
+{
+	int32 Set = 0;
+	for (UMaterialInstanceDynamic* MID : Instances)
+	{
+		if (MID && Values.Num() > 0)
+		{
+			if (Values.Num() >= 3)
+			{
+				MID->SetVectorParameterValue(Name, FLinearColor(Values[0], Values[1], Values[2], Values.Num() > 3 ? Values[3] : 1.f));
+			}
+			else
+			{
+				MID->SetScalarParameterValue(Name, Values[0]);
+			}
+			++Set;
+		}
+	}
+	return Set;
 }
 
 FVector2D UVLWaterLook::FlowAt(const FVector2D& P) const

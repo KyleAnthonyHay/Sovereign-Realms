@@ -1352,7 +1352,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		ShipState.Reset();
 	}
 	TArray<FDisturber, TInlineAllocator<64>> Found;
-	WadersNow = BoatsNow = 0;
+	WadersNow = BoatsNow = ShoreSteps = 0;
 	if (bOn)
 	{
 		const UVLBattle* Battle = UVLBattle::Get(this);
@@ -1376,8 +1376,33 @@ void UVLNinja::TickWater(float DeltaSeconds)
 					continue;
 				}
 				const float Far = float(FMath::Sqrt(FarSq));
-				const float Water = Grid->WaterLevelAt(Feet);
-				const float Depth = Water - float(Feet.Z);
+				float Water = Grid->WaterLevelAt(Feet);
+				float Depth = Water - float(Feet.Z);
+				float PointSize = Set->WadePointSize;
+				// (2026-12-10, the owner: "walk along the sand, into the water and out again freely, and the water reacts all
+				// the way") THE WASH: a unit on the sand the waves run over (within ShoreStep metres of the water, its feet
+				// about at the water's own level) stands in a film of it: its steps disturb that water too, a smaller point.
+				// (It also finds the water of a cell the level's water sheet does not cover though the bed was cut under it.)
+				if ((Depth < 5.f || Depth > 140.f) && Set->ShoreStep > 0.f && Far < Set->ShoreStepDistance * 100.f)
+				{
+					float Best = BIG_NUMBER;
+					for (int32 n = 0; n < 16; ++n)
+					{
+						const float A = float(n & 7) * (PI / 4.f), R = Set->ShoreStep * (n < 8 ? 50.f : 100.f);
+						const float W = Grid->WaterLevelAt(Feet + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 0.f));
+						if (W > -1.e29f && W - float(Feet.Z) > -22.f && W - float(Feet.Z) < 95.f && FMath::Abs(W - float(Feet.Z)) < FMath::Abs(Best))
+						{
+							Best = W - float(Feet.Z);
+							Water = W;
+						}
+					}
+					if (Best < BIG_NUMBER)
+					{
+						Depth = FMath::Max(Best, 5.f);
+						PointSize *= Best < 5.f ? 0.7f : 1.f;
+						++ShoreSteps;
+					}
+				}
 				if (Depth < 5.f || Depth > 140.f)
 				{
 					UnitLast.Remove(Unit->GetUniqueID());
@@ -1398,7 +1423,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 					continue;
 				}
 				++WadersNow;
-				Found.Add({ FVector(Feet.X, Feet.Y, Water), FVector(Vel.X, Vel.Y, 0.f), Set->WadePointSize, Far, true });
+				Found.Add({ FVector(Feet.X, Feet.Y, Water), FVector(Vel.X, Vel.Y, 0.f), PointSize, Far, true });
 			}
 		}
 		// ---- the shore's lapping, in the hero's views: still water within three metres of the shore round the camera,
@@ -1406,12 +1431,18 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		ShoreNow = 0;
 		if (bOnFoot && Set->ShoreLap > 0 && Grid && Grid->IsBuilt())
 		{
-			const float Reach = Set->ShoreLapDistance * 100.f;
+			// (2026-12-10, walking the beach: round the played hero's FEET, within what one simulation holds of him. They
+			// were taken within 13 m of the CAMERA: behind the hero's back they started both simulations the water has a
+			// place for some way off along the shore and kept them, and his own steps at the waterline had none)
+			const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+			const AVLKing* Hero = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+			const FVector LapAt = Hero ? Hero->GetFeet() : EyeAt;
+			const float Reach = FMath::Min(Set->ShoreLapDistance * 100.f, Hero ? 800.f : BIG_NUMBER);
 			const float Time = float(GetWorld()->GetTimeSeconds());
 			for (int32 n = 0; n < Set->ShoreLap; ++n)
 			{
 				const float A = FMath::FRandRange(0.f, 2.f * PI), R = Reach * FMath::Sqrt(FMath::FRand());
-				const FVector2D P(EyeAt.X + FMath::Cos(A) * R, EyeAt.Y + FMath::Sin(A) * R);
+				const FVector2D P(LapAt.X + FMath::Cos(A) * R, LapAt.Y + FMath::Sin(A) * R);
 				const float D = Look->ShoreDistance(P);
 				if (D < 15.f || D > 330.f || Look->FlowAt(P).SizeSquared() > 0.02)
 				{
@@ -1423,7 +1454,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 					continue;
 				}
 				const float Water = Grid->WaterLevelAt(FVector(P.X, P.Y, 0.f));
-				if (Water < -1.e29f || FMath::Abs(Water - float(EyeAt.Z)) > 600.f)
+				if (Water < -1.e29f || FMath::Abs(Water - float(LapAt.Z)) > 600.f)
 				{
 					continue;
 				}
@@ -1436,7 +1467,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 					continue;
 				}
 				++ShoreNow;
-				Found.Add({ FVector(P.X, P.Y, Water), FVector(In.X, In.Y, 0.f) * 110.f, Set->ShorePointSize, float(FVector2D::Distance(P, FVector2D(EyeAt))), false });
+				Found.Add({ FVector(P.X, P.Y, Water), FVector(In.X, In.Y, 0.f) * 110.f, Set->ShorePointSize, float(FVector2D::Distance(P, FVector2D(EyeAt))) + 400.f, false });
 			}
 		}
 		// ---- BOATS (the owner, 10 Dec 2026: "a bow wave and a wake trailing behind ... ripples when they turn or stop ...
@@ -1628,8 +1659,9 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		}
 		// what it holds: its middle goes to theirs, gently (the fluid stays where it is in the world: the product
 		// scrolls its buffers under a container that moves)
-		FVector Sum = FVector::ZeroVector, Way = FVector::ZeroVector;
+		FVector Sum = FVector::ZeroVector, Way = FVector::ZeroVector, SumReal = FVector::ZeroVector;
 		W.Members = 0;
+		int32 Real = 0;        // (2026-12-10) the waders and hulls among them: its middle is theirs; the shore's lapping only rides along
 		const float Hold = W.Half * 0.72f;
 		for (int32 k = 0; k < Found.Num(); ++k)
 		{
@@ -1637,6 +1669,11 @@ void UVLNinja::TickWater(float DeltaSeconds)
 			{
 				Held[k] = true;
 				Sum += Found[k].At;
+				if (Found[k].bWader || Found[k].bBoat)
+				{
+					SumReal += Found[k].At;
+					++Real;
+				}
 				Way += Found[k].bBoat ? Found[k].Velocity : FVector::ZeroVector;
 				++W.Members;
 			}
@@ -1645,7 +1682,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		{
 			// (a boat's: its middle lies a little astern of the hulls it holds, so more of the wake is in it than of the
 			// water ahead; and it keeps up with a ship under full sail)
-			FVector Want = Sum / float(W.Members);
+			FVector Want = Real > 0 ? SumReal / float(Real) : Sum / float(W.Members);
 			Way /= float(W.Members);
 			Want -= Way.GetSafeNormal2D() * (W.Half * 0.12f * FMath::Clamp(float(Way.Size2D()) / 400.f, 0.f, 1.f));
 			W.At = FMath::VInterpConstantTo(W.At, FVector(Want.X, Want.Y, W.At.Z), DeltaSeconds, W.bSea ? 1500.f : 900.f);

@@ -588,6 +588,24 @@ keeps a game open and `send "<console line>"`, `view`, `shot <name>` drive it.
 - A build break left by another commit of the day was fixed on the way (two console commands named `CmdMode` in one
   unity file: `VLGraphics.cpp`'s is `CmdGfxMode`).
 
+## 10 Dec 2026, later: the water shaded as the demo's, walking the beach
+
+The owner: "I still don't see the water looking like it does in the demo. Are we using the same patch or the same
+mesh for the water?" No: the demo's water is its own material (`MF_NinjaOutput_BaseFunction_WATER` in
+`M_NinjaOutput_BaseMaterial_SURFACE`, Single Layer Water) on its own planes; ours is `M_W2_Water` on the plan's mesh.
+What was done, the comparison with the demo and where it still differs: `Docs/UE59/WATER_GEN2.md`, "third pass".
+In short, for this file:
+
+- `M_W2_Water` now reads the product's textures directly: `T_foam2` (every foam), `T_Caustics_Animated_02_VolumeTexture`
+  (the light on the bed), and two wave maps made from `T_sandheight1b` and `T_CrumpleMega`
+  (`Tools/ue59/water2_waves.py`). An update of the product that renames them needs the material built again.
+- The product is still never edited, and still only simulates: no simulation was added, the budget is as it was.
+- New tools to read the product: `Tools/ninja/fnl_matdump.py` (an instance's parameters up its parents, a material's
+  or a function's graph as text, textures as .png), `t3d_graph.py` (that graph: what feeds what), `demo_session.py`
+  (a demo level of the test copy kept running: a free camera, the demo's character walked by command, pictures).
+- `UVLNinja::TickWater`: a unit on the wash's sand disturbs the water (`ShoreStep`, `ShoreStepDistance`); the shore's
+  lapping is taken round the played hero's feet and a simulation's middle is its waders'.
+
 ## Known limits and open items
 
 - FluidNinja's own Chaos reader paints nothing from our collections (above); the game feeds the chunks instead.

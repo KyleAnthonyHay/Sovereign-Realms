@@ -213,6 +213,13 @@ public:
 	float ShoreLapDistance = 13.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "2.0", ClampMax = "40.0"))
 	float ShorePointSize = 11.f;
+	/** WALKING THE BEACH (the owner, 10 Dec 2026: "the water reacts all the way"): a unit on the sand the wash runs over
+	 *  disturbs the water too. Within how many metres of the water it counts as standing in the wash (0: only a unit
+	 *  with water over its feet, as before), and within how many of the camera this is looked for. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float ShoreStep = 2.2f;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "4.0", ClampMax = "120.0"))
+	float ShoreStepDistance = 40.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "30.0"))
 	float WashPeriod = 5.5f;
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "50.0", ClampMax = "5000.0"))
@@ -571,6 +578,7 @@ private:
 	};
 	TMap<uint32, FShipWater> ShipState;
 	int32 ShoreNow = 0;                  // the shore's lapping points written this frame
+	int32 ShoreSteps = 0;                // units on the wash's sand (or over a bed the water sheet does not cover) whose steps disturbed the water this frame
 	TMap<uint32, FVector> UnitLast;      // ... and each unit in the water (a unit the player drives may report no velocity)
 	float WaterClock = 0.f;
 	int32 WadersNow = 0, BoatsNow = 0, WaterPointsWritten = 0, WatersStarted = 0;

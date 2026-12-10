@@ -216,6 +216,130 @@ here, so nothing is lost by it.
 - **Seen** (the editor's game, Highcliff, overhead view, 1672 x 941, other agents' work running beside it): 48 to 52
   fps with a ship under way in a Sea simulation.
 
+## 10 Dec 2026, third pass: the demo's water, walking the beach
+
+The owner, after the second pass: "We should be able to traverse the beach just like in the FluidNinja demo with the
+water. Also, I still don't see the water looking like it does in the demo. Are we using the same patch or the same, I
+guess, mesh for the water? It looks good, don't get me wrong, but it still doesn't really look as nice and realistic."
+
+**The answer to the question: no.** The demo draws its water with its own material on its own meshes; the game draws it
+with `M_W2_Water` on the plan's mesh and only takes the simulation's foam from FluidNinja. This pass closes the gap by
+bringing the demo's shading into `M_W2_Water`, with the product's own textures.
+
+### How the demo draws its water (studied in the product, UE 5.9 test copy `C:\Dev\FNL59-Test`)
+
+The beach the owner walked is `Water_Dense_Sea` (the playable demo's "Simulated coastline + tracks"); the creek is
+`Water_Dense_Creek1`, the open sea `Water_Sparse_Sea_Quiet`. `Tools/ninja/fnl_dump.py` writes a level as text,
+`fnl_matdump.py` a material instance's every parameter and a material function's graph, `t3d_graph.py` reads that
+graph, `demo_session.py` keeps a demo level running with a free camera and a character that walks on command.
+
+| | The demo | The game before this pass |
+|---|---|---|
+| Mesh | flat planes cut fine: a Niagara grid of them that follows the camera (`SurfaceAlignedMeshes`), or `SM_plane_400x400` placed by hand in the creek | the plan's own surface, a quad a half-metre cell (kept) |
+| Material | `M_NinjaOutput_BaseMaterial_SURFACE` with `MF_NinjaOutput_BaseFunction_WATER`; the beach's instance is `MI_Water_DENSE_Coast_shiny_cyan_wavetile_v2`. **Single Layer Water too** | `M_W2_Water`, Single Layer Water |
+| Colour | clear: absorption 0.0048 a cm of (1, 0.17, 0.23), scattering 0.0005. The sand shows, turning turquoise then green with depth | scattering four times that: blue milk over the bed |
+| Waves | the slope of two height tiles, `T_sandheight1b` (combed ripples) and `T_CrumpleMega` (a net of creases), worked out in the shader; roughness 0.03 | a sum of six sines: even bands in every reflection |
+| Light on the bed | `T_Caustics_Animated_02_VolumeTexture` (16 frames, drawn in a prism's colours) laid on the bed where the line of sight meets it, added to the colour behind the water; plus the simulation's own | two lace samples multiplied, at the surface's place |
+| Foam | the simulation's density through a flow-mapped sea-foam texture (`T_foam2`) | a lace texture |
+| The waterline | the simulation IS the water there ("dense"): it runs up the landscape, the mesh is masked where there is none, the sand's material reads its wetness | the wash: a sheet over the sand and a film, drawn |
+| Moves | vertices displaced by the simulation's pressure and the tiles | the wash's rise and fall only |
+
+### What was chosen, and why
+
+**The demo's shading, ported into `M_W2_Water`; our mesh and our Water System body kept.** Not the demo's material on
+a patch near the camera: its material wants the simulation to be the water (a mask, a height), and a second water
+blended into ours at some distance is a seam the RTS camera would look straight at. Not a dense simulation as the
+water: it finds its own level over a landscape, and ours lies at the plan's levels on blocks, by the path grid's rules,
+over a whole map. One material, whose every term fades with distance, is the same water near and far.
+
+What `M_W2_Water` does now (`Tools/ue59/water2_materials.py`; every number is a parameter):
+
+- **Colour**: the demo's coefficients by the shore (`Absorption`, `Scattering`). Out on open water both rise
+  (`DeepAbsorb`, `DeepScatter`) and from 18 to 40 m the sea goes over to a deep blue of its own (`AbsorptionFar`,
+  `ScatteringFar`): turquoise by the land, blue beyond, as the demo's sea is from its beach. A river and a lake absorb
+  and scatter more (`InlandAbsorb` 2, `InlandScatter` 1): 75 cm of the coast's water over pale cobbles is the pale
+  cobbles. The body's colour follows the waves (`WaveTint`), so the sea is not one flat colour from the RTS camera.
+- **Waves**: the product's two height tiles, their slope worked out ahead of time (`Tools/ue59/water2_waves.py` ->
+  `T_W2_Swell`, `T_W2_Chop`: one sample a layer where the demo takes several). Two layers of the chop crossing and the
+  swell under them; in a river the chop is carried by the current in two phases. Open water heaves with the swell
+  (world position offset, a few cm: the height that goes with that slope).
+- **The light on the bed**: the product's caustics volume texture, laid on the bed itself, in its colours. Near the eye
+  at the demo's size; from 9 to 30 m a broader net takes over, so the RTS camera sees a net too. Fades with the sun's
+  height, in deep water and in a film of water.
+- **Foam**: the product's sea foam for every kind (the shore's band, the wash, the wake, a river's strings). A wave of
+  the wash is a front with its foam trailing to seaward (`WashTail`, `WashBody`, `WashRagged`), not a thin even line.
+- **The hero's water**: the simulation's foam from a low floor (`NinjaFoam` 2.5 over 0.06; it was 0.85 over 0.32 and
+  showed next to nothing against clear water), also on the wash's sheet over the sand. The boats' sea shows what it did
+  (`SeaFoam` and `SeaSlope` scaled back by the same factors).
+- `vl.Water2.Set <Parameter> <value | r g b>` tries a value on the running game (until the map is left).
+
+### The sheet and the bed must agree (found on the way)
+
+The second pass cut the shores' beds again and baked the ground and the drawn surface, **but not the game's own water
+sheet** (`SM_<Map>Water`, the actor tagged `Water`: what the path grid, the wading rule and the shore map ask). Every
+column the cut had newly put under water was dry land to the game: off Highcliff's beach beside the harbour the first
+three and a half metres of water had no wading pace, no wake, no splash, and read "0 cm from the shore"; beds deeper
+than a unit wades were walked on as ground. This was most of "the water does not react when I walk in".
+`Tools/ue59/water2_sheet.py` makes the sheet again from the map's record alone (the plan's own quads: byte for byte
+what `valley2_plan.py` wrote) and bakes that one mesh; both maps' sheets are baked again. **Whenever a bed is cut,
+bake the sheet too.**
+
+### Walking the beach (`VLNinja.cpp`, `VLWading.cpp`, `VLKingFirstPerson.cpp`)
+
+- **The water reacts from the wash on.** A unit on the sand the waves run over (within `ShoreStep` 2.2 m of the water,
+  its feet about at the water's level; looked for within `ShoreStepDistance` 40 m of the camera) disturbs the water as
+  a wader does, with a smaller point. The shore's lapping points are taken round the played hero's feet (they were
+  taken round the camera, started both simulations some way along the shore and kept them: his own steps had none),
+  and a simulation's middle is its waders', the lapping only rides along.
+- **No sudden stop at the wading limit** (`AVLKing::GetShelfPace`, `vl.Wade.Shelf`): a unit a PLAYER plays slows as it
+  wades out towards water too deep to wade: 0.7, 0.4, 0.1 of its pace over the last 1.8 m, so the hero comes to a
+  stand in the deepening water (measured: 420 cm/s on the sand, 270, 146, 34, then the wall). Back towards the shore
+  or along it: its pace at once. Worked out from where the unit is and the way it is pushed, the move's own
+  acceleration, the same on the host and in the joining player's game (`UVLWadeMovement::GetMaxSpeed`); nothing
+  replicates. **Troops are not slowed and their rules are as they were**: the wading depth, the wall and the strip are
+  untouched (the strip is where the bed says, now that the sheet agrees with it).
+- **No steps in first person**: the eye had no lag, so a bed that goes down a quarter slab every half metre jolted the
+  view eight times a second at a walk. A step taken on foot is ridden over: the eye eases to its new height
+  (`FirstPersonStepRate` 11 a second). The player's view only.
+- Highcliff's rivers and lake stay shut at their waterline (the owner's 9 Dec decision); the hero meets the wall there
+  as before.
+
+### Boats
+
+Nothing of theirs was changed but the two scales above. Seen under way on Highcliff after the change: bow wave and
+wake in foam on the new surface, a Sea simulation following (6.5 % of its texels holding fluid).
+
+### Cost
+
+Radeon RX 9070, 1672 x 941, Highcliff at noon, `vl.Perf`, the same three views with the old material and the new:
+GPU 4.3 / 4.9 / 4.3 ms before, 4.45 / 5.2 / 4.35 ms after (the sea from the RTS camera, the coast from it, eye level
+on the beach). About a fifth of a millisecond. The material takes about as many samples as it did (the two lace
+samples and four streak samples went; the waves, the foam and the caustics came). No simulation was added; the
+budget, the substep cap and `vl.Ninja.ViewCull` are as they were.
+
+### The pictures
+
+`Saved/WaterCompare/`: `COMPARE_1` .. `COMPARE_8` (the demo, the game before, the game after, side by side: eye
+level, first person, overhead, the RTS camera, the hero wading, the river, the falls, the coast), and every picture
+by itself (`demo_*`, `highcliff_*_before|after`, `lanternwick_*_before|after`).
+
+### Where it still differs from the demo
+
+- **The waterline is drawn, not simulated.** The demo's water runs up the sand and drains back as a fluid; ours is the
+  wash's sheet and fronts by the clock, with the simulation's foam over them. Near the hero it laps, but it does not
+  pool or run round his feet.
+- **The bed is blocks.** The demo's beach is a smooth dune; ours steps down a quarter slab a column, and clear water
+  shows every step. The caustics and the waves break the lines up; they are still there. (Kept on purpose.)
+- **No footprints or wet sand from the simulation**: the demo's sand has a simulation of its own for tracks and reads
+  the water's wetness. Ours has the drawn wet film.
+- **The sky**: at eye level most of what water shows is the sky it mirrors. The demo's is a deep blue with clouds;
+  ours is pale at the horizon at midday, so the far water reads paler than the demo's.
+- **Mesh**: the demo's planes are cut to a few cm near the camera and move with the simulation's pressure; ours is a
+  half-metre grid that heaves a few cm with the swell. A wave does not rise round the hero's legs.
+- The caustics are the texture's alone (the demo adds the simulation's divergence to them), and they do not know
+  shadow: they show under a pier.
+- The falls' sheet shows a jagged dark shape in its middle from some angles (it did before; the mesh's own).
+
 ## The wading contract (the beds)
 
 `depth = the Water sheet's surface - the ground under it`. **80 cm or less is wading water; deeper is not.**
@@ -245,8 +369,11 @@ here, so nothing is lost by it.
 Tools/.venv/Scripts/python.exe Tools/ue59/valley2_plan.py
 python Tools/ue_py.py -c "VALLEY='Valley2'; STEPS=['terrain']; ONLY=[...]; exec(open(r'<abs>/Tools/ue59/build_valley.py').read())" 2400
 # (Valley V2's redesign slice has its own ground meshes: v2slice_plan.py, then Tools/ue59/water2_slice_ground.py)
+Tools/.venv/Scripts/python.exe Tools/ue59/water2_sheet.py valley2           # the game's own water sheet from the record (after ANY cut of a bed) ...
+python Tools/ue_py.py -c "MAP='valley2'; exec(open(r'<abs>/Tools/ue59/water2_sheet.py', encoding='utf-8').read())" 900     # ... and its bake (no game open on the map: the file is in use)
 Tools/.venv/Scripts/python.exe Tools/ue59/water2_plan.py valley2            # the falls' places; --check: the contract
-python Tools/ue_py.py Tools/ue59/water2_materials.py                         # M_W2_Water, MI_W2_Water
+Tools/.venv/Scripts/python.exe Tools/ue59/water2_waves.py                   # T_W2_Swell, T_W2_Chop .png from the product's wave tiles (only if those change)
+python Tools/ue_py.py Tools/ue59/water2_materials.py                         # M_W2_Water, MI_W2_Water (imports the two wave maps)
 python Tools/ue_py.py -c "MAP='valley2'; exec(open(r'<abs>/Tools/ue59/water2_bodies.py', encoding='utf-8').read())" 900
 python Tools/ue_py.py Tools/ue/build_water2_fx.py                            # FXT_Water2, NS_W2_FluidRipples (never over an existing one)
 Tools/.venv/Scripts/python.exe -I Tools/fx/build_fx_library.py water2        # the particle systems (the editor with -EnablePlugins=NiagaraToolsets)
