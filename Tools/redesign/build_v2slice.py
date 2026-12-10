@@ -91,8 +91,8 @@ else:
             print("NO GROUND ACTOR for", name)
     static = B["static"]
     n = 0
-    for kind, shadow, far in (("facing", True, 0), ("scatter", True, 0), ("pebbles", False, 6000), ("flowers", True, 17000), ("plants", False, 0), ("ferns", False, 17000)):
-        for name in lay["chunks"][kind]:
+    for kind, shadow, far in (("facing", True, 0), ("scatter", True, 0), ("pebbles", False, 6000), ("flowers", True, 17000), ("plants", False, 0), ("ferns", False, 17000), ("bushes", False, 40000)):
+        for name in lay["chunks"].get(kind, []):
             a = static(DST + "/" + name, "Redesign/" + kind.capitalize(), collide=False, shadow=shadow)
             c = a.static_mesh_component
             if far:

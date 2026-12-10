@@ -385,7 +385,8 @@ def rim():
 
 CULL = {"SM_RD_Grass": 11000.0, "SM_RD_Weed": 11000.0, "SM_RD_TallGrass": 15000.0, "SM_RD_Fern": 17000.0, "SM_RD_Bluebell": 17000.0, "SM_RD_Poppy": 17000.0,
         "SM_RD_WhiteFlower": 17000.0, "SM_RD_Bush": 40000.0}
-NO_SHADOW = ("SM_RD_Grass", "SM_RD_Weed", "SM_RD_TallGrass", "SM_RD_Fern", "SM_RD_Bluebell", "SM_RD_Poppy", "SM_RD_WhiteFlower")
+# (shrubs too, the style guide's rule: "darker green tufts in the turf, never black dots, with a softened tapered foot and no shadow")
+NO_SHADOW = ("SM_RD_Grass", "SM_RD_Weed", "SM_RD_TallGrass", "SM_RD_Fern", "SM_RD_Bluebell", "SM_RD_Poppy", "SM_RD_WhiteFlower", "SM_RD_Bush")
 REACH = {"A": 3.6, "B": 3.4, "C": 2.2, "D": 1.3}
 
 

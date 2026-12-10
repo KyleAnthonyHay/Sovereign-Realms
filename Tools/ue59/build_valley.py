@@ -140,9 +140,17 @@ def bake(name, collide, nanite, material=None):
         sb = unreal.GeometryScriptSimpleMeshBuffers()
         sb.vertices = [V3(v[i], v[i + 1], v[i + 2]) for i in range(0, 12 * n, 3)]
         normals = []
-        for i in range(0, 3 * n, 3):
-            nv = V3(nr[i], nr[i + 1], nr[i + 2])
-            normals += (nv, nv, nv, nv)
+        vn_path = os.path.join(QUADS, name + ".vn.bin")
+        if len(quads) == 1 and os.path.exists(vn_path) and os.path.getsize(vn_path) == 4 * 12 * n:
+            # (a normal a vertex, beside the quads: the second-generation water's smooth surface, water2_plan.py)
+            vn = array.array("f")
+            with open(vn_path, "rb") as f:
+                vn.frombytes(f.read())
+            normals = [V3(vn[i], vn[i + 1], vn[i + 2]) for i in range(0, 12 * n, 3)]
+        else:
+            for i in range(0, 3 * n, 3):
+                nv = V3(nr[i], nr[i + 1], nr[i + 2])
+                normals += (nv, nv, nv, nv)
         sb.normals = normals
         sb.uv0 = [V2(uv[i], uv[i + 1]) for i in range(0, 8 * n, 2)]
         sb.vertex_colors = [LC(c[i], c[i + 1], c[i + 2], 1.0) for i in range(0, 12 * n, 3)]

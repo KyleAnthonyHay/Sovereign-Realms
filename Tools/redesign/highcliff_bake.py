@@ -384,6 +384,7 @@ def dress(G, F, L):
     t0 = time.time()
     H = G["h"]
     allow = ~G["bed"] & (G["mine_mask"] == 0)
+    allow_soft = allow.copy()      # (grass, ferns and flowers: on the towns' building ground too; the owner, 10 Dec 2026)
     for k in ("town0", "town1"):
         cx, cy, hx, hy = P.PADS[k][:4]
         allow &= ~((np.abs(G["X"] - cx) < hx + 2) & (np.abs(G["Y"] - cy) < hy + 2))
@@ -399,7 +400,7 @@ def dress(G, F, L):
     for cj in range(N // CHUNK):
         for ci in range(N // CHUNK):
             win = (X0 + ci * CHUNK * CELL, Y0 + cj * CHUNK * CELL, X0 + (ci + 1) * CHUNK * CELL, Y0 + (cj + 1) * CHUNK * CELL)
-            things += D.scatter(H, CELL, X0, Y0, F, L, MF, SEED + 100 + cj * 7 + ci, rules=RULES, keep_out=keep, is_ledge=is_ledge, tree_d=tree_d, window=win, allow=allow)
+            things += D.scatter(H, CELL, X0, Y0, F, L, MF, SEED + 100 + cj * 7 + ci, rules=RULES, keep_out=keep, is_ledge=is_ledge, tree_d=tree_d, window=win, allow=allow, allow_soft=allow_soft)
     # thin the plants far from paths, water and woods (the stones stay: they are where the land puts them)
     rng = np.random.default_rng(SEED + 7)
     out = []

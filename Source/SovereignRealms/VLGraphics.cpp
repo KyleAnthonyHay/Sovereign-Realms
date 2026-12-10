@@ -522,7 +522,7 @@ namespace
 		}
 	}
 
-	FAutoConsoleCommandWithWorldAndArgs CmdMode(TEXT("vl.Gfx.Mode"), TEXT("0 Smart, 1 Low, 2 Medium, 3 High (the Settings row; not saved from here)"),
+	FAutoConsoleCommandWithWorldAndArgs CmdGfxMode(TEXT("vl.Gfx.Mode"), TEXT("0 Smart, 1 Low, 2 Medium, 3 High (the Settings row; not saved from here)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (Args.Num() > 0)

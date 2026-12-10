@@ -132,7 +132,7 @@ def build():
     for f in layout.get("falls", []):
         if f["height"] >= FALL_MIN:
             yaw = math.degrees(math.atan2(-f["dir"][1], f["dir"][0]))
-            marker("Water2Fall:%d:%d" % (round(f["height"] * 100), round(f["width"] * 100)), f["x"] + f["dir"][0] * 0.6, f["y"] + f["dir"][1] * 0.6, f["foot"], yaw)
+            marker("Water2Fall:%d:%d" % (round(f["height"] * 100), round(f["width"] * 100)), f["x"] + f["dir"][0] * max(0.6, 0.85 * f.get("run", 0.0)), f["y"] + f["dir"][1] * max(0.6, 0.85 * f.get("run", 0.0)), f["foot"], yaw)
             falls += 1
     n = 0
     for a in named(CFG["sheet"], "Water"):

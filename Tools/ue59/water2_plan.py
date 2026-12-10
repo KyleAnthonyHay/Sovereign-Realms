@@ -32,6 +32,9 @@ CFG = dict(valley2=dict(layout="valley2.json", record="valley2_terrain.npz", hal
            highcliff=dict(layout="highcliff.json", record="highcliff_terrain.npz", half=280.0, name="Highcliff"))
 SMALL = 0.3          # m: a step of the water's level this high or less is drawn as a slope, a higher one as a fall's face
 CHUTE = 0.4          # m up and downstream of a fall's lip a river body's level changes over
+FALL_ARC = 0.25      # a falling sheet's arc: its drop is FALL_ARC * (the way from the lip) ^ 2, m
+RUN_MIN, RUN_MAX = 1.0, 4.5      # m: how far from the lip a sheet reaches its pool, at least and at most
+FILM, FILM_OVER, FILM_LIFT = 1.6, 0.26, 0.012       # m: the wet sand: how far from the water, how high over it, how far over the block's top its film lies
 WADE_MAX, DEEP_MIN = 0.75, 1.0
 
 
@@ -77,98 +80,185 @@ def reach(pts, rec, falls, name):
 
 def surface(name, rec, cfg):
     """The water's surface as the bodies draw it, Saved/<Name>/SM_<Name>Water2.bin (the baker's quads: valley_plan.write_quads'
-    format). The plan's block sheet has an upright face at every step of the water's level, also the many steps of
-    one eighth of a metre a reach comes down by, and drawn as water each was a white line across the river. Here a
-    step of SMALL or less is a slope instead: the upper cell's edge comes down to the lower cell's level (no face, no
-    gap). A real fall keeps its upright face, from the upper level to the lower."""
+    format). ONE CONTINUOUS SURFACE (the owner, 10 Dec 2026: "the water still looks blocky ... where the river drops it
+    should run as a continuous sloped surface: rapids, smooth cascades, or a real falling sheet. No stair of translucent
+    cubes"). The game's truth stays the block sheet (a level a cell, upright steps); this is only what is drawn:
+
+      a fall     (a step of the level of more than SMALL) is a sheet of water leaving the lip and coming down to the
+                 lower pool in an arc, over the lower pool's own cells: z = top - (top - low) * (d / run) ^ 2, d the way
+                 through the water from the lip, run = sqrt(height / FALL_ARC) (a 1.25 m drop comes down over 2.2 m, a
+                 rapid; the great waterfall over RUN_MAX). The upper pool is level to its lip.
+      the many small steps a reach comes down by (12.5 cm) and the cells' corners: every corner of the grid has one
+                 height, the mean of the wet cells round it after a light smoothing, so there is no upright face and no
+                 seam anywhere, and a fall across the blocks' diagonal is a slope, not a zigzag of faces
+      a skirt    where a sheet stands over its own pool at a bank (a dry cell beside it), an upright quad from the sheet
+                 down to the pool, so that the sheet is a body of white water and not a film seen from the side
+    The vertex normals are the surface's own (smooth): the material lays white water on what is steep.
+    Returns each wet cell's drawn height (m) and how far the sheets run (for the spray's places)."""
     import struct
     w = rec.w.astype(np.float64)
     wet = ~np.isnan(w)
     n = rec.n
-    L = np.where(wet, w, np.inf)
-    P = np.pad(L, 1, constant_values=np.inf)
-    # A corner of the grid has up to four wet cells round it. Their levels, sorted, fall into groups wherever two
-    # neighbours in that order are more than SMALL apart; every cell of a group takes the group's lowest level at this
-    # corner. So cells a small step apart share one height there (a slope, no face, no sliver), and across a real
-    # fall the upper cells keep theirs.
-    np.seterr(invalid="ignore")                         # (dry cells are infinitely high: inf - inf below)
-    Z = np.zeros((2, 2) + w.shape)
-    C = np.stack([P[0:n + 1, 0:n + 1], P[0:n + 1, 1:n + 2], P[1:n + 2, 0:n + 1], P[1:n + 2, 1:n + 2]])     # the four cells round corner (j, i): (j-1, i-1), (j-1, i), (j, i-1), (j, i)
-    order = np.argsort(C, axis=0)
-    S = np.take_along_axis(C, order, axis=0)
-    low = S.copy()
-    for k in range(1, 4):
-        low[k] = np.where(S[k] - S[k - 1] <= SMALL + 1e-6, low[k - 1], S[k])
-    G = np.empty_like(C)
-    np.put_along_axis(G, order, low, axis=0)            # each cell's height at this corner
-    # (cell (j, i)'s corner (dj, di) is grid corner (j + dj, i + di), where the cell is the one at offset (1 - dj, 1 - di))
-    for dj in (0, 1):
-        for di in (0, 1):
-            Z[dj, di] = G[(1 - dj) * 2 + (1 - di)][dj:dj + n, di:di + n]
-    xs = -rec.half + np.arange(n + 1) * rec.cell
+    cell = rec.cell
+    lvl = np.where(wet, w, 0.0)
+    # ---- the falls: from every lower cell beside a higher one (the lip), through the lower water
+    BIG = 1e9
+    dist = np.full(w.shape, BIG)
+    top = np.zeros(w.shape)
+    low = np.zeros(w.shape)
+    nb = [(0, 1, 1.0), (0, -1, 1.0), (1, 0, 1.0), (-1, 0, 1.0), (1, 1, 1.4142), (1, -1, 1.4142), (-1, 1, 1.4142), (-1, -1, 1.4142)]
+
+    def shifted(a, dj, di, fill):
+        out = np.full(a.shape, fill, a.dtype)
+        js, jd = (slice(dj, None), slice(0, n - dj)) if dj > 0 else ((slice(0, n + dj), slice(-dj, None)) if dj < 0 else (slice(None), slice(None)))
+        is_, id_ = (slice(di, None), slice(0, n - di)) if di > 0 else ((slice(0, n + di), slice(-di, None)) if di < 0 else (slice(None), slice(None)))
+        out[jd, id_] = a[js, is_]            # out[j, i] = a[j + dj, i + di]
+        return out
+
+    for dj, di, step in nb[:4]:
+        up = shifted(lvl, dj, di, 0.0)
+        upwet = shifted(wet, dj, di, False)
+        lip = wet & upwet & (up - lvl > SMALL + 1e-6)
+        better = lip & ((up > top) | (dist > 0.5 * cell))
+        dist = np.where(better, 0.5 * cell, dist)
+        top = np.where(better, np.maximum(up, np.where(dist < BIG, top, 0.0)), top)
+        low = np.where(better, lvl, low)
+    reach = int(RUN_MAX / cell) + 2
+    for _ in range(reach):
+        changed = False
+        for dj, di, step in nb:
+            dn = shifted(dist, dj, di, BIG) + step * cell
+            tn = shifted(top, dj, di, 0.0)
+            ln = shifted(low, dj, di, 0.0)
+            # (through the water of the lower pool only: cells no higher than the sheet's own top, never the upper pool's)
+            ok = wet & (dn < dist - 1e-9) & (lvl < tn - SMALL) & (dn < BIG * 0.5)
+            if ok.any():
+                changed = True
+                dist = np.where(ok, dn, dist)
+                top = np.where(ok, tn, top)
+                low = np.where(ok, ln, low)
+        if not changed:
+            break
+    height = np.maximum(top - low, 0.0)
+    run = np.clip(np.sqrt(height / FALL_ARC), RUN_MIN, RUN_MAX)
+    t = np.clip(dist / np.maximum(run, 1e-6), 0.0, 1.0)
+    sheet = np.where((dist < BIG * 0.5) & (dist < run), top - (top - lvl) * t * t, lvl)
+    z = np.where(wet, np.maximum(lvl, sheet), np.nan)
+    # ---- the wet sand (the owner, 10 Dec 2026: "a darker wet-sand band sits above the waterline and follows the wash"):
+    # the dry ground that lies at the water's own level or up to FILM_OVER over it, within FILM of the water, gets a film
+    # of the same material lying on it (a quad a cell, a finger over the block's top). The material knows a film by its
+    # vertex colour (red 0; green how high over the water it lies): it darkens the sand under it, gives it a wet sheen
+    # and lets each wave's lace run over it. A river's banks stand a quarter of a metre over the water: none there.
+    far, (nj, ni) = ndimage.distance_transform_edt(~wet, return_indices=True)
+    near = lvl[nj, ni]
+    over = rec.h - near
+    # (a beach's low sand as far as FILM from the water; a bank that stands higher only its edge, one block)
+    film = (~wet) & (far * cell <= np.where(over <= 0.14, FILM, 0.55)) & (over >= -0.005) & (over <= FILM_OVER + 1e-6)
+    # ---- a light smoothing among the wet cells (the small steps, the lips' corners, the diagonal falls' zigzag)
+    zw = np.where(wet, z, 0.0)
+    for _ in range(2):
+        num = ndimage.uniform_filter(zw, 3, mode="constant") * 9.0
+        den = ndimage.uniform_filter(wet.astype(np.float64), 3, mode="constant") * 9.0
+        sm = num / np.maximum(den, 1e-9)
+        # (never under the cell's own level by more than a hand: the water must not sink into its bed or leave its bank dry)
+        zw = np.where(wet, np.maximum(sm, lvl - 0.04), 0.0)
+    z = np.where(wet, zw, np.nan)
+    # ---- the corners: the mean of the wet cells round each
+    P = np.pad(np.where(wet, z, 0.0), 1)
+    W = np.pad(wet.astype(np.float64), 1)
+    cs = P[0:n + 1, 0:n + 1] + P[0:n + 1, 1:n + 2] + P[1:n + 2, 0:n + 1] + P[1:n + 2, 1:n + 2]
+    cw = W[0:n + 1, 0:n + 1] + W[0:n + 1, 1:n + 2] + W[1:n + 2, 0:n + 1] + W[1:n + 2, 1:n + 2]
+    corner = cs / np.maximum(cw, 1.0)                       # (n + 1, n + 1): corner (j, i) at (xs[i], xs[j])
+    # (a corner on a bank: its dry side has no say, so the water meets the bank at the wet cells' height)
+    gy, gx = np.gradient(np.where(cw > 0, corner, 0.0), cell)
+    # (at the water's edge the gradient would see the dry corners' zeros: there the surface is taken as level)
+    inner = ndimage.minimum_filter(cw, 3) > 0
+    gx, gy = np.where(inner, gx, 0.0), np.where(inner, gy, 0.0)
+    nl = np.sqrt(gx * gx + gy * gy + 1.0)
+    cn = np.stack([-gx / nl, -gy / nl, 1.0 / nl], axis=-1)
+    xs = -rec.half + np.arange(n + 1) * cell
     jj, ii = np.nonzero(wet)
     quads, normals = [], []
-    # the tops
     v = np.zeros((len(jj), 4, 3))
+    nr = np.zeros((len(jj), 4, 3))
     for k, (dj, di) in enumerate(((0, 0), (0, 1), (1, 1), (1, 0))):
         v[:, k, 0] = xs[ii + di]
         v[:, k, 1] = xs[jj + dj]
-        v[:, k, 2] = Z[dj, di][jj, ii]
+        v[:, k, 2] = corner[jj + dj, ii + di]
+        nr[:, k] = cn[jj + dj, ii + di]
     quads.append(v)
-    normals.append(np.tile(np.array([0.0, 0.0, 1.0]), (len(jj), 1)))
-    # the falls' faces: between a cell and its east / north neighbour where their edges do not meet
-    for axis in (0, 1):
-        if axis == 0:                                   # A = (j, i), B = (j, i + 1): the edge x = xs[i + 1]
-            A, B = (slice(None), slice(0, n - 1)), (slice(None), slice(1, n))
-            za = (Z[0, 1][A], Z[1, 1][A])
-            zb = (Z[0, 0][B], Z[1, 0][B])
-        else:                                           # A = (j, i), B = (j + 1, i): the edge y = xs[j + 1]
-            A, B = (slice(0, n - 1), slice(None)), (slice(1, n), slice(None))
-            za = (Z[1, 0][A], Z[1, 1][A])
-            zb = (Z[0, 0][B], Z[0, 1][B])
-        both = wet[A] & wet[B]
-        gap = both & ((np.abs(za[0] - zb[0]) > 0.01) | (np.abs(za[1] - zb[1]) > 0.01))
-        j2, i2 = np.nonzero(gap)
-        if len(j2) == 0:
-            continue
-        a0, a1, b0, b1 = za[0][j2, i2], za[1][j2, i2], zb[0][j2, i2], zb[1][j2, i2]
-        v = np.zeros((len(j2), 4, 3))
-        if axis == 0:
-            x = xs[i2 + 1]
-            y0, y1 = xs[j2], xs[j2 + 1]
-            for k, (yy, zz) in enumerate(((y0, a0), (y1, a1), (y1, b1), (y0, b0))):
-                v[:, k, 0], v[:, k, 1], v[:, k, 2] = x, yy, zz
-            nr = np.zeros((len(j2), 3))
-            nr[:, 0] = np.where(a0 + a1 > b0 + b1, 1.0, -1.0)       # (facing the lower side)
+    normals.append(nr)
+    face = np.tile(np.array([0.0, 0.0, 1.0]), (len(jj), 1))
+    # ---- the skirts: a sheet standing over its pool beside a dry cell
+    skirts = 0
+    for dj, di, _ in nb[:4]:
+        dry = ~shifted(wet, dj, di, False)
+        # (the two corners of cell (j, i) on that side)
+        if di != 0:
+            c0 = (jj, ii + (1 if di > 0 else 0)), (jj + 1, ii + (1 if di > 0 else 0))
         else:
-            y = xs[j2 + 1]
-            x0, x1 = xs[i2], xs[i2 + 1]
-            for k, (xx, zz) in enumerate(((x0, a0), (x1, a1), (x1, b1), (x0, b0))):
-                v[:, k, 0], v[:, k, 1], v[:, k, 2] = xx, y, zz
-            nr = np.zeros((len(j2), 3))
-            nr[:, 1] = np.where(a0 + a1 > b0 + b1, 1.0, -1.0)
-        quads.append(v)
-        normals.append(nr)
+            c0 = (jj + (1 if dj > 0 else 0), ii), (jj + (1 if dj > 0 else 0), ii + 1)
+        za, zb = corner[c0[0]], corner[c0[1]]
+        base = lvl[jj, ii]
+        sel = dry[jj, ii] & ((za - base > 0.06) | (zb - base > 0.06))
+        if not sel.any():
+            continue
+        k = np.nonzero(sel)[0]
+        sv = np.zeros((len(k), 4, 3))
+        (ja, ia), (jb, ib) = (c0[0][0][k], c0[0][1][k]), (c0[1][0][k], c0[1][1][k])
+        for q, (jx, ix, zz) in enumerate(((ja, ia, za[k]), (jb, ib, zb[k]), (jb, ib, base[k] - 0.05), (ja, ia, base[k] - 0.05))):
+            sv[:, q, 0], sv[:, q, 1], sv[:, q, 2] = xs[ix], xs[jx], zz
+        sn = np.zeros((len(k), 4, 3))
+        sn[:, :, 0], sn[:, :, 1] = float(di), float(dj)
+        quads.append(sv)
+        normals.append(sn)
+        fn = np.zeros((len(k), 3))
+        fn[:, 0], fn[:, 1] = float(di), float(dj)
+        face = np.concatenate([face, fn])
+        skirts += len(k)
+    nwater = sum(len(q) for q in quads)
+    fj, fi = np.nonzero(film)
+    fv = np.zeros((len(fj), 4, 3))
+    for k, (dj, di) in enumerate(((0, 0), (0, 1), (1, 1), (1, 0))):
+        fv[:, k, 0] = xs[fi + di]
+        fv[:, k, 1] = xs[fj + dj]
+        fv[:, k, 2] = rec.h[fj, fi] + FILM_LIFT
+    quads.append(fv)
+    fn = np.zeros((len(fj), 4, 3))
+    fn[:, :, 2] = 1.0
+    normals.append(fn)
+    face = np.concatenate([face, np.tile(np.array([0.0, 0.0, 1.0]), (len(fj), 1))])
     v = np.concatenate(quads).astype(np.float32) * np.float32((100.0, -100.0, 100.0))
     nr = np.concatenate(normals).astype(np.float32) * np.float32((1.0, -1.0, 1.0))
+    face = face.astype(np.float32) * np.float32((1.0, -1.0, 1.0))
     uv = (v[:, :, :2] / np.float32(400.0)).astype(np.float32)
     c = np.ones((len(v), 4, 3), np.float32)
+    # (a film's vertex colour: red 0, green how high over the water it lies, 0 .. 1 over FILM_OVER)
+    c[nwater:, :, 0] = 0.0
+    c[nwater:, :, 1] = np.clip(over[fj, fi] / FILM_OVER, 0.0, 1.0)[:, None]
     # (the baker's winding: the front of (0, 1, 2) is where (b - a) x (c - a) points away)
-    flip = (np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]) * nr).sum(axis=1) > 0
+    flip = (np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]) * face).sum(axis=1) > 0
     order = np.where(flip[:, None], np.array([0, 3, 2, 1]), np.array([0, 1, 2, 3]))
     v = np.take_along_axis(v, order[:, :, None], axis=1)
     uv = np.take_along_axis(uv, order[:, :, None], axis=1)
+    nr = np.take_along_axis(nr, order[:, :, None], axis=1)
     out = os.path.join(ROOT, "Saved", cfg["name"])
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "SM_%sWater2.bin" % cfg["name"])
     with open(path, "wb") as f:
         f.write(struct.pack("<i", 1))
         f.write(struct.pack("<ii", 0, len(v)))
-        for arr in (v, nr, uv, c):
+        for arr in (v, face, uv, c):
             f.write(np.ascontiguousarray(arr).tobytes())
+    # (the baker's file holds a normal a quad; the surface's own, one a vertex, go beside it: build_valley.bake reads them)
+    with open(os.path.join(out, "SM_%sWater2.vn.bin" % cfg["name"]), "wb") as f:
+        f.write(np.ascontiguousarray(nr).tobytes())
     tops = len(jj)
-    print("%s: the bodies' surface: %d quads (%d tops, %d of falls' faces; steps of %.0f cm and less are slopes) -> %s" % (
-        name, len(v), tops, len(v) - tops, SMALL * 100, os.path.relpath(path, ROOT)))
+    raised = wet & (z - lvl > 0.05)
+    steep = float(np.degrees(np.arccos(np.clip(cn[..., 2][cw > 0].min(), 0.0, 1.0))))
+    print("%s: the bodies' surface: %d quads (%d of the water, %d skirts at a sheet's sides, %d of wet sand's film); %d cells under a falling sheet, the steepest %.0f degrees; no upright face -> %s" % (
+        name, len(v), tops, skirts, len(fj), int(raised.sum()), steep, os.path.relpath(path, ROOT)))
+    return z, run
 
 
 def check(name, rec, layout):
@@ -232,6 +322,9 @@ def main(argv):
     if layout.get("sea"):
         out["sea"] = layout["sea"]
     surface(name, rec, cfg)
+    for f in out["falls"]:
+        # (where its sheet meets the lower pool: the spray's and the churn's place)
+        f["run"] = round(float(np.clip(math.sqrt(f["height"] / FALL_ARC), RUN_MIN, RUN_MAX)), 2) if f["height"] > SMALL else 0.0
     os.makedirs(os.path.join(SRC, "Water2"), exist_ok=True)
     path = os.path.join(SRC, "Water2", name + "_water2.json")
     json.dump(out, open(path, "w"), indent=1)

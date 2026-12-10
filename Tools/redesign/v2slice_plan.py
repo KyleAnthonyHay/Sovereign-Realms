@@ -85,6 +85,7 @@ def main():
 
     face_mesh, nblocks = LP.facing(runs, np.random.default_rng(SEED + 1), shelter_at, None)
     # ---- the dressing: by rule; nothing in the water, nothing tall or blocking on the base's building ground
+    allow_soft = zone.copy()       # (grass, ferns and flowers: on the base's building ground too; 10 Dec 2026)
     allow = zone.copy()
     for b in lay["buildable"]:
         allow &= ~((((X - b["centre"][0]) / (b["radii"][0] + 2.0)) ** 2 + ((Y - b["centre"][1]) / (b["radii"][1] + 2.0)) ** 2) < 1.0)
@@ -101,7 +102,7 @@ def main():
     # flowers halved on open ground and drawn to the ledges (ledge_flowers 1.6, was 1.0). Was: grass 0.6, tallgrass 0.3,
     # fern 0.36, bluebell 0.13, white 0.08, poppy 0.04, bush 0.004, weed 0.5)
     things = D.scatter(H, CELL, MX0, MY0, F, L, MF, SEED + 3, rules=dict(grass=0.45, tallgrass=0.23, fern=0.26, bluebell=0.095, white=0.06, poppy=0.03, bush=0.0024,
-                       weed=0.32, ledge_flowers=1.6, gap=0.44, pebble_toe=1.0, pebble_track=0.5), keep_out=keep, allow=allow)
+                       weed=0.32, ledge_flowers=1.6, gap=0.44, pebble_toe=1.0, pebble_track=0.5), keep_out=keep, allow=allow, allow_soft=allow_soft)
     # ---- the decoration rules (as L_LookMine): blockers over 15 cm, cull groups, what is culled is in the ground
     col = Mesh("SM_V2Slice_Decor_Col")
     cover = np.zeros(L["moss"].shape)
@@ -123,7 +124,7 @@ def main():
     Image.fromarray(np.dstack([to8(L[k]) for k in ("dirt", "path", "gravel", "cobble")])[::-1], "RGBA").save(os.path.join(OUT, "T_V2Slice_MaskA.png"))
     Image.fromarray(np.dstack([to8(L["moss"]), to8(L["lush"]), to8(L["shade"]), to8(np.clip(cover, 0, 1))])[::-1], "RGBA").save(os.path.join(OUT, "T_V2Slice_MaskB.png"))
     # ---- bake
-    chunks = dict(ground=[], facing=[], scatter=[], pebbles=[], flowers=[], plants=[], ferns=[], blockers=[])
+    chunks = dict(ground=[], facing=[], scatter=[], pebbles=[], flowers=[], plants=[], ferns=[], bushes=[], blockers=[])
     grass = np.clip(1.0 - np.maximum.reduce([L["dirt"], L["path"], L["gravel"] * 0.9, L["cobble"]]), 0, 1)[1::2, 1::2]
     lip = np.clip(grass * 1.2, 0, 1)
     nquads = 0
@@ -149,7 +150,8 @@ def main():
     for (k, x, y, z, yaw, sc, tint) in things:
         kind = k[6:-2] if k[-2] == "_" else k[6:]
         counts[kind] = counts.get(kind, 0) + 1
-        g = "pebbles" if "Pebble" in k else "flowers" if any(t in k for t in ("Bluebell", "Poppy", "WhiteFlower")) else "ferns" if "Fern" in k else "plants" if "plants" in A.get(k).q else "scatter"
+        # (shrubs in a group of their own: they cast no shadow, the style guide's rule; the stones they were baked with do)
+        g = "bushes" if "Bush" in k else "pebbles" if "Pebble" in k else "flowers" if any(t in k for t in ("Bluebell", "Poppy", "WhiteFlower")) else "ferns" if "Fern" in k else "plants" if "plants" in A.get(k).q else "scatter"
         key = (g, int((y - MY0) // side(g)), int((x - MX0) // side(g)))
         groups.setdefault(key, Mesh("SM_V2Slice_%s_%d_%d" % ((g.capitalize(),) + key[1:]))).add(A.get(k), (x, y, z), yaw, sc, tint)
     for key in sorted(groups):

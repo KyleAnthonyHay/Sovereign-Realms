@@ -390,6 +390,7 @@ private:
 		bool bCameraFacing = false;
 		double Accumulation = 1.0;              // its template's DensityAccumulation: how long its fluid hangs
 		bool bFading = false;                   // its last seconds: the fluid is made to thin out
+		float InitZ = 1.e9f;                    // the height it was last initialised at (a simulation that lies on the ground keeps that plane)
 		bool bDirty = false;                    // put away with fluid in it (not faded out): it starts again from nothing when next taken
 		FRotator HomeRotation = FRotator::ZeroRotator;
 		int32 Handle = 0;                       // 0: idle
@@ -498,6 +499,7 @@ private:
 	void StopFall(FFallSetup& F);
 	int32 FallsStarted = 0;
 	TMap<uint32, FVector> ShipLast;      // where each ship was a frame ago (its way through the water)
+	TMap<uint32, FVector> UnitLast;      // ... and each unit in the water (a unit the player drives may report no velocity)
 	float WaterClock = 0.f;
 	int32 WadersNow = 0, BoatsNow = 0, WaterPointsWritten = 0, WatersStarted = 0;
 	int32 Reinits = 0;

@@ -502,8 +502,13 @@ void UVLNinja::Wake(FSim& S, const FVector& At)
 			// a clean simulation every time. One that was put away after its fade holds nothing (the usual case:
 			// nothing to do). One put away with fluid in it (it was only paused) starts again: its system is
 			// initialised anew and its targets wiped. That costs a few milliseconds of game thread, once
-			if (S.bDirty)
+			// (2026-12-10: and one that lies flat on the ground, the water's above all, whenever it wakes at another
+			// height: its plane is where it was initialised, and it was parked 300 m under the map. Woken there for the
+			// first time without this it took no point at all: "I didn't see the water reacting to my character")
+			const bool bOtherHeight = !S.bCameraFacing && FMath::Abs(float(At.Z) - S.InitZ) > 2.f;
+			if (S.bDirty || bOtherHeight)
 			{
+				S.InitZ = float(At.Z);
 				C->ReinitializeSystem();
 				for (const TCHAR* Target : { TEXT("RT_Painter"), TEXT("RT_VelocityDensity"), TEXT("RT_PressureDivergence") })
 				{
@@ -1232,7 +1237,12 @@ void UVLNinja::TickWater(float DeltaSeconds)
 	{
 		FVector At, Velocity;
 		float Size, Far;
+		bool bWader = false;
 	};
+	if (UnitLast.Num() > 600)
+	{
+		UnitLast.Reset();
+	}
 	TArray<FDisturber, TInlineAllocator<64>> Found;
 	WadersNow = BoatsNow = 0;
 	if (bOn)
@@ -1256,13 +1266,27 @@ void UVLNinja::TickWater(float DeltaSeconds)
 				}
 				const float Water = Grid->WaterLevelAt(Feet);
 				const float Depth = Water - float(Feet.Z);
-				const FVector Vel = Unit->GetVelocity();
-				if (Depth < 5.f || Depth > 140.f || Vel.SizeSquared2D() < FMath::Square(45.f))
+				if (Depth < 5.f || Depth > 140.f)
+				{
+					UnitLast.Remove(Unit->GetUniqueID());
+					continue;
+				}
+				// (how it moves: its velocity, or where it was a frame ago if that says more. The hero under the player's
+				// own hand, 2026-12-10: "I didn't see the water reacting to my character")
+				FVector Vel = Unit->GetVelocity();
+				FVector& Last = UnitLast.FindOrAdd(Unit->GetUniqueID(), Feet);
+				const FVector Moved = (Feet - Last) / FMath::Max(DeltaSeconds, 0.001f);
+				Last = Feet;
+				if (Moved.SizeSquared2D() > Vel.SizeSquared2D() && Moved.SizeSquared2D() < FMath::Square(1500.f))
+				{
+					Vel = Moved;
+				}
+				if (Vel.SizeSquared2D() < FMath::Square(22.f))
 				{
 					continue;
 				}
 				++WadersNow;
-				Found.Add({ FVector(Feet.X, Feet.Y, Water), FVector(Vel.X, Vel.Y, 0.f), Set->WadePointSize, Far });
+				Found.Add({ FVector(Feet.X, Feet.Y, Water), FVector(Vel.X, Vel.Y, 0.f), Set->WadePointSize, Far, true });
 			}
 		}
 		if (const UVLFleet* Fleet = UVLFleet::Get(this))
@@ -1403,7 +1427,16 @@ void UVLNinja::TickWater(float DeltaSeconds)
 	// ---- this frame's points: every disturber a simulation holds
 	for (int32 k = 0; k < Found.Num(); ++k)
 	{
-		if (Held[k])
+		if (Held[k] && Found[k].bWader)
+		{
+			// (a wader's two legs, and the water it pushes ahead: a bow wave before it and a wake that closes behind)
+			const FVector Way = Found[k].Velocity.GetSafeNormal2D();
+			const FVector Side(-Way.Y, Way.X, 0.f);
+			Point(Found[k].At + Side * 13.f, Found[k].Velocity + Side * 60.f, Found[k].Size);
+			Point(Found[k].At - Side * 13.f, Found[k].Velocity - Side * 60.f, Found[k].Size);
+			Point(Found[k].At + Way * 22.f, Found[k].Velocity * 1.3f, Found[k].Size * 0.8f);
+		}
+		else if (Held[k])
 		{
 			Point(Found[k].At, Found[k].Velocity, Found[k].Size);
 		}

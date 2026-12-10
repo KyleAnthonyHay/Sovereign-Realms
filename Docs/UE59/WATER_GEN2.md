@@ -56,6 +56,51 @@ own static mesh came out as 60 triangles (a river) or empty (the lake). A Custom
 water body component, the Single Layer Water path) on the mesh the plan already makes, so the water is exactly where
 the game says it is.
 
+## 10 Dec 2026: one continuous surface, the shore's taper, the wake
+
+The owner, after the first builds: "the water still looks blocky ... where the river drops it should run as a continuous
+sloped surface"; "the shore doesn't have that tapered off vibe"; "I didn't see the water reacting to my character".
+What changed (the game's truth, the block sheet tagged `Water`, the beds and the wading rule are as they were):
+
+- **The surface is one continuous mesh** (`water2_plan.py`, `surface()`): no upright face anywhere. A fall (a step of
+  the level of more than 30 cm) is a sheet that leaves the lip and comes down to the lower pool in an arc over the
+  lower pool's own cells (`FALL_ARC`: a 1.25 m drop lands 2.2 m out, a rapid; the great waterfalls within `RUN_MAX`
+  4.5 m); every corner of the grid has one height, so a fall across the blocks' diagonal is a slope and not a zigzag
+  of faces; where a sheet stands over its pool beside a bank it has a skirt down to the pool. The vertex normals are
+  the surface's own (a file beside the quads, `SM_<Map>Water2.vn.bin`, which `build_valley.py`'s baker reads). The
+  spray's markers moved to where the sheets meet their pools (`run` in the falls' json).
+- **White water by slope**: `M_W2_Water` lays streaks of foam running down wherever the surface is steep (`SlopeLo`,
+  `SlopeHi`, `FallSize`, `FallRate`, `FallFoam`): rapids, cascades and the great falls are the same water as the river.
+- **A river runs**: short ripples carried down the current in two phases that fade into each other (`FlowRipple`,
+  `RippleLen`, `FlowLen`, `FlowRun`), laid in the world's own directions so the map's 8-bit direction of flow makes no
+  creases.
+- **The taper** (`TaperDist` 6.5 m, `ShoreScatter`, `ShoreAbsorb`, `DeepDist`, `DeepAbsorb`): by the shore the water
+  scatters and absorbs little whatever its bed, so it is nearly clear at the waterline, turquoise over the shallows and
+  deep blue far out on open water. The surface's specular and its ripples fade to nothing where the water is thinner
+  than `EdgeSoft` (22 cm): no hard line where water meets sand.
+- **The wash** (the sea and lakes): waves come in to the shore; the surface near it rises and falls with them (world
+  position offset, `WashAmp` 5 cm, `WashPeriod`, `WashLen`, `WashBand`), each front is a line of foam, and thin water
+  is lace (`WashThin`).
+- **Wet sand**: the dry blocks at the water's level or just over it, within 1.6 m of the water (a bank that stands
+  higher: its edge block only), carry a film of the same material (the mesh's quads with vertex colour red 0): it
+  darkens the sand (`WetDark`), gives it a sheen (`WetRough`) and each wave's lace runs over the lowest of it.
+- **Light on the bed**: what is seen through shallow water is brightened in a drifting net (`Caustics`,
+  `CausticDepth`), with the engine's own refraction.
+- **Not a decal**: the wet sand and the caustics were first a decal over the map; the project runs with `r.DBuffer`
+  off (on purpose) and that decal drew nothing, so both are in the water's own mesh and material.
+- **The bed was not re-cut.** The shore's bed is still the wading contract's (two columns of 25 and 50 cm, then the
+  drop to 1.25 m and a shelf): changing it moves the wading strip and means baking both maps' ground again. The taper
+  is the water's (by distance from the shore, not by the bed's depth), so it reads gradual over several metres anyway.
+- **The wake** (`UVLNinja`): a FluidNinja water simulation woken for the first time kept the plane it was parked on,
+  300 m under the map, and took no point at all (since the 9 Dec change that re-initialises a pooled simulation only
+  when it holds old fluid): that is why nothing reacted. A simulation that lies on the ground is now initialised again
+  whenever it wakes at another height. A wader's way is its velocity or, if that says more, where it was a frame ago
+  (the hero under the player's hand); each wader writes three points a frame (two legs and the water pushed ahead);
+  the material shows the simulation plainly (`NinjaSlope` 3.2, `NinjaMax` 0.55, `NinjaFoam` 1.5 over
+  `NinjaFoamFloor`). Seen: King David wading mid-river with a white wake behind him, 10 to 12 % of the simulation's
+  texels holding fluid (0 % before).
+- Highcliff Reach does not wade, so there the hero stops at the waterline and there is no wake to see.
+
 ## The wading contract (the beds)
 
 `depth = the Water sheet's surface - the ground under it`. **80 cm or less is wading water; deeper is not.**

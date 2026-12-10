@@ -121,10 +121,14 @@ RULES = dict(
 )
 
 
-def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_ledge=None, tree_d=None, density=1.0, window=None, allow=None):
+def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_ledge=None, tree_d=None, density=1.0, window=None, allow=None, allow_soft=None):
     """H, F (analyse) on the height grid; L (ground_layers) on the mask grid, mask_f times as fine. keep_out: [(x, y, r)]
     where nothing is put (props' feet). is_ledge: bool on the height grid (a bench's top). tree_d: metres to the nearest
     trunk (ferns and bluebells like the shade there). window: (x0, y0, x1, y1) to dress only that part.
+    allow: bool on the height grid, where anything may be put at all; allow_soft: the same for what is soft and blocks
+    nothing (grass, weeds, ferns, flowers, pebbles), if that is more ground than allow: the owner, 10 Dec 2026, "the
+    grass stops after a while ... we should see that grass everywhere ... we don't have to make it for where we expect
+    to build": a base's building ground is grass like any meadow, only stones and shrubs keep off it.
     -> [(kind, x, y, z, yaw, scale, tint)]"""
     R = dict(RULES)
     R.update(rules or {})
@@ -151,8 +155,13 @@ def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_l
     ok = np.ones(PX.shape, bool)
     for (kx, ky, kr) in keep_out:
         ok &= np.hypot(PX - kx, PY - ky) > kr
+    ok_soft = ok.copy()
     if allow is not None:                                          # (bool on the height grid: where anything may be put at all)
         ok &= allow[i, j]
+    if allow_soft is not None:
+        ok_soft &= allow_soft[i, j]
+    else:
+        ok_soft = ok
     # a point is not put astride a step: its cell and the cells round it at one height (or it would hang or sink)
     flat = (ndi.maximum_filter(H, size=3, mode="nearest") - ndi.minimum_filter(H, size=3, mode="nearest"))[i, j] < 0.2
     area = step * step * density
@@ -163,14 +172,14 @@ def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_l
     pp = K.value_noise(PX, PY, 4.0, seed + 34)
     pw = K.value_noise(PX, PY, 4.5, seed + 35)
     pf = K.value_noise(PX, PY, 6.0, seed + 36)
-    undisturbed = smooth(0.45, 0.8, g) * ok * flat
+    undisturbed = smooth(0.45, 0.8, g) * ok_soft * flat
     sunny = 1.0 - shade
     near_tree = 1.0 - smooth(2.0, 8.0, td)
     brink = 1.0 - smooth(0.4, 1.6, edge)                           # the brink of a ledge: what one sees of it from below
     lf = np.where(ledge, R["ledge_flowers"], 1.0) * (1.0 + 1.6 * brink)
 
-    def take(mask_p, col):
-        return np.nonzero((u[..., col] < mask_p) & ok)
+    def take(mask_p, col, soft=False):
+        return np.nonzero((u[..., col] < mask_p) & (ok_soft if soft else ok))
 
     def add(kinds, sel, scale=(0.8, 1.2), tint=(0.86, 1.0), sink=0.0, zfn=None):
         for (a, b) in zip(*sel):
@@ -189,20 +198,20 @@ def scatter(H, cell, x0, y0, F, L, mask_f, seed=0, rules=None, keep_out=(), is_l
     add(["SM_RD_Cobble_A", "SM_RD_Cobble_B", "SM_RD_Cobble_C"], take(smooth(0.35, 0.7, cobble) * flat * R["cobble_track"] * area, 4), (0.8, 1.25), (0.88, 1.0))
     add(["SM_RD_CutBlock_A", "SM_RD_CutBlock_B", "SM_RD_CutBlock_C"], take(dirt * (1.0 - path) * (toe > 1.0) * flat * R["cutblock_worn"] * area, 5), (0.9, 1.1), (0.92, 1.0), 0.03)
     # ---- what grows: layers on undisturbed ground, with gaps; the worn ground's broken edge carries weeds and tufts
-    add(["SM_RD_Grass_A", "SM_RD_Grass_B", "SM_RD_Grass_C"], take(undisturbed * np.maximum(open_, brink) * (1.0 + 0.8 * brink) * R["grass"] * area, 6), (0.7, 1.25), (0.8, 1.0), 0.02)
-    fringe = np.exp(-((g - 0.42) / 0.2) ** 2) * ok * flat
-    add(["SM_RD_Grass_A", "SM_RD_Grass_C", "SM_RD_Weed"], take(fringe * R["weed"] * area, 7), (0.5, 0.9), (0.78, 0.95), 0.02)
+    add(["SM_RD_Grass_A", "SM_RD_Grass_B", "SM_RD_Grass_C"], take(undisturbed * np.maximum(open_, brink) * (1.0 + 0.8 * brink) * R["grass"] * area, 6, True), (0.7, 1.25), (0.8, 1.0), 0.02)
+    fringe = np.exp(-((g - 0.42) / 0.2) ** 2) * ok_soft * flat
+    add(["SM_RD_Grass_A", "SM_RD_Grass_C", "SM_RD_Weed"], take(fringe * R["weed"] * area, 7, True), (0.5, 0.9), (0.78, 0.95), 0.02)
     tall = undisturbed * open_ * np.maximum.reduce([1.0 - smooth(0.4, 2.2, toe), near_tree * 0.8, smooth(0.6, 0.8, pf) * 0.8, 1.0 - smooth(0.3, 1.6, edge)])
-    add(["SM_RD_TallGrass_A", "SM_RD_TallGrass_B"], take(tall * R["tallgrass"] * area, 8), (0.8, 1.3), (0.82, 1.0), 0.02)
+    add(["SM_RD_TallGrass_A", "SM_RD_TallGrass_B"], take(tall * R["tallgrass"] * area, 8, True), (0.8, 1.3), (0.82, 1.0), 0.02)
     fern = undisturbed * open_ * np.maximum.reduce([shade * 0.9, near_tree, (1.0 - smooth(0.5, 3.0, toe)) * 0.8, shelter])
-    add(["SM_RD_Fern_A", "SM_RD_Fern_B"], take(fern * R["fern"] * area, 9), (0.7, 1.35), (0.84, 1.0), 0.03)
+    add(["SM_RD_Fern_A", "SM_RD_Fern_B"], take(fern * R["fern"] * area, 9, True), (0.7, 1.35), (0.84, 1.0), 0.03)
     blue = undisturbed * open_ * smooth(0.52, 0.7, pb) * (0.5 + 0.5 * np.maximum(shade, near_tree)) * lf
-    add(["SM_RD_Bluebell_A", "SM_RD_Bluebell_B"], take(blue * R["bluebell"] * area * 3.0, 10), (0.75, 1.2), (0.92, 1.0), 0.02)
+    add(["SM_RD_Bluebell_A", "SM_RD_Bluebell_B"], take(blue * R["bluebell"] * area * 3.0, 10, True), (0.75, 1.2), (0.92, 1.0), 0.02)
     white = undisturbed * open_ * smooth(0.55, 0.72, pw) * lf
-    add(["SM_RD_WhiteFlower_A", "SM_RD_WhiteFlower_B"], take(white * R["white"] * area * 3.0, 11), (0.75, 1.2), (0.94, 1.0), 0.02)
+    add(["SM_RD_WhiteFlower_A", "SM_RD_WhiteFlower_B"], take(white * R["white"] * area * 3.0, 11, True), (0.75, 1.2), (0.94, 1.0), 0.02)
     u2 = rng.random(PX.shape + (2,))
     poppy = undisturbed * open_ * smooth(0.6, 0.76, pp) * sunny * (~ledge)
-    for (a, b) in zip(*np.nonzero((u2[..., 0] < poppy * R["poppy"] * area * 3.0) & ok)):
+    for (a, b) in zip(*np.nonzero((u2[..., 0] < poppy * R["poppy"] * area * 3.0) & ok_soft)):
         out.append((["SM_RD_Poppy_A", "SM_RD_Poppy_B"][int(rng.integers(0, 2))], float(PX[a, b]), float(PY[a, b]), float(z[a, b]) - 0.02, float(rng.uniform(0, 360)),
                     float(rng.uniform(0.8, 1.2)), (1.0, 1.0, 1.0)))
     bush = undisturbed * (~ledge) * (toe > 2.0) * (edge > 2.0) * (path < 0.05)

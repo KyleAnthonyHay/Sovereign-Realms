@@ -1114,6 +1114,13 @@ void UVLDayNight::AdoptLamp(UPointLightComponent* C, float Size, float Radius0)
 	L.Size = FMath::Clamp(Size, 0.25f, 1.f);
 	L.Radius0 = Radius0;
 	C->SetMobility(EComponentMobility::Movable);
+	if (C->LightFunctionMaterial)
+	{
+		C->SetLightFunctionMaterial(nullptr);
+		L.bFlicker = true;
+		const FVector At = C->GetComponentLocation();
+		L.Phase = FMath::Frac(float(At.X * 0.0131 + At.Y * 0.0217)) * 41.f;
+	}
 	// as the torches: not the inverse-square falloff (to reach twice as far it would have to burn the lantern's
 	// own post white), a broad pool with a soft edge
 	C->bUseInverseSquaredFalloff = false;
@@ -1167,6 +1174,34 @@ void UVLDayNight::TickLamps(float DeltaSeconds)
 		Wide = 1.f + (FMath::Max(VLDNTune(TEXT("LampFarSpread"), 1.3f), 1.f) - 1.f) * DNSmooth(15000.f, 60000.f, Up);
 		Wide = FMath::RoundToFloat(Wide * 20.f) / 20.f;
 	}
+	// ---- the flicker of the lamps that were built with one (a slow swell, a breath, a small quick tremble: the light
+	// function's own formula), on those within 90 m of the camera; the rest burn steadily a little under their strength
+	{
+		const APlayerController* PC = World->GetFirstPlayerController();
+		const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
+		const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+		const float T = float(World->GetTimeSeconds());
+		const float Amount = FMath::Clamp(VLDNTune(TEXT("LampFlicker"), 0.3f), 0.f, 0.9f);
+		for (FLamp& L : Lamps)
+		{
+			UPointLightComponent* C = L.bFlicker ? L.Light.Get() : nullptr;
+			if (!C || L.Base <= 0.f)
+			{
+				continue;
+			}
+			float F = 0.f;
+			if (Cam && FVector::DistSquared(Eye, C->GetComponentLocation()) < FMath::Square(9000.f))
+			{
+				F = 0.5f * FMath::Sin(T * 2.3f + L.Phase) + 0.32f * FMath::Sin(T * 5.9f + L.Phase * 1.7f) + 0.18f * FMath::Sin(T * 13.7f + L.Phase * 2.9f);
+			}
+			const float Want = L.Base * (1.f - Amount * (0.5f - 0.5f * F));
+			if (FMath::Abs(Want - L.Shown) > L.Base * 0.01f)
+			{
+				L.Shown = Want;
+				C->SetIntensity(Want);
+			}
+		}
+	}
 	// ---- their strength follows the night (set when it has moved, not every frame)
 	const float Key = Dark + Bright * 7.f + Spread * 13.f + Day * 17.f + Falloff * 19.f + Draw * 0.001f + Wide * 23.f;
 	if (!bLampsNew && FMath::IsNearlyEqual(Key, LampKey, 0.004f))
@@ -1185,7 +1220,12 @@ void UVLDayNight::TickLamps(float DeltaSeconds)
 		}
 		C->SetLightFalloffExponent(Falloff);
 		C->SetAttenuationRadius(Lamps[i].Radius0 * Spread * Wide);
-		C->SetIntensity(Bright * (0.55f + 0.45f * Lamps[i].Size) * FMath::Lerp(Day, 1.f, Dark));
+		Lamps[i].Base = Bright * (0.55f + 0.45f * Lamps[i].Size) * FMath::Lerp(Day, 1.f, Dark);
+		Lamps[i].Shown = -1.f;
+		if (!Lamps[i].bFlicker)
+		{
+			C->SetIntensity(Lamps[i].Base);
+		}
 		if (C->MaxDrawDistance != Draw)
 		{
 			C->SetMaxDrawDistance(Draw);

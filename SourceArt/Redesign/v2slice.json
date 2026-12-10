@@ -43,7 +43,6 @@
    "SM_V2Slice_Facing_4_2"
   ],
   "scatter": [
-   "SM_V2Slice_Scatter_0_0",
    "SM_V2Slice_Scatter_0_1",
    "SM_V2Slice_Scatter_0_2",
    "SM_V2Slice_Scatter_1_0",
@@ -160,6 +159,20 @@
    "SM_V2Slice_Ferns_3_0",
    "SM_V2Slice_Ferns_3_1",
    "SM_V2Slice_Ferns_3_2"
+  ],
+  "bushes": [
+   "SM_V2Slice_Bushes_0_0",
+   "SM_V2Slice_Bushes_0_1",
+   "SM_V2Slice_Bushes_0_2",
+   "SM_V2Slice_Bushes_1_0",
+   "SM_V2Slice_Bushes_1_1",
+   "SM_V2Slice_Bushes_1_2",
+   "SM_V2Slice_Bushes_2_0",
+   "SM_V2Slice_Bushes_2_1",
+   "SM_V2Slice_Bushes_2_2",
+   "SM_V2Slice_Bushes_3_0",
+   "SM_V2Slice_Bushes_3_1",
+   "SM_V2Slice_Bushes_3_2"
   ],
   "blockers": [
    "SM_V2Slice_Decor_Col"
@@ -282,20 +295,20 @@
   "Pebble": 4540,
   "Cobble": 1538,
   "CutBlock": 6,
-  "Grass": 16695,
-  "Weed": 167,
-  "TallGrass": 648,
-  "Fern": 196,
-  "Bluebell": 1203,
-  "WhiteFlower": 1143,
-  "Poppy": 396,
-  "Bush": 137
+  "Grass": 18988,
+  "Weed": 169,
+  "TallGrass": 754,
+  "Fern": 195,
+  "Bluebell": 1405,
+  "WhiteFlower": 1307,
+  "Poppy": 489,
+  "Bush": 108
  },
  "stats": {
   "blocks": 5627,
-  "things": 28520,
-  "quads": 757349,
-  "decor_blockers": 1993
+  "things": 31350,
+  "quads": 822853,
+  "decor_blockers": 1965
  },
  "focus": {
   "slice": [

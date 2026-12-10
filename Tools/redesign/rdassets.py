@@ -743,6 +743,10 @@ def build_bush(v=0):
     for k in range(2 + v):
         leaf_cluster(m, (r.uniform(-0.4, 0.4) * k, r.uniform(-0.4, 0.4) * k, 0.45 + 0.1 * k), (r.uniform(0.6, 0.95), r.uniform(0.6, 0.95), r.uniform(0.45, 0.65)), r,
                      cell=0.25, tint=np.array([0.95, 1.0, 0.9]) * r.uniform(0.85, 1.0), erode=0.3)
+    # (the style guide's rule for shrubs, 10 Dec 2026: "darker green tufts in the turf, never black dots, with a softened
+    # tapered foot and no shadow": a low wide skirt of leaves round the foot, eaten ragged, a little nearer the turf's
+    # own green, so the shrub grows out of the grass instead of standing on it as a block)
+    leaf_cluster(m, (0.0, 0.0, 0.06), (1.0 + 0.1 * v, 1.0 + 0.1 * v, 0.2), r, cell=0.25, tint=np.array([0.98, 1.0, 0.86]) * 0.97, erode=0.5)
     return m
 
 

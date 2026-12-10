@@ -198,6 +198,11 @@ private:
 		TWeakObjectPtr<UPointLightComponent> Light;
 		float Size = 1.f;           // 0.25 a small lantern .. 1 a big one (from the intensity it was built with)
 		float Radius0 = 480.f;
+		// (2026-12-10) a lamp built with a flicker light function (the redesign's lanterns, an instance a lamp): the
+		// function is taken off (some forty of them overran the light function atlas: "25 light(s) will skip light
+		// functions due to out of atlas slot") and the same flicker is laid on its strength here, near the camera
+		bool bFlicker = false;
+		float Phase = 0.f, Base = 0.f, Shown = -1.f;
 	};
 	TArray<FLamp> Lamps;
 	TSet<TWeakObjectPtr<UPointLightComponent>> LampsSeen;

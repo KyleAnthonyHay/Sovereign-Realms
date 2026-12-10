@@ -559,6 +559,26 @@ keeps a game open and `send "<console line>"`, `view`, `shot <name>` drive it.
 - **The fracture**: `Tools/fx/building_grid.py` (cell size, per-building overrides, the cap of fragments), then
   `Tools/ue/import_fx_breaks.py`, then `vl.FX.Break.Collections` in the editor.
 
+## 10 Dec 2026, after the owner's first test: the water, the shore, lamps, grass
+
+- **The water did not react to the hero**: a regression of 9 Dec. A water simulation woken for the first time was not
+  initialised again (only "dirty" ones were) and kept its plane 300 m under the map, so it took no point. Fixed
+  (`UVLNinja::Wake`: a simulation that lies on the ground is initialised again at every new height); the hero's way is
+  also read from where he was a frame ago; three points a wader; the wake shows plainly in `M_W2_Water`.
+  `Docs/UE59/WATER_GEN2.md`, "10 Dec 2026", has the whole of it with the river's continuous surface, the shore's taper,
+  the wash, the wet sand and the light on the bed.
+- **"Light Functions Atlas: 25 light(s) will skip light functions"**: the redesign's lanterns each had a flicker light
+  function of their own (an instance a lamp, for its phase), some forty of them against an atlas of sixteen. The game
+  now takes the function off every lamp it adopts and lays the same flicker on the lamp's strength itself, for the
+  lamps within 90 m of the camera (`UVLDayNight::TickLamps`, `vl.DN.Set LampFlicker`). Only the sun's cloud shadows
+  are a light function now.
+- **Grass on building ground** (Lanternwick Falls' slice, Highcliff Reach): the dressing kept everything off the
+  bases' building ground; now only stones and shrubs do (`rddress.scatter`'s `allow_soft`). Shrubs cast no shadow and
+  have a low ragged skirt of leaves at the foot (`rdassets.build_bush`; Highcliff's `NO_SHADOW`, a group of their own
+  in the slice).
+- A build break left by another commit of the day was fixed on the way (two console commands named `CmdMode` in one
+  unity file: `VLGraphics.cpp`'s is `CmdGfxMode`).
+
 ## Known limits and open items
 
 - FluidNinja's own Chaos reader paints nothing from our collections (above); the game feeds the chunks instead.

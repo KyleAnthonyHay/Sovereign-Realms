@@ -775,7 +775,10 @@ def ecology(G):
     # bigger trees in a clump's middle and deep in the forest; the edges thin out into small ones
     depth = np.maximum(core, smooth(csd, 4.0, 45.0)) * smooth(treeb0, 0.35, 0.8)
     edge = smooth(shadeb, 0.06, 0.22) * (1.0 - smooth(shadeb, 0.4, 0.7))        # the belt round a wood
-    openg = grass * (hard < 0.5) * (1.0 - smooth(shadeb, 0.3, 0.6))
+    # (10 Dec 2026, the owner: "the grass stops after a while ... we don't have to make it for where we expect to
+    # build": grass, tall grass and flowers grow on the towns' building ground too; trees, bushes and rocks keep off it)
+    hard_soft = np.maximum.reduce([sites, (pit < 3 * PIT_BENCH + 1.0) * 1.0, (pathd < PATH_WIDTH * 0.5 + 1.6) * 1.0, G["bed"] * 1.0, (bridge_d < 9.0) * 1.0, G["mine_mask"] * 1.0])
+    openg = grass * (hard_soft < 0.5) * (1.0 - smooth(shadeb, 0.3, 0.6))
     sunny = np.clip(0.5 + 2.0 * sunf, 0.0, 1.0)
     dry = 1.0 - wet
     verge = np.exp(-((pathd - PATH_WIDTH * 0.5 - 1.2) / 1.0) ** 2)

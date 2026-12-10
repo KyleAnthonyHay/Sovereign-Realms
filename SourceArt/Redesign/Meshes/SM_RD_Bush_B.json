@@ -1,15 +1,15 @@
 {
  "name": "SM_RD_Bush_B",
- "quads": 224,
+ "quads": 280,
  "slots": [
   "leaves"
  ],
  "collision": "none",
  "bounds": [
   [
-   -1.001,
+   -1.125,
    -1.162,
-   0.2
+   0.06
   ],
   [
    1.663,
