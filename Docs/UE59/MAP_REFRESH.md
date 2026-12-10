@@ -1,6 +1,8 @@
 # The map refresh: the best of each new map on all three (10 Dec 2026)
 
-SHARED BASE READY: (see the line added by the commit after the shared base's)
+SHARED BASE READY: 68ba8511
+
+(The Vale's work in progress, handed to its agent: ba20f39c. Start from HEAD.)
 
 The owner: "For the new gen maps, I'd like you to take the best visual things from each and incorporate them in each ...
 I like the vegetation from one map, like we got it down. Let's translate it to the others. If the river looks really nice
