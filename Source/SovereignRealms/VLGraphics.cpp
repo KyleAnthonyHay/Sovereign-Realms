@@ -438,7 +438,8 @@ namespace
 			}
 			bHardware = true;
 			Adapter = GRHIAdapterName;
-			bIntegrated = GRHIDeviceIsIntegrated;
+			// (Apple silicon's GPU is "integrated" too, and no weak one: on the Mac only its memory counts)
+			bIntegrated = GRHIDeviceIsIntegrated && !PLATFORM_MAC;
 			FTextureMemoryStats Stats;
 			RHIGetTextureMemoryStats(Stats);
 			int64 Bytes = Stats.GetTotalDeviceWorkingMemory();
