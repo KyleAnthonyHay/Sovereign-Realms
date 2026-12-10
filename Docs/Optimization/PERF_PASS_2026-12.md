@@ -89,4 +89,29 @@
   - **Highcliff Reach Bay/Water FP (V):** `48.0 fps (20.85 ms)` → **`55.7 fps (17.96 ms)`** (`-2.89 ms`, **+16.0% FPS**; `CharMove 5.49 → 2.33 ms`).
   - **Verification:** Visual screenshots pixel-identical across all views; 0 ensures, 0 errors, 0 NaNs, 0 VRAM exhausted warnings.
 
+### Pass 4 — FluidNinja Substep Cap & View Culling, Niagara FX Culling & Catapult Async Preload
+- **What changed:**
+  - **Prevent Niagara Fluids substep death-spiral (`Config/DefaultEngine.ini`):** Set `fx.Niagara.SystemSimulation.MaxTickSubsteps=1` in `[SystemSettings]`. `NinjaLiveCore` runs a 60 Hz fixed tick, so UE 5.9's default `MaxTickSubsteps=100` was executing 3–5 full fluid solves per container per slow frame (172+ GPU dispatches) while keeping full 60 Hz fluid simulation at ≥60 fps.
+  - **FluidNinja off-screen view culling & cached reflection (`VLNinja.h/.cpp`, `VLDestruction.cpp`):**
+    - Added `vl.Ninja.ViewCull 0|1` (default `1`) to pause active FluidNinja containers outside a generous camera view cone (`FOV * 0.58 + 22°` + bounds radius + 12–20 m pad, `0.35 s` hysteresis; water sims only pause when clearly behind the camera `Dot < -0.15`), along with their owned `FFire` source Niagara emitters, without parking or reinitializing their render targets.
+    - Cached `FProperty*` pointers on `UVLNinja` (`PropRTVelDen`, `PropRTPainter`, `PropRTPressure`, `PropOutputMat`, `PropSimPos`, `PropAccum`) instead of calling `FindPropertyByName` every frame.
+    - Skipped `Ninja->Point(...)` fire feed writes in `VLDestruction::TickPatches` when a fire container is paused off-screen (`IsFireActive`); biased waterfall container selection toward waterfalls in front of the camera and switched `TickWater` troop scan to `DistSquared`.
+  - **Niagara loop & burst view culling (`VLFX.h/.cpp`, `VLWaterGen2.h/.cpp`):**
+    - Added `vl.Opt.FxCull 0|1` (default `1`) in `UVLFX` to pause/hide looping Niagara emitters (`NS_Fire_Small`, `NS_Fire_Medium`, `NS_Smoke_Column`, `NS_Chimney_Smoke`, `NS_Blaze_Embers`) outside the camera view cone or beyond `K.Reach * vl.FX.Distance` (checked every `0.15 s`), and cull distant off-screen `Burst()` spawns (`>15 m`).
+    - Guarded redundant per-frame `SetAttenuationRadius` / `SetLightFalloffExponent` calls in `TickFireLights`.
+    - Frustum-culled distant waterfall `FallSpray`/`FallMist` loops in `UVLWaterGen2::TickFalls` and skipped off-screen `NS_W2_Ripple`/`Step`/`Enter` troop splash spawns in `TickTroops`.
+  - **Eliminate first catapult impact hitch & building slump mobility spam (`VLCatapult.h/.cpp`, `VLBattle.cpp`):**
+    - Added `UVLSiege::OnWorldBeginPlay` to asynchronously preload all 8 `/Game/FX/catapult/NS_Cat_*` Niagara systems and 7 fragment/projectile static meshes via `LoadPackageAsync`, removing the 450–468 ms `FlushAsyncLoading` stall on the first catapult hit.
+    - Set `RootComponent->SetMobility(EComponentMobility::Movable)` once before slumping non-section buildings in `VLBattle.cpp`, eliminating 100+ per-frame `Mobility has to be Movable` warnings on `L_Highcliff`.
+- **Measured gain (Editor `-game`, 1920×1080, High, Uncapped, Pass 3 `p3_ed` → Pass 4 `p4_ed`):**
+  - `Exclusive/GameThread/Effects`: **`-27%` to `-63%`** across all 5 views (`valley2_overhead` `3.70 → 2.70 ms`, `valley2_fp` `2.53 → 1.40 ms`, `highcliff_overhead` `2.92 → 2.14 ms`, `highcliff_fp` `2.70 → 1.78 ms`, `highcliff_bay_fp` `2.66 → 0.98 ms`).
+  - **Lanternwick Falls Overhead:** `29.5 fps (33.88 ms)` → **`31.3 fps (31.95 ms)`** (`-1.93 ms`, `RT 17.29 → 16.07 ms`, `GPU 20.39 → 18.73 ms`, worst spike **`468.6 → 211.3 ms`**, 1%-low **`6.7 → 10.2 fps`**).
+  - **Lanternwick Falls FP (V):** `56.2 → 53.0 fps` (`17.79 → 18.87 ms` due to `+2.38 ms` battle-RNG troop movement proximity in that sample; `Effects 2.53 → 1.40 ms`, `RT 11.50 → 10.87 ms`, `GPU 12.83 → 12.55 ms`, `EndOfFrameUpdates 1.24 → 0.98 ms`).
+  - **Highcliff Reach Overhead:** `38.9 fps (25.72 ms)` → **`40.9 fps (24.43 ms)`** (`-1.29 ms`, `GPU 11.89 → 11.28 ms`, worst spike **`447.8 → 199.4 ms`**, 1%-low **`7.5 → 11.8 fps`**).
+  - **Highcliff Reach FP (V):** `51.5 fps (19.42 ms)` → **`54.6 fps (18.31 ms)`** (`-1.11 ms`, `GPU 7.67 → 7.05 ms`, worst `45.9 → 39.0 ms`, 1%-low `28.9 fps`).
+  - **Highcliff Reach Bay/Water FP (V):** `55.7 fps (17.96 ms)` → **`69.4 fps (14.42 ms)`** (`-3.54 ms`, **+24.6% FPS**, `RT 10.52 → 9.20 ms`, `GPU 5.89 → 5.24 ms`, `DC 1,978 → 1,374`, 1%-low `37.6 fps`).
+  - **Verification:** Visual screenshots confirm roaring FluidNinja fires, smoke plumes, waterfall spray, and water ripples intact; 0 ensures, 0 errors, 0 NaNs, 0 VRAM exhausted warnings, `L_Highcliff` VSM overflows `0`.
+
+
+
 

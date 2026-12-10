@@ -122,6 +122,11 @@ private:
 	TArray<double> LiveUntil[int32(EVLFx::Count)];
 	UPROPERTY()
 	TArray<TObjectPtr<UNiagaraComponent>> Loops;
+	TArray<uint8> LoopKinds;
+	TArray<uint8> LoopCulled;
+	float LoopCullClock = 0.f;
+	void RemoveLoopAtSwap(int32 Index);
+	void TickLoopCulling(float DeltaSeconds);
 	int32 Shown[int32(EVLFx::Count)] = {};
 	int32 LeftOut[int32(EVLFx::Count)] = {};
 	int32 Alternate[int32(EVLFx::Count)] = {};

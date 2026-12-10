@@ -95,10 +95,10 @@ private:
 	};
 
 	bool Load();
-	bool Eye(FVector& Out) const;
+	bool Eye(FVector& Out, FVector& OutFwd, float& OutCosCone) const;
 	void FindFalls();
-	void TickFalls(const FVector& EyeAt);
-	void TickTroops(float Dt, const FVector& EyeAt);
+	void TickFalls(const FVector& EyeAt, const FVector& EyeFwd, float CosCone);
+	void TickTroops(float Dt, const FVector& EyeAt, const FVector& EyeFwd, float CosCone);
 	void TickSims(float Dt, const FVector& EyeAt);
 	void PlaceLegs(const FVector& EyeAt);
 	AActor* GetHolder();

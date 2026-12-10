@@ -52,6 +52,7 @@ namespace
 	TAutoConsoleVariable<float> CVarWaterStrength(TEXT("vl.Ninja.Water.Strength"), 1.f, TEXT("scales how strongly a water simulation shows in the water (its foam, the tilt of the surface)"));
 	TAutoConsoleVariable<int32> CVarSrcHide(TEXT("vl.Ninja.SrcHide"), 3, TEXT("how a particle source's own sprites (the product's demo aid) are kept out of sight: 0 they are shown, 1 the component draws nothing (SetRenderingEnabled), 2 the component is invisible, 3 its sprites are of size 0 where the source has that parameter, else as 1"));
 	TAutoConsoleVariable<float> CVarNightDim(TEXT("vl.Ninja.NightDim"), 0.72f, TEXT("how much of its brightness dust and smoke lose at night (their materials are unlit); 0: none"));
+	TAutoConsoleVariable<int32> CVarViewCull(TEXT("vl.Ninja.ViewCull"), 1, TEXT("1: pause running FluidNinja containers while outside the camera view cone (resuming seamlessly without reinit when looked at); 0: off"));
 
 	const TCHAR* TemplateLevel = TEXT("/Game/FX/ninja/L_NinjaSetups");
 	// (the one asset of the product named here: the channel its simulations read points from. The template level's
@@ -305,6 +306,40 @@ bool UVLNinja::Eye(FVector& Out, bool& bOutOnFoot) const
 	return true;
 }
 
+bool UVLNinja::EyeCone(FVector& Out, FVector& OutFwd, float& OutCosCone, bool& bOutOnFoot) const
+{
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		return false;
+	}
+	Out = PC->PlayerCameraManager->GetCameraLocation();
+	OutFwd = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	const float Fov = PC->PlayerCameraManager->GetFOVAngle();
+	OutCosCone = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Fov * 0.58f + 22.f, 55.f, 82.f)));
+	const AVLKing* Hero = Cast<AVLKing>(PC->GetPawn());
+	bOutOnFoot = Hero && Hero->IsHeroMode() && !Hero->IsCommandMode();
+	return true;
+}
+
+void UVLNinja::CacheCompProps(const UClass* CompClass) const
+{
+	if (!CompClass || CompClass == CachedCompClass)
+	{
+		return;
+	}
+	CachedCompClass = CompClass;
+	PropRTVelDen = CastField<FObjectProperty>(CompClass->FindPropertyByName(TEXT("RT_VelocityDensity")));
+	PropRTPainter = CastField<FObjectProperty>(CompClass->FindPropertyByName(TEXT("RT_Painter")));
+	PropRTPressure = CastField<FObjectProperty>(CompClass->FindPropertyByName(TEXT("RT_PressureDivergence")));
+	PropOutputMat = CastField<FObjectProperty>(CompClass->FindPropertyByName(TEXT("MI_Output")));
+	const FStructProperty* SimPosP = CastField<FStructProperty>(CompClass->FindPropertyByName(TEXT("SimulationPosition")));
+	PropSimPos = (SimPosP && SimPosP->Struct == TBaseStructure<FVector>::Get()) ? SimPosP : nullptr;
+	const FNumericProperty* AccP = CastField<FNumericProperty>(CompClass->FindPropertyByName(TEXT("DensityAccumulation")));
+	PropAccum = (AccP && AccP->IsFloatingPoint()) ? AccP : nullptr;
+}
+
 int32 UVLNinja::Budget(bool bOnFoot) const
 {
 	const UVLNinjaSettings* S = GetDefault<UVLNinjaSettings>();
@@ -326,6 +361,8 @@ void UVLNinja::EndSource(UNiagaraComponent* Source)
 	// (stopped now, and no longer waited for: its component goes back to Niagara's pool and may be another's soon)
 	if (Source)
 	{
+		Source->SetComponentTickEnabled(true);
+		Source->SetPaused(false);
 		Source->Deactivate();
 		Loops.RemoveAll([Source](const FLoop& L) { return L.Comp.Get() == Source; });
 	}
@@ -480,6 +517,8 @@ void UVLNinja::Park(FSim& S)
 	S.bDirty = S.bDirty || (S.Handle != 0 && !(S.bFading && S.Left <= 0.2f));
 	S.Handle = 0;
 	S.Left = 0.f;
+	S.bViewPaused = false;
+	S.OutOfViewSec = 0.f;
 	if (AActor* A = S.Actor.Get())
 	{
 		A->SetActorHiddenInGame(true);
@@ -495,13 +534,23 @@ void UVLNinja::Park(FSim& S)
 
 void UVLNinja::Wake(FSim& S, const FVector& At)
 {
+	S.bViewPaused = false;
+	S.OutOfViewSec = 0.f;
 	if (AActor* A = S.Actor.Get())
 	{
 		A->SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
 		A->SetActorTickEnabled(true);
 		if (UNiagaraComponent* C = S.Comp.Get())
 		{
-			WriteNumber(C, TEXT("DensityAccumulation"), S.Accumulation);        // (its own persistence again, after a fade)
+			CacheCompProps(C->GetClass());
+			if (PropAccum)
+			{
+				PropAccum->SetFloatingPointPropertyValue(PropAccum->ContainerPtrToValuePtr<void>(C), S.Accumulation);
+			}
+			else
+			{
+				WriteNumber(C, TEXT("DensityAccumulation"), S.Accumulation);        // (its own persistence again, after a fade)
+			}
 			S.bFading = false;
 			C->SetComponentTickEnabled(true);
 			C->SetPaused(false);
@@ -516,9 +565,8 @@ void UVLNinja::Wake(FSim& S, const FVector& At)
 			{
 				S.InitZ = float(At.Z);
 				C->ReinitializeSystem();
-				for (const TCHAR* Target : { TEXT("RT_Painter"), TEXT("RT_VelocityDensity"), TEXT("RT_PressureDivergence") })
+				for (const FObjectProperty* P : { PropRTPainter, PropRTVelDen, PropRTPressure })
 				{
-					const FObjectProperty* P = CastField<FObjectProperty>(C->GetClass()->FindPropertyByName(Target));
 					if (UTextureRenderTarget2D* RT = P ? Cast<UTextureRenderTarget2D>(P->GetObjectPropertyValue_InContainer(C)) : nullptr)
 					{
 						UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0.f, 0.f, 0.f, 0.f));
@@ -831,8 +879,12 @@ void UVLNinja::WriteBursts(UWorld* World, ELevelTick TickType, float DeltaSecond
 UMaterialInstanceDynamic* UVLNinja::OutputMaterial(const FSim& S) const
 {
 	const UNiagaraComponent* C = S.Comp.Get();
-	const FObjectProperty* P = C ? CastField<FObjectProperty>(C->GetClass()->FindPropertyByName(TEXT("MI_Output"))) : nullptr;
-	return P ? Cast<UMaterialInstanceDynamic>(P->GetObjectPropertyValue_InContainer(C)) : nullptr;
+	if (!C)
+	{
+		return nullptr;
+	}
+	CacheCompProps(C->GetClass());
+	return PropOutputMat ? Cast<UMaterialInstanceDynamic>(PropOutputMat->GetObjectPropertyValue_InContainer(C)) : nullptr;
 }
 
 void UVLNinja::Tint(int32 Handle, const FLinearColor& Dense, const FLinearColor& Thin)
@@ -1278,9 +1330,10 @@ void UVLNinja::TickWater(float DeltaSeconds)
 {
 	UVLWaterLook* Look = UVLWaterLook::Get(this);
 	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
-	FVector EyeAt = FVector::ZeroVector;
+	FVector EyeAt = FVector::ZeroVector, EyeFwd = FVector::ForwardVector;
+	float CosCone = -1.f;
 	bool bOnFoot = false;
-	const bool bOn = OwnsWaterPlaces() && Look && Eye(EyeAt, bOnFoot);
+	const bool bOn = OwnsWaterPlaces() && Look && EyeCone(EyeAt, EyeFwd, CosCone, bOnFoot);
 	// ---- what disturbs the water near the camera: wading troops (the second-generation water's own rule: water over
 	// the feet, as deep as wading goes, on the move) and boats under way (their bow, their beam, their stern)
 	struct FDisturber
@@ -1307,6 +1360,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		// (how far: the settings' metres by the Graphics preset's share of FluidNinja's reach, vl.Ninja.Distance)
 		const float Share = FMath::Clamp(CVarDistance.GetValueOnGameThread(), 0.25f, 2.f);
 		const float WadeReach = Set->WadeDistance * 100.f * Share, BoatReach = Set->BoatDistance * 100.f * Share;
+		const double WadeReachSq = FMath::Square(double(WadeReach));
 		if (Battle && Grid && Grid->IsBuilt())
 		{
 			for (const AVLKing* Unit : Battle->AllUnits())
@@ -1316,11 +1370,12 @@ void UVLNinja::TickWater(float DeltaSeconds)
 					continue;
 				}
 				const FVector Feet = Unit->GetFeet();
-				const float Far = float(FVector::Dist(EyeAt, Feet));
-				if (Far > WadeReach)
+				const double FarSq = FVector::DistSquared(EyeAt, Feet);
+				if (FarSq > WadeReachSq)
 				{
 					continue;
 				}
+				const float Far = float(FMath::Sqrt(FarSq));
 				const float Water = Grid->WaterLevelAt(Feet);
 				const float Depth = Water - float(Feet.Z);
 				if (Depth < 5.f || Depth > 140.f)
@@ -1607,11 +1662,12 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		}
 		W.Level = FMath::FInterpConstantTo(W.Level, (W.Idle < Set->WaterLinger && i < Places) ? 1.f : 0.f, DeltaSeconds, W.Idle > 0.f ? 0.5f : 1.5f);
 		const UNiagaraComponent* C = S->Comp.Get();
-		const FObjectProperty* P = C ? CastField<FObjectProperty>(C->GetClass()->FindPropertyByName(TEXT("RT_VelocityDensity"))) : nullptr;
-		UTexture* Target = P ? Cast<UTexture>(P->GetObjectPropertyValue_InContainer(C)) : nullptr;
+		if (C) { CacheCompProps(C->GetClass()); }
+		UTexture* Target = (C && PropRTVelDen) ? Cast<UTexture>(PropRTVelDen->GetObjectPropertyValue_InContainer(C)) : nullptr;
 		// (where the simulation's buffers really are: the Blueprint's own word for it)
 		FVector Middle = W.At;
-		ReadVector(C, TEXT("SimulationPosition"), Middle);
+		if (C && PropSimPos) { Middle = *PropSimPos->ContainerPtrToValuePtr<FVector>(C); }
+		else { ReadVector(C, TEXT("SimulationPosition"), Middle); }
 		const float Strength = W.Level * Set->WaterStrength * FMath::Max(CVarWaterStrength.GetValueOnGameThread(), 0.f);
 		Look->SetSimPatch(i, (Target && Strength > 0.01f) ? Target : nullptr, FLinearColor(float(Middle.X) - W.Half, float(Middle.Y) - W.Half, 0.5f / W.Half, 0.5f / W.Half), Strength, W.bSea ? 2 : 1);
 		if (W.Level <= 0.f && W.Idle > Set->WaterLinger)
@@ -1690,7 +1746,14 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		}
 		const float Reach = Set->FallMistDistance * 100.f;
 		All.RemoveAll([&](const FVLFall& F) { return F.Height < 50.f || FVector::DistSquared(EyeAt, F.Foot) > FMath::Square(Reach); });
-		All.Sort([&](const FVLFall& A, const FVLFall& B) { return FVector::DistSquared(EyeAt, A.Foot) < FVector::DistSquared(EyeAt, B.Foot); });
+		auto FallScore = [&](const FVLFall& F)
+		{
+			const FVector To = F.Foot - EyeAt;
+			const double DSq = To.SizeSquared();
+			const bool bFront = FVector::DotProduct(To, EyeFwd) >= 0.0;
+			return bFront ? DSq : DSq * 4.0;
+		};
+		All.Sort([&](const FVLFall& A, const FVLFall& B) { return FallScore(A) < FallScore(B); });
 		All.SetNum(FMath::Min(All.Num(), FMath::Max(bOnFoot ? Set->MaxFallsOnFoot : Set->MaxFalls, 0)), EAllowShrinking::No);
 		// those no longer among the nearest (the camera moved on), or whose simulations were taken back
 		for (int32 i = FallSetups.Num() - 1; i >= 0; --i)
@@ -1948,6 +2011,17 @@ bool UVLNinja::HasFlames(int32 Fire) const
 	return F && F->Flame != 0;
 }
 
+bool UVLNinja::IsFireActive(int32 Fire) const
+{
+	const FFire* F = Fire != 0 ? Fires.FindByPredicate([Fire](const FFire& X) { return X.Id == Fire; }) : nullptr;
+	if (!F || F->Flame == 0)
+	{
+		return false;
+	}
+	const FSim* S = Sims.FindByPredicate([H = F->Flame](const FSim& X) { return X.Handle == H; });
+	return S && !S->bViewPaused;
+}
+
 void UVLNinja::StopFire(int32& Fire)
 {
 	const int32 i = Fire != 0 ? Fires.IndexOfByPredicate([Fire](const FFire& X) { return X.Id == Fire; }) : INDEX_NONE;
@@ -2188,6 +2262,11 @@ void UVLNinja::Tick(float DeltaSeconds)
 			}
 		}
 	}
+	const bool bViewCull = CVarViewCull.GetValueOnGameThread() != 0;
+	FVector ViewAt = FVector::ZeroVector, ViewFwd = FVector::ForwardVector;
+	float ViewCos = -1.f;
+	bool bViewOnFoot = false;
+	const bool bHasView = bViewCull && EyeCone(ViewAt, ViewFwd, ViewCos, bViewOnFoot);
 	for (FSim& S : Sims)
 	{
 		if (S.Handle != 0)
@@ -2197,12 +2276,68 @@ void UVLNinja::Tick(float DeltaSeconds)
 			if (bFade != S.bFading)
 			{
 				S.bFading = bFade;
-				WriteNumber(S.Comp.Get(), TEXT("DensityAccumulation"), bFade ? FMath::Min(S.Accumulation, FadeAccumulation) : S.Accumulation);
+				if (UNiagaraComponent* C = S.Comp.Get())
+				{
+					CacheCompProps(C->GetClass());
+					const double Val = bFade ? FMath::Min(S.Accumulation, FadeAccumulation) : S.Accumulation;
+					if (PropAccum) { PropAccum->SetFloatingPointPropertyValue(PropAccum->ContainerPtrToValuePtr<void>(C), Val); }
+					else { WriteNumber(C, TEXT("DensityAccumulation"), Val); }
+				}
 			}
 			S.Left -= DeltaSeconds;
 			if (S.Left <= 0.f || !S.Actor.IsValid())
 			{
 				Park(S);
+				continue;
+			}
+			// Pause FluidNinja containers outside the camera view cone without parking/reinitializing them, so
+			// off-screen fires and waterfalls cost zero GT/RT/GPU while resuming seamlessly before entering view.
+			if (AActor* A = S.Actor.Get())
+			{
+				bool bWantPause = false;
+				if (bHasView)
+				{
+					const bool bWater = S.Kind == EVLNinjaSim::Water || S.Kind == EVLNinjaSim::Sea;
+					const double Radius = double(FMath::Max(float(S.Extent.X), 600.f)) * (bWater ? 1.6 : 1.5) + (bWater ? 2000.0 : 1200.0);
+					const double CosLimit = bWater ? -0.15 : double(ViewCos);
+					const FVector To = A->GetActorLocation() - ViewAt;
+					const double DistSq = To.SizeSquared();
+					const bool bInView = (DistSq <= Radius * Radius) || (FVector::DotProduct(To, ViewFwd) >= FMath::Sqrt(DistSq) * CosLimit - Radius);
+					if (bInView)
+					{
+						S.OutOfViewSec = 0.f;
+					}
+					else
+					{
+						S.OutOfViewSec += DeltaSeconds;
+						bWantPause = S.OutOfViewSec > 0.35f;
+					}
+				}
+				else
+				{
+					S.OutOfViewSec = 0.f;
+				}
+				if (bWantPause != S.bViewPaused)
+				{
+					S.bViewPaused = bWantPause;
+					A->SetActorTickEnabled(!bWantPause);
+					if (UNiagaraComponent* C = S.Comp.Get())
+					{
+						C->SetComponentTickEnabled(!bWantPause);
+						C->SetPaused(bWantPause);
+					}
+					for (const FFire& F : Fires)
+					{
+						if (F.Smoke == S.Handle)
+						{
+							if (UNiagaraComponent* Src = F.SmokeSrc.Get()) { Src->SetComponentTickEnabled(!bWantPause); Src->SetPaused(bWantPause); }
+						}
+						if (F.Flame == S.Handle)
+						{
+							if (UNiagaraComponent* Src = F.FlameSrc.Get()) { Src->SetComponentTickEnabled(!bWantPause); Src->SetPaused(bWantPause); }
+						}
+					}
+				}
 			}
 		}
 	}

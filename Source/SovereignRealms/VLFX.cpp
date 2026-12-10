@@ -21,6 +21,24 @@ namespace
 	// (2026-12-05: 16 of their own, however far; it was 8, taken out of the torches' 20, and none beyond 400 m of the camera:
 	// from the overview a burning town lit nothing)
 	TAutoConsoleVariable<int32> CVarFxFireLights(TEXT("vl.FX.FireLights"), 16, TEXT("how many fires, those nearest the camera (and in front of it) however far, light their surroundings (a point light each, no shadows); a budget of their own, not the torches'"));
+	TAutoConsoleVariable<int32> CVarFxCull(TEXT("vl.Opt.FxCull"), 1, TEXT("1: pause looping Niagara components and skip one-shot bursts outside the camera view cone or beyond their reach; 0: off"));
+
+	bool CameraViewCone(const UWorld* World, FVector& OutEye, FVector& OutFwd, float& OutCosCone)
+	{
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		if (!PC)
+		{
+			return false;
+		}
+		FRotator Rot;
+		PC->GetPlayerViewPoint(OutEye, Rot);
+		OutFwd = Rot.Vector();
+		const float Fov = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
+		// generous horizontal-diagonal + 22 deg margin so effects wake well before entering screen edges
+		const float HalfConeDeg = FMath::Clamp(Fov * 0.58f + 22.f, 55.f, 82.f);
+		OutCosCone = FMath::Cos(FMath::DegreesToRadians(HalfConeDeg));
+		return true;
+	}
 
 	struct FVLFxKind
 	{
@@ -130,6 +148,69 @@ int32 UVLFX::NumLiveBursts() const
 	return N;
 }
 
+void UVLFX::RemoveLoopAtSwap(int32 Index)
+{
+	Loops.RemoveAtSwap(Index, EAllowShrinking::No);
+	LoopKinds.RemoveAtSwap(Index, EAllowShrinking::No);
+	LoopCulled.RemoveAtSwap(Index, EAllowShrinking::No);
+}
+
+void UVLFX::TickLoopCulling(float DeltaSeconds)
+{
+	LoopCullClock -= DeltaSeconds;
+	if (LoopCullClock > 0.f || Loops.Num() == 0)
+	{
+		return;
+	}
+	LoopCullClock = 0.15f;
+	const bool bCullOn = CVarFxCull.GetValueOnGameThread() != 0;
+	FVector Eye = FVector::ZeroVector, Fwd = FVector::ForwardVector;
+	float CosCone = -1.f;
+	const bool bHasEye = bCullOn && CameraViewCone(GetWorld(), Eye, Fwd, CosCone);
+	const float DistScale = FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f);
+	constexpr double Pad = 1500.0;
+	constexpr double PadSq = Pad * Pad;
+	for (int32 i = 0; i < Loops.Num(); ++i)
+	{
+		UNiagaraComponent* C = Loops[i];
+		if (!IsValid(C))
+		{
+			continue;
+		}
+		bool bWant = true;
+		if (bHasEye)
+		{
+			const EVLFx Kind = EVLFx(LoopKinds[i]);
+			const double Reach = double(KindOf(Kind).Reach * DistScale);
+			const FVector To = C->GetComponentLocation() - Eye;
+			const double DistSq = To.SizeSquared();
+			if (DistSq > Reach * Reach)
+			{
+				bWant = false;
+			}
+			else if (DistSq > PadSq)
+			{
+				const double Dist = FMath::Sqrt(DistSq);
+				bWant = FVector::DotProduct(To, Fwd) >= Dist * double(CosCone) - Pad;
+			}
+		}
+		if (!bWant && !LoopCulled[i])
+		{
+			LoopCulled[i] = 1;
+			C->SetPaused(true);
+			C->SetComponentTickEnabled(false);
+			C->SetVisibility(false, false);
+		}
+		else if (bWant && LoopCulled[i])
+		{
+			LoopCulled[i] = 0;
+			C->SetVisibility(true, false);
+			C->SetComponentTickEnabled(true);
+			C->SetPaused(false);
+		}
+	}
+}
+
 void UVLFX::Tick(float DeltaSeconds)
 {
 	const UWorld* World = GetWorld();
@@ -142,7 +223,14 @@ void UVLFX::Tick(float DeltaSeconds)
 	{
 		LiveUntil[i].RemoveAllSwap([Now](double T) { return T <= Now; }, EAllowShrinking::No);
 	}
-	Loops.RemoveAllSwap([](const TObjectPtr<UNiagaraComponent>& C) { return !IsValid(C); }, EAllowShrinking::No);
+	for (int32 i = Loops.Num() - 1; i >= 0; --i)
+	{
+		if (!IsValid(Loops[i]))
+		{
+			RemoveLoopAtSwap(i);
+		}
+	}
+	TickLoopCulling(DeltaSeconds);
 	TickFireLights(DeltaSeconds);
 }
 
@@ -326,8 +414,15 @@ void UVLFX::TickFireLights(float DeltaSeconds)
 		Lamp->SetIntensity(Strength * (L.bFluid ? VLDNTune(TEXT("FluidFireLight"), 1.35f) : 1.f) * FMath::Sqrt(L.Size) * L.Level * F);
 		VLFireLampLook(Lamp, bInvSq, Kelvin > 0.f ? Kelvin + 130.f * Flick : 0.f, L.bFluid ? VLFireColor(VLDNTune(TEXT("FluidFireG"), 0.66f), VLDNTune(TEXT("FluidFireB"), 0.36f), Flick * 0.5f)
 			: VLFireColor(VLDNTune(TEXT("FireG"), 0.26f), VLDNTune(TEXT("FireB"), 0.06f), Flick));
-		Lamp->SetAttenuationRadius(Radius * FMath::Sqrt(L.Size));
-		Lamp->SetLightFalloffExponent(Falloff);
+		const float WantRadius = Radius * FMath::Sqrt(L.Size);
+		if (!FMath::IsNearlyEqual(Lamp->AttenuationRadius, WantRadius, 0.5f))
+		{
+			Lamp->SetAttenuationRadius(WantRadius);
+		}
+		if (!FMath::IsNearlyEqual(Lamp->LightFalloffExponent, Falloff, 0.01f))
+		{
+			Lamp->SetLightFalloffExponent(Falloff);
+		}
 		Lamp->SetWorldLocation(L.At + VLFireWander(Clock, FMath::Frac(L.Seed * 0.0311f)) * Wander * FMath::Sqrt(L.Size));
 		// (a very faint warm haze in the smoke over it, at night only)
 		if (HazeSize > 0.f && Night > 0.05f)
@@ -360,10 +455,18 @@ bool UVLFX::Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation, float
 	{
 		return false;
 	}
-	// by distance, by the cap of its kind, by this frame's budget
+	// by distance, view cone, cap of its kind, and this frame's budget
 	const float Reach = K.Reach * FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f);
-	const float Far = ViewDistance(At);
+	FVector Eye = FVector::ZeroVector, Fwd = FVector::ForwardVector;
+	float CosCone = -1.f;
+	const bool bHasEye = CameraViewCone(World, Eye, Fwd, CosCone);
+	const FVector To = At - Eye;
+	const float Far = bHasEye ? float(To.Size()) : ViewDistance(At);
 	bool bShow = Far <= Reach;
+	if (bShow && bHasEye && CVarFxCull.GetValueOnGameThread() != 0 && Far > 1500.f)
+	{
+		bShow = FVector::DotProduct(To, Fwd) >= double(Far) * double(CosCone) - 1200.0;
+	}
 	if (bShow && K.bThin && Far > Reach * 0.5f)
 	{
 		bShow = (++Alternate[i] & 1) != 0;
@@ -433,7 +536,12 @@ UNiagaraComponent* UVLFX::StartLoop(EVLFx Kind, const FVector& At, float Scale, 
 	if (C)
 	{
 		C->SetVariableFloat(TEXT("Scale"), Scale);
+		C->SetVisibility(true, false);
+		C->SetComponentTickEnabled(true);
+		C->SetPaused(false);
 		Loops.Add(C);
+		LoopKinds.Add(uint8(Kind));
+		LoopCulled.Add(0);
 		++Shown[i];
 	}
 	return C;
@@ -443,9 +551,17 @@ void UVLFX::StopLoop(UNiagaraComponent*& Loop)
 {
 	if (UNiagaraComponent* C = Loop)
 	{
-		Loops.RemoveSingleSwap(C);
+		const int32 Idx = Loops.IndexOfByKey(C);
+		if (Idx != INDEX_NONE)
+		{
+			RemoveLoopAtSwap(Idx);
+		}
 		if (IsValid(C))
 		{
+			// Restore active state before returning to the pool so pooled reuse never inherits a culled/paused state.
+			C->SetVisibility(true, false);
+			C->SetComponentTickEnabled(true);
+			C->SetPaused(false);
 			C->ReleaseToPool();         // (still running: it stops spawning, and goes back when its last particle is gone)
 		}
 	}

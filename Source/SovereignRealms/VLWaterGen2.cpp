@@ -168,7 +168,7 @@ bool UVLWaterGen2::Load()
 	return bLoaded;
 }
 
-bool UVLWaterGen2::Eye(FVector& Out) const
+bool UVLWaterGen2::Eye(FVector& Out, FVector& OutFwd, float& OutCosCone) const
 {
 	const UWorld* World = GetWorld();
 	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
@@ -177,6 +177,9 @@ bool UVLWaterGen2::Eye(FVector& Out) const
 		return false;
 	}
 	Out = PC->PlayerCameraManager->GetCameraLocation();
+	OutFwd = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	const float Fov = PC->PlayerCameraManager->GetFOVAngle();
+	OutCosCone = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Fov * 0.58f + 22.f, 55.f, 82.f)));
 	return true;
 }
 
@@ -244,7 +247,7 @@ void UVLWaterGen2::FindFalls()
 	UE_LOG(LogSovereignRealms, Log, TEXT("water2: %d fall(s) marked in this level"), Falls.Num());
 }
 
-void UVLWaterGen2::TickFalls(const FVector& EyeAt)
+void UVLWaterGen2::TickFalls(const FVector& EyeAt, const FVector& EyeFwd, float CosCone)
 {
 	const float Near = CVarFallDist.GetValueOnGameThread() * 100.f;
 	const bool bAny = CVarOn.GetValueOnGameThread() != 0;
@@ -255,7 +258,15 @@ void UVLWaterGen2::TickFalls(const FVector& EyeAt)
 		// (2026-12-09, the owner: "keep the existing Niagara fall systems only as the cheap distant fallback": a fall that
 		// has its FluidNinja setup, UVLNinja::HasFall, shows none of these)
 		const UVLNinja* Ninja = UVLNinja::Get(this);
-		const bool bWant = bAny && FVector::DistSquared(EyeAt, F.At) < FMath::Square(bBig ? Near * 2.f : Near) && !(Ninja && Ninja->HasFall(F.At));
+		const FVector To = F.At - EyeAt;
+		const double DistSq = To.SizeSquared();
+		const double MaxR = double(bBig ? Near * 2.f : Near);
+		bool bWant = bAny && DistSq < MaxR * MaxR && !(Ninja && Ninja->HasFall(F.At));
+		if (bWant && DistSq > FMath::Square(3500.0))
+		{
+			const double Dist = FMath::Sqrt(DistSq);
+			bWant = FVector::DotProduct(To, EyeFwd) >= Dist * double(CosCone) - 2500.0;
+		}
 		if (bWant && !F.Spray.IsValid())
 		{
 			// (the systems are drawn for a fall a metre high and six wide: the component is scaled to this one's width
@@ -280,7 +291,7 @@ void UVLWaterGen2::TickFalls(const FVector& EyeAt)
 	}
 }
 
-void UVLWaterGen2::TickTroops(float Dt, const FVector& EyeAt)
+void UVLWaterGen2::TickTroops(float Dt, const FVector& EyeAt, const FVector& EyeFwd, float CosCone)
 {
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	const UVLGrid* Grid = UVLGrid::Get(this);
@@ -314,7 +325,8 @@ void UVLWaterGen2::TickTroops(float Dt, const FVector& EyeAt)
 			continue;
 		}
 		++WadingNow;
-		const float Dist = float(FVector::Dist(EyeAt, Feet));
+		const FVector To = Feet - EyeAt;
+		const float Dist = float(To.Size());
 		if (Dist > Reach[2])
 		{
 			continue;
@@ -323,6 +335,10 @@ void UVLWaterGen2::TickTroops(float Dt, const FVector& EyeAt)
 		if (Dist < SimReach)
 		{
 			NearWaders.Add(At);
+		}
+		if (Dist > 1400.f && FVector::DotProduct(To, EyeFwd) < double(Dist) * double(CosCone) - 800.0)
+		{
+			continue;
 		}
 		const FVector Vel = Unit->GetVelocity();
 		const float Speed = float(Vel.Size2D());
@@ -519,9 +535,10 @@ void UVLWaterGen2::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	UWorld* World = GetWorld();
-	FVector EyeAt;
+	FVector EyeAt, EyeFwd;
+	float CosCone = -1.f;
 	// (the systems are loaded once the level has run a moment, not at its first frame)
-	if (!World || World->IsPaused() || DeltaTime <= 0.f || !World->HasBegunPlay() || World->GetTimeSeconds() < 1.5f || !Eye(EyeAt) || !Load())
+	if (!World || World->IsPaused() || DeltaTime <= 0.f || !World->HasBegunPlay() || World->GetTimeSeconds() < 1.5f || !Eye(EyeAt, EyeFwd, CosCone) || !Load())
 	{
 		return;
 	}
@@ -533,8 +550,8 @@ void UVLWaterGen2::Tick(float DeltaTime)
 	if (FallCheck <= 0.f)
 	{
 		FallCheck = 0.5f;
-		TickFalls(EyeAt);
+		TickFalls(EyeAt, EyeFwd, CosCone);
 	}
-	TickTroops(DeltaTime, EyeAt);
+	TickTroops(DeltaTime, EyeAt, EyeFwd, CosCone);
 	TickSims(DeltaTime, EyeAt);
 }

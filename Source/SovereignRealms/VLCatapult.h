@@ -276,6 +276,7 @@ class SOVEREIGNREALMS_API UVLSiege : public UTickableWorldSubsystem
 public:
 	static UVLSiege* Get(const UObject* WorldContext);
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLSiege, STATGROUP_Tickables); }
 	virtual void Deinitialize() override;

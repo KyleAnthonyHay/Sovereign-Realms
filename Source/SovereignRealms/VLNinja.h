@@ -381,6 +381,8 @@ public:
 	/** Has that fire a fluid smoke column (a building in flames with a blaze has not: its smoke is the sprite column)? */
 	bool HasSmoke(int32 Fire) const;
 	bool HasFlames(int32 Fire) const;
+	/** True when that fire's flame container is currently running and NOT paused off-screen. */
+	bool IsFireActive(int32 Fire) const;
 	/** Does that fire still run? Not when it was let go here: the camera left it out of reach, the budget shrank (the
 	 *  overhead view to the hero's), vl.Ninja.Enable 0. Its owner then shows its sprite smoke again. */
 	bool IsFire(int32 Fire) const;
@@ -442,6 +444,8 @@ private:
 		int32 Handle = 0;                       // 0: idle
 		float Left = 0.f;                       // seconds until it is let go
 		double Since = 0.0;                     // when it was taken (world seconds)
+		bool bViewPaused = false;               // paused while outside the camera cone (no reinit on resume)
+		float OutOfViewSec = 0.f;               // seconds spent outside the camera cone
 	};
 	struct FLoop
 	{
@@ -483,6 +487,15 @@ private:
 	FSim* Take(FName Name, const FVector& At, bool& bOutShared);
 	UMaterialInstanceDynamic* OutputMaterial(const FSim& S) const;
 	bool Eye(FVector& Out, bool& bOutOnFoot) const;
+	bool EyeCone(FVector& Out, FVector& OutFwd, float& OutCosCone, bool& bOutOnFoot) const;
+	void CacheCompProps(const UClass* CompClass) const;
+	mutable const UClass* CachedCompClass = nullptr;
+	mutable const FObjectProperty* PropRTVelDen = nullptr;
+	mutable const FObjectProperty* PropRTPainter = nullptr;
+	mutable const FObjectProperty* PropRTPressure = nullptr;
+	mutable const FObjectProperty* PropOutputMat = nullptr;
+	mutable const FStructProperty* PropSimPos = nullptr;
+	mutable const FNumericProperty* PropAccum = nullptr;
 	int32 Budget(bool bOnFoot) const;
 
 	UPROPERTY(Transient)

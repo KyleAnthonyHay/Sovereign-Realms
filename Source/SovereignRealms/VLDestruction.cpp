@@ -1624,6 +1624,7 @@ void UVLDestruction::TickPatches(float Dt)
 		UVLNinja* Ninja = Burn.Ninja != 0 ? UVLNinja::Get(this) : nullptr;
 		if (Ninja && Ninja->HasFlames(Burn.Ninja))
 		{
+			const bool bFeedFluid = Ninja->IsFireActive(Burn.Ninja);
 			const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
 			FVector Sum = FVector::ZeroVector;
 			int32 Lit = 0;
@@ -1639,11 +1640,14 @@ void UVLDestruction::TickPatches(float Dt)
 				++Lit;
 				// (three points of fire a frame from each burning place, spread over it: the flames stand as wide as the patch
 				// and rise; the fluid rolls them together)
-				const int32 Feed = FMath::RoundToInt(3.f * Set->BlazeAmount);
-				for (int32 k = 0; k < Feed; ++k)
+				if (bFeedFluid)
 				{
-					Ninja->Point(At + FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(10.f, 90.f)),
-						FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(300.f, 520.f)), Set->FlamePointSize * FMath::Clamp(Patch.Size / 150.f, 0.7f, 1.6f));
+					const int32 Feed = FMath::RoundToInt(3.f * Set->BlazeAmount);
+					for (int32 k = 0; k < Feed; ++k)
+					{
+						Ninja->Point(At + FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(10.f, 90.f)),
+							FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(300.f, 520.f)), Set->FlamePointSize * FMath::Clamp(Patch.Size / 150.f, 0.7f, 1.6f));
+					}
 				}
 			}
 			if (UVLFX* Fx = Lit > 0 ? UVLFX::Get(this) : nullptr)

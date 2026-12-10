@@ -1600,6 +1600,10 @@ void UVLBattle::TickCollapse(float Dt)
 		const FVector Shake(FMath::Sin(B.Collapse * 47.f) * 8.f * (1.f - T), FMath::Cos(B.Collapse * 39.f) * 8.f * (1.f - T), 0.f);
 		if (!bSections)
 		{
+			if (USceneComponent* Root = A->GetRootComponent(); Root && Root->Mobility != EComponentMobility::Movable)
+			{
+				Root->SetMobility(EComponentMobility::Movable);
+			}
 			A->SetActorLocation(B.Rest + Shake - FVector(0.f, 0.f, FMath::Max(Sink, 300.f) * T * T), false, nullptr, ETeleportType::TeleportPhysics);
 		}
 		if (T >= 1.f)

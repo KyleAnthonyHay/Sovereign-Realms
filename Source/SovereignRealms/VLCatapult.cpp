@@ -27,6 +27,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -1453,6 +1454,72 @@ void UVLSiege::Deinitialize()
 	Holder = nullptr;
 	Dust = nullptr;
 	Super::Deinitialize();
+}
+
+void UVLSiege::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (InWorld.GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	// Preload catapult FX & fragment meshes asynchronously at match start so the first shot/impact never stalls FlushAsyncLoading.
+	static const TCHAR* FxNames[FxCount] = { TEXT("NS_Cat_FluidFire"), TEXT("NS_Cat_FluidBlast"), TEXT("NS_Cat_Flame"), TEXT("NS_Cat_Blast"), TEXT("NS_Cat_Trail"), TEXT("NS_Cat_Sparks"),
+		TEXT("NS_Cat_Shatter"), TEXT("NS_Cat_ShatterSmall") };
+	for (int32 i = 0; i < FxCount; ++i)
+	{
+		const FString Pkg = FString::Printf(TEXT("/Game/FX/catapult/%s"), FxNames[i]);
+		if (FPackageName::DoesPackageExist(Pkg))
+		{
+			const FString Name(FxNames[i]);
+			LoadPackageAsync(Pkg, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, i, Name](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type Result)
+			{
+				if (Result == EAsyncLoadingResult::Succeeded && Loaded && !FxSystems[i])
+				{
+					FxSystems[i] = FindObject<UNiagaraSystem>(Loaded, *Name);
+					if (FxSystems[i]) { bFxLooked[i] = true; }
+				}
+			}));
+		}
+	}
+	for (int32 k = 1; k <= 5; ++k)
+	{
+		const FString Pkg = FString::Printf(TEXT("/Game/Units/CatapultTower/SM_CatTower_Frag%d"), k);
+		if (FPackageName::DoesPackageExist(Pkg))
+		{
+			const FString Name = FString::Printf(TEXT("SM_CatTower_Frag%d"), k);
+			LoadPackageAsync(Pkg, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, Name](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type Result)
+			{
+				if (Result == EAsyncLoadingResult::Succeeded && Loaded)
+				{
+					if (UStaticMesh* M = FindObject<UStaticMesh>(Loaded, *Name))
+					{
+						ShardMeshes.AddUnique(M);
+						if (ShardMeshes.Num() >= 5) { bShardsLooked = true; }
+					}
+				}
+			}));
+		}
+	}
+	for (const TCHAR* MeshPkg : { TEXT("/Game/Units/Catapult/SM_Catapult_Fireball"), TEXT("/Game/Units/CatapultTower/SM_CatTower_Boulder") })
+	{
+		if (FPackageName::DoesPackageExist(MeshPkg))
+		{
+			const FString Name = FPackageName::GetShortName(MeshPkg);
+			const bool bBoulder = Name.Contains(TEXT("Boulder"));
+			LoadPackageAsync(MeshPkg, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, Name, bBoulder](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type Result)
+			{
+				if (Result == EAsyncLoadingResult::Succeeded && Loaded)
+				{
+					if (UStaticMesh* M = FindObject<UStaticMesh>(Loaded, *Name))
+					{
+						if (bBoulder) { BoulderMesh = M; }
+						else if (!StoneMesh) { StoneMesh = M; bMeshLooked = true; }
+					}
+				}
+			}));
+		}
+	}
 }
 
 float UVLSiege::FlightSeconds(float Distance)
