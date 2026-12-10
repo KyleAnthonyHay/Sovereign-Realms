@@ -112,6 +112,30 @@
   - **Highcliff Reach Bay/Water FP (V):** `55.7 fps (17.96 ms)` → **`69.4 fps (14.42 ms)`** (`-3.54 ms`, **+24.6% FPS**, `RT 10.52 → 9.20 ms`, `GPU 5.89 → 5.24 ms`, `DC 1,978 → 1,374`, 1%-low `37.6 fps`).
   - **Verification:** Visual screenshots confirm roaring FluidNinja fires, smoke plumes, waterfall spray, and water ripples intact; 0 ensures, 0 errors, 0 NaNs, 0 VRAM exhausted warnings, `L_Highcliff` VSM overflows `0`.
 
+### Pass 5 — Crisp Voxel Nanite, VSM Overflow Fix, Foliage/Lumen Cleanup & VRAM Pool Sizing
+- **What changed:**
+  - **Eliminated VSM Non-Nanite Queue Overflow & cut GPU in half (`Tools/ue59/enable_voxel_nanite.py`, `Tools/ue/build_sight_fade.py`):**
+    - Enabled `MATUSAGE_NANITE` on `/Game/Voxel/Materials/M_Voxel`, `M_VoxFade`, `M_VoxSway`, and `M_VoxWater`.
+    - Enabled crisp voxel Nanite (`keep_percent_triangles=1.0`, `trim_relative_error=0.0`, `fallback_target=PERCENT_TRIANGLES`, `fallback_percent_triangles=1.0`, preserving all existing fallback LODs for macOS `r.Nanite=0` and exact complex collision) on 48 high-triangle static voxel meshes: all 8 `SM_Tree2_A..D_Leaves/Trunk` (228.1M tris on `L_ValleyV2`, 54.5M tris on `L_Highcliff`), `SM_Bush_A..C`, `SM_Rock_A..E`, `SM_TallGrass_A/B`, `SM_GrassTuft_A..C`, `SM_Flowers_A..D`, `SM_Wheat`, `SM_Castle`, `SM_WatchTower`, `SM_Farmstead_A/B/C`, `SM_MineCliff`, `SM_Granary`, `SM_ArcheryHall`, `SM_BarracksYard`, `SM_ValleyBridge`, `SM_Port_PierLong`, `SM_TroopShip`, and static fences/lanterns/wells/crates/barrels/ruins. (Highcliff's 8–16-tri `SM_RD_Grass_A/B/C` stay non-Nanite HISM; all 98 `L_ValleyV2` and 25 `L_Highcliff` terrain chunks were verified already Nanite.)
+  - **Foliage, Wheat & Lumen Scene cleanup (`L_ValleyV2.umap`, `L_Highcliff.umap`, `Tools/ue59/valley2_forest.py`, `VLConstruction.cpp`):**
+    - Kept 100% map grass coverage (zero instances removed, build areas fully covered) while trimming `L_ValleyV2`'s sub-pixel 400–440 m grass/flower cull distances to 240–260 m (still >2.2× Highcliff's 110 m and well past the visible RTS screen edge) and tightening foliage/wheat `WorldPositionOffsetDisableDistance` from 60 m to 45 m (`RenderVelocities` 1.00 → 0.15 ms).
+    - Disabled Lumen surface-cache card capture (`bAffectDynamicIndirectLighting=false`) on 230 small props in `L_ValleyV2` and 482 small props/wheat actors in `L_Highcliff` (and on built farm crops in `VLConstruction.cpp`), plus disabled VSM shadow casting on baked `SM_Wheat` stalks to match built farms and avoid per-frame WPO VSM invalidation.
+  - **VRAM & Fixed GPU Pool Sizing (`Config/DefaultEngine.ini`):**
+    - Audited `RenderTargetPool` (1.70–1.81 GB) and `rhi.DumpResourceMemory` (5.29 GB LocalUsed): single-sun VSM pool was 512 MB + 85 MB HZB (`MaxPhysicalPages=4096`), Nanite streaming pool 528 MB (working set ~15–80 MB), Lumen 4096² surface cache 360 MB, and Volumetric Fog 8 px / 128 slices 90 MB.
+    - Set High defaults to `r.Shadow.Virtual.MaxPhysicalPages=2048` (Medium/Low stay `1024`), `r.Nanite.Streaming.StreamingPoolSize=256`, `r.LumenScene.SurfaceCache.AtlasSize=2048`, `r.VolumetricFog.GridPixelSize=12`, and `r.VolumetricFog.GridSizeZ=64` (finer than Medium/Low's `16/64`, FarFog stays `32/32`).
+  - **Fixed `VLUnitInstancerHost_0` static root mobility warning (`VLUnitInstancer.cpp`):** Set `Root->SetWorldTransform(FTransform::Identity)` before `RegisterComponent()`.
+- **Measured gain (Editor `-game`, 1920×1080, High, Uncapped, Pass 4 `p4_ed` → Pass 5A `p5a_ed`, now on `07c75b3f` with FluidNinja demo water shading):**
+  - **`[VSM] Non-Nanite Marking Job Queue overflow`: `0` on BOTH maps** (was 1+ on `L_ValleyV2`), **`Mobility` warnings: `0`**, `VRAM exhausted: 0`, `ensures/errors/NaNs: 0`.
+  - **VRAM:** dropped **485–847 MB** across all 5 views (`5,096–5,382 MB` → **`4,441–4,897 MB`**).
+  - **Lanternwick Falls Overhead:** `31.3 fps (31.95 ms)` → **`44.2 fps (22.63 ms)`** (**+41.2% FPS**, `-9.32 ms`; GPU **`18.73 → 9.21 ms`** [2.03× faster!], RT `16.07 → 13.21 ms`, DC `5,874 → 4,333`, Prims **`11.88M → 1.93M`** [6.2× fewer!], PrePass `2.10 → 0.31 ms`, BasePass+Nanite `6.23 → 2.05 ms`, ShadowDepths `3.86 → 2.10 ms`).
+  - **Lanternwick Falls FP (V):** GPU **`12.55 → 7.82 ms`** (1.60× faster), RT `10.87 → 9.50 ms`, DC `3,928 → 2,549`, Prims **`11.89M → 0.89M`** (13.3× fewer!), `LumenSceneUpdate 0.95 → 0.14 ms` (`43.8 fps / 22.82 ms` GT due to `+3.78 ms` battle-RNG `CharacterMovement` proximity in that sample).
+  - **Highcliff Reach Overhead:** `40.9 fps (24.43 ms)` → **`44.5 fps (22.50 ms)`** (GPU `11.28 → 9.50 ms`, RT `12.79 → 11.57 ms`, DC `4,770 → 4,162`, Prims `4.79M → 2.47M`).
+  - **Highcliff Reach FP (V):** `54.6 fps (18.31 ms)` → **`63.7 fps (15.71 ms)`** (**+16.7% FPS**, GPU `7.05 → 5.83 ms`, RT `10.91 → 10.08 ms`, 1%-low `35.0 fps`).
+  - **Highcliff Reach Bay/Water FP (V):** `69.4 fps (14.42 ms)` → **`71.4 fps (14.01 ms)`** (GPU `5.24 → 4.58 ms` even with the new `07c75b3f` water shading, DC `1,374 → 1,218`, Prims `2.23M → 1.63M`).
+  - **Verification:** All 5 High screenshots visually inspected — crisp voxel silhouettes on trees/buildings/ships, intact golden wheat, full grass coverage, roaring FluidNinja fires, and rich FluidNinja demo water shading.
+
+
+
 
 
 

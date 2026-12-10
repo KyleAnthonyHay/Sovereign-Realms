@@ -107,9 +107,9 @@ void UVLUnitInstancer::EnsureHost()
 		USceneComponent* Root = NewObject<USceneComponent>(HostActor, TEXT("Root"));
 		Root->ClearFlags(RF_Transactional);
 		Root->SetMobility(EComponentMobility::Static);
+		Root->SetWorldTransform(FTransform::Identity);
 		HostActor->SetRootComponent(Root);
 		Root->RegisterComponent();
-		Root->SetWorldTransform(FTransform::Identity);
 	}
 }
 

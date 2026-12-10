@@ -129,6 +129,7 @@ def build_master(c):
     mel.connect_material_expressions(one, "", sw, "Shadow")
     mel.connect_material_property(sw, "", MP.MP_OPACITY_MASK)
     mel.set_material_usage(mat, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+    mel.set_material_usage(mat, unreal.MaterialUsage.MATUSAGE_NANITE)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat, False)
     return mat

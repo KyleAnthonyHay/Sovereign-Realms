@@ -1631,7 +1631,9 @@ void UVLConstruction::SpawnProps(FVLBuildingState& B)
 		{
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			C->SetCastShadow(false);
-			C->WorldPositionOffsetDisableDistance = 6000;
+			C->bAffectDynamicIndirectLighting = false;
+			C->bAffectDistanceFieldLighting = false;
+			C->WorldPositionOffsetDisableDistance = 4500;
 		}
 		Props.FindOrAdd(A).Add(Prop);
 		++N;
@@ -1650,7 +1652,9 @@ void UVLConstruction::SpawnProps(FVLBuildingState& B)
 		C->SetStaticMesh(Crop.Key);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
-		C->WorldPositionOffsetDisableDistance = 6000;
+		C->bAffectDynamicIndirectLighting = false;
+		C->bAffectDistanceFieldLighting = false;
+		C->WorldPositionOffsetDisableDistance = 4500;
 		Holder->SetRootComponent(C);
 		C->SetWorldLocationAndRotation(A->GetActorLocation(), A->GetActorRotation());
 		C->RegisterComponent();

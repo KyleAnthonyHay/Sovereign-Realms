@@ -22,8 +22,8 @@ OUT = os.path.join(ROOT, "Saved", "Valley2")
 eal = unreal.EditorAssetLibrary
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-CULL = {"SM_GrassTuft": 400.0, "SM_TallGrass": 440.0, "SM_Flowers": 440.0}
-NO_SHADOW = ("SM_GrassTuft", "SM_TallGrass", "SM_Flowers")
+CULL = {"SM_GrassTuft": 240.0, "SM_TallGrass": 260.0, "SM_Flowers": 260.0}
+NO_SHADOW = ("SM_GrassTuft", "SM_TallGrass", "SM_Flowers", "SM_Wheat")
 
 
 def transform(x, y, z, yaw, sc):
@@ -82,7 +82,7 @@ def bake():
             c = forest.add_kind(sm, kinds[name], unreal.VLForestPart.UNDERGROWTH, 0.0, False, not name.startswith(NO_SHADOW), cull)
             n["plants"] += len(kinds[name])
             if c and name.startswith(("SM_GrassTuft", "SM_TallGrass", "SM_Flowers", "SM_Wheat")):
-                c.set_editor_property("world_position_offset_disable_distance", 6000)
+                c.set_editor_property("world_position_offset_disable_distance", 4500)
     nr = 0
     for name, ts in rocks.items():
         sm = eal.load_asset(MESH + name)
