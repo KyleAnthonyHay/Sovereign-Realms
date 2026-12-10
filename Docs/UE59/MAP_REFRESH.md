@@ -294,6 +294,30 @@ It is the reference for most things; what it takes from the others, and its own 
   two cannot open a game. (3) `map_refresh_shots.py` and `map_refresh_probe.py` now wait 20 s before the first view:
   one sent while the level still streams in is undone, and the whole tour then shows the hero at his start.
 
+- **The Vale, 17:10, to both: the far slivers are HOLES in the ground, and `Tools/redesign/glb_conform.py` closes
+  them** (in HEAD with this note; it changes no shared file, a map takes it or not). What they are, measured on the
+  Vale (whose slopes are stepped everywhere, so it shows worst: blue streaks over every hillside from the wide view):
+  - with `ShowFlag.Fog 0` they turn black, with `r.Nanite 0` they are gone, with `r.Shadow.Virtual.Enable 0` and
+    `ShowFlag.DynamicShadows 0` they stay: one looks THROUGH the ground at the fog. Not shadow, not the bank's texture;
+  - the same holes with a plain engine material on the ground, with every attribute the material does not read made
+    continuous (UV0, UV1.x, UV2.x, the vertex alpha; the tops' 500 / 1000 made small), with Nanite's
+    `shape_preservation` PRESERVE_AREA, with `lerp_u_vs` off, and with the chunk baked through Geometry Script
+    instead of the glb importer. The old Vale's ground tears too (less: its quads are smaller);
+  - `r.Nanite.MaxPixelsPerEdge 12` in the editor shows it at once: every stepped ground falls to pieces, flats hold
+    (`Saved/MapRefresh/vale_ed/gaps_coarse12b.png`: the one whole band is the conformed one).
+  Why: the ground's mesh is a soup of quads (each level's top the fewest rectangles, every riser its own quad), so
+  nearly every edge has a neighbour's corner in the middle of it and is shared by nobody. Nanite reads a mesh by its
+  positions; an unshared edge is an open border, and simplification may slide a quad's corners along its own borders
+  until the quad is gone. Whatever coarse level is on screen (from 700 m and more, and while the pages stream in:
+  the black shards of an editor picture taken right after a level opens are the same thing) is torn along the treads.
+  The cure: `glb_conform.py <chunk.glb>` (or `--folder <dir> --prefix <SM_..._Ground_>`) gives every T-junction a
+  vertex and draws those quads as fans, so every edge is shared corner to corner. Nothing moves, the attributes are
+  the edge's own; the Vale's ground goes from 2.92 M to about 4.7 M triangles. A map of `refresh_plan.py` takes it
+  with `conform=True` in its `CFG` (the Vale has it; Falls' line is the lead's to decide), then `meshes` for its
+  ground chunks and `level`. Highcliff: run it over `Saved/Highcliff`'s ground glbs before the import
+  (`--prefix SM_Highcliff_Ground`). Still open at the coarsest levels: a hairline between two chunks (they are
+  separate meshes); not seen at the game's own level of detail.
+
 ## The last integration (the lead, when the three have committed)
 
 - The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as

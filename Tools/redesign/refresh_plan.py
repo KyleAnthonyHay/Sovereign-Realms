@@ -44,6 +44,7 @@ import rdassets as A  # noqa: E402
 import rddress as D  # noqa: E402
 import lookmine_plan as LP  # noqa: E402
 import highcliff_bake as HB  # noqa: E402
+import glb_conform as GC  # noqa: E402
 from rdkit import Mesh, rot_z  # noqa: E402
 
 VP = HB.VP                                            # (valley_plan: the old plans' helpers)
@@ -60,8 +61,12 @@ NO_BLOCKERS = ("valley", "valley2")
 CFG = dict(
     # sun: the level's midday as the game shows it (bearing clockwise from north, elevation). density: every plant's
     # rule times this, together (the style guide: "scale the RULES numbers together"). cut: (x, y, rx, ry) ellipses
-    # where a face is a built wall (cut stone in courses), beside the mines' and quarries' own.
-    valley=dict(name="Valley", half=320.0, density=1.0, gap=0.40, track=1.3, sun=(90.0, 48.0), seed=41),
+    # where a face is a built wall (cut stone in courses), beside the mines' and quarries' own. far: the share of the
+    # plants kept far from every path, water and wood (Highcliff's 0.35 when not given). Lanternwick Vale's open
+    # meadows are far wider than Highcliff's (most of its open ground is 40 m and more from all three), so at 0.35 they
+    # carried a plant in 3 m2 and read as bare turf at eye level: 0.6 there. conform: the ground's chunks are made
+    # watertight for Nanite (Tools/redesign/glb_conform.py: no gaps in the far ground; about 60 % more triangles).
+    valley=dict(name="Valley", half=320.0, density=1.0, gap=0.40, track=1.3, sun=(90.0, 48.0), seed=41, far=0.6, conform=True),
     valley2=dict(name="Valley2", half=320.0, density=0.62, gap=0.44, track=1.5, sun=(90.0, 48.0), seed=23),
 )
 
@@ -333,11 +338,12 @@ def dress(M, G, F, L):
                                       window=win, allow_soft=allow_soft)
     rng = np.random.default_rng(M.cfg["seed"] + 7)
     Hmin = ndi.minimum_filter(H, 3)
+    far = M.cfg.get("far", 0.35)
     out = []
     for t in things:
         k = t[0]
         if any(p in k for p in PLANTS):
-            if rng.random() > 0.35 + 0.65 * float(M.at(near, t[1], t[2])):
+            if rng.random() > far + (1.0 - far) * float(M.at(near, t[1], t[2])):
                 continue
         if any(p in k for p in TALL) and not bool(M.at(tall_ok, t[1], t[2])):
             continue
@@ -367,6 +373,98 @@ def vines(M, G, L, runs, rng):
                     out.append(("SM_RD_Vine_%s" % "AB"[int(rng.integers(0, 2))], float(p[0]), float(p[1]), hi + 0.06, yaw,
                                 float(rng.uniform(0.8, 1.5)) * min(2.0, 1.0 + (hi - lo) / 10.0), (1, 1, 1)))
             s += rng.uniform(1.2, 3.2)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ a map's own small things
+def meta(mesh):
+    return json.load(open(os.path.join(K.OUT, "Meshes", mesh + ".json")))
+
+
+def footprint(M, mesh, x, y, yaw, sc, pad=0.0):
+    """The points of the ground under a prop: a 25 cm grid over its turned bounds (its mesh's own, from its .json)."""
+    lo, hi = (np.array(v, np.float64) * sc for v in meta(mesh)["bounds"])
+    U, V = np.meshgrid(np.arange(lo[0] - pad, hi[0] + pad + 0.01, 0.25), np.arange(lo[1] - pad, hi[1] + pad + 0.01, 0.25))
+    c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    return x + U * c - V * s_, y + U * s_ + V * c
+
+
+def props(M, G):
+    """Lanternwick Vale's share of Highcliff's small things (the audit: props and details are Highcliff's best; the
+    Vale's own village, fences, lantern posts and wooden bridge are kept as they are). At each mine's yard a spoil heap
+    either side of the way in, two barrels and a crate of ore by the mouth, a stack of planks; a signpost where the
+    roads part. -> [dict(mesh, pos, yaw, scale)], each seated as highcliff_bake.seat does it: on the LOWEST ground
+    under its footprint, 2 cm into it. One that would stand in water, on a walkway, on ground that steps 40 cm or more
+    under it or on something the level already has is left out, and said."""
+    if M.key != "valley":
+        return []
+    H = M.H
+    taken = G["solid"].copy()                                        # (the level's own things, each with a hand of room)
+    for (kx, ky, kr) in G["keep_out"]:                               # (its boulders)
+        taken |= np.hypot(M.X - kx, M.Y - ky) < kr + 0.3
+    out, left = [], []
+
+    def fits(mesh, x, y, yaw, sc, step, walk=1.3, off_pads=False, core=None):
+        """core: the ground is asked under a square of that half side only (a signpost's foot: its arms hang in the air)."""
+        wx, wy = footprint(M, mesh, x, y, yaw, sc)
+        if core:
+            gx, gy = np.meshgrid(x + np.arange(-core, core + 0.01, 0.25), y + np.arange(-core, core + 0.01, 0.25))
+        else:
+            gx, gy = wx, wy
+        hh = M.at(H, gx, gy)
+        bad = ("water" if M.at(M.water, wx, wy).any() else "a walkway" if (M.at(G["pathd"], wx, wy) < walk).any() else "the level's own" if M.at(taken, gx, gy).any()
+               else "building ground" if off_pads and M.at(G["pads"], gx, gy).any() else "a step of %.2f m" % (hh.max() - hh.min()) if hh.max() - hh.min() > step else "")
+        return bad, max(float(hh.min()), float(M.at(H, x, y)) - 0.35) - 0.02
+
+    def add(mesh, spots, yaw=0.0, sc=1.0, step=0.15, **kw):
+        """The first of the spots that fits."""
+        why = ""
+        for (x, y) in spots:
+            bad, z = fits(mesh, x, y, yaw, sc, step, **kw)
+            if not bad:
+                out.append(dict(mesh=mesh, pos=[round(float(x), 3), round(float(y), 3), round(z, 3)], yaw=round(float(yaw) % 360.0, 2), scale=sc))
+                wx, wy = footprint(M, mesh, x, y, yaw, sc, 0.25)
+                taken[np.clip(((wy - M.Y0) / CELL).astype(int), 0, M.N - 1), np.clip(((wx - M.X0) / CELL).astype(int), 0, M.N - 1)] = True
+                return True
+            why = why or bad
+        left.append("%s at (%.1f, %.1f): on %s (and %d other spots tried)" % (mesh, spots[0][0], spots[0][1], why, len(spots) - 1))
+        return False
+
+    # the mines (SM_MineCliff, 16 x 11 m: u across it, v out of the hill, its front at v = -5.5; the level's cart stands at
+    # (3, -8), the neutral mine's banner at (-6, -8), the way in comes to (0, -11) from either side)
+    for m in G["mines"]:
+        (x, y), yaw, (ex, ey), (fx, fy) = m["pos"], m["yaw"], m["e"], m["f"]
+        W = lambda *uv: [(x + ex * u + fx * v, y + ey * u + fy * v) for (u, v) in uv]
+        add("SM_RD_Spoil_A", W((-7.4, -12.0), (-7.9, -13.8), (-8.6, -10.6), (-8.4, -15.4)), yaw + 20.0, step=0.5)
+        add("SM_RD_Spoil_B", W((7.6, -12.6), (8.0, -14.2), (8.6, -11.0), (8.4, -15.8)), yaw - 35.0, step=0.5)
+        add("SM_RD_Barrel", W((5.7, -7.3), (6.0, -8.2), (6.6, -9.2)), 10.0)
+        add("SM_RD_Barrel", W((6.5, -7.9), (6.9, -8.8), (7.4, -9.8)), 40.0, 0.92)
+        add("SM_RD_Crate_B", W((-4.3, -7.3), (-4.6, -8.2), (-3.4, -7.6), (-5.4, -9.4)), yaw + 12.0)
+        add("SM_RD_Planks", W((4.6, -15.6), (-4.6, -15.6), (5.6, -17.2), (-5.6, -17.2), (6.4, -9.6)), yaw + 80.0, step=0.25)
+    # the signposts: by the roads' partings (the wooden bridge's east end, the meadow's fork, the crest by the watch
+    # tower, each town's gate, the north bridge), on the nearest level spot 2 to 4.5 m from a road's middle, off the
+    # towns' and the flats' ground (a signpost is in a building's way)
+    bridges = (M.lay.get("places", {}).get("bridges") or {})
+    wants = [(bridges["main"]["b"][0] + 4.0, bridges["main"]["b"][1] - 3.0, 200.0), tuple(VP.FG([(34, -90, 15.0)])[0][:2]) + (60.0,),
+             (VP.TOWER0[0] + 9.0, VP.TOWER0[1] + 2.0, 120.0), (-156.0, -27.0, 10.0), (160.0, -237.0, 190.0),
+             (bridges["north"]["b"][0] + 4.0, bridges["north"]["b"][1] - 3.0, 250.0)]
+    for (sx, sy, yaw) in wants:
+        spots = []
+        for dy in np.arange(-8.0, 8.01, 0.5):
+            for dx in np.arange(-8.0, 8.01, 0.5):
+                x, y = sx + dx, sy + dy
+                if 2.0 <= float(M.at(G["pathd"], x, y)) <= 4.5 and abs(x) < M.half - 3.0 and abs(y) < M.half - 3.0:
+                    spots.append((math.hypot(dx, dy), x, y))
+        add("SM_RD_Signpost", [(x, y) for (_, x, y) in sorted(spots)] or [(sx, sy)], yaw, step=0.3, walk=0.9, off_pads=True, core=0.5)
+    for p_ in out:                                                   # (plants and stones keep clear of them)
+        lo, hi = meta(p_["mesh"])["bounds"]
+        G["keep_out"].append((p_["pos"][0], p_["pos"][1], 0.9 * p_["scale"] * max(abs(lo[0]), abs(lo[1]), hi[0], hi[1])))
+    by = {}
+    for p_ in out:
+        by[p_["mesh"]] = by.get(p_["mesh"], 0) + 1
+    print("props: %d (%s)" % (len(out), ", ".join("%s %d" % kv for kv in sorted(by.items()))))
+    for t in left:
+        print("  LEFT OUT " + t)
     return out
 
 
@@ -411,6 +509,7 @@ def bake(M, G, L, things, rock, cut, runs, do_ground=True):
         py = start[1] + along[1] * k - n[1] * 0.25
         back[np.clip(((py - M.Y0) / CELL).astype(int), 0, N - 1), np.clip(((px - M.X0) / CELL).astype(int), 0, N - 1)] = True
     nq = 0
+    conformed = [0, 0]
     nch = N // CHUNK
     for cj in range(nch):
         for ci in range(nch):
@@ -424,7 +523,17 @@ def bake(M, G, L, things, rock, cut, runs, do_ground=True):
             gm = HB.terrain(name, H[a0:a1, b0:b1], M.X0 + b0 * CELL, M.Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1], skirt=40.0, ghost=ghost)
             gm.export(M.out, collision="complex")
             nq += gm.count()
+            if M.cfg.get("conform"):
+                # (every T-junction of the chunk's quads given a vertex: the ground is one closed sheet of positions and
+                # Nanite's simplification keeps it closed. As the mesher makes it, a soup of quads, every coarse level
+                # is torn: gaps along the treads of every stepped slope, seen from 700 m and more and while the pages
+                # stream in. Tools/redesign/glb_conform.py; Docs/UE59/MAP_REFRESH.md, "The far gaps")
+                r = GC.conform(os.path.join(M.out, name + ".glb"))
+                conformed[0] += r["t_junctions"]
+                conformed[1] += r["triangles"][1]
     print("  ground: %d chunks, %d quads; %.0f s" % (len(chunks["ground"]), nq, time.time() - t0))
+    if conformed[0]:
+        print("  ground conformed: %d T-junctions given a vertex, %d triangles now" % tuple(conformed))
     groups = {}
     for kind, fm in (("rock", rock), ("cut", cut)):
         if fm is None:
@@ -481,6 +590,7 @@ def main(argv):
     L = layers(M, G, F)
     if "--quick" in argv:
         return 0
+    plist = props(M, G)                                             # (before the dressing: plants and stones keep clear of them)
     things = dress(M, G, F, L)
     rock = cut = None
     runs, nblocks = [], dict(rock=0, cut=0)
@@ -490,7 +600,7 @@ def main(argv):
     chunks, nblock = bake(M, G, L, things, rock, cut, runs, "--no-ground" not in argv)
     counts = write_scatter(M, things)
     plants = sum(v for k, v in counts.items() if any(p in k for p in PLANTS))
-    rd = dict(name=M.name, key=key, map=M.lay["map"], half=M.half, mask=dict(x0=M.X0, y0=M.Y0, size=2 * M.half), chunks=chunks, counts=counts,
+    rd = dict(name=M.name, key=key, map=M.lay["map"], half=M.half, mask=dict(x0=M.X0, y0=M.Y0, size=2 * M.half), chunks=chunks, counts=counts, props=plist,
               stats=dict(plants=plants, stones=sum(counts.values()) - plants, blocks=nblocks, blockers=nblock, density=M.cfg["density"],
                          level_dump=bool(M.level)))
     json.dump(rd, open(os.path.join(K.OUT, key + "_rd.json"), "w"), indent=1)
