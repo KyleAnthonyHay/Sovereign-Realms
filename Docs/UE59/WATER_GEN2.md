@@ -21,11 +21,9 @@ Everything new is gated on `Gen == 2` or lives in assets only those levels use (
 `/Game/FX/water2`, the levels' `Water2` folder). No shared material, texture, system or mesh was edited: the second
 generation reads `/Game/FX/water`'s lace texture and particle materials as they are.
 
-**Highcliff Reach does not wade** (the owner, 9 Dec: "disable river travel on that map, so re-add the walls"):
-`FVLMap::bWade` is false for it (`VLMaps::Wades`), so its grid has no floor under water, the water wall stands at the
-waterline on every shore and the rivers are crossed by the four bridges. The beach strip went with the rivers: one
-water sheet carries the sea and the rivers alike and the lower river meets the sea at its level, so the grid cannot
-keep one and shut the other cleanly. Its water still looks as below (no unit stands in it, so no ripples).
+**Highcliff Reach wades in its sea only** (`FVLMap::WadeTop`, the second pass of 10 Dec below): its rivers and lake
+stay shut, the owner's 9 Dec decision ("disable river travel on that map, so re-add the walls"), and are crossed by the
+four bridges. It is also the second-generation map with **harbours** (10 Dec, "Boats in the new water" below).
 
 ## The parts
 
@@ -154,6 +152,69 @@ wading not washed out; stronger streaks on the falls.
 - **Seen and left** (not this pass's): from a low camera looking along the water, a lake or a river mirrors the sky
   (pale at midday, orange at sunset): Single Layer Water's own reflection at a grazing angle, no foam in it
   (`r.BufferVisualizationTarget Roughness` shows the water even). From the RTS camera's angle it is not there.
+
+## Boats in the new water (10 Dec 2026)
+
+The owner: "we want the boats to be able to integrate and interact with this new water system": a bow wave and a wake
+from FluidNinja near the camera with the cheap wake further out, ripples when they turn or stop, a disturbance when
+docking, a sinking ship churning the water; hulls sitting right on the new surface; for both players in multiplayer;
+inside the shared budget and the Graphics presets.
+
+**Where the owner sees it: Highcliff Reach has a harbour a side** (`highcliff_plan.py`: `PORTS`, `port()`). No
+second-generation map had one and the boat maps keep the older water. Why this route and not the new water on the boat
+maps: it is the smaller change by far and it stays inside "second-generation maps only". Haven Sound is generation 0,
+"left as it is" by the owner's own table; giving it the new water means a new surface mesh, the Water System's bodies,
+the shore map and the runtime beach maker (`UVLShore`, which the second generation does not have) all at once, on the
+map every sea test so far was made on. What a later sea map of the second generation needs is exactly what was built
+here, so nothing is lost by it.
+
+- **The harbours.** The north-west side's on the bay's north shore, the south-east's its mirror on the east shore: a
+  stone quay 52 m by 16 m at 1 m over the sea, built out over the old waterline, Haven Sound's pieces on it (`SM_Dock`
+  the T pier, `SM_Port_Warehouse` the harbour house, `SM_Port_Crane`), the side's troop ship (`TroopShip:<team>`), and
+  `Tools/ue/dress_harbours.py`'s finger piers: **three slips each**. Before the quay the bay is dredged 3 m deep for
+  64 m (`PORT_BASIN`): the tapered shore is 12 cm deep at the waterline and a hull draws 1.1 m.
+- **The way down.** The shore there is a 10 m terrace that falls to the water in a few metres. Each quay has a ramp cut
+  along its back, 7 m wide, 45 m long at 1 in 5, up to the terrace and the beach's road (`RAMP_*`). The road's old spur
+  to the water ("beach2") fell off the terrace's edge (183 % at its end) and is gone. The plan's walk check reaches
+  both quays from both castles, also by the "easy" walk (half-slab steps, clear of faces).
+- **Gameplay this adds** (not asked for as such; the owner should say if it is wanted): each side starts with a troop
+  ship and can buy the others at its harbour; the bay is a second way between the two sides' shores besides the south
+  bridge; and the enemy commander, which buys and sails ships on any map where it has a harbour (`VLAIFleet.cpp`), now
+  does so here (scout boats, galleons against what stands by the shore; no ferry: the map is one land).
+- **What a hull does to the water** (`UVLNinja::TickWater`, the ships' loop; `FShipWater`). Points of the hull written
+  to a water simulation each frame, with the way the water is pushed there:
+  - under way: the stem's water thrown out to either side and ahead (the bow wave), the shoulders pushing it aside, the
+    stern's closing in churned behind (the wake); going astern the same from the other end;
+  - turning (`BoatTurnFrom`, 3 degrees a second): the bow and the stern each push the water on the side they swing to;
+  - losing its way (`BoatStopSeconds`): the wave it carried runs on past the bow and out from the sides;
+  - come to rest in a berth (`BoatDockSeconds`, as its gangplank goes out): the water between hull and land slops;
+    the glide into a slip is "under way" and "turning" at low speed;
+  - going down (`BoatSinkSeconds`, `BoatChurn`): the water over the hull's length churns and is thrown outward, for a
+    hull sunk in battle and one dismissed alike (both are `!IsAfloat()`).
+- **The Sea simulation** (`EVLNinjaSim::Sea`; `build_setups.py`, `Sea`): the waders' water container made 48 m (it is
+  24), the same 512 texels, two pooled. A hull is 25 m: in the 24 m one its bow and stern were outside. `TickWater`
+  starts a Sea for a boat's point and a Water for a wader's; a Sea follows the hulls it holds a little astern of them.
+  The water's material draws it as `SimKind` 2: whole to two thirds of its half side and faded over the last third,
+  foam from a lower floor and more of it (`SeaFoam` 3.2, `SeaFoamFloor` 0.05), a steeper tilt (`SeaSlope`). Measured
+  under a ship at full sail: 8 to 11 % of its texels hold fluid.
+- **Near and far.** A ship well inside a simulation (`UVLNinja::WaterHeldAt` over 0.6, back under 0.3) has its bow wave
+  and wake from it, and its particle wake (`UVLWaterFX`: `NS_Wake`, `NS_WakeSlow`) stands down; what that laid lives
+  out its seconds and the simulation's patch fades at its edge, so one gives way to the other over a few metres. The
+  bow's spray bursts stay. Further than `BoatDistance` (170 m by the preset's share), over the budget, or with
+  `vl.Ninja.Water 0`: the particle wakes alone, as before. `vl.Water.FX.SimWakes 1`: both at once.
+- **The hull on the surface.** A ship lies at the fleet's sea level, which is the new surface's own (the swell is in
+  the normals only; near a still shore the surface rises and falls 5 cm with the wash). Nothing was changed: looked at
+  under way, in a slip and alongside the quay, no water inside a hull and none over a deck. The ships' own bob is as it
+  was. A hull going down goes through the bed in shallow water (it always did; the old sheets hid it): in the
+  dredged harbour, 3 m, that is seen through the clear water for its last second or two. Left.
+- **Multiplayer.** Everything above is read from each game's own copy of a ship: where it was a frame ago (way, turn),
+  `IsLanded`, `IsAfloat`. The joining game does the same from the host's replicated ships; nothing new replicates.
+  **Not run with two players.**
+- **Budget and presets.** A Sea is one simulation of FluidNinja's shared budget, as a Water is (`Show` refuses it when
+  the budget is spent: the particle wake then stays). Water simulations at once: `MaxWaterSims` (2) by `vl.Ninja.Sims`
+  (High 2, Medium 2, Low 1); the waders', boats' and shore's reach by `vl.Ninja.Distance` (1 / 0.85 / 0.7).
+- **Seen** (the editor's game, Highcliff, overhead view, 1672 x 941, other agents' work running beside it): 48 to 52
+  fps with a ship under way in a Sea simulation.
 
 ## The wading contract (the beds)
 

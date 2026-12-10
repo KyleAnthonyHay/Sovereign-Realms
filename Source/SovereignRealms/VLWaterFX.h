@@ -84,6 +84,7 @@ private:
 		bool bLanded = false;
 		bool bWake = false;
 		bool bFast = false;
+		bool bSim = false;          // (2026-12-10) a FluidNinja water simulation holds it: its wake is the simulation's
 	};
 	struct FWade
 	{

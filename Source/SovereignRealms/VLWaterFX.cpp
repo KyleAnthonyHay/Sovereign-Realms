@@ -8,6 +8,7 @@
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLMaps.h"
+#include "VLNinja.h"
 #include "VLTroopShip.h"
 #include "VLWaterLook.h"
 
@@ -28,6 +29,7 @@ namespace
 {
 	TAutoConsoleVariable<int32> CVarWaterFX(TEXT("vl.Water.FX"), 1, TEXT("1: wakes, spray, splashes, wading and the ships' breaking up (UVLWaterFX). 0: none"));
 	TAutoConsoleVariable<int32> CVarWakes(TEXT("vl.Water.FX.Wakes"), 12, TEXT("Ships with a wake at once, at most (the nearest the camera)"));
+	TAutoConsoleVariable<int32> CVarSimWakes(TEXT("vl.Water.FX.SimWakes"), 0, TEXT("0: a ship that a FluidNinja water simulation holds (second-generation water, near the camera) has its bow wave and wake from the simulation, and its particle wake stands down (what it laid lives out its seconds). 1: both at once"));
 	TAutoConsoleVariable<int32> CVarWades(TEXT("vl.Water.FX.Wades"), 24, TEXT("Wading units with a splash at once, at most"));
 	TAutoConsoleVariable<float> CVarPerSecond(TEXT("vl.Water.FX.PerSecond"), 10.f, TEXT("Splashes a second, at most (a burst of 8 is let through)"));
 	TAutoConsoleVariable<float> CVarDist(TEXT("vl.Water.FX.Dist"), 320.f, TEXT("m from the camera within which the water's effects are shown (wading: 0.45 of it)"));
@@ -437,6 +439,7 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 	WakesNow = Wanting.Num();
 	WakeMost = FMath::Max(WakeMost, WakesNow);
 	const UVLWaterLook* Look = UVLWaterLook::Get(this);
+	const UVLNinja* Ninja = GetWorld() ? GetWorld()->GetSubsystem<UVLNinja>() : nullptr;
 	for (FShipFx& S : Ships)
 	{
 		AVLTroopShip* Ship = S.Ship.Get();
@@ -444,6 +447,7 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 		{
 			continue;
 		}
+		const FVector Bow0 = Ship->GetActorLocation();
 		// Two strengths of wake, a component each (made when first wanted): the full one from 6 m/s (5.4 once it is on), the
 		// slight one below; the one not wanted is switched off and what it left on the water lives out its seconds.
 		// Going astern there is none (the bow wave would be at the wrong end).
@@ -452,12 +456,19 @@ void UVLWaterFX::TickShips(float Dt, const FVector& EyeAt)
 		const FVLShipPlan& P = Ship->Plan();
 		S.bFast = S.bWake && bAhead && FMath::Abs(S.Speed) > (S.bFast ? 540.f : 600.f);
 		const int32 Want = !S.bWake || !bAhead ? -1 : (S.bFast ? 0 : 1);
+		// (2026-12-10, the owner: "a bow wave and a wake trailing behind, both from FluidNinja near the camera, with the
+		// cheap wake further out and blended edges") Well inside a water simulation the wake is the simulation's: the
+		// particle wake stands down there (the foam it laid lives out its seconds, and the simulation's patch fades at
+		// its edge, so one gives way to the other over a few metres) and comes back as the ship leaves it
+		const float Held = Ninja ? Ninja->WaterHeldAt(FVector(Bow0.X, Bow0.Y, SeaZ)) : 0.f;
+		S.bSim = CVarSimWakes.GetValueOnGameThread() == 0 && Held > (S.bSim ? 0.3f : 0.6f);
+		const int32 Lay = S.bSim ? -1 : Want;
 		const FVector Bow = Ship->GetActorTransform().TransformPosition(FVector(P.StemX - 90.f, 0.f, 0.f));
 		for (int32 k = 0; k < 2; ++k)
 		{
 			TWeakObjectPtr<UNiagaraComponent>& Slot = k == 0 ? S.Wake : S.WakeSlow;
 			UNiagaraComponent* Wake = Slot.Get();
-			if (k != Want)
+			if (k != Lay)
 			{
 				if (Wake && Wake->IsActive())
 				{

@@ -227,10 +227,12 @@ if (fl > 0.02)
 // ---- nearby simulations: a place whose SimKind is 1 holds a FluidNinja simulation's velocity + density target
 // (UVLNinja: the water round the hero, wading troops and boats). Its density (b) is disturbed water: the surface tilts
 // along its gradient (the wake's and the ripples' edges, plainly: NinjaSlope, NinjaMax) and it is foam where it is
-// thick. A place of kind 0 holds Niagara Fluids' normals (UVLWaterGen2). Both in a round patch that fades at its edge.
+// thick. A place of kind 0 holds Niagara Fluids' normals (UVLWaterGen2). Both in a round patch that fades at its edge
+// (kind 2: the boats' sea, 48 m: as kind 1, whole to two thirds of its half side and faded over the last third; the
+// waders' fades from a third, so a wader's small patch never shows its square).
 float nfoam = 0.0;
 float2 u0 = (p - SimRect0.xy) * SimRect0.zw;
-float e0 = smoothstep(0.0, 1.0, saturate((0.5 - length(u0 - 0.5)) * 3.0)) * SimOn0;
+float e0 = smoothstep(0.0, 1.0, saturate((0.5 - length(u0 - 0.5)) * (SimKind0 > 1.5 ? 6.0 : 3.0))) * SimOn0;
 if (e0 > 0.0 && SimKind0 > 0.5)
 {
     float2 v0 = lerp(u0, float2(u0.y, u0.x), step(0.5, NinjaSwap));
@@ -238,8 +240,11 @@ if (e0 > 0.0 && SimKind0 > 0.5)
     float c0 = Texture2DSampleLevel(Sim0, Sim0Sampler, v0, 0).b;
     float cx = Texture2DSampleLevel(Sim0, Sim0Sampler, v0 + float2(NinjaTexel * 1.5, 0.0), 0).b - Texture2DSampleLevel(Sim0, Sim0Sampler, v0 - float2(NinjaTexel * 1.5, 0.0), 0).b;
     float cy = Texture2DSampleLevel(Sim0, Sim0Sampler, v0 + float2(0.0, NinjaTexel * 1.5), 0).b - Texture2DSampleLevel(Sim0, Sim0Sampler, v0 - float2(0.0, NinjaTexel * 1.5), 0).b;
-    g += clamp(float2(cx, cy) * NinjaSlope, -NinjaMax, NinjaMax) * e0;
-    nfoam += saturate((c0 - NinjaFoamFloor) * NinjaFoam) * e0;
+    // (kind 2, the boats' sea: its fluid lies thinner over a texel four times the area, and a hull's wake is to be plain
+    // from the RTS view: foam from a lower floor and more of it, a steeper tilt)
+    float sea0 = step(1.5, SimKind0);
+    g += clamp(float2(cx, cy) * NinjaSlope * lerp(1.0, SeaSlope, sea0), -NinjaMax, NinjaMax) * e0;
+    nfoam += saturate((c0 - lerp(NinjaFoamFloor, SeaFoamFloor, sea0)) * NinjaFoam * lerp(1.0, SeaFoam, sea0)) * e0;
 }
 else if (e0 > 0.0)
 {
@@ -249,7 +254,7 @@ else if (e0 > 0.0)
     g += clamp(-n0.xy / max(n0.z, 0.35), -SimMax, SimMax) * (ok0 * e0 * SimSlope);
 }
 float2 u1 = (p - SimRect1.xy) * SimRect1.zw;
-float e1 = smoothstep(0.0, 1.0, saturate((0.5 - length(u1 - 0.5)) * 3.0)) * SimOn1;
+float e1 = smoothstep(0.0, 1.0, saturate((0.5 - length(u1 - 0.5)) * (SimKind1 > 1.5 ? 6.0 : 3.0))) * SimOn1;
 if (e1 > 0.0 && SimKind1 > 0.5)
 {
     float2 v1 = lerp(u1, float2(u1.y, u1.x), step(0.5, NinjaSwap));
@@ -257,8 +262,9 @@ if (e1 > 0.0 && SimKind1 > 0.5)
     float c1 = Texture2DSampleLevel(Sim1, Sim1Sampler, v1, 0).b;
     float dx1 = Texture2DSampleLevel(Sim1, Sim1Sampler, v1 + float2(NinjaTexel * 1.5, 0.0), 0).b - Texture2DSampleLevel(Sim1, Sim1Sampler, v1 - float2(NinjaTexel * 1.5, 0.0), 0).b;
     float dy1 = Texture2DSampleLevel(Sim1, Sim1Sampler, v1 + float2(0.0, NinjaTexel * 1.5), 0).b - Texture2DSampleLevel(Sim1, Sim1Sampler, v1 - float2(0.0, NinjaTexel * 1.5), 0).b;
-    g += clamp(float2(dx1, dy1) * NinjaSlope, -NinjaMax, NinjaMax) * e1;
-    nfoam += saturate((c1 - NinjaFoamFloor) * NinjaFoam) * e1;
+    float sea1 = step(1.5, SimKind1);
+    g += clamp(float2(dx1, dy1) * NinjaSlope * lerp(1.0, SeaSlope, sea1), -NinjaMax, NinjaMax) * e1;
+    nfoam += saturate((c1 - lerp(NinjaFoamFloor, SeaFoamFloor, sea1)) * NinjaFoam * lerp(1.0, SeaFoam, sea1)) * e1;
 }
 else if (e1 > 0.0)
 {
@@ -385,6 +391,7 @@ def water():
                   ("SimOn0", g.scalar("SimOn0", 0.0)), ("SimOn1", g.scalar("SimOn1", 0.0)), ("SimSlope", g.scalar("SimSlope", 0.4)), ("SimMax", g.scalar("SimMax", 0.16)),
                   ("SimKind0", g.scalar("SimKind0", 0.0)), ("SimKind1", g.scalar("SimKind1", 0.0)), ("NinjaTexel", g.scalar("NinjaTexel", 1.0 / 512.0)),
                   ("NinjaSlope", g.scalar("NinjaSlope", 2.2)), ("NinjaMax", g.scalar("NinjaMax", 0.34)), ("NinjaFoam", g.scalar("NinjaFoam", 0.85)), ("NinjaFoamFloor", g.scalar("NinjaFoamFloor", 0.32)),
+                  ("SeaFoam", g.scalar("SeaFoam", 3.2)), ("SeaFoamFloor", g.scalar("SeaFoamFloor", 0.05)), ("SeaSlope", g.scalar("SeaSlope", 1.7)),
                   ("NinjaSwap", g.scalar("NinjaSwap", 0.0)), ("NinjaFlipU", g.scalar("NinjaFlipU", 0.0)), ("NinjaFlipV", g.scalar("NinjaFlipV", 0.0)),
                   ("NearFoam", g.scalar("NearFoam", 0.45)), ("NearSpec", g.scalar("NearSpec", 0.55)), ("SlopeLo", g.scalar("SlopeLo", 0.035)), ("SlopeHi", g.scalar("SlopeHi", 0.3)),
                   ("FallSize", g.scalar("FallSize", 190.0)), ("FallRate", g.scalar("FallRate", 0.85)), ("FallBase", g.scalar("FallBase", 0.4)), ("FallFoam", g.scalar("FallFoam", 0.96))],

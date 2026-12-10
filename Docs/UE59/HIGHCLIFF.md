@@ -192,6 +192,17 @@ with a floating roof. What changed:
   Nanite meshes (6.5 M triangles; was 1.93 M quads). The frame was NOT measured against the second pass's 4.59 ms
   (other games were running on the machine): measure it alone before trusting it (`Tools/look_harness.py highcliff`).
 
+## The harbours (10 Dec 2026)
+
+The owner wanted boats in the second generation's water and no such map had a harbour: the bay has one a side now
+(`highcliff_plan.py`: `PORTS`; why here and not the new water on the boat maps: `WATER_GEN2.md`, "Boats in the new
+water"). The player's on the north shore at (-256 .. -204, -126 .. -110), the enemy's its mirror on the east shore.
+Each: a quay at 1 m (a pad, `port0` / `port1`; set stone, nothing grows on it), the T pier at its edge with two finger
+piers and three slips (`Tools/ue/dress_harbours.py`, run after the level step), the harbour house and a crane, the
+side's troop ship; the bay dredged 3 m deep before it; a ramp 45 m long along the quay's back up to the 10 m terrace.
+The level step places `SM_Dock` as the side's `Dock` (`L["SELECTABLE"]`) and the ship's mark with its tag.
+After `STEPS=['level']`: `dress_harbours.py`, then `water2_bodies.py` (the level step takes both away).
+
 ## Numbers (8 Dec 2026, second pass)
 
 - The plan: 1120 x 1120 columns of 50 cm, heights -8 to 72 m in the map; the bake: 49 ground chunks (718 k quads,

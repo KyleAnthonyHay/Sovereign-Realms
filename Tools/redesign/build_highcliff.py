@@ -64,6 +64,7 @@ exec(open(os.path.join(ROOT, "Tools", "ue59", "build_valley.py"), encoding="utf-
 V["QUADS"] = QUADS_DIR
 L = V["L"]
 L["MAP"] = MAP
+L["SELECTABLE"].update({"SM_Dock": "Dock"})                # (the harbours' piers, 10 Dec 2026: UVLHarbours' click target and the side's Dock)
 rd = json.load(open(os.path.join(SRC_RD, "highcliff.json")))
 layout = json.load(open(os.path.join(ROOT, "SourceArt", "highcliff.json")))
 
@@ -326,7 +327,16 @@ def level_step():
             print("MISSING", it["mesh"])
             continue
         placed += 1
-        tags = list(a.tags)
+        tags = list(a.tags) + [unreal.Name(s) for s in it.get("tags", [])]
+        if it.get("cloth") == 1 and red:                        # (the enemy harbour's ship: its sail and banners in red)
+            c = a.static_mesh_component
+            for i, slot in enumerate(c.get_material_slot_names()):
+                if "cloth" in str(slot).lower():
+                    c.set_material(i, red)
+        if any(s.startswith("TroopShip") for s in it.get("tags", [])):     # the troop ship's place at its dock (UVLFleet puts the
+            c = a.static_mesh_component                                      # ship there and hides this one): nothing hits it
+            c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            c.set_editor_property("can_ever_affect_navigation", False)
         if "team" in it:
             tags.append(unreal.Name("Team:%s" % it["team"]))
             teams[str(it["team"])] = teams.get(str(it["team"]), 0) + 1

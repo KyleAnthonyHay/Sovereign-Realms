@@ -549,6 +549,57 @@ for _k in list(PADS):
     elif _k in ("cottage", "flat_w", "flat_nw", "flat_lake"):
         PADS[_k + "_se"] = mir(PADS[_k][:2]) + PADS[_k][3:1:-1] + PADS[_k][4:]
 PADS["fold"] = PADS.pop("cottage_se")              # (the south mesa: the old sheepfold)
+# ---- THE HARBOURS (10 Dec 2026, the owner: "we want the boats to be able to integrate and interact with this new water
+# system"; no second-generation map had a harbour, so the bay gets one a side: Docs/UE59/WATER_GEN2.md, "Boats").
+# The north-west side's on the bay's north shore, the south-east's its mirror on the east shore. In a harbour's own
+# frame a runs along the quay and b out to sea (Haven Sound's, Tools/blender/havensound_layout.py `_port`): a stone
+# quay 52 m long and 16 m deep at DOCK_Z, built out over the old waterline, with the T pier (SM_Dock) on its edge;
+# before it the bay is dredged (PORT_BASIN m deep from the quay's wall out past where a ship lines up for a slip,
+# Tools/ue/dress_harbours.py: 55 m), so a hull floats alongside. The beach's road ("beach2") ends on the quay.
+DOCK_Z = SEA + 1.0
+PORT_A, PORT_B = (-28.0, 24.0), 16.0               # the quay along the shore (m either side of the origin) and out to sea
+PORT_BASIN, PORT_REACH, PORT_SIDE = 3.0, 64.0, 6.0  # the dredged water: its depth, how far out from the quay, how far past its ends
+# The shore there is a 10 m terrace that falls to the water in a few metres, so the quay has its own way down: a RAMP
+# cut along the back of the quay, RAMP_W wide, from the quay's level at RAMP_LOW (a) up westwards at RAMP_GRADE to the
+# terrace, where a short link joins it to the beach's road. (The road's old spur to the water, "beach2", fell off the
+# terrace's edge: 183 % at its end. It is gone.)
+RAMP_LOW, RAMP_GRADE, RAMP_W = 20.0, 0.2, 7.0
+
+
+def rot(x, y, deg):
+    a = math.radians(deg)
+    return (x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a))
+
+
+def port(team, origin, yaw, flip):
+    """A harbour. origin: the middle point of the quay's landward side; yaw: the pier's turn (0: it runs out south,
+    -90: west); flip: -1 the mirror image (the harbour house on the other side of the pier)."""
+    def at(a, b):
+        dx, dy = rot(flip * a, -b, yaw)
+        return (round(origin[0] + dx, 3), round(origin[1] + dy, 3))
+
+    def rect(a0, b0, a1, b1):
+        p, q = at(a0, b0), at(a1, b1)
+        return (min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1]))
+
+    turn = 180.0 if flip > 0 else 0.0
+    return dict(team=team, origin=origin, yaw=yaw, flip=flip, at=at, quay=rect(PORT_A[0], 0.0, PORT_A[1], PORT_B),
+                basin=rect(PORT_A[0] - PORT_SIDE, PORT_B, PORT_A[1] + PORT_SIDE, PORT_B + PORT_REACH),
+                dock=(at(10.0, PORT_B), yaw), middle=at(-2.0, PORT_B * 0.5),
+                things=[("SM_Port_Warehouse",) + at(13.0, 6.5) + (yaw,), ("SM_Port_Crane",) + at(-19.0, PORT_B - 4.0) + (yaw + turn,)],
+                # the side's troop ship (SM_TroopShip, tagged TroopShip:<team>): across the pier's head, as on Haven Sound
+                ship=at(10.0 - 0.625, PORT_B + 16.525) + (yaw + turn,))
+
+
+PORT_AT = (-228.0, -110.0)
+PORTS = [port(0, PORT_AT, 0.0, 1.0), port(1, mir(PORT_AT), -90.0, -1.0)]
+for _pt in PORTS:                                  # (level ground: a pad each, as the towns' and the yards')
+    _q = _pt["quay"]
+    PADS["port%d" % _pt["team"]] = ((_q[0] + _q[2]) * 0.5, (_q[1] + _q[3]) * 0.5, (_q[2] - _q[0]) * 0.5, (_q[3] - _q[1]) * 0.5, DOCK_Z, 4.0)
+
+
+def in_rect(X, Y, r):
+    return (X >= r[0]) & (X <= r[2]) & (Y >= r[1]) & (Y <= r[3])
 MINES = dict(
     mine0=((-104.0, 228.5), 0.0, 0),               # (the portal's threshold, its yaw: the mouth faces -Y turned by it, the team)
     mine1=((228.5, -104.0), -90.0, 1),
@@ -593,7 +644,6 @@ def paths(B):
         ("coast_down", [(-224.0, -30.0), (-212.0, -30.0), (-201.0, -22.0), (-193.0, -8.0), (-182.0, 8.0), (-178.0, 30.0), (-150.0, 34.0), (-130.0, 12.0), (-134.0, -12.0),
                         (-152.0, -28.0), (-148.0, -46.0), (-124.4, -47.0)]),
         ("beach", [(-127.0, -65.0), (-146.0, -68.0), (-162.0, -70.0), (-180.0, -75.0), (-200.0, -84.0), (-226.0, -92.0), (-250.0, -98.0), (-266.0, -100.0)]),
-        ("beach2", [(-226.0, -92.0), (-226.0, -108.0), (-214.0, -122.0)]),
         # (the 19 m bench under the cottage's mesa: the old road's bank was its only way on; a track of its own down to the beach's road)
         ("bench", [(-272.0, -52.0), (-262.0, -56.0), (-250.0, -60.0), (-236.0, -66.0), (-222.0, -74.0), (-213.0, -88.0)]),
     ]
@@ -671,6 +721,15 @@ def playable():
     D, LV = RF["D"], RF["lvl"]
     b0 = base(X, Y)
     sds = sea_sdf(X, Y)
+    # (the harbours' quays are built out over the old waterline: land, a metre and more from the sea within them)
+    quay = np.zeros(X.shape, bool)
+    basin = np.zeros(X.shape, bool)
+    for pt in PORTS:
+        q = pt["quay"]
+        inq = in_rect(X, Y, q)
+        sds = np.where(inq, np.maximum(sds, 0.75 + np.minimum.reduce([X - q[0], q[2] - X, Y - q[1], q[3] - Y])), sds)
+        quay |= inq
+        basin |= in_rect(X, Y, pt["basin"])
     sdl = lake_sdf(X, Y)
     dwater0 = np.minimum.reduce([D - RF["W"], sdl, sds])
     xa, ya = np.minimum(X, Y), np.maximum(X, Y)                      # (noise read in the north-west half: the mirror is the same)
@@ -865,6 +924,24 @@ def playable():
             dl = np.hypot(X - (ex + ux * sg * 1.2), Y - (ey + uy * sg * 1.2))
             h = np.where((dl < 2.8) & ~bed, b["z"], h)
             h = np.where((dl >= 2.8) & (dl < 14.0) & ~bed & ~walkway, np.maximum(h, b["z"] - SHOULDER * (dl - 2.8)), h)
+    # ---- the harbours' ramps (see RAMP_LOW): the quay's landing behind its east end, the ramp up along its back, the
+    # link to the beach's road on the terrace
+    ramp = np.zeros(X.shape, bool)
+    for pt in PORTS:
+        rx, ry = rot(X - pt["origin"][0], Y - pt["origin"][1], -pt["yaw"])
+        pa, pb = pt["flip"] * rx, -ry
+        behind = (pb >= -RAMP_W) & (pb < 0.0)
+        z_top = float(slabs(np.median(h[(pa > PORT_A[0] - 6.0) & (pa < PORT_A[0] + 6.0) & (pb > -RAMP_W - 6.0) & (pb < -RAMP_W)])))
+        a_top = RAMP_LOW - (z_top - DOCK_Z) / RAMP_GRADE
+        on = behind & (pa <= PORT_A[1]) & (pa >= a_top) & ~bed
+        h = np.where(on, np.clip(DOCK_Z + RAMP_GRADE * (RAMP_LOW - pa), DOCK_Z, z_top), h)
+        link = (pb >= -RAMP_W - 7.0) & (pb < -RAMP_W) & (pa >= a_top - 1.0) & (pa <= a_top + 5.0) & ~bed
+        pt["ramp"] = dict(a_top=a_top, z_top=z_top, head=pt["at"](a_top + 2.0, -RAMP_W - 3.0), foot=pt["at"](RAMP_LOW + 2.0, -RAMP_W * 0.5))
+        print("  harbour %d: quay %s at %.2f m, its ramp %.0f m long up to %.2f m (a %.1f), head %s" % (
+            pt["team"], pt["quay"], DOCK_Z, RAMP_LOW - a_top, z_top, a_top, pt["ramp"]["head"]))
+        ramp |= on | link
+    walkway |= ramp
+    pathd = np.minimum(pathd, ndimage.distance_transform_edt(~ramp) * CELL)
     # ---- the keep's yard (9 Dec 2026, the owner: "the castle in the middle is floating"). The keep's ruin stands at ROCK_Z,
     # the level the rock's top is given above, but the laid-back banks of the island's low roads (isle_yard, at 11 m, 25
     # to 30 m away) reach up over a face 10 m high and took the top down with them (a soft minimum): 0.4 to 1.5 m off
@@ -896,7 +973,7 @@ def playable():
     water = np.where(trench, SEA, water)
     bed = ~np.isnan(water)
     dsea = ndimage.distance_transform_edt(~sea) * CELL
-    beachy = ~bed & (dsea <= BEACH_RUN) & (h <= BEACH_TOP)
+    beachy = ~bed & (dsea <= BEACH_RUN) & (h <= BEACH_TOP) & ~quay
     h = np.where(beachy, np.minimum(h, SEA + beach_rise(dsea)), h)
     h = np.where(sea, np.minimum(h, SEA - 0.25), h)
     # ... and off the strip the sea's bed goes down gently before it is deep: SEA_SHELF m a metre from 1.25 m
@@ -917,6 +994,9 @@ def playable():
     # shallows and would be a ford from bank to bank)
     mouth = (bed & ~still & (water <= SEA + 0.01)) | (sea & (ndimage.distance_transform_edt(~(bed & ~still)) * CELL <= 12.0))
     dep = np.where(mouth, np.maximum(dep, DEEP_MIN), dep)
+    # (the harbours: dredged from the quay's wall out, so a hull, 1.1 m of draught, floats alongside and in the slips;
+    # no wading at a quay)
+    dep = np.where(sea & basin, np.maximum(dep, PORT_BASIN), dep)
     # (a river's edge as well: its first column is 25 cm deep everywhere, the next 50 cm at most, so the step down from
     # the bank's lip, 25 cm over the water, is 50 cm all along it: a unit steps 58)
     dep = np.where(bed & ~still & ~mouth & (dshore < 0.8), 0.25, dep)
@@ -930,7 +1010,7 @@ def playable():
     print("playable: %.0f s; path grades %s" % (time.time() - t0, ", ".join("%s %.0f%%" % (k, 100 * v) for k, v in grades.items() if v > 0.13)))
     G = dict(xs=xs, X=X, Y=Y, h=h, water=water, bed=bed, D=D, W=W, padz=padz, pads=pads, NET=NET, PL=PL, mines=mines, pathd=pathd, dwater=dwater,
              pads_w=pads_w, mine_mask=mine_mask, town=town, lake=lake, sea=sea, sds=sds, isle=isle, rr=rr, barzone=barzone, wild=wild, grades=grades,
-             walkway=walkway, kyard=kyard, keep_yard=kd <= 0.0)
+             walkway=walkway, kyard=kyard, keep_yard=kd <= 0.0, quay=quay & ~bed, basin=basin & sea, ramp=ramp)
     return G
 
 
@@ -965,7 +1045,9 @@ def walk(G, quiet=False):
         places["mine_" + name] = (m["pos"][0] - fx * 8.0, m["pos"][1] - fy * 8.0)
     for k, b in B.items():
         places["bridge_" + k] = mid(b)
-    places.update(ruins=AB(-12.0, 0.0), cottage=PADS["cottage"][:2], fold=PADS["fold"][:2], beach_w=(-262.0, -96.0), beach_s=(-96.0, -262.0), other_start=None)
+    places.update(ruins=AB(-12.0, 0.0), cottage=PADS["cottage"][:2], fold=PADS["fold"][:2], beach_w=(-262.0, -96.0), beach_s=(-96.0, -262.0), other_start=None,
+                  quay0=PORTS[0]["middle"], quay1=PORTS[1]["middle"])
+    # (the quays' columns beside their own wall and ramp are "tight" to the easy walk: the place is the ramp's head)
     d = csgraph.dijkstra(g, directed=False, unweighted=True, indices=[cell(*p) for p in starts.values()])
     fail = 0
     reached = np.isfinite(d).any(axis=0).reshape(N, N)

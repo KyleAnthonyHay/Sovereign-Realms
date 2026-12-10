@@ -10,6 +10,7 @@
 #include "VLBattle.h"
 #include "VLDayNight.h"
 #include "VLFX.h"
+#include "VLFog.h"
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLMaps.h"
@@ -60,7 +61,7 @@ namespace
 	constexpr float FadeSeconds = 3.f;          // a container's last seconds: its fluid is made to thin out, so that nothing pops off when it is put away
 	constexpr double FadeAccumulation = 0.9;    // ... by this DensityAccumulation (the product's persistence: under 1 the fluid is gone in a second or two)
 
-	const TCHAR* SimNames[int32(EVLNinjaSim::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Dust"), TEXT("GroundDust"), TEXT("Water"), TEXT("FallFace"), TEXT("FallPool"), TEXT("Blaze") };
+	const TCHAR* SimNames[int32(EVLNinjaSim::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Dust"), TEXT("GroundDust"), TEXT("Water"), TEXT("FallFace"), TEXT("FallPool"), TEXT("Blaze"), TEXT("Sea") };
 	const TCHAR* SrcNames[int32(EVLNinjaSrc::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Burst"), TEXT("Puff") };
 	const TCHAR* SurfaceNames[int32(EVLNinjaSurface::Count)] = { TEXT("Dirt"), TEXT("Grass"), TEXT("Sand"), TEXT("Stone"), TEXT("Wood"), TEXT("Thatch") };
 
@@ -556,7 +557,7 @@ UVLNinja::FSim* UVLNinja::Take(FName Name, const FVector& At, bool& bOutShared)
 			return &S;
 		}
 	}
-	FVector EyeAt;
+	FVector EyeAt = FVector::ZeroVector;
 	bool bOnFoot = false;
 	if (!Eye(EyeAt, bOnFoot))
 	{
@@ -1258,11 +1259,26 @@ bool UVLNinja::OwnsWaterPlaces() const
 		&& Sims.ContainsByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::Water; });
 }
 
+float UVLNinja::WaterHeldAt(const FVector& At) const
+{
+	float Most = 0.f;
+	for (const FWater& W : Waters)
+	{
+		if (W.Handle != 0 && W.Level > 0.f && FMath::Abs(float(At.Z - W.At.Z)) < 300.f)
+		{
+			// (the material's own fade: M_W2_Water's e0, a patch whole to a third of its half side, the Sea's to two thirds)
+			const float R = float(FVector::Dist2D(At, W.At)) / FMath::Max(2.f * W.Half, 1.f);
+			Most = FMath::Max(Most, W.Level * FMath::SmoothStep(0.f, 1.f, FMath::Clamp((0.5f - R) * (W.bSea ? 6.f : 3.f), 0.f, 1.f)));
+		}
+	}
+	return Most;
+}
+
 void UVLNinja::TickWater(float DeltaSeconds)
 {
 	UVLWaterLook* Look = UVLWaterLook::Get(this);
 	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
-	FVector EyeAt;
+	FVector EyeAt = FVector::ZeroVector;
 	bool bOnFoot = false;
 	const bool bOn = OwnsWaterPlaces() && Look && Eye(EyeAt, bOnFoot);
 	// ---- what disturbs the water near the camera: wading troops (the second-generation water's own rule: water over
@@ -1272,10 +1288,15 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		FVector At, Velocity;
 		float Size, Far;
 		bool bWader = false;
+		bool bBoat = false;         // a point of a hull's: the simulation started for it is the Sea (48 m)
 	};
 	if (UnitLast.Num() > 600)
 	{
 		UnitLast.Reset();
+	}
+	if (ShipState.Num() > 96)
+	{
+		ShipState.Reset();
 	}
 	TArray<FDisturber, TInlineAllocator<64>> Found;
 	WadersNow = BoatsNow = 0;
@@ -1283,7 +1304,9 @@ void UVLNinja::TickWater(float DeltaSeconds)
 	{
 		const UVLBattle* Battle = UVLBattle::Get(this);
 		const UVLGrid* Grid = UVLGrid::Get(this);
-		const float WadeReach = Set->WadeDistance * 100.f, BoatReach = Set->BoatDistance * 100.f;
+		// (how far: the settings' metres by the Graphics preset's share of FluidNinja's reach, vl.Ninja.Distance)
+		const float Share = FMath::Clamp(CVarDistance.GetValueOnGameThread(), 0.25f, 2.f);
+		const float WadeReach = Set->WadeDistance * 100.f * Share, BoatReach = Set->BoatDistance * 100.f * Share;
 		if (Battle && Grid && Grid->IsBuilt())
 		{
 			for (const AVLKing* Unit : Battle->AllUnits())
@@ -1361,46 +1384,178 @@ void UVLNinja::TickWater(float DeltaSeconds)
 				Found.Add({ FVector(P.X, P.Y, Water), FVector(In.X, In.Y, 0.f) * 110.f, Set->ShorePointSize, float(FVector2D::Distance(P, FVector2D(EyeAt))), false });
 			}
 		}
+		// ---- BOATS (the owner, 10 Dec 2026: "a bow wave and a wake trailing behind ... ripples when they turn or stop ...
+		// a disturbance when docking ... a sinking ship churning the water as it goes down"). Each is points of the hull
+		// written to the simulation with the way the water is pushed there. All of it from where this game's own copy of
+		// the ship was a frame ago and what it says of itself (landed, afloat), so the joining game shows the same from
+		// the host's replicated ships and nothing new replicates.
 		if (const UVLFleet* Fleet = UVLFleet::Get(this))
 		{
+			const float Sea = Fleet->GetSeaZ();
 			for (const TWeakObjectPtr<AVLTroopShip>& W : Fleet->GetShips())
 			{
 				const AVLTroopShip* Ship = W.Get();
-				if (!Ship || !Ship->IsAfloat() || Ship->IsHidden())
+				if (!Ship)
 				{
 					continue;
 				}
 				const FVector At = Ship->GetActorLocation();
+				const FTransform T = Ship->GetActorTransform();
+				const float Yaw = float(Ship->GetActorRotation().Yaw);
+				FShipWater& St = ShipState.FindOrAdd(Ship->GetUniqueID());
+				if (!St.bMet)
+				{
+					St.bMet = true;
+					St.Last = At;
+					St.Yaw = Yaw;
+					St.bLanded = Ship->IsLanded();
+					St.SinkT = Ship->IsAfloat() ? -1.f : 1.e6f;        // (met already going down or sunk: nothing to show)
+				}
+				// (a ship is moved by the fleet, not by a movement component: its way is where it was a frame ago; a jump
+				// is no way: a mooring, a load, a berth taken at once)
+				const float Dt = FMath::Max(DeltaSeconds, 0.001f);
+				FVector Vel = (At - St.Last) / Dt;
+				Vel.Z = 0.f;
+				float Turn = FMath::FindDeltaAngleDegrees(St.Yaw, Yaw) / Dt;
+				St.Last = At;
+				St.Yaw = Yaw;
+				float Speed = float(Vel.Size());
+				if (Speed > 4000.f || FMath::Abs(Turn) > 240.f)
+				{
+					Vel = FVector::ZeroVector;
+					Speed = Turn = 0.f;
+				}
+				const bool bAfloat = Ship->IsAfloat();
+				// what it has just done
+				if (!bAfloat)
+				{
+					St.SinkT = St.SinkT < 0.f ? 0.f : St.SinkT + DeltaSeconds;
+				}
+				if (Speed > 250.f)
+				{
+					St.SinceWay = 0.f;
+					St.StopT = -1.f;
+				}
+				else
+				{
+					St.SinceWay += DeltaSeconds;
+					if (Speed < 70.f && St.SinceWay < 2.5f && St.StopT < 0.f)
+					{
+						St.StopT = 0.f;                 // it has lost its way: the water it carried runs on round it
+					}
+				}
+				if (St.StopT >= 0.f)
+				{
+					St.StopT += DeltaSeconds;
+					if (St.StopT > Set->BoatStopSeconds || St.SinceWay > 2.5f + Set->BoatStopSeconds)
+					{
+						St.StopT = -1.f;
+						St.SinceWay = 100.f;
+					}
+				}
+				if (Ship->IsLanded() != St.bLanded)
+				{
+					St.bLanded = Ship->IsLanded();
+					St.DockT = St.bLanded ? 0.f : -1.f;   // come to rest in its berth, the gangplank out
+				}
+				else if (St.DockT >= 0.f)
+				{
+					St.DockT += DeltaSeconds;
+					if (St.DockT > Set->BoatDockSeconds)
+					{
+						St.DockT = -1.f;
+					}
+				}
 				const float Far = float(FVector::Dist(EyeAt, At));
-				// (a ship is moved by the fleet, not by a movement component: its way is where it was a frame ago)
-				FVector& Last = ShipLast.FindOrAdd(Ship->GetUniqueID(), At);
-				const FVector Vel = (At - Last) / FMath::Max(DeltaSeconds, 0.001f);
-				Last = At;
-				if (Far > BoatReach || Vel.SizeSquared2D() < FMath::Square(30.f) || Vel.SizeSquared2D() > FMath::Square(4000.f))
+				if (Far > BoatReach || Ship->IsHidden() || UVLFog::HidesActor(Ship))
 				{
 					continue;
 				}
-				++BoatsNow;
 				const FVLShipPlan& Plan = Ship->Plan();
-				const FTransform T = Ship->GetActorTransform();
-				const float Sea = Fleet->GetSeaZ();
-				const FVector Flat(Vel.X, Vel.Y, 0.f);
-				// the stem cuts the water, the beam pushes it aside, the stern leaves it churned
-				for (const FVector& Local : { FVector(Plan.StemX, 0.f, 0.f), FVector((Plan.StemX + Plan.SternX) * 0.5f, Plan.HalfBeam, 0.f), FVector((Plan.StemX + Plan.SternX) * 0.5f, -Plan.HalfBeam, 0.f),
-					FVector(Plan.SternX, 0.f, 0.f) })
+				const FVector Fwd = T.GetUnitAxis(EAxis::X).GetSafeNormal2D(), Right = T.GetUnitAxis(EAxis::Y).GetSafeNormal2D();
+				const float Size = Set->BoatPointSize;
+				const int32 Before = Found.Num();
+				auto Add = [&](float X, float Y, const FVector& V, float Scale)
 				{
-					const FVector P = T.TransformPosition(Local);
-					Found.Add({ FVector(P.X, P.Y, Sea), Flat, Set->BoatPointSize, Far });
+					const FVector P = At + Fwd * X + Right * Y;
+					Found.Add({ FVector(P.X, P.Y, Sea), FVector(V.X, V.Y, 0.f), Size * Scale, Far, false, true });
+				};
+				if (!bAfloat)
+				{
+					// GOING DOWN: the water over the hull's length churns and is thrown out from it, less as it goes
+					if (St.SinkT <= Set->BoatSinkSeconds)
+					{
+						const float K = 1.f - St.SinkT / Set->BoatSinkSeconds;
+						for (int32 n = 0; n < Set->BoatChurn; ++n)
+						{
+							const float A = FMath::FRandRange(0.f, 2.f * PI);
+							Add(FMath::FRandRange(Plan.SternX, Plan.StemX), FMath::FRandRange(-Plan.HalfBeam, Plan.HalfBeam),
+								FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * FMath::FRandRange(90.f, 320.f) * (0.35f + 0.65f * K), 1.3f);
+						}
+					}
 				}
+				else
+				{
+					const bool bAhead = FVector::DotProduct(Vel, Fwd) >= 0.f;
+					const float Lead = bAhead ? Plan.StemX : Plan.SternX, Trail = bAhead ? Plan.SternX : Plan.StemX, In = bAhead ? -1.f : 1.f;
+					if (Speed > 25.f)
+					{
+						// UNDER WAY. The bow wave: the water the stem parts is thrown out to either side and a little ahead; the
+						// shoulders push it aside; astern it closes in behind the hull, churned (the wake)
+						Add(Lead - In * 40.f, 0.f, Vel * 0.9f, 0.9f);
+						Add(Lead + In * 70.f, Plan.HalfBeam * 0.45f, Vel * 0.55f + Right * (Speed * 1.0f), 1.1f);
+						Add(Lead + In * 70.f, -Plan.HalfBeam * 0.45f, Vel * 0.55f - Right * (Speed * 1.0f), 1.1f);
+						Add(Lead * 0.45f, Plan.HalfBeam, Vel * 0.3f + Right * (Speed * 0.4f), 0.9f);
+						Add(Lead * 0.45f, -Plan.HalfBeam, Vel * 0.3f - Right * (Speed * 0.4f), 0.9f);
+						const float J = FMath::FRandRange(-0.5f, 0.5f);
+						Add(Trail, Plan.HalfBeam * 0.45f, Vel * -0.18f - Right * (Speed * (0.22f + 0.2f * J)), 1.15f);
+						Add(Trail, -Plan.HalfBeam * 0.45f, Vel * -0.18f + Right * (Speed * (0.22f - 0.2f * J)), 1.15f);
+					}
+					if (FMath::Abs(Turn) >= Set->BoatTurnFrom)
+					{
+						// TURNING: the bow swings one way and the stern the other, each pushing the water on that side
+						const float W2 = FMath::DegreesToRadians(Turn);
+						for (const float X : { Plan.StemX * 0.8f, Plan.SternX * 0.8f })
+						{
+							const float Swing = FMath::Clamp(W2 * X, -600.f, 600.f);      // cm/s to the hull's right there
+							Add(X, FMath::Sign(Swing) * Plan.HalfBeam * 0.9f, Right * Swing * 1.2f + Vel * 0.3f, 1.f);
+						}
+					}
+					if (St.StopT >= 0.f)
+					{
+						// LOSING ITS WAY: the wave it carried runs on past the bow and out from its sides
+						const float K = 1.f - St.StopT / Set->BoatStopSeconds;
+						Add(Lead + In * -40.f, 0.f, Fwd * (-In * 330.f * K), 1.f);
+						for (int32 n = 0; n < 2; ++n)
+						{
+							const float Sd = n == 0 ? 1.f : -1.f;
+							Add(FMath::FRandRange(Plan.SternX, Plan.StemX) * 0.9f, Sd * Plan.HalfBeam, (Right * Sd * 0.85f + Fwd * (-In * 0.5f)) * (260.f * K), 0.9f);
+						}
+					}
+					if (St.DockT >= 0.f)
+					{
+						// SETTLED IN ITS BERTH: the water caught between the hull and the land slops along that side
+						const float K = 1.f - St.DockT / Set->BoatDockSeconds;
+						const float Sd = FVector::DotProduct(Ship->GetLandPoint() - At, Right) >= 0.f ? 1.f : -1.f;
+						for (int32 n = 0; n < 3; ++n)
+						{
+							const float Along = FMath::FRandRange(-1.f, 1.f);
+							Add(FMath::Lerp(Plan.SternX, Plan.StemX, 0.5f + 0.4f * Along), Sd * (Plan.HalfBeam + 30.f), (Right * Sd * 0.6f + Fwd * Along) * (240.f * K), 0.8f);
+						}
+					}
+				}
+				BoatsNow += Found.Num() > Before ? 1 : 0;
 			}
 		}
 	}
 	// ---- the simulations: each of the material's places has one where there is a disturber it does not hold yet,
 	// the nearest to the camera first; a simulation follows what it holds; one that holds nothing is let go
-	const int32 Places = bOn ? FMath::Clamp(Set->MaxWaterSims, 0, 2) : 0;
+	// (how many: the settings' by the Graphics preset's share of the simulations, vl.Ninja.Sims: one on Low)
+	const int32 Places = bOn ? FMath::Clamp(FMath::CeilToInt32(float(Set->MaxWaterSims) * FMath::Clamp(CVarSims.GetValueOnGameThread(), 0.f, 1.f)), 0, 2) : 0;
 	const FSim* Proto = Sims.FindByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::Water; });
-	const float Half = Proto ? float(Proto->Extent.X) : 1200.f;
-	const float Hold = Half * 0.72f;
+	const FSim* ProtoSea = Sims.FindByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::Sea; });
+	const float HalfWater = Proto ? float(Proto->Extent.X) : 1200.f;
+	const float HalfSea = ProtoSea ? float(ProtoSea->Extent.X) : HalfWater;
 	Found.Sort([](const FDisturber& A, const FDisturber& B) { return A.Far < B.Far; });
 	TArray<bool, TInlineAllocator<64>> Held;
 	Held.Init(false, Found.Num());
@@ -1418,21 +1573,27 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		}
 		// what it holds: its middle goes to theirs, gently (the fluid stays where it is in the world: the product
 		// scrolls its buffers under a container that moves)
-		FVector Sum = FVector::ZeroVector;
+		FVector Sum = FVector::ZeroVector, Way = FVector::ZeroVector;
 		W.Members = 0;
+		const float Hold = W.Half * 0.72f;
 		for (int32 k = 0; k < Found.Num(); ++k)
 		{
 			if (!Held[k] && FVector::DistSquared2D(Found[k].At, W.At) < FMath::Square(Hold) && FMath::Abs(Found[k].At.Z - W.At.Z) < 120.f)
 			{
 				Held[k] = true;
 				Sum += Found[k].At;
+				Way += Found[k].bBoat ? Found[k].Velocity : FVector::ZeroVector;
 				++W.Members;
 			}
 		}
 		if (W.Members > 0 && i < Places)
 		{
-			const FVector Want = Sum / float(W.Members);
-			W.At = FMath::VInterpConstantTo(W.At, FVector(Want.X, Want.Y, W.At.Z), DeltaSeconds, 900.f);
+			// (a boat's: its middle lies a little astern of the hulls it holds, so more of the wake is in it than of the
+			// water ahead; and it keeps up with a ship under full sail)
+			FVector Want = Sum / float(W.Members);
+			Way /= float(W.Members);
+			Want -= Way.GetSafeNormal2D() * (W.Half * 0.12f * FMath::Clamp(float(Way.Size2D()) / 400.f, 0.f, 1.f));
+			W.At = FMath::VInterpConstantTo(W.At, FVector(Want.X, Want.Y, W.At.Z), DeltaSeconds, W.bSea ? 1500.f : 900.f);
 			W.Idle = 0.f;
 			S->Left = FMath::Max(S->Left, Set->WaterLinger + FadeSeconds);
 			if (AActor* A = S->Actor.Get())
@@ -1452,7 +1613,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		FVector Middle = W.At;
 		ReadVector(C, TEXT("SimulationPosition"), Middle);
 		const float Strength = W.Level * Set->WaterStrength * FMath::Max(CVarWaterStrength.GetValueOnGameThread(), 0.f);
-		Look->SetSimPatch(i, (Target && Strength > 0.01f) ? Target : nullptr, FLinearColor(float(Middle.X) - Half, float(Middle.Y) - Half, 0.5f / Half, 0.5f / Half), Strength, 1);
+		Look->SetSimPatch(i, (Target && Strength > 0.01f) ? Target : nullptr, FLinearColor(float(Middle.X) - W.Half, float(Middle.Y) - W.Half, 0.5f / W.Half, 0.5f / W.Half), Strength, W.bSea ? 2 : 1);
 		if (W.Level <= 0.f && W.Idle > Set->WaterLinger)
 		{
 			Keep(W.Handle, 0.f);
@@ -1471,8 +1632,11 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		{
 			break;
 		}
+		// (a boat's point: the Sea, 48 m, where the template level has it; a wader's, the shore's: Water)
 		W.At = Found[k].At;
-		W.Handle = Show(EVLNinjaSim::Water, W.At, Set->WaterLinger + FadeSeconds);
+		W.bSea = Found[k].bBoat && ProtoSea != nullptr;
+		W.Half = W.bSea ? HalfSea : HalfWater;
+		W.Handle = Show(W.bSea ? EVLNinjaSim::Sea : EVLNinjaSim::Water, W.At, Set->WaterLinger + FadeSeconds);
 		if (W.Handle == 0)
 		{
 			W = FWater();
@@ -1481,7 +1645,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		++WatersStarted;
 		for (int32 j = 0; j < Found.Num(); ++j)
 		{
-			Held[j] = Held[j] || FVector::DistSquared2D(Found[j].At, W.At) < FMath::Square(Hold);
+			Held[j] = Held[j] || FVector::DistSquared2D(Found[j].At, W.At) < FMath::Square(W.Half * 0.72f);
 		}
 	}
 	if (!bOn && Look)
@@ -1667,7 +1831,7 @@ int32 UVLNinja::StartFire(const FVector& At, float Size, bool bFlames, const FLi
 		return 0;
 	}
 	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
-	FVector EyeAt;
+	FVector EyeAt = FVector::ZeroVector;
 	bool bOnFoot = false;
 	// (fires last: they leave the budget's last simulations to the bursts)
 	if (!Eye(EyeAt, bOnFoot))
@@ -1946,7 +2110,7 @@ void UVLNinja::Tick(float DeltaSeconds)
 	// the fires against the budget and the reach, twice a second: one the camera has left behind is let go, and with
 	// more running than the view allows (the camera went from the overhead view to the hero's) the farthest are
 	CullClock -= DeltaSeconds;
-	FVector EyeAt;
+	FVector EyeAt = FVector::ZeroVector;
 	bool bOnFoot = false;
 	if (CullClock <= 0.f && Fires.Num() > 0 && Eye(EyeAt, bOnFoot))
 	{

@@ -107,6 +107,12 @@ def layers(G, F):
     L["gravel"] = np.where(wm > 0.5, np.clip(0.55 + 0.6 * (n2 - 0.5), 0, 1), L["gravel"])
     L["dirt"] = np.where(wm > 0.5, np.clip(0.4 + 0.8 * (n3 - 0.5), 0, 1), L["dirt"])
     L["path"] = np.where((wm > 0.5) & (sea_d < 0), np.clip(0.7 + 0.5 * (n3 - 0.5), 0, 1), L["path"])
+    # the harbours (10 Dec 2026): a quay is set stone from wall to wall, no sand, shingle or moss on it (its ramp is a
+    # packed road: the path layer, from the plan's pathd)
+    qm = up0(G["quay"]) > 0.5
+    for k in ("dirt", "path", "gravel", "moss"):
+        L[k] = np.where(qm, 0.0, L[k])
+    L["cobble"] = np.where(qm, 1.0, L["cobble"])
     # the grass's warmth (M_RD_Ground's lush mask, B.g: 0 a dry, sunlit, warm yellow-green, 1 a cool deep green): the
     # sun-facing slopes and the open tops and brinks warm and dry, the wet ground, the shade of the woods and of the
     # slopes turned from the sun cool and deep; broad patches and a fine grain so no field is one colour (second pass)
@@ -383,7 +389,7 @@ def dress(G, F, L):
     """rddress.scatter chunk by chunk; plants thin away from the paths, towns and water (a big map's overdraw)."""
     t0 = time.time()
     H = G["h"]
-    allow = ~G["bed"] & (G["mine_mask"] == 0)
+    allow = ~G["bed"] & (G["mine_mask"] == 0) & ~G["quay"] & ~G["ramp"]          # (a harbour's quay and ramp: paved)
     allow_soft = allow.copy()      # (grass, ferns and flowers: on the towns' building ground too; the owner, 10 Dec 2026)
     for k in ("town0", "town1"):
         cx, cy, hx, hy = P.PADS[k][:4]
@@ -645,6 +651,17 @@ def layout(G, plist):
                 add("SM_Wheat", float(wx), float(wy), 0.0, z0, "plants")
         VP.fence_rect(add, cx - hx + 0.5, cy - hy + 0.5, cx + hx - 0.5, cy + hy - 0.5, z0)
 
+    # the harbours (10 Dec 2026; Haven Sound's pieces): the T pier on the quay's edge (the side's Dock: where its ships are
+    # bought and mended, UVLHarbours), the harbour house and a crane on the quay, and the side's troop ship across the
+    # pier's head (SM_TroopShip tagged TroopShip:<team>: UVLFleet puts the ship there and hides this one)
+    for pt in P.PORTS:
+        tm = pt["team"]
+        (dx, dy), dyaw = pt["dock"]
+        add("SM_Dock", dx, dy, dyaw, P.DOCK_Z, "buildings", team=tm)
+        for (mesh, x, y, yaw) in pt["things"]:
+            add(mesh, x, y, yaw, P.DOCK_Z, "port", team=tm)
+        add("SM_TroopShip", pt["ship"][0], pt["ship"][1], pt["ship"][2], P.SEA, "props", tags=["TroopShip:%d" % tm], cloth=tm)
+
     def mk(tag, x, y, yaw=0.0):
         markers.append(dict(tag=tag, pos=[round(x, 2), round(y, 2), round(hz(G, x, y), 2)], yaw=yaw))
 
@@ -663,6 +680,8 @@ def layout(G, plist):
     mk("Island", *P.AB(10.0, 30.0))
     mk("Ruins", *P.AB(-20.0, 0.0))
     mk("Lake", 214.0, 204.0)
+    mk("HarbourW", *P.PORTS[0]["middle"])
+    mk("HarbourS", *P.PORTS[1]["middle"])
     for name, mm in G["mines"].items():
         (ex, ey), (fx, fy) = P.mine_frame(mm["pos"][0], mm["pos"][1], mm["yaw"])
         tag = dict(mine0="QuarryWest", mine1="QuarryEast", falls="FallsMine", keep="KeepMine")[name]
@@ -695,7 +714,9 @@ def layout(G, plist):
                 spawn=dict(pos=[s0[0], s0[1], z0], yaw=-45.0),
                 places=dict(plaza=[c0[0] + 18.0, c0[1] - 16.0], plaza1=list(P.mir((c0[0] + 18.0, c0[1] - 16.0))), glade=list(P.AB(-20.0, 0.0)), middle=list(P.AB(-38.0, 0.0)),
                             bridges={k: dict(a=list(b["a"]), b=list(b["b"]), z=b["z"]) for k, b in B.items()},
-                            mines={k: dict(pos=list(m["pos"]), yaw=m["yaw"], floor=m["floor"], team=m["team"]) for k, m in G["mines"].items()}),
+                            mines={k: dict(pos=list(m["pos"]), yaw=m["yaw"], floor=m["floor"], team=m["team"]) for k, m in G["mines"].items()},
+                            ports=[dict(team=pt["team"], quay=list(pt["quay"]), basin=list(pt["basin"]), dock=list(pt["dock"][0]), yaw=pt["dock"][1], ship=list(pt["ship"]),
+                                        ramp_head=list(pt["ramp"]["head"]), ramp_foot=list(pt["ramp"]["foot"])) for pt in P.PORTS]),
                 teams=teams, markers=markers, rivers=rivers, stream=rivers["arm_w"],
                 lake=dict(level=G["NET"]["lake"], centre=list(P.LAKE[:2]), radii=list(P.LAKE[2:]), plunge=list(P.PLUNGE)), falls=dict(lip=list(P.LIP), height=P.LIP[2] - G["NET"]["lake"]),
                 buildable=buildable, sky=sky, trees=dict(clear=dict(A=3.6, B=3.4, C=2.2, D=1.3), margin=1.5), instances=inst)

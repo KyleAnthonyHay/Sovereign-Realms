@@ -21,10 +21,11 @@ enum class EVLNinjaSim : uint8
 	Smoke,          // a column of smoke: a pane that faces the camera, 16 m
 	Dust,           // a burst of dust in the air: a pane that faces the camera, 10 m
 	GroundDust,     // dust rolling out over the ground: flat on the ground, 15 m
-	Water,          // the water round wading troops and boats: flat on the water, 24 m, drawn by the water's own material
+	Water,          // the water round wading troops: flat on the water, 24 m, drawn by the water's own material
 	FallFace,       // a waterfall itself: a sheet of falling water stood on the fall's face, 16 m down by 8 m across
 	FallPool,       // the churn where a fall meets its pool: flat on the pool at its foot, 12 by 8 m
 	Blaze,          // a great fire: rolling flames with their smoke, a pane that faces the camera, 12 m
+	Sea,            // the water round boats (their bow wave, wake, turns, a hull going down): as Water, 48 m
 	Count
 };
 
@@ -197,7 +198,7 @@ public:
 	/** How strongly the simulation shows in the water (its foam and the tilt of the surface): 1 as tuned. */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.0", ClampMax = "3.0"))
 	float WaterStrength = 1.f;
-	/** The size of the point a wading man's legs are to the fluid's brush, and a boat's hull points. */
+	/** The size of the point a wading man's legs are to the fluid's brush. */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "400.0"))
 	float WadePointSize = 14.f;
 	/** THE SHORE'S LAPPING (the owner, 10 Dec 2026: "near the camera, drive the lapping and wash from the FluidNinja
@@ -216,8 +217,28 @@ public:
 	float WashPeriod = 5.5f;
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "50.0", ClampMax = "5000.0"))
 	float WashLen = 520.f;
+	/** ... and of a boat's hull points (its bow wave, its shoulders, its stern). */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "400.0"))
 	float BoatPointSize = 46.f;
+	// ---- BOATS IN THE NEW WATER (the owner, 10 Dec 2026: "we want the boats to be able to integrate and interact with
+	// this new water system": a bow wave and a wake, ripples when they turn or stop, a disturbance when docking, a
+	// sinking ship churning the water). All of it is points written to a water simulation near the camera (the Sea
+	// template, 48 m, where there is one; else the waders' Water), from each game's own copies of the ships: nothing
+	// replicates. Further off, and over the budget: UVLWaterFX's particle wakes alone, as before.
+	/** A hull turning this fast or faster (degrees a second) pushes water aside with its bow and its stern. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.5", ClampMax = "45.0"))
+	float BoatTurnFrom = 3.f;
+	/** Seconds the water runs on round a hull that has just lost its way (it was under way within the last few seconds). */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.2", ClampMax = "6.0"))
+	float BoatStopSeconds = 1.6f;
+	/** Seconds the water between a hull and the shore is disturbed as it comes to rest in its berth. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.2", ClampMax = "6.0"))
+	float BoatDockSeconds = 1.2f;
+	/** Seconds a hull going down churns the water over its length, and how many points a frame. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "20.0"))
+	float BoatSinkSeconds = 7.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0", ClampMax = "16"))
+	int32 BoatChurn = 5;
 	/** Seconds a water simulation stays after the last wader or boat has left it. */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.5", ClampMax = "30.0"))
 	float WaterLinger = 4.f;
@@ -342,6 +363,10 @@ public:
 	void Point(const FVector& At, const FVector& Velocity, float Size);
 	/** FluidNinja's water runs here (the map's water material's two simulation places are its). */
 	bool OwnsWaterPlaces() const;
+	/** How much of a water simulation's own picture the water shows at that point, 0 .. 1 (0: none there; it fades at
+	 *  a simulation's edge as the material's patch does). UVLWaterFX: a ship well inside one has its bow wave and wake
+	 *  from the simulation, and its particle wake stands down. */
+	float WaterHeldAt(const FVector& At) const;
 	/** The fall whose foot is there has its FluidNinja setup now (its Niagara particles stand down). */
 	bool HasFall(const FVector& Foot) const;
 	/** Its sources stop; the smoke already in the air is simulated for the settings' SmokeFade more, then its
@@ -481,6 +506,8 @@ private:
 		FVector At = FVector::ZeroVector;
 		float Idle = 0.f, Level = 0.f;  // seconds without a wader or a boat in it; how strongly it shows (eased)
 		int32 Members = 0;
+		float Half = 1200.f;            // half its side, cm (its template's: Water 12 m, Sea 24 m)
+		bool bSea = false;              // the boats' (a wider patch, a later fade at its edge: M_W2_Water's SimKind 2)
 	};
 	FWater Waters[2];
 	/** A fall's FluidNinja setup: the sheet on its face, the churn on its pool, its mist (a fire's handle, no flames). */
@@ -519,7 +546,17 @@ private:
 	int32 TrailsStarted = 0, Fireballs = 0, FireDusts = 0;
 	void StopFall(FFallSetup& F);
 	int32 FallsStarted = 0;
-	TMap<uint32, FVector> ShipLast;      // where each ship was a frame ago (its way through the water)
+	/** A ship as the water knows it: where it was a frame ago (its way and its turn), and what it has just done. */
+	struct FShipWater
+	{
+		FVector Last = FVector::ZeroVector;
+		float Yaw = 0.f;
+		float SinceWay = 100.f;         // seconds since it was last under way (2.5 m/s and more)
+		float StopT = -1.f, DockT = -1.f, SinkT = -1.f;     // seconds into: losing its way, settling in its berth, going down (-1: not)
+		bool bLanded = false;
+		bool bMet = false;
+	};
+	TMap<uint32, FShipWater> ShipState;
 	int32 ShoreNow = 0;                  // the shore's lapping points written this frame
 	TMap<uint32, FVector> UnitLast;      // ... and each unit in the water (a unit the player drives may report no velocity)
 	float WaterClock = 0.f;

@@ -66,6 +66,14 @@ SETUPS = dict(
                comp=dict(ExtentsXYZ=unreal.Vector(24, 24, 6), ResolutionX=512, ResolutionY=512, ForceHideVisualizationMesh=True, PauseSimWhenNotVisible=False,
                          EnableMeshDistanceFieldReader=False, DriveNiagaraComponentInTaggedActors="", ExposeOutputMaterialToSurfaceAlignedNiagaraMeshes=False,
                          ComponentActivatedByPawnProximity=False, SimSpeed=0.6)),
+    # the water round BOATS (the owner, 10 Dec 2026: "we want the boats to be able to integrate and interact with this new
+    # water system"): the same sea, 48 m, so a hull of 25 m has its bow wave before it and its wake behind it inside one
+    # simulation (9 cm a texel; the waders' is 5). UVLNinja::TickWater starts it for a boat and Water for a wader.
+    Sea=dict(level="Misc/Water_Sparse_Sea_Ship", actor="NinjaLive_Area_Water", at=(24000, 0, 0), pool=2, spacing=6000.0,
+             props=dict(TraceMeshSize=unreal.Vector(48, 48, 1), InteractionVolumeSize=unreal.Vector(48, 48, 6), OverlapBasedInteraction=False),
+             comp=dict(ExtentsXYZ=unreal.Vector(48, 48, 6), ResolutionX=512, ResolutionY=512, ForceHideVisualizationMesh=True, PauseSimWhenNotVisible=False,
+                       EnableMeshDistanceFieldReader=False, DriveNiagaraComponentInTaggedActors="", ExposeOutputMaterialToSurfaceAlignedNiagaraMeshes=False,
+                       ComponentActivatedByPawnProximity=False, SimSpeed=0.6)),
     # A WATERFALL (the owner, 2026-12-09: "a real FluidNinja setup at each waterfall ... the fall itself, its plunge
     # pool, the mist and spray, and the churn where it hits the river"): the product's own waterfall, stage 2 of
     # Water_Sparse_River, its two simulations. The game stands the first on a fall's face and lays the second on its
@@ -204,7 +212,7 @@ for n, s in wanted.items():
         set_props(comp, dict(PrimaryOutputMaterials=[unreal.load_asset("/Game/FX/ninja/" + s["mat"])], PrimaryOutputMaterialSelected=0))
     # the pool: copies of it side by side (each a simulation of its own)
     for k in range(1, int(s.get("pool", 1))):
-        d = EAS.duplicate_actor(t, None, unreal.Vector(0.0, 2000.0 * k, 0.0))
+        d = EAS.duplicate_actor(t, None, unreal.Vector(0.0, float(s.get("spacing", 2000.0)) * k, 0.0))
         d.set_actor_label("VLNinja_%s_%d" % (n, k + 1))
     print("%s: %s of %s -> %s at %s, %d in the pool" % (n, s["actor"], s["level"], t.get_name(), s["at"], int(s.get("pool", 1))))
     LES.save_current_level()
