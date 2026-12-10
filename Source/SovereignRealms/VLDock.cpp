@@ -400,7 +400,7 @@ FVLCost UVLHarbours::RefundOf(const FVLShipOrder& Order)
 FVLCost UVLHarbours::RepairCost(const AVLTroopShip* Ship)
 {
 	FVLCost C;
-	const float Lacks = Ship ? Ship->GetMaxHealth() - Ship->GetHealth() : 0.f;
+	const float Lacks = Ship ? Ship->GetMaxHealth() - Ship->GetHealth() - Ship->GetMendLeft() : 0.f;     // (a repair under way: paid for)
 	if (Lacks >= 1.f)
 	{
 		C.Gold = FMath::Max(RepairMinGold, FMath::CeilToInt(Lacks * RepairGoldPerHp));
@@ -655,6 +655,10 @@ EVLHarbourNo UVLHarbours::CanRepair(int32 Harbour, int32 Team, const AVLTroopShi
 	{
 		return EVLHarbourNo::NotDamaged;
 	}
+	if (Ship->GetMaxHealth() - Ship->GetHealth() - Ship->GetMendLeft() < 1.f)
+	{
+		return EVLHarbourNo::Mending;           // (all it lacks is paid for: it is being mended, TickMending)
+	}
 	if (!InReach(Harbour, Ship))
 	{
 		return EVLHarbourNo::OutOfReach;
@@ -681,6 +685,7 @@ FString UVLHarbours::Why(EVLHarbourNo No)
 	case EVLHarbourNo::NoShip: return TEXT("No ship");
 	case EVLHarbourNo::NotDamaged: return TEXT("Hull whole");
 	case EVLHarbourNo::OutOfReach: return TEXT("Bring it to the harbour");
+	case EVLHarbourNo::Mending: return TEXT("Being repaired");
 	default: return FString();
 	}
 }
@@ -825,6 +830,10 @@ void UVLHarbours::TickOrders()
 	const double Now = World->GetTimeSeconds();
 	const float Dt = LastTick < 0.0 ? 0.f : float(FMath::Clamp(Now - LastTick, 0.0, 1.0));
 	LastTick = Now;
+	if (Battle->IsPlaying())
+	{
+		TickMending(Dt);
+	}
 	if (Orders.Num() == 0 || !Battle->IsPlaying())
 	{
 		PushNetOrders();
@@ -971,15 +980,64 @@ bool UVLHarbours::Repair(int32 Harbour, int32 Team, AVLTroopShip* Ship, bool bQu
 	{
 		return false;
 	}
-	const float Before = Ship->Health;
-	Ship->Health = Ship->GetMaxHealth();          // (at once; Health replicates)
+	// (2026-12-10) paid now, mended over time (TickMending): never whole at once, so a ship docked under fire still goes down
+	const float Paid = FMath::Max(0.f, Ship->GetMaxHealth() - Ship->Health - Ship->MendLeft);
+	Ship->MendLeft += Paid;
+	Ship->MendHarbour = Harbour;
 	Ship->ForceNetUpdate();
-	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d repaired %s %.0f -> %.0f (%d gold)"), Team, *Ship->GetName(), Before, Ship->Health, Cost.Gold);
+	UE_LOG(LogSovereignRealms, Log, TEXT("harbour: team %d repairs %s: hull %.0f, %.0f to mend (%d gold; %.0f a second while not under fire)"), Team, *Ship->GetName(), Ship->Health, Ship->MendLeft,
+		Cost.Gold, MendPerSecond);
 	if (!bQuiet)
 	{
 		Battle->PlayAt(TEXT("S_BuildingHit"), Ship->GetActorLocation(), 0.3f, 4500.f, 0.1f);
+		const UWorld* World = GetWorld();
+		if (World && Battle->IsHuman(Team) && World->GetTimeSeconds() - Ship->GetLastHitTime() < MendCalmSeconds)
+		{
+			const FVector At = Ship->GetActorLocation();
+			Battle->PushAlertTo(Team, TEXT("Repair paid: it starts once the ship is out of the fight"), EVLAlert::Info, &At);
+		}
 	}
 	return true;
+}
+
+void UVLHarbours::TickMending(float Dt)
+{
+	const UWorld* World = GetWorld();
+	const UVLFleet* Fleet = UVLFleet::Get(this);
+	if (!World || !Fleet || Dt <= 0.f)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
+	{
+		AVLTroopShip* Ship = S.Get();
+		if (!Ship || Ship->MendLeft <= 0.f)
+		{
+			continue;
+		}
+		if (!Ship->IsAfloat() || Ship->Health >= Ship->GetMaxHealth())
+		{
+			Ship->MendLeft = 0.f;       // (gone down, or whole by other means: nothing left to mend)
+			continue;
+		}
+		// held under fire (a ship docked in a fight is not mended out of it) and away from its harbour (kept for it)
+		if (Now - Ship->GetLastHitTime() < MendCalmSeconds || !GetHarbours().IsValidIndex(Ship->MendHarbour) || Harbours[Ship->MendHarbour].Team != Ship->GetTeam()
+			|| !InReach(Ship->MendHarbour, Ship))
+		{
+			continue;
+		}
+		const float Step = FMath::Min3(Ship->MendLeft, MendPerSecond * Dt, Ship->GetMaxHealth() - Ship->Health);
+		Ship->Health += Step;
+		Ship->MendLeft = Ship->Health >= Ship->GetMaxHealth() - 0.5f ? 0.f : Ship->MendLeft - Step;
+		if (Ship->MendLeft <= 0.f)
+		{
+			Ship->MendLeft = 0.f;
+			Ship->Health = FMath::Min(Ship->Health, Ship->GetMaxHealth());
+			UE_LOG(LogSovereignRealms, Log, TEXT("harbour: %s (team %d) mended: hull %.0f / %.0f"), *Ship->GetName(), Ship->GetTeam(), Ship->Health, Ship->GetMaxHealth());
+			Ship->ForceNetUpdate();
+		}
+	}
 }
 
 int32 UVLHarbours::AskerOf(int32 Harbour)

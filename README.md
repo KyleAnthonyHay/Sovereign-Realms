@@ -3142,9 +3142,31 @@ without a reference picture, from the grain ship's art language).
   bottom of the view. The check on every map of the table: `Tools/.venv/Scripts/python Tools/ship_maps_probe.py
   [map ...] [--mp]` (click near and far, box, board by a right click, click with troops aboard, sail, dock);
   `vl.Ship probe`: what the camera and the pointer find at the ship's middle.
+- **Several ships selected** (2026-12-10, the owner: "Should be able to select multiple boats just like troops";
+  `VLTroopShipSelect.cpp`, `AVLTroopShip::GetSelectedShips`). The troops' ways: a box takes every ship of his whose
+  middle is in it; Shift + click adds a ship or lets it go, Shift + box adds; a double click on a ship (or Alt +
+  click) takes every ship of its kind in view; Ctrl / Alt / Shift + 1..6 puts the ships selected in that number's
+  group and 1..6 selects it (the camera goes to them). A right click (or the minimap) sends them all, **spread**: a
+  line abreast across their way, a hull's length and a half apart, more rows for more than four, each ship to the
+  place nearest it so their courses do not cross (`AVLTroopShip::GroupGoals`; each then finds room to lie as one
+  ship does, `UVLFleet::GoalNear`); a land or quay clicked: each docks by its own place. P + clicks: each its place of
+  the patrol line. A foe clicked: every galleon among them takes it as its mark; the others (no guns) keep their
+  course; none a galleon: they sail there, as one ship does. Ctrl + right click (attack ground) is the troops' and
+  the shooting buildings': ships have no fire at the bare ground (an alert; a foe's thing under the pointer is the
+  galleons' mark). K / Dismiss: all of them, one warning with everyone aboard them all, and each goes down with its
+  troops. The panel lists them (a card each: kind, hull, aboard; a click: that ship alone with its own panel,
+  Unload and Dock; Shift + click: let go) with Dismiss; every selected ship shows its hull bar, its plate and its
+  course. The first selected is the one `AVLTroopShip::Selected` gives, so everything made for one ship works on it;
+  one sunk or taken drops out and the next comes first. **Troops and ships are never selected together** (the call
+  made here): a right click means another thing to each (troops walk, board the ship clicked or storm a foe's; ships
+  sail, dock or fire), their panels and keys differ, and a troop's right click on his own ship is how he boards it.
+  So a box takes the troops in it if there are any, else the ships; Shift adds only to what is selected, of its kind
+  (a ship Shift + clicked with troops selected is passed over); a number holds troops or ships, not both (an alert
+  says so). The groups are this game's own (not saved, as the selection).
 - Console: `vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | unload | sail X Y |
   patrol X Y [add] | dock | stop | moor X Y Yaw | pos` (`sail X Y queue`: one more point); `unload X Y` (to that
-  spot), `select` (the ship is the selection), `pick` / `pickat X Y` / `pickstate` (the Unload pick: armed as the
+  spot), `select [add]` (the ship is the selection; add: added to the ships selected), `groupsail X Y [queue]` (the
+  ships selected sent there together, each place logged), `pick` / `pickat X Y` / `pickstate` (the Unload pick: armed as the
   button does, its click on the ground there, whether it is armed and the system pointer hidden); `berths [kind]
   [spacing m]` (every berth of the map for that kind, where it lies snug, by a harbour or on a shore), `overlaps`,
   `remove` (tests: the ship gone, those aboard put ashore). The check: `python Tools/troopship_test.py shots perf` (PIE on L_RealmV2: boards 24 of
@@ -3170,8 +3192,17 @@ without a reference picture, from the grain ship's art language).
   berth there (a harbour without slips: a free berth by the pier, `Snug`; the finger piers, solid `HarbourDress` pieces,
   count as docks for the berth search; the keel is sampled every 2 m so no hull lies across a pier's stem); the troop
   ship's button says *Replace* with no ship left.
-  **Repair**: each of the side's ships within 30 m of the hut or the pier, or lying in one of its slips, its hull whole at once for 0.05 gold a
-  missing point (at least 10; a troop ship 160 from nothing, a galleon 240). What stops a button: *The panel* below. The
+  **Repair**: each of the side's ships within 30 m of the hut or the pier, or lying in one of its slips, for 0.05 gold a
+  missing point paid at once (at least 10; a troop ship 160 from nothing, a galleon 240). **Mended over time**
+  (2026-12-10, the owner: "The boat docks, gets its full health back, and makes boats unkillable while they're
+  docked"): the hull came back whole in one frame, and the enemy's fleet (`FVLCommander::FleetMend`) bought that again
+  whenever its ship lying at home was hurt, so a ship docked at its harbour under fire never went down. Now the points
+  paid for are mended 100 a second (`UVLHarbours::MendPerSecond`; a troop ship from nothing in 32 s) while the ship
+  lies within reach, **never while it is under fire** (struck in the last 6 s, `MendCalmSeconds`), the rest kept for
+  it while it is away (`AVLTroopShip::GetMendLeft`, replicated; lost if it sinks or the game is loaded). The row says
+  *Repairing...* or *Under fire: waits* meanwhile, and a second repair is asked only for what more it has lost. A
+  docked ship was always a target (arrows, blades by the quay, balls, catapults); it now goes down there as anywhere,
+  with everyone aboard. What stops a button: *The panel* below. The
   joining player's asks go to the host (`AVLPlayerController::ServerHarbour`). The enemy's ferry (Sundered Isles)
   orders a new ship 20 s after losing its own, once it can pay (`UVLHarbours::AIRebuy`); its fleet buys and mends the
   other kinds too (*The enemy's fleet*, under Sundered Isles). Saves keep every ship afloat

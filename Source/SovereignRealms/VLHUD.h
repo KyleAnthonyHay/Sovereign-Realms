@@ -325,6 +325,9 @@ private:
 	/** The troop ships (VLTroopShipHUD.cpp): a plate over each of the player's that says who is aboard; true if one
 	 *  is the selection and its panel was drawn in the selection panel's place. */
 	bool DrawShipPanel(float X, float Bottom, float Room);
+	/** (2026-12-10) Several ships selected: a card each (a click: that one alone; Shift + click: it is let go), what
+	 *  they carry together, and Dismiss for them all (VLTroopShipHUD.cpp). */
+	void DrawShipGroup(float X, float Bottom, float Room, const TArray<class AVLTroopShip*>& Ships);
 	/** The hull's health bar over each troop ship (VLTroopShipHUD.cpp), in both views: from DrawHealthBars. */
 	void DrawShipHealthBars();
 	/** A bar over each harbour hut building a ship (the construction bars' look: DrawBuildFeedback): VLTroopShipHUD.cpp. */

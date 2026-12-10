@@ -520,8 +520,9 @@ void FVLCommander::FleetMend(UVLBattle* B, int32 Harbour, const TArray<AVLTroopS
 		if (Harbours->Repair(Harbour, Team, Ship, true))
 		{
 			++Navy.Repairs;
-			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] fleet: %s (%s) mended at its harbour, %.0f -> %.0f (%d gold)"), Team, *FleetClk(Clock), *Ship->GetName(), Ship->KindName(), Before,
-				Ship->GetHealth(), Cost.Gold);
+			// (2026-12-10: mended over time from here, UVLHarbours::TickMending, and not while it is under fire)
+			UE_LOG(LogSovereignRealms, Log, TEXT("AI %d [%s] fleet: %s (%s) under repair at its harbour, hull %.0f, %.0f to mend (%d gold)"), Team, *FleetClk(Clock), *Ship->GetName(), Ship->KindName(), Before,
+				Ship->GetMendLeft(), Cost.Gold);
 		}
 	}
 }

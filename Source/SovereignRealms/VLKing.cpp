@@ -2559,9 +2559,8 @@ void AVLKing::CommandSelect(APlayerController* PC, bool bShift)
 	// then ordered with the right click: a foe's thing its mark, the water its course)
 	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Hit); Ship && Ship->GetTeam() == Team && Ship->IsAfloat())
 	{
-		Command->ClearSelection();
-		Selected = Ship;
-		UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: select the ship %s (%s)"), *Ship->GetName(), Ship->KindName());
+		AVLTroopShip::ClickShip(this, Ship, bShift);       // (2026-12-10: Shift adds or takes out, as the overview's)
+		UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: select the ship %s (%s)%s"), *Ship->GetName(), Ship->KindName(), bShift ? TEXT(" toggled") : TEXT(""));
 		if (UVLBattle* Battle = UVLBattle::Get(this))
 		{
 			Battle->Play2D(TEXT("S_UIClick"), 0.4f);
@@ -3277,19 +3276,26 @@ void AVLKing::BoxSelect(const FVector2D& A, const FVector2D& B, bool bShift)
 			}
 		}
 	}
+	// (2026-12-10) Shift with ships selected: the box adds ships, never troops to them (VLTroopShip.h: troops and ships
+	// are not selected together)
+	const bool bShipsSelected = Command->NumSelected() == 0 && AVLTroopShip::NumSelectedShips(this) > 0;
+	if (bShift && bShipsSelected)
+	{
+		InBox.Reset();
+	}
 	if (InBox.Num() == 0 && (!bShift || Command->NumSelected() == 0))
 	{
-		// none of his troops in it: his troop ship, if it is (a box drawn round it, or a click on it that slipped a few
-		// pixels and became a box). It is the selection alone, as a click on it makes it.
-		AVLTroopShip* Ship = AVLTroopShip::InBox(PC, UVLBattle::Ctl(), Lo, Hi);
-		if (!Ship && UVLBattle::Control == EVLControl::Both)
+		// none of his troops in it: his ships in it (every one whose middle is in it), or the hull under a click that
+		// slipped a few pixels and became a box. They are the selection (Shift: added to the ships selected).
+		TArray<AVLTroopShip*> Ships;
+		AVLTroopShip::AllInBox(PC, UVLBattle::Ctl(), Lo, Hi, Ships);
+		if (Ships.Num() == 0 && UVLBattle::Control == EVLControl::Both)
 		{
-			Ship = AVLTroopShip::InBox(PC, 1 - UVLBattle::Ctl(), Lo, Hi);     // (dev mode, Both: either side's)
+			AVLTroopShip::AllInBox(PC, 1 - UVLBattle::Ctl(), Lo, Hi, Ships);     // (dev mode, Both: either side's)
 		}
-		if (Ship)
+		if (Ships.Num() > 0)
 		{
-			Command->ClearSelection();
-			Selected = Ship;
+			AVLTroopShip::SelectShips(this, Ships, bShift && bShipsSelected);
 			return;
 		}
 	}
@@ -3438,6 +3444,21 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 		}
 	}
 	const double Now = GetWorld()->GetRealTimeSeconds();
+	// (2026-12-10) one of his own ships: it is the selection (Shift: added or taken out); a double click: every ship of
+	// its kind in view, as Alt + click (VLTroopShipSelect.cpp)
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Hit); Ship && Ship->IsAfloat() && UVLBattle::Commands(Ship->GetTeam()))
+	{
+		if (!bShift && Hit == LastClicked.Get() && Now - LastClickTime < 0.4)
+		{
+			AVLTroopShip::SelectKindInView(this, PC, Ship, false);
+			LastClicked = nullptr;
+			return false;
+		}
+		LastClicked = Hit;
+		LastClickTime = Now;
+		AVLTroopShip::ClickShip(this, Ship, bShift);
+		return false;
+	}
 	if (HitUnit && HitUnit->Team == Team && Hit == LastClicked.Get() && Now - LastClickTime < 0.4 && !bShift)
 	{
 		TakeControlOf(HitUnit);     // double click on a unit: take control of it
@@ -3471,7 +3492,15 @@ bool AVLKing::SelectKindAt(const FVector2D& Point, bool bAdd)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	UVLCommand* Command = UVLCommand::Get(this);
-	AVLKing* Of = PC ? Cast<AVLKing>(PickAt(PC, Point)) : nullptr;
+	AActor* Picked = PC ? PickAt(PC, Point) : nullptr;
+	if (AVLTroopShip* Ship = Cast<AVLTroopShip>(Picked); Ship && Command && Ship->IsAfloat() && UVLBattle::Commands(Ship->GetTeam()))
+	{
+		// (2026-12-10) a ship: every ship of its kind in view (Shift: added to the ships selected)
+		AVLTroopShip::SelectKindInView(this, PC, Ship, bAdd && Command->NumSelected() == 0);
+		LastClicked = nullptr;
+		return true;
+	}
+	AVLKing* Of = Cast<AVLKing>(Picked);
 	if (!Command || !Of || Of->IsDead() || !UVLBattle::Commands(Of->Team))
 	{
 		return false;
@@ -3661,6 +3690,18 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			AVLGameMode::PlayOrderSound(this);
 		}
 	}
+	else if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f && bMouse && bCtrl && Units.Num() == 0 && AVLTroopShip::Selected(this))
+	{
+		// (2026-12-10) Ctrl / Cmd + right click with ships selected: their galleons fire on a foe's thing there (as a
+		// right click on it); ships have no fire at the bare ground, and are not sent sailing by it
+		FVector Ground = FVector::ZeroVector;
+		AActor* On = PickAt(PC, Mouse, &Ground, false);
+		if (!AVLGalleon::OrderAttackFromView(this, On) && Battle)
+		{
+			Battle->PushAlert(TEXT("Attack ground: ships fire only on a foe's ship, building or troops (galleons)"));
+			Battle->Play2D(TEXT("S_UIError"), 0.4f);
+		}
+	}
 	else if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f && bMouse && Units.Num() == 0 && SelBuilding && !UVLBattle::TroopFor(SelBuilding).IsEmpty())
 	{
 		// a barracks / range selected and nobody: a right click on the ground is where its recruits muster; on the
@@ -3706,6 +3747,19 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 			const FVLBuildingState* B = Battle->FindBuilding(SelBuilding);
 			Battle->SetFeedPlatoon(SelBuilding, (B && B->FeedPlatoon == i) ? INDEX_NONE : i);
 		}
+		else if ((bCtrl || bAlt || bShift) && Units.Num() == 0 && AVLTroopShip::Selected(this))
+		{
+			AVLTroopShip::AddToGroup(this, i);     // (2026-12-10) ships selected: they join number N's group of ships
+		}
+		else if ((bCtrl || bAlt || bShift) && Units.Num() > 0 && AVLTroopShip::NumInGroup(this, i) > 0)
+		{
+			// (a number holds troops or ships, never both: VLTroopShip.h, "SEVERAL SHIPS SELECTED")
+			if (Battle)
+			{
+				Battle->PushAlert(FString::Printf(TEXT("%d is a group of ships: give the troops a free number"), i + 1));
+				Battle->Play2D(TEXT("S_UIError"), 0.4f);
+			}
+		}
 		else if (bCtrl || bAlt || bShift)
 		{
 			// Ctrl / Cmd / Alt / Shift + N: the selection JOINS platoon N, which keeps its members (an empty one is
@@ -3722,6 +3776,10 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 				SelectPlatoon(i, true);     // the camera goes to it every time (the owner, 2026-12-01; it was: on a second press)
 				LastPlatoonKey = i;
 				LastPlatoonTime = Now;
+			}
+			else
+			{
+				AVLTroopShip::SelectGroup(this, i, true);     // (2026-12-10) a group of ships on that number
 			}
 		}
 	}
@@ -3829,7 +3887,19 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		}
 		else if (Selected.IsValid() && Selected->IsA<AVLTroopShip>())
 		{
-			OverviewFocus = FVector(Selected->GetActorLocation().X, Selected->GetActorLocation().Y, 0.f);
+			// (the ships selected: their middle)
+			TArray<AVLTroopShip*> Ships;
+			AVLTroopShip::GetSelectedShips(this, Ships);
+			FVector S = Selected->GetActorLocation();
+			if (Ships.Num() > 1)
+			{
+				S = FVector::ZeroVector;
+				for (const AVLTroopShip* Ship : Ships)
+				{
+					S += Ship->GetActorLocation() / Ships.Num();
+				}
+			}
+			OverviewFocus = FVector(S.X, S.Y, 0.f);
 		}
 		else if (Battle)
 		{

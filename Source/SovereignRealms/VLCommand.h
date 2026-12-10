@@ -439,6 +439,11 @@ public:
 
 	// ---- platoons (1..6)
 	static constexpr int32 MaxPlatoons = 6;
+	/** (2026-12-10) Several ships selected together, the commander's Selected first, and the ships of each number's
+	 *  group (Ctrl + N with ships selected). The rules are the ships' own: AVLTroopShip::GetSelectedShips and its
+	 *  neighbours (VLTroopShipSelect.cpp). Local to this game, as the troops' selection. */
+	TArray<TWeakObjectPtr<class AVLTroopShip>> ShipSelection;
+	TArray<TWeakObjectPtr<class AVLTroopShip>> ShipGroups[MaxPlatoons];
 	void AssignPlatoon(int32 Index, const TArray<AVLKing*>& Units);
 	void AddToPlatoon(int32 Index, const TArray<AVLKing*>& Units);
 	/** These units out of platoon Index (the rest stay in it; a platoon left with nobody is disbanded). */

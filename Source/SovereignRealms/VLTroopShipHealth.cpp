@@ -31,6 +31,7 @@ void AVLTroopShip::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AVLTroopShip, Health);
 	DOREPLIFETIME(AVLTroopShip, bScuttled);
+	DOREPLIFETIME(AVLTroopShip, MendLeft);
 	// (the ship itself in a multiplayer match: VLTroopShip.cpp, NetPush)
 	DOREPLIFETIME(AVLTroopShip, NetPose);
 	DOREPLIFETIME(AVLTroopShip, NetState);
@@ -95,6 +96,7 @@ void AVLTroopShip::StartSinking()
 		return;
 	}
 	bSinking = true;
+	MendLeft = 0.f;                     // (a repair under way goes down with it)
 	ClearCourse();
 	Speed = 0.f;
 	bLanded = false;
@@ -220,10 +222,15 @@ bool AVLTroopShip::Dismiss()
 void AVLTroopShip::GetDismissable(const UObject* WorldContext, TArray<AVLTroopShip*>& Out)
 {
 	Out.Reset();
-	// (the selection holds one ship at a time: AVLKing::GetSelected. All the rest takes a list, for more.)
-	if (AVLTroopShip* Ship = Selected(WorldContext); Ship && Ship->IsAfloat() && Ship->Team == UVLBattle::Mine())
+	// (2026-12-10: every ship selected, VLTroopShipSelect.cpp; one warning for them all, with the total aboard)
+	TArray<AVLTroopShip*> Ships;
+	GetSelectedShips(WorldContext, Ships);
+	for (AVLTroopShip* Ship : Ships)
 	{
-		Out.Add(Ship);
+		if (Ship->IsAfloat() && Ship->Team == UVLBattle::Mine())
+		{
+			Out.Add(Ship);
+		}
 	}
 }
 

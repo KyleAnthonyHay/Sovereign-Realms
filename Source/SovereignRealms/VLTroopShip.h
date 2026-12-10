@@ -338,7 +338,8 @@ public:
 	/** The player's own ship (InTeam's, afloat) inside a selection box of the view, or null: its middle in the box, or the
 	 *  hull under the box's middle (AVLKing::BoxSelect, when the box takes no units). */
 	static AVLTroopShip* InBox(const APlayerController* PC, int32 InTeam, const FVector2D& Lo, const FVector2D& Hi);
-	/** The player's ship that is the selection (no units selected), or null. */
+	/** The player's ship that is the selection (no units selected), or null. With several selected: the first of them
+	 *  (GetSelectedShips below). */
 	static AVLTroopShip* Selected(const UObject* WorldContext);
 	/** A right click in the world with a ship of his side selected and no units: it sails to the water under the
 	 *  pointer (the land there: to its shore). bQueue (Shift): one more point of its course. True: the click was the ship's. */
@@ -349,6 +350,42 @@ public:
 	static bool PatrolClick(AVLKing* Commander, APlayerController* PC, const FVector2D& Point, bool bShift);
 	/** Takes out of Units those aboard a ship that is not landed: they cannot leave it (an alert for the player's). */
 	static void HoldAboard(TArray<AVLKing*>& Units);
+
+	// ---- SEVERAL SHIPS SELECTED (VLTroopShipSelect.cpp; 2026-12-10, the owner: "Should be able to select multiple boats
+	// just like troops"). The troops' ways, for ships: a box round them, Shift + click (or box) adds or takes out, a double
+	// click (or Alt + click) takes every ship of that kind in view, Ctrl / Alt / Shift + 1..6 puts them in that number's
+	// group and 1..6 selects it, and a right click sends them all, spread so that they do not lie on one another
+	// (GroupGoals). Galleons among them take a foe clicked as their mark and the others (no guns) keep their course; with
+	// no galleon among them the click sails them there, as for one ship. K dismisses them all (one warning with the total
+	// aboard). Ctrl + right click (attack ground) is the troops' and the buildings': ships have no fire at the bare ground
+	// (an alert says so; a galleon's mark is a foe's ship, building or troops). Selected() stays the first of them, so everything made for one ship (its panel,
+	// Unload, Dock) is for the first; the panel lists them all when there are more (AVLHUD::DrawShipGroupPanel).
+	// TROOPS AND SHIPS ARE NEVER SELECTED TOGETHER (the call made here): a right click means another thing to each (troops
+	// walk, board the ship clicked or storm a foe's; ships sail, dock or fire), their panels and keys differ (formation,
+	// stance, guard against unload, dock, dismiss with those aboard), and a troop's right click on his own ship is how he
+	// boards it, which a mixed selection could not tell from the ship's own order. So a box takes the troops in it when
+	// there are any and the ships only when there are none; Shift adds only to what is selected, of its kind (a ship
+	// Shift + clicked with troops selected is passed over, as before); a number's group holds troops or ships, not both.
+	/** The player's ships selected (the first is Selected()); empty when none is. */
+	static void GetSelectedShips(const UObject* WorldContext, TArray<AVLTroopShip*>& Out);
+	static int32 NumSelectedShips(const UObject* WorldContext);
+	static bool IsShipSelected(const UObject* WorldContext, const AVLTroopShip* Ship);
+	/** These ships are the selection (the troops let go); bAdd: added to the ships already selected. */
+	static void SelectShips(AVLKing* Commander, const TArray<AVLTroopShip*>& Ships, bool bAdd = false);
+	/** A click on one of the player's own ships: it alone is selected (bShift: added to the ships selected, or taken out). */
+	static void ClickShip(AVLKing* Commander, AVLTroopShip* Ship, bool bShift);
+	/** Every ship of Of's kind and side that is in the view (bAdd: added). */
+	static void SelectKindInView(AVLKing* Commander, const APlayerController* PC, const AVLTroopShip* Of, bool bAdd);
+	/** Every ship of InTeam's (afloat) whose middle is in the box; none: the hull under the box's middle (InBox). */
+	static void AllInBox(const APlayerController* PC, int32 InTeam, const FVector2D& Lo, const FVector2D& Hi, TArray<AVLTroopShip*>& Out);
+	/** Ctrl + N: the ships selected join number N's group. False (an alert): none selected, or N is a platoon of troops. */
+	static bool AddToGroup(AVLKing* Commander, int32 Index);
+	/** N: number N's ships selected (bLook: the camera goes to them). False: it has none afloat. */
+	static bool SelectGroup(AVLKing* Commander, int32 Index, bool bLook);
+	static int32 NumInGroup(const UObject* WorldContext, int32 Index);
+	/** Where each of Ships stops when they are all sent to Target: a line abreast across their way there (two rows and
+	 *  more for many), a hull's length and more apart, each ship to the place nearest it (Out: one point each). */
+	static void GroupGoals(const TArray<AVLTroopShip*>& Ships, const FVector& Target, TArray<FVector>& Out);
 
 	// ---- THE DECK AS GROUND (VLTroopShipBoarding.cpp; 2026-12-01, the owner: "make the enemy ships a walkable surface
 	// area for both sides"; 2026-12-02: "any troops can storm a boat if its capacity is enough ... they can take control
@@ -421,6 +458,9 @@ public:
 	bool IsSunk() const { return Health <= 0.f; }
 	/** World seconds of its last hit (the health bar shows for a while after it). */
 	double GetLastHitTime() const { return LastHitTime; }
+	/** (2026-12-10) Hull points paid for at its harbour and not yet mended (UVLHarbours::Repair: mended over time, and
+	 *  never while it is under fire: VLDock.h). Replicated, for the joining game's harbour panel. */
+	float GetMendLeft() const { return MendLeft; }
 	/** Takes a hit from ByTeam (none from its own side, none in the joining game). Returns the damage done. */
 	float TakeHit(float Amount, int32 ByTeam);
 	/** The first ship of ByTeam's foe that the segment From-To goes into (its sides, below the bulwark's top), or null; OutT:
@@ -574,6 +614,10 @@ private:
 	/** Dismissed (DISMISS above): replicated with Health. */
 	UPROPERTY(Replicated)
 	bool bScuttled = false;
+	/** (2026-12-10) Its repair under way (GetMendLeft; mended by UVLHarbours::TickMending, the host's) and its harbour. */
+	UPROPERTY(Replicated)
+	float MendLeft = 0.f;
+	int32 MendHarbour = INDEX_NONE;
 	/** (the second press of K for a ship with nobody aboard, as the troops' DismissCommand) real seconds */
 	static double DismissAskedAt;
 	static TWeakObjectPtr<AVLTroopShip> DismissAskedOf;
@@ -974,8 +1018,9 @@ public:
 	 *  with WantRoom cm to the shore all round (a hull lies there in any heading) and no other ship lying still in the
 	 *  way; none: the roomiest there. False: no water a ship at From can reach. */
 	bool GoalNear(const FVector2D& From, const FVector2D& Point, float Reach, float WantRoom, float MaxShift, const AVLTroopShip* For, FVector2D& Out) const;
-	/** Is another ship than For lying still (or docking) with its hull within Margin of P? */
-	bool ShipIn(const FVector2D& P, float Margin, const AVLTroopShip* For) const;
+	/** Is another ship than For lying still (or docking) with its hull within Margin of P? bClaims (GoalNear): or is
+	 *  another sailing to come to rest there (its course's end within its length and Margin of P)? */
+	bool ShipIn(const FVector2D& P, float Margin, const AVLTroopShip* For, bool bClaims = false) const;
 	/** Cells of room (to the nearest cell that is not water) under which a route's cell costs more (FindRoute). */
 	static constexpr float RouteRoom = 6.f;
 	/** The middle of the nearest cell within Reach that is not water (land, a quay), or false. */

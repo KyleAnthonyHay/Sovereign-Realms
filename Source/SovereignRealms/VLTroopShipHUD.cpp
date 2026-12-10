@@ -33,6 +33,8 @@ void AVLHUD::DrawShipHealthBars()
 	// selection panel, so the hero view never showed it), on the joining game too (Health replicates; OnRep_Health
 	// stamps the hit's time). Its plate of who is aboard (DrawShipPanel) sits under it.
 	const AVLTroopShip* Sel = Cast<AVLTroopShip>(King->GetSelected());
+	TArray<AVLTroopShip*> Group;
+	AVLTroopShip::GetSelectedShips(this, Group);       // (several selected: each shows its bar)
 	const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	const float Bd = FMath::Max(1.f, U(1.f));
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
@@ -44,7 +46,7 @@ void AVLHUD::DrawShipHealthBars()
 		}
 		const bool bEnemy = Ship->GetTeam() != UVLBattle::Mine();
 		const float Frac = Ship->GetHealthFrac();
-		const bool bShow = Frac < 1.f || Ship == Sel || (WorldNow - Ship->GetLastHitTime()) < HealthBarLinger;
+		const bool bShow = Frac < 1.f || Ship == Sel || Group.Contains(Ship) || (WorldNow - Ship->GetLastHitTime()) < HealthBarLinger;
 		if (!bShow || (bEnemy && UVLFog::HidesActor(Ship)))
 		{
 			continue;
@@ -60,6 +62,115 @@ void AVLHUD::DrawShipHealthBars()
 		Rect(BX, BY, W, H, FLinearColor(0.10f, 0.10f, 0.11f, 0.9f));
 		Rect(BX, BY, FMath::RoundToFloat(W * Frac), H, Health(Frac));
 		Rect(BX, BY, FMath::RoundToFloat(W * Frac), FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.25f));
+	}
+}
+
+void AVLHUD::DrawShipGroup(float X, float Bottom, float Room, const TArray<AVLTroopShip*>& Ships)
+{
+	using namespace VLStyle;
+	if (Ships.Num() == 0 || !King || !PCtrl)
+	{
+		return;
+	}
+	// the panel of one ship's size: the title (how many, what they carry), a card a ship (six at most), Dismiss for all
+	const bool bOwnPanel = !Ships.ContainsByPredicate([](const AVLTroopShip* S) { return S->GetTeam() != UVLBattle::Mine(); });
+	const float DismissW = 82.f;
+	const float DesignW = 760.f + (bOwnPanel ? DismissW : 0.f);
+	const FFit Fit(*this, Room / FMath::Max(U(DesignW), 1.f));
+	const FBox2D Box(FVector2D(X, Bottom - U(152.f)), FVector2D(X + FMath::Min(U(DesignW), FMath::Max(Room, 1.f)), Bottom));
+	HudPanel(Box);
+	const float TX = Box.Min.X + U(18.f), TY = Box.Min.Y + U(12.f);
+	int32 Aboard = 0, Cap = 0, Galleons = 0;
+	for (const AVLTroopShip* S : Ships)
+	{
+		Aboard += S->NumLostIfDismissed();
+		Cap += S->GetCapacity();
+		Galleons += Cast<AVLGalleon>(S) ? 1 : 0;
+	}
+	Icon(EVLIcon::Shield, TX, TY, U(42.f));
+	const FString Title = FString::Printf(TEXT("%d Ships"), Ships.Num());
+	Text(Title, TX + U(52.f), TY - U(2.f), U(22.f), GoldBright, AlignLeft, Bold);
+	Text(FString::Printf(TEXT("%d aboard of %d places"), Aboard, Cap), TX + U(52.f) + TextSize(Title, U(22.f), Bold).X + U(22.f), TY + U(3.f), U(14.f), Parchment, AlignLeft, Bold);
+	Text(Galleons > 0 ? TEXT("Right click the water: they sail there, spread out.  A foe: the galleons fire on it.") : TEXT("Right click the water: they sail there, spread out (Shift: more points).  P: patrol."),
+		TX + U(52.f), TY + U(25.f), U(13.f), DimInk);
+
+	// Dismiss, on the right: all of them, one warning with everyone aboard (AVLTroopShip::DismissCommand)
+	float RightX = Box.Max.X - U(16.f);
+	if (bOwnPanel)
+	{
+		const float KW = U(DismissW - 10.f);
+		const FBox2D KR(FVector2D(RightX - KW, Box.Min.Y + U(16.f)), FVector2D(RightX, Box.Max.Y - U(16.f)));
+		RightX = KR.Min.X - U(10.f);
+		const bool bKing = Ships.ContainsByPredicate([](const AVLTroopShip* S) { return S->HasKingAboard(); });
+		const bool bAsked = AVLTroopShip::IsDismissAsked(Ships[0]);
+		const FBtn KB = Button(KR, VLId::ShipDismiss, !bKing);
+		ButtonFrame(KR, KB, !bKing, bAsked);
+		const float KL = KB.bHeld ? U(1.f) : 0.f;
+		const float KC = (KR.Min.X + KR.Max.X) * 0.5f;
+		Icon(EVLIcon::Cancel, KC - U(17.f), KR.Min.Y + U(18.f) + KL, U(34.f), bKing ? FLinearColor(0.45f, 0.45f, 0.5f, 0.85f) : FLinearColor::White);
+		Text(bAsked ? TEXT("Sure?") : TEXT("Dismiss"), KC, KR.Min.Y + U(64.f) + KL, U(14.f), bKing ? DimInk : (bAsked ? GoldBright : Parchment), AlignCentre, Bold);
+		Text(TEXT("K"), KC, KR.Max.Y - U(26.f) + KL, U(12.f), DimInk, AlignCentre, Bold);
+		if (KB.bHover)
+		{
+			TArray<FString> Lines;
+			if (bKing)
+			{
+				Lines.Add(TEXT("King David is aboard one of them: put him ashore first. He cannot be dismissed."));
+			}
+			Lines.Add(FString::Printf(TEXT("Send all %d ships away for good: they sink where they lie. No refund."), Ships.Num()));
+			Lines.Add(Aboard > 0 ? FString::Printf(TEXT("The %d aboard go down with them: a warning asks first. Unload them first to keep them."), Aboard)
+				: FString(TEXT("Nobody is aboard: click (or K) again to confirm.")));
+			SetTooltip(KR, TEXT("Dismiss the ships   [K]"), Lines);
+		}
+		if (KB.bClicked && !bKing)
+		{
+			Click();
+			AVLTroopShip::DismissCommand(this);
+		}
+	}
+
+	// a card a ship: its kind, its hull, who is aboard. A click: that one alone (its own panel); Shift + click: let go
+	// (IDs VLId::ShipCancel + 4 .. + 9, free up to VLId::Fold)
+	const int32 NC = FMath::Min(Ships.Num(), 6);
+	const float Gap = U(8.f);
+	const float CardY = Box.Min.Y + U(62.f), CardH = Box.Max.Y - U(14.f) - CardY;
+	const float CardW = FMath::Min(U(150.f), (RightX - U(6.f) - TX - Gap * (NC - 1)) / FMath::Max(NC, 1));
+	const bool bShift = PCtrl->IsInputKeyDown(EKeys::LeftShift) || PCtrl->IsInputKeyDown(EKeys::RightShift);
+	for (int32 i = 0; i < NC; ++i)
+	{
+		AVLTroopShip* Ship = Ships[i];
+		const float CX = TX + i * (CardW + Gap);
+		const FBox2D C(FVector2D(CX, CardY), FVector2D(CX + CardW, CardY + CardH));
+		const FBtn B = Button(C, VLId::ShipCancel + 4 + i, true);
+		ButtonFrame(C, B, true, false);
+		const float Frac = Ship->GetHealthFrac();
+		TArray<AVLKing*> In;
+		Ship->GetAboard(In);
+		TextIn(FBox2D(C.Min + FVector2D(U(10.f), U(4.f)), FVector2D(C.Max.X - U(6.f), C.Min.Y + U(24.f))), Ship->KindName(), U(14.f), Parchment, AlignLeft, Bold);
+		Meter(C.Min.X + U(10.f), C.Min.Y + U(30.f), CardW - U(20.f), U(7.f), Frac, Health(Frac));
+		Icon(EVLIcon::Shield, C.Min.X + U(10.f), C.Max.Y - U(25.f), U(15.f));
+		Text(FString::Printf(TEXT("%d / %d"), In.Num(), Ship->GetCapacity()), C.Min.X + U(30.f), C.Max.Y - U(26.f), U(14.f), In.Num() > 0 ? GoldBright : DimInk, AlignLeft, Bold);
+		if (B.bHover)
+		{
+			SetTooltip(C, Ship->KindName(), { FString::Printf(TEXT("Hull %d / %d.  %d of %d aboard."), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth()), In.Num(), Ship->GetCapacity()),
+				Ship->DescribeState(), TEXT("Click: this ship alone (its Unload, Dock).  Shift + click: let it go.") });
+		}
+		if (B.bClicked)
+		{
+			Click();
+			if (bShift)
+			{
+				AVLTroopShip::ClickShip(King, Ship, true);
+			}
+			else
+			{
+				AVLTroopShip::SelectShips(King, { Ship });
+			}
+		}
+	}
+	if (Ships.Num() > NC)
+	{
+		Text(FString::Printf(TEXT("+%d"), Ships.Num() - NC), TX + NC * (CardW + Gap), CardY + CardH * 0.5f - U(8.f), U(16.f), Parchment, AlignLeft, Bold);
 	}
 }
 
@@ -101,8 +212,10 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	{
 		return DrawHarbourPanel(X, Bottom, Room, true);       // (a harbour selected: its panel, VLDock.h)
 	}
+	TArray<AVLTroopShip*> Group;
+	AVLTroopShip::GetSelectedShips(this, Group);       // (2026-12-10: several ships selected; first, Selected: VLTroopShipSelect.cpp)
 	AVLTroopShip* Sel = Cast<AVLTroopShip>(King->GetSelected());
-	// over each of the player's ships with anyone aboard or coming (and the selected one): how many it carries
+	// over each of the player's ships with anyone aboard or coming (and the selected ones): how many it carries
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		const AVLTroopShip* Ship = S.Get();
@@ -114,7 +227,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		Ship->GetAboard(In);
 		// (a ship where the heroes take a soldier's place, the scout boat: counted with the soldiers)
 		const int32 Heroes = Ship->bHeroesAsTroops ? 0 : In.FilterByPredicate([](const AVLKing* U) { return !U->IsTroop() || U->IsJonathan(); }).Num();
-		if (In.Num() == 0 && Ship->NumComing() == 0 && Ship != Sel)
+		if (In.Num() == 0 && Ship->NumComing() == 0 && Ship != Sel && !Group.Contains(Ship))
 		{
 			continue;
 		}
@@ -129,7 +242,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	}
 	// the selected ship's course: the troops' route lines (AVLHUD::DrawRouteLines), on the water. Blue: the corners
 	// and the queued points of the course it sails; orange: a patrol's whole loop, a square on its first point
-	if (Sel && UVLBattle::Commands(Sel->GetTeam()) && Command->NumSelected() == 0)
+	for (AVLTroopShip* Course1 : Group)     // (each of the ships selected: its own course)
 	{
 		auto Dashed = [this](const FVector& A0, const FVector& B0, const FLinearColor& Color)
 		{
@@ -147,7 +260,7 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		};
 		TArray<FVector> Course;
 		bool bLoop = false;
-		Sel->GetCourse(Course, bLoop);
+		Course1->GetCourse(Course, bLoop);
 		const FLinearColor Blue(0.55f, 0.8f, 1.f, 0.85f), Orange = VLStyle::PatrolViolet;     // (a patrol: violet, as the troops')
 		if (bLoop)
 		{
@@ -206,6 +319,11 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	if (!Sel || Command->NumSelected() > 0)
 	{
 		return bHarbour;
+	}
+	if (Group.Num() > 1)
+	{
+		DrawShipGroup(X, Bottom, Room, Group);
+		return true;
 	}
 	const bool bOwnPanel = UVLBattle::Commands(Sel->GetTeam()) && Sel->GetTeam() == UVLBattle::Mine();      // (Dismiss: the player's own)
 	const float DismissW = 82.f;        // (the Dismiss column on the right: 72 and its gap)
@@ -668,6 +786,20 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 			TextIn(FBox2D(RB.Min + FVector2D(U(19.f), 0.f), RB.Max), TEXT("Hull whole"), U(13.f), DimInk, AlignLeft);
 			continue;
 		}
+		if (No == EVLHarbourNo::Mending)
+		{
+			// (2026-12-10) paid for, mended over time (UVLHarbours::TickMending): held while it is under fire
+			const UWorld* W = GetWorld();
+			const bool bFire = W && W->GetTimeSeconds() - Ship->GetLastHitTime() < UVLHarbours::MendCalmSeconds;
+			TextIn(RB, bFire ? TEXT("Under fire: waits") : TEXT("Repairing..."), U(13.f), bFire ? Amber : GoldBright, AlignLeft, Bold);
+			if (RB.IsInside(Mouse))
+			{
+				SetTooltip(RB, TEXT("Being repaired"), { FString::Printf(TEXT("%s: hull %d of %d; %d paid for still to mend."), Ship->KindName(), FMath::CeilToInt(Ship->GetHealth()),
+					FMath::RoundToInt(Ship->GetMaxHealth()), FMath::CeilToInt(Ship->GetMendLeft())),
+					FString::Printf(TEXT("Mended %.0f a second while it lies here, not while it is under fire (struck in the last %.0f s)."), UVLHarbours::MendPerSecond, UVLHarbours::MendCalmSeconds) });
+			}
+			continue;
+		}
 		const int32 Cost = UVLHarbours::RepairCost(Ship).Gold;
 		const bool bOk = No == EVLHarbourNo::None;
 		FBtn B = Button(RB, VLId::Ship + 4 + i, bOk);
@@ -681,7 +813,8 @@ bool AVLHUD::DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel)
 			TArray<FString> Lines;
 			if (!bOk) { Lines.Add(TEXT("Not now: ") + UVLHarbours::Why(No).ToLower() + TEXT(".")); }
 			Lines.Add(FString::Printf(TEXT("%s: hull %d of %d."), Ship->KindName(), FMath::CeilToInt(Ship->GetHealth()), FMath::RoundToInt(Ship->GetMaxHealth())));
-			Lines.Add(FString::Printf(TEXT("Pay %d gold: its hull is whole again at once (%.2f gold a point it lacks, at least %d)."), Cost, UVLHarbours::RepairGoldPerHp, UVLHarbours::RepairMinGold));
+			Lines.Add(FString::Printf(TEXT("Pay %d gold now (%.2f gold a point it lacks, at least %d): the hull is mended %.0f a second while it lies here, never while it is under fire."), Cost,
+				UVLHarbours::RepairGoldPerHp, UVLHarbours::RepairMinGold, UVLHarbours::MendPerSecond));
 			Lines.Add(FString::Printf(TEXT("Only for a ship lying within %.0f m of the harbour."), UVLHarbours::Reach() / 100.f));
 			SetTooltip(RB, TEXT("Repair the hull"), Lines);
 		}

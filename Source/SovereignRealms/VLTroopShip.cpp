@@ -3195,15 +3195,7 @@ AVLTroopShip* AVLTroopShip::InBox(const APlayerController* PC, int32 InTeam, con
 	return Best;
 }
 
-AVLTroopShip* AVLTroopShip::Selected(const UObject* WorldContext)
-{
-	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
-	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
-	const AVLKing* Commander = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
-	AVLTroopShip* Ship = Commander ? Cast<AVLTroopShip>(Commander->GetSelected()) : nullptr;
-	const UVLCommand* Command = UVLCommand::Get(World);
-	return Ship && Command && UVLBattle::Commands(Ship->Team) && Command->NumSelected() == 0 ? Ship : nullptr;     // (dev mode: the sides its control switch gives)
-}
+// (AVLTroopShip::Selected, with several ships selected: VLTroopShipSelect.cpp)
 
 namespace
 {
@@ -3227,49 +3219,87 @@ namespace
 
 bool AVLTroopShip::OrderFromView(AVLKing* Commander, APlayerController* PC, const FVector2D& Point, const FVector& Ground, bool bQueue)
 {
-	AVLTroopShip* Ship = Selected(Commander);
+	TArray<AVLTroopShip*> Ships;
+	GetSelectedShips(Commander, Ships);     // (2026-12-10: every ship selected, spread: GroupGoals)
 	UVLCommand* Command = UVLCommand::Get(Commander);
-	if (!Ship || !PC || !Command)
+	if (Ships.Num() == 0 || !PC || !Command)
 	{
 		return false;
 	}
+	AVLTroopShip* Ship = Ships[0];
 	FVector Target;
-	if (PointerTarget(PC, Point, Ground, Ship->SeaZ, Target) && Ship->SailTo(Target, bQueue))
+	if (!PointerTarget(PC, Point, Ground, Ship->SeaZ, Target))
+	{
+		return true;
+	}
+	TArray<FVector> Goals;
+	GroupGoals(Ships, Target, Goals);
+	int32 Sent = 0;
+	for (int32 i = 0; i < Ships.Num(); ++i)
+	{
+		Sent += Ships[i]->SailTo(Goals[i], bQueue) ? 1 : 0;
+	}
+	if (Sent > 0)
 	{
 		Command->ShowMarker(FVector(Target.X, Target.Y, FMath::Max(Target.Z, Ship->SeaZ)));
 		AVLGameMode::PlayOrderSound(Commander);
+	}
+	if (Ships.Num() > 1)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("ship: %d of %d selected ships sent to %.0f %.0f%s"), Sent, Ships.Num(), Target.X, Target.Y, bQueue ? TEXT(" (queued)") : TEXT(""));
 	}
 	return true;
 }
 
 bool AVLTroopShip::OrderFromMap(const UObject* WorldContext, const FVector& At, bool bQueue)
 {
-	AVLTroopShip* Ship = Selected(WorldContext);
+	TArray<AVLTroopShip*> Ships;
+	GetSelectedShips(WorldContext, Ships);
 	UVLCommand* Command = UVLCommand::Get(WorldContext);
-	if (!Ship || !Command)
+	if (Ships.Num() == 0 || !Command)
 	{
 		return false;
 	}
-	// (a point of the map: the land there means its shore, as a click on the land does)
-	if (Ship->SailTo(FVector(At.X, At.Y, Ship->SeaZ), bQueue))
+	AVLTroopShip* Ship = Ships[0];
+	// (a point of the map: the land there means its shore, as a click on the land does; several: spread, GroupGoals)
+	TArray<FVector> Goals;
+	GroupGoals(Ships, FVector(At.X, At.Y, Ship->SeaZ), Goals);
+	int32 Sent = 0;
+	for (int32 i = 0; i < Ships.Num(); ++i)
+	{
+		Sent += Ships[i]->SailTo(Goals[i], bQueue) ? 1 : 0;
+	}
+	if (Sent > 0)
 	{
 		Command->ShowMarker(FVector(At.X, At.Y, Ship->SeaZ));
 		AVLGameMode::PlayOrderSound(WorldContext);
-		UE_LOG(LogSovereignRealms, Log, TEXT("minimap: the ship sent to %.0f %.0f%s"), At.X, At.Y, bQueue ? TEXT(" (queued)") : TEXT(""));
+		UE_LOG(LogSovereignRealms, Log, TEXT("minimap: %d ship(s) sent to %.0f %.0f%s"), Sent, At.X, At.Y, bQueue ? TEXT(" (queued)") : TEXT(""));
 	}
 	return true;
 }
 
 bool AVLTroopShip::PatrolClick(AVLKing* Commander, APlayerController* PC, const FVector2D& Point, bool bShift)
 {
-	AVLTroopShip* Ship = Selected(Commander);
+	TArray<AVLTroopShip*> Ships;
+	GetSelectedShips(Commander, Ships);     // (several: each its own place of the line, at every point: GroupGoals)
 	UVLCommand* Command = UVLCommand::Get(Commander);
-	if (!Ship || !PC || !Command)
+	if (Ships.Num() == 0 || !PC || !Command)
 	{
 		return false;
 	}
+	AVLTroopShip* Ship = Ships[0];
 	FVector Target;
-	if (PointerTarget(PC, Point, FVector::ZeroVector, Ship->SeaZ, Target) && Ship->OrderPatrol(Target, bShift))
+	TArray<FVector> Goals;
+	int32 Sent = 0;
+	if (PointerTarget(PC, Point, FVector::ZeroVector, Ship->SeaZ, Target))
+	{
+		GroupGoals(Ships, Target, Goals);
+		for (int32 i = 0; i < Ships.Num(); ++i)
+		{
+			Sent += Ships[i]->OrderPatrol(Goals[i], bShift) ? 1 : 0;
+		}
+	}
+	if (Sent > 0)
 	{
 		Command->ShowMarker(FVector(Target.X, Target.Y, Ship->SeaZ));
 		AVLGameMode::PlayOrderSound(Commander);
@@ -4299,11 +4329,18 @@ float UVLFleet::RoomAt(const FVector2D& P) const
 	return ToCell(P, C) && Room.IsValidIndex(Idx(C)) ? FMath::Max(0.f, (Room[Idx(C)] - 0.5f) * CellSize) : 0.f;
 }
 
-bool UVLFleet::ShipIn(const FVector2D& P, float Margin, const AVLTroopShip* For) const
+bool UVLFleet::ShipIn(const FVector2D& P, float Margin, const AVLTroopShip* For, bool bClaims) const
 {
 	for (const TWeakObjectPtr<AVLTroopShip>& Other : Ships)
 	{
 		if (Other.IsValid() && Other.Get() != For && Other->IsAfloat() && (!Other->IsSailing() || Other->IsDocking()) && Other->HullNear(P, Margin))
+		{
+			return true;
+		}
+		// (2026-12-10) bClaims: also where another ship is sailing to come to rest (its course's end), so ships sent
+		// together, or one after another to the same spot, are given places apart (a whole hull's swing round it)
+		if (bClaims && Other.IsValid() && Other.Get() != For && Other->IsAfloat() && Other->bLegStop && !Other->bPatrol && Other->Path.Num() > 0
+			&& FVector2D::Distance(P, Other->Path.Last()) < Other->Plan().StemX + Margin)
 		{
 			return true;
 		}
@@ -4377,7 +4414,7 @@ bool UVLFleet::GoalNear(const FVector2D& From, const FVector2D& Point, float Rea
 			}
 			const FVector2D P = CellMid(N);
 			const float D = FVector2D::Distance(P, Base);
-			if (D > MaxShift || ShipIn(P, Margin, For))
+			if (D > MaxShift || ShipIn(P, Margin, For, For != nullptr))     // (a goal another ship sails to is taken)
 			{
 				continue;
 			}
@@ -4627,7 +4664,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShip(TEXT("vl.Ship"),
-		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | storm [sel|near [m]] | capture [team] | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp | dismiss [yes|no|now] | slips | berths | overlaps   (#n: which ship, default the player's first; X Y in cm)"),
+		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | storm [sel|near [m]] | capture [team] | unload [X Y] | select [add] | groupsail X Y [queue] | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp | dismiss [yes|no|now] | slips | berths | overlaps   (#n: which ship, default the player's first; X Y in cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
 		{
 			TArray<FString> Args(InArgs);
@@ -4830,15 +4867,30 @@ namespace
 			}
 			else if (Verb == TEXT("select"))
 			{
-				// the ship is the selection (as a click on it makes it)
+				// the ship is the selection (as a click on it makes it); select add: added to the ships selected (Shift + click)
 				APlayerController* PC = World->GetFirstPlayerController();
 				AVLKing* King = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
-				if (UVLCommand* Command = UVLCommand::Get(World); Command && King)
+				if (King)
 				{
-					Command->ClearSelection();
-					King->SetSelected(Ship);
+					AVLTroopShip::SelectShips(King, { Ship }, Args.IsValidIndex(1) && Args[1].Equals(TEXT("add"), ESearchCase::IgnoreCase));
 				}
-				UE_LOG(LogSovereignRealms, Log, TEXT("ship: selected %s: %s"), *Ship->GetName(), AVLTroopShip::Selected(World) == Ship ? TEXT("yes") : TEXT("no"));
+				TArray<AVLTroopShip*> Sel;
+				AVLTroopShip::GetSelectedShips(World, Sel);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ship: selected %s: %s (%d ship(s) selected)"), *Ship->GetName(), Sel.Contains(Ship) ? TEXT("yes") : TEXT("no"), Sel.Num());
+			}
+			else if (Verb == TEXT("groupsail") && Args.Num() >= 3)
+			{
+				// groupsail X Y: the ships selected sent there together, as the minimap's right click (spread: GroupGoals)
+				const FVector At(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), Fleet->GetSeaZ());
+				TArray<AVLTroopShip*> Sel;
+				AVLTroopShip::GetSelectedShips(World, Sel);
+				TArray<FVector> Goals;
+				AVLTroopShip::GroupGoals(Sel, At, Goals);
+				for (int32 i = 0; i < Sel.Num(); ++i)
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship: groupsail: %s at %s -> its place %.0f %.0f"), *Sel[i]->GetName(), *Sel[i]->GetActorLocation().ToCompactString(), Goals[i].X, Goals[i].Y);
+				}
+				AVLTroopShip::OrderFromMap(World, At, Args.IsValidIndex(3) && Args[3].Equals(TEXT("queue"), ESearchCase::IgnoreCase));
 			}
 			else if (Verb == TEXT("pick") || Verb == TEXT("pickstate") || Verb == TEXT("pickat"))
 			{

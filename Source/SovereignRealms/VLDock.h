@@ -26,9 +26,15 @@ struct FVLSavedShipOrder;
  * place (AVLHUD::DrawHarbourPanel, VLTroopShipHUD.cpp): its ships within reach with their hulls and a Repair button
  * each, and Buy (Replace when the side has no ship left). Disabled buttons say why.
  *
- *   REPAIR   a ship of the side, afloat, damaged, whose middle is within Reach of the hut or the pier: its hull whole
- *            again at once, for RepairGoldPerHp gold a point of health it lacks (at least RepairMinGold): half the
- *            castle corners' rate, so a hull mended from nothing costs about half a new ship's gold.
+ *   REPAIR   a ship of the side, afloat, damaged, whose middle is within Reach of the hut or the pier: paid at once,
+ *            RepairGoldPerHp gold a point of health it lacks (at least RepairMinGold): half the castle corners' rate,
+ *            so a hull mended from nothing costs about half a new ship's gold. MENDED OVER TIME (2026-12-10, the owner:
+ *            "the boat docks, gets its full health back, and makes boats unkillable while they're docked"; it was
+ *            whole at once, and the enemy's fleet, FVLCommander::FleetMend, bought it again whenever its ship lying at
+ *            home was hurt, so a docked ship under fire never went down): MendPerSecond points a second while it
+ *            lies within reach (TickMending, the host's), held while it is under fire (struck within MendCalmSeconds)
+ *            or away from the harbour, the rest kept for it (AVLTroopShip::GetMendLeft, replicated); gone if it sinks.
+ *            A ship already being mended is asked no more (Mending) until it is hurt past what it has paid for.
  *   BUY      a new ship of a kind the harbour sells (Offers(): one entry a kind, its price, its build time, its cap; the
  *            panel has a Buy button for each), for its price, paid at once. It is BUILT first (2026-12-02, the owner: "the
  *            boat should have a construction time"): FVLShipOffer::BuildSeconds (Scout Boat 25 s, troop ship 40, Hulk 50,
@@ -95,7 +101,7 @@ struct FVLShipOrder
 };
 
 /** Why a harbour's Buy or Repair cannot be done now (None: it can). */
-enum class EVLHarbourNo : uint8 { None, NoHarbour, NotYours, NotPlaying, Gold, Food, Cap, NoBerth, NoShip, NotDamaged, OutOfReach, Busy };
+enum class EVLHarbourNo : uint8 { None, NoHarbour, NotYours, NotPlaying, Gold, Food, Cap, NoBerth, NoShip, NotDamaged, OutOfReach, Busy, Mending };
 
 UCLASS()
 class SOVEREIGNREALMS_API UVLHarbours : public UWorldSubsystem
@@ -129,6 +135,10 @@ public:
 	static constexpr float RepairGoldPerHp = 0.05f;
 	static constexpr int32 RepairMinGold = 10;
 	static FVLCost RepairCost(const AVLTroopShip* Ship);
+	/** (2026-12-10) A repair is mended over time (REPAIR above): hull points a second (a troop ship's whole hull in 32 s,
+	 *  a galleon's in 48), held while the ship was struck within MendCalmSeconds or lies out of the harbour's reach. */
+	static constexpr float MendPerSecond = 100.f;
+	static constexpr float MendCalmSeconds = 6.f;
 	/** cm from a ship's middle to the hut or the pier (their boxes) within which it is mended: a ship docked there or
 	 *  lying off it (AVLTroopShip::DockRange). */
 	static float Reach();
@@ -195,6 +205,8 @@ private:
 	void Scan();
 	/** The host's: the orders built on (twice ... ten times a second, by the world's game time: paused, nothing). */
 	void TickOrders();
+	/** The host's: the ships' repairs under way, mended a step (from TickOrders). */
+	void TickMending(float Dt);
 	/** A finished order's ship put out at its harbour (the old Buy's spawning): the ship, or null (no place: it waits). */
 	AVLTroopShip* Launch(const FVLShipOrder& Order);
 	/** The joining game: Orders from the host's copy (AVLGameState::ShipBuilds); the host: Orders into it. */

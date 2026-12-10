@@ -422,8 +422,17 @@ FString AVLGalleon::MarkName(const UObject* WorldContext, const AActor* Mark)
 
 bool AVLGalleon::OrderAttackFromView(AVLKing* Commander, AActor* Hit)
 {
-	AVLGalleon* Ship = SelectedGalleon(Commander);
-	if (!Ship || !Hit || !Ship->IsFoe(Hit) || !Ship->OrderAttack(Hit, true))
+	// (2026-12-10) every galleon of the ships selected takes it as its mark; the others of them (no guns) keep their
+	// course. No galleon among them: the click is a sailing order (AVLTroopShip::OrderFromView), as for one ship.
+	TArray<AVLTroopShip*> Ships;
+	AVLTroopShip::GetSelectedShips(Commander, Ships);
+	int32 Marked = 0;
+	for (AVLTroopShip* S : Ships)
+	{
+		AVLGalleon* Ship = Cast<AVLGalleon>(S);
+		Marked += (Ship && Hit && Ship->IsFoe(Hit) && Ship->OrderAttack(Hit, true)) ? 1 : 0;
+	}
+	if (Marked == 0)
 	{
 		return false;
 	}
