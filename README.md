@@ -2419,14 +2419,21 @@ its keys under the health bar, and at the crosshair what a click there does; the
 **Menus.** Title screen (the live map drifting behind; crown, title lettering, NEW GAME, HOW TO PLAY, SETTINGS, QUIT;
 Enter: New Game). New Game: the map in three tabs, OLD MAPS / NEW MAPS / PREVIEWS (`VLMaps::SectionOf`; the panel's top stays put from tab to tab), under a battle tab the DEV MODE switch and Easy / Normal / Hard, BEGIN; under PREVIEWS the viewer's keys and VIEW (see *Levels > Previews*). Pause (Esc):
 RESUME, RESTART, NEW GAME (another map), CONTROLS, SETTINGS, QUIT TO MAIN MENU, QUIT GAME; restart and the quits ask
-first (CANCEL / yes). Settings: master volume, effects, music (sliders; music on, 100 %, until the player turns it
-down), interface scale (applied when the slider is let go), Graphics (Quality High / Medium / Low, Render scale 100-50 %,
-dynamic resolution), frame-rate limit, **Window** (Windowed / Full screen; the editor's play window says "Editor
-window"; on Windows **Display mode**, **Resolution** and **VSync** in its place: see *Platforms*), camera angle (V), look speed (L), invert look (I). **Every setting is kept across launches** in
-`GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `Effects`, `MusicV2` (a new key:
+first (CANCEL / yes). Settings (consolidated 2026-12-09, the owner: "remove all unnecessary settings stuff ... Smart,
+Auto, Graphics: low, medium, high"; it fits without scrolling): **Volume**, **Music** (sliders; music on, 100 %, until
+the player turns it down); GRAPHICS: **Graphics** Smart / Low / Medium / High (Smart the default, its label saying what
+it runs at now; see *Performance > Graphics*), **Window** (Windowed / Full screen; the editor's play window says
+"Editor window"; on Windows **Display mode** and **Resolution** in its place: see *Platforms*), **Interface scale**
+(applied when the slider is let go); GAMEPLAY: **Fog of war**; CAMERA: **Camera angle** (V), **Mouse sensitivity** (L),
+**Invert look** (I), **First-person view** (Wide / Medium). Gone from the menu: the Effects and Ambience volumes (100 %),
+the render scale, dynamic resolution and the frame-rate limit (60 fps): Smart and the presets set them, and they stay
+console commands for development (`vl.Gfx.Scale`, `vl.Gfx.DynRes`, `vl.Gfx.FrameCap`). **Every setting is kept across launches** in
+`GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `MusicV2` (a new key:
 the old `Music` could hold the 0 of the days it was off by default), `[SovereignRealms.Interface] Scale`, the folding
 panels `PlatoonsOpen`, `HeroCardOpen`, `SelectionFolded`, `DevPanelOpen` (all closed, the selection open, until changed),
-`[SovereignRealms.Video] Quality`, `RenderScale`, `DynamicRes`, `FrameCapV2`, `WindowX` / `WindowY` (the window's own size, to
+`[SovereignRealms.Video] Graphics` (0 Smart, 1 Low, 2 Medium, 3 High), `SettingsVersion` (2: an install saved by the old
+menu starts on Smart and its `Quality`, `RenderScale`, `DynamicRes`, `FrameCap(V2)`, `Effects`, `Ambience` keys are
+removed), `SmartAdapter` / `SmartRung` / `SmartRungFoot` (what Smart learned on this GPU), `WindowX` / `WindowY` (the window's own size, to
 come back to from full screen), `[SovereignRealms.Camera] CameraAngle`, `LookSpeed`, `LookInvertV2`, `[SovereignRealms.Game]
 Difficulty`, and the engine's `[/Script/Engine.GameUserSettings] FullscreenMode`, `ResolutionSizeX / Y`. Each is
 written when it changes (the sliders and choices when Settings is left, or the game quits with it open); the window's
@@ -4148,14 +4155,33 @@ are the palettes in `voxtex.py`; how much blocks differ from each other is `jitt
 The optimization pass of 2026-11-21 (its audits, plan and before/after numbers were in `Docs/Optimization/`, removed
 on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
 
-- **Graphics settings** (`VLGraphics.*`, Esc > Settings > GRAPHICS). High is the look as approved, plus changes that
-  do not show: TSR history at 100 %, no indirect lighting cache, a coarser volumetric-fog grid once the overview camera
-  is high above everything the fog can reach, lamps fading out from 220 m to 300 m. Medium: Lumen final gather and
-  scene detail 1.0 (the maps' post-process volume keeps 2.0 for High), a coarser fog grid (16 px, 64 slices), render scale 85 %.
-  Low: Lumen off (sky light with distance-field AO), no volumetric fog, render scale 70 %. Virtual shadow maps stay on
-  at every level. "Render scale 100 %" is the engine's own choice for the window size (about 78 % in the packaged
-  game's window); lower values are that share of it. Console: `vl.Gfx.Quality 0|1|2`, `vl.Gfx.Scale N`,
-  `vl.Gfx.Lamps <draw cm> <fade cm>`.
+- **Graphics** (`VLGraphics.*`, Esc > Settings > GRAPHICS; one choice since 2026-12-09: Smart, Low, Medium, High).
+  Every level is a rung of one ladder, best first: R0 High 100 %, R1 High 85 %, R2 Medium 85 %, R3 Medium 70 %, R4
+  Low 70 %, R5 Low 60 %, R6 Low 50 %. High, Medium and Low are R0, R2 and R4. A tier sets everything technical (the
+  table `PresetVars`): High is the look as approved, plus changes that do not show (TSR history at 100 %, no indirect
+  lighting cache, a coarser volumetric-fog grid once the overview camera is high above everything the fog can reach),
+  every effects budget as tuned, the audio device's full voice count. Medium: Lumen final gather and scene detail 1.0
+  (the maps' post-process volume keeps 2.0 for High), half-resolution Lumen reflections, a coarser fog grid (16 px, 64
+  slices), softer sun shadows (VSM bias -0.5, 1,024 pages), torch lights / groups / flames 40 / 32 / 64, fire lights 10,
+  flame patches 64, fireflies 14, FluidNinja 75 % of its simulations and 85 % of its reach, water ripples 75 %, spray
+  within 220 m, splashes 8 a second within 260 m, effects library 80 % of its caps and 85 % of its distances, falling
+  fragments 32 / sections 16 / collapses 4, burning buildings 12, 75 % of the audio voices. Low: Lumen off (sky light
+  with distance-field AO), no volumetric fog, coarser shadows (bias 0.5, 4 rays x 2 samples), torches 24 / 24 / 32,
+  fire lights 6, patches 44, fireflies 8, FluidNinja 50 % / 70 %, ripples 50 %, spray 180 m, splashes 5 within 200 m,
+  effects 60 % / 70 %, fragments 20 / 12 / 3, burning buildings 8, 62 % of the audio voices (20 of the project's 32) and no reverb submix. Virtual
+  shadow maps stay on at every level. "Render scale 100 %" is the engine's own choice for the window size; lower values
+  are that share of it.
+  **Smart** (the default) moves along the ladder by itself (`UVLGraphics::UpdateSmart`): it starts where this GPU got
+  to last time (a step better, never more than a step below the guess) or from its memory (10 GB: R0, 7: R1, 5: R2, 3.5: R3, less or integrated: R4; memory also
+  bounds the best rung: under 3.5 GB R4, under 5 GB or integrated R2). The overhead camera and the hero on foot (his
+  camera, the first-person view) keep a rung each; on foot starts a step lower and a change of view jumps straight to
+  its rung. Each second it averages the real frame time and the GPU, game and render threads' times (menus, a window in
+  the back, a pause, a map loading, shaders or PSOs compiling, frames over 250 ms and the 4 s after a change are not counted). Down a rung after 3 s slower than
+  60 fps by 12 %, two after 2 s slower by 60 %, only when the GPU or render thread is what is slow (a battle held by the
+  game thread is left alone). Up a rung after 10 s at 60 fps with the GPU under 62 % of the frame. A rung reached by
+  going up that is left again within 30 s is not tried again for 60 s, then 120, 240 ... 600. Console:
+  `vl.Gfx.Mode 0..3`, `vl.Gfx.Smart` (its state), `vl.Gfx.SmartLog 1`, `vl.Gfx.SmartFps N`, `vl.Gfx.Quality 0|1|2`,
+  `vl.Gfx.Scale N`, `vl.Gfx.DynRes`, `vl.Gfx.FrameCap N`, `vl.Gfx.Lamps <draw cm> <fade cm>`.
 - **Units** (`VLKingRig.cpp`). Each unit's pose is computed into a buffer and written to its parts once a frame, after
   the camera moves; `Figure` is absolute, so capsule moves no longer drag 70 components. Units out of view are not
   posed (their gameplay clocks run on), far ones pose at 30 / 20 Hz with the cape held beyond 150 m, and a part is only
@@ -4220,7 +4246,7 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   `r.DBuffer=False`, `r.MegaLights.Supported=False`, no ray-tracing shaders, Metal 3.0, stripped metallibs, PSO
   precaching for METAL_SM6, a 256 MB streaming pool, arm64-only builds, Shipping ThinLTO; P/E-core worker sizing
   (`vl.Opt.MacWorkers`: 4 -> 12 workers on an M5 Pro, packaged only) and user-interactive QoS on the game, render and
-  RHI threads (`vl.Opt.MacQoS`); a 40 fps frame-rate choice and Settings > Dynamic resolution (Off / 60 / 40 / 30 fps,
+  RHI threads (`vl.Opt.MacQoS`); a 40 fps frame-rate choice and dynamic resolution (Off / 60 / 40 / 30 fps, a Settings row until 2026-12-09,
   `vl.Gfx.DynRes`); packaged only: 30 fps in menus and 15 fps while the window is not in front (`vl.Opt.IdleThrottle`),
   40 fps under Serious heat or Low Power Mode and 30 fps + dynamic resolution under Critical heat (`vl.Opt.ThermalGuard`).
   The branch's `r.Lumen.Reflections.MaxRoughnessToTrace=0.55` was left out: the engine's default here is 0.4, so it
@@ -4271,7 +4297,7 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   | VSM bias `r.Shadow.Virtual.ResolutionLodBiasDirectional` and `...DirectionalMoving` -1.5 -> -0.5 | 32.7 / 29.9 | 32.7 / 30.0 | +0.1 ms | No: nothing won |
   | Fog grid `r.VolumetricFog.GridPixelSize=16`, `GridSizeZ=64` (from 8 / 128) | 29.9 / 33.1 | 31.9 / 30.8 | **-2.3 ms** | **Yes** (Mac profile): faster in all three pairs, the haze the same in a matched pair of pictures |
   | `r.Lumen.Reflections.DownsampleFactor 2` | 32.7 / 29.9 | 32.4 / 30.2 | +0.2 ms | No: nothing won |
-  | `vl.Gfx.DynRes 2` (25 ms budget) | 31.5 / 31.2 | 38.5 / 25.4 | -5.8 ms | Not as a default: it renders 50-73 % of the automatic resolution (a softer picture). It stays Settings > Dynamic resolution, and is the lever when 40 fps matters more |
+  | `vl.Gfx.DynRes 2` (25 ms budget) | 31.5 / 31.2 | 38.5 / 25.4 | -5.8 ms | Not as a default: it renders 50-73 % of the automatic resolution (a softer picture). It stays `vl.Gfx.DynRes` (a Settings row until 2026-12-09), and is the lever when 40 fps matters more |
 
   The virtual shadow map's "Non-Nanite Marking Job Queue overflow" warning is still logged once on the Valley with
   `r.Nanite=0` (the terrain is then non-Nanite geometry by choice); the shadow bias did not change the frame time, so

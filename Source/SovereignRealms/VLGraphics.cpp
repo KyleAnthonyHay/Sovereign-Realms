@@ -2,7 +2,17 @@
 
 #include "VLGraphics.h"
 #include "VLNet.h"
+#include "VLKing.h"
+#include "VLLoadingScreen.h"
 #include "SovereignRealms.h"
+#include "ShaderCompiler.h"
+#include "ShaderPipelineCache.h"
+#include "AudioDevice.h"
+#include "DynamicRHI.h"
+#include "Misc/App.h"
+#include "RenderTimer.h"
+#include "RHIGlobals.h"
+#include "RHIStats.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -29,6 +39,7 @@
 #import <Foundation/NSProcessInfo.h>
 #endif
 
+int32 UVLGraphics::GraphicsMode = UVLGraphics::ModeSmart;
 int32 UVLGraphics::Quality = UVLGraphics::High;
 int32 UVLGraphics::RenderScale = 100;
 int32 UVLGraphics::DynamicRes = UVLGraphics::DynOff;
@@ -83,7 +94,46 @@ namespace
 		{ TEXT("vl.Catapult.Fluids"), TEXT("3"), TEXT("0") },
 		// the fireflies' pockets round the camera (20 on High)
 		{ TEXT("vl.Fireflies.Max"), TEXT("14"), TEXT("8") },
+		// (2026-12-09, the consolidated Graphics setting) FluidNinja (VLNinja.h; Docs/UE59/FLUIDNINJA.md): the share of
+		// its simulation budget (8 overhead, 6 on foot on High; 6 / 4 on Medium, 4 / 3 on Low) and of its reach (260 m)
+		{ TEXT("vl.Ninja.Sims"), TEXT("0.75"), TEXT("0.5") },
+		{ TEXT("vl.Ninja.Distance"), TEXT("0.85"), TEXT("0.7") },
+		// the water: second-generation ripples and splashes a second, the splashes of the first, how far they and a
+		// fall's spray are shown
+		{ TEXT("vl.Water2.Rate"), TEXT("0.75"), TEXT("0.5") },
+		{ TEXT("vl.Water2.FallDist"), TEXT("220"), TEXT("180") },
+		{ TEXT("vl.Water.FX.PerSecond"), TEXT("8"), TEXT("5") },
+		{ TEXT("vl.Water.FX.Dist"), TEXT("260"), TEXT("200") },
+		// the shared effects library: how many of each at once and how far they are shown
+		{ TEXT("vl.FX.Caps"), TEXT("0.8"), TEXT("0.6") },
+		{ TEXT("vl.FX.Distance"), TEXT("0.85"), TEXT("0.7") },
+		// a falling building: fragments and sections at once, buildings falling at once, buildings smoking / burning
+		{ TEXT("vl.FX.Break.Grid.MaxBodies"), TEXT("32"), TEXT("20") },
+		{ TEXT("vl.FX.Break.MaxBodies"), TEXT("16"), TEXT("12") },
+		{ TEXT("vl.FX.Break.MaxCollapses"), TEXT("4"), TEXT("3") },
+		{ TEXT("vl.FX.State.MaxBuildings"), TEXT("12"), TEXT("8") },
+		// audio: no reverb submix on Low (the voice count: ApplyAudioQuality)
+		{ TEXT("au.DisableReverbSubmix"), nullptr, TEXT("1") },
 	};
+
+	// ---- the ladder (VLGraphics.h): best first. The fixed presets are rungs too.
+	struct FRung
+	{
+		int32 Quality;
+		int32 Scale;
+	};
+	const FRung Rungs[] = {
+		{ UVLGraphics::High, 100 }, { UVLGraphics::High, 85 },
+		{ UVLGraphics::Medium, 85 }, { UVLGraphics::Medium, 70 },
+		{ UVLGraphics::Low, 70 }, { UVLGraphics::Low, 60 }, { UVLGraphics::Low, 50 },
+	};
+	constexpr int32 NumRungs = UE_ARRAY_COUNT(Rungs);
+	int32 RungOfMode(int32 InMode)
+	{
+		return InMode == UVLGraphics::ModeLow ? 4 : (InMode == UVLGraphics::ModeMedium ? 2 : 0);
+	}
+	// the audio device's voices on each tier, a share of what the project's audio settings give it
+	const float AudioVoiceScale[UVLGraphics::NumQualities] = { 0.625f, 0.75f, 1.f };
 	bool bVarsCaptured = false;
 	IConsoleVariable* ScreenPercentageVar = nullptr;
 	IConsoleVariable* MaxFpsVar = nullptr;
@@ -103,7 +153,6 @@ namespace
 	TAutoConsoleVariable<int32> CVarIdleThrottle(TEXT("vl.Opt.IdleThrottle"), 1,
 		TEXT("1: lower the frame-rate cap in menus (30 fps) and while unfocused (15 fps) to cut laptop heat and battery draw. 0: off."));
 
-	const int32 Scales[] = { 100, 85, 75, 67, 60, 50 };
 	const int32 PresetScale[UVLGraphics::NumQualities] = { 70, 85, 100 };
 
 	TAutoConsoleVariable<int32> CVarFarFog(TEXT("vl.Opt.FarFog"), 1,
@@ -330,6 +379,327 @@ namespace
 		}));
 }
 
+// ------------------------------------------------------------------------------------------------ Smart
+
+// How Smart decides (UVLGraphics::UpdateSmart):
+// - Where it starts: the rung this GPU reached last time (one step better: a session tends to end in its biggest
+//   battle; and never more than a step below the guess), or a guess from its memory (10 GB and more: High; 7: High 85%;
+//   5: Medium; 3.5: Medium 70%; less, or a GPU inside the processor: Low). Its memory also bounds the best rung (under
+//   3.5 GB: Low at best; under 5 GB or integrated: Medium).
+// - The view: the overhead camera and the hero on foot (his own camera, the first-person view) each keep a rung of
+//   their own, because on foot the whole depth of the ground is in view (heavier). The first time on foot starts a
+//   step below the overhead rung. Changing view jumps straight to that view's rung.
+// - The measure: every frame's time (real, not dilated), the GPU's time, the game and render threads' times, averaged
+//   over a second. Not counted: a map loading (the loading screen up) and shaders or pipeline states compiling, and the
+//   5 s after them; menus (held at 30 fps), the window in the back (15 fps), a paused game, a frame of more than 250 ms
+//   (a hitch), the 4 s after any change (the new rung's shaders and caches settling).
+// - Down: 3 seconds in a row slower than the target by 12 % (60 fps: under about 53.5), or 2 seconds slower by 60 %
+//   (under 37.5 fps: two rungs at once), and only when the graphics are what is slow (the GPU's or the render
+//   thread's time is at least 85 % of the game thread's). A big battle held by the game thread is left alone: lower
+//   graphics would not make it faster.
+// - Up: 10 seconds in a row at the target with the GPU under 62 % of the frame (and the render thread under 75 %),
+//   one rung. Every change waits 4 s before the next.
+// - No flicker: a rung reached by going up that has to be left again within 30 s is not tried again for 60 s in that
+//   view, then 120, 240 ... up to 10 minutes.
+namespace
+{
+	TAutoConsoleVariable<float> CVarSmartFps(TEXT("vl.Gfx.SmartFps"), 60.f, TEXT("Smart graphics: the frame rate it aims at (the frame-rate limit instead, if that is lower)"));
+	TAutoConsoleVariable<int32> CVarSmartLog(TEXT("vl.Gfx.SmartLog"), 0, TEXT("1: Smart graphics logs each second's sample (frame, GPU, game and render thread ms) and its counters"));
+
+	struct FSmart
+	{
+		int32 Rung[2] = { -1, -1 };          // per view: 0 the overhead camera, 1 on foot; -1: not chosen yet
+		int32 View = 0;
+		int32 Best = 0;                      // the best rung this GPU may use (its memory)
+		bool bHardware = false;
+		FString Adapter;
+		int32 VramMB = 0;
+		bool bIntegrated = false;
+		// what GameUserSettings.ini remembered (applied once the GPU is known to be the same one)
+		FString SavedAdapter;
+		int32 SavedRung[2] = { -1, -1 };
+		// upgrades into a rung that did not hold are held back, per view, longer each time
+		double UpLockUntil[2][NumRungs] = {};
+		float UpLockLen[2][NumRungs] = {};
+		double UpAt[2] = { -1e9, -1e9 };
+		// a second's frames
+		float Acc = 0.f, SumFrame = 0.f, SumGpu = 0.f, SumGame = 0.f, SumRender = 0.f;
+		int32 N = 0;
+		int32 SlowSecs = 0, SevereSecs = 0, FastSecs = 0;
+		double SettleUntil = 0.0;
+		float LastFrame = 0.f, LastGpu = 0.f, LastGame = 0.f, LastRender = 0.f;
+		FString LastChange = TEXT("none yet");
+
+		void ReadHardware()
+		{
+			if (bHardware || !GDynamicRHI)
+			{
+				return;
+			}
+			bHardware = true;
+			Adapter = GRHIAdapterName;
+			bIntegrated = GRHIDeviceIsIntegrated;
+			FTextureMemoryStats Stats;
+			RHIGetTextureMemoryStats(Stats);
+			int64 Bytes = Stats.GetTotalDeviceWorkingMemory();
+			if (Bytes <= 0)
+			{
+				Bytes = int64(GRHIGlobals.GpuInfo.DedicatedVideoMemory);
+			}
+			VramMB = int32(FMath::Max<int64>(Bytes, 0) / (1024 * 1024));
+			Best = (VramMB > 0 && VramMB < 3584) ? 4 : (((VramMB > 0 && VramMB < 5120) || bIntegrated) ? 2 : 0);
+			if (!SavedAdapter.IsEmpty() && SavedAdapter == Adapter)
+			{
+				for (int32 v = 0; v < 2; ++v)
+				{
+					if (SavedRung[v] >= 0 && Rung[v] < 0)
+					{
+						// (a step better than it ended, and never more than a step below the guess from its memory: one
+						// bad session, a load measured or another program on the GPU, does not hold it down)
+						Rung[v] = FMath::Clamp(FMath::Min(SavedRung[v] - 1, Guess() + v + 1), Best, NumRungs - 1);
+					}
+				}
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("graphics: Smart: GPU %s, %d MB%s; best rung %d; start %d overhead / %d on foot (%s)"), *Adapter, VramMB,
+				bIntegrated ? TEXT(" (integrated)") : TEXT(""), Best, Pick(0), Pick(1), Rung[0] >= 0 ? TEXT("as this GPU reached last time, a step better") : TEXT("from its memory"));
+		}
+		int32 Guess() const
+		{
+			int32 R = VramMB <= 0 ? 1 : (VramMB >= 10240 ? 0 : (VramMB >= 7168 ? 1 : (VramMB >= 5120 ? 2 : (VramMB >= 3584 ? 3 : 4))));
+			return bIntegrated ? FMath::Max(R, 4) : R;
+		}
+		/** The rung a view starts at, without choosing it. */
+		int32 Pick(int32 InView) const
+		{
+			int32 R = Rung[InView];
+			if (R < 0)
+			{
+				// (on foot: a step below the overhead view; overhead: a step above the one on foot)
+				R = Rung[1 - InView] >= 0 ? Rung[1 - InView] + (InView == 1 ? 1 : -1) : Guess() + (InView == 1 ? 1 : 0);
+			}
+			return FMath::Clamp(R, Best, NumRungs - 1);
+		}
+		int32 Current()
+		{
+			ReadHardware();
+			Rung[View] = Pick(View);
+			return Rung[View];
+		}
+		void Clear()
+		{
+			Acc = SumFrame = SumGpu = SumGame = SumRender = 0.f;
+			N = 0;
+			SlowSecs = SevereSecs = FastSecs = 0;
+		}
+		void Restart(double Settle = 4.0)
+		{
+			Clear();
+			SettleUntil = FPlatformTime::Seconds() + Settle;
+		}
+	};
+	FSmart GSmart;
+	float GAudioScaleApplied = -1.f;
+
+	void LoadSmart()
+	{
+		GConfig->GetString(TEXT("SovereignRealms.Video"), TEXT("SmartAdapter"), GSmart.SavedAdapter, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("SmartRung"), GSmart.SavedRung[0], GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("SmartRungFoot"), GSmart.SavedRung[1], GGameUserSettingsIni);
+	}
+
+	void SaveSmart()
+	{
+		if (!GSmart.bHardware || GSmart.Rung[0] < 0)
+		{
+			return;
+		}
+		GConfig->SetString(TEXT("SovereignRealms.Video"), TEXT("SmartAdapter"), *GSmart.Adapter, GGameUserSettingsIni);
+		GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("SmartRung"), GSmart.Rung[0], GGameUserSettingsIni);
+		if (GSmart.Rung[1] >= 0)
+		{
+			GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("SmartRungFoot"), GSmart.Rung[1], GGameUserSettingsIni);
+		}
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs CmdMode(TEXT("vl.Gfx.Mode"), TEXT("0 Smart, 1 Low, 2 Medium, 3 High (the Settings row; not saved from here)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (Args.Num() > 0)
+			{
+				UVLGraphics::SetMode(World, FCString::Atoi(*Args[0]));
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("graphics: %s, now %s, render scale %d%%"), UVLGraphics::ModeName(UVLGraphics::GetMode()), UVLGraphics::QualityName(UVLGraphics::GetQuality()), UVLGraphics::GetRenderScale());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdFrameCap(TEXT("vl.Gfx.FrameCap"), TEXT("<fps>: the frame-rate limit (60 by default; 0: none, VSync still holds it to the display; not saved)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (Args.Num() > 0)
+			{
+				UVLGraphics::SetUserFrameCap(FCString::Atoi(*Args[0]));
+				UVLGraphics::Apply(World);
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("graphics: frame-rate limit %d"), UVLGraphics::GetUserFrameCap());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdSmart(TEXT("vl.Gfx.Smart"), TEXT("log Smart graphics' state: its rungs per view, the GPU, the last second's sample and the last change"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld*)
+		{
+			FString Locks;
+			const double Now = FPlatformTime::Seconds();
+			for (int32 v = 0; v < 2; ++v)
+			{
+				for (int32 r = 0; r < NumRungs; ++r)
+				{
+					if (GSmart.UpLockUntil[v][r] > Now)
+					{
+						Locks += FString::Printf(TEXT(" %s R%d %.0fs"), v ? TEXT("foot") : TEXT("overhead"), r, GSmart.UpLockUntil[v][r] - Now);
+					}
+				}
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("graphics: %s, now %s %d%% | Smart: view %s, rung overhead %d / on foot %d (best %d) | GPU %s %d MB%s | last second: frame %.2f ms, gpu %.2f, game %.2f, render %.2f | slow %d severe %d fast %d | held back:%s | last change: %s"),
+				UVLGraphics::ModeName(UVLGraphics::GetMode()), UVLGraphics::QualityName(UVLGraphics::GetQuality()), UVLGraphics::GetRenderScale(),
+				GSmart.View ? TEXT("on foot") : TEXT("overhead"), GSmart.Rung[0], GSmart.Rung[1], GSmart.Best, *GSmart.Adapter, GSmart.VramMB, GSmart.bIntegrated ? TEXT(" integrated") : TEXT(""),
+				GSmart.LastFrame, GSmart.LastGpu, GSmart.LastGame, GSmart.LastRender, GSmart.SlowSecs, GSmart.SevereSecs, GSmart.FastSecs,
+				Locks.IsEmpty() ? TEXT(" none") : *Locks, *GSmart.LastChange);
+		}));
+}
+
+void UVLGraphics::UpdateSmart(float)
+{
+	UWorld* World = GetWorld();
+	if (GraphicsMode != ModeSmart || !World || !World->IsGameWorld())
+	{
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	// the view: on foot (the hero's own camera or the first-person view) or the overhead camera (command mode too)
+	int32 View = 0;
+	if (const APlayerController* PC = World->GetFirstPlayerController())
+	{
+		if (const AVLKing* Hero = Cast<AVLKing>(PC->GetPawn()))
+		{
+			View = Hero->IsHeroMode() && !Hero->IsCommandMode() ? 1 : 0;
+		}
+	}
+	if (View != GSmart.View)
+	{
+		GSmart.View = View;
+		const int32 R = GSmart.Current();
+		GSmart.Restart();
+		if (Rungs[R].Quality != Quality || Rungs[R].Scale != RenderScale)
+		{
+			GSmart.LastChange = FString::Printf(TEXT("view %s: R%d"), View ? TEXT("on foot") : TEXT("overhead"), R);
+			ApplyRung(World, R);
+			UE_LOG(LogSovereignRealms, Log, TEXT("graphics: Smart: %s view, its rung R%d (%s %d%%)"), View ? TEXT("on-foot") : TEXT("overhead"), R, QualityName(Quality), RenderScale);
+		}
+		return;
+	}
+	// not a measure of the game's graphics, and 5 s after each: a map loading (the loading screen's runner up over the
+	// new world's warm-up), shaders or pipeline states still compiling (the first test: Smart went R0 -> R4 on the
+	// warm-up's 100+ ms frames and kept R4 for the next launch)
+	if (VLLoadingScreen::IsLoading() || (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0) || FShaderPipelineCache::NumPrecompilesRemaining() > 0)
+	{
+		GSmart.Restart(5.0);
+		return;
+	}
+	// nor are a menu, the window in the back, a pause, the seconds after a change
+	if (bMenuThrottle || World->IsPaused() || DynamicRes != DynOff || !FPlatformApplicationMisc::IsThisApplicationForeground() || Now < GSmart.SettleUntil)
+	{
+		GSmart.Clear();
+		return;
+	}
+	const float FrameMs = float(FApp::GetDeltaTime() * 1000.0);
+	if (FrameMs > 250.f || FrameMs <= 0.f)
+	{
+		return;      // (a load or a shader hitch: not this rung's cost)
+	}
+	GSmart.Acc += FrameMs * 0.001f;
+	GSmart.SumFrame += FrameMs;
+	GSmart.SumGpu += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+	GSmart.SumGame += FPlatformTime::ToMilliseconds(GGameThreadTime);
+	GSmart.SumRender += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+	++GSmart.N;
+	if (GSmart.Acc < 1.f)
+	{
+		return;
+	}
+	const float Inv = 1.f / float(FMath::Max(GSmart.N, 1));
+	const float Frame = GSmart.SumFrame * Inv, Gpu = GSmart.SumGpu * Inv, Game = GSmart.SumGame * Inv, Render = GSmart.SumRender * Inv;
+	GSmart.LastFrame = Frame; GSmart.LastGpu = Gpu; GSmart.LastGame = Game; GSmart.LastRender = Render;
+	GSmart.Acc = GSmart.SumFrame = GSmart.SumGpu = GSmart.SumGame = GSmart.SumRender = 0.f;
+	GSmart.N = 0;
+
+	float Fps = FMath::Clamp(CVarSmartFps.GetValueOnGameThread(), 20.f, 240.f);
+	if (UserFrameCap > 0)
+	{
+		Fps = FMath::Min(Fps, float(UserFrameCap));
+	}
+	const float Target = 1000.f / Fps;
+	// the graphics are what is slow: the GPU or the render thread, not the game thread (a big battle's simulation)
+	const bool bGfxBound = Gpu > 0.f ? FMath::Max(Gpu, Render) >= Game * 0.85f : Game < Frame * 0.8f;
+	GSmart.SlowSecs = (Frame > Target * 1.12f && bGfxBound) ? GSmart.SlowSecs + 1 : 0;
+	GSmart.SevereSecs = (Frame > Target * 1.6f && bGfxBound) ? GSmart.SevereSecs + 1 : 0;
+	GSmart.FastSecs = (Frame <= Target * 1.06f && Gpu > 0.f && Gpu < Target * 0.62f && Render < Target * 0.75f) ? GSmart.FastSecs + 1 : 0;
+	if (CVarSmartLog.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("graphics: Smart sample R%d: frame %.2f ms (target %.2f), gpu %.2f, game %.2f, render %.2f; slow %d severe %d fast %d"),
+			GSmart.Rung[View], Frame, Target, Gpu, Game, Render, GSmart.SlowSecs, GSmart.SevereSecs, GSmart.FastSecs);
+	}
+
+	const int32 R = GSmart.Current();
+	int32 To = R;
+	if (GSmart.SevereSecs >= 2)
+	{
+		To = R + 2;
+	}
+	else if (GSmart.SlowSecs >= 3)
+	{
+		To = R + 1;
+	}
+	else if (GSmart.FastSecs >= 10 && R > GSmart.Best && Now >= GSmart.UpLockUntil[View][R - 1])
+	{
+		To = R - 1;
+	}
+	To = FMath::Clamp(To, GSmart.Best, NumRungs - 1);
+	if (To == R)
+	{
+		return;
+	}
+	if (To > R && Now - GSmart.UpAt[View] < 30.0)
+	{
+		// the rung just reached by going up did not hold: not tried again for a while, longer each time
+		float& Len = GSmart.UpLockLen[View][R];
+		Len = FMath::Clamp(Len > 0.f ? Len * 2.f : 60.f, 60.f, 600.f);
+		GSmart.UpLockUntil[View][R] = Now + Len;
+	}
+	if (To < R)
+	{
+		GSmart.UpAt[View] = Now;
+	}
+	GSmart.Rung[View] = To;
+	GSmart.LastChange = FString::Printf(TEXT("R%d -> R%d (frame %.1f ms, gpu %.1f, game %.1f, render %.1f)"), R, To, Frame, Gpu, Game, Render);
+	GSmart.Restart();
+	ApplyRung(World, To);
+	UE_LOG(LogSovereignRealms, Log, TEXT("graphics: Smart %s: R%d -> R%d, %s %d%% (%s view; frame %.1f ms against %.1f, gpu %.1f, game %.1f, render %.1f)"),
+		To > R ? TEXT("down") : TEXT("up"), R, To, QualityName(Quality), RenderScale, View ? TEXT("on-foot") : TEXT("overhead"), Frame, Target, Gpu, Game, Render);
+}
+
+void UVLGraphics::ApplyAudioQuality()
+{
+	const float Scale = AudioVoiceScale[FMath::Clamp(Quality, 0, NumQualities - 1)];
+	if (FMath::IsNearlyEqual(Scale, GAudioScaleApplied) || !GEngine)
+	{
+		return;
+	}
+	if (FAudioDeviceHandle Device = GEngine->GetMainAudioDevice())
+	{
+		Device->SetMaxChannelsScaled(Scale);
+		GAudioScaleApplied = Scale;
+		UE_LOG(LogSovereignRealms, Log, TEXT("graphics: audio voices %d (%.0f%% of the project's)"), Device->GetMaxChannels(), Scale * 100.f);
+	}
+}
+
 // ------------------------------------------------------------------------------------------------ the settings
 
 void UVLGraphics::LoadOnce()
@@ -339,16 +709,48 @@ void UVLGraphics::LoadOnce()
 		return;
 	}
 	bLoaded = true;
+	Migrate();
 	if (GConfig)
 	{
-		GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("Quality"), Quality, GGameUserSettingsIni);
-		Quality = FMath::Clamp(Quality, 0, NumQualities - 1);
-		RenderScale = PresetScale[Quality];
-		GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("RenderScale"), RenderScale, GGameUserSettingsIni);
-		RenderScale = FMath::Clamp(RenderScale, 50, 100);
-		GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("DynamicRes"), DynamicRes, GGameUserSettingsIni);
-		DynamicRes = FMath::Clamp(DynamicRes, 0, NumDynRes - 1);
+		GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("Graphics"), GraphicsMode, GGameUserSettingsIni);
+		GraphicsMode = FMath::Clamp(GraphicsMode, 0, NumModes - 1);
+		LoadSmart();
 	}
+	const int32 Rung = GraphicsMode == ModeSmart ? GSmart.Current() : RungOfMode(GraphicsMode);
+	Quality = Rungs[Rung].Quality;
+	RenderScale = Rungs[Rung].Scale;
+}
+
+void UVLGraphics::Migrate()
+{
+	// SettingsVersion 2 (2026-12-09): the consolidated Graphics setting. The old menu's video keys (a quality preset,
+	// a render scale, the engine's dynamic resolution, a frame-rate limit) and the two volumes that left the menu
+	// (Effects, Ambience) would otherwise hold the game where nobody can see or change it: they are removed, and the
+	// game starts on Smart, the effects and ambience at full volume (the Master and Music volumes are kept).
+	if (!GConfig)
+	{
+		return;
+	}
+	int32 Version = 0;
+	GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("SettingsVersion"), Version, GGameUserSettingsIni);
+	if (Version >= 2)
+	{
+		return;
+	}
+	int32 OldQuality = -1;
+	const bool bHadOld = GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("Quality"), OldQuality, GGameUserSettingsIni);
+	static const TCHAR* OldVideo[] = { TEXT("Quality"), TEXT("RenderScale"), TEXT("DynamicRes"), TEXT("FrameCap"), TEXT("FrameCapV2") };
+	for (const TCHAR* Key : OldVideo)
+	{
+		GConfig->RemoveKey(TEXT("SovereignRealms.Video"), Key, GGameUserSettingsIni);
+	}
+	GConfig->RemoveKey(TEXT("SovereignRealms.Audio"), TEXT("Effects"), GGameUserSettingsIni);
+	GConfig->RemoveKey(TEXT("SovereignRealms.Audio"), TEXT("Ambience"), GGameUserSettingsIni);
+	GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("Graphics"), ModeSmart, GGameUserSettingsIni);
+	GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("SettingsVersion"), 2, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+	UE_LOG(LogSovereignRealms, Log, TEXT("graphics: settings version %d -> 2: %s; Graphics is Smart"), Version,
+		bHadOld ? *FString::Printf(TEXT("the old menu's video keys removed (it was quality %d)"), OldQuality) : TEXT("a new install"));
 }
 
 void UVLGraphics::Save()
@@ -356,10 +758,16 @@ void UVLGraphics::Save()
 	LoadOnce();
 	if (GConfig)
 	{
-		GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("Quality"), Quality, GGameUserSettingsIni);
-		GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("RenderScale"), RenderScale, GGameUserSettingsIni);
-		GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("DynamicRes"), DynamicRes, GGameUserSettingsIni);
+		GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("Graphics"), GraphicsMode, GGameUserSettingsIni);
+		GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("SettingsVersion"), 2, GGameUserSettingsIni);
+		SaveSmart();
 	}
+}
+
+const TCHAR* UVLGraphics::ModeName(int32 InMode)
+{
+	static const TCHAR* Names[NumModes] = { TEXT("Smart"), TEXT("Low"), TEXT("Medium"), TEXT("High") };
+	return Names[FMath::Clamp(InMode, 0, NumModes - 1)];
 }
 
 const TCHAR* UVLGraphics::QualityName(int32 InQuality)
@@ -368,10 +776,38 @@ const TCHAR* UVLGraphics::QualityName(int32 InQuality)
 	return Names[FMath::Clamp(InQuality, 0, NumQualities - 1)];
 }
 
+FString UVLGraphics::SmartSummary()
+{
+	LoadOnce();
+	return RenderScale >= 100 ? FString(QualityName(Quality)) : FString::Printf(TEXT("%s %d%%"), QualityName(Quality), RenderScale);
+}
+
+void UVLGraphics::SetMode(UWorld* World, int32 InMode)
+{
+	LoadOnce();
+	GraphicsMode = FMath::Clamp(InMode, 0, NumModes - 1);
+	DynamicRes = DynOff;
+	if (GraphicsMode == ModeSmart)
+	{
+		GSmart.Restart();
+	}
+	ApplyRung(World, GraphicsMode == ModeSmart ? GSmart.Current() : RungOfMode(GraphicsMode));
+	UE_LOG(LogSovereignRealms, Log, TEXT("graphics: %s (%s, render scale %d%%)"), ModeName(GraphicsMode), QualityName(Quality), RenderScale);
+}
+
+void UVLGraphics::ApplyRung(UWorld* World, int32 Rung)
+{
+	Rung = FMath::Clamp(Rung, 0, NumRungs - 1);
+	Quality = Rungs[Rung].Quality;
+	RenderScale = Rungs[Rung].Scale;
+	Apply(World);
+}
+
 void UVLGraphics::SetQuality(UWorld* World, int32 InQuality)
 {
 	LoadOnce();
 	Quality = FMath::Clamp(InQuality, 0, NumQualities - 1);
+	GraphicsMode = Quality == Low ? ModeLow : (Quality == Medium ? ModeMedium : ModeHigh);
 	RenderScale = PresetScale[Quality];
 	Apply(World);
 }
@@ -379,42 +815,25 @@ void UVLGraphics::SetQuality(UWorld* World, int32 InQuality)
 void UVLGraphics::SetRenderScale(UWorld* World, int32 Percent)
 {
 	LoadOnce();
-	RenderScale = FMath::Clamp(Percent, 50, 100);
+	if (GraphicsMode == ModeSmart)
+	{
+		GraphicsMode = Quality == Low ? ModeLow : (Quality == Medium ? ModeMedium : ModeHigh);
+	}
+	RenderScale = FMath::Clamp(Percent, 25, 100);
 	Apply(World);
 }
 
-void UVLGraphics::CycleRenderScale(UWorld* World)
-{
-	LoadOnce();
-	int32 Next = 0;
-	for (int32 i = 0; i < UE_ARRAY_COUNT(Scales); ++i)
-	{
-		if (Scales[i] < RenderScale)
-		{
-			Next = i;
-			break;
-		}
-	}
-	SetRenderScale(World, Scales[Next]);
-}
-
-const TCHAR* UVLGraphics::DynamicResName(int32 Mode)
+const TCHAR* UVLGraphics::DynamicResName(int32 InMode)
 {
 	static const TCHAR* Names[NumDynRes] = { TEXT("Off"), TEXT("Target 60 fps"), TEXT("Target 40 fps"), TEXT("Target 30 fps") };
-	return Names[FMath::Clamp(Mode, 0, NumDynRes - 1)];
+	return Names[FMath::Clamp(InMode, 0, NumDynRes - 1)];
 }
 
-void UVLGraphics::SetDynamicRes(UWorld* World, int32 Mode)
+void UVLGraphics::SetDynamicRes(UWorld* World, int32 InMode)
 {
 	LoadOnce();
-	DynamicRes = FMath::Clamp(Mode, 0, NumDynRes - 1);
+	DynamicRes = FMath::Clamp(InMode, 0, NumDynRes - 1);
 	Apply(World);
-}
-
-void UVLGraphics::CycleDynamicRes(UWorld* World)
-{
-	LoadOnce();
-	SetDynamicRes(World, (DynamicRes + 1) % NumDynRes);
 }
 
 void UVLGraphics::SetUserFrameCap(int32 InFps)
@@ -489,6 +908,7 @@ void UVLGraphics::Apply(UWorld* World)
 {
 	LoadOnce();
 	ApplyConsoleVariables();
+	ApplyAudioQuality();
 	if (UVLGraphics* Self = World ? World->GetSubsystem<UVLGraphics>() : nullptr)
 	{
 		Self->ApplyToWorld();
@@ -515,8 +935,19 @@ void UVLGraphics::OnWorldBeginPlay(UWorld& InWorld)
 		}
 	}
 #endif
-	Apply(&InWorld);
-	UE_LOG(LogSovereignRealms, Log, TEXT("graphics: quality %s, render scale %d%%"), QualityName(Quality), RenderScale);
+	LoadOnce();
+	if (GraphicsMode == ModeSmart && DynamicRes == DynOff)
+	{
+		// (a new map: its first seconds load and compile; Smart measures after them, in the view it starts in)
+		GSmart.View = 0;
+		GSmart.Restart(5.0);
+		ApplyRung(&InWorld, GSmart.Current());
+	}
+	else
+	{
+		Apply(&InWorld);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("graphics: %s, %s, render scale %d%%"), ModeName(GraphicsMode), QualityName(Quality), RenderScale);
 }
 
 void UVLGraphics::Deinitialize()
@@ -526,8 +957,19 @@ void UVLGraphics::Deinitialize()
 	if (GIsEditor)
 	{
 		RestoreConsoleVariables();
+		if (FAudioDeviceHandle Device = GEngine ? GEngine->GetMainAudioDevice() : FAudioDeviceHandle())
+		{
+			Device->SetMaxChannelsScaled(1.f);
+		}
+		GAudioScaleApplied = -1.f;
 	}
 #endif
+	// (what Smart learned on this GPU, for the next launch)
+	if (GraphicsMode == ModeSmart && GConfig && GSmart.bHardware)
+	{
+		SaveSmart();
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 	bFarFog = false;
 	bMenuThrottle = false;
 	KeepWindowState();          // (quitting, or another map: the window as it is now is kept)
@@ -772,6 +1214,7 @@ void UVLGraphics::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	// the window: a change the Settings screen asked for (here, outside any draw), and an exclusive mode nobody confirmed
 	ApplyPendingDisplay();
+	UpdateSmart(DeltaTime);
 	UpdateScreenPercentage(false);
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{

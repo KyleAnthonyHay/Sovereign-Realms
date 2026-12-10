@@ -581,7 +581,6 @@ private:
 	bool bSettingsDirty = false;
 	bool bLookSpeedDirty = false;      // (the Mouse sensitivity slider moved: saved once it is let go)
 	float MasterVolume = 1.f;
-	int32 FrameCap = 2;                // 30, 40, 60, 120, unlimited
 	double RecruitFlashTime = -10.0;
 	bool bRecruitAccepted = false;
 	int32 LastSlotClicked = -1;

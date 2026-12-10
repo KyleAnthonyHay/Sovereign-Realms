@@ -128,8 +128,6 @@ namespace
 
 	// (the maps of New Game and Multiplayer, their names, notes and order: the map table, VLMaps.cpp)
 
-	const int32 MenuFpsCaps[5] = { 30, 40, 60, 120, 0 };
-
 	FString ClockText(float Seconds)
 	{
 		const int32 S = FMath::Max(0, FMath::FloorToInt(Seconds));
@@ -570,10 +568,15 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 {
 	AVLGameMode* GM = AVLGameMode::Local(this);
 	AVLKing* Me = King;
+	// (consolidated 2026-12-09, the owner: "remove all unnecessary settings stuff ... Smart, Auto, Graphics: low,
+	// medium, high"). One Graphics choice drives every technical setting (UVLGraphics: the tiers, Smart, the audio
+	// quality); what is left is what a player sets for himself: two volumes, the window, the size of the interface, the
+	// fog of war, the camera. Gone from here, kept as console variables: the Effects and Ambience volumes (100 %), the
+	// render scale (vl.Gfx.Scale), dynamic resolution (vl.Gfx.DynRes), the frame-rate limit (60; vl.Gfx.FrameCap).
 #if PLATFORM_MAC
-	const int32 NumRows = 15;
+	const int32 NumRows = 10;
 #else
-	const int32 NumRows = 16;       // (Display mode and Resolution where the Mac has its Window row)
+	const int32 NumRows = 11;       // (Display mode and Resolution where the Mac has its Window row)
 #endif
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
@@ -618,19 +621,11 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	auto Value = [&](const FString& String) { TextIn(FBox2D(FVector2D(SX + SW, RY), FVector2D(VX, RY + RowH)), String, U(16.f), GoldBright, AlignRight, Bold); };
 	auto SliderBox = [&]() { return FBox2D(FVector2D(SX, RY + U(6.f)), FVector2D(SX + SW, RY + RowH - U(6.f))); };
 
-	// volumes: the whole game's sound, the effects (UVLBattle's sounds), the ambience (UVLSoundscape's beds: the sea, the
-	// rivers, the night), the music (the game mode's songs)
-	Label(TEXT("Master volume"));
+	// volumes: the whole game's sound and the music (the game mode's songs: the one a player most often wants quieter or
+	// off). The audio's quality (voices, reverb) follows the Graphics setting.
+	Label(TEXT("Volume"));
 	if (Slider(SliderBox(), VLId::Setting + 0, MasterVolume, 0.f, 1.f)) { ApplySettings(); bSettingsDirty = true; }
 	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(MasterVolume * 100.f)));
-	RY += RowH;
-	Label(TEXT("Effects"));
-	if (Slider(SliderBox(), VLId::Setting + 1, UVLBattle::EffectsVolume, 0.f, 1.f)) { bSettingsDirty = true; }
-	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(UVLBattle::EffectsVolume * 100.f)));
-	RY += RowH;
-	Label(TEXT("Ambience"));
-	if (Slider(SliderBox(), VLId::Setting + 4, UVLSoundscape::AmbienceVolume, 0.f, 1.f)) { bSettingsDirty = true; }
-	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(UVLSoundscape::AmbienceVolume * 100.f)));
 	RY += RowH;
 	Label(TEXT("Music"));
 	{
@@ -641,18 +636,6 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 		}
 		Value(Music > 0.001f ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Music * 100.f)) : FString(TEXT("Off")));
 	}
-	RY += RowH;
-
-	// Interface scale: applied when the slider is let go, so the panel does not resize under the cursor mid-drag.
-	Label(TEXT("Interface scale"));
-	Slider(SliderBox(), VLId::Setting + 3, PendingScale, 0.8f, 1.4f);
-	PendingScale = FMath::RoundToFloat(PendingScale * 20.f) / 20.f;
-	if (ActiveId != VLId::Setting + 3 && !FMath::IsNearlyEqual(PendingScale, InterfaceScale))
-	{
-		InterfaceScale = PendingScale;
-		bSettingsDirty = true;
-	}
-	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(PendingScale * 100.f)));
 	RY += RowH;
 
 	// each click steps to the next choice
@@ -712,35 +695,22 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 		Fill(LX + HW + U(10.f), RY + HeadH * 0.5f + U(3.f), VX - LX - HW - U(10.f), FMath::Max(1.f, U(1.f)), A(Bronze, 0.8f));
 		RY += HeadH;
 	};
-	// Graphics (UVLGraphics): the quality preset brings its own render scale, which can then be changed by itself
+	// Graphics (UVLGraphics): Smart (the default: it picks and keeps adjusting the level from the frame rate, the GPU and
+	// the view) or a fixed Low / Medium / High. Under Smart the label says what it runs at now.
 	Head(TEXT("GRAPHICS"));
-	Label(TEXT("Quality"));
+	if (UVLGraphics::GetMode() == UVLGraphics::ModeSmart)
 	{
-		const int32 Pick = Segments(0, { TEXT("Low"), TEXT("Medium"), TEXT("High") }, UVLGraphics::GetQuality());
-		if (Pick != INDEX_NONE) { UVLGraphics::SetQuality(GetWorld(), Pick); }
+		TextIn(FBox2D(FVector2D(LX, RY + U(2.f)), FVector2D(SX, RY + RowH * 0.62f)), TEXT("Graphics"), U(17.f), Parchment, AlignLeft);
+		TextIn(FBox2D(FVector2D(LX, RY + RowH * 0.52f), FVector2D(SX, RY + RowH - U(2.f))), FString::Printf(TEXT("now %s"), *UVLGraphics::SmartSummary()),
+			U(12.f), DimInk, AlignLeft);
 	}
-	RY += RowH;
-	Label(TEXT("Render scale"));
+	else
 	{
-		// (the settings row's choices; a scale set from the console between them lights none)
-		static const int32 MenuScales[] = { 50, 60, 67, 75, 85, 100 };
-		int32 ScaleNow = INDEX_NONE;
-		for (int32 i = 0; i < UE_ARRAY_COUNT(MenuScales); ++i) { if (MenuScales[i] == UVLGraphics::GetRenderScale()) { ScaleNow = i; } }
-		const int32 Pick = Segments(1, { TEXT("50%"), TEXT("60%"), TEXT("67%"), TEXT("75%"), TEXT("85%"), TEXT("100%") }, ScaleNow);
-		if (Pick != INDEX_NONE) { UVLGraphics::SetRenderScale(GetWorld(), MenuScales[Pick]); }
+		Label(TEXT("Graphics"));
 	}
-	RY += RowH;
-	Label(TEXT("Dynamic resolution"));
 	{
-		const int32 Pick = Segments(2, { TEXT("Off"), TEXT("60 fps"), TEXT("40 fps"), TEXT("30 fps") }, UVLGraphics::GetDynamicRes());
-		if (Pick != INDEX_NONE) { UVLGraphics::SetDynamicRes(GetWorld(), Pick); }
-	}
-	RY += RowH;
-	Label(TEXT("Frame rate limit"));
-	{
-		// MenuFpsCaps: 30, 40, 60, 120, none
-		const int32 Pick = Segments(3, { TEXT("30"), TEXT("40"), TEXT("60"), TEXT("120"), TEXT("None") }, FrameCap);
-		if (Pick != INDEX_NONE) { FrameCap = Pick; ApplySettings(); }
+		const int32 Pick = Segments(0, { TEXT("Smart"), TEXT("Low"), TEXT("Medium"), TEXT("High") }, UVLGraphics::GetMode());
+		if (Pick != INDEX_NONE) { UVLGraphics::SetMode(GetWorld(), Pick); }
 	}
 	RY += RowH;
 	// the window (saved in GameUserSettings by UVLGraphics, as F11 / Alt+Enter and a dragged edge are; the editor's
@@ -800,6 +770,17 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	RY += RowH;
 	// (no VSync row: it is always on, no tearing; user request 2026-11-23. UVLGraphics::OnWorldBeginPlay)
 #endif
+	// Interface scale: applied when the slider is let go, so the panel does not resize under the cursor mid-drag.
+	Label(TEXT("Interface scale"));
+	Slider(SliderBox(), VLId::Setting + 3, PendingScale, 0.8f, 1.4f);
+	PendingScale = FMath::RoundToFloat(PendingScale * 20.f) / 20.f;
+	if (ActiveId != VLId::Setting + 3 && !FMath::IsNearlyEqual(PendingScale, InterfaceScale))
+	{
+		InterfaceScale = PendingScale;
+		bSettingsDirty = true;
+	}
+	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(PendingScale * 100.f)));
+	RY += RowH;
 	// Gameplay: the fog of war (UVLFog::GetFogSetting; user request 2026-11-29). In a multiplayer match only the host
 	// chooses (sent to the joining game by AVLGameState::bFogOfWar); the joining player sees the host's choice, locked.
 	Head(TEXT("GAMEPLAY"));

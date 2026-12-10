@@ -54,8 +54,6 @@ namespace
 	// ...and a colour that is already linear (the world-space colours) is taken back out first.
 	FLinearColor FromLinear(const FLinearColor& C) { return FLinearColor(FMath::Pow(C.R, 1.f / 2.2f), FMath::Pow(C.G, 1.f / 2.2f), FMath::Pow(C.B, 1.f / 2.2f), C.A); }
 
-	const int32 Caps[5] = { 30, 40, 60, 120, 0 };
-
 	TAutoConsoleVariable<int32> CVarOptHud(TEXT("vl.Opt.Hud"), 1,
 		TEXT("1: the HUD looks at the units once a frame, puts the pips' and bars' rectangles into the canvas batch directly, and asks what the pointer is over only when it or the camera moved; 0: as before (to compare)"));
 }
@@ -97,23 +95,8 @@ void AVLHUD::BeginPlay()
 		{
 			MasterVolume = FMath::Clamp(OldMaster, 0, 4) / 4.f;      // (the old setting: 0..4 quarters)
 		}
-		float Effects = UVLBattle::EffectsVolume;
-		if (GConfig->GetFloat(TEXT("SovereignRealms.Audio"), TEXT("Effects"), Effects, GGameUserSettingsIni))
-		{
-			UVLBattle::EffectsVolume = FMath::Clamp(Effects, 0.f, 1.f);
-		}
-		float Ambience = UVLSoundscape::AmbienceVolume;
-		if (GConfig->GetFloat(TEXT("SovereignRealms.Audio"), TEXT("Ambience"), Ambience, GGameUserSettingsIni))
-		{
-			UVLSoundscape::AmbienceVolume = FMath::Clamp(Ambience, 0.f, 1.f);
-		}
-		int32 OldCap = -1;
-		if (!GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("FrameCapV2"), FrameCap, GGameUserSettingsIni)
-			&& GConfig->GetInt(TEXT("SovereignRealms.Video"), TEXT("FrameCap"), OldCap, GGameUserSettingsIni))
-		{
-			static const int32 MapOld[4] = { 0, 2, 3, 4 };      // 30->30, 60->60, 120->120, Unlimited->Unlimited
-			FrameCap = MapOld[FMath::Clamp(OldCap, 0, 3)];
-		}
+		// (the Effects and Ambience volumes and the frame-rate limit left Settings on 2026-12-09: the consolidated
+		// menu, VLGraphics.h. Their old keys are removed by UVLGraphics::Migrate; both volumes stay at 100 %)
 		GConfig->GetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
 		GConfig->GetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);
 		// (the panels that fold: closed until asked for, 2026-12-07)
@@ -123,7 +106,6 @@ void AVLHUD::BeginPlay()
 		GConfig->GetBool(TEXT("SovereignRealms.Interface"), TEXT("DevPanelOpen"), bDevPanelOpen, GGameUserSettingsIni);
 	}
 	MasterVolume = FMath::Clamp(MasterVolume, 0.f, 1.f);
-	FrameCap = FMath::Clamp(FrameCap, 0, 4);
 	PickDifficulty = FMath::Clamp(PickDifficulty, 0, 2);
 	PickMap = 1;
 	PendingScale = InterfaceScale;
@@ -149,8 +131,7 @@ void AVLHUD::ApplySettings()
 			Device->SetTransientPrimaryVolume(MasterVolume);
 		}
 	}
-	UVLGraphics::SetUserFrameCap(Caps[FrameCap]);
-	UVLGraphics::Apply(GetWorld());         // quality preset, render scale, dynamic resolution and frame cap
+	UVLGraphics::Apply(GetWorld());         // the Graphics setting (Smart or a preset) and the frame cap
 }
 
 void AVLHUD::SaveSettings()
@@ -162,9 +143,6 @@ void AVLHUD::SaveSettings()
 	}
 	GConfig->SetFloat(TEXT("SovereignRealms.Interface"), TEXT("Scale"), InterfaceScale, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("MasterVolume"), MasterVolume, GGameUserSettingsIni);
-	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("Effects"), UVLBattle::EffectsVolume, GGameUserSettingsIni);
-	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("Ambience"), UVLSoundscape::AmbienceVolume, GGameUserSettingsIni);
-	GConfig->SetInt(TEXT("SovereignRealms.Video"), TEXT("FrameCapV2"), FrameCap, GGameUserSettingsIni);
 	UVLGraphics::Save();
 	GConfig->SetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
 	GConfig->SetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);

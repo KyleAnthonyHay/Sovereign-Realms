@@ -9,25 +9,39 @@ class APostProcessVolume;
 class UExponentialHeightFogComponent;
 
 /**
- * The Graphics settings: a quality preset (Low / Medium / High) and a render scale, applied by code (console variables
- * and a few properties of the level's own look actors), so they work in a Shipping build with no console. Saved in
- * GameUserSettings.ini, [SovereignRealms.Video] Quality / RenderScale.
+ * The Graphics setting (the owner, 2026-12-09: "Smart, Auto, Graphics: low, medium, high ... Consolidate"): ONE choice,
+ * Smart (the default), Low, Medium or High, applied by code (console variables, a few properties of the level's own
+ * look actors, the audio device), so it works in a Shipping build with no console. Saved in GameUserSettings.ini,
+ * [SovereignRealms.Video] Graphics (0 Smart, 1 Low, 2 Medium, 3 High). SettingsVersion 2: an install saved by the old
+ * menu (Quality / RenderScale / DynamicRes / FrameCap, the Effects and Ambience volumes) starts on Smart, and those keys
+ * are removed (Migrate).
  *
+ * Every level is a rung of one ladder, best first (Rungs in VLGraphics.cpp): a quality tier and a render scale.
+ *   R0 High 100%   R1 High 85%   R2 Medium 85%   R3 Medium 70%   R4 Low 70%   R5 Low 60%   R6 Low 50%
+ * High, Medium and Low are the fixed rungs R0, R2 and R4. Smart moves along the ladder by itself (UpdateSmart): the
+ * cheap, nearly invisible lever first (the render scale, TSR upscaling it back), then the tier (shadows, effects,
+ * fluid, water and light budgets, Lumen detail), Lumen itself last.
+ *
+ * The tiers (the table PresetVars in VLGraphics.cpp):
  * HIGH is the look the maps were built for: every console variable keeps the value the engine started with, the
- * level's post-process volume keeps its Lumen quality (2.0 / 2.0), and the render scale is the engine's own automatic
- * screen percentage (r.ScreenPercentage 0: from the size of the window; the packaged game's 1736 x 977 window renders
- * at 78 % of that, a Retina-sized 3224 x 1660 editor window at 55 %).
- * MEDIUM: Lumen final gather quality and scene detail 1.0, a coarser volumetric fog grid, softer sun shadows, lamps
- * that stop sooner, render scale 85 % of the automatic one.
- * LOW: no Lumen (the sky light with distance-field and screen-space ambient occlusion instead), no volumetric fog
- * (so no lamp shafts either: the plain height fog takes its place), coarser shadows still, render scale 70 %.
+ * level's post-process volume keeps its Lumen quality (2.0 / 2.0), the render scale is the engine's own automatic
+ * screen percentage (r.ScreenPercentage 0: from the size of the window), every effects budget as tuned, the audio
+ * device's full voice count.
+ * MEDIUM: Lumen final gather quality and scene detail 1.0, half-resolution Lumen reflections, a coarser volumetric fog
+ * grid, softer sun shadows, fewer torch lights / flames / fire lights / flame patches, three quarters of the
+ * FluidNinja simulations and 85 % of their reach, fewer falling fragments and splashes, shorter effect and water-spray
+ * distances, three quarters of the audio voices.
+ * LOW: no Lumen (the sky light with distance-field and screen-space ambient occlusion instead), no volumetric fog,
+ * coarser shadows still, about half of every effects budget, 62 % of the audio voices and no reverb submix.
  *
  * It also coarsens the volumetric fog's grid (32 px froxels, 32 slices) while the camera is far above the ground (the
  * far overview): the fog volume reaches 120 m from the camera, and with nothing but air inside it the coarse grid
- * gives the same picture for a twentieth of the cost (vl.Opt.FarFog 0: never). Switching the fog off instead would
- * show: the height fog that takes its place scatters the light differently.
+ * gives the same picture for a twentieth of the cost (vl.Opt.FarFog 0: never).
  *
- * vl.Gfx.Quality 0|1|2 and vl.Gfx.Scale <percent> set them from the console (not saved).
+ * Development (console, not saved): vl.Gfx.Mode 0..3, vl.Gfx.Quality 0|1|2 (a fixed tier), vl.Gfx.Scale <percent>,
+ * vl.Gfx.DynRes 0..3 (the engine's dynamic resolution), vl.Gfx.FrameCap <fps>, vl.Gfx.Smart (Smart's state),
+ * vl.Gfx.SmartFps <fps> (its target), vl.Gfx.SmartLog 1 (log each second's sample). Every console variable a tier sets
+ * stays reachable on its own; one set from the console outranks the tier's (which is set by code).
  */
 UCLASS()
 class SOVEREIGNREALMS_API UVLGraphics : public UTickableWorldSubsystem
@@ -36,25 +50,32 @@ class SOVEREIGNREALMS_API UVLGraphics : public UTickableWorldSubsystem
 
 public:
 	enum { Low = 0, Medium = 1, High = 2, NumQualities = 3 };
+	enum { ModeSmart = 0, ModeLow = 1, ModeMedium = 2, ModeHigh = 3, NumModes = 4 };
 	enum { DynOff = 0, Dyn60 = 1, Dyn40 = 2, Dyn30 = 3, NumDynRes = 4 };
 
-	// ---- the settings (one set for the whole game; AVLHUD's settings screen shows and changes them)
+	// ---- the setting (one for the whole game; AVLHUD's settings screen shows and changes it)
+	static int32 GetMode() { LoadOnce(); return GraphicsMode; }
+	static const TCHAR* ModeName(int32 InMode);
+	/** Smart, or one of the fixed presets (applied at once). */
+	static void SetMode(UWorld* World, int32 InMode);
+	/** The tier in effect now (Smart's current one, or the fixed preset's). */
 	static int32 GetQuality() { LoadOnce(); return Quality; }
 	static const TCHAR* QualityName(int32 InQuality);
-	/** The preset, with its own render scale. */
-	static void SetQuality(UWorld* World, int32 InQuality);
-	/** Per cent of the engine's automatic resolution: 100 is what the game has always rendered at. */
+	/** Per cent of the engine's automatic resolution in effect now: 100 is what the game has always rendered at. */
 	static int32 GetRenderScale() { LoadOnce(); return RenderScale; }
+	/** For the settings row while Smart is on: what it runs at now ("High", "Medium 70%" ...). */
+	static FString SmartSummary();
+	// (development, from the console: a fixed tier / render scale / the engine's dynamic resolution, until the mode is
+	// set again; Smart is left for a fixed preset by the first two)
+	static void SetQuality(UWorld* World, int32 InQuality);
 	static void SetRenderScale(UWorld* World, int32 Percent);
-	/** The next choice of the settings row (100, 85, 75, 67, 60, 50). */
-	static void CycleRenderScale(UWorld* World);
-	/** Dynamic resolution target (0 Off, 1 Target 60 fps, 2 Target 40 fps, 3 Target 30 fps) using MetalRHI + TSR. */
 	static int32 GetDynamicRes() { LoadOnce(); return DynamicRes; }
-	static const TCHAR* DynamicResName(int32 Mode);
-	static void SetDynamicRes(UWorld* World, int32 Mode);
-	static void CycleDynamicRes(UWorld* World);
-	/** User frame-rate limit from Settings (0 = Unlimited) and menu-active hint for ProMotion / thermal pacing. */
+	static const TCHAR* DynamicResName(int32 InMode);
+	static void SetDynamicRes(UWorld* World, int32 InMode);
+	/** The frame-rate limit (60 by default; 0: none, VSync still holds it to the display). No settings row since
+	 *  2026-12-09 (Smart aims at 60 fps): vl.Gfx.FrameCap. And the menu-active hint for the idle throttle. */
 	static void SetUserFrameCap(int32 InFps);
+	static int32 GetUserFrameCap() { return UserFrameCap; }
 	static void SetMenuThrottle(UWorld* World, bool bInMenu);
 	static void Save();
 	/** The window (packaged game only; the editor's play window is the editor's): full screen (borderless, the
@@ -109,6 +130,7 @@ public:
 
 private:
 	static void LoadOnce();
+	static void Migrate();
 	static void ApplyConsoleVariables();
 	static void RestoreConsoleVariables();
 	void ApplyToWorld();
@@ -122,7 +144,14 @@ private:
 	int32 LightInteractionsSet = -1;
 	void UpdateThermalAndFrameCap(bool bForce);
 	static void ApplyPendingDisplay();
+	/** Smart: measures every frame, decides once a second (VLGraphics.cpp, "Smart"). */
+	void UpdateSmart(float DeltaTime);
+	/** A rung's tier and render scale, to the engine and this world. */
+	static void ApplyRung(UWorld* World, int32 Rung);
+	/** The audio device's voice count for the tier (the reverb submix is a console variable of the tier table). */
+	static void ApplyAudioQuality();
 
+	static int32 GraphicsMode;
 	static int32 Quality;
 	static int32 RenderScale;
 	static int32 DynamicRes;
