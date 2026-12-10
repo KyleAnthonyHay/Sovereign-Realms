@@ -23,7 +23,9 @@ bool FVLCombatSim::bOn = false;
 
 #if !UE_BUILD_SHIPPING
 
-namespace
+// (a namespace of its own, not an anonymous one: in a unity build this file shares a translation unit with others whose
+// anonymous helpers have the same names, GroundAt in VLCommand.cpp and Esc in VLMatchLog.cpp)
+namespace VLCombatSimImpl
 {
 	struct FSimLine
 	{
@@ -646,6 +648,7 @@ namespace
 
 void FVLCombatSim::OnDamage(const UVLBattle* Battle, const AActor* Target, const AActor* By, float Amount)
 {
+	using namespace VLCombatSimImpl;
 	if (!bOn || !Battle || !Target)
 	{
 		return;
@@ -660,6 +663,7 @@ void FVLCombatSim::OnDamage(const UVLBattle* Battle, const AActor* Target, const
 
 void FVLCombatSim::Tick(UVLBattle* Battle, float Dt)
 {
+	using namespace VLCombatSimImpl;
 	if (!Battle || Battle->GetState() != EVLMatch::Playing)
 	{
 		return;
