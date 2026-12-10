@@ -156,6 +156,16 @@
     - `highcliff_bay_fp`: GPU **`4.58 → 4.47 ms`**, DC **`1,218 → 1,059`**, Prims **`1.63M → 0.87M`**.
   - **Lumen card captures:** **`37 → 6`** per frame across all 5 views; **`0` VSM overflows, `0` VRAM exhausted, `0` ensures/errors/NaNs**.
 
+### Pass 7 — Windows-Only VRAM Reclamation (Trim Dead Nanite Fallback Buffers on No-Collision Scenery & Foliage)
+- **What changed (`Tools/ue59/trim_nanite_fallbacks.py`):**
+  - With macOS (`r.Nanite=0`) deprecated, 100%-triangle fallback Vertex/Index buffers (and legacy non-Nanite LOD1/LOD2) on **no-collision** Nanite scenery rings/mountains (`SM_Valley2Ring*`, `SM_Valley2Far*`, `SM_Valley2Range*`, `SM_HighcliffRing*`, `SM_HighcliffFar*`, `SM_HighcliffPeaks*`) and no-collision tree crowns/foliage (`SM_Tree2_*_Leaves`, `SM_Bush_*`, `SM_TallGrass_*`, `SM_GrassTuft_*`, `SM_Flowers_*`, `SM_Wheat`) were never rendered and never used for collision on Windows, yet consumed ~500–1,000 MB of resident GPU Vertex/Index Buffer VRAM.
+  - Trimmed fallback geometry to 2% (`fallback_percent_triangles = 0.02`, removing unused LOD1/LOD2) across **76 strictly no-collision Nanite meshes** (`12.86M → 0.25M` fallback triangles, `-12.61M` dead fallback triangles), while preserving **100% of Nanite triangles** (`keep_percent_triangles = 1.0`) and strictly excluding every colliding mesh (ground chunks, tree trunks, buildings, rocks, bridges, piers, ships) so complex collision remains 100% exact.
+- **Measured gain (`L_ValleyV2`, Editor `-game`):**
+  - Local GPU VRAM dropped another **`~940–1,100 MB`** (`4,674 → 3,572 MB` overhead, `4,407 → 3,464 MB` FP — nearly **2.0 GB lower** than the 5,521 MB baseline!), fitting comfortably even when DX12 VRAM budget was squeezed to `4.17 GB` (`VRAM exhausted = 0`).
+  - Visual screenshots verified pixel-identical distant mountains, rings, voxel trees, bushes, grass, and wheat.
+
+
+
 
 
 
