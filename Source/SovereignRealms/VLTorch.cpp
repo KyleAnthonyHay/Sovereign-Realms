@@ -5,6 +5,8 @@
 #include "VLFirelight.h"
 #include "VLFX.h"
 #include "VLKing.h"
+#include "VLNet.h"
+#include "VLPlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -788,19 +790,36 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 	{
 		UVLTorch* Torch;
 		float DistSq;
+		float ScoreSq;      // view- & gaze-weighted sort key (behind camera penalized, crosshair center boosted)
+		bool bInView;
 	};
 	TArray<FLit, TInlineAllocator<256>> Lit;
 	GTorchSort -= DeltaSeconds;
 	const bool bSort = GTorchSort <= 0.f;
-	const APlayerController* PC = World->GetFirstPlayerController();
+	const APlayerController* PC = VLNet::LocalController(World);
+	if (!PC) { PC = World->GetFirstPlayerController(); }
 	const APlayerCameraManager* Cam = PC ? PC->PlayerCameraManager.Get() : nullptr;
 	const FVector Eye = Cam ? Cam->GetCameraLocation() : FVector::ZeroVector;
+	const FVector Fwd = Cam ? Cam->GetCameraRotation().Vector() : FVector::ForwardVector;
+	const float FovDeg = Cam ? Cam->GetFOVAngle() : 90.f;
+	const AVLKing* PlayedHero = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+	const bool bFirstPerson = PlayedHero && PlayedHero->IsFirstPersonView();
+	// FOV-aware halo scaling:
+	// - HaloAngle (0.0016 rad) was tuned for 30 deg OverviewFOV (tan(15 deg) = 0.268); narrower lenses (Spyglass ~15 deg)
+	//   scale the angular floor down proportionally so halos stay crisp dots instead of ballooning on screen.
+	// - When zoomed in first person (bow ~40 deg, spyglass ~15 deg), tighten world halo radius (90 cm -> 50..60 cm)
+	//   so densely packed marching soldiers don't merge 40 overlapping additive halos into a blinding white cloud.
+	const float TanHalfHFov = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovDeg, 5.f, 140.f) * 0.5f));
+	const float HaloAngleScale = FMath::Clamp(TanHalfHFov / 0.26795f, 0.15f, 1.f);
+	const float ZoomHaloTighten = bFirstPerson ? FMath::Lerp(1.f, 0.52f, FMath::Clamp((55.f - FovDeg) / 40.f, 0.f, 1.f)) : 1.f;
+	const float ZoomReachScale = bFirstPerson ? FMath::Clamp(70.f / FMath::Max(FovDeg, 8.f), 1.f, 3.0f) : 1.f;
+	const float ViewCosLimit = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(FovDeg * 0.65f + 12.f, 20.f, 82.f)));
 	GTorchEye = Eye;
 	GTorchMoveShare = FMath::Max(VLDNTune(TEXT("TorchMoveShare"), 0.003f), 0.f);
-	GTorchFlickerNearSq = FMath::Square(VLDNTune(TEXT("TorchFlickerNear"), 8000.f));
+	GTorchFlickerNearSq = FMath::Square(VLDNTune(TEXT("TorchFlickerNear"), 8000.f) * ZoomReachScale);
 	int32 Out = 0, Lanterns = 0, Comps = 0;
 	TArray<FVector4f, TInlineAllocator<256>> Halos;
-	const float HaloAngle = VLDNTune(TEXT("TorchHaloAngle"), 0.0016f);
+	const float HaloAngle = VLDNTune(TEXT("TorchHaloAngle"), 0.0016f) * HaloAngleScale;
 	for (AVLKing* Unit : Units)
 	{
 		if (!IsValid(Unit))
@@ -876,7 +895,7 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 			// (far off, no smaller on the screen than about TorchHaloAngle radians: from the overview each torch is a warm
 			// dot of a few pixels, not a speck. It used to be faded to half its size beyond 25 m, so that a troop's dots
 			// would not run together into a string of beads; the owner wants them seen)
-			const float Size = GTorchTune.HaloSize * (T->bLantern ? 0.6f : 1.f);
+			const float Size = GTorchTune.HaloSize * (T->bLantern ? 0.6f : 1.f) * ZoomHaloTighten;
 			const float Shown = FMath::Max(Size, float(FVector::Dist(Eye, At)) * HaloAngle);
 			Halos.Add(FVector4f(float(At.X), float(At.Y), float(At.Z), Shown * T->Flame * Breath));
 		}
@@ -885,7 +904,29 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 			++(T->bLantern ? Lanterns : Out);
 			if (bSort)
 			{
-				Lit.Add({ T, Unit->IsHidden() ? 1.e18f : float(FVector::DistSquared(Eye, Unit->GetActorLocation())) });
+				if (Unit->IsHidden())
+				{
+					Lit.Add({ T, 1.e18f, 1.e18f, false });
+				}
+				else
+				{
+					const FVector To = Unit->GetActorLocation() - Eye;
+					const float DistSq = float(To.SizeSquared());
+					const float Dist = FMath::Sqrt(FMath::Max(DistSq, 1.f));
+					const float Dot = float(FVector::DotProduct(To, Fwd)) / Dist;
+					const bool bInView = Dist < 1500.f || Dot >= ViewCosLimit;
+					// Bias light & flame budget toward torches in view and near the gaze center; deprioritize behind camera.
+					float WeightSq = 1.f;
+					if (!bInView)
+					{
+						WeightSq = 16.f;
+					}
+					else if (Dot > 0.85f)
+					{
+						WeightSq = 0.25f / FMath::Square(ZoomReachScale);
+					}
+					Lit.Add({ T, DistSq, DistSq * WeightSq, bInView });
+				}
 			}
 		}
 		else if (bSort)
@@ -899,9 +940,9 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 	GTorchCount[4] = Comps;
 	if (bSort)
 	{
-		// five times a second: the nearest to the camera get the point lights and the flames
+		// five times a second: torches in view / near gaze center get priority for point lights and Niagara flames
 		GTorchSort = 0.2f;
-		Lit.Sort([](const FLit& A, const FLit& B) { return A.DistSq < B.DistSq; });
+		Lit.Sort([](const FLit& A, const FLit& B) { return A.ScoreSq < B.ScoreSq; });
 		// (2026-12-05: the fires' lights have a budget of their own now, vl.FX.FireLights, and a torch's light reaches
 		// however far the camera stands: TorchLightFar 0, no limit. It was 16000, and from the overview no torch lit)
 		// From far up fewer torches have a light of their own, and the groups' lights take the rest (2026-12-05): from the
@@ -911,19 +952,22 @@ void UVLTorch::TickAll(UWorld* World, float DeltaSeconds, float Daylight)
 		int32 MaxLights = FMath::Clamp(CVarTorchLights.GetValueOnGameThread(), 0, 256);
 		if (Lit.Num() > 0 && Lit[0].DistSq < 1.e17f)
 		{
-			const float FarT = FMath::SmoothStep(15000.f, 60000.f, FMath::Sqrt(Lit[0].DistSq));
+			const float FarT = FMath::SmoothStep(15000.f, 60000.f, FMath::Sqrt(Lit[0].DistSq) / ZoomReachScale);
 			MaxLights = FMath::Min(MaxLights, FMath::Max(8, FMath::RoundToInt32(float(MaxLights) * FMath::Lerp(1.f, FMath::Clamp(VLDNTune(TEXT("TorchFarShare"), 0.25f), 0.f, 1.f), FarT))));
 		}
 		const int32 MaxFlames = FMath::Clamp(CVarTorchFlames.GetValueOnGameThread(), 0, 512);
 		const float FlameFar = VLDNTune(TEXT("TorchFlameFar"), 25000.f), LightFar = VLDNTune(TEXT("TorchLightFar"), 0.f);
-		// (a hidden unit is at 1e18: never)
-		const float FlameFarSq = FlameFar > 0.f ? FMath::Square(FlameFar) : 1.e17f, LightFarSq = LightFar > 0.f ? FMath::Square(LightFar) : 1.e17f;
+		// (a hidden unit is at 1e18: never; zoomed-in view extends FlameFar for torches inside the view cone)
+		const float FlameFarSq = FlameFar > 0.f ? FMath::Square(FlameFar) : 1.e17f;
+		const float ZoomFlameFarSq = FlameFar > 0.f ? FMath::Square(FlameFar * ZoomReachScale) : 1.e17f;
+		const float LightFarSq = LightFar > 0.f ? FMath::Square(LightFar * ZoomReachScale) : 1.e17f;
 		int32 Lights = 0, Flames = 0;
 		for (const FLit& L : Lit)
 		{
 			L.Torch->bLightAllowed = Lights < MaxLights && L.DistSq < LightFarSq;
 			Lights += L.Torch->bLightAllowed ? 1 : 0;
-			L.Torch->bFlameAllowed = !L.Torch->bLantern && Flames < MaxFlames && L.DistSq < FlameFarSq;
+			const float MaxFSq = L.bInView ? ZoomFlameFarSq : FlameFarSq;
+			L.Torch->bFlameAllowed = !L.Torch->bLantern && Flames < MaxFlames && L.DistSq < MaxFSq;
 			Flames += L.Torch->bFlameAllowed ? 1 : 0;
 		}
 		// how crowded each light is: the others that shine within CrowdDist of it, each counted by how near it is (the

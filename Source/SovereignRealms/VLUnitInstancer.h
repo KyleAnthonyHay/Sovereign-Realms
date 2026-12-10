@@ -127,6 +127,7 @@ private:
 	TSet<uint64> UpdatedThisFrameKeys;
 
 	bool bUnitGI = false;
+	bool bVelocityOn = true;
 	int32 FrameUpdates = 0;
 	int32 FrameAdds = 0;
 	int32 FrameRemoves = 0;

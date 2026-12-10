@@ -6,6 +6,10 @@
 #include "VLUnitInstancer.h"
 #include "VLCharacterData.h"
 #include "VLHUD.h"
+#include "VLNet.h"
+#include "VLPlayerController.h"
+#include "VLSwordsmanCombat.h"
+#include "VLArcherCombat.h"
 #include "VLTroopShip.h"
 #include "VLFarmer.h"
 #include "VLFootDust.h"
@@ -62,7 +66,17 @@ namespace
 	TAutoConsoleVariable<int32> CVarSmooth(TEXT("vl.Opt.Smooth"), 1,
 		TEXT("1: a troop whose movement steps at vl.Opt.MoveLodHz is drawn between its steps, every frame (the game keeps the capsule's place). 0: drawn where each step leaves it, as before, for comparing"));
 	TAutoConsoleVariable<float> CVarRigHoldPx(TEXT("vl.Opt.RigHoldPx"), 0.75f,
-		TEXT("pixels: a far unit (beyond vl.Opt.RigFarDist) is posed and written 30 or 20 times a second only while its own movement between two writes stays under one frame's and this (with vl.Opt.Smooth, twice this beyond twice vl.Opt.RigFarDist)"));
+		TEXT("pixels: a far unit (Tier 1/2) is posed and written 30 or 20 times a second only while its own movement between two writes stays under one frame's and this (with vl.Opt.Smooth, twice this in Tier 2)"));
+	TAutoConsoleVariable<float> CVarRigFullPx(TEXT("vl.Opt.RigFullPx"), 32.f,
+		TEXT("1080p-normalized gaze-weighted troop height (px) above which a troop gets full-rate animation, live cape, and tight tolerance (hysteresis +15% to upgrade, bypassed immediately on zoom change)"));
+	TAutoConsoleVariable<float> CVarMoveFullPx(TEXT("vl.Opt.MoveFullPx"), 46.f,
+		TEXT("1080p-normalized gaze-weighted troop height (px) above which movement physics runs at full frame rate instead of MoveLodHz + every-frame UpdateDrawnRoot interpolation (covers bow zoom, spyglass, close RTS, near FP)"));
+	TAutoConsoleVariable<float> CVarRigMidPx(TEXT("vl.Opt.RigMidPx"), 14.f,
+		TEXT("1080p-normalized gaze-weighted troop height (px) above which a troop gets Tier 1 (30 Hz, live cape); below this drops to Tier 2 (20 Hz, held cape)"));
+	TAutoConsoleVariable<float> CVarRigGazeCenter(TEXT("vl.Opt.RigGazeCenter"), 1.55f,
+		TEXT("LOD screen-size multiplier for troops near the screen center / crosshair (NdcR <= 0.35); gives the gaze full detail"));
+	TAutoConsoleVariable<float> CVarRigGazeEdge(TEXT("vl.Opt.RigGazeEdge"), 0.60f,
+		TEXT("LOD screen-size multiplier for troops at the screen edge (NdcR >= 0.90); shifts savings to the periphery"));
 
 	TArray<AVLKing*> GRigUnits;
 	FDelegateHandle GRigLateHandle;
@@ -70,10 +84,14 @@ namespace
 
 	// (vl.RigStats) since the last line
 	int32 GStatFrames = 0, GStatUnits = 0, GStatPosed = 0, GStatFlushed = 0, GStatSent = 0, GStatMoveLod = 0, GStatMoveTicks = 0;
+	int32 GStatTier[4] = {};
 	double GStatLast = 0.0;
 	bool GStatOn = false;
 	uint64 GStatPoseCycles = 0, GStatFlushCycles = 0, GStatLateCycles = 0;
 	bool GSmoothOn = true;      // vl.Opt.Smooth, as this frame's late pass read it
+	double GPrevTanHalfVFov = -1.0;
+	FVector GPrevViewEye = FVector::ZeroVector;
+	TWeakObjectPtr<UWorld> GPrevViewWorld;
 
 	/** (vl.RigStats) the time spent in a scope, added up. */
 	struct FRigTimer
@@ -111,6 +129,17 @@ bool VLUnitGI()
 	return CVarUnitGI.GetValueOnGameThread() != 0;
 }
 
+/** One player's view on the listen server (host or remote client), for multiplayer-safe simulation LOD. */
+struct FVLServerView
+{
+	FVector Eye = FVector::ZeroVector;
+	FVector Forward = FVector::ForwardVector;
+	double TanHalfVFov = 0.7002;
+	bool bHasCamera = false;
+	FVector PawnLoc = FVector::ZeroVector;
+	bool bHasPawn = false;
+};
+
 /** This frame's view, for every unit. */
 struct FVLRigView
 {
@@ -118,10 +147,19 @@ struct FVLRigView
 	bool bLod = true;
 	bool bValid = false;        // there is a camera
 	FConvexVolume Frustum;
+	FMatrix ViewProj = FMatrix::Identity;
 	FVector Eye = FVector::ZeroVector;
-	double CmPerPx = 0.0;       // at 1 cm from the eye
+	FVector Forward = FVector::ForwardVector;
+	double CmPerPx = 0.0;       // at 1 cm from the eye (horizontal, actual viewport pixels)
+	double CmPerRefPx = 0.0;    // at 1 cm from the eye (vertical, 1080p-normalized pixels: resolution-independent & FOV-exact)
+	double TanHalfVFov = 0.7002;
 	double PixelError = 0.25;
 	double FarDist = 7500.0;
+	double FullPx = 28.0;
+	double MoveFullPx = 46.0;
+	double MidPx = 14.0;
+	double GazeCenterBoost = 1.55;
+	double GazeEdgeScale = 0.60;
 	double Margin = 900.0;
 	float RealDt = 0.016f;
 	float Dt = 0.016f;
@@ -129,11 +167,92 @@ struct FVLRigView
 	bool bUnitGI = false;
 	bool bInstancing = true;
 	bool bTitle = false;
+	bool bZoomChanged = false;  // true on any frame FOV changed >1.5% or camera jumped >500 cm (bypass LOD hysteresis!)
+	bool bMultiplayer = false;
 	double DepthFar = 40000.0;
 	bool bSmooth = true;        // vl.Opt.Smooth
 	double HoldPx = 0.75;       // a far unit is held while its own movement since the last write is under this (pixels)
 	double Now = 0.0;           // the world's time
+	TArray<FVLServerView, TInlineAllocator<4>> ServerViews;
 };
+
+namespace
+{
+	/** Cached local view snapshot from the latest RigLateUpdate, shared with AVLFarmer::UpdateTickRate. */
+	struct FLocalViewCache
+	{
+		TWeakObjectPtr<UWorld> World;
+		bool bValid = false;
+		FConvexVolume Frustum;
+		FMatrix ViewProj = FMatrix::Identity;
+		FVector Eye = FVector::ZeroVector;
+		double CmPerRefPx = 0.0;
+		double GazeCenterBoost = 1.55;
+		double GazeEdgeScale = 0.60;
+		double Margin = 900.0;
+	};
+	FLocalViewCache GLastLocalView;
+
+	/** Project a unit of height HeightCm at At into the local camera: returns 1080p-normalized height (RefPx),
+	 *  normalized distance from screen center (NdcR, 0 = crosshair, 1 = edge), gaze weight, and effective pixels (EffPx). */
+	void ComputeScreenAndGaze(const FMatrix& ViewProj, double CmPerRefPx, double GazeCenterBoost, double GazeEdgeScale,
+		const FVector& At, double HeightCm, double& OutRefPx, double& OutNdcR, double& OutGazeBoost, double& OutEffPx)
+	{
+		const FVector Center = At + FVector(0.0, 0.0, HeightCm * 0.5);
+		const FVector4 Clip = ViewProj.TransformFVector4(FVector4(Center, 1.0));
+		if (Clip.W <= 1.0 || CmPerRefPx <= 1e-12)
+		{
+			OutRefPx = 0.0;
+			OutNdcR = 2.0;
+			OutGazeBoost = 0.45;
+			OutEffPx = 0.0;
+			return;
+		}
+		const double Depth = FMath::Max(double(Clip.W), 50.0);
+		OutRefPx = HeightCm / (Depth * CmPerRefPx);
+		const double NdcX = double(Clip.X) / double(Clip.W);
+		const double NdcY = double(Clip.Y) / double(Clip.W);
+		OutNdcR = FMath::Sqrt(NdcX * NdcX + NdcY * NdcY);
+		if (FMath::Abs(NdcX) > 1.08 || FMath::Abs(NdcY) > 1.08)
+		{
+			OutGazeBoost = 0.45;
+		}
+		else
+		{
+			const double T = FMath::SmoothStep(0.35, 0.90, OutNdcR);
+			OutGazeBoost = FMath::Lerp(GazeCenterBoost, GazeEdgeScale, T);
+		}
+		OutEffPx = OutRefPx * OutGazeBoost;
+	}
+}
+
+bool AVLKing::IsInActiveCombat() const
+{
+	// Actively mid-swing, hit-paused, or siege engine: always needs full-rate physics.
+	return AttackTime >= 0.f || SwingTime >= 0.f || HitPauseLeft > 0.f || IsSiege();
+}
+
+float AVLKing::LocalViewRefPx(const UWorld* World, const FVector& At, float HeightCm, float* OutGazeBoost, bool* bOutInView)
+{
+	if (!World || !GLastLocalView.bValid || GLastLocalView.World.Get() != World)
+	{
+		if (OutGazeBoost) { *OutGazeBoost = 1.f; }
+		if (bOutInView) { *bOutInView = true; }
+		return -1.f;
+	}
+	if (bOutInView)
+	{
+		*bOutInView = GLastLocalView.Frustum.IntersectSphere(At, GLastLocalView.Margin);
+	}
+	double RefPx = 0.0, NdcR = 0.0, Gaze = 1.0, EffPx = 0.0;
+	ComputeScreenAndGaze(GLastLocalView.ViewProj, GLastLocalView.CmPerRefPx, GLastLocalView.GazeCenterBoost,
+		GLastLocalView.GazeEdgeScale, At, double(HeightCm), RefPx, NdcR, Gaze, EffPx);
+	if (OutGazeBoost)
+	{
+		*OutGazeBoost = float(Gaze);
+	}
+	return float(RefPx);
+}
 
 /** (vl.SmoothProbe, 2026-12-07) Every rendered frame, for a few troops near, mid and far: where the capsule is, where
  *  the figure and a part are drawn, and whether it moved, was posed, written or given to the renderer that frame.
@@ -1121,9 +1240,12 @@ void AVLKing::PoseNow(bool bAtTick)
 void AVLKing::UpdateMoveLod(const FVLRigView& View)
 {
 	// Tiered movement LOD for non-player AI troops on static ground:
-	// - Near in view, near final waypoint (< 200 cm), or approaching a hop: full frame rate (0.f) for exact arrival & jumps.
-	// - Far in view (> FarDist): vl.Opt.MoveLodHz (20 Hz), smoothly interpolated every frame by UpdateDrawnRoot.
-	// - Out of view: vl.Opt.MoveOffscreenHz (12 Hz).
+	// - NEVER throttles troops in active combat (camera-free combat guard), near final waypoint (< 200 cm), or approaching a hop.
+	// - Singleplayer: uses FOV-aware projected screen size x gaze weight (EffPx >= FullPx -> full rate, so bow/spyglass zoom
+	//   and close RTS views simulate distant troops at full rate; small peripheral troops -> MoveLodHz 20 Hz; offscreen -> MoveOffscreenHz 12 Hz).
+	// - Multiplayer (EOS listen server): evaluates the UNION of ALL players' views (host + every remote client's ServerReportView
+	//   camera + 60 m safety bubble around every player's pawn), so troops near or viewed/zoomed by the joining player NEVER degrade
+	//   when the host looks elsewhere. Clients (IsNetCopy) never run UpdateMoveLod; their SimulatedTick + NetEase run every frame.
 	// Raises MaxSimulationTimeStep to (Interval + 25 ms, <= 110 ms) while bMoveLod is active on ground so lowered tick rates
 	// never trigger double PhysWalking substepping; restored to 50 ms / 8 iters the instant full rate resumes.
 	UCharacterMovementComponent* Move = GetCharacterMovement();
@@ -1134,7 +1256,7 @@ void AVLKing::UpdateMoveLod(const FVLRigView& View)
 	const float LodHz = CVarMoveLodHz.GetValueOnGameThread();
 	bool bEligible = LodHz > 0.f && View.bLod && View.bValid && bTroop && !IsJonathan() && !bDead && !IsNetCopy() && !IsPlayerControlled()
 		&& !IsA<AVLFarmer>() && !GarrisonIn.IsValid() && Move->IsMovingOnGround() && Move->MaxWalkSpeed <= 780.f
-		&& !MovementBaseUtility::UseRelativeLocation(Move->GetMovementBase());
+		&& !MovementBaseUtility::UseRelativeLocation(Move->GetMovementBase()) && !IsInActiveCombat();
 	float WantHz = 0.f;
 	if (bEligible)
 	{
@@ -1142,15 +1264,71 @@ void AVLKing::UpdateMoveLod(const FVLRigView& View)
 		const bool bPrecisionNeed = bAutoWalk && ((Waypoints.Num() == 1 && FVector::DistSquared2D(Waypoints[0], At) < FMath::Square(200.f)) || HopAhead());
 		if (!bPrecisionNeed)
 		{
-			const bool bSeen = !IsHidden() && View.Frustum.IntersectSphere(At, View.Margin);
-			if (!bSeen)
+			const bool bEngagedOrder = (SwordCombat && SwordCombat->IsAttacking()) || (BowCombat && BowCombat->IsAttacking());
+			const float RawOffHz = CVarMoveOffscreenHz.GetValueOnGameThread();
+			// Combatants chasing/attacking off-screen stay at >= MoveLodHz (20 Hz, 2x the 10 Hz net replication rate)
+			// rather than dropping to 12 Hz, preserving exact combat timing and smooth remote replication.
+			const float OffHz = (bEngagedOrder || RawOffHz <= 0.f) ? LodHz : RawOffHz;
+			if (View.bMultiplayer && View.ServerViews.Num() > 0)
 			{
-				const float OffHz = CVarMoveOffscreenHz.GetValueOnGameThread();
-				WantHz = OffHz > 0.f ? OffHz : LodHz;
+				// Union of all players' cameras (host + remote clients) plus 60 m safety bubble around each player's pawn.
+				bool bSeenByAny = false;
+				double BestEffPx = 0.0;
+				const FVector Center = At + FVector(0.0, 0.0, 85.0);
+				for (const FVLServerView& SV : View.ServerViews)
+				{
+					if (SV.bHasPawn && FVector::DistSquared(SV.PawnLoc, At) < FMath::Square(6000.0))
+					{
+						bSeenByAny = true;
+						BestEffPx = 1000.0;
+						break;
+					}
+					if (SV.bHasCamera)
+					{
+						const FVector To = Center - SV.Eye;
+						const double Depth = FVector::DotProduct(To, SV.Forward);
+						if (Depth > -View.Margin)
+						{
+							const double PerpSq = FMath::Max(To.SizeSquared() - Depth * Depth, 0.0);
+							const double HalfConeRadius = FMath::Max(Depth, 0.0) * (SV.TanHalfVFov * 1.95) + View.Margin;
+							if (PerpSq <= HalfConeRadius * HalfConeRadius)
+							{
+								bSeenByAny = true;
+								const double SafeDepth = FMath::Max(Depth, 50.0);
+								const double RefPx = 170.0 / (SafeDepth * (2.0 * SV.TanHalfVFov / 1080.0));
+								const double NdcApprox = FMath::Sqrt(PerpSq) / FMath::Max(SafeDepth * SV.TanHalfVFov, 1.0);
+								const double T = FMath::SmoothStep(0.35, 1.20, NdcApprox);
+								const double Gaze = FMath::Lerp(View.GazeCenterBoost, View.GazeEdgeScale, T);
+								BestEffPx = FMath::Max(BestEffPx, RefPx * Gaze);
+							}
+						}
+					}
+				}
+				if (!bSeenByAny)
+				{
+					WantHz = OffHz;
+				}
+				else if (BestEffPx < View.MoveFullPx)
+				{
+					WantHz = LodHz;
+				}
 			}
-			else if (FVector::DistSquared(View.Eye, At) > FMath::Square(View.FarDist))
+			else
 			{
-				WantHz = LodHz;
+				const bool bSeen = !IsHidden() && View.Frustum.IntersectSphere(At, View.Margin);
+				if (!bSeen)
+				{
+					WantHz = OffHz;
+				}
+				else
+				{
+					double RefPx = 0.0, NdcR = 0.0, Gaze = 1.0, EffPx = 0.0;
+					ComputeScreenAndGaze(View.ViewProj, View.CmPerRefPx, View.GazeCenterBoost, View.GazeEdgeScale, At, 170.0, RefPx, NdcR, Gaze, EffPx);
+					if (EffPx < View.MoveFullPx)
+					{
+						WantHz = LodHz;
+					}
+				}
 			}
 		}
 	}
@@ -1165,7 +1343,7 @@ void AVLKing::UpdateMoveLod(const FVLRigView& View)
 		return;
 	}
 	// Stagger lowering tick rate across 3 frames so newly-far squads do not step in lockstep (never delay waking to full rate).
-	if (bWant && Interval > Move->PrimaryComponentTick.TickInterval && ((GFrameCounter + uint64(RigSerial)) % 3) != 0)
+	if (bWant && Interval > Move->PrimaryComponentTick.TickInterval && !View.bZoomChanged && ((GFrameCounter + uint64(RigSerial)) % 3) != 0)
 	{
 		return;
 	}
@@ -1277,8 +1455,14 @@ void AVLKing::RigLate(const FVLRigView& View)
 		SetRigInstanced(bWantInst);
 	}
 	const FVector At = GetActorLocation();
+	double RefPx = 0.0, NdcR = 0.0, GazeBoost = 1.0, EffPx = 0.0;
+	if (View.bValid)
+	{
+		ComputeScreenAndGaze(View.ViewProj, View.CmPerRefPx, View.GazeCenterBoost, View.GazeEdgeScale, At, 170.0, RefPx, NdcR, GazeBoost, EffPx);
+	}
 	// ---- the silhouette's custom depth: not behind the title screen, not for units far from the camera (either side
-	// alike: a foe in front of one of the player's still covers its outline). Only changed as a unit crosses the line.
+	// alike: a foe in front of one of the player's still covers its outline). Scales with FOV zoom (RefPx) so bow and
+	// spyglass zooms keep distant silhouettes crisp. Only changed as a unit crosses the line.
 	{
 		bool bWant = true;
 		if (View.bDepthGate)
@@ -1290,7 +1474,8 @@ void AVLKing::RigLate(const FVLRigView& View)
 			else if (View.bValid)
 			{
 				const double Far = bDepthOn ? View.DepthFar : View.DepthFar * 0.9;
-				bWant = FVector::DistSquared(View.Eye, At) < Far * Far;
+				const double PxCut = bDepthOn ? 11.0 : 13.0;
+				bWant = (FVector::DistSquared(View.Eye, At) < Far * Far) || (RefPx >= PxCut);
 			}
 		}
 		if (bWant != bDepthOn)
@@ -1382,6 +1567,8 @@ void AVLKing::RigLate(const FVLRigView& View)
 	const bool bLod = View.bLod && View.bValid && !bHero;
 	if (bLod && !View.Frustum.IntersectSphere(At, View.Margin) && !(bRigStale && View.Frustum.IntersectSphere(RigFlushedAt, View.Margin)))
 	{
+		RigLodTier = 3;
+		if (GStatOn) { ++GStatTier[3]; }
 		bRigStale = true;
 		return;
 	}
@@ -1407,8 +1594,44 @@ void AVLKing::RigLate(const FVLRigView& View)
 	{
 		const double Dist = FVector::Dist(View.Eye, At);
 		const double CmPerPx = FMath::Max(Dist * View.CmPerPx, 1e-4);
-		Tolerance = View.PixelError * CmPerPx;
-		if (Dist > 4500.0 && !bRigStale && !bRigForce && !bCarried && !bDrawnOff && !bRigDirty
+		// Pick LOD tier by FOV-aware projected screen height x center-gaze multiplier (EffPx), with 15% hysteresis
+		// against popping; bypass hysteresis immediately whenever zoom changes (bow draw, spyglass, camera switch).
+		const uint8 PrevTier = RigLodTier;
+		const double FullUp = View.bZoomChanged ? View.FullPx : View.FullPx * 1.15;
+		const double FullDown = View.FullPx;
+		const double MidUp = View.bZoomChanged ? View.MidPx : View.MidPx * 1.15;
+		const double MidDown = View.MidPx;
+		uint8 NewTier = PrevTier;
+		if (PrevTier == 3 || View.bZoomChanged)
+		{
+			NewTier = (EffPx >= FullUp) ? 0 : ((EffPx >= MidUp) ? 1 : 2);
+		}
+		else if (PrevTier == 0)
+		{
+			if (EffPx < MidDown) { NewTier = 2; }
+			else if (EffPx < FullDown) { NewTier = 1; }
+		}
+		else if (PrevTier == 1)
+		{
+			if (EffPx >= FullUp) { NewTier = 0; }
+			else if (EffPx < MidDown) { NewTier = 2; }
+		}
+		else // PrevTier == 2
+		{
+			if (EffPx >= FullUp) { NewTier = 0; }
+			else if (EffPx >= MidUp) { NewTier = 1; }
+		}
+		RigLodTier = NewTier;
+		if (GStatOn) { ++GStatTier[NewTier]; }
+		// Snapping up to Tier 0 on a zoom change forces an immediate clean pose + flush on this exact frame.
+		if (NewTier == 0 && PrevTier > 0 && View.bZoomChanged)
+		{
+			bRigForce = true;
+		}
+		// Give close/zoomed center-gaze troops ultra-tight precision (0.15 px) so moving limbs have exact 1-frame motion vectors.
+		const double PxErr = (NewTier == 0 && NdcR <= 0.45 && RefPx >= 32.0) ? FMath::Min(View.PixelError, 0.15) : View.PixelError;
+		Tolerance = PxErr * CmPerPx;
+		if (NewTier >= 1 && !bRigStale && !bRigForce && !bCarried && !bDrawnOff && !bRigDirty
 			&& GetVelocity().SizeSquared() < 4.0 && AttackTime < 0.f && SwingTime < 0.f && Guard <= 0.f && Gait < 0.01f
 			&& FMath::Abs(DrawVis - (bArmed ? 1.f : 0.f)) < 0.01f && !bRigDemand)
 		{
@@ -1418,17 +1641,14 @@ void AVLKing::RigLate(const FVLRigView& View)
 				return;
 			}
 		}
-		if (Dist > View.FarDist && !bRigStale && !bRigForce && !bCarried)
+		if (NewTier >= 1 && !bRigStale && !bRigForce && !bCarried)
 		{
-			// far off: 30 times a second, 20 beyond twice as far; but never so seldom that it would be seen to hop
-			// (no more than 3/4 of a pixel of its own movement between two poses)
-			bHoldCape = Dist > 2.0 * View.FarDist;
+			// Tier 1: 30 Hz with live cape; Tier 2: 20 Hz with held cape. Never so seldom that it hops on screen.
+			bHoldCape = (NewTier >= 2);
 			int32 Every = FMath::Clamp(FMath::RoundToInt32((bHoldCape ? 0.05f : 1.f / 30.f) / FMath::Max(View.RealDt, 0.001f)), 1, 4);
 			const double StepPx = GetVelocity().Size() * View.Dt / CmPerPx;
 			if (StepPx > 1e-3)
 			{
-				// (smoothing on: the figure's root is carried at an even speed, so a held unit's next write is an even step
-				// too; beyond twice vl.Opt.RigFarDist, where a troop is a few dozen pixels tall, up to twice as far a step)
 				const double HoldPx = View.HoldPx * ((View.bSmooth && bHoldCape) ? 2.0 : 1.0);
 				Every = FMath::Min(Every, 1 + int32(HoldPx / StepPx));
 			}
@@ -1437,6 +1657,11 @@ void AVLKing::RigLate(const FVLRigView& View)
 				return;
 			}
 		}
+	}
+	else
+	{
+		RigLodTier = 0;
+		if (GStatOn) { ++GStatTier[0]; }
 	}
 	ProbeExit = 0;
 	if (bHoldCape != bRigCapeHeld)
@@ -1487,13 +1712,21 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 		Inst->SetUnitGI(View.bUnitGI);
 	}
 	View.DepthFar = FMath::Max(CVarUnitDepthFar.GetValueOnGameThread(), 1000.f);
+	View.FullPx = FMath::Max(CVarRigFullPx.GetValueOnGameThread(), 4.f);
+	View.MoveFullPx = FMath::Max(CVarMoveFullPx.GetValueOnGameThread(), float(View.FullPx));
+	View.MidPx = FMath::Clamp(CVarRigMidPx.GetValueOnGameThread(), 2.f, float(View.FullPx) - 1.f);
+	View.GazeCenterBoost = FMath::Clamp(CVarRigGazeCenter.GetValueOnGameThread(), 1.f, 3.f);
+	View.GazeEdgeScale = FMath::Clamp(CVarRigGazeEdge.GetValueOnGameThread(), 0.25f, 1.f);
 	View.RealDt = float(FApp::GetDeltaTime());
 	View.Dt = DeltaSeconds;
 	View.bSmooth = CVarSmooth.GetValueOnGameThread() != 0;
 	GSmoothOn = View.bSmooth;
 	View.HoldPx = FMath::Max(CVarRigHoldPx.GetValueOnGameThread(), 0.f);
 	View.Now = World->GetTimeSeconds();
-	if (const APlayerController* PC = World->GetFirstPlayerController())
+	View.bMultiplayer = VLNet::IsMultiplayer(World);
+	AVLPlayerController* LocalVLPC = VLNet::LocalController(World);
+	const APlayerController* PC = LocalVLPC ? static_cast<const APlayerController*>(LocalVLPC) : World->GetFirstPlayerController();
+	if (PC)
 	{
 		const AVLHUD* HUD = Cast<AVLHUD>(PC->GetHUD());
 		View.bTitle = HUD && HUD->IsTitle();
@@ -1501,14 +1734,80 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 		FSceneViewProjectionData Projection;
 		if (Player && Player->ViewportClient && Player->ViewportClient->Viewport && Player->GetProjectionData(Player->ViewportClient->Viewport, Projection))
 		{
-			const int32 Width = Projection.GetConstrainedViewRect().Width();
-			const double Scale = Projection.ProjectionMatrix.M[0][0];          // 1 / tan(half the view's angle)
-			if (Width > 0 && Scale > 1e-6 && Projection.ProjectionMatrix.M[3][3] < 1.0)
+			const FIntRect Rect = Projection.GetConstrainedViewRect();
+			const int32 Width = Rect.Width();
+			const double ScaleX = Projection.ProjectionMatrix.M[0][0];          // 1 / tan(half HFOV)
+			const double ScaleY = Projection.ProjectionMatrix.M[1][1];          // 1 / tan(half VFOV)
+			if (Width > 0 && ScaleX > 1e-6 && ScaleY > 1e-6 && Projection.ProjectionMatrix.M[3][3] < 1.0)
 			{
-				GetViewFrustumBounds(View.Frustum, Projection.ComputeViewProjectionMatrix(), false);
+				View.ViewProj = Projection.ComputeViewProjectionMatrix();
+				GetViewFrustumBounds(View.Frustum, View.ViewProj, false);
 				View.Eye = Projection.ViewOrigin;
-				View.CmPerPx = 2.0 / (Scale * double(Width));
+				FVector CamLoc;
+				FRotator CamRot;
+				PC->GetPlayerViewPoint(CamLoc, CamRot);
+				View.Forward = CamRot.Vector();
+				View.CmPerPx = 2.0 / (ScaleX * double(Width));
+				View.CmPerRefPx = 2.0 / (ScaleY * 1080.0);
+				View.TanHalfVFov = 1.0 / ScaleY;
 				View.bValid = true;
+				const bool bSameWorld = GPrevViewWorld.Get() == World;
+				View.bZoomChanged = !bSameWorld || GPrevTanHalfVFov <= 0.0
+					|| FMath::Abs(View.TanHalfVFov - GPrevTanHalfVFov) > GPrevTanHalfVFov * 0.015
+					|| FVector::DistSquared(View.Eye, GPrevViewEye) > FMath::Square(500.0);
+				GPrevViewWorld = World;
+				GPrevTanHalfVFov = View.TanHalfVFov;
+				GPrevViewEye = View.Eye;
+				// Cache local projection for AVLFarmer::UpdateTickRate (zero extra GetProjectionData calls).
+				GLastLocalView.World = World;
+				GLastLocalView.bValid = true;
+				GLastLocalView.Frustum = View.Frustum;
+				GLastLocalView.ViewProj = View.ViewProj;
+				GLastLocalView.Eye = View.Eye;
+				GLastLocalView.CmPerRefPx = View.CmPerRefPx;
+				GLastLocalView.GazeCenterBoost = View.GazeCenterBoost;
+				GLastLocalView.GazeEdgeScale = View.GazeEdgeScale;
+				GLastLocalView.Margin = View.Margin;
+				// Remote client reports its camera view to the listen server at ~5 Hz (or immediately on zoom change).
+				if (LocalVLPC && VLNet::IsClient(World))
+				{
+					LocalVLPC->MaybeReportView(View.Eye, View.Forward, float(View.TanHalfVFov));
+				}
+			}
+		}
+	}
+	// On a listen server in multiplayer, collect the union of ALL players' views (host + every remote player).
+	if (View.bMultiplayer && VLNet::IsHost(World))
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			const APlayerController* AnyPC = It->Get();
+			if (!AnyPC)
+			{
+				continue;
+			}
+			FVLServerView& SV = View.ServerViews.AddDefaulted_GetRef();
+			if (const APawn* P = AnyPC->GetPawn())
+			{
+				SV.PawnLoc = P->GetActorLocation();
+				SV.bHasPawn = true;
+			}
+			if (AnyPC == PC && View.bValid)
+			{
+				SV.Eye = View.Eye;
+				SV.Forward = View.Forward;
+				SV.TanHalfVFov = View.TanHalfVFov;
+				SV.bHasCamera = true;
+			}
+			else if (const AVLPlayerController* RemotePC = Cast<AVLPlayerController>(AnyPC))
+			{
+				if ((View.Now - RemotePC->NetViewTime) < 5.0 && !RemotePC->NetViewForward.IsNearlyZero())
+				{
+					SV.Eye = RemotePC->NetViewEye;
+					SV.Forward = RemotePC->NetViewForward;
+					SV.TanHalfVFov = double(RemotePC->NetViewTanHalfVFov);
+					SV.bHasCamera = true;
+				}
 			}
 		}
 	}
@@ -1571,17 +1870,19 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 			const double Ms = 1000.0 * FPlatformTime::GetSecondsPerCycle64() * F;
 			// (pose: building the poses, in the units' ticks and in the late pass; on the old path that is where the
 			// components move. late: the whole late pass, its poses and writes included)
-			UE_LOG(LogSovereignRealms, Log, TEXT("rig: %.0f units, per frame %.1f posed, %.1f written, %.0f parts to the renderer | pose %.2f ms, write %.2f ms, late pass %.2f ms (batch %d, lod %d) | movement: %.0f at %.0f Hz, %.0f stepped a frame"),
-				GStatUnits * F, GStatPosed * F, GStatFlushed * F, GStatSent * F, GStatPoseCycles * Ms, GStatFlushCycles * Ms, GStatLateCycles * Ms, View.bBatch ? 1 : 0, View.bLod ? 1 : 0,
+			UE_LOG(LogSovereignRealms, Log, TEXT("rig: %.0f units (T0 %.0f T1 %.0f T2 %.0f off %.0f), per frame %.1f posed, %.1f written, %.0f parts to the renderer | pose %.2f ms, write %.2f ms, late pass %.2f ms (batch %d, lod %d) | movement: %.0f at %.0f Hz, %.0f stepped a frame"),
+				GStatUnits * F, GStatTier[0] * F, GStatTier[1] * F, GStatTier[2] * F, GStatTier[3] * F, GStatPosed * F, GStatFlushed * F, GStatSent * F, GStatPoseCycles * Ms, GStatFlushCycles * Ms, GStatLateCycles * Ms, View.bBatch ? 1 : 0, View.bLod ? 1 : 0,
 				GStatMoveLod * F, CVarMoveLodHz.GetValueOnGameThread(), GStatMoveTicks * F);
 			GStatLast = Now;
 			GStatFrames = GStatUnits = GStatPosed = GStatFlushed = GStatSent = GStatMoveLod = GStatMoveTicks = 0;
+			FMemory::Memzero(GStatTier, sizeof(GStatTier));
 			GStatPoseCycles = GStatFlushCycles = GStatLateCycles = 0;
 		}
 	}
 	else
 	{
 		GStatFrames = GStatUnits = GStatPosed = GStatFlushed = GStatSent = 0;
+		FMemory::Memzero(GStatTier, sizeof(GStatTier));
 		GStatPoseCycles = GStatFlushCycles = GStatLateCycles = 0;
 	}
 }

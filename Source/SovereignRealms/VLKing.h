@@ -259,6 +259,11 @@ public:
 	 *  put and never walks, as on a tower's lookout: UpdateMovementSleep). Waking one that is awake does nothing. */
 	void SetMovementAwake(bool bAwake);
 	bool IsMovementAsleep() const { return bMoveAsleep; }
+	/** True while swinging, guarding, hurt-flashing, or actively engaged in sword/bow/siege combat (camera-independent simulation guard). */
+	bool IsInActiveCombat() const;
+	/** Projected height (in 1080p-normalized pixels) of a figure at At in this machine's local camera view (FOV-aware),
+	 *  optionally returning the screen-center gaze multiplier (1.55 near crosshair -> 0.60 at edges, 0.45 offscreen). Returns < 0 if no valid view. */
+	static float LocalViewRefPx(const UWorld* World, const FVector& At, float HeightCm = 170.f, float* OutGazeBoost = nullptr, bool* bOutInView = nullptr);
 	/** The tower whose lookout it stands on, and the one it is walking to (UVLCommand keeps both). */
 	TWeakObjectPtr<AActor> GarrisonIn;
 	TWeakObjectPtr<AActor> PendingGarrison;
@@ -1484,6 +1489,7 @@ private:
 	bool bRigLookDirty = false;    // team/stencil changed while instanced; RefreshUnitLook pending
 	bool bRigFlashDirty = false;   // hit-flash level changed while instanced; SyncUnitFlash pending
 	uint8 InstFlashLevel = 0;      // active quantized flash overlay level (0 = off, 1..4)
+	uint8 RigLodTier = 0;          // screen-size + gaze LOD tier with hysteresis (0=full, 1=30Hz, 2=20Hz+cape hold, 3=offscreen)
 	double RigFlushTolerance = 0.0;
 	TArray<int32> RigSendNodes;
 	// (smoothing, 2026-12-07: vl.Opt.Smooth) A troop whose movement component steps 30 times a second (bMoveLod) is

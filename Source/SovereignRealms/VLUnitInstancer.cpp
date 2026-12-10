@@ -15,8 +15,8 @@ namespace
 {
 	TAutoConsoleVariable<int32> CVarUnitInstancing(TEXT("vl.Opt.UnitInstancing"), 1,
 		TEXT("1: render unit parts through shared UInstancedStaticMeshComponents (FP-15). 0: individual UVLPartMeshComponents (for A/B comparing)"));
-	TAutoConsoleVariable<int32> CVarUnitInstVelocity(TEXT("vl.Opt.UnitInstVelocity"), 0,
-		TEXT("1: maintain per-instance previous transforms on unit ISMs for RenderVelocities pass. 0: skip RenderVelocities pass on unit ISMs (~800 draws saved)"));
+	TAutoConsoleVariable<int32> CVarUnitInstVelocity(TEXT("vl.Opt.UnitInstVelocity"), 1,
+		TEXT("1: maintain per-instance previous transforms on opaque unit ISMs for crisp TSR motion vectors (fixes zoomed troop smear). 0: skip RenderVelocities pass on unit ISMs"));
 
 	constexpr float GFlashLevelScale[4] = { 0.22f, 0.48f, 0.74f, 1.00f };
 
@@ -164,7 +164,8 @@ int32 UVLUnitInstancer::FindOrCreateBucket(const FBucketKey& Key, const UStaticM
 	ISM->bUseAsOccluder = false;
 	ISM->bHasPerInstanceHitProxies = false;
 	ISM->bAffectDistanceFieldLighting = false;
-	if (CVarUnitInstVelocity.GetValueOnGameThread() != 0)
+	bVelocityOn = CVarUnitInstVelocity.GetValueOnGameThread() != 0;
+	if (Key.FlashLevel == 0 && bVelocityOn)
 	{
 		ISM->SetHasPerInstancePrevTransforms(true);
 	}
@@ -329,12 +330,12 @@ void UVLUnitInstancer::SyncNode(AVLKing* Unit, int32 NodeIndex, const FTransform
 				{
 					const FTransform& PrevXform = (bTeleport || !N.bSent) ? MeshWorld : N.PrevSent;
 					B.ISM->PerInstancePrevTransform[Idx] = PrevXform.ToMatrixWithScale();
-					if (!bTeleport)
+					const uint64 Packed = PackPrevKey(WantBucket, N.InstId);
+					if (!UpdatedThisFrameKeys.Contains(Packed))
 					{
-						const uint64 Packed = PackPrevKey(WantBucket, N.InstId);
-						if (!UpdatedThisFrameKeys.Contains(Packed))
+						UpdatedThisFrameKeys.Add(Packed);
+						if (!bTeleport)
 						{
-							UpdatedThisFrameKeys.Add(Packed);
 							MovedThisFrame.Add({ WantBucket, N.InstId, MeshWorld });
 						}
 					}
@@ -571,6 +572,22 @@ void UVLUnitInstancer::SetUnitGI(bool bEnableGI)
 
 void UVLUnitInstancer::EndFrame()
 {
+	// Support live runtime toggling of vl.Opt.UnitInstVelocity (opaque primary buckets only).
+	const bool bWantVel = CVarUnitInstVelocity.GetValueOnGameThread() != 0;
+	if (bWantVel != bVelocityOn)
+	{
+		bVelocityOn = bWantVel;
+		MovedPrevFrame.Reset();
+		MovedThisFrame.Reset();
+		UpdatedThisFrameKeys.Reset();
+		for (FBucket& B : Buckets)
+		{
+			if (B.Key.FlashLevel == 0 && B.ISM && IsValid(B.ISM))
+			{
+				B.ISM->SetHasPerInstancePrevTransforms(bVelocityOn);
+			}
+		}
+	}
 	// If per-instance velocity is enabled, settle previous transforms for limbs that stopped moving.
 	if (MovedPrevFrame.Num() > 0)
 	{

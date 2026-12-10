@@ -145,6 +145,15 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerLeaving();
 
+	/** Lightweight unreliable view report from remote client -> host (~5 Hz or immediately on zoom change) so server-side
+	 *  simulation LOD (AVLKing::UpdateMoveLod) takes the union of ALL players' views and never degrades troops the joining
+	 *  player is looking at or zooming in on. */
+	UFUNCTION(Server, Unreliable)
+	void ServerReportView(FVector_NetQuantize Eye, FVector_NetQuantizeNormal Forward, float TanHalfVFov);
+
+	/** Called on the client from AVLKing::RigLateUpdate to report camera view changes to the host at low bandwidth. */
+	void MaybeReportView(const FVector& Eye, const FVector& Forward, float TanHalfVFov);
+
 	virtual void BeginPlay() override;
 	/** The host, the other player's controller: their connection has gone. In a match under way their unit is kept
 	 *  standing for a rejoin (AVLGameMode::KeepRemoteUnit), not destroyed with them. */
@@ -156,9 +165,18 @@ public:
 	FString NetIdentity;
 	/** The host: arrows loosed this frame, sent to the joining player in one call (AVLGameState::Tick). */
 	TArray<FVLNetArrow> ArrowsOut;
+	/** The host: last reported camera view from this remote client (valid when WorldTime - NetViewTime < 5 s). */
+	FVector NetViewEye = FVector::ZeroVector;
+	FVector NetViewForward = FVector::ForwardVector;
+	float NetViewTanHalfVFov = 0.7002f;
+	double NetViewTime = -1000.0;
 
 private:
 	FVector2D Scroll = FVector2D::ZeroVector;
 	float Pinch = 0.f;
 	float Rotate = 0.f;
+	double LastViewSentTime = -1000.0;
+	FVector LastViewSentEye = FVector::ZeroVector;
+	FVector LastViewSentFwd = FVector::ForwardVector;
+	float LastViewSentTan = -1.f;
 };

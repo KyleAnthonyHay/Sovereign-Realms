@@ -4,6 +4,9 @@
 #include "SovereignRealms.h"
 #include "VLDayNight.h"
 #include "VLFirelight.h"
+#include "VLKing.h"
+#include "VLNet.h"
+#include "VLPlayerController.h"
 #include "Components/PointLightComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -25,11 +28,16 @@ namespace
 	TAutoConsoleVariable<int32> CVarFxFireLights(TEXT("vl.FX.FireLights"), 16, TEXT("how many fires, those nearest the camera (and in front of it) however far, light their surroundings (a point light each, no shadows); a budget of their own, not the torches'"));
 	TAutoConsoleVariable<int32> CVarFxCull(TEXT("vl.Opt.FxCull"), 1, TEXT("1: pause looping Niagara components and skip one-shot bursts outside the camera view cone or beyond their reach; 0: off"));
 
-	bool CameraViewCone(const UWorld* World, FVector& OutEye, FVector& OutFwd, float& OutCosCone)
+	bool CameraViewCone(const UWorld* World, FVector& OutEye, FVector& OutFwd, float& OutCosCone, float& OutZoomReach)
 	{
-		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		const APlayerController* PC = World ? VLNet::LocalController(World) : nullptr;
+		if (!PC && World)
+		{
+			PC = World->GetFirstPlayerController();
+		}
 		if (!PC)
 		{
+			OutZoomReach = 1.f;
 			return false;
 		}
 		FRotator Rot;
@@ -37,8 +45,11 @@ namespace
 		OutFwd = Rot.Vector();
 		const float Fov = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
 		// generous horizontal-diagonal + 22 deg margin so effects wake well before entering screen edges
-		const float HalfConeDeg = FMath::Clamp(Fov * 0.58f + 22.f, 55.f, 82.f);
+		const float HalfConeDeg = FMath::Clamp(Fov * 0.58f + 22.f, 22.f, 82.f);
 		OutCosCone = FMath::Cos(FMath::DegreesToRadians(HalfConeDeg));
+		const AVLKing* Hero = Cast<AVLKing>(PC->GetPawn());
+		const bool bFirstPerson = Hero && Hero->IsFirstPersonView();
+		OutZoomReach = bFirstPerson ? FMath::Clamp(70.f / FMath::Max(Fov, 8.f), 1.f, 3.0f) : 1.f;
 		return true;
 	}
 
@@ -201,9 +212,9 @@ void UVLFX::TickLoopCulling(float DeltaSeconds)
 	LoopCullClock = 0.15f;
 	const bool bCullOn = CVarFxCull.GetValueOnGameThread() != 0;
 	FVector Eye = FVector::ZeroVector, Fwd = FVector::ForwardVector;
-	float CosCone = -1.f;
-	const bool bHasEye = bCullOn && CameraViewCone(GetWorld(), Eye, Fwd, CosCone);
-	const float DistScale = FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f);
+	float CosCone = -1.f, ZoomReach = 1.f;
+	const bool bHasEye = bCullOn && CameraViewCone(GetWorld(), Eye, Fwd, CosCone, ZoomReach);
+	const float DistScale = FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f) * ZoomReach;
 	constexpr double Pad = 1500.0;
 	constexpr double PadSq = Pad * Pad;
 	for (int32 i = 0; i < Loops.Num(); ++i)
@@ -491,11 +502,11 @@ bool UVLFX::Burst(EVLFx Kind, const FVector& At, const FRotator& Rotation, float
 	{
 		return false;
 	}
-	// by distance, view cone, cap of its kind, and this frame's budget
-	const float Reach = K.Reach * FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f);
+	// by distance, view cone, cap of its kind, and this frame's budget (scaled by zoom reach when aiming bow/spyglass)
 	FVector Eye = FVector::ZeroVector, Fwd = FVector::ForwardVector;
-	float CosCone = -1.f;
-	const bool bHasEye = CameraViewCone(World, Eye, Fwd, CosCone);
+	float CosCone = -1.f, ZoomReach = 1.f;
+	const bool bHasEye = CameraViewCone(World, Eye, Fwd, CosCone, ZoomReach);
+	const float Reach = K.Reach * FMath::Max(CVarFxDistance.GetValueOnGameThread(), 0.f) * ZoomReach;
 	const FVector To = At - Eye;
 	const float Far = bHasEye ? float(To.Size()) : ViewDistance(At);
 	bool bShow = Far <= Reach;

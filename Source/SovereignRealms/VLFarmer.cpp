@@ -136,18 +136,26 @@ void AVLFarmer::Tick(float DeltaSeconds)
 
 void AVLFarmer::UpdateTickRate()
 {
-	// Out of view, it and its walking tick four times a second; seen far off, ten times; near, every frame. (Its
-	// figure is posed only when seen, and less often far off, by AVLKing::RigLate either way.)
+	// Out of view, it and its walking tick four times a second; seen small (FOV + gaze weighted), ten times; near or
+	// zoomed in (bow/spyglass/close RTS), every frame. Farmhands are local non-replicated scenery per machine.
 	float Interval = 0.f;
-	const bool bVisible = IsRigRenderedRecently();
-	if (!bVisible)
+	float GazeBoost = 1.f;
+	bool bInView = true;
+	const float RefPx = AVLKing::LocalViewRefPx(GetWorld(), GetActorLocation(), 170.f, &GazeBoost, &bInView);
+	if (RefPx >= 0.f)
+	{
+		if (!bInView)
+		{
+			Interval = 0.25f;
+		}
+		else if (RefPx * GazeBoost < 24.f)
+		{
+			Interval = 0.1f;
+		}
+	}
+	else if (!IsRigRenderedRecently())
 	{
 		Interval = 0.25f;
-	}
-	else if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager
-		&& FVector::DistSquared(PC->PlayerCameraManager->GetCameraLocation(), GetActorLocation()) > FMath::Square(FarTickDistance))
-	{
-		Interval = 0.1f;
 	}
 	if (Interval != GetActorTickInterval())
 	{

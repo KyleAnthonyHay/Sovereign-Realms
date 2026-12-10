@@ -566,6 +566,49 @@ void AVLPlayerController::ServerLeaving_Implementation()
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the other player is leaving the match"));
 }
 
+void AVLPlayerController::ServerReportView_Implementation(FVector_NetQuantize Eye, FVector_NetQuantizeNormal Forward, float TanHalfVFov)
+{
+	if (Eye.ContainsNaN() || Forward.ContainsNaN() || !FMath::IsFinite(TanHalfVFov) || Eye.SizeSquared() > FMath::Square(4.e6))
+	{
+		return;
+	}
+	const FVector Dir = Forward.GetSafeNormal();
+	if (Dir.IsNearlyZero())
+	{
+		return;
+	}
+	NetViewEye = Eye;
+	NetViewForward = Dir;
+	NetViewTanHalfVFov = FMath::Clamp(TanHalfVFov, 0.04f, 1.5f);
+	if (const UWorld* World = GetWorld())
+	{
+		NetViewTime = World->GetTimeSeconds();
+	}
+}
+
+void AVLPlayerController::MaybeReportView(const FVector& Eye, const FVector& Forward, float TanHalfVFov)
+{
+	const UWorld* World = GetWorld();
+	if (!World || !IsLocalController() || !VLNet::IsClient(this))
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const float ClampedTan = FMath::Clamp(TanHalfVFov, 0.04f, 1.5f);
+	const bool bZoomJump = LastViewSentTan <= 0.f || FMath::Abs(ClampedTan - LastViewSentTan) > LastViewSentTan * 0.05f;
+	const bool bDue = (Now - LastViewSentTime) >= 0.2;
+	const bool bHeartbeat = (Now - LastViewSentTime) >= 1.0;
+	const bool bMoved = FVector::DistSquared(Eye, LastViewSentEye) > FMath::Square(50.0) || FVector::DotProduct(Forward, LastViewSentFwd) < 0.9994;
+	if (bZoomJump || bHeartbeat || (bDue && bMoved))
+	{
+		LastViewSentTime = Now;
+		LastViewSentEye = Eye;
+		LastViewSentFwd = Forward;
+		LastViewSentTan = ClampedTan;
+		ServerReportView(Eye, Forward, ClampedTan);
+	}
+}
+
 void AVLPlayerController::PawnLeavingGame()
 {
 	// the host, the other player's connection gone (they left, or it dropped): in a match under way the unit they played

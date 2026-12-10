@@ -14,6 +14,8 @@
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLMaps.h"
+#include "VLNet.h"
+#include "VLPlayerController.h"
 #include "VLTroopShip.h"
 #include "VLWaterGen2.h"
 #include "VLWaterLook.h"
@@ -309,7 +311,11 @@ bool UVLNinja::Eye(FVector& Out, bool& bOutOnFoot) const
 bool UVLNinja::EyeCone(FVector& Out, FVector& OutFwd, float& OutCosCone, bool& bOutOnFoot) const
 {
 	const UWorld* World = GetWorld();
-	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	const APlayerController* PC = World ? VLNet::LocalController(World) : nullptr;
+	if (!PC && World)
+	{
+		PC = World->GetFirstPlayerController();
+	}
 	if (!PC || !PC->PlayerCameraManager)
 	{
 		return false;
@@ -317,7 +323,7 @@ bool UVLNinja::EyeCone(FVector& Out, FVector& OutFwd, float& OutCosCone, bool& b
 	Out = PC->PlayerCameraManager->GetCameraLocation();
 	OutFwd = PC->PlayerCameraManager->GetCameraRotation().Vector();
 	const float Fov = PC->PlayerCameraManager->GetFOVAngle();
-	OutCosCone = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Fov * 0.58f + 22.f, 55.f, 82.f)));
+	OutCosCone = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Fov * 0.58f + 22.f, 24.f, 82.f)));
 	const AVLKing* Hero = Cast<AVLKing>(PC->GetPawn());
 	bOutOnFoot = Hero && Hero->IsHeroMode() && !Hero->IsCommandMode();
 	return true;
