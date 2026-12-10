@@ -21,6 +21,7 @@ MAP: valley (L_Valley) or valley2 (L_ValleyV2). STEPS (default materials, meshes
              - Lanternwick Falls: the redesign slice's own dressing chunks go (the whole map is dressed now);
              - the lands round the map take the redesign's far ground (MI_RD_far_*), so the map's edge is no seam
   light      (not in the default) the level's sun takes Highcliff's light: see LIGHT below
+  daylook    (not in the default) the level takes Highcliff's WHOLE light, the Redesign day look: see daylook()
   reseat     (not in the default; WRITTEN 10 Dec 2026 AND NOT YET RUN) after a plan's change of the ground: every static
              mesh, lamp and tree of the level whose ground moved more than 2 cm goes up or down with it
              (Saved/MapRefresh/<Name>/dz.f32: `refresh_plan.py <map> --dz <old record>`). Nothing over water is moved
@@ -380,7 +381,40 @@ if "meshes" in STEPS:
     meshes()
 if "level" in STEPS:
     level()
+def daylook():
+    """The level takes Highcliff's WHOLE light: its sun is tagged DayLook:Redesign (UVLDayNight then sets the sun, the
+    sky light, the atmosphere, the fog and the exposure as on Highcliff, the same numbers for the three maps), stands
+    where Highcliff's midday sun stands (bearing 230, 55 degrees up: these levels were built at golden hour, 22 degrees
+    up, and a sun that low makes the game work a midday out for them), carries Highcliff's own DN: numbers, and the
+    height fog loses the old look's second, dense low layer. The level's clouds and sky stay its own.
+    Why (10 Dec 2026): M_RD_Ground's deep greens are tuned to that light; under the old Valley light, warmer and
+    yellower, the same ground read olive at noon and brown at golden hour (Saved/MapRefresh/compare, the first run)."""
+    import math
+    open_level()
+    bearing, elev = globals().get("SUN_NOON") or (230.0, 55.0)
+    b, e = math.radians(bearing), math.radians(elev)
+    dx, dy = -math.sin(b) * math.cos(e), math.cos(b) * math.cos(e)
+    look = dict(LIGHT)
+    look.update(RdSunG=234.0, RdSunB=198.0)
+    done = []
+    for a in eas.get_all_level_actors():
+        if isinstance(a, unreal.DirectionalLight):
+            c = a.get_component_by_class(unreal.DirectionalLightComponent)
+            if c and c.get_editor_property("atmosphere_sun_light"):
+                a.set_actor_rotation(unreal.Rotator(roll=0, pitch=-elev, yaw=math.degrees(math.atan2(dy, dx))), False)
+                a.tags = [unreal.Name("DayLook:Redesign")] + [unreal.Name("DN:%s=%g" % (k, v)) for k, v in sorted(look.items())]
+                done.append("sun")
+        elif isinstance(a, unreal.ExponentialHeightFog):
+            c = a.get_component_by_class(unreal.ExponentialHeightFogComponent)
+            c.set_editor_property("second_fog_data", unreal.ExponentialHeightFogData(fog_density=0.0, fog_height_falloff=0.2, fog_height_offset=0.0))
+            done.append("fog")
+    les.save_current_level()
+    print("daylook:", done, "sun at bearing %.0f, %.0f degrees up" % (bearing, elev))
+
+
 if "light" in STEPS:
     light()
+if "daylook" in STEPS:
+    daylook()
 if "reseat" in STEPS:
     reseat()

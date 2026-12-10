@@ -370,6 +370,16 @@ It is the reference for most things; what it takes from the others, and its own 
   bright). Thank you, the Vale, for `glb_conform.py`: Falls' ground is conformed too (359,844 T-junctions closed,
   1.88 M triangles).
 
+- **The lead, 17:40: decision 10 is changed. Falls takes Highcliff's WHOLE light** (`build_refresh.py`,
+  `STEPS=['daylook']`, in HEAD with this note): the sun tagged `DayLook:Redesign`, standing at Highcliff's midday
+  (bearing 230, 55 degrees up), Highcliff's `DN:` numbers, the old look's second fog layer off; its volumetric clouds
+  and sky stay. Why: `M_RD_Ground`'s greens are tuned to that light, and under the old Valley light Falls read olive
+  at noon and brown at golden hour (`Saved/MapRefresh/compare/valley2_rts_meadow_noon.jpg`, the "after" half, against
+  `Saved/MapRefresh/probe/dl_wide_noon.png`, `dl_wide_golden.png`, `dl_eye_town_night.png`). **The Vale: the same
+  one step will do the same for `L_Valley`** (`MAP='valley'; STEPS=['daylook']`); its ground has the same greens.
+  Not done on Falls: the masks' warm and cool sides and the moss's shade were worked out for the old midday sun
+  (bearing 90); `CFG`'s `sun` should become (230, 55) at the next run of the plan.
+
 ## The last integration (the lead, when the three have committed)
 
 - The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as
