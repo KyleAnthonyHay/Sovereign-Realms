@@ -99,22 +99,77 @@ What changed (the game's truth, the block sheet tagged `Water`, the beds and the
   the material shows the simulation plainly (`NinjaSlope` 3.2, `NinjaMax` 0.55, `NinjaFoam` 1.5 over
   `NinjaFoamFloor`). Seen: King David wading mid-river with a white wake behind him, 10 to 12 % of the simulation's
   texels holding fluid (0 % before).
-- Highcliff Reach does not wade, so there the hero stops at the waterline and there is no wake to see.
+- Highcliff Reach does not wade, so there the hero stops at the waterline and there is no wake to see. (Until the second pass, below: it wades its sea now.)
+
+## 10 Dec 2026, second pass: the taper in the ground, Highcliff wades its sea, the wash made plain
+
+The owner's decisions after the first pass (relayed 10 Dec): re-cut the seabed; wading on at Highcliff's shores; the
+wet sand and the foam line clearly visible, the lapping near the camera from the FluidNinja simulation; first-person
+wading not washed out; stronger streaks on the falls.
+
+- **The bed is re-cut** (`highcliff_plan.py`, `valley2_plan.py`: `SHORE_BED`, `shore_depth`). Still water's bed, a column
+  of half a metre after another from the waterline: 12.5, 12.5, 25, 25, 37.5, 50, 62.5, 75 cm, then on down a quarter
+  slab a column to 1.25 m and (the sea) its shelf. **No strip and drop any more.** The wading water is therefore
+  **4 m wide** (it was 1 m), on Highcliff's sea coast and both maps' lakes; under the great falls the lakes are deep as
+  they were. This replaces the contract's "a wading strip of two columns, then a drop to 1.25 m" for still water;
+  rivers are as they were. `water2_plan.py --check` still counts "between" depths: on still water they are now meant.
+- **The beach over the water** (Highcliff, `beach_rise`): its first metre lies at the sea's own level, a quarter slab
+  more at 1.5 and at 2.5 m, and from 3 m a half slab a column (1 in 2) up to the land behind, 7.5 m from the water (it
+  was a half slab a column from the waterline: the "tall stair blocks stepping into flat water"). **A first cut rose
+  too slowly and left a step of a metre where the beach met the land: every beach was shut off** (48 % of the sea's
+  edge reached on foot from the castle, none of the shallows). Checked now with a flood on foot from the castle over
+  the plan's heights: 1186 of 1212 columns at the sea's edge, all 4776 wading columns of the sea. The cove at
+  (-114, -195) is ringed by cliffs and was never joined to the land.
+- **Highcliff Reach wades in its sea** (`FVLMap::WadeTop`, `UVLGrid::WadeFor`): only water whose surface is at or under
+  10 cm (the sea lies at 0). **Its rivers and its lake stay shut**, the owner's 9 Dec decision ("disable river travel
+  on that map"): they lie higher, so the wall stands at their waterline as before; and the sea within 12 m of where the
+  river comes down into it is deep from bank to bank, so the inlet is no ford. Why not the lake: it is the plateau's,
+  between the bases' sides, and wading it was never asked.
+- **The wash runs over the sand**: where a beach's sand lies at the water's own level the water's surface goes on over
+  it as a sheet of its own (`water2_plan.py`: `APRON`, 2 m; vertex colour blue 0, green how far inland). The sheet
+  does not rise and fall: each wave's **front travels up it and draws back** (`WashRun` 2 m, `WashPeriod` 5.5 s),
+  ragged along the shore. Behind the front a thin clear sheet with a little lace, at the front a narrow broken line
+  of foam, beyond it nothing. (A first try lifted a uniform thin sheet over the sand: from the RTS view it was a
+  solid white staircase.) The water proper still rises and falls near a still shore (`WashAmp` 5 cm, resting 1.5 cm
+  low), is lace where it is a hand deep (`WashThin`), and **at its very edge, where it is a finger deep, a thin
+  broken white line** (`EdgeFoam` 3.2 cm, `EdgeLine`: on every shore, at just over half strength on a river's).
+- **Wet sand**: the film (the dry blocks up to a quarter of a metre over the water, within 2.6 m of it on a beach) is
+  darker and glossier (`WetDark` 0.4, `WetRough` 0.3) and breathes with the wash: darkest as each wave has drawn
+  back. Its specular is kept low: at 0.1 roughness the blocks' tops were mirrors at the first-person view's angle.
+- **The lapping near the camera is the simulation's** (`UVLNinja::TickWater`, `ShoreLap` 8 points a frame within
+  `ShoreLapDistance` 13 m, in the hero's views): points of the still water within 3 m of the shore are written to a
+  FluidNinja water simulation as each wave comes in there (the material's own phase: `WashPeriod`, `WashLen`), moving
+  shorewards, so the simulation's foam laps in and the hero's feet disturb the same water. From the overhead view and
+  further off it is the material's wash alone; the simulation's patch fades at its edge as before.
+- **First person**: within 4 m of the eye the foam thins out and the specular is lower (`NearFoam`, `NearSpec`); the
+  hero's wake is a modest one (`NinjaSlope` 2.2, `NinjaMax` 0.34, `NinjaFoam` 0.85 over a floor of 0.32); the light on
+  the bed and the river's streaks are fainter.
+- **The falls' streaks**: three layers of the lace drawn long down the sheet at three speeds (`FallSize` 190,
+  `FallRate` 0.85). The two broad ones (a repeat 5 m and 2.3 m across) are read at fixed fine mips: the lace is
+  stretched thirty times longer than wide, so at the mip the screen asked for it was one even grey from any
+  distance, the "curtain". Between the streaks a fall keeps a body of white (`FallBase` 0.4); a rapid's gentle slope
+  does not (0.12), or the river above a weir is milk.
+- **Lanternwick's lake** has the same bed and the same shore (seen from above: clear at the edge, turquoise, then
+  deep); its rivers are as they were (they wade from bank to bank already).
+- **Seen and left** (not this pass's): from a low camera looking along the water, a lake or a river mirrors the sky
+  (pale at midday, orange at sunset): Single Layer Water's own reflection at a grazing angle, no foam in it
+  (`r.BufferVisualizationTarget Roughness` shows the water even). From the RTS camera's angle it is not there.
 
 ## The wading contract (the beds)
 
 `depth = the Water sheet's surface - the ground under it`. **80 cm or less is wading water; deeper is not.**
 
-- Beds are on quarter slabs (12.5 cm). Wading water is 25 to 75 cm deep; what is not is 1.25 m or deeper; nothing between.
+- Beds are on quarter slabs (12.5 cm). A river's wading water is 25 to 75 cm deep and what is not is 1.25 m or deeper, nothing between; still water's bed tapers (below).
 - **A river**: 25 cm at the water's edge, 75 cm in the middle, from bank to bank (the bank's lip stands 25 cm over the
   water: a 50 cm step into it, banks laid back in slab steps). Deep only in the **plunge pool** under each fall.
-- **A lake or sea shore**: a wading strip of two 50 cm columns (25 cm, then 50 cm deep), **1.0 m wide**, then a drop to
-  1.25 m at once and on down to the deep. The drop is more than a unit's step, so the ground agrees with the wall
-  `wading` puts there.
-- **A beach** (Highcliff's coast) comes down to the waterline: within 5 m of the water, ground no higher than 2.6 m is at
-  most 25 cm over the sea at the waterline and a quarter slab more a column inland (1 in 2, in slab steps); cliffs are
-  left. Off the strip the seabed is a shelf (22 cm a metre from 1.25 m) before it is deep, so the shallows read
-  turquoise and darken outwards.
+- **A lake or sea shore** (since the second pass of 10 Dec 2026): the bed goes down from the waterline a column of
+  half a metre after another, 12.5, 12.5, 25, 25, 37.5, 50, 62.5, 75 cm, then on by quarter slabs to 1.25 m and
+  deeper: **wading water 4 m wide** and no drop. The wall `wading` puts at the far edge of the wading water stands
+  where the bed passes 80 cm. Under a great fall (within 14 m of its plunge) a lake is deep at once.
+- **A beach** (Highcliff's coast) comes down to the waterline (`beach_rise`): within 7.5 m of the water, ground no
+  higher than 2.6 m lies at the sea's own level for its first metre, a quarter slab higher at 1.5 and at 2.5 m, and
+  from 3 m a half slab a column (1 in 2) up to the land; cliffs are left. Past the wading water the seabed is a shelf
+  (22 cm a metre from 1.25 m) before it is deep, so the shallows read turquoise and darken outwards.
 - `Tools/ue59/water2_plan.py <map> --check` measures a map's record against this.
   Lanternwick Falls: 44,627 wading cells, 17,640 deep, none between; the lake's strip edge 1.00 m out.
   Highcliff Reach: 23,263 wading, 113,964 deep, none between; the sea's and the lake's strip edges 1.00 m out.

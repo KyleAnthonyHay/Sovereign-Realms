@@ -202,7 +202,8 @@ void UVLGrid::Build()
 		Old->Destroy();             // (built again below, from the new grid)
 	}
 	WaterWall = nullptr;
-	// (Highcliff wades nowhere, FVLMap::bWade: its rivers are crossed by the bridges, the wall stands at the waterline)
+	// (Highcliff wades in its sea only, FVLMap::WadeTop: its rivers are crossed by the bridges, the wall stands at their waterline)
+	WadeTop = VLMaps::WadeTop(World);
 	WadeMax = CVarWade.GetValueOnGameThread() != 0 && VLMaps::Wades(World) ? FMath::Clamp(CVarWadeDepth.GetValueOnGameThread(), 0.f, 120.f) : 0.f;
 	const double T0 = FPlatformTime::Seconds();
 	const bool bParallel = CVarParallelGrid.GetValueOnGameThread() != 0;
@@ -1023,7 +1024,7 @@ void UVLGrid::BuildWaterWall()
 				const float Z = Nodes[First[C] + k].Z;
 				// (wading: a floor in the shallows is one to stand on; one deeper than a unit wades, where there is
 				// such a node at all, is not)
-				bStand |= Z < W + UnitHeight + 40.f && Z > W - WetLimit() - 5.f;
+				bStand |= Z < W + UnitHeight + 40.f && Z > W - WetLimitAt(W) - 5.f;
 				Cap = FMath::Min(Cap, Z - 50.f);
 			}
 			if (bStand)
@@ -1044,14 +1045,14 @@ void UVLGrid::BuildWaterWall()
 				{
 					const FNode& Node = Nodes[First[NI] + k];
 					// (wading: the bed of the shallows beside it counts too, so the wall stands at their far edge)
-					if (Node.Region > 0 && Node.Z > W - FMath::Max(60.f, WadeMax + 10.f) && Node.Z < W + 300.f)
+					if (Node.Region > 0 && Node.Z > W - FMath::Max(60.f, WadeFor(W) + 10.f) && Node.Z < W + 300.f)
 					{
 						Top = FMath::Max(Top, Node.Z);
 						Low = FMath::Min(Low, Node.Z);
 					}
 				}
 			}
-			if (Top < W - FMath::Max(100.f, WadeMax + 20.f))
+			if (Top < W - FMath::Max(100.f, WadeFor(W) + 20.f))
 			{
 				continue;
 			}
@@ -1228,7 +1229,7 @@ int32 UVLGrid::SampleFloors(UWorld* World, int32 C, const FCollisionQueryParams&
 					&& !Up.bStartPenetrating && Up.ImpactPoint.Z - FZ >= UnitHeight;
 				Inside += bRoom ? 0 : 1;
 			}
-			if (bRoom && WaterZ[C] > FZ + WetLimit())     // (deeper than a hand of water; where units wade, than they wade)
+			if (bRoom && WaterZ[C] > FZ + WetLimitAt(WaterZ[C]))     // (deeper than a hand of water; where units wade, than they wade)
 			{
 				bRoom = false;
 				++Wet;
@@ -1942,7 +1943,7 @@ bool UVLGrid::Submerged(const FVector& Feet) const
 {
 	FIntPoint C;
 	// (wading: only water deeper than a unit wades in drowns it, wherever the grid's nodes are)
-	return ToCell(FVector2D(Feet), C) && WaterZ[CellIdx(C)] > Feet.Z + FMath::Max(25.f, WadeMax + 10.f) && NodeAt(Feet, 60.f) == INDEX_NONE;
+	return ToCell(FVector2D(Feet), C) && WaterZ[CellIdx(C)] > Feet.Z + FMath::Max(25.f, WadeFor(WaterZ[CellIdx(C)]) + 10.f) && NodeAt(Feet, 60.f) == INDEX_NONE;
 }
 
 float UVLGrid::WadeDepthAt(const FVector& Feet) const
@@ -3136,7 +3137,7 @@ void UVLGrid::FindDeadZones(TArray<FDeadZone>& Out, TArray<FBlindDrop>* OutBlind
 		FHitResult Hit;
 		for (int32 Hop = 0; Hop < 40; ++Hop)
 		{
-			if (WaterZ[CellIdx(C)] > Z + WetLimit())
+			if (WaterZ[CellIdx(C)] > Z + WetLimitAt(WaterZ[CellIdx(C)]))
 			{
 				return 0;       // (into the water: put back on land, AVLKing::UpdateSafety)
 			}

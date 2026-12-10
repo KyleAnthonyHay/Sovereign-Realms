@@ -61,6 +61,11 @@ struct FVLMap
 	/** A preview's time of day as it opens (UVLDayNight's seconds of the cycle: 548 golden hour); < 0: midday, the
 	 *  level as built. T steps on from it (VLPreview.h). */
 	float PreviewTime = -1.f;
+	/** (2026-12-10, the owner: "turn wading on at Highcliff Reach's shores") Units wade only in water whose surface is
+	 *  at or under this height (cm): Highcliff's sea lies at 0 and its rivers and lake higher, so there the beaches'
+	 *  shallows are waded and the rivers stay shut (the owner, 2026-12-09: "disable river travel on that map"). The
+	 *  default: every water of the map. */
+	float WadeTop = 1.e9f;
 };
 
 namespace VLMaps
@@ -86,6 +91,8 @@ namespace VLMaps
 	inline bool IsSecondGen(const UWorld* World) { return GenOf(World) == 2; }
 	/** That world's level is a second-generation map whose units wade in its water (FVLMap::bWade). */
 	bool Wades(const UWorld* World);
+	/** The highest water (its surface, cm) that map's units wade in (FVLMap::WadeTop). */
+	float WadeTop(const UWorld* World);
 	/** That world's level keeps its coast and water as built (FVLMap::bAsBuilt). */
 	bool AsBuilt(const UWorld* World);
 	/** The New Game section a map is shown in (a Test entry: its own level's). */

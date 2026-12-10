@@ -34,7 +34,8 @@ SMALL = 0.3          # m: a step of the water's level this high or less is drawn
 CHUTE = 0.4          # m up and downstream of a fall's lip a river body's level changes over
 FALL_ARC = 0.25      # a falling sheet's arc: its drop is FALL_ARC * (the way from the lip) ^ 2, m
 RUN_MIN, RUN_MAX = 1.0, 4.5      # m: how far from the lip a sheet reaches its pool, at least and at most
-FILM, FILM_OVER, FILM_LIFT = 1.6, 0.26, 0.012       # m: the wet sand: how far from the water, how high over it, how far over the block's top its film lies
+APRON, APRON_LIFT = 2.0, 0.02       # m: how far from the water its surface goes on over sand at the water's own level, and how far over it
+FILM, FILM_OVER, FILM_LIFT = 2.6, 0.26, 0.012       # m: the wet sand: how far from the water, how high over it, how far over the block's top its film lies
 WADE_MAX, DEEP_MIN = 0.75, 1.0
 
 
@@ -154,6 +155,18 @@ def surface(name, rec, cfg):
     over = rec.h - near
     # (a beach's low sand as far as FILM from the water; a bank that stands higher only its edge, one block)
     film = (~wet) & (far * cell <= np.where(over <= 0.14, FILM, 0.55)) & (over >= -0.005) & (over <= FILM_OVER + 1e-6)
+    # ---- the wash's sand (10 Dec 2026, second pass: "a darker, glossier band of sand above the waterline should follow
+    # the wash in and out, with a thin broken white foam line at the water's edge"): a beach's first metre lies at the
+    # water's own level (the plans' beach_rise), and the water's surface goes on over it. The material lifts and lowers
+    # the water near a still shore, so there a thin sheet of it runs up over that sand and back, foam at its edge, and
+    # the film under it is the wet sand it leaves.
+    apron = (~wet) & (far * cell <= APRON) & (np.abs(over) <= 0.005)
+    inland = np.where(wet, 0.0, far * cell)             # (m from the water, for the wash's front: the corners' mean below)
+    wet = wet | apron
+    # (a finger over the sand, and over the film that lies on it: the sheet does not rise and fall, its front runs
+    # in and out in the material, by how far inland each point of it is: the vertex colour's green; blue 0 says "the wash")
+    lvl = np.where(apron, near + APRON_LIFT, lvl)
+    z = np.where(apron, near + APRON_LIFT, z)
     # ---- a light smoothing among the wet cells (the small steps, the lips' corners, the diagonal falls' zigzag)
     zw = np.where(wet, z, 0.0)
     for _ in range(2):
@@ -188,6 +201,14 @@ def surface(name, rec, cfg):
         nr[:, k] = cn[jj + dj, ii + di]
     quads.append(v)
     normals.append(nr)
+    # (the wash's sand: each corner's distance inland, the mean of the four cells round it)
+    PI_ = np.pad(inland, 1, mode="edge")
+    cin = (PI_[0:n + 1, 0:n + 1] + PI_[0:n + 1, 1:n + 2] + PI_[1:n + 2, 0:n + 1] + PI_[1:n + 2, 1:n + 2]) * 0.25
+    acol = np.ones((len(jj), 4, 3), np.float32)
+    am = apron[jj, ii]
+    for k, (dj, di) in enumerate(((0, 0), (0, 1), (1, 1), (1, 0))):
+        acol[am, k, 1] = np.clip(cin[jj[am] + dj, ii[am] + di] / APRON, 0.0, 1.0)
+        acol[am, k, 2] = 0.0
     face = np.tile(np.array([0.0, 0.0, 1.0]), (len(jj), 1))
     # ---- the skirts: a sheet standing over its pool beside a dry cell
     skirts = 0
@@ -233,6 +254,7 @@ def surface(name, rec, cfg):
     face = face.astype(np.float32) * np.float32((1.0, -1.0, 1.0))
     uv = (v[:, :, :2] / np.float32(400.0)).astype(np.float32)
     c = np.ones((len(v), 4, 3), np.float32)
+    c[:len(jj)] = acol
     # (a film's vertex colour: red 0, green how high over the water it lies, 0 .. 1 over FILM_OVER)
     c[nwater:, :, 0] = 0.0
     c[nwater:, :, 1] = np.clip(over[fj, fi] / FILM_OVER, 0.0, 1.0)[:, None]
@@ -256,8 +278,8 @@ def surface(name, rec, cfg):
     tops = len(jj)
     raised = wet & (z - lvl > 0.05)
     steep = float(np.degrees(np.arccos(np.clip(cn[..., 2][cw > 0].min(), 0.0, 1.0))))
-    print("%s: the bodies' surface: %d quads (%d of the water, %d skirts at a sheet's sides, %d of wet sand's film); %d cells under a falling sheet, the steepest %.0f degrees; no upright face -> %s" % (
-        name, len(v), tops, skirts, len(fj), int(raised.sum()), steep, os.path.relpath(path, ROOT)))
+    print("%s: the bodies' surface: %d quads (%d of the water, %d of them the wash's sand, %d skirts at a sheet's sides, %d of wet sand's film); %d cells under a falling sheet, the steepest %.0f degrees; no upright face -> %s" % (
+        name, len(v), tops, int(apron.sum()), skirts, len(fj), int(raised.sum()), steep, os.path.relpath(path, ROOT)))
     return z, run
 
 

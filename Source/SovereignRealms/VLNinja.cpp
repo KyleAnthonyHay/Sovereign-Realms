@@ -1289,6 +1289,44 @@ void UVLNinja::TickWater(float DeltaSeconds)
 				Found.Add({ FVector(Feet.X, Feet.Y, Water), FVector(Vel.X, Vel.Y, 0.f), Set->WadePointSize, Far, true });
 			}
 		}
+		// ---- the shore's lapping, in the hero's views: still water within three metres of the shore round the camera,
+		// as each wave comes in (the same phase as the material's wash), moving shorewards
+		ShoreNow = 0;
+		if (bOnFoot && Set->ShoreLap > 0 && Grid && Grid->IsBuilt())
+		{
+			const float Reach = Set->ShoreLapDistance * 100.f;
+			const float Time = float(GetWorld()->GetTimeSeconds());
+			for (int32 n = 0; n < Set->ShoreLap; ++n)
+			{
+				const float A = FMath::FRandRange(0.f, 2.f * PI), R = Reach * FMath::Sqrt(FMath::FRand());
+				const FVector2D P(EyeAt.X + FMath::Cos(A) * R, EyeAt.Y + FMath::Sin(A) * R);
+				const float D = Look->ShoreDistance(P);
+				if (D < 15.f || D > 330.f || Look->FlowAt(P).SizeSquared() > 0.02)
+				{
+					continue;
+				}
+				// (the wave that is coming in there now: only its rising half laps)
+				if (FMath::Sin(2.f * PI * (Time / Set->WashPeriod + D / Set->WashLen)) < 0.25f)
+				{
+					continue;
+				}
+				const float Water = Grid->WaterLevelAt(FVector(P.X, P.Y, 0.f));
+				if (Water < -1.e29f || FMath::Abs(Water - float(EyeAt.Z)) > 600.f)
+				{
+					continue;
+				}
+				// (shorewards: down the distance to the shore)
+				const FVector2D Grad(Look->ShoreDistance(P + FVector2D(130.f, 0.f)) - Look->ShoreDistance(P - FVector2D(130.f, 0.f)),
+					Look->ShoreDistance(P + FVector2D(0.f, 130.f)) - Look->ShoreDistance(P - FVector2D(0.f, 130.f)));
+				const FVector2D In = -Grad.GetSafeNormal();
+				if (In.IsNearlyZero())
+				{
+					continue;
+				}
+				++ShoreNow;
+				Found.Add({ FVector(P.X, P.Y, Water), FVector(In.X, In.Y, 0.f) * 110.f, Set->ShorePointSize, float(FVector2D::Distance(P, FVector2D(EyeAt))), false });
+			}
+		}
 		if (const UVLFleet* Fleet = UVLFleet::Get(this))
 		{
 			for (const TWeakObjectPtr<AVLTroopShip>& W : Fleet->GetShips())

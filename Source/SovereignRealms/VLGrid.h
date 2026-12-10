@@ -370,6 +370,10 @@ private:
 	TArray<uint8> Count;
 	TArray<float> WaterZ;      // per cell: the water's surface, or far below
 	float WadeMax = 0.f;       // (2026-12-09) GetWadeMax: set when the grid is built
+	float WadeTop = 1.e9f;     // (2026-12-10) only water whose surface is at or under this is waded (FVLMap::WadeTop)
+	/** How deep units wade in water whose surface is at that height: the wading depth, or none (a river of Highcliff). */
+	float WadeFor(float WaterLevel) const { return WaterLevel <= WadeTop ? WadeMax : 0.f; }
+	float WetLimitAt(float WaterLevel) const { return FMath::Max(15.f, WadeFor(WaterLevel)); }
 	/** How far under the water a floor may lie and still be one: a hand of water, or the wading depth. */
 	float WetLimit() const { return FMath::Max(15.f, WadeMax); }
 	int32 Main = 0;

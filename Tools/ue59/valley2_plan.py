@@ -172,6 +172,15 @@ REACH_SLOPE, MAX_STEP, MIN_STEP, FALL_SPACING = 0.004, 1.25, 0.625, 40.0
 # a plunge pool POOL_BED deeper than that; wading water is WADE_MAX deep at most, deep water DEEP_MIN at least; a lake's
 # shore has a wading strip WADE_STRIP wide
 WADE_BED, POOL_BED, WADE_MAX, DEEP_MIN, WADE_STRIP = 0.5, 0.5, 0.75, 1.25, 1.0
+# THE SHORE'S TAPER IS IN THE GROUND (the owner, 10 Dec 2026: "the seabed near shore descends gradually ... in quarter and
+# half slab steps over several metres"): the lake's bed, a column of half a metre after another from the waterline. The
+# wading water (75 cm) is 4 m wide and the bed goes on down without a drop; under the great fall it is deep as it was.
+SHORE_BED = (0.125, 0.125, 0.25, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0, 1.125, 1.25)
+
+
+def shore_depth(dshore):
+    col = np.clip(np.ceil(dshore / 0.5 - 1e-6).astype(int), 1, len(SHORE_BED))
+    return np.array(SHORE_BED)[col - 1]
 BANK = 1.0                                         # the water lies this far under the land it runs through
 # TECHNIQUE 3, meanders from curl noise
 CURL_TILE, CURL_AMOUNT = 120.0, 15.0                 # (the amount: at most a quarter of the tiling)
@@ -622,15 +631,17 @@ def playable():
     # (25 cm in the first column, 50 cm in the next), then a drop to 1.25 m at once and on down as before.
     dep = np.where(bed, np.round((water - h) / SLAB) * SLAB, 0.0)
     dshore = ndimage.distance_transform_edt(bed) * CELL                  # a water cell's centre to the nearest dry cell's: 0.5, 0.7, 1.0 ...
-    dep = np.where(lake & (dshore <= WADE_STRIP + 1e-3), np.where(dshore < 0.6, 0.25, 0.5), dep)
-    dep = np.where(lake & (dshore > WADE_STRIP + 1e-3), np.maximum(dep, DEEP_MIN), dep)
+    run = 0.5 * len(SHORE_BED)
+    plunge = np.hypot(X - PLUNGE[0], Y - PLUNGE[1]) < 14.0          # (under the great fall: deep, as it was)
+    dep = np.where(lake & ~plunge & (dshore <= run + 1e-3), shore_depth(dshore), dep)
+    dep = np.where(lake & (plunge | (dshore > run + 1e-3)), np.maximum(dep, DEEP_MIN), dep)
     dep = np.where(bed & ~lake & (dep > WADE_MAX) & (dep < DEEP_MIN), np.where(dep < 1.0, WADE_MAX, DEEP_MIN), dep)
     # (a river's edge as well: its first column is 25 cm deep everywhere, the next 50 cm at most, so the step down from
     # the bank's lip, 25 cm over the water, is 50 cm all along it: a unit steps 58. Left as the cross-section rounded it, a
     # third of the bank was a step of 62 cm and troops walked round by the bridge)
     dep = np.where(bed & ~lake & (dshore < 0.8), 0.25, dep)
     dep = np.where(bed & ~lake & (dshore >= 0.8) & (dshore < 1.2), np.minimum(dep, 0.5), dep)
-    dep = np.where(bed, np.maximum(dep, 0.25), dep)
+    dep = np.where(bed, np.maximum(dep, np.where(lake, 0.125, 0.25)), dep)
     h = np.where(bed, water - dep, h)
 
     # ---- TECHNIQUE 6, the landforms' ecology

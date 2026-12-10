@@ -200,6 +200,22 @@ public:
 	/** The size of the point a wading man's legs are to the fluid's brush, and a boat's hull points. */
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "400.0"))
 	float WadePointSize = 14.f;
+	/** THE SHORE'S LAPPING (the owner, 10 Dec 2026: "near the camera, drive the lapping and wash from the FluidNinja
+	 *  shallows sim"): in the hero's views, points of the still water within three metres of the shore round him are
+	 *  written to a water simulation as each wave comes in, moving shorewards, so the simulation laps there and his
+	 *  feet disturb the same water. How many a frame (0: none; the wash is then the material's alone, as it is from the
+	 *  overhead view and further off), within how many metres of the camera, their size, and the wash's period and
+	 *  wavelength (M_W2_Water's WashPeriod and WashLen: keep them the same). */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0", ClampMax = "24"))
+	int32 ShoreLap = 8;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "4.0", ClampMax = "40.0"))
+	float ShoreLapDistance = 13.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "2.0", ClampMax = "40.0"))
+	float ShorePointSize = 11.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "30.0"))
+	float WashPeriod = 5.5f;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "50.0", ClampMax = "5000.0"))
+	float WashLen = 520.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "400.0"))
 	float BoatPointSize = 46.f;
 	/** Seconds a water simulation stays after the last wader or boat has left it. */
@@ -499,6 +515,7 @@ private:
 	void StopFall(FFallSetup& F);
 	int32 FallsStarted = 0;
 	TMap<uint32, FVector> ShipLast;      // where each ship was a frame ago (its way through the water)
+	int32 ShoreNow = 0;                  // the shore's lapping points written this frame
 	TMap<uint32, FVector> UnitLast;      // ... and each unit in the water (a unit the player drives may report no velocity)
 	float WaterClock = 0.f;
 	int32 WadersNow = 0, BoatsNow = 0, WaterPointsWritten = 0, WatersStarted = 0;

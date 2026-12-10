@@ -129,13 +129,40 @@ if (VC.r < 0.5)
     float2 fuv = P.xy / LaceSize;
     float fla = Texture2DSample(Lace, LaceSampler, fuv + T * float2(0.011, 0.007)).r;
     float flb = Texture2DSample(Lace, LaceSampler, fuv * 0.61 + T * float2(-0.008, 0.012) + float2(0.37, 0.11)).r;
-    float fwave = pow(saturate(sin(6.2832 * (T / WashPeriod + 0.08))), 2.0);
-    Foam = saturate(fla * 1.2 + flb * 0.9 - 0.6) * fwave * saturate(1.0 - up * 2.5) * Wash * 0.7;
+    // (how wet: soaked at the water's level, drying a quarter of a metre over it; and it breathes with the wash, darkest
+    // as each wave has just drawn back)
+    float fph = 6.2832 * (T / WashPeriod);
+    float drawn = 0.5 - 0.5 * sin(fph);                         // 1 as the water is furthest out
+    float wetness = saturate(1.0 - up * 0.85) * lerp(0.8, 1.0, drawn);
+    Foam = saturate(fla * 1.2 + flb * 0.9 - 0.62) * pow(saturate(sin(fph - 0.6)), 2.0) * saturate(1.0 - up * 3.0) * Wash * 0.5;
     Sc = 0.0;
     Ab = 0.0;
-    Behind = lerp(WetDark, 1.0, up * up * 0.7) * lerp(1.0, 0.9, fwave * saturate(1.0 - up * 2.5));
-    Rough = lerp(WetRough, 0.7, up * 0.6);
-    Spec = Specular * lerp(0.9, 0.25, up);
+    Behind = lerp(1.0, WetDark, wetness);
+    Rough = lerp(0.75, WetRough, wetness);
+    Spec = Specular * lerp(0.15, 0.75, wetness);
+    return float3(0.0, 0.0, 1.0);
+}
+if (VC.b < 0.5)
+{
+    // ---- THE WASH ON THE SAND (10 Dec 2026, second pass: "a thin broken white foam line at the water's edge" that
+    // follows the wash in and out): the sheet of water that lies over a beach's flat sand (vertex colour blue 0; green:
+    // how far inland, 0 .. 1 over WashRun). Each wave's front runs up it and draws back: behind the front a thin clear
+    // sheet with a little lace, at the front a narrow broken line of foam, beyond it nothing at all.
+    float inl = saturate(VC.g) * WashRun;
+    float2 auv = P.xy / LaceSize;
+    float ala = Texture2DSample(Lace, LaceSampler, auv * 1.7 + T * float2(0.013, 0.009)).r;
+    float alb = Texture2DSample(Lace, LaceSampler, auv * 1.1 + T * float2(-0.01, 0.014) + float2(0.37, 0.11)).r;
+    float alace = saturate(ala * 1.2 + alb * 0.9 - 0.5);
+    // (the front: furthest up the sand as the wave is in, at the waterline as it is out; ragged along the shore)
+    float front = WashRun * (0.08 + 0.8 * (0.5 + 0.5 * sin(6.2832 * (T / WashPeriod)))) * (0.8 + 0.4 * alb);
+    float cover = 1.0 - smoothstep(front - 10.0, front, inl);
+    float fl2 = saturate(1.0 - abs(inl - (front - 12.0)) / 15.0);
+    Foam = saturate(fl2 * (0.35 + 1.2 * alace) * EdgeLine + cover * alace * 0.3) * Wash;
+    Sc = 0.0;
+    Ab = 0.0;
+    Behind = lerp(1.0, 0.8, cover);
+    Rough = lerp(0.6, 0.3, cover);
+    Spec = Specular * 0.6 * cover;
     return float3(0.0, 0.0, 1.0);
 }
 // ---- the game's shore map: st.a how far the shore is, st.rg the way a river runs, st.b how open the water is
@@ -247,7 +274,7 @@ float lb = Texture2DSample(Lace, LaceSampler, uv * 0.61 + T * float2(-0.008, 0.0
 float lace = saturate(la * 1.2 + lb * 0.9 - 0.55);
 // ---- where the water meets the land, a rock, a pile: the water under this pixel is thin
 float contact = 1.0 - saturate(wd / Contact);
-float edge = contact * contact * (0.35 + 1.1 * lace);
+float edge = contact * contact * (0.3 + 1.0 * lace);
 // ---- along the shore a soft band
 float band = (1.0 - smoothstep(0.0, FoamWidth, d)) * lace * 0.8;
 // ---- THE WASH (still water: the sea, a lake): waves come in to the shore one after another. The surface itself rises
@@ -256,7 +283,9 @@ float band = (1.0 - smoothstep(0.0, FoamWidth, d)) * lace * 0.8;
 float wph = T / WashPeriod + d / WashLen;
 float crest = pow(saturate(sin(6.2832 * wph)), 3.0);
 float wash = crest * (1.0 - smoothstep(WashReach * 0.35, WashReach, d)) * still * (0.08 + 1.25 * lace) * Wash;
-float thin = (1.0 - smoothstep(WashThin * 0.25, WashThin, wdv)) * still * lace * 0.8 * Wash;
+float thin = (1.0 - smoothstep(WashThin * 0.25, WashThin, wdv)) * still * lace * 0.6 * Wash;
+// ... and at its very edge, where the water is a finger deep, a thin broken line of white: on every shore, still or running
+float edgeln = (1.0 - smoothstep(EdgeFoam * 0.25, EdgeFoam, wdv)) * saturate(0.12 + 1.3 * lace) * EdgeLine * lerp(0.55, 1.0, still);
 // ---- THE LIGHT ON THE BED under shallow water (the owner: "soften the look of the stepped bed under shallow water with
 // refraction and caustics"): what is seen through the water is brightened in a drifting net of light, strongest in
 // the shallows and gone by CausticDepth
@@ -279,15 +308,24 @@ if (steep > 0.0)
     float2 across = float2(-down.y, down.x);
     float u = dot(p, across) / FallSize;
     float v = (dot(p, down) - P.z * 1.6) / (FallSize * 3.5);
-    float fa = Texture2DSample(Lace, LaceSampler, float2(u * 2.1, v * 0.22 - T * FallRate)).r;
-    float fb = Texture2DSample(Lace, LaceSampler, float2(u * 3.7 + 0.3, v * 0.31 - T * FallRate * 1.45)).r;
-    // (streaks of white water with clearer threads between them, not one white sheet)
-    white = saturate(0.16 + fa * 0.95 + fb * 0.75 - 0.3 * fa * fb) * FallFoam * steep;
-    g += down * (0.45 * steep * (fa - 0.5)) + across * (0.3 * steep * (fb - 0.5));
+    // (three layers of the lace drawn long down the fall. The two broad ones are read at fixed fine mips: the lace is
+    // stretched thirty times longer than wide, so the mip the screen asks for was one even grey from any distance, a
+    // curtain; broad enough across (5 m and 2.3 m a repeat) that a thread of them is still pixels wide from the RTS view)
+    float fa = Texture2DSampleLevel(Lace, LaceSampler, float2(u * 0.35, v * 0.2 - T * FallRate), 0.5).r;
+    float fb = Texture2DSampleLevel(Lace, LaceSampler, float2(u * 0.83 + 0.3, v * 0.29 - T * FallRate * 1.4), 1.0).r;
+    float fc = Texture2DSampleBias(Lace, LaceSampler, float2(u * 2.6 + 0.7, v * 0.5 - T * FallRate * 2.1), -1.5).r;
+    // (long streaks of white with thinner, bluer water between them, a finer quick layer over them: plainly running. A
+    // fall's sheet keeps a body of white between its streaks; a rapid's gentle slope does not, or the river is milk)
+    float streaks = smoothstep(0.1, 0.5, fa * 0.62 + fb * 0.42 + fc * 0.2);
+    float body = lerp(0.12, FallBase, smoothstep(0.35, 0.75, 1.0 - Ns.z));
+    white = lerp(body, 1.0, streaks) * FallFoam * steep;
+    g += down * (0.7 * steep * (fa - 0.5)) + across * (0.6 * steep * (fb - 0.5) + 0.3 * steep * (fc - 0.5));
 }
-Foam = saturate(edge + band + wash + thin + streak + white + nfoam * (0.35 + 1.1 * lace)) * TopFoam;
-Rough = lerp(Roughness, 0.6, Foam) + (1.0 - soft) * 0.2;
-Spec = Specular * lerp(0.08, 1.0, soft);
+Foam = saturate(edge + band + wash + thin + edgeln + streak + white + nfoam * (0.3 + 0.9 * lace)) * TopFoam;
+float nearEye = smoothstep(120.0, 420.0, PixelZ);
+Foam *= lerp(NearFoam, 1.0, nearEye);
+Rough = lerp(Roughness, 0.6, Foam) + (1.0 - soft) * 0.2 + (1.0 - nearEye) * 0.08;
+Spec = Specular * lerp(0.08, 1.0, soft) * lerp(NearSpec, 1.0, nearEye);
 g *= lerp(0.2, 1.0, soft);
 return normalize(Ns + float3(-g.x, -g.y, 0.0) * max(Ns.z, 0.3));
 """
@@ -302,7 +340,7 @@ float2 flow = st.rg * 2.0 - 1.0;
 float fl = saturate(length(flow) * 1.3);
 float still = (1.0 - smoothstep(0.02, 0.12, fl)) * saturate((st.b - 0.25) * 6.0) * ShoreOn;
 float env = (1.0 - smoothstep(WashBand * 0.4, WashBand, d)) * still;
-return float3(0.0, 0.0, WashAmp * sin(6.2832 * (T / WashPeriod + d / WashLen)) * env * step(0.5, VCr));
+return float3(0.0, 0.0, (WashAmp * sin(6.2832 * (T / WashPeriod + d / WashLen)) - 1.5) * env * step(0.5, VCr.r) * step(0.5, VCr.b));
 """
 
 
@@ -326,8 +364,8 @@ def water():
     c = g.custom(WATER, CT.CMOT_FLOAT3,
                  [("P", g.node(unreal.MaterialExpressionWorldPosition)), ("N", g.node(unreal.MaterialExpressionVertexNormalWS)), ("T", time),
                   ("Cam", g.node(unreal.MaterialExpressionCameraVectorWS)), ("VC", vc),
-                  ("WetDark", g.scalar("WetDark", 0.6)), ("WetRough", g.scalar("WetRough", 0.22)),
-                  ("Caustics", g.scalar("Caustics", 0.42)), ("CausticDepth", g.scalar("CausticDepth", 170.0)),
+                  ("WetDark", g.scalar("WetDark", 0.4)), ("WetRough", g.scalar("WetRough", 0.3)),
+                  ("Caustics", g.scalar("Caustics", 0.28)), ("CausticDepth", g.scalar("CausticDepth", 170.0)),
                   ("Shore", shore), ("Lace", lace), ("Rect", rect, "RGBA"), ("Range", srange), ("ShoreOn", son),
                   ("DefaultDist", g.scalar("DefaultDist", 4000.0)),
                   ("SceneZ", g.node(unreal.MaterialExpressionSceneDepthWithoutWater)), ("PixelZ", g.node(unreal.MaterialExpressionPixelDepth)),
@@ -338,18 +376,18 @@ def water():
                   ("TaperDist", g.scalar("TaperDist", 650.0)), ("ShoreScatter", g.scalar("ShoreScatter", 0.12)), ("ShoreAbsorb", g.scalar("ShoreAbsorb", 0.25)),
                   ("DeepDist", g.scalar("DeepDist", 3200.0)), ("DeepAbsorb", g.scalar("DeepAbsorb", 1.8)), ("EdgeSoft", g.scalar("EdgeSoft", 22.0)),
                   ("Contact", g.scalar("Contact", 34.0)), ("LaceSize", g.scalar("LaceSize", 520.0)), ("FoamWidth", g.scalar("FoamWidth", 110.0)),
-                  ("WashPeriod", wperiod), ("WashLen", wlen), ("WashReach", g.scalar("WashReach", 620.0)), ("Wash", g.scalar("Wash", 0.9)), ("WashThin", g.scalar("WashThin", 7.0)),
+                  ("WashPeriod", wperiod), ("WashLen", wlen), ("WashReach", g.scalar("WashReach", 620.0)), ("Wash", g.scalar("Wash", 0.9)), ("WashThin", g.scalar("WashThin", 7.0)), ("EdgeFoam", g.scalar("EdgeFoam", 3.2)), ("EdgeLine", g.scalar("EdgeLine", 0.9)), ("WashRun", g.scalar("WashRun", 200.0)),
                   ("StreakSize", g.scalar("StreakSize", 700.0)), ("FlowRate", g.scalar("FlowRate", 0.22)), ("StreakFloor", g.scalar("StreakFloor", 0.12)),
-                  ("Streaks", g.scalar("Streaks", 0.55)), ("TopFoam", g.scalar("TopFoam", 0.9)),
+                  ("Streaks", g.scalar("Streaks", 0.38)), ("TopFoam", g.scalar("TopFoam", 0.9)),
                   ("Sim0", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex0", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("Sim1", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex1", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("SimRect0", g.colour("SimRect0", 0, 0, 0, 0), "RGBA"), ("SimRect1", g.colour("SimRect1", 0, 0, 0, 0), "RGBA"),
                   ("SimOn0", g.scalar("SimOn0", 0.0)), ("SimOn1", g.scalar("SimOn1", 0.0)), ("SimSlope", g.scalar("SimSlope", 0.4)), ("SimMax", g.scalar("SimMax", 0.16)),
                   ("SimKind0", g.scalar("SimKind0", 0.0)), ("SimKind1", g.scalar("SimKind1", 0.0)), ("NinjaTexel", g.scalar("NinjaTexel", 1.0 / 512.0)),
-                  ("NinjaSlope", g.scalar("NinjaSlope", 3.2)), ("NinjaMax", g.scalar("NinjaMax", 0.55)), ("NinjaFoam", g.scalar("NinjaFoam", 1.5)), ("NinjaFoamFloor", g.scalar("NinjaFoamFloor", 0.12)),
+                  ("NinjaSlope", g.scalar("NinjaSlope", 2.2)), ("NinjaMax", g.scalar("NinjaMax", 0.34)), ("NinjaFoam", g.scalar("NinjaFoam", 0.85)), ("NinjaFoamFloor", g.scalar("NinjaFoamFloor", 0.32)),
                   ("NinjaSwap", g.scalar("NinjaSwap", 0.0)), ("NinjaFlipU", g.scalar("NinjaFlipU", 0.0)), ("NinjaFlipV", g.scalar("NinjaFlipV", 0.0)),
-                  ("SlopeLo", g.scalar("SlopeLo", 0.035)), ("SlopeHi", g.scalar("SlopeHi", 0.3)),
-                  ("FallSize", g.scalar("FallSize", 260.0)), ("FallRate", g.scalar("FallRate", 0.5)), ("FallFoam", g.scalar("FallFoam", 0.96))],
+                  ("NearFoam", g.scalar("NearFoam", 0.45)), ("NearSpec", g.scalar("NearSpec", 0.55)), ("SlopeLo", g.scalar("SlopeLo", 0.035)), ("SlopeHi", g.scalar("SlopeHi", 0.3)),
+                  ("FallSize", g.scalar("FallSize", 190.0)), ("FallRate", g.scalar("FallRate", 0.85)), ("FallBase", g.scalar("FallBase", 0.4)), ("FallFoam", g.scalar("FallFoam", 0.96))],
                  "water: taper, swell, flow, wash, foam",
                  outputs=[("Foam", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1), ("Sc", CT.CMOT_FLOAT1), ("Ab", CT.CMOT_FLOAT1), ("Spec", CT.CMOT_FLOAT1), ("Behind", CT.CMOT_FLOAT1)])
     dens = g.scalar("Density", 1.3)
@@ -376,7 +414,7 @@ def water():
     wp = g.node(unreal.MaterialExpressionWorldPosition)
     wp.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
     wpo = g.custom(WASH, CT.CMOT_FLOAT3, [("P", wp), ("T", time), ("Shore", shore), ("Rect", rect, "RGBA"), ("Range", srange), ("ShoreOn", son),
-                                          ("WashPeriod", wperiod), ("WashLen", wlen), ("WashAmp", g.scalar("WashAmp", 5.0)), ("WashBand", g.scalar("WashBand", 900.0)), ("VCr", vc, "R")], "the wash")
+                                          ("WashPeriod", wperiod), ("WashLen", wlen), ("WashAmp", g.scalar("WashAmp", 5.0)), ("WashBand", g.scalar("WashBand", 900.0)), ("VCr", vc)], "the wash")
     g.out(wpo, MP.MP_WORLD_POSITION_OFFSET)
     g.finish()
     # (per cm, times Density 1.3: at 25 cm the bed is as it is, at 75 cm it is tinted turquoise (a river reads as water
