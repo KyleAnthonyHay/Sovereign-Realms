@@ -31,7 +31,7 @@ def main(argv):
     os.makedirs(out, exist_ok=True)
     m = S.MAPS[key]
     url = m["url"] + (argv[argv.index("--url") + 1] if "--url" in argv else "")
-    g = Game(url=url, tag="maprefresh_%s_%s" % (tag, key))
+    g = Game(url=url, tag="maprefresh_%s_%s" % (tag, key), extra=["-VLNoOverlay"])
     views = {v[0]: v for v in m["views"]}
     try:
         if not g.up():

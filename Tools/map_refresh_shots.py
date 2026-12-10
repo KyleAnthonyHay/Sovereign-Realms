@@ -127,13 +127,16 @@ def tour(stage, key, times, only):
     m = MAPS[key]
     out = os.path.join(OUT, stage)
     os.makedirs(out, exist_ok=True)
-    g = Game(url=m["url"], tag="maprefresh_" + key)
+    # (-VLNoOverlay: no loading overlay and no hand-off from it. With it, a first view command that came while the level
+    # was still streaming in was undone when the overlay handed the camera to the hero, and every picture of that run
+    # showed the hero at the start: Lanternwick Falls' "after" tour, 10 Dec 2026)
+    g = Game(url=m["url"], tag="maprefresh_" + key, extra=["-VLNoOverlay"])
     got = 0
     try:
         if not g.up():
             print("%s did not come up (%s)" % (key, g.log))
             return 0
-        time.sleep(10)
+        time.sleep(20)
         views = [v for v in m["views"] if not only or v[0] in only]
         g.send(["ShowHUD", "vl.Fog 0", "vl.Time scale 0", "vl.Time " + times[0], command(key, views[0][2], views[0][3])])
         time.sleep(40)                                           # (shaders, Nanite, Lumen and the shadow maps fill)
