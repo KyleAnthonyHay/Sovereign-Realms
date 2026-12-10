@@ -51,6 +51,12 @@ GRASS, DIRT, STONE, GRAVEL, MOSSY, COBBLE, PATH = 0, 1, 2, 3, 4, 5, 9
 CELL, MF, CHUNK = 0.5, 2, 160
 PLANTS = HB.PLANTS
 TALL = ("Rubble", "CutBlock", "Bush")                 # what stands over 15 cm gets its cell blocked (Highcliff's rule)
+# ... but NOT on the Lanternwick maps (10 Dec 2026): on Falls the 6,741 blockers of rubble and shrubs took 2 % of the path
+# grid's nodes and, worse, made pockets at the cliffs' feet (traps 225 -> 699) whose rims the game then fences (blind drops
+# 17 -> 254: units could no longer come down those terraces); and a blocker stays where a building clears its shrub.
+# Stones a hand to a knee high and shrubs are walked through there, as those maps' old bushes always were, so their
+# walking and their build space are exactly what they were (the grid's count is the check: the same nodes as before).
+NO_BLOCKERS = ("valley", "valley2")
 CFG = dict(
     # sun: the level's midday as the game shows it (bearing clockwise from north, elevation). density: every plant's
     # rule times this, together (the style guide: "scale the RULES numbers together"). cut: (x, y, rx, ry) ellipses
@@ -387,7 +393,7 @@ def bake(M, G, L, things, rock, cut, runs, do_ground=True):
             L["gravel"][i - 1:i + 2, j - 1:j + 2] = np.maximum(L["gravel"][i - 1:i + 2, j - 1:j + 2], 0.42)
         elif any(t in k for t in ("Fern", "Bluebell", "Poppy", "WhiteFlower")):
             cover[i - 1:i + 2, j - 1:j + 2] += 0.3
-        if any(t in k for t in TALL):
+        if M.key not in NO_BLOCKERS and any(t in k for t in TALL):
             lo, hi = A.get(k).bounds()
             if hi[2] * sc > 0.15:
                 w = max(0.3, min(hi[0] - lo[0], hi[1] - lo[1]) * sc * 0.85)

@@ -276,6 +276,14 @@ It is the reference for most things; what it takes from the others, and its own 
   not. (3) Beds under water: a river's is pale gravel with set stones and little earth, a lake's pale sand with
   shingle (clear water over the first, browner bed read green).
 
+- **The lead, 16:00, to the Vale: no decor blockers on the Lanternwick maps** (`NO_BLOCKERS` in `refresh_plan.py`, in
+  HEAD with this note). Measured on Falls with the first build's 6,741 blockers of rubble and shrubs: the path grid
+  lost 2 % of its nodes (1,550,845 to 1,520,092), traps went from 225 to 699 and the fenced blind drops from 17 to
+  254 (units could no longer come down those terraces). Without them the ground's collision is the old ground's,
+  cell for cell, so the grid's count after your level step should be the count before it: use that as your check.
+  Run your plan again to take it (your json's `chunks.blockers` becomes empty and the `meshes` step deletes the old
+  `SM_ValleyRD_Decor_Col`).
+
 ## The last integration (the lead, when the three have committed)
 
 - The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as
