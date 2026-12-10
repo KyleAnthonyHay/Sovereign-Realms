@@ -1,0 +1,853 @@
+<title>Sovereign Realms Style Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&family=Roboto+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: the game's HUD on a dark field. A slim sticky top bar; one centred column of compact translucent navy panels
+   with thin gold hairlines; keycap chips for tags. Single dark theme on purpose: the game's interface is dark.
+   Colours are the game's own (Source/SovereignRealms/VLHUDStyle.h, sRGB). Type is Roboto, the face the HUD draws with. */
+:root {
+  color-scheme: dark;
+  --bg: #070a12;              /* behind everything: the HUD's MenuFill, opaque */
+  --bg-band: #0a0f1b;
+  --panel: rgba(9, 12, 21, 0.86);     /* PanelFill 0.034 0.048 0.082 @ 0.8 */
+  --panel-solid: #0b101c;
+  --button: #0f1625;          /* ButtonFill */
+  --button-hot: #1d2945;      /* ButtonHot */
+  --active: #3d2d0e;          /* ActiveFill: a chip that is on */
+  --inset: #03040a;           /* Inset */
+  --gold: #dba842;            /* Gold */
+  --gold-bright: #ffdb73;     /* GoldBright */
+  --hairline: rgba(209, 163, 71, 0.78);   /* Hairline */
+  --hairline-dim: rgba(158, 133, 77, 0.42);
+  --divider: rgba(255, 242, 217, 0.14);
+  --parchment: #ede3c7;       /* Parchment: running text */
+  --text: #e4ddca;
+  --dim: #9b9d9f;             /* DimInk */
+  --key-edge: #d6ccb3;        /* KeyEdge */
+  --key-text: #f7f2e6;
+  --meadow: #8cc63e;          /* the flowers' brightest stem green: the foliage accent */
+  --good: #59d952;            /* Good */
+  --refuse: #ff4a2b;          /* Refuse */
+  --shade: rgba(3, 4, 10, 0.62);
+  --font-ui: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Roboto Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --r-panel: 10px;
+  --r-button: 7px;
+  --r-key: 5px;
+  --hair: 1.5px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  background-image: radial-gradient(1200px 600px at 50% -200px, #121a2e 0%, rgba(7, 10, 18, 0) 70%);
+  background-repeat: no-repeat;
+  color: var(--text);
+  font: 400 15px/1.6 var(--font-ui);
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel-solid);
+}
+img { max-width: 100%; display: block; }
+a { color: var(--gold-bright); text-underline-offset: 3px; }
+a:hover { color: var(--parchment); }
+:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; border-radius: 4px; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+code { color: var(--parchment); background: var(--inset); border: 1px solid var(--divider); border-radius: 4px; padding: 0.05em 0.35em; overflow-wrap: anywhere; }
+
+/* ---- top bar */
+.topbar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9;
+  background: rgba(7, 10, 18, 0.92);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--hairline-dim);
+}
+.topbar-inner {
+  max-width: 1200px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 7px;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 9px; text-decoration: none; color: var(--parchment); }
+.brand img { width: 26px; height: auto; }
+.brand b { font-weight: 900; letter-spacing: 0.16em; font-size: 12.5px; color: var(--gold); }
+.brand span { font-size: 12.5px; color: var(--dim); letter-spacing: 0.04em; }
+.pages { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px;
+  border: var(--hair) solid var(--hairline-dim); border-radius: var(--r-button);
+  background: var(--button); color: var(--dim);
+  font-size: 12px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; white-space: nowrap;
+}
+.pill.on { background: var(--active); border-color: var(--hairline); color: var(--gold-bright); }
+a.pill:hover { background: var(--button-hot); color: var(--parchment); }
+.pill .soon { font-size: 10px; color: var(--dim); opacity: 0.8; letter-spacing: 0.04em; text-transform: none; }
+
+/* ---- keycaps and chips */
+.key {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 6px;
+  border: 1.5px solid var(--key-edge); border-radius: var(--r-key);
+  background: var(--button); color: var(--key-text);
+  font: 700 11px/1 var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase;
+  box-shadow: 0 2px 0 rgba(214, 204, 179, 0.22);
+  white-space: nowrap;
+}
+.key.gold { border-color: var(--gold); color: var(--gold-bright); }
+.key.green { border-color: var(--meadow); color: #d7f0b3; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border: 1px solid var(--hairline-dim); border-radius: var(--r-button);
+  background: var(--shade); color: var(--text); font-size: 12.5px; white-space: nowrap;
+}
+.chip b { color: var(--gold); font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; }
+
+/* ---- page column */
+.wrap {
+  max-width: 1200px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 56px;
+  display: grid; gap: 56px;
+}
+section { display: grid; gap: 18px; min-width: 0; }
+.eyebrow {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold);
+  display: flex; align-items: center; gap: 10px;
+}
+.eyebrow::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--hairline-dim), rgba(0,0,0,0)); }
+h1, h2, h3 { margin: 0; text-wrap: balance; color: var(--parchment); }
+h2 { font-size: clamp(22px, 2.6vw, 28px); font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-bright); }
+h3 { font-size: 17px; font-weight: 700; letter-spacing: 0.01em; }
+p { margin: 0; max-width: 70ch; }
+.lede { font-size: 16.5px; color: var(--parchment); }
+.muted { color: var(--dim); }
+
+.panel {
+  background: var(--panel); border: var(--hair) solid var(--hairline); border-radius: var(--r-panel);
+  padding: 18px 20px; min-width: 0;
+}
+.panel.quiet { border-color: var(--hairline-dim); }
+
+/* ---- hero */
+.hero { display: grid; gap: 22px; }
+.hero-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: end; }
+.hero-head .wordmark { width: min(300px, 70vw); height: auto; }
+.title-block { display: grid; gap: 10px; min-width: 0; }
+.title-block h1 {
+  font-size: clamp(34px, 6vw, 60px); font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.02;
+  color: var(--gold-bright);
+  text-shadow: 0 2px 0 #3d2d0e, 0 0 24px rgba(219, 168, 66, 0.18);
+}
+.title-block .sub { font-size: 18px; color: var(--parchment); }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; }
+.hero-shot { position: relative; border: var(--hair) solid var(--hairline); border-radius: var(--r-panel); overflow: hidden; background: var(--inset); }
+.hero-shot img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+.hero-shot .tag { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+.hero-shot .tag .chip { background: rgba(7, 10, 18, 0.78); }
+
+/* ---- rules at a glance */
+.rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.rule { display: grid; gap: 8px; align-content: start; }
+.rule .key { justify-self: start; }
+.rule p { font-size: 14px; }
+
+/* ---- gallery */
+.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.shot { margin: 0; display: grid; gap: 8px; min-width: 0; }
+.shot button {
+  all: unset; cursor: zoom-in; display: block; border: var(--hair) solid var(--hairline-dim); border-radius: var(--r-panel); overflow: hidden; background: var(--inset);
+}
+.shot button:hover { border-color: var(--hairline); }
+.shot button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.shot img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+.shot figcaption { display: grid; gap: 6px; font-size: 13.5px; }
+.shot .tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.shot .what { color: var(--parchment); font-weight: 500; }
+
+dialog.lightbox {
+  border: var(--hair) solid var(--hairline); border-radius: var(--r-panel); padding: 0; background: var(--panel-solid); color: var(--text);
+  max-width: min(96vw, 1680px); width: auto;
+}
+dialog.lightbox::backdrop { background: rgba(3, 4, 10, 0.86); }
+dialog.lightbox img { max-height: 82vh; width: auto; margin: 0 auto; }
+dialog.lightbox .bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; flex-wrap: wrap; }
+dialog.lightbox .bar p { font-size: 13.5px; }
+.close {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px;
+  border: var(--hair) solid var(--hairline); border-radius: var(--r-button); background: var(--button); color: var(--parchment); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.close:hover { background: var(--button-hot); }
+.close:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+
+/* ---- palette */
+.palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.swatches { display: grid; gap: 8px; }
+.sw-row { display: flex; gap: 4px; }
+.sw { flex: 1; height: 46px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.08); }
+.hexes { display: flex; gap: 4px; font-family: var(--font-mono); font-size: 11px; color: var(--dim); }
+.hexes span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.swatches h3 { font-size: 14px; }
+.swatches p { font-size: 12.5px; color: var(--dim); }
+
+/* ---- inventory */
+.inv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.el { display: grid; gap: 10px; align-content: start; }
+.el-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.el-head h3 { margin-right: auto; }
+.el .dots { display: flex; gap: 3px; }
+.el .dots i { width: 14px; height: 14px; border-radius: 3px; display: block; border: 1px solid rgba(255,255,255,0.1); }
+.el dl { margin: 0; display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 5px 12px; font-size: 13.5px; }
+.el dt { color: var(--gold); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; padding-top: 3px; }
+.el dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.group-label { font-size: 12px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); margin-top: 6px; }
+
+/* ---- tables */
+.table-wrap { overflow-x: auto; border: var(--hair) solid var(--hairline-dim); border-radius: var(--r-panel); background: var(--panel); }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--divider); vertical-align: top; }
+th { color: var(--gold); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; background: rgba(7, 10, 18, 0.6); position: sticky; top: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+td.num { text-align: right; white-space: nowrap; }
+td b { color: var(--parchment); font-weight: 500; }
+
+/* ---- do / don't */
+.pairs { display: grid; gap: 10px; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.pair > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 12px 14px; border-radius: var(--r-panel); font-size: 14px; background: var(--panel); }
+.pair .do { border: var(--hair) solid rgba(89, 217, 82, 0.45); }
+.pair .dont { border: var(--hair) solid rgba(255, 74, 43, 0.45); }
+.pair .do .key { border-color: var(--good); color: #c9f5c5; }
+.pair .dont .key { border-color: var(--refuse); color: #ffd1c8; }
+
+/* ---- steps */
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 10px; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; align-items: start; }
+.steps li::before {
+  content: counter(s); display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  border: 1.5px solid var(--key-edge); border-radius: var(--r-key); background: var(--button); color: var(--key-text); font: 700 12px/1 var(--font-ui);
+  box-shadow: 0 2px 0 rgba(214, 204, 179, 0.22);
+}
+.steps li div { display: grid; gap: 4px; min-width: 0; }
+.steps li p { font-size: 14px; }
+
+.notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.flag { border-color: rgba(255, 158, 41, 0.6); }
+.flag .key { border-color: #ff9e29; color: #ffe0b8; }
+
+footer { border-top: 1px solid var(--hairline-dim); padding-top: 18px; display: grid; gap: 8px; font-size: 13px; color: var(--dim); }
+footer p { max-width: none; }
+
+@media (max-width: 980px) {
+  .rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inv, .notes { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .hero-head { grid-template-columns: minmax(0, 1fr); }
+  .hero-head .wordmark { order: -1; width: min(240px, 72vw); }
+  .gallery, .rules, .pair { grid-template-columns: minmax(0, 1fr); }
+  .pages { margin-left: 0; }
+  .el dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .el dd { margin-bottom: 6px; }
+  .wrap { gap: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}
+</style>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top" aria-label="Sovereign Realms Style Guide, top of page">
+      <img src="img/sr-emblem.png" alt="" width="26" height="26">
+      <b>SOVEREIGN REALMS</b>
+      <span>World art style guide</span>
+    </a>
+    <nav class="pages" aria-label="Style guide pages">
+      <span class="pill on" aria-current="page">Foliage 1</span>
+      <span class="pill">Foliage 2 <span class="soon">planned</span></span>
+      <span class="pill">Terrain <span class="soon">planned</span></span>
+      <span class="pill">Water <span class="soon">planned</span></span>
+      <span class="pill">Buildings <span class="soon">planned</span></span>
+      <span class="pill">UI <span class="soon">planned</span></span>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap" id="top">
+
+  <!-- ================================================================ HERO -->
+  <section class="hero" aria-labelledby="page-title">
+    <div class="hero-head">
+      <div class="title-block">
+        <div class="eyebrow">World art · Foliage · Page F1</div>
+        <h1 id="page-title">Foliage Type 1</h1>
+        <p class="sub">The Highcliff Reach foliage: deep natural greens, voxel trees in lobed groves, crossed-card grass in layers with gaps, and small voxel flowers in patches.</p>
+        <div class="meta">
+          <span class="chip"><b>Map</b> Highcliff Reach</span>
+          <span class="chip"><b>Key</b> <span class="mono">highcliff</span></span>
+          <span class="chip"><b>Level</b> <span class="mono">/Game/Maps/L_Highcliff</span></span>
+          <span class="chip"><b>Shots</b> <span class="mono">ue59 @ d4e37392</span></span>
+          <span class="chip"><b>Engine</b> UE 5.9</span>
+        </div>
+      </div>
+      <img class="wordmark" src="img/sr-wordmark.webp" alt="Sovereign Realms" width="560" height="211">
+    </div>
+    <figure class="hero-shot" style="margin:0">
+      <img src="img/ftype1-wide.jpg" alt="Highcliff Reach from over the sea at golden hour: the river valley, groves of broadleaf trees on the meadows, pines climbing the stepped mountain wall behind" width="1600" height="900">
+      <div class="tag">
+        <span class="key gold">Golden</span>
+        <span class="chip">Concept camera · 720 m · 24° down</span>
+      </div>
+    </figure>
+    <p class="lede">Type 1 is the look to reach for on any temperate battle map: a lush, believable meadow that reads as natural at the RTS camera's 120 to 300 m, built from blocky shapes and lit softly. Everything on this page is measured from the map's own build scripts and its baked scatter (178,000 plants, 2,929 trees on 560 × 560 m).</p>
+  </section>
+
+  <!-- ================================================================ RULES AT A GLANCE -->
+  <section aria-labelledby="glance">
+    <div class="eyebrow">The four rules</div>
+    <h2 id="glance">At a glance</h2>
+    <div class="rules">
+      <div class="panel rule">
+        <span class="key gold">Grass</span>
+        <h3>Grass covers the whole map</h3>
+        <p>Build areas included. Grass is left off only water, roads and paths, rock and cliff faces, and the footprints of buildings already placed. Never clear a ring for where buildings might go.</p>
+      </div>
+      <div class="panel rule">
+        <span class="key gold">Shrubs</span>
+        <h3>Darker tufts, never black dots</h3>
+        <p>A shrub is a few shades deeper than the turf it stands in, with a softened, tapered foot that blends into the grass. Shrubs cast no shadow: under a low sun a shrub's shadow reads as a hole from 300 m.</p>
+      </div>
+      <div class="panel rule">
+        <span class="key gold">Style</span>
+        <h3>Richer, natural voxel</h3>
+        <p>Blocky shapes (0.25 m leaf cubes, 1 m grass cards, 3 to 11 cm flower voxels) under soft, realistic light. Natural deep greens warmed by the sun, never neon.</p>
+      </div>
+      <div class="panel rule">
+        <span class="key gold">Layers</span>
+        <h3>Layers with gaps</h3>
+        <p>Short grass, then tall grass, ferns and flowers each in their own patches, with 40 % of open ground left without cards. Plants thin away from paths, water and woods instead of stopping at a line.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ GALLERY -->
+  <section aria-labelledby="shots">
+    <div class="eyebrow">Screenshots</div>
+    <h2 id="shots">In the game</h2>
+    <p class="muted">Taken in a standalone game of <code>ue59</code> at <code>d4e37392</code>, interface hidden, fog of war off. Times are the game's own (<code>vl.Time noon</code>, <code>vl.Time golden</code>). Select a picture to see it full size.</p>
+    <div class="gallery" id="gallery">
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: the valley at golden hour"><img src="img/ftype1-valley-golden.jpg" alt="The valley at golden hour from the Battlefield camera: groves on the terraces, tree lines under the risers and along the river, pines on the mountain shelf" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Golden</span><span class="chip">Battlefield camera · 300 m · 30° down</span></div>
+          <span class="what">The mid view. Lobed groves on the terraces, lines of trees under the risers and along the river, single trees on the open plateaus, and the pine forest on the mountain shelf behind.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: the RTS overview at noon"><img src="img/ftype1-rts300.jpg" alt="RTS overview at noon from 300 metres: broad patches of warm and cool green turf, broadleaf groves, roads and the river" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">RTS · 300 m · 52° down</span></div>
+          <span class="what">The RTS overview. At this height the turf's broad warm and cool patches come from the ground material's lush mask, not from cards. Trees are the only foliage that reads as objects.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: the meadow at golden hour"><img src="img/ftype1-meadow-golden.jpg" alt="Low view across a meadow at golden hour: grass tufts, white flower spikes, a poppy and a shrub, a grove under the cliff behind" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Golden</span><span class="chip">Battle camera · 24 m · 13° down</span></div>
+          <span class="what">An open meadow. Tufts with bare gaps between them, white spikes and a poppy in their own patches, a shrub, and a grove along the foot of the cliff.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: a grove's edge"><img src="img/ftype1-forest-edge.jpg" alt="The edge of a broadleaf grove: voxel crowns, a fringe of tall grass and ferns under the eaves, bluebells in the shade" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">Close oblique · 45 m · 28° down</span></div>
+          <span class="what">A grove's edge. <code>SM_Tree2_C</code> and <code>_D</code> crowns, with a fringe of tall grass and ferns under the eaves and bluebells in the shade.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: the pine slopes"><img src="img/ftype1-pine-slopes.jpg" alt="The mountain shelf: dense voxel pines on every ledge above a pale rock band, a broadleaf at the foot of the cliff" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">Low oblique · 80 m · 22° down</span></div>
+          <span class="what">The forest edge on the slopes. <code>SM_RD_Pine_A..C</code> stand on every ledge above the 7 to 10 m rock band, with broadleaf trees at the cliff's foot.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: vines over a cliff"><img src="img/ftype1-cliff-vines.jpg" alt="A grey rock face with vines hanging from its grassy brink, turf with tall grass and bluebells at its foot, an oak at the right" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">Low oblique · 30 m · 12° down</span></div>
+          <span class="what">Vines and the cliff foot. Vines hang over the brink of every face 1.4 m or taller that has grass on top. The turf runs up to the cliff's foot, with tall grass at the toe.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: shrubs beside a road"><img src="img/ftype1-shrubs-path.jpg" alt="Voxel shrubs on open turf beside a gravel road, poppies and white flowers between them" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">RTS · 24 m · 42° down</span><span class="key" style="border-color:#ff9e29;color:#ffe0b8">Open item</span></div>
+          <span class="what">Shrubs and grass against a road. Grass stops at the road's packed edge, with weeds along the worn margin. These shrubs still cast shadows and stand without a tapered foot; the Type 1 rule is no shadow and a softened foot (see open items).</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: grass at the base"><img src="img/ftype1-town-edge.jpg" alt="The player's base: a watchtower on smooth lawn with no grass tufts, tufted turf and a wheat field beyond the pad's edge" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">RTS · 95 m · 45° down</span><span class="key" style="border-color:#ff9e29;color:#ffe0b8">Open item</span></div>
+          <span class="what">Grass against buildings, as of <code>d4e37392</code>. The ground's grass runs to the watchtower's walls, but no tufts are placed within 2 m of the town pad, so the base sits on a flat lawn. The owner flagged this gap on 9 Dec. Type 1 wants tufts right up to the footprints of placed buildings.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: grass at eye level"><img src="img/ftype1-grass-eye.jpg" alt="Eye-level close-up: pixel-blade grass cards, tall grass, white flower spikes, red poppies and bluebells, oaks and a cliff behind" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">Eye level · 6 m</span></div>
+          <span class="what">Grass close up. Short and tall grass are crossed cards drawn in pixel blades. The white spikes, poppies and bluebells are small voxel models, not cards.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: shade flora at a trunk"><img src="img/ftype1-bluebells.jpg" alt="Bluebells and white flower spikes in the shade at the foot of a voxel oak trunk with ivy" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">Close · 9 m · 38° down</span></div>
+          <span class="what">Shade flora at a trunk. Bluebells and white spikes grow in patches, ivy climbs the trunk, and tall grass grows at the roots.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: poppies"><img src="img/ftype1-poppies.jpg" alt="Red voxel poppies and white flower spikes among grass tufts in full sun" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">Close · 8 m · 40° down</span></div>
+          <span class="what">Poppies in the sun, with white spikes. Each poppy is a red cup of four petals round a dark heart, and they grow in their own patches, never on ledges.</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <button type="button" aria-label="Enlarge: ferns at a grove"><img src="img/ftype1-ferns.jpg" alt="Fern rosettes and tall grass at the edge of a broadleaf grove" width="1600" height="900" loading="lazy"></button>
+        <figcaption>
+          <div class="tags"><span class="key gold">Noon</span><span class="chip">Close · 12 m · 40° down</span></div>
+          <span class="what">Ferns and tall grass at a grove's edge, within 8 m of the trunks.</span>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ================================================================ PALETTE -->
+  <section aria-labelledby="palette">
+    <div class="eyebrow">Colour</div>
+    <h2 id="palette">Palette</h2>
+    <p>Base colours as authored: texture texels and vertex colours after the map's material tints (linear multiply, shown as sRGB). Light, sky and the golden-hour grade change what the screen shows; the last row is measured from the screenshots above.</p>
+    <div class="palette">
+      <div class="panel quiet swatches">
+        <h3>Turf: the ground's grass</h3>
+        <div class="sw-row"><i class="sw" style="background:#2d4e13"></i><i class="sw" style="background:#4d6717"></i><i class="sw" style="background:#777d32"></i></div>
+        <div class="hexes"><span>#2d4e13</span><span>#4d6717</span><span>#777d32</span></div>
+        <p>Cool deep green on wet, wooded and shaded ground (<code>GRASS_TINT</code>); warm yellow-green on sunlit slopes and dry brinks (<code>GRASS_WARM</code>); straw on the driest tufts (<code>GRASS_DRY</code>). Set on <code>MI_Highcliff_Ground</code> with Warm 1.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Grass texture, untinted</h3>
+        <div class="sw-row"><i class="sw" style="background:#4d8224"></i><i class="sw" style="background:#629e2d"></i><i class="sw" style="background:#82bf39"></i></div>
+        <div class="hexes"><span>#4d8224</span><span>#629e2d</span><span>#82bf39</span></div>
+        <p><code>T_RD_grass</code>, 10th / 50th / 90th percentile of its texels. The tints above multiply it.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Grass and fern cards</h3>
+        <div class="sw-row"><i class="sw" style="background:#396713"></i><i class="sw" style="background:#48741f"></i><i class="sw" style="background:#6ba126"></i></div>
+        <div class="hexes"><span>#396713</span><span>#48741f</span><span>#6ba126</span></div>
+        <p>The <code>T_RD_plants</code> atlas times <code>MI_HC_plants</code> Tint (0.64, 0.68, 0.42), a deeper green than the mine test's, then times each tuft's 0.80 to 1.0.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Broadleaf crowns</h3>
+        <div class="sw-row"><i class="sw" style="background:#4f7c5c"></i><i class="sw" style="background:#79a66e"></i><i class="sw" style="background:#aed088"></i><i class="sw" style="background:#e2ee9a"></i></div>
+        <div class="hexes"><span>#4f7c5c</span><span>#79a66e</span><span>#aed088</span><span>#e2ee9a</span></div>
+        <p><code>LEAF_RAMP</code> of the game's trees (<code>trees_tall.py</code>): shade under the canopy to the sunlit top, as vertex colour over the leaf texture.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Pines</h3>
+        <div class="sw-row"><i class="sw" style="background:#1c490e"></i><i class="sw" style="background:#265a13"></i><i class="sw" style="background:#3c7a1b"></i></div>
+        <div class="hexes"><span>#1c490e</span><span>#265a13</span><span>#3c7a1b</span></div>
+        <p><code>T_RD_leaves</code> times the pine tier tint (0.56, 0.74, 0.56), each tier 0.82 to 0.92. The darkest foliage on the map, kept for the high, cold slopes.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Shrubs</h3>
+        <div class="sw-row"><i class="sw" style="background:#285715"></i><i class="sw" style="background:#346b1c"></i><i class="sw" style="background:#518f26"></i></div>
+        <div class="hexes"><span>#285715</span><span>#346b1c</span><span>#518f26</span></div>
+        <p><code>T_RD_leaves</code> times (0.95, 1.0, 0.9) and 0.85 to 1.0. For reference scenes the target is the turf's own tint times 0.60 to 0.80 (and 0.90, 1.0, 0.82), never below linear (0.10, 0.15, 0.055).</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Moss</h3>
+        <div class="sw-row"><i class="sw" style="background:#618523"></i><i class="sw" style="background:#7fa62e"></i><i class="sw" style="background:#98c23a"></i></div>
+        <div class="hexes"><span>#618523</span><span>#7fa62e</span><span>#98c23a</span></div>
+        <p><code>T_RD_moss</code>: the ground's moss layer by water and on the mountain ledges. On rock it is tinted by <code>MI_HC_rock</code> MossTint (0.62, 0.72, 0.5).</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Bark</h3>
+        <div class="sw-row"><i class="sw" style="background:#463121"></i><i class="sw" style="background:#5f452c"></i><i class="sw" style="background:#6a4e34"></i></div>
+        <div class="hexes"><span>#463121</span><span>#5f452c</span><span>#6a4e34</span></div>
+        <p><code>T_RD_bark</code>, used for pine trunks. The game's broadleaf trunks are warmer, with ivy and moss.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Stems and blades</h3>
+        <div class="sw-row"><i class="sw" style="background:#4c8424"></i><i class="sw" style="background:#5f9a2c"></i><i class="sw" style="background:#76b236"></i><i class="sw" style="background:#8cc63e"></i></div>
+        <div class="hexes"><span>#4c8424</span><span>#5f9a2c</span><span>#76b236</span><span>#8cc63e</span></div>
+        <p><code>GREENS</code> in <code>rdassets.py</code>: every flower's stem and leaf blades, times 0.85 to 1.0.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Poppy</h3>
+        <div class="sw-row"><i class="sw" style="background:#c9301c"></i><i class="sw" style="background:#d83a22"></i><i class="sw" style="background:#ee5030"></i><i class="sw" style="background:#2a1c18"></i></div>
+        <div class="hexes"><span>#c9301c</span><span>#d83a22</span><span>#ee5030</span><span>#2a1c18</span></div>
+        <p>Three petal reds and the dark heart.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>Bluebell</h3>
+        <div class="sw-row"><i class="sw" style="background:#3848b0"></i><i class="sw" style="background:#4a5fd0"></i><i class="sw" style="background:#6278e8"></i><i class="sw" style="background:#7f92f0"></i></div>
+        <div class="hexes"><span>#3848b0</span><span>#4a5fd0</span><span>#6278e8</span><span>#7f92f0</span></div>
+        <p>Four bell blues, each bell times 0.9 to 1.0.</p>
+      </div>
+      <div class="panel quiet swatches">
+        <h3>White flower</h3>
+        <div class="sw-row"><i class="sw" style="background:#e8e2ce"></i><i class="sw" style="background:#f6f2e4"></i><i class="sw" style="background:#fffdf2"></i><i class="sw" style="background:#e9d98c"></i></div>
+        <div class="hexes"><span>#e8e2ce</span><span>#f6f2e4</span><span>#fffdf2</span><span>#e9d98c</span></div>
+        <p>Three blossom whites and the pale yellow tip.</p>
+      </div>
+      <div class="panel swatches">
+        <h3>On screen: turf</h3>
+        <div class="sw-row"><i class="sw" style="background:#3f7826"></i><i class="sw" style="background:#4f892c"></i><i class="sw" style="background:#629b34"></i></div>
+        <div class="hexes"><span>#3f7826</span><span>#4f892c</span><span>#629b34</span></div>
+        <div class="sw-row"><i class="sw" style="background:#4a620e"></i><i class="sw" style="background:#5b7610"></i><i class="sw" style="background:#708b12"></i></div>
+        <div class="hexes"><span>#4a620e</span><span>#5b7610</span><span>#708b12</span></div>
+        <p>Measured from the shots (20th / 50th / 80th percentile of brightness). Top: open meadow at noon, RTS 40 m. Bottom: the same kind of meadow at golden hour, battle camera.</p>
+      </div>
+      <div class="panel swatches">
+        <h3>On screen: canopy</h3>
+        <div class="sw-row"><i class="sw" style="background:#043910"></i><i class="sw" style="background:#0b5b13"></i><i class="sw" style="background:#5a951f"></i></div>
+        <div class="hexes"><span>#043910</span><span>#0b5b13</span><span>#5a951f</span></div>
+        <div class="sw-row"><i class="sw" style="background:#002308"></i><i class="sw" style="background:#00360b"></i><i class="sw" style="background:#01470c"></i></div>
+        <div class="hexes"><span>#002308</span><span>#00360b</span><span>#01470c</span></div>
+        <p>Top: broadleaf crowns at noon, from shade to sunlit tops. Bottom: the pine forest at noon. Massed pines go close to black in their own shade, so do not make them any darker.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ INVENTORY -->
+  <section aria-labelledby="inventory">
+    <div class="eyebrow">Inventory</div>
+    <h2 id="inventory">Every element</h2>
+    <p>Counts are from the baked scatter (<code>Saved/Highcliff/scatter.json</code>, 9 Dec 2026). Densities are the scatter rule's things per square metre on undisturbed ground before gaps and thinning (<code>RULES</code> in <code>Tools/redesign/highcliff_bake.py</code>); the map average is the count over the map's 313,600 m².</p>
+    <div class="group-label">Trees</div>
+    <div class="inv">
+      <article class="panel el">
+        <div class="el-head"><h3>Broadleaf trees</h3><span class="dots"><i style="background:#4f7c5c"></i><i style="background:#79a66e"></i><i style="background:#aed088"></i></span><span class="key green">1,365</span></div>
+        <dl>
+          <dt>What</dt><dd>The game's own voxel trees, four kinds: a stout trunk of 12.5 cm voxels with root flares, ivy and moss, and a lobed crown of 25 cm leaf cubes. The owner picked these over the redesign's oaks on 7 Dec.</dd>
+          <dt>Meshes</dt><dd><code>/Game/Voxel/Meshes/SM_Tree2_A..D_Trunk</code> + <code>_Leaves</code> (built by <code>Tools/blender/assets/trees_tall.py</code>)</dd>
+          <dt>Size</dt><dd>A 17 m tall, crown 14 m; B 19 m, 12.5 m; C 11 m, 8.5 m; D 8 m, 4.4 m</dd>
+          <dt>Scale</dt><dd>A 0.75–0.95, B 0.75–0.98, C 0.80–1.15, D 0.80–1.25 (bigger in a grove's middle)</dd>
+          <dt>Mix</dt><dd>A 26, B 19, C 353, D 967. Many small, few large, and the large ones in a grove's middle.</dd>
+          <dt>Grows</dt><dd>Valleys and warm ground: lobed groves (radius 7 to 20 m) in wet hollows, at cliff feet and on banks; lines under cliffs and along water; single trees on open plateaus.</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>Pines</h3><span class="dots"><i style="background:#1c490e"></i><i style="background:#265a13"></i><i style="background:#3c7a1b"></i></span><span class="key green">1,564</span></div>
+        <dl>
+          <dt>What</dt><dd>A conifer of the high slopes: a straight stepped trunk and 5 to 7 tiers of dark 37.5 cm leaf heaps narrowing to a spire.</dd>
+          <dt>Meshes</dt><dd><code>/Game/Redesign/Meshes/SM_RD_Pine_A..C_Trunk</code> + <code>_Leaves</code> (<code>hcassets.build_pine</code>)</dd>
+          <dt>Size</dt><dd>A 11.5 m, crown 6.5 m; B 9.3 m, 5 m; C 14.8 m, 7.5 m</dd>
+          <dt>Scale</dt><dd>0.8–1.2</dd>
+          <dt>Mix</dt><dd>A 379, B 1,153, C 32 (C only where a grove is deepest)</dd>
+          <dt>Grows</dt><dd>Wherever the <code>cold</code> field wins: high ground (24 to 40 m and up), the mountain shelf and shaded slopes facing away from the sun. Pines stand on every ledge wide enough to stand on, up to 110 m.</dd>
+        </dl>
+      </article>
+    </div>
+
+    <div class="group-label">Shrubs</div>
+    <div class="inv">
+      <article class="panel el">
+        <div class="el-head"><h3>Shrubs</h3><span class="dots"><i style="background:#285715"></i><i style="background:#346b1c"></i><i style="background:#518f26"></i></span><span class="key green">793</span></div>
+        <dl>
+          <dt>What</dt><dd>A cube bush: two or three eroded heaps of 25 cm leaf cubes, darker underneath and inside.</dd>
+          <dt>Meshes</dt><dd><code>/Game/Redesign/Meshes/SM_RD_Bush_A</code> (2 heaps), <code>SM_RD_Bush_B</code> (3 heaps); material slot <code>leaves</code></dd>
+          <dt>Size</dt><dd>A 2.3 × 1.8 m, 1.2 m tall; B 2.7 × 2.0 m, 1.3 m tall</dd>
+          <dt>Scale</dt><dd>0.6–1.0, tint 0.82–1.0, sunk 5 cm</dd>
+          <dt>Density</dt><dd>0.006 per m² of open undisturbed ground (0.0025 map average)</dd>
+          <dt>Grows</dt><dd>Open turf only: never on a ledge, at least 2 m from a face's toe and from a brink, off paths.</dd>
+          <dt>Rule</dt><dd>A darker tuft in the turf, never a black dot. Give it a softened, tapered foot (a low, wide slab coloured halfway to the turf) and no shadow. The reference version is <code>Tools/refscenes/refland.py bushes()</code>.</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>Weeds and fringe tufts</h3><span class="dots"><i style="background:#48741f"></i><i style="background:#6ba126"></i></span><span class="key green">486</span></div>
+        <dl>
+          <dt>What</dt><dd>Small tufts and a crossed weed card along the broken edge of worn ground, where the grass is coming back.</dd>
+          <dt>Meshes</dt><dd><code>SM_RD_Weed</code>, with smaller <code>SM_RD_Grass_A</code> / <code>_C</code></dd>
+          <dt>Scale</dt><dd>0.5–0.9, tint 0.78–0.95</dd>
+          <dt>Density</dt><dd>0.3 per m², along the margin where the grass weight is about 0.42</dd>
+          <dt>Grows</dt><dd>Road and yard margins, the edge of worn dirt.</dd>
+        </dl>
+      </article>
+    </div>
+
+    <div class="group-label">Grasses and ferns</div>
+    <div class="inv">
+      <article class="panel el">
+        <div class="el-head"><h3>Short grass</h3><span class="dots"><i style="background:#396713"></i><i style="background:#48741f"></i><i style="background:#6ba126"></i></span><span class="key green">140,083</span></div>
+        <dl>
+          <dt>What</dt><dd>Two to four pairs of crossed 1 m pixel cards (32 × 32 texels; blades 5 to 14 texels), swaying 0.6.</dd>
+          <dt>Meshes</dt><dd><code>/Game/Redesign/Meshes/SM_RD_Grass_A..C</code>; material <code>/Game/Redesign/Highcliff/MI_HC_plants</code> (of <code>M_RD_Plant</code>, masked, two-sided)</dd>
+          <dt>Size</dt><dd>About 1 × 1 m, 0.7–1.0 m tall before scale</dd>
+          <dt>Scale</dt><dd>0.7–1.25, tint 0.80–1.0, sunk 2 cm</dd>
+          <dt>Density</dt><dd>1.3 per m² of undisturbed ground, 1.8× on a ledge's brink; 0.45 map average</dd>
+          <dt>Grows</dt><dd>All undisturbed turf outside the gaps. It is thinned with distance from paths, water and woods: kept with chance 0.35 + 0.65 × nearness.</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>Tall grass</h3><span class="dots"><i style="background:#48741f"></i><i style="background:#6ba126"></i><i style="background:#777d32"></i></span><span class="key green">16,374</span></div>
+        <dl>
+          <dt>What</dt><dd>Three pairs of crossed cards with longer blades, full sway.</dd>
+          <dt>Meshes</dt><dd><code>SM_RD_TallGrass_A</code>, <code>_B</code></dd>
+          <dt>Scale</dt><dd>0.8–1.3, tint 0.82–1.0</dd>
+          <dt>Density</dt><dd>0.35 per m² where it grows; 0.052 map average</dd>
+          <dt>Grows</dt><dd>At the toes of faces, at the brinks of ledges, round trees, and in patches of its own.</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>Ferns</h3><span class="dots"><i style="background:#396713"></i><i style="background:#48741f"></i></span><span class="key green">7,727</span></div>
+        <dl>
+          <dt>What</dt><dd>A rosette of frond cards leaning out from the root, the outer fronds lower: 9 fronds on A, 7 on B.</dd>
+          <dt>Meshes</dt><dd><code>SM_RD_Fern_A</code>, <code>_B</code></dd>
+          <dt>Size</dt><dd>1.8 m across, 1.0 m tall</dd>
+          <dt>Scale</dt><dd>0.7–1.35, tint 0.84–1.0, sunk 3 cm</dd>
+          <dt>Density</dt><dd>0.14 per m² where it grows; 0.025 map average</dd>
+          <dt>Grows</dt><dd>In shade and shelter, at cliff toes, and within 8 m of a trunk.</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>Turf (the ground's grass)</h3><span class="dots"><i style="background:#2d4e13"></i><i style="background:#4d6717"></i><i style="background:#777d32"></i></span><span class="key green">Everywhere</span></div>
+        <dl>
+          <dt>What</dt><dd>The grass surface of the one ground material, in 25 cm mask texels. It is what the RTS camera sees from 300 m, and what fills the gaps between cards.</dd>
+          <dt>Material</dt><dd><code>/Game/Redesign/Materials/M_RD_Ground</code> → <code>/Game/Redesign/Highcliff/MI_Highcliff_Ground</code>; textures <code>T_RD_grass</code>, <code>T_RD_bank</code> (risers: a turf lip of 2 to 4 texels over soil)</dd>
+          <dt>Colour</dt><dd>The lush mask (<code>T_Highcliff_MaskB</code> G) sets warmth: 0 dry and sunlit, 1 cool and deep. Straw tufts appear where it is driest.</dd>
+          <dt>Grows</dt><dd>Every texel starts as grass. Moss, dirt, path, gravel and cobble take it over with a broken edge of whole texels, never a blend.</dd>
+        </dl>
+      </article>
+    </div>
+
+    <div class="group-label">Flowers</div>
+    <div class="inv">
+      <article class="panel el">
+        <div class="el-head"><h3>Bluebells</h3><span class="dots"><i style="background:#3848b0"></i><i style="background:#4a5fd0"></i><i style="background:#7f92f0"></i></span><span class="key green">6,426</span></div>
+        <dl>
+          <dt>What</dt><dd>A voxel model: a stem that arches over with 3 or 4 bells of 7.5 cm hanging down the side it leans to, and two blades at the foot. Clumps of 2 (A) or 3 (B).</dd>
+          <dt>Meshes</dt><dd><code>SM_RD_Bluebell_A</code>, <code>_B</code> (slot <code>paint</code>: the colour is the vertex tint)</dd>
+          <dt>Size</dt><dd>About 0.5 × 0.5 m clump, 0.5 m tall</dd>
+          <dt>Scale</dt><dd>0.75–1.2</dd>
+          <dt>Density</dt><dd>0.33 per m² inside its patches (0.11 × 3); 1.7× on ledges, up to 2.6× more at a brink</dd>
+          <dt>Grows</dt><dd>In its own patches (noise 0.52 to 0.7), most in shade and under trees.</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>White flowers</h3><span class="dots"><i style="background:#f6f2e4"></i><i style="background:#e9d98c"></i></span><span class="key green">4,371</span></div>
+        <dl>
+          <dt>What</dt><dd>An upright spike 42 to 72 cm tall, set with 4 to 6 white blossoms that get smaller towards a pale yellow tip.</dd>
+          <dt>Meshes</dt><dd><code>SM_RD_WhiteFlower_A</code>, <code>_B</code></dd>
+          <dt>Scale</dt><dd>0.75–1.2</dd>
+          <dt>Density</dt><dd>0.21 per m² inside its patches (0.07 × 3), with the same ledge boost as bluebells</dd>
+          <dt>Grows</dt><dd>Patches anywhere on undisturbed turf, sun or shade.</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>Poppies</h3><span class="dots"><i style="background:#d83a22"></i><i style="background:#ee5030"></i><i style="background:#2a1c18"></i></span><span class="key green">1,711</span></div>
+        <dl>
+          <dt>What</dt><dd>A thin stem 38 to 62 cm tall, with a cup of four red petals (11.5 × 10 cm) round a dark heart and a blade at the foot.</dd>
+          <dt>Meshes</dt><dd><code>SM_RD_Poppy_A</code>, <code>_B</code></dd>
+          <dt>Scale</dt><dd>0.8–1.2</dd>
+          <dt>Density</dt><dd>0.15 per m² inside its patches (0.05 × 3)</dd>
+          <dt>Grows</dt><dd>Sunny ground only, in patches, never on a ledge. The rarest flower: keep it an accent.</dd>
+        </dl>
+      </article>
+    </div>
+
+    <div class="group-label">Climbers and ground cover</div>
+    <div class="inv">
+      <article class="panel el">
+        <div class="el-head"><h3>Vines</h3><span class="dots"><i style="background:#48741f"></i><i style="background:#6ba126"></i></span><span class="key green">311</span></div>
+        <dl>
+          <dt>What</dt><dd>A curtain card hanging from a ledge: 1 m wide, 1.0 m (A) or 0.7 m (B) long, fading at the bottom.</dd>
+          <dt>Meshes</dt><dd><code>SM_RD_Vine_A</code>, <code>_B</code>, baked into <code>SM_Highcliff_Vines_*</code> chunks of 80 m (no shadow, culled at 170 m)</dd>
+          <dt>Scale</dt><dd>0.8–1.5 × (1 + face height / 10), at most 2×</dd>
+          <dt>Grows</dt><dd>Over the top of every face 1.4 m or taller that has grass on top (<code>highcliff_bake.vines_and_lips</code>).</dd>
+        </dl>
+      </article>
+      <article class="panel el">
+        <div class="el-head"><h3>Moss</h3><span class="dots"><i style="background:#618523"></i><i style="background:#7fa62e"></i><i style="background:#98c23a"></i></span><span class="key green">Layer</span></div>
+        <dl>
+          <dt>What</dt><dd>A ground layer (<code>MaskB</code> R) and a coat on stone. It is not a mesh.</dd>
+          <dt>Where</dt><dd>Within 7 m of water (river and lake banks, by noise), and on the mountain ledges with scree and little grass. On rock it sits on block tops, in shade and at the foot of faces (<code>rock_facing</code>), never on the pale sea cliffs.</dd>
+          <dt>Material</dt><dd><code>T_RD_moss</code>; on rock, <code>MI_HC_rock</code> MossTint (0.62, 0.72, 0.5)</dd>
+        </dl>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================================================================ NUMBERS TABLE -->
+  <section aria-labelledby="numbers">
+    <div class="eyebrow">Numbers</div>
+    <h2 id="numbers">Scale, density and draw</h2>
+    <p>Plants are handed to the level's <code>AVLForest</code> as instances (cleared under a new building). Their sway is switched off beyond 60 m. Shadow and draw distance are set per kind in <code>build_highcliff.py</code> (<code>CULL</code>, <code>NO_SHADOW</code>).</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Foliage numbers table">
+      <table>
+        <thead>
+          <tr><th>Element</th><th>Kinds</th><th>Height</th><th>Scale</th><th class="num">Count</th><th class="num">Rule / m²</th><th class="num">Map avg</th><th class="num">Drawn to</th><th>Shadow</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><b>Broadleaf</b></td><td>Tree2 A–D</td><td>8–19 m</td><td>0.75–1.25</td><td class="num">1,365</td><td class="num">grove</td><td class="num">43.5 / ha</td><td class="num">always</td><td>yes</td></tr>
+          <tr><td><b>Pine</b></td><td>Pine A–C</td><td>9.3–14.8 m</td><td>0.8–1.2</td><td class="num">1,564</td><td class="num">grove</td><td class="num">49.9 / ha</td><td class="num">always</td><td>yes</td></tr>
+          <tr><td><b>Shrub</b></td><td>Bush A, B</td><td>1.2–1.3 m</td><td>0.6–1.0</td><td class="num">793</td><td class="num">0.006</td><td class="num">0.0025</td><td class="num">400 m</td><td>yes now, <b>none</b> wanted</td></tr>
+          <tr><td><b>Short grass</b></td><td>Grass A–C</td><td>0.7–1.0 m</td><td>0.7–1.25</td><td class="num">140,083</td><td class="num">1.3</td><td class="num">0.45</td><td class="num">110 m</td><td>none</td></tr>
+          <tr><td><b>Tall grass</b></td><td>TallGrass A, B</td><td>0.8–1.05 m</td><td>0.8–1.3</td><td class="num">16,374</td><td class="num">0.35</td><td class="num">0.052</td><td class="num">150 m</td><td>none</td></tr>
+          <tr><td><b>Weeds</b></td><td>Weed + small grass</td><td>about 1 m</td><td>0.5–0.9</td><td class="num">486</td><td class="num">0.3</td><td class="num">0.0015</td><td class="num">110 m</td><td>none</td></tr>
+          <tr><td><b>Fern</b></td><td>Fern A, B</td><td>1.0 m</td><td>0.7–1.35</td><td class="num">7,727</td><td class="num">0.14</td><td class="num">0.025</td><td class="num">170 m</td><td>none</td></tr>
+          <tr><td><b>Bluebell</b></td><td>Bluebell A, B</td><td>0.5 m</td><td>0.75–1.2</td><td class="num">6,426</td><td class="num">0.33 in patch</td><td class="num">0.020</td><td class="num">170 m</td><td>none</td></tr>
+          <tr><td><b>White flower</b></td><td>WhiteFlower A, B</td><td>0.42–0.72 m</td><td>0.75–1.2</td><td class="num">4,371</td><td class="num">0.21 in patch</td><td class="num">0.014</td><td class="num">170 m</td><td>none</td></tr>
+          <tr><td><b>Poppy</b></td><td>Poppy A, B</td><td>0.38–0.62 m</td><td>0.8–1.2</td><td class="num">1,711</td><td class="num">0.15 in patch</td><td class="num">0.0055</td><td class="num">170 m</td><td>none</td></tr>
+          <tr><td><b>Vine</b></td><td>Vine A, B (baked)</td><td>0.7–1.0 m long</td><td>0.8–3.0</td><td class="num">311</td><td class="num">per face</td><td class="num">n/a</td><td class="num">170 m</td><td>none</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">Spacing: plants are tried on a 25 cm grid with ±11 cm jitter; trees on a 4.6 m jittered grid, so neighbouring trunks stand about 3 to 6 m apart inside a grove. Map: 560 × 560 m (313,600 m²), 178 k plants and 2,929 trees in all.</p>
+  </section>
+
+  <!-- ================================================================ WHERE IT GROWS -->
+  <section aria-labelledby="where">
+    <div class="eyebrow">Placement</div>
+    <h2 id="where">Where it grows</h2>
+    <p>Every rule is a density times fields from 0 to 1, so a map can turn each one up or down. The fields come from the landform: moisture (hollows and nearness to water), the slope's aspect to the noon sun, shade at the foot of faces, ledges and brinks, and distance to trunks, paths and water.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Where each element grows">
+      <table>
+        <thead><tr><th>Layer</th><th>Grows on</th><th>Kept off</th><th>Source</th></tr></thead>
+        <tbody>
+          <tr><td><b>Turf</b></td><td>Every ground texel to begin with: plateaus, meadows, terraces, banks, build areas, the tops of risers (a turf lip on every face)</td><td>Water, roads and paths, gravel and cobble, worn dirt, bare rock faces, placed buildings' footprints</td><td><code>rddress.ground_layers</code></td></tr>
+          <tr><td><b>Groves</b></td><td>A 30 m lattice of candidate centres. A grove takes hold where the land suits it: wet hollows, cliff feet, river banks 3 to 30 m from water, the mountain shelf. Lobed, 7 to 20 m across.</td><td>Within 60 to 110 m of a base's centre (thinning), slopes over 0.5 to 1.2, steps over 0.5 m</td><td><code>highcliff_bake.ecology</code></td></tr>
+          <tr><td><b>Tree lines and lone trees</b></td><td>Lines along cliff feet and river banks (in noise patches); rare single trees on open plateaus (where a 3.2 m noise tops 0.952)</td><td>The same hard ground as groves</td><td><code>ecology</code> <code>lines</code>, <code>lone</code></td></tr>
+          <tr><td><b>Pine or broadleaf</b></td><td>Pine where <code>cold</code> wins: ground from 24 to 40 m and up, the mountain shelf, shaded slopes above 14 m. Broadleaf elsewhere.</td><td>Pines stop at 110 m (snow from 118 m)</td><td><code>place_trees</code></td></tr>
+          <tr><td><b>Short grass</b></td><td>Undisturbed turf (grass weight 0.45 to 0.8 and up), denser at the brink of a ledge</td><td>The 40 % gaps (3.2 m noise), worn ground, steps (3 × 3 cells must lie within 20 cm)</td><td><code>rddress.scatter</code></td></tr>
+          <tr><td><b>Tall grass</b></td><td>Toes of faces, brinks, round trees, its own patches</td><td>Gaps, paths</td><td><code>scatter</code> <code>tall</code></td></tr>
+          <tr><td><b>Ferns</b></td><td>Shade, shelter, toes, within 8 m of a trunk</td><td>Open sun far from trees</td><td><code>scatter</code> <code>fern</code></td></tr>
+          <tr><td><b>Flowers</b></td><td>Bluebells in shade and under trees; white spikes anywhere; poppies in sun. Each kind in its own noise patches. Ledges carry 1.7× more, and their brinks up to 2.6× again, because that is what the player sees from below.</td><td>Poppies never on ledges; flowers in the gaps</td><td><code>scatter</code> <code>blue</code>, <code>white</code>, <code>poppy</code></td></tr>
+          <tr><td><b>Shrubs</b></td><td>Open undisturbed turf</td><td>Ledges, within 2 m of a toe or brink, paths</td><td><code>scatter</code> <code>bush</code></td></tr>
+          <tr><td><b>Nothing at all</b></td><td></td><td>Bases' build pads (as of <code>d4e37392</code>, see open items), paths ±3.5 m, river bed, water within 1.5 m, mine yards (22 m), bridge ends (10 m), Keep Rock's top, beaches; 1 m clear of every prop's keep-out</td><td><code>ecology</code> <code>hard</code>, <code>dress</code> <code>allow</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================================================================ DO / DON'T -->
+  <section aria-labelledby="dodont">
+    <div class="eyebrow">Judgement</div>
+    <h2 id="dodont">Do and don't</h2>
+    <div class="pairs">
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Run grass tufts across build areas and right up to the walls of buildings already placed. Plants under a new building are cleared when it goes up.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Clear a ring round a town or a likely build site. A bare lawn round a base reads as unfinished.</p></div>
+      </div>
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Make shrubs 60 to 80 % of the turf's own tint, with a wide low foot coloured halfway to the turf, and no shadow.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Use near-black shrub greens or let shrubs cast shadows. Under a low sun each one becomes a black dot from 300 m.</p></div>
+      </div>
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Lay plants in layers with gaps: 40 % of open turf without cards, each flower kind in its own patches.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Spread an even carpet of cards, or sprinkle single flowers evenly over the map.</p></div>
+      </div>
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Keep greens deep and natural: cool where it is wet and shaded, warm yellow-green on sunny slopes, straw where it is driest.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Push saturation. Highcliff's first-pass grass tint took the red and blue out of the texture and read neon.</p></div>
+      </div>
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Model flowers as small voxel models (stems with thickness, 3 to 11 cm voxels) that look right from every side.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Draw flowers on flat cards. The owner found them "too two-dimensional" (7 Dec).</p></div>
+      </div>
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Sort trees by climate: pines high, cold and in shade; broadleaf in the valleys; the biggest trees in a grove's middle.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Mix kinds at random or space trees evenly. Groves are lobed clumps, lines and singles.</p></div>
+      </div>
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Keep every trunk 1 m clear of a prop's keep-out, and set a plant only where the 3 × 3 cells round it lie within 20 cm.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Let a tree grow through a boat, a boulder or a signpost, or put a plant astride a slab step, where it hangs or sinks.</p></div>
+      </div>
+      <div class="pair">
+        <div class="do"><span class="key">Do</span><p>Thin plants gradually with distance from paths, water and woods, and let the ground's grass carry the far view.</p></div>
+        <div class="dont"><span class="key">Don't</span><p>Stop grass at a hard line or a cull distance. Fade it instead.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ REPRODUCE -->
+  <section aria-labelledby="reproduce">
+    <div class="eyebrow">Recipe</div>
+    <h2 id="reproduce">Putting Type 1 on a new map</h2>
+    <p>The order the Highcliff build runs in. Each step names the code to copy or call. Map-specific numbers (heights, pad positions) come from the new map's own plan.</p>
+    <ol class="steps">
+      <li><div><h3>Ground</h3><p>Use <code>M_RD_Ground</code> with an instance of the map's own, Warm 1, and Highcliff's <code>GRASS_TINT</code> (0.24, 0.25, 0.28), <code>GRASS_WARM</code> (0.6, 0.4, 0.33) and <code>GRASS_DRY</code> (1.5, 0.6, 1.2). Bake the lush mask from moisture and sun so the turf has broad warm and cool patches (<code>highcliff_bake.layers</code>).</p></div></li>
+      <li><div><h3>Ecology fields</h3><p>Compute moisture, sun-facing, foot-of-cliff, <code>cold</code> and the <code>hard</code> mask (pads of placed buildings, paths, water, yards, bridge ends) as <code>highcliff_bake.ecology</code> does. Groves go on a 30 m lattice, with lines along cliff feet and banks and rare single trees on the plateaus.</p></div></li>
+      <li><div><h3>Trees</h3><p>Use <code>place_trees</code>: a 4.6 m jittered grid kept where the tree field allows, with trunks 1 m clear of props. Pines go where it is cold and <code>SM_Tree2_A..D</code> elsewhere, sized by depth in the grove.</p></div></li>
+      <li><div><h3>Undergrowth</h3><p>Call <code>rddress.scatter</code> chunk by chunk with Highcliff's <code>RULES</code>: grass 1.3, tall grass 0.35, fern 0.14, bluebell 0.11, poppy 0.05, white 0.07, weed 0.3, bush 0.006, ledge flowers 1.7, gap 0.4. Then thin plants away from paths, water and woods as <code>highcliff_bake.dress</code> does.</p></div></li>
+      <li><div><h3>Grass everywhere</h3><p>The <code>allow</code> mask excludes only water, roads and paths, rock and cliff faces, and placed buildings' footprints. Do not exclude build pads or town areas (Highcliff still does at <code>d4e37392</code>).</p></div></li>
+      <li><div><h3>Vines and moss</h3><p>Add vines over faces 1.4 m and taller with grass on top (<code>vines_and_lips</code>), moss by the water and on high ledges, and moss on rock tops and in shade.</p></div></li>
+      <li><div><h3>Into the level</h3><p>Hand everything to <code>AVLForest</code> with the cull distances above (grass 110 m, tall grass 150 m, ferns and flowers 170 m, shrubs 400 m). No shadow on grass, weeds, ferns, flowers <em>and shrubs</em>. Assign <code>MI_HC_plants</code> (or the map's own copy) to the <code>plants</code> slot, and turn sway off beyond 60 m.</p></div></li>
+      <li><div><h3>Judge it</h3><p>Run <code>Tools/look_harness.py &lt;map&gt;</code> at the RTS rows (40, 120, 300, 500 m) at noon and golden hour, and compare against this page and Highcliff. Run <code>Tools/redesign/prop_audit.py</code> and a close-up pass for floating or clipping plants before handover.</p></div></li>
+    </ol>
+  </section>
+
+  <!-- ================================================================ PER-MAP NOTES -->
+  <section aria-labelledby="permap">
+    <div class="eyebrow">Per map</div>
+    <h2 id="permap">Map notes and open items</h2>
+    <div class="notes">
+      <div class="panel quiet">
+        <div class="el-head" style="margin-bottom:8px"><h3>Lanternwick Falls</h3><span class="key">Density</span></div>
+        <p>Uses less vegetation overall: about 40 % fewer trees, bushes, grass and flowers, thinned at the source (commit <code>bd4f33d5</code>). This is a per-map density setting, not part of Type 1: the kinds, colours and placement rules stay the same.</p>
+      </div>
+      <div class="panel quiet">
+        <div class="el-head" style="margin-bottom:8px"><h3>Other maps</h3><span class="key">Density</span></div>
+        <p>Use Type 1 at Highcliff's density unless the brief asks for more or less. Scale the <code>RULES</code> numbers together, not one kind on its own, so the layers keep their proportions: about 8 short tufts for every tall one, 18 for every fern, and 80 for every poppy clump.</p>
+      </div>
+      <div class="panel flag">
+        <div class="el-head" style="margin-bottom:8px"><h3>Open: grass round the bases</h3><span class="key">Open item</span></div>
+        <p>At <code>d4e37392</code>, <code>highcliff_bake.dress</code> removes plants within 2 m of each town pad, which leaves the bases on bare lawn (see the base screenshot). A grass-coverage fix for the new-gen maps is in progress; take this page's screenshots again once it lands.</p>
+      </div>
+      <div class="panel flag">
+        <div class="el-head" style="margin-bottom:8px"><h3>Open: Highcliff's shrubs</h3><span class="key">Open item</span></div>
+        <p>Highcliff's <code>SM_RD_Bush_A/B</code> still cast shadows (<code>NO_SHADOW</code> in <code>build_highcliff.py</code> leaves out <code>SM_RD_Bush</code>) and have no tapered foot. The reference scenes already follow the rule (<code>fe710723</code>, <code>refland.bushes</code>); bring Highcliff in line.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p><b style="color:var(--gold)">Sovereign Realms</b> · World art style guide · Page F1, Foliage Type 1 · 10 Dec 2026</p>
+    <p>Screenshots: branch <code>ue59</code> at <code>d4e37392</code>, a standalone game (<code>-game</code>, 1920 × 1080, scaled to 1600), with <code>vl.Shot</code> and no interface. Sources: <code>Docs/UE59/HIGHCLIFF.md</code>, <code>Docs/UE59/REDESIGN_LOOK.md</code>, <code>Tools/redesign/highcliff_bake.py</code>, <code>rddress.py</code>, <code>rdassets.py</code>, <code>hcassets.py</code>, <code>build_highcliff.py</code>, <code>Tools/blender/assets/trees_tall.py</code>, <code>Tools/refscenes/refland.py</code>, <code>Saved/Highcliff/scatter.json</code>.</p>
+    <p>Later pages (Foliage Type 2, terrain, water, buildings, UI) follow the same order: rules at a glance, screenshots, palette, inventory, numbers, placement, do and don't, recipe, map notes.</p>
+  </footer>
+</main>
+
+<dialog class="lightbox" id="lightbox" aria-label="Screenshot, full size">
+  <img id="lb-img" src="" alt="">
+  <div class="bar">
+    <p id="lb-cap"></p>
+    <button class="close" id="lb-close" type="button">Close <span class="key">Esc</span></button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  var dlg = document.getElementById("lightbox");
+  var img = document.getElementById("lb-img");
+  var cap = document.getElementById("lb-cap");
+  if (!dlg || typeof dlg.showModal !== "function") return;
+  document.querySelectorAll(".shot button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var i = b.querySelector("img");
+      img.src = i.currentSrc || i.src;
+      img.alt = i.alt;
+      var w = b.closest("figure").querySelector(".what");
+      cap.textContent = w ? w.textContent : i.alt;
+      dlg.showModal();
+    });
+  });
+  document.getElementById("lb-close").addEventListener("click", function () { dlg.close(); });
+  dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+})();
+</script>
