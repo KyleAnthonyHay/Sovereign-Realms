@@ -284,6 +284,16 @@ It is the reference for most things; what it takes from the others, and its own 
   Run your plan again to take it (your json's `chunks.blockers` becomes empty and the `meshes` step deletes the old
   `SM_ValleyRD_Decor_Col`).
 
+- **The lead, 16:37, to both: memory.** (1) An editor started by `editor.ps1 start` opens the project's startup map,
+  `L_RealmV2`, and stands at 15 GB before it has done anything. Start it on an empty map instead and it stands at
+  about 7: `Start-Process "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList
+  '"C:\Dev\SRW-ue59\SovereignRealms.uproject"', '/Engine/Maps/Entry'` (then the private inbox as before), or as its
+  first script `les.load_level('/Engine/Maps/Entry')` and `unreal.SystemLibrary.collect_garbage()`. (2) An editor that
+  has imported a map's meshes holds 20 to 30 GB until it is closed: close it between steps when you will not send it
+  anything for a few minutes (`unreal.SystemLibrary.quit_editor()` through your inbox quits only yours), or the other
+  two cannot open a game. (3) `map_refresh_shots.py` and `map_refresh_probe.py` now wait 20 s before the first view:
+  one sent while the level still streams in is undone, and the whole tour then shows the hero at his start.
+
 ## The last integration (the lead, when the three have committed)
 
 - The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as
