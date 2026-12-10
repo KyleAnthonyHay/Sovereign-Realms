@@ -149,6 +149,14 @@ public:
 	void SetStatsSearch(const FString& Text);
 	/** vl.Stats <troops|buildings> [filter] [entry] [level]: the Stats screen's tab, filter chip, picked entry and level (tests). */
 	void SetStatsView(int32 Tab, int32 Filter, int32 Pick, int32 Level);
+	/** The enlarged map view is up (a menu's map picture clicked: VLHUDMapView.cpp). */
+	bool IsMapViewOpen() const { return MapViewMap != INDEX_NONE; }
+	/** H, the minimap's enlarge chip: the in-game map enlarged over the view, or put away (VLHUDMapView.cpp). */
+	void ToggleBigMap();
+	bool IsBigMapOpen() const { return bBigMap; }
+	/** vl.MapPic <map key>|close|minimap|joincard <map key>|off (tests): the enlarged view of that map, closed; the big
+	 *  in-game map; Multiplayer's joining-by-code card shown for that map as if its code had been found, or not. */
+	void TestMapPic(const TArray<FString>& Args);
 
 private:
 	enum class EConfirm : uint8 { Restart, MainMenu, Quit };
@@ -319,7 +327,8 @@ private:
 	void DrawTopBar();
 	float DrawHints(float Y);
 	void DrawAlerts(float Y);
-	void DrawMinimap(const FBox2D& Box);
+	/** The minimap in Box; bBig: the enlarged one (DrawBigMap): its own button id, larger marks, and no enlarge chip. */
+	void DrawMinimap(const FBox2D& Box, bool bBig = false);
 	/** The panel from X rightwards, Room wide at most (up to the platoon panel), its bottom edge at Bottom. */
 	void DrawSelectionPanel(float X, float Bottom, float Room);
 	/** The troop ships (VLTroopShipHUD.cpp): a plate over each of the player's that says who is aboard; true if one
@@ -523,10 +532,44 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> PortraitAtlas;
 	/** Each map's sky-view picture (VLMaps::ThumbObjectPath; null: none taken yet), by map index. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> MapThumbs;
-	/** (2026-12-10) A map's picture filling Box: cropped about its centre to the box's shape (never stretched), in a thin
-	 *  Edge; a map without one (INDEX_NONE, no picture taken, or still loading) a neutral plate with the castle sign.
-	 *  Lit < 1 dims it (a card neither chosen nor hovered). The New Game, Multiplayer and Load Game cards share it. */
+	/** (2026-12-10) A map's picture in Box, in a thin Edge: the WHOLE picture, never cropped (a box of another shape than
+	 *  the picture's shows it centred, the rest the panels' inset); a map without one (INDEX_NONE, or no picture taken)
+	 *  a neutral plate with the castle sign. Lit < 1 dims it (a card neither chosen nor hovered). Every menu's map
+	 *  picture and the enlarged view are drawn by it. */
 	void DrawMapThumb(int32 Map, const FBox2D& Box, float Lit = 1.f, const FLinearColor& Edge = FLinearColor(0.f, 0.f, 0.f, 0.6f));
+	/** A map's picture texture: the background load's (BeginPlay), or, when a menu is drawn before that has brought it,
+	 *  loaded there and then (once a map): a card never shows its plate for a picture the game has. */
+	UTexture2D* MapThumb(int32 Map);
+	TArray<bool> MapThumbTried;
+	// ---- the enlarged map view (VLHUDMapView.cpp; the owner, 2026-12-10: "we should have been able to click the map,
+	// and it would get bigger"). Every menu's map picture is a button of its own (MapPicButton, registered BEFORE the
+	// button of the card it lies on, so a press on the picture never also chooses, loads or starts anything): it opens
+	// the picture whole at up to 80% of the view with the map's name, section, size, players and note. Esc, a click
+	// outside, its close button or CLOSE put it away; CHOOSE THIS MAP (New Game, the multiplayer host) picks the map.
+	FBtn MapPicButton(int32 Map, const FBox2D& Box, uint32 Id);
+	/** The picture of a MapPicButton: DrawMapThumb, a touch brighter under the pointer, and the enlarge sign at its corner
+	 *  (faint while the card is hovered, bright on the picture). */
+	void DrawMapPicture(int32 Map, const FBox2D& Box, const FBtn& Pic, bool bCardHover, float Lit, const FLinearColor& Edge);
+	/** The enlarge sign: four corner ticks in a small dark chip at Box's top right; Hot 0..1. */
+	void EnlargeSign(const FBox2D& Box, float Hot, float Alpha = 1.f);
+	/** Where EnlargeSign puts its chip in Box (the minimap's chip is a button there). */
+	FBox2D EnlargeChip(const FBox2D& Box) const;
+	/** Choose: 0 none; 1 New Game's map (PickMap); 2 the multiplayer host's map (HostMap). Extra: lines about what the
+	 *  picture was clicked on (a save: its slot, date, difficulty, time played). */
+	void OpenMapView(int32 Map, int32 Choose = 0, const FString& Extra = FString());
+	void CloseMapView();
+	void DrawMapView();
+	int32 MapViewMap = INDEX_NONE;
+	int32 MapViewChoose = 0;
+	FString MapViewExtra;
+	/** The map view or the big map is up: the layers drawn under it take no input this frame (Button). */
+	bool bModalOverlay = false;
+	/** vl.MapPic joincard (tests): Multiplayer drawn as joining by a code that found this map. */
+	int32 TestJoinMap = INDEX_NONE;
+	/** The in-game map enlarged (H, the minimap's chip): the live minimap at about 3/4 of the view's height, over the
+	 *  match; LMB looks there and puts it away, RMB sends the selection there, H / Esc / a click outside close it. */
+	bool bBigMap = false;
+	void DrawBigMap();
 	/** Each unit's health as last seen and when it last changed (its bar shows for a while after a hit or a heal). */
 	struct FBarSeen { float Health = -1.f; double ChangedAt = -100.0; };
 	TMap<TWeakObjectPtr<AVLKing>, FBarSeen> BarSeen;

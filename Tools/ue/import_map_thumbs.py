@@ -4,8 +4,10 @@
 
 Tools/windows/map_thumbnails.ps1 takes the pictures and runs this (in the open editor through Tools/ue_py.py, or in a
 headless editor). By hand:  python Tools/ue_py.py Tools/ue/import_map_thumbs.py
-The New Game cards draw them (VLMaps::ThumbObjectPath). Smooth filtered, uncompressed, with mips (drawn far smaller
-than they are), clamped, never streamed. Re-running re-imports in place. Only the pictures named in the environment
+The menus draw them (VLMaps::ThumbObjectPath): the cards small, the enlarged map view (AVLHUD::DrawMapView) at up to
+80% of the screen. 1024 square (2026-12-10; 512 before), BC7 (near lossless, a quarter of the uncompressed size, so the
+fifteen pictures take about what the 512 ones did), with mips (the cards draw them far smaller), smooth filtered, clamped,
+never streamed. Re-running re-imports in place. Only the pictures named in the environment
 variable VL_MAP_THUMBS (comma separated keys) when it is set, else all of them.
 """
 import glob
@@ -39,7 +41,7 @@ for path in paths:
     if tex is None:
         print("FAILED", name)
         continue
-    tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+    tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
     tex.set_editor_property("srgb", True)
     tex.set_editor_property("filter", unreal.TextureFilter.TF_TRILINEAR)
     tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)

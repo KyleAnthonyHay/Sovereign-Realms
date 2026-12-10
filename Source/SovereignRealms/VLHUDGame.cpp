@@ -1224,7 +1224,7 @@ void AVLHUD::CaptureMinimap(const FBox2D& World)
 	UE_LOG(LogSovereignRealms, Log, TEXT("minimap: capturing %.0f m round %.0f %.0f, up is yaw %.0f (the default camera's yaw %.0f)"), World.GetSize().X / 100.f, C.X, C.Y, MapYaw, King ? King->GetHomeYaw() : 0.f);
 }
 
-void AVLHUD::DrawMinimap(const FBox2D& Box)
+void AVLHUD::DrawMinimap(const FBox2D& Box, bool bBig)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawMinimap);
 	UVLBattle* Battle = UVLBattle::Get(this);
@@ -1248,6 +1248,8 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		WorldBox = FBox2D(C - FVector2D(Half, Half), C + FVector2D(Half, Half));
 	}
 	MapWorld = WorldBox;
+	// (the big map, DrawBigMap: the same map larger, its marks a little larger too)
+	const float MarkK = bBig ? 1.6f : 1.f;
 	if (!bMinimapCaptured && King)
 	{
 		// (the owner's call, 2026-11-22: the map lay a quarter turn off the view; it is now the way the default camera
@@ -1352,13 +1354,13 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		if (Team == UVLBattle::Neutral)
 		{
 			// a contested mine nobody holds: a gold mark, as the main game's free gold veins
-			DotLinear(At, FMath::Max(3.f, U(5.f)), LinGoldBright, true);
+			DotLinear(At, FMath::Max(3.f, U(5.f * MarkK)), LinGoldBright, true);
 			return;
 		}
 		const FLinearColor& Color = Team == UVLBattle::Mine() ? LinTeamBlue : LinTeamRed;
 		const bool bCastle = Kind == EVLBuilding::Castle;
-		DotLinear(At, FMath::Max(4.f, U(bCastle ? 13.f : 8.f)), Color, true);
-		if (bCastle) { DotLinear(At, FMath::Max(2.f, U(5.f)), LinGoldBright, false); }
+		DotLinear(At, FMath::Max(4.f, U((bCastle ? 13.f : 8.f) * MarkK)), Color, true);
+		if (bCastle) { DotLinear(At, FMath::Max(2.f, U(5.f * MarkK)), LinGoldBright, false); }
 	};
 	BeginRects();
 	for (const FVLBuildingState& B : Battle->GetBuildings())
@@ -1377,9 +1379,9 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		Fog->GetKnownBuildings(Known);
 		for (const UVLFog::FKnownBuilding& K : Known) { BuildingDot(K.At, K.Kind, K.Team); }
 	}
-	const float UnitSize = FMath::Max(2.f, U(3.5f));
-	const float KingRimSize = FMath::Max(3.f, U(6.5f));
-	const float KingCoreSize = FMath::Max(2.f, U(4.f));
+	const float UnitSize = FMath::Max(2.f, U(3.5f * MarkK));
+	const float KingRimSize = FMath::Max(3.f, U(6.5f * MarkK));
+	const float KingCoreSize = FMath::Max(2.f, U(4.f * MarkK));
 	// (B: the frame's one list of the living and the selection as a set; the dots' squares in one batch)
 	FVLOptTiming::FScope Timing(FVLOptTiming::Minimap);
 	const FUnitFrame& Frame = UnitsThisFrame();
@@ -1498,10 +1500,13 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 			const float Along = Dir.Z < -0.02f ? FMath::Min(float((PlaneZ - Origin.Z) / Dir.Z), 1000000.f) : 1000000.f;
 			Points[i] = ToMap(FVector2D(Origin + Dir * Along));
 		}
-		MapViewMid = bOk ? 0.25f * (Points[0] + Points[1] + Points[2] + Points[3]) : FVector2D::ZeroVector;
-		if (const AActor* Castle = Battle->GetCastle(UVLBattle::Ctl()))
+		if (!bBig)          // (vl.HUD reports the small one's)
 		{
-			MapCastleAt = ToMap(FVector2D(Castle->GetActorLocation()));
+			MapViewMid = bOk ? 0.25f * (Points[0] + Points[1] + Points[2] + Points[3]) : FVector2D::ZeroVector;
+			if (const AActor* Castle = Battle->GetCastle(UVLBattle::Ctl()))
+			{
+				MapCastleAt = ToMap(FVector2D(Castle->GetActorLocation()));
+			}
 		}
 		for (int32 i = 0; i < 4 && bOk; ++i)
 		{
@@ -1524,8 +1529,24 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		TextIn(FBox2D(At - FVector2D(NR, NR), At + FVector2D(NR, NR)), TEXT("N"), U(11.f), KeyText, AlignCentre, Bold, 0.f, false);
 	}
 
-	// LMB (and drag): look there. RMB: send the selection there (or move a barracks' / range's rally point).
-	const FBtn B = Button(MapRect, VLId::Minimap);
+	// the enlarge chip at the top right corner (H does the same): a button of its own, taken before the map's, so the
+	// map's own clicks (look, drag, send) are as they were everywhere else on it
+	if (!bBig)
+	{
+		const FBtn E = Button(EnlargeChip(MapRect), VLId::BigMap + 1);
+		EnlargeSign(MapRect, E.Hot, E.bHover ? 1.f : 0.8f);
+		if (E.bHover)
+		{
+			KeyHint(TEXT("H"), TEXT("Enlarge the map"), Box.Min.X, Box.Min.Y - U(KeyH) - U(8.f));
+		}
+		if (E.bClicked)
+		{
+			ToggleBigMap();
+		}
+	}
+	// LMB (and drag): look there. RMB: send the selection there (or move a barracks' / range's rally point). The big map:
+	// LMB looks there and puts it away (the view is behind it), RMB sends and it stays
+	const FBtn B = Button(MapRect, bBig ? uint32(VLId::BigMap) : uint32(VLId::Minimap));
 	auto GroundAt = [&](const FVector2D& MapPoint)
 	{
 		const FVector2D W = ToWorld(FVector2D(FMath::Clamp(MapPoint.X, MapRect.Min.X, MapRect.Max.X), FMath::Clamp(MapPoint.Y, MapRect.Min.Y, MapRect.Max.Y)));
@@ -1538,13 +1559,18 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		}
 		return Ground;
 	};
-	if ((B.bHeld && bMouse) || B.bClicked)
+	if ((B.bHeld && bMouse && !bBig) || B.bClicked)
 	{
-		const FVector At = GroundAt(B.bHeld && bMouse ? Mouse : Press.Pos);
+		const FVector At = GroundAt(B.bHeld && bMouse && !bBig ? Mouse : Press.Pos);
 		King->LookAt(At, -1.f, TNumericLimits<float>::Max());
 		if (B.bClicked)
 		{
-			UE_LOG(LogSovereignRealms, Log, TEXT("minimap: look at %.0f %.0f"), At.X, At.Y);
+			UE_LOG(LogSovereignRealms, Log, TEXT("minimap: look at %.0f %.0f%s"), At.X, At.Y, bBig ? TEXT(" (the big map, put away)") : TEXT(""));
+			if (bBig)
+			{
+				Click();
+				bBigMap = false;
+			}
 		}
 	}
 	if (B.bRightClicked)

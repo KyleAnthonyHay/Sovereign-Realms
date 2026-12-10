@@ -228,6 +228,32 @@ FString VLMaps::ThumbObjectPath(int32 Index)
 	return FString::Printf(TEXT("/Game/Voxel/UI/MapThumbs/T_MapThumb_%s.T_MapThumb_%s"), Key, Key);
 }
 
+FVector2D VLMaps::GroundSize(int32 Index)
+{
+	// (2026-12-10) each level's ground as vl.MapView framed it for its picture (Tools\windows\map_thumbnails.ps1 logs
+	// "mapview: <level> ground (x0 y0)..(x1 y1) m" to Saved/Logs/map_thumbnails.log), by level: a level whose ground
+	// changes size gets its line here measured again. The enlarged map view shows it.
+	struct FSize { const TCHAR* Level; float X, Y; };
+	static const FSize Sizes[] =
+	{
+		{ TEXT("L_RealmV2"), 780.f, 780.f },            { TEXT("L_Realm"), 427.f, 425.f },
+		{ TEXT("L_Flatlands"), 233.f, 104.f },          { TEXT("L_Highlands"), 553.f, 548.f },
+		{ TEXT("L_RealmV3"), 620.f, 620.f },            { TEXT("L_StonebridgeVale"), 620.f, 620.f },
+		{ TEXT("L_SunderedIsles"), 700.f, 700.f },      { TEXT("L_HavenSound"), 980.f, 980.f },
+		{ TEXT("L_Valley"), 640.f, 645.f },             { TEXT("L_ValleyV2"), 640.f, 640.f },
+		{ TEXT("L_Highcliff"), 561.f, 561.f },
+	};
+	const FString Level = FPackageName::GetShortName(Get(Index).Path);
+	for (const FSize& S : Sizes)
+	{
+		if (Level == S.Level)
+		{
+			return FVector2D(S.X, S.Y);
+		}
+	}
+	return FVector2D::ZeroVector;
+}
+
 int32 VLMaps::GenOf(const UWorld* World)
 {
 	const int32 Index = World ? Find(World->GetMapName()) : INDEX_NONE;

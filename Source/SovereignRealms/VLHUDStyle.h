@@ -125,7 +125,13 @@ namespace VLId
 		Stats = 900,      // the Stats screen (VLHUDStats.cpp): + 0 close, 1 the picked one's panel closed, 2 / 3 the tabs, 4 the
 		                  // search cleared, 10.. the filter chips, 20 / 21 the page before / after, 22.. a page, 40.. a card (its
 		                  // entry), 70.. a level, 80 Upgrade, 81 Find, 90 / 91 Settings' own tabs (Options, Stats), 100.. rows
-		Music = 2000      // Settings > Music's player (VLHUDMenus.cpp): + 0 play / pause, 1 / 2 previous / next, 3 the bar,
+		Music = 2000,     // Settings > Music's player (VLHUDMenus.cpp): + 0 play / pause, 1 / 2 previous / next, 3 the bar,
 		                  // 4 / 5 the list's scroll up / down, 10.. a song's row
+		MapPic = 3000,    // a map's picture as a button of its own (it opens the enlarged view, VLHUDMapView.cpp): + map
+		                  // New Game's cards, 100 + map the multiplayer host's list and 199 its chosen map's big picture,
+		                  // 200 + slot the Load / Save Game rows, 300 the waiting banner, 301 the code join's card
+		MapView = 3400,   // the enlarged view: + 0 the scrim (a click outside closes it), 1 its close button, 2 CHOOSE THIS
+		                  // MAP, 3 CLOSE, 4 the panel itself (a click on it stays)
+		BigMap = 3500     // the in-game map enlarged: + 0 the map, 1 the minimap's enlarge chip, 2 close, 3 the scrim, 4 the panel
 	};
 }

@@ -1,6 +1,6 @@
 <#
 The maps' sky-view pictures for the New Game cards, taken again in one command:
-  powershell -ExecutionPolicy Bypass -File Tools\windows\map_thumbnails.ps1 [-Maps realmv2,islands] [-Size 512] [-NoImport]
+  powershell -ExecutionPolicy Bypass -File Tools\windows\map_thumbnails.ps1 [-Maps realmv2,islands] [-Size 1024] [-NoImport]
 
 For each map of the table (Source/SovereignRealms/VLMaps.cpp; the Test entries are skipped, they show their level's
 picture) it opens the level in the game (the editor binary with -game: the editor target must be built, the
@@ -12,14 +12,14 @@ then imports them as /Game/Voxel/UI/MapThumbs/T_MapThumb_<key> (Tools/ue/import_
 editor's Python bridge when an editor is running, else in a headless editor. /Game/Voxel is always cooked, so the
 packaged game has them. Commit the .png and the .uasset files.
   -Maps      only these keys (comma separated); default: every map
-  -Size      the picture's side in pixels (default 512)
+  -Size      the picture's side in pixels (default 1024, 2026-12-10: sharp in the menus' enlarged map view; it was 512)
   -NoImport  write the .png files only
   -ImportOnly  take no pictures: import the .png files already in SourceArt\UI\MapThumbs (those of -Maps, or all)
 Plain ASCII on purpose (Windows PowerShell 5.1 reads a script without a byte-order mark as ANSI).
 #>
 param(
     [string[]]$Maps = @(),
-    [int]$Size = 512,
+    [int]$Size = 1024,
     [switch]$NoImport,
     [switch]$ImportOnly
 )
@@ -95,7 +95,7 @@ if ($ImportOnly) {
         Where-Object { $Maps.Count -eq 0 -or $Maps -contains $_ })
 }
 else {
-$Res = 1000
+$Res = [Math]::Max(1000, $Size)              # (the window: the picture's own size, so it is not scaled up)
 $common = @('-game', '-windowed', "-ResX=$Res", "-ResY=$Res", '-nosplash', '-unattended', '-nosound', "-abslog=`"$Log`"", "-VLInbox=$InboxName")
 Remove-Item -LiteralPath $Inbox, $Log -ErrorAction SilentlyContinue
 Write-Host 'starting the game (the editor binary, -game) ...'

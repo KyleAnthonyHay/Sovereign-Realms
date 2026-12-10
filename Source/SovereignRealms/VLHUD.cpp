@@ -74,6 +74,7 @@ void AVLHUD::BeginPlay()
 	// waits on them; a card drawn before its picture is in shows the neutral plate (DrawMapThumb) for those few frames.
 	// A map without one shows its card without it.
 	MapThumbs.SetNum(VLMaps::Num());
+	MapThumbTried.Init(false, VLMaps::Num());      // (a menu drawn before the background load is done loads its card's picture itself: MapThumb)
 	FString NoThumb;
 	for (int32 i = 0; i < VLMaps::Num(); ++i)
 	{
@@ -394,6 +395,16 @@ void AVLHUD::OnEscape()
 		UVLGraphics::RevertDisplay();        // ("Keep this display mode?": no)
 		return;
 	}
+	if (IsMapViewOpen())
+	{
+		CloseMapView();             // (the enlarged map picture: put away first, the screen under it stays)
+		return;
+	}
+	if (bBigMap)
+	{
+		bBigMap = false;            // (the enlarged in-game map)
+		return;
+	}
 	if (bLegend)
 	{
 		bLegend = false;
@@ -509,6 +520,12 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		OnMousePress(FVector2D(MX, MY), false);
 	}
 	auto Key = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
+	if (IsMapViewOpen())
+	{
+		// the enlarged map picture: Enter puts it away too (it never begins the match under it); no other key meanwhile
+		if (Key(EKeys::Enter)) { Click(); CloseMapView(); }
+		return;
+	}
 	if (Sub == EVLScreen::Multiplayer && !bConfirm)
 	{
 		TypeAddress(PC);        // (the Join panel's address box takes the keys)
@@ -645,8 +662,9 @@ AVLHUD::FBtn AVLHUD::Button(const FBox2D& Box, uint32 Id, bool bEnabled)
 {
 	FBtn B;
 	ButtonsNow.Add({ Id, Box });
-	B.bHover = bInputOpen && bMouse && Box.IsInside(Mouse);
-	if (bInputOpen && Press.bPending && Box.IsInside(Press.Pos))
+	const bool bOpen = bInputOpen && !bModalOverlay;      // (under the enlarged map view or the big map: no input)
+	B.bHover = bOpen && bMouse && Box.IsInside(Mouse);
+	if (bOpen && Press.bPending && Box.IsInside(Press.Pos))
 	{
 		Press.bPending = false;
 		if (Press.bRight) { B.bRightClicked = bEnabled; }
@@ -772,6 +790,17 @@ void AVLHUD::DrawHUD()
 
 	UpdateTitleBackdrop();
 	SaveKeys();                 // F5 the quicksave, F9 loads it
+	// the big map: H, over the match's own view only (a menu, the controls overlay, a preview or the end put it away)
+	if (Base == EVLScreen::None && !bLegend && PCtrl && PCtrl->WasInputKeyJustPressed(EKeys::H) && !UVLPreview::IsOn(this))
+	{
+		ToggleBigMap();
+	}
+	if (bBigMap && (Base != EVLScreen::None || bLegend || UVLPreview::IsOn(this) || !Battle))
+	{
+		bBigMap = false;
+	}
+	// the enlarged map view or the big map: everything drawn under it this frame takes no input (Button)
+	bModalOverlay = IsMapViewOpen() || bBigMap;
 
 	if (Base != EVLScreen::Main && UVLPreview::IsOn(this))
 	{
@@ -816,6 +845,17 @@ void AVLHUD::DrawHUD()
 	case EVLScreen::Pause: DrawPauseMenu(); break;
 	case EVLScreen::End: DrawEndScreen(); break;
 	default: if (bLegend) { DrawLegendOverlay(); } break;
+	}
+	// over the rest: the big in-game map, the enlarged map picture (VLHUDMapView.cpp); they take the input
+	bModalOverlay = false;
+	bInputOpen = true;
+	if (bBigMap)
+	{
+		DrawBigMap();
+	}
+	if (IsMapViewOpen())
+	{
+		DrawMapView();
 	}
 	if (UVLGraphics::DisplayConfirmSeconds() > 0.f)
 	{

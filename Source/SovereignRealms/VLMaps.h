@@ -85,6 +85,8 @@ namespace VLMaps
 	TArray<int32> InMenuOrder();
 	/** The picture's object path: a Test entry shows the picture of its level's own entry. */
 	FString ThumbObjectPath(int32 Index);
+	/** The size of the map's ground in metres, as its picture frames it (zero: not measured; a preview has none). */
+	FVector2D GroundSize(int32 Index);
 	/** The generation (FVLMap::Gen) of the level that world has open; 0 for a level not in the table. */
 	int32 GenOf(const UWorld* World);
 	/** That world's level is a second-generation map: the Water System's water, wading in shallows and rivers. */

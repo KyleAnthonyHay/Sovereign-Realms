@@ -90,9 +90,11 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 	// a match here that loading would leave (asked about first)
 	const bool bInMatch = Base == EVLScreen::Pause && Battle && Battle->IsPlaying();
 
-	// (2026-12-10) a card a save: its map's picture at the left (16:9, DrawMapThumb), then the slot's name and when it
-	// was saved, the map and difficulty, the time played and what the kingdom held, one over the other; DELETE at the right
-	const float DesignW = 860.f, DesignRow = 88.f, DesignGap = 8.f;
+	// (2026-12-10) a card a save: its map's picture at the left (square and whole, DrawMapThumb: a click on it the
+	// enlarged view, the rest of the row loads or saves as before), then the slot's name and when it was saved, the map and
+	// difficulty, the time played and what the kingdom held, one over the other; DELETE at the right. (The first try, a
+	// 16:9 band of the picture and 88 tall rows, cut the maps and made the screen bulky.)
+	const float DesignW = 860.f, DesignRow = 78.f, DesignGap = 8.f;
 	const FFit Fit(*this, FitScale(DesignW, 92.f + N * (DesignRow + DesignGap) + 40.f + 86.f));
 	const float W = U(DesignW), RowH = U(DesignRow), Gap = U(DesignGap);
 	const float H = U(92.f) + N * (RowH + Gap) + U(40.f) + U(86.f);
@@ -115,18 +117,34 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 		const FBox2D DelBox(FVector2D(Box.Max.X - Pad - U(104.f), BtnY + U(3.f)), FVector2D(Box.Max.X - Pad, BtnY + BtnH - U(3.f)));
 		const bool bCanDelete = Info.bExists && !bAsking && !bAskDelete;
 		const FBtn Del = bCanDelete ? Button(DelBox, VLId::Screen + 50 + i, true) : FBtn();
+		// the picture: the save's map (a map no longer in the game: the neutral plate; an empty slot: an empty frame). Its
+		// press is taken before the row's own too: it opens the enlarged view, never loads or saves
+		const float In = U(8.f), PicS = RowH - 2.f * In;
+		const FBox2D PicBox(FVector2D(Box.Min.X + In, Box.Min.Y + In), FVector2D(Box.Min.X + In + PicS, Box.Min.Y + In + PicS));
+		const int32 Map = Info.bExists ? SaveMap(Info) : INDEX_NONE;
+		const FBtn P = Map != INDEX_NONE && !bAsking && !bAskDelete ? MapPicButton(Map, PicBox, VLId::MapPic + 200 + i) : FBtn();
 		const FBtn B = bAsking || bAskDelete ? FBtn() : Button(Box, VLId::Screen + 40 + i, bEnabled);
 		ButtonFrame(Box, B, bEnabled || bAskDelete, bAsking || bAskDelete);
 		const FLinearColor Name = !bEnabled && !bAskDelete ? A(DimInk, 0.8f) : FMath::Lerp(Parchment, GoldBright, FMath::Max(B.Hot, bAsking || bAskDelete ? 1.f : 0.f));
-		// the picture: the save's map (an empty slot, or a map no longer in the game: the neutral plate)
-		const float In = U(8.f), PicH = RowH - 2.f * In, PicW = FMath::RoundToFloat(PicH * 16.f / 9.f);
 		const bool bLit = B.bHover || bAsking || bAskDelete;
-		DrawMapThumb(Info.bExists ? SaveMap(Info) : INDEX_NONE, FBox2D(FVector2D(Box.Min.X + In, Box.Min.Y + In), FVector2D(Box.Min.X + In + PicW, Box.Max.Y - In)),
-			!bEnabled ? 0.55f : (bLit ? 1.f : 0.85f), bAsking || bAskDelete ? GoldBright : FLinearColor(0.f, 0.f, 0.f, 0.6f));
-		const float TX = Box.Min.X + In + PicW + U(18.f);
+		if (Info.bExists)
+		{
+			DrawMapPicture(Map, PicBox, P, B.bHover, !bEnabled ? 0.55f : (bLit ? 1.f : 0.85f), bAsking || bAskDelete ? GoldBright : FLinearColor(0.f, 0.f, 0.f, 0.6f));
+		}
+		else
+		{
+			Outline(PicBox, A(HairlineDim, 0.35f), FMath::Max(1.f, U(1.f)));      // (an empty slot: a faint frame where its picture would be)
+		}
+		if (P.bClicked)
+		{
+			Click();
+			OpenMapView(Map, 0, FString::Printf(TEXT("%s, saved %s\n%s  ·  %s played  ·  %d gold  ·  %d food  ·  %d troops"), *UVLSaves::SlotTitle(Slots[i]), *UVLSaves::DateText(Info.SavedAt),
+				UVLBattle::DifficultyName(Info.Difficulty), *PlayedText(Info.Clock), Info.Gold, Info.Food, Info.Pop));
+		}
+		const float TX = PicBox.Max.X + U(18.f);
 		// the slot's name, small, over the rest
-		Text(UVLSaves::SlotTitle(Slots[i]).ToUpper(), TX, Box.Min.Y + U(10.f), U(13.f), Name, AlignLeft, Bold, U(1.5f));
-		const float Line2 = Box.Min.Y + U(30.f), Line3 = Box.Min.Y + U(56.f);
+		Text(UVLSaves::SlotTitle(Slots[i]).ToUpper(), TX, Box.Min.Y + U(8.f), U(13.f), Name, AlignLeft, Bold, U(1.5f));
+		const float Line2 = Box.Min.Y + U(27.f), Line3 = Box.Min.Y + U(51.f);
 		if (bAskDelete)
 		{
 			// "Delete Realm v3 · Normal, 4:20 played?" (the slot's name is over it)
@@ -187,7 +205,7 @@ void AVLHUD::DrawSavesPanel(float CentreX, bool bSave)
 			{
 				Text(FString::Printf(TEXT("%s played  ·  %d gold  ·  %d food  ·  %d troops"), *PlayedText(Info.Clock), Info.Gold, Info.Food, Info.Pop), TX, Line3, U(14.f), DimInk);
 			}
-			TextIn(FBox2D(FVector2D(DelBox.Min.X - U(260.f), Box.Min.Y + U(6.f)), FVector2D(DelBox.Min.X - U(14.f), Box.Min.Y + U(30.f))), UVLSaves::DateText(Info.SavedAt), U(14.f), bEnabled ? A(Parchment, 0.9f) : DimInk, AlignRight);
+			TextIn(FBox2D(FVector2D(DelBox.Min.X - U(260.f), Box.Min.Y + U(4.f)), FVector2D(DelBox.Min.X - U(14.f), Box.Min.Y + U(28.f))), UVLSaves::DateText(Info.SavedAt), U(14.f), bEnabled ? A(Parchment, 0.9f) : DimInk, AlignRight);
 			// DELETE (or the Delete key over the row): asked first
 			ButtonFrame(DelBox, Del, true, false);
 			TextIn(DelBox, TEXT("DELETE"), U(13.f), FMath::Lerp(A(Parchment, 0.75f), GoldBright, Del.Hot), AlignCentre, Bold, U(1.f));
