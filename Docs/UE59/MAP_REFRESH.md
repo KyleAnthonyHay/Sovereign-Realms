@@ -296,3 +296,32 @@ It is the reference for most things; what it takes from the others, and its own 
 ## Status: Lanternwick Falls (the lead)
 
 - 15:20: shared base committed; Falls' meshes imported; next the level step.
+- 16:15: **the level is refreshed and committed (f4a60d3e).** What changed, by category:
+  - *Vegetation and grass:* the old cover (30,744 tufts, flower clumps and bushes) is emptied; `ForestRD` holds
+    193,319 Type 1 plants (grass 143 k, tall grass 17 k, ferns 8 k, bluebells 6.5 k, white flowers 4.3 k, poppies 1.8 k,
+    shrubs 0.9 k) at 0.62 of Highcliff's density, on building ground and on the stepped slopes too.
+  - *Trees:* untouched (5,122 trunks).
+  - *Rivers, lake, waterfall:* the same water (it was already the newest); the surface baked again with the edge
+    and skirt fixes; the lake's bed pale sand, the rivers' pale gravel with set stones (it was the old blocks' grey).
+  - *Terrain, ground, risers:* the same heights; 64 ground chunks in `M_RD_Ground` (masks at 25 cm, turf lip over
+    soil on real banks, steps of half a metre and less turf all the way down), paths of worn earth with gravel
+    shoulders and set stones.
+  - *Cliffs:* 19,775 blocks of natural rock over every face a metre high or more (the falls' 13.5 m cliff, every
+    terrace), 4,602 of cut stone on the quarries' benches and round their mines; 9,400 pebbles, set stones and rubble
+    at their feet, vines over their brinks.
+  - *Lands round the map:* the ring's grass, earth and stone take `MI_RD_far_*`.
+  - *Light:* the sun's `DN:` tags (Highcliff's golden hour).
+  - *Removed:* the redesign slice's own ground and dressing chunks and its decor blockers (its quarry props stay).
+- **Gameplay checks (16:08, the editor's game, `Saved/MapRefresh/probe/falls_gameplay.txt`):**
+  - the path grid: 1,559,740 nodes in 22,535 regions, the main one 1,512,400 (before: 1,550,845 / 1,502,511; the
+    gain is the slice's old blockers); "too tight" 104,673 (before 113,675); 223 dead zones, 44 traps and 1 blind
+    drop fenced (before 431, 225 and 17);
+  - `vl.Bridges`: 4 of 4 a way over;
+  - `vl.Path`: start to start 606 m, each start to its quarry's door 147 and 184 m, to the island 274 and 334 m,
+    the west ford bank to bank 31.5 m;
+  - twelve swordsmen ordered across the west arm: eight stood on the far bank after 25 s, four still walking 10 m short;
+  - the enemy commander set three buildings going in the first minute ("Enemy Builder 1 goes to work on ...");
+  - the build space: no new collision anywhere (no blockers), pads and flats as they were.
+  - Seen and not mine: "Farmer Man 8 GAVE UP ... from its goal" (five times in this morning's bench log too).
+- Left on Falls: the full "after" tour and the comparison sheets (waiting for memory), a fall in shadow
+  (`FallGlow`, prepared in `water2_materials.py`, not built yet), the close-up audit, the perf bench.
