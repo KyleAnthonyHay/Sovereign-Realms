@@ -3,6 +3,7 @@
 #include "VLGraphics.h"
 #include "VLNet.h"
 #include "VLKing.h"
+#include "VLPlayerController.h"
 #include "VLLoadingScreen.h"
 #include "SovereignRealms.h"
 #include "ShaderCompiler.h"
@@ -340,10 +341,29 @@ namespace
 		float Weight = 1.f;
 	};
 	TArray<FMutedOutline> GMutedOutlines;
+	// ---- nor through the hero's own eyes (first person, V): at eye height every wheat field, house wall, bush and the
+	// view model's own bow stands in front of the player's crowd, and the outline filled them with ragged gold dither
+	// patches (2026-12-10, Lanternwick with 200 troops about the farms). It is the overview's aid for finding one's
+	// troops behind trees and roofs; the eyes see what is there. The units keep writing custom depth (nothing changes
+	// for them going in and out of first person, so no hitch on V); only the post-process pass is left out.
+	TAutoConsoleVariable<int32> CVarSilhouetteFP(TEXT("vl.Opt.SilhouetteFP"), 0,
+		TEXT("0: no see-through outline while looking through the hero's eyes (first person). 1: shown there too, as before 2026-12-10"));
+
+	bool LocalFirstPerson(UWorld* World)
+	{
+		const APlayerController* PC = VLNet::LocalController(World);
+		if (!PC)
+		{
+			PC = World->GetFirstPlayerController();
+		}
+		const AVLKing* Hero = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+		return Hero && Hero->IsFirstPersonView();
+	}
 
 	void UpdateSilhouetteMute(UWorld* World)
 	{
-		if (CVarSilhouette.GetValueOnGameThread() == 0)
+		const bool bCaptureOff = CVarSilhouette.GetValueOnGameThread() == 0;
+		if (bCaptureOff || (CVarSilhouetteFP.GetValueOnGameThread() == 0 && LocalFirstPerson(World)))
 		{
 			for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 			{
@@ -354,7 +374,7 @@ namespace
 					{
 						GMutedOutlines.Add({ *It, i, Blends[i].Weight });
 						Blends[i].Weight = 0.f;
-						UE_LOG(LogSovereignRealms, Log, TEXT("graphics: silhouette muted (vl.Opt.Silhouette 0)"));
+						UE_LOG(LogSovereignRealms, Log, TEXT("graphics: silhouette muted (%s)"), bCaptureOff ? TEXT("vl.Opt.Silhouette 0") : TEXT("first person"));
 					}
 				}
 			}
