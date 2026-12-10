@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Second-generation water: where the Water System's bodies of a map lie (the tools' Python: numpy).
 
-    Tools/.venv/Scripts/python.exe Tools/ue59/water2_plan.py valley2 | highcliff [--check]
+    Tools/.venv/Scripts/python.exe Tools/ue59/water2_plan.py valley2 | highcliff | valley [--check]
 
 Reads the map's layout (SourceArt/<map>.json: the rivers' reaches, the lake, the great waterfall) and its record of
 the ground (SourceArt/<map>_terrain.npz: where the water lies, its level, the bed) and writes
@@ -29,7 +29,9 @@ from scipy import ndimage
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "SourceArt")
 CFG = dict(valley2=dict(layout="valley2.json", record="valley2_terrain.npz", half=320.0, name="Valley2"),
-           highcliff=dict(layout="highcliff.json", record="highcliff_terrain.npz", half=280.0, name="Highcliff"))
+           highcliff=dict(layout="highcliff.json", record="highcliff_terrain.npz", half=280.0, name="Highcliff"),
+           # (Lanternwick Vale, the map refresh of 10 Dec 2026: its one stream, whose level comes down in half-metre steps)
+           valley=dict(layout="valley.json", record="valley_terrain.npz", half=320.0, name="Valley"))
 SMALL = 0.3          # m: a step of the water's level this high or less is drawn as a slope, a higher one as a fall's face
 CHUTE = 0.4          # m up and downstream of a fall's lip a river body's level changes over
 FALL_ARC = 0.25      # a falling sheet's arc: its drop is FALL_ARC * (the way from the lip) ^ 2, m
@@ -37,6 +39,7 @@ RUN_MIN, RUN_MAX = 1.0, 4.5      # m: how far from the lip a sheet reaches its p
 APRON, APRON_LIFT = 2.0, 0.02       # m: how far from the water its surface goes on over sand at the water's own level, and how far over it
 FILM, FILM_OVER, FILM_LIFT = 2.6, 0.26, 0.012       # m: the wet sand: how far from the water, how high over it, how far over the block's top its film lies
 WADE_MAX, DEEP_MIN = 0.75, 1.0
+STREAM_WIDTH = 5.5   # m: the width given to a plan's single stream (its spray's width; the surface is the record's own)
 
 
 class Record:
@@ -327,6 +330,14 @@ def main(argv):
         inside = [p for p in pts if abs(p[0]) < lim and abs(p[1]) < lim]
         if len(inside) >= 2:
             out["rivers"][nm] = reach(inside, rec, out["falls"], nm)
+    if not out["rivers"] and layout.get("stream"):
+        # (a plan with one stream and no reaches: Lanternwick Vale. Its line, sampled every 2 m; the level is the record's)
+        pts, dense = layout["stream"], []
+        for (a, b) in zip(pts[:-1], pts[1:]):
+            n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 2.0))
+            dense += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n)]
+        samples = [[x, y, rec.level(x, y), STREAM_WIDTH] for (x, y) in dense if abs(x) < cfg["half"] and abs(y) < cfg["half"] and rec.level(x, y) is not None]
+        out["rivers"]["stream"] = reach(samples, rec, out["falls"], "stream")
     lk = layout.get("lake")
     if lk:
         out["lake"] = dict(level=lk["level"])

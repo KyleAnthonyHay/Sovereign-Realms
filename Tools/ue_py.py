@@ -9,7 +9,9 @@ Prints the script's stdout (or traceback); exit code 1 on error, 2 on timeout.
 import os, sys, time, uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-INBOX = os.path.join(ROOT, "Saved", "PyInbox")
+# (VL_PY_INBOX: another folder of Saved, one only this editor serves: Tools/ue_py_private.py. The default is served
+# by every editor-binary process of the checkout, other agents' -game tests included)
+INBOX = os.path.join(ROOT, "Saved", os.environ.get("VL_PY_INBOX") or "PyInbox")
 
 
 def main(argv):

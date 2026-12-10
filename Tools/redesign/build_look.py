@@ -224,8 +224,9 @@ col = lerp(col, CoverTint, step(th, B.a * 0.6) * (1.0 - max(max(A.r, A.g), max(A
 // Under grass a bank: the turf's lip (2 to 4 texels, ragged by the column) over soil with roots and stones, earth and
 // stone strata deeper down (T_RD_bank, read from the face's top edge: UV1, UV2 are the face's own metres). Under a
 // path, gravel or cobble: the path's packed edge (T_RD_pathbank) under a worn top texel
-float side = step(abs(N.z), 0.7);
+float side = Side.x;
 float2 P = WP.xy - N.xy * 12.5 * side;                                   // (on a side: a point of the column above it)
+float3 top = col;                                                        // (the column's own top, for a side seen from far off)
 if (side > 0.5)
 {
     float along = abs(N.x) > abs(N.y) ? WP.y : WP.x;
@@ -233,12 +234,16 @@ if (side > 0.5)
     float dt = floor(max(UV2.y - UV1.y, 0.0) * TEXELS + 0.001);
     float h1 = frac(sin(colid * 12.9898 + floor(WP.z / 6.25) * 4.1414) * 43758.5453);
     float hT = floor(UV2.y * TEXELS + 0.001);                            // (the face's height in texels)
-    float lip = hT <= 6.5 ? hT : 2.0 + floor(h1 * 3.0);                  // (a low step, 20 cm or less, is turf all the way down)
+    // (a low step is turf all the way down: TurfStep texels and under, 6.5 = 20 cm as built. The map refresh of 10 Dec
+    // 2026 sets it to 16.5, half a metre, on the three new maps: a slope's slab steps read as a green slope from the
+    // RTS cameras, as Lanternwick Vale's always did, and only a real bank shows its soil)
+    float lip = hT <= TurfStep ? hT : 2.0 + floor(h1 * 3.0);
     float3 turf = dt < lip ? Grass * gt * (dt < 1.0 ? 1.0 : 0.82) : Bank * (dt < lip + 1.0 ? 0.8 : 1.0);
     float worn = max(max(A.g, A.b), A.a);
     float3 edge = dt < 1.0 ? Path : PathBank;
     col = lerp(turf, edge, step(th, worn));
     col = lerp(col, Bank * 0.9, step(th, A.r) * (1.0 - step(th, worn)) * step(lip, dt + 1.0));
+    col = lerp(col, top, Side.y);
 }
 float2 cell = floor(P / 50.0);                                           // per-block variation: the 50 cm columns
 float j = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
@@ -249,7 +254,7 @@ return col * Tint;
 MASKUV_CODE = """
 // the masks' UV for this texel: the world position snapped to the texel's middle, in the mask's square (on an upright
 // face: a point 12.5 cm into the column above it, so a riser takes its column's own layers)
-float2 p = WP.xy - N.xy * 12.5 * step(abs(N.z), 0.7);
+float2 p = WP.xy - N.xy * 12.5 * Side.x;
 float2 m = float2(p.x, -p.y) / 100.0;
 m = (floor(m * TEXELS) + 0.5) / TEXELS;
 float2 uv = (m - Origin.xy) / Origin.z;
@@ -258,7 +263,7 @@ return float2(uv.x, 1.0 - uv.y);
 
 TEXUV_CODE = """
 // the tiles' UV: from above on a top, on the face's own axis on an upright face (32 texels a metre, the grid's own)
-if (abs(N.z) < 0.7)
+if (Side.x > 0.5)
 {
     float along = abs(N.x) > abs(N.y) ? WP.y : WP.x;
     return float2(along, -WP.z) / 100.0 * (TEXELS / 128.0);
@@ -272,6 +277,19 @@ float along = abs(N.x) > abs(N.y) ? WP.y : WP.x;
 float dt = floor(max(UV2.y - UV1.y, 0.0) * TEXELS + 0.001);
 return float2(along / 100.0 * (TEXELS / 128.0), (dt + 0.5) / 128.0);
 """.replace("TEXELS", "%.1f" % TEXELS)
+
+# Is this an upright face of the ground, and one to draw as a side? (10 Dec 2026, the map refresh.) x: 1 on a real side,
+# y: how far it has faded into its column's top with distance. Since the ground is Nanite (the performance pass of 10 Dec)
+# its far clusters are simplified: a stair of slab steps becomes sloped triangles whose normals and UVs are blends of
+# the tops' and the risers'. Read as a side, such a blend looked up the bank's texture hundreds of texels down, in its
+# pale stone strata: white hatching over every slope from 500 m and more (Highcliff from the concept's view). A real
+# side carries its own height in UV2.y, 20 m at most (a top carries 1000); and beyond SideNear .. SideFar a side is drawn as the top of
+# its column anyway, where a riser is under a pixel: a slope reads as green ground from far off.
+SIDE_CODE = """
+float valid = step(abs(N.z), 0.7) * step(UV2.y, 20.0) * step(0.0, UV1.y) * step(UV1.y, UV2.y + 0.05);
+float fade = saturate((distance(Cam, WP) - Near) / max(Far - Near, 1.0));
+return float2(valid * step(fade, 0.995), fade);
+"""
 
 # the shading normal of the ground: the face's own close by (a riser is lit as the little wall it is), easing to straight
 # up from FlatNear to FlatFar (from far off thousands of sub-pixel risers lit as walls are moire bands: M_ValGround's cure)
@@ -362,8 +380,11 @@ def m_ground():
     uv1 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
     uv2 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=2)
     origin = g.vector("MaskOrigin", (-56.0, -16.0, 112.0))          # x0, y0 (metres, +Y north) and the square's size
-    muv = g.custom(MASKUV_CODE, [("WP", wp), ("N", nrm), ("Origin", origin)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "mask uv")
-    tuv = g.custom(TEXUV_CODE, [("WP", wp), ("N", nrm)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "texel uv")
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS)
+    side = g.custom(SIDE_CODE, [("N", nrm), ("WP", wp), ("Cam", cam), ("UV1", uv1), ("UV2", uv2), ("Near", g.scalar("SideNear", 22000.0)), ("Far", g.scalar("SideFar", 42000.0))],
+                    unreal.CustomMaterialOutputType.CMOT_FLOAT2, "side")
+    muv = g.custom(MASKUV_CODE, [("WP", wp), ("N", nrm), ("Origin", origin), ("Side", side)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "mask uv")
+    tuv = g.custom(TEXUV_CODE, [("WP", wp), ("N", nrm), ("Side", side)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "texel uv")
     buv = g.custom(BANKUV_CODE, [("WP", wp), ("N", nrm), ("UV1", uv1), ("UV2", uv2)], unreal.CustomMaterialOutputType.CMOT_FLOAT2, "side uv")
     lin = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
     A = g.tex("MaskA", TEX + "/T_RD_noise", (muv, ""), lin)
@@ -378,15 +399,14 @@ def m_ground():
 
     layers = [(n, (g.tex(n + "Tex", TEX + "/T_RD_" + n.lower(), (tuv, "")), "RGB")) for n in ("Grass", "Moss", "Dirt", "Path", "Gravel", "Cobble")]
     layers += [(n, (g.tex(n + "Tex", TEX + "/T_RD_" + n.lower(), (buv, "")), "RGB")) for n in ("Bank", "PathBank")]
-    col = g.custom(GROUND_CODE, layers + [("A", rgba(A)), ("B", rgba(B)), ("Noise", rgba(noise)), ("WP", wp), ("N", nrm), ("UV1", uv1), ("UV2", uv2),
+    col = g.custom(GROUND_CODE, layers + [("A", rgba(A)), ("B", rgba(B)), ("Noise", rgba(noise)), ("WP", wp), ("N", nrm), ("UV1", uv1), ("UV2", uv2), ("Side", side),
                                           ("Tint", g.vector("Tint", (1, 1, 1))), ("CoverTint", g.vector("CoverTint", (0.045, 0.13, 0.02))), ("GrassTint", g.vector("GrassTint", (0.74, 0.82, 0.66))),
                                           ("GrassWarm", g.vector("GrassWarm", (0.3, 0.34, 0.08))), ("GrassDry", g.vector("GrassDry", (0.62, 0.52, 0.2))),
-                                          ("Warm", g.scalar("Warm", 0.0)), ("DryTufts", g.scalar("DryTufts", 0.12)),
+                                          ("Warm", g.scalar("Warm", 0.0)), ("DryTufts", g.scalar("DryTufts", 0.12)), ("TurfStep", g.scalar("TurfStep", 6.5)),
                                           ("Shade", g.scalar("Shade", 0.3)), ("BlockVar", g.scalar("BlockVar", 0.07))], desc="ground")
     g.out(col, MP.MP_BASE_COLOR)
     g.out(g.scalar("Roughness", 0.95), MP.MP_ROUGHNESS)
     g.out(g.scalar("Specular", 0.2), MP.MP_SPECULAR)
-    cam = g.node(unreal.MaterialExpressionCameraPositionWS)
     flat = g.custom(FLAT_CODE, [("N", nrm), ("WP", wp), ("Cam", cam), ("Near", g.scalar("FlatNear", 4000.0)), ("Far", g.scalar("FlatFar", 12000.0)),
                                 ("Amount", g.scalar("FarFlat", 1.0))], desc="far flat")
     g.mat.set_editor_property("tangent_space_normal", False)

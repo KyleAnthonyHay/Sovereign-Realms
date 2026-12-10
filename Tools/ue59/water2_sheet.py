@@ -19,7 +19,8 @@ beds deeper than a unit wades walked on as ground. --compare counts the cells wh
 import os
 import sys
 
-MAPS = dict(valley2=dict(record="valley2_terrain.npz", half=320.0, name="Valley2"), highcliff=dict(record="highcliff_terrain.npz", half=280.0, name="Highcliff"))
+MAPS = dict(valley2=dict(record="valley2_terrain.npz", half=320.0, name="Valley2"), highcliff=dict(record="highcliff_terrain.npz", half=280.0, name="Highcliff"),
+            valley=dict(record="valley_terrain.npz", half=320.0, name="Valley"))
 CHUNK = 160
 
 try:

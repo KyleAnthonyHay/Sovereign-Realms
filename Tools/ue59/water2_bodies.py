@@ -4,7 +4,8 @@ map as bodies of Unreal's Water System, in the open 5.9 editor:
     python Tools/ue_py.py -c "MAP='valley2'; exec(open(r'<abs>/Tools/ue59/water2_bodies.py', encoding='utf-8').read())" 900
     ... MODE='clear'      the bodies taken out again, the block sheet drawn with its own material as before
 
-MAP         valley2 (L_ValleyV2) or highcliff (L_Highcliff)
+MAP         valley2 (L_ValleyV2), highcliff (L_Highcliff) or valley (L_Valley: its River of the Water plugin goes, the
+            map refresh of 10 Dec 2026)
 What it makes (folder Water2 of the level; made again on every run, nothing else of the level is touched):
   WaterZone          one, over the map
   WaterBodyCustom    W2_Water: the map's water as one body of the Water System whose surface is the plan's own water
@@ -43,9 +44,12 @@ FOLDER = "Water2"
 CFG = dict(
     valley2=dict(level="/Game/Maps/L_ValleyV2", meshes="/Game/UE59/Valley2", name="Valley2", sheet="SM_Valley2Water", surface="SM_Valley2Water2", far="SM_Valley2WaterFar", zone=1600.0),
     highcliff=dict(level="/Game/Maps/L_Highcliff", meshes="/Game/UE59/Highcliff", name="Highcliff", sheet="SM_HighcliffWater", surface="SM_HighcliffWater2", far="SM_HighcliffWaterFar", zone=2400.0),
+    # (fall_min: the Vale's stream comes down in steps of half a metre, thirty of them: rapids, white by the material's
+    # slope alone, no spray at each)
+    valley=dict(level="/Game/Maps/L_Valley", meshes="/Game/UE59/Valley", name="Valley", sheet="SM_ValleyWater", surface="SM_ValleyWater2", far="SM_ValleyWaterFar", zone=1600.0, fall_min=0.6),
 )[MAP]
 SINK = float(globals().get("SINK", 0.0))            # cm under the plan's level
-FALL_MIN = 0.5                                      # m: a fall lower than this gets no spray
+FALL_MIN = CFG.get("fall_min", 0.5)                 # m: a fall lower than this gets no spray
 
 
 def named(mesh_name, tag=None):
