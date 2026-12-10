@@ -24,9 +24,11 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/PointLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -549,8 +551,51 @@ bool UVLConstruction::DoesSupportWorldType(const EWorldType::Type WorldType) con
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 }
 
+void UVLConstruction::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	// Stream building and prop meshes asynchronously on match start so the enemy AI's first farm
+	// placement (or the player's build menu) never stalls on a synchronous FlushAsyncLoading.
+	TSet<FString> Names;
+	for (const VLBuild::FSpec& S : VLBuild::Specs())
+	{
+		if (S.Mesh && S.Mesh[0])
+		{
+			Names.Add(S.Mesh);
+		}
+	}
+	for (const TCHAR* V : { TEXT("SM_Farmstead_A"), TEXT("SM_Farmstead_B"), TEXT("SM_Farmstead_C") })
+	{
+		Names.Add(V);
+	}
+	for (const FVLPropSpec& P : GBuildingProps)
+	{
+		if (P.Mesh && P.Mesh[0])
+		{
+			Names.Add(P.Mesh);
+		}
+	}
+	TArray<FSoftObjectPath> Paths;
+	Paths.Reserve(Names.Num());
+	for (const FString& N : Names)
+	{
+		Paths.Add(FSoftObjectPath(FString::Printf(TEXT("/Game/Voxel/Meshes/%s.%s"), *N, *N)));
+	}
+	if (Paths.Num() > 0 && UAssetManager::IsInitialized())
+	{
+		PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate(), FStreamableManager::DefaultAsyncLoadPriority);
+	}
+}
+
 void UVLConstruction::Deinitialize()
 {
+	if (PreloadHandle.IsValid())
+	{
+		PreloadHandle->ReleaseHandle();
+		PreloadHandle.Reset();
+	}
+	CachedFarmVariants.Reset();
+	bFarmVariantsChecked = false;
 	Ghost = nullptr;
 	Rising.Reset();
 	PlaceMemos.Reset();
@@ -576,27 +621,31 @@ FString UVLConstruction::MeshFor(EVLBuilding Kind, int32 Team, bool bAdvance)
 		return S->Mesh;
 	}
 	// the three farmsteads (same footprint and gate), taken in turn so that neighbours differ; the first of a match at random
-	TArray<FString> Variants;
-	for (const TCHAR* V : { TEXT("SM_Farmstead_A"), TEXT("SM_Farmstead_B"), TEXT("SM_Farmstead_C") })
+	if (!bFarmVariantsChecked)
 	{
-		if (LoadMesh(V))
+		bFarmVariantsChecked = true;
+		CachedFarmVariants.Reset();
+		for (const TCHAR* V : { TEXT("SM_Farmstead_A"), TEXT("SM_Farmstead_B"), TEXT("SM_Farmstead_C") })
 		{
-			Variants.Add(V);
+			if (LoadMesh(V))
+			{
+				CachedFarmVariants.Add(V);
+			}
 		}
 	}
-	if (Variants.Num() == 0)
+	if (CachedFarmVariants.Num() == 0)
 	{
 		return S->Mesh;             // (not imported yet: the one farmstead)
 	}
 	int32& Next = FarmVariant[FMath::Clamp(Team, 0, 1)];
 	if (Next < 0)
 	{
-		Next = FMath::RandRange(0, Variants.Num() - 1);
+		Next = FMath::RandRange(0, CachedFarmVariants.Num() - 1);
 	}
-	const FString Pick = Variants[Next % Variants.Num()];
+	const FString Pick = CachedFarmVariants[Next % CachedFarmVariants.Num()];
 	if (bAdvance)
 	{
-		Next = (Next + 1) % Variants.Num();
+		Next = (Next + 1) % CachedFarmVariants.Num();
 	}
 	return Pick;
 }

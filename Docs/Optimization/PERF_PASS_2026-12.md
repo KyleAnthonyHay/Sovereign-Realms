@@ -46,3 +46,17 @@
   - **Highcliff Reach FP (V):** `17.3 fps (57.9 ms)` → **`46.4 fps (21.5 ms)`** (`RT 57.6 → 11.2 ms`, `GPU 23.4 → 7.7 ms`, `DC 21,815 → 3,656`).
   - **All views shifted from Render-Thread-bound to 100% Game-Thread-bound.**
   - **Visual verification:** Close-up A/B screenshots (`UnitInstancing 0` vs `1`) verified identical allied/enemy cloth, capes, bows, hit flashes, gold silhouettes, water stencil masking, and FP view model. 0 ensures, 0 errors, 0 NaNs.
+
+### Pass 2 — Eliminate AI First-Farm & Building Collapse Hitches (`UVLGrid`, `UVLConstruction`, `AVLForest`)
+- **What changed:**
+  - **Exact local connected-component maintenance in `UVLGrid::RebuildAreas`** (`VLGrid.h/.cpp`, toggleable via `vl.Opt.IncrementalGrid 0|1`, default `1`): instead of relabeling all ~1.5M nodes and zeroing 44 MB of search arrays on every building placement or collapse, maintains `Region` and `FootRegion` incrementally around the rebuilt patch's boundary ring. Absorbs merges with small (≤4,096) non-major regions and relabels pinched-off small pockets via exact bounded local BFS, falling back to union-find full relabel only if two huge (>16,384) or major landmasses merge or split.
+  - Upgraded `LabelFootRegions()` from DFS to single-pass union-find (matching `LabelRegions`) and pre-reserved +131,072 slack on `Nodes`, `FootRegion`, `Cost`, `Next`, `Seen`, `RouteMark`, `NearWall`, `NodeCellXY`, and `StartMark` in `Build()` to eliminate 50 MB array reallocations on first placement; updated `FixHops` `NumHops` counter incrementally over `Lo2..Hi2`.
+  - **Non-blocking async building & prop mesh preload in `UVLConstruction::OnWorldBeginPlay`** (`VLConstruction.h/.cpp`): streams all building meshes (`VLBuild::Specs()`, `SM_Farmstead_A/B/C`) and `GBuildingProps` via `FStreamableManager::RequestAsyncLoad` at match start, and caches discovered farm variants so `MeshFor()` never stalls on `FlushAsyncLoading`.
+  - **HISM BVH cluster-tree spatial query in `AVLForest::ClearIn`** (`VLForest.cpp`): skips undergrowth/crowns on `bDryRun` placement probes and uses `GetInstancesOverlappingBox` (HISM `ClusterTree`) instead of linearly scanning all 170k foliage instances.
+- **Measured gain (`--ai-hitch` on `L_ValleyV2`, Difficulty=2, 4 trees cleared + 5,329 cells resampled):**
+  - `UVLGrid::RebuildAreas` `regions`: **`131.2 ms` → `1.8 ms [local/local]`** (**73× faster**).
+  - `UVLGrid::RebuildAreas` total: **`139.2 ms` → `10.7 ms`** (**13× faster**).
+  - `FlushAsyncLoading` on first AI farm: **`62.4 ms` → `0.0 ms`** (eliminated).
+  - `AVLForest::ClearIn` (`TREES cleared`): **`5.2 ms` → `1.9 ms`** (**2.7× faster**).
+  - Total AI first-farm placement hitch: **`214.2 ms` → `~15 ms`** (**~14× faster**, sub-frame at 60 fps).
+

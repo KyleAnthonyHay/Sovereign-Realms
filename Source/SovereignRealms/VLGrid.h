@@ -322,14 +322,22 @@ private:
 	bool HopOk(UWorld* World, const FCollisionQueryParams& Params, const TSet<const UPrimitiveComponent*>& Ground, int32 Low, int32 High) const;
 	/** Hops that do not go both ways are dropped (the cells Lo..Hi; all of them if Hi.X < 0); NumHops counted afresh,
 	 *  and the regions on foot (FootRegion) made again after the caller's LabelRegions. */
-	void FixHops(const FIntPoint& Lo, const FIntPoint& Hi);
+	void FixHops(const FIntPoint& Lo, const FIntPoint& Hi, bool bRecountAll = true);
 	void LabelFootRegions();
+	bool TryUpdateRegionsLocal(int32 Before, const TArray<int32>& Boundary, int32& OutMainSize, const TCHAR*& OutFail);
+	bool TryUpdateFootRegionsLocal(int32 Before, const TArray<int32>& Boundary, const TCHAR*& OutFail);
+	void SyncSearchArraysIncremental(int32 Before, const FIntPoint& Lo2, const FIntPoint& Hi2);
 	/** A node's piece of ground on foot (without hops): FootRegion's, or the region itself when the grid has no hops. */
 	int32 FootOf(int32 Node) const { return FootRegion.Num() == Nodes.Num() ? FootRegion[Node] : Nodes[Node].Region; }
 	/** NearestNode for a piece of ground on foot (FootOf). */
 	int32 NearestFoot(const FVector& Point, int32 MaxRing, int32 Foot) const;
 	TArray<int32> FootRegion;  // per node: its piece of ground on foot (empty: the grid has no hops)
 	int32 NumHops = 0;
+	int32 NumHopEnds = 0;
+	int32 MaxRegionId = 0;
+	int32 MaxFootRegionId = 0;
+	TArray<int32> RegionSizes;     // 1-indexed node counts per region
+	TArray<int32> FootRegionSizes; // 1-indexed node counts per foot region
 	bool bHopsOn = true;       // vl.Hops, when the grid was built
 	void SyncSearchArrays();
 	// (Windows pass, batch 1) the last one-walker searches: the corners StringPull gave between two nodes

@@ -61,6 +61,8 @@ namespace
 	TAutoConsoleVariable<int32> CVarFastFlood(TEXT("vl.Opt.FastFlood"), 1,
 		TEXT("1: the route search reads a node's wall flag from a byte array of its own and counts its starts with a stamp (the same search, sooner). 0: as it was"));
 	TAutoConsoleVariable<int32> CVarGridChecksum(TEXT("vl.Opt.GridChecksum"), 0, TEXT("1: log a checksum of the path grid whenever it is built or a part of it sampled again"));
+	TAutoConsoleVariable<int32> CVarIncrementalGrid(TEXT("vl.Opt.IncrementalGrid"), 1,
+		TEXT("1: UVLGrid::RebuildAreas updates Region/FootRegion and search arrays incrementally when boundary connectivity is unchanged (exact local BFS certificate; falls back to full relabel on any split/merge). 0: full relabel every time"));
 	// (batch 4, the owner 2026-11-30: no invisible walls in the forests; only the water's)
 	TAutoConsoleVariable<int32> CVarBarriers(TEXT("vl.Barriers"), 0,
 		TEXT("1: the levels' hidden walls tagged Barrier block pawns again (round the meadows, along the rims, the lid over the forest floor), as before batch 4. 0: they stop nothing; the water wall alone keeps troops in. Read when a map opens"));
@@ -328,10 +330,18 @@ void UVLGrid::Build()
 	int32 MainSize = 0;
 	const int32 Regions = LabelRegions(MainSize);
 	LabelFootRegions();
-	Cost.Init(0.f, Nodes.Num());
-	Next.Init(INDEX_NONE, Nodes.Num());
-	Seen.Init(0, Nodes.Num());
-	RouteMark.Init(0, Nodes.Num());
+	const int32 NodeCount = Nodes.Num();
+	const int32 SlackCap = NodeCount + 131072; // headroom for ~25+ building placements/collapses without reallocating 1.5M arrays
+	Nodes.Reserve(SlackCap);
+	if (FootRegion.Num() == NodeCount)
+	{
+		FootRegion.Reserve(SlackCap);
+	}
+	Cost.Reset(SlackCap); Cost.AddZeroed(NodeCount);
+	Next.Reset(SlackCap); Next.SetNumUninitialized(NodeCount, EAllowShrinking::No);
+	for (int32 i = 0; i < NodeCount; ++i) { Next[i] = INDEX_NONE; }
+	Seen.Reset(SlackCap); Seen.AddZeroed(NodeCount);
+	RouteMark.Reset(SlackCap); RouteMark.AddZeroed(NodeCount);
 	Stamp = RouteStamp = 0;
 	++Revision;
 	SyncSearchArrays();
@@ -607,7 +617,7 @@ bool UVLGrid::HopOk(UWorld* World, const FCollisionQueryParams& Params, const TS
 	return !World->LineTraceSingleByChannel(Up, P + FVector(0.f, 0.f, Lift), FVector(P.X, P.Y, Nodes[High].Z + UnitHeight + 20.f), ECC_Visibility, Params);
 }
 
-void UVLGrid::FixHops(const FIntPoint& Lo, const FIntPoint& Hi)
+void UVLGrid::FixHops(const FIntPoint& Lo, const FIntPoint& Hi, bool bRecountAll)
 {
 	// a hop is kept only where it goes both ways (its lower end found the terrain and the headroom: HopOk), so the
 	// regions stay pieces of ground walked (and jumped) both ways
@@ -650,26 +660,122 @@ void UVLGrid::FixHops(const FIntPoint& Lo, const FIntPoint& Hi)
 			}
 		}
 	}
-	int32 Ends = 0;
-	for (const FNode& Node : Nodes)
+	if (bRecountAll || Hi.X < 0)
 	{
-		Ends += FMath::CountBits(Node.HopMask);
+		int32 Ends = 0;
+		for (const FNode& Node : Nodes)
+		{
+			Ends += FMath::CountBits(Node.HopMask);
+		}
+		NumHopEnds = Ends;
+		NumHops = Ends / 2;
 	}
-	NumHops = Ends / 2;
 }
 
 void UVLGrid::LabelFootRegions()
 {
 	// the pieces of ground on foot alone (the catapult's): the regions without the hops. None to make without hops
 	FootRegion.Reset();
+	FootRegionSizes.Reset();
+	MaxFootRegionId = 0;
 	if (NumHops == 0)
 	{
 		return;
 	}
 	const int32 N = Nodes.Num();
-	FootRegion.Init(0, N);
-	TArray<int32> Stack;
+	FootRegion.SetNumUninitialized(N, EAllowShrinking::No);
+	// Union-find over non-hop edges (same single-pass algorithm as LabelRegions; ~3x faster than DFS flood).
+	TArray<int32> Parent;
+	Parent.SetNumUninitialized(N);
+	static constexpr int32 OppositeDir[8] = { 1, 0, 3, 2, 7, 6, 5, 4 };
+	const FNode* const All = Nodes.GetData();
+	int32* const Par = Parent.GetData();
+	bool bQuick = true;
+	for (int32 I = 0; I < N && bQuick; ++I)
+	{
+		if (All[I].Region < 0)
+		{
+			Par[I] = -1;
+			continue;
+		}
+		Par[I] = I;
+		int32 Root = I;
+		const uint8 Hops = All[I].HopMask;
+		for (int32 n = 0; n < 8; ++n)
+		{
+			if ((Hops & (1 << n)) != 0)
+			{
+				continue;
+			}
+			const int32 J = All[I].Nb[n];
+			if (J < 0)
+			{
+				continue;
+			}
+			if (All[J].Nb[OppositeDir[n]] != I || All[J].Region < 0 || (All[J].HopMask & (1 << OppositeDir[n])) != 0)
+			{
+				bQuick = false;
+				break;
+			}
+			if (J < I)
+			{
+				int32 R = J;
+				while (Par[R] != R)
+				{
+					Par[R] = Par[Par[R]];
+					R = Par[R];
+				}
+				if (R < Root)
+				{
+					Par[Root] = R;
+					Root = R;
+				}
+				else if (R > Root)
+				{
+					Par[R] = Root;
+				}
+			}
+		}
+	}
 	int32 Label = 0;
+	if (bQuick)
+	{
+		int32* const Out = FootRegion.GetData();
+		FootRegionSizes.Reset();
+		FootRegionSizes.Add(0);
+		for (int32 I = 0; I < N; ++I)
+		{
+			if (Par[I] < 0)
+			{
+				Out[I] = -1;
+				continue;
+			}
+			int32 R = I;
+			while (Par[R] != R)
+			{
+				R = Par[R];
+			}
+			Par[I] = R;
+			if (R == I)
+			{
+				Out[I] = ++Label;
+				FootRegionSizes.Add(1);
+			}
+			else
+			{
+				const int32 F = Out[R];
+				Out[I] = F;
+				++FootRegionSizes[F];
+			}
+		}
+		MaxFootRegionId = Label;
+		return;
+	}
+	// Fallback DFS flood if any non-hop edge was asymmetric
+	FootRegion.Init(0, N);
+	FootRegionSizes.Reset();
+	FootRegionSizes.Add(0);
+	TArray<int32> Stack;
 	for (int32 Seed = 0; Seed < N; ++Seed)
 	{
 		if (FootRegion[Seed] != 0)
@@ -682,10 +788,12 @@ void UVLGrid::LabelFootRegions()
 			continue;
 		}
 		FootRegion[Seed] = ++Label;
+		int32 Size = 0;
 		Stack.Push(Seed);
 		while (Stack.Num() > 0)
 		{
 			const int32 I = Stack.Pop(EAllowShrinking::No);
+			++Size;
 			const FNode& Node = Nodes[I];
 			for (int32 n = 0; n < 8; ++n)
 			{
@@ -697,7 +805,9 @@ void UVLGrid::LabelFootRegions()
 				}
 			}
 		}
+		FootRegionSizes.Add(Size);
 	}
+	MaxFootRegionId = Label;
 }
 
 int32 UVLGrid::NearestFoot(const FVector& Point, int32 MaxRing, int32 Foot) const
@@ -1459,14 +1569,17 @@ int32 UVLGrid::LabelRegions(int32& OutMainSize)
 					Node.Region = Region;
 				}
 			}
+			RegionSizes.Init(0, Regions + 1);
 			for (int32 k = 0; k < Sizes.Num(); ++k)
 			{
+				RegionSizes[k + 1] = Sizes[k];
 				if (Sizes[k] > OutMainSize)
 				{
 					OutMainSize = Sizes[k];
 					Main = k + 1;
 				}
 			}
+			MaxRegionId = Regions;
 			MarkMajor(Regions);
 			return Regions;
 		}
@@ -1476,6 +1589,8 @@ int32 UVLGrid::LabelRegions(int32& OutMainSize)
 	{
 		Node.Region = Node.Region < 0 ? -1 : 0;
 	}
+	RegionSizes.Reset();
+	RegionSizes.Add(0);
 	TArray<int32> Stack;
 	for (int32 Seed = 0; Seed < N; ++Seed)
 	{
@@ -1500,12 +1615,14 @@ int32 UVLGrid::LabelRegions(int32& OutMainSize)
 				}
 			}
 		}
+		RegionSizes.Add(Size);
 		if (Size > OutMainSize)
 		{
 			OutMainSize = Size;
 			Main = Regions;
 		}
 	}
+	MaxRegionId = Regions;
 	MarkMajor(Regions);
 	return Regions;
 }
@@ -1677,6 +1794,52 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 	}
 	auto Clamped = [this](const FIntPoint& C) { return FIntPoint(FMath::Clamp(C.X, 0, DimX - 1), FMath::Clamp(C.Y, 0, DimY - 1)); };
 	const double T1 = FPlatformTime::Seconds();
+	const FIntPoint Lo1 = Clamped(Lo - FIntPoint(1, 1)), Hi1 = Clamped(Hi + FIntPoint(1, 1));
+	const FIntPoint Lo2 = Clamped(Lo - FIntPoint(2, 2)), Hi2 = Clamped(Hi + FIntPoint(2, 2));
+	const bool bIncremental = CVarIncrementalGrid.GetValueOnGameThread() != 0 && RegionSizes.Num() > Main && Main > 0;
+	// Count hop endpoints inside Lo2..Hi2 before the edit so NumHops updates in O(patch) instead of scanning 1.5M nodes.
+	int32 HopEndsBefore = 0;
+	if (bIncremental)
+	{
+		for (int32 y = Lo2.Y; y <= Hi2.Y; ++y)
+		{
+			for (int32 x = Lo2.X; x <= Hi2.X; ++x)
+			{
+				const int32 C = y * DimX + x;
+				for (int32 k = 0; k < Count[C]; ++k)
+				{
+					HopEndsBefore += FMath::CountBits(Nodes[First[C] + k].HopMask);
+				}
+			}
+		}
+	}
+	// Collect surviving boundary nodes adjacent to the rebuilt patch before severing old floors.
+	TArray<int32> Boundary;
+	TSet<int32> BoundarySet;
+	if (bIncremental)
+	{
+		for (int32 y = Lo1.Y; y <= Hi1.Y; ++y)
+		{
+			for (int32 x = Lo1.X; x <= Hi1.X; ++x)
+			{
+				if (InAreas(x, y, 0) || !InAreas(x, y, 1))
+				{
+					continue;
+				}
+				const int32 C = y * DimX + x;
+				for (int32 k = 0; k < Count[C]; ++k)
+				{
+					const int32 Idx = First[C] + k;
+					if (Nodes[Idx].Region > 0 && !BoundarySet.Contains(Idx))
+					{
+						BoundarySet.Add(Idx);
+						Boundary.Add(Idx);
+					}
+				}
+			}
+		}
+	}
+	const bool bHadFoot = FootRegion.Num() == Nodes.Num() && NumHops > 0;
 	// 1. the cells' old floors go: nothing points at them any more (they stay in the array, dead: Region -1)
 	for (int32 y = Lo.Y; y <= Hi.Y; ++y)
 	{
@@ -1689,15 +1852,30 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 			const int32 C = y * DimX + x;
 			for (int32 k = 0; k < Count[C]; ++k)
 			{
-				FNode& Old = Nodes[First[C] + k];
+				const int32 OldIdx = First[C] + k;
+				FNode& Old = Nodes[OldIdx];
+				if (bIncremental && Old.Region > 0 && RegionSizes.IsValidIndex(Old.Region))
+				{
+					RegionSizes[Old.Region] = FMath::Max(0, RegionSizes[Old.Region] - 1);
+				}
 				for (int32 n = 0; n < 8; ++n)
 				{
-					if (Old.Nb[n] >= 0)
+					const int32 NbIdx = Old.Nb[n];
+					if (NbIdx >= 0)
 					{
-						FNode& Other = Nodes[Old.Nb[n]];
+						FNode& Other = Nodes[NbIdx];
+						if (bIncremental && Other.Region > 0)
+						{
+							const FIntPoint OC = CellOf(NbIdx);
+							if (!InAreas(OC.X, OC.Y, 0) && !BoundarySet.Contains(NbIdx))
+							{
+								BoundarySet.Add(NbIdx);
+								Boundary.Add(NbIdx);
+							}
+						}
 						for (int32 m = 0; m < 8; ++m)
 						{
-							if (Other.Nb[m] == First[C] + k)
+							if (Other.Nb[m] == OldIdx)
 							{
 								Other.Nb[m] = -1;
 								Other.HopMask &= uint8(~(1 << m));
@@ -1708,6 +1886,15 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 				}
 				Old.Region = -1;
 				Old.HopMask = 0;
+				if (bHadFoot)
+				{
+					const int32 OldF = FootRegion[OldIdx];
+					if (bIncremental && OldF > 0 && FootRegionSizes.IsValidIndex(OldF))
+					{
+						FootRegionSizes[OldF] = FMath::Max(0, FootRegionSizes[OldF] - 1);
+					}
+					FootRegion[OldIdx] = -1;
+				}
 			}
 			Count[C] = 0;
 		}
@@ -1718,8 +1905,6 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 	SampleCells(World, Lo, Hi, Rects.Num() > 1 ? TConstArrayView<FIntRect>(Rects) : TConstArrayView<FIntRect>(), Params, Ground, Wet, Tight, Inside);
 	const double T2 = FPlatformTime::Seconds();
 	// 3. joined again: the sides of these cells and of the ring round them, then the diagonals one ring further
-	const FIntPoint Lo1 = Clamped(Lo - FIntPoint(1, 1)), Hi1 = Clamped(Hi + FIntPoint(1, 1));
-	const FIntPoint Lo2 = Clamped(Lo - FIntPoint(2, 2)), Hi2 = Clamped(Hi + FIntPoint(2, 2));
 	for (int32 y = Lo1.Y; y <= Hi1.Y; ++y)
 	{
 		for (int32 x = Lo1.X; x <= Hi1.X; ++x)
@@ -1750,19 +1935,88 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 			}
 		}
 	}
-	FixHops(Lo2, Hi2);      // (the hops of the ring round the area: theirs into it were joined again from their side)
+	FixHops(Lo2, Hi2, /*bRecountAll=*/!bIncremental);      // (the hops of the ring round the area: theirs into it were joined again from their side)
+	if (bIncremental)
+	{
+		int32 HopEndsAfter = 0;
+		for (int32 y = Lo2.Y; y <= Hi2.Y; ++y)
+		{
+			for (int32 x = Lo2.X; x <= Hi2.X; ++x)
+			{
+				const int32 C = y * DimX + x;
+				for (int32 k = 0; k < Count[C]; ++k)
+				{
+					HopEndsAfter += FMath::CountBits(Nodes[First[C] + k].HopMask);
+				}
+			}
+		}
+		NumHopEnds = FMath::Max(0, NumHopEnds + (HopEndsAfter - HopEndsBefore));
+		NumHops = NumHopEnds / 2;
+	}
 	const double T3 = FPlatformTime::Seconds();
-	// 4. the regions of connected ground, over again (cleared ground may join two that were apart)
+	// 4. the regions of connected ground: exact local update when boundary connectivity holds, full relabel on any split/merge
 	int32 MainSize = 0;
-	const int32 Regions = LabelRegions(MainSize);
-	LabelFootRegions();
-	Cost.SetNumZeroed(Nodes.Num());
-	Next.Init(INDEX_NONE, Nodes.Num());
-	Seen.Init(0, Nodes.Num());
-	RouteMark.Init(0, Nodes.Num());
-	Stamp = RouteStamp = 0;
+	int32 Regions = 0;
+	bool bLocalRegOk = false;
+	bool bLocalFootOk = false;
+	const TCHAR* RegWhy = TEXT("off");
+	const TCHAR* FootWhy = TEXT("off");
+	if (bIncremental)
+	{
+		SyncSearchArraysIncremental(Before, Lo2, Hi2);
+		bLocalRegOk = TryUpdateRegionsLocal(Before, Boundary, MainSize, RegWhy);
+		if (bLocalRegOk)
+		{
+			RegWhy = TEXT("local");
+			Regions = MaxRegionId;
+			if (NumHops == 0)
+			{
+				FootRegion.Reset();
+				FootRegionSizes.Reset();
+				MaxFootRegionId = 0;
+				bLocalFootOk = true;
+				FootWhy = TEXT("none");
+			}
+			else if (bHadFoot && FootRegion.Num() == Before)
+			{
+				bLocalFootOk = TryUpdateFootRegionsLocal(Before, Boundary, FootWhy);
+				if (bLocalFootOk)
+				{
+					FootWhy = TEXT("local");
+				}
+			}
+			else
+			{
+				FootWhy = TEXT("no-prev");
+			}
+		}
+	}
+	if (!bLocalRegOk)
+	{
+		Regions = LabelRegions(MainSize);
+		LabelFootRegions();
+		if (bIncremental)
+		{
+			// LabelRegions uses Seen as scratch; clear Seen/StartMark cleanly before next search.
+			FMemory::Memzero(Seen.GetData(), Seen.Num() * sizeof(uint32));
+			FMemory::Memzero(StartMark.GetData(), StartMark.Num() * sizeof(uint32));
+			Stamp = 0;
+		}
+		else
+		{
+			Cost.SetNumZeroed(Nodes.Num());
+			Next.Init(INDEX_NONE, Nodes.Num());
+			Seen.Init(0, Nodes.Num());
+			RouteMark.Init(0, Nodes.Num());
+			Stamp = RouteStamp = 0;
+			SyncSearchArrays();
+		}
+	}
+	else if (!bLocalFootOk)
+	{
+		LabelFootRegions();
+	}
 	++Revision;
-	SyncSearchArrays();
 	int32 Cells = 0;
 	for (int32 y = Lo.Y; y <= Hi.Y; ++y)
 	{
@@ -1772,8 +2026,9 @@ int32 UVLGrid::RebuildAreas(TConstArrayView<FBox2D> Areas)
 		}
 	}
 	const double T4 = FPlatformTime::Seconds();
-	UE_LOG(LogSovereignRealms, Log, TEXT("GRID area: %d cells sampled again (%d floors; %d too tight, %d under water), %d regions (the main one %d); in %.1f ms (the level's actors %.1f, floors %.1f, joins %.1f, regions %.1f)"),
-		Cells, Nodes.Num() - Before, Tight, Wet, Regions, MainSize, (T4 - T0) * 1000.0, (T1 - T0) * 1000.0, (T2 - T1) * 1000.0, (T3 - T2) * 1000.0, (T4 - T3) * 1000.0);
+	UE_LOG(LogSovereignRealms, Log, TEXT("GRID area: %d cells sampled again (%d floors; %d too tight, %d under water), %d regions (the main one %d); in %.1f ms (the level's actors %.1f, floors %.1f, joins %.1f, regions %.1f [%s/%s])"),
+		Cells, Nodes.Num() - Before, Tight, Wet, Regions, MainSize, (T4 - T0) * 1000.0, (T1 - T0) * 1000.0, (T2 - T1) * 1000.0, (T3 - T2) * 1000.0, (T4 - T3) * 1000.0,
+		RegWhy, FootWhy);
 	if (CVarGridChecksum.GetValueOnGameThread() != 0)
 	{
 		UE_LOG(LogSovereignRealms, Log, TEXT("GRID checksum %016llx (%d nodes, after an area)"), Checksum(), Nodes.Num());
@@ -2027,15 +2282,591 @@ void UVLGrid::SyncSearchArrays()
 	// (what Flood reads of a neighbour, apart from the node itself: one byte a node instead of a 48-byte node, most
 	// of which it does not need; the starts still to be reached, as a stamp per node)
 	const int32 N = Nodes.Num();
+	const int32 SlackCap = N + 131072;
+	NearWall.Reserve(SlackCap);
 	NearWall.SetNumUninitialized(N, EAllowShrinking::No);
+	NodeCellXY.Reserve(SlackCap);
 	NodeCellXY.SetNumUninitialized(N, EAllowShrinking::No);
 	for (int32 i = 0; i < N; ++i)
 	{
 		NearWall[i] = Nodes[i].bNearWall ? 1 : 0;
 		NodeCellXY[i] = FIntPoint(Nodes[i].Cell % DimX, Nodes[i].Cell / DimX);
 	}
-	StartMark.Init(0, N);
+	StartMark.Reset(SlackCap);
+	StartMark.AddZeroed(N);
 	Memo.Reset();
+}
+
+void UVLGrid::SyncSearchArraysIncremental(int32 Before, const FIntPoint& Lo2, const FIntPoint& Hi2)
+{
+	const int32 N = Nodes.Num();
+	if (Cost.Num() != Before || Next.Num() != Before || Seen.Num() != Before || RouteMark.Num() != Before
+		|| NearWall.Num() != Before || NodeCellXY.Num() != Before || StartMark.Num() != Before)
+	{
+		Cost.SetNumZeroed(N);
+		Next.Init(INDEX_NONE, N);
+		Seen.Init(0, N);
+		RouteMark.Init(0, N);
+		Stamp = RouteStamp = 0;
+		SyncSearchArrays();
+		return;
+	}
+	const int32 Added = N - Before;
+	if (Added > 0)
+	{
+		Cost.AddZeroed(Added);
+		Next.Reserve(N);
+		for (int32 i = 0; i < Added; ++i)
+		{
+			Next.Add(INDEX_NONE);
+		}
+		Seen.AddZeroed(Added);
+		RouteMark.AddZeroed(Added);
+		StartMark.AddZeroed(Added);
+		NearWall.SetNumUninitialized(N, EAllowShrinking::No);
+		NodeCellXY.SetNumUninitialized(N, EAllowShrinking::No);
+		for (int32 i = Before; i < N; ++i)
+		{
+			NearWall[i] = Nodes[i].bNearWall ? 1 : 0;
+			NodeCellXY[i] = FIntPoint(Nodes[i].Cell % DimX, Nodes[i].Cell / DimX);
+		}
+	}
+	// Update NearWall for all surviving nodes in the 2-cell border whose diagonals/wall flag could have changed.
+	for (int32 y = Lo2.Y; y <= Hi2.Y; ++y)
+	{
+		for (int32 x = Lo2.X; x <= Hi2.X; ++x)
+		{
+			const int32 C = y * DimX + x;
+			for (int32 k = 0; k < Count[C]; ++k)
+			{
+				const int32 Idx = First[C] + k;
+				NearWall[Idx] = Nodes[Idx].bNearWall ? 1 : 0;
+			}
+		}
+	}
+	++Stamp;
+	if (Stamp == 0)
+	{
+		FMemory::Memzero(Seen.GetData(), Seen.Num() * sizeof(uint32));
+		FMemory::Memzero(StartMark.GetData(), StartMark.Num() * sizeof(uint32));
+		Stamp = 1;
+	}
+	++RouteStamp;
+	if (RouteStamp == 0)
+	{
+		FMemory::Memzero(RouteMark.GetData(), RouteMark.Num() * sizeof(uint32));
+		RouteStamp = 1;
+	}
+	Memo.Reset();
+}
+
+namespace
+{
+	/**
+	 * Shared exact local connected-component updater for both Region (bSkipHops=false) and FootRegion (bSkipHops=true).
+	 * Handles arbitrary merges of small (<= MaxSmall) non-major regions AND arbitrary pinched-off small pockets from any
+	 * region (including Main) in O(patch + small) time. Only returns false when two huge (> MaxLocalVisit) or major
+	 * landmasses merge or split, in which case RebuildAreas falls back to full union-find relabeling.
+	 */
+	template <typename GetLabelFn, typename SetLabelFn, typename IsProtectedFn>
+	bool UpdateComponentsLocal(
+		const TArray<UVLGrid::FNode>& Nodes,
+		int32 Before,
+		const TArray<int32>& Boundary,
+		bool bSkipHops,
+		TArray<int32>& Sizes,
+		int32& MaxId,
+		TArray<uint8>* MajorArr,
+		TArray<uint32>& Seen,
+		TArray<uint32>& StartMark,
+		uint32& Stamp,
+		GetLabelFn GetLabel,
+		SetLabelFn SetLabel,
+		IsProtectedFn IsProtected,
+		const TCHAR*& OutFail)
+	{
+		constexpr int32 MaxSmall = 4096;
+		constexpr int32 MaxLocalVisit = 16384;
+		const int32 N = Nodes.Num();
+		uint32* const SeenAt = Seen.GetData();
+		uint32* const MarkAt = StartMark.GetData();
+
+		auto NextStamp = [&]() -> uint32
+		{
+			++Stamp;
+			if (Stamp == 0)
+			{
+				FMemory::Memzero(SeenAt, N * sizeof(uint32));
+				FMemory::Memzero(MarkAt, N * sizeof(uint32));
+				Stamp = 1;
+			}
+			return Stamp;
+		};
+
+		// Absorb small region AbsorbId (<= MaxSmall, not protected) into KeepId via exact bounded BFS.
+		TArray<int32> AbsorbQ;
+		auto TryAbsorbSmall = [&](int32 TouchNode, int32 KeepId, int32 AbsorbId) -> bool
+		{
+			if (KeepId == AbsorbId || AbsorbId <= 0 || KeepId <= 0 || IsProtected(AbsorbId))
+			{
+				return false;
+			}
+			const int32 EstSize = Sizes.IsValidIndex(AbsorbId) ? Sizes[AbsorbId] : MAX_int32;
+			if (EstSize > MaxSmall)
+			{
+				return false;
+			}
+			AbsorbQ.Reset();
+			AbsorbQ.Add(TouchNode);
+			SetLabel(TouchNode, KeepId);
+			for (int32 Head = 0; Head < AbsorbQ.Num(); ++Head)
+			{
+				const int32 U = AbsorbQ[Head];
+				const UVLGrid::FNode& NU = Nodes[U];
+				for (int32 m = 0; m < 8; ++m)
+				{
+					if (bSkipHops && (NU.HopMask & (1 << m)) != 0)
+					{
+						continue;
+					}
+					const int32 K = NU.Nb[m];
+					if (K >= 0 && GetLabel(K) == AbsorbId)
+					{
+						if (AbsorbQ.Num() >= MaxSmall)
+						{
+							return false;   // larger than expected: abort to full relabel
+						}
+						SetLabel(K, KeepId);
+						AbsorbQ.Add(K);
+					}
+				}
+			}
+			if (Sizes.IsValidIndex(KeepId))
+			{
+				Sizes[KeepId] += AbsorbQ.Num();
+			}
+			if (Sizes.IsValidIndex(AbsorbId))
+			{
+				Sizes[AbsorbId] = FMath::Max(0, Sizes[AbsorbId] - AbsorbQ.Num());
+			}
+			return true;
+		};
+
+		auto ResolveMerge = [&](int32 NodeA, int32 LabelA, int32 NodeB, int32 LabelB) -> int32
+		{
+			// Choose Keep = protected or larger region, Absorb = smaller unprotected region.
+			const bool bProtA = IsProtected(LabelA);
+			const bool bProtB = IsProtected(LabelB);
+			if (bProtA && bProtB)
+			{
+				return 0;
+			}
+			const int32 SizeA = Sizes.IsValidIndex(LabelA) ? Sizes[LabelA] : 0;
+			const int32 SizeB = Sizes.IsValidIndex(LabelB) ? Sizes[LabelB] : 0;
+			const bool bKeepA = bProtA || (!bProtB && SizeA >= SizeB);
+			const int32 Keep = bKeepA ? LabelA : LabelB;
+			const int32 Absorb = bKeepA ? LabelB : LabelA;
+			const int32 Touch = bKeepA ? NodeB : NodeA;
+			return TryAbsorbSmall(Touch, Keep, Absorb) ? Keep : 0;
+		};
+
+		// Sort boundary so larger/protected regions flood new nodes first (minimizes relabel churn).
+		TArray<int32> SortedBoundary = Boundary;
+		SortedBoundary.Sort([&](int32 A, int32 B)
+		{
+			const int32 LA = GetLabel(A), LB = GetLabel(B);
+			const int32 SA = Sizes.IsValidIndex(LA) ? Sizes[LA] : 0;
+			const int32 SB = Sizes.IsValidIndex(LB) ? Sizes[LB] : 0;
+			return SA > SB;
+		});
+
+		// 1. Flood from Boundary into newly added nodes [Before..N-1], absorbing small merges on the fly.
+		TArray<int32> Queue;
+		Queue.Reserve(1024);
+		for (const int32 B : SortedBoundary)
+		{
+			int32 R = GetLabel(B);
+			if (R <= 0)
+			{
+				continue;
+			}
+			const UVLGrid::FNode& NB = Nodes[B];
+			for (int32 n = 0; n < 8; ++n)
+			{
+				if (bSkipHops && (NB.HopMask & (1 << n)) != 0)
+				{
+					continue;
+				}
+				const int32 J = NB.Nb[n];
+				if (J < 0)
+				{
+					continue;
+				}
+				const int32 LJ = GetLabel(J);
+				if (J < Before)
+				{
+					if (LJ > 0 && LJ != R)
+					{
+						const int32 Kept = ResolveMerge(B, R, J, LJ);
+						if (Kept <= 0)
+						{
+							OutFail = TEXT("merge-border");
+							return false;
+						}
+						R = Kept;
+					}
+					continue;
+				}
+				if (LJ == R)
+				{
+					continue;
+				}
+				if (LJ > 0)
+				{
+					const int32 Kept = ResolveMerge(B, R, J, LJ);
+					if (Kept <= 0)
+					{
+						OutFail = TEXT("merge-new");
+						return false;
+					}
+					R = Kept;
+					continue;
+				}
+				SetLabel(J, R);
+				if (Sizes.IsValidIndex(R))
+				{
+					++Sizes[R];
+				}
+				Queue.Reset();
+				Queue.Add(J);
+				for (int32 Head = 0; Head < Queue.Num(); ++Head)
+				{
+					const int32 U = Queue[Head];
+					R = GetLabel(U);
+					const UVLGrid::FNode& NU = Nodes[U];
+					for (int32 m = 0; m < 8; ++m)
+					{
+						if (bSkipHops && (NU.HopMask & (1 << m)) != 0)
+						{
+							continue;
+						}
+						const int32 K = NU.Nb[m];
+						if (K < 0)
+						{
+							continue;
+						}
+						const int32 LK = GetLabel(K);
+						if (K < Before)
+						{
+							if (LK > 0 && LK != R)
+							{
+								const int32 Kept = ResolveMerge(U, R, K, LK);
+								if (Kept <= 0)
+								{
+									OutFail = TEXT("merge-flood");
+									return false;
+								}
+								R = Kept;
+							}
+						}
+						else if (LK == 0)
+						{
+							SetLabel(K, R);
+							if (Sizes.IsValidIndex(R))
+							{
+								++Sizes[R];
+							}
+							Queue.Add(K);
+						}
+						else if (LK != R)
+						{
+							const int32 Kept = ResolveMerge(U, R, K, LK);
+							if (Kept <= 0)
+							{
+								OutFail = TEXT("merge-flood-new");
+								return false;
+							}
+							R = Kept;
+						}
+					}
+				}
+			}
+		}
+
+		// 2. Exact multi-component split check & small pinched-pocket relabeling per surviving boundary region.
+		TMap<int32, TArray<int32, TInlineAllocator<32>>> ByRegion;
+		for (const int32 B : Boundary)
+		{
+			const int32 R = GetLabel(B);
+			if (R > 0)
+			{
+				ByRegion.FindOrAdd(R).Add(B);
+			}
+		}
+
+		TArray<TArray<int32>> SmallPockets;
+		for (const auto& Pair : ByRegion)
+		{
+			const int32 R = Pair.Key;
+			const auto& BNodes = Pair.Value;
+			if (BNodes.Num() <= 1)
+			{
+				continue;
+			}
+			// Guard against Stamp uint32 wrap within this region's multi-wave loop.
+			if (Stamp > 0xFFFF0000u)
+			{
+				FMemory::Memzero(SeenAt, N * sizeof(uint32));
+				FMemory::Memzero(MarkAt, N * sizeof(uint32));
+				Stamp = 0;
+			}
+			const uint32 TargetStamp = NextStamp();
+			for (const int32 B : BNodes)
+			{
+				MarkAt[B] = TargetStamp;
+			}
+			const int32 Need = BNodes.Num();
+			int32 TotalFound = 0;
+			uint32 HugeStamp = 0;
+			SmallPockets.Reset();
+			// Track which stamps belong to exhausted small pockets vs the single huge component.
+			const uint32 FirstWaveStamp = Stamp + 1;
+
+			for (const int32 Seed : BNodes)
+			{
+				if (SeenAt[Seed] >= FirstWaveStamp)
+				{
+					continue;   // already reached by an earlier wave of this region
+				}
+				const uint32 Wave = NextStamp();
+				Queue.Reset();
+				SeenAt[Seed] = Wave;
+				Queue.Add(Seed);
+				int32 WaveFound = 1;
+				bool bHitHuge = false;
+				bool bReachedCap = false;
+
+				for (int32 Head = 0; Head < Queue.Num(); ++Head)
+				{
+					const int32 U = Queue[Head];
+					const UVLGrid::FNode& NU = Nodes[U];
+					for (int32 m = 0; m < 8; ++m)
+					{
+						if (bSkipHops && (NU.HopMask & (1 << m)) != 0)
+						{
+							continue;
+						}
+						const int32 K = NU.Nb[m];
+						if (K < 0 || GetLabel(K) != R)
+						{
+							continue;
+						}
+						const uint32 SK = SeenAt[K];
+						if (SK == Wave)
+						{
+							continue;
+						}
+						if (HugeStamp != 0 && SK == HugeStamp)
+						{
+							// This seed actually connects back to the already-discovered huge component!
+							bHitHuge = true;
+							break;
+						}
+						if (SK >= FirstWaveStamp)
+						{
+							continue;   // shouldn't happen for exhausted pockets, safe guard
+						}
+						SeenAt[K] = Wave;
+						if (MarkAt[K] == TargetStamp)
+						{
+							++WaveFound;
+						}
+						Queue.Add(K);
+						if (Queue.Num() >= MaxLocalVisit)
+						{
+							bReachedCap = true;
+							break;
+						}
+					}
+					if (bHitHuge || bReachedCap)
+					{
+						break;
+					}
+					// Fast exit: first wave found every boundary node in a single connected perimeter!
+					if (HugeStamp == 0 && SmallPockets.Num() == 0 && WaveFound >= Need)
+					{
+						TotalFound = Need;
+						break;
+					}
+				}
+				if (TotalFound >= Need)
+				{
+					break;
+				}
+				if (bHitHuge)
+				{
+					// Relabel this wave's visited nodes with HugeStamp so future waves reaching them also detect HugeStamp.
+					for (const int32 U : Queue)
+					{
+						SeenAt[U] = HugeStamp;
+					}
+					TotalFound += WaveFound;
+				}
+				else if (bReachedCap)
+				{
+					if (HugeStamp != 0)
+					{
+						OutFail = TEXT("split-huge");
+						return false;   // two distinct >16k components: genuine landmass split!
+					}
+					HugeStamp = Wave;
+					TotalFound += WaveFound;
+				}
+				else
+				{
+					// Wave exhausted completely before hitting MaxLocalVisit: exact finite component!
+					if (Queue.Num() > MaxSmall)
+					{
+						OutFail = TEXT("split-med");
+						return false;
+					}
+					SmallPockets.Add(Queue);
+					TotalFound += WaveFound;
+				}
+			}
+
+			// Assign fresh IDs to any pinched-off small pockets (keeping R on the huge component, or largest pocket).
+			if (SmallPockets.Num() > 0)
+			{
+				int32 KeepPocketIdx = INDEX_NONE;
+				if (HugeStamp == 0)
+				{
+					// No huge component: region R itself was small and split into SmallPockets. Keep R on the biggest.
+					int32 BestN = -1;
+					for (int32 p = 0; p < SmallPockets.Num(); ++p)
+					{
+						if (SmallPockets[p].Num() > BestN)
+						{
+							BestN = SmallPockets[p].Num();
+							KeepPocketIdx = p;
+						}
+					}
+				}
+				for (int32 p = 0; p < SmallPockets.Num(); ++p)
+				{
+					if (p == KeepPocketIdx)
+					{
+						continue;
+					}
+					const TArray<int32>& Pocket = SmallPockets[p];
+					const int32 NewId = ++MaxId;
+					for (const int32 U : Pocket)
+					{
+						SetLabel(U, NewId);
+					}
+					if (Sizes.IsValidIndex(R))
+					{
+						Sizes[R] = FMath::Max(0, Sizes[R] - Pocket.Num());
+					}
+					if (Sizes.Num() <= NewId)
+					{
+						Sizes.SetNumZeroed(NewId + 1, EAllowShrinking::No);
+					}
+					Sizes[NewId] = Pocket.Num();
+					if (MajorArr && MajorArr->Num() <= NewId)
+					{
+						MajorArr->SetNumZeroed(NewId + 1, EAllowShrinking::No);
+					}
+				}
+			}
+		}
+
+		// 3. Label any isolated new interior pockets inside [Before..N-1].
+		for (int32 Seed = Before; Seed < N; ++Seed)
+		{
+			if (GetLabel(Seed) != 0)
+			{
+				continue;
+			}
+			const int32 NewId = ++MaxId;
+			SetLabel(Seed, NewId);
+			Queue.Reset();
+			Queue.Add(Seed);
+			for (int32 Head = 0; Head < Queue.Num(); ++Head)
+			{
+				const int32 U = Queue[Head];
+				const UVLGrid::FNode& NU = Nodes[U];
+				for (int32 m = 0; m < 8; ++m)
+				{
+					if (bSkipHops && (NU.HopMask & (1 << m)) != 0)
+					{
+						continue;
+					}
+					const int32 K = NU.Nb[m];
+					if (K >= Before && GetLabel(K) == 0)
+					{
+						SetLabel(K, NewId);
+						Queue.Add(K);
+					}
+				}
+			}
+			if (Sizes.Num() <= NewId)
+			{
+				Sizes.SetNumZeroed(NewId + 1, EAllowShrinking::No);
+			}
+			Sizes[NewId] = Queue.Num();
+			if (MajorArr && MajorArr->Num() <= NewId)
+			{
+				MajorArr->SetNumZeroed(NewId + 1, EAllowShrinking::No);
+			}
+		}
+		return true;
+	}
+}
+
+bool UVLGrid::TryUpdateRegionsLocal(int32 Before, const TArray<int32>& Boundary, int32& OutMainSize, const TCHAR*& OutFail)
+{
+	const int32 N = Nodes.Num();
+	if (Main <= 0 || !RegionSizes.IsValidIndex(Main) || MaxRegionId <= 0 || Seen.Num() != N || StartMark.Num() != N)
+	{
+		OutFail = TEXT("guard");
+		return false;
+	}
+	const bool bOk = UpdateComponentsLocal(
+		Nodes, Before, Boundary, /*bSkipHops=*/false, RegionSizes, MaxRegionId, &Major, Seen, StartMark, Stamp,
+		[this](int32 I) { return Nodes[I].Region; },
+		[this](int32 I, int32 L) { Nodes[I].Region = L; },
+		[this](int32 R) { return R == Main || IsMajor(R); },
+		OutFail);
+	if (!bOk)
+	{
+		return false;
+	}
+	if (RegionSizes[Main] < 4096)
+	{
+		OutFail = TEXT("main-small");
+		return false;
+	}
+	OutMainSize = RegionSizes[Main];
+	return true;
+}
+
+bool UVLGrid::TryUpdateFootRegionsLocal(int32 Before, const TArray<int32>& Boundary, const TCHAR*& OutFail)
+{
+	const int32 N = Nodes.Num();
+	if (FootRegion.Num() != Before || MaxFootRegionId <= 0 || FootRegionSizes.Num() <= 1 || Seen.Num() != N || StartMark.Num() != N)
+	{
+		OutFail = TEXT("guard");
+		return false;
+	}
+	FootRegion.AddZeroed(N - Before);
+	int32* const Foot = FootRegion.GetData();
+	return UpdateComponentsLocal(
+		Nodes, Before, Boundary, /*bSkipHops=*/true, FootRegionSizes, MaxFootRegionId, nullptr, Seen, StartMark, Stamp,
+		[Foot](int32 I) { return Foot[I]; },
+		[Foot](int32 I, int32 L) { Foot[I] = L; },
+		[](int32) { return false; },
+		OutFail);
 }
 
 bool UVLGrid::Flood(TConstArrayView<int32> Goals, const TArray<int32>& Starts, bool bHop)

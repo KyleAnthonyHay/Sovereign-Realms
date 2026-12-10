@@ -119,6 +119,10 @@ void AVLForest::ClearIn(const FVector2D& Centre, const FVector2D& HalfExtent, fl
 {
 	const float Yaw = FMath::DegreesToRadians(YawDegrees);
 	const float C = FMath::Cos(Yaw), S = FMath::Sin(Yaw);
+	const float AbsC = FMath::Abs(C), AbsS = FMath::Abs(S);
+	// World-space AABB half-extents of the rotated footprint rectangle
+	const float RotHalfX = HalfExtent.X * AbsC + HalfExtent.Y * AbsS;
+	const float RotHalfY = HalfExtent.X * AbsS + HalfExtent.Y * AbsC;
 	TArray<int32> Gone;
 	for (FVLForestKind& Kind : Kinds)
 	{
@@ -127,10 +131,21 @@ void AVLForest::ClearIn(const FVector2D& Centre, const FVector2D& HalfExtent, fl
 		{
 			continue;
 		}
+		// Dry runs (building placement probes) only count tree trunks; skip scanning 170k undergrowth grass blades.
+		if (bDryRun && Kind.Part != EVLForestPart::Trunk)
+		{
+			continue;
+		}
 		const bool bTree = Kind.Part != EVLForestPart::Undergrowth;
 		const FBoxSphereBounds MeshBounds = Comp->GetStaticMesh()->GetBounds();
+		const float Pad = bTree ? (Margin + Kind.Reach * 3.f + 100.f) : 150.f;
+		const FBox QueryBox(
+			FVector(Centre.X - RotHalfX - Pad, Centre.Y - RotHalfY - Pad, -1.e6),
+			FVector(Centre.X + RotHalfX + Pad, Centre.Y + RotHalfY + Pad, 1.e6));
+		// Use HISM's pre-built BVH cluster tree instead of linearly decomposing 170k+ instance transforms.
+		const TArray<int32> Candidates = Comp->GetInstancesOverlappingBox(QueryBox, true);
 		Gone.Reset();
-		for (int32 i = 0, n = Comp->GetInstanceCount(); i < n; ++i)
+		for (const int32 i : Candidates)
 		{
 			FTransform T;
 			if (!Comp->GetInstanceTransform(i, T, true))

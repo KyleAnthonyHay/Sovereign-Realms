@@ -186,6 +186,7 @@ class SOVEREIGNREALMS_API UVLConstruction : public UTickableWorldSubsystem
 public:
 	static UVLConstruction* Get(const UObject* WorldContext);
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLConstruction, STATGROUP_Tickables); }
 	virtual void Deinitialize() override;
@@ -481,4 +482,9 @@ private:
 	 *  collision already up). */
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<AActor>, TObjectPtr<AStaticMeshActor>> Rising;
+
+	/** Async-preloaded building and prop meshes (avoids a 60+ ms FlushAsyncLoading hitch on the first AI farm). */
+	TSharedPtr<struct FStreamableHandle> PreloadHandle;
+	TArray<FString> CachedFarmVariants;
+	bool bFarmVariantsChecked = false;
 };
