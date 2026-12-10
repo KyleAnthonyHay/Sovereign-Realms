@@ -388,7 +388,8 @@ The log says how it went: `runner overlay: down after ... worst ... ms, ... over
 warm-up ...` (the runner's own frame times, phase by phase), the long game frames it covered, and the longest game
 frame in the two seconds after the hand-off. `-VLNoOverlay` (or `-unattended`, as the tools' scripts run the game)
 brings back the older screen: the movie player's Slate runner, which plays by itself while LoadMap blocks and waits
-for Enter with the world not yet ticking (the Mac has only that one).
+for Enter with the world not yet ticking (the Mac has only that one). `-VLOverlayAnyFocus` reads the keys whatever window has the
+focus (a test injecting keys while some other window keeps it).
 
 On Windows the runner is there **from the double click**: the packaged folder's `SovereignRealms.exe` is a small launcher
 (plain Win32 + GDI, the art and the Roboto font bundled in it as resources, built by `Tools\windows\build_launcher.ps1`,
