@@ -126,9 +126,13 @@ struct FVLNetUnitOrders
 {
 	GENERATED_BODY()
 
-	/** 0 none, 1 a route (a patrol or an attack-move), 2 on guard, 3 roaming, 4 following */
+	/** 0 none, 1 a route (a patrol or an attack-move), 2 on guard, 3 roaming, 4 following, 5 attack ground (GroundAim) */
 	UPROPERTY()
 	uint8 Kind = 0;
+
+	// attack ground: where it shoots
+	UPROPERTY()
+	FVector_NetQuantize GroundAim;
 
 	// a route: its points, the one it heads for; bits 1 it loops, 2 there and back (the player's patrol)
 	UPROPERTY()
@@ -265,7 +269,8 @@ enum class EVLNetBuildingAsk : uint8
 	Rotate,
 	RepairCorners,  // the castle's corners: paid for
 	BuyJonathan,    // (no building: the kingdom's)
-	FeedPlatoon     // Arg: the platoon (of the joining player's game) its recruits join, -1 none (the panel's Joins row)
+	FeedPlatoon,    // Arg: the platoon (of the joining player's game) its recruits join, -1 none (the panel's Joins row)
+	AttackGround    // Ground: where it shoots (UVLBattle::OrderBuildingFire); Arg 1: stop, 2: at the foe's unit nearest Ground
 };
 
 /** One of the joining player's platoons as its game tells the host (AVLPlayerController::ServerPlatoons): the host
@@ -390,7 +395,8 @@ struct FVLNetBuilding : public FFastArraySerializerItem
 	UPROPERTY()
 	float Build = 1.f;
 
-	/** 1 fallen, 2 under repair, 4 raised in the match, 8 a mine being claimed, 16 a mine that was neutral, 32 a rally point */
+	/** 1 fallen, 2 under repair, 4 raised in the match, 8 a mine being claimed, 16 a mine that was neutral, 32 a rally point,
+	 *  64 spawned by the host, 128 told to attack ground (ForceAim) */
 	UPROPERTY()
 	uint8 Flags = 0;
 
@@ -429,6 +435,10 @@ struct FVLNetBuilding : public FFastArraySerializerItem
 
 	UPROPERTY()
 	FVector_NetQuantize EngineAim;
+
+	// attack ground (FVLBuildingState::bForceAim: Flags 128): where it shoots
+	UPROPERTY()
+	FVector_NetQuantize10 ForceAim;
 
 	void PreReplicatedRemove(const struct FVLNetBuildingArray& Array);
 	void PostReplicatedAdd(const struct FVLNetBuildingArray& Array);

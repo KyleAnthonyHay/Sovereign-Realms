@@ -274,6 +274,32 @@ void AVLPlayerController::ServerBuilding_Implementation(EVLNetBuildingAsk Ask, c
 	case EVLNetBuildingAsk::FeedPlatoon:
 		Battle->SetFeedPlatoon(A, Arg >= 0 && Arg < UVLCommand::MaxPlatoons ? Arg : INDEX_NONE);
 		break;
+	case EVLNetBuildingAsk::AttackGround:
+	{
+		// (OrderBuildingFire checks it shoots and the point is within its reach; Arg 1: stop. What the point is on is
+		// found here: the foe's unit nearest it (Arg 2), else a building there, anyone's)
+		AActor* On = nullptr;
+		if (Arg == 2)
+		{
+			FVLUnits Near;
+			Battle->UnitsNear(Ground, 500.f, Near);
+			float Best = FMath::Square(500.f);
+			for (AVLKing* U : Near)
+			{
+				if (U && U->IsAlive() && Battle->IsHostile(U, Team) && FVector::DistSquared(U->GetActorLocation(), Ground) < Best)
+				{
+					Best = FVector::DistSquared(U->GetActorLocation(), Ground);
+					On = U;
+				}
+			}
+		}
+		else if (Arg == 0)
+		{
+			On = Battle->AnyBuildingAt(Ground, 60.f);
+		}
+		Battle->OrderBuildingFire(A, Ground, On, Arg == 1);
+		break;
+	}
 	default:
 		break;
 	}

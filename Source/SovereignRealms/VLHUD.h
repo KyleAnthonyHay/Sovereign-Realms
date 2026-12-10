@@ -284,6 +284,9 @@ private:
 	 *  back to after it (the target they were ordered at, red; the walk's next point, blue). The order plates stay on
 	 *  the order itself, which has not changed. */
 	void DrawFightingBack();
+	/** Attack ground (UVLCommand::OrderAttackGround, UVLBattle::OrderBuildingFire): a target mark where the selection's
+	 *  shooters and the player's buildings told to shoot there aim, and a dashed red line to it from each. */
+	void DrawGroundAims();
 	/** Command mode (AVLKing::IsCommandMode): the way from A to B along the ground as the troops will walk it (the path
 	 *  grid's route; kept for a while, by where its ends are), B last. */
 	void PlanRoute(const FVector& A, const FVector& B, TArray<FVector>& Out);

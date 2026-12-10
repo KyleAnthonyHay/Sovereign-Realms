@@ -1143,6 +1143,21 @@ AActor* UVLBattle::BuildingAt(const FVector& P, int32 Team, float Extra) const
 	return nullptr;
 }
 
+AActor* UVLBattle::AnyBuildingAt(const FVector& P, float Extra) const
+{
+	for (const FVLBuildingState& B : Buildings)
+	{
+		AActor* A = B.Actor.Get();
+		FTransform T;
+		FBox Local;
+		if (A && B.IsAlive() && B.Team >= 0 && HitBoxOf(B, T, Local, Extra) && Local.IsInside(T.InverseTransformPosition(P)))
+		{
+			return A;
+		}
+	}
+	return nullptr;
+}
+
 FVector UVLBattle::AimPoint(const AActor* Target, const FVector& From) const
 {
 	if (const AVLKing* U = Cast<AVLKing>(Target))
@@ -1204,7 +1219,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 {
 	UWorld* World = GetWorld();
 	const int32 TargetTeam = TeamOf(Target);
-	if (!World || !Target || Amount <= 0.f || TargetTeam == Neutral || TargetTeam == ByTeam || !IsAlive(Target) || bNetClient)
+	if (!World || !Target || Amount <= 0.f || TargetTeam == Neutral || (TargetTeam == ByTeam && !bOwnHit) || !IsAlive(Target) || bNetClient)
 	{
 		return 0.f;         // (the joining player's game deals no damage: health comes from the host)
 	}
@@ -1301,7 +1316,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 	}
 	if (Corner != INDEX_NONE)
 	{
-		if (ByTeam == 0 || ByTeam == 1)
+		if ((ByTeam == 0 || ByTeam == 1) && !bOwnHit)
 		{
 			Kingdoms[ByTeam].BuildingDamageBy[StrikerClass(By)] += FMath::Min(Amount, B->CornerHealth[Corner]);
 		}
@@ -1339,7 +1354,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 	}
 	else
 	{
-		if (ByTeam == 0 || ByTeam == 1)
+		if ((ByTeam == 0 || ByTeam == 1) && !bOwnHit)
 		{
 			Kingdoms[ByTeam].BuildingDamageBy[StrikerClass(By)] += FMath::Min(Amount, B->Health);
 		}
@@ -1358,15 +1373,15 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 		UE_LOG(LogSovereignRealms, Log, TEXT("hit: %s of team %d takes %.0f from %s (%.0f of %.0f left%s)"), *B->Name, B->Team, Amount, By ? *By->GetName() : TEXT("-"), B->Health, B->MaxHealth,
 			Corner != INDEX_NONE ? *FString::Printf(TEXT("; taken by corner %d"), Corner) : TEXT(""));
 	}
-	if (IsHuman(B->Team) && State == EVLMatch::Playing && Now - B->LastAlert > 10.0)
+	if (IsHuman(B->Team) && State == EVLMatch::Playing && Now - B->LastAlert > 10.0 && !bOwnHit)      // (its own side's shots, on purpose: no alert)
 	{
 		B->LastAlert = Now;
 		const FVector At = Target->GetActorLocation();
 		PushAlertTo(B->Team, FString::Printf(TEXT("Your %s is under attack!"), *B->Name), EVLAlert::Attack, &At);
 		Play2DTo(B->Team, TEXT("S_AttackAlert"), 0.55f);
 	}
-	// troops of its side nearby come to its defence (and its guards, wherever they stand)
-	if (Striker && Striker->IsAlive())
+	// troops of its side nearby come to its defence (and its guards, wherever they stand); not against its own side's shots
+	if (Striker && Striker->IsAlive() && !bOwnHit)
 	{
 		if (UVLCommand* Command = UVLCommand::Get(this))
 		{
@@ -2412,6 +2427,13 @@ void UVLBattle::TickDefence(float Dt)
 		{
 			continue;
 		}
+		// attack ground (OrderBuildingFire): the player's mark and nothing else, while it is in reach
+		if (FVector Forced; ForcedAim(B, Forced))
+		{
+			B.Defence = L.Interval * FMath::FRandRange(0.9f, 1.1f);
+			ShootForced(B, Forced);
+			continue;
+		}
 		// the foes in reach of its walls, nearest first: each archer on top looses at the next of them
 		if (!bGathered)
 		{
@@ -2518,6 +2540,205 @@ void UVLBattle::TickDefence(float Dt)
 			Muzzle += Dir * 120.f;          // (out from the walls)
 			Arrows->FireFrom(A, B.Team, Muzzle, Dir * Speed, Gravity, L.Damage);
 		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------ attack ground (buildings)
+
+float UVLBattle::DamageOwnAt(AActor* Target, float Amount, AActor* By, int32 ByTeam, const FVector& At, const FVector& Dir)
+{
+	bOwnHit = true;
+	const float Done = DamageAt(Target, Amount, By, ByTeam, At, Dir);
+	bOwnHit = false;
+	return Done;
+}
+
+bool UVLBattle::CanShootGround(const FVLBuildingState& B) const
+{
+	return B.IsWorking() && B.Team >= 0 && (B.Kind == EVLBuilding::Tower || B.Kind == EVLBuilding::Castle || B.Kind == EVLBuilding::CatapultTower);
+}
+
+bool UVLBattle::GroundInReach(const FVLBuildingState& B, const FVector& P) const
+{
+	const AActor* A = B.Actor.Get();
+	if (!A)
+	{
+		return false;
+	}
+	if (B.Kind == EVLBuilding::CatapultTower)
+	{
+		// (its engine's band round the tower's middle, as UVLTowerCatapult::FindMark)
+		const float D = float(FVector::Dist2D(A->GetActorLocation(), P));
+		return D >= VLRules::CatTowerMinRange && D <= VLRules::CatTowerRange;
+	}
+	// a watch tower: its level's reach from its walls (its archers on the lookout as far); the castle: from its corners
+	const VLRules::FLevel& L = VLRules::Level(B.Kind, B.Level);
+	return DistanceTo(A, P) <= L.Range + (B.Kind == EVLBuilding::Castle ? 700.f : 0.f);
+}
+
+bool UVLBattle::OrderBuildingFire(AActor* Building, const FVector& Ground, AActor* On, bool bClear)
+{
+	FVLBuildingState* B = FindBuilding(Building);
+	if (!B || B->Team < 0 || (!bClear && (Ground.IsZero() || Ground.ContainsNaN())))
+	{
+		return false;
+	}
+	if (!bClear && !CanShootGround(*B))
+	{
+		PushAlertTo(B->Team, B->IsSite() ? FString::Printf(TEXT("The %s is not finished"), *B->Name) : FString::Printf(TEXT("The %s does not shoot"), *B->Name));
+		Play2DTo(B->Team, TEXT("S_UIError"), 0.4f);
+		return false;
+	}
+	AVLKing* Foe = Cast<AVLKing>(On);
+	if (Foe && (!Foe->IsAlive() || !IsHostile(Foe, B->Team)))
+	{
+		Foe = nullptr;
+		On = nullptr;
+	}
+	const FVector Aim = Foe ? Foe->GetActorLocation() : Ground;
+	if (!bClear && !GroundInReach(*B, Aim))
+	{
+		PushAlertTo(B->Team, B->Kind == EVLBuilding::CatapultTower
+			? FString::Printf(TEXT("Out of the %s's reach (%.0f to %.0f m)"), *B->Name, VLRules::CatTowerMinRange / 100.f, VLRules::CatTowerRange / 100.f)
+			: FString::Printf(TEXT("Out of the %s's reach (%.0f m)"), *B->Name, VLRules::Level(B->Kind, B->Level).Range / 100.f));
+		Play2DTo(B->Team, TEXT("S_UIError"), 0.4f);
+		return false;
+	}
+	// the joining game: the host's word (it checks the building is that player's and the point within its reach); shown
+	// here at once
+	if (VLNet::SendBuilding(this, EVLNetBuildingAsk::AttackGround, Building, bClear ? 1 : (Foe ? 2 : 0), FString(), Aim))
+	{
+		B->bForceAim = !bClear;
+		B->ForceAim = Aim;
+		return true;
+	}
+	if (bClear)
+	{
+		if (B->bForceAim)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("%s: attack ground ended (an order)"), *B->Name);
+		}
+		EndForced(*B);
+		return true;
+	}
+	EndForced(*B);              // (its archers' old mark first)
+	B->bForceAim = true;
+	B->ForceAim = Aim;
+	B->ForceOn = Foe ? static_cast<AActor*>(Foe) : (On && FindBuilding(On) && On != Building ? On : nullptr);
+	B->Defence = FMath::Min(B->Defence, 0.3f);      // (a volley soon: the order is heard)
+	// a watch tower's own archers on the lookout take the same mark (they shoot as far as the tower)
+	TArray<AVLKing*> Guards;
+	for (const TWeakObjectPtr<AVLKing>& G : B->Guards)
+	{
+		if (G.IsValid() && G->IsAlive())
+		{
+			Guards.Add(G.Get());
+		}
+	}
+	if (Guards.Num() > 0)
+	{
+		if (Foe)
+		{
+			UVLArcherCombat::OrderAttack(Guards, Foe, false);
+		}
+		else
+		{
+			UVLArcherCombat::OrderAttackGround(Guards, Aim, false, B->ForceOn.Get());
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("%s (team %d): attack ground at %s%s"), *B->Name, B->Team, *Aim.ToCompactString(),
+		B->ForceOn.IsValid() ? *FString::Printf(TEXT(" (on %s)"), *B->ForceOn->GetName()) : TEXT(""));
+	return true;
+}
+
+void UVLBattle::EndForced(FVLBuildingState& B)
+{
+	AActor* Old = B.ForceOn.Get();
+	const bool bWas = B.bForceAim;
+	B.bForceAim = false;
+	B.ForceOn = nullptr;
+	if (!bWas)
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<AVLKing>& G : B.Guards)
+	{
+		UVLArcherCombat* Bow = G.IsValid() ? UVLArcherCombat::For(G.Get(), false) : nullptr;
+		FVector Spot;
+		if (Bow && (Bow->GetGroundAim(Spot) || (Old && Bow->GetTarget() == Old)))
+		{
+			Bow->Stop();        // (they shoot by themselves again)
+		}
+	}
+}
+
+bool UVLBattle::ForcedAim(FVLBuildingState& B, FVector& OutAim)
+{
+	if (!B.bForceAim)
+	{
+		return false;
+	}
+	AActor* On = B.ForceOn.Get();
+	if (B.ForceOn.IsStale() || (On && !IsAlive(On)) || !B.IsAlive())
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s: attack ground ended (its mark has fallen)"), *B.Name);
+		EndForced(B);
+		return false;
+	}
+	if (const AVLKing* Foe = Cast<AVLKing>(On))
+	{
+		B.ForceAim = Foe->GetActorLocation();       // (a foe's unit: the mark follows it; the joining game is told)
+	}
+	OutAim = B.ForceAim;
+	return CanShootGround(B) && GroundInReach(B, OutAim);
+}
+
+void UVLBattle::ShootForced(FVLBuildingState& B, const FVector& Aim)
+{
+	UVLArrows* Arrows = UVLArrows::Get(this);
+	AActor* A = B.Actor.Get();
+	if (!Arrows || !A)
+	{
+		return;
+	}
+	const VLRules::FLevel& L = VLRules::Level(B.Kind, B.Level);
+	const bool bOnFoe = Cast<AVLKing>(B.ForceOn.Get()) != nullptr;
+	auto Loose = [&](FVector Muzzle, float Out)
+	{
+		// (a spot of the ground: each arrow a little off it, as the archers' attack ground; a foe: at him)
+		FVector At = Aim;
+		if (!bOnFoe)
+		{
+			const float Angle = FMath::FRandRange(0.f, 2.f * UE_PI), Far = 90.f * FMath::Sqrt(FMath::FRand());
+			At += FVector(FMath::Cos(Angle) * Far, FMath::Sin(Angle) * Far, 0.f);
+		}
+		const float Speed = 5200.f;
+		const float Gravity = UVLArrows::ArcGravity(float(FVector::Dist2D(Muzzle, At)), Speed, 980.f, 50.f, 2000.f, 1.f);
+		FVector Dir;
+		UVLArrows::SolveArc(Muzzle, At, Speed, Gravity, Dir);
+		Muzzle += Dir * Out;
+		Arrows->FireFrom(A, B.Team, Muzzle, Dir * Speed, Gravity, L.Damage, true);
+		return At;
+	};
+	if (B.Kind == EVLBuilding::Castle)
+	{
+		// each standing corner within reach of the mark looses at it (ShootFromCorners)
+		for (int32 k = 0; k < VLRules::MaxCorners; ++k)
+		{
+			if (IsCornerUp(B, k) && FVector::Dist2D(CornerPoint(A, k, 0.f), Aim) <= L.Range + 700.f)
+			{
+				const FVector Muzzle = CornerPoint(A, k, 550.f + 140.f);     // (its archer's bow on the turret: VLCastleCorners.cpp's LookoutFloor + 140)
+				const FVector At = Loose(Muzzle, 60.f);
+				B.CornerYaw[k] = (At - Muzzle).Rotation().Yaw;
+			}
+		}
+		return;
+	}
+	FVector Origin, Extent;
+	A->GetActorBounds(true, Origin, Extent);
+	for (int32 k = 0; k < L.Archers; ++k)
+	{
+		Loose(FVector(Origin.X, Origin.Y, Origin.Z + Extent.Z * 0.7f), 120.f);
 	}
 }
 

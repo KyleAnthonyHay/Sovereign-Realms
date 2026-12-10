@@ -1914,6 +1914,118 @@ bool AVLKing::OrderAt(const FVector2D& Point, bool bRun, bool bQueue)
 	return OrderOn(Units, Hit, Ground, bRun, bQueue);
 }
 
+bool AVLKing::AttackGroundOn(const TArray<AVLKing*>& Units, AActor* Hit, const FVector& InGround, bool bRun)
+{
+	UVLCommand* Command = UVLCommand::Get(this);
+	UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Command || !Battle)
+	{
+		return false;
+	}
+	TArray<AVLKing*> Shooters = Units.FilterByPredicate([this](const AVLKing* U) { return U != this && UVLCommand::CanAttackGround(U); });
+	if (Shooters.Num() == 0)
+	{
+		// (the owner, 2026-12-10: blades ordered to attack nothing: refused, with a word why)
+		Battle->PushAlert(Units.Num() > 0 ? TEXT("Attack ground: only archers and catapults shoot at the ground") : TEXT("Attack ground: select archers or catapults first"));
+		Battle->Play2D(TEXT("S_UIError"), 0.4f);
+		return false;
+	}
+	// a foe's unit: they attack him (a right click's order)
+	if (AVLKing* Foe = Cast<AVLKing>(Hit); Foe && Foe->IsAlive() && Battle->IsHostile(Foe, Shooters[0]->Team))
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack ground on %s: an attack"), *Foe->GetDisplayName());
+		return Command->OrderChain(Shooters, Foe, Foe->GetActorLocation(), bRun, Command->SelectionFormation(), false);
+	}
+	// a building, anyone's (their shots hurt it, their own side's too): the archers at a point of its walls facing them,
+	// the catapults at its middle (a stone's blast takes a building it lands in; its walls may be nearer than its
+	// least distance)
+	if (Hit && Battle->FindBuilding(Hit) && Battle->TeamOf(Hit) >= 0)
+	{
+		const TArray<AVLKing*> Bows = Shooters.FilterByPredicate([](const AVLKing* U) { return !UVLCatapultCombat::CanFight(U); });
+		const TArray<AVLKing*> Siege = Shooters.FilterByPredicate([](const AVLKing* U) { return UVLCatapultCombat::CanFight(U); });
+		int32 Ordered = 0;
+		if (Bows.Num() > 0)
+		{
+			FVector Mid = FVector::ZeroVector;
+			for (const AVLKing* U : Bows)
+			{
+				Mid += U->GetActorLocation() / Bows.Num();
+			}
+			Ordered += Command->OrderAttackGround(Bows, Battle->AimPoint(Hit, Mid), bRun);
+		}
+		if (Siege.Num() > 0)
+		{
+			Ordered += Command->OrderAttackGround(Siege, BuildingMiddle(Hit), bRun);
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack ground on %s: %d shooter(s) of %d"), *Hit->GetName(), Ordered, Units.Num());
+		return Ordered > 0;
+	}
+	if (InGround.IsZero())
+	{
+		return false;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("attack ground at %s (on %s): %d shooter(s) of %d"), *InGround.ToCompactString(), *GetNameSafe(Hit), Shooters.Num(), Units.Num());
+	return Command->OrderAttackGround(Shooters, InGround, bRun) > 0;
+}
+
+FVector AVLKing::BuildingMiddle(const AActor* Building)
+{
+	FVector Origin, Extent;
+	Building->GetActorBounds(true, Origin, Extent);
+	return FVector(Origin.X, Origin.Y, Origin.Z - Extent.Z + 100.f);
+}
+
+bool AVLKing::BuildingFireAt(AActor* Building, const FVector2D& Point)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	UVLBattle* Battle = UVLBattle::Get(this);
+	const FVLBuildingState* B = Battle ? Battle->FindBuilding(Building) : nullptr;
+	if (!PC || !B)
+	{
+		return false;
+	}
+	FVector Ground = FVector::ZeroVector;
+	AActor* Hit = PickAt(PC, Point, &Ground, false);
+	return BuildingFireOn(Building, Hit, Ground);
+}
+
+bool AVLKing::BuildingFireOn(AActor* Building, AActor* Hit, const FVector& InGround)
+{
+	UVLBattle* Battle = UVLBattle::Get(this);
+	const FVLBuildingState* B = Battle ? Battle->FindBuilding(Building) : nullptr;
+	if (!B)
+	{
+		return false;
+	}
+	FVector Ground = InGround;
+	if (Hit == Building)
+	{
+		// on itself: it shoots by itself again
+		const bool bWas = B->bForceAim;
+		Battle->OrderBuildingFire(Building, FVector::ZeroVector, nullptr, true);
+		Battle->PushAlert(bWas ? FString::Printf(TEXT("The %s shoots by itself again"), *B->Name) : FString::Printf(TEXT("Right-click the ground: the %s shoots there"), *B->Name));
+		return bWas;
+	}
+	AActor* On = nullptr;
+	if (AVLKing* Foe = Cast<AVLKing>(Hit); Foe && Foe->IsAlive() && Battle->IsHostile(Foe, B->Team))
+	{
+		On = Foe;
+		Ground = Foe->GetActorLocation();
+	}
+	else if (Hit && Battle->FindBuilding(Hit) && Battle->TeamOf(Hit) >= 0)
+	{
+		// (a watch tower's or the castle's arrows: a point of its walls facing them; a catapult tower's boulder: its middle)
+		On = Hit;
+		Ground = B->Kind == EVLBuilding::CatapultTower ? BuildingMiddle(Hit) : Battle->AimPoint(Hit, Building->GetActorLocation());
+	}
+	if (Ground.IsZero())
+	{
+		return false;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("%s: attack ground at %s (on %s)"), *B->Name, *Ground.ToCompactString(), *GetNameSafe(On));
+	return Battle->OrderBuildingFire(Building, Ground, On);       // (the HUD marks where it shoots: DrawGroundAims)
+}
+
 bool AVLKing::OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& InGround, bool bRun, bool bQueue, AVLKing* Rejoin)
 {
 	UVLCommand* Command = UVLCommand::Get(this);
@@ -2439,7 +2551,7 @@ void AVLKing::CommandSelect(APlayerController* PC, bool bShift)
 	}
 }
 
-bool AVLKing::CommandOrder(APlayerController* PC, bool bQueue)
+bool AVLKing::CommandOrder(APlayerController* PC, bool bQueue, bool bGround)
 {
 	UVLCommand* Command = UVLCommand::Get(this);
 	UVLBattle* Battle = UVLBattle::Get(this);
@@ -2507,9 +2619,9 @@ bool AVLKing::CommandOrder(APlayerController* PC, bool bQueue)
 		Hit = this;                         // the pointer on him: they guard him (OrderOn)
 		Ground = GetFeet();
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: order %d unit(s)%s, ground %s, on %s%s%s"), Units.Num(), bAll ? TEXT(" (the king's guard: nobody selected)") : TEXT(""),
-		*Ground.ToCompactString(), *GetNameSafe(Hit), bQueue ? TEXT(" (queued)") : TEXT(""), bDouble ? TEXT(" (at a run)") : TEXT(""));
-	if (!OrderOn(Units, Hit, Ground, OrderRuns(PC, bDouble), bQueue))
+	UE_LOG(LogSovereignRealms, Log, TEXT("hero command mode: order %d unit(s)%s, ground %s, on %s%s%s%s"), Units.Num(), bAll ? TEXT(" (the king's guard: nobody selected)") : TEXT(""),
+		*Ground.ToCompactString(), *GetNameSafe(Hit), bQueue ? TEXT(" (queued)") : TEXT(""), bDouble ? TEXT(" (at a run)") : TEXT(""), bGround ? TEXT(" (attack ground)") : TEXT(""));
+	if (bGround ? !AttackGroundOn(Units, Hit == this ? nullptr : Hit, Ground, OrderRuns(PC, bDouble)) : !OrderOn(Units, Hit, Ground, OrderRuns(PC, bDouble), bQueue))
 	{
 		return false;
 	}
@@ -2680,7 +2792,7 @@ bool AVLKing::HeroCommands(APlayerController* PC, bool bClickSpent)
 		// shows it, a click let go without dragging, as in the overview)
 		if (bMouseLookActive ? PC->WasInputKeyJustPressed(EKeys::RightMouseButton) : (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f))
 		{
-			CommandOrder(PC, bShift);
+			CommandOrder(PC, bShift, bCtrl);        // (Ctrl / Cmd: attack ground at the crosshair)
 		}
 		// the end of a Shift chain: Shift let go (the chain is theirs; the selection goes)
 		if (bCommandChain && !bShift && !bChainHeldByTest)
@@ -3175,6 +3287,16 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 	UVLBattle* Battle = UVLBattle::Get(this);
 	// the side the click is for: this one's, or the one dev mode's control switch gives (the selection's under Both)
 	const int32 Side = UVLBattle::Ctl();
+	// the selection card's Attack ground, then a click: the spot, a building (anyone's) or a foe (AttackGroundOn)
+	if (Command->IsAttackGroundArmed())
+	{
+		TArray<AVLKing*> Shooters;
+		Command->GetSelection(Shooters);
+		Command->ArmAttackGround(false);
+		FVector Ground = FVector::ZeroVector;
+		AActor* On = PickAt(PC, Point, &Ground, false);
+		return AttackGroundOn(Shooters, On, Ground, OrderRuns(PC, false));
+	}
 	// an armed click (P, V, A: the main game's patrol, guard, attack-move)
 	if (const EVLArm Armed = Command->GetArmed(); Armed == EVLArm::Patrol || Armed == EVLArm::Guard || Armed == EVLArm::AttackMove)
 	{
@@ -3272,19 +3394,6 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 	{
 		HitUnit = nullptr;          // (a fallen or neutral one)
 		Hit = nullptr;
-	}
-	if (!HitUnit && Command->IsAttackGroundArmed())
-	{
-		// A, then a click on the ground: the selection's archers shoot at that spot
-		FVector Ground = FVector::ZeroVector;
-		PickAt(PC, Point, &Ground);
-		TArray<AVLKing*> Shooters;
-		Command->GetSelection(Shooters);
-		Command->ArmAttackGround(false);
-		if (!Ground.IsZero() && Command->OrderAttackGround(Shooters, Ground, OrderRuns(PC, false)) > 0)
-		{
-			return true;
-		}
 	}
 	if (!HitUnit)
 	{
@@ -3504,6 +3613,26 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		// a right click on the interface (the minimap: the selection goes there, or a barracks' / range's rally point;
 		// a platoon's formation button): AVLHUD answers it; nothing in the world
 	}
+	else if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f && bMouse && Units.Num() == 0 && SelBuilding && Battle->FindBuilding(SelBuilding)
+		&& Battle->CanShootGround(*Battle->FindBuilding(SelBuilding)) && (bCtrl || UVLBattle::TroopFor(SelBuilding).IsEmpty()))
+	{
+		// (2026-12-10) a building that shoots selected (a watch tower, a catapult tower; the castle with Ctrl / Cmd, its
+		// plain right click being its rally point): it shoots where the click is, until another order
+		if (BuildingFireAt(SelBuilding, Mouse))
+		{
+			AVLGameMode::PlayOrderSound(this);
+		}
+	}
+	else if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f && bMouse && bCtrl && Units.Num() > 0)
+	{
+		// Ctrl / Cmd + right click: attack ground (classic force-fire): the selection's archers and catapults shoot there
+		FVector Ground = FVector::ZeroVector;
+		AActor* On = PickAt(PC, Mouse, &Ground, false);
+		if (AttackGroundOn(Units, On, Ground, OrderRuns(PC, false)))
+		{
+			AVLGameMode::PlayOrderSound(this);
+		}
+	}
 	else if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton) && RightTravel < 6.f && bMouse && Units.Num() == 0 && SelBuilding && !UVLBattle::TroopFor(SelBuilding).IsEmpty())
 	{
 		// a barracks / range selected and nobody: a right click on the ground is where its recruits muster; on the
@@ -3602,6 +3731,12 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 	if (PC->WasInputKeyJustReleased(EKeys::S) && !bTapKeyPanned[1] && TapKeyDownAt[1] >= 0.0 && !bCtrl && !bAlt && Units.Num() > 0)
 	{
 		Command->OrderStop(Units);      // a tap: stop (a hold pans)
+		AVLGameMode::PlayOrderSound(this);
+	}
+	else if (PC->WasInputKeyJustPressed(EKeys::S) && !bCtrl && !bAlt && Units.Num() == 0 && SelBuilding && Battle && Battle->FindBuilding(SelBuilding) && Battle->FindBuilding(SelBuilding)->bForceAim)
+	{
+		Battle->OrderBuildingFire(SelBuilding, FVector::ZeroVector, nullptr, true);    // a building told to attack ground: it shoots by itself again
+		Battle->PushAlert(FString::Printf(TEXT("The %s shoots by itself again"), *Battle->FindBuilding(SelBuilding)->Name));
 		AVLGameMode::PlayOrderSound(this);
 	}
 	// (H, hold ground, is gone: the stance's cycle, G, has Hold ground)
@@ -5950,4 +6085,107 @@ void AVLKing::Tick(float DeltaSeconds)
 	}
 	Animate(DeltaSeconds, AnimDt);
 	UpdateFlash(DeltaSeconds);
+}
+
+namespace
+{
+	// vl.FireAt: attack ground as the player gives it (Ctrl + right click with troops selected; a right click with a
+	// building that shoots selected), at a point of the world or on something named; the same code as the input's
+	FAutoConsoleCommandWithWorldAndArgs CmdFireAt(TEXT("vl.FireAt"),
+		TEXT("vl.FireAt [from tower|cat|castle] X Y [Z] | on <building name or unit name> | stop: the selection (its archers and catapults; else the selected building of yours that shoots; from: your building of that kind nearest the mark, selected) attacks ground there, as Ctrl + right click / a building's right click"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
+		{
+			APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+			AVLKing* Me = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr;
+			UVLCommand* Command = UVLCommand::Get(World);
+			UVLBattle* Battle = UVLBattle::Get(World);
+			TArray<FString> Args(InArgs);
+			EVLBuilding From = EVLBuilding::None;
+			if (Args.Num() >= 2 && Args[0] == TEXT("from"))
+			{
+				From = Args[1].StartsWith(TEXT("cat")) ? EVLBuilding::CatapultTower : (Args[1].StartsWith(TEXT("castle")) ? EVLBuilding::Castle : EVLBuilding::Tower);
+				Args.RemoveAt(0, 2);
+			}
+			if (!Me || !Command || !Battle || Args.Num() == 0)
+			{
+				return;
+			}
+			// what is aimed at: a thing by its name, or a point (the ground there, and a building it is in)
+			AActor* Hit = nullptr;
+			FVector Ground = FVector::ZeroVector;
+			const bool bStop = Args[0] == TEXT("stop");
+			if (Args[0] == TEXT("on") && Args.Num() > 1)
+			{
+				const FString Name = FString::Join(TArray<FString>(Args.GetData() + 1, Args.Num() - 1), TEXT(" "));
+				const FName Tag(*(TEXT("Name:") + Name));
+				for (TActorIterator<AActor> It(World); It && !Hit; ++It)
+				{
+					const AVLKing* U = Cast<AVLKing>(*It);
+					if (It->ActorHasTag(Tag) || (U && U->IsAlive() && U->GetDisplayName() == Name) || It->GetName() == Name)
+					{
+						Hit = *It;
+					}
+				}
+				if (!Hit)
+				{
+					UE_LOG(LogSovereignRealms, Warning, TEXT("vl.FireAt: nothing named %s"), *Name);
+					return;
+				}
+				Ground = Hit->GetActorLocation();
+			}
+			else if (!bStop && Args.Num() >= 2)
+			{
+				const float X = FCString::Atof(*Args[0]), Y = FCString::Atof(*Args[1]);
+				Ground = FVector(X, Y, Args.Num() >= 3 ? FCString::Atof(*Args[2]) : 0.f);
+				if (Args.Num() < 3)
+				{
+					FHitResult Down;
+					FCollisionQueryParams Params(SCENE_QUERY_STAT(VLFireAt), false);
+					if (World->LineTraceSingleByChannel(Down, FVector(X, Y, 100000.f), FVector(X, Y, -100000.f), ECC_Visibility, Params))
+					{
+						Ground = Down.ImpactPoint;
+						Hit = Battle->FindBuilding(Down.GetActor()) ? Down.GetActor() : Battle->AnyBuildingAt(Down.ImpactPoint, 60.f);
+					}
+				}
+			}
+			// who shoots: the selection's units, else the selected building of the player's (from: picked here)
+			TArray<AVLKing*> Units;
+			AActor* Building = nullptr;
+			if (From != EVLBuilding::None)
+			{
+				// (the player's own building of that kind nearest the mark: two players' towers share their names)
+				float Best = TNumericLimits<float>::Max();
+				for (const FVLBuildingState& B : Battle->GetBuildings())
+				{
+					const float D = B.Actor.IsValid() ? float(FVector::Dist2D(B.Actor->GetActorLocation(), Ground)) : 0.f;
+					if (B.Kind == From && B.IsAlive() && B.Team == UVLBattle::Mine() && B.Actor.IsValid() && D < Best)
+					{
+						Best = D;
+						Building = B.Actor.Get();
+					}
+				}
+			}
+			else
+			{
+				Command->GetSelection(Units);
+				AActor* Sel = Me->GetSelected();
+				Building = Units.Num() == 0 && Sel && Battle->FindBuilding(Sel) && UVLBattle::Commands(Battle->TeamOf(Sel)) ? Sel : nullptr;
+			}
+			if (bStop)
+			{
+				if (Units.Num() > 0)
+				{
+					Command->OrderStop(Units);
+				}
+				else if (Building)
+				{
+					Battle->OrderBuildingFire(Building, FVector::ZeroVector, nullptr, true);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("vl.FireAt stop: %d unit(s)%s"), Units.Num(), Building ? *FString::Printf(TEXT(", %s"), *Building->GetName()) : TEXT(""));
+				return;
+			}
+			const bool bOk = Units.Num() > 0 ? Me->AttackGroundOn(Units, Hit, Ground, false) : (Building && Me->BuildingFireOn(Building, Hit, Ground));
+			UE_LOG(LogSovereignRealms, Log, TEXT("vl.FireAt %s (on %s) by %s: %s"), *Ground.ToCompactString(), *GetNameSafe(Hit),
+				Units.Num() > 0 ? *FString::Printf(TEXT("%d unit(s)"), Units.Num()) : *GetNameSafe(Building), bOk ? TEXT("ordered") : TEXT("refused"));
+		}));
 }

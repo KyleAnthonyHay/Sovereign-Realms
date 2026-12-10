@@ -79,14 +79,17 @@ public:
 	static UVLCatapultCombat* For(AVLKing* Unit, bool bCreate = true);
 	/** The catapults among Units attack Target (rolling into reach first). Returns how many were ordered. */
 	static int32 OrderAttack(const TArray<AVLKing*>& Units, AActor* Target, bool bRun);
-	/** The catapults among Units throw at that spot of the ground until another order. Returns how many. */
-	static int32 OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground);
+	/** The catapults among Units throw at that spot of the ground until another order. Returns how many. On: the
+	 *  building the spot is on, anyone's (the order ends when it falls; its stones hurt it, its own side's too). */
+	static int32 OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, AActor* On = nullptr);
 	/** Is this unit a catapult with a mark (a target, or a spot of the ground)? And the target, if it is one. */
 	static bool IsFighting(const AVLKing* Unit);
 	static AActor* TargetOf(const AVLKing* Unit);
 
 	void Begin(AActor* InTarget);
-	void BeginGround(const FVector& Ground);
+	void BeginGround(const FVector& Ground, AActor* On = nullptr);
+	/** Is it throwing at a spot of the ground (attack ground)? Where. */
+	bool GetGroundAim(FVector& Out) const { Out = GroundAim; return bGround; }
 	void Stop();
 	bool IsAttacking() const { return Target.IsValid() || bGround; }
 	AActor* GetTarget() const { return Target.Get(); }
@@ -143,6 +146,7 @@ private:
 	TWeakObjectPtr<AActor> Target;
 	bool bGround = false;
 	FVector GroundAim = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> GroundOn;    // attack ground on a building: it (the order ends when it falls)
 	EPhase Phase = EPhase::Ready;
 	float PhaseTime = 0.f;
 	bool bStoneAway = false;        // this swing's stone has left the bucket
@@ -280,13 +284,14 @@ public:
 	static float ArcHeight(float Distance);
 	/** A stone leaves From for To. bReal: it does its damage where it lands (the host's; the joining game's are shown only).
 	 *  Fire: the bucket's flame (LightFire's handle), which the shot takes with it. */
-	void Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire = 0);
+	/** bForce: an attack-ground shot (the building it lands on takes it whoever's it is: Land). */
+	void Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire = 0, bool bForce = false);
 	/** The same for a catapult tower's engine: the shot is Team's and its blows are Credit's (the tower: who is struck
 	 *  answers it as he answers a watch tower's arrow); Seen: the engine (hidden in the fog, so is its shot at first).
 	 *  It never hurts Team's own troops, whatever vl.Catapult.FriendlyFire says.
 	 *  Big > 1: the tower's boulder (SM_CatTower_Boulder), its fire, trail, blast and light that many times the
 	 *  catapult shot's, its blast VLRules::CatTowerSplash / CatTowerCore wide. */
-	void LaunchFor(AActor* Credit, int32 Team, AVLKing* Seen, const FVector& From, const FVector& To, bool bReal, int32 Fire, float Damage, float BuildingScale, float Big = 1.f);
+	void LaunchFor(AActor* Credit, int32 Team, AVLKing* Seen, const FVector& From, const FVector& To, bool bReal, int32 Fire, float Damage, float BuildingScale, float Big = 1.f, bool bForce = false);
 	/** Every finished catapult tower has its engine, in each game of a match (called from Tick, twice a second). */
 	void TendEngines();
 	int32 NumEngines() const { return Engines.Num(); }
@@ -315,7 +320,8 @@ public:
 	int32 NumFires() const { return Fires.Num(); }
 	int32 FluidShown = 0, LiteShown = 0;        // since the map opened (vl.Catapult)
 	/** The blast at a point, now (Launch's landing; tests). Returns the damage done in all. */
-	float Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit = nullptr, bool bSpareFriends = false, float Big = 1.f);
+	/** bForce: an attack-ground shot: a building of its own side's it lands in or beside takes it too (never its troops). */
+	float Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit = nullptr, bool bSpareFriends = false, float Big = 1.f, bool bForce = false);
 	int32 NumInFlight() const { return Shots.Num(); }
 	/** For the HUD and the tests: the last blast (where, when, how many units and buildings it hurt). */
 	struct FBlast
@@ -350,6 +356,7 @@ private:
 		TWeakObjectPtr<AActor> Credit;      // a tower's shot: the tower
 		bool bSpareFriends = false;
 		float Big = 1.f;                    // the tower's boulder: its size against a catapult's shot
+		bool bForce = false;                // an attack-ground shot (Land)
 	};
 	TArray<FShot> Shots;
 	TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AVLKing>> Engines;      // the catapult towers' engines, by tower

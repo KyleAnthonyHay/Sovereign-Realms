@@ -210,8 +210,11 @@ void UVLTowerCatapult::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	// ---- the host: its mark, looked for twice a second while nothing is being thrown
 	AActor* M = Mark.Get();
 	const bool bWorking = B->IsWorking() && Battle->IsPlaying();
+	// attack ground (UVLBattle::OrderBuildingFire): the player's mark, while it is within its band, and nothing else
+	FVector Forced = FVector::ZeroVector;
+	const bool bForced = bWorking && Battle->ForcedAim(*B, Forced);
 	LookIn -= Dt;
-	if (!bWorking)
+	if (!bWorking || bForced)
 	{
 		M = nullptr;
 		Mark = nullptr;
@@ -232,8 +235,8 @@ void UVLTowerCatapult::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 		M = nullptr;
 		Mark = nullptr;
 	}
-	bHasMark = M != nullptr;
-	if (!M)
+	bHasMark = M != nullptr || bForced;
+	if (!bHasMark)
 	{
 		if (Phase == EPhase::Winding)
 		{
@@ -245,7 +248,7 @@ void UVLTowerCatapult::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 		Pose(Unit, Dt);
 		return;
 	}
-	Spot = MarkPoint(Unit, M);
+	Spot = bForced ? Forced : MarkPoint(Unit, M);
 	const bool bFacing = TurnTo(Spot, TurnRate);
 	if (Phase == EPhase::Ready && bFacing)
 	{
@@ -282,6 +285,7 @@ void UVLTowerCatapult::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 		Phase = EPhase::Loosing;
 		PhaseTime = 0.f;
 		bStoneAway = false;
+		bAimForced = bForced;
 		LookIn = 0.f;
 	}
 	B->EngineNet = NetWord();
@@ -411,7 +415,9 @@ void UVLTowerCatapult::Loose(AVLKing* Unit)
 		Siege->SnuffFire(Fire);         // (the rest's sprites stay behind; the boulder takes a flame of its own)
 	}
 	const int32 Flame = Fire != 0 ? Fire : Siege->LightFire(Bucket, VLRules::CatTowerBig);
-	Siege->LaunchFor(Tower.Get(), Unit->Team, Unit, Bucket, AimAt, bReal, Flame, VLRules::Troop(EVLUnitKind::Catapult).Damage, VLRules::CatTowerBuildingScale, VLRules::CatTowerBig);
+	Siege->LaunchFor(Tower.Get(), Unit->Team, Unit, Bucket, AimAt, bReal, Flame, VLRules::Troop(EVLUnitKind::Catapult).Damage, VLRules::CatTowerBuildingScale, VLRules::CatTowerBig,
+		bAimForced);
+	bAimForced = false;
 	Fire = 0;
 	RockRate = -30.f;
 	Battle->PlayAt(TEXT("S_TargetThunk"), Unit->GetActorLocation(), 0.95f, 9000.f, 0.1f);

@@ -50,8 +50,8 @@ class UStaticMeshComponent;
  *
  * ON ORDERS (UVLCommand::OrderAttack / OrderAttackGround): she walks to within Range of the target by the usual routes
  * (an archer on the watch tower's lookout stays there and shoots from it, to TowerRange), turns to it and shoots every
- * ShotInterval seconds, each archer on her own beat, until given another order; at a spot of the ground GroundShots
- * times.
+ * ShotInterval seconds, each archer on her own beat, until given another order; at a spot of the ground (attack
+ * ground) too, until another order or until the building the spot is on falls.
  *
  * THE OTHER HAND (Jonathan, the owner 2026-12-07: "the bow in his right hand"). A figure with a HandL part carries the
  * bow in its RIGHT fist (Bow on ForeR) and draws with its left (the Arrow on HandL): the component then takes the right
@@ -79,11 +79,18 @@ public:
 	static UVLArcherCombat* For(AVLKing* Unit, bool bCreate = true);
 	/** The archers among Units go and shoot at Target until given another order. Returns how many were ordered. */
 	static int32 OrderAttack(const TArray<AVLKing*>& Units, AActor* Target, bool bRun);
-	/** The archers among Units shoot at that spot GroundShots times. */
-	static int32 OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun);
+	/** The archers among Units shoot at that spot (attack ground) until another order, walking into reach first (one on
+	 *  a lookout only within its reach). On: the building the spot is on, anyone's (the order ends when it falls; her
+	 *  arrows hurt it, her own side's too: UVLArrows' bForce). */
+	static int32 OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun, AActor* On = nullptr);
 
 	void Begin(AActor* InTarget, bool bRun);
-	void BeginGround(const FVector& Ground, int32 Shots, bool bRun);
+	/** Shots < 0: until another order. */
+	void BeginGround(const FVector& Ground, int32 Shots, bool bRun, AActor* On = nullptr);
+	/** The point of the arrow in her figure's hands, as last posed in this game (UVLArrows' multiplayer log). */
+	FVector GetArrowTip() const { return ArrowTip; }
+	/** Is she shooting at a spot of the ground (attack ground)? Where. */
+	bool GetGroundAim(FVector& Out) const { Out = GroundTarget; return Mode == EMode::Ground; }
 	/** No more shots on orders (an arrow on the string is still loosed). */
 	void Stop();
 	bool IsAttacking() const { return Mode != EMode::None || Pending.IsValid(); }
@@ -324,10 +331,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float MoveDrawSlow = 1.3f;
 
-	/** An attack-ground order: this many shots, landing within GroundScatter cm of the spot. */
-	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
-	int32 GroundShots = 3;
-
+	/** An attack-ground order: her arrows land within GroundScatter cm of the spot. (It was GroundShots, 3 shots, until
+	 *  2026-12-10: the order now lasts until another one.) */
 	UPROPERTY(EditAnywhere, Category = "Voxel|Archer|Orders")
 	float GroundScatter = 90.f;
 
@@ -556,6 +561,7 @@ private:
 	EMode Mode = EMode::None;
 	TWeakObjectPtr<AActor> Target;
 	FVector GroundTarget = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> GroundOn;    // attack ground on a building: it (the order ends when it falls)
 	FVector ShotScatter = FVector::ZeroVector;
 	int32 ShotsLeft = -1;
 	bool bOrderRun = false;

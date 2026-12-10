@@ -384,6 +384,16 @@ struct FVLBuildingState
 	/** A paid corner repair is waiting for Builders (UVLConstruction counts it as work: NeedsWork). */
 	bool NeedsCornerWork() const { return bCornerRepair[0] || bCornerRepair[1] || bCornerRepair[2] || bCornerRepair[3]; }
 
+	// ATTACK GROUND (the owner, 2026-12-10: "left-clicking a building and then right-clicking somewhere will cause it to
+	// shoot at that area"): a watch tower, the castle or a catapult tower told to shoot at a point (UVLBattle::
+	// OrderBuildingFire, the host's word; replicated: FVLNetBuilding Flags 128 and ForceAim). It shoots there, and only
+	// there, until another order (S or a right click on the building itself lets it go), or until ForceOn falls: a
+	// building the point is on (anyone's: its shots hurt it, its own side's too) or a foe's unit it was told to shoot
+	// (ForceAim follows it; out of reach it shoots by itself meanwhile). Not saved with the game.
+	bool bForceAim = false;
+	FVector ForceAim = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> ForceOn;
+
 	bool IsAlive() const { return !bDestroyed && Actor.IsValid(); }
 	bool IsSite() const { return Build < 1.f; }
 	/** Standing, built, and not under repair: it works (trains, pays, shoots, houses). */
@@ -604,6 +614,8 @@ public:
 	AActor* BuildingOnPath(const FVector& From, const FVector& To, int32 Team, float& OutT) const;
 	/** A foe's building (as above) whose hit box holds P (grown by Extra more), else null. */
 	AActor* BuildingAt(const FVector& P, int32 Team, float Extra = 0.f) const;
+	/** Anyone's standing building, not a neutral one (an attack-ground shot hurts its own side's too), else null. */
+	AActor* AnyBuildingAt(const FVector& P, float Extra = 0.f) const;
 	/** Its front door: where recruits appear (buildings face their local +Y) and its rally point by default. */
 	void FrontOf(const AActor* Building, FVector& OutDoor, FVector& OutRally, FVector& OutFront) const;
 	/**
@@ -626,6 +638,22 @@ public:
 	/** The same, landing at a point (an arrow's, flying Dir): a castle's corner it lands in, or would fly on into within
 	 *  7 m, takes it instead (VLCastleCorners.cpp). */
 	float DamageAt(AActor* Target, float Amount, AActor* By, int32 ByTeam, const FVector& At, const FVector& Dir = FVector::ZeroVector);
+	/** DamageAt for a building of ByTeam's own, shot at on purpose (attack ground: UVLArrows' and UVLSiege's forced
+	 *  shots). It takes the damage, burns and falls by the usual rules; nobody is alerted or called to defend it. */
+	float DamageOwnAt(AActor* Target, float Amount, AActor* By, int32 ByTeam, const FVector& At, const FVector& Dir = FVector::ZeroVector);
+	// ---- attack ground for a building (FVLBuildingState::bForceAim; the HUD's right click with it selected)
+	/** Does it shoot (a watch tower, the castle, a catapult tower: finished, standing, not under repair)? */
+	bool CanShootGround(const FVLBuildingState& B) const;
+	/** Can it shoot at P from where it stands (its reach from its walls; a catapult tower: its band round its engine)? */
+	bool GroundInReach(const FVLBuildingState& B, const FVector& P) const;
+	/** The player's order: Building shoots at Ground (On: the building the point is on, or a foe's unit to follow), until
+	 *  another order. bClear: it stops and shoots by itself again. The joining game sends it to the host, which checks
+	 *  the building is that player's and the point within its reach. False (and an alert): not a building that shoots,
+	 *  or out of its reach. */
+	bool OrderBuildingFire(AActor* Building, const FVector& Ground, AActor* On = nullptr, bool bClear = false);
+	/** The host: where a building told to attack ground shoots now (false: no such order, or its mark out of reach). A
+	 *  mark that has fallen ends the order. */
+	bool ForcedAim(FVLBuildingState& B, FVector& OutAim);
 	// ---- the castle's corners (VLRules::MaxCorners; VLCastleCorners.cpp)
 	/** A corner turret's point in the world: the middle of its footprint, Z cm above the ground (its lookout floor: 550). */
 	FVector CornerPoint(const AActor* Castle, int32 Corner, float Z = 550.f) const;
@@ -870,6 +898,12 @@ private:
 	FVector HitAt = FVector::ZeroVector;
 	FVector HitDir = FVector::ZeroVector;
 	bool bHitAt = false;
+	/** The damage being dealt is a forced shot at its own side's building (DamageOwnAt). */
+	bool bOwnHit = false;
+	/** A building told to attack ground shoots there (TickDefence: a watch tower's volley, the castle's corners). */
+	void ShootForced(FVLBuildingState& B, const FVector& Aim);
+	/** Its attack-ground order ends (its own archers on the lookout drop it too): it shoots by itself again. */
+	void EndForced(FVLBuildingState& B);
 	void TickAutoCombat(float Dt);
 	/** Platoons keep together: see VLRules::CohesionLeash. */
 	void TickCohesion(float Dt);

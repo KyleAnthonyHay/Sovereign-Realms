@@ -261,6 +261,10 @@ namespace
 			}
 			return S;
 		}
+		if (FVector Spot; Command && Command->GroundAimOf(Un, Spot))
+		{
+			return TEXT("Attack ground");
+		}
 		if (IsFighting(Un))
 		{
 			return TEXT("Fighting");
@@ -1655,7 +1659,9 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 	// Dismiss; and this game's Attack ground and Control.
 	// (2026-11-22, the owner's call: no Attack-move, Attack ground, Stop or Hold buttons: attacking is a right click,
 	// hold is one of the stances; A and S still do attack-move and stop. In their place: Assign, to a platoon.)
-	enum ECmd { CmdAssign, CmdPatrol, CmdGuard, CmdRoam, CmdStance, CmdForm, CmdMarch, CmdDisband, CmdDismiss, CmdControl };
+	// (2026-12-10, the owner: attack ground is back, for the archers and catapults of a selection: a button, and Ctrl +
+	// right click)
+	enum ECmd { CmdAssign, CmdPatrol, CmdGuard, CmdRoam, CmdGround, CmdStance, CmdForm, CmdMarch, CmdDisband, CmdDismiss, CmdControl };
 	struct FCommand { ECmd Kind; EVLIcon Which; const TCHAR* Key; FString Label; FString Title; FString Line; bool bActive; };
 	TArray<FCommand, TInlineAllocator<14>> Commands;
 	if (!bEnemy)
@@ -1671,6 +1677,13 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 			const bool bVGuards = King && King->VKeyGuards();
 			Commands.Add({ CmdGuard, EVLIcon::Shield, bVGuards ? TEXT("V") : nullptr, TEXT("Guard"), bVGuards ? TEXT("Guard   [V]") : TEXT("Guard"),
 				TEXT("Then click one of your buildings or units: stay by it and fight what comes near (a troop in a platoon: the whole platoon). Or right-click a building, a Builder or King David."), Armed == EVLArm::Guard || Command->GuardWardOf(First) != nullptr });
+		}
+		if (Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttackGround(U); }))
+		{
+			FVector Spot;
+			Commands.Add({ CmdGround, EVLIcon::Bow, nullptr, TEXT("Ground"), PLATFORM_MAC ? TEXT("Attack ground   [Cmd + right click]") : TEXT("Attack ground   [Ctrl + right click]"),
+				TEXT("Then click a spot (or a building, yours too): the archers and catapults shoot there until given another order, walking into reach first. Buildings it hits burn as they are damaged. Swordsmen take no part."),
+				Armed == EVLArm::AttackGround || Command->GroundAimOf(First, Spot) });
 		}
 		if (Count[3] > 0)
 		{
@@ -1829,6 +1842,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 			break;
 		case CmdPatrol: Command->BeginPatrolDraft(Units); break;      // (then left clicks drop the points, Enter starts it)
 		case CmdGuard: Command->Arm(EVLArm::Guard); break;
+		case CmdGround: Command->ArmAttackGround(true); if (UVLBattle* Bt = UVLBattle::Get(this)) { Bt->PushAlert(TEXT("Attack ground: click a spot or a building")); } break;
 		case CmdRoam: Command->OrderRoam(Units); AVLGameMode::PlayOrderSound(this); break;
 		case CmdMarch: Command->ToggleMarchTogether(); break;
 		case CmdDismiss: Command->DismissCommand(); break;
@@ -2050,7 +2064,11 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		if (St->Kind == EVLBuilding::Castle) { SubLine += FString::Printf(TEXT("  ·  level %d of %d  ·  houses %d"), St->Level, NumLevels, Lv.Housing); }
 		else if (NumLevels > 1) { SubLine += FString::Printf(TEXT("  ·  level %d of %d"), St->Level, NumLevels); }
 		if (Frac < DamagedFraction) { SubLine += TEXT("  ·  badly damaged"); }
-		Text(SubLine, X + U(52.f), Y + U(25.f), U(14.f), bPlayer || bNeutral ? DimInk : Refuse);
+		// attack ground (UVLBattle::OrderBuildingFire): its order, or how to give it
+		const bool bShoots = bPlayer && Battle->CanShootGround(*St);
+		if (bShoots && !St->bForceAim) { SubLine += St->Kind == EVLBuilding::Castle ? (PLATFORM_MAC ? TEXT("  ·  Cmd + right-click: shoot there") : TEXT("  ·  Ctrl + right-click: shoot there")) : TEXT("  ·  right-click: shoot there"); }
+		const float SW = Text(SubLine, X + U(52.f), Y + U(25.f), U(14.f), bPlayer || bNeutral ? DimInk : Refuse);
+		if (bShoots && St->bForceAim) { Text(TEXT("  ·  Attack ground  (S: stop)"), X + U(52.f) + SW, Y + U(25.f), U(14.f), Amber, AlignLeft, Bold); }
 	}
 
 	const float HY = Y + U(56.f);

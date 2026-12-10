@@ -1119,22 +1119,50 @@ int32 UVLCommand::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector
 	if (VLNet::SendOrder(this, EVLNetOrder::AttackGround, Units, nullptr, Ground, bRun))
 	{
 		AddMarker(Ground);
-		return Units.Num();
+		return Units.FilterByPredicate([](const AVLKing* U) { return CanAttackGround(U); }).Num();
 	}
+	// (the building the spot is on, anyone's: the order ends when it falls, and their shots hurt it whoever's it is)
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	AActor* On = Battle ? Battle->AnyBuildingAt(Ground, 60.f) : nullptr;
+	TArray<AVLKing*> Shooters;
 	for (AVLKing* U : Units)
 	{
-		if (UVLArcherCombat::CanFight(U) || UVLCatapultCombat::CanFight(U))
+		if (CanAttackGround(U))
 		{
 			StopAttack(U);          // whatever they were shooting at
 			ClearStanding({ U });
+			Shooters.Add(U);
 		}
 	}
-	const int32 Ordered = UVLArcherCombat::OrderAttackGround(Units, Ground, bRun) + UVLCatapultCombat::OrderAttackGround(Units, Ground);
+	const int32 Ordered = UVLArcherCombat::OrderAttackGround(Shooters, Ground, bRun, On) + UVLCatapultCombat::OrderAttackGround(Shooters, Ground, On);
 	if (Ordered > 0)
 	{
 		AddMarker(Ground);
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack ground: %d shooter(s) at %s%s"), Ordered, *Ground.ToCompactString(), On ? *FString::Printf(TEXT(" (on %s)"), *On->GetName()) : TEXT(""));
 	}
 	return Ordered;
+}
+
+bool UVLCommand::CanAttackGround(const AVLKing* Unit)
+{
+	return Unit && (UVLArcherCombat::CanFight(Unit) || UVLCatapultCombat::CanFight(Unit));
+}
+
+bool UVLCommand::GroundAimOf(const AVLKing* Unit, FVector& Out) const
+{
+	if (!Unit || !Unit->IsAlive())
+	{
+		return false;
+	}
+	if (Unit->IsNetCopy())
+	{
+		Out = Unit->NetOrders.GroundAim;
+		return Unit->NetOrders.Kind == 5;       // (the joining game: the host's word)
+	}
+	AVLKing* Self = const_cast<AVLKing*>(Unit);
+	const UVLArcherCombat* Bow = UVLArcherCombat::For(Self, false);
+	const UVLCatapultCombat* Siege = UVLCatapultCombat::For(Self, false);
+	return (Bow && Bow->GetGroundAim(Out)) || (Siege && Siege->GetGroundAim(Out));
 }
 
 void UVLCommand::OnOrderEnded(AVLKing* Unit, bool bArrived)
@@ -4677,7 +4705,12 @@ void UVLCommand::NetFillOrders(const AVLKing* U, FVLNetUnitOrders& Out) const
 	bool bLoop = false, bPingPong = false;
 	int32 Next = 0, Id = 0;
 	constexpr int32 MaxPoints = 16, MaxItems = 8, MaxPath = 24;
-	if (GetRoute(U, Points, bLoop, Next, &Id, &bPingPong))
+	if (FVector Spot; GroundAimOf(U, Spot))
+	{
+		N.Kind = 5;         // attack ground (the selection panel's line, the mark where it shoots)
+		N.GroundAim = Spot;
+	}
+	else if (GetRoute(U, Points, bLoop, Next, &Id, &bPingPong))
 	{
 		N.Kind = 1;
 		N.RouteId = Id;
@@ -5102,7 +5135,7 @@ void UVLCommand::Arm(EVLArm Mode)
 	bool bOk = false;
 	switch (Mode)
 	{
-	case EVLArm::AttackGround: bOk = Units.ContainsByPredicate([](const AVLKing* U) { return UVLArcherCombat::CanFight(U); }); break;
+	case EVLArm::AttackGround: bOk = Units.ContainsByPredicate([](const AVLKing* U) { return CanAttackGround(U); }); break;
 	case EVLArm::AttackMove: bOk = Units.ContainsByPredicate([](const AVLKing* U) { return CanAttack(U); }); break;
 	case EVLArm::Patrol: bOk = Units.Num() > 0 || AVLTroopShip::Selected(this) != nullptr; break;      // (a troop ship patrols too)
 	case EVLArm::Guard: bOk = SelectionCanGuard(); break;
@@ -5194,6 +5227,12 @@ FString UVLCommand::DescribeOrders(const TArray<AVLKing*>& Units) const
 		return FString();
 	}
 	const AVLKing* U = Units[0];
+	FVector Spot;
+	const int32 Grounding = Units.FilterByPredicate([this, &Spot](const AVLKing* X) { return GroundAimOf(X, Spot); }).Num();
+	if (Grounding > 0)
+	{
+		return Grounding == Units.Num() || Units.Num() == 1 ? FString(TEXT("Attack ground")) : FString::Printf(TEXT("Attack ground (%d of %d)"), Grounding, Units.Num());
+	}
 	TArray<FVector> Points;
 	bool bLoop = false;
 	int32 Next = 0;

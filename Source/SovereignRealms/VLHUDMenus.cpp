@@ -59,6 +59,11 @@ namespace
 		{ TEXT("Shift (Builders)"), TEXT("Queue walks, builds, repairs, claims (Esc clears)") },
 		{ TEXT("LMB a dummy"), TEXT("The fighters attack it (Shift: at a run)") },
 		{ TEXT("A, then LMB"), TEXT("Attack-move: fight what you meet on the way") },
+#if PLATFORM_MAC
+		{ TEXT("Cmd + RMB"), TEXT("Attack ground: archers, catapults shoot there (a building: yours too)") },
+#else
+		{ TEXT("Ctrl + RMB"), TEXT("Attack ground: archers, catapults shoot there (a building: yours too)") },
+#endif
 		{ TEXT("S (tap)"), TEXT("Stop (to hold ground: the Hold stance, G)") },
 		{ VL_ALT_KEY TEXT(" (held)"), TEXT("Shows a button's card while the pointer is on it") },
 		{ TEXT("P, then LMB"), TEXT("Patrol there and back (Shift: more points)") },
@@ -97,6 +102,7 @@ namespace
 		{ TEXT("Train"), TEXT("One recruit (Shift: 5, Ctrl: 10)") },
 #endif
 		{ TEXT("RMB"), TEXT("Rally point (Barracks or Range selected)") },
+		{ TEXT("RMB (a tower selected)"), TEXT("Attack ground: it shoots there (castle: Ctrl + RMB; S: stop)") },
 		{ TEXT("Ctrl + 1-6"), TEXT("Its recruits join that platoon (again: none)") },
 		{ nullptr, TEXT("HERO") },
 		{ TEXT("Tab / V"), TEXT("Hero view / overview; V: first-person view on / off") },

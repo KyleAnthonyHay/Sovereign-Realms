@@ -164,7 +164,7 @@ int32 UVLCatapultCombat::OrderAttack(const TArray<AVLKing*>& Units, AActor* InTa
 	return Ordered;
 }
 
-int32 UVLCatapultCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground)
+int32 UVLCatapultCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, AActor* On)
 {
 	int32 Ordered = 0;
 	for (AVLKing* U : Units)
@@ -179,7 +179,7 @@ int32 UVLCatapultCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const 
 			{
 				U->StopOrder();         // (as an attack on a target: the spot is thrown at from its reach, not walked to)
 			}
-			Combat->BeginGround(Ground);
+			Combat->BeginGround(Ground, On);
 			++Ordered;
 		}
 	}
@@ -195,7 +195,7 @@ void UVLCatapultCombat::Begin(AActor* InTarget)
 	BackOffIn = 0.f;
 }
 
-void UVLCatapultCombat::BeginGround(const FVector& Ground)
+void UVLCatapultCombat::BeginGround(const FVector& Ground, AActor* On)
 {
 	if (AVLKing* Unit = Cast<AVLKing>(GetOwner()))
 	{
@@ -204,6 +204,7 @@ void UVLCatapultCombat::BeginGround(const FVector& Ground)
 	Target = nullptr;
 	bGround = true;
 	GroundAim = Ground;
+	GroundOn = On;
 	bApproach = false;
 	RepathIn = 0.f;
 	BackOffIn = 0.f;
@@ -217,6 +218,7 @@ void UVLCatapultCombat::Stop()
 	}
 	Target = nullptr;
 	bGround = false;
+	GroundOn = nullptr;
 	bApproach = false;
 	if (Phase == EPhase::Winding)
 	{
@@ -448,7 +450,7 @@ void UVLCatapultCombat::Loose(AVLKing* Unit)
 	{
 		Fire = Siege->LightFire(Bucket);        // (a shot is never thrown cold)
 	}
-	Siege->Launch(Unit, Bucket, AimAt, bReal, Fire);     // (the shot takes the bucket's flame with it)
+	Siege->Launch(Unit, Bucket, AimAt, bReal, Fire, bGround && !InAnyHands(Unit));     // (the shot takes the bucket's flame with it; attack ground: forced)
 	Fire = 0;
 	bLit = false;
 	RockRate = -34.f;                       // the frame kicks as the arm lets go
@@ -1184,6 +1186,10 @@ void UVLCatapultCombat::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		Stop();                     // it has fallen
 		Mark = nullptr;
 	}
+	else if (bGround && (GroundOn.IsStale() || (GroundOn.IsValid() && Battle && !Battle->IsAlive(GroundOn.Get()))))
+	{
+		Stop();                     // attack ground on a building that has fallen
+	}
 	if (!Mark && !bGround && !bHands && Battle && Battle->IsPlaying() && Unit->GetCharacterMovement() && !Unit->GetCharacterMovement()->IsFalling())
 	{
 		// by itself: what it can throw at from where it stands (not on a plain walk; on an attack-move it halts for it)
@@ -1611,13 +1617,13 @@ void UVLSiege::Fireball(const FVector& At, float Big)
 	Afters.Add(A);
 }
 
-void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire)
+void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire, bool bForce)
 {
 	const VLRules::FTroop& Rules = VLRules::Troop(EVLUnitKind::Catapult);
-	LaunchFor(nullptr, By ? By->Team : UVLBattle::Neutral, By, From, To, bReal, Fire, Rules.Damage, Rules.BuildingScale, 1.f);
+	LaunchFor(nullptr, By ? By->Team : UVLBattle::Neutral, By, From, To, bReal, Fire, Rules.Damage, Rules.BuildingScale, 1.f, bForce);
 }
 
-void UVLSiege::LaunchFor(AActor* Credit, int32 Team, AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire, float Damage, float BuildingScale, float Big)
+void UVLSiege::LaunchFor(AActor* Credit, int32 Team, AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire, float Damage, float BuildingScale, float Big, bool bForce)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -1660,6 +1666,7 @@ void UVLSiege::LaunchFor(AActor* Credit, int32 Team, AVLKing* By, const FVector&
 	S.Credit = Credit;
 	S.bSpareFriends = Credit != nullptr;
 	S.Big = FMath::Max(Big, 0.1f);
+	S.bForce = bForce;
 	S.Team = Team;
 	S.Damage = Damage;
 	S.BuildingScale = BuildingScale;
@@ -1767,7 +1774,7 @@ void UVLSiege::Puff(const FVector& At, int32 Count, float Scale)
 	DustUntil = World->GetTimeSeconds() + 2.f;
 }
 
-float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit, bool bSpareFriends, float Big)
+float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit, bool bSpareFriends, float Big, bool bForce)
 {
 	UWorld* World = GetWorld();
 	UVLBattle* Battle = UVLBattle::Get(this);
@@ -1820,7 +1827,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 		for (const FVLBuildingState& S : Battle->GetBuildings())
 		{
 			AActor* A = S.Actor.Get();
-			if (A && S.IsAlive() && S.Team >= 0 && S.Team != Team && Battle->DistanceTo(A, At) <= Reach)
+			if (A && S.IsAlive() && S.Team >= 0 && (S.Team != Team || bForce) && Battle->DistanceTo(A, At) <= Reach)      // (attack ground: its own side's too)
 			{
 				Struck.Add(A);
 			}
@@ -1829,7 +1836,8 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 		{
 			const bool bOwner = By && By->IsSiege();
 			const float Amount = bOwner ? Damage : Damage * BuildingScale / FMath::Max(VLRules::Troop(EVLUnitKind::Archer).BuildingScale, 0.01f);
-			B.Damage += Battle->DamageAt(A, Amount, bOwner ? static_cast<AActor*>(By) : Credit, Team, At);
+			B.Damage += Battle->TeamOf(A) == Team ? Battle->DamageOwnAt(A, Amount, bOwner ? static_cast<AActor*>(By) : Credit, Team, At)
+				: Battle->DamageAt(A, Amount, bOwner ? static_cast<AActor*>(By) : Credit, Team, At);
 			++B.Buildings;
 			bOnBuilding = true;
 		}
@@ -1853,14 +1861,14 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 			}
 		}
 	}
-	else if (Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach))
+	else if (bForce ? Battle->AnyBuildingAt(At, VLRules::CatapultBuildingReach) : Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach))
 	{
 		bOnBuilding = true;         // (the joining game: only for the sound)
 	}
 	Blast = B;
 	// the blast, seen and heard
 	Puff(At, FMath::RoundToInt(26.f * FMath::Min(Big, 2.f)), 1.5f * Big);
-	const FVector Seen = UVLDestruction::StoneHit(this, bOnBuilding ? Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
+	const FVector Seen = UVLDestruction::StoneHit(this, bOnBuilding ? (bForce ? Battle->AnyBuildingAt(At, VLRules::CatapultBuildingReach) : Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach)) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
 	Fireball(bOnBuilding ? Seen : At, Big);          // the burning shot bursts: a ball of fire and its smoke (on a building: on its roof or wall top)
 	Battle->PlayAt(TEXT("S_BuildingHit"), At, bOnBuilding ? 0.95f : 0.7f, 9000.f, 0.05f);
 	Battle->PlayAt(TEXT("S_TargetThunk"), At, 0.6f, 6000.f, 0.05f);
@@ -1929,7 +1937,7 @@ void UVLSiege::Tick(float DeltaSeconds)
 			{
 				Trail->Deactivate();        // (it destroys itself once its last puff is gone)
 			}
-			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal, Done.Credit.Get(), Done.bSpareFriends, Done.Big);
+			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal, Done.Credit.Get(), Done.bSpareFriends, Done.Big, Done.bForce);
 		}
 	}
 	if (Dust && World->GetTimeSeconds() < DustUntil)

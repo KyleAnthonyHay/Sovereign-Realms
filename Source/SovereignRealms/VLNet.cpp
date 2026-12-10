@@ -286,7 +286,7 @@ bool FVLNetBuilding::SameAs(const FVLNetBuilding& O) const
 		&& Flags == O.Flags && BuildersAt == O.BuildersAt && Queue == O.Queue && TrainClock == O.TrainClock && Rally.Equals(O.Rally, 1.) && PaidGold == O.PaidGold
 		&& PaidFood == O.PaidFood && CornerHealth[0] == O.CornerHealth[0] && CornerHealth[1] == O.CornerHealth[1] && CornerHealth[2] == O.CornerHealth[2]
 		&& CornerHealth[3] == O.CornerHealth[3] && CornerBits == O.CornerBits && CornerLevel == O.CornerLevel && EngineNet == O.EngineNet
-		&& EngineAim.Equals(O.EngineAim, 1.);
+		&& EngineAim.Equals(O.EngineAim, 1.) && ForceAim.Equals(O.ForceAim, 1.);
 }
 
 // (the joining game works from the whole list in its tick, AVLGameState::Tick: it only needs to know something came)
@@ -381,7 +381,7 @@ namespace
 		I.UpgradeTotal = B.UpgradeTotal;
 		I.Build = B.Build >= 1.f ? 1.f : FMath::Min(0.995f, VLNetRound(B.Build, 0.005f));
 		I.Flags = (B.bDestroyed ? 1 : 0) | (B.bRepairing ? 2 : 0) | (B.bRuntime ? 4 : 0) | ((A && A->ActorHasTag(TEXT("Claim"))) ? 8 : 0)
-			| ((A && A->ActorHasTag(TEXT("WasNeutral"))) ? 16 : 0) | (B.bHasRally ? 32 : 0) | (bSpawned ? 64 : 0);
+			| ((A && A->ActorHasTag(TEXT("WasNeutral"))) ? 16 : 0) | (B.bHasRally ? 32 : 0) | (bSpawned ? 64 : 0) | (B.bForceAim ? 128 : 0);
 		I.BuildersAt = uint8(FMath::Clamp(B.BuildersAt, 0, 255));
 		I.Queue.Reset(B.Queue.Num());
 		for (const FString& Q : B.Queue)
@@ -402,6 +402,7 @@ namespace
 		I.CornerLevel = uint8(FMath::Clamp(B.CornerLevel, 0, 255));
 		I.EngineNet = B.EngineNet;
 		I.EngineAim = B.EngineAim;
+		I.ForceAim = B.bForceAim ? B.ForceAim : FVector::ZeroVector;
 	}
 }
 

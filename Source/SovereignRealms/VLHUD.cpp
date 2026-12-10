@@ -790,6 +790,7 @@ void AVLHUD::DrawHUD()
 		DrawRouteLines();
 		DrawOrderChains();
 		DrawFightingBack();
+		DrawGroundAims();
 		DrawOrderMarkers();
 		DrawPayoutPopups();
 		DrawSelectionBox();
@@ -2480,6 +2481,82 @@ void AVLHUD::DrawFightingBack()
 		{
 			Dashed(From, Ground(R.WalkTo), BackWalk, 1.5f);
 		}
+	}
+}
+
+void AVLHUD::DrawGroundAims()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(VL_Hud_DrawGroundAims);
+	const UVLCommand* Command = UVLCommand::Get(this);
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Command || !Battle || !King || (King->IsHeroMode() && !King->IsCommandMode()))
+	{
+		return;         // (the hero view keeps no lines across it, as DrawRouteLines)
+	}
+	auto Ground = [this](const FVector& P) { return FVector(P.X, P.Y, GroundZ(FVector2D(P), P.Z)); };
+	auto Dashed = [this](const FVector& A0, const FVector& B0, const FLinearColor& Color, float Width)
+	{
+		const FVector Lift(0.f, 0.f, 20.f);
+		const int32 N = FMath::Clamp(int32(FVector::Dist(A0, B0) / 60.f) * 2, 2, 64);
+		for (int32 i = 0; i < N; i += 2)
+		{
+			const FVector S0 = Project(FMath::Lerp(A0, B0, float(i) / N) + Lift);
+			const FVector S1 = Project(FMath::Lerp(A0, B0, float(i + 1) / N) + Lift);
+			if (S0.Z <= 0.f || S1.Z <= 0.f) { continue; }
+			DrawLine(S0.X, S0.Y, S1.X, S1.Y, Color, FMath::Max(1.f, U(Width)));
+		}
+	};
+	const FLinearColor AimCol(1.f, 0.42f, 0.32f, 0.95f), FaintCol(1.f, 0.42f, 0.32f, 0.45f);
+	TArray<FVector, TInlineAllocator<8>> Marks;
+	auto AddMark = [&Marks](const FVector& At)
+	{
+		if (!Marks.ContainsByPredicate([&At](const FVector& M) { return FVector::DistSquared2D(M, At) < FMath::Square(200.f); }))
+		{
+			Marks.Add(At);
+		}
+	};
+	// the selection's shooters (in command mode: those commanded too)
+	TSet<const AVLKing*> Shown;
+	Command->GetSelectionSet(Shown);
+	if (King->IsHeroMode())
+	{
+		TArray<AVLKing*> Commanded;
+		King->HeroCommanded(Commanded);
+		Shown.Append(Commanded);
+		King->GetCommandPlanned(Commanded);
+		Shown.Append(Commanded);
+	}
+	for (const AVLKing* U : Shown)
+	{
+		FVector Spot;
+		if (U && Command->GroundAimOf(U, Spot))
+		{
+			Dashed(Ground(U->GetFeet()), Ground(Spot), AimCol, 1.5f);
+			AddMark(Spot);
+		}
+	}
+	// the player's buildings told to shoot somewhere: always marked (the selected one's line too)
+	const AActor* Sel = SelectedBuilding();
+	for (const FVLBuildingState& B : Battle->GetBuildings())
+	{
+		const AActor* A = B.Actor.Get();
+		if (!A || !B.bForceAim || !B.IsAlive() || !UVLBattle::Commands(B.Team))
+		{
+			continue;
+		}
+		if (A == Sel)
+		{
+			Dashed(Ground(A->GetActorLocation()), Ground(B.ForceAim), AimCol, 2.f);
+		}
+		else
+		{
+			Dashed(Ground(A->GetActorLocation()), Ground(B.ForceAim), FaintCol, 1.f);
+		}
+		AddMark(B.ForceAim);
+	}
+	for (const FVector& M : Marks)
+	{
+		DrawTargetMark(Ground(M), M + FVector(0.f, 0.f, 40.f), 160.f, AimCol, true);
 	}
 }
 

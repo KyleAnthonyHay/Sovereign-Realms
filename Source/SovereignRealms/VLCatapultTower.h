@@ -83,6 +83,7 @@ private:
 	bool bHasMark = false;              // (the joining game: the host has one)
 	FVector Spot = FVector::ZeroVector; // where the mark is
 	FVector AimAt = FVector::ZeroVector;
+	bool bAimForced = false;            // the boulder under way was thrown on an attack-ground order (UVLBattle::ForcedAim)
 	float LookIn = 0.f;
 	int32 Shots = 0;
 	uint8 NetSeen = 0;

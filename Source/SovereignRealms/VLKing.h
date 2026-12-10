@@ -1009,6 +1009,19 @@ public:
 	 *  building, then a walk); the ground with bQueue: on their chain if they are on one (or in an ordered fight),
 	 *  else a point of their pathway. Rejoin: an attack's chain ends with them falling in behind that unit again. */
 	bool OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& Ground, bool bRun, bool bQueue, AVLKing* Rejoin = nullptr);
+	/** ATTACK GROUND (Ctrl / Cmd + right click; the selection card's Attack ground button, then a click): the archers and
+	 *  catapults among Units shoot at Ground until another order (UVLCommand::OrderAttackGround). Hit a building (any
+	 *  side's): at its walls, and their shots hurt it (its own side's too); a foe's unit: they attack him, as a right
+	 *  click does. None of them shoots: refused, with an alert (blades take no part). True if given. */
+	bool AttackGroundOn(const TArray<AVLKing*>& Units, AActor* Hit, const FVector& Ground, bool bRun);
+	/** A building of the player's that shoots (a watch tower, a catapult tower, the castle) selected, a right click at
+	 *  Point (the castle: Ctrl + right click; its plain one is its rally point): it shoots there until another order
+	 *  (UVLBattle::OrderBuildingFire); on a foe's unit, at him; on itself: it shoots by itself again. True if given. */
+	bool BuildingFireAt(AActor* Building, const FVector2D& Point);
+	/** BuildingFireAt once it knows what was clicked (Hit, or null) and the point there (vl.FireAt). */
+	bool BuildingFireOn(AActor* Building, AActor* Hit, const FVector& Ground);
+	/** Where a catapult's stone is aimed on a building: the middle of its footprint, a metre up. */
+	static FVector BuildingMiddle(const AActor* Building);
 	/**
 	 * Commanding from the hero view (the crosshair picks, as the sword and the bow aim): what is under the crosshair
 	 * (a unit drawn there, not this one; else what the aim ray meets ahead of him) and the point it is on. False:
@@ -1044,8 +1057,9 @@ public:
 	void SetCommandMode(bool bOn);
 	/** Command mode's left click at the pointer (vl.HeroOrder cselect). */
 	void CommandSelect(APlayerController* PC, bool bShift);
-	/** Command mode's right click at the pointer: the selection takes the order (bQueue: Shift). True if given. */
-	bool CommandOrder(APlayerController* PC, bool bQueue);
+	/** Command mode's right click at the pointer: the selection takes the order (bQueue: Shift; bGround: Ctrl / Cmd held,
+	 *  attack ground there: AttackGroundOn). True if given. */
+	bool CommandOrder(APlayerController* PC, bool bQueue, bool bGround = false);
 	/** Command mode's right click (and P's patrol) with nobody selected goes to them: the king's guard, the troops of
 	 *  the platoon King David is in (platoon 1 from the match's start), not King David, the unit played, nor those
 	 *  garrisoned. Empty: no guard (the hint says so; nothing is ordered).

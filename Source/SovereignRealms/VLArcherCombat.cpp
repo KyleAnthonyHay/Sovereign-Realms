@@ -158,7 +158,7 @@ int32 UVLArcherCombat::OrderAttack(const TArray<AVLKing*>& Units, AActor* InTarg
 	return Ordered;
 }
 
-int32 UVLArcherCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun)
+int32 UVLArcherCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun, AActor* On)
 {
 	int32 Ordered = 0;
 	for (AVLKing* U : Units)
@@ -169,7 +169,7 @@ int32 UVLArcherCombat::OrderAttackGround(const TArray<AVLKing*>& Units, const FV
 		}
 		if (UVLArcherCombat* Combat = For(U))
 		{
-			Combat->BeginGround(Ground, Combat->GroundShots, bRun);
+			Combat->BeginGround(Ground, -1, bRun, On);      // (until another order: the owner, 2026-12-10)
 			++Ordered;
 		}
 	}
@@ -236,7 +236,7 @@ void UVLArcherCombat::Begin(AActor* InTarget, bool bRun)
 	bWaitLogged = false;
 }
 
-void UVLArcherCombat::BeginGround(const FVector& Ground, int32 InShots, bool bRun)
+void UVLArcherCombat::BeginGround(const FVector& Ground, int32 InShots, bool bRun, AActor* On)
 {
 	SetComponentTickEnabled(true);
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
@@ -245,7 +245,8 @@ void UVLArcherCombat::BeginGround(const FVector& Ground, int32 InShots, bool bRu
 	Mode = EMode::Ground;
 	Target = nullptr;
 	GroundTarget = Ground;
-	ShotsLeft = FMath::Max(InShots, 1);
+	GroundOn = On;
+	ShotsLeft = InShots < 0 ? -1 : FMath::Max(InShots, 1);
 	ShotScatter = FVector::ZeroVector;
 	bOrderRun = bRun;
 	bEngaged = false;
@@ -274,6 +275,7 @@ void UVLArcherCombat::Stop()
 	}
 	Mode = EMode::None;
 	Target = nullptr;
+	GroundOn = nullptr;
 	bEngaged = false;
 	bApproaching = false;
 }
@@ -1221,7 +1223,8 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 		return;
 	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
-	if (bHands || Unit->IsDead() || (Mode == EMode::Actor && (!Target.IsValid() || (Battle && !Battle->IsAlive(Target.Get())))))
+	if (bHands || Unit->IsDead() || (Mode == EMode::Actor && (!Target.IsValid() || (Battle && !Battle->IsAlive(Target.Get()))))
+		|| (Mode == EMode::Ground && (GroundOn.IsStale() || (GroundOn.IsValid() && Battle && !Battle->IsAlive(GroundOn.Get())))))      // (attack ground on a building that has fallen)
 	{
 		Stop();
 		return;
@@ -1318,7 +1321,7 @@ void UVLArcherCombat::TickOrders(AVLKing* Unit, float Dt)
 	{
 		// THE LINE OF FIRE, once for each shot: the arrow's arc from her bow to it clear of the ground, a ridge's lip, a
 		// wall. Blocked: no shot; she goes somewhere with a clear line, or lets it go, or waits (OnBlocked)
-		if (!LineOfFire(Unit, At, Mode == EMode::Actor ? Target.Get() : nullptr))
+		if (!LineOfFire(Unit, At, Mode == EMode::Actor ? Target.Get() : GroundOn.Get()))
 		{
 			OnBlocked(Unit, At, Now);
 			return;
@@ -1517,7 +1520,8 @@ void UVLArcherCombat::Loose(AVLKing* Unit)
 		Way.Pitch += FMath::FRandRange(-1.f, 1.f) * PitchSpread;
 		Dir = Way.Vector();
 	}
-	Arrows->Fire(Unit, Tip, Dir * Speed, Gravity, Unit->GarrisonIn.Get(), ArrowDamage * Charge);
+	// (an attack-ground order's arrow: the building it lands in takes it, whoever's: UVLArrows' bForce)
+	Arrows->Fire(Unit, Tip, Dir * Speed, Gravity, Unit->GarrisonIn.Get(), ArrowDamage * Charge, Mode == EMode::Ground && !bHands);
 	if (Unit->GetNetMode() != NM_Standalone)
 	{
 		Unit->ForceNetUpdate();     // (multiplayer: the joining game's copy lets its string go now, not at its next update)

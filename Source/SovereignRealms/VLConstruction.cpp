@@ -4181,6 +4181,8 @@ bool UVLConstruction::NetApplyBuilding(const FVLNetBuilding& Item)
 	}
 	B->EngineNet = Item.EngineNet;              // (a catapult tower's engine: UVLCatapultCombat::TickTower follows them)
 	B->EngineAim = Item.EngineAim;
+	B->bForceAim = (Item.Flags & 128) != 0;      // (attack ground: the host's word; the HUD shows it)
+	B->ForceAim = Item.ForceAim;
 	if (Kind == EVLBuilding::Castle)
 	{
 		// the corners' archers: up where the corner stands, gone where it is knocked out

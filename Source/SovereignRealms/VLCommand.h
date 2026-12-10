@@ -25,7 +25,7 @@ UENUM()
 enum class EVLArm : uint8
 {
 	None,
-	AttackGround,   // A (archers): they shoot at the spot clicked
+	AttackGround,   // the selection card's Attack ground button (archers, catapults): they shoot at the spot clicked
 	AttackMove,     // A: march there, fighting what they meet (Shift + click: one more point of the way)
 	Patrol,         // P: between where they stand and there (Shift + click: one more point of the loop)
 	Guard,          // V: the building, Builder or King David clicked
@@ -145,14 +145,23 @@ public:
 	void OnUnitDied(AVLKing* Unit);
 	/** The unit drops the attack it was ordered to (OrderMove does this: any other order ends an attack). */
 	void StopAttack(AVLKing* Unit);
-	/** Attack-ground (archers only): A in the overview arms it, if the selection has archers; the next left click on
-	 *  the ground has them shoot at that spot a few times (UVLArcherCombat::GroundShots). It lapses after
-	 *  AttackGroundSeconds, on a right click, or with the click. */
+	/** ATTACK GROUND (the owner, 2026-12-10: "have troops and buildings attack nothing, just where I click"). The
+	 *  player gives it with Ctrl / Cmd + right click (the overview, and the hero view's command mode), or the
+	 *  selection card's Attack ground button and then a click (ArmAttackGround; it lapses after AttackGroundSeconds, on
+	 *  a right click, or with the click). The archers and catapults among the units shoot at the spot until another
+	 *  order (within their reach and, a catapult, beyond its least distance: they walk or roll there first), or until
+	 *  the building the spot is on falls: anyone's, their own side's too (their shots hurt it then: UVLArrows' and
+	 *  UVLSiege's bForce). Blades take no part (the input refuses a selection without a shooter). A selected building
+	 *  that shoots takes it with a plain right click: UVLBattle::OrderBuildingFire. */
 	void ArmAttackGround(bool bArm);
 	bool IsAttackGroundArmed() const;
-	static constexpr float AttackGroundSeconds = 5.f;
-	/** The archers among Units shoot at that spot of the ground (walking into range first). Returns how many. */
+	static constexpr float AttackGroundSeconds = 8.f;
+	/** The archers and catapults among Units shoot at that spot (see above). Returns how many. */
 	int32 OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun);
+	/** Can it attack ground (an archer, a catapult: alive)? */
+	static bool CanAttackGround(const AVLKing* Unit);
+	/** Is it on an attack-ground order? Where it shoots. (The joining game: the host's word, AVLKing::NetOrders.) */
+	bool GroundAimOf(const AVLKing* Unit, FVector& Out) const;
 
 	// ---- standing orders (see the class comment)
 	void OrderStop(const TArray<AVLKing*>& Units);
@@ -410,8 +419,7 @@ public:
 	// the player's armed clicks
 	void Arm(EVLArm Mode);
 	EVLArm GetArmed() const;
-	/** A: attack-move. (Attack-ground is no longer the player's: no key and no button; OrderAttackGround and
-	 *  vl.ArmGround are kept for tests.) */
+	/** A: attack-move. (Attack ground: Ctrl + right click, or the selection card's button: ArmAttackGround.) */
 	void CycleAttackArm();
 	/** K: the first press asks (an alert), a second within DismissAskSeconds dismisses the selection's troops. */
 	void DismissCommand();

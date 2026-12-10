@@ -2,6 +2,7 @@
 #include "VLNet.h"
 #include "VLPlayerController.h"
 #include "VLArrowTrail.h"
+#include "VLArcherCombat.h"
 #include "VLGrid.h"
 #include "VLBattle.h"
 #include "VLDestruction.h"
@@ -278,6 +279,7 @@ void UVLArrows::Release(int32 Index)
 	A.Shooter = nullptr;
 	A.Source = nullptr;
 	A.Team = -1;
+	A.bForce = false;
 }
 
 void UVLArrows::SetFade(int32 Index, float Alpha)
@@ -403,7 +405,7 @@ void UVLArrows::BashDummy(AActor* Dummy, const FVector& Away, float Degrees, flo
 	UE_LOG(LogSovereignRealms, Log, TEXT("%s bashes %s with the bow (damage %.0f)"), By ? *By->GetDisplayName() : TEXT("-"), *Dummy->GetName(), Damage);
 }
 
-void UVLArrows::Fire(AVLKing* Shooter, const FVector& Tip, const FVector& Velocity, float Gravity, AActor* Ignore, float Damage)
+void UVLArrows::Fire(AVLKing* Shooter, const FVector& Tip, const FVector& Velocity, float Gravity, AActor* Ignore, float Damage, bool bForce)
 {
 	Load();
 	const int32 Index = Take();
@@ -422,6 +424,7 @@ void UVLArrows::Fire(AVLKing* Shooter, const FVector& Tip, const FVector& Veloci
 	A.Shooter = Shooter;
 	A.Source = Shooter;
 	A.Team = Shooter ? Shooter->Team : -1;
+	A.bForce = bForce;
 	A.Shown = -1.f;
 	StartFromView(Index, Shooter);
 	if (UStaticMeshComponent* C = Components[Index])
@@ -478,15 +481,24 @@ void UVLArrows::NetShow(const FVLNetArrow& Arrow)
 			{
 				StartFromView(i, By);
 				Place(i);
+				if (CVarArcherLog.GetValueOnGameThread() != 0)
+				{
+					// (the two-player check: whose bow it is drawn leaving here, and how far the host's tip is from the
+					// shooter's figure's arrow as this game poses it)
+					const UVLArcherCombat* Bow = UVLArcherCombat::For(By, false);
+					UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: %s's arrow told by the host: %s; its tip %.0f cm from his figure's arrow here"), *By->GetDisplayName(),
+						A.ViewFade > 0.f ? TEXT("drawn leaving this player's first-person bow") : TEXT("drawn leaving his figure's bow"),
+						Bow ? float(FVector::Dist(FVector(Arrow.Tip), Bow->GetArrowTip())) : -1.f);
+				}
 			}
 			break;
 		}
 	}
 }
 
-void UVLArrows::FireFrom(AActor* Source, int32 Team, const FVector& Tip, const FVector& Velocity, float Gravity, float Damage)
+void UVLArrows::FireFrom(AActor* Source, int32 Team, const FVector& Tip, const FVector& Velocity, float Gravity, float Damage, bool bForce)
 {
-	Fire(nullptr, Tip, Velocity, Gravity, Source, Damage);
+	Fire(nullptr, Tip, Velocity, Gravity, Source, Damage, bForce);
 	// (Fire took the newest free arrow: find it again and give it its side)
 	for (FArrow& A : Arrows)
 	{
@@ -583,12 +595,17 @@ void UVLArrows::Land(int32 Index, const FHitResult& Hit)
 			if (!Target || !Battle->FindBuilding(Target))
 			{
 				// a prop, the mound, the ground at its foot, a hidden wall: inside a foe's building's hit box it is the building
-				if (AActor* Wall = Battle->BuildingAt(Hit.ImpactPoint, A.Team))
+				// (an attack-ground shot: anyone's, its own side's too)
+				if (AActor* Wall = A.bForce ? Battle->AnyBuildingAt(Hit.ImpactPoint) : Battle->BuildingAt(Hit.ImpactPoint, A.Team))
 				{
 					Target = Wall;
 				}
 			}
-			if (Target)
+			if (Target && A.bForce && Battle->FindBuilding(Target) && Battle->TeamOf(Target) == A.Team)
+			{
+				Battle->DamageOwnAt(Target, A.Damage, A.Source.Get(), A.Team, Hit.ImpactPoint, Way);     // its own side's building, shot at on purpose
+			}
+			else if (Target)
 			{
 				Battle->DamageAt(Target, A.Damage, A.Source.Get(), A.Team, Hit.ImpactPoint, Way);     // a foe's building (a castle: its corner, if it lands in one) (never a friend's; dummies have no health)
 			}
