@@ -94,6 +94,8 @@ public:
 	/** No more shots on orders (an arrow on the string is still loosed). */
 	void Stop();
 	bool IsAttacking() const { return Mode != EMode::None || Pending.IsValid(); }
+	/** When she last began a shot (the world's seconds; long ago: never). For the battle recorder (VLCombatSim). */
+	double GetLastShotAt() const { return LastShotAt; }
 	/** What she was ordered to shoot at (null for a spot of the ground); a target given her while an arrow was on its
 	 *  way (drawn, held, loosed) already: she shoots that arrow at the one she drew on, then takes this one up. */
 	AActor* GetTarget() const { return Pending.IsValid() ? Pending.Get() : (Mode == EMode::Actor ? Target.Get() : nullptr); }

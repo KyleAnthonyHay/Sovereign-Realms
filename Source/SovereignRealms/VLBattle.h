@@ -199,6 +199,12 @@ namespace VLRules
 	 *  width of a Line of ten (about 12 m), so a block answers as one, and well short of the 40 m at which troops notice
 	 *  foes (cm). Buildings use it too: troops of its side within this of a building that is struck come to its defence. */
 	constexpr float ResponseRadius = 1400.f;
+	/** SELF-DEFENCE outside its permitted area (2026-12-10; UVLBattle::TickAutoCombat's CloseThreat, vl.Troop.SelfDefence):
+	 *  a troop answers a foe's troop that struck it from close by wherever its area ends (it never stands, or walks
+	 *  home, while it is cut down). Close: a blade struck by a blade, within ResponseRadius; a bow, within her reach; a
+	 *  blade struck by a shooter, only within this (cm): one he reaches in a stride. A shooter further off who backs away
+	 *  as she shoots is not followed. */
+	constexpr float SelfDefenceBowClose = 500.f;
 	/** AUTOMATIC TARGETS ARE SPREAD (the owner, 2026-11-30): a unit picking a foe of its own takes, among the foes within
 	 *  its acquire range, the one with the fewest of its side already on it, the nearest among equals; but each one
 	 *  already on a foe counts as this much more distance (cm). So a foe nearer by more than this wins over one with a
@@ -985,6 +991,11 @@ private:
 	TSet<TWeakObjectPtr<AVLKing>> ReAnchor;
 	/** Units in a fight only to help a friend: they never call for help themselves (no chain of helpers). */
 	TSet<TWeakObjectPtr<AVLKing>> Helping;
+	/** Units defending themselves outside their permitted area against a troop that struck them from close by
+	 *  (TickAutoCombat's CloseThreat, vl.Troop.SelfDefence): that fight is let go once the foe is no longer at hand. */
+	TSet<TWeakObjectPtr<AVLKing>> SelfDefending;
+	/** When a unit standing idle outside its permitted area was last sent back to its post (vl.Troop.WalkHome). */
+	TMap<TWeakObjectPtr<AVLKing>, double> WalkHomeTried;
 	FVLSoundSet* Sounds(const TCHAR* Base);
 	/** A side's places round one building (SiegeSlot; VLSiegeSlots.cpp). */
 	struct FSiegeRing

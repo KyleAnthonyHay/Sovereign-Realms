@@ -2814,6 +2814,35 @@ tower; archers on their way to a building, struck by a swordsman, shot it down a
 swordsmen on their own chains, ordered together at the Castle, each kept their own stack under it, and a plain move
 after that went on top of both; Stop cleared them.
 
+### Outside its area: self-defence, the hard leash, the post (2026-12-10)
+
+From the battle simulations (`Docs/AI/TROOP_BEHAVIOUR.md`: the research, every rule as a table, the cases that can
+surprise a player, each round's numbers; `Tools/combat_sim.py` runs them, `VLCombatSim.*` records them in the game).
+All in `UVLBattle::TickAutoCombat`, on the host, for both sides; each has a switch for comparing.
+
+- **The post is where the orders ended** (`vl.Troop.PostAtEnd`). A troop's post (its anchor: `AVLKing::Post`) is set
+  where it comes to rest once all its orders are done: the end of an attack-move's or a patrol's way, the last item
+  of a Shift chain. It was taken at the first pause after the order, so a fight half way along an attack-move left
+  the post there, and at the goal the troop stood outside its own permitted area, deaf to every foe (ten swordsmen
+  killed by five in the simulation). While its orders are not done its area is round where it took a fight up. A
+  unit the player plays takes its post with it.
+- **Self-defence at close range, anywhere** (`vl.Troop.SelfDefence`; `CloseThreat`, `UVLBattle::SelfDefending`). A
+  troop struck by a foe's troop from close by fights it wherever its area ends, also on its walk back to its post,
+  and its area and leash do not call it off while that foe keeps striking. Close: a blade struck by a blade, within
+  `VLRules::ResponseRadius` (14 m); a shooter, within her bow's reach; a blade struck by a shooter, only within
+  `VLRules::SelfDefenceBowClose` (5 m), so an archer who backs away as she shoots is not followed. Out of its area
+  it goes at most 28 m after that foe, then home. Orders are untouched: a plain move, an attack order, attack
+  ground and Follow me are obeyed as before.
+- **The hard leash** (`vl.Troop.HardLeash`, 1.5). An Aggressive troop's leash (`VLRules::AggressiveLeash`, 50 m) only
+  counted while nothing struck it: two archers shooting as they ran drew eight swordsmen 109 m. At 1.5 times the
+  leash (75 m) from where it took the fight up the chase is now over, struck or not, unless it is at its foe or a
+  blade is on it.
+- **Stranded troops walk home** (`vl.Troop.WalkHome`). A troop standing idle outside its permitted area with no
+  order pending walks back to its post, whatever its stance (only a Guard was ever sent back: an Aggressive troop
+  whose foe fell far out stood there while an archer beside it shot it down).
+- An archer who found no clear line to a foe is not handed him again by "go for the foe your friend is fighting"
+  (`UVLArcherCombat::NoLineTo`): twenty archers took up and let go of one foe in a hollow 3,000 times.
+
 ## The troop ship (`AVLTroopShip`, `UVLFleet`: `VLTroopShip.*`, `VLTroopShipHUD.cpp`)
 
 A war cog that takes a platoon and the heroes aboard, carries them over the water and lands them (2026-11-23; designed

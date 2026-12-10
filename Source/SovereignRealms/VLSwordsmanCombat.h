@@ -122,6 +122,8 @@ public:
 	/** No more swings (the one in the air finishes, the stance lapses by itself). */
 	void Stop();
 	bool IsAttacking() const { return Target.IsValid() || Pending.IsValid(); }
+	/** When it last swung (the world's seconds; long ago: never). For the battle recorder (VLCombatSim). */
+	double GetLastSwingAt() const { return LastSwingAt; }
 	/** What it goes for: a target taken up while a swing was under way already (it strikes once the swing is done). */
 	AActor* GetTarget() const { return Pending.IsValid() ? Pending.Get() : Target.Get(); }
 	/** What its blade is on now (the swing under way lands on this one). */

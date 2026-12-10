@@ -1,4 +1,5 @@
 #include "VLBattle.h"
+#include "VLCombatSim.h"
 #include "SovereignRealms.h"
 #include "VLEnemyAI.h"
 #include "VLKing.h"
@@ -302,6 +303,20 @@ namespace
 	{
 		return CVarBattleLog.GetValueOnGameThread() != 0;
 	}
+
+	// THE TROOPS' OWN FIGHTS, round 1 (2026-12-10; Docs/AI/TROOP_BEHAVIOUR.md). The battle simulations (Tools/combat_sim.py)
+	// showed troops left outside their permitted area standing as targets: eight swordsmen ran 109 m after two archers
+	// who shot as they fled (the aggressive leash only held while nobody struck them), and those whose foe fell out
+	// there stood beside the other archer for a minute while she shot them down one by one: every foe near them was
+	// "outside their area", and nothing sent them home.
+	TAutoConsoleVariable<float> CVarTroopHardLeash(TEXT("vl.Troop.HardLeash"), 1.5f,
+		TEXT("An aggressive troop lets a chase go once it is this many times its leash (VLRules::AggressiveLeash, 50 m) from where it took the fight up, struck or not (unless it is at its foe, or that foe strikes it from close by). 0: no hard limit (as before 2026-12-10)"));
+	TAutoConsoleVariable<int32> CVarTroopSelfDefence(TEXT("vl.Troop.SelfDefence"), 1,
+		TEXT("1: a troop struck from close by (a blade: within VLRules::ResponseRadius; a bow: within its reach) fights that foe wherever its permitted area ends, also on its walk back to its post, and is not called off it while it keeps striking. 0: as before 2026-12-10"));
+	TAutoConsoleVariable<int32> CVarTroopPostAtEnd(TEXT("vl.Troop.PostAtEnd"), 1,
+		TEXT("1: a troop's post is set where it comes to rest once ALL its orders are done (the end of an attack-move's or a patrol's way, the last item of a Shift chain). 0: at its first pause on the way, as before 2026-12-10 (a fight half way along an attack-move left its post there)"));
+	TAutoConsoleVariable<int32> CVarTroopWalkHome(TEXT("vl.Troop.WalkHome"), 1,
+		TEXT("1: a troop standing idle outside its permitted area (a fight of its own ended out there) walks back to its post. 0: it stands where it is (as before 2026-12-10)"));
 
 	FString TagValue(const AActor* A, const TCHAR* Prefix)
 	{
@@ -1230,6 +1245,10 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 		U->LastStruckBy = By;
 		U->LastStruckTime = Now;
 		U->LastHurtTime = Now;
+		if (FVLCombatSim::bOn)
+		{
+			FVLCombatSim::OnDamage(this, Target, By, Amount);     // (the battle recorder: Tools/combat_sim.py)
+		}
 		if (BattleLog())
 		{
 			UE_LOG(LogSovereignRealms, Log, TEXT("hit: %s takes %.0f from %s (%.0f left)"), *U->GetDisplayName(), Amount, By ? *By->GetName() : TEXT("-"), U->GetHealth() - Amount);
@@ -1306,6 +1325,10 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 	else
 	{
 		Amount *= VLRules::Troop(EVLUnitKind::Archer).BuildingScale;         // a tower's arrows
+	}
+	if (FVLCombatSim::bOn)
+	{
+		FVLCombatSim::OnDamage(this, Target, By, Amount);
 	}
 	// THE CASTLE'S CORNERS (VLCastleCorners.cpp): what lands in a manned, standing corner turret hurts that corner, not
 	// the castle. Where it landed: an arrow's point (DamageAt); else where the one striking stands (a blade at its walls)
@@ -3234,7 +3257,9 @@ void UVLBattle::PermittedArea(const AVLKing* U, FVector& OutCentre, float& OutRa
 	{
 		OutCentre = *From;
 	}
-	else if (U->IsOnOrder() || U->bAttackMove || bOrderFight || Command->FollowedBy(U) || Command->HasChain(U))
+	// (2026-12-10: and one whose post is still to be set, ReAnchor: its commander's orders are not all done, as an
+	// attack-move standing a moment between a fight and its next leg. Its old post, from before the order, bounds nothing.)
+	else if (U->IsOnOrder() || U->bAttackMove || bOrderFight || Command->FollowedBy(U) || Command->HasChain(U) || ReAnchor.Contains(TWeakObjectPtr<AVLKing>(const_cast<AVLKing*>(U))))
 	{
 		OutCentre = U->GetFeet();
 	}
@@ -3334,10 +3359,54 @@ void UVLBattle::TickAutoCombat(float Dt)
 		}
 		return By;
 	};
+	// A CLOSE THREAT (2026-12-10): a foe's troop that struck U within the last Within seconds and stands within Close of
+	// it (a blade: VLRules::ResponseRadius; a bow: her reach). U may answer it wherever its permitted area ends, and is
+	// not called off it by that area or its leash: nobody stands, or walks away, while it is being cut down
+	const bool bSelfDefence = CVarTroopSelfDefence.GetValueOnGameThread() != 0;
+	auto CloseThreat = [this, Now, bSelfDefence](const AVLKing* U, const AActor* Foe, float Close, double Within) -> bool
+	{
+		const AVLKing* K = Cast<AVLKing>(Foe);
+		// (a blade and a shooter: only one at its side, VLRules::SelfDefenceBowClose, whom it can strike down at once. An
+		// archer who shoots as she backs away would otherwise lead it on step by step: she is let go of, as at its leash)
+		const float Limit = K && !U->IsRanged() && K->IsRanged() ? FMath::Min(Close, VLRules::SelfDefenceBowClose) : Close;
+		return bSelfDefence && K && K->IsAlive() && !K->IsGarrisoned() && K->Team != U->Team && U->LastStruckBy.Get() == Foe && Now - U->LastStruckTime < Within
+			&& DistanceTo(Foe, U->GetFeet()) <= Limit;
+	};
+	// UNDER ORDERS (2026-12-10): on a way its commander set and that is not walked to its end yet (an attack-move or a
+	// patrol between two legs, a Shift chain with items left, a walk or an attack it broke off to fight back, a march on
+	// a target), following a leader, on guard, roaming. Standing still a moment on one of these is not "idle at its post"
+	auto UnderOrders = [Command](const AVLKing* U) -> bool
+	{
+		TArray<FVector> Points;
+		bool bLoop = false;
+		int32 Next = 0;
+		return Command->GetRoute(U, Points, bLoop, Next) || Command->HasChain(U) || Command->HasQueuedOrders(U) || Command->HasSavedWalk(U) || Command->HasSavedAttack(U)
+			|| Command->ApproachTargetOf(U) || Command->FollowedBy(U) || Command->GuardWardOf(U) || Command->IsRoaming(U);
+	};
+	const bool bPostAtEnd = CVarTroopPostAtEnd.GetValueOnGameThread() != 0;
 	RefreshUnitHash();          // (a king may just have risen at his castle)
+	for (auto It = SelfDefending.CreateIterator(); It; ++It)
+	{
+		bool bOn = false;
+		if (It->IsValid() && (*It)->IsAlive())
+		{
+			CombatTarget(It->Get(), &bOn);
+		}
+		if (!bOn)
+		{
+			It.RemoveCurrent();
+		}
+	}
 	for (auto It = Returning.CreateIterator(); It; ++It)
 	{
 		if (!It.Key().IsValid() || It.Key()->IsDead())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = WalkHomeTried.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || It.Key()->IsDead() || Now - It.Value() > 10.0)
 		{
 			It.RemoveCurrent();
 		}
@@ -3440,7 +3509,14 @@ void UVLBattle::TickAutoCombat(float Dt)
 	TArray<FIdlePick, TInlineAllocator<64>> Idle;
 	for (AVLKing* U : Living)
 	{
-		if (InPlayersHands(U) || !UVLCommand::CanAttack(U))
+		if (InPlayersHands(U))
+		{
+			// THE ANCHOR of a unit the player plays goes with it (2026-12-10): where the player leaves it is its post. (It
+			// kept the post of before it was taken up; left far from there, every foe round it was outside its area.)
+			U->Post = U->GetFeet();
+			continue;
+		}
+		if (!UVLCommand::CanAttack(U))
 		{
 			continue;
 		}
@@ -3597,7 +3673,13 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// weapon's reach: on its way to a place to strike it from, which its approach keeps within the area, it is
 			// walking back in, and at its foe's side it fights on, at the edge of its area)
 			const bool bAtFoe = ToFoe <= (U->IsRanged() ? BowReach : Reach * 1.25f);
-			const bool bOutOfArea = bDefensive && (!CanPursue(U, Current) || (!U->HasOrder() && !bAtFoe && !IsInPermittedArea(U, U->GetFeet(), 300.f)));
+			// (2026-12-10) a foe that struck it within the last 2 s from close by is fought on, whatever its area or its
+			// leash say (CloseThreat): it used to turn its back on a foe at its side that stood a step outside its area
+			// (For a blade only another blade counts here: an archer who shoots as she backs away would lead it on for as
+			// long as she liked; she is let go of at its area's edge and its leash, as before.)
+			const float CloseBy = (U->IsRanged() ? BowReach : VLRules::ResponseRadius) * 1.15f;
+			const bool bThreat = CloseThreat(U, Current, CloseBy, 2.0) && (U->IsRanged() || !CurrentUnit || !CurrentUnit->IsRanged());
+			const bool bOutOfArea = bDefensive && !bThreat && (!CanPursue(U, Current) || (!U->HasOrder() && !bAtFoe && !IsInPermittedArea(U, U->GetFeet(), 300.f)));
 			const bool bHoldLetGo = U->IsHolding() && ToFoe > Reach * 1.25f;
 			// RETALIATION on a walk (below): it fought back on an interruptible move; once the foe is out of its sight
 			// (and has not struck it for 2 s), or it has gone its stance's leash from where it broke off, it walks on
@@ -3647,7 +3729,22 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// NOT WHILE THERE IS STILL A FIGHT FOR IT (the owner, 2026-12-09: "troops are kinda stupid still ... they will
 			// WALK back to their way point"): a foe it may go for left within its area (HasFoeToFight), it lets this one go
 			// and takes that one up at the next look; only with none left does it walk back
-			if (bOutOfArea)
+			// SELF-DEFENCE outside its area (2026-12-10; the idle pick and the walk back, below): against a close threat only.
+			// It lets go once that foe is no longer at hand: further than 1.3 times the close range, or itself 1.75 close
+			// ranges from where it turned on it (it is not drawn off step by step); then its post has it again
+			// (a unit that shoots: once he is out of her bow's reach; she does not walk after him)
+			if (SelfDefending.Contains(U) && !bAtFoe && (U->IsRanged() || ToFoe > CloseBy * 1.3f || FromPost > CloseBy * 1.75f))
+			{
+				Command->StopAttack(U);
+				U->bAutoAttack = false;
+				Assign.Set(U, nullptr);
+				SelfDefending.Remove(U);
+				if (bFree && !HasFoeToFight(U))
+				{
+					ReturnToPost(U);
+				}
+			}
+			else if (bOutOfArea)
 			{
 				Command->StopAttack(U);
 				U->bAutoAttack = false;
@@ -3671,7 +3768,12 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// an aggressive one gone too far from where it took the fight up: back there (not while it is being struck).
 			// (2026-12-09: not while its foe is still within its area: its approach keeps to the area, so it fights on
 			// from inside it; nor while another foe is: that one at the next look, HasFoeToFight)
-			else if (U->Stance == EVLStance::Aggressive && bFree && FromPost > VLRules::AggressiveLeash && Now - U->LastStruckTime > 2.0 && !CanPursue(U, Current))
+			// (2026-12-10, THE HARD LEASH: being struck used to hold the leash off for as long as it lasted, so two archers
+			// shooting as they fled drew eight swordsmen 109 m. Now at vl.Troop.HardLeash times the leash (75 m) the chase
+			// is over, struck or not; only a foe it is at, or one striking it from close by, keeps it)
+			else if (U->Stance == EVLStance::Aggressive && bFree && !bThreat
+				&& ((FromPost > VLRules::AggressiveLeash && Now - U->LastStruckTime > 2.0 && !CanPursue(U, Current))
+					|| (CVarTroopHardLeash.GetValueOnGameThread() > 0.f && !bAtFoe && FromPost > VLRules::AggressiveLeash * CVarTroopHardLeash.GetValueOnGameThread())))
 			{
 				Command->StopAttack(U);
 				U->bAutoAttack = false;
@@ -3727,6 +3829,30 @@ void UVLBattle::TickAutoCombat(float Dt)
 			// (and ANY MOVE ITS COMMANDER GAVE IT, in formation or not, one unit or many: the owner, 2026-12-09, "if i tell
 			// a troop to go south and it gets attacked it TURNS around and chases ... thats not good". A plain move is
 			// obeyed: it walks on whoever strikes it; an attack-move is the order that fights. IsObeyingMove)
+			// (2026-12-10, SELF-DEFENCE on the walk back to its post: a blade struck by a troop within the response radius,
+			// that it can get at, turns and fights it (an archer shoots on the move, below); once that foe is down or no
+			// longer at hand it walks on home. A foe further off, a tower, the castle: it walks on, as before. A move its
+			// commander gave it is still obeyed to the letter)
+			if (bSelfDefence && !U->IsRanged() && !U->IsGarrisoned() && Now - U->LastStruckTime < 0.6 && IsReturningToPost(U))
+			{
+				AActor* Foe = Answer(U, U->LastStruckBy.Get());
+				if (CloseThreat(U, Foe, VLRules::ResponseRadius, 0.6) && WardAccepts(U, Foe) && (!bFollows || Command->FollowAllowsFight(U, Foe)) && CanGetAt(U, Foe, Reach))
+				{
+					BreakOff.Add(U, U->GetFeet());
+					U->LastAutoFightTime = Now;
+					Go(U, Foe);
+					if (CombatTarget(U) == Foe)
+					{
+						SelfDefending.Add(U);
+						if (BattleLog())
+						{
+							UE_LOG(LogSovereignRealms, Log, TEXT("%s, struck on its walk back to its post by %s (%.0f cm off), defends itself"), *U->GetDisplayName(), *Foe->GetName(), DistanceTo(Foe, U->GetFeet()));
+						}
+						continue;
+					}
+					BreakOff.Remove(U);
+				}
+			}
 			if (IsReturningToPost(U) || Command->IsFormationMarch(U) || Command->ApproachTargetOf(U) || IsObeyingMove(U))
 			{
 				if (Bow && U->IsRanged() && !U->IsGarrisoned())
@@ -3822,8 +3948,12 @@ void UVLBattle::TickAutoCombat(float Dt)
 		// the nearest among equals; one attacking it or a friend within the response radius counts one fewer (an
 		// archer shoots first at whoever shoots her, within her bow's reach)
 		// THE ANCHOR: a unit done with its commander's order (arrived, stopped, held) has its post where it stands now
-		if (!U->IsOnOrder() && ReAnchor.Remove(U) > 0)
+		// (2026-12-10, vl.Troop.PostAtEnd: "done" is the end of ALL of them. It was taken at the unit's first pause, so a
+		// fight half way along an attack-move left its post there, and at the end of its way, 50 m further on, every foe
+		// round it was outside its area: the big simulated battles had a quarter of one side standing among foes)
+		if (!U->IsOnOrder() && ReAnchor.Contains(U) && !(bPostAtEnd && UnderOrders(U)))
 		{
+			ReAnchor.Remove(U);
 			U->Post = U->GetFeet();
 		}
 		if (!U->IsOnOrder())
@@ -3869,6 +3999,17 @@ void UVLBattle::TickAutoCombat(float Dt)
 		{
 			Target = Striker;
 		}
+		// SELF-DEFENCE (2026-12-10): the troop that struck it from close by, though outside its permitted area (a blade
+		// within the response radius, that it can get at; a bow within her reach): it answers that one first, from where
+		// it stands. Its guard duty and its leader still bound it (WardAccepts, FollowAllowsFight)
+		bool bSelf = false;
+		if (!Target && Striker && !CanPursue(U, Striker) && CloseThreat(U, Striker, U->IsRanged() ? (bHold ? Range : BowReach) : VLRules::ResponseRadius, 3.0)
+			&& WardAccepts(U, Striker) && (!bFollows || Command->FollowAllowsFight(U, Striker))
+			&& (U->IsRanged() ? !UVLArcherCombat::NoLineTo(U, Striker) : CanGetAt(U, Striker, 240.f)))
+		{
+			Target = Striker;
+			bSelf = true;
+		}
 		if (!Target)
 		{
 			Target = PickFoe(U, Range, false, false, Accept);
@@ -3903,7 +4044,11 @@ void UVLBattle::TickAutoCombat(float Dt)
 					Foe = (F->LastStruckBy.IsValid() && Now - F->LastStruckTime < 3.0 && IsHostile(F->LastStruckBy.Get(), U->Team)) ? F->LastStruckBy.Get() : nullptr;
 				}
 				const AVLKing* FoeUnit = Cast<AVLKing>(Foe);
-				if (!Foe || (FoeUnit && FoeUnit->IsGarrisoned() && !U->IsRanged()) || DistanceTo(Foe, U->GetFeet()) > Range + VLRules::AssistExtra || !Accept(Foe))
+				// (2026-12-10: nor, for an archer, a foe she found no clear line to a moment ago, UVLArcherCombat::NoLineTo:
+				// her friends still aiming at him handed him back to her at every look, and twenty archers took up and
+				// let go of one foe in a hollow three thousand times in a simulated battle)
+				if (!Foe || (FoeUnit && FoeUnit->IsGarrisoned() && !U->IsRanged()) || DistanceTo(Foe, U->GetFeet()) > Range + VLRules::AssistExtra || !Accept(Foe)
+					|| UVLArcherCombat::NoLineTo(U, Foe))
 				{
 					continue;
 				}
@@ -3931,14 +4076,36 @@ void UVLBattle::TickAutoCombat(float Dt)
 				}
 				continue;
 			}
-			if ((U->IsOnOrder() || U->bAttackMove) && !BreakOff.Contains(U))
+			if ((U->IsOnOrder() || U->bAttackMove || ReAnchor.Contains(U)) && !BreakOff.Contains(U))
 			{
-				BreakOff.Add(U, U->GetFeet());      // (on an attack-move: its stance's area is round where it took the fight up)
+				BreakOff.Add(U, U->GetFeet());      // (on an attack-move, also between two of its legs: its stance's area is round where it took the fight up)
+			}
+			if (bSelf)
+			{
+				BreakOff.Add(U, U->GetFeet());      // (its area for this fight is round where it stands: CanPursue, the swordsman's approach)
 			}
 			Go(U, Target);
 			if (bForFriend)
 			{
 				Helping.Add(U);
+			}
+			if (bSelf)
+			{
+				bool bOn = false;
+				CombatTarget(U, &bOn);
+				if (bOn)
+				{
+					SelfDefending.Add(U);
+					U->LastAutoFightTime = Now;
+					if (BattleLog())
+					{
+						UE_LOG(LogSovereignRealms, Log, TEXT("%s, struck outside its area by %s (%.0f cm off), defends itself"), *U->GetDisplayName(), *Target->GetName(), DistanceTo(Target, U->GetFeet()));
+					}
+				}
+				else
+				{
+					BreakOff.Remove(U);
+				}
 			}
 		}
 		else if (bDefensive && !U->HasOrder() && Now - U->LastAutoFightTime < 6.0 && FVector::Dist2D(U->GetFeet(), U->Post) > 600.f && !U->bAttackMove
@@ -3946,6 +4113,15 @@ void UVLBattle::TickAutoCombat(float Dt)
 		{
 			// a defensive unit whose fight is over (no foe left in its reach): back to its post, straight there
 			U->LastAutoFightTime = -100.0;
+			ReturnToPost(U);
+		}
+		else if (CVarTroopWalkHome.GetValueOnGameThread() != 0 && !U->IsOnOrder() && !U->bAttackMove && !U->IsGarrisoned() && !U->PendingGarrison.IsValid()
+			&& !UnderOrders(U) && !IsInPermittedArea(U, U->GetFeet(), 300.f) && Now - WalkHomeTried.FindRef(U) > 3.0)
+		{
+			WalkHomeTried.Add(U, Now);      // (a post it has no way to: asked again only every 3 s)
+			// STRANDED (2026-12-10): idle outside its permitted area, with nothing it may go for (a fight of its own
+			// ended out here: its foe fell, or it let him go). Any stance: back to its post, as a Guard always went. It
+			// used to stand where it was, deaf to every foe round it, all of them "outside its area"
 			ReturnToPost(U);
 		}
 	}
@@ -5067,6 +5243,7 @@ void UVLBattle::Tick(float DeltaSeconds)
 		MatchLog->Tick(this, DeltaSeconds);
 	}
 	FVLDuels::Tick(this, DeltaSeconds);
+	FVLCombatSim::Tick(this, DeltaSeconds);       // (the battle recorder, a test aid: nothing unless a script runs)
 	if (State == EVLMatch::Ended)
 	{
 		static double Sounded = -1.0;
