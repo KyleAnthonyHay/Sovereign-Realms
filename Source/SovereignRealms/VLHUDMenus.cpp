@@ -842,6 +842,40 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	}
 }
 
+void AVLHUD::DrawMapThumb(int32 Map, const FBox2D& Box, float Lit, const FLinearColor& Edge)
+{
+	const FVector2D Size = Box.GetSize();
+	if (Size.X < 2.f || Size.Y < 2.f)
+	{
+		return;
+	}
+	Fill(Box.Min.X - 1.f, Box.Min.Y - 1.f, Size.X + 2.f, Size.Y + 2.f, Edge);
+	UTexture2D* Thumb = MapThumbs.IsValidIndex(Map) ? MapThumbs[Map].Get() : nullptr;
+	if (!Thumb)
+	{
+		// the neutral plate: the panels' inset with the castle sign, faint
+		Fill(Box.Min.X, Box.Min.Y, Size.X, Size.Y, Inset);
+		const float S = FMath::RoundToFloat(FMath::Min(Size.X, Size.Y) * 0.46f);
+		Icon(EVLIcon::Castle, FMath::RoundToFloat(Box.Min.X + (Size.X - S) * 0.5f), FMath::RoundToFloat(Box.Min.Y + (Size.Y - S) * 0.5f), S, FLinearColor(1.f, 1.f, 1.f, 0.22f));
+		return;
+	}
+	// cropped about the centre to the box's shape (the pictures are square sky views: a wide box shows their middle band)
+	const float TexAspect = Thumb->GetSizeY() > 0 ? float(Thumb->GetSizeX()) / float(Thumb->GetSizeY()) : 1.f;
+	const float BoxAspect = Size.X / Size.Y;
+	float U0 = 0.f, V0 = 0.f, UL = 1.f, VL = 1.f;
+	if (BoxAspect > TexAspect)
+	{
+		VL = TexAspect / BoxAspect;
+		V0 = (1.f - VL) * 0.5f;
+	}
+	else
+	{
+		UL = BoxAspect / TexAspect;
+		U0 = (1.f - UL) * 0.5f;
+	}
+	DrawTexture(Thumb, Box.Min.X, Box.Min.Y, Size.X, Size.Y, U0, V0, UL, VL, FLinearColor(Lit, Lit, Lit, 1.f), BLEND_Opaque);
+}
+
 void AVLHUD::DrawNewGamePanel(float CentreX)
 {
 	// The maps in three sections, a tab each over the cards (the owner, 2026-12-09: "separate it into the old maps, the
@@ -919,16 +953,12 @@ void AVLHUD::DrawNewGamePanel(float CentreX)
 			const FBtn B = Button(Box, VLId::MapCard + i);
 			const bool bChosen = PickMap == i;
 			ButtonFrame(Box, B, true, bChosen);
-			// the picture: a square inside the card's left end (dimmed a little unless chosen or hovered)
-			float TX = Box.Min.X + U(14.f);
-			if (UTexture2D* Thumb = MapThumbs.IsValidIndex(i) ? MapThumbs[i].Get() : nullptr)
-			{
-				const float In = U(7.f), Side = MH - 2.f * In;
-				Fill(Box.Min.X + In - 1.f, Box.Min.Y + In - 1.f, Side + 2.f, Side + 2.f, bChosen ? GoldBright : FLinearColor(0.f, 0.f, 0.f, 0.6f));
-				const float Lit = (bChosen || B.bHover) ? 1.f : 0.82f;
-				DrawTexture(Thumb, Box.Min.X + In, Box.Min.Y + In, Side, Side, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lit, Lit, Lit, 1.f), BLEND_Opaque);
-				TX = Box.Min.X + In + Side + U(14.f);
-			}
+			// the picture: a square inside the card's left end (dimmed a little unless chosen or hovered; still loading or
+			// none taken: the neutral plate, so the card's text never moves)
+			const float In = U(7.f), Side = MH - 2.f * In;
+			DrawMapThumb(i, FBox2D(FVector2D(Box.Min.X + In, Box.Min.Y + In), FVector2D(Box.Min.X + In + Side, Box.Min.Y + In + Side)),
+				(bChosen || B.bHover) ? 1.f : 0.82f, bChosen ? GoldBright : FLinearColor(0.f, 0.f, 0.f, 0.6f));
+			const float TX = Box.Min.X + In + Side + U(14.f);
 			const float TW = Box.Max.X - U(12.f) - TX;
 			// (a long name drawn smaller to stay inside the card)
 			const float NameK = FMath::Clamp(TW / FMath::Max(TextSize(MapName(i), U(18.f), Bold, U(1.f)).X, 1.f), 0.75f, 1.f);
@@ -1415,10 +1445,12 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		}
 	}
 	// (the battle maps, four to a row: the panel is as tall as their rows need. It was sized for one row, and with two
-	// the note under the Join field ran into the version line and the Back button)
+	// the note under the Join field ran into the version line and the Back button. 2026-12-10: each card shows the
+	// map's picture over its name, as New Game does, so a row is 118 tall where it was 52)
 	TArray<int32> HostMaps = VLMaps::InMenuOrder();
 	HostMaps.RemoveAll([](int32 i) { return VLMaps::Get(i).Kind != EVLMapKind::Battle; });
-	const float DesignH = 610.f + 62.f * FMath::Max(FMath::DivideAndRoundUp(HostMaps.Num(), 4) - 1, 0);
+	constexpr float HostCardH = 118.f, HostCardGap = 10.f;
+	const float DesignH = 610.f + (HostCardH - 52.f) + (HostCardH + HostCardGap) * FMath::Max(FMath::DivideAndRoundUp(HostMaps.Num(), 4) - 1, 0);
 	const FFit Fit(*this, FitScale(820.f, DesignH));
 	const float W = U(820.f), H = U(DesignH);
 	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
@@ -1437,6 +1469,19 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 		Text(bOnlineStep ? Online->Status() : FString::Printf(TEXT("Connecting to %s ..."), *Session->GetLastAddress()), X + W * 0.5f, RY + U(120.f), U(22.f), Parchment, AlignCentre, Bold);
 		Text(bOnlineStep || bByCode ? FString(TEXT("Epic Online Services connects the two games over the internet: no router set-up."))
 			: FString(TEXT("The host must have its match open (Multiplayer > Host) on the same network.")), X + W * 0.5f, RY + U(160.f), U(15.f), DimInk, AlignCentre);
+		// the match found by its code: the host's map (its lobby advertises the key, UVLOnline::GetJoinMap), its picture
+		// in a card of the host list's kind, its name under it
+		const int32 JoinMap = bByCode && Online ? Online->GetJoinMap() : INDEX_NONE;
+		if (JoinMap != INDEX_NONE)
+		{
+			const float CW = U(360.f), CH = U(222.f), CX = FMath::RoundToFloat(X + (W - CW) * 0.5f), CY = RY + U(214.f);
+			const FBox2D Card(FVector2D(CX, CY), FVector2D(CX + CW, CY + CH));
+			ButtonFrame(Card, FBtn(), true, true);
+			const float In = U(8.f);
+			DrawMapThumb(JoinMap, FBox2D(Card.Min + FVector2D(In, In), FVector2D(Card.Max.X - In, Card.Min.Y + In + (CW - 2.f * In) * 0.5f)), 1.f, GoldBright);
+			TextIn(FBox2D(FVector2D(CX, CY + In + (CW - 2.f * In) * 0.5f), Card.Max), FString::Printf(TEXT("THE HOST'S MAP:  %s"), *FString(MapName(JoinMap)).ToUpper()),
+				U(15.f), GoldBright, AlignCentre, Bold, U(1.f));
+		}
 		if (MenuButton(FBox2D(FVector2D(X + W * 0.5f - U(150.f), Y + H - U(78.f)), FVector2D(X + W * 0.5f + U(150.f), Y + H - U(24.f))), VLId::Screen + 20, TEXT("CANCEL")))
 		{
 			if (bOnlineStep)
@@ -1456,10 +1501,11 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 	Text(TEXT("Two players, head to head. You are green; the player who joins is red."), L, RY + U(26.f), U(14.f), DimInk);
 	RY += U(54.f);
 	{
-		// the battle maps (the table's Battle kind, in New Game's order), four to a row
+		// the battle maps (the table's Battle kind, in New Game's order), four to a row: each card its map's picture
+		// (cropped to 2:1, DrawMapThumb; dimmed a little unless chosen or hovered) over its name
 		const TArray<int32>& Maps = HostMaps;
 		const int32 Cols = FMath::Clamp(Maps.Num(), 1, 4);
-		const float Gap = U(10.f), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(52.f);
+		const float Gap = U(HostCardGap), MW = FMath::FloorToFloat((W - U(80.f) - Gap * (Cols - 1)) / Cols), MH = U(HostCardH);
 		for (int32 k = 0; k < Maps.Num(); ++k)
 		{
 			const float MX = L + (k % Cols) * (MW + Gap), MY = RY + (k / Cols) * (MH + Gap);
@@ -1467,7 +1513,14 @@ void AVLHUD::DrawMultiplayerPanel(float CentreX)
 			const FBtn B = Button(Box, VLId::HostMap + Maps[k]);
 			const bool bChosen = HostMap == Maps[k];
 			ButtonFrame(Box, B, true, bChosen);
-			TextIn(Box, MapName(Maps[k]), U(17.f), bChosen ? GoldBright : Parchment, AlignCentre, Bold);
+			const float In = U(6.f), PicH = FMath::RoundToFloat((MW - 2.f * In) * 0.5f);
+			DrawMapThumb(Maps[k], FBox2D(FVector2D(MX + In, MY + In), FVector2D(MX + MW - In, MY + In + PicH)),
+				(bChosen || B.bHover) ? 1.f : 0.82f, bChosen ? GoldBright : FLinearColor(0.f, 0.f, 0.f, 0.6f));
+			// (a long name drawn smaller to stay inside the card)
+			const FBox2D NameBox(FVector2D(MX + U(6.f), MY + In + PicH), FVector2D(MX + MW - U(6.f), MY + MH));
+			const float NameK = FMath::Clamp(NameBox.GetSize().X / FMath::Max(TextSize(MapName(Maps[k]), U(16.f), Bold).X, 1.f), 0.75f, 1.f);
+			TextIn(NameBox, MapName(Maps[k]), U(16.f) * NameK, bChosen ? GoldBright : Parchment, AlignCentre, Bold);
+			if (bChosen) { Icon(EVLIcon::Check, MX + MW - In - U(26.f), MY + In + U(4.f), U(22.f)); }
 			if (B.bClicked) { Click(); HostMap = Maps[k]; }
 		}
 		RY += (MH + Gap) * FMath::DivideAndRoundUp(Maps.Num(), Cols) - Gap + U(12.f);
@@ -1669,33 +1722,46 @@ void AVLHUD::DrawNetStatus()
 	{
 		return;
 	}
-	const FFit Fit(*this, FitScale(760.f, 150.f));
-	const float W = U(760.f), H = U(132.f);
+	// (2026-12-10) the match's map, its picture at the panel's left (2:1, DrawMapThumb) with its name under it; the
+	// words centred in the rest
+	const FFit Fit(*this, FitScale(940.f, 150.f));
+	const float W = U(940.f), H = U(132.f);
 	const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat(View.Y * 0.16f);
 	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	Panel(Box, true);
+	{
+		const int32 Here = GetWorld() ? VLMaps::Find(GetWorld()->GetMapName()) : INDEX_NONE;
+		const FBox2D Pic(FVector2D(X + U(18.f), Y + U(14.f)), FVector2D(X + U(18.f + 160.f), Y + U(14.f + 80.f)));
+		DrawMapThumb(Here, Pic, 1.f, A(Gold, 0.8f));
+		if (Here != INDEX_NONE)
+		{
+			TextIn(FBox2D(FVector2D(Pic.Min.X - U(6.f), Pic.Max.Y + U(4.f)), FVector2D(Pic.Max.X + U(6.f), Y + H - U(8.f))), FString(MapName(Here)).ToUpper(), U(13.f), Gold, AlignCentre, Bold, U(1.f));
+		}
+	}
+	const float WordsL = X + U(196.f);
+	const float CX = (WordsL + X + W - U(18.f)) * 0.5f;
 	if (Battle->IsNetHost())
 	{
 		const FString Mine = VLNet::LocalAddresses();
 		const UVLOnline* Online = UVLOnline::Get(this);
 		const FString Code = Online ? Online->GetCode() : FString();
-		Text(TEXT("WAITING FOR THE OTHER PLAYER"), X + W * 0.5f, Y + U(18.f), U(24.f), GoldBright, AlignCentre, Bold, U(3.f));
+		Text(TEXT("WAITING FOR THE OTHER PLAYER"), CX, Y + U(18.f), U(24.f), GoldBright, AlignCentre, Bold, U(3.f));
 		if (!Code.IsEmpty())
 		{
-			Text(FString::Printf(TEXT("They choose Multiplayer > Join and type the code:  %s"), *Code), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
+			Text(FString::Printf(TEXT("They choose Multiplayer > Join and type the code:  %s"), *Code), CX, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
 		}
 		else
 		{
 			Text(Mine.IsEmpty() ? FString(TEXT("This computer has no network address: is it connected?"))
-				: FString::Printf(TEXT("They choose Multiplayer > Join and type:  %s"), *Mine), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
+				: FString::Printf(TEXT("They choose Multiplayer > Join and type:  %s"), *Mine), CX, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
 		}
-		Text(TEXT("The match starts when they are in.  Esc: menu (Leave the match)"), X + W * 0.5f, Y + U(92.f), U(14.f), DimInk, AlignCentre);
+		Text(TEXT("The match starts when they are in.  Esc: menu (Leave the match)"), CX, Y + U(92.f), U(14.f), DimInk, AlignCentre);
 	}
 	else
 	{
-		Text(TEXT("JOINED"), X + W * 0.5f, Y + U(18.f), U(24.f), GoldBright, AlignCentre, Bold, U(3.f));
-		Text(TEXT("Waiting for the host to start the match ..."), X + W * 0.5f, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
-		Text(TEXT("You are the red kingdom."), X + W * 0.5f, Y + U(92.f), U(14.f), DimInk, AlignCentre);
+		Text(TEXT("JOINED"), CX, Y + U(18.f), U(24.f), GoldBright, AlignCentre, Bold, U(3.f));
+		Text(TEXT("Waiting for the host to start the match ..."), CX, Y + U(58.f), U(18.f), Parchment, AlignCentre, Bold);
+		Text(TEXT("You are the red kingdom."), CX, Y + U(92.f), U(14.f), DimInk, AlignCentre);
 	}
 }
 

@@ -54,11 +54,16 @@ public:
 	void ForgetMatchCode() { MatchCode.Reset(); }
 	/** This game is signed in to EOS: an EOS address ("EOS:<id>") can be listened on or reached. */
 	bool IsSignedIn() const;
+	/** (2026-12-10) The map of the match being joined by code, as its lobby advertises it (the "MAP" attribute: the map
+	 *  table's key, VLMaps.h), for the Multiplayer screen's picture while it connects; INDEX_NONE: not known (yet). */
+	int32 GetJoinMap() const { return JoinMap; }
 
 private:
 	enum class EStep : uint8 { Idle, SigningIn, OpeningLobby, Finding };
 	void SignIn(TFunction<void(bool bOk, const FString& Why)> Done);
 	void OpenLobby(int32 Map, int32 Attempt);
+	/** Writes the map's key on the open lobby (the "MAP" attribute), for the joining game's picture of it. */
+	void AdvertiseMap(int32 Map);
 	void Fail(const FString& Why);
 	bool EnsurePlatform(FString& Why);
 
@@ -71,4 +76,5 @@ private:
 	FString Code;
 	FString MatchCode;
 	FString Error;
+	int32 JoinMap = INDEX_NONE;
 };

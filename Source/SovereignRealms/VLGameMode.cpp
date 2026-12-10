@@ -303,7 +303,7 @@ namespace
 			}
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdMenu(TEXT("vl.Menu"), TEXT("vl.Menu 0|1|main|new|pause|settings|controls|end|leave|yes: close the menu / the pause menu / that screen; leave: the pause menu's Leave question; yes: answer the question that is up"),
+	FAutoConsoleCommandWithWorldAndArgs CmdMenu(TEXT("vl.Menu"), TEXT("vl.Menu 0|1|main|new|multiplayer|load|save|pause|settings|controls|end|leave|yes: close the menu / the pause menu / that screen; leave: the pause menu's Leave question; yes: answer the question that is up"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr)
@@ -317,7 +317,9 @@ namespace
 						return;
 					}
 					const EVLScreen Screen = W == TEXT("main") ? EVLScreen::Main : W == TEXT("new") ? EVLScreen::NewGame : W == TEXT("settings") ? EVLScreen::Settings
-						: W == TEXT("end") ? EVLScreen::End : W == TEXT("controls") ? EVLScreen::Controls : W == TEXT("stats") ? EVLScreen::Stats : (W == TEXT("0") ? EVLScreen::None : EVLScreen::Pause);
+						: W == TEXT("end") ? EVLScreen::End : W == TEXT("controls") ? EVLScreen::Controls : W == TEXT("stats") ? EVLScreen::Stats
+						: W == TEXT("multiplayer") ? EVLScreen::Multiplayer : W == TEXT("load") ? EVLScreen::LoadGame : W == TEXT("save") ? EVLScreen::SaveGame
+						: (W == TEXT("0") ? EVLScreen::None : EVLScreen::Pause);
 					HUD->SetScreen(Screen);
 					UE_LOG(LogSovereignRealms, Log, TEXT("menu: screen %d"), int32(Screen));
 				}

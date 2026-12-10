@@ -495,6 +495,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> PortraitAtlas;
 	/** Each map's sky-view picture (VLMaps::ThumbObjectPath; null: none taken yet), by map index. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> MapThumbs;
+	/** (2026-12-10) A map's picture filling Box: cropped about its centre to the box's shape (never stretched), in a thin
+	 *  Edge; a map without one (INDEX_NONE, no picture taken, or still loading) a neutral plate with the castle sign.
+	 *  Lit < 1 dims it (a card neither chosen nor hovered). The New Game, Multiplayer and Load Game cards share it. */
+	void DrawMapThumb(int32 Map, const FBox2D& Box, float Lit = 1.f, const FLinearColor& Edge = FLinearColor(0.f, 0.f, 0.f, 0.6f));
 	/** Each unit's health as last seen and when it last changed (its bar shows for a while after a hit or a heal). */
 	struct FBarSeen { float Health = -1.f; double ChangedAt = -100.0; };
 	TMap<TWeakObjectPtr<AVLKing>, FBarSeen> BarSeen;

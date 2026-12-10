@@ -3,6 +3,7 @@
 #include "VLOnline.h"
 #include "SovereignRealms.h"
 #include "VLHUD.h"
+#include "VLMaps.h"
 #include "VLNet.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -476,6 +477,7 @@ void UVLOnline::OpenLobby(int32 Map, int32 Attempt)
 		Self->MatchCode = NewCode;
 		Self->Step = EStep::Idle;
 		UE_LOG(LogSovereignRealms, Log, TEXT("online: the match is open: code %s (lobby %s)"), *NewCode, *Self->State->LobbyId);
+		Self->AdvertiseMap(Map);
 		if (UVLNetSession* Session = UVLNetSession::Get(Self->Context.Get()))
 		{
 			Session->Host(Self->Context.Get(), Map, true);
@@ -490,6 +492,7 @@ void UVLOnline::Join(const UObject* WorldContext, const FString& Typed)
 	Error.Reset();
 	Code = CleanCode(Typed);
 	MatchCode = Code;           // (kept for the match: the pause menu shows it)
+	JoinMap = INDEX_NONE;
 	Context = const_cast<UObject*>(WorldContext);
 	if (Code.IsEmpty())
 	{
@@ -540,6 +543,7 @@ void UVLOnline::Join(const UObject* WorldContext, const FString& Typed)
 		EOS_LobbySearch_Find(Search, &Find, TVLCall<EOS_LobbySearch_FindCallbackInfo>::Make([WeakThis, Mine, Search](const EOS_LobbySearch_FindCallbackInfo& Data)
 		{
 			EOS_ProductUserId Owner = nullptr;
+			FString MapKey;
 			if (Data.ResultCode == EOS_EResult::EOS_Success)
 			{
 				EOS_LobbySearch_GetSearchResultCountOptions CountOptions = {};
@@ -555,6 +559,19 @@ void UVLOnline::Join(const UObject* WorldContext, const FString& Typed)
 						EOS_LobbyDetails_GetLobbyOwnerOptions OwnerOptions = {};
 						OwnerOptions.ApiVersion = EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST;
 						Owner = EOS_LobbyDetails_GetLobbyOwner(Details, &OwnerOptions);
+						// (the host's map, advertised by AdvertiseMap: an older build's lobby has none)
+						EOS_LobbyDetails_CopyAttributeByKeyOptions MapOptions = {};
+						MapOptions.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST;
+						MapOptions.AttrKey = "MAP";
+						EOS_Lobby_Attribute* Attribute = nullptr;
+						if (EOS_LobbyDetails_CopyAttributeByKey(Details, &MapOptions, &Attribute) == EOS_EResult::EOS_Success && Attribute)
+						{
+							if (Attribute->Data && Attribute->Data->ValueType == EOS_EAttributeType::EOS_AT_STRING && Attribute->Data->Value.AsUtf8)
+							{
+								MapKey = UTF8_TO_TCHAR(Attribute->Data->Value.AsUtf8);
+							}
+							EOS_Lobby_Attribute_Release(Attribute);
+						}
 						EOS_LobbyDetails_Release(Details);
 					}
 				}
@@ -586,7 +603,15 @@ void UVLOnline::Join(const UObject* WorldContext, const FString& Typed)
 				return;
 			}
 			Self->Step = EStep::Idle;
-			UE_LOG(LogSovereignRealms, Log, TEXT("online: the code %s is hosted by %s: connecting"), *Self->Code, *Host);
+			Self->JoinMap = INDEX_NONE;
+			for (int32 i = 0; !MapKey.IsEmpty() && i < VLMaps::Num(); ++i)
+			{
+				if (MapKey.Equals(VLMaps::Get(i).Key, ESearchCase::IgnoreCase) && VLMaps::Get(i).Kind != EVLMapKind::Test)
+				{
+					Self->JoinMap = i;
+				}
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("online: the code %s is hosted by %s (map %s): connecting"), *Self->Code, *Host, MapKey.IsEmpty() ? TEXT("not advertised") : *MapKey);
 			if (UVLNetSession* Session = UVLNetSession::Get(Self->Context.Get()))
 			{
 				// (the brackets keep the URL parser from reading "EOS" as a protocol: the host is all of "EOS:<id>")
@@ -595,6 +620,52 @@ void UVLOnline::Join(const UObject* WorldContext, const FString& Typed)
 		}), &TVLCall<EOS_LobbySearch_FindCallbackInfo>::Done);
 #endif
 	});
+}
+
+void UVLOnline::AdvertiseMap(int32 Map)
+{
+#if WITH_EOS_SDK
+	// (2026-12-10) the lobby carries the map's key (public, as the lobby is found by its code): the joining game shows
+	// that map's picture while it connects. Nothing waits on it: a lobby without it only shows no picture.
+	if (!State.IsValid() || State->LobbyId.IsEmpty() || !State->Platform || !State->User || Map < 0 || Map >= VLMaps::Num())
+	{
+		return;
+	}
+	const EOS_HLobby Lobby = EOS_Platform_GetLobbyInterface(*State->Platform);
+	const FTCHARToUTF8 Id(*State->LobbyId);
+	EOS_Lobby_UpdateLobbyModificationOptions ModOptions = {};
+	ModOptions.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
+	ModOptions.LocalUserId = State->User;
+	ModOptions.LobbyId = Id.Get();
+	EOS_HLobbyModification Mod = nullptr;
+	if (EOS_Lobby_UpdateLobbyModification(Lobby, &ModOptions, &Mod) != EOS_EResult::EOS_Success || !Mod)
+	{
+		UE_LOG(LogSovereignRealms, Warning, TEXT("online: the lobby's map could not be set (no modification handle)"));
+		return;
+	}
+	const FString MapKey = VLMaps::Get(Map).Key;
+	const FTCHARToUTF8 Key(*MapKey);
+	EOS_Lobby_AttributeData Data = {};
+	Data.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST;
+	Data.Key = "MAP";
+	Data.Value.AsUtf8 = Key.Get();
+	Data.ValueType = EOS_EAttributeType::EOS_AT_STRING;
+	EOS_LobbyModification_AddAttributeOptions Add = {};
+	Add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
+	Add.Attribute = &Data;
+	Add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
+	if (EOS_LobbyModification_AddAttribute(Mod, &Add) == EOS_EResult::EOS_Success)
+	{
+		EOS_Lobby_UpdateLobbyOptions Update = {};
+		Update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+		Update.LobbyModificationHandle = Mod;
+		EOS_Lobby_UpdateLobby(Lobby, &Update, TVLCall<EOS_Lobby_UpdateLobbyCallbackInfo>::Make([MapKey](const EOS_Lobby_UpdateLobbyCallbackInfo& Info)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("online: the lobby advertises the map %s (%s)"), *MapKey, *ResultText(Info.ResultCode));
+		}), &TVLCall<EOS_Lobby_UpdateLobbyCallbackInfo>::Done);
+	}
+	EOS_LobbyModification_Release(Mod);
+#endif
 }
 
 void UVLOnline::CloseLobby()

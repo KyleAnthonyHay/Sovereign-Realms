@@ -69,14 +69,34 @@ void AVLHUD::BeginPlay()
 	PortraitAtlas = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Voxel/UI/T_UI_Portraits.T_UI_Portraits"));
 	UE_LOG(LogSovereignRealms, Log, TEXT("hud: icons %s, title %s, portraits %s"), IconAtlas ? TEXT("loaded") : TEXT("MISSING"), TitleArt ? TEXT("loaded") : TEXT("MISSING"),
 		PortraitAtlas ? TEXT("loaded") : TEXT("MISSING"));
-	// the maps' pictures for New Game (Tools/windows/map_thumbnails.ps1); a map without one shows its card without it
+	// the maps' pictures for New Game, Multiplayer and Load Game (Tools/windows/map_thumbnails.ps1; cooked with the rest
+	// of /Game/Voxel, DefaultGame.ini): loaded in the background (2026-12-10), so neither this level's start nor a menu
+	// waits on them; a card drawn before its picture is in shows the neutral plate (DrawMapThumb) for those few frames.
+	// A map without one shows its card without it.
 	MapThumbs.SetNum(VLMaps::Num());
 	FString NoThumb;
 	for (int32 i = 0; i < VLMaps::Num(); ++i)
 	{
 		const FString Path = VLMaps::ThumbObjectPath(i);
-		MapThumbs[i] = FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Path)) ? LoadObject<UTexture2D>(nullptr, *Path) : nullptr;
-		NoThumb += MapThumbs[i] ? FString() : FString::Printf(TEXT(" %s"), VLMaps::Get(i).Key);
+		const FString Package = FPackageName::ObjectPathToPackageName(Path);
+		MapThumbs[i] = FindObject<UTexture2D>(nullptr, *Path);         // (in memory already: the level before had it)
+		if (MapThumbs[i])
+		{
+			continue;
+		}
+		if (!FPackageName::DoesPackageExist(Package))
+		{
+			NoThumb += FString::Printf(TEXT(" %s"), VLMaps::Get(i).Key);
+			continue;
+		}
+		const FString Name = FPackageName::ObjectPathToObjectName(Path);
+		LoadPackageAsync(Package, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, i, Name](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type Result)
+		{
+			if (Loaded && Result == EAsyncLoadingResult::Succeeded && MapThumbs.IsValidIndex(i))
+			{
+				MapThumbs[i] = FindObject<UTexture2D>(Loaded, *Name);
+			}
+		}));
 	}
 	if (!NoThumb.IsEmpty())
 	{
