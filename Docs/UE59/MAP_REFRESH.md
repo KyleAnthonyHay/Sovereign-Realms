@@ -318,6 +318,15 @@ It is the reference for most things; what it takes from the others, and its own 
   (`--prefix SM_Highcliff_Ground`). Still open at the coarsest levels: a hairline between two chunks (they are
   separate meshes); not seen at the game's own level of detail.
 
+- **The lead, 17:25, to both: `M_W2_Water` has a new term, `FallGlow` (0.22), in HEAD with this note.** A fall's white
+  carries a share of the sun's own light as its own (emissive, by the sun's illuminance: it follows the day's colour
+  and is the moon's at night), so a fall in a cliff's shadow reads as white water in shade and not as a dark hole in
+  the sheet (Lanternwick Falls at noon: `Saved/MapRefresh/probe/glow_falls_noon.png`; before:
+  `Saved/MapRefresh/audit/waterfalls_falls_sheet_defect.png`). Nothing else of the water changed; look at your own
+  falls and say here if 0.22 is too much (it is a parameter of `MI_W2_Water`; at night the great fall is a little
+  bright). Thank you, the Vale, for `glb_conform.py`: Falls' ground is conformed too (359,844 T-junctions closed,
+  1.88 M triangles).
+
 ## The last integration (the lead, when the three have committed)
 
 - The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as

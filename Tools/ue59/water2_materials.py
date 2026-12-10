@@ -133,6 +133,7 @@ WATER = """
 Foam = 0.0;
 Rough = Roughness;
 Behind = float3(1.0, 1.0, 1.0);
+Glow = float3(0.0, 0.0, 0.0);
 float2 p = P.xy;
 // ---- nearby simulations: a place whose SimKind is 1 holds a FluidNinja simulation's velocity + density target
 // (UVLNinja: the water round the hero, wading troops and boats). Its density (b) is disturbed water: the surface tilts
@@ -348,6 +349,12 @@ if (steep > 0.0)
     g += down * (0.7 * steep * (la - 0.5)) + across * (0.6 * steep * (lb - 0.5) + 0.3 * steep * (lc - 0.5));
 }
 Foam = saturate(edge + band + wash + thin + edgeln + streak + white + nfoam * (0.3 + 0.9 * lace)) * TopFoam;
+// ---- A FALL IN SHADOW (the map refresh, 10 Dec 2026). The foam is lit as the land is, so where a cliff's shadow lay
+// across a fall its white went nearly black, and the sheet read as a jagged hole in itself (Lanternwick Falls at noon:
+// the alcove's east wall on the great waterfall). Falling water is a cloud of drops that scatters the sky's and the
+// sun's light through itself: a fall's white carries a share of the sun's own light as its own (FallGlow of what the
+// sun would give it; by the sun's illuminance, so it follows the day's colour and is gone at night).
+Glow = white * TopFoam * FallGlow * ResolvedView.AtmosphereLightIlluminanceOnGroundPostTransmittance[0].rgb * (1.0 / 3.14159);
 float nearEye = smoothstep(120.0, 420.0, PixelZ);
 Foam *= lerp(NearFoam, 1.0, nearEye);
 Rough = lerp(Roughness, 0.6, Foam) + (1.0 - soft) * 0.2 + (1.0 - nearEye) * 0.08;
@@ -461,9 +468,10 @@ def water():
                   ("SeaFoam", g.scalar("SeaFoam", 1.1)), ("SeaFoamFloor", g.scalar("SeaFoamFloor", 0.05)), ("SeaSlope", g.scalar("SeaSlope", 1.25)),
                   ("NinjaSwap", g.scalar("NinjaSwap", 0.0)), ("NinjaFlipU", g.scalar("NinjaFlipU", 0.0)), ("NinjaFlipV", g.scalar("NinjaFlipV", 0.0)),
                   ("NearFoam", g.scalar("NearFoam", 0.45)), ("NearSpec", g.scalar("NearSpec", 0.55)), ("SlopeLo", g.scalar("SlopeLo", 0.035)), ("SlopeHi", g.scalar("SlopeHi", 0.3)),
-                  ("FallSize", g.scalar("FallSize", 190.0)), ("FallRate", g.scalar("FallRate", 0.85)), ("FallBase", g.scalar("FallBase", 0.6)), ("FallFoam", g.scalar("FallFoam", 0.96))],
+                  ("FallSize", g.scalar("FallSize", 190.0)), ("FallRate", g.scalar("FallRate", 0.85)), ("FallBase", g.scalar("FallBase", 0.6)), ("FallFoam", g.scalar("FallFoam", 0.96)),
+                  ("FallGlow", g.scalar("FallGlow", 0.22))],
                  "water: colour, waves, flow, wash, foam, the light on the bed",
-                 outputs=[("Foam", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1), ("Sc", CT.CMOT_FLOAT3), ("Ab", CT.CMOT_FLOAT3), ("Spec", CT.CMOT_FLOAT1), ("Behind", CT.CMOT_FLOAT3)])
+                 outputs=[("Foam", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1), ("Sc", CT.CMOT_FLOAT3), ("Ab", CT.CMOT_FLOAT3), ("Spec", CT.CMOT_FLOAT1), ("Behind", CT.CMOT_FLOAT3), ("Glow", CT.CMOT_FLOAT3)])
     g.link(c, slw, "ScatteringCoefficients", "Sc")
     g.link(c, slw, "AbsorptionCoefficients", "Ab")
     g.link(g.scalar("PhaseG", 0.0), slw, "PhaseG")
@@ -475,7 +483,12 @@ def water():
     g.out(c, MP.MP_OPACITY, "Foam")
     g.out(c, MP.MP_ROUGHNESS, "Rough")
     g.out(c, MP.MP_SPECULAR, "Spec")
-    g.out(g.colour("FoamColor", 0.62, 0.66, 0.68), MP.MP_BASE_COLOR)
+    foam_colour = g.colour("FoamColor", 0.62, 0.66, 0.68)
+    g.out(foam_colour, MP.MP_BASE_COLOR)
+    glow = g.node(unreal.MaterialExpressionMultiply)                # (a fall's white in shadow: FallGlow, above)
+    g.link(foam_colour, glow, "A")
+    g.link(c, glow, "B", "Glow")
+    g.out(glow, MP.MP_EMISSIVE_COLOR)
     g.out(g.scalar("Metallic", 0.0), MP.MP_METALLIC)
     # the surface moves: the wash near a still shore, the swell on open water (world position offset)
     wp = g.node(unreal.MaterialExpressionWorldPosition)

@@ -67,7 +67,7 @@ CFG = dict(
     # carried a plant in 3 m2 and read as bare turf at eye level: 0.6 there. conform: the ground's chunks are made
     # watertight for Nanite (Tools/redesign/glb_conform.py: no gaps in the far ground; about 60 % more triangles).
     valley=dict(name="Valley", half=320.0, density=1.0, gap=0.40, track=1.3, sun=(90.0, 48.0), seed=41, far=0.6, conform=True),
-    valley2=dict(name="Valley2", half=320.0, density=0.62, gap=0.44, track=1.5, sun=(90.0, 48.0), seed=23),
+    valley2=dict(name="Valley2", half=320.0, density=0.62, gap=0.44, track=1.5, sun=(90.0, 48.0), seed=23, conform=True),
 )
 
 
