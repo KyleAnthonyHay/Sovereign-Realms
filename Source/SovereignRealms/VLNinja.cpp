@@ -9,8 +9,14 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/KismetRenderingLibrary.h"
+#include "NiagaraDataChannel.h"
+#include "NiagaraDataChannelAccessor.h"
+#include "NiagaraDataChannelAsset.h"
+#include "NiagaraDataChannelFunctionLibrary.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
@@ -18,6 +24,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "TextureResource.h"
 
 namespace
 {
@@ -28,11 +35,16 @@ namespace
 	TAutoConsoleVariable<float> CVarDustIntensity(TEXT("vl.Ninja.Dust.Intensity"), 1.f, TEXT("scales how much dust a catapult's stone throws up"));
 	TAutoConsoleVariable<float> CVarDustSeconds(TEXT("vl.Ninja.Dust.Seconds"), 1.f, TEXT("scales how long a stone's dust is simulated"));
 	TAutoConsoleVariable<float> CVarDustVariation(TEXT("vl.Ninja.Dust.Variation"), 1.f, TEXT("scales how much one burst differs from the next (0: all alike)"));
+	TAutoConsoleVariable<int32> CVarSrcHide(TEXT("vl.Ninja.SrcHide"), 3, TEXT("how a particle source's own sprites (the product's demo aid) are kept out of sight: 0 they are shown, 1 the component draws nothing (SetRenderingEnabled), 2 the component is invisible, 3 its sprites are of size 0 where the source has that parameter, else as 1"));
 	TAutoConsoleVariable<float> CVarNightDim(TEXT("vl.Ninja.NightDim"), 0.72f, TEXT("how much of its brightness dust and smoke lose at night (their materials are unlit); 0: none"));
 
 	const TCHAR* TemplateLevel = TEXT("/Game/FX/ninja/L_NinjaSetups");
+	// (the one asset of the product named here: the channel its simulations read points from. The template level's
+	// sources refer to it, so it is cooked with them)
+	const TCHAR* ChannelAsset = TEXT("/Game/FluidNinjaLive/Core/DataChannels/NinjaDataChannel1_Global.NinjaDataChannel1_Global");
 	constexpr float ParkZ = -30000.f;           // cm: where the template level stands, under every map
-	constexpr float FadeSeconds = 1.2f;         // a container let go is still shown this long (its fluid thins out)
+	constexpr float FadeSeconds = 3.f;          // a container's last seconds: its fluid is made to thin out, so that nothing pops off when it is put away
+	constexpr double FadeAccumulation = 0.9;    // ... by this DensityAccumulation (the product's persistence: under 1 the fluid is gone in a second or two)
 
 	const TCHAR* SimNames[int32(EVLNinjaSim::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Dust"), TEXT("GroundDust") };
 	const TCHAR* SrcNames[int32(EVLNinjaSrc::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Burst"), TEXT("Puff") };
@@ -76,6 +88,26 @@ namespace
 		return false;
 	}
 
+	bool ReadNumber(const UObject* Object, const TCHAR* Name, double& Out)
+	{
+		const FNumericProperty* P = Object ? CastField<FNumericProperty>(Object->GetClass()->FindPropertyByName(Name)) : nullptr;
+		if (P && P->IsFloatingPoint())
+		{
+			Out = P->GetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Object));
+			return true;
+		}
+		return false;
+	}
+
+	void WriteNumber(UObject* Object, const TCHAR* Name, double Value)
+	{
+		const FNumericProperty* P = Object ? CastField<FNumericProperty>(Object->GetClass()->FindPropertyByName(Name)) : nullptr;
+		if (P && P->IsFloatingPoint())
+		{
+			P->SetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(Object), Value);
+		}
+	}
+
 	bool ReadBool(const UObject* Object, const TCHAR* Name, bool bDefault)
 	{
 		const FBoolProperty* P = Object ? CastField<FBoolProperty>(Object->GetClass()->FindPropertyByName(Name)) : nullptr;
@@ -83,7 +115,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdNinja(TEXT("vl.Ninja"),
-		TEXT("vl.Ninja: what is loaded and running. vl.Ninja show <Fire|Smoke|Dust|GroundDust> X Y Z [seconds] | src <Fire|Smoke|Burst|Puff> X Y Z [seconds] [scale] [amount] | srcset <source> <UserParameter> <value> | impact X Y Z [Dirt|Grass|Sand|Stone|Wood|Thatch] [big] | fire X Y Z | set <kind> <Property> <value> | clear"),
+		TEXT("vl.Ninja: what is loaded and running. vl.Ninja show <Fire|Smoke|Dust|GroundDust> X Y Z [seconds] | burst X Y Z [size] [amount] [up share] | src <Fire|Smoke|Burst|Puff> X Y Z [seconds] [scale] [amount] | srcset <source> <UserParameter> <value> | impact X Y Z [Dirt|Grass|Sand|Stone|Wood|Thatch] [big] | fire X Y Z | collapse X Y Z [surface] | probe (each running simulation's density, read back) | call <template> <Function> | set <kind> <Property> <value> | clear"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLNinja* N = UVLNinja::Get(World);
@@ -105,6 +137,11 @@ namespace
 				const UNiagaraComponent* C = Kind != EVLNinjaSrc::Count ? N->Source(Kind, At(2), Args.Num() > 5 ? FCString::Atof(*Args[5]) : 0.f, Args.Num() > 6 ? FCString::Atof(*Args[6]) : 1.f, Args.Num() > 7 ? FCString::Atof(*Args[7]) : 1.f) : nullptr;
 				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: source %s -> %s"), *Args[1], C ? TEXT("playing") : TEXT("NOT played"));
 			}
+			else if (Verb == TEXT("burst") && Args.Num() >= 4)
+			{
+				N->Burst(At(1), FVector::UpVector, Args.Num() > 4 ? FCString::Atof(*Args[4]) : 1.f, Args.Num() > 5 ? FCString::Atof(*Args[5]) : 1.f, Args.Num() > 6 ? FCString::Atof(*Args[6]) : 0.3f);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: burst"));
+			}
 			else if (Verb == TEXT("srcset") && Args.Num() >= 4)
 			{
 				const EVLNinjaSrc Kind = ByName(Args[1], SrcNames, EVLNinjaSrc::Count);
@@ -125,6 +162,24 @@ namespace
 					Value += TEXT(" ") + Args[i];
 				}
 				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: set %s.%s = %s on %d container(s)"), *Args[1], *Args[2], *Value, N->SetProperty(FName(*Args[1]), Args[2], Value));
+			}
+			else if (Verb == TEXT("probe"))
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja probe:%s"), *N->Probe());
+			}
+			else if (Verb == TEXT("call") && Args.Num() >= 3)
+			{
+				// (one of the NinjaLiveComponent Blueprint's own functions without arguments, on that template's containers
+				// that run: RePlay, Shutdown, "Restart Sim" (underscores for spaces); reinit: Niagara's ReinitializeSystem)
+				const FString Function = Args[2].Replace(TEXT("_"), TEXT(" "));
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %s on %d running container(s) of %s"), *Function, N->CallOnRunning(FName(*Args[1]), Function), *Args[1]);
+			}
+			else if (Verb == TEXT("collapse") && Args.Num() >= 4)
+			{
+				// (the dust of a building 10 x 12 m and 9 m tall falling there)
+				const EVLNinjaSurface Surface = Args.Num() > 4 ? ByName(Args[4], SurfaceNames, EVLNinjaSurface::Count) : EVLNinjaSurface::Stone;
+				const bool bShown = N->Collapse(At(1), FVector2D(500.f, 600.f), 900.f, 0.f, Surface == EVLNinjaSurface::Count ? EVLNinjaSurface::Stone : Surface);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: collapse -> %s"), bShown ? TEXT("shown") : TEXT("NOT shown"));
 			}
 			else if (Verb == TEXT("fire") && Args.Num() >= 4)
 			{
@@ -171,23 +226,6 @@ UVLNinjaSettings::UVLNinjaSettings()
 	Set(EVLNinjaSurface::Stone, FLinearColor(0.36f, 0.36f, 0.35f), FLinearColor(0.60f, 0.60f, 0.58f), 1.2f, 0.9f);
 	Set(EVLNinjaSurface::Wood, FLinearColor(0.38f, 0.29f, 0.20f), FLinearColor(0.58f, 0.50f, 0.40f), 0.9f, 1.f);
 	Set(EVLNinjaSurface::Thatch, FLinearColor(0.50f, 0.42f, 0.20f), FLinearColor(0.68f, 0.61f, 0.38f), 0.9f, 1.15f);
-	// the product's burst throws a hundred particles gently: a stone's dust wants a short hard throw of many (found by
-	// eye on Lanternwick Falls, 2026-12-09)
-	auto Src = [this](EVLNinjaSrc S, const TCHAR* Parameter, float Value)
-	{
-		FVLNinjaSourceValue& V = SourceValues.AddDefaulted_GetRef();
-		V.Source = S;
-		V.Parameter = Parameter;
-		V.Value = Value;
-	};
-	Src(EVLNinjaSrc::Burst, TEXT("SpawnRate"), 900.f);
-	Src(EVLNinjaSrc::Burst, TEXT("VeloMultiplier"), 1.3f);
-	Src(EVLNinjaSrc::Burst, TEXT("LifeTime"), 0.7f);
-	Src(EVLNinjaSrc::Burst, TEXT("EmitSphereRadius"), 40.f);
-	Src(EVLNinjaSrc::Puff, TEXT("SpawnRate"), 500.f);
-	Src(EVLNinjaSrc::Puff, TEXT("VeloMultiplier"), 1.5f);
-	Src(EVLNinjaSrc::Puff, TEXT("LifeTime"), 0.9f);
-	Src(EVLNinjaSrc::Puff, TEXT("Cone Angle"), 38.f);
 }
 
 const TCHAR* UVLNinja::NameOf(EVLNinjaSim Kind)
@@ -218,6 +256,8 @@ bool UVLNinja::DoesSupportWorldType(const EWorldType::Type WorldType) const
 
 void UVLNinja::Deinitialize()
 {
+	FWorldDelegates::OnWorldTickStart.Remove(TickStartHandle);
+	Bursts.Reset();
 	Sims.Reset();
 	Loops.Reset();
 	Streaming = nullptr;
@@ -351,6 +391,7 @@ void UVLNinja::Collect()
 				ReadVector(Comp, TEXT("ExtentsXYZ"), Metres);
 				S.Extent = Metres * 50.f;
 				S.bCameraFacing = ReadBool(Comp, TEXT("CameraFacing"), false);
+				ReadNumber(Comp, TEXT("DensityAccumulation"), S.Accumulation);
 			}
 			else if (T.StartsWith(TEXT("VLNinjaSrc.")))
 			{
@@ -375,6 +416,24 @@ void UVLNinja::Collect()
 		}
 	}
 	bReady = Sims.Num() > 0;
+	Channel = LoadObject<UNiagaraDataChannelAsset>(nullptr, ChannelAsset, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	FString Layout;
+	if (const UNiagaraDataChannel* Ch = Channel ? Channel->Get() : nullptr)
+	{
+		for (const FNiagaraDataChannelVariable& V : Ch->GetVariables())
+		{
+			Layout += FString::Printf(TEXT(" %s:%s"), *V.GetName().ToString(), *V.GetType().GetName());
+			if (V.GetName() == TEXT("Position"))
+			{
+				bChannelPositions = V.GetType() == FNiagaraTypeDefinition::GetPositionDef();
+			}
+		}
+	}
+	if (bReady && !TickStartHandle.IsValid())
+	{
+		TickStartHandle = FWorldDelegates::OnWorldTickStart.AddUObject(this, &UVLNinja::WriteBursts);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("ninja: the data channel %s:%s"), Channel ? *Channel->GetName() : TEXT("is MISSING (no bursts)"), Layout.IsEmpty() ? TEXT(" no variables") : *Layout);
 	UE_LOG(LogSovereignRealms, Log, TEXT("ninja: the template level is in: %d container(s) pooled%s"), Sims.Num(), bReady ? TEXT("") : TEXT(" (NONE: no FluidNinja effects)"));
 	if (bReady)
 	{
@@ -407,8 +466,21 @@ void UVLNinja::Wake(FSim& S, const FVector& At)
 		A->SetActorTickEnabled(true);
 		if (UNiagaraComponent* C = S.Comp.Get())
 		{
+			WriteNumber(C, TEXT("DensityAccumulation"), S.Accumulation);        // (its own persistence again, after a fade)
+			S.bFading = false;
 			C->SetComponentTickEnabled(true);
 			C->SetPaused(false);
+			// a clean simulation every time: what it held when it was put away (it was only paused) is gone. Its
+			// system starts again and its own targets are wiped
+			C->ReinitializeSystem();
+			for (const TCHAR* Target : { TEXT("RT_Painter"), TEXT("RT_VelocityDensity"), TEXT("RT_PressureDivergence") })
+			{
+				const FObjectProperty* P = CastField<FObjectProperty>(C->GetClass()->FindPropertyByName(Target));
+				if (UTextureRenderTarget2D* RT = P ? Cast<UTextureRenderTarget2D>(P->GetObjectPropertyValue_InContainer(C)) : nullptr)
+				{
+					UKismetRenderingLibrary::ClearRenderTarget2D(this, RT, FLinearColor(0.f, 0.f, 0.f, 0.f));
+				}
+			}
 		}
 		A->SetActorHiddenInGame(false);
 	}
@@ -551,9 +623,20 @@ UNiagaraComponent* UVLNinja::Source(EVLNinjaSrc Kind, const FVector& At, float S
 	UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Sys, At, FRotator::ZeroRotator, FVector(Scale), true, true, ENCPoolMethod::AutoRelease, true);
 	if (C)
 	{
+		// (the product's sources loop: every one gets its end)
+		FLoop& L = Loops.AddDefaulted_GetRef();
+		L.Comp = C;
+		L.Left = Seconds > 0.f ? Seconds : 1.f;
 		// (the product's sources draw their particles as an aid in its demos; here only what they write to the data
 		// channel is wanted: the fluid is what is seen)
-		C->SetVisibility(false, false);
+		const int32 Hide = CVarSrcHide.GetValueOnGameThread();
+		const bool bHasSpriteSize = !FMath::IsNearlyEqual(SourceDefault(Sys, TEXT("SpriteSize"), -1.f), -1.f);
+		C->SetVisibility(Hide != 2, false);
+		C->SetRenderingEnabled(!(Hide == 1 || (Hide == 3 && !bHasSpriteSize)));
+		if (Hide == 3 && bHasSpriteSize)
+		{
+			C->SetVariableFloat(TEXT("SpriteSize"), 0.f);
+		}
 		// what the game has set of its user parameters (UVLNinjaSettings' numbers, vl.Ninja srcset), then this
 		// burst's size (how far and how fast it throws) and amount (how many particles feed the fluid)
 		const TMap<FName, float>& Set = SourceSet[int32(Kind)];
@@ -576,14 +659,98 @@ UNiagaraComponent* UVLNinja::Source(EVLNinjaSrc Kind, const FVector& At, float S
 			C->SetVariableFloat(TEXT("SpawnRate"), Base(TEXT("SpawnRate"), 100.f) * Amount);
 		}
 		++Played[int32(Kind)];
-		if (Seconds > 0.f)
-		{
-			FLoop& L = Loops.AddDefaulted_GetRef();
-			L.Comp = C;
-			L.Left = Seconds;
-		}
 	}
 	return C;
+}
+
+void UVLNinja::Burst(const FVector& At, const FVector& Along, float Size, float Amount, float UpShare)
+{
+	if (!IsOn() || !Channel || Amount <= 0.01f || Size <= 0.01f)
+	{
+		return;
+	}
+	FBurst& B = Bursts.AddDefaulted_GetRef();
+	B.At = At;
+	B.Along = Along.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	B.Size = Size;
+	B.UpShare = FMath::Clamp(UpShare, 0.f, 1.f);
+	B.Count = FMath::Clamp(FMath::RoundToInt(float(GetDefault<UVLNinjaSettings>()->BurstPoints) * Amount), 2, 600);
+	B.Seed = FMath::Rand();
+	++BurstsWritten;
+}
+
+void UVLNinja::WriteBursts(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+	if (World != GetWorld() || Bursts.Num() == 0 || !Channel || World->IsPaused())
+	{
+		return;
+	}
+	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+	const float Life = FMath::Max(Set->BurstSeconds, 0.05f);
+	const float Dt = FMath::Clamp(DeltaSeconds, 0.001f, 0.1f);
+	int32 Total = 0;
+	for (int32 i = Bursts.Num() - 1; i >= 0; --i)
+	{
+		if (Bursts[i].Age >= Life)
+		{
+			Bursts.RemoveAtSwap(i, EAllowShrinking::No);
+		}
+		else
+		{
+			Total += Bursts[i].Count;
+		}
+	}
+	if (Total == 0 || CVarOn.GetValueOnGameThread() == 0)
+	{
+		Bursts.Reset();
+		return;
+	}
+	UNiagaraDataChannelWriter* Writer = UNiagaraDataChannelLibrary::WriteToNiagaraDataChannel(World, Channel, FNiagaraDataChannelSearchParameters(Bursts[0].At), Total, false, true, true, TEXT("VLNinja"));
+	if (!Writer)
+	{
+		Bursts.Reset();
+		return;
+	}
+	static const FName NamePosition(TEXT("Position")), NamePrevious(TEXT("PositionPrevious")), NameVelocity(TEXT("VelocityAndSize"));
+	// a point slows as it goes: thrown at speed s, after t seconds it is s (1 - e^-kt) / k out and moves at s e^-kt
+	const float Drag = 4.f;
+	auto Out = [Drag](float T) { return (1.f - FMath::Exp(-Drag * FMath::Max(T, 0.f))) / Drag; };
+	int32 Index = 0;
+	for (FBurst& B : Bursts)
+	{
+		FRandomStream Rand(B.Seed);
+		FVector X, Y;
+		B.Along.FindBestAxisVectors(X, Y);
+		const float Speed = Set->BurstSpeed * B.Size;
+		const float Now = B.Age + Dt;
+		for (int32 k = 0; k < B.Count; ++k)
+		{
+			// (the same throw for a point every frame: its direction and speed come from the burst's seed)
+			const float Turn = Rand.FRandRange(0.f, 2.f * UE_PI);
+			const bool bUp = Rand.FRand() < B.UpShare;
+			const float Lift = bUp ? FMath::DegreesToRadians(Rand.FRandRange(52.f, 88.f)) : FMath::DegreesToRadians(Rand.FRandRange(3.f, 24.f));
+			const FVector Flat = X * FMath::Cos(Turn) + Y * FMath::Sin(Turn);
+			const FVector Dir = Flat * FMath::Cos(Lift) + B.Along * FMath::Sin(Lift);
+			const float S = Speed * Rand.FRandRange(0.35f, 1.f) * (bUp ? 0.8f : 1.f);
+			const FVector Start = B.At + Flat * Rand.FRandRange(0.f, 30.f * B.Size);
+			const FVector Pos = Start + Dir * (S * Out(Now)), Prev = Start + Dir * (S * Out(B.Age));
+			const FVector Vel = Dir * (S * FMath::Exp(-Drag * Now));
+			if (bChannelPositions)
+			{
+				Writer->WritePosition(NamePosition, Index, Pos);
+				Writer->WritePosition(NamePrevious, Index, Prev);
+			}
+			else
+			{
+				Writer->WriteVector(NamePosition, Index, Pos);
+				Writer->WriteVector(NamePrevious, Index, Prev);
+			}
+			Writer->WriteVector4(NameVelocity, Index, FVector4(Vel.X, Vel.Y, Vel.Z, Set->BurstPointSize * FMath::Sqrt(B.Size)));
+			++Index;
+		}
+		B.Age = Now;
+	}
+	PointsWritten += Index;
 }
 
 UMaterialInstanceDynamic* UVLNinja::OutputMaterial(const FSim& S) const
@@ -604,6 +771,69 @@ void UVLNinja::Tint(int32 Handle, const FLinearColor& Dense, const FLinearColor&
 		M->SetVectorParameterValue(TEXT("Color 1"), Dense * K);
 		M->SetVectorParameterValue(TEXT("Color 2"), Thin * K);
 	}
+}
+
+FString UVLNinja::Probe() const
+{
+	// what each running simulation holds: its velocity + density target read back (B is the fluid's density)
+	FString Out;
+	for (const FSim& S : Sims)
+	{
+		const UNiagaraComponent* C = S.Handle != 0 ? S.Comp.Get() : nullptr;
+		if (!C)
+		{
+			continue;
+		}
+		const FObjectProperty* P = CastField<FObjectProperty>(C->GetClass()->FindPropertyByName(TEXT("RT_VelocityDensity")));
+		UTextureRenderTarget2D* RT = P ? Cast<UTextureRenderTarget2D>(P->GetObjectPropertyValue_InContainer(C)) : nullptr;
+		FTextureRenderTargetResource* Res = RT ? RT->GameThread_GetRenderTargetResource() : nullptr;
+		TArray<FFloat16Color> Px;
+		if (!Res || !Res->ReadFloat16Pixels(Px) || Px.Num() == 0)
+		{
+			Out += FString::Printf(TEXT(" [%s #%d: no target]"), *S.Name.ToString(), S.Handle);
+			continue;
+		}
+		int32 Dense = 0;
+		float Most = 0.f;
+		double Sum = 0.0;
+		for (const FFloat16Color& X : Px)
+		{
+			const float D = X.B.GetFloat();
+			Dense += D > 0.02f ? 1 : 0;
+			Most = FMath::Max(Most, D);
+			Sum += D;
+		}
+		FVector Where = FVector::ZeroVector;
+		ReadVector(C, TEXT("SimulationPosition"), Where);
+		Out += FString::Printf(TEXT(" [%s #%d at %s, %.1f s left: %d x %d, %.1f%% of its texels hold fluid, the densest %.2f, mean %.4f; the Blueprint's SimulationPosition %s]"), *S.Name.ToString(), S.Handle,
+			S.Actor.IsValid() ? *S.Actor->GetActorLocation().ToCompactString() : TEXT("?"), S.Left, RT->SizeX, RT->SizeY, 100.f * float(Dense) / float(Px.Num()), Most, float(Sum / double(Px.Num())),
+			*Where.ToCompactString());
+	}
+	return Out.IsEmpty() ? FString(TEXT(" nothing runs")) : Out;
+}
+
+int32 UVLNinja::CallOnRunning(FName Name, const FString& Function)
+{
+	int32 Done = 0;
+	for (const FSim& S : Sims)
+	{
+		UNiagaraComponent* C = (S.Name == Name && S.Handle != 0) ? S.Comp.Get() : nullptr;
+		if (!C)
+		{
+			continue;
+		}
+		if (Function.Equals(TEXT("reinit"), ESearchCase::IgnoreCase))
+		{
+			C->ReinitializeSystem();
+			++Done;
+		}
+		else if (UFunction* F = C->FindFunction(FName(*Function)); F && F->NumParms == 0)
+		{
+			C->ProcessEvent(F, nullptr);
+			++Done;
+		}
+	}
+	return Done;
 }
 
 int32 UVLNinja::SetProperty(FName Name, const FString& Property, const FString& Value)
@@ -650,10 +880,93 @@ bool UVLNinja::Impact(const FVector& At, const FVector& Normal, EVLNinjaSurface 
 		Tint(Handle, Dust.Dense, Dust.Thin);        // (a burst that joins one already in the air takes that one's colour)
 	}
 	// the burst itself: once, or twice a little apart for a great stone
-	// the burst along the ground, and a smaller one thrown up out of it
-	Source(EVLNinjaSrc::Burst, At + N * 40.f, 0.f, Size, Amount);
-	Source(EVLNinjaSrc::Puff, At + N * 30.f, 0.f, Size * 0.8f, Amount * 0.7f);
+	// the burst itself: most of it out over the surface, a third thrown up
+	Burst(At + N * 35.f, N, Size, Amount, 0.35f);
 	return true;
+}
+
+bool UVLNinja::Collapse(const FVector& Foot, const FVector2D& HalfSize, float Height, float Yaw, EVLNinjaSurface Surface)
+{
+	if (!IsOn())
+	{
+		return false;
+	}
+	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+	const FVLNinjaDust Dust = Set->Surfaces.IsValidIndex(int32(Surface)) ? Set->Surfaces[int32(Surface)] : FVLNinjaDust();
+	const float Amount = Set->CollapseAmount * Dust.Amount;
+	if (Amount <= 0.02f)
+	{
+		return false;
+	}
+	const float Seconds = Set->CollapseSeconds * Dust.Linger;
+	// the dust that rolls out: flat over the ground round the foot, a hand over it
+	bool bJoined = false;
+	const int32 Ground = Show(EVLNinjaSim::GroundDust, Foot + FVector(0.f, 0.f, 45.f), Seconds, &bJoined);
+	if (Ground == 0)
+	{
+		++CollapsesRefused;
+		return false;
+	}
+	if (!bJoined)
+	{
+		Tint(Ground, Dust.Dense, Dust.Thin);
+	}
+	// thrown out from the middle of each wall (inside the walls it would be hidden by them), kept inside the
+	// simulation's area whatever the building's size
+	const FSim* G = Find(Ground);
+	const float Most = G ? float(G->Extent.X) * 0.62f : 450.f;
+	const FRotator Turn(0.f, Yaw, 0.f);
+	const float X = FMath::Min(float(HalfSize.X) + 40.f, Most), Y = FMath::Min(float(HalfSize.Y) + 40.f, Most);
+	for (const FVector& Side : { FVector(X, 0.f, 0.f), FVector(-X, 0.f, 0.f), FVector(0.f, Y, 0.f), FVector(0.f, -Y, 0.f) })
+	{
+		Burst(Foot + Turn.RotateVector(Side) + FVector(0.f, 0.f, 50.f), FVector::UpVector, 1.5f, Amount * 0.8f, 0.1f);
+	}
+	// and the cloud that rises over the rubble (if a simulation is free for it: the ground's dust alone is enough)
+	const int32 Air = Show(EVLNinjaSim::Dust, Foot + FVector(0.f, 0.f, FMath::Clamp(Height * 0.45f, 250.f, 520.f)), Seconds * 0.8f, &bJoined);
+	if (Air != 0)
+	{
+		if (!bJoined)
+		{
+			Tint(Air, Dust.Dense, Dust.Thin);
+		}
+		Burst(Foot + FVector(0.f, 0.f, 80.f), FVector::UpVector, 1.3f, Amount * 1.4f, 0.8f);
+	}
+	++Collapses;
+	return true;
+}
+
+void UVLNinja::Debris(const FVector& At, float Size, EVLNinjaSurface Surface)
+{
+	if (!IsOn())
+	{
+		return;
+	}
+	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+	const float Amount = Set->DebrisAmount * (Set->Surfaces.IsValidIndex(int32(Surface)) ? Set->Surfaces[int32(Surface)].Amount : 1.f);
+	if (Amount <= 0.02f)
+	{
+		return;
+	}
+	// only into dust that is already simulated there (the collapse's): a fragment starts no simulation of its own
+	const bool bThere = Sims.ContainsByPredicate([&At](const FSim& S)
+	{
+		const AActor* A = S.Actor.Get();
+		if (S.Handle == 0 || !A || (S.Kind != EVLNinjaSim::GroundDust && S.Kind != EVLNinjaSim::Dust))
+		{
+			return false;
+		}
+		const FVector D = (At - A->GetActorLocation()).GetAbs();
+		return D.X < S.Extent.X * 0.9f && D.Y < S.Extent.Y * 0.9f && D.Z < (S.bCameraFacing ? float(S.Extent.X) : 400.f);
+	});
+	if (!bThere || DebrisTokens < 1.f)
+	{
+		++DebrisLeftOut;
+		return;
+	}
+	DebrisTokens -= 1.f;
+	++DebrisShown;
+	const float Big = FMath::Clamp(Size, 0.4f, 2.f);
+	Burst(At + FVector(0.f, 0.f, 25.f), FVector::UpVector, 0.7f * Big, 0.5f * Amount * Big, 0.15f);
 }
 
 int32 UVLNinja::StartFire(const FVector& At, float Size, bool bFlames)
@@ -730,14 +1043,14 @@ void UVLNinja::StopFire(int32& Fire)
 	}
 	// what is in the air thins out and drifts off before the containers are free again (another fire in the same
 	// container keeps it for itself: Tick)
-	const float Fade = GetDefault<UVLNinjaSettings>()->SmokeFade;
+	const float Fade = FMath::Max(GetDefault<UVLNinjaSettings>()->SmokeFade, FadeSeconds);
 	if (FSim* S = Find(F.Smoke))
 	{
 		S->Left = Fade;
 	}
 	if (FSim* S = Find(F.Flame))
 	{
-		S->Left = FMath::Min(Fade, 2.5f);
+		S->Left = FadeSeconds;
 	}
 }
 
@@ -784,6 +1097,7 @@ void UVLNinja::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+	DebrisTokens = FMath::Min(DebrisTokens + DeltaSeconds * float(GetDefault<UVLNinjaSettings>()->DebrisPerSecond), 6.f);
 	// the fires against the budget and the reach, twice a second: one the camera has left behind is let go, and with
 	// more running than the view allows (the camera went from the overhead view to the hero's) the farthest are
 	CullClock -= DeltaSeconds;
@@ -831,6 +1145,13 @@ void UVLNinja::Tick(float DeltaSeconds)
 	{
 		if (S.Handle != 0)
 		{
+			// its last seconds: the fluid thins out by itself (and thickens again if the container is kept after all)
+			const bool bFade = S.Left <= FadeSeconds;
+			if (bFade != S.bFading)
+			{
+				S.bFading = bFade;
+				WriteNumber(S.Comp.Get(), TEXT("DensityAccumulation"), bFade ? FMath::Min(S.Accumulation, FadeAccumulation) : S.Accumulation);
+			}
 			S.Left -= DeltaSeconds;
 			if (S.Left <= 0.f || !S.Actor.IsValid())
 			{
@@ -865,8 +1186,8 @@ void UVLNinja::LogStats() const
 	FVector EyeAt = FVector::ZeroVector;
 	bool bOnFoot = false;
 	Eye(EyeAt, bOnFoot);
-	UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %d container(s) pooled, %d running now (most %d), budget %d (%s view; %d kept for bursts), reach %.0f m; fires %d burning, %d started, %d refused, %d let go (out of reach or over the budget)"), Sims.Num(), NumRunning(), MostRunning, Budget(bOnFoot),
-		bOnFoot ? TEXT("the on-foot") : TEXT("the overhead"), GetDefault<UVLNinjaSettings>()->KeptForBursts, GetDefault<UVLNinjaSettings>()->Distance * CVarDistance.GetValueOnGameThread(), Fires.Num(), FiresStarted, FiresRefused, FiresDropped);
+	UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %d container(s) pooled, %d running now (most %d), budget %d (%s view; %d kept for bursts), reach %.0f m; fires %d burning, %d started, %d refused, %d let go (out of reach or over the budget); collapses %d shown, %d refused; fragments' dust %d shown, %d left out; bursts %d (%d points written, %d being written now)"), Sims.Num(), NumRunning(), MostRunning, Budget(bOnFoot),
+		bOnFoot ? TEXT("the on-foot") : TEXT("the overhead"), GetDefault<UVLNinjaSettings>()->KeptForBursts, GetDefault<UVLNinjaSettings>()->Distance * CVarDistance.GetValueOnGameThread(), Fires.Num(), FiresStarted, FiresRefused, FiresDropped, Collapses, CollapsesRefused, DebrisShown, DebrisLeftOut, BurstsWritten, PointsWritten, Bursts.Num());
 	for (int32 k = 0; k < int32(EVLNinjaSim::Count); ++k)
 	{
 		int32 Have = 0, Busy = 0;

@@ -49,15 +49,18 @@ SETUPS = dict(
     Dust=dict(level="Fire_Smoke_Explosive", actor="BonfireSmoke2", at=(6000, 0, 0), mat="MI_VLNinja_Dust", pool=3,
               props=dict(TraceMeshSize=unreal.Vector(10, 10, 10), InteractionVolumeSize=unreal.Vector(10, 10, 10)),
               comp=dict(SVolumeRender=False, ForceHideVisualizationMesh=False, ResolutionX=256, ResolutionY=256, ComponentActivatedByPawnProximity=False,
-                        ExtentsXYZ=unreal.Vector(10, 10, 10), DirectVelocityZ=0.06, DensityAccumulation=0.992, SimSpeed=0.7,
-                        ParticleBrushSize=0.7, BrushStrength=0.14)),
+                        ExtentsXYZ=unreal.Vector(10, 10, 10), DirectVelocityZ=0.06, DensityAccumulation=1.02, SimSpeed=0.7,
+                        ParticleBrushSize=1.2, BrushStrength=0.3)),
     # dust rolling out over the ground, flat, 15 m: the same column laid down (tried and left: stage 16's ground smoke)
     GroundDust=dict(level="Fire_Smoke_Explosive", actor="BonfireSmoke2", at=(9000, 0, 0), mat="MI_VLNinja_GroundDust", pool=2,
                     props=dict(TraceMeshSize=unreal.Vector(15, 15, 2), InteractionVolumeSize=unreal.Vector(15, 15, 2)),
                     comp=dict(SVolumeRender=False, ForceHideVisualizationMesh=False, ResolutionX=384, ResolutionY=384, ComponentActivatedByPawnProximity=False,
                               ExtentsXYZ=unreal.Vector(15, 15, 2), CameraFacing=False, DirectVelocityZ=0.0, DirectVelocityInWorldSpace=False,
-                              DensityAccumulation=0.992)),
+                              DensityAccumulation=1.02)),
 )
+# HOW LONG DUST HANGS is DensityAccumulation, and it is touchy (measured 2026-12-09 with `vl.Ninja probe`, one burst
+# into the 10 m dust container): 1.0 and below, the dust is gone in three seconds; 1.02, it spreads and halves in
+# about seven; 1.04 and above, it feeds on itself and fills the container. Keep it between 1.01 and 1.025.
 # every template: it runs wherever the game puts it, never waiting for a pawn to come near
 ALWAYS_ACTOR = dict(SimActivatedByPawnProximity=False, ShowTraceMeshInEditor=False, ShowInteractionVolumeInEditor=False)
 ALWAYS_COMP = dict(DataChannelPointReaderEnabled=True)

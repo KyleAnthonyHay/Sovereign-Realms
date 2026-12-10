@@ -1,0 +1,355 @@
+{
+ "name": "SM_Castle",
+ "source": "SM_Castle.gltf",
+ "size": [
+  5.5,
+  5.5,
+  5.5
+ ],
+ "asked": 4.0,
+ "fragments": [
+  {
+   "name": "SM_Castle_GrdBase",
+   "falls": false,
+   "triangles": 4146,
+   "caps": 0,
+   "bounds": [
+    [
+     -7.0,
+     -5.5,
+     0.0
+    ],
+    [
+     7.0,
+     5.5,
+     2.0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd1",
+   "falls": true,
+   "triangles": 18608,
+   "caps": 39,
+   "bounds": [
+    [
+     -7.0,
+     -5.5,
+     0.0
+    ],
+    [
+     -1.5,
+     0.0,
+     5.5
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd2",
+   "falls": true,
+   "triangles": 15210,
+   "caps": 34,
+   "bounds": [
+    [
+     -7.0,
+     0.0,
+     0.0
+    ],
+    [
+     -1.5,
+     5.5,
+     5.5
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd3",
+   "falls": true,
+   "triangles": 15826,
+   "caps": 30,
+   "bounds": [
+    [
+     -1.5,
+     -5.375,
+     0.0
+    ],
+    [
+     4.0,
+     -1.5,
+     5.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd4",
+   "falls": true,
+   "triangles": 7760,
+   "caps": 20,
+   "bounds": [
+    [
+     -1.5,
+     3.125,
+     0.0
+    ],
+    [
+     4.0,
+     5.5,
+     5.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd5",
+   "falls": true,
+   "triangles": 9340,
+   "caps": 23,
+   "bounds": [
+    [
+     4.0,
+     -5.0,
+     0.0
+    ],
+    [
+     6.5,
+     0.0,
+     5.5
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd6",
+   "falls": true,
+   "triangles": 8144,
+   "caps": 22,
+   "bounds": [
+    [
+     4.0,
+     0.0,
+     0.0
+    ],
+    [
+     6.5,
+     5.5,
+     5.5
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd7",
+   "falls": true,
+   "triangles": 5090,
+   "caps": 24,
+   "bounds": [
+    [
+     -5.75,
+     -4.25,
+     5.5
+    ],
+    [
+     -1.5,
+     0.0,
+     9.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd8",
+   "falls": true,
+   "triangles": 6548,
+   "caps": 24,
+   "bounds": [
+    [
+     -5.875,
+     0.0,
+     5.5
+    ],
+    [
+     -1.5,
+     5.5,
+     9.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd9",
+   "falls": true,
+   "triangles": 10898,
+   "caps": 41,
+   "bounds": [
+    [
+     -1.5,
+     -4.25,
+     5.5
+    ],
+    [
+     4.0,
+     0.0,
+     11.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd10",
+   "falls": true,
+   "triangles": 7054,
+   "caps": 31,
+   "bounds": [
+    [
+     -1.5,
+     0.0,
+     5.5
+    ],
+    [
+     4.0,
+     5.375,
+     9.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd11",
+   "falls": true,
+   "triangles": 1988,
+   "caps": 17,
+   "bounds": [
+    [
+     4.0,
+     -4.0,
+     5.5
+    ],
+    [
+     5.875,
+     0.0,
+     6.625
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd12",
+   "falls": true,
+   "triangles": 3526,
+   "caps": 17,
+   "bounds": [
+    [
+     4.0,
+     0.0,
+     5.5
+    ],
+    [
+     5.75,
+     5.5,
+     8.25
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Castle_Grd13",
+   "falls": true,
+   "triangles": 2578,
+   "caps": 6,
+   "bounds": [
+    [
+     -0.25,
+     -1.5,
+     11.0
+    ],
+    [
+     2.875,
+     -1.0,
+     11.875
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     2
+    ]
+   ]
+  }
+ ]
+}

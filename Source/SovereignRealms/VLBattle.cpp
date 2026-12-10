@@ -1546,7 +1546,10 @@ void UVLBattle::TickCollapse(float Dt)
 		B.Collapse += Dt;
 		FVector Origin, Extent;
 		A->GetActorBounds(true, Origin, Extent);
-		const float T = FMath::Clamp(B.Collapse / 2.6f, 0.f, 1.f);
+		// (2.6 s; on a second-generation map a building that has grid fragments takes a little longer: they fall, lie
+		// as rubble a moment and are going under as the footprint is given back. The same on every machine of a
+		// match: it goes by the map and the building's mesh, not by what this machine shows)
+		const float T = FMath::Clamp(B.Collapse / (Breakup ? Breakup->CollapseSeconds(A) : 2.6f), 0.f, 1.f);
 		const float Sink = (B.Rest.Z - (Origin.Z - Extent.Z)) + Extent.Z * 2.f;
 		const FVector Shake(FMath::Sin(B.Collapse * 47.f) * 8.f * (1.f - T), FMath::Cos(B.Collapse * 39.f) * 8.f * (1.f - T), 0.f);
 		if (!bSections)

@@ -1,0 +1,280 @@
+{
+ "name": "SM_Farmstead_A",
+ "source": "SM_Farmstead_A.gltf",
+ "size": [
+  4.0,
+  4.0,
+  4.0
+ ],
+ "asked": 2.5,
+ "fragments": [
+  {
+   "name": "SM_Farmstead_A_GrdBase",
+   "falls": false,
+   "triangles": 70878,
+   "caps": 0,
+   "bounds": [
+    [
+     -11.5,
+     -9.875,
+     0.0
+    ],
+    [
+     11.5,
+     9.0,
+     2.25
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd1",
+   "falls": true,
+   "triangles": 4628,
+   "caps": 19,
+   "bounds": [
+    [
+     -0.5,
+     1.55,
+     0.0
+    ],
+    [
+     3.5,
+     5.5,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd2",
+   "falls": true,
+   "triangles": 5514,
+   "caps": 20,
+   "bounds": [
+    [
+     -3.875,
+     2.0,
+     0.0
+    ],
+    [
+     -0.5,
+     5.5,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd3",
+   "falls": true,
+   "triangles": 5210,
+   "caps": 22,
+   "bounds": [
+    [
+     -4.5,
+     5.5,
+     0.0
+    ],
+    [
+     -0.5,
+     8.625,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd4",
+   "falls": true,
+   "triangles": 5158,
+   "caps": 26,
+   "bounds": [
+    [
+     -0.5,
+     5.5,
+     0.0
+    ],
+    [
+     3.5,
+     8.625,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd5",
+   "falls": true,
+   "triangles": 2328,
+   "caps": 9,
+   "bounds": [
+    [
+     3.475,
+     1.55,
+     0.0
+    ],
+    [
+     4.55,
+     5.5,
+     3.625
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd6",
+   "falls": true,
+   "triangles": 2372,
+   "caps": 12,
+   "bounds": [
+    [
+     3.5,
+     5.5,
+     0.0
+    ],
+    [
+     5.95,
+     8.625,
+     3.625
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd7",
+   "falls": true,
+   "triangles": 3838,
+   "caps": 15,
+   "bounds": [
+    [
+     -3.375,
+     2.125,
+     4.0
+    ],
+    [
+     -0.5,
+     5.5,
+     6.625
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd8",
+   "falls": true,
+   "triangles": 2584,
+   "caps": 11,
+   "bounds": [
+    [
+     -3.375,
+     5.5,
+     4.0
+    ],
+    [
+     -0.5,
+     8.25,
+     6.625
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd9",
+   "falls": true,
+   "triangles": 4762,
+   "caps": 17,
+   "bounds": [
+    [
+     -0.5,
+     2.125,
+     4.0
+    ],
+    [
+     3.375,
+     5.5,
+     7.375
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Farmstead_A_Grd10",
+   "falls": true,
+   "triangles": 4072,
+   "caps": 15,
+   "bounds": [
+    [
+     -0.5,
+     5.5,
+     4.0
+    ],
+    [
+     3.375,
+     8.25,
+     7.375
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  }
+ ]
+}

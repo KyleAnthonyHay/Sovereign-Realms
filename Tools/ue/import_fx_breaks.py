@@ -7,6 +7,8 @@
                                                               collision: the game gives each section a box)
 ONLY: building mesh names (SM_Castle) whose sections to import; without it, all of them. Sections of a building that
 are no longer in Saved/FXBreak (it is cut into fewer now) are deleted from the project.
+KIND='Grd' before exec: the grid fragments of Tools/fx/building_grid.py instead (<mesh>_GrdBase, <mesh>_Grd<n>): the
+second-generation maps' collapse. Default 'Brk': the sections.
 """
 import glob
 import os
@@ -19,6 +21,7 @@ SRC = os.path.join(ROOT, "Saved", "FXBreak")
 DEST = "/Game/FX/vfx/Break"
 MAT_DIR = "/Game/Voxel/Materials"
 ONLY = globals().get("ONLY")
+KIND = globals().get("KIND", "Brk")
 eal = unreal.EditorAssetLibrary
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 
@@ -46,12 +49,12 @@ def pipeline():
 
 
 def building_of(name):
-    m = re.match(r"(.+)_Brk(Base|\d+)$", name)
+    m = re.match(r"(.+)_%s(Base|\d+)$" % KIND, name)
     return m.group(1) if m else None
 
 
 def main():
-    paths = [p for p in sorted(glob.glob(os.path.join(SRC, "*_Brk*.gltf")))
+    paths = [p for p in sorted(glob.glob(os.path.join(SRC, "*_%s*.gltf" % KIND)))
              if building_of(os.path.splitext(os.path.basename(p))[0]) and (not ONLY or building_of(os.path.splitext(os.path.basename(p))[0]) in ONLY)]
     names = set(os.path.splitext(os.path.basename(p))[0] for p in paths)
     n = 0

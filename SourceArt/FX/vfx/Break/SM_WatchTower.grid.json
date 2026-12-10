@@ -1,0 +1,394 @@
+{
+ "name": "SM_WatchTower",
+ "source": "SM_WatchTower.gltf",
+ "size": [
+  5.5,
+  5.5,
+  6.0
+ ],
+ "asked": [
+  3.0,
+  3.0,
+  3.5
+ ],
+ "fragments": [
+  {
+   "name": "SM_WatchTower_GrdBase",
+   "falls": false,
+   "triangles": 5826,
+   "caps": 0,
+   "bounds": [
+    [
+     -5.5,
+     -7.25,
+     0.0
+    ],
+    [
+     5.375,
+     5.5,
+     1.875
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd1",
+   "falls": true,
+   "triangles": 13614,
+   "caps": 35,
+   "bounds": [
+    [
+     -5.5,
+     -5.5,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     6.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd2",
+   "falls": true,
+   "triangles": 9840,
+   "caps": 25,
+   "bounds": [
+    [
+     -5.5,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     4.875,
+     6.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd3",
+   "falls": true,
+   "triangles": 13244,
+   "caps": 33,
+   "bounds": [
+    [
+     0.0,
+     -5.5,
+     0.0
+    ],
+    [
+     4.875,
+     0.0,
+     6.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd4",
+   "falls": true,
+   "triangles": 9840,
+   "caps": 26,
+   "bounds": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     4.75,
+     5.5,
+     6.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd5",
+   "falls": true,
+   "triangles": 10694,
+   "caps": 40,
+   "bounds": [
+    [
+     -4.375,
+     -4.375,
+     6.0
+    ],
+    [
+     0.0,
+     0.0,
+     12.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd6",
+   "falls": true,
+   "triangles": 10398,
+   "caps": 40,
+   "bounds": [
+    [
+     -4.375,
+     0.0,
+     6.0
+    ],
+    [
+     0.0,
+     4.375,
+     12.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd7",
+   "falls": true,
+   "triangles": 10268,
+   "caps": 36,
+   "bounds": [
+    [
+     0.0,
+     0.0,
+     6.0
+    ],
+    [
+     4.375,
+     4.375,
+     12.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd8",
+   "falls": true,
+   "triangles": 10670,
+   "caps": 37,
+   "bounds": [
+    [
+     0.0,
+     -4.375,
+     6.0
+    ],
+    [
+     4.375,
+     0.0,
+     12.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd9",
+   "falls": true,
+   "triangles": 4712,
+   "caps": 30,
+   "bounds": [
+    [
+     0.0,
+     -4.625,
+     12.0
+    ],
+    [
+     4.625,
+     0.0,
+     18.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd10",
+   "falls": true,
+   "triangles": 4534,
+   "caps": 25,
+   "bounds": [
+    [
+     0.0,
+     0.0,
+     12.0
+    ],
+    [
+     4.625,
+     4.625,
+     18.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd11",
+   "falls": true,
+   "triangles": 4780,
+   "caps": 32,
+   "bounds": [
+    [
+     -4.625,
+     -4.625,
+     12.0
+    ],
+    [
+     0.0,
+     0.25,
+     20.625
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     2
+    ],
+    [
+     0,
+     0,
+     3
+    ],
+    [
+     0,
+     1,
+     3
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd12",
+   "falls": true,
+   "triangles": 4532,
+   "caps": 24,
+   "bounds": [
+    [
+     -4.625,
+     0.0,
+     12.0
+    ],
+    [
+     0.0,
+     4.625,
+     18.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd13",
+   "falls": true,
+   "triangles": 1904,
+   "caps": 12,
+   "bounds": [
+    [
+     0.0,
+     -0.25,
+     18.0
+    ],
+    [
+     2.625,
+     0.0,
+     20.625
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     3
+    ]
+   ]
+  },
+  {
+   "name": "SM_WatchTower_Grd14",
+   "falls": true,
+   "triangles": 2406,
+   "caps": 11,
+   "bounds": [
+    [
+     0.0,
+     -0.0312,
+     18.0
+    ],
+    [
+     2.125,
+     0.25,
+     20.625
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     3
+    ]
+   ]
+  }
+ ]
+}

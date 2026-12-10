@@ -5,6 +5,7 @@
 #include "VLBattle.h"
 #include "VLFX.h"
 #include "VLGrid.h"
+#include "VLMaps.h"
 #include "VLNinja.h"
 #include "NiagaraComponent.h"
 #include "Components/BoxComponent.h"
@@ -23,6 +24,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "Materials/MaterialInterface.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 
 namespace
 {
@@ -32,6 +34,11 @@ namespace
 	TAutoConsoleVariable<float> CVarBreakDistance(TEXT("vl.FX.Break.Distance"), 30000.f, TEXT("a building farther than this from the camera (cm) slumps the old way: no sections, no bodies"));
 	TAutoConsoleVariable<float> CVarBreakSeconds(TEXT("vl.FX.Break.Seconds"), 3.2f, TEXT("the longest a falling section stays a rigid body before it sinks into the ground"));
 	TAutoConsoleVariable<float> CVarBreakPush(TEXT("vl.FX.Break.Push"), 1.f, TEXT("scales the push the sections are thrown off with"));
+	// (2026-12-09, the second-generation maps: a building falls in the fragments Tools/fx/building_grid.py cut it into)
+	TAutoConsoleVariable<int32> CVarGrid(TEXT("vl.FX.Break.Grid"), 1, TEXT("1: on a second-generation map a destroyed building falls in its grid fragments (/Game/FX/vfx/Break/<mesh>_Grd*: Tools/fx/building_grid.py); 0: in its few sections, as everywhere else"));
+	TAutoConsoleVariable<int32> CVarGridBodies(TEXT("vl.FX.Break.Grid.MaxBodies"), 44, TEXT("grid fragments (rigid bodies) in the world at one time; a building that would go over it falls in its sections instead, or slumps"));
+	TAutoConsoleVariable<float> CVarGridPush(TEXT("vl.FX.Break.Grid.Push"), 1.f, TEXT("scales how hard the grid fragments are pushed outwards as they are let go (1: a crumble, not a blast)"));
+	TAutoConsoleVariable<float> CVarGridSeconds(TEXT("vl.FX.Break.Grid.Seconds"), 3.0f, TEXT("the longest a grid fragment stays a rigid body (it falls, tumbles and lies as rubble) before it sinks; the footprint is given back to the troops 0.6 s after that, the rubble then half under. Set it the same on every machine of a match"));
 	TAutoConsoleVariable<int32> CVarState(TEXT("vl.FX.State"), 1, TEXT("1: damaged buildings smoke (below vl.FX.State.Smoke of their health) and burn (below vl.FX.State.Fire); 0: none"));
 	TAutoConsoleVariable<float> CVarStateSmoke(TEXT("vl.FX.State.Smoke"), 0.66f, TEXT("a building below this share of its health smokes"));
 	TAutoConsoleVariable<float> CVarStateFire(TEXT("vl.FX.State.Fire"), 0.33f, TEXT("a building below this share of its health burns"));
@@ -176,6 +183,30 @@ const UVLDestruction::FBreakSet* UVLDestruction::SetFor(const UStaticMesh* Mesh)
 		}
 		Set.Falling.Add(M);
 	}
+	// its grid fragments (the second-generation maps): the same building cut by rule into a dozen or so blocks
+	if (VLMaps::IsSecondGen(GetWorld()))
+	{
+		auto LoadGrid = [this, &Name](const FString& Part) -> UStaticMesh*
+		{
+			const FString Asset = Name + TEXT("_Grd") + Part;
+			UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/FX/vfx/Break/%s.%s"), *Asset, *Asset), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (M)
+			{
+				KeptMeshes.AddUnique(M);
+			}
+			return M;
+		};
+		for (int32 i = 1; i <= 32; ++i)
+		{
+			UStaticMesh* M = LoadGrid(FString::FromInt(i));
+			if (!M)
+			{
+				break;
+			}
+			Set.Grid.Add(M);
+		}
+		Set.GridBase = Set.Grid.Num() > 0 ? LoadGrid(TEXT("Base")) : nullptr;
+	}
 	// where its smoke and its flames come from. The roofs: the upper sections (with one layer only, the sections
 	// themselves); the windows: the long walls of the lower sections
 	TArray<FBox> Boxes;
@@ -240,25 +271,40 @@ void UVLDestruction::Preload(const UStaticMesh* Mesh)
 	{
 		Parts.Add(FString::FromInt(i));
 	}
-	for (const FString& Part : Parts)
+	const bool bGrid = VLMaps::IsSecondGen(GetWorld());
+	for (const TCHAR* Kind : { TEXT("_Brk"), TEXT("_Grd") })
 	{
-		const FString Asset = Name + TEXT("_Brk") + Part;
-		const FString Package = TEXT("/Game/FX/vfx/Break/") + Asset;
-		if (!FPackageName::DoesPackageExist(Package))
+		if (Kind[1] == TEXT('G'))
 		{
-			if (Part != TEXT("Base"))
+			if (!bGrid)
 			{
 				break;
 			}
-			continue;
-		}
-		LoadPackageAsync(Package, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, Asset](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type)
-		{
-			if (UStaticMesh* M = Loaded ? FindObject<UStaticMesh>(Loaded, *Asset) : nullptr)
+			for (int32 i = 9; i <= 32; ++i)
 			{
-				KeptMeshes.AddUnique(M);
+				Parts.Add(FString::FromInt(i));
 			}
-		}));
+		}
+		for (const FString& Part : Parts)
+		{
+			const FString Asset = Name + Kind + Part;
+			const FString Package = TEXT("/Game/FX/vfx/Break/") + Asset;
+			if (!FPackageName::DoesPackageExist(Package))
+			{
+				if (Part != TEXT("Base"))
+				{
+					break;
+				}
+				continue;
+			}
+			LoadPackageAsync(Package, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, Asset](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type)
+			{
+				if (UStaticMesh* M = Loaded ? FindObject<UStaticMesh>(Loaded, *Asset) : nullptr)
+				{
+					KeptMeshes.AddUnique(M);
+				}
+			}));
+		}
 	}
 }
 
@@ -274,6 +320,10 @@ AActor* UVLDestruction::TakeChunkActor(UBoxComponent*& OutBox, UStaticMeshCompon
 			OutMesh = A->FindComponentByClass<UStaticMeshComponent>();
 			if (OutBox && OutMesh)
 			{
+				// (as it was made: a grid fragment that went under had let go of the ground, and slid on rubble's own surface)
+				OutBox->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+				OutBox->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+				OutBox->SetPhysMaterialOverride(nullptr);
 				return A;
 			}
 			A->Destroy();
@@ -334,6 +384,22 @@ int32 UVLDestruction::NumBodies() const
 	return N;
 }
 
+float UVLDestruction::CollapseSeconds(const AActor* Building)
+{
+	const UStaticMeshComponent* Comp = BuildingMesh(Building);
+	const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+	if (!Mesh || CVarGrid.GetValueOnGameThread() == 0 || CVarBreak.GetValueOnGameThread() == 0 || !VLMaps::IsSecondGen(GetWorld()))
+	{
+		return 2.6f;
+	}
+	bool* Have = HasGrid.Find(Mesh->GetFName());
+	if (!Have)
+	{
+		Have = &HasGrid.Add(Mesh->GetFName(), FPackageName::DoesPackageExist(FString::Printf(TEXT("/Game/FX/vfx/Break/%s_Grd1"), *Mesh->GetName())));
+	}
+	return *Have ? FMath::Clamp(CVarGridSeconds.GetValueOnGameThread(), 1.5f, 8.f) + 0.6f : 2.6f;
+}
+
 bool UVLDestruction::Owns(const AActor* Building) const
 {
 	for (const FCollapse& C : Collapses)
@@ -381,18 +447,31 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 	{
 		Stands = Comp->GetStaticMesh()->GetBoundingBox();
 	}
+	// the grid fragments (a second-generation map, within their own budget of bodies), else its few sections
+	const bool bGrid = Set && Set->Grid.Num() > 0 && CVarGrid.GetValueOnGameThread() != 0 && Collapses.Num() < CVarBreakCollapses.GetValueOnGameThread()
+		&& NumBodies() + Set->Grid.Num() <= CVarGridBodies.GetValueOnGameThread();
+	const TArray<UStaticMesh*>& Pieces = bGrid ? Set->Grid : (Set ? Set->Falling : TArray<UStaticMesh*>());
+	UStaticMesh* BaseMesh = Set ? (bGrid ? Set->GridBase : Set->Base) : nullptr;
+	const EVLNinjaSurface Rubble = DustOf(B.Kind);
 	{
 		// (at the middle of each of its four walls, a little outside: dust inside the walls is hidden by them)
 		const FVector C = Stands.GetCenter(), S = Stands.GetSize();
 		const FVector Foot(C.X, C.Y, Stands.Min.Z + 50.f);
 		const FVector HalfX(S.X * 0.5f + 60.f, 0.f, 0.f), HalfY(0.f, S.Y * 0.5f + 60.f, 0.f);
-		for (const FVector& Side : { HalfX, -HalfX, HalfY, -HalfY })
+		// (the second-generation maps: the dust that rolls out is FluidNinja's, over the ground round the foot; where
+		// it has no simulation free, the sprite bursts as before)
+		UVLNinja* Ninja = UVLNinja::Get(this);
+		const FVector Scale3 = T.GetScale3D().GetAbs();
+		if (!Ninja || !Ninja->Collapse(T.TransformPosition(FVector(C.X, C.Y, Stands.Min.Z)), FVector2D(S.X * Scale3.X, S.Y * Scale3.Y) * 0.5f, float(S.Z * Scale3.Z), T.GetRotation().Rotator().Yaw, Rubble))
 		{
-			Fx->Burst(EVLFx::DustBurst, T.TransformPosition(Foot + Side));
+			for (const FVector& Side : { HalfX, -HalfX, HalfY, -HalfY })
+			{
+				Fx->Burst(EVLFx::DustBurst, T.TransformPosition(Foot + Side));
+			}
 		}
 	}
-	if (!Set || Set->Falling.Num() == 0 || Collapses.Num() >= CVarBreakCollapses.GetValueOnGameThread()
-		|| NumBodies() + Set->Falling.Num() > CVarBreakBodies.GetValueOnGameThread())
+	if (!Set || Pieces.Num() == 0 || Collapses.Num() >= CVarBreakCollapses.GetValueOnGameThread()
+		|| (!bGrid && NumBodies() + Pieces.Num() > CVarBreakBodies.GetValueOnGameThread()))
 	{
 		++Slumped;
 		return false;
@@ -424,17 +503,17 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 	const FVector Scale = T.GetScale3D();
 	float LowZ = BIG_NUMBER, HighZ = -BIG_NUMBER;
 	FVector Middle = FVector::ZeroVector;
-	for (const UStaticMesh* M : Set->Falling)
+	for (const UStaticMesh* M : Pieces)
 	{
 		const FVector C = M->GetBoundingBox().GetCenter();
 		LowZ = FMath::Min(LowZ, float(C.Z));
 		HighZ = FMath::Max(HighZ, float(C.Z));
-		Middle += C / float(Set->Falling.Num());
+		Middle += C / float(Pieces.Num());
 	}
-	const float Push = CVarBreakPush.GetValueOnGameThread();
+	const float Push = CVarBreakPush.GetValueOnGameThread() * (bGrid ? CVarGridPush.GetValueOnGameThread() : 1.f);
 	// (sections standing on each other, a tower's stages, have no "outward": they go over one way, this fall's)
 	const FVector OneWay = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-	for (UStaticMesh* M : Set->Falling)
+	for (UStaticMesh* M : Pieces)
 	{
 		UBoxComponent* Box = nullptr;
 		UStaticMeshComponent* Mesh = nullptr;
@@ -447,7 +526,20 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 		const FVector LC = LB.GetCenter();
 		Box->SetSimulatePhysics(false);
 		Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Box->SetBoxExtent(LB.GetExtent() * Scale.GetAbs() * 0.94f, false);
+		// (a grid fragment's box is a good deal smaller than the fragment: with room between them the blocks drop, slide
+		// and turn instead of standing as the wall they were; and they slide easily)
+		Box->SetBoxExtent(LB.GetExtent() * Scale.GetAbs() * (bGrid ? 0.8f : 0.94f), false);
+		if (bGrid)
+		{
+			if (!RubbleSurface)
+			{
+				RubbleSurface = NewObject<UPhysicalMaterial>(this, TEXT("VLRubble"), RF_Transient);
+				RubbleSurface->Friction = 0.22f;
+				RubbleSurface->StaticFriction = 0.22f;
+				RubbleSurface->Restitution = 0.12f;
+			}
+			Box->SetPhysMaterialOverride(RubbleSurface);
+		}
 		Chunk->SetActorTransform(FTransform(T.GetRotation(), T.TransformPosition(LC)), false, nullptr, ETeleportType::ResetPhysics);
 		Dress(Mesh, M);
 		Mesh->SetWorldTransform(T);
@@ -468,14 +560,33 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 			Out = OneWay.RotateAngleAxis(FMath::FRandRange(-25.f, 25.f), FVector::UpVector);
 		}
 		Out = Out.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-		C.Velocity = (Out * (110.f + 420.f * H + FMath::FRandRange(0.f, 80.f)) + FVector::UpVector * (40.f + 220.f * H * FMath::FRandRange(0.6f, 1.f))) * Push;
-		C.Spin = (FVector::CrossProduct(FVector::UpVector, Out) * (25.f + 100.f * H + FMath::FRandRange(0.f, 25.f)) + FMath::VRand() * 15.f) * Push;
-		C.Delay = H > 0.25f ? FMath::FRandRange(0.f, 0.12f) * (1.f + (1.f - H)) : 0.25f + FMath::FRandRange(0.f, 0.25f);
-		C.Life = H > 0.25f ? CVarBreakSeconds.GetValueOnGameThread() : FMath::Min(CVarBreakSeconds.GetValueOnGameThread(), 1.3f + FMath::FRandRange(0.f, 0.4f));
-		C.SinkSeconds = 1.4f;
+		if (bGrid)
+		{
+			// a crumble, from the top down: the highest fragments are let go first and pushed out a little, the ones
+			// under them a moment later with hardly a push (they drop where they stand), each with a tumble of its own.
+			// All of it is over, and the rubble going under, as the battle gives the footprint back (2.6 s)
+			const float Longest = FMath::Clamp(CVarGridSeconds.GetValueOnGameThread(), 1.5f, 8.f);
+			// (all of it gives way within a moment: a stack of blocks let go from the top down just stands. The foot
+			// is kicked out along the ground, so what is over it has nothing under it and comes down turning)
+			C.Velocity = (Out * (H < 0.34f ? FMath::FRandRange(330.f, 460.f) : 150.f + 170.f * H + FMath::FRandRange(0.f, 80.f)) + FVector::UpVector * (H > 0.5f ? FMath::FRandRange(-40.f, 60.f) : -30.f)) * Push;
+			C.Spin = (FVector::CrossProduct(FVector::UpVector, Out) * (45.f + 60.f * H + FMath::FRandRange(0.f, 40.f)) + FMath::VRand() * 30.f) * Push;
+			C.Delay = FMath::FRandRange(0.f, 0.1f) + 0.1f * H;
+			C.Life = FMath::Max(Longest - C.Delay - FMath::FRandRange(0.f, 0.3f), 1.2f);
+			C.SinkSeconds = 1.2f;
+			C.bGrid = true;
+			C.Dust = uint8(Rubble);
+		}
+		else
+		{
+			C.Velocity = (Out * (110.f + 420.f * H + FMath::FRandRange(0.f, 80.f)) + FVector::UpVector * (40.f + 220.f * H * FMath::FRandRange(0.6f, 1.f))) * Push;
+			C.Spin = (FVector::CrossProduct(FVector::UpVector, Out) * (25.f + 100.f * H + FMath::FRandRange(0.f, 25.f)) + FMath::VRand() * 15.f) * Push;
+			C.Delay = H > 0.25f ? FMath::FRandRange(0.f, 0.12f) * (1.f + (1.f - H)) : 0.25f + FMath::FRandRange(0.f, 0.25f);
+			C.Life = H > 0.25f ? CVarBreakSeconds.GetValueOnGameThread() : FMath::Min(CVarBreakSeconds.GetValueOnGameThread(), 1.3f + FMath::FRandRange(0.f, 0.4f));
+			C.SinkSeconds = 1.4f;
+		}
 		Chunks.Add(C);
 	}
-	if (Set->Base)
+	if (BaseMesh)
 	{
 		// what does not fall sinks into the ground, as the whole building did
 		UBoxComponent* Box = nullptr;
@@ -485,7 +596,7 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 			Box->SetSimulatePhysics(false);
 			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Chunk->SetActorTransform(T, false, nullptr, ETeleportType::ResetPhysics);
-			Dress(Mesh, Set->Base);
+			Dress(Mesh, BaseMesh);
 			Mesh->SetWorldTransform(T);
 			Chunk->SetActorHiddenInGame(false);
 			FChunk C;
@@ -496,7 +607,7 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 			C.bFalls = false;
 			C.Delay = 0.5f;
 			C.SinkSeconds = 2.0f;
-			C.Depth = float(Set->Base->GetBoundingBox().GetSize().Z * FMath::Abs(Scale.Z)) + 80.f;
+			C.Depth = float(BaseMesh->GetBoundingBox().GetSize().Z * FMath::Abs(Scale.Z)) + 80.f;
 			Chunks.Add(C);
 		}
 	}
@@ -504,6 +615,7 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 	Entry.Building = A;
 	Collapses.Add(Entry);
 	++Broken;
+	GridBroken += bGrid ? 1 : 0;
 	return true;
 }
 
@@ -585,17 +697,46 @@ void UVLDestruction::TickChunks(float Dt)
 			else
 			{
 				const float Loose = C.Age - C.Delay;
-				bSink = Loose >= C.Life || (Loose > 0.6f && !Box->RigidBodyIsAwake());
+				// (a section that has come to rest goes under at once; a grid fragment lies as rubble for its time)
+				bSink = Loose >= C.Life || (!C.bGrid && Loose > 0.6f && !Box->RigidBodyIsAwake());
+				if (C.bGrid && !C.bLanded && !bSink)
+				{
+					// the moment it strikes the ground: it was falling fast and now it is not. Its dust is FluidNinja's
+					const float Vz = float(Box->GetPhysicsLinearVelocity().Z);
+					if (C.LastVz < -220.f && Vz > -70.f)
+					{
+						C.bLanded = true;
+						if (UVLNinja* Ninja = UVLNinja::Get(this))
+						{
+							const FVector Under(Box->Bounds.Origin.X, Box->Bounds.Origin.Y, Box->Bounds.Origin.Z - Box->Bounds.BoxExtent.Z + 20.f);
+							Ninja->Debris(Under, float(Box->Bounds.SphereRadius) / 200.f, EVLNinjaSurface(C.Dust));
+						}
+					}
+					C.LastVz = Vz;
+				}
 			}
 			if (bSink)
 			{
 				C.Sink = 0.f;
-				if (C.bFalls)
+				if (C.bFalls && C.bGrid)
+				{
+					// a grid fragment lets go of the ground and of the others and falls through: whether it lay as rubble
+					// or was still coming down, it goes under the way it was moving, never stopped in the air
+					Box->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+					Box->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+					Box->WakeAllRigidBodies();
+					if (Fx && !(C.bLanded && UVLNinja::Get(this) && UVLNinja::Get(this)->IsOn()))
+					{
+						Fx->Burst(EVLFx::DustPuff, FVector(Box->Bounds.Origin.X, Box->Bounds.Origin.Y, Box->Bounds.Origin.Z - Box->Bounds.BoxExtent.Z + 30.f));
+					}
+				}
+				else if (C.bFalls)
 				{
 					Box->SetSimulatePhysics(false);
 					Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 					C.Depth = float(Box->Bounds.BoxExtent.Z) * 2.f + 60.f;
-					if (Fx)
+					// (a grid fragment's dust was thrown when it struck the ground: the fluid's, where there was a simulation)
+					if (Fx && !(C.bGrid && C.bLanded && UVLNinja::Get(this) && UVLNinja::Get(this)->IsOn()))
 					{
 						Fx->Burst(EVLFx::DustPuff, FVector(Box->Bounds.Origin.X, Box->Bounds.Origin.Y, Box->Bounds.Origin.Z - Box->Bounds.BoxExtent.Z + 30.f));
 					}
@@ -607,9 +748,17 @@ void UVLDestruction::TickChunks(float Dt)
 		{
 			C.Sink += Dt;
 			const float T = FMath::Clamp(C.Sink / FMath::Max(C.SinkSeconds, 0.1f), 0.f, 1.f);
-			A->SetActorLocation(C.SinkFrom - FVector(0.f, 0.f, C.Depth * T * T), false, nullptr, ETeleportType::TeleportPhysics);
+			if (!(C.bFalls && C.bGrid))
+			{
+				A->SetActorLocation(C.SinkFrom - FVector(0.f, 0.f, C.Depth * T * T), false, nullptr, ETeleportType::TeleportPhysics);
+			}
 			if (T >= 1.f)
 			{
+				if (C.bFalls && C.bGrid)
+				{
+					Box->SetSimulatePhysics(false);
+					Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
 				A->SetActorHiddenInGame(true);
 				if (UStaticMeshComponent* Mesh = C.Mesh.Get())
 				{
@@ -1531,8 +1680,8 @@ void UVLDestruction::LogStats() const
 	{
 		Sinking += C.Sink >= 0.f ? 1 : 0;
 	}
-	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %d building(s) falling in sections (%d bodies, %d section(s) sinking, %d actor(s) in the pool); since the map opened %d fell in sections, %d slumped; %d building(s) smoking or burning"),
-		Collapses.Num(), NumBodies(), Sinking, FreeActors.Num(), Broken, Slumped, Burning.Num());
+	UE_LOG(LogSovereignRealms, Log, TEXT("fx: %d building(s) falling in sections (%d bodies, %d section(s) sinking, %d actor(s) in the pool); since the map opened %d fell in sections (%d of them in grid fragments), %d slumped; %d building(s) smoking or burning"),
+		Collapses.Num(), NumBodies(), Sinking, FreeActors.Num(), Broken, GridBroken, Slumped, Burning.Num());
 	const FCost& F = Falling.Frames > 0 ? Falling : LastFall;
 	if (F.Frames > 0)
 	{

@@ -1,0 +1,265 @@
+{
+ "name": "SM_SiegeWorkshop",
+ "source": "SM_SiegeWorkshop.gltf",
+ "size": [
+  6.0,
+  6.0,
+  6.0
+ ],
+ "asked": 2.5,
+ "fragments": [
+  {
+   "name": "SM_SiegeWorkshop_GrdBase",
+   "falls": false,
+   "triangles": 29722,
+   "caps": 0,
+   "bounds": [
+    [
+     -8.95,
+     -7.15,
+     -0.125
+    ],
+    [
+     8.7875,
+     7.0,
+     2.75
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd1",
+   "falls": true,
+   "triangles": 18528,
+   "caps": 29,
+   "bounds": [
+    [
+     -8.0,
+     0.375,
+     -0.125
+    ],
+    [
+     -2.0,
+     5.5,
+     6.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd2",
+   "falls": true,
+   "triangles": 5038,
+   "caps": 16,
+   "bounds": [
+    [
+     -4.5,
+     5.375,
+     -0.125
+    ],
+    [
+     -2.0,
+     7.375,
+     6.375
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ],
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd3",
+   "falls": true,
+   "triangles": 24362,
+   "caps": 38,
+   "bounds": [
+    [
+     -2.0,
+     0.75,
+     -0.125
+    ],
+    [
+     4.0,
+     5.5,
+     6.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd4",
+   "falls": true,
+   "triangles": 10924,
+   "caps": 19,
+   "bounds": [
+    [
+     -2.0,
+     5.5,
+     0.0
+    ],
+    [
+     4.0,
+     7.0,
+     5.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd5",
+   "falls": true,
+   "triangles": 22128,
+   "caps": 26,
+   "bounds": [
+    [
+     4.0,
+     -0.5,
+     -0.125
+    ],
+    [
+     8.75,
+     5.5,
+     6.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd6",
+   "falls": true,
+   "triangles": 10540,
+   "caps": 12,
+   "bounds": [
+    [
+     4.0,
+     5.5,
+     0.0
+    ],
+    [
+     8.75,
+     7.375,
+     6.375
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     0
+    ],
+    [
+     2,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd7",
+   "falls": true,
+   "triangles": 2246,
+   "caps": 11,
+   "bounds": [
+    [
+     -7.5,
+     2.375,
+     6.0
+    ],
+    [
+     -2.0,
+     5.5,
+     7.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd8",
+   "falls": true,
+   "triangles": 2018,
+   "caps": 5,
+   "bounds": [
+    [
+     -2.0,
+     3.25,
+     6.0
+    ],
+    [
+     4.0,
+     4.75,
+     6.875
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_SiegeWorkshop_Grd9",
+   "falls": true,
+   "triangles": 2288,
+   "caps": 6,
+   "bounds": [
+    [
+     4.0,
+     2.375,
+     6.0
+    ],
+    [
+     8.75,
+     5.5,
+     7.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     1
+    ]
+   ]
+  }
+ ]
+}

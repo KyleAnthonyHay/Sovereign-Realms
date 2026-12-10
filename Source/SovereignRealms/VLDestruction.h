@@ -9,6 +9,7 @@ class UBoxComponent;
 class UDecalComponent;
 class UMaterialInterface;
 class UNiagaraComponent;
+class UPhysicalMaterial;
 class UStaticMesh;
 class UStaticMeshComponent;
 struct FVLBuildingState;
@@ -90,6 +91,10 @@ public:
 	/** The first frame of a building's collapse. True: its sections fall in its place (its own mesh is hidden and
 	 *  stays where it stands: the battle only runs its clock). False: the battle slumps it into the ground as before. */
 	bool BeginCollapse(const FVLBuildingState& B);
+	/** How long the battle's clock of a building's fall runs before its footprint is given back to the troops: 2.6 s,
+	 *  and on a second-generation map, for a building whose mesh has grid fragments, vl.FX.Break.Grid.Seconds and
+	 *  0.6 more (the rubble lies a moment, then sinks). By the map and the mesh alone: every machine agrees. */
+	float CollapseSeconds(const AActor* Building);
 	/** Are this building's sections falling in its place (BeginCollapse said so)? */
 	bool Owns(const AActor* Building) const;
 
@@ -117,6 +122,10 @@ private:
 	{
 		TArray<UStaticMesh*> Falling;
 		UStaticMesh* Base = nullptr;
+		// (2026-12-09, the second-generation maps) the same building cut by rule into grid fragments
+		// (Tools/fx/building_grid.py: /Game/FX/vfx/Break/<mesh>_Grd1..N, _GrdBase); empty: it has none, or another map
+		TArray<UStaticMesh*> Grid;
+		UStaticMesh* GridBase = nullptr;
 		TArray<FVector> Roofs;          // where smoke rises and the roof burns
 		TArray<FVector> Windows;        // where flames show in the walls
 	};
@@ -138,6 +147,10 @@ private:
 		FVector Velocity = FVector::ZeroVector;
 		FVector Spin = FVector::ZeroVector;
 		bool bLoose = false;
+		bool bGrid = false;             // a grid fragment: it throws dust where it strikes the ground
+		bool bLanded = false;
+		float LastVz = 0.f;
+		uint8 Dust = 0;                 // what its building is built of (EVLNinjaSurface), for that dust
 	};
 	struct FCollapse
 	{
@@ -211,6 +224,7 @@ private:
 
 	TMap<FName, FBreakSet> Sets;
 	TSet<FName> Preloaded;                              // building meshes whose sections were asked for
+	TMap<FName, bool> HasGrid;                          // building meshes: are there grid fragments of it in the project?
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMesh>> KeptMeshes;         // (the sections' meshes, kept loaded)
 	UPROPERTY()
@@ -238,12 +252,14 @@ private:
 	TArray<FHouse> Houses;
 	bool bHousesFound = false;
 	UPROPERTY()
+	TObjectPtr<UPhysicalMaterial> RubbleSurface;        // what a grid fragment slides on: little friction
+	UPROPERTY()
 	TObjectPtr<AActor> CharHolder;
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ScorchMaterial;
 	bool bScorchLooked = false;
 	float StateClock = 0.f;
-	int32 Broken = 0, Slumped = 0;
+	int32 Broken = 0, Slumped = 0, GridBroken = 0;
 	// what the falls cost (vl.FX): the frames while sections were falling, against the frames just before
 	struct FCost
 	{

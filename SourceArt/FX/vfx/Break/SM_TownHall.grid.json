@@ -1,0 +1,385 @@
+{
+ "name": "SM_TownHall",
+ "source": "SM_TownHall.gltf",
+ "size": [
+  4.5,
+  4.5,
+  4.5
+ ],
+ "asked": 3.0,
+ "fragments": [
+  {
+   "name": "SM_TownHall_GrdBase",
+   "falls": false,
+   "triangles": 14722,
+   "caps": 0,
+   "bounds": [
+    [
+     -5.5,
+     -5.0,
+     0.0
+    ],
+    [
+     5.5,
+     5.0,
+     2.5
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd1",
+   "falls": true,
+   "triangles": 8600,
+   "caps": 32,
+   "bounds": [
+    [
+     -5.5,
+     -3.0,
+     0.0
+    ],
+    [
+     -1.0,
+     1.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd2",
+   "falls": true,
+   "triangles": 9318,
+   "caps": 31,
+   "bounds": [
+    [
+     -5.5,
+     1.0,
+     0.0
+    ],
+    [
+     -1.0,
+     5.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd3",
+   "falls": true,
+   "triangles": 11670,
+   "caps": 32,
+   "bounds": [
+    [
+     -1.0,
+     -3.5,
+     0.0
+    ],
+    [
+     3.5,
+     1.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd4",
+   "falls": true,
+   "triangles": 8030,
+   "caps": 32,
+   "bounds": [
+    [
+     -1.0,
+     1.0,
+     0.0
+    ],
+    [
+     3.5,
+     5.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd5",
+   "falls": true,
+   "triangles": 2628,
+   "caps": 22,
+   "bounds": [
+    [
+     3.5,
+     -2.5,
+     0.0
+    ],
+    [
+     5.0,
+     1.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd6",
+   "falls": true,
+   "triangles": 5556,
+   "caps": 25,
+   "bounds": [
+    [
+     3.5,
+     1.0,
+     0.0
+    ],
+    [
+     5.5,
+     5.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd7",
+   "falls": true,
+   "triangles": 7838,
+   "caps": 28,
+   "bounds": [
+    [
+     -5.25,
+     1.0,
+     4.5
+    ],
+    [
+     -1.0,
+     4.125,
+     9.125
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     1
+    ],
+    [
+     0,
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd8",
+   "falls": true,
+   "triangles": 7466,
+   "caps": 29,
+   "bounds": [
+    [
+     -1.0,
+     1.0,
+     4.5
+    ],
+    [
+     3.5,
+     5.0,
+     9.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd9",
+   "falls": true,
+   "triangles": 4116,
+   "caps": 20,
+   "bounds": [
+    [
+     3.5,
+     1.0,
+     4.5
+    ],
+    [
+     4.625,
+     5.0,
+     9.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd10",
+   "falls": true,
+   "triangles": 3320,
+   "caps": 22,
+   "bounds": [
+    [
+     -5.25,
+     -2.5,
+     4.5
+    ],
+    [
+     -1.0,
+     1.0,
+     7.25
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd11",
+   "falls": true,
+   "triangles": 8522,
+   "caps": 18,
+   "bounds": [
+    [
+     -1.0,
+     -2.875,
+     4.5
+    ],
+    [
+     3.5,
+     1.0,
+     7.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd12",
+   "falls": true,
+   "triangles": 1082,
+   "caps": 13,
+   "bounds": [
+    [
+     3.5,
+     -1.125,
+     4.5
+    ],
+    [
+     4.125,
+     1.0,
+     7.25
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd13",
+   "falls": true,
+   "triangles": 3236,
+   "caps": 4,
+   "bounds": [
+    [
+     1.0,
+     1.5,
+     9.0
+    ],
+    [
+     3.5,
+     5.0,
+     12.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "SM_TownHall_Grd14",
+   "falls": true,
+   "triangles": 1580,
+   "caps": 4,
+   "bounds": [
+    [
+     3.5,
+     1.5,
+     9.0
+    ],
+    [
+     4.5,
+     5.0,
+     11.75
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     2
+    ]
+   ]
+  }
+ ]
+}

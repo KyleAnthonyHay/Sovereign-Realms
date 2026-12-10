@@ -10,6 +10,7 @@ class AActor;
 class ULevelStreamingDynamic;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
+class UNiagaraDataChannelAsset;
 class UNiagaraSystem;
 
 /** The kinds of simulation container the game keeps (each a few pooled NinjaLive actors of the template level). */
@@ -106,13 +107,27 @@ public:
 	float ImpactIntensity = 1.f;
 	/** Seconds a burst's container is held before it may be given to another place. */
 	UPROPERTY(Config, EditAnywhere, Category = "Impact", meta = (ClampMin = "1.0", ClampMax = "20.0"))
-	float ImpactSeconds = 6.f;
+	float ImpactSeconds = 9.f;
 	/** How much one burst differs from the next in size and amount (0: none; 0.3: by up to 30 %). */
 	UPROPERTY(Config, EditAnywhere, Category = "Impact", meta = (ClampMin = "0.0", ClampMax = "0.9"))
 	float ImpactVariation = 0.3f;
 	/** The dust of each surface, in EVLNinjaSurface's order: dirt, grass, sand, stone, wood, thatch. */
 	UPROPERTY(Config, EditAnywhere, Category = "Impact", EditFixedSize)
 	TArray<FVLNinjaDust> Surfaces;
+
+	// ---- a burst (what a stone's dust, a collapse's and a fragment's are made of)
+	/** Points one burst writes a frame into FluidNinja's data channel (each paints the fluid where it is). */
+	UPROPERTY(Config, EditAnywhere, Category = "Burst", meta = (ClampMin = "4", ClampMax = "400"))
+	int32 BurstPoints = 60;
+	/** How fast the points are thrown out (cm/s; they slow down as they go). */
+	UPROPERTY(Config, EditAnywhere, Category = "Burst", meta = (ClampMin = "50.0", ClampMax = "4000.0"))
+	float BurstSpeed = 520.f;
+	/** Seconds a burst goes on feeding the fluid. */
+	UPROPERTY(Config, EditAnywhere, Category = "Burst", meta = (ClampMin = "0.05", ClampMax = "3.0"))
+	float BurstSeconds = 0.45f;
+	/** A point's size as the fluid's brush takes it (the product's own sources use 10). */
+	UPROPERTY(Config, EditAnywhere, Category = "Burst", meta = (ClampMin = "1.0", ClampMax = "200.0"))
+	float BurstPointSize = 10.f;
 
 	// ---- a building on fire
 	/** The smoke of a damaged building: 1 as the template is tuned (its source's rate). */
@@ -129,6 +144,20 @@ public:
 	FLinearColor SmokeDense = FLinearColor(0.030f, 0.028f, 0.027f);
 	UPROPERTY(Config, EditAnywhere, Category = "Fire")
 	FLinearColor SmokeThin = FLinearColor(0.20f, 0.19f, 0.185f);
+
+	// ---- a building falling
+	/** How much dust rolls out from the foot of a falling building (1: as tuned). */
+	UPROPERTY(Config, EditAnywhere, Category = "Collapse", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float CollapseAmount = 1.f;
+	/** Seconds the collapse's dust is simulated (it rolls out, hangs and thins). */
+	UPROPERTY(Config, EditAnywhere, Category = "Collapse", meta = (ClampMin = "2.0", ClampMax = "30.0"))
+	float CollapseSeconds = 12.f;
+	/** How much dust a fragment throws where it strikes the ground. */
+	UPROPERTY(Config, EditAnywhere, Category = "Collapse", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float DebrisAmount = 1.f;
+	/** At most this many fragments a second throw dust (the rest land without). */
+	UPROPERTY(Config, EditAnywhere, Category = "Collapse", meta = (ClampMin = "0", ClampMax = "60"))
+	int32 DebrisPerSecond = 10;
 
 	// ---- the particle sources (what feeds a simulation)
 	/** The product's sources played with these values of their user parameters (the rest: the product's defaults). */
@@ -198,6 +227,15 @@ public:
 	 *  shown there (the caller may then leave out its own sprite dust). */
 	bool Impact(const FVector& At, const FVector& Normal, EVLNinjaSurface Surface, float Big = 1.f);
 
+	/** A building falls (its first frame): dust rolls out over the ground from its foot, FluidNinja's, and a cloud of
+	 *  it rises over the rubble. Foot: the middle of its footprint on the ground; HalfSize: half its footprint (cm);
+	 *  Height: how tall it stood; Yaw: how it stands. False: no simulation free or too far (the caller shows its
+	 *  sprite dust). */
+	bool Collapse(const FVector& Foot, const FVector2D& HalfSize, float Height, float Yaw, EVLNinjaSurface Surface);
+	/** A falling fragment struck the ground at a point (Size 1: a block of two metres): a puff into the dust that is
+	 *  already there. Nothing where no simulation runs (the caller's sprite puff comes when the fragment sinks). */
+	void Debris(const FVector& At, float Size, EVLNinjaSurface Surface);
+
 	/** A building smokes (bFlames: and burns) at a place on its roof: a column of fluid smoke rising from it and, if it
 	 *  burns, a fluid flame at its foot. Returns its handle (0: no simulation free, too far: the caller shows its
 	 *  sprite smoke instead). It runs until StopFire. Size: 1 a town building. */
@@ -219,8 +257,14 @@ public:
 	int32 ShowNamed(FName Name, const FVector& At, float Seconds, bool* bOutJoined = nullptr);
 	/** Holds a container shown before for longer, or lets it go (Seconds 0: after its fade). */
 	void Keep(int32 Handle, float Seconds);
-	/** A particle source played at a place. Seconds > 0: a looping source, stopped after that long. Scale: how far and
-	 *  how fast it throws (its EmitSphereRadius and VeloMultiplier); Amount: how many particles (its SpawnRate). */
+	/** A burst of points thrown out from a place, written by the game itself into FluidNinja's data channel for
+	 *  BurstSeconds (the product's own "burst" sources are demo emitters that pulse for ever: not used). Along: out of
+	 *  the surface; Size: how far and how fast; Amount: how many points; UpShare: the share thrown up along Along (the
+	 *  rest go out over the surface). Whatever simulation stands there takes it. */
+	void Burst(const FVector& At, const FVector& Along, float Size = 1.f, float Amount = 1.f, float UpShare = 0.3f);
+	/** One of the product's particle sources played at a place for Seconds (they loop: every one is stopped; 0: one
+	 *  second). Scale: how far and how fast it throws (its EmitSphereRadius and VeloMultiplier); Amount: how many
+	 *  particles (its SpawnRate). */
 	UNiagaraComponent* Source(EVLNinjaSrc Kind, const FVector& At, float Seconds = 0.f, float Scale = 1.f, float Amount = 1.f);
 	/** One of a source's user parameters, for every one played from now on (the product's: SpawnRate, LifeTime,
 	 *  VeloMultiplier, EmitSphereRadius ...: `vl.Ninja` lists them with their defaults). */
@@ -230,6 +274,12 @@ public:
 	void Tint(int32 Handle, const FLinearColor& Dense, const FLinearColor& Thin);
 	/** A property of a kind's containers' NinjaLiveComponent set from text (vl.Ninja set). How many took it. */
 	int32 SetProperty(FName Name, const FString& Property, const FString& Value);
+	/** (tests) What each running simulation holds: its density target read back from the GPU (how much of it holds
+	 *  fluid, the densest texel). The proof that an effect reached its simulation, where a picture is hard to judge. */
+	FString Probe() const;
+	/** (tests) One of the NinjaLiveComponent Blueprint's own functions without arguments (RePlay, Shutdown, "Restart
+	 *  Sim"), or "reinit" (Niagara's ReinitializeSystem), on that template's containers that run. How many took it. */
+	int32 CallOnRunning(FName Name, const FString& Function);
 
 	void LogStats() const;
 	int32 NumRunning() const;
@@ -247,6 +297,8 @@ private:
 		FVector Home = FVector::ZeroVector;     // where it stands while idle (under the map)
 		FVector Extent = FVector(500.f);        // half its simulation area, cm
 		bool bCameraFacing = false;
+		double Accumulation = 1.0;              // its template's DensityAccumulation: how long its fluid hangs
+		bool bFading = false;                   // its last seconds: the fluid is made to thin out
 		int32 Handle = 0;                       // 0: idle
 		float Left = 0.f;                       // seconds until it is let go
 		double Since = 0.0;                     // when it was taken (world seconds)
@@ -255,6 +307,15 @@ private:
 	{
 		TWeakObjectPtr<UNiagaraComponent> Comp;
 		float Left = 0.f;
+	};
+	/** A burst being written to the data channel. */
+	struct FBurst
+	{
+		FVector At = FVector::ZeroVector;
+		FVector Along = FVector::UpVector;
+		float Size = 1.f, UpShare = 0.3f, Age = 0.f;
+		int32 Count = 0;
+		int32 Seed = 0;
 	};
 	/** A building's fire: its smoke's container and source, its flame's container and source. */
 	struct FFire
@@ -267,6 +328,9 @@ private:
 
 	void Load();
 	void Collect();
+	/** Before the frame's actors tick (the data channel takes its last writes in the first tick group): this frame's
+	 *  points of every burst. */
+	void WriteBursts(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void Park(FSim& S);
 	void DropFire(int32 Index);
 	void Wake(FSim& S, const FVector& At);
@@ -284,9 +348,17 @@ private:
 	TArray<FSim> Sims;
 	TArray<FLoop> Loops;
 	TArray<FFire> Fires;
+	TArray<FBurst> Bursts;
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraDataChannelAsset> Channel;
+	FDelegateHandle TickStartHandle;
+	bool bChannelPositions = true;      // the channel's Position is Niagara's position type (else a vector)
+	int32 BurstsWritten = 0, PointsWritten = 0;
 	TMap<FName, float> SourceSet[int32(EVLNinjaSrc::Count)];
 	int32 NextFire = 1;
 	int32 FiresStarted = 0, FiresRefused = 0, FiresDropped = 0;
+	int32 Collapses = 0, CollapsesRefused = 0, DebrisShown = 0, DebrisLeftOut = 0;
+	float DebrisTokens = 0.f;
 	float CullClock = 0.f;
 	bool bTried = false, bReady = false;
 	int32 NextHandle = 1;

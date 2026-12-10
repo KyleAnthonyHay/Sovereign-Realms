@@ -1,0 +1,355 @@
+{
+ "name": "SM_Barracks",
+ "source": "SM_Barracks.gltf",
+ "size": [
+  4.0,
+  4.0,
+  4.0
+ ],
+ "asked": 2.5,
+ "fragments": [
+  {
+   "name": "SM_Barracks_GrdBase",
+   "falls": false,
+   "triangles": 932,
+   "caps": 0,
+   "bounds": [
+    [
+     -2.5,
+     -4.0,
+     0.0
+    ],
+    [
+     3.0,
+     -3.0,
+     1.5625
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd1",
+   "falls": true,
+   "triangles": 15714,
+   "caps": 24,
+   "bounds": [
+    [
+     -5.375,
+     -4.0,
+     0.0
+    ],
+    [
+     -1.5,
+     0.0,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd2",
+   "falls": true,
+   "triangles": 8976,
+   "caps": 18,
+   "bounds": [
+    [
+     -5.375,
+     0.0,
+     0.0
+    ],
+    [
+     -1.5,
+     4.0,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd3",
+   "falls": true,
+   "triangles": 15112,
+   "caps": 34,
+   "bounds": [
+    [
+     -1.5,
+     -4.0,
+     0.0
+    ],
+    [
+     2.5,
+     0.0,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd4",
+   "falls": true,
+   "triangles": 7190,
+   "caps": 21,
+   "bounds": [
+    [
+     -1.5,
+     0.0,
+     0.0
+    ],
+    [
+     2.5,
+     4.0,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd5",
+   "falls": true,
+   "triangles": 5878,
+   "caps": 24,
+   "bounds": [
+    [
+     2.5,
+     -3.5,
+     0.0
+    ],
+    [
+     5.375,
+     0.0,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd6",
+   "falls": true,
+   "triangles": 11792,
+   "caps": 22,
+   "bounds": [
+    [
+     2.5,
+     0.0,
+     0.0
+    ],
+    [
+     5.375,
+     4.0,
+     4.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd7",
+   "falls": true,
+   "triangles": 3170,
+   "caps": 15,
+   "bounds": [
+    [
+     -5.375,
+     -3.0625,
+     4.0
+    ],
+    [
+     -1.5,
+     0.0,
+     6.375
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd8",
+   "falls": true,
+   "triangles": 7722,
+   "caps": 24,
+   "bounds": [
+    [
+     -1.5,
+     -3.125,
+     4.0
+    ],
+    [
+     2.5,
+     0.0,
+     8.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd9",
+   "falls": true,
+   "triangles": 3620,
+   "caps": 21,
+   "bounds": [
+    [
+     -1.5,
+     0.0,
+     4.0
+    ],
+    [
+     2.5,
+     3.5,
+     6.25
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd10",
+   "falls": true,
+   "triangles": 4052,
+   "caps": 16,
+   "bounds": [
+    [
+     -5.375,
+     0.0,
+     4.0
+    ],
+    [
+     -1.5,
+     3.5,
+     6.25
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd11",
+   "falls": true,
+   "triangles": 370,
+   "caps": 6,
+   "bounds": [
+    [
+     2.5,
+     -2.0,
+     4.0
+    ],
+    [
+     2.875,
+     0.0,
+     5.25
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd12",
+   "falls": true,
+   "triangles": 870,
+   "caps": 8,
+   "bounds": [
+    [
+     2.5,
+     0.0,
+     4.0
+    ],
+    [
+     2.875,
+     3.5,
+     6.25
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_Barracks_Grd13",
+   "falls": true,
+   "triangles": 410,
+   "caps": 1,
+   "bounds": [
+    [
+     -0.1875,
+     -2.8125,
+     8.0
+    ],
+    [
+     0.1875,
+     -2.4375,
+     8.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     2
+    ]
+   ]
+  }
+ ]
+}

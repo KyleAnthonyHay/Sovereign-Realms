@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """FluidNinja's effects looked at and measured in a running game (Docs/UE59/FLUIDNINJA.md; UVLNinja, VLNinja.*):
 
-    Tools/.venv/Scripts/python.exe Tools/ninja_probe.py m2 [--map valley2] [--keep]
+    Tools/.venv/Scripts/python.exe Tools/ninja_probe.py m2 | m3 [--map valley2] [--keep]
 
   m2      one catapult impact and one burning building (milestone 2), in the overhead view and on foot: pictures
           (Saved/Screenshots/VL/ninja_m2_*.png) and the frame with the simulations on and off (vl.Ninja.Enable)
+  m3      buildings falling (milestone 3) on the map's Test World (both sides' towns built out): four of the enemy's
+          at once in grid fragments with FluidNinja's dust, then four more the old way (sections, sprite dust), in
+          the overhead view and on foot: what the fall cost a frame (`vl.FX`'s own account) and the pictures
 
 The frame is read from `vl.Perf` (the engine's smoothed frame, game thread, render thread and GPU times) after the view
 has stood for some seconds: the same scene with vl.Ninja.Enable 1 and 0, three readings each, the median taken.
@@ -106,15 +109,65 @@ def m2(game_map):
         print(l[l.find("ninja:"):])
 
 
+FALL = re.compile(r"the last fall: (\d+) frames, ([\d.]+) ms a frame on average, the worst ([\d.]+) ms at ([\d.]+) s, the worst while they fell \(0\.3 \.\. 2\.3 s\) ([\d.]+) ms "
+                  r"\(a calm frame: ([\d.]+) ms\); at most (\d+) building\(s\) and (\d+) bodies")
+
+
+def m3(game_map):
+    # Lanternwick Falls' Test World, the enemy's town (team 1) round 23500 -18500 1800. Each run takes four buildings
+    # nearest a point; the castle never falls.
+    runs = [
+        ("overhead, grid fragments + FluidNinja dust", "on", "vl.View free 29000 -23800 8700 -44 136.7 40", (23500, -18500), True),
+        ("overhead, sections + sprite dust (as before)", "on", "vl.View free 29000 -23800 8700 -44 136.7 40", (23500, -22800), False),
+        ("on foot, grid fragments + FluidNinja dust", "off", "vl.View free 14300 -19300 1990 2 12 75", (17000, -19000), True),
+        ("on foot, sections + sprite dust (as before)", "off", "vl.View free 26800 -18300 2010 2 82 75", (27300, -13500), False),
+    ]
+    rows = []
+    S.send(["vl.AIForce 1 off", "vl.Fog 0"])
+    for i, (label, mode, view, at, new) in enumerate(runs):
+        S.send(["vl.HeroOrder mode " + mode, view, "vl.FX.Break.Grid %d" % (1 if new else 0), "vl.Ninja.Enable %d" % (1 if new else 0)])
+        time.sleep(6.0)
+        calm = perf(settle=1.0, n=3, gap=1.0)
+        S.send(["vl.FX collapse 4 enemy %d %d" % at])
+        time.sleep(10.0)        # (no picture while the fall is measured: taking one is a long frame of its own)
+        S.send(["vl.FX", "vl.Ninja"])
+        time.sleep(0.5)
+        m = None
+        for l in S.logged("the last fall")[-1:]:
+            m = FALL.search(l)
+        rows.append((label, calm, [float(x) for x in m.groups()] if m else None))
+    # the pictures, from a fall that is not measured: the player's own town
+    S.send(["vl.HeroOrder mode on", "vl.View free -19500 8500 6500 -40 136.7 40", "vl.FX.Break.Grid 1", "vl.Ninja.Enable 1"])
+    time.sleep(6.0)
+    S.send(["vl.FX collapse 3 mine -24500 14500"])
+    for k, wait in enumerate((0.7, 0.6, 0.8, 1.2, 2.0)):
+        shot("ninja_m3_fall_%d" % k, wait)
+    print()
+    print("milestone 3 (%s): four buildings falling at once" % game_map)
+    print("%-48s %9s %9s %10s %12s %7s %7s" % ("", "calm gpu", "fall avg", "fall worst", "worst<2.3s", "bodies", "frames"))
+    for label, calm, f in rows:
+        if f:
+            print("%-48s %9.2f %9.2f %10.2f %12.2f %7d %7d" % (label, calm[4] if calm else -1, f[1], f[2], f[4], f[7], f[0]))
+        else:
+            print("%-48s no reading" % label)
+    for l in S.logged(r"ninja: \d+ container")[-1:]:
+        print(l[l.find("ninja:"):])
+    for l in S.logged(r"fx: \d+ building")[-1:]:
+        print(l[l.find("fx:"):])
+
+
 def main(argv):
     what = [a for a in argv if not a.startswith("--")] or ["m2"]
     game_map = argv[argv.index("--map") + 1] if "--map" in argv else "valley2"
-    S.main(["start", game_map])
+    S.main(["start", game_map + ("test" if "m3" in what else "")])
     if not wait_templates():
         print("the template level did not come in: is this a second-generation map?")
     try:
         if "m2" in what:
             m2(game_map)
+        if "m3" in what:
+            time.sleep(8.0)
+            m3(game_map)
     finally:
         if "--keep" not in argv:
             S.main(["quit"])

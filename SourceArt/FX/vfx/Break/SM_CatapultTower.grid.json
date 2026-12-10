@@ -1,0 +1,384 @@
+{
+ "name": "SM_CatapultTower",
+ "source": "SM_CatapultTower.gltf",
+ "size": [
+  4.5,
+  4.5,
+  4.5
+ ],
+ "asked": [
+  3.0,
+  3.0,
+  3.0
+ ],
+ "fragments": [
+  {
+   "name": "SM_CatapultTower_GrdBase",
+   "falls": false,
+   "triangles": 9744,
+   "caps": 0,
+   "bounds": [
+    [
+     -6.125,
+     -6.625,
+     0.0
+    ],
+    [
+     5.875,
+     6.5,
+     2.0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd1",
+   "falls": true,
+   "triangles": 9676,
+   "caps": 37,
+   "bounds": [
+    [
+     -5.0,
+     -4.5,
+     0.0
+    ],
+    [
+     -0.5,
+     0.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd2",
+   "falls": true,
+   "triangles": 6400,
+   "caps": 36,
+   "bounds": [
+    [
+     -5.0,
+     0.0,
+     0.0
+    ],
+    [
+     -0.5,
+     4.5,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd3",
+   "falls": true,
+   "triangles": 6794,
+   "caps": 39,
+   "bounds": [
+    [
+     -0.5,
+     0.0,
+     0.25
+    ],
+    [
+     4.0,
+     4.5,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd4",
+   "falls": true,
+   "triangles": 284,
+   "caps": 3,
+   "bounds": [
+    [
+     -0.5,
+     4.5,
+     0.25
+    ],
+    [
+     1.0,
+     5.0,
+     1.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd5",
+   "falls": true,
+   "triangles": 10608,
+   "caps": 41,
+   "bounds": [
+    [
+     -0.5,
+     -4.5,
+     0.0
+    ],
+    [
+     4.0,
+     0.0,
+     4.5
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd6",
+   "falls": true,
+   "triangles": 794,
+   "caps": 7,
+   "bounds": [
+    [
+     4.0,
+     -2.5,
+     0.0
+    ],
+    [
+     5.0,
+     0.0,
+     2.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd7",
+   "falls": true,
+   "triangles": 854,
+   "caps": 6,
+   "bounds": [
+    [
+     4.0,
+     0.0,
+     0.0
+    ],
+    [
+     5.0,
+     4.0,
+     1.375
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd8",
+   "falls": true,
+   "triangles": 248,
+   "caps": 3,
+   "bounds": [
+    [
+     -2.0,
+     4.5,
+     0.25
+    ],
+    [
+     -0.5,
+     5.0,
+     1.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     2,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd9",
+   "falls": true,
+   "triangles": 10294,
+   "caps": 43,
+   "bounds": [
+    [
+     -4.5075,
+     -4.25,
+     4.5
+    ],
+    [
+     -0.5,
+     0.0,
+     8.625
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd10",
+   "falls": true,
+   "triangles": 10176,
+   "caps": 41,
+   "bounds": [
+    [
+     -4.5075,
+     0.0,
+     4.5
+    ],
+    [
+     -0.5,
+     4.375,
+     8.625
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd11",
+   "falls": true,
+   "triangles": 11902,
+   "caps": 46,
+   "bounds": [
+    [
+     -0.5,
+     -4.5075,
+     4.5
+    ],
+    [
+     4.0,
+     0.0,
+     8.625
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd12",
+   "falls": true,
+   "triangles": 11758,
+   "caps": 43,
+   "bounds": [
+    [
+     -0.5,
+     0.0,
+     4.5
+    ],
+    [
+     4.0,
+     4.5075,
+     8.625
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd13",
+   "falls": true,
+   "triangles": 1392,
+   "caps": 10,
+   "bounds": [
+    [
+     4.0,
+     -1.75,
+     5.5
+    ],
+    [
+     4.5075,
+     0.0,
+     8.625
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_CatapultTower_Grd14",
+   "falls": true,
+   "triangles": 1374,
+   "caps": 9,
+   "bounds": [
+    [
+     4.0,
+     0.0,
+     5.5
+    ],
+    [
+     4.5075,
+     1.75,
+     8.625
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     1
+    ]
+   ]
+  }
+ ]
+}

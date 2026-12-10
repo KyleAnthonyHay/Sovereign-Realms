@@ -16,8 +16,8 @@ committed after each milestone.
 |---|---|
 | 1. Installation and UE 5.9 compatibility | **done** (9 Dec 2026) |
 | 2. One catapult impact, one burning building | **done** (9 Dec 2026) |
-| 3. Reusable building destruction, collapse dust | in progress |
-| 4. Shoreline wading, rivers, waterfalls, boats | not started |
+| 3. Reusable building destruction, collapse dust | **done** (9 Dec 2026) |
+| 4. Shoreline wading, rivers, waterfalls, boats | in progress |
 | 5. Extend across applicable content; battle and water validation; packaged build | not started |
 
 ## Where things are
@@ -128,10 +128,10 @@ is built for (its pawn-attached setups).
 ## Milestone 2: one catapult impact, one burning building (done)
 
 **Catapult impact dust** (`UVLDestruction::StoneHit` -> `UVLNinja::Impact`). Where a stone lands, a `Dust` container
-is put over the point and two sources burst there: `Burst` along the ground and a smaller `Puff` thrown up. The
-existing solid fragments stay (`NS_Debris_Burst`'s lumps in the building's colours, the chips, the clods on open
-ground): they are the solid part of the same blow. A stone in water throws no dust. The burning shot's fire is
-untouched: it is the existing behaviour of an attack that burns.
+is put over the point and a burst of points is thrown out there (`UVLNinja::Burst`: most of it out over the surface, a
+third thrown up). The existing solid fragments stay (`NS_Debris_Burst`'s lumps in the building's colours, the chips,
+the clods on open ground): they are the solid part of the same blow. A stone in water throws no dust. The burning
+shot's fire is untouched: it is the existing behaviour of an attack that burns.
 
 - **The surface** gives the dust its colour, amount and how long it hangs (`UVLNinjaSettings::Surfaces`): a building
   by its kind (stone: castle, towers, treasury, town hall; thatch: farm, granary; timber: the rest); open ground by
@@ -139,10 +139,10 @@ untouched: it is the existing behaviour of an attack that burns.
   material): sand, stone, grass, wood, else dirt. **Limit:** the redesign slice's ground is one material
   (`MI_V2Slice_Ground`), so everything there is "dirt".
 - **Controls** (Project Settings > Game > Sovereign Realms: FluidNinja, `[/Script/SovereignRealms.VLNinjaSettings]`):
-  `ImpactSize`, `ImpactIntensity`, `ImpactSeconds`, `ImpactVariation`, a `Dense` / `Thin` colour, `Amount` and
-  `Linger` per surface, and `SourceValues` (the sources' user parameters: the burst's `SpawnRate` 900,
-  `VeloMultiplier` 1.3, `LifeTime` 0.7, `EmitSphereRadius` 40; the puff's 500, 1.5, 0.9, `Cone Angle` 38). The console
-  scales them: `vl.Ninja.Dust.Size`, `.Intensity`, `.Seconds`, `.Variation`.
+  `ImpactSize`, `ImpactIntensity`, `ImpactSeconds` (9), `ImpactVariation`, a `Dense` / `Thin` colour, `Amount` and
+  `Linger` per surface, and the burst itself: `BurstPoints` (60 a frame), `BurstSpeed` (520 cm/s), `BurstSeconds`
+  (0.45), `BurstPointSize` (10). The console scales them: `vl.Ninja.Dust.Size`, `.Intensity`, `.Seconds`,
+  `.Variation`.
 
 **Building fire and smoke** (`UVLDestruction::StartBurn` / `TickStates` -> `UVLNinja::StartFire`). Gameplay is
 untouched: a building smokes below 66 % of its health and burns below 33 %, as before. On a second-generation map the
@@ -176,11 +176,113 @@ So about **1 to 2 ms of GPU and 0.7 ms of game thread** in the overhead view, an
 of game thread** on foot close to a fire, for six or seven simulations. The frame stayed at 60 in both.
 
 **Console:** `vl.Ninja` (what is pooled and running, each source's user parameters with the product's defaults),
+`vl.Ninja probe` (each running simulation's density read back), `vl.Ninja burst X Y Z [size] [amount] [up share]`,
+`vl.Ninja collapse X Y Z [surface]`,
 `vl.Ninja show <template> X Y Z [seconds]`, `vl.Ninja src <Fire|Smoke|Burst|Puff> X Y Z [seconds] [scale] [amount]`,
 `vl.Ninja srcset <source> <UserParameter> <value>`, `vl.Ninja impact X Y Z [surface] [big]`, `vl.Ninja fire X Y Z`,
 `vl.Ninja set <template> <Property> <value>`, `vl.Ninja clear`. With the existing `vl.FX stone X Y Z` and
 `vl.FX health 0.25 all` the real paths are driven. `Tools/ninja/session.py` keeps a game open across calls
 (`start`, `send`, `shot`, `log`, `quit`).
+
+## Bursts, reuse and fading: three things found the hard way (9 Dec 2026)
+
+Milestone 3's first collapses showed their dust only now and then. `vl.Ninja probe` was written to settle it: it reads
+each running simulation's density target back from the GPU (the share of its texels that hold fluid, the densest, the
+mean), so "did the effect reach its simulation?" has a number. What it showed, and what was done:
+
+1. **The product's "burst" sources never stop.** `NS_WriteDataCh_GPU_Source_BurstRadial` and `..._Source_Burst` are
+   demo emitters that pulse for ever. Played once per impact, each stayed alive and went on feeding whatever
+   container was later put near it (one burst: density still arriving 25 s later). **The game no longer plays them.**
+   A burst is written by the game itself, straight into the product's data channel
+   (`NinjaDataChannel1_Global`: `Position`, `PositionPrevious`, `VelocityAndSize`), for `BurstSeconds`, from
+   `FWorldDelegates::OnWorldTickStart` (the channel takes its last writes in the first tick group): a deterministic
+   spray of points that slow as they go. The looping sources that are still played (`Fire`, `Smoke`) all have an end:
+   `UVLNinja::Source` always registers one.
+2. **A container that is put away keeps what it held.** It is only paused. Taken again, the old fluid was still
+   there (3 % of its texels, the densest 0.62, before anything was written). `Wake` now calls Niagara's
+   `ReinitializeSystem` and clears the component's three render targets: every use starts from nothing
+   (probe: 0.0 % before each burst, and the same density from one burst at three different places).
+3. **How long dust hangs is `DensityAccumulation`, and it is touchy.** One burst into the 10 m dust container:
+   at 1.0 and below the dust is gone in three seconds whatever else is set; at 1.02 it spreads and halves in about
+   seven; at 1.04 and above it feeds on itself and fills the container. The templates use **1.02**. The property is
+   live: the Blueprint hands it to the simulation as it runs. That is also how a container fades: in its last three
+   seconds `UVLNinja` sets it to 0.9, so the fluid thins out by itself and nothing pops off when the container is
+   put away (probe: 0.038 -> 0.0003 -> 0 over those seconds).
+
+The Blueprint's own `RePlay`, `Restart Sim` and `Shutdown` were tried for the reset and do not clear the buffers
+(and are not callable by name from C++ without arguments in every case). Hiding a source by `SetVisibility(false)`
+works and does not stop it writing; `vl.Ninja.SrcHide` switches between the ways (measured: no difference in what
+arrives).
+
+## Milestone 3: reusable block-style destruction and collapse dust (done)
+
+**The workflow.** `Tools/fx/building_grid.py` cuts ANY building mesh into chunky fragments on a grid, by rule, with
+no table of cuts per building:
+
+1. What falls is the building's masses (a height map in half-metre cells, cells higher than 2.6 m joined, masses of
+   at least 14 m2). The rest (yard, fences, crops) is the base.
+2. A grid of `--size` metres (2.5 by default: five voxels) is laid over each mass on the half-metre voxel grid, so
+   that a cut never splits a face. One cell is one fragment.
+3. A fragment of fewer than 120 triangles joins a neighbour.
+4. More than `--max` fragments (14): the grid grows by half a metre and the cut is made again. **The count is
+   bounded per building**, which is what keeps the simulation small.
+5. Where two fragments were one, both get a dark cap over the cut, so that no fragment is an open shell.
+
+Building-specific overrides are a short table (`OVERRIDES`: `size`, `max`, `min_tris`, `min_h`, `min_area`): the
+castle (4 m, 16), the towers (3 m), the town hall (3 m). A new building needs no entry.
+
+```sh
+Tools/.venv/Scripts/python.exe -I Tools/fx/building_grid.py --src C:/Dev/SovereignRealms --preview   # the glTFs are in the archive checkout (read only)
+python Tools/ue_py.py -c "KIND='Grd'; exec(open(r'<abs>/Tools/ue/import_fx_breaks.py').read())" 1800
+```
+
+It writes `Saved/FXBreak/<mesh>_Grd<n>.gltf` (and `_GrdBase`), `SourceArt/FX/vfx/Break/<mesh>.grid.json` (kept in git)
+and, with `--preview`, a picture of the fragments in colours. The import makes `/Game/FX/vfx/Break/<mesh>_Grd*`
+(188 assets for the 14 building meshes). What came out: 9 to 14 fragments a building on a 3 to 6 m grid.
+`building_breaks.py`'s hand-placed sections (2 to 4 a building) are untouched: the first-generation maps use them, and
+they are the fallback.
+
+**At run time** (`UVLDestruction::BeginCollapse`, second-generation maps only, `vl.FX.Break.Grid`):
+
+- Each fragment is a rigid body (Chaos) with a box, from the same pool of actors as the sections. The box is 80 % of
+  the fragment and slides easily (a physical material of little friction): a stack of full-size boxes let go
+  together just stands. The foot of the building is kicked out along the ground and what is over it comes down
+  turning.
+- **Budget:** `vl.FX.Break.Grid.MaxBodies` (44 fragments at once), `vl.FX.Break.MaxCollapses` (5 buildings),
+  `vl.FX.Break.Distance` (300 m). A building that would go over it falls in its few sections instead, or slumps
+  as before. `vl.FX.Break.Grid.Push` scales the push.
+- **Rubble, navigation and cleanup.** Fragments strike the ground, the other buildings and each other, never a
+  unit, an arrow or the camera. They lie as rubble until `vl.FX.Break.Grid.Seconds` (3.0 s), then let go of the
+  ground and fall through it (never stopped in the air), and their actors go back to the pool. The battle gives the
+  footprint back to the troops 0.6 s after that (`UVLDestruction::CollapseSeconds`: 3.6 s instead of the old
+  2.6 s, by the map and the building's mesh alone, so every machine of a match agrees). Checked: six swordsmen
+  ordered onto a fallen tower's place walk onto it.
+- **Collapse dust** (`UVLNinja::Collapse`): a `GroundDust` container at the building's foot with a burst from the
+  middle of each wall, and a `Dust` container over the rubble with a burst thrown up, in the colour of what the
+  building is made of. **Debris dust** (`UVLNinja::Debris`): a fragment that strikes the ground (it was falling
+  fast and now it is not) throws a small burst into the dust that is already simulated there, at most
+  `DebrisPerSecond` (10). A collapse that gets no simulation shows the sprite bursts as before.
+- Controls: `CollapseAmount`, `CollapseSeconds` (12), `DebrisAmount`, `DebrisPerSecond`.
+
+**Measured** (`Tools/ninja_probe.py m3`: Lanternwick Falls' Test World, four of the enemy's buildings falling at
+once; `vl.FX`'s own account of the fall; no picture is taken while it is measured):
+
+| | Calm GPU ms | Frame while they fell, ms (average) | Worst frame in the first 2.3 s | Bodies |
+|---|---|---|---|---|
+| Overhead, grid fragments + FluidNinja dust | 4.88 | 20.2 | 31.7 | 36 |
+| Overhead, sections + sprite dust (as before) | 4.66 | 17.6 | 48.8 | 12 |
+| On foot, grid fragments + FluidNinja dust | 7.76 | 18.0 | 22.5 | 41 |
+| On foot, sections + sprite dust (as before) | 7.66 | 17.2 | 17.0 | 11 |
+
+The frame is capped at 60 (16.7 ms), so the averages are the cap plus what the fall adds: **about 2.6 ms a frame more
+than before in the overhead view and under 1 ms on foot**, for three times the bodies. The one long frame of every
+run (about 150 ms, at the moment the footprints are given back) is the battle re-reading the path grid, as before
+this work.
+
+**Limits.** Seen from the overview at midday the collapse's dust is thin against bright grass (it was tuned down
+to stay out of the way of the troops). The fragments' source meshes (glTF) of thirteen buildings are only in the
+archived 5.8 checkout (`C:\Dev\SovereignRealms\SourceArt\Meshes`, read with `--src`); the catapult tower's is
+in this one.
 
 ## Decisions
 

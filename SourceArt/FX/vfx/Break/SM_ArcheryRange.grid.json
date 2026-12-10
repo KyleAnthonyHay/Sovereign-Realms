@@ -1,0 +1,330 @@
+{
+ "name": "SM_ArcheryRange",
+ "source": "SM_ArcheryRange.gltf",
+ "size": [
+  3.0,
+  3.0,
+  3.0
+ ],
+ "asked": 2.5,
+ "fragments": [
+  {
+   "name": "SM_ArcheryRange_GrdBase",
+   "falls": false,
+   "triangles": 84,
+   "caps": 0,
+   "bounds": [
+    [
+     -3.375,
+     -2.375,
+     0.0
+    ],
+    [
+     -2.5,
+     -2.0,
+     0.25
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd1",
+   "falls": true,
+   "triangles": 8640,
+   "caps": 19,
+   "bounds": [
+    [
+     -4.375,
+     -2.375,
+     0.0
+    ],
+    [
+     -1.5,
+     0.5,
+     3.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd2",
+   "falls": true,
+   "triangles": 5218,
+   "caps": 21,
+   "bounds": [
+    [
+     -4.375,
+     0.5,
+     0.0
+    ],
+    [
+     -1.5,
+     2.125,
+     3.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd3",
+   "falls": true,
+   "triangles": 8444,
+   "caps": 23,
+   "bounds": [
+    [
+     -1.5,
+     -2.5,
+     0.0
+    ],
+    [
+     1.5,
+     0.5,
+     3.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd4",
+   "falls": true,
+   "triangles": 4526,
+   "caps": 16,
+   "bounds": [
+    [
+     -1.5,
+     0.5,
+     0.0
+    ],
+    [
+     1.5,
+     2.125,
+     3.0
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd5",
+   "falls": true,
+   "triangles": 11624,
+   "caps": 17,
+   "bounds": [
+    [
+     1.5,
+     -2.25,
+     0.0
+    ],
+    [
+     4.375,
+     0.5,
+     3.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd6",
+   "falls": true,
+   "triangles": 5344,
+   "caps": 17,
+   "bounds": [
+    [
+     1.5,
+     0.5,
+     0.0
+    ],
+    [
+     4.375,
+     2.125,
+     3.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd7",
+   "falls": true,
+   "triangles": 2396,
+   "caps": 19,
+   "bounds": [
+    [
+     -4.375,
+     -2.375,
+     3.0
+    ],
+    [
+     -1.5,
+     0.5,
+     5.0
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd8",
+   "falls": true,
+   "triangles": 1138,
+   "caps": 16,
+   "bounds": [
+    [
+     -4.375,
+     0.5,
+     3.0
+    ],
+    [
+     -1.5,
+     2.375,
+     4.625
+    ]
+   ],
+   "cells": [
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd9",
+   "falls": true,
+   "triangles": 2798,
+   "caps": 19,
+   "bounds": [
+    [
+     1.5,
+     -2.375,
+     3.0
+    ],
+    [
+     4.375,
+     0.5,
+     5.0
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd10",
+   "falls": true,
+   "triangles": 1138,
+   "caps": 16,
+   "bounds": [
+    [
+     1.5,
+     0.5,
+     3.0
+    ],
+    [
+     4.375,
+     2.375,
+     4.625
+    ]
+   ],
+   "cells": [
+    [
+     2,
+     1,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd11",
+   "falls": true,
+   "triangles": 3320,
+   "caps": 26,
+   "bounds": [
+    [
+     -1.5,
+     -2.5,
+     3.0
+    ],
+    [
+     1.5,
+     0.5,
+     4.875
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "SM_ArcheryRange_Grd12",
+   "falls": true,
+   "triangles": 1894,
+   "caps": 11,
+   "bounds": [
+    [
+     -1.5,
+     0.5,
+     3.0
+    ],
+    [
+     1.5,
+     2.375,
+     4.375
+    ]
+   ],
+   "cells": [
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  }
+ ]
+}
