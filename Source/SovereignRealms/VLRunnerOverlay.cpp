@@ -5,6 +5,8 @@
 
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include <atomic>
 #include <cmath>
@@ -43,6 +45,7 @@ namespace VLRunnerOverlayImpl
 	std::wstring LauncherExe, ArtDir, FontDir;
 	HANDLE Wake = nullptr, Ready = nullptr;
 	std::atomic<bool> bAvailable{ false };
+	bool bAnyFocus = false;     // -VLOverlayAnyFocus: the keys whatever window has the focus (a test driving it with injected keys)
 
 	bool ReadFileBytes(const std::wstring& Path, std::vector<uint8_t>& Out)
 	{
@@ -183,7 +186,7 @@ namespace VLRunnerOverlayImpl
 		bool KeyWas[256] = {};
 
 		// this run
-		bool bActive = false, bVisible = false;
+		bool bActive = false, bVisible = false, bTopmost = false;
 		RECT Placed = {};
 		double RunStart = 0., FadeAt = -1., WordsT = 0., LastFrame = -1.;
 		int32 SeenWords = 0;
@@ -321,41 +324,67 @@ namespace VLRunnerOverlayImpl
 					FadeAt = T;
 				}
 
-				// over the game's window, while one of this game's windows has the focus (alt-tabbed away: out of the way)
+				// over the game's window (minimised: hidden). While this game has the focus it is topmost; while another
+				// window has it (alt-tabbed away, a system pop-up) it sits just above the game's window in the Z order, so
+				// whatever is over the game stays over it, and the game's window itself never shows through.
 				HWND Fg = GetForegroundWindow();
 				DWORD FgPid = 0;
 				GetWindowThreadProcessId(Fg, &FgPid);
 				const bool bOursFg = Fg && FgPid == GetCurrentProcessId();
+				const HWND Game = reinterpret_cast<HWND>(S.GameWindow.load());
 				RECT R = {};
-				const bool bPlace = Target(reinterpret_cast<HWND>(S.GameWindow.load()), R);
-				const bool bWant = bPlace && (bOursFg || (!Fg && bVisible));
-				if (bWant && (!bVisible || !EqualRect(&R, &Placed)))
+				const bool bWant = Target(Game, R);
+				if (bWant)
 				{
-					SetWindowPos(Window, HWND_TOPMOST, R.left, R.top, R.right - R.left, R.bottom - R.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+					const bool bMoved = !bVisible || !EqualRect(&R, &Placed);
+					if (bOursFg && (bMoved || !bTopmost))
+					{
+						SetWindowPos(Window, HWND_TOPMOST, R.left, R.top, R.right - R.left, R.bottom - R.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+						bTopmost = true;
+					}
+					else if (!bOursFg && Game && IsWindow(Game) && (bMoved || bTopmost || GetWindow(Game, GW_HWNDPREV) != Window))
+					{
+						if (bTopmost)
+						{
+							SetWindowPos(Window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+							bTopmost = false;
+						}
+						HWND Above = GetWindow(Game, GW_HWNDPREV);
+						if (!Above || (GetWindowLongW(Above, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
+						{
+							Above = HWND_TOP;
+						}
+						SetWindowPos(Window, Above, R.left, R.top, R.right - R.left, R.bottom - R.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+					}
+					else if (bMoved)
+					{
+						SetWindowPos(Window, nullptr, R.left, R.top, R.right - R.left, R.bottom - R.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+					}
 					Placed = R;
 					bVisible = true;
 				}
-				else if (!bWant && bVisible)
+				else if (bVisible)
 				{
 					ShowWindow(Window, SW_HIDE);
 					bVisible = false;
 				}
+				const bool bKeys = bOursFg || bAnyFocus;
 
-				// the keys (only while this game has the focus), and the pad's from the game thread
+				// the keys (only while this game has the focus: not what is typed elsewhere), and the pad's from the game thread
 				int Jumps = S.PadJumps.exchange(0);
 				bool bDown = S.bPadDown.load();
 				for (int Vk : { VK_SPACE, VK_UP, int('W') })
 				{
-					Jumps += Pressed(Vk, bOursFg && Held(Vk)) ? 1 : 0;
+					Jumps += Pressed(Vk, bKeys && Held(Vk)) ? 1 : 0;
 				}
-				bDown |= bOursFg && (Held(VK_DOWN) || Held('S'));
+				bDown |= bKeys && (Held(VK_DOWN) || Held('S'));
 				const int32 Words = S.Words.load();
 				if (Words != SeenWords)
 				{
 					SeenWords = Words;
 					WordsT = T;
 				}
-				if (Pressed(VK_RETURN, bOursFg && Held(VK_RETURN)) && Words == int32(VLRunnerOverlay::EWords::PressEnter) && T - WordsT >= EnterGrace)
+				if (Pressed(VK_RETURN, bKeys && Held(VK_RETURN)) && Words == int32(VLRunnerOverlay::EWords::PressEnter) && T - WordsT >= EnterGrace)
 				{
 					++S.Enters;
 				}
@@ -431,6 +460,7 @@ bool VLRunnerOverlay::Init()
 	LauncherExe = *FPaths::ConvertRelativePathToFull(FPaths::RootDir() / TEXT("SovereignRealms.exe")).Replace(TEXT("/"), TEXT("\\"));
 	ArtDir = *FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("SourceArt/UI")).Replace(TEXT("/"), TEXT("\\"));
 	FontDir = *FPaths::ConvertRelativePathToFull(FPaths::EngineContentDir() / TEXT("Slate/Fonts")).Replace(TEXT("/"), TEXT("\\"));
+	bAnyFocus = FParse::Param(FCommandLine::Get(), TEXT("VLOverlayAnyFocus"));
 	if (!FPaths::FileExists(LauncherExe.c_str()))
 	{
 		LauncherExe.clear();
