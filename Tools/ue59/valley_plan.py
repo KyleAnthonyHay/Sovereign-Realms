@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The plan of the Valley, the new world of the UE 5.9 trial (References/UE59/valley_reference.png):
 
-    python Tools/ue59/valley_plan.py [--preview out.png] [--no-mesh]
+    python Tools/ue59/valley_plan.py [--preview out.png] [--no-mesh] [--walk] [--ring]
 
 Run with the tools' Python (numpy, Pillow). It authors the heightfield (blocks of 50 cm), the stream, the paths, the
 terraces and the building sites, and writes
@@ -614,6 +614,42 @@ def canopy(X, Y, h, cell, seed, where, spacing, crown_r, crown_h, lift):
     return top, leaf
 
 
+# THE RING OF CROWNS (10 Dec 2026, the map refresh: Docs/UE59/MAP_REFRESH.md). The woods round the map were crowns as
+# flat-topped blocks near it and, beyond, a lumpy blanket of leaves 2 m over the ground: from the wide views a green
+# sheet with the playable square a hole in it. Lanternwick Falls' plan (valley2_plan.crowns, ring) made every crown a
+# rounded dome of slabs, many small and a few large, out to the ring's edge, and shaded the leaves from the gaps to the
+# tops as the map's real trees shade themselves; that is brought here. Where the woods stand is the Vale's own (its
+# meadows and glades round the map are kept), and so is which column is in which ring (no mesh is added or goes).
+LEAF_SHADES = np.array([(0.29, 0.385, 0.38), (0.44, 0.556, 0.53), (0.57, 0.706, 0.665), (0.71, 0.856, 0.78)], np.float32)
+EDGE_FADE = 110.0                              # m beyond the map's side over which the ring's woods close up (ring())
+
+
+def crowns(X, Y, h, cell, seed, where, spacing, crown_r, crown_h, lift):
+    """The forest beyond the map as the ground itself: every crown a dome of slabs, many small and a few large
+    (valley2_plan.crowns)."""
+    rng = np.random.default_rng(seed)
+    top = h.copy()
+    leaf = np.zeros(h.shape, bool)
+    ny, nx = h.shape
+    r = int(math.ceil(crown_r * 1.5 / cell))
+    oy, ox = np.mgrid[-r:r + 1, -r:r + 1]
+    x0, y0 = X[0, 0], Y[0, 0]
+    for cy in np.arange(Y.min(), Y.max(), spacing):
+        for cx in np.arange(X.min(), X.max(), spacing):
+            px, py = cx + rng.uniform(0, spacing), cy + rng.uniform(0, spacing)
+            s = 0.7 + 0.8 * rng.uniform() ** 2.2
+            i, j = int((px - x0) / cell), int((py - y0) / cell)
+            if not (r <= i < nx - r and r <= j < ny - r) or not where[j, i]:
+                continue
+            d = np.hypot(ox, oy) * cell / (crown_r * s)
+            dome = h[j, i] + lift * s + crown_h * s * np.clip(1.0 - d * d, 0.0, 1.0) ** 0.55
+            sl = (slice(j - r, j + r + 1), slice(i - r, i + r + 1))
+            m = (d < 1.0) & (dome > top[sl])
+            top[sl] = np.where(m, dome, top[sl])
+            leaf[sl] |= m
+    return top, leaf
+
+
 def detail_zone(X, Y):
     """Where the lands round the map stand trees one by one: a band round the playable square and the hero view's sector."""
     band = (np.abs(X) < HALF + 50.0) & (np.abs(Y) < HALF + 50.0)
@@ -628,8 +664,9 @@ def blanket(X, Y, h, wood, scale, step, amp, lift):
 
 
 def ring():
-    """The hills round the map out to 520 m. Near the map and in the hero view's sector blocks of 1 m with every crown
-    a dome (ring 1); the rest blocks of 2 m under a lumpy blanket of leaves (ring 2). The playable square is cut out."""
+    """The hills round the map out to 760 m. Near the map and in the hero view's sector blocks of 1 m with every crown
+    a dome (ring 1); the rest blocks of 2 m with larger crowns, domes too (ring 2: a lumpy blanket of leaves until the
+    map refresh of 10 Dec 2026). The playable square is cut out."""
     out = []
     xs2 = -760.0 + 2.0 * (np.arange(760) + 0.5)
     X2, Y2 = np.meshgrid(xs2, xs2)
@@ -648,17 +685,33 @@ def ring():
         inside = (np.abs(X) < HALF) & (np.abs(Y) < HALF)
         zone = zone2 if cell == 2.0 else np.repeat(np.repeat(zone2, 2, axis=0), 2, axis=1)
         wood = (D > W + 4.0) & ~inside & (fbm(X, Y, 120.0, 83, 3) > 0.26)
+        # THE WOODS' EDGE (10 Dec 2026): the forest stood as a wall on the playable square's very sides, beside open
+        # meadows: a rectangle from the wide views and a straight hedge from the map's own cameras. For its first
+        # EDGE_FADE metres the ring carries on the map's own woods and glades (playable()'s cluster noise, read beyond
+        # the square): where the map is open at its side the crowns start thin and close up outwards, where it is
+        # wooded they stand from the side on. A crown is kept by its cell's hash, so the two rings thin alike.
+        out_m = np.maximum(np.abs(X), np.abs(Y)) - HALF
+        own = smooth(fbm(X, Y, 52.0, 81, 3) + 0.08 * (noise(X, Y, 9.0, 142) - 0.5), 0.43, 0.65)
+        keep = np.maximum(0.12 + 0.88 * own, smooth(out_m, 0.25 * EDGE_FADE, EDGE_FADE))
+        thin = _hash(np.floor(X / cell), np.floor(Y / cell), 271) < keep
+        wood &= thin
         if cell == 1.0:
-            top, leaf = canopy(X, Y, h, cell, 7, wood & zone, 4.4, 2.6, 3.4, 2.4)
+            lift_, ch_ = 3.2, 4.6
+            top, leaf = crowns(X, Y, h, cell, 7, wood & zone, 4.6, 3.3, ch_, lift_)
             hole = inside | ~zone
         else:
-            top, leaf = blanket(X, Y, h, wood | (np.hypot(X, Y) > 480.0), 7.0, 1.0, 3.0, 4.0), wood | (np.hypot(X, Y) > 480.0)
+            lift_, ch_ = 3.4, 5.6
+            top, leaf = crowns(X, Y, h, cell, 8, (wood | ((np.hypot(X, Y) > 480.0) & thin)) & ~zone, 6.6, 5.0, ch_, lift_)
             hole = zone
         mat[leaf] = LEAVES
         top = slabs(top, cell)
-        tint = np.clip((fbm(X, Y, 30.0, 52, 3) - 0.25) * 4.6, 0, 3.999).astype(np.uint8)
+        # the crowns' shade (LEAF_SHADES): dark between the crowns, light on their tops, a crown a little lighter or
+        # darker than the next; the grass between the woods keeps its own tints
+        rise = (top - h) / (lift_ + 0.8 * ch_)
+        shade = np.clip(4.0 * np.clip(rise - 0.42, 0.0, 1.0) / 0.58 + 1.4 * (noise(X, Y, 7.0, 262) - 0.5) + 0.6 * (_hash(np.floor(X / cell), np.floor(Y / cell), 263) - 0.5), 0, 3.999).astype(np.uint8)
+        tint = np.where(leaf, shade, np.clip((fbm(X, Y, 30.0, 52, 3) - 0.25) * 4.6, 0, 3.999).astype(np.uint8))
         water = np.where(bed & ~inside, ZW, np.nan)
-        out.append(dict(xs=xs, X=X, Y=Y, h=top, mat=mat, tint=tint, water=water, hole=hole, cell=cell))
+        out.append(dict(xs=xs, X=X, Y=Y, h=top, mat=mat, tint=tint, water=water, hole=hole, cell=cell, shade_leaves=True, shades=LEAF_SHADES))
     return out
 
 
@@ -740,16 +793,21 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
     y_lo = ys[0] - cell * 0.5
 
     shade_all = bool(G.get("shade_all"))
+    # (shade_leaves, shades: a grid whose leaves alone are shaded by its tint, from its own ramp: the Vale's ring of
+    # crowns. Without them nothing changes: valley2_plan swaps SHADES itself while it meshes its rings)
+    shade_leaves = bool(G.get("shade_leaves"))
+    shades = G["shades"] if G.get("shades") is not None else SHADES
+    leafy = np.isin(mat, (LEAVES, FARLEAF)) & shade_leaves
 
     def colour(m, t):
-        return TINTS[t] if m == GRASS else (SHADES[t] if shade_all else np.array((1.0, 1.0, 1.0), np.float32))
+        return TINTS[t] if m == GRASS else (shades[t] if shade_all or (shade_leaves and m in (LEAVES, FARLEAF)) else np.array((1.0, 1.0, 1.0), np.float32))
 
     # tops: runs along x of one height, surface and tint; equal runs of the next row are joined
     open_ = {}
     for j in range(j0, j1 + 1):
         row = {}
         if j < j1:
-            key = (np.round(h[j, i0:i1] * 16).astype(np.int64) + 20000) * 64 + mat[j, i0:i1].astype(np.int64) * 4 + np.where((mat[j, i0:i1] == GRASS) | shade_all, tint[j, i0:i1], 0)
+            key = (np.round(h[j, i0:i1] * 16).astype(np.int64) + 20000) * 64 + mat[j, i0:i1].astype(np.int64) * 4 + np.where((mat[j, i0:i1] == GRASS) | shade_all | leafy[j, i0:i1], tint[j, i0:i1], 0)
             if hole is not None:
                 key = np.where(hole[j, i0:i1], -1, key)
             for (a, b) in _runs(key):
@@ -793,6 +851,7 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
         if zfloor is not None:
             hn = np.maximum(hn, zfloor)
         sub_h, sub_n, sub_m, sub_t = h[j0:j1, i0:i1], hn[j0:j1, i0:i1], mat[j0:j1, i0:i1], tint[j0:j1, i0:i1]
+        sub_l = leafy[j0:j1, i0:i1]
         if hole is not None:
             sub_n = np.where(hole[j0:j1, i0:i1], 1e6, sub_n)
         drop = sub_h - sub_n
@@ -806,7 +865,7 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
             if not fm.any():
                 continue
             key = np.where(fm, ((np.round(sub_h[sl] * 16).astype(np.int64) + 20000) * 65536 + np.clip(np.round(sub_n[sl] * 16).astype(np.int64) + 20000, 0, 65535)) * 16 + sub_m[sl].astype(np.int64), -1)
-            key = np.where(fm & ((sub_m[sl] == GRASS) | shade_all), key * 4 + sub_t[sl], key * 4)
+            key = np.where(fm & ((sub_m[sl] == GRASS) | shade_all | sub_l[sl]), key * 4 + sub_t[sl], key * 4)
             key = np.where(fm, key, -1)
             for (a, b) in _runs(key):
                 top, bot, m, t = float(sub_h[sl][a]), float(sub_n[sl][a]), int(sub_m[sl][a]), int(sub_t[sl][a])
@@ -838,7 +897,7 @@ def mesh_chunk(G, i0, i1, j0, j1, stone_drop=4, sides=True, zfloor=None):
                     bands.append((top, bot, GRASS, TINTS[t] * 0.8, TINTS[t] * 0.55))
                 else:
                     shade = 0.45 if m in (LEAVES, FARLEAF) else 0.62
-                    base = SHADES[t] if shade_all else (WALL if wall == STONE else np.float32((1.0, 1.0, 1.0)))
+                    base = shades[t] if shade_all or (shade_leaves and m in (LEAVES, FARLEAF)) else (WALL if wall == STONE else np.float32((1.0, 1.0, 1.0)))
                     bands.append((top, bot, wall, base * 0.95, base * shade))
                 for (zt, zb, slot, ct, cb) in bands:
                     Q.add(slot, ((pa[0], pa[1], zt), (pb[0], pb[1], zt), (pb[0], pb[1], zb), (pa[0], pa[1], zb)), NORMALS[name],
@@ -953,11 +1012,35 @@ def seams(grids, margins):
         S["seam"] = P
 
 
-def write_meshes(G, R, F, M):
+def write_meshes(G, R, F, M, only=None):
+    """only: the scenery whose tags are named (("Ring", "RingB")): those meshes' quads are written again and nothing
+    else of Saved/Valley is touched (the ground's, the water's and the other scenery's files and index entries stay)."""
     seams([G, R[0], R[1], F], [0.25, 0.25, 0.5, 2.0])
     os.makedirs(OUT, exist_ok=True)
+    if only:
+        index = json.load(open(os.path.join(OUT, "index.json")))
+        pre = tuple("SM_Valley%s_" % t for t in only)
+        index["scenery"] = [e for e in index["scenery"] if not e["name"].startswith(pre)]
+        scenery = 0
+        for tag, S, step in (("Ring", R[0], 380), ("RingB", R[1], 380), ("Far", F, 300), ("Range", M, 250)):
+            if tag not in only:
+                continue
+            ny, nx = S["h"].shape
+            for cj in range(0, ny, step):
+                for ci in range(0, nx, step):
+                    q = mesh_chunk(S, ci, min(nx, ci + step), cj, min(ny, cj + step), zfloor=None)
+                    if not q.q:
+                        continue
+                    name = "SM_Valley%s_%d_%d" % (tag, ci // step, cj // step)
+                    k = write_quads(os.path.join(OUT, name + ".bin"), q)
+                    index["scenery"].append(dict(name=name, quads=k))
+                    scenery += k
+                    print("  %s: %d quads" % (name, k))
+        json.dump(index, open(os.path.join(OUT, "index.json"), "w"), indent=1)
+        print("meshes: %s again, %d quads" % (", ".join(only), scenery))
+        return index
     for p in os.listdir(OUT):
-        if p.endswith(".bin"):
+        if p.endswith(".bin") and not p.startswith("SM_ValleyWater2"):      # (the Water System's surface: Tools/ue59/water2_plan.py's)
             os.remove(os.path.join(OUT, p))
     index = dict(ground=[], water=[], scenery=[])
     n = G["h"].shape[0]
@@ -1294,6 +1377,9 @@ def main(argv):
         G["h"].shape[1], G["h"].shape[0], G["h"].min(), G["h"].max(), (~np.isnan(G["water"])).sum(), G["trees"].sum() * CELL * CELL))
     if "--walk" in argv:
         walk(G)
+        return
+    if "--ring" in argv:                                        # (only the two rings' quads again: the record and the rest are not written)
+        write_meshes(G, ring(), far(), None, only=("Ring", "RingB"))
         return
     R, F, M = ring(), far(), range_()
     if "--preview" in argv:

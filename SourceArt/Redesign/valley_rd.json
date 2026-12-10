@@ -1,0 +1,394 @@
+{
+ "name": "Valley",
+ "key": "valley",
+ "map": "/Game/Maps/L_Valley",
+ "half": 320.0,
+ "mask": {
+  "x0": -320.0,
+  "y0": -320.0,
+  "size": 640.0
+ },
+ "chunks": {
+  "ground": [
+   "SM_ValleyRD_Ground_0_0",
+   "SM_ValleyRD_Ground_1_0",
+   "SM_ValleyRD_Ground_2_0",
+   "SM_ValleyRD_Ground_3_0",
+   "SM_ValleyRD_Ground_4_0",
+   "SM_ValleyRD_Ground_5_0",
+   "SM_ValleyRD_Ground_6_0",
+   "SM_ValleyRD_Ground_7_0",
+   "SM_ValleyRD_Ground_0_1",
+   "SM_ValleyRD_Ground_1_1",
+   "SM_ValleyRD_Ground_2_1",
+   "SM_ValleyRD_Ground_3_1",
+   "SM_ValleyRD_Ground_4_1",
+   "SM_ValleyRD_Ground_5_1",
+   "SM_ValleyRD_Ground_6_1",
+   "SM_ValleyRD_Ground_7_1",
+   "SM_ValleyRD_Ground_0_2",
+   "SM_ValleyRD_Ground_1_2",
+   "SM_ValleyRD_Ground_2_2",
+   "SM_ValleyRD_Ground_3_2",
+   "SM_ValleyRD_Ground_4_2",
+   "SM_ValleyRD_Ground_5_2",
+   "SM_ValleyRD_Ground_6_2",
+   "SM_ValleyRD_Ground_7_2",
+   "SM_ValleyRD_Ground_0_3",
+   "SM_ValleyRD_Ground_1_3",
+   "SM_ValleyRD_Ground_2_3",
+   "SM_ValleyRD_Ground_3_3",
+   "SM_ValleyRD_Ground_4_3",
+   "SM_ValleyRD_Ground_5_3",
+   "SM_ValleyRD_Ground_6_3",
+   "SM_ValleyRD_Ground_7_3",
+   "SM_ValleyRD_Ground_0_4",
+   "SM_ValleyRD_Ground_1_4",
+   "SM_ValleyRD_Ground_2_4",
+   "SM_ValleyRD_Ground_3_4",
+   "SM_ValleyRD_Ground_4_4",
+   "SM_ValleyRD_Ground_5_4",
+   "SM_ValleyRD_Ground_6_4",
+   "SM_ValleyRD_Ground_7_4",
+   "SM_ValleyRD_Ground_0_5",
+   "SM_ValleyRD_Ground_1_5",
+   "SM_ValleyRD_Ground_2_5",
+   "SM_ValleyRD_Ground_3_5",
+   "SM_ValleyRD_Ground_4_5",
+   "SM_ValleyRD_Ground_5_5",
+   "SM_ValleyRD_Ground_6_5",
+   "SM_ValleyRD_Ground_7_5",
+   "SM_ValleyRD_Ground_0_6",
+   "SM_ValleyRD_Ground_1_6",
+   "SM_ValleyRD_Ground_2_6",
+   "SM_ValleyRD_Ground_3_6",
+   "SM_ValleyRD_Ground_4_6",
+   "SM_ValleyRD_Ground_5_6",
+   "SM_ValleyRD_Ground_6_6",
+   "SM_ValleyRD_Ground_7_6",
+   "SM_ValleyRD_Ground_0_7",
+   "SM_ValleyRD_Ground_1_7",
+   "SM_ValleyRD_Ground_2_7",
+   "SM_ValleyRD_Ground_3_7",
+   "SM_ValleyRD_Ground_4_7",
+   "SM_ValleyRD_Ground_5_7",
+   "SM_ValleyRD_Ground_6_7",
+   "SM_ValleyRD_Ground_7_7"
+  ],
+  "rock": [
+   "SM_ValleyRD_Rock_-1_3",
+   "SM_ValleyRD_Rock_-1_5",
+   "SM_ValleyRD_Rock_-1_6",
+   "SM_ValleyRD_Rock_0_3",
+   "SM_ValleyRD_Rock_0_4",
+   "SM_ValleyRD_Rock_0_5",
+   "SM_ValleyRD_Rock_0_6",
+   "SM_ValleyRD_Rock_1_5",
+   "SM_ValleyRD_Rock_2_-1",
+   "SM_ValleyRD_Rock_2_0",
+   "SM_ValleyRD_Rock_2_2",
+   "SM_ValleyRD_Rock_2_3",
+   "SM_ValleyRD_Rock_2_4",
+   "SM_ValleyRD_Rock_2_5",
+   "SM_ValleyRD_Rock_3_-1",
+   "SM_ValleyRD_Rock_3_0",
+   "SM_ValleyRD_Rock_3_1",
+   "SM_ValleyRD_Rock_3_2",
+   "SM_ValleyRD_Rock_3_3",
+   "SM_ValleyRD_Rock_3_4",
+   "SM_ValleyRD_Rock_3_5",
+   "SM_ValleyRD_Rock_4_0",
+   "SM_ValleyRD_Rock_4_1",
+   "SM_ValleyRD_Rock_4_2",
+   "SM_ValleyRD_Rock_4_3",
+   "SM_ValleyRD_Rock_4_4",
+   "SM_ValleyRD_Rock_4_5",
+   "SM_ValleyRD_Rock_4_6",
+   "SM_ValleyRD_Rock_5_0",
+   "SM_ValleyRD_Rock_5_1",
+   "SM_ValleyRD_Rock_5_2",
+   "SM_ValleyRD_Rock_5_3",
+   "SM_ValleyRD_Rock_5_4",
+   "SM_ValleyRD_Rock_5_5",
+   "SM_ValleyRD_Rock_5_6",
+   "SM_ValleyRD_Rock_5_7",
+   "SM_ValleyRD_Rock_5_8",
+   "SM_ValleyRD_Rock_6_4",
+   "SM_ValleyRD_Rock_6_5",
+   "SM_ValleyRD_Rock_6_6",
+   "SM_ValleyRD_Rock_6_7",
+   "SM_ValleyRD_Rock_6_8",
+   "SM_ValleyRD_Rock_7_0",
+   "SM_ValleyRD_Rock_7_1",
+   "SM_ValleyRD_Rock_7_2",
+   "SM_ValleyRD_Rock_7_5",
+   "SM_ValleyRD_Rock_7_6",
+   "SM_ValleyRD_Rock_7_7",
+   "SM_ValleyRD_Rock_8_0",
+   "SM_ValleyRD_Rock_8_1",
+   "SM_ValleyRD_Rock_8_2"
+  ],
+  "cut": [
+   "SM_ValleyRD_Cut_2_3",
+   "SM_ValleyRD_Cut_3_2",
+   "SM_ValleyRD_Cut_3_3",
+   "SM_ValleyRD_Cut_3_4",
+   "SM_ValleyRD_Cut_4_3"
+  ],
+  "blockers": []
+ },
+ "counts": {
+  "SM_RD_Bluebell_A": 4911,
+  "SM_RD_Bluebell_B": 4967,
+  "SM_RD_Bush_A": 371,
+  "SM_RD_Bush_B": 312,
+  "SM_RD_Cobble_A": 524,
+  "SM_RD_Cobble_B": 582,
+  "SM_RD_Cobble_C": 570,
+  "SM_RD_CutBlock_B": 1,
+  "SM_RD_Fern_A": 3723,
+  "SM_RD_Fern_B": 3691,
+  "SM_RD_Grass_A": 87138,
+  "SM_RD_Grass_B": 86676,
+  "SM_RD_Grass_C": 87572,
+  "SM_RD_Pebble_A": 2104,
+  "SM_RD_Pebble_B": 2097,
+  "SM_RD_Pebble_C": 2063,
+  "SM_RD_Pebble_D": 2003,
+  "SM_RD_Poppy_A": 1677,
+  "SM_RD_Poppy_B": 1717,
+  "SM_RD_Rubble_A": 635,
+  "SM_RD_Rubble_B": 641,
+  "SM_RD_Rubble_C": 577,
+  "SM_RD_Rubble_D": 631,
+  "SM_RD_Rubble_E": 646,
+  "SM_RD_TallGrass_A": 8929,
+  "SM_RD_TallGrass_B": 8951,
+  "SM_RD_Weed": 545,
+  "SM_RD_WhiteFlower_A": 4072,
+  "SM_RD_WhiteFlower_B": 4048
+ },
+ "props": [
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    -276.0,
+    -37.4,
+    39.98
+   ],
+   "yaw": 110.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    -275.4,
+    -22.4,
+    39.98
+   ],
+   "yaw": 55.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -280.7,
+    -24.3,
+    39.98
+   ],
+   "yaw": 10.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -279.2,
+    -23.1,
+    39.98
+   ],
+   "yaw": 40.0,
+   "scale": 0.92
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    -280.7,
+    -34.3,
+    39.98
+   ],
+   "yaw": 102.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    -272.4,
+    -25.4,
+    39.98
+   ],
+   "yaw": 170.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    286.0,
+    -227.6,
+    41.98
+   ],
+   "yaw": 290.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    285.4,
+    -242.6,
+    41.98
+   ],
+   "yaw": 235.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    290.7,
+    -240.7,
+    41.98
+   ],
+   "yaw": 10.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    289.2,
+    -241.9,
+    41.98
+   ],
+   "yaw": 40.0,
+   "scale": 0.92
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    290.7,
+    -230.7,
+    41.98
+   ],
+   "yaw": 282.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    282.4,
+    -230.4,
+    41.98
+   ],
+   "yaw": 350.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    172.6,
+    218.4,
+    30.48
+   ],
+   "yaw": 325.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    170.7,
+    223.7,
+    30.48
+   ],
+   "yaw": 10.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    171.9,
+    222.2,
+    30.48
+   ],
+   "yaw": 40.0,
+   "scale": 0.92
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    160.7,
+    223.7,
+    30.48
+   ],
+   "yaw": 12.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    22.125,
+    -107.875,
+    4.293
+   ],
+   "yaw": 200.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    37.9,
+    -260.5,
+    43.98
+   ],
+   "yaw": 60.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -67.0,
+    27.5,
+    44.23
+   ],
+   "yaw": 120.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    -156.0,
+    -26.5,
+    39.355
+   ],
+   "yaw": 10.0,
+   "scale": 1.0
+  },
+  {
+   "mesh": "SM_RD_Signpost",
+   "pos": [
+    160.0,
+    -233.5,
+    42.042
+   ],
+   "yaw": 190.0,
+   "scale": 1.0
+  }
+ ],
+ "stats": {
+  "plants": 309300,
+  "stones": 13074,
+  "blocks": {
+   "rock": 28448,
+   "cut": 3769
+  },
+  "blockers": 0,
+  "density": 1.0,
+  "level_dump": true
+ }
+}

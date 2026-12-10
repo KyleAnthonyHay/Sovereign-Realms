@@ -22,10 +22,24 @@ MAP: valley (L_Valley) or valley2 (L_ValleyV2). STEPS (default materials, meshes
              - the lands round the map take the redesign's far ground (MI_RD_far_*), so the map's edge is no seam
   light      (not in the default) the level's sun takes Highcliff's light: see LIGHT below
   daylook    (not in the default) the level takes Highcliff's WHOLE light, the Redesign day look: see daylook()
-  reseat     (not in the default; WRITTEN 10 Dec 2026 AND NOT YET RUN) after a plan's change of the ground: every static
-             mesh, lamp and tree of the level whose ground moved more than 2 cm goes up or down with it
+  reseat     (not in the default; first run on Lanternwick Vale, 10 Dec 2026) after a plan's change of the ground: every
+             static mesh, lamp and tree of the level whose ground moved more than 2 cm goes up or down with it
              (Saved/MapRefresh/<Name>/dz.f32: `refresh_plan.py <map> --dz <old record>`). Nothing over water is moved
-             (a bridge stands at its deck's height); the ground, the water, the scenery and the Refresh folder are left
+             (a bridge stands at its deck's height); the ground, the water, the scenery and the Refresh folder are left.
+             ONCE ONLY: a second run would move everything again, so the level's world settings get the tag
+             Reseat:<the dz file's hash> and a run that finds it stops (FORCE=True to run anyway)
+  scenery    (not in the default) only the last part of `level`: the lands round the map take the redesign's far ground
+             again, after their meshes were baked again (Lanternwick Vale's ring of crowns: valley_plan.py --ring,
+             build_valley.py STEPS=['terrain'] ONLY=['SM_ValleyRing']). RING_SHADOWS=True: both rings cast shadows
+             (the Vale's second ring did not while it was a flat blanket of leaves). FAR_GRASS=(r, g, b): the lands'
+             grass is this map's own MI_<Name>RD_far_grass, the shared MI_RD_far_grass with that tint (as Highcliff's
+             MI_HC_far_grass: the shared one is a lime beside the maps' deep green); it stays once made, and `level`
+             puts the shared one back, so run `scenery` after every `level`
+  props      (not in the default) a map's own small things from its plan's "props" (Lanternwick Vale: spoil heaps,
+             barrels, a crate and planks at each mine, signposts where the roads part), with their blockers; made
+             again on every run, and to be run after every `level` (which empties the Refresh folder)
+  perf       (not in the default) the performance pass's level rules on this level (small props, wheat and the water's
+             surface out of the Lumen scene, no shadow from the wheat, sway off beyond 45 m): after water2_bodies.py
 The redesign's helpers are Tools/redesign/build_look.py's (run here with no steps of its own).
 """
 import array
@@ -339,6 +353,12 @@ def reseat():
         return dz[j * n + i]
 
     open_level()
+    import hashlib
+    mark = "Reseat:" + hashlib.md5(open(path, "rb").read()).hexdigest()[:12]
+    ws = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_world_settings()
+    if any(str(t) == mark for t in ws.tags) and not globals().get("FORCE"):
+        print("reseat: ALREADY DONE for this dz (%s on the world settings); nothing moved" % mark)
+        return
     moved = {"actors": 0, "lamps": 0, "instances": 0}
     skip_folders = ("Terrain", "Scenery", "Bounds", "Water2", "Refresh", "Markers")
     for a in eas.get_all_level_actors():
@@ -368,8 +388,116 @@ def reseat():
             if abs(d) > 0.02:
                 a.set_actor_location(unreal.Vector(p.x, p.y, p.z + d * 100.0), False, True)
                 moved["lamps" if isinstance(a, unreal.PointLight) else "actors"] += 1
+    ws.tags = [t for t in ws.tags if not str(t).startswith("Reseat:")] + [unreal.Name(mark)]
     les.save_current_level()
     print("reseated: %s (dz from %s)" % (moved, path))
+
+
+def far_grass_mi():
+    """This map's own grass for the lands round it: the shared MI_RD_far_grass with FAR_GRASS as its tint."""
+    tint = globals().get("FAR_GRASS")
+    path = DST + "/MI_%sRD_far_grass" % NAME
+    if not tint:
+        return eal.load_asset(path) if eal.does_asset_exist(path) else None
+    mi = B["instance"]("MI_%sRD_far_grass" % NAME, eal.load_asset(MAT + "/MI_RD_far_grass"), DST)
+    mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(tint[0], tint[1], tint[2], 1.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    return mi
+
+
+def scenery():
+    own_grass = far_grass_mi()
+    open_level()
+    far, shadows = 0, 0
+    for a in eas.get_all_level_actors():
+        if isinstance(a, unreal.StaticMeshActor) and a.actor_has_tag("Backdrop") and a.static_mesh_component.static_mesh                 and a.static_mesh_component.static_mesh.get_name().startswith(CFG["scenery"]):
+            c = a.static_mesh_component
+            for i in range(c.get_num_materials()):             # (no override left from the mesh's slots as they were)
+                c.set_material(i, None)
+            for i, slot in enumerate(c.get_material_slot_names()):
+                mi = eal.load_asset(MAT + "/MI_RD_" + FAR[str(slot)]) if str(slot) in FAR else None
+                if own_grass and str(slot) in ("grass", "grass_side"):
+                    mi = own_grass
+                if mi:
+                    c.set_material(i, mi)
+                    far += 1
+            if globals().get("RING_SHADOWS") and "Ring" in a.static_mesh_component.static_mesh.get_name():
+                c.set_editor_property("cast_shadow", True)
+                c.set_editor_property("affect_dynamic_indirect_lighting", True)
+                shadows += 1
+    les.save_current_level()
+    print("%s scenery: %d slots take the far ground (grass: %s), %d ring meshes cast shadows" % (NAME, far, own_grass.get_name() if own_grass else "the shared one", shadows))
+
+
+def props():
+    """A map's own small things from its plan (refresh_plan.props: Lanternwick Vale's spoil heaps, barrels, crates and
+    planks at its mines, its signposts), as Highcliff's level places its props: an actor each (folder Refresh/Props),
+    the props' warm cut stone on a stone slot, a hidden blocker for what a unit walks round (Refresh/PropBlockers),
+    small things out of the distance fields and the Lumen scene (the performance pass's rule). Made again on every
+    run; `level` takes the whole Refresh folder away, so run this after it."""
+    open_level()
+    gone = 0
+    for a in eas.get_all_level_actors():
+        if str(a.get_folder_path()).startswith(("Refresh/Props", "Refresh/PropBlockers")):
+            eas.destroy_actor(a)
+            gone += 1
+    stone = eal.load_asset(HC + "/MI_HC_stone")
+    n = nb = 0
+    for p in rd.get("props", []):
+        meta = B["meta_of"](p["mesh"])
+        a = B["static"](MESH + "/" + p["mesh"], "Refresh/Props", p["pos"], p["yaw"], p["scale"], collide=None if meta.get("collision") == "complex" else False)
+        if a is None:
+            print("MISSING", p["mesh"])
+            continue
+        c = a.static_mesh_component
+        for i, slot in enumerate(c.get_material_slot_names()):
+            if str(slot) in ("RD_stone", "stone") and stone:
+                c.set_material(i, stone)
+        c.set_editor_property("affect_distance_field_lighting", False)
+        c.set_editor_property("affect_dynamic_indirect_lighting", False)
+        n += 1
+        if meta.get("blockers"):
+            b = B["blocker"](p["mesh"], p["pos"], p["yaw"], p["scale"])
+            if b:
+                b.set_folder_path("Refresh/PropBlockers")
+                nb += 1
+    les.save_current_level()
+    print("%s props: %d placed, %d blockers (%d old actors out)" % (NAME, n, nb, gone))
+
+
+PERF_NO_LUMEN = ("SM_Wheat", "SM_Fence_Straight", "SM_Fence_Post_Lantern", "SM_LanternPost", "SM_Barrel", "SM_CrateStack", "SM_Port_Bollard", "SM_HayStack", "SM_Rock_C",
+                 "SM_Rock_E", "SM_RD_LanternPost", "SM_RD_Rails", "SM_RD_Signpost", "SM_RD_Barrel", "SM_RD_Fence_A", "SM_RD_Crate_A", "SM_RD_Crate_B", "SM_RD_Planks")
+
+
+def perf():
+    """The performance pass's rules for a level (Tools/ue59/enable_voxel_nanite.py, part 3, which names Lanternwick
+    Falls and Highcliff only), on this map's level as it stands: small props, the wheat and the water's own surface
+    mesh out of the Lumen scene; no shadow from the swaying wheat; the sway of grass, flowers and wheat off beyond
+    45 m. To be run after water2_bodies.py (it makes the bodies again, their flags with them) and after `props`."""
+    open_level()
+    names = PERF_NO_LUMEN + ("SM_%sWater2" % NAME, "SM_%sWaterFar" % NAME)
+    sway = ("SM_GrassTuft", "SM_Flowers", "SM_Wheat", "SM_RD_Grass", "SM_RD_Bluebell", "SM_RD_WhiteFlower", "SM_RD_Poppy")
+    n = {"lumen": 0, "wheat": 0, "sway": 0}
+    for a in eas.get_all_level_actors():
+        for c in a.get_components_by_class(unreal.StaticMeshComponent):
+            sm = c.static_mesh
+            if not sm:
+                continue
+            m = sm.get_name()
+            if m in names and c.get_editor_property("affect_dynamic_indirect_lighting"):
+                c.set_editor_property("affect_dynamic_indirect_lighting", False)
+                n["lumen"] += 1
+            if m == "SM_Wheat" and c.get_editor_property("cast_shadow"):
+                c.set_editor_property("cast_shadow", False)
+                n["wheat"] += 1
+            if m.startswith(sway):
+                d = c.get_editor_property("world_position_offset_disable_distance")
+                if d == 0 or d > SWAY_OFF:
+                    c.set_editor_property("world_position_offset_disable_distance", SWAY_OFF)
+                    n["sway"] += 1
+    les.save_current_level()
+    print("%s perf rules: %s" % (NAME, n))
 
 
 if "ground" in STEPS:                              # (the shared master again, after a change of build_look.py's GROUND_CODE; then every map's instance)
@@ -418,3 +546,9 @@ if "daylook" in STEPS:
     daylook()
 if "reseat" in STEPS:
     reseat()
+if "scenery" in STEPS:
+    scenery()
+if "props" in STEPS:
+    props()
+if "perf" in STEPS:
+    perf()

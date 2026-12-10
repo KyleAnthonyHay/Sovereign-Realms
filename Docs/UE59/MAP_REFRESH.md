@@ -203,6 +203,109 @@ level's water has no bodies of the new kind: **do not judge or ship the Vale fro
 
 **Status (Vale's agent writes here):**
 
+**Vale: done** (10 Dec 2026, 17:55). Commits: `3a994ee5` (the conform tool and the generator's Vale options), then
+the level's own commit (this file's commit).
+
+*What changed, by category:*
+- **Vegetation and grass.** The old cover is emptied (22,149 tufts, tall grass, flower clumps and bushes).
+  `ForestRD` holds 309,300 Type 1 plants (grass 261 k, tall grass 17.9 k, bluebells 9.9 k, white flowers 8.1 k, ferns
+  7.4 k, poppies 3.4 k, shrubs 0.7 k, weeds 0.5 k) and 13,074 stones and vines, at Highcliff's density, on the towns'
+  building ground and on the stepped slopes too (`highcliff_bake.slope_plants`). Trees untouched (1,262 trunks).
+- **Water.** The Water plugin's River is gone. `W2_Water` (a Custom body on `SM_ValleyWater2`, 38,906 triangles, the
+  lead's fixed sheet) and `W2_WaterFar`, both `MI_W2_Water`: clear over a pale gravel bed, the wet film on the banks'
+  edge blocks, white water by slope at the 32 half-metre steps. Wading on (16,236 nodes of the grid in the water),
+  FluidNinja on (generation 2). The game's own sheet `SM_ValleyWater` is cell for cell what it was
+  (`water2_sheet.py valley --compare`: 0 cells differ), so it was not baked again.
+- **Terrain.** Heights as the lead's WIP left them (only the bed and its banks moved). 64 ground chunks in
+  `M_RD_Ground` (`MI_ValleyRD_Ground`, `TurfStep` 16.5), conformed for Nanite and with a skirt under every chunk's
+  border: 4.78 M triangles (2.92 M as the mesher makes them). 28,448 blocks of natural rock over every face a metre
+  high or more (the mines' crags and notches, the fields' banks), 3,769 of cut stone on the village hill's terrace
+  walls. No decor blockers (the lead's decision of 16:00).
+- **The lands round the map.** Both rings are crowns as domes (4.22 M Nanite triangles, 1.78 M as a blanket), shaded
+  from the gaps to the tops; the woods thin towards the map's sides and carry on its own woods and glades; the
+  ring's grass is the Vale's own `MI_ValleyRD_far_grass` (tint 0.82 / 0.49 / 0.5, Highcliff's reading: the shared one
+  was a lime beside the map); both rings cast shadows. The 26 scenery meshes' fallbacks trimmed to 2 %.
+- **Light.** The sun's eight `DN:` tags (Highcliff's golden hour). Sky, clouds and birds are the Vale's own.
+- **Props, paths, bridges.** Paths are the ground material's worn earth with gravel shoulders and set stones. Both
+  bridges, the village, its fences and lanterns, the wheat: kept. New: 21 kit props with their blockers (5 spoil
+  heaps, 6 barrels, 3 crates of ore and 2 stacks of planks at the mines' yards; 5 signposts where the roads part).
+  `reseat` ran once: 42 props, 4 lamps and 12 trees went down with the re-cut banks.
+- **Code.** `VLMaps.cpp` (the lead's WIP): generation 2. Built (`sr_build59.ps1`, exit 0).
+
+*Decisions of the Vale's own (and why):*
+1. **`far` 0.6** (`refresh_plan.CFG`): the share of plants kept far from every path, water and wood. Highcliff's 0.35
+   left the Vale's wide meadows a plant in 3 m2, bare turf at eye level.
+2. **The ground is conformed** (`conform=True`, `glb_conform.py`, the note under Requests) **and skirted** (`border_skirts`,
+   1.5 m under every chunk's border): the first closes the gaps Nanite tore along every tread, the second the
+   hairline that was left between two chunks.
+3. **No pines, no new trees:** the Vale's trees stand where its own plan put them (the audit's row). **No boats:** the
+   stream is 5 m wide and 75 cm deep at most. **No spray:** no fall reaches `fall_min` 0.6 m.
+4. **Cut stone on the village hill** (the lead's `cut_zones`): kept, it reads as the retaining walls the plan meant.
+5. **The ring's edge is feathered** (`valley_plan.EDGE_FADE` 110 m) rather than a forest wall on the square's sides,
+   and which column is in which ring is unchanged, so no mesh or actor was added.
+6. **Props are few and by rule** (`refresh_plan.props`): each seated on the lowest ground under it, none on a walkway
+   (the plan's own paths: a first signpost stood on the hill's stone stair, found in the close-up audit and moved),
+   on building ground or on something of the level's. Left out by those rules: the neutral mine's second heap and
+   planks (its yard is a cutting), the north bridge's signpost.
+7. **`reseat` runs once only** (a tag on the world settings): a second run would move everything again.
+
+*Checks:*
+- **The path grid** (the game's own, before / after): 1,584,916 / 1,598,005 nodes (16,236 of them wading), main region
+  1,559,479 / 1,572,968, "too tight" 44,128 / 46,838, inside solids 28,536 / 28,538, dead zones 454 / 418 (traps
+  132 / 39, fenced blind drops 221 / 202).
+- `vl.Bridges`: 2 of 2 a way over. `vl.Path`: start to start 503.8 m (it wades now: 644 m by the bridge in the plan's
+  dry walk), each start to its own mine 67.7 m, to the neutral mine 465.8 / 468.4 m, the ford bank to bank 31.3 m.
+- Twelve swordsmen sent over the ford below the wooden bridge and back: all stood on the far bank, then on the near
+  one (`vl.Water2Info`: 12 wading at once, 30 near and 13 mid ripples shown). King David through the stream: one
+  FluidNinja water simulation running, 2,052 points written. The enemy laid its first farm in the first minute.
+- The plan's `--walk`: every mine, bridge and start, the same metres. `water2_plan.py valley --check`: 16,600 cells,
+  all 25 to 75 cm.
+- **The camera at the map's sides** (the overview panned to each side and turned back, zoom 0.75 and 1): above and
+  in front of the crowns from all four (`Saved/MapRefresh/compare/vale_camera_edges.jpg`).
+- **The close-up audit** (22 views: bridges' ends, the three mines and their props, the signposts, cottages, the
+  wheat, the well, ruins, hay, the stream's boulders, the terrace walls: `vale_audit_1..3.jpg`): everything seated;
+  the one fault was the crest's signpost on the stair (moved). Risers: turf on low steps, soil under a turf lip on
+  real banks.
+- **Before and after:** `Saved/MapRefresh/compare/valley_<view>_<time>.jpg` and the same as `vale_*` (16 views, noon
+  and golden hour, ten overhead and six first person); wading: `vale_wading.jpg`.
+- **Performance:** the `valley` scenario is in `Tools/perf_bench_ue59.py` (the battle and the fires at the player's town from overhead
+  and in first person, the stream's ford in first person; `--map all` now runs the three maps). NOT measured when this was
+  committed: no third Unreal session was allowed while the other two agents' ran. A run made afterwards is noted at
+  the end of this block.
+
+*How to make it again* (after a change of the plan): `valley_plan.py` (the record; `--ring` for the rings alone),
+`refresh_plan.py valley [--no-ground]`, then in the editor `build_refresh.py` with `MAP='valley'`: `materials`,
+`meshes`, `level`, then ALWAYS `scenery` (`RING_SHADOWS=True`; `level` puts the shared far grass back), `props` and
+`perf`; the rings: `build_valley.py` `STEPS=['terrain']` `ONLY=['SM_ValleyRing']` with the level NOT open (the baker
+deletes the old asset), then `trim_nanite_fallbacks.py` with `ONLY=['/Game/UE59/Valley/']`; the water:
+`water2_plan.py valley`, `water2_bodies.py` (`BAKE=True`), then `perf` again.
+
+*Not done, left open:*
+- **Performance is not measured** (above); the new costs are the ground's 4.78 M Nanite triangles (2.92 M), the rings'
+  4.22 M (1.78 M), 309 k plant instances (Highcliff's rules and cull distances) and one Single Layer Water body.
+- The wide view and the far ground were last looked at BEFORE the chunks' skirts went in (clean but for the hairline
+  grid between chunks, `Saved/MapRefresh/compare/vale_wide_*.jpg`); the retake with the skirts is queued behind the
+  other agents' sessions.
+- `T_MapThumb_valley` and the style guide's pictures: the lead's last integration.
+- The old ground's 64 meshes (`/Game/UE59/Valley/SM_ValleyGround_*`) are no longer in the level and are left in the
+  repository. `valley_rebuild.py` / `build_valley.py`'s `level` step would put the OLD ground, River and cover back:
+  after it every step of "How to make it again" has to be run.
+- `VLMaps.h`'s comment on `Gen` and `WATER_GEN2.md`'s table still call the Vale generation 0 (the header was not
+  touched, to spare everyone a rebuild); `VALLEY.md` does not tell the refresh (it is told here).
+- The neutral mine has four of the six props (its yard is a cutting); the north bridge has no signpost.
+- Low risers under a low sun: the slopes read grainier at the golden hour than the old ground's did (each eighth
+  slab's riser is lit as the little wall it is within 40 to 120 m). Judge it in the game.
+- A boulder standing in the stream shows the water's contact line all round it from close (`vale_audit_2.jpg`).
+- **The day's light is still the Vale's own** (its sun's arc and sky, plus the eight `DN:` tags). The lead found on
+  Falls that the refreshed ground reads olive at noon and brown at the golden hour under the old Valley light and
+  gave Falls Highcliff's whole day look (`build_refresh.py`, `STEPS=['daylook']`, c13fb343). The Vale's "after"
+  pictures show the same olive at noon; it would take the step the same way (one editor call, then judge the tour).
+  Not done: it came in after the owner's call to wrap up.
+- The chunks' skirts (`border_skirts`) are the Vale's so far; a map with `conform=True` gets them at its next plan run.
+- Not run with two players; not packaged.
+- **Questions for the owner:** wading in the Vale's stream (the lead's decision 6: one flag back); the 21 kit props
+  at the mines and the roads' partings (kept few on purpose: more, or none?); the meadows' fullness (`far` 0.6).
+
 ## Highcliff Reach: work list
 
 It is the reference for most things; what it takes from the others, and its own loose ends.
@@ -337,7 +440,7 @@ It is the reference for most things; what it takes from the others, and its own 
   two cannot open a game. (3) `map_refresh_shots.py` and `map_refresh_probe.py` now wait 20 s before the first view:
   one sent while the level still streams in is undone, and the whole tour then shows the hero at his start.
 
-- **The Vale, 17:10, to both: the far slivers are HOLES in the ground, and `Tools/redesign/glb_conform.py` closes
+- **The Vale, 16:50, to both: the far slivers are HOLES in the ground, and `Tools/redesign/glb_conform.py` closes
   them** (in HEAD with this note; it changes no shared file, a map takes it or not). What they are, measured on the
   Vale (whose slopes are stepped everywhere, so it shows worst: blue streaks over every hillside from the wide view):
   - with `ShowFlag.Fog 0` they turn black, with `r.Nanite 0` they are gone, with `r.Shadow.Virtual.Enable 0` and

@@ -450,6 +450,90 @@ SCENARIOS = {
             },
         ],
     },
+    # Lanternwick Vale (generation 2 since the map refresh of 2026-12-10; Docs/UE59/MAP_REFRESH.md). No building of
+    # the Vale stands by its stream, so the battle and the fires are at the player's town (its east edge, on the new
+    # ground and grass) and the water has a view of its own at the wooden bridge's ford, as Highcliff's bay has.
+    "valley": {
+        "name": "Lanternwick Vale",
+        "url": "/Game/Maps/L_Valley?Match=1?Difficulty=0?TestWorld=1",
+        "wait_ninja": True,
+        "setup_cmds": [
+            "vl.AIForce 1 off",
+            "vl.Fog 1",
+            "vl.DayNight time 0.5",
+            "vl.Time scale 0",
+            # The fight at the town's east edge, where the crest's road comes in (metres x 100, Unreal's Y = -north)
+            "vl.SpawnTeam Swordsman 0 -17600 4000 35 -10",
+            "vl.SpawnTeam Archer 0 -19000 5200 20 -10",
+            "vl.SpawnTeam Swordsman 1 -13000 3200 45 170",
+            "vl.SpawnTeam Archer 1 -11800 2600 25 170",
+            # A platoon at the stream's ford by the wooden bridge, for the water's view
+            "vl.SpawnTeam Swordsman 0 -1500 10800 12 -10",
+            "vl.FX health 0.18 mine",
+        ],
+        "views": [
+            {
+                "id": "overhead",
+                "label": "Lanternwick Vale (Overhead RTS)",
+                "cam_cmds": [
+                    "vl.FirstPerson 0",
+                    "vl.Mode overview",
+                    "vl.Look -17400 3800 0.44 180",
+                    "vl.FX health 0.18 mine",
+                    "vl.AttackMove troops -13000 3200 run",
+                ],
+                "impacts": [
+                    "vl.Catapult land -16200 3700 4020 1",
+                    "vl.FX stone -15200 3500 4000",
+                    "vl.Catapult land -17800 4400 4020 1",
+                    "vl.FX stone -18800 5000 4020",
+                ],
+                "collapse_cmd": "vl.FX collapse 1 mine -20000 5000",
+            },
+            {
+                "id": "fp",
+                "label": "Lanternwick Vale (Hero First-Person V)",
+                "cam_cmds": [
+                    "vl.Teleport -18600 4400 4150 -10",
+                    "vl.Mode hero",
+                    "vl.FirstPerson 1",
+                    "vl.FirstPerson look -10 -6",
+                    "vl.FX health 0.18 mine",
+                    "vl.SpawnTeam Swordsman 0 -17200 4200 20 -10",
+                    "vl.SpawnTeam Swordsman 1 -14000 3400 25 170",
+                    "vl.AttackMove troops -13500 3300 run",
+                ],
+                "impacts": [
+                    "vl.Catapult land -16400 3900 4020 1",
+                    "vl.FX stone -15600 3600 4000",
+                    "vl.Catapult land -15000 3300 4000 1",
+                    "vl.FX stone -16800 4300 4020",
+                ],
+                "collapse_cmd": "vl.FX collapse 1 mine -20000 5000",
+            },
+            {
+                "id": "ford_fp",
+                "label": "Lanternwick Vale (Stream Ford, Hero First-Person V)",
+                "cam_cmds": [
+                    # King David on the west bank by the wooden bridge, looking down the ford; a wave wades across to meet another
+                    "vl.Teleport -2400 10400 650 -10",
+                    "vl.Mode hero",
+                    "vl.FirstPerson 1",
+                    "vl.FirstPerson look -10 -8",
+                    "vl.SpawnTeam Swordsman 0 -1200 10900 20 -10",
+                    "vl.SpawnTeam Swordsman 1 2400 12000 20 170",
+                    "vl.AttackMove troops 2600 12000 run",
+                ],
+                "impacts": [
+                    "vl.Catapult land -600 11300 340 1",
+                    "vl.FX stone 400 11900 360",
+                    "vl.Catapult land 1000 11000 300 1",
+                    "vl.FX stone -200 12400 230",
+                ],
+                "collapse_cmd": "",
+            },
+        ],
+    },
     "highcliff": {
         "name": "Highcliff Reach",
         "url": "/Game/Maps/L_Highcliff?Match=1?Difficulty=0?TestWorld=1",
@@ -712,8 +796,8 @@ def run_ai_hitch(args, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--map", default="all", choices=["all", "valley2", "highcliff", "havensound"])
-    ap.add_argument("--view", default="", help="Only capture one view id (overhead, fp, bay_fp)")
+    ap.add_argument("--map", default="all", choices=["all", "valley", "valley2", "highcliff", "havensound"])
+    ap.add_argument("--view", default="", help="Only capture one view id (overhead, fp, bay_fp, ford_fp)")
     ap.add_argument("--tag", default="bench")
     ap.add_argument("--res", default="1920x1080")
     ap.add_argument("--seconds", type=int, default=25)
@@ -733,7 +817,7 @@ def main():
     if args.ai_hitch:
         summary["ai_hitch"] = run_ai_hitch(args, out_dir)
     else:
-        maps = ["valley2", "highcliff"] if args.map == "all" else [args.map]
+        maps = ["valley", "valley2", "highcliff"] if args.map == "all" else [args.map]
         for mk in maps:
             summary["maps"][mk] = run_map(mk, args, out_dir)
 

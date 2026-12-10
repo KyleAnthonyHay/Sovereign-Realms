@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The second-generation maps' water from the game itself (the editor binary with -game; Docs/UE59/WATER_GEN2.md):
 
-    python Tools/water2_probe.py valley2 | highcliff [name ...] [--wade] [--time noon|golden|night] [--stat]
+    python Tools/water2_probe.py valley2 | highcliff | valley [name ...] [--wade] [--time noon|golden|night] [--stat]
 
 Pictures of the map's water (Saved/Screenshots/VL/water2_<map>_<name>.png): the RTS view of the coast and the river, the
 shallows and the bed close up, a fall. Without names: all of the map's views.
@@ -51,6 +51,20 @@ MAPS = dict(
         beach=dict(a=(-198.6, -107.9), b=(-205.0, -121.0), rts=(-150.0, -40.0, 90.0, -201.0, -114.0, 0.0, 40.0), battle=(-197.6, -105.9, 5.2, -201.6, -114.0, 0.2, 60.0),
                    close=(-198.9, -108.5, 3.3, -201.6, -114.0, 0.1, 65.0)),
     ),
+)
+# Lanternwick Vale (generation 2 since the map refresh of 10 Dec 2026): its one stream, waded from bank to bank
+MAPS["valley"] = dict(
+    url="/Game/Maps/L_Valley?Match=1?Difficulty=0",
+    views=dict(
+        rts=(-110.0, -280.0, 170.0, 20.0, -90.0, 6.0, 40.0),                # the overview's angle over the wooden bridge
+        bridge=(52.0, -62.0, 14.0, 18.0, -89.0, 4.0, 55.0),                 # the wooden bridge from upstream
+        shallows=(-2.0, -100.0, 7.5, 5.0, -111.0, 2.6, 55.0),               # the bed below the bridge, close
+        rapid=(26.0, -52.0, 12.0, 34.0, -63.0, 4.4, 55.0),                  # two of the stream's half-metre steps above the bridge
+        north=(70.0, 150.0, 40.0, 97.0, 191.0, 13.0, 50.0),                 # the north bridge and the stream under it
+        south=(-60.0, -230.0, 60.0, -22.0, -160.0, 1.0, 45.0),              # the stream leaving the map
+    ),
+    ford=dict(a=(-10.0, -108.0), b=(18.0, -120.0), rts=(-40.0, -190.0, 110.0, 2.0, -114.0, 3.0, 40.0), battle=(-18.0, -140.0, 24.0, 2.0, -114.0, 3.5, 50.0),
+              close=(-6.0, -124.0, 8.0, 2.0, -114.0, 3.0, 60.0)),
 )
 TIMES = dict(noon="vl.DayNight time 0.5", golden="vl.DayNight time 0.78", night="vl.DayNight time 0.02")
 

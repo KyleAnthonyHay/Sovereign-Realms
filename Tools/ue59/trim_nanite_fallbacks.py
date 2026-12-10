@@ -8,6 +8,10 @@ fallback triangles wasted ~500-700 MB of resident GPU Vertex/Index Buffer VRAM.
 
 Colliding meshes (playable ground chunks, tree trunks, buildings, rocks, bridges, ships)
 are strictly excluded and keep 100% fallback triangles for exact complex collision.
+
+ONLY (a list of package prefixes, optional): trim only the targets that start so, e.g. after one map's scenery was
+baked again (Lanternwick Vale's ring of crowns, 2026-12-10):
+    python Tools/ue_py.py -c "ONLY=['/Game/UE59/Valley/']; exec(open(r'<abs>/Tools/ue59/trim_nanite_fallbacks.py').read())"
 """
 import unreal
 
@@ -17,6 +21,9 @@ ar = unreal.AssetRegistryHelpers.get_asset_registry()
 
 # Strictly no-collision Nanite scenery & foliage assets ONLY:
 SCENERY_PREFIXES = (
+    "/Game/UE59/Valley/SM_ValleyRing",          # (Lanternwick Vale: the map refresh of 2026-12-10; SM_ValleyRingB too)
+    "/Game/UE59/Valley/SM_ValleyFar",
+    "/Game/UE59/Valley/SM_ValleyRange",
     "/Game/UE59/Valley2/SM_Valley2Ring",
     "/Game/UE59/Valley2/SM_Valley2Far",
     "/Game/UE59/Valley2/SM_Valley2Range",
@@ -40,6 +47,9 @@ for a in ar.get_assets_by_class(unreal.TopLevelAssetPath("/Script/Engine", "Stat
     if pkg.startswith(SCENERY_PREFIXES) or (pkg.startswith("/Game/Voxel/Meshes/") and nm in FOLIAGE_NOCOL_NAMES):
         targets.append(pkg)
 
+ONLY = globals().get("ONLY")
+if ONLY:
+    targets = [t for t in targets if t.startswith(tuple(ONLY))]
 targets.sort()
 print(f"=== Trimming dead fallback VBs on {len(targets)} no-collision Nanite meshes ===")
 

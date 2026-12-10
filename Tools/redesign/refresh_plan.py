@@ -403,6 +403,17 @@ def props(M, G):
     for (kx, ky, kr) in G["keep_out"]:                               # (its boulders)
         taken |= np.hypot(M.X - kx, M.Y - ky) < kr + 0.3
     out, left = [], []
+    # the plan's own walkways (metres from a path's middle): the record's surfaces do not say them all, a path's steep
+    # stretch is stone steps there (a signpost by the crest stood on the hill's stair, 1 m from its middle)
+    way = np.full(H.shape, 99.0)
+    for pts in VP.PATHS.values():
+        pts = VP.chaikin(VP.landed(pts))
+        xs_, ys_ = [q[0] for q in pts], [q[1] for q in pts]
+        j0, j1 = max(0, int((min(ys_) - 8.0 - M.Y0) / CELL)), min(M.N, int((max(ys_) + 8.0 - M.Y0) / CELL) + 1)
+        i0, i1 = max(0, int((min(xs_) - 8.0 - M.X0) / CELL)), min(M.N, int((max(xs_) + 8.0 - M.X0) / CELL) + 1)
+        dd, _, _ = VP.polyline(M.X[j0:j1, i0:i1], M.Y[j0:j1, i0:i1], pts)
+        way[j0:j1, i0:i1] = np.minimum(way[j0:j1, i0:i1], dd)
+    off_way = VP.PATH_WIDTH * 0.5 + 0.7
 
     def fits(mesh, x, y, yaw, sc, step, walk=1.3, off_pads=False, core=None):
         """core: the ground is asked under a square of that half side only (a signpost's foot: its arms hang in the air)."""
@@ -412,7 +423,8 @@ def props(M, G):
         else:
             gx, gy = wx, wy
         hh = M.at(H, gx, gy)
-        bad = ("water" if M.at(M.water, wx, wy).any() else "a walkway" if (M.at(G["pathd"], wx, wy) < walk).any() else "the level's own" if M.at(taken, gx, gy).any()
+        bad = ("water" if M.at(M.water, wx, wy).any() else "a walkway" if (M.at(G["pathd"], wx, wy) < walk).any() or (M.at(way, gx, gy) < off_way).any()
+               else "the level's own" if M.at(taken, gx, gy).any()
                else "building ground" if off_pads and M.at(G["pads"], gx, gy).any() else "a step of %.2f m" % (hh.max() - hh.min()) if hh.max() - hh.min() > step else "")
         return bad, max(float(hh.min()), float(M.at(H, x, y)) - 0.35) - 0.02
 
@@ -468,6 +480,55 @@ def props(M, G):
     return out
 
 
+# ------------------------------------------------------------------------------------------------ a chunk's borders
+def border_skirts(M, gm, ci, cj, depth=1.5):
+    """Under each of a ground chunk's borders with another chunk, a skirt DEPTH m down from the lower of the two columns
+    that meet there (the map's own sides have their wall already). Two chunks are two meshes: Nanite simplifies each
+    by itself and the edge between them is open on both, so from far off a hairline of fog showed along every chunk's
+    side (an 80 m grid over the whole map from the wide view, white at the golden hour). With a skirt the ground's own
+    border is an edge two faces share, which holds, and what little still opens shows the skirt, drawn as the ground's
+    top (UV2 1000: "not a side"). It lies under both grounds: nothing sees it and nothing stands on it."""
+    H, N = M.H, M.N
+    i0, i1, j0, j1 = ci * CHUNK, (ci + 1) * CHUNK, cj * CHUNK, (cj + 1) * CHUNK
+    x = lambda i: M.X0 + i * CELL
+    y = lambda j: M.Y0 + j * CELL
+    n = 0
+
+    def runs(z):
+        cut = np.flatnonzero(np.diff(z)) + 1
+        return zip(np.concatenate([[0], cut]), np.concatenate([cut, [len(z)]]))
+
+    def put(P, nrm):
+        P = np.array(P, np.float64)
+        gm.quad("ground", P, P[:, :2] * K.UVS, None, (1000.0, 1000.0), (1, 1, 1, 0), nrm)
+
+    if i0 > 0:                                                   # west: it looks west, runs along y
+        z = np.minimum(H[j0:j1, i0], H[j0:j1, i0 - 1])
+        for (a, b) in runs(z):
+            h, l, xx, ya, yb = float(z[a]), float(z[a]) - depth, x(i0), y(j0 + a), y(j0 + b)
+            put([[xx, yb, l], [xx, ya, l], [xx, ya, h], [xx, yb, h]], (-1, 0, 0))
+            n += 1
+    if i1 < N:                                                   # east
+        z = np.minimum(H[j0:j1, i1 - 1], H[j0:j1, i1])
+        for (a, b) in runs(z):
+            h, l, xx, ya, yb = float(z[a]), float(z[a]) - depth, x(i1), y(j0 + a), y(j0 + b)
+            put([[xx, ya, l], [xx, yb, l], [xx, yb, h], [xx, ya, h]], (1, 0, 0))
+            n += 1
+    if j0 > 0:                                                   # south: it looks south, runs along x
+        z = np.minimum(H[j0, i0:i1], H[j0 - 1, i0:i1])
+        for (a, b) in runs(z):
+            h, l, yy, xa, xb = float(z[a]), float(z[a]) - depth, y(j0), x(i0 + a), x(i0 + b)
+            put([[xa, yy, l], [xb, yy, l], [xb, yy, h], [xa, yy, h]], (0, -1, 0))
+            n += 1
+    if j1 < N:                                                   # north
+        z = np.minimum(H[j1 - 1, i0:i1], H[j1, i0:i1])
+        for (a, b) in runs(z):
+            h, l, yy, xa, xb = float(z[a]), float(z[a]) - depth, y(j1), x(i0 + a), x(i0 + b)
+            put([[xb, yy, l], [xa, yy, l], [xa, yy, h], [xb, yy, h]], (0, 1, 0))
+            n += 1
+    return n
+
+
 # ------------------------------------------------------------------------------------------------ the bake
 def bake(M, G, L, things, rock, cut, runs, do_ground=True):
     t0 = time.time()
@@ -521,6 +582,8 @@ def bake(M, G, L, things, rock, cut, runs, do_ground=True):
             ghost = np.ones((a1 - a0, b1 - b0), bool)
             ghost[cj * CHUNK - a0:(cj + 1) * CHUNK - a0, ci * CHUNK - b0:(ci + 1) * CHUNK - b0] = False
             gm = HB.terrain(name, H[a0:a1, b0:b1], M.X0 + b0 * CELL, M.Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1], skirt=40.0, ghost=ghost)
+            if M.cfg.get("conform"):
+                border_skirts(M, gm, ci, cj)
             gm.export(M.out, collision="complex")
             nq += gm.count()
             if M.cfg.get("conform"):
