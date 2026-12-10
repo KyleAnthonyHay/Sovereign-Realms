@@ -164,6 +164,87 @@
   - Local GPU VRAM dropped another **`~940–1,100 MB`** (`4,674 → 3,572 MB` overhead, `4,407 → 3,464 MB` FP — nearly **2.0 GB lower** than the 5,521 MB baseline!), fitting comfortably even when DX12 VRAM budget was squeezed to `4.17 GB` (`VRAM exhausted = 0`).
   - Visual screenshots verified pixel-identical distant mountains, rings, voxel trees, bushes, grass, and wheat.
 
+### Pass 8 — Zoomed Troop Blur Fix, FOV-Aware Screen-Size + Gaze LOD & Multiplayer-Safe Simulation (`ef9d1aaa`)
+- **Owner-reported issue & forensic root causes (verified against Jonathan night bow-zoom screenshot):**
+  1. **Missing per-instance motion vectors on `UVLUnitInstancer` ISMs (`VLUnitInstancer.cpp`):** `vl.Opt.UnitInstVelocity` defaulted to `0`, disabling `PerInstancePrevTransform` on unit ISMs. Moving troops emitted zero velocity into UE 5.9's Velocity buffer, causing TSR (`r.TSR.History.ScreenPercentage=100`) to blend 4–8 stale frames behind marching/sprinting troops whenever zoomed in (2.5×–6.7×), producing heavy horizontal ghosting and smearing while stationary terrain/walls right behind them stayed razor-sharp. (`T_Vox_*` unit textures are 64×64 `TEXTUREGROUP_Pixels2D` single-mip non-streaming, ruling out texture streaming/mips.)
+  2. **Raw-distance LOD ignoring zoom FOV and screen gaze (`VLKingRig.cpp`, `VLFarmer.cpp`):** `RigLate` (`IdleFar 4500 cm`, `FarDist 7500 cm`, `bHoldCape 15000 cm`, `DepthFar 40000 cm`), `UpdateMoveLod`, and `AVLFarmer::UpdateTickRate` used raw Euclidean distance instead of projected screen height. Distant armies viewed through Jonathan's drawn bow (`CameraFOV = 40°`) or the Spy's spyglass (`UVLSpy::ZoomFOV = 0.15`, ~6.7× zoom) were throttled to 20 Hz pose/movement updates, compounding TSR smear and animation judder.
+  3. **Unzoomed night torch halo bloat & distance-only flame budget (`VLTorch.cpp`):** `TorchHaloAngle` (`0.0016 rad`) and world `HaloSize` (`90 cm`) ignored camera FOV, so 30–40 densely packed soldiers under bow/spyglass zoom stacked overlapping additive halo discs into a white haze over their heads, while raw-distance sorting let off-screen/behind-camera torches consume the 96-flame Niagara budget before zoomed-in distant troops received real flames.
+  4. **Multiplayer listen-server single-camera bug (`VLKingRig.cpp`):** `UpdateMoveLod` read `World->GetFirstPlayerController()` (host's camera only) on the listen server. Whenever the host looked away, troops walking or fighting next to the remote client were throttled down to `MoveOffscreenHz` (12 Hz).
+- **Design & implementation:**
+  - **Per-instance ISM velocity vectors (`VLUnitInstancer.h/.cpp`):** Flipped `vl.Opt.UnitInstVelocity` default `0 → 1` on opaque primary buckets only (`Key.FlashLevel == 0`; translucent hit-flash overlays skip velocity). Fixed teleport settling in `SyncNode` so `MovedPrevFrame` never overwrites snapped previous transforms, and added live CVar toggling in `EndFrame()`. Because UE 5.9 merges depth prepass + velocity when per-instance previous transforms are active (`Prepass -520..642 DC`, `RenderVelocities +504..648 DC`), **Render Thread time stays flat or slightly faster** while GPU cost is only ~0.1–0.5 ms.
+  - **FOV-aware projected screen size + gaze-weighted LOD (`VLKing.h`, `VLKingRig.cpp`, `VLFarmer.cpp`):**
+    - Projects each unit's 170 cm height through `Projection.ComputeViewProjectionMatrix()` into **1080p-normalized pixels** (`RefPx = 170 / (Clip.W * (2 / (M11 * 1080)))`), completely independent of viewport resolution and exact for `FirstPersonBowLens`, `UVLSpy::ZoomFOV`, and RTS zoom.
+    - Computes NDC distance from crosshair/center (`NdcR = sqrt(nx² + ny²)`) and applies a smooth gaze weight (`vl.Opt.RigGazeCenter = 1.55` inside `NdcR <= 0.35`, smoothly ramping to `vl.Opt.RigGazeEdge = 0.60` at `NdcR >= 0.90`, and `0.45` in the offscreen shadow margin): `EffPx = RefPx * GazeBoost`.
+    - **Four tiers with 15% upgrade hysteresis (bypassed immediately on `View.bZoomChanged` = >1.5% FOV change or >500 cm camera jump):**
+      - **Tier 0 (`EffPx >= 32 px`, `vl.Opt.RigFullPx`):** Every-frame posing & ISM flushing, live cloth cape, tightened `0.15 px` tolerance in close/zoomed center gaze (`RefPx >= 32, NdcR <= 0.45`), exact 1-frame motion vectors. Forces immediate snap-flush on zoom-in.
+      - **Tier 1 (`EffPx >= 14 px`, `vl.Opt.RigMidPx`):** 30 Hz pose, live cape.
+      - **Tier 2 (`EffPx < 14 px`):** 20 Hz pose, `bHoldCape = true`, `IdleFarHz = 6 Hz` when truly stationary idle.
+      - **Tier 3 (Offscreen):** Outside frustum + 9 m shadow margin.
+    - **Movement physics LOD (`vl.Opt.MoveFullPx = 46 px`):** Keeps full frame-rate physics for bow zoom (<150 m), spyglass (<400 m), close RTS (<130 m), near FP (<45 m), active swings/hit-pause/siege (`IsInActiveCombat()`), final-waypoint arrival (<200 cm), and ledge hops, while mid/far RTS battles (220 m) stay smooth at `MoveLodHz = 20 Hz` with every-frame `UpdateDrawnRoot` visual interpolation (`vl.Opt.Smooth 1`).
+    - **CustomDepth silhouettes:** Keep silhouettes on whenever `Dist < DepthFar` **or** `RefPx >= 13 px` (hysteresis down to `11 px`), preventing distant silhouette pop-out under spyglass zoom.
+    - **Farmhands (`AVLFarmer::UpdateTickRate`):** Local non-replicated scenery per machine; now queries `AVLKing::LocalViewRefPx` (FOV + gaze + frustum) instead of raw `FarTickDistance`.
+  - **FOV-aware night torches, Niagara FX & FluidNinja (`VLTorch.cpp`, `VLFX.cpp`, `VLNinja.cpp`):**
+    - Scaled `TorchHaloAngle` down proportionally when FOV narrows below 30° (Spyglass) and tightened FP zoomed `HaloSize` (down to 0.52×) so adjacent zoomed soldiers show clean warm dots instead of overlapping white haze.
+    - Sorted torch light & flame budgets by view-cone & crosshair-gaze priority (`16×` penalty behind camera, gaze boost at center) and extended `TorchFlameFar` / `VLFX` reach up to `3.0×` inside the zoomed FP view cone.
+    - Switched all local visual camera lookups (`VLKingRig`, `VLTorch`, `VLFX`, `VLNinja`) to `VLNet::LocalController(World)`.
+  - **Multiplayer (EOS listen server, server-authoritative) design & edge cases (`VLNet.h`, `VLPlayerController.h/.cpp`, `VLKingRig.cpp`):**
+    - **Strict separation of visual LOD vs. simulation:** All camera-based visual LOD (`RigLate`, `RigFlush`, `UVLUnitInstancer`, `UpdateCustomDepth`, `VLTorch`, `VLFX`, `VLNinja`, `AVLFarmer`) is 100% local to each machine's own `VLNet::LocalController(World)`.
+    - **Remote view reporting (`ServerReportView`, `VLNet::Protocol` `8 → 9`):** Remote clients (`NM_Client`) send an unreliable lightweight RPC `(Eye, Forward, TanHalfVFov)` at ≤5 Hz (~140 B/s) when moving/turning, with an **immediate** send whenever `TanHalfVFov` changes by >5% (bow draw / spyglass zoom) and a 1 Hz heartbeat.
+    - **Host union-of-views simulation (`UpdateMoveLod`):** On the listen server in multiplayer, `UpdateMoveLod` iterates `View.ServerViews` (Host camera + every remote controller's reported camera + a 60 m safety bubble around every player's Pawn). A troop gets full rate if **ANY** player is within 60 m or views/zooms it at `EffPx >= MoveFullPx`, or if it is actively mid-swing/hit-paused/siege (`IsInActiveCombat()`). Active chasing combatants (`SwordCombat/BowCombat->IsAttacking()`) never drop below `MoveLodHz = 20 Hz` (2× the 10 Hz `NetUpdateFrequency`), even off-screen from both players.
+    - **Client smoothness when the host looks away:** Clients (`IsNetCopy()`) never run `UpdateMoveLod` or `UpdateMovementSleep`; `UCharacterMovementComponent::SimulatedTick` and `AVLKing::NetEase` run every frame, while the server's union-of-views keeps troops the remote player is watching simulating at full rate on the host.
+- **Visual & performance verification:**
+  - Before/after zoomed bow and 6.7× spyglass captures (`Saved/Perf/p8_zoom/before_*` vs `after_*`, plus packaged `Saved/Perf/final_pkg/final_spyglass_*`) confirmed complete elimination of TSR horizontal smearing and night halo washout — distant faces, armor, bows, and torches render pixel-crisp at 115+ m under 6.7× zoom.
+  - `vl.RigStats 1` confirmed dynamic gaze promotion (`T0 165 / T1 14 / T2 1 / off 467` under Spyglass), with `valley2_fp` hitting `63.5 fps` (Editor) / `72.5 fps` (Packaged Dev) and 0 ensures/errors/NaNs.
+
+### Pass 9 — Smart Graphics Preset Alignment & Quiet-Machine Threshold Verification (`7a42bba7`)
+- **What changed (`Source/SovereignRealms/VLGraphics.cpp`):**
+  - Folded new Pass 6 & Pass 8 quality levers into `UVLGraphics::PresetVars`:
+    - `r.LumenScene.SurfaceCache.CardCaptureRefreshFraction`: High startup `0.02`, Medium `0.01`.
+    - `vl.Opt.RigFullPx`: High `32`, Medium `40`, Low `52` (bow/spyglass zoomed troops still project `55–170 EffPx` → full Tier 0 on all presets).
+    - `vl.Opt.RigMidPx`: High `14`, Medium `18`, Low `24`.
+  - Updated High volumetric fog comment to match `DefaultEngine.ini` (`12 px / 64 slices`; Medium/Low stay `16 / 64`, FarFog `32 / 32`).
+  - Gated Smart graphics' unfocused pause on `vl.Opt.IdleThrottle` (consistent with `UpdateThermalAndFrameCap`) so multiplayer background runs and automated Smart tests behave consistently.
+- **Smart threshold verification on quiet Windows RX 9070 GRE (12,119 MB VRAM, `vl.Gfx.SmartLog 1`, `vl.Gfx.FrameCap 60`):**
+  - **GT-bound battle protection (`bGfxBound` = `Max(Gpu, Render) >= Game * 0.85`):** During a heavy 200-troop overhead battle (`frame 25.6–32.6 ms`, `gpu 12.7–14.6 ms`, `game 25.5–32.5 ms`, `render 9.5–11.1 ms`), Smart logged `slow 0 severe 0` and held **`R0 (High 100%)`** with zero false step-downs.
+  - **Moderate GPU-bound step-down (3 s < ~53.5 fps):** Under synthetic GPU load (`frame 25.5–25.6 ms`, `gpu 23.6–23.7 ms`), Smart counted `slow 1 → 2 → 3` and stepped down cleanly **`R0 → R1 (High 85%)`**.
+  - **Severe GPU-bound step-down (2 s < ~37.5 fps):** Under heavy GPU load (`frame 52.1–63.2 ms`), Smart counted `severe 1 → 2` and dropped 2 rungs cleanly **`R1 → R3 (Medium 70%)`**.
+  - **Step-up recovery (10 s @ 60 fps, GPU < 62% [10.3 ms], RT < 75% [12.5 ms]):** Starting at `R2 (Medium 85%)` on foot (`frame 16.67–16.71 ms`, `gpu 4.08–4.59 ms` [24–28%], `render 7.69–8.20 ms` [46–49%]), Smart counted `fast 1..10` and stepped up cleanly **`R2 → R1 (High 85%)`**, immediately resuming `fast 1` toward `R0`.
+  - **Conclusion:** All existing Smart thresholds (`1.12× / 3 s`, `1.60× / 2 s`, `bGfxBound 0.85×`, `10 s @ < 62% GPU & < 75% RT`, 4 s settle, 60–600 s backoff) work cleanly on the quiet Windows machine and require no threshold changes. (Note: after Passes 1–8, on-foot FP GPU cost is now *lower* than overhead (`4.5–6.4 ms` vs `8.3–9.9 ms`), so first-time on-foot starts at `R1` on 12 GB GPUs and automatically steps up to `R0` within ~14 s.)
+
+---
+
+## 3. Final Packaged Development Benchmark vs. Baseline (`0e807a55` → `7a42bba7`)
+
+All measurements taken on the quiet Windows machine (RX 9070 GRE 12 GB, Ryzen 5 7600X), Packaged Development (`C:\Dev\SRW-ue59\Builds\Windows\SovereignRealms-Development`), `1920×1080`, fixed `vl.Gfx.Mode 3` (High), uncapped (`vl.Gfx.FrameCap 0`), identical scripted battle benchmark (`Tools/perf_bench_ue59.py`). Includes concurrent `02c9a748` (music player), `0c74de21` (multi-ship select/dock repair), and `07c75b3f` (FluidNinja demo water shading & beach wading).
+
+| Map & View (Packaged Dev, 1920×1080, High, Uncapped) | Baseline FPS (ms) | **Final FPS (ms)** | **Speedup (Δ Frame ms)** | 1%-Low FPS (ms) | Worst ms | Game ms | Draw (RT) ms | GPU ms | RHIT ms | Draw Calls | Primitives | VRAM Used / Budget |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Lanternwick Falls — Overhead RTS** | 11.1 (89.92) | **39.5 (25.32)** | **3.55× (+255%, -71.8%)** | 6.8 → **22.4** (44.7) | 191.9 → **58.2** | 47.34 → **25.27** | 89.45 → **15.08** | 37.24 → **9.90** | 10.63 → **5.27** | 22,098 → **4,537** | 22.49M → **1.03M** | 5,521 → **4,358 / 11,347 MB** |
+| **Lanternwick Falls — First-Person (V)** | 11.9 (84.38) | **72.5 (13.79)** | **6.12× (+512%, -83.7%)** | 6.8 → **37.4** (26.8) | 193.8 → **28.9** | 47.58 → **13.76** | 84.17 → **8.98** | 36.06 → **6.37** | 8.36 → **2.88** | 20,999 → **2,767** | 18.64M → **0.67M** | 5,488 → **3,907 / 11,347 MB** |
+| **Highcliff Reach — Overhead RTS** | 12.5 (79.83) | **46.4 (21.57)** | **3.70× (+270%, -73.0%)** | 7.8 → **24.9** (40.1) | 131.0 → **80.6** | 47.15 → **21.53** | 79.58 → **12.78** | 24.41 → **8.27** | 9.16 → **4.06** | 21,190 → **4,345** | 12.15M → **1.17M** | 5,514 → **4,619 / 11,347 MB** |
+| **Highcliff Reach — First-Person (V)** | 17.3 (57.85) | **68.6 (14.58)** | **3.97× (+297%, -74.8%)** | 8.9 → **41.2** (24.2) | 133.8 → **29.2** | 29.46 → **14.55** | 57.56 → **9.46** | 23.36 → **6.00** | 6.24 → **3.09** | 21,815 → **3,916** | 11.86M → **1.01M** | 5,310 → **4,102 / 11,347 MB** |
+| **Highcliff Reach — Bay/Water FP (V)** | 55.5 (18.02) | **92.0 (10.86)** | **1.66× (+66%, -39.7%)** | 41.4 → **56.0** (17.9) | 25.4 → **23.0** | 17.97 → **10.82** | 10.11 → **8.50** | 6.15 → **4.50** | 4.15 → **2.79** | 2,524 → **1,858** | 3.39M → **0.87M** | 5,288 → **4,114 / 11,347 MB** |
+| **Haven Sound — Old-Gen Smoke** | — | **123.7 (8.08)** | Smoke PASS | **79.2** (12.6) | **17.2** | **6.75** | **8.01** | **5.00** | **2.53** | 7,052 | 4.80M | **3,270 / 11,347 MB** |
+| **AI First-Farm Placement (`L_ValleyV2`, Diff 2)** | **214.2 ms** | **~7.8 ms** | **~27× faster** | `GRID area` **139.2 → 5.8 ms** (`regions` **131.2 → 1.3 ms**), `TREES` **5.2 → 2.0 ms**, `FlushAsyncLoading` **62.4 → 0.0 ms** |
+
+- **Warnings & stability across all packaged runs:** `VSM Non-Nanite Marking Job Queue overflow = 0`, `Video memory has been exhausted = 0`, `ensures = 0`, `errors = 0`, `NaNs = 0`.
+- **Target met:** Every single view exceeded the ≥50% FPS (≥1.50× / ≥33% frame-time reduction) target — from **1.66×** on the lightest view (`highcliff_bay_fp`, 92.0 fps) to **3.55×–6.12×** on the four heavy battle views!
+
+### Visual & Behavioural Trade-Offs Audited at High
+- **Block-style voxel art:** Preserved at 100% triangles via crisp Nanite (`keep_percent_triangles = 1.0`, `trim_relative_error = 0.0`).
+- **Troops' sun & moon rim light:** Verified intact on instanced units (`M_VoxUnit` per-instance pivot via `VertexInterpolator`) in golden-hour (`final_rim_sun.png`) and midnight (`final_rim_moon.png`) packaged captures.
+- **Zoomed bow & spyglass troops:** Verified pixel-crisp and smear-free at 115+ m under 6.7× spyglass (`final_spyglass_night.png`, `final_spyglass_day.png`) and drawn bow (`after_bow_day.png`) with crisp night torches/lanterns.
+- **Spectacular fire, firelight & FluidNinja water:** Preserved; off-screen FluidNinja/Niagara effects pause cleanly outside the view cone and resume seamlessly before entering view (`fx.Niagara.SystemSimulation.MaxTickSubsteps=1` prevents substep death spirals while keeping full 60 Hz simulation at ≥60 fps). New `07c75b3f` FluidNinja demo water shading & shoreline taper verified intact in `final_pkg_valley2_overhead.png` and `final_pkg_highcliff_bay_fp.png`.
+- **Grass coverage:** 100% of grass instances retained (including build areas); `L_ValleyV2` sub-pixel cull distance trimmed `400–440 m → 240–260 m` (still >2.2× Highcliff's 110 m) and WPO sway disable distance `60 → 45 m`.
+- **Windows-only trade-off (approved by owner):** 76 strictly no-collision Nanite scenery/foliage meshes trimmed to 2% fallback triangles to reclaim ~1 GB VRAM; macOS `r.Nanite=0` is deprecated, while colliding meshes retain 100% fallback triangles for exact complex collision.
+- **Lumen / Volumetric Fog:** Small decorative props & baked wheat skip Lumen surface cache card capture (`CardCaptureRefreshFraction` `0.125 → 0.02`, atlas `2048²`), and High volumetric fog froxel grid set to `12 px / 64 slices` — no visible difference at High, ~900 MB VRAM saved.
+
+### Left for Later
+1. **Overhead 200-troop Game Thread (`21.5–25.3 ms`):** Now that RT (`8.5–15.1 ms`) and GPU (`4.5–9.9 ms`) are well below 16.67 ms across every view, overhead 200-troop battles are 100% CPU Game-Thread bound — primarily `CharacterMovement` (`6–8 ms`), `TickActors` (`3.5–4.5 ms`), `WorldTickMisc` (`2.5–3.5 ms`), and `Tickables` (`2.5–3.0 ms`). Pushing heavy 200-troop overhead battles to locked 60 fps (`<16.67 ms`) would require a deeper simulation architecture pass (e.g., replacing UE `UCharacterMovementComponent` on AI troops with a lightweight grid-height kinematic mover, or batching `AVLKing::Tick` in a single manager).
+2. **Match-start `L_NinjaSetups` stream-in spike (~420–580 ms at `t ≈ 0.5 s`):** Seen once right after map load when FluidNinja streams its template sublevel; could be hidden behind the existing `VLLoadingScreen` warm-up gate.
+3. **Multiplayer live 2-client soak test:** `ServerReportView` and union-of-views `UpdateMoveLod` are compiled, protocol-bumped (`Protocol = 9`), and audited by code path, but were not tested live across two networked instances during this single-machine pass.
+
+
 
 
 
