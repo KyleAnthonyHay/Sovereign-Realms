@@ -140,6 +140,29 @@ bool UVLDestruction::DoesSupportWorldType(const EWorldType::Type WorldType) cons
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 }
 
+void UVLDestruction::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (InWorld.GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (!bScorchLooked && FPackageName::DoesPackageExist(TEXT("/Game/FX/vfx/M_FX_Scorch")))
+	{
+		LoadPackageAsync(TEXT("/Game/FX/vfx/M_FX_Scorch"), FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type Result)
+		{
+			if (Result == EAsyncLoadingResult::Succeeded && Loaded && !ScorchMaterial)
+			{
+				ScorchMaterial = FindObject<UMaterialInterface>(Loaded, TEXT("M_FX_Scorch"));
+				if (ScorchMaterial)
+				{
+					bScorchLooked = true;
+				}
+			}
+		}));
+	}
+}
+
 void UVLDestruction::Deinitialize()
 {
 	Chunks.Reset();

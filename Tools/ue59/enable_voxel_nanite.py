@@ -52,16 +52,32 @@ NANITE_MESH_NAMES = [
     # Large voxel buildings, ships & static props
     "SM_Castle", "SM_WatchTower", "SM_Farmstead_A", "SM_Farmstead_B", "SM_Farmstead_C",
     "SM_MineCliff", "SM_Granary", "SM_ArcheryHall", "SM_BarracksYard",
+    "SM_CatapultTower", "SM_SiegeWorkshop", "SM_TownHall", "SM_Treasury",
+    "SM_Port_Warehouse", "SM_Dock", "SM_Port_Boardwalk", "SM_FarmCottage_B",
+    "SM_Port_Crane", "SM_PlazaBanner", "SM_MineCart", "SM_HayCart", "SM_Ruin_Pillar_C",
     "SM_ValleyBridge", "SM_Port_PierLong", "SM_TroopShip",
     "SM_Fence_Straight", "SM_Fence_Post_Lantern", "SM_LanternPost",
     "SM_Well", "SM_HayStack", "SM_CrateStack", "SM_Barrel", "SM_Port_Bollard",
     "SM_Ruin_Block", "SM_Ruin_Arch", "SM_Ruin_Pillar_A",
 ]
 
+# Also include Redesign playable ground chunks & pine trunks (all use opaque M_RD_Block / M_RD_Ground)
+ar = unreal.AssetRegistryHelpers.get_asset_registry()
+extra_paths = []
+for a in ar.get_assets_by_class(unreal.TopLevelAssetPath("/Script/Engine", "StaticMesh")):
+    pkg = str(a.package_name)
+    nm = str(a.asset_name)
+    if (pkg.startswith("/Game/Redesign/Highcliff/SM_Highcliff_Ground_")
+        or pkg.startswith("/Game/Redesign/V2Slice/SM_V2Slice_Ground_")
+        or nm in ("SM_RD_Pine_A_Trunk", "SM_RD_Pine_B_Trunk")):
+        extra_paths.append(pkg)
+
+ALL_MESH_PATHS = ["/Game/Voxel/Meshes/" + name for name in NANITE_MESH_NAMES] + sorted(extra_paths)
+
 print("\n=== Enabling crisp voxel Nanite on static meshes ===")
 updated_meshes = 0
-for name in NANITE_MESH_NAMES:
-    path = "/Game/Voxel/Meshes/" + name
+for path in ALL_MESH_PATHS:
+    name = path.rsplit("/", 1)[-1]
     mesh = eal.load_asset(path)
     if not mesh:
         print(f"  MISSING MESH: {path}")
@@ -120,6 +136,8 @@ NO_LUMEN_PROPS = {
     "SM_Barrel", "SM_CrateStack", "SM_Port_Bollard", "SM_HayStack",
     "SM_Rock_C", "SM_Rock_E",
     "SM_RD_LanternPost", "SM_RD_Rails", "SM_RD_Signpost", "SM_RD_Barrel", "SM_RD_Fence_A",
+    "SM_V2Slice_Decor_Col", "SM_Highcliff_Decor_Col",
+    "SM_Valley2Water2", "SM_HighcliffWater2",
 }
 
 VALLEY2_CULL = {

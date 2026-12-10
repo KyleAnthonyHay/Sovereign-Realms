@@ -11,6 +11,8 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/PackageName.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace
 {
@@ -80,6 +82,40 @@ UVLFX* UVLFX::Get(const UObject* WorldContext)
 bool UVLFX::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UVLFX::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (InWorld.GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	// Preload the shared Niagara library asynchronously at match start so the first stone impact/burst
+	// never triggers a mid-battle FlushAsyncLoading stall.
+	for (int32 i = 0; i < int32(EVLFx::Count); ++i)
+	{
+		if (bLooked[i])
+		{
+			continue;
+		}
+		const FString Name = KindOf(EVLFx(i)).Name;
+		const FString Pkg = FString::Printf(TEXT("/Game/FX/vfx/%s"), *Name);
+		if (FPackageName::DoesPackageExist(Pkg))
+		{
+			LoadPackageAsync(Pkg, FLoadPackageAsyncDelegate::CreateWeakLambda(this, [this, i, Name](const FName&, UPackage* Loaded, EAsyncLoadingResult::Type Result)
+			{
+				if (Result == EAsyncLoadingResult::Succeeded && Loaded && !Systems[i])
+				{
+					Systems[i] = FindObject<UNiagaraSystem>(Loaded, *Name);
+					if (Systems[i])
+					{
+						bLooked[i] = true;
+					}
+				}
+			}));
+		}
+	}
 }
 
 const TCHAR* UVLFX::NameOf(EVLFx Kind)

@@ -161,6 +161,8 @@ int32 UVLUnitInstancer::FindOrCreateBucket(const FBucketKey& Key, const UStaticM
 	ISM->SetGenerateOverlapEvents(false);
 	ISM->SetCanEverAffectNavigation(false);
 	ISM->bSelectable = false;
+	ISM->bUseAsOccluder = false;
+	ISM->bHasPerInstanceHitProxies = false;
 	ISM->bAffectDistanceFieldLighting = false;
 	if (CVarUnitInstVelocity.GetValueOnGameThread() != 0)
 	{
@@ -622,7 +624,7 @@ void UVLUnitInstancer::EndFrame()
 					{
 						RunLo = RunHi = RawIdx;
 					}
-					else if (RawIdx <= RunHi + 4)
+					else if (RawIdx <= RunHi + 12)
 					{
 						RunHi = FMath::Max(RunHi, RawIdx);
 					}

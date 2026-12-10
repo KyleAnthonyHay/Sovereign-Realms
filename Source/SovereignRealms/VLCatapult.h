@@ -478,4 +478,7 @@ private:
 	bool bShardsLooked = false;
 	float DustUntil = 0.f;
 	bool bMeshLooked = false;
+	bool bWarmedFluidBlast = false;
+	TWeakObjectPtr<UNiagaraComponent> WarmFluidComp;
+	float WarmFluidLeft = 0.f;
 };

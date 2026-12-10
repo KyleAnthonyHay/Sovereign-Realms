@@ -86,6 +86,7 @@ class SOVEREIGNREALMS_API UVLDestruction : public UTickableWorldSubsystem
 public:
 	static UVLDestruction* Get(const UObject* WorldContext);
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLDestruction, STATGROUP_Tickables); }
 	virtual void Deinitialize() override;

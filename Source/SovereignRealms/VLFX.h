@@ -72,6 +72,7 @@ class SOVEREIGNREALMS_API UVLFX : public UTickableWorldSubsystem
 public:
 	static UVLFX* Get(const UObject* WorldContext);
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLFX, STATGROUP_Tickables); }
 

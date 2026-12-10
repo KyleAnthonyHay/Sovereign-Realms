@@ -1453,6 +1453,8 @@ void UVLSiege::Deinitialize()
 	FreeFlashes.Reset();
 	Holder = nullptr;
 	Dust = nullptr;
+	WarmFluidComp.Reset();
+	bWarmedFluidBlast = false;
 	Super::Deinitialize();
 }
 
@@ -1477,7 +1479,26 @@ void UVLSiege::OnWorldBeginPlay(UWorld& InWorld)
 				if (Result == EAsyncLoadingResult::Succeeded && Loaded && !FxSystems[i])
 				{
 					FxSystems[i] = FindObject<UNiagaraSystem>(Loaded, *Name);
-					if (FxSystems[i]) { bFxLooked[i] = true; }
+					if (FxSystems[i])
+					{
+						bFxLooked[i] = true;
+						// Warm NS_Cat_FluidBlast (Niagara Fluids 3D grid) once out of sight at match start so its
+						// first-spawn simulation compilation (~140 ms) never stalls mid-battle on the first impact.
+						if (i == FxFluidBlast && !bWarmedFluidBlast && CVarFluids.GetValueOnGameThread() > 0)
+						{
+							if (UWorld* World = GetWorld(); World && World->HasBegunPlay())
+							{
+								bWarmedFluidBlast = true;
+								if (UNiagaraComponent* Warm = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FxSystems[i], FVector(0.f, 0.f, -60000.f), FRotator::ZeroRotator, FVector(0.1f), true, true, ENCPoolMethod::None))
+								{
+									Warm->SetCastShadow(false);
+									Warm->SetVisibility(false, true);
+									WarmFluidComp = Warm;
+									WarmFluidLeft = 0.2f;
+								}
+							}
+						}
+					}
 				}
 			}));
 		}
@@ -2266,6 +2287,19 @@ void UVLSiege::Tick(float DeltaSeconds)
 	if (!World || World->IsPaused())
 	{
 		return;
+	}
+	if (UNiagaraComponent* Warm = WarmFluidComp.Get())
+	{
+		WarmFluidLeft -= DeltaSeconds;
+		if (WarmFluidLeft <= 0.f)
+		{
+			Warm->DeactivateImmediate();
+			if (IsValid(Warm))
+			{
+				Warm->DestroyComponent();
+			}
+			WarmFluidComp.Reset();
+		}
 	}
 	EngineClock -= DeltaSeconds;
 	if (EngineClock <= 0.f)

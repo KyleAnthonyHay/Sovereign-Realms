@@ -134,6 +134,30 @@
   - **Highcliff Reach Bay/Water FP (V):** `69.4 fps (14.42 ms)` → **`71.4 fps (14.01 ms)`** (GPU `5.24 → 4.58 ms` even with the new `07c75b3f` water shading, DC `1,374 → 1,218`, Prims `2.23M → 1.63M`).
   - **Verification:** All 5 High screenshots visually inspected — crisp voxel silhouettes on trees/buildings/ships, intact golden wheat, full grass coverage, roaring FluidNinja fires, and rich FluidNinja demo water shading.
 
+### Pass 6 — Redesign Ground & Remaining Buildings Nanite, Combat Hitch Elimination & Lumen Card Refresh
+- **What changed:**
+  - **Nanite on remaining Redesign playable ground & buildings (`Tools/ue59/enable_voxel_nanite.py`):**
+    - Enabled crisp voxel Nanite (100% triangles + 100% `PERCENT_TRIANGLES` fallback preserving exact complex collision) on all 49 `SM_Highcliff_Ground_*` chunks (~1.3M tris), all 12 `SM_V2Slice_Ground_*` chunks (~185k tris), `SM_RD_Pine_A/B_Trunk`, and the remaining 13 static buildings/props (`SM_CatapultTower`, `SM_SiegeWorkshop`, `SM_TownHall`, `SM_Treasury`, `SM_Port_Warehouse`, `SM_Dock`, `SM_Port_Boardwalk`, `SM_FarmCottage_B`, `SM_Port_Crane`, `SM_PlazaBanner`, `SM_MineCart`, `SM_HayCart`, `SM_Ruin_Pillar_C`).
+    - Disabled `bAffectDynamicIndirectLighting` on collision-only meshes (`SM_V2Slice_Decor_Col`, `SM_Highcliff_Decor_Col`) and SingleLayerWater sheets (`SM_Valley2Water2`, `SM_HighcliffWater2`).
+  - **Eliminated 181–209 ms mid-battle hitches (`VLCatapult.h/.cpp`, `VLFX.h/.cpp`, `VLDestruction.h/.cpp`):**
+    - Warmed `NS_Cat_FluidBlast` (Niagara Fluids 3D grid, 140–240 ms first-compile stall) once out of sight at `Z = -60000` upon async load in `UVLSiege::OnWorldBeginPlay` (same pattern as `UVLDestruction::bWarmedChaos`).
+    - Added `UVLFX::OnWorldBeginPlay` to asynchronously preload all shared `/Game/FX/vfx/NS_*` Niagara systems (eliminating the 42.7 ms `FlushAsyncLoading` stall on first `vl.FX stone` / combat burst).
+    - Added `UVLDestruction::OnWorldBeginPlay` to asynchronously preload `/Game/FX/vfx/M_FX_Scorch` (eliminating the 31.7 ms `FlushAsyncLoading` stall on first burn/collapse).
+  - **Lumen background card capture budget & `UVLUnitInstancer` RT polish (`Config/DefaultEngine.ini`, `VLUnitInstancer.cpp`):**
+    - Set `r.LumenScene.SurfaceCache.CardCaptureRefreshFraction=0.02` (from `0.125`), cutting continuous background re-captures from `37` cards/frame to `6` cards/frame (`0.08–0.11 ms` GPU, saving ~100 RT draw calls/frame) while still refreshing dusk/night emissive windows smoothly.
+    - Disabled software occlusion rasterization (`bUseAsOccluder=false`) and per-instance hit proxies (`bHasPerInstanceHitProxies=false`) on unit ISMs and widened sparse dirty run coalescing gap from `4` to `12` in `UVLUnitInstancer`.
+- **Measured gain (Editor `-game`, 1920×1080, High, Uncapped, Pass 5 `p5a_ed` → Pass 6 `p6_ed`):**
+  - **Overhead worst-frame hitches eliminated:**
+    - `valley2_overhead`: worst **`209.2 ms → 83.6 ms`** (**2.5× lower**, down from 468.6 ms in Pass 3!), 1%-low **`14.4 → 16.1 fps`**, Prims **`1.93M → 1.05M`** (21.5× below baseline!).
+    - `highcliff_overhead`: worst **`181.0 ms → 101.1 ms`**, 1%-low **`12.5 → 15.8 fps`**, DC **`4,162 → 3,795`**, Prims **`2.47M → 1.19M`**.
+  - **First-person non-Nanite VSM shadows & GPU slashed:**
+    - `valley2_fp`: GPU **`7.82 → 5.84 ms`** (Non-Nanite VSM **`1.21 → 0.39 ms`**), Prims **`0.89M → 0.64M`**, **`51.3 fps`**, 1%-low **`30.4 fps`**, worst **`36.7 ms`**.
+    - `highcliff_fp`: Non-Nanite VSM **`0.94 → 0.20 ms`**, DC **`3,188 → 2,971`**, Prims **`2.28M → 0.92M`**.
+    - `highcliff_bay_fp`: GPU **`4.58 → 4.47 ms`**, DC **`1,218 → 1,059`**, Prims **`1.63M → 0.87M`**.
+  - **Lumen card captures:** **`37 → 6`** per frame across all 5 views; **`0` VSM overflows, `0` VRAM exhausted, `0` ensures/errors/NaNs**.
+
+
+
 
 
 
