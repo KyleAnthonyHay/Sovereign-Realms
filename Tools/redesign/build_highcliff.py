@@ -16,6 +16,11 @@ STEPS (default all, in this order):
   light      (not in the default) the light, sky and clouds again, from SourceArt/Redesign/highcliff.json's sun
   look       (not in the default) only the sun's DN: tags (LOOK: this map's own numbers of the day and night)
   rim        (not in the default; part of level) only the map's edge walls again (rim(): hidden, untagged, pawns only)
+  own        (not in the default; part of materials) only this map's own materials: the masks again (ONLY names
+             them), MI_Highcliff_Ground's numbers, MI_HC_far_grass. Nothing the other maps read is saved
+  ring       (not in the default; part of materials and level) MI_HC_far_grass and the lands round the map given it
+  sky        (not in the default; part of level) the sky's clouds again: SKY='soft' the engine's volumetric clouds (the
+             Vale's), SKY='blocks' the game's block clouds (AVLSky); the birds stay in both
 QUADS: where the plan's quads are (default <project>/Saved/Highcliff; the side copy's builder points it at the checkout's).
 SAFE_ROOT: the script refuses to run in an editor whose project folder does not end with it.
 """
@@ -49,6 +54,23 @@ PLANT_TINT = globals().get("PLANT_TINT") or (0.64, 0.68, 0.42)
 # deeper and stronger; a warmer midday sun; the low sun's fill less blue. Every other map keeps the game's numbers.
 LOOK = globals().get("LOOK") or dict(GoldFrom=14.0, GoldTo=40.0, GoldR=1.0, GoldG=0.62, GoldB=0.32, GoldBoost=1.2, GoldHaze=1.4, LowSunBlue=0.4,
                                      RdSunG=234.0, RdSunB=198.0)
+# the map refresh (10 Dec 2026, Docs/UE59/MAP_REFRESH.md):
+# TURF_STEP: a step of the ground this many texels high or less is turf all the way down (16.5: half a metre; the
+# material's own 6.5 showed a line of soil at every quarter-metre step and a hillside read as a ploughed field).
+TURF_STEP = float(globals().get("TURF_STEP", 16.5))
+# FAR_GRASS: the grass of the lands round the map (MI_HC_far_grass, this map's own: the shared MI_RD_far_grass was a flat
+# lime beside the map's deep green, most of all beyond the south-west and south-east corners, where open hills stand
+# beside the meadows). Read against the map's own meadows in the wide view at noon and at the golden hour.
+FAR_GRASS = globals().get("FAR_GRASS") or (0.82, 0.49, 0.5)
+# SKY: 'soft' the engine's volumetric cloud layer (as Lanternwick Vale's), 'blocks' the game's block clouds.
+SKY = globals().get("SKY") or "soft"
+CLOUD = globals().get("CLOUD") or dict(layer_bottom_altitude=3.0, layer_height=4.0)
+# CLOUD_LIGHT: how much of the sun's light the cloud layer scatters, beside the engine's 1 (the sun's
+# CloudScatteredLuminanceScale). This map's light is the Redesign look's: its sun is half the Vale's (5 lux for 10)
+# and its sky's luminance is raised 2.2 / 3.6 / 6.2 for the Vale's 1 / 1.75 / 3.9, so the same clouds stood a fifth
+# as bright against their sky as the Vale's and all but vanished (a first try, 10 Dec 2026: an empty sky at noon
+# and at the golden hour). This puts them back where the Vale has them.
+CLOUD_LIGHT = globals().get("CLOUD_LIGHT") or (4.2, 4.0, 3.5)
 MAP = "/Game/Maps/L_Highcliff"
 LVL = "/Game/Redesign/Highcliff"
 
@@ -121,8 +143,74 @@ def materials():
     mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(PLANT_TINT[0], PLANT_TINT[1], PLANT_TINT[2], 1.0))
     mel.update_material_instance(mi)
     eal.save_loaded_asset(mi, False)
+    far_grass_mi()
     ground_mi()
-    print("materials: %d slots, MI_HC_rock, MI_HC_stone, MI_HC_plants, MI_Highcliff_Ground" % len(EXTRA))
+    print("materials: %d slots, MI_HC_rock, MI_HC_stone, MI_HC_plants, MI_HC_far_grass, MI_Highcliff_Ground" % len(EXTRA))
+
+
+def far_grass_mi():
+    """MI_HC_far_grass: the lands' grass round THIS map (FAR_GRASS). The shared MI_RD_far_grass is the Lanternwick
+    rings' too and is not touched."""
+    tex, scalars, vectors, moss = EXTRA["far_grass"]
+    mi = B["instance"]("MI_HC_far_grass", eal.load_asset(MAT + "/M_RD_Block"), LVL)
+    mel.set_material_instance_texture_parameter_value(mi, "Tex", eal.load_asset(B["TEX"] + "/" + tex))
+    for k, v in scalars.items():
+        mel.set_material_instance_scalar_parameter_value(mi, k, v)
+    mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(FAR_GRASS[0], FAR_GRASS[1], FAR_GRASS[2], 1.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    return mi
+
+
+def ring_look():
+    """The lands round the map (the level's Scenery: the rings, the far lands, the peaks): their grass is this map's own
+    MI_HC_far_grass, as an override on the level's actors (the baked meshes keep the shared slot: no mesh is saved
+    again). -> how many slots were given it."""
+    mi = eal.load_asset(LVL + "/MI_HC_far_grass") or far_grass_mi()
+    n = 0
+    for a in eas.get_all_level_actors():
+        if not isinstance(a, unreal.StaticMeshActor) or str(a.get_folder_path()) != "Scenery":
+            continue
+        c = a.static_mesh_component
+        sm = c.static_mesh
+        if not sm or not sm.get_name().startswith(("SM_HighcliffRing", "SM_HighcliffFar", "SM_HighcliffPeaks")):
+            continue
+        for i, slot in enumerate(c.get_material_slot_names()):
+            if str(slot) in ("grass", "grass_side"):
+                c.set_material(i, mi)
+                n += 1
+    return n
+
+
+def sky_step():
+    """The sky's clouds. 'soft' (the map refresh, from Lanternwick Vale): the engine's volumetric cloud layer over the
+    sky atmosphere, and the game's AVLSky kept for its birds alone (no block clouds: from the ground they were flat
+    white slabs overhead). 'blocks': the block clouds again, no cloud layer."""
+    sk = rd.get("sky") or {}
+    for a in eas.get_all_level_actors():
+        if isinstance(a, unreal.VolumetricCloud):
+            eas.destroy_actor(a)
+    skies = [a for a in eas.get_all_level_actors() if isinstance(a, unreal.VLSky)]
+    for a in skies:
+        if SKY == "soft":
+            a.set_editor_property("cloud_centres", [])
+            a.set_editor_property("cloud_sizes", [])
+        else:
+            a.set_editor_property("cloud_centres", [B["vec"](c[0], c[1], c[2]) for c in sk.get("clouds", [])])
+            a.set_editor_property("cloud_sizes", [unreal.Vector(c[3] * 100.0, c[4] * 100.0, c[5] * 100.0) for c in sk.get("clouds", [])])
+    made = 0
+    if SKY == "soft":
+        a = B["spawn"](unreal.VolumetricCloud, unreal.Vector(0, 0, 0), None, "Clouds", "Light")
+        c = a.get_component_by_class(unreal.VolumetricCloudComponent)
+        for k, v in CLOUD.items():
+            c.set_editor_property(k, v)
+        made = 1
+    lit = (1.0, 1.0, 1.0)
+    for a in eas.get_all_level_actors():                   # (the sun: the light the clouds are lit by)
+        if isinstance(a, unreal.DirectionalLight) and "DayLook:Redesign" in [str(t) for t in a.tags]:
+            lit = CLOUD_LIGHT if SKY == "soft" else (1.0, 1.0, 1.0)
+            a.get_component_by_class(unreal.DirectionalLightComponent).set_editor_property("cloud_scattered_luminance_scale", unreal.LinearColor(lit[0], lit[1], lit[2], 1.0))
+    return "sky %s: %d AVLSky (birds%s), %d cloud layer, the sun's light on the clouds x %s" % (SKY, len(skies), "" if SKY == "soft" else " and block clouds", made, (lit,))
 
 
 def ground_master():
@@ -133,9 +221,14 @@ def ground_master():
     B["m_ground"]()
 
 
-def ground_mi():
+def ground_mi(own=False):
+    """own True (the step `own`): only what is this map's alone, the masks (ONLY names them: default both) and the
+    instance's numbers; the path's texture, T_HC_path, which the Lanternwick maps read too, is not imported again."""
     masks = []
     for name in ("T_Highcliff_MaskA", "T_Highcliff_MaskB"):
+        if own and ONLY and name not in ONLY:
+            masks.append(eal.load_asset(LVL + "/" + name))
+            continue
         tex = B["import_png"](os.path.join(SRC_RD, "Highcliff", name + ".png"), LVL)
         tex.set_editor_property("srgb", True)
         tex.set_editor_property("srgb", False)
@@ -156,7 +249,8 @@ def ground_mi():
         mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(v[0], v[1], v[2], 1.0))
     mel.set_material_instance_scalar_parameter_value(mi, "Warm", 1.0)
     mel.set_material_instance_scalar_parameter_value(mi, "DryTufts", 0.14)
-    pt = B["import_png"](os.path.join(SRC_RD, "Highcliff", "T_HC_path.png"), LVL)
+    mel.set_material_instance_scalar_parameter_value(mi, "TurfStep", TURF_STEP)
+    pt = None if own else B["import_png"](os.path.join(SRC_RD, "Highcliff", "T_HC_path.png"), LVL)
     if pt:
         pt.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
         pt.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
@@ -207,10 +301,28 @@ def props_step():
     print("props: %d imported" % n)
 
 
+def nanite_ground(mesh):
+    """A ground chunk as the performance pass has it (Tools/ue59/enable_voxel_nanite.py, a7e5e825): crisp voxel Nanite,
+    every triangle kept, and the fallback every triangle too (the chunk's collision is its faces). -> Nanite triangles."""
+    sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    ns = sms.get_nanite_settings(mesh)
+    ns.enabled = True
+    ns.keep_percent_triangles = 1.0
+    ns.trim_relative_error = 0.0
+    ns.fallback_target = unreal.NaniteFallbackTarget.PERCENT_TRIANGLES
+    ns.fallback_percent_triangles = 1.0
+    ns.fallback_relative_error = 0.0
+    sms.set_nanite_settings(mesh, ns, apply_changes=True)
+    if not mesh.has_valid_nanite_data():
+        raise RuntimeError("no Nanite data for " + mesh.get_name())
+    eal.save_loaded_asset(mesh, False)
+    return mesh.get_num_nanite_triangles()
+
+
 def meshes_step():
     leave_level()
     gmi = eal.load_asset(LVL + "/MI_Highcliff_Ground") or ground_mi()
-    n, tris = 0, 0
+    n, tris, ntris = 0, 0, 0
     names = [x for kind in rd["chunks"].values() for x in kind]
     with unreal.ScopedSlowTask(len(names), "Highcliff's meshes") as task:
         task.make_dialog(False)
@@ -222,6 +334,8 @@ def meshes_step():
             if r:
                 n += 1
                 tris += r[0].get_num_triangles(0)
+                if name.startswith("SM_Highcliff_Ground_"):
+                    ntris += nanite_ground(r[0])
     # (what an earlier bake made and this one did not: gone, so the folder holds this plan's meshes only)
     gone = 0
     if not ONLY:
@@ -231,7 +345,7 @@ def meshes_step():
             if nm.startswith("SM_Highcliff_") and nm not in keep:
                 eal.delete_asset(path.split(".")[0])
                 gone += 1
-    print("meshes: %d imported, %d triangles (LOD 0); %d old ones deleted" % (n, tris, gone))
+    print("meshes: %d imported, %d triangles (LOD 0), the ground's Nanite %d; %d old ones deleted" % (n, tris, ntris, gone))
 
 
 def terrain_step():
@@ -251,6 +365,7 @@ def level_step():
     L["load_or_new_level"]()
     B["lighting"](rd)
     tag_sun()
+    print(sky_step())
     L["postcard"](layout)
     counts = {}
     # the ground a unit stands on, and what dresses it (no collision); small decor out of the distance fields and Lumen
@@ -356,6 +471,7 @@ def level_step():
     rim()
     L["ambience"](layout, L["LAMP_POINTS"])
     ng, nsc = V["ground_and_scenery"]()
+    ring_look()
     les.save_current_level()
     print("highcliff level: %s; %d props, %d blockers, %d lamps, %d realm buildings (teams %s), %d markers, %d water sheets, %d scenery meshes" % (
         counts, len(rd["props"]), nb, nl, placed, teams, len(layout["markers"]), ng, nsc))
@@ -397,6 +513,8 @@ CULL = {"SM_RD_Grass": 11000.0, "SM_RD_Weed": 11000.0, "SM_RD_TallGrass": 15000.
         "SM_RD_WhiteFlower": 17000.0, "SM_RD_Bush": 40000.0}
 # (shrubs too, the style guide's rule: "darker green tufts in the turf, never black dots, with a softened tapered foot and no shadow")
 NO_SHADOW = ("SM_RD_Grass", "SM_RD_Weed", "SM_RD_TallGrass", "SM_RD_Fern", "SM_RD_Bluebell", "SM_RD_Poppy", "SM_RD_WhiteFlower", "SM_RD_Bush")
+# (the performance pass, c872fed3, Tools/ue59/enable_voxel_nanite.py: these sway only to 45 m, "under a pixel beyond")
+SWAY_NEAR = ("SM_RD_Grass", "SM_RD_Bluebell", "SM_RD_WhiteFlower", "SM_RD_Poppy")
 REACH = {"A": 3.6, "B": 3.4, "C": 2.2, "D": 1.3}
 
 
@@ -439,7 +557,7 @@ def forest_step():
             cull = next((v for k, v in CULL.items() if name.startswith(k)), 0.0)
             c = forest.add_kind(sm, ts, unreal.VLForestPart.UNDERGROWTH, 0.0, False, not name.startswith(NO_SHADOW), cull)
             if c:
-                c.set_editor_property("world_position_offset_disable_distance", 6000)
+                c.set_editor_property("world_position_offset_disable_distance", 4500 if name.startswith(SWAY_NEAR) else 6000)
                 plants = eal.load_asset(LVL + "/MI_HC_plants")
                 for i, slot in enumerate(c.get_material_slot_names()):
                     if "plants" in str(slot) and plants:
@@ -453,6 +571,11 @@ if "ground" in STEPS:                                      # (the ground's maste
     ground_master()
 if "materials" in STEPS:
     materials()
+if "own" in STEPS:
+    leave_level()
+    far_grass_mi()
+    ground_mi(own=True)
+    print("own: MI_HC_far_grass %s, MI_Highcliff_Ground (TurfStep %g), masks %s" % ((FAR_GRASS,), TURF_STEP, list(ONLY) if ONLY else "both"))
 if "props" in STEPS:
     props_step()
 if "meshes" in STEPS:
@@ -472,6 +595,17 @@ if "rim" in STEPS:                                         # (only the map's edg
 if "light" in STEPS:                                       # (only the light, the sky and the clouds again: the sun's midday from the json)
     B["relight"](rd)
     tag_sun()
+    print(sky_step())
+    les.save_current_level()
+if "ring" in STEPS or "sky" in STEPS:                      # (only the lands' grass round the map / only the sky's clouds)
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if not world or world.get_name() != MAP.rsplit("/", 1)[-1]:
+        les.load_level(MAP)
+    if "ring" in STEPS:
+        far_grass_mi()
+        print("ring: %d grass slots of the lands round the map given MI_HC_far_grass %s" % (ring_look(), (FAR_GRASS,)))
+    if "sky" in STEPS:
+        print(sky_step())
     les.save_current_level()
 if "look" in STEPS:                                        # (only the sun's DN: tags: the map's own light numbers)
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()

@@ -231,6 +231,34 @@ It is the reference for most things; what it takes from the others, and its own 
 
 **Status (Highcliff's agent writes here):**
 
+- 15:30: tools (`ab23095e`): `highcliff_bake.slope_plants`, `--plants-only`. The level not yet touched (no memory
+  for an editor).
+- 16:17: the level has the slopes' plants (249,051, were 189,777), `MI_HC_far_grass` on the lands round the map, the
+  soft cloud layer (on trial), the water's surface baked again with the lead's sheet. NOT committed yet: a first look
+  in the game showed two things to settle first. (1) The soft clouds as the Vale has them are all but invisible under
+  this map's light (the Redesign look raises the sky's luminance and the sun is half the Vale's). (2) From the wide
+  view (700 m) the slopes' slivers are white again at golden hour and pale at noon, where the lead's fix picture has
+  them black: being tracked down (`Saved/MapRefresh/highcliff_tools/hc_probe_streaks.txt`). From the game's own
+  cameras (300 and 500 m, noon and golden hour) the slopes are clean. The path grid is to the node what it was
+  (1,029,403 nodes, 7,121 regions; 2,334 wading nodes; the water wall 6,130 cells).
+- 17:15: (2) is the Vale's finding (holes in the ground at Nanite's coarse levels; white or black by what the fog
+  behind them does). Highcliff takes the cure: `highcliff_bake.conform_ground` (`glb_conform.py`, once a chunk;
+  `--conform` for the glbs as they lie, and every later bake): its 49 ground chunks go from 1,169,456 to 1,892,574
+  triangles, 341,844 T-junctions given a vertex. `build_highcliff.py`'s `meshes` step now gives a ground chunk the
+  performance pass's Nanite itself (`nanite_ground`), so an import needs no second script. The import and the
+  clouds' second try (`CLOUD_LIGHT`: the sun's light on the clouds times 4.2 / 4.0 / 3.5, the ratio of the two
+  maps' suns and skies) wait for memory in one scripted session (`Saved/MapRefresh/highcliff_tools/session2.sh`).
+- 17:30: **the level is refreshed and committed** (the commit after `33744d40`). The 49 ground chunks are imported
+  watertight (1,892,574 triangles, all Nanite, the fallback every triangle); the clouds are lit. Seen in the game
+  (`Saved/MapRefresh/probe/hc2_*`): the wide view at golden hour and at noon has no sliver left, white or black; the
+  sky has soft cream clouds at noon and peach ones at golden hour where it was empty. The path grid: 1,029,403 nodes
+  in 7,121 regions, the main one 854,783, the same rejections, 5,826 hops, 2,334 wading nodes, 6,130 cells of water
+  wall, the edge wall's 201 boxes: all as before. Two numbers moved and why: the grid is 1120 x 1120 cells (it was
+  1122 x 1122: the old chunks' bounds stood up to a metre outside the map's square on three sides, these end on it),
+  and with the grid's corner a cell or two over, the same 6,130 wall cells are merged into 2,222 boxes in 131 pieces
+  (2,227 in 133). Left: the bench, the gameplay probe, the "after" tour, the close-up audit (running, one game after
+  another: `session3.sh`).
+
 ## Requests to the lead
 
 (An agent adds a line: who, what shared thing, why. The lead answers here.)
@@ -283,6 +311,21 @@ It is the reference for most things; what it takes from the others, and its own 
   cell for cell, so the grid's count after your level step should be the count before it: use that as your check.
   Run your plan again to take it (your json's `chunks.blockers` becomes empty and the `meshes` step deletes the old
   `SM_ValleyRD_Decor_Col`).
+
+- **Highcliff, 16:30, to the lead: what the 34 m fall shows with your sheet** (surface made again and baked, 16:17;
+  looked at in a game at noon, the tour's `lake` and `pines` views against `Saved/MapRefresh/before/`). In the mesh:
+  82 steep sheet quads at the fall, none with a vertex normal z over 0.95 (the largest 0.71); 24 skirts there, the
+  tallest 6.5 m (it was 33.8 m). In the picture: the dark blue stripe down the sheet's west edge is gone, the flat
+  curtain between the sheet and the rock is gone, and from the side the fall is a white sheet where it was a blue
+  slab with a dark lower half. It still reads pale and even from 150 m (little streak in it): that is the material's,
+  and good enough here; no change asked.
+- **Highcliff, 16:30, to the lead, a thing `water2_bodies.py` undoes (yours to decide where it belongs).** Every run
+  makes the bodies again, so the performance pass's flag on the water's mesh component is lost each time
+  (`Tools/ue59/enable_voxel_nanite.py`, part 3: no Lumen card capture on the Single Layer Water sheets): after my
+  bake `W2_Water`'s `CustomMeshComponent` had `affect_dynamic_indirect_lighting` True again. I set it back on
+  Highcliff with `Saved/MapRefresh/highcliff_tools/hc_perf_flags.py` (it re-applies that part of the pass to the open
+  level and says what it found). Falls' `W2_Water` will be the same after your bake; one line in
+  `water2_bodies.body()` would keep it for all three.
 
 - **The lead, 16:37, to both: memory.** (1) An editor started by `editor.ps1 start` opens the project's startup map,
   `L_RealmV2`, and stands at 15 GB before it has done anything. Start it on an empty map instead and it stands at

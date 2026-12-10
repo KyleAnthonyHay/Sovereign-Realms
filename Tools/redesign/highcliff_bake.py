@@ -8,6 +8,9 @@ from the plan (Tools/redesign/highcliff_plan.py).
     --plants-only the plan, the masks (the flowers' cover) and Saved/Highcliff/scatter.* only: no mesh is baked again
                   (with --no-scenery: what a change of the dressing's plants needs; then STEPS=['materials','forest'])
     --no-slopes   no plants on the stepped slopes (slope_plants), as before the map refresh of 10 Dec 2026
+    --conform     nothing but the ground chunks' glbs as they lie in SourceArt/Redesign/Highcliff made watertight
+                  (conform_ground: those not yet done); then STEPS=['meshes'], ONLY=['SM_Highcliff_Ground']
+    --no-conform  a bake whose ground chunks are left a soup of quads, as before 10 Dec 2026
     --no-ground   only the layout, the scatter and the json (the ground chunks, facing and dressing glbs are kept)
     --quick       the plan, the walk and the layout only
 
@@ -40,6 +43,7 @@ import rdassets as A  # noqa: E402
 import hcassets as HA  # noqa: E402,F401   (registers Highcliff's props with rdassets.get)
 import rddress as D  # noqa: E402
 import lookmine_plan as LP  # noqa: E402
+import glb_conform as GC  # noqa: E402
 from rdkit import Mesh, rot_z, rot_x, rot_y  # noqa: E402
 from rdassets import chipped, stone_tint  # noqa: E402
 VP = P.VP
@@ -146,6 +150,26 @@ def terrain(name, H, x0, y0, cell, lip, back, skirt=40.0, ghost=None):
     sides = m.q.pop("ground_side", [])
     m.q.setdefault("ground", []).extend(sides)
     return m
+
+
+CONFORM = True                                            # the ground's chunks are made watertight for Nanite (conform_ground)
+
+
+def conform_ground(path):
+    """A ground chunk's glb made watertight for Nanite (Tools/redesign/glb_conform.py, the map refresh of 10 Dec 2026;
+    Docs/UE59/MAP_REFRESH.md, "the far slivers are HOLES"): the mesher's ground is a soup of quads whose edges nobody
+    shares, Nanite's coarse levels tear it along the treads of every stepped slope, and from 500 m and more one looks
+    through the ground at the fog: the pale slivers over Highcliff's slopes from the concept's view, white at the
+    golden hour. Every T-junction gets a vertex; nothing moves, the collision's surface is what it was, the triangles
+    are about 60 % more. ONCE only: a chunk that is no longer four vertices and six indices a quad is left as it is
+    (-> None), so this can be asked for a folder that is partly done."""
+    js, _ = GC.load(path)
+    for prim in js["meshes"][0]["primitives"]:
+        nv = js["accessors"][prim["attributes"]["POSITION"]]["count"]
+        ni = js["accessors"][prim["indices"]]["count"] if "indices" in prim else -1
+        if nv % 4 or ni != nv // 4 * 6:
+            return None
+    return GC.conform(path)
 
 
 # ------------------------------------------------------------------------------------------------ the cliffs' facing
@@ -1016,9 +1040,11 @@ def bake_ground(G, L, F, things, facing, runs, meshes=True):
             gm = terrain("SM_Highcliff_Ground_%d_%d" % (ci, cj), H[a0:a1, b0:b1], X0 + b0 * CELL, Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1],
                          skirt=40.0, ghost=ghost)
             gm.export(P.RD_OUT, collision="complex")
+            if CONFORM:
+                conform_ground(os.path.join(P.RD_OUT, gm.name + ".glb"))
             chunks["ground"].append(gm.name)
             nq += gm.count()
-    print("  ground chunks: %d quads, %.0f s" % (nq, time.time() - t0))
+    print("  ground chunks: %d quads%s, %.0f s" % (nq, ", conformed" if CONFORM else "", time.time() - t0))
     side = lambda g: 28.0 if g == "pebbles" else 80.0
     groups = {}
     for fm in facing:
@@ -1081,9 +1107,22 @@ def write_scatter(SC):
 
 
 def main(argv):
-    global SLOPES
+    global SLOPES, CONFORM
     t0 = time.time()
     SLOPES = "--no-slopes" not in argv
+    CONFORM = "--no-conform" not in argv
+    if "--conform" in argv:
+        done, left, tri = 0, 0, [0, 0]
+        for name in sorted(os.listdir(P.RD_OUT)):
+            if name.startswith("SM_Highcliff_Ground_") and name.endswith(".glb") and not name.endswith("_Col.glb"):
+                r = conform_ground(os.path.join(P.RD_OUT, name))
+                if r is None:
+                    left += 1
+                else:
+                    done += 1
+                    tri = [tri[0] + r["triangles"][0], tri[1] + r["triangles"][1]]
+        print("conformed %d ground chunk(s), %d -> %d triangles; %d were done already; %.0f s" % (done, tri[0], tri[1], left, time.time() - t0))
+        return 0
     G = P.playable()
     P.report(G)
     fail, pct = P.walk(G)
