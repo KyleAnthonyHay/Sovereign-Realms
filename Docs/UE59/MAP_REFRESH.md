@@ -362,6 +362,94 @@ It is the reference for most things; what it takes from the others, and its own 
   (2,227 in 133). Left: the bench, the gameplay probe, the "after" tour, the close-up audit (running, one game after
   another: `session3.sh`).
 
+### Highcliff: done (17:50, 10 Dec 2026; the level is `91683c70`)
+
+Wrapped up at the owner's word (17:30): the gameplay check and the close-up audit are run, the bench is not (the
+lead measures the packaged build), and what is left is listed at the end.
+
+**What changed, by category** (heights, pads, paths, the four mines, the arch bridges, the harbours, the build space
+and `AIData` are untouched; the plan's walk check prints the same metres as before):
+- *Vegetation and grass:* grass, ferns and flowers on every stepped slope (`slope_plants`): 249,051 plants, they
+  were 189,777. Grassy ground with no plant within a 5 m square: 30,271 m2 before, 460 after
+  (`Saved/MapRefresh/compare/highcliff_grass_cover_before.png`, `_after.png`). Building ground was covered already.
+  Nothing that blocks a cell was added.
+- *Terrain, ground, risers:* the same heights. The 49 ground chunks are watertight for Nanite (the Vale's
+  `glb_conform.py`): no sliver in the far slopes from any distance, at noon or at golden hour. The lead's `TurfStep`
+  16.5 is in `ground_mi()`, so a rebuild keeps the green slopes.
+- *The lands round the map:* their grass is `MI_HC_far_grass` (this map's own): the lime corners are the meadows'
+  green.
+- *Sky (from the Vale):* the engine's volumetric cloud layer, lit for this map's light; the block clouds are gone,
+  the birds stay. **Kept, and why:** at eye level the block clouds were flat white slabs overhead; these are soft
+  cream clouds at noon and peach at golden hour and take the day's colours by themselves. Its cost is not measured
+  (below); `STEPS=['sky']` with `SKY='blocks'` puts the old sky back in one step if the packaged numbers say so.
+- *Water:* the second generation's water as `07c75b3f` has it, on all of it (the sea, the bay and both harbours,
+  the rivers, the lake: looked at in `hc1_lake_noon`, `hcg_harbour`, `hc2_eye_beach_noon`, the audit's bridge views).
+  The surface is baked again with the lead's sheet: the 34 m fall has no dark stripe and no curtain beside it.
+  The beds were not cut, so the game's water sheet was not baked again; the rivers and the lake stay shut at the
+  waterline, the wading rule is as it was.
+- *Cliffs, props, paths, bridges, light:* as they were (Highcliff is the reference for them).
+
+**Gameplay checks** (the editor's game, 17:32 to 17:46; `Saved/MapRefresh/highcliff_tools/hc_probe_game.txt`,
+`hc_probe_wade.txt`; logs `Saved/Logs/maprefresh_hcgame_highcliff.log`, `maprefresh_hcwade_highcliff.log`):
+- the path grid: 1,029,403 nodes in 7,121 regions, the main one 854,783; rejected 129,377 under water, 108,832 too
+  tight, 36,309 inside solids; 5,826 hops: every number as before the refresh;
+- `vl.Bridges`: 4 of 4 a way over;
+- `vl.Path`, all found: each start to the island's middle 270 and 277 m, start to start 548 m, the south bridge
+  from bank to bank, each start to its own mine 90 and 91 m, to the Falls mine 396 and 397 m, to the Keep mine 270
+  and 282 m, to its harbour's quay 369 and 366 m;
+- the build grid: `vl.Build` laid a farm on the player's plateau and a tower on a build flat;
+- the AI: the enemy commander laid a barracks and an archery range in its first minutes; "it has a harbour: it buys
+  and sails ships";
+- the harbours: 2 harbours, 6 slips; the player's troop ship sailed out into the bay and came back to its slip
+  ("Moored: the gangplank is out", pier hits 0);
+- wading and the water wall: 2,334 wading nodes and 6,130 wall cells, as before. Twelve swordsmen and the hero
+  ordered from the beach east of the player's quay out to water 1.4 m deep waded in and stood in water 25 to 75 cm
+  deep, none deeper (`hcg_wading_sea2`, `hcg_wading_hero`); `vl.Water2Info`: 13 wading, their ripples shown.
+- **Found on the way, not from this refresh:** the strip of beach WEST of the player's quay (x under -256) and its
+  mirror south of the enemy's are not joined to the land since the harbours were built over the old waterline: 836
+  of the sea's 3,179 wading columns and 109 of its 649 edge columns are reached by nobody (the path grid drops
+  them: its 2,334 wading nodes are the joined ones). A first wading test spawned there and proved only that.
+
+**The close-up audit** (73 pictures at noon: every kind of prop, the placed buildings, the four mine yards, both
+ends of the four bridges; `Saved/MapRefresh/compare/highcliff_audit_1.jpg` .. `_9.jpg`, the pictures themselves
+`Saved/MapRefresh/probe/hca_*`): nothing floats and nothing clips; lanterns lit; grass up to the walls of the castle,
+the tower, the farmsteads' fences, the cottage and the sheepfold; the bridges' landings level with their roads.
+`prop_audit.py`: 0 floating groups in 30 props. Seen and left: the two rowboats lie on the 10 m terrace at the head
+of each harbour's ramp (they were drawn up on the beach before the quays were built there); the signpost at
+(68.9, -72.9) stands on a stepped bank with its foot sunk into the step (the bake reports 13 cm under its boards'
+edge: it is the boards' overhang, not the post).
+
+**Before and after** (`Saved/MapRefresh/compare/highcliff_*.jpg`, 13 pairs of the tour's views): `wide`, `low300`,
+`eye_meadow` at noon and at golden hour and `eye_beach` at noon are the final level; `eye_bridge`, `eye_cliff`,
+`rts_meadow`, `rts_town`, `pines`, `lake` at noon were taken at 16:20, before the clouds were lit and the ground
+made watertight (what they show of the slopes, the plants and the fall is final; their sky has no cloud yet).
+
+**Performance: NOT measured.** The bench was stopped at the owner's wrap-up. What the measurer should know: 59,274
+more plant instances (+31 %; culled from 110 to 170 m as before), the ground's triangles +62 % (all Nanite; the
+collision's surface is the same), one volumetric cloud layer. This morning's numbers for the level before the
+refresh: packaged 46.4 / 68.6 / 92.0 fps (overhead, first person, bay), the editor's game 40.9 / 55.8 / 68.9
+(`Saved/Perf/p8_ed`). If the clouds cost too much: `SKY='blocks'`; if the plants do: `--no-slopes` in the bake
+(then `--plants-only`, `STEPS=['own','forest']`).
+
+**Not done, honestly:**
+1. The performance bench (above).
+2. The full "after" tour in the final state: 13 of the 36 pairs exist, six of them from before the clouds.
+3. The tour's `eye_town` view stands inside the watchtower (its "before" pictures show a wall): the view wants moving
+   (`map_refresh_shots.py` is the lead's).
+4. The beach pockets beside the quays and the rowboats on the terrace (above): the harbours' leftovers; a plan change
+   (a path down, or the boats moved to the beach east of each quay) and a level step.
+5. The props' pale stone, cool at noon (`HIGHCLIFF.md`, "Open"): `MI_HC_stone` is read by three maps now, so not
+   touched; say if Highcliff should have its own.
+6. The fall still reads pale and even from 150 m; the lead's `FallGlow` (33744d40, the shared material) is not yet
+   looked at on Highcliff.
+7. The cloud shadows on the ground are still the Redesign look's drifting block shapes (`M_RD_CloudShadow`) under
+   clouds that are soft now; the clouds at night are faint.
+8. From eye level a slope's steps still draw as lines of shade (they are steps); the hairline between two chunks at
+   Nanite's coarsest levels (the Vale's note) is not seen at the game's own level of detail.
+
+**Questions for the owner:** (1) the soft clouds on Highcliff: keep them, or the block clouds as on the older maps?
+(2) Should the beach west of the player's quay (and its mirror) be joined to the land, or is it scenery?
+
 ## Requests to the lead
 
 (An agent adds a line: who, what shared thing, why. The lead answers here.)
