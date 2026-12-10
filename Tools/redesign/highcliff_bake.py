@@ -5,6 +5,9 @@ from the plan (Tools/redesign/highcliff_plan.py).
     Tools/.venv/Scripts/python.exe Tools/redesign/highcliff_bake.py [--no-scenery] [--no-ground] [--quick]
 
     --no-scenery  keep Saved/Highcliff's scenery quads (the ring, the far lands and the mountains take minutes)
+    --plants-only the plan, the masks (the flowers' cover) and Saved/Highcliff/scatter.* only: no mesh is baked again
+                  (with --no-scenery: what a change of the dressing's plants needs; then STEPS=['materials','forest'])
+    --no-slopes   no plants on the stepped slopes (slope_plants), as before the map refresh of 10 Dec 2026
     --no-ground   only the layout, the scatter and the json (the ground chunks, facing and dressing glbs are kept)
     --quick       the plan, the walk and the layout only
 
@@ -380,9 +383,54 @@ def place_trees(G):
     return out
 
 
+SLOPES = True                                             # the slopes carry plants too (slope_plants; --no-slopes: as before 10 Dec)
 RULES = dict(rubble_toe=0.9, pebble_toe=1.0, pebble_track=0.45, pebble_worn=0.1, cobble_track=1.0, cutblock_worn=0.01,
              grass=1.3, tallgrass=0.35, fern=0.14, bluebell=0.11, poppy=0.05, white=0.07, weed=0.3, bush=0.006, ledge_flowers=1.7, gap=0.4)
 PLANTS = ("Grass", "TallGrass", "Fern", "Bluebell", "Poppy", "WhiteFlower", "Weed", "Bush")
+# the slopes' grass (slope_plants): the most a column's neighbours may stand over or under it and it is still a slope
+# (more is a face: rock stands in front of it); how far a slope's plant is sunk into its tread; its size beside a level
+# ground's
+SLOPE_MAX, SLOPE_SINK, SLOPE_SCALE = 0.8, 0.06, 0.85
+
+
+def slope_plants(H, cell, x0, y0, F, L, mask_f, seed, rules=None, keep_out=(), tree_d=None, window=None, allow_soft=None):
+    """Grass, ferns and flowers on the slopes (the map refresh, 10 Dec 2026; the owner: "grass covers the whole map").
+
+    rddress.scatter puts nothing astride a step (its `flat`: a point's column and the eight round it at one height),
+    so that no stone hangs over a riser. But a slope here IS steps: the banks laid back beside every road, the rivers'
+    banks and the soft risers come down a quarter of a metre a column, and on all of that ground (30 % of Highcliff's
+    grassy ground, 55,000 m2) there was one plant in 8 m2 against seven on level ground: every hillside was a bare
+    green stair between meadows of grass. Measured from the bake's own scatter: 30,000 m2 of grassy ground had no
+    plant within a 5 m square.
+
+    This is the same scatter, with the same rules, on the stepped ground only: the heights are handed over flattened
+    (so `flat` holds on a slope up to SLOPE_MAX a column and still fails on a face), nothing hard is asked for (no
+    stones, no shrubs: nothing that blocks a cell, so the path grid is as it was), and each plant is then put on its
+    OWN column's tread: drawn in towards the column's middle and a hand uphill, so its foot stands on one step and its
+    uphill half is in the riser above, not in the air over the step below; a little smaller and a little deeper.
+    -> [(kind, x, y, z, yaw, scale, tint)], as rddress.scatter's. Any map of these plans can call it
+    (refresh_plan.py's dress() for the Lanternwick maps)."""
+    ny, nx = H.shape
+    stepped = ndi.maximum_filter(H, 3, mode="nearest") - ndi.minimum_filter(H, 3, mode="nearest")
+    slope = (stepped >= 0.2) & (stepped <= SLOPE_MAX)
+    if allow_soft is not None:
+        slope &= allow_soft
+    if not slope.any():
+        return []
+    things = D.scatter(H * (0.19 / SLOPE_MAX), cell, x0, y0, F, L, mask_f, seed, rules=rules, keep_out=keep_out, tree_d=tree_d, window=window,
+                       allow=np.zeros(H.shape, bool), allow_soft=slope)
+    gy, gx = np.gradient(ndi.gaussian_filter(H, 1.0, mode="nearest"), cell)
+    out = []
+    for (k, x, y, z, yaw, sc, tint) in things:
+        if "Bush" in k or not any(p in k for p in PLANTS):
+            continue
+        j, i = min(max(int((x - x0) / cell), 0), nx - 1), min(max(int((y - y0) / cell), 0), ny - 1)
+        cx, cy = x0 + (j + 0.5) * cell, y0 + (i + 0.5) * cell
+        g = math.hypot(gx[i, j], gy[i, j]) or 1.0
+        x2 = cx + 0.45 * (x - cx) + 0.14 * cell * gx[i, j] / g
+        y2 = cy + 0.45 * (y - cy) + 0.14 * cell * gy[i, j] / g
+        out.append((k, float(x2), float(y2), float(H[i, j]) - SLOPE_SINK, yaw, sc * SLOPE_SCALE, tint))
+    return out
 
 
 def dress(G, F, L):
@@ -407,6 +455,16 @@ def dress(G, F, L):
         for ci in range(N // CHUNK):
             win = (X0 + ci * CHUNK * CELL, Y0 + cj * CHUNK * CELL, X0 + (ci + 1) * CHUNK * CELL, Y0 + (cj + 1) * CHUNK * CELL)
             things += D.scatter(H, CELL, X0, Y0, F, L, MF, SEED + 100 + cj * 7 + ci, rules=RULES, keep_out=keep, is_ledge=is_ledge, tree_d=tree_d, window=win, allow=allow, allow_soft=allow_soft)
+    # the slopes (10 Dec 2026, the map refresh): after everything else, so what the first pass puts, and how it is
+    # thinned below, is to the plant what it was (the thinning's dice are thrown in this order)
+    nslope = len(things)
+    if SLOPES:
+        for cj in range(N // CHUNK):
+            for ci in range(N // CHUNK):
+                win = (X0 + ci * CHUNK * CELL, Y0 + cj * CHUNK * CELL, X0 + (ci + 1) * CHUNK * CELL, Y0 + (cj + 1) * CHUNK * CELL)
+                things += slope_plants(H, CELL, X0, Y0, F, L, MF, SEED + 300 + cj * 7 + ci, rules=RULES, keep_out=keep, tree_d=tree_d, window=win, allow_soft=allow_soft)
+    nslope = len(things) - nslope
+    print("  slopes: %d plants before thinning" % nslope)
     # thin the plants far from paths, water and woods (the stones stay: they are where the land puts them)
     rng = np.random.default_rng(SEED + 7)
     out = []
@@ -905,11 +963,12 @@ range_ = None
 
 
 # ------------------------------------------------------------------------------------------------ the redesign's meshes
-def bake_ground(G, L, F, things, facing, runs):
+def bake_ground(G, L, F, things, facing, runs, meshes=True):
+    """meshes False (--plants-only): the masks and the plants only; no mesh is written or taken away."""
     t0 = time.time()
     os.makedirs(P.RD_OUT, exist_ok=True)
     for p in os.listdir(P.RD_OUT):
-        if p.endswith((".glb", ".json")) and p.startswith("SM_Highcliff_"):
+        if meshes and p.endswith((".glb", ".json")) and p.startswith("SM_Highcliff_"):
             os.remove(os.path.join(P.RD_OUT, p))
     chunks = dict(ground=[], facing=[], scatter=[], pebbles=[], plants=[], backdrop=[], blockers=[])
     H = G["h"]
@@ -935,6 +994,10 @@ def bake_ground(G, L, F, things, facing, runs):
     to8 = lambda a: np.clip(np.round(a * 255.0), 0, 255).astype(np.uint8)
     Image.fromarray(np.dstack([to8(L[k]) for k in ("dirt", "path", "gravel", "cobble")])[::-1], "RGBA").save(os.path.join(P.RD_OUT, "T_Highcliff_MaskA.png"))
     Image.fromarray(np.dstack([to8(L["moss"]), to8(L["lush"]), to8(L["shade"]), to8(L["cover"])])[::-1], "RGBA").save(os.path.join(P.RD_OUT, "T_Highcliff_MaskB.png"))
+    if not meshes:
+        plants = [(k, x, y, z, yaw, sc) for (k, x, y, z, yaw, sc, tint) in things if any(p in k for p in PLANTS)]
+        print("masks and %d plants; no mesh baked (--plants-only); %.0f s" % (len(plants), time.time() - t0))
+        return json.load(open(os.path.join(K.OUT, "highcliff.json")))["chunks"], plants
     grass = np.clip(1.0 - np.maximum.reduce([L["dirt"], L["path"], L["gravel"] * 0.9, L["cobble"]]), 0, 1)[1::2, 1::2]
     lip = np.clip(grass * 1.2, 0, 1)
     # (a face is drawn dark and plain where facing stands in front of it; elsewhere it is the turf's earth side)
@@ -1018,7 +1081,9 @@ def write_scatter(SC):
 
 
 def main(argv):
+    global SLOPES
     t0 = time.time()
+    SLOPES = "--no-slopes" not in argv
     G = P.playable()
     P.report(G)
     fail, pct = P.walk(G)
@@ -1037,8 +1102,9 @@ def main(argv):
     if "--no-ground" not in argv:
         L, FM = layers(G, F)
         things = dress(G, F, L)
-        facing, runs = facing_all(G, F)
-        chunks, plants = bake_ground(G, L, F, things, facing, runs)
+        only_plants = "--plants-only" in argv
+        facing, runs = ([], []) if only_plants else facing_all(G, F)
+        chunks, plants = bake_ground(G, L, F, things, facing, runs, meshes=not only_plants)
         for (k, x, y, z, yaw, sc) in plants:
             SC.setdefault(k, [])
         arr = {}
@@ -1050,11 +1116,12 @@ def main(argv):
         write_scatter(SC)
     else:
         chunks = json.load(open(os.path.join(K.OUT, "highcliff.json")))["chunks"]
-    path_texture()
     lay = layout(G, plist)
-    json.dump(lay, open(os.path.join(P.SRC, "highcliff.json"), "w"), indent=1)
-    np.savez_compressed(os.path.join(P.SRC, "highcliff_terrain.npz"), h=G["h"].astype(np.float32), water=G["water"].astype(np.float32),
-                        wet=(G["wet"] * 255).astype(np.uint8), path=(G["walkway"]).astype(np.uint8))
+    if "--plants-only" not in argv:                          # (the ground is as it was: its record and the path's texture are not written again)
+        path_texture()
+        json.dump(lay, open(os.path.join(P.SRC, "highcliff.json"), "w"), indent=1)
+        np.savez_compressed(os.path.join(P.SRC, "highcliff_terrain.npz"), h=G["h"].astype(np.float32), water=G["water"].astype(np.float32),
+                            wet=(G["wet"] * 255).astype(np.uint8), path=(G["walkway"]).astype(np.uint8))
     props_out = []
     hung = []
     for (mesh, x, y, yaw, sc, tags, z) in plist:

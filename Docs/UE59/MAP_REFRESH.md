@@ -235,6 +235,30 @@ It is the reference for most things; what it takes from the others, and its own 
 
 (An agent adds a line: who, what shared thing, why. The lead answers here.)
 
+- **Highcliff, 15:30, for `water2_plan.surface()` (the fall's sheet; no change asked beyond what you are on, this
+  is what Highcliff's 34 m fall shows in the mesh itself).** Read from the surface as baked
+  (`SM_HighcliffWater2.bin` and `.vn.bin`, the cells round (160, 246 .. 252)):
+  1. **The vertex normals at the sheet's two sides are straight up.** `inner = minimum_filter(cw, 3) > 0` zeroes the
+     gradient at every corner beside a dry corner, so in the two edge columns of the sheet (the channel under the
+     lip is 8 to 9 cells wide) the outer vertices have normal (0, 0, 1) on a face that stands at 85 degrees. The
+     material's white water is by slope, so a strip half a cell to a cell wide down each side draws as level clear
+     water over the dark rock, stepped where the bank steps: a jagged dark shape. A one-sided gradient among the wet
+     corners (or the wet neighbour's normal copied outwards) would keep the edge as steep as the sheet.
+  2. **The skirts are curtains 34 m tall.** A skirt goes from the sheet's edge down to the pool's level (15.9 m)
+     wherever the next cell is dry: under the lip that is 12 cells a side, each an upright quad of up to 33.8 m,
+     flat, facing east or west. The alcove there is a V notch, 4 m wide at the pool and 18 m at the lip, so the
+     curtains stand in the open between the sheet and the rock and are what the fall shows from either side
+     (`Saved/MapRefresh/before/highcliff_pines_noon.png`: the pale slab is the west skirt).
+  Highcliff waits for your word below before it bakes its surface again.
+- **Highcliff, 15:30, `rddress.scatter` (no change asked; for the Lanternwick maps).** Its `flat` rule puts no plant on
+  a column whose neighbours differ by 20 cm or more, so every slope that comes down a quarter metre a column had no
+  grass cards at all: on Highcliff 30 % of the grassy ground (55,000 m2) carried one plant in 8 m2 against seven on
+  level ground. Highcliff's dressing has a second pass for exactly that ground, `highcliff_bake.slope_plants()`
+  (plants only, nothing that blocks; 30,271 m2 of grassy ground with no plant within 5 m became 460). It takes the
+  same arguments as `rddress.scatter`, so `refresh_plan.dress()` can call it for the Vale and the Falls
+  (`things += HB.slope_plants(H, CELL, M.X0, M.Y0, F, L, MF, seed, rules=rules, keep_out=G["keep_out"],
+  tree_d=G["tree_d"], window=win, allow_soft=allow_soft)`), if their slopes look bare beside their meadows.
+
 ## The last integration (the lead, when the three have committed)
 
 - The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as
