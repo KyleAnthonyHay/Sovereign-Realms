@@ -7,6 +7,7 @@
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLMaps.h"
+#include "VLNinja.h"
 #include "VLWaterLook.h"
 
 #include "Components/StaticMeshComponent.h"
@@ -118,6 +119,24 @@ FString UVLWaterGen2::SimProbe() const
 			S.Slot, *S.At.ToCompactString(), S.Age, RT->SizeX, RT->SizeY, Unit, Px.Num(), Unit > 0 ? SumZ / Unit : 0.f, Tilted, MaxXY, MaxAbs);
 	}
 	return Out.IsEmpty() ? FString(TEXT(" none running")) : Out;
+}
+
+bool UVLWaterGen2::GreatFallNear(const FVector& From, float Reach, FVector& OutFoot, float& OutHeight) const
+{
+	double Best = FMath::Square(double(Reach));
+	bool bAny = false;
+	for (const FFall& F : Falls)
+	{
+		const double D = FVector::DistSquared(From, F.At);
+		if (F.Height >= BigFall && D < Best)
+		{
+			Best = D;
+			OutFoot = F.At;
+			OutHeight = F.Height;
+			bAny = true;
+		}
+	}
+	return bAny;
 }
 
 bool UVLWaterGen2::Load()
@@ -399,7 +418,10 @@ void UVLWaterGen2::PlaceLegs(const FVector& EyeAt)
 void UVLWaterGen2::TickSims(float Dt, const FVector& EyeAt)
 {
 	UVLWaterLook* Look = UVLWaterLook::Get(this);
-	const int32 Cap = FluidSys && Look && CVarOn.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFluids.GetValueOnGameThread(), 0, SimPlaces) : 0;
+	// (2026-12-09: where FluidNinja's water runs, the material's two places are its; Niagara Fluids' patch stands down)
+	const UVLNinja* Ninja = UVLNinja::Get(this);
+	const bool bNinjaWater = Ninja && Ninja->OwnsWaterPlaces();
+	const int32 Cap = FluidSys && Look && !bNinjaWater && CVarOn.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarFluids.GetValueOnGameThread(), 0, SimPlaces) : 0;
 	if (Cap == 0 && Sims.Num() == 0)
 	{
 		return;

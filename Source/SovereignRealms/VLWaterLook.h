@@ -51,7 +51,7 @@ public:
 	FVector2D FlowAt(const FVector2D& P) const;
 	/** (second-generation maps, UVLWaterGen2) A nearby simulation's surface, seen through the water's material: its
 	 *  normals' texture, the patch (X, Y of its corner in cm, 1 / its sides) and how much of it shows (0: none). Place 0 or 1. */
-	void SetSimPatch(int32 Place, UTexture* Normals, const FLinearColor& Rect, float Strength);
+	void SetSimPatch(int32 Place, UTexture* Normals, const FLinearColor& Rect, float Strength, int32 Kind = 0);
 	/** A point of a river of this level (tests, pictures). False: it has none. */
 	bool RiverPoint(FVector2D& Out) const;
 	FString Describe() const;

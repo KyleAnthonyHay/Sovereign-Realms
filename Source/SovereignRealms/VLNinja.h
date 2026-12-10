@@ -21,6 +21,7 @@ enum class EVLNinjaSim : uint8
 	Smoke,          // a column of smoke: a pane that faces the camera, 16 m
 	Dust,           // a burst of dust in the air: a pane that faces the camera, 10 m
 	GroundDust,     // dust rolling out over the ground: flat on the ground, 15 m
+	Water,          // the water round wading troops and boats: flat on the water, 24 m, drawn by the water's own material
 	Count
 };
 
@@ -159,6 +160,36 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Collapse", meta = (ClampMin = "0", ClampMax = "60"))
 	int32 DebrisPerSecond = 10;
 
+	// ---- the water (wading troops, boats, great falls)
+	/** Water simulations at once: the water's material shows two. 0: none (the particle ripples and wakes only). */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0", ClampMax = "2"))
+	int32 MaxWaterSims = 2;
+	/** Metres from the camera within which wading troops get a simulation ... */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "5.0"))
+	float WadeDistance = 60.f;
+	/** ... and boats (further off: the particle wakes of UVLWaterFX alone). */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "5.0"))
+	float BoatDistance = 170.f;
+	/** How strongly the simulation shows in the water (its foam and the tilt of the surface): 1 as tuned. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.0", ClampMax = "3.0"))
+	float WaterStrength = 1.f;
+	/** The size of the point a wading man's legs are to the fluid's brush, and a boat's hull points. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "400.0"))
+	float WadePointSize = 14.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "1.0", ClampMax = "400.0"))
+	float BoatPointSize = 46.f;
+	/** Seconds a water simulation stays after the last wader or boat has left it. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.5", ClampMax = "30.0"))
+	float WaterLinger = 4.f;
+	/** A great fall within this many metres of the camera has a standing cloud of fluid mist at its foot (0: none). */
+	UPROPERTY(Config, EditAnywhere, Category = "Water", meta = (ClampMin = "0.0"))
+	float FallMistDistance = 140.f;
+	/** The mist's colour where it is thick, and where it thins out. */
+	UPROPERTY(Config, EditAnywhere, Category = "Water")
+	FLinearColor MistDense = FLinearColor(0.62f, 0.66f, 0.68f);
+	UPROPERTY(Config, EditAnywhere, Category = "Water")
+	FLinearColor MistThin = FLinearColor(0.80f, 0.83f, 0.85f);
+
 	// ---- the particle sources (what feeds a simulation)
 	/** The product's sources played with these values of their user parameters (the rest: the product's defaults). */
 	UPROPERTY(Config, EditAnywhere, Category = "Sources")
@@ -239,7 +270,12 @@ public:
 	/** A building smokes (bFlames: and burns) at a place on its roof: a column of fluid smoke rising from it and, if it
 	 *  burns, a fluid flame at its foot. Returns its handle (0: no simulation free, too far: the caller shows its
 	 *  sprite smoke instead). It runs until StopFire. Size: 1 a town building. */
-	int32 StartFire(const FVector& At, float Size, bool bFlames);
+	int32 StartFire(const FVector& At, float Size, bool bFlames, const FLinearColor* Dense = nullptr, const FLinearColor* Thin = nullptr);
+	/** One point in the water (or anywhere) for this frame, written with the bursts' into the data channel: where it
+	 *  is, how it moves (cm/s), its size to the fluid's brush. Call it every frame the thing is there. */
+	void Point(const FVector& At, const FVector& Velocity, float Size);
+	/** FluidNinja's water runs here (the map's water material's two simulation places are its). */
+	bool OwnsWaterPlaces() const;
 	/** Its sources stop; the smoke already in the air is simulated for the settings' SmokeFade more, then its
 	 *  container is free again. The handle is cleared. */
 	void StopFire(int32& Fire);
@@ -333,6 +369,9 @@ private:
 	void WriteBursts(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void Park(FSim& S);
 	void DropFire(int32 Index);
+	void EndSource(UNiagaraComponent* Source);
+	/** The water round wading troops and boats near the camera, and the mist of a great fall. */
+	void TickWater(float DeltaSeconds);
 	void Wake(FSim& S, const FVector& At);
 	FSim* Find(int32 Handle);
 	/** An idle container of that kind, or one of that kind already running whose area holds the point. */
@@ -349,6 +388,26 @@ private:
 	TArray<FLoop> Loops;
 	TArray<FFire> Fires;
 	TArray<FBurst> Bursts;
+	struct FPoint
+	{
+		FVector At = FVector::ZeroVector, Velocity = FVector::ZeroVector;
+		float Size = 10.f;
+	};
+	TArray<FPoint> Points;              // this frame's single points (cleared when written)
+	/** A water simulation in one of the water material's two places. */
+	struct FWater
+	{
+		int32 Handle = 0;
+		FVector At = FVector::ZeroVector;
+		float Idle = 0.f, Level = 0.f;  // seconds without a wader or a boat in it; how strongly it shows (eased)
+		int32 Members = 0;
+	};
+	FWater Waters[2];
+	TMap<uint32, FVector> ShipLast;      // where each ship was a frame ago (its way through the water)
+	int32 Mist = 0;                     // the great fall's mist (a fire's handle, without flames)
+	FVector MistAt = FVector::ZeroVector;
+	float WaterClock = 0.f;
+	int32 WadersNow = 0, BoatsNow = 0, WaterPointsWritten = 0, WatersStarted = 0;
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraDataChannelAsset> Channel;
 	FDelegateHandle TickStartHandle;
@@ -360,7 +419,7 @@ private:
 	int32 Collapses = 0, CollapsesRefused = 0, DebrisShown = 0, DebrisLeftOut = 0;
 	float DebrisTokens = 0.f;
 	float CullClock = 0.f;
-	bool bTried = false, bReady = false;
+	bool bTried = false, bReady = false, bTriedAny = false;
 	int32 NextHandle = 1;
 	float LoadWait = 0.f;
 	// (what was done, for vl.Ninja and the report)

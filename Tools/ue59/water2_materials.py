@@ -161,9 +161,23 @@ for (int i = 0; i < 6; ++i)
 g *= 1.0 + FlowSlope * 8.0 * fl;
 // ---- nearby simulations (Niagara Fluids' shallow water, UVLWaterGen2): the simulated surface's normals inside its
 // patch, fading to nothing at the patch's edge
+// (2026-12-09: a place whose SimKind is 1 holds a FluidNinja simulation's velocity + density target instead (UVLNinja:
+// the water round wading troops and boats). Its density (b) is disturbed water: foam where it is, and the surface
+// tilts along its gradient: the wake's and the ripples' edges)
+float nfoam = 0.0;
 float2 u0 = (p - SimRect0.xy) * SimRect0.zw;
 float e0 = smoothstep(0.0, 1.0, saturate((0.5 - length(u0 - 0.5)) * 3.0)) * SimOn0;      // (a round patch, fading out over its outer two thirds: no edge)
-if (e0 > 0.0)
+if (e0 > 0.0 && SimKind0 > 0.5)
+{
+    float2 v0 = lerp(u0, float2(u0.y, u0.x), step(0.5, NinjaSwap));
+    v0 = lerp(v0, 1.0 - v0, float2(step(0.5, NinjaFlipU), step(0.5, NinjaFlipV)));
+    float c0 = Texture2DSampleLevel(Sim0, Sim0Sampler, v0, 0).b;
+    float cx = Texture2DSampleLevel(Sim0, Sim0Sampler, v0 + float2(NinjaTexel, 0.0), 0).b - c0;
+    float cy = Texture2DSampleLevel(Sim0, Sim0Sampler, v0 + float2(0.0, NinjaTexel), 0).b - c0;
+    g += clamp(float2(cx, cy) * NinjaSlope, -SimMax, SimMax) * e0;
+    nfoam += saturate(c0 * NinjaFoam) * e0;
+}
+else if (e0 > 0.0)
 {
     // (the simulation's normal, unit length and facing up, or nothing: a target not written yet is no wave; and no
     // steeper than SimMax, so what a body thrown about does to the grid stays a ripple)
@@ -174,7 +188,17 @@ if (e0 > 0.0)
 }
 float2 u1 = (p - SimRect1.xy) * SimRect1.zw;
 float e1 = smoothstep(0.0, 1.0, saturate((0.5 - length(u1 - 0.5)) * 3.0)) * SimOn1;      // (a round patch, fading out over its outer two thirds: no edge)
-if (e1 > 0.0)
+if (e1 > 0.0 && SimKind1 > 0.5)
+{
+    float2 v1 = lerp(u1, float2(u1.y, u1.x), step(0.5, NinjaSwap));
+    v1 = lerp(v1, 1.0 - v1, float2(step(0.5, NinjaFlipU), step(0.5, NinjaFlipV)));
+    float c1 = Texture2DSampleLevel(Sim1, Sim1Sampler, v1, 0).b;
+    float dx1 = Texture2DSampleLevel(Sim1, Sim1Sampler, v1 + float2(NinjaTexel, 0.0), 0).b - c1;
+    float dy1 = Texture2DSampleLevel(Sim1, Sim1Sampler, v1 + float2(0.0, NinjaTexel), 0).b - c1;
+    g += clamp(float2(dx1, dy1) * NinjaSlope, -SimMax, SimMax) * e1;
+    nfoam += saturate(c1 * NinjaFoam) * e1;
+}
+else if (e1 > 0.0)
 {
     float3 n1 = Texture2DSampleLevel(Sim1, Sim1Sampler, u1, 0).xyz;
     float l1 = length(n1);
@@ -208,7 +232,8 @@ float s2 = Texture2DSample(Lace, LaceSampler, q + 0.5 - flow * (ph1 * 0.6)).r * 
 float sblend = lerp(s1, s2, abs(1.0 - 2.0 * ph0));
 // (near the camera only: from the RTS view they are finer than a pixel and would be a grey veil)
 float streak = saturate((sblend - StreakFloor) * 5.0) * fl * Streaks * (1.0 - smoothstep(3500.0, 9000.0, PixelZ));
-Foam = saturate(edge + band + wash + streak) * TopFoam;
+// (FluidNinja's disturbed water: broken into the lace's threads, so that a wake is foam and not a white sheet)
+Foam = saturate(edge + band + wash + streak + nfoam * (0.3 + 1.1 * lace)) * TopFoam;
 Rough = lerp(Roughness, 0.6, Foam);
 return normalize(float3(-g.x, -g.y, 1.0));
 """
@@ -252,6 +277,9 @@ def water():
                   ("Sim1", g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="SimTex1", texture=unreal.load_asset("/Engine/EngineResources/Black"))),
                   ("SimRect0", g.colour("SimRect0", 0, 0, 0, 0), "RGBA"), ("SimRect1", g.colour("SimRect1", 0, 0, 0, 0), "RGBA"),
                   ("SimOn0", g.scalar("SimOn0", 0.0)), ("SimOn1", g.scalar("SimOn1", 0.0)), ("SimSlope", g.scalar("SimSlope", 0.4)), ("SimMax", g.scalar("SimMax", 0.16)),
+                  ("SimKind0", g.scalar("SimKind0", 0.0)), ("SimKind1", g.scalar("SimKind1", 0.0)), ("NinjaTexel", g.scalar("NinjaTexel", 1.0 / 512.0)),
+                  ("NinjaSlope", g.scalar("NinjaSlope", 1.6)), ("NinjaFoam", g.scalar("NinjaFoam", 1.4)),
+                  ("NinjaSwap", g.scalar("NinjaSwap", 0.0)), ("NinjaFlipU", g.scalar("NinjaFlipU", 0.0)), ("NinjaFlipV", g.scalar("NinjaFlipV", 0.0)),
                   ("FallSize", g.scalar("FallSize", 260.0)), ("FallRate", g.scalar("FallRate", 0.5)), ("FallFoam", g.scalar("FallFoam", 0.96))],
                  "water: swell, foam", outputs=[("Foam", CT.CMOT_FLOAT1), ("Rough", CT.CMOT_FLOAT1)])
     g.out(c, MP.MP_NORMAL)

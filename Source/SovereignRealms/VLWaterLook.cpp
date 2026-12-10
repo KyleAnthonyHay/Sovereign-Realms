@@ -96,9 +96,12 @@ FString UVLWaterLook::Describe() const
 		BuildMs, Instances.Num(), Bodies, CVarWaterDepth.GetValueOnGameThread() != 0 ? TEXT("on") : TEXT("off")) : FString(TEXT("no water measured in this level"));
 }
 
-void UVLWaterLook::SetSimPatch(int32 Place, UTexture* Normals, const FLinearColor& Rect, float Strength)
+void UVLWaterLook::SetSimPatch(int32 Place, UTexture* Normals, const FLinearColor& Rect, float Strength, int32 Kind)
 {
+	// (Kind 0: a target of surface normals, Niagara Fluids' patch; 1: a FluidNinja simulation's velocity + density target,
+	// UVLNinja's water: M_W2_Water's SimKind)
 	const FName Tex = Place == 0 ? TEXT("SimTex0") : TEXT("SimTex1"), Where = Place == 0 ? TEXT("SimRect0") : TEXT("SimRect1"), On = Place == 0 ? TEXT("SimOn0") : TEXT("SimOn1");
+	const FName KindName = Place == 0 ? TEXT("SimKind0") : TEXT("SimKind1");
 	for (UMaterialInstanceDynamic* MID : Instances)
 	{
 		if (MID)
@@ -107,6 +110,7 @@ void UVLWaterLook::SetSimPatch(int32 Place, UTexture* Normals, const FLinearColo
 			{
 				MID->SetTextureParameterValue(Tex, Normals);
 				MID->SetVectorParameterValue(Where, Rect);
+				MID->SetScalarParameterValue(KindName, float(Kind));
 			}
 			MID->SetScalarParameterValue(On, Normals ? Strength : 0.f);
 		}

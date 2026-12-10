@@ -57,6 +57,14 @@ SETUPS = dict(
                     comp=dict(SVolumeRender=False, ForceHideVisualizationMesh=False, ResolutionX=384, ResolutionY=384, ComponentActivatedByPawnProximity=False,
                               ExtentsXYZ=unreal.Vector(15, 15, 2), CameraFacing=False, DirectVelocityZ=0.0, DirectVelocityInWorldSpace=False,
                               DensityAccumulation=1.02)),
+    # the water round wading troops and boats, flat on the water, 24 m: the ship's sea of Misc/Water_Sparse_Sea_Ship
+    # made small. It is never drawn itself (its mesh is hidden, so it must not pause when "not visible"): the game's own
+    # water material reads its density target inside a round patch (UVLNinja::TickWater, M_W2_Water's SimKind)
+    Water=dict(level="Misc/Water_Sparse_Sea_Ship", actor="NinjaLive_Area_Water", at=(12000, 0, 0), pool=2,
+               props=dict(TraceMeshSize=unreal.Vector(24, 24, 1), InteractionVolumeSize=unreal.Vector(24, 24, 6), OverlapBasedInteraction=False),
+               comp=dict(ExtentsXYZ=unreal.Vector(24, 24, 6), ResolutionX=512, ResolutionY=512, ForceHideVisualizationMesh=True, PauseSimWhenNotVisible=False,
+                         EnableMeshDistanceFieldReader=False, DriveNiagaraComponentInTaggedActors="", ExposeOutputMaterialToSurfaceAlignedNiagaraMeshes=False,
+                         ComponentActivatedByPawnProximity=False, SimSpeed=0.6)),
 )
 # HOW LONG DUST HANGS is DensityAccumulation, and it is touchy (measured 2026-12-09 with `vl.Ninja probe`, one burst
 # into the 10 m dust container): 1.0 and below, the dust is gone in three seconds; 1.02, it spreads and halves in

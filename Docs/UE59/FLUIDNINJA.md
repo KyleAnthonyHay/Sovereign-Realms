@@ -17,8 +17,8 @@ committed after each milestone.
 | 1. Installation and UE 5.9 compatibility | **done** (9 Dec 2026) |
 | 2. One catapult impact, one burning building | **done** (9 Dec 2026) |
 | 3. Reusable building destruction, collapse dust | **done** (9 Dec 2026) |
-| 4. Shoreline wading, rivers, waterfalls, boats | in progress |
-| 5. Extend across applicable content; battle and water validation; packaged build | not started |
+| 4. Shoreline wading, rivers, waterfalls, boats | **done** (9 Dec 2026); boats verified by numbers only: no second-generation map has a harbour |
+| 5. Extend across applicable content; battle and water validation; packaged build | in progress |
 
 ## Where things are
 
@@ -109,6 +109,7 @@ the container goes back under the map, hidden, its tick off and its simulation p
 | `Smoke` | stage 6, `BonfireSmoke2`, its smoke volume off, `MI_VLNinja_Smoke` | a column of smoke; faces the camera | 16 m, 384² | 3 |
 | `Dust` | the same actor, made to hang and keep its density (`DirectVelocityZ` 0.06, `DensityAccumulation` 0.992, `SimSpeed` 0.7, `ParticleBrushSize` 0.7, `BrushStrength` 0.14), `MI_VLNinja_Dust` | a burst of dust in the air; faces the camera | 10 m, 256² | 3 |
 | `GroundDust` | the same actor laid flat (`CameraFacing` off), `MI_VLNinja_GroundDust` | dust rolling out over the ground | 15 m, 384² | 2 |
+| `Water` | `Misc/Water_Sparse_Sea_Ship`, `NinjaLive_Area_Water`, made small; its own mesh hidden, never paused | the water round wading troops and boats, drawn by the game's water material | 24 m, 512² | 2 |
 
 Sources (tag `VLNinjaSrc.<name>`): `Fire` = `NS_WriteDataCh_GPU_Bonfire`, `Smoke` = `NS_WriteDataCh_GPU_BonfireSmoke`,
 `Burst` = `NS_WriteDataCh_GPU_Source_BurstRadial`, `Puff` = `NS_WriteDataCh_GPU_Source_Burst`. The game plays them
@@ -283,6 +284,59 @@ this work.
 to stay out of the way of the troops). The fragments' source meshes (glTF) of thirteen buildings are only in the
 archived 5.8 checkout (`C:\Dev\SovereignRealms\SourceArt\Meshes`, read with `--src`); the catapult tower's is
 in this one.
+
+## Milestone 4: shoreline wading, rivers, waterfalls, boats (done; boats by numbers only)
+
+**What draws the water is unchanged**: the second generation's own surface (`M_W2_Water`, a Water System body on the
+plan's water mesh: `WATER_GEN2.md`), the inexpensive animated surface of the open water. FluidNinja simulates only
+small areas of it, and what it simulates is shown **through that same material**, so there is no second water and no
+seam.
+
+- **The simulation** is the `Water` template: 24 m, 512 x 512, flat on the water, its own mesh hidden. `UVLNinja::TickWater`
+  keeps at most `MaxWaterSims` (2: the material has two places) of them where something disturbs the water near the
+  camera, the nearest first. A simulation follows what it holds (its middle goes to theirs at up to 9 m/s; the
+  product keeps the fluid where it is in the world while its container moves), several disturbers within 17 m share
+  one, and one that holds nothing for `WaterLinger` (4 s) fades and is put away.
+- **What disturbs it**, as points written to the data channel every frame (`UVLNinja::Point`: where it is, where it was
+  a frame ago, its size to the brush): a **wading unit** on the move (water over its feet, as deep as wading goes;
+  within `WadeDistance` 60 m), and a **boat under way** (its stem, both beams and its stern; within `BoatDistance`
+  170 m; a ship's way is taken from where it was a frame ago, since the fleet moves it, not a movement component).
+- **How it shows**: `M_W2_Water` got a second kind of simulation place (`SimKind` 1; `Tools/ue59/water2_materials.py`).
+  Inside a round patch that fades to nothing over its outer two thirds, the simulation's density is foam (broken into
+  the lace's threads, so a wake is foam and not a white sheet) and the surface tilts along its gradient
+  (`NinjaFoam` 1.4, `NinjaSlope` 1.6, `NinjaTexel`). The patch's place is the Blueprint's own `SimulationPosition`.
+  Niagara Fluids' old patch (`vl.Water2.Fluids`, the hard-edged blue square) stands down where FluidNinja's water runs.
+- **Distant boats and troops** keep what they had: `UVLWaterFX`'s particle wakes and bow spray, `UVLWaterGen2`'s
+  ripples and splashes. Nothing of those was changed.
+- **Waterfalls**: a great fall (4 m and more) within `FallMistDistance` (140 m) of the camera has a standing cloud of
+  fluid mist at its foot: a `Smoke` container with the `Smoke` source, in the mist's colours (`MistDense`,
+  `MistThin`), one at a time, the nearest. The spray and foam particles of every fall are as before.
+- **Wading and its limit are the game's own rules, untouched** (the `wading` work of 9 Dec): the path grid has a
+  floor only under water up to `vl.Wade.Depth` (85 cm), and none under deeper water, so a unit cannot be routed or
+  walk there; the boundary is the bed's own shape along the shore. Boats use the fleet's chart of open water and
+  know nothing of the wading depth. FluidNinja adds looks only: no buoyancy, no swimming.
+- Controls: `MaxWaterSims`, `WadeDistance`, `BoatDistance`, `WaterStrength`, `WadePointSize`, `BoatPointSize`,
+  `WaterLinger`, `FallMistDistance`, `MistDense`, `MistThin`; `vl.Ninja.Water 0|1`, `vl.Ninja.Water.Strength`.
+
+**Checked** (`Tools/ninja_probe.py m4`, and by hand with `Tools/ninja/session.py`):
+
+| What | Result |
+|---|---|
+| A platoon of twelve wading the west arm's ford, Lanternwick Falls | A simulation starts under them, follows them across (probe: its container at X -12407, then -11547), holds their wakes (6.4 % of its texels, the densest 0.99) and is let go after they leave. In the picture: foam trails behind each man, no patch edge |
+| The wading limit, the lake's shore | The grid: dry to Y -13000, 25 cm of water with a floor at -13200, no floor from -13300 on. Six archers ordered to a point in the deep stop at the shore: three stand in 23 cm of water, none deeper |
+| The great fall | A swirl of mist at its foot with the simulation on (7.6 % of its texels, the densest 0.95), the particles alone with it off |
+| Boats | **No second-generation map has a harbour** (`vl.Harbour list`: none on Lanternwick Falls and Highcliff Reach), so no boat sails there. Verified on Haven Sound's Test World with the test switch `vl.Ninja.AnyMap 1`: three ships under way, the two simulations (the cap) took them, followed them, held their wakes (5 to 14 % of their texels, the densest 0.99), faded when the ships stopped, and a ship that sailed off got the next free one. **Not seen**: Haven Sound's water is the old material, which shows no simulation |
+
+**Measured** (the same run; the frame capped at 60; `vl.Perf`, the median of four readings while the platoon wades):
+
+| View | FluidNinja water | Game thread ms | GPU ms |
+|---|---|---|---|
+| Overhead over the ford | on / off / on | 7.08 / 6.18 / 7.02 | 4.50 / 4.57 / 5.52 |
+| On foot at the bank | on / off / on | 6.83 / 6.15 / 6.49 | 9.32 / 9.37 / 9.20 |
+| At the great fall, mist | on / off | 4.87 / 5.14 | 6.93 / 6.68 |
+
+So one water simulation is **under 1 ms of GPU and about 0.5 to 0.9 ms of game thread** (the Blueprint's tick and
+the points), and the fall's mist a quarter of a millisecond.
 
 ## Decisions
 

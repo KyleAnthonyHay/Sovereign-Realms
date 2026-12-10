@@ -28,7 +28,8 @@ LOG = os.path.join(SAVED, "Logs", "ninja_session.log")
 SHOTS = os.path.join(SAVED, "Screenshots", "VL")
 MAPS = dict(valley2="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0", highcliff="/Game/Maps/L_Highcliff?Match=1?Difficulty=0",
             valley2test="/Game/Maps/L_ValleyV2?Match=1?Difficulty=0?TestWorld=1", highclifftest="/Game/Maps/L_Highcliff?Match=1?Difficulty=0?TestWorld=1",
-            realmv3test="/Game/Maps/L_RealmV3?Match=1?Difficulty=0?TestWorld=1")
+            realmv3test="/Game/Maps/L_RealmV3?Match=1?Difficulty=0?TestWorld=1", realmv3="/Game/Maps/L_RealmV3?Match=1?Difficulty=0",
+            havensound="/Game/Maps/L_HavenSound?Match=1?Difficulty=0", havensoundtest="/Game/Maps/L_HavenSound?Match=1?Difficulty=0?TestWorld=1")
 
 
 def send(lines, timeout=120.0):

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """FluidNinja's effects looked at and measured in a running game (Docs/UE59/FLUIDNINJA.md; UVLNinja, VLNinja.*):
 
-    Tools/.venv/Scripts/python.exe Tools/ninja_probe.py m2 | m3 [--map valley2] [--keep]
+    Tools/.venv/Scripts/python.exe Tools/ninja_probe.py m2 | m3 | m4 [--map valley2] [--keep]
 
   m2      one catapult impact and one burning building (milestone 2), in the overhead view and on foot: pictures
           (Saved/Screenshots/VL/ninja_m2_*.png) and the frame with the simulations on and off (vl.Ninja.Enable)
   m3      buildings falling (milestone 3) on the map's Test World (both sides' towns built out): four of the enemy's
           at once in grid fragments with FluidNinja's dust, then four more the old way (sections, sprite dust), in
           the overhead view and on foot: what the fall cost a frame (`vl.FX`'s own account) and the pictures
+  m4      the water (milestone 4): a platoon wading to and fro through a ford with FluidNinja's water on and off, in
+          both views; the wading limit at the lake's shore (vl.Wade.Info); the great fall with its mist on and off
 
 The frame is read from `vl.Perf` (the engine's smoothed frame, game thread, render thread and GPU times) after the view
 has stood for some seconds: the same scene with vl.Ninja.Enable 1 and 0, three readings each, the median taken.
@@ -156,6 +158,58 @@ def m3(game_map):
         print(l[l.find("fx:"):])
 
 
+def m4(game_map):
+    # Lanternwick Falls: the west arm's ford (a platoon wading to and fro), the lake's shore (the wading limit), the
+    # great fall (its mist). The frame with FluidNinja's water on and off, overhead and on foot.
+    ford_a, ford_b = (-13700, 8600), (-10800, 7400)
+    S.send(["vl.AIForce 1 off", "vl.Fog 0", "vl.DayNight time 0.5", "vl.Spawn Swordsman %d %d 12" % ford_a])
+    time.sleep(3.0)
+    # ---- the wading limit: six more sent from the lake's shore out into the lake stop in the shallows
+    S.send(["vl.Spawn Archer -8800 -12600 6"])
+    time.sleep(2.0)
+    S.send(["vl.Order archers -6000 -16500 run"])
+    time.sleep(14.0)
+    S.send(["vl.Wade.Info"])
+    time.sleep(0.5)
+    for l in S.logged("wade: ")[-8:]:
+        print(l[l.find("wade:"):][:230])
+    views = dict(
+        overhead=("vl.HeroOrder mode on", "vl.View free -12200 10800 5200 -50 -90 45"),
+        onfoot=("vl.HeroOrder mode off", "vl.View free -12600 9100 800 -6 -62 75"),
+    )
+    for name, (mode, view) in views.items():
+        S.send([mode, view])
+        rows = []
+        for label, on in (("FluidNinja water on", 1), ("off (the particle ripples)", 0), ("on again", 1)):
+            S.send(["vl.Ninja.Water %d" % on])
+            reads = []
+            for k in range(4):
+                a, b = (ford_b, ford_a) if k % 2 == 0 else (ford_a, ford_b)
+                S.send(["vl.Order swordsmen %d %d run" % a])
+                time.sleep(2.2)
+                r = perf(settle=0.0, n=1)
+                if r:
+                    reads.append(r)
+                if on and k == 1 and label == "FluidNinja water on":
+                    shot("ninja_m4_%s_wade" % name)
+                time.sleep(2.0)
+            rows.append((label, [statistics.median(c) for c in zip(*reads)] if reads else None))
+        S.send(["vl.Ninja", "vl.Water2Info"])
+        time.sleep(0.4)
+        table("milestone 4, %s view over the ford, twelve swordsmen wading (%s)" % (name, game_map), rows)
+        for l in S.logged(r"ninja: \d+ container")[-1:]:
+            print(l[l.find("water:"):])
+    # ---- the great fall's mist
+    S.send(["vl.HeroOrder mode on", "vl.View free -7000 -12800 2000 -3.8 -75.5 55", "vl.Ninja.Water 1"])
+    time.sleep(10.0)
+    shot("ninja_m4_fall")
+    rows = []
+    for label, on in (("the fall, fluid mist on", 1), ("off", 0)):
+        S.send(["vl.Ninja.Water %d" % on])
+        rows.append((label, perf(settle=7.0, n=3, gap=1.0)))
+    table("milestone 4, at the great fall", rows)
+
+
 def main(argv):
     what = [a for a in argv if not a.startswith("--")] or ["m2"]
     game_map = argv[argv.index("--map") + 1] if "--map" in argv else "valley2"
@@ -168,6 +222,8 @@ def main(argv):
         if "m3" in what:
             time.sleep(8.0)
             m3(game_map)
+        if "m4" in what:
+            m4(game_map)
     finally:
         if "--keep" not in argv:
             S.main(["quit"])

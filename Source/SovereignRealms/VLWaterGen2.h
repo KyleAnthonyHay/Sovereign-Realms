@@ -61,6 +61,8 @@ public:
 	FString Describe() const;
 	/** (tests) What each running simulation's normals' target holds: how many of its texels are unit normals facing up, and how steep they are. */
 	FString SimProbe() const;
+	/** The great fall (4 m and more) nearest a point, within Reach: the foot of it and its height. False: none. */
+	bool GreatFallNear(const FVector& From, float Reach, FVector& OutFoot, float& OutHeight) const;
 	/** This world's map is a second-generation one and its systems are loaded. */
 	bool IsOn() const { return bLoaded; }
 
