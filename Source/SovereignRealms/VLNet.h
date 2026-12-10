@@ -319,6 +319,10 @@ struct FVLNetArrow
 
 	UPROPERTY()
 	TObjectPtr<AActor> Ignore = nullptr;
+
+	/** Who loosed it (a unit; null for a building): the joining player's own arrow is drawn leaving his first-person bow. */
+	UPROPERTY()
+	TObjectPtr<AActor> Shooter = nullptr;
 };
 
 namespace VLNet

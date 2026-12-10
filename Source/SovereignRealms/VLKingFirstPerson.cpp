@@ -228,7 +228,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdFirstPerson(TEXT("vl.FirstPerson"),
-		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox ProudPx [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
+		TEXT("vl.FirstPerson [1|0] | look Yaw Pitch | set itemup|itemface|swordface|bowface|itemscale|hand|itemat|itemlift|bowrest|bowdraw|armdir|pivot X Y Z | set bowtilt Rest Drawn Turn | set bowlean Rest Drawn Yaw | set bowtremble Cm Degrees | set torchlightat X Y Z | set armbox ProudPx [1: show the empty arm whatever is held] | set fov View Model Run | set lens 0|1 [MediumFOV] (Wide | Medium, the setting; MediumFOV < 0: the hero camera's own lens) | set bowzoom Share | set bowzoomtime In Hold Out (the drawn bow's lens: seconds in, held after a shot, out) | set scale S | set armscale Scale Roll | set flame Scale Height | set glass Scale Height | set swingtest Kind Share (Share < 0: off) | set bob Side Down Roll | set stride Walk Run | set sway PerDegS Max Hz | set swing Seconds Arc Reach | state: first person (V) on / off (no argument: as V does), the eyes turned, a number of the view model, or its state in the log"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AVLKing* King = FPPlayer(World);
@@ -601,7 +601,45 @@ float AVLKing::FirstPersonBowLens() const
 	// share of the first-person lens that is; FirstPersonBowZoom of the way there)
 	const float Close = FMath::Clamp(CameraFOV / FMath::Max(HeroFOV(), 1.f), 0.2f, 1.f);
 	const float Target = FMath::Lerp(1.f, Close, FMath::Clamp(FirstPersonBowZoom, 0.f, 1.f));
-	return FMath::Lerp(1.f, Target, FMath::Clamp(FPBowPull, 0.f, 1.f) * FPSmooth(FPBlend));
+	// (no longer the draw's pull: its own quick, sticky lens, PoseViewModel; 2026-12-09)
+	return FMath::Lerp(1.f, Target, FPSmooth(FMath::Clamp(FPBowZoom, 0.f, 1.f)) * FPSmooth(FPBlend));
+}
+
+bool AVLKing::FirstPersonArrowStart(FVector& OutAt) const
+{
+	// (only this game's player, at his eyes, his bow the item in view and shown: not the Spy's glass up)
+	if (!bFirstPerson || FPBlend < 0.5f || !FPBowFrame || FPItemShown != 3 || FPBowFrame->bHiddenInGame || !Camera)
+	{
+		return false;
+	}
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->IsLocalController())
+	{
+		return false;
+	}
+	// the arrow rest: where the arrow crosses the bow, NockAbove up its length from the grip (the frame's origin), as
+	// PoseViewModel lays the drawn arrow
+	const UVLArcherCombat* Archer = UVLArcherCombat::For(const_cast<AVLKing*>(this), false);
+	const FVector Rest =FPBowFrame->GetComponentTransform().TransformPosition(FPBowAxis * (Archer ? Archer->NockAbove : 8.f));
+	// the view model is drawn by its own lens and pulled in towards the eye (UE's first-person rendering: the
+	// camera's FirstPersonFieldOfView and FirstPersonScale): the point of the world the scene's lens shows there,
+	// at the view model's own depth (FMinimalViewInfo::TransformWorldToFirstPerson, the scale left out; its use for a
+	// projectile spawned from a first-person weapon). The view just drawn, else the camera's own settings
+	FMinimalViewInfo View;
+	if (PC->PlayerCameraManager)
+	{
+		View = PC->PlayerCameraManager->GetCameraCacheView();
+	}
+	else
+	{
+		View.Location = Camera->GetComponentLocation();
+		View.Rotation = Camera->GetComponentRotation();
+		View.FOV = Camera->FieldOfView;
+		View.FirstPersonFOV = Camera->FirstPersonFieldOfView;
+		View.bUseFirstPersonParameters = Camera->bEnableFirstPersonFieldOfView;
+	}
+	OutAt = View.bUseFirstPersonParameters && View.ProjectionMode == ECameraProjectionMode::Perspective ? View.TransformWorldToFirstPerson(Rest, true) : Rest;
+	return true;
 }
 
 float AVLKing::LookZoomScale() const
@@ -1278,6 +1316,8 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	{
 		FPShots = Archer ? Archer->GetShots() : 0;
 		FPBowPull = 0.f;
+		FPBowZoom = 0.f;
+		FPBowZoomHold = 0.f;
 		FPSwingRot = FRotator::ZeroRotator;
 		FPSwingAt = FVector::ZeroVector;
 		FPYawRate = FPPitchRate = 0.f;
@@ -1332,6 +1372,25 @@ void AVLKing::PoseViewModel(float DeltaSeconds, float Shown)
 	const FVector Fist = FPItemShown == 0 ? ArmHand : FPItemShown == 3 ? MCRestAt + FirstPersonBowRest
 		: FirstPersonItemAt + FVector(0.f, 0.f, FPItemShown == 1 ? FirstPersonItemLift.X : FPItemShown == 2 ? FirstPersonItemLift.Y : 0.f);
 	FPBowPull = FMath::FInterpTo(FPBowPull, FPItemShown == 3 && bDrawing ? FPSmooth(BowFill) : 0.f, Dt, bDrawing ? 14.f : 9.f);
+	// the drawn bow's lens (FirstPersonBowLens): closed in over FirstPersonBowZoomIn from the moment the draw starts,
+	// whatever the pull; held there FirstPersonBowZoomHold after the shot or the let-down (a draw meanwhile renews it,
+	// so arrows loosed one after another keep it in), then opened over FirstPersonBowZoomOut
+	if (bShow && bDrawing)
+	{
+		FPBowZoomHold = FMath::Max(FirstPersonBowZoomHold, 0.f);
+	}
+	else
+	{
+		FPBowZoomHold = FMath::Max(FPBowZoomHold - Dt, 0.f);
+	}
+	if ((bShow && bDrawing) || FPBowZoomHold > 0.f)
+	{
+		FPBowZoom = FMath::Min(FPBowZoom + Dt / FMath::Max(FirstPersonBowZoomIn, 0.01f), 1.f);
+	}
+	else
+	{
+		FPBowZoom = FMath::Max(FPBowZoom - Dt / FMath::Max(FirstPersonBowZoomOut, 0.01f), 0.f);
+	}
 	FVector HoldAt = Fist - FirstPersonPivot;
 	FQuat HoldQ = FPTurn(FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f), FirstPersonItemUp, FirstPersonItemFace);
 	if (FPItemShown == 3)
@@ -1561,6 +1620,12 @@ bool AVLKing::SetFirstPersonTune(const FString& Name, const FVector& V)
 	else if (N == TEXT("bowzoom"))
 	{
 		FirstPersonBowZoom = V.X;
+	}
+	else if (N == TEXT("bowzoomtime"))
+	{
+		FirstPersonBowZoomIn = FMath::Max(V.X, 0.f);
+		FirstPersonBowZoomHold = FMath::Max(V.Y, 0.f);
+		FirstPersonBowZoomOut = FMath::Max(V.Z, 0.f);
 	}
 	else if (N == TEXT("armscale"))
 	{

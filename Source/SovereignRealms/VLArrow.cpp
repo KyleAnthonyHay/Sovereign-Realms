@@ -42,6 +42,8 @@ namespace
 	TAutoConsoleVariable<int32> CVarArrowTrail(TEXT("vl.Arrow.Trail"), 1, TEXT("1: every arrow in flight draws a pale streak along the stretch it has just flown; 0: none"));
 	TAutoConsoleVariable<float> CVarArrowTrailLength(TEXT("vl.Arrow.TrailLength"), 0.4f, TEXT("seconds of its flight an arrow's streak shows (it tapers to nothing over them)"));
 	TAutoConsoleVariable<float> CVarArrowTrailWidth(TEXT("vl.Arrow.TrailWidth"), 5.f, TEXT("cm the streak is wide at the arrow (never under a pixel and a half on screen)"));
+	TAutoConsoleVariable<int32> CVarArrowFromView(TEXT("vl.Arrow.FromView"), 1, TEXT("1: the first-person player's own arrow (and its streak) is drawn leaving his view model's bow; 0: from his figure's hands, where it truly flies from"));
+	TAutoConsoleVariable<float> CVarArrowViewBlend(TEXT("vl.Arrow.ViewBlend"), 900.f, TEXT("cm of its flight over which that arrow comes from the view model's bow onto its true path"));
 	TAutoConsoleVariable<int32> CVarArcherLog(TEXT("vl.ArcherLog"), 0, TEXT("1: log every shot, every landing and every archery sound"));
 
 	enum { ArrowSoundRelease, ArrowSoundFly, ArrowSoundWood, ArrowSoundGround, ArrowSoundDraw };
@@ -302,8 +304,55 @@ void UVLArrows::Place(int32 Index)
 	const FArrow& A = Arrows[Index];
 	if (UStaticMeshComponent* C = Components[Index])
 	{
-		const FTransform T = VLArrowGeom::MeshTransform(A.Tip, A.Velocity);
+		// (leaving the first-person bow: where it is drawn, along the way that place moves)
+		FVector Rate = FVector::ZeroVector;
+		const FVector Off = A.State == EState::Flying ? ViewOffset(A.ViewFrom, A.ViewFade, A.Age, &Rate) : FVector::ZeroVector;
+		const FTransform T = VLArrowGeom::MeshTransform(A.Tip + Off, A.Velocity + Rate);
 		C->SetWorldLocationAndRotation(T.GetLocation(), T.GetRotation());
+	}
+}
+
+FVector UVLArrows::ViewOffset(const FVector& ViewFrom, float ViewFade, float T, FVector* OutRate)
+{
+	if (OutRate)
+	{
+		*OutRate = FVector::ZeroVector;
+	}
+	if (ViewFade <= 0.f || T >= ViewFade)
+	{
+		return FVector::ZeroVector;
+	}
+	// all of it as it leaves, none at ViewFade, smoothly (smoothstep), so it settles onto its path without a kink
+	const float S = FMath::Clamp(T / ViewFade, 0.f, 1.f);
+	if (OutRate)
+	{
+		*OutRate = ViewFrom * (-6.f * S * (1.f - S) / ViewFade);
+	}
+	return ViewFrom * (1.f - S * S * (3.f - 2.f * S));
+}
+
+void UVLArrows::StartFromView(int32 Index, AVLKing* Shooter)
+{
+	FArrow& A = Arrows[Index];
+	A.ViewFrom = FVector::ZeroVector;
+	A.ViewFade = 0.f;
+	FVector From;
+	if (!Shooter || CVarArrowFromView.GetValueOnGameThread() == 0 || !Shooter->FirstPersonArrowStart(From))
+	{
+		return;
+	}
+	const FVector Off = From - A.Tip;
+	const float Speed = float(A.Velocity.Size());
+	// (a few metres at most: the figure's hands and his eyes; more is a joining game's arrow told long after he moved)
+	if (Off.SizeSquared() > FMath::Square(400.f) || Speed < 1.f)
+	{
+		return;
+	}
+	A.ViewFrom = Off;
+	A.ViewFade = FMath::Clamp(FMath::Max(CVarArrowViewBlend.GetValueOnGameThread(), 1.f) / Speed, 0.02f, 0.6f);
+	if (CVarArcherLog.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s's arrow leaves his first-person bow: drawn %.0f cm off its path, onto it over %.3f s"), *Shooter->GetDisplayName(), Off.Size(), A.ViewFade);
 	}
 }
 
@@ -374,6 +423,7 @@ void UVLArrows::Fire(AVLKing* Shooter, const FVector& Tip, const FVector& Veloci
 	A.Source = Shooter;
 	A.Team = Shooter ? Shooter->Team : -1;
 	A.Shown = -1.f;
+	StartFromView(Index, Shooter);
 	if (UStaticMeshComponent* C = Components[Index])
 	{
 		C->SetWorldScale3D(FVector::OneVector);
@@ -404,6 +454,7 @@ void UVLArrows::NetTell(int32 Index)
 		// (what it flies out over: only an actor both games know, a unit or one of the level's)
 		AActor* Over = A.Ignore.Get();
 		Out.Ignore = (Over && !Over->ActorHasTag(TEXT("Built"))) ? Over : nullptr;
+		Out.Shooter = A.Shooter.Get();      // (a unit: both games know it)
 	}
 }
 
@@ -416,11 +467,18 @@ void UVLArrows::NetShow(const FVLNetArrow& Arrow)
 		return;
 	}
 	// (Fire took the newest free arrow: it gets its side, so it stops at that side's foes)
-	for (FArrow& A : Arrows)
+	// (and, the joining player's own arrow, it is drawn leaving his first-person bow)
+	for (int32 i = 0; i < Arrows.Num(); ++i)
 	{
+		FArrow& A = Arrows[i];
 		if (A.State == EState::Flying && A.Age == 0.f && A.Team == -1 && A.Tip.Equals(FVector(Arrow.Tip), 0.5))
 		{
 			A.Team = Arrow.Team;
+			if (AVLKing* By = Cast<AVLKing>(Arrow.Shooter.Get()))
+			{
+				StartFromView(i, By);
+				Place(i);
+			}
 			break;
 		}
 	}
@@ -738,6 +796,8 @@ void UVLArrows::EndTrail(const FArrow& A, const FVector& At)
 	Tail.Velocity = A.Velocity;
 	Tail.Gravity = A.Gravity;
 	Tail.Flight = A.Age;
+	Tail.ViewFrom = A.ViewFrom;
+	Tail.ViewFade = A.ViewFade;
 }
 
 void UVLArrows::UpdateTrails(float DeltaSeconds)
@@ -763,7 +823,8 @@ void UVLArrows::UpdateTrails(float DeltaSeconds)
 	FVector Origin = FVector::ZeroVector;
 	FBox Box(ForceInit);
 	bool bFirst = true;
-	auto Add = [&](const FVector& End, const FVector& Velocity, float Gravity, float Since, float Newest, float Oldest)
+	// (Flight: how long it had flown when it was at End; ViewFrom / ViewFade: drawn leaving the first-person bow, as Place)
+	auto Add = [&](const FVector& End, const FVector& Velocity, float Gravity, float Since, float Newest, float Oldest, float Flight, const FVector& ViewFrom, float ViewFade)
 	{
 		if (Oldest - Newest < 0.004f)
 		{
@@ -778,11 +839,17 @@ void UVLArrows::UpdateTrails(float DeltaSeconds)
 		{
 			const float Ago = FMath::Lerp(Newest, Oldest, float(k) / float(PerTrail - 1));
 			const float Back = Ago - Since;
-			const FVector At = End - Velocity * Back - FVector(0.f, 0.f, 0.5f * Gravity * Back * Back);
+			const FVector At = End - Velocity * Back - FVector(0.f, 0.f, 0.5f * Gravity * Back * Back) + ViewOffset(ViewFrom, ViewFade, Flight - Back);
 			Box += At;
 			UVLArrowTrailComponent::FPoint& P = Points.AddDefaulted_GetRef();
 			P.At = FVector3f(At - Origin);
 			P.Width = FMath::Clamp(1.f - Ago / Length, 0.f, 1.f);
+			if (ViewFade > 0.f)
+			{
+				// (leaving the first-person bow: a thin line there, not a wedge in the eye, widening as it comes onto its path)
+				const float S = FMath::Clamp((Flight - Back) / ViewFade, 0.f, 1.f);
+				P.Width *= FMath::Lerp(0.2f, 1.f, S * S * (3.f - 2.f * S));
+			}
 		}
 	};
 	if (bOn)
@@ -793,12 +860,12 @@ void UVLArrows::UpdateTrails(float DeltaSeconds)
 			{
 				// (from a little behind the point, inside the shaft, back to the bow at most)
 				const float Speed = A.Velocity.Size();
-				Add(A.Tip, A.Velocity, A.Gravity, 0.f, Speed > 1.f ? FMath::Min(VLArrowGeom::TipOffset / Speed, A.Age) : 0.f, FMath::Min(Length, A.Age));
+				Add(A.Tip, A.Velocity, A.Gravity, 0.f, Speed > 1.f ? FMath::Min(VLArrowGeom::TipOffset / Speed, A.Age) : 0.f, FMath::Min(Length, A.Age), A.Age, A.ViewFrom, A.ViewFade);
 			}
 		}
 		for (const FTail& T : Tails)
 		{
-			Add(T.End, T.Velocity, T.Gravity, T.Since, T.Since, FMath::Min(Length, T.Since + T.Flight));
+			Add(T.End, T.Velocity, T.Gravity, T.Since, T.Since, FMath::Min(Length, T.Since + T.Flight), T.Flight, T.ViewFrom, T.ViewFade);
 		}
 	}
 	if (Points.Num() > 0)

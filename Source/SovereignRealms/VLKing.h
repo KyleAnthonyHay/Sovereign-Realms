@@ -685,9 +685,28 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
 	float FirstPersonBowZoom = 1.f;
 
+	/** That lens's timing (the owner, 2026-12-09: "faster, and a little bit sticky"; it followed the draw's own pull,
+	 *  in slowly, out at every shot): seconds to close in from the moment a draw starts (a quick ease), seconds it stays
+	 *  in after the shot or the draw let down (a new draw meanwhile keeps it in: shots in a row never pump it), and
+	 *  seconds to open again after that. `vl.FirstPerson set bowzoomtime In Hold Out`. */
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonBowZoomIn = 0.15f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonBowZoomHold = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Voxel|Camera")
+	float FirstPersonBowZoomOut = 0.35f;
+
 	/** The share of HeroFOV a bow drawn in first person narrows the lens to now (1: not narrowed; in the hero view
 	 *  always 1). The Spy's glass takes the narrower of it and its own (UVLSpy), never the two multiplied. */
 	float FirstPersonBowLens() const;
+
+	/** Where this game's player, looking through his eyes with his bow up, sees an arrow leave it: his view model's
+	 *  arrow rest, as a point of the world that the scene's lens shows where the view model's own lens draws it (the
+	 *  camera's first-person field of view, its scale left out, so a full-size arrow can start there). False: not in
+	 *  first person here, or no bow in view (the Spy's glass up). Looks only (UVLArrows: the arrow flies from his hands). */
+	bool FirstPersonArrowStart(FVector& OutAt) const;
 
 	/** How much slower the mouse turns the view while the lens is narrowed (the spyglass, a drawn bow in first
 	 *  person): the narrowed lens's share of the hero camera's own, by their tangents, so a turn of the hand moves the
@@ -1237,6 +1256,8 @@ private:
 	FFPSpring FPRecoil;                             // the bow loosed, a blow landed (cm, forward)
 	float FPRunFov = 0.f;                           // the lens at a run, eased (degrees over FirstPersonFOV)
 	float FPBowPull = 0.f;                          // the bow's draw as shown, eased
+	float FPBowZoom = 0.f;                          // the drawn bow's lens, 0 open .. 1 closed in (before its ease)
+	float FPBowZoomHold = 0.f;                      // seconds it stays closed in yet (after a shot or a let-down)
 	float FPBowShake = 0.f;                         // how much the bow trembles (held at full draw), eased
 	float FPBowHold = 0.f;                          // the Spy: seconds his bow stays in hand after a shot
 	int32 FPShots = 0;                              // arrows loosed, as last seen (the bow's kick)
