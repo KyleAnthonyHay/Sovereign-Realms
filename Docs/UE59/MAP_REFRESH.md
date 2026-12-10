@@ -76,9 +76,11 @@ game's cameras at 300 and 500 m at noon; golden hour at 300 to 500 m is still to
    material's white water by slope marks them. (The owner: effects sparse and restrained.)
 9. **The lands round the Lanternwick maps take the redesign's far ground** (`MI_RD_far_*` on the ring's grass, earth
    and stone slots; the crowns keep their leaves), so the map's edge is no seam of two greens.
-10. **Each map keeps its own sky and its sun's arc.** Highcliff's second-pass warmth goes to the other two as their
-    suns' `DN:` tags (`build_refresh.py`, `STEPS=['light']`), not the whole Redesign day look (their levels' light
-    actors are not bare).
+10. **The three maps share Highcliff's whole day light** (superseded at 17:40, see "Requests to the lead"): the
+    Lanternwick maps' suns are tagged `DayLook:Redesign`, stand at Highcliff's midday (bearing 230, 55 degrees up)
+    and carry its `DN:` numbers (`build_refresh.py`, `STEPS=['daylook']`); each keeps its own clouds and birds. The
+    first try, only the golden hour's `DN:` tags over the old Valley light, left the refreshed ground olive at noon
+    and brown at golden hour: `M_RD_Ground`'s greens are tuned to Highcliff's light.
 
 ## The shared base (what is in HEAD for all three)
 
@@ -581,12 +583,45 @@ refresh: packaged 46.4 / 68.6 / 92.0 fps (overhead, first person, bay), the edit
 
 ## The last integration (the lead, when the three have committed)
 
-- The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as
-  91ac5327 made them: whole and square).
-- The style guide's Foliage Type 1 screenshots (`Docs/StyleGuide/img/`), which still show the build from before the
-  grass fix.
-- `Tools/perf_bench_ue59.py` on the three maps, the machine quiet.
-- `Saved/MapRefresh/compare/`: before and after, the same views (`map_refresh_shots.py --compare`).
+**Done (10 Dec 2026, 18:05).**
+
+- **The Vale takes the shared day light too** (the lead, one step on top of the Vale's own commit `3c2e360e`, at the
+  owner's word "one consistent look"): `MAP='valley'; STEPS=['daylook']`. Seen in the game:
+  `Saved/MapRefresh/probe/vale_dl_rts_meadow_noon.png`, `vale_dl_rts_bridge_noon.png`, `vale_dl_eye_bank_noon.png`,
+  `vale_dl_wide_golden.png`. The Vale's own "after" tour and comparison sheets were taken before it and show the old
+  light.
+- **The New Game pictures**: `T_MapThumb_valley`, `_valley2`, `_highcliff` taken again
+  (`Tools\windows\map_thumbnails.ps1 -Maps ... -NoImport`, then `-ImportOnly`: 1024 x 1024, whole and square) and
+  imported. No HUD code touched.
+- **The style guide**: Foliage Type 1's thirteen pictures taken again on the refreshed Highcliff
+  (`Saved/MapRefresh/probe/styleguide.txt`, `styleguide2.txt`; `4297d8e1`), its two open items closed in the text.
+  The published artifact is NOT updated.
+- **Before and after**: `Saved/MapRefresh/compare/` (`valley2_*`: 36 pairs, the lead's; `valley_*` and `vale_*`: the
+  Vale's; `highcliff_*`: Highcliff's), the tours in `Saved/MapRefresh/before/` and `after/`.
+- **The frame** (`Tools/perf_bench_ue59.py --map <map> --editor`, one run a map, 17:53 to 18:00, nothing else
+  running; the editor's game, 1920 x 1080, High, uncapped; the scripted battle). A first run at 17:46 overlapped the
+  Vale's own bench and is thrown away (game thread 42 ms on Falls' overhead view).
+
+  | Map and view | fps | frame ms | game | draw | GPU | draw calls | The packaged build of `e96a3104` (fps; game / draw / GPU) |
+  |---|---:|---:|---:|---:|---:|---:|---|
+  | Lanternwick Falls, overhead | 32.1 | 31.16 | 31.12 | 14.02 | 15.32 | 4,565 | 39.5; 25.27 / 15.08 / 9.90 |
+  | Lanternwick Falls, first person | 68.7 | 14.55 | 14.53 | 9.21 | 5.82 | 2,086 | 72.5; 13.76 / 8.98 / 6.37 |
+  | Highcliff Reach, overhead | 41.5 | 24.13 | 24.09 | 11.33 | 10.82 | 3,923 | 46.4; 21.53 / 12.78 / 8.27 |
+  | Highcliff Reach, first person | 64.8 | 15.44 | 15.42 | 9.46 | 5.82 | 2,948 | 68.6; 14.55 / 9.46 / 6.00 |
+  | Highcliff Reach, the bay, first person | 80.3 | 12.46 | 12.45 | 8.25 | 4.97 | 1,061 | 92.0; 10.82 / 8.50 / 4.50 |
+  | Lanternwick Vale, overhead | 44.5 | 22.45 | 22.41 | 11.51 | 9.34 | 3,839 | (never measured) |
+  | Lanternwick Vale, first person | 57.3 | 17.45 | 17.43 | 9.68 | 6.17 | 3,018 | |
+  | Lanternwick Vale, the ford, first person | 32.8 | 30.47 | 30.41 | 10.23 | 12.91 | 3,049 | |
+
+  No VSM overflow, no "video memory exhausted", no ensure, no error on any of the three.
+  **How to read it:** these are the editor's game against the packaged build's numbers, so the game thread is not
+  comparable (the editor's is slower, and every view is game-thread bound). The render thread is at or under the
+  packaged numbers everywhere. **The GPU is NOT within 10 % on the two overhead views**: Falls 15.3 ms against 9.9,
+  Highcliff 10.8 against 8.3 (one reading each; a first-person view costs what it did). What was added there: the
+  day look's cloud shadows and fog on Falls, the volumetric clouds on Highcliff, grass on the slopes, 60 % more
+  ground triangles (the watertight chunks). The packaged build must be measured before this is called done; if the
+  overhead GPU is over the budget there too, the first things to try are the clouds (`STEPS=['sky']`, `SKY='blocks'`
+  on Highcliff) and `vl.DN.Set RdCloudShade 0`.
 
 ## Status: Lanternwick Falls (the lead)
 
@@ -618,5 +653,49 @@ refresh: packaged 46.4 / 68.6 / 92.0 fps (overhead, first person, bay), the edit
   - the enemy commander set three buildings going in the first minute ("Enemy Builder 1 goes to work on ...");
   - the build space: no new collision anywhere (no blockers), pads and flats as they were.
   - Seen and not mine: "Farmer Man 8 GAVE UP ... from its goal" (five times in this morning's bench log too).
-- Left on Falls: the full "after" tour and the comparison sheets (waiting for memory), a fall in shadow
-  (`FallGlow`, prepared in `water2_materials.py`, not built yet), the close-up audit, the perf bench.
+- 17:25: the ground watertight for Nanite (`conform=True`), `FallGlow` built and seen (`33744d40`).
+- 17:40: Highcliff's whole day light (`c13fb343`). The "after" tour and the 36 comparison sheets
+  (`Saved/MapRefresh/compare/valley2_*`) were taken at 17:28, BEFORE the day light: their "after" halves show the
+  olive ground of the old light. With the light: `Saved/MapRefresh/probe/dl_*.png` (seven pictures) and the New Game
+  picture.
+- 18:05: done. What is left is in "Leftovers and questions" at the end.
+
+## Leftovers and questions (the lead, at the wrap-up, 10 Dec 2026, 18:05)
+
+**Not done, or done less than the brief asked:**
+- **The frame is not proven within 10 %**: the editor's game shows the GPU of the two overhead views over the
+  packaged numbers (table above). Not packaged, as told; the packaged build is still to be measured.
+- **The comparison sheets of the two Lanternwick maps show their "after" under the old light** (taken before the day
+  light went in). The probe pictures named above show them as they are now; the sheets were not taken again.
+- **The close-up audit of the Lanternwick maps is the tours' eye-level views only** (`eye_*`: meadow, bank, bridge,
+  town, river, lake, ruins). No prop-by-prop check was run on the instanced stones and vines of Falls
+  (`prop_audit.py` checks a prop's own parts, not where an instance stands). Seen in those views: nothing floating.
+  Not looked at close: the vines' turn on the faces, rubble on the quarries' benches.
+- **Stones and shrubs do not block on the Lanternwick maps** (decision at 16:00): troops walk through knee-high
+  rubble at the cliffs' feet and through shrubs, as through the old bushes. Highcliff blocks them.
+- **The masks' warm and cool sides on the Lanternwick maps** (the grass's warmth, the moss's shade, ferns and
+  poppies by shade) were worked out for the old midday sun (bearing 90). `refresh_plan.py`'s `CFG` still says
+  `sun=(90.0, 48.0)` for both: make it (230, 55) and run plan, `materials` and `level` again.
+- **Falls' east quarry keeps its old props** (the west one has the redesign kit); both read alike from the cameras.
+- **Dead assets not deleted**: the old ground meshes of the two Lanternwick maps (`/Game/UE59/Valley*/SM_Valley*Ground_*`),
+  the slice's (`/Game/Redesign/V2Slice`): no level uses them now.
+- **`FallGlow` at night**: the great fall is a little bright under the moon (the term follows whichever light is the
+  atmosphere's first).
+- **No conifers on the Lanternwick maps**: their trees are untouched, by decision 1 (positions are gameplay: trunks
+  are solids of the path grid).
+- **Not run with two players.** Nothing here replicates, but the Vale's generation 2 (wading, FluidNinja) is new
+  to that map in multiplayer.
+- **The style guide's published artifact** still shows the old pictures; the files are in `Docs/StyleGuide/`.
+- Seen and not ours: "Farmer Man N GAVE UP ... from its goal" in every map's log, before and after.
+- One slip to own: a thumbnail game was launched while two other sessions ran (a third, against the rule); nothing
+  crashed. And the packaged game that had stood open since 14:05 was closed at about 15:30 to free 6 GB.
+
+**Questions for the owner:**
+1. **Wading in Lanternwick Vale's stream** is on, as on Lanternwick Falls (decision 6). Keep it, or shut the stream
+   at its waterline as it was (`bWade` false in the Vale's row of `VLMaps.cpp`)?
+2. **The three maps now share one light and one sun** (Highcliff's: midday from the south-west, the same golden
+   hour). The Lanternwick maps lose their own, yellower light. Is one light for all three what you want?
+3. **Highcliff's sky** has the Vale's soft clouds instead of its flat block clouds. Keep, if the packaged frame allows?
+4. **Blockers**: should Highcliff's stones and shrubs be walked through too (as on the other two), or the other
+   two block as Highcliff does (it costs terraces their way down: 237 more fenced drops on Falls)?
+5. May the dead assets above be deleted (about 250 MB of the repository's working set)?
