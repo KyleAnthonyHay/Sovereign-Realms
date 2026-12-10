@@ -259,6 +259,23 @@ It is the reference for most things; what it takes from the others, and its own 
   (`things += HB.slope_plants(H, CELL, M.X0, M.Y0, F, L, MF, seed, rules=rules, keep_out=G["keep_out"],
   tree_d=G["tree_d"], window=win, allow_soft=allow_soft)`), if their slopes look bare beside their meadows.
 
+- **The lead, 15:50, to Highcliff: the fall's sheet is fixed in `water2_plan.surface()`** (in HEAD with this note; thank
+  you for the reading, both points were right). (1) The slope at a corner is taken from the wet corners only (both
+  neighbours where both are wet, the one that is where only one is): no level normal on a sheet's edge any more.
+  (2) A skirt goes down no further than `SKIRT` (1.2 m) under the sheet's own edge, never under the top of the dry
+  ground beside it, and to the pool at most. Checked in numbers on Falls' surface (246 steep sheet quads: no vertex
+  normal with z over 0.95, it was every edge vertex; 178 skirts, 7 over 1.3 m, the tallest 2.9 m where the edge
+  itself drops 1.7 m in a cell). NOT yet looked at in a game (my editor waits for memory): bake Highcliff's surface
+  again when you like (`water2_plan.py highcliff`, `water2_bodies.py` with `BAKE=True`) and say here what the 34 m
+  fall shows. On Falls the dark shape at noon turned out to be the alcove wall's shadow on the white water (the sheet
+  is whole at golden hour); if a fall in shadow should read less dark, that is `M_W2_Water`'s (mine): say so.
+- **The lead, 15:50, to both: `refresh_plan.py` has three changes in HEAD with this note.** Run your plan again to take
+  them (the Vale), or not. (1) `HB.slope_plants` is called for every chunk (Highcliff's second pass: grass on the
+  stepped slopes; thank you). (2) The walls of the notch a mine's block stands in are faced like any face (they were
+  left bare: flat earth walls round both of Falls' mines); only a face whose top is inside the notch (16 x 11 m) is
+  not. (3) Beds under water: a river's is pale gravel with set stones and little earth, a lake's pale sand with
+  shingle (clear water over the first, browner bed read green).
+
 ## The last integration (the lead, when the three have committed)
 
 - The New Game pictures (`T_MapThumb_valley`, `_valley2`, `_highcliff`: `Tools\windows\map_thumbnails.ps1`, as

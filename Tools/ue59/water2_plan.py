@@ -39,6 +39,7 @@ RUN_MIN, RUN_MAX = 1.0, 4.5      # m: how far from the lip a sheet reaches its p
 APRON, APRON_LIFT = 2.0, 0.02       # m: how far from the water its surface goes on over sand at the water's own level, and how far over it
 FILM, FILM_OVER, FILM_LIFT = 2.6, 0.26, 0.012       # m: the wet sand: how far from the water, how high over it, how far over the block's top its film lies
 WADE_MAX, DEEP_MIN = 0.75, 1.0
+SKIRT = 1.2          # m: how far under a falling sheet's edge its side goes down (the water's body where it meets its bank)
 STREAM_WIDTH = 5.5   # m: the width given to a plan's single stream (its spray's width; the surface is the record's own)
 
 
@@ -186,10 +187,23 @@ def surface(name, rec, cfg):
     cw = W[0:n + 1, 0:n + 1] + W[0:n + 1, 1:n + 2] + W[1:n + 2, 0:n + 1] + W[1:n + 2, 1:n + 2]
     corner = cs / np.maximum(cw, 1.0)                       # (n + 1, n + 1): corner (j, i) at (xs[i], xs[j])
     # (a corner on a bank: its dry side has no say, so the water meets the bank at the wet cells' height)
-    gy, gx = np.gradient(np.where(cw > 0, corner, 0.0), cell)
-    # (at the water's edge the gradient would see the dry corners' zeros: there the surface is taken as level)
-    inner = ndimage.minimum_filter(cw, 3) > 0
-    gx, gy = np.where(inner, gx, 0.0), np.where(inner, gy, 0.0)
+    # (the slope from the WET corners only: both neighbours where both are wet, the one that is where only one is. Until
+    # the map refresh of 10 Dec 2026 a corner beside a dry one was taken as level: a tall fall's two edge columns then had
+    # normals straight up on a face that stands at 85 degrees, and the material, whose white water is by slope, drew them
+    # as level clear water over the dark rock: the jagged dark strip down each side of Highcliff's 34 m fall)
+    valid = cw > 0
+
+    def slope_along(axis):
+        f, b = np.roll(corner, -1, axis), np.roll(corner, 1, axis)
+        vf, vb = np.roll(valid, -1, axis) & valid, np.roll(valid, 1, axis) & valid
+        last = [slice(None), slice(None)]
+        first = [slice(None), slice(None)]
+        last[axis], first[axis] = -1, 0
+        vf[tuple(last)] = False                              # (no wrap round the map's edge)
+        vb[tuple(first)] = False
+        return np.where(vf & vb, (f - b) / (2.0 * cell), np.where(vf, (f - corner) / cell, np.where(vb, (corner - b) / cell, 0.0)))
+
+    gy, gx = slope_along(0), slope_along(1)
     nl = np.sqrt(gx * gx + gy * gy + 1.0)
     cn = np.stack([-gx / nl, -gy / nl, 1.0 / nl], axis=-1)
     xs = -rec.half + np.arange(n + 1) * cell
@@ -230,7 +244,13 @@ def surface(name, rec, cfg):
         k = np.nonzero(sel)[0]
         sv = np.zeros((len(k), 4, 3))
         (ja, ia), (jb, ib) = (c0[0][0][k], c0[0][1][k]), (c0[1][0][k], c0[1][1][k])
-        for q, (jx, ix, zz) in enumerate(((ja, ia, za[k]), (jb, ib, zb[k]), (jb, ib, base[k] - 0.05), (ja, ia, base[k] - 0.05))):
+        # (down to the pool, but no further than SKIRT under the sheet's own edge and never under the top of the dry
+        # ground beside it: a skirt is the side of the water's body where it meets its bank. Until 10 Dec 2026 it went
+        # down to the pool's level always: beside Highcliff's fall, whose alcove widens upwards, two flat curtains 34 m
+        # tall stood in the open between the sheet and the rock)
+        ground = shifted(rec.h.astype(np.float64), dj, di, -1e9)[jj, ii][k]
+        foot = np.maximum.reduce([base[k] - 0.05, ground - 0.05, np.minimum(za[k], zb[k]) - SKIRT])
+        for q, (jx, ix, zz) in enumerate(((ja, ia, za[k]), (jb, ib, zb[k]), (jb, ib, np.minimum(foot, zb[k])), (ja, ia, np.minimum(foot, za[k])))):
             sv[:, q, 0], sv[:, q, 1], sv[:, q, 2] = xs[ix], xs[jx], zz
         sn = np.zeros((len(k), 4, 3))
         sn[:, :, 0], sn[:, :, 1] = float(di), float(dj)

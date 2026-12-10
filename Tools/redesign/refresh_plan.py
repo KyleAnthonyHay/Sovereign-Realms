@@ -77,6 +77,7 @@ class Map:
         self.H = d["h"].astype(np.float64)
         self.mat = d["mat"]
         self.water = ~np.isnan(d["water"])
+        self.wlevel = d["water"].astype(np.float64)
         self.N = self.H.shape[0]
         self.X0 = self.Y0 = -self.half
         self.lay = json.load(open(os.path.join(K.ROOT, "SourceArt", key + ".json")))
@@ -136,9 +137,14 @@ def fields(M):
             u = (X - x) * ex + (Y - y) * ey
             v = (X - x) * fx + (Y - y) * fy                     # (v < 0: in front of the mouth)
             mine |= (np.abs(u) < 9.0) & (v > -6.5) & (v < 7.0)
+            notch = (np.abs(u) < 7.9) & (np.abs(v) < 5.4) if "notch" not in locals() else notch | ((np.abs(u) < 7.9) & (np.abs(v) < 5.4))
             yard |= (np.abs(u) < 10.5) & (v > -17.0) & (v <= -6.5)
             G["mines"].append(dict(pos=(x, y), yaw=yaw, e=(ex, ey), f=(fx, fy)))
     G["mine"], G["yard"] = mine, yard
+    # (the mine's own block stands in a notch of its hill, 16 x 11 m: the notch's walls rise over the block and are faced
+    # like any face; only a face whose top is inside the notch is not. First they were left bare: flat earth walls round
+    # both of Lanternwick Falls' mines)
+    G["notch"] = notch if "notch" in locals() else np.zeros(H.shape, bool)
     bd = np.full(H.shape, 99.0)
     G["bridges"] = []
     for nm, br in (M.lay.get("places", {}).get("bridges") or {}).items():
@@ -219,12 +225,18 @@ def layers(M, G, F):
     L["cobble"] = np.clip(np.maximum.reduce([L["cobble"], (1.0 - D.smooth(0.0, 1.0, dwater)) * (0.35 + 0.8 * n2) * dry, up0(np.isin(mat, (STONE, MOSSY, COBBLE))) * 0.95]), 0, 1)
     L["moss"] = np.clip(np.maximum.reduce([L["moss"], (1.0 - D.smooth(1.0, 7.0, dwater)) * 0.5 * D.smooth(0.4, 0.7, n3) * (1.0 - L["path"]), up0(mat == MOSSY) * 0.7]), 0, 1)
     L["dirt"] = np.clip(np.maximum(L["dirt"], up0(mat == DIRT) * 0.9), 0, 1)
+    # beds under water. A river's: pale gravel with set stones in patches and a little earth (Highcliff's has more
+    # earth; clear water over a brown bed is green, and these rivers are 25 to 75 cm deep from bank to bank). A lake's:
+    # pale sand with bands of shingle, as Highcliff's sea bed, so its shallows are turquoise
     wm = 1.0 - dry
     stones = up0(np.isin(mat, (STONE, MOSSY)))                    # (the plan's stones in a bed stay set stones)
-    L["gravel"] = np.where(wm > 0.5, np.clip(0.55 + 0.6 * (n2 - 0.5), 0, 1), L["gravel"])
-    L["dirt"] = np.where(wm > 0.5, np.clip(0.4 + 0.8 * (n3 - 0.5), 0, 1), L["dirt"])
-    L["cobble"] = np.where(wm > 0.5, stones * 0.95, L["cobble"])
-    L["path"] = np.where(wm > 0.5, 0.0, L["path"])
+    lk = M.lay.get("lake")
+    lake = up0(M.water & (np.abs(np.nan_to_num(M.wlevel, nan=-1e9) - lk["level"]) < 0.01)) > 0.5 if lk else np.zeros(wm.shape, bool)
+    L["gravel"] = np.where(wm > 0.5, np.where(lake, D.smooth(0.5, 0.72, n2) * 0.8, np.clip(0.7 + 0.5 * (n2 - 0.5), 0, 1)), L["gravel"])
+    L["dirt"] = np.where(wm > 0.5, np.where(lake, 0.0, np.clip(0.18 + 0.5 * (n3 - 0.5), 0, 1)), L["dirt"])
+    L["cobble"] = np.where(wm > 0.5, np.maximum(stones * 0.95, np.where(lake, 0.0, D.smooth(0.6, 0.75, n3) * 0.7)), L["cobble"])
+    L["path"] = np.where(wm > 0.5, np.where(lake, np.clip(0.8 + 0.4 * (n3 - 0.5), 0, 1), 0.0), L["path"])
+    L["moss"] = np.where(wm > 0.5, 0.0, L["moss"])
     sunf = up1(np.clip(G["sunf"], -1, 1))
     wet = up1(G["wet"])
     woods = up1(np.clip(G["treeb"] * 2.0, 0, 1))
@@ -242,7 +254,7 @@ def facing_all(M, G, F):
     mine's own block."""
     t0 = time.time()
     H, N = M.H, M.N
-    zone = (~M.water) & (G["bridge_d"] > 4.0) & (~G["mine"])
+    zone = (~M.water) & (G["bridge_d"] > 4.0) & (~G["notch"])
     runs = LP.wall_runs(H, M.X0, M.Y0, CELL, zone, drop=1.0)
     keep = []
     for r in runs:
@@ -250,8 +262,6 @@ def facing_all(M, G, F):
         p = start + along * Lr * 0.5 + n * 0.3
         j, i = int(np.clip((p[1] - M.Y0) / CELL, 0, N - 1)), int(np.clip((p[0] - M.X0) / CELL, 0, N - 1))
         if M.water[j, i] and hi - lo < 2.5:                    # (a low face whose foot is in the water: the river's own bank)
-            continue
-        if G["mine"][j, i] or G["solid"][j, i]:
             continue
         keep.append(r)
     runs = keep
@@ -311,6 +321,10 @@ def dress(M, G, F, L):
             win = (M.X0 + ci * CHUNK * CELL, M.Y0 + cj * CHUNK * CELL, M.X0 + (ci + 1) * CHUNK * CELL, M.Y0 + (cj + 1) * CHUNK * CELL)
             things += D.scatter(H, CELL, M.X0, M.Y0, F, L, MF, M.cfg["seed"] + 100 + cj * 9 + ci, rules=rules, keep_out=G["keep_out"], is_ledge=is_ledge,
                                 tree_d=G["tree_d"], window=win, allow=allow, allow_soft=allow_soft)
+            # (the stepped slopes: rddress.scatter puts nothing astride a step, so every hillside was a bare green stair
+            # between meadows of grass; Highcliff's second pass for that ground, plants only, nothing that blocks)
+            things += HB.slope_plants(H, CELL, M.X0, M.Y0, F, L, MF, M.cfg["seed"] + 300 + cj * 9 + ci, rules=rules, keep_out=G["keep_out"], tree_d=G["tree_d"],
+                                      window=win, allow_soft=allow_soft)
     rng = np.random.default_rng(M.cfg["seed"] + 7)
     Hmin = ndi.minimum_filter(H, 3)
     out = []
