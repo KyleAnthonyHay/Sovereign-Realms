@@ -360,24 +360,47 @@ settings (`Saved\HUDShots`).
   `Builds\Windows\SovereignRealms\SovereignRealms.exe`.
 - Or open `SovereignRealms.uproject` and press Play.
 
-**The loading screen's runner** (`VLLoadingScreen.*`, `VLLoadingArt.inl`; the launcher `Tools/windows/launcher`). Whenever
-a map loads, King David runs along a strip of pixel ground (the owner's sprites, References/KingRunSprite and
-KingCrouchRunSprite): rocks, barrels, stakes and arrows are jumped (Space / Up / W), crows ducked (Down / S, which also
-drops him faster in the air); running into something resets the count, and the best is kept (`[VLRunner] Best` in
-GameUserSettings.ini, and `Saved/RunnerBest.txt`). He plays by himself until a key takes him over. A match waits on
-"PRESS ENTER TO PLAY" (Enter / A / Start); the title goes as soon as it is ready; `-unattended` or `-VLNoEnter` never
-waits. `vl.LoadingPreview` films it to `Saved/Screenshots/VL/loading_preview`.
+**The loading screen's runner** (`VLLoadingScreen.*`, `VLRunnerOverlay.*`, `VLRunnerGdi.inl`, `VLLoadingArt.inl`; the
+launcher `Tools/windows/launcher`). Whenever a map loads, King David runs along a strip of pixel ground (the owner's
+sprites, References/KingRunSprite and KingCrouchRunSprite): rocks, barrels, stakes and arrows are jumped (Space / Up /
+W), crows ducked (Down / S, which also drops him faster in the air); running into something resets the count, and the
+best is kept (`[VLRunner] Best` in GameUserSettings.ini, and `Saved/RunnerBest.txt`). He plays by himself until a key
+takes him over. A match waits on "PRESS ENTER TO PLAY" (Enter / A / Start); the title goes as soon as it is ready;
+`-unattended` or `-VLNoEnter` never waits. `vl.LoadingPreview` films it to `Saved/Screenshots/VL/loading_preview`.
+
+On Windows the runner never waits on the game (the owner, 2026-12-10: "all the loads of the map should be happening in
+the background while we're able to actually play the game"). It is **an overlay**: a borderless window of its own
+laid over the game's, painted with GDI by a thread of its own (`VLRunnerOverlay`; the drawing and the run are the
+launcher's code, `VLRunnerGdi.inl`), keys read with GetAsyncKeyState, paced by the desktop compositor. So it runs on,
+smooth and playable, while LoadMap holds the game thread for seconds, while shaders, PSOs and streaming levels come in,
+and while the match sets itself up. Its course for a map change (`VLLoadingScreen.cpp`, `OverlayTick`):
+1. **Preload**: New Game / Restart / a map key / Host (`VLLoadingScreen::Travel`): the overlay is up at once, the old
+   world held still, the next map's package loaded in the background (LoadPackageAsync).
+2. **Load**: LoadMap (it blocks the game thread; the overlay does not care). A client joining a host, the engine's own
+   travel and the first map come in here too (PreLoadMap). The movie player shows nothing then.
+3. **Warm-up**: the new world runs behind the overlay (a single player match its first 0.75 s, enough for it to start
+   and set itself up, then it is paused) until nothing is left that would hitch the first moments of play: no
+   package loading, every streaming level in (FluidNinja's set-ups), world partition streamed, the PSOs of what it
+   shows compiled, and ten smooth frames in a row (30 s at most).
+4. **Enter** (a single player match): "PRESS ENTER TO PLAY"; Enter lets the world go, and after three smooth frames
+5. **Hand-off**: the overlay fades out over a quarter of a second, the live world coming through it.
+The log says how it went: `runner overlay: down after ... worst ... ms, ... over 50 ms; preload ...; load ...;
+warm-up ...` (the runner's own frame times, phase by phase), the long game frames it covered, and the longest game
+frame in the two seconds after the hand-off. `-VLNoOverlay` (or `-unattended`, as the tools' scripts run the game)
+brings back the older screen: the movie player's Slate runner, which plays by itself while LoadMap blocks and waits
+for Enter with the world not yet ticking (the Mac has only that one).
+
 On Windows the runner is there **from the double click**: the packaged folder's `SovereignRealms.exe` is a small launcher
 (plain Win32 + GDI, the art and the Roboto font bundled in it as resources, built by `Tools\windows\build_launcher.ps1`,
 which `package.ps1` runs) in place of the engine's bootstrap. Its window is up and playable about 0.2 s after launch,
 with the keys live from the first frame (read even while the game's window has the focus); it starts
-`SovereignRealms\Binaries\Win64\SovereignRealms*.exe` behind it and goes once the game's title screen is up (the
-game sets the event `Local\SovereignRealmsTitleReady` when its first loading screen goes); if King David is being
-played then, "PRESS ENTER TO PLAY" first. Esc lets the game show at once. Launched with `-unattended` or `-VLNoRunner`
-it only starts the game (the tools' scripts start the inner exe anyway). Why not an engine PreLoadingScreen module:
-the earliest the engine can show one is after its RHI, Slate and core modules are up (about 1.5-2.5 s after the
-double click here, the game's own window appearing at 2.5 s), and while the engine initialises the game thread reads
-no keys.
+`SovereignRealms\Binaries\Win64\SovereignRealms*.exe` behind it and goes once the game's title screen is up and warmed
+up (the game sets the event `Local\SovereignRealmsTitleReady`); if King David is being played then, "PRESS ENTER TO
+PLAY" first. Esc lets the game show at once. Launched with `-unattended` or `-VLNoRunner` it only starts the game (the
+tools' scripts start the inner exe anyway). The game's overlay reads its art from the launcher's exe (a development
+run: `SourceArt/UI`). Why not an engine PreLoadingScreen module: the earliest the engine can show one is after its
+RHI, Slate and core modules are up (about 1.5-2.5 s after the double click here, the game's own window appearing at
+2.5 s), and while the engine initialises the game thread reads no keys.
 
 There are two ways to play, switched with **Tab**.
 

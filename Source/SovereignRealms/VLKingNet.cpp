@@ -7,8 +7,10 @@
 #include "VLBattle.h"
 #include "VLCommand.h"
 #include "VLConstruction.h"
+#include "VLLoadingScreen.h"
 #include "VLNet.h"
 #include "VLPlayerController.h"
+#include "Containers/Ticker.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -118,8 +120,23 @@ void AVLKing::PawnClientRestart()
 		SetHeroMode(bHeroMode && !bDead);
 		if (AVLPlayerController* Mine = Cast<AVLPlayerController>(PC); Mine && !Mine->bNetReady)
 		{
-			Mine->bNetReady = true;
-			Mine->ServerReady();    // the level is up and the unit is in hand: the host may start the match
+			// the level is up and the unit is in hand: the host may start the match. Once this game's loading runner
+			// is down (the world warmed up behind it: VLLoadingScreen), so the match starts smooth on both screens.
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak = TWeakObjectPtr<AVLPlayerController>(Mine)](float)
+			{
+				AVLPlayerController* Ready = Weak.Get();
+				if (!Ready || Ready->bNetReady)
+				{
+					return false;
+				}
+				if (VLLoadingScreen::IsLoading())
+				{
+					return true;
+				}
+				Ready->bNetReady = true;
+				Ready->ServerReady();
+				return false;
+			}));
 		}
 		UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: playing %s (team %d)"), *DisplayName, Team);
 	}

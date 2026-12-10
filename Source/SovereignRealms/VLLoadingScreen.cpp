@@ -2,6 +2,13 @@
 #include "SovereignRealms.h"
 #include "VLHUDStyle.h"
 #include "VLLoadingArt.inl"
+#include "VLRunnerOverlay.h"
+#include "Containers/Ticker.h"
+#include "Engine/LevelStreaming.h"
+#include "PipelineStateCache.h"
+#include "ShaderPipelineCache.h"
+#include "Widgets/SWindow.h"
+#include "WorldPartition/WorldPartitionSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -624,6 +631,30 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 	TSharedPtr<FVLLoadingShared, ESPMode::ThreadSafe> Current;
 	TSharedPtr<IInputProcessor> Keys;
 
+	// ---- the overlay (Windows): the runner in a window of its own over the game's (VLRunnerOverlay), up from the
+	// moment a map change starts until the new world is warmed up and running smoothly behind it
+	bool bUseOverlay = false;                   // Startup: this game uses it (else the movie player's Slate runner)
+	enum class EStage : uint8
+	{
+		None,
+		Preload,        // the next map's package loading in the background (Travel), the old world held still
+		Load,           // LoadMap: the game thread blocked
+		Warmup,         // the new world ticking behind the overlay: its first frames, streaming, PSOs
+		WaitEnter,      // ready: "PRESS ENTER TO PLAY" (a single player match), the world held still
+		Settle,         // Enter pressed: the world let go, a few smooth frames before the overlay goes
+		Fading          // the overlay fading out over the live world
+	};
+	EStage Stage = EStage::None;
+	TWeakObjectPtr<UWorld> WarmWorld;
+	double StageAt = 0., LoadStartAt = 0., LastTickAt = 0., HandoffAt = 0.;
+	int32 WarmFrames = 0, SmoothFrames = 0;
+	float LongestFrame = 0.f, HandoffLongest = 0.f;
+	bool bMatchWait = false, bHeldStill = false, bPadEnter = false, bLauncherBoot = false, bFirstLoad = true, bWatchHandoff = false;
+	FTSTicker::FDelegateHandle TickHandle;
+	FDelegateHandle PreLoadHandle;
+
+	bool OverlayActive() { return bUseOverlay && Stage != EStage::None; }
+
 	const TCHAR* const BestSection = TEXT("VLRunner");
 
 	/** The best score the launcher's runner shares (Tools/windows/launcher: it plays while the game starts): Saved/RunnerBest.txt. */
@@ -701,6 +732,23 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 			{
 				return false;
 			}
+			if (OverlayActive())
+			{
+				// the overlay reads the keyboard itself (even while this thread is blocked); a pad comes through here
+				if (!Event.IsRepeat() && (Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_FaceButton_Left))
+				{
+					VLRunnerOverlay::AddJump();
+				}
+				else if (Key == EKeys::Gamepad_DPad_Down)
+				{
+					VLRunnerOverlay::SetDown(true);
+				}
+				else if (!Event.IsRepeat() && (Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Gamepad_Special_Right))
+				{
+					bPadEnter = Stage == EStage::WaitEnter;
+				}
+				return true;        // (nothing reaches the game behind it)
+			}
 			if (Key == EKeys::SpaceBar || Key == EKeys::Up || Key == EKeys::W || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_FaceButton_Left)
 			{
 				if (!Event.IsRepeat())
@@ -742,6 +790,10 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 			if (Current.IsValid() && (Key == EKeys::Down || Key == EKeys::S || Key == EKeys::Gamepad_DPad_Down))
 			{
 				Current->bDown = false;
+				if (Key == EKeys::Gamepad_DPad_Down)
+				{
+					VLRunnerOverlay::SetDown(false);
+				}
 			}
 			return false;
 		}
@@ -767,9 +819,273 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 		}
 	}
 
+	void Finished();
+
+	// ---- the overlay's course: up -> Preload (Travel) -> Load (LoadMap) -> Warmup -> [WaitEnter -> Settle] -> Fading
+
+	/** A single player match behind it (New Game, Restart, a saved game): it waits for Enter. */
+	bool IsMatchWorld(const UWorld* World)
+	{
+		// (a multiplayer match never waits for Enter: the other player's game is waiting for this one)
+		return World && World->URL.HasOption(TEXT("Match")) && !World->URL.HasOption(TEXT("MP"));
+	}
+
+	bool LauncherUp()
+	{
+#if PLATFORM_WINDOWS
+		return ::FindWindowW(L"SovereignRealmsRunner", nullptr) != nullptr;
+#else
+		return false;
+#endif
+	}
+
+	void* GameWindowHandle()
+	{
+		if (GEngine && GEngine->GameViewport)
+		{
+			if (const TSharedPtr<SWindow> Window = GEngine->GameViewport->GetWindow())
+			{
+				if (const TSharedPtr<FGenericWindow> Native = Window->GetNativeWindow())
+				{
+					return Native->GetOSWindowHandle();
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	/** Up (a new run if it was down), unless the launcher's runner is the one in front (the packaged game's first map). */
+	void ShowOverlay(VLRunnerOverlay::EPhase Phase, EStage NewStage)
+	{
+		if (!Current.IsValid())
+		{
+			Begin();
+		}
+		if (!bLauncherBoot)
+		{
+			VLRunnerOverlay::Show(GameWindowHandle(), Current->Best.load());
+		}
+		VLRunnerOverlay::SetPhase(Phase);
+		VLRunnerOverlay::SetWords(VLRunnerOverlay::EWords::Loading);
+		Stage = NewStage;
+		StageAt = FPlatformTime::Seconds();
+		WarmWorld.Reset();
+		bHeldStill = false;
+		bPadEnter = false;
+	}
+
+	/** A map is about to load (LoadMap blocks the game thread from here): the overlay up if it is not already (a
+	 *  client joining, the engine's own travel, the first map), or on from Travel's. */
+	void OverlayLoad()
+	{
+		if (!bUseOverlay || Stage == EStage::Load)
+		{
+			return;
+		}
+		FocusLauncher();
+		bLauncherBoot = bFirstLoad && LauncherUp();
+		bFirstLoad = false;
+		ShowOverlay(VLRunnerOverlay::EPhase::Load, EStage::Load);
+		LoadStartAt = StageAt;
+	}
+
+	void OnPreLoadMap(const FWorldContext& Context, const FString& Map)
+	{
+		if (Context.WorldType == EWorldType::Game)
+		{
+			OverlayLoad();
+		}
+	}
+
+	/** The overlay fades out over the live world (the world let go if it was held still). */
+	void StartFade()
+	{
+		if (bHeldStill)
+		{
+			if (UWorld* World = WarmWorld.Get())
+			{
+				UGameplayStatics::SetGamePaused(World, false);
+			}
+			bHeldStill = false;
+		}
+		VLRunnerOverlay::SetPhase(VLRunnerOverlay::EPhase::Handoff);
+		VLRunnerOverlay::FadeOut();
+		Stage = EStage::Fading;
+		StageAt = HandoffAt = FPlatformTime::Seconds();
+		HandoffLongest = 0.f;
+		bWatchHandoff = true;
+		WarmWorld.Reset();
+	}
+
+	/** What the new world is still doing that would hitch the first frames of play ("": nothing). */
+	FString PendingWork(UWorld* World)
+	{
+		TArray<FString> What;
+		if (IsAsyncLoading())
+		{
+			What.Add(TEXT("loading"));
+		}
+		bool bLevels = World->IsVisibilityRequestPending();
+		for (const ULevelStreaming* Level : World->GetStreamingLevels())
+		{
+			bLevels |= Level && Level->IsStreamingStatePending();
+		}
+		if (bLevels)
+		{
+			What.Add(TEXT("levels"));
+		}
+		if (World->GetWorldPartition())
+		{
+			if (const UWorldPartitionSubsystem* Partition = World->GetSubsystem<UWorldPartitionSubsystem>(); Partition && !Partition->IsStreamingCompleted())
+			{
+				What.Add(TEXT("world partition"));
+			}
+		}
+		if (const uint32 Psos = PipelineStateCache::NumActivePrecacheRequests())
+		{
+			What.Add(FString::Printf(TEXT("%u PSOs"), Psos));
+		}
+		if (const uint32 Cached = FShaderPipelineCache::NumPrecompilesRemaining())
+		{
+			What.Add(FString::Printf(TEXT("%u cached PSOs"), Cached));
+		}
+		return FString::Join(What, TEXT(", "));
+	}
+
+	/** The new map is up (LoadMap's end, BeginPlay done): it warms up behind the overlay. */
+	void OverlayLoaded(UWorld* World)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (!World)
+		{
+			StartFade();        // (the load failed: the engine opens another map, and its PreLoadMap brings the overlay back)
+			return;
+		}
+		Stage = EStage::Warmup;
+		StageAt = LastTickAt = Now;
+		WarmWorld = World;
+		WarmFrames = SmoothFrames = 0;
+		LongestFrame = 0.f;
+		bMatchWait = !bLauncherBoot && Current.IsValid() && Current->bWait && IsMatchWorld(World);
+		VLRunnerOverlay::SetPhase(VLRunnerOverlay::EPhase::Warmup);
+		UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: %s is up, the blocking load took %.2f s; warming it up behind the runner%s"), *World->GetMapName(), Now - LoadStartAt,
+			bMatchWait ? TEXT(" (then PRESS ENTER TO PLAY)") : TEXT(""));
+	}
+
+	/**
+	 * Every frame (the core ticker: paused worlds too). The world just loaded runs behind the overlay until nothing is
+	 * left that would hitch its first moments of play: its first frames (a match sets itself up in them; a single
+	 * player match is then held still), no package loading, every streaming level in (FluidNinja's set-ups among them),
+	 * the PSOs for what it shows compiled, and ten smooth frames in a row. Then "PRESS ENTER TO PLAY" (a single player
+	 * match), or the overlay goes at once.
+	 */
+	bool OverlayTick(float)
+	{
+		const double Now = FPlatformTime::Seconds();
+		const float Dt = float(Now - LastTickAt);
+		LastTickAt = Now;
+		if (bWatchHandoff)
+		{
+			HandoffLongest = FMath::Max(HandoffLongest, Dt);
+			if (Now - HandoffAt > 2.)
+			{
+				bWatchHandoff = false;
+				UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: hand-off: the longest game frame in the 2 s after the overlay began to go: %.0f ms"), HandoffLongest * 1000.f);
+			}
+		}
+		if (Stage == EStage::Fading)
+		{
+			if (!VLRunnerOverlay::IsShown())
+			{
+				Stage = EStage::None;
+				Finished();
+			}
+			return true;
+		}
+		if (Stage != EStage::Warmup && Stage != EStage::WaitEnter && Stage != EStage::Settle)
+		{
+			return true;
+		}
+		UWorld* World = WarmWorld.Get();
+		if (!World)
+		{
+			StartFade();
+			return true;
+		}
+		++WarmFrames;
+		if (WarmFrames > 1)
+		{
+			LongestFrame = FMath::Max(LongestFrame, Dt);
+			if (Dt > 0.1f)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: a %.0f ms frame behind the runner (frame %d, %.1f s after the load)"), Dt * 1000.f, WarmFrames, Now - LoadStartAt);
+			}
+		}
+		SmoothFrames = Dt < 0.1f ? SmoothFrames + 1 : 0;
+
+		if (Stage == EStage::Warmup)
+		{
+			// a single player match: its first moments run (it starts and sets itself up in its first ticks), then it
+			// is held still until Enter, as it was under the old screen
+			if (bMatchWait && !bHeldStill && WarmFrames >= 10 && World->GetTimeSeconds() >= 0.75)
+			{
+				bHeldStill = UGameplayStatics::SetGamePaused(World, true);
+			}
+			const FString Pending = PendingWork(World);
+			const bool bTimeout = Now - StageAt > 30.;
+			if (bTimeout || (WarmFrames >= 15 && SmoothFrames >= 10 && Pending.IsEmpty() && (!bMatchWait || bHeldStill || WarmFrames > 300)))
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: the world is ready after %.2f s of warm-up (%d frames, the longest %.0f ms)%s"), Now - StageAt, WarmFrames, LongestFrame * 1000.f,
+					bTimeout ? *FString::Printf(TEXT("; gave up waiting for: %s"), *Pending) : TEXT(""));
+				SignalLauncher();       // (the packaged game's first map: the launcher's runner may go now)
+				if (bMatchWait)
+				{
+					VLRunnerOverlay::TakeEnters();
+					VLRunnerOverlay::SetWords(VLRunnerOverlay::EWords::PressEnter);
+					VLRunnerOverlay::SetPhase(VLRunnerOverlay::EPhase::Enter);
+					Stage = EStage::WaitEnter;
+					StageAt = Now;
+					bPadEnter = false;
+				}
+				else
+				{
+					StartFade();
+				}
+			}
+		}
+		else if (Stage == EStage::WaitEnter)
+		{
+			if (VLRunnerOverlay::TakeEnters() > 0 || bPadEnter)
+			{
+				bPadEnter = false;
+				VLRunnerOverlay::SetWords(VLRunnerOverlay::EWords::Starting);
+				if (bHeldStill)
+				{
+					UGameplayStatics::SetGamePaused(World, false);
+					bHeldStill = false;
+				}
+				Stage = EStage::Settle;
+				StageAt = Now;
+				SmoothFrames = 0;
+				UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: Enter after %.1f s: the match goes on"), Now - LoadStartAt);
+			}
+		}
+		else if (SmoothFrames >= 3 || Now - StageAt > 2.)
+		{
+			StartFade();        // (Settle: the world running again, smoothly)
+		}
+		return true;
+	}
+
 	/** The movie player is about to play (a map is about to load) and has nothing to show: this screen. */
 	void Prepare()
 	{
+		if (bUseOverlay)
+		{
+			// the overlay is up instead (the movie player would paint behind it, and hold LoadMap's end for Enter)
+			OverlayLoad();
+			return;
+		}
 		FocusLauncher();
 		IGameMoviePlayer* Player = GetMoviePlayer();
 		if (!Player || !FSlateApplication::IsInitialized())
@@ -808,7 +1124,6 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 		UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: up (%s)"), Current->bWait ? TEXT("until Enter") : TEXT("until the level is ready"));
 	}
 
-	void Finished();
 
 	/** The new map is up (LoadMap's end): what was kept for it is let go; a screen still on the viewport (the movie
 	 *  player did not take it: -NoLoadingScreen, a failed load) is taken down. */
@@ -819,6 +1134,11 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 			Held->Objects.Reset();
 		}
 		bTravelling = false;
+		if (OverlayActive() && (Stage == EStage::Load || Stage == EStage::Preload))
+		{
+			OverlayLoaded(World);
+			return;
+		}
 		if (LiveHolder.IsValid())
 		{
 			if (GEngine && GEngine->GameViewport)
@@ -862,6 +1182,10 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 			FSlateApplication::Get().UnregisterInputPreProcessor(Keys);
 		}
 		Keys.Reset();
+		if (Current.IsValid() && bUseOverlay)
+		{
+			Current->Best = FMath::Max(Current->Best.load(), VLRunnerOverlay::GetBest());
+		}
 		if (Current.IsValid())
 		{
 			int32 Saved = 0;
@@ -936,17 +1260,41 @@ namespace VLLoadingImpl      // (named: in a unity build the runner's Hit, Gravi
 void VLLoadingScreen::Startup()
 {
 	using namespace VLLoadingImpl;
+	if (IsRunningDedicatedServer() || IsRunningCommandlet() || GIsEditor)
+	{
+		return;
+	}
+#if PLATFORM_WINDOWS
+	// The overlay (VLRunnerOverlay): a game, not driven by a tool (-unattended: as before, the movie player's screen),
+	// not turned off (-VLNoOverlay).
+	if (FApp::CanEverRender() && !FApp::IsUnattended() && !FParse::Param(FCommandLine::Get(), TEXT("VLNoOverlay")) && !FParse::Param(FCommandLine::Get(), TEXT("NoLoadingScreen")))
+	{
+		bUseOverlay = VLRunnerOverlay::Init();
+		if (bUseOverlay)
+		{
+			// (LoadMap holds the game thread for seconds: Windows would put a frozen "Not Responding" copy of the game's
+			// window in its place, over the overlay)
+			::DisableProcessWindowsGhosting();
+			PreLoadHandle = FCoreUObjectDelegates::PreLoadMapWithContext.AddStatic(&OnPreLoadMap);
+			TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&OverlayTick));
+			PostLoadHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&PostLoad);
+		}
+	}
+#endif
 	// (no movie player in the editor, on a server, in a commandlet: nothing to hook, and Play In Editor loads as before)
-	if (!IsMoviePlayerEnabled() || IsRunningDedicatedServer())
+	if (!IsMoviePlayerEnabled())
 	{
 		return;
 	}
 	if (IGameMoviePlayer* Player = GetMoviePlayer())
 	{
 		// The movie player starts playing at every PreLoadMap; with nothing set up it asks for a screen first. (It
-		// forgets the screen after each load, so it asks every time.)
+		// forgets the screen after each load, so it asks every time.) With the overlay, Prepare gives it nothing.
 		PrepareHandle = Player->OnPrepareLoadingScreen().AddStatic(&Prepare);
-		PostLoadHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&PostLoad);
+		if (!PostLoadHandle.IsValid())
+		{
+			PostLoadHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&PostLoad);
+		}
 		FinishedHandle = Player->OnMoviePlaybackFinished().AddStatic(&Finished);
 	}
 }
@@ -963,10 +1311,24 @@ void VLLoadingScreen::Shutdown()
 		}
 		PrepareHandle.Reset();
 		FinishedHandle.Reset();
-		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadHandle);
+	}
+	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadHandle);
+	PostLoadHandle.Reset();
+	if (bUseOverlay)
+	{
+		FCoreUObjectDelegates::PreLoadMapWithContext.Remove(PreLoadHandle);
+		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		VLRunnerOverlay::Shutdown();
+		bUseOverlay = false;
 	}
 	Keys.Reset();
 	Current.Reset();
+}
+
+bool VLLoadingScreen::IsLoading()
+{
+	using namespace VLLoadingImpl;
+	return OverlayActive() && Stage != EStage::Fading;
 }
 
 void VLLoadingScreen::Travel(const UObject* WorldContext, const FString& MapPath, const FString& Options)
@@ -974,7 +1336,7 @@ void VLLoadingScreen::Travel(const UObject* WorldContext, const FString& MapPath
 	using namespace VLLoadingImpl;
 	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
 	// (no movie player: Play In Editor, -NoLoadingScreen; or no viewport: the map is opened as ever)
-	if (!World || GIsEditor || !IsMoviePlayerEnabled() || World->WorldType != EWorldType::Game || !GEngine->GameViewport || !FSlateApplication::IsInitialized()
+	if (!World || GIsEditor || (!IsMoviePlayerEnabled() && !bUseOverlay) || World->WorldType != EWorldType::Game || !GEngine->GameViewport || !FSlateApplication::IsInitialized()
 		|| FParse::Param(FCommandLine::Get(), TEXT("VLNoPreload")))
 	{
 		UGameplayStatics::OpenLevel(WorldContext, FName(*MapPath), true, Options);
@@ -989,6 +1351,12 @@ void VLLoadingScreen::Travel(const UObject* WorldContext, const FString& MapPath
 	TravelOptions = Options;
 	TravelFrom = World;
 	TravelStart = FPlatformTime::Seconds();
+	if (bUseOverlay)
+	{
+		// the overlay, up at once over the game's window and playable from now until the new world is ready
+		bLauncherBoot = false;
+		ShowOverlay(VLRunnerOverlay::EPhase::Preload, EStage::Preload);
+	}
 
 	// the old world's assets stay in memory over the change (released once the new map is up)
 	if (!Held)
@@ -1006,17 +1374,20 @@ void VLLoadingScreen::Travel(const UObject* WorldContext, const FString& MapPath
 		}
 	}
 
-	// the runner, on the viewport, playable from this frame on; the world behind is held
-	Begin();
-	Current->bOverlay = true;
-	Live = SNew(VLLoadingImpl::SVLLoadingScreen, Art, Current.ToSharedRef());
-	LiveHolder = SNew(SWeakWidget).PossiblyNullContent(Live);
-	GEngine->GameViewport->AddViewportWidgetContent(LiveHolder.ToSharedRef(), 10000);
-	UGameplayStatics::SetGamePaused(World, true);
+	if (!bUseOverlay)
+	{
+		// the runner, on the viewport, playable from this frame on
+		Begin();
+		Current->bOverlay = true;
+		Live = SNew(VLLoadingImpl::SVLLoadingScreen, Art, Current.ToSharedRef());
+		LiveHolder = SNew(SWeakWidget).PossiblyNullContent(Live);
+		GEngine->GameViewport->AddViewportWidgetContent(LiveHolder.ToSharedRef(), 10000);
+	}
+	UGameplayStatics::SetGamePaused(World, true);      // (the world behind is held)
 
 	// the next map in the background (the same map: it is in memory already, and is opened at once)
 	const bool bSameMap = OldWorldPackage->GetName() == MapPath;
-	UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: up on the viewport, playable; %s %s (%d assets of this world kept)"), bSameMap ? TEXT("opening the same map again:") : TEXT("loading in the background:"),
+	UE_LOG(LogSovereignRealms, Log, TEXT("loading screen: up (%s), playable; %s %s (%d assets of this world kept)"), bUseOverlay ? TEXT("the overlay") : TEXT("on the viewport"), bSameMap ? TEXT("opening the same map again:") : TEXT("loading in the background:"),
 		*MapPath, Held->Objects.Num());
 	if (bSameMap)
 	{

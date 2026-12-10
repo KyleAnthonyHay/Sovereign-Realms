@@ -31,6 +31,12 @@
  * the double click while it starts the game behind it. When this screen first goes (the title is up) the game tells
  * it so (the named event Local\SovereignRealmsTitleReady), and it hands over; the best score is shared through
  * Saved/RunnerBest.txt as well as [VLRunner] Best.
+ *
+ * On Windows all of the above is the overlay's now (VLRunnerOverlay: the launcher's runner, in a window of its own over
+ * the game's, on a thread of its own), so nothing the game does while it loads can stop it: it is up from the moment a
+ * map change starts until the new world has warmed up behind it (its first frames, streaming, PSOs) and runs smoothly,
+ * then "PRESS ENTER TO PLAY" (a single player match), then it fades out over the live world. The movie player's
+ * screen above is what -VLNoOverlay, -unattended and the Mac get. README, "The loading screen's runner".
  */
 namespace VLLoadingScreen
 {
@@ -47,4 +53,6 @@ namespace VLLoadingScreen
 	 * -NoLoadingScreen or -VLNoPreload it is a plain OpenLevel.
 	 */
 	void Travel(const UObject* WorldContext, const FString& MapPath, const FString& Options);
+	/** A map change is under way and its world not yet handed over (the overlay up: VLRunnerOverlay). */
+	bool IsLoading();
 }
