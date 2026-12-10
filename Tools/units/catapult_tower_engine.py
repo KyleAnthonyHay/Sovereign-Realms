@@ -7,11 +7,16 @@ torsion catapult built for the tower's deck, after the picture (C:/Dev/SR-batch-
 Not the mobile catapult: half as big again, no wheels, on a turntable let into the deck. Two A-frames of heavy timber
 with iron shoes and cheek plates, an iron-banded torsion drum between their heads with the long throwing arm through
 it (lashed with rope), a big bucket, a windlass with two coils of rope and a crank on the right, a release lever, a
-barrel and a crate at the front, a cradle of boulders at the front right. Built with the redesign's kit (rdkit), its
+barrel and a crate at the front, a cradle with the next boulder at the front right. The boulder is 1.33 m across
+(the owner, 2026-12-10: "the ball should be a little bigger too, which means you might have to adjust the catapult
+size or the catapult cup size where that cannonball rests": 0.95 m before), and the engine is fitted to it: a bucket
+1.6 m wide on a yoke, the arm 3.15 m to the bucket's middle, the lever outside the bucket's sweep, the cradle one
+box of 1.5 m on skids outside the right sill. Built with the redesign's kit (rdkit), its
 timber the tower's warm orange. Art axes: metres, +X the machine's LEFT, +Y its BACK (it faces -Y), +Z up; the origin
 is the middle of the turntable on the deck.
 
   Chassis     the turntable, the base, the A-frames, the drum, the windlass, the barrel, the crate, the cradle
+  PileStone   the boulder waiting in the cradle (the one the crewman takes: gone while he carries it); origin: its middle
   Arm         the arm and its bucket, lying level and pointing back; origin: the drum's axis
   Stone       the boulder in the bucket (hidden while the bucket is empty); origin: the arm's
   Embers      the coals glowing in it (shown while it burns); origin: the arm's
@@ -19,6 +24,8 @@ is the middle of the turntable on the deck.
   Crank       the windlass's crank; origin: the windlass's axis        Lever   the release lever; origin: its foot
   Shot        the boulder in the crewman's arms; origin: its middle
   SM_CatTower_Boulder   the boulder in flight (blocky stones black with pitch, coals in the gaps); origin: its middle
+  SM_CatTower_Frag1..5  the pieces it breaks into where it lands (UVLSiege::Shatter): a lump or two of its stone each,
+                        with big coals; origin: its middle
 
 Joints without a mesh (the engine reads them from the rig): Bucket and RopeTie (on Arm), CrankGrip (on Crank),
 LeverGrip (on Lever), Pile (where he takes a boulder from), StandCrank / StandPile / StandLoad (where he stands).
@@ -56,19 +63,21 @@ SILL_Z = 0.14 + SILL_H * 0.5
 SILL_TOP = 0.14 + SILL_H
 HALF_LEN = 2.15
 PIVOT = np.array([0.0, -0.45, 2.35])                 # the torsion drum's axis
-ARM_REACH = 2.95                                     # axis -> the middle of the bucket
-ROPE_ON_ARM = 2.15
+ARM_REACH = 3.15                                     # axis -> the middle of the bucket
+ROPE_ON_ARM = 2.05
 REST, COCKED, LOOSED = 28.0, -24.0, 78.0             # the arm: degrees up from level, pointing back
 WINCH = np.array([0.0, 1.25, 0.98])
 WINCH_R = 0.24
 CRANK_X = -1.10
 CRANK_R = 0.30
-LEVER = np.array([-0.78, 1.90, SILL_TOP])
+LEVER = np.array([-1.00, 1.90, SILL_TOP])            # (outside the bucket's sweep: the bucket is 1.7 m wide)
 LEVER_LEN = 0.95
-PILE = np.array([-1.25, -1.45, 0.30])                # the cradle of boulders (its floor's middle)
-BOULDER = 0.95                                       # a boulder, across
+BOULDER = 1.33                                       # a boulder, across (the owner, 2026-12-10: "the ball should be a little bigger": 1.4 times the first 0.95)
+PILE = np.array([-1.95, -0.95, 0.30])                # the cradle (its floor's middle): one boulder waits in it, outside the right sill
+CRADLE = 1.50                                        # ... its side
+BUCKET_IN, BUCKET_OUT = 0.68, 0.80                   # the bucket's two rings of boards, their half widths
 STAND_CRANK = np.array([-1.42, 2.02, 0.0])
-STAND_PILE = np.array([-1.95, -0.62, 0.0])
+STAND_PILE = np.array([-1.95, 0.28, 0.0])
 STAND_LOAD = np.array([-1.32, 2.30, 0.0])
 HEIGHT, RADIUS = 2.0, 0.8
 
@@ -193,16 +202,19 @@ def build_chassis():
     for (dx, dy) in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
         p = rot_z(12) @ np.array([dx * (cs * 0.5 - 0.02), dy * (cs * 0.5 - 0.02), 0])
         m.box((cx + p[0], cy + p[1], 0.10 + cs * 0.5), (0.09, 0.09, cs + 0.03), "wood_dark", R=rot_z(12), tint=wt(r, 0.62), grain=True, ground=1.0)
-    # the cradle: a low box of timber, two boulders waiting in it
-    pw, pd = 1.20, 1.90
+    # the cradle: a low box of timber on two skids that stand out from the base, one boulder waiting in it (its own
+    # part, PileStone: gone while the crewman carries it to the bucket)
+    pw = pd = CRADLE
+    for sy in (-0.45, 0.45):
+        m.box((PILE[0] + 0.30, PILE[1] + sy, 0.14), (pw + 0.70, 0.20, 0.09), "wood_dark", tint=wt(r, 0.62), grain=True, ground=0.95)
     m.box(PILE + (0, 0, -0.07), (pw, pd, 0.10), "plank", tint=wt(r, 0.74), grain=True, ground=1.0)
     for sx in (-1, 1):
         m.box(PILE + (sx * (pw * 0.5 - 0.05), 0, 0.10), (0.10, pd, 0.30), "wood_dark", tint=wt(r, 0.68), grain=True, ground=1.0)
     for sy in (-1, 1):
         m.box(PILE + (0, sy * (pd * 0.5 - 0.05), 0.10), (pw - 0.20, 0.10, 0.30), "wood_dark", tint=wt(r, 0.72), grain=True, ground=1.0)
-    for sy in (-0.47, 0.47):
-        if sy < 0:
-            boulder_into(m, PILE + (0.0, sy, BOULDER * 0.5 - 0.02), r, coals=False)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            m.box(PILE + (sx * (pw * 0.5 - 0.05), sy * (pd * 0.5 - 0.05), 0.12), (0.13, 0.13, 0.36), "metal", tint=IRON, ground=1.0)
     return m
 
 
@@ -210,21 +222,27 @@ def build_arm():
     """The arm in its own frame: the drum's axis at the origin, lying level, pointing back (+Y)."""
     m = Mesh(NAME + "_Arm", seed=942)
     r = m.rng
-    C.beam(m, (0, -0.75, 0), (0, ARM_REACH - 0.42, 0), 0.24, 0.27, "wood", wt(r, 0.98))
+    C.beam(m, (0, -0.75, 0), (0, ARM_REACH - BUCKET_IN + 0.07, 0), 0.24, 0.27, "wood", wt(r, 0.98))
     m.box((0, -0.76, 0), (0.30, 0.11, 0.33), "metal", tint=IRON, ground=1.0)
     C.drum(m, (0, 0, 0), 0.345, 0.34, "rope", (0.95, 0.95, 0.95), spin=22.5, grain=False)
     for k in (-1.5, -0.5, 0.5, 1.5):
         C.drum(m, (k * 0.085, 0, 0), 0.36, 0.03, "rope", (0.72, 0.70, 0.66), spin=22.5, grain=False)
-    for y in (-0.46, 0.46, 0.57, 1.02, 1.13):
+    for y in (-0.46, 0.46, 0.57, 1.02, 1.13):         # (the lashings)
         m.box((0, y, 0), (0.31, 0.09, 0.34), "rope", tint=(0.92, 0.92, 0.92) if y not in (0.57, 1.13) else (0.74, 0.72, 0.68), ground=1.0, edges=False)
     C.plate(m, (0, 1.55, 0), (0.30, 0.12, 0.33), bolts=((0.0, 0.0),), axis=2)
     for y in (ROPE_ON_ARM - 0.07, ROPE_ON_ARM + 0.07):
         m.box((0, y, 0), (0.32, 0.11, 0.35), "rope", tint=(0.95, 0.95, 0.95) if y < ROPE_ON_ARM else (0.76, 0.74, 0.7), ground=1.0, edges=False)
-    C.plate(m, (0, ARM_REACH - 0.62, 0), (0.30, 0.11, 0.33), bolts=((0.0, 0.0),), axis=2)
-    # the bucket: a bowl of boards stepping out towards its rim, iron straps at its corners
+    C.plate(m, (0, ARM_REACH - BUCKET_OUT - 0.10, 0), (0.30, 0.11, 0.33), bolts=((0.0, 0.0),), axis=2)
+    # the bucket: a bowl of boards stepping out towards its rim, iron straps at its corners; wide enough for the
+    # boulder (1.33 m) to lie in it, on a yoke of timber and iron under its floor
     b = np.array([0.0, ARM_REACH, 0.0])
-    m.box(b, (0.84, 0.84, 0.14), "plank", tint=wt(r, 0.80), grain=True, ground=1.0)
-    for (half, z0, z1, tn) in ((0.47, 0.04, 0.26, 0.9), (0.56, 0.22, 0.44, 0.98)):
+    floor = 2 * BUCKET_IN - 0.14
+    m.box(b + (0, 0, -0.03), (0.62, floor + 0.10, 0.10), "wood_dark", tint=wt(r, 0.70), grain=True, ground=1.0)
+    for sy in (-1, 1):
+        m.box(b + (0, sy * (BUCKET_IN - 0.22), -0.04), (floor - 0.10, 0.16, 0.10), "wood_dark", tint=wt(r, 0.66), grain=True, ground=1.0)
+        m.box(b + (0, sy * (BUCKET_IN - 0.22), -0.095), (0.34, 0.18, 0.03), "metal", tint=IRON, ground=1.0)
+    m.box(b + (0, 0, 0.02), (floor, floor, 0.12), "plank", tint=wt(r, 0.80), grain=True, ground=1.0)
+    for (half, z0, z1, tn) in ((BUCKET_IN, 0.04, 0.34, 0.9), (BUCKET_OUT, 0.28, 0.58, 0.98)):
         zc, zh = (z0 + z1) * 0.5, z1 - z0
         for sy in (-1, 1):
             m.box(b + (0, sy * (half - 0.045), zc), (2 * half, 0.09, zh), "plank", tint=wt(r, tn), grain=True, ground=1.0)
@@ -232,9 +250,11 @@ def build_arm():
             m.box(b + (sx * (half - 0.045), 0, zc), (0.09, 2 * half - 0.18, zh), "plank", tint=wt(r, tn - 0.04), grain=True, ground=1.0)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            m.box(b + (sx * 0.55, sy * 0.55, 0.32), (0.11, 0.11, 0.28), "metal", tint=IRON, ground=1.0)
-            C.bolt(m, b + (sx * 0.60, sy * 0.55, 0.35), s=0.06, axis=0, out=sx)
-    m.box(b + (0, 0, 0.10), (0.76, 0.76, 0.04), "stone_dark", tint=(0.4, 0.38, 0.37), ground=1.0, edges=False)
+            m.box(b + (sx * (BUCKET_OUT - 0.01), sy * (BUCKET_OUT - 0.01), 0.41), (0.11, 0.11, 0.38), "metal", tint=IRON, ground=1.0)
+            C.bolt(m, b + (sx * (BUCKET_OUT + 0.04), sy * (BUCKET_OUT - 0.01), 0.45), s=0.06, axis=0, out=sx)
+        # an iron band along each side's rim
+        m.box(b + (sx * (BUCKET_OUT - 0.045), 0, 0.59), (0.10, 2 * BUCKET_OUT - 0.24, 0.03), "metal", tint=IRON, ground=1.0)
+    m.box(b + (0, 0, 0.10), (floor - 0.08, floor - 0.08, 0.04), "stone_dark", tint=(0.4, 0.38, 0.37), ground=1.0, edges=False)
     return m
 
 
@@ -244,6 +264,42 @@ BUCKET_LOAD = np.array([0.0, ARM_REACH, 0.10 + BOULDER * 0.5 - 0.06])       # th
 def build_stone():
     m = Mesh(NAME + "_Stone", seed=943)
     boulder_into(m, BUCKET_LOAD, m.rng, coals=False)
+    return m
+
+
+def build_pile_stone():
+    """The boulder waiting in the cradle; origin: its middle."""
+    m = Mesh(NAME + "_PileStone", seed=948)
+    boulder_into(m, (0, 0, 0), m.rng, coals=False)
+    return m
+
+
+FRAGMENTS = 5
+
+
+def build_fragment(k):
+    """A piece of the boulder as it bursts (UVLSiege's shatter): a blocky lump or two of the pitch-black stone with
+    coals glowing on it, about a third of the boulder across; origin: its middle. Five of them, each its own shape."""
+    m = Mesh("%s_Frag%d" % (NAME, k + 1), seed=960 + k)
+    r = m.rng
+    s = BOULDER
+    lumps = (((0, 0, 0, 0.36), (0.13, 0.08, 0.06, 0.22)),
+             ((0, 0, 0, 0.30), (-0.12, 0.10, -0.05, 0.20), (0.10, -0.08, 0.10, 0.16)),
+             ((0, 0, 0, 0.26), (0.11, 0.0, 0.08, 0.18)),
+             ((0, 0, 0, 0.22),),
+             ((0, 0, 0, 0.18), (0.08, 0.06, -0.04, 0.12)))[k]
+    for (x, y, z, d) in lumps:
+        size3 = np.array([d, d, d * 0.92]) * s
+        n = np.maximum(2, np.round(size3 / (0.15 * s)).astype(int))
+        occ = np.ones(tuple(n), bool)
+        sl = tuple((slice(n[i] - 1, n[i]) if r.random() < 0.6 else slice(0, 1)) for i in range(3))
+        occ[sl] = False
+        m.lump(occ, size3 / n, -size3 * 0.5, "stone_dark", R=rot_z(r.uniform(0, 90)) @ rot_x(r.uniform(-18, 18)), pos=np.array([x, y, z]) * s,
+               tint=np.asarray(PITCH) * r.uniform(0.85, 1.15), ground=1.0)
+    d0 = lumps[0][3]
+    # (its coals are big for its size: at the overhead camera's distance a piece must read as burning, not as a black cube)
+    for (x, y, z, d) in ((0.46, 0.1, 0.1, 0.52), (-0.46, -0.1, 0.0, 0.46), (0.1, 0.46, -0.1, 0.46), (0.0, -0.1, 0.46, 0.50), (-0.1, 0.1, -0.46, 0.44))[:4 + (k % 2)]:
+        m.box(np.array([x, y, z]) * d0 * s, (d * d0 * s,) * 3, "ember", R=rot_z(r.uniform(0, 90)), ground=1.0, edges=False, moss=float(r.random()))
     return m
 
 
@@ -308,11 +364,12 @@ def parts():
     out["CrankGrip"] = (None, crank_at + CRANK_GRIP, "Crank")
     out["Lever"] = (build_lever(), LEVER + (0, 0, 0.06), "Chassis")
     out["LeverGrip"] = (None, LEVER + (0, 0, 0.06) + LEVER_GRIP, "Lever")
-    out["Pile"] = (None, PILE + (0.0, 0.47, BOULDER * 0.5 - 0.02), "Chassis")
+    out["Pile"] = (None, PILE + (0.0, 0.0, BOULDER * 0.5 - 0.02), "Chassis")
+    out["PileStone"] = (build_pile_stone(), PILE + (0.0, 0.0, BOULDER * 0.5 - 0.02), "Chassis")
     out["StandCrank"] = (None, STAND_CRANK, "")
     out["StandPile"] = (None, STAND_PILE, "")
     out["StandLoad"] = (None, STAND_LOAD, "")
-    out["Shot"] = (build_ball(NAME + "_Shot", 950, coals=False), PILE + (0.0, 0.47, BOULDER * 0.5 - 0.02), "")
+    out["Shot"] = (build_ball(NAME + "_Shot", 950, coals=False), PILE + (0.0, 0.0, BOULDER * 0.5 - 0.02), "")
     return out
 
 
@@ -354,10 +411,13 @@ def export_all():
         meta[key] = entry
     ball = build_ball(NAME + "_Boulder", 951, coals=True)
     ball.export(OUT)
+    frags = [build_fragment(k) for k in range(FRAGMENTS)]
+    for f in frags:
+        f.export(OUT)
     rig = dict(height=HEIGHT, radius=RADIUS, mesh_yaw=-90.0, stride=2.5, kind="machine",
                parts=dict([("Body", dict(mesh="", pivot=[0.0, 0.0, 0.6], parent="")), ("Chest", dict(mesh="", pivot=[0.0, 0.0, 1.2], parent="Body"))] + list(meta.items())),
                arm=dict(rest=REST, cocked=COCKED, loosed=LOOSED, reach=ARM_REACH), rope=dict(length=1.0, on_arm=ROPE_ON_ARM), crank_radius=CRANK_R,
-               boulder=BOULDER, table_radius=TABLE_R, shot=ball.name)
+               boulder=BOULDER, table_radius=TABLE_R, shot=ball.name, fragments=[f.name for f in frags])
     with open(os.path.join(OUT, NAME + "Engine.json"), "w") as f:
         json.dump(rig, f, indent=1)
     print("%s: %d parts, %d quads; the rig: %s" % (NAME, len(meta), quads, os.path.join(OUT, NAME + "Engine.json")))
@@ -371,9 +431,15 @@ def preview(ps):
     P.SLOT_TEX["ember"] = "glow"
     folder = arg("--previews", os.path.join(OUT, "Previews"))
     os.makedirs(folder, exist_ok=True)
-    for tag, arm, pos in (("rest", REST, (-7.2, 7.6, 5.6)), ("cocked", COCKED, (-7.2, 7.6, 5.6)), ("loosed", LOOSED, (-9.5, -1.0, 3.2))):
+    tip = lambda deg: PIVOT + rot_x(deg) @ BUCKET_LOAD                 # the boulder's middle with the arm at that angle
+    for tag, arm, pos, look, fov in (("rest", REST, (-9.4, 9.9, 7.2), (0, 0.6, 1.9), 30.0), ("cocked", COCKED, (-9.4, 9.9, 7.2), (0, 0.6, 1.5), 30.0),
+                                     ("loosed", LOOSED, (-11.5, -1.0, 3.6), (0, 0.2, 2.2), 30.0),
+                                     ("bucket_rest", REST, tuple(tip(REST) + (-3.6, 3.0, 1.5)), tuple(tip(REST)), 34.0),
+                                     ("bucket_cocked", COCKED, tuple(tip(COCKED) + (-3.4, 2.6, 2.4)), tuple(tip(COCKED)), 34.0),
+                                     ("bucket_side", COCKED, tuple(tip(COCKED) + (-5.0, 0.0, 0.3)), tuple(tip(COCKED)), 30.0),
+                                     ("top", COCKED, (0.0, 0.01, 16.0), (0, 0, 0), 30.0)):
         whole = posed(ps, arm=arm, skip=("Shot",) + (("Stone", "Embers") if tag == "loosed" else ()))
-        cam = P.camera(pos, (0, 0.4, 1.7), 30.0, (1100, 800))
+        cam = P.camera(pos, look, fov, (1100, 800))
         P.render([whole], cam, os.path.join(folder, "engine_%s.png" % tag))
         print("preview:", os.path.join(folder, "engine_%s.png" % tag))
 

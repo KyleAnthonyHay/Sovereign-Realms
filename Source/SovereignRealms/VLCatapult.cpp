@@ -6,6 +6,8 @@
 #include "SovereignRealms.h"
 #include "VLBattle.h"
 #include "VLDestruction.h"
+#include "VLDayNight.h"
+#include "VLFirelight.h"
 #include "VLFX.h"
 #include "VLCharacterData.h"
 #include "VLCommand.h"
@@ -16,6 +18,7 @@
 #include "VLSwordsmanCombat.h"
 #include "VLTroopShip.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -49,6 +52,10 @@ namespace
 	TAutoConsoleVariable<float> CVarSmoke(TEXT("vl.Catapult.Smoke"), 0.45f, TEXT("how thick the fluid fire's smoke is drawn (the simulation's own: 1; thin and soft: under a half)"));
 	TAutoConsoleVariable<int32> CVarCrew(TEXT("vl.Catapult.Crew"), 1, TEXT("0: the catapults' crewmen are not posed (they stand as modelled): to measure what posing them costs"));
 	TAutoConsoleVariable<float> CVarBurn(TEXT("vl.Catapult.Burn"), 3.f, TEXT("seconds a small fire burns where a catapult's shot came down (0: none); at most 6 at once"));
+	TAutoConsoleVariable<int32> CVarShatter(TEXT("vl.Catapult.Shatter"), 1, TEXT("0: a burning shot does not break apart where it lands (no pieces, no fire dust, no flash): the look of before"));
+	TAutoConsoleVariable<int32> CVarShards(TEXT("vl.Catapult.Shards"), 48, TEXT("burning pieces of shots that broke apart, alive at once at most (a shot over it throws fewer)"));
+	TAutoConsoleVariable<float> CVarShardSeconds(TEXT("vl.Catapult.ShardSeconds"), 2.6f, TEXT("seconds a piece of a shot that broke apart lasts, about (it burns away over its last 0.7 s)"));
+	TAutoConsoleVariable<float> CVarFlash(TEXT("vl.Catapult.Flash"), 1.f, TEXT("scales the flash of light where a burning shot lands (0: none)"));
 
 	bool SiegeLog()
 	{
@@ -1439,6 +1446,10 @@ void UVLSiege::Deinitialize()
 	Afters.Reset();
 	Blasts.Reset();
 	Engines.Reset();
+	Shards.Reset();
+	Flashes.Reset();
+	FreeShards.Reset();
+	FreeFlashes.Reset();
 	Holder = nullptr;
 	Dust = nullptr;
 	Super::Deinitialize();
@@ -1458,7 +1469,8 @@ float UVLSiege::ArcHeight(float Distance)
 
 UNiagaraSystem* UVLSiege::Fx(int32 Which)
 {
-	static const TCHAR* Names[FxCount] = { TEXT("NS_Cat_FluidFire"), TEXT("NS_Cat_FluidBlast"), TEXT("NS_Cat_Flame"), TEXT("NS_Cat_Blast"), TEXT("NS_Cat_Trail"), TEXT("NS_Cat_Sparks") };
+	static const TCHAR* Names[FxCount] = { TEXT("NS_Cat_FluidFire"), TEXT("NS_Cat_FluidBlast"), TEXT("NS_Cat_Flame"), TEXT("NS_Cat_Blast"), TEXT("NS_Cat_Trail"), TEXT("NS_Cat_Sparks"),
+		TEXT("NS_Cat_Shatter"), TEXT("NS_Cat_ShatterSmall") };
 	if (Which < 0 || Which >= FxCount)
 	{
 		return nullptr;
@@ -1615,6 +1627,305 @@ void UVLSiege::Fireball(const FVector& At, float Big)
 		A.BurnLeft = Seconds * (Big > 1.f ? 1.5f : 1.f);
 	}
 	Afters.Add(A);
+}
+
+// ---- the shot breaks apart (VLCatapult.h, "THE SHOT BREAKS APART")
+
+void UVLSiege::NeedHolder()
+{
+	UWorld* World = GetWorld();
+	if (Holder || !World)
+	{
+		return;
+	}
+	FActorSpawnParameters P;
+	P.ObjectFlags |= RF_Transient;
+	Holder = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, P);
+	if (Holder)
+	{
+		USceneComponent* Root = NewObject<USceneComponent>(Holder, TEXT("Root"));
+		Holder->SetRootComponent(Root);
+		Root->RegisterComponent();
+	}
+}
+
+int32 UVLSiege::LightPiece(const FVector& At, float Big)
+{
+	FFire F;
+	F.Big = Big;
+	F.bFluid = false;
+	F.Comp = Spawn(FxFlame, At, false, Big);
+	if (!F.Comp.IsValid())
+	{
+		return 0;
+	}
+	++LiteShown;
+	F.Handle = NextFire++;
+	Fires.Add(F);
+	return F.Handle;
+}
+
+void UVLSiege::Flash(const FVector& At, float Big)
+{
+	const float K = CVarFlash.GetValueOnGameThread();
+	if (K <= 0.f || !Holder)
+	{
+		return;
+	}
+	// (three blows' flashes at once at most: the oldest, nearly out by then, gives up its lamp)
+	if (Flashes.Num() >= 3)
+	{
+		if (UPointLightComponent* Old = Flashes[0].Lamp.Get())
+		{
+			Old->SetVisibility(false);
+			FreeFlashes.Add(Old);
+		}
+		Flashes.RemoveAt(0);
+	}
+	UPointLightComponent* Lamp = nullptr;
+	while (!Lamp && FreeFlashes.Num() > 0)
+	{
+		Lamp = FreeFlashes.Pop(EAllowShrinking::No);
+	}
+	if (!Lamp)
+	{
+		Lamp = NewObject<UPointLightComponent>(Holder);
+		Lamp->SetMobility(EComponentMobility::Movable);
+		Lamp->SetupAttachment(Holder->GetRootComponent());
+		Lamp->SetUsingAbsoluteLocation(true);
+		VLFireLampInit(Lamp, 70.f);         // (one family with the fires' lights: no shadows, candelas)
+		Lamp->RegisterComponent();
+	}
+	// the fluid fires' hue: the golden hour's amber, which warms what it lights and does not dye it red
+	const UVLDayNight* Day = UVLDayNight::Get(this);
+	const float Night = Day ? Day->Night() : 0.f;
+	VLFireLampLook(Lamp, true, 0.f, FLinearColor(1.f, VLDNTune(TEXT("FluidFireG"), 0.66f), VLDNTune(TEXT("FluidFireB"), 0.36f)));
+	Lamp->SetAttenuationRadius(Big > 1.f ? 3200.f : 2200.f);
+	Lamp->SetWorldLocation(At);
+	Lamp->SetIntensity(0.f);
+	Lamp->SetVisibility(true);
+	FFlash F;
+	F.Lamp = Lamp;
+	// (a fire of size 1 is some 400 candelas at night and an eighth of it by day; a flash is three or four times that
+	// at night, and by day still enough to warm sunlit ground some metres round the blow. It hangs four metres over
+	// the point: nearer the ground the square of the distance burns a white patch into it)
+	F.Peak = K * VLDNTune(TEXT("ShotFlash"), 1400.f) * FMath::Lerp(VLDNTune(TEXT("ShotFlashDay"), 0.55f), 1.f, Night) * (Big > 1.f ? 1.f : 0.45f);
+	Flashes.Add(F);
+}
+
+void UVLSiege::Shatter(const FVector& At, const FVector& Normal, const FVector& Way, float Big)
+{
+	UWorld* World = GetWorld();
+	const UVLFX* Lib = UVLFX::Get(this);
+	if (!World || !Lib || CVarShatter.GetValueOnGameThread() == 0 || World->GetNetMode() == NM_DedicatedServer || Lib->ViewDistance(At) > CVarFireDistance.GetValueOnGameThread())
+	{
+		return;
+	}
+	NeedHolder();
+	if (!Holder)
+	{
+		return;
+	}
+	const bool bBoulder = Big > 1.f;
+	const FVector N = Normal.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	++Shattered;
+	// ---- the fire dust: the sprites on every map, FluidNinja's dust in the fire's red with them where it runs
+	Spawn(bBoulder ? FxShatter : FxShatterSmall, At + N * 30.f, true);
+	if (UVLNinja* Ninja = UVLNinja::Get(this))
+	{
+		Ninja->FireDust(At, N, Big);
+	}
+	// ---- the flash
+	Flash(At + N * (bBoulder ? 400.f : 300.f), Big);
+	// ---- the pieces
+	if (!bShardsLooked)
+	{
+		bShardsLooked = true;
+		for (int32 k = 1; k <= 5; ++k)
+		{
+			const FString Path = FString::Printf(TEXT("/Game/Units/CatapultTower/SM_CatTower_Frag%d.SM_CatTower_Frag%d"), k, k);
+			if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				ShardMeshes.Add(M);
+			}
+		}
+		if (ShardMeshes.Num() == 0)
+		{
+			UE_LOG(LogSovereignRealms, Warning, TEXT("no /Game/Units/CatapultTower/SM_CatTower_Frag1..5 (Tools/units/catapult_tower_engine.py, then Tools/ue/import_catapult_tower.py): a shot's burst throws no pieces"));
+		}
+	}
+	const int32 Count = FMath::Min(bBoulder ? 11 : 6, CVarShards.GetValueOnGameThread() - Shards.Num());
+	if (ShardMeshes.Num() == 0 || Count <= 0)
+	{
+		return;
+	}
+	// (a catapult's shot is a third of the boulder across: its pieces are drawn a little larger than that, to be seen)
+	const float Size = bBoulder ? 1.f : 0.42f, Throw = bBoulder ? 1.f : 0.7f;
+	const FVector On(Way.X, Way.Y, 0.f);
+	const FVector Fwd = On.GetSafeNormal(1.f, FVector::ZeroVector);
+	const float Turn0 = FMath::FRandRange(0.f, 2.f * PI);
+	const float Seconds = FMath::Max(CVarShardSeconds.GetValueOnGameThread(), 0.8f);
+	for (int32 k = 0; k < Count; ++k)
+	{
+		UStaticMesh* Asset = ShardMeshes[k % ShardMeshes.Num()];
+		UStaticMeshComponent* Mesh = nullptr;
+		while (!Mesh && FreeShards.Num() > 0)
+		{
+			Mesh = FreeShards.Pop(EAllowShrinking::No);
+		}
+		if (!Mesh)
+		{
+			Mesh = NewObject<UStaticMeshComponent>(Holder);
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Mesh->bAffectDistanceFieldLighting = false;
+			Mesh->bAffectDynamicIndirectLighting = false;
+			Mesh->SetupAttachment(Holder->GetRootComponent());
+			Mesh->SetUsingAbsoluteLocation(true);
+			Mesh->SetUsingAbsoluteRotation(true);
+			Mesh->SetUsingAbsoluteScale(true);
+			Mesh->RegisterComponent();
+		}
+		Mesh->SetStaticMesh(Asset);
+		Mesh->SetCastShadow(k < 4);         // (the big ones: a shadow under a piece is what puts it on the ground)
+		FShard S;
+		S.Mesh = Mesh;
+		S.Scale = Size * FMath::FRandRange(1.f, 1.35f);
+		S.Radius = FMath::Max(float(Asset->GetBounds().SphereRadius) * S.Scale * 0.5f, 4.f);
+		// thrown out all round, each its own share of up: most of them low and wide, a few high; and on with the shot
+		const float A = Turn0 + (float(k) + FMath::FRandRange(0.f, 0.8f)) * 2.f * PI / float(Count);
+		const float Lift = FMath::Square(FMath::FRand());
+		const FVector Side(FMath::Cos(A), FMath::Sin(A), 0.f);
+		const FVector Dir = (Side * (1.f - 0.6f * Lift) + N * (0.45f + 1.1f * Lift)).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		S.Velocity = (Dir * FMath::FRandRange(420.f, 980.f) + Fwd * FMath::FRandRange(140.f, 460.f)) * Throw;
+		S.At = At + N * (S.Radius + 12.f) + Side * (20.f * Size);
+		S.Turn = FQuat(FMath::VRand(), FMath::FRandRange(0.f, 2.f * PI));
+		S.SpinAxis = FVector::CrossProduct(FVector::UpVector, Side).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+		S.SpinRate = FMath::FRandRange(260.f, 640.f);
+		S.Life = Seconds * FMath::FRandRange(0.8f, 1.2f);
+		if (k < (bBoulder ? 3 : 1))
+		{
+			S.Flame = LightPiece(S.At, bBoulder ? 0.9f : 0.5f);
+		}
+		Mesh->SetWorldTransform(FTransform(S.Turn, S.At, FVector(S.Scale)));
+		Mesh->SetVisibility(true);
+		Shards.Add(S);
+		++ShardsThrown;
+	}
+}
+
+void UVLSiege::LandSeen(const FVector& At, float Big, const FVector& Way)
+{
+	ShotWay = Way;
+	Land(At, nullptr, UVLBattle::Neutral, 0.f, 1.f, false, nullptr, true, Big);
+	ShotWay = FVector::ZeroVector;
+}
+
+void UVLSiege::TickShards(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	// ---- the flashes: up in a twentieth of a second, down in half a second
+	for (int32 i = Flashes.Num() - 1; i >= 0; --i)
+	{
+		FFlash& F = Flashes[i];
+		F.Age += DeltaSeconds;
+		UPointLightComponent* Lamp = F.Lamp.Get();
+		const float Rise = 0.045f, Fall = 0.16f;
+		if (!Lamp || F.Age > 0.8f)
+		{
+			if (Lamp)
+			{
+				Lamp->SetVisibility(false);
+				FreeFlashes.Add(Lamp);
+			}
+			Flashes.RemoveAt(i);
+			continue;
+		}
+		Lamp->SetIntensity(F.Peak * (F.Age < Rise ? F.Age / Rise : FMath::Exp(-(F.Age - Rise) / Fall)));
+	}
+	if (Shards.Num() == 0 || !World)
+	{
+		return;
+	}
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	UVLNinja* Ninja = UVLNinja::Get(this);
+	Ninja = Ninja && Ninja->IsOn() ? Ninja : nullptr;
+	const float Gravity = 1500.f, Fade = 0.7f;
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(VLShard), false);
+	for (int32 i = Shards.Num() - 1; i >= 0; --i)
+	{
+		FShard& S = Shards[i];
+		S.Age += DeltaSeconds;
+		UStaticMeshComponent* Mesh = S.Mesh.Get();
+		if (!Mesh || S.Age >= S.Life)
+		{
+			SnuffFire(S.Flame);
+			if (Mesh)
+			{
+				Mesh->SetVisibility(false);
+				FreeShards.Add(Mesh);
+			}
+			Shards.RemoveAtSwap(i);
+			continue;
+		}
+		if (!S.bRest)
+		{
+			S.Velocity.Z -= Gravity * Dt;
+			const FVector Step = S.Velocity * Dt;
+			const FVector Along = Step.GetSafeNormal(UE_SMALL_NUMBER, FVector::DownVector);
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, S.At, S.At + Step + Along * S.Radius, ECC_Visibility, Query) && Hit.bBlockingHit && !Hit.bStartPenetrating)
+			{
+				// it strikes: a third of its speed back off the surface, half of what it had along it, its spin the roll
+				const FVector Nrm = Hit.ImpactNormal;
+				const float Into = float(FVector::DotProduct(S.Velocity, Nrm));
+				S.At = Hit.ImpactPoint + Nrm * S.Radius;
+				if (Into < 0.f)
+				{
+					const FVector Slide = S.Velocity - Nrm * Into;
+					S.Velocity = Slide * 0.5f - Nrm * (Into * 0.3f);
+					S.SpinAxis = FVector::CrossProduct(Nrm, Slide).GetSafeNormal(UE_SMALL_NUMBER, S.SpinAxis);
+					S.SpinRate = FMath::Min(S.SpinRate * 0.6f, float(Slide.Size()) / FMath::Max(S.Radius, 4.f) * 57.3f);
+					++S.Bounces;
+					if (S.Bounces >= 3 || (Nrm.Z > 0.5f && S.Velocity.SizeSquared() < FMath::Square(150.f)))
+					{
+						S.bRest = true;
+						S.Velocity = FVector::ZeroVector;
+					}
+				}
+			}
+			else
+			{
+				S.At += Step;
+			}
+			S.Turn = (FQuat(S.SpinAxis, FMath::DegreesToRadians(S.SpinRate * Dt)) * S.Turn).GetNormalized();
+			// (into the water: it is out, and gone under)
+			if (Grid && Grid->WaterLevelAt(S.At) > float(S.At.Z) + S.Radius)
+			{
+				S.Life = FMath::Min(S.Life, S.Age + 0.05f);
+			}
+		}
+		// it burns away over its last moments
+		const float Left = FMath::Clamp((S.Life - S.Age) / Fade, 0.f, 1.f);
+		Mesh->SetWorldTransform(FTransform(S.Turn, S.At - FVector(0.f, 0.f, S.Radius * 0.6f * (1.f - Left)), FVector(S.Scale * FMath::Sqrt(Left))));
+		if (S.Flame != 0)
+		{
+			if (Left < 1.f)
+			{
+				SnuffFire(S.Flame);
+			}
+			else
+			{
+				MoveFire(S.Flame, S.At + FVector(0.f, 0.f, S.Radius * 0.5f), true);
+			}
+		}
+		// (the second-generation maps: fire streams off each piece into the fireball's blaze, while it is inside it)
+		if (Ninja && Left >= 1.f && S.Age < 1.6f)
+		{
+			Ninja->Point(S.At, S.Velocity * -0.1f + FVector(0.f, 0.f, 110.f), GetDefault<UVLNinjaSettings>()->FlamePointSize * 0.8f);
+		}
+	}
 }
 
 void UVLSiege::Launch(AVLKing* By, const FVector& From, const FVector& To, bool bReal, int32 Fire, bool bForce)
@@ -1867,9 +2178,12 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 	}
 	Blast = B;
 	// the blast, seen and heard
-	Puff(At, FMath::RoundToInt(26.f * FMath::Min(Big, 2.f)), 1.5f * Big);
+	// (the earth's own grey dust: less of it, and no wider than it was, under a shot that breaks apart: that one's dust is the fire's)
+	const bool bShatters = CVarShatter.GetValueOnGameThread() != 0;
+	Puff(At, FMath::RoundToInt((bShatters ? 8.f : 26.f) * FMath::Min(Big, 2.f)), (bShatters ? 1.f : 1.5f) * FMath::Min(Big, 2.2f));
 	const FVector Seen = UVLDestruction::StoneHit(this, bOnBuilding ? (bForce ? Battle->AnyBuildingAt(At, VLRules::CatapultBuildingReach) : Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach)) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
 	Fireball(bOnBuilding ? Seen : At, Big);          // the burning shot bursts: a ball of fire and its smoke (on a building: on its roof or wall top)
+	Shatter(bOnBuilding ? Seen : At, FVector::UpVector, ShotWay, Big);       // ... and breaks apart: its burning pieces, the red fire dust, the flash
 	Battle->PlayAt(TEXT("S_BuildingHit"), At, bOnBuilding ? 0.95f : 0.7f, 9000.f, 0.05f);
 	Battle->PlayAt(TEXT("S_TargetThunk"), At, 0.6f, 6000.f, 0.05f);
 	if (SiegeLog())
@@ -1937,9 +2251,13 @@ void UVLSiege::Tick(float DeltaSeconds)
 			{
 				Trail->Deactivate();        // (it destroys itself once its last puff is gone)
 			}
+			// (the way it comes down: its pieces fly on with it, UVLSiege::Shatter)
+			ShotWay = ((Done.To - Done.From) - FVector(0.f, 0.f, Done.Apex * 4.f)) / FMath::Max(Done.Flight, 0.05f);
 			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal, Done.Credit.Get(), Done.bSpareFriends, Done.Big, Done.bForce);
 		}
 	}
+	ShotWay = FVector::ZeroVector;
+	TickShards(DeltaSeconds);
 	if (Dust && World->GetTimeSeconds() < DustUntil)
 	{
 		Dust->Advance(DeltaSeconds);
@@ -2016,7 +2334,7 @@ void UVLSiege::Tick(float DeltaSeconds)
 namespace
 {
 	FAutoConsoleCommandWithWorldAndArgs CmdCatapult(TEXT("vl.Catapult"),
-		TEXT("vl.Catapult: every catapult and what it is doing. vl.Catapult fire X Y [name]: the catapult named (else the first of the selection, else the first there is) throws at that spot of the ground. vl.Catapult stop [name]"),
+		TEXT("vl.Catapult: every catapult and what it is doing. vl.Catapult fire X Y [name]: the catapult named (else the first of the selection, else the first there is) throws at that spot of the ground. vl.Catapult stop [name]. vl.Catapult land X Y Z [big]: a shot lands at that point, seen only (the tower's boulder unless big is 1)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLBattle* Battle = UVLBattle::Get(World);
@@ -2032,6 +2350,18 @@ namespace
 				{
 					All.Add(U);
 				}
+			}
+			if (Args.Num() >= 4 && Args[0].Equals(TEXT("land"), ESearchCase::IgnoreCase))
+			{
+				// a shot lands there, seen only: the blast, the pieces, the fire dust, the flash (big: the tower's boulder unless 1)
+				if (UVLSiege* Siege = UVLSiege::Get(World))
+				{
+					const FVector Spot(FCString::Atof(*Args[1]), FCString::Atof(*Args[2]), FCString::Atof(*Args[3]));
+					const float Big = Args.Num() >= 5 ? FCString::Atof(*Args[4]) : VLRules::CatTowerBig;
+					Siege->LandSeen(Spot, Big, FVector(900.f, 300.f, -1400.f));
+					UE_LOG(LogSovereignRealms, Log, TEXT("vl.Catapult: a shot (big %.1f) lands at %s: %d piece(s) in the air"), Big, *Spot.ToCompactString(), Siege->NumShards());
+				}
+				return;
 			}
 			const bool bFire = Args.Num() >= 3 && Args[0].Equals(TEXT("fire"), ESearchCase::IgnoreCase);
 			const bool bStop = Args.Num() >= 1 && Args[0].Equals(TEXT("stop"), ESearchCase::IgnoreCase);
@@ -2091,6 +2421,10 @@ namespace
 			{
 				UE_LOG(LogSovereignRealms, Log, TEXT("the fire: %d flame(s) alive, %d fluid simulation(s) of at most %d; since the map opened %d fluid, %d sprite"), Siege->NumFires(), Siege->NumFluids(),
 					CVarFluids.GetValueOnGameThread(), Siege->FluidShown, Siege->LiteShown);
+			}
+			if (Siege)
+			{
+				UE_LOG(LogSovereignRealms, Log, TEXT("the bursts: %d shot(s) broke apart since the map opened, %d piece(s) thrown, %d alive now"), Siege->Shattered, Siege->ShardsThrown, Siege->NumShards());
 			}
 			const UVLSiege::FBlast Last = Siege ? Siege->LastBlast() : UVLSiege::FBlast();
 			UE_LOG(LogSovereignRealms, Log, TEXT("%d catapult(s), %d stone(s) in the air; the last blast at %s, %.1f s ago: %d foe(s), %d friend(s), %d building(s), %.0f damage"), All.Num(), Siege ? Siege->NumInFlight() : 0,

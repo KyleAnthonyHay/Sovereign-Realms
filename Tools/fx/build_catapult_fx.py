@@ -37,6 +37,20 @@ what always goes with one:
   NS_Cat_Trail        every shot in the air: a thin trail of soot and a few embers falling behind it
   NS_Cat_Blast        the blast as sprites: sheets of flame, soot, sparks (in place of NS_Cat_FluidBlast)
   NS_Cat_Sparks       sparks and embers thrown out of a fluid blast
+
+THE SHOT BREAKS APART (the owner, 2026-12-10: "break apart into red fire dust ... when it collides"; UVLSiege::Shatter,
+VLCatapult.h "THE SHOT BREAKS APART"): one burst where a burning shot lands, with the pieces the game throws:
+
+  NS_Cat_Shatter      the tower's boulder: the FIRE DUST, puffs of red-orange dust that glow as they burst out low
+                      over the ground and roll (MI_Cat_FireDust: the library's smoke with a strong FireGlow, so each
+                      puff glows while it is young and is red dust as it ages); a bloom of it up through the middle;
+                      a deeper red dust that hangs after it and dark smoke that rises off it; cinders (small glowing
+                      cubes, the dust's grains: the solid part stays blocky) and sparks thrown wide; embers that drift
+                      for some seconds as it settles. (No flame of its own: the blast's fireball is NS_Cat_Blast or the
+                      fluids', as before; a first recipe's sheets of flame hid the dust)
+  NS_Cat_ShatterSmall the catapult's smaller shot: the same at about half the size
+  MI_Cat_FireDust     /Game/FX/catapult: an instance of /Game/FX/vfx/M_FX_Smoke, FireGlow (6.0, 0.6, 0.06): red, not the
+                      orange of a flame (a first glow with twice the green read as one more fireball)
 """
 import importlib.util
 import json
@@ -102,6 +116,55 @@ SPRITES = {
           drag=1.1, grow=fx.SOLID, fade=fx.GLINT, turn=False)]),
 }
 
+
+# ------------------------------------------------------------------------------------------------ the shot breaks apart
+FIRE_DUST_MAT = DIR + "/MI_Cat_FireDust.MI_Cat_FireDust"
+fx.SORTED.add(FIRE_DUST_MAT)
+RED_DUST = (0.80, 0.085, 0.02)          # the fire dust under its glow: a hot red (unlit: its red is at the white point; more green was orange)
+DARK_DUST = (0.30, 0.055, 0.025)        # ... and the dust that hangs after it: a deep ember red
+CINDER = (5.0, 1.15, 0.12)              # a cinder: a glowing grain (M_FX_CubeGlow: unlit, this times its brightness)
+BLOOM = [(0.0, 0.3), (0.12, 0.85), (1.0, 1.75)]                         # it bursts out fast and goes on rolling
+DUST_FADE = [(0.0, 0.0), (0.04, 0.9), (0.4, 0.62), (1.0, 0.0)]
+LATE = [(0.0, 0.0), (0.14, 0.0), (0.36, 0.55), (0.65, 0.38), (1.0, 0.0)]  # what comes after the glow: nothing at first
+DRIFT = [(0.0, 0.0), (0.05, 1.0), (0.6, 0.9), (1.0, 0.0)]                 # an ember that drifts: bright most of its time
+
+
+def fire_dust_material():
+    """The fire dust's material: the library's smoke, glowing while a puff is young (its FireGlow)."""
+    mel = unreal.MaterialEditingLibrary
+    path = DIR + "/MI_Cat_FireDust"
+    mi = eal.load_asset(path) if eal.does_asset_exist(path) else unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        "MI_Cat_FireDust", DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, eal.load_asset(fx.SMOKE_MAT.split(".")[0]))
+    mel.set_material_instance_vector_parameter_value(mi, "FireGlow", unreal.LinearColor(6.0, 0.6, 0.06, 0.0))
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi, False)
+    print("MI_Cat_FireDust built")
+
+
+def shatter(k):
+    """The burst of a burning shot that breaks apart; k: its size (1: the tower's boulder)."""
+    n = lambda count: max(2, int(round(count * (0.55 + 0.45 * k))))
+    return [
+        S("FireDust", FIRE_DUST_MAT, count=n(24), life=(1.1, 1.9), color=RED_DUST, value=(0.7, 1.0), size=(160 * k, 280 * k), radius=110 * k, flat=0.2, cone=86,
+          speed=(460 * k, 1150 * k), gravity=(0, 0, 26), drag=2.6, grow=BLOOM, fade=DUST_FADE),
+        S("FireBloom", FIRE_DUST_MAT, count=n(10), life=(1.0, 1.6), color=RED_DUST, value=(0.8, 1.0), size=(150 * k, 250 * k), radius=70 * k, flat=0.5, cone=38,
+          speed=(300 * k, 820 * k), gravity=(0, 0, 60), drag=2.2, grow=BLOOM, fade=DUST_FADE),
+        S("RedDust", fx.SMOKE_MAT, count=n(14), life=(2.0, 3.2), color=DARK_DUST, value=(0.7, 1.0), size=(180 * k, 310 * k), radius=170 * k, flat=0.2, cone=84,
+          speed=(280 * k, 800 * k), gravity=(0, 0, -12), drag=2.4, grow=fx.SWELL, fade=LATE),
+        S("Smoke", fx.SMOKE_FIRE, count=n(9), life=(2.8, 4.4), color=SOOT, value=(0.7, 1.0), size=(190 * k, 320 * k), radius=150 * k, flat=0.3, cone=50,
+          speed=(60 * k, 220 * k), gravity=(30, 10, 72), drag=1.2, grow=fx.BILLOW, fade=LATE),
+        fx.E("Cinders", count=n(26), life=(0.8, 1.6), color=CINDER, value=(0.5, 1.0), size=(5 + 2 * k, 9 + 5 * k), radius=50 * k, flat=0.4, cone=68,
+             speed=(450 * k, 1150 * k), drag=0.5, spin=3.0, curve=fx.HOLD, material=fx.GLOW),
+        S("Sparks", fx.SPARK, count=n(30), life=(0.5, 1.1), color=fx.EMBER, value=(0.5, 1.0), stretch=(3.0, 12, 30), radius=40 * k, cone=80,
+          speed=(500 * k, 1300 * k), gravity=(0, 0, -600), drag=1.0, grow=fx.SOLID, fade=fx.GLINT, turn=False),
+        S("Embers", fx.SPARK, count=n(36), life=(2.2, 4.2), color=fx.EMBER, value=(0.4, 1.0), size=(5, 10), radius=220 * k, flat=0.4, cone=60,
+          speed=(60 * k, 380 * k), gravity=(35, 12, 26), drag=1.4, grow=fx.SOLID, fade=DRIFT, turn=False)]
+
+
+SPRITES["NS_Cat_Shatter"] = ((1400, 200, 1300), shatter(1.0))
+SPRITES["NS_Cat_ShatterSmall"] = ((900, 150, 900), shatter(0.55))
+
 # ------------------------------------------------------------------------------------------------ the fluids
 FLOAT = "/Script/Niagara.NiagaraFloat"
 GAS = "/NiagaraFluids/Templates/Gas/3D/Systems/"
@@ -152,6 +215,7 @@ def build_fluid(name):
 
 made = []
 if "sprites" in PARTS:
+    fire_dust_material()
     fx.SYSTEMS = SPRITES
     for name in SPRITES:
         if exists(name):

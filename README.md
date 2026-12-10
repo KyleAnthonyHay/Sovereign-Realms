@@ -3387,10 +3387,30 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
   coals `MI_Cat_ember`), the man the troops'. The old model (`Tools/blender/assets/catapult.py`, `SM_Catapult*` in
   `/Game/Voxel/Troops/Catapult`, `SM_CatapultStone`) is no longer used by the unit; the Siege Workshop's mesh still
   shows it in its yard until that mesh is built again.
+- **The shot breaks apart** (the owner, 2026-12-10: "The meteor ball ... should break apart into red fire dust or
+  something when it collides with a building or whatever it collides with"; `UVLSiege::Shatter`, called by `Land`
+  in each game of a match, for the catapult's shot as for the Catapult Tower's boulder; the look only: the blast's
+  damage and what catches fire are unchanged). The ball is gone and **its burning pieces fly**: blocky lumps of the
+  pitch-black stone with coals glowing on them (`/Game/Units/CatapultTower/SM_CatTower_Frag1..5`, made with the
+  boulder by `Tools/units/catapult_tower_engine.py`; 11 from a boulder, 6 smaller ones from a catapult's shot),
+  thrown out and up and on along the shot's way, tumbling, bouncing off the ground, a roof or a wall, lying a
+  moment and burning away (`vl.Catapult.ShardSeconds`, 2.6; at most `vl.Catapult.Shards`, 48, alive). The biggest
+  carry a flame. They are moved by `UVLSiege` itself with a trace a frame each: no physics bodies, nothing of the
+  buildings' budget. **The fire dust** is `NS_Cat_Shatter` (`NS_Cat_ShatterSmall` for the catapult;
+  `Tools/fx/build_catapult_fx.py`): puffs that glow red-orange as they burst out low and roll (`MI_Cat_FireDust`:
+  the library's smoke with a strong `FireGlow`, so a puff glows while it is young and is deep red dust, then dark,
+  as it ages), a bloom of it up through the middle, cinders (small glowing cubes: what is solid stays blocky) and
+  sparks, then dark smoke rising off it and embers drifting for some seconds. On the second-generation maps
+  FluidNinja's dust of the same blow is the fire's red too and rolls with it (`UVLNinja::FireDust`), and fire
+  streams off the pieces into the fireball's blaze. **The flash** is one lamp for half a second in the fluid
+  fires' amber (1, 0.66, 0.36: `vl.DN.Set FluidFireG | FluidFireB`; its strength `vl.DN.Set ShotFlash`, 1400
+  candelas, `ShotFlashDay` 0.55 of it by day; `vl.Catapult.Flash` scales it), four metres over the point, no shadows, three at once at most. The earth's own grey dust under the blow is a third of what it was: the dust is the fire's.
+  `vl.Catapult.Shatter 0` is the look of before. `Tools/catapult_burst_probe.py` takes its pictures.
 - **Console**: `vl.Catapult` (every catapult and what it is doing, its crewman's hands, the fire's budget, the last
   blast), `vl.Catapult fire X Y [name]` (throw at that spot), `vl.Catapult stop [name]`, `vl.Catapult.Log 1`,
   `vl.Catapult.Fluids` / `.FluidDistance` / `.FxDistance` / `.FireScale` / `.BlastScale` / `.BlastSeconds` /
-  `.Smoke` / `.Burn` / `.Crew`, `vl.Build workshop X Y [enemy] [near]`, `vl.Spawn Catapult X Y [n]`. The Test World
+  `.Smoke` / `.Burn` / `.Crew` / `.Shatter` / `.Shards` / `.ShardSeconds` / `.Flash`, `vl.Catapult land X Y Z [big]`
+  (a shot lands there, seen only), `vl.Build workshop X Y [enemy] [near]`, `vl.Spawn Catapult X Y [n]`. The Test World
   gives each side a workshop and two catapults. `Tools/catapult_probe.py` takes the pictures of the cycle, the
   close-ups of his hands, and measures the cost.
 
@@ -3411,6 +3431,8 @@ a watch tower of its stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (li
 `Tools/catapult_tower_probe.py`.
 
 **Remade 2026-12-09 (the owner: "its own integrated catapult", "the ball ... much bigger"):** the engine is no longer the mobile catapult's rig. It is its own big torsion engine on a turntable let into the deck (`Tools/units/catapult_tower_engine.py` -> `/Game/Units/CatapultTower/SM_CatTower_*`, rig `DA_CatapultTower`), run and posed by its own component, `UVLTowerCatapult` (`VLCatapultTower.*`): the arm rests raised with a burning boulder, is wound down to its catch when there is a mark (2 s), thrown, and reloaded in 9 s (wind down, a boulder carried from the cradle to the bucket, the arm let up): a shot every 11 s. The crewman is 1.25 times a troop (`CrewScale`), his hands solved in the world. The boulder (`SM_CatTower_Boulder`) is 2.2 times a catapult shot across (`VLRules::CatTowerBig`: mesh, fluid fire, trail, fireball, light) and its blast 6 m wide, full within 2.4 m (`CatTowerSplash`, `CatTowerCore`); the damage at its middle is still 150.
+
+**The boulder bigger, 2026-12-10 (the owner: "the ball should be a little bigger too, which means you might have to adjust the catapult size or the catapult cup size where that cannonball rests"):** the boulder is 1.33 m across (0.95 before: 1.4 times; `BOULDER` in `Tools/units/catapult_tower_engine.py`), in the bucket, in the crewman's arms, in the cradle and in the air, and its fire, trail and fireball are 3.0 times a catapult shot's (`VLRules::CatTowerBig`, 2.2 before). **No gameplay number changed**: the blast is still 6 m wide and full within 2.4 m, 150 at its middle, a shot every 11 s. The engine was fitted to it: the bucket is 1.6 m wide (1.12 before) with a deeper second ring of boards, an iron band along its rim and a timber yoke under its floor, so the boulder lies in it to a third of its height; the arm is 3.15 m from the drum's axis to the bucket's middle (2.95; `ArmReach` 315) with the rope's tie at 2.05 m; the release lever stands 22 cm further out on the sill, clear of the wider bucket's sweep; the cradle is one square box of 1.5 m on two skids outside the right sill, holding ONE boulder (a rig part of its own, `PileStone`), which is the one the crewman takes: the cradle is empty while he carries it and the next is there when he is back at the crank. With the arm wound down the bucket's far corner is 3.33 m from the deck's middle (the deck is clear to 3.40 m, the parapet at 3.63 m). The boulder breaks apart where it lands: *The shot breaks apart*, above.
 
 ## The water's depth (`UVLWaterLook`, `VLWaterLook.*`; `M_VoxWater`)
 

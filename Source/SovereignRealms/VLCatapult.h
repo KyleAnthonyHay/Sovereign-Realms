@@ -11,6 +11,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UPointLightComponent;
 class UVLFootDust;
 struct FVLBuildingState;
 
@@ -323,6 +324,34 @@ public:
 	/** bForce: an attack-ground shot: a building of its own side's it lands in or beside takes it too (never its troops). */
 	float Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit = nullptr, bool bSpareFriends = false, float Big = 1.f, bool bForce = false);
 	int32 NumInFlight() const { return Shots.Num(); }
+
+	// ---- THE SHOT BREAKS APART (the owner, 2026-12-10: "The meteor ball that comes out of that tower ... should break
+	// apart into red fire dust or something when it collides with a building or whatever it collides with"). Where a
+	// burning shot lands, on a building, the ground, a wall, a ship or among troops (Land, in each game of a match;
+	// it is the look only: the blast's damage and what catches fire are as before), the catapult's shot as the tower's:
+	//   the pieces     the ball is gone and its burning pieces fly: blocky lumps of the pitch-black stone with coals
+	//                  glowing on them (/Game/Units/CatapultTower/SM_CatTower_Frag1..5: Tools/units/catapult_tower_engine.py;
+	//                  a catapult's smaller shot throws fewer and smaller), out and up from the point and on along the
+	//                  shot's way, tumbling; they strike the ground, a roof or a wall, bounce, lie a moment and burn
+	//                  away. The biggest carry a flame (NS_Cat_Flame); on the second-generation maps fire streams off
+	//                  all of them into the fireball's blaze. They are moved here, a trace a frame each (no physics
+	//                  bodies, no budget of the buildings'): at most vl.Catapult.Shards alive (48), each for about
+	//                  vl.Catapult.ShardSeconds (2.6)
+	//   the fire dust  NS_Cat_Shatter (the catapult's: NS_Cat_ShatterSmall; Tools/fx/build_catapult_fx.py): glowing
+	//                  red-orange dust that blooms and rolls out low, cinders (small glowing cubes) and sparks thrown
+	//                  with it, then dark smoke rising off it and embers drifting. On the second-generation maps
+	//                  FluidNinja's dust of the blow is the fire's red too and rolls with it (UVLNinja::FireDust),
+	//                  under the fireball that was there before
+	//   the flash      one bright light for half a second, the fluid fires' warm amber (1, 0.66, 0.36: vl.DN.Set
+	//                  FluidFireG | FluidFireB), strong enough to light the ground and the walls round the blow by
+	//                  day (vl.Catapult.Flash scales it; 0: none)
+	// vl.Catapult.Shatter 0: none of it (the look of before). Console: vl.Catapult land X Y Z [big]
+	/** The burst at a point (Land calls it). Way: the way the shot was going (zero: straight down). */
+	void Shatter(const FVector& At, const FVector& Normal, const FVector& Way, float Big);
+	/** A shot lands at a point, seen only (no damage): the whole blast as a tower's (Big > 1) or a catapult's (tests). */
+	void LandSeen(const FVector& At, float Big, const FVector& Way = FVector::ZeroVector);
+	int32 NumShards() const { return Shards.Num(); }
+	int32 Shattered = 0, ShardsThrown = 0;      // since the map opened (vl.Catapult)
 	/** For the HUD and the tests: the last blast (where, when, how many units and buildings it hurt). */
 	struct FBlast
 	{
@@ -364,7 +393,7 @@ private:
 	FBlast Blast;
 	void Puff(const FVector& At, int32 Count, float Scale);
 
-	enum { FxFluidFire, FxFluidBlast, FxFlame, FxBlast, FxTrail, FxSparks, FxCount };
+	enum { FxFluidFire, FxFluidBlast, FxFlame, FxBlast, FxTrail, FxSparks, FxShatter, FxShatterSmall, FxCount };
 	struct FFire
 	{
 		int32 Handle = 0;
@@ -394,9 +423,41 @@ private:
 		float Age = 0.f;
 	};
 	TArray<FBlastFx> Blasts;
+	/** A burning piece of a shot that broke apart (Shatter). */
+	struct FShard
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Mesh;
+		FVector At = FVector::ZeroVector;
+		FVector Velocity = FVector::ZeroVector;
+		FQuat Turn = FQuat::Identity;
+		FVector SpinAxis = FVector::RightVector;
+		float SpinRate = 300.f;         // degrees a second
+		float Age = 0.f;
+		float Life = 2.6f;
+		float Scale = 1.f;
+		float Radius = 20.f;            // cm: how far its middle stays off what it strikes
+		int32 Bounces = 0;
+		bool bRest = false;
+		int32 Flame = 0;                // the flame it carries (a fire's handle; the biggest pieces)
+	};
+	TArray<FShard> Shards;
+	void TickShards(float DeltaSeconds);
+	/** A flame of sprites that goes with a piece (LightFire without the glow at the arm). */
+	int32 LightPiece(const FVector& At, float Big);
+	/** The blow's flash: a lamp of its own for each of the last few blows. */
+	struct FFlash
+	{
+		TWeakObjectPtr<UPointLightComponent> Lamp;
+		float Age = 0.f;
+		float Peak = 0.f;
+	};
+	TArray<FFlash> Flashes;
+	void Flash(const FVector& At, float Big);
+	void NeedHolder();
+	FVector ShotWay = FVector::ZeroVector;      // the way the shot that is landing was going (Tick sets it for Land)
 	int32 NextFire = 1;
 	UPROPERTY(Transient)
-	TObjectPtr<UNiagaraSystem> FxSystems[6];
+	TObjectPtr<UNiagaraSystem> FxSystems[FxCount];
 	bool bFxLooked[FxCount] = {};
 
 	UPROPERTY(Transient)
@@ -407,6 +468,13 @@ private:
 	TObjectPtr<UStaticMesh> StoneMesh;
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> BoulderMesh;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> ShardMeshes;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> FreeShards;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPointLightComponent>> FreeFlashes;
+	bool bShardsLooked = false;
 	float DustUntil = 0.f;
 	bool bMeshLooked = false;
 };

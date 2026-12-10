@@ -1,24 +1,25 @@
 {
  "name": "SM_CatTower_Arm",
- "quads": 306,
+ "quads": 348,
  "slots": [
   "metal",
   "plank",
   "rope",
   "stone_dark",
-  "wood"
+  "wood",
+  "wood_dark"
  ],
  "collision": "none",
  "bounds": [
   [
-   -0.63,
+   -0.87,
    -0.815,
    -0.39
   ],
   [
-   0.63,
-   3.555,
-   0.46
+   0.87,
+   3.995,
+   0.605
   ]
  ],
  "lights": [],

@@ -52,6 +52,9 @@ FOAM_MAT, RING_MAT = WATER_DIR + "/M_Water_Foam.M_Water_Foam", WATER_DIR + "/MI_
 WAKE_MAT = WATER_DIR + "/M_Water_Wake.M_Water_Wake"
 WATER_TYPE = WATER_DIR + "/FXT_Water.FXT_Water"
 RANDOM_VECTOR = "/Niagara/DynamicInputs/UniformRange/V2/RandomRangeVector.RandomRangeVector"
+# the sprite materials that are smoke (translucent puffs: drawn back to front). A caller with a smoke material of its
+# own adds it here (Tools/fx/build_catapult_fx.py: the fire dust)
+SORTED = {SMOKE_MAT, SMOKE_FIRE, MIST_MAT}
 
 # colours (linear). The cubes' are dark on purpose: the maps are exposed for their dark textures, and a cube of albedo
 # 0.7 in the sun comes out pure white. The sprites are unlit: their colour is what is seen (times the puff's shading)
@@ -507,7 +510,7 @@ def build_sprites(system, spec):
     curve_input(e, PU, "ScaleColor", ["Scale Alpha", "FloatCurve"], spec["fade"])
     curve_input(e, PU, "ScaleSpriteSize", ["Scale Factor", "Value", "FloatCurve"], spec["grow"])
     # ---- drawn with one of the soft materials; a spark along its velocity
-    props = {"Material": {"refPath": spec["material"]}, "bCastShadows": False, "SortMode": "ViewDepth" if spec["material"] in (SMOKE_MAT, SMOKE_FIRE, MIST_MAT) else "None"}
+    props = {"Material": {"refPath": spec["material"]}, "bCastShadows": False, "SortMode": "ViewDepth" if spec["material"] in SORTED else "None"}
     if spec["stretch"] or spec.get("upright"):
         props["Alignment"] = "VelocityAligned"
     tool("SetRendererData", rendererRef={"system": system, "emitterName": e.name, "rendererIndex": 0}, rendererData={"propertyValues": json.dumps(props)})

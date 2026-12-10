@@ -1,0 +1,23 @@
+{
+ "name": "SM_CatTower_Frag1",
+ "quads": 48,
+ "slots": [
+  "ember",
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.352,
+   -0.288,
+   -0.272
+  ],
+  [
+   0.392,
+   0.372,
+   0.34
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

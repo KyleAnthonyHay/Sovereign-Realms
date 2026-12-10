@@ -326,6 +326,11 @@ public:
 	void Trail(uint32 Key, const FVector& At, const FVector& Velocity);
 	/** A burning shot bursts at a place: a ball of fluid flame there, and its light. */
 	void Fireball(const FVector& At, float Big = 1.f);
+	/** A burning shot breaks apart there (UVLSiege::Shatter; the owner, 10 Dec 2026: "break apart into red fire dust"):
+	 *  the dust of that blow is the fire's glowing red, dark red-brown smoke where it thins, and more of it rolls out
+	 *  low over the surface. The stone's own dust of the same blow (Impact) is in the same simulation and takes the
+	 *  colour with it. False: none shown (off, over the budget). */
+	bool FireDust(const FVector& At, const FVector& Normal, float Big = 1.f);
 	/** A blaze put somewhere for some seconds, to be fed with Point (the flames off a burning building's falling
 	 *  fragments). bLight: with a light of its own. Returns its handle (0: none free). */
 	int32 Blaze(const FVector& Middle, float Seconds, bool bLight = true);
@@ -511,7 +516,7 @@ private:
 	};
 	TArray<FEmber> Embers;
 	int32 NumFluidLights() const { return Trails.Num() + BlazeLights.Num(); }
-	int32 TrailsStarted = 0, Fireballs = 0;
+	int32 TrailsStarted = 0, Fireballs = 0, FireDusts = 0;
 	void StopFall(FFallSetup& F);
 	int32 FallsStarted = 0;
 	TMap<uint32, FVector> ShipLast;      // where each ship was a frame ago (its way through the water)

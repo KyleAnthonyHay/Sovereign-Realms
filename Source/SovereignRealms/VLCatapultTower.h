@@ -21,9 +21,10 @@ struct FVLBuildingState;
  *                 to it on its table, the man winds the arm down to its catch (CatTowerWindUp), pulls the lever
  *   the throw     the arm flies up against the stop bar, the frame shudders, he starts back; the boulder goes where
  *                 the mark will be when it lands (UVLSiege::LaunchFor: CatTowerBig, the tower's side and credit)
- *   reloading     (CatTowerReload) he watches it go, winds the arm down, walks to the cradle at the front, takes a
- *                 boulder in both arms, carries it to the bucket and heaves it in, where it is lit; back at the crank
- *                 he lets the arm up to its rest
+ *   reloading     (CatTowerReload) he watches it go, winds the arm down, walks to the cradle at the front, takes the
+ *                 boulder that waits in it in both arms (the cradle is then empty), carries it to the bucket and
+ *                 heaves it in, where it is lit; back at the crank he lets the arm up to its rest, and the next
+ *                 boulder is in the cradle
  *   multiplayer   the host writes the phase, the shots' count and the mark into the tower's FVLBuildingState
  *                 (EngineNet, EngineAim: replicated, FVLNetBuilding); the joining game's engine follows them
  *   the tower falls   the arm, the crank and the lever are thrown off as rigid bodies, the rest and the man come
@@ -56,12 +57,12 @@ public:
 	static constexpr float ArmRest = 28.f;
 	static constexpr float ArmCocked = -24.f;
 	static constexpr float ArmLoosed = 78.f;
-	static constexpr float ArmReach = 295.f;
+	static constexpr float ArmReach = 315.f;
 	static constexpr float RopeLength = 100.f;
 	static constexpr float LooseSeconds = 0.18f;
 	static constexpr float CrankTurns = 5.f;            // from the top of its swing down to its catch
 	static constexpr float CrewScale = 1.25f;
-	static constexpr float BoulderHalf = 46.f;          // where his hands take a boulder, from its middle
+	static constexpr float BoulderHalf = 62.f;          // where his hands take a boulder, from its middle (the boulder is 1.33 m across)
 	// the reload, as shares of CatTowerReload
 	static constexpr float WindFrom = 0.06f;            // he watches the boulder go, then winds the arm down
 	static constexpr float WindTo = 0.34f;
@@ -94,6 +95,8 @@ private:
 	bool bRigFound = false;
 	int32 ChassisNode = -1, ArmNode = -1, StoneNode = -1, EmbersNode = -1, BucketNode = -1, RopeNode = -1, RopeTieNode = -1, CrankNode = -1, CrankGripNode = -1;
 	int32 LeverNode = -1, LeverGripNode = -1, PileNode = -1, ShotNode = -1;
+	int32 PileStoneNode = -1;           // the boulder waiting in the cradle: the one he takes
+	float PileShow = 1.f;               // how much of it is there (0: it is in his arms, or thrown and the next not yet up)
 	FVector ArmPivot = FVector::ZeroVector;
 	float ArmAngle = ArmRest, LeverAngle = -14.f;
 	float Rock = 0.f, RockRate = 0.f;

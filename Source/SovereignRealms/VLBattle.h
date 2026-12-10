@@ -319,7 +319,7 @@ namespace VLRules
 	// (6 m; the catapult's 3.75), in full within CatTowerCore (2.4 m; 1.5), 35% at the rim, a foe's building within
 	// CatTowerBuildingReach. The damage at its middle stays the catapult's 150: one foe alone takes 150 every 11 s
 	// (13.6 a second, as before the boulder grew); a block of troops loses far more of itself to each one.
-	constexpr float CatTowerBig = 2.2f;
+	constexpr float CatTowerBig = 3.0f;              // (2.2 until 2026-12-10: the boulder grew from 0.95 m to 1.33 m across, "the ball should be a little bigger")
 	constexpr float CatTowerSplash = 600.f;
 	constexpr float CatTowerCore = 240.f;
 	constexpr float CatTowerBuildingReach = 240.f;

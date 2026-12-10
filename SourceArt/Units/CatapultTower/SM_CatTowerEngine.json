@@ -63,8 +63,8 @@
    "mesh": "",
    "pivot": [
     0.0,
-    2.5,
-    2.865
+    2.7,
+    3.055
    ],
    "parent": "Arm"
   },
@@ -72,7 +72,7 @@
    "mesh": "",
    "pivot": [
     0.0,
-    1.7,
+    1.6,
     2.2
    ],
    "parent": "Arm"
@@ -107,7 +107,7 @@
   "Lever": {
    "mesh": "SM_CatTower_Lever",
    "pivot": [
-    -0.78,
+    -1.0,
     1.9,
     0.54
    ],
@@ -116,7 +116,7 @@
   "LeverGrip": {
    "mesh": "",
    "pivot": [
-    -0.78,
+    -1.0,
     1.9,
     1.39
    ],
@@ -125,9 +125,18 @@
   "Pile": {
    "mesh": "",
    "pivot": [
-    -1.25,
-    -0.98,
-    0.755
+    -1.95,
+    -0.95,
+    0.945
+   ],
+   "parent": "Chassis"
+  },
+  "PileStone": {
+   "mesh": "SM_CatTower_PileStone",
+   "pivot": [
+    -1.95,
+    -0.95,
+    0.945
    ],
    "parent": "Chassis"
   },
@@ -144,7 +153,7 @@
    "mesh": "",
    "pivot": [
     -1.95,
-    -0.62,
+    0.28,
     0.0
    ],
    "parent": ""
@@ -161,9 +170,9 @@
   "Shot": {
    "mesh": "SM_CatTower_Shot",
    "pivot": [
-    -1.25,
-    -0.98,
-    0.755
+    -1.95,
+    -0.95,
+    0.945
    ],
    "parent": ""
   }
@@ -172,14 +181,21 @@
   "rest": 28.0,
   "cocked": -24.0,
   "loosed": 78.0,
-  "reach": 2.95
+  "reach": 3.15
  },
  "rope": {
   "length": 1.0,
-  "on_arm": 2.15
+  "on_arm": 2.05
  },
  "crank_radius": 0.3,
- "boulder": 0.95,
+ "boulder": 1.33,
  "table_radius": 2.45,
- "shot": "SM_CatTower_Boulder"
+ "shot": "SM_CatTower_Boulder",
+ "fragments": [
+  "SM_CatTower_Frag1",
+  "SM_CatTower_Frag2",
+  "SM_CatTower_Frag3",
+  "SM_CatTower_Frag4",
+  "SM_CatTower_Frag5"
+ ]
 }

@@ -498,6 +498,7 @@ void UVLTowerCatapult::FindRig(AVLKing* Unit)
 	LeverGripNode = Unit->RigFind(TEXT("LeverGrip"));
 	PileNode = Unit->RigFind(TEXT("Pile"));
 	ShotNode = Unit->RigFind(TEXT("Shot"));
+	PileStoneNode = Unit->RigFind(TEXT("PileStone"));
 	for (const FVLPart& P : Data->Parts)
 	{
 		if (P.Name == TEXT("Arm"))
@@ -664,7 +665,8 @@ void UVLTowerCatapult::TendFire(AVLKing* Unit, float Dt, bool bLoad)
 	if (bWant && Fire == 0 && FireRetry <= 0.f)
 	{
 		bFireLite = bWantLite;
-		Fire = Siege->LightFire(BucketPoint(Unit), VLRules::CatTowerBig * (bFireLite ? 1.8f : 0.85f), bFireLite);
+		// (the flame in the bucket is as big as it was when the boulder was 0.95 m: more of the bigger boulder shows under it)
+		Fire = Siege->LightFire(BucketPoint(Unit), VLRules::CatTowerBig * (bFireLite ? 1.3f : 0.62f), bFireLite);
 		FireRetry = Fire != 0 ? 0.f : 2.f;
 	}
 	if (Fire != 0)
@@ -859,7 +861,7 @@ void UVLTowerCatapult::PoseCrew(AVLKing* Unit, float Dt, float T)
 	const FQuat FigQ = Fig.GetRotation();
 	const FVector Right = RootQ.GetRightVector();
 	FVector HandAt[2];
-	const FVector CarryAt = RootAt + RootQ.RotateVector(FVector(46.f, 0.f, 112.f - Drop) * S);      // the boulder he carries: before his chest
+	const FVector CarryAt = RootAt + RootQ.RotateVector(FVector(64.f, 0.f, 108.f - Drop) * S);      // the boulder he carries: before his chest
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const float Side = i == 0 ? -1.f : 1.f;
@@ -918,5 +920,13 @@ void UVLTowerCatapult::PoseCrew(AVLKing* Unit, float Dt, float T)
 	else
 	{
 		Unit->RigSetRelScale(ShotNode, FVector(0.001f));
+	}
+	// the boulder that waits in the cradle is the one he takes: out of the cradle from the moment it is in his arms,
+	// and the next one there once he is back at the crank (it comes up in a third of a second)
+	if (PileStoneNode >= 0)
+	{
+		const bool bTaken = !bBroken && Phase == EPhase::Reloading && T > PickFrom + 0.05f && T < RaiseFrom;
+		PileShow = bTaken ? 0.f : FMath::Min(1.f, PileShow + Dt / 0.35f);
+		Unit->RigSetRelScale(PileStoneNode, FVector(FMath::Max(0.001f, TowerSmooth(PileShow))));
 	}
 }

@@ -10,7 +10,7 @@ VL_TOOLS: the folder of the Tools to run the other importers from (a code-only w
 
   SM_CatapultTower.gltf        -> /Game/Voxel/Meshes/SM_CatapultTower         (Tools/ue/import_assets.py)
   SM_CatapultTower_Brk*.gltf   -> /Game/FX/vfx/Break                          (Tools/ue/import_fx_breaks.py)
-  SM_CatTower_<Part>.glb       -> /Game/Units/CatapultTower                   the engine's parts and its boulder, the
+  SM_CatTower_<Part>.glb       -> /Game/Units/CatapultTower                   the engine's parts, its boulder and the boulder's pieces (SM_CatTower_Frag1..5), the
                                   redesign's materials (MI_RD_<slot>; slot "ember": the catapult's MI_Cat_ember)
   SM_CatTowerEngine.json + the crewman (SourceArt/Units/Catapult/SM_Crewman.json; his meshes are the catapult's, in
   /Game/Units/Catapult/Crew: Tools/ue/import_catapult.py) -> /Game/Voxel/Troops/CatapultTower/DA_CatapultTower: the
@@ -103,6 +103,8 @@ parts = []
 for key, d in rig["parts"].items():
     parts.append(part(key, d.get("parent", ""), d["pivot"], mesh(d["mesh"]) if d.get("mesh") else None))
 mesh(rig["shot"])
+for name in rig.get("fragments", []):       # the boulder's burning pieces (UVLSiege::Shatter)
+    mesh(name)
 stand = rig["parts"]["StandCrank"]["pivot"]
 parts.append(part("CrewRoot", "", stand))
 for key, d in man["parts"].items():

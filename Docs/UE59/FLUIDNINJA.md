@@ -386,6 +386,15 @@ stay dust only.
   shots keep the old sprite fire. On impact `UVLNinja::Fireball`: a burst of fire thrown up out of the point, burning
   on for half of `FireballSeconds` (5). At the throw `UVLNinja::Flash`: a brief warm glow at the arm (0.7 s).
   The catapult's older Niagara Fluids fire ball (`vl.Catapult.Fluids`) was left as it is.
+- **A burning shot breaks apart into red fire dust** (the owner, 10 Dec 2026; `UVLSiege::Shatter`, README: *The shot
+  breaks apart*). `UVLNinja::FireDust` after the stone's own `Impact`: the `Dust` simulation of that blow is tinted
+  the fire's red where it is dense (0.46, 0.055, 0.012) and a dark red-brown where it thins (0.20, 0.05,
+  0.03; inside the screen's range, as the output adds up where the dust is dense), whether the simulation was just started or joined (the stone's own dust is in it and takes the colour),
+  and two more bursts are written into it: most of it out low over the surface (up share 0.16), a smaller bloom up
+  through the middle fed for 0.3 s. It lasts three quarters of an impact's time. The shot's burning pieces
+  (`UVLSiege`'s own, not Chaos bodies) each feed a point a frame for their first 1.6 s, so fire streams off them
+  wherever they are inside the fireball's blaze. Over the budget there is no fluid dust and the Niagara burst
+  (`NS_Cat_Shatter`), which is on every map, stands alone. `vl.Ninja firedust X Y Z [big]` is the dust by itself.
 - **A burning building that falls** keeps its own blaze through the fall (`UVLNinja::HoldFlame`), the blaze goes down
   with the middle of its pieces (`MoveSim`), and every piece feeds it two points a frame where it is: fire off the
   pieces in the air and on the ground, for `FireballSeconds`.
@@ -527,7 +536,7 @@ keeps a game open and `send "<console line>"`, `view`, `shot <name>` drive it.
 | Impact dust, by surface | `vl.FX stone X Y Z` (a catapult's stone strikes there), or a catapult: `vl.SpawnUnit Catapult 1`, `vl.Catapult fire X Y` |
 | A burning building | `vl.FX health 0.04 mine` (or `enemy`, `all`); flames after about 10 s. Builders repair, so look soon. `vl.FX list` gives every building's place |
 | Fire light and its hue | The same at dusk or night: `vl.Time dusk`, `vl.Time scale 0` holds the clock. `vl.DN.Set FluidFireG 0.66`, `FluidFireB 0.36`, `FluidFireLight 1.35` |
-| A catapult's fire ball | `vl.SpawnUnit Catapult 1`, `vl.Catapult fire X Y` some 40 m off; `slomo 0.15` to watch the trail, the glow at the arm and the impact. `vl.Ninja fireball X Y Z` is the impact alone |
+| A catapult's fire ball | `vl.SpawnUnit Catapult 1`, `vl.Catapult fire X Y` some 40 m off; `slomo 0.15` to watch the trail, the glow at the arm and the impact. `vl.Ninja fireball X Y Z` is the impact alone. `vl.Catapult land X Y Z [big]` is a whole shot landing, seen only: the fireball, the pieces, the red fire dust, the flash (`big` 1: a catapult's; else the tower's boulder) |
 | A building falling | `vl.FX collapse 1 mine X Y` (never a castle). `vl.FX.Break.Chaos 0` for the boxes, `vl.FX.Break.Grid 0` for the old sections, to compare |
 | A burning building falling | Set it burning as above, wait for flames, then collapse it |
 | Embers | Any blaze, from close (the on-foot view, key V) |

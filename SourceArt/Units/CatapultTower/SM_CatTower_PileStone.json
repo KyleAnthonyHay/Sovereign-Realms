@@ -1,0 +1,28 @@
+{
+ "name": "SM_CatTower_PileStone",
+ "quads": 174,
+ "slots": [
+  "stone_dark"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -0.727,
+   -0.662,
+   -0.664
+  ],
+  [
+   0.73,
+   0.708,
+   0.662
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "part": "PileStone",
+ "pivot": [
+  -1.95,
+  -0.95,
+  0.945
+ ]
+}

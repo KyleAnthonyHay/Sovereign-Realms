@@ -1,11 +1,10 @@
 {
  "name": "SM_CatTower_Chassis",
- "quads": 1561,
+ "quads": 1440,
  "slots": [
   "metal",
   "plank",
   "rope",
-  "stone_dark",
   "wood",
   "wood_dark",
   "wood_end"
@@ -13,7 +12,7 @@
  "collision": "none",
  "bounds": [
   [
-   -2.706,
+   -2.75,
    -2.704,
    0.0
   ],

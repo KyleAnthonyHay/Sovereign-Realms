@@ -129,7 +129,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdNinja(TEXT("vl.Ninja"),
-		TEXT("vl.Ninja: what is loaded and running. vl.Ninja show <Fire|Smoke|Dust|GroundDust> X Y Z [seconds] | burst X Y Z [size] [amount] [up share] | src <Fire|Smoke|Burst|Puff> X Y Z [seconds] [scale] [amount] | srcset <source> <UserParameter> <value> | impact X Y Z [Dirt|Grass|Sand|Stone|Wood|Thatch] [big] | fire X Y Z | fireball X Y Z [big] | collapse X Y Z [surface] | probe (each running simulation's density, read back) | call <template> <Function> | set <kind> <Property> <value> | clear"),
+		TEXT("vl.Ninja: what is loaded and running. vl.Ninja show <Fire|Smoke|Dust|GroundDust> X Y Z [seconds] | burst X Y Z [size] [amount] [up share] | src <Fire|Smoke|Burst|Puff> X Y Z [seconds] [scale] [amount] | srcset <source> <UserParameter> <value> | impact X Y Z [Dirt|Grass|Sand|Stone|Wood|Thatch] [big] | fire X Y Z | fireball X Y Z [big] | firedust X Y Z [big] | collapse X Y Z [surface] | probe (each running simulation's density, read back) | call <template> <Function> | set <kind> <Property> <value> | clear"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			UVLNinja* N = UVLNinja::Get(World);
@@ -187,6 +187,11 @@ namespace
 				// that run: RePlay, Shutdown, "Restart Sim" (underscores for spaces); reinit: Niagara's ReinitializeSystem)
 				const FString Function = Args[2].Replace(TEXT("_"), TEXT(" "));
 				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %s on %d running container(s) of %s"), *Function, N->CallOnRunning(FName(*Args[1]), Function), *Args[1]);
+			}
+			else if (Verb == TEXT("firedust") && Args.Num() >= 4)
+			{
+				const bool bShown = N->FireDust(At(1), FVector::UpVector, Args.Num() > 4 ? FCString::Atof(*Args[4]) : 1.f);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: fire dust -> %s"), bShown ? TEXT("shown") : TEXT("NOT shown"));
 			}
 			else if (Verb == TEXT("fireball") && Args.Num() >= 4)
 			{
@@ -1155,6 +1160,35 @@ void UVLNinja::Fireball(const FVector& At, float Big)
 		}
 		++Fireballs;
 	}
+}
+
+bool UVLNinja::FireDust(const FVector& At, const FVector& Normal, float Big)
+{
+	if (!IsOn())
+	{
+		return false;
+	}
+	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+	const FVector N = Normal.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	const float Size = Set->ImpactSize * CVarDustSize.GetValueOnGameThread() * FMath::Min(Big, 2.f);
+	const float Amount = Set->ImpactIntensity * CVarDustIntensity.GetValueOnGameThread();
+	if (Size <= 0.05f || Amount <= 0.02f)
+	{
+		return false;
+	}
+	const int32 Handle = Show(EVLNinjaSim::Dust, At + N * 60.f + FVector(0.f, 0.f, 220.f), Set->ImpactSeconds * CVarDustSeconds.GetValueOnGameThread() * 0.75f);
+	if (Handle == 0)
+	{
+		return false;
+	}
+	// (always, joined or not: the stone's own dust of this blow is in this simulation already and burns with it)
+	// (colours inside the screen's range: the simulation's output adds up where the dust is dense)
+	Tint(Handle, FLinearColor(0.46f, 0.055f, 0.012f), FLinearColor(0.20f, 0.05f, 0.03f));
+	// most of it out low over the surface, rolling; a smaller bloom thrown up through the middle
+	Burst(At + N * 30.f, N, 1.25f * Size, 1.5f * Amount, 0.16f);
+	Burst(At + N * 55.f, N, 0.7f * Size, 0.8f * Amount, 0.7f, 0.3f);
+	++FireDusts;
+	return true;
 }
 
 void UVLNinja::Trail(uint32 Key, const FVector& At, const FVector& Velocity)
