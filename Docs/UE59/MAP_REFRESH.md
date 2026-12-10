@@ -268,10 +268,17 @@ the level's own commit (this file's commit).
   real banks.
 - **Before and after:** `Saved/MapRefresh/compare/valley_<view>_<time>.jpg` and the same as `vale_*` (16 views, noon
   and golden hour, ten overhead and six first person); wading: `vale_wading.jpg`.
-- **Performance:** the `valley` scenario is in `Tools/perf_bench_ue59.py` (the battle and the fires at the player's town from overhead
-  and in first person, the stream's ford in first person; `--map all` now runs the three maps). NOT measured when this was
-  committed: no third Unreal session was allowed while the other two agents' ran. A run made afterwards is noted at
-  the end of this block.
+- **Performance** (17:50, `perf_bench_ue59.py --map valley --tag vale_refresh --editor`, 1920 x 1080, High,
+  uncapped; the editor's game, NOT a packaged build, and ANOTHER AGENT'S BENCH RAN AT THE SAME TIME on the
+  machine): the battle and the fires at the player's town from overhead 33.1 fps, frame 30.24 ms (game 30.14,
+  draw 15.07, GPU 6.96, RHI 5.11; 3,970 draw calls, 247 k primitives, VRAM 3,688 MB; 1 % low 14.7 fps); no VSM
+  overflow, no VRAM warning, no ensure, error or NaN. Against the performance pass's own editor runs on a quiet
+  machine (`Saved/Perf/p8_ed`, `p8b_ed`): Falls overhead 28.7 to 32.2 ms (GPU 12.2 to 16.5), Highcliff 24.5 ms
+  (GPU 9.6). So the frame is the game thread's, level with Falls' even with the second bench running, and the
+  GPU is under both. The first-person and the ford views were NOT measured: the run stopped when the two
+  benches' capture files collided in `Saved/Profiling/CSV`. A quiet run of the three views is the lead's last
+  integration (`--map all` runs the three maps now; the Vale's scenario: its town's battle from overhead and
+  in first person, its stream's ford in first person).
 
 *How to make it again* (after a change of the plan): `valley_plan.py` (the record; `--ring` for the rings alone),
 `refresh_plan.py valley [--no-ground]`, then in the editor `build_refresh.py` with `MAP='valley'`: `materials`,
@@ -281,11 +288,12 @@ deletes the old asset), then `trim_nanite_fallbacks.py` with `ONLY=['/Game/UE59/
 `water2_plan.py valley`, `water2_bodies.py` (`BAKE=True`), then `perf` again.
 
 *Not done, left open:*
-- **Performance is not measured** (above); the new costs are the ground's 4.78 M Nanite triangles (2.92 M), the rings'
-  4.22 M (1.78 M), 309 k plant instances (Highcliff's rules and cull distances) and one Single Layer Water body.
-- The wide view and the far ground were last looked at BEFORE the chunks' skirts went in (clean but for the hairline
-  grid between chunks, `Saved/MapRefresh/compare/vale_wide_*.jpg`); the retake with the skirts is queued behind the
-  other agents' sessions.
+- **Performance is measured in one view only, on a busy machine** (above): the first-person and ford views and a
+  quiet run are owed. The new costs are the ground's 4.78 M Nanite triangles (2.92 M), the rings' 4.22 M
+  (1.78 M), 309 k plant instances (Highcliff's rules and cull distances) and one Single Layer Water body.
+- The wide views were retaken WITH the chunks' skirts (17:47): the ground is whole, no gaps and no hairline grid,
+  at noon and at the golden hour (`Saved/MapRefresh/compare/vale_wide_*.jpg`). The other 13 views of the tour
+  are from just before the skirts (they change nothing a camera of the game sees).
 - `T_MapThumb_valley` and the style guide's pictures: the lead's last integration.
 - The old ground's 64 meshes (`/Game/UE59/Valley/SM_ValleyGround_*`) are no longer in the level and are left in the
   repository. `valley_rebuild.py` / `build_valley.py`'s `level` step would put the OLD ground, River and cover back:
