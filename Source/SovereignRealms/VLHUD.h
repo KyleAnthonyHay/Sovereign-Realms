@@ -426,6 +426,16 @@ private:
 	void DrawSub(float CentreX);
 	void DrawControlsPanel(float CentreX, bool bCloseButton);
 	void DrawSettingsPanel(float CentreX);
+	/** Settings > Music in Select song (the owner, 2026-12-10: "a scroll view of all the different songs with their
+	 *  lengths ... kind of like a little audio player"): a panel beside Settings with the song playing, its bar (click or
+	 *  drag to seek), elapsed / length, previous / play-pause / next, what follows when it ends, and every song with its
+	 *  length (a click plays it; the wheel scrolls a list taller than the panel). Keys: Space, Left / Right (MenuInput). */
+	void DrawMusicPlayer(const FBox2D& Box, class AVLGameMode* GM);
+	int32 MusicListTop = 0;             // the first song row shown
+	int32 MusicListFollowed = -1;       // the song the list last scrolled to (it follows the one playing)
+	bool bMusicSeeking = false;         // the bar is held: the song goes there when it is let go
+	float MusicSeekFrac = 0.f;
+	FBox2D MusicListBox = FBox2D(ForceInit);    // (the wheel scrolls the list when the pointer is over it)
 	void DrawNewGamePanel(float CentreX);
 	/** New Game's section shown (EVLMapSection: 0 old maps, 1 new maps, 2 previews; the owner, 2026-12-09). */
 	int32 PickSection = 0;

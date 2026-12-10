@@ -33,19 +33,39 @@ public:
 	/** The same without saving it (vl.Music, for tests); and what the music is doing now, for the log. */
 	void ApplyMusicSetting(float Setting);
 	FString DescribeMusic() const;
-	/** Settings > Music track (the owner, 2026-12-10: "add song picker in settings"): which song plays. Auto (the
-	 *  default): the soundtrack in turn from a song picked by chance, and in multiplayer the match's song (the host's);
-	 *  Shuffle: a song by chance after each one, never the same twice running; 0..NumSongs-1: that song, looped. A
-	 *  pick plays at once (a preview, on the title screen as in a match); it is this game's own (multiplayer: a picked
-	 *  song or Shuffle leaves the match's soundtrack for this game only). Saved: [SovereignRealms.Audio] MusicTrack
-	 *  (Auto, Shuffle or the song's asset name, S_Music_<n>). */
+	/** Settings > Music (the owner, 2026-12-10: "it should be auto or select song ... kind of like a little audio
+	 *  player"). Two modes. Auto (the default): the soundtrack in turn from a song picked by chance, and in multiplayer
+	 *  the match's song (the host's). Select song: the player's song (0..NumSongs-1), played at once (on the title
+	 *  screen as in a match), with pause, previous / next and seeking; when it ends the NEXT song in the list follows
+	 *  (the list wraps round), as an album plays, so a long match is not one song over and over. It is this game's own
+	 *  (multiplayer: it leaves the match's soundtrack for this game only). Saved: [SovereignRealms.Audio] MusicMode
+	 *  (Auto / Select) and MusicSong (S_Music_<n>, kept while Auto is on; follows the song playing in Select). The old
+	 *  MusicTrack key (Auto, Shuffle or S_Music_<n>) is read once when these are missing. */
 	static constexpr int32 MusicAuto = -1;
-	static constexpr int32 MusicShuffle = -2;
+	/** Auto, or Select song with that song (0..NumSongs-1): played at once and saved. */
 	void SetMusicPick(int32 Pick);
-	int32 GetMusicPick() const { return MusicPick; }
+	/** MusicAuto, or the selected song (Select song mode). */
+	int32 GetMusicPick() const { return bMusicSelect ? MusicChoice : MusicAuto; }
+	bool IsMusicSelect() const { return bMusicSelect; }
+	/** Select song: the song chosen (also while Auto is on: the one Select song comes back to). */
+	int32 GetMusicChoice() const { return MusicChoice; }
+	/** Select song: the song before / after the chosen one (Dir -1 / +1), played at once. */
+	void StepMusicSong(int32 Dir);
+	/** Select song: pause / play. Paused, the song keeps its place; a new song plays unpaused. */
+	void SetMusicPaused(bool bPause);
+	bool IsMusicPaused() const { return bMusicPaused; }
+	/** Select song: to that many seconds into the song playing. */
+	void SeekMusic(float Seconds);
+	/** The song playing (0-based; -1: none, or one loading) and how far into it (seconds; paused: where it stopped). */
+	int32 GetSongPlaying() const { return SongPlaying ? Song : -1; }
+	float GetSongPosition() const;
+	bool IsSongLoading() const { return bSongLoading; }
 	static int32 NumMusicTracks() { return NumSongs; }
-	/** "Auto", "Shuffle" or the song's title (a song past the titles' table: "Song <n>"). */
+	/** "Auto" or the song's title (a song past the titles' table: "Song <n>"). */
 	static FString MusicPickName(int32 Pick);
+	/** A song's length in seconds, read from its sound asset (the asset registry's Duration tag; failing that the asset,
+	 *  loaded once in the background): 0 while not known yet. */
+	static float SongLength(int32 Index);
 	/** The title of the song playing now (empty: none). */
 	FString SongPlayingName() const;
 	/** "song=<0-based, -1 none> pos=<seconds into it>": what this game plays now (vl.NetDump, the tests). */
@@ -190,8 +210,13 @@ private:
 	int32 SongFailures = 0;         // songs in a row that would not load (all of them: the music gives up)
 	static constexpr int32 NumSongs = 11;       // S_Music_1..11
 	int32 Song = -1;
-	int32 MusicPick = MusicAuto;    // Settings > Music track (SetMusicPick)
-	/** The next song (by MusicPick: the next in turn, one by chance, or the picked one again). bNow (the player has just turned the music on): loaded at once and started with a short fade;
+	bool bMusicSelect = false;      // Settings > Music: Select song (SetMusicPick)
+	int32 MusicChoice = 0;          // ... its song
+	bool bMusicPaused = false;      // ... paused (SetMusicPaused)
+	double MusicPausedReal = 0.0;   // the real time it was paused
+	/** MusicMode / MusicSong into GameUserSettings. */
+	void SaveMusicPick() const;
+	/** The next song (Auto: the next in turn; Select song: the chosen one). bNow (the player has just turned the music on): loaded at once and started with a short fade;
 	 *  otherwise loaded in the background and faded in (one song after another). */
 	void NextSong(bool bNow = false);
 	/** Plays a loaded song on the music's component (made if need be), fading in over FadeSeconds. */

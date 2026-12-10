@@ -2424,12 +2424,16 @@ Enter: New Game). New Game: the map in three tabs, OLD MAPS / NEW MAPS / PREVIEW
 RESUME, RESTART, NEW GAME (another map), CONTROLS, SETTINGS, QUIT TO MAIN MENU, QUIT GAME; restart and the quits ask
 first (CANCEL / yes). Settings (consolidated 2026-12-09, the owner: "remove all unnecessary settings stuff ... Smart,
 Auto, Graphics: low, medium, high"; it fits without scrolling): **Volume**, **Music** (sliders; music on, 100 %, until
-the player turns it down), **Music track** (2026-12-10, "add song picker in settings": [<] [>] through **Auto**, the
-default, the soundtrack in turn and in multiplayer the match's song; **Shuffle**, a song by chance after each one; or
-one of the eleven songs by its title, looped. A pick plays at once, on the title screen as in a match; under Auto and
-Shuffle the label says which song plays now. A picked song or Shuffle is this game's own: in multiplayer it leaves the
-host's soundtrack for this game only. `AVLGameMode::SetMusicPick`; the titles are a table in `VLGameMode.cpp` in
-S_Music_<n> order; `vl.MusicTrack auto|shuffle|<n>`); GRAPHICS: **Graphics** Smart / Low / Medium / High (Smart the default, its label saying what
+the player turns it down), **Music mode** (2026-12-10, the owner: "auto or select song ... a scroll view of all the
+different songs with their lengths ... kind of like a little audio player"): **Auto**, the default, the soundtrack in
+turn and in multiplayer the match's song; or **Select song**, which opens the MUSIC player beside the Settings panel: the
+song playing with a bar (click or drag to seek), elapsed time and length (m:ss, read from the sound asset's Duration),
+previous / play-pause / next (keys: Space, Left / Right), and every song with its length, the one playing lit (a click
+plays it; the wheel scrolls a list taller than the panel). When a song ends the next one down the list plays (wrapping
+round), as an album plays, and the player says so ("When it ends, next: ..."); a match is far longer than a song. Select song opens
+on the song playing now. It is this game's own: in multiplayer it leaves the host's soundtrack for this game only.
+`AVLGameMode::SetMusicPick`, `AVLHUD::DrawMusicPlayer`; the titles are a table in `VLGameMode.cpp` in S_Music_<n> order;
+`vl.MusicTrack auto|<n>|pause|play|next|prev|seek <s>`, alone: the mode, the song and every length); GRAPHICS: **Graphics** Smart / Low / Medium / High (Smart the default, its label saying what
 it runs at now; see *Performance > Graphics*), **Window** (Windowed / Full screen; the editor's play window says
 "Editor window"; on Windows **Display mode** and **Resolution** in its place: see *Platforms*), **Interface scale**
 (applied when the slider is let go); GAMEPLAY: **Fog of war**; CAMERA: **Camera angle** (V), **Mouse sensitivity** (L),
@@ -2437,8 +2441,8 @@ it runs at now; see *Performance > Graphics*), **Window** (Windowed / Full scree
 the render scale, dynamic resolution and the frame-rate limit (60 fps): Smart and the presets set them, and they stay
 console commands for development (`vl.Gfx.Scale`, `vl.Gfx.DynRes`, `vl.Gfx.FrameCap`). **Every setting is kept across launches** in
 `GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `MusicV2` (a new key:
-the old `Music` could hold the 0 of the days it was off by default), `MusicTrack` (`Auto`, `Shuffle` or the song's asset
-name, `S_Music_<n>`), `[SovereignRealms.Interface] Scale`, the folding
+the old `Music` could hold the 0 of the days it was off by default), `MusicMode` (`Auto` or `Select`), `MusicSong` (the
+song's asset name, `S_Music_<n>`; the old `MusicTrack` is read once in their place), `[SovereignRealms.Interface] Scale`, the folding
 panels `PlatoonsOpen`, `HeroCardOpen`, `SelectionFolded`, `DevPanelOpen` (all closed, the selection open, until changed),
 `[SovereignRealms.Video] Graphics` (0 Smart, 1 Low, 2 Medium, 3 High), `SettingsVersion` (2: an install saved by the old
 menu starts on Smart and its `Quality`, `RenderScale`, `DynamicRes`, `FrameCap(V2)`, `Effects`, `Ambience` keys are

@@ -524,6 +524,16 @@ void AVLHUD::MenuInput(APlayerController* PC, AVLKing* Me)
 		StatsInput(PC);         // (the Stats screen takes the keys: its search is typed)
 		return;
 	}
+	// Settings > Music in Select song: its player's keys (on the title screen too)
+	if (Sub == EVLScreen::Settings && !bConfirm)
+	{
+		if (AVLGameMode* GM = AVLGameMode::Local(this); GM && GM->IsMusicSelect() && GM->GetMusicSetting() > 0.f)
+		{
+			if (Key(EKeys::SpaceBar) && GM->GetSongPlaying() >= 0) { Click(); GM->SetMusicPaused(!GM->IsMusicPaused()); }
+			if (Key(EKeys::Left)) { Click(); GM->StepMusicSong(-1); }
+			if (Key(EKeys::Right)) { Click(); GM->StepMusicSong(1); }
+		}
+	}
 	// the title screen: no shortcut keys (only Esc, a question's Enter: yes, and the Join box's typing with its Enter)
 	if (IsTitle() && !bConfirm && Sub != EVLScreen::Multiplayer)
 	{

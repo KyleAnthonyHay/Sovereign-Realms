@@ -122,8 +122,10 @@ namespace VLId
 		MapCard = 600,    // + map index (VLMaps.h): New Game's map cards
 		HostMap = 700,    // + map index: Multiplayer's host maps
 		Dev = 800,        // + 0 the DEV tab, 1.. the Test World's dev tools panel (VLHUDDev.cpp)
-		Stats = 900       // the Stats screen (VLHUDStats.cpp): + 0 close, 1 the picked one's panel closed, 2 / 3 the tabs, 4 the
+		Stats = 900,      // the Stats screen (VLHUDStats.cpp): + 0 close, 1 the picked one's panel closed, 2 / 3 the tabs, 4 the
 		                  // search cleared, 10.. the filter chips, 20 / 21 the page before / after, 22.. a page, 40.. a card (its
-		                  // entry), 70.. a level, 80 Upgrade, 81 Find, 90 / 91 Settings' own tabs (Options, Stats)
+		                  // entry), 70.. a level, 80 Upgrade, 81 Find, 90 / 91 Settings' own tabs (Options, Stats), 100.. rows
+		Music = 2000      // Settings > Music's player (VLHUDMenus.cpp): + 0 play / pause, 1 / 2 previous / next, 3 the bar,
+		                  // 4 / 5 the list's scroll up / down, 10.. a song's row
 	};
 }

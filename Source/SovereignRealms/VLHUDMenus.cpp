@@ -587,10 +587,19 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
 	const float TabsH = 50.f;       // (the Options / Stats tabs under the title)
-	const FFit Fit(*this, FitScale(600.f, 92.f + TabsH + NumRows * 46.f + NumHeads * 34.f + 96.f + 24.f));
+	// Music in Select song: its player beside the panel, on the right (the panel stays where it is when there is room,
+	// so the Auto | Select song switch does not move from under the pointer)
+	const bool bPlayer = GM && GM->IsMusicSelect();
+	const float PlayerW = 440.f, PlayerGap = 16.f;
+	const FFit Fit(*this, FitScale(600.f + (bPlayer ? PlayerGap + PlayerW : 0.f), 92.f + TabsH + NumRows * 46.f + NumHeads * 34.f + 96.f + 24.f));
 	const float W = U(600.f), RowH = U(46.f), HeadH = U(34.f);
 	const float H = U(92.f) + U(TabsH) + NumRows * RowH + NumHeads * HeadH + U(96.f) + U(24.f);
-	const float X = PanelX(CentreX, W), Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
+	float X = PanelX(CentreX, W);
+	const float Y = FMath::RoundToFloat(FMath::Max((View.Y - H) * 0.5f, U(8.f)));
+	if (bPlayer)
+	{
+		X = FMath::RoundToFloat(FMath::Max(FMath::Min(X, float(View.X) - U(10.f) - U(PlayerGap + PlayerW) - W), PanelLeft + U(10.f)));
+	}
 	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
 	Text(TEXT("SETTINGS"), X + W * 0.5f, Y + U(22.f), U(26.f), GoldBright, AlignCentre, Bold, U(5.f));
 	Rule(X + U(40.f), Y + U(66.f), W - U(80.f));
@@ -643,44 +652,8 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 		Value(Music > 0.001f ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Music * 100.f)) : FString(TEXT("Off")));
 	}
 	RY += RowH;
-	// Music track (the owner, 2026-12-10: "add song picker in settings"): [<] Auto [>] through Auto (the soundtrack in
-	// turn, the default), Shuffle and every song by its title (AVLGameMode::SetMusicPick: played at once, then looped;
-	// saved). Under Auto and Shuffle the label says which song plays now, as Graphics does under Smart.
-	{
-		const int32 Pick = GM ? GM->GetMusicPick() : AVLGameMode::MusicAuto;
-		const FString Playing = GM && Pick < 0 ? GM->SongPlayingName() : FString();
-		if (!Playing.IsEmpty())
-		{
-			TextIn(FBox2D(FVector2D(LX, RY + U(2.f)), FVector2D(SX, RY + RowH * 0.62f)), TEXT("Music track"), U(17.f), Parchment, AlignLeft);
-			TextIn(FBox2D(FVector2D(LX, RY + RowH * 0.52f), FVector2D(SX, RY + RowH - U(2.f))), FString::Printf(TEXT("now %s"), *Playing), U(12.f), DimInk, AlignLeft);
-		}
-		else
-		{
-			Label(TEXT("Music track"));
-		}
-		const FBox2D Box(FVector2D(SX, RY + U(6.f)), FVector2D(VX, RY + RowH - U(6.f)));
-		const float AW = U(36.f), AG = U(4.f);
-		const FBox2D Mid(FVector2D(Box.Min.X + AW + AG, Box.Min.Y), FVector2D(Box.Max.X - AW - AG, Box.Max.Y));
-		Fill(Mid.Min.X, Mid.Min.Y, Mid.Max.X - Mid.Min.X, Mid.Max.Y - Mid.Min.Y, Inset);
-		Outline(Mid, A(Bronze, GM ? 0.9f : 0.5f), FMath::Max(1.f, U(1.f)));
-		TextIn(Mid, AVLGameMode::MusicPickName(Pick), U(16.f), GM ? Parchment : DimInk, AlignCentre, Bold);
-		for (int32 d = 0; d < 2; ++d)
-		{
-			const FBox2D Arrow = d == 0 ? FBox2D(Box.Min, FVector2D(Box.Min.X + AW, Box.Max.Y)) : FBox2D(FVector2D(Box.Max.X - AW, Box.Min.Y), Box.Max);
-			const FBtn B = Button(Arrow, VLId::Setting + 14 + d, GM != nullptr);
-			ButtonFrame(Arrow, B, GM != nullptr);
-			TextIn(FBox2D(Arrow.Min + FVector2D(0.f, B.bHeld ? U(1.f) : 0.f), Arrow.Max), d == 0 ? TEXT("<") : TEXT(">"), U(18.f), GM ? FMath::Lerp(Parchment, GoldBright, B.Hot) : A(DimInk, 0.6f), AlignCentre, Bold);
-			if (B.bClicked && GM)
-			{
-				// the choices in a ring: Auto, Shuffle, song 1 .. song n (index 0, 1, 2 ..)
-				const int32 Count = AVLGameMode::NumMusicTracks() + 2;
-				const int32 At = Pick == AVLGameMode::MusicAuto ? 0 : Pick == AVLGameMode::MusicShuffle ? 1 : Pick + 2;
-				const int32 Next = (At + (d == 0 ? -1 : 1) + Count) % Count;
-				Click();
-				GM->SetMusicPick(Next == 0 ? AVLGameMode::MusicAuto : Next == 1 ? AVLGameMode::MusicShuffle : Next - 2);
-			}
-		}
-	}
+	// (Music mode's row is drawn below, with the other choices: Segments)
+	const float MusicModeY = RY;
 	RY += RowH;
 
 	// each click steps to the next choice
@@ -740,6 +713,31 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 		Fill(LX + HW + U(10.f), RY + HeadH * 0.5f + U(3.f), VX - LX - HW - U(10.f), FMath::Max(1.f, U(1.f)), A(Bronze, 0.8f));
 		RY += HeadH;
 	};
+	// Music mode (the owner, 2026-12-10: "it should be auto or select song"): Auto (the soundtrack in turn, the default;
+	// in multiplayer the match's song) or Select song, whose player opens beside the panel (DrawMusicPlayer). The label
+	// says which song plays now, as Graphics does under Smart. AVLGameMode::SetMusicPick: played at once and saved.
+	{
+		const float RowY = RY;
+		RY = MusicModeY;
+		const FString Playing = GM ? GM->SongPlayingName() : FString();
+		if (!Playing.IsEmpty())
+		{
+			TextIn(FBox2D(FVector2D(LX, RY + U(2.f)), FVector2D(SX, RY + RowH * 0.62f)), TEXT("Music mode"), U(17.f), Parchment, AlignLeft);
+			TextIn(FBox2D(FVector2D(LX, RY + RowH * 0.52f), FVector2D(SX, RY + RowH - U(2.f))), FString::Printf(TEXT("now %s"), *Playing), U(12.f), DimInk, AlignLeft);
+		}
+		else
+		{
+			Label(TEXT("Music mode"));
+		}
+		const int32 Pick = Segments(7, { TEXT("Auto"), TEXT("Select song") }, bPlayer ? 1 : 0);
+		if (Pick != INDEX_NONE && GM)
+		{
+			// Select song opens on the song playing now, uninterrupted (none playing: the one chosen last time)
+			GM->SetMusicPick(Pick == 0 ? AVLGameMode::MusicAuto : GM->GetSongPlaying() >= 0 ? GM->GetSongPlaying() : GM->GetMusicChoice());
+			MusicListFollowed = -1;
+		}
+		RY = RowY;
+	}
 	// Graphics (UVLGraphics): Smart (the default: it picks and keeps adjusting the level from the frame rate, the GPU and
 	// the view) or a fixed Low / Medium / High. Under Smart the label says what it runs at now.
 	Head(TEXT("GRAPHICS"));
@@ -884,7 +882,238 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	if (MenuButton(FBox2D(FVector2D(X + (W - BW) * 0.5f, Y + H - U(74.f)), FVector2D(X + (W + BW) * 0.5f, Y + H - U(24.f))), VLId::Screen, TEXT("DONE")))
 	{
 		OpenSub(EVLScreen::None);
+		return;
 	}
+	if (bPlayer)
+	{
+		const float PX = X + W + U(PlayerGap);
+		DrawMusicPlayer(FBox2D(FVector2D(PX, Y), FVector2D(PX + U(PlayerW), Y + H)), GM);
+	}
+}
+
+namespace
+{
+	/** m:ss (a length not known yet: -:--). */
+	FString SongClock(float Seconds)
+	{
+		if (Seconds <= 0.f || Seconds >= 10000.f)
+		{
+			return TEXT("-:--");
+		}
+		const int32 S = FMath::FloorToInt(Seconds);
+		return FString::Printf(TEXT("%d:%02d"), S / 60, S % 60);
+	}
+}
+
+void AVLHUD::DrawMusicPlayer(const FBox2D& Box, AVLGameMode* GM)
+{
+	// What follows when a song ends: the next song down the list (wrapping round), as an album plays. Chosen over
+	// repeating it because a match runs far longer than a song: one song over and over is what Auto was there to avoid,
+	// and the list's order is the player's to step through (previous / next). Said under the controls ("When it ends, next: ...").
+	const float X = Box.Min.X, Y = Box.Min.Y, W = Box.Max.X - Box.Min.X, H = Box.Max.Y - Box.Min.Y;
+	Panel(Box, true);
+	Text(TEXT("MUSIC"), X + W * 0.5f, Y + U(22.f), U(26.f), GoldBright, AlignCentre, Bold, U(5.f));
+	Rule(X + U(32.f), Y + U(66.f), W - U(64.f));
+	const float LX = X + U(32.f), RX = X + W - U(32.f);
+	const int32 N = AVLGameMode::NumMusicTracks();
+	const int32 Playing = GM->GetSongPlaying();
+	const int32 Shown = Playing >= 0 ? Playing : GM->GetMusicChoice();     // (loading: the chosen one, on its way)
+	const bool bPaused = GM->IsMusicPaused();
+	const bool bOff = GM->GetMusicSetting() <= 0.f;
+
+	// ---- the song playing
+	float RY = Y + U(84.f);
+	const TCHAR* State = bOff ? TEXT("MUSIC IS OFF") : Playing < 0 ? TEXT("LOADING") : bPaused ? TEXT("PAUSED") : TEXT("NOW PLAYING");
+	TextIn(FBox2D(FVector2D(LX, RY), FVector2D(RX, RY + U(18.f))), State, U(13.f), bOff ? DimInk : Gold, AlignLeft, Bold, U(2.f));
+	TextIn(FBox2D(FVector2D(LX, RY), FVector2D(RX, RY + U(18.f))), FString::Printf(TEXT("%d of %d"), Shown + 1, N), U(13.f), DimInk, AlignRight);
+	RY += U(20.f);
+	TextIn(FBox2D(FVector2D(LX, RY), FVector2D(RX, RY + U(34.f))), AVLGameMode::MusicPickName(Shown), U(24.f), Playing >= 0 ? GoldBright : Parchment, AlignLeft, Bold);
+	RY += U(44.f);
+
+	// the bar: how far into it; a click or a drag along it seeks (the song goes there when the button is let go)
+	const float Length = Playing >= 0 ? AVLGameMode::SongLength(Playing) : AVLGameMode::SongLength(Shown);
+	const float Pos = Playing >= 0 ? GM->GetSongPosition() : 0.f;
+	{
+		const FBox2D Bar(FVector2D(LX, RY - U(8.f)), FVector2D(RX, RY + U(16.f)));
+		const bool bCanSeek = Playing >= 0 && Length > 1.f;
+		const FBtn B = Button(Bar, VLId::Music + 3, bCanSeek);
+		const float Knob = U(14.f), BW = Bar.Max.X - Bar.Min.X;
+		if (bCanSeek && (B.bHeld || B.bClicked))
+		{
+			const float Px = B.bHeld && bMouse ? Mouse.X : Press.Pos.X;
+			MusicSeekFrac = FMath::Clamp((Px - Bar.Min.X - Knob * 0.5f) / FMath::Max(BW - Knob, 1.f), 0.f, 1.f);
+			bMusicSeeking = true;
+		}
+		else if (bMusicSeeking)
+		{
+			bMusicSeeking = false;
+			if (bCanSeek)
+			{
+				GM->SeekMusic(MusicSeekFrac * Length);
+			}
+		}
+		const float T = bMusicSeeking ? MusicSeekFrac : (Length > 0.f ? FMath::Clamp(Pos / Length, 0.f, 1.f) : 0.f);
+		const float CY = RY + U(4.f), TH = U(8.f);
+		Meter(Bar.Min.X, FMath::RoundToFloat(CY - TH * 0.5f), BW, TH, T, FMath::Lerp(Gold, GoldBright, B.Hot));
+		if (bCanSeek)
+		{
+			const float KX = FMath::RoundToFloat(Bar.Min.X + T * (BW - Knob));
+			RoundBox(FBox2D(FVector2D(KX, CY - U(9.f)), FVector2D(KX + Knob, CY + U(9.f))), U(5.f), FLinearColor(0.10f, 0.13f, 0.21f, 1.f),
+				B.bHeld || B.bHover ? GoldBright : Gold, FMath::Max(1.f, U(BorderW)));
+		}
+		RY += U(22.f);
+		TextIn(FBox2D(FVector2D(LX, RY), FVector2D(RX, RY + U(18.f))), SongClock(bMusicSeeking ? MusicSeekFrac * Length : Pos).Replace(TEXT("-:--"), TEXT("0:00")), U(14.f), Parchment, AlignLeft, Bold);
+		TextIn(FBox2D(FVector2D(LX, RY), FVector2D(RX, RY + U(18.f))), SongClock(Length), U(14.f), DimInk, AlignRight, Bold);
+		RY += U(28.f);
+	}
+
+	// the controls: previous, play / pause, next (drawn glyphs: a triangle a row of pixels at a time)
+	{
+		auto Triangle = [&](float L, float T, float TW, float TH, bool bRight, const FLinearColor& C)
+		{
+			const int32 Rows = FMath::Max(2, FMath::RoundToInt(TH));
+			for (int32 r = 0; r < Rows; ++r)
+			{
+				const float Half = 1.f - FMath::Abs((r + 0.5f) / Rows * 2.f - 1.f);
+				const float RW = FMath::RoundToFloat(TW * Half);
+				if (RW >= 1.f)
+				{
+					Fill(bRight ? L : L + TW - RW, T + r, RW, 1.f, C);
+				}
+			}
+		};
+		const float BH = U(48.f), SW = U(64.f), PW = U(84.f), Gap = U(12.f);
+		const float Left = FMath::RoundToFloat(X + (W - (2.f * SW + PW + 2.f * Gap)) * 0.5f);
+		for (int32 k = 0; k < 3; ++k)
+		{
+			// k: 0 previous, 1 play / pause, 2 next
+			const float L = k == 0 ? Left : k == 1 ? Left + SW + Gap : Left + SW + Gap + PW + Gap;
+			const FBox2D Btn(FVector2D(L, RY), FVector2D(L + (k == 1 ? PW : SW), RY + BH));
+			const bool bEnabled = !bOff && (k != 1 || Playing >= 0);
+			const FBtn B = Button(Btn, VLId::Music + (k == 1 ? 0 : k == 0 ? 1 : 2), bEnabled);
+			ButtonFrame(Btn, B, bEnabled, k == 1);
+			const FLinearColor C = bEnabled ? FMath::Lerp(Parchment, GoldBright, k == 1 ? 1.f : B.Hot) : A(DimInk, 0.6f);
+			const float CX = (Btn.Min.X + Btn.Max.X) * 0.5f, CY = (Btn.Min.Y + Btn.Max.Y) * 0.5f + (B.bHeld ? U(1.f) : 0.f);
+			const float G = U(18.f);        // (the glyph's height)
+			if (k == 1 && !bPaused && Playing >= 0)
+			{
+				const float BarW = FMath::RoundToFloat(G * 0.3f);
+				Fill(FMath::RoundToFloat(CX - BarW - U(3.f)), FMath::RoundToFloat(CY - G * 0.5f), BarW, G, C);
+				Fill(FMath::RoundToFloat(CX + U(3.f)), FMath::RoundToFloat(CY - G * 0.5f), BarW, G, C);
+			}
+			else if (k == 1)
+			{
+				Triangle(FMath::RoundToFloat(CX - G * 0.4f), FMath::RoundToFloat(CY - G * 0.5f), FMath::RoundToFloat(G * 0.85f), G, true, C);
+			}
+			else
+			{
+				// |<  and  >|
+				const float TW = FMath::RoundToFloat(G * 0.7f), Stem = FMath::Max(2.f, U(3.f));
+				const float L0 = FMath::RoundToFloat(CX - (TW + Stem + U(1.f)) * 0.5f), T0 = FMath::RoundToFloat(CY - G * 0.5f);
+				if (k == 0)
+				{
+					Fill(L0, T0, Stem, G, C);
+					Triangle(L0 + Stem + U(1.f), T0, TW, G, false, C);
+				}
+				else
+				{
+					Triangle(L0, T0, TW, G, true, C);
+					Fill(L0 + TW + U(1.f), T0, Stem, G, C);
+				}
+			}
+			if (B.bClicked && bEnabled)
+			{
+				Click();
+				if (k == 1) { GM->SetMusicPaused(!bPaused); }
+				else { GM->StepMusicSong(k == 0 ? -1 : 1); MusicListFollowed = -1; }
+			}
+		}
+		RY += BH + U(12.f);
+		// what follows when it ends: the next song down the list
+		TextIn(FBox2D(FVector2D(LX, RY), FVector2D(RX, RY + U(18.f))), FString::Printf(TEXT("When it ends, next: %s"), *AVLGameMode::MusicPickName((Shown + 1) % N)),
+			U(14.f), DimInk, AlignCentre);
+		RY += U(30.f);
+	}
+
+	// ---- every song, its number, title and length; the one playing lit. A click plays it.
+	{
+		const float HeadH = U(30.f);
+		TextIn(FBox2D(FVector2D(LX, RY + U(4.f)), FVector2D(RX, RY + HeadH)), TEXT("SONGS"), U(14.f), Gold, AlignLeft, Bold, U(2.f));
+		const float HW = TextSize(TEXT("SONGS"), U(14.f), Bold, U(2.f)).X;
+		Fill(LX + HW + U(10.f), RY + HeadH * 0.5f + U(3.f), RX - LX - HW - U(10.f), FMath::Max(1.f, U(1.f)), A(Bronze, 0.8f));
+		RY += HeadH + U(4.f);
+		const float RowH = U(34.f);
+		const float ListBottom = Y + H - U(64.f);
+		const int32 Fits = FMath::Max(1, FMath::FloorToInt((ListBottom - RY) / RowH));
+		const int32 MaxTop = FMath::Max(0, N - Fits);
+		// the list follows the song playing (a new one, or the panel just opened), and the wheel scrolls it
+		if (Shown != MusicListFollowed)
+		{
+			MusicListFollowed = Shown;
+			if (Shown < MusicListTop || Shown >= MusicListTop + Fits) { MusicListTop = Shown - Fits / 2; }
+		}
+		MusicListBox = FBox2D(FVector2D(LX, RY), FVector2D(RX, RY + Fits * RowH));
+		if (PCtrl && bMouse && MusicListBox.IsInside(Mouse))
+		{
+			if (PCtrl->WasInputKeyJustPressed(EKeys::MouseScrollDown)) { ++MusicListTop; }
+			if (PCtrl->WasInputKeyJustPressed(EKeys::MouseScrollUp)) { --MusicListTop; }
+		}
+		MusicListTop = FMath::Clamp(MusicListTop, 0, MaxTop);
+		const float ScrollW = MaxTop > 0 ? U(8.f) : 0.f;
+		for (int32 r = 0; r < Fits && MusicListTop + r < N; ++r)
+		{
+			const int32 i = MusicListTop + r;
+			const FBox2D Row(FVector2D(LX, RY + r * RowH + U(2.f)), FVector2D(RX - ScrollW, RY + (r + 1) * RowH - U(2.f)));
+			const bool bOn = i == Shown;
+			const FBtn B = Button(Row, VLId::Music + 10 + i, !bOff);
+			if (bOn)
+			{
+				Fill(Row.Min.X, Row.Min.Y, Row.Max.X - Row.Min.X, Row.Max.Y - Row.Min.Y, A(Gold, 0.24f));
+				Outline(Row, GoldBright, FMath::Max(1.f, U(1.5f)));
+			}
+			else
+			{
+				Fill(Row.Min.X, Row.Min.Y, Row.Max.X - Row.Min.X, Row.Max.Y - Row.Min.Y, (i & 1) ? FLinearColor(1.f, 1.f, 1.f, 0.03f + 0.05f * B.Hot) : FLinearColor(1.f, 1.f, 1.f, 0.05f * B.Hot));
+				if (B.Hot > 0.01f) { Outline(Row, A(Bronze, B.Hot), FMath::Max(1.f, U(1.f))); }
+			}
+			const FBox2D Num(FVector2D(Row.Min.X + U(8.f), Row.Min.Y), FVector2D(Row.Min.X + U(36.f), Row.Max.Y));
+			if (bOn && Playing >= 0 && !bPaused)
+			{
+				// (the one playing: three small bars moving in place of its number)
+				const float T = float(FPlatformTime::Seconds());
+				for (int32 b = 0; b < 3; ++b)
+				{
+					const float BH = FMath::RoundToFloat(U(6.f) + U(8.f) * (0.5f + 0.5f * FMath::Sin(T * (5.f + 1.7f * b) + b * 1.9f)));
+					Fill(Num.Min.X + U(2.f) + b * U(6.f), FMath::RoundToFloat((Row.Min.Y + Row.Max.Y) * 0.5f + U(7.f) - BH), U(4.f), BH, GoldBright);
+				}
+			}
+			else
+			{
+				TextIn(Num, FString::FromInt(i + 1), U(14.f), bOn ? GoldBright : DimInk, AlignLeft, Bold);
+			}
+			TextIn(FBox2D(FVector2D(Row.Min.X + U(40.f), Row.Min.Y), FVector2D(Row.Max.X - U(64.f), Row.Max.Y)), AVLGameMode::MusicPickName(i), U(16.f),
+				bOn ? GoldBright : FMath::Lerp(Parchment, GoldBright, B.Hot), AlignLeft, bOn ? Bold : Regular);
+			TextIn(FBox2D(FVector2D(Row.Max.X - U(64.f), Row.Min.Y), FVector2D(Row.Max.X - U(10.f), Row.Max.Y)), SongClock(AVLGameMode::SongLength(i)), U(14.f),
+				bOn ? GoldBright : DimInk, AlignRight, Bold);
+			if (B.bClicked && !bOff)
+			{
+				Click();
+				GM->SetMusicPick(i);
+			}
+		}
+		if (MaxTop > 0)
+		{
+			// the scroll bar: where the rows shown are in the list
+			const float TrackH = Fits * RowH, ThumbH = FMath::Max(U(24.f), TrackH * Fits / N);
+			const float ThumbY = RY + (TrackH - ThumbH) * MusicListTop / MaxTop;
+			Fill(RX - U(4.f), RY, U(3.f), TrackH, A(Bronze, 0.5f));
+			Fill(RX - U(5.f), ThumbY, U(5.f), ThumbH, Gold);
+		}
+	}
+
+	// its keys (MenuInput)
+	HintRow({ TPair<FString, FString>(TEXT("Space"), TEXT("Play / pause")), TPair<FString, FString>(TEXT("Left / Right"), TEXT("Song")) },
+		X + W * 0.5f, Y + H - U(46.f), AlignCentre, 0.9f);
 }
 
 void AVLHUD::DrawMapThumb(int32 Map, const FBox2D& Box, float Lit, const FLinearColor& Edge)
