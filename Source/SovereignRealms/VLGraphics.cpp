@@ -66,7 +66,7 @@ namespace
 		// generates mesh distance fields) and the screen-space one
 		{ TEXT("r.DynamicGlobalIlluminationMethod"), nullptr, TEXT("0") },
 		{ TEXT("r.ReflectionMethod"), nullptr, TEXT("0") },
-		// the fog's froxel grid: 8 px / 128 slices as the game starts (the engine's Epic shadow quality)
+		// the fog's froxel grid: 12 px / 64 slices on High (DefaultEngine.ini), coarser on Medium/Low and far overview
 		{ TEXT("r.VolumetricFog"), nullptr, TEXT("0") },
 		{ TEXT("r.VolumetricFog.GridPixelSize"), TEXT("16"), TEXT("16"), TEXT("32") },
 		{ TEXT("r.VolumetricFog.GridSizeZ"), TEXT("64"), TEXT("64"), TEXT("32") },
@@ -76,9 +76,13 @@ namespace
 		{ TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving"), TEXT("-0.5"), TEXT("0.5") },
 		{ TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), nullptr, TEXT("4") },
 		{ TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"), nullptr, TEXT("2") },
-		// half-res Lumen reflections and smaller VSM page pool on Medium/Low (High keeps startup values untouched)
+		// half-res Lumen reflections, lower card capture refresh on Medium, and smaller VSM page pool on Medium/Low (High keeps startup values untouched)
 		{ TEXT("r.Lumen.Reflections.DownsampleFactor"), TEXT("2"), TEXT("2") },
+		{ TEXT("r.LumenScene.SurfaceCache.CardCaptureRefreshFraction"), TEXT("0.01"), nullptr },
 		{ TEXT("r.Shadow.Virtual.MaxPhysicalPages"), TEXT("1024"), TEXT("1024") },
+		// screen-size + gaze troop rig LOD thresholds (High: 32 / 14 px; zoomed bow/spyglass stay full Tier 0 on all presets)
+		{ TEXT("vl.Opt.RigFullPx"), TEXT("40"), TEXT("52") },
+		{ TEXT("vl.Opt.RigMidPx"), TEXT("18"), TEXT("24") },
 		// (2026-12-05: r.LightMaxDrawDistanceScale 0.75 / 0.5 is gone. It cut the lamps' baked 300 m to 225 and 150 m, and the
 		// overview stands 680 m and more from the ground: the map went dark as one zoomed out. The lamps have no draw
 		// distance now, UVLDayNight::AdoptLamp; a lower preset has fewer lights near the camera instead, never none far off)
@@ -604,8 +608,9 @@ void UVLGraphics::UpdateSmart(float)
 		GSmart.Restart(5.0);
 		return;
 	}
-	// nor are a menu, the window in the back, a pause, the seconds after a change
-	if (bMenuThrottle || World->IsPaused() || DynamicRes != DynOff || !FPlatformApplicationMisc::IsThisApplicationForeground() || Now < GSmart.SettleUntil)
+	// nor are a menu, the window in the back (when idle throttling is enabled), a pause, the seconds after a change
+	const bool bUnfocusedPause = CVarIdleThrottle.GetValueOnGameThread() != 0 && !FPlatformApplicationMisc::IsThisApplicationForeground();
+	if (bMenuThrottle || World->IsPaused() || DynamicRes != DynOff || bUnfocusedPause || Now < GSmart.SettleUntil)
 	{
 		GSmart.Clear();
 		return;
