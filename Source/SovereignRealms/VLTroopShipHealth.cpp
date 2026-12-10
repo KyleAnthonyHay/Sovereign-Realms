@@ -6,11 +6,16 @@
 
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLCommand.h"
+#include "VLHUD.h"
 #include "VLKing.h"
+#include "VLNet.h"
 #include "VLTroopShipDeck.inl"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -25,6 +30,7 @@ void AVLTroopShip::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AVLTroopShip, Health);
+	DOREPLIFETIME(AVLTroopShip, bScuttled);
 	// (the ship itself in a multiplayer match: VLTroopShip.cpp, NetPush)
 	DOREPLIFETIME(AVLTroopShip, NetPose);
 	DOREPLIFETIME(AVLTroopShip, NetState);
@@ -120,6 +126,30 @@ void AVLTroopShip::TickSinking()
 	SetActorLocation(SinkFrom - FVector(0.f, 0.f, SinkDepth * E));
 	const FRotator R = GetActorRotation();
 	SetActorRotation(FRotator(-18.f * A, R.Yaw, 9.f * A));        // down by the stern, a list to one side
+	// dismissed (DISMISS, VLTroopShip.h): those it took down with it stand at their places in its frame until the water
+	// closes over each (its feet under the waterline), then fall there, under it, and are gone (AVLKing::TickDeath).
+	// Both games: their death (Die, or OnRep_Dead in the joining game) only starts the clock that this holds back.
+	if (bScuttled)
+	{
+		TArray<AActor*> Riding;
+		GetAttachedActors(Riding, true, true);
+		for (AActor* Actor : Riding)
+		{
+			AVLKing* Unit = Cast<AVLKing>(Actor);
+			if (!Unit || !Unit->IsDead())
+			{
+				continue;
+			}
+			if (A >= 1.f)
+			{
+				Unit->SetActorHiddenInGame(true);       // (any still to fall: under the water now; gone by its own clock)
+			}
+			else if (Unit->GetActorLocation().Z - Unit->GetSimpleCollisionHalfHeight() > SinkFrom.Z - 30.f)
+			{
+				Unit->DeadTime = FMath::Min(Unit->DeadTime, -0.05f);      // (standing: TickDeath's fall begins at 0)
+			}
+		}
+	}
 	if (A >= 1.f)
 	{
 		GetWorldTimerManager().ClearTimer(SinkTimer);
@@ -130,6 +160,153 @@ void AVLTroopShip::TickSinking()
 			Destroy();      // (the host's: the joining game's copy goes with it when the ship replicates; hidden either way)
 		}
 	}
+}
+
+// ------------------------------------------------------------------------------------------------ dismiss
+
+double AVLTroopShip::DismissAskedAt = -100.0;
+TWeakObjectPtr<AVLTroopShip> AVLTroopShip::DismissAskedOf;
+
+int32 AVLTroopShip::NumLostIfDismissed() const
+{
+	TArray<AVLKing*> In;
+	GetAboard(In);
+	return In.FilterByPredicate([](const AVLKing* U) { return U && U->IsAlive(); }).Num();
+}
+
+bool AVLTroopShip::HasKingAboard() const
+{
+	TArray<AVLKing*> In;
+	GetAboard(In);
+	return In.ContainsByPredicate([](const AVLKing* U) { return U && U->IsAlive() && !U->IsTroop(); });
+}
+
+bool AVLTroopShip::Dismiss()
+{
+	if (!IsAfloat() || HasKingAboard())
+	{
+		return false;
+	}
+	if (NetSend(EVLNetShipAsk::Dismiss))
+	{
+		return true;        // (the host scuttles it; Health and bScuttled come back, and its copy goes down: OnRep_Health)
+	}
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (Battle && Battle->IsNetClient())
+	{
+		return false;
+	}
+	// those on the gangplank: aboard at once (they go down with it), or on down to the shore (they are off it)
+	EndWalks();
+	TArray<AVLKing*> In;
+	GetAboard(In);
+	int32 Lost = 0;
+	if (UVLCommand* Command = UVLCommand::Get(this); Command && In.Num() > 0)
+	{
+		// dismissed as troops are (quietly, no refund, not counted as killed; out of the selection, the platoons and the
+		// control groups; Jonathan for sale again), now: the counts are right this moment. Their bodies ride it down.
+		Lost = Command->Dismiss(In);
+	}
+	bScuttled = true;
+	Health = 0.f;
+	UE_LOG(LogSovereignRealms, Log, TEXT("ship %s (%s, team %d) dismissed%s: scuttled with %d aboard"), *GetName(), KindName(), Team,
+		IsLanded() ? TEXT(" (docked)") : TEXT(""), Lost);
+	HandsAshore();          // (deck hands, a foe's boarders among them, leap ashore as from any ship going down)
+	StartSinking();
+	ForceNetUpdate();
+	return true;
+}
+
+void AVLTroopShip::GetDismissable(const UObject* WorldContext, TArray<AVLTroopShip*>& Out)
+{
+	Out.Reset();
+	// (the selection holds one ship at a time: AVLKing::GetSelected. All the rest takes a list, for more.)
+	if (AVLTroopShip* Ship = Selected(WorldContext); Ship && Ship->IsAfloat() && Ship->Team == UVLBattle::Mine())
+	{
+		Out.Add(Ship);
+	}
+}
+
+void AVLTroopShip::DismissCommand(const UObject* WorldContext)
+{
+	UVLBattle* Battle = UVLBattle::Get(WorldContext);
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	AVLHUD* HUD = PC ? Cast<AVLHUD>(PC->GetHUD()) : nullptr;
+	TArray<AVLTroopShip*> Ships;
+	GetDismissable(WorldContext, Ships);
+	if (!Battle || Ships.Num() == 0 || (HUD && HUD->IsShipDismissAsked()))
+	{
+		return;
+	}
+	if (Ships.ContainsByPredicate([](const AVLTroopShip* S) { return S->HasKingAboard(); }))
+	{
+		Battle->PushAlert(TEXT("King David is aboard: put him ashore before the ship is dismissed"));
+		Battle->Play2D(TEXT("S_UIError"), 0.4f);
+		return;
+	}
+	int32 Lost = 0;
+	for (const AVLTroopShip* S : Ships)
+	{
+		Lost += S->NumLostIfDismissed();
+	}
+	if (Lost > 0 && HUD)
+	{
+		DismissAskedAt = -100.0;
+		HUD->AskShipDismiss(Ships);         // (the warning: one for them all, with the total)
+		return;
+	}
+	// nobody aboard: as the troops' (UVLCommand::DismissCommand), the first press asks, a second does it
+	const double Now = FPlatformTime::Seconds();
+	if (Now - DismissAskedAt >= UVLCommand::DismissAskSeconds || DismissAskedOf.Get() != Ships[0])
+	{
+		DismissAskedAt = Now;
+		DismissAskedOf = Ships[0];
+		Battle->PushAlert(Ships.Num() == 1 ? FString::Printf(TEXT("Press K again to dismiss the %s (no refund)"), Ships[0]->KindName())
+			: FString::Printf(TEXT("Press K again to dismiss %d ships (no refund)"), Ships.Num()));
+		return;
+	}
+	DismissAskedAt = -100.0;
+	DismissAskedOf = nullptr;
+	DismissShips(WorldContext, Ships);
+}
+
+bool AVLTroopShip::IsDismissAsked(const AVLTroopShip* Ship)
+{
+	return Ship && DismissAskedOf.Get() == Ship && FPlatformTime::Seconds() - DismissAskedAt < UVLCommand::DismissAskSeconds;
+}
+
+int32 AVLTroopShip::DismissShips(const UObject* WorldContext, const TArray<AVLTroopShip*>& Ships)
+{
+	UVLBattle* Battle = UVLBattle::Get(WorldContext);
+	int32 N = 0, Lost = 0;
+	const TCHAR* Kind = TEXT("Ship");
+	for (AVLTroopShip* Ship : Ships)
+	{
+		if (!Ship || !IsValid(Ship) || !Ship->IsAfloat() || !UVLBattle::Commands(Ship->Team))
+		{
+			continue;
+		}
+		const int32 Aboard = Ship->NumLostIfDismissed();
+		if (Ship->Dismiss())
+		{
+			++N;
+			Lost += Aboard;
+			Kind = Ship->KindName();
+		}
+	}
+	if (Battle && N > 0)
+	{
+		const FString What = N == 1 ? FString::Printf(TEXT("%s dismissed"), Kind) : FString::Printf(TEXT("%d ships dismissed"), N);
+		Battle->PushAlert(Lost > 0 ? FString::Printf(TEXT("%s: %d %s lost with %s"), *What, Lost, Lost == 1 ? TEXT("troop") : TEXT("troops"), N == 1 ? TEXT("it") : TEXT("them")) : What);
+	}
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (AVLKing* Commander = PC ? Cast<AVLKing>(PC->GetPawn()) : nullptr; N > 0 && Commander && Ships.Contains(Cast<AVLTroopShip>(Commander->GetSelected())))
+	{
+		Commander->SetSelected(nullptr);        // (it is going down: out of the selection, its panel with it)
+	}
+	return N;
 }
 
 float AVLTroopShip::HullDistance(const FVector& From, FVector* OutPoint) const

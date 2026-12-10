@@ -399,6 +399,11 @@ void AVLHUD::OnEscape()
 		bLegend = false;
 		return;
 	}
+	if (Base == EVLScreen::None && IsShipDismissAsked())
+	{
+		AnswerShipDismiss(false);   // (the ship dismiss warning: Cancel)
+		return;
+	}
 	if (Base == EVLScreen::None && (ChipList != 0 || bAssignOpen))
 	{
 		ChipList = 0;               // (the Builders' / Spy's list, the Assign picker: put away first)
@@ -769,7 +774,7 @@ void AVLHUD::DrawHUD()
 	else if (Base != EVLScreen::Main)
 	{
 		// the match's own interface; under a menu it is still drawn but takes no input
-		bInputOpen = Base == EVLScreen::None && !bLegend;
+		bInputOpen = Base == EVLScreen::None && !bLegend && !IsShipDismissAsked();      // (the dismiss warning is modal: DrawShipDismissAsk)
 		{
 			FVLOptTiming::FScope Timing(FVLOptTiming::HudWorld);
 			DrawUnitRings();
@@ -791,6 +796,7 @@ void AVLHUD::DrawHUD()
 		DrawGameHUD();
 		DrawNetStatus();        // (a multiplayer match waiting for its other player)
 		DrawShipUnloadPick();   // (a troop ship's Unload pick: its pointer, over everything of the match)
+		DrawShipDismissAsk();   // (the warning before ships with troops aboard are dismissed: over that too)
 		bInputOpen = true;
 	}
 	switch (Base)

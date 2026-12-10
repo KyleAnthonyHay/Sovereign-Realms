@@ -116,6 +116,7 @@ namespace VLId
 		Setting = 400,    // + row
 		Ship = 500,       // the troop ship's Unload (VLTroopShipHUD.cpp)
 		CornerRepair = 510, // the castle panel's Repair of its corners (VLHUDGame.cpp); + 1, 2: the hero box's other heroes
+		ShipDismiss = 515, // + 0 the ship panel's Dismiss, 1 / 2 its warning's Cancel / Dismiss (VLTroopShipHUD.cpp)
 		ShipCancel = 520, // + 0..2: the Harbour panel's Cancel of a ship on order (VLTroopShipHUD.cpp)
 		Fold = 530,       // + 0 the selection panel's fold tab, 1 the hero chip (opens its card), 2 the platoon strip's chevron
 		MapCard = 600,    // + map index (VLMaps.h): New Game's map cards

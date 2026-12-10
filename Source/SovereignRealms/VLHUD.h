@@ -6,6 +6,7 @@
 #include "VLHUD.generated.h"
 
 class AVLKing;
+class AVLTroopShip;
 class UTexture2D;
 class UFont;
 struct FVLBuildingState;
@@ -126,6 +127,13 @@ public:
 	bool IsOverUI(const FVector2D& ViewportPixels) const;
 	/** vl.HUD: the buttons drawn last frame, as fractions of the view. */
 	void LogButtons() const;
+	/** (VLTroopShipHUD.cpp, 2026-12-09) The warning before the player's ships are dismissed with troops aboard: "Warning:
+	 *  you have troops on this boat. They will also be lost." with the total, Dismiss (Enter) / Cancel (Esc). One dialog
+	 *  for all of Ships; this player's own (nothing is sent until Dismiss: AVLTroopShip::DismissShips). */
+	void AskShipDismiss(const TArray<AVLTroopShip*>& Ships);
+	bool IsShipDismissAsked() const { return ShipDismissAsk.Num() > 0; }
+	/** vl.Ship dismiss yes|no (tests): answers the warning that is up. */
+	void AnswerShipDismiss(bool bYes);
 
 	/** The player's interface scale (Settings), 80..140%. */
 	static float InterfaceScale;
@@ -321,6 +329,10 @@ private:
 	/** (VLTroopShipHUD.cpp) While a ship's Unload pick is armed: the Unload pointer at the mouse (DrawUnloadCursor), and
 	 *  the pick let go once the ship is no longer selected, landed or afloat. Over the rest of the match's interface. */
 	void DrawShipUnloadPick();
+	/** (VLTroopShipHUD.cpp) The dismiss warning (AskShipDismiss), over the rest of the match's interface: a scrim that
+	 *  takes the clicks, the card, Cancel and Dismiss. Let go by itself once none of its ships is afloat. */
+	void DrawShipDismissAsk();
+	TArray<TWeakObjectPtr<AVLTroopShip>> ShipDismissAsk;
 	/** (VLTroopShipHUD.cpp) The harbour (VLDock.h): the hover outline and name over a harbour hut, and while one is the
 	 *  selection its outline and, with bPanel, its panel (Repair, Buy) in the selection panel's place: true if drawn. */
 	bool DrawHarbourPanel(float X, float Bottom, float Room, bool bPanel);

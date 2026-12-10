@@ -3645,6 +3645,11 @@ void AVLKing::OverviewCommands(APlayerController* PC, AVLHUD* HUD, bool bRun)
 		Command->DismissCommand();      // the first press asks, a second does it
 		UIClick();
 	}
+	else if (PC->WasInputKeyJustPressed(EKeys::K) && AVLTroopShip::Selected(this))
+	{
+		AVLTroopShip::DismissCommand(this);     // a ship: troops aboard, the warning asks; nobody, as the troops' (press again)
+		UIClick();
+	}
 	if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) || PC->WasInputKeyJustPressed(EKeys::Home))
 	{
 		// centre the view on the selected troops (or the selected ship); no troop selected: back to the castle

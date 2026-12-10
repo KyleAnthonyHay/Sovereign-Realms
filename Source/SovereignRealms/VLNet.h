@@ -296,7 +296,8 @@ enum class EVLNetShipAsk : uint8
 	SailTo,         // Point, bFlag: one more point of its course
 	Patrol,         // Point, bFlag: one more point of its patrol
 	Dock,
-	Attack          // (a galleon, VLGalleon.h) Point: where its mark is (the host finds the foe's thing there)
+	Attack,         // (a galleon, VLGalleon.h) Point: where its mark is (the host finds the foe's thing there)
+	Dismiss         // (2026-12-09) scuttled, with everyone aboard (AVLTroopShip::Dismiss: the host checks it is the asker's, ServerShip)
 };
 
 /** An arrow loosed on the host, for the joining game to draw (it flies and lands there by the same code, harmless). */

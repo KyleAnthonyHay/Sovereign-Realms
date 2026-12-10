@@ -10,6 +10,7 @@
 #include "VLFog.h"
 #include "VLGalleon.h"
 #include "VLGameMode.h"
+#include "VLHUD.h"
 #include "VLGrid.h"
 #include "VLKing.h"
 #include "VLPlayerController.h"
@@ -2876,6 +2877,7 @@ void AVLTroopShip::NetAsk(EVLNetShipAsk Ask, const TArray<AVLKing*>& Units, cons
 	case EVLNetShipAsk::SailTo: SailTo(Point, bFlag); break;
 	case EVLNetShipAsk::Patrol: OrderPatrol(Point, bFlag); break;
 	case EVLNetShipAsk::Dock: Dock(); break;
+	case EVLNetShipAsk::Dismiss: Dismiss(); break;
 	default: NetAskMore(Ask, Units, Point, bFlag); break;        // (a kind's own: the galleon's Attack)
 	}
 }
@@ -4625,7 +4627,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs CmdShip(TEXT("vl.Ship"),
-		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | storm [sel|near [m]] | capture [team] | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp | slips | berths | overlaps   (#n: which ship, default the player's first; X Y in cm)"),
+		TEXT("vl.Ship [#n] state | board <sel|all|heroes|near [m]|platoon N> [run] | put <who> | storm [sel|near [m]] | capture [team] | unload [X Y] | select | pick | pickat X Y | pickstate | sail X Y [queue] | patrol X Y [add] | dock [X Y [R m]] | stop | moor X Y Yaw | pos | attack (the selection attacks it) | hp | dismiss [yes|no|now] | slips | berths | overlaps   (#n: which ship, default the player's first; X Y in cm)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& InArgs, UWorld* World)
 		{
 			TArray<FString> Args(InArgs);
@@ -4928,6 +4930,28 @@ namespace
 			else if (Verb == TEXT("stop"))
 			{
 				Ship->StopSailing();
+			}
+			else if (Verb == TEXT("dismiss"))
+			{
+				// (2026-12-09) dismiss: K with the ship selected (select it first: vl.Ship select); dismiss yes|no: the
+				// warning's Dismiss / Cancel; dismiss now: scuttled at once, nothing asked
+				const FString Answer = Args.IsValidIndex(1) ? Args[1].ToLower() : FString();
+				APlayerController* PC = World->GetFirstPlayerController();
+				AVLHUD* HUD = PC ? Cast<AVLHUD>(PC->GetHUD()) : nullptr;
+				if (Answer == TEXT("now"))
+				{
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship: dismiss now %s"), Ship->Dismiss() ? TEXT("done") : TEXT("refused"));
+				}
+				else if ((Answer == TEXT("yes") || Answer == TEXT("no")) && HUD)
+				{
+					HUD->AnswerShipDismiss(Answer == TEXT("yes"));
+				}
+				else
+				{
+					AVLTroopShip::DismissCommand(World);
+					UE_LOG(LogSovereignRealms, Log, TEXT("ship: dismiss asked of %s (%d aboard): warning %s"), *Ship->GetName(), Ship->NumLostIfDismissed(),
+						HUD && HUD->IsShipDismissAsked() ? TEXT("up") : TEXT("not up"));
+				}
 			}
 			else if (Verb == TEXT("remove"))
 			{

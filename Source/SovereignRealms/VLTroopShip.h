@@ -433,6 +433,37 @@ public:
 	 * it; a blade only where the hull is within its reach of the ground (a ship landed or docked at the shore).
 	 */
 	bool IsAfloat() const { return !bSinking && !IsSunk(); }
+	// ---- DISMISS (VLTroopShipHealth.cpp; 2026-12-09, the owner: "Add the ability to dismiss ships, just like we can
+	// dismiss troops. If they're on the water, there should be a warning ... If it's confirmed, then have the ship sink
+	// with all of the troops in it."). K or the ship panel's Dismiss, as the troops' Dismiss: a ship with nobody aboard
+	// asks as troops do (press again); with anyone aboard the warning dialog asks (AVLHUD::AskShipDismiss: one for all
+	// the ships, the total lost). Confirmed, it is SCUTTLED: its hull goes to 0 (Health replicates, so the joining game
+	// sinks its copy the same way, OnRep_Health) and it goes down by the stern as a sunk ship does, whole (no pieces
+	// thrown off: UVLWaterFX), with the water's bubbles, foam and splashes. Those aboard (or on its gangplank) are
+	// dismissed with it as troops are (UVLCommand::Dismiss: quietly, no refund, not counted as killed; Jonathan for
+	// sale again), at once, so counts, population, selection, platoons and the AI are right that moment; their bodies
+	// stay standing at their places in the ship's frame (TickSinking holds them) until the water closes over each, and
+	// are gone under it. DOCKED (its gangplank out): the same warning and the same sink (the owner's default, 2026-12-09):
+	// dismissing is the player's choice to throw the ship away, and the dialog says that Unload first would keep them.
+	// King David aboard: it cannot be dismissed (he cannot be: an alert says to put him ashore first). The joining
+	// player's: asked of the host (EVLNetShipAsk::Dismiss), which checks the ship is theirs (ServerShip).
+	/** Scuttles it (the host's; the joining game: asked of the host). False: not afloat, or King David aboard. */
+	bool Dismiss();
+	/** Units a dismissal would take down with it (aboard or on its gangplank; the heroes too). */
+	int32 NumLostIfDismissed() const;
+	/** King David is aboard (or on its gangplank): it cannot be dismissed. */
+	bool HasKingAboard() const;
+	/** Going down because it was dismissed (replicated: the joining game holds the bodies up the same way). */
+	bool IsScuttled() const { return bScuttled; }
+	/** K / the panel's Dismiss with the player's ship(s) selected (see above). */
+	static void DismissCommand(const UObject* WorldContext);
+	/** The first press of K asked for this (empty) ship: a second within UVLCommand::DismissAskSeconds dismisses it. */
+	static bool IsDismissAsked(const AVLTroopShip* Ship);
+	/** The dismissal confirmed (or nobody aboard: the second press): each of Ships of the player's side is scuttled, and
+	 *  an alert says what went down. Returns how many ships. */
+	static int32 DismissShips(const UObject* WorldContext, const TArray<AVLTroopShip*>& Ships);
+	/** The player's ships the dismiss command is for (the ship that is the selection). */
+	static void GetDismissable(const UObject* WorldContext, TArray<AVLTroopShip*>& Out);
 	/** cm (on the ground plane) from From to its hull's side (0 inside it); OutPoint: that point of the side, at the
 	 *  waterline. */
 	float HullDistance(const FVector& From, FVector* OutPoint = nullptr) const;
@@ -540,6 +571,12 @@ private:
 	FTimerHandle SinkTimer;
 	void StartSinking();            // the hull goes down by the stern and is gone (those aboard drown: the host's)
 	void TickSinking();
+	/** Dismissed (DISMISS above): replicated with Health. */
+	UPROPERTY(Replicated)
+	bool bScuttled = false;
+	/** (the second press of K for a ship with nobody aboard, as the troops' DismissCommand) real seconds */
+	static double DismissAskedAt;
+	static TWeakObjectPtr<AVLTroopShip> DismissAskedOf;
 
 	struct FPlace
 	{

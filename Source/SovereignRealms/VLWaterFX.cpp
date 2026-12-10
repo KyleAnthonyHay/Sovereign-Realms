@@ -550,9 +550,9 @@ void UVLWaterFX::BeginSink(FShipFx& S, float SeaZ)
 	UStaticMeshComponent* Hull = Ship ? Ship->Hull.Get() : nullptr;
 	UWorld* World = GetWorld();
 	++Sunk;
-	if (!Hull || !World || !S.bSeen)
+	if (!Hull || !World || !S.bSeen || Ship->IsScuttled())
 	{
-		return;         // (out of sight: it goes down whole, as before)
+		return;         // (out of sight: it goes down whole, as before; dismissed, scuttled: whole, nothing breaks off)
 	}
 	// its wreck (the hull without the pieces) and the pieces, by the kind's name
 	const FString Base = WreckName(Ship->ShipKind());

@@ -106,9 +106,9 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	for (const TWeakObjectPtr<AVLTroopShip>& S : Fleet->GetShips())
 	{
 		const AVLTroopShip* Ship = S.Get();
-		if (!Ship || !UVLBattle::Commands(Ship->GetTeam()))
+		if (!Ship || !UVLBattle::Commands(Ship->GetTeam()) || !Ship->IsAfloat())
 		{
-			continue;
+			continue;       // (going down: no plate; its places still name the lost until it is gone)
 		}
 		TArray<AVLKing*> In;
 		Ship->GetAboard(In);
@@ -207,7 +207,9 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	{
 		return bHarbour;
 	}
-	const float DesignW = 760.f;
+	const bool bOwnPanel = UVLBattle::Commands(Sel->GetTeam()) && Sel->GetTeam() == UVLBattle::Mine();      // (Dismiss: the player's own)
+	const float DismissW = 82.f;        // (the Dismiss column on the right: 72 and its gap)
+	const float DesignW = 760.f + (bOwnPanel ? DismissW : 0.f);
 	const FFit Fit(*this, Room / FMath::Max(U(DesignW), 1.f));
 	const FBox2D Box(FVector2D(X, Bottom - U(152.f)), FVector2D(X + FMath::Min(U(DesignW), FMath::Max(Room, 1.f)), Bottom));
 	HudPanel(Box);
@@ -254,9 +256,43 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 	Text(Galleon ? Galleon->DescribeGuns() + (Galleon->GetMark() ? TEXT("") : TEXT("  Right click a foe: fire on it; the water: sail.")) :Sel->IsLanded() ? TEXT("Right click the water to sail (Shift: more points).  P: patrol.  Troops: right click the ship.") : TEXT("Right click the water to sail (Shift: more points); a shore or a quay to dock.  P: patrol."),
 		TX, HY + U(46.f), U(13.f), DimInk);
 
+	// (2026-12-09) Dismiss, on the right: as the troops' (K), the ship sent away for good; with anyone aboard the warning asks first
+	float RightX = Box.Max.X - U(16.f);
+	if (bOwnPanel)
+	{
+		const float KW = U(DismissW - 10.f);
+		const FBox2D KR(FVector2D(RightX - KW, Box.Min.Y + U(16.f)), FVector2D(RightX, Box.Max.Y - U(16.f)));
+		RightX = KR.Min.X - U(10.f);
+		const bool bKing = Sel->HasKingAboard();
+		const bool bAsked = AVLTroopShip::IsDismissAsked(Sel);
+		const FBtn KB = Button(KR, VLId::ShipDismiss, !bKing);
+		ButtonFrame(KR, KB, !bKing, bAsked);
+		const float KL = KB.bHeld ? U(1.f) : 0.f;
+		const float KC = (KR.Min.X + KR.Max.X) * 0.5f;
+		Icon(EVLIcon::Cancel, KC - U(17.f), KR.Min.Y + U(18.f) + KL, U(34.f), bKing ? FLinearColor(0.45f, 0.45f, 0.5f, 0.85f) : FLinearColor::White);
+		Text(bAsked ? TEXT("Sure?") : TEXT("Dismiss"), KC, KR.Min.Y + U(64.f) + KL, U(14.f), bKing ? DimInk : (bAsked ? GoldBright : Parchment), AlignCentre, Bold);
+		Text(TEXT("K"), KC, KR.Max.Y - U(26.f) + KL, U(12.f), DimInk, AlignCentre, Bold);
+		if (KB.bHover)
+		{
+			TArray<FString> Lines;
+			if (bKing)
+			{
+				Lines.Add(TEXT("King David is aboard: put him ashore first. He cannot be dismissed."));
+			}
+			Lines.Add(TEXT("Send the ship away for good: it sinks where it lies. No refund."));
+			Lines.Add(In.Num() > 0 ? FString::Printf(TEXT("The %d aboard go down with it: a warning asks first. Unload them first to keep them."), In.Num())
+				: FString(TEXT("Nobody is aboard: click (or K) again to confirm.")));
+			SetTooltip(KR, TEXT("Dismiss the ship   [K]"), Lines);
+		}
+		if (KB.bClicked && !bKing)
+		{
+			Click();
+			AVLTroopShip::DismissCommand(this);
+		}
+	}
 	// Unload: everyone down the gangplank
 	const float RW = U(190.f);
-	const FBox2D R(FVector2D(Box.Max.X - U(16.f) - RW, Box.Min.Y + U(16.f)), FVector2D(Box.Max.X - U(16.f), Box.Max.Y - U(16.f)));
+	const FBox2D R(FVector2D(RightX - RW, Box.Min.Y + U(16.f)), FVector2D(RightX, Box.Max.Y - U(16.f)));
 	const bool bEnabled = Sel->IsLanded() && In.Num() > 0;
 	FBtn B = Button(R, VLId::Ship, bEnabled);
 	if (!bEnabled) { B.Hot *= 0.3f; }
@@ -310,6 +346,114 @@ bool AVLHUD::DrawShipPanel(float X, float Bottom, float Room)
 		}
 	}
 	return true;
+}
+
+// ------------------------------------------------------------------------------------------------ dismiss (VLTroopShip.h)
+
+void AVLHUD::AskShipDismiss(const TArray<AVLTroopShip*>& Ships)
+{
+	ShipDismissAsk.Reset();
+	for (AVLTroopShip* Ship : Ships)
+	{
+		if (Ship && Ship->IsAfloat())
+		{
+			ShipDismissAsk.Add(Ship);
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("hud: ship dismiss warning up (%d ship(s))"), ShipDismissAsk.Num());
+}
+
+void AVLHUD::AnswerShipDismiss(bool bYes)
+{
+	TArray<AVLTroopShip*> Ships;
+	for (const TWeakObjectPtr<AVLTroopShip>& S : ShipDismissAsk)
+	{
+		if (AVLTroopShip* Ship = S.Get())
+		{
+			Ships.Add(Ship);
+		}
+	}
+	ShipDismissAsk.Reset();
+	UE_LOG(LogSovereignRealms, Log, TEXT("hud: ship dismiss warning: %s"), bYes ? TEXT("Dismiss") : TEXT("Cancel"));
+	if (bYes && AVLTroopShip::DismissShips(this, Ships) > 0)
+	{
+		if (UVLBattle* Battle = UVLBattle::Get(this))
+		{
+			Battle->Play2D(TEXT("S_UIClick"), 0.4f);
+		}
+	}
+}
+
+void AVLHUD::DrawShipDismissAsk()
+{
+	using namespace VLStyle;
+	if (ShipDismissAsk.Num() == 0)
+	{
+		return;
+	}
+	// the ships still to go (one sunk meanwhile, or taken by boarders, is no longer asked about), and who would be lost
+	int32 Ships = 0, Lost = 0;
+	bool bDocked = false, bKing = false;
+	const TCHAR* Kind = TEXT("Ship");
+	for (const TWeakObjectPtr<AVLTroopShip>& S : ShipDismissAsk)
+	{
+		const AVLTroopShip* Ship = S.Get();
+		if (!Ship || !Ship->IsAfloat() || Ship->GetTeam() != UVLBattle::Mine())
+		{
+			continue;
+		}
+		++Ships;
+		Lost += Ship->NumLostIfDismissed();
+		bDocked |= Ship->IsLanded();
+		bKing |= Ship->HasKingAboard();
+		Kind = Ship->KindName();
+	}
+	if (Ships == 0 || bKing || Base != EVLScreen::None)
+	{
+		ShipDismissAsk.Reset();         // (nothing left to dismiss, King David went aboard meanwhile, or the match's menus)
+		return;
+	}
+	// modal: a scrim over the match that takes every click (the panels under it take no input: DrawHUD's bInputOpen)
+	const bool bWasOpen = bInputOpen;
+	bInputOpen = !bLegend;
+	DimScreen(0.35f);
+	Block(FBox2D(FVector2D::ZeroVector, View));
+	// the frame every dialog has (the host's "Are you sure?", DrawConfirmPanel): the question, then the owner's warning
+	// in a red band, two sentences one under the other, then what it costs; Cancel and Dismiss, the gold-edged pills
+	const FFit Fit(*this, FitScale(560.f, 330.f));
+	const float W = U(560.f), H = U(330.f);
+	const float X = FMath::RoundToFloat((View.X - W) * 0.5f), Y = FMath::RoundToFloat((View.Y - H) * 0.5f);
+	Panel(FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)), true);
+	const float E = FMath::Max(1.f, U(1.f));
+	const FString Title = Ships == 1 ? FString::Printf(TEXT("Dismiss the %s?"), Kind) : FString::Printf(TEXT("Dismiss %d ships?"), Ships);
+	Text(Title, X + W * 0.5f, Y + U(28.f), U(30.f), GoldBright, AlignCentre, Bold, U(1.5f));
+	Rule(X + U(40.f), Y + U(80.f), W - U(80.f));
+	const FLinearColor Red = Refuse, RedText(1.f, 0.80f, 0.74f, 1.f);
+	const FBox2D Band(FVector2D(X + U(40.f), Y + U(98.f)), FVector2D(X + W - U(40.f), Y + U(98.f) + U(72.f)));
+	Fill(Band.Min.X, Band.Min.Y, Band.GetSize().X, Band.GetSize().Y, A(Red, 0.70f));
+	Fill(Band.Min.X + E, Band.Min.Y + E, Band.GetSize().X - 2.f * E, Band.GetSize().Y - 2.f * E, FLinearColor(0.150f, 0.030f, 0.026f, 0.97f));
+	Fill(Band.Min.X + E, Band.Min.Y + E, U(4.f), Band.GetSize().Y - 2.f * E, Red);
+	const float Mid = Band.Min.Y + Band.GetSize().Y * 0.5f;
+	TextIn(FBox2D(FVector2D(Band.Min.X + U(12.f), Band.Min.Y + U(4.f)), FVector2D(Band.Max.X - U(8.f), Mid)),
+		Ships == 1 ? TEXT("Warning: you have troops on this boat.") : TEXT("Warning: you have troops on these boats."), U(18.f), RedText, AlignCentre, Bold);
+	TextIn(FBox2D(FVector2D(Band.Min.X + U(12.f), Mid), FVector2D(Band.Max.X - U(8.f), Band.Max.Y - U(4.f))),
+		FString::Printf(TEXT("They will also be lost (%d %s)."), Lost, Lost == 1 ? TEXT("troop") : TEXT("troops")), U(18.f), RedText, AlignCentre, Bold);
+	Text(bDocked ? FString(TEXT("Docked: Unload first to keep them. No refund."))
+		: FString(Ships == 1 ? TEXT("It sinks where it lies. No refund.") : TEXT("They sink where they lie. No refund.")), X + W * 0.5f, Y + U(184.f), U(15.f), Parchment, AlignCentre);
+	Text(TEXT("Enter: dismiss   ·   Esc: cancel"), X + W * 0.5f, Y + U(210.f), U(14.f), DimInk, AlignCentre);
+	const float Gap = U(14.f), BW = (W - U(80.f) - Gap) / 2.f, BY = Y + H - U(84.f);
+	auto Btn = [&](int32 i) { const float BX = X + U(40.f) + i * (BW + Gap); return FBox2D(FVector2D(BX, BY), FVector2D(BX + BW, BY + U(54.f))); };
+	const bool bCancel = MenuButton(Btn(0), VLId::ShipDismiss + 1, TEXT("CANCEL"));
+	const bool bYes = MenuButton(Btn(1), VLId::ShipDismiss + 2, TEXT("DISMISS"));
+	bInputOpen = bWasOpen;
+	if (bCancel)
+	{
+		AnswerShipDismiss(false);
+	}
+	else if (bYes || (!bLegend && PCtrl && PCtrl->WasInputKeyJustPressed(EKeys::Enter)))
+	{
+		AnswerShipDismiss(true);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------ the harbour (VLDock.h)
