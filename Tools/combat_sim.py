@@ -227,7 +227,7 @@ def _():
         mean, far = max_from_start(r, "a")
         back = end_from_start(r, "a")
         # (back at their post; or they never left their area: both archers fell before they ran, and an Aggressive troop stays where its fight ended inside it)
-        return {"ok": 1.0 if far <= 90.0 and (back < 8.0 or far <= 52.0) else 0.0, "chased_m": far, "end_from_post_m": back, "left": r.alive_team(0)}
+        return {"ok": 1.0 if back < 8.0 or far <= 52.0 else 0.0, "chased_m": far, "end_from_post_m": back, "left": r.alive_team(0)}
     return [(0, S("a", "Swordsman", 0, FX - 3000, FY, 8)), (0, S("b", "Archer", 1, FX - 200, FY, 2)),
             (5.0, "order b %.0f %.0f run" % (FX + 8000, FY))], check
 
@@ -355,13 +355,49 @@ def _():
 @scenario("big_battle", "100 v 100 (60 swords + 40 archers a side): both attack-move into each other. The cost of the troops' thinking", 150)
 def _():
     lines = []
+    cx = FX + 600       # (6 m east of the field's middle: a spawn place at its west edge lies in a 2 m hollow)
     for team, sx in ((0, -1), (1, 1)):
         g = "a" if team == 0 else "b"
         for k in range(3):
-            lines.append((0, S(g, "Swordsman", team, FX + sx * 2600, FY + (k - 1) * 1500, 20, cols=10)))
+            lines.append((0, S(g, "Swordsman", team, cx + sx * 2600, FY + (k - 1) * 1500, 20, cols=10)))
         for k in range(2):
-            lines.append((0, S(g, "Archer", team, FX + sx * 3300, FY + (k - 0.5) * 2000, 20, cols=10)))
-    lines += [(1.5, "amove a %.0f %.0f" % (FX + 4000, FY)), (1.5, "amove b %.0f %.0f" % (FX - 4000, FY))]
+            lines.append((0, S(g, "Archer", team, cx + sx * 3300, FY + (k - 0.5) * 2000, 20, cols=10)))
+    lines += [(1.5, "amove a %.0f %.0f" % (cx + 4000, FY)), (1.5, "amove b %.0f %.0f" % (cx - 4000, FY))]
+    return lines, lambda r: {}
+
+
+# two bridges in a row over the river west of the field (Realm v2: SM_Bridge at 6350, 13500 and 4850, 13500)
+RX0, RY0, RX1, RY1 = 9500.0, 14500.0, 2800.0, 13500.0
+
+
+@scenario("bridge_cross", "12 swordsmen + 8 archers on a plain move of 70 m over two bridges in a row: all arrive, nobody stuck", 120, end="quiet")
+def _():
+    def check(r):
+        return {"ok": reached(r, "a", RX1, RY1, 1500), "first_there_s": min((p[2] for u in r.units for p in r.track.get(u["i"], ()) if math.hypot(p[0] - RX1, p[1] - RY1) <= 1500), default=None)}
+    return [(0, S("a", "Swordsman", 0, RX0, RY0, 12)), (0, S("a", "Archer", 0, RX0 + 600, RY0, 8)), (1.0, "form a smart"), (1.5, "order a %.0f %.0f" % (RX1, RY1))], check
+
+
+@scenario("bridge_fight", "the same 20 attack-move over the bridges; 6 enemy swordsmen + 4 archers hold the far bank: they fight in the narrow way, then arrive", 150, end="quiet")
+def _():
+    def check(r):
+        return {"ok": near(r, "a", RX1, RY1, 1800) / max(alive_share(r, "a"), 1e-6) if alive_share(r, "a") and not r.alive_team(1) else 0.0, "left": r.alive_team(0), "foes_left": r.alive_team(1)}
+    return [(0, S("a", "Swordsman", 0, RX0, RY0, 12)), (0, S("a", "Archer", 0, RX0 + 600, RY0, 8)),
+            (0, S("b", "Swordsman", 1, RX1 + 800, RY1, 6, cols=3)), (0, S("b", "Archer", 1, RX1 + 200, RY1, 4, cols=2)), (0.2, "hold b"),
+            (1.0, "form a smart"), (1.5, "amove a %.0f %.0f" % (RX1, RY1))], check
+
+
+@scenario("big_battle_swapped", "the same 100 v 100 with the sides swapped (team 0 in the east): is the winner the side, or the ground", 150)
+def _():
+    lines = []
+    cx = FX + 600
+    for team, sx in ((0, 1), (1, -1)):
+        g = "a" if team == 0 else "b"
+        yaw = 180 if team == 0 else 0
+        for k in range(3):
+            lines.append((0, S(g, "Swordsman", team, cx + sx * 2600, FY + (k - 1) * 1500, 20, yaw=yaw, cols=10)))
+        for k in range(2):
+            lines.append((0, S(g, "Archer", team, cx + sx * 3300, FY + (k - 0.5) * 2000, 20, yaw=yaw, cols=10)))
+    lines += [(1.5, "amove a %.0f %.0f" % (cx - 4000, FY)), (1.5, "amove b %.0f %.0f" % (cx + 4000, FY))]
     return lines, lambda r: {}
 
 

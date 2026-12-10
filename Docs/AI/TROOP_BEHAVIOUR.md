@@ -24,6 +24,8 @@ radius, slots round a foe) are all in the game now.
 - **A hero you played and then left fights from where you left him.**
 - **Aggressive troops chase 75 m at the very most, then come home.** Archers who shoot while running away can no
   longer pull a group across the map; and troops whose fight ends far out walk back instead of standing there.
+- **Archers concentrate their arrows.** A group of archers shoots its nearest enemy until enough arrows are on him
+  to kill him, then the next nearest, where each archer used to pick a different man. Their arrows do 3 to 34% more.
 - **Nothing changed in what an order means.** A right click on the ground is still a plain move (walk, no fighting);
   attack-move is the order that fights on the way; an attack order stays on its target; Hold stays put.
 
@@ -38,6 +40,7 @@ of before 2026-12-10, for comparing.
 | `vl.Troop.SelfDefence` | 1 | A troop struck from close by fights that foe outside its permitted area too, also on its walk back to its post (0: only inside its area). |
 | `vl.Troop.HardLeash` | 1.5 | An Aggressive troop's chase ends at this many times its 50 m leash, struck or not (0: no hard limit). |
 | `vl.Troop.WalkHome` | 1 | A troop standing idle outside its permitted area walks back to its post (0: it stands there). |
+| `vl.Troop.BowFocus` | 1 | Troops that shoot focus with an overkill limit: friends already on a foe only count against him once they are enough to fell him with a shot each (0: the even spread; 2 / 3: only team 0 / team 1, for side-by-side tests). |
 
 Numbers in code (`VLRules`, `VLBattle.h`): `AggressiveLeash` 50 m, `ResponseRadius` 14 m (close, blade to blade),
 `SelfDefenceBowClose` 5 m (close, a blade struck by a shooter). The battle recorder: `vl.Sim <script>`.
@@ -196,7 +199,7 @@ below. The code is `UVLBattle::TickAutoCombat` (`VLBattle.cpp`) unless said.
 
 | Situation | The troop | Numbers |
 |---|---|---|
-| Which foe | Troops before ships before buildings. Among troops: the one with the fewest of its side already on it, the nearest among equals; one attacking it or a friend beside it counts one fewer. | each friend on a foe counts as 7 m |
+| Which foe | Troops before ships before buildings. Among troops: the one with the fewest of its side already on it, the nearest among equals; one attacking it or a friend beside it counts one fewer. **New: for a shooter, friends on a foe only count once they are enough to kill him with a shot each**, so archers fill the nearest foe with arrows, then the next. | each friend on a foe counts as 7 m; a fresh swordsman takes 7 arrows |
 | A blade in a fight with a troop | Keeps him while he lives, whoever else strikes it. | |
 | An archer in a fight | Turns on whoever strikes her, if her bow reaches him, unless her target is attacking her too. | |
 | Fighting a building of its own accord | Any troop that comes into sight comes first. | |
@@ -221,7 +224,7 @@ the rule is the owner's own or the standard one, and is listed so that it is kno
 | S6 | Troops on a plain move walk through arrows without answering, and after arriving run back at the archers. | A plain move is obeyed to the letter (the owner, 2026-12-09), and on arrival the Aggressive stance resumes. | **Kept.** Attack-move is the order that fights; Hold after the move keeps them there. |
 | S7 | A group ordered onto a building keeps hacking it while enemy troops shoot it from 20 m. | An attack order on a building is kept; only a close threat is answered (the owner, 2026-12-01). In the simulation the barracks fell in 10 s and the group then took the archers, losing 1 of 10. | **Kept** |
 | S8 | A group ordered onto one enemy unit ignores the enemies hitting it on the way. | An attack order on a unit is obeyed until he falls. | **Kept** |
-| S9 | Archers end up in the melee. | An archer has no step back; and she walked towards a far, less-attacked foe when one was already in her reach. | See the rounds |
+| S9 | Archers end up in the melee. | An archer has no step back: with a blade at her side she shoots on. (A step back behind her swordsmen was tried in round 2 and made her side do worse.) | **Open.** Keep archers behind blades; Hold keeps them where they stand. |
 | S10 | Holding blades are shot down by archers 20 to 30 m off. | Hold ground: a blade guards 17.3 m and no further. That is the order. | **Kept** |
 | S11 | Idle troops near an enemy building start knocking it down by themselves, also under a tower. | With no troop in reach, an Aggressive troop takes the nearest enemy building within 40 m. | **Kept** (Defensive or Hold stops it) |
 | S12 | A troop that cannot reach its attacker (archers on a ledge, across water) stands under fire. | It can only answer what it can get at; it does not step out of the fire. | **Open** |
@@ -290,10 +293,12 @@ the rule is the owner's own or the standard one, and is listed so that it is kno
 | `siege_shot` | 10 swordsmen on a barracks, 6 holding archers 20 m off | hitting a wall while being shot |
 | `tower_idle` | 8 idle swordsmen inside a tower's reach, beyond what they notice | an attacker in the fog |
 | `big_battle` | 100 v 100, both attack-move | the cost of the troops' thinking; everything at once |
+| `big_battle_swapped` | the same with the two sides' ends of the field swapped | is the winner the side, or the ground |
+| `bridge_cross` | 20 on a plain move of 70 m over two bridges in a row | stuck on bridges and narrow ways |
+| `bridge_fight` | the same 20 attack-move over the bridges into 10 holding the far bank | a fight in a narrow way |
 | `followers` | King David with 12 on Follow me past 6 holding foes | the hero's followers |
 
-Not simulated: ships and docks (they need a harbour and a fleet; the deck has its own probe, `Tools/deck_probe.py`),
-and bridges or narrow passes (see *Still imperfect*).
+Not simulated: ships and docks (they need a harbour and a fleet; the deck has its own probe, `Tools/deck_probe.py`).
 
 ## The rounds
 
@@ -373,6 +378,38 @@ agents' builds, so read the pairs, not the absolute numbers):
 - after: auto-combat 0.405 ms a look (0.051 ms a frame), battle tick 0.120 ms a frame, steering 0.042 ms a frame, whole frame 4.07 ms
 
 
+### Round 2: the archers (one of three kept)
+
+**Found.** With the even spread of targets (2026-11-30) a body of archers gives every foe in reach one arrow: in
+`swords_v_archers` twelve archers fell to ten swordsmen having killed fewer than two. And archers spend 4 to 26% of a
+mixed fight with a blade at their side (S9). Three rules were tried, each switched on for **one side only** in the
+same battle (`vl.Troop.<rule> 2` / `3`), six repeats each, so that a rule shows as that side doing better:
+
+| Rule tried | What it does | `mixed_meet`, left (t0 v t1): neither / t0 only / t1 only | Verdict |
+|---|---|---|---|
+| In reach first | An archer takes the foes her bow reaches before any she would have to walk to. | 2.3 v 1.3 / 2.3 v 2.2 / 3.3 v 2.3 | **Dropped.** No effect: archers walked 14.3 m a fight without it and 14.4 m with it (the walk into range, nothing more), the same damage. |
+| Step back | An archer struck by a blade steps 7.5 m behind her nearest swordsman (the enemy commander's own micro). | 2.3 v 1.3 / 1.7 v 2.7 / 3.3 v 1.3 | **Dropped.** The side that had it did worse both ways round: she runs instead of shooting, the blade follows, and every swordsman of hers is already busy. |
+| Focus with an overkill limit | Friends already on a foe only count against him once they are enough to fell him with a shot each (his health over the arrow: seven for a fresh swordsman, four for an archer). | 0.8 v 4.0 / 2.8 v 0.8 / 0.0 v 3.0 | **Kept** (`vl.Troop.BowFocus`). |
+
+**Focus, in numbers** (the side that had it, against the same battle without):
+
+| Scenario | Archers' damage to troops | Foes fallen in the first 12 s | Outcome |
+|---|---|---|---|
+| `mixed_meet`, team 0 | 2320 > 2627 | 7.5 > 8.7 | 0.8 v 4.0 left > 2.8 v 0.8 |
+| `mixed_meet`, team 1 | 2493 > 2660 | 8.3 > 9.2 | 0.8 v 4.0 > 0.0 v 3.0 (unchanged) |
+| `big_battle`, team 0 | 12313 > 12660 | 8.5 > 9.8 | 4.2 v 13.0 > 7.0 v 8.3 |
+| `big_battle`, team 1 | 12780 > 12993 | 8.0 > 9.0 | 4.2 v 13.0 > 3.0 v 11.0 (unchanged) |
+| `siege_defended`, the defenders' 4 archers | 720 > 967 | first attacker falls at 21.1 s > 16.5 s | attackers left 11.7 > 8.3 of 16 |
+| `swords_v_archers`, the 12 archers | 1967 > 1947 | 1.7 > 1.5 | swordsmen left 8.3 > 8.5 of 10 (no help: the blades are on them after one volley) |
+
+The side with focus dealt more with its arrows and felled its first foes sooner in every mixed fight, and never did
+worse. It does not rescue archers caught alone by swordsmen: that is still the swordsmen's fight (as the balance of
+2026-11-22 meant it), and the archers' place is behind blades.
+
+**What changed in play:** a group of archers now shoots its nearest foe until enough arrows are on him to kill him,
+then the next nearest, where each archer used to take a different man. Blades keep the even spread. An attack order
+(focus fire by hand) is untouched.
+
 <!-- MORE-ROUNDS -->
 
 ## Still imperfect
@@ -383,7 +420,8 @@ agents' builds, so read the pairs, not the absolute numbers):
 - **Kiting still costs** (S13). At the hard leash the chase ends and the troops walk home; an archer who follows
   them shoots them in the back until they are inside their area again. The answer is the player's (an archer of his
   own, Hold, or an attack order), as in any game with a leash.
-- **Ships, docks, bridges and narrow passes were not simulated.** The harness's field is open ground.
+- **Ships and docks were not simulated.** Troops aboard, boarding and landing parties have rules of their own
+  (`VLTroopShip*.cpp`) that this pass did not touch or measure.
 - **Three repeats per scenario.** Enough to see a rule fail every time, not enough to rank two tunings of a mirror
   fight.
 

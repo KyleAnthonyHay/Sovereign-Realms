@@ -315,6 +315,14 @@ namespace
 		TEXT("1: a troop struck from close by (a blade: within VLRules::ResponseRadius; a bow: within its reach) fights that foe wherever its permitted area ends, also on its walk back to its post, and is not called off it while it keeps striking. 0: as before 2026-12-10"));
 	TAutoConsoleVariable<int32> CVarTroopPostAtEnd(TEXT("vl.Troop.PostAtEnd"), 1,
 		TEXT("1: a troop's post is set where it comes to rest once ALL its orders are done (the end of an attack-move's or a patrol's way, the last item of a Shift chain). 0: at its first pause on the way, as before 2026-12-10 (a fight half way along an attack-move left its post there)"));
+	// THE ARCHERS' FOCUS, round 2 (2026-12-10). (2 and 3: one side only, for the simulations' side-by-side tests.)
+	TAutoConsoleVariable<int32> CVarTroopBowFocus(TEXT("vl.Troop.BowFocus"), 1,
+		TEXT("1: troops that shoot focus with an overkill limit: friends already on a foe only count against him once they are enough to fell him with a shot each (his health / the arrow's damage). 0: the even spread, as before 2026-12-10. 2 / 3: only team 0 / team 1 (tests)"));
+	bool TroopSwitch(const TAutoConsoleVariable<int32>& Var, int32 Team)
+	{
+		const int32 V = Var.GetValueOnGameThread();
+		return V == 1 || (V == 2 && Team == 0) || (V == 3 && Team == 1);
+	}
 	TAutoConsoleVariable<int32> CVarTroopWalkHome(TEXT("vl.Troop.WalkHome"), 1,
 		TEXT("1: a troop standing idle outside its permitted area (a fight of its own ended out there) walks back to its post. 0: it stands where it is (as before 2026-12-10)"));
 
@@ -3091,6 +3099,7 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 	UnitsInBox(FVector2D(Me.X - R, Me.Y - R), FVector2D(Me.X + R, Me.Y + R), Near, U->Team);
 	const float NoticeBase = U->IsGarrisoned() ? Range : FMath::Min(Range, U->KindRules().Sight);
 	AActor* const Mine = Assign.TargetOf.FindRef(U);
+	const bool bFocus = !bMelee && TroopSwitch(CVarTroopBowFocus, U->Team);
 	struct FCand
 	{
 		AVLKing* Foe;
@@ -3123,7 +3132,16 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 			continue;               // (a tower's archer on its lookout is the tower's own defence, not a troop to answer)
 		}
 		// (itself not counted on the foe it is already on: weighing up its own foe, it is not one more on him)
-		const int32 On = Assign.Count(F) - (Mine == F ? 1 : 0) - (bHelp ? 1 : 0);
+		int32 On = Assign.Count(F) - (Mine == F ? 1 : 0) - (bHelp ? 1 : 0);
+		// FOCUS, WITH AN OVERKILL LIMIT (2026-12-10, vl.Troop.BowFocus): for a troop that shoots, those already on a foe
+		// only count once there are enough of them to fell him with a shot each (his health over its arrow: seven
+		// arrows for a fresh swordsman, four for an archer). So a body of archers fills its nearest foe with just the
+		// arrows he needs and turns the rest on the next, where the even spread gave every foe one arrow and felled
+		// nobody before the blades were on them. Blades keep the even spread (a foe has room for few of them)
+		if (bFocus && On > 0)
+		{
+			On = FMath::Max(0, On - (FMath::Max(1, FMath::CeilToInt32(F->GetHealth() / FMath::Max(U->KindRules().Damage, 1.f))) - 1));
+		}
 		const float D = FMath::Sqrt(D2);
 		Cands.Add({ F, D + VLRules::AssignSlack * float(On), D });
 	}

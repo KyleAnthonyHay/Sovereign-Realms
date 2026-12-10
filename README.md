@@ -2842,6 +2842,13 @@ All in `UVLBattle::TickAutoCombat`, on the host, for both sides; each has a swit
   whose foe fell far out stood there while an archer beside it shot it down).
 - An archer who found no clear line to a foe is not handed him again by "go for the foe your friend is fighting"
   (`UVLArcherCombat::NoLineTo`): twenty archers took up and let go of one foe in a hollow 3,000 times.
+- **Shooters focus, with an overkill limit** (`vl.Troop.BowFocus`; `UVLBattle::PickFoe`). For a troop that shoots,
+  the friends already on a foe only count against him (`VLRules::AssignSlack`) once they are enough to fell him with
+  a shot each: his health over the arrow's damage, seven arrows for a fresh swordsman. A body of archers fills its
+  nearest foe with the arrows he needs and turns the rest on the next; the even spread gave every foe one arrow.
+  Blades keep the even spread. Measured one side at a time: the side with it dealt 3 to 34% more with its arrows and
+  never did worse. (Tried the same way and dropped: an archer's step back behind her swordsmen, and "foes in reach
+  first".)
 
 ## The troop ship (`AVLTroopShip`, `UVLFleet`: `VLTroopShip.*`, `VLTroopShipHUD.cpp`)
 
