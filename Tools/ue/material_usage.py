@@ -15,7 +15,7 @@ import unreal
 eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
 done = []
-for name in globals().get("MATERIALS") or ("M_Voxel", "M_VoxSway"):
+for name in globals().get("MATERIALS") or ("M_Voxel", "M_VoxSway", "M_VoxUnit", "M_KingFlash"):
     path = "/Game/Voxel/Materials/" + name
     if not eal.does_asset_exist(path):
         print("material_usage: no", path)

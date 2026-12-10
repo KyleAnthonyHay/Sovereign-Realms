@@ -112,6 +112,7 @@ def flash_material():
     amt.set_editor_property("default_value", 1.0)
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     mel.connect_material_property(amt, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.set_material_usage(mat, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat, False)
     return mat

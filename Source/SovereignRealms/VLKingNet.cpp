@@ -96,6 +96,7 @@ void AVLKing::PawnClientRestart()
 	{
 		return;
 	}
+	SetRigInstanced(false);
 	EnsureCameraRig();
 	Camera->SetFieldOfView(CameraFOV);
 	PC->SetControlRotation(FRotator(HeroPitch(Zoom), CamYaw, 0.f));

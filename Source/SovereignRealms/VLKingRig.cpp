@@ -3,6 +3,7 @@
 // (UVLArcherCombat, UVLSpy) write joint transforms here; nothing moves until RigLateUpdate.
 #include "VLKing.h"
 #include "SovereignRealms.h"
+#include "VLUnitInstancer.h"
 #include "VLCharacterData.h"
 #include "VLHUD.h"
 #include "VLTroopShip.h"
@@ -120,6 +121,7 @@ struct FVLRigView
 	float Dt = 0.016f;
 	bool bDepthGate = true;
 	bool bUnitGI = false;
+	bool bInstancing = true;
 	bool bTitle = false;
 	double DepthFar = 40000.0;
 	bool bSmooth = true;        // vl.Opt.Smooth
@@ -638,7 +640,122 @@ void AVLKing::RigBuild()
 	bRigLegacy = true;          // (as built: everything hangs from the capsule)
 	bRigForce = true;
 	RigSerial = ++GRigSerial;
-	RigSetLegacy(CVarRigBatch.GetValueOnGameThread() == 0);
+	const bool bWantBatch = CVarRigBatch.GetValueOnGameThread() != 0;
+	bRigInstanced = bWantBatch && UVLUnitInstancer::IsEnabled() && !IsPlayerControlled() && !bFirstPerson && FPBlend <= 0.f && !bFPBodyHidden;
+	if (!bRigInstanced)
+	{
+		for (FRigNode& N : RigNodes)
+		{
+			if (N.Mesh && !N.Mesh->IsRegistered())
+			{
+				N.Mesh->RegisterComponent();
+			}
+		}
+	}
+	RigSetLegacy(!bWantBatch);
+}
+
+void AVLKing::SetActorHiddenInGame(bool bNewHidden)
+{
+	Super::SetActorHiddenInGame(bNewHidden);
+	if (bRigInstanced)
+	{
+		if (bNewHidden)
+		{
+			if (bInstPresent)
+			{
+				if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(this))
+				{
+					Inst->RemoveUnit(this);
+				}
+			}
+			bRigStale = true;
+		}
+		else
+		{
+			bRigForce = true;
+			bRigDirty = true;
+		}
+	}
+}
+
+uint8 AVLKing::ComputeInstFlashLevel() const
+{
+	if (!bFlashOn || FlashLeft <= 0.f || (bDead && DeadTime >= HitFlashSeconds))
+	{
+		return 0;
+	}
+	const float T = 1.f - FlashLeft / FMath::Max(HitFlashSeconds, 0.001f);
+	const float Fade = T < HitFlashHold ? 1.f : 1.f - FMath::SmoothStep(0.f, 1.f, (T - HitFlashHold) / FMath::Max(1.f - HitFlashHold, 0.001f));
+	if (Fade <= 0.01f)
+	{
+		return 0;
+	}
+	return uint8(FMath::Clamp(FMath::CeilToInt(Fade * 4.f), 1, 4));
+}
+
+void AVLKing::SetRigInstanced(bool bInstanced)
+{
+	if (bInstanced == bRigInstanced || !Figure)
+	{
+		return;
+	}
+	UVLUnitInstancer* Inst = UVLUnitInstancer::Get(this);
+	bRigInstanced = bInstanced;
+	if (bRigInstanced)
+	{
+		for (FRigNode& N : RigNodes)
+		{
+			if (N.Mesh)
+			{
+				if (bFlashOn)
+				{
+					N.Mesh->SetOverlayMaterial(nullptr);
+				}
+				if (N.Mesh->IsRegistered())
+				{
+					N.Mesh->UnregisterComponent();
+				}
+			}
+			N.bSent = false;
+			N.bSentVis = false;
+		}
+		bRigForce = true;
+		bRigDirty = true;
+		bRigLookDirty = false;
+		bRigFlashDirty = bFlashOn;
+		bRigFlushTeleport = true;
+	}
+	else
+	{
+		if (Inst && bInstPresent)
+		{
+			Inst->RemoveUnit(this);
+		}
+		for (FRigNode& N : RigNodes)
+		{
+			if (N.Mesh)
+			{
+				N.Mesh->bAffectDynamicIndirectLighting = bUnitGI;
+				N.Mesh->IndirectLightingCacheQuality = bUnitGI ? ILCQ_Point : ILCQ_Off;
+				N.Mesh->SetOverlayMaterial((bFlashOn && FlashMID) ? FlashMID : nullptr);
+				if (!N.Mesh->IsRegistered())
+				{
+					N.Mesh->RegisterComponent();
+				}
+			}
+			N.bSent = false;
+			N.bSentVis = false;
+		}
+		bRigForce = true;
+		bRigDirty = true;
+		bRigLookDirty = false;
+		bRigFlashDirty = false;
+		if (!bRigLegacy)
+		{
+			RigFlush(0.0, true);
+		}
+	}
 }
 
 void AVLKing::RigSyncFromComponents()
@@ -666,6 +783,10 @@ void AVLKing::RigSetLegacy(bool bLegacy)
 	}
 	if (bLegacy)
 	{
+		if (bRigInstanced)
+		{
+			SetRigInstanced(false);
+		}
 		// the components as the buffer has them, then the figure back on the capsule
 		RigFlush(0.0, true);
 		bRigLegacy = true;
@@ -686,7 +807,12 @@ void AVLKing::RigSetLegacy(bool bLegacy)
 		bRigLegacy = false;
 		bRigForce = true;
 		bRigDirty = true;
-		RigFlush(0.0, true);
+		// For instanced units, defer adding to UVLUnitInstancer until the first RigLateUpdate at end-of-frame so
+		// post-BeginPlay setup (Team = 1, bTowerGuard, SetActorHiddenInGame) settles without creating stale buckets.
+		if (!bRigInstanced)
+		{
+			RigFlush(0.0, true);
+		}
 	}
 }
 
@@ -765,7 +891,19 @@ void AVLKing::RigFlushCompute(double Tolerance, bool bForce)
 		{
 			const FTransform MeshWorld = FTransform(N.MeshRot) * World;
 			N.Mesh->SetComponentToWorld(MeshWorld);
-			if (bForce || !N.bSent || RigMoved(MeshWorld, N.Sent, N.Reach, TolSq))
+			if (bRigInstanced)
+			{
+				const bool bVis = N.Mesh->GetVisibleFlag();
+				if (bForce || !N.bSent || bVis != N.bSentVis || (bVis && RigMoved(MeshWorld, N.Sent, N.Reach, TolSq)))
+				{
+					N.PrevSent = N.bSent ? N.Sent : MeshWorld;
+					N.Sent = MeshWorld;
+					N.bSent = true;
+					N.bSentVis = bVis;
+					RigSendNodes.Add(i);
+				}
+			}
+			else if (bForce || !N.bSent || RigMoved(MeshWorld, N.Sent, N.Reach, TolSq))
 			{
 				N.Mesh->UpdateBounds();
 				RigSendNodes.Add(i);
@@ -787,11 +925,27 @@ void AVLKing::RigFlushFinish()
 	FRigTimer Timer(GStatFlushCycles);
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VL_RigSend);
-		for (const int32 i : RigSendNodes)
+		if (bRigInstanced)
 		{
-			RigNodes[i].Mesh->MarkRenderTransformDirty();
+			if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(this))
+			{
+				const bool bTeleport = bRigFlushTeleport;
+				for (const int32 i : RigSendNodes)
+				{
+					const FRigNode& N = RigNodes[i];
+					Inst->SyncNode(this, i, N.Sent, N.bSentVis, bTeleport);
+				}
+			}
+		}
+		else
+		{
+			for (const int32 i : RigSendNodes)
+			{
+				RigNodes[i].Mesh->MarkRenderTransformDirty();
+			}
 		}
 	}
+	bRigFlushTeleport = false;
 	const int32 Sent = RigSendNodes.Num();
 	RigSendNodes.Reset();
 	if (bRigRescan)
@@ -1046,6 +1200,11 @@ void AVLKing::RigLate(const FVLRigView& View)
 	{
 		RigSetLegacy(!View.bBatch);
 	}
+	const bool bWantInst = View.bInstancing && !bRigLegacy && !IsPlayerControlled() && !bFirstPerson && FPBlend <= 0.f && !bFPBodyHidden;
+	if (bWantInst != bRigInstanced)
+	{
+		SetRigInstanced(bWantInst);
+	}
 	const FVector At = GetActorLocation();
 	// ---- the silhouette's custom depth: not behind the title screen, not for units far from the camera (either side
 	// alike: a foe in front of one of the player's still covers its outline). Only changed as a unit crosses the line.
@@ -1083,13 +1242,60 @@ void AVLKing::RigLate(const FVLRigView& View)
 	{
 		// (vl.Opt.UnitGI changed: for comparing the two looks in one session)
 		bUnitGI = View.bUnitGI;
-		for (UStaticMeshComponent* PartMesh : Meshes)
+		if (!bRigInstanced)
 		{
-			if (PartMesh)
+			for (UStaticMeshComponent* PartMesh : Meshes)
 			{
-				PartMesh->bAffectDynamicIndirectLighting = bUnitGI;
-				PartMesh->IndirectLightingCacheQuality = bUnitGI ? ILCQ_Point : ILCQ_Off;
-				PartMesh->MarkRenderStateDirty();
+				if (PartMesh)
+				{
+					PartMesh->bAffectDynamicIndirectLighting = bUnitGI;
+					PartMesh->IndirectLightingCacheQuality = bUnitGI ? ILCQ_Point : ILCQ_Off;
+					PartMesh->MarkRenderStateDirty();
+				}
+			}
+		}
+	}
+	if (bRigInstanced)
+	{
+		if (IsHidden())
+		{
+			if (bInstPresent)
+			{
+				if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(this))
+				{
+					Inst->RemoveUnit(this);
+				}
+			}
+		}
+		else
+		{
+			if (bRigLookDirty)
+			{
+				bRigLookDirty = false;
+				if (bInstPresent)
+				{
+					if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(this))
+					{
+						Inst->RefreshUnitLook(this);
+					}
+				}
+			}
+			if (bDead && DeadTime >= HitFlashSeconds && bFlashOn)
+			{
+				bFlashOn = false;
+				bRigFlashDirty = true;
+			}
+			const uint8 WantFlash = ComputeInstFlashLevel();
+			if (WantFlash != InstFlashLevel || bRigFlashDirty)
+			{
+				bRigFlashDirty = false;
+				if (bInstPresent || InstFlashLevel != 0)
+				{
+					if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(this))
+					{
+						Inst->SyncUnitFlash(this, WantFlash);
+					}
+				}
 			}
 		}
 	}
@@ -1166,11 +1372,13 @@ void AVLKing::RigLate(const FVLRigView& View)
 		bRigPoseLate = false;
 		PoseNow(false);
 	}
-	if (bRigPoseLate || bRigDirty || bRigForce || bRigStale || bCarried)       // (bCarried: a body fallen on a deck too, never posed again)
+	const bool bNeedInstAdd = bRigInstanced && !bInstPresent;
+	if (bRigPoseLate || bRigDirty || bRigForce || bRigStale || bCarried || bNeedInstAdd)       // (bCarried: a body fallen on a deck too, never posed again)
 	{
 		bRigFlushPending = true;
 		RigFlushTolerance = Tolerance;
-		bRigFlushForce = bRigForce || bRigStale;
+		bRigFlushForce = bRigForce || bRigStale || bNeedInstAdd;
+		bRigFlushTeleport = bRigFlushTeleport || bRigStale || bNeedInstAdd;
 	}
 }
 
@@ -1192,6 +1400,11 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 	View.Margin = FMath::Max(CVarRigCullMargin.GetValueOnGameThread(), 100.f);
 	View.bDepthGate = CVarUnitDepth.GetValueOnGameThread() != 0;
 	View.bUnitGI = CVarUnitGI.GetValueOnGameThread() != 0;
+	View.bInstancing = UVLUnitInstancer::IsEnabled();
+	if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(World))
+	{
+		Inst->SetUnitGI(View.bUnitGI);
+	}
 	View.DepthFar = FMath::Max(CVarUnitDepthFar.GetValueOnGameThread(), 1000.f);
 	View.RealDt = float(FApp::GetDeltaTime());
 	View.Dt = DeltaSeconds;
@@ -1261,6 +1474,10 @@ void AVLKing::RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSecon
 	}
 	const int32 Written = Writes.Num();
 	Writes.Reset();
+	if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(World))
+	{
+		Inst->EndFrame();
+	}
 	FVLSmoothProbe::Frame(World, View);
 	FVLSmoothBench::Frame(FPlatformTime::Cycles64() - BenchStart, Written, PartsSent);
 	if (CVarRigStats.GetValueOnGameThread() != 0)
@@ -1298,6 +1515,10 @@ void AVLKing::UpdateCustomDepth(bool bWant)
 			PartMesh->SetRenderCustomDepth(bWant);
 		}
 	}
+	if (bRigInstanced)
+	{
+		bRigLookDirty = true;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------ the actor's side
@@ -1320,6 +1541,13 @@ void AVLKing::RigRegister(bool bRegister)
 
 void AVLKing::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (bRigInstanced || bInstPresent)
+	{
+		if (UVLUnitInstancer* Inst = UVLUnitInstancer::Get(this))
+		{
+			Inst->RemoveUnit(this);
+		}
+	}
 	RigRegister(false);
 	Super::EndPlay(EndPlayReason);
 }
@@ -1340,6 +1568,7 @@ void AVLKing::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 	if (Cast<APlayerController>(NewController))
 	{
+		SetRigInstanced(false); // player-controlled pawn renders its own PartMesh components (FP body hide, viewmodel)
 		EnsureCameraRig();      // the player's now: the hero camera and the overview's
 		SetNetUpdateFrequency(30.f);        // (multiplayer: the unit a player plays is sent to the other game more often)
 	}

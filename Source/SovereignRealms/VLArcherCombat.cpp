@@ -472,6 +472,10 @@ void UVLArcherCombat::ShowArrow(bool bShow)
 	if (bShow != bArrowShown && ArrowMesh)
 	{
 		ArrowMesh->SetVisibility(bShow);
+		if (AVLKing* Unit = Cast<AVLKing>(GetOwner()))
+		{
+			Unit->RigMarkDirty();
+		}
 	}
 	bArrowShown = bShow;
 }

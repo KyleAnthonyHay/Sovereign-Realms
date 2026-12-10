@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "InstanceDataTypes.h"
 #include "VLCameraGround.h"
 #include "VLNet.h"
 #include "VLKing.generated.h"
@@ -100,6 +101,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PossessedBy(AController* NewController) override;
+	virtual void SetActorHiddenInGame(bool bNewHidden) override;
 
 	// ---- multiplayer (VLNet.h, VLKingNet.cpp). A unit replicates: where it is (the engine's replicated movement), its
 	// side, health, death, stance, its sword's swings and its bow. In the joining player's game every unit but the
@@ -949,6 +951,8 @@ public:
 	/** A component needs the pose in every Tick for the game's sake (an archer about to loose: her arrow leaves from
 	 *  where the pose puts it), seen or not. */
 	void RigDemandPose(bool bDemand) { bRigDemand = bDemand; }
+	/** Mark the rig dirty so the next late pass flushes part visibility/transform changes (e.g. archer arrow show/hide). */
+	void RigMarkDirty() { bRigDirty = true; }
 	/** Poses parts of the figure after Animate. Called when the unit is posed outside its Tick (and, for a component
 	 *  that is not ticking, in the Tick's pose as well). */
 	void AddRigPoser(UActorComponent* Owner, TFunction<void(AVLKing*)> Pose);
@@ -1181,6 +1185,9 @@ private:
 	friend class AVLPlayerController;
 	friend class AVLGameMode;
 	friend class AVLTroopShip;      // (the deck frame turns the hero camera with the ship: VLTroopShipDeckFrame.cpp)
+	friend class UVLUnitInstancer;  // (FP-15 instanced unit part rendering: VLUnitInstancer.*)
+	void SetRigInstanced(bool bInstanced);
+	uint8 ComputeInstFlashLevel() const;
 	void StartSwing(int32 Kind);
 	/** Dt: the game's time (the swing's and the draw's own clocks). AnimDt: the time the pose moves on by (0 while a hit holds it). */
 	void Animate(float Dt, float AnimDt);
@@ -1403,9 +1410,15 @@ private:
 		FQuat WrittenRot = FQuat::Identity;
 		FVector WrittenScale = FVector::OneVector;
 		FTransform Sent;                             // the mesh's transform as last given to the renderer
+		FTransform PrevSent;                         // previous flushed transform (for ISM TSR motion vectors)
 		double Reach = 30.0;                         // how far the mesh reaches from its joint (cm)
 		int32 Children = 0;                          // attached components it had when last looked at
+		int32 InstBucket = INDEX_NONE;               // UVLUnitInstancer opaque bucket index
+		FPrimitiveInstanceId InstId;                 // persistent ISM instance ID
+		int32 FlashBucket = INDEX_NONE;              // UVLUnitInstancer hit-flash overlay bucket index
+		FPrimitiveInstanceId FlashId;                // persistent flash ISM instance ID
 		bool bSent = false;
+		bool bSentVis = false;                       // visibility last sent to UVLUnitInstancer
 	};
 	TArray<FRigNode> RigNodes;
 	TMap<FName, int32> RigIndex;
@@ -1445,7 +1458,13 @@ private:
 	bool bRigPoseLate = false;     // RigLate asks for a pose, made with the write (RigLateUpdate)
 	bool bMoveLod = false;         // its movement component steps at vl.Opt.MoveLodHz (UpdateMoveLod)
 	bool bRigFlushForce = false;
+	bool bRigFlushTeleport = false; // snap prev-transform to current (re-entering view or initial add)
 	bool bRigRescan = false;
+	bool bRigInstanced = false;    // parts rendered via UVLUnitInstancer instead of registered PartMesh components
+	bool bInstPresent = false;     // at least one part currently has a live instance in UVLUnitInstancer
+	bool bRigLookDirty = false;    // team/stencil changed while instanced; RefreshUnitLook pending
+	bool bRigFlashDirty = false;   // hit-flash level changed while instanced; SyncUnitFlash pending
+	uint8 InstFlashLevel = 0;      // active quantized flash overlay level (0 = off, 1..4)
 	double RigFlushTolerance = 0.0;
 	TArray<int32> RigSendNodes;
 	// (smoothing, 2026-12-07: vl.Opt.Smooth) A troop whose movement component steps 30 times a second (bMoveLod) is

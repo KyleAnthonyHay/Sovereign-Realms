@@ -91,8 +91,8 @@ class G:
 
     def finish(self):
         mel.layout_material_expressions(self.mat)
-        if self.mat.get_name() == "M_VoxSway":
-            # (a farm's wheat is instanced by the game at run time: Tools/ue/material_usage.py)
+        if self.mat.get_name() in ("M_VoxSway", "M_VoxUnit"):
+            # (a farm's wheat and instanced unit parts use ISMs at run time: Tools/ue/material_usage.py)
             mel.set_material_usage(self.mat, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
         mel.recompile_material(self.mat)
         eal.save_loaded_asset(self.mat, False)
@@ -334,7 +334,8 @@ if (Mix > 0.0 && dl > 1.0e-4)
 RIM = """
 // The part taken as a ball round its middle: its outline is then an outline whatever way its blocks' flat faces look
 // (a cube's face has one normal: a rim from the faces alone lights whole faces or none). Round: how much of the ball.
-float3 Ns = normalize(P - C);
+// Rel = (WorldPosition - ObjectPositionWS) evaluated via VertexInterpolator so ISM instances get per-instance pivots.
+float3 Ns = normalize(Rel);
 float3 N = normalize(lerp(normalize(Nrm), Ns, Round));
 float3 V = normalize(Cam);
 float3 Ld = normalize(L.xyz + float3(0.0, 0.0, 0.001));
@@ -385,9 +386,14 @@ def unit():
             c.set_editor_property("collection", mpc)
             c.set_editor_property("parameter_name", name)
             return c
+        rel_sub = g.node(unreal.MaterialExpressionSubtract)
+        g.link(g.node(unreal.MaterialExpressionWorldPosition), rel_sub, "A")
+        g.link(g.node(unreal.MaterialExpressionObjectPositionWS), rel_sub, "B")
+        rel_vi = g.node(unreal.MaterialExpressionVertexInterpolator)
+        g.link(rel_sub, rel_vi, "")
         rim = g.custom(RIM, CT.CMOT_FLOAT3,
                        [("Nrm", g.node(unreal.MaterialExpressionVertexNormalWS)), ("Cam", g.node(unreal.MaterialExpressionCameraVectorWS)),
-                        ("P", g.node(unreal.MaterialExpressionWorldPosition)), ("C", g.node(unreal.MaterialExpressionObjectPositionWS)),
+                        ("Rel", rel_vi),
                         ("Rim", collection("RimColor")), ("L", collection("LightDir")), ("Base", m2), ("Fill", collection("FillColor")),
                         ("Power", collection("RimPower")), ("Round", collection("RimRound")), ("Amount", g.scalar("Rim", 1.0))], "rim light")
         add = g.node(unreal.MaterialExpressionAdd)

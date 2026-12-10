@@ -832,6 +832,7 @@ void AVLKing::ShowOwnBody(bool bShow)
 		return;
 	}
 	bFPBodyHidden = true;
+	SetRigInstanced(false);     // ensure this unit's real PartMesh components are registered before hiding from owner
 	// all of him, his torch too (the view model shows it, and its light still shines); new parts (a torch made at dusk)
 	// are hidden as they come
 	TInlineComponentArray<UPrimitiveComponent*> Prims(this);

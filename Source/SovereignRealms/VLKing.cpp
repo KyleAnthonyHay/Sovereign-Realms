@@ -2,6 +2,7 @@
 #include "SovereignRealms.h"
 #include "VLCharacterData.h"
 #include "VLPartMesh.h"
+#include "VLUnitInstancer.h"
 #include "VLHUD.h"
 #include "VLDevTools.h"
 #include "VLPreview.h"
@@ -308,6 +309,10 @@ void AVLKing::RefreshSilhouette()
 			VLTeamLook(PartMesh, Team, bDepthOn, bAmbient, bTowerGuard || bAboardLook);
 		}
 	}
+	if (bRigInstanced)
+	{
+		bRigLookDirty = true;
+	}
 }
 
 void AVLKing::BuildFigure()
@@ -388,7 +393,12 @@ void AVLKing::BuildFigure()
 			PartMesh->IndirectLightingCacheQuality = ILCQ_Off;
 		}
 		VLTeamLook(PartMesh, Team, bDepthOn, bAmbient, bTowerGuard || bAboardLook);    // custom depth + stencil for M_Silhouette; the enemy's red cloth
-		PartMesh->RegisterComponent();
+		// (FP-15) Instanced troops keep PartMesh unregistered so FScene never allocates 7,000+ movable proxies or
+		// 17,000+ uninstanced CustomDepth draws; player-controlled pawns register their parts directly.
+		if (!UVLUnitInstancer::IsEnabled() || IsPlayerControlled())
+		{
+			PartMesh->RegisterComponent();
+		}
 		Meshes.Add(PartMesh);
 		RigNodes[NodeIndex].Mesh = PartMesh;
 		RigNodes[NodeIndex].MeshRot = FRotator(0.f, Loaded->MeshYaw, 0.f).Quaternion();
@@ -4849,13 +4859,21 @@ void AVLKing::ShowHurt()
 	LastHurtTime = GetWorld()->GetTimeSeconds();
 	HitPauseLeft = FMath::Max(0.f, HitPauseSeconds);
 	FlashLeft = CVarHitFlash.GetValueOnGameThread() != 0 ? FMath::Max(0.f, HitFlashSeconds) : 0.f;
-	if (FlashMID && !bFlashOn && FlashLeft > 0.f)
+	if (FlashMID && FlashLeft > 0.f)
 	{
-		for (UStaticMeshComponent* PartMesh : Meshes)
+		if (bRigInstanced)
 		{
-			PartMesh->SetOverlayMaterial(FlashMID);
+			bFlashOn = true;
+			bRigFlashDirty = true;
 		}
-		bFlashOn = true;
+		else if (!bFlashOn)
+		{
+			for (UStaticMeshComponent* PartMesh : Meshes)
+			{
+				PartMesh->SetOverlayMaterial(FlashMID);
+			}
+			bFlashOn = true;
+		}
 	}
 }
 
@@ -5019,11 +5037,23 @@ void AVLKing::UpdateFlash(float Dt)
 	FlashLeft -= Dt;
 	if (FlashLeft <= 0.f || !FlashMID)
 	{
-		for (UStaticMeshComponent* PartMesh : Meshes)          // his own materials were never touched: just lift the overlay
+		if (bRigInstanced)
 		{
-			PartMesh->SetOverlayMaterial(nullptr);
+			bRigFlashDirty = true;
+		}
+		else
+		{
+			for (UStaticMeshComponent* PartMesh : Meshes)          // his own materials were never touched: just lift the overlay
+			{
+				PartMesh->SetOverlayMaterial(nullptr);
+			}
 		}
 		bFlashOn = false;
+		return;
+	}
+	if (bRigInstanced)
+	{
+		bRigFlashDirty = true;
 		return;
 	}
 	const float T = 1.f - FlashLeft / FMath::Max(HitFlashSeconds, 0.001f);
