@@ -63,9 +63,10 @@ public:
 
 	/** The archer (Jonathan, the Spy) the joining player plays: its buttons and its aim, as they are on that machine
 	 *  (UVLArcherCombat::TickHands runs on the host from these). Bits: 1 the draw button held, 2 a menu open, 4 command
-	 *  mode, 8 Aim is valid. Clicks: a running count of the left button's presses (a lost packet loses none). */
+	 *  mode, 8 Aim is valid. Clicks: a running count of the left button's presses (a lost packet loses none). From:
+	 *  looking through his eyes, where his arrow leaves his view model's bow, from the unit (zero: from its hands). */
 	UFUNCTION(Server, Unreliable)
-	void ServerBowInput(AVLKing* Unit, uint8 Bits, uint8 Clicks, const FVector_NetQuantize10& Aim);
+	void ServerBowInput(AVLKing* Unit, uint8 Bits, uint8 Clicks, const FVector_NetQuantize10& Aim, const FVector_NetQuantize10& From);
 
 	/** The troops that keep with the unit the joining player plays (its platoon, when it leads it: UVLCommand::NetTickGuard). */
 	UFUNCTION(Server, Reliable)

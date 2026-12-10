@@ -14,6 +14,9 @@ namespace
 {
 	/** The streak's head is never thinner on screen than this many pixels (its whole width). */
 	constexpr float TrailMinPixels = 1.6f;
+	/** ... and never wider on screen than this many: a few centimetres an arm's length from the eye (a first-person
+	 *  shot leaves from beside it) opened into a white wedge across the view (the owner, 2026-12-10). */
+	constexpr float TrailMaxPixels = 4.f;
 
 	class FVLArrowTrailProxy final : public FPrimitiveSceneProxy
 	{
@@ -77,7 +80,9 @@ namespace
 						{
 							Side = FVector3f::CrossProduct(Along, FVector3f::UpVector).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::RightVector);    // seen end on
 						}
-						const float Half = P[i].Width * FMath::Max(HalfWidth, Dist * PixelPerDist * TrailMinPixels * 0.5f);
+						const float Half = P[i].Width * (PixelPerDist > 0.f
+							? FMath::Clamp(HalfWidth, Dist * PixelPerDist * TrailMinPixels * 0.5f, Dist * PixelPerDist * TrailMaxPixels * 0.5f)
+							: HalfWidth);
 						const float V = float(i) / float(PerTrail - 1);
 						const int32 A = Builder.AddVertex(FDynamicMeshVertex(P[i].At - Side * Half, FVector2f(0.f, V), FColor::White));
 						Builder.AddVertex(FDynamicMeshVertex(P[i].At + Side * Half, FVector2f(1.f, V), FColor::White));

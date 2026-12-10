@@ -53,14 +53,14 @@ namespace VLArrowGeom
  * tested, with a dynamic instance of M_PlacementGhost (translucent, unlit) tinted pale gold. Looks only: nothing of
  * the flight, the hits or the damage depends on it.
  *
- * FROM THE BOW IN THE EYES (2026-12-09). The arrow flies from the figure's hands (UVLArcherCombat::ArrowTip), on the
- * host, for everyone. In first person the player's bow is a view model drawn with its own lens, down at the right,
- * while the figure's hands are below the middle of the screen: that is where his arrow and its streak seemed to come
- * from. For that player alone (the host's own arrow, or the joining player's, told back with its shooter) the arrow
- * and its streak are drawn moved onto the view model's arrow rest (AVLKing::FirstPersonArrowStart), less and less
- * over its first vl.Arrow.ViewBlend cm, after which it is drawn exactly where it flies. The flight, the traces, the
- * hits and the damage are the true path's alone, so it still lands where the crosshair was; every other player, and
- * the third-person view, see it leave the figure's bow. vl.Arrow.FromView 0: off.
+ * FROM THE BOW IN THE EYES (2026-12-10). In first person the player's bow is a view model drawn with its own lens,
+ * down at the right. His arrow really flies from there: UVLArcherCombat::Loose launches it from that bow's arrow rest
+ * (AVLKing::FirstPersonArrowStart; the joining player's is sent with his buttons) on its arc to the point under the
+ * crosshair, so the arrow, its streak, its traces and its hits are one path, the same for every player, straight but
+ * for the arc's gentle drop in its own upright plane. (2026-12-09 to 12-10 it flew from the figure's hands and was
+ * only DRAWN moved onto the view model's bow, less and less over its first 9 m: a sideways S the owner saw curve.)
+ * The streak is never wider on screen than a few pixels (UVLArrowTrailComponent), so it does not open into a wedge
+ * at the eye.
  */
 UCLASS()
 class SOVEREIGNREALMS_API UVLArrows : public UTickableWorldSubsystem
@@ -126,8 +126,6 @@ private:
 		TWeakObjectPtr<AActor> Source;     // who loosed it (the shooter, or a building)
 		int32 Team = -1;                   // it hits foes of this team (-1: anyone, as before)
 		bool bForce = false;               // an attack-ground shot: any building it lands in takes it (Fire)
-		FVector ViewFrom = FVector::ZeroVector;     // drawn moved by this as it leaves (the shooter's first-person bow), ...
-		float ViewFade = 0.f;                       // ... less and less over these seconds of its flight (0: not moved)
 	};
 	/** The first foe of the arrow's team whose body (its capsule) the stretch From..To passes through, and how far along. */
 	class AVLKing* UnitOnPath(const FArrow& A, const FVector& From, const FVector& To, float& OutT) const;
@@ -142,14 +140,7 @@ private:
 		float Gravity = 980.f;
 		float Flight = 0.f;
 		float Since = 0.f;
-		FVector ViewFrom = FVector::ZeroVector;
-		float ViewFade = 0.f;
 	};
-	/** How far an arrow is drawn from its true place T seconds into its flight (OutRate: how fast that changes, cm/s). */
-	static FVector ViewOffset(const FVector& ViewFrom, float ViewFade, float T, FVector* OutRate = nullptr);
-	/** The arrow just loosed: if Shooter is this game's player, looking through his eyes with his bow up, it is drawn
-	 *  leaving that bow (ViewFrom / ViewFade). */
-	void StartFromView(int32 Index, AVLKing* Shooter);
 	TArray<FTail> Tails;
 	/** The arrow's flight ends at At: its streak runs out from there. */
 	void EndTrail(const FArrow& A, const FVector& At);

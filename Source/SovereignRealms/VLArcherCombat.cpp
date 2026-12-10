@@ -27,6 +27,11 @@ namespace
 		return PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt) || PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl)
 			|| PC->IsInputKeyDown(EKeys::LeftCommand) || PC->IsInputKeyDown(EKeys::RightCommand);
 	}
+
+	TAutoConsoleVariable<int32> CVarBowFromView(TEXT("vl.Arrow.FromView"), 1, TEXT("1: in first person the player's arrow is launched from his view model's bow, straight for the crosshair's point; 0: from his figure's hands"));
+
+	/** The most a joining player's first-person launch point may be from his unit (cm): beside his eyes. */
+	constexpr float ViewLaunchReach = 300.f;
 }
 
 namespace
@@ -1434,6 +1439,107 @@ void UVLArcherCombat::TickMoveShots(AVLKing* Unit, float Dt)
 
 // ------------------------------------------------------------------------------------------------ a shot
 
+bool UVLArcherCombat::ViewLaunch(AVLKing* Unit, APlayerController* PC, FVector& OutFrom) const
+{
+	FVector Rest, O, D;
+	if (CVarBowFromView.GetValueOnGameThread() == 0 || !PC || !Unit->FirstPersonArrowStart(Rest) || !Unit->GetAimRay(PC, O, D))
+	{
+		return false;
+	}
+	UWorld* World = Unit->GetWorld();
+	FVector P;
+	bool bSky = false;
+	AActor* Aimed = nullptr;
+	if (!World || !Unit->GetAimPointAlong(O, D, P, SkyAimDistance, &bSky, &Aimed))
+	{
+		return false;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLArcherViewLaunch), true, Unit);
+	if (const AActor* Tower = Unit->GarrisonIn.Get())
+	{
+		Params.AddIgnoredActor(Tower);
+	}
+	// the first thing a stretch meets, units and the leaves the camera cuts away passed through (as the aim passes them)
+	auto Meets = [&](const FVector& A, const FVector& B, FHitResult& Hit)
+	{
+		FCollisionQueryParams Q = Params;
+		for (int32 Try = 0; Try < 6; ++Try)
+		{
+			if (!World->LineTraceSingleByChannel(Hit, A, B, ECC_Visibility, Q))
+			{
+				return false;
+			}
+			const AActor* Struck = Hit.GetActor();
+			if (!Struck || !(Struck->IsA<APawn>() || Struck->ActorHasTag(TEXT("Canopy"))))
+			{
+				return true;
+			}
+			Q.AddIgnoredActor(Struck);
+		}
+		return false;
+	};
+	// A launch point is good when the eye sees it (the bow is not through a wall he stands against) and the arrow's
+	// arc from it, as Loose will fly it, reaches the crosshair's point: it meets nothing on the way, or meets the
+	// thing under the crosshair, or meets something within a few centimetres of that point (the ground at a mark).
+	const float Slack = FMath::Max(30.f, 0.02f * float(FVector::Dist(O, P)));
+	auto Good = [&](const FVector& C)
+	{
+		FHitResult Hit;
+		if (Meets(O, C, Hit))
+		{
+			return false;
+		}
+		if (bSky)
+		{
+			return !Meets(C, C + D * FVector::Dist(O, P), Hit);
+		}
+		const float Gravity = ShotGravity(C, P);
+		FVector Way;
+		UVLArrows::SolveArc(C, P, ArrowSpeed, Gravity, Way);
+		const float Flat = float(FVector::Dist2D(C, P));
+		const float Flight = Flat / FMath::Max(float(FVector2D(Way.X, Way.Y).Size()) * ArrowSpeed, 1.f);
+		const int32 Pieces = FMath::Clamp(FMath::CeilToInt(Flat / 500.f), 1, 6);
+		FVector A = C;
+		for (int32 i = 1; i <= Pieces; ++i)
+		{
+			const float T = Flight * float(i) / float(Pieces);
+			const FVector B = i == Pieces ? P : C + Way * ArrowSpeed * T - FVector(0.f, 0.f, 0.5f * Gravity * T * T);
+			if (Meets(A, B, Hit))
+			{
+				const AActor* What = Hit.GetActor();
+				return (Aimed && What && (What == Aimed || What->GetAttachParentActor() == Aimed || What->GetOwner() == Aimed))
+					|| FVector::DistSquared(Hit.ImpactPoint, P) <= FMath::Square(Slack);
+			}
+			A = B;
+		}
+		return true;
+	};
+	// NEAR TARGETS. The bow is a hand's breadth right of and below the eye, so close up its line can meet an edge the
+	// crosshair's ray clears (a doorway, a crenel, a tree trunk at the side). Then the launch comes in from the bow
+	// towards the crosshair's own ray, halfway and then onto it, at the bow's depth: the first of the three that has
+	// a clear way is taken, still one straight flight (no blend). On the ray itself the arrow flies the crosshair's own
+	// line, which the aim found clear, and is seen leaving from the middle of the view for that one shot.
+	const FVector OnRay = O + D * FMath::Max(float(FVector::DotProduct(Rest - O, D)), 10.f);
+	const FVector Tries[3] = { Rest, FMath::Lerp(Rest, OnRay, 0.5f), OnRay };
+	int32 Took = 2;
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (Good(Tries[i]))
+		{
+			Took = i;
+			break;
+		}
+	}
+	OutFrom = Tries[Took];
+	if (ArcherLogOn())
+	{
+		static const TCHAR* Names[3] = { TEXT("the first-person bow"), TEXT("halfway to the crosshair's ray (the bow's way was blocked)"), TEXT("on the crosshair's ray (the bow's way was blocked)") };
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s's arrow is launched from %s, %.0f cm from the eye, at %s %.0f cm off%s"), *Unit->GetDisplayName(), Names[Took],
+			FVector::Dist(O, OutFrom), *P.ToCompactString(), FVector::Dist(O, P), bSky ? TEXT(" (the sky)") : TEXT(""));
+	}
+	return true;
+}
+
 void UVLArcherCombat::Loose(AVLKing* Unit)
 {
 	UVLArrows* Arrows = UVLArrows::Get(Unit);
@@ -1441,7 +1547,25 @@ void UVLArcherCombat::Loose(AVLKing* Unit)
 	{
 		return;
 	}
-	const FVector Tip = ArrowTip;
+	// FROM THE BOW SEEN (2026-12-10). In first person the arrow leaves the view model's bow and flies, really, from
+	// there to the crosshair's point (ViewLaunch; the joining player's point comes with his buttons, NetInFrom): the
+	// arrow, its streak, the hits and both players' screens share one straight flight. Otherwise from her hands.
+	FVector Tip = ArrowTip;
+	if (bHands)
+	{
+		FVector From;
+		if (Unit->IsRemotelyPlayed())
+		{
+			if (!NetInFrom.IsZero() && NetInFrom.SizeSquared() <= FMath::Square(ViewLaunchReach))
+			{
+				Tip = Unit->GetActorLocation() + NetInFrom;
+			}
+		}
+		else if (ViewLaunch(Unit, Cast<APlayerController>(Unit->GetController()), From))
+		{
+			Tip = From;
+		}
+	}
 	FVector Dir = ArrowWay;
 	bool bReach = true;
 	// In the player's hands the arrow goes to what the crosshair is on, exactly, on its arc. Her spread is put in the
@@ -2120,7 +2244,12 @@ void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
 	{
 		if (AVLPlayerController* Mine = Cast<AVLPlayerController>(PC))
 		{
-			Mine->ServerBowInput(Unit, Bits, NetClicksOut, FVector_NetQuantize10(bLocalAim ? LocalAim : FVector::ZeroVector));
+			// (and, looking through his eyes, where his arrow is to leave his view model's bow: from his unit, as the host
+			// looses it from there, Loose; zero: from the figure's hands)
+			FVector From;
+			const FVector FromOff = ViewLaunch(Unit, PC, From) ? From - Unit->GetActorLocation() : FVector::ZeroVector;
+			Mine->ServerBowInput(Unit, Bits, NetClicksOut, FVector_NetQuantize10(bLocalAim ? LocalAim : FVector::ZeroVector),
+				FVector_NetQuantize10(FromOff.SizeSquared() <= FMath::Square(ViewLaunchReach) ? FromOff : FVector::ZeroVector));
 		}
 		NetOutBits = Bits;
 		NetClicksSent = NetClicksOut;
@@ -2137,10 +2266,11 @@ void UVLArcherCombat::NetSendHands(AVLKing* Unit, float Dt)
 	bCapped = bSpy && bUp;
 }
 
-void UVLArcherCombat::NetTakeInput(uint8 Bits, uint8 Clicks, const FVector& Aim)
+void UVLArcherCombat::NetTakeInput(uint8 Bits, uint8 Clicks, const FVector& Aim, const FVector& From)
 {
 	NetInBits = Bits;
 	NetInAim = Aim;
+	NetInFrom = From;
 	const uint8 New = uint8(Clicks - NetClicksSeen);
 	NetClicksSeen = Clicks;
 	NetClicksPending = FMath::Min(NetClicksPending + int32(New), 3);

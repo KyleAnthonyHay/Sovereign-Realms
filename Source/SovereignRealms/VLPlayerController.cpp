@@ -394,13 +394,14 @@ void AVLPlayerController::ServerTakeControl_Implementation(AVLKing* Unit)
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: the joining player takes control of %s"), *Unit->GetDisplayName());
 }
 
-void AVLPlayerController::ServerBowInput_Implementation(AVLKing* Unit, uint8 Bits, uint8 Clicks, const FVector_NetQuantize10& Aim)
+void AVLPlayerController::ServerBowInput_Implementation(AVLKing* Unit, uint8 Bits, uint8 Clicks, const FVector_NetQuantize10& Aim, const FVector_NetQuantize10& From)
 {
 	if (AVLKing* Own = VLNetOwnUnit(this, Unit); Own && !Aim.ContainsNaN())
 	{
 		if (UVLArcherCombat* Bow = UVLArcherCombat::For(Own, false))
 		{
-			Bow->NetTakeInput(Bits, Clicks, Aim);
+			// (his launch point beside his eyes: a few metres at most, checked again as it is used, UVLArcherCombat::Loose)
+			Bow->NetTakeInput(Bits, Clicks, Aim, From.ContainsNaN() ? FVector::ZeroVector : FVector(From));
 		}
 	}
 }

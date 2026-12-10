@@ -719,7 +719,7 @@ public:
 	/** Where this game's player, looking through his eyes with his bow up, sees an arrow leave it: his view model's
 	 *  arrow rest, as a point of the world that the scene's lens shows where the view model's own lens draws it (the
 	 *  camera's first-person field of view, its scale left out, so a full-size arrow can start there). False: not in
-	 *  first person here, or no bow in view (the Spy's glass up). Looks only (UVLArrows: the arrow flies from his hands). */
+	 *  first person here, or no bow in view (the Spy's glass up). The arrow is launched from there (UVLArcherCombat::ViewLaunch). */
 	bool FirstPersonArrowStart(FVector& OutAt) const;
 
 	/** How much slower the mouse turns the view while the lens is narrowed (the spyglass, a drawn bow in first

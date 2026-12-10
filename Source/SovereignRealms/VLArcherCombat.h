@@ -171,8 +171,9 @@ public:
 	/** The joining game, the archer its player plays: its buttons and its aim go to the host (ServerBowInput), whose
 	 *  TickHands draws and looses from them; here the bow is shown as the host has it (NetMirror), facing this aim. */
 	void NetSendHands(AVLKing* Unit, float Dt);
-	/** The host: the joining player's buttons and aim for the archer it plays (AVLPlayerController::ServerBowInput). */
-	void NetTakeInput(uint8 Bits, uint8 Clicks, const FVector& Aim);
+	/** The host: the joining player's buttons and aim for the archer it plays (AVLPlayerController::ServerBowInput);
+	 *  From: where his arrow leaves his first-person bow, from the unit (zero: not in first person; ViewLaunch). */
+	void NetTakeInput(uint8 Bits, uint8 Clicks, const FVector& Aim, const FVector& From = FVector::ZeroVector);
 	/** One line for vl.Archers. */
 	FString Describe() const;
 
@@ -427,6 +428,11 @@ private:
 	void TickShot(AVLKing* Unit, float Dt);
 	void Pose(AVLKing* Unit, float Dt);
 	void Loose(AVLKing* Unit);
+	/** This game's player looking through his eyes with his bow in view: where his arrow is launched from, to fly
+	 *  straight (on its gentle arc) to the crosshair's point. The view model's bow (AVLKing::FirstPersonArrowStart),
+	 *  or, when its way is blocked close up where the crosshair's ray is clear, halfway to that ray or on it. False:
+	 *  not in first person (the arrow leaves the figure's hands, ArrowTip). vl.Arrow.FromView 0: always false. */
+	bool ViewLaunch(AVLKing* Unit, APlayerController* PC, FVector& OutFrom) const;
 	/** Walk to a place at shooting distance from At. bOnlyClear: only to one with a clear line (else nowhere). True: a
 	 *  place with a clear line was found. */
 	bool Approach(AVLKing* Unit, const FVector& At, bool bOnlyClear = false);
@@ -534,6 +540,7 @@ private:
 	uint8 NetClicksSeen = 0;
 	int32 NetClicksPending = 0;
 	FVector NetInAim = FVector::ZeroVector;
+	FVector NetInFrom = FVector::ZeroVector;        // his first-person launch point, from the unit (zero: his figure's hands)
 	uint8 NetOutBits = 0;
 	uint8 NetClicksOut = 0;
 	uint8 NetClicksSent = 0;
