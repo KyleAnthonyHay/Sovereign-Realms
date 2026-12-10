@@ -3094,6 +3094,20 @@ AActor* UVLBattle::PickFoe(const AVLKing* U, float Range, bool bUnitsOnly, bool 
 	const FVector Me = U->GetFeet();
 	const bool bMelee = !U->IsRanged();
 	const UVLSwordsmanCombat* Sword = bMelee ? UVLSwordsmanCombat::For(const_cast<AVLKing*>(U), false) : nullptr;
+	// (2026-12-10: its permitted area is the same for every foe it weighs here, and nothing in this call changes it:
+	// worked out once, where CanPursue asked for it again for each of up to dozens of foes. This pays for the round's
+	// new rules with 200 troops in the field)
+	struct FAreaMemo
+	{
+		const UVLBattle& Battle;
+		FAreaMemo(const UVLBattle& InBattle, const AVLKing* Unit) : Battle(InBattle)
+		{
+			Battle.AreaMemoUnit = nullptr;
+			Battle.PermittedArea(Unit, Battle.AreaMemoCentre, Battle.AreaMemoRadius);
+			Battle.AreaMemoUnit = Unit;
+		}
+		~FAreaMemo() { Battle.AreaMemoUnit = nullptr; }
+	} AreaMemo(*this, U);
 	const float R = FMath::Max(Range, 0.f);
 	FVLUnits Near;
 	UnitsInBox(FVector2D(Me.X - R, Me.Y - R), FVector2D(Me.X + R, Me.Y + R), Near, U->Team);
@@ -3251,6 +3265,13 @@ float UVLBattle::GuardRadius(const AVLKing* U)
 
 void UVLBattle::PermittedArea(const AVLKing* U, FVector& OutCentre, float& OutRadius) const
 {
+	// (PickFoe weighs every foe in sight against this area: worked out once for that call, FAreaMemo)
+	if (U && U == AreaMemoUnit)
+	{
+		OutCentre = AreaMemoCentre;
+		OutRadius = AreaMemoRadius;
+		return;
+	}
 	OutCentre = U ? U->Post : FVector::ZeroVector;
 	OutRadius = -1.f;
 	const UVLCommand* Command = UVLCommand::Get(this);
@@ -4392,6 +4413,7 @@ void UVLBattle::TickCohesion(float Dt)
 					TGuardValue<bool> Inner(Command->bInnerOrder, true);
 					Command->OrderMove({ M }, AnchorAt, false, EVLFormation::Line);
 				}
+				ReAnchor.Add(M);        // (2026-12-10: its post is with the body now; it kept the old one, and with vl.Troop.WalkHome would walk back out to it)
 				if (BattleLog())
 				{
 					UE_LOG(LogSovereignRealms, Log, TEXT("cohesion: %s of platoon %d walks back to its platoon, %.0f m off"), *M->GetDisplayName(), P + 1, FVector::Dist2D(B.Feet, AnchorAt) / 100.f);

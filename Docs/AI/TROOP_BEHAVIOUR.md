@@ -22,8 +22,9 @@ radius, slots round a foe) are all in the game now.
 - **After an attack-move, a patrol or a Shift chain, troops defend the place they ended at.** Before, their "home"
   could be a spot half way along the route, and at the goal they ignored enemies walking up to them.
 - **A hero you played and then left fights from where you left him.**
-- **Aggressive troops chase 75 m at the very most, then come home.** Archers who shoot while running away can no
-  longer pull a group across the map; and troops whose fight ends far out walk back instead of standing there.
+- **Aggressive troops give up a chase 75 m out, then come home.** Archers who shoot while running away can no
+  longer pull a group across the map (only troops that have caught their foe and are striking him go on), and
+  troops whose fight ends far out walk back instead of standing there.
 - **Archers concentrate their arrows.** A group of archers shoots its nearest enemy until enough arrows are on him
   to kill him, then the next nearest, where each archer used to pick a different man. Their arrows do 3 to 34% more.
 - **Nothing changed in what an order means.** A right click on the ground is still a plain move (walk, no fighting);
@@ -187,7 +188,7 @@ below. The code is `UVLBattle::TickAutoCombat` (`VLBattle.cpp`) unless said.
 
 | Stance | The troop | Limit |
 |---|---|---|
-| Aggressive | Goes for any foe it notices and chases it. Lets a chase go at its leash unless it is being struck; **new: and at the hard leash whatever happens**. Then walks back to its post. | leash 50 m from its post; **hard leash 75 m** |
+| Aggressive | Goes for any foe it notices and chases it. Lets a chase go at its leash unless it is being struck; **new: and at the hard leash, struck or not, unless it is at its foe or a blade is on it**. Then walks back to its post. | leash 50 m from its post; **hard leash 75 m** |
 | Defensive (Guard) | The same, but only foes inside its guard area round its post; then back to its post. | its view: 34.6 m (archer 39.8 m) |
 | Hold ground, a shooter | Stays where it stands and shoots what its bow reaches. | 31 m |
 | Hold ground, a blade | Guards half its view round its post, then steps back. | 17.3 m |
@@ -219,7 +220,7 @@ the rule is the owner's own or the standard one, and is listed so that it is kno
 | S1 | Troops stand beside an enemy who is shooting or cutting them down and do nothing. | A fight of their own ended outside their permitted area (50 m from their post): every foe near them was "outside the area", and nothing sent them home. In the simulation, four swordsmen stood by an archer with 9 health for 70 s while she shot them. | **Fixed**, round 1 |
 | S2 | Troops finish an attack-move, stand at the goal, and ignore enemies that walk up and attack them. | The post was set at their first pause, often a fight half way; at the goal, further than the leash from it, they were outside their own area. Ten swordsmen were killed by five without lifting a sword. | **Fixed**, round 1 |
 | S3 | A hero you played and left in the field does not defend himself. | His post stayed where it was before you took him up. | **Fixed**, round 1 |
-| S4 | Two archers shooting as they run away pull a whole group of swordsmen 109 m off. | The 50 m leash was switched off for as long as anything struck the chaser. | **Fixed**, round 1: 75 m at most |
+| S4 | Two archers shooting as they run away pull a whole group of swordsmen 109 m off. | The 50 m leash was switched off for as long as anything struck the chaser. | **Fixed**, round 1: the chase ends at 75 m unless they have caught her |
 | S5 | A Defensive or Hold troop turns its back on an enemy blade that is hitting it and walks to its post. | Its foe stood a step outside its area, so it let him go; the walk back answered nothing. | **Fixed**, round 1 |
 | S6 | Troops on a plain move walk through arrows without answering, and after arriving run back at the archers. | A plain move is obeyed to the letter (the owner, 2026-12-09), and on arrival the Aggressive stance resumes. | **Kept.** Attack-move is the order that fights; Hold after the move keeps them there. |
 | S7 | A group ordered onto a building keeps hacking it while enemy troops shoot it from 20 m. | An attack order on a building is kept; only a close threat is answered (the owner, 2026-12-01). In the simulation the barracks fell in 10 s and the group then took the archers, losing 1 of 10. | **Kept** |
@@ -410,7 +411,89 @@ worse. It does not rescue archers caught alone by swordsmen: that is still the s
 then the next nearest, where each archer used to take a different man. Blades keep the even spread. An attack order
 (focus fire by hand) is untouched.
 
-<!-- MORE-ROUNDS -->
+### Round 3: loose ends, and where it stopped
+
+- **Running home under fire: tried, dropped.** A troop called off at its leash walks home with the archers it chased
+  shooting it in the back. Making it run when struck in the last 3 s changed nothing in `chase_bait` over six
+  repeats each way (7.8 of 8 left and 76% health walking, 7.7 and 76% running): the archers keep pace and shoot on
+  the move. Not kept.
+- **A platoon's regroup moves the post** (kept; a correction to round 1). A platoon member that the cohesion rule
+  walks back to the platoon's body kept its old post. With round 1's walk home it would have gone back out to it and
+  been fetched again. Its post is now with the body (`UVLBattle::TickCohesion`).
+- **The side that wins the big battle is the ground, not the team.** Team 1 won `big_battle` in every batch, which
+  looked like a side bias (the joining player is team 1). With the ends of the field swapped (`big_battle_swapped`) and the old rules, the east end won
+  again whoever stood there: 0.0 v 18.3 left with team 1 in the east, 16.3 v 0.0 with team 0 in the east. The east
+  end is about a metre higher. With the shipped rules team 0 won from either end in three repeats each (12.7 v 8.3,
+  14.3 v 4.0); a hundred a side is too chaotic for three repeats to say more than "no steady edge for a team".
+- **Enemy commanders, old rules against new.** Four Hard against Hard matches on Realm v2, 30 minutes each, two with
+  every switch off and two as shipped: attacks 3 + 7 and 4 + 4 before, 9 + 4 and 5 + 6 after; troops lost 56 / 45
+  and 48 / 67 before, 48 / 53 and 61 / 61 after; all four drawn on time, as Hard against Hard has since the balance
+  runs. The commander's squads are not upset by the new post and walk-home rules.
+
+Rounds 2 and 3 moved the scenario table little beyond round 1 (below), and the ideas left need a design call rather
+than a tuning pass (see *Still imperfect*), so the loop stops here.
+
+### First round against the last
+
+All 24 scenarios, the rules of before 2026-12-10 (every switch at 0) against the shipped ones, three repeats each.
+
+| scenario | time s | t0 left | t1 left | t0 idle% | t1 idle% | t0 watch% | t0 sw/u | t0 a-melee% | ok | its own numbers |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `melee_line` | 17 > 17 | 2.0 > 3.3 | 4.3 > 6.7 | 2.8 > 2.6 | 2.7 > 3.0 | 2.2 > 1.7 | 0.00 > 0.00 | - > - | - > - |  |
+| `mixed_meet` | 24 > 28 | 0.0 > 0.0 | 5.7 > 3.3 | 1.7 > 1.7 | 1.4 > 1.5 | 1.5 > 1.4 | 0.40 > 0.27 | 10.8 > 0.8 | - > - |  |
+| `swords_v_archers` | 13 > 13 | 8.3 > 7.7 | 0.0 > 0.0 | 3.0 > 3.0 | 7.3 > 7.6 | 2.6 > 2.6 | 0.00 > 0.00 | - > - | - > - |  |
+| `amove_mixed` | 36 > 37 | 15.0 > 14.3 | 0.0 > 0.0 | 0.8 > 0.9 | 1.5 > 1.3 | 0.0 > 0.0 | 0.00 > 0.00 | 3.1 > 0.8 | 1.00 > 1.00 | foes_left 0.0 > 0.0 |
+| `move_past_archers` | 41 > 45 | 3.0 > 1.0 | 1.0 > 0.7 | 0.7 > 0.9 | 3.7 > 3.3 | 0.5 > 0.6 | 0.72 > 0.61 | - > - | 1.00 > 1.00 | left 3.0 > 1.0; reached 0.8 > 0.6 |
+| `move_ends_in_range` | 44 > 39 | 5.7 > 6.7 | 0.7 > 0.0 | 0.4 > 0.3 | 3.3 > 3.6 | 0.1 > 0.1 | 0.17 > 0.17 | 0.0 > 0.0 | 0.67 > 1.00 | first_blow_s 12.0 > 12.2 |
+| `focus_one` | 21 > 22 | 7.3 > 7.7 | 0.0 > 0.0 | 3.4 > 3.7 | 2.0 > 1.6 | 0.0 > 0.0 | 0.00 > 0.00 | - > - | 1.00 > 1.00 | target_fell_s 10.0 > 10.2 |
+| `chase_bait` | 48 > 45 | 8.0 > 7.7 | 0.3 > 0.7 | 1.2 > 1.1 | 3.9 > 3.1 | 3.8 > 0.5 | 0.00 > 0.08 | - > - | 0.00 > 1.00 | chased_m 109.6 > 100.9; end_from_post_m 44.8 > 0.1; left 8.0 > 7.7 |
+| `help_neighbour` | 15 > 15 | 12.0 > 12.0 | 0.0 > 0.0 | 1.1 > 1.3 | 5.5 > 5.5 | 45.8 > 46.0 | 0.00 > 0.00 | - > - | 1.00 > 1.00 | neighbours_first_blow_s 7.8 > 7.8; neighbours_moved_s 2.0 > 1.9 |
+| `hold_ground` | 28 > 29 | 6.7 > 5.0 | 0.0 > 0.0 | 3.0 > 3.3 | 3.8 > 3.4 | 9.5 > 9.6 | 0.25 > 0.11 | 20.9 > 15.8 | 1.00 > 1.00 | archers_moved_m 0.0 > 0.0; blades_moved_m 12.5 > 13.5 |
+| `defensive_post` | 39 > 37 | 2.7 > 3.7 | 0.0 > 0.0 | 1.9 > 1.5 | 2.2 > 2.5 | 1.9 > 1.9 | 0.00 > 0.00 | - > - | 1.00 > 1.00 | end_from_post_m 0.2 > 0.1; foes_left 0.0 > 0.0; furthest_m 20.1 > 20.4; left 2.7 > 3.7 |
+| `queue_after_fight` | 35 > 35 | 9.0 > 9.0 | 0.0 > 0.0 | 0.4 > 0.3 | 3.6 > 4.3 | 1.3 > 0.8 | 0.50 > 0.53 | - > - | 1.00 > 1.00 | arrived 0.9 > 0.9; foes_left 0.0 > 0.0 |
+| `attack_unit_through` | 26 > 26 | 9.7 > 10.0 | 0.0 > 0.0 | 2.9 > 2.7 | 3.6 > 3.2 | 1.2 > 0.9 | 1.00 > 1.00 | - > - | 1.00 > 1.00 | left 9.7 > 10.0; target_fell_s 9.7 > 9.5 |
+| `outranged` | 13 > 13 | 12.0 > 12.0 | 0.0 > 0.0 | 1.6 > 1.5 | 100.0 > 100.0 | 0.0 > 0.0 | 0.00 > 0.00 | 0.0 > 0.0 | 1.00 > 1.00 | first_blow_s 10.6 > 10.7; left 12.0 > 12.0 |
+| `retreat_archers` | 28 > 28 | 8.0 > 7.3 | 0.0 > 0.3 | 2.4 > 2.5 | 1.1 > 0.6 | 0.9 > 1.2 | 0.67 > 0.62 | 8.1 > 11.5 | 1.00 > 1.00 | first_there_s 13.2 > 13.2; foes_left 0.0 > 0.3; left 8.0 > 7.3 |
+| `amove_then_attacked` | 91 > 71 | 0.0 > 10.0 | 4.0 > 0.0 | 11.8 > 0.8 | 1.3 > 2.4 | 23.4 > 0.6 | 0.33 > 0.20 | - > - | 0.00 > 1.00 | answered_after_s 0.1 > 0.2; late_foes_left 4.0 > 0.0; left 0.0 > 10.0 |
+| `siege_defended` | 39 > 39 | 12.0 > 7.7 | 0.0 > 0.0 | 3.1 > 3.3 | 3.4 > 2.9 | 0.6 > 0.7 | 2.23 > 2.10 | 4.5 > 14.7 | 1.00 > 1.00 | dealt_to_troops 2373.3 > 2331.0; foes_left 0.0 > 0.0; left 12.0 > 7.7; razed_s 13.1 > 14.5 |
+| `siege_shot` | 36 > 37 | 9.0 > 9.0 | 0.0 > 0.0 | 3.2 > 3.2 | 26.2 > 24.5 | 0.0 > 0.0 | 2.40 > 2.40 | - > - | 1.00 > 1.00 | foes_left 0.0 > 0.0; left 9.0 > 9.0; razed_s 10.5 > 10.6 |
+| `tower_idle` | 30 > 29 | 6.0 > 6.3 | - > - | 3.2 > 3.1 | - > - | 0.0 > 0.0 | 0.00 > 0.00 | - > - | 1.00 > 1.00 | hits_taken 18.3 > 17.3; left 6.0 > 6.3; razed_s 22.0 > 21.2 |
+| `big_battle` | 34 > 34 | 0.0 > 12.7 | 18.3 > 8.3 | 1.7 > 1.7 | 1.6 > 1.4 | 0.0 > 0.0 | 0.56 > 0.37 | 10.3 > 4.3 | - > - |  |
+| `bridge_cross` | 26 > 26 | 20.0 > 20.0 | - > - | 0.0 > 0.0 | - > - | 0.0 > 0.0 | 0.00 > 0.00 | 0.0 > 0.0 | 1.00 > 1.00 | first_there_s 14.7 > 14.7 |
+| `bridge_fight` | 30 > 30 | 19.0 > 18.0 | 0.0 > 0.0 | 2.5 > 2.2 | 3.3 > 3.1 | 0.1 > 0.0 | 0.37 > 0.27 | 4.3 > 3.9 | 1.00 > 1.00 | foes_left 0.0 > 0.0; left 19.0 > 18.0 |
+| `big_battle_swapped` | 36 > 35 | 16.3 > 14.3 | 0.0 > 4.0 | 2.0 > 1.5 | 1.9 > 1.6 | 0.0 > 0.0 | 0.42 > 0.43 | 6.7 > 3.6 | - > - |  |
+| `followers` | 98 > 55 | 13.0 > 13.0 | 5.3 > 3.0 | 1.6 > 2.8 | 1.5 > 3.6 | 27.1 > 9.6 | 0.00 > 0.03 | 0.0 > 0.0 | 0.92 > 1.00 | foes_left 5.3 > 3.0; followers_left 12.0 > 12.0; king_arrived 1.0 > 1.0 |
+
+What moved, in a line each:
+
+- `amove_then_attacked`: 0 of 10 alive > all 10; idle with a foe in reach 11.8% > 0.8%, watching 23.4% > 0.6%.
+- `chase_bait`: 44.8 m from their post at the end > back at it; standing as targets (watch) 3.8% > 0.5%. Over all
+  21 runs of it under the new rules: in 2 the archers fell before they could run; in 12 the chase ended at 82 to
+  84 m; in 7 the swordsmen caught the archers and, striking them, followed to where they stopped (about 110 m): the
+  hard leash's "unless it is at its foe".
+- `followers`: watching 27.1% > 9.6%, all orders carried out (0.92 > 1.00).
+- `move_ends_in_range`: 2 of 3 runs ended with the archers dead > 3 of 3.
+- Archers in the melee (`a-melee%`) fell where both sides now focus: `mixed_meet` 10.8 > 0.8, `big_battle` 10.3 > 4.3.
+- `siege_defended`: the attackers lose more (12.0 left > 7.7 of 16) because the defenders' archers now focus; the
+  barracks still falls (13.1 s > 14.5 s). `move_past_archers`: for the same reason a plain move through archers
+  costs more (3.0 of 12 left > 1.0). Both are the focus rule doing for the other side what it does for yours.
+- Unchanged within noise: the mirror fights, `help_neighbour`, `hold_ground`, `defensive_post`,
+  `queue_after_fight`, `attack_unit_through`, `outranged`, `tower_idle`, `siege_shot`, both bridge scenarios (20 of
+  20 across; the stuck rule of 2026-12-09 fired once a run and recovered).
+
+**The cost** (`big_battle`, 200 troops, the game thread, headless, a fixed 30 fps step; the old rules and the
+shipped ones run in turn on one build because other agents' builds share the machine):
+
+| | auto-combat, ms a look (4 a second) | the battle's tick, ms a frame | the whole frame, ms |
+|---|---|---|---|
+| every switch off, run 1 / run 2 | 0.460 / 0.448 | 0.132 / 0.128 | 4.33 / 4.20 |
+| as shipped, run 1 / run 2 | 0.496 / 0.476 | 0.131 / 0.124 | 4.08 / 3.83 |
+
+So the troops' look is about 0.03 ms dearer four times a second, and the battle's tick and the frame are the same.
+(The rules of rounds 1 and 2 alone cost about 0.08 ms a look; working a unit's permitted area out once for each
+target pick, `UVLBattle::PickFoe`, instead of once a foe weighed, took most of that back.)
+
+
 
 ## Still imperfect
 
@@ -422,6 +505,13 @@ then the next nearest, where each archer used to take a different man. Blades ke
   own, Hold, or an attack order), as in any game with a leash.
 - **Ships and docks were not simulated.** Troops aboard, boarding and landing parties have rules of their own
   (`VLTroopShip*.cpp`) that this pass did not touch or measure.
+- **Archers still have no close-quarters answer** (S9). They shoot on with a blade at their side. The step back
+  that the enemy commander uses for its own archers made a side do worse when every troop had it.
+- **Mixed armies and the two sides.** `Docs/AI/SIDE_BIAS.md` showed no side bias in 243 swordsman fights. The big
+  mixed battle here is decided by the ground (round 3), and its repeats are too few to rule out a small edge for a
+  team; a study like that one, for mixed armies on level ground, is still to do.
 - **Three repeats per scenario.** Enough to see a rule fail every time, not enough to rank two tunings of a mirror
-  fight.
+  fight. The one-side-only switches (`vl.Troop.BowFocus 2` / `3`) are the better tool for that.
+- **The enemy commander was checked, not tuned.** Its micro (focus fire, its archers' step back, pulling out the
+  hurt) is as it was.
 

@@ -996,6 +996,10 @@ private:
 	TSet<TWeakObjectPtr<AVLKing>> SelfDefending;
 	/** When a unit standing idle outside its permitted area was last sent back to its post (vl.Troop.WalkHome). */
 	TMap<TWeakObjectPtr<AVLKing>, double> WalkHomeTried;
+	/** One unit's permitted area, kept for the length of a PickFoe call (it asks for it once a foe weighed). */
+	mutable const AVLKing* AreaMemoUnit = nullptr;
+	mutable FVector AreaMemoCentre = FVector::ZeroVector;
+	mutable float AreaMemoRadius = -1.f;
 	FVLSoundSet* Sounds(const TCHAR* Base);
 	/** A side's places round one building (SiegeSlot; VLSiegeSlots.cpp). */
 	struct FSiegeRing
