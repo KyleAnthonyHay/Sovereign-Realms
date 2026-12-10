@@ -429,6 +429,13 @@ float UVLCameraGround::SightRise(const FVector& Focus, float Yaw, float BasePitc
 	{
 		return BasePitch;
 	}
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	const uint32 Rev = Grid ? Grid->GetRevision() : 0;
+	if (SightCache.bValid && SightCache.GridRev == Rev && SightCache.Focus.Equals(Focus, 2.0)
+		&& FMath::Abs(SightCache.Yaw - Yaw) < 0.05f && FMath::Abs(SightCache.BasePitch - BasePitch) < 0.05f && FMath::Abs(SightCache.Dist - Dist) < 2.f)
+	{
+		return SightCache.Result;
+	}
 	const float Cap = FMath::Clamp(CVarCamRiseCap.GetValueOnGameThread(), 0.f, 80.f);
 	const float Margin = FMath::Max(CVarCamRiseMargin.GetValueOnGameThread(), 0.f);
 	const float P0 = FMath::DegreesToRadians(BasePitch);
@@ -465,7 +472,9 @@ float UVLCameraGround::SightRise(const FVector& Focus, float Yaw, float BasePitc
 			Need = FMath::Max(Need, (Top + Margin - float(Focus.Z)) / Flat);
 		}
 	}
-	return FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Need)), BasePitch, BasePitch + Cap);
+	const float Out = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(Need)), BasePitch, BasePitch + Cap);
+	SightCache = { true, Focus, Yaw, BasePitch, Dist, Rev, Out };
+	return Out;
 }
 
 bool UVLCameraGround::KeepFocusIn(FVector& Focus, float Dist)
@@ -504,6 +513,12 @@ float UVLCameraGround::EdgeRise(const FVector& Focus, float Yaw, float BasePitch
 	if (BasePitch >= Steepest)
 	{
 		return BasePitch;
+	}
+	const uint32 Rev = Grid->GetRevision();
+	if (EdgeCache.bValid && EdgeCache.GridRev == Rev && EdgeCache.Focus.Equals(Focus, 2.0)
+		&& FMath::Abs(EdgeCache.Yaw - Yaw) < 0.05f && FMath::Abs(EdgeCache.BasePitch - BasePitch) < 0.05f && FMath::Abs(EdgeCache.Dist - Dist) < 2.f)
+	{
+		return EdgeCache.Result;
 	}
 	const float P0 = FMath::DegreesToRadians(BasePitch);
 	const float Flat = FMath::Max(Dist * FMath::Cos(P0), 100.f);
@@ -571,6 +586,7 @@ float UVLCameraGround::EdgeRise(const FVector& Focus, float Yaw, float BasePitch
 		Need = FMath::Max(Need, FMath::Lerp(P0, FMath::Atan(Tan), Share));      // (this one within the band only)
 	}
 	const float Out = FMath::Clamp(FMath::RadiansToDegrees(Need), BasePitch, Steepest);
+	EdgeCache = { true, Focus, Yaw, BasePitch, Dist, Rev, Out };
 	if (CVarCamLog.GetValueOnGameThread() != 0 && Out > BasePitch + 0.5f)
 	{
 		if (const UWorld* World = GetWorld(); World && World->GetRealTimeSeconds() >= NextLog)
@@ -589,6 +605,13 @@ bool UVLCameraGround::RoofAt(const FVector& Eye, float& OutZ)
 	{
 		return false;
 	}
+	const UVLGrid* Grid = UVLGrid::Get(this);
+	const uint32 Rev = Grid ? Grid->GetRevision() : 0;
+	if (RoofCache.bValid && RoofCache.GridRev == Rev && RoofCache.Eye.Equals(Eye, 2.0))
+	{
+		if (RoofCache.bHit) { OutZ = RoofCache.Z; }
+		return RoofCache.bHit;
+	}
 	bool bAny = false;
 	const float FromZ = float(Bounds.Max.Z) + 4000.f;
 	for (int32 k = 0; k < 5; ++k)
@@ -601,6 +624,7 @@ bool UVLCameraGround::RoofAt(const FVector& Eye, float& OutZ)
 			bAny = true;
 		}
 	}
+	RoofCache = { true, Eye, Rev, bAny, bAny ? OutZ : 0.f };
 	return bAny;
 }
 

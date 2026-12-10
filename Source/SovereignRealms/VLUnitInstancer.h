@@ -91,8 +91,7 @@ private:
 		FBucketKey Key;
 		TObjectPtr<UInstancedStaticMeshComponent> ISM = nullptr;
 		int32 ActiveCount = 0;
-		int32 DirtyMin = MAX_int32;
-		int32 DirtyMax = INDEX_NONE;
+		TArray<int32> DirtyIndices;
 	};
 
 	struct FPrevEntry

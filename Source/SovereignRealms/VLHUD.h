@@ -536,6 +536,7 @@ private:
 	void Rect(float X, float Y, float W, float H, const FLinearColor& Color);
 	/** The same with a colour already made linear (Lin once for many rectangles). */
 	void RectLinear(float X, float Y, float W, float H, const FLinearColor& LinearColor);
+	static FORCEINLINE FLinearColor Linear(const FLinearColor& C) { return FLinearColor(FMath::Pow(C.R, 2.2f), FMath::Pow(C.G, 2.2f), FMath::Pow(C.B, 2.2f), C.A); }
 	class FBatchedElements* RectBatch = nullptr;
 	/** What the pointer is over (the building's hover outline): asked again only when the pointer or the camera has
 	 *  moved, or every few frames (units walk). */

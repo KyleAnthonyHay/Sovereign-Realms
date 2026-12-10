@@ -9,6 +9,8 @@
 #include "VLTroopShip.h"
 #include "VLFarmer.h"
 #include "VLFootDust.h"
+#include "AIController.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "VLCameraGround.h"
 #include "Camera/CameraActor.h"
@@ -48,8 +50,12 @@ namespace
 	TAutoConsoleVariable<int32> CVarUnitGI(TEXT("vl.Opt.UnitGI"), 0, TEXT("1: unit parts are in Lumen's scene and the indirect lighting cache, as before"));
 	TAutoConsoleVariable<int32> CVarRigParallel(TEXT("vl.Opt.RigParallel"), 1,
 		TEXT("1: the late pass works out the units' part transforms on the worker threads, side by side (the same result). 0: one unit after the other, on the game thread"));
-	TAutoConsoleVariable<float> CVarMoveLodHz(TEXT("vl.Opt.MoveLodHz"), 30.f,
-		TEXT("a troop walking on firm ground that the late pass poses as far off (beyond vl.Opt.RigFarDist) or does not pose at all (out of view) moves this many times a second (0: every frame). Never the unit played, a hero, a farmer, a unit aboard a ship or on a moving deck, nor one in the air"));
+	TAutoConsoleVariable<float> CVarMoveLodHz(TEXT("vl.Opt.MoveLodHz"), 20.f,
+		TEXT("a troop walking on firm ground that the late pass poses as far off (beyond vl.Opt.RigFarDist) moves this many times a second (0: every frame). Never the unit played, a hero, a farmer, a unit aboard a ship or on a moving deck, near its final waypoint/ledge, nor one in the air"));
+	TAutoConsoleVariable<float> CVarMoveOffscreenHz(TEXT("vl.Opt.MoveOffscreenHz"), 12.f,
+		TEXT("a troop walking on firm ground out of view moves this many times a second (0: same as vl.Opt.MoveLodHz). Never near its final waypoint/ledge, nor in the air"));
+	TAutoConsoleVariable<float> CVarRigIdleFarHz(TEXT("vl.Opt.RigIdleFarHz"), 6.f,
+		TEXT("Hz for stationary idle troops beyond 45 m (breathing is sub-pixel at that distance); 0 disables"));
 	TAutoConsoleVariable<int32> CVarRigCarried(TEXT("vl.Opt.RigCarried"), 1,
 		TEXT("1: a unit carried by what it stands on (aboard a ship, on a moving deck) has its figure written every frame its capsule is carried, never held as a far one (the troops aboard a sailing ship no longer hop after it). 0: as before, for comparing"));
 	TAutoConsoleVariable<int32> CVarRigStats(TEXT("vl.RigStats"), 0, TEXT("1: log every 2 s how many units were posed and written, and how many parts were given to the renderer, per frame"));
@@ -822,12 +828,14 @@ void AVLKing::RigScanExtras()
 	for (FRigNode& N : RigNodes)
 	{
 		N.Children = N.Joint->GetNumChildrenComponents();
+		N.bHasExtra = false;
 		for (USceneComponent* Child : N.Joint->GetAttachChildren())
 		{
 			if (!Child || Child == N.Mesh || RigNodes.ContainsByPredicate([Child](const FRigNode& Other) { return Other.Joint == Child; }))
 			{
 				continue;
 			}
+			N.bHasExtra = true;
 			RigExtras.Add({ Child });
 		}
 	}
@@ -857,12 +865,15 @@ void AVLKing::RigFlushCompute(double Tolerance, bool bForce)
 	}
 	const FTransform& Root = bDrawnOff ? DrawnRoot : GetCapsuleComponent()->GetComponentTransform();     // (drawn between steps: UpdateDrawnRoot)
 	const double TolSq = FMath::Max(Tolerance * Tolerance, 1e-10);
-	const FTransform FigureWorld = FigureLocal * Root;
-	if (!Figure->GetComponentTransform().Equals(FigureWorld, 0.0))
+	if (!bRigInstanced)
 	{
-		Figure->SetRelativeLocation_Direct(FigureWorld.GetLocation());
-		Figure->SetRelativeRotation_Direct(FigureWorld.Rotator());
-		Figure->SetComponentToWorld(FigureWorld);
+		const FTransform FigureWorld = FigureLocal * Root;
+		if (!Figure->GetComponentTransform().Equals(FigureWorld, 0.0))
+		{
+			Figure->SetRelativeLocation_Direct(FigureWorld.GetLocation());
+			Figure->SetRelativeRotation_Direct(FigureWorld.Rotator());
+			Figure->SetComponentToWorld(FigureWorld);
+		}
 	}
 	bool bRescan = false;
 	for (int32 i = 0; i < RigNodes.Num(); ++i)
@@ -870,27 +881,33 @@ void AVLKing::RigFlushCompute(double Tolerance, bool bForce)
 		FRigNode& N = RigNodes[i];
 		uint64 Stamp = 0;
 		const FTransform World = RigLocal(i, Stamp) * Root;
-		// the joint's own numbers kept true as well: whatever the engine works out from them is what was set here
-		if (N.WrittenRot != N.RelRot)
+		if (!bRigInstanced)
 		{
-			N.Joint->SetRelativeRotation_Direct(N.RelRot.Rotator());
-			N.WrittenRot = N.RelRot;
+			// the joint's own numbers kept true as well: whatever the engine works out from them is what was set here
+			if (N.WrittenRot != N.RelRot)
+			{
+				N.Joint->SetRelativeRotation_Direct(N.RelRot.Rotator());
+				N.WrittenRot = N.RelRot;
+			}
+			if (N.WrittenLoc != N.RelLoc)
+			{
+				N.Joint->SetRelativeLocation_Direct(N.RelLoc);
+				N.WrittenLoc = N.RelLoc;
+			}
+			if (N.WrittenScale != N.RelScale)
+			{
+				N.Joint->SetRelativeScale3D_Direct(N.RelScale);
+				N.WrittenScale = N.RelScale;
+			}
+			N.Joint->SetComponentToWorld(World);
 		}
-		if (N.WrittenLoc != N.RelLoc)
+		else if (N.bHasExtra)
 		{
-			N.Joint->SetRelativeLocation_Direct(N.RelLoc);
-			N.WrittenLoc = N.RelLoc;
+			N.Joint->SetComponentToWorld(World);
 		}
-		if (N.WrittenScale != N.RelScale)
-		{
-			N.Joint->SetRelativeScale3D_Direct(N.RelScale);
-			N.WrittenScale = N.RelScale;
-		}
-		N.Joint->SetComponentToWorld(World);
 		if (N.Mesh)
 		{
 			const FTransform MeshWorld = FTransform(N.MeshRot) * World;
-			N.Mesh->SetComponentToWorld(MeshWorld);
 			if (bRigInstanced)
 			{
 				const bool bVis = N.Mesh->GetVisibleFlag();
@@ -903,12 +920,16 @@ void AVLKing::RigFlushCompute(double Tolerance, bool bForce)
 					RigSendNodes.Add(i);
 				}
 			}
-			else if (bForce || !N.bSent || RigMoved(MeshWorld, N.Sent, N.Reach, TolSq))
+			else
 			{
-				N.Mesh->UpdateBounds();
-				RigSendNodes.Add(i);
-				N.Sent = MeshWorld;
-				N.bSent = true;
+				N.Mesh->SetComponentToWorld(MeshWorld);
+				if (bForce || !N.bSent || RigMoved(MeshWorld, N.Sent, N.Reach, TolSq))
+				{
+					N.Mesh->UpdateBounds();
+					RigSendNodes.Add(i);
+					N.Sent = MeshWorld;
+					N.bSent = true;
+				}
 			}
 		}
 		bRescan |= N.Joint->GetNumChildrenComponents() != N.Children;
@@ -957,7 +978,10 @@ void AVLKing::RigFlushFinish()
 	{
 		if (USceneComponent* C = Extra.Component.Get())
 		{
-			C->UpdateComponentToWorld();
+			if (C->IsVisible() || C->GetNumChildrenComponents() > 0)
+			{
+				C->UpdateComponentToWorld();
+			}
 		}
 	}
 	bRigDirty = false;
@@ -979,11 +1003,30 @@ void AVLKing::RigCompare(double& OutCm, double& OutDeg) const
 	const FTransform& Root = bDrawnOff ? DrawnRoot : GetCapsuleComponent()->GetComponentTransform();
 	for (int32 i = 0; i < RigNodes.Num(); ++i)
 	{
+		const FRigNode& N = RigNodes[i];
 		uint64 Stamp = 0;
 		const FTransform Want = RigLocal(i, Stamp) * Root;
-		const FTransform Have = RigNodes[i].Joint->GetComponentTransform();
-		OutCm = FMath::Max(OutCm, FVector::Dist(Want.GetLocation(), Have.GetLocation()));
-		OutDeg = FMath::Max(OutDeg, double(FMath::RadiansToDegrees(Want.GetRotation().AngularDistance(Have.GetRotation()))));
+		if (bRigInstanced)
+		{
+			if (N.bHasExtra)
+			{
+				const FTransform Have = N.Joint->GetComponentTransform();
+				OutCm = FMath::Max(OutCm, FVector::Dist(Want.GetLocation(), Have.GetLocation()));
+				OutDeg = FMath::Max(OutDeg, double(FMath::RadiansToDegrees(Want.GetRotation().AngularDistance(Have.GetRotation()))));
+			}
+			else if (N.Mesh && N.bSent && N.bSentVis)
+			{
+				const FTransform WantMesh = FTransform(N.MeshRot) * Want;
+				OutCm = FMath::Max(OutCm, FVector::Dist(WantMesh.GetLocation(), N.Sent.GetLocation()));
+				OutDeg = FMath::Max(OutDeg, double(FMath::RadiansToDegrees(WantMesh.GetRotation().AngularDistance(N.Sent.GetRotation()))));
+			}
+		}
+		else
+		{
+			const FTransform Have = N.Joint->GetComponentTransform();
+			OutCm = FMath::Max(OutCm, FVector::Dist(Want.GetLocation(), Have.GetLocation()));
+			OutDeg = FMath::Max(OutDeg, double(FMath::RadiansToDegrees(Want.GetRotation().AngularDistance(Have.GetRotation()))));
+		}
 	}
 }
 
@@ -1077,39 +1120,67 @@ void AVLKing::PoseNow(bool bAtTick)
 
 void AVLKing::UpdateMoveLod(const FVLRigView& View)
 {
-	// (perf, 2026-12-06) The movement component of a troop the late pass shows as far off (it is posed 30 or 20 times a
-	// second there, no more than 3/4 of a pixel of its own movement between two poses) or does not show at all, steps
-	// 30 times a second instead of every frame: at most 26 cm a step (no troop this applies to runs faster than
-	// 780 cm/s), inside the 28 cm in which a walk's last point counts as reached. What is played, a hero, a farmer (it
-	// sets its own), a net copy, anything aboard a ship or standing on something that moves (a deck: it must ride along
-	// every frame) or in the air keeps every frame. The units are spread over the frames by when each is let go to the
-	// lower rate. vl.Opt.MoveLodHz 0: every unit, every frame.
+	// Tiered movement LOD for non-player AI troops on static ground:
+	// - Near in view, near final waypoint (< 200 cm), or approaching a hop: full frame rate (0.f) for exact arrival & jumps.
+	// - Far in view (> FarDist): vl.Opt.MoveLodHz (20 Hz), smoothly interpolated every frame by UpdateDrawnRoot.
+	// - Out of view: vl.Opt.MoveOffscreenHz (12 Hz).
+	// Raises MaxSimulationTimeStep to (Interval + 25 ms, <= 110 ms) while bMoveLod is active on ground so lowered tick rates
+	// never trigger double PhysWalking substepping; restored to 50 ms / 8 iters the instant full rate resumes.
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	if (!Move)
 	{
 		return;
 	}
-	const float Hz = CVarMoveLodHz.GetValueOnGameThread();
-	bool bWant = Hz > 0.f && View.bLod && View.bValid && bTroop && !IsJonathan() && !bDead && !IsNetCopy() && !IsPlayerControlled()
+	const float LodHz = CVarMoveLodHz.GetValueOnGameThread();
+	bool bEligible = LodHz > 0.f && View.bLod && View.bValid && bTroop && !IsJonathan() && !bDead && !IsNetCopy() && !IsPlayerControlled()
 		&& !IsA<AVLFarmer>() && !GarrisonIn.IsValid() && Move->IsMovingOnGround() && Move->MaxWalkSpeed <= 780.f
 		&& !MovementBaseUtility::UseRelativeLocation(Move->GetMovementBase());
-	if (bWant)
+	float WantHz = 0.f;
+	if (bEligible)
 	{
 		const FVector At = GetActorLocation();
-		const bool bSeen = !IsHidden() && View.Frustum.IntersectSphere(At, View.Margin);
-		bWant = !bSeen || FVector::DistSquared(View.Eye, At) > FMath::Square(View.FarDist);
+		const bool bPrecisionNeed = bAutoWalk && ((Waypoints.Num() == 1 && FVector::DistSquared2D(Waypoints[0], At) < FMath::Square(200.f)) || HopAhead());
+		if (!bPrecisionNeed)
+		{
+			const bool bSeen = !IsHidden() && View.Frustum.IntersectSphere(At, View.Margin);
+			if (!bSeen)
+			{
+				const float OffHz = CVarMoveOffscreenHz.GetValueOnGameThread();
+				WantHz = OffHz > 0.f ? OffHz : LodHz;
+			}
+			else if (FVector::DistSquared(View.Eye, At) > FMath::Square(View.FarDist))
+			{
+				WantHz = LodHz;
+			}
+		}
 	}
+	const bool bWant = WantHz > 0.f;
 	if (!bWant && !bMoveLod)
 	{
 		return;     // (an interval set by anything else, a farmer's own, is left alone)
 	}
-	const float Interval = bWant ? 1.f / FMath::Max(Hz, 1.f) : 0.f;
-	if (Move->PrimaryComponentTick.TickInterval == Interval || (bWant && bMoveLod != bWant && ((GFrameCounter + uint64(RigSerial)) & 1) != 0))
+	const float Interval = bWant ? 1.f / FMath::Max(WantHz, 1.f) : 0.f;
+	if (FMath::IsNearlyEqual(Move->PrimaryComponentTick.TickInterval, Interval, 1e-4f))
 	{
-		return;     // (as it is; or to the lower rate on the other frame, which spreads the units over two frames)
+		return;
+	}
+	// Stagger lowering tick rate across 3 frames so newly-far squads do not step in lockstep (never delay waking to full rate).
+	if (bWant && Interval > Move->PrimaryComponentTick.TickInterval && ((GFrameCounter + uint64(RigSerial)) % 3) != 0)
+	{
+		return;
 	}
 	bMoveLod = bWant;
 	Move->SetComponentTickInterval(Interval);
+	if (bWant)
+	{
+		Move->MaxSimulationTimeStep = FMath::Clamp(Interval + 0.025f, 0.05f, 0.11f);
+		Move->MaxSimulationIterations = 2;
+	}
+	else
+	{
+		Move->MaxSimulationTimeStep = 0.05f;
+		Move->MaxSimulationIterations = 8;
+	}
 }
 
 void AVLKing::CountMoveLod() const
@@ -1337,6 +1408,16 @@ void AVLKing::RigLate(const FVLRigView& View)
 		const double Dist = FVector::Dist(View.Eye, At);
 		const double CmPerPx = FMath::Max(Dist * View.CmPerPx, 1e-4);
 		Tolerance = View.PixelError * CmPerPx;
+		if (Dist > 4500.0 && !bRigStale && !bRigForce && !bCarried && !bDrawnOff && !bRigDirty
+			&& GetVelocity().SizeSquared() < 4.0 && AttackTime < 0.f && SwingTime < 0.f && Guard <= 0.f && Gait < 0.01f
+			&& FMath::Abs(DrawVis - (bArmed ? 1.f : 0.f)) < 0.01f && !bRigDemand)
+		{
+			const float IdleHz = CVarRigIdleFarHz.GetValueOnGameThread();
+			if (IdleHz > 0.f && RigSincePose < (1.f / IdleHz))
+			{
+				return;
+			}
+		}
 		if (Dist > View.FarDist && !bRigStale && !bRigForce && !bCarried)
 		{
 			// far off: 30 times a second, 20 beyond twice as far; but never so seldom that it would be seen to hop
@@ -1576,8 +1657,21 @@ void AVLKing::PossessedBy(AController* NewController)
 	{
 		// Its AI controller only stands for "not the player's" (AVLKing::PollInput walks it to its orders): the tick
 		// that turns the controller to its focus has nothing to do (no focus is ever set, and the unit does not take
-		// its controller's rotation). 348 of them ticked every frame.
+		// its controller's rotation). 348 of them ticked every frame. Also disable the unused PathFollowingComponent
+		// and its capsule OnActorBump hit delegate (AutoSteer + UVLGrid handle all navigation).
 		NewController->SetActorTickEnabled(false);
+		if (AAIController* AIC = Cast<AAIController>(NewController))
+		{
+			if (UPathFollowingComponent* PFC = AIC->GetPathFollowingComponent())
+			{
+				PFC->SetComponentTickEnabled(false);
+				PFC->Deactivate();
+			}
+		}
+		if (UCapsuleComponent* Cap = GetCapsuleComponent())
+		{
+			Cap->SetNotifyRigidBodyCollision(false);
+		}
 	}
 	WakeRigPosers();            // (its bow or its spyglass may be in other hands now)
 }

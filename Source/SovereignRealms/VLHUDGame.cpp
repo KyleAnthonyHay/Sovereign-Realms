@@ -920,9 +920,15 @@ void AVLHUD::DrawTopBar()
 	};
 	const float BarLeft = HeroChipRect.bIsValid && HeroChipRect.Max.Y > Y + U(4.f) && HeroChipRect.Min.Y < Y + H ? HeroChipRect.Max.X + U(10.f) : U(Margin);
 	const float BarRight = HelpBox.Min.X - U(10.f);
+	const float FullW = BarWidth();
+	const float RoomW = BarRight - BarLeft;
 	TOptional<FFit> Fit;
-	Fit.Emplace(*this, (BarRight - BarLeft) / FMath::Max(BarWidth(), 1.f));
-	const float W = FMath::Min(BarWidth(), BarRight - BarLeft);
+	float W = FullW;
+	if (FullW > RoomW)
+	{
+		Fit.Emplace(*this, RoomW / FMath::Max(FullW, 1.f));
+		W = FMath::Min(BarWidth(), RoomW);
+	}
 	const float X = FMath::Max(FMath::Min(FMath::RoundToFloat((View.X - W) * 0.5f), BarRight - W), BarLeft);
 	const FBox2D Bar(FVector2D(X, Y), FVector2D(X + W, Y + H));
 	TopBarRect = Bar;
@@ -1287,7 +1293,7 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 	{
 		return WC + MapRight * (((M.X - MapRect.Min.X) / Size.X - 0.5f) * WS.X) + MapUp * ((0.5f - (M.Y - MapRect.Min.Y) / Size.Y) * WS.X);
 	};
-	auto Dot = [&](const FVector2D& World, float S, const FLinearColor& Color, bool bRim)
+	auto DotLinear = [&](const FVector2D& World, float S, const FLinearColor& LinColor, bool bRim)
 	{
 		const FVector2D P = ToMap(World);
 		if (!MapRect.IsInside(P))
@@ -1295,8 +1301,12 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 			return;
 		}
 		const float X = FMath::RoundToFloat(P.X - S * 0.5f), Y = FMath::RoundToFloat(P.Y - S * 0.5f);
-		if (bRim) { Rect(X - 1.f, Y - 1.f, S + 2.f, S + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.85f * Color.A)); }
-		Rect(X, Y, S, S, Color);
+		if (bRim) { RectLinear(X - 1.f, Y - 1.f, S + 2.f, S + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.85f * LinColor.A)); }
+		RectLinear(X, Y, S, S, LinColor);
+	};
+	auto Dot = [&](const FVector2D& World, float S, const FLinearColor& Color, bool bRim)
+	{
+		DotLinear(World, S, Linear(Color), bRim);
 	};
 
 	if (MinimapBase && Now - MinimapCaptureAt > 1.5)
@@ -1329,19 +1339,28 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		}
 	}
 
+	const FLinearColor LinGoldBright = Linear(GoldBright);
+	const FLinearColor LinTeamBlue = Linear(TeamBlue);
+	const FLinearColor LinTeamRed = Linear(TeamRed);
+	const FLinearColor LinWhite = Linear(FLinearColor::White);
+	const FLinearColor LinEnemy = Linear(FLinearColor(1.f, 0.42f, 0.30f, 1.f));
+	const FLinearColor LinAlly = Linear(FLinearColor(0.55f, 0.80f, 1.f, 1.f));
+	const FLinearColor LinPatrolViolet = Linear(PatrolViolet);
+
 	auto BuildingDot = [&](const FVector2D& At, EVLBuilding Kind, int32 Team)
 	{
 		if (Team == UVLBattle::Neutral)
 		{
 			// a contested mine nobody holds: a gold mark, as the main game's free gold veins
-			Dot(At, FMath::Max(3.f, U(5.f)), GoldBright, true);
+			DotLinear(At, FMath::Max(3.f, U(5.f)), LinGoldBright, true);
 			return;
 		}
-		const FLinearColor Color = Team == UVLBattle::Mine() ? TeamBlue : TeamRed;
+		const FLinearColor& Color = Team == UVLBattle::Mine() ? LinTeamBlue : LinTeamRed;
 		const bool bCastle = Kind == EVLBuilding::Castle;
-		Dot(At, FMath::Max(4.f, U(bCastle ? 13.f : 8.f)), Color, true);
-		if (bCastle) { Dot(At, FMath::Max(2.f, U(5.f)), GoldBright, false); }
+		DotLinear(At, FMath::Max(4.f, U(bCastle ? 13.f : 8.f)), Color, true);
+		if (bCastle) { DotLinear(At, FMath::Max(2.f, U(5.f)), LinGoldBright, false); }
 	};
+	BeginRects();
 	for (const FVLBuildingState& B : Battle->GetBuildings())
 	{
 		if (!B.IsAlive() || (Fog && !UVLBattle::Sees(B.Team)))
@@ -1359,25 +1378,32 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 		for (const UVLFog::FKnownBuilding& K : Known) { BuildingDot(K.At, K.Kind, K.Team); }
 	}
 	const float UnitSize = FMath::Max(2.f, U(3.5f));
+	const float KingRimSize = FMath::Max(3.f, U(6.5f));
+	const float KingCoreSize = FMath::Max(2.f, U(4.f));
 	// (B: the frame's one list of the living and the selection as a set; the dots' squares in one batch)
 	FVLOptTiming::FScope Timing(FVLOptTiming::Minimap);
 	const FUnitFrame& Frame = UnitsThisFrame();
-	BeginRects();
+	const int32 FoeTeam = UVLBattle::Foe();
 	for (const AVLKing* Unit : Frame.Live)
 	{
 		if (Unit->IsDead())
 		{
 			continue;
 		}
-		const bool bEnemy = Unit->Team == UVLBattle::Foe();
+		const bool bEnemy = Unit->Team == FoeTeam;
 		const bool bSel = Frame.Selected.Contains(Unit);      // (dev mode: an enemy unit may be selected too)
-		const FLinearColor Col = bSel ? FLinearColor::White : (bEnemy ? FLinearColor(1.f, 0.42f, 0.30f, 1.f) : FLinearColor(0.55f, 0.80f, 1.f, 1.f));
+		const FLinearColor& Col = bSel ? LinWhite : (bEnemy ? LinEnemy : LinAlly);
+		const FVector2D At(Unit->GetActorLocation());
 		// King David: a larger mark with a gold rim
 		if (!Unit->IsTroop())
 		{
-			Dot(FVector2D(Unit->GetActorLocation()), FMath::Max(3.f, U(6.5f)), GoldBright, true);
+			DotLinear(At, KingRimSize, LinGoldBright, true);
+			DotLinear(At, KingCoreSize, Col, false);
 		}
-		Dot(FVector2D(Unit->GetActorLocation()), !Unit->IsTroop() ? FMath::Max(2.f, U(4.f)) : UnitSize, Col, false);
+		else
+		{
+			DotLinear(At, UnitSize, Col, false);
+		}
 	}
 	EndRects();
 
@@ -1390,26 +1416,19 @@ void AVLHUD::DrawMinimap(const FBox2D& Box)
 			const FVector2D P0 = ToMap(FVector2D(A0)), P1 = ToMap(FVector2D(B0));
 			if (MapRect.IsInside(P0) && MapRect.IsInside(P1)) { DrawLine(P0.X, P0.Y, P1.X, P1.Y, C, FMath::Max(1.f, U(1.5f))); }
 		};
-		TArray<int32> Drawn;
-		for (const AVLKing* Un : Battle->AllUnits())
+		TArray<UVLCommand::FPatrolDraw> Patrols;
+		PatrolCmd->GetPatrolRoutes(Patrols);
+		for (const UVLCommand::FPatrolDraw& R : Patrols)
 		{
-			TArray<FVector> Pts;
-			bool bLoop = false, bPing = false;
-			int32 Next = 0, Id = 0;
-			if (!Un || !UVLBattle::Commands(Un->Team) || !PatrolCmd->GetRoute(Un, Pts, bLoop, Next, &Id, &bPing) || !bLoop || Drawn.Contains(Id))
-			{
-				continue;
-			}
-			Drawn.Add(Id);
-			for (int32 k = 0; k + 1 < Pts.Num(); ++k) { MapLine(Pts[k], Pts[k + 1], PatrolViolet); }
-			if (!bPing && Pts.Num() > 2) { MapLine(Pts.Last(), Pts[0], PatrolViolet); }
-			for (const FVector& P : Pts) { Dot(FVector2D(P), FMath::Max(2.f, U(4.f)), PatrolViolet, true); }
+			for (int32 k = 0; k + 1 < R.Points.Num(); ++k) { MapLine(R.Points[k], R.Points[k + 1], PatrolViolet); }
+			if (!R.bPingPong && R.Points.Num() > 2) { MapLine(R.Points.Last(), R.Points[0], PatrolViolet); }
+			for (const FVector& P : R.Points) { DotLinear(FVector2D(P), FMath::Max(2.f, U(4.f)), LinPatrolViolet, true); }
 		}
 		const TArray<FVector>& Draft = PatrolCmd->GetPatrolDraft();
 		for (int32 k = 0; k < Draft.Num(); ++k)
 		{
 			if (k > 0) { MapLine(Draft[k - 1], Draft[k], PatrolViolet); }
-			Dot(FVector2D(Draft[k]), FMath::Max(2.f, U(4.f)), PatrolViolet, true);
+			DotLinear(FVector2D(Draft[k]), FMath::Max(2.f, U(4.f)), LinPatrolViolet, true);
 		}
 	}
 

@@ -149,6 +149,27 @@ private:
 	bool bLandsRound = false;           // the level has scenery (Backdrop) reaching out past its ground
 	double NextCollect = 0.0;
 	double NextLog = 0.0;
+
+	// Per-frame query caches for steady overview camera (invalidated on camera move or grid/building revision change)
+	struct FRiseCache
+	{
+		bool bValid = false;
+		FVector Focus = FVector::ZeroVector;
+		float Yaw = 0.f, BasePitch = 0.f, Dist = 0.f;
+		uint32 GridRev = MAX_uint32;
+		float Result = 0.f;
+	};
+	FRiseCache SightCache;
+	FRiseCache EdgeCache;
+	struct FRoofCache
+	{
+		bool bValid = false;
+		FVector Eye = FVector::ZeroVector;
+		uint32 GridRev = MAX_uint32;
+		bool bHit = false;
+		float Z = 0.f;
+	};
+	FRoofCache RoofCache;
 };
 
 /**

@@ -59,4 +59,34 @@
   - `FlushAsyncLoading` on first AI farm: **`62.4 ms` → `0.0 ms`** (eliminated).
   - `AVLForest::ClearIn` (`TREES cleared`): **`5.2 ms` → `1.9 ms`** (**2.7× faster**).
   - Total AI first-farm placement hitch: **`214.2 ms` → `~15 ms`** (**~14× faster**, sub-frame at 60 fps).
+  - Live-battle building collapse grid rebuilds (`L_Highcliff` during Pass 3): **`3.2–3.3 ms`** (`regions 0.5–0.6 ms [local/local]`).
+
+### Pass 3 — Game Thread Optimization (Movement LOD/Sleep, Instanced Rig Flush, HUD & Camera)
+- **What changed:**
+  - **Movement sleep & tiered Movement LOD (`VLKing.cpp`, `VLKingRig.cpp`):**
+    - Enabled `vl.Opt.MoveSleep` by default (`0 → 1`) with `!bPressedJump` guard so settled stationary troops disable `CharacterMovement` ticks until ordered, pushed, hit, or moved.
+    - Lowered distant in-view movement tick rate (`vl.Opt.MoveLodHz` `30 → 20 Hz`, smoothly interpolated every frame by `UpdateDrawnRoot`) and added off-screen tier (`vl.Opt.MoveOffscreenHz = 12 Hz`), keeping full tick rate when near/visible, within 200 cm of a final waypoint, hopping, jumping/falling, aboard a ship, or player-controlled.
+    - Matched `MaxSimulationTimeStep = Clamp(Interval + 0.025, 0.05, 0.11)` and `MaxSimulationIterations = 2` while `bMoveLod` is active on ground (restoring `0.05 / 8` on exit) to prevent `PhysWalking` from double-substepping at throttled rates.
+    - Disabled unused `AAIController` `UPathFollowingComponent` ticking and capsule `SetNotifyRigidBodyCollision(false)` on AI troops (`PossessedBy`), eliminating `DispatchBlockingHit → PathFollowingComponent::OnActorBump` overhead.
+  - **Per-unit tick trimming (`VLKing.cpp`, `VLWading.cpp`, `VLKingStuck.cpp`, `VLFarmer.cpp`):**
+    - Staggered `UpdateSafety` grid queries (`Submerged` / `OffMap`) to 5 Hz (phase-staggered by `RigSerial`, keeping exact `CheckDt` accumulation and every-tick `Feet.Z < Under` check) and skipped when `bMoveAsleep && bHasSafe && WetTime <= 0 && TrapTime <= 0`.
+    - Skipped `UpdateWading` grid lookup when `bMoveAsleep && bWadeChecked && WadeGridRev == Grid->GetRevision()`, skipped `UpdateStuck` trail work when asleep without an order, and skipped the 90 Hz landing-spring substep loop in `Animate()` when settled (`|Crouch| < 1e-4 && |CrouchVel| < 1e-4`).
+    - Fixed `AVLFarmer::UpdateTickRate()` to check `IsRigRenderedRecently()` (`!bRigStale` for instanced rigs) instead of `WasRecentlyRendered(0.5f)` on unregistered meshes.
+  - **Instanced rig flush & `UVLUnitInstancer` fast path (`VLKingRig.cpp`, `VLUnitInstancer.h/.cpp`):**
+    - In `RigFlushCompute`, skipped `Figure` writes, `SetRelativeRotation_Direct(N.RelRot.Rotator())` (~7,200 `FQuat::Rotator()` calls/frame), and `Mesh->SetComponentToWorld` on `bRigInstanced` units; only updated `Joint->SetComponentToWorld` for joints carrying non-rig `RigExtras` (`N.bHasExtra`), and skipped `UpdateComponentToWorld()` for hidden leaf `RigExtras`.
+    - Added `vl.Opt.RigIdleFarHz = 6 Hz` throttling for distant (`>45 m`) idle breathing troops, and updated `RigCompare` for instanced units.
+    - Cleared `RF_Transactional` on `UVLUnitInstancer` host/ISM components so `BatchUpdateInstancesData`'s `Modify()` is a no-op; added direct `N.InstBucket` reuse fast-path in `SyncNode` (skipping `ComputeTeamLook`/`FindOrCreateBucket` when look is clean); coalesced sparse dirty instance runs (gap ≤ 4) instead of single `[DirtyMin..DirtyMax]` ranges.
+  - **HUD & Overview Camera (`VLCommand.h/.cpp`, `VLHUD.h/.cpp`, `VLHUDGame.cpp`, `VLHUDBuild.cpp`, `VLHUDStats.cpp`, `VLCameraGround.h/.cpp`):**
+    - Replaced `DrawMinimap`'s O(N²) patrol scan (`587 × GetRoute`) with `UVLCommand::GetPatrolRoutes` iterating `Routes` directly (`minimap dots` **`1.260 → 0.105 ms`**, 12× faster), batched building + unit dots in a single `BeginRects`/`EndRects` with precomputed linear colors.
+    - Eliminated both per-frame full-world `TActorIterator<AVLKing>` loops in `VLHUDBuild.cpp` (`PlayersKing` and Spy chip) in favor of `Battle->AllUnits()`, deferred top-chip tooltip `Lines` assembly until hovered, and avoided redundant `BarWidth()` measurement in `DrawTopBar`.
+    - Hoisted sRGB→linear `pow(..., 2.2)` conversion outside the scanline loop in `AVLHUD::RoundBox` and `DrawHealthBars`, and avoided `BarSeen` hash insertions for undamaged unselected units.
+    - Cached `VLCameraGround` `SightRise`, `EdgeRise`, and `RoofAt` by camera pose + `GridRevision`, avoiding 36+ world raycasts per frame on a steady overview camera.
+- **Measured gain (Editor `-game`, 1920×1080, High, Uncapped, Pass 1 `p1_ed_v2` → Pass 3 `p3_ed`):**
+  - **Lanternwick Falls Overhead:** `25.4 fps (39.43 ms)` → **`29.5 fps (33.88 ms)`** (`-5.55 ms`, **+16.4% FPS**; `CharMove 11.33 → 8.09 ms`, `WorldTickMisc 4.42 → 3.66 ms`, `UI 2.92 → 1.98 ms`).
+  - **Lanternwick Falls FP (V):** `41.2 fps (24.26 ms)` → **`56.2 fps (17.79 ms)`** (`-6.47 ms`, **+36.4% FPS**; `CharMove 7.77 → 2.25 ms`, `WorldTickMisc 1.96 → 1.20 ms`, `UI 1.74 → 1.36 ms`; worst frame `152.3 → 37.0 ms`).
+  - **Highcliff Reach Overhead:** `31.1 fps (32.11 ms)` → **`38.9 fps (25.72 ms)`** (`-6.39 ms`, **+25.1% FPS**; `CharMove 8.94 → 5.49 ms`, `WorldTickMisc 2.77 → 2.13 ms`, `UI 2.72 → 1.86 ms`).
+  - **Highcliff Reach FP (V):** `46.4 fps (21.53 ms)` → **`51.5 fps (19.42 ms)`** (`-2.11 ms`, **+11.0% FPS**; `UI 2.11 → 1.44 ms`, `WorldTickMisc 1.97 → 1.20 ms`; worst frame `113.1 → 45.9 ms`).
+  - **Highcliff Reach Bay/Water FP (V):** `48.0 fps (20.85 ms)` → **`55.7 fps (17.96 ms)`** (`-2.89 ms`, **+16.0% FPS**; `CharMove 5.49 → 2.33 ms`).
+  - **Verification:** Visual screenshots pixel-identical across all views; 0 ensures, 0 errors, 0 NaNs, 0 VRAM exhausted warnings.
+
 

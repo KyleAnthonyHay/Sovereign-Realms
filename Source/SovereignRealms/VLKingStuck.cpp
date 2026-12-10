@@ -85,9 +85,18 @@ bool AVLKing::IsStuckWatched() const
 
 void AVLKing::UpdateStuck(float DeltaSeconds)
 {
+	if (bAmbient || bTowerGuard || (bMoveAsleep && !bAutoWalk && Trail.Num() > 0))
+	{
+		if (StuckSampleAt.Num() > 0)
+		{
+			StuckSampleAt.Reset();
+			StuckSampleTime.Reset();
+		}
+		return;
+	}
 	UWorld* World = GetWorld();
 	UVLGrid* Grid = UVLGrid::Get(this);
-	if (!World || !Grid || !Grid->IsBuilt() || bAmbient || bTowerGuard)
+	if (!World || !Grid || !Grid->IsBuilt())
 	{
 		return;
 	}

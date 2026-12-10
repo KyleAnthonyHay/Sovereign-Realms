@@ -675,7 +675,7 @@ bool AVLKing::StartNextLeg()
 
 namespace
 {
-	TAutoConsoleVariable<int32> CVarMoveSleep(TEXT("vl.Opt.MoveSleep"), 0,
+	TAutoConsoleVariable<int32> CVarMoveSleep(TEXT("vl.Opt.MoveSleep"), 1,
 		TEXT("1: a unit standing with nothing to do (settled on a floor that does not move, no order) has its movement component switched off until it is asked to move, is put elsewhere or loses its floor. 0: every unit's ticks every frame"));
 	TAutoConsoleVariable<int32> CVarGarrisonSleep(TEXT("vl.Opt.GarrisonSleep"), 1,
 		TEXT("1: a unit standing on a tower's lookout has its movement component switched off until it leaves (it never walks there). 0: it ticks as every unit"));
@@ -721,7 +721,7 @@ void AVLKing::UpdateMovementSleep()
 	// FollowPath), when it is hurt, and here, every tick of its own, if it is no longer where it fell asleep (put
 	// somewhere else: a teleport) or what it stands on has moved, gone or lost its collision.
 	const bool bGarrison = IsGarrisoned() && CVarGarrisonSleep.GetValueOnGameThread() != 0;
-	const bool bIdle = CVarMoveSleep.GetValueOnGameThread() != 0 && !bYielding && !bYieldReturn && YieldWish.IsNearlyZero() && WayIgnored.Num() == 0;
+	const bool bIdle = CVarMoveSleep.GetValueOnGameThread() != 0 && !bPressedJump && !bYielding && !bYieldReturn && YieldWish.IsNearlyZero() && WayIgnored.Num() == 0;
 	const bool bStay = (bGarrison || bIdle) && !bAutoWalk && !bDead && !IsPlayerControlled();
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	if (bMoveAsleep)
@@ -1132,6 +1132,11 @@ void AVLKing::UpdateSafety(float DeltaSeconds)
 			return;
 		}
 	}
+	// Sleeping on static walkable ground with no active water/trap timer: only check under-map above.
+	if (bMoveAsleep && bHasSafe && WetTime <= 0.f && TrapTime <= 0.f)
+	{
+		return;
+	}
 	SafeTimer += DeltaSeconds;
 	if (SafeTimer > 0.3f)
 	{
@@ -1143,8 +1148,21 @@ void AVLKing::UpdateSafety(float DeltaSeconds)
 			bHasSafe = true;
 		}
 	}
+	// Stagger Submerged + OffMap grid lookups to 5 Hz (0.2 s) per unit (phase-staggered by RigSerial) unless already
+	// accumulating WetTime/TrapTime: exact same 0.7 s / 3 s / 20 s rescue timeouts at ~1/8 the NodeAt cost.
+	if (SafetyCheckClock < 0.f)
+	{
+		SafetyCheckClock = float(RigSerial % 12) * (0.2f / 12.f);
+	}
+	SafetyCheckClock += DeltaSeconds;
+	if (SafetyCheckClock < 0.2f && WetTime <= 0.f && TrapTime <= 0.f)
+	{
+		return;
+	}
+	const float CheckDt = SafetyCheckClock;
+	SafetyCheckClock = 0.f;
 	// in the water (off the cliffs, into the river): back onto the land where it last stood
-	WetTime = Grid->Submerged(Feet) ? WetTime + DeltaSeconds : 0.f;
+	WetTime = Grid->Submerged(Feet) ? WetTime + CheckDt : 0.f;
 	if (WetTime > 0.7f && bHasSafe)
 	{
 		WetTime = 0.f;
@@ -1159,7 +1177,7 @@ void AVLKing::UpdateSafety(float DeltaSeconds)
 	// may jump out, and it may stand on a rock)
 	const int32 Off = !IsGarrisoned() && GetCharacterMovement()->IsMovingOnGround() ? Grid->OffMap(Feet) : 0;
 	const bool bOwn = IsPlayerControlled();
-	TrapTime = (bOwn ? Off != 0 && Grid->InTrap(Feet) : Off != 0) ? TrapTime + DeltaSeconds : 0.f;
+	TrapTime = (bOwn ? Off != 0 && Grid->InTrap(Feet) : Off != 0) ? TrapTime + CheckDt : 0.f;
 	if (TrapTime > (bOwn ? 6.f : (Off == 1 ? 20.f : 3.f)) && bHasSafe)
 	{
 		TrapTime = 0.f;
@@ -5416,6 +5434,7 @@ void AVLKing::Animate(float Dt, float AnimDt)
 	IdleTime += AnimDt;
 	Air = FMath::FInterpConstantTo(Air, bFalling ? 1.f : 0.f, AnimDt, bFalling ? 9.f : 14.f);
 	Rise = FMath::FInterpTo(Rise, FMath::Clamp(Velocity.Z / FMath::Max(Move->JumpZVelocity, 1.f), -1.f, 1.f), AnimDt, 14.f);
+	if (FMath::Abs(Crouch) > 1e-4f || FMath::Abs(CrouchVel) > 1e-4f)
 	{
 		// the landing spring: sinks at once, comes back up with a little weight
 		float Left = AnimDt;
@@ -5432,6 +5451,11 @@ void AVLKing::Animate(float Dt, float AnimDt)
 			CrouchVel = FMath::Min(CrouchVel, 0.f);
 		}
 		Crouch = FMath::Max(Crouch, -0.08f);
+	}
+	else
+	{
+		Crouch = 0.f;
+		CrouchVel = 0.f;
 	}
 	DrawVis = FMath::FInterpConstantTo(DrawVis, bArmed ? 1.f : 0.f, AnimDt, DrawRate);
 	Guard = FMath::FInterpConstantTo(Guard, bGuard ? 1.f : 0.f, AnimDt, bGuard ? 1.f / 0.14f : 1.f / 0.4f);

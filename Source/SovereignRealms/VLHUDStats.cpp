@@ -531,6 +531,8 @@ void AVLHUD::RoundBox(const FBox2D& Box, float Radius, const FLinearColor& FillC
 	// every panel, button and chip of the interface is one of these)
 	const bool bOwn = RectBatch == nullptr;
 	if (bOwn) { BeginRects(); }
+	const FLinearColor LinFill = Linear(FillColor);
+	const FLinearColor LinEdge = Linear(Edge);
 	const float T = Edge.A > 0.f ? FMath::Clamp(FMath::RoundToFloat(EdgeW), 0.f, FMath::FloorToFloat(FMath::Min(W0, H0) * 0.5f)) : 0.f;
 	const int32 No = FMath::Clamp(FMath::RoundToInt(FMath::Min3(Radius, W0 * 0.5f, H0 * 0.5f)), 0, 64);
 	const int32 Ni = FMath::Max(No - int32(T), 0);
@@ -549,16 +551,16 @@ void AVLHUD::RoundBox(const FBox2D& Box, float Radius, const FLinearColor& FillC
 			const float Y = Side == 0 ? Y0 + d : Y0 + H0 - 1.f - d;
 			if (d < int32(T))
 			{
-				Rect(X0 + Io, Y, W0 - 2.f * Io, 1.f, Edge);
+				RectLinear(X0 + Io, Y, W0 - 2.f * Io, 1.f, LinEdge);
 				continue;
 			}
 			const float Ii = FMath::Max(T + In(Ni, d - int32(T)), Io);
 			if (T > 0.f)
 			{
-				Rect(X0 + Io, Y, Ii - Io, 1.f, Edge);
-				Rect(X0 + W0 - Ii, Y, Ii - Io, 1.f, Edge);
+				RectLinear(X0 + Io, Y, Ii - Io, 1.f, LinEdge);
+				RectLinear(X0 + W0 - Ii, Y, Ii - Io, 1.f, LinEdge);
 			}
-			Rect(X0 + Ii, Y, W0 - 2.f * Ii, 1.f, FillColor);
+			RectLinear(X0 + Ii, Y, W0 - 2.f * Ii, 1.f, LinFill);
 		}
 	}
 	const float MidH = H0 - 2.f * Rows;
@@ -566,10 +568,10 @@ void AVLHUD::RoundBox(const FBox2D& Box, float Radius, const FLinearColor& FillC
 	{
 		if (T > 0.f)
 		{
-			Rect(X0, Y0 + Rows, T, MidH, Edge);
-			Rect(X0 + W0 - T, Y0 + Rows, T, MidH, Edge);
+			RectLinear(X0, Y0 + Rows, T, MidH, LinEdge);
+			RectLinear(X0 + W0 - T, Y0 + Rows, T, MidH, LinEdge);
 		}
-		Rect(X0 + T, Y0 + Rows, W0 - 2.f * T, MidH, FillColor);
+		RectLinear(X0 + T, Y0 + Rows, W0 - 2.f * T, MidH, LinFill);
 	}
 	if (bOwn) { EndRects(); }
 }

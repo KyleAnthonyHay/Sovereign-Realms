@@ -58,11 +58,23 @@ namespace
 		return FVector(Origin.X, Origin.Y, Origin.Z + Extent.Z + 120.f);
 	}
 
-	AVLKing* PlayersKing(const UWorld* World)
+	AVLKing* PlayersKing(const UVLBattle* Battle, const UWorld* World)
 	{
+		const int32 Ctl = UVLBattle::Ctl();
+		if (Battle)
+		{
+			for (AVLKing* U : Battle->AllUnits())
+			{
+				if (U && !U->IsTroop() && U->Team == Ctl)
+				{
+					return U;
+				}
+			}
+			return nullptr;
+		}
 		for (TActorIterator<AVLKing> It(World); It; ++It)
 		{
-			if (!It->IsTroop() && It->Team == UVLBattle::Ctl())
+			if (!It->IsTroop() && It->Team == Ctl)
 			{
 				return *It;
 			}
@@ -981,6 +993,8 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 	for (int32 i = 0; i < 3; ++i)
 	{
 		const FBox2D Seg(FVector2D(CX - U(8.f), Y), FVector2D(CX + Wide[i] - U(14.f), Y + H));
+		const FBtn B = Button(Seg, VLId::TopChip + i);
+		const bool bTip = B.bHover && ChipList == 0;
 		TArray<AVLKing*> Who;
 		FString Count, SubText;
 		FLinearColor Col = Parchment;
@@ -998,24 +1012,28 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 		{
 			// the hero: his health, or how long until he rises again at the castle
 			Title = TEXT("King David");
-			AVLKing* Hero = PlayersKing(GetWorld());
+			AVLKing* Hero = PlayersKing(Battle, GetWorld());
 			if (Hero && Hero->IsAlive())
 			{
 				// (2026-12-07: how many heroes stand of those he has, as the Builders' chip; a hero's health is in one
 				// place only: the hero view's bottom bar, the heroes' list, his bar in the world)
 				Who.Add(Hero);
-				const bool bHasJonathan = Battle->GetJonathan(UVLBattle::Ctl()) || Battle->HasJonathanCome(UVLBattle::Ctl()) || Battle->IsJonathanBought(UVLBattle::Ctl());
-				const AVLTroop* Jon = Battle->GetJonathan(UVLBattle::Ctl());
-				Count = FString::Printf(TEXT("%d/%d"), 1 + (Jon && Jon->IsAlive() ? 1 : 0), 1 + (bHasJonathan ? 1 : 0));
+				Count = FString::Printf(TEXT("%d/%d"), 1 + (Jonathan && Jonathan->IsAlive() ? 1 : 0), 1 + (bJonathanOwned ? 1 : 0));
 				Col = Hero->GetHealthFrac() < 0.34f ? Refuse : Parchment;
-				Lines.Add(FString::Printf(TEXT("Your hero: %.0f / %.0f health."), Hero->GetHealth(), Hero->MaxHealth));
+				if (bTip)
+				{
+					Lines.Add(FString::Printf(TEXT("Your hero: %.0f / %.0f health."), Hero->GetHealth(), Hero->MaxHealth));
+				}
 			}
 			else if (Hero)
 			{
 				const float Left = FMath::Max(0.f, VLRules::KingRespawnSeconds - Hero->DeadFor());
 				Count = Battle->GetCastle(UVLBattle::Ctl()) ? Countdown(Left) : FString(TEXT("fallen"));
 				Col = Refuse;
-				Lines.Add(Battle->GetCastle(UVLBattle::Ctl()) ? FString::Printf(TEXT("Fallen: he rises again at the castle in %s."), *Countdown(Left)) : FString(TEXT("Fallen, and his castle with him.")));
+				if (bTip)
+				{
+					Lines.Add(Battle->GetCastle(UVLBattle::Ctl()) ? FString::Printf(TEXT("Fallen: he rises again at the castle in %s."), *Countdown(Left)) : FString(TEXT("Fallen, and his castle with him.")));
+				}
 			}
 			else
 			{
@@ -1025,25 +1043,28 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			if (bHeroes)
 			{
 				Title = bJonathanOwned ? TEXT("Heroes: King David and Jonathan") : TEXT("Heroes");
-				if (Jonathan && Jonathan->IsAlive())
+				if (bTip)
 				{
-					Lines.Add(FString::Printf(TEXT("Jonathan: %.0f / %.0f health."), Jonathan->GetHealth(), Jonathan->MaxHealth));
+					if (Jonathan && Jonathan->IsAlive())
+					{
+						Lines.Add(FString::Printf(TEXT("Jonathan: %.0f / %.0f health."), Jonathan->GetHealth(), Jonathan->MaxHealth));
+					}
+					else if (bJonathanOwned)
+					{
+						Lines.Add(FString::Printf(TEXT("Jonathan: fallen, back at the castle in %s."), *Countdown(Battle->GetJonathanWait(UVLBattle::Ctl()))));
+					}
+					else if (!Battle->IsJonathanUnlocked(UVLBattle::Ctl()))
+					{
+						Lines.Add(FString::Printf(TEXT("Jonathan, the archer prince: locked (unlocks at Castle level %d)."), VLRules::JonathanCastleLevel));
+					}
+					else
+					{
+						Lines.Add(FString::Printf(TEXT("Jonathan, the archer prince: unlocked. Buy him in the list: %d gold + %d food, at the castle at once."), VLRules::JonathanGold, VLRules::JonathanFood));
+					}
+					Lines.Add(TEXT("Click: the list of your heroes (click one to go to him, twice to play him)."));
 				}
-				else if (bJonathanOwned)
-				{
-					Lines.Add(FString::Printf(TEXT("Jonathan: fallen, back at the castle in %s."), *Countdown(Battle->GetJonathanWait(UVLBattle::Ctl()))));
-				}
-				else if (!Battle->IsJonathanUnlocked(UVLBattle::Ctl()))
-				{
-					Lines.Add(FString::Printf(TEXT("Jonathan, the archer prince: locked (unlocks at Castle level %d)."), VLRules::JonathanCastleLevel));
-				}
-				else
-				{
-					Lines.Add(FString::Printf(TEXT("Jonathan, the archer prince: unlocked. Buy him in the list: %d gold + %d food, at the castle at once."), VLRules::JonathanGold, VLRules::JonathanFood));
-				}
-				Lines.Add(TEXT("Click: the list of your heroes (click one to go to him, twice to play him)."));
 			}
-			else
+			else if (bTip)
 			{
 				Lines.Add(TEXT("Click: select him   ·   twice: his hero view."));
 			}
@@ -1060,15 +1081,18 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			Count = FString::Printf(TEXT("%d/%d"), Who.Num(), Max);
 			SubText = Queued > 0 ? FString::Printf(TEXT("+%d"), Queued) : FString();
 			Col = Who.Num() == 0 ? DimInk : (Who.Num() + Queued >= Max ? Amber : Parchment);
-			int32 Busy = 0;
-			for (AVLKing* U2 : Who)
+			if (bTip)
 			{
-				Busy += UVLBuilderWork::IsAtWork(U2) ? 1 : 0;
+				int32 Busy = 0;
+				for (AVLKing* U2 : Who)
+				{
+					Busy += UVLBuilderWork::IsAtWork(U2) ? 1 : 0;
+				}
+				Lines.Add(FString::Printf(TEXT("Builders / most you may have (%d; raising the castle allows more). %d at work."), Max, Busy));
+				Lines.Add(TEXT("Builders raise buildings away from the castle (B; near it they rise by themselves) and repair them (X)."));
+				Lines.Add(FString::Printf(TEXT("Trained at the castle: %s. They take no housing."), *CostLine(VLRules::Troop(TEXT("Builder")).Cost)));
+				Lines.Add(TEXT("Click: the list of them and what each is doing (click one to go to it)."));
 			}
-			Lines.Add(FString::Printf(TEXT("Builders / most you may have (%d; raising the castle allows more). %d at work."), Max, Busy));
-			Lines.Add(TEXT("Builders raise buildings away from the castle (B; near it they rise by themselves) and repair them (X)."));
-			Lines.Add(FString::Printf(TEXT("Trained at the castle: %s. They take no housing."), *CostLine(VLRules::Troop(TEXT("Builder")).Cost)));
-			Lines.Add(TEXT("Click: the list of them and what each is doing (click one to go to it)."));
 		}
 		else
 		{
@@ -1076,28 +1100,34 @@ void AVLHUD::DrawTopChips(float X, float Y, float H)
 			Title = TEXT("Spy");
 			Face = EVLPortrait::Spy;
 			int32 Queued = 0;
-			const int32 Alive = Battle->GetSpyCount(UVLBattle::Ctl(), &Queued);
-			bLocked = Battle->GetCastleLevel(UVLBattle::Ctl()) < VLRules::SpyCastleLevel;
-			const float Wait = Battle->GetSpyCooldown(UVLBattle::Ctl());
-			for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
+			const int32 Ctl = UVLBattle::Ctl();
+			const int32 Alive = Battle->GetSpyCount(Ctl, &Queued);
+			bLocked = Battle->GetCastleLevel(Ctl) < VLRules::SpyCastleLevel;
+			const float Wait = Battle->GetSpyCooldown(Ctl);
+			if (Alive > 0)
 			{
-				if (It->IsAlive() && It->Team == UVLBattle::Ctl() && It->GetKind() == TEXT("Spy"))
+				for (AVLKing* U2 : Battle->AllUnits())
 				{
-					Who.Add(*It);
+					if (U2 && U2->IsAlive() && U2->Team == Ctl && U2->KindId() == EVLUnitKind::Spy)
+					{
+						Who.Add(U2);
+					}
 				}
 			}
 			Count = FString::Printf(TEXT("%d/%d"), Alive, VLRules::MaxSpies);
 			SubText = Queued > 0 ? FString::Printf(TEXT("+%d"), Queued) : (!bLocked && Wait > 0.f && Alive == 0 ? Countdown(Wait) : FString());
 			Col = bLocked || Alive == 0 ? DimInk : Parchment;
-			if (bLocked) { Lines.Add(FString::Printf(TEXT("Locked: raise the castle to level %d to train one."), VLRules::SpyCastleLevel)); }
-			else
+			if (bTip)
 			{
-				Lines.Add(Alive > 0 ? TEXT("Your Spy is in the field. Click: its row (what it is doing; click it to go to it).") : (Queued > 0 ? TEXT("Your Spy is in training.") : TEXT("No Spy in the field.")));
-				if (Wait > 0.f) { Lines.Add(FString::Printf(TEXT("The next can be trained in %s."), *Countdown(Wait))); }
+				if (bLocked) { Lines.Add(FString::Printf(TEXT("Locked: raise the castle to level %d to train one."), VLRules::SpyCastleLevel)); }
+				else
+				{
+					Lines.Add(Alive > 0 ? TEXT("Your Spy is in the field. Click: its row (what it is doing; click it to go to it).") : (Queued > 0 ? TEXT("Your Spy is in training.") : TEXT("No Spy in the field.")));
+					if (Wait > 0.f) { Lines.Add(FString::Printf(TEXT("The next can be trained in %s."), *Countdown(Wait))); }
+				}
+				Lines.Add(TEXT("Trained at the castle: one at a time. Fast, sees far, hard to notice."));
 			}
-			Lines.Add(TEXT("Trained at the castle: one at a time. Fast, sees far, hard to notice."));
 		}
-		const FBtn B = Button(Seg, VLId::TopChip + i);
 		if (B.Hot > 0.f && Who.Num() > 0) { RoundBox(FBox2D(FVector2D(Seg.Min.X, Seg.Min.Y + U(6.f)), FVector2D(Seg.Max.X, Seg.Max.Y - U(6.f))), U(RadiusButton), A(ButtonHot, 0.5f * B.Hot)); }
 		const float PS = U(32.f);
 		Portrait(Face, CX, Y + (H - PS) * 0.5f, PS, bLocked ? FLinearColor(0.45f, 0.45f, 0.5f, 0.85f) : (Who.Num() == 0 && i == 0 ? FLinearColor(1.f, 0.55f, 0.5f, 0.85f) : FLinearColor::White));

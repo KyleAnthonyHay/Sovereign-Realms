@@ -1498,6 +1498,11 @@ void AVLHUD::DrawHealthBars()
 	const float B = FMath::Max(1.f, U(1.f));
 	const bool bHero = King->IsHeroMode();
 
+	const FLinearColor LinEnemyBorder = Lin(FLinearColor(0.30f, 0.03f, 0.02f, 0.92f));
+	const FLinearColor LinAllyBorder = Lin(FLinearColor(0.02f, 0.03f, 0.07f, 0.92f));
+	const FLinearColor LinBg = Lin(FLinearColor(0.10f, 0.10f, 0.11f, 0.9f));
+	const FLinearColor LinHi = Lin(FLinearColor(1.f, 1.f, 1.f, 0.25f));
+
 	auto Bar = [&](const FVector& WorldPoint, float W, float H, float Frac, bool bEnemy, float Lift = 0.f, float Alpha = 1.f)
 	{
 		const FVector S = Project(WorldPoint);
@@ -1506,11 +1511,12 @@ void AVLHUD::DrawHealthBars()
 			return;
 		}
 		const float X = FMath::RoundToFloat(S.X - W * 0.5f), Y = FMath::RoundToFloat(S.Y - H - Lift);
+		const float FW = FMath::RoundToFloat(W * Frac);
 		// enemies get a red-tinted frame so the sides read at a glance
-		Rect(X - B, Y - B, W + 2.f * B, H + 2.f * B, A(bEnemy ? FLinearColor(0.30f, 0.03f, 0.02f, 0.92f) : FLinearColor(0.02f, 0.03f, 0.07f, 0.92f), Alpha));
-		Rect(X, Y, W, H, FLinearColor(0.10f, 0.10f, 0.11f, 0.9f * Alpha));
-		Rect(X, Y, FMath::RoundToFloat(W * Frac), H, A(Health(Frac), Alpha));
-		Rect(X, Y, FMath::RoundToFloat(W * Frac), FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), FLinearColor(1.f, 1.f, 1.f, 0.25f * Alpha));
+		RectLinear(X - B, Y - B, W + 2.f * B, H + 2.f * B, A(bEnemy ? LinEnemyBorder : LinAllyBorder, Alpha));
+		RectLinear(X, Y, W, H, A(LinBg, Alpha));
+		Rect(X, Y, FW, H, A(Health(Frac), Alpha));
+		RectLinear(X, Y, FW, FMath::Max(1.f, FMath::RoundToFloat(H * 0.3f)), A(LinHi, Alpha));
 	};
 
 	const AActor* Sel = King->GetSelected();
@@ -1521,6 +1527,8 @@ void AVLHUD::DrawHealthBars()
 	// (B: the frame's one list of the living, the selection as a set, and the bars' rectangles in one batch)
 	const bool bFast = CVarOptHud.GetValueOnGameThread() != 0;
 	const FUnitFrame& Frame = UnitsThisFrame();
+	const float BarW = U(HealthBarW), BarH = FMath::Max(3.f, U(HealthBarH + 1.f));
+	const int32 FoeTeam = UVLBattle::Foe();
 	BeginRects();
 	for (AVLKing* Unit : Frame.Live)
 	{
@@ -1531,19 +1539,34 @@ void AVLHUD::DrawHealthBars()
 		// Only when it matters (both sides, every view): in the red always; otherwise for a few seconds after its health
 		// changed (a hit or a heal), then it fades; and while it is selected, as in the main game.
 		const float Frac = Unit->GetHealthFrac();
-		FBarSeen& Seen = BarSeen.FindOrAdd(Unit);
-		if (Seen.Health < 0.f) { Seen.Health = Frac; }
-		else if (!FMath::IsNearlyEqual(Seen.Health, Frac, 0.0005f)) { Seen.Health = Frac; Seen.ChangedAt = Now; }
-		const float Since = float(Now - Seen.ChangedAt);
-		const bool bRed = Frac < HealthBarRed;
-		// (the hero view's selection too: it is commanded from there with the crosshair)
 		const bool bSelected = (Command && (bFast ? Frame.Selected.Contains(Unit) : Command->IsSelected(Unit))) || (!bHero && Sel == Unit);
+		FBarSeen* Found = BarSeen.Num() > 0 ? BarSeen.Find(Unit) : nullptr;
+		if (!Found && Frac >= 0.9995f)
+		{
+			if (!bSelected)
+			{
+				continue;
+			}
+			Bar(Unit->GetDrawnLocation() + FVector(0.f, 0.f, 120.f), BarW, BarH, Frac, Unit->Team == FoeTeam, 0.f, 1.f);
+			continue;
+		}
+		if (!Found)
+		{
+			Found = &BarSeen.Add(Unit, FBarSeen{ Frac, Now });
+		}
+		else if (!FMath::IsNearlyEqual(Found->Health, Frac, 0.0005f))
+		{
+			Found->Health = Frac;
+			Found->ChangedAt = Now;
+		}
+		const float Since = float(Now - Found->ChangedAt);
+		const bool bRed = Frac < HealthBarRed;
 		const float Alpha = (bSelected || bRed) ? 1.f : FMath::Clamp(1.f - (Since - HealthBarLinger) / HealthBarFade, 0.f, 1.f);
 		if (Alpha <= 0.f)
 		{
 			continue;
 		}
-		Bar(Unit->GetDrawnLocation() + FVector(0.f, 0.f, 120.f), U(HealthBarW), FMath::Max(3.f, U(HealthBarH + 1.f)), Frac, Unit->Team == UVLBattle::Foe(), 0.f, Alpha);
+		Bar(Unit->GetDrawnLocation() + FVector(0.f, 0.f, 120.f), BarW, BarH, Frac, Unit->Team == FoeTeam, 0.f, Alpha);
 	}
 	EndRects();
 	for (const FVLBuildingState& Bs : Battle->GetBuildings())

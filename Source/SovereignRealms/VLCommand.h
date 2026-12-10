@@ -383,6 +383,14 @@ public:
 	bool IsRoaming(const AVLKing* Unit) const;
 	/** The route it walks with its group, if any: its points, whether it loops (a patrol), the one it heads for. */
 	bool GetRoute(const AVLKing* Unit, TArray<FVector>& OutPoints, bool& bOutLoop, int32& OutNext, int32* OutId = nullptr, bool* bOutPingPong = nullptr) const;
+	/** Patrol routes belonging to the player's commanded side (for the minimap, without scanning every unit). */
+	struct FPatrolDraw
+	{
+		int32 Id = 0;
+		TArray<FVector> Points;
+		bool bPingPong = false;
+	};
+	void GetPatrolRoutes(TArray<FPatrolDraw>& Out) const;
 	/** "Patrolling", "Guarding the Castle", "Holding", "Roaming", "Attack-move", or empty: for the selection panel. */
 	FString DescribeOrders(const TArray<AVLKing*>& Units) const;
 	// march together: on the march everyone keeps the slowest one's pace (always in a formation; Loose: the setting)

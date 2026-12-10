@@ -54,10 +54,29 @@ float UVLWadeMovement::GetMaxSpeed() const
 
 void AVLKing::UpdateWading()
 {
+	if (bDead)
+	{
+		WadeDepth = 0.f;
+		return;
+	}
 	const UVLGrid* Grid = UVLGrid::Get(this);
+	if (!Grid)
+	{
+		WadeDepth = 0.f;
+		WadeMax = 0.f;
+		bWadeChecked = false;
+		return;
+	}
+	const uint32 Rev = Grid->GetRevision();
+	if (bMoveAsleep && bWadeChecked && WadeGridRev == Rev)
+	{
+		return;
+	}
 	// (a unit aboard a ship, on a bridge or a pier has its feet over the water: 0)
-	WadeDepth = Grid && Grid->GetWadeMax() > 0.f && !bDead ? Grid->WadeDepthAt(GetFeet()) : 0.f;
-	WadeMax = Grid ? Grid->GetWadeMax() : 0.f;
+	WadeMax = Grid->GetWadeMax();
+	WadeDepth = WadeMax > 0.f ? Grid->WadeDepthAt(GetFeet()) : 0.f;
+	bWadeChecked = true;
+	WadeGridRev = Rev;
 }
 
 float AVLKing::GetWadePace() const

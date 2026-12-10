@@ -101,9 +101,11 @@ void UVLUnitInstancer::EnsureHost()
 	HostActor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
 	if (HostActor)
 	{
+		HostActor->ClearFlags(RF_Transactional);
 		HostActor->SetActorEnableCollision(false);
 		HostActor->SetActorTickEnabled(false);
 		USceneComponent* Root = NewObject<USceneComponent>(HostActor, TEXT("Root"));
+		Root->ClearFlags(RF_Transactional);
 		Root->SetMobility(EComponentMobility::Static);
 		HostActor->SetRootComponent(Root);
 		Root->RegisterComponent();
@@ -152,6 +154,7 @@ int32 UVLUnitInstancer::FindOrCreateBucket(const FBucketKey& Key, const UStaticM
 	const int32 NewIdx = Buckets.Num();
 	const FName CompName(*FString::Printf(TEXT("UnitISM_%d_%s_T%u_S%u_F%u"), NewIdx, *Asset->GetName(), Key.TeamLook, Key.Stencil, Key.FlashLevel));
 	UInstancedStaticMeshComponent* ISM = NewObject<UInstancedStaticMeshComponent>(HostActor, CompName);
+	ISM->ClearFlags(RF_Transactional);
 	ISM->SetStaticMesh(Asset);
 	ISM->SetMobility(EComponentMobility::Movable);
 	ISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -280,16 +283,25 @@ void UVLUnitInstancer::SyncNode(AVLKing* Unit, int32 NodeIndex, const FTransform
 		return;
 	}
 
-	FBucketKey WantKey;
-	WantKey.Mesh = Asset;
-	WantKey.TeamLook = ComputeTeamLook(Unit);
-	WantKey.Stencil = ComputeStencil(Unit);
-	WantKey.FlashLevel = 0;
-
-	const int32 WantBucket = FindOrCreateBucket(WantKey, PartMesh, nullptr);
-	if (WantBucket == INDEX_NONE)
+	// Fast path: 99%+ of moving limbs stay in the exact same bucket (team/stencil changes go through RefreshUnitLook).
+	int32 WantBucket = INDEX_NONE;
+	const bool bReuseBucket = N.InstBucket != INDEX_NONE && N.InstId.IsValid() && !Unit->bRigLookDirty && Buckets.IsValidIndex(N.InstBucket);
+	if (bReuseBucket)
 	{
-		return;
+		WantBucket = N.InstBucket;
+	}
+	else
+	{
+		FBucketKey WantKey;
+		WantKey.Mesh = Asset;
+		WantKey.TeamLook = ComputeTeamLook(Unit);
+		WantKey.Stencil = ComputeStencil(Unit);
+		WantKey.FlashLevel = 0;
+		WantBucket = FindOrCreateBucket(WantKey, PartMesh, nullptr);
+		if (WantBucket == INDEX_NONE)
+		{
+			return;
+		}
 	}
 
 	if (N.InstBucket != WantBucket || !N.InstId.IsValid())
@@ -325,8 +337,7 @@ void UVLUnitInstancer::SyncNode(AVLKing* Unit, int32 NodeIndex, const FTransform
 						}
 					}
 				}
-				B.DirtyMin = FMath::Min(B.DirtyMin, Idx);
-				B.DirtyMax = FMath::Max(B.DirtyMax, Idx);
+				B.DirtyIndices.Add(Idx);
 				++FrameUpdates;
 			}
 		}
@@ -334,15 +345,23 @@ void UVLUnitInstancer::SyncNode(AVLKing* Unit, int32 NodeIndex, const FTransform
 
 	// Keep active hit-flash overlay instance in sync with moving primary instance
 	const uint8 WantFlash = Unit->InstFlashLevel;
-	UMaterialInterface* FlashBase = Unit->Loaded ? Unit->Loaded->FlashMaterial.Get() : nullptr;
+	UMaterialInterface* FlashBase = WantFlash > 0 && Unit->Loaded ? Unit->Loaded->FlashMaterial.Get() : nullptr;
 	if (WantFlash > 0 && FlashBase)
 	{
-		FBucketKey FlashKey;
-		FlashKey.Mesh = Asset;
-		FlashKey.TeamLook = 0;
-		FlashKey.Stencil = 0;
-		FlashKey.FlashLevel = WantFlash;
-		const int32 WantFlashBucket = FindOrCreateBucket(FlashKey, nullptr, FlashBase);
+		int32 WantFlashBucket = INDEX_NONE;
+		if (N.FlashBucket != INDEX_NONE && N.FlashId.IsValid() && Buckets.IsValidIndex(N.FlashBucket) && Buckets[N.FlashBucket].Key.FlashLevel == WantFlash)
+		{
+			WantFlashBucket = N.FlashBucket;
+		}
+		else
+		{
+			FBucketKey FlashKey;
+			FlashKey.Mesh = Asset;
+			FlashKey.TeamLook = 0;
+			FlashKey.Stencil = 0;
+			FlashKey.FlashLevel = WantFlash;
+			WantFlashBucket = FindOrCreateBucket(FlashKey, nullptr, FlashBase);
+		}
 		if (WantFlashBucket != INDEX_NONE)
 		{
 			const FTransform FlashWorld = MakeFlashTransform(Asset, MeshWorld);
@@ -368,8 +387,7 @@ void UVLUnitInstancer::SyncNode(AVLKing* Unit, int32 NodeIndex, const FTransform
 							const FTransform PrevFlash = (bTeleport || !N.bSent) ? FlashWorld : MakeFlashTransform(Asset, N.PrevSent);
 							FB.ISM->PerInstancePrevTransform[Idx] = PrevFlash.ToMatrixWithScale();
 						}
-						FB.DirtyMin = FMath::Min(FB.DirtyMin, Idx);
-						FB.DirtyMax = FMath::Max(FB.DirtyMax, Idx);
+						FB.DirtyIndices.Add(Idx);
 					}
 				}
 			}
@@ -570,8 +588,7 @@ void UVLUnitInstancer::EndFrame()
 					if (B.ISM->PerInstancePrevTransform.IsValidIndex(Idx))
 					{
 						B.ISM->PerInstancePrevTransform[Idx] = E.LastTransform.ToMatrixWithScale();
-						B.DirtyMin = FMath::Min(B.DirtyMin, Idx);
-						B.DirtyMax = FMath::Max(B.DirtyMax, Idx);
+						B.DirtyIndices.Add(Idx);
 					}
 				}
 			}
@@ -584,22 +601,44 @@ void UVLUnitInstancer::EndFrame()
 		MovedThisFrame.Reset();
 		UpdatedThisFrameKeys.Reset();
 	}
-	// Commit each modified bucket's contiguous dirty slice once via BatchUpdateInstancesData:
-	// skips per-instance Modify(), FTransform polar decomposition, and repeated bounds invalidation.
+	// Commit each modified bucket's sparse dirty runs via BatchUpdateInstancesData:
+	// avoids flagging unmoved middle instances when sparse units in a bucket move.
 	for (FBucket& B : Buckets)
 	{
-		if (B.DirtyMin <= B.DirtyMax && B.ISM)
+		if (B.DirtyIndices.Num() > 0 && B.ISM)
 		{
 			const int32 Count = B.ISM->PerInstanceSMData.Num();
 			if (Count > 0)
 			{
-				const int32 Lo = FMath::Clamp(B.DirtyMin, 0, Count - 1);
-				const int32 Hi = FMath::Clamp(B.DirtyMax, Lo, Count - 1);
-				B.ISM->BatchUpdateInstancesData(Lo, Hi - Lo + 1, &B.ISM->PerInstanceSMData[Lo], /*bMarkRenderStateDirty=*/false, /*bTeleport=*/false);
+				B.DirtyIndices.Sort();
+				int32 RunLo = INDEX_NONE, RunHi = INDEX_NONE;
+				for (int32 RawIdx : B.DirtyIndices)
+				{
+					if (RawIdx < 0 || RawIdx >= Count)
+					{
+						continue;
+					}
+					if (RunLo == INDEX_NONE)
+					{
+						RunLo = RunHi = RawIdx;
+					}
+					else if (RawIdx <= RunHi + 4)
+					{
+						RunHi = FMath::Max(RunHi, RawIdx);
+					}
+					else
+					{
+						B.ISM->BatchUpdateInstancesData(RunLo, RunHi - RunLo + 1, &B.ISM->PerInstanceSMData[RunLo], /*bMarkRenderStateDirty=*/false, /*bTeleport=*/false);
+						RunLo = RunHi = RawIdx;
+					}
+				}
+				if (RunLo != INDEX_NONE)
+				{
+					B.ISM->BatchUpdateInstancesData(RunLo, RunHi - RunLo + 1, &B.ISM->PerInstanceSMData[RunLo], /*bMarkRenderStateDirty=*/false, /*bTeleport=*/false);
+				}
 			}
+			B.DirtyIndices.Reset();
 		}
-		B.DirtyMin = MAX_int32;
-		B.DirtyMax = INDEX_NONE;
 	}
 	++FrameIndex;
 	FrameUpdates = FrameAdds = FrameRemoves = 0;

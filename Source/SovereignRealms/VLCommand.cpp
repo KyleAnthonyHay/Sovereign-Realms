@@ -5220,6 +5220,65 @@ bool UVLCommand::GetRoute(const AVLKing* Unit, TArray<FVector>& OutPoints, bool&
 	return false;
 }
 
+void UVLCommand::GetPatrolRoutes(TArray<FPatrolDraw>& Out) const
+{
+	Out.Reset();
+	if (VLNet::IsClient(this))
+	{
+		const UVLBattle* Battle = UVLBattle::Get(this);
+		if (!Battle)
+		{
+			return;
+		}
+		TArray<int32, TInlineAllocator<8>> SeenIds;
+		for (const AVLKing* Un : Battle->AllUnits())
+		{
+			if (!Un || !UVLBattle::Commands(Un->Team))
+			{
+				continue;
+			}
+			const FVLNetUnitOrders& N = Un->NetOrders;
+			if (N.Kind != 1 || (N.RouteBits & 1) == 0 || N.RoutePoints.Num() == 0 || SeenIds.Contains(N.RouteId))
+			{
+				continue;
+			}
+			SeenIds.Add(N.RouteId);
+			FPatrolDraw& D = Out.AddDefaulted_GetRef();
+			D.Id = N.RouteId;
+			D.bPingPong = (N.RouteBits & 2) != 0;
+			D.Points.Reserve(N.RoutePoints.Num());
+			for (const FVector_NetQuantize& P : N.RoutePoints)
+			{
+				D.Points.Add(P);
+			}
+		}
+		return;
+	}
+	for (const FRoute& R : Routes)
+	{
+		if (!R.bLoop || R.Points.Num() == 0)
+		{
+			continue;
+		}
+		bool bOwned = false;
+		for (const TWeakObjectPtr<AVLKing>& M : R.Members)
+		{
+			if (const AVLKing* U = M.Get(); U && UVLBattle::Commands(U->Team))
+			{
+				bOwned = true;
+				break;
+			}
+		}
+		if (bOwned)
+		{
+			FPatrolDraw& D = Out.AddDefaulted_GetRef();
+			D.Id = R.Id;
+			D.Points = R.Points;
+			D.bPingPong = R.bPingPong;
+		}
+	}
+}
+
 FString UVLCommand::DescribeOrders(const TArray<AVLKing*>& Units) const
 {
 	if (Units.Num() == 0)

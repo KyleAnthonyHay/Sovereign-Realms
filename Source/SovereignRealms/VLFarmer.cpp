@@ -139,7 +139,8 @@ void AVLFarmer::UpdateTickRate()
 	// Out of view, it and its walking tick four times a second; seen far off, ten times; near, every frame. (Its
 	// figure is posed only when seen, and less often far off, by AVLKing::RigLate either way.)
 	float Interval = 0.f;
-	if (!WasRecentlyRendered(0.5f))
+	const bool bVisible = IsRigRenderedRecently();
+	if (!bVisible)
 	{
 		Interval = 0.25f;
 	}

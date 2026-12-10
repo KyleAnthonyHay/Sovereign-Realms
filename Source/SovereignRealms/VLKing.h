@@ -963,6 +963,8 @@ public:
 	void RigSelfCheck(double& OutCm, double& OutDeg);
 	/** After everything has ticked and the camera is placed: poses the units left to it and writes the components. */
 	static void RigLateUpdate(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+	/** True while this unit is currently in view (handles instanced rigs where PartMesh components are unregistered). */
+	bool IsRigRenderedRecently() const { return bRigInstanced ? !bRigStale : WasRecentlyRendered(0.5f); }
 	UVLCharacterData* GetCharacterData() const { return Loaded; }
 	/** Set by UVLArcherCombat while the player plays an archer: she moves no faster than this (cm/s; 0 = no limit)
 	 *  while she draws, and the right mouse button draws her bow instead of turning the camera. */
@@ -1419,6 +1421,7 @@ private:
 		FPrimitiveInstanceId FlashId;                // persistent flash ISM instance ID
 		bool bSent = false;
 		bool bSentVis = false;                       // visibility last sent to UVLUnitInstancer
+		bool bHasExtra = false;                      // has non-rig attached component (torch/lantern); needs Joint world transform sync
 	};
 	TArray<FRigNode> RigNodes;
 	TMap<FName, int32> RigIndex;
@@ -1608,8 +1611,11 @@ private:
 	float SafeTimer = 0.f;
 	float WetTime = 0.f;
 	float WadeDepth = 0.f, WadeMax = 0.f;   // (GetWadeDepth; the map's wading depth, UVLGrid::GetWadeMax)
+	bool bWadeChecked = false;
+	uint32 WadeGridRev = 0;
 	void UpdateWading();
 	float TrapTime = 0.f;       // how long it has stood on ground off the map (UVLGrid::OffMap): UpdateSafety
+	float SafetyCheckClock = -1.f; // staggered 0.2 s cadence for Submerged / OffMap grid checks
 	void UpdateSafety(float DeltaSeconds);
 	// (2026-12-09) stuck on its way: its trail of good ground, and the watch (VLKingStuck.cpp, UnstickNow)
 	TArray<FVector> Trail;                  // where it stood on walkable ground lately (actor locations), oldest first
