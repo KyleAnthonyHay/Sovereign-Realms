@@ -33,6 +33,21 @@ public:
 	/** The same without saving it (vl.Music, for tests); and what the music is doing now, for the log. */
 	void ApplyMusicSetting(float Setting);
 	FString DescribeMusic() const;
+	/** Settings > Music track (the owner, 2026-12-10: "add song picker in settings"): which song plays. Auto (the
+	 *  default): the soundtrack in turn from a song picked by chance, and in multiplayer the match's song (the host's);
+	 *  Shuffle: a song by chance after each one, never the same twice running; 0..NumSongs-1: that song, looped. A
+	 *  pick plays at once (a preview, on the title screen as in a match); it is this game's own (multiplayer: a picked
+	 *  song or Shuffle leaves the match's soundtrack for this game only). Saved: [SovereignRealms.Audio] MusicTrack
+	 *  (Auto, Shuffle or the song's asset name, S_Music_<n>). */
+	static constexpr int32 MusicAuto = -1;
+	static constexpr int32 MusicShuffle = -2;
+	void SetMusicPick(int32 Pick);
+	int32 GetMusicPick() const { return MusicPick; }
+	static int32 NumMusicTracks() { return NumSongs; }
+	/** "Auto", "Shuffle" or the song's title (a song past the titles' table: "Song <n>"). */
+	static FString MusicPickName(int32 Pick);
+	/** The title of the song playing now (empty: none). */
+	FString SongPlayingName() const;
 	/** "song=<0-based, -1 none> pos=<seconds into it>": what this game plays now (vl.NetDump, the tests). */
 	FString DescribeSongForNet() const;
 
@@ -175,7 +190,8 @@ private:
 	int32 SongFailures = 0;         // songs in a row that would not load (all of them: the music gives up)
 	static constexpr int32 NumSongs = 11;       // S_Music_1..11
 	int32 Song = -1;
-	/** The next song. bNow (the player has just turned the music on): loaded at once and started with a short fade;
+	int32 MusicPick = MusicAuto;    // Settings > Music track (SetMusicPick)
+	/** The next song (by MusicPick: the next in turn, one by chance, or the picked one again). bNow (the player has just turned the music on): loaded at once and started with a short fade;
 	 *  otherwise loaded in the background and faded in (one song after another). */
 	void NextSong(bool bNow = false);
 	/** Plays a loaded song on the music's component (made if need be), fading in over FadeSeconds. */

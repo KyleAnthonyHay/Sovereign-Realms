@@ -574,9 +574,9 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	// fog of war, the camera. Gone from here, kept as console variables: the Effects and Ambience volumes (100 %), the
 	// render scale (vl.Gfx.Scale), dynamic resolution (vl.Gfx.DynRes), the frame-rate limit (60; vl.Gfx.FrameCap).
 #if PLATFORM_MAC
-	const int32 NumRows = 10;
+	const int32 NumRows = 11;
 #else
-	const int32 NumRows = 11;       // (Display mode and Resolution where the Mac has its Window row)
+	const int32 NumRows = 12;       // (Display mode and Resolution where the Mac has its Window row)
 #endif
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
@@ -635,6 +635,45 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 			GM->SetMusicSetting(FMath::RoundToFloat(Music * 20.f) / 20.f);
 		}
 		Value(Music > 0.001f ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Music * 100.f)) : FString(TEXT("Off")));
+	}
+	RY += RowH;
+	// Music track (the owner, 2026-12-10: "add song picker in settings"): [<] Auto [>] through Auto (the soundtrack in
+	// turn, the default), Shuffle and every song by its title (AVLGameMode::SetMusicPick: played at once, then looped;
+	// saved). Under Auto and Shuffle the label says which song plays now, as Graphics does under Smart.
+	{
+		const int32 Pick = GM ? GM->GetMusicPick() : AVLGameMode::MusicAuto;
+		const FString Playing = GM && Pick < 0 ? GM->SongPlayingName() : FString();
+		if (!Playing.IsEmpty())
+		{
+			TextIn(FBox2D(FVector2D(LX, RY + U(2.f)), FVector2D(SX, RY + RowH * 0.62f)), TEXT("Music track"), U(17.f), Parchment, AlignLeft);
+			TextIn(FBox2D(FVector2D(LX, RY + RowH * 0.52f), FVector2D(SX, RY + RowH - U(2.f))), FString::Printf(TEXT("now %s"), *Playing), U(12.f), DimInk, AlignLeft);
+		}
+		else
+		{
+			Label(TEXT("Music track"));
+		}
+		const FBox2D Box(FVector2D(SX, RY + U(6.f)), FVector2D(VX, RY + RowH - U(6.f)));
+		const float AW = U(36.f), AG = U(4.f);
+		const FBox2D Mid(FVector2D(Box.Min.X + AW + AG, Box.Min.Y), FVector2D(Box.Max.X - AW - AG, Box.Max.Y));
+		Fill(Mid.Min.X, Mid.Min.Y, Mid.Max.X - Mid.Min.X, Mid.Max.Y - Mid.Min.Y, Inset);
+		Outline(Mid, A(Bronze, GM ? 0.9f : 0.5f), FMath::Max(1.f, U(1.f)));
+		TextIn(Mid, AVLGameMode::MusicPickName(Pick), U(16.f), GM ? Parchment : DimInk, AlignCentre, Bold);
+		for (int32 d = 0; d < 2; ++d)
+		{
+			const FBox2D Arrow = d == 0 ? FBox2D(Box.Min, FVector2D(Box.Min.X + AW, Box.Max.Y)) : FBox2D(FVector2D(Box.Max.X - AW, Box.Min.Y), Box.Max);
+			const FBtn B = Button(Arrow, VLId::Setting + 14 + d, GM != nullptr);
+			ButtonFrame(Arrow, B, GM != nullptr);
+			TextIn(FBox2D(Arrow.Min + FVector2D(0.f, B.bHeld ? U(1.f) : 0.f), Arrow.Max), d == 0 ? TEXT("<") : TEXT(">"), U(18.f), GM ? FMath::Lerp(Parchment, GoldBright, B.Hot) : A(DimInk, 0.6f), AlignCentre, Bold);
+			if (B.bClicked && GM)
+			{
+				// the choices in a ring: Auto, Shuffle, song 1 .. song n (index 0, 1, 2 ..)
+				const int32 Count = AVLGameMode::NumMusicTracks() + 2;
+				const int32 At = Pick == AVLGameMode::MusicAuto ? 0 : Pick == AVLGameMode::MusicShuffle ? 1 : Pick + 2;
+				const int32 Next = (At + (d == 0 ? -1 : 1) + Count) % Count;
+				Click();
+				GM->SetMusicPick(Next == 0 ? AVLGameMode::MusicAuto : Next == 1 ? AVLGameMode::MusicShuffle : Next - 2);
+			}
+		}
 	}
 	RY += RowH;
 

@@ -851,6 +851,19 @@ namespace
 			}
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs CmdMusicTrack(TEXT("vl.MusicTrack"), TEXT("vl.MusicTrack auto|shuffle|<1..n>: Settings > Music track (played at once and saved); alone: the pick and the song playing"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (AVLGameMode* GM = AVLGameMode::Local(World))
+			{
+				if (Args.Num() > 0)
+				{
+					GM->SetMusicPick(Args[0] == TEXT("auto") ? AVLGameMode::MusicAuto : Args[0] == TEXT("shuffle") ? AVLGameMode::MusicShuffle : FCString::Atoi(*Args[0]) - 1);
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("MUSIC TRACK: %s, playing \"%s\"; %s"), *AVLGameMode::MusicPickName(GM->GetMusicPick()), *GM->SongPlayingName(), *GM->DescribeMusic());
+			}
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdMap(TEXT("vl.Map"), TEXT("vl.Map <key or name>: open that map with a match (realm|realmv2|realmv3|highlands|flatlands|test ..., vl.Maps lists them; test: the Test World, Realm v2 with both sides at their most)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
@@ -1035,6 +1048,14 @@ void AVLGameMode::BeginPlay()
 	if (GConfig && GConfig->GetFloat(TEXT("SovereignRealms.Audio"), TEXT("MusicV2"), SavedMusic, GGameUserSettingsIni))
 	{
 		MusicSetting = FMath::Clamp(SavedMusic, 0.f, 1.f);
+	}
+	// Settings > Music track: Auto, Shuffle or a song by its asset name (S_Music_<n>: the playlist's own name for it)
+	FString SavedPick;
+	if (GConfig && GConfig->GetString(TEXT("SovereignRealms.Audio"), TEXT("MusicTrack"), SavedPick, GGameUserSettingsIni))
+	{
+		int32 N = 0;
+		MusicPick = SavedPick == TEXT("Shuffle") ? MusicShuffle
+			: (SavedPick.StartsWith(TEXT("S_Music_")) && (N = FCString::Atoi(*SavedPick.Mid(8))) >= 1 && N <= NumSongs) ? N - 1 : MusicAuto;
 	}
 	auto Load = [](const FString& Name) { return LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Voxel/Audio/%s.%s"), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet); };
 	if (USoundBase* Loop = Load(TEXT("S_AmbientLoop")))
@@ -1437,6 +1458,63 @@ void AVLGameMode::SetMusicSetting(float Setting)
 	}
 }
 
+namespace
+{
+	// The soundtrack's titles, S_Music_1..11 in turn: Tools/audio/prep_recorded.py made S_Music_<n> from
+	// SourceArt/Audio/Music/*.mp3 in name order (the first eight), and the last three were added after them
+	// (e19cb6be). A song past this table is shown as "Song <n>".
+	const TCHAR* const SongTitles[] = {
+		TEXT("Elohim"), TEXT("He Loves Us"), TEXT("Holy Lord God"), TEXT("Open the Scroll"), TEXT("Room"), TEXT("Ruach"),
+		TEXT("Yahweh Rafa"), TEXT("The Cost"), TEXT("Don't Pass Me By"), TEXT("Names of God"), TEXT("Santo") };
+}
+
+FString AVLGameMode::MusicPickName(int32 Pick)
+{
+	if (Pick == MusicAuto) { return TEXT("Auto"); }
+	if (Pick == MusicShuffle) { return TEXT("Shuffle"); }
+	return Pick >= 0 && Pick < int32(UE_ARRAY_COUNT(SongTitles)) ? FString(SongTitles[Pick]) : FString::Printf(TEXT("Song %d"), Pick + 1);
+}
+
+FString AVLGameMode::SongPlayingName() const
+{
+	return SongPlaying && Song >= 0 ? MusicPickName(Song) : FString();
+}
+
+void AVLGameMode::SetMusicPick(int32 Pick)
+{
+	MusicPick = (Pick == MusicAuto || Pick == MusicShuffle) ? Pick : FMath::Clamp(Pick, 0, NumSongs - 1);
+	if (GConfig)
+	{
+		GConfig->SetString(TEXT("SovereignRealms.Audio"), TEXT("MusicTrack"), MusicPick == MusicAuto ? TEXT("Auto") : MusicPick == MusicShuffle ? TEXT("Shuffle")
+			: *FString::Printf(TEXT("S_Music_%d"), MusicPick + 1), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("music: track %s"), *MusicPickName(MusicPick));
+	if (MusicSetting <= 0.f)
+	{
+		return;                     // (the music off: the pick is kept for when it is turned on)
+	}
+	if (MusicPick == MusicAuto)
+	{
+		// the song playing goes on and the soundtrack follows it in turn; multiplayer: back to the match's song
+		NetSongSeen = -1.0;
+		return;
+	}
+	if (MusicPick == Song && SongPlaying && !SongOver())
+	{
+		return;                     // (that song is playing already: it goes on, looped from now)
+	}
+	// a preview: the picked song (or Shuffle's first) now, in place of the one playing or on its way
+	if (SongLoad.IsValid())
+	{
+		SongLoad->CancelHandle();
+		SongLoad.Reset();
+	}
+	bSongLoading = false;
+	SongFailures = 0;
+	NextSong(true);
+}
+
 FString AVLGameMode::DescribeMusic() const
 {
 	FString InMemory;
@@ -1505,7 +1583,7 @@ void AVLGameMode::StartSong(USoundBase* Sound, float FadeSeconds)
 	}
 	// multiplayer: the match's song (the host's word, AVLGameState::MusicSong) starts where it is now, in both games
 	float StartAt = 0.f;
-	if (const AVLGameState* Net = VLNet::IsMultiplayer(this) ? VLNet::State(this) : nullptr; Net && Net->MusicSong == Song)
+	if (const AVLGameState* Net = MusicPick == MusicAuto && VLNet::IsMultiplayer(this) ? VLNet::State(this) : nullptr; Net && Net->MusicSong == Song)
 	{
 		NetSongSeen = Net->MusicStartedAt;
 		StartAt = float(FMath::Max(0.0, Net->GetServerWorldTimeSeconds() - Net->MusicStartedAt));
@@ -1521,6 +1599,7 @@ void AVLGameMode::StartSong(USoundBase* Sound, float FadeSeconds)
 		UE_LOG(LogSovereignRealms, Log, TEXT("music: the match's song, S_Music_%d, from %.1f s"), Song + 1, StartAt);
 	}
 	SongStartOffset = StartAt;
+	UE_LOG(LogSovereignRealms, Log, TEXT("music: playing S_Music_%d \"%s\" (%.0f s; track %s)"), Song + 1, *MusicPickName(Song), Sound->GetDuration(), *MusicPickName(MusicPick));
 	if (Music)
 	{
 		Music->SetSound(Sound);
@@ -1556,8 +1635,9 @@ void AVLGameMode::TickNetMusic()
 	{
 		HostNextSong();
 	}
-	// both: this game's music, on, plays the match's song (until the host's word has come: nothing)
-	if (Net->MusicSong < 0 || Net->MusicSong >= NumSongs || MusicSetting <= 0.f || bSongLoading || SongFailures >= NumSongs)
+	// both: this game's music, on, plays the match's song (until the host's word has come: nothing); a song picked in
+	// Settings (or Shuffle) is this game's own, played by the tick as in a game alone
+	if (MusicPick != MusicAuto || Net->MusicSong < 0 || Net->MusicSong >= NumSongs || MusicSetting <= 0.f || bSongLoading || SongFailures >= NumSongs)
 	{
 		return;
 	}
@@ -1629,7 +1709,7 @@ void AVLGameMode::NextSong(bool bNow)
 	{
 		return;
 	}
-	if (const AVLGameState* Net = VLNet::IsMultiplayer(this) ? VLNet::State(this) : nullptr)
+	if (const AVLGameState* Net = MusicPick == MusicAuto && VLNet::IsMultiplayer(this) ? VLNet::State(this) : nullptr)
 	{
 		if (Net->MusicSong < 0)
 		{
@@ -1637,7 +1717,18 @@ void AVLGameMode::NextSong(bool bNow)
 		}
 		Song = Net->MusicSong - 1;  // (turned on mid-song: that song, from where it is)
 	}
-	Song = (Song + 1) % NumSongs;
+	if (MusicPick == MusicShuffle)
+	{
+		Song = NumSongs > 1 ? (FMath::Max(Song, 0) + FMath::RandRange(1, NumSongs - 1)) % NumSongs : 0;    // (never the same twice running)
+	}
+	else if (MusicPick >= 0)
+	{
+		Song = FMath::Min(MusicPick, NumSongs - 1);     // the picked song, again and again
+	}
+	else
+	{
+		Song = (Song + 1) % NumSongs;
+	}
 	const FString Name = FString::Printf(TEXT("S_Music_%d"), Song + 1);
 	const FSoftObjectPath Path(FString::Printf(TEXT("/Game/Voxel/Audio/%s.%s"), *Name, *Name));
 	if (bNow)
@@ -1907,13 +1998,14 @@ void AVLGameMode::Tick(float DeltaSeconds)
 	{
 		TickShuffle(DeltaSeconds);
 	}
-	if (VLNet::IsMultiplayer(this))
+	const bool bNetMusic = VLNet::IsMultiplayer(this);
+	if (bNetMusic)
 	{
 		TickNetMusic();                         // (multiplayer: the match's song, from where it is)
 	}
-	else if (MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && SongOver())
+	if ((!bNetMusic || MusicPick != MusicAuto) && MusicSetting > 0.f && !bSongLoading && SongFailures < NumSongs && SongOver())
 	{
-		NextSong();                             // one song after another
+		NextSong();                             // one song after another (or the picked one again: Settings > Music track)
 	}
 	for (const TWeakObjectPtr<AActor>& Spinner : Spinners)
 	{
