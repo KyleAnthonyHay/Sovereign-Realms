@@ -427,8 +427,15 @@ def playable():
     W = stream_width(along, X, Y)
     bed = D < W
     bank = (D < W + 3.2) & ~bed
-    h = np.where(bank, np.maximum(ZW + 0.5, np.minimum(h, ZW + 0.5 + (D - W) * 0.9 + 1.4 * noise(X, Y, 1.6, 12))), h)
-    h = np.where(bed, ZW - 0.5 - 0.5 * (D < W * 0.45), h)
+    # (10 Dec 2026, the map refresh: the Vale takes the second generation's water and its wading, Docs/UE59/MAP_REFRESH.md.
+    # The bed follows the wading contract of Docs/UE59/WATER_GEN2.md: 25 cm at the water's edge, 75 cm in the middle, on
+    # quarter slabs; the bank's lip stands 25 cm over the water for its first half metre, so a unit steps 50 cm into the
+    # stream, and eases up to the bank as it was within 2 m. Before: 50 cm and 1 m deep under a bank that stood 0.7 to
+    # 2 m over the water at its very edge: a wall, and a middle too deep to wade.)
+    e_ = D - W
+    old_bank = np.maximum(ZW + 0.5, np.minimum(h, ZW + 0.5 + e_ * 0.9 + 1.4 * noise(X, Y, 1.6, 12)))
+    h = np.where(bank, ZW + 0.25 + (old_bank - (ZW + 0.25)) * smooth(e_, 0.5, 2.0), h)
+    h = np.where(bed, ZW - np.round((0.25 + 0.5 * smooth(1.0 - D / np.maximum(W, 1e-3), 0.12, 0.5)) / SLAB) * SLAB, h)
 
     # the paths. EMBANKMENTS (the owner 2 Dec: the raised path was "too slim ... have the edges taper off gradually to
     # the ground"): the walkway keeps its width; beyond its edge the ground may differ from the path's height by at most

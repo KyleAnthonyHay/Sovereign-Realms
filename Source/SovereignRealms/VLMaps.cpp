@@ -32,7 +32,8 @@
 //        MenuOrder  where it stands in its New Game section (the battles are 10..100 now; take the next free tens;
 //                   the previews 2010 ...). The section: Preview kind, else the generation (VLMaps::SectionOf; Lanternwick Vale: NEW)
 //        Gen        the generation: 2 for a new map (the Water System's water, wading: Docs/UE59/WATER_GEN2.md). The table's
-//                   1 are the maps older than Haven Sound, its 0 Haven Sound and Lanternwick Vale: none of them changes
+//                   1 are the maps older than Haven Sound, its 0 Haven Sound: none of them changes (Lanternwick Vale was 0
+//                   until the map refresh of 2026-12-10 gave it the new water: Docs/UE59/MAP_REFRESH.md)
 //   2. Add the level to Config/DefaultGame.ini: +MapsToCook=(FilePath="/Game/Maps/L_Islands")
 //      (a preview too: a level not in MapsToCook is not in the packaged game)
 //   3. Take its sky-view picture (the editor closed, the editor target built):
@@ -58,8 +59,8 @@ namespace
 		{ TEXT("stonebridge"), TEXT("/Game/Maps/L_StonebridgeVale"), TEXT("Stonebridge Vale"), TEXT("The river valley: four stone bridges, one gold mine in the middle, a harbour each."), TEXT("stonebridgevale"), EVLMapKind::Battle, 50, 1 },
 		{ TEXT("sunderedisles"), TEXT("/Game/Maps/L_SunderedIsles"), TEXT("Sundered Isles"), TEXT("The naval battle: two cliff isles, a harbour each; the island's one gold mine only by ship."), TEXT("sunderedisles"), EVLMapKind::Battle, 60, 1 },
 		{ TEXT("havensound"), TEXT("/Game/Maps/L_HavenSound"), TEXT("Haven Sound"), TEXT("The sea map: two village islands, a harbour and a cove each; three mine isles across open water."), TEXT("havensound"), EVLMapKind::Battle, 70, 0 },
-		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80, 0 },
-		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995, 0 },
+		{ TEXT("valley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale"), TEXT("The green valley: a stream, a wooden bridge, the village knoll; three mines in the hillsides."), TEXT("valley"), EVLMapKind::Battle, 80, 2 },     // (generation 2 since the map refresh of 2026-12-10: the Water System's stream, wading, FluidNinja; Docs/UE59/MAP_REFRESH.md)
+		{ TEXT("testvalley"), TEXT("/Game/Maps/L_Valley"), TEXT("Lanternwick Vale Test World"), TEXT("Both sides start maxed out, in the Valley. Dev tools: F10."), TEXT("valley"), EVLMapKind::Test, 995, 2 },
 		{ TEXT("valley2"), TEXT("/Game/Maps/L_ValleyV2"), TEXT("Lanternwick Falls"), TEXT("The valley's second plan: a waterfall and lake, the river round the ruins' island, three bridges, two quarries."), TEXT("valley2"), EVLMapKind::Battle, 90, 2 },
 		{ TEXT("lookmine"), TEXT("/Game/Maps/L_LookMine"), TEXT("Quarry Look Test"), TEXT("The redesign's first look test: a small quarry and mine entrance."), nullptr, EVLMapKind::Preview, 2040, 2 },     // (a Sandbox until 2026-12-09)
 		{ TEXT("highcliff"), TEXT("/Game/Maps/L_Highcliff"), TEXT("Highcliff Reach"), TEXT("Tall cliff plateaus over a river to the sea: the mountain lake and its falls, Keep Rock's ruins, two arch bridges, four mines, a harbour each on the bay."), TEXT("highcliff"), EVLMapKind::Battle, 100, 2, true, false, -1.f, 10.f },     // (wading in the sea only, its surface at 0: the rivers stay shut; the owner, 2026-12-09 and 12-10)
