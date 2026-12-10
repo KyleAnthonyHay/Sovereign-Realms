@@ -153,6 +153,19 @@ Windows.
    If the `--ff-only` refuses, `main` has commits that `dev` lacks. Stop and report. The fix is to merge `main` into
    `dev` through a working branch and test that commit on both machines again.
 
+## Adding or redesigning a troop, ship or building
+
+The in-game Stats screen (Settings > STATS) must show every one, with its numbers and a picture of how it looks now
+(the owner, 10 Dec 2026: "the stats page needs to be updated whenever we add a new troop"). In the same piece of
+work that adds or redesigns one:
+
+1. Its card in `Source/SovereignRealms/VLHUDStats.cpp` (`Troops()` or `Buildings()`), every number read from the
+   rules (`VLRules`, `VLBuild::Specs`, `UVLHarbours::Offers`, its class's defaults), never typed in.
+2. Its clean render: `Tools/blender/render_clean.py` (a new one: a line in `ITEMS`), `-- <Name> Enemy_<Name>`.
+3. Its cell: its name at the END of `CELLS` in `Tools/codex_atlas.py` and of `ECell` in `VLHUDStats.cpp`; then
+   `python Tools/codex_atlas.py` and the import (`ONLY=['T_UI_CodexPortraits']`, README: Stats).
+4. `python Tools/check_stats.py` must pass. Both compile checks run it, so a unit without its card stops `dev`.
+
 ## Everything else
 
 How to build, package, test and make art is in `README.md`.

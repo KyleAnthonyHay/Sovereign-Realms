@@ -34,6 +34,7 @@
 #include "VLFleetKinds.h"
 #include "VLArcherCombat.h"
 #include "VLSwordsmanCombat.h"
+#include "VLNet.h"
 #include "Engine/Canvas.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -46,11 +47,14 @@ using namespace VLStyle;
 
 namespace
 {
-	// the atlas's cells, in its order (Tools/codex_atlas.py: CELLS)
+	// the atlas's cells, in its order (Tools/codex_atlas.py: CELLS; a new one at the END of both). Tools/check_stats.py
+	// (run by the compile checks) fails when a troop, ship or building of the game has no card here or no cell there.
 	enum ECell
 	{
 		CellKing, CellJonathan, CellSwordsman, CellArcher, CellSpy, CellBuilder, CellCatapult, CellTroopShip, CellGalleon, CellHulk, CellScoutBoat,
-		CellCastle, CellHall, CellBarracks, CellRange, CellWorkshop, CellFarm, CellMine, CellTower, CellGranary, CellTreasury, CellHarbour
+		CellCastle, CellHall, CellBarracks, CellRange, CellWorkshop, CellFarm, CellMine, CellTower, CellGranary, CellTreasury, CellHarbour,
+		CellCatapultTower,
+		NumCells
 	};
 	const int32 AtlasCols = 6;
 
@@ -219,7 +223,7 @@ namespace
 			}
 			{
 				FEntry& E = Add(TEXT("Catapult"), TEXT("SIEGE"), FSiege, CellCatapult, EVLUnitKind::Catapult,
-					TEXT("Breaks walls from afar. Slow, dear and fragile: its stone lands where its mark stood."));
+					TEXT("A torsion engine and its crewman: burning shot that breaks walls from afar. Slow, dear and fragile; its stone lands where its mark stood."));
 				Common(E, TEXT("a stone"), FString::Printf(TEXT("%s to %s m"), *Num(VLRules::CatapultMinRange / 100.f), *Num(VLRules::CatapultRange / 100.f)),
 					VLRules::CatapultReload + VLRules::CatapultWindUp, false);
 				Bought(E, VLRules::Name(EVLBuilding::Workshop));
@@ -375,6 +379,16 @@ namespace
 					TEXT("Range is from its walls. Archers: its own, on the lookout; more can man it."));
 				Stat(E, Ic(EVLIcon::Castle), TEXT("Limit"), FString::Printf(TEXT("%d to %d, by castle level"), VLBuild::TowerLimits[0], VLBuild::TowerLimits[UE_ARRAY_COUNT(VLBuild::TowerLimits) - 1]));
 			}
+			{
+				// (Damage, Reload and Range come from its level's row, VLRules::Level: the shot's middle, a throw every
+				// CatTowerReload + CatTowerWindUp, the reach from its walls)
+				FEntry& E = Add(EVLBuilding::CatapultTower, CellCatapultTower, TEXT("DEFENCE"), BDefence, TEXT("SM_CatapultTower"), nullptr,
+					TEXT("Its engine and crewman throw by themselves, at where the most foes stand in one blast. Range is from its walls."));
+				Stat(E, GRange, TEXT("Nothing nearer than"), Metres(VLRules::CatTowerMinRange));
+				Stat(E, GFoot, TEXT("Blast"), FString::Printf(TEXT("%s, full within %s"), *Metres(VLRules::CatTowerSplash), *Metres(VLRules::CatTowerCore)));
+				Stat(E, Ic(EVLIcon::Hammer), TEXT("Against buildings"), Percent(VLRules::CatTowerBuildingScale));
+				Stat(E, Ic(EVLIcon::Castle), TEXT("Limit"), FString::Printf(TEXT("%d a side"), VLRules::CatTowerLimit));
+			}
 			Add(EVLBuilding::Hall, CellHall, TEXT("CIVIC"), BEconomy, TEXT("SM_TownHall"), TEXT("The town's hall. It does no work of its own, but the enemy can burn it."), nullptr);
 			{
 				// the harbour (VLDock.h): no building of the battle's (no health, no levels); what it sells and mends
@@ -400,10 +414,71 @@ namespace
 		return (Filter == 0 || E.Filter == Filter) && (Search.IsEmpty() || E.Name.Contains(Search) || E.Class.Contains(Search));
 	}
 
+	/**
+	 * Is every troop, ship and building of the game on the screen, with a picture? (Logged as errors when the screen
+	 * first opens, and by `vl.Stats check`; Tools/check_stats.py checks the same from the sources, in the compile
+	 * checks.) The game's own lists are walked: every unit kind the network can name (VLNetKinds, which a new troop
+	 * must join), every building kind with a name (VLRules::Name), every ship the harbour sells. Returns how many lack.
+	 */
+	int32 CheckCoverage(const UTexture2D* Atlas)
+	{
+		TArray<FString> Lack;
+		for (int32 i = 0; i < 255; ++i)
+		{
+			const EVLUnitKind K = EVLUnitKind(i);
+			const FString Name = VLNetKinds::ToName(uint8(i));
+			if (K == EVLUnitKind::Other || VLRules::KindOf(Name) != K)
+			{
+				continue;           // (not a kind of its own)
+			}
+			if (!Troops().ContainsByPredicate([K](const FEntry& E) { return E.Unit == K; }))
+			{
+				Lack.Add(FString::Printf(TEXT("troop %s"), *Name));
+			}
+		}
+		for (int32 i = 1; i < 255; ++i)
+		{
+			const EVLBuilding K = EVLBuilding(i);
+			if (FCString::Strcmp(VLRules::Name(K), TEXT("-")) != 0 && !Buildings().ContainsByPredicate([K](const FEntry& E) { return E.Building == K; }))
+			{
+				Lack.Add(FString::Printf(TEXT("building %s"), VLRules::Name(K)));
+			}
+		}
+		for (const FVLShipOffer& O : UVLHarbours::Offers())
+		{
+			if (O.Kind > 3)
+			{
+				Lack.Add(FString::Printf(TEXT("ship %s (kind %d has no cell)"), *O.Name, int32(O.Kind)));
+			}
+		}
+		if (Atlas && Atlas->GetSizeX() > 0)
+		{
+			const int32 Rows = FMath::Max(1, FMath::RoundToInt(float(Atlas->GetSizeY()) / (float(Atlas->GetSizeX()) / AtlasCols)));
+			if (Rows * AtlasCols < NumCells)
+			{
+				Lack.Add(FString::Printf(TEXT("the atlas: %d rows for %d cells (python Tools/codex_atlas.py, then import it)"), Rows, int32(NumCells)));
+			}
+		}
+		for (const FString& L : Lack)
+		{
+			UE_LOG(LogSovereignRealms, Error, TEXT("STATS: no card for %s: add it to VLHUDStats.cpp, its clean render to Tools/codex_atlas.py's CELLS and ECell (README: Stats)"), *L);
+		}
+		return Lack.Num();
+	}
+
 	FAutoConsoleCommandWithWorldAndArgs CmdStats(TEXT("vl.Stats"),
-		TEXT("vl.Stats find [text] | <troops|buildings> [filter] [entry] [level]: the Stats screen's search text, or its tab, filter chip, picked entry and building level (open it with vl.Menu stats)"),
+		TEXT("vl.Stats check | find [text] | <troops|buildings> [filter] [entry] [level]: the Stats screen's search text, or its tab, filter chip, picked entry and building level (open it with vl.Menu stats)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
+			if (Args.Num() > 0 && Args[0].Equals(TEXT("check"), ESearchCase::IgnoreCase))
+			{
+				const FString Path(TEXT("/Game/Voxel/UI/T_UI_CodexPortraits.T_UI_CodexPortraits"));
+				const UTexture2D* Atlas = FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Path)) ? LoadObject<UTexture2D>(nullptr, *Path) : nullptr;
+				const int32 Missing = CheckCoverage(Atlas);
+				UE_LOG(LogSovereignRealms, Display, TEXT("stats check: %d troops and ships, %d buildings, %d cells; %s"), Troops().Num(), Buildings().Num(), int32(NumCells),
+					Missing ? *FString::Printf(TEXT("%d WITHOUT A CARD (the errors above)"), Missing) : TEXT("every troop, ship and building has its card"));
+				return;
+			}
 			APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 			AVLHUD* HUD = PC ? Cast<AVLHUD>(PC->GetHUD()) : nullptr;
 			if (!HUD || Args.Num() == 0)
@@ -621,6 +696,7 @@ void AVLHUD::DrawStatsPanel(float CentreX)
 		const FString Path(TEXT("/Game/Voxel/UI/T_UI_CodexPortraits.T_UI_CodexPortraits"));
 		StatsAtlas = FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Path)) ? LoadObject<UTexture2D>(nullptr, *Path) : nullptr;
 		UE_LOG(LogSovereignRealms, Log, TEXT("stats: %d troops and ships, %d buildings; pictures %s"), Troops().Num(), Buildings().Num(), StatsAtlas ? TEXT("loaded") : TEXT("MISSING (Tools/codex_atlas.py)"));
+		CheckCoverage(StatsAtlas);
 	}
 	UVLBattle* Battle = UVLBattle::Get(this);
 	const bool bMatch = Base == EVLScreen::Pause && Battle != nullptr;      // (over the pause menu: a match is on)

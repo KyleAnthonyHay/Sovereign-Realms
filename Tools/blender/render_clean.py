@@ -22,12 +22,15 @@ What is in it (ITEMS below; the names are the game's own: UVLBattle's building n
               Tools/ue/import_king.py, the white paint texture on every slot, so steel is light grey and gold is
               yellow), not voxlib's building materials. (Enemy_King_David is the king an AI-against-AI match gives the enemy, vl.AIvsAI.King 1: in
               a normal match the enemy has no king.) A three-quarter view, the figure turned 35 degrees, in its rest pose, every part at its joint.
-  enemy       Enemy_<Name>: the enemy's look, where it differs. A unit's green cloth turns red (TEAM_SWAP of
+              The Catapult: the redesign's torsion engine and its crewman at the crank (ENGINES below), seen a little
+              from above.
+  enemy      Enemy_<Name>: the enemy's look, where it differs. A unit's green cloth turns red (TEAM_SWAP of
               Tools/ue/build_special_materials.py, repeated here on the vertex colours); a building's cloth (its
               banners and flags) is painted in the team colour (MI_Vox_cloth_Enemy). A unit or building without such
               cloth (the Builder, the Farmers, the Gold Mine...) has no enemy picture: it looks the same on both sides.
   structures  Castle, Town Hall, Barracks, Archery Range, Farm (its three variants A, B, C), Gold Mine, Watch Tower,
-              Granary, Treasury, with the props their sidecars list (dummies, wheat, sheep). A building's model does NOT
+              Granary, Treasury, Siege Workshop, Catapult Tower (its engine and crewman on its deck, TOWER_ENGINE), with
+              the props their sidecars list (dummies, wheat, sheep). A building's model does NOT
               change with its level in this game (UVLBattle::ApplyLevel changes its health and numbers only), so there
               is one picture of each, not one per level.
   ships       Troop Ship, Galleon, Hulk, Scout Boat, Grain Ship (SM_Boat: the grain ship took the rowing boat's place, there is no other boat).
@@ -108,7 +111,7 @@ ITEMS = [
     ("Builder", "Builder", "units", "unit", "SM_Builder"),
     ("Farmer_Man", "Farmer (man)", "units", "unit", "SM_FarmerMan"),
     ("Farmer_Woman", "Farmer (woman)", "units", "unit", "SM_FarmerWoman"),
-    ("Catapult", "Catapult", "units", "machine", "SM_Catapult"),
+    ("Catapult", "Catapult", "units", "engine", "SM_Catapult"),
     ("Castle", "Castle", "structures", "building", "SM_Castle"),
     ("Town_Hall", "Town Hall", "structures", "building", "SM_TownHall"),
     ("Barracks", "Barracks", "structures", "building", "SM_BarracksYard"),
@@ -121,6 +124,7 @@ ITEMS = [
     ("Granary", "Granary", "structures", "building", "SM_Granary"),
     ("Treasury", "Treasury", "structures", "building", "SM_Treasury"),
     ("Siege_Workshop", "Siege Workshop", "structures", "building", "SM_SiegeWorkshop"),
+    ("Catapult_Tower", "Catapult Tower", "structures", "tower", "SM_CatapultTower"),
     ("Troop_Ship", "Troop Ship", "ships", "ship", "SM_TroopShip"),
     ("Grain_Ship", "Grain Ship", "ships", "ship", "SM_Boat"),
     ("Galleon", "Galleon", "ships", "ship", "SM_Galleon"),
@@ -163,6 +167,7 @@ GENERATORS = [
     ("treasury", [], ["SM_Treasury"]),
     ("catapult", [], ["SM_Catapult_", "SM_CatapultStone"]),
     ("siege_workshop", [], ["SM_SiegeWorkshop"]),
+    ("catapult_tower", [], ["SM_CatapultTower"]),
     ("troopship", [], ["SM_TroopShip"]),
     # (these three write a deck plan for the game too: kept out of Source/, in the build folder)
     ("galleon", ["--inl", os.path.join(BUILD_ROOT, "logs", "VLGalleonDeck.inl")], ["SM_Galleon"]),
@@ -213,6 +218,8 @@ def meshes_of(kind, src):
         return [p["mesh"] for p in sidecar(src, src + "_Body").get("parts", {}).values()]
     if kind == "machine":
         return [p["mesh"] for p in sidecar(src, src + "_Chassis").get("parts", {}).values() if p["mesh"]]
+    if kind == "engine":
+        return []                       # (its parts are .glb files in SourceArt/Units, in git: engine_missing checks them)
     out = [src] + sorted(set(p["mesh"] for p in sidecar(src).get("props", [])))
     if src == "SM_Windmill":
         out.append("SM_Windmill_Sails")
@@ -399,6 +406,248 @@ def place_machine(rig):
     return list(by.values())
 
 
+# ------------------------------------------------------------------------------------------------------- the redesign's engines
+
+# The catapult and the Catapult Tower's engine of the redesign (2026-12-09): not voxlib meshes but the redesign kit's
+# parts (Tools/units/catapult_art.py, catapult_tower_engine.py: rdkit boxes, .glb files with the slot materials MI_RD_*,
+# in git under SourceArt/Units/<folder>), each worked by its crewman (Tools/units/crewman.py: the Swordsman's figure,
+# the units' vertex-colour materials). Seen as the game shows them at rest:
+#   arm      degrees up from level, pointing back (the mobile catapult: on its catch, UVLCatapultCombat's ArmCocked;
+#            the tower's: raised, UVLTowerCatapult::ArmRest)
+#   lit      the coals in the shot glow (the tower's boulder burns at rest; a catapult's is lit only at a mark)
+#   crew     the crewman's size (UVLTowerCatapult::CrewScale), standing at the rig's StandCrank, both fists on the crank
+ENGINES = {
+    "SM_Catapult": dict(folder="Catapult", arm=-6.0, lit=False, crew=1.0),
+    "SM_CatTowerEngine": dict(folder="CatapultTower", arm=28.0, lit=True, crew=1.25),
+}
+CREW = ("Catapult", "SM_Crewman")
+# the tower's engine stands on its deck, facing the tower's front (AVLTowerEngine::Spawn; the sidecar's engine.deck_z)
+TOWER_ENGINE = {"SM_CatapultTower": "SM_CatTowerEngine"}
+# the redesign's slots -> its textures (SourceArt/Redesign/Textures/T_RD_<name>.png) and tints, as rdpreview.py has them;
+# the cloth is the side's colour (Tools/ue/import_catapult.py: MI_Cat_cloth, MI_Cat_cloth_Enemy), the coals glow
+RD_TEX = dict(ore="stone", wood_dark="wood", ground="grass", ground_side="dirt", quarry_back="stone_dark", cloth="paint", ember="glow")
+RD_TINT = dict(wood_dark=(0.62, 0.56, 0.5), ore=(0.85, 0.82, 0.8))
+RD_CLOTH = {False: (0.10, 0.30, 0.05), True: (0.50, 0.035, 0.025)}
+RD_TEXDIR = os.path.join(ROOT, "SourceArt", "Redesign", "Textures")
+
+
+def units_dir(folder):
+    return os.path.join(ROOT, "SourceArt", "Units", folder)
+
+
+def engine_missing(rig):
+    """The files an engine's picture needs that are not there."""
+    e = ENGINES[rig]
+    meta_path = os.path.join(units_dir(e["folder"]), rig + ".json")
+    if not os.path.exists(meta_path):
+        return [meta_path]
+    parts = json.load(open(meta_path))["parts"]
+    out = [p["mesh"] + ".glb" for p in parts.values() if p["mesh"] and not os.path.exists(os.path.join(units_dir(e["folder"]), p["mesh"] + ".glb"))]
+    crew = os.path.join(units_dir(CREW[0]), CREW[1] + ".json")
+    return out + ([] if os.path.exists(crew) else [crew])
+
+
+def rd_material(slot, layer, enemy=False):
+    """The redesign's block material for a slot (M_RD_Block, simply): its pixel texture x vertex colour x tint."""
+    name = "Clean_RD_%s%s" % (slot, "_Enemy" if enemy and slot == "cloth" else "")      # (not the importer's RD_<slot>)
+    mat = bpy.data.materials.get(name)
+    if mat:
+        return mat
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    path = os.path.join(RD_TEXDIR, "T_RD_%s.png" % RD_TEX.get(slot, slot))
+    if not os.path.exists(path):
+        path = os.path.join(RD_TEXDIR, "T_RD_paint.png")
+    tex.image = bpy.data.images.load(path, check_existing=True)
+    tex.interpolation = "Closest"
+    col = nt.nodes.new("ShaderNodeVertexColor")
+    col.layer_name = layer
+    mul = nt.nodes.new("ShaderNodeMixRGB")
+    mul.blend_type = "MULTIPLY"
+    mul.inputs[0].default_value = 1.0
+    nt.links.new(tex.outputs["Color"], mul.inputs[1])
+    nt.links.new(col.outputs["Color"], mul.inputs[2])
+    tint = RD_CLOTH[bool(enemy)] if slot == "cloth" else RD_TINT.get(slot, (1.0, 1.0, 1.0))
+    tnt = nt.nodes.new("ShaderNodeMixRGB")
+    tnt.blend_type = "MULTIPLY"
+    tnt.inputs[0].default_value = 1.0
+    tnt.inputs[2].default_value = (*tint, 1.0)
+    nt.links.new(mul.outputs[0], tnt.inputs[1])
+    nt.links.new(tnt.outputs[0], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.55 if slot == "metal" else 0.9
+    bsdf.inputs["Metallic"].default_value = 0.25 if slot == "metal" else 0.0
+    if slot == "ember":                                         # MI_Cat_ember: orange coals
+        bsdf.inputs["Emission Color"].default_value = (1.0, 0.32, 0.04, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = 6.0
+    nt.links.new(bsdf.outputs[0], out.inputs[0])
+    return mat
+
+
+def import_glb(path, enemy=False):
+    """One rdkit part: its node, with the redesign's materials on its slots (RD_<slot>)."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    obs = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+    for o in obs:
+        layer = o.data.color_attributes[0].name if o.data.color_attributes else "Col"
+        for i, m in enumerate(o.data.materials):
+            if m is not None:
+                o.data.materials[i] = rd_material(m.name.split(".")[0].replace("RD_", "", 1), layer, enemy)
+        mw = o.matrix_world.copy()          # (the importer's node turn, Y up to Z up: kept in the mesh)
+        o.parent = None
+        o.data.transform(mw)
+        o.matrix_world.identity()
+    for o in [o for o in bpy.data.objects if o not in before and o.type != "MESH"]:
+        bpy.data.objects.remove(o)
+    return obs[0] if len(obs) == 1 else join(obs)
+
+
+def join(obs):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in obs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = obs[0]
+    bpy.ops.object.join()
+    return obs[0]
+
+
+def two_bone(S, E0, H0, T, pole):
+    """The rotations (world, of the upper and of the lower bone) that bring a limb resting S -> E0 -> H0 to reach T,
+    its elbow bent towards `pole` (a direction)."""
+    from mathutils import Vector
+    a, b = (E0 - S).length, (H0 - E0).length
+    d = T - S
+    L = min(max(d.length, 1e-4), a + b - 1e-4)
+    n = d.normalized()
+    x = (a * a - b * b + L * L) / (2.0 * L)
+    h = math.sqrt(max(a * a - x * x, 0.0))
+    p = pole - n * pole.dot(n)
+    p = p.normalized() if p.length > 1e-6 else Vector((0.0, 1.0, 0.0))
+    E = S + n * x + p * h
+    up = (E0 - S).rotation_difference(E - S)
+    low = (up @ (H0 - E0)).rotation_difference(S + n * L - E)
+    return up, low
+
+
+def place_crew(at, grip, scale, enemy=False):
+    """The crewman standing at `at` (the rig's StandCrank), both fists on the crank's grip `grip` (machine space),
+    his arms solved as the game solves them (two bones, the elbows out and down); stepped nearer if it is out of
+    reach. Returns his objects and his root."""
+    from mathutils import Vector, Quaternion
+    folder, rig = units_dir(CREW[0]), CREW[1]
+    meta = json.load(open(os.path.join(folder, rig + ".json")))
+    parts = meta["parts"]
+    P = {k: Vector(v["pivot"]) for k, v in parts.items()}
+    root = bpy.data.objects.new(rig + "_root", None)
+    bpy.context.scene.collection.objects.link(root)
+    root.scale = (scale, scale, scale)
+    # his fists either side of the grip, along the crank's handle (the machine's side axis)
+    want = {"L": grip + Vector((0.07, 0.0, 0.0)), "R": grip + Vector((-0.07, 0.0, 0.0))}
+    at = Vector(at)
+    mid = (P["ArmL"] + P["ArmR"]) * 0.5 * scale
+    reach = min((P["ForeL"] - P["ArmL"]).length + (P["GripL"] - P["ForeL"]).length,
+                (P["ForeR"] - P["ArmR"]).length + (P["GripR"] - P["ForeR"]).length) * scale * 0.92
+    to = (want["L"] + want["R"]) * 0.5 - (at + mid)
+    if to.length > reach:
+        flat = Vector((to.x, to.y, 0.0))
+        if flat.length > 1e-4:
+            at = at + flat.normalized() * min(to.length - reach, flat.length)
+    root.location = at
+    obs, by = [], {}
+    V.MESHES, was = folder, V.MESHES
+    try:
+        for key, part in parts.items():
+            if not part["mesh"]:
+                continue
+            got = R.import_gltf(part["mesh"])
+            for o in got:
+                o.parent = None
+                layer = o.data.color_attributes[0].name if o.data.color_attributes else "Col"
+                for i, m in enumerate(o.data.materials):
+                    if m is not None and m.name.startswith("Vox_"):
+                        o.data.materials[i] = unit_material(m.name[4:].split(".")[0], layer)
+            by[key] = got[0]
+            obs += got
+    finally:
+        V.MESHES = was
+    for key, o in by.items():
+        parent = parts[key].get("parent", "")
+        o.parent = by.get(parent, root)
+        o.location = P[key] - (P[parent] if parent in by else Vector((0.0, 0.0, 0.0)))
+        o.rotation_mode = "QUATERNION"
+    for side, sx in (("L", 1.0), ("R", -1.0)):
+        S, E0 = P["Arm" + side], P["Fore" + side]
+        H0 = P["Grip" + side]
+        T = (want[side] - at) / scale
+        up, low = two_bone(S, E0, H0, T, Vector((sx * 0.7, 0.35, -0.6)))
+        by["Arm" + side].rotation_quaternion = up
+        by["Fore" + side].rotation_quaternion = up.inverted() @ low @ up
+    if enemy:
+        enemy_unit(obs)
+    return obs, root
+
+
+def place_engine(rig, enemy=False, at=(0.0, 0.0, 0.0), yaw=0.0):
+    """A redesign engine (ENGINES) at rest, with its crewman. Returns the objects and its root."""
+    from mathutils import Matrix, Vector
+    e = ENGINES[rig]
+    folder = units_dir(e["folder"])
+    meta = json.load(open(os.path.join(folder, rig + ".json")))
+    parts = meta["parts"]
+    P = {k: Vector(v["pivot"]) for k, v in parts.items()}
+    root = bpy.data.objects.new(rig + "_root", None)
+    bpy.context.scene.collection.objects.link(root)
+    by = {}
+    skip = {"Shot"} | (set() if e["lit"] else {"Embers"})
+    for key, part in parts.items():
+        if part["mesh"] and key not in skip:
+            by[key] = import_glb(os.path.join(folder, part["mesh"] + ".glb"), enemy)
+    arm = math.radians(e["arm"])
+    # the crank turned so its grip is nearest the man (it is only ever still where he left it)
+    crank = 0.0
+    if "Crank" in parts and "CrankGrip" in parts:
+        off, stand = P["CrankGrip"] - P["Crank"], P["StandCrank"]
+        shoulder = stand + Vector((0.0, 0.0, 1.25 * e["crew"]))
+        crank = min((math.radians(d) for d in range(0, 360, 10)), key=lambda c: (P["Crank"] + Matrix.Rotation(c, 3, "X") @ off - shoulder).length)
+    turn = {"Arm": arm, "Stone": arm, "Embers": arm, "Crank": crank, "Lever": math.radians(-10.0)}
+    for key, o in by.items():
+        parent = parts[key].get("parent", "")
+        o.parent = by.get(parent, root)
+        o.location = P[key] - (P[parent] if parent in by else Vector((0.0, 0.0, 0.0)))
+        o.rotation_euler = (turn.get(key, 0.0), 0.0, 0.0)
+    if "Rope" in by and "RopeTie" in parts:
+        tie = P["Arm"] + Matrix.Rotation(arm, 3, "X") @ (P["RopeTie"] - P["Arm"])
+        run = tie - P["Rope"]
+        by["Rope"].rotation_mode = "QUATERNION"
+        by["Rope"].rotation_quaternion = Vector((0.0, 0.0, 1.0)).rotation_difference(run)
+        by["Rope"].scale = (1.0, 1.0, run.length / meta.get("rope", {}).get("length", 1.0))
+    obs = list(by.values())
+    if "CrankGrip" in parts and "StandCrank" in parts:
+        grip = P["Crank"] + Matrix.Rotation(crank, 3, "X") @ (P["CrankGrip"] - P["Crank"])
+        crew, crew_root = place_crew(P["StandCrank"], grip, e["crew"], enemy)
+        crew_root.parent = root
+        obs += crew
+    root.location = at
+    root.rotation_euler = (0.0, 0.0, math.radians(yaw))
+    bpy.context.view_layer.update()
+    return obs, root
+
+
+def place_tower(mesh, enemy=False):
+    """A tower with its engine on the deck (TOWER_ENGINE), facing the tower's front (-Y, as its door)."""
+    obs = place_building(mesh)
+    if enemy:
+        enemy_building(obs)
+    deck = sidecar(mesh).get("engine", {}).get("deck_z", 7.5)
+    eng, _ = place_engine(TOWER_ENGINE[mesh], enemy, at=(0.0, 0.0, deck))
+    return obs + eng
+
+
 def place_building(mesh, turn=0.0):
     obs = import_gltf(mesh)
     if mesh == "SM_Windmill":
@@ -575,9 +824,16 @@ def render_item(fname, kind, src, enemy=False):
     V.reset_scene()
     _props.clear()
     R.studio(0.0)
-    obs = place_unit(src) if kind == "unit" else (place_machine(src) if kind == "machine" else place_building(src, SHIP_YAW if kind == "ship" else 0.0))
-    view = CHAR_VIEW if kind == "unit" else (MACHINE_VIEW if kind == "machine" else BUILDING_VIEW)
-    if enemy:
+    if kind == "engine":
+        obs = place_engine(src, enemy, yaw=MACHINE_YAW)[0]
+    elif kind == "tower":
+        obs = place_tower(src, enemy)
+    else:
+        obs = place_unit(src) if kind == "unit" else (place_machine(src) if kind == "machine" else place_building(src, SHIP_YAW if kind == "ship" else 0.0))
+    view = CHAR_VIEW if kind == "unit" else (MACHINE_VIEW if kind in ("machine", "engine") else BUILDING_VIEW)
+    if enemy and kind in ("engine", "tower"):
+        fname = "Enemy_" + fname        # (its cloth and its crewman are the enemy's: the side's colour is all it changes)
+    elif enemy:
         if kind == "unit":
             share = enemy_unit(obs)
             if share < 0.005:
@@ -662,7 +918,7 @@ def main():
     # the meshes: those that are missing (all of them with --rebuild) are built outside SourceArt/Meshes first
     need = []
     for (fname, _, _, kind, src), _ in jobs:
-        for m in meshes_of(kind, src) or [src + ("_Chassis" if kind == "machine" else "_Body")]:
+        for m in meshes_of(kind, src) or ([] if kind == "engine" else [src + ("_Chassis" if kind == "machine" else "_Body")]):
             if m not in need:
                 need.append(m)
     if not NO_BUILD:
@@ -673,7 +929,9 @@ def main():
         if overheated():
             missing.append(("Enemy_" if enemy else "") + fname + " (stopped: overheat)")
             continue
-        lack = [m for m in (meshes_of(kind, src) or [src + ("_Chassis" if kind == "machine" else "_Body")]) if mesh_dir(m) is None]
+        lack = [m for m in (meshes_of(kind, src) or ([] if kind == "engine" else [src + ("_Chassis" if kind == "machine" else "_Body")])) if mesh_dir(m) is None]
+        if kind in ("engine", "tower"):
+            lack += engine_missing(src if kind == "engine" else TOWER_ENGINE[src])
         if lack:
             if not enemy:
                 missing.append("%s (no mesh: %s)" % (fname, ", ".join(lack[:4]) + (" ..." if len(lack) > 4 else "")))

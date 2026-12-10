@@ -1049,12 +1049,19 @@ Mac
   `structures`, `ships`, `port`, `scenery`, `enemy`. `-- --list` prints the names; `-- --index` only writes
   `index.html` again.
 - **What there is**: the units (`King_David`, `Jonathan`, `Swordsman`, `Archer`, `Spy`, `Builder`, `Farmer_Man`,
-  `Farmer_Woman`), the structures (`Castle`, `Town_Hall`, `Barracks`, `Archery_Range`, `Farm_A` / `_B` / `_C`,
-  `Gold_Mine`, `Watch_Tower`, `Granary`, `Treasury`), the ships (`Troop_Ship`, `Grain_Ship`), the port (`Dock`,
+  `Farmer_Woman`, `Catapult`), the structures (`Castle`, `Town_Hall`, `Barracks`, `Archery_Range`, `Farm_A` / `_B` /
+  `_C`, `Gold_Mine`, `Watch_Tower`, `Granary`, `Treasury`, `Siege_Workshop`, `Catapult_Tower`), the ships (`Troop_Ship`, `Grain_Ship`), the port (`Dock`,
   `Port_Arch`, `Port_Crane`, `Port_Tower`, `Port_Warehouse`), scenery (`Bridge`, `Windmill`, `Gold_Mine_Hill`), and
   `Enemy_<Name>` where the enemy's differs (red cloth on a unit, red banners on a building). A building's model
   does not change with its level, so there is one picture of each. A new unit or building is one more line in the
   script's `ITEMS` (and its generator in `GENERATORS`).
+- **The redesign's engines**: the `Catapult` (the torsion engine of 9 Dec 2026) and the `Catapult_Tower`'s engine are
+  the redesign kit's parts, `.glb` files in git under `SourceArt/Units/Catapult` and `SourceArt/Units/CatapultTower`
+  (`Tools/units/catapult_art.py`, `catapult_tower_engine.py`), in the redesign's textures (`T_RD_*`, the cloth the
+  side's green or red), each worked by its crewman (`Tools/units/crewman.py`) standing at the crank, both fists on
+  it. They are shown at rest as the game has them (`ENGINES`: the catapult's arm on its catch, the tower's raised with
+  a burning boulder); the tower's engine stands on its deck (the sidecar's `engine.deck_z`), the crewman 1.25 times
+  as big (`UVLTowerCatapult::CrewScale`).
 - **Framing**: units from the front, turned 35 degrees, in their rest pose; buildings and ships from the front left,
   35 degrees down (the game's angle). Each is cropped to the subject with an even margin (7.5 %), about 1200 px on
   the long side. `--size`, `--margin`, `--samples` (64) change that; `--shadow` keeps the soft ground shadow in the
@@ -2440,9 +2447,16 @@ building's own level ("Current") and state, **Upgrade** (`UVLBattle::Upgrade`, a
 footprints from the meshes, so a rule changed shows there. The pictures are the clean renders (`References/Clean`,
 see *Clean PNGs*) in one atlas: `python Tools/codex_atlas.py` -> `SourceArt/UI/T_UI_CodexPortraits.png` -> the
 import of the table above (`ONLY=['T_UI_CodexPortraits']`); a new unit or building is one more name at the end of its
-`CELLS` and of `ECell`. Keys: arrows pick, Tab the other tab, the wheel or Page Up / Down the pages, 1-7 a level,
+`CELLS` and of `ECell`. **A troop, ship or building added or redesigned must be updated here** (AGENTS.md): its card
+in `VLHUDStats.cpp` (its numbers read from the rules, as the others), its clean render, the atlas and its import.
+`python Tools/check_stats.py` checks it from the sources and is run by both compile checks (so `dev` cannot move
+without it): an **error** for a building kind (`EVLBuilding`), a unit kind (`EVLUnitKind`) or a ship the harbour sells
+with no card, `ECell` and `CELLS` out of step, a missing clean PNG or an atlas too small; a **warning** for a clean
+render committed before its art's last change (`render_clean.py`'s `ITEMS`: the sidecar json, the source art) or an
+atlas older than a render. In the game, `vl.Stats check` (and the screen's first opening) logs an error for each
+one the game's own lists have (`VLNetKinds`, `VLRules::Name`, `UVLHarbours::Offers`) and the screen has not. Keys: arrows pick, Tab the other tab, the wheel or Page Up / Down the pages, 1-7 a level,
 Esc clears the search, then goes back to Settings. Tests: `vl.Menu stats`, `vl.Stats <troops|buildings> [filter]
-[entry] [level]`, `vl.Stats find <text>`.
+[entry] [level]`, `vl.Stats find <text>`, `vl.Stats check`.
 
 **Input.** `AVLKing::OverviewCommands` hands every left press (and a right click let go without dragging) to
 `AVLHUD::OnMousePress` first: over a panel drawn last frame (or with a menu or the controls overlay up) it is queued and

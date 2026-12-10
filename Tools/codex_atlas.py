@@ -6,8 +6,9 @@
 
 The pictures are References/Clean/<name>.png (Tools/blender/render_clean.py: the game's own meshes, alone on a
 transparent background), each fitted into a square cell with a small margin, standing on the cell's lower edge. The
-cells go left to right, top to bottom, in the order of CELLS: the same order as ECodexCell in VLHUDStats.cpp. A new
-unit or building: render its clean picture, add its name at the END of CELLS and to that enum.
+cells go left to right, top to bottom, in the order of CELLS: the same order as ECell in VLHUDStats.cpp. A new
+unit or building: render its clean picture, add its name at the END of CELLS and of that enum (python
+Tools/check_stats.py, run by the compile checks, fails while a troop, ship or building of the game has no card).
 """
 import os
 import sys
@@ -20,7 +21,7 @@ COLS = 6
 MARGIN = 10
 CELLS = ["King_David", "Jonathan", "Swordsman", "Archer", "Spy", "Builder", "Catapult", "Troop_Ship", "Galleon", "Hulk", "Scout_Boat",
          "Castle", "Town_Hall", "Barracks", "Archery_Range", "Siege_Workshop", "Farm_A", "Gold_Mine", "Watch_Tower", "Granary", "Treasury",
-         "Port_Warehouse"]
+         "Port_Warehouse", "Catapult_Tower"]
 
 
 def main():

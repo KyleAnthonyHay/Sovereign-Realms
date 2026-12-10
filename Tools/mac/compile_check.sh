@@ -8,7 +8,8 @@
 #                    blob hid; slower). The default is the build the editor and the packaging do.
 #     --keep         leave the copy in place (its path is printed): a look at the intermediate files
 # Both targets by default: SovereignRealmsEditor and SovereignRealms (the game), Mac Development. The whole output
-# of each is in Saved/Logs/compile_check_<target>.log. Exit code 0 only when every target compiled.
+# of each is in Saved/Logs/compile_check_<target>.log. Then Tools/check_stats.py (every troop, ship and building has
+# its Stats card). Exit code 0 only when every target compiled and that check passed.
 # This is the Clang half of the gate before dev moves (AGENTS.md "Push to dev" step 3); the MSVC half is
 # Tools\windows\compile_check.ps1 on the PC.
 . "$(dirname "$0")/_env.sh"
@@ -57,5 +58,8 @@ for T in $TARGETS; do
         FAILED="$FAILED $T"
     fi
 done
+# the Stats screen: a card and a picture for every troop, ship and building (Tools/check_stats.py, on the working
+# tree's files whatever --rev is: a unit added without its card stops dev moving; README: Stats)
+python3 "$ROOT/Tools/check_stats.py" || FAILED="$FAILED stats"
 [ -z "$FAILED" ] || { echo "compile check FAILED:$FAILED"; exit 1; }
 echo "compile check passed: $WHAT"
