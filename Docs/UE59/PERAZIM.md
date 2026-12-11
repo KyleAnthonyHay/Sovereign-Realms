@@ -308,7 +308,112 @@ maps' table; the plan's two walks stand for it), ships, the camera at the pan's 
 
 ## Coast: status
 
-(the `coast` agent's)
+COAST DONE: 897f8454 (the first pass: `2ffb10bd`)
+
+Phase 2, the `coast` agent (11 Dec 2026). Everything is in `Tools/redesign/perazim_coast.py` and
+`Tools/redesign/pzassets_coast.py`; no file of the lead's or of `peaks` was edited. Built and looked at in the scratch
+level `/Game/Maps/Scratch/L_Perazim_coast` (never committed); `L_Perazim` was not touched.
+
+**What was built** (the owner's words first, the coordinator's order):
+
+| | Asked | Done | Where |
+|---|---|---|---|
+| 1 | "The plains are cut into a grid by long straight dirt paths": open, unbroken meadow | No road crosses a plain. Thirteen short worn stubs are left (8 to 20 m, each an S): one at each end of the four plank bridges, one at each gate of the mountain, one at each quay. They are earth (the dirt layer), not gravel | `paths()`, `ground()` |
+| 1 | "not super flat everywhere ... but plenty of room to build"; relief that reads from the RTS camera | Fifteen broad knolls and swales (1.2 to 3 m) and the wooded ridge (8 m), eleven SCARPS (a gentle back and a rock face of 2.6 to 5 m that looks south, to the RTS camera), 22 rock OUTCROPS by the coasts (3 to 4.6 m, two or three lumps each, stony tops), and the relief's TONE in the ground's masks (see Decisions 3). Level building ground: 73,700 m2 (phase 1: 84,700; the four `FLATS` and player two's pad are as they were) | `KNOLLS`, `SCARPS`, `OUTCROPS`, `relief()`, `ground()` |
+| 2 | Pale sand beaches in long clean arcs, turquoise shallows | Six `BEACH_RUNS` along the outline itself (not round spots): sand 13 to 21 m wide rising 8.5 %; the path layer alone and whole on it (no gravel blotches, no shingle line, no grass tufts, one pebble in twelve); the sand's colour is this map's own `T_HC_path` (`sand_texture`, mean 186 / 152 / 94) | `BEACH_RUNS`, `shore()`, `ground()`, `stones()`, `sand_texture()` |
+| 2 | Brown rocky low cliffs and boulder bands between the grass and the sand | Behind every beach a rock bluff of 3.75 to 6 m (the plan's own bedded rock and facing), open in fourteen named `GAPS` (a grassy dune slope: the way down to the beach and a landing's way up); 148 shore rocks (`SM_RD_SeaRock_A..C`) at the feet of the bluffs, cliffs, scarps and outcrops, each bedded a hand under the lowest ground beneath it; two rowboats drawn up on the sand | `BLUFF_H`, `GAPS`, `props()` |
+| 2 | Rocks in the shallows; the sea stack a rugged rock, not a cone | 34 rocks (14 in phase 1), each a sheer column with a broken top on a low skirt; the sea stack is five columns of different heights (21 m the tallest) grown together | `STACKS`, `stacks()` |
+| 2 | The east cove's sandy beach | One run from the east coast round the cove's west and south shore, the bluff behind it, blossom over it | `BEACH_RUNS[1]` |
+| 3 | Cherry-blossom trees in the kit's style, west peninsula, east coast, south; round trees and pine clusters where the picture has them | `SM_RD_Blossom_A..C` (trunk and leaves, 5 / 6.5 / 8 m; the crown is the kit's `paint` slot tinted by the vertices in four pinks: no new material). 121 of them in twelve groves (`BLOSSOM`); they are trees of the level's `AVLForest` like any other (trunk collision, crown). The plains are open (the bake's own groves thinned to a lone tree); nine pine woods (`PINES`), ten broadleaf groves at the meadows' edges (`GROVES`) | `ecology()`, `trees()`, `pzassets_coast.py` |
+| 4 | Player two's zig-zag wooden pier and dock, still the game's harbour; player one's harbour | The game's harbour is untouched in what it does (the quay, `SM_Dock`, the basin: `PORT0`, `PORT1` as phase 1 had them; `dress_harbours.py` lays its finger piers on it as before: 92 pieces). On each quay `SM_RD_PierWalk`: a zig-zag plank boardwalk from the quay's landward corner to the pier's root, mooring posts at its corners, a row of piles and a fender beam along the sea wall; the quay itself is a sand hard, not a pale stone rectangle. See Open points 1 | `props()`, `ground()`, `pzassets_coast.py` |
+| 5 | The river: a meandering channel cut into the plain, rocky banks, small pools and cascades, the plank bridges | Narrower (about 6 m for 12, 10 m at a pool), 84 % of it in a cut with rock banks (60 % in phase 1), the plain 2.5 to 3.5 m over the water; six pools on the river and four on the arms where the channel opens out under a fall; the decks 2.25 to 2.75 m over the water, so a bridge crosses the cut nearly at the plain's level; a few more bends. The falls are low (four of 0.5 m on the river, eight of 0.5 to 1.25 m on the arms): see Open points 3 | `REACH`, `Width`, `PROFILE`, `CUT_SHARE`, `BRIDGES` |
+| 5 | Mines 4 and 5 in proper rock knolls (the brown stepped box) | `CRAGS`: a rock crag 10.75 m over each mine's floor, a wall over the portal, a lower shoulder round the block over the tunnel, an irregular outline. It stands over everything the plan would build up over the tunnel, so the box is gone. `SM_RD_CragLintel` covers the tunnel's dark roof blocks over the portal | `crags()`, `props()` |
+
+**Decisions** (and why):
+
+1. **Beaches are runs of the outline, with a bluff.** A beach's weight is the distance to a stretch of `COAST`, so it is
+   an arc as long as the stretch; the bluff is what the concept shows between grass and sand all round the island. The
+   bluff never stands higher than the plain behind it, and where it is lower the plain comes down to its brink over
+   22 m. No beach shapes the land within 26 m of the seam or 44 m of a gate, and none north of the seam (the contract).
+2. **Four more places where a region speaks to the bake.** The bake has two hooks (`props`, `ecology`). This region
+   also needs: which KIND a tree is (`trees(G, SC)`), the ground's layers (`ground(G, L, mf)`), the stones on the sand
+   (`stones(G, things)`), the sand's texture (`sand_texture(path)`). They are plain functions; until the bake calls
+   them, `ecology()` wraps the bake's own `place_trees`, `layers`, `dress` and `path_texture` with them once
+   (`_hook`, switched off by `COAST_HOOKS = True` in the bake or `HOOK_BAKE = False` here). So a tagged or an untagged
+   bake gives the same coast with no line of the lead's changed. `peaks` did the same for its spurs and pines; the two
+   wrap in turn and each keeps to its side of the seam.
+3. **The relief's tone is in the masks.** `M_RD_Ground` lights a far hillside as level ground (so slab steps do not
+   read as stairs), which also takes away the shading a gentle rise is seen by: the plain was one flat green from the
+   RTS camera whatever its relief. `ground()` puts it back in the `shade` and `lush` masks: the side of a rise turned
+   from the noon sun shaded and cool, the side turned to it warm, the swales lush (`TONE`). Only this side of the seam.
+4. **The path layer is sand; the tracks are earth.** The path layer's texture is this map's own copy, so the sand's
+   colour costs no shared asset. On this side of the seam the worn tracks and yards are moved to the dirt layer.
+   **`peaks`' tracks are still the path layer and now take the sand's colour**: they are paler than in phase 1. If the
+   lead wants them as they were: the same two lines for the whole map (`ground()`: `track`, `L["dirt"]`, `L["path"]`
+   without `* coast`), or a second texture.
+5. **Player two's pad** is `(-42, -240, 40, 28)` (was `(-42, -246, 40, 32)`): its south edge stood on the bluff's
+   brink as a straight terrace. The castle, the start and every building of the layout are on it as before.
+6. **The quays are sand hards.** The concept has no stone quay; the pale cobble rectangle was the lead's note 7.
+
+**Checked** (the scratch level, 11 Dec 2026, 06:20):
+
+- The plan: "every place reached from both starts" for the 50 cm walk and the easy walk; the spurs and the coast
+  clearance as `peaks` has them (no line of them is the coast's). Easy metres from player two: mines 3 / 4 / 5
+  415 / 285 / 98, own quay 118, the bridges 271 / 216 / 300 / 203; from player one to its quay 357, to mine 3 281.
+- The bake: 311 props seated, none over a drop of more than 2 cm.
+- The game's own grid (`vl.Path` from player two's start; the mountain's ground is not in this scratch level): mines
+  3, 4 and 5, both quays, the middle, the three gates and both peninsula bridges: 11 of 11 found. `vl.Bridges`: 5 of 5.
+- NOT checked: a ship sailing, docking and unloading; units ordered to walk; anything from player one's start. Phase 3.
+- **A scratch level is not in the maps' table, so the game takes it for a first-generation map and `UVLShore` builds
+  its own beaches at play start**: white bands on every beach and white rings round the rocks. They are not in the
+  level. Send `vl.Shore clear` first when taking pictures of a scratch level (the pictures below did).
+
+**Pictures** (the game, noon): `SourceArt/Redesign/Perazim/Previews/coast/`: `concept`, `south_half`, `rts_south`,
+`rts_plain`, `rts_meadow`, `rts_east`, `river`, `cascades`, `peninsula`, `cove`, `stack`, `pier`, `harbour_w`,
+`mine4`, `mine5`, `eye_blossom`, `eye_pier`, `eye_beach`. Before: `Previews/phase1/` (`concept`, `rts_south`,
+`river`, `peninsula`, `eye_pier`). The plan's own: `Previews/perazim_plan_coast.png`, `perazim_oblique_coast.png`;
+the props': `SourceArt/Redesign/Previews/pz_Blossom.png`, `pz_PierWalk.png`, `pz_SeaRock.png`.
+
+**Phase 3: what the lead does to take this in.**
+
+1. `build_perazim.py`, `PZ_PROPS`: add `pzassets_coast.PROPS` (eleven names: `SM_RD_Blossom_A..C_Trunk` and
+   `_Leaves`, `SM_RD_SeaRock_A..C`, `SM_RD_PierWalk`, `SM_RD_CragLintel`). Their glbs and jsons are committed
+   (`Tools/.venv/Scripts/python.exe Tools/redesign/pzassets_coast.py` makes them again); their `.uasset`s in
+   `/Game/Redesign/Meshes` are committed too, from the scratch build. Without this the level step prints `MISSING`
+   for them and the forest step "missing mesh" for the blossom trees.
+2. The bake: nothing to do (Decisions 2). To call the four functions in the open instead: `COAST_HOOKS = True` in
+   `perazim_bake.py`, then `SC = CO.trees(G, place_trees(G))`, `L = CO.ground(G, L, MF)` after `layers()`,
+   `things = CO.stones(G, dress(G, F, L))`, `CO.sand_texture(os.path.join(P.RD_OUT, "T_HC_path.png"))` after
+   `path_texture()`.
+3. The rest of the rebuild as in "How it is made": `dress_harbours.py` and the water tools need nothing new.
+4. `layout()` reads `CO.FLATS` and `P.PADS["town1"]`: both still there (the pad's numbers changed: Decisions 5).
+5. Decide about `peaks`' tracks (Decisions 4).
+
+**Open points and requests to the lead** (none of them could be done in this region's files):
+
+1. **The pier is still the game's T pier.** The concept's pier IS the zig-zag; here the zig-zag is a boardwalk on the
+   quay that leads to the T pier. A walked zig-zag pier over the water would need the plan's quay (`HP.port`: a
+   52 x 16 m pad at `DOCK_Z`) to be a narrower shape, and the plan's beach taper (`beachy`: everything within 7.5 m of
+   the sea and under 2.6 m, but for the quay) to leave a pier's deck alone. Default taken: the harbour works as on
+   Highcliff, the zig-zag is dressing.
+2. **The dredged basins are still dark rectangles** (`dep = max(dep, PORT_BASIN)` inside `basin`, the plan). A taper of
+   the depth over the basin's last 8 m would round them.
+3. **The river's falls are low.** `HP.step_bed` gives the levels from the sea upwards at 0.4 % and lets a fall of half a
+   metre stand only every 30 m, so the three cascades asked for right under the gate became part of the pool's last
+   fall (the pool reach, `peaks`', ends 8.12 to 7.00 m at the gate) and the river starts at 7.00 m, not 8.0. A cascade
+   of several metres below the great fall needs the gate's level or the datum there raised: a contract change.
+4. **The mines' cut** (`perazim_plan.playable`, the lead's): the yard's side benches and the open slot of the tunnel
+   are as they were; on a crag the slot's roof blocks (`tunnel_roofs`, `quarry_back`) show dark on the crag's top
+   behind the lintel. A top of `rock` there would hide them.
+5. **The foot of every rock face has a ditch one column wide** where `strata` takes the first column of the face down
+   to the bed below (0.75 m for sand at 1.6 m at the bluffs' feet). It reads as a shadow line; a shore rock within 3 m of it is bedded on
+   its floor. A `np.maximum(hq, h_foot)` in `strata` would close it. The lead's file.
+6. The scratch build's first run imported the two first-build bridges again (`SM_RD_LongBridge`, `SM_RD_PlankBridge`;
+   the later runs imported this region's props only). The plank bridge's was put back to HEAD; the long bridge's is
+   `peaks`' and was committed by `peaks` afterwards. Nothing of them is in this region's commits. `MI_Val2_water*` were
+   put back to HEAD after each build. `SM_RD_PlankBridge` itself is the lead's first build, unchanged.
+7. Player one's harbour is where phase 1 put it (the meadow's north-west shore, by the sea stack): still an open
+   question for the owner.
 
 ## Phase 1: what was built, checked and decided (the lead)
 
