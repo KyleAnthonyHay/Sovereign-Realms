@@ -1242,7 +1242,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 {
 	UWorld* World = GetWorld();
 	const int32 TargetTeam = TeamOf(Target);
-	if (!World || !Target || Amount <= 0.f || TargetTeam == Neutral || (TargetTeam == ByTeam && !bOwnHit) || !IsAlive(Target) || bNetClient)
+	if (!World || !Target || Amount <= 0.f || TargetTeam == Neutral || TargetTeam == ByTeam || !IsAlive(Target) || bNetClient)
 	{
 		return 0.f;         // (the joining player's game deals no damage: health comes from the host)
 	}
@@ -1347,7 +1347,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 	}
 	if (Corner != INDEX_NONE)
 	{
-		if ((ByTeam == 0 || ByTeam == 1) && !bOwnHit)
+		if (ByTeam == 0 || ByTeam == 1)
 		{
 			Kingdoms[ByTeam].BuildingDamageBy[StrikerClass(By)] += FMath::Min(Amount, B->CornerHealth[Corner]);
 		}
@@ -1385,7 +1385,7 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 	}
 	else
 	{
-		if ((ByTeam == 0 || ByTeam == 1) && !bOwnHit)
+		if (ByTeam == 0 || ByTeam == 1)
 		{
 			Kingdoms[ByTeam].BuildingDamageBy[StrikerClass(By)] += FMath::Min(Amount, B->Health);
 		}
@@ -1404,15 +1404,15 @@ float UVLBattle::Damage(AActor* Target, float Amount, AActor* By, int32 ByTeam)
 		UE_LOG(LogSovereignRealms, Log, TEXT("hit: %s of team %d takes %.0f from %s (%.0f of %.0f left%s)"), *B->Name, B->Team, Amount, By ? *By->GetName() : TEXT("-"), B->Health, B->MaxHealth,
 			Corner != INDEX_NONE ? *FString::Printf(TEXT("; taken by corner %d"), Corner) : TEXT(""));
 	}
-	if (IsHuman(B->Team) && State == EVLMatch::Playing && Now - B->LastAlert > 10.0 && !bOwnHit)      // (its own side's shots, on purpose: no alert)
+	if (IsHuman(B->Team) && State == EVLMatch::Playing && Now - B->LastAlert > 10.0)
 	{
 		B->LastAlert = Now;
 		const FVector At = Target->GetActorLocation();
 		PushAlertTo(B->Team, FString::Printf(TEXT("Your %s is under attack!"), *B->Name), EVLAlert::Attack, &At);
 		Play2DTo(B->Team, TEXT("S_AttackAlert"), 0.55f);
 	}
-	// troops of its side nearby come to its defence (and its guards, wherever they stand); not against its own side's shots
-	if (Striker && Striker->IsAlive() && !bOwnHit)
+	// troops of its side nearby come to its defence (and its guards, wherever they stand)
+	if (Striker && Striker->IsAlive())
 	{
 		if (UVLCommand* Command = UVLCommand::Get(this))
 		{
@@ -2580,14 +2580,6 @@ void UVLBattle::TickDefence(float Dt)
 
 // ------------------------------------------------------------------------------------------------ attack ground (buildings)
 
-float UVLBattle::DamageOwnAt(AActor* Target, float Amount, AActor* By, int32 ByTeam, const FVector& At, const FVector& Dir)
-{
-	bOwnHit = true;
-	const float Done = DamageAt(Target, Amount, By, ByTeam, At, Dir);
-	bOwnHit = false;
-	return Done;
-}
-
 bool UVLBattle::CanShootGround(const FVLBuildingState& B) const
 {
 	return B.IsWorking() && B.Team >= 0 && (B.Kind == EVLBuilding::Tower || B.Kind == EVLBuilding::Castle || B.Kind == EVLBuilding::CatapultTower);
@@ -2625,10 +2617,10 @@ bool UVLBattle::OrderBuildingFire(AActor* Building, const FVector& Ground, AActo
 		return false;
 	}
 	AVLKing* Foe = Cast<AVLKing>(On);
-	if (Foe && (!Foe->IsAlive() || !IsHostile(Foe, B->Team)))
+	if ((Foe && (!Foe->IsAlive() || !IsHostile(Foe, B->Team))) || (On && !IsHostile(On, B->Team)))
 	{
 		Foe = nullptr;
-		On = nullptr;
+		On = nullptr;               // (no friendly fire: only a foe's unit or building is a mark; else it is the ground)
 	}
 	const FVector Aim = Foe ? Foe->GetActorLocation() : Ground;
 	if (!bClear && !GroundInReach(*B, Aim))
@@ -2752,7 +2744,7 @@ void UVLBattle::ShootForced(FVLBuildingState& B, const FVector& Aim)
 		FVector Dir;
 		UVLArrows::SolveArc(Muzzle, At, Speed, Gravity, Dir);
 		Muzzle += Dir * Out;
-		Arrows->FireFrom(A, B.Team, Muzzle, Dir * Speed, Gravity, L.Damage, true);
+		Arrows->FireFrom(A, B.Team, Muzzle, Dir * Speed, Gravity, L.Damage);
 		return At;
 	};
 	if (B.Kind == EVLBuilding::Castle)

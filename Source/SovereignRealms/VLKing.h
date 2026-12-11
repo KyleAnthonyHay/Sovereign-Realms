@@ -1043,13 +1043,16 @@ public:
 	 *  else a point of their pathway. Rejoin: an attack's chain ends with them falling in behind that unit again. */
 	bool OrderOn(TArray<AVLKing*> Units, AActor* Hit, const FVector& Ground, bool bRun, bool bQueue, AVLKing* Rejoin = nullptr);
 	/** ATTACK GROUND (Ctrl / Cmd + right click; the selection card's Attack ground button, then a click): the archers and
-	 *  catapults among Units shoot at Ground until another order (UVLCommand::OrderAttackGround). Hit a building (any
-	 *  side's): at its walls, and their shots hurt it (its own side's too); a foe's unit: they attack him, as a right
-	 *  click does. None of them shoots: refused, with an alert (blades take no part). True if given. */
+	 *  catapults among Units shoot at Ground until another order (UVLCommand::OrderAttackGround). Hit a foe's building:
+	 *  at its walls; a foe's unit: they attack him, as a right click does. Hit their own side's unit, building or ship:
+	 *  refused, with an alert (no friendly fire, the owner 2026-12-11). None of them shoots: refused, with an alert
+	 *  (blades take no part). True if given. */
 	bool AttackGroundOn(const TArray<AVLKing*>& Units, AActor* Hit, const FVector& Ground, bool bRun);
 	/** A building of the player's that shoots (a watch tower, a catapult tower, the castle) selected, a right click at
 	 *  Point (the castle: Ctrl + right click; its plain one is its rally point): it shoots there until another order
-	 *  (UVLBattle::OrderBuildingFire); on a foe's unit, at him; on itself: it shoots by itself again. True if given. */
+	 *  (UVLBattle::OrderBuildingFire); on a foe's unit, at him; on itself: it shoots by itself again; on another of its
+	 *  own side's: refused, with an alert (no friendly fire). Also the building card's Attack ground button, then a
+	 *  left click (UVLCommand::ArmBuildingGround). True if given. */
 	bool BuildingFireAt(AActor* Building, const FVector2D& Point);
 	/** BuildingFireAt once it knows what was clicked (Hit, or null) and the point there (vl.FireAt). */
 	bool BuildingFireOn(AActor* Building, AActor* Hit, const FVector& Ground);

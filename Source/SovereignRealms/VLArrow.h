@@ -75,11 +75,11 @@ public:
 
 	/** Looses an arrow: its point at Tip, flying at Velocity (cm/s), pulled down by Gravity (cm/s2). Ignore: an actor
 	 *  it passes through for its first moments (the tower the archer stands on). The bow's twang and the whoosh.
-	 *  bForce: an attack-ground shot (UVLCommand::OrderAttackGround, a building's UVLBattle::OrderBuildingFire): the
-	 *  building it lands in takes it whoever's it is, its own side's too (units of its side are still never hit). */
-	void Fire(AVLKing* Shooter, const FVector& Tip, const FVector& Velocity, float Gravity, AActor* Ignore = nullptr, float Damage = 10.f, bool bForce = false);
+	 *  No friendly fire, an attack-ground shot's too (the owner, 2026-12-11): it passes through its own side's units
+	 *  and a building of its side takes nothing (Land: a foe's building only). */
+	void Fire(AVLKing* Shooter, const FVector& Tip, const FVector& Velocity, float Gravity, AActor* Ignore = nullptr, float Damage = 10.f);
 	/** An arrow loosed by a building (a watch tower, the castle's walls) of a team: it passes through its own side. */
-	void FireFrom(AActor* Source, int32 Team, const FVector& Tip, const FVector& Velocity, float Gravity, float Damage, bool bForce = false);
+	void FireFrom(AActor* Source, int32 Team, const FVector& Tip, const FVector& Velocity, float Gravity, float Damage);
 	/** Multiplayer, the joining player's game: an arrow the host loosed, flown and landed here by the same code (it
 	 *  stops at a foe of its side as the host's does; the damage is the host's alone). */
 	void NetShow(const struct FVLNetArrow& Arrow);
@@ -125,7 +125,6 @@ private:
 		TWeakObjectPtr<AVLKing> Shooter;
 		TWeakObjectPtr<AActor> Source;     // who loosed it (the shooter, or a building)
 		int32 Team = -1;                   // it hits foes of this team (-1: anyone, as before)
-		bool bForce = false;               // an attack-ground shot: any building it lands in takes it (Fire)
 	};
 	/** The first foe of the arrow's team whose body (its capsule) the stretch From..To passes through, and how far along. */
 	class AVLKing* UnitOnPath(const FArrow& A, const FVector& From, const FVector& To, float& OutT) const;

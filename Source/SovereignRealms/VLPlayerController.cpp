@@ -277,7 +277,8 @@ void AVLPlayerController::ServerBuilding_Implementation(EVLNetBuildingAsk Ask, c
 	case EVLNetBuildingAsk::AttackGround:
 	{
 		// (OrderBuildingFire checks it shoots and the point is within its reach; Arg 1: stop. What the point is on is
-		// found here: the foe's unit nearest it (Arg 2), else a building there, anyone's)
+		// found here: the foe's unit nearest it (Arg 2), else a building there; one of the sender's own side's is no mark,
+		// OrderBuildingFire drops it: no friendly fire)
 		AActor* On = nullptr;
 		if (Arg == 2)
 		{
