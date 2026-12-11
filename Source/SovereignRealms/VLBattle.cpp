@@ -3311,7 +3311,7 @@ void UVLBattle::PermittedArea(const AVLKing* U, FVector& OutCentre, float& OutRa
 		: (U->Stance == EVLStance::Defensive ? GuardRadius(U) : VLRules::AggressiveLeash);
 }
 
-bool UVLBattle::HasFoeToFight(const AVLKing* U) const
+bool UVLBattle::HasFoeToFight(const AVLKing* U, bool bUnitsOnly) const
 {
 	const UVLCommand* Command = UVLCommand::Get(this);
 	if (!U || !Command || !U->IsAlive() || !UVLCommand::CanAttack(U) || U->IsSiege())
@@ -3323,7 +3323,7 @@ bool UVLBattle::HasFoeToFight(const AVLKing* U) const
 	const float Range = U->IsGarrisoned() ? (Bow ? Bow->TowerRange : 0.f) : (U->IsHolding() ? (Bow ? Bow->Range : 240.f) : U->KindRules().Acquire);
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	const bool bFollows = Command->FollowedBy(U) != nullptr;
-	return PickFoe(U, Range, false, false, [this, Command, bFollows, U, Now](const AActor* T)
+	return PickFoe(U, Range, bUnitsOnly, false, [this, Command, bFollows, U, Now](const AActor* T)
 	{
 		float Leash = 0.f;
 		if (const AActor* Ward = Command->GuardWardOf(U, &Leash))
@@ -4409,8 +4409,9 @@ void UVLBattle::TickCohesion(float Dt)
 				}
 				continue;
 			}
-			// no fight: back to the body when it has ended up far from it
-			if (&B != &Body[Anchor] && FVector::DistSquared2D(B.Feet, AnchorAt) > FMath::Square(VLRules::RegroupLeash))
+			// no fight: back to the body when it has ended up far from it (one of a formation is walked back to its place in
+			// it instead: UVLCommand::HoldsFormation)
+			if (&B != &Body[Anchor] && FVector::DistSquared2D(B.Feet, AnchorAt) > FMath::Square(VLRules::RegroupLeash) && !Command->HoldsFormation(M))
 			{
 				C.SentAt = Now;
 				{

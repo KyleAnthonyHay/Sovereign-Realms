@@ -27,6 +27,9 @@ radius, slots round a foe) are all in the game now.
   troops whose fight ends far out walk back instead of standing there.
 - **Archers concentrate their arrows.** A group of archers shoots its nearest enemy until enough arrows are on him
   to kill him, then the next nearest, where each archer used to pick a different man. Their arrows do 3 to 34% more.
+- **A formation goes back into formation after its fight** (2026-12-10). Troops sent somewhere in a formation (or onto
+  a target) that fight on their own then walk back to their places and face the formation's way once the fight is
+  over: at their goal, or where they won after an attack order, the survivors closing the gaps of the fallen.
 - **Nothing changed in what an order means.** A right click on the ground is still a plain move (walk, no fighting);
   attack-move is the order that fights on the way; an attack order stays on its target; Hold stays put.
 
@@ -41,6 +44,7 @@ of before 2026-12-10, for comparing.
 | `vl.Troop.SelfDefence` | 1 | A troop struck from close by fights that foe outside its permitted area too, also on its walk back to its post (0: only inside its area). |
 | `vl.Troop.HardLeash` | 1.5 | An Aggressive troop's chase ends at this many times its 50 m leash, struck or not (0: no hard limit). |
 | `vl.Troop.WalkHome` | 1 | A troop standing idle outside its permitted area walks back to its post (0: it stands there). |
+| `vl.Formation.Reform` | 1 | A formation whose fight is over walks back into its places and faces its way (`UVLCommand::HoldsFormation`; 0: each stands where its fight ended). |
 | `vl.Troop.BowFocus` | 1 | Troops that shoot focus with an overkill limit: friends already on a foe only count against him once they are enough to fell him with a shot each (0: the even spread; 2 / 3: only team 0 / team 1, for side-by-side tests). |
 
 Numbers in code (`VLRules`, `VLBattle.h`): `AggressiveLeash` 50 m, `ResponseRadius` 14 m (close, blade to blade),
@@ -297,6 +301,8 @@ the rule is the owner's own or the standard one, and is listed so that it is kno
 | `big_battle_swapped` | the same with the two sides' ends of the field swapped | is the winner the side, or the ground |
 | `bridge_cross` | 20 on a plain move of 70 m over two bridges in a row | stuck on bridges and narrow ways |
 | `bridge_fight` | the same 20 attack-move over the bridges into 10 holding the far bank | a fight in a narrow way |
+| `reform_hold` | 16 moved into Smart formation, 6 swordsmen attack-move into them from the side | a formation left scattered after a fight |
+| `reform_attack` | 14 in Line ordered onto one of 6 swordsmen 40 m off | the same after an attack order |
 | `followers` | King David with 12 on Follow me past 6 holding foes | the hero's followers |
 
 Not simulated: ships and docks (they need a harbour and a fleet; the deck has its own probe, `Tools/deck_probe.py`).

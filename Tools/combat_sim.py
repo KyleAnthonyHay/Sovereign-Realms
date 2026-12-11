@@ -401,6 +401,37 @@ def _():
     return lines, lambda r: {}
 
 
+def spread(run, group):
+    """The survivors of a group at the end: their middle (x, y) and the furthest of them from it (m)."""
+    ps = [run.last[u["i"]] for u in run.units if u["group"] == group and u["i"] in run.last]
+    if not ps:
+        return (0.0, 0.0), 0.0
+    cx, cy = sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps)
+    return (cx, cy), round(max(math.hypot(p[0] - cx, p[1] - cy) for p in ps) / 100.0, 1)
+
+
+@scenario("reform_hold", "10 swords + 6 archers moved into Smart formation; 6 enemy swordsmen attack-move into them from the side: once the fight is over they re-form at their goal (vl.Formation.Reform)", 110, end="quiet")
+def _():
+    gx, gy = FX - 1500, FY
+
+    def check(r):
+        (cx, cy), far = spread(r, "a")
+        off = round(math.hypot(cx - gx, cy - gy) / 100.0, 1)
+        # (a Smart formation of 16 is about 6 m from its middle to its corners)
+        return {"ok": 1.0 if not r.alive_team(1) and far <= 8.0 and off <= 4.0 else 0.0, "spread_m": far, "middle_from_goal_m": off, "left": r.alive_group("a")}
+    return [(0, S("a", "Swordsman", 0, FX - 4000, FY, 10)), (0, S("a", "Archer", 0, FX - 4600, FY, 6)), (0.5, "form a smart"), (1.0, "order a %.0f %.0f" % (gx, gy)),
+            (0, S("b", "Swordsman", 1, FX - 1500, FY + 5000, 6)), (0.2, "hold b"), (16.0, "amove b %.0f %.0f" % (FX - 1500, FY - 5000))], check
+
+
+@scenario("reform_attack", "10 swords + 4 archers in Line ordered onto one of 6 enemy swordsmen 40 m off: once the foes are down the survivors re-form where they stand (vl.Formation.Reform)", 100, end="quiet")
+def _():
+    def check(r):
+        _c, far = spread(r, "a")
+        return {"ok": 1.0 if not r.alive_team(1) and far <= 8.0 else 0.0, "spread_m": far, "left": r.alive_group("a")}
+    return [(0, S("a", "Swordsman", 0, FX - 2200, FY, 10)), (0, S("a", "Archer", 0, FX - 2800, FY, 4)), (0.5, "form a line"),
+            (0, S("b", "Swordsman", 1, FX + 2000, FY, 6)), (0.2, "hold b"), (1.5, "attack a b")], check
+
+
 # (last: King David and his guard stay on the field once it is over)
 @scenario("followers", "King David with 8 swordsmen + 4 archers on Follow me walks 90 m past 6 enemy swordsmen 9 m off his way: they fight near him and end with him", 100, end="quiet")
 def _():

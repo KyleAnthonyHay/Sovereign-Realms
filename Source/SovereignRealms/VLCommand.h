@@ -97,6 +97,36 @@ public:
 	 *  does); on a plain move, at its goal. Those on a standing order (a patrol, a guard, a follow, an attack), in a
 	 *  fight or played by hand are left be: the shape is theirs from their next order. */
 	void FormUpNow(const TArray<AVLKing*>& Units, EVLFormation Shape);
+	/**
+	 * BACK INTO FORMATION AFTER A FIGHT (the owner, 2026-12-10: "If troops are in formation and they go and attack, when
+	 * they finish attacking they should go back into formation"). A group given an order in a formation (any shape but
+	 * Loose, two or more of a human side) is remembered as one (FFormationHold): its shape, the way it faces, where it
+	 * stands, and each member's place. Its members' own fights (the auto-combat's picks, fighting back, a friend's call,
+	 * a chase) used to leave each where its fight ended: an Aggressive troop walks back to its post only from beyond its
+	 * 50 m leash, so a platoon that beat off a raid stood scattered over the field. Now, once the fight is over (nobody
+	 * of it fighting or walking, the target of its attack order fallen, no foe's troop left for any of them to go for:
+	 * UVLBattle::HasFoeToFight) for ReformDelay seconds, each walks back to its place and turns to face the formation's
+	 * way (AVLKing::bArriveTurn). WHERE IT RE-FORMS:
+	 *   - a move, standing or on the way (OrderMove, FormUpNow, the last leg of an attack-move or a patrol, a chain's walk):
+	 *     at that move's goal, in its places. A group still marching was never broken (a march in formation keeps its
+	 *     course, IsFormationMarch), so the goal is both "where it stood" and "where it was going";
+	 *   - an attack order (OrderAttack, a chain's attack): where the survivors stand once its target has fallen (or they
+	 *     have given it up, ReformGiveUp), facing the way they attacked. Walking back to where the order was given would
+	 *     undo the ground they took; the player can move them on from there;
+	 * and in the places of the shape worked out afresh (VLFormation::ComputeSlots) when one of the formation fell, so the
+	 * survivors close the gaps; else each in its own place. The re-forming walk is the unit's own (an inner order, not an
+	 * obeyed move): a foe that comes on meanwhile is fought, and the formation re-forms again after that fight.
+	 * NOT: any newer order of the commander's (ClearStanding / ClearStandingForQueue drop the units from their formation;
+	 * a route's or a chain's next leg records it anew), a guard (its ring of posts is its own formation: TickOrders keeps
+	 * the guards at their posts), a follow, a roam, attack ground (the archers shoot until told otherwise), the hero the
+	 * player plays, a tower or a ship, the enemy commander's troops (its squads place their own), a Loose group. The host's
+	 * (authority) only. vl.Formation.Reform 0 switches it off.
+	 */
+	bool HoldsFormation(const AVLKing* Unit) const;
+	static constexpr float ReformDelay = 1.5f;      // s of quiet (no fight, no foe for any of them) before they re-form
+	static constexpr float ReformGiveUp = 6.f;      // s of quiet with the attack's target still up (out of reach): re-form anyway
+	static constexpr float ReformCooldown = 3.f;    // s between two re-formings of one formation (a foe at the edge of reach)
+	static constexpr float ReformSlack = 250.f;     // cm a member may stand off its place before the formation re-forms
 	static const TCHAR* FormationName(EVLFormation Shape);
 	bool SetFormationByName(const FString& Name);
 
@@ -706,6 +736,32 @@ private:
 		bool bRun = false;
 	};
 	TArray<FApproach> Approaches;
+	/** A group remembered in its formation (BACK INTO FORMATION AFTER A FIGHT, HoldsFormation). */
+	struct FFormationHold
+	{
+		TArray<TWeakObjectPtr<AVLKing>> Members;
+		TArray<FVector> Slots;                      // each member's place (Members' order); empty: worked out at the re-forming
+		FVector Anchor = FVector::ZeroVector;       // the formation's middle
+		FVector2D Facing = FVector2D(1.f, 0.f);
+		EVLFormation Shape = EVLFormation::Smart;
+		TWeakObjectPtr<AActor> Target;              // an attack order's target: they re-form where they stand once it falls
+		bool bAtSurvivors = false;
+		bool bGap = false;                          // one of it fell: the places are worked out afresh for the survivors
+		double QuietSince = -1.0;
+		double ReformedAt = -100.0;
+		float Clock = 0.f;
+		int32 Tries = 0;                            // re-formings with no fight between them (a place it cannot reach: given up at 3)
+		int32 Id = 0;
+	};
+	TArray<FFormationHold> FormationHolds;
+	int32 NextHoldId = 1;
+	bool bNoFormationHold = false;  // (an approach's march: the attack order has its formation already)
+	/** Units remembered as one formation from now on (out of any other); Slots: each one's place, or empty. */
+	void KeepFormation(const TArray<AVLKing*>& Units, const TArray<FVector>& Slots, const FVector& Anchor, const FVector2D& Facing, EVLFormation Shape, AActor* Target = nullptr);
+	/** Out of their formation (a newer order). bFell: a gap the survivors close. */
+	void ForgetFormation(const TArray<AVLKing*>& Units, bool bFell = false);
+	void TickFormationHolds(float Step, double Now);
+	void Reform(FFormationHold& H, double Now);
 	bool bChainOrder = false;       // IssueChainItem: the chain's attack may march there in formation too
 	/** Those of Units that march on Target in formation (taken out of Units); returns how many. */
 	int32 StartApproach(TArray<AVLKing*>& Units, AActor* Target, bool bRun);
@@ -770,4 +826,7 @@ namespace VLFormation
 	 *  else the way from the group to Destination (on a short shuffle, the way the group faces). */
 	void ComputeSlots(const TArray<AVLKing*>& Units, const FVector2D& Destination, TArray<FVector2D>& OutSlots, EVLFormation Shape, const AVLKing* Leader = nullptr,
 		const FVector2D& Facing = FVector2D::ZeroVector);
+	/** The way ComputeSlots turns a formation of Units at Destination (Facing, else toward Destination, else the way
+	 *  they face), as a unit vector. */
+	FVector2D FacingOf(const TArray<AVLKing*>& Units, const FVector2D& Destination, const FVector2D& Facing = FVector2D::ZeroVector);
 }

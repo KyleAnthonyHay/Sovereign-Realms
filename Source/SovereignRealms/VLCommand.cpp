@@ -24,6 +24,13 @@ namespace
 {
 	constexpr float Spacing = 125.f;        // between units in a formation: two capsule radii and a gap
 
+	TAutoConsoleVariable<int32> CVarFormationReform(TEXT("vl.Formation.Reform"), 1,
+		TEXT("1: a formation whose fight is over walks back into its places and faces its way (UVLCommand::HoldsFormation); 0: each stands where its fight ended"));
+	// (defined with the standing orders below)
+	bool IsFightingNow(const AVLKing* U);
+	bool PlayedByHand(const AVLKing* U);
+	FVector Centroid(const TArray<AVLKing*>& Units);
+
 	bool ParseLookout(const AActor* Tower, float& FloorZ, FBox2D& Free)
 	{
 		if (!Tower)
@@ -474,6 +481,28 @@ void VLFormation::ComputeSlots(const TArray<AVLKing*>& Units, const FVector2D& D
 	}
 }
 
+FVector2D VLFormation::FacingOf(const TArray<AVLKing*>& Units, const FVector2D& Destination, const FVector2D& Facing)
+{
+	if (!Facing.IsNearlyZero())
+	{
+		return Facing.GetSafeNormal();
+	}
+	FVector2D Centroid = FVector2D::ZeroVector, AvgFacing = FVector2D::ZeroVector;
+	for (const AVLKing* U : Units)
+	{
+		Centroid += FVector2D(U->GetActorLocation());
+		AvgFacing += FVector2D(U->GetActorForwardVector());
+	}
+	Centroid /= FMath::Max(Units.Num(), 1);
+	FVector2D Fwd = Destination - Centroid;
+	if (Fwd.SizeSquared() < FMath::Square(150.f))
+	{
+		Fwd = AvgFacing;
+	}
+	Fwd = Fwd.GetSafeNormal();
+	return Fwd.IsNearlyZero() ? FVector2D(1.f, 0.f) : Fwd;
+}
+
 const TCHAR* UVLCommand::FormationName(EVLFormation Shape)
 {
 	switch (Shape)
@@ -818,6 +847,7 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 	const UVLConstruction* Footprints = UVLConstruction::Get(this);
 	const bool bTell = UVLBattle::PlaysHere(Units[0]->Team) && !bQuietMove;
 	int32 OnBuildings = 0, CutOff = 0;
+	TArray<FVector> Placed;         // (each walker's place, for its formation: KeepFormation)
 	for (int32 i = 0; i < Units.Num(); ++i)
 	{
 		TArray<FVector> Path = Paths.IsValidIndex(i) ? Paths[i] : TArray<FVector>();
@@ -841,6 +871,7 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 			++CutOff;
 		}
 		OnBuildings += (bTell && Footprints && Footprints->OnFootprint(Slot)) ? 1 : 0;
+		Placed.Add(Slot);
 		if (bQueue && Units[i]->IsOnOrder())
 		{
 			Units[i]->QueueLeg(Slot, bRun);         // its route is planned when it gets there
@@ -853,6 +884,12 @@ void UVLCommand::OrderMove(const TArray<AVLKing*>& InUnits, const FVector& Groun
 		}
 		Path.Add(Slot);
 		Units[i]->FollowPath(Path, bRun);
+	}
+	// BACK INTO FORMATION AFTER A FIGHT: the group is remembered in its shape at its goal (not a Shift leg: the group
+	// keeps the formation it is on until it gets there; not an approach's march: the attack order has its own)
+	if (!bQueue && !bNoFormationHold && Shape != EVLFormation::Loose && Units.Num() >= 2)
+	{
+		KeepFormation(Units, Placed, Dest, VLFormation::FacingOf(Units, FVector2D(Dest), MarchFwd), Shape);
 	}
 	if (UVLBattle::PlaysHere(Units[0]->Team) && !bQuietMove)
 	{
@@ -973,6 +1010,19 @@ int32 UVLCommand::OrderAttack(const TArray<AVLKing*>& InUnits, AActor* Target, b
 	TArray<AVLKing*> Direct = Units;
 	if (!bInnerOrder || bChainOrder)
 	{
+		// BACK INTO FORMATION AFTER A FIGHT: a formation sent at a target re-forms where its survivors stand once it falls
+		TArray<AVLKing*> Form = Units.FilterByPredicate([](const AVLKing* U)
+		{
+			return CanAttack(U) && !U->IsGarrisoned() && !U->PendingGarrison.IsValid() && !U->bTowerGuard && !PlayedByHand(U);
+		});
+		const int32 P = PlatoonOf(Form);
+		const EVLFormation Shape = P != INDEX_NONE ? Platoons[P].Formation : LooseFormation;
+		if (Form.Num() >= 2)
+		{
+			const FVector Mid = Centroid(Form);
+			const FVector2D Way(Target->GetActorLocation() - Mid);
+			KeepFormation(Form, {}, Mid, Way.IsNearlyZero() ? VLFormation::FacingOf(Form, FVector2D(Mid)) : Way.GetSafeNormal(), Shape, Target);
+		}
 		Ordered += StartApproach(Direct, Target, bRun);
 	}
 	Ordered += UVLSwordsmanCombat::OrderAttack(Direct, Target, bRun);       // the swordsmen among them
@@ -1034,6 +1084,7 @@ void UVLCommand::OnUnitDied(AVLKing* Unit)
 	}
 	StopAttack(Unit);
 	Detach(Unit);
+	ForgetFormation({ Unit }, true);    // (a gap in its formation: the survivors close it when they re-form)
 	ClearStanding({ Unit });
 	Unit->PaceCap = 0.f;
 	Unit->MarchId = 0;
@@ -2036,6 +2087,10 @@ void UVLCommand::ClearStanding(const TArray<AVLKing*>& Units)
 	{
 		Battle->NoteOrdered(Units);
 	}
+	if (!bInnerOrder)
+	{
+		ForgetFormation(Units);         // (a newer order: the formation it was in no longer calls it back)
+	}
 	for (AVLKing* U : Units)
 	{
 		if (!U)
@@ -2089,6 +2144,10 @@ void UVLCommand::ClearStandingForQueue(const TArray<AVLKing*>& Units)
 	if (UVLBattle* Battle = UVLBattle::Get(this))
 	{
 		Battle->NoteOrdered(Units);
+	}
+	if (!bInnerOrder)
+	{
+		ForgetFormation(Units);         // (the queue's walk or attack records the formation they end in, if any)
 	}
 	for (AVLKing* U : Units)
 	{
@@ -2892,6 +2951,20 @@ void UVLCommand::FormUpNow(const TArray<AVLKing*>& InUnits, EVLFormation Shape)
 	{
 		return;
 	}
+	// (those left be below, in a fight or on an order of the formation's: they re-form in the new shape after it; Loose
+	// is no formation)
+	if (Shape == EVLFormation::Loose)
+	{
+		ForgetFormation(All);
+	}
+	for (FFormationHold& H : FormationHolds)
+	{
+		if (H.Shape != Shape && H.Members.ContainsByPredicate([&All](const TWeakObjectPtr<AVLKing>& M) { return All.Contains(M.Get()); }))
+		{
+			H.Shape = Shape;
+			H.bGap = true;          // (the places worked out afresh)
+		}
+	}
 	// the hero the player plays stays where his hands put him: the rest form up on him
 	AVLKing* Hand = nullptr;
 	TArray<AVLKing*> Units;
@@ -3000,8 +3073,298 @@ void UVLCommand::FormUpNow(const TArray<AVLKing*>& InUnits, EVLFormation Shape)
 			OrderMove({ Group[i] }, Slots[i], false, EVLFormation::Line);
 		}
 	}
+	// (remembered in this shape where they stand: BACK INTO FORMATION AFTER A FIGHT)
+	TArray<AVLKing*> Kept;
+	TArray<FVector> KeptSlots;
+	for (int32 i = 0; i < Group.Num(); ++i)
+	{
+		if (Group[i] != Hand && Slots.IsValidIndex(i))
+		{
+			Kept.Add(Group[i]);
+			KeptSlots.Add(Slots[i]);
+		}
+	}
+	KeepFormation(Kept, KeptSlots, Ground, Facing.GetSafeNormal(), Shape);
 	AddMarker(Ground);
 	UE_LOG(LogSovereignRealms, Log, TEXT("form up: %d in %s where they stand, on %s"), Units.Num(), FormationName(Shape), Anchor ? *Anchor->GetDisplayName() : TEXT("their middle"));
+}
+
+// ------------------------------------------------------------------------------------------------ back into formation after a fight
+
+bool UVLCommand::HoldsFormation(const AVLKing* Unit) const
+{
+	if (!Unit)
+	{
+		return false;
+	}
+	for (const FFormationHold& H : FormationHolds)
+	{
+		if (H.Members.ContainsByPredicate([Unit](const TWeakObjectPtr<AVLKing>& M) { return M.Get() == Unit; }))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UVLCommand::KeepFormation(const TArray<AVLKing*>& Units, const TArray<FVector>& Slots, const FVector& Anchor, const FVector2D& Facing, EVLFormation Shape, AActor* Target)
+{
+	ForgetFormation(Units);
+	const UWorld* World = GetWorld();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	// (the host's: a joining game sends its orders there; the enemy commander's squads place their own troops)
+	if (Shape == EVLFormation::Loose || Units.Num() < 2 || !World || World->GetNetMode() == NM_Client || !Battle || CVarFormationReform.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	FFormationHold H;
+	const bool bSlots = Slots.Num() == Units.Num();
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		AVLKing* U = Units[i];
+		if (U && U->IsAlive() && Battle->IsHuman(U->Team) && !U->bTowerGuard && !U->bAmbient)
+		{
+			H.Members.Add(U);
+			if (bSlots)
+			{
+				H.Slots.Add(Slots[i]);
+			}
+		}
+	}
+	if (H.Members.Num() < 2)
+	{
+		return;
+	}
+	H.Anchor = Anchor;
+	H.Facing = Facing.IsNearlyZero() ? FVector2D(1.f, 0.f) : Facing.GetSafeNormal();
+	H.Shape = Shape;
+	H.Target = Target;
+	H.bAtSurvivors = Target != nullptr;
+	H.Clock = 0.5f;
+	H.Id = NextHoldId++;
+	FormationHolds.Add(MoveTemp(H));
+}
+
+void UVLCommand::ForgetFormation(const TArray<AVLKing*>& Units, bool bFell)
+{
+	if (FormationHolds.Num() == 0 || Units.Num() == 0)
+	{
+		return;
+	}
+	for (int32 i = FormationHolds.Num() - 1; i >= 0; --i)
+	{
+		FFormationHold& H = FormationHolds[i];
+		for (int32 m = H.Members.Num() - 1; m >= 0; --m)
+		{
+			AVLKing* M = H.Members[m].Get();
+			if (M && Units.Contains(M))
+			{
+				if (H.Slots.Num() == H.Members.Num())
+				{
+					H.Slots.RemoveAt(m);
+				}
+				H.Members.RemoveAt(m);
+				H.bGap |= bFell;
+				if (!bFell)
+				{
+					M->bArriveTurn = false;     // (a newer order: the formation's way is no longer its)
+				}
+			}
+		}
+		if (H.Members.Num() == 0)
+		{
+			FormationHolds.RemoveAt(i);
+		}
+	}
+}
+
+void UVLCommand::TickFormationHolds(float Step, double Now)
+{
+	if (FormationHolds.Num() == 0)
+	{
+		return;
+	}
+	const UWorld* World = GetWorld();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	if (CVarFormationReform.GetValueOnGameThread() == 0 || !World || World->GetNetMode() == NM_Client || !Battle)
+	{
+		FormationHolds.Reset();
+		return;
+	}
+	auto OnRoute = [this](const AVLKing* U)
+	{
+		return Routes.ContainsByPredicate([U](const FRoute& R) { return R.Members.ContainsByPredicate([U](const TWeakObjectPtr<AVLKing>& M) { return M.Get() == U; }); });
+	};
+	for (int32 i = FormationHolds.Num() - 1; i >= 0; --i)
+	{
+		FFormationHold& H = FormationHolds[i];
+		// the fallen leave a gap; one taken out of the formation's ways (played by hand, following, on guard, roaming,
+		// shooting at the ground, in a tower, boarding or aboard a ship) leaves it
+		for (int32 m = H.Members.Num() - 1; m >= 0; --m)
+		{
+			AVLKing* U = H.Members[m].Get();
+			const bool bFell = !U || U->IsDead();
+			FVector Aim;
+			if (bFell || PlayedByHand(U) || U->IsGarrisoned() || U->PendingGarrison.IsValid() || AVLTroopShip::Of(U) || FollowedBy(U) || GuardWardOf(U) || IsRoaming(U)
+				|| GroundAimOf(U, Aim))
+			{
+				if (H.Slots.Num() == H.Members.Num())
+				{
+					H.Slots.RemoveAt(m);
+				}
+				H.Members.RemoveAt(m);
+				H.bGap |= bFell;
+			}
+		}
+		if (H.Members.Num() == 0)
+		{
+			FormationHolds.RemoveAt(i);
+			continue;
+		}
+		H.Clock -= Step;
+		if (H.Clock > 0.f)
+		{
+			continue;
+		}
+		H.Clock = 0.5f;
+		// the fight is not over while any of it fights, walks (to a foe, back to its post, on its order) or has an order
+		// of the formation's still to do (a chain, a route, a march on a target, a walk or an attack it broke off)
+		bool bBusy = false;
+		for (const TWeakObjectPtr<AVLKing>& M : H.Members)
+		{
+			const AVLKing* U = M.Get();
+			if (IsFightingNow(U))
+			{
+				H.Tries = 0;
+				bBusy = true;
+				break;
+			}
+			if (U->IsOnOrder() || HasSavedWalk(U) || HasSavedAttack(U) || HasChain(U) || OnRoute(U) || ApproachTargetOf(U))
+			{
+				bBusy = true;
+				break;
+			}
+		}
+		if (bBusy)
+		{
+			H.QuietSince = -1.0;
+			continue;
+		}
+		// anyone out of its place (or a place to work out afresh)?
+		const bool bTargetUp = H.Target.IsValid() && Battle->IsAlive(H.Target.Get());
+		bool bOut = H.bGap || H.bAtSurvivors || H.Slots.Num() != H.Members.Num();
+		for (int32 m = 0; m < H.Members.Num() && !bOut; ++m)
+		{
+			bOut = FVector::DistSquared2D(H.Members[m]->GetFeet(), H.Slots[m]) > FMath::Square(ReformSlack);
+		}
+		if (bOut && H.Tries >= 3 && !H.bGap && !H.bAtSurvivors && H.Slots.Num() == H.Members.Num())
+		{
+			// three walks back with no fight between them and still not there (a place it cannot get to): where it stands is its place
+			for (int32 m = 0; m < H.Members.Num(); ++m)
+			{
+				if (FVector::DistSquared2D(H.Members[m]->GetFeet(), H.Slots[m]) > FMath::Square(ReformSlack))
+				{
+					H.Slots[m] = H.Members[m]->GetFeet();
+				}
+			}
+			UE_LOG(LogSovereignRealms, Log, TEXT("formation %d: some could not get back to their places; they keep where they stand"), H.Id);
+			bOut = false;
+		}
+		if (!bOut)
+		{
+			H.QuietSince = -1.0;
+			continue;
+		}
+		if (H.QuietSince < 0.0)
+		{
+			H.QuietSince = Now;
+			continue;
+		}
+		if (Now - H.QuietSince < (bTargetUp ? ReformGiveUp : ReformDelay) || Now - H.ReformedAt < ReformCooldown)
+		{
+			continue;
+		}
+		// no foe's troop left for any of them to go for (else the auto-combat takes it up: wait a full ReformDelay after it)
+		bool bFoe = false;
+		for (const TWeakObjectPtr<AVLKing>& M : H.Members)
+		{
+			if (Battle->HasFoeToFight(M.Get(), true))
+			{
+				bFoe = true;
+				break;
+			}
+		}
+		if (bFoe)
+		{
+			H.QuietSince = Now;
+			continue;
+		}
+		Reform(H, Now);
+	}
+}
+
+void UVLCommand::Reform(FFormationHold& H, double Now)
+{
+	TArray<AVLKing*> Units;
+	for (const TWeakObjectPtr<AVLKing>& M : H.Members)
+	{
+		Units.Add(M.Get());
+	}
+	const bool bFresh = H.bGap || H.bAtSurvivors || H.Slots.Num() != Units.Num();
+	const TCHAR* Where = TEXT("at their goal");
+	if (H.bAtSurvivors)
+	{
+		H.Anchor = Centroid(Units);     // (the attack's ground: where the survivors stand)
+		Where = TEXT("where they won");
+	}
+	if (bFresh)
+	{
+		// the shape worked out afresh for those left: the survivors close the gaps (ComputeSlots puts the front-most in
+		// the front rank, left stays left)
+		AVLKing* const* Leader = Units.FindByPredicate([this](const AVLKing* U) { return IsPlatoonLeader(U); });
+		TArray<FVector2D> Slots2D;
+		VLFormation::ComputeSlots(Units, FVector2D(H.Anchor), Slots2D, H.Shape, Leader ? *Leader : nullptr, H.Facing);
+		H.Slots.Reset();
+		if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->EnsureBuilt())
+		{
+			Grid->FitSlots(H.Anchor, Slots2D, H.Slots, true);
+		}
+		if (H.Slots.Num() != Units.Num())
+		{
+			H.Slots.Reset();
+			for (const FVector2D& S : Slots2D)
+			{
+				H.Slots.Add(FVector(S.X, S.Y, H.Anchor.Z));
+			}
+		}
+	}
+	const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(H.Facing.Y, H.Facing.X));
+	TGuardValue<bool> Inner(bInnerOrder, true);         // (their own walk: a foe that comes on is fought, and no standing order ends)
+	TGuardValue<bool> Quiet(bQuietMove, true);
+	TGuardValue<bool> NoHold(bNoFormationHold, true);
+	int32 Walk = 0;
+	for (int32 i = 0; i < Units.Num(); ++i)
+	{
+		AVLKing* U = Units[i];
+		const FVector Slot = H.Slots[i];
+		const float Off = FVector::Dist2D(U->GetFeet(), Slot);
+		if (Off > 90.f)
+		{
+			OrderMove({ U }, Slot, Off > 3000.f, EVLFormation::Line);
+			++Walk;
+		}
+		U->ArriveYaw = Yaw;
+		U->bArriveTurn = true;          // (it faces the formation's way once there: AVLKing::PollInput)
+		U->Post = Slot;                 // (its post is its place: a walk home or a Defensive troop's return comes back here)
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("formation %d: %d re-form in %s %s%s, %d walk back to their places"), H.Id, Units.Num(), FormationName(H.Shape), Where,
+		H.bGap ? TEXT(", closing the gaps of the fallen") : TEXT(""), Walk);
+	H.bGap = false;
+	H.bAtSurvivors = false;
+	H.Target = nullptr;
+	H.QuietSince = -1.0;
+	H.ReformedAt = Now;
+	++H.Tries;
 }
 
 int32 UVLCommand::OrderFollow(const TArray<AVLKing*>& InUnits, AVLKing* Leader, bool bMarker)
@@ -3858,6 +4221,7 @@ void UVLCommand::AimApproach(FApproach& A)
 	const FVector Stage = Near + Away * FMath::Max(A.Engage * 0.7f, 300.f);
 	TGuardValue<bool> Inner(bInnerOrder, true);       // (the attack order's own march: its chain and stack stay)
 	TGuardValue<bool> Quiet(bQuietMove, true);
+	TGuardValue<bool> NoHold(bNoFormationHold, true); // (and its formation: OrderAttack's, re-formed where they win)
 	OrderMove(Walk, FVector(Stage.X, Stage.Y, Near.Z), A.bRun, A.Shape);
 }
 
@@ -5502,6 +5866,9 @@ void UVLCommand::TickOrders(float Dt)
 		}
 		U->Post = FVector(Post.X, Post.Y, Ward.Z);  // (a defensive guard comes back here)
 	}
+
+	// ---- formations: back into their places once their fight is over (BACK INTO FORMATION AFTER A FIGHT)
+	TickFormationHolds(Step, Now);
 
 	// ---- roamers: on to a new spot when one is reached (or after 40 s on the way to it)
 	for (int32 i = Roamers.Num() - 1; i >= 0; --i)

@@ -357,6 +357,10 @@ public:
 	bool bTowerGuard = false;
 	/** Where it took up the fight (a defensive unit goes back there). */
 	FVector Post = FVector::ZeroVector;
+	/** (2026-12-10, back into formation after a fight: UVLCommand::HoldsFormation) Standing at the end of its walk with no
+	 *  fight on, it turns to face ArriveYaw (the formation's way), then forgets it. A new walk (FollowPath) drops it. */
+	bool bArriveTurn = false;
+	float ArriveYaw = 0.f;
 	/** When it was last in a fight of its own accord (UVLBattle::TickAutoCombat): a fight it takes up soon after keeps
 	 *  the post it had, so one foe after another does not lead it ever further away. */
 	double LastAutoFightTime = -100.0;

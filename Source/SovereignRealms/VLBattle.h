@@ -788,7 +788,7 @@ public:
 	/** Is there a foe (a troop, a ship or a building, as its own picks have them: PickFoe) within what it notices that
 	 *  it may go for of its own accord (its permitted area, its ward, its leader), other than one it has just given up
 	 *  on? A unit that lets a fight go is sent back to its post only when there is none (ReturnToPost). */
-	bool HasFoeToFight(const AVLKing* Unit) const;
+	bool HasFoeToFight(const AVLKing* Unit, bool bUnitsOnly = false) const;    // (bUnitsOnly: a foe's troop, no ship or building)
 	/** On its commander's plain move, and obeying it (AVLKing::bMoveOrder; the owner, 2026-12-09): no fight of its own
 	 *  takes it off its way. */
 	static bool IsObeyingMove(const AVLKing* Unit);

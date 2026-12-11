@@ -576,6 +576,7 @@ FVector AVLKing::GetFeet() const
 
 void AVLKing::FollowPath(const TArray<FVector>& Points, bool bRun)
 {
+	bArriveTurn = false;        // (a new walk: the way it was to face at the end of the last is not this one's)
 	Waypoints = Points;
 	// (2026-12-03, the "Velocity contains NaN" ensure of the warm-ups: a path with a point that is not a number never
 	// becomes a walk; the log says whose it was, so its maker can be found)
@@ -3981,6 +3982,25 @@ void AVLKing::PollInput(float DeltaSeconds)
 		else if (GetController() && TickYield(DeltaSeconds, Wish))
 		{
 			AddMovementInput(Wish, 1.f);    // stepping out of the played unit's way, or back to its spot (MakeWay)
+		}
+		else if (bArriveTurn && GetController())
+		{
+			// (2026-12-10) back in its formation's place after a fight: it turns to face the formation's way
+			// (UVLCommand::HoldsFormation), unless a fight has it again (its combat turns it to its foe)
+			const UVLSwordsmanCombat* Blade = UVLSwordsmanCombat::For(this, false);
+			const UVLArcherCombat* Bow = UVLArcherCombat::For(this, false);
+			if (!(Blade && Blade->IsAttacking()) && !(Bow && Bow->IsAttacking()) && !UVLCatapultCombat::IsFighting(this) && !IsGarrisoned())
+			{
+				const float Yaw = GetActorRotation().Yaw;
+				if (FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, ArriveYaw)) < 3.f)
+				{
+					bArriveTurn = false;
+				}
+				else
+				{
+					SetActorRotation(FRotator(0.f, FMath::FixedTurn(Yaw, ArriveYaw, 300.f * DeltaSeconds), 0.f));
+				}
+			}
 		}
 		if (MoveSpeedCap > 0.f)
 		{

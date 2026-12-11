@@ -2855,6 +2855,17 @@ All in `UVLBattle::TickAutoCombat`, on the host, for both sides; each has a swit
   first".)
 - A platoon member that the cohesion rule walks back to its platoon's body has its post there once it arrives
   (`UVLBattle::TickCohesion`; it kept the old one and, with the walk home above, would have gone back out to it).
+- **Back into formation after a fight** (`vl.Formation.Reform`; `UVLCommand::HoldsFormation`, the owner: "If troops
+  are in formation and they go and attack, when they finish attacking they should go back into formation"). A group
+  given an order in a formation (any shape but Loose, two or more of a human side) is remembered as one. Once its fight
+  is over (nobody of it fighting or walking, its attack order's target fallen, no foe's troop for any of them to go for)
+  for 1.5 s, each walks back to its place and turns to face the formation's way. It re-forms at its move's goal (a
+  group on the march was never broken: a march in formation keeps its course), or, after an attack order, where the
+  survivors stand once the target has fallen; with a gap from the fallen the places are worked out afresh, so the
+  survivors close it. Any newer order of the player's wins; a guard, a follow, a roam and attack ground are left to
+  their own ways; the enemy commander's squads place their own troops. 3 s at least between two re-formings, a place
+  it cannot get to given up after three tries. The simulations `reform_hold` and `reform_attack`: the survivors end
+  3.8 m / 2.8 m from their middle (0.2 m from the goal) with it, 11 m / 10.6 m (18 m from the goal) without.
 - `UVLBattle::PickFoe` works a unit's permitted area out once for the call (`AreaMemoUnit`), not once a foe weighed:
   with 200 troops fighting, the troops' look (`TickAutoCombat`, four a second) costs what it did before these rules
   (0.45 ms a look with every switch off, 0.48 to 0.50 ms as shipped, the battle's tick 0.13 ms a frame either way).
