@@ -89,6 +89,25 @@ MAPS = dict(
             ("eye_town", "vegetation", "eye", (-140.0, 128.0, -160.0, 152.0)),
             ("eye_cliff", "terrain", "eye", (-96.0, 40.0, -120.0, 70.0)),
         ]),
+    # Baal-Perazim (11 Dec 2026, Docs/UE59/PERAZIM.md): the fixed judging set. concept: as the owner's picture is seen
+    perazim=dict(
+        url="/Game/Maps/L_Perazim?Match=1?Difficulty=0", half=360.0, name="Baal-Perazim",
+        views=[
+            ("concept", "lighting", "at", (10.0, -640.0, 640.0, 10.0, 10.0, 10.0, 46.0)),
+            ("peaks", "terrain", "at", (40.0, -40.0, 190.0, 60.0, 220.0, 60.0, 50.0)),
+            ("rts_home", "terrain", "rts", (-34.0, 214.0, 300.0, 52.0, 0.0)),
+            ("rts_south", "terrain", "rts", (-36.0, -238.0, 300.0, 52.0, 0.0)),
+            ("bridge", "props", "at", (30.0, 120.0, 70.0, 66.0, 190.0, 30.0, 50.0)),
+            ("falls", "waterfalls", "at", (60.0, 70.0, 40.0, 84.0, 134.0, 14.0, 50.0)),
+            ("west_spurs", "terrain", "at", (-190.0, 120.0, 90.0, -100.0, 180.0, 28.0, 50.0)),
+            ("river", "rivers", "at", (90.0, -90.0, 110.0, 30.0, 0.0, 6.0, 45.0)),
+            ("peninsula", "shorelines", "at", (-150.0, -200.0, 90.0, -170.0, -95.0, 8.0, 50.0)),
+            ("eye_bridge", "props", "eye", (30.0, 196.0, 60.0, 191.0)),
+            ("eye_plank", "props", "eye", (30.0, 6.0, 40.0, -12.0)),
+            ("eye_mine", "props", "eye", (-70.0, 96.0, -70.0, 118.0)),
+            ("eye_pier", "props", "eye", (14.0, -262.0, 44.0, -270.0)),
+            ("eye_meadow", "vegetation", "eye", (-60.0, 10.0, 0.0, 120.0)),
+        ]),
 )
 TIMES = ["noon", "golden"]
 _rec = {}

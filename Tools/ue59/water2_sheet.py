@@ -20,6 +20,7 @@ import os
 import sys
 
 MAPS = dict(valley2=dict(record="valley2_terrain.npz", half=320.0, name="Valley2"), highcliff=dict(record="highcliff_terrain.npz", half=280.0, name="Highcliff"),
+            perazim=dict(record="perazim_terrain.npz", half=360.0, name="Perazim"),
             valley=dict(record="valley_terrain.npz", half=320.0, name="Valley"))
 CHUNK = 160
 

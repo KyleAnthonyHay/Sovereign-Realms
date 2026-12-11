@@ -51,6 +51,12 @@ MAPS = dict(
     valley=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0?TestWorld=1", focus=(18.0, -262.0, 43.0), bearing=20.0),
     valleyp=dict(url="/Game/Maps/L_Valley?Match=1?Difficulty=0", focus=(18.0, -262.0, 43.0), bearing=20.0),      # (the Valley in a plain match: the frame's yardstick)
     # Highcliff Reach: the terrace over the river's north stem, looking north-north-east to the lake, the falls and the mountain wall (park: a meadow by the river: the hero is dropped from 22 m)
+    # Baal-Perazim: the middle of the island looking north to the twin peaks; concept: the owner's picture's view (from over
+    # the sea in the south); home / south: the 300 m view of each base; bridge, falls: the long bridge and the great fall
+    perazim=dict(url="/Game/Maps/L_Perazim?Match=1?Difficulty=0", focus=(30.0, 40.0, 8.0), bearing=0.0, park=(60.0, -120.0),
+                 extra=dict(concept=((10.0, -20.0, 10.0), 0.0, 900.0, 44.0, 44.0), home=((-34.0, 214.0, 36.0), 0.0, 300.0, 52.0, 50.0),
+                            south=((-36.0, -238.0, 7.0), 0.0, 300.0, 52.0, 50.0), bridge=((66.0, 190.0, 36.0), 20.0, 110.0, 28.0, 50.0),
+                            falls=((84.0, 132.0, 14.0), 10.0, 70.0, 22.0, 55.0))),
     highcliff=dict(url="/Game/Maps/L_Highcliff?Match=1?Difficulty=0", focus=(-20.0, 130.0, 19.0), bearing=20.0, park=(-112.0, -18.0),
                    # (beside the gate: the whole valley as the concept sees it, from over the sea, and the Battlefield camera's
                    # far zoom, 30.5 degrees down, toward the mountains)

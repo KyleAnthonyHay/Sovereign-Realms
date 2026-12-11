@@ -44,6 +44,7 @@ FOLDER = "Water2"
 CFG = dict(
     valley2=dict(level="/Game/Maps/L_ValleyV2", meshes="/Game/UE59/Valley2", name="Valley2", sheet="SM_Valley2Water", surface="SM_Valley2Water2", far="SM_Valley2WaterFar", zone=1600.0),
     highcliff=dict(level="/Game/Maps/L_Highcliff", meshes="/Game/UE59/Highcliff", name="Highcliff", sheet="SM_HighcliffWater", surface="SM_HighcliffWater2", far="SM_HighcliffWaterFar", zone=2400.0),
+    perazim=dict(level="/Game/Maps/L_Perazim", meshes="/Game/UE59/Perazim", name="Perazim", sheet="SM_PerazimWater", surface="SM_PerazimWater2", far="SM_PerazimWaterFar", zone=2400.0),
     # (fall_min: the Vale's stream comes down in steps of half a metre, thirty of them: rapids, white by the material's
     # slope alone, no spray at each)
     valley=dict(level="/Game/Maps/L_Valley", meshes="/Game/UE59/Valley", name="Valley", sheet="SM_ValleyWater", surface="SM_ValleyWater2", far="SM_ValleyWaterFar", zone=1600.0, fall_min=0.6),

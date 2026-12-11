@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_PlankBridge",
+ "quads": 540,
+ "slots": [
+  "wood"
+ ],
+ "collision": "complex",
+ "bounds": [
+  [
+   -6.25,
+   -1.7,
+   -3.642
+  ],
+  [
+   6.25,
+   1.7,
+   0.99
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 2
+}

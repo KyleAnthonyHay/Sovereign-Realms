@@ -95,3 +95,12 @@ SourceArt/Audio/S_Music_*.wav
 # Epic Online Services keys for internet play (Source/SovereignRealms/VLOnline.cpp): local to each machine, never on
 # GitHub (the repository is public). See Docs/Multiplayer/ONLINE.md for the file's layout.
 Source/SovereignRealms/VLOnlineKeys.h
+
+# Baal-Perazim: the region agents' scratch builds (Docs/UE59/PERAZIM.md, "Previews and builds"): never committed
+SourceArt/Redesign/Perazim_*/
+SourceArt/Redesign/perazim_*.json
+SourceArt/perazim_peaks*
+SourceArt/perazim_coast*
+Content/Maps/Scratch/
+Content/Redesign/Perazim_*/
+Content/UE59/Perazim_*/

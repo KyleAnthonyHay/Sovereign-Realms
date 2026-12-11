@@ -30,6 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SRC = os.path.join(ROOT, "SourceArt")
 CFG = dict(valley2=dict(layout="valley2.json", record="valley2_terrain.npz", half=320.0, name="Valley2"),
            highcliff=dict(layout="highcliff.json", record="highcliff_terrain.npz", half=280.0, name="Highcliff"),
+           perazim=dict(layout="perazim.json", record="perazim_terrain.npz", half=360.0, name="Perazim"),       # (Baal-Perazim, 11 Dec 2026)
            # (Lanternwick Vale, the map refresh of 10 Dec 2026: its one stream, whose level comes down in half-metre steps)
            valley=dict(layout="valley.json", record="valley_terrain.npz", half=320.0, name="Valley"))
 SMALL = 0.3          # m: a step of the water's level this high or less is drawn as a slope, a higher one as a fall's face
