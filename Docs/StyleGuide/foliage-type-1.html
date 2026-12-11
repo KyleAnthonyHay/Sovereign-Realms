@@ -369,10 +369,10 @@ footer p { max-width: none; }
         </figcaption>
       </figure>
       <figure class="shot">
-        <button type="button" aria-label="Enlarge: the pine slopes"><img src="img/ftype1-pine-slopes.jpg" alt="The mountain shelf: dense voxel pines on every ledge above a pale rock band, a broadleaf at the foot of the cliff" width="1600" height="900" loading="lazy"></button>
+        <button type="button" aria-label="Enlarge: the pine slopes"><img src="img/ftype1-pine-slopes.jpg" alt="The mountain shelf: detailed voxel pines with drooping, ragged tiers and plated red-brown trunks on every ledge above a pale rock band, broadleaf crowns at the foot of the cliff" width="1600" height="900" loading="lazy"></button>
         <figcaption>
           <div class="tags"><span class="key gold">Noon</span><span class="chip">Low oblique · 80 m · 22° down</span></div>
-          <span class="what">The forest edge on the slopes. <code>SM_RD_Pine_A..C</code> stand on every ledge above the 7 to 10 m rock band, with broadleaf trees at the cliff's foot.</span>
+          <span class="what">The forest edge on the slopes. <code>SM_RD_Pine_A..C</code> stand on every ledge above the 7 to 10 m rock band, with broadleaf trees at the cliff's foot. Retaken 11 Dec 2026 with the detailed pines (needle cubes, drooping ragged tiers, plated trunks). The far forest behind the map's edge is the baked backdrop, not these meshes.</span>
         </figcaption>
       </figure>
       <figure class="shot">
@@ -459,9 +459,9 @@ footer p { max-width: none; }
       </div>
       <div class="panel quiet swatches">
         <h3>Pines</h3>
-        <div class="sw-row"><i class="sw" style="background:#1c490e"></i><i class="sw" style="background:#265a13"></i><i class="sw" style="background:#3c7a1b"></i></div>
-        <div class="hexes"><span>#1c490e</span><span>#265a13</span><span>#3c7a1b</span></div>
-        <p><code>T_RD_leaves</code> times the pine tier tint (0.56, 0.74, 0.56), each tier 0.82 to 0.92. The darkest foliage on the map, kept for the high, cold slopes.</p>
+        <div class="sw-row"><i class="sw" style="background:#295427"></i><i class="sw" style="background:#3b7330"></i><i class="sw" style="background:#457b34"></i></div>
+        <div class="hexes"><span>#295427</span><span>#3b7330</span><span>#457b34</span></div>
+        <p><code>T_RD_needles</code> (needle sprays, light tips) times each 25 cm cube's shade, <code>PINE_RAMP</code> in <code>rdtrees.py</code>: cool in the pits and under a tier, warm on the sunlit tops (since 11 Dec 2026). Still the darkest foliage on the map, kept for the high, cold slopes.</p>
       </div>
       <div class="panel quiet swatches">
         <h3>Shrubs</h3>
@@ -477,9 +477,9 @@ footer p { max-width: none; }
       </div>
       <div class="panel quiet swatches">
         <h3>Bark</h3>
-        <div class="sw-row"><i class="sw" style="background:#463121"></i><i class="sw" style="background:#5f452c"></i><i class="sw" style="background:#6a4e34"></i></div>
-        <div class="hexes"><span>#463121</span><span>#5f452c</span><span>#6a4e34</span></div>
-        <p><code>T_RD_bark</code>, used for pine trunks. The game's broadleaf trunks are warmer, with ivy and moss.</p>
+        <div class="sw-row"><i class="sw" style="background:#7a4428"></i><i class="sw" style="background:#8a4f2e"></i><i class="sw" style="background:#a8673b"></i></div>
+        <div class="hexes"><span>#7a4428</span><span>#8a4f2e</span><span>#a8673b</span></div>
+        <p><code>T_RD_pinebark</code>: the pines' red-brown bark plates, cracked by dark fissures, on a trunk of 12.5 cm voxels (since 11 Dec 2026; <code>T_RD_bark</code> stays for the oaks and woodpiles). The game's broadleaf trunks are warmer, with ivy and moss.</p>
       </div>
       <div class="panel quiet swatches">
         <h3>Stems and blades</h3>
@@ -545,9 +545,9 @@ footer p { max-width: none; }
       <article class="panel el">
         <div class="el-head"><h3>Pines</h3><span class="dots"><i style="background:#1c490e"></i><i style="background:#265a13"></i><i style="background:#3c7a1b"></i></span><span class="key green">1,564</span></div>
         <dl>
-          <dt>What</dt><dd>A conifer of the high slopes: a straight stepped trunk and 5 to 7 tiers of dark 37.5 cm leaf heaps narrowing to a spire.</dd>
+          <dt>What</dt><dd>A conifer of the high slopes, to the broadleaf trees' detail (11 Dec 2026): a straight trunk of 12.5 cm voxels in bark plates with a root flare and stepped roots, and 6 to 9 tiers of drooping boughs of 25 cm needle cubes (each its own shade, rims cut into 12.5 cm lace) with ragged edges, narrowing to a spire.</dd>
           <dt>Meshes</dt><dd><code>/Game/Redesign/Meshes/SM_RD_Pine_A..C_Trunk</code> + <code>_Leaves</code> (<code>hcassets.build_pine</code>)</dd>
-          <dt>Size</dt><dd>A 11.5 m, crown 6.5 m; B 9.3 m, 5 m; C 14.8 m, 7.5 m</dd>
+          <dt>Size</dt><dd>A 11.3 m, crown 6.4 m; B 8.6 m, 5 m; C 14.3 m, 6.9 m</dd>
           <dt>Scale</dt><dd>0.8–1.2</dd>
           <dt>Mix</dt><dd>A 379, B 1,153, C 32 (C only where a grove is deepest)</dd>
           <dt>Grows</dt><dd>Wherever the <code>cold</code> field wins: high ground (24 to 40 m and up), the mountain shelf and shaded slopes facing away from the sun. Pines stand on every ledge wide enough to stand on, up to 110 m.</dd>

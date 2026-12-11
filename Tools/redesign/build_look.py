@@ -478,6 +478,11 @@ SLOTS = {
     "rope": ("T_RD_rope", dict(EdgeDark=1.0, EdgeMid=1.0), dict(), None),
     "glow": ("T_RD_glow", dict(EdgeDark=1.0, EdgeMid=1.0, Emissive=3.0, Flicker=0.2, Roughness=0.6), dict(Tint=(1.0, 0.84, 0.62)), None),
     "paint": ("T_RD_paint", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.85, Specular=0.15), dict(Tint=(1.0, 1.0, 1.0)), None),
+    # the detailed trees' (Tools/redesign/rdtrees.py, build_trees.py, 11 Dec 2026): the cube's shade is in its vertices
+    "blossom": ("T_RD_blossom", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.85, Specular=0.12), dict(Tint=(1.0, 1.0, 1.0)), None),
+    "needles": ("T_RD_needles", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.9, Specular=0.08), dict(Tint=(1.12, 1.12, 1.04)), None),
+    "pinebark": ("T_RD_pinebark", dict(EdgeDark=0.78, EdgeMid=0.93, EdgeLight=1.08, MossAmount=0.5, MossBase=0.0, Roughness=0.95), dict(), "T_RD_moss"),
+    "cherrybark": ("T_RD_cherrybark", dict(EdgeDark=0.78, EdgeMid=0.93, EdgeLight=1.1, MossAmount=0.5, MossBase=0.0, Roughness=0.8, Specular=0.3), dict(), "T_RD_moss"),
     "ground_side": ("T_RD_dirt", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=1.0, MossTop=0.0, MossBase=0.0, MossDrip=14.0, Roughness=0.95), dict(MossTint=(0.93, 0.93, 0.93)), "T_RD_grass"),
 }
 

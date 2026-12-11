@@ -1,20 +1,20 @@
 {
  "name": "SM_RD_Blossom_B_Trunk",
- "quads": 96,
+ "quads": 966,
  "slots": [
-  "bark"
+  "cherrybark"
  ],
  "collision": "complex",
  "bounds": [
   [
-   -1.696,
-   -1.396,
-   -0.443
+   -2.25,
+   -2.125,
+   -0.375
   ],
   [
-   1.309,
-   2.012,
-   3.614
+   1.5,
+   2.875,
+   4.125
   ]
  ],
  "lights": [],

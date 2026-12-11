@@ -610,31 +610,67 @@ def build_spoil(v=0):
 
 
 def build_pine(v=0, part="both"):
-    """A conifer of the high slopes: a straight trunk, tiers of dark leaf heaps narrowing to a spire."""
+    """A conifer of the high slopes, to the detail of the game's broadleaf trees (owner, 11 Dec 2026; rdtrees.py):
+    a straight trunk of 12.5 cm voxels in red-brown bark plates with a root flare, stepped roots and a few dead stubs;
+    tiers of drooping boughs (each tier a core and six to eight boughs that reach out at their own length and droop
+    at the tip, so the outline is ragged, not square plates), narrowing to a spire. 25 cm needle cubes, each shaded
+    by the sky it sees (T_RD_needles over it: MI_RD_needles), rims cut into 12.5 cm lace. Heights, spreads, pivot and
+    the trunk's blocker as before (A 11 m, B 8.5 m, C 14 m)."""
+    import rdtrees as RT
     name = "SM_RD_Pine_%s" % "ABC"[v] + {"trunk": "_Trunk", "leaves": "_Leaves", "both": ""}[part]
     m = Mesh(name, seed=860 + v)
     r = np.random.default_rng(860 + v)
     H = (11.0, 8.5, 14.0)[v]
     R0 = (2.6, 2.1, 3.0)[v]
+    z0 = 2.8                                                    # (the lowest tier: its drooping tips stay over a unit's head)
+    top = H * 0.7
+    lean = np.array([r.uniform(-0.03, 0.03), r.uniform(-0.03, 0.03)])
+    path = [(0.0, 0.0, -0.3), (lean[0] * top * 0.5 + r.uniform(-0.03, 0.03), lean[1] * top * 0.5 + r.uniform(-0.03, 0.03), top * 0.5), (lean[0] * top, lean[1] * top, top)]
+    tiers = (7, 6, 9)[v]
+    plan = []
+    for k in range(tiers):                                      # (the same draws whichever part is built)
+        t = k / float(tiers)
+        z = z0 + (H - z0 - 1.4) * t + r.uniform(-0.12, 0.12)
+        R = R0 * (1.0 - t) ** 0.85 + 0.3
+        nb = int(r.integers(6, 9)) if R > 1.3 else 5
+        a0 = r.uniform(0, 2 * math.pi)
+        boughs = []
+        for b in range(nb):
+            a = a0 + (b + r.uniform(-0.3, 0.3)) * 2 * math.pi / nb
+            boughs.append((a, R * r.uniform(0.84, 1.08), math.radians(r.uniform(4, 10) if k == 0 else r.uniform(10, 22))))
+        plan.append((z, R, boughs, r.uniform(-0.04, 0.04)))
     if part in ("trunk", "both"):
-        z = -0.4
-        w = 0.62
-        while z < H * 0.82:
-            h = min(1.6, H * 0.82 - z)
-            m.box((r.uniform(-0.02, 0.02), r.uniform(-0.02, 0.02), z + h * 0.5), (w, w, h + 0.01), "bark", tint=wood_tint(r, 0.78, 0.06), grain=True, ground=0.75 if z < 0 else 1.0)
-            z += h
-            w = max(0.3, w - 0.08)
+        W = RT.Wood((-1.6, -1.6, -0.3), (1.6, 1.6, top + 0.2), 870 + v, RT.PINE_BARK)
+        W.column(path, 0.36, 0.15, flare=(0.7, 0.35, 0.15), twist=0.04)
+        W.roots((0.0, 0.0), 0.36, n=4, steps=(0.375, 0.25, 0.125), w=0.25, step=0.25)
+        for k in range(3):                                      # dead stubs under the lowest tier
+            a = r.uniform(0, 2 * math.pi)
+            W.stub((0.0, 0.0, r.uniform(1.0, z0 - 0.3)), (math.cos(a), math.sin(a), 0.3), r.uniform(0.45, 0.7), 0.125)
+        for (z, R, boughs, tone) in plan:                       # the boughs' wood, where it shows under a tier
+            if z > top:
+                break
+            for (a, L, droop) in boughs[::2]:
+                d = np.array([math.cos(a) * math.cos(droop), math.sin(a) * math.cos(droop), -math.sin(droop)])
+                W.limb((0.0, 0.0, z - 0.15), d * L * 0.55 + (0, 0, z - 0.15), 0.25, 0.125, climb=1.0, step=1)
+        RT.mesh_grid(m, W.g, "pinebark", edges=True, face=RT.bark_faces())
         m.block((0, 0, 1.0), (0.7, 0.7, 2.0))
     if part in ("leaves", "both"):
-        tiers = (6, 5, 7)[v]
-        for k in range(tiers):
-            t = k / float(tiers)
-            z = 2.4 + t * (H - 3.0)
-            rad = R0 * (1.0 - t) ** 0.85 + 0.45
-            g = 0.82 + 0.1 * t
-            leaf_cluster(m, (r.uniform(-0.15, 0.15), r.uniform(-0.15, 0.15), z), (rad, rad, 0.62 + 0.25 * (1 - t)), r, cell=0.375, tint=(0.56 * g, 0.74 * g, 0.56 * g),
-                         erode=0.24)
-        leaf_cluster(m, (0, 0, H - 0.2), (0.45, 0.45, 0.9), r, cell=0.25, tint=(0.5, 0.66, 0.52), erode=0.1)
+        C = RT.Crown((-R0 - 1.6, -R0 - 1.6, z0 - 2.0), (R0 + 1.6, R0 + 1.6, H + 0.6), 880 + v)
+        for (z, R, boughs, tone) in plan:
+            C.pad((0, 0, z + 0.1), (R * 0.5, R * 0.5, 0.42), p=2.4, pz=2.2, flat=0.6, tone=tone)              # the tier's core
+            C.pad((0, 0, z + 0.42), (R * 0.3, R * 0.3, 0.36), p=2.2, pz=2.0, tone=tone + 0.05)                # its shoulder
+            for (a, L, droop) in boughs:
+                d = np.array([math.cos(a) * math.cos(droop), math.sin(a) * math.cos(droop), -math.sin(droop)])
+                Rm = RT.turn_to(d)
+                C.pad(d * L * 0.52 + (0, 0, z), (L * 0.52, max(0.45, L * 0.24), 0.3), R=Rm, p=2.3, pz=2.4, flat=0.5, tone=tone)
+                C.pad(d * L * 0.98 + (0, 0, z - 0.12), (0.4, 0.32, 0.28), R=Rm, p=2.2, pz=2.2, tone=tone - 0.04)   # the drooping tip
+        zl = plan[-1][0]
+        C.pad((0, 0, (zl + H) * 0.5), (0.6, 0.6, (H - zl) * 0.5 + 0.2), p=2.0, pz=1.3, tone=0.08)                # the spire
+        C.pad((0, 0, H - 0.05), (0.2, 0.2, 0.5), p=2.0, pz=2.0, tone=0.1)
+        C.solidify(noise=0.28, scale=4.0)
+        C.ragged(top=0.03, side=0.05, under=0.2, edge=0.26, strays=0.03, hang=0.16, floor=1.8)
+        C.shade(RT.PINE_RAMP, jitter=0.24)
+        RT.mesh_grid(m, C.lace(share=0.22, keep=0.7, tabs=0.05), "needles", face=RT.leaf_faces())
     return m
 
 

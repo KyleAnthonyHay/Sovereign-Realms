@@ -1,20 +1,20 @@
 {
  "name": "SM_RD_Blossom_A_Leaves",
- "quads": 1856,
+ "quads": 11300,
  "slots": [
-  "paint"
+  "blossom"
  ],
  "collision": "none",
  "bounds": [
   [
-   -3.999,
-   -3.352,
-   3.393
+   -4.25,
+   -3.5,
+   2.875
   ],
   [
-   3.513,
-   3.999,
-   6.871
+   4.0,
+   4.75,
+   7.125
   ]
  ],
  "lights": [],

@@ -4,12 +4,13 @@ SourceArt/Redesign/Meshes/SM_RD_*.glb. Owned by the `coast` agent (Docs/UE59/PER
 
     Tools/.venv/Scripts/python.exe Tools/redesign/pzassets_coast.py [name ...] [--preview]
 
-  SM_RD_Blossom_A..C_Trunk / _Leaves   cherry-blossom trees (the concept's pink trees): a dark trunk that leans and
-                       forks low, a broad crown of leaf heaps in three pinks and a near white. Two meshes a tree, as the
-                       redesign's pines: the forest's builder (build_perazim.py, forest_step) takes any *_Trunk kind of
-                       the scatter with its *_Leaves from /Game/Redesign/Meshes. B 5 m, A 6.5 m, C 8 m tall.
-                       The crown is the kit's `paint` slot (MI_RD_paint: a plain white tile) tinted by the vertices: no
-                       new material or texture.
+  SM_RD_Blossom_A..C_Trunk / _Leaves   cherry-blossom trees (the concept's pink trees): a gnarled trunk that leans
+                       and forks low into wide boughs, a broad airy crown of blossom heaps from pink to near white. Two
+                       meshes a tree, as the redesign's pines: the forest's builder (build_perazim.py, forest_step) takes
+                       any *_Trunk kind of the scatter with its *_Leaves from /Game/Redesign/Meshes. B 5 m, A 6.5 m, C 8 m
+                       tall. To the detail of the game's broadleaf trees (owner, 11 Dec 2026; Tools/redesign/rdtrees.py):
+                       12.5 cm bark voxels (MI_RD_cherrybark), 25 cm blossom cubes each shaded by the sky it sees
+                       (MI_RD_blossom: T_RD_blossom's petals, pink and white, a little green), lace at the rims.
   SM_RD_SeaRock_A..C   the shore's rocks (1.6 to 3.6 m), of the cliffs' warm stone, little moss
   SM_RD_CragLintel     the rock face over the portal of a mine cut into a crag (mines 4 and 5)
   SM_RD_PierWalk       the harbours' timber: a zig-zag plank boardwalk laid over the quay from its landward corner to
@@ -42,6 +43,13 @@ PIER_A = (4.0, 16.0)                               # the stretch of the quay's w
 
 
 def build_blossom(v=0, part="both"):
+    """A cherry in blossom, to the detail of the game's broadleaf trees (owner, 11 Dec 2026; rdtrees.py): a trunk of
+    12.5 cm voxels in bark plates that twist as it climbs, leaning, with stepped roots and moss on one side, forking
+    low into wide boughs that run out and climb, each forking again into thinner limbs and twigs; over them a broad,
+    flat-bottomed, airy crown of blossom heaps (pads with smaller ones stacked on top, rims stepping out and down,
+    little clusters hanging), holes and a lacy rim, each 25 cm cube shaded by the sky it sees, each heap its own
+    pink or near white. Heights, spread, pivot and the trunk's blocker as before."""
+    import rdtrees as RT
     name = "SM_RD_Blossom_%s" % "ABC"[v] + {"trunk": "_Trunk", "leaves": "_Leaves", "both": ""}[part]
     m = Mesh(name, seed=940 + v)
     r = np.random.default_rng(940 + v)
@@ -49,54 +57,74 @@ def build_blossom(v=0, part="both"):
     R0 = (3.3, 2.5, 4.2)[v]
     girth = (0.55, 0.45, 0.68)[v]
     trunk, leaves = part in ("trunk", "both"), part in ("leaves", "both")
-    bark = lambda b=1.0: BARK * b * r.uniform(0.9, 1.0)
     lean = np.array([r.uniform(-0.22, 0.22), r.uniform(-0.22, 0.22), 1.0])
     fork = H * 0.36
     p = np.array([0.0, 0.0, -0.35])
+    path = [p.copy()]
     for k in range(3):                                           # the trunk: three lengths that wander
-        q = p + lean / lean[2] * ((fork + 0.35) / 3.0) + np.array([r.uniform(-0.08, 0.08), r.uniform(-0.08, 0.08), 0])
-        s = girth * (1.0 - 0.1 * k)
-        if trunk:
-            beam(m, p - (0, 0, 0.04), q + (0, 0, 0.04), s, s, "bark", bark(), up=(0, 1, 0), ground=0.75 if k == 0 else 1.0)
-        p = q
-    if trunk:
-        for a in range(4):                                       # root flares
-            an = a * 90 + r.uniform(-25, 25)
-            d = np.array([math.cos(math.radians(an)), math.sin(math.radians(an)), 0])
-            beam(m, d * (girth * 0.25) + (0, 0, 0.45), d * (girth * 0.5 + r.uniform(0.25, 0.45)) + (0, 0, -0.08), 0.24, 0.28, "bark", bark(0.9), ground=0.8)
-        m.block((0, 0, 1.0), (girth * 1.1, girth * 1.1, 2.0))
+        p = p + lean / lean[2] * ((fork + 0.35) / 3.0) + np.array([r.uniform(-0.1, 0.1), r.uniform(-0.1, 0.1), 0])
+        path.append(p.copy())
     nb = (4, 3, 5)[v]
     base = r.uniform(0, 360)
-    ends = []
-    for b in range(nb):                                          # the boughs: wide, rising, each forks once
+    ends, wood = [], []
+    for b in range(nb):                                          # the boughs: wide, rising, each forks once (the same draws whichever part)
         an = base + b * 360.0 / nb + r.uniform(-22, 22)
-        up = r.uniform(28, 50)
-        L = R0 * r.uniform(0.5, 0.68)
+        up = r.uniform(26, 46)
+        L = R0 * r.uniform(0.52, 0.7)
         d = np.array([math.cos(math.radians(an)) * math.cos(math.radians(up)), math.sin(math.radians(an)) * math.cos(math.radians(up)), math.sin(math.radians(up))])
         q = p + d * L
-        if trunk:
-            beam(m, p - d * 0.15, q, girth * 0.52, girth * 0.52, "bark", bark(1.02))
+        wood.append((p - d * 0.1, q, girth * 0.62, girth * 0.4, 1.3, 1, 0.18))
         for f in (-1, 1):
             an2 = an + f * r.uniform(20, 42)
             up2 = min(70, up + r.uniform(4, 22))
             L2 = R0 * r.uniform(0.3, 0.44)
             d2 = np.array([math.cos(math.radians(an2)) * math.cos(math.radians(up2)), math.sin(math.radians(an2)) * math.cos(math.radians(up2)), math.sin(math.radians(up2))])
             e = q + d2 * L2
-            if trunk:
-                beam(m, q - d2 * 0.1, e, girth * 0.3, girth * 0.3, "bark", bark(1.05))
+            wood.append((q, e, girth * 0.36, 0.125, 1.2, 1, 0.12))
+            for t in range(2):                                   # twigs into the crown
+                a3 = math.radians(an2 + r.uniform(-60, 60))
+                wood.append((e, e + np.array([math.cos(a3) * 0.7, math.sin(a3) * 0.7, r.uniform(0.2, 0.6)]), 0.125, 0.125, 1.0, 1, 0.0))
             ends.append(e)
         ends.append(q + np.array([0, 0, 0.5]))
     ends.append(p + np.array([0, 0, H - fork - 0.9]))             # the crown's top
+    if trunk:
+        W = RT.Wood((-R0 - 1.5, -R0 - 1.5, -0.35), (R0 + 1.5, R0 + 1.5, H + 0.5), 960 + v, RT.BLOSSOM_BARK)
+        W.column(path, girth * 0.6, girth * 0.46, flare=(0.8, 0.45, 0.22), twist=0.14, top=p[2] + 0.25)
+        W.roots(path[0][:2], girth * 0.6, n=4, steps=(0.375, 0.25, 0.125), w=0.25 if girth < 0.6 else 0.375, step=0.28)
+        for (a, b, t0, t1, climb, step, wob) in wood:
+            W.limb(a, b, t0, t1, climb=climb, step=step, wobble=wob)
+        W.moss(top=1.2, amount=0.3)
+        RT.mesh_grid(m, W.g, "cherrybark", edges=True, face=RT.bark_faces())
+        m.block((0, 0, 1.0), (girth * 1.1, girth * 1.1, 2.0))
     if leaves:
+        C = RT.Crown((-R0 - 2.6, -R0 - 2.6, fork - 0.6), (R0 + 2.6, R0 + 2.6, H + 1.4), 950 + v)
+        k = (R0 / 3.3) ** 0.6
         for i, e in enumerate(ends):
-            rad = np.array([r.uniform(1.25, 1.85), r.uniform(1.25, 1.85), r.uniform(0.85, 1.2)]) * (R0 / 3.3) ** 0.6
-            tint = PINKS[int(r.integers(0, len(PINKS)))] * r.uniform(0.93, 1.0)
-            leaf_cluster(m, e + np.array([r.uniform(-0.3, 0.3), r.uniform(-0.3, 0.3), r.uniform(0.0, 0.4)]), rad, r, cell=0.375, tint=tint, erode=0.3, slot="paint")
-        # a few pale heaps on top, where the light is
-        for k in range(nb):
-            e = ends[int(r.integers(0, len(ends)))]
-            leaf_cluster(m, e + np.array([r.uniform(-0.6, 0.6), r.uniform(-0.6, 0.6), r.uniform(0.6, 1.0)]), (0.8, 0.8, 0.5), r, cell=0.375, tint=PINKS[3] * r.uniform(0.95, 1.0),
-                         erode=0.3, slot="paint")
+            c = e + np.array([r.uniform(-0.3, 0.3), r.uniform(-0.3, 0.3), r.uniform(0.0, 0.3)])
+            rx = r.uniform(1.2, 1.7) * k
+            rz = r.uniform(0.6, 0.85)
+            hue = RT.BLOSSOM_HUES[int(r.integers(0, len(RT.BLOSSOM_HUES)))]
+            tone = r.uniform(-0.04, 0.05)
+            C.pad(c, (rx, rx * r.uniform(0.8, 1.2), rz), p=r.uniform(2.6, 3.4), pz=2.4, flat=0.5, tone=tone, hue=hue)
+            for _ in range(int(r.integers(2, 4))):               # heaps stacked on top, paler
+                a = r.uniform(0, 2 * math.pi)
+                f = r.uniform(0.0, 0.55)
+                rr = rx * r.uniform(0.42, 0.66)
+                C.pad(c + (math.cos(a) * rx * f, math.sin(a) * rx * f, rz * 0.75 + r.uniform(0.1, 0.3)), (rr, rr * r.uniform(0.8, 1.25), r.uniform(0.3, 0.45)), p=r.uniform(2.8, 3.8),
+                      pz=3.0, tone=tone + r.uniform(0.03, 0.08), hue=RT.BLOSSOM_HUES[0] if r.random() < 0.5 else hue)
+            for _ in range(int(r.integers(2, 5))):               # stepping out and down from the rim
+                a = r.uniform(0, 2 * math.pi)
+                rr = rx * r.uniform(0.3, 0.48)
+                C.pad(c + (math.cos(a) * rx * 0.95, math.sin(a) * rx * 0.95, rz * r.uniform(-0.8, 0.2)), (rr, rr * r.uniform(0.8, 1.25), r.uniform(0.25, 0.4)), p=r.uniform(2.6, 3.6),
+                      pz=2.8, tone=tone - 0.03, hue=hue)
+            for _ in range(int(r.integers(0, 2))):               # little clusters hanging under
+                a = r.uniform(0, 2 * math.pi)
+                C.pad(c + (math.cos(a) * rx * 0.75, math.sin(a) * rx * 0.75, -rz - r.uniform(0.0, 0.3)), (r.uniform(0.3, 0.45),) * 2 + (r.uniform(0.3, 0.45),), p=2.6, pz=2.4,
+                      tone=tone - 0.06, hue=hue)
+        C.solidify(noise=0.42, scale=3.0, floor=fork + 0.55)                  # (the crown's underside stays where it was: head room)
+        C.ragged(top=0.07, side=0.09, under=0.24, edge=0.36, strays=0.05, hang=0.06, floor=fork + 0.55)
+        C.shade(RT.BLOSSOM_RAMP, jitter=0.24)
+        RT.mesh_grid(m, C.lace(share=0.3, keep=0.66, tabs=0.07), "blossom", face=RT.leaf_faces())
     return m
 
 

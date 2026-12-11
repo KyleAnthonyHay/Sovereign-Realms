@@ -15,6 +15,8 @@ Row 0 of the arrays here is the BOTTOM of the texture (v = 0); the image is flip
   wood, plank, wood_end, bark                 timber: grain along U
   tile, leaves, metal, rope, glow, paint      roof tiles (rows of 25 cm), oak leaves, iron, rope, lamp glass, a plain
                       face for tinted detail voxels (the flowers)
+  blossom, needles, pinebark, cherrybark      the detailed trees' (rdtrees.py): cherry flowers, pine needle sprays,
+                      a pine's plated bark, a cherry's banded bark   (--trees writes only these four)
   plants (RGBA)       the plant cards' atlas, 4 x 4 cells of 32 x 32 texels (a cell is 1 m x 1 m)
   cloud (RGBA)        the soft pixel cumulus of the sky's cards, 4 clouds of 128 x 64
   noise (RGBA, linear) a random number a texel, four of them: the materials' dither
@@ -329,6 +331,120 @@ def tex_leaves(rng):
     return img * (0.92 + 0.14 * smooth(rng, 20.0))[..., None]
 
 
+# ------------------------------------------------------------------ the detailed trees' own (Tools/redesign/rdtrees.py)
+# (owner, 11 Dec 2026: the blossoms and the pines to the detail of the game's broadleaf trees. The crowns' cubes are
+# tinted by their shade a cube; these give the pixels inside a cube. `rdtex.py --trees` writes only these four.)
+def tex_blossom(rng):
+    """Cherry blossom: a ground of shadowed pink between the flowers, five-petal flowers in pinks and near whites
+    (lighter to their upper left, a deep pink eye), a few green leaves showing through."""
+    ground = pal("#b0607f", "#c4718f", "#9a506d", "#d1839f", "#a85a78")
+    img = ground[clumps(rng, [0.3, 0.26, 0.16, 0.14, 0.14], 2, own=0.25)]
+    leaf = pal("#6f9a3c", "#5a8530", "#86b04a", "#4c7429")
+    for _ in range(70):                                      # leaves under the flowers
+        x, y = rng.integers(0, N, 2)
+        w, h = int(rng.choice([2, 3])), int(rng.choice([2, 2, 3]))
+        c = leaf[int(rng.integers(0, 4))]
+        for dy in range(h):
+            for dx in range(w):
+                if (dx in (0, w - 1)) and (dy in (0, h - 1)) and w * h > 4 and rng.random() < 0.6:
+                    continue
+                img[(y + dy) % N, (x + dx) % N] = c * (1.06 if dy == h - 1 else 0.96)
+    petals = pal("#f6bfd1", "#fbd6e2", "#fff0f4", "#f2a8c1", "#ea93b3", "#fde4ec")
+    for _ in range(1100):
+        x, y = rng.integers(0, N, 2)
+        c = petals[rng.choice(6, p=[0.24, 0.2, 0.12, 0.18, 0.12, 0.14])]
+        big = rng.random() < 0.35
+        pts = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] + ([(1, 1), (-1, 1), (1, -1), (-1, -1)] if big else [])
+        for (dx, dy) in pts:
+            f = 1.0 + 0.06 * (dy - dx)                       # (lighter to the upper left)
+            img[(y + dy) % N, (x + dx) % N] = np.minimum(c * f, 255)
+        if rng.random() < 0.55:
+            img[y % N, x % N] = hexc("#d9668a") if rng.random() < 0.7 else hexc("#e8c36a")
+        if rng.random() < 0.5:                               # a petal's shade under it
+            img[(y - 2) % N, x % N] = img[(y - 2) % N, x % N] * 0.8
+    return img * (0.93 + 0.12 * smooth(rng, 22.0))[..., None]
+
+
+def tex_needles(rng):
+    """Pine needles: a dark ground of shade, sprays drooping from a twig (needles in a herringbone, 1 texel wide),
+    mid greens with light tips; the sprays overlap as the boughs do."""
+    ground = pal("#2a5530", "#315e32", "#386633", "#2c5631")
+    img = ground[clumps(rng, [0.3, 0.3, 0.2, 0.2], 2, own=0.3)]
+    mids = pal("#3a7234", "#46823b", "#519045", "#5c9c48")
+    tips = pal("#78b452", "#8cc45c", "#a0d066")
+    for _ in range(640):
+        x, y = rng.integers(0, N, 2)
+        L = int(rng.integers(5, 10))
+        dx = int(rng.choice([-1, 1]))
+        shade = rng.uniform(0.85, 1.08)
+        for k in range(L):                                   # the twig runs out and droops
+            tx, ty = x + dx * k, y - (k // 3)
+            img[ty % N, tx % N] = mids[0] * (0.62 if k < 2 else 1.0) * shade
+            if k % 2 == 0 and k > 0:                         # a pair of needles, slanting down and outwards
+                for s in (-1, 1):
+                    for j in (1, 2):
+                        c = (tips[int(rng.integers(0, 3))] if (j == 2 and rng.random() < 0.55) else mids[int(rng.integers(1, 4))]) * shade
+                        img[(ty + s * j - (j // 2)) % N, (tx + dx * (j // 2)) % N] = c
+    return img * (0.92 + 0.14 * smooth(rng, 20.0))[..., None]
+
+
+def tex_pinebark(rng):
+    """A pine's bark: irregular upright plates in red and orange browns, each lighter to its top and left, cracked
+    apart by dark fissures, flaking."""
+    plate = pal("#8a4f2e", "#9b5a33", "#a8673b", "#7a4428", "#b4733f", "#8f5a3a")
+    img = np.zeros((N, N, 3), np.float32)
+    x = 0
+    widths = []
+    while x < N:
+        w = int(rng.integers(6, 13))
+        w = min(w, N - x) if N - x - w >= 5 else N - x
+        widths.append((x, w))
+        x += w
+    for (x0, w) in widths:
+        y = int(rng.integers(0, 20))
+        end = y + N
+        while y < end:
+            h = int(rng.integers(10, 26))
+            c = plate[rng.choice(6, p=[0.22, 0.22, 0.16, 0.14, 0.1, 0.16])] * rng.uniform(0.9, 1.08)
+            jag = int(rng.integers(-1, 2))
+            for dy in range(h):
+                for dx in range(w):
+                    f = 1.0 + 0.10 * (dy / max(1, h - 1)) - 0.08 * (dx / max(1, w - 1))
+                    edge = dx == 0 or dy == 0 or (dx == w - 1 and rng.random() < 0.5)
+                    col = hexc("#2c1a10") if edge else c * f
+                    if dx == 1 and not edge:
+                        col = c * 1.12                          # (the plate's lit edge)
+                    img[(y + dy) % N, (x0 + dx + (jag if dy > h // 2 else 0)) % N] = col
+            y += h
+    flakes = (rng.random((N, N)) < 0.07)
+    img[flakes] *= 0.82
+    return img * (0.92 + 0.14 * smooth(rng, 18.0))[..., None]
+
+
+def tex_cherrybark(rng):
+    """A cherry's bark: glossy red-brown in bands across the trunk, rows of pale lenticels (short dashes across),
+    silver-grey patches, a few dark cracks up it."""
+    cols = pal("#5e342a", "#6b3c2f", "#553026", "#774535", "#4b2a22")
+    img = cols[clumps(rng, [0.28, 0.24, 0.2, 0.14, 0.14], 2, own=0.2)]
+    for y in range(0, N, 4):                                 # bands across (v is up a trunk)
+        img[y:y + 4] *= rng.uniform(0.9, 1.08)
+    silver = (smooth(rng, 18.0) > 0.62) & (rng.random((N, N)) < 0.75)
+    img[silver] = img[silver] * 0.55 + hexc("#8d7f78") * 0.45
+    for _ in range(240):                                     # lenticels
+        x, y = rng.integers(0, N, 2)
+        L = int(rng.integers(3, 7))
+        c = pal("#a8836c", "#b8957c", "#94725e")[int(rng.integers(0, 3))]
+        for k in range(L):
+            img[y % N, (x + k) % N] = c
+        for k in range(L):
+            img[(y - 1) % N, (x + k) % N] *= 0.78
+    for _ in range(14):                                      # cracks up the trunk
+        x, y = rng.integers(0, N, 2)
+        for k in range(int(rng.integers(6, 16))):
+            img[(y + k) % N, (x + (k // 5)) % N] *= 0.6
+    return img * (1.12 + 0.14 * smooth(rng, 24.0))[..., None]                 # (lighter: under the crown it is in shade)
+
+
 def tex_metal(rng):
     cols = pal("#4c4a50", "#56545a", "#434147", "#5f5d63")
     img = cols[clumps(rng, [0.4, 0.25, 0.25, 0.1], 2, own=0.2)]
@@ -599,6 +715,11 @@ def main(argv):
         save("pathbank", tex_pathbank(rng(24)))
         print("textures: bank, pathbank")
         return
+    if "--trees" in argv:                                     # (only the detailed trees' own: the others stay as they are)
+        for name, fn, seed in (("blossom", tex_blossom, 31), ("needles", tex_needles, 32), ("pinebark", tex_pinebark, 33), ("cherrybark", tex_cherrybark, 34)):
+            save(name, fn(rng(seed)))
+        print("textures: blossom, needles, pinebark, cherrybark")
+        return
     made = {}
     made["stone"] = save("stone", tex_stone(rng(1)))
     made["stone_dark"] = save("stone_dark", tex_stone(rng(2), True))
@@ -621,6 +742,8 @@ def main(argv):
     made["pathbank"] = save("pathbank", tex_pathbank(rng(24)))
     r21 = rng(21)                                             # paint: a plain face for tinted detail voxels (flowers): the colour is the tint
     made["paint"] = save("paint", pal("#f4f4f4", "#ffffff", "#e9e9e9")[clumps(r21, [0.5, 0.3, 0.2], 2, own=0.3)])
+    for name, fn, seed in (("blossom", tex_blossom, 31), ("needles", tex_needles, 32), ("pinebark", tex_pinebark, 33), ("cherrybark", tex_cherrybark, 34)):
+        made[name] = save(name, fn(rng(seed)))
     pi, pa = plants(rng(18))
     save("plants", pi, pa)
     ci, ca = clouds(rng(19))
