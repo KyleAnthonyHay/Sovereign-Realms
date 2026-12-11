@@ -209,7 +209,102 @@ SHARED BASE READY: 75cf73d9
 
 ## Peaks: status
 
-(the `peaks` agent's)
+PEAKS DONE: 94bbb4dc
+
+(the `peaks` agent's, phase 2, 11 Dec 2026. Files: `Tools/redesign/perazim_peaks.py`, `Tools/redesign/pzassets_peaks.py`,
+`SourceArt/Redesign/Meshes/SM_RD_LongBridge*`, `SM_RD_PzSnow_A/B*`, `SM_RD_PzSnowCap_W/E*`, the previews in
+`SourceArt/Redesign/Perazim/Previews/phase2_peaks/`. Nothing of the lead's or of `coast`'s was edited; no shared
+boundary was moved.)
+
+**What phase 1 looked like and why.** Thin spikes on a smooth green dome, rings round the horns, quarry terraces in
+the gorge. One cause for all three: the plan stands every slope between 62 % and about 200 % in beds
+(`perazim_shared.strata`), and phase 1's land was full of such slopes (a cone, a dome's flanks, a gorge cut at 140 %).
+A bed on a cone is a ring.
+
+**The rule of phase 2: the land is either level or a wall** (`perazim_peaks.py`'s head). Nothing is left at a bedded
+slope but talus, which is kept just under the plan's rock threshold (58 %).
+
+| | What | Where |
+|---|---|---|
+| The mountainside | The smooth surface through the shelves, spurs and `CTRL` (as phase 1) is broken into **mesas**: plateaus of about 44 m with ragged outlines (cells of 13 m), each at the level of its own middle and up to 7 m off it, sheer walls between, a ledge 3 m down or up along them here and there. Green tops, rock walls, pines | `rise()`, `MESA`, `_cells` |
+| The massif's foot | No wall within about 22 m of the seam: the ground rises 36 % to the walls' feet | `APRON` |
+| The horns | Each mountain is several summits (`PEAKS`: the west peak, its east shoulder, the buttress between the two plateaus, its north shoulder; the east peak and its east and north shoulders), every one a horn with four uneven aretes and three or four gullies to a face, then broken into **pillars** (cells of 5 and 12 m, each at the horn's height at its own middle, a few metres off it). No bed runs round a horn; a face is a stack of blocks with level tops | `horns()`, `PILLAR` |
+| The horns and the shelves | A horn comes down to a shelf's back in buttresses and bays (6 m at the rim, then 2.2 to 4.6 m a metre), and the west peak's foot is narrower towards player one's plateau (`ecc`): its south face tapers from the rim to the top. No drum | `rise()` |
+| Talus | At the foot of every wall, debris at 58 % against its lowest 5 to 13 m, more under the gullies (fans), none along some stretches; bare (the ground's layers read it as rock), boulders on it | `_talus`, `ecology`, `props` |
+| The gorge | Cut here, sheer: a slot of 12 to 19 m between the peaks, a **chasm 42 m wide and 13 m deep under the long bridge**, a mouth of 24 m; a talus floor, a ledge half way up along some stretches; rims 5 m and more over the water all the way (the great fall's headwall). The plan's own cut keeps only the stream's slot (`GORGE_WALL` 3) | `rise()`, `GORGE_HALF` |
+| The water | A **head fall of 11.9 m** between the peaks (the stream now rises 22 m further north, at 40.5 m), then 8 m down in steps of a metre under the bridge (the water 13.75 m under the deck), the **great fall 12.4 m** and 9.5 m wide (it was 6) over a sheer headwall into a plunge basin 36 m across. The dry couloir above the head fall runs up between the peaks with old snow in it | `REACH`, `PROFILE`, `GORGE`, `BASIN` |
+| The long bridge | `SM_RD_LongBridge` (52.5 m): a plank deck on a Howe truss, **two braced trestle towers on coursed stone piers** that stand on the gorge's floor (two pads level the ground under them: nothing stands through rock), strut fans, **stone abutments** 12.6 m wide in both walls (the bake stands no rock within 4 m of a bridge: the wall under each end is masonry, not bare earth), rails, a gate of posts at each end | `pzassets_peaks.py`, `PADS` |
+| The spurs | The same seven, three lengthened (west 73 m, middle 68 m, east 77 m: mean 20, 20 and 23 %). The profile eases at the foot and the brow AND on a shoulder half way (`profile()`); the walked ground leans a little to one side and then the other and has a hand of swell (so the quarter-slab steps run as contours and not straight across the way); beside it a shoulder of gentle ground 2.5 to 5.5 m wide, then whatever the mountain is (a wall, or more hillside): no bank of one grade along a way. Each opens where it meets a shelf | `SPURS`, `spur_line`, `rise()` |
+| The spurs' ground | On a spur the way is turf with a trodden line of earth, not the pale paved track: every quarter-slab step of the track drew a pale tread over a dark riser, a stone stair (eye level, `phase2_peaks/eye_spur_first.jpg`). The tracks on the level shelves are as they were | `_wrap_layers` |
+| The mines | Mine 1: the north shoulder stands back over the portal (7 m of rock over the tunnel, then 1.7 m a metre and steeper). Mine 2: the shelf's north-west rim now runs through the portal, square to the tunnel, the east shoulder behind it. Mine 3: the bench's south rim was brought as near as the seam's band lets a shelf stand at its full height, 7 m behind the portal (the cliff is the bench's own, 12.5 m; the rock over the tunnel in front of it is the plan's hood) | `SHELVES`, `rise()` |
+| Pines | On every ledge (cover 0.8 to 1), rim groves on the shelves with open middles, thinning from 54 to 88 m (the line wanders 14 m and comes 34 m lower in the gullies); a second, finer cast of pines north of the seam (414 more) | `ecology`, `_wrap_layers` |
+| Snow | `SM_RD_PzSnowCap_W / _E`: a mantle over each peak's top third, WRITTEN BY THE BAKE from the plan's own heights (`perazim_peaks.snow_cap`, called from `props`): a hand on every top, the steps between the pillars filled high on the peak, thinning to its edge, lower in the gullies and the shade. `SM_RD_PzSnow_A / _B`: drifts of old snow in the gullies, on shaded ledges and down the couloir | `snow_cap`, `props`, `pzassets_peaks.py` |
+
+**Numbers** (`perazim_plan.py --walk --region peaks`, with `coast`'s module as it stood at 2ffb10bd): heights to 169.5 m
+(the west peak; the east 136.5 m: see the open points). Spurs, length / mean / steepest 4 m: ascent 89 m 17 % / 22 %;
+descent 74 m 20 % / 28 %; west 73 m 20 % / 25 %; middle 68 m 20 % / 25 %; mine2 51 m 20 % / 25 %; lower 66 m 22 % / 28 %;
+east 77 m 23 % / 28 % (phase 1's steepest was 31 %). Coast clearance 17 m. **Both walks: every place reached from both
+starts.** Level building ground 73,700 m2 on the whole map; the home shelf is unchanged (level at 36 m, 6,800 m2).
+The scratch bake (`--region peaks`): 2.75 M quads in 246 meshes, about 960 trees north of the seam (phase 1: 430),
+321 props (40 boulders, 20 drifts, the two caps), 0 props over a drop.
+
+**Checked in the game** (the scratch level `/Game/Maps/Scratch/L_Perazim_peaks`, not committed): the pictures in
+`SourceArt/Redesign/Perazim/Previews/phase2_peaks/` beside phase 1's in `Previews/phase1/` (the same cameras: `concept`,
+`peaks`, `rts_home`, `bridge`, `falls`, `west_spurs`, `eye_bridge`; and `gorge`, `headfall`, `falls_wide`, `mine1`,
+`mine2`, `eye_spur`, `eye_ascent`, `east_side`, `rts_east`, `north_west`). The water was built in the scratch level too
+(the head fall draws as a fall: 21 fall markers). NOT checked: `vl.Path` in the game (the scratch level is not in the
+maps' table; the plan's two walks stand for it), ships, the camera at the pan's limit beside the peaks.
+
+**Decisions** (and why):
+
+1. **Mesas and pillars instead of smoother slopes.** The concept's mountains ARE stepped plateaus and stacked blocks,
+   and the plan's beds turn any middling slope into terraces. Level-or-wall gives the concept's look and leaves the
+   lead's `strata` nothing to ring.
+2. **The peaks moved, and are a little lower than the brief's 182 / 150 m.** The plan's sea-cliff envelope (no land
+   higher than 3 x its distance from the water) shaved phase 1's east peak to a plain cone (it stood 40 m from the
+   sea). West (22, 272), east (116, 242): as far inland as the massif allows. Their tops are 169.5 and 136.5 m, held
+   under 2.95 x the distance so that the envelope never cuts them. The west is the taller by 33 m. Higher needs a
+   deeper massif (the coast further north) or shelves further south: the lead's and the owner's call.
+3. **One stream, two falls.** The second cascade beside the great fall was optional; a head fall between the peaks
+   (seen from the bridge and from the concept's view) was worth more than a second sheet at the mouth. The plan's
+   `ORDER` of reaches is fixed, so a second stream is the lead's to add.
+4. **The bridge stays 52.5 m** (the contract's ends); the chasm under it was widened to its ends instead.
+5. **The ways are turf.** See the table. Readability from the RTS camera: the tongue of grass between rock walls is
+   the way, and the tracks on the shelves lead to it. If the owner wants a drawn track on the slopes, it should be
+   the ground material's to draw without risers, not a paved layer.
+6. **Three things reach into the bake from this module**, as `coast` does for its beaches (all in `ecology()`, north
+   of the seam only, printed in the bake's log): `layers()` wrapped (the spurs' turf), `place_trees()` wrapped (the
+   second cast of pines), and `G["rock"]` raised on the talus (so the layers paint it as scree). The lead may fold
+   them into `perazim_bake.py` and delete `_wrap_layers`.
+
+**What the lead must do in phase 3** (in this order):
+
+1. `Tools/.venv/Scripts/python.exe Tools/redesign/pzassets_peaks.py` AFTER any run of `pzassets.py` (which still
+   holds the first long bridge and would write it over this one). Better: take `SM_RD_LongBridge` out of
+   `pzassets.KINDS`.
+2. `build_perazim.py`: `PZ_PROPS += ["SM_RD_PzSnow_A", "SM_RD_PzSnow_B", "SM_RD_PzSnowCap_W", "SM_RD_PzSnowCap_E"]`
+   (they are in the redesign json's props; the level step needs them in `/Game/Redesign/Meshes`). The two caps' glbs
+   are written by `perazim_bake.py` itself, so run the `props` step AFTER the bake, every time.
+3. `build_perazim.py`: `ROCK_TINT` default `(0.60, 0.46, 0.30)` (the concept's warm tan; the pictures were taken with
+   it, passed as a global; `perazim_peaks.ROCK_TINT` is not read by anything and may go).
+4. Nothing else: the untagged bake takes this module as it is. The long bridge's uasset in
+   `Content/Redesign/Meshes` is this one already.
+5. Judge with `peaks`' cameras too (`C:\Dev\SR-batch-1211\peaks_work\pk_probe.py` lists them).
+
+**Open points** (requests; none blocks integration):
+
+- `perazim_bake.tunnel_roofs` draws a dark slab (`quarry_back`) up to the height of the rock beside the tunnel; with
+  this module's cap it is 4 m at most, but it is still a dark panel over each portal. Rock facing over it would be
+  better.
+- `perazim_bake.facing_all` leaves faces within 4 m of a bridge's line bare. The long bridge's abutments cover it;
+  the plank bridges have none.
+- The bake's `stand` lets no tree grow within about 2.5 m of a tall wall; the ledges under 5 m wide stay bare.
+- `perazim_bake.snow_caps` (the slabs on level tops from about 95 m) is kept under the mantle: it gives the patches
+  below the cap's edge. If the lead wants one snow only, drop it and lower `snow_cap`'s `share`.
+- The peaks' heights (decision 2).
+- The scratch content (`Content/Maps/Scratch`, `/Game/Redesign/Perazim_peaks`, `/Game/UE59/Perazim_peaks`,
+  `SourceArt/Redesign/Perazim_peaks`, `SourceArt/perazim_peaks*`, `Saved/Perazim_peaks`) is not committed and may be
+  deleted after phase 3.
 
 ## Coast: status
 
