@@ -1,5 +1,8 @@
 # UE 5.9 trial: migration, groundwork and audit
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 Date: 2026-12-02. Branch `ue59` (worktree `C:\Dev\SRW-ue59`, made from `windows` at `13dd9177`). The owner's brief is
 `Integration-Plan.md` beside this file; the look to aim for is `References/UE59/valley_reference.png`.
 

@@ -13,7 +13,7 @@ Level `/Game/Maps/L_Valley`, map key `valley` (MenuOrder 80). The old maps and t
 | The level | `Tools/ue59/build_valley.py` (in the 5.9 editor) | Assets, terrain bake, the level. |
 | The forest | `Tools/ue59/valley_forest.py` | The PCG graph, then the bake into the level's `AVLForest`. |
 | The water | `Tools/ue59/valley_water.py` | The stream as a River of the Water plugin (`MODE='sheet'` goes back to the block sheet). |
-| All of it | `sh Tools/ue59/valley_rebuild.sh` (macOS, Git Bash), or `python Tools/ue59/valley_rebuild.py` | Plan, bake, level, forest, river: about 12 minutes with the editor open. One Python driver for both machines (the plan in `Tools/.venv`'s Python, the editor's part through `Tools/ue_py.py`); every step's result is checked and the first failure stops the run with a non-zero exit code (a PCG forest that does not appear within `--forest-timeout`, 420 s, stops it before the bake). The whole output is in `Saved/Logs/valley_rebuild.log`. `--no-plan`, `--no-forest` and a list of steps (`assets,terrain,level`) rebuild a part. |
+| All of it | `sh Tools/ue59/valley_rebuild.sh` (Git Bash on Windows), or `python Tools/ue59/valley_rebuild.py` | Plan, bake, level, forest, river: about 12 minutes with the editor open. One Python driver (the plan in `Tools/.venv`'s Python, the editor's part through `Tools/ue_py.py`); every step's result is checked and the first failure stops the run with a non-zero exit code (a PCG forest that does not appear within `--forest-timeout`, 420 s, stops it before the bake). The whole output is in `Saved/Logs/valley_rebuild.log`. `--no-plan`, `--no-forest` and a list of steps (`assets,terrain,level`) rebuild a part. |
 | Pictures | `python Tools/valley_shots.py [--compare] [--smoke] [names]` | From the game itself; `--compare` writes the hero view beside the reference. |
 
 ## The scale
@@ -137,9 +137,7 @@ was cut off by its hillside and now runs on into the mine's floor in a cutting.
   and checks each mesh after saving it (Nanite on, valid Nanite data, the fallback's LOD 0 = the source's triangle
   count), raising otherwise. The rebake of 4 Dec: 64 ground chunks (3,113,084 triangles) and 26 scenery meshes
   (3,778,932), 6,892,016 Nanite triangles for 6,892,016 source triangles; the two water sheets are not Nanite, on
-  purpose. The PC draws them as Nanite; the Mac's profile keeps `r.Nanite=0` and draws the fallback, every triangle
-  of it: measured at a verified 1920 x 1080 in the hero view on an M5 Pro, `r.Nanite 1` cost 1.6 ms of GPU
-  (31.2 against 32.7 fps, three back-to-back pairs; the README's *Performance*, "The Mac on the Valley").
+  purpose. Windows draws them as Nanite. Full collision fallbacks remain intact; historical Mac measurements are in git history at `03cc944f`.
 - **Lumen and Virtual Shadow Maps** as on every map; the sun's shadows reach 1.2 km.
 - **Water plugin** (the owner's later decision). The stream is a `WaterBodyRiver` along the plan's spline with its
   width, depth and flow a point. Findings on block terrain without a Landscape:

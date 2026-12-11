@@ -9,9 +9,8 @@ Does the code compile with MSVC on this PC? A source-only compile in a temporary
 Both targets by default: SovereignRealmsEditor and SovereignRealms (the game), Win64 Development. The whole output of
 each is in Saved\Logs\compile_check_<target>.log. Then Tools\check_stats.py (every troop, ship and building has its
 Stats card). Exit code 0 only when every target compiled and that check passed.
-This is the MSVC half of the gate before dev moves (AGENTS.md "Push to dev" step 3); the Clang half is
-Tools/mac/compile_check.sh on the Mac. The copy goes under $env:VL_CHECK_TMP, else the system's temporary folder.
-(Written on the Mac on 4 Dec 2026 as the mirror of compile_check.sh: not yet run on Windows.)
+This is the Windows compile gate before dev moves (AGENTS.md). The temporary copy goes under
+$env:VL_CHECK_TMP, else the system temporary directory.
 #>
 param(
     [string]$Rev = '',

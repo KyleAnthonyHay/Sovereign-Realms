@@ -8,7 +8,7 @@ and no CSV profiler). What it does:
      window of Width x Height: both sides are played by the computer, so the battle needs no hands
   2. takes off the frame cap and the background throttle for the measurement (t.MaxFPS 0, vl.Opt.IdleThrottle 0;
      the game's own default is 60 fps), waits Warmup seconds for the armies to meet
-  3. at each of three views (the same as Tools/mac/realmv2_perf.sh: base = the hero's camera, mountain = a free camera
+  3. at each of three views (base = the hero's camera, mountain = a free camera
      with the massif in view, overview = the postcard camera, the whole map) records Seconds of Unreal's CSV profiler
      (the numbers of `stat unit`: Frame, Game, Draw, GPU, RHIT) and logs vl.Perf and vl.Battle
   4. -ProfileGpu: a ProfileGPU capture of the overview into the log (the `stat gpu` breakdown)

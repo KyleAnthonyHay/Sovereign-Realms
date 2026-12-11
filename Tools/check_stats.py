@@ -8,7 +8,7 @@ The Stats screen (Settings > STATS, Source/SovereignRealms/VLHUDStats.cpp; READM
 ship and building, its picture a cell of the atlas SourceArt/UI/T_UI_CodexPortraits.png (Tools/codex_atlas.py's CELLS,
 in the order of the code's ECell), each cell a clean render (References/Clean, Tools/blender/render_clean.py). This
 reads the sources only (no editor, no build; the standard library) and is run by the compile checks
-(Tools/windows/compile_check.ps1, Tools/mac/compile_check.sh), so a unit added without its card stops dev moving.
+(Tools/windows/compile_check.ps1), so a unit added without its card stops dev moving.
 
 ERRORS (a card or a picture is missing)
   - a building kind (EVLBuilding, VLBattle.h) with no `Add(EVLBuilding::<Kind>` in VLHUDStats.cpp's Buildings()

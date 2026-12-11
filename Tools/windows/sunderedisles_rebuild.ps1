@@ -8,7 +8,7 @@ Rebuild the Sundered Isles (L_SunderedIsles) end to end (the editor open, not in
   level          only /Game/Maps/L_SunderedIsles from the sunderedisles.json that is there
 The route check (walking distances from each castle down to its harbour, the proof that the three lands are apart) needs scipy: it is
 measured with the tools' python first (Tools\.venv\Scripts\python.exe: numpy, scipy, pillow) and kept in sunderedisles.json by
-the Blender run. (No Mac counterpart yet: copy Tools/mac/realmv3_rebuild.sh the same way.)
+the Blender run.
 #>
 param([Parameter(Position = 0)][ValidateSet('', 'layout', 'blender', 'import', 'level')][string]$Mode = '')
 $ErrorActionPreference = 'Stop'

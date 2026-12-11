@@ -208,7 +208,7 @@ See *Known limits of stage one* in `TESTING.md`. In code terms the larger ones a
 
 ## Testing hooks
 
-- `Tools\windows\mp_test.ps1`, `Tools/mac/mp_test.py [--editor]`: host + joining game on one machine, driven through
+- `Tools\windows\mp_test.ps1 [-Editor]`: host + joining game on one machine, driven through
   their inboxes, compared step by step (`TESTING.md`, section 6).
 - `-VLInbox=<file>`: a game's own command inbox, so two games can run from one folder.
 - `Tools\windows\mp_test_rejoin.ps1`: the joining player leaves and rejoins its side, the host pauses (also while

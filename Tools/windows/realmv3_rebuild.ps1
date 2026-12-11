@@ -8,7 +8,7 @@ Rebuild Realm v3 (L_RealmV3) end to end (the editor open, not in PIE):
   level          only /Game/Maps/L_RealmV3 from the realmv3.json that is there
 The balance report (walking distances from each castle, the proof that the passes are the only way) needs scipy: it is
 measured with the tools' python first (Tools\.venv\Scripts\python.exe: numpy, scipy, pillow) and kept in realmv3.json by
-the Blender run. The counterpart of Tools/mac/realmv3_rebuild.sh.
+the Blender run.
 #>
 param([Parameter(Position = 0)][ValidateSet('', 'layout', 'blender', 'import', 'level')][string]$Mode = '')
 $ErrorActionPreference = 'Stop'

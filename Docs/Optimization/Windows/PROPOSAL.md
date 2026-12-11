@@ -1,5 +1,8 @@
 # Windows (Direct3D 12) port and optimization: what was done
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 Date: 2026-11-23. Target: Windows 10 / 11, 64-bit, a Direct3D 12 GPU with SM6 (the development machine: Ryzen 5 7600X
 6C/12T, 31 GB, Radeon RX 9070, Windows 11, Visual Studio 2026 / MSVC 14.52). The Mac's pass is
 `Docs/Optimization/AppleSilicon/PROPOSAL.md`; the cross-platform one is `Docs/Optimization/PLAN.md`. The same rules

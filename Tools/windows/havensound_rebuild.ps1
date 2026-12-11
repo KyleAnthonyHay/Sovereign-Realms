@@ -8,7 +8,7 @@ Rebuild Haven Sound (L_HavenSound) end to end (the editor open, not in PIE):
   level          only /Game/Maps/L_HavenSound from the havensound.json that is there
 The route check (walking distances from each castle to its mines, harbour and cove, the proof that the five lands are apart) needs scipy: it is
 measured with the tools' python first (Tools\.venv\Scripts\python.exe: numpy, scipy, pillow) and kept in havensound.json by
-the Blender run. (No Mac counterpart yet: copy Tools/mac/realmv3_rebuild.sh the same way.) After the level is built its harbours are
+the Blender run. After the level is built its harbours are
 dressed (Tools/ue/dress_harbours.py: finger piers, the plank walk, goods, the rowing boat).
 #>
 param([Parameter(Position = 0)][ValidateSet('', 'layout', 'blender', 'import', 'level')][string]$Mode = '')

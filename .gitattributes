@@ -1,4 +1,4 @@
-# Normalize shared text across Windows and macOS.
+# Normalize repository text across tools and checkouts.
 * text=auto eol=lf
 # Scripts keep the line endings their interpreter wants, on either OS: sh fails on a CRLF script, cmd.exe misreads
 # an LF one, and Windows PowerShell is happiest with CRLF.

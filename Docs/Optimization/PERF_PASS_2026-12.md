@@ -1,5 +1,8 @@
 # Sovereign Realms — UE 5.9 Performance Pass (2026-12)
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 **Branch:** `ue59` (`C:\Dev\SRW-ue59`)  
 **Baseline commit:** `0e807a55`  
 **Hardware:** AMD Ryzen 5 7600X (6C/12T), AMD Radeon RX 9070 GRE (12 GB VRAM), 31 GB RAM, Windows 11  

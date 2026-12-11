@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Valley V2 (Lanternwick Falls, /Game/Maps/L_ValleyV2) from scratch: plan, bake, level, forest. The 5.9 editor must
-be open on the project with its Python bridge answering (Windows: Tools\windows\editor.ps1 start; macOS:
-sh Tools/mac/editor.sh start).
+be open on the project with its Python bridge answering (Tools/windows/editor.ps1 start).
 
     python Tools/ue59/valley2_rebuild.py [steps] [--no-plan] [--no-forest]
 

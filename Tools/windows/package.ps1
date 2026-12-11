@@ -5,7 +5,7 @@ Package a standalone Windows build:  powershell -ExecutionPolicy Bypass -File To
   Shipping (the default)   the build to play: no console, no log, no test hooks (the command inbox Saved\VLCommands.txt
                            and vl.Record are compiled out), no debug files
   Development              for tests: the ~ console, the log, the command inbox; bigger
-The same steps as Tools/mac/package.sh: build + cook + stage + pak, the log in Saved\package.log, then the staged
+build + cook + stage + pak, the log in Saved\package.log, then the staged
 folder copied to Builds\Windows. Nothing for debugging stays in that folder: the .pdb files are moved
 beside it, to Builds\Windows\Symbols\<config> (keep them: a crash dump of this build is read with them), and the staging
 manifests are dropped. Only Direct3D 12 / SM6 shaders are cooked (Config\Windows\WindowsEngine.ini).

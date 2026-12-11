@@ -1,5 +1,8 @@
 # Windows PC optimization audit (Fable 5.2)
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 Date: 2026-11-23, branch `windows-support` at `bc883c7`. A read-only audit; the evidence is the code in
 `Source/SovereignRealms`, the engine source in `UE_5.8/Engine/Source`, and the captures in `Saved/Perf/1080p` and
 `Saved/Perf/1440p` (every CSV column, the `ProfileGPU` tables in `game.log`, the log's timestamps). Gains are estimates

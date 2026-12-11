@@ -3,7 +3,6 @@ Record a motion preview in a running PIE session (see README, "Motion previews")
   powershell -ExecutionPolicy Bypass -File Tools\windows\rec.ps1 <name> <frames> "<frame> <console command>" ...
 The frames (30 a second of game time, whatever the real frame rate) land in Saved\Screenshots\VL\<name>_NNN.png;
 each "<frame> <command>" runs when the recording reaches that frame. Waits until the last frame is written.
-The counterpart of Tools/mac/rec.sh.
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)][string]$Name,

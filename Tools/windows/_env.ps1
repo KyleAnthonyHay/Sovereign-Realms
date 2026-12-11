@@ -1,5 +1,5 @@
 # Shared by the scripts in Tools/windows (dot-source it:  . "$PSScriptRoot\_env.ps1").
-# Where things are on this machine, said the same way as Tools/vl_env.py and Tools/mac/*.sh:
+# Where things are on this machine, resolved like Tools/vl_env.py:
 #   the engine    the launcher's install of the project's release, and no other: the .uproject's EngineAssociation
 #                 ("5.9"), from the registry or C:\Program Files\Epic Games\UE_<version>, whose
 #                 Engine\Build\Build.version must say that release. Not installed: the script stops with the reason

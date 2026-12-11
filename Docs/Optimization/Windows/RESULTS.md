@@ -1,5 +1,8 @@
 # Windows optimization pass: results
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 Date: 2026-11-23, branch `windows-support`, commits `dfd874f` (batch 0) to `832abd4`. Plan: `PLAN.md`; audits:
 `findings_fable52_pc.md`, `findings_gemini4neon.md`; the first measurements: `BASELINE.md`.
 

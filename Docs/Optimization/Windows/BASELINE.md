@@ -1,5 +1,8 @@
 # Windows baseline (before any Windows-specific optimization pass)
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 Date: 2026-11-23, branch `windows-support`. What the game does on this PC as it is built today, measured so that the
 next pass has something to compare with. The settings in `Config/Windows/` at this commit are part of the baseline
 (Direct3D 12 / SM6 only, `r.TranslucencyLightingVolume=0`, PSO precaching on).

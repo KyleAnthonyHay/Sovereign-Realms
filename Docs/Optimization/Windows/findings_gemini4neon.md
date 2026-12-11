@@ -1,5 +1,8 @@
 # Sovereign Realms — Windows PC Performance Optimization Audit (`GN`)
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 ## Executive Summary
 
 Sovereign Realms on Windows (Ryzen 5 7600X, RX 9070 GRE 12 GB, DX12/SM6, UE 5.8.4) is **100% Game-Thread bound** across all six baseline captures (`15.5–25.1 ms` mean GT vs `4.1–16.1 ms` RT and `6.8–12.0 ms` GPU), with severe `p99` frame-pacing spikes (`49.7–62.2 ms` periodic, `196–240 ms` max).

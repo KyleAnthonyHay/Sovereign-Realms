@@ -1,5 +1,8 @@
 # Sovereign Realms — Unreal Engine integration plan
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 Date: December 2, 2026
 Status: proposed implementation brief (the owner's, written with another assistant); not yet an applied project change.
 

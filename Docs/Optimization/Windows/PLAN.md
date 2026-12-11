@@ -1,5 +1,8 @@
 # Windows PC optimization: merged plan
 
+> Historical record: Mac support was retired on 11 Dec 2026. Mac build/testing requirements and
+> references to removed Mac tools below are superseded by `AGENTS.md` and the README. Shared Windows findings remain applicable.
+
 Sources:
 - `findings_fable52_pc.md` (FP-xx, Fable 5.2)
 - `findings_gemini4neon.md` (GN-xx, Gemini 4 Neon)

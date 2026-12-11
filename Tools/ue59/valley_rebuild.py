@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The Valley from scratch: plan, bake, level, forest, river. The 5.9 editor must be open on the project with its
-Python bridge answering (macOS: sh Tools/mac/editor.sh start; Windows: Tools\\windows\\editor.ps1 start).
+Python bridge answering (Tools\\windows\\editor.ps1 start).
 
     python Tools/ue59/valley_rebuild.py [steps] [--forest-timeout 420] [--no-plan] [--no-forest]
-    sh Tools/ue59/valley_rebuild.sh [...]                    (the same, from sh on macOS and Git Bash on Windows)
+    sh Tools/ue59/valley_rebuild.sh [...]                    (the same, from Git Bash on Windows)
 
     steps              build_valley.py's STEPS without 'forest', comma separated (default assets,terrain,level)
     --forest-timeout   seconds the PCG graph may take to show its trees before the run is given up (default 420)

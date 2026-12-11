@@ -10,18 +10,14 @@ at commit `8d5aa621` (for example `git show 8d5aa621:Docs/UI.md`). "The first dr
 
 ## Unreal Engine 5.9 (the main line since 3 Dec 2026)
 
-The project is on **Unreal Engine 5.9** on both machines: `dev` was fast-forwarded to the PC's `ue59` on 3 Dec 2026
-and the Mac moved to 5.9 on 4 Dec 2026. The PC's working branch is `ue59` (worktree `C:\Dev\SRW-ue59`), the Mac's is
-`mac`; they meet in `dev` (*Development workflow* below, `AGENTS.md`). `main` is still the old 5.8 line until the
-owner promotes `dev`. The old `windows` branch and `C:\Dev\SovereignRealms` are the 5.8 archive: nothing is built,
-committed or opened there any more, and an asset saved by 5.9 cannot be opened by 5.8.
+The project is **Windows only, Unreal Engine 5.9**. The working branch is `ue59` in
+`C:\Dev\SRW-ue59`, `dev` is integration and `main` is production. The owner retired Mac support
+and requested promotion of the 5.9 line on 11 Dec 2026. The `windows` branch and
+`C:\Dev\SovereignRealms` are the UE 5.8 archive: do not build, save assets or develop there with 5.9.
+Assets saved in 5.9 cannot be opened by 5.8.
 
-`Docs/UE59/Integration-Plan.md` is the owner's plan, `Docs/UE59/AUDIT.md` what the move to 5.9 did, measured and
-recommended, `Docs/UE59/VALLEY.md` the new world built on it.
-
-> *Historical (2 Dec 2026, superseded on 3 Dec 2026).* 5.9 began as a trial on a branch of its own, with the rule
-> "never merge it into `windows`, `dev` or `main`; the Mac and every other branch stay on 5.8". That rule ended when
-> the owner made 5.9 the main line. The commands below are still how the PC builds and runs it.
+`Docs/UE59/Integration-Plan.md` and `Docs/UE59/AUDIT.md` retain the original migration plan and findings.
+Their historical Mac requirements are superseded by `AGENTS.md` and this workflow.
 
 - **Build:** `Build.bat SovereignRealmsEditor Win64 Development -Project=<this checkout>\SovereignRealms.uproject`
   from `C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles`. On the shared PC, use the lock script
@@ -43,7 +39,7 @@ recommended, `Docs/UE59/VALLEY.md` the new world built on it.
 | --- | --- |
 | `SovereignRealms.uproject` | the Unreal project (UE 5.9) |
 | `Source/SovereignRealms` | all the game code (`VL*` classes; see *How it is made* and the sections after it) |
-| `Config/` | engine and game settings; `Config/Mac/` holds the Mac-only ones |
+| `Config/` | engine and game settings; Windows overrides in `Config/Windows/` |
 | `Content/` | the Unreal assets (Git LFS): maps in `Content/Maps`, everything else in `Content/Voxel` |
 | `SourceArt/` | what the assets are made from: generated meshes (only their `.json` specs are in git), textures, sounds, UI art, map plans |
 | `Tools/` | build, test and import scripts (`Tools/blender` makes the art, `Tools/ue` runs inside the editor) |
@@ -52,43 +48,36 @@ recommended, `Docs/UE59/VALLEY.md` the new world built on it.
 
 ## Getting started
 
-Install on each machine:
+Install on the Windows PC:
 
-- **Git** and **Git LFS** (`git lfs install` once). Every `.uasset`, `.umap`, image, mesh and sound is in LFS. Without
-  LFS a clone holds small pointer files in their place and the project will not open. GitHub's LFS storage and
-  bandwidth quota is limited, and the account has run out of it before, so check the quota if a push or pull of LFS
-  files fails.
-- **Unreal Engine 5.9**, the same patch release on both machines (5.9.0 at the time of writing).
-- **macOS**: Xcode (for the C++ build). **Windows**: Visual Studio 2022 with the "Game development with C++" workload.
-- Optional, only for regenerating art: **Blender** (the scripts look for `/Applications/Blender.app`) and Python 3 for
-  the offline tools, in a virtual environment at `Tools/.venv`:
+- **Git and Git LFS** (`git lfs install` once). Assets use LFS; a clone without the real LFS files will not open.
+  If an LFS upload/download fails, check its reported quota before retrying.
+- **Unreal Engine 5.9** from Epic Games Launcher (5.9.0 for this project).
+- **Visual Studio** with *Game development with C++* and a Windows SDK (the current PC uses MSVC 14.52).
+- Optional for art regeneration: **Blender** and **Python 3**, then:
 
-  ```sh
-  python3 -m venv Tools/.venv                                   # Windows: py -3 -m venv Tools\.venv
-  Tools/.venv/bin/python -m pip install -r Tools/requirements.txt  # Windows: Tools\.venv\Scripts\python ...
+  ```powershell
+  py -3 -m venv Tools\.venv
+  Tools\.venv\Scripts\python.exe -m pip install -r Tools/requirements.txt
   ```
 
-Clone and open:
-
-```sh
+```powershell
 git clone git@github.com:KyleAnthonyHay/Sovereign-Realms.git
 cd Sovereign-Realms
-git lfs pull                     # usually done by the clone already; makes sure every LFS file is real
-git checkout dev
+git lfs pull
+git checkout ue59
 ```
 
-- **macOS**: `sh Tools/mac/editor.sh build` compiles the editor and `sh Tools/mac/editor.sh start` opens the project (or
-  double-click `SovereignRealms.uproject`). `sh Tools/mac/package.sh` makes the playable app,
-  `Builds/Mac/SovereignRealms.app` (`sh Tools/mac/package.sh Development`: `Builds/Mac/SovereignRealms-Development.app`).
-  The engine is expected at `/Users/Shared/Epic Games/UnrealInstall/UE_<version>`, the version being the `.uproject`'s
-  `EngineAssociation` (5.9), and it must be that release; set `UE_ROOT` to use another install on purpose.
-- **Windows**: right-click `SovereignRealms.uproject` > *Generate Visual Studio project files*, then open the project
-  (it offers to compile the module on first launch) or build `SovereignRealms.sln` (Development Editor, Win64).
-  Package from the editor (*Platforms > Windows > Package Project*) or with
-  `RunUAT.bat BuildCookRun -project=<path>\SovereignRealms.uproject -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak`.
-  The `Tools/*.sh` scripts and the Blender pipeline are written for macOS. The game itself has no Mac-only code
-  outside `#if PLATFORM_MAC` blocks and `Config/Mac`, but the Windows build has not been tried yet: check it on the
-  first setup.
+Right-click `SovereignRealms.uproject` > *Generate Visual Studio project files*, or use
+`Tools\windows\Editor.bat`. On this PC build and package through the shared lock:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SR-batch-1201\sr_build59.ps1 -Root C:\Dev\SRW-ue59
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Dev\SR-batch-1201\sr_build59.ps1 -Root C:\Dev\SRW-pkg -Package Shipping
+```
+
+Keep test packaging in a separate detached checkout when the installed build must stay untouched.
+That checkout needs the ignored `Source/SovereignRealms/VLOnlineKeys.h` for online play (`Docs/Multiplayer/ONLINE.md`).
 
 Generated files stay out of git (`.gitignore`): `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/`,
 `Builds/`, the generated meshes `SourceArt/Meshes/*.gltf|bin`, the soundtrack's source `.wav` files and the files the
@@ -96,63 +85,26 @@ packager rewrites on every run (`Build/*/FileOpenOrder/`, `*.PackageVersionCount
 
 ## Development workflow
 
-One developer, two machines. Each machine has its own working branch, `dev` is where the two meet, and `main` is
-production.
+One developer, one Windows PC. Work on `ue59` or a scoped task branch from it. `dev` is integration;
+`main` is production. Agents follow the full procedures in `AGENTS.md` (`CLAUDE.md` loads it).
 
-Coding agents follow this through `AGENTS.md` (`CLAUDE.md` loads it). Saying "push to dev", "sync with dev" or
-"promote to main" is enough. The agent works out which machine it is on and checks `dev` for the other machine's
-work before pushing, and it never touches the other machine's branch.
+| Branch | Purpose |
+| --- | --- |
+| `ue59` | Day-to-day UE 5.9 work in `C:\Dev\SRW-ue59`; published backup `origin/ue59`. |
+| Task branches | Scoped work, integrated only after testing. |
+| `dev` | Integration; fast-forward to the tested candidate. |
+| `main` | Production; fast-forward from tested `dev` only on explicit promotion. |
+| `windows` | Historical 5.8 archive; no current development. |
 
-| Branch | Lives | Purpose |
-| --- | --- | --- |
-| `mac` | on the Mac (pushing it is optional) | day-to-day work on the Mac |
-| `ue59` | on the Windows PC (worktree `C:\Dev\SRW-ue59`; also on GitHub) | day-to-day work on Windows, since UE 5.9 |
-| `windows` | archive | the PC's branch of the UE 5.8 days: not used any more |
-| `dev` | on GitHub, shared | integration and testing: everything from both machines meets here |
-| `main` | on GitHub | production: only a `dev` commit that passed on both macOS and Windows |
-
-The working branches are created once per machine and kept: `mac` on the Mac, `ue59` on the PC. The procedures
-themselves, step by step and with their failure cases, are in `AGENTS.md` (*Sync with dev*, *Push to dev*, *Promote to
-main*); this is the summary. `dev` and `main` only ever move by fast-forward: no merge is made on them.
-
-1. **Before working on either machine**, bring in the other machine's work: merge the latest `origin/dev` into this
-   machine's branch (the merge commit, if one is needed, is made on the working branch).
-
-   ```sh
-   git checkout mac                           # ue59 on the PC
-   git fetch origin && git merge origin/dev
-   ```
-
-2. **Work and commit on the working branch** (`mac` or `ue59`), never directly on `dev` or `main`.
-3. **When it is ready for integration and testing**: sync as in step 1, compile, and check that the commit compiles
-   with **both** compilers when code or config changed (Clang on the Mac, MSVC on the PC: `sh Tools/mac/compile_check.sh
-   --rev <commit>`, `Tools\windows\compile_check.ps1 -Rev <commit>`; `AGENTS.md`, *Push to dev* step 3). Then move `dev`
-   up to the working branch, fast-forward only, and push it, so the other machine can pull it.
-
-   ```sh
-   git checkout dev
-   git merge --ff-only origin/dev
-   git merge --ff-only mac                    # ue59 on the PC; if it refuses: back to step 1, never a plain merge here
-   git push origin dev
-   git checkout mac
-   ```
-
-4. **Fixes go the same way**, on whichever platform they are made: commit on that machine's branch, fast-forward `dev`
-   to it, push `dev`. The other machine picks them up at step 1.
-5. **Backups** (optional): `git push -u origin mac` (or `ue59`) keeps work that is not merged yet on GitHub too. It
-   is also how a candidate commit reaches the other machine's compiler before `dev` moves (step 3).
-6. **Promoting `dev` to `main`**: test the same, latest `dev` commit on both macOS and Windows (compare
-   `git rev-parse --short dev` on both machines). If anything else is merged into `dev` meanwhile (a fix found during
-   testing, say), that is a new commit, so test again on both. Then fast-forward `main` to exactly that commit:
-
-   ```sh
-   git checkout main && git pull --ff-only origin main
-   git merge --ff-only dev && git push origin main
-   git checkout mac
-   ```
-
-   `--ff-only` makes sure `main` gets the commit that was tested and not a new merge commit. If it refuses, `main`
-   has something `dev` does not: merge `main` into `dev` first, then test that commit on both machines.
+1. Reset only the stale shared index (`git reset -q`), inspect status and preserve unrelated pending work.
+2. Fetch and merge new `origin/dev` work into the working branch before integrating. Resolve and test there.
+3. Compile Development and Shipping on Windows when source/config changes, run `Tools/check_stats.py` and the
+   affected smoke checks. For performance changes compare identical fixed-preset scenes over three runs.
+4. Fast-forward `dev` to that tested commit and push `origin/dev`; return to `ue59`. Never create integration
+   merge commits directly on `dev`, rewrite pushed history or force-push. Stop on a rejected push.
+5. Only when requested, fast-forward `main` to the tested `origin/dev` commit and push `origin/main`.
+   If main has unique commits, integrate them on a working branch and test before promotion.
+6. Fast-forward `ue59` after task integration and publish it when requested. No Mac or second compiler gate remains.
 
 ## Levels
 
@@ -312,43 +264,24 @@ bridge, team 0's, has one).
 
 ## Platforms
 
-The game is made on a Mac (Apple Silicon) and also builds and runs on Windows. One project, one engine version on
-both: **Unreal 5.9** (`EngineAssociation` in `SovereignRealms.uproject`). An asset saved by a newer editor cannot be
-opened by an older one, so no machine saves assets from another engine version; the scripts say so when the engine
-they find is not 5.9 (building and packaging with a newer engine is harmless: cooking saves nothing in `Content`).
+The supported target is **Windows 10 / 11, 64-bit**, Direct3D 12 / SM6, Unreal Engine 5.9.
+The engine is resolved from the launcher's registry entry or `C:\Program Files\Epic Games\UE_5.9`;
+`UE_ROOT` selects an intentional comparison install. Do not save assets with a different engine release.
 
-| | macOS (Apple Silicon) | Windows 10 / 11 (64-bit) |
-| --- | --- | --- |
-| Needs | Unreal 5.9, Xcode; for the art tools Blender and `python3` (`Tools/.venv` for numpy / scipy / Pillow) | Unreal 5.9 (Epic launcher), Visual Studio 2022 or later with *Game development with C++*, git with git-lfs; a Direct3D 12 GPU. For the art tools Blender and Python 3 (without one on the `PATH`, the Windows scripts use the engine's own) |
-| Engine found at | `/Users/Shared/Epic Games/UnrealInstall/UE_<EngineAssociation>` (`UE_5.9`), whose `Build.version` must say 5.9; nothing else is tried. `$UE_ROOT` replaces it for a comparison on another engine | the launcher's 5.9 (the registry, else `C:\Program Files\Epic Games\UE_5.9`), whose `Build.version` must say 5.9; no newer install is picked. `%UE_ROOT%` replaces it for a comparison |
-| Open the editor | `sh Tools/mac/editor.sh rebuild` (build the editor target, start it), or open `SovereignRealms.uproject` | double-click `Tools\windows\Editor.bat` (`editor.ps1`: builds `SovereignRealmsEditor Win64 Development`, then opens the project), or open `SovereignRealms.uproject` |
-| Package | `sh Tools/mac/package.sh [Shipping or Development]` | double-click `Tools\windows\Package.bat`, or `powershell -ExecutionPolicy Bypass -File Tools\windows\package.ps1 [Shipping or Development]` |
-| The build lands in | `Builds/Mac/SovereignRealms.app` (`Development`: `Builds/Mac/SovereignRealms-Development.app`; the old build is replaced only once the new one is complete) | `Builds\Windows\SovereignRealms\SovereignRealms.exe` (the whole folder is the game; `Development` lands in `Builds\Windows\SovereignRealms-Development`; the symbols of each beside them in `Builds\Windows\Symbols`) |
-| Packaging log | `Saved/package.log` | `Saved\package.log` |
-| Renderer | Metal, SM6 shaders alone (`Config/Mac/`) | Direct3D 12, SM6 shaders alone, no Direct3D 11 fallback (`Config/Windows/`) |
+- Editor: `Tools\windows\Editor.bat` or `Tools\windows\editor.ps1`.
+- Package: the shared lock with `-Package Shipping` or `-Package Development`. The package is in
+  `Builds\Windows\SovereignRealms` (Development: `SovereignRealms-Development`), log `Saved\package.log`,
+  symbols beside it under `Builds\Windows\Symbols`.
+- Tools: `Tools/windows/` contains PowerShell build, capture, multiplayer and rebuild drivers.
+  `Tools/*.py`, `Tools/ue/` and `Tools/blender/` are shared Python tools; `Tools/vl_env.py` resolves local paths.
+  Generic Python/Blender generators are retained. Mac-specific wrappers, config and signing resources were retired.
+- Performance history: `Docs/Optimization/Windows/`; current battle benchmarks: `Tools/perf_bench_ue59.py`.
 
-Where the tools are:
+**Display settings.** The game starts in borderless full screen at the desktop's resolution
+(`Config/Windows/WindowsGameUserSettings.ini`). Settings provide Display mode, Resolution and VSync.
+An exclusive mode asks "Keep this display mode?" and reverts after 15 seconds without confirmation.
+F11 / Alt+Enter toggle full screen and save the player's choice.
 
-- `Tools/mac/*.sh`: the Mac's shell scripts (the editor's lifecycle, packaging, the levels' rebuilds, `rec.sh`,
-  `realmv2_perf.sh`, `blender_build_all.sh`).
-- `Tools/windows/`: their PowerShell counterparts, `package.ps1`, `editor.ps1` (`open` / `quit` / `build` / `start` /
-  `rebuild`), `rec.ps1` and `realmv2_perf.ps1`, with `Package.bat` and `Editor.bat` to double-click; and
-  `perf_capture.ps1`, which measures the packaged Development build in a battle that plays itself. The levels'
-  rebuilds (`*_rebuild.sh`, `blender_build_all.sh`) have no Windows counterpart: the art is authored on the Mac.
-- `Tools/*.py`, `Tools/ue/`, `Tools/blender/`: Python, the same files on both (`Tools/vl_env.py` finds the engine, the
-  editor's log and Blender on either). Where this README writes `python3 Tools/...`, Windows says `python Tools\...`.
-
-On Windows the keys are the same; the Mac's **Option** key is **Alt** (the game's own hints say Alt there), and Cmd is
-Ctrl. What was done for Windows performance: `Docs/Optimization/Windows/PROPOSAL.md`; what the game measures on a
-Windows PC today: `Docs/Optimization/Windows/BASELINE.md`.
-
-**Display settings.** The Mac starts in a window (16:9, at most 1600 x 900) and its Settings have one **Window** row
-(Windowed / Full screen). Windows starts in **borderless full screen at the desktop's own resolution**
-(`Config/Windows/WindowsGameUserSettings.ini`; an install from before is moved there once, `[SovereignRealms.Video]
-FullscreenByDefault`), and its Settings have **Display mode** (Windowed / Borderless / Full screen, the exclusive
-kind), **Resolution** (the display's own modes in exclusive full screen, the usual sizes up to the desktop in a window,
-the desktop's size shown in borderless) and **VSync**; an exclusive mode asks "Keep this display mode?" and goes back
-after 15 s without an answer. F11 / Alt+Enter toggle full screen on both, and the choice is saved however it was made.
 The Windows game is DPI-aware (`bAllowHighDPIInGameMode` in `Config/Windows/WindowsEngine.ini`): it draws in the
 monitor's real pixels (3840 x 2160 on a 4K display at 175 %, where it used to be told 2194 x 1234), the HUD keeps its
 size on the screen (it is laid out from the view's height), and the 3D picture is the engine's automatic share of the
@@ -362,8 +295,7 @@ settings (`Saved\HUDShots`).
 
 ## Play
 
-- Packaged game: `Builds/Mac/SovereignRealms.app` (first time: right-click > Open), or on Windows
-  `Builds\Windows\SovereignRealms\SovereignRealms.exe`.
+- Packaged game:   `Builds\Windows\SovereignRealms\SovereignRealms.exe`.
 - Or open `SovereignRealms.uproject` and press Play.
 
 **The loading screen's runner** (`VLLoadingScreen.*`, `VLRunnerOverlay.*`, `VLRunnerGdi.inl`, `VLLoadingArt.inl`; the
@@ -394,7 +326,7 @@ The log says how it went: `runner overlay: down after ... worst ... ms, ... over
 warm-up ...` (the runner's own frame times, phase by phase), the long game frames it covered, and the longest game
 frame in the two seconds after the hand-off. `-VLNoOverlay` (or `-unattended`, as the tools' scripts run the game)
 brings back the older screen: the movie player's Slate runner, which plays by itself while LoadMap blocks and waits
-for Enter with the world not yet ticking (the Mac has only that one). `-VLOverlayAnyFocus` reads the keys whatever window has the
+for Enter with the world not yet ticking. `-VLOverlayAnyFocus` reads the keys whatever window has the
 focus (a test injecting keys while some other window keeps it).
 
 On Windows the runner is there **from the double click**: the packaged folder's `SovereignRealms.exe` is a small launcher
@@ -748,7 +680,7 @@ each actually takes). A single-player game runs none of this.
 It is the conventional Unreal set-up: **the host's computer runs the match** (every rule, the whole battle), units
 replicate with the engine's replicated movement, the joining player's hero is predicted by its CharacterMovementComponent, buildings travel as a fast array
 on the game state, and every order function sends itself to the host from the joining game. What is replicated and
-how, and the rules chosen: `Docs/Multiplayer/DESIGN.md`. How to test it on the PC and the Mac, the known limits and
+how, and the rules chosen: `Docs/Multiplayer/DESIGN.md`. How to test it on Windows, the known limits and
 the next steps: `Docs/Multiplayer/TESTING.md`.
 
 **Over the internet** (2026-11-28): **HOST ONLINE** shows a six-character code, the other player types it under Join.
@@ -781,7 +713,7 @@ Epic Online Services only connects the two games (and relays their traffic when 
   also while the other player is away. The joining player's screen shows the menu titled *Host paused the game*
   (Settings, Leave, Quit ...); a player rejoining a paused match comes in paused.
 
-`Tools\windows\mp_test.ps1` (PC) and `Tools/mac/mp_test.py` (Mac) play a scripted match with two games on one machine and compare what each holds (join,
+`Tools\windows\mp_test.ps1` play a scripted match with two games on one machine and compare what each holds (join,
 state, move, fight, build, hero, end, leave). Console: `vl.Host <map>`, `vl.Join <address>`, `vl.Leave`, `vl.Net`,
 `vl.NetDump <name>`, `vl.NetPause [1|0]` (the host); command line: `-VLHost=<map>`, `-VLJoin=<address>`,
 `-VLInbox=<file>` (a game's own command inbox, so two games can run from one folder), `-VLPlayerId=<text>` (tests: two
@@ -992,7 +924,7 @@ Everything is generated by scripts, so any change can be rebuilt end to end.
 | Step | Command | Writes |
 | --- | --- | --- |
 | Pixel textures | `Tools/.venv/bin/python Tools/blender/voxtex.py` | `SourceArt/Textures/T_Vox_*.png` |
-| All assets + terrain + layout | `sh Tools/mac/blender_build_all.sh` | `SourceArt/Meshes/*.gltf`, `SourceArt/layout.json` |
+| All assets + terrain + layout | Run the generators in `Tools/blender/assets/` with Blender; import through `Tools/ue/import_assets.py` | `SourceArt/Meshes/*.gltf`, `SourceArt/layout.json` |
 | Import into Unreal (editor open) | `python3 Tools/ue_py.py Tools/ue/import_assets.py` | `/Game/Voxel/...` |
 | Step sounds from the recordings | `Tools/.venv/bin/python Tools/audio/slice_steps.py` | `SourceArt/Audio/S_Step_<Surface>_<n>.wav` |
 | Import the sounds (editor open) | `python3 Tools/ue_py.py Tools/ue/import_audio.py` | `/Game/Voxel/Audio` |
@@ -1004,20 +936,20 @@ Everything is generated by scripts, so any change can be rebuilt end to end.
 | Flatlands plan + ground | `Blender -b --factory-startup --python Tools/blender/assets/flatlands.py` | `SourceArt/flatlands.json`, `SM_Flat_*`, `SM_FlatPond` |
 | Flatlands level | `python3 Tools/ue_py.py Tools/ue/build_flatlands.py` | `/Game/Maps/L_Flatlands` |
 | Realm: ground, water, sea, backdrop, barriers, plan | `Blender -b --factory-startup --python Tools/blender/assets/realm_terrain.py -- --no-render` | `SM_RealmGround_*`, `SM_RealmWater`, `SM_RealmSea`, `SM_RealmBackdrop`, `SM_RealmBarrier`, `SourceArt/realm.json` |
-| Tall trees: their further levels of detail | `sh Tools/mac/realm_rebuild.sh trees` (`assets/tree_lods.py`, import, `Tools/ue/tree_lods.py`; again after importing the trees again) | `SM_Tree2_*_Leaves_L1`, `_Leaves_L2`, `_Trunk_L2`; LOD 1, 2 of `SM_Tree2_*` |
+| Tall trees: further LODs | Blender: `Tools/blender/assets/tree_lods.py`; import, then `python Tools/ue_py.py Tools/ue/tree_lods.py` | `SM_Tree2_*` LODs |
 | Units' and buildings' far levels of detail | `Blender -b --factory-startup --python Tools/blender/assets/voxel_lods.py`, then `python3 Tools/ue_py.py Tools/ue/voxel_lods.py 900` (again after importing a building again; `import_king.py` does it for its parts) | LOD 1 / 2 of `SM_KingB_*`, `SM_<Troop>_*`, LOD 1 of `SM_Castle`, `SM_BarracksYard`, ... |
 | Realm level (after importing those meshes) | `python3 Tools/ue_py.py Tools/ue/build_realm.py` | `/Game/Maps/L_Realm` |
-| Realm, all of the above | `sh Tools/mac/realm_rebuild.sh` (`layout`: only the plan changed) | |
+| Realm | `Tools/blender/realm_layout.py`, `Tools/blender/assets/realm_terrain.py`, import, then `Tools/ue/build_realm.py` through `Tools/ue_py.py` | `/Game/Maps/L_Realm` |
 | Highlands: ground, water, sea, backdrop, barriers, plan | `Blender -b --factory-startup --python Tools/blender/assets/highland_terrain.py -- --no-render` (`--only backdrop,sea` for some of them) | `SM_HighlandGround_*`, `SM_HighlandWater`, `SM_HighlandSea`, `SM_HighlandBackdrop`, `SM_HighlandBarrier`, `SourceArt/highland.json` |
-| Highlands, everything (import and level too) | `sh Tools/mac/highland_rebuild.sh` (`layout`: only the plan changed; `blender`: no editor) | `/Game/Maps/L_Highlands` |
+| Highlands | `Tools/blender/highland_layout.py`, `Tools/blender/assets/highland_terrain.py`, import, then `Tools/ue/build_highland.py` through `Tools/ue_py.py` | `/Game/Maps/L_Highlands` |
 | Realm v2: ground, water, backdrop, barriers, plan | `Blender -b --factory-startup --python Tools/blender/assets/realmv2_terrain.py -- --no-render` (`--only ground,water,backdrop,barrier` for some of them) | `SM_RealmV2Ground_*`, `SM_RealmV2Water`, `SM_RealmV2Backdrop`, `SM_RealmV2Barrier`, `SourceArt/realmv2.json` |
-| Realm v2: the ruins | `sh Tools/mac/realmv2_rebuild.sh ruins` (`assets/ruins.py`, import) | `SM_Ruin_Arch`, `SM_Ruin_Pillar_A/B/C`, `SM_Ruin_Block` |
+| Realm v2: ruins | Blender: `Tools/blender/assets/ruins.py`, then import | `SM_Ruin_*` |
 | Stonebridge Vale, everything (plan, bridge, ground, streams, sea, barriers, import, level) | `powershell -ExecutionPolicy Bypass -File Tools\windows\stonebridgevale_rebuild.ps1` (`layout`: only the plan changed; `blender`: no editor; `import`; `level`) | `SM_StonebridgeGround_*`, `SM_StonebridgeWater`, `SM_StonebridgeSea`, `SM_StonebridgeBarrier`, `SM_StoneBridge`, `SM_NeutralBanner`, `SourceArt/stonebridgevale.json`, `/Game/Maps/L_StonebridgeVale` |
-| Realm v3, everything (plan, ground, ramps' sheet, sea, barriers, import, level) | `powershell -ExecutionPolicy Bypass -File Tools\windows\realmv3_rebuild.ps1` or `sh Tools/mac/realmv3_rebuild.sh` (`layout`: only the plan changed; `blender`: no editor) | `SM_RealmV3Ground_*`, `SM_RealmV3Ramps`, `SM_RealmV3Sea`, `SM_RealmV3Barrier`, `SourceArt/realmv3.json`, `/Game/Maps/L_RealmV3` |
-| Realm v2, everything (import and level too) | `sh Tools/mac/realmv2_rebuild.sh` (`layout`: only the plan changed; `blender`: no editor) | `/Game/Maps/L_RealmV2` |
+| Realm v3, everything (plan, ground, ramps' sheet, sea, barriers, import, level) | `powershell -ExecutionPolicy Bypass -File Tools\windows\realmv3_rebuild.ps1` (`layout`: only the plan changed; `blender`: no editor) | `SM_RealmV3Ground_*`, `SM_RealmV3Ramps`, `SM_RealmV3Sea`, `SM_RealmV3Barrier`, `SourceArt/realmv3.json`, `/Game/Maps/L_RealmV3` |
+| Realm v2 | `Tools/blender/realmv2_layout.py`, `Tools/blender/assets/realmv2_terrain.py`, import, then `Tools/ue/build_realmv2.py` through `Tools/ue_py.py` | `/Game/Maps/L_RealmV2` |
 | Building renders | `Blender -b --factory-startup --python Tools/blender/render_buildings.py [-- NAME ... LINEUP]` | `References/Buildings/*.png` |
 | Clean PNGs of every unit, structure and ship (transparent) | `Blender -b --factory-startup --python Tools/blender/render_clean.py [-- NAME ...]` (see *Clean PNGs of every unit and structure*) | `References/Clean/*.png`, `index.html` |
-| Package | `sh Tools/mac/package.sh` (Windows: `Tools\windows\Package.bat`) | `Builds/Mac/SovereignRealms.app` (`Builds\Windows\SovereignRealms\`) |
+| Package | Shared build lock, `-Package Shipping` | `Builds/Windows/SovereignRealms/` |
 
 - `Tools/blender/voxlib.py`: the voxel mesher (culled cube faces, baked corner shading, per-block colour variation,
   lamp positions from `glow` voxels). `voxkit.py`: shared roofs, windows, lanterns, banners. `voxmats.py`: materials.
@@ -1050,8 +982,6 @@ image prompts. `References/Clean/index.html` shows them all with their names. On
 Windows (PowerShell, from the project's folder)
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --factory-startup --python Tools\blender\render_clean.py
 
-Mac
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python Tools/blender/render_clean.py
 ```
 
 - **One or a few**: add `-- King_David Castle` (the file names without `.png`), or a group: `-- units`,
@@ -1243,7 +1173,7 @@ the level. `Tools/.venv/bin/python Tools/blender/realm_layout.py --debug` draws 
 540 m square (the realm's 416 m and 30 % more each way, 1.7 times the ground), made the same way by its own scripts,
 written from the realm's: `Tools/blender/highland_layout.py` (the plan; `--debug` draws `Saved/highland_plan.png` and
 prints the balance table), `highland_cam.py`, `assets/highland_terrain.py`, `Tools/ue/build_highland.py`,
-`Tools/mac/highland_rebuild.sh`, `Tools/highland_test.py`. In the New Game menu as "Highlands" (map 3 of `AVLHUD`;
+`Tools/highland_test.py`. In the New Game menu as "Highlands" (map 3 of `AVLHUD`;
 `vl.Map highlands`); the realm is still the default. It carries the realm's contract (the tags, `TeamStart:0/1`,
 `Rally:0/1`, the PlayerStart; `SourceArt/highland.json` with `teams`, `markers`, `balance`, `meadows`, `buildable`).
 
@@ -1323,7 +1253,7 @@ and the scale `visual_inspiration.png`, `scale_and_clouds.png`, `terrain_pockets
 scripts, written from the highlands': `Tools/blender/realmv2_layout.py` (the plan; `--debug` draws
 `Saved/realmv2_plan.png` and prints the balance table), `realmv2_cam.py`, `assets/realmv2_terrain.py`,
 `assets/ruins.py`, `assets/ports.py`, `Tools/ue/build_realmv2.py`, `Tools/ue/realmv2_lods.py`,
-`Tools/mac/realmv2_rebuild.sh`, `Tools/realmv2_test.py`, `Tools/mac/realmv2_perf.sh`. In the New Game menu as "Realm v2"
+`Tools/realmv2_test.py`. In the New Game menu as "Realm v2"
 (map 0 of `AVLHUD`; `vl.Map realmv2`). The level is fixed; the scripts are the tool that makes it (everything is
 seeded). It carries the realm's contract (the tags, `TeamStart:0/1`, `Rally:0/1`, the PlayerStart;
 `SourceArt/realmv2.json` with `teams`, `markers`, `balance`, `buildable`, `sky`).
@@ -1407,7 +1337,7 @@ seeded). It carries the realm's contract (the tags, `TeamStart:0/1`, `Rally:0/1`
   LOD 2. Water 0.43 M (its undersides left out), the sea 937 faces, the barrier's walls. Forest (`TREES`): 3621 trees
   (A 12, B 12, C 231, D 3366; 339 of them the wild woods of the mountain's benches and the rock plateaus): 45.7 M faces
   if all were near, 17.4 M at LOD 1, 3.8 M at LOD 2; 14 760 plants; the sky 574 cubes; the path grid 1280 x 1280 cells.
-  Measured (`sh Tools/mac/realmv2_perf.sh`: PIE in the editor, a match running, GPU ms; M5 Pro): before the LODs (the
+  Measured (historical Mac capture at `03cc944f`: PIE in the editor, a match running, GPU ms; M5 Pro): before the LODs (the
   valley with its backdrop) at the base 26.5, the mountain in view 24.1 (its base pass 10.3), the whole map 59.1; with
   them 19.0 / 20.8 (base pass 5.3) / 25.7; the island as it is now 18.3 / 21.1 / 25.0. `L_Realm` measured the same
   way in the same session: 18.1 at its base, 23.2 over the whole map. (The realm's 15.5 ms is a packaged build's
@@ -1438,8 +1368,8 @@ minimap and the ship's chart all follow), after `References/RealmV3/`: `concept_
 concept), and `PLAN.md` (the design: sizes, elevations, every coordinate, how it answers the brief). Made by Realm v2's pipeline, copied: `Tools/blender/realmv3_layout.py`
 (the plan; `--debug` draws `Saved/realmv3_plan.png`, `--balance` prints the routes), `realmv3_cam.py`,
 `assets/realmv3_terrain.py`, `Tools/ue/build_realmv3.py`, `Tools/ue/realmv3_lods.py`,
-`Tools/windows/realmv3_rebuild.ps1` / `Tools/mac/realmv3_rebuild.sh`, `Tools/realmv3_test.py`,
-`Tools/realmv3_shots.py`, `Tools/windows/realmv3_perf.ps1` / `Tools/mac/realmv3_perf.sh`. In the New Game menu as
+`Tools/windows/realmv3_rebuild.ps1`, `Tools/realmv3_test.py`,
+`Tools/realmv3_shots.py`, `Tools/windows/realmv3_perf.ps1`. In the New Game menu as
 "Realm v3" (map 5 of `AVLHUD`; `vl.Map realmv3`).
 
 - **The map.** Point-symmetric about its middle: the player's plateau in the south-east, the enemy's in the
@@ -2461,7 +2391,7 @@ it runs at now; see *Performance > Graphics*), **Window** (Windowed / Full scree
 (applied when the slider is let go); GAMEPLAY: **Fog of war**; CAMERA: **Camera angle** (V), **Mouse sensitivity** (L),
 **Invert look** (I), **First-person view** (Wide / Medium). Gone from the menu: the render scale, dynamic resolution and the frame-rate limit (60 fps): Smart and the presets set them, and they stay
 console commands for development (`vl.Gfx.Scale`, `vl.Gfx.DynRes`, `vl.Gfx.FrameCap`). **Every setting is kept across launches** in
-`GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `Atmosphere`, `SoundEffects` (0..1, new keys of 2026-12-11), `MusicV2` (a new key:
+`GameUserSettings.ini` (`Saved/Config/Windows/` packaged): `[SovereignRealms.Audio] MasterVolume`, `Atmosphere`, `SoundEffects` (0..1, new keys of 2026-12-11), `MusicV2` (a new key:
 the old `Music` could hold the 0 of the days it was off by default), `MusicMode` (`Auto` or `Select`), `MusicSong` (the
 song's asset name, `S_Music_<n>`; the old `MusicTrack` is read once in their place), `[SovereignRealms.Interface] Scale`, the folding
 panels `PlatoonsOpen`, `HeroCardOpen`, `SelectionFolded`, `DevPanelOpen` (all closed, the selection open, until changed),
@@ -3925,7 +3855,7 @@ Console commands for testing (in the game's console, or `Tools/pie.py run "<cmd>
 | `vl.StepLog 0\|1` | log the step sounds (see *Sounds*) |
 | `vl.Record Name Frames [Fps]`, `vl.At Frame <cmd>` | save a frame sequence at a fixed time step, running commands at given frames |
 
-Motion previews: with PIE running, `sh Tools/mac/rec.sh <name> <frames> "<frame> <command>" ...` records
+Motion previews: with PIE running, `Tools\windows\rec.ps1 <name> <frames> "<frame> <command>" ...` records
 `Saved/Screenshots/VL/<name>_NNN.png` (30 frames a second of game time whatever the real frame rate), and
 `Tools/.venv/bin/python Tools/sheet.py gif|strip|sheet ...` turns them into a GIF or a contact sheet. The ones made
 for this pass are in `Saved/Previews/KingDavid/`.
@@ -4399,73 +4329,15 @@ on 2026-11-23: `git show 8d5aa621:VoxelLab/Docs/Optimization/PLAN.md`).
   the HUD and the commander instead of scanning every actor.
 - **Load**: the path grid samples its rows in parallel (Realm 1.06 s -> 0.18 s, Highlands 1.96 s -> 0.30 s); the
   placement ghost reuses its ground samples per cell; a building laid among trees rebuilds the grid once.
-- **Apple Silicon pass** (merged 2026-11-21 from `t3/apple-silicon-optimization`; its proposal and patches are in
-  history at `8d5aa621:VoxelLab/Docs/Optimization/AppleSilicon/`): `Config/Mac/MacDeviceProfiles.ini` (runtime `r.Nanite=0`, which no mesh here uses, so the forced depth
-  prepass goes; `r.TranslucencyLightingVolume=0`, our two translucent materials being unlit; VSM pool 2048 pages),
-  `r.DBuffer=False`, `r.MegaLights.Supported=False`, no ray-tracing shaders, Metal 3.0, stripped metallibs, PSO
-  precaching for METAL_SM6, a 256 MB streaming pool, arm64-only builds, Shipping ThinLTO; P/E-core worker sizing
-  (`vl.Opt.MacWorkers`: 4 -> 12 workers on an M5 Pro, packaged only) and user-interactive QoS on the game, render and
-  RHI threads (`vl.Opt.MacQoS`); a 40 fps frame-rate choice and dynamic resolution (Off / 60 / 40 / 30 fps, a Settings row until 2026-12-09,
-  `vl.Gfx.DynRes`); packaged only: 30 fps in menus and 15 fps while the window is not in front (`vl.Opt.IdleThrottle`),
-  40 fps under Serious heat or Low Power Mode and 30 fps + dynamic resolution under Critical heat (`vl.Opt.ThermalGuard`).
-  The branch's `r.Lumen.Reflections.MaxRoughnessToTrace=0.55` was left out: the engine's default here is 0.4, so it
-  would trace more surfaces, not fewer. Measured (packaged Development, L_Realm, Hard, AI against AI, overview 0.45,
-  10 min each, M5 Pro on mains, window uncapped): before 61.8 fps (GPU 15.5 ms, game thread 1.6 ms), after 61.3 fps
-  (GPU 15.7, 1.6): the same within the battles' variation; the runtime GPU settings flipped in one scene: within
-  0.2 ms. No thermal or performance warning in either run, no drift beyond the battle growing. Content 861 -> 806 MB.
-- **The Mac on UE 5.9** (4 Dec 2026, `dev` at `01a304df` merged into `mac`). The Apple Silicon pass above carries over
-  unchanged: 5.9's Mac defaults are still Metal 2.4, SM5 + SM6, universal binaries and ray tracing on
-  (`BaseEngine.ini`), and `GMetalResourcePurgeOnDelete` still starts at 1, so every line of `Config/Mac/MacEngine.ini`
-  still does its work, and the `RHI_RAYTRACING=1` of the two `Target.cs` files is still needed with the installed
-  engine. `Config/Mac/MacDeviceProfiles.ini` gained one line pair on 4 Dec 2026 (the fog grid, below), and
-  `r.TranslucencyLightingVolume=0`, said with the same value in the Mac's and the Windows profile, moved to
-  `Config/DefaultEngine.ini`.
-- **The Mac on the Valley: Nanite and the GPU levers, measured** (4 Dec 2026, M5 Pro). Two corrections first.
-  *The Valley's meshes had no Nanite:* `Tools/ue59/build_valley.py` set `enable_nanite`, but in 5.9 the bake options
-  carry a whole `nanite_settings` struct whose `enabled` defaults to False and is what the new mesh gets, so all 64
-  ground chunks and 26 scenery meshes were saved with `NaniteEnabled=False`. Fixed and rebaked: 90 meshes with valid
-  Nanite data, 6,892,016 Nanite triangles for 6,892,016 source triangles, the fallback asked to be every triangle
-  (what the Mac draws with `r.Nanite=0`, and the collision). The bake now checks this for each mesh and fails
-  otherwise. *The published baseline was not 1920 x 1080:* the window was asked for at 1920 x 1080, but this MacBook's
-  desktop is 1736 x 1133 points and the engine shrank the window to 1447 x 1085 (72 % of the pixels); the summary
-  repeated the request. So the first numbers (35.8 fps at the hero view, 54.1 at the overview's angle, and the
-  Nanite A/B "31.7 against 32.5 fps: no difference") were at 1447 x 1085 and compared two runs without Nanite: they
-  are withdrawn. `Tools/perf_game.py` now reads each capture's real back buffer from its CSV, prints requested and
-  observed, marks a mismatch and exits 3; `--highdpi` counts the window in the display's real pixels so that
-  1920 x 1080 fits a Retina desktop; and a command-line size is no longer replaced by the Mac's first-run window
-  rule (`AVLGameMode::BeginPlay`, as Windows always did).
+- **Mac support retired (11 Dec 2026).** Mac-only rendering profiles, build targets, thread QoS, thermal
+  handling and package resources are removed. Historical Apple Silicon measurements remain in git history at
+  `03cc944f`; the shared Windows rendering and performance work stays in place, including Nanite collision fallbacks.
 
-  The numbers, all at a **verified 1920 x 1080** (`python3 Tools/perf_game.py valley --highdpi`, the editor binary
-  `-game`, Hard against Hard, the same hero camera; `Saved/Perf/mac59_nanite`, `mac59_levers`, `mac59_after`):
-
-  | View | | fps | Frame ms | GPU ms | Game ms |
-  |---|---|---:|---:|---:|---:|
-  | Hero | before (r.Nanite 0, fog grid 8 px / 128) | 33.6 | 29.8 | 29.2 | 2.4 |
-  | Hero | after (fog grid 16 px / 64) | 34.7 | 28.8 | 28.3 | 2.4 |
-  | Overview's angle | before | 55.3 | 18.1 | 17.4 | 2.6 |
-  | Overview's angle | after | 57.6 | 17.4 | 16.8 | 2.3 |
-
-  (Two runs of one battle never agree to better than about a millisecond, so the levers were measured as pairs
-  instead: at the hero view, the setting off for 20 s and on for 20 s back to back, three pairs each, the battle
-  running; `--ab`, `--ab-repeat 3`. The battle and the time of day move on between items, which is why the "off"
-  column differs from row to row; only a row's own two columns are compared.)
-
-  | Lever (hero view, 3 off/on pairs of 20 s) | off: fps / GPU ms | on: fps / GPU ms | GPU | Taken? |
-  |---|---:|---:|---:|---|
-  | `r.Nanite 1` (the Valley's 90 Nanite meshes drawn as Nanite) | 32.7 / 28.9 | 31.2 / 30.5 | +1.6 ms | No: `r.Nanite=0` stays, the fallback is the full mesh |
-  | VSM bias `r.Shadow.Virtual.ResolutionLodBiasDirectional` and `...DirectionalMoving` -1.5 -> -0.5 | 32.7 / 29.9 | 32.7 / 30.0 | +0.1 ms | No: nothing won |
-  | Fog grid `r.VolumetricFog.GridPixelSize=16`, `GridSizeZ=64` (from 8 / 128) | 29.9 / 33.1 | 31.9 / 30.8 | **-2.3 ms** | **Yes** (Mac profile): faster in all three pairs, the haze the same in a matched pair of pictures |
-  | `r.Lumen.Reflections.DownsampleFactor 2` | 32.7 / 29.9 | 32.4 / 30.2 | +0.2 ms | No: nothing won |
-  | `vl.Gfx.DynRes 2` (25 ms budget) | 31.5 / 31.2 | 38.5 / 25.4 | -5.8 ms | Not as a default: it renders 50-73 % of the automatic resolution (a softer picture). It stays `vl.Gfx.DynRes` (a Settings row until 2026-12-09), and is the lever when 40 fps matters more |
-
-  The virtual shadow map's "Non-Nanite Marking Job Queue overflow" warning is still logged once on the Valley with
-  `r.Nanite=0` (the terrain is then non-Nanite geometry by choice); the shadow bias did not change the frame time, so
-  it is left. The Valley stays bound by the GPU on the Mac (game thread 2.4 ms).
 - **Music** is not loaded at all while its setting is 0; above 0 one song at a time is loaded in the background.
-- **Packaging**: `sh Tools/mac/package.sh` builds Shipping (no console, no log, no command inbox, symbols stripped);
-  `sh Tools/mac/package.sh Development` for tests (on Windows `Tools\windows\package.ps1`, the same two builds: see
-  *Platforms*). Only Metal SM6 shaders are cooked (`Config/Mac/MacEngine.ini`), on Windows only Direct3D 12 SM6
-  (`Config/Windows/WindowsEngine.ini`); the NNE plugins are off; the old `SM_King_*`, `SM_KingA_*`, `SM_KingB_*` (in Meshes), `SM_KingT_*` meshes are never cooked.
+- **Packaging:** the shared lock with `-Package Shipping` makes the release build (no console, log or command
+  inbox); `-Package Development` is for testing. Only Direct3D 12 SM6 shaders are cooked
+  (`Config/Windows/WindowsEngine.ini`); NNE plugins stay off and legacy king meshes are not cooked.
+
 - **Switches** for comparing old and new paths in one session (all default to the new path):
   `vl.Opt.RigBatch`, `vl.Opt.RigLOD`, `vl.Opt.RigPixelError`, `vl.Opt.RigFarDist`, `vl.Opt.RigCullMargin`,
   `vl.Opt.UnitDepth`, `vl.Opt.UnitDepthFar`, `vl.Opt.UnitGI`, `vl.RigStats 1`, `vl.RigCheck`, `vl.Opt.Smooth`, `vl.Opt.RigHoldPx`, `vl.SmoothProbe`, `vl.SmoothBench`; `vl.Opt.Registry`,

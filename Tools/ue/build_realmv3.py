@@ -2,7 +2,7 @@
 assets/realmv3_terrain.py): the fourth battle map, with the town's light and look (run inside the editor, not during
 PIE). Written from Realm v2's builder; the level is made the same way and carries the same contract:
 
-    python Tools/ue_py.py Tools/ue/build_realmv3.py     (Tools/windows/realmv3_rebuild.ps1 / Tools/mac/realmv3_rebuild.sh do everything)
+    python Tools/ue_py.py Tools/ue/build_realmv3.py     (Tools/windows/realmv3_rebuild.ps1 do everything)
 
 Import first (editor open): the ground tiles in SourceArt/Meshes/realmv3_tiles.json, SM_RealmV3Ramps, SM_RealmV3Sea,
 SM_RealmV3Barrier.

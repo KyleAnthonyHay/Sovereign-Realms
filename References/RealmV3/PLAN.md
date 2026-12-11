@@ -205,9 +205,9 @@ port's stair, the plateau's two ways in, both on the level ground (the tower rul
 - `Tools/blender/realmv3_cam.py`: the postcard camera. `Tools/blender/assets/realmv3_terrain.py`: the ground tiles
   with their far levels, the ramps' sheet, the sea, the barrier and its lid.
 - `Tools/ue/build_realmv3.py`: the level. `Tools/ue/realmv3_lods.py`: the ground's levels of detail.
-- `Tools/windows/realmv3_rebuild.ps1` (and `Tools/mac/realmv3_rebuild.sh`): everything, end to end.
+- `Tools/windows/realmv3_rebuild.ps1`: everything, end to end.
 - `Tools/realmv3_test.py`: the PIE checks. `Tools/realmv3_shots.py`: the screenshots.
-  `Tools/windows/realmv3_perf.ps1` (and `Tools/mac/realmv3_perf.sh`): the frame times at three views.
+  `Tools/windows/realmv3_perf.ps1`: the frame times at three views.
 - The game: map 5 of `AVLHUD` (New Game shows it third, after Realm v2), `vl.Map realmv3`, `realmv3.json` for the
   AI's markers, `MapsToCook`. The overview's furthest zoom (de76f37) takes its distance from the path grid's bounds,
   so it frames this island as it does the others.

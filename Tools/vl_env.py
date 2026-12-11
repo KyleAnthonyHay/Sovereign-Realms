@@ -15,7 +15,7 @@
     editor_log()        the editor's log of this project
     blender_binary()    $BLENDER if set, else the platform's usual place
 
-The shell side says the same thing: Tools/mac/_env.sh (UE_ROOT, BLENDER) and Tools/windows/_env.ps1.
+The shell side says the same thing: Tools/windows/_env.ps1.
 `python Tools/vl_env.py` prints what was found.
 """
 import glob

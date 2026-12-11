@@ -6,7 +6,6 @@ The editor on Windows:  powershell -ExecutionPolicy Bypass -File Tools\windows\e
   build                build SovereignRealmsEditor (the editor must be closed); the log in Saved\build_editor.log
   start                open the project and wait for the editor's MCP server (port 8000) and the Python bridge
   rebuild              quit + build + start
-The counterpart of Tools/mac/editor.sh. The engine: the installed release of the .uproject's EngineAssociation (5.9),
 exactly, or $env:UE_ROOT for a comparison on another engine (Tools\windows\_env.ps1). An editor of another version
 than the project's is not opened unless -AllowEngineMismatch is given: saving an asset from a newer editor makes it
 unreadable to the project's own version (the Mac's).
