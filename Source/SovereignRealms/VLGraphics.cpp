@@ -36,9 +36,6 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UnrealClient.h"
-#if PLATFORM_MAC
-#import <Foundation/NSProcessInfo.h>
-#endif
 
 int32 UVLGraphics::GraphicsMode = UVLGraphics::ModeSmart;
 int32 UVLGraphics::Quality = UVLGraphics::High;
@@ -153,8 +150,6 @@ namespace
 	FString DynMinStart;
 	FString DynMaxStart;
 
-	TAutoConsoleVariable<int32> CVarThermalGuard(TEXT("vl.Opt.ThermalGuard"), 1,
-		TEXT("1: on macOS, cap frame rate (and engage dynamic resolution under Critical heat) when Low Power Mode or Serious/Critical thermal state is reported. 0: off."));
 	TAutoConsoleVariable<int32> CVarIdleThrottle(TEXT("vl.Opt.IdleThrottle"), 1,
 		TEXT("1: lower the frame-rate cap in menus (30 fps) and while unfocused (15 fps) to cut laptop heat and battery draw. 0: off."));
 
@@ -462,8 +457,7 @@ namespace
 			}
 			bHardware = true;
 			Adapter = GRHIAdapterName;
-			// (Apple silicon's GPU is "integrated" too, and no weak one: on the Mac only its memory counts)
-			bIntegrated = GRHIDeviceIsIntegrated && !PLATFORM_MAC;
+			bIntegrated = GRHIDeviceIsIntegrated;
 			FTextureMemoryStats Stats;
 			RHIGetTextureMemoryStats(Stats);
 			int64 Bytes = Stats.GetTotalDeviceWorkingMemory();
@@ -875,7 +869,7 @@ void UVLGraphics::SetMenuThrottle(UWorld* World, bool bInMenu)
 		bMenuThrottle = bInMenu;
 		if (UVLGraphics* Self = World ? World->GetSubsystem<UVLGraphics>() : nullptr)
 		{
-			Self->UpdateThermalAndFrameCap(false);
+			Self->UpdateFrameCap(false);
 		}
 	}
 }
@@ -1049,7 +1043,7 @@ void UVLGraphics::ApplyToWorld()
 		}
 	}
 	UpdateScreenPercentage(true);
-	UpdateThermalAndFrameCap(true);
+	UpdateFrameCap(true);
 }
 
 void UVLGraphics::UpdateScreenPercentage(bool bForce)
@@ -1064,9 +1058,7 @@ void UVLGraphics::UpdateScreenPercentage(bool bForce)
 	{
 		ViewSize = GEngine->GameViewport->Viewport->GetSizeXY();
 	}
-	// Engage Dyn30 automatically only under Critical macOS thermal state when ThermalGuard is enabled.
-	const bool bThermalDyn = !GIsEditor && CVarThermalGuard.GetValueOnGameThread() != 0 && ThermalLevel >= 3;
-	const int32 EffectiveDyn = DynamicRes != DynOff ? DynamicRes : (bThermalDyn ? Dyn30 : DynOff);
+	const int32 EffectiveDyn = DynamicRes;
 	if (EffectiveDyn != DynOff && DynOpModeVar && DynBudgetVar && DynMinVar && DynMaxVar)
 	{
 		if (ViewSize.X <= 0 || ViewSize.Y <= 0)
@@ -1126,27 +1118,9 @@ void UVLGraphics::UpdateScreenPercentage(bool bForce)
 	}
 }
 
-void UVLGraphics::UpdateThermalAndFrameCap(bool bForce)
+void UVLGraphics::UpdateFrameCap(bool bForce)
 {
 	CaptureVars();
-#if PLATFORM_MAC
-	if (!GIsEditor && CVarThermalGuard.GetValueOnGameThread() != 0)
-	{
-		@autoreleasepool
-		{
-			NSProcessInfo* Info = [NSProcessInfo processInfo];
-			const int32 NewThermal = static_cast<int32>([Info thermalState]);
-			const bool NewLowPower = [Info isLowPowerModeEnabled] ? true : false;
-			if (NewThermal != ThermalLevel || NewLowPower != bLowPowerMode)
-			{
-				ThermalLevel = NewThermal;
-				bLowPowerMode = NewLowPower;
-				UE_LOG(LogSovereignRealms, Log, TEXT("graphics: macOS thermal=%d lowPower=%d"), ThermalLevel, bLowPowerMode ? 1 : 0);
-				UpdateScreenPercentage(true);
-			}
-		}
-	}
-#endif
 	if (!MaxFpsVar)
 	{
 		return;
@@ -1173,17 +1147,6 @@ void UVLGraphics::UpdateThermalAndFrameCap(bool bForce)
 			else if (bMenuThrottle)
 			{
 				LimitTo(30);
-			}
-		}
-		if (CVarThermalGuard.GetValueOnGameThread() != 0)
-		{
-			if (ThermalLevel >= 3)
-			{
-				LimitTo(30);
-			}
-			else if (ThermalLevel >= 2 || bLowPowerMode)
-			{
-				LimitTo(40);
 			}
 		}
 	}
@@ -1265,11 +1228,11 @@ void UVLGraphics::Tick(float DeltaTime)
 			UpdateLightInteractions(World);
 		}
 	}
-	ThermalCheckIn -= DeltaTime;
-	if (ThermalCheckIn <= 0.f)
+	FrameCapCheckIn -= DeltaTime;
+	if (FrameCapCheckIn <= 0.f)
 	{
-		ThermalCheckIn = 2.f;
-		UpdateThermalAndFrameCap(false);
+		FrameCapCheckIn = 2.f;
+		UpdateFrameCap(false);
 	}
 	WindowCheckIn -= DeltaTime;
 	if (WindowCheckIn <= 0.f)
@@ -1400,7 +1363,7 @@ namespace
 	}
 
 	/** The window to come back to from full screen: the one it was ([SovereignRealms.Video] WindowX / WindowY); none:
-	 *  16:9, 85% of the desktop (on the Mac at most 1600 x 900, as ever). */
+	 *  16:9, 85% of the desktop. */
 	FIntPoint WindowedSize()
 	{
 		FIntPoint Res(0, 0);
@@ -1663,7 +1626,7 @@ void UVLGraphics::CycleDisplayMode()
 #if PLATFORM_WINDOWS
 	const int32 NumModes = 3;
 #else
-	const int32 NumModes = 2;       // (no exclusive full screen: the Mac's full screen is the borderless one)
+	const int32 NumModes = 2;
 #endif
 	SetDisplay((FMath::Clamp(GetDisplayMode(), 0, NumModes - 1) + 1) % NumModes, FIntPoint::ZeroValue);
 }

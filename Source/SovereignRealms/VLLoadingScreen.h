@@ -36,7 +36,7 @@
  * the game's, on a thread of its own), so nothing the game does while it loads can stop it: it is up from the moment a
  * map change starts until the new world has warmed up behind it (its first frames, streaming, PSOs) and runs smoothly,
  * then "PRESS ENTER TO PLAY" (a single player match), then it fades out over the live world. The movie player's
- * screen above is what -VLNoOverlay, -unattended and the Mac get. README, "The loading screen's runner".
+ * screen above is what -VLNoOverlay and -unattended get. README, "The loading screen's runner".
  */
 namespace VLLoadingScreen
 {

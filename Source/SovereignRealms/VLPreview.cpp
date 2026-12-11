@@ -412,7 +412,7 @@ void UVLPreview::ReadInput(APlayerController* PC, float Dt)
 	float Pinch = 0.f, Twist = 0.f;
 	if (AVLPlayerController* VPC = Cast<AVLPlayerController>(PC))
 	{
-		VPC->TakeGestures(Pad, Pinch, Twist);       // (the Mac trackpad)
+		VPC->TakeGestures(Pad, Pinch, Twist);       // (pointer gestures)
 	}
 	float F = Axis(EKeys::W, EKeys::Up, EKeys::S, EKeys::Down);
 	float Rt = Axis(EKeys::D, EKeys::Right, EKeys::A, EKeys::Left);

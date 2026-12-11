@@ -316,7 +316,7 @@ void UVLOnline::SignIn(TFunction<void(bool bOk, const FString& Why)> Done)
 	const EOS_HConnect Connect = EOS_Platform_GetConnectInterface(*State->Platform);
 	EOS_Connect_CreateDeviceIdOptions DeviceOptions = {};
 	DeviceOptions.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;
-	DeviceOptions.DeviceModel = PLATFORM_MAC ? "Mac" : "PC";
+	DeviceOptions.DeviceModel = "PC";
 	EOS_Connect_CreateDeviceId(Connect, &DeviceOptions, TVLCall<EOS_Connect_CreateDeviceIdCallbackInfo>::Make([Weak, Connect, Finish](const EOS_Connect_CreateDeviceIdCallbackInfo& Device)
 	{
 		// (made now, or made on an earlier day: either way there is one)

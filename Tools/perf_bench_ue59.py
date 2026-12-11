@@ -395,7 +395,7 @@ SCENARIOS = {
         "setup_cmds": [
             "vl.AIForce 1 off",
             "vl.Fog 1",
-            "vl.DayNight time 0.5",
+            "vl.Time noon",
             "vl.Time scale 0",
             # Spawn reinforcements on both sides of the west river ford (-13700, 8600) .. (-10800, 7400)
             "vl.SpawnTeam Swordsman 0 -15800 10600 35 -35",
@@ -460,7 +460,7 @@ SCENARIOS = {
         "setup_cmds": [
             "vl.AIForce 1 off",
             "vl.Fog 1",
-            "vl.DayNight time 0.5",
+            "vl.Time noon",
             "vl.Time scale 0",
             # The fight at the town's east edge, where the crest's road comes in (metres x 100, Unreal's Y = -north)
             "vl.SpawnTeam Swordsman 0 -17600 4000 35 -10",
@@ -541,7 +541,7 @@ SCENARIOS = {
         "setup_cmds": [
             "vl.AIForce 1 off",
             "vl.Fog 1",
-            "vl.DayNight time 0.5",
+            "vl.Time noon",
             "vl.Time scale 0",
             # Start troop ship patrolling the bay for FluidNinja Sea simulation
             "vl.Ship #0 patrol -16500 17500",
@@ -623,7 +623,7 @@ SCENARIOS = {
         "setup_cmds": [
             "vl.AIForce 1 off",
             "vl.Fog 1",
-            "vl.DayNight time 0.5",
+            "vl.Time noon",
             "vl.Time scale 0",
         ],
         "views": [
@@ -665,7 +665,6 @@ def run_map(map_key, args, out_dir):
             "t.MaxFPS 0",
             "r.VSync 0",
             "vl.Opt.IdleThrottle 0",
-            "vl.Opt.ThermalGuard 0",
             "vl.Menu 0",
             "stat rhi",
         ]

@@ -43,11 +43,7 @@ namespace
 		{ TEXT("LMB"), TEXT("Select a unit or a building") },
 		{ TEXT("Shift + LMB"), TEXT("Add to / remove from the selection") },
 		{ TEXT("LMB drag"), TEXT("Box-select units") },
-#if PLATFORM_MAC
-		{ TEXT("Alt / Option + LMB"), TEXT("All of that kind in view") },
-#else
 		{ VL_ALT_KEY TEXT(" + LMB"), TEXT("All of that kind in view") },
-#endif
 		{ TEXT("Enter / double-click"), TEXT("Take control of the unit (the hero view)") },
 		{ TEXT("Space"), TEXT("Centre the view on the selection") },
 		{ TEXT("Builders / Spy (top bar)"), TEXT("Their list: click one to go to it, twice to play it; hover marks it. Double click the chip: play the Spy (or the Builder selected)") },
@@ -59,11 +55,7 @@ namespace
 		{ TEXT("Shift (Builders)"), TEXT("Queue walks, builds, repairs, claims (Esc clears)") },
 		{ TEXT("LMB a dummy"), TEXT("The fighters attack it (Shift: at a run)") },
 		{ TEXT("A, then LMB"), TEXT("Attack-move: fight what you meet on the way") },
-#if PLATFORM_MAC
-		{ TEXT("Cmd + RMB"), TEXT("Attack ground: archers, catapults shoot there (never at your own)") },
-#else
 		{ TEXT("Ctrl + RMB"), TEXT("Attack ground: archers, catapults shoot there (never at your own)") },
-#endif
 		{ TEXT("S (tap)"), TEXT("Stop (to hold ground: the Hold stance, G)") },
 		{ VL_ALT_KEY TEXT(" (held)"), TEXT("Shows a button's card while the pointer is on it") },
 		{ TEXT("P, then LMB"), TEXT("Patrol there and back (Shift: more points)") },
@@ -73,16 +65,9 @@ namespace
 		{ TEXT("O / K K"), TEXT("The Spy roams / dismiss (press twice)") },
 		{ nullptr, TEXT("CAMERA") },
 		{ TEXT("WASD / Arrows"), TEXT("Pan (hold A or S: a tap is the order)") },
-#if PLATFORM_MAC
-		{ TEXT("Mouse wheel"), TEXT("Zoom (trackpad: pinch)") },
-#else
 		{ TEXT("Mouse wheel"), TEXT("Zoom") },
-#endif
 		{ TEXT("Q / E, RMB drag"), TEXT("Turn the view right / left (R: back; hero view: Home)") },
 		{ TEXT("V / N"), TEXT("First-person view (no troops chosen) / postcard") },
-#if PLATFORM_MAC
-		{ TEXT("Trackpad"), TEXT("Two fingers pan, twist turns, Ctrl+click = RMB") },       // (the Mac trackpad's gestures)
-#endif
 		{ TEXT("Minimap"), TEXT("LMB look there (drag), RMB send troops") },
 		{ TEXT("H"), TEXT("The map enlarged (also its corner sign); H / Esc close") },
 	};
@@ -97,11 +82,7 @@ namespace
 		{ TEXT("U"), TEXT("Upgrade the selected building") },
 		{ TEXT("T"), TEXT("Turn the selected building a quarter turn") },
 		{ TEXT("RMB a free mine"), TEXT("The selected Builders claim it (175 gold)") },
-#if PLATFORM_MAC
-		{ TEXT("Train"), TEXT("One recruit (Shift: 5, Ctrl / Cmd: 10)") },
-#else
 		{ TEXT("Train"), TEXT("One recruit (Shift: 5, Ctrl: 10)") },
-#endif
 		{ TEXT("RMB"), TEXT("Rally point (Barracks or Range selected)") },
 		{ TEXT("RMB (a tower selected)"), TEXT("Attack ground: it shoots there (castle: Ctrl + RMB; or its card's button; S: stop)") },
 		{ TEXT("Ctrl + 1-6"), TEXT("Its recruits join that platoon (again: none)") },
@@ -581,11 +562,7 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	// Music: Atmosphere and Sound effects back 2026-12-11), the window, the size of the interface, the fog of war, the
 	// camera. Gone from here, kept as console variables: the render scale (vl.Gfx.Scale), dynamic resolution
 	// (vl.Gfx.DynRes), the frame-rate limit (60; vl.Gfx.FrameCap).
-#if PLATFORM_MAC
-	const int32 NumRows = 13;
-#else
-	const int32 NumRows = 14;       // (Display mode and Resolution where the Mac has its Window row)
-#endif
+	const int32 NumRows = 14;
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
 	const float TabsH = 50.f;       // (the Options / Stats tabs under the title)
@@ -782,18 +759,6 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	RY += RowH;
 	// the window (saved in GameUserSettings by UVLGraphics, as F11 / Alt+Enter and a dragged edge are; the editor's
 	// play window is the editor's own)
-#if PLATFORM_MAC
-	Label(TEXT("Window"));
-	if (!UVLGraphics::CanChangeWindow())
-	{
-		Choice(VLId::Setting + 11, FString(TEXT("Editor window")), nullptr);
-	}
-	else if (Segments(6, { TEXT("Windowed"), TEXT("Full screen") }, UVLGraphics::IsFullscreen() ? 1 : 0) != INDEX_NONE)
-	{
-		UVLGraphics::ToggleFullscreen();
-	}
-	RY += RowH;
-#else
 	// Windows: the display mode (a window, borderless full screen at the desktop's size, exclusive full screen at a
 	// mode of the display's), the resolution and VSync. UVLGraphics makes the change in its next tick, never here in
 	// the draw. No size is passed: full screen takes the display's native resolution, and a window out of full screen
@@ -836,7 +801,6 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	}
 	RY += RowH;
 	// (no VSync row: it is always on, no tearing; user request 2026-11-23. UVLGraphics::OnWorldBeginPlay)
-#endif
 	// Interface scale: applied when the slider is let go, so the panel does not resize under the cursor mid-drag.
 	Label(TEXT("Interface scale"));
 	Slider(SliderBox(), VLId::Setting + 3, PendingScale, 0.8f, 1.4f);

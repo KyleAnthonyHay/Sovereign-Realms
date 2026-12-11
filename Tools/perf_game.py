@@ -30,7 +30,7 @@ pixels and 1920x1080 fits (the window is then 960x540 points on the screen).
 again for every item, right before it), then its commands ("on"), --ab-seconds each; --ab-repeat N runs that pair
 N times (off, on, off, on: the battle and the time of day move on, so only a pair measured back to back is compared),
 and the summary gives the means and the difference. The game's own frame caps are off for the run (t.MaxFPS 0,
-vl.Opt.IdleThrottle 0, vl.Opt.ThermalGuard 0).
+vl.Opt.IdleThrottle 0).
 """
 import argparse
 import os
@@ -199,7 +199,7 @@ def main():
         g.wait(r"LogSovereignRealms", 600)
         up = time.time() - t0
         time.sleep(5)
-        g.send(["t.MaxFPS 0", "vl.Opt.IdleThrottle 0", "vl.Opt.ThermalGuard 0", "r.VSync 0", "vl.Menu 0", "vl.Battle"])
+        g.send(["t.MaxFPS 0", "vl.Opt.IdleThrottle 0", "r.VSync 0", "vl.Menu 0", "vl.Battle"])
         print("in the match after %.0f s; warming up %d s" % (up, a.warmup), flush=True)
         lines.append("in the match after %.0f s" % up)
         preset = [c.strip() for c in a.set.split(",") if c.strip()]

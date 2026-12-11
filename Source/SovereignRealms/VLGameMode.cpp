@@ -903,7 +903,7 @@ AVLGameMode::AVLGameMode()
 	PrimaryActorTick.bTickEvenWhenPaused = true;        // (the command inbox works while the game is paused)
 	DefaultPawnClass = AVLKing::StaticClass();
 	HUDClass = AVLHUD::StaticClass();
-	PlayerControllerClass = AVLPlayerController::StaticClass();     // the trackpad's gestures
+	PlayerControllerClass = AVLPlayerController::StaticClass();     // pointer gestures
 	GameStateClass = AVLGameState::StaticClass();                   // what a joining player's game is told of the match (VLNet.h)
 }
 
@@ -1003,7 +1003,7 @@ void AVLGameMode::BeginPlay()
 #if PLATFORM_WINDOWS
 	// Windows: borderless full screen at the desktop's own resolution by default (user request 2026-11-23; a fresh
 	// install starts that way: Config/Windows/WindowsGameUserSettings.ini). Once per install, under a key of its own,
-	// a saved window is made full screen: the installs from before, which the Mac's rule below had put in a window.
+	// a saved window is made full screen for installs from before this default.
 	// From then on the player's choice is kept (Settings > Display mode, F11 / Alt+Enter).
 	if (!GIsEditor && GEngine && GConfig)
 	{
@@ -1014,41 +1014,6 @@ void AVLGameMode::BeginPlay()
 			UVLGraphics::SetDisplay(UVLGraphics::DisplayBorderless, FIntPoint::ZeroValue);     // (made in UVLGraphics' next tick, and saved)
 			UE_LOG(LogSovereignRealms, Log, TEXT("window: full screen by default (once per install)"));
 			GConfig->SetBool(TEXT("SovereignRealms.Video"), TEXT("FullscreenByDefault"), true, GGameUserSettingsIni);
-			GConfig->Flush(false, GGameUserSettingsIni);
-		}
-	}
-#else
-	// A window by default, not full screen (full screen grabbed the mouse badly on the Mac, user request 2026-11-21):
-	// once per install, a saved full-screen mode is put back to a window (16:9, 85% of the desktop, at most 1600 x 900).
-	// F11 / Alt+Enter still toggle full screen, and that choice is kept from then on. As on Windows, a run with its
-	// own size or mode on the command line keeps it (it used to be replaced here on a fresh install).
-	if (!GIsEditor && GEngine && GConfig)
-	{
-		bool bDone = false;
-		GConfig->GetBool(TEXT("SovereignRealms.Video"), TEXT("WindowedByDefault"), bDone, GGameUserSettingsIni);
-		if (!bDone && !bCommandLine)
-		{
-			if (UGameUserSettings* S = GEngine->GetGameUserSettings())
-			{
-				const FIntPoint Desk = S->GetDesktopResolution();
-				int32 W = FMath::Min(1600, FMath::RoundToInt(Desk.X * 0.85f));
-				int32 H = FMath::RoundToInt(W * 9.f / 16.f);
-				if (Desk.Y > 0 && H > Desk.Y * 0.85f)
-				{
-					H = FMath::RoundToInt(Desk.Y * 0.85f);
-					W = FMath::RoundToInt(H * 16.f / 9.f);
-				}
-				S->SetFullscreenMode(EWindowMode::Windowed);
-				if (W >= 640 && H >= 360)
-				{
-					S->SetScreenResolution(FIntPoint(W, H));
-				}
-				S->ApplyResolutionSettings(false);
-				S->ConfirmVideoMode();
-				S->SaveSettings();
-				UE_LOG(LogSovereignRealms, Log, TEXT("window: windowed by default, %d x %d"), W, H);
-			}
-			GConfig->SetBool(TEXT("SovereignRealms.Video"), TEXT("WindowedByDefault"), true, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
 	}

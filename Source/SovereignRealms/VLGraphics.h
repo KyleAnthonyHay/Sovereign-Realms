@@ -115,8 +115,7 @@ public:
 	static void RevertDisplay();
 	static bool IsVSync();
 	static void SetVSync(bool bOn);
-	/** The pointer's lock for the overview and the menus: never on the Mac (full screen grabbed the mouse badly
-	 *  there); on Windows kept inside the game while it is full screen (no slipping onto a second monitor). */
+	/** The pointer stays inside a full screen game (no slipping onto a second monitor). */
 	static EMouseLockMode PointerLock();
 	/** Everything, to the engine and to this world's look actors. */
 	static void Apply(UWorld* World);
@@ -142,7 +141,7 @@ private:
 	void UpdateLightInteractions(UWorld* World);
 	float LightCheckIn = 0.f;
 	int32 LightInteractionsSet = -1;
-	void UpdateThermalAndFrameCap(bool bForce);
+	void UpdateFrameCap(bool bForce);
 	static void ApplyPendingDisplay();
 	/** Smart: measures every frame, decides once a second (VLGraphics.cpp, "Smart"). */
 	void UpdateSmart(float DeltaTime);
@@ -174,8 +173,6 @@ private:
 	float LastScreenPercentage = -1.f;
 	int32 LastAppliedDynRes = -1;
 	int32 LastEffectiveFrameCap = -1;
-	int32 ThermalLevel = 0;              // macOS NSProcessInfoThermalState (0 Nominal .. 3 Critical)
-	bool bLowPowerMode = false;          // macOS Low Power Mode
-	float ThermalCheckIn = 0.f;
+	float FrameCapCheckIn = 0.f;
 	float WindowCheckIn = 1.f;
 };

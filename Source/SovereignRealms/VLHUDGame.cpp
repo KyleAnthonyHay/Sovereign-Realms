@@ -1935,7 +1935,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 		if (Units.ContainsByPredicate([](const AVLKing* U) { return UVLCommand::CanAttackGround(U); }))
 		{
 			FVector Spot;
-			Commands.Add({ CmdGround, EVLIcon::Bow, nullptr, TEXT("Ground"), PLATFORM_MAC ? TEXT("Attack ground   [Cmd + right click]") : TEXT("Attack ground   [Ctrl + right click]"),
+			Commands.Add({ CmdGround, EVLIcon::Bow, nullptr, TEXT("Ground"), TEXT("Attack ground   [Ctrl + right click]"),
 				TEXT("Then click a spot or a foe's building: the archers and catapults shoot there until given another order, walking into reach first. No friendly fire: your own troops and buildings are never hurt. Swordsmen take no part."),
 				Armed == EVLArm::AttackGround || Command->GroundAimOf(First, Spot) });
 		}
@@ -2354,7 +2354,7 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		if (St->bForceAim) { KeyCap(TEXT("S"), Tab.Max.X - U(5.f), Tab.Min.Y + U(5.f), true); }
 		if (GB.bHover)
 		{
-			const TCHAR* Key = St->Kind == EVLBuilding::Castle ? (PLATFORM_MAC ? TEXT("Cmd + right click") : TEXT("Ctrl + right click")) : TEXT("right click");
+			const TCHAR* Key = St->Kind == EVLBuilding::Castle ? TEXT("Ctrl + right click") : TEXT("right click");
 			SetTooltip(Tab, St->bForceAim ? FString(TEXT("Stop: it shoots by itself again   [S]")) : FString::Printf(TEXT("Attack ground   [%s]"), Key), {
 				TEXT("Then click a spot, a foe or a foe's building: it shoots there until given another order, within its reach."),
 				TEXT("No friendly fire: it never shoots at your own, and its shots never hurt them."),

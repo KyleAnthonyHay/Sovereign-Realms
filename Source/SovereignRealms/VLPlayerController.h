@@ -6,7 +6,7 @@
 #include "VLPlayerController.generated.h"
 
 /**
- * Collects the Mac trackpad's gestures for AVLKing, which reads and clears them once a frame (TakeGestures):
+ * Collects pointer gestures for AVLKing, which reads and clears them once a frame (TakeGestures):
  * two-finger scroll (it arrives as a gesture, not as mouse wheel clicks), pinch and rotate.
  */
 UCLASS()
