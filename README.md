@@ -2350,9 +2350,19 @@ its keys under the health bar, and at the crosshair what a click there does; the
   is selected, and a click on that line opens it again; remembered; its keys work either way): troops (portrait and count per kind, health, how many are
   fighting, the circles' key, the standing order it is on ("Patrolling", "Guarding the Castle", ...), and the main
   game's command card, trimmed on 2026-11-22: **Assign** (to a platoon: a picker of the six over the button), Patrol [P], Guard [V],
-  Roam [O] with a Spy, Stance [G], Formation [F; right click too], March together [M] (Together / Free), Disband [Del]
+  Roam [O] with a Spy, Stance [G], Formation [F], March together [M] (Together / Free), Disband [Del]
   for a platoon, Dismiss [K] (asks first: Sure?), Control [Enter] for one unit; the row packs tighter when long. No
-  Attack, Attack ground, Stop or Hold buttons: attacking is a right click, hold is a stance; A and S keep their keys); an enemy's units read-only; a building (icon,
+  Attack, Attack ground, Stop or Hold buttons: attacking is a right click, hold is a stance; A and S keep their keys).
+  **Stance and Formation open a list** (the owner, 2026-12-11: "a dropdown that pops up above it and has all the
+  ones"; `AVLHUD::DrawPicker`, `EPick` in `VLHUD.h`): a click on the button puts a small panel over the selection panel
+  (within its ends, clear of the row's labels) with every state, its icon, name and a line of what it does, the current
+  one lit; a loose selection whose units stand differently lights none and reads **Mixed** (on the card's line too). A
+  click on a state applies it to the selection (its platoon) through the same call the cycle makes
+  (`UVLCommand::SetStance` / `SetFormation`; a stance goes to the host as `EVLNetOrder::Stance`, so it works for the
+  joining player) and closes the list; a click elsewhere, Esc or the button again closes it. **G and F still step to
+  the next, and so does a right click on the button** (a key reads best as a quick step; the list is for the mouse).
+  The list takes its clicks at the start of the frame and is drawn last, so nothing under it takes them; `vl.HUD` logs
+  its rows. Roam and March together are one-click orders / a two-way toggle, with no list. An enemy's units read-only; a building (icon,
   name, side, level of N, health and "badly damaged" below half, what it does) with its buttons on the right: the
   **upgrade button** (next level, gold / food price in red when short, what it brings in a few words and in full in its
   tooltip, a progress meter and time while it is raised, "Castle level N" when a storehouse's level waits for the
@@ -2364,7 +2374,8 @@ its keys under the health bar, and at the crosshair what a click there does; the
   numbers, each in its colour with its health as a tick under it (burning red while it fights; gold while selected); a
   number selects that platoon, the chevron opens the panel, its tooltip says how to form one. Open: a row for each
   formed platoon (no rows for empty ones: one line under them says Ctrl + 1-6 forms one); a formed platoon shows its number in its colour, its kind, counts,
-  health, a burning edge while it fights, and buttons for formation, stance, **the recruits' flag** (lit on the one
+  health, a burning edge while it fights, and buttons for formation and stance (a click: the same list as the
+  selection panel's, over the platoon panel, for that platoon; a right click: the next), **the recruits' flag** (lit on the one
   platoon new troops join; a click sets it there, a second clears it; the platoon's tag over the troops carries a small
   flag too) and disband; click selects, twice within 0.35 s also looks at it; **Option + click: the selection guards
   that platoon**. The header folds it back to the strip. **It and the minimap stay up in the hero view** (not in first

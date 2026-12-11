@@ -775,7 +775,7 @@ namespace
 	{
 		switch (Stance)
 		{
-		case EVLStance::Defensive: return TEXT("Fight foes that come near their post, then go back.");
+		case EVLStance::Defensive: return TEXT("Fight foes near their post, then go back to it.");
 		case EVLStance::Hold: return TEXT("Archers stay put; swordsmen guard their post.");
 		default: return TEXT("Go for any foe in sight, and chase it.");
 		}
@@ -785,7 +785,7 @@ namespace
 	{
 		switch (Shape)
 		{
-		case EVLFormation::Smart: return TEXT("Heroes lead, swordsmen in front, archers behind.");
+		case EVLFormation::Smart: return TEXT("Heroes lead, swordsmen front, archers behind.");
 		case EVLFormation::Column: return TEXT("Two or three abreast.");
 		case EVLFormation::Wedge: return TEXT("A point in front: 1, 3, 5 ... from it back.");
 		case EVLFormation::Square: return TEXT("As many ranks as files.");
@@ -884,7 +884,7 @@ void AVLHUD::DrawPicker()
 		Current = int32(bPlatoon ? Command->PlatoonFormation(PickPlatoon) : Command->SelectionFormation());
 	}
 	const int32 Num = States.Num();
-	const float W = U(330.f), Pad = U(8.f), HeadH = U(28.f), RowH = U(46.f), RowGap = U(2.f);
+	const float W = U(350.f), Pad = U(8.f), HeadH = U(28.f), RowH = U(46.f), RowGap = U(2.f);
 	const float H = HeadH + Num * RowH + (Num - 1) * RowGap + Pad;
 	// over its button, inside the bar it is on (the selection panel's ends; a platoon's: the view's) and the view
 	const float MinX = FMath::Max(PickMinX, U(8.f)), MaxX = FMath::Min(PickMaxX, View.X - U(8.f));
