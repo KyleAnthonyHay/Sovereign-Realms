@@ -9,6 +9,7 @@
 #include "VLFarmer.h"
 #include "SovereignRealms.h"
 #include "VLBattle.h"
+#include "VLBuildPad.h"
 #include "VLEnemyAI.h"
 #include "VLKing.h"
 #include "VLCommand.h"
@@ -987,6 +988,13 @@ bool UVLConstruction::CheckPlacementImpl(EVLBuilding Kind, int32 Team, const FVe
 	{
 		// (a building being turned: the ground is looked at through it and its props, which turn with it)
 		Q.AddIgnoredActor(Self);
+		if (const UVLBuildPads* Pads = UVLBuildPads::Get(this))
+		{
+			if (AActor* Pad = Pads->PadOf(Self))
+			{
+				Q.AddIgnoredActor(Pad);     // (and the land raised under it: the map's own ground is checked, as for a new one)
+			}
+		}
 		if (const TArray<TWeakObjectPtr<AActor>>* Mine = Props.Find(const_cast<AActor*>(Self)))
 		{
 			for (const TWeakObjectPtr<AActor>& Prop : *Mine)
@@ -1379,6 +1387,16 @@ AActor* UVLConstruction::PlaceBuilding(const FVLPlacement& Where, const TArray<A
 	if (Cleared.bIsValid)
 	{
 		Resample.Add(Cleared);
+	}
+	// the land under its low side raised to its floor, with an apron down to the ground (UVLBuildPads: the plants there
+	// lifted onto it, after the trees went)
+	if (UVLBuildPads* Pads = !bClaim ? UVLBuildPads::Get(this) : nullptr)
+	{
+		const FBox2D Padded = Pads->Raise(A);
+		if (Padded.bIsValid)
+		{
+			Resample.Add(Padded);
+		}
 	}
 	if (BoxOf(A, BC, BH, BY) && Grid)
 	{
@@ -3032,6 +3050,11 @@ bool UVLConstruction::Rotate(AActor* Building, FString* OutWhy, bool bQuiet)
 	}
 	Building->SetActorLocationAndRotation(W.Location, FRotator(0.f, W.Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	St->Rest = W.Location;
+	// the land raised under it again where it stands now (the old pad goes, its plants set down; UVLBuildPads)
+	if (UVLBuildPads* Pads = Building->ActorHasTag(TEXT("Built")) ? UVLBuildPads::Get(this) : nullptr)
+	{
+		Pads->Raise(Building);
+	}
 	const FTransform NewT = Building->GetActorTransform();
 	int32 NumProps = 0;
 	if (TArray<TWeakObjectPtr<AActor>>* Mine = Props.Find(Building))
@@ -3863,11 +3886,13 @@ void UVLConstruction::UpdateGhost(APlayerController* PC, AVLHUD* HUD, AVLKing* M
 	const float Yaw = FRotator::NormalizeAxis(FMath::GridSnap(CamYaw + 90.f, 90.f) + 90.f * PlaceTurns);
 	const FIntPoint Snap(FMath::RoundToInt(Ground.X / VLBuild::SnapStep), FMath::RoundToInt(Ground.Y / VLBuild::SnapStep));
 	const double Now = GetWorld()->GetRealTimeSeconds();
+	bool bFresh = false;
 	if (Snap != LastSnap || Yaw != LastYaw || Now - CheckedAt > 0.3)
 	{
 		LastSnap = Snap;
 		LastYaw = Yaw;
 		CheckedAt = Now;
+		bFresh = true;
 		const double T0 = FPlatformTime::Seconds();
 		CheckPlacementForGhost(Placing, UVLBattle::Ctl(), Ground, Yaw, Current);
 		if (CVarPlacementLog.GetValueOnGameThread() != 0)
@@ -3929,6 +3954,61 @@ void UVLConstruction::UpdateGhost(APlayerController* PC, AVLHUD* HUD, AVLKing* M
 	}
 	Ghost->SetActorHiddenInGame(false);
 	Ghost->SetActorLocationAndRotation(Current.Location + FVector(0.f, 0.f, 3.f), FRotator(0.f, Current.Yaw, 0.f));
+
+	// the land its pad will raise (UVLBuildPads): boxes of the ghost's glass over the plates whose ground lies under the
+	// floor it will stand at (the footprint) or under the apron's steps round it. Made again only when it was checked again.
+	UInstancedStaticMeshComponent* PadPreview = Ghost->FindComponentByClass<UInstancedStaticMeshComponent>();
+	if (!PadPreview)
+	{
+		PadPreview = NewObject<UInstancedStaticMeshComponent>(Ghost, TEXT("PadPreview"));
+		PadPreview->SetMobility(EComponentMobility::Movable);
+		PadPreview->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PadPreview->SetCastShadow(false);
+		PadPreview->bReceivesDecals = false;
+		PadPreview->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		PadPreview->SetupAttachment(Ghost->GetRootComponent());
+		PadPreview->RegisterComponent();
+		bFresh = true;
+	}
+	if (GhostMaterial && PadPreview->GetMaterial(0) != GhostMaterial)
+	{
+		PadPreview->SetMaterial(0, GhostMaterial);
+	}
+	if (bFresh)
+	{
+		PadPreview->ClearInstances();
+		static const IConsoleVariable* PadsOn = IConsoleManager::Get().FindConsoleVariable(TEXT("vl.BuildPads"));
+		if ((!PadsOn || PadsOn->GetInt() != 0) && Current.Kind != EVLBuilding::Mine && Current.Cells.Num() == Current.CellState.Num())
+		{
+			const FBox Lb = Mesh->GetBoundingBox();
+			const float R = FMath::DegreesToRadians(Current.Yaw);
+			const FVector2D AX(FMath::Cos(R), FMath::Sin(R)), AY(-FMath::Sin(R), FMath::Cos(R));
+			const FVector2D Mid = FVector2D(Current.Location) + AX * Lb.GetCenter().X + AY * Lb.GetCenter().Y;
+			const FVector2D LH(Lb.GetExtent());
+			const float SX = Current.AxisX.Size2D() / 0.46f, SY = Current.AxisY.Size2D() / 0.46f;
+			TArray<FTransform> Boxes;
+			for (int32 k = 0; k < Current.Cells.Num(); ++k)
+			{
+				if (Current.CellState[k] != 0 && Current.CellState[k] != 2)
+				{
+					continue;
+				}
+				const FVector& Plate = Current.Cells[k];
+				const float Z = Plate.Z - 6.f;
+				const FVector2D D = FVector2D(Plate) - Mid;
+				const float Outside = FMath::Max(0.f, FMath::Max(FMath::Abs(FVector2D::DotProduct(D, AX)) - LH.X, FMath::Abs(FVector2D::DotProduct(D, AY)) - LH.Y));
+				float Top = 0.f;
+				if (UVLBuildPads::ApronTop(Current.Location.Z, Outside, Top) && Top > Z + 6.f)
+				{
+					Boxes.Add(FTransform(FRotator(0.f, Current.Yaw, 0.f), FVector(Plate.X, Plate.Y, (Z + Top) * 0.5f + 3.f), FVector(SX / 100.f * 0.96f, SY / 100.f * 0.96f, (Top - Z) / 100.f)));
+				}
+			}
+			if (Boxes.Num() > 0)
+			{
+				PadPreview->AddInstances(Boxes, false, true);
+			}
+		}
+	}
 }
 
 bool UVLConstruction::OverviewInput(APlayerController* PC, AVLHUD* HUD, AVLKing* Me)
@@ -4696,6 +4776,15 @@ AActor* UVLConstruction::RestoreBuilding(const FRestore& In, TArray<FBox2D>& Out
 		if (Cleared.bIsValid)
 		{
 			OutChanged.Add(Cleared);
+		}
+		// and the land raised under it (UVLBuildPads: from its place and the map's own ground, as when it was laid)
+		if (UVLBuildPads* Pads = UVLBuildPads::Get(this))
+		{
+			const FBox2D Padded = Pads->Raise(A);
+			if (Padded.bIsValid)
+			{
+				OutChanged.Add(Padded);
+			}
 		}
 	}
 	else
