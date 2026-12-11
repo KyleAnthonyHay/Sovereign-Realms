@@ -1,20 +1,21 @@
 {
  "name": "SM_RD_LongBridge",
- "quads": 2280,
+ "quads": 7454,
  "slots": [
+  "stone",
   "wood"
  ],
  "collision": "complex",
  "bounds": [
   [
    -26.235,
-   -2.728,
-   -16.272
+   -6.5,
+   -13.99
   ],
   [
    26.235,
-   2.728,
-   1.09
+   6.5,
+   3.97
   ]
  ],
  "lights": [],

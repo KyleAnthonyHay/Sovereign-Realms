@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_PzSnow_A",
+ "quads": 45,
+ "slots": [
+  "far_snow"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -2.83,
+   -2.624,
+   -0.24
+  ],
+  [
+   3.19,
+   2.845,
+   0.34
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}
