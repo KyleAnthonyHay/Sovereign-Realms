@@ -66,6 +66,11 @@ namespace VLBuild
 	/** Builders a kingdom may have at a castle level (the main game's FSRCastleLevel::Builders: 2, 3, 3, 4, 4, 5, 6). */
 	int32 MaxBuilders(int32 CastleLevel);
 	constexpr int32 StartBuilders = 1;              // each side, when a match starts on a map with both castles
+	// the map's own scenery by its buildings (UVLConstruction::TakeLevelScenery)
+	constexpr float FieldReach = 7000.f;            // a wheat field is its nearest farm's of the map's own within this (cm; Highcliff's are 58 m off, Lanternwick Vale's village terrace far from any)
+	constexpr int32 FieldMinTufts = 10;             // fewer wheat tufts together are no field
+	constexpr float FieldFence = 200.f;             // the fence pieces within this of a field's wheat are its fence (cm)
+	constexpr float YardLoose = 300.f;              // a barracks' or range's loose dummies and targets: within this of its footprint (cm)
 }
 
 /** Where a building would go, and whether it can (UVLConstruction::CheckPlacement). */
@@ -431,7 +436,8 @@ private:
 	int32 MoveClear(const FVector2D& Centre, const FVector2D& Half, float Yaw);
 	void Finish(FVLBuildingState& B);
 	void ShowRising(FVLBuildingState& B, float Progress);
-	void SpawnProps(FVLBuildingState& B);
+	/** MeshName: the props of that mesh (a building of the map's own has no recorded mesh: its own mesh's name). */
+	void SpawnProps(FVLBuildingState& B, const FString* MeshName = nullptr);
 	void UpdateGhost(APlayerController* PC, AVLHUD* HUD, AVLKing* Me);
 	void HideGhost();
 	/** The best job for an idle Builder (a site first, the nearest, then a badly damaged building), or null. */
@@ -475,7 +481,7 @@ private:
 	 * told so) has nothing to watch: its props go at once. Ticked only while something decays (an empty list costs
 	 * nothing); local to each game of a match (each decays its own copies). vl.Build.Wither 0: they go at once, as before.
 	 */
-	enum class EWither : uint8 { Crop, Dummy, Small, Walls };
+	enum class EWither : uint8 { Crop, Dummy, Small, Walls, Sink };
 	struct FWither
 	{
 		TWeakObjectPtr<AActor> Actor;
@@ -487,6 +493,7 @@ private:
 		float Age = 0.f;
 		float Seconds = 3.f;
 		float Delay = 0.f;
+		float Depth = 0.f;                      // Sink: how far it goes down (its own height and a little)
 		EWither Kind = EWither::Small;
 		bool bLevel = false;                    // the level's own actor: hidden at the end, never destroyed
 		bool bLanded = false;
@@ -497,6 +504,26 @@ private:
 	/** Every prop in the list (cleared from Props) decays, or goes at once (bNow: a building found down, or vl.Build.Wither 0). */
 	void WitherProps(AActor* Owner, TArray<TWeakObjectPtr<AActor>>& List, bool bNow);
 	void TickWither(float Dt);
+
+	/**
+	 * THE MAP'S OWN SCENERY BY ITS BUILDINGS (the owner's "patches of wheat", 2026-12-10). The second-generation maps lay
+	 * a fenced wheat field beside each of their farms as scenery: the wheat among the level's AVLForest undergrowth (one
+	 * instance a tuft), the rail fence and its lantern posts as actors. Such a field is the farm's: when a farm of the
+	 * map's own falls, the fields whose nearest farm of the map's own it is (VLBuild::FieldReach) go with it. Their wheat
+	 * leaves the forest for a copy of its own that withers as a farm's wheat does, the fence and posts sink (their
+	 * lights out), all collision off at once and the path grid sampled again over the field. A barracks or range of the
+	 * map's own takes the dummies and targets standing loose about its yard. A field is found again each time (the
+	 * level's wheat clustered: tufts a metre apart, VLBuild::FieldMinTufts or more), from the level alone: every game
+	 * of a match finds the same; a farm found already down (a saved game, the joining game) takes its fields at once.
+	 * bNow: at once (no decay). Returns the pieces that went.
+	 */
+	int32 TakeLevelScenery(const FVLBuildingState& B, bool bNow, float Seconds);
+	/** The map's own farms that stand bare in a level (no props of the level's about them: the second-generation maps)
+	 *  are given the props a farm raised in the match gets (its wheat beds filled, its beasts). Looked over once a second
+	 *  while a match is on (the joining game learns the battle's buildings from the host a moment after it starts);
+	 *  each farm once (tagged PropsDressed). */
+	void DressLevelFarms();
+	float DressClock = 0.f;
 
 	// ---- the farms' hands (AVLFarmer, VLFarmer.*): a farmer woman and a farmer man at every finished farm, the
 	// map's and those raised in the match; sent away when it falls, is pulled down (or abandoned) or is turned (they

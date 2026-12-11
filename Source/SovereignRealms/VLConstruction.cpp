@@ -23,6 +23,9 @@
 #include "VLCatapult.h"
 #include "VLDestruction.h"
 #include "VLFX.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/LightComponent.h"
+#include "Engine/Light.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -1589,10 +1592,11 @@ void UVLConstruction::ShowRising(FVLBuildingState& B, float Progress)
 
 static TAutoConsoleVariable<int32> CVarPropInstances(TEXT("vl.Opt.PropInstances"), 1, TEXT("1: a building's wheat tufts are the instances of one component a mesh. 0: an actor each, as before (for buildings raised after it is set)"));
 
-void UVLConstruction::SpawnProps(FVLBuildingState& B)
+void UVLConstruction::SpawnProps(FVLBuildingState& B, const FString* MeshName)
 {
 	AActor* A = B.Actor.Get();
-	if (!A || B.Mesh.IsEmpty())
+	const FString& OwnMesh = MeshName ? *MeshName : B.Mesh;
+	if (!A || OwnMesh.IsEmpty())
 	{
 		return;
 	}
@@ -1607,7 +1611,7 @@ void UVLConstruction::SpawnProps(FVLBuildingState& B)
 	TMap<UStaticMesh*, TArray<FTransform>> Crops;
 	for (const FVLPropSpec* P = GBuildingProps; P->Owner; ++P)
 	{
-		if (B.Mesh != P->Owner)
+		if (OwnMesh != P->Owner)
 		{
 			continue;
 		}
@@ -1684,8 +1688,10 @@ void UVLConstruction::SpawnProps(FVLBuildingState& B)
  *  actors (Tools/ue/build_stonebridgevale.py). When it falls they go as a raised one's do (TickSites): the level's
  *  actors of those meshes within the props' reach about it are hidden (not destroyed: they are the level's, in both
  *  games of a match). Skip: props spawned for buildings raised in the match. Returns how many went. OutFound: they are
- *  only gathered there, not hidden (the caller has them decay, UVLConstruction::BeginWither, and hides them after). */
-static int32 HideLevelPropsOfFallen(UWorld* World, const AActor* A, const FString& Mesh, const TSet<const AActor*>& Skip, TArray<TWeakObjectPtr<AActor>>* OutFound = nullptr)
+ *  only gathered there, not hidden (the caller has them decay, UVLConstruction::BeginWither, and hides them after).
+ *  bCountOnly: nothing is touched, they are only counted (does the level lay this building's props?). */
+static int32 HideLevelPropsOfFallen(UWorld* World, const AActor* A, const FString& Mesh, const TSet<const AActor*>& Skip, TArray<TWeakObjectPtr<AActor>>* OutFound = nullptr,
+	bool bCountOnly = false)
 {
 	TSet<FName> Kinds;
 	FBox2D Reach(ForceInit);
@@ -1716,6 +1722,11 @@ static int32 HideLevelPropsOfFallen(UWorld* World, const AActor* A, const FStrin
 		const FVector L = T.InverseTransformPosition(S->GetActorLocation());
 		if (Reach.IsInside(FVector2D(L)) && FMath::Abs(L.Z) < 600.f)
 		{
+			if (bCountOnly)
+			{
+				++N;
+				continue;
+			}
 			if (OutFound)
 			{
 				OutFound->Add(S);
@@ -1802,6 +1813,19 @@ void UVLConstruction::BeginWither(AActor* Owner, AActor* Prop, float Seconds, bo
 			}
 		}
 	}
+	else if (Kind == EWither::Sink)
+	{
+		FVector O, E;
+		Prop->GetActorBounds(false, O, E);
+		W.Depth = FMath::Clamp(float(E.Z) * 2.f + 20.f, 60.f, 600.f);
+		W.Delay = (Index % 7) * 0.05f;
+		// (a lantern post's own light, if it carries one, goes out as it starts down)
+		TInlineComponentArray<ULightComponent*> Lights(Prop);
+		for (ULightComponent* L : Lights)
+		{
+			L->SetVisibility(false);
+		}
+	}
 	else if (Kind == EWither::Dummy)
 	{
 		// it falls away from the building's middle (a little turned by its place in the row, so three do not fall as one)
@@ -1869,6 +1893,13 @@ void UVLConstruction::TickWither(float Dt)
 					Fx->Burst(EVLFx::DustPuff, L0 + W.TipDir * 110.f * S0.Z + FVector(0.f, 0.f, 10.f), FRotator::ZeroRotator, 0.6f);
 				}
 			}
+			break;
+		}
+		case EWither::Sink:
+		{
+			// a fence piece, a lantern post: straight down into the ground, as the building's base goes
+			const float S = FMath::SmoothStep(0.1f, 1.f, T);
+			A->SetActorLocationAndRotation(L0 - FVector(0.f, 0.f, W.Depth * S), W.Start.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 			break;
 		}
 		case EWither::Walls:
@@ -1949,9 +1980,407 @@ void UVLConstruction::LogProps(const FVector2D* At, float Radius) const
 				++Standing;
 			}
 		}
-		Near = FString::Printf(TEXT("; within %.0f m of %.0f %.0f: %d prop actor(s) and %d wheat tuft(s) standing, %d of those decaying"), Radius / 100.f, At->X, At->Y, Standing, Tufts, Decaying);
+		// (the map's own scenery there: the forest's wheat, the fence pieces standing)
+		int32 Field = 0, Fences = 0;
+		for (TActorIterator<AVLForest> It(GetWorld()); It; ++It)
+		{
+			for (const FVLForestKind& K : It->Kinds)
+			{
+				const UHierarchicalInstancedStaticMeshComponent* C = K.Component;
+				if (C && C->GetStaticMesh() && C->GetStaticMesh()->GetName().StartsWith(TEXT("SM_Wheat")))
+				{
+					for (int32 i = 0; i < C->GetInstanceCount(); ++i)
+					{
+						FTransform T;
+						if (C->GetInstanceTransform(i, T, true) && FVector2D::Distance(FVector2D(T.GetLocation()), *At) <= Radius)
+						{
+							++Field;
+						}
+					}
+				}
+			}
+		}
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+		{
+			const UStaticMesh* M = It->GetStaticMeshComponent() ? It->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+			if (M && !It->IsHidden() && M->GetName().StartsWith(TEXT("SM_Fence")) && FVector2D::Distance(FVector2D(It->GetActorLocation()), *At) <= Radius)
+			{
+				++Fences;
+			}
+		}
+		Near = FString::Printf(TEXT("; within %.0f m of %.0f %.0f: %d prop actor(s) and %d wheat tuft(s) standing, %d of those decaying; the map's: %d wheat in its forest, %d fence piece(s) standing"),
+			Radius / 100.f, At->X, At->Y, Standing, Tufts, Decaying, Field, Fences);
 	}
 	UE_LOG(LogSovereignRealms, Log, TEXT("props: %d building(s) with %d prop actor(s); %d decaying after a fall%s"), Owners, Actors, Withering.Num(), *Near);
+}
+
+int32 UVLConstruction::TakeLevelScenery(const FVLBuildingState& B, bool bNow, float Seconds)
+{
+	UWorld* World = GetWorld();
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	AActor* A = B.Actor.Get();
+	if (!World || !Battle || !A || (B.Kind != EVLBuilding::Farm && B.Kind != EVLBuilding::Barracks && B.Kind != EVLBuilding::Range))
+	{
+		return 0;
+	}
+	bNow = bNow || CVarWither.GetValueOnGameThread() == 0;
+	// (what is a building's own already: the props raised with one, those decaying, the buildings themselves)
+	TSet<const AActor*> Owned;
+	for (const TPair<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<AActor>>>& Of : Props)
+	{
+		for (const TWeakObjectPtr<AActor>& P : Of.Value)
+		{
+			Owned.Add(P.Get());
+		}
+	}
+	for (const FWither& W : Withering)
+	{
+		Owned.Add(W.Actor.Get());
+	}
+	auto MeshName = [](const AActor* X) -> FString
+	{
+		const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(X ? X->GetRootComponent() : nullptr);
+		return C && C->GetStaticMesh() ? C->GetStaticMesh()->GetName() : FString();
+	};
+	auto Loose = [&](AActor* S)
+	{
+		return S && S != A && !S->IsHidden() && !Owned.Contains(S) && !Battle->FindBuilding(S);
+	};
+	TArray<FBox2D> Freed;
+	int32 N = 0, Index = 0;
+
+	if (B.Kind != EVLBuilding::Farm)
+	{
+		// a barracks or range: the dummies and targets the map stood loose about its yard
+		FVector2D BC, BH;
+		float BY = 0.f;
+		if (!BoxOf(A, BC, BH, BY))
+		{
+			return 0;
+		}
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			AStaticMeshActor* S = *It;
+			const FString Name = MeshName(S);
+			if (!Loose(S) || !(S->ActorHasTag(TEXT("Dummy")) || Name == TEXT("SM_TrainingDummy") || Name.StartsWith(TEXT("SM_Target")))
+				|| !Inside(FVector2D(S->GetActorLocation()), BC, BH + FVector2D(VLBuild::YardLoose, VLBuild::YardLoose), BY))
+			{
+				continue;
+			}
+			S->SetActorEnableCollision(false);
+			if (bNow)
+			{
+				S->SetActorHiddenInGame(true);
+			}
+			else
+			{
+				BeginWither(A, S, Seconds, true, Index++, EWither::Dummy);
+			}
+			Freed.Add(FBox2D(FVector2D(S->GetActorLocation()) - FVector2D(300.f, 300.f), FVector2D(S->GetActorLocation()) + FVector2D(300.f, 300.f)));
+			++N;
+		}
+	}
+	else
+	{
+		// the level's wheat: tufts of its forests' undergrowth, and loose actors (not a building's props)
+		struct FTuft
+		{
+			UInstancedStaticMeshComponent* Comp = nullptr;
+			int32 Index = INDEX_NONE;
+			AActor* Actor = nullptr;
+			FTransform T;
+		};
+		TArray<FTuft> Tufts;
+		for (TActorIterator<AVLForest> It(World); It; ++It)
+		{
+			for (const FVLForestKind& K : It->Kinds)
+			{
+				UHierarchicalInstancedStaticMeshComponent* C = K.Component;
+				if (!C || !C->GetStaticMesh() || !C->GetStaticMesh()->GetName().StartsWith(TEXT("SM_Wheat")))
+				{
+					continue;
+				}
+				for (int32 i = 0; i < C->GetInstanceCount(); ++i)
+				{
+					FTransform T;
+					if (C->GetInstanceTransform(i, T, true))
+					{
+						Tufts.Add({ C, i, nullptr, T });
+					}
+				}
+			}
+		}
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (Loose(*It) && MeshName(*It).StartsWith(TEXT("SM_Wheat")))
+			{
+				Tufts.Add({ nullptr, INDEX_NONE, *It, It->GetActorTransform() });
+			}
+		}
+		if (Tufts.Num() == 0)
+		{
+			return 0;
+		}
+		// fields: tufts a metre or so apart, linked (cells of 2 m, each looked at with its neighbours)
+		TArray<int32> Root;
+		Root.SetNumUninitialized(Tufts.Num());
+		for (int32 i = 0; i < Root.Num(); ++i)
+		{
+			Root[i] = i;
+		}
+		auto Find = [&Root](int32 i)
+		{
+			while (Root[i] != i)
+			{
+				Root[i] = Root[Root[i]];
+				i = Root[i];
+			}
+			return i;
+		};
+		const float Link = 160.f, Cell = 200.f;
+		TMap<FIntPoint, TArray<int32>> Cells;
+		for (int32 i = 0; i < Tufts.Num(); ++i)
+		{
+			const FVector P = Tufts[i].T.GetLocation();
+			const FIntPoint K(FMath::FloorToInt(P.X / Cell), FMath::FloorToInt(P.Y / Cell));
+			for (int32 dx = -1; dx <= 1; ++dx)
+			{
+				for (int32 dy = -1; dy <= 1; ++dy)
+				{
+					if (const TArray<int32>* In = Cells.Find(FIntPoint(K.X + dx, K.Y + dy)))
+					{
+						for (const int32 j : *In)
+						{
+							if (FVector::DistSquared2D(P, Tufts[j].T.GetLocation()) <= Link * Link)
+							{
+								Root[Find(i)] = Find(j);
+							}
+						}
+					}
+				}
+			}
+			Cells.FindOrAdd(K).Add(i);
+		}
+		TMap<int32, TArray<int32>> Fields;
+		for (int32 i = 0; i < Tufts.Num(); ++i)
+		{
+			Fields.FindOrAdd(Find(i)).Add(i);
+		}
+		// the map's own farms a field may be: its nearest within FieldReach (the same answer in every game of a match:
+		// the level's farms and the level's wheat alone, whatever has fallen)
+		TArray<const AActor*> Farms;
+		for (const FVLBuildingState& S : Battle->GetBuildings())
+		{
+			const AActor* F = S.Actor.Get();
+			if (S.Kind == EVLBuilding::Farm && F && !F->ActorHasTag(TEXT("Built")))
+			{
+				Farms.Add(F);
+			}
+		}
+		TMap<UInstancedStaticMeshComponent*, TArray<int32>> Going;
+		TArray<FVector> Posts;
+		int32 NumFields = 0;
+		for (const TPair<int32, TArray<int32>>& F : Fields)
+		{
+			if (F.Value.Num() < VLBuild::FieldMinTufts)
+			{
+				continue;
+			}
+			FBox Box(ForceInit);
+			for (const int32 i : F.Value)
+			{
+				Box += Tufts[i].T.GetLocation();
+			}
+			const FVector2D Mid(Box.GetCenter());
+			const AActor* Best = nullptr;
+			float BestD = VLBuild::FieldReach;
+			for (const AActor* Farm : Farms)
+			{
+				const float D = FVector2D::Distance(Mid, FVector2D(Farm->GetActorLocation()));
+				if (D < BestD)
+				{
+					BestD = D;
+					Best = Farm;
+				}
+			}
+			if (Best != A)
+			{
+				continue;
+			}
+			++NumFields;
+			// its wheat: the forest's tufts leave it for a copy of their own that withers (a component each mesh)
+			TMap<UInstancedStaticMeshComponent*, TArray<FTransform>> Copies;
+			for (const int32 i : F.Value)
+			{
+				const FTuft& T = Tufts[i];
+				if (T.Comp)
+				{
+					Going.FindOrAdd(T.Comp).Add(T.Index);
+					Copies.FindOrAdd(T.Comp).Add(T.T);
+				}
+				else if (T.Actor)
+				{
+					T.Actor->SetActorEnableCollision(false);
+					if (bNow)
+					{
+						T.Actor->SetActorHiddenInGame(true);
+					}
+					else
+					{
+						BeginWither(A, T.Actor, Seconds, true, Index++, EWither::Crop);
+					}
+				}
+				++N;
+			}
+			for (const TPair<UInstancedStaticMeshComponent*, TArray<FTransform>>& Copy : Copies)
+			{
+				if (bNow)
+				{
+					break;
+				}
+				FActorSpawnParameters SP;
+				SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				// (its pivot on the ground under the field: squashed, every tuft settles onto the soil)
+				AActor* Holder = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(FRotator::ZeroRotator, FVector(Mid.X, Mid.Y, Box.Min.Z)), SP);
+				if (!Holder)
+				{
+					continue;
+				}
+				UInstancedStaticMeshComponent* Src = Copy.Key;
+				UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(Holder, TEXT("FieldWheat"));
+				C->SetMobility(EComponentMobility::Movable);
+				C->SetStaticMesh(Src->GetStaticMesh());
+				for (int32 m = 0; m < Src->GetNumMaterials(); ++m)
+				{
+					C->SetMaterial(m, Src->GetMaterial(m));
+				}
+				C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				C->SetCastShadow(Src->CastShadow);
+				C->bAffectDistanceFieldLighting = false;
+				C->WorldPositionOffsetDisableDistance = Src->WorldPositionOffsetDisableDistance;
+				Holder->SetRootComponent(C);
+				C->SetWorldLocationAndRotation(FVector(Mid.X, Mid.Y, Box.Min.Z), FRotator::ZeroRotator);
+				C->RegisterComponent();
+				C->AddInstances(Copy.Value, false, true);
+				BeginWither(A, Holder, Seconds, false, Index++, EWither::Crop);
+			}
+			// its rail fence and lantern posts: the pieces along its edge
+			const FBox2D Edge = FBox2D(FVector2D(Box.Min), FVector2D(Box.Max)).ExpandBy(VLBuild::FieldFence);
+			for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+			{
+				AStaticMeshActor* S = *It;
+				const FString Name = MeshName(S);
+				if (!Loose(S) || !Name.StartsWith(TEXT("SM_Fence")) || !Edge.IsInside(FVector2D(S->GetActorLocation())))
+				{
+					continue;
+				}
+				S->SetActorEnableCollision(false);
+				if (Name.Contains(TEXT("Lantern")))
+				{
+					Posts.Add(S->GetActorLocation());
+				}
+				if (bNow)
+				{
+					S->SetActorHiddenInGame(true);
+				}
+				else
+				{
+					BeginWither(A, S, Seconds, true, Index++, EWither::Sink);
+				}
+				++N;
+			}
+			Freed.Add(Edge.ExpandBy(150.f));
+		}
+		for (TPair<UInstancedStaticMeshComponent*, TArray<int32>>& G : Going)
+		{
+			G.Value.Sort();
+			G.Key->RemoveInstances(G.Value);     // (as the forest itself takes the undergrowth from under a building)
+		}
+		// the posts' lamps (the level's lights at the lanterns) go out with them
+		if (Posts.Num() > 0)
+		{
+			for (TActorIterator<ALight> It(World); It; ++It)
+			{
+				const FVector L = It->GetActorLocation();
+				for (const FVector& P : Posts)
+				{
+					if (FVector::DistSquared2D(L, P) < FMath::Square(150.f) && L.Z > P.Z - 50.f && L.Z < P.Z + 500.f)
+					{
+						if (ULightComponent* LC = It->GetLightComponent())
+						{
+							LC->SetVisibility(false);
+						}
+						break;
+					}
+				}
+			}
+		}
+		if (NumFields > 0)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("BUILD %s: %d field(s) of the map's by it (%d piece(s) of %d wheat tuft(s) in the level and its fences, %d lantern post(s))"), *B.Name, NumFields,
+				N, Tufts.Num(), Posts.Num());
+		}
+	}
+	if (Freed.Num() > 0)
+	{
+		if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->IsBuilt())
+		{
+			Grid->RebuildAreas(Freed);      // (the fence stood in the way: the ground about the field is open now)
+		}
+	}
+	return N;
+}
+
+void UVLConstruction::DressLevelFarms()
+{
+	UVLBattle* Battle = UVLBattle::Get(this);
+	if (!Battle || !GetWorld())
+	{
+		return;
+	}
+	static const FName Dressed(TEXT("PropsDressed"));
+	TArray<FBox2D> Changed;
+	int32 N = 0;
+	for (FVLBuildingState& B : Battle->GetBuildingsMutable())
+	{
+		AActor* A = B.Actor.Get();
+		if (B.Kind != EVLBuilding::Farm || !A || A->ActorHasTag(Dressed) || A->ActorHasTag(TEXT("Built")) || !B.IsAlive() || B.IsSite())
+		{
+			continue;
+		}
+		A->Tags.Add(Dressed);           // (looked at once, dressed or not)
+		if (Props.Contains(A))
+		{
+			continue;
+		}
+		const UStaticMeshComponent* Own = MeshOf(A);
+		const FString Mesh = !B.Mesh.IsEmpty() ? B.Mesh : (Own && Own->GetStaticMesh() ? Own->GetStaticMesh()->GetName() : FString());
+		const TSet<const AActor*> None;
+		if (Mesh.IsEmpty() || HideLevelPropsOfFallen(GetWorld(), A, Mesh, None, nullptr, true) > 0)
+		{
+			continue;                   // (the level lays its own: Stonebridge Vale's, Haven Sound's)
+		}
+		SpawnProps(B, &Mesh);
+		if (Props.Contains(A))
+		{
+			++N;
+			FVector2D BC, BH;
+			float BY = 0.f;
+			if (BoxOf(A, BC, BH, BY))
+			{
+				const float R = BH.Size() + 300.f;
+				Changed.Add(FBox2D(BC - FVector2D(R, R), BC + FVector2D(R, R)));
+			}
+		}
+	}
+	if (N > 0)
+	{
+		if (UVLGrid* Grid = UVLGrid::Get(this); Grid && Grid->IsBuilt())
+		{
+			Grid->RebuildAreas(Changed);    // (its beasts stand in the way, as a raised farm's do)
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("BUILD the map's own farms: %d given the wheat and beasts of a raised farm"), N);
+	}
 }
 
 void UVLConstruction::Finish(FVLBuildingState& B)
@@ -2932,6 +3361,11 @@ void UVLConstruction::Tick(float DeltaSeconds)
 	{
 		TickWither(DeltaSeconds);       // (a fallen building's props decaying: both games of a match, whatever the state)
 	}
+	if (Battle->GetState() != EVLMatch::Idle && (DressClock -= DeltaSeconds) <= 0.f)
+	{
+		DressClock = 1.f;
+		DressLevelFarms();              // (the map's own bare farms given their wheat and beasts: both games of a match)
+	}
 	// the build menu and placing belong to the overview of a match being played
 	if (IsPlacing() || bMenuOpen)
 	{
@@ -3040,10 +3474,10 @@ void UVLConstruction::TickSites(float Dt)
 					{
 						UE_LOG(LogSovereignRealms, Log, TEXT("BUILD %s (%s, the map's own) fell: %d of the level's props about it went with it"), *B.Name, *Mesh, Gone);
 					}
+					UVLDestruction* Breakup = UVLDestruction::Get(this);
+					const float Seconds = FMath::Clamp(Breakup ? Breakup->CollapseSeconds(A) : 2.6f, 1.5f, 8.f) + 0.9f;
 					if (Level.Num() > 0)
 					{
-						UVLDestruction* Breakup = UVLDestruction::Get(this);
-						const float Seconds = FMath::Clamp(Breakup ? Breakup->CollapseSeconds(A) : 2.6f, 1.5f, 8.f) + 0.9f;
 						int32 Index = 0;
 						for (const TWeakObjectPtr<AActor>& P : Level)
 						{
@@ -3054,6 +3488,11 @@ void UVLConstruction::TickSites(float Dt)
 							BeginWither(A, PA, Seconds, true, Index++, Name.StartsWith(TEXT("SM_Wheat")) ? EWither::Crop
 								: ((PA && PA->ActorHasTag(TEXT("Dummy"))) || Name == TEXT("SM_TrainingDummy") ? EWither::Dummy : EWither::Small));
 						}
+					}
+					// and the scenery the map laid by it: a farm's fenced wheat field, a barracks' loose dummies
+					if (const int32 Taken = TakeLevelScenery(B, !bDecay, Seconds))
+					{
+						UE_LOG(LogSovereignRealms, Log, TEXT("BUILD %s (the map's own) %s: %d piece(s) of the scenery by it went with it"), *B.Name, bDecay ? TEXT("fell") : TEXT("is down"), Taken);
 					}
 				}
 				if (TObjectPtr<AStaticMeshActor>* R = Rising.Find(A); R && *R)
