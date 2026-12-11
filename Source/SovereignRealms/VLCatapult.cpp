@@ -2063,9 +2063,8 @@ void UVLSiege::LaunchFor(AActor* Credit, int32 Team, AVLKing* By, const FVector&
 	// (a tower's shot: the blows are the tower's, not its engine's, which is nobody's unit; its own side is spared)
 	S.By = Credit ? nullptr : By;
 	S.Credit = Credit;
-	S.bSpareFriends = Credit != nullptr;
+	S.bSpareFriends = Credit != nullptr || bForce;      // (an attack-ground shot spares them too: no friendly fire, 2026-12-11)
 	S.Big = FMath::Max(Big, 0.1f);
-	S.bForce = bForce;
 	S.Team = Team;
 	S.Damage = Damage;
 	S.BuildingScale = BuildingScale;
@@ -2173,7 +2172,7 @@ void UVLSiege::Puff(const FVector& At, int32 Count, float Scale)
 	DustUntil = World->GetTimeSeconds() + 2.f;
 }
 
-float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit, bool bSpareFriends, float Big, bool bForce)
+float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, float BuildingScale, bool bReal, AActor* Credit, bool bSpareFriends, float Big)
 {
 	UWorld* World = GetWorld();
 	UVLBattle* Battle = UVLBattle::Get(this);
@@ -2226,7 +2225,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 		for (const FVLBuildingState& S : Battle->GetBuildings())
 		{
 			AActor* A = S.Actor.Get();
-			if (A && S.IsAlive() && S.Team >= 0 && (S.Team != Team || bForce) && Battle->DistanceTo(A, At) <= Reach)      // (attack ground: its own side's too)
+			if (A && S.IsAlive() && S.Team >= 0 && S.Team != Team && Battle->DistanceTo(A, At) <= Reach)      // (attack ground too: never its own side's)
 			{
 				Struck.Add(A);
 			}
@@ -2235,8 +2234,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 		{
 			const bool bOwner = By && By->IsSiege();
 			const float Amount = bOwner ? Damage : Damage * BuildingScale / FMath::Max(VLRules::Troop(EVLUnitKind::Archer).BuildingScale, 0.01f);
-			B.Damage += Battle->TeamOf(A) == Team ? Battle->DamageOwnAt(A, Amount, bOwner ? static_cast<AActor*>(By) : Credit, Team, At)
-				: Battle->DamageAt(A, Amount, bOwner ? static_cast<AActor*>(By) : Credit, Team, At);
+			B.Damage += Battle->DamageAt(A, Amount, bOwner ? static_cast<AActor*>(By) : Credit, Team, At);
 			++B.Buildings;
 			bOnBuilding = true;
 		}
@@ -2260,7 +2258,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 			}
 		}
 	}
-	else if (bForce ? Battle->AnyBuildingAt(At, VLRules::CatapultBuildingReach) : Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach))
+	else if (Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach))
 	{
 		bOnBuilding = true;         // (the joining game: only for the sound)
 	}
@@ -2269,7 +2267,7 @@ float UVLSiege::Land(const FVector& At, AVLKing* By, int32 Team, float Damage, f
 	// (the earth's own grey dust: less of it, and no wider than it was, under a shot that breaks apart: that one's dust is the fire's)
 	const bool bShatters = CVarShatter.GetValueOnGameThread() != 0;
 	Puff(At, FMath::RoundToInt((bShatters ? 8.f : 26.f) * FMath::Min(Big, 2.f)), (bShatters ? 1.f : 1.5f) * FMath::Min(Big, 2.2f));
-	const FVector Seen = UVLDestruction::StoneHit(this, bOnBuilding ? (bForce ? Battle->AnyBuildingAt(At, VLRules::CatapultBuildingReach) : Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach)) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
+	const FVector Seen = UVLDestruction::StoneHit(this, bOnBuilding ? Battle->BuildingAt(At, Team, VLRules::CatapultBuildingReach) : nullptr, At);       // masonry and dust off the building, clods off the ground (VLDestruction.*)
 	Fireball(bOnBuilding ? Seen : At, Big);          // the burning shot bursts: a ball of fire and its smoke (on a building: on its roof or wall top)
 	Shatter(bOnBuilding ? Seen : At, FVector::UpVector, ShotWay, Big);       // ... and breaks apart: its burning pieces, the red fire dust, the flash
 	Battle->PlayAt(TEXT("S_BuildingHit"), At, bOnBuilding ? 0.95f : 0.7f, 9000.f, 0.05f);
@@ -2354,7 +2352,7 @@ void UVLSiege::Tick(float DeltaSeconds)
 			}
 			// (the way it comes down: its pieces fly on with it, UVLSiege::Shatter)
 			ShotWay = ((Done.To - Done.From) - FVector(0.f, 0.f, Done.Apex * 4.f)) / FMath::Max(Done.Flight, 0.05f);
-			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal, Done.Credit.Get(), Done.bSpareFriends, Done.Big, Done.bForce);
+			Land(Done.To, Done.By.Get(), Done.Team, Done.Damage, Done.BuildingScale, Done.bReal, Done.Credit.Get(), Done.bSpareFriends, Done.Big);
 		}
 	}
 	ShotWay = FVector::ZeroVector;

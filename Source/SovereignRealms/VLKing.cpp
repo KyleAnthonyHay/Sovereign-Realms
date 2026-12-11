@@ -1969,10 +1969,17 @@ bool AVLKing::AttackGroundOn(const TArray<AVLKing*>& Units, AActor* Hit, const F
 		UE_LOG(LogSovereignRealms, Log, TEXT("attack ground on %s: an attack"), *Foe->GetDisplayName());
 		return Command->OrderChain(Shooters, Foe, Foe->GetActorLocation(), bRun, Command->SelectionFormation(), false);
 	}
-	// a building, anyone's (their shots hurt it, their own side's too): the archers at a point of its walls facing them,
-	// the catapults at its middle (a stone's blast takes a building it lands in; its walls may be nearer than its
-	// least distance)
-	if (Hit && Battle->FindBuilding(Hit) && Battle->TeamOf(Hit) >= 0)
+	// (the owner, 2026-12-11: no friendly fire) one of their own side's units, buildings or ships: refused, with a word
+	if (Battle->IsFriendly(Hit, Shooters[0]->Team))
+	{
+		Battle->PushAlert(TEXT("Attack ground: not at your own"));
+		Battle->Play2D(TEXT("S_UIError"), 0.4f);
+		UE_LOG(LogSovereignRealms, Log, TEXT("attack ground on %s: refused (their own side's)"), *Hit->GetName());
+		return false;
+	}
+	// a foe's building: the archers at a point of its walls facing them, the catapults at its middle (a stone's blast
+	// takes a building it lands in; its walls may be nearer than its least distance)
+	if (Hit && Battle->FindBuilding(Hit) && Battle->IsHostile(Hit, Shooters[0]->Team))
 	{
 		const TArray<AVLKing*> Bows = Shooters.FilterByPredicate([](const AVLKing* U) { return !UVLCatapultCombat::CanFight(U); });
 		const TArray<AVLKing*> Siege = Shooters.FilterByPredicate([](const AVLKing* U) { return UVLCatapultCombat::CanFight(U); });
@@ -2036,8 +2043,16 @@ bool AVLKing::BuildingFireOn(AActor* Building, AActor* Hit, const FVector& InGro
 		// on itself: it shoots by itself again
 		const bool bWas = B->bForceAim;
 		Battle->OrderBuildingFire(Building, FVector::ZeroVector, nullptr, true);
-		Battle->PushAlert(bWas ? FString::Printf(TEXT("The %s shoots by itself again"), *B->Name) : FString::Printf(TEXT("Right-click the ground: the %s shoots there"), *B->Name));
+		Battle->PushAlert(bWas ? FString::Printf(TEXT("The %s shoots by itself again"), *B->Name) : FString::Printf(TEXT("Pick the ground or a foe: the %s shoots there"), *B->Name));
 		return bWas;
+	}
+	if (Battle->IsFriendly(Hit, B->Team))
+	{
+		// (the owner, 2026-12-11: no friendly fire) one of its own side's units, buildings or ships: refused, with a word
+		Battle->PushAlertTo(B->Team, FString::Printf(TEXT("The %s does not shoot at your own"), *B->Name));
+		Battle->Play2DTo(B->Team, TEXT("S_UIError"), 0.4f);
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s: attack ground on %s refused (its own side's)"), *B->Name, *Hit->GetName());
+		return false;
 	}
 	AActor* On = nullptr;
 	if (AVLKing* Foe = Cast<AVLKing>(Hit); Foe && Foe->IsAlive() && Battle->IsHostile(Foe, B->Team))
@@ -2045,7 +2060,7 @@ bool AVLKing::BuildingFireOn(AActor* Building, AActor* Hit, const FVector& InGro
 		On = Foe;
 		Ground = Foe->GetActorLocation();
 	}
-	else if (Hit && Battle->FindBuilding(Hit) && Battle->TeamOf(Hit) >= 0)
+	else if (Hit && Battle->FindBuilding(Hit) && Battle->IsHostile(Hit, B->Team))
 	{
 		// (a watch tower's or the castle's arrows: a point of its walls facing them; a catapult tower's boulder: its middle)
 		On = Hit;
@@ -3326,12 +3341,18 @@ bool AVLKing::ClickAt(const FVector2D& Point, bool bShift)
 	UVLBattle* Battle = UVLBattle::Get(this);
 	// the side the click is for: this one's, or the one dev mode's control switch gives (the selection's under Both)
 	const int32 Side = UVLBattle::Ctl();
-	// the selection card's Attack ground, then a click: the spot, a building (anyone's) or a foe (AttackGroundOn)
+	// the selection card's Attack ground, then a click: the spot, a foe's building or unit (AttackGroundOn; one of their
+	// own: refused); a building's card's: where it shoots
 	if (Command->IsAttackGroundArmed())
 	{
 		TArray<AVLKing*> Shooters;
 		Command->GetSelection(Shooters);
+		AActor* ArmedBuilding = Command->GetArmedBuilding();
 		Command->ArmAttackGround(false);
+		if (ArmedBuilding)
+		{
+			return BuildingFireAt(ArmedBuilding, Point);    // (the building card's Attack ground button, then a click)
+		}
 		FVector Ground = FVector::ZeroVector;
 		AActor* On = PickAt(PC, Point, &Ground, false);
 		return AttackGroundOn(Shooters, On, Ground, OrderRuns(PC, false));

@@ -183,12 +183,20 @@ public:
 	 *  selection card's Attack ground button and then a click (ArmAttackGround; it lapses after AttackGroundSeconds, on
 	 *  a right click, or with the click). The archers and catapults among the units shoot at the spot until another
 	 *  order (within their reach and, a catapult, beyond its least distance: they walk or roll there first), or until
-	 *  the building the spot is on falls: anyone's, their own side's too (their shots hurt it then: UVLArrows' and
-	 *  UVLSiege's bForce). Blades take no part (the input refuses a selection without a shooter). A selected building
-	 *  that shoots takes it with a plain right click: UVLBattle::OrderBuildingFire. */
+	 *  the foe's building the spot is on falls. NO FRIENDLY FIRE (the owner, 2026-12-11): a spot on their own side's
+	 *  building or unit is refused (AVLKing::AttackGroundOn), and their shots never hurt their own side (an arrow
+	 *  passes through friends, a building of theirs takes nothing, an aimed stone's blast spares them: UVLSiege's
+	 *  bForce). Blades take no part (the input refuses a selection without a shooter). A selected building that shoots
+	 *  takes it with a plain right click, or its card's Attack ground button (ArmBuildingGround): UVLBattle::OrderBuildingFire. */
 	void ArmAttackGround(bool bArm);
 	bool IsAttackGroundArmed() const;
 	static constexpr float AttackGroundSeconds = 8.f;
+	/** The building card's Attack ground button (a watch tower, the catapult tower, the castle, of the side the
+	 *  interface commands): the next left click is where it shoots (AVLKing::BuildingFireAt). As ArmAttackGround's, it
+	 *  lapses after AttackGroundSeconds, on a right click or Esc, or with the click. */
+	void ArmBuildingGround(AActor* Building);
+	/** The building armed by ArmBuildingGround while the arm stands, else null. */
+	AActor* GetArmedBuilding() const;
 	/** The archers and catapults among Units shoot at that spot (see above). Returns how many. */
 	int32 OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun);
 	/** Can it attack ground (an archer, a catapult: alive)? */
@@ -797,6 +805,7 @@ private:
 	void LeftPlatoon(AVLKing* Unit);
 	EVLArm Armed = EVLArm::None;
 	double ArmedAt = -1.0;
+	TWeakObjectPtr<AActor> ArmedBuilding;      // ArmBuildingGround's (Armed is AttackGround)
 	double DismissAskedAt = -100.0;
 	struct FTower
 	{

@@ -1170,6 +1170,25 @@ bool UVLCommand::IsAttackGroundArmed() const
 	return GetArmed() == EVLArm::AttackGround;
 }
 
+void UVLCommand::ArmBuildingGround(AActor* Building)
+{
+	Arm(EVLArm::None);
+	const UVLBattle* Battle = UVLBattle::Get(this);
+	const FVLBuildingState* B = Battle && Building ? Battle->FindBuilding(Building) : nullptr;
+	if (!B || !Battle->CanShootGround(*B) || !UVLBattle::Commands(B->Team) || !GetWorld())
+	{
+		return;
+	}
+	Armed = EVLArm::AttackGround;
+	ArmedAt = GetWorld()->GetRealTimeSeconds();
+	ArmedBuilding = Building;
+}
+
+AActor* UVLCommand::GetArmedBuilding() const
+{
+	return GetArmed() == EVLArm::AttackGround ? ArmedBuilding.Get() : nullptr;
+}
+
 int32 UVLCommand::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun)
 {
 	if (VLNet::SendOrder(this, EVLNetOrder::AttackGround, Units, nullptr, Ground, bRun))
@@ -1177,7 +1196,8 @@ int32 UVLCommand::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector
 		AddMarker(Ground);
 		return Units.FilterByPredicate([](const AVLKing* U) { return CanAttackGround(U); }).Num();
 	}
-	// (the building the spot is on, anyone's: the order ends when it falls, and their shots hurt it whoever's it is)
+	// (the foe's building the spot is on: the order ends when it falls. No friendly fire: a building of their own side
+	// there is no mark, and their shots do it no harm)
 	const UVLBattle* Battle = UVLBattle::Get(this);
 	AActor* On = Battle ? Battle->AnyBuildingAt(Ground, 60.f) : nullptr;
 	TArray<AVLKing*> Shooters;
@@ -1189,6 +1209,10 @@ int32 UVLCommand::OrderAttackGround(const TArray<AVLKing*>& Units, const FVector
 			ClearStanding({ U });
 			Shooters.Add(U);
 		}
+	}
+	if (On && (Shooters.Num() == 0 || !Battle->IsHostile(On, Shooters[0]->Team)))
+	{
+		On = nullptr;
 	}
 	const int32 Ordered = UVLArcherCombat::OrderAttackGround(Shooters, Ground, bRun, On) + UVLCatapultCombat::OrderAttackGround(Shooters, Ground, On);
 	if (Ordered > 0)
@@ -5515,6 +5539,7 @@ void UVLCommand::Arm(EVLArm Mode)
 {
 	Armed = EVLArm::None;
 	ArmedAt = -1.0;
+	ArmedBuilding = nullptr;        // (ArmBuildingGround's)
 	TArray<AVLKing*> Units;
 	GetSelection(Units);
 	bool bOk = false;

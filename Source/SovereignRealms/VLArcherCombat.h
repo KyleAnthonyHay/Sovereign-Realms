@@ -80,8 +80,8 @@ public:
 	/** The archers among Units go and shoot at Target until given another order. Returns how many were ordered. */
 	static int32 OrderAttack(const TArray<AVLKing*>& Units, AActor* Target, bool bRun);
 	/** The archers among Units shoot at that spot (attack ground) until another order, walking into reach first (one on
-	 *  a lookout only within its reach). On: the building the spot is on, anyone's (the order ends when it falls; her
-	 *  arrows hurt it, her own side's too: UVLArrows' bForce). */
+	 *  a lookout only within its reach). On: the foe's building the spot is on (the order ends when it falls; no
+	 *  friendly fire: her arrows never hurt her own side's). */
 	static int32 OrderAttackGround(const TArray<AVLKing*>& Units, const FVector& Ground, bool bRun, AActor* On = nullptr);
 
 	void Begin(AActor* InTarget, bool bRun);

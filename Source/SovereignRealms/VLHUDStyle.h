@@ -107,7 +107,7 @@ namespace VLId
 		Slot = 100,       // + platoon * 5 + {0 row, 1 formation, 2 stance, 3 (unused), 4 disband}
 		JoinPlatoon = 220,// + 0 none, 1.. platoon (a training building's panel)
 		Build = 240,      // + 0 the Build button, 1..3 the menu's tabs, 4..9 its cards (VLHUDBuild.cpp)
-		SiteCancel = 252, Demolish, RecruitBuilder, Rotate, ClaimMine,
+		SiteCancel = 252, Demolish, RecruitBuilder, Rotate, ClaimMine, BuildingGround,   // (BuildingGround: a building card's Attack ground, VLHUDGame.cpp)
 		TopChip = 260,    // + 0 the hero, 1 the Builders, 2 the Spy (the top bar)
 		ChipRow = 264,    // + 0 "all of them", 1.. a Builder / the Spy (the list under the Builders' and the Spy's chip)
 		Assign = 292,     // + platoon 0..5 (the command card's Assign picker)

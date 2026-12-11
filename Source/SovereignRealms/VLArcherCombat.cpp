@@ -1656,8 +1656,8 @@ void UVLArcherCombat::Loose(AVLKing* Unit)
 		Way.Pitch += FMath::FRandRange(-1.f, 1.f) * PitchSpread;
 		Dir = Way.Vector();
 	}
-	// (an attack-ground order's arrow: the building it lands in takes it, whoever's: UVLArrows' bForce)
-	Arrows->Fire(Unit, Tip, Dir * Speed, Gravity, Unit->GarrisonIn.Get(), ArrowDamage * Charge, Mode == EMode::Ground && !bHands);
+	// (an attack-ground order's arrow too: a foe's building it lands in takes it, never her own side's: no friendly fire)
+	Arrows->Fire(Unit, Tip, Dir * Speed, Gravity, Unit->GarrisonIn.Get(), ArrowDamage * Charge);
 	if (Unit->GetNetMode() != NM_Standalone)
 	{
 		Unit->ForceNetUpdate();     // (multiplayer: the joining game's copy lets its string go now, not at its next update)
