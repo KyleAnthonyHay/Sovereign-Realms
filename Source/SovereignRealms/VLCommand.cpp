@@ -536,11 +536,16 @@ EVLFormation UVLCommand::SelectionFormation() const
 
 void UVLCommand::CycleFormation()
 {
+	SetFormation(NextFormation(SelectionFormation()));
+}
+
+void UVLCommand::SetFormation(EVLFormation Shape)
+{
 	TArray<AVLKing*> Units;
 	GetSelection(Units);
 	const int32 P = PlatoonOf(Units);
 	EVLFormation& F = P != INDEX_NONE ? Platoons[P].Formation : LooseFormation;
-	F = NextFormation(F);
+	F = Shape;
 	// The fix of 2026-11-24 ("the formation button for the platoons is not working"): the new shape only went into
 	// the platoon's setting, for its next move order, so pressing Form made nobody move. Now they form up in it.
 	FormUpNow(Units, F);
@@ -553,11 +558,7 @@ bool UVLCommand::SetFormationByName(const FString& Name)
 	{
 		if (Name.Equals(FormationName(EVLFormation(i)), ESearchCase::IgnoreCase))
 		{
-			TArray<AVLKing*> Units;
-			GetSelection(Units);
-			const int32 P = PlatoonOf(Units);
-			(P != INDEX_NONE ? Platoons[P].Formation : LooseFormation) = EVLFormation(i);
-			FormUpNow(Units, EVLFormation(i));
+			SetFormation(EVLFormation(i));
 			return true;
 		}
 	}
@@ -1106,13 +1107,17 @@ EVLStance UVLCommand::SelectionStance() const
 
 void UVLCommand::CycleStance()
 {
+	SetStance(EVLStance((int32(SelectionStance()) + 1) % NumStances));
+}
+
+void UVLCommand::SetStance(EVLStance Next)
+{
 	TArray<AVLKing*> Units;
 	GetSelection(Units);
 	if (Units.Num() == 0)
 	{
 		return;
 	}
-	const EVLStance Next = EVLStance((int32(SelectionStance()) + 1) % 3);
 	const int32 P = PlatoonOf(Units);
 	if (P != INDEX_NONE)
 	{
@@ -1437,7 +1442,15 @@ void UVLCommand::CyclePlatoonFormation(int32 Index)
 {
 	if (Index >= 0 && Index < MaxPlatoons)
 	{
-		Platoons[Index].Formation = NextFormation(Platoons[Index].Formation);
+		SetPlatoonFormation(Index, NextFormation(Platoons[Index].Formation));
+	}
+}
+
+void UVLCommand::SetPlatoonFormation(int32 Index, EVLFormation Shape)
+{
+	if (Index >= 0 && Index < MaxPlatoons)
+	{
+		Platoons[Index].Formation = Shape;
 		TArray<AVLKing*> Members;
 		GetPlatoon(Index, Members);
 		FormUpNow(Members, Platoons[Index].Formation);      // (they form up in it now: see CycleFormation)
@@ -1447,12 +1460,20 @@ void UVLCommand::CyclePlatoonFormation(int32 Index)
 
 void UVLCommand::CyclePlatoonStance(int32 Index)
 {
+	if (Index >= 0 && Index < MaxPlatoons)
+	{
+		SetPlatoonStance(Index, EVLStance((int32(Platoons[Index].Stance) + 1) % NumStances));
+	}
+}
+
+void UVLCommand::SetPlatoonStance(int32 Index, EVLStance Stance)
+{
 	if (Index < 0 || Index >= MaxPlatoons)
 	{
 		return;
 	}
 	FPlatoon& P = Platoons[Index];
-	P.Stance = EVLStance((int32(P.Stance) + 1) % 3);
+	P.Stance = Stance;
 	{
 		TArray<AVLKing*> Mine;
 		GetPlatoon(Index, Mine);

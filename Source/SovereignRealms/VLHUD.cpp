@@ -428,10 +428,11 @@ void AVLHUD::OnEscape()
 		AnswerShipDismiss(false);   // (the ship dismiss warning: Cancel)
 		return;
 	}
-	if (Base == EVLScreen::None && (ChipList != 0 || bAssignOpen))
+	if (Base == EVLScreen::None && (ChipList != 0 || bAssignOpen || PickKind != EPick::None))
 	{
-		ChipList = 0;               // (the Builders' / Spy's list, the Assign picker: put away first)
+		ChipList = 0;               // (the Builders' / Spy's list, the Assign picker, a state list: put away first)
 		bAssignOpen = false;
+		ClosePicker();
 		return;
 	}
 	if (Base == EVLScreen::None)
@@ -654,6 +655,17 @@ void AVLHUD::LogButtons() const
 	UE_LOG(LogSovereignRealms, Log, TEXT("hud: troops' order chains drawn: %d, %d number(s); pathways drawn: %d (%d of them one line for a group)"), LineStats.OrderChains, LineStats.OrderBadges, LineStats.Pathways, LineStats.Grouped);
 	UE_LOG(LogSovereignRealms, Log, TEXT("hud: tooltips %s; Builders' / Spy's list %d; Assign picker %s; minimap %s, platoon panel %s"), AltHeld() ? TEXT("shown (Option held)") : TEXT("hidden (Option not held)"), ChipList,
 		bAssignOpen ? TEXT("open") : TEXT("closed"), MapRect.bIsValid ? TEXT("drawn") : TEXT("not drawn"), PlatoonRect.bIsValid ? TEXT("drawn") : TEXT("not drawn"));
+	if (PickKind != EPick::None && PickBox.bIsValid)
+	{
+		// (an open state list, VLHUD.h EPick: its rows' centres as fractions of the view, for vl.UIClick)
+		FString Rows;
+		for (const FBox2D& R : PickRows) { Rows += FString::Printf(TEXT(" %.3f,%.3f"), R.GetCenter().X / FMath::Max(View.X, 1.f), R.GetCenter().Y / FMath::Max(View.Y, 1.f)); }
+		UE_LOG(LogSovereignRealms, Log, TEXT("hud: state list %d open (platoon %d), rows at%s"), int32(PickKind), PickPlatoon + 1, *Rows);
+	}
+	else
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("hud: state lists closed"));
+	}
 	if (MapRect.bIsValid)
 	{
 		const FVector2D V(FMath::Max(View.X, 1.f), FMath::Max(View.Y, 1.f));

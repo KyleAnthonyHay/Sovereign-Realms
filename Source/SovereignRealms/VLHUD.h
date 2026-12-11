@@ -404,6 +404,33 @@ private:
 	void DrawAssignPicker(const TArray<AVLKing*>& Units, const FBox2D& Anchor, float Bottom);
 	bool bAssignOpen = false;
 	bool bAssignDrawn = false;
+	/**
+	 * THE STATE LISTS (the owner, 2026-12-11: "for the stance, or for any of these menus down here that have multiple
+	 * states, when you tap it, it should be like a dropdown that pops up above it and has all the ones"). A click on a
+	 * button that used to cycle (the command card's Stance and Formation, a platoon row's formation and stance) opens a
+	 * list over it with every state: its icon, name and a line of what it does, the current one lit. A pick applies it
+	 * through the same call the cycle makes (UVLCommand::SetStance / SetFormation / SetPlatoon*), and closes the list; a
+	 * click elsewhere, Esc or the button again closes it too. The keys (G, F) and a right click on the button still cycle.
+	 * Its input is taken at the start of the frame (PickInput, from the list's place last frame) and it is drawn last
+	 * (DrawPicker), so it lies over the panels and no button under it takes its clicks.
+	 */
+	enum class EPick : uint8 { None, Stance, Formation, PlatoonStance, PlatoonFormation };
+	/** The button that opens a list: a click opens (or closes) Kind's list; Anchor is the button, the list stands over
+	 *  it, its bottom at Bottom and its sides within MinX..MaxX. Returns whether that list is open. */
+	bool PickAnchor(EPick Kind, int32 Platoon, const FBox2D& Anchor, float Bottom, float MinX, float MaxX, bool bClicked);
+	void PickInput();
+	void DrawPicker();
+	void ClosePicker() { PickKind = EPick::None; PickBox = FBox2D(ForceInit); PickRows.Reset(); }
+	EPick PickKind = EPick::None;
+	int32 PickPlatoon = INDEX_NONE;
+	int32 PickHit = INDEX_NONE;               // the row a press landed on this frame (PickInput), applied in DrawPicker
+	bool bPickAnchored = false;               // its button was drawn this frame (else the list is put away)
+	FBox2D PickAt = FBox2D(ForceInit);        // that button
+	float PickBottom = 0.f, PickMinX = 0.f, PickMaxX = 0.f;
+	FBox2D PickBox = FBox2D(ForceInit);       // the list, and its rows, as drawn last frame
+	TArray<FBox2D> PickRows;
+	/** The selection's units do not all stand alike (no platoon): the list lights none, the card says Mixed. */
+	bool bPickStanceMixed = false;
 	/** Is Option / Alt held (the tooltips show only then; Option + click on a platoon's row: guard it)? */
 	bool AltHeld() const;
 	/** Plates on the ground (world centres, each half-plate axis), filled with a colour each (sRGB): one canvas batch. */

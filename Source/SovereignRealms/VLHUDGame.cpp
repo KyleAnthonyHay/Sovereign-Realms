@@ -164,6 +164,7 @@ void AVLHUD::DrawGameHUD()
 	{
 		Dev->SyncControlSide(King);         // (dev control, Both: the interface shows the side of what is selected)
 	}
+	PickInput();        // (an open state list takes its clicks before any button under it: VLHUD.h, EPick)
 	// the played Spy's spyglass at his eye (VLSpyScope.cpp): the view is the glass's. The interface goes behind its
 	// black surround as that closes in; then only his health and the keys that matter are drawn, over it
 	const float Scope = ScopeShare();
@@ -171,6 +172,7 @@ void AVLHUD::DrawGameHUD()
 	{
 		MapRect = PlatoonRect = FBox2D(ForceInit);
 		bAssignOpen = false;
+		ClosePicker();
 		DrawScope(Scope);
 		DrawHeroBottom();
 		return;
@@ -215,6 +217,7 @@ void AVLHUD::DrawGameHUD()
 	DrawCastleCard();
 	DrawChipList();
 	DrawDevPanel();         // (a Test World's dev tools, top right: VLHUDDev.cpp)
+	DrawPicker();           // (an open state list over the panels: VLHUD.h, EPick)
 	if (Scope > 0.f)
 	{
 		DrawScope(Scope);
@@ -761,6 +764,205 @@ void AVLHUD::DrawAssignPicker(const TArray<AVLKing*>& Units, const FBox2D& Ancho
 	{
 		bAssignOpen = false;
 	}
+}
+
+// ---------------------------------------------------------------------------- the state lists (VLHUD.h: EPick)
+
+namespace
+{
+	/** A line of what each state does, for its row of the list (from the buttons' tooltips and VLCommand.h / VLKing.h). */
+	const TCHAR* StanceHint(EVLStance Stance)
+	{
+		switch (Stance)
+		{
+		case EVLStance::Defensive: return TEXT("Fight foes that come near their post, then go back.");
+		case EVLStance::Hold: return TEXT("Archers stay put; swordsmen guard their post.");
+		default: return TEXT("Go for any foe in sight, and chase it.");
+		}
+	}
+
+	const TCHAR* FormationHint(EVLFormation Shape)
+	{
+		switch (Shape)
+		{
+		case EVLFormation::Smart: return TEXT("Heroes lead, swordsmen in front, archers behind.");
+		case EVLFormation::Column: return TEXT("Two or three abreast.");
+		case EVLFormation::Wedge: return TEXT("A point in front: 1, 3, 5 ... from it back.");
+		case EVLFormation::Square: return TEXT("As many ranks as files.");
+		case EVLFormation::Loose: return TEXT("No formation: each keeps its place, own pace.");
+		default: return TEXT("Ranks wider than deep, archers behind.");
+		}
+	}
+}
+
+bool AVLHUD::PickAnchor(EPick Kind, int32 Platoon, const FBox2D& Anchor, float Bottom, float MinX, float MaxX, bool bClicked)
+{
+	const bool bThis = PickKind == Kind && PickPlatoon == Platoon;
+	if (bClicked)
+	{
+		ClosePicker();          // (its own button again: put away; another's: that one's list instead)
+		if (!bThis)
+		{
+			PickKind = Kind;
+			PickPlatoon = Platoon;
+			bAssignOpen = false;            // (one list at a time)
+			if (UVLConstruction* Construction = UVLConstruction::Get(this))
+			{
+				Construction->SetMenu(false);       // (the build menu's panel would lie under it)
+			}
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("hud: state list %d%s %s"), int32(Kind), Platoon != INDEX_NONE ? *FString::Printf(TEXT(" (platoon %d)"), Platoon + 1) : TEXT(""),
+			bThis ? TEXT("closed") : TEXT("open"));
+	}
+	if (PickKind != Kind || PickPlatoon != Platoon)
+	{
+		return false;
+	}
+	bPickAnchored = true;
+	PickAt = Anchor;
+	PickBottom = Bottom;
+	PickMinX = MinX;
+	PickMaxX = MaxX;
+	return true;
+}
+
+void AVLHUD::PickInput()
+{
+	bPickAnchored = false;
+	PickHit = INDEX_NONE;
+	if (PickKind == EPick::None)
+	{
+		return;
+	}
+	// a click anywhere but on the list and its button puts it away (the button toggles it; another opener opens its own)
+	if (PCtrl && bMouse && PCtrl->WasInputKeyJustPressed(EKeys::LeftMouseButton) && !(PickBox.bIsValid && PickBox.IsInside(Mouse)) && !(PickAt.bIsValid && PickAt.IsInside(Mouse)))
+	{
+		ClosePicker();
+		return;
+	}
+	// a press on the list is the list's, whatever lies under it (taken before any button of this frame sees it)
+	if (bInputOpen && !bModalOverlay && Press.bPending && PickBox.bIsValid && PickBox.IsInside(Press.Pos))
+	{
+		Press.bPending = false;
+		for (int32 i = 0; !Press.bRight && i < PickRows.Num(); ++i)
+		{
+			if (PickRows[i].IsInside(Press.Pos))
+			{
+				PickHit = i;
+				break;
+			}
+		}
+	}
+}
+
+void AVLHUD::DrawPicker()
+{
+	UVLCommand* Command = UVLCommand::Get(this);
+	if (PickKind == EPick::None)
+	{
+		return;
+	}
+	if (!bPickAnchored || !Command)
+	{
+		ClosePicker();          // (its button is not up any more: another selection, the hero view, a folded panel)
+		return;
+	}
+	const bool bStance = PickKind == EPick::Stance || PickKind == EPick::PlatoonStance;
+	const bool bPlatoon = PickKind == EPick::PlatoonStance || PickKind == EPick::PlatoonFormation;
+	// the states in the order the key cycles them; the one now (none: a mixed selection)
+	TArray<int32, TInlineAllocator<8>> States;
+	int32 Current = INDEX_NONE;
+	if (bStance)
+	{
+		for (int32 s = 0; s < UVLCommand::NumStances; ++s) { States.Add(s); }
+		Current = bPlatoon ? int32(Command->PlatoonStance(PickPlatoon)) : (bPickStanceMixed ? INDEX_NONE : int32(Command->SelectionStance()));
+	}
+	else
+	{
+		EVLFormation F = EVLFormation::Smart;
+		for (int32 s = 0; s < UVLCommand::NumFormations; ++s, F = UVLCommand::NextFormation(F)) { States.Add(int32(F)); }
+		Current = int32(bPlatoon ? Command->PlatoonFormation(PickPlatoon) : Command->SelectionFormation());
+	}
+	const int32 Num = States.Num();
+	const float W = U(330.f), Pad = U(8.f), HeadH = U(28.f), RowH = U(46.f), RowGap = U(2.f);
+	const float H = HeadH + Num * RowH + (Num - 1) * RowGap + Pad;
+	// over its button, inside the bar it is on (the selection panel's ends; a platoon's: the view's) and the view
+	const float MinX = FMath::Max(PickMinX, U(8.f)), MaxX = FMath::Min(PickMaxX, View.X - U(8.f));
+	const float X = FMath::RoundToFloat(FMath::Max(U(8.f), FMath::Min(FMath::Clamp(PickAt.GetCenter().X - W * 0.5f, MinX, FMath::Max(MinX, MaxX - W)), View.X - U(8.f) - W)));
+	float Y = PickBottom - H;
+	if (Y < U(8.f))
+	{
+		Y = FMath::Max(U(8.f), FMath::Min(PickAt.Max.Y + U(4.f), View.Y - H - U(8.f)));      // (no room over it: under it)
+	}
+	const FBox2D Box(FVector2D(X, Y), FVector2D(X + W, Y + H));
+	HudPanel(Box);
+	const FString Head = bStance ? TEXT("STANCE") : TEXT("FORMATION");
+	const float HW = Text(bPlatoon ? FString::Printf(TEXT("%s  ·  PLATOON %d"), *Head, PickPlatoon + 1) : Head, X + Pad + U(4.f), Y + U(7.f), U(13.f), GoldBright, AlignLeft, Bold, U(2.f));
+	{
+		FString Right = bPlatoon ? FString(TEXT("right click: the next")) : FString(bStance ? TEXT("G: the next") : TEXT("F: the next"));
+		if (Current == INDEX_NONE) { Right = TEXT("Mixed   ·   ") + Right; }
+		if (X + Pad + U(4.f) + HW + U(12.f) + TextSize(Right, U(12.f)).X < Box.Max.X - Pad - U(4.f))
+		{
+			Text(Right, Box.Max.X - Pad - U(4.f), Y + U(8.f), U(12.f), Current == INDEX_NONE ? Amber : DimInk, AlignRight);
+		}
+	}
+	PickRows.Reset();
+	int32 Picked = INDEX_NONE;
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const float RY = Y + HeadH + i * (RowH + RowGap);
+		const FBox2D Row(FVector2D(X + Pad, RY), FVector2D(Box.Max.X - Pad, RY + RowH));
+		PickRows.Add(Row);
+		const bool bCur = States[i] == Current;
+		const bool bHover = bInputOpen && !bModalOverlay && bMouse && Row.IsInside(Mouse);
+		if (bCur || bHover)
+		{
+			RoundBox(Row, U(RadiusButton), bCur ? (bHover ? FMath::Lerp(ActiveFill, ButtonHot, 0.3f) : ActiveFill) : ButtonHot, bCur ? GoldBright : Hairline, FMath::Max(1.f, U(BorderW)));
+		}
+		const float IS = U(30.f), IX = Row.Min.X + U(8.f), IY = Row.Min.Y + (RowH - IS) * 0.5f;
+		const FLinearColor Tint(1.f, 1.f, 1.f, bCur || bHover ? 1.f : 0.85f);
+		if (bStance)
+		{
+			Icon(StanceIcon(EVLStance(States[i])), IX, IY, IS, Tint);
+		}
+		else
+		{
+			const EVLFormation Shape = EVLFormation(States[i]);
+			Icon(FormationIcon(Shape), IX, IY, IS, Tint);
+			if (Shape == EVLFormation::Smart)
+			{
+				Icon(EVLIcon::Crown, IX + IS * 0.5f - U(7.f), IY - U(5.f), U(14.f), Tint);     // (as on the Form button)
+			}
+		}
+		const float TX = IX + IS + U(12.f), TW = Row.Max.X - U(8.f) - TX;
+		Text(bStance ? UVLCommand::StanceName(EVLStance(States[i])) : UVLCommand::FormationName(EVLFormation(States[i])), TX, Row.Min.Y + U(5.f), U(15.f),
+			bCur ? GoldBright : Parchment, AlignLeft, Bold);
+		FString Hint = bStance ? StanceHint(EVLStance(States[i])) : FormationHint(EVLFormation(States[i]));
+		if (TextSize(Hint, U(12.f)).X > TW)
+		{
+			while (Hint.Len() > 2 && TextSize(Hint + TEXT("…"), U(12.f)).X > TW) { Hint.LeftChopInline(1); }
+			Hint = Hint.TrimEnd() + TEXT("…");
+		}
+		Text(Hint, TX, Row.Min.Y + U(25.f), U(12.f), bCur ? Parchment : DimInk);
+		if (i == PickHit) { Picked = States[i]; }
+	}
+	PickBox = Box;
+	if (Picked == INDEX_NONE)
+	{
+		return;
+	}
+	// the pick: the same calls the cycle makes (the stance is sent to the host from there: EVLNetOrder::Stance)
+	Click();
+	switch (PickKind)
+	{
+	case EPick::Stance: Command->SetStance(EVLStance(Picked)); break;
+	case EPick::Formation: Command->SetFormation(EVLFormation(Picked)); break;
+	case EPick::PlatoonStance: Command->SetPlatoonStance(PickPlatoon, EVLStance(Picked)); break;
+	case EPick::PlatoonFormation: Command->SetPlatoonFormation(PickPlatoon, EVLFormation(Picked)); break;
+	default: break;
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("hud: state list %d picked %s"), int32(PickKind), bStance ? UVLCommand::StanceName(EVLStance(Picked)) : UVLCommand::FormationName(EVLFormation(Picked)));
+	ClosePicker();
 }
 
 // ---------------------------------------------------------------------------- the castle's level card
@@ -1697,6 +1899,9 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 	}
 	const int32 Platoon = bEnemy ? INDEX_NONE : Command->PlatoonOf(Units);
 	const EVLStance Stance = Platoon != INDEX_NONE ? Command->PlatoonStance(Platoon) : First->Stance;
+	// (no platoon, and its units do not all stand alike: Mixed, and the stance list lights none)
+	bPickStanceMixed = Platoon == INDEX_NONE && Units.ContainsByPredicate([First](const AVLKing* U) { return U->Stance != First->Stance; });
+	const TCHAR* StanceText = bPickStanceMixed ? TEXT("Mixed") : UVLCommand::StanceName(Stance);
 	const EVLFormation Shape = Command->SelectionFormation();
 
 	// command buttons, right-aligned (laid out first: the line under the title must stay clear of them). The main
@@ -1735,9 +1940,11 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 			Commands.Add({ CmdRoam, EVLIcon::Patrol, TEXT("O"), TEXT("Roam"), TEXT("Roam   [O]"),
 				TEXT("The Spy wanders on its own, to ground it has not been to lately, clear of foes' towers. If it is attacked it runs home to the castle."), Command->IsRoaming(First) });
 		}
-		Commands.Add({ CmdStance, StanceIcon(Stance), TEXT("G"), TEXT("Stance"), FString::Printf(TEXT("Stance: %s   [G]"), UVLCommand::StanceName(Stance)), TEXT("Aggressive > Defensive > Hold ground. Hold ground: archers stay put and shoot what is in reach; swordsmen fight only within half their view of their post, then step back."), false });
+		// (2026-12-11, the owner: a click opens the list of every stance / shape to pick from, over the button; G / F
+		// and a right click still step to the next)
+		Commands.Add({ CmdStance, StanceIcon(Stance), TEXT("G"), TEXT("Stance"), FString::Printf(TEXT("Stance: %s   [G]"), StanceText), TEXT("Click: the list of stances, to pick one. G or right click: the next, Aggressive > Defensive > Hold ground. Hold ground: archers stay put and shoot what is in reach; swordsmen fight only within half their view of their post, then step back."), false });
 		Commands.Add({ CmdForm, FormationIcon(Shape), TEXT("F"), Shape == EVLFormation::Loose ? TEXT("Loose") : TEXT("Form"), FString::Printf(TEXT("Formation: %s   [F]"), UVLCommand::FormationName(Shape)),
-			TEXT("Click (or F): the next shape, and they form up in it now. Smart (heroes lead, swordsmen in front, archers behind, the Spy on the flanks) > Line > Column > Wedge > Square > Loose (no formation)."), Shape != EVLFormation::Loose });
+			TEXT("Click: the list of shapes, to pick one; they form up in it now. F or right click: the next. Smart (heroes lead, swordsmen in front, archers behind, the Spy on the flanks) > Line > Column > Wedge > Square > Loose (no formation)."), Shape != EVLFormation::Loose });
 		if (Total > 1)
 		{
 			const bool bTogether = Command->SelectionMarchTogether();
@@ -1784,8 +1991,8 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 		: FString(TEXT("  ·  no leader")));
 	FString SubLine = bEnemy ? FString(TEXT("Enemy troops: right-click to attack"))
 		: (Platoon != INDEX_NONE ? FString::Printf(TEXT("Platoon %d%s  ·  %s  ·  %s"), Platoon + 1, *LedBy, UVLCommand::FormationName(Shape), UVLCommand::StanceName(Stance))
-			: (bLeads ? FString::Printf(TEXT("Leader of platoon %d  ·  Stance: %s"), OwnPlatoon + 1, UVLCommand::StanceName(Stance))
-				: FString::Printf(TEXT("Stance: %s   ·   Ctrl+1-6 joins a platoon"), UVLCommand::StanceName(Stance))));
+			: (bLeads ? FString::Printf(TEXT("Leader of platoon %d  ·  Stance: %s"), OwnPlatoon + 1, StanceText)
+				: FString::Printf(TEXT("Stance: %s   ·   Ctrl+1-6 joins a platoon"), StanceText)));
 	if (Total == 1 && First->IsGarrisoned()) { SubLine = TEXT("On the watch tower's lookout   ·   ") + SubLine; }
 	else if (const FString Doing = bEnemy ? FString() : Command->DescribeOrders(Units); !Doing.IsEmpty()) { SubLine = Doing + TEXT("   ·   ") + SubLine; }
 	// the command row takes the right of the panel: a hint that would run under it is dropped (its first part stays)
@@ -1866,20 +2073,30 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 	{
 		const FCommand& C = Commands[i];
 		const FBox2D CommandBox(FVector2D(BX, BY), FVector2D(BX + BS, BY + BS));
-		const FBtn B = IconButton(CommandBox, VLId::Command + i, C.Which, C.Kind == CmdControl ? nullptr : C.Key, true, C.bActive);
+		const EPick Lists = C.Kind == CmdStance ? EPick::Stance : (C.Kind == CmdForm ? EPick::Formation : EPick::None);       // (a button with a state list)
+		const FBtn B = IconButton(CommandBox, VLId::Command + i, C.Which, C.Kind == CmdControl ? nullptr : C.Key, true, C.bActive || (Lists != EPick::None && PickKind == Lists));
 		if (C.Kind == CmdForm && Shape == EVLFormation::Smart)
 		{
 			Icon(EVLIcon::Crown, BX + BS * 0.5f - U(9.f), BY + U(2.f), U(18.f));     // (Smart: the line icon, the heroes' crown at its front)
 		}
 		Text(C.Label, BX + BS * 0.5f, BY + BS + U(4.f), BS < U(50.f) ? U(12.f) : U(13.f), B.bHover ? Parchment : DimInk, AlignCentre);
 		if (B.bHover) { SetTooltip(CommandBox, C.Title, { C.Line }); }
-		if (B.bRightClicked && C.Kind == CmdForm) { Click(); Command->CycleFormation(); continue; }
+		if (Lists != EPick::None)
+		{
+			// Stance, Formation: a click opens (or closes) the list of its states over the panel, clear of the row's
+			// labels and within the panel's ends; a right click steps to the next, as G / F do
+			if (B.bRightClicked) { Click(); ClosePicker(); if (C.Kind == CmdStance) { Command->CycleStance(); } else { Command->CycleFormation(); } }
+			PickAnchor(Lists, INDEX_NONE, CommandBox, Box.Min.Y - U(6.f), Box.Min.X, Box.Max.X, B.bClicked);
+			if (B.bClicked) { Click(); }
+			continue;
+		}
 		if (!B.bClicked) { continue; }
 		Click();
 		switch (C.Kind)
 		{
 		case CmdAssign:
 			bAssignOpen = !bAssignOpen;
+			ClosePicker();          // (one list at a time)
 			if (UVLConstruction* Construction = UVLConstruction::Get(this); bAssignOpen && Construction)
 			{
 				Construction->SetMenu(false);       // (the build menu's panel would lie under the picker)
@@ -1891,8 +2108,7 @@ void AVLHUD::DrawTroopSelection(const FBox2D& Box, const TArray<AVLKing*>& Units
 		case CmdRoam: Command->OrderRoam(Units); AVLGameMode::PlayOrderSound(this); break;
 		case CmdMarch: Command->ToggleMarchTogether(); break;
 		case CmdDismiss: Command->DismissCommand(); break;
-		case CmdStance: Command->CycleStance(); break;
-		case CmdForm: Command->CycleFormation(); break;
+		case CmdStance: case CmdForm: break;        // (their lists, above)
 		case CmdDisband: Command->DisbandPlatoon(Platoon); break;
 		case CmdControl: King->TakeControlOf(First); return;
 		}
@@ -2587,13 +2803,13 @@ void AVLHUD::DrawPlatoonPanel()
 
 		const EVLFormation Shape = Command->PlatoonFormation(i);
 		const EVLStance Stance = Command->PlatoonStance(i);
-		ButtonFrame(Small[0], SmallB[0], true);
+		ButtonFrame(Small[0], SmallB[0], true, PickKind == EPick::PlatoonFormation && PickPlatoon == i);
 		Icon(FormationIcon(Shape), Small[0].Min.X + U(5.f), Small[0].Min.Y + U(5.f), SB - U(10.f), FLinearColor(1.f, 1.f, 1.f, Shape != EVLFormation::Loose ? 1.f : 0.55f));
 		if (Shape == EVLFormation::Smart)
 		{
 			Icon(EVLIcon::Crown, Small[0].Min.X + SB * 0.5f - U(6.f), Small[0].Min.Y + U(1.f), U(12.f));
 		}
-		ButtonFrame(Small[1], SmallB[1], true);
+		ButtonFrame(Small[1], SmallB[1], true, PickKind == EPick::PlatoonStance && PickPlatoon == i);
 		Icon(StanceIcon(Stance), Small[1].Min.X + U(5.f), Small[1].Min.Y + U(5.f), SB - U(10.f));
 		// the recruits' flag: new troops from every barracks and range join this platoon (one platoon at a time)
 		const bool bRecruits = Command->GetRallyPlatoon() == i;
@@ -2612,10 +2828,14 @@ void AVLHUD::DrawPlatoonPanel()
 		Icon(EVLIcon::Disband, Small[3].Min.X + U(5.f), Small[3].Min.Y + U(5.f), SB - U(10.f));
 		if (SmallB[3].bHover) { SetTooltip(Small[3], TEXT("Disband"), { TEXT("Break up the platoon (the troops stay)."), TEXT("A platoon whose troops all fall disbands itself.") }); }
 		if (SmallB[3].bClicked) { Click(); Command->DisbandPlatoon(i); continue; }
-		if (SmallB[0].bHover) { SetTooltip(Small[0], FString::Printf(TEXT("Formation: %s"), UVLCommand::FormationName(Shape)), { TEXT("Click (or F with it selected): the next shape, and the platoon forms up in it now."), TEXT("Smart: King David / Jonathan lead at the front, swordsmen, then archers, the Spy on the flanks.") }); }
-		if (SmallB[1].bHover) { SetTooltip(Small[1], FString::Printf(TEXT("Stance: %s"), UVLCommand::StanceName(Stance)), { TEXT("Click (or G) to change.") }); }
-		if (SmallB[0].bClicked || SmallB[0].bRightClicked) { Click(); Command->CyclePlatoonFormation(i); }
-		if (SmallB[1].bClicked) { Click(); Command->CyclePlatoonStance(i); }
+		if (SmallB[0].bHover) { SetTooltip(Small[0], FString::Printf(TEXT("Formation: %s"), UVLCommand::FormationName(Shape)), { TEXT("Click: the list of shapes, to pick one; the platoon forms up in it now. Right click (or F with it selected): the next."), TEXT("Smart: King David / Jonathan lead at the front, swordsmen, then archers, the Spy on the flanks.") }); }
+		if (SmallB[1].bHover) { SetTooltip(Small[1], FString::Printf(TEXT("Stance: %s"), UVLCommand::StanceName(Stance)), { TEXT("Click: the list of stances, to pick one. Right click (or G with it selected): the next.") }); }
+		// (2026-12-11: a click opens the state list over the panel, a right click steps to the next: VLHUD.h, EPick)
+		if (SmallB[0].bRightClicked) { Click(); ClosePicker(); Command->CyclePlatoonFormation(i); }
+		if (SmallB[1].bRightClicked) { Click(); ClosePicker(); Command->CyclePlatoonStance(i); }
+		PickAnchor(EPick::PlatoonFormation, i, Small[0], Box.Min.Y - U(6.f), U(8.f), View.X - U(8.f), SmallB[0].bClicked);
+		PickAnchor(EPick::PlatoonStance, i, Small[1], Box.Min.Y - U(6.f), U(8.f), View.X - U(8.f), SmallB[1].bClicked);
+		if (SmallB[0].bClicked || SmallB[1].bClicked) { Click(); }
 		if (RB.bClicked && AltHeld() && Sel.Num() > 0 && Selected != i)
 		{
 			// Option + click on a platoon's row: the selection guards that platoon (keeps by it, fights what comes at it)

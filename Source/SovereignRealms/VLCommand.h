@@ -90,6 +90,9 @@ public:
 	/** F, the Form buttons: the next formation, and the selection (its platoon) forms up in it at once, where it
 	 *  stands or, on a march, at the goal it is walking to (a new shape used to wait, unseen, for the next order). */
 	void CycleFormation();
+	/** The same with a shape picked (the command card's formation list, 2026-12-11): the selection (its platoon) takes
+	 *  Shape and forms up in it now. CycleFormation is SetFormation(NextFormation(...)): one path for both. */
+	void SetFormation(EVLFormation Shape);
 	/** The cycle: Smart > Line > Column > Wedge > Square > Loose > Smart. */
 	static EVLFormation NextFormation(EVLFormation Shape);
 	static constexpr int32 NumFormations = 6;
@@ -487,9 +490,16 @@ public:
 	 *  and breaking it up (Delete; its troops stay where they are). */
 	void CyclePlatoonFormation(int32 Index);
 	void CyclePlatoonStance(int32 Index);
+	/** The same with the state picked from the platoon row's list (2026-12-11); the Cycle calls go through these. */
+	void SetPlatoonFormation(int32 Index, EVLFormation Shape);
+	void SetPlatoonStance(int32 Index, EVLStance Stance);
 	void DisbandPlatoon(int32 Index);
 	/** G: the selection's stance, Aggressive > Defensive > Hold (its platoon's, pushed to the members; else each unit's). */
 	void CycleStance();
+	/** The same with a stance picked (the command card's stance list, 2026-12-11): the selection's platoon and every
+	 *  selected unit take it, sent to the host as the cycle's was (EVLNetOrder::Stance). CycleStance goes through it. */
+	void SetStance(EVLStance Stance);
+	static constexpr int32 NumStances = 3;
 	/** The selection's stance (its platoon's, or its first unit's). */
 	EVLStance SelectionStance() const;
 	static const TCHAR* StanceName(EVLStance Stance);
