@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_SeaRock_B",
+ "quads": 86,
+ "slots": [
+  "stone"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -1.491,
+   -1.295,
+   -0.424
+  ],
+  [
+   1.429,
+   2.479,
+   1.749
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}

@@ -11,14 +11,34 @@ What the plan (perazim_plan.py, the lead's) asks of this module:
     REACH, PROFILE   the river's reaches from perazim_shared.RIVER_GATE to the sea and the water's level along each
     BRIDGES          the plank bridges (reach, where), PORTS the harbours, PADS level ground, paths(B) the worn tracks
     props(G, add), ecology(G, E)   hooks of the bake (perazim_bake.py)
+
+Phase 2 (11 Dec 2026, the `coast` agent; Docs/UE59/PERAZIM.md, "Coast: status"):
+  - the plains are open meadow: no road crosses them (paths(): a short worn stub at each bridge, gate, mine and quay);
+  - the relief reads from the RTS camera: scarps (a gentle back, a low rock face), rock outcrops by the coasts, swales;
+  - beaches are long arcs of pale sand along the outline (BEACH_RUNS) under a low rock bluff with grassy gaps;
+  - the sea stack is a rugged rock of several columns, more rocks stand in the shallows;
+  - mines 4 and 5 stand in rock crags (CRAGS) higher than the rock the plan would build over their tunnels;
+  - the river runs in a deeper cut with cascades and pools (PROFILE, POOLS);
+  - cherry-blossom trees (pzassets_coast.py) on the peninsula, the east coast and the south (BLOSSOM; trees());
+  - the harbours: a zig-zag timber boardwalk over each quay to the pier, piles along the quay's wall.
+Three things the bake's two hooks cannot say are done by functions the bake may call itself (trees, ground,
+sand_texture); while it does not, `ecology` wraps the bake's own functions with them (HOOK_BAKE; "Coast: status").
 """
 import math
+import os
+import sys
 
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 import perazim_shared as S
-from perazim_shared import smooth, noise, fbm, gauss
+from perazim_shared import smooth, noise, fbm, gauss, chaikin, resample
+
+try:                                                # (this region's props register themselves with rdassets.get)
+    import pzassets_coast as PZC  # noqa: F401
+except Exception as _e:                             # (the plan alone needs none of them)
+    PZC = None
 
 # ---- the island's outline, clockwise from the massif's south-west corner (x, y). South of the seam it is the concept's
 # own coast (traced from the picture: perazim_shared's mapping); round the massif it keeps 15 m and more outside every
@@ -45,46 +65,128 @@ COAST = [
     (-196, -34), (-206, -33), (-216, -28), (-224, -18), (-228, -5), (-224, 8), (-216, 19), (-205, 28), (-195, 38), (-196, 50), (-170, 58), (-146, 62), (-138, 74),
     (-137, 90), (-138, 102),
 ]
-# beaches: sand comes down to the water within these (x, y, radius); everywhere else the coast is a rock cliff
-BEACHES = [(-225, -10, 26), (-205, 30, 24), (-176, 58, 22), (-146, 70, 22), (-138, 96, 14),
-           (-240, -100, 22), (-226, -128, 20), (-196, -142, 14),
-           (-124, -212, 18), (-108, -250, 22), (-100, -280, 20), (-62, -298, 20), (-20, -310, 14),
-           (36, -270, 26), (40, -245, 16), (75, -258, 22), (115, -258, 22), (150, -236, 22), (185, -200, 22), (215, -180, 20), (238, -165, 14),
-           (108, -110, 18), (112, -90, 16), (125, -126, 16), (202, -12, 16), (205, 10, 14), (197, -40, 14), (204, 62, 13)]
-BEACH_SLOPE, DUNE0, DUNE1 = 0.085, 24.0, 52.0     # the sand's rise a metre; from DUNE0 to DUNE1 m of the water the land comes up to the meadow
-CLIFF_W = (5.0, 9.0)                               # m from the waterline to a cliff's brink (it wanders between the two)
-# the sea stack and the rocks in the shallows (x, y, radius, height)
-STACKS = [(-190.0, 162.0, 13.0, 21.0), (-170.0, 140.0, 3.5, 3.0), (-176.0, 184.0, 4.0, 4.5), (-166.0, 122.0, 2.5, 2.0), (-206.0, 144.0, 3.0, 2.5),
-          (-146.0, -236.0, 4.0, 3.5), (-160.0, -256.0, 5.0, 4.0), (-136.0, -262.0, 3.5, 2.5), (-176.0, -226.0, 3.0, 2.5), (-126.0, -290.0, 4.0, 3.0),
-          (232.0, 44.0, 4.0, 3.0), (226.0, 12.0, 3.0, 2.0), (236.0, -120.0, 4.0, 3.0), (70.0, -290.0, 3.0, 2.0)]
-
-# ---- the lowland's relief over the datum. Knolls, ridges and swales: (x, y, rx, ry, height; negative: a hollow).
-KNOLLS = [
-    (-128, -172, 44, 19, 9.0),                     # the wooded ridge above-left of player two: mine 5 is cut into its east end
-    (-190, -112, 24, 20, 7.0),                     # the peninsula's rock knoll: mine 4
-    (-170, -80, 30, 22, 1.5),
-    (-60, 34, 42, 30, 2.4), (-140, 12, 32, 24, 2.0), (-100, 56, 28, 20, -1.2), (10, 30, 26, 20, 1.2),
-    (150, 24, 32, 30, 2.6), (178, -22, 20, 34, 4.0), (150, -56, 26, 18, 2.4),
-    (92, -40, 36, 28, 2.8), (20, -120, 46, 32, 2.0), (-20, -172, 30, 22, -1.4), (62, -200, 36, 25, -1.2), (120, -170, 30, 22, 1.6),
-    (176, -150, 30, 20, 4.5), (-20, -90, 30, 24, 1.4),
+# ---- beaches: long arcs of sand ALONG the outline (the concept's: pale sand in clean arcs, not round spots). A run is
+# the outline from the vertex nearest its first point clockwise to the vertex nearest its second; everywhere else the
+# coast is a rock cliff. Behind the sand stands a low rock bluff (the concept's brown rocky band between the grass and
+# the sand), open in grassy gaps where a unit walks down to the beach.
+BEACH_RUNS = [
+    ((224, 74), (213, 51)),                        # under the east mountain
+    ((200, 16), (128, -131)),                      # the east coast and the east cove's west and south shore
+    ((231, -176), (50, -251)),                     # the south-east headland's long beach and the bay
+    ((4, -310), (-150, -210)),                     # player two's headland, its west side and the south-west cove
+    ((-194, -143), (-224, -73)),                   # the peninsula's south and west
+    ((-206, -33), (-138, 102)),                    # the north meadow's west beach (player one's harbour stands in it)
 ]
-ROLL = (1.2, 0.5)                                  # the rolling of the plains: metres of the long (150 m) and the short (45 m) swell
+BEACH_REACH = 44.0                                 # m inland of the outline that a run shapes
+BEACH_SLOPE = 0.085                                # the sand's rise a metre
+SAND_W = (13.0, 21.0)                              # the sand's width from the water (it wanders between the two)
+BLUFF_H = (3.75, 6.0)                              # the rock bluff behind it (never higher than the plain it ends)
+BLUFF_RUN = 22.0                                   # behind the bluff's brink the land comes up to the plain over this
+# the gaps: where a beach has no bluff behind it, the sand running up into a grassy dune slope: a unit's way down to the
+# beach and a landing's way up (x, y, radius). The harbours' strands are gaps too.
+GAPS = [(200, -10, 15), (152, -72, 15), (110, -114, 13), (212, -182, 13), (160, -230, 15), (95, -262, 15), (56, -254, 12),
+        (-60, -298, 13), (-108, -250, 15), (-132, -208, 13), (-238, -100, 13), (-212, -134, 11), (-226, -8, 15), (-204, 30, 13)]
+DUNE = (0.75, 30.0)                                # a gap: the land comes up from 0.75 x the sand's width over 30 m
+CLIFF_W = (4.5, 10.0)                              # m from the waterline to a cliff's brink (it wanders between the two)
+# the sea stack and the rocks in the shallows (x, y, radius, height). A radius of 8 m and more is a STACK of several
+# columns (rugged: stacks()); the others are single rocks.
+STACKS = [(-190.0, 162.0, 13.0, 21.0), (-170.0, 140.0, 3.5, 3.5), (-176.0, 184.0, 4.0, 4.5), (-166.0, 122.0, 2.5, 3.0), (-206.0, 144.0, 3.0, 3.0),
+          (-208.0, 176.0, 2.5, 2.8), (-182.0, 128.0, 2.0, 2.8), (-158.0, 152.0, 2.2, 3.2), (-196.0, 110.0, 3.0, 3.4), (-214.0, 82.0, 2.4, 2.8),
+          (-146.0, -236.0, 4.0, 3.5), (-160.0, -256.0, 5.0, 4.2), (-136.0, -262.0, 3.5, 3.0), (-176.0, -226.0, 3.0, 3.0), (-126.0, -290.0, 4.0, 3.2),
+          (-200.0, -222.0, 3.0, 3.6), (-186.0, -246.0, 2.4, 2.8), (-150.0, -280.0, 2.6, 3.0), (-212.0, -196.0, 2.6, 3.0), (-168.0, -240.0, 2.0, 2.8),
+          (232.0, 44.0, 4.0, 3.4), (226.0, 12.0, 3.0, 3.0), (236.0, -120.0, 4.0, 3.4), (70.0, -290.0, 3.0, 2.8),
+          (238.0, 72.0, 3.0, 3.2), (226.0, -40.0, 2.6, 3.0), (214.0, -78.0, 3.2, 3.4), (156.0, -98.0, 2.2, 2.8), (250.0, -150.0, 2.6, 3.0),
+          (-258.0, -112.0, 3.0, 3.2), (-250.0, -70.0, 2.4, 2.8), (-246.0, 2.0, 2.6, 3.0), (118.0, -284.0, 2.6, 2.8), (196.0, -214.0, 3.0, 3.2)]
+
+# ---- the lowland's relief over the datum (the owner: "not super flat everywhere ... but plenty of room to build").
+# A hillside is drawn as turf from far off, so a gentle rise alone does not read from the RTS camera: what reads is a
+# low ROCK FACE and the shade it throws. So the relief is of four kinds:
+#   KNOLLS    broad gentle rises and hollows (x, y, rx, ry, height; negative: a swale)
+#   SCARPS    a rise with a gentle back and a low rock face on one side (x, y, rx, ry, height, the bearing its face
+#             looks to: 0 east, 90 north)
+#   OUTCROPS  small rock lumps by the coasts (x, y, radius, height)
+#   CRAGS     the rock a mine's tunnel is cut into (see crags())
+KNOLLS = [
+    (-128, -172, 44, 19, 8.0),                     # the wooded ridge above-left of player two (mine 5's crag is its east end)
+    (-196, -100, 26, 24, 2.2),                     # the peninsula's swell
+    (-60, 38, 44, 30, 2.6), (-100, 62, 30, 20, -1.6), (10, 34, 26, 20, 1.6), (-20, 72, 30, 16, -1.2),
+    (150, 24, 34, 30, 2.4), (92, -44, 38, 28, 3.0), (20, -124, 46, 32, 1.8), (-20, -172, 30, 22, -1.6), (62, -198, 36, 25, -1.4),
+    (120, -168, 30, 22, 2.2), (-22, -92, 30, 24, 1.6), (70, -96, 26, 18, -1.5), (-150, -8, 26, 18, -1.3), (172, -100, 22, 16, 1.8),
+]
+SCARPS = [
+    # (the faces look south-west to south-east: the RTS camera looks north, so a face that looks south is SEEN, with its
+    # shade at its foot at noon; a face that looks north is a line)
+    (-142, 16, 30, 20, 3.6, 235.0),                # the north meadow's west rise, its face to the beach
+    (-116, -16, 28, 15, 3.0, 265.0),               # over the river's north arm
+    (-20, 52, 30, 15, 2.8, 280.0),                 # in the north meadow
+    (24, -58, 30, 17, 3.2, 250.0),                 # the south plain's north step
+    (170, 26, 24, 26, 4.2, 300.0),                 # the east coast's rock terraces (the concept's outcrops over the east beach)
+    (178, -20, 20, 24, 4.4, 285.0),
+    (146, -58, 26, 16, 3.8, 300.0),
+    (180, -150, 30, 18, 5.0, 280.0),               # the south-east headland's rock
+    (-64, -120, 24, 15, 3.0, 245.0),
+    (104, -214, 24, 13, 3.0, 270.0),               # over the bay
+    (96, -150, 22, 12, 2.6, 290.0),
+]
+OUTCROPS = [
+    (190, 4, 6.0, 4.1), (198, 44, 5.0, 4.1), (160, -74, 5.5, 3.8), (126, -70, 4.5, 3.4), (188, -44, 4.5, 3.5),
+    (204, -160, 6.5, 4.6), (160, -200, 5.0, 3.5), (220, -168, 4.5, 3.8), (136, -226, 4.5, 3.2), (64, -238, 4.0, 3.2),
+    (-196, 8, 6.0, 4.1), (-176, -22, 5.0, 3.4), (-160, 40, 5.0, 3.5), (-214, -104, 6.0, 4.3), (-204, -72, 5.0, 3.4), (-176, -130, 5.5, 4.1),
+    (-150, -196, 5.0, 4.1), (-92, -218, 4.5, 3.2), (8, -214, 4.0, 3.0), (96, -4, 4.5, 3.2), (-36, -58, 4.0, 3.0), (-104, 24, 4.5, 3.2),
+]
+# a mine's crag: (mine, half its width across the portal, how far it goes into the hill, its top over the mine's floor).
+# The plan builds rock up over a tunnel wherever the land is under floor + 5 .. 8.25 m (a box, where the land is low:
+# the lead's note of phase 1); a crag stands over that everywhere the tunnel goes, so nothing is built up.
+CRAGS = [("blossom", 20.0, 26.0, 10.75), ("south", 20.0, 27.0, 10.75)]
+ROLL = (1.3, 0.5)                                  # the rolling of the plains: metres of the long (150 m) and the short (45 m) swell
 # calm ground for building: the relief is taken down to a fifth within these (cx, cy, hx, hy)
 FLATS = [(40.0, -130.0, 56.0, 40.0), (-70.0, 0.0, 66.0, 40.0), (130.0, -20.0, 30.0, 36.0), (80.0, -215.0, 40.0, 22.0)]
 
-# ---- the river below the gate: the main river to where it parts, and the two arms round the peninsula to the sea
+
+class Width:
+    """A reach's width as the plan takes it (`w * <the plan's own wander along the reach>`): the base width, and POOLS
+    where the channel opens out (the fraction of the reach's length, how many times the width, the pool's length as a
+    fraction). The concept's river: a narrow cut that opens into small pools under its cascades."""
+
+    def __init__(self, base, pools=()):
+        self.base, self.pools = float(base), tuple(pools)
+
+    def __mul__(self, other):
+        a = np.asarray(other, np.float64)
+        if a.ndim == 0:
+            return self.base * float(a)
+        f = np.linspace(0.0, 1.0, len(a))
+        k = np.ones(len(a))
+        for (at, times, span) in self.pools:
+            k = np.maximum(k, 1.0 + (times - 1.0) * (1.0 - smooth(np.abs(f - at), span * 0.35, span)))
+        return self.base * k * (0.7 + 0.3 * a)                       # (the plan's wander, calmer: a cut channel keeps its width)
+
+    __rmul__ = __mul__
+
+    def __float__(self):
+        return self.base
+
+
+# ---- the river below the gate: the main river to where it parts, and the two arms round the peninsula to the sea.
+# The concept: a channel cut into the plain between rock banks, cascades and pools right under the great fall, then long
+# reaches with a low fall now and then. So the water drops early (8.0 to 6.25 m in the first eighth, in three cascades
+# with a pool under each), and the plain stands 2.5 to 3.5 m over it from there on: the plank bridges cross a cut.
 REACH = dict(
-    river=dict(pts=[S.RIVER_GATE, (66, 92), (58, 78), (66, 66), (84, 54), (104, 42), (102, 30), (84, 25), (74, 13), (56, 2), (40, -12), (24, -26), (4, -22), (-16, -17), (-36, -28),
-                    (-52, -42), (-76, -52)], w=6.0, depth=1.0),
-    arm_n=dict(pts=[(-76, -52), (-92, -47), (-120, -38), (-140, -38), (-172, -42), (-196, -44), (-240, -48)], w=5.5, depth=1.0),
-    arm_s=dict(pts=[(-76, -52), (-83, -68), (-92, -86), (-96, -112), (-110, -136), (-138, -148), (-172, -150), (-196, -150), (-240, -154)], w=5.5, depth=1.0),
+    river=dict(pts=[S.RIVER_GATE, (68, 94), (54, 82), (58, 68), (78, 58), (100, 50), (110, 38), (100, 26), (82, 22), (70, 10), (54, 0), (40, -12), (24, -27), (4, -22), (-16, -16),
+                    (-34, -26), (-48, -42), (-62, -54), (-76, -52)],
+               w=Width(2.9, ((0.065, 1.9, 0.03), (0.17, 1.8, 0.03), (0.35, 1.7, 0.028), (0.5, 1.6, 0.026), (0.68, 1.6, 0.026), (0.88, 1.6, 0.026))), depth=1.0),
+    arm_n=dict(pts=[(-76, -52), (-92, -46), (-112, -40), (-126, -34), (-140, -38), (-158, -46), (-176, -40), (-196, -44), (-240, -48)], w=Width(2.8, ((0.23, 1.6, 0.05), (0.56, 1.5, 0.04))), depth=1.0),
+    arm_s=dict(pts=[(-76, -52), (-84, -66), (-92, -86), (-94, -104), (-102, -122), (-116, -138), (-138, -148), (-172, -150), (-196, -150), (-240, -154)],
+               w=Width(2.8, ((0.31, 1.6, 0.04), (0.45, 1.5, 0.035))), depth=1.0),
 )
-PROFILE = dict(river=[(0.0, S.RIVER_GATE_Z), (0.3, 7.0), (0.62, 5.5), (1.0, 3.0)], arm_n=[(0.0, 3.0), (0.45, 1.0), (0.66, 0.0), (1.0, 0.0)],
-               arm_s=[(0.0, 3.0), (0.4, 1.25), (0.62, 0.0), (1.0, 0.0)])
+PROFILE = dict(river=[(0.0, S.RIVER_GATE_Z), (0.04, 8.0), (0.05, 7.0), (0.14, 7.0), (0.15, 6.25), (0.32, 6.25), (0.33, 5.5), (0.47, 5.5), (0.48, 5.0), (0.65, 5.0),
+                      (0.66, 4.5), (0.85, 4.5), (0.86, 4.0), (1.0, 4.0)],
+               arm_n=[(0.0, 4.0), (0.19, 4.0), (0.2, 3.0), (0.52, 3.0), (0.53, 2.0), (0.63, 2.0), (0.64, 1.0), (0.73, 1.0), (0.74, 0.0), (1.0, 0.0)],
+               arm_s=[(0.0, 4.0), (0.27, 4.0), (0.28, 3.0), (0.41, 3.0), (0.42, 2.0), (0.53, 2.0), (0.54, 1.0), (0.64, 1.0), (0.65, 0.0), (1.0, 0.0)])
 # how much of the river runs in a cut channel (rock banks a unit does not climb); the rest has banks laid back (fords)
-CUT_SHARE = 0.6
+CUT_SHARE = 0.84
 # the plank bridges: name -> (reach, where it crosses, its length, the deck over the water)
-BRIDGES = dict(mid=("river", (40.0, -12.0), 13.0, 2.0), ford=("river", (-2.0, -21.0), 12.0, 2.0), pen_n=("arm_n", (-140.0, -38.0), 12.0, 2.25), pen_s=("arm_s", (-92.0, -86.0), 12.0, 2.5))
+BRIDGES = dict(mid=("river", (40.0, -12.0), 13.0, 2.5), ford=("river", (-2.0, -21.0), 12.0, 2.5), pen_n=("arm_n", (-140.0, -38.0), 12.0, 2.75), pen_s=("arm_s", (-92.0, -86.0), 12.0, 2.25))
 
 # ---- the harbours (highcliff_plan.port: origin = the middle of the quay's landward side, the pier's turn, the mirror)
 PORT0 = dict(origin=(-170.0, 52.0), yaw=180.0, flip=1.0)       # player one: the west beach under its mountain, by the sea stack
@@ -92,28 +194,76 @@ PORT1 = dict(origin=(30.0, -276.0), yaw=90.0, flip=1.0)        # player two: the
 STRAND = 0.18                                      # the land comes down to a quay no steeper than this (m a metre)
 
 PADS = dict(
-    town1=(-42.0, -246.0, 40.0, 32.0, S.TOWN1_Z, 14.0),          # player two's building ground
+    town1=(-42.0, -240.0, 40.0, 28.0, S.TOWN1_Z, 14.0),          # player two's building ground (its south edge 22 m and more behind the bluff's brink)
 )
+
+# ---- what grows where (ecology(), trees()). The concept: the plains are OPEN; trees stand at their edges.
+# cherry blossom: (x, y, rx, ry, how thick the wood 0..1)
+BLOSSOM = [(-204, -86, 32, 34, 0.9), (-166, -112, 22, 20, 0.7), (-160, -66, 20, 14, 0.5),          # the west peninsula
+           (122, -60, 26, 20, 0.7), (150, -92, 20, 16, 0.6), (96, -84, 16, 20, 0.5),                # the east cove
+           (176, -126, 28, 14, 0.7), (150, -176, 24, 16, 0.5), (206, -176, 18, 12, 0.5),            # the south-east headland
+           (72, -228, 34, 14, 0.7), (14, -268, 14, 22, 0.75), (-4, -214, 16, 12, 0.5)]              # the south: over the bay, by the pier
+# pine woods: (x, y, rx, ry, how thick)
+PINES = [(-128, -172, 50, 24, 0.9), (-96, 84, 28, 16, 0.85), (-176, 26, 22, 30, 0.75), (-150, 80, 18, 16, 0.6), (190, 44, 18, 30, 0.6),
+         (176, 74, 22, 12, 0.6), (-92, -128, 12, 16, 0.5), (60, 52, 12, 10, 0.5), (112, 14, 10, 12, 0.45)]
+# round broadleaf groves at the meadows' edges: (x, y, rx, ry, how thick)
+GROVES = [(-20, 96, 26, 10, 0.6), (30, 86, 14, 12, 0.5), (118, 78, 22, 12, 0.6), (-128, 40, 14, 18, 0.4), (-30, -42, 22, 9, 0.5), (60, -26, 16, 9, 0.45),
+          (150, -8, 14, 22, 0.45), (-70, -204, 16, 12, 0.5), (170, -168, 16, 12, 0.4), (-150, -60, 16, 10, 0.4)]
+OPEN = 0.07                                        # of the bake's own groves on the open plain, this share stays (a lone tree)
+BLOSSOM_KINDS = ("SM_RD_Blossom_A_Trunk", "SM_RD_Blossom_B_Trunk", "SM_RD_Blossom_C_Trunk")
+SAND_TINT = (186.0, 152.0, 94.0)                  # the beaches' sand: the mean colour of the path layer's texture (sand_texture)
+TONE = (0.4, 0.3, 0.3)                             # the relief's tone in the ground's masks: shade on the far side, lush in the swales, warm to the sun
+HOOK_BAKE = True                                   # ecology() wraps the bake's place_trees, layers and path_texture (see _hook)
 
 
 def paths(B):
-    """The worn tracks of the lowland: [(name, nodes)]. B: the bridges' ends (a: the north or west end, b: the other)."""
-    return [
-        ("south_road", [S.START1, (-22, -196), (-4, -150), (16, -96), (34, -48), B["mid"]["b"]]),
-        ("north_road", [B["mid"]["a"], (48, 24), (40, 58), (38, 88), S.GATE_M, (50, 119)]),
-        ("meadow_west", [(40, 58), (-4, 70), (-44, 86), (-70, 100)]),
-        ("mine3_west", [(-70, 100), (-94, 98), S.GATE_W, (-112, 112)]),
-        ("harbour0", [(-94, 98), (-124, 84), (-150, 66), (-166, 58)]),
-        ("mine5", [S.START1, (-44, -206), (-62, -188), (-74, -182)]),
-        ("ford_road", [(-4, -150), (-24, -100), (-14, -56), B["ford"]["b"]]),
-        ("ford_north", [B["ford"]["a"], (-14, 20), (-4, 70)]),
-        ("pen_south", [(-24, -100), (-60, -92), B["pen_s"]["b"]]),
-        ("pen_in", [B["pen_s"]["a"], (-126, -90), (-158, -88)]),
-        ("pen_north", [B["pen_n"]["b"], (-146, -64), (-158, -88)]),
-        ("pen_out", [B["pen_n"]["a"], (-130, -10), (-90, 40), (-44, 86)]),
-        ("harbour1", [(-8, -254), (10, -266), (30, -274)]),
-        ("east_road", [S.GATE_E, (206, 72), (172, 44), (140, 4), (112, -44), (70, -84), (16, -96)]),
+    """The worn tracks of the lowland: [(name, nodes)]. B: the bridges' ends (a: the north or west end, b: the other).
+    The concept's meadows are unbroken: NO road crosses a plain. What is left is the ground worn where everybody must
+    pass: a short winding stub at each bridge's end, at each gate of the mountain, before each mine, and at the quays."""
+    def stub(p, q, bend=0.13, n=1.0):
+        """From p towards q, a short S: two inner nodes off the straight line, to either side."""
+        (px, py), (qx, qy) = p, q
+        dx, dy = qx - px, qy - py
+        L = math.hypot(dx, dy)
+        nx, ny = -dy / L, dx / L
+        return [p, (px + dx * 0.36 + nx * L * bend * n, py + dy * 0.36 + ny * L * bend * n), (px + dx * 0.72 - nx * L * bend * 0.6 * n, py + dy * 0.72 - ny * L * bend * 0.6 * n), q]
+
+    out = [
+        ("mid_n", stub(B["mid"]["a"], (48, 6), 0.12)), ("mid_s", stub(B["mid"]["b"], (30, -32), 0.12, -1)),
+        ("ford_n", stub(B["ford"]["a"], (-8, -2), 0.12, -1)), ("ford_s", stub(B["ford"]["b"], (2, -40), 0.12)),
+        ("pen_n_in", stub(B["pen_n"]["b"], (-146, -56), 0.12)), ("pen_n_out", stub(B["pen_n"]["a"], (-134, -20), 0.12, -1)),
+        ("pen_s_in", stub(B["pen_s"]["a"], (-110, -90), 0.12)), ("pen_s_out", stub(B["pen_s"]["b"], (-74, -90), 0.12, -1)),
+        ("gate_w", [(-112, 112), S.GATE_W, (-107, 97), (-100, 92)]),
+        ("gate_m", [(50, 119), S.GATE_M, (37, 102), (39, 95)]),
+        ("gate_e", [S.GATE_E, (213, 81), (206, 77)]),
+        ("harbour0", stub((-166, 58), (-154, 68), 0.12)),
+        ("harbour1", stub((30, -274), (16, -266), 0.12)),
     ]
+    return out
+
+
+# ------------------------------------------------------------------ the outline and the rocks in the sea
+def _columns(k, r):
+    """A stack's columns: (dx, dy, radius, height as a share): the main tower, a shoulder, a low skirt, a leaning rock."""
+    g = np.random.default_rng(700 + k)
+    a0 = g.uniform(0, 2 * math.pi)
+    cols = [(0.0, 0.0, 0.62 * r, 1.0)]
+    for (dist, rad, hh) in ((0.42, 0.5, 0.72), (0.5, 0.42, 0.46), (0.62, 0.36, 0.24), (0.3, 0.34, 0.88)):
+        a0 += g.uniform(1.2, 2.2)
+        cols.append((math.cos(a0) * dist * r, math.sin(a0) * dist * r, rad * r, hh))
+    return cols
+
+
+def _stack_outline(X, Y, k, cx, cy, r):
+    """Metres inside a rock's waterline (> 0 inside)."""
+    d = np.hypot(X - cx, Y - cy)
+    if r < 8.0:
+        return r * S.lobe(np.arctan2(Y - cy, X - cx), 40 + k, (0.14, 0.1, 0.07)) - d
+    out = np.full(X.shape, -1e3)
+    for i, (dx, dy, rr, hh) in enumerate(_columns(k, r)):
+        dd = np.hypot(X - cx - dx, Y - cy - dy)
+        out = np.maximum(out, (rr + 1.6) * S.lobe(np.arctan2(Y - cy - dy, X - cx - dx), 340 + 7 * k + i, (0.16, 0.12, 0.08)) - dd)
+    return out
 
 
 def sea_sdf(G):
@@ -121,15 +271,72 @@ def sea_sdf(G):
     X, Y = G["X"], G["Y"]
     sd = S.poly_sdf(COAST, 2) + 3.0 * (fbm(X, Y, 30.0, 951, 2) - 0.5) * 2.0
     for k, (cx, cy, r, hh) in enumerate(STACKS):
-        d = np.hypot(X - cx, Y - cy)
-        rr = r * S.lobe(np.arctan2(Y - cy, X - cx), 40 + k, (0.14, 0.1, 0.07))
-        sd = np.where(d < r * 2.0, np.maximum(sd, rr - d), sd)
+        m = np.hypot(X - cx, Y - cy) < r * 2.0 + 4.0
+        sd = np.where(m, np.maximum(sd, _stack_outline(X, Y, k, cx, cy, r)), sd)
     return sd
 
 
+def stacks(G, sd):
+    """The stacks' own height (m over the sea; 0 elsewhere). The sea stack (the concept's rugged rock west of the
+    massif) is several rock columns of different heights standing together, each with a nearly level, broken top and
+    sheer sides, on a low skirt at the waterline: not a cone. A small rock is one such column."""
+    X, Y = G["X"], G["Y"]
+    out = np.zeros(X.shape)
+    for k, (cx, cy, r, hh) in enumerate(STACKS):
+        near = np.hypot(X - cx, Y - cy) < r * 2.0 + 4.0
+        if not near.any():
+            continue
+        if r < 8.0:
+            cols = [(0.0, 0.0, r, 1.0)]
+        else:
+            cols = _columns(k, r)
+        top = np.zeros(X.shape)
+        for i, (dx, dy, rr, sh) in enumerate(cols):
+            th = np.arctan2(Y - cy - dy, X - cx - dx)
+            dd = np.hypot(X - cx - dx, Y - cy - dy)
+            edge = rr * S.lobe(th, 340 + 7 * k + i if r >= 8.0 else 40 + k, (0.16, 0.12, 0.08) if r >= 8.0 else (0.14, 0.1, 0.07))
+            t = np.clip((edge - dd) / max(rr, 1e-3), 0.0, 1.0)
+            # (sheer for the first sixth of its radius, then a broken top: a tilt, a dome, lumps)
+            tilt = 0.10 * ((X - cx - dx) * math.cos(1.7 * k + i) + (Y - cy - dy) * math.sin(1.7 * k + i)) / max(rr, 1.0)
+            crown = 0.86 + 0.14 * smooth(t, 0.15, 0.9) + tilt + 0.10 * (noise(X, Y, 3.2, 45 + k + i) - 0.5) * 2.0
+            top = np.maximum(top, np.where(dd < edge, hh * sh * smooth(t, 0.0, 0.16) * crown, 0.0))
+        inside = _stack_outline(X, Y, k, cx, cy, r) > 0.0
+        skirt = np.where(inside, 0.75 + 0.25 * noise(X, Y, 2.5, 47 + k), 0.0)
+        out = np.maximum(out, np.where(near, np.maximum(top, skirt), 0.0))
+    return out
+
+
+# ------------------------------------------------------------------ the lowland's relief
+def crags(G):
+    """The mines' rock: (the height over the datum's plane is not what matters here) -> the crags' tops in metres over
+    the sea, 0 where there is none. In the mine's own frame (u across the portal, v into the hill): a sheer face along
+    the portal's line (the yard before it is the plan's), a broken top 9.5 m and more over the mine's floor, steep rock
+    sides that come down to the land in 4 to 6 m."""
+    X, Y = G["X"], G["Y"]
+    out = np.zeros(X.shape)
+    for k, (name, hu, hv, top) in enumerate(CRAGS):
+        md = S.MINES[name]
+        (mx, my), floor = md["pos"], md["floor"]
+        (ex, ey), (fx, fy) = S.mine_frame(mx, my, md["yaw"])
+        u, v = (X - mx) * ex + (Y - my) * ey, (X - mx) * fx + (Y - my) * fy
+        cv = hv * 0.42
+        th = np.arctan2((v - cv) / hv, u / hu)
+        rho = np.hypot(u / hu, (v - cv) / (hv * 0.62)) / S.lobe(th, 520 + k, (0.2, 0.15, 0.1)) + 0.14 * (fbm(X, Y, 13.0, 541 + k, 2) - 0.5) * 2.0
+        body = smooth(1.0 - rho, 0.0, 0.24)                           # (its sides: steep rock)
+        face = smooth(v, 0.4, 2.2)                                    # (its face over the portal: sheer)
+        # the top is no table: the block over the tunnel stands highest; round it a lower shoulder, deeper here and
+        # shallower there; the whole leans back a little into the hill and is lumpy
+        off = np.maximum(np.abs(u) - (8.5 + 0.6 * np.maximum(v, 0.0)), v - 17.5)
+        shoulder = (0.14 + 0.24 * noise(X, Y, 15.0, 551 + k)) * smooth(off, 0.0, 2.5)
+        lean = 0.06 * smooth(v, 6.0, hv)
+        crown = 1.0 - shoulder - lean + 0.06 * (fbm(X, Y, 7.0, 531 + k, 2) - 0.5) * 2.0
+        out = np.maximum(out, (floor + top * crown) * body * face)
+    return out
+
+
 def relief(G):
-    """The lowland over the datum: the plains roll, knolls and ridges stand on them, hollows lie in them; calm where
-    FLATS and the pads say so."""
+    """The lowland over the datum: the plains roll, knolls and scarps stand on them, swales lie in them, rock outcrops
+    stand by the coasts; calm where FLATS and the pads say so."""
     X, Y = G["X"], G["Y"]
     r = ROLL[0] * (fbm(X, Y, 150.0, 801, 2) - 0.5) * 2.0 + ROLL[1] * (fbm(X, Y, 45.0, 803, 2) - 0.5) * 2.0
     calm = np.zeros(X.shape)
@@ -141,52 +348,326 @@ def relief(G):
     for k, (cx, cy, rx, ry, hh) in enumerate(KNOLLS):
         th = np.arctan2((Y - cy) / ry, (X - cx) / rx)
         rho = np.hypot((X - cx) / rx, (Y - cy) / ry) / S.lobe(th, 60 + k, (0.16, 0.12, 0.08))
-        bump = S.smooth(1.0 - rho, 0.0, 1.0)                       # (concave at the foot, convex at the brow)
-        r = r + hh * bump
+        r = r + hh * S.smooth(1.0 - rho, 0.0, 1.0)                 # (concave at the foot, convex at the brow)
+    for k, (cx, cy, rx, ry, hh, face) in enumerate(SCARPS):
+        a = math.radians(face)
+        th = np.arctan2((Y - cy) / ry, (X - cx) / rx)
+        rho = np.hypot((X - cx) / rx, (Y - cy) / ry) / S.lobe(th, 160 + k, (0.18, 0.13, 0.09))
+        # u: metres towards the face from the scarp's middle; the face stands where the outline is on that side, and
+        # wanders (a rock face is never a straight line)
+        u = (X - cx) * math.cos(a) + (Y - cy) * math.sin(a)
+        ext = abs(rx * math.cos(a)) + abs(ry * math.sin(a))
+        back = smooth(u, -ext * 0.9, ext * 0.2)                       # (the gentle back)
+        brink = ext * (0.34 + 0.16 * (noise(X, Y, 11.0, 171 + k) - 0.5) * 2.0)
+        drop = 1.0 - smooth(u, brink, brink + 1.6)                    # (the rock face: the whole height in a metre and a half)
+        side = smooth(1.0 - rho, 0.0, 0.55)
+        r = r + hh * back * drop * side
+    stony = np.zeros(X.shape)
+    for k, (cx, cy, rad, hh) in enumerate(OUTCROPS):
+        # (two or three rock lumps of different heights grown together, each with a broken top: not a ring)
+        g = np.random.default_rng(1260 + k)
+        a0 = g.uniform(0, 2 * math.pi)
+        lumps = [(0.0, 0.0, rad * 0.8, 1.0), (math.cos(a0) * rad * 0.7, math.sin(a0) * rad * 0.7, rad * 0.6, g.uniform(0.5, 0.75)),
+                 (math.cos(a0 + 2.3) * rad * 0.65, math.sin(a0 + 2.3) * rad * 0.65, rad * 0.5, g.uniform(0.3, 0.55))]
+        top = np.zeros(X.shape)
+        for i, (dx, dy, rr, sh) in enumerate(lumps):
+            d = np.hypot(X - cx - dx, Y - cy - dy)
+            edge = rr * S.lobe(np.arctan2(Y - cy - dy, X - cx - dx), 260 + 5 * k + i, (0.22, 0.16, 0.1))
+            t = np.clip((edge - d) / rr, 0.0, 1.0)
+            tilt = 0.12 * ((X - cx - dx) * math.cos(a0 + i) + (Y - cy - dy) * math.sin(a0 + i)) / rr
+            top = np.maximum(top, np.where(d < edge, hh * sh * smooth(t, 0.0, 0.3) * (0.9 + tilt + 0.14 * (noise(X, Y, 2.2, 271 + k + i) - 0.5)), 0.0))
+        r = r + top
+        stony = np.maximum(stony, smooth(top, 0.3, 1.0))
+    G["co_stony"] = stony
+    cr = crags(G)
+    r = np.maximum(r, cr - S.datum(Y))
     return r
 
 
-def stacks(G, sd):
-    """The stacks' own height (m over the sea; 0 elsewhere)."""
+# ------------------------------------------------------------------ the shore
+def beach_field(G):
+    """-> (the beaches' weight 0..1 on the grid: 1 within BEACH_REACH of a run of BEACH_RUNS, fading over 14 m along the
+    coast at a run's ends; the gaps' weight 0..1: where a beach has no bluff behind it)."""
     X, Y = G["X"], G["Y"]
-    out = np.zeros(X.shape)
-    for k, (cx, cy, r, hh) in enumerate(STACKS):
-        d = np.hypot(X - cx, Y - cy)
-        rr = r * S.lobe(np.arctan2(Y - cy, X - cx), 40 + k, (0.14, 0.1, 0.07))
-        t = np.clip((rr - d) / rr, 0.0, 1.0)
-        out = np.maximum(out, np.where(d < rr, 0.6 + hh * smooth(t, 0.0, 0.55) ** 0.8 * (0.85 + 0.3 * noise(X, Y, 5.0, 45 + k)), 0.0))
-    return out
+    ring = chaikin([(float(a), float(b)) for a, b in COAST] + [(float(COAST[0][0]), float(COAST[0][1])), (float(COAST[1][0]), float(COAST[1][1]))], 2)
+    rx, ry = np.array([p[0] for p in ring]), np.array([p[1] for p in ring])
+    pts = []
+    for (p, q) in BEACH_RUNS:
+        i0 = int(np.argmin(np.hypot(rx - p[0], ry - p[1])))
+        i1 = int(np.argmin(np.hypot(rx - q[0], ry - q[1])))
+        idx = list(range(i0, i1 + 1)) if i1 >= i0 else list(range(i0, len(rx))) + list(range(0, i1 + 1))
+        x, y, s = resample(rx[idx], ry[idx], 1.0)
+        pts.append(np.stack([x, y], axis=1))
+    d, _ = cKDTree(np.concatenate(pts)).query(np.stack([X.ravel(), Y.ravel()], axis=1), distance_upper_bound=BEACH_REACH + 20.0, workers=-1)
+    d = np.where(np.isfinite(d), d, 1e3).reshape(X.shape)
+    w = 1.0 - smooth(d, BEACH_REACH, BEACH_REACH + 14.0)
+    # (the contract: along the seam the land is the datum, a gate's ground too. No beach shapes the land within 26 m of
+    # the seam or 44 m of a gate, and none north of the seam: the massif's coast is cliff)
+    w = w * smooth(-G["seam"], 6.0, 26.0)
+    for g in (S.GATE_W, S.GATE_M, S.GATE_E):
+        w = w * smooth(np.hypot(X - g[0], Y - g[1]), 26.0, 44.0)
+    gap = np.zeros(X.shape)
+    for (gx, gy, gr) in GAPS:
+        gap = np.maximum(gap, 1.0 - smooth(np.hypot(X - gx, Y - gy), gr, gr + 10.0))
+    # (the harbours' strands are gaps: the plan brings the land down to a quay there anyway)
+    for pt in (PORT0, PORT1):
+        gap = np.maximum(gap, 1.0 - smooth(np.hypot(X - pt["origin"][0], Y - pt["origin"][1]), 40.0, 56.0))
+    return w, gap
 
 
 def shore(G, land):
-    """The land brought down to the sea. A beach: sand rising BEACH_SLOPE from the water, the land coming up to the
-    meadow behind it between DUNE0 and DUNE1. A cliff: the land stands to its brink (CLIFF_W from the water) over a
-    foot of rock at the waterline. -> (height, the beach's share 0..1)."""
+    """The land brought down to the sea. -> (height, the sand's share 0..1).
+
+    A BEACH (BEACH_RUNS): pale sand rising BEACH_SLOPE from the water for SAND_W metres, then a low rock bluff
+    (BLUFF_H: one or two beds of the plan's rock), behind whose brink the land comes up to the plain over BLUFF_RUN: a
+    coast that steps down to the sea, as the concept's. In a GAP there is no bluff: the sand runs up into a grassy dune
+    slope (a unit's way down to the beach, and a landing's way up).
+    A CLIFF (everywhere else, the massif too): a rock foot at the waterline, then the land stands to its brink
+    (CLIFF_W from the water)."""
     X, Y, sd = G["X"], G["Y"], G["sds"]
-    beach = np.zeros(X.shape)
-    for (bx, by, br) in BEACHES:
-        beach = np.maximum(beach, 1.0 - smooth(np.hypot(X - bx, Y - by), br * 0.75, br * 1.35))
-    sand = 0.25 + BEACH_SLOPE * np.maximum(sd, 0.0)
-    hb = np.minimum(land, sand + (land - sand) * smooth(sd, DUNE0, DUNE1))
+    bw, gap = beach_field(G)
+    sdp = np.maximum(sd, 0.0)
+    sw = SAND_W[0] + (SAND_W[1] - SAND_W[0]) * fbm(X, Y, 48.0, 963, 2) + 1.6 * (noise(X, Y, 9.0, 964) - 0.5)
+    sand = 0.25 + BEACH_SLOPE * np.minimum(sdp, sw) + 0.02 * np.maximum(sdp - sw, 0.0)
+    # the bluff: its brink's height over the sand's top, the land behind it
+    bh = BLUFF_H[0] + (BLUFF_H[1] - BLUFF_H[0]) * noise(X, Y, 36.0, 965)
+    broad = gauss(land, 7.0 / S.CELL)
+    brink = np.minimum(0.25 + BEACH_SLOPE * sw + bh, np.maximum(broad, 0.25 + BEACH_SLOPE * sw + 2.0))
+    # (the plain's broad form comes down to the brink; what stands ON it, an outcrop, a scarp's face, a mine's crag,
+    # keeps its own height from a few metres behind the brink)
+    fine = land - broad
+    come = smooth(sdp, sw + 2.5, sw + 2.5 + BLUFF_RUN)
+    for (cx, cy, hx, hy, z, margin) in PADS.values():                # (a town's level ground stands whole to the bluff: no fall beside it)
+        come = np.maximum(come, S.pad_weight(X, Y, cx, cy, hx, hy, 36.0))
+    behind = brink + np.maximum(broad - brink, 0.0) * come + fine * smooth(sdp, sw + 2.0, sw + 7.0)
+    behind = np.minimum(behind, np.maximum(land, sand))
+    hbluff = sand + (behind - sand) * smooth(sdp, sw, sw + 1.4)
+    hdune = sand + (np.maximum(land, sand) - sand) * smooth(sdp, sw * DUNE[0], sw * DUNE[0] + DUNE[1])
+    hb = hbluff * (1.0 - gap) + hdune * gap
+    # the cliff
     cw = CLIFF_W[0] + (CLIFF_W[1] - CLIFF_W[0]) * noise(X, Y, 28.0, 961)
-    foot = 0.7 + 0.04 * np.maximum(sd, 0.0)
+    foot = 0.7 + 0.04 * sdp
     hc = foot + (np.maximum(land, foot) - foot) * smooth(sd, cw - 3.0, cw)
-    h = hc * (1.0 - beach) + hb * beach
+    h = hc * (1.0 - bw) + hb * bw
     st = stacks(G, sd)
     h = np.where(st > 0.0, st, h)
-    return h, beach
+    cr = crags(G) * G.get("wc", 1.0)
+    h = np.where((cr > h) & (sd > 10.0), np.minimum(cr, np.maximum(land, h)), h)      # (a mine's crag stands whole, whatever the shore is)
+    # the sand's share: the strand itself, and a gap's dune up to where the grass takes it
+    sandy = bw * np.maximum((1.0 - smooth(sdp, sw - 0.5, sw + 0.5)) * (1.0 - gap), gap * (1.0 - smooth(sdp, sw * 1.1, sw * 1.1 + 6.0)))
+    sandy = np.where(st > 0.0, 0.0, sandy)
+    G["co_beach"], G["co_gap"], G["co_sandw"], G["co_stack"] = bw, gap, sw, st > 0.0
+    return h, sandy
+
+
+# ------------------------------------------------------------------ the bake's hooks
+def _port(pt, team):
+    return S.HP.port(team, pt["origin"], pt["yaw"], pt["flip"])
 
 
 def props(G, add):
-    """The region's own props (perazim_bake.props calls it): add(mesh, x, y, yaw, scale, tags, z or None)."""
-    return
+    """The region's own props (perazim_bake.props calls it): add(mesh, x, y, yaw, scale, tags, z or None).
+    Boulders in bands at the bluffs' feet and on the cliffs' rock foot (the concept's boulder bands between the grass
+    and the sand), by the outcrops and the scarps' faces; a rowboat drawn up on three beaches; the harbours' timber:
+    a zig-zag boardwalk over each quay to the pier's root, piles along the quay's wall."""
+    if PZC is None:
+        return
+    X, Y, h, sd = G["X"], G["Y"], G["h"], G["sds"]
+    N, CELL, HALF = S.N, S.CELL, S.HALF
+    at = lambda a, x, y: a[int(np.clip((y + HALF) / CELL, 0, N - 1)), int(np.clip((x + HALF) / CELL, 0, N - 1))]
+    rng = np.random.default_rng(911)
+    drop = ndimage.maximum_filter(h, 5) - ndimage.minimum_filter(h, 5)
+    ok = ~G["bed"] & (G["pads_w"] < 0.3) & ~G["mine_mask"] & (G["pathd"] > 4.0) & ~G["quay"] & (G["seam"] < 0.0)
+    for b in G["NET"]["bridges"].values():
+        ok &= b["d"] > 9.0
+    # (a boulder stands at the FOOT of a face: level ground under it, a face of a metre and more within 2.5 m)
+    low = ndimage.minimum_filter(h, 13)                             # (the lowest ground under a boulder's 4 m)
+    foot = ok & (drop < 0.3) & (h - low <= 0.4) & (ndimage.maximum_filter(h, 15) - h > 1.2) & (sd > 3.5)
+    cand = foot & ((sd < 40.0) | (G["rock"] > 0.0) | (ndimage.maximum_filter(G["rock"], 15) > 0.5))
+    jj, ii = np.nonzero(cand)
+    placed = []
+    if len(jj):
+        order = rng.permutation(len(jj))
+        want = 150
+        for o in order:
+            x, y = float(X[jj[o], ii[o]]), float(Y[jj[o], ii[o]])
+            near_sea = sd[jj[o], ii[o]] < 40.0
+            gap = 7.0 if near_sea else 11.0
+            if any((x - px) ** 2 + (y - py) ** 2 < gap * gap for (px, py) in placed):
+                continue
+            placed.append((x, y))
+            kind = "ABC"[int(rng.integers(0, 3))]
+            # (bedded: its foot a hand under the lowest ground beneath it, so no edge of it hangs over a slab step)
+            add("SM_RD_SeaRock_%s" % kind, x, y, float(rng.uniform(0, 360)), float(rng.uniform(0.75, 1.2)), (), float(low[jj[o], ii[o]]) - 0.12)
+            if len(placed) >= want:
+                break
+    # rowboats drawn up on the sand
+    for (x, y, yaw) in ((-214.0, 16.0, 20.0), (150.0, -70.0, 130.0), (-112.0, -262.0, 70.0)):
+        best = None
+        for dx in np.arange(-10.0, 10.5, 1.0):
+            for dy in np.arange(-10.0, 10.5, 1.0):
+                px, py = x + dx, y + dy
+                if at(G["beach"], px, py) > 0.8 and 1.0 < at(h, px, py) < 1.8 and at(drop, px, py) < 0.3 and (best is None or dx * dx + dy * dy < best[0]):
+                    best = (dx * dx + dy * dy, px, py)
+        if best:
+            add("SM_RD_Rowboat", best[1], best[2], yaw, 1.0)
+    # the harbours' timber
+    for team, pt in ((0, PORT0), (1, PORT1)):
+        add("SM_RD_PierWalk", pt["origin"][0], pt["origin"][1], pt["yaw"], 1.0, (), S.HP.DOCK_Z)
 
 
 def ecology(G, E):
     """The region's say in what grows where (perazim_bake.ecology calls it after its own rules): E holds `trees`,
-    `cold`, `hard`. The wooded ridge by mine 5 and the forest edge by mine 3 are pine woods; the plains stay open."""
+    `cold`, `hard`. The concept's lowland: OPEN meadows, trees at their edges: pine woods on the wooded ridge by mine 5,
+    at the forest edge by mine 3, on the west beach and under the east mountain; round broadleaf groves along the
+    mountain's foot and by the river; cherry blossom on the peninsula, by the east cove, on the south-east headland and
+    in the south (G["blossom"]: trees() turns the broadleaf trees there into blossom trees)."""
     X, Y = G["X"], G["Y"]
-    for (cx, cy, rx, ry, dens) in ((-128, -172, 50, 24, 0.85), (-96, 84, 26, 16, 0.8), (-150, 40, 24, 30, 0.5), (190, 40, 20, 30, 0.5)):
-        w = 1.0 - smooth(np.hypot((X - cx) / rx, (Y - cy) / ry), 0.7, 1.0)
+    mine = G["seam"] < -S.SEAM_BAND
+    own = smooth(-G["seam"], S.SEAM_BAND, 3.0 * S.SEAM_BAND)
+
+    def blob(cx, cy, rx, ry, k):
+        th = np.arctan2((Y - cy) / ry, (X - cx) / rx)
+        return 1.0 - smooth(np.hypot((X - cx) / rx, (Y - cy) / ry) / S.lobe(th, 600 + k, (0.2, 0.15, 0.1)), 0.55, 1.0)
+
+    # the open plain: the bake's own groves thinned to a lone tree here and there (its lines along the cliffs' feet and
+    # the banks stay at the edges: within 30 m of the sea, of the mountain's foot)
+    edge = np.maximum(1.0 - smooth(G["sds"], 22.0, 40.0), 1.0 - smooth(-G["seam"], 14.0, 30.0))
+    keep = OPEN + (1.0 - OPEN) * edge * 0.55
+    E["trees"] = np.where(mine, E["trees"] * (1.0 - own * (1.0 - keep)), E["trees"])
+    pink = np.zeros(X.shape)
+    for k, (cx, cy, rx, ry, dens) in enumerate(GROVES):
+        w = blob(cx, cy, rx, ry, k) * mine
+        E["trees"] = np.maximum(E["trees"], dens * w * (E["hard"] < 0.5))
+        E["cold"] = np.where(w > 0.3, E["cold"] * (1.0 - w), E["cold"])
+    for k, (cx, cy, rx, ry, dens) in enumerate(BLOSSOM):
+        w = blob(cx, cy, rx, ry, 40 + k) * mine
+        E["trees"] = np.maximum(E["trees"], dens * w * (E["hard"] < 0.5))
+        E["cold"] = np.where(w > 0.2, E["cold"] * (1.0 - w), E["cold"])
+        pink = np.maximum(pink, smooth(w, 0.05, 0.5))
+    for k, (cx, cy, rx, ry, dens) in enumerate(PINES):
+        w = blob(cx, cy, rx, ry, 80 + k) * mine
         E["trees"] = np.maximum(E["trees"], dens * w * (E["hard"] < 0.5))
         E["cold"] = np.maximum(E["cold"], w)
+        pink = pink * (1.0 - w)
+    G["blossom"] = pink
+    if HOOK_BAKE:
+        _hook()
+
+
+def trees(G, SC):
+    """After the bake's place_trees: the broadleaf trees that stand where G["blossom"] says so become cherry-blossom
+    trees (SM_RD_Blossom_A..C_Trunk / _Leaves, pzassets_coast.py: the forest's builder takes any *_Trunk kind with its
+    *_Leaves from /Game/Redesign/Meshes). SC: {mesh: (n, 5) x, y, z, yaw, scale}, changed in place and returned."""
+    if "blossom" not in G:
+        return SC
+    N, CELL, HALF = S.N, S.CELL, S.HALF
+    moved = {k: [] for k in BLOSSOM_KINDS}
+    for mesh in [m for m in SC if m.startswith("SM_Tree2_")]:
+        a = SC[mesh]
+        if not len(a):
+            continue
+        j = np.clip(((a[:, 1] + HALF) / CELL).astype(int), 0, N - 1)
+        i = np.clip(((a[:, 0] + HALF) / CELL).astype(int), 0, N - 1)
+        dice = S.hash01(np.round(a[:, 0] * 8).astype(np.int64), np.round(a[:, 1] * 8).astype(np.int64), 977)
+        pink = dice < G["blossom"][j, i] * 0.92
+        if not pink.any():
+            continue
+        b = a[pink].copy()
+        pick = S.hash01(np.round(b[:, 0] * 8).astype(np.int64), np.round(b[:, 1] * 8).astype(np.int64), 978)
+        big = "Tree2_A" in mesh or "Tree2_B" in mesh
+        kind = np.where(pick < (0.2 if big else 0.5), 1, np.where(pick < (0.55 if big else 0.9), 0, 2))        # B small, A middle, C large
+        b[:, 4] = 0.85 + 0.35 * S.hash01(np.round(b[:, 0] * 8).astype(np.int64), np.round(b[:, 1] * 8).astype(np.int64), 979)
+        for k, nm in enumerate(BLOSSOM_KINDS):
+            if (kind == k).any():
+                moved[nm].append(b[kind == k])
+        SC[mesh] = a[~pink]
+    for nm, parts in moved.items():
+        if parts:
+            add = np.concatenate(parts).astype(np.float32)
+            SC[nm] = np.concatenate([SC[nm], add]) if nm in SC else add
+    return SC
+
+
+def ground(G, L, mf=2):
+    """After the bake's layers(): this region's say in the ground's layers (the masks at CELL / mf).
+    - Sand: a beach is the path layer ALONE and whole (the bake's beach was the path layer by a noise, 0.5 to 1, with
+      gravel in blotches and a dark shingle line at the water: the "scalloped brown spots" of phase 1). No gravel, dirt,
+      cobble or moss on it.
+    - The quays are sand hards (the concept has no stone quay: a timber pier on a beach), under the boardwalk.
+    - The worn tracks and yards of this region are EARTH (the dirt layer), because the path layer's texture is now the
+      sand's (sand_texture)."""
+    up = lambda a, order=1: ndimage.zoom(np.asarray(a, np.float64), mf, order=order, mode="nearest") if mf != 1 else np.asarray(a, np.float64)
+    h = up(G["h"])
+    wet = up(~np.isnan(G["water"]), 0) > 0.5
+    coast = up(G["seam"]) < 0.0
+    sand = np.clip(up(G["beach"]) * 1.25, 0, 1) * (1.0 - smooth(h, 2.6, 3.6)) * (~wet)
+    # (the strip at the waterline everywhere on a beach: sand right to the water)
+    sds = up(np.clip(G["sds"], -10.0, 60.0))
+    sand = np.maximum(sand, up(G["co_beach"]) * (1.0 - smooth(sds, 5.0, 9.0)) * (h < 2.0) * (~wet) * (up(G["co_stack"] * 1.0) < 0.5))
+    quay = up(G["quay"] * 1.0, 0) > 0.5
+    sand = np.where(quay, 1.0, sand)
+    track = np.clip(L["path"], 0, 1) * (1.0 - sand) * coast
+    L["dirt"] = np.clip(np.maximum(L["dirt"] * (1.0 - sand), track), 0, 1)
+    L["path"] = np.where(coast | quay, np.where(wet, L["path"], sand), L["path"])
+    for k in ("gravel", "cobble", "moss"):
+        L[k] = np.where(wet, L[k], L[k] * (1.0 - sand))
+    # (a worn track is earth, not a gravelled road)
+    L["gravel"] = L["gravel"] * (1.0 - 0.6 * smooth(track, 0.15, 0.6))
+    L["cobble"] = L["cobble"] * (1.0 - 0.7 * smooth(track, 0.15, 0.6))
+    if "grass" in L:                                                  # (rddress.scatter's grass, weeds and flowers: none on the sand)
+        L["grass"] = L["grass"] * (1.0 - sand)
+    # the outcrops' tops: bare stone and scree, a little grass in the joints
+    stony = up(G["co_stony"]) * coast * (~wet)
+    n = up(noise(G["X"], G["Y"], 2.0, 991))
+    L["gravel"] = np.clip(np.maximum(L["gravel"], stony * (0.55 + 0.4 * n)), 0, 1)
+    L["cobble"] = np.clip(np.maximum(L["cobble"], stony * smooth(n, 0.45, 0.7) * 0.7), 0, 1)
+    if "grass" in L:
+        L["grass"] = L["grass"] * (1.0 - 0.8 * stony)
+    # the relief's TONE. M_RD_Ground lights a far hillside as level ground (so that slab steps do not read as stairs),
+    # which also takes away the shading a rise is seen by: from the RTS camera the plain was one flat green. The masks
+    # carry it instead: the side of a rise turned from the noon sun is shaded (the `shade` mask) and cool, the side
+    # turned to it and the brows are warm and dry, the swales deep and lush (the `lush` mask).
+    plain = coast * (~wet) * (1.0 - sand) * (1.0 - up(np.clip(G["rock"], 0, 1)))
+    sunf = up(np.clip(G["sunf"], -0.3, 0.3))
+    hb = gauss(G["h"], 12.0 / S.CELL)
+    hollow = up(np.clip((hb - G["h"]) / 1.5, -1.0, 1.0)) * (up(np.clip(G["drop3"], 0, 2)) < 0.6)
+    L["shade"] = np.clip(L["shade"] + plain * TONE[0] * np.clip(-sunf, 0.0, 0.18) / 0.18, 0, 1)
+    L["lush"] = np.clip(L["lush"] + plain * (TONE[1] * hollow - TONE[2] * np.clip(sunf, -0.18, 0.18) / 0.18), 0, 1)
+    return L
+
+
+def sand_texture(path):
+    """T_HC_path.png (the ground's path layer, this map's own copy) as pale sand: the redesign's path tile lifted to
+    SAND_TINT's mean, its grain kept. The beaches of phase 1 were the bake's tan-brown track colour."""
+    from PIL import Image
+    src = os.path.join(S.SRC, "Redesign", "Textures", "T_RD_path.png")
+    a = np.asarray(Image.open(src).convert("RGB"), np.float32)
+    a = a * (np.float32(SAND_TINT) / a.reshape(-1, 3).mean(axis=0))
+    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB").save(path)
+
+
+def _hook():
+    """The bake (perazim_bake.py, the lead's) has two hooks for a region, props and ecology. Three things of this
+    region need a third place: which KIND a tree is (trees), the ground's layers on the beaches (ground), the sand's
+    colour (sand_texture). Until the bake calls them itself (three lines: "Coast: status"), they are wrapped round the
+    bake's own place_trees, layers and path_texture here, once. A bake that sets COAST_HOOKS = True is left alone."""
+    bake = sys.modules.get("perazim_bake") or sys.modules.get("__main__")
+    if bake is None or not hasattr(bake, "place_trees") or getattr(bake, "COAST_HOOKS", False) or getattr(bake, "_coast_wrapped", False):
+        return
+    bake._coast_wrapped = True
+    pt, ly, tx = bake.place_trees, bake.layers, bake.path_texture
+
+    def place_trees(G):
+        return trees(G, pt(G))
+
+    def layers(G, F):
+        L, FM = ly(G, F)
+        return ground(G, L, bake.MF), FM
+
+    def path_texture():
+        tx()
+        sand_texture(os.path.join(S.RD_OUT, "T_HC_path.png"))
+
+    bake.place_trees, bake.layers, bake.path_texture = place_trees, layers, path_texture
+    print("coast: the bake's place_trees, layers and path_texture are wrapped (perazim_coast.trees, ground, sand_texture)")

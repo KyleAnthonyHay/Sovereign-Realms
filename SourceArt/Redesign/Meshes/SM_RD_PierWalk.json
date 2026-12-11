@@ -1,0 +1,24 @@
+{
+ "name": "SM_RD_PierWalk",
+ "quads": 1183,
+ "slots": [
+  "rope",
+  "wood",
+  "wood_end"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -28.0,
+   -17.652,
+   -3.4
+  ],
+  [
+   24.0,
+   0.289,
+   1.203
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

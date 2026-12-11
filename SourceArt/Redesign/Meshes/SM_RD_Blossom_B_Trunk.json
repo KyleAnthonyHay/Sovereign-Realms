@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_Blossom_B_Trunk",
+ "quads": 96,
+ "slots": [
+  "bark"
+ ],
+ "collision": "complex",
+ "bounds": [
+  [
+   -1.696,
+   -1.396,
+   -0.443
+  ],
+  [
+   1.309,
+   2.012,
+   3.614
+  ]
+ ],
+ "lights": [],
+ "flames": [],
+ "blockers": 1
+}
