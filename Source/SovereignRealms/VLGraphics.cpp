@@ -752,7 +752,8 @@ void UVLGraphics::Migrate()
 	// SettingsVersion 2 (2026-12-09): the consolidated Graphics setting. The old menu's video keys (a quality preset,
 	// a render scale, the engine's dynamic resolution, a frame-rate limit) and the two volumes that left the menu
 	// (Effects, Ambience) would otherwise hold the game where nobody can see or change it: they are removed, and the
-	// game starts on Smart, the effects and ambience at full volume (the Master and Music volumes are kept).
+	// game starts on Smart, the effects and ambience at full volume (the Master and Music volumes are kept). (The two
+	// volumes came back to the menu on 2026-12-11 as Atmosphere and Sound effects, under new keys: AVLHUD::BeginPlay.)
 	if (!GConfig)
 	{
 		return;

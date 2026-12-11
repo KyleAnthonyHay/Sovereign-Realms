@@ -10,6 +10,7 @@
 #include "VLGrid.h"
 #include "VLCommand.h"
 #include "VLBattle.h"
+#include "VLSoundscape.h"
 #include "VLGraphics.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/AssetManager.h"
@@ -1085,7 +1086,9 @@ void AVLGameMode::BeginPlay()
 	auto Load = [](const FString& Name) { return LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Voxel/Audio/%s.%s"), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet); };
 	if (USoundBase* Loop = Load(TEXT("S_AmbientLoop")))
 	{
-		Ambient = UGameplayStatics::CreateSound2D(this, Loop, AmbientVolume, 1.f, 0.f, nullptr, true, false);
+		// (an ambience bed: it follows Settings > Atmosphere, UVLSoundscape::AmbienceVolume, as Tick keeps it)
+		AmbientAtmosphere = UVLSoundscape::AmbienceVolume;
+		Ambient = UGameplayStatics::CreateSound2D(this, Loop, AmbientVolume * AmbientAtmosphere, 1.f, 0.f, nullptr, true, false);
 		if (Ambient)
 		{
 			Ambient->FadeIn(2.5f, AmbientVolume);
@@ -1928,10 +1931,10 @@ void AVLGameMode::PlayOrderSound(const UObject* WorldContext)
 {
 	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
 	AVLGameMode* GM = AVLGameMode::Local(World);
-	if (GM && GM->OrderSound && GM->OrderVolume > 0.f)
+	if (GM && GM->OrderSound && GM->OrderVolume > 0.f && UVLBattle::EffectsVolume > 0.f)
 	{
 		const float Pitch = 1.f + FMath::FRandRange(-GM->OrderPitchJitter, GM->OrderPitchJitter);
-		UGameplayStatics::PlaySound2D(GM, GM->OrderSound, GM->OrderVolume, Pitch);
+		UGameplayStatics::PlaySound2D(GM, GM->OrderSound, GM->OrderVolume * UVLBattle::EffectsVolume, Pitch);      // (Settings > Sound effects)
 		static const IConsoleVariable* Log = IConsoleManager::Get().FindConsoleVariable(TEXT("vl.StepLog"));
 		if (Log && Log->GetInt() != 0)
 		{
@@ -2003,7 +2006,8 @@ void AVLGameMode::TickShuffle(float DeltaSeconds)
 			const float Far = Player ? Player->ListenDistance(At) : 0.f;
 			const float Fade = FMath::Square(FMath::GetMappedRangeValueClamped(FVector2D(ShuffleNear, FMath::Max(ShuffleRange, ShuffleNear + 1.f)), FVector2D(1.f, 0.f), Far));
 			// a few sound thinner than a company
-			const float Volume = ShuffleVolume * Fade * FMath::GetMappedRangeValueClamped(FVector2D(1.f, 6.f), FVector2D(0.7f, 1.f), float(N)) * (bRun ? ShuffleRunBoost : 1.f) * FMath::FRandRange(0.8f, 1.f);
+			const float Volume = ShuffleVolume * Fade * FMath::GetMappedRangeValueClamped(FVector2D(1.f, 6.f), FVector2D(0.7f, 1.f), float(N)) * (bRun ? ShuffleRunBoost : 1.f) * FMath::FRandRange(0.8f, 1.f)
+				* UVLBattle::EffectsVolume;      // (Settings > Sound effects)
 			int32 Clip = 0;
 			USoundBase* Sound = Volume > 0.004f ? ShuffleSteps.Pick(EVLStepSurface::Carpet, &Clip) : nullptr;
 			if (Sound)
@@ -2025,6 +2029,12 @@ void AVLGameMode::TickShuffle(float DeltaSeconds)
 void AVLGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (Ambient && AmbientAtmosphere != UVLSoundscape::AmbienceVolume)
+	{
+		// Settings > Atmosphere moved: the ambient loop follows at once (its fade-in, if still going, is kept)
+		AmbientAtmosphere = UVLSoundscape::AmbienceVolume;
+		Ambient->SetVolumeMultiplier(AmbientVolume * AmbientAtmosphere);
+	}
 	if (!bStartupArgs && !bStandIn)
 	{
 		// -VLHost=<map> / -VLJoin=<address>: straight into a multiplayer match from the command line (once, from the

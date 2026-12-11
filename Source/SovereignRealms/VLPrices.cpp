@@ -92,7 +92,7 @@ namespace
 		case EVLBuilding::Range: return { 125, 0 };
 		case EVLBuilding::Workshop: return { 220, 0 };
 		case EVLBuilding::Tower: return { 160, 0 };
-		case EVLBuilding::CatapultTower: return { 300, 0 };
+		case EVLBuilding::CatapultTower: return { 440, 0 };      // (300 until 2026-12-11)
 		default: return { -1, -1 };
 		}
 	}

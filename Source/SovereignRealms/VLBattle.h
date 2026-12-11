@@ -306,9 +306,15 @@ namespace VLRules
 	constexpr float CatapultScatter = 160.f;
 	/** The castle level a kingdom needs before it can lay a Siege Workshop. */
 	constexpr int32 WorkshopCastleLevel = 4;         // the owner (2026-11-29): castle level 4
+	/** The castle level at which a kingdom can make catapults: its Siege Workshop's (the engine itself asks nothing more). */
+	constexpr int32 CatapultCastleLevel = WorkshopCastleLevel;
+	/** The castle level a kingdom needs before it can raise a Catapult Tower: the one where catapults are made (the
+	 *  owner, 2026-12-11: "That should only be able to be built at the same level that catapults are made"). One rule,
+	 *  so the two stay in step. */
+	constexpr int32 CatTowerCastleLevel = CatapultCastleLevel;
 	// THE CATAPULT TOWER (EVLBuilding::CatapultTower, SM_CatapultTower; the owner's picture of 2026-12-09): a round stone
 	// tower with a torsion catapult and its crewman on the deck. Builders raise it (Defence tab)
-	// (no Siege Workshop needed since 2026-12-09); at most CatTowerLimit of them. Its engine throws by itself, the host's game deciding:
+	// (no Siege Workshop needed since 2026-12-09, but a castle at CatTowerCastleLevel since 2026-12-11); at most CatTowerLimit of them. Its engine throws by itself, the host's game deciding:
 	// burning shot at foes between CatTowerMinRange and CatTowerRange of its middle (a watch tower reaches 43 / 49 / 54 m
 	// from its walls, the catapult 50 m from where it stands), one every CatTowerReload + CatTowerWindUp seconds. The shot's
 	// damage is the catapult's (VLRules::Troop(Catapult).Damage, 150), its blast its own (CatTowerSplash, below),
@@ -858,7 +864,10 @@ public:
 	/** Plays /Game/Voxel/Audio/<Base>[_n] at a point (fading with the distance from where the player looks), or 2D. */
 	void PlayAt(const TCHAR* Base, const FVector& At, float Volume, float Range = 4500.f, float Gap = 0.08f);
 	void Play2D(const TCHAR* Base, float Volume = 0.6f);
-	/** The player's own sound-effects setting, a share (Esc menu > Effects): applied by PlayAt / Play2D. */
+	/** The player's own sound-effects setting, 0..1 (Settings > Sound effects, saved as [SovereignRealms.Audio]
+	 *  SoundEffects): every sound that is neither music nor an ambience bed. Applied by PlayAt / Play2D, and by every
+	 *  other one-shot or loop of the game's: UVLArrows, UVLSwordFx, the steps (AVLKing::PlayFootstep), the shuffle and
+	 *  the order click (AVLGameMode), the ships under way, the catapults' rolling and loading (UVLSoundscape). */
 	static float EffectsVolume;
 
 	// ---- tests

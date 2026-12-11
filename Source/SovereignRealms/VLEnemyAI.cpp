@@ -1693,10 +1693,13 @@ void FVLCommander::ManageBuilding(UVLBattle* B, const TArray<AVLKing*>& Mine)
 		{
 			Want(EVLBuilding::Workshop, TEXT("siege engines"));
 		}
-		// a catapult tower (one) before its castle, once a watch tower stands and there is gold to spare (no workshop
-		// needed since 2026-12-09)
-		if (B->CountBuildings(EVLBuilding::CatapultTower, Team) == 0 && Towers > 0 && Gold > 500
-			&& C->BuildRefusal(EVLBuilding::CatapultTower, Team).IsEmpty())
+		// a catapult tower (one) before its castle, once a watch tower stands, the castle is at the level where catapults
+		// are made (the player's rule, 2026-12-11: VLRules::CatTowerCastleLevel, which BuildRefusal also asks) and there
+		// is gold to spare: its price and 125 more, as when it cost 375 and this asked for 500 (no workshop needed since
+		// 2026-12-09)
+		const VLBuild::FSpec* CatTower = VLBuild::Spec(EVLBuilding::CatapultTower);
+		if (CatTower && B->CountBuildings(EVLBuilding::CatapultTower, Team) == 0 && Towers > 0 && B->GetCastleLevel(Team) >= VLRules::CatTowerCastleLevel
+			&& Gold > CatTower->Cost.Gold + 125 && C->BuildRefusal(EVLBuilding::CatapultTower, Team).IsEmpty())
 		{
 			Want(EVLBuilding::CatapultTower, TEXT("a catapult over the approach"));
 		}

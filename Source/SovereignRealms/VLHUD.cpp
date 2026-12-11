@@ -116,8 +116,19 @@ void AVLHUD::BeginPlay()
 		{
 			MasterVolume = FMath::Clamp(OldMaster, 0, 4) / 4.f;      // (the old setting: 0..4 quarters)
 		}
-		// (the Effects and Ambience volumes and the frame-rate limit left Settings on 2026-12-09: the consolidated
-		// menu, VLGraphics.h. Their old keys are removed by UVLGraphics::Migrate; both volumes stay at 100 %)
+		// the Atmosphere and Sound effects volumes (back in Settings 2026-12-11, the owner: "re-add the ability to
+		// control atmosphere ... Sound effects will be troops ... and everything else"). New keys: the old Effects and
+		// Ambience ones, from before the consolidated menu of 2026-12-09, are removed by UVLGraphics::Migrate.
+		float Atmosphere = UVLSoundscape::AmbienceVolume;
+		if (GConfig->GetFloat(TEXT("SovereignRealms.Audio"), TEXT("Atmosphere"), Atmosphere, GGameUserSettingsIni))
+		{
+			UVLSoundscape::AmbienceVolume = FMath::Clamp(Atmosphere, 0.f, 1.f);
+		}
+		float Effects = UVLBattle::EffectsVolume;
+		if (GConfig->GetFloat(TEXT("SovereignRealms.Audio"), TEXT("SoundEffects"), Effects, GGameUserSettingsIni))
+		{
+			UVLBattle::EffectsVolume = FMath::Clamp(Effects, 0.f, 1.f);
+		}
 		GConfig->GetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
 		GConfig->GetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);
 		// (the panels that fold: closed until asked for, 2026-12-07)
@@ -164,6 +175,8 @@ void AVLHUD::SaveSettings()
 	}
 	GConfig->SetFloat(TEXT("SovereignRealms.Interface"), TEXT("Scale"), InterfaceScale, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("MasterVolume"), MasterVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("Atmosphere"), UVLSoundscape::AmbienceVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(TEXT("SovereignRealms.Audio"), TEXT("SoundEffects"), UVLBattle::EffectsVolume, GGameUserSettingsIni);
 	UVLGraphics::Save();
 	GConfig->SetInt(TEXT("SovereignRealms.Game"), TEXT("Difficulty"), PickDifficulty, GGameUserSettingsIni);
 	GConfig->SetBool(TEXT("SovereignRealms.Game"), TEXT("DevMode"), bPickDev, GGameUserSettingsIni);

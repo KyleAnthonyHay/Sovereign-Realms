@@ -252,8 +252,10 @@ namespace VLBuild
 			Add(EVLBuilding::Workshop, TEXT("SM_SiegeWorkshop"), 220, 44.f, 1, TEXT("Builds catapults: slow, fragile siege engines that break walls from afar."));
 			Add(EVLBuilding::Tower, TEXT("SM_WatchTower"), 160, 54.f, 2, TEXT("Shoots at foes in reach; archers can man its lookout."));
 			// the Catapult Tower (2026-12-09; Tools/blender/assets/catapult_tower.py): dearer and longer to raise than the
-			// watch tower and the workshop; no Siege Workshop needed (the owner, 2026-12-09); VLRules::CatTower*
-			Add(EVLBuilding::CatapultTower, TEXT("SM_CatapultTower"), 300, 60.f, 2, TEXT("Its catapult throws burning shot at foes far off: a blast that hurts all who stand in it."));
+			// watch tower and the workshop; no Siege Workshop needed (the owner, 2026-12-09); VLRules::CatTower*. Dearer
+			// since 2026-12-11 (the owner: "Catapult should be a bit more expensive"): 440, was 300 (550 gold with the
+			// price scale, was 375), and only from a castle of VLRules::CatTowerCastleLevel (BuildRefusal)
+			Add(EVLBuilding::CatapultTower, TEXT("SM_CatapultTower"), 440, 60.f, 2, TEXT("Its catapult throws burning shot at foes far off: a blast that hurts all who stand in it."));
 			return L;
 		}();
 		return S;
@@ -746,10 +748,13 @@ FString UVLConstruction::BuildRefusal(EVLBuilding Kind, int32 Team) const
 		return FString::Printf(TEXT("%s limit %d reached: raise the castle for another"), VLRules::Name(Kind), Limit);
 	}
 	// (the Catapult Tower needs no Siege Workshop: the owner, 2026-12-09, "we shouldn't need the catapult maker in order
-	// to make the catapult building"; its limit, price and placement are as for any building)
-	if (Kind == EVLBuilding::Workshop && Battle->GetCastleLevel(Team) < VLRules::WorkshopCastleLevel)
+	// to make the catapult building"; but it needs the castle at the level where catapults are made: the owner,
+	// 2026-12-11, VLRules::CatTowerCastleLevel. Towers raised before stay: this refuses only a new one)
+	if (const int32 Need = VLBuild::CastleLevelNeeded(Kind); Need > 0 && Battle->GetCastleLevel(Team) < Need)
 	{
-		return FString::Printf(TEXT("The Siege Workshop needs a castle of level %d"), VLRules::WorkshopCastleLevel);
+		return Kind == EVLBuilding::CatapultTower
+			? FString::Printf(TEXT("The Catapult Tower needs a castle of level %d, where catapults are made"), Need)
+			: FString::Printf(TEXT("The %s needs a castle of level %d"), VLRules::Name(Kind), Need);
 	}
 	// (no Builder: with a castle it can still go up in the castle's zone, so the placing goes ahead and the ghost says
 	// where; CheckPlacement refuses a spot away from it. With no castle there is no zone)
@@ -4370,7 +4375,7 @@ namespace
 			C->BenchPlacement(KindArg(Args[0]), P, Args.Num() > 3 ? FCString::Atoi(*Args[3]) : 40);
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdPlace(TEXT("vl.Place"), TEXT("vl.Place barracks|range|farm|mine|tower | off | turn: the player's placing, as a click on the build menu's card (turn: as T while placing)"),
+	FAutoConsoleCommandWithWorldAndArgs CmdPlace(TEXT("vl.Place"), TEXT("vl.Place barracks|range|farm|mine|tower|cat | off | turn | menu [tab]: the player's placing, as a click on the build menu's card (turn: as T while placing; menu: the menu toggled, or opened on tab 0..2)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (UVLConstruction* C = UVLConstruction::Get(World))
@@ -4381,7 +4386,16 @@ namespace
 				}
 				else if (Args[0] == TEXT("menu"))
 				{
-					C->ToggleMenu();
+					// (menu <tab>: open on that tab, 0 Economy, 1 Military, 2 Defence; the pictures of the locked cards)
+					if (Args.Num() > 1 && Args[1].IsNumeric())
+					{
+						C->SetTab(FCString::Atoi(*Args[1]));
+						C->SetMenu(true);
+					}
+					else
+					{
+						C->ToggleMenu();
+					}
 				}
 				else if (Args[0] == TEXT("turn"))
 				{

@@ -2423,8 +2423,13 @@ its keys under the health bar, and at the crosshair what a click there does; the
 Enter: New Game). New Game: the map in three tabs, OLD MAPS / NEW MAPS / PREVIEWS (`VLMaps::SectionOf`; the panel's top stays put from tab to tab), under a battle tab the DEV MODE switch and Easy / Normal / Hard, BEGIN; under PREVIEWS the viewer's keys and VIEW (see *Levels > Previews*). Pause (Esc):
 RESUME, RESTART, NEW GAME (another map), CONTROLS, SETTINGS, QUIT TO MAIN MENU, QUIT GAME; restart and the quits ask
 first (CANCEL / yes). Settings (consolidated 2026-12-09, the owner: "remove all unnecessary settings stuff ... Smart,
-Auto, Graphics: low, medium, high"; it fits without scrolling): **Volume**, **Music** (sliders; music on, 100 %, until
-the player turns it down), **Music mode** (2026-12-10, the owner: "auto or select song ... a scroll view of all the
+Auto, Graphics: low, medium, high"; it fits without scrolling): four volumes (sliders), **Master volume** (everything),
+**Atmosphere** (back 2026-12-11, the owner: "the ability to control atmosphere ... the bird, the water, and the nighttime
+sounds"; its help line: birds, water, wind, night: the soundscape's beds, the sea and its gulls, the rivers and falls, the
+night, and the game mode's `S_AmbientLoop`; `UVLSoundscape::AmbienceVolume`), **Sound effects** (back 2026-12-11: "troops,
+ex [axes], and everything else": swords, bows, steps, the troops' shuffle, building, payouts, alerts, ships under way,
+the catapults, the order click and the interface's clicks; `UVLBattle::EffectsVolume`), **Music** (music on, 100 %, until
+the player turns it down; see *Sounds > The volumes*), **Music mode** (2026-12-10, the owner: "auto or select song ... a scroll view of all the
 different songs with their lengths ... kind of like a little audio player"): **Auto**, the default, the soundtrack in
 turn and in multiplayer the match's song; or **Select song**, which opens the MUSIC player beside the Settings panel: the
 song playing with a bar (click or drag to seek), elapsed time and length (m:ss, read from the sound asset's Duration),
@@ -2437,10 +2442,9 @@ on the song playing now. It is this game's own: in multiplayer it leaves the hos
 it runs at now; see *Performance > Graphics*), **Window** (Windowed / Full screen; the editor's play window says
 "Editor window"; on Windows **Display mode** and **Resolution** in its place: see *Platforms*), **Interface scale**
 (applied when the slider is let go); GAMEPLAY: **Fog of war**; CAMERA: **Camera angle** (V), **Mouse sensitivity** (L),
-**Invert look** (I), **First-person view** (Wide / Medium). Gone from the menu: the Effects and Ambience volumes (100 %),
-the render scale, dynamic resolution and the frame-rate limit (60 fps): Smart and the presets set them, and they stay
+**Invert look** (I), **First-person view** (Wide / Medium). Gone from the menu: the render scale, dynamic resolution and the frame-rate limit (60 fps): Smart and the presets set them, and they stay
 console commands for development (`vl.Gfx.Scale`, `vl.Gfx.DynRes`, `vl.Gfx.FrameCap`). **Every setting is kept across launches** in
-`GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `MusicV2` (a new key:
+`GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `Atmosphere`, `SoundEffects` (0..1, new keys of 2026-12-11), `MusicV2` (a new key:
 the old `Music` could hold the 0 of the days it was off by default), `MusicMode` (`Auto` or `Select`), `MusicSong` (the
 song's asset name, `S_Music_<n>`; the old `MusicTrack` is read once in their place), `[SovereignRealms.Interface] Scale`, the folding
 panels `PlatoonsOpen`, `HeroCardOpen`, `SelectionFolded`, `DevPanelOpen` (all closed, the selection open, until changed),
@@ -3504,8 +3508,16 @@ The numbers are `VLRules::Troop(EVLUnitKind::Catapult)` and `VLRules::Catapult*`
 ### The Catapult Tower (`EVLBuilding::CatapultTower`, `AVLTowerEngine`, `UVLCatapultCombat`'s tower mode)
 
 The owner's picture of 2026-12-09 (`SM_CatapultTower`, `Tools/blender/assets/catapult_tower.py`): a round stone tower on a
-stepped foot with a torsion catapult and its crewman on the deck. Build menu > Defence, 300 gold (375 with the price
-scale), 60 s (120), 2600 health, one level, at most 2 a side (no Siege Workshop needed since 2026-12-09, the owner). Its engine is the
+stepped foot with a torsion catapult and its crewman on the deck. Build menu > Defence, 440 gold (550 with the price
+scale; 300 / 375 until 2026-12-11, the owner: "Catapult should be a bit more expensive"), 60 s (120), 2600 health,
+one level, at most 2 a side (no Siege Workshop needed since 2026-12-09, the owner). **It needs the castle at the level
+where catapults are made** (2026-12-11, the owner: "only able to be built at the same level that catapults are made"):
+`VLRules::CatTowerCastleLevel` = `CatapultCastleLevel` = `WorkshopCastleLevel` (4), one rule so the two stay in step.
+Below it the build menu's card is dark with "Castle level 4" in red under its name, and its description and the
+refusal say "The Catapult Tower needs a castle of level 4, where catapults are made" (`UVLConstruction::BuildRefusal`,
+`VLBuild::CastleLevelNeeded`; the Siege Workshop's card shows its lock the same way). Towers already raised stay; the
+Test World's castles are at their top level, so it still gives each side one. The Stats card says "Requires Castle
+level 4 (as catapults)". Its engine is the
 catapult's own rig without the wheels, on a timber bed (`/Game/Voxel/Troops/CatapultTower/DA_CatapultTower`,
 `Tools/units/catapult_tower_engine.py`, `Tools/ue/import_catapult_tower.py`): a figure of the scenery each game spawns
 for itself (`UVLSiege::TendEngines`), run by the catapult's component in its tower mode, so the crewman's round is the
@@ -3514,7 +3526,7 @@ blast, then a ship, a building, a lone troop: `FindTowerMark`), 15 m to 60 m fro
 10.9 s, thrown where a moving mark will be; the catapult's 150 and its blast, x2 against buildings, never its own
 side. The joining game's engine follows `FVLBuildingState::EngineNet` / `EngineAim` (replicated in `FVLNetBuilding`).
 When the tower falls the engine breaks up and comes down with it. The enemy commander lays one before its castle once
-a watch tower of its stands. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
+a watch tower of its stands, its castle is at that level and it has the price and 125 gold more. Console: `vl.Build cat X Y near`, `vl.Catapult` (lists the engines). Looked at with
 `Tools/catapult_tower_probe.py`.
 
 **Remade 2026-12-09 (the owner: "its own integrated catapult", "the ball ... much bigger"):** the engine is no longer the mobile catapult's rig. It is its own big torsion engine on a turntable let into the deck (`Tools/units/catapult_tower_engine.py` -> `/Game/Units/CatapultTower/SM_CatTower_*`, rig `DA_CatapultTower`), run and posed by its own component, `UVLTowerCatapult` (`VLCatapultTower.*`): the arm rests raised with a burning boulder, is wound down to its catch when there is a mark (2 s), thrown, and reloaded in 9 s (wind down, a boulder carried from the cradle to the bucket, the arm let up): a shot every 11 s. The crewman is 1.25 times a troop (`CrewScale`), his hands solved in the world. The boulder (`SM_CatTower_Boulder`) is 2.2 times a catapult shot across (`VLRules::CatTowerBig`: mesh, fluid fire, trail, fireball, light) and its blast 6 m wide, full within 2.4 m (`CatTowerSplash`, `CatTowerCore`); the damage at its middle is still 150.
@@ -3826,6 +3838,15 @@ a full quiver on his back, its mouth over his left shoulder.
 
 ## Sounds
 
+- **The volumes** (Settings; the owner, 2026-12-11: "atmosphere ... the bird, the water, and the nighttime sounds ...
+  Sound effects will be troops ... and everything else. We have the music, and then we have the master volume").
+  Every sound follows **Master volume** (the audio device's primary volume) and exactly one of: **Atmosphere**
+  (`UVLSoundscape::AmbienceVolume`: the soundscape's sea, river and night beds and the game mode's `S_AmbientLoop`,
+  which follows a moved slider at once), **Sound effects** (`UVLBattle::EffectsVolume`: `UVLBattle::PlayAt` / `Play2D`,
+  so every battle, building, payout, alert and interface sound; the arrows' `UVLArrows::Play`, the swords'
+  `UVLSwordFx::Play`, the steps, the shuffle, the order click, the ships under way and the catapults' rolling and
+  loading), or **Music** (the game mode's songs). Nothing else plays sound (no map places an ambient sound actor).
+  A joining game applies its own player's settings to the host's sounds (`ClientSound` sends the level before them).
 - **The recordings** (`SourceArt/Audio/Raw/Footsteps{Dirt,Cement,Wood,Carpet}.wav`, one take of many steps each) are
   cut by `Tools/audio/slice_steps.py` into one-shots `S_Step_<Surface>_1..8` (mono, 48 kHz): a step is a burst of the
   loudness envelope (heel and toe together), cut from 8 ms before its onset to where it has died away, faded out, and

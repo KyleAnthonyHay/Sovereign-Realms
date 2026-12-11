@@ -228,7 +228,7 @@ namespace
 					VLRules::CatapultReload + VLRules::CatapultWindUp, false);
 				Bought(E, VLRules::Name(EVLBuilding::Workshop));
 				Stat(E, GFoot, TEXT("Blast"), FString::Printf(TEXT("%s, full within %s"), *Metres(VLRules::CatapultSplash), *Metres(VLRules::CatapultCore)));
-				Stat(E, Ic(EVLIcon::Castle), TEXT("Requires"), FString::Printf(TEXT("Castle level %d"), VLRules::WorkshopCastleLevel));
+				Stat(E, Ic(EVLIcon::Castle), TEXT("Requires"), FString::Printf(TEXT("Castle level %d"), VLRules::CatapultCastleLevel));
 			}
 			// the ships the harbour sells (UVLHarbours::Offers), each from its own class's defaults
 			for (const FVLShipOffer& O : UVLHarbours::Offers())
@@ -388,6 +388,7 @@ namespace
 				Stat(E, GFoot, TEXT("Blast"), FString::Printf(TEXT("%s, full within %s"), *Metres(VLRules::CatTowerSplash), *Metres(VLRules::CatTowerCore)));
 				Stat(E, Ic(EVLIcon::Hammer), TEXT("Against buildings"), Percent(VLRules::CatTowerBuildingScale));
 				Stat(E, Ic(EVLIcon::Castle), TEXT("Limit"), FString::Printf(TEXT("%d a side"), VLRules::CatTowerLimit));
+				Stat(E, Ic(EVLIcon::Castle), TEXT("Requires"), FString::Printf(TEXT("Castle level %d (as catapults)"), VLRules::CatTowerCastleLevel));
 			}
 			Add(EVLBuilding::Hall, CellHall, TEXT("CIVIC"), BEconomy, TEXT("SM_TownHall"), TEXT("The town's hall. It does no work of its own, but the enemy can burn it."), nullptr);
 			{

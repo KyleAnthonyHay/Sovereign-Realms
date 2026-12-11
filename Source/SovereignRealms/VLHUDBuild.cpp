@@ -174,6 +174,13 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 		const FString Key = FString::FromInt(i + 1);
 		KeyCap(Key, Card.Max.X - U(4.f), Card.Min.Y + U(4.f), bAfford);
 		Text(VLRules::Name(S.Kind), Card.Min.X + CardW * 0.5f, Card.Min.Y + U(68.f) + L, U(15.f), bAfford ? Parchment : DimInk, AlignCentre, Bold);
+		// locked by the castle's level (the Siege Workshop; the Catapult Tower where catapults are made, 2026-12-11): the
+		// level it needs under its name, as the castle's Spy card says it (the reason in full on the description)
+		const int32 NeedCastle = VLBuild::CastleLevelNeeded(S.Kind);
+		if (NeedCastle > 0 && Battle->GetCastleLevel(UVLBattle::Ctl()) < NeedCastle)
+		{
+			Text(FString::Printf(TEXT("Castle level %d"), NeedCastle), Card.Min.X + CardW * 0.5f, Card.Min.Y + U(86.f) + L, U(12.f), Refuse, AlignCentre, Bold);
+		}
 		const FString Cost = FString::FromInt(S.Cost.Gold);
 		const float CW = U(16.f) + U(4.f) + TextSize(Cost, U(16.f), Bold).X;
 		const float CX = Card.Min.X + (CardW - CW) * 0.5f, CostY = Card.Max.Y - U(30.f) + L;
@@ -243,6 +250,7 @@ void AVLHUD::DrawBuildMenu(float X, float Bottom)
 			Lines.Add(S.Kind == EVLBuilding::Mine ? FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, Lv.Health)
 				: FString::Printf(TEXT("Cost %s   ·   %.0f s with one Builder, half with two (or by itself within %.0f m of the castle)   ·   %.0f health"), *CostLine(S.Cost), S.Seconds, VLBuild::CastleZone / 100.f, Lv.Health));
 			Lines.Add(S.Kind == EVLBuilding::Workshop ? FString::Printf(TEXT("Rule: a castle of level %d; level, dry, open ground. Trees in the way are cleared."), VLRules::WorkshopCastleLevel)
+				: S.Kind == EVLBuilding::CatapultTower ? FString::Printf(TEXT("Rule: a castle of level %d, where catapults are made; level, dry, open ground. Trees in the way are cleared."), VLRules::CatTowerCastleLevel)
 				: S.Kind == EVLBuilding::Mine ? FString(TEXT("Rule: on a gold vein (a neutral mine, or the ruin of a fallen one)."))
 				: FString(TEXT("Rule: level, dry, open ground. Trees in the way are cleared.")));
 			HoverSpec = &S;

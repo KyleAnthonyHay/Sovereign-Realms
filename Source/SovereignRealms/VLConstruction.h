@@ -39,6 +39,12 @@ namespace VLBuild
 	/** The build menu's entries of one tab (0 Economy, 1 Military, 2 Defence). */
 	void TabEntries(int32 Tab, TArray<const FSpec*>& Out);
 	const TCHAR* TabName(int32 Tab);
+	/** The castle level a kind needs before it can be laid (0: none): the Siege Workshop's VLRules::WorkshopCastleLevel,
+	 *  the Catapult Tower's VLRules::CatTowerCastleLevel. UVLConstruction::BuildRefusal, the build menu's lock. */
+	inline int32 CastleLevelNeeded(EVLBuilding Kind)
+	{
+		return Kind == EVLBuilding::Workshop ? VLRules::WorkshopCastleLevel : Kind == EVLBuilding::CatapultTower ? VLRules::CatTowerCastleLevel : 0;
+	}
 
 	constexpr float CancelRefund = 0.75f;           // a site cancelled: this share of its price back
 	constexpr float DemolishRefund = 0.3f;          // a finished building pulled down: this share of its price and its levels
