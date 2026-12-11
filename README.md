@@ -2423,8 +2423,13 @@ its keys under the health bar, and at the crosshair what a click there does; the
 Enter: New Game). New Game: the map in three tabs, OLD MAPS / NEW MAPS / PREVIEWS (`VLMaps::SectionOf`; the panel's top stays put from tab to tab), under a battle tab the DEV MODE switch and Easy / Normal / Hard, BEGIN; under PREVIEWS the viewer's keys and VIEW (see *Levels > Previews*). Pause (Esc):
 RESUME, RESTART, NEW GAME (another map), CONTROLS, SETTINGS, QUIT TO MAIN MENU, QUIT GAME; restart and the quits ask
 first (CANCEL / yes). Settings (consolidated 2026-12-09, the owner: "remove all unnecessary settings stuff ... Smart,
-Auto, Graphics: low, medium, high"; it fits without scrolling): **Volume**, **Music** (sliders; music on, 100 %, until
-the player turns it down), **Music mode** (2026-12-10, the owner: "auto or select song ... a scroll view of all the
+Auto, Graphics: low, medium, high"; it fits without scrolling): four volumes (sliders), **Master volume** (everything),
+**Atmosphere** (back 2026-12-11, the owner: "the ability to control atmosphere ... the bird, the water, and the nighttime
+sounds"; its help line: birds, water, wind, night: the soundscape's beds, the sea and its gulls, the rivers and falls, the
+night, and the game mode's `S_AmbientLoop`; `UVLSoundscape::AmbienceVolume`), **Sound effects** (back 2026-12-11: "troops,
+ex [axes], and everything else": swords, bows, steps, the troops' shuffle, building, payouts, alerts, ships under way,
+the catapults, the order click and the interface's clicks; `UVLBattle::EffectsVolume`), **Music** (music on, 100 %, until
+the player turns it down; see *Sounds > The volumes*), **Music mode** (2026-12-10, the owner: "auto or select song ... a scroll view of all the
 different songs with their lengths ... kind of like a little audio player"): **Auto**, the default, the soundtrack in
 turn and in multiplayer the match's song; or **Select song**, which opens the MUSIC player beside the Settings panel: the
 song playing with a bar (click or drag to seek), elapsed time and length (m:ss, read from the sound asset's Duration),
@@ -2437,10 +2442,9 @@ on the song playing now. It is this game's own: in multiplayer it leaves the hos
 it runs at now; see *Performance > Graphics*), **Window** (Windowed / Full screen; the editor's play window says
 "Editor window"; on Windows **Display mode** and **Resolution** in its place: see *Platforms*), **Interface scale**
 (applied when the slider is let go); GAMEPLAY: **Fog of war**; CAMERA: **Camera angle** (V), **Mouse sensitivity** (L),
-**Invert look** (I), **First-person view** (Wide / Medium). Gone from the menu: the Effects and Ambience volumes (100 %),
-the render scale, dynamic resolution and the frame-rate limit (60 fps): Smart and the presets set them, and they stay
+**Invert look** (I), **First-person view** (Wide / Medium). Gone from the menu: the render scale, dynamic resolution and the frame-rate limit (60 fps): Smart and the presets set them, and they stay
 console commands for development (`vl.Gfx.Scale`, `vl.Gfx.DynRes`, `vl.Gfx.FrameCap`). **Every setting is kept across launches** in
-`GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `MusicV2` (a new key:
+`GameUserSettings.ini` (`Saved/Config/Mac/` packaged): `[SovereignRealms.Audio] MasterVolume`, `Atmosphere`, `SoundEffects` (0..1, new keys of 2026-12-11), `MusicV2` (a new key:
 the old `Music` could hold the 0 of the days it was off by default), `MusicMode` (`Auto` or `Select`), `MusicSong` (the
 song's asset name, `S_Music_<n>`; the old `MusicTrack` is read once in their place), `[SovereignRealms.Interface] Scale`, the folding
 panels `PlatoonsOpen`, `HeroCardOpen`, `SelectionFolded`, `DevPanelOpen` (all closed, the selection open, until changed),
@@ -3826,6 +3830,15 @@ a full quiver on his back, its mouth over his left shoulder.
 
 ## Sounds
 
+- **The volumes** (Settings; the owner, 2026-12-11: "atmosphere ... the bird, the water, and the nighttime sounds ...
+  Sound effects will be troops ... and everything else. We have the music, and then we have the master volume").
+  Every sound follows **Master volume** (the audio device's primary volume) and exactly one of: **Atmosphere**
+  (`UVLSoundscape::AmbienceVolume`: the soundscape's sea, river and night beds and the game mode's `S_AmbientLoop`,
+  which follows a moved slider at once), **Sound effects** (`UVLBattle::EffectsVolume`: `UVLBattle::PlayAt` / `Play2D`,
+  so every battle, building, payout, alert and interface sound; the arrows' `UVLArrows::Play`, the swords'
+  `UVLSwordFx::Play`, the steps, the shuffle, the order click, the ships under way and the catapults' rolling and
+  loading), or **Music** (the game mode's songs). Nothing else plays sound (no map places an ambient sound actor).
+  A joining game applies its own player's settings to the host's sounds (`ClientSound` sends the level before them).
 - **The recordings** (`SourceArt/Audio/Raw/Footsteps{Dirt,Cement,Wood,Carpet}.wav`, one take of many steps each) are
   cut by `Tools/audio/slice_steps.py` into one-shots `S_Step_<Surface>_1..8` (mono, 48 kHz): a step is a burst of the
   loudness envelope (heel and toe together), cut from 8 ms before its onset to where it has died away, faded out, and

@@ -6250,7 +6250,7 @@ void AVLKing::PlayFootstep(const FVector& At, float RunBlend)
 		}
 		return;
 	}
-	const float Volume = Fade * FMath::Lerp(FootstepWalkVolume, FootstepRunVolume, Run) * (1.f - FMath::FRandRange(0.f, FootstepVolumeJitter));
+	const float Volume = Fade * FMath::Lerp(FootstepWalkVolume, FootstepRunVolume, Run) * (1.f - FMath::FRandRange(0.f, FootstepVolumeJitter)) * UVLBattle::EffectsVolume;      // (Settings > Sound effects)
 	const float Pitch = FMath::Lerp(1.f, FootstepRunPitch, Run) * (1.f + FMath::FRandRange(-FootstepPitchJitter, FootstepPitchJitter));
 	UGameplayStatics::PlaySoundAtLocation(this, Sound, At, Volume, Pitch);
 	if (bLog)

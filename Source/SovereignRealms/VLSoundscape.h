@@ -30,8 +30,9 @@ class USoundBase;
  *
  * Loudness: as the battle's sounds, by AVLKing::ListenDistance (the hero's or the overview focus's distance, the
  * camera's pull beyond the default zoom); the beds by the focus's flat distance to their water, times a zoom fade.
- * Volumes: the master (AVLHUD), the units' sounds x UVLBattle::EffectsVolume, the beds x AmbienceVolume (Settings >
- * Ambience, saved as [SovereignRealms.Audio] Ambience). Console: vl.Soundscape (state; look X Y [zoom]; go coast |
+ * Volumes: the master (AVLHUD), the units' sounds x UVLBattle::EffectsVolume (Settings > Sound effects), the beds x
+ * AmbienceVolume (Settings > Atmosphere, saved as [SovereignRealms.Audio] Atmosphere; the game mode's S_AmbientLoop
+ * follows it too). Console: vl.Soundscape (state; look X Y [zoom]; go coast |
  * river | land), vl.Soundscape.Log 1 (the state every second), vl.Soundscape.* (the levels).
  */
 UCLASS()
@@ -46,7 +47,8 @@ public:
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UVLSoundscape, STATGROUP_Tickables); }
 	virtual void Deinitialize() override;
 
-	/** The beds' share of their own level, 0..1 (Settings > Ambience). */
+	/** The beds' share of their own level, 0..1 (Settings > Atmosphere: the sea and its gulls, the rivers and falls, the
+	 *  night, AVLGameMode's S_AmbientLoop). */
 	static float AmbienceVolume;
 
 	/** A catapult's arm caught on its latch at At (this game only: every game plays its own). bTower: a Catapult Tower's. */

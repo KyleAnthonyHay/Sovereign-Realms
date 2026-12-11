@@ -577,13 +577,14 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	AVLKing* Me = King;
 	// (consolidated 2026-12-09, the owner: "remove all unnecessary settings stuff ... Smart, Auto, Graphics: low,
 	// medium, high"). One Graphics choice drives every technical setting (UVLGraphics: the tiers, Smart, the audio
-	// quality); what is left is what a player sets for himself: two volumes, the window, the size of the interface, the
-	// fog of war, the camera. Gone from here, kept as console variables: the Effects and Ambience volumes (100 %), the
-	// render scale (vl.Gfx.Scale), dynamic resolution (vl.Gfx.DynRes), the frame-rate limit (60; vl.Gfx.FrameCap).
+	// quality); what is left is what a player sets for himself: four volumes (Master, Atmosphere, Sound effects and
+	// Music: Atmosphere and Sound effects back 2026-12-11), the window, the size of the interface, the fog of war, the
+	// camera. Gone from here, kept as console variables: the render scale (vl.Gfx.Scale), dynamic resolution
+	// (vl.Gfx.DynRes), the frame-rate limit (60; vl.Gfx.FrameCap).
 #if PLATFORM_MAC
-	const int32 NumRows = 11;
+	const int32 NumRows = 13;
 #else
-	const int32 NumRows = 12;       // (Display mode and Resolution where the Mac has its Window row)
+	const int32 NumRows = 14;       // (Display mode and Resolution where the Mac has its Window row)
 #endif
 	const int32 NumHeads = 3;       // GRAPHICS, GAMEPLAY, CAMERA
 	// (a view too low for the panel, a 1280 x 720 window or a large Interface scale: drawn smaller, whole)
@@ -637,11 +638,33 @@ void AVLHUD::DrawSettingsPanel(float CentreX)
 	auto Value = [&](const FString& String) { TextIn(FBox2D(FVector2D(SX + SW, RY), FVector2D(VX, RY + RowH)), String, U(16.f), GoldBright, AlignRight, Bold); };
 	auto SliderBox = [&]() { return FBox2D(FVector2D(SX, RY + U(6.f)), FVector2D(SX + SW, RY + RowH - U(6.f))); };
 
-	// volumes: the whole game's sound and the music (the game mode's songs: the one a player most often wants quieter or
-	// off). The audio's quality (voices, reverb) follows the Graphics setting.
-	Label(TEXT("Volume"));
+	// volumes (the owner, 2026-12-11: "re-add the ability to control atmosphere ... the bird, the water, and the
+	// nighttime sounds ... Sound effects will be troops ... and everything else. We have the music, and then we have the
+	// master volume"). Every sound of the game follows exactly one of the last three, and all of them the first:
+	//   Master volume   everything (the audio device's primary volume)
+	//   Atmosphere      the ambience beds: UVLSoundscape's sea and shore (waves, gulls), rivers and falls, the night,
+	//                   and the game mode's S_AmbientLoop (UVLSoundscape::AmbienceVolume)
+	//   Sound effects   the rest: troops, swords, bows, steps, building, ships under way, catapults, alerts, the
+	//                   interface's clicks (UVLBattle::EffectsVolume)
+	//   Music           the game mode's songs
+	// The audio's quality (voices, reverb) follows the Graphics setting. A help line under the label says what each of
+	// the two middle ones covers (as Graphics says what Smart runs at).
+	auto TwoLineLabel = [&](const TCHAR* Name, const TCHAR* Help)
+	{
+		TextIn(FBox2D(FVector2D(LX, RY + U(2.f)), FVector2D(SX, RY + RowH * 0.62f)), Name, U(17.f), Parchment, AlignLeft);
+		TextIn(FBox2D(FVector2D(LX, RY + RowH * 0.52f), FVector2D(SX, RY + RowH - U(2.f))), Help, U(12.f), DimInk, AlignLeft);
+	};
+	Label(TEXT("Master volume"));
 	if (Slider(SliderBox(), VLId::Setting + 0, MasterVolume, 0.f, 1.f)) { ApplySettings(); bSettingsDirty = true; }
 	Value(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(MasterVolume * 100.f)));
+	RY += RowH;
+	TwoLineLabel(TEXT("Atmosphere"), TEXT("birds, water, wind, night"));
+	if (Slider(SliderBox(), VLId::Setting + 4, UVLSoundscape::AmbienceVolume, 0.f, 1.f)) { bSettingsDirty = true; }
+	Value(UVLSoundscape::AmbienceVolume > 0.001f ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(UVLSoundscape::AmbienceVolume * 100.f)) : FString(TEXT("Off")));
+	RY += RowH;
+	TwoLineLabel(TEXT("Sound effects"), TEXT("troops, combat, building, clicks"));
+	if (Slider(SliderBox(), VLId::Setting + 1, UVLBattle::EffectsVolume, 0.f, 1.f)) { bSettingsDirty = true; }
+	Value(UVLBattle::EffectsVolume > 0.001f ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(UVLBattle::EffectsVolume * 100.f)) : FString(TEXT("Off")));
 	RY += RowH;
 	Label(TEXT("Music"));
 	{

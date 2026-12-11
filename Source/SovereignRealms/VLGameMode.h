@@ -72,7 +72,7 @@ public:
 	FString DescribeSongForNet() const;
 
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio")
-	float AmbientVolume = 0.15f;    // TEMP: ambience low (user request, 2026-11-21) — restore to 0.4f
+	float AmbientVolume = 0.15f;    // S_AmbientLoop's level (low: the owner, 2026-11-21; 0.4 before), times Settings > Atmosphere
 
 	// ---- the order click: the player sends units somewhere from the overview (S_OrderMove, not in space)
 	UPROPERTY(EditAnywhere, Category = "Voxel|Audio")
@@ -201,6 +201,7 @@ private:
 	TObjectPtr<class UAudioComponent> Music;
 	UPROPERTY(Transient)
 	TObjectPtr<class UAudioComponent> Ambient;
+	float AmbientAtmosphere = 1.f;      // (the Settings > Atmosphere the ambient loop was last set to: Tick follows it)
 	/** The song playing (or fading in). The songs are not loaded while the music setting is 0: the next one is loaded
 	 *  when it is wanted (in the background), and let go of when the music is turned off. */
 	UPROPERTY(Transient)
