@@ -205,7 +205,7 @@ python Tools/ue_py.py -c "MAP='perazim'; BAKE=True; exec(open(r'C:/Dev/SRW-ue59/
 5. **Unreal**: three sessions at most across all agents, 6 GB free before a launch, a private inbox each, editors on
    `/Engine/Maps/Entry` and closed between steps (`COMMON_BRIEF.md`).
 
-SHARED BASE READY: (pending)
+SHARED BASE READY: 75cf73d9
 
 ## Peaks: status
 
