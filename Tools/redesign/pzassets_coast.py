@@ -11,6 +11,7 @@ SourceArt/Redesign/Meshes/SM_RD_*.glb. Owned by the `coast` agent (Docs/UE59/PER
                        The crown is the kit's `paint` slot (MI_RD_paint: a plain white tile) tinted by the vertices: no
                        new material or texture.
   SM_RD_SeaRock_A..C   the shore's rocks (1.6 to 3.6 m), of the cliffs' warm stone, little moss
+  SM_RD_CragLintel     the rock face over the portal of a mine cut into a crag (mines 4 and 5)
   SM_RD_PierWalk       the harbours' timber: a zig-zag plank boardwalk laid over the quay from its landward corner to
                        the pier's root (the concept's zig-zag pier), mooring posts at its corners, and a row of piles
                        with a fender beam along the quay's sea wall. In the harbour's own frame (highcliff_plan.port:
@@ -175,14 +176,47 @@ def build_searock(v=0):
         a = r.uniform(0, 2 * math.pi)
         d = 0.0 if i == 0 else big * float(r.uniform(0.45, 0.75))
         R = rot_z(r.uniform(0, 180)) @ K.rot_x(r.uniform(-9, 9)) @ K.rot_y(r.uniform(-9, 9))
-        chipped(m, (math.cos(a) * d, math.sin(a) * d, sz[2] * 0.36), sz, "stone", R=R, tint=stone_tint(r, 0.9, 0.08), moss=float(r.uniform(0.02, 0.22)), chips=5, rng=r,
+        chipped(m, (math.cos(a) * d, math.sin(a) * d, sz[2] * 0.36), sz, "stone", R=R, tint=stone_tint(r, 0.74, 0.07, 0.06), moss=float(r.uniform(0.02, 0.22)), chips=5, rng=r,
                 cell=0.25, ground=0.8)
     lo, hi = m.bounds()
     m.block(((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, 0.8), ((hi[0] - lo[0]) * 0.8, (hi[1] - lo[1]) * 0.8, 1.6))
     return m
 
 
-KINDS = {"SM_RD_PierWalk": (build_pierwalk, "none")}
+LINTEL = (4.7, 3.2, 10.85)                          # the rock over a crag's portal: its width, from and to (m over the mine's floor)
+
+
+def build_craglintel():
+    """The rock face over the portal of a mine cut into a crag (perazim_coast.CRAGS): columns of rough blocks from the
+    portal's head to the crag's top, each standing out by its own hand or two, as the bake's rock facing beside it. In
+    the mine's frame (X across the portal, Y into the hill), its origin the threshold on the floor. The props' stone
+    (MI_PZ_stone) is paler than the cliffs' rock (MI_PZ_rock): the tint brings it down to the rock's."""
+    m = Mesh("SM_RD_CragLintel", seed=990)
+    r = m.rng
+    W, z0, z1 = LINTEL
+    x = -W * 0.5
+    while x < W * 0.5 - 0.05:
+        cw = min(float(r.choice([0.75, 0.875, 1.0, 1.25, 1.5])), W * 0.5 - x)
+        if W * 0.5 - (x + cw) < 0.4:
+            cw = W * 0.5 - x
+        out = float(r.choice([0.04, 0.1, 0.16, 0.24, 0.32]))
+        tint0 = stone_tint(r, 0.5, 0.05, 0.02)
+        z = z0
+        while z < z1 - 1e-6:
+            bh = float(r.choice([0.75, 1.0, 1.25, 1.5, 2.0]))
+            if z1 - (z + bh) < 0.6:
+                bh = z1 - z
+            top = z + bh >= z1 - 1e-6
+            o = out + float(r.uniform(-0.05, 0.05))
+            moss = float(np.clip(0.08 + (0.45 if top else 0.0) + r.uniform(-0.05, 0.2), 0, 1))
+            chipped(m, (x + cw * 0.5, 0.35 - o * 0.5, z + bh * 0.5), (cw - 0.02, 1.1 + o, bh - 0.015), "stone", tint=tint0 * float(r.uniform(0.95, 1.04)), moss=moss,
+                    chips=int(r.choice([0, 1, 1, 2])), rng=r, cell=0.25 if cw > 0.9 else 0.125, ground=1.0)
+            z += bh
+        x += cw
+    return m
+
+
+KINDS = {"SM_RD_PierWalk": (build_pierwalk, "none"), "SM_RD_CragLintel": (build_craglintel, "none")}
 for _v in range(3):
     KINDS["SM_RD_SeaRock_%s" % "ABC"[_v]] = (lambda v=_v: build_searock(v), "boxes")
 for _v in range(3):
@@ -207,7 +241,7 @@ def main(argv):
         out = os.path.join(K.OUT, "Previews")
         os.makedirs(out, exist_ok=True)
         todo = [("pz_Blossom", [("SM_RD_Blossom_%s_Trunk" % c, "SM_RD_Blossom_%s_Leaves" % c) for c in "BAC"]), ("pz_PierWalk", [("SM_RD_PierWalk",)]),
-                ("pz_SeaRock", [("SM_RD_SeaRock_%s" % c,) for c in "ABC"])]
+                ("pz_SeaRock", [("SM_RD_SeaRock_%s" % c,) for c in "ABC"] + [("SM_RD_CragLintel",)])]
         for fname, groups in todo:
             ms = []
             x = 0.0

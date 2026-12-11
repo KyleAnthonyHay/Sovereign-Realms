@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_CragLintel",
+ "quads": 264,
+ "slots": [
+  "stone"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -2.34,
+   -0.569,
+   3.208
+  ],
+  [
+   2.34,
+   0.9,
+   10.842
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

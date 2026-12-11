@@ -21,7 +21,7 @@ Phase 2 (11 Dec 2026, the `coast` agent; Docs/UE59/PERAZIM.md, "Coast: status"):
   - the river runs in a deeper cut with cascades and pools (PROFILE, POOLS);
   - cherry-blossom trees (pzassets_coast.py) on the peninsula, the east coast and the south (BLOSSOM; trees());
   - the harbours: a zig-zag timber boardwalk over each quay to the pier, piles along the quay's wall.
-Three things the bake's two hooks cannot say are done by functions the bake may call itself (trees, ground,
+Four things the bake's two hooks cannot say are done by functions the bake may call itself (trees, ground, stones,
 sand_texture); while it does not, `ecology` wraps the bake's own functions with them (HOOK_BAKE; "Coast: status").
 """
 import math
@@ -323,13 +323,14 @@ def crags(G):
         th = np.arctan2((v - cv) / hv, u / hu)
         rho = np.hypot(u / hu, (v - cv) / (hv * 0.62)) / S.lobe(th, 520 + k, (0.2, 0.15, 0.1)) + 0.14 * (fbm(X, Y, 13.0, 541 + k, 2) - 0.5) * 2.0
         body = smooth(1.0 - rho, 0.0, 0.24)                           # (its sides: steep rock)
-        face = smooth(v, 0.4, 2.2)                                    # (its face over the portal: sheer)
+        wide = smooth(np.abs(u), 4.0, 9.0)
+        face = smooth(v, 0.2 + 1.2 * wide, 0.7 + 1.5 * wide)          # (its face: a wall over the portal, laid back a little beside it)
         # the top is no table: the block over the tunnel stands highest; round it a lower shoulder, deeper here and
         # shallower there; the whole leans back a little into the hill and is lumpy
         off = np.maximum(np.abs(u) - (8.5 + 0.6 * np.maximum(v, 0.0)), v - 17.5)
         shoulder = (0.14 + 0.24 * noise(X, Y, 15.0, 551 + k)) * smooth(off, 0.0, 2.5)
         lean = 0.06 * smooth(v, 6.0, hv)
-        crown = 1.0 - shoulder - lean + 0.06 * (fbm(X, Y, 7.0, 531 + k, 2) - 0.5) * 2.0
+        crown = 1.0 - shoulder - lean + 0.06 * (fbm(X, Y, 7.0, 531 + k, 2) - 0.5) * 2.0 * smooth(np.hypot(u, v), 3.0, 8.0)
         out = np.maximum(out, (floor + top * crown) * body * face)
     return out
 
@@ -428,7 +429,7 @@ def shore(G, land):
     bw, gap = beach_field(G)
     sdp = np.maximum(sd, 0.0)
     sw = SAND_W[0] + (SAND_W[1] - SAND_W[0]) * fbm(X, Y, 48.0, 963, 2) + 1.6 * (noise(X, Y, 9.0, 964) - 0.5)
-    sand = 0.25 + BEACH_SLOPE * np.minimum(sdp, sw) + 0.02 * np.maximum(sdp - sw, 0.0)
+    sand = 0.25 + BEACH_SLOPE * np.minimum(sdp, sw) + 0.06 * np.maximum(sdp - sw, 0.0)
     # the bluff: its brink's height over the sand's top, the land behind it
     bh = BLUFF_H[0] + (BLUFF_H[1] - BLUFF_H[0]) * noise(X, Y, 36.0, 965)
     broad = gauss(land, 7.0 / S.CELL)
@@ -454,7 +455,7 @@ def shore(G, land):
     cr = crags(G) * G.get("wc", 1.0)
     h = np.where((cr > h) & (sd > 10.0), np.minimum(cr, np.maximum(land, h)), h)      # (a mine's crag stands whole, whatever the shore is)
     # the sand's share: the strand itself, and a gap's dune up to where the grass takes it
-    sandy = bw * np.maximum((1.0 - smooth(sdp, sw - 0.5, sw + 0.5)) * (1.0 - gap), gap * (1.0 - smooth(sdp, sw * 1.1, sw * 1.1 + 6.0)))
+    sandy = bw * ((1.0 - smooth(sdp, sw - 0.5, sw + 0.5)) * (1.0 - gap) + gap * (1.0 - smooth(sdp, sw * 1.1, sw * 1.1 + 6.0)))
     sandy = np.where(st > 0.0, 0.0, sandy)
     G["co_beach"], G["co_gap"], G["co_sandw"], G["co_stack"] = bw, gap, sw, st > 0.0
     return h, sandy
@@ -511,6 +512,11 @@ def props(G, add):
                     best = (dx * dx + dy * dy, px, py)
         if best:
             add("SM_RD_Rowboat", best[1], best[2], yaw, 1.0)
+    # the crags' rock over the portals (the plan's tunnel is an open cut roofed with plain dark blocks: on a 10 m crag its
+    # front showed as a dark panel over the portal)
+    for (name, hu, hv, top) in CRAGS:
+        md = S.MINES[name]
+        add("SM_RD_CragLintel", md["pos"][0], md["pos"][1], md["yaw"], 1.0, (), md["floor"])
     # the harbours' timber
     for team, pt in ((0, PORT0), (1, PORT1)):
         add("SM_RD_PierWalk", pt["origin"][0], pt["origin"][1], pt["yaw"], 1.0, (), S.HP.DOCK_Z)
@@ -637,6 +643,23 @@ def ground(G, L, mf=2):
     return L
 
 
+def stones(G, things):
+    """After the bake's dress(): no pebbles, cobbles or rubble on the sand, but for one in twelve (shingle). The
+    scatter lays pebbles on the path layer as on a gravelled track, densest where the ground is level, and the bake
+    then paints gravel under every pebble: a beach's level stretches came out as pale gravel lenses 30 m long.
+    things: [(kind, x, y, z, yaw, scale, tint)]."""
+    N, CELL, HALF = S.N, S.CELL, S.HALF
+    sand = (G["beach"] > 0.3) | G["quay"]
+    out = []
+    for t in things:
+        if any(k in t[0] for k in ("Pebble", "Cobble", "Rubble", "SetStone", "CutBlock")):
+            j, i = int(np.clip((t[2] + HALF) / CELL, 0, N - 1)), int(np.clip((t[1] + HALF) / CELL, 0, N - 1))
+            if sand[j, i] and float(S.hash01(np.int64(round(t[1] * 8)), np.int64(round(t[2] * 8)), 983)) > 0.08:
+                continue
+        out.append(t)
+    return out
+
+
 def sand_texture(path):
     """T_HC_path.png (the ground's path layer, this map's own copy) as pale sand: the redesign's path tile lifted to
     SAND_TINT's mean, its grain kept. The beaches of phase 1 were the bake's tan-brown track colour."""
@@ -648,15 +671,15 @@ def sand_texture(path):
 
 
 def _hook():
-    """The bake (perazim_bake.py, the lead's) has two hooks for a region, props and ecology. Three things of this
-    region need a third place: which KIND a tree is (trees), the ground's layers on the beaches (ground), the sand's
-    colour (sand_texture). Until the bake calls them itself (three lines: "Coast: status"), they are wrapped round the
-    bake's own place_trees, layers and path_texture here, once. A bake that sets COAST_HOOKS = True is left alone."""
+    """The bake (perazim_bake.py, the lead's) has two hooks for a region, props and ecology. Four things of this
+    region need another place: which KIND a tree is (trees), the ground's layers on the beaches (ground), the stones the
+    scatter lays on the sand (stones), the sand's colour (sand_texture). Until the bake calls them itself (four lines:
+    "Coast: status"), they are wrapped round the bake's own place_trees, layers, dress and path_texture here, once. A bake that sets COAST_HOOKS = True is left alone."""
     bake = sys.modules.get("perazim_bake") or sys.modules.get("__main__")
     if bake is None or not hasattr(bake, "place_trees") or getattr(bake, "COAST_HOOKS", False) or getattr(bake, "_coast_wrapped", False):
         return
     bake._coast_wrapped = True
-    pt, ly, tx = bake.place_trees, bake.layers, bake.path_texture
+    pt, ly, tx, dr = bake.place_trees, bake.layers, bake.path_texture, bake.dress
 
     def place_trees(G):
         return trees(G, pt(G))
@@ -669,5 +692,8 @@ def _hook():
         tx()
         sand_texture(os.path.join(S.RD_OUT, "T_HC_path.png"))
 
-    bake.place_trees, bake.layers, bake.path_texture = place_trees, layers, path_texture
-    print("coast: the bake's place_trees, layers and path_texture are wrapped (perazim_coast.trees, ground, sand_texture)")
+    def dress(G, F, L):
+        return stones(G, dr(G, F, L))
+
+    bake.place_trees, bake.layers, bake.path_texture, bake.dress = place_trees, layers, path_texture, dress
+    print("coast: the bake's place_trees, layers, dress and path_texture are wrapped (perazim_coast.trees, ground, stones, sand_texture)")
