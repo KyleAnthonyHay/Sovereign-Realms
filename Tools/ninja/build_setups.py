@@ -66,6 +66,28 @@ SETUPS = dict(
                comp=dict(ExtentsXYZ=unreal.Vector(24, 24, 6), ResolutionX=512, ResolutionY=512, ForceHideVisualizationMesh=True, PauseSimWhenNotVisible=False,
                          EnableMeshDistanceFieldReader=False, DriveNiagaraComponentInTaggedActors="", ExposeOutputMaterialToSurfaceAlignedNiagaraMeshes=False,
                          ComponentActivatedByPawnProximity=False, SimSpeed=0.6)),
+    # THE DEMO'S OWN CHARACTER-IN-THE-SEA SETUP (11 Dec 2026, the owner, on Baal-Perazim: "use Fluid Ninja's library for
+    # making the water interactable and splash like it does in the demo"). Only the maps UVLNinjaSettings::DemoWaterMaps
+    # names use these (Baal-Perazim); every other map keeps Water above. Both are copied whole out of
+    # Water_Sparse_Sea_Quiet, with the Niagara systems the demo attached to them, and who disturbs them is found the
+    # product's way: by overlap of their interaction volume (pawns, as the demo's character; UVLNinja::RegisterWaders).
+    # Changed on the copies, and why: the demo's landscape height field and its fixed sim height are off (our ground is
+    # static blocks and our water a Water System body: the plane is where the game puts it), and so is the
+    # distance-field reader; their own meshes stay hidden (the area water is drawn by the game's water material through
+    # its velocity/density target, UVLNinja::TickWater, M_W2_Water's SimKind 1).
+    #   WadeArea: NinjaLive_Area_Water with NS_WaterSplash_Area (spray where the fluid moves fast) and
+    #             NS_WaterBubbles_Area (foam bubbles): the wake and the trail. 80 m at 2048^2 in the demo; 24 m at 512^2
+    #             here (the budget's), the size and texel of Water.
+    #   Wade:     NinjaLive_Niagara with NS_WaterSplash_Local: the 20 m simulation the demo parents to its character,
+    #             the splash at the legs. The game moves it with the played hero, or the nearest wading troops.
+    WadeArea=dict(level="Water_Sparse_Sea_Quiet", actor="NinjaLive_Area_Water", at=(33000, 0, 0), pool=2,
+                  props=dict(TraceMeshSize=unreal.Vector(24, 24, 1), InteractionVolumeSize=unreal.Vector(24, 24, 3)),
+                  comp=dict(ExtentsXYZ=unreal.Vector(24, 24, 1), ResolutionX=512, ResolutionY=512, ForceHideVisualizationMesh=True, PauseSimWhenNotVisible=False,
+                            EnableMeshDistanceFieldReader=False, EnableHeightField=False, DriveNiagaraComponentInTaggedActors="",
+                            ExposeOutputMaterialToSurfaceAlignedNiagaraMeshes=False, ComponentActivatedByPawnProximity=False)),
+    Wade=dict(level="Water_Sparse_Sea_Quiet", actor="NinjaLive_Niagara", at=(36000, 0, 0), pool=2,
+              comp=dict(PauseSimWhenNotVisible=False, EnableHeightField=False, UseHeightAsCollisionMask=False, ForceSimInitialZPosition=False,
+                        ComponentActivatedByPawnProximity=False)),
     # the water round BOATS (the owner, 10 Dec 2026: "we want the boats to be able to integrate and interact with this new
     # water system"): the same sea, 48 m, so a hull of 25 m has its bow wave before it and its wake behind it inside one
     # simulation (9 cm a texel; the waders' is 5). UVLNinja::TickWater starts it for a boat and Water for a wader.
@@ -167,10 +189,12 @@ def ensure_material(name):
     return mi
 
 
-for name in MATERIALS:
-    ensure_material(name)
-
 wanted = {n: s for n, s in SETUPS.items() if not ONLY or n in ONLY}
+# (with ONLY: just the materials those templates use, so a partial run saves nothing else)
+for name in MATERIALS:
+    if not ONLY or any(s.get("mat") == name for s in wanted.values()):
+        ensure_material(name)
+
 if unreal.EditorAssetLibrary.does_asset_exist(LEVEL) and not ONLY:
     load(LEVEL, keep=True)
     for a in list(EAS.get_all_level_actors()):
