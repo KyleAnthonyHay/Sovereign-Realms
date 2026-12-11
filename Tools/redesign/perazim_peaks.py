@@ -381,6 +381,8 @@ def rise(G):
     cap = np.where(cap < 5.5, 0.0, cap)
     r0 = r
     r = _talus(r, cap, rows)
+    for name, (zone, zcap) in over.items():                                        # (no talus piled over a mine's tunnel)
+        r = np.where(zone, np.minimum(r, zcap - dat), r)
     scree = smooth(r - r0, 0.25, 1.0)
     # ---- the gorge: the slot between the peaks, the chasm under the long bridge, the mouth; the plunge basin
     ST = _stream()
@@ -483,9 +485,8 @@ def _spread(mask, n, gap, rng, weight=None):
 def snow_cap(G, name, at, rad, share=0.64):
     """A peak's snow: a mantle over its top third, written as the prop mesh `name` (its origin at `at`, the sea's
     level). The bake's own snow is a slab on every level top, and a face of pillars seen from the south is nearly all
-    risers: grey rock with white edges. This lies as snow does: a hand to a foot on every top, and the hollows
-    between the pillars filled to the level of the ground round them, so the top third is white with ribs of rock
-    standing through it; its lower edge wanders, lower in the gullies and in the shade. Made from the plan's own
+    risers: grey rock with white edges. This lies as snow does: a hand to a foot on every top, and the steps and
+    hollows between the pillars filled, so the top third is white and rock stands through it only towards its edge; its lower edge wanders, lower in the gullies and in the shade. Made from the plan's own
     heights at every bake, so it fits the ground whatever was changed. -> the mesh's quads."""
     import rdkit as K
     h = G["h"]
@@ -499,7 +500,11 @@ def snow_cap(G, name, at, rad, share=0.64):
         line = line + 9.0 * np.clip(G["sunf"][sl], -1.0, 1.0)
     on = (sm > line) & LAST["horn"][sl] & (np.hypot(Xc - at[0], Yc - at[1]) < rad - 1.0) & ~G["bed"][sl]
     deep = smooth(sm - line, 0.0, 9.0)
-    top = hc + 0.3 + np.clip(gauss(hc, 5.2) + 0.6 - hc - 0.3, 0.0, 7.0) * deep
+    # (the mantle: the ground's own envelope, the highest ground within 2 m smoothed over 1.5 m. High on the peak the
+    # snow lies up to it, 9 m deep at the most: the steps between the pillars are under it and the tallest faces
+    # stand out of it as ribs of rock; towards its lower edge it thins to a hand on the tops)
+    env = gauss(ndimage.maximum_filter(hc, 9, mode="nearest"), 3.0) + 0.3
+    top = hc + 0.3 + np.clip(env - hc - 0.3, 0.0, 9.0) * deep
     top = np.round(top * 2.0) / 2.0
     code = np.where(on, np.round(top * 2.0) * 1000.0 + np.round(hc), -1.0)
     m = K.Mesh(name, seed=840)
@@ -531,12 +536,12 @@ def props(G, add):
     h, X, Y = G["h"], G["X"], G["Y"]
     rng = np.random.default_rng(4117)
     north = G["seam"] > 2.0 * S.SEAM_BAND
-    level = (ndimage.maximum_filter(h, 7) - ndimage.minimum_filter(h, 7)) <= 0.5
+    level = (ndimage.maximum_filter(h, 7) - ndimage.minimum_filter(h, 7)) <= 0.5            # (3 m of level ground: a drift lies on it whole)
     shade = np.clip(-G["sunf"], 0.0, 1.0) if "sunf" in G else np.zeros(h.shape)
     line = SNOW_LINE - 8.0
-    old = north & LAST["horn"] & level & (h > line - 40.0) & (h < line + 4.0) & ((gauss(LAST["gully"], 2.0) > 0.3) | (shade > 0.25))
+    old = north & LAST["horn"] & level & (h > line - 44.0) & (h < line + 8.0) & ((gauss(LAST["gully"], 4.0) > 0.12) | (shade > 0.1))
     for (j, i) in _spread(old, 46, 7.0, rng, weight=gauss(LAST["gully"], 2.0) + shade + (h - line) / 40.0):
-        add("SM_RD_PzSnow_%s" % "AB"[int(rng.integers(0, 2))], X[j, i], Y[j, i], float(rng.uniform(0, 360)), float(rng.uniform(0.5, 0.8)), (), float(h[j, i]))
+        add("SM_RD_PzSnow_%s" % "AB"[int(rng.integers(0, 2))], X[j, i], Y[j, i], float(rng.uniform(0, 360)), float(rng.uniform(0.36, 0.5)), (), float(h[j, i]))
     q = S.chaikin(GORGE, 2)
     for k in range(1, len(q) - 1):                                                  # (down the dry couloir, as far as the head fall)
         x, y = q[k][0] + float(rng.uniform(-1.0, 1.0)), q[k][1]
@@ -550,13 +555,21 @@ def props(G, add):
         print("  peaks: %s, %d quads" % (name, nq))
         if nq:
             add(name, at[0], at[1], 0.0, 1.0, (), 0.0)
-    for (j, i) in _spread(fans, 44, 9.0, rng):
-        add("SM_RD_Boulder_%s" % "ABC"[int(rng.integers(0, 3))], X[j, i], Y[j, i], float(rng.uniform(0, 360)), float(rng.uniform(0.7, 1.5)), (), None)
+    # (boulders: where the talus is not steep, and each set down on the LOWEST ground under it, a hand in: half buried
+    # on its uphill side as a fallen block is, nothing of it over air)
+    import rdassets as A
+    easy = (ndimage.maximum_filter(h, 7) - ndimage.minimum_filter(h, 7)) <= 1.1
+    for (j, i) in _spread(fans & easy, 40, 9.0, rng):
+        mesh, sc = "SM_RD_Boulder_%s" % "ABC"[int(rng.integers(0, 3))], float(rng.uniform(0.7, 1.3))
+        lo, hi = A.get(mesh).bounds()
+        n = int(math.ceil(float(max(np.abs(lo[:2]).max(), np.abs(hi[:2]).max())) * sc / S.CELL)) + 1
+        z = float(h[max(j - n, 0):j + n + 1, max(i - n, 0):i + n + 1].min()) - 0.05
+        add(mesh, X[j, i], Y[j, i], float(rng.uniform(0, 360)), sc, (), z)
 
 
 def _wrap_layers():
-    """The ground's layers on a spur (as perazim_coast does for its beaches: the bake's layers() wrapped, this side of
-    the seam only). The bake paints a track as the pale packed path with cobbles, and on a hillside every quarter-slab
+    """The ground's layers on a spur and the mountains' pines (as perazim_coast does for its beaches and blossom: the
+    bake's layers() and place_trees() wrapped, this side of the seam only). The bake paints a track as the pale packed path with cobbles, and on a hillside every quarter-slab
     step of that is a pale tread over a dark riser: a stair of stone, the very thing the owner does not want. On a
     spur the way is the turf itself with a trodden line of earth down its middle, broken by the grass: the material
     draws a step in turf as turf all the way down. The tracks on the level shelves stay as they are."""
@@ -580,7 +593,37 @@ def _wrap_layers():
 
         layers._peaks = True
         mod.layers = layers
-        print("peaks: the bake's layers are wrapped (a spur's way is turf and trodden earth, no paved track)")
+        orig_t = mod.place_trees
+
+        def place_trees(G, orig=orig_t, mod=mod):
+            """More pines on the mountains: the bake sets one tree in 21 m2 at the most, an open wood; the concept's
+            ledges are thick with pines. A second, finer cast north of the seam (3.3 m), where the cover is, none
+            within 2.4 m of a tree that stands."""
+            SC = orig(G)
+            x, y, r1, r2, r3 = mod.jitter(3.3, 611)
+            cover = mod.at(G["trees"], x, y) * (mod.at(G["seam"], x, y) > S.SEAM_BAND)
+            keep = r1 < cover * 0.7
+            for (kx, ky, kr) in G.get("keep_out", []):
+                keep &= np.hypot(x - kx, y - ky) > kr + 1.0
+            x, y, r2, r3 = x[keep], y[keep], r2[keep], r3[keep]
+            have = G.get("tree_xy", np.zeros((0, 2)))
+            if len(have) and len(x):
+                d, _ = cKDTree(have).query(np.stack([x, y], axis=1))
+                x, y, r2, r3 = x[d > 2.4], y[d > 2.4], r2[d > 2.4], r3[d > 2.4]
+            z = mod.at(G["h"], x, y) - 0.1
+            size = r2 ** 2.0
+            yaw = (360.0 * r2 * 5.77) % 360.0
+            for k, nm in enumerate("ABC"):
+                sel = np.where(size > 0.6, 2, np.where(size > 0.2, 0, 1)) == k
+                a = np.stack([x[sel], y[sel], z[sel], yaw[sel], 0.7 + 0.4 * r3[sel]], axis=1).astype(np.float32)
+                mesh = "SM_RD_Pine_%s_Trunk" % nm
+                SC[mesh] = np.concatenate([SC[mesh], a]) if mesh in SC else a
+            G["tree_xy"] = np.concatenate([have, np.stack([x, y], axis=1)]) if len(have) else np.stack([x, y], axis=1)
+            print("  peaks: %d more pines on the mountains" % len(x))
+            return SC
+
+        mod.place_trees = place_trees
+        print("peaks: the bake's layers and place_trees are wrapped (a spur's way is turf and trodden earth; more pines on the mountains)")
 
 
 def ecology(G, E):
@@ -606,5 +649,15 @@ def ecology(G, E):
         # (the plunge basin and the gorge's floor: open, so that the falls are seen)
         woods = np.where(LAST["basin"] | LAST["gorge"], 0.12 * grove, woods)
         G["rock"] = np.maximum(G["rock"], 0.75 * LAST["scree"] * north)             # (scree is bare: the ground's layers read it as rock's ledges)
-    E["trees"] = np.where(north, np.maximum(E["trees"] * 0.6, woods) * thin, E["trees"])
+    # (the bake lets no tree stand where the ground SMOOTHED over 2 m is steep, which is every ledge under 10 m wide
+    # between two walls: the concept's pines stand on exactly those. Where the ground itself is level over 3 m the
+    # cover asked for is raised by what the bake will take off again, so the ledges are wooded and the treeline still
+    # thins as it should)
+    want = np.maximum(E["trees"] * 0.6, woods) * thin
+    gy, gx = np.gradient(gauss(h, 4.0), S.CELL)
+    drop3 = ndimage.maximum_filter(h, 3) - ndimage.minimum_filter(h, 3)
+    stand = (1.0 - smooth(np.hypot(gx, gy), 0.5, 1.2)) * (1.0 - smooth(drop3, 0.5, 1.2))
+    level = (ndimage.maximum_filter(h, 7) - ndimage.minimum_filter(h, 7)) <= 0.6
+    want = np.where(level, want / np.maximum(stand, 0.06), want)
+    E["trees"] = np.where(north, want, E["trees"])
     E["cold"] = np.where(north, np.maximum(E["cold"], 0.82 + 0.18 * smooth(h, 30.0, 44.0)), E["cold"])

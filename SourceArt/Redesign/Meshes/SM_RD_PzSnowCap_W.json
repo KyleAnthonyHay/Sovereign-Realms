@@ -1,0 +1,22 @@
+{
+ "name": "SM_RD_PzSnowCap_W",
+ "quads": 19005,
+ "slots": [
+  "far_snow"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -17.03,
+   -19.03,
+   81.525
+  ],
+  [
+   29.53,
+   32.03,
+   170.0
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}
