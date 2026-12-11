@@ -433,6 +433,8 @@ the good guy side"). The tooling is `b465bb7a` (Fable) and this pass (Opus); the
 3. Look at the bank and the two ascents from the RTS camera at near and mid zoom, day and night.
 4. Wade troops off a beach; look into a mine cart.
 
+P2CLIFFS DONE: 5bd193b9
+
 ## Peaks: status
 
 PEAKS DONE: 94bbb4dc
