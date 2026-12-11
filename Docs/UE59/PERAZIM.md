@@ -210,7 +210,7 @@ python Tools/ue_py.py -c "MAP='perazim'; BAKE=True; exec(open(r'C:/Dev/SRW-ue59/
 
 SHARED BASE READY: 75cf73d9
 
-PERAZIM FINAL: (the next commit names it)
+PERAZIM FINAL: 2719e646
 
 ## Phase 3: the map as handed over (the lead, 11 Dec 2026)
 
