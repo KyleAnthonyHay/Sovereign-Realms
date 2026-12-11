@@ -242,6 +242,9 @@ public:
 	 * the grid is built (not in a Shipping build) and by vl.Bridges.
 	 */
 	int32 CheckBridges();
+	/** (2026-12-10) vl.Wade.Audit: the falls the grid fenced (MarkFalls), and every kind of thing a unit can stand on
+	 *  OVER the water of a wet cell (a bridge's deck and a pier are meant; rock or ground there is a fault of the map). */
+	void LogWaterAudit() const;
 	float GetCellSize() const { return Cell; }
 	/** The ground the grid covers (the level's terrain), world XY. */
 	FBox2D GetBounds() const { return FBox2D(Origin, Origin + FVector2D(float(DimX), float(DimY)) * Cell); }
@@ -384,6 +387,20 @@ private:
 	float WetLimitAt(float WaterLevel) const { return FMath::Max(15.f, WadeFor(WaterLevel)); }
 	/** How far under the water a floor may lie and still be one: a hand of water, or the wading depth. */
 	float WetLimit() const { return FMath::Max(15.f, WadeMax); }
+	/**
+	 * (2026-12-10, the owner's picture of King David standing on top of Lanternwick Falls' great waterfall: "I would
+	 * love for this water to be interactable") The foot of a tall fall, on the second-generation maps: per cell, the
+	 * level of the water that falls into it (far below everything: no fall here). A cell of water with water 2 m or
+	 * more higher right beside it (the fall's lip), and the lower water within 4.5 m of one through the water (as far
+	 * as the drawn sheet comes down: water2_plan.py's RUN_MAX). The water wall looked only 3 m up from the water, so a
+	 * 14 m fall had no wall at its lip: the hero waded the upper pool to the lip, stepped out onto the tops of the
+	 * rock that faces the fall (they stand up to 45 cm before it, at the upper bed's height, under the falling sheet)
+	 * and stood there over the fall, or walked off the drop. Now: no floor there (SampleFloors) and a post in every
+	 * such cell beside ground or a waded bed over it (BuildWaterWall), so a unit stops in the upper pool's water at
+	 * the lip and on the bank beside the sheet. vl.FallWall 0 (before the map opens): as before.
+	 */
+	TArray<float> FallTop;
+	void MarkFalls();
 	int32 Main = 0;
 	TArray<uint8> Major;       // per region: 1 it counts as the map (IsMajor)
 	int32 NumMajor = 1;

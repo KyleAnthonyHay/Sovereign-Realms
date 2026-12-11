@@ -1426,7 +1426,18 @@ void UVLNinja::TickWater(float DeltaSeconds)
 				}
 				if (Vel.SizeSquared2D() < FMath::Square(22.f))
 				{
-					continue;
+					// (2026-12-10, the owner, of the hero at Lanternwick Falls' great waterfall: "the water should expand
+					// and react naturally") STANDING IN A CURRENT: a river runs past a unit that stands in it, parts round
+					// its legs and closes behind them. Near the camera, in water over the ankle where the shore map
+					// knows a current: the same points as a wader's, pushed the way the river runs, a little smaller.
+					// Still water (a lake, the sea) is left still.
+					const FVector2D Flow = Look && Far < 3000.f && Depth >= 15.f && Grid->WaterLevelAt(Feet) > -1.e29f ? Look->FlowAt(FVector2D(Feet)) : FVector2D::ZeroVector;
+					if (Flow.SizeSquared() < 0.02)
+					{
+						continue;
+					}
+					Vel = FVector(Flow.GetSafeNormal() * 75.0, 0.0);
+					PointSize *= 0.8f;
 				}
 				++WadersNow;
 				Found.Add({ FVector(Feet.X, Feet.Y, Water), FVector(Vel.X, Vel.Y, 0.f), PointSize, Far, true });

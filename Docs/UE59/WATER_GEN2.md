@@ -340,6 +340,66 @@ by itself (`demo_*`, `highcliff_*_before|after`, `lanternwick_*_before|after`).
   shadow: they show under a pier.
 - The falls' sheet shows a jagged dark shape in its middle from some angles (it did before; the mesh's own).
 
+## 10 Dec 2026, fourth pass: the head of a waterfall (nobody stands on the falling water)
+
+The owner's picture: King David standing on top of the water at the head of Lanternwick Falls' great waterfall, the
+sheet running under his feet. "If possible, I would love for this water to be interactable. I see you put an invisible
+wall on top of it." And of the same picture: "the edge is also cut off, at the bottom right ... the water should expand
+and react naturally."
+
+**What it was.** No wall on the water. The pool above the fall is waded like any river (25 to 75 cm, bank to bank),
+but **the water wall looked only 3 m up from a water's surface for ground to guard**, so a fall of 13.75 m had no wall
+at its lip at all. Past the lip stand the tops of the rock that faces the fall (the map refresh's facing: columns up
+to 45 cm proud of the face, level with the upper bed and, at the sides, with the bank), in cells the game counts as
+the lake 14 m below. The hero waded to the lip and stepped out onto them, or from the bank onto the ones at the
+sides, and stood there with the drawn sheet falling under and round his feet; in mid-channel he walked off the drop.
+(Measured: dropped on the first cells past the lip he came to rest at the upper bed's height in 60 of 96 places.)
+
+**What was chosen: the pool stays waded to its lip, and the lip is the limit.** Not a shallower bed (it is wading
+water already), not swimming (the game has none). `UVLGrid::MarkFalls` (second-generation maps, `vl.FallWall`):
+
+- **The foot of a tall fall**: water with water 2 m or more higher right beside it (the lip), and the lower water
+  within 4.5 m of that through the water (as far as the drawn sheet comes down, `RUN_MAX`). Lanternwick Falls: 324
+  cells (the great waterfall). Highcliff Reach: 569 (the 34 m fall, and the 2.1 m drop of the river into the sea).
+  Lanternwick Vale: none (its steps are half a metre and are waded).
+- **No floor there** up to the lip's height (`SampleFloors`): the path grid gives nobody a place on the rock under the
+  sheet. A bridge's deck over such water is a floor as ever (`Name:Bridge`).
+- **The water wall stands round it** (`BuildWaterWall`): a post in every such cell beside the upper pool's bed or the
+  bank, however high over the lower water; and no look for "something solid in the cell" there (that rule is for
+  crates on a quay; here the solid thing is the rock nobody is to step onto). 53 cells on Falls, 2 on Highcliff.
+- So a unit **wades to the lip and stops in the water** (the hero by hand: at 73 cm of water in mid-channel, 48 cm
+  by the bank, half a pace from the edge; a played hero slows as he comes to it, `vl.Wade.Shelf`), and on the bank
+  beside the sheet stops at the bank's edge. Nobody stands on the sheet and nobody walks off the fall.
+- `vl.Wade.Audit` logs the falls found and every kind of thing the grid lets a unit stand on over a wet cell. On the
+  three maps: bridges, the harbour's piers, and a few boulders and fallen trunks in the streams (meant). No ground
+  and no rock facing.
+
+**A unit standing in a current disturbs the water** (`UVLNinja::TickWater`): until now only a wader on the move wrote
+to the FluidNinja simulation, so the hero stopped at the lip stood in dead water. Near the camera (30 m), in water
+over the ankle where the shore map knows a current, a standing unit writes a wader's points pushed the way the river
+runs, a little smaller: the water parts round its legs and closes behind. Still water (a lake, the sea) stays still.
+Cosmetic, each game's own, inside the two water simulations of the budget; nothing replicates.
+
+**The sheet's sides** (`water2_plan.py`, `surface()`, "the shoulders"). Where a falling sheet stands over its pool
+beside a bank no more than 1.2 m under it, its edge was level with an upright quad under it (the skirt): a flat pale
+face with straight edges at every fall of the rivers (59 on Falls, 149 on Highcliff, 127 small ones on the Vale; the
+tall curtains beside the great falls went earlier the same day, 92c90cb2). Now the sheet's edge comes down to the
+bank's top within its own last cell: white water rounding down onto the bank. What is left of a skirt is a 7 cm strip
+inside the bank and one small triangle at each end of a lip. A sheet more than 1.2 m over its bank keeps its skirt
+(Highcliff's 34 m fall where the alcove opens, and the river's 2.1 m drop into the sea: seen and left). The three
+surfaces are baked again (`Tools/ue59/water2_bake_surface.py`: the mesh alone, headless, no level touched). No bed was
+cut, so the game's sheets are as they were.
+
+**Kept as it was.** Highcliff's rivers and lake stay shut at their waterline (the owner's 9 Dec decision): its units
+stop at the bank there, which is the other allowed answer. The wading depth (85 cm) and every bed.
+
+**Checked** (a side build, the editor's game): Falls' grid 1,559,801 nodes (1,559,740 before; the main region 1,512,458),
+`vl.Bridges` 4 of 4, a route start to start found; Highcliff 1,029,402 nodes (one fewer), the wall's 6,130 cells as
+before, 4 of 4; the Vale 1,598,006 nodes, its main region the same 1,572,968, 2 of 2. Pictures:
+`Saved/Water3/shots/` (`w3_before_spot_*`, `w3_after_spot_*`: the same five views of the pictured spot;
+`w3_after_armw_fall`: a river fall's sides; `w3_stand_current`, `w3_wake_2`). Not run with two players (the wall and
+the grid are built on each machine from the level, as the water wall always was). Not packaged.
+
 ## The wading contract (the beds)
 
 `depth = the Water sheet's surface - the ground under it`. **80 cm or less is wading water; deeper is not.**

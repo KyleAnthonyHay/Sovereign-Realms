@@ -187,6 +187,30 @@ def surface(name, rec, cfg):
     cw = W[0:n + 1, 0:n + 1] + W[0:n + 1, 1:n + 2] + W[1:n + 2, 0:n + 1] + W[1:n + 2, 1:n + 2]
     corner = cs / np.maximum(cw, 1.0)                       # (n + 1, n + 1): corner (j, i) at (xs[i], xs[j])
     # (a corner on a bank: its dry side has no say, so the water meets the bank at the wet cells' height)
+    # ---- the shoulders (10 Dec 2026, the owner, of a fall's side: "the edge is also cut off ... the water should expand
+    # and react naturally"): where a sheet stands over its pool beside a bank that lies no more than SKIRT under it, its
+    # edge comes down to the bank's top (or to the pool, where the bank is lower) within its own last cell: white water
+    # rounding down onto the bank, by the material's slope. It was a level edge with an upright quad under it (the
+    # skirt): a flat pale face with straight edges, at every fall of the rivers. A corner the upper pool shares (the
+    # lip's own end) stays: the pool is level to its lip. A sheet higher than SKIRT over its bank keeps its skirt.
+    cap = np.full(corner.shape, np.inf)
+    PL = np.pad(np.where(wet, lvl, -np.inf), 1, constant_values=-np.inf)
+    cmax = np.maximum.reduce([PL[0:n + 1, 0:n + 1], PL[0:n + 1, 1:n + 2], PL[1:n + 2, 0:n + 1], PL[1:n + 2, 1:n + 2]])
+    jw, iw = np.nonzero(wet)
+    shoulders = 0
+    for dj, di, _ in nb[:4]:
+        dry = ~shifted(wet, dj, di, False)[jw, iw]
+        bank = np.maximum(lvl[jw, iw], shifted(rec.h.astype(np.float64), dj, di, -1e9)[jw, iw] + 0.02)
+        if di != 0:
+            cc = ((jw, iw + (1 if di > 0 else 0)), (jw + 1, iw + (1 if di > 0 else 0)))
+        else:
+            cc = ((jw + (1 if dj > 0 else 0), iw), (jw + (1 if dj > 0 else 0), iw + 1))
+        for cj_, ci_ in cc:
+            over_ = corner[cj_, ci_] - bank
+            sel = dry & (over_ > 0.06) & (over_ <= SKIRT) & (cmax[cj_, ci_] - 0.04 <= bank)
+            np.minimum.at(cap, (cj_[sel], ci_[sel]), bank[sel])
+            shoulders += int(sel.sum())
+    corner = np.minimum(corner, cap)
     # (the slope from the WET corners only: both neighbours where both are wet, the one that is where only one is. Until
     # the map refresh of 10 Dec 2026 a corner beside a dry one was taken as level: a tall fall's two edge columns then had
     # normals straight up on a face that stands at 85 degrees, and the material, whose white water is by slope, drew them
@@ -301,8 +325,8 @@ def surface(name, rec, cfg):
     tops = len(jj)
     raised = wet & (z - lvl > 0.05)
     steep = float(np.degrees(np.arccos(np.clip(cn[..., 2][cw > 0].min(), 0.0, 1.0))))
-    print("%s: the bodies' surface: %d quads (%d of the water, %d of them the wash's sand, %d skirts at a sheet's sides, %d of wet sand's film); %d cells under a falling sheet, the steepest %.0f degrees; no upright face -> %s" % (
-        name, len(v), tops, int(apron.sum()), skirts, len(fj), int(raised.sum()), steep, os.path.relpath(path, ROOT)))
+    print("%s: the bodies' surface: %d quads (%d of the water, %d of them the wash's sand, %d skirts at a sheet's sides and %d corners rounded down onto a bank, %d of wet sand's film); %d cells under a falling sheet, the steepest %.0f degrees; no upright face -> %s" % (
+        name, len(v), tops, int(apron.sum()), skirts, shoulders, len(fj), int(raised.sum()), steep, os.path.relpath(path, ROOT)))
     return z, run
 
 

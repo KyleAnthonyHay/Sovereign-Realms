@@ -73,6 +73,9 @@ namespace
 		TEXT("1: on the second-generation maps that wade (VLMaps::Wades: not Highcliff Reach, whose rivers are crossed by its bridges) units walk in water up to vl.Wade.Depth deep: through the rivers on their beds, and the strip of shallows off a beach; the water wall stands where the bed drops. 0: no floor under water there either. Read when a map opens"));
 	TAutoConsoleVariable<float> CVarWadeDepth(TEXT("vl.Wade.Depth"), 85.f,
 		TEXT("The deepest water a unit wades in on a second-generation map, cm (the beds are made 25 to 75 cm deep where units cross and 100 or more where they do not). Read when a map opens"));
+	// (2026-12-10, the owner's picture of the hero standing on top of Lanternwick Falls' great waterfall)
+	TAutoConsoleVariable<int32> CVarFallWall(TEXT("vl.FallWall"), 1,
+		TEXT("1: on the second-generation maps the foot of every fall of 2 m and more has no floor over its water (the rock that faces the fall) and the water wall stands at its lip and along the banks beside its sheet, so nobody stands on the falling water or walks off the drop (UVLGrid::MarkFalls). 0: as before. Read when a map opens"));
 	TAutoConsoleVariable<int32> CVarEdgeWall(TEXT("vl.EdgeWall"), 1,
 		TEXT("1: hidden walls round the map's ground, wherever it ends in nothing (not at water), stop pawns walking off the world (UVLGrid::BuildEdgeWall). 0: none. Read when a map opens"));
 	// (the dead zone audit, 2026-11-30: with the Barrier walls gone, troops dropped onto ground they could not leave)
@@ -298,6 +301,7 @@ void UVLGrid::Build()
 			});
 		}, bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 	}
+	MarkFalls();
 	const double T1 = FPlatformTime::Seconds();
 
 	// floors
@@ -1114,7 +1118,7 @@ void UVLGrid::BuildWaterWall()
 	Span.SetNumUninitialized(N);
 	TArray<uint8> Has;
 	Has.Init(0, N);
-	int32 Posts = 0;
+	int32 Posts = 0, FallPosts = 0;
 	for (int32 y = 0; y < DimY; ++y)
 	{
 		for (int32 x = 0; x < DimX; ++x)
@@ -1125,6 +1129,9 @@ void UVLGrid::BuildWaterWall()
 			{
 				continue;
 			}
+			// (2026-12-10) the foot of a tall fall (MarkFalls)
+			const bool bFall = FallTop.IsValidIndex(C) && FallTop[C] > -1e29f;
+			float FallHi = -BIG_NUMBER, FallLo = BIG_NUMBER;
 			// ground to stand on here near the water (a ford, a beach under a hand of water, a low pier over it): no
 			// post. A floor high over it (a bridge's deck) only keeps the post's top under it
 			float Cap = TNumericLimits<float>::Max();
@@ -1160,6 +1167,26 @@ void UVLGrid::BuildWaterWall()
 						Top = FMath::Max(Top, Node.Z);
 						Low = FMath::Min(Low, Node.Z);
 					}
+					// (the upper pool's bed at the lip, the bank beside the falling sheet: however high over this water)
+					else if (bFall && Node.Region > 0 && Node.Z >= W + 300.f && Node.Z < FallTop[C] + 80.f)
+					{
+						FallHi = FMath::Max(FallHi, Node.Z);
+						FallLo = FMath::Min(FallLo, Node.Z);
+					}
+				}
+			}
+			if (FallHi > -1e29f)
+			{
+				// (no look for something solid in the cell, as below: the rock that faces the fall stands in it, and it is
+				// what nobody is to step onto. From under the lower of the floors beside it to over a unit's head on the higher)
+				const float FallTopZ = FMath::Min(FallHi + Over, Cap);
+				if (FallTopZ > FallLo)
+				{
+					Span[C] = FVector2f(FMath::Min(FallLo, Top > -1e29f ? W : FallLo) - Under, FallTopZ);
+					Has[C] = 1;
+					++Posts;
+					++FallPosts;
+					continue;
 				}
 			}
 			if (Top < W - FMath::Max(100.f, WadeFor(W) + 20.f))
@@ -1200,6 +1227,166 @@ void UVLGrid::BuildWaterWall()
 	int32 Boxes = 0, Pieces = 0;
 	AddWallPieces(Span, Has, Boxes, Pieces);
 	UE_LOG(LogSovereignRealms, Log, TEXT("GRID water wall: %d cell(s) of shore, %d box(es) in %d piece(s), %.0f ms (vl.WaterWall); none in %d cell(s) where something solid stands over the water"), Posts, Boxes, Pieces, (FPlatformTime::Seconds() - T0) * 1000.0, Solids);
+	if (FallPosts > 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("GRID fall wall: %d of those cells are at the lip of a tall fall or on the bank beside its sheet (vl.FallWall, vl.Wade.Audit)"), FallPosts);
+	}
+}
+
+void UVLGrid::MarkFalls()
+{
+	const int32 N = DimX * DimY;
+	FallTop.Init(-BIG_NUMBER, N);
+	if (CVarFallWall.GetValueOnGameThread() == 0 || !VLMaps::IsSecondGen(GetWorld()))
+	{
+		return;
+	}
+	constexpr float FallMin = 200.f;        // a fall this high and more (a river's rapids and weirs, 1.25 m at most, are stepped down and waded)
+	constexpr int32 Run = 9;                // cells: as far from the lip as the drawn sheet comes down to its pool (4.5 m)
+	TArray<int32> Queue;
+	TArray<uint8> Steps;
+	Steps.Init(255, N);
+	for (int32 y = 0; y < DimY; ++y)
+	{
+		for (int32 x = 0; x < DimX; ++x)
+		{
+			const int32 C = y * DimX + x;
+			const float W = WaterZ[C];
+			if (W < -1e29f)
+			{
+				continue;
+			}
+			float Up = -BIG_NUMBER;
+			for (int32 n = 0; n < 4; ++n)
+			{
+				const FIntPoint NC = FIntPoint(x, y) + Neighbours[n];
+				if (InGrid(NC) && WaterZ[CellIdx(NC)] > W + FallMin)
+				{
+					Up = FMath::Max(Up, WaterZ[CellIdx(NC)]);
+				}
+			}
+			if (Up > -1e29f)
+			{
+				FallTop[C] = Up;
+				Steps[C] = 0;
+				Queue.Add(C);
+			}
+		}
+	}
+	const int32 Lips = Queue.Num();
+	for (int32 Head = 0; Head < Queue.Num(); ++Head)
+	{
+		const int32 C = Queue[Head];
+		if (Steps[C] >= Run)
+		{
+			continue;
+		}
+		const FIntPoint At(C % DimX, C / DimX);
+		for (int32 n = 0; n < 8; ++n)
+		{
+			const FIntPoint NC = At + Neighbours[n];
+			if (!InGrid(NC))
+			{
+				continue;
+			}
+			const int32 NI = CellIdx(NC);
+			// (through the lower pool's own water only)
+			if (Steps[NI] == 255 && WaterZ[NI] > -1e29f && FMath::Abs(WaterZ[NI] - WaterZ[C]) < 30.f)
+			{
+				FallTop[NI] = FallTop[C];
+				Steps[NI] = Steps[C] + 1;
+				Queue.Add(NI);
+			}
+		}
+	}
+	if (Lips > 0)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("GRID falls: %d cell(s) of water at the foot of a fall of %.0f m and more (%d at its lip): no floor over them up to the lip's height, the water wall round them (vl.FallWall)"),
+			Queue.Num(), FallMin * 0.01f, Lips);
+	}
+}
+
+void UVLGrid::LogWaterAudit() const
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsBuilt())
+	{
+		return;
+	}
+	// the falls
+	TMap<int32, FBox2D> Falls;
+	int32 FallCells = 0;
+	for (int32 C = 0; C < FallTop.Num(); ++C)
+	{
+		if (FallTop[C] > -1e29f)
+		{
+			++FallCells;
+			Falls.FindOrAdd(FMath::RoundToInt(FallTop[C]), FBox2D(ForceInit)) += CellCentre(FIntPoint(C % DimX, C / DimX));
+		}
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("WATER AUDIT: %d cell(s) at the foot of %d tall fall(s); the map wades to %.0f cm"), FallCells, Falls.Num(), WadeMax);
+	for (const TPair<int32, FBox2D>& F : Falls)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("WATER AUDIT: a fall from %.2f m, its foot X %.0f..%.0f Y %.0f..%.0f"), F.Key * 0.01f, F.Value.Min.X, F.Value.Max.X, F.Value.Min.Y, F.Value.Max.Y);
+	}
+	// floors over the water of a wet cell, by what they stand on
+	struct FKind
+	{
+		int32 Num = 0;
+		FVector First = FVector::ZeroVector;
+		float Lowest = BIG_NUMBER, Highest = -BIG_NUMBER;
+	};
+	TMap<FString, FKind> Kinds;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VLWaterAudit), true);
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (It->IsA<APawn>() || It->ActorHasTag(TEXT("Water")) || *It == WaterWall.Get() || *It == EdgeWall.Get())
+		{
+			Params.AddIgnoredActor(*It);
+		}
+	}
+	int32 Over = 0;
+	for (const FNode& Node : Nodes)
+	{
+		const float W = WaterZ[Node.Cell];
+		if (W < -1e29f || Node.Z <= W + 15.f || Node.Region <= 0)
+		{
+			continue;
+		}
+		++Over;
+		const FVector2D P = CellCentre(FIntPoint(Node.Cell % DimX, Node.Cell / DimX));
+		FHitResult Hit;
+		FString Name = TEXT("(nothing)");
+		if (World->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, Node.Z + 60.f), FVector(P.X, P.Y, Node.Z - 20.f), ECC_Visibility, Params))
+		{
+			const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Hit.GetComponent());
+			Name = SMC && SMC->GetStaticMesh() ? SMC->GetStaticMesh()->GetName() : GetNameSafe(Hit.GetActor());
+			// (the ground's chunks, the rock's and the cut stone's as one kind each)
+			int32 Cut = INDEX_NONE;
+			for (const TCHAR* Part : { TEXT("Ground_"), TEXT("Rock_"), TEXT("Cut_") })
+			{
+				Cut = Name.Find(Part);
+				if (Cut != INDEX_NONE)
+				{
+					Name = Name.Left(Cut + FCString::Strlen(Part)) + TEXT("*");
+					break;
+				}
+			}
+		}
+		FKind& K = Kinds.FindOrAdd(Name);
+		if (K.Num++ == 0)
+		{
+			K.First = FVector(P.X, P.Y, Node.Z);
+		}
+		K.Lowest = FMath::Min(K.Lowest, Node.Z - W);
+		K.Highest = FMath::Max(K.Highest, Node.Z - W);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("WATER AUDIT: %d floor(s) of the grid stand over the water of a wet cell, on %d kind(s) of thing"), Over, Kinds.Num());
+	for (const TPair<FString, FKind>& K : Kinds)
+	{
+		UE_LOG(LogSovereignRealms, Log, TEXT("WATER AUDIT: %5d on %s, %.0f to %.0f cm over the water, the first at (%.0f, %.0f, %.0f)"), K.Value.Num, *K.Key, K.Value.Lowest, K.Value.Highest,
+			K.Value.First.X, K.Value.First.Y, K.Value.First.Z);
+	}
 }
 
 void UVLGrid::AddWallPieces(const TArray<FVector2f>& Span, const TArray<uint8>& Has, int32& Boxes, int32& Pieces)
@@ -1340,6 +1527,14 @@ int32 UVLGrid::SampleFloors(UWorld* World, int32 C, const FCollisionQueryParams&
 				Inside += bRoom ? 0 : 1;
 			}
 			if (bRoom && WaterZ[C] > FZ + WetLimitAt(WaterZ[C]))     // (deeper than a hand of water; where units wade, than they wade)
+			{
+				bRoom = false;
+				++Wet;
+			}
+			// (2026-12-10) nor over the foot of a tall fall, up to its lip's height: what stands there is the rock that
+			// faces the fall, under the falling sheet (MarkFalls). A bridge's deck over it is a floor as ever
+			if (bRoom && FallTop.IsValidIndex(C) && FallTop[C] > -1e29f && FZ > WaterZ[C] + 150.f && FZ < FallTop[C] + 80.f
+				&& !(Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("Name:Bridge"))))
 			{
 				bRoom = false;
 				++Wet;
@@ -4767,6 +4962,15 @@ namespace
 			if (Grid && Grid->IsBuilt() && Args.Num() >= 2)
 			{
 				Grid->LogCells(FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])), Args.Num() >= 3 ? FMath::Clamp(FCString::Atoi(*Args[2]), 0, 12) : 3);
+			}
+		}));
+
+	FAutoConsoleCommandWithWorld CmdWadeAudit(TEXT("vl.Wade.Audit"), TEXT("vl.Wade.Audit: log the tall falls the grid fenced (vl.FallWall) and every kind of thing a unit can stand on over the water of a wet cell (decks and piers are meant; rock or ground is a fault)"),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (const UVLGrid* Grid = UVLGrid::Get(World))
+			{
+				Grid->LogWaterAudit();
 			}
 		}));
 
