@@ -21,6 +21,8 @@
 #include "VLSwordsmanCombat.h"
 #include "VLArcherCombat.h"
 #include "VLCatapult.h"
+#include "VLDestruction.h"
+#include "VLFX.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -598,6 +600,7 @@ void UVLConstruction::Deinitialize()
 	bFarmVariantsChecked = false;
 	Ghost = nullptr;
 	Rising.Reset();
+	Withering.Reset();
 	PlaceMemos.Reset();
 	YardMemos.Reset();
 	AtWorkScratch.Reset();
@@ -1538,6 +1541,15 @@ void UVLConstruction::GetDressing(const AActor* Building, TArray<AActor*>& Out) 
 			if (AActor* A = W.Get()) { Out.Add(A); }
 		}
 	}
+	// (its props still decaying after its fall: a raised one's only. The level's own are never the fog's to hide: it
+	// would show one again that the decay has put away)
+	for (const FWither& W : Withering)
+	{
+		if (!W.bLevel && W.Owner.Get() == Key)
+		{
+			if (AActor* A = W.Actor.Get()) { Out.Add(A); }
+		}
+	}
 }
 
 void UVLConstruction::ShowRising(FVLBuildingState& B, float Progress)
@@ -1671,8 +1683,9 @@ void UVLConstruction::SpawnProps(FVLBuildingState& B)
  *  stand in the very wheat and animals a raised farm of that mesh is given (GBuildingProps), laid as the level's own
  *  actors (Tools/ue/build_stonebridgevale.py). When it falls they go as a raised one's do (TickSites): the level's
  *  actors of those meshes within the props' reach about it are hidden (not destroyed: they are the level's, in both
- *  games of a match). Skip: props spawned for buildings raised in the match. Returns how many went. */
-static int32 HideLevelPropsOfFallen(UWorld* World, const AActor* A, const FString& Mesh, const TSet<const AActor*>& Skip)
+ *  games of a match). Skip: props spawned for buildings raised in the match. Returns how many went. OutFound: they are
+ *  only gathered there, not hidden (the caller has them decay, UVLConstruction::BeginWither, and hides them after). */
+static int32 HideLevelPropsOfFallen(UWorld* World, const AActor* A, const FString& Mesh, const TSet<const AActor*>& Skip, TArray<TWeakObjectPtr<AActor>>* OutFound = nullptr)
 {
 	TSet<FName> Kinds;
 	FBox2D Reach(ForceInit);
@@ -1703,12 +1716,242 @@ static int32 HideLevelPropsOfFallen(UWorld* World, const AActor* A, const FStrin
 		const FVector L = T.InverseTransformPosition(S->GetActorLocation());
 		if (Reach.IsInside(FVector2D(L)) && FMath::Abs(L.Z) < 600.f)
 		{
-			S->SetActorHiddenInGame(true);
+			if (OutFound)
+			{
+				OutFound->Add(S);
+			}
+			else
+			{
+				S->SetActorHiddenInGame(true);
+			}
 			S->SetActorEnableCollision(false);
 			++N;
 		}
 	}
 	return N;
+}
+
+static TAutoConsoleVariable<int32> CVarWither(TEXT("vl.Build.Wither"), 1, TEXT("1: a fallen building's props (wheat, dummies, beasts) decay with its fall. 0: they go at once, as before"));
+
+void UVLConstruction::WitherProps(AActor* Owner, TArray<TWeakObjectPtr<AActor>>& List, bool bNow)
+{
+	bNow = bNow || CVarWither.GetValueOnGameThread() == 0 || !GetWorld();
+	float Seconds = 2.6f;
+	if (!bNow)
+	{
+		if (UVLDestruction* Breakup = Owner ? UVLDestruction::Get(this) : nullptr)
+		{
+			Seconds = Breakup->CollapseSeconds(Owner);
+		}
+		Seconds = FMath::Clamp(Seconds, 1.5f, 8.f) + 0.9f;     // (a little past the building's own rubble going under)
+	}
+	int32 Index = 0;
+	for (const TWeakObjectPtr<AActor>& P : List)
+	{
+		AActor* PA = P.Get();
+		if (!PA)
+		{
+			continue;
+		}
+		if (bNow)
+		{
+			PA->Destroy();
+			continue;
+		}
+		// (what decay it gets, by its mesh: a holder of the wheat's instances is wheat)
+		const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(PA->GetRootComponent());
+		const FString M = C && C->GetStaticMesh() ? C->GetStaticMesh()->GetName() : FString();
+		const EWither Kind = (Cast<UInstancedStaticMeshComponent>(C) || M.StartsWith(TEXT("SM_Wheat"))) ? EWither::Crop
+			: ((PA->ActorHasTag(TEXT("Dummy")) || M == TEXT("SM_TrainingDummy")) ? EWither::Dummy : EWither::Small);
+		BeginWither(Owner, PA, Seconds, false, Index++, Kind);
+	}
+	List.Reset();
+}
+
+void UVLConstruction::BeginWither(AActor* Owner, AActor* Prop, float Seconds, bool bLevel, int32 Index, EWither Kind)
+{
+	if (!Prop)
+	{
+		return;
+	}
+	Prop->SetActorEnableCollision(false);          // (at once: nothing walks round it, the path grid sees open ground)
+	if (USceneComponent* Root = Prop->GetRootComponent(); Root && Root->Mobility != EComponentMobility::Movable)
+	{
+		Root->SetMobility(EComponentMobility::Movable);
+	}
+	FWither& W = Withering.AddDefaulted_GetRef();
+	W.Actor = Prop;
+	W.Owner = Owner;
+	W.Start = Prop->GetActorTransform();
+	W.Seconds = FMath::Max(Seconds, 0.5f);
+	W.Kind = Kind;
+	W.bLevel = bLevel;
+	// (not all at once: a tuft bed, a dummy, a beast a beat after another)
+	W.Delay = (Index % 5) * 0.09f;
+	if (Kind == EWither::Crop)
+	{
+		TInlineComponentArray<UMeshComponent*> Meshes(Prop);
+		for (UMeshComponent* Mc : Meshes)
+		{
+			for (int32 i = 0; i < Mc->GetNumMaterials(); ++i)
+			{
+				if (UMaterialInstanceDynamic* Mid = Mc->CreateAndSetMaterialInstanceDynamic(i))
+				{
+					W.Tints.Add(Mid);
+				}
+			}
+		}
+	}
+	else if (Kind == EWither::Dummy)
+	{
+		// it falls away from the building's middle (a little turned by its place in the row, so three do not fall as one)
+		FVector Away = Owner ? (W.Start.GetLocation() - Owner->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+		if (Away.IsNearlyZero())
+		{
+			Away = W.Start.GetRotation().GetForwardVector().GetSafeNormal2D();
+		}
+		Away = Away.RotateAngleAxis(((Index % 3) - 1) * 22.f, FVector::UpVector);
+		W.TipDir = Away;
+		W.TipAxis = FVector::CrossProduct(FVector::UpVector, Away).GetSafeNormal();
+		W.Delay = 0.12f + (Index % 3) * 0.16f;
+	}
+}
+
+void UVLConstruction::TickWither(float Dt)
+{
+	UVLFX* Fx = UVLFX::Get(this);
+	for (int32 i = Withering.Num() - 1; i >= 0; --i)
+	{
+		FWither& W = Withering[i];
+		AActor* A = W.Actor.Get();
+		if (!A)
+		{
+			Withering.RemoveAtSwap(i);
+			continue;
+		}
+		W.Age += Dt;
+		const float T = FMath::Clamp((W.Age - W.Delay) / FMath::Max(W.Seconds - W.Delay, 0.1f), 0.f, 1.f);
+		const FVector L0 = W.Start.GetLocation();
+		const FVector S0 = W.Start.GetScale3D();
+		switch (W.Kind)
+		{
+		case EWither::Crop:
+		{
+			// withers: the gold goes dry brown over the first part, then the bed slumps flat and sinks (its holder's
+			// pivot is the building's on the ground: squashing it flattens every tuft onto the soil)
+			const float Brown = FMath::SmoothStep(0.f, 0.45f, T);
+			const FLinearColor Tint = FMath::Lerp(FLinearColor::White, FLinearColor(0.40f, 0.27f, 0.13f, 1.f), Brown);
+			for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Mid : W.Tints)
+			{
+				if (UMaterialInstanceDynamic* M = Mid.Get())
+				{
+					M->SetVectorParameterValue(TEXT("Tint"), Tint);
+				}
+			}
+			const float Flat = FMath::SmoothStep(0.3f, 1.f, T);
+			A->SetActorLocationAndRotation(L0 - FVector(0.f, 0.f, 35.f * Flat), W.Start.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+			A->SetActorScale3D(FVector(S0.X, S0.Y, S0.Z * FMath::Lerp(1.f, 0.05f, Flat)));
+			break;
+		}
+		case EWither::Dummy:
+		{
+			// topples (it gathers speed as it goes), lies a moment, sinks
+			const float Fall = FMath::Clamp((W.Age - W.Delay) / 0.55f, 0.f, 1.f);
+			const float Angle = 84.f * Fall * Fall;
+			const float Sink = FMath::SmoothStep(0.55f, 1.f, T);
+			const FQuat Q = FQuat(W.TipAxis, FMath::DegreesToRadians(Angle)) * W.Start.GetRotation();
+			A->SetActorLocationAndRotation(L0 - FVector(0.f, 0.f, 90.f * Sink), Q, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Fall >= 1.f && !W.bLanded)
+			{
+				W.bLanded = true;
+				if (Fx && !A->IsHidden())
+				{
+					Fx->Burst(EVLFx::DustPuff, L0 + W.TipDir * 110.f * S0.Z + FVector(0.f, 0.f, 10.f), FRotator::ZeroRotator, 0.6f);
+				}
+			}
+			break;
+		}
+		case EWither::Walls:
+		{
+			// a cancelled site's walls settle course by course into their footings
+			const float P = 1.f - FMath::FloorToFloat(FMath::SmoothStep(0.f, 1.f, T) * 8.f) / 8.f;
+			A->SetActorScale3D(FVector(S0.X, S0.Y, S0.Z * FMath::Max(P, 0.02f)));
+			break;
+		}
+		default:
+		{
+			const float S = FMath::SmoothStep(0.2f, 1.f, T);
+			A->SetActorLocationAndRotation(L0 - FVector(0.f, 0.f, 30.f * S), W.Start.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+			A->SetActorScale3D(S0 * FMath::Lerp(1.f, 0.05f, S));
+			break;
+		}
+		}
+		if (W.Age >= W.Seconds)
+		{
+			if (W.bLevel)
+			{
+				// (the level's: put away, as it stood, hidden)
+				A->SetActorHiddenInGame(true);
+				for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Mid : W.Tints)
+				{
+					if (UMaterialInstanceDynamic* M = Mid.Get()) { M->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White); }
+				}
+				A->SetActorTransform(W.Start, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			else
+			{
+				A->Destroy();
+			}
+			Withering.RemoveAtSwap(i);
+		}
+	}
+}
+
+void UVLConstruction::LogProps(const FVector2D* At, float Radius) const
+{
+	int32 Owners = 0, Actors = 0;
+	for (const TPair<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<AActor>>>& Of : Props)
+	{
+		++Owners;
+		for (const TWeakObjectPtr<AActor>& P : Of.Value)
+		{
+			Actors += P.IsValid() ? 1 : 0;
+		}
+	}
+	FString Near;
+	if (At && GetWorld())
+	{
+		TSet<FName> Kinds;
+		for (const FVLPropSpec* P = GBuildingProps; P->Owner; ++P)
+		{
+			Kinds.Add(FName(P->Mesh));
+		}
+		int32 Standing = 0, Tufts = 0, Decaying = 0;
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			if (It->IsHidden() || FVector2D::Distance(FVector2D(It->GetActorLocation()), *At) > Radius)
+			{
+				continue;
+			}
+			const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(It->GetRootComponent());
+			if (!C || !C->GetStaticMesh() || !Kinds.Contains(C->GetStaticMesh()->GetFName()))
+			{
+				continue;
+			}
+			const bool bWither = Withering.ContainsByPredicate([&It](const FWither& W) { return W.Actor.Get() == *It; });
+			Decaying += bWither ? 1 : 0;
+			if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(C))
+			{
+				Tufts += I->GetInstanceCount();
+			}
+			else
+			{
+				++Standing;
+			}
+		}
+		Near = FString::Printf(TEXT("; within %.0f m of %.0f %.0f: %d prop actor(s) and %d wheat tuft(s) standing, %d of those decaying"), Radius / 100.f, At->X, At->Y, Standing, Tufts, Decaying);
+	}
+	UE_LOG(LogSovereignRealms, Log, TEXT("props: %d building(s) with %d prop actor(s); %d decaying after a fall%s"), Owners, Actors, Withering.Num(), *Near);
 }
 
 void UVLConstruction::Finish(FVLBuildingState& B)
@@ -1912,7 +2155,15 @@ bool UVLConstruction::CancelSite(AActor* Building)
 	{
 		if (*R)
 		{
-			(*R)->Destroy();
+			// its walls settle back into their footings (BeginWither), as a fallen site's sink with it
+			if (CVarWither.GetValueOnGameThread() != 0)
+			{
+				BeginWither(Building, *R, 1.6f, false, 0, EWither::Walls);
+			}
+			else
+			{
+				(*R)->Destroy();
+			}
 		}
 		Rising.Remove(Building);
 	}
@@ -2677,6 +2928,10 @@ void UVLConstruction::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	if (Withering.Num() > 0)
+	{
+		TickWither(DeltaSeconds);       // (a fallen building's props decaying: both games of a match, whatever the state)
+	}
 	// the build menu and placing belong to the overview of a match being played
 	if (IsPlacing() || bMenuOpen)
 	{
@@ -2750,17 +3005,15 @@ void UVLConstruction::TickSites(float Dt)
 						C->SetVisibility(true);
 					}
 				}
-				// it fell (or was pulled down): its props go with it, and a site's rising walls sink with it
+				// it fell (or was pulled down): its props decay with it over its fall (BeginWither; a building found
+				// already down, a saved game's or one the joining game is told of, has nothing to watch: at once), and a
+				// site's rising walls sink with it
+				const bool bFalling = B.Collapse >= 0.f;
 				if (TArray<TWeakObjectPtr<AActor>>* Mine = Props.Find(A))
 				{
-					for (const TWeakObjectPtr<AActor>& P : *Mine)
-					{
-						if (AActor* PA = P.Get())
-						{
-							PA->Destroy();
-						}
-					}
+					TArray<TWeakObjectPtr<AActor>> Going = MoveTemp(*Mine);
 					Props.Remove(A);
+					WitherProps(A, Going, !bFalling);
 				}
 				// a building of the map's own: its props are the level's (a starting farm's wheat): they go too, once
 				// (a fall, a match loaded with it down, the joining game's copy alike)
@@ -2777,9 +3030,30 @@ void UVLConstruction::TickSites(float Dt)
 							Skip.Add(P.Get());
 						}
 					}
-					if (const int32 Gone = HideLevelPropsOfFallen(GetWorld(), A, Mesh, Skip))
+					for (const FWither& W : Withering)
+					{
+						Skip.Add(W.Actor.Get());
+					}
+					const bool bDecay = bFalling && CVarWither.GetValueOnGameThread() != 0;
+					TArray<TWeakObjectPtr<AActor>> Level;
+					if (const int32 Gone = HideLevelPropsOfFallen(GetWorld(), A, Mesh, Skip, bDecay ? &Level : nullptr))
 					{
 						UE_LOG(LogSovereignRealms, Log, TEXT("BUILD %s (%s, the map's own) fell: %d of the level's props about it went with it"), *B.Name, *Mesh, Gone);
+					}
+					if (Level.Num() > 0)
+					{
+						UVLDestruction* Breakup = UVLDestruction::Get(this);
+						const float Seconds = FMath::Clamp(Breakup ? Breakup->CollapseSeconds(A) : 2.6f, 1.5f, 8.f) + 0.9f;
+						int32 Index = 0;
+						for (const TWeakObjectPtr<AActor>& P : Level)
+						{
+							AActor* PA = P.Get();
+							const AStaticMeshActor* S = Cast<AStaticMeshActor>(PA);
+							const UStaticMesh* M = S && S->GetStaticMeshComponent() ? S->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+							const FString Name = M ? M->GetName() : FString();
+							BeginWither(A, PA, Seconds, true, Index++, Name.StartsWith(TEXT("SM_Wheat")) ? EWither::Crop
+								: ((PA && PA->ActorHasTag(TEXT("Dummy"))) || Name == TEXT("SM_TrainingDummy") ? EWither::Dummy : EWither::Small));
+						}
 					}
 				}
 				if (TObjectPtr<AStaticMeshActor>* R = Rising.Find(A); R && *R)
@@ -3550,6 +3824,17 @@ namespace
 			UE_LOG(LogSovereignRealms, Log, TEXT("vl.Build %s at %.0f %.0f: %s (%d trees)"), VLRules::Name(Kind), Where.Location.X, Where.Location.Y, A ? *A->GetName() : *(TEXT("refused: ") + Why), Where.Trees);
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs CmdProps(TEXT("vl.Props"),
+		TEXT("vl.Props [X Y [R]]: the buildings' props and those decaying after a fall; with a point, the prop meshes standing within R (cm, 2000) of it"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			if (const UVLConstruction* C = UVLConstruction::Get(World))
+			{
+				const FVector2D At(Args.Num() >= 2 ? FCString::Atof(*Args[0]) : 0.f, Args.Num() >= 2 ? FCString::Atof(*Args[1]) : 0.f);
+				C->LogProps(Args.Num() >= 2 ? &At : nullptr, Args.Num() >= 3 ? FCString::Atof(*Args[2]) : 2000.f);
+			}
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdPlacementBench(TEXT("vl.PlacementBench"),
 		TEXT("vl.PlacementBench barracks|range|farm|tower X Y [n]: time the placement ghost's check at n places in a row from there (see vl.Opt.Placement)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
@@ -4136,13 +4421,20 @@ bool UVLConstruction::NetApplyBuilding(const FVLNetBuilding& Item)
 		if (bSpawned && Have && (FVector::DistSquared2D(B->Rest, FVector(Item.Location)) > 25. || FMath::Abs(FMath::FindDeltaAngleDegrees(Have->GetActorRotation().Yaw, Item.Yaw)) > 1.f))
 		{
 			// turned (or moved) by the host: this copy goes and is raised again as it stands now
-			NetRemoveBuilding(Item.Id);
+			NetRemoveBuilding(Item.Id, true);
 			B = nullptr;
 			bRestore = true;
 		}
 		else if (B->Team != Item.Team || B->Kind != Kind || (B->bDestroyed && !bDestroyed) || (bHadClaim != bClaim && !bFinishes) || (!B->IsSite() && Item.Build < 1.f && !bDestroyed))
 		{
 			bRestore = true;    // it changed hands, was claimed, or stands again: as a saved game puts it back
+			if (bSpawned && Have)
+			{
+				// (one raised in the match is spawned anew by RestoreBuilding: the old copy, its walls and its props go
+				// first, or there would be two of it, props doubled, in one place)
+				NetRemoveBuilding(Item.Id, true);
+				B = nullptr;
+			}
 		}
 		else if (bFinishes)
 		{
@@ -4259,7 +4551,7 @@ bool UVLConstruction::NetApplyBuilding(const FVLNetBuilding& Item)
 	return true;
 }
 
-void UVLConstruction::NetRemoveBuilding(int32 NetId)
+void UVLConstruction::NetRemoveBuilding(int32 NetId, bool bNow)
 {
 	UVLBattle* Battle = UVLBattle::Get(this);
 	AActor* A = Battle ? Battle->NetBuilding(NetId) : nullptr;
@@ -4270,24 +4562,28 @@ void UVLConstruction::NetRemoveBuilding(int32 NetId)
 	FVector2D BC, BH;
 	float BY = 0.f;
 	const bool bBox = BoxOf(A, BC, BH, BY);
+	// (a site given up on the host: its walls settle as they do there, CancelSite. A copy raised again at once because
+	// the host turned or changed it, bNow: nothing to watch, it stands anew)
 	if (TObjectPtr<AStaticMeshActor>* R = Rising.Find(A))
 	{
 		if (*R)
 		{
-			(*R)->Destroy();
+			if (!bNow && CVarWither.GetValueOnGameThread() != 0)
+			{
+				BeginWither(A, *R, 1.6f, false, 0, EWither::Walls);
+			}
+			else
+			{
+				(*R)->Destroy();
+			}
 		}
 		Rising.Remove(A);
 	}
 	if (TArray<TWeakObjectPtr<AActor>>* Mine = Props.Find(A))
 	{
-		for (const TWeakObjectPtr<AActor>& P : *Mine)
-		{
-			if (AActor* PA = P.Get())
-			{
-				PA->Destroy();
-			}
-		}
+		TArray<TWeakObjectPtr<AActor>> Going = MoveTemp(*Mine);
 		Props.Remove(A);
+		WitherProps(A, Going, bNow);
 	}
 	Battle->Forget(A);
 	if (A->ActorHasTag(TEXT("Built")))

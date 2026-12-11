@@ -356,14 +356,19 @@ public:
 	 *  its walls rise, it is finished, it falls, it changes hands, and its numbers are taken. False: it cannot be done
 	 *  yet (the level's actor it stands for has not arrived). */
 	bool NetApplyBuilding(const struct FVLNetBuilding& Item);
-	/** The host has taken it out of the battle (a site cancelled, a claim given back): this game's copy goes. */
-	void NetRemoveBuilding(int32 NetId);
+	/** The host has taken it out of the battle (a site cancelled, a claim given back): this game's copy goes (its rising
+	 *  walls and props decay, BeginWither; bNow: at once, the copy being raised again in its place). */
+	void NetRemoveBuilding(int32 NetId, bool bNow = false);
 
 	/** What stands with a building besides its own actor (the fog of war, UVLFog, hides it with the building and
-	 *  remembers it as it was): a site's rising walls and the props raised with it (dummies, wheat, beasts). */
+	 *  remembers it as it was): a site's rising walls and the props raised with it (dummies, wheat, beasts), those
+	 *  decaying after its fall included. */
 	void GetDressing(const AActor* Building, TArray<AActor*>& Out) const;
 
 	void LogStatus() const;
+	/** vl.Props [X Y [R]]: the buildings' props and those decaying; with a point, the props' meshes standing (not hidden)
+	 *  within R (cm, 2000) of it, actors and wheat instances counted. */
+	void LogProps(const FVector2D* At, float Radius) const;
 	/** vl.PlacementBench: the ghost's check at N places in a row from At (each twice: moved there, then standing still),
 	 *  timed, with a digest of every answer (to compare vl.Opt.Placement 0 and 1). */
 	void BenchPlacement(EVLBuilding Kind, const FVector& At, int32 N);
@@ -454,6 +459,44 @@ private:
 	double CheckedAt = 0.0;
 	/** The props each building raised in the match got (its dummies, its wheat and beasts): they go when it falls. */
 	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<AActor>>> Props;
+
+	/**
+	 * WHAT A FALLEN BUILDING LEAVES DECAYS WITH IT (the owner, 2026-12-10: "when we destroy the building, some of the
+	 * entities still stay there, like the dummies or the patches of wheat. Those should also decay"). A building that
+	 * falls or is pulled down (UVLBattle::Collapse; TickSites sees it down) hands its props here instead of their
+	 * vanishing on the spot, and they go over its own fall's clock (UVLDestruction::CollapseSeconds) and a little more:
+	 *   wheat        withers (its Tint browns), then slumps flat and sinks
+	 *   dummies      topple away from the building (one small dust puff where each lands), then sink
+	 *   the rest     beasts, troughs: shrink and sink
+	 *   site walls   a cancelled site's rising walls settle course by course into the ground
+	 * Collision goes the moment it falls (nothing blocks the troops or the path grid's sampling of the freed ground). A
+	 * raised building's props are destroyed at the end; the map's own (the level's actors about a map's building,
+	 * HideLevelPropsOfFallen) are hidden, as before. A building found already down (a saved game loaded, a joining game
+	 * told so) has nothing to watch: its props go at once. Ticked only while something decays (an empty list costs
+	 * nothing); local to each game of a match (each decays its own copies). vl.Build.Wither 0: they go at once, as before.
+	 */
+	enum class EWither : uint8 { Crop, Dummy, Small, Walls };
+	struct FWither
+	{
+		TWeakObjectPtr<AActor> Actor;
+		TWeakObjectPtr<AActor> Owner;           // the building (the fog hides a raised one's with it: GetDressing)
+		TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Tints;         // the wheat's own materials, browned
+		FTransform Start;
+		FVector TipAxis = FVector::ZeroVector;  // a dummy: it turns about this (world) to fall away from the building
+		FVector TipDir = FVector::ZeroVector;
+		float Age = 0.f;
+		float Seconds = 3.f;
+		float Delay = 0.f;
+		EWither Kind = EWither::Small;
+		bool bLevel = false;                    // the level's own actor: hidden at the end, never destroyed
+		bool bLanded = false;
+	};
+	TArray<FWither> Withering;
+	/** Prop starts to decay with Owner (it is out of Props already). Index: its place among the building's (staggers). */
+	void BeginWither(AActor* Owner, AActor* Prop, float Seconds, bool bLevel, int32 Index, EWither Kind);
+	/** Every prop in the list (cleared from Props) decays, or goes at once (bNow: a building found down, or vl.Build.Wither 0). */
+	void WitherProps(AActor* Owner, TArray<TWeakObjectPtr<AActor>>& List, bool bNow);
+	void TickWither(float Dt);
 
 	// ---- the farms' hands (AVLFarmer, VLFarmer.*): a farmer woman and a farmer man at every finished farm, the
 	// map's and those raised in the match; sent away when it falls, is pulled down (or abandoned) or is turned (they

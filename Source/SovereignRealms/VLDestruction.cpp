@@ -529,7 +529,10 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 	}
 	const FTransform T = Comp->GetComponentTransform();
 	const float Far = Fx->ViewDistance(A->GetActorLocation());
-	const FBreakSet* Set = (CVarBreak.GetValueOnGameThread() != 0 && Far <= CVarBreakDistance.GetValueOnGameThread()) ? SetFor(Comp->GetStaticMesh()) : nullptr;
+	// (a site still rising has no sections of its own: the finished building's would fall out of a half-built one. It
+	// slumps into the ground the old way, its rising walls with it (UVLConstruction::TickSites), the dust at its foot)
+	const bool bSite = B.IsSite();
+	const FBreakSet* Set = (!bSite && CVarBreak.GetValueOnGameThread() != 0 && Far <= CVarBreakDistance.GetValueOnGameThread()) ? SetFor(Comp->GetStaticMesh()) : nullptr;
 	// what stands (the sections that fall; else the whole mesh): its box, for the dust at its foot
 	FBox Stands(ForceInit);
 	if (Set)
@@ -542,6 +545,10 @@ bool UVLDestruction::BeginCollapse(const FVLBuildingState& B)
 	if (!Stands.IsValid)
 	{
 		Stands = Comp->GetStaticMesh()->GetBoundingBox();
+	}
+	if (bSite)
+	{
+		Stands.Max.Z = Stands.Min.Z + (Stands.Max.Z - Stands.Min.Z) * FMath::Clamp(B.Build, 0.06f, 1.f);    // (as high as its walls had risen)
 	}
 	// the grid fragments (a second-generation map, within their own budget of bodies), else its few sections
 	const bool bGrid = Set && Set->Grid.Num() > 0 && CVarGrid.GetValueOnGameThread() != 0 && Collapses.Num() < CVarBreakCollapses.GetValueOnGameThread()
