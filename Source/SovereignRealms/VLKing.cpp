@@ -2043,7 +2043,7 @@ bool AVLKing::BuildingFireOn(AActor* Building, AActor* Hit, const FVector& InGro
 		// on itself: it shoots by itself again
 		const bool bWas = B->bForceAim;
 		Battle->OrderBuildingFire(Building, FVector::ZeroVector, nullptr, true);
-		Battle->PushAlert(bWas ? FString::Printf(TEXT("The %s shoots by itself again"), *B->Name) : FString::Printf(TEXT("Right-click the ground: the %s shoots there"), *B->Name));
+		Battle->PushAlert(bWas ? FString::Printf(TEXT("The %s shoots by itself again"), *B->Name) : FString::Printf(TEXT("Pick the ground or a foe: the %s shoots there"), *B->Name));
 		return bWas;
 	}
 	if (Battle->IsFriendly(Hit, B->Team))

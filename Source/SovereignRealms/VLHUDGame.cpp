@@ -2329,48 +2329,54 @@ void AVLHUD::DrawBuildingSelection(const FBox2D& Box, AActor* Building)
 		if (St->Kind == EVLBuilding::Castle) { SubLine += FString::Printf(TEXT("  ·  level %d of %d  ·  houses %d"), St->Level, NumLevels, Lv.Housing); }
 		else if (NumLevels > 1) { SubLine += FString::Printf(TEXT("  ·  level %d of %d"), St->Level, NumLevels); }
 		if (Frac < DamagedFraction) { SubLine += TEXT("  ·  badly damaged"); }
-		const float SW = Text(SubLine, X + U(52.f), Y + U(25.f), U(14.f), bPlayer || bNeutral ? DimInk : Refuse);
-		// (2026-12-11, the owner: aiming a building in the regular game as in dev mode) attack ground (UVLBattle::
-		// OrderBuildingFire), a small button after the line: Attack ground, then a left click where it shoots
-		// (UVLCommand::ArmBuildingGround; the right click does it at once: the castle's with Ctrl / Cmd); on that
-		// order, Stop (as S) lets it shoot by itself again
-		if (bPlayer && Command && Battle->CanShootGround(*St))
+		// (attack ground, UVLBattle::OrderBuildingFire: the tab on the panel's top edge gives it and, lit, shows it: below)
+		Text(SubLine, X + U(52.f), Y + U(25.f), U(14.f), bPlayer || bNeutral ? DimInk : Refuse);
+	}
+	// (2026-12-11, the owner: aiming a building in the regular game as in dev mode) the Attack ground tab on the panel's
+	// top edge, beside its fold tab (the right end has Rotate and Demolish): Attack ground, then a left click where it
+	// shoots (UVLCommand::ArmBuildingGround; a right click does it at once, the castle's with Ctrl / Cmd); on that order
+	// it reads Stop (S) and lets it shoot by itself again
+	if (bPlayer && Command && Battle->CanShootGround(*St))
+	{
+		const bool bArmed = Command->GetArmedBuilding() == Building;
+		const FString Label = St->bForceAim ? TEXT("Stop") : (bArmed ? TEXT("Click a spot...") : TEXT("Attack ground"));
+		const float KW = St->bForceAim ? U(24.f) : 0.f;
+		const float W = TextSize(Label, U(13.f), Bold).X + U(46.f) + KW, H = U(28.f);
+		const float TX = Box.Min.X + U(14.f) + U(44.f) + U(8.f);     // (right of the fold tab: DrawSelectionPanel)
+		const FBox2D Tab(FVector2D(TX, Box.Min.Y - H + U(2.f)), FVector2D(TX + W, Box.Min.Y + U(2.f)));
+		Block(Tab);
+		const FBtn GB = Button(Tab, VLId::BuildingGround);
+		const bool bLit = bArmed || St->bForceAim;
+		Fill(Tab.Min.X, Tab.Min.Y, W, H, A(bLit ? Amber : Bronze, 0.95f));
+		Fill(Tab.Min.X + U(1.f), Tab.Min.Y + U(1.f), W - U(2.f), H - U(1.f), A(GB.bHover ? ButtonHot : PanelFill, 0.97f));
+		Icon(EVLIcon::Bow, Tab.Min.X + U(8.f), Tab.Min.Y + (H - U(18.f)) * 0.5f, U(18.f), bLit ? Amber : FLinearColor::White);
+		TextIn(FBox2D(Tab.Min + FVector2D(U(32.f), 0.f), Tab.Max), Label, U(13.f), bLit ? GoldBright : Parchment, AlignLeft, Bold);
+		if (St->bForceAim) { KeyCap(TEXT("S"), Tab.Max.X - U(5.f), Tab.Min.Y + U(5.f), true); }
+		if (GB.bHover)
 		{
-			const bool bArmed = Command->GetArmedBuilding() == Building;
-			const FString Label = St->bForceAim ? TEXT("Stop  [S]") : (bArmed ? TEXT("Click a spot...") : TEXT("Attack ground"));
-			const float BX = X + U(52.f) + SW + U(12.f), BY = Y + U(20.f), BH = U(24.f);
-			const float BW = U(30.f) + TextSize(Label, U(13.f), Bold).X + U(12.f);
-			const FBox2D R(FVector2D(BX, BY), FVector2D(BX + BW, BY + BH));
-			const FBtn GB = Button(R, VLId::BuildingGround);
-			ButtonFrame(R, GB, true, bArmed || St->bForceAim);
-			Icon(EVLIcon::Bow, BX + U(7.f), BY + U(4.f), U(16.f), St->bForceAim ? Amber : FLinearColor::White);
-			Text(Label, BX + U(28.f), BY + U(4.f), U(13.f), St->bForceAim ? Amber : (bArmed ? GoldBright : Parchment), AlignLeft, Bold);
-			if (GB.bHover)
+			const TCHAR* Key = St->Kind == EVLBuilding::Castle ? (PLATFORM_MAC ? TEXT("Cmd + right click") : TEXT("Ctrl + right click")) : TEXT("right click");
+			SetTooltip(Tab, St->bForceAim ? FString(TEXT("Stop: it shoots by itself again   [S]")) : FString::Printf(TEXT("Attack ground   [%s]"), Key), {
+				TEXT("Then click a spot, a foe or a foe's building: it shoots there until given another order, within its reach."),
+				TEXT("No friendly fire: it never shoots at your own, and its shots never hurt them."),
+				TEXT("S, or a right click on the building itself: it shoots by itself again.") });
+		}
+		if (GB.bClicked)
+		{
+			Click();
+			if (St->bForceAim)
 			{
-				const TCHAR* Key = St->Kind == EVLBuilding::Castle ? (PLATFORM_MAC ? TEXT("Cmd + right click") : TEXT("Ctrl + right click")) : TEXT("right click");
-				SetTooltip(R, St->bForceAim ? FString(TEXT("Stop: it shoots by itself again   [S]")) : FString::Printf(TEXT("Attack ground   [%s]"), Key), {
-					TEXT("Then click a spot, a foe or a foe's building: it shoots there until given another order, within its reach."),
-					TEXT("No friendly fire: it never shoots at your own, and its shots never hurt them."),
-					TEXT("S, or a right click on the building itself: it shoots by itself again.") });
+				Command->Arm(EVLArm::None);
+				Battle->OrderBuildingFire(Building, FVector::ZeroVector, nullptr, true);
+				Battle->PushAlert(FString::Printf(TEXT("The %s shoots by itself again"), *St->Name));
 			}
-			if (GB.bClicked)
+			else if (bArmed)
 			{
-				Click();
-				if (St->bForceAim)
-				{
-					Command->Arm(EVLArm::None);
-					Battle->OrderBuildingFire(Building, FVector::ZeroVector, nullptr, true);
-					Battle->PushAlert(FString::Printf(TEXT("The %s shoots by itself again"), *St->Name));
-				}
-				else if (bArmed)
-				{
-					Command->Arm(EVLArm::None);
-				}
-				else
-				{
-					Command->ArmBuildingGround(Building);
-					Battle->PushAlert(FString::Printf(TEXT("Attack ground: click where the %s shoots"), *St->Name));
-				}
+				Command->Arm(EVLArm::None);
+			}
+			else
+			{
+				Command->ArmBuildingGround(Building);
+				Battle->PushAlert(FString::Printf(TEXT("Attack ground: click where the %s shoots"), *St->Name));
 			}
 		}
 	}
