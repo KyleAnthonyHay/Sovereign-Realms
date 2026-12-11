@@ -43,18 +43,35 @@ QUADS_DIR = globals().get("QUADS") or os.path.join(ROOT, "Saved", NAME)
 GRASS_TINT = globals().get("GRASS_TINT") or (0.24, 0.25, 0.28)
 GRASS_WARM = globals().get("GRASS_WARM") or (0.6, 0.4, 0.33)
 GRASS_DRY = globals().get("GRASS_DRY") or (1.5, 0.6, 1.2)
-ROCK_TINT = globals().get("ROCK_TINT") or (0.43, 0.37, 0.3)           # (a warm grey-brown, as the concept's cliffs; the first pass's 0.54 / 0.49 / 0.42 read pale)
+ROCK_TINT = globals().get("ROCK_TINT") or (0.60, 0.46, 0.30)          # (phase 3: the concept's warm tan, as the peaks' pictures were taken; phase 1's 0.43 / 0.37 / 0.3 read grey-green)
 STONE_TINT = globals().get("STONE_TINT") or (0.84, 0.76, 0.64)         # (the props' cut stone: warm, not the kit's cool grey)
 PLANT_TINT = globals().get("PLANT_TINT") or (0.64, 0.68, 0.42)
 # the map's own light: numbers of the day and night (Source/SovereignRealms/VLDayNight.cpp) for this level only, as its
 # sun's tags `DN:<name>=<value>`. The golden hour of the concept: the gold from a higher sun (GoldFrom .. GoldTo degrees),
 # deeper and stronger; a warmer midday sun; the low sun's fill less blue. Every other map keeps the game's numbers.
+# Phase 3: the Redesign look's block cloud shadows (M_RD_CloudShadow: 8 m texels) lay on this map's big open meadows as
+# hard-edged rectangles of shade from the overview (RdCloudShade 0.7), which the concept's clear day has none of: here
+# they are faint from every height (RdCloudShade 0.2, RdCloudShadeLow 0.12).
 LOOK = globals().get("LOOK") or dict(GoldFrom=14.0, GoldTo=40.0, GoldR=1.0, GoldG=0.62, GoldB=0.32, GoldBoost=1.2, GoldHaze=1.4, LowSunBlue=0.4,
-                                     RdSunG=234.0, RdSunB=198.0)
+                                     RdSunG=234.0, RdSunB=198.0, RdCloudShade=0.2, RdCloudShadeLow=0.12)
 # the map refresh (10 Dec 2026, Docs/UE59/MAP_REFRESH.md):
 # TURF_STEP: a step of the ground this many texels high or less is turf all the way down (16.5: half a metre; the
 # material's own 6.5 showed a line of soil at every quarter-metre step and a hillside read as a ploughed field).
 TURF_STEP = float(globals().get("TURF_STEP", 16.5))
+# FLAT (phase 3, the owner's "natural, not staircases"): M_RD_Ground lights a riser as the little wall it is close by and
+# as level ground from far off, easing between FlatNear and FlatFar (the material's own 40 and 120 m). On this map's
+# walked hillsides (quarter-slab steps every column or two) that left every tread hatched with its riser's shade from
+# 40 to 120 m, the distances the spurs are seen from in every view but the high RTS one: a hillside read as a flight
+# of fine stairs. Here a riser is a wall only within 7 m (eye level, where a block world's steps are its look) and
+# level ground from 28 m: a hillside reads as one smooth slope. This map's own instance; no other map changes.
+FLAT = globals().get("FLAT") or (700.0, 2800.0)
+# SIDE: and a riser is DRAWN as the ground's side (a first texel of turf, then turf a fifth darker: the band that hatched
+# the hillsides) only close by, fading into its column's own top between these (the material's own 220 and 420 m).
+SIDE = globals().get("SIDE") or (900.0, 3200.0)
+# ROCK_PROPS: props whose stone is the cliffs' own rock (MI_PZ_rock), not the cut stone (MI_PZ_stone): the rock over the
+# portals of the mines cut into crags (it was a dark grey panel in a tan crag)
+ROCK_PROPS = ("SM_RD_CragLintel",)
+ROCK_MOSS = float(globals().get("ROCK_MOSS", 0.6))        # (MI_PZ_rock's MossAmount; 0.85 before phase 3: the lowland's bluffs and crags read grey-green, not the concept's tan)
 # FAR_GRASS: the grass of the lands round the map (MI_PZ_far_grass, this map's own: the shared MI_RD_far_grass was a flat
 # lime beside the map's deep green, most of all beyond the south-west and south-east corners, where open hills stand
 # beside the meadows). Read against the map's own meadows in the wide view at noon and at the golden hour.
@@ -121,7 +138,7 @@ def materials():
     mi = B["instance"]("MI_PZ_rock", block, LVL)
     mel.set_material_instance_texture_parameter_value(mi, "Tex", eal.load_asset(B["TEX"] + "/T_RD_stone"))
     mel.set_material_instance_texture_parameter_value(mi, "MossTex", eal.load_asset(B["TEX"] + "/T_RD_moss"))
-    for k, v in dict(MossAmount=0.85, MossTop=1.2, MossBase=0.05, MossDrip=6.0, EdgeDark=0.5, EdgeMid=0.8, Roughness=0.92).items():
+    for k, v in dict(MossAmount=ROCK_MOSS, MossTop=1.2, MossBase=0.05, MossDrip=6.0, EdgeDark=0.5, EdgeMid=0.8, Roughness=0.92).items():
         mel.set_material_instance_scalar_parameter_value(mi, k, v)
     mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(ROCK_TINT[0], ROCK_TINT[1], ROCK_TINT[2], 1.0))
     mel.set_material_instance_vector_parameter_value(mi, "MossTint", unreal.LinearColor(0.62, 0.72, 0.5, 1.0))
@@ -249,6 +266,10 @@ def ground_mi(own=False):
     mel.set_material_instance_scalar_parameter_value(mi, "Warm", 1.0)
     mel.set_material_instance_scalar_parameter_value(mi, "DryTufts", 0.14)
     mel.set_material_instance_scalar_parameter_value(mi, "TurfStep", TURF_STEP)
+    mel.set_material_instance_scalar_parameter_value(mi, "FlatNear", FLAT[0])
+    mel.set_material_instance_scalar_parameter_value(mi, "FlatFar", FLAT[1])
+    mel.set_material_instance_scalar_parameter_value(mi, "SideNear", SIDE[0])
+    mel.set_material_instance_scalar_parameter_value(mi, "SideFar", SIDE[1])
     pt = None if own else B["import_png"](os.path.join(SRC_RD, NAME, "T_HC_path.png"), LVL)
     if pt:
         pt.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
@@ -280,7 +301,14 @@ def leave_level():
         unreal.SystemLibrary.collect_garbage()
 
 
-PZ_PROPS = ["SM_RD_LongBridge", "SM_RD_PlankBridge"]      # (the kit's other props are in /Game/Redesign/Meshes already: Highcliff's builder imports them)
+# this map's own props (the kit's others are in /Game/Redesign/Meshes already: Highcliff's builder imports them). Phase 3:
+# the lead's (the plank bridge, player two's zig-zag pier and wharf), the peaks' (the long bridge, the snow: the two
+# snow caps' glbs are written by perazim_bake.py from the plan's heights, so this step runs AFTER every bake) and the
+# coast's eleven (pzassets_coast.PROPS: blossom trees, shore rocks, the quay's boardwalk, the crags' rock).
+PZ_PROPS = ["SM_RD_PlankBridge", "SM_RD_ZigPier", "SM_RD_Wharf",
+            "SM_RD_LongBridge", "SM_RD_PzSnow_A", "SM_RD_PzSnow_B", "SM_RD_PzSnowCap_W", "SM_RD_PzSnowCap_E",
+            "SM_RD_Blossom_A_Trunk", "SM_RD_Blossom_A_Leaves", "SM_RD_Blossom_B_Trunk", "SM_RD_Blossom_B_Leaves", "SM_RD_Blossom_C_Trunk", "SM_RD_Blossom_C_Leaves",
+            "SM_RD_SeaRock_A", "SM_RD_SeaRock_B", "SM_RD_SeaRock_C", "SM_RD_PierWalk", "SM_RD_CragLintel"]
 
 
 def props_step():
@@ -409,7 +437,7 @@ def level_step():
             continue
         if p.get("tags"):
             a.tags = [unreal.Name(t) for t in p["tags"]]
-        stone = eal.load_asset(LVL + "/MI_PZ_stone")
+        stone = eal.load_asset(LVL + ("/MI_PZ_rock" if p["mesh"] in ROCK_PROPS else "/MI_PZ_stone"))
         pc = a.static_mesh_component
         for i, slot in enumerate(pc.get_material_slot_names()):
             if str(slot) in ("RD_stone", "stone") and stone:

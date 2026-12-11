@@ -51,13 +51,47 @@ LONG_W = 4.4                                       # the long bridge's deck (m w
 PLANK_W = 3.6
 mir = None                                         # (no mirror: this map is not symmetric)
 
-PORTS = [HP.port(0, CO.PORT0["origin"], CO.PORT0["yaw"], CO.PORT0["flip"]), HP.port(1, CO.PORT1["origin"], CO.PORT1["yaw"], CO.PORT1["flip"])]
+# ---- player two's harbour (phase 3, the lead): the concept's ZIG-ZAG TIMBER PIER, walked over the water to the dock.
+#   root   a landing on the headland's east shore (ground at DOCK_Z, the harbour house on it);
+#   pier   three legs over the sea (SM_RD_ZigPier, pzassets.py: its plank deck is what a unit walks on, as a bridge's);
+#   quay   at the pier's end a timber wharf WHARF_B deep and as long as any quay (ground at DOCK_Z under SM_RD_Wharf's
+#          planks and piles): the game's harbour is that ground and SM_Dock on its sea edge, so ships dock and unload
+#          as on Highcliff, and Tools/ue/dress_harbours.py lays its finger piers and slips on it as on any quay.
+# The frame is highcliff_plan.port's (a along the wharf, b out to sea); only the depth and what stands where differ.
+WHARF_B = 7.0
+PIER_W = 4.4                                       # the pier's deck (m wide)
+PIER1 = dict(root=(28.0, -284.0, 44.0, -262.0), origin=(72.0, -300.0), yaw=90.0, flip=1.0, house=(36.0, -269.0),
+             pts=[(43.4, -279.0), (58.0, -287.0), (53.0, -302.0), (72.6, -311.0)])
+
+
+def port_pier(team, d):
+    origin, yaw, flip = d["origin"], d["yaw"], d["flip"]
+
+    def at(a, b):
+        dx, dy = HP.rot(flip * a, -b, yaw)
+        return (round(origin[0] + dx, 3), round(origin[1] + dy, 3))
+
+    def rect(a0, b0, a1, b1):
+        p, q = at(a0, b0), at(a1, b1)
+        return (min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1]))
+
+    turn = 180.0 if flip > 0 else 0.0
+    A0, A1 = HP.PORT_A
+    return dict(team=team, origin=origin, yaw=yaw, flip=flip, at=at, quay=rect(A0, 0.0, A1, WHARF_B), root=d["root"], pier=[tuple(p) for p in d["pts"]],
+                basin=rect(A0 - HP.PORT_SIDE, WHARF_B, A1 + HP.PORT_SIDE, WHARF_B + HP.PORT_REACH), dock=(at(10.0, WHARF_B), yaw), middle=at(-2.0, WHARF_B * 0.5),
+                things=[("SM_Port_Warehouse", d["house"][0], d["house"][1], yaw), ("SM_Port_Crane",) + at(A0 + 3.2, WHARF_B * 0.5) + (yaw + turn,)],
+                ship=at(10.0 - 0.625, WHARF_B + 16.525) + (yaw + turn,))
+
+
+PORTS = [HP.port(0, CO.PORT0["origin"], CO.PORT0["yaw"], CO.PORT0["flip"]), port_pier(1, PIER1)]
 PADS = {}
 PADS.update(PK.PADS)
 PADS.update(CO.PADS)
 for _pt in PORTS:
-    _q = _pt["quay"]
-    PADS["port%d" % _pt["team"]] = ((_q[0] + _q[2]) * 0.5, (_q[1] + _q[3]) * 0.5, (_q[2] - _q[0]) * 0.5, (_q[3] - _q[1]) * 0.5, DOCK_Z, 4.0)
+    for _k, _q in (("port%d", _pt["quay"]), ("root%d", _pt.get("root"))):
+        if _q:
+            PADS[_k % _pt["team"]] = ((_q[0] + _q[2]) * 0.5, (_q[1] + _q[3]) * 0.5, (_q[2] - _q[0]) * 0.5, (_q[3] - _q[1]) * 0.5, DOCK_Z, 4.0)
+BASIN_TAPER = 14.0                                 # a dredged basin's depth comes up to the sea's own bed over this (m), its edge wandering: no dark rectangle
 MINES = S.MINES
 REACH = dict(PK.REACH)
 REACH.update(CO.REACH)
@@ -208,13 +242,21 @@ def playable():
     sds = CO.sea_sdf(G)
     # (the harbours' quays are built out over the waterline: land within them)
     quay = np.zeros(X.shape, bool)
-    basin = np.zeros(X.shape, bool)
+    wharf = np.zeros(X.shape, bool)
+    basin = np.zeros(X.shape)
     for pt in PORTS:
-        q = pt["quay"]
+        q = pt.get("root") or pt["quay"]                 # (what is built out from the shore: a quay, or a pier's landing)
         inq = S.in_rect(X, Y, q)
         sds = np.where(inq, np.maximum(sds, 0.75 + np.minimum.reduce([X - q[0], q[2] - X, Y - q[1], q[3] - Y])), sds)
         quay |= inq
-        basin |= S.in_rect(X, Y, pt["basin"])
+        # the dredged basin: full depth before the quay's wall and to its ends (the slips at the quay's ends keep their
+        # depth), coming up to the sea's own bed over BASIN_TAPER beyond them and beyond its far side, the edge wandering
+        bq, qq = pt["basin"], pt["quay"]
+        alongx = (qq[2] - qq[0]) > (qq[3] - qq[1])        # (the quay runs east-west: the basin's ends are its west and east sides)
+        ends = np.minimum(X - bq[0], bq[2] - X) if alongx else np.minimum(Y - bq[1], bq[3] - Y)
+        far = np.maximum.reduce([bq[0] - X, X - bq[2], bq[1] - Y, Y - bq[3]])
+        wob = 10.0 * (noise(X, Y, 16.0, 951) - 0.5)
+        basin = np.maximum(basin, smooth(ends + BASIN_TAPER + wob, 0.0, BASIN_TAPER) * np.where(far > 0.0, 1.0 - smooth(far + wob, 0.0, BASIN_TAPER), 1.0))
     G["sds"] = sds
     NET = network()
     B = NET["bridges"]
@@ -255,11 +297,20 @@ def playable():
     h, beach = CO.shore(G, land)
     # ---- the land comes down to a quay as a strand, no steeper than CO.STRAND
     for pt in PORTS:
-        q = pt["quay"]
+        q = pt.get("root") or pt["quay"]
         dq = np.hypot(np.maximum.reduce([q[0] - X, X - q[2], 0.0 * X]), np.maximum.reduce([q[1] - Y, Y - q[3], 0.0 * Y]))
         cap = DOCK_Z + 0.05 + CO.STRAND * dq * (0.85 + 0.3 * noise(X, Y, 26.0, 937)) + 30.0 * smooth(dq, 34.0, 48.0)
         h = np.where((dq < 48.0) & (sds > 0.0) & (wp < 0.5), np.minimum(h, cap), h)
         beach = np.maximum(beach, 1.0 - smooth(dq, 14.0, 30.0))
+    # (a pier's wharf stands in the sea, off the shore: land from here on, after the shore was shaped without it)
+    for pt in PORTS:
+        if pt.get("root"):
+            q = pt["quay"]
+            inq = S.in_rect(X, Y, q)
+            sds = np.where(inq, np.maximum(sds, 0.75 + np.minimum.reduce([X - q[0], q[2] - X, Y - q[1], q[3] - Y])), sds)
+            quay |= inq
+            wharf |= inq
+    G["sds"] = sds
     sea = sds < 0.0
     # ---- rock in beds wherever the land is steeper than a hillside (cliffs between the shelves, the horns, the gorge,
     # the sea cliffs); never the level ground of a shelf or a spur's walked ground
@@ -407,7 +458,8 @@ def playable():
     h = np.where(sea, np.minimum(h, SEA - 0.25), h)
     still = sea
     dep = np.where(bed, np.round((water - h) / SLAB) * SLAB, 0.0)
-    dshore = ndimage.distance_transform_edt(bed) * CELL
+    # (the bed's shelving is the SHORE's: a wharf on piles out in the bay has no shallows round it)
+    dshore = np.where(bed, ndimage.distance_transform_edt(bed | wharf) * CELL, 0.0)
     run = 0.5 * len(SHORE_BED)
     dep = np.where(still & (dshore <= run + 1e-3), S.shore_depth(dshore), dep)
     dep = np.where(still & (dshore > run + 1e-3), np.maximum(dep, DEEP_MIN), dep)
@@ -416,7 +468,8 @@ def playable():
     # (a river's mouth at the sea's own level, and the sea within 12 m of it: deep from bank to bank)
     mouth = (bed & ~still & (water <= SEA + 0.01)) | (sea & (ndimage.distance_transform_edt(~(bed & ~still)) * CELL <= 12.0))
     dep = np.where(mouth, np.maximum(dep, DEEP_MIN), dep)
-    dep = np.where(sea & basin, np.maximum(dep, PORT_BASIN), dep)
+    dep = np.where(sea & (basin > 0.0), np.maximum(dep, np.round(PORT_BASIN * basin / SLAB) * SLAB), dep)
+    dep = np.where(sea & (ndimage.distance_transform_edt(~wharf) * CELL < 9.0), np.maximum(dep, DEEP_MIN), dep)      # (deep water under a wharf's piles)
     dep = np.where(bed & ~still & ~mouth & (dshore < 0.8), 0.25, dep)
     dep = np.where(bed & ~still & ~mouth & (dshore >= 0.8) & (dshore < 1.2), np.minimum(dep, 0.5), dep)
     dep = np.where(bed, np.maximum(dep, np.where(still, 0.125, 0.25)), dep)
@@ -426,7 +479,7 @@ def playable():
     print("playable: %.0f s" % (time.time() - t0))
     town = np.maximum(S.pad_weight(X, Y, *PADS["town1"][:4], 30.0), gauss(pk["flat"] * 1.0, 20.0))
     G.update(h=h, water=water, bed=bed, D=D, W=W, padz=padz, pads=pads, NET=NET, PL=PL, mines=mines, pathd=pathd, dwater=dwater, pads_w=pads_w, mine_mask=mine_mask,
-             town=town, sea=sea, barzone=barzone, wild=wild, walkway=walkway, quay=quay & ~bed, basin=basin & sea, ramp=np.zeros(X.shape, bool), beach=beach,
+             town=town, sea=sea, barzone=barzone, wild=wild, walkway=walkway, quay=quay & ~bed, wharf=wharf, basin=(basin > 0.5) & sea, ramp=np.zeros(X.shape, bool), beach=beach,
              shelf=pk["shelf"], spur=pk["spur"], flat=pk["flat"], wp=wp, wc=wc, river=river)
     return G
 
@@ -453,6 +506,12 @@ def walk(G, quiet=False):
         deck = b["d"] < b["width"] * 0.5 - 0.4
         h[deck] = b["z"]
         ok = ok | deck
+    for pt in PORTS:                                                     # (a pier's deck is walked over the sea, as a bridge's)
+        if pt.get("pier"):
+            d, _, _ = VP.polyline(G["X"], G["Y"], [(p[0], p[1], 0.0) for p in pt["pier"]])
+            deck = (d < PIER_W * 0.5 - 0.4) & G["bed"]
+            h[deck] = DOCK_Z
+            ok = ok | deck
     # (wading: a river's bed no deeper than the wading depth is walked; this map's units wade)
     wade = G["bed"] & ~G["sea"] & (G["water"] - G["h"] <= WADE_MAX + 1e-6)
     ok = ok | wade
@@ -607,6 +666,11 @@ def plan_picture(path, G, crop=None):
         col[dead] = col[dead] * 0.4 + np.float32((255, 40, 40)) * 0.6
     for b in G["NET"]["bridges"].values():
         col[b["d"] < b["width"] * 0.5] = (150, 96, 52)
+    for pt in PORTS:
+        if pt.get("pier"):
+            d, _, _ = VP.polyline(G["X"], G["Y"], [(p[0], p[1], 0.0) for p in pt["pier"]])
+            col[d < PIER_W * 0.5] = (150, 96, 52)
+            col[G["wharf"]] = (170, 116, 66)
     for (x, y, c) in [(S.START0[0], S.START0[1], (40, 200, 90)), (S.START1[0], S.START1[1], (230, 50, 50))] + [(m["pos"][0], m["pos"][1], (255, 60, 200)) for m in G["mines"].values()]:
         j, i = int((y + HALF) / CELL), int((x + HALF) / CELL)
         col[max(0, j - 5):j + 6, max(0, i - 5):i + 6] = c

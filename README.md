@@ -159,12 +159,18 @@ main*); this is the summary. `dev` and `main` only ever move by fast-forward: no
 The levels are chosen on the New Game screen (or M while the Esc menu is open: the next one round), in three tabs (the
 owner, 2026-12-09): **OLD MAPS** (the first generation, the Proving Grounds, Haven Sound), **NEW
 MAPS** (Lanternwick Vale, "a part of the new maps" though its water stays generation 0, then the second generation:
-Lanternwick Falls, Highcliff Reach) and **PREVIEWS** (levels to look at with a free
+Lanternwick Falls, Highcliff Reach, Baal-Perazim) and **PREVIEWS** (levels to look at with a free
 camera, no battle: see *Previews* below). Under the battle tabs New Game's **DEV MODE** switch (any battle map opened as
 a Test World, both sides at their most, and the dev tools: see *The battle > The Test Worlds*); the packaged game starts
 on the realm's title screen. The village (`L_VoxelVillage`) was removed on 2026-11-22, and so was the town (`L_Town`),
 which came back on 2026-12-09 as a preview, *The Island Village* (see *Previews*).
 
+- `L_Perazim`: **Baal-Perazim** (11 Dec 2026), the mountain island after the owner's marked picture, 720 m square, a
+  new-generation map: twin snow peaks (170 and 137 m) with a gorge between them and a long timber bridge over it, a head
+  fall and the great fall, a river winding to the west coast under four plank bridges, a north meadow and a bigger
+  south plain, a cherry-blossom peninsula, five gold mines. Player one starts on a mountain shelf at 36 m (curved
+  hillsides down, no ramps), player two on the south headland by the zig-zag pier, walked over the water to its wharf;
+  a harbour for each side (see `Docs/UE59/PERAZIM.md`).
 - `L_RealmV2`: **Realm v2**, the third and biggest battle map, an island 640 m square: a mountain 184 m high with the
   sea's arms round it, five gold mines, the ruins plateau, a port for each side (see *Realm v2*).
 - `L_RealmV3`: **Realm v3**, the fourth battle map, a compact island 512 m square: each castle on a plateau with

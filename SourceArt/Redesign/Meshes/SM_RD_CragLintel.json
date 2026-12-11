@@ -1,6 +1,6 @@
 {
  "name": "SM_RD_CragLintel",
- "quads": 264,
+ "quads": 460,
  "slots": [
   "stone"
  ],
@@ -8,7 +8,7 @@
  "bounds": [
   [
    -2.34,
-   -0.569,
+   -0.65,
    3.208
   ],
   [

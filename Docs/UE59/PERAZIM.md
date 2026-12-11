@@ -9,9 +9,11 @@ Level `/Game/Maps/L_Perazim`, map key `perazim` (Battle, MenuOrder 110, generati
 The name: Baal-Perazim, where David first beat the Philistines after he was made king (2 Samuel 5:20: "The LORD hath
 broken forth upon mine enemies before me, as the breach of waters"). The breach of waters is the map's great fall.
 
-The work is in three phases (`C:\Dev\SR-batch-1211\PERAZIM_BRIEF.md`): the lead roughs in the whole landform and the
-tooling (this document, phase 1), two region agents refine it in parallel (`peaks`, `coast`: **The contract** below),
-the lead integrates.
+The work was done in three phases (`C:\Dev\SR-batch-1211\PERAZIM_BRIEF.md`): the lead roughed in the whole landform
+and the tooling (phase 1), two region agents refined it in parallel (`peaks`, `coast`: **The contract** below), the
+lead integrated it. **The map as it stands is "Phase 3: the map as handed over"**; the sections before it are the plan,
+the contract and the regions' own reports, kept as they were written (where phase 3 changed a thing, that section says
+so).
 
 ## The owner's brief, in short
 
@@ -77,7 +79,7 @@ every 14 m): `perazim_coast.COAST`.
 | Mine 4, the cherry-blossom peninsula | (-172, -98), in the peninsula's rock knoll |
 | Mine 5, above-left of the red circle | (-86, -178), in the east end of the wooded ridge |
 | The red circle: player two | the south headland, 7 m, the castle at (-36, -238) |
-| The pier at the south | player two's quay at (30..46, -304..-252), its pier running east into the bay |
+| The pier at the south | player two's zig-zag pier (phase 3): a landing on the headland's east shore (28..44, -284..-262), three legs of timber deck over the water to a wharf at (72..79, -328..-276), the game's dock and slips on the wharf's east side |
 | (not in the picture) player one's harbour | the quay on the meadow's north-west shore, (-194..-142, 52..68), its pier running north, by the sea stack at (-190, 162) |
 
 ## How the land is made (the answer to "no staircases, no straight ramps")
@@ -118,7 +120,7 @@ every 14 m): `perazim_coast.COAST`.
 | The peaks | `Tools/redesign/perazim_peaks.py` | shelves, spurs, the mountainside, the horns, the gorge and the stream, tracks; `props`, `ecology` |
 | The coast | `Tools/redesign/perazim_coast.py` | the outline, beaches, stacks, the relief, the river's reaches, the plank bridges, the harbours, tracks; `props`, `ecology` |
 | The plan | `Tools/redesign/perazim_plan.py` | puts the regions together; rock, mines, water and beds, bridges, quays, slabs; the walk check; `--walk` writes `SourceArt/Redesign/Perazim/Previews/perazim_plan.png` and `perazim_oblique.png` |
-| The props | `Tools/redesign/pzassets.py [--preview]` | `SM_RD_LongBridge`, `SM_RD_PlankBridge` (first builds) |
+| The props | `Tools/redesign/pzassets.py`, `pzassets_peaks.py`, `pzassets_coast.py` `[--preview]` | the lead's `SM_RD_PlankBridge`, `SM_RD_ZigPier`, `SM_RD_Wharf`; the peaks' long bridge and snow; the coast's blossom trees, shore rocks, boardwalk and lintel |
 | The bake | `Tools/redesign/perazim_bake.py` | the ground's layers, the facing, the dressing, trees, snow, props' places, the layout, the water's quads |
 | The level | `Tools/redesign/build_perazim.py` in the editor | STEPS `materials`, `props`, `meshes`, `terrain`, `level`, `forest` |
 | The water | `Tools/ue59/water2_sheet.py`, `water2_plan.py`, `water2_bodies.py` with `perazim` | the Water System's bodies (generation 2) |
@@ -127,8 +129,9 @@ every 14 m): `perazim_coast.COAST`.
 Rebuild everything (an editor open on the project with a private inbox, `COMMON_BRIEF.md`):
 
 ```sh
-Tools/.venv/Scripts/python.exe Tools/redesign/pzassets.py
-Tools/.venv/Scripts/python.exe Tools/redesign/perazim_bake.py
+Tools/.venv/Scripts/python.exe Tools/redesign/pzassets.py           # (and pzassets_peaks.py, pzassets_coast.py when a prop of theirs changes)
+Tools/.venv/Scripts/python.exe Tools/redesign/perazim_bake.py       # (it writes the two snow caps' glbs too: the editor's `props` step comes after it)
+Tools/.venv/Scripts/python.exe Tools/ue59/water2_sheet.py perazim
 python Tools/ue_py.py -c "exec(open(r'C:/Dev/SRW-ue59/Tools/redesign/build_perazim.py', encoding='utf-8').read())" 7200
 python Tools/ue_py.py Tools/ue/dress_harbours.py                    # (the level open; a call of its own)
 Tools/.venv/Scripts/python.exe Tools/ue59/water2_plan.py perazim
@@ -206,6 +209,149 @@ python Tools/ue_py.py -c "MAP='perazim'; BAKE=True; exec(open(r'C:/Dev/SRW-ue59/
    `/Engine/Maps/Entry` and closed between steps (`COMMON_BRIEF.md`).
 
 SHARED BASE READY: 75cf73d9
+
+PERAZIM FINAL: (the next commit names it)
+
+## Phase 3: the map as handed over (the lead, 11 Dec 2026)
+
+`L_Perazim` is now the real map: both regions' work in one bake and one level, the leftovers finished, the audit and
+the smoke checks done. The judging pictures are in `SourceArt/Redesign/Perazim/Previews/final/` (the list is below).
+
+### Integration (the brief's seven steps)
+
+| | Step | What was done | Where |
+|---|---|---|---|
+| 1 | The peaks' props | `SM_RD_LongBridge` is out of `pzassets.KINDS` (the first build is kept in the file for reference only); the bake imports `pzassets_peaks` so the kit knows the bridge on its stone piers. The four snow meshes are in `PZ_PROPS`; the `props` step is in the default steps and so runs after every bake | `pzassets.py`, `perazim_bake.py`, `build_perazim.py` |
+| 2 | The rock's colour | `ROCK_TINT` default `(0.60, 0.46, 0.30)`. And `MI_PZ_rock`'s `MossAmount` 0.6 (`ROCK_MOSS`; it was 0.85): with the tan rock the lowland's bluffs and crags still read grey-green, from the moss on every block's top | `build_perazim.py` |
+| 3 | The coast's props | The eleven names are in `PZ_PROPS`. `SM_RD_CragLintel` now takes the cliffs' own rock (`ROCK_PROPS`: `MI_PZ_rock`, its blocks tinted and mossed as the facing beside it): it was a dark grey panel over the portals of mines 4 and 5 | `build_perazim.py`, `pzassets_coast.py` |
+| 4 | The hooks | **Kept as wrappers** (`perazim_peaks._wrap_layers`, `perazim_coast._hook`): the two regions were judged with exactly these, they wrap in a fixed order (peaks first, then coast, each on its own side of the seam), and folding them in changes no pixel. One thing was folded the other way: the peaks' `want / stand` (more cover asked for where the bake would take it off again) is gone, because the bake itself now lets a tree stand on level ground by a wall (below) | `perazim_bake.ecology`, `perazim_peaks.ecology` |
+| 5 | Water and harbours | The untagged bake, `build_perazim.py` with all six steps, `dress_harbours.py`, `water2_plan.py`, `water2_sheet.py`, `water2_bodies.py`: `C:\Dev\SR-batch-1211\lead_work\build.sh` is the whole sequence | |
+| 6 | `MI_Val2_water`, `MI_Val2_water_far` | Put back to HEAD after every editor run; not in any commit | |
+| 7 | The path layer is sand | The mountains' tracks and yards are moved to the dirt layer too (`tracks_earth`), as the coast's are: earth tracks on the shelves, no ribbon of beach sand | `perazim_bake.py` |
+
+### The leftovers
+
+1. **Player two's zig-zag pier, walked over the water** (`perazim_plan.PIER1`, `port_pier`; `pzassets.py`
+   `SM_RD_ZigPier`, `SM_RD_Wharf`). The 52 x 16 m sand quay is gone. In its place:
+   - a **landing** on the headland's east shore (16 x 22 m at 1 m, the harbour house on it, a sea wall of piles);
+   - the **pier**: three legs of plank deck 4.4 m wide on pile bents, (43, -279) to (58, -287) to (53, -302) to
+     (73, -311), 54 m, a square landing over each corner, the piles standing up past the deck as mooring posts, no
+     rail. Its deck is collision and is what a unit walks on, over open water (no ground under it: the grid takes any
+     walkable surface, as it does a bridge's deck; it needs no `Name:Bridge` tag, which would make the enemy's AI count
+     it as a crossing);
+   - the **wharf** at its end, 52 x 7 m, running north to south 28 m off the shore: this one IS ground (at 1 m, tagged
+     `Ground` as all terrain), under a finger of planks, with sheet planking, piles and a fender beam round it. That
+     is the design's one compromise and its reason: the game's harbour (`SM_Dock`, `Team:1`) and
+     `Tools/ue/dress_harbours.py` (which lays the finger piers and the slips' marks only on `Ground` at the dock's
+     height) work on it exactly as on Highcliff's quay. `dress_harbours.py` laid two finger piers and **three slips**
+     on it. The sea's bed does not shelve up to the wharf (the bed's shallows are the shore's only), and the water
+     round its piles is deep.
+   - The plan's walk takes the pier's deck as a bridge's (`perazim_plan.walk`); the plan's picture draws it.
+   - Five rocks of the coast's `STACKS` stood in the two harbours' water (three in player one's basin, where a ship
+     lines up for a slip; two where the wharf and its lanes now are): moved.
+2. **The tunnel roofs** (`perazim_bake.tunnel_roofs`): rows of chipped blocks of the facing's own stone, mossed, their
+   tops uneven, in place of the dark `quarry_back` slabs with a top of the ground's material. All five mines. With the
+   lintel's rock (above) no portal has a dark or a pale panel over it.
+3. **The dredged basins** (`perazim_plan.playable`, `BASIN_TAPER` 14 m): full depth before the quay's wall and to its
+   ends, then coming up to the sea's own bed over 14 m beyond the ends and the far side, the edge wandering 5 m either
+   way. Player two's basin is out in deep water now and does not show at all; player one's reads as the bay's own
+   deep.
+4. **The foot ditch** (`perazim_shared.strata`): no column of a face within 2 m of lower ground that no rock stands in
+   is taken down under that ground.
+5. **The peaks' small items:**
+   - rock over the tunnel roofs: 2 above;
+   - bare faces by a bridge: only the long bridge keeps 4 m (behind its stone abutments); by a plank bridge the rock
+     stands up to 0.9 m beside the deck (`facing_all`);
+   - trees by a tall wall: north of the seam a tree stands wherever the ground itself is level over 3 m
+     (`perazim_bake.ecology`), so the ledges under 5 m wide carry pines.
+6. **Optional, not done:** a second cascade beside the great fall (the plan's reaches are one chain, `ORDER`; a
+   second stream is a second network), and taller drops on the river below the gate (the river's gate at 8.0 m is the
+   contract's; `HP.step_bed` allows a fall of half a metre every 30 m). The head fall between the peaks (11.9 m) and
+   the great fall (12.4 m) stand.
+7. **Natural traversal** (the owner's main point). Looked at from eye level and from the RTS views
+   (`final/eye_spur.jpg`, `eye_ascent.jpg`, `west_spurs.jpg`, `rts_home.jpg`). The spurs are curved hillsides with
+   eased profiles and no parallel walls (phase 2), but from 40 to 120 m every quarter-slab tread was hatched with its
+   riser: the riser's face was lit as a wall and drawn a fifth darker than the turf. A material treatment, on this
+   map's own instance only (`build_perazim.py` `FLAT`, `SIDE`: `MI_Perazim_Ground`'s `FlatNear / FlatFar` 7 / 28 m for
+   the material's 40 / 120, `SideNear / SideFar` 9 / 32 m for 220 / 420): a riser is a little wall only close by and
+   is the turf of its own column from about 30 m. **From every RTS view and from 30 m on foot a hillside is now one
+   smooth green slope** (`west_spurs.jpg` beside `phase2_peaks/west_spurs.jpg`). Within about 10 m on foot the
+   treads are still blocks an eighth of a metre high: the game's block world, and the path grid's 50 cm columns;
+   finer steps were not tried.
+8. **The sky** (phase 1's note 13): the Redesign look's block cloud shadows (8 m texels) lay on the open meadows as
+   hard rectangles of shade from the overview. This level's own numbers (`LOOK`: `RdCloudShade` 0.2,
+   `RdCloudShadeLow` 0.12, on its sun's tags) make them faint; no other map changes.
+
+### Decisions (the lead's, phase 3)
+
+1. **The wharf is ground, the pier is not** (leftover 1): the harbour's code and tools are untouched and proven; only
+   the walk to it is new.
+2. **The harbour house stands on the landing**, 43 m from the dock (the game takes a house within 80 m); the crane at
+   the wharf's south end.
+3. **The hooks stay wrappers** (integration 4).
+4. **The peaks' heights stay 169.5 and 136.5 m** (the peaks' decision 2: the sea cliffs' envelope). Stormcrag's top is
+   180 m over its plain; these are 160 and 127 m over this one, the west the taller by 33 m. Higher needs the massif's
+   coast moved north, which moves the whole outline.
+5. **One snow**: the bake's slabs under the peaks' mantle are kept (the patches below the cap's edge).
+6. **The far overview's pictures** (`concept`, `south_half`) are taken with `r.Nanite.MaxPixelsPerEdge 0.25`: from a
+   kilometre the 80 m ground chunks' seams show as dark hairlines at Nanite's coarsest levels (as on the other new
+   maps: `MAP_REFRESH.md`, open point 8). They are thinner with it, not gone; the game's own cameras do not show them
+   but for the farthest zoom.
+
+### Checked in the game (the final build)
+
+- **Routes** (`vl.Path`, 18): all found. From player one: mines 160 / 202 / 217 / 396 / 488 m, own quay 259 m, the
+  other's wharf 690 m, the middle 341 m, the other start 543 m. From player two: 587 / 583 / 337 / 202 / 71 m, the
+  other's quay 328 m, own wharf 151 m (over the pier), the middle 265 m.
+- **Bridges** (`vl.Bridges`): 5 of 5 a way over (the long bridge 70.1 m walked for 68.6 m).
+- **Units ordered** (`vl.Spawn`, `vl.Order`): five swordsmen from the west gate (9.5 m) and the five of the home
+  garrison ran to the long bridge's west end on the home shelf (36 m) by the west spur, the bench and the descent
+  spur: all ten there in under two minutes; then over the long bridge to the landing shelf: all ten across.
+- **Ships**: five slips (two at player one's quay, three at the wharf). The player's troop ship took five archers
+  aboard at its own quay, left its slip, sailed out, docked in its slip again and unloaded: 5 of 5 landed. Put off
+  the wharf it docked in slip 3 and unloaded: 5 of 5 landed on the wharf, and they walked the zig-zag pier to the
+  landing in under half a minute (`final/smoke_ship_s_docked.jpg`, `smoke_pier_walk.jpg`).
+- **The camera**: the game's overview camera over ten points on and beside the peaks, at its nearest and its farthest
+  zoom (`vl.Look`, `vl.Cam.Log 1`). It is never inside a mountain: the camera ground holds it 1.5 m over the terrain
+  under it (the log: "lifted ... cm"). At the nearest zoom on a horn it looks at a rock wall from a metre and a
+  half; that is the zoom's reach, not a fault of the map.
+- **The detail audit**: 329 props seated, none over a drop of more than 2 cm; eye-level pictures of every structure
+  type (`eye_bridge`, `eye_plank`, `eye_pier`, `eye_wharf`, `eye_mine`, `eye_mine4`, and the mines from above); no
+  ground texture smeared on a riser (a riser past 32 m is its column's own top texel, under a pixel wide).
+- **The picture and the table**: `T_MapThumb_perazim` taken again and imported (`Tools/windows/map_thumbnails.ps1
+  -Maps perazim`).
+- Not done here: the Shipping build (the coordinator's), any play against the AI.
+
+### The judging pictures (`SourceArt/Redesign/Perazim/Previews/final/`, noon)
+
+`concept` (as the owner's picture is seen), `south_half`; `rts_home`, `rts_south` (the 300 m RTS view of each base),
+`rts_plain`, `rts_meadow`, `rts_east`; `peaks`, `bridge`, `gorge`, `eye_bridge`, `falls`, `falls_wide`, `headfall`;
+`pier`, `pier_high`, `eye_pier`, `eye_wharf`, `harbour_w`; `eye_spur`, `eye_ascent`, `west_spurs` (the spurs);
+`mine1`, `mine2`, `mine4`, `mine5`, `eye_mine`, `eye_mine4`; `river`, `cascades`, `eye_plank`, `peninsula`, `cove`,
+`stack`, `east_side`, `north_west`, `eye_blossom`, `eye_beach`, `eye_meadow`; and the smoke checks' own
+(`smoke_*`). They are `Tools/map_refresh_shots.py`'s `perazim` views (`Tools/map_refresh_probe.py perazim
+<script>`).
+
+### Where the map still differs from the concept
+
+| | What | Why |
+|---|---|---|
+| 1 | The peaks are 170 and 137 m; the brief's scale is Stormcrag's 180 m | decision 4 |
+| 2 | One great fall and a head fall; the picture has a second cascade beside the great fall and stepped pools below it | leftover 6 |
+| 3 | The dock at the pier's end runs north to south with the game's finger piers; the picture's runs east with posts | ships line up from the open bay in the east; the harbour is the game's |
+| 4 | Player one has a harbour (the west beach); the picture has none | the brief's default, an open question |
+| 5 | The lowland's rock is still greener than the picture's tan (moss on the blocks' tops) | the redesign's rock; `ROCK_MOSS` is the lever |
+| 6 | On foot, within 10 m, a hillside's treads are blocks | leftover 7 |
+| 7 | From a kilometre the ground chunks' seams are hairlines | decision 6 |
+
+### What to try (the owner)
+
+1. New Game, NEW MAPS, Baal-Perazim. From the home shelf walk troops down the west spur to the meadow and back up;
+   look at the spurs from the RTS camera and on foot (V).
+2. Send troops over the long bridge to mine 2; look down at the head fall from it.
+3. Buy a troop ship at the west quay, sail round to the south, dock at the wharf, unload, and walk the zig-zag pier.
+4. Play player two's side of it: the pier from the landing to the ships.
+5. Zoom right in on the peaks and pan to the map's north edge.
 
 ## Peaks: status
 

@@ -173,6 +173,12 @@ def strata(h, X, Y, rock, step=(2.0, 4.5), seed=71, wander=2.5):
         i = np.clip(np.searchsorted(cuts, f[m], side="right") - 1, 0, len(cuts) - 1)
         out[m] = (kk + cuts[i]) * period
     hq = out - n
+    # the foot of a face (phase 3; the coast's open point 5): a column of the face beside lower ground that no rock stands
+    # in (sand, turf) was taken down to the bed UNDER that ground: a ditch one column wide and up to 0.75 m deep at the
+    # foot of every bluff, a shadow line. No column within 2 m of such ground goes under it.
+    base = np.where(rock < 0.02, h, np.inf)
+    foot = ndimage.minimum_filter(base, 9, mode="nearest")
+    hq = np.where(np.isfinite(foot) & (foot <= h), np.maximum(hq, foot), hq)
     return h + rock * (hq - h)
 
 

@@ -6,6 +6,8 @@
   SM_RD_LongBridge     the long timber bridge over the gorge (perazim_shared.LONG_BRIDGE: 52.5 m): a plank deck on two
                        stringers, trestle bents with braces standing down into the gorge, post-and-rail sides
   SM_RD_PlankBridge    a plank bridge over the river (12.5 m; scaled a little along its length to each crossing)
+  SM_RD_ZigPier        player two's zig-zag pier over the sea (phase 3; perazim_plan.PIER1): a walked plank deck on piles
+  SM_RD_Wharf          the timber wharf at its end: planks, sheet planking, piles (dressing over the wharf's ground)
 Length along X, origin the deck's middle on its top (as hcassets' bridges). Collision = their faces (the deck is walked
 on), a blocker along each side. A FIRST BUILD (phase 1, the lead): the `peaks` agent owns the long bridge from here, the
 `coast` agent the plank bridge.
@@ -91,7 +93,148 @@ def build_plank_bridge():
     return timber_bridge("SM_RD_PlankBridge", L, PLANK_W, 813, [-L * 0.5 + 1.2, -1.9, 1.9, L * 0.5 - 1.2], [2.2, 3.2, 3.2, 2.2], rail=0.95)
 
 
-KINDS = {"SM_RD_LongBridge": (build_long_bridge, "complex"), "SM_RD_PlankBridge": (build_plank_bridge, "complex")}
+# ---- player two's harbour (phase 3): the concept's zig-zag pier, walked over the water, and the wharf at its end
+# (perazim_plan.PIER1; Docs/UE59/PERAZIM.md, "Phase 3")
+PIER_TOP = 0.10                                             # the pier's deck over DOCK_Z (the landing's and the wharf's ground)
+
+
+def _planks(m, r, p0, u, L, W, top, a0=0.0, thick=0.07, skip=()):
+    """Planks across a walk from p0 along u (unit, 2) for L metres, W wide, their tops at `top`."""
+    yaw = math.degrees(math.atan2(u[1], u[0]))
+    x = a0
+    while x < L - 0.02:
+        pw = min(float(r.choice([0.28, 0.32, 0.36, 0.42])), L - x)
+        c = p0 + u * (x + pw * 0.5)
+        m.box((c[0], c[1], top - thick * 0.5 + float(r.uniform(-0.005, 0.005))), (pw - 0.016, W + float(r.uniform(-0.08, 0.08)), thick), "wood", R=rot_z(yaw),
+              tint=wood_tint(r, 0.9, 0.1), grain=True, ground=1.0, skip=skip)
+        x += pw
+
+
+def _pile(m, r, x, y, top, foot=-6.0, w=0.32, rope=False):
+    m.box((x, y, (top + foot) * 0.5), (w, w, top - foot), "wood", R=rot_z(float(r.uniform(0, 25))), tint=wood_tint(r, 0.7, 0.08), grain=True, ground=0.75, top="wood_end")
+    if rope:
+        m.box((x, y, top - 0.2), (w + 0.05, w + 0.05, 0.07), "rope", ground=1.0, edges=False)
+
+
+def build_zigpier():
+    """The zig-zag pier: three legs of plank deck PIER_W wide on pile bents (two piles a bent, standing up past the
+    deck as mooring posts, a cap beam and two stringers under it), a square landing over each corner, a kerb beam along
+    each edge (no rail: the concept's has none, and a rail's posts would take the deck's edge cells from the grid).
+    Origin: the pier's first point on the landing's edge, z 0 = DOCK_Z; +X east, +Y north (placed unturned).
+    Collision = its faces: the deck is what a unit walks on over the sea."""
+    import perazim_plan as P
+    m = Mesh("SM_RD_ZigPier", seed=971)
+    r = np.random.default_rng(971)
+    pts = [np.array(p, np.float64) - np.array(P.PIER1["pts"][0]) for p in P.PIER1["pts"]]
+    W, hw = P.PIER_W, P.PIER_W * 0.5
+    for k, (p0, p1) in enumerate(zip(pts[:-1], pts[1:])):
+        d = p1 - p0
+        L = float(np.linalg.norm(d))
+        u = d / L
+        n = np.array([-u[1], u[0]])
+        top = PIER_TOP + 0.012 * (k % 2)                    # (two legs never lie in one plane where they cross at a corner)
+        _planks(m, r, p0, u, L, W - 0.3, top)
+        for s in (-1, 1):
+            a0, a1 = p0 + n * s * (hw - 0.8), p1 + n * s * (hw - 0.8)
+            beam(m, (a0[0], a0[1], top - 0.22), (a1[0], a1[1], top - 0.22), 0.26, 0.3, tint=wood_tint(r, 0.66, 0.05))
+            # (the kerb stops short of a corner's landing: nothing lies across the walk there)
+            t0, t1 = ((W + 1.5) * 0.5 + 0.15 if k > 0 else 0.0), ((W + 1.5) * 0.5 + 0.15 if k + 2 < len(pts) else 0.0)
+            a0, a1 = p0 + u * t0 + n * s * (hw - 0.1), p1 - u * t1 + n * s * (hw - 0.1)
+            beam(m, (a0[0], a0[1], top + 0.03), (a1[0], a1[1], top + 0.03), 0.2, 0.2, tint=wood_tint(r, 0.78, 0.05))
+        nb = max(2, int(round(L / 3.6)))
+        for i in range(nb + 1):
+            t = (i + (0.0 if 0 < i < nb else (0.35 if i == 0 else -0.35))) / nb
+            c = p0 + d * min(max(t, 0.06), 0.94)
+            if (k > 0 and i == 0) or (k + 2 < len(pts) and i == nb):
+                continue                                     # (the corners have their own four piles)
+            for s in (-1, 1):
+                q = c + n * s * (hw + 0.14)
+                _pile(m, r, q[0], q[1], top + float(r.uniform(0.5, 1.05)), rope=r.random() < 0.35)
+            a0, a1 = c - n * (hw + 0.4), c + n * (hw + 0.4)
+            beam(m, (a0[0], a0[1], top - 0.5), (a1[0], a1[1], top - 0.5), 0.26, 0.28, tint=wood_tint(r, 0.64, 0.05))
+            if i % 2 == 0:                                   # (a cross brace under every other bent)
+                beam(m, (a0[0], a0[1], top - 0.7), (a1[0], a1[1], top - 2.3), 0.12, 0.18, tint=wood_tint(r, 0.62, 0.05))
+    # the corners: a square landing of planks a finger over both legs, a pile at each of its corners
+    for k in range(1, len(pts) - 1):
+        d0, d1 = pts[k] - pts[k - 1], pts[k + 1] - pts[k]
+        b = d0 / np.linalg.norm(d0) + d1 / np.linalg.norm(d1)
+        b = b / np.linalg.norm(b)
+        nb_ = np.array([-b[1], b[0]])
+        side = W + 1.5
+        top = PIER_TOP + 0.03
+        _planks(m, r, pts[k] - b * side * 0.5, b, side, side, top, thick=0.06)
+        for (sa, sb) in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+            q = pts[k] + b * sa * (side * 0.5 + 0.1) + nb_ * sb * (side * 0.5 + 0.1)
+            _pile(m, r, q[0], q[1], top + float(r.uniform(0.7, 1.2)), rope=True)
+        for sb in (-1, 1):
+            a0, a1 = pts[k] - b * side * 0.5 + nb_ * sb * (side * 0.5 - 0.3), pts[k] + b * side * 0.5 + nb_ * sb * (side * 0.5 - 0.3)
+            beam(m, (a0[0], a0[1], top - 0.3), (a1[0], a1[1], top - 0.3), 0.26, 0.3, tint=wood_tint(r, 0.64, 0.05))
+    # the landing's sea wall (its east side, either side of the pier's root): piles and a fender beam
+    rt = P.PIER1["root"]
+    o = np.array(P.PIER1["pts"][0])
+    xw = rt[2] + 0.2 - o[0]
+    y = rt[1] + 0.5
+    while y < rt[3]:
+        if abs(y - o[1]) > hw + 1.2:
+            _pile(m, r, xw, y - o[1], float(r.uniform(0.45, 1.0)), foot=-3.0, rope=r.random() < 0.3)
+        y += float(r.uniform(2.1, 2.9))
+    for (y0, y1) in ((rt[1], o[1] - hw - 0.6), (o[1] + hw + 0.6, rt[3])):
+        beam(m, (xw - 0.04, y0 - o[1], -0.14), (xw - 0.04, y1 - o[1], -0.14), 0.2, 0.26, tint=wood_tint(r, 0.7, 0.05))
+        beam(m, (xw - 0.06, y0 - o[1], -0.7), (xw - 0.06, y1 - o[1], -0.7), 0.16, 0.5, tint=wood_tint(r, 0.6, 0.05))
+    return m
+
+
+WHARF_FINGERS = (10.0 - 14.9, 10.0 + 14.9, 10.0 - 27.1)    # (where Tools/ue/dress_harbours.py may lay a finger pier: no pile there)
+WHARF_ROOT = (4.0, 16.0)                                    # the stretch of the sea side that the T pier's root takes
+
+
+def build_wharf():
+    """The wharf at the pier's end: planks over the wharf's ground (a finger thick: units walk the ground under them,
+    so the game's harbour, which is that ground, is as on any quay), and round it the timber that makes it a wharf and
+    not a mole: sheet planking down into the water, piles standing up past the deck, a fender beam. In the harbour's
+    frame (a along the wharf = +X, b out to sea = -Y), its origin the middle of the landward side, z 0 = DOCK_Z. No
+    collision."""
+    import perazim_plan as P
+    m = Mesh("SM_RD_Wharf", seed=973)
+    r = np.random.default_rng(973)
+    A0, A1 = P.HP.PORT_A
+    Bd = P.WHARF_B
+    # (the planks lie across the wharf, but for the strip along its sea edge where the harbour's own boardwalk is laid)
+    _planks(m, r, np.array([A0 - 0.12, -(Bd - 2.1) * 0.5 + 0.1]), np.array([1.0, 0.0]), A1 - A0 + 0.24, Bd - 2.1 + 0.3, 0.035, skip=("-z",))
+    _planks(m, r, np.array([A0 - 0.12, -(Bd - 1.05)]), np.array([1.0, 0.0]), A1 - A0 + 0.24, 2.1 + 0.3, 0.03, skip=("-z",))
+    join = (P.PIER1["pts"][-1][1] - P.PIER1["origin"][1]) * P.PIER1["flip"]        # (a of the pier's end on the landward side)
+    sides = (((A0, 0.0), (A1, 0.0), (0.0, 1.0), lambda a: abs(a - join) < P.PIER_W * 0.5 + 0.9),                # landward (mesh +Y is landward)
+             ((A0, -Bd), (A1, -Bd), (0.0, -1.0), lambda a: WHARF_ROOT[0] - 0.5 < a < WHARF_ROOT[1] + 0.5 or any(abs(a - f) < 3.2 for f in WHARF_FINGERS)),
+             ((A0, 0.0), (A0, -Bd), (-1.0, 0.0), lambda a: False), ((A1, 0.0), (A1, -Bd), (1.0, 0.0), lambda a: False))
+    for (p0, p1, nrm, skip) in sides:
+        p0, p1, nrm = np.array(p0), np.array(p1), np.array(nrm)
+        L = float(np.linalg.norm(p1 - p0))
+        u = (p1 - p0) / L
+        # sheet planking in three courses, a hand outside the ground's own face
+        for (z0, z1, t) in ((-0.62, 0.02, 0.74), (-1.25, -0.62, 0.66), (-2.4, -1.25, 0.58)):
+            x = -0.1
+            while x < L + 0.1:
+                seg = min(float(r.uniform(2.4, 4.2)), L + 0.1 - x)
+                a, b = p0 + u * x + nrm * 0.09, p0 + u * (x + seg) + nrm * 0.09
+                beam(m, (a[0], a[1], (z0 + z1) * 0.5), (b[0], b[1], (z0 + z1) * 0.5), 0.1, z1 - z0 - 0.012, tint=wood_tint(r, t, 0.07), ground=0.9)
+                x += seg
+        a, b = p0 + nrm * 0.2 - u * 0.2, p1 + nrm * 0.2 + u * 0.2
+        beam(m, (a[0], a[1], -0.2), (b[0], b[1], -0.2), 0.18, 0.24, tint=wood_tint(r, 0.74, 0.05))
+        x = 0.5
+        while x < L:
+            along = (p0 + u * x)[0] if abs(u[0]) > 0.5 else None
+            if along is None or not skip(along):
+                q = p0 + u * x + nrm * 0.3
+                _pile(m, r, q[0], q[1], float(r.uniform(0.3, 0.95)), rope=r.random() < 0.3)
+            x += float(r.uniform(2.1, 2.9))
+    for (a, b) in ((A0, 0.0), (A1, 0.0), (A0, -Bd), (A1, -Bd)):                    # (a stout pile at each corner)
+        _pile(m, r, a + (0.3 if a > 0 else -0.3), b + (0.3 if b == 0.0 else -0.3), float(r.uniform(0.9, 1.2)), w=0.4, rope=True)
+    return m
+
+
+KINDS = {"SM_RD_PlankBridge": (build_plank_bridge, "complex"), "SM_RD_ZigPier": (build_zigpier, "complex"), "SM_RD_Wharf": (build_wharf, "none")}
+# (phase 3: SM_RD_LongBridge is pzassets_peaks.py's, the trestle bridge on stone piers; build_long_bridge above is phase 1's first build, kept for reference)
+PROPS = sorted(KINDS)
 A.KINDS.update(KINDS)                                       # (rdassets.get() knows them too)
 
 

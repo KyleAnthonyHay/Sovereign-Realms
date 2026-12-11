@@ -658,6 +658,7 @@ def ecology(G, E):
     drop3 = ndimage.maximum_filter(h, 3) - ndimage.minimum_filter(h, 3)
     stand = (1.0 - smooth(np.hypot(gx, gy), 0.5, 1.2)) * (1.0 - smooth(drop3, 0.5, 1.2))
     level = (ndimage.maximum_filter(h, 7) - ndimage.minimum_filter(h, 7)) <= 0.6
-    want = np.where(level, want / np.maximum(stand, 0.06), want)
+    # (phase 3, the lead: the bake itself now lets a tree stand wherever the ground is level over 3 m north of the seam,
+    # perazim_bake.ecology; the cover asked for is no longer raised here: `want / stand` on those cells)
     E["trees"] = np.where(north, want, E["trees"])
     E["cold"] = np.where(north, np.maximum(E["cold"], 0.82 + 0.18 * smooth(h, 30.0, 44.0)), E["cold"])

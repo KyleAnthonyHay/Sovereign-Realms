@@ -196,11 +196,11 @@ def build_craglintel():
     W, z0, z1 = LINTEL
     x = -W * 0.5
     while x < W * 0.5 - 0.05:
-        cw = min(float(r.choice([0.75, 0.875, 1.0, 1.25, 1.5])), W * 0.5 - x)
+        cw = min(float(r.choice([0.625, 0.75, 0.875, 1.0, 1.25])), W * 0.5 - x)
         if W * 0.5 - (x + cw) < 0.4:
             cw = W * 0.5 - x
-        out = float(r.choice([0.04, 0.1, 0.16, 0.24, 0.32]))
-        tint0 = stone_tint(r, 0.5, 0.05, 0.02)
+        out = float(r.choice([0.04, 0.1, 0.18, 0.28, 0.4]))
+        tint0 = stone_tint(r, 0.84, 0.08, 0.035)        # (phase 3: the cliffs' own rock, MI_PZ_rock; build_perazim.py gives the lintel that material)
         z = z0
         while z < z1 - 1e-6:
             bh = float(r.choice([0.75, 1.0, 1.25, 1.5, 2.0]))
@@ -208,7 +208,7 @@ def build_craglintel():
                 bh = z1 - z
             top = z + bh >= z1 - 1e-6
             o = out + float(r.uniform(-0.05, 0.05))
-            moss = float(np.clip(0.08 + (0.45 if top else 0.0) + r.uniform(-0.05, 0.2), 0, 1))
+            moss = float(np.clip(0.5 + (0.4 if top else 0.0) + r.uniform(-0.25, 0.3), 0, 1))
             chipped(m, (x + cw * 0.5, 0.35 - o * 0.5, z + bh * 0.5), (cw - 0.02, 1.1 + o, bh - 0.015), "stone", tint=tint0 * float(r.uniform(0.95, 1.04)), moss=moss,
                     chips=int(r.choice([0, 1, 1, 2])), rng=r, cell=0.25 if cw > 0.9 else 0.125, ground=1.0)
             z += bh

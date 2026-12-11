@@ -41,7 +41,8 @@ import perazim_coast as CO  # noqa: E402
 import rdkit as K  # noqa: E402
 import rdassets as A  # noqa: E402
 import hcassets as HA  # noqa: E402,F401   (registers Highcliff's props with rdassets.get: the pines, boulders, rails ...)
-import pzassets as PA  # noqa: E402        (this map's own: the long bridge, the plank bridge)
+import pzassets as PA  # noqa: E402        (this map's own: the plank bridge, player two's zig-zag pier and wharf)
+import pzassets_peaks as PAP  # noqa: E402,F401  (registers the peaks' props: the long bridge on its stone piers, the snow)
 import rddress as D  # noqa: E402
 import lookmine_plan as LP  # noqa: E402
 import glb_conform as GC  # noqa: E402
@@ -237,8 +238,10 @@ def facing_all(G, F):
     H = G["h"]
     water = ~np.isnan(G["water"])
     zone = ~water
-    for b in G["NET"]["bridges"].values():
-        zone &= b["d"] > 4.0
+    # (phase 3: only the long bridge keeps 4 m of bare face, behind its 12.6 m stone abutments. A plank bridge has none:
+    # the rock stands up to a block's depth beside its deck)
+    for k, b in G["NET"]["bridges"].items():
+        zone &= b["d"] > (4.0 if k == "long" else b["width"] * 0.5 + 0.9)
     runs = LP.wall_runs(H, X0, Y0, CELL, zone, drop=1.0)
     if WINDOW is not None:
         runs = [r for r in runs if in_window(r[0][0] + r[1][0] * r[3] * 0.5, r[0][1] + r[1][1] * r[3] * 0.5)]
@@ -281,17 +284,35 @@ def facing_all(G, F):
 
 
 def tunnel_roofs(G):
-    """The rock over each mine's tunnel (dressing: a unit under it is on open ground to the grid) and timber lagging
-    walls are the portal's own."""
+    """The rock over each mine's tunnel (dressing: a unit under it is on open ground to the grid). Phase 3: ROCK, as the
+    cliffs' facing beside it (rows of chipped blocks of the facing's own stone, their tops a little uneven, mossed),
+    from the portal's head up to the rock beside the tunnel. They were plain dark slabs (`quarry_back`) with a top of
+    the ground's material: a dark panel over every portal and a dark strip on a crag's top behind it."""
     m = Mesh("roofs", seed=SEED + 60)
+    rng = np.random.default_rng(SEED + 61)
     for name, mm in G["mines"].items():
         (ex, ey), (fx, fy) = P.mine_frame(mm["pos"][0], mm["pos"][1], mm["yaw"])
-        for k in range(13):
-            v = 0.25 + k * 0.5
-            x, y = mm["pos"][0] + fx * v, mm["pos"][1] + fy * v
-            top = float(np.max([at(G["h"], x + ex * du, y + ey * du) for du in (-2.6, -2.3, 2.3, 2.6)]))
-            top = max(top, mm["floor"] + 4.5)
-            m.box((x, y, (mm["floor"] + 3.25 + top) * 0.5), (4.2, 0.52, top - mm["floor"] - 3.25), "quarry_back", R=rot_z(mm["yaw"]), top="ground", ground=1.0, edges=False)
+        z0 = mm["floor"] + 3.25
+        v = 0.0
+        while v < 6.5 - 1e-6:
+            dv = min(float(rng.choice([0.75, 1.0, 1.25])), 6.5 - v)
+            if 6.5 - (v + dv) < 0.6:
+                dv = 6.5 - v
+            top = mm["floor"] + 4.5
+            for vv in (v + 0.25, v + dv - 0.25):
+                x, y = mm["pos"][0] + fx * vv, mm["pos"][1] + fy * vv
+                top = max(top, float(np.max([at(G["h"], x + ex * du, y + ey * du) for du in (-2.6, -2.3, 2.3, 2.6)])))
+            u = -2.1
+            while u < 2.1 - 1e-6:
+                du = min(float(rng.choice([0.75, 1.0, 1.25, 1.5])), 2.1 - u)
+                if 2.1 - (u + du) < 0.55:
+                    du = 2.1 - u
+                t = top + float(rng.choice([-0.125, 0.0, 0.0, 0.125, 0.25, 0.375]))
+                c = (mm["pos"][0] + ex * (u + du * 0.5) + fx * (v + dv * 0.5), mm["pos"][1] + ey * (u + du * 0.5) + fy * (v + dv * 0.5), (z0 + t) * 0.5)
+                chipped(m, c, (du - 0.02, dv - 0.02, t - z0), "stone", R=rot_z(mm["yaw"]), tint=stone_tint(rng, 0.84, 0.08, 0.035),
+                        moss=float(np.clip(0.75 + rng.uniform(-0.3, 0.25), 0, 1)), chips=int(rng.choice([0, 1, 1, 2])), rng=rng, cell=0.25, ground=1.0)
+                u += du
+            v += dv
     return m
 
 
@@ -336,6 +357,10 @@ def ecology(G, F):
     for name, mm in G["mines"].items():
         hard = np.maximum(hard, (np.hypot(X - mm["pos"][0], Y - mm["pos"][1]) < 22.0) * 1.0)
     stand = (1.0 - P.smooth(slope, 0.5, 1.2)) * (1.0 - P.smooth(drop3, 0.5, 1.2))
+    # (phase 3, the peaks' open point: `slope` is the ground smoothed over 2 m, so no tree stood within about 2.5 m of a
+    # tall wall and a ledge under 5 m wide stayed bare. On the mountains a tree stands wherever the ground ITSELF is
+    # level over 3 m; perazim_peaks.ecology no longer raises its cover to make up for it)
+    stand = np.where((G["seam"] > 0.0) & (ndi.maximum_filter(h, 7) - ndi.minimum_filter(h, 7) <= 0.6), 1.0, stand)
     clump = np.zeros(X.shape)
     core = np.zeros(X.shape)
     pitch = 30.0
@@ -601,6 +626,11 @@ def props(G):
         for (ex_, ey_, sgn) in ((ax, ay, -1.0), (bx, by, 1.0)):
             px, py = ex_ + ux * sgn * 1.6 - uy * 3.2, ey_ + uy * sgn * 1.6 + ux * 3.2
             add("SM_RD_LanternPost", px, py, yaw + (90.0 if sgn > 0 else -90.0), 0.85, (), None)
+    # player two's harbour: the zig-zag pier (its deck is walked) and the wharf's timber over the wharf's ground
+    for pt in P.PORTS:
+        if pt.get("pier"):
+            add("SM_RD_ZigPier", pt["pier"][0][0], pt["pier"][0][1], 0.0, 1.0, (), P.DOCK_Z)
+            add("SM_RD_Wharf", pt["origin"][0], pt["origin"][1], pt["yaw"], 1.0, (), P.DOCK_Z)
     G["smoke"] = []
     PK.props(G, add)
     CO.props(G, add)
@@ -911,6 +941,18 @@ def bake_ground(G, L, F, things, facing, runs, meshes=True):
     return chunks, plants
 
 
+def tracks_earth(G, L):
+    """Phase 3. The path layer's texture is this map's sand (perazim_coast.sand_texture), so a worn track drawn in it
+    is a ribbon of beach sand. South of the seam the coast's ground() moves its tracks and yards to the dirt layer;
+    this does the same for the mountains' (the shelves' tracks, the mines' yards): earth tracks, as the concept's."""
+    north = D.up(((G["seam"] > 0.0) & np.isnan(G["water"])) * 1.0, MF, 0) > 0.5
+    moved = L["path"] * north
+    L["dirt"] = np.clip(np.maximum(L["dirt"], moved), 0, 1)
+    L["gravel"] = L["gravel"] * (1.0 - 0.5 * np.clip(moved, 0, 1))
+    L["path"] = np.where(north, 0.0, L["path"])
+    return L
+
+
 def path_texture():
     """T_HC_path: the redesign's pale path, warmer and darker (the concept's tan earth tracks; the pale one read white
     from the RTS cameras in the low sun)."""
@@ -953,6 +995,7 @@ def main(argv):
     if "--no-ground" not in argv:
         L, FM = layers(G, F)
         things = dress(G, F, L)
+        L = tracks_earth(G, L)
         only_plants = "--plants-only" in argv
         facing, runs = ([], []) if only_plants else facing_all(G, F)
         chunks, plants = bake_ground(G, L, F, things, facing, runs, meshes=not only_plants)

@@ -90,14 +90,16 @@ DUNE = (0.75, 30.0)                                # a gap: the land comes up fr
 CLIFF_W = (4.5, 10.0)                              # m from the waterline to a cliff's brink (it wanders between the two)
 # the sea stack and the rocks in the shallows (x, y, radius, height). A radius of 8 m and more is a STACK of several
 # columns (rugged: stacks()); the others are single rocks.
-STACKS = [(-190.0, 162.0, 13.0, 21.0), (-170.0, 140.0, 3.5, 3.5), (-176.0, 184.0, 4.0, 4.5), (-166.0, 122.0, 2.5, 3.0), (-206.0, 144.0, 3.0, 3.0),
-          (-208.0, 176.0, 2.5, 2.8), (-182.0, 128.0, 2.0, 2.8), (-158.0, 152.0, 2.2, 3.2), (-196.0, 110.0, 3.0, 3.4), (-214.0, 82.0, 2.4, 2.8),
+STACKS = [(-190.0, 162.0, 13.0, 21.0), (-170.0, 140.0, 3.5, 3.5), (-176.0, 184.0, 4.0, 4.5), (-162.0, 138.0, 2.5, 3.0), (-206.0, 144.0, 3.0, 3.0),
+          (-208.0, 176.0, 2.5, 2.8), (-184.0, 137.0, 2.0, 2.8), (-158.0, 152.0, 2.2, 3.2), (-209.0, 112.0, 3.0, 3.4), (-214.0, 82.0, 2.4, 2.8),
           (-146.0, -236.0, 4.0, 3.5), (-160.0, -256.0, 5.0, 4.2), (-136.0, -262.0, 3.5, 3.0), (-176.0, -226.0, 3.0, 3.0), (-126.0, -290.0, 4.0, 3.2),
           (-200.0, -222.0, 3.0, 3.6), (-186.0, -246.0, 2.4, 2.8), (-150.0, -280.0, 2.6, 3.0), (-212.0, -196.0, 2.6, 3.0), (-168.0, -240.0, 2.0, 2.8),
-          (232.0, 44.0, 4.0, 3.4), (226.0, 12.0, 3.0, 3.0), (236.0, -120.0, 4.0, 3.4), (70.0, -290.0, 3.0, 2.8),
+          (232.0, 44.0, 4.0, 3.4), (226.0, 12.0, 3.0, 3.0), (236.0, -120.0, 4.0, 3.4), (8.0, -328.0, 3.0, 2.8),
           (238.0, 72.0, 3.0, 3.2), (226.0, -40.0, 2.6, 3.0), (214.0, -78.0, 3.2, 3.4), (156.0, -98.0, 2.2, 2.8), (250.0, -150.0, 2.6, 3.0),
-          (-258.0, -112.0, 3.0, 3.2), (-250.0, -70.0, 2.4, 2.8), (-246.0, 2.0, 2.6, 3.0), (118.0, -284.0, 2.6, 2.8), (196.0, -214.0, 3.0, 3.2)]
+          (-258.0, -112.0, 3.0, 3.2), (-250.0, -70.0, 2.4, 2.8), (-246.0, 2.0, 2.6, 3.0), (186.0, -228.0, 2.6, 2.8), (196.0, -214.0, 3.0, 3.2)]
 
+# (phase 3, the lead: five rocks moved out of the two harbours' water, where a ship lines up for its slip and where
+# player two's wharf now stands: Tools/ue/dress_harbours.py lays no slip whose lane is not open water)
 # ---- the lowland's relief over the datum (the owner: "not super flat everywhere ... but plenty of room to build").
 # A hillside is drawn as turf from far off, so a gentle rise alone does not read from the RTS camera: what reads is a
 # low ROCK FACE and the shade it throws. So the relief is of four kinds:
@@ -190,7 +192,7 @@ BRIDGES = dict(mid=("river", (40.0, -12.0), 13.0, 2.5), ford=("river", (-2.0, -2
 
 # ---- the harbours (highcliff_plan.port: origin = the middle of the quay's landward side, the pier's turn, the mirror)
 PORT0 = dict(origin=(-170.0, 52.0), yaw=180.0, flip=1.0)       # player one: the west beach under its mountain, by the sea stack
-PORT1 = dict(origin=(30.0, -276.0), yaw=90.0, flip=1.0)        # player two: the south headland's pier (the concept's)
+PORT1 = dict(origin=(28.0, -273.0), yaw=90.0, flip=1.0)        # player two: the landing of the south headland's zig-zag pier (phase 3: perazim_plan.PIER1, the lead's; this is its strand's middle)
 STRAND = 0.18                                      # the land comes down to a quay no steeper than this (m a metre)
 
 PADS = dict(
@@ -518,7 +520,9 @@ def props(G, add):
         md = S.MINES[name]
         add("SM_RD_CragLintel", md["pos"][0], md["pos"][1], md["yaw"], 1.0, (), md["floor"])
     # the harbours' timber
-    for team, pt in ((0, PORT0), (1, PORT1)):
+    # (player one's quay only. Phase 3: player two's harbour is the walked zig-zag pier and its wharf, the lead's
+    # SM_RD_ZigPier and SM_RD_Wharf: perazim_plan.PIER1, perazim_bake.props)
+    for team, pt in ((0, PORT0),):
         add("SM_RD_PierWalk", pt["origin"][0], pt["origin"][1], pt["yaw"], 1.0, (), S.HP.DOCK_Z)
 
 

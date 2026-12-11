@@ -1,18 +1,18 @@
 {
  "name": "SM_RD_PzSnowCap_E",
- "quads": 19425,
+ "quads": 19405,
  "slots": [
   "far_snow"
  ],
  "collision": "none",
  "bounds": [
   [
-   -15.03,
+   -15.53,
    -23.03,
    73.025
   ],
   [
-   39.03,
+   39.53,
    25.53,
    137.0
   ]

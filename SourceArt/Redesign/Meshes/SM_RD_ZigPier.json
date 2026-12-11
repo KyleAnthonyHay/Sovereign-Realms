@@ -1,0 +1,24 @@
+{
+ "name": "SM_RD_ZigPier",
+ "quads": 1812,
+ "slots": [
+  "rope",
+  "wood",
+  "wood_end"
+ ],
+ "collision": "complex",
+ "bounds": [
+  [
+   -1.057,
+   -33.999,
+   -6.0
+  ],
+  [
+   30.118,
+   17.0,
+   1.2
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

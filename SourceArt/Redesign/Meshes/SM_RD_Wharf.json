@@ -1,0 +1,24 @@
+{
+ "name": "SM_RD_Wharf",
+ "quads": 2562,
+ "slots": [
+  "rope",
+  "wood",
+  "wood_end"
+ ],
+ "collision": "none",
+ "bounds": [
+  [
+   -28.562,
+   -7.561,
+   -6.0
+  ],
+  [
+   24.561,
+   0.562,
+   1.099
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}
