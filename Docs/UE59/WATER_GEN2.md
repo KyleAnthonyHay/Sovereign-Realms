@@ -400,6 +400,28 @@ before, 4 of 4; the Vale 1,598,006 nodes, its main region the same 1,572,968, 2 
 `w3_after_armw_fall`: a river fall's sides; `w3_stand_current`, `w3_wake_2`). Not run with two players (the wall and
 the grid are built on each machine from the level, as the water wall always was). Not packaged.
 
+### Later the same day: the surface meets its banks (no cut edge)
+
+The owner's build already had the tall curtains gone; what was still seen at the great fall's head was the sheet's own
+upright side beside the pillar and the surface's rim along the paved bank. `water2_plan.py`, `surface()`:
+
+- **The tuck** (`TUCK` 0.3 m): beside ground that stands over it, the surface goes on 30 cm into that ground at its own
+  height, on every bank, quay, cliff and pillar of the three maps (6,648 quads on Falls, 5,366 on Highcliff, 3,291 on
+  the Vale). Its edge lies inside the bank and the rock that faces it and is never seen.
+- **A sheet's flank**: a falling sheet near a bank that lies under it (no more than `FLANK_MAX` 2.5 m) comes down to
+  that bank as it nears it, over a width that grows with the height (0.5 to 2 m): every river fall, and the river's
+  2.1 m drop into Highcliff's sea. The shoulders finish it at the very edge.
+- **Beside rock that stands over it** (the pillars at Lanternwick's fall head) the sheet's last cell hangs a little
+  lower, raggedly cell by cell, and is tucked into the rock: an edge that clings, not a cut plane.
+- **A great fall's free edge** (Highcliff's 34 m fall, whose alcove opens upwards so the ground beside the sheet is far
+  under it): no skirt any more (it was a cut plane 1.2 m tall down each side), the edge cells ragged, and a few strands
+  a cell further out. A skirt is kept only where it reaches its pool or bank within 1.2 m and its top is not steep:
+  the small triangles at a lip's ends (68 cm at most on Falls, 1 m at Highcliff's river mouth).
+- Baked again on the three maps (the mesh alone). Nothing of the game changed: no bed, no sheet, no code.
+- **Seen and left**: at Lanternwick's fall head the first metre of the sheet still reads as a steep clear face from
+  behind (it is the fall itself, over the stone lip); Highcliff's river mouth still shows the bank's own block steps
+  through the thin water of the flank. Pictures: `Saved/Water3/shots/w3_tuck_*` (before: `w3_after_*`, `w3_hc_after_*`).
+
 ## The wading contract (the beds)
 
 `depth = the Water sheet's surface - the ground under it`. **80 cm or less is wading water; deeper is not.**

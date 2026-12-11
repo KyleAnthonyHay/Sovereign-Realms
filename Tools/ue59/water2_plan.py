@@ -39,6 +39,8 @@ RUN_MIN, RUN_MAX = 1.0, 4.5      # m: how far from the lip a sheet reaches its p
 APRON, APRON_LIFT = 2.0, 0.02       # m: how far from the water its surface goes on over sand at the water's own level, and how far over it
 FILM, FILM_OVER, FILM_LIFT = 2.6, 0.26, 0.012       # m: the wet sand: how far from the water, how high over it, how far over the block's top its film lies
 WADE_MAX, DEEP_MIN = 0.75, 1.0
+FLANK_MAX = 2.5      # m: a sheet no higher than this over a bank beside it rounds down onto the bank (a taller one's side is free)
+TUCK = 0.3           # m: how far the surface goes on into ground that stands over it (its edge is then inside the bank)
 SKIRT = 1.2          # m: how far under a falling sheet's edge its side goes down (the water's body where it meets its bank)
 STREAM_WIDTH = 5.5   # m: the width given to a plan's single stream (its spray's width; the surface is the record's own)
 
@@ -165,8 +167,48 @@ def surface(name, rec, cfg):
     # the water near a still shore, so there a thin sheet of it runs up over that sand and back, foam at its edge, and
     # the film under it is the wet sand it leaves.
     apron = (~wet) & (far * cell <= APRON) & (np.abs(over) <= 0.005)
+    # ---- a sheet's flanks (10 Dec 2026, later; the owner, of the great fall's side: "no flat vertical face, and no box
+    # edge ... rounds down onto it"): a falling sheet near a bank that lies UNDER it comes down to that bank's top (or to
+    # its pool) as it nears it, over a width that grows with the height (half a metre for a weir, 2 m for a great fall):
+    # a rounded flank of white water, where a level edge stood over an upright skirt. (The shoulders below finish it at
+    # the very edge.) And beside rock that stands OVER it (a cliff, the pillars at a fall's head) its last cell hangs a
+    # little lower, raggedly, cell by cell: an edge that clings to the rock, not a cut plane.
+    gnear = rec.h.astype(np.float64)[nj, ni]
+    tgt = np.maximum(lvl, gnear + 0.02)
+    ovr = np.where(wet, z - tgt, 0.0)
+    # (only a sheet up to FLANK_MAX over that bank: a great fall in a narrow gorge, Highcliff's, stands 30 m over the
+    # gorge's floor on both sides and would come down to it everywhere. Its sides are free: see the free edge below)
+    flank = wet & (ovr > 0.06) & (ovr <= FLANK_MAX + 1.0) & (gnear < z)
+    tf = np.clip((far * cell - 0.5 * cell) / np.clip(ovr * 0.8, 0.5, 2.0), 0.0, 1.0)
+    # (fading out over the last metre of height, so the flank runs into the free edge above it without a step)
+    fw = np.clip(FLANK_MAX + 1.0 - ovr, 0.0, 1.0)
+    z = np.where(flank, z + (tgt + ovr * tf * tf * (3.0 - 2.0 * tf) - z) * fw, z)
+    cling = wet & (z - lvl > 0.3) & ((gnear >= z) | (ovr > FLANK_MAX)) & (far <= 1.5)
+    ragged = np.random.default_rng(7).random(w.shape)
+    z = np.where(cling, z - ragged * 0.35 * np.clip(z - lvl, 0.0, 1.0), z)
+    free = wet & (ovr > FLANK_MAX) & (gnear < z)
     inland = np.where(wet, 0.0, far * cell)             # (m from the water, for the wash's front: the corners' mean below)
     wet = wet | apron
+    # ---- a great fall's free edge (where the ground beside it lies far under it: Highcliff's 34 m fall, whose alcove
+    # opens upwards): no skirt (it was a cut plane 1.2 m tall down each side), and the sheet's outline is broken: here
+    # and there it reaches a cell or two further out, a little lower, so the edge is ragged and thin as falling water's is
+    Hd0 = rec.h.astype(np.float64)
+    src_m, rr = free, np.random.default_rng(11)
+    strands = 0
+    for _ in range(2):
+        add = np.zeros(w.shape, bool)
+        zn = np.zeros(w.shape)
+        zf = np.where(wet, np.nan_to_num(z), 0.0)
+        pick = rr.random(w.shape) < 0.55
+        for dj, di, _s in nb[:4]:
+            ok = (~wet) & (~add) & shifted(src_m, dj, di, False) & (Hd0 < shifted(zf, dj, di, 0.0) - 0.6) & pick
+            zn = np.where(ok, shifted(zf, dj, di, 0.0) - 0.15 - 0.45 * ragged, zn)
+            add |= ok
+        wet = wet | add
+        lvl = np.where(add, Hd0 + 0.02, lvl)
+        z = np.where(add, np.maximum(zn, Hd0 + 0.02), z)
+        src_m = add
+        strands += int(add.sum())
     # (a finger over the sand, and over the film that lies on it: the sheet does not rise and fall, its front runs
     # in and out in the material, by how far inland each point of it is: the vertex colour's green; blue 0 says "the wash")
     lvl = np.where(apron, near + APRON_LIFT, lvl)
@@ -262,7 +304,10 @@ def surface(name, rec, cfg):
             c0 = (jj + (1 if dj > 0 else 0), ii), (jj + (1 if dj > 0 else 0), ii + 1)
         za, zb = corner[c0[0]], corner[c0[1]]
         base = lvl[jj, ii]
-        sel = dry[jj, ii] & ((za - base > 0.06) | (zb - base > 0.06))
+        # (10 Dec 2026, later: only a skirt that reaches its pool or its bank within SKIRT. A taller one hung as a cut
+        # plane down a great fall's free side: that edge is now the sheet's own, ragged)
+        sel = dry[jj, ii] & ((za - base > 0.06) | (zb - base > 0.06)) & (
+            np.minimum(za, zb) - SKIRT <= np.maximum(base, shifted(rec.h.astype(np.float64), dj, di, -1e9)[jj, ii])) & (np.abs(za - zb) <= SKIRT)
         if not sel.any():
             continue
         k = np.nonzero(sel)[0]
@@ -284,6 +329,32 @@ def surface(name, rec, cfg):
         fn[:, 0], fn[:, 1] = float(di), float(dj)
         face = np.concatenate([face, fn])
         skirts += len(k)
+    # ---- the tuck (10 Dec 2026, later: "the surface tucks into or under the bank and pillar"): beside ground that
+    # stands over it the surface goes on TUCK into that ground at its own height, so its edge lies inside the bank, the
+    # cliff and the rock that faces them, and is never seen: no rim along a quay's wall, no cut where a sheet meets rock
+    tucks = 0
+    Hd = rec.h.astype(np.float64)
+    for dj, di, _ in nb[:4]:
+        dry = ~shifted(wet, dj, di, False)
+        if di != 0:
+            c0 = (jj, ii + (1 if di > 0 else 0)), (jj + 1, ii + (1 if di > 0 else 0))
+        else:
+            c0 = (jj + (1 if dj > 0 else 0), ii), (jj + (1 if dj > 0 else 0), ii + 1)
+        za, zb = corner[c0[0]], corner[c0[1]]
+        sel = dry[jj, ii] & (shifted(Hd, dj, di, -1e9)[jj, ii] > np.maximum(za, zb) + 0.03)
+        if not sel.any():
+            continue
+        k = np.nonzero(sel)[0]
+        (ja, ia), (jb, ib) = (c0[0][0][k], c0[0][1][k]), (c0[1][0][k], c0[1][1][k])
+        tv = np.zeros((len(k), 4, 3))
+        tn = np.zeros((len(k), 4, 3))
+        for q, (jx, ix, zz, out_) in enumerate(((ja, ia, za[k], 0.0), (jb, ib, zb[k], 0.0), (jb, ib, zb[k], TUCK), (ja, ia, za[k], TUCK))):
+            tv[:, q, 0], tv[:, q, 1], tv[:, q, 2] = xs[ix] + di * out_, xs[jx] + dj * out_, zz
+            tn[:, q] = cn[jx, ix]
+        quads.append(tv)
+        normals.append(tn)
+        face = np.concatenate([face, np.tile(np.array([0.0, 0.0, 1.0]), (len(k), 1))])
+        tucks += len(k)
     nwater = sum(len(q) for q in quads)
     fj, fi = np.nonzero(film)
     fv = np.zeros((len(fj), 4, 3))
@@ -325,8 +396,8 @@ def surface(name, rec, cfg):
     tops = len(jj)
     raised = wet & (z - lvl > 0.05)
     steep = float(np.degrees(np.arccos(np.clip(cn[..., 2][cw > 0].min(), 0.0, 1.0))))
-    print("%s: the bodies' surface: %d quads (%d of the water, %d of them the wash's sand, %d skirts at a sheet's sides and %d corners rounded down onto a bank, %d of wet sand's film); %d cells under a falling sheet, the steepest %.0f degrees; no upright face -> %s" % (
-        name, len(v), tops, int(apron.sum()), skirts, shoulders, len(fj), int(raised.sum()), steep, os.path.relpath(path, ROOT)))
+    print("%s: the bodies' surface: %d quads (%d of the water, %d of them the wash's sand, %d skirts at a sheet's sides, %d corners rounded down onto a bank, %d cells of a sheet's flank, %d tucked into the bank, %d strands at a great fall's free edge, %d of wet sand's film); %d cells under a falling sheet, the steepest %.0f degrees; no upright face -> %s" % (
+        name, len(v), tops, int(apron.sum()), skirts, shoulders, int(flank.sum()), tucks, strands, len(fj), int(raised.sum()), steep, os.path.relpath(path, ROOT)))
     return z, run
 
 
