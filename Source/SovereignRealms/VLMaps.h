@@ -66,6 +66,10 @@ struct FVLMap
 	 *  shallows are waded and the rivers stay shut (the owner, 2026-12-09: "disable river travel on that map"). The
 	 *  default: every water of the map. */
 	float WadeTop = 1.e9f;
+	/** (2026-12-11, the owner on Baal-Perazim: "I'd love for the beach to be able to go a little bit deeper in water")
+	 *  The deepest water this map's units wade in, cm; < 0: the game's (vl.Wade.Depth, 85). The map's beds are cut for
+	 *  it (Tools/redesign/perazim_plan.py, SHORE_BED: the shallows shelve to 1 m over 11.5 m). */
+	float WadeDepth = -1.f;
 };
 
 namespace VLMaps
@@ -95,6 +99,8 @@ namespace VLMaps
 	bool Wades(const UWorld* World);
 	/** The highest water (its surface, cm) that map's units wade in (FVLMap::WadeTop). */
 	float WadeTop(const UWorld* World);
+	/** That map's own wading depth, cm (FVLMap::WadeDepth); < 0: none of its own. */
+	float WadeDepth(const UWorld* World);
 	/** That world's level keeps its coast and water as built (FVLMap::bAsBuilt). */
 	bool AsBuilt(const UWorld* World);
 	/** The New Game section a map is shown in (a Test entry: its own level's). */

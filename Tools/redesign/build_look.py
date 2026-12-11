@@ -238,11 +238,19 @@ if (side > 0.5)
     // 2026 sets it to 16.5, half a metre, on the three new maps: a slope's slab steps read as a green slope from the
     // RTS cameras, as Lanternwick Vale's always did, and only a real bank shows its soil)
     float lip = hT <= TurfStep ? hT : 2.0 + floor(h1 * 3.0);
-    float3 turf = dt < lip ? Grass * gt * (dt < 1.0 ? 1.0 : 0.82) : Bank * (dt < lip + 1.0 ? 0.8 : 1.0);
+    // (LowStep, 11 Dec 2026, Baal-Perazim; 0 as built: every other map draws as it did. The owner: "we're barely zoomed out,
+    // and it's already looking kind of blotchy". A slope's low steps, TurfStep and under, were turf all the way down only
+    // under GRASS: under scree, a path or earth each riser was the path's pale packed edge or soil, and a talus slope of
+    // slab steps was a hatching of pale bars that then faded into the tops between SideNear and SideFar, right at the
+    // close RTS zooms. With LowStep 1 a low riser is its column's own surface all the way down, whatever that is, and
+    // the turf under the lip's first texel is hardly darker: a stepped slope is one surface at every distance)
+    float low = LowStep * step(hT, TurfStep);
+    float3 turf = dt < lip ? Grass * gt * (dt < 1.0 ? 1.0 : lerp(0.82, 0.95, low)) : Bank * (dt < lip + 1.0 ? 0.8 : 1.0);
     float worn = max(max(A.g, A.b), A.a);
     float3 edge = dt < 1.0 ? Path : PathBank;
     col = lerp(turf, edge, step(th, worn));
     col = lerp(col, Bank * 0.9, step(th, A.r) * (1.0 - step(th, worn)) * step(lip, dt + 1.0));
+    col = lerp(col, top * 0.97, low * max(step(th, worn), step(th, A.r)));
     col = lerp(col, top, Side.y);
 }
 float2 cell = floor(P / 50.0);                                           // per-block variation: the 50 cm columns
@@ -293,10 +301,15 @@ return float2(valid * step(fade, 0.995), fade);
 
 # the shading normal of the ground: the face's own close by (a riser is lit as the little wall it is), easing to straight
 # up from FlatNear to FlatFar (from far off thousands of sub-pixel risers lit as walls are moire bands: M_ValGround's cure)
+# (LowStep, LowFlat: on a map that asks for it a LOW riser, TurfStep and under, is never lit as a whole wall: LowFlat of
+# the way to level ground from the first, the rest with distance. Close by a slope of slab steps keeps a soft relief;
+# it is never a jumble of lit and unlit little walls, which is what read as blotches on scree at night)
 FLAT_CODE = """
 float t = saturate((distance(Cam, WP) - Near) / max(Far - Near, 1.0)) * Amount;
+float low = LowStep * step(abs(N.z), 0.7) * step(UV2.y * TEXELS, TurfStep) * step(0.0, UV1.y);
+t = max(t, low * LowFlat);
 return normalize(lerp(N, float3(0, 0, 1), t));
-"""
+""".replace("TEXELS", "%.1f" % TEXELS)
 
 
 # a firelight's gentle flicker, -1 .. 1: a slow swell, a breath, a small quick tremble; p its own phase
@@ -403,12 +416,13 @@ def m_ground():
                                           ("Tint", g.vector("Tint", (1, 1, 1))), ("CoverTint", g.vector("CoverTint", (0.045, 0.13, 0.02))), ("GrassTint", g.vector("GrassTint", (0.74, 0.82, 0.66))),
                                           ("GrassWarm", g.vector("GrassWarm", (0.3, 0.34, 0.08))), ("GrassDry", g.vector("GrassDry", (0.62, 0.52, 0.2))),
                                           ("Warm", g.scalar("Warm", 0.0)), ("DryTufts", g.scalar("DryTufts", 0.12)), ("TurfStep", g.scalar("TurfStep", 6.5)),
-                                          ("Shade", g.scalar("Shade", 0.3)), ("BlockVar", g.scalar("BlockVar", 0.07))], desc="ground")
+                                          ("Shade", g.scalar("Shade", 0.3)), ("BlockVar", g.scalar("BlockVar", 0.07)), ("LowStep", g.scalar("LowStep", 0.0))], desc="ground")
     g.out(col, MP.MP_BASE_COLOR)
     g.out(g.scalar("Roughness", 0.95), MP.MP_ROUGHNESS)
     g.out(g.scalar("Specular", 0.2), MP.MP_SPECULAR)
     flat = g.custom(FLAT_CODE, [("N", nrm), ("WP", wp), ("Cam", cam), ("Near", g.scalar("FlatNear", 4000.0)), ("Far", g.scalar("FlatFar", 12000.0)),
-                                ("Amount", g.scalar("FarFlat", 1.0))], desc="far flat")
+                                ("Amount", g.scalar("FarFlat", 1.0)), ("UV1", uv1), ("UV2", uv2), ("TurfStep", g.scalar("TurfStep", 6.5)), ("LowStep", g.scalar("LowStep", 0.0)),
+                                ("LowFlat", g.scalar("LowFlat", 0.7))], desc="far flat")
     g.mat.set_editor_property("tangent_space_normal", False)
     g.out(flat, MP.MP_NORMAL)
     return g.done(nanite=True)

@@ -64,10 +64,20 @@ TURF_STEP = float(globals().get("TURF_STEP", 16.5))
 # 40 to 120 m, the distances the spurs are seen from in every view but the high RTS one: a hillside read as a flight
 # of fine stairs. Here a riser is a wall only within 7 m (eye level, where a block world's steps are its look) and
 # level ground from 28 m: a hillside reads as one smooth slope. This map's own instance; no other map changes.
-FLAT = globals().get("FLAT") or (700.0, 2800.0)
+# 11 Dec 2026 (the owner: "we're barely zoomed out, and it's already looking kind of blotchy"): 7 / 28 m put that change
+# of light right at the close RTS zooms. Now M_RD_Ground's LowStep (below) keeps a low riser from ever being lit as a
+# whole wall, so the distances can stand back out again: 30 to 90 m.
+FLAT = globals().get("FLAT") or (3000.0, 9000.0)
 # SIDE: and a riser is DRAWN as the ground's side (a first texel of turf, then turf a fifth darker: the band that hatched
 # the hillsides) only close by, fading into its column's own top between these (the material's own 220 and 420 m).
-SIDE = globals().get("SIDE") or (900.0, 3200.0)
+# 11 Dec 2026: 9 / 32 m was the other half of the blotches (a bank's soil and a path's pale edge fading into the tops in
+# the middle of the close RTS zooms). With LowStep a low step has no side of its own to fade; a real bank (over half a
+# metre) keeps its soil out to 70 m and is its top from 160 m, beyond the mid RTS zoom.
+SIDE = globals().get("SIDE") or (7000.0, 16000.0)
+# LOW_STEP: M_RD_Ground's LowStep and LowFlat on this map's instance (Tools/redesign/build_look.py, GROUND_CODE and
+# FLAT_CODE: a step of TurfStep texels or under is its column's own surface all the way down, whatever the layer, and is
+# lit LowFlat of the way to level ground from close by). The material's own LowStep is 0: no other map changes.
+LOW_STEP = globals().get("LOW_STEP") or (1.0, 0.7)
 # ROCK_PROPS: props whose stone is the cliffs' own rock (MI_PZ_rock), not the cut stone (MI_PZ_stone): the rock over the
 # portals of the mines cut into crags (it was a dark grey panel in a tan crag)
 ROCK_PROPS = ("SM_RD_CragLintel",)
@@ -107,6 +117,9 @@ layout = json.load(open(os.path.join(ROOT, "SourceArt", KEY + ".json")))
 # the slots this map adds: (texture, scalars, vectors)
 EXTRA = {
     "cobble": ("T_RD_cobble", dict(EdgeDark=0.62, EdgeMid=0.86, MossAmount=0.6, MossTop=0.6, MossBase=0.0, MossDrip=0.0, Roughness=0.9), dict(Tint=(1.0, 1.0, 1.0)), "T_RD_moss"),
+    # gold (11 Dec 2026, the owner: "this cart should have gold, not stone"): the mine carts' and ore piles' nuggets
+    # (pzassets.gold_heap): the kit's plain paint texture, a warm yellow, half metallic (bright edges), a faint glow of its own so it reads at night
+    "gold": ("T_RD_paint", dict(EdgeDark=0.55, EdgeMid=0.85, EdgeLight=1.45, Roughness=0.32, Metallic=0.55, Specular=0.6, Emissive=0.1), dict(Tint=(1.0, 0.7, 0.1)), None),
     "far_grass": ("T_RD_grass", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95, Specular=0.15), dict(Tint=(0.66, 0.7, 0.5)), None),
     "far_stone": ("T_RD_stone", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, MossAmount=0.0, MossBase=0.18, MossTop=0.0, Roughness=0.92), dict(Tint=(0.5, 0.45, 0.38)), "T_RD_moss"),
     "far_gravel": ("T_RD_gravel", dict(EdgeDark=1.0, EdgeMid=1.0, EdgeLight=1.0, Roughness=0.95), dict(Tint=(1.0, 1.0, 1.0)), None),
@@ -121,6 +134,11 @@ FAR = {"grass": "far_grass", "grass_side": "far_grass", "dirt": "far_dirt", "sto
 
 def materials():
     block = eal.load_asset(MAT + "/M_RD_Block")
+    # (11 Dec 2026: M_RD_Ground with LowStep and LowFlat. Built again from build_look.py only if it has not got them)
+    gm = eal.load_asset(MAT + "/M_RD_Ground")
+    if "LowStep" not in [str(n) for n in mel.get_scalar_parameter_names(gm)]:
+        B["m_ground"]()
+        print("materials: M_RD_Ground built again (LowStep, LowFlat)")
     for slot, (tex, scalars, vectors, moss) in EXTRA.items():
         if eal.does_asset_exist(MAT + "/MI_RD_" + slot):       # (shared with the other new maps: made only if missing, never saved again)
             continue
@@ -270,6 +288,8 @@ def ground_mi(own=False):
     mel.set_material_instance_scalar_parameter_value(mi, "FlatFar", FLAT[1])
     mel.set_material_instance_scalar_parameter_value(mi, "SideNear", SIDE[0])
     mel.set_material_instance_scalar_parameter_value(mi, "SideFar", SIDE[1])
+    mel.set_material_instance_scalar_parameter_value(mi, "LowStep", LOW_STEP[0])
+    mel.set_material_instance_scalar_parameter_value(mi, "LowFlat", LOW_STEP[1])
     pt = None if own else B["import_png"](os.path.join(SRC_RD, NAME, "T_HC_path.png"), LVL)
     if pt:
         pt.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
@@ -305,7 +325,7 @@ def leave_level():
 # the lead's (the plank bridge, player two's zig-zag pier and wharf), the peaks' (the long bridge, the snow: the two
 # snow caps' glbs are written by perazim_bake.py from the plan's heights, so this step runs AFTER every bake) and the
 # coast's eleven (pzassets_coast.PROPS: blossom trees, shore rocks, the quay's boardwalk, the crags' rock).
-PZ_PROPS = ["SM_RD_PlankBridge", "SM_RD_ZigPier", "SM_RD_Wharf",
+PZ_PROPS = ["SM_RD_PlankBridge", "SM_RD_ZigPier", "SM_RD_Wharf", "SM_RD_GoldCart", "SM_RD_GoldOre_A", "SM_RD_GoldOre_B",
             "SM_RD_LongBridge", "SM_RD_PzSnow_A", "SM_RD_PzSnow_B", "SM_RD_PzSnowCap_W", "SM_RD_PzSnowCap_E",
             "SM_RD_Blossom_A_Trunk", "SM_RD_Blossom_A_Leaves", "SM_RD_Blossom_B_Trunk", "SM_RD_Blossom_B_Leaves", "SM_RD_Blossom_C_Trunk", "SM_RD_Blossom_C_Leaves",
             "SM_RD_SeaRock_A", "SM_RD_SeaRock_B", "SM_RD_SeaRock_C", "SM_RD_PierWalk", "SM_RD_CragLintel"]
@@ -456,6 +476,32 @@ def level_step():
             a = eas.spawn_actor_from_object(ns, B["vec"](x, y, z), unreal.Rotator(0, 0, 0))
             a.set_folder_path("Ambience")
             a.set_actor_label("ChimneySmoke")
+    # the blossoms' petals (11 Dec 2026; perazim_bake.petals): piles on the ground (decor: no collision, no shadow, gone
+    # past 120 m) and one falling-petal system a grove
+    pt = rd.get("petals") or {}
+    npile = 0
+    for (mesh, x, y, z, yaw, sc) in pt.get("piles", []):
+        a = static(MESH + "/" + mesh, "Dressing/Petals", (x, y, z), yaw, sc, collide=False, shadow=False)
+        if a is None:
+            print("MISSING", mesh)
+            continue
+        c = a.static_mesh_component
+        c.set_editor_property("ld_max_draw_distance", 12000.0)
+        c.set_editor_property("affect_distance_field_lighting", False)
+        c.set_editor_property("affect_dynamic_indirect_lighting", False)
+        npile += 1
+    pf = eal.load_asset("/Game/Redesign/FX/NS_RD_PetalFall")
+    nfx = 0
+    for (x, y, z, rate, size) in pt.get("fx", []):
+        if pf:
+            a = eas.spawn_actor_from_object(pf, B["vec"](x, y, z), unreal.Rotator(0, 0, 0))
+            a.set_folder_path("Ambience/Petals")
+            a.set_actor_label("PetalFall")
+            c = a.get_component_by_class(unreal.NiagaraComponent)
+            c.set_variable_float("SpawnRate", float(rate))
+            c.set_variable_vec3("VolumeSize", unreal.Vector(float(size[0]), float(size[1]), float(size[2])))
+            nfx += 1
+    print("petals: %d piles, %d falling-petal systems%s" % (npile, nfx, "" if pf else " (NS_RD_PetalFall MISSING)"))
     # the realm's buildings (castles, towers, farms, the well, hay, wheat), markers, the map's walls (the old builder's)
     red = eal.load_asset("/Game/Voxel/Materials/MI_Vox_cloth_Enemy")
     placed, teams = 0, {}

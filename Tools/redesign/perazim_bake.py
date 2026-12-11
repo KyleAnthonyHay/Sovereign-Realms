@@ -97,7 +97,10 @@ def layers(G, F):
         (ex, ey), (fx, fy) = P.mine_frame(m["pos"][0], m["pos"][1], m["yaw"])
         u = (G["X"] - m["pos"][0]) * ex + (G["Y"] - m["pos"][1]) * ey
         v = (G["X"] - m["pos"][0]) * fx + (G["Y"] - m["pos"][1]) * fy
-        worn = np.maximum(worn, ((v < 0.5) & (v > -17.0) & (np.abs(u) < 10.5 + 0.3 * np.maximum(-v - 6, 0))) * 1.0)
+        # (11 Dec 2026: the yard is the pit's floor, and the hollow way up out of it)
+        worn = np.maximum(worn, ((v < 0.5) & (np.hypot(G["X"] - m["pit"][0], G["Y"] - m["pit"][1]) < P.PIT_R - 0.5)) * 1.0)
+        dw_, aw_, Lw_ = S.line_d(G["X"], G["Y"], P.chaikin(m["way"], 2))
+        worn = np.maximum(worn, ((v < 0.5) & (dw_ < 1.8) & (aw_ < P.PIT_R + m["sink"] / P.PIT_GRADE)) * 1.0)
         yards += [(m["pos"][0] - fx * 2.0, m["pos"][1] - fy * 2.0, 5.5), (m["pos"][0] - fx * 9.0 + ex * 5.0, m["pos"][1] - fy * 9.0 + ey * 5.0, 4.0)]
     for b in G["NET"]["bridges"].values():
         for e in (b["a"], b["b"]):
@@ -161,6 +164,13 @@ def terrain(name, H, x0, y0, cell, lip, back, skirt=40.0, ghost=None):
     return m
 
 
+# APRON (11 Dec 2026, the owner's picture of thin dark lines across the plain at an ordinary RTS zoom): the ground's 80 m
+# chunks met edge to edge, and Nanite simplifies each on its own: at any level but the finest a chunk's open border
+# moved a little and one saw between two chunks (a dark hairline, a crack where three levels met). conform_ground
+# makes a chunk watertight inside; nothing could make two meshes share a border. So each chunk now carries APRON
+# columns of its neighbours' ground as well (1.5 m, the same heights: the two surfaces lie in each other), and a
+# chunk's open border lies under its neighbour's surface, not beside it.
+APRON = 3
 CONFORM = True                                            # the ground's chunks are made watertight for Nanite (conform_ground)
 
 
@@ -605,7 +615,10 @@ def props(G):
             add("SM_RD_LanternPost", *W(u, v), y0 + (180.0 if u > 0 else 0.0), 0.9, (), mm["floor"])
         for k in range(4):
             add("SM_RD_Rails", *W(0.0, -2.0 + 4.0 * k + 2.0), y0 + 90.0, 1.0, (), mm["floor"] - 0.06)
-        add("SM_RD_Cart", *W(0.0, 9.0), y0 + 90.0, 1.0, (), mm["floor"])
+        # (11 Dec 2026, the owner: "across all the mines in this map, this cart should have gold, not stone")
+        add("SM_RD_GoldCart", *W(0.0, 9.0), y0 + 90.0, 1.0, (), mm["floor"])
+        add("SM_RD_GoldOre_A", *W(3.4, 5.6), y0 + 30.0, 1.0, (), mm["floor"])
+        add("SM_RD_GoldOre_B", *W(-3.0, 4.6), y0 - 50.0, 1.0, (), mm["floor"])
         add("SM_RD_Spoil_A", *W(-8.5, 8.0), y0 + 20.0, 1.0, (), mm["floor"])
         add("SM_RD_Spoil_B", *W(7.8, 11.5), y0 - 35.0, 1.0, (), mm["floor"])
         add("SM_RD_Barrel", *W(-4.6, 3.0), 10.0, 1.0, (), mm["floor"])
@@ -635,7 +648,7 @@ def props(G):
     PK.props(G, add)
     CO.props(G, add)
     keep_out = []
-    big = {"SM_RD_Shed": 4.0, "SM_RD_Crane": 3.0, "SM_RD_Cart": 1.6, "SM_RD_MinePortal": 3.0, "SM_RD_Planks": 1.8, "SM_RD_LongBridge": 4.0, "SM_RD_PlankBridge": 7.0,
+    big = {"SM_RD_Shed": 4.0, "SM_RD_Crane": 3.0, "SM_RD_Cart": 1.6, "SM_RD_GoldCart": 1.6, "SM_RD_GoldOre_A": 1.0, "SM_RD_GoldOre_B": 0.8, "SM_RD_MinePortal": 3.0, "SM_RD_Planks": 1.8, "SM_RD_LongBridge": 4.0, "SM_RD_PlankBridge": 7.0,
            "SM_RD_Boulder_A": 1.4, "SM_RD_Boulder_B": 1.8, "SM_RD_Boulder_C": 1.8, "SM_RD_Spoil_A": 2.4, "SM_RD_Spoil_B": 1.8, "SM_RD_Rowboat": 2.2, "SM_RD_Rails": 2.2}
     for (mesh, x, y, yaw, sc, tags, z) in out:
         keep_out.append((x, y, big.get(mesh, 0.9) * sc))
@@ -826,6 +839,69 @@ def write_quads_all(G):
 
 
 # ------------------------------------------------------------------------------------------------ the redesign's meshes
+PETAL_CROWN = {"SM_RD_Blossom_A_Trunk": 3.3, "SM_RD_Blossom_B_Trunk": 2.5, "SM_RD_Blossom_C_Trunk": 4.2}     # a blossom's crown radius (m, at scale 1)
+PETAL_WIND = (0.9, -0.44)                                 # the way the petals drift (a unit vector)
+
+
+def petals(G, SC):
+    """The blossom trees' fallen petals (the owner, 11 Dec 2026: "the pink trees [to] have leaves fall, with small piles
+    of pink leaves on the ground"; the assets are the trees agent's: Tools/redesign/rdtrees.py, build_petals.py).
+    -> dict(piles=[(mesh, x, y, z, yaw, scale)], fx=[(x, y, z, rate, (sx, sy, sz) cm)]).
+    Piles: two or three under each tree's drip line (40 to 90 % of its crown's radius), one drifted 1 to 3 m beyond
+    the crown downwind, one light scatter; only on LEVEL ground (the same height under the whole pile: a pile 10 cm
+    tall would hang off a slab step), never on rock, sand, a track, a yard or in the water.
+    Falling petals: one NS_RD_PetalFall for each cluster of trees (a grove; a big wood is cut into squares of 26 m,
+    because the system's box is 30 m at most): at the cluster's middle on the ground, its box the cluster's extent and
+    3 m, its rate by the number of trees (2 for a lone tree, 8 at most)."""
+    rng = np.random.default_rng(SEED + 90)
+    H = G["h"]
+    lo3, hi3 = ndi.minimum_filter(H, 5), ndi.maximum_filter(H, 5)
+    lo2, hi2 = ndi.minimum_filter(H, 9), ndi.maximum_filter(H, 9)
+    bad = G["bed"] | (G["rock"] > 0.3) | (G["beach"] > 0.5) | (G["pathd"] < 2.2) | G["mine_mask"] | G["quay"] | (G["pads_w"] > 0.3)
+    piles, trees = [], []
+
+    def put(mesh, x, y, big):
+        if abs(x) > HALF - 2 or abs(y) > HALF - 2:
+            return False
+        j, i = int((y - Y0) / CELL), int((x - X0) / CELL)
+        lo, hi = (lo2, hi2) if big else (lo3, hi3)
+        if bad[j, i] or hi[j, i] - lo[j, i] > 1e-6:
+            return False
+        piles.append((mesh, round(x, 2), round(y, 2), round(float(H[j, i]), 3), round(float(rng.uniform(0, 360)), 1), round(float(rng.uniform(0.8, 1.2)), 2)))
+        return True
+
+    for kind, rad in PETAL_CROWN.items():
+        for (x, y, z, yaw, sc) in SC.get(kind, []):
+            r = rad * float(sc)
+            trees.append((float(x), float(y)))
+            for _ in range(int(rng.integers(2, 4))):
+                for _try in range(6):
+                    a, d = rng.uniform(0, 2 * math.pi), r * rng.uniform(0.4, 0.9)
+                    if put("SM_RD_PetalPile_%s" % "ABB"[int(rng.integers(0, 3))], x + math.cos(a) * d, y + math.sin(a) * d, False):
+                        break
+            for _try in range(6):
+                d, s_ = r + rng.uniform(1.0, 3.0), rng.uniform(-0.5, 0.5)
+                if put("SM_RD_PetalPile_C" if rng.random() < 0.6 else "SM_RD_PetalPile_A", x + (PETAL_WIND[0] - s_ * PETAL_WIND[1]) * d, y + (PETAL_WIND[1] + s_ * PETAL_WIND[0]) * d, True):
+                    break
+            for _try in range(6):
+                a, d = rng.uniform(0, 2 * math.pi), r * rng.uniform(0.0, 0.6)
+                if put("SM_RD_PetalScatter", x + math.cos(a) * d, y + math.sin(a) * d, True):
+                    break
+    fx = []
+    cells = {}
+    for (x, y) in trees:
+        cells.setdefault((int(math.floor(x / 26.0)), int(math.floor(y / 26.0))), []).append((x, y))
+    for pts in cells.values():
+        a = np.array(pts)
+        c = (a.min(axis=0) + a.max(axis=0)) * 0.5
+        ext = a.max(axis=0) - a.min(axis=0)
+        n = len(pts)
+        size = (900.0, 900.0, 750.0) if n == 1 else (min(3000.0, ext[0] * 100.0 + 900.0), min(3000.0, ext[1] * 100.0 + 900.0), 800.0 if n <= 5 else 900.0)
+        fx.append((round(float(c[0]), 2), round(float(c[1]), 2), round(hz(G, float(c[0]), float(c[1])), 2), float(np.clip(1.0 + 1.0 * n, 2.0, 8.0)), size))
+    print("petals: %d blossom trees, %d piles and scatters on level ground, %d falling-petal systems" % (len(trees), len(piles), len(fx)))
+    return dict(piles=piles, fx=fx)
+
+
 def bake_ground(G, L, F, things, facing, runs, meshes=True):
     """meshes False (--plants-only): the masks and the plants only; no mesh is written or taken away."""
     t0 = time.time()
@@ -880,9 +956,9 @@ def bake_ground(G, L, F, things, facing, runs, meshes=True):
         for ci in range(N // CHUNK):
             if not in_window(X0 + ci * CHUNK * CELL + 1.0, Y0 + cj * CHUNK * CELL + 1.0):
                 continue
-            a0, a1, b0, b1 = max(0, cj * CHUNK - 1), min(N, (cj + 1) * CHUNK + 1), max(0, ci * CHUNK - 1), min(N, (ci + 1) * CHUNK + 1)
+            a0, a1, b0, b1 = max(0, cj * CHUNK - 1 - APRON), min(N, (cj + 1) * CHUNK + 1 + APRON), max(0, ci * CHUNK - 1 - APRON), min(N, (ci + 1) * CHUNK + 1 + APRON)
             ghost = np.ones((a1 - a0, b1 - b0), bool)
-            ghost[cj * CHUNK - a0:(cj + 1) * CHUNK - a0, ci * CHUNK - b0:(ci + 1) * CHUNK - b0] = False
+            ghost[max(0, cj * CHUNK - APRON) - a0:min(N, (cj + 1) * CHUNK + APRON) - a0, max(0, ci * CHUNK - APRON) - b0:min(N, (ci + 1) * CHUNK + APRON) - b0] = False
             gm = terrain("SM_" + P.NAME + "_Ground_%d_%d" % (ci, cj), Hm[a0:a1, b0:b1], X0 + b0 * CELL, Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1],
                          skirt=40.0, ghost=ghost)
             gm.export(P.RD_OUT, collision="complex")
@@ -1041,7 +1117,7 @@ def main(argv):
     print("props seated: %d; %d still over a drop of more than 2 cm somewhere under them%s" % (len(props_out), len(hung), (": %s" % hung[:12]) if hung else ""))
     smoke = [[s_[0], s_[1], round(hz(G, s_[0], s_[1] - 2.0) if s_[2] is None else s_[2], 3)] for s_ in G["smoke"]]
     rd = dict(name=P.NAME, map="/Game/Maps/L_Perazim", sun=dict(noon=list(SUN_NOON)), mask=dict(x0=X0, y0=Y0, size=2 * HALF), half=HALF, centre=[0.0, 0.0],
-              chunks=chunks, props=props_out, smoke=smoke, sky=lay["sky"], counts={k: int(len(v)) for k, v in SC.items()},
+              chunks=chunks, props=props_out, smoke=smoke, petals=petals(G, SC), sky=lay["sky"], counts={k: int(len(v)) for k, v in SC.items()},
               focus=dict(home=[S.START0[0], S.START0[1], S.HOME_Z], centre=[30.0, 40.0, hz(G, 30.0, 40.0)]))
     json.dump(rd, open(os.path.join(K.OUT, P.KEY + ".json"), "w"), indent=1)
     write_quads_all(G)

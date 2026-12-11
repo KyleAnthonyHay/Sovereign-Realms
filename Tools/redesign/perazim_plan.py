@@ -49,6 +49,28 @@ PORT_BASIN = HP.PORT_BASIN
 ROCK_SLOPE = (0.62, 0.9)                           # the land steeper than this (m a metre) is rock and stands in beds
 LONG_W = 4.4                                       # the long bridge's deck (m wide), a plank bridge's
 PLANK_W = 3.6
+# ---- THE WADING OF THIS MAP (11 Dec 2026, the owner: "I'd love for the beach to be able to go a little bit deeper in
+# water"). The game's units wade to 85 cm (vl.Wade.Depth) and Highcliff's shore bed (highcliff_plan.SHORE_BED) reaches
+# 75 cm 4 m from the waterline. Here: FVLMap::WadeDepth 110 cm (VLMaps.cpp, this map's row), and the sea's bed shelves a
+# quarter slab every metre and a half to 1 m, 11.5 m out (it was 4 m), then goes on down to deep water as before. The
+# rivers' beds are waded everywhere: 25 to 75 cm, a pool under a low fall 1 m (PZ_WADE; no deep pool, so no water wall,
+# but at the foot of the two great falls), their mouths as well.
+PZ_WADE = 1.0
+SHORE_BED = (0.125, 0.125, 0.25, 0.25, 0.25, 0.375, 0.375, 0.375, 0.5, 0.5, 0.5, 0.625, 0.625, 0.625, 0.75, 0.75, 0.75, 0.875, 0.875, 0.875, 1.0, 1.0, 1.0, 1.125, 1.25)
+# a river's bank (the owner, 11 Dec: "all streams that are not the ocean should not have walls around them"): the land
+# comes down to the water's edge over BANK_RUN times its height over the water, BANK_MIN .. BANK_MAX m: about 1 in 3
+BANK_RUN, BANK_MIN, BANK_MAX = 4.5, 4.0, 18.0
+# a mine's pit (the owner, 11 Dec: the mines "sink into the ground", as Lanternwick Falls' quarries): a lobed round floor
+# PIT_R across before the portal, perazim_shared's `sink` under the land, stone benches PIT_BENCH wide up to it, and an
+# eased hollow way up out of it at PIT_GRADE (grass sides laid back at PIT_SIDE): no stair, no ramp with walls
+PIT_R, PIT_BENCH, PIT_OUT, PIT_GRADE, PIT_WAY, PIT_SIDE = 11.5, 3.0, 9.5, 0.16, 5.5, 0.3
+
+
+def shore_depth(dshore):
+    col = np.clip(np.ceil(dshore / 0.5 - 1e-6).astype(int), 1, len(SHORE_BED))
+    return np.array(SHORE_BED)[col - 1]
+
+
 mir = None                                         # (no mirror: this map is not symmetric)
 
 # ---- player two's harbour (phase 3, the lead): the concept's ZIG-ZAG TIMBER PIER, walked over the water to the dock.
@@ -300,6 +322,11 @@ def playable():
         q = pt.get("root") or pt["quay"]
         dq = np.hypot(np.maximum.reduce([q[0] - X, X - q[2], 0.0 * X]), np.maximum.reduce([q[1] - Y, Y - q[3], 0.0 * Y]))
         cap = DOCK_Z + 0.05 + CO.STRAND * dq * (0.85 + 0.3 * noise(X, Y, 26.0, 937)) + 30.0 * smooth(dq, 34.0, 48.0)
+        if pt.get("root"):
+            # (11 Dec, the tableland: player two's landing lies at the foot of the sea cliff. No strand is cut down to
+            # it: the pier's road, perazim_coast.DELLS, is its way up; sand round it only where the ground is low)
+            beach = np.maximum(beach, (1.0 - smooth(dq, 14.0, 30.0)) * (h < 3.0))
+            continue
         h = np.where((dq < 48.0) & (sds > 0.0) & (wp < 0.5), np.minimum(h, cap), h)
         beach = np.maximum(beach, 1.0 - smooth(dq, 14.0, 30.0))
     # (a pier's wharf stands in the sea, off the shore: land from here on, after the shore was shaped without it)
@@ -340,6 +367,9 @@ def playable():
         w = S.pad_weight(X, Y, cx_, cy_, hx, hy, margin)
         if name.startswith("bridge_"):                                   # (a landing only ever cuts or fills a little: see the bridges below)
             continue
+        if name == "town1":
+            # (the town's pad levels the upland; it does not fill the pier's dell beside it, whose side keeps its own shape)
+            w = w * (1.0 - smooth(np.abs(h - z), 1.5, 3.0))
         h = h * (1 - w) + z * w
         pads_w = np.maximum(pads_w, w)
     pads_w = np.maximum(pads_w, pk["flat"] * 1.0)
@@ -355,18 +385,34 @@ def playable():
         # (the built-up rock eases back into the land beside and behind it: no box)
         ease_ = (1.0 - smooth(np.abs(u), 5.0, 7.0 + 0.6 * np.maximum(v, 0.0))) * (1.0 - smooth(v, 10.0, 16.0))
         h = np.where(hood, np.maximum(h, h + ease_ * (slabs(over) - h)), h)
-        yard = (v < 0.0) & (v > -18.0) & (np.abs(u) < 11.0 + 0.4 * np.maximum(-v - 6.0, 0.0))
-        h = np.where(yard & (h < floor + 3.0) | yard & (np.abs(u) < 8.5), floor, h)
-        # (the yard's far edge eases into the land: 8 m more)
-        apron = (v <= -18.0) & (v > -26.0) & (np.abs(u) < 14.0)
-        h = np.where(apron, floor + (h - floor) * smooth(-v, 18.0, 26.0), h)
-        side = (v < 2.0) & (v > -16.0) & (np.abs(u) >= 8.5) & (np.abs(u) < 17.0)
-        bench = floor + 1.5 * np.ceil((np.abs(u) - 8.5) / 2.75)
-        h = np.where(side & (h > bench), np.maximum(bench, floor), h)
+        # the PIT (11 Dec 2026): the yard is a lobed round floor `sink` under the land before the portal, stone benches
+        # stepping up to the land round it; the way out an eased hollow that bends as it climbs
+        sink = md["sink"]
+        pcx, pcy = mx - fx * PIT_OUT, my - fy * PIT_OUT
+        k_ = sorted(MINES).index(name)
+        rho = np.hypot(X - pcx, Y - pcy) / lobe(np.arctan2(Y - pcy, X - pcx), 770 + k_, (0.12, 0.09, 0.06))
+        nb = max(1, int(round(sink / 1.5)))
+        front = v < 0.6
+        pit = floor + (sink / nb) * np.ceil(np.clip((rho - PIT_R) / PIT_BENCH, 0.0, nb) - 1e-6)
+        h = np.where(front & (rho < PIT_R + nb * PIT_BENCH + 0.5), np.minimum(h, pit), h)
+        h = np.where(front & (rho < PIT_R) & (h < floor), floor, h)
+        way = []
+        for s_ in (0.0, 8.0, 16.0, 24.0, 32.0, 40.0):
+            a_ = math.radians(md["way"] * (1.0 + 0.7 * s_ / 40.0))
+            dx_, dy_ = -fx * math.cos(a_) + ex * math.sin(a_), -fy * math.cos(a_) + ey * math.sin(a_)
+            way.append((pcx + dx_ * s_, pcy + dy_ * s_))
+        dw, aw, Lw = S.line_d(X, Y, chaikin(way, 2))
+        zw = floor + sink * S.ease((aw - (PIT_R - 3.5)) / (sink / PIT_GRADE))
+        offw = np.maximum(dw - PIT_WAY * (0.9 + 0.3 * noise(X, Y, 9.0, 780 + k_)), 0.0)
+        h = np.where(front & (dw < 30.0) & (aw < Lw - 0.5), np.minimum(h, zw + PIT_SIDE * offw), h)
+        # (the way's foot is a tongue of earth that runs down onto the pit's floor: no step at the pit's rim)
+        tongue = front & (aw > PIT_R - 3.5) & (aw < PIT_R + sink / PIT_GRADE) & (rho < PIT_R + nb * PIT_BENCH + 0.5)
+        h = np.where(tongue, np.maximum(h, np.minimum(zw - 0.7 * offw, floor + sink)), h)
+        md_way = way
         slot = (np.abs(u) < 2.0) & (v > -0.2) & (v < 6.5)
         h = np.where(slot, floor, h)
         mine_mask |= (np.abs(u) < 9.0) & (v > -6.0) & (v < 7.0)
-        mines[name] = dict(pos=(mx, my), yaw=yaw, floor=floor, team=md["team"], slot=slot, region=md["region"])
+        mines[name] = dict(pos=(mx, my), yaw=yaw, floor=floor, team=md["team"], slot=slot, region=md["region"], sink=sink, way=md_way, pit=(pcx, pcy))
     # ---- the river and the sea
     tt = np.clip(D / np.maximum(W, 1e-3), 0.0, 4.0)
     lean = RF["lean"]
@@ -387,6 +433,9 @@ def playable():
     Sh = np.clip(1.5 * np.abs(hbk - lip) / math.tan(math.radians(BANK_ANGLE)), SHOULDER_MIN, SHOULDER_MAX)
     Sh = Sh * np.where(outer, 1.0 - 0.3 * a_l, 1.0 + 0.5 * a_l)
     Sh = Sh * (1.0 - cutw) + 1.0 * cutw                                   # (a cut channel: its bank a rock face within a metre)
+    # (11 Dec 2026: every reach below the great fall has open banks, about 1 in 3; the gorge's stream keeps the gorge)
+    open_ = np.isin(RF["rid"], [k for k, nm in enumerate(NET["names"]) if nm != "gorge"])
+    Sh = np.where(open_, np.clip(BANK_RUN * np.abs(hbk - lip), BANK_MIN, BANK_MAX) * (0.85 + 0.3 * noise(X, Y, 23.0, 939)), Sh)
     hold = np.maximum(pads_w, mine_mask * 1.0)
     h = np.where((e > 0) & (e < Sh), lip + (h - lip) * (1.0 - (1.0 - smooth(e, 0.0, Sh)) * (1.0 - 0.6 * hold)), h)
     # (the land by a river stands over its water; not by the gorge's stream, whose gorge is cut to it above: beside the
@@ -394,7 +443,8 @@ def playable():
     low_reach = np.isin(RF["rid"], [k for k, nm in enumerate(NET["names"]) if nm != "gorge"])
     h = np.where((e > 0) & (D < 40.0) & low_reach, np.maximum(h, lip + 0.25 * smooth(e, 0.0, 6.0)), h)
     barzone = (~outer) & (a_l > 0.3) & (e > 0) & (e < 1.0 + 3.0 * a_l)
-    riverbed = LV - 0.25 - WADE_BED * np.minimum(sec, 1.0) - np.where(RF["pool"] > 0.02, (POOL_BED + RF["pool"]) * fsec, 0.0)
+    # (a pool under a low fall is a quarter slab deeper, waded; only a fall of 2 m and more has a deep plunge pool)
+    riverbed = LV - 0.25 - WADE_BED * np.minimum(sec, 1.0) - np.where(RF["pool"] >= 0.99, (POOL_BED + RF["pool"]) * fsec, np.where(RF["pool"] > 0.02, 0.25 * fsec, 0.0))
     river = (D < W) & ~sea
     h = np.where(river, riverbed, h)
     h = np.where(sea, np.minimum(h, SEA - 0.5 + 0.1 * np.minimum(sds, 0.0)), h)
@@ -461,13 +511,13 @@ def playable():
     # (the bed's shelving is the SHORE's: a wharf on piles out in the bay has no shallows round it)
     dshore = np.where(bed, ndimage.distance_transform_edt(bed | wharf) * CELL, 0.0)
     run = 0.5 * len(SHORE_BED)
-    dep = np.where(still & (dshore <= run + 1e-3), S.shore_depth(dshore), dep)
+    dep = np.where(still & (dshore <= run + 1e-3), shore_depth(dshore), dep)
     dep = np.where(still & (dshore > run + 1e-3), np.maximum(dep, DEEP_MIN), dep)
     dep = np.where(sea & (dshore > run + 1e-3), np.minimum(dep, np.round((DEEP_MIN + SEA_SHELF * (dshore - run)) / SLAB) * SLAB), dep)
-    dep = np.where(bed & ~still & (dep > WADE_MAX) & (dep < DEEP_MIN), np.where(dep < 1.0, WADE_MAX, DEEP_MIN), dep)
+    dep = np.where(bed & ~still & (dep > PZ_WADE) & (dep < DEEP_MIN), PZ_WADE, dep)
     # (a river's mouth at the sea's own level, and the sea within 12 m of it: deep from bank to bank)
-    mouth = (bed & ~still & (water <= SEA + 0.01)) | (sea & (ndimage.distance_transform_edt(~(bed & ~still)) * CELL <= 12.0))
-    dep = np.where(mouth, np.maximum(dep, DEEP_MIN), dep)
+    # (11 Dec 2026: NOT deepened any more. A mouth is waded as the river and the shallows are: no wall across it)
+    mouth = np.zeros(X.shape, bool)
     dep = np.where(sea & (basin > 0.0), np.maximum(dep, np.round(PORT_BASIN * basin / SLAB) * SLAB), dep)
     dep = np.where(sea & (ndimage.distance_transform_edt(~wharf) * CELL < 9.0), np.maximum(dep, DEEP_MIN), dep)      # (deep water under a wharf's piles)
     dep = np.where(bed & ~still & ~mouth & (dshore < 0.8), 0.25, dep)
@@ -513,7 +563,7 @@ def walk(G, quiet=False):
             h[deck] = DOCK_Z
             ok = ok | deck
     # (wading: a river's bed no deeper than the wading depth is walked; this map's units wade)
-    wade = G["bed"] & ~G["sea"] & (G["water"] - G["h"] <= WADE_MAX + 1e-6)
+    wade = G["bed"] & ~G["sea"] & (G["water"] - G["h"] <= PZ_WADE + 1e-6)
     ok = ok | wade
     idx = np.arange(N * N).reshape(N, N)
 

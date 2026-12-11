@@ -72,19 +72,28 @@ RIVER_GATE_Z = 8.0
 CASTLE0 = (-34.0, 214.0)                           # player one: the home shelf (the concept's green circle)
 HOME_Z = 36.0
 CASTLE1 = (-36.0, -238.0)                          # player two: the south headland (the red circle)
-TOWN1_Z = 7.0
+# (the owner, 11 Dec 2026: "I want the enemy base to have elevated cliffs ... this entire area": the whole south of the
+# island is a TABLELAND, TABLE_Z over the sea, behind sea cliffs; perazim_coast.TABLE. The town stands on it)
+TABLE_Z = 18.0
+TOWN1_Z = TABLE_Z
 START0 = (CASTLE0[0] + 20.0, CASTLE0[1] - 10.0)
 START1 = (CASTLE1[0] + 16.0, CASTLE1[1] + 20.0)
 
 # ---- the five mines: the portal's threshold, its yaw (the mouth faces -Y turned by it: the hill is at +Y turned), the
 # floor's level, the owner (region) of its surroundings. The plan cuts the portal, yard and tunnel (perazim_plan.mines).
+# (11 Dec 2026, the owner: the mines SINK INTO THE GROUND, as Lanternwick Falls' quarries do. `ground`: the level of the land
+# before the portal (what `floor` was); `floor`: the pit's, `sink` under it; `way`: the bearing (degrees from the tunnel's
+# line out of the hill, + to the mine's left) of the eased hollow way up out of the pit. perazim_plan.playable cuts it)
+SINK_LOW, SINK_HIGH = 3.0, 2.0
 MINES = dict(
-    summit=dict(pos=(-17.0, 284.0), yaw=-90.0, floor=50.0, team="Neutral", region="peaks"),      # 1: the summit shelf, under the west peak
-    east=dict(pos=(165.0, 215.0), yaw=35.0, floor=44.0, team="Neutral", region="peaks"),         # 2: the east mountain's mid shelf
-    meadow=dict(pos=(-70.0, 118.0), yaw=0.0, floor=9.5, team="Neutral", region="coast"),         # 3: the north meadow's north-west corner, in the bench's cliff
-    blossom=dict(pos=(-172.0, -98.0), yaw=135.0, floor=8.0, team="Neutral", region="coast"),     # 4: the cherry-blossom peninsula
-    south=dict(pos=(-86.0, -178.0), yaw=90.0, floor=7.0, team="Neutral", region="coast"),        # 5: above-left of player two
+    summit=dict(pos=(-17.0, 284.0), yaw=-90.0, ground=50.0, sink=SINK_HIGH, way=-30.0, team="Neutral", region="peaks"),      # 1: the summit shelf, under the west peak
+    east=dict(pos=(165.0, 215.0), yaw=35.0, ground=44.0, sink=SINK_HIGH, way=-35.0, team="Neutral", region="peaks"),         # 2: the east mountain's mid shelf
+    meadow=dict(pos=(-70.0, 118.0), yaw=0.0, ground=9.5, sink=SINK_LOW, way=-28.0, team="Neutral", region="coast"),         # 3: the north meadow's north-west corner, in the bench's cliff
+    blossom=dict(pos=(-172.0, -98.0), yaw=135.0, ground=8.0, sink=SINK_LOW, way=25.0, team="Neutral", region="coast"),     # 4: the cherry-blossom peninsula
+    south=dict(pos=(-86.0, -178.0), yaw=90.0, ground=TABLE_Z, sink=SINK_LOW, way=-30.0, team="Neutral", region="coast"),    # 5: above-left of player two, on the tableland
 )
+for _m in MINES.values():
+    _m["floor"] = _m["ground"] - _m["sink"]
 MINE_TAGS = dict(summit="SummitMine", east="EastMine", meadow="MeadowMine", blossom="BlossomMine", south="SouthMine")
 
 # ---- the long bridge over the gorge: its ends (on the home shelf's east rim and the landing shelf's west rim) and deck

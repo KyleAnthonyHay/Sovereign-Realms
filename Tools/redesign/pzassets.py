@@ -232,7 +232,77 @@ def build_wharf():
     return m
 
 
-KINDS = {"SM_RD_PlankBridge": (build_plank_bridge, "complex"), "SM_RD_ZigPier": (build_zigpier, "complex"), "SM_RD_Wharf": (build_wharf, "none")}
+def gold_heap(m, c, rx, ry, h, n, rng, size=(0.13, 0.26), share=0.6):
+    """A heap of GOLD ORE (the owner, 11 Dec 2026: "this cart should have gold, not stone"): rdassets.ore_heap's way of
+    piling (a stepped core, every lump dropped onto what lies under it, 2 cm into it: nothing floats), but the core and
+    some lumps are dark host rock (the `stone` slot, tinted down) and `share` of the lumps are chunky nuggets of the
+    `gold` slot (MI_RD_gold, build_perazim.EXTRA: warm metallic yellow), the biggest on top."""
+    c = np.asarray(c, np.float64)
+    g = 0.05
+    nx, ny = int(math.ceil(2 * rx / g)) + 9, int(math.ceil(2 * ry / g)) + 9
+    hm = np.zeros((ny, nx))
+    gx = (np.arange(nx) + 0.5) * g - nx * g * 0.5
+    gy = (np.arange(ny) + 0.5) * g - ny * g * 0.5
+    cell = 0.125
+    kx, ky = max(1, int(round(1.6 * rx / cell))), max(1, int(round(1.6 * ry / cell)))
+    kz = max(1, int(round(0.7 * h / cell)))
+    u = ((np.arange(kx) + 0.5) * cell - kx * cell * 0.5) / (0.8 * rx)
+    v = ((np.arange(ky) + 0.5) * cell - ky * cell * 0.5) / (0.8 * ry)
+    col = np.floor(np.clip(1.0 - (u[:, None] ** 2 + v[None, :] ** 2), 0.0, 1.0) * kz + 0.5).astype(int)
+    occ = np.arange(kz)[None, None, :] < col[..., None]
+    if occ.any():
+        m.lump(occ, (cell, cell, cell), (-kx * cell * 0.5, -ky * cell * 0.5, -0.02), "stone", pos=c, tint=A.stone_tint(rng, 0.5, 0.05), ground=0.95)
+        cu = np.clip(((gx[None, :] + kx * cell * 0.5) / cell).astype(int), 0, kx - 1)
+        cv = np.clip(((gy[:, None] + ky * cell * 0.5) / cell).astype(int), 0, ky - 1)
+        inside = (np.abs(gx[None, :]) < kx * cell * 0.5) & (np.abs(gy[:, None]) < ky * cell * 0.5)
+        hm = np.where(inside, col[cu, cv] * cell - 0.02, hm)
+    for k in range(n):
+        a, r = rng.uniform(0, 2 * math.pi), math.sqrt(rng.random())
+        x, y = math.cos(a) * r * rx, math.sin(a) * r * ry
+        gold = rng.random() < share
+        s = rng.uniform(size[0], size[1], 3) * (1.0 - 0.3 * r) * (1.0 if gold else 0.9)
+        Rm = K.rot_z(rng.uniform(0, 90)) @ K.rot_x(rng.uniform(-10, 10)) @ K.rot_y(rng.uniform(-10, 10))
+        q = 0.35 * min(s[0], s[1])
+        i0, i1 = np.searchsorted(gx, x - q), np.searchsorted(gx, x + q) + 1
+        j0, j1 = np.searchsorted(gy, y - q), np.searchsorted(gy, y + q) + 1
+        base = float(hm[j0:j1, i0:i1].max()) if j1 > j0 and i1 > i0 else 0.0
+        if base > h * (1.0 - r * r) + 0.03:
+            continue
+        z = base + s[2] * 0.5 - 0.035
+        hm[j0:j1, i0:i1] = np.maximum(hm[j0:j1, i0:i1], z + s[2] * 0.5 - 0.03)
+        if gold:
+            w = float(rng.uniform(0.82, 1.12))
+            m.box(c + (x, y, z), s, "gold", R=Rm, tint=(w, w * float(rng.uniform(0.9, 1.0)), w * float(rng.uniform(0.75, 1.0))), ground=1.0)
+        else:
+            m.box(c + (x, y, z), s, "stone", R=Rm, tint=A.stone_tint(rng, 0.56, 0.1), ground=0.95)
+
+
+def build_gold_cart():
+    """SM_RD_GoldCart: the kit's ore cart (rdassets.build_cart, SM_RD_Cart: other maps keep that one, heaped with pale
+    stone) with its load taken out and a heap of gold ore in its place. The same bed, wheels and draw bar; the heap
+    rests on the bed's planks (z 0.55) inside the side boards."""
+    src = A.get("SM_RD_Cart")
+    m = Mesh("SM_RD_GoldCart", seed=251)
+    for slot, quads in src.q.items():
+        if slot != "ore":
+            m.q.setdefault(slot, []).extend(quads)
+    for k in ("lamps", "flames", "blockers"):
+        if hasattr(src, k):
+            setattr(m, k, list(getattr(src, k)))
+    gold_heap(m, (0.0, 0.0, 0.55), 0.78, 0.4, 0.5, 70, m.rng)
+    return m
+
+
+def build_gold_ore(v=0):
+    """SM_RD_GoldOre_A / _B: a loose pile of gold ore on the ground by a portal (a low mound; its foot 2 cm in the ground)."""
+    m = Mesh("SM_RD_GoldOre_%s" % "AB"[v], seed=253 + v)
+    rx, ry, h = ((0.8, 0.6, 0.42), (0.55, 0.5, 0.3))[v]
+    gold_heap(m, (0.0, 0.0, 0.0), rx, ry, h, (60, 36)[v], m.rng, share=0.5)
+    return m
+
+
+KINDS = {"SM_RD_PlankBridge": (build_plank_bridge, "complex"), "SM_RD_ZigPier": (build_zigpier, "complex"), "SM_RD_Wharf": (build_wharf, "none"),
+         "SM_RD_GoldCart": (build_gold_cart, "boxes"), "SM_RD_GoldOre_A": (lambda: build_gold_ore(0), "boxes"), "SM_RD_GoldOre_B": (lambda: build_gold_ore(1), "boxes")}
 # (phase 3: SM_RD_LongBridge is pzassets_peaks.py's, the trestle bridge on stone piers; build_long_bridge above is phase 1's first build, kept for reference)
 PROPS = sorted(KINDS)
 A.KINDS.update(KINDS)                                       # (rdassets.get() knows them too)

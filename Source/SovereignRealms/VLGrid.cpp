@@ -209,7 +209,9 @@ void UVLGrid::Build()
 	WaterWall = nullptr;
 	// (Highcliff wades in its sea only, FVLMap::WadeTop: its rivers are crossed by the bridges, the wall stands at their waterline)
 	WadeTop = VLMaps::WadeTop(World);
-	WadeMax = CVarWade.GetValueOnGameThread() != 0 && VLMaps::Wades(World) ? FMath::Clamp(CVarWadeDepth.GetValueOnGameThread(), 0.f, 120.f) : 0.f;
+	// (2026-12-11: a map may wade deeper than the game's 85 cm, FVLMap::WadeDepth: Baal-Perazim, 110)
+	const float MapWade = VLMaps::WadeDepth(World);
+	WadeMax = CVarWade.GetValueOnGameThread() != 0 && VLMaps::Wades(World) ? FMath::Clamp(MapWade > 0.f ? MapWade : CVarWadeDepth.GetValueOnGameThread(), 0.f, 120.f) : 0.f;
 	const double T0 = FPlatformTime::Seconds();
 	const bool bParallel = CVarParallelGrid.GetValueOnGameThread() != 0;
 	Cell = FMath::Max(CellSize, 10.f);

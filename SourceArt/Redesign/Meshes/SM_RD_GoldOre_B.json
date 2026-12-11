@@ -1,0 +1,23 @@
+{
+ "name": "SM_RD_GoldOre_B",
+ "quads": 152,
+ "slots": [
+  "gold",
+  "stone"
+ ],
+ "collision": "boxes",
+ "bounds": [
+  [
+   -0.631,
+   -0.505,
+   -0.058
+  ],
+  [
+   0.493,
+   0.447,
+   0.481
+  ]
+ ],
+ "lights": [],
+ "flames": []
+}

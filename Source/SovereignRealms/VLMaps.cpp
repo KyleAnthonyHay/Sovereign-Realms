@@ -64,7 +64,7 @@ namespace
 		{ TEXT("valley2"), TEXT("/Game/Maps/L_ValleyV2"), TEXT("Lanternwick Falls"), TEXT("The valley's second plan: a waterfall and lake, the river round the ruins' island, three bridges, two quarries."), TEXT("valley2"), EVLMapKind::Battle, 90, 2 },
 		{ TEXT("lookmine"), TEXT("/Game/Maps/L_LookMine"), TEXT("Quarry Look Test"), TEXT("The redesign's first look test: a small quarry and mine entrance."), nullptr, EVLMapKind::Preview, 2040, 2 },     // (a Sandbox until 2026-12-09)
 		{ TEXT("highcliff"), TEXT("/Game/Maps/L_Highcliff"), TEXT("Highcliff Reach"), TEXT("Tall cliff plateaus over a river to the sea: the mountain lake and its falls, Keep Rock's ruins, two arch bridges, four mines, a harbour each on the bay."), TEXT("highcliff"), EVLMapKind::Battle, 100, 2, true, false, -1.f, 10.f },     // (wading in the sea only, its surface at 0: the rivers stay shut; the owner, 2026-12-09 and 12-10)
-		{ TEXT("perazim"), TEXT("/Game/Maps/L_Perazim"), TEXT("Baal-Perazim"), TEXT("Where the LORD broke through: twin peaks over the sea, a long bridge across the gorge, the falls, five mines, a pier in the south."), TEXT("perazim"), EVLMapKind::Battle, 110, 2 },     // (the owner's marked concept, 2026-12-11: Docs/UE59/PERAZIM.md; it wades its river and its shores)
+		{ TEXT("perazim"), TEXT("/Game/Maps/L_Perazim"), TEXT("Baal-Perazim"), TEXT("Where the LORD broke through: twin peaks over the sea, a long bridge across the gorge, the falls, five mines, a pier in the south."), TEXT("perazim"), EVLMapKind::Battle, 110, 2, true, false, -1.f, 1.e9f, 110.f },     // (the owner's marked concept, 2026-12-11: Docs/UE59/PERAZIM.md; it wades its river and its shores)
 		// the previews (the owner, 2026-12-09): levels to look at with the free camera, no match (VLPreview.h)
 		{ TEXT("town"), TEXT("/Game/Maps/L_Town"), TEXT("The Island Village"), TEXT("The first sandbox's island town: the keep and its yards, the farms and windmill, the stream's falls, the dock."), nullptr, EVLMapKind::Preview, 2010, 1, true, true, 548.f },     // (removed 2026-11-22, back from 4f34e1ab^; its coast as built; the golden light of the owner's picture)
 		{ TEXT("seacliff"), TEXT("/Game/RefScenes/L_Ref_SeaCliff"), TEXT("Sea-Cliff Headland"), TEXT("Reference scene: a headland of stacked rock beds over a surf-white sea, low gold sun."), nullptr, EVLMapKind::Preview, 2020, 0 },
@@ -272,6 +272,12 @@ float VLMaps::WadeTop(const UWorld* World)
 {
 	const int32 Index = World ? Find(World->GetMapName()) : INDEX_NONE;
 	return Index != INDEX_NONE ? GMaps[Index].WadeTop : 1.e9f;
+}
+
+float VLMaps::WadeDepth(const UWorld* World)
+{
+	const int32 Index = World ? Find(World->GetMapName()) : INDEX_NONE;
+	return Index != INDEX_NONE ? GMaps[Index].WadeDepth : -1.f;
 }
 
 bool VLMaps::AsBuilt(const UWorld* World)

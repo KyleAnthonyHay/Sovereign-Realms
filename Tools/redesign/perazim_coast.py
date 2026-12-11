@@ -35,6 +35,8 @@ from scipy.spatial import cKDTree
 import perazim_shared as S
 from perazim_shared import smooth, noise, fbm, gauss, chaikin, resample
 
+slabs_ = lambda a: np.round(np.asarray(a) / 0.5) * 0.5          # (a ledge's level: whole half metres, so it is one ledge)
+
 try:                                                # (this region's props register themselves with rdassets.get)
     import pzassets_coast as PZC  # noqa: F401
 except Exception as _e:                             # (the plan alone needs none of them)
@@ -53,9 +55,9 @@ COAST = [
     (171, -113), (179, -107), (187, -113), (193, -122), (203, -131), (209, -143), (221, -150), (233, -155), (240, -166),
     # the south-east headland's long beach, the bay
     (231, -176), (218, -180), (205, -184), (194, -190), (185, -200), (175, -209), (168, -220), (159, -230), (148, -238), (139, -248), (128, -255), (115, -260), (102, -262),
-    (88, -262), (75, -260), (62, -257), (50, -251), (39, -243), (28, -238),
-    # player two's headland
-    (27, -245), (36, -252), (42, -263), (39, -275), (33, -286), (26, -296), (16, -304), (4, -310), (-11, -314), (-22, -309), (-32, -306), (-43, -300), (-57, -299), (-69, -295),
+    (88, -262), (75, -260), (62, -257), (50, -251), (40, -247),
+    # player two's headland (11 Dec, the tableland: the little creek at the bay's west end is gone, the pier's road comes down there)
+    (42, -263), (39, -275), (33, -286), (26, -296), (16, -304), (4, -310), (-11, -314), (-22, -309), (-32, -306), (-43, -300), (-57, -299), (-69, -295),
     (-82, -292), (-95, -287), (-105, -278), (-111, -266), (-110, -253), (-105, -241), (-107, -227), (-112, -215),
     # the south-west: the cove, the wooded head under the peninsula
     (-124, -209), (-137, -207), (-150, -210), (-163, -209), (-176, -209), (-188, -203), (-190, -191), (-188, -180), (-190, -168), (-186, -158), (-186, -150),
@@ -72,8 +74,8 @@ COAST = [
 BEACH_RUNS = [
     ((224, 74), (213, 51)),                        # under the east mountain
     ((200, 16), (128, -131)),                      # the east coast and the east cove's west and south shore
-    ((231, -176), (50, -251)),                     # the south-east headland's long beach and the bay
-    ((4, -310), (-150, -210)),                     # player two's headland, its west side and the south-west cove
+    ((231, -176), (40, -247)),                     # the south-east headland's long beach and the bay, to the pier's landing
+    ((33, -286), (-150, -210)),                    # player two's headland from the pier's landing round its south and west side, the south-west cove
     ((-194, -143), (-224, -73)),                   # the peninsula's south and west
     ((-206, -33), (-138, 102)),                    # the north meadow's west beach (player one's harbour stands in it)
 ]
@@ -84,8 +86,9 @@ BLUFF_H = (3.75, 6.0)                              # the rock bluff behind it (n
 BLUFF_RUN = 22.0                                   # behind the bluff's brink the land comes up to the plain over this
 # the gaps: where a beach has no bluff behind it, the sand running up into a grassy dune slope: a unit's way down to the
 # beach and a landing's way up (x, y, radius). The harbours' strands are gaps too.
-GAPS = [(200, -10, 15), (152, -72, 15), (110, -114, 13), (212, -182, 13), (160, -230, 15), (95, -262, 15), (56, -254, 12),
-        (-60, -298, 13), (-108, -250, 15), (-132, -208, 13), (-238, -100, 13), (-212, -134, 11), (-226, -8, 15), (-204, 30, 13)]
+# (11 Dec 2026, the tableland: no gap anywhere along its coast. The seven that were there are gone; the east cove's is
+# moved north onto the plain's side of the escarpment)
+GAPS = [(200, -10, 15), (152, -72, 15), (117, -97, 12), (-238, -100, 13), (-212, -134, 11), (-226, -8, 15), (-204, 30, 13)]
 DUNE = (0.75, 30.0)                                # a gap: the land comes up from 0.75 x the sand's width over 30 m
 CLIFF_W = (4.5, 10.0)                              # m from the waterline to a cliff's brink (it wanders between the two)
 # the sea stack and the rocks in the shallows (x, y, radius, height). A radius of 8 m and more is a STACK of several
@@ -109,7 +112,7 @@ STACKS = [(-190.0, 162.0, 13.0, 21.0), (-170.0, 140.0, 3.5, 3.5), (-176.0, 184.0
 #   OUTCROPS  small rock lumps by the coasts (x, y, radius, height)
 #   CRAGS     the rock a mine's tunnel is cut into (see crags())
 KNOLLS = [
-    (-128, -172, 44, 19, 8.0),                     # the wooded ridge above-left of player two (mine 5's crag is its east end)
+    (-128, -176, 40, 17, 4.5),                     # the wooded ridge above-left of player two (mine 5's crag is its east end)
     (-196, -100, 26, 24, 2.2),                     # the peninsula's swell
     (-60, 38, 44, 30, 2.6), (-100, 62, 30, 20, -1.6), (10, 34, 26, 20, 1.6), (-20, 72, 30, 16, -1.2),
     (150, 24, 34, 30, 2.4), (92, -44, 38, 28, 3.0), (20, -124, 46, 32, 1.8), (-20, -172, 30, 22, -1.6), (62, -198, 36, 25, -1.4),
@@ -126,7 +129,7 @@ SCARPS = [
     (178, -20, 20, 24, 4.4, 285.0),
     (146, -58, 26, 16, 3.8, 300.0),
     (180, -150, 30, 18, 5.0, 280.0),               # the south-east headland's rock
-    (-64, -120, 24, 15, 3.0, 245.0),
+    # ((-64, -120): gone, 11 Dec. It stood where the escarpment's west lobe now is: a rock face across the way up)
     (104, -214, 24, 13, 3.0, 270.0),               # over the bay
     (96, -150, 22, 12, 2.6, 290.0),
 ]
@@ -140,6 +143,43 @@ OUTCROPS = [
 # The plan builds rock up over a tunnel wherever the land is under floor + 5 .. 8.25 m (a box, where the land is low:
 # the lead's note of phase 1); a crag stands over that everywhere the tunnel goes, so nothing is built up.
 CRAGS = [("blossom", 20.0, 26.0, 10.75), ("south", 20.0, 27.0, 10.75)]
+# ---- THE TABLELAND (11 Dec 2026; the owner: "I want the enemy base to have elevated cliffs so that it can't be flanked as
+# easily ... this entire area is what I mean"). The whole south of the island (player two's headland, the pine wood and
+# mine 5 west of it, the south-east blossom headland round the east cove) stands S.TABLE_Z over the sea:
+#   - along the sea it ends in CLIFFS: on a beach the sand strip is as it was and the rock stands up behind it in a face
+#     CLIFF_FACE wide (beds, a ledge half way along some stretches, talus fans at its foot); on a rock coast the land
+#     stands to its brink as before, only higher. No gap, no dune: nothing walks up from a beach;
+#   - towards the plain it ends in an ESCARPMENT (TABLE: its line from the east cove's head to the river's south arm; it
+#     keeps TABLE_RIVER m from the river, whose own banks stay open). The escarpment is a rock face along some
+#     stretches and GIVES WAY along others (LOBES): there it is a broad grassy hillside, the way up;
+#   - the pier's way comes down to the landing in a DELL (DELLS): a dry valley whose floor is the way, where the sea
+#     cliff turns inland and lays back into its sides. The one way up from the south beaches.
+# (The owner on the first cut's ways, hollow tracks between cut walls and two straight breaches side by side: "these are
+# also looking like cliché stair pathways ... we want natural terrain". So no way here is cut THROUGH anything: each is
+# a piece of the land's own shape, as the first draft's spurs are, and no two are alike.)
+TABLE = [(104, -122), (84, -110), (56, -101), (24, -104), (-8, -112), (-40, -108), (-70, -98), (-82, -126), (-100, -142), (-140, -154), (-176, -156), (-300, -158), (-300, -400),
+         (300, -400), (300, -90), (170, -90), (125, -110)]
+TABLE_RIVER = dict(river=26.0, arm_s=16.0)          # (the south arm runs at the foot of the scarp under the pine wood)
+SCARP_W = (3.0, 5.5)                               # the escarpment's face where it is a face: its width (m)
+# a lobe: the line it lies along (it bends), how far to either side of that line the hillside is whole and where it
+# has become the rock face again (the scarp steepens between the two: grass, steep grass, then beds of rock), the
+# hillside's length up the fall line, the share of it that lies out on the plain (a big share: a spur that bulges out
+# of the upland onto the plain; a small one: a combe that reaches back into the upland), and the worn track on it
+# (drawn across the slope in a curve, not up its middle)
+LOBES = [dict(name="west", line=[(-28, -62), (-38, -92), (-50, -118), (-54, -150)], half=(18.0, 50.0), run=86.0, out=0.56,
+              track=[(-20, -60), (-30, -78), (-48, -96), (-54, -116), (-44, -134), (-34, -150)]),          # the broad spur towards player two's town and mine 5
+         dict(name="east", line=[(74, -78), (62, -100), (52, -124), (56, -150)], half=(8.0, 36.0), run=76.0, out=0.2,
+              track=[(76, -84), (70, -98), (56, -108), (48, -122), (54, -138), (64, -150)])]              # the combe towards the bay and the south-east headland
+CLIFF_FACE = (2.5, 6.5)                            # a sea cliff behind a beach: the face's width
+LEDGE = (0.42, 0.6, 3.2)                           # a ledge on it: at this share of its height (.. ..), this wide
+TALUS = (0.58, 5.5, 5.0)                           # talus at its foot: the slope, how far out on the sand, how high at most
+# a dell: its floor's line from the foot (the landing, the beach's back) to the brow, the level at its foot, where along
+# it the floor starts to rise, half the floor's width (it wanders a third either way and opens at the brow). The floor
+# rises at perazim_shared.ease's profile. Its sides are the land's: DELL_FOOT of rise a metre over the first DELL_LAP
+# m beside the floor (a concave footslope), then steeper the deeper the dell is cut (DELL_SIDE: grass where it is
+# shallow, the sea cliff's rock at its mouth), never the same on both sides
+DELLS = [dict(name="pier", pts=[(33, -264), (27, -250), (22, -233), (24, -215), (20, -199), (10, -187), (-2, -179), (-14, -175)], z0=1.0, start=18.0, half=11.0)]
+DELL_FOOT, DELL_LAP, DELL_SIDE = 0.22, 7.0, (0.45, 2.6)
 ROLL = (1.3, 0.5)                                  # the rolling of the plains: metres of the long (150 m) and the short (45 m) swell
 # calm ground for building: the relief is taken down to a fifth within these (cx, cy, hx, hy)
 FLATS = [(40.0, -130.0, 56.0, 40.0), (-70.0, 0.0, 66.0, 40.0), (130.0, -20.0, 30.0, 36.0), (80.0, -215.0, 40.0, 22.0)]
@@ -186,7 +226,9 @@ PROFILE = dict(river=[(0.0, S.RIVER_GATE_Z), (0.04, 8.0), (0.05, 7.0), (0.14, 7.
                arm_n=[(0.0, 4.0), (0.19, 4.0), (0.2, 3.0), (0.52, 3.0), (0.53, 2.0), (0.63, 2.0), (0.64, 1.0), (0.73, 1.0), (0.74, 0.0), (1.0, 0.0)],
                arm_s=[(0.0, 4.0), (0.27, 4.0), (0.28, 3.0), (0.41, 3.0), (0.42, 2.0), (0.53, 2.0), (0.54, 1.0), (0.64, 1.0), (0.65, 0.0), (1.0, 0.0)])
 # how much of the river runs in a cut channel (rock banks a unit does not climb); the rest has banks laid back (fords)
-CUT_SHARE = 0.84
+# (11 Dec 2026, the owner: "all streams that are not the ocean should not have walls around them on this map": none. It was
+# 0.84 in phase 2, 0.6 in phase 1. Every bank is laid back and walked; the river is waded from bank to bank)
+CUT_SHARE = 0.0
 # the plank bridges: name -> (reach, where it crosses, its length, the deck over the water)
 BRIDGES = dict(mid=("river", (40.0, -12.0), 13.0, 2.5), ford=("river", (-2.0, -21.0), 12.0, 2.5), pen_n=("arm_n", (-140.0, -38.0), 12.0, 2.75), pen_s=("arm_s", (-92.0, -86.0), 12.0, 2.25))
 
@@ -196,7 +238,7 @@ PORT1 = dict(origin=(28.0, -273.0), yaw=90.0, flip=1.0)        # player two: the
 STRAND = 0.18                                      # the land comes down to a quay no steeper than this (m a metre)
 
 PADS = dict(
-    town1=(-42.0, -240.0, 40.0, 28.0, S.TOWN1_Z, 14.0),          # player two's building ground (its south edge 22 m and more behind the bluff's brink)
+    town1=(-42.0, -240.0, 40.0, 28.0, S.TOWN1_Z, 8.0),           # player two's building ground, on the tableland (its edges 8 m and more behind the cliffs' brink)
 )
 
 # ---- what grows where (ecology(), trees()). The concept: the plains are OPEN; trees stand at their edges.
@@ -239,8 +281,14 @@ def paths(B):
         ("gate_m", [(50, 119), S.GATE_M, (37, 102), (39, 95)]),
         ("gate_e", [S.GATE_E, (213, 81), (206, 77)]),
         ("harbour0", stub((-166, 58), (-154, 68), 0.12)),
-        ("harbour1", stub((30, -274), (16, -266), 0.12)),
     ]
+    # (11 Dec, the tableland: a worn line up each ascent and down the pier's road, so the ways read from the RTS camera)
+    for lb in LOBES:
+        out.append(("lobe_" + lb["name"], [tuple(p) for p in lb["track"]]))
+    for rd in DELLS:
+        q = rd["pts"]
+        # (the track wanders from side to side of the dell's floor)
+        out.append(("dell_" + rd["name"], [q[0]] + [(q[k][0] + (4.0 if k % 2 else -4.0), q[k][1] + (2.0 if k % 2 else -2.0)) for k in range(1, len(q) - 1)] + [q[-1]]))
     return out
 
 
@@ -337,6 +385,63 @@ def crags(G):
     return out
 
 
+def table(G):
+    """The tableland (TABLE): -> its weight on the grid, 0 on the plain and 1 on the upland (kept in G["co_table"]).
+    Metres inside its line `te` (the polygon, and TABLE_RIVER m and more from the river and its south arm: the stream's own
+    banks are open ground); across the line the land rises in a face SCARP_W wide, and at a lobe in an eased
+    hillside of its own length, part of it out on the plain: LOBES (the scarp steepens from the hillside to the face over tens
+    of metres to either side: grass, steep grass, then rock; nothing is cut and no wall stands beside the way)."""
+    if "co_table" in G:
+        return G["co_table"]
+    X, Y = G["X"], G["Y"]
+    te = S.poly_sdf(TABLE, 2)
+    for nm in ("river", "arm_s"):
+        pts = chaikin([(float(a), float(b)) for a, b in REACH[nm]["pts"]], 2)
+        d, _, _ = S.line_d(X, Y, pts)
+        te = np.minimum(te, d - TABLE_RIVER[nm])
+    te = te + 5.0 * (fbm(X, Y, 38.0, 1101, 2) - 0.5) * 2.0
+    te = te + 9.0 * (fbm(X, Y, 95.0, 1105, 2) - 0.5) * 2.0
+    wall = SCARP_W[0] + (SCARP_W[1] - SCARP_W[0]) * noise(X, Y, 22.0, 1103)
+    run, t0, a = wall, np.zeros(X.shape), np.zeros(X.shape)
+    for k, lb in enumerate(LOBES):
+        d, _, _ = S.line_d(X, Y, chaikin([(float(p), float(q)) for p, q in lb["line"]], 2))
+        d = d * (0.8 + 0.4 * fbm(X, Y, 60.0, 1107 + k, 2))                     # (its edges wander: no two sides alike)
+        ak = (1.0 - smooth(d, lb["half"][0], lb["half"][1])) ** 1.5
+        run = np.maximum(run, wall + (lb["run"] - wall) * ak)
+        t0 = np.minimum(t0, -lb["out"] * lb["run"] * ak)
+        a = np.maximum(a, ak)
+    tw = S.ease(np.clip((te - t0) / run, 0.0, 1.0))
+    G["co_table"], G["co_te"], G["co_ascent"] = tw, te, a
+    return tw
+
+
+def roads(G, h):
+    """DELLS: a dry valley down through the sea cliff, from the tableland's brow to the foot (the pier's landing). Its
+    floor is broad and level across, follows a bending line at perazim_shared.ease's profile and opens out at the
+    brow; its sides are a concave footslope and then the land's own fall, laid back in grass where the dell is shallow
+    and standing in rock where it is deep (its mouth, where the sea cliff turns inland), each side by its own noise.
+    Where the land is lower than the floor (the sand by the foot) a bank comes down to it. -> the height."""
+    X, Y = G["X"], G["Y"]
+    G["co_road"] = np.zeros(X.shape)
+    for rd in DELLS:
+        pts = chaikin([(float(p), float(q)) for p, q in rd["pts"]], 2)
+        d, along, L = S.line_d(X, Y, pts)
+        j, i = int((pts[-1][1] + S.HALF) / S.CELL), int((pts[-1][0] + S.HALF) / S.CELL)
+        ztop = float(np.median(h[j - 4:j + 5, i - 4:i + 5]))
+        t = np.clip((along - rd["start"]) / max(L - 6.0 - rd["start"], 1.0), 0.0, 1.0)
+        z = rd["z0"] + (ztop - rd["z0"]) * S.ease(t)
+        half = rd["half"] * (0.7 + 0.6 * fbm(X, Y, 34.0, 1111, 2)) + 9.0 * smooth(along, L - 30.0, L)
+        deep = smooth(ztop - z, 5.0, 12.0)
+        side = DELL_SIDE[0] + (DELL_SIDE[1] - DELL_SIDE[0]) * deep * (0.55 + 0.9 * noise(X, Y, 26.0, 1113)) + 0.25 * (noise(X, Y, 41.0, 1115) - 0.5)
+        off = np.maximum(d - half, 0.0)
+        rise_ = DELL_FOOT * np.minimum(off, DELL_LAP) + np.maximum(side, 0.3) * np.maximum(off - DELL_LAP, 0.0)
+        near = (d < 70.0) & (G["sds"] > 1.5)
+        h = np.where(near, np.clip(h, z - 0.5 * off, z + rise_), h)
+        G["co_road"] = np.maximum(G["co_road"], (d < half) * 1.0)
+        G.setdefault("co_roads", {})[rd["name"]] = dict(pts=pts, L=L, ztop=ztop)
+    return h
+
+
 def relief(G):
     """The lowland over the datum: the plains roll, knolls and scarps stand on them, swales lie in them, rock outcrops
     stand by the coasts; calm where FLATS and the pads say so."""
@@ -347,11 +452,14 @@ def relief(G):
         calm = np.maximum(calm, S.pad_weight(X, Y, cx, cy, hx, hy, 30.0))
     for (cx, cy, hx, hy, z, margin) in PADS.values():
         calm = np.maximum(calm, S.pad_weight(X, Y, cx, cy, hx, hy, 30.0))
+    # (the tableland is building ground: its rolling is calmer, a fifth of the plain's, and its knolls and swales a third as high)
+    upl = smooth(table(G), 0.2, 0.8)
+    calm = np.maximum(calm, 1.0 * upl)
     r = r * (1.0 - 0.8 * calm)
     for k, (cx, cy, rx, ry, hh) in enumerate(KNOLLS):
         th = np.arctan2((Y - cy) / ry, (X - cx) / rx)
         rho = np.hypot((X - cx) / rx, (Y - cy) / ry) / S.lobe(th, 60 + k, (0.16, 0.12, 0.08))
-        r = r + hh * S.smooth(1.0 - rho, 0.0, 1.0)                 # (concave at the foot, convex at the brow)
+        r = r + hh * S.smooth(1.0 - rho, 0.0, 1.0) * (1.0 - (0.65 if abs(hh) < 4.0 else 0.0) * upl)                 # (concave at the foot, convex at the brow)
     for k, (cx, cy, rx, ry, hh, face) in enumerate(SCARPS):
         a = math.radians(face)
         th = np.arctan2((Y - cy) / ry, (X - cx) / rx)
@@ -382,6 +490,8 @@ def relief(G):
         r = r + top
         stony = np.maximum(stony, smooth(top, 0.3, 1.0))
     G["co_stony"] = stony
+    # the tableland: the whole south stands S.TABLE_Z over the sea (the datum there is 6.5 m), its relief on top of it
+    r = r + table(G) * (S.TABLE_Z - S.datum(Y))
     cr = crags(G)
     r = np.maximum(r, cr - S.datum(Y))
     return r
@@ -413,7 +523,8 @@ def beach_field(G):
     for (gx, gy, gr) in GAPS:
         gap = np.maximum(gap, 1.0 - smooth(np.hypot(X - gx, Y - gy), gr, gr + 10.0))
     # (the harbours' strands are gaps: the plan brings the land down to a quay there anyway)
-    for pt in (PORT0, PORT1):
+    # (player one's only: player two's landing lies under the tableland's cliff, and the pier's road is its way up)
+    for pt in (PORT0,):
         gap = np.maximum(gap, 1.0 - smooth(np.hypot(X - pt["origin"][0], Y - pt["origin"][1]), 40.0, 56.0))
     return w, gap
 
@@ -447,6 +558,22 @@ def shore(G, land):
     hbluff = sand + (behind - sand) * smooth(sdp, sw, sw + 1.4)
     hdune = sand + (np.maximum(land, sand) - sand) * smooth(sdp, sw * DUNE[0], sw * DUNE[0] + DUNE[1])
     hb = hbluff * (1.0 - gap) + hdune * gap
+    # the tableland's sea cliff behind a beach: the sand as it is, then the rock stands up to the upland in a face
+    # CLIFF_FACE wide (so the plan's beds give it ledges), with a broad ledge part of the way up along some stretches
+    # (level: grass and bushes grow on it) and talus fans against its foot (TALUS: debris just under the rock's slope)
+    up = smooth(table(G), 0.3, 0.7)
+    fw = CLIFF_FACE[0] + (CLIFF_FACE[1] - CLIFF_FACE[0]) * noise(X, Y, 14.0, 1121)
+    top = np.maximum(land, sand)
+    hcl = sand + (top - sand) * smooth(sdp, sw, sw + fw)
+    lw = LEDGE[2] * smooth(noise(X, Y, 31.0, 1123), 0.5, 0.66)
+    lz = sand + (top - sand) * (LEDGE[0] + (LEDGE[1] - LEDGE[0]) * noise(X, Y, 44.0, 1125))
+    hcl = np.where((lw > 0.4) & (sdp < sw + fw * 0.45 + lw), np.minimum(hcl, slabs_(lz)), hcl)
+    tout = TALUS[1] * smooth(noise(X, Y, 27.0, 1127), 0.42, 0.7)
+    tal = sand + np.minimum(TALUS[0] * np.maximum(sdp - (sw - tout), 0.0), TALUS[2] * (0.5 + 0.5 * noise(X, Y, 9.0, 1129)))
+    talus = (tout > 0.3) & (tal > hcl + 0.1) & (sdp < sw + fw) & (up > 0.5)
+    hcl = np.where(talus, tal, hcl)
+    hb = hb * (1.0 - up) + hcl * up
+    G["co_talus"] = talus * up
     # the cliff
     cw = CLIFF_W[0] + (CLIFF_W[1] - CLIFF_W[0]) * noise(X, Y, 28.0, 961)
     foot = 0.7 + 0.04 * sdp
@@ -456,9 +583,10 @@ def shore(G, land):
     h = np.where(st > 0.0, st, h)
     cr = crags(G) * G.get("wc", 1.0)
     h = np.where((cr > h) & (sd > 10.0), np.minimum(cr, np.maximum(land, h)), h)      # (a mine's crag stands whole, whatever the shore is)
+    h = roads(G, h)                                                   # (the dells)
     # the sand's share: the strand itself, and a gap's dune up to where the grass takes it
     sandy = bw * ((1.0 - smooth(sdp, sw - 0.5, sw + 0.5)) * (1.0 - gap) + gap * (1.0 - smooth(sdp, sw * 1.1, sw * 1.1 + 6.0)))
-    sandy = np.where(st > 0.0, 0.0, sandy)
+    sandy = np.where(st > 0.0, 0.0, sandy) * (1.0 - G["co_talus"])
     G["co_beach"], G["co_gap"], G["co_sandw"], G["co_stack"] = bw, gap, sw, st > 0.0
     return h, sandy
 
@@ -561,6 +689,9 @@ def ecology(G, E):
         E["cold"] = np.maximum(E["cold"], w)
         pink = pink * (1.0 - w)
     G["blossom"] = pink
+    # (the sea cliffs' talus is bare: the ground's layers read it as scree, as the peaks' is)
+    if "co_talus" in G:
+        G["rock"] = np.maximum(G["rock"], 0.75 * G["co_talus"])
     if HOOK_BAKE:
         _hook()
 
