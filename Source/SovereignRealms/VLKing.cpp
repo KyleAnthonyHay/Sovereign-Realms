@@ -182,6 +182,10 @@ void AVLKing::BeginPlay()
 	MaxHealth = VLRules::Troop(UnitKind).Health;          // the rules for its kind (UVLBattle)
 	BuildFigure();
 	Post = GetFeet();
+	if (KindId() == EVLUnitKind::Builder)
+	{
+		Stance = EVLStance::Hold;       // a Builder holds its ground by default (the owner, 2026-12-10); a save keeps its own
+	}
 	// look the way the postcard does
 	for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
 	{
