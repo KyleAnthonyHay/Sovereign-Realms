@@ -88,6 +88,15 @@ SETUPS = dict(
     Wade=dict(level="Water_Sparse_Sea_Quiet", actor="NinjaLive_Niagara", at=(36000, 0, 0), pool=2,
               comp=dict(PauseSimWhenNotVisible=False, EnableHeightField=False, UseHeightAsCollisionMask=False, ForceSimInitialZPosition=False,
                         ComponentActivatedByPawnProximity=False)),
+    # THE DEMO BEACH'S WHITEWATER (Water_Dense_Sea, the beach the owner walked: its NinjaLive_Water_100m carries
+    # SurfaceAlignedParticles as "PARTICLES 100m simdriven - whitewater"). A DONOR, never run: UVLNinja takes a copy of
+    # that component, with all the demo's settings, and gives it to the WadeArea containers as they wake; the donor
+    # itself is switched off when the level comes in. Its own simulation is made as small as it goes meanwhile.
+    Whitewater=dict(level="Water_Dense_Sea", actor="NinjaLive_Water_100m", at=(39000, 0, 0), pool=1, tag="VLNinjaFx.",
+                    props=dict(TraceMeshSize=unreal.Vector(2, 2, 1), InteractionVolumeSize=unreal.Vector(2, 2, 1), OverlapBasedInteraction=False),
+                    comp=dict(ExtentsXYZ=unreal.Vector(2, 2, 1), ResolutionX=32, ResolutionY=32, ForceHideVisualizationMesh=True, PauseSimWhenNotVisible=True,
+                              EnableMeshDistanceFieldReader=False, EnableHeightField=False, DriveNiagaraComponentInTaggedActors="",
+                              ExposeOutputMaterialToSurfaceAlignedNiagaraMeshes=False, ComponentActivatedByPawnProximity=True)),
     # the water round BOATS (the owner, 10 Dec 2026: "we want the boats to be able to integrate and interact with this new
     # water system"): the same sea, 48 m, so a hull of 25 m has its bow wave before it and its wake behind it inside one
     # simulation (9 cm a texel; the waders' is 5). UVLNinja::TickWater starts it for a boat and Water for a wader.
@@ -214,7 +223,8 @@ for n, s in wanted.items():
     EAS.set_selected_level_actors([found[0]])
     cmd("EDIT COPY")
     open_target()
-    for old in by_tag("VLNinja." + n):
+    tag = s.get("tag", "VLNinja.") + n       # (VLNinjaFx.<Name>: a donor of Niagara systems, never run itself)
+    for old in by_tag(tag):
         EAS.destroy_actor(old)
     EAS.set_selected_level_actors([])
     cmd("EDIT PASTE TO=ORIGINAL")
@@ -225,7 +235,7 @@ for n, s in wanted.items():
     t = new[0]
     t.set_actor_label("VLNinja_" + n)
     t.set_folder_path("Templates")
-    t.tags = [unreal.Name("VLNinja." + n)]
+    t.tags = [unreal.Name(tag)]
     t.set_actor_location_and_rotation(unreal.Vector(*s["at"]), t.get_actor_rotation(), False, True)
     set_props(t, ALWAYS_ACTOR)
     set_props(t, s.get("props"))
