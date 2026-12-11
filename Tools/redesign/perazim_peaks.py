@@ -151,20 +151,8 @@ def _inside(pts, x, y):
     return c
 
 
-def _profile_table():
-    """A hillside's profile, 0..1 over 0..1: gentle at the foot and the brow, and easing on a shoulder half way (land
-    rises, slackens, rises again: no ramp has one grade). Its steepest stretch is about 1.3 times the mean."""
-    t = np.linspace(0.0, 1.0, 401)
-    g = 0.5 + 0.5 * np.sin(np.pi * t) ** 0.7 * (1.0 - 0.55 * np.exp(-((t - 0.52) / 0.1) ** 2))
-    p = np.concatenate([[0.0], np.cumsum((g[1:] + g[:-1]) * 0.5)])
-    return t, p / p[-1]
-
-
-_PT, _PP = _profile_table()
-
-
-def profile(t):
-    return np.interp(np.clip(t, 0.0, 1.0), _PT, _PP)
+# (11 Dec 2026: the spurs' profile is perazim_shared.profile now, so the coast's ascents are the same kind of land)
+profile = S.profile
 
 
 def spur_line(sp, datum_at):

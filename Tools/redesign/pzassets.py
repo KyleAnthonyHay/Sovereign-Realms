@@ -232,11 +232,13 @@ def build_wharf():
     return m
 
 
-def gold_heap(m, c, rx, ry, h, n, rng, size=(0.13, 0.26), share=0.6):
+def gold_heap(m, c, rx, ry, h, n, rng, size=(0.13, 0.26), share=1.0, inner=None):
     """A heap of GOLD ORE (the owner, 11 Dec 2026: "this cart should have gold, not stone"): rdassets.ore_heap's way of
-    piling (a stepped core, every lump dropped onto what lies under it, 2 cm into it: nothing floats), but the core and
-    some lumps are dark host rock (the `stone` slot, tinted down) and `share` of the lumps are chunky nuggets of the
-    `gold` slot (MI_RD_gold, build_perazim.EXTRA: warm metallic yellow), the biggest on top."""
+    piling (a stepped core, every lump dropped onto what lies under it, 2 cm into it: nothing floats). The core and the
+    lumps are chunky nuggets of the `gold` slot (MI_RD_gold, build_perazim.EXTRA: warm metallic yellow), the biggest on
+    top. (The owner again, the same day: "the cart should have more gold ... it still has some other little rocks in
+    there. Please remove that": no host rock any more, share 1, and a full heaped load.) inner: (x, y) half sizes a
+    lump's whole footprint stays within (a cart's side boards: nothing clips through them)."""
     c = np.asarray(c, np.float64)
     g = 0.05
     nx, ny = int(math.ceil(2 * rx / g)) + 9, int(math.ceil(2 * ry / g)) + 9
@@ -251,7 +253,7 @@ def gold_heap(m, c, rx, ry, h, n, rng, size=(0.13, 0.26), share=0.6):
     col = np.floor(np.clip(1.0 - (u[:, None] ** 2 + v[None, :] ** 2), 0.0, 1.0) * kz + 0.5).astype(int)
     occ = np.arange(kz)[None, None, :] < col[..., None]
     if occ.any():
-        m.lump(occ, (cell, cell, cell), (-kx * cell * 0.5, -ky * cell * 0.5, -0.02), "stone", pos=c, tint=A.stone_tint(rng, 0.5, 0.05), ground=0.95)
+        m.lump(occ, (cell, cell, cell), (-kx * cell * 0.5, -ky * cell * 0.5, -0.02), "gold", pos=c, tint=(0.86, 0.8, 0.62), ground=1.0)
         cu = np.clip(((gx[None, :] + kx * cell * 0.5) / cell).astype(int), 0, kx - 1)
         cv = np.clip(((gy[:, None] + ky * cell * 0.5) / cell).astype(int), 0, ky - 1)
         inside = (np.abs(gx[None, :]) < kx * cell * 0.5) & (np.abs(gy[:, None]) < ky * cell * 0.5)
@@ -261,6 +263,10 @@ def gold_heap(m, c, rx, ry, h, n, rng, size=(0.13, 0.26), share=0.6):
         x, y = math.cos(a) * r * rx, math.sin(a) * r * ry
         gold = rng.random() < share
         s = rng.uniform(size[0], size[1], 3) * (1.0 - 0.3 * r) * (1.0 if gold else 0.9)
+        if inner is not None:
+            foot = 0.72 * max(s[0], s[1]) + 0.01                     # (its footprint's half diagonal, at any turn)
+            if abs(x) + foot > inner[0] or abs(y) + foot > inner[1]:
+                continue
         Rm = K.rot_z(rng.uniform(0, 90)) @ K.rot_x(rng.uniform(-10, 10)) @ K.rot_y(rng.uniform(-10, 10))
         q = 0.35 * min(s[0], s[1])
         i0, i1 = np.searchsorted(gx, x - q), np.searchsorted(gx, x + q) + 1
@@ -280,7 +286,7 @@ def gold_heap(m, c, rx, ry, h, n, rng, size=(0.13, 0.26), share=0.6):
 def build_gold_cart():
     """SM_RD_GoldCart: the kit's ore cart (rdassets.build_cart, SM_RD_Cart: other maps keep that one, heaped with pale
     stone) with its load taken out and a heap of gold ore in its place. The same bed, wheels and draw bar; the heap
-    rests on the bed's planks (z 0.55) inside the side boards."""
+    rests on the bed's planks (their top 0.55, the heap from 0.57: a tilted lump's corner stays in the planks) inside the side boards."""
     src = A.get("SM_RD_Cart")
     m = Mesh("SM_RD_GoldCart", seed=251)
     for slot, quads in src.q.items():
@@ -289,7 +295,9 @@ def build_gold_cart():
     for k in ("lamps", "flames", "blockers"):
         if hasattr(src, k):
             setattr(m, k, list(getattr(src, k)))
-    gold_heap(m, (0.0, 0.0, 0.55), 0.78, 0.4, 0.5, 70, m.rng)
+    # (a full load heaped well over the rim (the boards' tops are at 0.93 m): the mound 0.68 m over the bed, 160 lumps
+    # tried, every one inside the boards' inner faces, x 0.905 and y 0.48)
+    gold_heap(m, (0.0, 0.0, 0.57), 0.84, 0.44, 0.68, 160, m.rng, inner=(0.89, 0.465))
     return m
 
 
@@ -297,7 +305,7 @@ def build_gold_ore(v=0):
     """SM_RD_GoldOre_A / _B: a loose pile of gold ore on the ground by a portal (a low mound; its foot 2 cm in the ground)."""
     m = Mesh("SM_RD_GoldOre_%s" % "AB"[v], seed=253 + v)
     rx, ry, h = ((0.8, 0.6, 0.42), (0.55, 0.5, 0.3))[v]
-    gold_heap(m, (0.0, 0.0, 0.0), rx, ry, h, (60, 36)[v], m.rng, share=0.5)
+    gold_heap(m, (0.0, 0.0, 0.0), rx, ry, h, (70, 44)[v], m.rng)
     return m
 
 

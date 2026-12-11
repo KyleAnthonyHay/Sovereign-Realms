@@ -1,10 +1,9 @@
 {
  "name": "SM_RD_GoldCart",
- "quads": 504,
+ "quads": 642,
  "slots": [
   "gold",
   "metal",
-  "stone",
   "wood",
   "wood_dark"
  ],
@@ -18,7 +17,7 @@
   [
    2.11,
    0.73,
-   1.171
+   1.457
   ]
  ],
  "lights": [],

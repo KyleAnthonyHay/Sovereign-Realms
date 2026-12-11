@@ -327,7 +327,8 @@ def leave_level():
 # coast's eleven (pzassets_coast.PROPS: blossom trees, shore rocks, the quay's boardwalk, the crags' rock).
 PZ_PROPS = ["SM_RD_PlankBridge", "SM_RD_ZigPier", "SM_RD_Wharf", "SM_RD_GoldCart", "SM_RD_GoldOre_A", "SM_RD_GoldOre_B",
             "SM_RD_LongBridge", "SM_RD_PzSnow_A", "SM_RD_PzSnow_B", "SM_RD_PzSnowCap_W", "SM_RD_PzSnowCap_E",
-            "SM_RD_Blossom_A_Trunk", "SM_RD_Blossom_A_Leaves", "SM_RD_Blossom_B_Trunk", "SM_RD_Blossom_B_Leaves", "SM_RD_Blossom_C_Trunk", "SM_RD_Blossom_C_Leaves",
+            # (11 Dec 2026: the blossom trees are NOT imported here any more. They are Tools/redesign/build_trees.py's now, the
+            # detailed ones, their trunks crisp Nanite; importing them from here again took that away)
             "SM_RD_SeaRock_A", "SM_RD_SeaRock_B", "SM_RD_SeaRock_C", "SM_RD_PierWalk", "SM_RD_CragLintel"]
 
 

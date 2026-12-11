@@ -353,6 +353,86 @@ the smoke checks done. The judging pictures are in `SourceArt/Redesign/Perazim/P
 4. Play player two's side of it: the pier from the landing to the ships.
 5. Zoom right in on the peaks and pan to the map's north edge.
 
+## The owner's notes of 11 Dec: the south a tableland behind sea cliffs (p2cliffs)
+
+The owner: "I want the enemy base to have elevated cliffs so that it can't be flanked as easily", then "this entire
+area is what I mean", then the slopes, wading, streams, gold carts, sunken mines, seams, petals, and twice, emphatic,
+natural ascents ("This is still a classic stairwell. You just made it wider. Take a look at how our mountain looks on
+the good guy side"). The tooling is `b465bb7a` (Fable) and this pass (Opus); the pictures are
+`SourceArt/Redesign/Perazim/Previews/p2cliffs/` (`before_*` from the 09:24 level, `after_*` from the final one).
+
+### What the land is now
+
+- **The tableland**: the whole south (`perazim_coast.TABLE`) stands `S.TABLE_Z` 18 m over the sea. Along the sea it
+  ends in sea cliffs behind the beaches (a face 2.5 to 6.5 m wide in beds, a ledge part way up along some stretches,
+  talus at the foot); the beaches stay as sand strips below. Towards the plain it ends in the escarpment.
+- **The ways up are spurs, player one's kind** (`perazim_coast.ASCENTS`, `ascents()`, `ascent_line()`). Decision: the
+  first cut's `LOBES` (broad ramps of one grade between two walls of the scarp) and the pier's `DELL` (a chute down
+  through the sea cliff) are gone, both read as stairwells. Each ascent now is made the way `perazim_peaks` makes a
+  spur, with the same code where it can be the same:
+  - the profile is the spurs' own (`perazim_shared.profile`, moved there from `perazim_peaks`, which now uses it from
+    there: no pixel of the mountain changes): gentle foot, steeper, slack shoulder, steeper, gentle brow, each ascent
+    with its shoulder somewhere else (0.44 west, 0.58 east);
+  - the walked ground on a bending axis, its width wandering, a crown of a hand, leaning to one side then the other
+    and a swell every few metres (`perazim_peaks.rise`'s spur code), going into the land over 14 m at both ends;
+  - round it a smooth hillside, an inverse-distance surface through the axis and the plain and upland round about
+    (as `perazim_peaks.massif`), with a soft roll: the contours bend round the way (a shoulder where it stands out on
+    the plain, a hollow where it reaches into the upland). No wall stands beside it;
+  - the scarp gives way to it over 12 to 20 m more on each side (`taper`), so the cliff dies away towards the way.
+  - **West** (from the plain by the river's south arm to the pine wood and mine 5) and **east** (from the plain by
+    the east cove's head): 88 and 81 m, 7.9 -> 17.8 and 7.5 -> 17.8 m, steepest 4 m 19 % on both (player one's spurs:
+    22 to 28 %). They cross the scarp 120 m apart; between them the scarp stands as a face for 40 m and more, so there
+    are two chokes, not one broad slope (the coordinator's gate passed them).
+- **The pier's way is a BANK** (`ASCENTS["pier"]["bank"]`, `bank_profile()`): the sea cliff over the bay gives way,
+  along about 100 m of the coast, to a hillside from the strand's back up to the upland, 46 to 62 m deep. Its
+  contours follow the coast; it has a spur's character: a gentle foot, a BENCH part way up (where along it wanders, and
+  it sits at the way's turn), a short steeper stretch over it, an eased brow; a lateral warp of its contours (nothing
+  at the foot and the brow), a low swell and two shallow hollows on it (`rolls`). Its depth is taken at the nearest
+  point of the strand and smoothed, so it comes back to the cliff ALONG the coast and never in a wall running inland
+  (an earlier try had one). The way crosses the strand from the landing, runs east along the bank's foot, turns on the
+  bench and climbs back west aslant to the brow nearest the town: 186 m, 0.9 -> 17.0 m, steepest 4 m 28 %. Across a
+  bank the walked ground is NOT levelled (that cut terraces, a step face above and below the way: tried and dropped);
+  where the bank is steeper along the way than 22 % (`ASC_GRADE`) the bank itself is eased round the way over 12 m.
+  Decision: a bank and not a spur because a spur must stand over lower ground on both flanks, and at the landing that
+  is the beach; a spur out over the strand would have cut the beach in two.
+- **The building room** (`relief()`): on the tableland the low knolls and swales (under 4 m) and the low rock scarps
+  are gone (their rims took 4,000 m2 of the base's level ground); the wooded ridge (4.5 m) stays. Level building ground
+  (flat within a quarter slab over 5.5 m, off rock and water) south of the scarp band: 20,535 m2 south of y -130
+  (17,164 -> 17,800 m2 south of y -150) against 20,237 before; over the whole block from y -100 it is 22,538 against
+  24,060, the difference being the escarpment's own band, which was plain and is now scarp and ascents. On the
+  tableland at 16.5 m and over: 34,600 m2 level. The `town1` pad: 18.00 m everywhere under it.
+- **The bake crash** (`TypeError: float32 is not JSON serializable`): the bake's json now writes numpy scalars as
+  numbers (`perazim_bake.py`, the `json.dump` of the layout).
+- **Gold** (`pzassets.gold_heap`, `build_gold_cart`, `build_gold_ore`): the owner again: "the cart should have more
+  gold ... it still has some other little rocks in there. Please remove that". Gold only (the core too: no host rock),
+  a full heaped load 0.68 m over the bed (0.5 m over the rim), 160 lumps tried, every lump's whole footprint inside the
+  boards' inner faces (checked: gold x within +-0.85 of 0.905, y within +-0.43 of 0.48; the heap from 0.57 so a tilted
+  lump's corner stays in the planks); the portal piles gold only. NOTE for a rebuild: the level's actors had kept the
+  old `MI_PZ_stone` override on the cart's slot 2 (now its wood): `p2cliffs_work/fix_gold_slots.py` cleared the gold
+  props' overrides; a full `level` step lays them right from the start.
+
+### Checked
+
+- The plan: walk and easy walk reach every place from both starts. The flank: with the two ascents and the pier's
+  bank shut, no beach (west, south, the bay, the south-east, the cove, the south-west cove, the landing) reaches
+  player two's start; with them open they do, only through them.
+- In the game (`vl.Path`, 18 routes, all found): from player two: summit 579, east 590, meadow 333, blossom 221,
+  south 71 m (mine 5), west harbour 322, own wharf 169, middle 277, player one 528 m. From player one: 165, 202, 221,
+  396, 495 m, own harbour 259, the south wharf 681, middle 344, player two 535 m. `vl.Bridges`: 5 of 5.
+- The flank in the game: from the west beach under the cliffs to the castle 249 m for 95 m straight (east along the
+  beach, the landing, the bank), from the south beach 160 m for 85, from the bay 118 m (up the bank's west end), from
+  the south-east 214 m, from the cove 311 m (round by the plain and the east ascent). Five swordsmen sent from the
+  west beach reached the town by the landing and the bank.
+- The harbour: a troop ship docked in slip 3 of the south wharf and unloaded: 5 of 5 landed.
+- Wading: four swordsmen ordered into the sea off the west beach stand 0.6 to 0.85 m deep (`after_wade`).
+
+### What to try (the owner)
+
+1. From player two's town walk troops down the pier's bank to the wharf and back; and down each ascent to the plain.
+2. Send troops along the beaches under the cliffs to the town: they go round by the landing.
+3. Look at the bank and the two ascents from the RTS camera at near and mid zoom, day and night.
+4. Wade troops off a beach; look into a mine cart.
+
 ## Peaks: status
 
 PEAKS DONE: 94bbb4dc

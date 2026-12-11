@@ -166,20 +166,47 @@ SCARP_W = (3.0, 5.5)                               # the escarpment's face where
 # hillside's length up the fall line, the share of it that lies out on the plain (a big share: a spur that bulges out
 # of the upland onto the plain; a small one: a combe that reaches back into the upland), and the worn track on it
 # (drawn across the slope in a curve, not up its middle)
-LOBES = [dict(name="west", line=[(-28, -62), (-38, -92), (-50, -118), (-54, -150)], half=(18.0, 50.0), run=86.0, out=0.56,
-              track=[(-20, -60), (-30, -78), (-48, -96), (-54, -116), (-44, -134), (-34, -150)]),          # the broad spur towards player two's town and mine 5
-         dict(name="east", line=[(74, -78), (62, -100), (52, -124), (56, -150)], half=(8.0, 36.0), run=76.0, out=0.2,
-              track=[(76, -84), (70, -98), (56, -108), (48, -122), (54, -138), (64, -150)])]              # the combe towards the bay and the south-east headland
+# (the first cut's LOBES, broad ramps of one grade between two walls of the scarp, are gone: the owner, 11 Dec: "this is
+# still a classic stairwell. You just made it wider". The ways up are ASCENTS now, below)
+LOBES = []
 CLIFF_FACE = (2.5, 6.5)                            # a sea cliff behind a beach: the face's width
 LEDGE = (0.42, 0.6, 3.2)                           # a ledge on it: at this share of its height (.. ..), this wide
 TALUS = (0.58, 5.5, 5.0)                           # talus at its foot: the slope, how far out on the sand, how high at most
-# a dell: its floor's line from the foot (the landing, the beach's back) to the brow, the level at its foot, where along
-# it the floor starts to rise, half the floor's width (it wanders a third either way and opens at the brow). The floor
-# rises at perazim_shared.ease's profile. Its sides are the land's: DELL_FOOT of rise a metre over the first DELL_LAP
-# m beside the floor (a concave footslope), then steeper the deeper the dell is cut (DELL_SIDE: grass where it is
-# shallow, the sea cliff's rock at its mouth), never the same on both sides
-DELLS = [dict(name="pier", pts=[(33, -264), (27, -250), (22, -233), (24, -215), (20, -199), (10, -187), (-2, -179), (-14, -175)], z0=1.0, start=18.0, half=11.0)]
-DELL_FOOT, DELL_LAP, DELL_SIDE = 0.22, 7.0, (0.45, 2.6)
+# (the pier's DELL, a chute down through the sea cliff between two walls, is gone too: the owner's "stairwell" picture
+# was it. The pier's way is an ASCENT like the others)
+DELLS = []
+# ---- THE ASCENTS (11 Dec 2026, the owner: "Take a look at how our mountain looks on the good guy side. You see how it
+# naturally elevates? That's what I'm looking for here"). Each way up is one of player one's SPURS
+# (perazim_peaks), made the same way and with the same profile (perazim_shared.profile):
+#   - the walked ground follows a bending axis from the foot to the brow at the spurs' profile: gentle at the foot,
+#     steeper, slack on a shoulder part way up, steeper, gentle again at the brow; a hand of swell, and it leans to one
+#     side and then the other;
+#   - round it the land is a smooth hillside through the axis and the plain and upland round about (an interpolated
+#     surface, as the peaks' massif is), with a soft roll of its own: its contours bend round the axis (a shoulder
+#     where it stands out, a hollow where it reaches back into the upland); no wall stands beside the way;
+#   - past that the hillside gives way to the scarp or the sea cliff again over a long stretch (TAPER): the cliff
+#     comes down to nothing towards the way on both sides.
+# axis: (x, y) from the foot to the brow; half: the walked ground's half width (it wanders and opens at both ends);
+# soft: m beside it that are the smooth hillside (wandering between the two); taper: m over which the cliff comes back;
+# shoulder: where along the way the land slackens (no two alike)
+ASCENTS = [
+    # (the two from the plain stand 120 m apart where they cross the scarp, and each gives way to it within 40 m: the
+    # scarp stands between them as a face along 40 m and more, a choke on either side of it, not one broad slope)
+    dict(name="west", axis=[(-30, -66), (-38, -82), (-52, -96), (-64, -110), (-66, -126), (-58, -141)], half=8.0, soft=(6.0, 12.0), taper=(12.0, 20.0), shoulder=0.44),
+    dict(name="east", axis=[(74, -74), (73, -90), (64, -103), (51, -113), (46, -129), (53, -145)], half=7.5, soft=(5.0, 11.0), taper=(12.0, 20.0), shoulder=0.58),
+    # (the pier's: the sea cliff over the bay gives way to a BANK, a hillside from the strand's back to the upland's brow
+    # at the spurs' profile, `bank` m deep (it wanders) along the coast round `at`, as deep over `full` m either way and
+    # back to the cliff over `taper` more. The way crosses the strand from the landing and climbs the bank aslant,
+    # eastwards along its foot, turns on a shoulder and comes back west aslant up the bank to the brow nearest the town,
+    # as a path goes up a coast's hillside)
+    dict(name="pier", axis=[(35, -259), (41, -241), (64, -236), (90, -234), (112, -231), (123, -225), (111, -218), (92, -214), (72, -208), (56, -200), (44, -189)], half=7.0, soft=(4.0, 8.0), taper=(10.0, 16.0), shoulder=0.5, z0=1.0,
+         bank=dict(at=(78.0, -230.0), deep=(46.0, 62.0), full=50.0, taper=44.0, west=18.0,
+                   bench_at=[(122.0, -236.0, 34.0)], bench_t=0.3, rolls=[(126.0, -220.0, 16.0, 1.6), (86.0, -220.0, 20.0, -1.4), (58.0, -214.0, 14.0, 1.0), (104.0, -204.0, 12.0, -0.8)])),       # (west: not round the landing onto the town's side)
+]
+ASC_BANK = 4.0                                     # m: the gentle shoulder beside the walked ground (it wanders 2.5 to 5.5)
+ASC_R0 = 6.0                                       # the hillside's interpolation: its softness (m)
+ASC_GRADE = 0.22                                   # the bank's way: never steeper than this (m a metre; the spurs' steepest 4 m are 22 to 28 %)
+ASC_ROLL = 0.9                                     # m of soft roll on the hillside beside the way
 ROLL = (1.3, 0.5)                                  # the rolling of the plains: metres of the long (150 m) and the short (45 m) swell
 # calm ground for building: the relief is taken down to a fifth within these (cx, cy, hx, hy)
 FLATS = [(40.0, -130.0, 56.0, 40.0), (-70.0, 0.0, 66.0, 40.0), (130.0, -20.0, 30.0, 36.0), (80.0, -215.0, 40.0, 22.0)]
@@ -285,6 +312,9 @@ def paths(B):
     # (11 Dec, the tableland: a worn line up each ascent and down the pier's road, so the ways read from the RTS camera)
     for lb in LOBES:
         out.append(("lobe_" + lb["name"], [tuple(p) for p in lb["track"]]))
+    for a in ASCENTS:                                  # (the ascents' worn line: along the spur, wandering a little either side)
+        q = a["axis"]
+        out.append(("asc_" + a["name"], [tuple(q[0])] + [(q[k][0] + (1.8 if k % 2 else -1.8), q[k][1] + (1.2 if k % 2 else -1.2)) for k in range(1, len(q) - 1)] + [tuple(q[-1])]))
     for rd in DELLS:
         q = rd["pts"]
         # (the track wanders from side to side of the dell's floor)
@@ -442,6 +472,191 @@ def roads(G, h):
     return h
 
 
+_BANK_TB = np.linspace(0.25, 0.75, 11)
+_BANK_T = np.linspace(0.0, 1.0, 401)
+
+
+def _bank_table(tb):
+    """A bank's profile, 0..1 over 0..1, with a BENCH at tb: gentle at the foot, steeper, nearly level for a tenth of
+    the way about tb, steeper again over it, and eased at the brow (perazim_shared.profile's shape, its shoulder made a
+    bench)."""
+    t = _BANK_T
+    g = 0.28 + np.sin(np.pi * t) ** 0.8 * (1.0 - 0.75 * np.exp(-((t - tb) / 0.075) ** 2))
+    p = np.concatenate([[0.0], np.cumsum((g[1:] + g[:-1]) * 0.5)])
+    return p / p[-1]
+
+
+_BANK_P = np.stack([_bank_table(tb) for tb in _BANK_TB])
+
+
+def bank_profile(t, tb):
+    """_bank_table at t with its bench at tb (both grids), interpolated between the tabled benches."""
+    fi = np.clip((tb - _BANK_TB[0]) / (_BANK_TB[1] - _BANK_TB[0]), 0.0, len(_BANK_TB) - 1.0001)
+    i0 = fi.astype(int)
+    f = fi - i0
+    ti = np.clip(t, 0.0, 1.0) * (len(_BANK_T) - 1)
+    j0 = np.minimum(ti.astype(int), len(_BANK_T) - 2)
+    u = ti - j0
+    def at(i):
+        return _BANK_P[i, j0] * (1.0 - u) + _BANK_P[i, j0 + 1] * u
+    return at(i0) * (1.0 - f) + at(np.minimum(i0 + 1, len(_BANK_TB) - 1)) * f
+
+
+def ascent_line(a, h, strand=None):
+    """An ascent's axis, a point a metre: -> x, y, z, s. z: the spurs' profile (perazim_shared.profile) from the land's
+    level at the foot (or a's z0) to the land's at the brow, over the stretch off the strand (strand: a bool grid; on
+    the sand the way is the sand's, as a spur's is its shelf's level on the shelf: perazim_peaks.spur_line)."""
+    q = chaikin([(float(p), float(r)) for p, r in a["axis"]], 2)
+    x, y, s = resample(np.array([p[0] for p in q]), np.array([p[1] for p in q]), 1.0)
+
+    def level(px, py):
+        j, i = int((py + S.HALF) / S.CELL), int((px + S.HALF) / S.CELL)
+        return float(np.median(h[j - 4:j + 5, i - 4:i + 5]))
+    z0 = a.get("z0", level(x[0], y[0]))
+    z1 = level(x[-1], y[-1])
+    s0 = 0.0
+    if strand is not None:
+        on = strand[np.clip(((y + S.HALF) / S.CELL).astype(int), 0, S.N - 1), np.clip(((x + S.HALF) / S.CELL).astype(int), 0, S.N - 1)]
+        if on.any():
+            s0 = float(s[np.nonzero(on)[0].max()])
+    z = z0 + (z1 - z0) * S.profile((s - s0) / max(s[-1] - s0, 1.0), a.get("shoulder", 0.52))
+    return x, y, z, s
+
+
+def ascents(G, h, sdp, sw):
+    """ASCENTS: player one's spurs' way (perazim_peaks.rise, the spurs), on the coast. -> the height.
+    1. The hillside: a smooth surface (inverse-distance, as perazim_peaks.massif) through the axis' heights and the land
+       round about, where it is plain or upland and 12 m and more from any face (so no face is carried into it);
+    2. it is the land within half + soft of the axis, and gives way to the land as it was (the scarp, the sea cliff)
+       over `taper` beyond that: the cliff dies away towards the way over tens of metres on both sides;
+    3. the walked ground at the axis' height with its lean and swell, and a gentle shoulder beside it (peaks' bank).
+    Never on the strand (the sand stays as it is) nor in the sea."""
+    X, Y = G["X"], G["Y"]
+    XY = np.stack([X.ravel(), Y.ravel()], axis=1)
+    G["co_ascent"] = np.zeros(X.shape)
+    G["co_road"] = np.zeros(X.shape)
+    relief_ = ndimage.maximum_filter(h, 11) - ndimage.minimum_filter(h, 11)          # (a face: 1.5 m and more within 2.5 m)
+    face = relief_ > 1.5
+    clear = ndimage.distance_transform_edt(~face) * S.CELL
+    lines = {}
+    for k, a in enumerate(ASCENTS):
+        bk = a.get("bank")
+        if bk:
+            # the bank: the land from the strand's back (dl = 0) up to the upland at the spurs' profile over `deep` m,
+            # whose contours follow the coast; the sea cliff (a few metres deep) where it ends
+            dl = sdp - sw
+            # (how deep the bank is, by the point of the strand nearest: so its contours follow the coast, and it comes
+            # back to the cliff ALONG the coast, never in a wall running inland)
+            strand = (sdp <= sw) & (G["sds"] > 0.0)
+            _, (jn, in_) = ndimage.distance_transform_edt(~strand, return_indices=True)
+            xc, yc = X[jn, in_], Y[jn, in_]
+            rc = np.hypot(xc - bk["at"][0], yc - bk["at"][1])
+            wb = (1.0 - smooth(rc, bk["full"], bk["full"] + bk["taper"])) * smooth(xc, bk.get("west", -1e3), bk.get("west", -1e3) + 18.0)
+            deep = 3.0 + (bk["deep"][0] + (bk["deep"][1] - bk["deep"][0]) * noise(xc, yc, 37.0, 1215 + k) - 3.0) * wb
+            deep = ndimage.gaussian_filter(deep, 12.0)          # (no crease where the nearest strand changes)
+            zs = 0.25 + BEACH_SLOPE * sw
+            zu = np.where(h > S.TABLE_Z - 1.5, h, S.TABLE_Z)
+            # (the coordinator's review, 11 Dec: one even slope from the beach to the top drew dense, evenly spaced,
+            # parallel bands. So the bank has a spur's character: a gentle foot, a BENCH part way up (where along it
+            # wanders along the coast, and sits at the way's turn), a short steeper stretch over it, an eased brow; its
+            # contours wander in and out (a lateral warp, nothing at the foot and the brow), and a low swell and a
+            # shallow hollow lie on it (bk["rolls"]: x, y, radius, metres))
+            tq = np.clip(dl / deep, 0.0, 1.0)
+            tq = np.clip(tq + 0.18 * (fbm(X, Y, 30.0, 1219 + k, 2) - 0.5) * 2.0 * np.sin(np.pi * tq), 0.0, 1.0)
+            tb = 0.40 + 0.2 * noise(xc, yc, 46.0, 1221 + k)
+            for (bx_, by_, br_) in bk.get("bench_at", ()):
+                tb = tb + (bk["bench_t"] - tb) * (1.0 - smooth(np.hypot(xc - bx_, yc - by_), br_ * 0.5, br_))
+            zb = zs + (zu - zs) * bank_profile(tq, tb)
+            for (rx_, ry_, rr_, ra_) in bk.get("rolls", ()):
+                zb = zb + ra_ * np.exp(-((X - rx_) ** 2 + (Y - ry_) ** 2) / (rr_ * rr_)) * np.sin(np.pi * tq)
+            zb = zb + 0.4 * (fbm(X, Y, 23.0, 1217 + k, 2) - 0.5) * 2.0 * smooth(dl, 3.0, 9.0) * (1.0 - smooth(dl / deep, 0.8, 1.0))
+            inb = (wb > 0.0) & (dl > 0.0) & (G["sds"] > 0.0)
+            h = np.where(inb, np.minimum(h, np.maximum(zb, zs)), h)
+            G["co_bank"] = inb & (dl < deep)
+        x, y, z, s = ascent_line(a, h, sdp <= sw + 0.5)
+        if bk:
+            # (the way's heights: the bank's own under it, never falling, never steeper than ASC_GRADE (the spurs'
+            # steepest): two slope-limited passes, one from each end, met half way, and smoothed. Where the bank is
+            # steeper along the way the walked ground is a hand under or over it, eased in by its shoulder)
+            zg = h[np.clip(((y + S.HALF) / S.CELL).astype(int), 0, S.N - 1), np.clip(((x + S.HALF) / S.CELL).astype(int), 0, S.N - 1)]
+            zg = np.maximum(zg, a.get("z0", zg[0]))
+            zg[-1] = max(zg[-1], S.TABLE_Z)
+            fa, fb = zg.copy(), zg.copy()
+            for n in range(1, len(zg)):
+                fa[n] = min(max(zg[n], fa[n - 1]), fa[n - 1] + ASC_GRADE)
+            for n in range(len(zg) - 2, -1, -1):
+                fb[n] = max(min(zg[n], fb[n + 1]), fb[n + 1] - ASC_GRADE)
+            z = ndimage.gaussian_filter1d(0.5 * (fa + fb), 3.0, mode="nearest")
+        R = a["half"] + a["soft"][1] + a["taper"][1] + 4.0
+        d, i = cKDTree(np.stack([x, y], axis=1)).query(XY, distance_upper_bound=R, workers=-1)
+        ok = np.isfinite(d).reshape(X.shape)
+        i = np.where(np.isfinite(d), i, 0).reshape(X.shape)
+        d = np.where(np.isfinite(d), d, 1e3).reshape(X.shape)
+        ends = 1.0 + 0.45 * (1.0 - smooth(np.minimum(s, s[-1] - s), 2.0, 14.0))
+        half = a["half"] * (0.78 + 0.5 * noise(X, Y, 19.0, 1201 + k)) * ends[i]
+        db = d - half
+        if bk:
+            # (on a bank the bank is the hillside, and the way lies on it, tilted with it. An interpolated surface
+            # through the way's heights made shelves of the way's two legs and a step between them (Shepard's flat
+            # spots). Where the bank is steeper along the way than ASC_GRADE the bank itself is eased round the way:
+            # the difference between the way's eased heights and the bank's under it, spread 12 m either side)
+            corr = ndimage.gaussian_filter1d(z - zg, 2.0, mode="nearest")
+            fall = (1.0 - smooth(d, half, half + 12.0)) * ok * (sdp > sw + 0.5)
+            h = h + corr[i] * fall
+            wz = G["co_bank"] * smooth(wb, 0.0, 0.3)
+        else:
+            # 1. the hillside
+            cpts = [(float(x[n]), float(y[n]), float(z[n])) for n in range(0, len(x), 4)] + [(float(x[-1]), float(y[-1]), float(z[-1]))]
+            # (the land round about: plain and upland clear of any face, and the strand's sand, which the hillside comes
+            # down to; on a bank the bank itself, which has no face)
+            lat = (np.arange(S.N)[:, None] % 12 == 0) & (np.arange(S.N)[None, :] % 12 == 0)
+            clear_ok = (clear > 12.0) if not bk else np.ones(X.shape, bool)
+            jj, ii = np.nonzero(ok & (db > 10.0) & ((clear_ok & (sdp > sw + 0.5)) | ((sdp > 0.5) & (sdp <= sw))) & lat)
+            cpts += [(float(X[j_, i_]), float(Y[j_, i_]), float(h[j_, i_])) for j_, i_ in zip(jj, ii)]
+            box = ok & (db < a["soft"][1] + a["taper"][1] + 2.0)
+            bj, bi = np.nonzero(box)
+            num, den = np.zeros(len(bj)), np.zeros(len(bj))
+            bx, by = X[bj, bi], Y[bj, bi]
+            for (px, py, pz) in cpts:
+                w = 1.0 / ((bx - px) ** 2 + (by - py) ** 2 + ASC_R0 * ASC_R0) ** 2
+                num += w * pz
+                den += w
+            hill = h.copy()
+            hill[bj, bi] = num / den
+            hill = hill + ASC_ROLL * (fbm(X, Y, 26.0, 1205 + k, 2) - 0.5) * 2.0 * smooth(db, 2.0, 10.0)
+            # 2. where it is the land: the hillside within half + soft, giving way to the land as it was over the taper
+            softw = a["soft"][0] + (a["soft"][1] - a["soft"][0]) * noise(X, Y, 31.0, 1207 + k)
+            taper = a["taper"][0] + (a["taper"][1] - a["taper"][0]) * noise(X, Y, 43.0, 1209 + k)
+            wz = (1.0 - smooth(db - softw, 0.0, taper)) * ok
+            wz = wz * smooth(sdp, sw + 0.5, sw + 4.0)                             # (the strand stays)
+            h = h * (1.0 - wz) + hill * wz
+        # 3. the walked ground and its shoulder (perazim_peaks.rise: the spurs)
+        tx, ty = np.gradient(x), np.gradient(y)
+        side = np.sign((X - x[i]) * (-ty[i]) + (Y - y[i]) * tx[i])
+        u = np.clip(d / half, 0.0, 1.0)
+        lean = 0.45 * np.sin(s[i] / 21.0 + 1.3 * k) * smooth(np.minimum(s[i], s[-1] - s[i]), 4.0, 16.0)
+        swell = 0.11 * (fbm(X, Y, 5.5, 1211 + k, 2) - 0.5) * 2.0 * smooth(np.minimum(s[i], s[-1] - s[i]), 2.0, 8.0)
+        zz = z[i] - 0.25 * u ** 2 + lean * side * u + swell
+        sh_w = ASC_BANK * (0.6 + 0.8 * noise(X, Y, 17.0, 1213 + k))
+        if not bk:
+            # (at its two ends the walked ground goes into the land over 14 m: nothing round its end, no rim)
+            wend = smooth(np.minimum(s[i], s[-1] - s[i]), 0.0, 14.0)
+            band = ok & (db >= 0.0) & (db < sh_w) & (sdp > sw + 0.5)
+            h = np.where(band, h + (np.clip(h, zz - 0.5 * db, zz + 0.5 * db) - h) * wend, h)
+            walk = ok & (d < half) & (sdp > sw + 0.5)
+            h = np.where(walk, h + (zz - h) * wend, h)
+        # (across a bank the walked ground is NOT levelled: a way that runs aslant along a hillside lies on the hillside,
+        # tilted with it. Levelled it was a terrace cut into the bank, a step face above and below it. Its heights
+        # along the way are eased into the bank by the hillside's interpolation above, no more)
+        if a["name"] == "pier":
+            G["co_road"] = np.maximum(G["co_road"], (d < half) * 1.0)
+            G.setdefault("co_roads", {})[a["name"]] = dict(pts=list(zip(x.tolist(), y.tolist())), L=float(s[-1]), ztop=float(z[-1]), zone=wz)
+        else:
+            G["co_ascent"] = np.maximum(G["co_ascent"], wz)
+        G.setdefault("co_ascents", {})[a["name"]] = dict(pts=list(zip(x.tolist(), y.tolist())), z=z.tolist(), L=float(s[-1]), zone=wz)
+    return h
+
+
 def relief(G):
     """The lowland over the datum: the plains roll, knolls and scarps stand on them, swales lie in them, rock outcrops
     stand by the coasts; calm where FLATS and the pads say so."""
@@ -459,7 +674,9 @@ def relief(G):
     for k, (cx, cy, rx, ry, hh) in enumerate(KNOLLS):
         th = np.arctan2((Y - cy) / ry, (X - cx) / rx)
         rho = np.hypot((X - cx) / rx, (Y - cy) / ry) / S.lobe(th, 60 + k, (0.16, 0.12, 0.08))
-        r = r + hh * S.smooth(1.0 - rho, 0.0, 1.0) * (1.0 - (0.65 if abs(hh) < 4.0 else 0.0) * upl)                 # (concave at the foot, convex at the brow)
+        # (11 Dec, the handover: on the tableland the low knolls and swales are gone altogether, and the low rock scarps
+        # below too: their rims took 4,000 m2 of the base's level building ground. The wooded ridge (4.5 m) stays)
+        r = r + hh * S.smooth(1.0 - rho, 0.0, 1.0) * (1.0 - (1.0 if abs(hh) < 4.0 else 0.0) * upl)                 # (concave at the foot, convex at the brow)
     for k, (cx, cy, rx, ry, hh, face) in enumerate(SCARPS):
         a = math.radians(face)
         th = np.arctan2((Y - cy) / ry, (X - cx) / rx)
@@ -472,7 +689,7 @@ def relief(G):
         brink = ext * (0.34 + 0.16 * (noise(X, Y, 11.0, 171 + k) - 0.5) * 2.0)
         drop = 1.0 - smooth(u, brink, brink + 1.6)                    # (the rock face: the whole height in a metre and a half)
         side = smooth(1.0 - rho, 0.0, 0.55)
-        r = r + hh * back * drop * side
+        r = r + hh * back * drop * side * (1.0 - upl)
     stony = np.zeros(X.shape)
     for k, (cx, cy, rad, hh) in enumerate(OUTCROPS):
         # (two or three rock lumps of different heights grown together, each with a broken top: not a ring)
@@ -583,7 +800,8 @@ def shore(G, land):
     h = np.where(st > 0.0, st, h)
     cr = crags(G) * G.get("wc", 1.0)
     h = np.where((cr > h) & (sd > 10.0), np.minimum(cr, np.maximum(land, h)), h)      # (a mine's crag stands whole, whatever the shore is)
-    h = roads(G, h)                                                   # (the dells)
+    h = roads(G, h)                                                   # (the dells: none now)
+    h = ascents(G, h, sdp, sw)                                        # (the ways up: the spurs)
     # the sand's share: the strand itself, and a gap's dune up to where the grass takes it
     sandy = bw * ((1.0 - smooth(sdp, sw - 0.5, sw + 0.5)) * (1.0 - gap) + gap * (1.0 - smooth(sdp, sw * 1.1, sw * 1.1 + 6.0)))
     sandy = np.where(st > 0.0, 0.0, sandy) * (1.0 - G["co_talus"])

@@ -156,6 +156,28 @@ def ease(t, flat=0.35):
     return (1.0 - flat) * t + flat * t * t * (3.0 - 2.0 * t)
 
 
+def _profile_table(shoulder=0.52):
+    """A hillside's profile, 0..1 over 0..1: gentle at the foot and the brow, and easing on a shoulder half way (land
+    rises, slackens, rises again: no ramp has one grade). Its steepest stretch is about 1.3 times the mean.
+    (The spurs' of perazim_peaks, moved here on 11 Dec 2026 so the coast's ascents use the very same profile.)"""
+    t = np.linspace(0.0, 1.0, 401)
+    g = 0.5 + 0.5 * np.sin(np.pi * t) ** 0.7 * (1.0 - 0.55 * np.exp(-((t - shoulder) / 0.1) ** 2))
+    p = np.concatenate([[0.0], np.cumsum((g[1:] + g[:-1]) * 0.5)])
+    return t, p / p[-1]
+
+
+_PROFILES = {}
+
+
+def profile(t, shoulder=0.52):
+    """The spurs' hillside profile (see _profile_table); `shoulder`: where along it the land slackens."""
+    key = round(float(shoulder), 3)
+    if key not in _PROFILES:
+        _PROFILES[key] = _profile_table(key)
+    pt, pp = _PROFILES[key]
+    return np.interp(np.clip(t, 0.0, 1.0), pt, pp)
+
+
 def strata(h, X, Y, rock, step=(2.0, 4.5), seed=71, wander=2.5):
     """Rock in beds: where `rock` is 1 the ground stands in steps of irregular height (step[0] .. step[1] m), each bed's
     top a ledge; the beds' levels wander over the land (a ledge pinches out along the face, as real bedding does: no

@@ -1119,7 +1119,7 @@ def main(argv):
     rd = dict(name=P.NAME, map="/Game/Maps/L_Perazim", sun=dict(noon=list(SUN_NOON)), mask=dict(x0=X0, y0=Y0, size=2 * HALF), half=HALF, centre=[0.0, 0.0],
               chunks=chunks, props=props_out, smoke=smoke, petals=petals(G, SC), sky=lay["sky"], counts={k: int(len(v)) for k, v in SC.items()},
               focus=dict(home=[S.START0[0], S.START0[1], S.HOME_Z], centre=[30.0, 40.0, hz(G, 30.0, 40.0)]))
-    json.dump(rd, open(os.path.join(K.OUT, P.KEY + ".json"), "w"), indent=1)
+    json.dump(rd, open(os.path.join(K.OUT, P.KEY + ".json"), "w"), indent=1, default=lambda o: o.item() if hasattr(o, "item") else float(o))   # (numpy scalars: float32 is not JSON)
     write_quads_all(G)
     print("%s: %d trees and plants in %d kinds, %d props, %d instances, %d markers; %.0f s" % (P.KEY, sum(len(v) for v in SC.values()), len(SC), len(plist), len(lay["instances"]),
           len(lay["markers"]), time.time() - t0))
