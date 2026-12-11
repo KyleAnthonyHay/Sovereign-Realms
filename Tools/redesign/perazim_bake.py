@@ -59,7 +59,7 @@ SEED = 41
 SUN_NOON = (230.0, 55.0)                                  # bearing (clockwise from north) and elevation of the level's midday sun
 SUNV = (math.sin(math.radians(SUN_NOON[0])), math.cos(math.radians(SUN_NOON[0])), SUN_NOON[1])
 WINDOW = None                                             # --region: (x0, y0, x1, y1), only the chunks that touch it are meshed
-SNOW_LINE = 108.0                                         # snow lies on the level tops above about this (it wanders 20 m; lower in the shade)
+SNOW_LINE = 102.0                                         # snow lies on the level tops above about this (it wanders 20 m; lower in the shade)
 
 
 def in_window(x, y, side=80.0):
@@ -270,7 +270,9 @@ def facing_all(G, F):
                 return True
         return False
 
-    pale_at = lambda x, y: float(1.0 - P.smooth(at(G["sds"], x, y), 6.0, 30.0))
+    # (pale by the sea; and frosted above the snow line: the rock's faces there are rimed pale, its moss gone)
+    snowy = P.smooth(G["h"] - (SNOW_LINE + 20.0 * (VP.fbm(G["X"], G["Y"], 40.0, 972, 2) - 0.5) * 2.0 - 10.0 * np.clip(G["sunf"], -1, 1)), -8.0, 14.0)
+    pale_at = lambda x, y: float(max(1.0 - P.smooth(at(G["sds"], x, y), 6.0, 30.0), 3.2 * at(snowy, x, y)))
     big_at = lambda x, y: float(at(G["h"], x, y)) > 62.0
     rock, nr = rock_facing(rock_runs, np.random.default_rng(SEED + 1), shelter_at, skip, pale_at, big_at)
     cut, nc = LP.facing(cut_runs, np.random.default_rng(SEED + 2), shelter_at, skip)
@@ -545,7 +547,7 @@ def snow_caps(G):
     (no collision): the ground under it is the ground. A first pass (phase 1): the `peaks` agent owns it."""
     m = Mesh("snow", seed=SEED + 80)
     h = G["h"]
-    line = SNOW_LINE + 20.0 * (VP.fbm(G["X"], G["Y"], 40.0, 972, 2) - 0.5) * 2.0 + 14.0 * np.clip(G["sunf"], -1, 1) * 3.0
+    line = SNOW_LINE + 20.0 * (VP.fbm(G["X"], G["Y"], 40.0, 972, 2) - 0.5) * 2.0 + 10.0 * np.clip(G["sunf"], -1, 1) - 8.0
     on = (h > line) & ~G["bed"]
     if WINDOW is not None:
         on &= (G["X"] > WINDOW[0]) & (G["X"] < WINDOW[2]) & (G["Y"] > WINDOW[1]) & (G["Y"] < WINDOW[3])
@@ -756,7 +758,7 @@ def layout(G, plist):
     return dict(name="Baal-Perazim", map="/Game/Maps/L_Perazim", camera=cam,
                 terrain=dict(cell=CELL, half=HALF, chunk=CHUNK, zmin=float(G["h"].min()), top=float(G["h"].max()), surfaces=VP.SLOTS),
                 spawn=dict(pos=[S.START0[0], S.START0[1], S.HOME_Z], yaw=-45.0),
-                places=dict(plaza=[S.CASTLE0[0] + 16.0, S.CASTLE0[1] - 12.0], plaza1=[S.CASTLE1[0] + 16.0, S.CASTLE1[1] + 12.0], middle=[30.0, 40.0],
+                places=dict(plaza=[S.CASTLE0[0] + 16.0, S.CASTLE0[1] - 12.0], plaza1=[S.CASTLE1[0] + 16.0, S.CASTLE1[1] + 12.0], middle=[30.0, 40.0], glade=[-60.0, 20.0],
                             bridges={k: dict(a=list(b["a"]), b=list(b["b"]), z=b["z"]) for k, b in B.items()},
                             mines={k: dict(pos=list(m["pos"]), yaw=m["yaw"], floor=m["floor"], team=m["team"]) for k, m in G["mines"].items()},
                             ports=[dict(team=pt["team"], quay=list(pt["quay"]), basin=list(pt["basin"]), dock=list(pt["dock"][0]), yaw=pt["dock"][1], ship=list(pt["ship"]))

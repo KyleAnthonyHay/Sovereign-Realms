@@ -1,0 +1,2090 @@
+{
+ "name": "Perazim",
+ "map": "/Game/Maps/L_Perazim",
+ "sun": {
+  "noon": [
+   230.0,
+   55.0
+  ]
+ },
+ "mask": {
+  "x0": -360.0,
+  "y0": -360.0,
+  "size": 720.0
+ },
+ "half": 360.0,
+ "centre": [
+  0.0,
+  0.0
+ ],
+ "chunks": {
+  "ground": [
+   "SM_Perazim_Ground_0_0",
+   "SM_Perazim_Ground_1_0",
+   "SM_Perazim_Ground_2_0",
+   "SM_Perazim_Ground_3_0",
+   "SM_Perazim_Ground_4_0",
+   "SM_Perazim_Ground_5_0",
+   "SM_Perazim_Ground_6_0",
+   "SM_Perazim_Ground_7_0",
+   "SM_Perazim_Ground_8_0",
+   "SM_Perazim_Ground_0_1",
+   "SM_Perazim_Ground_1_1",
+   "SM_Perazim_Ground_2_1",
+   "SM_Perazim_Ground_3_1",
+   "SM_Perazim_Ground_4_1",
+   "SM_Perazim_Ground_5_1",
+   "SM_Perazim_Ground_6_1",
+   "SM_Perazim_Ground_7_1",
+   "SM_Perazim_Ground_8_1",
+   "SM_Perazim_Ground_0_2",
+   "SM_Perazim_Ground_1_2",
+   "SM_Perazim_Ground_2_2",
+   "SM_Perazim_Ground_3_2",
+   "SM_Perazim_Ground_4_2",
+   "SM_Perazim_Ground_5_2",
+   "SM_Perazim_Ground_6_2",
+   "SM_Perazim_Ground_7_2",
+   "SM_Perazim_Ground_8_2",
+   "SM_Perazim_Ground_0_3",
+   "SM_Perazim_Ground_1_3",
+   "SM_Perazim_Ground_2_3",
+   "SM_Perazim_Ground_3_3",
+   "SM_Perazim_Ground_4_3",
+   "SM_Perazim_Ground_5_3",
+   "SM_Perazim_Ground_6_3",
+   "SM_Perazim_Ground_7_3",
+   "SM_Perazim_Ground_8_3",
+   "SM_Perazim_Ground_0_4",
+   "SM_Perazim_Ground_1_4",
+   "SM_Perazim_Ground_2_4",
+   "SM_Perazim_Ground_3_4",
+   "SM_Perazim_Ground_4_4",
+   "SM_Perazim_Ground_5_4",
+   "SM_Perazim_Ground_6_4",
+   "SM_Perazim_Ground_7_4",
+   "SM_Perazim_Ground_8_4",
+   "SM_Perazim_Ground_0_5",
+   "SM_Perazim_Ground_1_5",
+   "SM_Perazim_Ground_2_5",
+   "SM_Perazim_Ground_3_5",
+   "SM_Perazim_Ground_4_5",
+   "SM_Perazim_Ground_5_5",
+   "SM_Perazim_Ground_6_5",
+   "SM_Perazim_Ground_7_5",
+   "SM_Perazim_Ground_8_5",
+   "SM_Perazim_Ground_0_6",
+   "SM_Perazim_Ground_1_6",
+   "SM_Perazim_Ground_2_6",
+   "SM_Perazim_Ground_3_6",
+   "SM_Perazim_Ground_4_6",
+   "SM_Perazim_Ground_5_6",
+   "SM_Perazim_Ground_6_6",
+   "SM_Perazim_Ground_7_6",
+   "SM_Perazim_Ground_8_6",
+   "SM_Perazim_Ground_0_7",
+   "SM_Perazim_Ground_1_7",
+   "SM_Perazim_Ground_2_7",
+   "SM_Perazim_Ground_3_7",
+   "SM_Perazim_Ground_4_7",
+   "SM_Perazim_Ground_5_7",
+   "SM_Perazim_Ground_6_7",
+   "SM_Perazim_Ground_7_7",
+   "SM_Perazim_Ground_8_7",
+   "SM_Perazim_Ground_0_8",
+   "SM_Perazim_Ground_1_8",
+   "SM_Perazim_Ground_2_8",
+   "SM_Perazim_Ground_3_8",
+   "SM_Perazim_Ground_4_8",
+   "SM_Perazim_Ground_5_8",
+   "SM_Perazim_Ground_6_8",
+   "SM_Perazim_Ground_7_8",
+   "SM_Perazim_Ground_8_8"
+  ],
+  "facing": [
+   "SM_Perazim_Facing_0_2",
+   "SM_Perazim_Facing_0_3",
+   "SM_Perazim_Facing_0_4",
+   "SM_Perazim_Facing_0_5",
+   "SM_Perazim_Facing_1_2",
+   "SM_Perazim_Facing_1_3",
+   "SM_Perazim_Facing_1_4",
+   "SM_Perazim_Facing_1_5",
+   "SM_Perazim_Facing_1_6",
+   "SM_Perazim_Facing_2_1",
+   "SM_Perazim_Facing_2_2",
+   "SM_Perazim_Facing_2_3",
+   "SM_Perazim_Facing_2_5",
+   "SM_Perazim_Facing_2_6",
+   "SM_Perazim_Facing_2_7",
+   "SM_Perazim_Facing_3_1",
+   "SM_Perazim_Facing_3_2",
+   "SM_Perazim_Facing_3_3",
+   "SM_Perazim_Facing_3_5",
+   "SM_Perazim_Facing_3_6",
+   "SM_Perazim_Facing_3_7",
+   "SM_Perazim_Facing_4_1",
+   "SM_Perazim_Facing_4_2",
+   "SM_Perazim_Facing_4_3",
+   "SM_Perazim_Facing_4_4",
+   "SM_Perazim_Facing_4_5",
+   "SM_Perazim_Facing_4_6",
+   "SM_Perazim_Facing_4_7",
+   "SM_Perazim_Facing_5_2",
+   "SM_Perazim_Facing_5_3",
+   "SM_Perazim_Facing_5_4",
+   "SM_Perazim_Facing_5_5",
+   "SM_Perazim_Facing_5_6",
+   "SM_Perazim_Facing_5_7",
+   "SM_Perazim_Facing_6_1",
+   "SM_Perazim_Facing_6_2",
+   "SM_Perazim_Facing_6_3",
+   "SM_Perazim_Facing_6_4",
+   "SM_Perazim_Facing_6_5",
+   "SM_Perazim_Facing_6_6",
+   "SM_Perazim_Facing_6_7",
+   "SM_Perazim_Facing_7_2",
+   "SM_Perazim_Facing_7_3",
+   "SM_Perazim_Facing_7_4",
+   "SM_Perazim_Facing_7_5",
+   "SM_Perazim_Facing_7_6",
+   "SM_Perazim_Facing_7_7",
+   "SM_Perazim_Facing_8_3",
+   "SM_Perazim_Facing_8_4",
+   "SM_Perazim_Facing_8_5",
+   "SM_Perazim_Facing_8_6",
+   "SM_Perazim_TunnelRoofs"
+  ],
+  "scatter": [
+   "SM_Perazim_Scatter_0_2",
+   "SM_Perazim_Scatter_0_3",
+   "SM_Perazim_Scatter_0_4",
+   "SM_Perazim_Scatter_0_5",
+   "SM_Perazim_Scatter_1_2",
+   "SM_Perazim_Scatter_1_3",
+   "SM_Perazim_Scatter_1_4",
+   "SM_Perazim_Scatter_1_5",
+   "SM_Perazim_Scatter_1_6",
+   "SM_Perazim_Scatter_2_1",
+   "SM_Perazim_Scatter_2_2",
+   "SM_Perazim_Scatter_2_3",
+   "SM_Perazim_Scatter_2_4",
+   "SM_Perazim_Scatter_2_6",
+   "SM_Perazim_Scatter_2_7",
+   "SM_Perazim_Scatter_3_1",
+   "SM_Perazim_Scatter_3_2",
+   "SM_Perazim_Scatter_3_3",
+   "SM_Perazim_Scatter_3_4",
+   "SM_Perazim_Scatter_3_5",
+   "SM_Perazim_Scatter_3_6",
+   "SM_Perazim_Scatter_3_7",
+   "SM_Perazim_Scatter_4_1",
+   "SM_Perazim_Scatter_4_2",
+   "SM_Perazim_Scatter_4_3",
+   "SM_Perazim_Scatter_4_4",
+   "SM_Perazim_Scatter_4_5",
+   "SM_Perazim_Scatter_4_6",
+   "SM_Perazim_Scatter_4_7",
+   "SM_Perazim_Scatter_5_2",
+   "SM_Perazim_Scatter_5_3",
+   "SM_Perazim_Scatter_5_4",
+   "SM_Perazim_Scatter_5_5",
+   "SM_Perazim_Scatter_5_6",
+   "SM_Perazim_Scatter_5_7",
+   "SM_Perazim_Scatter_6_1",
+   "SM_Perazim_Scatter_6_2",
+   "SM_Perazim_Scatter_6_3",
+   "SM_Perazim_Scatter_6_4",
+   "SM_Perazim_Scatter_6_5",
+   "SM_Perazim_Scatter_6_6",
+   "SM_Perazim_Scatter_6_7",
+   "SM_Perazim_Scatter_7_2",
+   "SM_Perazim_Scatter_7_3",
+   "SM_Perazim_Scatter_7_4",
+   "SM_Perazim_Scatter_7_5",
+   "SM_Perazim_Scatter_7_6",
+   "SM_Perazim_Scatter_7_7",
+   "SM_Perazim_Scatter_8_3",
+   "SM_Perazim_Scatter_8_4",
+   "SM_Perazim_Scatter_8_5",
+   "SM_Perazim_Scatter_8_6"
+  ],
+  "pebbles": [
+   "SM_Perazim_Pebbles_1_11",
+   "SM_Perazim_Pebbles_1_12",
+   "SM_Perazim_Pebbles_1_13",
+   "SM_Perazim_Pebbles_2_8",
+   "SM_Perazim_Pebbles_2_9",
+   "SM_Perazim_Pebbles_2_10",
+   "SM_Perazim_Pebbles_2_11",
+   "SM_Perazim_Pebbles_2_12",
+   "SM_Perazim_Pebbles_2_13",
+   "SM_Perazim_Pebbles_2_15",
+   "SM_Perazim_Pebbles_3_7",
+   "SM_Perazim_Pebbles_3_8",
+   "SM_Perazim_Pebbles_3_9",
+   "SM_Perazim_Pebbles_3_12",
+   "SM_Perazim_Pebbles_3_13",
+   "SM_Perazim_Pebbles_3_14",
+   "SM_Perazim_Pebbles_3_15",
+   "SM_Perazim_Pebbles_3_16",
+   "SM_Perazim_Pebbles_3_17",
+   "SM_Perazim_Pebbles_4_6",
+   "SM_Perazim_Pebbles_4_7",
+   "SM_Perazim_Pebbles_4_9",
+   "SM_Perazim_Pebbles_4_13",
+   "SM_Perazim_Pebbles_4_14",
+   "SM_Perazim_Pebbles_4_15",
+   "SM_Perazim_Pebbles_4_16",
+   "SM_Perazim_Pebbles_4_17",
+   "SM_Perazim_Pebbles_4_18",
+   "SM_Perazim_Pebbles_5_6",
+   "SM_Perazim_Pebbles_5_7",
+   "SM_Perazim_Pebbles_5_8",
+   "SM_Perazim_Pebbles_5_9",
+   "SM_Perazim_Pebbles_5_10",
+   "SM_Perazim_Pebbles_5_11",
+   "SM_Perazim_Pebbles_5_12",
+   "SM_Perazim_Pebbles_5_18",
+   "SM_Perazim_Pebbles_5_19",
+   "SM_Perazim_Pebbles_6_6",
+   "SM_Perazim_Pebbles_6_7",
+   "SM_Perazim_Pebbles_6_9",
+   "SM_Perazim_Pebbles_6_10",
+   "SM_Perazim_Pebbles_6_12",
+   "SM_Perazim_Pebbles_6_19",
+   "SM_Perazim_Pebbles_6_20",
+   "SM_Perazim_Pebbles_6_21",
+   "SM_Perazim_Pebbles_7_5",
+   "SM_Perazim_Pebbles_7_6",
+   "SM_Perazim_Pebbles_7_12",
+   "SM_Perazim_Pebbles_7_17",
+   "SM_Perazim_Pebbles_7_19",
+   "SM_Perazim_Pebbles_7_20",
+   "SM_Perazim_Pebbles_7_21",
+   "SM_Perazim_Pebbles_8_4",
+   "SM_Perazim_Pebbles_8_5",
+   "SM_Perazim_Pebbles_8_6",
+   "SM_Perazim_Pebbles_8_8",
+   "SM_Perazim_Pebbles_8_9",
+   "SM_Perazim_Pebbles_8_12",
+   "SM_Perazim_Pebbles_8_13",
+   "SM_Perazim_Pebbles_8_16",
+   "SM_Perazim_Pebbles_8_17",
+   "SM_Perazim_Pebbles_8_18",
+   "SM_Perazim_Pebbles_8_19",
+   "SM_Perazim_Pebbles_8_20",
+   "SM_Perazim_Pebbles_8_21",
+   "SM_Perazim_Pebbles_9_4",
+   "SM_Perazim_Pebbles_9_6",
+   "SM_Perazim_Pebbles_9_7",
+   "SM_Perazim_Pebbles_9_8",
+   "SM_Perazim_Pebbles_9_9",
+   "SM_Perazim_Pebbles_9_10",
+   "SM_Perazim_Pebbles_9_11",
+   "SM_Perazim_Pebbles_9_12",
+   "SM_Perazim_Pebbles_9_13",
+   "SM_Perazim_Pebbles_9_14",
+   "SM_Perazim_Pebbles_9_15",
+   "SM_Perazim_Pebbles_9_16",
+   "SM_Perazim_Pebbles_9_17",
+   "SM_Perazim_Pebbles_9_19",
+   "SM_Perazim_Pebbles_10_4",
+   "SM_Perazim_Pebbles_10_5",
+   "SM_Perazim_Pebbles_10_6",
+   "SM_Perazim_Pebbles_10_7",
+   "SM_Perazim_Pebbles_10_9",
+   "SM_Perazim_Pebbles_10_10",
+   "SM_Perazim_Pebbles_10_12",
+   "SM_Perazim_Pebbles_10_13",
+   "SM_Perazim_Pebbles_10_14",
+   "SM_Perazim_Pebbles_10_15",
+   "SM_Perazim_Pebbles_10_16",
+   "SM_Perazim_Pebbles_10_17",
+   "SM_Perazim_Pebbles_10_18",
+   "SM_Perazim_Pebbles_10_19",
+   "SM_Perazim_Pebbles_11_5",
+   "SM_Perazim_Pebbles_11_6",
+   "SM_Perazim_Pebbles_11_7",
+   "SM_Perazim_Pebbles_11_8",
+   "SM_Perazim_Pebbles_11_9",
+   "SM_Perazim_Pebbles_11_10",
+   "SM_Perazim_Pebbles_11_11",
+   "SM_Perazim_Pebbles_11_12",
+   "SM_Perazim_Pebbles_11_13",
+   "SM_Perazim_Pebbles_11_14",
+   "SM_Perazim_Pebbles_11_16",
+   "SM_Perazim_Pebbles_11_17",
+   "SM_Perazim_Pebbles_11_19",
+   "SM_Perazim_Pebbles_11_20",
+   "SM_Perazim_Pebbles_12_4",
+   "SM_Perazim_Pebbles_12_5",
+   "SM_Perazim_Pebbles_12_8",
+   "SM_Perazim_Pebbles_12_11",
+   "SM_Perazim_Pebbles_12_12",
+   "SM_Perazim_Pebbles_12_13",
+   "SM_Perazim_Pebbles_12_14",
+   "SM_Perazim_Pebbles_12_17",
+   "SM_Perazim_Pebbles_12_19",
+   "SM_Perazim_Pebbles_12_20",
+   "SM_Perazim_Pebbles_13_4",
+   "SM_Perazim_Pebbles_13_5",
+   "SM_Perazim_Pebbles_13_6",
+   "SM_Perazim_Pebbles_13_7",
+   "SM_Perazim_Pebbles_13_8",
+   "SM_Perazim_Pebbles_13_9",
+   "SM_Perazim_Pebbles_13_12",
+   "SM_Perazim_Pebbles_13_14",
+   "SM_Perazim_Pebbles_13_16",
+   "SM_Perazim_Pebbles_13_17",
+   "SM_Perazim_Pebbles_13_18",
+   "SM_Perazim_Pebbles_13_19",
+   "SM_Perazim_Pebbles_13_20",
+   "SM_Perazim_Pebbles_13_21",
+   "SM_Perazim_Pebbles_14_5",
+   "SM_Perazim_Pebbles_14_6",
+   "SM_Perazim_Pebbles_14_7",
+   "SM_Perazim_Pebbles_14_8",
+   "SM_Perazim_Pebbles_14_9",
+   "SM_Perazim_Pebbles_14_10",
+   "SM_Perazim_Pebbles_14_12",
+   "SM_Perazim_Pebbles_14_14",
+   "SM_Perazim_Pebbles_14_15",
+   "SM_Perazim_Pebbles_14_16",
+   "SM_Perazim_Pebbles_14_18",
+   "SM_Perazim_Pebbles_14_19",
+   "SM_Perazim_Pebbles_14_20",
+   "SM_Perazim_Pebbles_14_21",
+   "SM_Perazim_Pebbles_15_7",
+   "SM_Perazim_Pebbles_15_8",
+   "SM_Perazim_Pebbles_15_9",
+   "SM_Perazim_Pebbles_15_10",
+   "SM_Perazim_Pebbles_15_11",
+   "SM_Perazim_Pebbles_15_12",
+   "SM_Perazim_Pebbles_15_13",
+   "SM_Perazim_Pebbles_15_14",
+   "SM_Perazim_Pebbles_15_15",
+   "SM_Perazim_Pebbles_15_19",
+   "SM_Perazim_Pebbles_15_20",
+   "SM_Perazim_Pebbles_15_21",
+   "SM_Perazim_Pebbles_16_7",
+   "SM_Perazim_Pebbles_16_8",
+   "SM_Perazim_Pebbles_16_9",
+   "SM_Perazim_Pebbles_16_10",
+   "SM_Perazim_Pebbles_16_11",
+   "SM_Perazim_Pebbles_16_14",
+   "SM_Perazim_Pebbles_16_15",
+   "SM_Perazim_Pebbles_16_16",
+   "SM_Perazim_Pebbles_16_17",
+   "SM_Perazim_Pebbles_16_18",
+   "SM_Perazim_Pebbles_16_19",
+   "SM_Perazim_Pebbles_16_20",
+   "SM_Perazim_Pebbles_16_21",
+   "SM_Perazim_Pebbles_16_22",
+   "SM_Perazim_Pebbles_17_5",
+   "SM_Perazim_Pebbles_17_6",
+   "SM_Perazim_Pebbles_17_7",
+   "SM_Perazim_Pebbles_17_8",
+   "SM_Perazim_Pebbles_17_9",
+   "SM_Perazim_Pebbles_17_10",
+   "SM_Perazim_Pebbles_17_11",
+   "SM_Perazim_Pebbles_17_12",
+   "SM_Perazim_Pebbles_17_13",
+   "SM_Perazim_Pebbles_17_14",
+   "SM_Perazim_Pebbles_17_15",
+   "SM_Perazim_Pebbles_17_16",
+   "SM_Perazim_Pebbles_17_17",
+   "SM_Perazim_Pebbles_17_19",
+   "SM_Perazim_Pebbles_17_20",
+   "SM_Perazim_Pebbles_17_21",
+   "SM_Perazim_Pebbles_17_22",
+   "SM_Perazim_Pebbles_18_5",
+   "SM_Perazim_Pebbles_18_6",
+   "SM_Perazim_Pebbles_18_7",
+   "SM_Perazim_Pebbles_18_8",
+   "SM_Perazim_Pebbles_18_9",
+   "SM_Perazim_Pebbles_18_10",
+   "SM_Perazim_Pebbles_18_11",
+   "SM_Perazim_Pebbles_18_12",
+   "SM_Perazim_Pebbles_18_13",
+   "SM_Perazim_Pebbles_18_14",
+   "SM_Perazim_Pebbles_18_15",
+   "SM_Perazim_Pebbles_18_16",
+   "SM_Perazim_Pebbles_18_17",
+   "SM_Perazim_Pebbles_18_18",
+   "SM_Perazim_Pebbles_18_19",
+   "SM_Perazim_Pebbles_18_21",
+   "SM_Perazim_Pebbles_19_5",
+   "SM_Perazim_Pebbles_19_6",
+   "SM_Perazim_Pebbles_19_7",
+   "SM_Perazim_Pebbles_19_8",
+   "SM_Perazim_Pebbles_19_9",
+   "SM_Perazim_Pebbles_19_10",
+   "SM_Perazim_Pebbles_19_11",
+   "SM_Perazim_Pebbles_19_12",
+   "SM_Perazim_Pebbles_19_13",
+   "SM_Perazim_Pebbles_19_14",
+   "SM_Perazim_Pebbles_19_15",
+   "SM_Perazim_Pebbles_19_16",
+   "SM_Perazim_Pebbles_19_17",
+   "SM_Perazim_Pebbles_19_18",
+   "SM_Perazim_Pebbles_19_19",
+   "SM_Perazim_Pebbles_19_20",
+   "SM_Perazim_Pebbles_19_21",
+   "SM_Perazim_Pebbles_20_7",
+   "SM_Perazim_Pebbles_20_8",
+   "SM_Perazim_Pebbles_20_9",
+   "SM_Perazim_Pebbles_20_10",
+   "SM_Perazim_Pebbles_20_13",
+   "SM_Perazim_Pebbles_20_14",
+   "SM_Perazim_Pebbles_20_15",
+   "SM_Perazim_Pebbles_20_16",
+   "SM_Perazim_Pebbles_20_17",
+   "SM_Perazim_Pebbles_20_18",
+   "SM_Perazim_Pebbles_20_19",
+   "SM_Perazim_Pebbles_20_20",
+   "SM_Perazim_Pebbles_21_7",
+   "SM_Perazim_Pebbles_21_8",
+   "SM_Perazim_Pebbles_21_9",
+   "SM_Perazim_Pebbles_21_10",
+   "SM_Perazim_Pebbles_21_11",
+   "SM_Perazim_Pebbles_21_12",
+   "SM_Perazim_Pebbles_21_13",
+   "SM_Perazim_Pebbles_21_14",
+   "SM_Perazim_Pebbles_21_15",
+   "SM_Perazim_Pebbles_21_16",
+   "SM_Perazim_Pebbles_21_17",
+   "SM_Perazim_Pebbles_21_18",
+   "SM_Perazim_Pebbles_21_19",
+   "SM_Perazim_Pebbles_21_20",
+   "SM_Perazim_Pebbles_22_8",
+   "SM_Perazim_Pebbles_22_9",
+   "SM_Perazim_Pebbles_22_10",
+   "SM_Perazim_Pebbles_22_11",
+   "SM_Perazim_Pebbles_22_12",
+   "SM_Perazim_Pebbles_22_13",
+   "SM_Perazim_Pebbles_22_14",
+   "SM_Perazim_Pebbles_22_15",
+   "SM_Perazim_Pebbles_22_16",
+   "SM_Perazim_Pebbles_22_17",
+   "SM_Perazim_Pebbles_22_18",
+   "SM_Perazim_Pebbles_22_19",
+   "SM_Perazim_Pebbles_23_8",
+   "SM_Perazim_Pebbles_23_9",
+   "SM_Perazim_Pebbles_23_10",
+   "SM_Perazim_Pebbles_23_11",
+   "SM_Perazim_Pebbles_23_12",
+   "SM_Perazim_Pebbles_23_13",
+   "SM_Perazim_Pebbles_23_14",
+   "SM_Perazim_Pebbles_23_15",
+   "SM_Perazim_Pebbles_23_16",
+   "SM_Perazim_Pebbles_23_17",
+   "SM_Perazim_Pebbles_23_18",
+   "SM_Perazim_Pebbles_24_9",
+   "SM_Perazim_Pebbles_24_10",
+   "SM_Perazim_Pebbles_24_11",
+   "SM_Perazim_Pebbles_24_12",
+   "SM_Perazim_Pebbles_24_13",
+   "SM_Perazim_Pebbles_24_14",
+   "SM_Perazim_Pebbles_24_15",
+   "SM_Perazim_Pebbles_24_16",
+   "SM_Perazim_Pebbles_24_17"
+  ],
+  "plants": [
+   "SM_Perazim_Vines_0_2",
+   "SM_Perazim_Vines_0_3",
+   "SM_Perazim_Vines_0_5",
+   "SM_Perazim_Vines_1_2",
+   "SM_Perazim_Vines_1_5",
+   "SM_Perazim_Vines_2_2",
+   "SM_Perazim_Vines_2_3",
+   "SM_Perazim_Vines_2_6",
+   "SM_Perazim_Vines_2_7",
+   "SM_Perazim_Vines_3_1",
+   "SM_Perazim_Vines_3_6",
+   "SM_Perazim_Vines_4_2",
+   "SM_Perazim_Vines_4_6",
+   "SM_Perazim_Vines_4_7",
+   "SM_Perazim_Vines_5_2",
+   "SM_Perazim_Vines_5_3",
+   "SM_Perazim_Vines_5_5",
+   "SM_Perazim_Vines_5_6",
+   "SM_Perazim_Vines_5_7",
+   "SM_Perazim_Vines_6_1",
+   "SM_Perazim_Vines_6_2",
+   "SM_Perazim_Vines_6_3",
+   "SM_Perazim_Vines_6_4",
+   "SM_Perazim_Vines_6_5",
+   "SM_Perazim_Vines_6_6",
+   "SM_Perazim_Vines_6_7",
+   "SM_Perazim_Vines_7_2",
+   "SM_Perazim_Vines_7_3",
+   "SM_Perazim_Vines_7_5",
+   "SM_Perazim_Vines_7_6",
+   "SM_Perazim_Vines_7_7",
+   "SM_Perazim_Vines_8_3",
+   "SM_Perazim_Vines_8_4",
+   "SM_Perazim_Vines_8_5",
+   "SM_Perazim_Vines_8_6"
+  ],
+  "backdrop": [
+   "SM_Perazim_Snow_7_4",
+   "SM_Perazim_Snow_7_5",
+   "SM_Perazim_Snow_7_6",
+   "SM_Perazim_Snow_8_4",
+   "SM_Perazim_Snow_8_5"
+  ],
+  "blockers": [
+   "SM_Perazim_Decor_Col"
+  ]
+ },
+ "props": [
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    -17.0,
+    284.0,
+    50.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:Neutral",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -19.0,
+    287.2,
+    50.0
+   ],
+   "yaw": -90.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -19.2,
+    280.6,
+    50.0
+   ],
+   "yaw": 90.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -17.0,
+    284.0,
+    49.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -21.0,
+    284.0,
+    49.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -25.0,
+    284.0,
+    49.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -29.0,
+    284.0,
+    49.94
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    -26.0,
+    284.0,
+    50.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    -25.0,
+    292.5,
+    50.0
+   ],
+   "yaw": -70.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    -28.5,
+    276.2,
+    50.0
+   ],
+   "yaw": -125.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -20.0,
+    288.6,
+    50.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -20.6,
+    289.3,
+    50.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    -20.4,
+    279.2,
+    50.0
+   ],
+   "yaw": -78.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    -21.5,
+    278.4,
+    50.0
+   ],
+   "yaw": -110.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    -17.45,
+    286.6,
+    50.0
+   ],
+   "yaw": -90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    -17.45,
+    286.2,
+    50.0
+   ],
+   "yaw": -85.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    -29.5,
+    290.0,
+    50.0
+   ],
+   "yaw": -15.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    -25.0,
+    277.5,
+    50.0
+   ],
+   "yaw": -80.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    165.0,
+    215.0,
+    44.0
+   ],
+   "yaw": 35.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:Neutral",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    163.526,
+    211.526,
+    44.0
+   ],
+   "yaw": 35.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    169.047,
+    215.148,
+    44.0
+   ],
+   "yaw": 215.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    165.0,
+    215.0,
+    43.94
+   ],
+   "yaw": 125.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    167.294,
+    211.723,
+    43.94
+   ],
+   "yaw": 125.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    169.589,
+    208.447,
+    43.94
+   ],
+   "yaw": 125.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    171.883,
+    205.17,
+    43.94
+   ],
+   "yaw": 125.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    170.162,
+    207.628,
+    44.0
+   ],
+   "yaw": 125.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    162.626,
+    203.571,
+    44.0
+   ],
+   "yaw": 55.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    177.986,
+    210.054,
+    44.0
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    162.953,
+    209.904,
+    44.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    162.723,
+    209.011,
+    44.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    170.882,
+    214.968,
+    44.0
+   ],
+   "yaw": 47.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    172.168,
+    214.526,
+    44.0
+   ],
+   "yaw": 15.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    163.128,
+    213.14,
+    44.0
+   ],
+   "yaw": 35.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    163.456,
+    213.37,
+    44.0
+   ],
+   "yaw": 40.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    167.255,
+    201.319,
+    44.0
+   ],
+   "yaw": 110.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    174.913,
+    212.175,
+    44.0
+   ],
+   "yaw": 45.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    -70.0,
+    118.0,
+    9.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:Neutral",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -73.2,
+    116.0,
+    9.5
+   ],
+   "yaw": 0.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -66.6,
+    115.8,
+    9.5
+   ],
+   "yaw": 180.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -70.0,
+    118.0,
+    9.44
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -70.0,
+    114.0,
+    9.44
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -70.0,
+    110.0,
+    9.44
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -70.0,
+    106.0,
+    9.44
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    -70.0,
+    109.0,
+    9.5
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    -78.5,
+    110.0,
+    9.5
+   ],
+   "yaw": 20.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    -62.2,
+    106.5,
+    9.5
+   ],
+   "yaw": -35.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -74.6,
+    115.0,
+    9.5
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -75.3,
+    114.4,
+    9.5
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    -65.2,
+    114.6,
+    9.5
+   ],
+   "yaw": 12.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    -64.4,
+    113.5,
+    9.5
+   ],
+   "yaw": -20.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    -72.6,
+    117.55,
+    9.5
+   ],
+   "yaw": 0.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    -72.2,
+    117.55,
+    9.5
+   ],
+   "yaw": 5.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    -76.0,
+    105.5,
+    9.5
+   ],
+   "yaw": 75.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    -63.5,
+    110.0,
+    9.5
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    -172.0,
+    -98.0,
+    8.0
+   ],
+   "yaw": 135.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:Neutral",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -168.323,
+    -98.849,
+    8.0
+   ],
+   "yaw": 135.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -172.849,
+    -94.04,
+    8.0
+   ],
+   "yaw": 315.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -172.0,
+    -98.0,
+    7.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -169.172,
+    -95.172,
+    7.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -166.343,
+    -92.343,
+    7.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -163.515,
+    -89.515,
+    7.94
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    -165.636,
+    -91.636,
+    8.0
+   ],
+   "yaw": 225.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    -160.333,
+    -98.354,
+    8.0
+   ],
+   "yaw": 155.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    -169.384,
+    -84.353,
+    8.0
+   ],
+   "yaw": 100.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -166.626,
+    -99.131,
+    8.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -165.707,
+    -99.202,
+    8.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    -172.99,
+    -92.202,
+    8.0
+   ],
+   "yaw": 147.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    -172.778,
+    -90.858,
+    8.0
+   ],
+   "yaw": 115.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    -169.843,
+    -99.52,
+    8.0
+   ],
+   "yaw": 135.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    -170.126,
+    -99.237,
+    8.0
+   ],
+   "yaw": 140.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    -158.919,
+    -93.404,
+    8.0
+   ],
+   "yaw": 210.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    -170.939,
+    -87.747,
+    8.0
+   ],
+   "yaw": 145.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_MinePortal",
+   "pos": [
+    -86.0,
+    -178.0,
+    7.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Gold Mine",
+    "Team:Neutral",
+    "Mounded"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -84.0,
+    -181.2,
+    7.0
+   ],
+   "yaw": 90.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -83.8,
+    -174.6,
+    7.0
+   ],
+   "yaw": 270.0,
+   "scale": 0.9,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -86.0,
+    -178.0,
+    6.94
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -82.0,
+    -178.0,
+    6.94
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -78.0,
+    -178.0,
+    6.94
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Rails",
+   "pos": [
+    -74.0,
+    -178.0,
+    6.94
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Cart",
+   "pos": [
+    -77.0,
+    -178.0,
+    7.0
+   ],
+   "yaw": 180.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_A",
+   "pos": [
+    -78.0,
+    -186.5,
+    7.0
+   ],
+   "yaw": 110.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Spoil_B",
+   "pos": [
+    -74.5,
+    -170.2,
+    7.0
+   ],
+   "yaw": 55.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -83.0,
+    -182.6,
+    7.0
+   ],
+   "yaw": 10.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Barrel",
+   "pos": [
+    -82.4,
+    -183.3,
+    7.0
+   ],
+   "yaw": 40.0,
+   "scale": 0.92,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_B",
+   "pos": [
+    -82.6,
+    -173.2,
+    7.0
+   ],
+   "yaw": 102.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Crate_A",
+   "pos": [
+    -81.5,
+    -172.4,
+    7.0
+   ],
+   "yaw": 70.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pickaxe",
+   "pos": [
+    -85.55,
+    -180.6,
+    7.0
+   ],
+   "yaw": 90.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Shovel",
+   "pos": [
+    -85.55,
+    -180.2,
+    7.0
+   ],
+   "yaw": 95.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Planks",
+   "pos": [
+    -73.5,
+    -184.0,
+    7.0
+   ],
+   "yaw": 165.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_Pallet_C",
+   "pos": [
+    -78.0,
+    -171.5,
+    7.0
+   ],
+   "yaw": 100.0,
+   "scale": 1.0,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_PlankBridge",
+   "pos": [
+    39.961,
+    -12.034,
+    7.53
+   ],
+   "yaw": -48.81,
+   "scale": 1.04,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    34.25,
+    -2.25,
+    7.605
+   ],
+   "yaw": -138.81,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    47.703,
+    -16.023,
+    7.255
+   ],
+   "yaw": 41.19,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_PlankBridge",
+   "pos": [
+    -1.914,
+    -20.5,
+    6.28
+   ],
+   "yaw": -103.5,
+   "scale": 0.96,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    2.972,
+    -13.857,
+    6.23
+   ],
+   "yaw": -193.5,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -0.576,
+    -28.637,
+    6.23
+   ],
+   "yaw": -13.5,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_PlankBridge",
+   "pos": [
+    -140.11,
+    -38.398,
+    2.905
+   ],
+   "yaw": -85.99,
+   "scale": 0.96,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -137.449,
+    -30.593,
+    2.855
+   ],
+   "yaw": -175.99,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -136.386,
+    -45.756,
+    2.855
+   ],
+   "yaw": 4.01,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_PlankBridge",
+   "pos": [
+    -91.127,
+    -86.189,
+    4.53
+   ],
+   "yaw": -17.22,
+   "scale": 0.96,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -97.97,
+    -80.353,
+    4.48
+   ],
+   "yaw": -107.22,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    -82.921,
+    -83.883,
+    3.105
+   ],
+   "yaw": 72.78,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LongBridge",
+   "pos": [
+    67.0,
+    189.5,
+    36.03
+   ],
+   "yaw": -7.67,
+   "scale": 1.0,
+   "tags": [
+    "Selectable",
+    "Name:Bridge",
+    "Team:Neutral"
+   ]
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    39.841,
+    196.385,
+    35.98
+   ],
+   "yaw": -97.67,
+   "scale": 0.85,
+   "tags": []
+  },
+  {
+   "mesh": "SM_RD_LanternPost",
+   "pos": [
+    95.013,
+    188.958,
+    35.98
+   ],
+   "yaw": 82.33,
+   "scale": 0.85,
+   "tags": []
+  }
+ ],
+ "smoke": [],
+ "sky": {
+  "clouds": [
+   [
+    615.7,
+    -610.9,
+    394.0,
+    130.9,
+    66.0,
+    30.0
+   ],
+   [
+    -12.5,
+    1046.6,
+    326.9,
+    128.5,
+    80.1,
+    23.7
+   ],
+   [
+    -332.1,
+    -671.1,
+    333.4,
+    106.5,
+    44.7,
+    27.4
+   ],
+   [
+    12.8,
+    102.1,
+    431.1,
+    157.0,
+    91.5,
+    25.0
+   ],
+   [
+    840.2,
+    552.7,
+    370.7,
+    130.0,
+    41.4,
+    15.9
+   ],
+   [
+    -985.9,
+    -354.8,
+    334.1,
+    79.3,
+    56.4,
+    23.0
+   ],
+   [
+    152.0,
+    65.0,
+    374.5,
+    122.6,
+    70.5,
+    28.3
+   ],
+   [
+    565.9,
+    -47.9,
+    388.4,
+    144.3,
+    98.5,
+    23.8
+   ],
+   [
+    -736.3,
+    75.7,
+    315.6,
+    141.4,
+    47.8,
+    23.7
+   ],
+   [
+    735.1,
+    -661.2,
+    438.4,
+    87.2,
+    95.6,
+    28.6
+   ],
+   [
+    555.6,
+    73.1,
+    410.8,
+    156.5,
+    57.2,
+    29.6
+   ],
+   [
+    -458.0,
+    -101.8,
+    304.4,
+    84.9,
+    40.8,
+    15.7
+   ],
+   [
+    469.6,
+    -741.4,
+    418.9,
+    134.2,
+    44.9,
+    25.4
+   ],
+   [
+    -673.8,
+    95.5,
+    338.6,
+    153.6,
+    88.2,
+    18.5
+   ],
+   [
+    -307.2,
+    213.8,
+    302.7,
+    100.5,
+    59.4,
+    18.4
+   ],
+   [
+    507.5,
+    -638.9,
+    398.1,
+    60.2,
+    88.2,
+    18.5
+   ],
+   [
+    -305.1,
+    736.2,
+    310.2,
+    134.8,
+    85.1,
+    22.3
+   ],
+   [
+    293.2,
+    602.4,
+    433.3,
+    142.2,
+    85.7,
+    16.8
+   ],
+   [
+    -268.1,
+    858.1,
+    322.3,
+    108.6,
+    76.4,
+    25.9
+   ],
+   [
+    -70.8,
+    334.3,
+    364.7,
+    123.2,
+    60.0,
+    16.7
+   ],
+   [
+    290.8,
+    129.5,
+    392.0,
+    157.6,
+    61.9,
+    19.4
+   ],
+   [
+    -71.5,
+    -403.4,
+    353.8,
+    85.0,
+    68.7,
+    23.2
+   ],
+   [
+    -164.7,
+    199.8,
+    434.0,
+    120.6,
+    62.0,
+    14.7
+   ],
+   [
+    -10.5,
+    -237.0,
+    358.4,
+    71.5,
+    93.8,
+    30.0
+   ],
+   [
+    -479.1,
+    693.6,
+    338.9,
+    77.7,
+    70.9,
+    25.3
+   ],
+   [
+    10.9,
+    634.5,
+    345.3,
+    89.4,
+    95.9,
+    24.3
+   ],
+   [
+    51.3,
+    623.3,
+    421.0,
+    152.0,
+    47.3,
+    25.8
+   ],
+   [
+    646.3,
+    312.9,
+    438.2,
+    92.4,
+    45.6,
+    16.8
+   ],
+   [
+    252.0,
+    139.1,
+    325.0,
+    87.4,
+    74.5,
+    16.6
+   ],
+   [
+    333.9,
+    257.1,
+    300.8,
+    159.1,
+    67.3,
+    18.9
+   ],
+   [
+    130.5,
+    -138.9,
+    392.7,
+    66.9,
+    66.6,
+    29.2
+   ],
+   [
+    -96.0,
+    -104.5,
+    417.7,
+    138.3,
+    43.0,
+    19.3
+   ],
+   [
+    -496.7,
+    495.8,
+    333.7,
+    149.6,
+    52.7,
+    18.1
+   ],
+   [
+    -452.7,
+    197.1,
+    432.3,
+    137.5,
+    44.4,
+    20.0
+   ]
+  ],
+  "flocks": [
+   [
+    0.0,
+    0.0,
+    70.0,
+    60.0
+   ],
+   [
+    -30.0,
+    214.0,
+    90.0,
+    60.0
+   ],
+   [
+    -36.0,
+    -238.0,
+    60.0,
+    60.0
+   ],
+   [
+    140.0,
+    250.0,
+    190.0,
+    50.0
+   ],
+   [
+    -200.0,
+    -100.0,
+    50.0,
+    70.0
+   ]
+  ],
+  "birds_per_flock": 6
+ },
+ "counts": {
+  "SM_RD_Pine_A_Trunk": 84,
+  "SM_RD_Pine_B_Trunk": 311,
+  "SM_RD_Pine_C_Trunk": 7,
+  "SM_Tree2_A_Trunk": 12,
+  "SM_Tree2_B_Trunk": 20,
+  "SM_Tree2_C_Trunk": 165,
+  "SM_Tree2_D_Trunk": 496,
+  "SM_RD_Grass_B": 40895,
+  "SM_RD_Grass_A": 41829,
+  "SM_RD_Grass_C": 41755,
+  "SM_RD_Weed": 696,
+  "SM_RD_TallGrass_B": 4985,
+  "SM_RD_Fern_A": 2263,
+  "SM_RD_TallGrass_A": 4934,
+  "SM_RD_Fern_B": 2308,
+  "SM_RD_Bluebell_B": 2560,
+  "SM_RD_Bluebell_A": 2591,
+  "SM_RD_WhiteFlower_A": 1875,
+  "SM_RD_WhiteFlower_B": 1937,
+  "SM_RD_Poppy_B": 798,
+  "SM_RD_Poppy_A": 800,
+  "SM_RD_Bush_A": 200,
+  "SM_RD_Bush_B": 209
+ },
+ "focus": {
+  "home": [
+   -14.0,
+   204.0,
+   36.0
+  ],
+  "centre": [
+   30.0,
+   40.0,
+   9.375
+  ]
+ }
+}

@@ -21,12 +21,12 @@ import perazim_shared as S
 from perazim_shared import smooth, noise, fbm, gauss
 
 # ---- the island's outline, clockwise from the massif's south-west corner (x, y). South of the seam it is the concept's
-# own coast (traced from the picture: perazim_shared's mapping); round the massif it keeps 20 m and more outside every
+# own coast (traced from the picture: perazim_shared's mapping); round the massif it keeps 15 m and more outside every
 # shelf and spur of perazim_peaks.py (the plan checks: `coast clearance`).
 COAST = [
     # the massif: west side, north side, east side
-    (-140, 110), (-148, 126), (-148, 150), (-144, 180), (-140, 210), (-136, 240), (-128, 268), (-114, 296), (-88, 318), (-50, 332), (-10, 338), (30, 338),
-    (70, 328), (102, 320), (132, 306), (160, 286), (184, 262), (204, 238), (220, 210), (232, 180), (242, 150), (250, 124), (252, 102), (246, 84),
+    (-146, 108), (-155, 126), (-153, 150), (-144, 180), (-140, 210), (-136, 240), (-128, 268), (-114, 296), (-88, 318), (-50, 332), (-10, 338), (30, 338),
+    (70, 328), (102, 320), (132, 306), (160, 286), (184, 262), (204, 238), (220, 210), (232, 180), (244, 150), (256, 124), (258, 102), (250, 84),
     # the east coast: rock, a small beach, the east cove
     (224, 74), (210, 70), (198, 66), (202, 59), (213, 51), (220, 41), (211, 32), (198, 28), (200, 16), (200, 3), (204, -10), (209, -22), (203, -34), (195, -45), (184, -54),
     (173, -62), (162, -68), (150, -74), (137, -79), (127, -86), (118, -96), (110, -107), (106, -120), (116, -129), (128, -131), (139, -125), (150, -121), (160, -111),

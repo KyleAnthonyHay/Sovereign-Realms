@@ -135,9 +135,9 @@ def seam_side(X, Y):
 
 
 def region_w(X, Y):
-    """-> (peaks' weight, coast's weight): each 0 within SEAM_BAND of the seam, 1 from 3 x SEAM_BAND on its own side."""
+    """-> (peaks' weight, coast's weight): each 0 within SEAM_BAND of the seam, 1 from 2 x SEAM_BAND on its own side."""
     s = seam_side(X, Y)
-    return smooth(s, SEAM_BAND, 3.0 * SEAM_BAND), smooth(-s, SEAM_BAND, 3.0 * SEAM_BAND)
+    return smooth(s, SEAM_BAND, 2.0 * SEAM_BAND), smooth(-s, SEAM_BAND, 2.0 * SEAM_BAND)
 
 
 def ease(t, flat=0.35):

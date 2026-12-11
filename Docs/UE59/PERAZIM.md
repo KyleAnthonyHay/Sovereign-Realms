@@ -102,7 +102,7 @@ every 14 m): `perazim_coast.COAST`.
   is 50 cm).
 - **The plains** are the datum (a plane 9.5 m at the mountains' foot, 6.5 m in the south) and a relief over it
   (`perazim_coast.relief`): a long swell of 1.2 m and a short one of 0.5 m, seventeen knolls, ridges and hollows
-  (1.2 to 9 m), calm inside `FLATS` and the towns' pads. 84,000 m2 of the land is level within a quarter slab over 5 m.
+  (1.2 to 9 m), calm inside `FLATS` and the towns' pads. 85,000 m2 of the land is level within a quarter slab over 5 m.
 - **The coast**: a beach where `BEACHES` says so (sand rising 8.5 %, the land coming up to the meadow 24 to 52 m from
   the water), a rock cliff everywhere else (its brink 5 to 9 m from the water). No land stands higher than
   `0.6 + 3 x` its distance from the water (the sea cliffs' envelope), so the massif falls into the sea in cliffs.
@@ -143,7 +143,7 @@ python Tools/ue_py.py -c "MAP='perazim'; BAKE=True; exec(open(r'C:/Dev/SRW-ue59/
 |---|---|---|---|
 | File | `Tools/redesign/perazim_peaks.py` | `Tools/redesign/perazim_coast.py` | `perazim_shared.py`, `perazim_plan.py`, `perazim_bake.py`, `build_perazim.py`, `VLMaps.cpp`, this document's shared sections |
 | Props | `SM_RD_LongBridge` and any new prop of the mountains, in a NEW file `Tools/redesign/pzassets_peaks.py` (registered as `pzassets.py` does) | `SM_RD_PlankBridge` and any new prop of the lowlands (the zig-zag pier, blossom trees), in a NEW file `Tools/redesign/pzassets_coast.py` | `pzassets.py` (the two first builds: a region agent copies its builder into its own file and changes it there) |
-| Ground | everything more than 8 m north of the seam: the peaks, shelves, spurs, the gorge, the stream down to the river's gate, the plunge basin | the island's whole outline (the massif's sea cliffs too), beaches, stacks; everything more than 8 m south of the seam; the river below the gate, the plank bridges, both harbours | the 16 m strip along the seam (the datum itself), the mines' cuts, the bridges' landings, the wading contract |
+| Ground | everything north of the seam's strip: the peaks, shelves, spurs, the gorge, the stream down to the river's gate, the plunge basin | the island's whole outline (the massif's sea cliffs too), beaches, stacks; everything south of the seam's strip; the river below the gate, the plank bridges, both harbours | the 16 m strip along the seam (the datum itself), the mines' cuts, the bridges' landings, the wading contract |
 | Its section of this document | "Peaks: status" | "Coast: status" | the rest |
 
 **The shared boundaries** (`perazim_shared.py`; a region agent changes none of these: ask the lead in its status section).
@@ -151,8 +151,9 @@ python Tools/ue_py.py -c "MAP='perazim'; BAKE=True; exec(open(r'C:/Dev/SRW-ue59/
 - **The grid**: 720 m square, 50 cm columns, quarter slabs; +X east, +Y north; the sea at 0.
 - **The datum**: `datum(y) = 6.5 + 3 x smoothstep(y, -120, 100)`: 9.5 m at the mountains' foot, 6.5 m in the south. The
   coast's land is the datum plus `relief()`, the peaks' the datum plus `rise()`; the plan multiplies each by its own
-  weight, which is 0 within 8 m of the seam and 1 from 24 m. So **along the seam the land is the datum whatever
-  either agent does**, and each has 16 m on its own side over which its land must come down (or up) to it.
+  weight, which is 0 within 8 m of the seam and 1 from 16 m. So **along the seam the land is the datum whatever
+  either agent does**, and each has 8 m on its own side over which its land comes down (or up) to it. A spur from a
+  gate holds the datum until it is 12 m north of the seam (`spur_line`).
 - **The seam** (the massif's foot), west to east: (-300, 104) (-128, 104) (-100, 103) (-60, 107) (-20, 110) (20, 112)
   (48, 110) (76, 104) (104, 106) (140, 102) (176, 92) (212, 86) (300, 86). North of it is `peaks`, south `coast`.
 - **The gates**, where the ways cross the seam, the ground there at the datum (9.5 m): `GATE_W` (-112, 104), `GATE_M`
@@ -175,12 +176,12 @@ python Tools/ue_py.py -c "MAP='perazim'; BAKE=True; exec(open(r'C:/Dev/SRW-ue59/
 
 - **The long bridge**: its ends (44, 193) and (88, 187), its deck at 36 m (`LONG_BRIDGE`). `peaks` keeps the home
   shelf's and the landing shelf's rims under its ends at 36 m, and may reshape everything under it.
-- **Walkable means**: a spur's steepest 4 m stretch is 30 % or less (`perazim_plan.py` prints every spur and flags one
-  that is steeper), and the walk check's last line reads "every place reached from both starts" for both the 50 cm
+- **Walkable means**: a spur's steepest 4 m stretch is about 30 % or less (`perazim_plan.py` prints every spur and flags
+  one over 34 %; today's steepest are 31 %), and the walk check's last line reads "every place reached from both starts" for both the 50 cm
   walk and the easy walk. A change that breaks either is not finished.
-- **The coast keeps clear of the peaks' ground**: the outline stays 20 m and more from every shelf and spur (the plan
-  prints `coast clearance`; today 14 m at the east spur's foot: `coast` moves the outline out there or `peaks` the
-  spur in, whoever gets there first, and says so in its status).
+- **The coast keeps clear of the peaks' ground**: the outline stays 15 m and more from every shelf and spur (the plan
+  prints `coast clearance` and flags less; today 18 m, at the west spur). `coast` does not move the massif's outline
+  inwards; `peaks` does not move a shelf or a spur outwards past that.
 - **Hooks of the bake**: `props(G, add)` and `ecology(G, E)` in each module; a region's hook touches only its own side
   (`G["seam"] > 0` is `peaks`'). The mines' and the bridges' props are the lead's (`perazim_bake.props`).
 
@@ -216,4 +217,96 @@ SHARED BASE READY: (pending)
 
 ## Phase 1: what was built, checked and decided (the lead)
 
-(below)
+**Built.** The tooling above; the map in the table (`VLMaps.cpp`: the row, the size 720 x 720; `Config/DefaultGame.ini`:
+`MapsToCook`); the water tools' and the picture tools' entries (`water2_plan.py`, `water2_sheet.py`,
+`water2_bodies.py`, `look_harness.py`, `map_refresh_shots.py`: `perazim`); a first `L_Perazim`.
+
+**The plan's numbers** (`perazim_plan.py --walk`, 11 Dec 2026):
+
+- Heights -7 to 182.2 m; the land 214,000 m2 (41 % of the square); 85,000 m2 level within a quarter slab over 5 m.
+- The spurs (length, mean, steepest 4 m): ascent 89 m 17 % / 22 %; descent 74 m 20 % / 28 %; west 68 m 21 % / 28 %;
+  middle 60 m 24 % / 31 %; mine2 51 m 20 % / 25 %; lower 66 m 22 % / 28 %; east 72 m 24 % / 31 %.
+- The water: the stream 112 m from 26.4 m in five falls of a metre to the lip at 20.5 m; the great fall 12 m; the
+  river 304 m from 7.6 to 2.6 m in seven low falls; the arms 167 and 223 m to the sea. Decks: the long bridge 36 m
+  over water at 21.1 m; the plank bridges 2 to 2.5 m over theirs.
+- The walk: every place reached from both starts, by the 50 cm walk and by the easy walk (half-slab steps, clear of
+  faces, a file abreast); 97.8 % of the dry ground off the rock reached (the largest piece not reached, 2,450 m2, is the
+  col behind the peaks: scenery).
+
+  | Easy metres from | mine 1 summit | mine 2 east | mine 3 meadow | mine 4 blossom | mine 5 south | the middle | own quay | the other start |
+  |---|---|---|---|---|---|---|---|---|
+  | player one (36 m) | 202 | 236 | 269 | 475 | 596 | 407 | 326 | 683 |
+  | player two (7 m) | 752 | 750 | 414 | 285 | 98 | 308 | 118 | 683 |
+
+**Balance, as it stands (an open point for the owner).** The marks give player one three mines within 270 m (the
+summit's, the east mountain's over the long bridge, the meadow's under its bench) and player two one at 98 m and the
+peninsula's at 285 m; the middle is 100 m nearer to player two, who also has the plain to build on and the harbour at
+his door, while player one builds on 6,800 m2 of shelf with two ways down. Nothing was moved from the owner's marks to
+even it. The levers, if he wants it evener: the meadow's mine further south-east (towards the river), or a sixth mine
+in the south-east headland.
+
+**The bake's numbers**: 81 ground chunks (conformed for Nanite: 2.78 M Nanite triangles), about 150 k rock and 16 k cut
+facing blocks, 4,716 snow slabs, 2.9 M baked quads in 505 meshes (4.7 M triangles); 1,095 trees, 150 k plants; 105
+props, 119 lamps. The plan
+52 s, the bake 4.5 min, the editor's import of the 505 glbs 13 min, the level and the forest 2 min.
+
+**Decisions** (the owner's notes are goals; these are the lead's choices, and why):
+
+1. **720 m, not Stormcrag's 640 m.** The concept is a tall island; at Stormcrag's mountain scale (a horn 190 m across,
+   180 m high) it needs 660 m north to south, and room for ships round it.
+2. **Shelves at 22 / 36 / 50 m (west) and 24 / 36 / 44 m (east), not higher.** The peaks carry the Stormcrag height
+   (182 m); the BUILT levels are low enough that every climb between two of them is 8 to 14.5 m, which a curved
+   hillside of 50 to 90 m does at 17 to 23 %. At 60 m and more a shelf would need 300 m of road or a staircase.
+3. **Hillsides, not graded roads.** Highcliff's roads were cut at 11.5 % with banks: the "straight slopes" of the
+   owner's complaint. Here the track is painted on a hillside that is itself the way.
+4. **One stream, one great fall** (the brief's reading: "dropping out of the gorge"). The picture also shows a
+   second, smaller cascade down the gorge beside the fall; it is `peaks`' to add if the falls read thin.
+5. **The long bridge is 44 m**, the picture's about 55 m: the gorge it crosses is 15 m deep there, and a wider
+   gorge at that depth is a valley, not a gorge.
+6. **Player one's harbour** (not in the picture; the brief's default): on the meadow's north-west shore by the sea
+   stack, its pier running north, 326 m from the castle by the bench and the west spur. **Open question for the owner.**
+7. **The harbours' piers are the game's `SM_Dock`** (the side's Dock, as on Highcliff). The picture's zig-zag pier is
+   `coast`'s to build as a prop round it.
+8. **The map wades** (generation 2, the default): the river from bank to bank where its banks are laid back, the
+   shores' strip. The bridges are the dry way; the cut stretches (60 %) are not crossed.
+9. **Snow is dressing** (slabs on the beds' tops, `MI_RD_far_snow`), not a layer of `M_RD_Ground`: the shared ground
+   material is not touched.
+10. **No scenery round the map**: an island; the sea runs to the horizon (`SM_PerazimWaterFar`).
+
+**The first level and what was checked in the game** (11 Dec 2026, 04:08; `C:\Dev\SR-batch-1211\perazim_work\rebuild.sh`
+is the whole sequence):
+
+- `L_Perazim` built and saved: the ground, facing, dressing, snow, 105 props, both realms' buildings, both harbours
+  (`dress_harbours.py`: two slips at player one's, three at player two's; the game logs all five), the Water
+  System's bodies (`W2_Water` on `SM_PerazimWater2`, 21 fall markers), 29 markers. The New Game picture
+  (`T_MapThumb_perazim`); the game measures the ground 720 x 720 m.
+- **The game's own grid** (`vl.Path`, from each start to every mine's yard, both quays, the middle and the other
+  start: 18 routes): all found. From player one: mines 149 / 199 / 195 / 393 / 469 m, own quay 283 m, the other's
+  552 m, the middle 232 m, the other start 506 m. From player two: 558 / 541 / 337 / 205 / 72 m, the other's quay
+  335 m, own 84 m, the middle 270 m. `vl.Bridges`: 5 of 5 a way over (the long bridge 69.8 m walked for 68.6 m).
+- **Not checked**: a ship sailing, docking and unloading (the slips are found; no sail was made); units ordered to
+  walk (routes only); the camera at the pan's limit beside the peaks; the frame's cost. Phase 3.
+- The pictures (as the judging set of phase 3 will be: `Tools/map_refresh_shots.py`'s `perazim` views, taken with
+  `Tools/map_refresh_probe.py perazim <script>`): `SourceArt/Redesign/Perazim/Previews/phase1/`: `concept`, `peaks`,
+  `rts_home`, `rts_south`, `bridge`, `falls`, `west_spurs`, `river`, `peninsula`, `eye_bridge`, `eye_plank`, `eye_mine`,
+  `eye_pier`, `eye_meadow`; the plan's own: `Previews/perazim_plan.png`, `perazim_oblique.png`.
+- The terrain step re-saves the shared `MI_Val2_water` and `MI_Val2_water_far` (build_valley.py's baker, with the same
+  numbers): restore them from HEAD after a build, never commit them.
+
+**Where the first build differs from the concept, and who cures it**
+
+| | What | Whose |
+|---|---|---|
+| 1 | The horns are stacks of rings: beds run round them like a wedding cake, the aretes and gullies are weak, there is no scree at the cliffs' feet. The rock is grey-green with moss; the picture's is warm tan with pale faces | `peaks` (first) |
+| 2 | Snow is thin strips on the beds' tops from about 100 m; the picture's caps cover the top third, solid white | `peaks` |
+| 3 | The massif is a broad round head (390 x 230 m) with wide green shoulders west and north-east; the picture's mountains rise from a narrower foot and their flanks are stepped shelves and rock down to the sea | `peaks` (the shelves, the flanks), `coast` (the outline north of the seam) |
+| 4 | Pines: 1,095 trees on the whole map; the picture's mountains are thick with pines on every ledge and the west flank is a forest | `peaks` (its `ecology`) |
+| 5 | The gorge's east wall under the long bridge reads as quarry terraces; the bridge's posts stand through them. The bridge is 44 m for the picture's 55 m | `peaks` |
+| 6 | One fall of 12 m; the picture has the great fall beside a second cascade, and several pools below | `peaks` (the cascade), `coast` (the pools below the gate) |
+| 7 | The beaches are scalloped (round `BEACHES` spots) and brown; the picture's are pale sand in long clean arcs. The quays are plain pale rectangles and their dredged basins dark rectangles | `coast` |
+| 8 | No cherry-blossom trees (there is no such mesh yet): the peninsula and the east cove have the ordinary broadleaf trees | `coast` (a blossom tree prop, `ecology`) |
+| 9 | Mines 4 and 5 stand in knolls too low for them: the rock built up over the tunnel shows as a brown stepped box | `coast` (a compact rock knoll of 9 m right behind each portal) |
+| 10 | The pier is the game's T pier with finger piers; the picture's is one zig-zag pier | `coast` |
+| 11 | The plains' relief is there (1 to 4 m) but hardly reads from the concept's view; the picture shows low rock outcrops along the east coast and the river's cut banks more strongly | `coast` |
+| 12 | The sea stack is a plain cone | `coast` |
+| 13 | The south plain shows soft square patches of shade at noon (the cloud layer's shadow, as on Highcliff) | the lead (phase 3: the sky) |

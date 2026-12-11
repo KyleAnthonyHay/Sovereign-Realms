@@ -122,6 +122,8 @@ def spur_line(sp, datum_at):
     for sh in SHELVES.values():
         if sh["z"] in (sp["z0"], sp["z1"]):
             on |= _inside(S.chaikin([(float(a), float(b)) for a, b in sh["pts"]] + [tuple(map(float, sh["pts"][0]))], 3), x, y)
+    if sp["z0"] is None:                                   # (from a gate: the datum until the seam's band is behind it)
+        on |= S.seam_side(x, y) < 1.5 * S.SEAM_BAND
     out = np.nonzero(~on)[0]
     a, b = (int(out[0]), int(out[-1])) if len(out) else (0, len(x) - 1)
     a, b = max(a - 1, 0), min(b + 1, len(x) - 1)
@@ -162,14 +164,19 @@ def horns(X, Y):
         near = np.full(X.shape, 180.0)
         for a in p["aretes"]:
             near = np.minimum(near, np.abs((th - a + 180.0) % 360.0 - 180.0))
-        face = smooth(near, 4.0, 42.0)                                        # 0 on an arete, 1 in the middle of a face
+        face = smooth(near, 3.0, 36.0)                                        # 0 on an arete, 1 in the middle of a face
         r_eff = p["r"] * (1.0 - p["scoop"] * face) * (0.92 + 0.16 * noise(X, Y, 60.0, 311 + k))
         t = np.clip(1.0 - d / r_eff, 0.0, 1.0)
         cone = p["top"] * t ** p["power"]
         # gullies: flutes in the bearing, deeper down the face than at the top, none on the aretes
         flute = np.abs(np.sin(np.radians(th) * 9.0 + 4.0 * noise(X, Y, 45.0, 321 + k))) ** 0.6
-        cone = cone - 0.07 * p["top"] * (1.0 - flute) * face * smooth(t, 0.02, 0.3) * (1.0 - smooth(t, 0.75, 0.95))
-        cone = cone + 0.035 * p["top"] * (fbm(X, Y, 26.0, 331 + k, 3) - 0.5) * 2.0 * smooth(t, 0.0, 0.2)
+        cone = cone - 0.11 * p["top"] * (1.0 - flute) * face * smooth(t, 0.02, 0.3) * (1.0 - smooth(t, 0.8, 0.97))
+        # crags: ribs and buttresses that stand out of a face (ridged noise, stretched down the fall line), so that a
+        # horn is no cone of rings
+        ux, uy = dx / np.maximum(d, 1.0), dy / np.maximum(d, 1.0)
+        rib = 1.0 - np.abs(noise(-uy * d * 0.0 + np.degrees(np.arctan2(dy, dx)) * 0.9, d * 0.06, 9.0, 341 + k) * 2.0 - 1.0)
+        cone = cone + 0.06 * p["top"] * (rib ** 2 - 0.4) * smooth(t, 0.03, 0.25) * (1.0 - smooth(t, 0.85, 1.0))
+        cone = cone + 0.04 * p["top"] * (fbm(X, Y, 26.0, 331 + k, 3) - 0.5) * 2.0 * smooth(t, 0.0, 0.2)
         out = np.maximum(out, cone)
     return out
 
@@ -232,5 +239,6 @@ def ecology(G, E):
     line = 62.0 + 16.0 * (fbm(G["X"], G["Y"], 40.0, 361, 2) - 0.5) * 2.0
     north = G["seam"] > 0.0
     thin = 1.0 - smooth(h, line - 22.0, line)
-    E["trees"] = np.where(north, np.maximum(E["trees"], 0.75 * G["mtn_slope"] * thin) * thin, E["trees"])
+    woods = np.maximum(0.8 * G["mtn_slope"], 0.55 * smooth(fbm(G["X"], G["Y"], 34.0, 363, 2), 0.42, 0.6))        # (pine woods on the flanks and in patches on the shelves)
+    E["trees"] = np.where(north, np.maximum(E["trees"], woods * thin) * thin, E["trees"])
     E["cold"] = np.where(north, np.maximum(E["cold"], smooth(h, 16.0, 30.0)), E["cold"])

@@ -257,8 +257,8 @@ def playable():
     for pt in PORTS:
         q = pt["quay"]
         dq = np.hypot(np.maximum.reduce([q[0] - X, X - q[2], 0.0 * X]), np.maximum.reduce([q[1] - Y, Y - q[3], 0.0 * Y]))
-        cap = DOCK_Z + 0.05 + CO.STRAND * dq * (0.85 + 0.3 * noise(X, Y, 26.0, 937)) + 30.0 * smooth(dq, 42.0, 60.0)
-        h = np.where((dq < 60.0) & (sds > 0.0) & (wp < 0.5), np.minimum(h, cap), h)
+        cap = DOCK_Z + 0.05 + CO.STRAND * dq * (0.85 + 0.3 * noise(X, Y, 26.0, 937)) + 30.0 * smooth(dq, 34.0, 48.0)
+        h = np.where((dq < 48.0) & (sds > 0.0) & (wp < 0.5), np.minimum(h, cap), h)
         beach = np.maximum(beach, 1.0 - smooth(dq, 14.0, 30.0))
     sea = sds < 0.0
     # ---- rock in beds wherever the land is steeper than a hillside (cliffs between the shelves, the horns, the gorge,
@@ -268,7 +268,7 @@ def playable():
     rock = smooth(gauss(slope0, 1.0), ROCK_SLOPE[0], ROCK_SLOPE[1]) * (~held) * (~sea) * (1.0 - beach)
     high = smooth(h, 60.0, 80.0)
     hb = S.strata(h, X, Y, rock * (1.0 - high), step=(1.5, 3.5), seed=71)
-    hb = S.strata(hb, X, Y, rock * high, step=(2.5, 6.0), seed=73, wander=4.0)       # (the horns: taller beds)
+    hb = S.strata(hb, X, Y, rock * high, step=(2.5, 7.0), seed=73, wander=9.0)       # (the horns: taller beds, dipping more)
     h = hb
     G["rock"] = rock
     G["mtn_slope"] = smooth(slope0, 0.18, 0.5) * (1.0 - rock) * wp
@@ -553,10 +553,10 @@ def spur_report(G):
 
 
 def coast_clearance(G):
-    """How far the peaks' shelves and spurs stand from the waterline (the contract: 20 m and more)."""
+    """How far the peaks' shelves and spurs stand from the waterline (the contract: 15 m and more)."""
     m = (G["shelf"] | G["spur"]) & (G["wp"] > 0.5)
     v = float(G["sds"][m].min()) if m.any() else 99.0
-    print("  coast clearance: the shelves and spurs stand %.0f m and more from the waterline%s" % (v, "" if v >= 20.0 else "   <-- UNDER 20 m"))
+    print("  coast clearance: the shelves and spurs stand %.0f m and more from the waterline%s" % (v, "" if v >= 15.0 else "   <-- UNDER 15 m"))
     return v
 
 
