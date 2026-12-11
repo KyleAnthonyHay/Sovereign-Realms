@@ -44,6 +44,7 @@ import hcassets as HA  # noqa: E402,F401   (registers Highcliff's props with rda
 import rddress as D  # noqa: E402
 import lookmine_plan as LP  # noqa: E402
 import glb_conform as GC  # noqa: E402
+import walkways as WK  # noqa: E402
 from rdkit import Mesh, rot_z, rot_x, rot_y  # noqa: E402
 from rdassets import chipped, stone_tint  # noqa: E402
 VP = P.VP
@@ -589,7 +590,9 @@ def props(G):
         (ax, ay), (bx, by) = b["a"], b["b"]
         yaw = math.degrees(math.atan2(by - ay, bx - ax))
         mesh = "SM_RD_FootBridge" if bname == "falls" else "SM_RD_ArchBridge"
-        add(mesh, (ax + bx) / 2, (ay + by) / 2, yaw, 1.0, ["Selectable", "Name:Bridge", "Team:Neutral"], b["z"])
+        # (WK.LIFT over its landings: its set stones lie within a centimetre of the road's height, and a deck level with
+        # the ground under its ends is drawn through it in patches)
+        add(mesh, (ax + bx) / 2, (ay + by) / 2, yaw, 1.0, ["Selectable", "Name:Bridge", "Team:Neutral"], b["z"] + WK.LIFT)
         L = math.hypot(bx - ax, by - ay)
         ux, uy = (bx - ax) / L, (by - ay) / L
         for (ex_, ey_, sgn) in ((ax, ay, -1.0), (bx, by, 1.0)):
@@ -657,6 +660,19 @@ def props(G):
         keep_out.append((x, y, big.get(mesh, 0.9) * sc))
     G["keep_out"] = keep_out
     return out
+
+
+def decks(G):
+    """The bridges' decks as Tools/redesign/walkways.py takes them."""
+    return [WK.deck(b["a"], b["b"], b["z"], "SM_RD_FootBridge" if k == "falls" else "SM_RD_ArchBridge") for k, b in G["NET"]["bridges"].items()]
+
+
+def off_walkways(G):
+    """-> (metres from each cell to the nearest walkway cell, where a small post may stand: beside every walkway, off the
+    decks and the ground their ends open on, on level dry ground). walkways.py, rule 3."""
+    off = WK.walk_d(G["walkway"], CELL)
+    ok = (off >= WK.CLEAR) & (G["dwater"] > 2.0) & (G["drop3"] < 0.3) & (WK.deck_d(G["X"], G["Y"], decks(G), past=4.0) > 0.5)
+    return off, ok
 
 
 def seat(G, mesh, x, y, yaw, sc):
@@ -1032,12 +1048,17 @@ def bake_ground(G, L, F, things, facing, runs, meshes=True):
         py = start[1] + along[1] * k - n[1] * 0.25
         back[np.clip(((py - Y0) / CELL).astype(int), 0, N - 1), np.clip(((px - X0) / CELL).astype(int), 0, N - 1)] = True
     nq = 0
+    # the ground's MESH under the bridges' decks (walkways.py, rule 2): nothing of it within 25 cm of a deck's top under
+    # the deck; the record's heights are as they were
+    Hm, ncut = WK.under_decks(H, G["X"], G["Y"], CELL, decks(G))
+    jj, ii = np.nonzero(Hm != H)
+    print("  under the decks: %d cells of the ground's mesh taken down, in %s" % (ncut, sorted(set("SM_Highcliff_Ground_%d_%d" % (i // CHUNK, j // CHUNK) for j, i in zip(jj, ii)))))
     for cj in range(N // CHUNK):
         for ci in range(N // CHUNK):
             a0, a1, b0, b1 = max(0, cj * CHUNK - 1), min(N, (cj + 1) * CHUNK + 1), max(0, ci * CHUNK - 1), min(N, (ci + 1) * CHUNK + 1)
             ghost = np.ones((a1 - a0, b1 - b0), bool)
             ghost[cj * CHUNK - a0:(cj + 1) * CHUNK - a0, ci * CHUNK - b0:(ci + 1) * CHUNK - b0] = False
-            gm = terrain("SM_Highcliff_Ground_%d_%d" % (ci, cj), H[a0:a1, b0:b1], X0 + b0 * CELL, Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1],
+            gm = terrain("SM_Highcliff_Ground_%d_%d" % (ci, cj), Hm[a0:a1, b0:b1], X0 + b0 * CELL, Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1],
                          skirt=40.0, ghost=ghost)
             gm.export(P.RD_OUT, collision="complex")
             if CONFORM:
@@ -1163,7 +1184,16 @@ def main(argv):
                             wet=(G["wet"] * 255).astype(np.uint8), path=(G["walkway"]).astype(np.uint8))
     props_out = []
     hung = []
+    off_way, post_ok = off_walkways(G)
     for (mesh, x, y, yaw, sc, tags, z) in plist:
+        # (10 Dec 2026, "idk why u put two lights IN the pathway": a road is 4.5 m wide where it meets a bridge and turns
+        # there, so a lantern post 3 m off the bridge's line stood on it at two of the eight ends. No small post stands on
+        # a walkway: it goes to the nearest level spot beside it)
+        if z is None and mesh in ("SM_RD_Signpost", "SM_RD_LanternPost") and abs(x) < HALF - 1.0 and abs(y) < HALF - 1.0 and at(off_way, x, y) < 0.2:
+            spot = WK.beside(post_ok, x, y, X0, Y0, CELL)
+            if spot:
+                print("  %s at (%.1f, %.1f) stood on a walkway: moved %.1f m to (%.1f, %.1f)" % (mesh, x, y, math.hypot(spot[0] - x, spot[1] - y), spot[0], spot[1]))
+                x, y = spot
         if z is None:
             z, gap_ = seat(G, mesh, x, y, yaw, sc)
             if gap_ > 0.02 and mesh in ("SM_RD_Signpost", "SM_RD_LanternPost"):        # (a small post by a bank: a step aside to level ground)
@@ -1175,7 +1205,7 @@ def main(argv):
                         # (9 Dec, the detail audit: not to the foot of a face either. The signpost of the south-east side's
                         # meadow road had stepped 4.5 m aside to level ground under a rock step of 1.75 m and stood in its
                         # facing, its boards in the rock)
-                        if g2 < best[0] - 1e-3 and at(G["pathd"], nx_, ny_) > P.PATH_WIDTH * 0.5 + 0.4 and under(G, mesh, nx_, ny_, yaw, sc, "drop3")[1] < 1.0:
+                        if g2 < best[0] - 1e-3 and at(G["pathd"], nx_, ny_) > P.PATH_WIDTH * 0.5 + 0.4 and at(off_way, nx_, ny_) >= 0.2                                 and under(G, mesh, nx_, ny_, yaw, sc, "drop3")[1] < 1.0:
                             best = (g2, nx_, ny_, z2)
                     if best[0] <= 0.02:
                         break

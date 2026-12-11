@@ -45,6 +45,7 @@ import rddress as D  # noqa: E402
 import lookmine_plan as LP  # noqa: E402
 import highcliff_bake as HB  # noqa: E402
 import glb_conform as GC  # noqa: E402
+import walkways as WK  # noqa: E402
 from rdkit import Mesh, rot_z  # noqa: E402
 
 VP = HB.VP                                            # (valley_plan: the old plans' helpers)
@@ -165,6 +166,7 @@ def fields(M):
         bd = np.minimum(bd, np.hypot(X - ax - t * (bx - ax), Y - ay - t * (by - ay)))
         G["bridges"].append(((ax, ay), (bx, by)))
     G["bridge_d"] = bd
+    G["decks"] = WK.decks_of(M.lay)                             # (each with its mesh's walkway: Tools/redesign/walkways.py)
     # pads: the towns' building ground and the flats (stones and shrubs keep off them; grass does not)
     pads = np.zeros(H.shape, bool)
     for bdl in M.lay.get("buildable", []):
@@ -424,6 +426,7 @@ def props(M, G):
             gx, gy = wx, wy
         hh = M.at(H, gx, gy)
         bad = ("water" if M.at(M.water, wx, wy).any() else "a walkway" if (M.at(G["pathd"], wx, wy) < walk).any() or (M.at(way, gx, gy) < off_way).any()
+               or (WK.deck_d(wx, wy, G["decks"], past=4.0) < 0.5).any()
                else "the level's own" if M.at(taken, gx, gy).any()
                else "building ground" if off_pads and M.at(G["pads"], gx, gy).any() else "a step of %.2f m" % (hh.max() - hh.min()) if hh.max() - hh.min() > step else "")
         return bad, max(float(hh.min()), float(M.at(H, x, y)) - 0.35) - 0.02
@@ -481,14 +484,14 @@ def props(M, G):
 
 
 # ------------------------------------------------------------------------------------------------ a chunk's borders
-def border_skirts(M, gm, ci, cj, depth=1.5):
+def border_skirts(M, gm, ci, cj, depth=1.5, H=None):
     """Under each of a ground chunk's borders with another chunk, a skirt DEPTH m down from the lower of the two columns
     that meet there (the map's own sides have their wall already). Two chunks are two meshes: Nanite simplifies each
     by itself and the edge between them is open on both, so from far off a hairline of fog showed along every chunk's
     side (an 80 m grid over the whole map from the wide view, white at the golden hour). With a skirt the ground's own
     border is an edge two faces share, which holds, and what little still opens shows the skirt, drawn as the ground's
-    top (UV2 1000: "not a side"). It lies under both grounds: nothing sees it and nothing stands on it."""
-    H, N = M.H, M.N
+    top (UV2 1000: "not a side"). It lies under both grounds: nothing sees it and nothing stands on it. H: the mesh's heights (bake's)."""
+    H, N = (M.H if H is None else H), M.N
     i0, i1, j0, j1 = ci * CHUNK, (ci + 1) * CHUNK, cj * CHUNK, (cj + 1) * CHUNK
     x = lambda i: M.X0 + i * CELL
     y = lambda j: M.Y0 + j * CELL
@@ -538,7 +541,15 @@ def bake(M, G, L, things, rock, cut, runs, do_ground=True):
     for p in os.listdir(M.out):
         if p.startswith(pre) and p.endswith((".glb", ".json")) and (do_ground or "_Ground_" not in p):
             os.remove(os.path.join(M.out, p))
-    H, N = M.H, M.N
+    N = M.N
+    # the ground's MESH under the bridges' decks (walkways.py, rule 2): nothing of it within 25 cm of a deck's top under
+    # the deck. The record (M.H) is as it was: the plan's landings are level with the deck, and the deck's first metres
+    # lay over them at the same height, the road's cobbles drawn through the planks in patches
+    H, ncut = WK.under_decks(M.H, M.X, M.Y, CELL, G["decks"])
+    jj, ii = np.nonzero(H != M.H)
+    pre_ = "SM_%sRD_Ground_" % M.name
+    print("  under the decks: %d cells of the ground's mesh taken down (%s); their chunks, for build_refresh.py's ONLY: %s" % (
+        ncut, ", ".join("%s %s" % (d["name"], d["mesh"]) for d in G["decks"]), sorted(set("%s%d_%d" % (pre_, i // CHUNK, j // CHUNK) for j, i in zip(jj, ii)))))
     chunks = dict(ground=[], rock=[], cut=[], blockers=[])
     # blockers over 15 cm; what is culled far off is in the ground (pebbles: gravel; flowers and ferns: cover)
     col = Mesh(pre + "Decor_Col")
@@ -583,7 +594,7 @@ def bake(M, G, L, things, rock, cut, runs, do_ground=True):
             ghost[cj * CHUNK - a0:(cj + 1) * CHUNK - a0, ci * CHUNK - b0:(ci + 1) * CHUNK - b0] = False
             gm = HB.terrain(name, H[a0:a1, b0:b1], M.X0 + b0 * CELL, M.Y0 + a0 * CELL, CELL, lip[a0:a1, b0:b1], back[a0:a1, b0:b1], skirt=40.0, ghost=ghost)
             if M.cfg.get("conform"):
-                border_skirts(M, gm, ci, cj)
+                border_skirts(M, gm, ci, cj, H=H)
             gm.export(M.out, collision="complex")
             nq += gm.count()
             if M.cfg.get("conform"):

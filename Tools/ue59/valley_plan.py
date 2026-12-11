@@ -26,6 +26,8 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "Tools", "blender"))
 import valley_cam as CAM  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "Tools", "redesign"))
+import walkways as WK  # noqa: E402  (the decks' and paths' rules: Tools/redesign/walkways.py)
 
 SRC = os.path.join(ROOT, "SourceArt")
 OUT = os.path.join(ROOT, "Saved", "Valley")
@@ -1127,7 +1129,8 @@ def layout(G):
     for b, mesh in ((BRIDGE, "SM_ValleyBridge"), (BRIDGE2, "SM_Bridge")):
         (ax, ay), (bx, by) = b["a"], b["b"]
         yaw = math.degrees(math.atan2(-(bx - ax), by - ay))
-        add(mesh, (ax + bx) / 2, (ay + by) / 2, yaw, b["z"] + (0.0 if mesh == "SM_ValleyBridge" else 0.04), "buildings", team="Neutral")
+        # (over its landings, not level with them: a deck level with the ground under its ends is drawn through it in patches)
+        add(mesh, (ax + bx) / 2, (ay + by) / 2, yaw, b["z"] + (WK.LIFT if mesh == "SM_ValleyBridge" else 0.04), "buildings", team="Neutral")
 
     # the hill's village: cottages (scenery), the fenced wheat on its walled terrace
     for key, mesh, yaw in (("cot_low", "SM_FarmCottage_A", 82.0), ("cot_mid", "SM_FarmCottage_B", 78.0), ("cot_left", "SM_FarmCottage_B", 100.0), ("cot_top", "SM_FarmCottage_A", 84.0)):

@@ -28,6 +28,8 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import valley_plan as VP  # noqa: E402  (V1's module: only its functions are used; nothing of it is written)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "redesign"))
+import walkways as WK  # noqa: E402  (the decks' and paths' rules: Tools/redesign/walkways.py)
 from valley_plan import (HALF, CELL, SLAB, CHUNK, GRASS, DIRT, STONE, GRAVEL, MOSSY, COBBLE, LEAVES, PATH, FARLEAF, SLOTS,  # noqa: E402
                          slabs, noise, fbm, smooth, chaikin, Quads, mesh_chunk, water_quads, write_quads, seams, canopy, relief, pad_weight, mine_frame)
 
@@ -1092,7 +1094,8 @@ def layout(G):
     for bname, b in B.items():
         (ax, ay), (bx, by) = b["a"], b["b"]
         yaw = math.degrees(math.atan2(-(bx - ax), by - ay))
-        add("SM_ValleyBridge", (ax + bx) / 2, (ay + by) / 2, yaw, b["z"], "buildings", scale=BRIDGE_SCALE, team="Neutral")
+        # (WK.LIFT over its landings: a deck level with the ground under its ends is drawn through it in patches)
+        add("SM_ValleyBridge", (ax + bx) / 2, (ay + by) / 2, yaw, round(b["z"] + WK.LIFT, 3), "buildings", scale=BRIDGE_SCALE, team="Neutral")
     # the ruins: on the island's knoll and on the north-west plateau
     for key, (rx, ry) in RUINS.items():
         z = G["padz"]["ruin_" + key]
@@ -1100,6 +1103,11 @@ def layout(G):
                                     ("SM_Ruin_Block", -3.0, -3.8, 40.0), ("SM_Ruin_Block", 6.8, -2.0, 80.0), ("SM_Ruin_Block", -7.0, 4.5, 15.0), ("SM_Ruin_Arch", -2.0, -6.0, 100.0),
                                     ("SM_Ruin_Pillar_A", 8.0, 5.0, 0.0), ("SM_Ruin_Block", 1.5, 6.5, 60.0)):
             add(mesh, rx + dx, ry + dy, yaw, z, "village")
+    # where a small thing may stand: off every walkway (the record's paths and the cobbles of the bridges' landings; the
+    # decks and the ground their ends open on), on level dry ground
+    off_way = WK.walk_d(np.isin(G["mat"], (PATH, COBBLE)), CELL)
+    decks = [WK.deck(b["a"], b["b"], b["z"], "SM_ValleyBridge", BRIDGE_SCALE) for b in B.values()]
+    beside_ok = (G["dwater"] > 2.0) & (G["drop3"] < 0.3) & (WK.deck_d(G["X"], G["Y"], decks, past=4.0) > 0.5)
     # lantern posts beside the main paths, every 55 m, on alternate sides
     k = 0
     for name in ("w_bridge", "w_north", "isl_s", "isl_n", "isl_e", "isl_tip", "e_bridge", "ne_bridge"):
@@ -1109,14 +1117,17 @@ def layout(G):
             Lh = math.hypot(tx, ty)
             sgn = 1 if k % 2 else -1
             x, y = px[a] - ty / Lh * 2.4 * sgn, py[a] + tx / Lh * 2.4 * sgn
-            if G["dwater"][int((y + HALF) / CELL), int((x + HALF) / CELL)] > 2.0:
+            if G["dwater"][int((y + HALF) / CELL), int((x + HALF) / CELL)] > 2.0 and off_way[int((y + HALF) / CELL), int((x + HALF) / CELL)] > 0.1:
                 add("SM_Fence_Post_Lantern", float(x), float(y), 0.0)
             k += 1
-    for b in B.values():
-        for (x, y) in (b["a"], b["b"]):
-            add("SM_Fence_Post_Lantern", x + 2.2, y + 2.2, 0.0)
-    add("SM_Signpost", HUB0[0] + 2.5, HUB0[1] + 2.5, 30.0)
-    add("SM_Signpost", HUB1[0] - 2.5, HUB1[1] - 2.5, 210.0)
+    # (10 Dec 2026, the owner: "idk why u put two lights IN the pathway please remove". A lantern post stood 2.2 m east
+    # and north of each end of every bridge, whichever way the bridge runs: on the west bridge that is the middle of its
+    # deck, 87 cm under the planks, and the middle of the road past its far end. A bridge has its own four lanterns on its
+    # corner pillars; none is put at its ends. And nothing small stands on a walkway: Tools/redesign/walkways.py, rule 3)
+    for (sx, sy, yaw) in ((HUB0[0] + 2.5, HUB0[1] + 2.5, 30.0), (HUB1[0] - 2.5, HUB1[1] - 2.5, 210.0)):       # (both stood ON the hub's roads)
+        spot = WK.beside(beside_ok & (off_way >= 1.0), sx, sy, -HALF, -HALF, CELL)
+        if spot:
+            add("SM_Signpost", spot[0], spot[1], yaw)
 
     def mk(tag, x, y, yaw=0.0):
         markers.append(dict(tag=tag, pos=[round(x, 2), round(y, 2), round(ground(x, y), 2)], yaw=yaw))

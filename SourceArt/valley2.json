@@ -8250,7 +8250,7 @@
    "pos": [
     -12.851,
     101.256,
-    11.375
+    11.405
    ],
    "yaw": -75.38,
    "scale": 1.25,
@@ -8262,7 +8262,7 @@
    "pos": [
     -111.282,
     -92.252,
-    8.25
+    8.28
    ],
    "yaw": -48.71,
    "scale": 1.25,
@@ -8274,7 +8274,7 @@
    "pos": [
     83.474,
     -104.081,
-    7.5
+    7.53
    ],
    "yaw": -129.02,
    "scale": 1.25,
@@ -8286,7 +8286,7 @@
    "pos": [
     23.945,
     75.868,
-    11.25
+    11.28
    ],
    "yaw": -11.25,
    "scale": 1.25,
@@ -8811,98 +8811,10 @@
    "group": "props"
   },
   {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    -18.211,
-    101.485,
-    10.625
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    -3.091,
-    105.428,
-    11.375
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    -114.952,
-    -95.207,
-    7.375
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    -103.213,
-    -84.896,
-    8.25
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    79.604,
-    -96.963,
-    7.375
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    91.743,
-    -106.8,
-    7.375
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    24.621,
-    70.405,
-    10.75
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
-   "mesh": "SM_Fence_Post_Lantern",
-   "pos": [
-    27.669,
-    85.73,
-    11.25
-   ],
-   "yaw": 0.0,
-   "scale": 1.0,
-   "group": "props"
-  },
-  {
    "mesh": "SM_Signpost",
    "pos": [
-    -185.5,
-    -131.5,
+    -186.25,
+    -129.75,
     6.375
    ],
    "yaw": 30.0,
@@ -8912,8 +8824,8 @@
   {
    "mesh": "SM_Signpost",
    "pos": [
-    185.5,
-    147.5,
+    184.25,
+    147.25,
     18.0
    ],
    "yaw": 210.0,

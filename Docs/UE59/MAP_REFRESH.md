@@ -699,3 +699,71 @@ refresh: packaged 46.4 / 68.6 / 92.0 fps (overhead, first person, bay), the edit
 4. **Blockers**: should Highcliff's stones and shrubs be walked through too (as on the other two), or the other
    two block as Highcliff does (it costs terraces their way down: 237 more fenced drops on Falls)?
 5. May the dead assets above be deleted (about 250 MB of the repository's working set)?
+
+## The bridges' decks and the walkways (after the refresh, 10 Dec 2026, evening)
+
+The owner, with two pictures of Lanternwick Falls' west bridge: "The pathway and bridge mesh is glitching", then
+"idk why u put two lights IN the pathway please remove".
+
+**What was wrong, and where.**
+
+| What was seen | The cause | Where |
+|---|---|---|
+| The road's cobbles flicker through the planks at both ends of the deck | A plan makes the ground at a bridge's ends level with the deck (its landings), and a bridge's first two metres lie OVER that ground: two surfaces at one height, drawn through each other in patches that move with the camera. Not from the refresh's heights (they are the old ones); the refresh made it plain, a cobbled road under warm planks | all ten bridges: Falls 4, the Vale's wooden bridge, Highcliff 4 (its set stones lie within 8 mm of the road: grass and road showed in wedges between them). The Vale's old footbridge has always stood 4 cm up and did not |
+| A lantern in the middle of the deck, on a heap of grey stone | `valley2_plan.py` put a lantern post 2.2 m east and north of each end of every bridge, whichever way the bridge runs. On the west bridge that is the middle of the deck 3 m in, the post standing on the bank 87 cm under the planks: its stone foot and plinth were the "heap" | Falls: on the deck at 3 of 4 bridges |
+| A lantern on a brick plinth in the middle of the road past the far end | the same rule, the other end | Falls: on the road at 3 of 4 bridges, beside it at the fourth |
+| (not reported) a lantern post on the road at a bridge's end | the road is 4.5 m wide where it meets a bridge and turns there; the post stood 3 m off the bridge's line | Highcliff: west bridge's east end, east bridge's west end |
+| (not reported) a signpost on the road | put 2.5 m east and north of a hub, on its road | Falls: both towns' hubs |
+| Bright green flecks on the planks | NOT plants (no plant, stone or vine of the scatter lies on any deck: counted): the wooden bridge's own moss, painted on its planks by `Tools/blender/assets/valley_bridge.py` (`scatter("plank", "moss", p=0.02)`) since the Vale was made | left as it is: a question below |
+
+**The rules** (`Tools/redesign/walkways.py`, shared by the three maps' generators):
+
+1. **A bridge stands 3 cm over its landings** (`LIFT`): `valley_plan.py`, `valley2_plan.py`, `highcliff_bake.py`.
+   The step at the deck's end is not seen and not felt; the path grid joins over it as before.
+2. **The ground's mesh has no surface within 25 cm of a deck's top under the deck** (`under_decks`: the cells wholly
+   under its walkway are taken down in the MESH; the record's heights, and with them every pad and height the game
+   knows, are not touched): `refresh_plan.py bake` (the Vale and Falls: baked and imported), `highcliff_bake.py
+   bake_ground` (in the code; Highcliff's ground was NOT baked again, see below). The ragged rim of half cells that
+   stays level with the deck is what rule 1 covers.
+3. **No small thing stands on a walkway** (a deck, a path, the ground within 4 m of a deck's end in its line): Falls'
+   lanterns at the bridges' ends are no longer made (a bridge has its own four on its corner pillars), its signposts
+   and Highcliff's posts go to the nearest level spot beside the walkway (`walkways.beside`), `refresh_plan.props`
+   refuses a spot on a deck.
+
+**Tools.** `Tools/redesign/walkway_audit.py [maps]`: the check from the records (bridges lifted, no post on a walkway),
+exit code 1 if not; `--fix` puts a record right without running its plan again (the Vale's and Highcliff's were done
+so; Falls' plan was run again, `--no-mesh`, and gave the same record but for these things); `--ops HEAD` writes what
+changed for the level. `Tools/redesign/walkway_level.py` (the editor) does exactly that to the level: moves, removes,
+each with its own lamp light and blocker, and the motes of a removed lamp; it stops with NOT SAVED if the level's file
+is held by a `-game` run (it was, once: Highcliff). `Tools/bridge_shots.py <stage> [maps]`: three close-ups a bridge,
+the docks, `vl.Bridges` and `vl.Path` over each bridge.
+
+**What was done to the levels.** Falls: 8 lantern posts out with their 8 lights and 4 mote swarms, 2 signposts moved
+off the hubs' roads, 4 bridges 3 cm up, 6 ground chunks imported again (2_2, 3_5, 4_2, 4_4, 4_5, 5_2). The Vale: its
+wooden bridge 3 cm up, 2 ground chunks (4_2, 5_6). Highcliff: 4 bridges 3 cm up, 2 lantern posts moved off the road
+with their lights. Nothing else of the three levels was touched.
+
+**Checks.** Pictures before and after: `Saved/BridgeFix/before/`, `Saved/BridgeFix/after/`
+(`<map>_<bridge>_a.png`, `_b.png` from each end, `_top.png` from above; Highcliff's two docks `highcliff_dock0.png`
+.. `dock1_sea.png`). `vl.Bridges` after: Falls 4 of 4, the Vale 2 of 2, Highcliff 4 of 4 a way over (Falls' west
+bridge 31.9 m walked where it was 33.8 m: the post on its deck is gone). `vl.Path` after: the Vale's start to the
+enemy's town 503.2 m, over its wooden bridge 36.7 m (36.6 straight, on the deck at 4.53), over the footbridge 34.0 m;
+Falls' start to the enemy's town 618.8 m, straight over each bridge (39.3 to 39.8 m). Highcliff's routes were not
+asked (its run was before the tool had them); its four bridges are walked by `vl.Bridges`. `walkway_audit.py`: the
+three maps pass.
+
+**Not done.**
+- **Highcliff's ground was not baked again** (its bake writes 520 MB of meshes into LFS and a water agent was working
+  on the same map): its decks are clear by rule 1 alone, the ground 3 cm under the set stones. Rule 2 is in
+  `highcliff_bake.py` and takes 149 cells down at its next bake.
+- The docks and quays (Highcliff's two harbours; the other two maps have none): looked at in the pictures, nothing
+  through their planks, nothing changed.
+- Set stones and pebbles of the scatter lie ON the roads at the bridges' ends, by the roads' own design (Highcliff's
+  "worn earth with set stones"); they are a hand high and walked over. Left.
+- The Vale's fences run 55 cm off its paths' edges with a lantern post every few pieces: beside the walkway, left.
+
+**Questions for the owner.**
+1. The bright green moss flecks on the wooden bridges' planks are part of the bridge's model (five bridges share it).
+   Take them off the planks (the model made again in Blender and imported), keep them, or make them duller?
+2. Lanternwick Falls' bridges now have only their own four pillar lanterns. Should a lantern post stand BESIDE the
+   road a few metres before each bridge, as on Highcliff, or is none right?
