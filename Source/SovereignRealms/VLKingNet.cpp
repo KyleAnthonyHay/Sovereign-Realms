@@ -119,6 +119,11 @@ void AVLKing::PawnClientRestart()
 		bNetHeroSent = true;        // (the host starts it in the hero view, as this game does)
 		NetPaceSent = -1.f;
 		SetHeroMode(bHeroMode && !bDead);
+		if (AVLPlayerController* Mine = Cast<AVLPlayerController>(PC); Mine && Mine->bCastlePending && !(bTroop && bDead))
+		{
+			Mine->bCastlePending = false;
+			ShowCastle(Mine->CastlePendingAt);      // (the unit played fell: the host's word came before the king did)
+		}
 		if (AVLPlayerController* Mine = Cast<AVLPlayerController>(PC); Mine && !Mine->bNetReady)
 		{
 			// the level is up and the unit is in hand: the host may start the match. Once this game's loading runner

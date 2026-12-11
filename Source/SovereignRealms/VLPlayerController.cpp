@@ -551,6 +551,25 @@ void AVLPlayerController::ClientTreesRejoined_Implementation(const TArray<FVecto
 	UE_LOG(LogSovereignRealms, Log, TEXT("multiplayer: back in the match: %d tree(s) felled"), Changed.Num());
 }
 
+void AVLPlayerController::ClientShowCastle_Implementation(FVector_NetQuantize At, bool bKeepView)
+{
+	// (fallen in the overview: it stays where this game looked)
+	const FVector To = (bKeepView && bLostFocusValid) ? LostFocus : FVector(At);
+	bLostFocusValid = false;
+	// (the dead troop may still be in hand for a moment if the possession has not come yet: the king takes it then)
+	AVLKing* Unit = Cast<AVLKing>(GetPawn());
+	if (Unit && (!Unit->IsTroop() || !Unit->IsDead()))
+	{
+		bCastlePending = false;
+		Unit->ShowCastle(To);
+	}
+	else
+	{
+		bCastlePending = true;
+		CastlePendingAt = To;
+	}
+}
+
 void AVLPlayerController::ClientMatchClosed_Implementation(const FString& Why)
 {
 	if (UVLNetSession* Session = UVLNetSession::Get(this))

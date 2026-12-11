@@ -3978,6 +3978,13 @@ void AVLKing::PollInput(float DeltaSeconds)
 		{
 			AddMovementInput(Wish, 1.f);    // stepping out of the played unit's way, or back to its spot (MakeWay)
 		}
+		if (MoveSpeedCap > 0.f)
+		{
+			// an archer drawing her bow as she walks (UVLArcherCombat::TickMoveShots): as slow as Jonathan and the Spy
+			// drawing in hand. (2026-12-10: only the player-controlled branch below applied the cap, so troops on
+			// orders, under their AI controllers, walked at full pace through every draw)
+			GetCharacterMovement()->MaxWalkSpeed = FMath::Min(GetCharacterMovement()->MaxWalkSpeed, MoveSpeedCap);
+		}
 		// (2026-12-09) a hero walking an order, a Builder walking to its job or at it: the troops in its way step aside
 		// (WayRank). The host's call (its moves are the host's; the joining game has no controller for it)
 		const bool bWay = !bDead && GetController() && HasAuthority() && (bAutoWalk || UVLBuilderWork::IsAtWork(this)) && WayRank() > 0;
@@ -4986,10 +4993,26 @@ void AVLKing::OnRep_Dead()
 		{
 			Command->OnUnitDied(this);          // (out of this game's selection and its platoons)
 		}
-		if (Cast<APlayerController>(GetController()) && !bTroop)
+		if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->IsLocalController())
 		{
-			SetHeroMode(false);                 // the king fallen: the overview until he rises again
-		}                                       // (a troop played: the host hands the controls back to the king)
+			// the unit this game plays has fallen: first person ends now (its hidden neighbours shown again), and the
+			// view leaves it. The host hands the controls to the king and opens the overview over the castle
+			// (AVLPlayerController::ClientShowCastle)
+			if (bFirstPerson || FPBlend > 0.f)
+			{
+				ClearFirstPersonNow();
+			}
+			if (AVLPlayerController* Mine = Cast<AVLPlayerController>(PC))
+			{
+				// (fallen in the overview: where it looked, for the host's word to keep, ClientShowCastle)
+				Mine->bLostFocusValid = !bHeroMode;
+				Mine->LostFocus = OverviewFocus;
+			}
+			if (!bTroop && bHeroMode)
+			{
+				SetHeroMode(false);             // the king fallen: the overview until he rises again (the host sends
+			}                                   // where it looks: the castle)
+		}
 	}
 	else
 	{
@@ -5031,9 +5054,15 @@ void AVLKing::Die()
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
-	// the player was playing it: a troop hands the controls back to the king; the king himself goes to the overview
+	// the player was playing it: back to the castle (the owner, 2026-12-10: "it should just go back to the castle", not
+	// to King David). The overview is carried by the king, so a troop hands the controls to him, but nobody is played:
+	// the overview opens over the castle. The king himself falling: the same, until he rises again there.
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
+		// (played: the hero view or first person. Fallen while the player was in the overview, carrying it: the
+		// overview stays where it looked, as before, with no jump home in the middle of a battle elsewhere)
+		const bool bPlayed = bHeroMode;
+		const FVector Home = (bPlayed || !PC->IsLocalController()) ? CastleViewPoint() : FVector(OverviewFocus);
 		AVLKing* King = nullptr;
 		for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
 		{
@@ -5044,17 +5073,67 @@ void AVLKing::Die()
 		}
 		if (bTroop && King && King != this)
 		{
-			TakeControlOf(King);
-			if (King->IsDead())
+			if (bFirstPerson || FPBlend > 0.f)
 			{
-				King->SetHeroMode(false);
+				ClearFirstPersonNow();          // (first person is not handed on to the king: it ends here)
 			}
+			TakeControlOf(King);
+			King->bFirstPersonOnPossess = false;
 		}
-		else
+		AVLKing* InHand = Cast<AVLKing>(PC->GetPawn());
+		(InHand ? InHand : this)->ShowCastle(Home, !bPlayed);
+		UE_LOG(LogSovereignRealms, Log, TEXT("%s fell while played%s: the overview %s (%.0f %.0f)%s"), *DisplayName, bPlayed ? TEXT("") : TEXT(" (in the overview)"),
+			bPlayed ? TEXT("over the castle") : TEXT("stays"), Home.X, Home.Y, PC->IsLocalController() ? TEXT("") : TEXT(", the joining player's"));
+	}
+}
+
+FVector AVLKing::CastleViewPoint() const
+{
+	if (const UVLBattle* Battle = UVLBattle::Get(this))
+	{
+		if (const AActor* Castle = Battle->GetCastle(Team))
 		{
-			SetHeroMode(false);
+			return Castle->GetActorLocation();
 		}
 	}
+	for (TActorIterator<AVLKing> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsTroop() && It->Team == Team && !It->IsDead())
+		{
+			return It->GetActorLocation();      // (no castle: a sandbox, or it has fallen)
+		}
+	}
+	return GetActorLocation();
+}
+
+void AVLKing::ShowCastle(const FVector& At, bool bKeepView)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
+	{
+		return;
+	}
+	if (!PC->IsLocalController())
+	{
+		// the host, the joining player's unit: the view is that game's; this side only stops playing it in the hero view
+		NetSetHero(false);
+		bCommandMode = bCommandChain = bChainHeldByTest = false;
+		if (AVLPlayerController* Theirs = Cast<AVLPlayerController>(PC))
+		{
+			Theirs->ClientShowCastle(At, bKeepView);
+		}
+		return;
+	}
+	if (bFirstPerson || FPBlend > 0.f)
+	{
+		ClearFirstPersonNow();
+	}
+	bFirstPersonOnPossess = false;
+	if (bHeroMode)
+	{
+		SetHeroMode(false);
+	}
+	LookAt(At, -1.f, TNumericLimits<float>::Max());     // (the zoom and the turn kept)
 }
 
 void AVLKing::Revive(const FVector& Feet)

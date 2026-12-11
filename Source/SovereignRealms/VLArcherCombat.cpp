@@ -1363,6 +1363,7 @@ void UVLArcherCombat::TickMoveShots(AVLKing* Unit, float Dt)
 		MoveTarget = nullptr;
 		bMoveShot = false;
 		bMoveFacing = false;
+		bMoveCapped = false;            // (TickHands sets her pace now, and clears it as the hands let go)
 		return;
 	}
 	const UVLBattle* Battle = UVLBattle::Get(this);
@@ -1433,7 +1434,14 @@ void UVLArcherCombat::TickMoveShots(AVLKing* Unit, float Dt)
 		{
 			Move->bOrientRotationToMovement = !bOn;
 		}
-		Unit->MoveSpeedCap = bOn ? Unit->WalkSpeed * DrawMoveScale : 0.f;
+	}
+	// her pace: any draw under way (on the move, or one begun standing that an order now walks her away from, or a
+	// draw held) slows her to DrawMoveScale, as the played archer's hands do; the arrow away, her own pace again
+	const bool bDrawing = (Phase != EPhase::Rest || bLooseQueued) && Phase != EPhase::Loose && Unit->IsAlive();
+	if (bDrawing != bMoveCapped)
+	{
+		bMoveCapped = bDrawing;
+		Unit->MoveSpeedCap = bDrawing ? Unit->WalkSpeed * DrawMoveScale : 0.f;
 	}
 }
 
@@ -2086,7 +2094,7 @@ void UVLArcherCombat::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	Unit->RigDemandPose(bShot);
 	// nothing at all to do (no order, not the player's, the bow down and at rest): no tick until something wakes it
 	// (an order, the player's hands, vl.Bow)
-	if (!bShot && !bHands && Mode == EMode::None && !Pending.IsValid() && !MoveTarget.IsValid() && !bMoveFacing && BashTime < 0.f && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn && !bTestDraw
+	if (!bShot && !bHands && Mode == EMode::None && !Pending.IsValid() && !MoveTarget.IsValid() && !bMoveFacing && !bMoveCapped && BashTime < 0.f && AimW <= 0.f && HandW <= 0.f && AimPitch == 0.f && !bStringDrawn && !bTestDraw
 		&& TestAimTime <= 0.f && TestLookTime <= 0.f && !Cast<APlayerController>(Unit->GetController()))
 	{
 		SetComponentTickEnabled(false);

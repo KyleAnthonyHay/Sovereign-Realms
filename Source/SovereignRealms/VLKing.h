@@ -121,6 +121,13 @@ public:
 	/** The joining game: TakeControlOf another of its player's own units. Its view is handed to it here, the host
 	 *  moves the possession (ServerTakeControl), and the unit's PawnClientRestart takes the controls once it arrives. */
 	void NetAskControlOf(AVLKing* Unit);
+	/** The host: where the overview looks when the unit the player plays falls: its side's castle (none: the king,
+	 *  else where it fell). */
+	FVector CastleViewPoint() const;
+	/** The player whose unit fell (this, the unit now in hand, the king carrying the overview): first person ends, and
+	 *  the overview opens over At with nobody played. On the host for a joining player: sent to that game
+	 *  (AVLPlayerController::ClientShowCastle; bKeepView: it fell in the overview, and that game keeps its own view). */
+	void ShowCastle(const FVector& At, bool bKeepView = false);
 	/** Either side: the walk it is on ended on the other machine (no word of it is sent back). */
 	void NetFinishOrder(bool bArrived, bool bStopped);
 	/** Its swing as the other game sees it: a counter (bits 2..7) and the swing's kind (bits 0..1). */

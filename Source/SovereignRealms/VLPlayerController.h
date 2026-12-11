@@ -132,6 +132,17 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientMatchClosed(const FString& Why);
 
+	/** The unit the joining player played has fallen: the host has handed the controls to their king; the overview
+	 *  opens over their castle, At (AVLKing::ShowCastle). Sent after the possession, so it normally finds the king in
+	 *  hand; if not yet, the king's PawnClientRestart takes it up (bCastlePending). */
+	UFUNCTION(Client, Reliable)
+	void ClientShowCastle(FVector_NetQuantize At, bool bKeepView);
+	bool bCastlePending = false;
+	FVector CastlePendingAt = FVector::ZeroVector;
+	/** The joining game: where the overview looked as its unit fell in it (AVLKing::OnRep_Dead), kept for bKeepView. */
+	bool bLostFocusValid = false;
+	FVector LostFocus = FVector::ZeroVector;
+
 	/**
 	 * The joining player is back in a match under way after their connection dropped (AVLGameMode::IsRejoinPending):
 	 * what their game cannot learn from the units and the building list. Stances: each platoon's (UVLCommand::MaxPlatoons;

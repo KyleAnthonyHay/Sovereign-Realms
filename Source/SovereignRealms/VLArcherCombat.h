@@ -613,4 +613,5 @@ private:
 	TWeakObjectPtr<AActor> MoveTarget;
 	bool bMoveShot = false;         // the shot under way is one on the move (slower; she strafes)
 	bool bMoveFacing = false;       // she faces her aim for it (her turn to her way and her pace are held)
+	bool bMoveCapped = false;       // on orders: her pace is held to DrawMoveScale while a draw is under way (TickMoveShots)
 };
