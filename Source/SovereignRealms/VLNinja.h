@@ -12,6 +12,8 @@ class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraDataChannelAsset;
 class UNiagaraSystem;
+class UPrimitiveComponent;
+class UMaterialInterface;
 
 /** The kinds of simulation container the game keeps (each a few pooled NinjaLive actors of the template level). */
 UENUM()
@@ -26,6 +28,8 @@ enum class EVLNinjaSim : uint8
 	FallPool,       // the churn where a fall meets its pool: flat on the pool at its foot, 12 by 8 m
 	Blaze,          // a great fire: rolling flames with their smoke, a pane that faces the camera, 12 m
 	Sea,            // the water round boats (their bow wave, wake, turns, a hull going down): as Water, 48 m
+	Wade,           // (DemoWaterMaps only) the demo's character splash: its 20 m simulation and NS_WaterSplash_Local, at a wader's legs
+	WadeArea,       // (DemoWaterMaps only) the demo's area water with its splash and bubbles, in place of Water: 24 m
 	Count
 };
 
@@ -273,6 +277,36 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Sources")
 	TArray<FVLNinjaSourceValue> SourceValues;
 
+	// ---- THE DEMO'S WATER (the owner, 11 Dec 2026, on Baal-Perazim: "The water doesn't splash, move around, and react
+	// to the character like it does in the Fluid Ninja demo"; then: "use Fluid Ninja's library ... you shouldn't have to
+	// programmatically recreate it"). On these maps the waders' water is the product's own character-in-the-sea setup
+	// of its demo Water_Sparse_Sea_Quiet (the template level's WadeArea and Wade: Tools/ninja/build_setups.py), which
+	// finds who disturbs it by overlap as the demo's does and throws its own splash, spray and bubbles. Every other map
+	// keeps the Water template as before. Docs/UE59/FLUIDNINJA.md, "11 Dec: characters in the water as the demo".
+	/** The maps (FVLMap::Key) whose wading troops get the demo's water. */
+	UPROPERTY(Config, EditAnywhere, Category = "Demo water")
+	TArray<FString> DemoWaterMaps = { TEXT("perazim") };
+	/** The demo's character splash (a Wade simulation at a wader's legs) at once: on foot, and in the overhead view.
+	 *  0 by default (11 Dec 2026): wired and fed, but the product's NS_WaterSplash_Local threw no particles on our water
+	 *  (counted 0 with its targets fed; why was not found), so it would only take two simulations of the
+	 *  budget for nothing. The demo's area splash, bubbles and whitewater on WadeArea are what show. */
+	UPROPERTY(Config, EditAnywhere, Category = "Demo water", meta = (ClampMin = "0", ClampMax = "2"))
+	int32 MaxWadeSplash = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Demo water", meta = (ClampMin = "0", ClampMax = "2"))
+	int32 MaxWadeSplashOverhead = 0;
+	/** Metres from the camera within which a wader can have the character splash. */
+	UPROPERTY(Config, EditAnywhere, Category = "Demo water", meta = (ClampMin = "5.0", ClampMax = "200.0"))
+	float WadeSplashDistance = 45.f;
+	/** Metres within which waders share one character splash (its simulation is 20 m across). */
+	UPROPERTY(Config, EditAnywhere, Category = "Demo water", meta = (ClampMin = "1.0", ClampMax = "10.0"))
+	float WadeSplashShare = 6.f;
+	/** The waders the product's setups see (as the demo's sees its character: by the overlap of their bodies with its
+	 *  interaction volume) at once, the played hero and then the nearest to the camera. The game's units do not report
+	 *  overlaps (AVLKing: nothing listened to them, and it costs every move a query), so only these few do, while they wade
+	 *  near the camera. */
+	UPROPERTY(Config, EditAnywhere, Category = "Demo water", meta = (ClampMin = "0", ClampMax = "128"))
+	int32 MaxInteractingWaders = 24;
+
 	// ---- the budget (all effects together)
 	/** Simulations running at once, of every kind together, in the overhead view. */
 	UPROPERTY(Config, EditAnywhere, Category = "Budget", meta = (ClampMin = "0", ClampMax = "16"))
@@ -428,6 +462,16 @@ public:
 	int32 CallOnRunning(FName Name, const FString& Function);
 
 	void LogStats() const;
+	/** A float user parameter of the Niagara systems a template's setups carry (vl.Ninja fxset). Returns how many took it. */
+	int32 SetSetupFxParameter(FName Template, FName Parameter, float Value, FName OnlyTag = NAME_None);
+	int32 SetSetupFxMaterial(FName Template, FName Parameter, UMaterialInterface* Material);
+	/** (DemoWaterMaps) the demo beach's whitewater (SurfaceAlignedParticles as its NinjaLive_Water_100m carries it):
+	 *  a copy of the donor component the template level holds (VLNinjaFx.Whitewater), or (tests) a system by path. */
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> WhitewaterTemplate;
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> WhitewaterSystem;
+	TMap<FName, float> WhitewaterValues;
 	int32 NumRunning() const;
 	static const TCHAR* NameOf(EVLNinjaSim Kind);
 	static const TCHAR* NameOf(EVLNinjaSrc Kind);
@@ -530,6 +574,30 @@ private:
 		bool bSea = false;              // the boats' (a wider patch, a later fade at its edge: M_W2_Water's SimKind 2)
 	};
 	FWater Waters[2];
+	/** (DemoWaterMaps) the demo's character splash: a Wade simulation following a wader (the played hero first). */
+	struct FWadeSplash
+	{
+		int32 Handle = 0;
+		uint32 Follow = 0;          // the unit's unique id
+		float Idle = 0.f;
+		FVector At = FVector::ZeroVector;
+	};
+	FWadeSplash Splashes[2];
+	bool bDemoWater = false;            // this map is one of DemoWaterMaps
+	int32 SplashesStarted = 0;
+	/** A wader as the splash looks for one: its unit's id, its feet on the water, how far from the camera, the played hero. */
+	struct FWader
+	{
+		uint32 Id = 0;
+		FVector At = FVector::ZeroVector;
+		float Far = 0.f;
+		bool bHero = false;
+		UPrimitiveComponent* Body = nullptr;    // its capsule
+	};
+	/** (DemoWaterMaps) the bodies that report overlaps now, so the product's setups find them (MaxInteractingWaders). */
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> Interacting;
+	void RegisterWaders(bool bOn, const TArray<FWader>& Waders);
+	void TickWadeSplash(float DeltaSeconds, bool bOn, bool bOnFoot, const TArray<FWader>& Waders);
 	/** A fall's FluidNinja setup: the sheet on its face, the churn on its pool, its mist (a fire's handle, no flames). */
 	struct FFallSetup
 	{

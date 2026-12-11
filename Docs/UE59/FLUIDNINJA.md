@@ -606,6 +606,77 @@ In short, for this file:
 - `UVLNinja::TickWater`: a unit on the wash's sand disturbs the water (`ShoreStep`, `ShoreStepDistance`); the shore's
   lapping is taken round the played hero's feet and a simulation's middle is its waders'.
 
+## 11 Dec: characters in the water as the demo
+
+The owner, playing Baal-Perazim: "The water doesn't splash, move around, and react to the character like it does in
+the Fluid Ninja demo." Then: "use Fluid Ninja's library for making the water interactable and splash like it does in
+the demo ... you shouldn't have to programmatically recreate it", and: Baal-Perazim only, the other maps exactly as
+they are.
+
+**What was wrong on Baal-Perazim (the diagnosis).** The map is Gen 2 and wades (`perazim`, `bWade`), its water body
+and sheet are as the Ninja code expects (`vl.Water`: 1 sheet, 2 Water System bodies; `vl.Water2Info`: on). But:
+
+1. **The template level could come in too late and was then dropped for the whole match.** `UVLNinja::Tick` gave up
+   after 60 s ("the template level did not come in within a minute: no FluidNinja effects"). On Baal-Perazim, a large
+   map whose shaders and assets were still coming in, that happened in the first test run and in two of the map
+   agents' runs (`Saved/Logs/maprefresh_lead_perazim.log`, `maprefresh_p2c_perazim.log`): **no FluidNinja at all**, the
+   water reacting only with the old particle rings. On the DemoWaterMaps it is now waited for as long as it takes
+   (looked for once a second after the first minute; logged when it comes).
+2. **Where it did run, it was not the demo's setup.** The waders' water was the ship demo's sea made small, fed only by
+   three points per wader that the game wrote; no splash system, no bubbles.
+3. **The product's own interaction could not see our units**: AVLKing turns its capsule's overlap events off (nothing
+   listened, and it costs every move a query), and a NinjaLive actor finds who disturbs it by those overlaps.
+
+**What was built (glue only; the product's setups as they are).**
+
+- **The template level** (`Tools/ninja/build_setups.py`, ue59 c943bbed and the whitewater donor commit) holds three
+  new things copied whole out of the product's demos:
+  - `WadeArea`: `NinjaLive_Area_Water` of `Water_Sparse_Sea_Quiet` (the demo's character-in-the-sea), **with its two
+    sim-driven systems** `NS_WaterSplash_Area` and `NS_WaterBubbles_Area`. 24 m at 512^2 (80 m at 2048^2 in the demo).
+  - `Wade`: `NinjaLive_Niagara` of the same level, the 20 m splash the demo parents to its character, with
+    `NS_WaterSplash_Local`.
+  - `VLNinjaFx.Whitewater`: a donor, `NinjaLive_Water_100m` of `Water_Dense_Sea` (the beach the owner walked). Only its
+    `SurfaceAlignedParticles` "whitewater" component is used: copied with all the demo's settings onto each WadeArea
+    as it wakes; the donor is switched off when the level comes in (its sim is 32^2 meanwhile).
+  - Changed on the copies, and why: the height field, the distance-field reader and the fixed sim Z are off (they read
+    the demo's Landscape; our ground is static blocks, our water a Water System body at the plan's levels).
+- **`UVLNinja` (C++, branch `wt59/waterfx`)**, on the maps in `UVLNinjaSettings::DemoWaterMaps` (default `perazim`):
+  - the waders' water is `WadeArea` instead of `Water` (same budget: `MaxWaterSims` 2, the same places in
+    `M_W2_Water`, which reads its velocity/density target as before: **no shared material changed**);
+  - **waders are registered as the demo's character is** (`RegisterWaders`): the played hero first, then the nearest
+    waders within `WadeDistance`, at most `MaxInteractingWaders` (24), have overlap events on while they wade, so the
+    product's own interaction volume finds them and brushes the water with them; the rest are let go again. The game's
+    own points for waders are off there (`vl.Ninja.Demo.Points 1` adds them back);
+  - the setups' Niagara systems wake and sleep with their container, get the water's height (`WaterHeight`) and the
+    simulation's targets (`UNiagaraFunctionLibrary::SetTextureObject`: in a copy of a demo setup the level's binding of
+    its render targets is gone); the whitewater copy is told where its simulation is every frame;
+  - `TickWadeSplash`: a `Wade` follows the played hero, then the nearest waders (`MaxWadeSplash`,
+    `MaxWadeSplashOverhead`, `WadeSplashDistance`, `WadeSplashShare`). **Off by default (0 / 0)**: wired and fed, it
+    threw no particles on our water (`vl.Ninja` counts them), so it would take two simulations of the budget for nothing.
+  - `vl.Ninja` prints the demo water's state, each system's particle count and what it was fed; `vl.Ninja fxset
+    <template> <UserParameter> <value>`, `fxmat`, `wwset` try values on the running systems.
+- Every other map: unchanged (no WadeArea, no overlap registration, the 60 s give-up as before).
+
+**Checked** (Baal-Perazim, the river by the ford bridge, 15 to 18 troops and the hero; the side copy's editor binary
+with `-game`): `vl.Ninja probe` with the game's points OFF: the area water holds the waders' wakes (24 % of its
+texels, the densest 0.99), so the product's own overlap does the work; the splash and bubble systems and the whitewater
+run fed with the simulation's targets. Frame (`vl.Perf`, capped 60, Radeon RX 9070, 1672 x 941, about 15 waders in
+view): 60 fps with it on and off; GPU 4.7 to 8.8 ms either way (the views moved with the troops: within the noise).
+
+**Pictures** (`SourceArt/Redesign/Previews/waterfx/`): `SIDE_BY_SIDE_demo_vs_perazim.jpg`, `demo/` (the demo's two
+seas, walked), `perazim_river_before.jpg` (`vl.Ninja.Water 0`: what the map showed when the template level was
+dropped), `perazim_river_after.jpg`, `perazim_river_wake.jpg`, `perazim_river_troops.jpg`, `perazim_legs_close.png`.
+
+**Where it still differs from the demo.** The demo's water surface is the simulation's own mesh, displaced
+(`SurfaceAlignedMeshes`); ours is `M_W2_Water`, which takes the simulation's foam and slope but no height, so a wave
+does not rise round the legs. The spray thrown up at the demo character's legs reads much stronger there than the
+product's splash systems do on our water: their droplets are small and refractive against the bright stylised water,
+and the local character splash threw nothing at all. The demo's character is a skeletal mesh whose calves and hands
+are its brushes; ours are capsules (one brush each).
+
+**Open**: test in a packaged build that the template level comes in on Baal-Perazim; whether the owner wants the
+surface displaced near the camera (a change to `M_W2_Water`, shared by every new map, or a Perazim instance of it).
+
 ## Known limits and open items
 
 - FluidNinja's own Chaos reader paints nothing from our collections (above); the game feeds the chunks instead.

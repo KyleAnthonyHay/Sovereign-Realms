@@ -20,6 +20,7 @@
 #include "VLWaterGen2.h"
 #include "VLWaterLook.h"
 
+#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Level.h"
 #include "Engine/LevelStreamingDynamic.h"
@@ -38,6 +39,10 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
+#include "NiagaraEmitterInstance.h"
+#include "NiagaraDataInterfaceTexture.h"
 #include "TextureResource.h"
 
 namespace
@@ -54,6 +59,7 @@ namespace
 	TAutoConsoleVariable<float> CVarWaterStrength(TEXT("vl.Ninja.Water.Strength"), 1.f, TEXT("scales how strongly a water simulation shows in the water (its foam, the tilt of the surface)"));
 	TAutoConsoleVariable<int32> CVarSrcHide(TEXT("vl.Ninja.SrcHide"), 3, TEXT("how a particle source's own sprites (the product's demo aid) are kept out of sight: 0 they are shown, 1 the component draws nothing (SetRenderingEnabled), 2 the component is invisible, 3 its sprites are of size 0 where the source has that parameter, else as 1"));
 	TAutoConsoleVariable<float> CVarNightDim(TEXT("vl.Ninja.NightDim"), 0.72f, TEXT("how much of its brightness dust and smoke lose at night (their materials are unlit); 0: none"));
+	TAutoConsoleVariable<int32> CVarDemoPoints(TEXT("vl.Ninja.Demo.Points"), 0, TEXT("(the DemoWaterMaps: Baal-Perazim) 1: the game also writes each wader's legs to the demo's water as points (the product finds them by overlap too); 0: the product's overlap alone, as in its demo"));
 	TAutoConsoleVariable<int32> CVarViewCull(TEXT("vl.Ninja.ViewCull"), 1, TEXT("1: pause running FluidNinja containers while outside the camera view cone (resuming seamlessly without reinit when looked at); 0: off"));
 
 	const TCHAR* TemplateLevel = TEXT("/Game/FX/ninja/L_NinjaSetups");
@@ -64,7 +70,7 @@ namespace
 	constexpr float FadeSeconds = 3.f;          // a container's last seconds: its fluid is made to thin out, so that nothing pops off when it is put away
 	constexpr double FadeAccumulation = 0.9;    // ... by this DensityAccumulation (the product's persistence: under 1 the fluid is gone in a second or two)
 
-	const TCHAR* SimNames[int32(EVLNinjaSim::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Dust"), TEXT("GroundDust"), TEXT("Water"), TEXT("FallFace"), TEXT("FallPool"), TEXT("Blaze"), TEXT("Sea") };
+	const TCHAR* SimNames[int32(EVLNinjaSim::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Dust"), TEXT("GroundDust"), TEXT("Water"), TEXT("FallFace"), TEXT("FallPool"), TEXT("Blaze"), TEXT("Sea"), TEXT("Wade"), TEXT("WadeArea") };
 	const TCHAR* SrcNames[int32(EVLNinjaSrc::Count)] = { TEXT("Fire"), TEXT("Smoke"), TEXT("Burst"), TEXT("Puff") };
 	const TCHAR* SurfaceNames[int32(EVLNinjaSurface::Count)] = { TEXT("Dirt"), TEXT("Grass"), TEXT("Sand"), TEXT("Stone"), TEXT("Wood"), TEXT("Thatch") };
 
@@ -159,6 +165,30 @@ namespace
 			{
 				N->Burst(At(1), FVector::UpVector, Args.Num() > 4 ? FCString::Atof(*Args[4]) : 1.f, Args.Num() > 5 ? FCString::Atof(*Args[5]) : 1.f, Args.Num() > 6 ? FCString::Atof(*Args[6]) : 0.3f);
 				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: burst"));
+			}
+			else if (Verb == TEXT("wwsys") && Args.Num() >= 2)
+			{
+				// (tests) the whitewater system by its path, for the demo water's next wake
+				N->WhitewaterSystem = LoadObject<UNiagaraSystem>(nullptr, *Args[1]);
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: whitewater system %s"), N->WhitewaterSystem ? *N->WhitewaterSystem->GetPathName() : TEXT("NOT found"));
+			}
+			else if (Verb == TEXT("wwset") && Args.Num() >= 3)
+			{
+				N->WhitewaterValues.Add(FName(*Args[1]), FCString::Atof(*Args[2]));
+				const int32 Count = N->SetSetupFxParameter(FName(TEXT("WadeArea")), FName(*Args[1]), FCString::Atof(*Args[2]), FName(TEXT("VLWhitewater")));
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: whitewater %s = %s (%d now)"), *Args[1], *Args[2], Count);
+			}
+			else if (Verb == TEXT("fxmat") && Args.Num() >= 4)
+			{
+				UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *Args[3]);
+				const int32 Count = M ? N->SetSetupFxMaterial(FName(*Args[1]), FName(*Args[2]), M) : 0;
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: fxmat %s %s = %s on %d"), *Args[1], *Args[2], M ? *M->GetName() : TEXT("NOT found"), Count);
+			}
+			else if (Verb == TEXT("fxset") && Args.Num() >= 4)
+			{
+				// (the Niagara systems a setup of the product carries with it, e.g. the demo water's splash: a float user parameter)
+				const int32 Count = N->SetSetupFxParameter(FName(*Args[1]), FName(*Args[2]), FCString::Atof(*Args[3]));
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: fxset %s %s = %s on %d system(s)"), *Args[1], *Args[2], *Args[3], Count);
 			}
 			else if (Verb == TEXT("srcset") && Args.Num() >= 4)
 			{
@@ -421,6 +451,10 @@ void UVLNinja::Load()
 		UE_LOG(LogSovereignRealms, Warning, TEXT("ninja: %s is missing (Tools/ninja/build_setups.py makes it): no FluidNinja effects"), TemplateLevel);
 		return;
 	}
+	{
+		const int32 MapIndex = VLMaps::Find(World->GetMapName());
+		bDemoWater = MapIndex != INDEX_NONE && GetDefault<UVLNinjaSettings>()->DemoWaterMaps.Contains(FString(VLMaps::Get(MapIndex).Key));
+	}
 	bool bOk = false;
 	// (the same name on every machine of a match: each streams its own copy, and the host's word about its levels then
 	// names a level the joining game has too)
@@ -468,6 +502,32 @@ void UVLNinja::Collect()
 				S.Extent = Metres * 50.f;
 				S.bCameraFacing = ReadBool(Comp, TEXT("CameraFacing"), false);
 				ReadNumber(Comp, TEXT("DensityAccumulation"), S.Accumulation);
+			}
+			else if (T == TEXT("VLNinjaFx.Whitewater"))
+			{
+				// (11 Dec 2026) the donor of the demo beach's whitewater: its splash component is kept as a template (copied
+				// onto the demo water's containers as they wake) and the donor itself, a whole NinjaLive setup of the demo's,
+				// is put out of the way: it never runs
+				TInlineComponentArray<UNiagaraComponent*> Comps(A);
+				for (UNiagaraComponent* C : Comps)
+				{
+					if (C && C->ComponentHasTag(TEXT("whitewater")))
+					{
+						WhitewaterTemplate = DuplicateObject<UNiagaraComponent>(C, this);
+					}
+				}
+				A->SetActorHiddenInGame(true);
+				A->SetActorTickEnabled(false);
+				A->SetActorEnableCollision(false);
+				for (UActorComponent* C : A->GetComponents())
+				{
+					if (C)
+					{
+						C->SetComponentTickEnabled(false);
+						C->Deactivate();
+					}
+				}
+				UE_LOG(LogSovereignRealms, Log, TEXT("ninja: the demo's whitewater %s"), WhitewaterTemplate ? TEXT("taken from its donor") : TEXT("NOT found on its donor"));
 			}
 			else if (T.StartsWith(TEXT("VLNinjaSrc.")))
 			{
@@ -535,6 +595,16 @@ void UVLNinja::Park(FSim& S)
 			C->SetPaused(true);
 			C->SetComponentTickEnabled(false);
 		}
+		// (11 Dec 2026) the Niagara systems the product's own setups carry with them (the demo water's splash, spray and
+		// bubbles, which its Blueprint feeds): asleep with it
+		TInlineComponentArray<UNiagaraComponent*> Extra(A);
+		for (UNiagaraComponent* E : Extra)
+		{
+			if (E && E != S.Comp.Get())
+			{
+				E->SetPaused(true);
+			}
+		}
 	}
 }
 
@@ -581,6 +651,70 @@ void UVLNinja::Wake(FSim& S, const FVector& At)
 				++Reinits;
 			}
 			S.bDirty = false;
+		}
+		// (11 Dec 2026) the setup's own Niagara systems (the demo water's splash, spray and bubbles) wake with it, at the
+		// water's height where they ask for it (the demo set NS_WaterSplash_Area's and NS_WaterBubbles_Area's
+		// WaterHeight to its sea's level by hand: ours is wherever the container is put)
+		// (and they are handed the simulation's targets here: the demo level's own components were bound to its
+		// actor's render targets, and in a copy of the setup that binding is gone: with no texture the splash drew
+		// nothing. NinjaOutputBuffer: NS_WaterSplash_Local's name for the velocity/density target)
+		const UNiagaraComponent* Core = S.Comp.Get();
+		if (Core)
+		{
+			CacheCompProps(Core->GetClass());
+		}
+		UTexture* VelDen = (Core && PropRTVelDen) ? Cast<UTexture>(PropRTVelDen->GetObjectPropertyValue_InContainer(Core)) : nullptr;
+		UTexture* Pressure = (Core && PropRTPressure) ? Cast<UTexture>(PropRTPressure->GetObjectPropertyValue_InContainer(Core)) : nullptr;
+		UTexture* Painter = (Core && PropRTPainter) ? Cast<UTexture>(PropRTPainter->GetObjectPropertyValue_InContainer(Core)) : nullptr;
+		// (11 Dec 2026) THE DEMO'S WHITEWATER: the demo beach's own sim-driven splash (its NinjaLive_Water_100m carries
+		// SurfaceAlignedParticles as "PARTICLES 100m simdriven - whitewater"), given to the waders' area water once,
+		// copied with the demo's every setting from the donor the template level holds (VLNinjaFx.Whitewater)
+		if (S.Kind == EVLNinjaSim::WadeArea && (WhitewaterTemplate || WhitewaterSystem) && !A->FindComponentByTag<UNiagaraComponent>(TEXT("VLWhitewater")))
+		{
+			UNiagaraComponent* W = WhitewaterTemplate ? DuplicateObject<UNiagaraComponent>(WhitewaterTemplate, A) : NewObject<UNiagaraComponent>(A);
+			if (!WhitewaterTemplate)
+			{
+				W->SetAsset(WhitewaterSystem);
+			}
+			W->ComponentTags.AddUnique(TEXT("VLWhitewater"));
+			W->SetAbsolute(false, true, true);
+			W->SetupAttachment(A->GetRootComponent());
+			W->RegisterComponent();
+			W->SetRelativeLocation(FVector(0.f, 0.f, 2.f));
+			A->AddInstanceComponent(W);
+			// (the demo's beach reads its landscape's height for where the foam floats; ours has none: the water's plane)
+			W->SetVariableBool(TEXT("RunWithoutElevationData"), true);
+			for (const TPair<FName, float>& V : WhitewaterValues)
+			{
+				W->SetVariableFloat(V.Key, V.Value);
+			}
+			W->Activate(true);
+		}
+		TInlineComponentArray<UNiagaraComponent*> Extra(A);
+		for (UNiagaraComponent* E : Extra)
+		{
+			if (E && E != S.Comp.Get())
+			{
+				if (VelDen)
+				{
+					UNiagaraFunctionLibrary::SetTextureObject(E, TEXT("NinjaVelocityDensityBuffer"), VelDen);
+					UNiagaraFunctionLibrary::SetTextureObject(E, TEXT("NinjaOutputBuffer"), VelDen);
+				}
+				if (Pressure)
+				{
+					UNiagaraFunctionLibrary::SetTextureObject(E, TEXT("NinjaPressureDivergenceBuffer"), Pressure);
+				}
+				if (Painter)
+				{
+					UNiagaraFunctionLibrary::SetTextureObject(E, TEXT("NinjaPaintBuffer"), Painter);
+				}
+				E->SetVariableFloat(TEXT("WaterHeight"), float(At.Z));
+				E->SetPaused(false);
+				if (!E->IsActive())
+				{
+					E->Activate(false);
+				}
+			}
 		}
 		A->SetActorHiddenInGame(false);
 	}
@@ -1359,6 +1493,9 @@ void UVLNinja::TickWater(float DeltaSeconds)
 	}
 	TArray<FDisturber, TInlineAllocator<64>> Found;
 	WadersNow = BoatsNow = ShoreSteps = 0;
+	TArray<FWader> WadersForSplash;
+	const APlayerController* HeroPC = GetWorld()->GetFirstPlayerController();
+	const AVLKing* HeroNow = HeroPC ? Cast<AVLKing>(HeroPC->GetPawn()) : nullptr;
 	if (bOn)
 	{
 		const UVLBattle* Battle = UVLBattle::Get(this);
@@ -1441,6 +1578,10 @@ void UVLNinja::TickWater(float DeltaSeconds)
 				}
 				++WadersNow;
 				Found.Add({ FVector(Feet.X, Feet.Y, Water), FVector(Vel.X, Vel.Y, 0.f), PointSize, Far, true });
+				if (bDemoWater)
+				{
+					WadersForSplash.Add({ Unit->GetUniqueID(), FVector(Feet.X, Feet.Y, Water), Far, Unit == HeroNow, Unit->GetCapsuleComponent() });
+				}
 			}
 		}
 		// ---- the shore's lapping, in the hero's views: still water within three metres of the shore round the camera,
@@ -1655,7 +1796,9 @@ void UVLNinja::TickWater(float DeltaSeconds)
 	// the nearest to the camera first; a simulation follows what it holds; one that holds nothing is let go
 	// (how many: the settings' by the Graphics preset's share of the simulations, vl.Ninja.Sims: one on Low)
 	const int32 Places = bOn ? FMath::Clamp(FMath::CeilToInt32(float(Set->MaxWaterSims) * FMath::Clamp(CVarSims.GetValueOnGameThread(), 0.f, 1.f)), 0, 2) : 0;
-	const FSim* Proto = Sims.FindByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::Water; });
+	// (11 Dec 2026: on a DemoWaterMaps map the waders' water is the demo's own area water, WadeArea, where the template level has it)
+	const EVLNinjaSim WaderKind = bDemoWater && Sims.ContainsByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::WadeArea; }) ? EVLNinjaSim::WadeArea : EVLNinjaSim::Water;
+	const FSim* Proto = Sims.FindByPredicate([WaderKind](const FSim& S) { return S.Kind == WaderKind; });
 	const FSim* ProtoSea = Sims.FindByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::Sea; });
 	const float HalfWater = Proto ? float(Proto->Extent.X) : 1200.f;
 	const float HalfSea = ProtoSea ? float(ProtoSea->Extent.X) : HalfWater;
@@ -1746,7 +1889,7 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		W.At = Found[k].At;
 		W.bSea = Found[k].bBoat && ProtoSea != nullptr;
 		W.Half = W.bSea ? HalfSea : HalfWater;
-		W.Handle = Show(W.bSea ? EVLNinjaSim::Sea : EVLNinjaSim::Water, W.At, Set->WaterLinger + FadeSeconds);
+		W.Handle = Show(W.bSea ? EVLNinjaSim::Sea : WaderKind, W.At, Set->WaterLinger + FadeSeconds);
 		if (W.Handle == 0)
 		{
 			W = FWater();
@@ -1770,9 +1913,60 @@ void UVLNinja::TickWater(float DeltaSeconds)
 			}
 		}
 	}
+	// ---- (DemoWaterMaps) the Niagara systems the demo setups carry, and the whitewater given to them, are told where
+	// their simulation is every frame (the product's Blueprint does so for its own; the whitewater is the game's copy)
+	if (bDemoWater)
+	{
+		for (const FSim& S : Sims)
+		{
+			if (S.Handle == 0 || (S.Kind != EVLNinjaSim::WadeArea && S.Kind != EVLNinjaSim::Wade))
+			{
+				continue;
+			}
+			const UNiagaraComponent* C = S.Comp.Get();
+			FVector Middle = S.Actor.IsValid() ? S.Actor->GetActorLocation() : FVector::ZeroVector;
+			if (C && PropSimPos) { Middle = *PropSimPos->ContainerPtrToValuePtr<FVector>(C); }
+			TInlineComponentArray<UNiagaraComponent*> Extra(S.Actor.Get());
+			for (UNiagaraComponent* E : Extra)
+			{
+				if (E && E != C && E->ComponentHasTag(TEXT("VLWhitewater")))
+				{
+					// (its targets too: a copy made after the product's Blueprint bound its own systems)
+					if (C && PropRTVelDen)
+					{
+						if (UTexture* T = Cast<UTexture>(PropRTVelDen->GetObjectPropertyValue_InContainer(C)))
+						{
+							UNiagaraFunctionLibrary::SetTextureObject(E, TEXT("NinjaVelocityDensityBuffer"), T);
+						}
+					}
+					if (C && PropRTPressure)
+					{
+						if (UTexture* T = Cast<UTexture>(PropRTPressure->GetObjectPropertyValue_InContainer(C)))
+						{
+							UNiagaraFunctionLibrary::SetTextureObject(E, TEXT("NinjaPressureDivergenceBuffer"), T);
+						}
+					}
+					if (C && PropRTPainter)
+					{
+						if (UTexture* T = Cast<UTexture>(PropRTPainter->GetObjectPropertyValue_InContainer(C)))
+						{
+							UNiagaraFunctionLibrary::SetTextureObject(E, TEXT("NinjaPaintBuffer"), T);
+						}
+					}
+					E->SetVariableVec3(TEXT("TraceMeshPos"), Middle);
+					E->SetVariableVec4(TEXT("TraceMeshPosDouble"), FVector4(Middle, 1.0));
+					E->SetVariableVec3(TEXT("TraceMeshSize"), FVector(S.Extent.X / 50.0, S.Extent.Y / 50.0, 1.0));
+				}
+			}
+		}
+	}
 	// ---- this frame's points: every disturber a simulation holds
 	for (int32 k = 0; k < Found.Num(); ++k)
 	{
+		if (Held[k] && Found[k].bWader && bDemoWater && CVarDemoPoints.GetValueOnGameThread() == 0)
+		{
+			continue;       // (the demo's water finds its waders itself, by overlap, as the demo's does its character)
+		}
 		if (Held[k] && Found[k].bWader)
 		{
 			// (a wader's two legs, and the water it pushes ahead: a bow wave before it and a wake that closes behind)
@@ -1786,6 +1980,12 @@ void UVLNinja::TickWater(float DeltaSeconds)
 		{
 			Point(Found[k].At, Found[k].Velocity, Found[k].Size);
 		}
+	}
+	// ---- (DemoWaterMaps) the demo's character splash at the nearest waders' legs
+	if (bDemoWater)
+	{
+		RegisterWaders(bOn && Places > 0, WadersForSplash);
+		TickWadeSplash(DeltaSeconds, bOn && Places > 0, bOnFoot, WadersForSplash);
 	}
 	// ---- the falls near the camera: each of the nearest has its FluidNinja setup (chosen twice a second)
 	WaterClock -= DeltaSeconds;
@@ -1925,6 +2125,210 @@ void UVLNinja::TickWater(float DeltaSeconds)
 			Point(F.Foot + Across * FMath::FRandRange(-Wide, Wide) + FVector(0.f, 0.f, FMath::FRandRange(20.f, 160.f)),
 				FVector(FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(250.f, 520.f)) + Flow * 120.f, 14.f);
 		}
+	}
+}
+
+int32 UVLNinja::SetSetupFxParameter(FName Template, FName Parameter, float Value, FName OnlyTag)
+{
+	int32 Count = 0;
+	for (const FSim& S : Sims)
+	{
+		if (S.Name == Template && S.Actor.IsValid())
+		{
+			TInlineComponentArray<UNiagaraComponent*> Extra(S.Actor.Get());
+			for (UNiagaraComponent* E : Extra)
+			{
+				if (E && E != S.Comp.Get() && (OnlyTag.IsNone() || E->ComponentHasTag(OnlyTag)))
+				{
+					E->SetVariableFloat(Parameter, Value);
+					++Count;
+				}
+			}
+		}
+	}
+	return Count;
+}
+
+int32 UVLNinja::SetSetupFxMaterial(FName Template, FName Parameter, UMaterialInterface* Material)
+{
+	int32 Count = 0;
+	for (const FSim& S : Sims)
+	{
+		if (S.Name == Template && S.Actor.IsValid())
+		{
+			TInlineComponentArray<UNiagaraComponent*> Extra(S.Actor.Get());
+			for (UNiagaraComponent* E : Extra)
+			{
+				if (E && E != S.Comp.Get())
+				{
+					E->SetVariableMaterial(Parameter, Material);
+					++Count;
+				}
+			}
+		}
+	}
+	return Count;
+}
+
+void UVLNinja::RegisterWaders(bool bOn, const TArray<FWader>& Waders)
+{
+	// (11 Dec 2026, Baal-Perazim) WHO DISTURBS THE DEMO'S WATER is found the product's way: its NinjaLive actor registers
+	// every body whose overlap with its interaction volume begins (and drops it when it ends), and its component brushes
+	// the water with each registered body as it moves, sized by the body (PrimitiveObjBrushSize). The game's units do
+	// not report overlaps (AVLKing turns them off: nothing listened, and it costs every move a query), so the waders
+	// near the camera that a setup could hold are made to, the played hero first, at most MaxInteractingWaders; the
+	// rest are let go again. (Their capsules are Pawns, one of the demo's object types.)
+	const int32 Most = bOn ? FMath::Max(GetDefault<UVLNinjaSettings>()->MaxInteractingWaders, 0) : 0;
+	TArray<const FWader*, TInlineAllocator<64>> Want;
+	for (const FWader& W : Waders)
+	{
+		if (W.Body && W.Far < GetDefault<UVLNinjaSettings>()->WadeDistance * 100.f)
+		{
+			Want.Add(&W);
+		}
+	}
+	Want.Sort([](const FWader& A, const FWader& B) { return A.bHero != B.bHero ? A.bHero : A.Far < B.Far; });
+	Want.SetNum(FMath::Min(Want.Num(), Most), EAllowShrinking::No);
+	for (int32 i = Interacting.Num() - 1; i >= 0; --i)
+	{
+		UPrimitiveComponent* C = Interacting[i].Get();
+		if (!C || !Want.ContainsByPredicate([C](const FWader* W) { return W->Body == C; }))
+		{
+			if (C)
+			{
+				C->SetGenerateOverlapEvents(false);
+				C->UpdateOverlaps();            // (its overlaps end: the product drops it from its lists)
+			}
+			Interacting.RemoveAtSwap(i);
+		}
+	}
+	for (const FWader* W : Want)
+	{
+		if (!Interacting.Contains(W->Body))
+		{
+			W->Body->SetGenerateOverlapEvents(true);
+			W->Body->UpdateOverlaps();
+			Interacting.Add(W->Body);
+		}
+	}
+}
+
+void UVLNinja::TickWadeSplash(float DeltaSeconds, bool bOn, bool bOnFoot, const TArray<FWader>& Waders)
+{
+	// (11 Dec 2026, Baal-Perazim) THE DEMO'S CHARACTER SPLASH. The product's demo parents a 20 m simulation with its
+	// NS_WaterSplash_Local to its character (Water_Sparse_Sea_Quiet's NinjaLive_Niagara): drops thrown up where the legs
+	// move the water. Here the template level's Wade containers are that setup; each follows a wader as the demo's
+	// follows its character: the played hero first, then the nearest wading troops (those within WadeSplashShare of one
+	// another share it). The product finds the legs itself, by overlap. At most MaxWadeSplash on foot,
+	// MaxWadeSplashOverhead in the overhead view, out of the shared budget of simulations; nothing further than
+	// WadeSplashDistance from the camera, the played hero apart.
+	const UVLNinjaSettings* Set = GetDefault<UVLNinjaSettings>();
+	const bool bHave = Sims.ContainsByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::Wade; });
+	const int32 Want = (bOn && bHave) ? FMath::Clamp(bOnFoot ? Set->MaxWadeSplash : Set->MaxWadeSplashOverhead, 0, 2) : 0;
+	const float Reach = Set->WadeSplashDistance * 100.f, Share = Set->WadeSplashShare * 100.f;
+	TArray<const FWader*, TInlineAllocator<32>> C;
+	for (const FWader& W : Waders)
+	{
+		if (W.bHero || W.Far < Reach)
+		{
+			C.Add(&W);
+		}
+	}
+	C.Sort([](const FWader& A, const FWader& B) { return A.bHero != B.bHero ? A.bHero : A.Far < B.Far; });
+	TArray<bool, TInlineAllocator<32>> Taken;
+	Taken.Init(false, C.Num());
+	auto Claim = [&](int32 k)
+	{
+		for (int32 j = 0; j < C.Num(); ++j)
+		{
+			Taken[j] = Taken[j] || j == k || FVector::DistSquared2D(C[j]->At, C[k]->At) < FMath::Square(Share);
+		}
+	};
+	auto Follow = [&](FWadeSplash& P, int32 k)
+	{
+		Claim(k);
+		P.Follow = C[k]->Id;
+		P.Idle = 0.f;
+		P.At = FVector(C[k]->At.X, C[k]->At.Y, P.At.Z);       // (its plane stays where it was started)
+		if (FSim* S = Find(P.Handle))
+		{
+			if (AActor* A = S->Actor.Get())
+			{
+				A->SetActorLocation(P.At, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		}
+		Keep(P.Handle, 1.5f + FadeSeconds);
+	};
+	for (int32 i = 0; i < 2; ++i)
+	{
+		FWadeSplash& P = Splashes[i];
+		if (P.Handle != 0 && !Find(P.Handle))
+		{
+			P = FWadeSplash();
+		}
+		if (P.Handle == 0)
+		{
+			continue;
+		}
+		int32 k = INDEX_NONE;
+		if (i < Want)
+		{
+			k = C.IndexOfByPredicate([&P](const FWader* W) { return W->Id == P.Follow; });
+			if (k != INDEX_NONE && (Taken[k] || FMath::Abs(float(C[k]->At.Z - P.At.Z)) > 40.f))
+			{
+				k = INDEX_NONE;         // (another splash has it, or it went down or up a fall: a new one is started for it)
+			}
+			if (k == INDEX_NONE)
+			{
+				// one who is near where it is: it goes on with them
+				float Best = FMath::Square(Share);
+				for (int32 j = 0; j < C.Num(); ++j)
+				{
+					const float D = float(FVector::DistSquared2D(C[j]->At, P.At));
+					if (!Taken[j] && D < Best && FMath::Abs(float(C[j]->At.Z - P.At.Z)) <= 40.f)
+					{
+						Best = D;
+						k = j;
+					}
+				}
+			}
+		}
+		if (k != INDEX_NONE)
+		{
+			Follow(P, k);
+		}
+		else
+		{
+			P.Idle += DeltaSeconds;
+			if (P.Idle > 1.5f || i >= Want)
+			{
+				Keep(P.Handle, 0.f);
+				P = FWadeSplash();
+			}
+		}
+	}
+	for (int32 i = 0; i < Want; ++i)
+	{
+		FWadeSplash& P = Splashes[i];
+		if (P.Handle != 0)
+		{
+			continue;
+		}
+		const int32 k = Taken.IndexOfByKey(false);
+		if (k == INDEX_NONE)
+		{
+			break;
+		}
+		P.At = C[k]->At;
+		P.Handle = Show(EVLNinjaSim::Wade, P.At, 1.5f + FadeSeconds);
+		if (P.Handle == 0 || P.Handle == Splashes[1 - i].Handle)
+		{
+			P = FWadeSplash();
+			Claim(k);
+			continue;
+		}
+		++SplashesStarted;
+		Follow(P, k);
 	}
 }
 
@@ -2156,12 +2560,34 @@ void UVLNinja::Tick(float DeltaSeconds)
 	if (Streaming && !bReady && Sims.Num() == 0)
 	{
 		// (the level streams in over some frames; its actors are there once it is visible)
+		// (2026-12-11, Baal-Perazim: on a large map whose assets are still coming in, or while the product's shaders
+		// compile, the template level took longer than a minute; it was then dropped for the rest of the match, and the
+		// map had no FluidNinja at all: no water that reacts. It is waited for as long as it takes now, looked for once
+		// a second after the first minute)
+		// (only on the DemoWaterMaps for now, by the owner's word that the other maps stay exactly as they are)
+		const float Before = LoadWait;
 		LoadWait += DeltaSeconds;
-		Collect();
-		if (!bReady && LoadWait > 60.f)
+		if (!bDemoWater)
 		{
-			UE_LOG(LogSovereignRealms, Warning, TEXT("ninja: the template level did not come in within a minute: no FluidNinja effects"));
-			Streaming = nullptr;
+			Collect();
+			if (!bReady && LoadWait > 60.f)
+			{
+				UE_LOG(LogSovereignRealms, Warning, TEXT("ninja: the template level did not come in within a minute: no FluidNinja effects"));
+				Streaming = nullptr;
+			}
+			return;
+		}
+		if (LoadWait < 60.f || FMath::FloorToInt(LoadWait) != FMath::FloorToInt(Before))
+		{
+			Collect();
+		}
+		if (!bReady && Before < 60.f && LoadWait >= 60.f)
+		{
+			UE_LOG(LogSovereignRealms, Warning, TEXT("ninja: the template level has not come in within a minute: still waiting for it (no FluidNinja effects until then)"));
+		}
+		if (bReady && LoadWait >= 60.f)
+		{
+			UE_LOG(LogSovereignRealms, Log, TEXT("ninja: the template level came in after %.0f s"), LoadWait);
 		}
 		return;
 	}
@@ -2351,7 +2777,7 @@ void UVLNinja::Tick(float DeltaSeconds)
 				bool bWantPause = false;
 				if (bHasView)
 				{
-					const bool bWater = S.Kind == EVLNinjaSim::Water || S.Kind == EVLNinjaSim::Sea;
+					const bool bWater = S.Kind == EVLNinjaSim::Water || S.Kind == EVLNinjaSim::Sea || S.Kind == EVLNinjaSim::WadeArea || S.Kind == EVLNinjaSim::Wade;
 					const double Radius = double(FMath::Max(float(S.Extent.X), 600.f)) * (bWater ? 1.6 : 1.5) + (bWater ? 2000.0 : 1200.0);
 					const double CosLimit = bWater ? -0.15 : double(ViewCos);
 					const FVector To = A->GetActorLocation() - ViewAt;
@@ -2424,6 +2850,63 @@ void UVLNinja::LogStats() const
 	Eye(EyeAt, bOnFoot);
 	UE_LOG(LogSovereignRealms, Log, TEXT("ninja: %d container(s) pooled, %d running now (most %d), budget %d (%s view; %d kept for bursts), reach %.0f m; fires %d burning, %d started, %d refused, %d let go (out of reach or over the budget); collapses %d shown, %d refused; fragments' dust %d shown, %d left out; bursts %d (%d points written, %d being written now); water: %d wading and %d boat(s) under way near the camera, %d simulation(s) now (%d started), %d of its points written; falls with a setup %d now (%d started); simulations started again from nothing %d; fire: %d shot trail(s) started, %d fireball(s), %d light(s) following fluid fires now"), Sims.Num(), NumRunning(), MostRunning, Budget(bOnFoot),
 		bOnFoot ? TEXT("the on-foot") : TEXT("the overhead"), GetDefault<UVLNinjaSettings>()->KeptForBursts, GetDefault<UVLNinjaSettings>()->Distance * CVarDistance.GetValueOnGameThread(), Fires.Num(), FiresStarted, FiresRefused, FiresDropped, Collapses, CollapsesRefused, DebrisShown, DebrisLeftOut, BurstsWritten, PointsWritten, Bursts.Num(), WadersNow, BoatsNow, (Waters[0].Handle != 0 ? 1 : 0) + (Waters[1].Handle != 0 ? 1 : 0), WatersStarted, WaterPointsWritten, FallSetups.Num(), FallsStarted, Reinits, TrailsStarted, Fireballs, NumFluidLights());
+	if (bDemoWater)
+	{
+		FString Extra;
+		for (const FSim& S : Sims)
+		{
+			if (S.Kind == EVLNinjaSim::WadeArea || S.Kind == EVLNinjaSim::Wade)
+			{
+				TInlineComponentArray<UNiagaraComponent*> Comps(S.Actor.Get());
+				for (const UNiagaraComponent* E : Comps)
+				{
+					if (E && E != S.Comp.Get())
+					{
+						// (what the product's Blueprint fed it, and what it draws: its particles now)
+						int32 Particles = 0;
+						const FNiagaraSystemInstanceControllerConstPtr Ctl = E->GetSystemInstanceController();
+						if (const FNiagaraSystemInstance* SI = Ctl.IsValid() ? Ctl->GetSystemInstance_Unsafe() : nullptr)
+						{
+							for (const FNiagaraEmitterInstanceRef& Em : SI->GetEmitters())
+							{
+								Particles += Em->GetNumParticles();
+							}
+						}
+						FString Fed;
+						const FNiagaraParameterStore& Store = E->GetOverrideParameters();
+						for (const FNiagaraVariableWithOffset& V : Store.ReadParameterVariables())
+						{
+							const FString N = V.GetName().ToString();
+							if (V.GetType().IsDataInterface())
+							{
+								const UNiagaraDataInterfaceTexture* T = Cast<UNiagaraDataInterfaceTexture>(Store.GetDataInterface(V.Offset));
+								Fed += FString::Printf(TEXT(" %s=%s"), *N, T ? (T->Texture ? *T->Texture->GetName() : TEXT("no texture")) : TEXT("di"));
+							}
+							else if (V.GetType().IsUObject())
+							{
+								const UObject* O = Store.GetUObject(V.Offset);
+								Fed += FString::Printf(TEXT(" %s=%s"), *N, O ? *O->GetName() : TEXT("none"));
+							}
+							else if (V.GetType() == FNiagaraTypeDefinition::GetVec3Def() || V.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+							{
+								const FVector3f X = Store.GetParameterValueFromOffset<FVector3f>(V.Offset);
+								Fed += FString::Printf(TEXT(" %s=(%.0f %.0f %.0f)"), *N, X.X, X.Y, X.Z);
+							}
+							else if (V.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+							{
+								Fed += FString::Printf(TEXT(" %s=%g"), *N, Store.GetParameterValueFromOffset<float>(V.Offset));
+							}
+						}
+						Extra += FString::Printf(TEXT(" |  %s/%s%s%s%s, %d particles;%s"), *S.Name.ToString(), E->GetAsset() ? *E->GetAsset()->GetName() : TEXT("?"), E->IsActive() ? TEXT(" active") : TEXT(""),
+							E->IsPaused() ? TEXT(" paused") : TEXT(""), S.Handle != 0 ? TEXT(" RUNNING") : TEXT(""), Particles, *Fed);
+					}
+				}
+			}
+		}
+		UE_LOG(LogSovereignRealms, Log, TEXT("ninja: the demo's water on this map (DemoWaterMaps): waders' water %s; character splashes %d now (%d started) at %s / %s;%s"),
+			Sims.ContainsByPredicate([](const FSim& S) { return S.Kind == EVLNinjaSim::WadeArea; }) ? TEXT("WadeArea") : TEXT("Water (no WadeArea in the template level)"),
+			(Splashes[0].Handle != 0 ? 1 : 0) + (Splashes[1].Handle != 0 ? 1 : 0), SplashesStarted, *Splashes[0].At.ToCompactString(), *Splashes[1].At.ToCompactString(), *Extra);
+	}
 	for (int32 k = 0; k < int32(EVLNinjaSim::Count); ++k)
 	{
 		int32 Have = 0, Busy = 0;
