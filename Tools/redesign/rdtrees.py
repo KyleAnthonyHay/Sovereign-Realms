@@ -524,3 +524,97 @@ def bark_faces():
 
 def leaf_faces():
     return {"+z": 1.04, "-z": 0.86}
+
+
+# ------------------------------------------------------------------------------------------------ the blossoms' fallen petals
+PETALS = [(0.98, 0.62, 0.74), (0.95, 0.50, 0.66), (1.0, 0.76, 0.84), (0.92, 0.44, 0.60), (1.0, 0.90, 0.93), (0.97, 0.58, 0.72)]   # (sRGB tints on the plain paint tile: the crown's pinks)
+
+
+def _petal_grid(m, occ, lo, seed, uvoff=None):
+    """A drift of petals: 6.25 cm cells (occ over x, y, z from lo), each its own pink or near white, the lower layer
+    and a few old petals darker; sunk 2 cm so it sits in the turf."""
+    r = np.random.default_rng(seed)
+    g = Grid(lo, np.asarray(lo) + np.array(occ.shape) * 0.0625, 0.0625)
+    g.o = np.asarray(lo, np.float64)
+    g.n = occ.shape
+    g.occ = occ
+    k = r.choice(len(PETALS), size=occ.shape, p=[0.24, 0.2, 0.18, 0.12, 0.14, 0.12])
+    col = np.asarray(PETALS)[k] * r.uniform(0.92, 1.0, occ.shape)[..., None]
+    col[..., :] *= np.where(np.arange(occ.shape[2])[None, None, :, None] == 0, 0.86, 1.0)
+    old = r.random(occ.shape) < 0.05
+    col[old] = col[old] * np.array([0.86, 0.72, 0.7])
+    g.col = col.astype(np.float32)
+    g.moss = np.zeros(occ.shape, np.float32)
+    t = K.Mesh("t", seed=seed)
+    mesh_grid(t, g, "paint", face={"+z": 1.0, "side": 0.84, "-z": 0.7})
+    m.add(t, (0, 0, -0.02))
+
+
+def build_petalpile(v=0):
+    """SM_RD_PetalPile_A..C: fallen cherry petals drifted on the ground under the blossoms (owner, 11 Dec 2026: "small
+    piles of pink leaves on the ground"). A flat, ragged drift of 6.25 cm petal voxels, one layer with a second in
+    its middle (11 cm at most over the ground), holes and stray petals at its edge. A 0.9 m round, B 1.4 m, C a
+    drift 2.2 x 1.1 m. No collision."""
+    m = K.Mesh("SM_RD_PetalPile_%s" % "ABC"[v], seed=1000 + v)
+    r = np.random.default_rng(1000 + v)
+    rx, ry = ((0.45, 0.42), (0.7, 0.62), (1.1, 0.55))[v]
+    c = 0.0625
+    nx, ny = int(math.ceil((rx + 0.4) * 2 / c)), int(math.ceil((ry + 0.4) * 2 / c))
+    lo = np.array([-nx * c / 2, -ny * c / 2, 0.0])
+    x = lo[0] + (np.arange(nx) + 0.5) * c
+    y = lo[1] + (np.arange(ny) + 0.5) * c
+    X, Y = np.meshgrid(x, y, indexing="ij")
+    ang = np.arctan2(Y / ry, X / rx)
+    lobes = 1.0 + 0.16 * np.sin(3 * ang + r.uniform(0, 6.3)) + 0.1 * np.sin(5 * ang + r.uniform(0, 6.3))
+    d = np.sqrt((X / rx) ** 2 + (Y / ry) ** 2) / lobes
+    nz = K.value_noise(X, Y, 0.35, 1010 + v, 2)
+    base = (d + (nz - 0.5) * 0.5) < 1.0
+    base &= r.random(base.shape) > 0.06 + 0.5 * np.clip(d - 0.7, 0, 1)            # holes, thinning to the rim
+    stray = (d < 1.5) & (d > 0.9) & (r.random(base.shape) < 0.07)                 # loose petals round it
+    top = base & ((d + (nz - 0.5) * 0.6) < 0.5) & (r.random(base.shape) < 0.75)
+    occ = np.zeros((nx, ny, 2), bool)
+    occ[..., 0] = base | stray
+    occ[..., 1] = top
+    _petal_grid(m, occ, lo, 1020 + v)
+    return m
+
+
+def build_petalscatter():
+    """SM_RD_PetalScatter: light petal litter over 4 x 4 m: single petals and a few tiny clumps, one layer (4 cm over
+    the ground). For between and around the piles, and under a single tree. No collision."""
+    m = K.Mesh("SM_RD_PetalScatter", seed=1030)
+    r = np.random.default_rng(1030)
+    c = 0.0625
+    n = 64
+    lo = np.array([-n * c / 2, -n * c / 2, 0.0])
+    occ = np.zeros((n, n, 1), bool)
+    X, Y = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+    d = np.hypot(X - n / 2, Y - n / 2) / (n / 2)
+    occ[..., 0] = r.random((n, n)) < 0.035 * np.clip(1.15 - d, 0, 1)
+    for _ in range(9):
+        i, j = r.integers(6, n - 6, 2)
+        for _ in range(int(r.integers(2, 6))):
+            occ[i + int(r.integers(-1, 2)), j + int(r.integers(-1, 2)), 0] = True
+    _petal_grid(m, occ, lo, 1031)
+    return m
+
+
+KINDS = {"SM_RD_PetalScatter": (build_petalscatter, "none")}
+for _v in range(3):
+    KINDS["SM_RD_PetalPile_%s" % "ABC"[_v]] = (lambda v=_v: build_petalpile(v), "none")
+
+
+def main(argv):
+    """rdtrees.py [name ...]: SourceArt/Redesign/Meshes/<name>.glb (+ .json); without names, all of KINDS."""
+    names = [a for a in argv if not a.startswith("--")] or sorted(KINDS)
+    for n in names:
+        m = KINDS[n][0]()
+        m.name = n
+        meta = m.export(collision=KINDS[n][1])
+        lo, hi = meta["bounds"]
+        print("%-24s %6d quads  %.2f x %.2f x %.2f m (z %.2f .. %.2f)%s" % (n, meta["quads"], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], lo[2], hi[2],
+                                                                          "  %d blockers" % meta["blockers"] if meta.get("blockers") else ""))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

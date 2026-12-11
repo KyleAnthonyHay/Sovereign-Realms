@@ -8,12 +8,14 @@ STEPS:
   textures   T_RD_blossom, T_RD_needles, T_RD_pinebark, T_RD_cherrybark -> /Game/Redesign/Textures
   materials  MI_RD_blossom, MI_RD_needles, MI_RD_pinebark, MI_RD_cherrybark: M_RD_Block's instances, from
              build_look.SLOTS (only these four: the others and M_RD_Block are left as they are)
-  meshes     SM_RD_Pine_A..C_Trunk/_Leaves and SM_RD_Blossom_A..C_Trunk/_Leaves, deleted and imported again as
+  meshes     SM_RD_Pine_A..C_Trunk/_Leaves and SM_RD_Blossom_A..C_Trunk/_Leaves (and the petal piles, SM_RD_PetalPile_A..C
+             and SM_RD_PetalScatter: no collision), deleted and imported again as
              build_look.import_mesh does (the crowns Nanite); the trunks then crisp Nanite with every triangle and a
              full fallback, as the performance pass made the pines' (Tools/ue59/enable_voxel_nanite.py). Same names:
              every level that places them takes the new ones. Their _Col blockers are unchanged (not imported).
   scene      a preview scene in the open level, which must be /Engine/Maps/Entry (never saved): the trees in a row
-             with the game's own broadleaf SM_Tree2_D / _C beside them, a sun, sky, fog and a fixed exposure
+             with the game's own broadleaf SM_Tree2_D / _C beside them, petal piles and NS_RD_PetalFall under and over
+             the blossoms, a sun, sky, fog and a fixed exposure
   clear      the preview scene's actors gone
   shot       one picture: SHOT=(path, (x, y, z, pitch, bearing, fov)) in metres, +Y north (as editor_shot.py)
 It never loads, saves or changes a map.
@@ -33,6 +35,7 @@ eal, eas, mel, sms = B["eal"], B["eas"], B["mel"], B["sms"]
 TEX, MAT, MESH, SRC = B["TEX"], B["MAT"], B["MESH"], B["SRC"]
 NEW_SLOTS = ("blossom", "needles", "pinebark", "cherrybark")
 TREES = ["SM_RD_%s_%s_%s" % (k, v, p) for k in ("Pine", "Blossom") for v in "ABC" for p in ("Trunk", "Leaves")]
+PILES = ["SM_RD_PetalPile_A", "SM_RD_PetalPile_B", "SM_RD_PetalPile_C", "SM_RD_PetalScatter"]      # (rdtrees.py; slot paint)
 TAG = "TreesPreview"
 
 
@@ -90,7 +93,7 @@ def meshes():
     clear()
     unreal.SystemLibrary.collect_garbage()
     only = globals().get("ONLY")
-    for name in TREES:
+    for name in TREES + PILES:
         if only and not name.startswith(tuple(only)):
             continue
         r = B["import_mesh"](os.path.join(SRC, "Meshes", name + ".glb"), MESH)
@@ -99,6 +102,11 @@ def meshes():
         sm, missing = r
         if name.endswith("_Trunk"):
             nanite_full(sm)
+        if name in PILES:                       # (walkable ground decor: no collision at all)
+            body = sm.get_editor_property("body_setup")
+            if body:
+                body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_SIMPLE_AS_COMPLEX)
+                eal.save_loaded_asset(sm, False)
         print("  %-24s %7d tris  nanite %s  slots %s%s  saved %s" % (name, sm.get_num_triangles(0), sm.get_editor_property("nanite_settings").enabled,
                                                                      [str(m.get_editor_property("material_slot_name")) for m in sm.get_editor_property("static_materials")],
                                                                      ("  MISSING " + ",".join(missing)) if missing else "", mtime(MESH + "/" + name)))
@@ -137,6 +145,13 @@ ROWS = globals().get("ROWS") or [
     ("/Game/Redesign/Meshes/SM_RD_Pine_C", 7.5, 30.5, 30.0, 1.0),
     ("/Game/Redesign/Meshes/SM_RD_Pine_B", 14.0, 29.5, 70.0, 1.0),
 ]
+# the petals under the blossom row (SM_RD_PetalPile_A..C, _Scatter), and one NS_RD_PetalFall over it
+PETAL_ROWS = globals().get("PETAL_ROWS") or [
+    ("/Game/Redesign/Meshes/SM_RD_PetalPile_B", -1.2, -1.6, 10.0, 1.0), ("/Game/Redesign/Meshes/SM_RD_PetalPile_A", 1.9, 1.2, 70.0, 1.0),
+    ("/Game/Redesign/Meshes/SM_RD_PetalScatter", 0.5, -0.5, 0.0, 1.0), ("/Game/Redesign/Meshes/SM_RD_PetalPile_C", 11.0, -2.4, 25.0, 1.0),
+    ("/Game/Redesign/Meshes/SM_RD_PetalScatter", 9.0, 1.5, 90.0, 1.0), ("/Game/Redesign/Meshes/SM_RD_PetalPile_A", 13.5, 1.5, 200.0, 0.9),
+    ("/Game/Redesign/Meshes/SM_RD_PetalPile_B", 18.5, -2.0, 120.0, 0.8), ("/Game/Redesign/Meshes/SM_RD_PetalScatter", 4.6, -3.2, 45.0, 1.0)]
+PETAL_FX = globals().get("PETAL_FX") or [(6.0, 0.0, 6.0, (2600.0, 900.0, 800.0))]
 LIGHT = dict(sun_pitch=-38.0, sun_bearing=210.0, sun_lux=7.5, sun_col=(1.0, 0.93, 0.84), sky=1.0, ev100=12.2)
 LIGHT.update(globals().get("LIGHT_OVER") or {})
 
@@ -177,6 +192,16 @@ def scene():
     s.set_editor_property("override_auto_exposure_apply_physical_camera_exposure", True)
     s.set_editor_property("auto_exposure_apply_physical_camera_exposure", False)
     pp.set_editor_property("settings", s)
+    for (path, x, y, yaw, s) in PETAL_ROWS:
+        place(path, x, y, yaw, s)
+    for (x, y, rate, size) in PETAL_FX:
+        ns = eal.load_asset("/Game/Redesign/FX/NS_RD_PetalFall")
+        if ns:
+            a = eas.spawn_actor_from_object(ns, vec(x, y, 0.0), unreal.Rotator(0, 0, 0))
+            a.tags = [unreal.Name(TAG)]
+            c = a.get_component_by_class(unreal.NiagaraComponent)
+            c.set_variable_float("SpawnRate", rate)
+            c.set_variable_vec3("VolumeSize", unreal.Vector(*size))
     print("scene: %d trees, sun %s" % (len(ROWS), LIGHT))
 
 
