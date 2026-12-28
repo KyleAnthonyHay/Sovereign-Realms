@@ -182,3 +182,11 @@ test('the Catapult Tower winds its arm down for 1.5 s before each throw: a shot 
   // the mark taken away while it winds: the arm is let up again
   run(7); assert.ok(b.wind > 0); w.aimBuilding(b, null); run(0.1); assert.equal(b.wind, 0); assert.equal(n, 2)
 })
+
+test('the practice dummies of a Barracks stand in its yard, and only once it is built', async () => {
+  const { dummiesOf, DUMMY } = await import('../src/sim/dummies.ts')
+  const g = start(), b = raise(g, 'barracks'), at = dummiesOf(b)
+  assert.equal(at.length, 6); assert.ok(DUMMY.blade > DUMMY.bash)
+  for (let i = 0; i < 6; i += 2) assert.ok(g.w.gapTo(b, at[i], at[i + 1]) <= 0, 'inside its yard')
+  b.done = false; assert.equal(dummiesOf(b).length, 0)
+})

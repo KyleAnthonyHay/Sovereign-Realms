@@ -84,7 +84,7 @@ export interface Realm {
   dealt: number
 }
 export type Event =
-  | { e: 'hit' | 'swing' | 'bow' | 'death' | 'arrowHit' | 'arrowWood' | 'boom' | 'catapult' | 'winding' | 'collapse' | 'hammer' | 'step' | 'hitBuilding'; x: number; y: number; z: number; team?: number; id?: number; kind?: string }
+  | { e: 'hit' | 'swing' | 'bow' | 'death' | 'arrowHit' | 'arrowWood' | 'boom' | 'blow' | 'catapult' | 'winding' | 'collapse' | 'hammer' | 'step' | 'hitBuilding'; x: number; y: number; z: number; team?: number; id?: number; kind?: string }
   | { e: 'pay'; team: number; gold: number; food: number; x: number; y: number; z: number }
   | { e: 'built' | 'levelled' | 'placed' | 'removed' | 'lostBuilding' | 'turned'; team: number; b: Building }
   | { e: 'trained'; team: number; kind: UnitKind; u: Unit } | { e: 'attacked'; team: number; x: number; y: number; what: string; b?: number }

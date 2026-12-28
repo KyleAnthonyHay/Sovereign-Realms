@@ -58,6 +58,8 @@ export class Life {
   private puffAt = 0
   private patches = 0
   private near: Patch[] = []
+  /** practice dummies knocked: rocking on the foot until they settle (rows = their building's props, i = which) */
+  private rocks: { rows: Float32Array; i: number; ax: number; az: number; t: number; deg: number; T: number; fall: number; beat: number }[] = []
   constructor(models: Models, map: GameMap, scenery: Scenery, fx: Fx, lamps: Lamps, day: Day, feet: number[][], scene: THREE.Scene) {
     this.models = models; this.map = map; this.scenery = scenery; this.fx = fx; this.lamps = lamps; this.day = day; this.feet = feet
     this.loose = new Loose(models, scene)
@@ -85,6 +87,7 @@ export class Life {
   update(world: World, eye: Eye, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum) {
     const f = eye.focus, R = eye.span * 1.2, fx = this.fx, L = this.loose, team = ME.team, see = world.sight[team], fog = G.uSightOn.value > 0.5, cp = cam.position
     this.clock += dt; this.eyeX = cp.x; this.eyeZ = cp.z
+    for (let i = this.rocks.length - 1; i >= 0; i--) if ((this.rocks[i].t += dt) > this.rocks[i].T) this.rocks.splice(i, 1)
     for (const m of this.feet) if (Math.hypot(m[0] - f.x, m[2] - f.z) < R + 30 && (!fog || world.explored[team][world.seeCell(m[0], -m[2])])) fx.mist(m, dt)
     const puff = this.clock - this.puffAt > 0.35; if (puff) this.puffAt = this.clock
     if (puff) for (const s of this.stacks) if (Math.hypot(s[0] - cp.x, s[2] - cp.z) < 300 && (!fog || world.explored[team][world.seeCell(s[0], -s[2])])) fx.smoke(s[0], s[1], s[2])
@@ -124,6 +127,7 @@ export class Life {
       const kind = rows[i + 5]; if (!kind && !wheat) continue
       const name = PROP_MODELS[kind]
       L.put(name, kind ? M.level(name, d) : lw, rows[i], rows[i + 1], rows[i + 2], rows[i + 3], rows[i + 4])
+      if (kind === 4 && this.rocks.length && !T) for (const r of this.rocks) if (r.rows === rows && r.i === i) L.tipped(r.ax, r.az, r.deg * RAD * Math.exp(-r.fall * r.t) * Math.cos(r.t * r.beat - 0.6))
       if (!kind) L.look(1, 0, sway)
       if (!T) continue
       const u = clamp((t - (k % 5) * 0.09) / (T - 0.36), 0, 1)
@@ -194,6 +198,24 @@ export class Life {
     }
   }
 
+  /** a blade (24 degrees, VLSwordFx::HitDummy), a bow's swipe (7, VLArrow.cpp BashDummy) or an arrow knocks the practice dummies
+   *  within `reach` before him (fx, fy: the way he faces on the map; `dot`: how far to the side still counts). True if one was struck. */
+  knock(world: World, x: number, y: number, fx: number, fy: number, reach: number, deg: number, dot: number) {
+    let any = false
+    for (const b of houses(world)) {
+      if (!b.done || Math.abs(b.cx - x) > 25 || Math.abs(b.cy - y) > 25) continue
+      const rows = this.propsOf(b); if (!rows) continue
+      for (let i = 0; i < rows.length; i += 6) {
+        if (rows[i + 5] !== 4) continue
+        const dx = rows[i] - x, dy = -rows[i + 2] - y, d = Math.hypot(dx, dy)
+        if (d > reach || (d > 0.3 && (dx * fx + dy * fy) / d < dot)) continue
+        const l = Math.hypot(fx, fy) || 1, sword = deg > 10
+        let r = this.rocks.find((q) => q.rows === rows && q.i === i); if (!r) this.rocks.push((r = { rows, i, ax: 0, az: 0, t: 0, deg, T: 0, fall: 0, beat: 0 }))
+        r.ax = d > 0.3 ? dx / d : fx / l; r.az = d > 0.3 ? -dy / d : -fy / l; r.t = 0; r.deg = deg; r.T = sword ? 2.5 : 1.3; r.fall = sword ? 3.2 : 4; r.beat = sword ? 13 : 15; any = true
+      }
+    }
+    return any
+  }
   /** a blow on a wall: stone or wood by what it is */
   struck(world: World, x: number, y: number, z: number) {
     const b = this.house(world, x, y, 2.2), c = b && stone(b.model) ? STONE : WOOD
@@ -213,6 +235,7 @@ export class Life {
       const h = m.stand(x, y), c: C3 = h < 2.2 ? [0.78, 0.72, 0.55] : h > 34 ? [0.6, 0.6, 0.6] : [0.56, 0.5, 0.36]       // sand by the sea, stone on the heights, earth between
       fx.chips(x, z + 0.4, -y, 39, [c[0] * 0.7, c[1] * 0.66, c[2] * 0.6], 6.5, 0.24); fx.dust(x, z + 0.3, -y, 16, 2.4, c, 0.5 * night, 2.2); fx.ring(x, z + 0.25, -y, 14, 6.5, c)
     }
+    this.knock(world, x, y, 0, 0, 4, 24, -2)      // (VLCatapult.cpp: the dummies within its splash rock)
     // the fireball, the fire it leaves five seconds, and the dust that hangs after
     fx.fireball(x, z + 0.6, -y)
     this.embers.push({ x, y: z + 0.1, z: -y, t: 0, T: 5, s: 1.5, seed: rnd() })
