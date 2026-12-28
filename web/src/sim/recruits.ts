@@ -29,7 +29,7 @@ const facing = (b: Building) => { let a = b.yaw - Math.PI / 2; while (a < -Math.
 
 export function recruit(w: World, b: Building, u: Unit) {
   const P = w.platoons, fits = u.kind !== 'spy' && u.kind !== 'builder', n = fits && b.feed && b.feed <= 6 ? b.feed : fits && !u.r.siege ? P.flagFor(u.team) : 0
-  const go = (x: number, y: number, face?: number) => w.give(u, { t: 'move', x, y, f: w.fieldTo(x, y, w.regionOf(u), w.hops(u)), face, walk: true })
+  const go = (x: number, y: number, face?: number) => w.give(u, { t: 'move', x, y, f: w.wayTo(u, x, y), face, walk: true })
   if (n) {
     const was = P.members(u.team, n)
     P.join([u], n)

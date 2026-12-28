@@ -178,8 +178,8 @@ function _growBucket(bi: number): Int32Array {
   return (_buckets[bi] = next)
 }
 
-/** distances in tenths of a metre from every cell to the goals, over open ground (Dial's buckets); hops: for men on foot, who jump ledges */
-export function distances(g: NavGrid, goals: ArrayLike<number>, until?: ArrayLike<number>, reuse?: Uint16Array, hops = false): Uint16Array {
+/** distances in tenths of a metre from every cell to the goals, over open ground (Dial's buckets); hops: for men on foot, who jump ledges; most: no farther than this */
+export function distances(g: NavGrid, goals: ArrayLike<number>, until?: ArrayLike<number>, reuse?: Uint16Array, hops = false, most = FAR - RING): Uint16Array {
   const { n, conn, slow, solid, hop } = g, N = n * n, dist = reuse && reuse.length === N ? reuse.fill(FAR) : new Uint16Array(N).fill(FAR)
   const buckets = _buckets, lens = _lens
   lens.fill(0)
@@ -196,7 +196,7 @@ export function distances(g: NavGrid, goals: ArrayLike<number>, until?: ArrayLik
     }
   }
   const s1 = n, s3 = -n, s4 = n + 1, s5 = n - 1, s6 = -n - 1, s7 = -n + 1
-  let stop = FAR - RING
+  let stop = Math.min(most, FAR - RING)
   for (let D = 0; live > 0 && D < stop; D++) {
     const bi = D & RM
     if (!lens[bi]) continue

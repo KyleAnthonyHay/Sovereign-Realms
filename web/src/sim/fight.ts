@@ -289,7 +289,7 @@ export class Fight {
     const w = this.w, c = w.command
     if (u.aside || c.standing(u) || w.time - u.homeAt < 3) return
     const d = hyp(u.homeX - u.x, u.homeY - u.y), sits = u.stance === 'hold'
-    if (d > (sits ? (u.r.siege ? 3 : 1.5) : u.stance === 'defensive' || u.back ? 6 : LEASH + 3)) { u.homeAt = w.time; w.give(u, { t: 'move', x: u.homeX, y: u.homeY, f: w.fieldTo(u.homeX, u.homeY, w.regionOf(u), w.hops(u)), walk: true, home: true }) }
+    if (d > (sits ? (u.r.siege ? 3 : 1.5) : u.stance === 'defensive' || u.back ? 6 : LEASH + 3)) { u.homeAt = w.time; w.give(u, { t: 'move', x: u.homeX, y: u.homeY, f: w.wayTo(u, u.homeX, u.homeY), walk: true, home: true }) }
     u.back = false
   }
   /** could not get to that one: he is left alone for a while */

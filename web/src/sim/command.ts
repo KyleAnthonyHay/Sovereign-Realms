@@ -387,7 +387,7 @@ export class Command {
     let raw = slots(all, lead ? lead.x : cx, lead ? lead.y : cy, shape, face)
     if (lead) { const p = raw[all.indexOf(lead)], dx = lead.x - p[0], dy = lead.y - p[1]; raw = raw.map(([x, y]) => [x + dx, y + dy]); cx = lead.x; cy = lead.y }
     const S = w.fit(all, raw, cx, cy).slice(0, free.length)
-    free.forEach((u, i) => { if (u !== lead && hyp(u.x - S[i][0], u.y - S[i][1]) > 0.35) w.give(u, { t: 'move', x: S[i][0], y: S[i][1], f: w.fieldTo(S[i][0], S[i][1], w.regionOf(u), w.hops(u)), face, walk: true }) })
+    free.forEach((u, i) => { if (u !== lead && hyp(u.x - S[i][0], u.y - S[i][1]) > 0.35) w.give(u, { t: 'move', x: S[i][0], y: S[i][1], f: w.wayTo(u, S[i][0], S[i][1]), face, walk: true }) })
     this.keep(free, cx, cy, shape, face); this.holds[this.holds.length - 1].at = S
   }
   /** back into their places once their fight is over */
@@ -407,7 +407,7 @@ export class Command {
       if (w.time - h.quiet < 6 && us.some((u) => !w.meek(u) && w.fight.pick(u, u.r.ranged && u.stance === 'hold' ? u.r.reach : u.r.acquire))) continue
       if (h.won) { h.x = 0; h.y = 0; for (const u of us) { h.x += u.x / us.length; h.y += u.y / us.length } }
       if (h.gap || h.won) h.at = w.fit(us, slots(us, h.x, h.y, h.shape, h.face), h.x, h.y)
-      this.own(() => us.forEach((u, k) => { const [x, y] = h.at[k], d = hyp(u.x - x, u.y - y); if (d > 0.9) w.give(u, { t: 'amove', x, y, f: w.fieldTo(x, y, w.regionOf(u), w.hops(u)), face: h.face, walk: d <= 30 }) }))
+      this.own(() => us.forEach((u, k) => { const [x, y] = h.at[k], d = hyp(u.x - x, u.y - y); if (d > 0.9) w.give(u, { t: 'amove', x, y, f: w.wayTo(u, x, y), face: h.face, walk: d <= 30 }) }))
       h.gap = h.won = false; h.quiet = -1; h.done = w.time; h.tries++
     }
   }
@@ -492,7 +492,7 @@ export class Command {
       }
       const px = g.round ? X + g.ox : g.ox, py = g.round ? Y + g.oy : g.oy
       u.homeX = px; u.homeY = py
-      if ((!g.sent && u.order.t === 'idle' && hyp(u.x - px, u.y - py) > 1.2) || (g.round && hyp(X - g.fx, Y - g.fy) > 1.8)) { this.own(() => w.give(u, { t: 'amove', x: px, y: py, f: w.fieldTo(px, py, w.regionOf(u), w.hops(u)), walk: hyp(u.x - px, u.y - py) <= 9 })); g.sent = true; g.fx = X; g.fy = Y }
+      if ((!g.sent && u.order.t === 'idle' && hyp(u.x - px, u.y - py) > 1.2) || (g.round && hyp(X - g.fx, Y - g.fy) > 1.8)) { this.own(() => w.give(u, { t: 'amove', x: px, y: py, f: w.wayTo(u, px, py), walk: hyp(u.x - px, u.y - py) <= 9 })); g.sent = true; g.fx = X; g.fy = Y }
     }
   }
 
@@ -612,7 +612,7 @@ export class Command {
       if (want && now >= f.plan) {
         f.sx = tx; f.sy = ty; f.sent = true; f.sentAt = now; f.plan = now + 0.9 + w.random() * 0.4
         const run = b.moving ? speed > L.r.walk + 0.4 || d > 9 + b.look : d > 6
-        this.own(() => w.give(u, { t: 'amove', x: tx, y: ty, f: w.fieldTo(tx, ty, w.regionOf(u), w.hops(u)), walk: !run }))
+        this.own(() => w.give(u, { t: 'amove', x: tx, y: ty, f: w.wayTo(u, tx, ty), walk: !run }))
       }
       if (u.order.t === 'amove' && f.sent) {
         const fast = w.runOf(u)

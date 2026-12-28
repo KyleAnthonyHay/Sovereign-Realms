@@ -174,8 +174,8 @@ export class Platoons {
         if (bd <= NEAR) continue
         const k = bd > FAR ? FAR / bd : 1, x = u.x + (to.x - u.x) * k, y = u.y + (to.y - u.y) * k
         b.at = w.time; b.sent = true; b.x = u.x; b.y = u.y
-        w.give(u, { t: 'amove', x, y, f: w.fieldTo(x, y, w.regionOf(u), w.hops(u)) })
-      } else if (u !== A && hyp(u.x - A.x, u.y - A.y) > APART) { b.at = w.time; w.give(u, { t: 'move', x: A.x, y: A.y, f: w.fieldTo(A.x, A.y, w.regionOf(u), w.hops(u)), walk: true }) }
+        w.give(u, { t: 'amove', x, y, f: w.wayTo(u, x, y) })
+      } else if (u !== A && hyp(u.x - A.x, u.y - A.y) > APART) { b.at = w.time; w.give(u, { t: 'move', x: A.x, y: A.y, f: w.wayTo(u, A.x, A.y), walk: true }) }
     }
   }
   sum(f: (x: number) => void) {

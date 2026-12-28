@@ -21,7 +21,7 @@ export type Order =
   | { t: 'build'; id: number } | { t: 'board'; id: number; plank: number; raid: boolean }
   | { t: 'mount'; id: number } | { t: 'pray' } | { t: 'fell'; i: number }
 /** hops: for men on foot, who jump low ledges */
-export interface Field { key: string; goals: number[]; dist: Uint16Array | null; version: number; used: number; hops: boolean }
+export interface Field { key: string; goals: number[]; dist: Uint16Array | null; version: number; used: number; hops: boolean; near?: boolean }
 
 /** seconds a player's archer takes to reach for an arrow, nock it and draw */
 export const drawOf = (k: UnitKind) => (k === 'longbowman' ? 1.14 : 0.86)
@@ -198,18 +198,18 @@ export class World {
   }
 
   /** the way to a set of cells: shared by all who ask for the same; null until it is worked out */
-  field(key: string, goals: number[], hops = false): Field {
+  field(key: string, goals: number[], hops = false, near = false): Field {
     let f = this.fields.get(key)
     if (f && f.version === this.navVersion) { f.used = this.tick; return f }
     const old = f?.dist ?? null
-    f = { key, goals, dist: old, version: this.navVersion, used: this.tick, hops }
+    f = { key, goals, dist: old, version: this.navVersion, used: this.tick, hops, near }
     this.fields.set(key, f); this.pending.push(f)
     return f
   }
   private solveFields() {
     // one or two a step: each is some ten milliseconds of the whole map
     let n = 0
-    while (this.pending.length && n < 1) { const f = this.pending.shift()!; if (this.fields.get(f.key) !== f) continue; f.dist = distances(this.nav, f.goals, undefined, undefined, f.hops); n++ }
+    while (this.pending.length && n < 1) { const f = this.pending.shift()!; if (this.fields.get(f.key) !== f) continue; f.dist = distances(this.nav, f.goals, undefined, undefined, f.hops, f.near ? 1000 : undefined); n++ }
     if (this.tick % 40 === 0 && this.fields.size > 20) { const all = [...this.fields.values()].sort((a, b) => a.used - b.used); for (const f of all.slice(0, this.fields.size - 20)) if (f.dist && this.tick - f.used > 60) this.fields.delete(f.key) }
   }
   regionOf(u: Unit) { const n = this.nav; return n.region[n.near(u.x, u.y)] || this.region }
@@ -218,15 +218,17 @@ export class World {
   /** can one who jumps get from the one ground to the other */
   joined(a: number, b: number) { return a === b || this.nav.foot[a] === this.nav.foot[b] }
   /** share: goals so many metres apart are one (for those who run after a man) */
-  fieldTo(x: number, y: number, region = this.region, hops = true, share = 3) {
+  fieldTo(x: number, y: number, region = this.region, hops = true, share = 3, near = false) {
     let k = this.nav.near(x, y, region)
     if (hops) { const c = this.nav.cell(x, y); if (this.nav.free(c) && this.joined(this.nav.region[c], region)) k = c }
     if (k < 0) k = this.nav.near(x, y)
     // (goals a few metres apart share a way)
     const q = this.nav.near(Math.round(this.nav.cx(k) / share) * share + 0.5, Math.round(this.nav.cy(k) / share) * share + 0.5, this.nav.region[k], share)
     const g = q >= 0 && this.nav.clear(this.nav.cx(q), this.nav.cy(q), this.nav.cx(k), this.nav.cy(k)) ? q : k
-    return this.field((hops ? 'h' : 'p') + g, [g], hops)
+    return this.field((near ? 'n' : '') + (hops ? 'h' : 'p') + g, [g], hops, near)
   }
+  /** his way there; to a place near by only the ground round it is worked out, not the whole map */
+  wayTo(u: Unit, x: number, y: number, share = 3) { return this.fieldTo(x, y, this.regionOf(u), this.hops(u), share, hyp(x - u.x, y - u.y) < 45) }
   private fieldToBuilding(b: Building, hops = true) {
     const goals: number[] = [], n = this.nav, seen = new Set<number>()
     const key = (hops ? 'j' : 'b') + b.id
@@ -886,8 +888,10 @@ export class World {
     const n = this.nav, k = n.cell(u.x, u.y)
     if (hyp(tx - u.x, ty - u.y) < 60 && n.clear(u.x, u.y, tx, ty)) return [tx, ty]
     if (!f) return [tx, ty]
-    if (f.version !== this.navVersion) f = this.field(f.key, f.goals, f.hops)
+    if (f.version !== this.navVersion) f = this.field(f.key, f.goals, f.hops, f.near)
     if (!f.dist) return null
+    // (a long way round to a place near by: over the whole map after all)
+    if (f.near && f.dist[k] === FAR && !n.solid[k]) { f = this.field(f.key.slice(1), f.goals, f.hops); if (!f.dist) return null }
     if (this.tick - u.wayAt < 6 && hyp(u.wx - u.x, u.wy - u.y) > 0.8) return [u.wx, u.wy]
     // down the slope of the distances, and as far along it as he can see
     const d = f.dist, step = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1]
@@ -1000,7 +1004,7 @@ export class World {
     if (ok || u.swing >= 0 || d < 8) u.aimYaw = b?.kind === 'mine' ? atan2(b.hy - u.y, b.hx - u.x) : atan2(fy - u.y, fx - u.x)
     if (u.swing >= 0) return G          // (mid-blow he stands)
     const strike = () => { if (u.cool <= 0) { u.swing = 0; u.struck = false; u.tries = 0 } u.tryAt = this.time; u.tryX = u.x; u.tryY = u.y }
-    const route = () => this.head(u, this.follow(u, hull ? this.fieldTo(fx, fy, this.region, this.hops(u)) : b ? this.fieldToBuilding(b, this.hops(u)) : this.nav.clear(u.x, u.y, fx, fy) ? null : this.fieldTo(fx, fy, this.regionOf(u), this.hops(u), d > 18 ? 9 : 3), fx, fy), r.run)
+    const route = () => this.head(u, this.follow(u, hull ? this.fieldTo(fx, fy, this.region, this.hops(u)) : b ? this.fieldToBuilding(b, this.hops(u)) : this.nav.clear(u.x, u.y, fx, fy) ? null : this.wayTo(u, fx, fy, d > 18 ? 9 : 3), fx, fy), r.run)
     if (r.ranged) {
       // she comes nine tenths of her reach near, and stands
       if (u.stance === 'hold' && !(u.order.t === 'attack' && u.order.id === foe.id)) u.closing = false
