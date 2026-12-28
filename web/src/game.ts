@@ -845,6 +845,9 @@ export class Game {
   private ground3d(dt: number) {
     const M = this.marks, w = this.world
     M.clear()
+    // the ground under a building to be: every plate that will not do is red; two rows round it fainter
+    if (this.placing?.on) for (const q of this.placing.plates) M.plate(q.x, q.y, q.z + 0.03, 1, q.foot ? (q.ok ? [0.35, 1, 0.45] : [1, 0.25, 0.18]) : q.ok ? [0.95, 0.97, 0.9] : [1, 0.25, 0.18], q.foot ? (q.ok ? (this.placing.why ? 0.24 : 0.32) : 0.62) : q.ok ? 0.13 : 0.32)
+    if (this.sites.pointed) { const p = this.sites.pointed; M.ring(p.k.x, p.k.y, p.z + 0.05, p.r, [1, 0.8, 0.3], 0.9, 0, 0.16) }
     for (const u of this.sel) M.ring(u.x, u.y, u.z + u.jump * 0, (u.on ? MOUNT.radius * 1.5 : u.r.r) * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
     if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) M.ring(this.hover.x, this.hover.y, this.hover.z, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
     for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) M.ring(t.x, t.y, t.z, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
