@@ -146,7 +146,7 @@ export class Lead {
   }
   private undraft() { const g = this.g; g.mode = null; g.draft = []; if (this.drafted) g.sel = []; this.drafted = false }
   /** Enter: the patrol starts, and those on it are let go */
-  start() { const g = this.g, us = g.sel; g.startPatrol(); if (!g.mode) { for (const u of us) this.planned.add(u); g.sel = []; this.drafted = false } }
+  start() { const g = this.g, us = g.sel; g.startPatrol(); if (!g.mode) { for (const u of us) this.planned.add(u); this.orderAt = performance.now() - PAIR; g.sel = []; this.drafted = false } }
 
   // ---------------------------------------------------------------- whom he commands
   private chosen(k: Unit) { return this.g.sel.filter((u) => u !== k && !u.dead) }
