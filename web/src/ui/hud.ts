@@ -7,6 +7,7 @@ import { BUILDABLE, BUILDINGS, RULES, SINGLE, TROOPS, farmLimit, type BuildingKi
 import { FLEET, SHIPS, SHIP_KINDS } from '../core/ships.ts'
 import type { Harbour, Ship } from '../sim/fleet.ts'
 import type { Building, Unit } from '../sim/world.ts'
+import { DevPanel } from './dev.ts'
 import { I, clock, h, icon, portrait, set } from './dom.ts'
 
 const GROUP_TABS = ['Economy', 'Military', 'Defence'] as const
@@ -33,6 +34,7 @@ export class Hud {
   private tab: HTMLElement; private build = h('div.build.panel'); private sel = h('div.sel.panel'); private groups = h('div.groups.panel')
   private hero = h('div.heroc.panel'); private heroHelp = h('div.heroh.panel'); private cross = h('div.cross')
   private fps = h('div.fps'); private corner: HTMLElement; private wait = h('div.hint.panel', { style: 'top:120px;bottom:auto' }, 'Waiting for the other players')
+  private dev: DevPanel | null = null
   private group: (typeof GROUP_TABS)[number] = 'Economy'
   private keys = { sel: '', build: '', groups: '', alerts: '' }
   private live: (() => void)[] = []
@@ -55,7 +57,7 @@ export class Hud {
     this.map.onpointermove = (e) => { if (e.buttons & 1) { const p = spot(e); g.eye.go(p.x, p.y) } }
     this.map.oncontextmenu = (e) => e.preventDefault()
     this.tab = h('button.tab.panel', { onclick: () => { g.buildOpen = !g.buildOpen; g.sound.play('click', 0.4) } }, h('kbd', null, 'B'), icon(I.hammer, 48), 'Build')
-    this.root.append(this.bar, this.corner, this.alerts, this.hint, this.wait, map, this.tab, this.build, this.sel, this.groups, this.hero, this.heroHelp, this.cross, this.tip, this.fps)
+    this.root.append(this.bar, this.corner, this.alerts, this.hint, this.wait, map, this.tab, this.build, this.sel, this.groups, this.hero, this.heroHelp, this.cross, this.tip, this.fps); this.dev = g.link.online ? null : new DevPanel(g); if (this.dev) { this.root.append(this.dev.root); show(this.dev.root, false) }
     for (const e of this.root.children) if (!['alerts', 'hint', 'tip', 'fps', 'cross', 'heroh'].some((c) => e.classList.contains(c))) (e as HTMLElement).style.pointerEvents = 'auto'
     g.onBuildKey = (n) => { const k = BUILDABLE.filter((b) => BUILDINGS[b].group === this.group)[n - 1]; if (k) this.pick(k) }
   }
@@ -81,6 +83,7 @@ export class Hud {
     if (now - this.at < 90) return
     this.at = now
     this.topbar(); this.news(now); this.hints(); this.builds(); this.chosen(); this.platoons(); this.heroes()
+    if (this.dev) { show(this.dev.root, g.dev && !g.hero); if (g.dev) this.dev.update() }
     if (now - this.mapAt > 180) { this.mapAt = now; this.drawMap() }
     show(this.wait, g.stalled > 0 && now - g.stalled > 700)
     show(this.fps, this.showFps); if (this.showFps) { const i = g.view.gl.info.render; set(this.fps, `${this.fr.v.toFixed(0)} fps  ${(i.triangles / 1e6).toFixed(2)} M triangles  ${i.calls} draws${g.link.online ? `  ${((g.link as unknown as { ping: number }).ping).toFixed(0)} ms` : ''}`) }

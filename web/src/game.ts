@@ -8,17 +8,19 @@ import { SHIPS, type ShipKind } from './core/ships.ts'
 import { Eye, type Who } from './input/camera.ts'
 import { HIP } from './render/troops.ts'
 import { Marks } from './render/marks.ts'
-import type { Link, Setup } from './net/link.ts'
+import { RULES_AGE, type Kept } from './core/saves.ts'
+import { Solo, type Link, type Setup } from './net/link.ts'
 import { Orders, sum, type Cmd } from './net/orders.ts'
 import type { View } from './render/view.ts'
 import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
 import { MOUNT } from './sim/mounts.ts'
+import { clock } from './ui/dom.ts'
 import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
-export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; lens: 'wide' | 'medium' }
+export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium' }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
@@ -97,10 +99,16 @@ export class Game {
   private marching = 0
   private legs = 0                          // points laid of the patrol under way
 
-  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup) {
+  /** a kept battle that is being run again: what to put back when it is there, and how far it is */
+  back: Kept | null = null
+  get backAt() { const l = this.link; return this.back ? 1 - l.behind / Math.max(1, this.back.steps) : 1 }
+  onBack: (same: boolean) => void = () => {}
+
+  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null) {
+    this.back = back
     this.view = view; this.sound = sound; this.set = set
     this.link = link; this.setup = setup; this.team = ME.team = setup.players.find((p) => p.id === setup.you)?.side ?? 0
-    this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees, crowns: view.scenery.crowns }); this.orders = new Orders(this.world)
+    this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees, crowns: view.scenery.crowns }); this.orders = new Orders(this.world); this.orders.dev = !link.online
     // (a side with no players is led by the commander)
     this.ais = [0, 1].filter((t) => !setup.players.some((p) => p.side === t)).map((t) => new Commander(this.world, t))
     this.eye = new Eye(a.map); this.marks = (view.marks ??= new Marks(view.scene, a.map))
@@ -497,6 +505,8 @@ export class Game {
     if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode) { this.mode = null; this.draft = [] } else if (this.cmd) this.cmd = false; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port)) this.chooseBuilding(null); else this.onPause(); return }
     if (e.repeat) return
     this.keys.add(c); this.downAt.set(c, performance.now())
+    if (c === 'F10' && !this.link.online) { this.dev = !this.dev; this.sound.play('click', 0.4); return }
+    if (c === 'F8' && !this.link.online) { const us = this.sel.length ? this.sel : this.hero && this.lead ? [this.lead] : []; if (us.length) this.do({ c: 'dev', k: 'unstick', u: ids(us) }); return }
     if (c === 'Tab') { this.heroMode(!this.hero); return }
     if (c === 'Enter' || c === 'NumpadEnter') { if (this.mode === 'patrol' && this.sel.length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
     if (this.hero) { this.heroKey(e); return }
@@ -648,6 +658,23 @@ export class Game {
     if (this.link.online && w.tick % 100 === 0) this.link.check(w.tick, sum(w))
     if (heard) this.hear(); if (this.hero && this.keys.has('hit')) this.struckAt = performance.now()
   }
+  /** this battle, to be kept: null in a room, or once it is over */
+  kept(id: string): Kept | null {
+    const w = this.world, l = this.link, e = this.eye, ps = this.mine.filter((u) => u.platoon).map((u) => [u.id, u.platoon] as [number, number])
+    if (!(l instanceof Solo) || this.back || w.over >= 0 || w.tick < 100) return null
+    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: ps, forms: [...this.forms], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, about: `Castle level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
+  }
+  /** the kept battle has caught up: what only the screen knows is put back */
+  private isBack(b: Kept) {
+    const w = this.world, same = sum(w) === b.sum
+    this.back = null; this.acc = 0; w.events.length = 0; this.view.changed(w)
+    for (const [id, n] of b.platoons) { const u = w.unit(id); if (u) u.platoon = n }
+    for (const [n, s] of b.forms) this.forms.set(n, s as Shape)
+    for (const [id, n] of b.fleets) this.fleets.set(id, n)
+    this.view.shift = b.shift; this.eye.go(b.eye[0], b.eye[1], true, b.eye[2]); this.eye.face(b.eye[3])
+    const held = [...this.orders.hands.keys()]; if (held.length) this.do({ c: 'free', u: held })
+    this.onBack(same)
+  }
   private get w() { return this.world }
   frame(dt: number) {
     const w = this.world
@@ -655,6 +682,7 @@ export class Game {
       const link = this.link, late = link.behind, now = performance.now()
       if (this.hero) { const k = this.lead; if (!k || (this.first && k.id !== this.led)) this.heroMode(false); else if (w.tick !== this.told) { this.told = w.tick; this.steerHero(k) } }
       // (a player who fell behind, or came back, runs the missed steps as fast as his machine can)
+      if (this.back) { const b = this.back; while (link.behind && performance.now() - now < 60) this.step(link.next()!, false); w.events.length = 0; if (!link.behind) this.isBack(b); this.view.changed(w); this.eye.update(dt, innerWidth / innerHeight, null); return }
       if (late > 25) { while (link.behind > 2 && performance.now() - now < 40) this.step(link.next()!, false); w.events.length = 0; this.view.changed(w) }
       this.acc = Math.min(this.acc + dt * this.speed * (late > 2 ? 1 + Math.min(1, (late - 2) * 0.12) : 1), 0.3)
       while (this.acc >= DT) { const g = link.next(); if (!g) { this.acc = DT; this.stalled ||= now; break } this.stalled = 0; this.acc -= DT; this.step(g, true) }
@@ -669,6 +697,7 @@ export class Game {
     if ((this.mode === 'patrol' || this.mode === 'guard') && !this.sel.length && !this.ships.length) this.mode = null
     if (this.mineAt >= 0) { const b = w.buildings.find((q) => q.mine === this.mineAt); if (b) { this.mineAt = -1; if (b.team === this.team) this.bld = b } }
     const k = this.acc / DT, king = this.hero ? this.lead : null
+    this.view.noon = !this.set.night
     this.eye.lens = this.set.lens === 'medium' ? 56 : 70; this.eye.running = !!king && king.jump <= 0 && Math.hypot(king.vx, king.vy) > (king.r.walk + king.r.run) / 2
     this.eye.blocked = king && !this.first ? this.view.scenery.cameraObstacles(w, king.x, king.y) : undefined
     // his blade goes back into its sheath a while after the last blow
@@ -688,6 +717,8 @@ export class Game {
     this.paint(k, dt)
     if (this.view.frames % 20 === 0) this.voices()
   }
+  /** the DEV panel is up (F10) */
+  dev = false
   private behind = 0; private peeping = false; private drawnByHand = false
   /** where his eyes are and how far back the camera hangs: on foot, in the saddle, in the air, aboard */
   private whose(u: Unit, k: number): Who {
@@ -780,14 +811,14 @@ export class Game {
     let sea = 0, riv = 0
     for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283, r = i & 1 ? 14 : 38, W = m.water(x + Math.cos(a) * r, y + Math.sin(a) * r); if (W > -50) { if (W < 0.2) sea += 1 / 6; else riv += 1 / 5 } }
     this.sound.level('coast', Math.min(1, sea) * 0.55 * near); this.sound.level('river', Math.min(1, riv) * 0.6 * near)
-    this.sound.level('wind', Math.min(0.5, e.span / 500 + Math.max(0, m.stand(x, y) - 30) / 250)); this.sound.level('ambient', 0.45 * Math.min(1, 160 / e.span)); this.sound.level('march', Math.min(0.5, this.marching / 40) * near)
+    this.sound.level('wind', Math.min(0.5, e.span / 500 + Math.max(0, m.stand(x, y) - 30) / 250)); const day = this.view.day.light; this.sound.level('ambient', 0.45 * day * Math.min(1, 160 / e.span)); this.sound.level('night', 0.4 * (1 - day) * Math.min(1, 160 / e.span)); this.sound.level('march', Math.min(0.5, this.marching / 40) * near)
     // a hull's timbers and wash, a catapult's wheels: the loudest near by
     let boat = 0, roll = 0
     const near1 = (x1: number, y1: number, R: number) => Math.max(0, 1 - Math.hypot(x1 - x, y1 - y) / R) * near
     for (const s of this.world.ships) if (!s.dead && (s.team === this.team || this.world.spots1(this.team, s.x, s.y))) boat = Math.max(boat, near1(s.x, s.y, 70) * (0.25 + 0.55 * Math.min(1, Math.abs(s.speed) / s.plan.cruise)))
     for (const u of this.world.units) if (u.r.siege && !u.dead && Math.hypot(u.vx, u.vy) > 0.3) roll = Math.max(roll, near1(u.x, u.y, 45) * 0.6)
     this.sound.level('boat', boat); this.sound.level('roll', roll)
-    if (Math.random() < 0.05 && this.world.over < 0) this.sound.play('birds', 0.12, 1, Math.random() * 1.6 - 0.8)
+    if (Math.random() < 0.05 * day && this.world.over < 0) this.sound.play('birds', 0.12, 1, Math.random() * 1.6 - 0.8)
   }
 
   private ground3d(dt: number) {

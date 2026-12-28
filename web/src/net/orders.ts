@@ -4,6 +4,7 @@ import { hyp } from '../core/det.ts'
 import { BUILDINGS, TROOPS, type BuildingKind, type Stance, type UnitKind } from '../core/rules.ts'
 import { SHIPS, type ShipKind } from '../core/ships.ts'
 import type { Shape } from '../sim/command.ts'
+import { dev, type DevTool } from '../sim/dev.ts'
 import { World, type Building, type Unit } from '../sim/world.ts'
 
 export type Cmd =
@@ -28,7 +29,7 @@ export type Cmd =
   | { c: 'halt'; s: number[] } | { c: 'broadside'; s: number[]; id: number }
   | { c: 'launch'; k: ShipKind } | { c: 'unlaunch'; i: number } | { c: 'mend' | 'scuttle'; s: number }
   | { c: 'mount'; u: number[]; id: number } | { c: 'dismount'; u: number[] } | { c: 'ride'; id: number; s: 0 | 1 } | { c: 'pray'; id: number }
-  | { c: 'yield' } | { c: 'away' }
+  | { c: 'dev'; k: DevTool; u: number[] } | { c: 'yield' } | { c: 'away' }
 const num = (...v: unknown[]) => v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6)
 const STANCES: Stance[] = ['aggressive', 'defensive', 'hold']
 
@@ -36,6 +37,8 @@ export class Orders {
   private w: World
   /** hero -> the player who has him in hand */
   readonly hands = new Map<number, number>()
+  /** may the DEV tools be used (never in a room) */
+  dev = false
   constructor(w: World) { this.w = w }
 
   private own(team: number, ids: unknown): Unit[] { if (!Array.isArray(ids)) return []; const out = new Set<Unit>(); for (const i of ids.slice(0, 500)) { const u = this.w.unit(i as number); if (u && u.team === team) out.add(u) } return [...out] }
@@ -98,6 +101,7 @@ export class Orders {
       case 'dismount': for (const u of us) if (u.on && (!u.ctrl || this.hands.get(u.id) === player)) w.mounts.down(u); break
       case 'ride': { const u = w.unit(m.id); if (u?.ctrl && u.team === team && this.hands.get(u.id) === player) w.mounts.interact(u, !!m.s); break }
       case 'pray': { const u = w.unit(m.id); if (u && u.team === team && !u.rider && !u.praying && (!u.ctrl || this.hands.get(u.id) === player)) { if (u.ctrl) { u.ctrl = null; this.hands.delete(u.id) } w.mounts.sendToPray(u) } break }
+      case 'dev': if (this.dev) dev(w, team, m.k, this.own(team, m.u)); break
       case 'yield': w.yield(team); break
       case 'away': this.drop(player); break
     }
@@ -114,7 +118,7 @@ const F = new Float64Array(1), I = new Uint32Array(F.buffer)
 export function sum(w: World): number {
   let h = 2166136261
   const f = (x: number) => { F[0] = x; h = Math.imul(h ^ I[0], 16777619); h = Math.imul(h ^ I[1], 16777619) }
-  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
+  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); if (u.aside) f(u.aside.t); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
   for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
   w.command.sum(f)
   for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); for (const i of s.seats) f(i) }

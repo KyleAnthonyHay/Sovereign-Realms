@@ -64,6 +64,11 @@ export class View {
   /** the hour runs with the battle; `shift` seconds on from it, or held at `hour` */
   shift = 0
   hour: number | null = null
+  /** the hour as the battle's own clock has it; `rate`: how fast it goes (DEV) */
+  rate = 1
+  /** no night: it stays noon */
+  noon = false
+  clock(world: World, back = 0) { return START + world.time - back + this.shift }
   /** the hero whose eyes these are */
   self: Unit | null = null
   quality: Quality
@@ -218,7 +223,8 @@ export class View {
     const cam = eye.cam, q = Q[this.quality], gl = this.gl
     this.models.tick()
     G.uTime.value += dt
-    if (this.day.set(this.hour ?? START + world.time - (1 - k) * 0.05 + this.shift, this.quality === 'low' ? 1 : 0.5)) this.shadows.dirty = true
+    if (this.rate !== 1 && this.hour === null) this.shift += dt * (this.rate - 1)
+    if (this.day.set(this.noon ? 300 : this.hour ?? this.clock(world, (1 - k) * 0.05), this.quality === 'low' ? 1 : 0.5)) this.shadows.dirty = true
     this.lamps.begin(dt)
     if (this.frames % 2 === 0) this.look(world, dt * 2, this.frames < 2)
     this.frames++
@@ -320,7 +326,7 @@ export class View {
   }
 
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

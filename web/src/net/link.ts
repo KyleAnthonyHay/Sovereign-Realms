@@ -18,11 +18,23 @@ export interface Link {
   readonly behind: number
   check(tick: number, sum: number): void
 }
+export type Log = [step: number, cmds: Cmd[]][]
+/** alone: orders go straight in, and are kept, so that the battle can be run again from its beginning */
 export class Solo implements Link {
-  readonly me = 0; readonly online = false; readonly behind = 0
+  readonly me = 0; readonly online = false
+  readonly log: Log = []
+  /** steps given so far, and how many of a kept battle are still to be run again */
+  n = 0; private until = 0; private at = 0
   private q: Cmd[] = []
-  send(c: Cmd) { this.q.push(c) }
-  next(): Given { if (!this.q.length) return []; const cmds = this.q; this.q = []; return [{ player: 0, cmds }] }
+  constructor(kept?: { log: Log; steps: number }) { if (kept) { this.log = kept.log; this.until = kept.steps } }
+  get behind() { return Math.max(0, this.until - this.n) }
+  send(c: Cmd) { if (!this.behind) this.q.push(c) }
+  next(): Given {
+    const n = this.n++
+    if (n < this.until) { const e = this.log[this.at]; if (!e || e[0] !== n) return []; this.at++; return [{ player: 0, cmds: e[1] }] }
+    if (!this.q.length) return []
+    const cmds = this.q; this.q = []; this.log.push([n, cmds]); return [{ player: 0, cmds }]
+  }
   check() { /* nobody to differ from */ }
 }
 

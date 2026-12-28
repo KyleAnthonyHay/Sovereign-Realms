@@ -4,6 +4,7 @@ import type { GameMap, Mine } from '../core/map.ts'
 import { Command, slots, type Shape } from './command.ts'
 import { DX, DY, FAR, NavGrid, distances } from '../core/nav.ts'
 import { Fleet, type Mark, type Rider, type Ship } from './fleet.ts'
+import { cheats, type Cheat } from './dev.ts'
 import { MOUNT, Mounts, type Fly } from './mounts.ts'
 import { BUILDINGS, RULES, SINGLE, TROOPS, farmLimit, type BuildingKind, type Difficulty, type Level, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
 
@@ -30,6 +31,8 @@ export interface Unit {
   pace: number; aimAt: { x: number; y: number; on: number } | null; letGo: number; face: number | null
   /** an archer in a player's hand: 1 drawing or drawn, 2 let go before it was drawn (looses when it is), 3 locked, 4 loosed (the button still down), 5 a blow with the bow; the buttons as they were; the crown of a tree a Spy stands in, metres over the ground */
   bow: number; was: number; perch: number
+  /** whose way it is just now (0: nobody's to clear; 1 a Builder at a job, 2 a hero, 3 one in a player's hand); one who stepped out of it: his spot, how he faced, how long ago, for whom */
+  way: number; aside: { x: number; y: number; yaw: number; t: number; by: number } | null
 }
 /** a castle's corner turret: its own health, whether its archer is gone, whether its mending is paid; an archer on a tower's lookout */
 export interface Corner { hp: number; down: boolean; paid: boolean; yaw: number }
@@ -83,6 +86,9 @@ export class World {
   readonly explored: [Uint8Array, Uint8Array]
   sightVersion = 0
   navVersion = 0
+  /** the DEV tools in use: src/sim/dev.ts */
+  cheat: Cheat | null = null
+  private ways: Unit[] = []
   /** trees as [x, y, radius], and whether each still stands */
   trees: Float32Array = new Float32Array(0)
   /** their height and the half width of their crowns */
@@ -362,7 +368,7 @@ export class World {
   }
 
   recount() { this.census() }
-  private census() {
+  census() {
     for (let t = 0; t < 2; t++) {
       const R = this.realms[t]
       R.castle = this.buildings.find((b) => b.team === t && b.kind === 'castle') ?? null
@@ -682,7 +688,7 @@ export class World {
     const r = TROOPS[kind], z = this.map.stand(x, y)
     const u: Unit = {
       id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
-      homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, bow: 0, was: 0, perch: 0, face: null,
+      homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, bow: 0, was: 0, perch: 0, way: 0, aside: null, face: null,
     }
     this.units.push(u); this.byId.set(u.id, u)
     return u
@@ -787,6 +793,7 @@ export class World {
     for (let t = 0; t < 2; t++) {
       const S = this.sight[t], E = this.explored[t]
       S.fill(0)
+      if (this.cheat?.eyes[t]) { S.fill(1); E.fill(1) }
       const eye = (x: number, y: number, r: number) => {
         const R = r / SEE, cx = (x + this.map.half) / SEE - 0.5, cy = (y + this.map.half) / SEE - 0.5
         for (let j = Math.max(0, Math.ceil(cy - R)); j <= Math.min(n - 1, cy + R); j++) {
@@ -960,7 +967,7 @@ export class World {
           u.yaw = turn(u.yaw, atan2(b.cy - u.y, b.cx - u.x), 8 * DT)
           if ((this.tick + u.look * 3) % 16 === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1 })
         } else { const w = this.follow(u, this.fieldToBuilding(b), b.kind === 'mine' ? b.hx : b.cx, b.kind === 'mine' ? b.hy : b.cy); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.run } }
-      } else if (u.stance !== 'aggressive' && hyp(u.homeX - u.x, u.homeY - u.y) > 2.5 && u.kind !== 'builder' && this.time - u.hurtAt > 3) this.give(u, { t: 'move', x: u.homeX, y: u.homeY, f: this.fieldTo(u.homeX, u.homeY) })
+      } else if (!u.aside && u.stance !== 'aggressive' && hyp(u.homeX - u.x, u.homeY - u.y) > 2.5 && u.kind !== 'builder' && this.time - u.hurtAt > 3) this.give(u, { t: 'move', x: u.homeX, y: u.homeY, f: this.fieldTo(u.homeX, u.homeY) })
       if (want) u.yaw = turn(u.yaw, atan2(gy, gx), 9 * DT)
       else if (u.face !== null) { u.yaw = turn(u.yaw, u.face, 6 * DT); if (Math.abs(wrap(u.yaw - u.face)) < 0.02) u.face = null }
     }
@@ -1112,7 +1119,63 @@ export class World {
     return false
   }
 
+  /** whose way goes before whose */
+  private rank(u: Unit) { return u.ctrl ? 3 : u.r.hero ? 2 : u.kind === 'builder' && (u.order.t === 'build' || u.order.t === 'fell') ? 1 : 0 }
+  /** those with a claim to a clear way in this step */
+  private clearWays() {
+    const l = this.ways; l.length = 0
+    for (const u of this.units) { u.way = 0; if (u.dead || u.rider || u.under) continue; const k = this.rank(u); if (k && (k === 3 || u.working || u.order.t === 'move' || u.order.t === 'amove' || u.order.t === 'build' || u.order.t === 'fell')) { u.way = k; l.push(u) } }
+  }
+  private readonly pushed = { x: 0, y: 0, v: 0, by: 0 }
+  /** the push he feels from those whose way he stands in, as the original's MakeWay */
+  private pushOf(u: Unit) {
+    const P = this.pushed, my = this.rank(u), busy = u.swing >= 0 || this.time - u.hurtAt < 3; P.x = P.y = P.v = P.by = 0
+    for (const o of this.ways) {
+      const rx = u.x - o.x, ry = u.y - o.y
+      if (rx > 6 || rx < -6 || ry > 6 || ry < -6 || o === u || o.on === u.id || Math.abs(u.z - o.z) > 1.6) continue
+      const foe = o.team !== u.team
+      if (o.way < 3 ? foe || my >= o.way : foe && busy || my === 3) continue
+      const v = hyp(o.vx, o.vy), c = o.ctrl, cl = c ? hyp(c.x, c.y) : 0, dx = v > 0.3 ? o.vx / v : cl > 0.1 ? c!.x / cl : 0, dy = v > 0.3 ? o.vy / v : cl > 0.1 ? c!.y / cl : 0
+      const look = Math.min(3.2, v * 0.45), touch = (o.on ? MOUNT.radius : o.r.r) + u.r.r + 0.3, d = hyp(rx, ry)
+      let px = 0, py = 0, k = 0
+      if (dx || dy) {
+        const along = rx * dx + ry * dy, side = dx * ry - dy * rx
+        if (along > -touch * 0.5 && along < look + touch && Math.abs(side) < touch) { const s = Math.abs(side) > 0.04 ? Math.sign(side) : u.id & 1 ? 1 : -1; px = -dy * s + dx * 0.35; py = dx * s + dy * 0.35; k = Math.min(1, Math.max(0.35, 1.2 - along / (look + touch))) }
+      }
+      if (!k && d < touch - 0.1 && d > 0.01) { px = rx / d; py = ry / d; k = 0.5 }
+      if (!k) continue
+      if (busy || foe) k *= 0.5
+      const l = hyp(px, py); P.x += (px / l) * k; P.y += (py / l) * k; P.v = Math.max(P.v, v, u.r.walk); P.by = o.id
+    }
+    return P.by !== 0
+  }
+  /** the first way near this one that can be walked */
+  private openWay(u: Unit, x: number, y: number, turns: boolean): [number, number] | null {
+    for (let i = 0; i < (turns ? 7 : 1); i++) { const a = YIELD[i], c = cos(a), s = sin(a), X = x * c - y * s, Y = x * s + y * c; if (this.nav.clear(u.x, u.y, u.x + X * 0.95, u.y + Y * 0.95)) return [X, Y] }
+    return null
+  }
+
   private travel(u: Unit, gx: number, gy: number, want: number) {
+    if (!u.ctrl && !u.on && !u.r.siege && (this.ways.length || u.aside)) {
+      const P = this.pushed, r0 = u.r
+      if (this.ways.length && this.pushOf(u)) {
+        const l = hyp(P.x, P.y), k = Math.min(1, Math.max(0.25, l))
+        if (l > 1e-6) {
+          if (want) { const o = this.openWay(u, P.x / l, P.y / l, false), g = hyp(gx, gy); if (o && g > 0.01) { gx = gx / g + o[0] * 0.9; gy = gy / g + o[1] * 0.9 } }
+          else if (u.swing < 0) { u.aside ??= { x: u.x, y: u.y, yaw: u.yaw, t: 0, by: 0 }; u.aside.t = 0; u.aside.by = P.by; const o = this.openWay(u, P.x / l, P.y / l, true); if (o) { gx = o[0]; gy = o[1]; want = Math.min(r0.run, Math.max(r0.walk, P.v * 1.1)) * k } }
+        }
+      } else if (u.aside) {
+        const a = u.aside; a.t += DT
+        if (want || u.order.t !== 'idle' || a.t > 8 || u.swing >= 0 || u.target) u.aside = null
+        else if (a.t >= 0.6) {
+          const by = this.unit(a.by), dx = a.x - u.x, dy = a.y - u.y, d = hyp(dx, dy)
+          if (by && hyp(by.x - a.x, by.y - a.y) < 1.25) { /* he waits until his spot is free */ }
+          else if (d < 0.3) { u.face = a.yaw; u.aside = null }
+          else { const o = this.openWay(u, dx / d, dy / d, true); if (o) { gx = o[0]; gy = o[1]; want = r0.walk * Math.min(1, Math.max(0.35, d / 1.2)); u.yaw = turn(u.yaw, atan2(gy, gx), 9 * DT) } else u.aside = null }
+        }
+      }
+    }
+    const rank = this.rank(u)
     const L = hyp(gx, gy), r = u.r, rr = u.on ? MOUNT.radius : r.r
     if (u.on && want && (u.ctrl || (!u.pace && want >= r.walk * 0.95))) want = MOUNT.speed
     let vx = 0, vy = 0
@@ -1129,6 +1192,7 @@ export class World {
       if (o === u || o.id === u.on || o.id === u.under || Math.abs(o.z - u.z) > 3) return
       const ox = u.x - o.x, oy = u.y - o.y, d = hyp(ox, oy), min = (rr + (o.on ? MOUNT.radius : o.r.r)) * (o.team === u.team ? 1.05 : 1)
       if (d >= min) return
+      if (o.team === u.team && (o.way > rank || (u.way && u.way > this.rank(o)))) return      // (through one another, while the lesser steps aside)
       const push = (min - d) * (o.r.siege && !r.siege ? 0.5 : r.siege && !o.r.siege ? 0.05 : 0.24) * (u.ctrl ? 0.4 : 1)
       if (d < 0.01) { dx += (((u.id * 7) % 5) - 2) * 0.02; dy += (((u.id * 11) % 5) - 2) * 0.02 } else {
         dx += (ox / d) * push; dy += (oy / d) * push
@@ -1165,12 +1229,13 @@ export class World {
     for (const u of this.units) u.attackers = 0
     for (const u of this.units) { const t = this.unit(u.target); if (t && !u.dead) t.attackers++ }
     this.stepBuildings()
-    this.command.tick(DT)
+    this.command.tick(DT); this.clearWays()
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pyaw = u.yaw; if (u.rider || u.under) continue; if (!u.dead) this.stepUnit(u) }
     this.mounts.tick()
     this.fleet.tick()
     for (const u of this.units) if (u.rider) this.fleet.ride(u)
     this.stepShots()
+    if (this.cheat) cheats(this)
     if (this.tick % 5 === 0) this.look()
     if (this.tick % 20 === 0) {
       for (let i = this.units.length - 1; i >= 0; i--) { const u = this.units[i]; if (u.dead && this.time - u.dead > 14) { this.units.splice(i, 1); this.byId.delete(u.id) } }
@@ -1183,4 +1248,5 @@ export class World {
     }
   }
 }
+const YIELD = [0, 35, -35, 70, -70, 110, -110].map((d) => (d * 3.141592653589793) / 180)
 export function turn(a: number, b: number, max: number) { const d = wrap(b - a); return wrap(a + Math.max(-max, Math.min(max, d))) }
