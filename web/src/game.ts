@@ -20,7 +20,7 @@ import { clock } from './ui/dom.ts'
 import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
-export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium' }
+export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium' }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
