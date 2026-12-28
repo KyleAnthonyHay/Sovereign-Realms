@@ -56,7 +56,8 @@ export class Fx {
   private lightAt: [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute]
   private shots: Batches
   readonly streaks: Streaks
-  private stuck: { x: number; y: number; z: number; yaw: number; pitch: number; team: number; t: number }[] = []
+  private _p3 = [0, 0, 0]; private _d3 = [0, 0, 0]
+  private stuck: { x: number; y: number; z: number; yaw: number; pitch: number; team: number; t: number; ride?: (o: number[]) => void }[] = []; private _o = [0, 0, 0, 0, 0, 0]
   private _from = new THREE.Vector3()
   private hadShots = false
   private arcs: { x: number; y: number; z: number; yaw: number; t: number; gold: number; r: number }[] = []
@@ -117,7 +118,8 @@ export class Fx {
   }
   clear() { this.ps.length = this.arcs.length = this.stuck.length = 0; this.streaks.clear(); this.trails.clear(); this.geoMesh.visible = this.lightMesh.visible = this.arcMesh.visible = false; this.shots.clear(); this.shots.done(); this.hadShots = false }
   /** an arrow that missed stands in the ground for two seconds (map axes: where its point went in, and its way) */
-  stick(x: number, y: number, z: number, yaw: number, pitch: number, team: number) { if (this.stuck.length > 119) this.stuck.shift(); this.stuck.push({ x, y, z, yaw, pitch, team, t: 0 }) }
+  /** an arrow stays where it struck; `ride`: what it sticks in rocks (a practice dummy), and it goes with it */
+  stick(x: number, y: number, z: number, yaw: number, pitch: number, team: number, ride?: (o: number[]) => void) { if (this.stuck.length > 119) this.stuck.shift(); this.stuck.push({ x, y, z, yaw, pitch, team, t: 0, ride }) }
   collapse(x: number, y: number, z: number, big: number) { for (let i = 0; i < 5; i++) this.chips(x + this.r(big), y + 1 + Math.random() * 5, z + this.r(big), 10, i & 1 ? [0.5, 0.36, 0.22] : [0.55, 0.53, 0.48], 5, 0.34); this.dust(x, y + 0.5, z, 26, 4.4, [0.66, 0.6, 0.5], 0.5, big); }
   /** what burns on a hurt building: small flames and a thread of smoke */
   fire(x: number, y: number, z: number, s: number, dt: number) {
@@ -204,6 +206,17 @@ export class Fx {
         if (!world.sight[ME.team][world.seeCell(a.x, a.y)]) continue
         // (its point a hand deep; in the last half second it sinks away)
         const back = 0.78 - Math.max(0, a.t - 1.5) * 1.9, c = Math.cos(a.pitch) * back
+        if (a.ride) {
+          // (turned with the dummy about its foot: the point where it struck, and the way the shaft lies)
+          const o = this._o; a.ride(o)
+          const cp = Math.cos(a.pitch), ux = o[4], uz = -o[3], cs = Math.cos(o[5]), sn = Math.sin(o[5])
+          const turn = (x: number, y: number, z: number, at: number[]) => { const d = (ux * x + uz * z) * (1 - cs); at[0] = x * cs + (-uz * y) * sn + ux * d; at[1] = y * cs + (uz * x - ux * z) * sn; at[2] = z * cs + (ux * y) * sn + uz * d }
+          const P = this._p3, D = this._d3
+          turn(a.x - o[0], a.z - o[1], -a.y - o[2], P); turn(Math.cos(a.yaw) * cp, Math.sin(a.pitch), -Math.sin(a.yaw) * cp, D)
+          const yaw = Math.atan2(-D[2], D[0]), pitch = Math.asin(Math.max(-1, Math.min(1, D[1])))
+          this.shots.get('P_Arrow', 0).add(o[0] + P[0] - D[0] * back, o[1] + P[1] - D[1] * back, o[2] + P[2] - D[2] * back, yaw + Math.PI / 2, 1.9, a.team === ME.team ? 0 : 1, 1, pitch - LIE)
+          continue
+        }
         this.shots.get('P_Arrow', 0).add(a.x - Math.cos(a.yaw) * c, a.z - Math.sin(a.pitch) * back, -(a.y - Math.sin(a.yaw) * c), a.yaw + Math.PI / 2, 1.9, a.team === ME.team ? 0 : 1, 1, a.pitch - LIE)
       }
       this.shots.done()
