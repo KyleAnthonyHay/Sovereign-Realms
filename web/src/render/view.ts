@@ -16,6 +16,7 @@ import { Scenery } from './scenery.ts'
 import { G, material, noiseTexture, setSoft } from './shade.ts'
 import { Shadows } from './shadow.ts'
 import { ShipsView } from './ships.ts'
+import { SeaFx } from './seafx.ts'
 import { Beasts } from './beasts.ts'
 import { Terrain } from './terrain.ts'
 import { Troops } from './troops.ts'
@@ -58,6 +59,8 @@ export class View {
   private fixed: Batches
   readonly water: Water
   readonly fx: Fx
+  /** what moves on the water's face */
+  readonly sea: SeaFx
   readonly hand: Hand
   readonly day: Day
   readonly lamps: Lamps
@@ -120,7 +123,7 @@ export class View {
     this.fixed.done()
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
-    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene)
+    this.fx = new Fx(a.models, this.scene); this.sea = new SeaFx(gl, this.scene, this.fx); this.ships.sea = this.sea; this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene)
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
@@ -248,6 +251,7 @@ export class View {
     const troopDetail = this.quality === 'high' ? q.detail * Math.max(1, projScale) : (this.quality === 'medium' ? 0.68 : 0.44) * projScale
     const me = eye.seeing ? this.self : null, held = this.hand.update(me, eye, dt, k, world.time)
     this.troops.clear = me ? { x: cam.position.x, y: -cam.position.z, r: 1.2 } : null
+    this.sea.begin(world); this.sea.ripples.on = this.quality !== 'low'
     this.ships.update(world, k, dt, cam, this.fr, effDetail, this.shadows.b.frustum, this.fx)
     this.beasts.update(world, k, dt, cam, this.fr, this.hidden, effDetail, this.shadows.b.frustum, this.fx)
     this.troops.seat = (id) => this.beasts.seat(id)
@@ -257,6 +261,7 @@ export class View {
     this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
     this.life(world, eye, dt)
     this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null)
+    if (dt > 0) this.sea.update(gl, k, dt, cam.position, eye.focus, eye.span, q.fx)
     this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)
     const low = this.quality === 'low', coarse = this.quality !== 'high'
     this.shadows.render(
@@ -326,7 +331,7 @@ export class View {
   }
 
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.sea.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

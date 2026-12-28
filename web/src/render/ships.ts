@@ -5,6 +5,8 @@ import type { Ship } from '../sim/fleet.ts'
 import type { Unit, World } from '../sim/world.ts'
 import { Batch, MODEL_FS, UNPACK, type Models } from './models.ts'
 import type { Fx } from './fx.ts'
+import type { SeaFx } from './seafx.ts'
+import { Wrecks } from './wrecks.ts'
 import { material } from './shade.ts'
 
 // iA: place and heading; iB: pitch (bow up), roll (starboard down), team, stretch along x
@@ -23,7 +25,7 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
 }`
 const D = Math.PI / 180, DROP = 0.3
-interface Pose { heave: number; pitch: number; roll: number; calm: number; plank: number; landed: boolean; side: number; foam: number; seen: number }
+interface Pose { heave: number; pitch: number; roll: number; calm: number; plank: number; landed: boolean; side: number; foam: number; gone: number; sunk?: boolean }
 
 export class ShipsView {
   private models: Models
@@ -35,8 +37,12 @@ export class ShipsView {
   private poses = new Map<number, Pose>()
   private sp = new THREE.Sphere()
   hasCasters = false
+  sea: SeaFx | null = null
+  readonly wrecks: Wrecks
+  /** the ship whose inside a hero walks: she is drawn whole */
+  inside = 0
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
-    this.models = models; this.scene = scene; this.shadow = shadow
+    this.models = models; this.scene = scene; this.shadow = shadow; this.wrecks = new Wrecks(models)
     for (const n of ['SM_TroopShip', 'SM_Galleon', 'SM_Transport', 'SM_ScoutBoat', 'SM_TroopShip_Gangplank']) { const l = models.index[n].lods.length - 1; this.batch(false, n, l); this.batch(true, n, l) }
   }
   private batch(depth: boolean, n: string, l: number) {
@@ -50,7 +56,7 @@ export class ShipsView {
     }
     return b
   }
-  fresh() { this.poses.clear() }
+  fresh() { this.poses.clear(); this.wrecks.fresh() }
 
   /** how the deck under a rider's feet stands off its still place, in metres up */
   lift(world: World, u: Unit) {
@@ -71,8 +77,8 @@ export class ShipsView {
 
   private pose(s: Ship, now: number, dt: number): Pose {
     let p = this.poses.get(s.id)
-    if (!p) this.poses.set(s.id, (p = { heave: 0, pitch: 0, roll: 0, calm: 100, plank: s.landed ? 1 : 0, landed: s.landed, side: 1, foam: 0, seen: 0 }))
-    if (s.landed && !p.landed) { p.calm = 0; p.plank = 0 }
+    if (!p) this.poses.set(s.id, (p = { heave: 0, pitch: 0, roll: 0, calm: 100, plank: s.landed ? 1 : 0, landed: s.landed, side: 1, foam: 0, gone: 0 }))
+    if (s.landed && !p.landed) { p.calm = 0; p.plank = 0; p.gone = 0 }
     p.landed = s.landed; p.calm += dt; p.plank += dt; if (s.planks[0]) p.side = s.planks[0].side
     const t = now + ((s.id % 97) * 0.37) % 6, way = Math.min(1, Math.abs(s.speed) / s.plan.cruise), set = Math.exp(-3.2 * p.calm)
     p.heave = 0.05 * Math.sin(t * 0.9) + 0.03 * way * Math.sin(t * 1.7) - 0.09 * set * Math.cos(p.calm * 8)
@@ -95,9 +101,15 @@ export class ShipsView {
       const yaw = s.pyaw + dy * k, z = p.heave, team = s.team === ME.team ? 0 : 1, n = s.plan.model
       sp.center.set(x, 7, -y); sp.radius = s.plan.stemX + 7
       const d = cp.distanceTo(sp.center), vis = fr.intersectsSphere(sp)
-      if (vis) this.batch(false, n, this.models.level(n, d / detail)).add(x, z, -y, yaw, p.pitch, p.roll, team, 1)
+      if (s.hp < s.plan.hp * 0.7 && !s.dead) this.wrecks.ask()
+      if (s.hp < s.plan.hp * 0.35 && d < 130 && this.wrecks.ready) for (const w of ['', 'A', 'B']) this.models.need(`${n}_Wreck${w}`, d)
+      if (s.dead && !p.sunk) { p.sunk = true; if (d < 300 && now - s.dead < 1) this.wrecks.part(s, x, y, z, yaw, team) }
+      let m = this.wrecks.hull(s); if (this.inside === s.id && m === 'SM_Transport' && this.models.index.SM_Transport_Whole) m = 'SM_Transport_Whole'
+      if (vis) this.batch(false, m, this.models.level(m, d / detail)).add(x, z, -y, yaw, p.pitch, p.roll, team, 1)
       if (shadowFr.intersectsSphere(sp)) { this.batch(true, n, this.models.index[n].lods.length - 1).add(x, z, -y, yaw, p.pitch, p.roll, team, 1); this.hasCasters = true }
       const c = Math.cos(yaw), q = Math.sin(yaw)
+      // (the gangplank slaps down: a little water, outside her side)
+      if (s.planks.length && !p.gone && p.plank > DROP * 0.8) { p.gone = 1; if (d < 200 && dt > 0 && p.calm < 2) for (const g of s.planks) { const [gx, gy] = s.plan.gates[g.gate], ly = g.side * (gy + 0.7); if (world.map.water(x + c * gx + q * ly, y + q * gx - c * ly) > -50) fx.splash(x + c * gx + q * ly, 0.05, -(y + q * gx - c * ly), 0.45) } }
       for (const g of s.planks) {
         const [gx, gy, gz] = s.plan.gates[g.gate], ly = g.side * (gy - 0.25)
         const sx = x + c * gx + q * ly, sy = y + q * gx - c * ly, sz = gz + 0.03 + z + gx * Math.sin(p.pitch) - ly * Math.sin(p.roll)
@@ -106,19 +118,22 @@ export class ShipsView {
         if (vis) this.batch(false, 'SM_TroopShip_Gangplank', this.models.level('SM_TroopShip_Gangplank', d / detail)).add(...at)
         if (d < 120) this.batch(true, 'SM_TroopShip_Gangplank', this.models.index.SM_TroopShip_Gangplank.lods.length - 1).add(...at)
       }
-      // the water she throws off: at the stem and the quarters under way, all round as she goes down
-      if (!vis || d > 260 || dt <= 0) continue
-      const v = Math.abs(s.speed), sink = s.dead ? Math.max(0, 1 - (now - s.dead) / 6) : 0
-      p.foam += dt * (sink ? 26 : v > 1.5 ? 8 + v * 2.2 : 0)
-      const f = s.speed >= 0 ? 1 : -1
-      while (p.foam > 1) {
-        p.foam--
-        if (sink) { const a = s.plan.sternX + Math.random() * (s.plan.stemX - s.plan.sternX), b = (Math.random() < 0.5 ? 1 : -1) * s.plan.hb; fx.foam(x + c * a + q * b, y + q * a - c * b, 0, 0, 1.6, 0.8); continue }
-        const side = Math.random() < 0.5 ? 1 : -1, bow = Math.random() < 0.55
-        const a = bow ? (f > 0 ? s.plan.stemX - 1.4 : s.plan.sternX + 0.4) : (f > 0 ? s.plan.sternX + 0.3 : s.plan.stemX - 1), b = side * (bow ? 0.5 + Math.random() * 0.5 : s.plan.hb * (0.3 + Math.random() * 0.6)), out = side * (bow ? 1.1 : 0.35)
-        fx.foam(x + c * a + q * b, y + q * a - c * b, q * out, -c * out, bow ? 1 : 1.5, bow ? 0.75 : 0.6)
-      }
+      if (dt <= 0) continue
+      const age = s.dead ? now - s.dead : 0
+      if (!s.dead || age < 8) this.sea?.hull(s, x, y, yaw, d, dt, s.dead ? 1 - age / 8 : 0)
+      if (!s.dead || age > 8 || d > 320) continue
+      // as she goes down: bubbles and foam over her for eight seconds; the sea closes over her stern, her waist, her bow
+      const hl = (s.plan.stemX - s.plan.sternX) / 2, mid = (s.plan.stemX + s.plan.sternX) / 2
+      p.foam += dt * 13 * (1 - age / 8)
+      while (p.foam > 1) { p.foam--; const a = mid + (Math.random() * 2 - 1) * hl * 0.85, b = (Math.random() * 2 - 1) * s.plan.hb * 0.9, X = x + c * a + q * b, Y = y + q * a - c * b; if (Math.random() < 0.4) this.sea?.rings.ring(X, 0.02, -Y, 0.3, 1.3 + Math.random(), 1.6, 0.7, 1); else fx.drops(X, 0.05, -Y, 2, 1.6, 0, 0) }
+      const T = [[0.5, -0.75, 2.2], [2.6, 0, 1.4], [4.4, 0.6, 2.2]]
+      while (p.gone < 10 || p.gone - 10 < T.length) { if (p.gone < 10) p.gone = 10; const e = T[p.gone - 10]; if (age < e[0]) break; p.gone++; fx.splash(x + c * (mid + hl * e[1]), 0.05, -(y + q * (mid + hl * e[1])), e[2]) }
     }
+    if (dt > 0) this.wrecks.update(world, dt, fx, (m, x, y, z, yaw, pitch, roll, team, size) => {
+      sp.center.set(x, y, z); sp.radius = 12
+      if (fr.intersectsSphere(sp)) this.batch(false, m, this.models.level(m, cp.distanceTo(sp.center) / detail)).add(x, y, z, yaw, pitch, roll, team, size)
+      if (shadowFr.intersectsSphere(sp)) { this.batch(true, m, this.models.index[m].lods.length - 1).add(x, y, z, yaw, pitch, roll, team, size); this.hasCasters = true }
+    })
     for (const b of this.view.values()) b.done()
     for (const b of this.cast.values()) b.done()
     if (this.poses.size > world.ships.length + 12) for (const id of this.poses.keys()) if (!world.ships.some((s) => s.id === id)) this.poses.delete(id)

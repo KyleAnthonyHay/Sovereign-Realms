@@ -1,47 +1,52 @@
 // The sea, the rivers and the great fall.
 import * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
-import { material } from './shade.ts'
+import { G, material } from './shade.ts'
+import { SHORE, shoreTexture } from './shore.ts'
+import { RIPPLE } from './ripples.ts'
 
 const COMMON = /* glsl */ `
-uniform sampler2D uHeight;
+uniform sampler2D uHeight, uShore;` + SHORE + RIPPLE + /* glsl */ `
 float bed(vec2 g, float level){ vec2 uv = vec2(g.x + uHalf, uHalf - g.y) / (2. * uHalf); vec2 e = abs(uv - .5); return mix(textureLod(uHeight, clamp(uv, 0., 1.), level).r, -7., smoothstep(.44, .495, max(e.x, e.y))); }
 float ripple(vec2 p, float t){ return texture2D(uNoise, p * .06 + t * vec2(.016, .009)).g * .5 + texture2D(uNoise, p * .11 - t * vec2(.012, -.017)).r * .5; }
-vec3 body(float depth, float m){
-  vec3 c = mix(vec3(.12, .37, .31), vec3(.017, .21, .235), smoothstep(.0, 1.7, depth + m));
-  c = mix(c, vec3(.008, .115, .185), smoothstep(1.4, 4.6, depth + m));
-  return mix(c, vec3(.006, .074, .154), smoothstep(4.2, 7.2, depth + m));
-}
 `
 const SEA_VS = /* glsl */ `varying vec3 wP; void main(){ wP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
 const SEA_FS = COMMON + /* glsl */ `
 varying vec3 wP;
 void main(){
-  vec2 g = wP.xz; float far = distance(wP, cameraPosition), near = smoothstep(420., 90., far);
-  float d = -bed(g, .6), t = uTime;
-  float w = ripple(g, t), w2 = ripple(g * 2.7 + 31., t * 1.6);
-  // Small offshore rocks have broad, circular shelves in the height field.
-  // Blend towards surrounding sea depth there while keeping the actual surf in place.
-  float shelf = smoothstep(.4, 3.5, -bed(g, 5.));
-  vec3 c = body(d * (1.23 + .8 * shelf), (.32 + smoothstep(.15, 2., d)) * (w - .5) + smoothstep(0., 2., d) * (texture2D(uNoise, g * .013).r - .32) * 2.);
+  vec2 g = wP.xz; float far = distance(wP, cameraPosition), near = smoothstep(420., 90., far), t = uTime;
+  float w = ripple(g, t), w2 = ripple(g * 2.7 + 31., t * 1.6), slow = texture2D(uNoise, g * .013).r - .32;
+  vec2 sh = shore(g); float dist = sh.x, real = -bed(g, 0.);
+  // the colour goes by the way to the shore; about a lone rock the water stays as deep to the eye as it is all round
+  float d = max(real, min(4.6, min(dist * .26, 1.) + max(0., dist - 4.) * .24) * smoothstep(1.5, 5., dist));
+  float q = dist + slow * 9. * smoothstep(2., 14., dist) + (w - .5) * 3.;
+  vec3 c = mix(vec3(.05, .30, .27), vec3(.018, .19, .205), smoothstep(0., 7., q));
+  c = mix(c, vec3(.008, .118, .168), smoothstep(6., 18., q)); c = mix(c, vec3(.005, .074, .142), smoothstep(17., 40., q));
   c *= .84 + .36 * w;
+  float a = 1. - exp(-max(d, 0.) * mix(.62, 1.5, smoothstep(0., 16., dist))); a = mix(a, 1., smoothstep(2.6, 3.9, d));
   // long swells, lighter on their backs
   float sw = sin(dot(g, vec2(.11, .19)) + (texture2D(uNoise, g * .004).r - .5) * 26. + (w - .5) * 5. + t * .55);
-  c += vec3(.02, .07, .075) * smoothstep(.55, 1., sw) * (.4 + .6 * w2) * (.25 + .75 * near);
-  // surf: bands that run up the shallows, and a broken line at the very edge
-  float edge = smoothstep(.34, .0, d + (w2 - .5) * .35);
-  float band = smoothstep(.72, .95, sin(d * 4.2 - t * .9 + (w - .5) * 6.)) * smoothstep(1.35, .25, d) * smoothstep(.46, .66, w2);
-  float foam = clamp(edge * smoothstep(.24, .73, w2 + edge * .12) * .65 + band * .3, 0., 1.);
-  vec3 n = normalize(vec3((w - .5) * .5, 1., (w2 - .5) * .5));
+  c += vec3(.02, .07, .075) * smoothstep(.55, 1., sw) * (.4 + .6 * w2) * (.25 + .75 * near) * smoothstep(3., 14., dist);
+  // the waves that come in: a low back, a broken white front, and the line where water touches what stands in it
+  float ph = washAt(g, dist), in_ = smoothstep(6.6, 1.6, dist) * sh.y, l = lace(g, t);
+  float front = smoothstep(0., .035, ph) * smoothstep(.23, .05, ph);
+  c += vec3(.03, .085, .08) * smoothstep(.5, .06, ph) * in_;
+  float foam = front * in_ * smoothstep(.40, .62, l + front * .14) * .85;
+  foam = max(foam, smoothstep(.75, .06, dist) * sh.y * smoothstep(.42, .66, l) * .55);
+  foam = max(foam, smoothstep(.3, .03, real + (w2 - .5) * .16) * smoothstep(.30, .62, l) * .7);
+  vec4 r = rip(g);
+  foam = clamp(max(foam, r.z * smoothstep(.62 - .5 * min(r.z, 1.), .82 - .4 * min(r.z, 1.), l)), 0., 1.);
+  vec3 n = normalize(vec3((w - .5) * .5 - r.x, 1., (w2 - .5) * .5 - r.y));
   float s = lit(wP, vec3(0., 1., 0.), 1.);
   vec3 v = normalize(cameraPosition - wP);
   float fr = pow(1. - max(dot(n, v), 0.), 5.);
   vec3 L = uSunCol * .33 * (.35 + .65 * s) + uSky * .42;
-  c = mix(c * L * 1.5, vec3(.9, .97, 1.) * (uSunCol * .34 * (.4 + .6 * s) + uSky * .5), foam);
+  c = mix(c * L * 1.5 * (1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8)), vec3(.9, .97, 1.) * (uSunCol * .34 * (.4 + .6 * s) + uSky * .5), foam);
   c = mix(c, uHaze * 1.05, fr * .7);
-  float gl = pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5) * 1.1, 1., (w - .5) * 1.1))), v), 0.), 90.);
+  float gl = pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5) * 1.1 - r.x * 2., 1., (w - .5) * 1.1 - r.y * 2.))), v), 0.), 90.);
   c += uSunCol * gl * .5 * s * (.3 + .7 * near);
-  gl_FragColor = finish(c, wP);
+  a = max(max(a, foam), max(fr * .7, min(1., gl * s)));
+  gl_FragColor = vec4(finish(c, wP).rgb, a);
 }`
 const RIV_VS = /* glsl */ `attribute vec3 aF; varying vec3 wP; varying vec3 vF; void main(){ wP = position; vF = aF; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
 // aF: which way it runs, and how much it falls (1 = a sheet of falling water)
@@ -79,6 +84,7 @@ void main(){
       foam = max(foam, churn * smoothstep(.23,.86, w2*.42 + fine*.58 + churn*.21) * .82);
       foam = max(foam, smoothstep(.74,1.,sin(r*2.7 - t*3.)) * churn * fine * .45);
     }
+    vec4 r = rip(wP.xz); foam = max(foam, r.z * smoothstep(.62 - .5 * min(r.z, 1.), .82 - .4 * min(r.z, 1.), w2 * .5 + fine * .5)); c *= 1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8);
     c = mix(c * (uSunCol * .48 * (.35 + .65 * s) + uSky * .62), vec3(.92, .98, 1.) * (uSunCol * .32 * (.4 + .6 * s) + uSky * .5), foam);
     vec3 v = normalize(cameraPosition - wP);
     c += vec3(.032,.052,.058) * smoothstep(.58,.89, fine*.52 + w2*.33 + w*.15) * (.4+.6*s);
@@ -126,7 +132,9 @@ export class Water {
   constructor(map: GameMap) {
     const uniforms = { uHeight: { value: heightTexture(map) } }
     const sea = new THREE.PlaneGeometry(5200, 5200, 1, 1).rotateX(-Math.PI / 2)
-    const m = new THREE.Mesh(sea, material(SEA_VS, SEA_FS, { uniforms }).main); m.frustumCulled = false
+    G.uShore.value ??= shoreTexture(map)
+    // (clear water: the bed is drawn under it; before anything else that is seen through)
+    const m = new THREE.Mesh(sea, material(SEA_VS, SEA_FS, { uniforms, transparent: true }).main); m.frustumCulled = false; m.renderOrder = -5
     this.group.add(m)
     // the rivers: a skin over every wet cell above the sea's own level
     const n = map.n >> 1, H = map.half, lv = new Float32Array(n * n).fill(-100)
