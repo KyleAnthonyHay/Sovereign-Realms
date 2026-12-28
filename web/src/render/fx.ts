@@ -73,7 +73,7 @@ export class Fx {
     if (Math.random() < dt * 30) this.p(x + this.r(0.35 * s), y + Math.random() * 0.3, z + this.r(0.35 * s), { vy: 1.5 + Math.random() * 1.1, s: 0.75 * s, ds: -0.75 * s, c: [1, 0.42 + Math.random() * 0.28, 0.1], k: 2, T: 0.45 + Math.random() * 0.35, a: 0.75, vx: this.r(0.25), vz: this.r(0.25) })
     if (Math.random() < dt * 7) this.p(x, y + 1.2, z, { vy: 1.8, vx: 0.5, s: 0.9 * s, ds: 1.5 * s, c: [0.2, 0.19, 0.19], k: 1, T: 2.6, a: 0.3, dr: this.r(0.4) })
   }
-  mist(f: number[], dt: number) { const n = f[3] * 2.4 * dt * this.amount; for (let i = 0; i < n || Math.random() < n - i; i++) this.p(f[0] + this.r(f[3] * 0.5), f[1] + 0.3, f[2] + this.r(f[3] * 0.4), { vy: 0.9 + Math.random() * 1.3, vx: this.r(0.7), vz: this.r(0.7) + 0.4, s: 1.6, ds: 2.4, c: [0.95, 0.98, 1], k: 1, T: 1.6 + Math.random(), a: 0.2, dr: this.r(0.3) }) }
+  mist(f: number[], dt: number) { const n = f[3] * 2.4 * dt * this.amount; for (let i = 0; i < Math.floor(n) || Math.random() < n - i; i++) this.p(f[0] + this.r(f[3] * 0.5), f[1] + 0.3, f[2] + 1.6 + this.r(0.9), { vy: 0.9 + Math.random() * 1.3, vx: this.r(0.7), vz: this.r(0.7) + 0.4, s: 1.8, ds: 2.6, c: [0.95, 0.98, 1], k: 1, T: 1.2 + Math.random(), a: 0.31, dr: this.r(0.3) }) }
   smoke(x: number, y: number, z: number) { this.p(x, y, z, { vy: 0.9, vx: 0.35, s: 0.5, ds: 0.9, c: [0.62, 0.62, 0.65], k: 1, T: 3.4, a: 0.2, dr: this.r(0.3) }) }
   petal(x: number, y: number, z: number) { this.p(x, y, z, { vx: 0.6 + this.r(0.5), vy: -0.55, vz: this.r(0.5), s: 0.1, c: [1, 0.66, 0.78], k: 0, T: 6, dr: this.r(3) }) }
 

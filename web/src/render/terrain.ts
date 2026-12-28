@@ -25,11 +25,14 @@ void main(){
   gW = mix(.015, .42, smoothstep(1., 7., px));
   vec2 m = (floor(g * 32.) + .5) / 32., pu = vec2(m.x + uHalf, uHalf - m.y) / (2. * uHalf);
   vec3 A = texture2D(uPaint1, pu).rgb, B = texture2D(uPaint2, pu).rgb, C = texture2D(uPaint3, pu).rgb;      // dirt path gravel | cobble lush shade | moss cover
-  vec4 r = texture2D(uGrain, uv);
+  // Offset the repeating four-metre grain and turf together, keeping their texels square up close.
+  vec2 meadow = texture2D(uNoise, g * .012).rg;
+  vec2 turfUv = uv + meadow * .34;
+  vec4 r = texture2D(uGrain, turfUv);
   float th = (r.r * .6 + r.a * .4) * .92 + .04;
   vec3 tint = mix(GRASS_WARM, GRASS_COOL, B.g);
   tint = mix(tint, vec3(1.5, .6, 1.2), over(r.b, .14 * clamp(.55 - B.g, 0., 1.)) * step(r.b, .2));
-  vec3 turf = tx(uv, S_GRASS) * tint * vec3(.84, 1., .95), moss = tx(uv, S_MOSS) * vec3(.42, .56, .42), path = tx(uv, S_PATH), dirt = tx(uv, S_DIRT), gravel = tx(uv, S_GRAVEL), cobble = tx(uv, S_COBBLE);
+  vec3 turf = tx(turfUv, S_GRASS) * (.89 + .22 * meadow.g) * tint * vec3(.84, 1., .95), moss = tx(uv, S_MOSS) * vec3(.42, .56, .42), path = tx(uv, S_PATH), dirt = tx(uv, S_DIRT), gravel = tx(uv, S_GRAVEL), cobble = tx(uv, S_COBBLE);
   vec3 c = mix(turf, moss, over(th, C.r));
   c = mix(c, dirt, over(th, A.r)); c = mix(c, path, over(th, A.g)); c = mix(c, gravel, over(th, A.b)); c = mix(c, cobble, over(th, B.r));
   c = mix(c, vec3(.045, .13, .02), over(th, C.g * .6) * (1. - max(max(A.r, A.g), max(A.b, B.r))));

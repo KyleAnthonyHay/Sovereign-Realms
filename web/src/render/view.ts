@@ -111,7 +111,7 @@ export class View {
   /** fires on hurt buildings, smoke from chimneys, mist at the falls */
   private life(world: World, eye: Eye, dt: number) {
     const f = eye.focus, R = eye.span * 1.2
-    for (const m of this.water.feet) if (Math.hypot(m[0] - f.x, m[2] - f.z) < R + 30 && world.explored[ME.team][world.seeCell(m[0], -m[2])]) this.fx.mist(m, dt)
+    for (const m of this.water.feet) if (Math.hypot(m[0] - f.x, m[2] - f.z) < R + 30 && (!G.uSightOn.value || world.explored[ME.team][world.seeCell(m[0], -m[2])])) this.fx.mist(m, dt)
     this.chimneys += dt
     const puff = this.chimneys > 0.35; if (puff) this.chimneys = 0
     for (const b of world.buildings) {

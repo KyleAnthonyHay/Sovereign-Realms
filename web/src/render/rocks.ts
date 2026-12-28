@@ -49,6 +49,9 @@ void main(){
   amt += side * clamp(1. - drip / (2. + 6. * g.a), 0., 1.) * vT.a * 1.2;
   float th = g.r * .9 + .12, w = .02 + .3 * far;
   c = mix(c, texture(uBlocks, vec3(uv, S_MOSS)).rgb * vec3(.4, .56, .36), smoothstep(th - w, th + w, amt));
+  // Splash zones at the main fall and the smaller one upstream.
+  float spray = min(length((wP.xz - vec2(84.,-138.)) * vec2(.48,1.)), length(wP.xz - vec2(72.,-247.)));
+  c *= mix(vec3(.38,.49,.54), vec3(1.), smoothstep(1.,5.8,spray + (g.g-.5)*1.4));
   gl_FragColor = finish(c * lightOn(n, wP, .62 + .38 * clamp(.5 + n.y, 0., 1.)), wP);
 }`
 
