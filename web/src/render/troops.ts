@@ -239,7 +239,7 @@ export class Troops {
         if (l.up < VAULT) { l.up += dt; const t = Math.min(1, l.up / VAULT), e = t * t * (3 - 2 * t); if (Math.hypot(l.ax - x, l.ay - y) < 5) { x = l.ax + (x - l.ax) * e; y = l.ay + (y - l.ay) * e; z = l.az + (z - l.az) * e + 0.7 * Math.sin(Math.PI * t) } }
         l.lx = x; l.ly = y; l.lz = z
       }
-      const fade = u.dead ? Math.max(0, (now - u.dead - 9) / 4) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
+      const fade = u.dead ? Math.max(0, (now - u.dead - 2.4) / 0.6) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
       let unseen = u.id === hidden
       if (!unseen && this.clear && u.team === ME.team && !u.dead) { const c = this.clear; unseen = Math.hypot(x - c.x, y - c.y) < c.r + (this.cleared.has(u.id) ? 0.3 : 0); if (unseen) this.cleared.add(u.id); else this.cleared.delete(u.id) }
       if (u.kind === 'horse' || u.kind === 'lion') continue

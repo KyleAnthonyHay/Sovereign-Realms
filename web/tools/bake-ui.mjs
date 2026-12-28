@@ -13,6 +13,7 @@ if (process.argv[2] !== 'new') await webp(sharp(`${SRC}/References/Branding/sove
 // (the stats screen's portraits: 6 across, 384 px a cell in the source)
 if (process.argv[2] !== 'new') await webp(sharp(`${UI}/T_UI_CodexPortraits.png`).resize(6 * 160), 'ui/portraits.webp', { quality: 86, alphaQuality: 90 })
 if (process.argv[2] !== 'new') await webp(sharp(`${UI}/T_UI_Portraits.png`), 'ui/heads.webp', { quality: 90, alphaQuality: 90 })
+await webp(sharp(`${UI}/T_UI_Sanctuary.png`), 'ui/sanctuary.webp', { quality: 90, alphaQuality: 90 })
 fs.mkdirSync(`${OUT}/ui`, { recursive: true })
 if (process.argv[2] !== 'new') for (const w of ['Regular', 'Bold']) write(`ui/Roboto-${w}.ttf`, fs.readFileSync(`${SRC}/Intermediate/Launcher/Roboto-${w}.ttf`))
 
@@ -25,7 +26,7 @@ const SOUNDS = {
   cannon: ['S_CannonFire', 3], stepWood: ['S_Step_Wood', 6, '_n'], mount: ['S_Mount_Mount', 1], dismount: ['S_Mount_Dismount', 1], bowDraw: ['S_BowDraw', 1],
   summon: ['S_Juda_Summon', 1], growl: ['S_Juda_Growl', 1], growlB: ['S_Juda_GrowlB', 1], lionDeath: ['S_Juda_Death', 1], flap: ['S_Juda_Flap', 3, 'n'], sand: ['S_Juda_Sand', 1], thud: ['S_Juda_Thud', 1],
   boat: ['Owner/S_BoatLoop', 1], night: ['Owner/S_NightLoop', 1], roll: ['Owner/S_CatapultRollLoop', 1],
-  ambient: ['S_AmbientLoop', 1], wind: ['S_WindLoop', 1], march: ['S_MarchLoop', 1], river: ['Owner/S_RiverLoop', 1], coast: ['Owner/S_CoastLoop', 1], load: ['Owner/S_CatapultLoad', 1],
+  ambient: ['S_AmbientLoop', 1], wind: ['S_WindLoop', 1], march: ['S_MarchLoop', 1], river: ['Owner/S_RiverLoop', 1], coast: ['Owner/S_CoastLoop', 1], load: ['Owner/S_CatapultLoad', 1], holyWind: ['Temple/S_HolyWind', 1],
 }
 fs.mkdirSync(`${OUT}/audio`, { recursive: true })
 const list = {}

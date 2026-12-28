@@ -70,7 +70,7 @@ export class Terrain {
   readonly map: GameMap
   readonly group = new THREE.Group()
   readonly depth = new THREE.Group()
-  private mat: { main: THREE.ShaderMaterial; depth: THREE.ShaderMaterial }
+  readonly mat: { main: THREE.ShaderMaterial; depth: THREE.ShaderMaterial }
   private chunks: Chunk[] = []
   private soft: Float32Array        // the land smoothed over some metres: what stands round a place darkens it
   private per: number

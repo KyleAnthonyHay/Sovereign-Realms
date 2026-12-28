@@ -39,8 +39,9 @@ export class Commander {
   }
 
   step(dt: number) {
+    if (this.w.cheat?.hold[this.team]) return
     if (this.w.over < 0 && this.w.realms[this.team].castle) this.navy.step(dt, this.defending)
-    if ((this.clock += dt) < this.p.think || this.w.over >= 0) return
+    if ((this.clock += dt) < this.p.think || this.w.over >= 0) return          // (once it is decided he gives no more orders)
     this.clock = 0
     const w = this.w, mine = w.units.filter((u) => u.team === this.team && !u.dead), home = w.realms[this.team].castle
     if (!home) return
@@ -121,7 +122,7 @@ export class Commander {
       if (b.kind === 'range') { const m = count('swordsman') + count('spearman'), a = count('archer') + count('longbowman'); if (a <= (m + a + 1) * (1 - share)) { if (b.level < 3 || w.random() < 0.5 || w.train(b, 'longbowman')) w.train(b, 'archer') } }
       if (b.kind === 'workshop' && count('catapult') < 3) w.train(b, 'catapult')
     }
-    if (w.difficulty > 0 && R.castleLevel >= 3 && R.gold > 1700 && !count('jonathan')) w.train(home, 'jonathan')
+    if (w.heroes[this.team] && w.difficulty > 0 && R.castleLevel >= 3 && R.gold > 1700 && !count('jonathan')) w.train(home, 'jonathan')
   }
 
   private war(home: Building, mine: Unit[]) {

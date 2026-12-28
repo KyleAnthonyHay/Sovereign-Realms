@@ -2,6 +2,8 @@
 // lion jumps, flaps, glides and dives, its pounce, the prayer that brings it, and the horses the stable sends out.
 import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
 import { BUILDINGS, type UnitKind } from '../core/rules.ts'
+import { TEMPLE } from './temple.ts'
+import { spotIn } from './works.ts'
 import { DT, wrap, type Building, type Unit, type World } from './world.ts'
 
 export const MOUNT = {
@@ -36,8 +38,8 @@ export class Mounts {
   offering(team: number) { const m = this.altar[team].deaths * MOUNT.more; return { gold: MOUNT.gold + m, food: MOUNT.food + m } }
 
   // ---------------------------------------------------------------- the prayer
-  /** the door of the castle stands for the Temple's altar: that is where he kneels */
-  altarAt(team: number) { const c = this.w.realms[team].castle; return c ? { x: c.hx, y: c.hy, b: c } : null }
+  /** before the altar of incense in the Temple's hall: that is where he kneels */
+  altarAt(team: number) { const c = this.w.realms[team].castle; return c ? { ...this.w.temples.kneel(c), b: c } : null }
   whyNot(team: number): string | null {
     const a = this.altar[team], c = this.offering(team), R = this.w.realms[team]
     if (this.w.unit(a.lion)) return 'The Lion of Judah already walks with you'
@@ -50,20 +52,21 @@ export class Mounts {
     if (why) { this.w.emit({ e: 'note', team: u.team, text: why, bad: true }); return }
     this.w.command.clear([u]); this.w.give(u, { t: 'pray' })
   }
-  private begin(u: Unit): boolean {
+  begin(u: Unit): boolean {
     const c = this.offering(u.team), a = this.altar[u.team]
     if (this.whyNot(u.team) || !this.w.pay(u.team, c.gold, c.food)) { this.w.emit({ e: 'note', team: u.team, text: this.whyNot(u.team) ?? '', bad: true }); return false }
     if (u.on) this.leave(u)
     a.hero = u.id; a.wait = MOUNT.prayer; u.praying = true; u.vx = u.vy = 0; u.swing = -1
-    this.w.emit({ e: 'note', team: u.team, text: 'This hero must stay at the altar until prayer ends.' })
+    { const b = this.w.realms[u.team].castle!, p = spotIn(b, TEMPLE.altar.x, TEMPLE.altar.z); u.yaw = atan2(p.y - u.y, p.x - u.x) }
+    this.w.emit({ e: 'note', team: u.team, text: 'This hero will stay at the altar. Track prayer in Heroes.' })
     return true
   }
   /** his way to the altar: where to go next, or null once he kneels */
   errand(u: Unit): { x: number; y: number } | null {
     const a = this.altarAt(u.team)
     if (!a) { this.w.give(u, { t: 'idle' }); return null }
-    if (hyp(a.x - u.x, a.y - u.y) > 1.6) return a
-    this.w.give(u, { t: 'idle' }); this.begin(u); u.yaw = atan2(a.b.cy - u.y, a.b.cx - u.x)
+    if (hyp(a.x - u.x, a.y - u.y) > 0.9) return a
+    this.w.give(u, { t: 'idle' }); this.begin(u)
     return null
   }
   private prayers() {

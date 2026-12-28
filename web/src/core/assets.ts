@@ -37,13 +37,18 @@ export async function loadMap(key: string, on: (f: number) => void): Promise<Ass
   const dir = `maps/${key}/`, TOTAL = 9_200_000
   let got = 0
   const step = (n: number) => on(Math.min(0.99, (got += n) / TOTAL))
-  const [meta, mj, h, w, sc, p1, p2, p3, mb, bl, pl, ri, rk, gr] = await Promise.all([
+  const [mj2, mb2, meta, mj, h, w, sc, p1, p2, p3, mb, bl, pl, ri, rk, gr] = await Promise.all([
+    // (what was baked later lies in a file of its own: tools/bake-models.mjs --extra)
+    json<Pick<ConstructorParameters<typeof Models>[0], 'models'>>('models/build.json'), bytes('models/build.bin', step).then(unzip),
     json<ConstructorParameters<typeof GameMap>[0]>(dir + 'map.json'), json<ConstructorParameters<typeof Models>[0]>('models/models.json'),
     bytes(dir + 'height.bin', step).then(unzip), bytes(dir + 'water.bin', step).then(unzip), bytes(dir + 'scatter.bin', step).then(unzip),
     bytes(dir + 'paint1.webp', step).then(bitmap), bytes(dir + 'paint2.webp', step).then(bitmap), bytes(dir + 'paint3.webp', step).then(bitmap), bytes('models/models.bin', step).then(unzip),
     bytes('models/blocks.webp', step).then(bitmap), bytes('models/plants.webp', step).then(bitmap),
     json<RockIndex>(dir + 'rock.json'), bytes(dir + 'rock.bin', step).then(unzip), bytes('models/noise.bin', step).then(unzip),
   ])
+  const all = new Uint8Array(mb.length + mb2.length); all.set(mb); all.set(mb2, mb.length)
+  for (const m of Object.values(mj2.models)) for (const l of m.lods) if (!l.hd) l.o += mb.length
+  Object.assign(mj.models, mj2.models)
   const layers = bl.height / bl.width, blocks = new THREE.DataArrayTexture(new Uint8Array(pixels(bl).buffer), bl.width, bl.width, layers)
   bl.close()
   blocks.format = THREE.RGBAFormat; blocks.colorSpace = THREE.SRGBColorSpace; blocks.wrapS = blocks.wrapT = THREE.RepeatWrapping
@@ -74,7 +79,7 @@ export async function loadMap(key: string, on: (f: number) => void): Promise<Ass
     return t
   })
   on(1)
-  return { map: new GameMap(meta, h, w), models: new Models(mj, mb.buffer as ArrayBuffer), scatter: sc, blocks, plants, paint, grain, rock: { index: ri, bytes: rk }, thumb: BASE + dir + 'thumb.webp' }
+  return { map: new GameMap(meta, h, w), models: new Models(mj, all.buffer), scatter: sc, blocks, plants, paint, grain, rock: { index: ri, bytes: rk }, thumb: BASE + dir + 'thumb.webp' }
 }
 /** for the fine levels, once the battle is on the screen */
 export const fetchFine = (url: string) => bytes(url, () => {}).then(unzip)

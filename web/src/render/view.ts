@@ -7,6 +7,8 @@ import type { Eye } from '../input/camera.ts'
 import { BUILDINGS } from '../core/rules.ts'
 import type { Unit, World } from '../sim/world.ts'
 import { Day, START } from './day.ts'
+import { Ground } from './clearing.ts'
+import { Hall } from './hall.ts'
 import { Fx } from './fx.ts'
 import { Lamps } from './lamps.ts'
 import { Hand } from './hand.ts'
@@ -50,6 +52,10 @@ export class View {
   readonly shadows: Shadows
   readonly terrain: Terrain
   readonly scenery: Scenery
+  /** the land made up under buildings */
+  private pads: Ground
+  /** the Temples' rooms and doors */
+  readonly hall: Hall
   readonly rocks: Rocks
   readonly troops: Troops
   readonly ships: ShipsView
@@ -108,6 +114,7 @@ export class View {
     this.shadows = new Shadows(q.a, q.b)
     this.terrain = new Terrain(a.map, a.models.slots, a.paint, a.grain)
     this.scene.add(this.terrain.group); this.shadows.still.add(this.terrain.depth)
+    this.pads = new Ground(this.terrain.mat); this.scene.add(this.pads.mesh); this.shadows.still.add(this.pads.dep)
     this.water = new Water(a.map); this.scene.add(this.water.group)
     this.fixed = new Batches(a.models, this.scene); this.scenery = new Scenery(a.models, a.map, a.scatter, this.scene, this.shadows.still)
     this.rocks = new Rocks(a.rock.index, a.rock.bytes, a.models.slots, a.grain, a.map); this.scene.add(this.rocks.view); this.shadows.still.add(this.rocks.cast)
@@ -122,12 +129,12 @@ export class View {
     this.scenery.onKnown = () => { this.shadows.dirty = true }
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
-    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene)
+    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene); this.hall = new Hall(a.models, this.scene)
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
-    for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['P_Arrow', 'plain']] as const) {
-      if (a.models.index[n]) { warmBatch.get(n, a.models.index[n].lods.length - 1, k); if (k !== 'ghost') warmDepth.get(n, a.models.index[n].lods.length - 1, k) }
+    for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['SM_Castle', 'plan'], ['SM_RD_Pine_A', 'fall'], ['P_Arrow', 'plain']] as const) {
+      if (a.models.index[n]) { warmBatch.get(n, a.models.index[n].lods.length - 1, k); if (k === 'plain' || k === 'card') warmDepth.get(n, a.models.index[n].lods.length - 1, k) }
     }
     const sky = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material(SKY_VS, SKY_FS, { side: THREE.BackSide, depthWrite: false }).main); sky.frustumCulled = false; sky.renderOrder = 10; this.scene.add(sky)
     this.scene.matrixWorldAutoUpdate = false
@@ -219,7 +226,7 @@ export class View {
   }
 
   /** what a changed building list means for the ground and the shadows */
-  changed(world: World) { while (world.felled.length) this.scenery.fell(world.felled.pop()!); this.scenery.covered(world); this.shadows.dirty = true }
+  changed(world: World) { this.scenery.settle(world); if (this.pads.update(world, this.terrain.map)) this.scenery.regrow(world); this.scenery.covered(world); this.shadows.dirty = true }
 
   draw(world: World, eye: Eye, k: number, dt: number, placing: Parameters<Scenery['update']>[3]) {
     const cam = eye.cam, q = Q[this.quality], gl = this.gl
@@ -244,6 +251,7 @@ export class View {
     this.fr.setFromProjectionMatrix(this.vp)
     this.terrain.update(cam, this.fr, q.near * projScale, 1, explored)
     this.rocks.update(cam, this.fr, effDetail, explored)
+    this.scenery.fall(world, dt, this.fx)
     this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored)
     this.shadows.aimMoving(eye.focus, eye.span)
     // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.
@@ -259,6 +267,7 @@ export class View {
     this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
     this.life(world, eye, dt)
     this.fx.streaks.lens(eye.cam); this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null)
+    this.hall.update(world, cam, this.fr, dt, this.fx, this.lamps, this.day.dark)
     this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)
     const low = this.quality === 'low', coarse = this.quality !== 'high'
     this.shadows.render(
@@ -282,7 +291,7 @@ export class View {
     const k = this.day.dark; if (k < 0.02) return
     const f = eye.focus, R = Math.min(400, Math.max(45, eye.span * 1.5)) + 8, L = this.lamps
     const put = (x: number, y: number, z: number, p: number, reach: number, s: number) => { if (Math.abs(x - f.x) > R || Math.abs(z - f.z) > R) return; L.light(x, y, z, p * k, reach, s); L.glow(x, y, z, 1.1, 0.2 * k) }
-    for (const l of this.scenery.lights) put(l.x, l.y, l.z, 0.62, 9, (l.id * 0.137) % 1)
+    for (const l of this.scenery.lights) if (!this.scenery.fields.dark.has(l)) put(l.x, l.y, l.z, 0.62, 9, (l.id * 0.137) % 1)
     for (const b of houses(world)) {
       const l = b.done ? this.models.index[b.model].lights : undefined; if (!l) continue
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw)
@@ -328,7 +337,7 @@ export class View {
   }
 
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.hour = null; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

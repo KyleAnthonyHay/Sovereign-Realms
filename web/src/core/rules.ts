@@ -1,6 +1,6 @@
 // The game's numbers, as the Unreal game has them (VLBattle.cpp, VLConstruction.cpp): metres, seconds, gold and food.
 export type UnitKind = 'king' | 'jonathan' | 'swordsman' | 'spearman' | 'archer' | 'longbowman' | 'builder' | 'spy' | 'catapult' | 'horse' | 'lion'
-export type BuildingKind = 'castle' | 'farm' | 'mine' | 'treasury' | 'granary' | 'barracks' | 'range' | 'workshop' | 'stable' | 'tower' | 'cattower'
+export type BuildingKind = 'castle' | 'farm' | 'mine' | 'treasury' | 'granary' | 'barracks' | 'range' | 'workshop' | 'stable' | 'tower' | 'cattower' | 'church'
 
 export interface Troop {
   name: string; plural: string; hp: number; dmg: number; vsBuilding: number; every: number; hitAt: number; reach: number; min: number
@@ -14,7 +14,7 @@ const T = (t: Partial<Troop> & Pick<Troop, 'name' | 'hp' | 'dmg' | 'model' | 'po
   plural: t.name + 's', vsBuilding: 1, every: 1.25, hitAt: 0.42, reach: 1.7, min: 0, acquire: 40, sight: 16.9, arrow: 68.31, pop: 1, gold: 0, food: 0, time: 0, walk: 4.2, run: 7.6, r: 0.5, ranged: false, ...t,
 })
 export const TROOPS: Record<UnitKind, Troop> = {
-  king: T({ name: 'King David', hp: 600, dmg: 90, every: 1.1, reach: 2.1, pop: 0, model: 'U_KingB', portrait: 0, hero: true, plural: 'King David', about: 'The king himself. Rises again at the castle if he falls. Tab: play him.' }),
+  king: T({ name: 'King David', hp: 600, dmg: 90, every: 1.1, reach: 2.1, pop: 0, model: 'U_KingB', portrait: 0, hero: true, plural: 'King David', about: 'The king himself. Rises again at the Temple if he falls. Tab: play him.' }),
   jonathan: T({ name: 'Jonathan', hp: 450, dmg: 168, vsBuilding: 0.5, every: 2.6, hitAt: 0.75, reach: 36, acquire: 42, sight: 19.5, arrow: 121, ranged: true, pop: 0, gold: 1125, food: 500, time: 0.05, walk: 5.2, run: 10, model: 'U_Jonathan', portrait: 1, hero: true, plural: 'Jonathan', at: 'castle', max: 1, needs: { b: 'castle', level: 3 }, about: 'David\'s friend and the best bow in the realm. One only.' }),
   swordsman: T({ name: 'Swordsman', plural: 'Swordsmen', hp: 280, dmg: 29, food: 125, time: 18, model: 'U_Swordsman', portrait: 2, at: 'barracks', about: 'The line of battle. Strong against archers and walls.' }),
   spearman: T({ name: 'Spearman', plural: 'Spearmen', hp: 380, dmg: 29, food: 180, time: 26, walk: 3.15, run: 5.7, reach: 2.55, resist: 0.2, model: 'U_Spearman', portrait: 26, at: 'barracks', needs: { b: 'barracks', level: 3 }, about: 'Slow and steady behind a tall shield: arrows do a fifth less.' }),
@@ -42,12 +42,12 @@ const L = (gold: number, food: number, time: number, hp: number, more: Partial<L
 // w = [left, right] along the building's own x; d = [back, front] along its front axis (map yaw 0: the front faces south)
 export const BUILDINGS: Record<BuildingKind, BuildingRule> = {
   castle: {
-    name: 'Castle', model: 'SM_Castle', portrait: 11, w: [-11.5, 11.5], d: [-15, 11.5], h: 13.5, sight: 40, icon: 27, muzzle: 12, trains: ['builder', 'spy', 'jonathan'], about: 'The heart of the realm. Lose it and the battle is lost.',
+    name: 'Temple', model: 'SM_Castle', portrait: 11, w: [-11.5, 11.5], d: [-15, 11.5], h: 13.5, sight: 40, icon: 27, muzzle: 12, trains: ['builder', 'spy', 'jonathan'], about: 'The heart of the realm. Lose it and the battle is lost.',
     levels: ([[0, 0, 0, 13, 60, 8400, 600, 1, 36], [300, 0, 80, 27, 80, 10500, 1000, 2, 36], [550, 150, 90, 40, 100, 12600, 1500, 2, 40], [850, 300, 110, 53, 125, 14700, 2200, 3, 40], [1200, 450, 130, 70, 150, 16800, 3000, 3, 44], [1650, 650, 150, 87, 175, 18900, 4000, 4, 44], [2200, 900, 180, 109, 200, 21000, 5500, 4, 48]] as number[][])
       .map(([g, f, s, housing, ceiling, hp, storage, shots, dmg]) => L(g, f, s, hp, { housing, ceiling, storage, shots, dmg, every: 1.4, range: 10, yield: 10 })),
   },
   farm: {
-    name: 'Farm', model: 'SM_Farmstead_A', models: ['SM_Farmstead_A', 'SM_Farmstead_B'], portrait: 16, group: 'Economy', w: [-11.5, 11.5], d: [-9, 10], h: 7.5, sight: 18, icon: 5, about: 'Brings in food and houses troops.',
+    name: 'Farm', model: 'SM_Farmstead_A', models: ['SM_Farmstead_A', 'SM_Farmstead_B', 'SM_Farmstead_C'], portrait: 16, group: 'Economy', w: [-11.5, 11.5], d: [-9, 10], h: 7.5, sight: 18, icon: 5, about: 'Brings in food and houses troops.',
     levels: [L(90, 0, 28, 1000, { yield: 14, housing: 7 }), L(200, 0, 60, 1300, { yield: 20, housing: 10 }), L(340, 60, 80, 1600, { yield: 27, housing: 13 })],
   },
   mine: {
@@ -80,26 +80,34 @@ export const BUILDINGS: Record<BuildingKind, BuildingRule> = {
   },
   tower: {
     name: 'Watch Tower', model: 'SM_WatchTower', portrait: 18, group: 'Defence', w: [-5.5, 5.5], d: [-5.5, 7.5], h: 20.7, sight: 48, icon: 7, muzzle: 14.5, about: 'Shoots at foes and sees far.',
-    levels: [L(160, 0, 54, 1800, { dmg: 35, every: 1.2, range: 43.2, shots: 1 }), L(250, 60, 60, 2300, { dmg: 60, every: 0.95, range: 48.6, shots: 1 }), L(370, 80, 85, 2800, { dmg: 85, every: 0.8, range: 54, shots: 1 })],
+    levels: [L(160, 0, 54, 1800, { dmg: 35, every: 1.2, range: 43.2, shots: 1 }), L(250, 0, 60, 2300, { dmg: 60, every: 0.95, range: 48.6, shots: 1 }), L(370, 0, 80, 2800, { dmg: 85, every: 0.8, range: 54, shots: 1 })],
   },
   cattower: {
     name: 'Catapult Tower', model: 'SM_CatapultTower', portrait: 22, group: 'Defence', w: [-6.5, 6], d: [-6.5, 7], h: 9, sight: 48, icon: 42, needsCastle: 4, muzzle: 9.5, about: 'Hurls great stones at massed foes.',
     levels: [L(440, 0, 60, 2600, { dmg: 150, every: 8, range: 60, shots: 1 })],
   },
+  church: {
+    name: 'Church', model: 'SM_Church', portrait: 12, group: 'Economy', w: [-4.4, 4.4], d: [-4, 4], h: 14, sight: 16, icon: 27, about: 'A sanctuary for the town. Troop research and healing are not yet available.',
+    levels: [L(140, 0, 32, 1500)],
+  },
 }
-export const BUILDABLE: BuildingKind[] = ['farm', 'treasury', 'granary', 'barracks', 'range', 'workshop', 'stable', 'tower', 'cattower']
+export const BUILDABLE: BuildingKind[] = ['farm', 'treasury', 'granary', 'barracks', 'range', 'workshop', 'stable', 'tower', 'cattower', 'church']
 
 export const RULES = {
   gold: 400, food: 300, swordsmen: 5, archers: 3, builders: 1, payout: 6, respawn: 100, restDelay: 8, restRate: 0.04,
-  maxBuilders: [2, 3, 3, 4, 4, 5, 6], maxTowers: [3, 3, 4, 4, 5, 5, 6], maxCatTowers: 2, perSite: 4, repair: 28, cancelRefund: 0.75, demolishRefund: 0.3, siteHealth: 0.15, gap: 1, queue: 8, spyCooldown: 300,
+  maxBuilders: [2, 3, 3, 4, 4, 5, 6], maxTowers: [3, 3, 4, 4, 5, 5, 6], maxCatTowers: 2, perSite: 4, repair: 28, cancelRefund: 0.75, demolishRefund: 0.3, siteHealth: 0.15, gap: 1, spyCooldown: 300,
+  // a tree of size 1 (kind A or B), a rock, with one Builder; trees this near a plot go; the ground under a plot is this level; a Builder looks this far for work
+  fell: 12, rock: 10, margin: 1.5, level: 0.3, look: 26, atWork: 1.7, hammer: 23,
   // the castle's workers build this far from its walls; the catapult tower's nearest shot; the corners' share of its health; a tower's archers
-  fell: 11, zone: 25, catMin: 15, cornerShare: 0.12, restock: 40, lookout: 3,
+  zone: 25, catMin: 15, cornerShare: 0.12, restock: 40, lookout: 3,
   // a building's own arrows: metres a second, and what they do to walls
   arrow: 57.2, arrowWall: 0.5,
 }
 /** one of each in a realm */
 export const SINGLE: BuildingKind[] = ['treasury', 'granary', 'stable']
-export const farmLimit = (castle: number) => 3 + castle
+export const farmLimit = (castle: number) => 2 + castle
+/** how a battle begins: as always; both sides raised to the utmost (the original's Test World); as always, with the DEV tools */
+export type Mode = 'normal' | 'max' | 'blank'
 export type Stance = 'aggressive' | 'defensive' | 'hold'
 export type Difficulty = 0 | 1 | 2
 export const DIFFICULTY = ['Easy', 'Normal', 'Hard'] as const

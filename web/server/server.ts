@@ -64,7 +64,7 @@ const web = http.createServer((q, r) => {
 })
 
 interface Seat { id: number; key: string; name: string; side: 0 | 1; ws: WebSocket | null; gone: boolean }
-interface Room { code: string; seats: Seat[]; difficulty: number; map: string; seed: number; started: boolean; turn: number; log: [number, unknown][]; now: Map<number, unknown[]>; paused: boolean; sums: Map<number, number>; apart: boolean; idle: number }
+interface Room { code: string; seats: Seat[]; difficulty: number; mode: string; fog: boolean; map: string; seed: number; started: boolean; turn: number; log: [number, unknown][]; now: Map<number, unknown[]>; paused: boolean; sums: Map<number, number>; apart: boolean; idle: number }
 const rooms = new Map<string, Room>()
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 const code = (): string => { const c = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); return rooms.has(c) ? code() : c }
@@ -72,8 +72,8 @@ const say = (s: Seat, m: object) => { if (s.ws?.readyState === 1) s.ws.send(JSON
 const all = (r: Room, m: object) => { const t = JSON.stringify(m); for (const s of r.seats) if (s.ws?.readyState === 1) s.ws.send(t) }
 const host = (r: Room) => r.seats.find((s) => !s.gone)
 const people = (r: Room) => r.seats.map((s) => ({ id: s.id, name: s.name, side: s.side, here: !!s.ws, host: s === host(r) }))
-const lobby = (r: Room) => { for (const s of r.seats) say(s, { t: 'lobby', key: s.key, lobby: { code: r.code, players: people(r), difficulty: r.difficulty, map: r.map, started: r.started, you: s.id } }) }
-const setup = (r: Room, s: Seat) => ({ map: r.map, seed: r.seed, difficulty: r.difficulty, players: people(r), you: s.id })
+const lobby = (r: Room) => { for (const s of r.seats) say(s, { t: 'lobby', key: s.key, lobby: { code: r.code, players: people(r), difficulty: r.difficulty, mode: r.mode, fog: r.fog, map: r.map, started: r.started, you: s.id } }) }
+const setup = (r: Room, s: Seat) => ({ map: r.map, seed: r.seed, difficulty: r.difficulty, mode: r.mode, fog: r.fog, heroes: [0, 1].map((t) => r.seats.some((x) => x.side === t)), players: people(r), you: s.id })
 const clean = (n: unknown) => (typeof n === 'string' ? n.replace(/[^\p{L}\p{N} _'.-]/gu, '').trim().slice(0, 18) : '') || 'Player'
 
 setInterval(() => {
@@ -116,7 +116,7 @@ wss.on('connection', (ws) => {
       if (m.t === 'make') {
         if (rooms.size >= 200) { refuse('The server is full'); return }
         const s: Seat = { id: 0, key: randomBytes(12).toString('hex'), name: clean(m.name), side: 0, ws: null, gone: false }
-        const r: Room = { code: code(), seats: [s], difficulty: 1, map: 'perazim', seed: randomInt(2 ** 31), started: false, turn: 0, log: [], now: new Map(), paused: false, sums: new Map(), apart: false, idle: 0 }
+        const r: Room = { code: code(), seats: [s], difficulty: 1, mode: 'normal', fog: true, map: 'perazim', seed: randomInt(2 ** 31), started: false, turn: 0, log: [], now: new Map(), paused: false, sums: new Map(), apart: false, idle: 0 }
         rooms.set(r.code, r); sit(r, s); lobby(r)
       } else if (m.t === 'join') {
         const r = rooms.get(String(m.code ?? '').toUpperCase())
@@ -137,6 +137,7 @@ wss.on('connection', (ws) => {
     switch (m.t) {
       case 'side': if (!r.started && (m.side === 0 || m.side === 1)) { s.side = m.side; lobby(r) } break
       case 'level': if (!r.started && s === host(r) && [0, 1, 2].includes(m.difficulty as number)) { r.difficulty = m.difficulty as number; lobby(r) } break
+      case 'mode': if (!r.started && s === host(r)) { if (['normal', 'max', 'blank'].includes(m.mode as string)) r.mode = m.mode as string; if (typeof m.fog === 'boolean') r.fog = m.fog; lobby(r) } break
       case 'start': if (!r.started && s === host(r)) { r.started = true; for (const x of r.seats) say(x, { t: 'start', setup: setup(r, x), log: [], turn: 0 }) } break
       case 'do': if (r.started && !r.paused && Array.isArray(m.cmds)) { const q = r.now.get(s.id) ?? []; for (const c of m.cmds.slice(0, 40)) if (c && typeof c === 'object' && (c as { c?: unknown }).c !== 'away' && q.length < 80) q.push(c); if (q.length) r.now.set(s.id, q) } break
       case 'pause': if (r.started && typeof m.on === 'boolean' && m.on !== r.paused) { r.paused = m.on; all(r, { t: 'pause', on: m.on, by: s.name }) } break

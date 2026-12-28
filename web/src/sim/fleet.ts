@@ -744,7 +744,7 @@ export class Fleet {
   // ---------------------------------------------------------------- harm
   hurt(s: Ship, dmg: number, by: number) {
     const w = this.w
-    if (s.dead || by === s.team || by < 0 || w.over >= 0) return
+    if (s.dead || by === s.team || by < 0) return
     s.hp -= dmg; s.hurtAt = w.time
     w.alert(s.team, s.x, s.y, `Your ${s.name} is under attack!`)
     if (s.hp > 0) return
@@ -892,6 +892,8 @@ export class Fleet {
     this.w.pay(s.team, this.mendCost(s), 0); s.mend = s.plan.hp - s.hp
     if (this.w.time - s.hurtAt < FLEET.calm) this.say(s.team, 'Repair paid: it starts once the ship is out of the fight')
   }
+  /** the DEV tools: what is on the slip is done */
+  hurry(team: number) { const h = this.harbour(team); if (h?.queue.length && h.built < 1) { h.built = 1; h.retry = 0 } }
   private stepHarbour(h: Harbour) {
     const k = h.queue[0]
     if (!k) return
