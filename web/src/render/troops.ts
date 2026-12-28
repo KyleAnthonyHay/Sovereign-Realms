@@ -56,6 +56,8 @@ export class Troops {
   private sp = new THREE.Sphere(new THREE.Vector3(), 2)
   private live = new Set<number>()
   detail = 1
+  /** what a ship's heave adds under a rider's feet */
+  lift: (u: Unit) => number = () => 0
   /** through the hero's eyes: his own side is not drawn this near to them (map axes, metres) */
   clear: { x: number; y: number; r: number } | null = null
   private cleared = new Set<number>()
@@ -125,7 +127,7 @@ export class Troops {
     for (const u of world.units) {
       if (u.team !== ME.team && !u.dead && !world.sees(ME.team, u)) continue
       if (u.dead && u.team !== ME.team && !world.sight[ME.team][world.seeCell(u.x, u.y)]) continue
-      const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump
+      const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump + (u.rider ? this.lift(u) : 0)
       let dy = u.yaw - u.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
       const yaw = u.pyaw + dy * k
       const fade = u.dead ? Math.max(0, (now - u.dead - 9) / 4) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)

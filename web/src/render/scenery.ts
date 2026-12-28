@@ -62,6 +62,7 @@ export class Scenery {
     }
     this.trees = new Float32Array(trunks); this.down = new Uint8Array(trunks.length / 3)
     for (const p of [...map.meta.props, ...map.meta.petals]) {
+      if (/TroopShip$/.test(p.m) && map.meta.harbours?.length) continue          // (the fleet sails: src/render/ships.ts)
       const info = models.index[p.m]
       if (!info) { console.warn('no model', p.m); continue }
       const big = Math.max(info.hi[0] - info.lo[0], info.hi[1] - info.lo[1], info.hi[2] - info.lo[2]) * p.s

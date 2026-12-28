@@ -12,7 +12,7 @@ import { packLod } from './pack-models.mjs'
 import { fromQuads, plain, tidy, voxelize } from './voxel.mjs'
 
 const MESH = `${SRC}/SourceArt/Meshes`, LOD = `${MESH}/LOD`, RD = `${SRC}/SourceArt/Redesign/Meshes`, CAT = `${SRC}/SourceArt/Units/Catapult`, G = `${GEN}/SourceArt/Meshes`
-const find = (n) => [`${RD}/${n}.glb`, `${G}/${n}.gltf`, `${MESH}/${n}.gltf`, `${LOD}/${n}.gltf`, `${CAT}/${n}.glb`, `${CAT}/${n}.gltf`].find((f) => fs.existsSync(f))
+const find = (n) => [`${RD}/${n}.glb`, `${G}/${n}.gltf`, `${MESH}/${n}.gltf`, `${LOD}/${n}.gltf`, `${CAT}/${n}.glb`, `${CAT}/${n}.gltf`, `${SRC}/Saved/CleanBuild/SourceArt/Meshes/${n}.gltf`].find((f) => fs.existsSync(f))
 
 // ---- the block textures, one layer a slot (128 x 128 texels = 4 m)
 const slots = 'V_stone V_brick V_cobble V_plank V_beam V_beam_v V_plaster V_leaves V_wool V_paint V_glow V_metal V_gold V_moss V_cloth V_dirt V_roof V_hay V_window V_stone_mossy V_gravel V_grass V_grass_side V_wheat_top V_wheat V_log_end V_bark V_water R_glow R_metal R_plank R_stone R_stone_dark R_wood R_wood_end R_gold R_paint R_rope R_pinebark R_needles R_cherrybark R_blossom R_leaves R_plants V_sway R_cloth R_ember R_grass R_dirt R_path R_gravel R_cobble R_moss R_noise R_bank R_pathbank'.split(' ')
@@ -79,10 +79,13 @@ const vox = (prims, cell, opt) => fromQuads(voxelize(prims, cell, opt))
 // ---- buildings and ships: 12.5 cm voxels in the source; 25 cm cubes near, 50 cm far
 const fine = (p, tol = 0.03, opt) => { const t = hollow(tidy(p, tol), opt); return t }
 const lights = (n) => { const f = [`${G}/${n}.json`, `${MESH}/${n}.json`].find((x) => fs.existsSync(x)); return f ? (readJson(f).lights || []).filter((l) => l[3] > 0.03).slice(0, 8).map((l) => [l[0], l[2], -l[1]].map((x) => +x.toFixed(2))) : [] }
-for (const n of ['SM_Castle', 'SM_BarracksYard', 'SM_ArcheryHall', 'SM_WatchTower', 'SM_Granary', 'SM_Treasury', 'SM_Farmstead_A', 'SM_Farmstead_B', 'SM_SiegeWorkshop', 'SM_CatapultTower', 'SM_Dock', 'SM_Port_Warehouse', 'SM_Port_Crane', 'SM_TroopShip']) job(n, () => {
+for (const n of ['SM_Castle', 'SM_BarracksYard', 'SM_ArcheryHall', 'SM_WatchTower', 'SM_Granary', 'SM_Treasury', 'SM_Farmstead_A', 'SM_Farmstead_B', 'SM_SiegeWorkshop', 'SM_CatapultTower', 'SM_Dock', 'SM_Port_Warehouse', 'SM_Port_Crane', 'SM_TroopShip', 'SM_Galleon', 'SM_Transport', 'SM_ScoutBoat', 'SM_HorseStable']) job(n, () => {
   const p = load(n)
   put(n, [fine(p, 0.03, { down: -0.05 }), vox(p, 0.25, { cover: 0.28, tol: 0.1 }), vox(p, 0.5, { cover: 0.35, tol: 0.14 })], { hd: 1, far: [115, 240], lights: lights(n) })
 })
+
+// (the harbours' dressing and what stands on a ship)
+for (const n of ['SM_TroopShip_Gangplank', 'SM_Port_PierLong', 'SM_Port_Bollard', 'SM_Port_Boardwalk', 'SM_LanternPost']) job(n, () => { const p = load(n); put(n, [fine(p, 0.04), vox(p, 0.25, { cover: 0.25, tol: 0.14 })], { far: [70], lights: lights(n) }) })
 
 // ---- props of the ground: light ones as they are, heavy ones rebuilt
 const PROPS = ['MinePortal', 'LanternPost', 'Rails', 'GoldCart', 'GoldOre_A', 'GoldOre_B', 'Spoil_A', 'Spoil_B', 'Barrel', 'Crate_A', 'Crate_B', 'Pickaxe', 'Shovel', 'Planks', 'Pallet_C', 'PlankBridge', 'PzSnow_A', 'PzSnow_B', 'Boulder_A', 'Boulder_B', 'Boulder_C', 'SeaRock_A', 'SeaRock_B', 'SeaRock_C', 'Rowboat', 'CragLintel']
@@ -137,6 +140,38 @@ const part = (mesh) => [`${MESH}/${mesh}.gltf`, `${LOD}/${mesh}_L1.gltf`, `${LOD
 for (const [n, c] of [['KingB', 0.12], ['Jonathan', 0.12], ['Swordsman', 0.17], ['Spearman', 0.17], ['Archer', 0.17], ['Longbowman', 0.17], ['Builder', 0.17], ['Spy', 0.17]])
   job('U_' + n, () => rig('U_' + n, readJson(`${MESH}/SM_${n}.json`), part, ['full', 'bricks', 'large', c]))
 job('U_Catapult', () => rig('U_Catapult', readJson(`${CAT}/SM_Catapult.json`), (m) => `${CAT}/${m}.glb`, ['full', 'bricks', 'large', 0.25], { skip: /Embers|Shot/ }))
+// ---- the mounts: sculpted joint by joint in the game's own source (VLLionMesh.inl, VLHorseMesh.inl), each part in its
+// joint's frame, x forward, y right, z up, 1/32 cm; the pose comes from the game (src/render/beasts.ts)
+function beast(name, file, cells, far) {
+  const src = fs.readFileSync(`${SRC}/Source/SovereignRealms/${file}`, 'latin1')
+  const list = (head) => { const a = src.indexOf(head), b = src.indexOf('};', a); return [...src.slice(src.indexOf('=', a), b).matchAll(/\{([^{}]+)\}/g)].map((m) => m[1].split(',').filter((s) => s.trim()).map(Number)) }
+  const P = list('Points[]').map(([x, y, z]) => [-y / 3200, z / 3200, x / 3200]), F = list('Faces[]'), R = list('Ranges[]')
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+  const parts = R.map(([a, b]) => {
+    const pos = [], nor = [], col = [], idx = [], at = new Map()
+    for (const [i, j, k, rgb] of F.slice(a, b)) {
+      const A = P[i], B = P[k], C = P[j]                       // (mirrored axes: the other way round)
+      const u = B.map((x, c) => x - A[c]), v = C.map((x, c) => x - A[c]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], L = Math.hypot(...n)
+      if (L < 1e-12) continue
+      for (const [q, V] of [[i, A], [k, B], [j, C]]) {
+        const key = q + '|' + rgb + '|' + n.map((x) => Math.round((x / L) * 20))
+        let o = at.get(key)
+        if (o === undefined) { at.set(key, (o = pos.length / 3)); pos.push(...V); nor.push(...n.map((x) => x / L)); col.push(lin(rgb >> 16), lin((rgb >> 8) & 255), lin(rgb & 255), 0) }
+        idx.push(o)
+      }
+    }
+    return [{ slotId: slotId('MI_Vox_paint'), pos, nor, col, idx }]
+  })
+  const lods = [0, ...cells].map((cell) => {
+    const out = { v: [], idx: [] }
+    parts.forEach((p, b) => { const l = cell ? vox(p, cell, { cover: 0.22, tol: 0.12 }) : plain(p), base = out.v.length; for (const v of l.v) out.v.push({ ...v, uv: null, bone: b }); for (const i of l.idx) out.idx.push(base + i) })
+    return out
+  })
+  put(name, lods, { hd: 2, far, bones: parts.map((_, i) => ({ name: 'P' + i, parent: -1, pivot: [0, 0, 0] })) })
+}
+job('U_Lion', () => beast('U_Lion', 'VLLionMesh.inl', [0.04, 0.08, 0.14], [22, 45, 100]))
+job('U_Horse', () => beast('U_Horse', 'VLHorseMesh.inl', [0.04, 0.08, 0.14], [16, 34, 82]))
+job('P_Ball', () => put('P_Ball', [vox([{ slotId: slotId('MI_Vox_paint'), ...(() => { const pos = [], nor = [], col = [], idx = [], N = 8; for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const a = (i / N) * Math.PI, b = (j / N) * 2 * Math.PI, n = [Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)]; pos.push(...n.map((x) => x * 0.22)); nor.push(...n); col.push(0.02, 0.02, 0.024, 0) } for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const q = i * (N + 1) + j; idx.push(q, q + 1, q + N + 1, q + 1, q + N + 2, q + N + 1) } return { pos, nor, col, idx } })() }], 0.09, { cover: 0.2 })]))
 job('P_Arrow', () => put('P_Arrow', [vox(load('SM_Archer_Arrow'), 0.05, { cover: 0.1 })]))
 job('P_Stone', () => put('P_Stone', [vox(load('SM_Catapult_Fireball'), 0.12, { cover: 0.2 })]))
 

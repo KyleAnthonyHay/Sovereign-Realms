@@ -46,7 +46,7 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
 }`
 // iB: scale, team (0 own, 1 enemy, 2 none), how much of it is built (1 = whole), flash of a blow
-const FS = BLOCKS + /* glsl */ `
+export const MODEL_FS = BLOCKS + /* glsl */ `
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vI; varying float vF;
 #ifdef CARD
 uniform sampler2D uPlants;
@@ -242,7 +242,7 @@ export class Models {
     const m = this.index[name], key = kind + m.step + (name === 'P_Arrow' ? 'arrow' : '')
     let q = this.mats.get(key)
     if (!q) {
-      q = material(VS, kind === 'ghost' ? FS.replace('uniform sampler2DArray', 'uniform vec4 uGhost;\nuniform sampler2DArray') : FS, {
+      q = material(VS, kind === 'ghost' ? MODEL_FS.replace('uniform sampler2DArray', 'uniform vec4 uGhost;\nuniform sampler2DArray') : MODEL_FS, {
         uniforms: { uStep: { value: m.step }, uGhost: { value: GHOST } }, defines: { ...this.defines(), TEAM: 1, ...(name === 'P_Arrow' ? { ARROW: 1 } : {}), ...(kind === 'card' ? { CARD: 1 } : {}), ...(kind === 'ghost' ? { GHOST: 1 } : {}) },
         side: THREE.DoubleSide, cut: true, transparent: kind === 'ghost',
       })

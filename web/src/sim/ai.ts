@@ -1,6 +1,7 @@
 // The enemy commander: what he builds, whom he trains, when he comes. Timings and odds as FVLAIProfile has them.
 import { atan2, cos, hyp, sin } from '../core/det.ts'
 import { BUILDINGS, RULES, TROOPS, farmLimit, type BuildingKind, type Difficulty, type UnitKind } from '../core/rules.ts'
+import { Navy } from './navy.ts'
 import type { Building, Unit, World } from './world.ts'
 
 interface Profile {
@@ -29,14 +30,16 @@ export class Commander {
   private alarm = 0
   private lostMines = new Map<number, number>()
   private defending = false
+  readonly navy: Navy
 
   constructor(w: World, team: number) {
-    this.w = w; this.team = team; this.p = PROFILE[w.difficulty]
+    this.w = w; this.team = team; this.p = PROFILE[w.difficulty]; this.navy = new Navy(w, team)
     this.nextWave = this.p.first * (0.9 + w.random() * 0.2); this.nextRaid = this.p.firstRaid
     w.realms[team].scale = this.p.income
   }
 
   step(dt: number) {
+    if (this.w.over < 0 && this.w.realms[this.team].castle) this.navy.step(dt, this.defending)
     if ((this.clock += dt) < this.p.think || this.w.over >= 0) return
     this.clock = 0
     const w = this.w, mine = w.units.filter((u) => u.team === this.team && !u.dead), home = w.realms[this.team].castle
@@ -55,7 +58,7 @@ export class Commander {
     for (const s of sites) if (!builders.some((u) => u.order.t === 'build' && u.order.id === s.id)) { const f = builders.find((u) => u.order.t !== 'build'); if (f) w.build([f], s.id) }
     for (const b of w.buildings) if (b.team === this.team && b.done && b.hp < w.maxHp(b) * 0.7 && w.time - b.hurtAt > 8 && !builders.some((u) => u.order.t === 'build')) { const f = builders.find((u) => u.order.t === 'idle'); if (f) w.build([f], b.id) }
     if (!builders.length || sites.length >= builders.length || w.time - this.laid < p.cadence) return
-    const has = (k: BuildingKind) => this.count(k), pay = (k: BuildingKind) => { const L = BUILDINGS[k].levels[0]; return R.gold >= L.gold && R.food >= L.food }
+    const has = (k: BuildingKind) => this.count(k), pay = (k: BuildingKind) => { const L = BUILDINGS[k].levels[0]; return R.gold >= L.gold + this.navy.save.gold && R.food >= L.food + this.navy.save.food }
     // first gold, then men, then bread, then the rest: what is wanted next is saved for
     const want: (BuildingKind | 'up')[] = []
     const mines = has('mine'), farms = has('farm')
@@ -80,7 +83,7 @@ export class Commander {
   private raise(home: Building) {
     const w = this.w, R = w.realms[this.team], own = w.buildings.filter((b) => b.team === this.team && b.done && !b.up)
     const list: Building[] = [...own.filter((b) => b.kind === 'mine'), ...(R.pop > R.popCap - 8 || w.time > 500 ? [home] : []), ...own.filter((b) => b.kind === 'farm'), ...own.filter((b) => b.kind === 'barracks' || b.kind === 'range'), home]
-    for (const b of list) if (!w.canUpgrade(b) && w.upgradeCost(b)!.gold < R.gold * 0.85) { w.upgrade(b); return }
+    for (const b of list) if (!w.canUpgrade(b) && w.upgradeCost(b)!.gold < (R.gold - this.navy.save.gold) * 0.85) { w.upgrade(b); return }
   }
 
   private lay(k: BuildingKind, home: Building, builders: Unit[]) {
@@ -103,7 +106,9 @@ export class Commander {
   }
 
   private recruit(home: Building, mine: Unit[]) {
-    const w = this.w, R = w.realms[this.team], p = this.p
+    const w = this.w, R = w.realms[this.team], p = this.p, S = this.navy.save
+    // (while he saves for a galleon only what is over is spent)
+    if (S.gold && (R.gold < S.gold || R.food < S.food + 60)) return
     const count = (k: UnitKind) => mine.filter((u) => u.kind === k).length
     // (what the next building costs is not eaten by the barracks' food: they spend food, buildings gold)
     const foes = w.units.filter((u) => u.team !== this.team && !u.dead && w.sees(this.team, u)), bows = foes.filter((u) => u.r.ranged).length / Math.max(1, foes.length)

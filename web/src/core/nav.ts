@@ -31,7 +31,7 @@ export class NavGrid {
     const n = map.n >> 1, g = new NavGrid(n, map.half), m = map.n, h = map.h
     const deck = new Float32Array(n * n).fill(-100)
     for (const d of map.decks) {
-      const r = Math.ceil(d.hl + 2)
+      const r = Math.ceil(Math.max(d.hl, d.hw) + 2)
       for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
         const i = Math.floor(d.x + x + map.half), j = Math.floor(d.y + y + map.half), cx = i + 0.5 - map.half - d.x, cy = j + 0.5 - map.half - d.y
         const u = cx * d.cos + cy * d.sin, v = -cx * d.sin + cy * d.cos

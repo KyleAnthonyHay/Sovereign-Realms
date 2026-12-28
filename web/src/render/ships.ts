@@ -1,0 +1,117 @@
+// The ships on the water: hulls that heave, roll and go down, and their gangplanks.
+import * as THREE from 'three'
+import { ME } from '../core/me.ts'
+import type { Ship } from '../sim/fleet.ts'
+import type { Unit, World } from '../sim/world.ts'
+import { Batch, MODEL_FS, UNPACK, type Models } from './models.ts'
+import type { Fx } from './fx.ts'
+import { material } from './shade.ts'
+
+// iA: place and heading; iB: pitch (bow up), roll (starboard down), team, stretch along x
+const VS = UNPACK + /* glsl */ `
+attribute vec4 iA; attribute vec4 iB;
+varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vI; varying float vF;
+vec3 spin(vec3 p){
+  float a = cos(iB.y), b = sin(iB.y); p = vec3(p.x, p.y * a - p.z * b, p.y * b + p.z * a);
+  a = cos(iB.x); b = sin(iB.x); p = vec3(p.x * a - p.y * b, p.x * b + p.y * a, p.z);
+  a = cos(iA.w); b = sin(iA.w); return vec3(p.x * a + p.z * b, p.y, -p.x * b + p.z * a);
+}
+void main(){
+  vec3 p = vPos(), n = vNor(); int f = vFlag();
+  oP = p; oN = n; vF = 0.; vec3 t = vTint(); vT = vec4(f >= 2 ? t : t * t, vSlot()); vI = vec4(1., iB.z, 1., 0.);
+  p.x *= iB.w; vec3 q = spin(p) + iA.xyz; wP = q; wN = spin(n);
+  gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
+}`
+const D = Math.PI / 180, DROP = 0.3
+interface Pose { heave: number; pitch: number; roll: number; calm: number; plank: number; landed: boolean; side: number; foam: number; seen: number }
+
+export class ShipsView {
+  private models: Models
+  private view = new Map<string, Batch>()
+  private cast = new Map<string, Batch>()
+  private mats = new Map<number, { main: THREE.ShaderMaterial; depth: THREE.ShaderMaterial }>()
+  private scene: THREE.Scene
+  private shadow: THREE.Scene
+  private poses = new Map<number, Pose>()
+  private sp = new THREE.Sphere()
+  hasCasters = false
+  constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
+    this.models = models; this.scene = scene; this.shadow = shadow
+    for (const n of ['SM_TroopShip', 'SM_Galleon', 'SM_Transport', 'SM_ScoutBoat', 'SM_TroopShip_Gangplank']) { const l = models.index[n].lods.length - 1; this.batch(false, n, l); this.batch(true, n, l) }
+  }
+  private batch(depth: boolean, n: string, l: number) {
+    const set = depth ? this.cast : this.view, k = n + l
+    let b = set.get(k)
+    if (!b) {
+      const step = this.models.index[n].step
+      let m = this.mats.get(step)
+      if (!m) this.mats.set(step, (m = material(VS, MODEL_FS, { uniforms: { uStep: { value: step } }, defines: { ...this.models.defines(), TEAM: 1 }, side: THREE.DoubleSide })))
+      b = new Batch(this.models.geometry(n, l), depth ? m.depth : m.main); set.set(k, b); (depth ? this.shadow : this.scene).add(b.mesh)
+    }
+    return b
+  }
+  fresh() { this.poses.clear() }
+
+  /** how the deck under a rider's feet stands off its still place, in metres up */
+  lift(world: World, u: Unit) {
+    const r = u.rider, p = r && this.poses.get(r.ship), s = r && world.ship(r.ship)
+    if (!r || !p || !s) return 0
+    const off = Math.max(0, Math.abs(r.y) - s.plan.hb + 0.3), w = r.deck ? 1 : Math.max(0, 1 - off / 3)
+    return (p.heave + r.x * Math.sin(p.pitch) - r.y * Math.sin(p.roll)) * w
+  }
+
+  private pose(s: Ship, now: number, dt: number): Pose {
+    let p = this.poses.get(s.id)
+    if (!p) this.poses.set(s.id, (p = { heave: 0, pitch: 0, roll: 0, calm: 100, plank: s.landed ? 1 : 0, landed: s.landed, side: 1, foam: 0, seen: 0 }))
+    if (s.landed && !p.landed) { p.calm = 0; p.plank = 0 }
+    p.landed = s.landed; p.calm += dt; p.plank += dt; if (s.planks[0]) p.side = s.planks[0].side
+    const t = now + ((s.id % 97) * 0.37) % 6, way = Math.min(1, Math.abs(s.speed) / s.plan.cruise), set = Math.exp(-3.2 * p.calm)
+    p.heave = 0.05 * Math.sin(t * 0.9) + 0.03 * way * Math.sin(t * 1.7) - 0.09 * set * Math.cos(p.calm * 8)
+    p.roll = ((0.8 + 0.9 * way) * Math.sin(t * 0.7 + 1) + 2.6 * set * Math.cos(p.calm * 9) * p.side) * D
+    p.pitch = (0.35 + 0.5 * way) * Math.sin(t * 0.55) * D
+    if (s.dead) { const q = Math.min(1, Math.max(0, (now - s.dead) / 6)); p.pitch -= 18 * D * q; p.roll += 9 * D * q; p.heave = -9 * q * q }
+    return p
+  }
+
+  update(world: World, k: number, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum, detail: number, shadowFr: THREE.Frustum, fx: Fx) {
+    for (const b of this.view.values()) b.clear()
+    for (const b of this.cast.values()) b.clear()
+    this.hasCasters = false
+    const now = world.time - (1 - k) * 0.05, sp = this.sp, cp = cam.position
+    for (const s of world.ships) {
+      const p = this.pose(s, now, dt)
+      if (s.team !== ME.team && !world.spots1(ME.team, s.x, s.y)) continue
+      const x = s.px + (s.x - s.px) * k, y = s.py + (s.y - s.py) * k
+      let dy = s.yaw - s.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
+      const yaw = s.pyaw + dy * k, z = p.heave, team = s.team === ME.team ? 0 : 1, n = s.plan.model
+      sp.center.set(x, 7, -y); sp.radius = s.plan.stemX + 7
+      const d = cp.distanceTo(sp.center), vis = fr.intersectsSphere(sp)
+      if (vis) this.batch(false, n, this.models.level(n, d / detail)).add(x, z, -y, yaw, p.pitch, p.roll, team, 1)
+      if (shadowFr.intersectsSphere(sp)) { this.batch(true, n, this.models.index[n].lods.length - 1).add(x, z, -y, yaw, p.pitch, p.roll, team, 1); this.hasCasters = true }
+      const c = Math.cos(yaw), q = Math.sin(yaw)
+      for (const g of s.planks) {
+        const [gx, gy, gz] = s.plan.gates[g.gate], ly = g.side * (gy - 0.25)
+        const sx = x + c * gx + q * ly, sy = y + q * gx - c * ly, sz = gz + 0.03 + z + gx * Math.sin(p.pitch) - ly * Math.sin(p.roll)
+        const ex = g.x - sx, ey = g.y - sy, ez = g.z + 0.04 - sz, flat = Math.hypot(ex, ey), len = Math.max(0.6, Math.hypot(flat, ez)), up = 1 - Math.min(1, p.plank / DROP)
+        const at = [sx, sz, -sy, Math.atan2(ey, ex), Math.atan2(ez, flat) + 75 * D * up * up, 0, team, len / 4] as const
+        if (vis) this.batch(false, 'SM_TroopShip_Gangplank', this.models.level('SM_TroopShip_Gangplank', d / detail)).add(...at)
+        if (d < 120) this.batch(true, 'SM_TroopShip_Gangplank', this.models.index.SM_TroopShip_Gangplank.lods.length - 1).add(...at)
+      }
+      // the water she throws off: at the stem and the quarters under way, all round as she goes down
+      if (!vis || d > 260 || dt <= 0) continue
+      const v = Math.abs(s.speed), sink = s.dead ? Math.max(0, 1 - (now - s.dead) / 6) : 0
+      p.foam += dt * (sink ? 26 : v > 1.5 ? 8 + v * 2.2 : 0)
+      const f = s.speed >= 0 ? 1 : -1
+      while (p.foam > 1) {
+        p.foam--
+        if (sink) { const a = s.plan.sternX + Math.random() * (s.plan.stemX - s.plan.sternX), b = (Math.random() < 0.5 ? 1 : -1) * s.plan.hb; fx.foam(x + c * a + q * b, y + q * a - c * b, 0, 0, 1.6, 0.8); continue }
+        const side = Math.random() < 0.5 ? 1 : -1, bow = Math.random() < 0.55
+        const a = bow ? (f > 0 ? s.plan.stemX - 1.4 : s.plan.sternX + 0.4) : (f > 0 ? s.plan.sternX + 0.3 : s.plan.stemX - 1), b = side * (bow ? 0.5 + Math.random() * 0.5 : s.plan.hb * (0.3 + Math.random() * 0.6)), out = side * (bow ? 1.1 : 0.35)
+        fx.foam(x + c * a + q * b, y + q * a - c * b, q * out, -c * out, bow ? 1 : 1.5, bow ? 0.75 : 0.6)
+      }
+    }
+    for (const b of this.view.values()) b.done()
+    for (const b of this.cast.values()) b.done()
+    if (this.poses.size > world.ships.length + 12) for (const id of this.poses.keys()) if (!world.ships.some((s) => s.id === id)) this.poses.delete(id)
+  }
+}

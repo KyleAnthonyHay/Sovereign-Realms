@@ -106,3 +106,4 @@ input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background
   .keys div { padding-block: 2px }
   .keys h4 { margin-top: 6px }
 }
+.act.no { opacity: .5 } .mend { display: flex; gap: 10px; justify-content: space-between; align-items: center; font-size: 12px; min-width: 210px; margin-top: 5px } .mend b { color: var(--gold) } .mend button { border: 1px solid var(--edge2); border-radius: 5px; background: rgba(48, 49, 39, .55); padding: 3px 8px; font-size: 12px } .mend button:hover { border-color: var(--gold) }

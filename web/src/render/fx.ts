@@ -105,6 +105,19 @@ export class Fx {
     if (Math.random() < dt * 7) this.p(x, y + 1.2, z, { vy: 1.8, vx: 0.5, s: 0.9 * s, ds: 1.5 * s, c: [0.2, 0.19, 0.19], k: 1, T: 2.6, a: 0.3, dr: this.r(0.4) })
   }
   mist(f: number[], dt: number) { const n = f[3] * 2.4 * dt * this.amount; for (let i = 0; i < Math.floor(n) || Math.random() < n - i; i++) this.p(f[0] + this.r(f[3] * 0.5), f[1] + 0.3, f[2] + 1.6 + this.r(0.9), { vy: 0.9 + Math.random() * 1.3, vx: this.r(0.7), vz: this.r(0.7) + 0.4, s: 1.8, ds: 2.6, c: [0.95, 0.98, 1], k: 1, T: 1.2 + Math.random(), a: 0.31, dr: this.r(0.3) }) }
+  /** white water on the sea's face (map axes, with the way it drifts) */
+  foam(x: number, y: number, vx: number, vy: number, s: number, a: number) { this.p(x + this.r(0.25), 0.12, -y + this.r(0.25), { vx, vz: -vy, s, ds: s * 0.55, c: [1.15, 1.2, 1.22], k: 1, T: 2 + Math.random() * 1.6, a, dr: this.r(0.3) }) }
+  /** a gun speaks: a flash and a roll of powder smoke, away from the side */
+  cannon(x: number, y: number, z: number, yaw: number) {
+    const c = Math.cos(yaw), q = -Math.sin(yaw)
+    this.glow(x + c * 0.5, y, z + q * 0.5, 0.9, [1, 0.74, 0.34], 0.1, 0.9)
+    for (let i = 0; i < 7 * this.amount; i++) { const v = 1.5 + Math.random() * 4.5; this.p(x + c * 0.4, y + this.r(0.1), z + q * 0.4, { vx: c * v + this.r(0.5), vz: q * v + this.r(0.5), vy: 0.3 + Math.random() * 0.5, s: 0.45, ds: 1.1, c: [0.78, 0.77, 0.75], k: 1, T: 1 + Math.random() * 1.1, a: 0.3, dr: this.r(0.4) }) }
+  }
+  /** a ball in the sea: a white column and its ring */
+  splash(x: number, y: number, z: number, k = 1) {
+    for (let i = 0; i < 11 * this.amount * k; i++) this.p(x + this.r(0.25), y + 0.1, z + this.r(0.25), { vx: this.r(1.1), vz: this.r(1.1), vy: 3.5 + Math.random() * 4.5, s: 0.4 * k, ds: 0.7, c: [0.95, 0.98, 1], k: 1, T: 0.55 + Math.random() * 0.45, a: 0.5, g: 9 })
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.28; this.p(x, y + 0.12, z, { vx: Math.cos(a) * 2 * k, vz: Math.sin(a) * 2 * k, s: 0.5 * k, ds: 0.8, a: 0.26, c: [0.95, 0.98, 1], k: 1, T: 0.8 }) }
+  }
   smoke(x: number, y: number, z: number) { this.p(x, y, z, { vy: 0.9, vx: 0.35, s: 0.5, ds: 0.9, c: [0.62, 0.62, 0.65], k: 1, T: 3.4, a: 0.2, dr: this.r(0.3) }) }
   petal(x: number, y: number, z: number) { this.p(x, y, z, { vx: 0.6 + this.r(0.5), vy: -0.55, vz: this.r(0.5), s: 0.1, c: [1, 0.66, 0.78], k: 0, T: 6, dr: this.r(3) }) }
 
@@ -156,7 +169,8 @@ export class Fx {
         if (s.kind === 'arrow') {
           const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
           this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch)
-        } else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 18 * this.amount) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
+        } else if (s.kind === 'ball') this.shots.get('P_Ball', 0).add(x, z, -y, yaw, 1, 2, 1, 0)
+        else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 18 * this.amount) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
       }
       this.shots.done()
       this.hadShots = this.ruins.length > 0 || world.shots.length > 0

@@ -25,7 +25,7 @@ export class Sound {
       const ok = all.filter((b): b is AudioBuffer => !!b)
       if (ok.length) this.bufs.set(n, ok)
     }))
-    for (const n of ['ambient', 'wind', 'river', 'coast', 'march']) this.loop(n)
+    for (const n of ['ambient', 'wind', 'river', 'coast', 'march', 'boat', 'night', 'roll']) this.loop(n)
   }
   set(v: Partial<Volumes>) { Object.assign(this.vol, v); this.apply() }
   private apply() { if (!this.ctx) return; const t = this.ctx.currentTime; this.master.gain.setTargetAtTime(this.vol.master, t, 0.05); this.sfx.gain.setTargetAtTime(this.vol.sfx, t, 0.05); this.amb.gain.setTargetAtTime(this.vol.ambience, t, 0.05) }
@@ -45,7 +45,7 @@ export class Sound {
     if (!c || !l || c.state !== 'running' || this.live >= 24) return
     const t = c.currentTime, was = this.last.get(n) ?? -9
     const count = this.voices.get(n) ?? 0
-    const battle = /^(hit|swing|bow|arrow|death|collapse|hammer|catapult)/.test(n)
+    const battle = /^(hit|swing|bow|arrow|death|collapse|hammer|catapult|cannon)/.test(n)
     if (t - was < (battle ? .085 : .035) || count >= (battle ? 3 : 5) || (battle && this.live >= 18)) return
     this.voices.set(n, count + 1)
     this.last.set(n, t)

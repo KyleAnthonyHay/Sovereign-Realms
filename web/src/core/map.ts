@@ -11,11 +11,14 @@ export interface MapMeta {
   bridges: Record<string, { a: [number, number]; b: [number, number]; z: number }>
   ports: { team: number; quay: number[]; dock: [number, number]; yaw: number; ship: P3 }[]
   rivers: Record<string, [number, number, number, number][]>
+  /** the harbours' slips and the decks of their piers (tools/harbours.mjs) */
+  harbours?: { team: number; dock: [number, number]; out: [number, number]; decks: [number, number, number, number, number, number][]; slips: SlipMark[] }[]
   falls: { lip: P3; height: number }
   buildable: { name: string; team: number | null; z: number; centre: [number, number]; radii: [number, number] }[]
   props: Prop[]; petals: Prop[]; scatter: { mesh: string; count: number; offset: number }[]
 }
-export interface Deck { x: number; y: number; cos: number; sin: number; hl: number; hw: number; z: number; sag: number }
+export interface SlipMark { head: [number, number]; out: [number, number]; hw: number; len: number; land: [number, number] }
+export interface Deck { x: number; y: number; cos: number; sin: number; hl: number; hw: number; z: number; sag: number; pier?: boolean }
 
 const undelta = (b: Uint8Array, n: number) => {
   const out = new Uint16Array(n * n), k = n * n
@@ -47,6 +50,7 @@ export class GameMap {
       const a = (p.y * Math.PI) / 180
       this.decks.push({ x: p.p[0], y: p.p[1], cos: cos(a), sin: sin(a), hl: (long ? 26.5 : 6.25) * p.s, hw: (long ? 2.4 : 1.45) * p.s, z: p.p[2] + (long ? 0 : -0.05), sag: 0 })
     }
+    for (const h of meta.harbours ?? []) for (const [x, y, yaw, hl, hw, z] of h.decks) { const a = (yaw * Math.PI) / 180; this.decks.push({ x, y, cos: cos(a), sin: sin(a), hl, hw, z, sag: 0, pier: true }) }
   }
 
   idx(x: number, y: number) {
@@ -70,7 +74,8 @@ export class GameMap {
   deck(x: number, y: number): number | null {
     for (const d of this.decks) {
       const dx = x - d.x, dy = y - d.y, u = dx * d.cos + dy * d.sin, v = -dx * d.sin + dy * d.cos
-      if (Math.abs(u) <= d.hl && Math.abs(v) <= d.hw) return d.z
+      const m = d.pier ? 0.35 : 0                              // (a cell of the walk's grid may reach a little over a pier's edge)
+      if (Math.abs(u) <= d.hl + m && Math.abs(v) <= d.hw + m) return d.z
     }
     return null
   }

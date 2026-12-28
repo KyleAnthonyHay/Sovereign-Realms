@@ -89,3 +89,4 @@ write(`maps/${key}/thumb.webp`, await sharp(`${SRC}/SourceArt/UI/MapThumbs/T_Map
 // a look at the layers as they are
 await sharp(P1, { raw: { width: M, height: M, channels: 3 } }).flip().resize(700, 700).png().toFile('.tmp/p1.png')
 await sharp(P2, { raw: { width: M, height: M, channels: 3 } }).flip().resize(700, 700).png().toFile('.tmp/p2.png')
+;(await import('./harbours.mjs')).dress(key)
