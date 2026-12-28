@@ -113,6 +113,9 @@ export class Game {
   private lastClick = { t: 0, kind: '' }; private lastHit = 0
   private lastGroup = { t: 0, n: 0 }; private fingersAt = -1e9
   private pings: { x: number; y: number; t: number; c: [number, number, number] }[] = []
+  flash = { gold: 0, food: 0, pop: 0 }; paid = { gold: 0, food: 0 }
+  /** the unit whose row in a list lies under the pointer: marked in the field */
+  marked: Unit | null = null
   private pops: { x: number; y: number; z: number; t: number; text: string; gold: boolean }[] = []
   private wanted: { kind: BuildingKind; x: number; y: number } | null = null
   /** the room has not given the next turn yet: since when */
@@ -168,7 +171,8 @@ export class Game {
   note(text: string, icon: number, bad = false, at?: { x: number; y: number }) {
     const t = performance.now()
     if (this.notes.some((n) => n.text === text && t - n.at < 4000)) return
-    this.notes.push({ text, bad, at: t, icon, ...at }); if (this.notes.length > 4) this.notes.shift()
+    this.notes.push({ text, bad, at: t, icon, ...at }); if (this.notes.length > 5) this.notes.shift()
+    const k = bad && (/^Not enough gold/.test(text) ? 'gold' : /^Not enough food/.test(text) ? 'food' : /^Housing full/.test(text) ? 'pop' : null); if (k) this.flash[k] = t
     if (at) this.lastAlert = at
   }
   /** says why something cannot be done; true if it could */
@@ -316,8 +320,9 @@ export class Game {
     }
     if (!yard) return
     if (hit === b) { if (b.rally) { this.do({ c: 'unrally', b: b.id }); this.note('No rally point: its recruits wait in its yard', 26); this.sound.play('click', 0.5) } return }
-    this.do({ c: 'rally', b: b.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45)
+    this.rally(b, g.x, g.y)
   }
+  rally(b: Building, x: number, y: number) { this.do({ c: 'rally', b: b.id, x: r2(x), y: r2(y) }); this.ping(x, y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45) }
   /** a click on the little map, in an order mode */
   atSpot(x: number, y: number, add: boolean) {
     if (this.mode === 'patrol') { if (this.draft.length < 20) { this.draft.push([r2(x), r2(y)]); this.ping(x, y, [0.72, 0.5, 1]); this.sound.play('click', 0.4) } return }
@@ -579,7 +584,7 @@ export class Game {
     if (c === 'F8' && this.sides.may) { const us = this.sel.length ? this.sel : this.hero && this.lead ? [this.lead] : []; if (us.length) this.do({ c: 'dev', k: 'unstick', u: ids(us) }); return }
     if (c === 'Tab') { this.heroMode(!this.hero); return }
     if (c === 'Enter' || c === 'NumpadEnter') { if (this.hero && this.mode === 'patrol') this.led.start(); else if (this.mode === 'patrol' && this.patrollers().length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
-    if (this.hero) { this.led.key(e); return }
+    if (this.hero) { if (c === 'KeyH') this.onMap(); else if (c === 'Home') this.eye.north(); else this.led.key(e); return }
     const d = /^Digit([1-6])$/.exec(c)
     if (d) {
       const make = e.ctrlKey || e.altKey || e.shiftKey
@@ -588,6 +593,7 @@ export class Game {
     }
     if (e.ctrlKey) { if (c === 'KeyA') this.choose(this.mine.filter((u) => u.kind !== 'builder' && u.kind !== 'spy' && !u.r.mount)); return }
     switch (c) {
+      case 'KeyH': this.onMap(); break
       case 'KeyB': this.buildOpen = !this.buildOpen; this.sound.play('click', 0.4); break
       case 'KeyF': this.formation(); break
       case 'KeyM': if (this.sel.length) this.pace(); break
@@ -632,6 +638,8 @@ export class Game {
   play(u: Unit) { this.led.take(u) }
   patrolMode() { if (!this.patrollers().length && this.ships[0]?.team !== this.team) { this.onPause(); return } this.mode = this.mode === 'patrol' ? null : 'patrol'; this.legs = 0; this.draft = [] }
   onBuildKey: (n: number) => void = () => {}
+  /** H: the big map */
+  onMap: () => void = () => {}
 
   heroMode(on: boolean) { if (on) this.led.take(); else this.led.leave() }
   firstPerson(on: boolean) { this.led.eyes(on) }
@@ -753,7 +761,7 @@ export class Game {
         case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') S.at('collapse', e.x, e.y, 0.8, 1, 80); else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
         case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.8); if (e.kind === 'corner') fx.collapse(e.x, e.z, -e.y, 3) } break
         case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.6, 1, 50); else S.at(Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
-        case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); if (e.team === this.team) S.at(e.gold ? 'coin' : 'grain', e.x, e.y, 0.22); break
+        case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); if (e.team === this.team) this.paid[e.gold ? 'gold' : 'food'] = performance.now(); if (e.team === this.team) S.at(e.gold ? 'coin' : 'grain', e.x, e.y, 0.22); break
         case 'removedTree': changed = true; break
         case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('collapse', e.x, e.y, 0.22); break
         case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4); fx.collapse(e.x, e.z, -e.y, 2.2) } break
@@ -762,15 +770,15 @@ export class Game {
         case 'sky': this.view.shift = e.n[0]; this.view.hour = e.n[1] < 0 ? null : e.n[1]; this.view.rate = e.n[2]; break
         case 'placed': changed = true; if (e.team === this.team || see(e.b.cx, e.b.cy)) S.at('place', e.b.cx, e.b.cy, 0.55); { const q = this.wanted; if (q && e.team === this.team && e.b.kind === q.kind && Math.hypot(e.b.x - q.x, e.b.y - q.y) < 0.6) { this.wanted = null; if (!this.sel.length) this.bld = e.b } } break
         case 'removed': changed = true; { const s = see(e.b.cx, e.b.cy); this.view.life.fall(w, e.b, s); if (s) this.view.scenery.fields.fell(w, e.b.id) } break
-        case 'built': changed = true; if (e.team === this.team) this.note(`${e.b.name} finished`, 19, false, { x: e.b.cx, y: e.b.cy }); if (e.team === this.team || see(e.b.cx, e.b.cy)) S.at('built', e.b.cx, e.b.cy, 0.6); break
-        case 'levelled': if (e.team === this.team && e.b.kind === 'castle') { this.raised = { level: e.b.level, at: performance.now() }; if (e.b.level === 3 && w.heroes[e.team]) this.note(`Jonathan can join you: ${TROOPS.jonathan.gold} gold, ${TROOPS.jonathan.food} food at the Temple`, 30, false, { x: e.b.cx, y: e.b.cy }) }
-          if (e.team === this.team) { this.note(`${e.b.name} is now level ${e.b.level}`, 29, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
+        case 'built': changed = true; if (e.team === this.team) this.note(`${e.b.name} completed`, 19, false, { x: e.b.cx, y: e.b.cy }); if (e.team === this.team || see(e.b.cx, e.b.cy)) S.at('built', e.b.cx, e.b.cy, 0.6); break
+        case 'levelled': if (e.team === this.team && e.b.kind === 'castle') { this.raised = { level: e.b.level, at: performance.now() }; if (e.b.level === 3 && w.heroes[e.team]) this.note(`Prince Jonathan is unlocked: buy him in the hero list (top bar) for ${TROOPS.jonathan.gold} gold + ${TROOPS.jonathan.food} food`, 30, false, { x: e.b.cx, y: e.b.cy }) }
+          if (e.team === this.team) { this.note(`${e.b.name} raised to level ${e.b.level}`, 29, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
         case 'lostBuilding': if (e.team === this.team) this.note(`Your ${e.b.name} has been destroyed`, 18, true, { x: e.b.cx, y: e.b.cy }); else this.note(`The enemy's ${e.b.name} is destroyed`, 16, false, { x: e.b.cx, y: e.b.cy }); break
-        case 'trained': if (e.team === this.team) { S.play('ready', 0.45); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult' || e.kind === 'horse') this.note(`${TROOPS[e.kind].name} is ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
+        case 'trained': if (e.team === this.team) { S.play('ready', 0.45); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult' || e.kind === 'horse') this.note(e.kind === 'jonathan' ? 'Prince Jonathan, the archer, has come to your Temple (J: play him)' : e.kind === 'horse' ? 'Horse ready. Press Shift nearby to ride.' : `${TROOPS[e.kind].name} ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
         // (troops only when it happens out of view, and not at every blow)
         case 'attacked': if (e.team === this.team && (e.b || (Math.hypot(e.x - this.eye.focus.x, e.y + this.eye.focus.z) > 30 && performance.now() - this.struck > 15000))) { if (!e.b) this.struck = performance.now(); this.note(e.what, 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6); this.ping(e.x, e.y, [1, 0.25, 0.15]) } break
         case 'fallen': if (e.team === this.team) this.note(e.kind === 'king' ? `King David has fallen! He will rise again at the Temple in ${RULES.respawn} s` : `Jonathan has fallen! He will return to the Temple in ${RULES.respawn} s`, 18, true); else this.note(`The enemy's ${e.kind === 'king' ? 'king' : 'Jonathan'} has fallen`, 16); break
-        case 'risen': if (e.team === this.team) { this.note(`${TROOPS[e.kind].name} is back at the Temple`, 30); S.play('ready', 0.6) } break
+        case 'risen': if (e.team === this.team) { this.note(`${TROOPS[e.kind].name} has returned to the Temple${e.kind === 'jonathan' ? ' (J: play him)' : ''}`, 30); S.play('ready', 0.6) } break
         case 'note': if (e.team === this.team) { this.note(e.text, e.bad ? 31 : 26, e.bad, e.x !== undefined ? { x: e.x, y: e.y! } : undefined); S.play(e.bad ? 'error' : 'click', 0.4) } break
         case 'cannon': S.at('cannon', e.x, e.y, 0.9, 0.95); if (see(e.x, e.y)) fx.cannon(e.x, e.z, -e.y, e.yaw!); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 22) this.eye.shake = Math.max(this.eye.shake, this.hero ? 0.5 : 0.16); break
         case 'ball': if (see(e.x, e.y)) { if (e.kind === 'water') { fx.splash(e.x, e.z, -e.y); S.at('arrowGround', e.x, e.y, 0.5) } else { S.at('hitBuilding', e.x, e.y, 0.8); fx.chips(e.x, e.z + 0.4, -e.y, e.kind === 'wood' ? 14 : 10, e.kind === 'wood' ? [0.5, 0.36, 0.22] : [0.46, 0.38, 0.27], 4.2, 0.17); fx.dust(e.x, e.z + 0.3, -e.y, 5, 1.2) } } break
@@ -780,7 +788,6 @@ export class Game {
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break
         case 'captured': if (see(e.x, e.y)) S.at('ready', e.x, e.y, 0.8); break
         case 'beast': this.beast(e, see(e.x, e.y)); break
-        case 'wave': if (e.team !== this.team && w.time > 20) this.note('An enemy army is on the march', 20, true); break
         case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.sides.home; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) } break
       }
     }
@@ -836,6 +843,7 @@ export class Game {
       if (u.aimAt) { const k = `${Math.round(u.aimAt.x)},${Math.round(u.aimAt.y)}`; if (!aims.has(k)) { aims.add(k); M.ring(u.aimAt.x, u.aimAt.y, w.map.stand(u.aimAt.x, u.aimAt.y), u.r.siege ? 3.75 : 1.4, [1, 0.55, 0.2], 0.8, 1, 0.12) } }
     }
     if (!this.hero) for (const b of w.buildings) if (b.aim && b.team === this.team) M.ring(b.aim.x, b.aim.y, w.map.stand(b.aim.x, b.aim.y), b.kind === 'cattower' ? 6 : 2, [1, 0.55, 0.2], b === this.bld ? 0.9 : 0.5, 1, 0.08)
+    if (this.marked) { const u = this.marked, p = 0.5 + 0.5 * Math.sin(performance.now() * 0.007); if (u.dead || this.hero) this.marked = null; else { M.ring(u.x, u.y, u.z, 0.7 + 0.14 * p, [1, 0.85, 0.4], 0.95, 0, 0.16); M.ring(u.x, u.y, u.z, 1.1 + 0.2 * p, [1, 0.85, 0.4], 0.7, 0, 0.1) } }
     if (this.foe) M.ring(this.foe.x, this.foe.y, this.foe.z, this.foe.r.r * 1.6, [1, 0.35, 0.25], 0.95)
     if (this.hero) { const k = this.lead, m = k && this.mountNear(k); if (m) M.ring(m.x, m.y, m.z, MOUNT.radius * 2.2, [0.95, 0.8, 0.35], 0.8, 1) }
     // where each will stand, while a facing is drawn with the right button
@@ -881,7 +889,9 @@ export class Game {
       const L = w.level(b0); if (L.range && b0.done) { if (b0.kind === 'castle') walls(b0, L.range, 'rgba(240,190,90,.55)'); else loop(b0.cx, b0.cy, L.range, 'rgba(240,190,90,.55)'); if (b0.kind === 'cattower') loop(b0.cx, b0.cy, RULES.catMin, 'rgba(240,120,90,.4)') }
       if (b0.rally) { const a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(b0.rally.x, b0.rally.y, w.map.stand(b0.rally.x, b0.rally.y) + 0.3); if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
     }
-    if (b0) { const R = BUILDINGS[b0.kind], c = Math.cos(b0.yaw), s = Math.sin(b0.yaw); if (b0.kind !== 'mine') { g.strokeStyle = b0.team !== this.team ? 'rgba(255,110,80,.9)' : 'rgba(140,235,120,.9)'; g.lineWidth = 2; g.beginPath(); let ok = true; for (const [lx, lz] of [[R.w[0], R.d[0]], [R.w[1], R.d[0]], [R.w[1], R.d[1]], [R.w[0], R.d[1]]]) { const p = P(b0.x + lx * c + lz * s, b0.y + lx * s - lz * c, b0.z + 0.15); if (p.z > 1) ok = false; g.lineTo(p.x, p.y) } g.closePath(); if (ok) g.stroke() } }
+    // (the one under the pointer a pale line round it, the chosen green, a foe's red)
+    const over = this.hover && 'level' in this.hover && this.hover !== b0 && !this.hero && !pl ? this.hover : null
+    for (const b1 of [over, b0]) if (b1) { const b0 = b1, R = BUILDINGS[b0.kind], c = Math.cos(b0.yaw), s = Math.sin(b0.yaw); if (b0.kind !== 'mine') { g.strokeStyle = b0.team !== this.team ? `rgba(255,110,80,${over === b0 ? 0.55 : 0.9})` : over === b0 ? 'rgba(245,238,215,.6)' : 'rgba(140,235,120,.9)'; g.lineWidth = 2; g.beginPath(); let ok = true; for (const [lx, lz] of [[R.w[0], R.d[0]], [R.w[1], R.d[0]], [R.w[1], R.d[1]], [R.w[0], R.d[1]]]) { const p = P(b0.x + lx * c + lz * s, b0.y + lx * s - lz * c, b0.z + 0.15); if (p.z > 1) ok = false; g.lineTo(p.x, p.y) } g.closePath(); if (ok) g.stroke() } }
     if (this.view.self) drawAim(g, this, this.view.self, W, H, k)
     // health
     const big = this.eye.span
@@ -889,15 +899,16 @@ export class Game {
     for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && !(u.team === this.team && this.plans.tagged(u)) && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + u.jump + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
     g.textAlign = 'center'; g.font = '700 12px Roboto'
     for (const b of houses(w)) {
-      const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 6 || !b.done || (b.team === this.team && (b.mending || b.up > 0 || b.queue.length > 0))
+      const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 3 || !b.done || (b.team === this.team && (b.mending || b.up > 0 || b.queue.length > 0))
       if (!show || (b.team !== this.team && !w.sight[this.team][w.seeCell(b.cx, b.cy)] && b !== b0)) continue
       const p = P(b.cx, b.cy, b.z + BUILDINGS[b.kind].h + (b.done ? 1.2 : -BUILDINGS[b.kind].h * (1 - b.built) * 0.7 + 2)); if (p.z > 1) continue
       let y = p.y
       if (b.done || w.time - b.hurtAt < 6) { bar(p.x, y, 66, f, b.team !== this.team ? '#e4553c' : f > 0.5 ? '#7fd04e' : '#e9bb3d', 5); y -= 10 }
       if (b.done && b.corners.length && (b === b0 || b === this.hover || w.time - b.hurtAt < 6)) b.corners.forEach((c, i) => { const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) bar(a.x, a.y, 26, c.down ? 0 : c.hp / w.cornerMax(b), c.paid ? '#6fb2ea' : b.team !== this.team ? '#e4553c' : '#7fd04e', 3) })
-      if (!b.done) { const [t, c] = this.signs.site(b); bar(p.x, y, 66, b.built, b.team !== this.team ? '#f2664d' : '#f0b440', 5); shade(g, t, p.x, y - 5, c) } else if (b.team === this.team && b.mending && b.hp < w.maxHp(b)) shade(g, 'repairing', p.x, y - 1); else if (b.team === this.team && b.up > 0) { bar(p.x, y, 66, b.up, '#6fb2ea', 5); shade(g, `Level ${b.level + 1}`, p.x, y - 5, '#cfe6fb') } else if (b.team === this.team && b.queue.length) bar(p.x, y, 50, b.train, '#f0b440', 4)
+      this.signs.over(B, b, p.x, y)
     }
     if (big < 330) this.signs.paint(B)
+    if (this.marked && !this.marked.dead) this.signs.mark(B, this.marked)
     // ships: the hull, who is aboard, the course
     for (const s of w.ships) {
       const own = s.team === this.team, on = this.ships.includes(s)

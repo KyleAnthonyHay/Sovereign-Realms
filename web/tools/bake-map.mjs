@@ -84,7 +84,7 @@ write(`maps/${key}/map.json`, Buffer.from(JSON.stringify({
   bridges: plan.places.bridges, ports: plan.places.ports, rivers: plan.rivers, falls: plan.falls, buildable: plan.buildable,
   props, petals, scatter: kinds,
 })))
-write(`maps/${key}/thumb.webp`, await sharp(`${SRC}/SourceArt/UI/MapThumbs/T_MapThumb_${key}.png`).resize(640, 640).webp({ quality: 84 }).toBuffer())
+write(`maps/${key}/thumb.webp`, await sharp(`${SRC}/SourceArt/UI/MapThumbs/T_MapThumb_${key}.png`).webp({ quality: 82 }).toBuffer())
 
 // a look at the layers as they are
 await sharp(P1, { raw: { width: M, height: M, channels: 3 } }).flip().resize(700, 700).png().toFile('.tmp/p1.png')
