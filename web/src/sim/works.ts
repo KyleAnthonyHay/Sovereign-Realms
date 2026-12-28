@@ -70,6 +70,7 @@ export class Works {
   needsWork(b: Building) { return !b.done || b.hp < this.w.maxHp(b) - 0.5 || b.corners.some((c) => c.paid) }
   /** Builders on their way to it or at it */
   crew(b: Building) { let n = 0; for (const u of this.w.units) if (!u.dead && u.team === b.team && u.order.t === 'build' && u.order.id === b.id) n++; return n }
+  private sameLand(u: Unit, b: Building) { const n = this.w.nav, p = n.region[n.near(u.x, u.y)], q = n.region[n.near(b.hx, b.hy)]; return !p || !q || this.w.joined(p, q) }
   private free(u: Unit) { return u.kind === 'builder' && !u.dead && !u.ctrl && !u.rider && u.order.t === 'idle' && !u.queue.length && !this.w.command.following(u) }
   /** an idle Builder sees to what lies near him: sites first, then what is properly hurt and no longer struck at */
   jobs() {
@@ -80,8 +81,10 @@ export class Works {
       for (const b of w.buildings) {
         if (b.team !== u.team || !this.needsWork(b)) continue
         const d = w.gapTo(b, u.x, u.y)
-        if (d > RULES.look) continue
-        if (b.done && ((b.hp > w.maxHp(b) * 0.9 && !b.corners.some((c) => c.paid)) || w.time - b.hurtAt < 10)) continue
+        // (the commander's look as far as his land goes, and mend every scratch)
+        const led = w.led[u.team]
+        if (led ? !this.sameLand(u, b) : d > RULES.look) continue
+        if (b.done && ((!led && b.hp > w.maxHp(b) * 0.9 && !b.corners.some((c) => c.paid)) || w.time - b.hurtAt < 10)) continue
         const n = this.crew(b)
         if (n >= RULES.perSite) continue
         const s = b.done ? d * 1.5 + 6 : d * (n ? 0.6 : 0.3)

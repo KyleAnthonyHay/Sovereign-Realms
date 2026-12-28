@@ -2,7 +2,7 @@
 import type { Game } from '../game.ts'
 import { GROUPS } from '../game.ts'
 import { MOUNT } from '../sim/mounts.ts'
-import { BUILDABLE, BUILDINGS, RULES, TROOPS, type BuildingKind, type UnitKind } from '../core/rules.ts'
+import { BUILDABLE, BUILDINGS, DIFFICULTY, RULES, TROOPS, type BuildingKind, type UnitKind } from '../core/rules.ts'
 import { FLEET } from '../core/ships.ts'
 import type { Harbour, Ship } from '../sim/fleet.ts'
 import type { Building } from '../sim/world.ts'
@@ -51,7 +51,8 @@ export class Hud {
     const hp = h('i'); this.top.hp = hp
     this.bar.append(cell('gold', icon(I.coin, 32), 'Gold, what your stores hold, and what comes in'), cell('food', icon(I.food, 32), 'Food, what your stores hold, and what comes in'), cell('pop', icon(I.pop, 32), 'Troops and room for them. Farms and Temple levels make room'),
       (this.top.king = h('button.c', { title: 'King David: click to choose him', onclick: () => { const k = g.king; if (k) { g.choose([k]); g.lookAt([k]) } } }, portrait(TROOPS.king.portrait, 30), h('div.v', null, (this.top.kingt = h('small')), h('div.bar.hp', null, hp)))),
-      (this.top.men = h('button.c', { title: 'Builders: click for a free one (.)', onclick: () => g.key(new KeyboardEvent('keydown', { code: 'Period' })) }, icon(I.builder, 30), (this.top.build = h('b')))), cell('time', icon(I.clock, 26), 'Time', false))
+      (this.top.men = h('button.c', { title: 'Builders: click for a free one (.)', onclick: () => g.key(new KeyboardEvent('keydown', { code: 'Period' })) }, icon(I.builder, 30), (this.top.build = h('b')))), cell('time', icon(I.clock, 26), 'Time', false),
+      (this.top.foe = h('div.c.foe', { title: `The enemy\nDifficulty: ${DIFFICULTY[g.world.difficulty]}.\nAttacking: an attack or a raid is on its way.` }, icon(I.flag, 30), h('b', null, 'Enemy attacking!'))))
     this.corner = h('div.corner', null, h('button.sq.panel', { title: 'Controls (F1)', onclick: act.help }, icon(I.help, 20)), h('button.sq.panel', { title: 'Pause (Esc)', onclick: act.pause }, icon(I.pause, 20)))
     const map = h('div.map.panel', null, this.map, this.north)
     this.north.style.cursor = 'pointer'; this.north.onclick = () => g.eye.north()
@@ -106,6 +107,8 @@ export class Hud {
     for (const u of w.units) if (!u.dead && u.team === g.team && u.kind === 'builder') { builders++; if (u.order.t === 'idle') free++ }
     set(t.build, `${builders}/${RULES.maxBuilders[R.castleLevel - 1]}`); t.men.classList.toggle('full', free > 0); t.men.title = `Builders${free ? `, ${free} free` : ''}: click for one (.)`
     set(t.time, clock(w.time))
+    // (told only while an attack or a raid is out; against a player there is no plan to tell of)
+    show(t.foe, w.over < 0 && !g.link.online && g.ais.some((a) => a.team !== g.team && a.attacking))
   }
   private news(now: number) {
     const g = this.g; g.notes = g.notes.filter((n) => now - n.at < 6500)

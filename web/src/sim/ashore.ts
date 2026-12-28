@@ -7,7 +7,7 @@ import type { Unit, World } from './world.ts'
 
 /** ground as near `want` metres along a way as a short walk can reach, off its line as little as can be, with room round it */
 export function groundAhead(w: World, x: number, y: number, dx: number, dy: number, want: number): Pt | null {
-  const n = w.nav, s = n.free(n.cell(x, y)) ? n.cell(x, y) : n.near(x, y, w.region, 6)
+  const n = w.nav, s = n.free(n.cell(x, y)) ? n.cell(x, y) : n.near(x, y, n.region[n.cell(x, y)] || w.region, 6)
   if (s < 0) return null
   const max = want * 1.34 + 2, walk = new Map<number, number>([[s, 0]]), ring: number[][] = [[s]]
   // the walk to each cell nearby, in tenths of a metre
