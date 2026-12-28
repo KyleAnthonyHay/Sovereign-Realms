@@ -8,6 +8,8 @@ import { Streaks, Trails } from './streaks.ts'
 
 const MAX = 1400
 /** the arrow's model points this much upwards by itself */
+/** a longbow's arrow against a bow's */
+const LONG = 1.2
 const LIE = 0.434
 const VS = /* glsl */ `
 attribute vec3 position2; attribute vec4 iP; attribute vec4 iQ; attribute vec4 iC;
@@ -57,7 +59,7 @@ export class Fx {
   private shots: Batches
   readonly streaks: Streaks
   private _p3 = [0, 0, 0]; private _d3 = [0, 0, 0]
-  private stuck: { x: number; y: number; z: number; yaw: number; pitch: number; team: number; t: number; ride?: (o: number[]) => void }[] = []; private _o = [0, 0, 0, 0, 0, 0]
+  private stuck: { x: number; y: number; z: number; yaw: number; pitch: number; team: number; t: number; k: number; ride?: (o: number[]) => void }[] = []; private _o = [0, 0, 0, 0, 0, 0]
   private _from = new THREE.Vector3()
   private hadShots = false
   private arcs: { x: number; y: number; z: number; yaw: number; t: number; gold: number; r: number }[] = []
@@ -104,10 +106,10 @@ export class Fx {
   /** dust going outwards over the ground */
   ring(x: number, y: number, z: number, n: number, v: number, c: [number, number, number], s = 1.1, a = 0.3, T = 0.55) { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283; this.p(x, y, z, { vx: Math.cos(q) * v, vz: Math.sin(q) * v, vy: 0.2, s, ds: s * 1.45, a, c, k: 1, T }) } }
   /** a burning stone bursts */
-  fireball(x: number, y: number, z: number) {
-    this.glow(x, y + 0.4, z, 5.5, [1, 0.62, 0.25], 0.3, 0.8)
-    for (let i = 0; i < 16 * this.amount; i++) this.p(x + this.r(0.6), y + Math.random() * 0.6, z + this.r(0.6), { vx: this.r(2.2), vy: 1.5 + Math.random() * 3.5, vz: this.r(2.2), s: 1.7, ds: -1.1, r: this.r(0.2), c: [1, 0.5, 0.12], k: 3, T: 0.5 + Math.random() * 0.6, a: 0.95 })
-    for (let i = 0; i < 6; i++) this.p(x + this.r(0.8), y + 0.8, z + this.r(0.8), { vy: 1.6 + Math.random(), vx: 0.4 + this.r(0.5), vz: this.r(0.5), s: 1.2, ds: 1.3, c: [0.17, 0.16, 0.16], k: 1, T: 2.2 + Math.random(), a: 0.34, dr: this.r(0.4) })
+  fireball(x: number, y: number, z: number, big = 1) {
+    this.glow(x, y + 0.4 * big, z, 5.5 * big, [1, 0.62, 0.25], 0.3, 0.8)
+    for (let i = 0; i < 16 * this.amount; i++) this.p(x + this.r(0.6 * big), y + Math.random() * 0.6 * big, z + this.r(0.6 * big), { vx: this.r(2.2 * big), vy: (1.5 + Math.random() * 3.5) * Math.sqrt(big), vz: this.r(2.2 * big), s: 1.7 * big, ds: -1.1 * big, r: this.r(0.2), c: [1, 0.5, 0.12], k: 3, T: 0.5 + Math.random() * 0.6, a: 0.95 })
+    for (let i = 0; i < 6; i++) this.p(x + this.r(0.8 * big), y + 0.8 * big, z + this.r(0.8 * big), { vy: 1.6 + Math.random(), vx: 0.4 + this.r(0.5), vz: this.r(0.5), s: 1.2 * Math.min(2, big), ds: 1.3, c: [0.17, 0.16, 0.16], k: 1, T: 2.2 + Math.random(), a: 0.34, dr: this.r(0.4) })
   }
   /** a slow bank of dust that hangs */
   cloud(x: number, y: number, z: number, s: number, T: number, a: number, c: [number, number, number], spread: number) { this.p(x + this.r(spread), y, z + this.r(spread), { vx: this.r(0.45), vy: 0.2 + Math.random() * 0.3, vz: this.r(0.45), s, ds: s * 0.1, a, c, k: 1, T, dr: this.r(0.12) }) }
@@ -119,7 +121,7 @@ export class Fx {
   clear() { this.ps.length = this.arcs.length = this.stuck.length = 0; this.streaks.clear(); this.trails.clear(); this.geoMesh.visible = this.lightMesh.visible = this.arcMesh.visible = false; this.shots.clear(); this.shots.done(); this.hadShots = false }
   /** an arrow that missed stands in the ground for two seconds (map axes: where its point went in, and its way) */
   /** an arrow stays where it struck; `ride`: what it sticks in rocks (a practice dummy), and it goes with it */
-  stick(x: number, y: number, z: number, yaw: number, pitch: number, team: number, ride?: (o: number[]) => void) { if (this.stuck.length > 119) this.stuck.shift(); this.stuck.push({ x, y, z, yaw, pitch, team, t: 0, ride }) }
+  stick(x: number, y: number, z: number, yaw: number, pitch: number, team: number, ride?: (o: number[]) => void, long = false) { if (this.stuck.length > 119) this.stuck.shift(); this.stuck.push({ x, y, z, yaw, pitch, team, t: 0, k: long ? LONG : 1, ride }) }
   collapse(x: number, y: number, z: number, big: number) { for (let i = 0; i < 5; i++) this.chips(x + this.r(big), y + 1 + Math.random() * 5, z + this.r(big), 10, i & 1 ? [0.5, 0.36, 0.22] : [0.55, 0.53, 0.48], 5, 0.34); this.dust(x, y + 0.5, z, 26, 4.4, [0.66, 0.6, 0.5], 0.5, big); }
   /** what burns on a hurt building: small flames and a thread of smoke */
   fire(x: number, y: number, z: number, s: number, dt: number) {
@@ -196,16 +198,16 @@ export class Fx {
         const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
         if (s.kind === 'arrow') {
           const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
-          this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch - LIE)
+          this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9 * (world.unit(s.from)?.kind === 'longbowman' ? LONG : 1), s.team === ME.team ? 0 : 1, 1, pitch - LIE)
         } else if (s.kind === 'ball') this.shots.get('P_Ball', 0).add(x, z, -y, yaw, 1, 2, 1, 0)
-        else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 34 * this.amount) this.p(x + this.r(0.12), z + this.r(0.12), -y + this.r(0.12), { s: 0.8, ds: -0.9, vy: 0.7, r: this.r(0.3), c: [1, 0.5, 0.12], k: 3, T: 0.3 + Math.random() * 0.25, a: 0.9 }); if (Math.random() < dt * 20 * this.amount) this.p(x, z, -y, { s: 0.45, ds: 0.9, vy: 0.5, c: [0.2, 0.19, 0.18], k: 1, T: 1.1 + Math.random() * 0.7, a: 0.3, dr: this.r(0.4) }) }
+        else { const big = world.building(s.from) ? 3 : 1, q = Math.sqrt(big); this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, big > 1 ? 2.77 : 0.875, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 34 * this.amount) this.p(x + this.r(0.12 * big), z + this.r(0.12 * big), -y + this.r(0.12 * big), { s: 0.8 * q, ds: -0.9 * q, vy: 0.7, r: this.r(0.3), c: [1, 0.5, 0.12], k: 3, T: 0.3 + Math.random() * 0.25, a: 0.9 }); if (Math.random() < dt * 20 * this.amount) this.p(x, z, -y, { s: 0.45 * q, ds: 0.9, vy: 0.5, c: [0.2, 0.19, 0.18], k: 1, T: 1.1 + Math.random() * 0.7, a: 0.3, dr: this.r(0.4) }) }
       }
       for (let i = this.stuck.length - 1; i >= 0; i--) {
         const a = this.stuck[i]; a.t += dt
         if (a.t >= 2) { this.stuck.splice(i, 1); continue }
         if (!world.sight[ME.team][world.seeCell(a.x, a.y)]) continue
-        // (its point a hand deep; in the last half second it sinks away)
-        const back = 0.78 - Math.max(0, a.t - 1.5) * 1.9, c = Math.cos(a.pitch) * back
+        // (its point a hand deep; in the last half second it shrinks away into it: VLArrow.cpp SetFade)
+        const size = a.k * Math.min(1, (2 - a.t) * 2), back = 0.855 * size - 0.09, c = Math.cos(a.pitch) * back
         if (a.ride) {
           // (turned with the dummy about its foot: the point where it struck, and the way the shaft lies)
           const o = this._o; a.ride(o)
@@ -214,10 +216,10 @@ export class Fx {
           const P = this._p3, D = this._d3
           turn(a.x - o[0], a.z - o[1], -a.y - o[2], P); turn(Math.cos(a.yaw) * cp, Math.sin(a.pitch), -Math.sin(a.yaw) * cp, D)
           const yaw = Math.atan2(-D[2], D[0]), pitch = Math.asin(Math.max(-1, Math.min(1, D[1])))
-          this.shots.get('P_Arrow', 0).add(o[0] + P[0] - D[0] * back, o[1] + P[1] - D[1] * back, o[2] + P[2] - D[2] * back, yaw + Math.PI / 2, 1.9, a.team === ME.team ? 0 : 1, 1, pitch - LIE)
+          this.shots.get('P_Arrow', 0).add(o[0] + P[0] - D[0] * back, o[1] + P[1] - D[1] * back, o[2] + P[2] - D[2] * back, yaw + Math.PI / 2, 1.9 * size, a.team === ME.team ? 0 : 1, 1, pitch - LIE)
           continue
         }
-        this.shots.get('P_Arrow', 0).add(a.x - Math.cos(a.yaw) * c, a.z - Math.sin(a.pitch) * back, -(a.y - Math.sin(a.yaw) * c), a.yaw + Math.PI / 2, 1.9, a.team === ME.team ? 0 : 1, 1, a.pitch - LIE)
+        this.shots.get('P_Arrow', 0).add(a.x - Math.cos(a.yaw) * c, a.z - Math.sin(a.pitch) * back, -(a.y - Math.sin(a.yaw) * c), a.yaw + Math.PI / 2, 1.9 * size, a.team === ME.team ? 0 : 1, 1, a.pitch - LIE)
       }
       this.shots.done()
       this.hadShots = world.shots.length > 0 || this.stuck.length > 0

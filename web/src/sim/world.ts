@@ -11,7 +11,7 @@ import { cheats, type Cheat } from './dev.ts'
 import { MOUNT, Mounts, type Fly } from './mounts.ts'
 import { Fight } from './fight.ts'
 import { arcOf as bend } from './hands.ts'
-import { FREE, LINE, Lines, TALL, WALL } from './line.ts'
+import { FREE, LINE, Lines, TALL, WALL, LOOKOUT } from './line.ts'
 import { Siege } from './siege.ts'
 import { SEE, Sight } from './sight.ts'
 import { Platoons } from './platoons.ts'
@@ -27,7 +27,7 @@ export const DT = 0.05
 export type Order =
   | { t: 'idle' } | { t: 'move' | 'amove'; x: number; y: number; f: Field | null; walk?: boolean; face?: number; way?: [number, number][]; home?: boolean }
   // (auto: the enemy's commander sent him, so he turns on troops on his way; siege: only on those near at hand)
-  | { t: 'attack'; id: number; auto?: boolean; siege?: boolean }
+  | { t: 'attack'; id: number; auto?: boolean; siege?: boolean; top?: boolean }
   | { t: 'build'; id: number } | { t: 'board'; id: number; plank: number; raid: boolean }
   | { t: 'mount'; id: number } | { t: 'pray' } | { t: 'fell'; i: number }
   /** at a practice dummy, the i-th in that Barracks' yard (src/sim/practice.ts) */
@@ -760,7 +760,7 @@ export class World {
   private speedOfArrow(from: number) { return this.unit(from)?.r.arrow ?? RULES.arrow }
   /** an arrow at someone or something; it goes as straight as a bow sends it, and what stands in its way stops it */
   private shoot(team: number, x: number, y: number, z: number, at: Mark, dmg: number, vsB: number, from: number) {
-    const b = 'level' in at, un = at as Unit, hull = 'plan' in at, by = this.unit(from), P = this.lines.point(at, x, y, !!by && by.order.t === 'attack' && by.order.id === at.id && !by.order.auto), z1 = P[2]
+    const b = 'level' in at, un = at as Unit, hull = 'plan' in at, by = this.unit(from), P = this.lines.point(at, x, y, !!by && this.lines.told(by, at)), z1 = P[2]
     let x1 = P[0], y1 = P[1]
     const d = hyp(x1 - x, y1 - y), T = Math.max(0.05, d / this.speedOfArrow(from))
     if (!b && un.rider) { const s = this.ship(un.rider.ship); if (s) { x1 += s.vx * T; y1 += s.vy * T } }
@@ -787,7 +787,7 @@ export class World {
     let what = FREE, stop = 1, splash = false
     // (for half a second not the tower it came from)
     L.along(ax, ay, bx, by, s.t < 0.5 ? s.from : 0)
-    for (let i = 1; i <= n && what === FREE && !splash; i++) { const f = i / n, x = ax + ex * f, y = ay + ey * f, z = at(t0 + (t1 - t0) * f), sea = this.map.water(x, y); if (z < sea && sea > this.map.ground(x, y)) splash = true; else what = L.at(x, y, z, 0, s.target); if (what || splash) stop = f }
+    for (let i = 1; i <= n && what === FREE && !splash; i++) { const f = i / n, x = ax + ex * f, y = ay + ey * f, z = at(t0 + (t1 - t0) * f), sea = this.map.water(x, y); if (z < sea && sea > this.map.ground(x, y)) splash = true; else what = L.at(x, y, z); if (what || splash) stop = f }
     let best: Unit | null = null, first = 2
     this.forAround((ax + bx) / 2, (ay + by) / 2, Math.sqrt(l2) / 2 + 1.2, 1 - s.team, (u) => {
       const k = Math.max(0, Math.min(1, ((u.x - ax) * ex + (u.y - ay) * ey) / l2)), r = (u.on ? MOUNT.radius : u.r.r) + (u.id === s.target ? 0.35 : 0.1), z = at(t0 + (t1 - t0) * k)
@@ -808,8 +808,11 @@ export class World {
       // (one aboard a ship is not on the ground's lists)
       if (s.t < s.T + DT && m && 'r' in m && m.rider && hyp(m.x - s.x1, m.y - s.y1) < 1.6) { this.hurt(m, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x: m.x, y: m.y, z: m.z + 1 }); return true }
       if (m && 'plan' in m && this.fleet.dist(m, bx, by) < 2.5) { this.fleet.hurt(m, s.dmg, s.team); this.emit({ e: 'arrowWood', kind: 'hull', x: bx, y: by, z }); return true }
-      // (a wall lower than its box, a mine's mouth: it has come to its mark)
-      if (m && 'level' in m && z < m.z + BUILDINGS[m.kind].h && z > this.map.ground(bx, by) && this.gapTo(m, bx, by) <= (m.kind === 'mine' ? 0.6 : 0) && !(m.kind === 'tower' && z > m.z + 12)) { L.house = m; L.strike(s, WALL, bx, by, z, pitch); return true }
+      // (within its plot it flies on to the wall itself, or into the ground of its yard; out at the other side it has told all the same. A mine has only its mouth)
+      if (m && 'level' in m && z < m.z + BUILDINGS[m.kind].h && !(m.kind === 'tower' && z > m.z + LOOKOUT)) {
+        if (m.kind === 'mine') { if (z > this.map.ground(bx, by) && this.gapTo(m, bx, by) <= 0.6) { L.house = m; L.strike(s, WALL, bx, by, z, pitch); return true } }
+        else if (this.gapTo(m, bx, by) > 0 && this.gapTo(m, ax, ay) <= 0) { this.hurtBuilding(m, s.dmg * s.vsB, s.team, s.from); s.target = 0; s.dmg = 0 }
+      }
     }
     return s.t > s.T + 6 || z < -5
   }
@@ -1000,12 +1003,12 @@ export class World {
     if (!add) this.command.march(us, x, y, shape, together, face)
   }
   /** how: from the enemy's commander (each goes by himself, and turns on troops on his way) */
-  attack(us: Unit[], id: number, add = false, shape: Shape = 0, together = true, how: { auto?: boolean; siege?: boolean } = {}) {
+  attack(us: Unit[], id: number, add = false, shape: Shape = 0, together = true, how: { auto?: boolean; siege?: boolean; top?: boolean } = {}) {
     if (add) { const men = us.filter((u) => u.kind !== 'builder' && !u.r.mount && !u.rider); if (men.length) this.command.append(men, { t: 'attack', x: 0, y: 0, id, shape, together, walk: false }); us = us.filter((u) => u.kind === 'builder') }
     if (!add) this.command.clear(us)
     const go: Unit[] = []
     for (const u of us) if (u.rider || u.kind === 'horse' || (u.kind === 'lion' && !this.unit(id))) continue; else if (u.kind !== 'builder') { this.give(u, { t: 'attack', id, ...how }, add); go.push(u) } else { const b = this.byId.get(id); if (b && !('plan' in b)) this.move([u], b.x, b.y, false, add) }
-    if (!add && !how.auto) this.command.approach(go, id, shape, together)
+    if (!add && !how.auto) this.command.approach(go, id, shape, together, how.top)
   }
   patrol(us: Unit[], x: number, y: number) { if (us.length) this.command.patrol(us, [[us.reduce((s, u) => s + u.x, 0) / us.length, us.reduce((s, u) => s + u.y, 0) / us.length], [x, y]], 0) }
   build(us: Unit[], id: number, add = false) { if (!add) this.command.clear(us); for (const u of us) if (u.kind === 'builder') this.give(u, { t: 'build', id }, add) }
@@ -1087,7 +1090,7 @@ export class World {
     let foe: Mark | null = null
     if (!this.meek(u)) {
       const o = u.order
-      if (o.t === 'attack') { foe = this.mark(o.id); if (foe && 'r' in foe && foe.rider && this.sees(u.team, foe)) { foe = this.fleet.reach(u, foe); if (!foe && u.order === o) this.next(u) } else if (!foe || ('r' in foe && ((!this.sees(u.team, foe) && this.time - u.hurtAt > 6))) || ('plan' in foe && !this.spots1(u.team, foe.x, foe.y))) { foe = null; this.next(u) } else foe = this.mark(u.target) ?? foe }
+      if (o.t === 'attack') { foe = this.mark(o.id); if (foe && 'r' in foe && foe.rider && this.sees(u.team, foe)) { foe = this.fleet.reach(u, foe); if (!foe && u.order === o) this.next(u) } else if (!foe || ('r' in foe && ((!this.sees(u.team, foe) && this.time - u.hurtAt > 6))) || ('plan' in foe && !this.spots1(u.team, foe.x, foe.y))) { foe = null; this.next(u) } else if (o.top && 'level' in foe && !foe.guards.length) { foe = this.mark(u.target); this.next(u) } else foe = this.mark(u.target) ?? foe }
       // (whom else he fights was settled in src/sim/fight.ts)
       else if (o.t === 'idle' || o.t === 'amove' || (o.t === 'move' && o.home)) foe = this.mark(u.target)
       if (foe && 'r' in foe && foe.rider) { foe = this.fleet.reach(u, foe); if (!foe) u.target = 0 }

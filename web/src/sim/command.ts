@@ -111,7 +111,7 @@ interface Band { all: Follower[]; ax: number; ay: number; at: number; hx: number
 export interface Item { t: 'move' | 'amove' | 'attack'; x: number; y: number; id: number; shape: Shape; together: boolean; walk: boolean; face?: number }
 interface Chain { us: number[]; items: Item[]; on: boolean; settle: number; back: number }
 /** those who march on a foe in formation, each until he is near enough to go for it by himself */
-interface Approach { us: number[]; id: number; shape: Shape; together: boolean; tx: number; ty: number; born: number; aimed: number }
+interface Approach { us: number[]; id: number; top?: boolean; shape: Shape; together: boolean; tx: number; ty: number; born: number; aimed: number }
 
 const LEASH = 18, FOLLOW_LEASH = 16, FOLLOW_ENGAGE = 11
 
@@ -179,14 +179,14 @@ export class Command {
   strike(us: Unit[], shape: Shape) { if (us.length > 1 && shape !== LOOSE) { this.keep(us, us[0].x, us[0].y, shape); this.holds[this.holds.length - 1].won = true } }
 
   /** at a foe far off: in step, and each breaks off for it within his own reach */
-  approach(us: Unit[], id: number, shape: Shape, together: boolean) {
+  approach(us: Unit[], id: number, shape: Shape, together: boolean, top = false) {
     if (us.length < 2) return
     this.strike(us, shape)
     if (shape === LOOSE && !together) return
     // (whoever is near it already, or in a fight, goes at once)
     const w = this.w, m = w.mark(id), far = us.filter((u) => u.order.t === 'attack' && w.time - u.foughtAt > 0.4 && this.off(u, id) > this.engage(u) + 8)
     if (far.length < 2 || !m) return
-    const a: Approach = { us: far.map((u) => u.id), id, shape, together, tx: 0, ty: 0, born: w.time, aimed: 0 }
+    const a: Approach = { us: far.map((u) => u.id), id, top, shape, together, tx: 0, ty: 0, born: w.time, aimed: 0 }
     this.approaches.push(a); this.aim(a, far, m)
   }
   /** in their formation to a place before it */
@@ -209,7 +209,7 @@ export class Command {
       for (const id of a.us) { const u = w.unit(id); if (u && !u.ctrl && !u.rider) us.push(u) }
       if (!m) { this.approaches.splice(i, 1); for (const u of us) if (u.order.t === 'move') { u.pace = 0; w.give(u, { t: 'idle' }) } continue }
       if (w.time - a.born < 0.5) continue
-      const old = w.time - a.born > 240, on = us.filter((u) => { if (u.order.t === 'move' && !old && this.off(u, a.id) > this.engage(u)) return true; u.pace = 0; w.give(u, { t: 'attack', id: a.id }); return false })
+      const old = w.time - a.born > 240, on = us.filter((u) => { if (u.order.t === 'move' && !old && this.off(u, a.id) > this.engage(u)) return true; u.pace = 0; w.give(u, { t: 'attack', id: a.id, ...(a.top ? { top: true } : {}) }); return false })
       a.us = on.map((u) => u.id)
       if (!on.length) { this.approaches.splice(i, 1); continue }
       if (!('level' in m) && hyp(m.x - a.tx, m.y - a.ty) > 7 && w.time - a.aimed > 1.5) this.aim(a, on, m)

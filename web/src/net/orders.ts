@@ -11,8 +11,8 @@ export type Cmd = Act & { t?: 0 | 1 }          // (t: the side it is given for, 
 export type Act =
   // (s: the formation; l: each at his own speed; w: at a walk)
   | { c: 'move'; u: number[]; x: number; y: number; a?: 1; q?: 1; f?: number; s?: Shape; l?: 1; w?: 1 }
-  // (k: the played hero who sends them: they fall in behind him again afterwards)
-  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1; k?: number }
+  // (k: the played hero who sends them: they fall in behind him again afterwards; g: at the archers on that tower, not at its walls)
+  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1; k?: number; g?: 1 }
   // (at a practice dummy: the i-th in the yard of the Barracks b, whoever owns it)
   | { c: 'dummy'; u: number[]; b: number; i: number }
   | { c: 'patrol'; u: number[]; p: [number, number][]; s?: Shape }
@@ -67,7 +67,7 @@ export class Orders {
     if (SENDS.has(m.c) || m.c === 'follow') P.ordered(us, m.c === 'follow')
     switch (m.c) {
       case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined, shape, !m.l, !!m.w); break
-      case 'attack': { const t = w.mark(m.id); if (!t || t.team === team) break; const h = num(m.k) ? w.unit(m.k!) : null; w.attack(us, m.id, !!m.q, shape, !m.l); if (h?.ctrl && h.team === team && !m.q) w.command.rejoin(us, m.id, h.id); break }
+      case 'attack': { const t = w.mark(m.id); if (!t || t.team === team) break; const h = num(m.k) ? w.unit(m.k!) : null; w.attack(us, m.id, !!m.q, shape, !m.l, m.g && 'level' in t && t.guards.length ? { top: true } : {}); if (h?.ctrl && h.team === team && !m.q) w.command.rejoin(us, m.id, h.id); break }
       case 'dummy': if (num(m.b, m.i)) w.practice.send(us, m.b, m.i); break
       // (Builders sent to a castle with hurt corners: their mending is paid for)
       case 'build': { const b = this.site(team, m.id); if (!b) break; if (us.some((u) => u.kind === 'builder') && w.cornerCost(b)) w.payCorners(b); w.build(us, m.id, !!m.q); break }

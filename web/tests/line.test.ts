@@ -84,3 +84,14 @@ test('two browsers agree on all of it', () => {
   const play = () => { const g = start(); for (let i = 0; i < 8; i++) { g.put('archer', 0, 12, i * 1.5 - 6); g.put('swordsman', 1, 45, i * 2 - 8) } const b = g.w.buildings.find((q) => q.team === 1)!; g.act({ c: 'attack', u: g.w.units.filter((u) => !u.team && u.r.ranged).map((u) => u.id), id: b.id }); g.run(20); return sum(g.w) }
   assert.equal(play(), play())
 })
+
+test('a tower attacked: its walls take the arrows; sent at the archers on it, they do, and when they are down the order is done', () => {
+  for (const top of [false, true]) {
+    const g = start(), p = g.at(48, 0), n0 = g.at(0, 0), t = g.w.addBuilding('tower', 1, p.x, p.y, Math.atan2(n0.y - p.y, n0.x - p.x) + Math.PI / 2, true); t.manned = 0; g.run(0.1); t.restock = 1e9
+    const us = [g.put('archer', 0, 20, -2), g.put('archer', 0, 20, 2)], hp = t.hp, n = t.guards.length
+    assert.ok(n > 0)
+    for (const u of us) u.hp = 1e5
+    g.act({ c: 'attack', u: us.map((u) => u.id), id: t.id, ...(top ? { g: 1 as const } : {}) }); g.run(30)
+    if (top) { assert.equal(t.guards.length, 0, 'the archers on it are down'); assert.ok(us.every((u) => u.order.t !== 'attack'), 'and the order done') } else { assert.ok(t.hp < hp, 'the walls are hurt'); assert.ok(us.every((u) => u.order.t === 'attack')) }
+  }
+})

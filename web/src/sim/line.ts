@@ -22,8 +22,8 @@ const TURNS = [0, 30, -30, 60, -60], NEARER = [1, 0.75, 0.5]
 /** what an arrow met */
 export const FREE = 0, GROUND = 1, WALL = 2, TRUNK = 3, THING = 4
 const G = 8
-/** a tower is open from here up: its archers' floor */
-const LOOKOUT = BUILDINGS.tower.muzzle! - 1.35
+/** a watch tower's archers' floor (watch_tower.py: 10.5 m; the slab 8 m across, the shaft under it 6.4) */
+export const LOOKOUT = BUILDINGS.tower.muzzle! - 1.35
 
 export class Lines {
   private w: World
@@ -51,6 +51,16 @@ export class Lines {
     if (this.planted !== w.trees) this.plant()
     for (const b of w.buildings) if (b.id !== but && b.kind !== 'mine' && Math.abs(b.cx - x) < R && Math.abs(b.cy - y) < R) L.push(b)
   }
+  /** a watch tower is open round its lookout: shaft, slab, two rails with air between them, corner piers, roof */
+  private lookout(b: Building, x: number, y: number, z: number) {
+    const c = cos(b.yaw), s = sin(b.yaw), dx = x - b.x, dy = y - b.y, p = Math.abs(dx * c + dy * s), q = Math.abs(dx * s - dy * c), m = Math.max(p, q), h = z - b.z
+    if (h < 4) return m < (h < 1.5 ? 4.5 : 3.8)
+    if (h < LOOKOUT - 1.1) return m < 3.2
+    if (h < LOOKOUT) return m < 4
+    if (h < LOOKOUT + 1.4 && Math.min(p, q) > 3.4 && m < 4.2) return true
+    if (h < LOOKOUT + 1.13) return m > 3.55 && m < 3.95 && (h > LOOKOUT + 0.88 || (h > LOOKOUT + 0.38 && h < LOOKOUT + 0.63))
+    return h > LOOKOUT + 3 && m < (h < 17 ? 4.4 : 1)
+  }
   /** how high a building stands over that spot: a yard's fence is low, over a field there is only air */
   private top(b: Building, x: number, y: number) {
     const r = BUILDINGS[b.kind], T = TOPS[b.model]; if (!T) return r.h
@@ -58,12 +68,12 @@ export class Lines {
     // (rails, sheaves and troughs: arrows pass over and between them)
     const h = (T.s.charCodeAt(j * T.n + i) - 48) / 4; return h < 1.4 ? Math.min(h, 0.8) : h
   }
-  /** what stands at this point of the way (at: the building it is meant for; its box is the mark) */
-  at(x: number, y: number, z: number, thick = 0, at = 0): number {
+  /** what stands at this point of the way */
+  at(x: number, y: number, z: number, thick = 0): number {
     const w = this.w, k = w.nav.cell(x, y)
     if (z - thick <= w.map.ground(x, y)) return GROUND
     if (w.nav.solid[k]) {
-      for (const b of this.near) if (z < b.z + (b.id === at ? BUILDINGS[b.kind].h : this.top(b, x, y)) * Math.max(0.15, b.built) && !(b.kind === 'tower' && z > b.z + LOOKOUT) && w.gapTo(b, x, y) <= 0) { this.house = b; return WALL }
+      for (const b of this.near) if ((b.kind === 'tower' && b.done ? this.lookout(b, x, y, z) : z < b.z + this.top(b, x, y) * Math.max(0.15, b.built)) && w.gapTo(b, x, y) <= 0) { this.house = b; return WALL }
       const top = this.tops.get(k)
       if (top !== undefined && z < top) return THING
     }
@@ -82,14 +92,14 @@ export class Lines {
     for (let i = 1; i < n; i++) {
       const f = i / n, px = x + (tx - x) * f, py = y + (ty - y) * f, pz = z + (tz - z) * f + 4 * arc * f * (1 - f)
       if (b && w.gapTo(b, px, py) <= 0) return true
-      const m = this.at(px, py, pz, LINE.thick, mark)
+      const m = this.at(px, py, pz, LINE.thick)
       if (m) return (m === WALL && this.house!.id === mark) || hyp(px - tx, py - ty, pz - tz) <= LINE.slack
     }
     return true
   }
   /** from where she stands, or from a spot, to that one */
   from(u: Unit, x: number, y: number, z: number, m: Mark): boolean {
-    const p = this.point(m, x, y, u.order.t === 'attack' && u.order.id === m.id && !u.order.auto), d = hyp(p[0] - x, p[1] - y) || 1
+    const p = this.point(m, x, y, this.told(u, m)), d = hyp(p[0] - x, p[1] - y) || 1
     return this.clear(x + ((p[0] - x) / d) * 0.2, y + ((p[1] - y) / d) * 0.2, z + LINE.bow, p[0], p[1], p[2], u.r.arrow, m.id)
   }
   sees(u: Unit, m: Mark) { return this.from(u, u.x, u.y, u.z + (u.on ? 0.5 : 0), m) }
@@ -97,7 +107,8 @@ export class Lines {
   over(u: Unit, x: number, y: number) { const d = hyp(x - u.x, y - u.y) || 1; return this.clear(u.x + ((x - u.x) / d) * 0.2, u.y + ((y - u.y) / d) * 0.2, u.z + (u.on ? 0.5 : 0) + LINE.bow, x, y, Math.max(0, this.w.map.stand(x, y)), u.r.arrow) }
   /** where an arrow at that one goes */
   private readonly P: [number, number, number] = [0, 0, 0]
-  /** (told: ordered at the tower itself, she shoots at its walls; of her own accord at the archers on it) */
+  /** (told: ordered at the tower itself, she shoots at its walls; of her own accord, or sent at them, at the archers on it) */
+  told(u: Unit, m: Mark) { const o = u.order; return o.t === 'attack' && o.id === m.id && !o.auto && !o.top }
   point(m: Mark, x: number, y: number, told = false) {
     const w = this.w, P = this.P
     if ('plan' in m) { const a = w.fleet.aim(m, x, y); P[0] = a[0]; P[1] = a[1]; P[2] = 1.2 }
