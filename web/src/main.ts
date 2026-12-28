@@ -20,6 +20,20 @@ const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
 const set: Settings = { ...DEFAULTS, ...kept }
+
+/** sensible first quality guess from hardware when the player has not saved a choice in Settings */
+function guessQuality(gl: THREE.WebGLRenderer): Quality {
+  const ctx = gl.getContext()
+  const maxTex = gl.capabilities.maxTextureSize || 4096
+  const cores = navigator.hardwareConcurrency || 4
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8
+  let renderer = ''
+  try { const ext = ctx.getExtension('WEBGL_debug_renderer_info'); if (ext) renderer = String(ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') } catch { /* privacy browser */ }
+  if (/SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(renderer) || maxTex < 4096 || cores <= 2 || mem <= 2) return 'low'
+  if (/Intel.*(HD|UHD|GMA|Iris|Graphics)|Mali|Adreno|PowerVR|Apple GPU/i.test(renderer) && !/Arc|M[1-9]/i.test(renderer)) return 'medium'
+  if (cores <= 4 || mem <= 4) return 'medium'
+  return 'high'
+}
 const sound = new Sound()
 const save = () => { try { localStorage.setItem('sr-settings', JSON.stringify(set)) } catch { /* private window */ } apply() }
 const apply = () => { document.documentElement.style.setProperty('--u', String(set.scale)); sound.set({ master: set.master, sfx: set.sfx, ambience: set.ambience }) }
@@ -30,8 +44,11 @@ async function begin() {
   let gl: THREE.WebGLRenderer
   try { gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' }) } catch { loading.replaceChildren(h('p', null, 'This game needs WebGL 2. Turn on hardware acceleration in your browser, or use a newer one.')); return }
   gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.info.autoReset = false
+  if (!kept.quality) set.quality = guessQuality(gl)
   const a = await loadMap('perazim', (f) => { loadBar.style.width = `${f * 80}%` })
   const view = new View(gl, a, set.quality)
+  // Release one-shot raw buffers already unpacked into Scenery and Rocks to lower JS heap.
+  a.scatter = new Uint8Array(0); a.rock.bytes = new Uint8Array(0)
   for (const f of view.terrain.prepare()) { loadBar.style.width = `${80 + f * 15}%`; await new Promise((r) => setTimeout(r)) }
   let game: Game | null = null, hud: Hud | null = null, sheet: HTMLElement | null = null, room: Room | null = null, tick = 0
 
@@ -122,18 +139,29 @@ async function begin() {
     g.note(g.team ? 'You hold the south castle' : 'You hold the north castle', 27)
     Object.assign(window.SR!, { world: g.world, eye: g.eye })
   }
+  let contextLost = false
+  cv.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); contextLost = true
+    if (game && !room) game.paused = true
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Graphics paused'), h('p', null, 'The browser reset the graphics device. Waiting to restore, or reload to continue.'), h('div.foot', null, big('Reload', () => location.reload(), '.go')))]))
+  })
+  cv.addEventListener('webglcontextrestored', () => { location.reload() })
+
   addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); const g = game; if (!room) g.paused = true; keys(() => { if (!room) g.paused = false; open(null) }) } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } if (e.code === 'Escape' && game?.paused && sheet && !room) { game.paused = false; open(null) } })
-  addEventListener('resize', () => view.resize())
+  let resizeTimer = 0
+  addEventListener('resize', () => { view.resize(); clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => view.resize(), 120) })
   document.addEventListener('visibilitychange', () => { if (document.hidden && game && !room && !game.paused && game.world.over < 0) pause() })
 
   Object.assign(window, { SR: { G, view, gl, models: a.models, sound, set, start, world: still, eye: idle, get game() { return game } } })
   rest()
   let last = performance.now()
   gl.setAnimationLoop(() => {
-    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now
+    const now = performance.now(), rawMs = now - last, dt = Math.min(0.1, rawMs / 1000); last = now
+    if (contextLost || document.hidden) return
     gl.info.reset()
     if (game) { game.frame(dt); hud?.update(now, dt) } else { idle.turn(dt * 0.025); idle.update(dt, innerWidth / innerHeight, null); view.draw(still, idle, 1, dt, null) }
-    if (++tick === 3) { loading.classList.add('gone'); setTimeout(() => loading.remove(), 900); void a.models.stream(fetchFine) }
+    if (tick > 20 && (!game || !game.paused)) view.adapt(rawMs, now)
+    if (++tick === 3) { loading.classList.add('gone'); setTimeout(() => loading.remove(), 900); a.models.stream(fetchFine) }
   })
   const back = seat()
   title()

@@ -23,7 +23,7 @@ void main(){ wP = position; wN = aN.xyz; vA = aN.w; vS = vec2(aT < 0. ? 0. : aT,
 // that texel's own chance, so a border is a broken edge of whole texels; a bank shows its turf lip and the soil below it.
 const FS = BLOCKS + /* glsl */ `
 varying vec3 wP, wN; varying float vA; varying vec2 vS;
-uniform sampler2D uPaint1, uPaint2, uPaint3, uGrain;
+uniform sampler2D uPaint1, uPaint2, uGrain;
 float gW;
 vec3 tx(vec2 uv, float s){ return texture(uBlocks, vec3(uv, s)).rgb; }
 float over(float th, float w){ return smoothstep(th - gW, th + gW, w); }
@@ -33,7 +33,7 @@ void main(){
   float px = max(length(dFdx(wP)), length(dFdy(wP))) * 32.;
   gW = mix(.015, .42, smoothstep(1., 7., px));
   vec2 m = (floor(g * 32.) + .5) / 32., pu = vec2(m.x + uHalf, uHalf - m.y) / (2. * uHalf);
-  vec3 A = texture2D(uPaint1, pu).rgb, B = texture2D(uPaint2, pu).rgb, C = texture2D(uPaint3, pu).rgb;      // dirt path gravel | cobble lush shade | moss cover
+  vec4 A = texture2D(uPaint1, pu), B = texture2D(uPaint2, pu);      // A: dirt path gravel moss | B: cobble lush shade cover
   // Offset the repeating four-metre grain and turf together, keeping their texels square up close.
   vec2 meadow = texture2D(uNoise, g * .012).rg;
   vec2 turfUv = uv + meadow * .34;
@@ -42,9 +42,9 @@ void main(){
   vec3 tint = mix(GRASS_WARM, GRASS_COOL, B.g);
   tint = mix(tint, vec3(1.5, .6, 1.2), over(r.b, .14 * clamp(.55 - B.g, 0., 1.)) * step(r.b, .2));
   vec3 turf = tx(turfUv, S_GRASS) * (.89 + .22 * meadow.g) * tint * vec3(.84, 1., .95), moss = tx(uv, S_MOSS) * vec3(.42, .56, .42), path = tx(uv, S_PATH), dirt = tx(uv, S_DIRT), gravel = tx(uv, S_GRAVEL), cobble = tx(uv, S_COBBLE);
-  vec3 c = mix(turf, moss, over(th, C.r));
+  vec3 c = mix(turf, moss, over(th, A.a));
   c = mix(c, dirt, over(th, A.r)); c = mix(c, path, over(th, A.g)); c = mix(c, gravel, over(th, A.b)); c = mix(c, cobble, over(th, B.r));
-  c = mix(c, vec3(.045, .13, .02), over(th, C.g * .6) * (1. - max(max(A.r, A.g), max(A.b, B.r))));
+  c = mix(c, vec3(.045, .13, .02), over(th, B.a * .6) * (1. - max(max(A.r, A.g), max(A.b, B.r))));
   // the sea's floor
   if (wP.y < .1) c = mix(c, path * vec3(1., 1.05, 1.1), smoothstep(.1, -.6, wP.y));
   vec3 rock = tx(faceUv(wP, n), S_STONE) * vec3(.6, .46, .3);
@@ -79,7 +79,7 @@ export class Terrain {
   constructor(map: GameMap, slots: string[], paint: THREE.Texture[], grain: THREE.Texture) {
     this.map = map
     const f = (n: string) => `${slots.indexOf(n)}.`
-    this.mat = material(VS, FS, { uniforms: { uPaint1: { value: paint[0] }, uPaint2: { value: paint[1] }, uPaint3: { value: paint[2] }, uGrain: { value: grain } }, side: THREE.DoubleSide, defines: { GRASS_WARM: 'vec3(.6, .4, .33)', GRASS_COOL: 'vec3(.216, .225, .252)', S_BANK: f('R_bank'), S_PATHBANK: f('R_pathbank'), S_GRASS: f('R_grass'), S_DIRT: f('R_dirt'), S_PATH: f('R_path'), S_GRAVEL: f('R_gravel'), S_COBBLE: f('R_cobble'), S_MOSS: f('R_moss'), S_STONE: f('R_stone') } })
+    this.mat = material(VS, FS, { uniforms: { uPaint1: { value: paint[0] }, uPaint2: { value: paint[1] }, uGrain: { value: grain } }, side: THREE.DoubleSide, defines: { GRASS_WARM: 'vec3(.6, .4, .33)', GRASS_COOL: 'vec3(.216, .225, .252)', S_BANK: f('R_bank'), S_PATHBANK: f('R_pathbank'), S_GRASS: f('R_grass'), S_DIRT: f('R_dirt'), S_PATH: f('R_path'), S_GRAVEL: f('R_gravel'), S_COBBLE: f('R_cobble'), S_MOSS: f('R_moss'), S_STONE: f('R_stone') } })
     // blurred heights at a metre
     const n = map.n >> 1, src = new Float32Array(n * n), tmp = new Float32Array(n * n)
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * 2 * map.n + i * 2; src[j * n + i] = (map.h[o] + map.h[o + 1] + map.h[o + map.n] + map.h[o + map.n + 1]) / 4 }
@@ -259,10 +259,21 @@ export class Terrain {
       if (i === 1) hem(d, a); if (i === cells) hem(b, c); if (j === 1) hem(a, b); if (j === cells) hem(c, d)
     }
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(_pos.slice(0, nv * 3), 3))
-    g.setAttribute('aN', new THREE.BufferAttribute(_nor.slice(0, nv * 4), 4, true))
-    g.setAttribute('aT', new THREE.BufferAttribute(_top.slice(0, nv), 1))
-    g.setIndex(new THREE.BufferAttribute(nv > 65535 ? _idx.slice(0, ni) : new Uint16Array(_idx.subarray(0, ni)), 1))
+    const pa = new THREE.BufferAttribute(_pos.slice(0, nv * 3), 3)
+    const na = new THREE.BufferAttribute(_nor.slice(0, nv * 4), 4, true)
+    const ta = new THREE.BufferAttribute(_top.slice(0, nv), 1)
+    const idxArr = nv > 65535 ? _idx.slice(0, ni) : new Uint16Array(_idx.subarray(0, ni))
+    const ia = new THREE.BufferAttribute(idxArr, 1)
+    g.userData.gpuBytes = pa.array.byteLength + na.array.byteLength + ta.array.byteLength + ia.array.byteLength
+    const ef = new Float32Array(0), ei8 = new Int8Array(0), ei = nv > 65535 ? new Uint32Array(0) : new Uint16Array(0)
+    pa.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ef }
+    na.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ei8 }
+    ta.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ef }
+    ia.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ei }
+    g.setAttribute('position', pa)
+    g.setAttribute('aN', na)
+    g.setAttribute('aT', ta)
+    g.setIndex(ia)
     return g
   }
 }

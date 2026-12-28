@@ -111,13 +111,18 @@ export class Rocks {
         if (f1 === n && entry.big < 0.7) f1 = i
         if (f2 === n && entry.big < 0.2) f2 = i
       }
-      const buf = new THREE.InstancedInterleavedBuffer(packed.subarray(start * 5, cursor * 5), 5)
-      const make = (m: THREE.Material, to: THREE.Group) => {
+      // Give each sub-chunk its own tightly sliced buffer and release CPU RAM right after GPU upload.
+      const chunkArr = packed.slice(start * 5, cursor * 5)
+      const buf = new THREE.InstancedInterleavedBuffer(chunkArr, 5)
+      const emptyU32 = new Uint32Array(0)
+      buf.onUploadCallback = function (this: THREE.InstancedInterleavedBuffer) { this.array = emptyU32 }
+      const make = (m: THREE.Material, to: THREE.Group, bytes: number) => {
         const g = new THREE.InstancedBufferGeometry(); g.setAttribute('aC', corner); g.setIndex(tri)
         g.setAttribute('iR', new THREE.InterleavedBufferAttribute(buf, 4, 0)); g.setAttribute('iT', new THREE.InterleavedBufferAttribute(buf, 1, 4)); g.instanceCount = n
+        g.userData.gpuBytes = bytes
         const q = new THREE.Mesh(g, m); q.frustumCulled = false; q.matrixAutoUpdate = false; q.visible = false; to.add(q); return { g, q }
       }
-      const a = make(mat.main, this.view), b = make(mat.depth, this.cast)
+      const a = make(mat.main, this.view, chunkArr.byteLength), b = make(mat.depth, this.cast, 0)
       const box = new THREE.Box3(new THREE.Vector3(lo[0], lo[1], lo[2]), new THREE.Vector3(hi[0], hi[1], hi[2]))
       const cx = (lo[0] + hi[0]) * 0.5, cy = -((lo[2] + hi[2]) * 0.5), rad = Math.hypot(hi[0] - lo[0], hi[2] - lo[2]) * 0.5
       this.list.push({ far: [f0, f1, f2], n, cx, cy, rad, box, mesh: a.q, geo: a.g, dep: b.q, dgeo: b.g })

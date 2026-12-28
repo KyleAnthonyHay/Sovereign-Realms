@@ -114,6 +114,8 @@ export function heightTexture(map: GameMap) {
   for (let k = 0; k < d.length; k++) d[k] = THREE.DataUtils.toHalfFloat(map.h[k])
   const t = new THREE.DataTexture(d, map.n, map.n, THREE.RedFormat, THREE.HalfFloatType)
   t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true
+  let freed = false
+  t.onUpdate = () => { if (freed) return; freed = true; (t.image as { data: Uint16Array | null }).data = null; t.onUpdate = null }
   return t
 }
 

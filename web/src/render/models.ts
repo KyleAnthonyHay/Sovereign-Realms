@@ -92,28 +92,122 @@ void main(){
   #endif
 }`
 
+const EMPTY_U32 = new Uint32Array(0), EMPTY_U16 = new Uint16Array(0)
+function freeOnUpload(a: THREE.BufferAttribute, empty: THREE.TypedArray) {
+  a.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = empty }
+}
+
+function unpackLod(raw: Uint8Array, o: number, vCount: number, iCount: number, wide: boolean) {
+  const vb = new Uint8Array(vCount * 16)
+  for (let b = 0; b < 16; b++) {
+    const base = o + b * vCount
+    for (let i = 0; i < vCount; i++) vb[i * 16 + b] = raw[base + i]
+  }
+  const io = o + vCount * 16
+  let prev = 0
+  if (wide) {
+    const ib = new Uint32Array(iCount)
+    const o1 = io + iCount, o2 = io + iCount * 2, o3 = io + iCount * 3
+    for (let i = 0; i < iCount; i++) {
+      const zz = (raw[io + i] | (raw[o1 + i] << 8) | (raw[o2 + i] << 16) | (raw[o3 + i] << 24)) >>> 0
+      prev = (prev + ((zz >>> 1) ^ -(zz & 1))) >>> 0
+      ib[i] = prev
+    }
+    return { v: new Uint32Array(vb.buffer), idx: ib }
+  }
+  const ib = new Uint16Array(iCount)
+  const o1 = io + iCount
+  for (let i = 0; i < iCount; i++) {
+    const zz = raw[io + i] | (raw[o1 + i] << 8)
+    prev = (prev + ((zz >>> 1) ^ -(zz & 1))) & 0xffff
+    ib[i] = prev
+  }
+  return { v: new Uint32Array(vb.buffer), idx: ib }
+}
+
 export class Models {
   readonly index: Record<string, Model>
   readonly slots: string[]
+  private packed: boolean
   private buf: ArrayBuffer
+  private rawBytes: Uint8Array
   private geos = new Map<string, THREE.BufferGeometry>()
-  private fine = new Map<string, ArrayBuffer>()
+  private fine = new Map<string, Uint8Array>()
+  private loadedFine = new Set<string>()
+  private wanted = new Map<string, number>()     // name -> nearest distance requested
+  private inflight = new Set<string>()
+  private ready: { name: string; bytes: Uint8Array }[] = []
+  private fetcher: ((url: string) => Promise<Uint8Array>) | null = null
+  private active = 0
+  allowFine = true
   /** called when a model's fine levels have come */
   onFine: (name: string) => void = () => {}
   private mats = new Map<string, { main: THREE.ShaderMaterial; depth: THREE.ShaderMaterial }>()
-  constructor(json: { slots: string[]; models: Record<string, Model> }, bin: ArrayBuffer) { this.index = json.models; this.slots = json.slots; this.buf = bin }
+  constructor(json: { slots: string[]; packed?: number; models: Record<string, Model> }, bin: ArrayBuffer) {
+    this.index = json.models; this.slots = json.slots; this.packed = !!json.packed
+    this.buf = bin; this.rawBytes = new Uint8Array(bin)
+  }
 
   defines() {
     const f = (n: string) => `${this.slots.indexOf(n)}.`
     return { S_CLOTH: f('V_cloth'), S_RCLOTH: f('R_cloth'), S_SWAY: f('V_sway'), S_PAINT: f('V_paint'), S_GLOW: f('V_glow'), S_RGLOW: f('R_glow'), S_WINDOW: f('V_window'), S_EMBER: f('R_ember') }
   }
+  /** request a model's fine level by nearness; favours closest visible objects */
+  need(name: string, d: number) {
+    if (!this.allowFine) return
+    const m = this.index[name]
+    if (!m?.hd || this.loadedFine.has(name) || this.fine.has(name) || this.inflight.has(name)) return
+    const prev = this.wanted.get(name)
+    if (prev === undefined || d < prev) this.wanted.set(name, d)
+    this.pump()
+  }
   /** the level that serves at this distance, as far as it is here yet */
-  level(name: string, d: number) { const m = this.index[name], n = m.lods.length, far = m.far; let l = 0; while (l < n - 1 && d > (far?.[l] ?? 1e9)) l++; while (m.lods[l].hd && !this.fine.has(name)) l++; return l }
-  get fineLeft() { return Object.values(this.index).filter((m) => m.hd).length - this.fine.size }
-  /** fetches the fine levels, the troops and the castle first, a few at a time */
-  async stream(get: (url: string) => Promise<Uint8Array>) {
-    const rank = (n: string) => (/^U_/.test(n) ? 0 : /Castle|Farm|Watch|Barracks/.test(n) ? 1 : /^SM_RD_|Tree2/.test(n) ? 2 : 3), todo = Object.keys(this.index).filter((n) => this.index[n].hd).sort((a, b) => rank(a) - rank(b))
-    await Promise.all([0, 1, 2].map(async () => { for (let n = todo.shift(); n; n = todo.shift()) try { this.fine.set(n, (await get(`models/hd/${n}.bin`)).buffer as ArrayBuffer); this.onFine(n) } catch (e) { console.warn('fine level', n, e) } }))
+  level(name: string, d: number) {
+    const m = this.index[name], n = m.lods.length, far = m.far
+    let l = 0
+    while (l < n - 1 && d > (far?.[l] ?? 1e9)) l++
+    if (m.hd && this.allowFine && !this.loadedFine.has(name)) {
+      const prefetch = (far?.[m.hd - 1] ?? 1e9) * 1.45
+      if (d < prefetch) this.need(name, d)
+    }
+    while (m.lods[l].hd && !this.loadedFine.has(name)) l++
+    return l
+  }
+  /** number of currently requested/in-flight/queued fine models not yet active */
+  get fineLeft() { return this.wanted.size + this.inflight.size + this.ready.length }
+  /** register fine-level fetcher and start pumping any requested models */
+  stream(get: (url: string) => Promise<Uint8Array>) {
+    this.fetcher = get
+    this.pump()
+  }
+  private pump() {
+    const get = this.fetcher
+    if (!get || !this.allowFine) return
+    while (this.active < 3 && this.wanted.size > 0) {
+      let best = '', bd = Infinity
+      for (const [k, d] of this.wanted) if (d < bd) { bd = d; best = k }
+      if (!best) break
+      this.wanted.delete(best)
+      if (this.loadedFine.has(best) || this.fine.has(best) || this.inflight.has(best)) continue
+      this.inflight.add(best)
+      this.active++
+      void get(`models/hd/${best}.bin`).then(
+        (bytes) => { this.inflight.delete(best); this.active--; this.ready.push({ name: best, bytes }); this.pump() },
+        (e) => { this.inflight.delete(best); this.active--; console.warn('fine level', best, e); this.pump() },
+      )
+    }
+  }
+  /** activate at most one downloaded fine model per frame to avoid upload hitches */
+  tick() {
+    const item = this.ready.shift()
+    if (!item) return
+    this.fine.set(item.name, item.bytes)
+    this.loadedFine.add(item.name)
+    // Pre-build its HD BufferGeometries now (1 model/frame slice) and drop the raw ArrayBuffer immediately.
+    const m = this.index[item.name]
+    for (let l = 0; l < (m.hd ?? 0); l++) this.geometry(item.name, l)
+    this.fine.delete(item.name)
+    this.onFine(item.name)
   }
   /** the shared vertex and index buffers of one model's level (instances add their own attributes to a copy) */
   geometry(name: string, lod: number) {
@@ -121,10 +215,25 @@ export class Models {
     const key = name + lod
     let g = this.geos.get(key)
     if (!g) {
-      const l = m.lods[lod], buf = l.hd ? this.fine.get(name)! : this.buf, v = new Uint32Array(buf, l.o, l.v * 4), io = l.o + l.v * 16
+      const l = m.lods[lod]
+      let v: Uint32Array, idx: Uint16Array | Uint32Array
+      if (this.packed) {
+        const src = l.hd ? this.fine.get(name)! : this.rawBytes
+        const u = unpackLod(src, l.o, l.v, l.i, l.wide)
+        v = u.v; idx = u.idx
+      } else {
+        const buf = l.hd ? this.fine.get(name)!.buffer : this.buf, io = l.o + l.v * 16
+        v = new Uint32Array(buf, l.o, l.v * 4)
+        idx = l.wide ? new Uint32Array(buf, io, l.i) : new Uint16Array(buf, io, l.i)
+      }
       g = new THREE.BufferGeometry()
-      g.setAttribute('aV', new THREE.BufferAttribute(v, 4))
-      g.setIndex(new THREE.BufferAttribute(l.wide ? new Uint32Array(buf, io, l.i) : new Uint16Array(buf, io, l.i), 1))
+      const va = new THREE.BufferAttribute(v, 4), ia = new THREE.BufferAttribute(idx, 1)
+      g.userData.gpuBytes = v.byteLength + idx.byteLength
+      // Keep CPU arrays ONLY for coarsest building/prop LODs read by Scenery.shell(); free all other static LODs on GPU upload.
+      const keepCpu = lod === m.lods.length - 1 && !name.startsWith('U_')
+      if (!keepCpu) { freeOnUpload(va, EMPTY_U32); freeOnUpload(ia, l.wide ? EMPTY_U32 : EMPTY_U16) }
+      g.setAttribute('aV', va)
+      g.setIndex(ia)
       this.geos.set(key, g)
     }
     return g
@@ -156,6 +265,7 @@ export class Batch {
     this.geo = new THREE.InstancedBufferGeometry(); this.third = third
     for (const [k, v] of Object.entries(src.attributes)) this.geo.setAttribute(k, v)
     this.geo.setIndex(src.index)
+    if (src.userData.gpuBytes) this.geo.userData.srcGeo = src
     this.grow(16)
     this.mesh = new THREE.Mesh(this.geo, mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.visible = false
   }

@@ -6,7 +6,7 @@ import type { Eye } from '../input/camera.ts'
 import { BUILDINGS } from '../core/rules.ts'
 import type { World } from '../sim/world.ts'
 import { Fx } from './fx.ts'
-import { Batches } from './models.ts'
+import { Batches, type Models } from './models.ts'
 import { Marks } from './marks.ts'
 import { Rocks } from './rocks.ts'
 import { Scenery } from './scenery.ts'
@@ -37,10 +37,17 @@ export class View {
   readonly scenery: Scenery
   readonly rocks: Rocks
   readonly troops: Troops
+  private models: Models
   private fixed: Batches
   readonly water: Water
   readonly fx: Fx
   quality: Quality
+  adaptive = true
+  resScale = 1
+  private emaMs = 10
+  private slowFrames = 0
+  private fastFrames = 0
+  private lastScaleAt = 0
   private sight: THREE.DataTexture
   private sightPx: Uint8Array
   private smooth: Float32Array
@@ -60,7 +67,7 @@ export class View {
   frames = 0
 
   constructor(gl: THREE.WebGLRenderer, a: Assets, quality: Quality) {
-    this.gl = gl; this.quality = quality; this.half = a.map.half
+    this.gl = gl; this.quality = quality; this.half = a.map.half; this.models = a.models
     const q = Q[quality]
     G.uBlocks.value = a.blocks; G.uPlants.value = a.plants; G.uNoise.value ??= noiseTexture(); G.uHalf.value = a.map.half
     const [az, el] = a.map.meta.sun, A = (az * Math.PI) / 180, E = (el * Math.PI) / 180
@@ -101,10 +108,40 @@ export class View {
   set(quality: Quality) {
     const q = Q[quality]
     if (quality !== this.quality) { setSoft(q.soft); this.shadows.resize(q.a, q.b) }
-    this.quality = quality; this.scenery.detail = q.detail; this.troops.detail = this.rocks.detail = q.detail; this.fx.amount = q.fx; this.scenery.dirty = this.scenery.bldsDirty = true
+    this.quality = quality; this.resScale = 1; this.slowFrames = this.fastFrames = 0
+    this.models.allowFine = quality !== 'low'
+    this.scenery.detail = q.detail; this.troops.detail = this.rocks.detail = q.detail; this.fx.amount = q.fx; this.scenery.dirty = this.scenery.bldsDirty = true
     this.resize()
   }
-  resize() { this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * (this.quality === 'high' ? Math.min(1, 1.5 / Math.max(1, window.devicePixelRatio)) : Q[this.quality].px / Math.max(1, window.devicePixelRatio))); this.gl.setSize(window.innerWidth, window.innerHeight, false) }
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const ceiling = this.quality === 'high' ? Math.min(dpr, 1.5) : Q[this.quality].px
+    const pr = Math.max(0.5, ceiling * this.resScale)
+    this.gl.setPixelRatio(pr)
+    this.gl.setSize(window.innerWidth, window.innerHeight, false)
+  }
+  /** dynamic internal resolution scaling without flicker; HUD and 2D overlay stay crisp at native DPR */
+  adapt(frameMs: number, now: number) {
+    if (!this.adaptive || frameMs <= 0 || frameMs > 150) return
+    this.emaMs = this.emaMs * 0.92 + frameMs * 0.08
+    if (now - this.lastScaleAt < 1500) return
+    if (this.emaMs > 24 && this.resScale > 0.65) {
+      this.slowFrames++; this.fastFrames = 0
+      if (this.slowFrames >= 45) {
+        this.resScale = Math.max(0.65, +(this.resScale - 0.07).toFixed(2))
+        this.slowFrames = 0; this.lastScaleAt = now; this.resize()
+      }
+    } else if (this.emaMs < 13 && this.resScale < 1) {
+      this.fastFrames++; this.slowFrames = 0
+      if (this.fastFrames >= 120) {
+        this.resScale = Math.min(1, +(this.resScale + 0.05).toFixed(2))
+        this.fastFrames = 0; this.lastScaleAt = now; this.resize()
+      }
+    } else {
+      this.slowFrames = Math.max(0, this.slowFrames - 1)
+      this.fastFrames = Math.max(0, this.fastFrames - 1)
+    }
+  }
 
   private look(world: World, dt: number, now: boolean) {
     if (!now && this.sightSettled && world.sightVersion === this.sightVer) return
@@ -153,6 +190,7 @@ export class View {
 
   draw(world: World, eye: Eye, k: number, dt: number, placing: Parameters<Scenery['update']>[3]) {
     const cam = eye.cam, q = Q[this.quality], gl = this.gl
+    this.models.tick()
     G.uTime.value += dt
     if (this.frames % 2 === 0) this.look(world, dt * 2, this.frames < 2)
     this.frames++
