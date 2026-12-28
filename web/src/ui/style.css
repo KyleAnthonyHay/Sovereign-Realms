@@ -78,6 +78,7 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .sel .who .do { font-size: 13px; max-width: 300px } .sel .who .do:empty { display: none } .sel .who .do + .sub { max-width: 330px } .sel .who .kinds { margin-top: 6px } .kinds button.no { opacity: .4 } .kinds .hrs { position: absolute; left: 0; top: 0; line-height: 0; border-radius: 4px; background: rgba(0, 0, 0, .55) } .kinds .all { font-weight: 700; color: var(--gold); text-align: center }
 .sel .who .hpn { display: flex; gap: 12px } .sel .who .war { display: flex; align-items: center; gap: 4px; color: var(--gold) } .sel .who.low { display: grid; grid-template-columns: 1fr; min-width: 210px; align-content: center }
 .key { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 11px; color: var(--soft) } .key i { width: 18px; border-top: 2px dashed rgba(190, 215, 255, .8) } .key i.solid { border-top: 2px solid rgba(240, 190, 90, .9); margin-left: 8px }
+.sel > .acts { flex-wrap: wrap; flex-shrink: 1 }
 .sel .acts.many { flex-wrap: wrap; max-width: 377px; align-content: start; row-gap: 8px }
 .hint > b { display: flex; align-items: center; gap: 6px; color: var(--gold) }
 

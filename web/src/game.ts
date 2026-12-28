@@ -198,7 +198,7 @@ export class Game {
   /** the recruits of every yard go to this platoon (again: to none) */
   recruitsTo(n: number) { this.do({ c: 'flag', n: this.world.platoons.flag[this.team] === n ? 0 : n }); this.sound.play('click', 0.5) }
   /** he leads his platoon from now on */
-  makeLeader(u: Unit) { this.do({ c: 'lead', id: u.id }); this.note(`${u.r.hero ? u.r.name : `A ${u.r.name}`} leads platoon ${u.platoon}`, 30); this.sound.play('click', 0.5) }
+  makeLeader(u: Unit) { this.do({ c: 'lead', id: u.id }); this.note(`${u.r.hero ? u.r.name : `${/^[AEIOU]/.test(u.r.name) ? 'An' : 'A'} ${u.r.name}`} leads platoon ${u.platoon}`, 30); this.sound.play('click', 0.5) }
   /** the chosen keep by a platoon and fight what comes at it */
   guardPlatoon(n: number) { const us = this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount && u.platoon !== n && u !== this.lead); if (!us.length || !this.world.platoons.members(this.team, n).length) { this.try('Nobody of the selection can guard that platoon'); return } this.do({ c: 'guard', u: ids(us), id: 0, n }); this.note(`${us.length} guard platoon ${n}`, 3); this.sound.play('order', 0.45) }
   /** run to the castle's door, obeyed and in formation; for a while a click on the ground sends them there instead */

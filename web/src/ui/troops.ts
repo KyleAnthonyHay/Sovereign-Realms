@@ -16,6 +16,7 @@ const FULL = 24
 const six = [1, 2, 3, 4, 5, 6]
 type Lists = 'stance' | 'form' | 'assign'
 const keep = (k: string, on: boolean) => { try { localStorage.setItem(k, on ? '1' : '') } catch { /* not kept */ } }
+const a = (n: string) => (/^[AEIOU]/.test(n) ? 'an ' : 'a ') + n
 const kept = (k: string) => { try { return !!localStorage.getItem(k) } catch { return false } }
 const health = (f: number) => (f < 0.35 ? 'var(--red)' : f < 0.6 ? 'var(--gold)' : '')
 
@@ -82,7 +83,7 @@ export class TroopPanels {
   private named(us: Unit[]) { let s = 0, a = 0, k = 0, o = 0; for (const u of us) { if (u.kind === 'king') k++; else if (u.kind === 'swordsman') s++; else if (u.r.ranged && !u.r.hero && !u.r.siege && u.kind !== 'spy') a++; else o++ } const same = us.length > 0 && us.every((u) => u.kind === us[0].kind); return k ? 'King\'s guard' : same ? us[0].r.plural : o || (s && a) ? 'Mixed host' : a ? 'Archers' : 'Swordsmen' }
   /** what they are at, in a word or two */
   private doing(us: Unit[]): string {
-    const w = this.g.world, C = w.command, u = us[0], name = (id: number) => { const b = w.building(id), v = w.unit(id); return b ? `the ${b.name}` : v ? (v.r.hero ? v.r.name : `a ${v.r.name}`) : '' }
+    const w = this.g.world, C = w.command, u = us[0], name = (id: number) => { const b = w.building(id), v = w.unit(id); return b ? `the ${b.name}` : v ? (v.r.hero ? v.r.name : a(v.r.name)) : '' }
     if (u.praying) { const l = w.mounts.altar[u.team].wait; return `Praying at the altar${l > 0 ? ` ${clock(l)}` : ''}` }
     const ground = us.reduce((n, x) => n + (x.aimAt ? 1 : 0), 0)
     if (ground) return ground === us.length ? 'Attack ground' : `Attack ground (${ground} of ${us.length})`
@@ -98,7 +99,7 @@ export class TroopPanels {
     if (us.length === 1 && P.leads(us[0])) return `Leader of platoon ${p}  ·  Stance: ${st}`
     if (!p) return `Stance: ${st}  ·  Shift + 1-6 joins a platoon`
     const l = P.leader(g.team, p)
-    return `Platoon ${p}  ·  ${l ? `led by ${l.r.hero ? l.r.name : `a ${l.r.name}`}` : 'no leader'}  ·  ${SHAPES[g.shape(us)]}  ·  ${st}`
+    return `Platoon ${p}  ·  ${l ? `led by ${l.r.hero ? l.r.name : a(l.r.name)}` : 'no leader'}  ·  ${SHAPES[g.shape(us)]}  ·  ${st}`
   }
   private canGround(us: Unit[]) { return us.some((u) => (u.r.ranged || u.r.siege) && u.kind !== 'spy') }
   /** the card is built again when this changes */
@@ -197,7 +198,7 @@ export class TroopPanels {
       const Q = P.of[g.team][n], lead = P.leader(g.team, n), flag = P.flag[g.team] === n, full = flag && l.length >= FULL, same = l.every((u) => u.kind === l[0].kind), king = l.some((u) => u.kind === 'king')
       let sw = 0, ar = 0, he = 0, ot = 0; for (const u of l) if (u.r.hero) he++; else if (u.kind === 'swordsman') sw++; else if (u.r.ranged && !u.r.siege && u.kind !== 'spy') ar++; else ot++
       const tally = (ic: number, k: number) => (k ? h('span', null, icon(ic, 14), String(k)) : null), dim = icon(I.flag, 20); dim.style.opacity = flag ? '1' : '.4'
-      const e = h('div.prow' + (all(n) ? '.on' : ''), { style: `--gc:${GROUPS[n]}`, onclick: (ev: MouseEvent) => this.go(n, ev), title: `${this.named(l)}\n${l.length} troops  ·  ${SHAPES[Q.shape]}  ·  ${STANCE[Q.stance][0]}\n${lead ? `Led by ${lead.r.hero ? lead.r.name : `a ${lead.r.name}`}: the formation forms up on him` : 'No leader: take control of a member, or have the others follow one (right-click it)'}\nClick or press ${n} to select. Shift-click to add. Alt-click: the selection guards it.` },
+      const e = h('div.prow' + (all(n) ? '.on' : ''), { style: `--gc:${GROUPS[n]}`, onclick: (ev: MouseEvent) => this.go(n, ev), title: `${this.named(l)}\n${l.length} troops  ·  ${SHAPES[Q.shape]}  ·  ${STANCE[Q.stance][0]}\n${lead ? `Led by ${lead.r.hero ? lead.r.name : a(lead.r.name)}: the formation forms up on him` : 'No leader: take control of a member, or have the others follow one (right-click it)'}\nClick or press ${n} to select. Shift-click to add. Alt-click: the selection guards it.` },
         h('b.no', null, String(n)), h('span.face', null, king ? portrait(TROOPS.king.portrait, 32) : same ? portrait(l[0].r.portrait, 32) : icon(I.pop, 30), lead ? h('span.crw', null, icon(I.crown, 16)) : null),
         h('div.txt', null, h('b', null, this.named(l)), h('div', null, tally(I.shield, sw), tally(I.bow, ar), tally(I.crown, he), tally(I.pop, ot), h('span.sw', null, icon(I.swords, 14))), h('div.bar', null, bar)),
         small(this.shapeIcon(Q.shape, 20), `Formation: ${SHAPES[Q.shape]}\nClick: the list. Right click (or F with it selected): the next`, () => {}, this.lit('form', n), this.more('form', n, () => g.formation(((Q.shape + 1) % 6) as Shape, n))),
