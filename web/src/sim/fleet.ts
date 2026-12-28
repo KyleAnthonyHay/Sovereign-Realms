@@ -689,14 +689,16 @@ export class Fleet {
     const w = this.w, c = u.ctrl!, p = s.plan, m = hyp(c.x, c.y)
     if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= 15.68 * DT; if (u.jump <= 0) { u.jump = 0; u.vz = 0 } }
     if (s.team !== u.team) s.raided = 4
-    w.heroBlow(u)
+    w.hands.blow(u)
     r.deck = true
+    const aim = w.hands.facing(u)
+    if (aim !== null) { r.yaw = wrap(r.yaw + clamp(wrap(s.yaw - aim - r.yaw), -15.7 * DT, 15.7 * DT)); u.yaw = wrap(s.yaw - r.yaw) }
     if (s.team === u.team && this.seatOf(s, u) < 0 && this.seat(s, u) < 0 && !r.idle) { r.idle = 1; this.say(u.team, 'No room aboard', true) }
     if (m < 0.1) { r.push = 0; if (s.team !== u.team && !this.foes(u, s).length) this.capture(s, u.team); return }
-    const fx = cos(s.yaw), fy = sin(s.yaw), a = c.x * fx + c.y * fy, b = c.x * fy - c.y * fx, v = (c.run ? u.r.run : u.r.walk) * (u.swing >= 0 ? 0.45 : 1)
+    const fx = cos(s.yaw), fy = sin(s.yaw), a = c.x * fx + c.y * fy, b = c.x * fy - c.y * fx, v = u.bow ? u.r.walk * 0.2 : c.run ? u.r.run : u.r.walk
     const [nx, ny] = deckClamp(p, r.x, r.y, r.x + a * v * DT, r.y + b * v * DT)
     const moved = hyp(nx - r.x, ny - r.y)
-    if (u.swing < 0) r.yaw = wrap(r.yaw + clamp(wrap(atan2(b, a) - r.yaw), -11 * DT, 11 * DT))
+    if (aim === null) r.yaw = wrap(r.yaw + clamp(wrap(atan2(b, a) - r.yaw), -11 * DT, 11 * DT))
     r.x = nx; r.y = ny; r.z += (deckZ(p, nx, ny) - r.z) * 0.6
     if (s.landed) for (const [i, k] of s.planks.entries()) { const g = p.gates[k.gate]; if (b * k.side > 0.4 && Math.abs(r.x - g[0]) < 0.9 && r.y * k.side > p.walk.hy - 0.35 && deckLevel(p, r.x) === 0) { const [fx2, fy2] = this.local(s, k.x, k.y); r.plank = i; r.deck = false; r.st = 'walk'; r.goal = null; r.path = [[g[0], k.side * g[1], g[2]], [fx2, fy2, k.z]]; return } }
     // pushing at the rail: over the side, where there is something to step on

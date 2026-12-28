@@ -15,21 +15,23 @@ const start = (opt = {}) => {
 
 test('Jonathan in hand: held he keeps it drawn, let go he looses, early he finishes the draw, locked he waits', () => {
   const { w, run, x, y, hold, shots } = start(), j = w.spawn('jonathan', 0, x, y), foe = w.spawn('swordsman', 1, x + 14, y)
-  foe.stance = 'hold'; hold(j, 0, 1); run(3)
+  foe.stance = 'hold'; hold(j, 0, 0); run(0.05); hold(j, 0, 1); run(3)
   assert.equal(shots(), 0, 'nothing flies while the button is down')
   hold(j, 0, 0); run(0.8); assert.equal(shots(), 1); assert.ok(foe.hp < foe.r.hp || foe.dead, 'and it strikes the man in line')
   hold(j, 0, 1); run(0.2); hold(j, 0, 0); run(0.3); assert.equal(shots(), 1, 'let go early: not yet'); run(0.8); assert.equal(shots(), 2, 'but as soon as it is drawn')
   hold(j, 0, 1); run(1); hold(j, 1, 1); run(0.1); hold(j, 0, 0); run(2); assert.equal(shots(), 2, 'locked'); hold(j, 0, 1); run(0.3); assert.equal(shots(), 3, 'the next press looses'); run(2); assert.equal(shots(), 3, 'and draws nothing more')
 })
-test('a blow with the bow, and the Spy: weaker when let go early, nothing by the left button', () => {
+test('a blow with the bow, and the Spy: a tap finishes the draw, let go as the string moves it leaves at once and weaker, nothing by the left button', () => {
   const { w, run, x, y, hold, shots } = start(), j = w.spawn('jonathan', 0, x, y), foe = w.spawn('swordsman', 1, x + 1.6, y)
-  hold(j, 1, 0); run(0.35); assert.equal(Math.round(foe.r.hp - foe.hp), 10); assert.equal(shots(), 0)
+  hold(j, 0, 0); run(0.05); hold(j, 1, 0); run(0.35); assert.equal(Math.round(foe.r.hp - foe.hp), 10); assert.equal(shots(), 0)
   const b = start(), s = b.w.spawn('spy', 0, b.x, b.y)
-  b.hold(s, 1, 0); b.run(1); assert.equal(b.shots(), 0); b.hold(s, 0, 0); b.run(0.1); b.hold(s, 0, 1); b.run(0.5); b.hold(s, 0, 0); b.run(0.1); assert.equal(b.shots(), 1, 'it leaves at once')
+  b.hold(s, 1, 0); b.run(1); assert.equal(b.shots(), 0); b.hold(s, 0, 0); b.run(0.1); b.hold(s, 0, 1); b.run(0.7); b.hold(s, 0, 0); b.run(0.1); assert.equal(b.shots(), 1, 'it leaves at once'); assert.ok(s.hand!.pull < 0.9 && s.hand!.pull > 0.4)
+  b.run(1); b.hold(s, 0, 1); b.run(0.2); b.hold(s, 0, 0); b.run(0.3); assert.equal(b.shots(), 1, 'a tap: the draw is finished'); b.run(0.5); assert.equal(b.shots(), 2); assert.equal(s.hand!.pull, 1)
 })
-test('the Spy goes up a tree with two jumps, stands in its crown, and falls when he walks off it', () => {
+test('the Spy goes up a tree by pairs of jumps, stands in its crown, and falls when he walks off it', () => {
   const p = start(), trees = new Float32Array([p.x + 0.5, p.y, 0.6]), q = start({ trees, crowns: new Float32Array([7, 2.2]) }), s = q.w.spawn('spy', 0, q.x, q.y)
-  q.hold(s, 0, 0); q.run(0.1); q.o.apply(0, 1, { c: 'jump', id: s.id }); q.run(0.2); q.o.apply(0, 1, { c: 'jump', id: s.id }); q.run(3)
+  q.hold(s, 0, 0); q.run(0.1); q.o.apply(0, 1, { c: 'jump', id: s.id }); q.run(0.2); q.o.apply(0, 1, { c: 'jump', id: s.id }); q.run(0.4); assert.ok(s.vz > 0 && s.jump > 2 && s.jump < 4.5, 'one pair does not take him all the way')
+  for (let i = 0; i < 2; i++) { q.o.apply(0, 1, { c: 'jump', id: s.id }); q.run(0.1) } q.run(3)
   assert.ok(s.jump > 4, `up at ${s.jump.toFixed(1)} m`); assert.equal(s.vz, 0)
   q.hold(s, 0, 0, { x: 1, y: 0, r: 1 }); q.run(2.5); assert.equal(s.jump, 0)
 })
