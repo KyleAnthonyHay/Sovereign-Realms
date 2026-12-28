@@ -3,11 +3,12 @@ import * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
 import { G, material } from './shade.ts'
 import { SHORE, shoreTexture } from './shore.ts'
-import { RIPPLE } from './ripples.ts'
+import { RIPPLE } from './fluid.ts'
 
 const COMMON = /* glsl */ `
 uniform sampler2D uHeight, uShore;` + SHORE + RIPPLE + /* glsl */ `
 float bed(vec2 g, float level){ vec2 uv = vec2(g.x + uHalf, uHalf - g.y) / (2. * uHalf); vec2 e = abs(uv - .5); return mix(textureLod(uHeight, clamp(uv, 0., 1.), level).r, -7., smoothstep(.44, .495, max(e.x, e.y))); }
+float froth(vec2 p, float t){ return texture2D(uNoise, p * 1.37 + vec2(t * .013, 0.)).g * .55 + texture2D(uNoise, p * .61 - vec2(0., t * .017)).r * .45; }
 float ripple(vec2 p, float t){ return texture2D(uNoise, p * .06 + t * vec2(.016, .009)).g * .5 + texture2D(uNoise, p * .11 - t * vec2(.012, -.017)).r * .5; }
 `
 const SEA_VS = /* glsl */ `varying vec3 wP; void main(){ wP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
@@ -16,13 +17,15 @@ varying vec3 wP;
 void main(){
   vec2 g = wP.xz; float far = distance(wP, cameraPosition), near = smoothstep(420., 90., far), t = uTime;
   float w = ripple(g, t), w2 = ripple(g * 2.7 + 31., t * 1.6), slow = texture2D(uNoise, g * .013).r - .32;
-  vec2 sh = shore(g); float dist = sh.x, real = -bed(g, 0.);
+  // (the live water about the view: its slope, its foam, and its height, which moves the line where the sea touches things)
+  vec4 r = rip(g);
+  vec2 sh = shore(g); float dist = sh.x, real = -bed(g, 0.) + r.w;
   // the colour goes by the way to the shore; about a lone rock the water stays as deep to the eye as it is all round
   float d = max(real, min(4.6, min(dist * .26, 1.) + max(0., dist - 4.) * .24) * smoothstep(1.5, 5., dist));
   float q = dist + slow * 9. * smoothstep(2., 14., dist) + (w - .5) * 3.;
   vec3 c = mix(vec3(.05, .30, .27), vec3(.018, .19, .205), smoothstep(0., 7., q));
   c = mix(c, vec3(.008, .118, .168), smoothstep(6., 18., q)); c = mix(c, vec3(.005, .074, .142), smoothstep(17., 40., q));
-  c *= .84 + .36 * w;
+  c *= .84 + .36 * w + clamp(r.w * 2.2, -.16, .3);
   float a = 1. - exp(-max(d, 0.) * mix(.62, 1.5, smoothstep(0., 16., dist))); a = mix(a, 1., smoothstep(2.6, 3.9, d));
   // long swells, lighter on their backs
   float sw = sin(dot(g, vec2(.11, .19)) + (texture2D(uNoise, g * .004).r - .5) * 26. + (w - .5) * 5. + t * .55);
@@ -34,18 +37,22 @@ void main(){
   float foam = front * in_ * smoothstep(.40, .62, l + front * .14) * .85;
   foam = max(foam, smoothstep(.75, .06, dist) * sh.y * smoothstep(.42, .66, l) * .55);
   foam = max(foam, smoothstep(.3, .03, real + (w2 - .5) * .16) * smoothstep(.30, .62, l) * .7);
-  vec4 r = rip(g); r.xy = clamp(r.xy, -.45, .45);
-  foam = clamp(max(foam, r.z * smoothstep(.62 - .5 * min(r.z, 1.), .82 - .4 * min(r.z, 1.), l)), 0., 1.);
+  // (its white water is fine threads: broken by a smaller grain than the sea's own lace)
+  if (r.z > 0.) foam = clamp(max(foam, min(1., r.z * 2.5) * smoothstep(.74 - .42 * r.z, .86 - .36 * r.z, froth(g, t))), 0., 1.);
   vec3 n = normalize(vec3((w - .5) * .5 - r.x, 1., (w2 - .5) * .5 - r.y));
   float s = lit(wP, vec3(0., 1., 0.), 1.);
   vec3 v = normalize(cameraPosition - wP);
   float fr = pow(1. - max(dot(n, v), 0.), 5.);
   vec3 L = uSunCol * .33 * (.35 + .65 * s) + uSky * .42;
   c = mix(c * L * 1.5 * (1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8)), vec3(.9, .97, 1.) * (uSunCol * .34 * (.4 + .6 * s) + uSky * .5), foam);
-  c = mix(c, uHaze * 1.05, fr * .7);
+  // (a stirred face shows even where the water is clear: what leans from the eye mirrors the sky, what leans to it lets one see down)
+  float lean = dot(r.xy, normalize(v.xz + 1e-4)), sheen = smoothstep(.04, .3, lean), deep = clamp(-lean * 3., 0., 1.), crest = smoothstep(.12, 1., ripCrest) * (.3 + 1.1 * smoothstep(.3, .7, w2));
+  c = mix(c * (1. - .3 * deep), uHaze * 1.05, max(fr * .7, sheen * .2));
+  // (and a crest gathers the light into a bright line, as the sea's own ripples do on the bed)
+  c += vec3(1., .96, .84) * (uSunCol * .2 * s + uSky * .15) * crest * (1. - foam);
   float gl = pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5) * 1.1 - r.x * 2., 1., (w - .5) * 1.1 - r.y * 2.))), v), 0.), 130.);
   c += uSunCol * gl * s * mix(.08, .3, smoothstep(140., 30., far));
-  a = max(max(a, foam), max(fr * .7, min(1., gl * s)));
+  a = max(max(a, foam), max(max(fr * .7, min(1., gl * s)), max(max(sheen * .25, crest * .4), deep * .3)));
   gl_FragColor = vec4(finish(c, wP).rgb, a);
 }`
 const RIV_VS = /* glsl */ `attribute vec3 aF; varying vec3 wP; varying vec3 vF; void main(){ wP = position; vF = aF; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
@@ -84,9 +91,10 @@ void main(){
       foam = max(foam, churn * smoothstep(.23,.86, w2*.42 + fine*.58 + churn*.21) * .82);
       foam = max(foam, smoothstep(.74,1.,sin(r*2.7 - t*3.)) * churn * fine * .45);
     }
-    vec4 r = rip(wP.xz); foam = max(foam, r.z * smoothstep(.62 - .5 * min(r.z, 1.), .82 - .4 * min(r.z, 1.), w2 * .5 + fine * .5)); c *= 1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8);
+    vec4 r = rip(wP.xz); c *= 1. + clamp(r.w * 2.2, -.16, .3); if (r.z > 0.) foam = max(foam, min(1., r.z * 2.5) * smoothstep(.74 - .42 * r.z, .86 - .36 * r.z, froth(wP.xz - f * t * 1.44, t))); float crest = smoothstep(.12, 1., ripCrest) * (.3 + 1.1 * smoothstep(.3, .7, fine)); c *= 1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8);
     c = mix(c * (uSunCol * .48 * (.35 + .65 * s) + uSky * .62), vec3(.92, .98, 1.) * (uSunCol * .32 * (.4 + .6 * s) + uSky * .5), foam);
     vec3 v = normalize(cameraPosition - wP);
+    { float lean = dot(r.xy, normalize(v.xz + 1e-4)); c = mix(c * (1. - .28 * clamp(-lean * 3., 0., 1.)), uHaze * 1.05, smoothstep(.04, .3, lean) * .2 * (1. - foam)); c += vec3(1., .96, .84) * (uSunCol * .18 * s + uSky * .14) * crest * (1. - foam); }
     c += vec3(.032,.052,.058) * smoothstep(.58,.89, fine*.52 + w2*.33 + w*.15) * (.4+.6*s);
     c += uSunCol * .45 * s * pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5), 1., (w - .5)))), v), 0.), 80.);
   }
@@ -129,8 +137,10 @@ export class Water {
   readonly group = new THREE.Group()
   /** the foot of every sheet of falling water, for its mist: x, y, z, width */
   readonly feet: number[][] = []
+  /** the bed, as the water's materials read it (and the live water: src/render/fluid.ts) */
+  readonly height: THREE.Texture
   constructor(map: GameMap) {
-    const uniforms = { uHeight: { value: heightTexture(map) } }
+    const uniforms = { uHeight: { value: (this.height = heightTexture(map)) } }
     const sea = new THREE.PlaneGeometry(5200, 5200, 1, 1).rotateX(-Math.PI / 2)
     G.uShore.value ??= shoreTexture(map)
     // (clear water: the bed is drawn under it; before anything else that is seen through)

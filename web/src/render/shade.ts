@@ -29,10 +29,11 @@ export const G = {
   uBlocks: { value: null as THREE.Texture | null },
   uPlants: { value: null as THREE.Texture | null },
   uNoise: { value: null as THREE.Texture | null },
-  // (the shore: src/render/shore.ts; the water that moves about the focus, its middle, its width, 1 = on: src/render/ripples.ts)
+  // (the shore: src/render/shore.ts; the water that moves about the focus, its middle, its width, 1 = on: src/render/fluid.ts)
   uShore: { value: null as THREE.Texture | null },
   uRip: { value: null as THREE.Texture | null },
   uRipAt: { value: new THREE.Vector4(0, 0, 64, 0) },
+  uRipK: { value: new THREE.Vector4(1 / 512, 1, 1, 6) },
   uSight: { value: null as THREE.Texture | null },
   uSightOn: { value: 1 },
   uHalf: { value: 360 },

@@ -142,7 +142,7 @@ export class View {
     this.scenery.onKnown = () => { this.shadows.dirty = true }
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
-    this.fx = new Fx(a.models, this.scene); this.sea = new SeaFx(gl, this.scene, this.fx); this.ships.sea = this.sea; this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene); this.hall = new Hall(a.models, this.scene)
+    this.fx = new Fx(a.models, this.scene); this.sea = new SeaFx(gl, this.scene, this.fx, a.map, this.water.height); this.sea.falls = this.water.feet; this.ships.sea = this.sea; this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene); this.hall = new Hall(a.models, this.scene)
     this.life = new Life(a.models, a.map, this.scenery, this.fx, this.lamps, this.day, this.water.feet, this.scene); this.hands = new Farmhands(a.models, this.scene, this.shadows.moving); this.air = new Air(this.scene, a.map)
     this.marks = new Marks(this.scene, a.map)
     this.steps.floor = this.life.floor = a.floor; this.troops.steps = this.beasts.steps = this.steps
@@ -281,7 +281,7 @@ export class View {
     const me = eye.seeing ? this.self : null, held = this.hand.update(me, eye, dt, k, world.time)
     this.hand.gait = this.gait; this.beasts.under = me?.on ?? 0; this.beasts.close = !!me
     this.troops.clear = me ? { x: cam.position.x, y: -cam.position.z, r: 1.2 } : null
-    this.sea.begin(world); this.sea.ripples.on = this.quality !== 'low'
+    this.sea.begin(world); this.sea.ripples.on = this.quality !== 'low'; this.sea.ripples.res = this.quality === 'high' ? 512 : 256
     this.ships.update(world, k, dt, cam, this.fr, effDetail, this.shadows.b.frustum, this.fx)
     this.beasts.update(world, k, dt, cam, this.fr, this.hidden, effDetail, this.shadows.b.frustum, this.fx)
     this.troops.seat = (id) => this.beasts.seat(id)
@@ -291,7 +291,7 @@ export class View {
     this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
     this.life.update(world, eye, dt, cam, this.fr); this.hands.update(world, this.life, dt, cam, this.fr, this.shadows.b.frustum, this.lamps, this.day.light); this.air.update(dt, eye.focus, cam.position, this.day.dark)
     this.fx.streaks.lens(eye.cam); this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null); this.fx.trails.update(dt, cam.position)
-    if (dt > 0) this.sea.update(gl, k, dt, cam.position, eye.focus, eye.span, q.fx)
+    if (dt > 0) this.sea.update(gl, k, dt, cam, eye, this.fr, q.fx)
     this.hall.update(world, cam, this.fr, dt, this.fx, this.lamps, this.day.dark)
     this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)
     const low = this.quality === 'low', coarse = this.quality !== 'high'

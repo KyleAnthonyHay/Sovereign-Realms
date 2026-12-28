@@ -12,8 +12,8 @@ export const TOWER = {
   windFrom: 0.06, windTo: 0.34, pickFrom: 0.45, carryFrom: 0.53, liftFrom: 0.66, loadAt: 0.76, raiseFrom: 0.84, pullFrom: 0.8, fall: 1.4,
   // where the man stands (the engine's frame: metres to its front, to its left): at the crank, at the cradle, at the bucket
   stand: [[-2.02, -1.42], [-0.28, -1.95], [-2.3, -1.32]] as [number, number][],
-  // what he faces there (the same frame): the crank, the cradle's stones, the bucket of the cocked arm
-  look: [[-1.25, -1.1], [0.95, -1.95], [-2.6, 0]] as [number, number][],
+  // what he faces there (the same frame): the engine's front with the crank before him (PoseCrew: FaceYaw 0), the cradle's stones, the bucket of the cocked arm
+  look: [[-1.02, -1.42], [0.95, -1.95], [-2.6, 0]] as [number, number][],
 }
 const T = TOWER, ramp = (x: number, a: number, b: number) => Math.min(1, Math.max(0, (x - a) / Math.max(b - a, 1e-4))), smooth = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x) }, mix = (a: number, b: number, k: number) => a + (b - a) * k
 const WIND = Math.round(T.windUp * RATE), LOAD = Math.round(T.reload * RATE), DEAD = Math.round(T.fall * RATE), W0 = 1, L0 = W0 + WIND + 1, D0 = L0 + LOAD + 1
@@ -79,4 +79,39 @@ export function towerRow(wind: number, since: number, dead: number) {
 /** the man's station (0 the crank, 1 the cradle, 2 the bucket) and whether his hands are at work, by the share of the reload */
 export function crewAt(t: number): [number, boolean] {
   return t < T.windFrom ? [0, false] : t < T.windTo ? [0, true] : t < T.pickFrom ? [1, false] : t < T.carryFrom ? [1, true] : t < T.liftFrom ? [2, false] : t < T.loadAt ? [2, true] : t < T.raiseFrom ? [0, false] : [0, true]
+}
+/** the arm's angle (degrees) `wind` seconds into the wind-up, or `since` seconds after the throw (as the rows have it) */
+export function towerArm(wind: number, since: number): number {
+  if (wind > 0) { const w = Math.min(1, wind / T.windUp); return mix(T.rest, T.cocked, smooth(ramp(w, 0, T.pullFrom - 0.05))) - 1.5 * ramp(w, T.pullFrom, 1) }
+  if (since >= T.reload) return T.rest
+  const t = since / T.reload, q = Math.max(0, since - T.loose)
+  return since < T.loose ? mix(T.cocked, T.loosed, Math.pow(since / T.loose, 1.6)) : t < T.raiseFrom ? mix(T.loosed, T.cocked, smooth(ramp(t, T.windFrom, T.windTo))) + 8 * Math.exp(-4.5 * q) * Math.cos(q * 24) : mix(T.cocked, T.rest, smooth(ramp(t, T.raiseFrom, 0.99)))
+}
+/** does a boulder lie in the bucket (it burns there from the moment it does: TendFire) */
+export const towerLoaded = (wind: number, since: number) => wind > 0 || since >= T.reload || since < T.loose * 0.6 || since / T.reload >= T.loadAt
+/** how far round the crank stands, 0..1 of a turn */
+export const crankTurn = (arm: number) => { const f = ((T.loosed - arm) * T.turns) / (T.loosed - T.cocked); return f - Math.floor(f) }
+/** the bucket's boulder in the engine's frame (to its front, to its left, up) with the arm at `arm` degrees */
+export function bucketAt(arm: number, out: E): E { onArm(BUCKET, arm, _a); out[0] = _a.z; out[1] = _a.x; out[2] = _a.y; return out }
+/** the coals between its stones (catapult_art.py build_embers: to the side, along the arm, up, size; here at the tower's 1.4) */
+export const EMBERS: [number, number, number, number][] = [[0, -0.14, 0.38, 0.1], [-0.03, 0.14, 0.39, 0.085], [0.15, 0, 0.38, 0.085], [-0.17, -0.03, 0.34, 0.07], [0.04, 0.03, 0.56, 0.1], [-0.1, 0.11, 0.54, 0.07], [0.27, 0.18, 0.35, 0.055], [-0.27, -0.2, 0.35, 0.055]]
+
+// ---- the man with both hands on the crank (PoseCrew, Cranking; ReachHand: a two-bone solve). His own joints (the Builder's,
+// the left side; the right is its mirror), the crank's grip from where he stands, all in his own measure (he is 1.25 big).
+const J = { body: 0.7, chest: 0.912, arm: [0.313, 1.25, 0], fore: [0.349, 0.952, 0], hand: [0.37, 0.705, 0.169], thigh: 0.325, shank: 0.35 }
+const GRIP = [(-1.36 + 1.42) / T.crew, 0.98 / T.crew, (-1.25 + 2.02) / T.crew, 0.3 / T.crew, 0.11 / T.crew]
+export function crewCrank(t: number): Pose {
+  const V = THREE.Vector3, Q = THREE.Quaternion, ph = t * Math.PI * 2, sn = Math.sin(ph), cs = Math.cos(ph)
+  const fwd = 8 + 15 * (0.5 + 0.5 * sn), lean = fwd * RAD, bow = 4 * RAD, squat = (4 + 8 * (0.5 - 0.5 * cs)) * RAD, drop = (J.thigh + J.shank) * (1 - Math.cos(squat))
+  const rb = new Q().setFromAxisAngle(X, bow), rc = new Q().setFromAxisAngle(X, bow + lean), chest = new V(0, J.chest - J.body, 0).applyQuaternion(rb).add(new V(0, J.body - drop, 0))
+  const o: Pose = { rootAt: [0, -drop, 0], Body: [bow, 0, 0], Chest: [lean, 0, 0], Head: [(6 - fwd / 2) * RAD, 0, 0], LegL: [-squat, 0, 0.03], LegR: [-squat, 0, -0.03], ShinL: [2 * squat, 0, 0], ShinR: [2 * squat, 0, 0], Hammer: '-', Arrow: '-' }
+  for (const k of [1, -1]) {
+    const up = new V(k * (J.fore[0] - J.arm[0]), J.fore[1] - J.arm[1], 0), low = new V(k * (J.hand[0] - J.fore[0]), J.hand[1] - J.fore[1], J.hand[2] - J.fore[2]), A = up.length(), B = low.length()
+    const sh = new V(k * J.arm[0], J.arm[1] - J.chest, 0).applyQuaternion(rc).add(chest), to = new V(GRIP[0] + k * GRIP[4], GRIP[1] + GRIP[3] * cs, GRIP[2] - GRIP[3] * sn).sub(sh)
+    const len = Math.min(A + B - 0.001, Math.max(Math.abs(A - B) + 0.01, to.length())), dir = to.normalize(), c = Math.min(1, Math.max(-1, (A * A + len * len - B * B) / (2 * A * len)))
+    const pole = new V(k * 0.55, -1, -0.35), out = pole.addScaledVector(dir, -pole.dot(dir)).normalize(), elbow = dir.clone().multiplyScalar(A * c).addScaledVector(out, A * Math.sqrt(1 - c * c)), fist = dir.clone().multiplyScalar(len).sub(elbow)
+    const qu = new Q().setFromUnitVectors(up.clone().applyQuaternion(rc).normalize(), elbow.clone().normalize()).multiply(rc), ql = new Q().setFromUnitVectors(low.clone().applyQuaternion(qu).normalize(), fist.normalize()).multiply(qu)
+    const s = k > 0 ? 'L' : 'R'; _e.setFromQuaternion(qu); o[`Arm${s}@`] = [_e.x, _e.y, _e.z]; _e.setFromQuaternion(ql); o[`Fore${s}@`] = [_e.x, _e.y, _e.z]
+  }
+  return o
 }

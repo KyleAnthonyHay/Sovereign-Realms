@@ -13,7 +13,7 @@ import { GOLD, GOLD_FAR, UNITS, goldOf } from './gold.ts'
 import type { Steps } from './steps.ts'
 import { Trail } from './trail.ts'
 import { CUTS } from '../sim/hands.ts'
-import { TOWER, crewAt, towerRow } from './towerengine.ts'
+import { EMBERS, TOWER, bucketAt, crankTurn, crewAt, towerArm, towerLoaded, towerRow } from './towerengine.ts'
 
 export const UNIT_VS = UNPACK + /* glsl */ `
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
@@ -92,6 +92,7 @@ const RIGS_MORE = ['U_CatTower']
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
 const RIGS: string[] = [...Object.values(KEYS), ...RIGS_MORE]
 const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8 }
+const BK: [number, number, number] = [0, 0, 0]
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number
   /** the torch: 0 at the belt .. 1 held up; seconds until it is thought of; how the flame leans, and where it was */
@@ -392,11 +393,19 @@ export class Troops {
       if (dark) { write(this.batch(this.cast, 'U_CatTower', this.detail > 1 && d < 45 ? 2 : 3, true)); this.hasCasters = true }
       // his station: at the crank, round to the cradle for a boulder, with it to the bucket, back to the crank (he turns with the engine)
       const [at, busy] = dead >= 0 ? [0, false] : wind > 0 ? [0, true] : reloads ? crewAt(since / T.reload) : [0, false], [ta, tl] = T.stand[at], da = ta - e.a, dl = tl - e.l, off = Math.hypot(da, dl), step = dead >= 0 ? 0 : T.walk * dt
-      const walks = off > 0.01 && dead < 0
+      const walks = off > 0.01 && dead < 0, arm = towerArm(wind, since)
+      // (both hands on the crank while it turns, and while the engine waits on a mark; at the lever for the last of the wind-up)
+      const cranks = dead < 0 && at === 0 && (wind > 0 ? wind / T.windUp < T.pullFrom - 0.04 : busy || (!reloads && b.aim != null))
+      // the boulder burns in the bucket from the moment it lies there (TendFire): its coals, its flame, its light on the deck
+      if (dead < 0 && this.lamps && d < 170 && towerLoaded(wind, since)) {
+        const L = this.lamps, [fa, fl, fu] = bucketAt(arm, BK), bx = b.x + fa * c - fl * s, by = b.y + fa * s + fl * c, sd = (b.id * 0.37) % 1
+        if (d < 60) for (const [ex, ey, eu, es] of EMBERS) L.glow(bx + ey * c - ex * s, z + fu + eu - 0.38, -(by + ey * s + ex * c), es * 3, 0.7 + 0.3 * Math.sin(now * 3.1 + ex * 40 + ey * 23))
+        L.fire(bx, z + fu + 0.3, -by, 1.5, sd); L.light(bx, z + fu + 0.7, -by, 1.1 * (0.15 + 0.85 * (1 - this.light)), 12, sd)
+      }
       if (walks) { const m = Math.min(1, step / off); e.a += da * m; e.l += dl * m }
       const want = walks && off > 0.2 ? Math.atan2(dl, da) : Math.atan2(T.look[at][1] - e.l, T.look[at][0] - e.a); e.yaw += Math.max(-8.7 * dt, Math.min(8.7 * dt, wrap(want - e.yaw)))
       const g = this.stand; g.team = b.team; g.id = id; big = T.crew
-      put(g, 'U_Builder', b.x + e.a * c - e.l * s, b.y + e.a * s + e.l * c, z, face + e.yaw, 0, 0, id, dead >= 0 ? ['dead', Math.min(1, dead / 0.9)] : walks ? ['walk', -T.walk / (2.15 * T.crew)] : busy ? ['work', -1.1] : ['idle', -0.3])
+      put(g, 'U_Builder', b.x + e.a * c - e.l * s, b.y + e.a * s + e.l * c, z, face + e.yaw, 0, 0, id, dead >= 0 ? ['dead', Math.min(1, dead / 0.9)] : walks ? ['walk', -T.walk / (2.15 * T.crew)] : cranks ? ['rideAttack', crankTurn(arm)] : busy ? ['work', -1.1] : ['idle', -0.3])
       big = 0
     }
     for (const b of houses(world)) if (b.kind === 'cattower' && b.done && b.known[ME.team] && b.hp > 0) engine(b, -1)

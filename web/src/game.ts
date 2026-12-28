@@ -7,6 +7,7 @@ import { ME } from './core/me.ts'
 import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
 import type { ShipKind } from './core/ships.ts'
 import { Eye, type Angle, type Who } from './input/camera.ts'
+import { HallCam } from './input/hallcam.ts'
 import { Lead, playable } from './input/lead.ts'
 import { POSTCARD } from './input/postcard.ts'
 import { HIP } from './render/troops.ts'
@@ -737,12 +738,13 @@ export class Game {
   dev = false
   readonly signs = new Signs(this)
   /** where his eyes are and how far back the camera hangs: on foot, in the saddle, in the air, aboard */
+  private hallcam = new HallCam()
   private whose(u: Unit, k: number): Who {
     const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
     if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: -0.115 * B.pressed(u.id) }
     if (u.r.siege) return { ...at, arm: 9.5, up: 1.2 }
     // (in the Temple the camera keeps close to him, and stops at the masonry)
-    if (!u.on && !u.rider) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) return { ...at, jump: u.jump, arm: 2.7 } }
+    if (!u.on && !u.rider) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: u.jump, most: 2.7, hold: this.hallcam.keep } } }
     if (!u.on) return { ...at, jump: u.jump + (u.rider ? this.view.ships.lift(w, u) : 0) }
     const s = B.seat(u.on), m = w.unit(u.on), lion = m?.kind === 'lion', c = Math.cos(u.yaw), n = Math.sin(u.yaw)
     if (s) { at.x += s.x * c + s.y * n; at.y += s.x * n - s.y * c }
@@ -772,7 +774,7 @@ export class Game {
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
         case 'stuck': if (see(e.x, e.y)) fx.stick(e.x, e.y, e.z, e.yaw, e.pitch, e.team); break
         case 'splash': if (see(e.x, e.y)) { S.at('arrowGround', e.x, e.y, 0.3); fx.splash(e.x, e.z, -e.y, 0.5) } break
-        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'dummy') { const u = w.unit(e.id!); this.view.life.knock(w, e.x, e.y, u ? e.x - u.x : 1, u ? e.y - u.y : 0, 0.9, 24, -2) } if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at(e.kind === 'ground' ? 'arrowGround' : 'arrowWood', e.x, e.y, 0.26); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
+        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'dummy') { const u = w.unit(e.id!); this.view.life.knock(w, e.x, e.y, u ? e.x - u.x : 1, u ? e.y - u.y : 0, 0.9, 24, -2); if (u) fx.stick(e.x, e.y, e.z, Math.atan2(e.y - u.y, e.x - u.x), Math.atan2(e.z - (u.z + 1.45), Math.hypot(e.x - u.x, e.y - u.y)), u.team, this.view.life.riding(w, e.x, e.y) ?? undefined) } if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at(e.kind === 'ground' ? 'arrowGround' : 'arrowWood', e.x, e.y, 0.26); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
         case 'catapult': if (w.buildings.some((b) => b.x === e.x && b.y === e.y)) { S.at('catapult', e.x, e.y, 0.95, 1, 90); S.at('arrowFly', e.x, e.y, 0.6, 1, 70) } else { S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5, 1, 60) } break
         case 'winding': if (see(e.x, e.y)) S.at('wood', e.x, e.y, 0.45, 1, 45); break
         case 'blow': { const u = w.unit(e.id!), bash = e.kind === 'bash'; if (u && see(e.x, e.y)) { const yaw = u.on && u.ctrl ? u.ctrl.yaw : bash ? u.aimYaw : u.yaw; if (this.view.life.knock(w, e.x, e.y, Math.cos(yaw), Math.sin(yaw), bash ? 1.9 : 2.3, bash ? 7 : 24, bash ? 0.3 : 0.2)) S.at(bash ? 'arrowWood' : 'hitBuilding', e.x, e.y, bash ? 0.28 : 0.4) } break }

@@ -8,7 +8,7 @@ const EYES = 1.67
 const PIVOT = 1.42
 /** who the view belongs to: `up` how high a saddle lifts him over the mount's feet; `arm` the least the camera hangs back; `free`: in the air, or on a mount;
  *  `eyes`, `ahead`: a beast's own; `nod`: how a hard landing presses the view down (radians) */
-export interface Who { x: number; y: number; z: number; jump?: number; up?: number; arm?: number; free?: boolean; eyes?: number; ahead?: number; nod?: number }
+export interface Who { x: number; y: number; z: number; jump?: number; up?: number; arm?: number; most?: number; hold?: (px: number, py: number, pz: number, eye: THREE.Vector3, dt: number) => void; free?: boolean; eyes?: number; ahead?: number; nod?: number }
 
 /** the camera angle setting: how steeply each looks down (degrees), all the way in and all the way out: from above, and behind the hero */
 export type Angle = 0 | 1 | 2
@@ -160,7 +160,7 @@ export class Eye {
       m.lookAt(p, aim.set(p.x + cy * cp, p.y - sp, p.z - sy * cp), upw); q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else if (this.hero && who) {
-      const H = HERO[this.angle], base = mix(H[0], H[1], this.hz), arm = Math.max(who.arm ?? 0, mix(ARM_NEAR, ARM_FAR, this.hz * this.hz)), fresh = Number.isNaN(this.trail.x)
+      const H = HERO[this.angle], base = mix(H[0], H[1], this.hz), arm = Math.min(who.most ?? 1e9, Math.max(who.arm ?? 0, mix(ARM_NEAR, ARM_FAR, this.hz * this.hz))), fresh = Number.isNaN(this.trail.x)
       this.base = fresh ? base : this.base + (base - this.base) * ease(6); this.hd = fresh ? arm : this.hd + (arm - this.hd) * ease(6)
       const down = clamp(this.base - this.hlook, -8, 80) * D + (who.nod ?? 0), cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(down), sp = Math.sin(down)
       // the point it hangs from trails him a little (tighter behind a mount); the spyglass looks on ahead
@@ -170,6 +170,8 @@ export class Eye {
       p.set(x, over, -y)
       // (lifted over the ground, it still looks at him)
       if (over > z + 1e-3) aim.set(fx, T.z, -fy); else aim.set(x + cy * cp, over - sp, -(y + sy * cp))
+      // (in the great hall it stops at the masonry: input/hallcam.ts)
+      if (who.hold) { const ox = p.x, oy = p.y, oz = p.z; who.hold(T.x, T.y, T.z, p, dt); aim.x += p.x - ox; aim.y += p.y - oy; aim.z += p.z - oz }
       // (aboard, masts and castles turn or shorten the arm)
       if (this.bend?.keep(T.x, T.y, T.z, p, dt)) { const w = this.bend.way; aim.set(T.x - w.x * 20, T.z - w.z * 20, -(T.y - w.y * 20)) }
       m.lookAt(p, aim, upw); q.setFromRotationMatrix(m)

@@ -204,6 +204,19 @@ export class Life {
     }
   }
 
+  /** the practice dummy at a place and how it leans now, for the arrow stuck in it, which rides its rocking (VLArrow.cpp: the arrow is
+   *  made fast to the dummy). Fills o with its foot, the way it tips and the angle (three's axes); null if none stands there. */
+  riding(world: World, x: number, y: number): ((o: number[]) => void) | null {
+    let best = 1.2, R: Float32Array | null = null, I = 0
+    for (const b of houses(world)) {
+      if (!b.done || Math.abs(b.cx - x) > 25 || Math.abs(b.cy - y) > 25) continue
+      const rows = this.propsOf(b); if (!rows) continue
+      for (let i = 0; i < rows.length; i += 6) { if (rows[i + 5] !== 4) continue; const d = Math.hypot(rows[i] - x, -rows[i + 2] - y); if (d < best) { best = d; R = rows; I = i } }
+    }
+    if (!R) return null
+    const rows = R, i = I
+    return (o) => { o[0] = rows[i]; o[1] = rows[i + 1]; o[2] = rows[i + 2]; o[5] = 0; for (const r of this.rocks) if (r.rows === rows && r.i === i) { o[3] = r.ax; o[4] = r.az; o[5] = r.deg * RAD * Math.exp(-r.fall * r.t) * Math.cos(r.t * r.beat - 0.6) } }
+  }
   /** a blade (24 degrees, VLSwordFx::HitDummy), a bow's swipe (7, VLArrow.cpp BashDummy) or an arrow knocks the practice dummies
    *  within `reach` before him (fx, fy: the way he faces on the map; `dot`: how far to the side still counts). True if one was struck. */
   knock(world: World, x: number, y: number, fx: number, fy: number, reach: number, deg: number, dot: number) {

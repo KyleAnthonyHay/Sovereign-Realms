@@ -1,7 +1,7 @@
 // The troops' movements: poses worked out for every bone, written into one picture per kind, read back by the vertex shader.
 import * as THREE from 'three'
 import type { Model } from './models.ts'
-import { towerRows } from './towerengine.ts'
+import { crewCrank, towerRows } from './towerengine.ts'
 
 export const FRAMES = 24
 export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray'] as const
@@ -42,6 +42,8 @@ function pose(kind: string, clip: Clip, t: number): Pose {
     const f = ease(t * 1.7), g = ease(t * 2.4 - 0.2)
     return { ...cape(p, 0.1, 0), root: [-1.5 * f, 0.25 * f, 0], rootAt: [0, 0.2 * f + .06 * S(Math.PI * Math.min(1, Math.max(0, (t - .59) * 5))), -0.3 * f], ArmL: [-0.5 * g, 0, 1.1 * g], ArmR: [-0.4 * g, 0, -1.2 * g], LegL: [-0.35 * g, 0, 0.12], LegR: [-0.05, 0, -0.16 * g], ShinL: [0.6 * g, 0, 0], ShinR: [0.2 * g, 0, 0], Head: [0.15 * g, 0.5 * g, 0], Arrow: '-' }
   }
+  // (a builder never rides: those rows of his are the Catapult Tower's man at the crank, one turn of it)
+  if (clip === 'rideAttack' && kind === 'U_Builder') return crewCrank(t)
   if (clip === 'rideAttack') { const a = pose(kind, 'attack', t), lean = Array.isArray(a.Body) ? a.Body : [0, 0, 0]; return { ...a, Body: [lean[0] * 0.6, lean[1], 0], ...SEAT, root: undefined, rootAt: undefined } }
   const base: Pose = { Arrow: '-', Spyglass: kind === 'U_Spy' ? '-' : undefined }
   // both hands low before him, at the reins
@@ -187,7 +189,7 @@ export function bakeRig(name: string, model: Model) {
   else for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
     const ci = c0 + set * CLIPS.length
     for (let f = 0; f < FRAMES; f++) {
-      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work')
+      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work') || (name === 'U_Builder' && clip === 'rideAttack')
       const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
       if (set && clip !== 'dead') Object.assign(ps, TORCH)
       row(ps, ci * FRAMES + f, draws > 0 && !set && clip === 'idle' && !f)
