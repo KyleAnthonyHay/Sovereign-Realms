@@ -117,8 +117,13 @@ export class Eye {
   enter(on: boolean, yaw?: number) { if (this.hero === on) return; this.hero = on; this.glide(0.55); if (on) { if (yaw !== undefined) this.hyaw = yaw; this.hlook = 0; this.trail.x = NaN; this.soft = NaN } else { this.first = false; this.wide = 0 } this.near() }
   /** into his eyes, or back behind him */
   through(on: boolean) { if (this.first === on) return; this.first = on; this.glide(0.25); if (on) this.hpitch = 0.07; else this.trail.x = NaN; this.stepZ = 0; this.lastZ = NaN; this.near() }
+  /** there at once, not gliding */
+  still() { this.blend = 1 }
   /** another is in hand: the camera goes over to him, looking the same way */
   next() { this.glide(0.55); this.trail.x = NaN; this.soft = NaN; this.stepZ = 0; this.lastZ = NaN; this.near() }
+  /** how he looks at the one in hand, to be kept with a battle and put back */
+  get pose() { return [this.hyaw, this.hz, this.hlook, this.hpitch] }
+  set pose(p: number[]) { if (p.length === 4 && p.every(Number.isFinite)) [this.hyaw, this.hz, this.hlook, this.hpitch] = p }
   /** the look level again */
   calm() { this.hlook = 0 }
   /** the postcard, or back from it */

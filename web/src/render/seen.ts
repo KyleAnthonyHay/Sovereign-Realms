@@ -8,6 +8,8 @@ const books = new WeakMap<World, { tick: number; team: number; foes: Map<number,
 const copy = (b: Building): Building => ({ ...b, queue: [], cells: b.cells, corners: b.corners.map((c) => ({ ...c })), guards: [], aim: null, workers: 0, hurtAt: -99, up: 0 })
 const book = (w: World) => { let k = books.get(w); if (!k) books.set(w, (k = { tick: -1, team: ME.team, foes: new Map(), list: [], ver: 0 })); return k }
 
+/** what is remembered, to be kept with a battle (net/snapshot.ts) */
+export const memory = (w: World): unknown => book(w)
 /** every building this player knows of, as he knows it: his own, those in sight, and the others as they were */
 export function houses(w: World): Building[] {
   const k = book(w)

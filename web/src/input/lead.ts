@@ -64,6 +64,14 @@ export class Lead {
     // (the platoon he leads falls in behind him by itself: src/sim/platoons.ts)
     return true
   }
+  /** for a battle that is kept: who is in hand, how one looks past him; and all of it again */
+  get kept() { const e = this.g.eye; return { led: this.g.hero ? this.id : 0, look: e.pose, first: e.first, from: this.from } }
+  again(k: { led: number; look: number[]; first: boolean; from: Lead['from'] }) {
+    const g = this.g, u = k.led ? g.world.unit(k.led) : null
+    if (!u || !this.take(u)) return
+    if (k.first) g.eye.through(true)
+    g.eye.pose = k.look; g.eye.still(); this.from = k.from
+  }
   /** back above: over him, looking the way he looked, from as high as before */
   leave() {
     const g = this.g, u = this.unit, e = g.eye

@@ -13,6 +13,7 @@ import { POSTCARD } from './input/postcard.ts'
 import { HIP } from './render/troops.ts'
 import { Marks } from './render/marks.ts'
 import { RULES_AGE, type Kept } from './core/saves.ts'
+import { put, take, type Snap } from './net/snapshot.ts'
 import { Solo, type Link, type Setup } from './net/link.ts'
 import { Orders, sum, type Cmd } from './net/orders.ts'
 import type { View } from './render/view.ts'
@@ -20,7 +21,7 @@ import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
 import { MOUNT } from './sim/mounts.ts'
-import { house, houses } from './render/seen.ts'
+import { house, houses, memory } from './render/seen.ts'
 import { Plans } from './ui/plans.ts'
 import { drawAim } from './ui/aim.ts'
 import { Helm } from './helm.ts'
@@ -144,9 +145,11 @@ export class Game {
   back: Kept | null = null
   get backAt() { const l = this.link; return this.back ? 1 - l.behind / Math.max(1, this.back.steps) : 1 }
   onBack: (same: boolean) => void = () => {}
+  /** its state was put back as it was; else it is run again from its beginning */
+  private there = false
 
-  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null) {
-    this.back = back
+  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup, back: Kept | null = null, state: Snap | null = null) {
+    this.back = back; this.there = !!state
     this.view = view; this.sound = sound; this.set = set
     this.link = link; this.setup = setup; this.team = ME.team = setup.players.find((p) => p.id === setup.you)?.side ?? 0
     this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees, crowns: view.scenery.crowns, fells: view.scenery.fells, mode: setup.mode, fog: setup.fog, heroes: setup.heroes ?? [setup.players.some((p) => p.side === 0), setup.players.some((p) => p.side === 1)] }); this.orders = new Orders(this.world)
@@ -157,6 +160,7 @@ export class Game {
     this.over2d = over.getContext('2d')!; this.plans = new Plans(this); this.sites = new Sites(this); this.sides = new Sides(this)
     this.eye.roof = (x, y) => { let z = -1; for (const b of this.world.buildings) if (b.kind !== 'mine' && b.known[this.team] && Math.abs(b.cx - x) < 40 && Math.abs(b.cy - y) < 40 && this.world.gapTo(b, x, y) <= 0) z = Math.max(z, b.z + BUILDINGS[b.kind].h * Math.max(0.1, b.built)); return z }
     view.fresh(this.world)
+    if (state) { put(state, this.roots, back!.age !== RULES_AGE); if (back!.age === RULES_AGE && sum(this.world) !== back!.sum) throw new Error('the kept state is not whole'); view.changed(this.world); return }
     const k = this.king
     if (k) this.eye.go(k.x, k.y, true)
     // King David and those he starts with are platoon 1: his guard. (On every side led by players, in every player's
@@ -488,7 +492,9 @@ export class Game {
       // (with nobody chosen a drag of the right button turns the view)
       if (this.drag && !this.sel.length && !this.ships.length && !(this.bld?.team === this.team && (BUILDINGS[this.bld.kind].trains || this.world.canAim(this.bld))) && Math.hypot(e.clientX - this.drag.x, e.clientY - this.drag.y) >= 6) { this.pan = { x: e.clientX, y: e.clientY, turn: true }; this.drag = null }
     })
-    on(document, 'pointerlockchange', () => { if (document.pointerLockElement || !this.hero || this.paused || this.led.freed || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
+    // (only for a lock this battle had itself: the last one's may be let go just after another was loaded)
+    let had = false
+    on(document, 'pointerlockchange', () => { const was = had; had = document.pointerLockElement === cv; if (!was || document.pointerLockElement || !this.hero || this.paused || this.led.freed || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
     on(document, 'pointerleave', () => { this.mouse.in = false })
     on(window, 'pointerup', (e: PointerEvent) => {
       if (e.button === 0) this.keys.delete('hit')
@@ -670,19 +676,32 @@ export class Game {
     if (this.link.online && w.tick % 100 === 0) this.link.check(w.tick, sum(w))
     if (heard) this.hear()
   }
-  /** this battle, to be kept: null in a room, or once it is over */
+  private get roots() { return { w: this.world, o: this.orders, ais: this.ais, more: memory(this.world) } }
+  /** can it be kept: not in a room, nor once it is over */
+  get keeps() { return this.link instanceof Solo && !this.back && this.world.over < 0 && this.world.tick >= 100 }
+  /** the whole state as it is now */
+  get state(): Snap { return take(this.roots) }
+  /** this battle, to be kept, but for its state: null if it cannot be */
   kept(id: string): Kept | null {
     const w = this.world, l = this.link, e = this.eye
-    if (!(l instanceof Solo) || this.back || w.over >= 0 || w.tick < 100) return null
-    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: [], forms: [], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, gold: Math.floor(this.realm.gold), food: Math.floor(this.realm.food), troops: this.mine.filter((u) => u.r.pop).length, about: `Temple level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
+    if (!this.keeps || !(l instanceof Solo)) return null
+    return { ...(this.cut ? { cut: true } : {}), mine: { ...this.led.kept, sel: ids(this.sel), ships: ids(this.ships), bld: this.bld?.id ?? 0 }, id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: [], forms: [], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, gold: Math.floor(this.realm.gold), food: Math.floor(this.realm.food), troops: this.mine.filter((u) => u.r.pop).length, about: `Temple level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
   }
   /** the kept battle has caught up: what only the screen knows is put back */
+  private cut = false
   private isBack(b: Kept) {
-    const w = this.world, same = sum(w) === b.sum
+    const w = this.world, same = this.there || sum(w) === b.sum, m = b.mine
+    this.cut = !!b.cut || b.age !== RULES_AGE; if (this.cut && this.link instanceof Solo) this.link.log.length = 0
     this.back = null; this.acc = 0; w.events.length = 0; this.view.changed(w)
     for (const [id, n] of b.fleets) this.fleets.set(id, n)
     this.view.shift = b.shift; this.eye.go(b.eye[0], b.eye[1], true, b.eye[2]); this.eye.face(b.eye[3])
-    const held = [...this.orders.hands.keys()]; if (held.length) this.do({ c: 'free', u: held })
+    const held = [...this.orders.hands.keys()].filter((id) => id !== m?.led); if (held.length) this.do({ c: 'free', u: held })
+    // (where he was: the one in his hand, the way he looked past him, whom he had chosen)
+    if (m) {
+      const on = m.sel.map((id) => w.unit(id)).filter((u): u is Unit => !!u && u.team === this.team)
+      this.led.again(m)
+      if (on.length) this.sel = on; else if (!this.hero) { this.ships = m.ships.map((id) => w.ship(id)).filter((s): s is Ship => !!s && s.team === this.team); this.bld = house(w, m.bld) }
+    }
     this.onBack(same)
   }
   private get w() { return this.world }
