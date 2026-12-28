@@ -23,7 +23,7 @@ export interface Ship {
   /** drawing off a hull she lies in; the slip whose mouth she was sent round to */
   apart: boolean; detour: number
   /** the galleon's mark, whether she goes after it, and her two broadsides: starboard, port (hold: a stand hard by the shore, her plank stays in; holds: no better water) */
-  mark: number; pursue: boolean; planT: number; plans: number; hold: boolean; holds: boolean; swingWay: number; markX: number; markY: number; reload: [number, number]; ripple: [Ripple | null, Ripple | null]; lookT: [number, number]
+  mark: number; pursue: boolean; planT: number; plans: number; hold: boolean; holds: boolean; swingWay: number; markX: number; markY: number; reload: [number, number]; ripple: [Ripple | null, Ripple | null]; awayX: number; awayY: number; lookT: [number, number]
   /** those just put ashore, until each stands in his place */
   landing: { u: number; x: number; y: number; lx: number; ly: number; t: number; n: number }[]; landingT: number
   mend: number; raided: number; landT: number; lastDown: number; scuttled: boolean
@@ -64,7 +64,7 @@ export class Fleet {
     const s: Ship = {
       id: this.w.newId(), team, kind, plan, x, y, z: 0, yaw, px: x, py: y, pyaw: yaw, hp: plan.hp, dead: 0, hurtAt: -99, speed: 0, vx: 0, vy: 0, seats: Array(plan.main.length + plan.fore.length + plan.stern.length).fill(0), planks: [], landed: false, name: plan.name,
       path: [], queue: [], patrol: null, patrolAt: 0, sailing: false, dock: null, out: null, slip: -1, goSlip: -1, legX: x, legY: y, legDock: false, aside: false, blocked: 0, shipWait: 0, dockTry: 0, best: 1e9, astern: 0, ban: 0, force: 0, escapes: 0, lane: 0, laneT: 0, past: 0, goalT: 0, fromX: x, fromY: y, asX: x, asY: y, asClear: 0, asT: 0, swing: 0, apart: false, detour: -1,
-      mark: 0, pursue: false, planT: 9, plans: 0, hold: false, holds: false, swingWay: 0, markX: 0, markY: 0, reload: [0, 0], ripple: [null, null], lookT: [0, 0], landing: [], landingT: 0, mend: 0, raided: 0, landT: 0, lastDown: -9, scuttled: false,
+      mark: 0, pursue: false, planT: 9, plans: 0, hold: false, holds: false, swingWay: 0, markX: 0, markY: 0, reload: [0, 0], ripple: [null, null], awayX: 0, awayY: 0, lookT: [0, 0], landing: [], landingT: 0, mend: 0, raided: 0, landT: 0, lastDown: -9, scuttled: false,
     }
     this.w.ships.push(s); this.w.know(s); this.land(s)
     return s
@@ -559,17 +559,19 @@ export class Fleet {
       // who gives way: the one not landed; else the smaller; else the later one
       return !!o.dock || (s.landed !== o.landed ? !s.landed : p.cap !== o.plan.cap ? p.cap < o.plan.cap : s.id > o.id)
     })
-    if (!over.length) { if (s.apart) { s.apart = false; this.land(s) } return }
+    if (!over.length) { s.awayX = s.awayY = 0; if (s.apart) { s.apart = false; this.land(s) } return }
     const gap = (x: number, y: number) => { let g = 1e9; for (const o of over) g = Math.min(g, this.gap(p, x, y, s.yaw, o)); return g }
     const now = this.aground(p, s.x, s.y, s.yaw), step = 1.5 * DT
     let best = gap(s.x, s.y) + 1e-4, X = s.x, Y = s.y
     for (let i = 0; i < 16; i++) { const x = s.x + cos((i * Math.PI) / 8) * step, y = s.y + sin((i * Math.PI) / 8) * step, g = gap(x, y); if (g > best && this.aground(p, x, y, s.yaw) <= now) { best = g; X = x; Y = y } }
-    if (X === s.x && Y === s.y) {
-      // keels crossing: square off the other's keel, else away from its middle, else abeam either way
-      const o = over[0], ox = cos(o.yaw), oy = sin(o.yaw), dx = s.x - o.x, dy = s.y - o.y, k = dx * ox + dy * oy, l = hyp(dx, dy)
-      let qx = dx - ox * k, qy = dy - oy * k; const ql = hyp(qx, qy); if (ql > 0.01) { qx /= ql; qy /= ql } else { qx = oy; qy = -ox }
-      const mx = sin(s.yaw), my = -cos(s.yaw)
-      for (const [a, b] of [[qx, qy], l > 1e-4 ? [dx / l, dy / l] : [0, 0], [mx, my], [-mx, -my], [-qx, -qy]]) if ((a || b) && this.aground(p, s.x + a * step, s.y + b * step, s.yaw) <= now) { X = s.x + a * step; Y = s.y + b * step; break }
+    if ((X === s.x && Y === s.y) || s.awayX || s.awayY) {
+      // keels crossing, or the shore in the way: the shortest way to where she lies clear, and she keeps to it
+      const free = (a: number, b: number, d: number) => this.aground(p, s.x + a * d, s.y + b * d, s.yaw) <= now
+      if (!s.apart || !(s.awayX || s.awayY) || !free(s.awayX, s.awayY, step)) {
+        let bd = 1e9; s.awayX = s.awayY = 0
+        for (let i = 0; i < 16; i++) { const a = cos((i * Math.PI) / 8), b = sin((i * Math.PI) / 8); for (let d = 1; d <= 30 && d < bd && free(a, b, d); d++) if (gap(s.x + a * d, s.y + b * d) >= 0.4) { bd = d; s.awayX = a; s.awayY = b; break } }
+      }
+      X = s.x + s.awayX * step; Y = s.y + s.awayY * step
     }
     s.apart = true
     if (X !== s.x || Y !== s.y) { s.vx = (X - s.x) / DT; s.vy = (Y - s.y) / DT; s.x = X; s.y = Y; if (s.landed) { s.landed = false; s.planks = [] } }
