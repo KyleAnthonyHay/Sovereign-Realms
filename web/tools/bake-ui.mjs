@@ -12,6 +12,8 @@ if (process.argv[2] !== 'new') await webp(sharp(`${UI}/T_UI_Emblem.png`), 'ui/em
 if (process.argv[2] !== 'new') await webp(sharp(`${SRC}/References/Branding/sovereign_realms_logo_full.png`).resize(900), 'ui/logo.webp', { quality: 88 })
 // (the stats screen's portraits: 6 across, 384 px a cell in the source)
 if (process.argv[2] !== 'new') await webp(sharp(`${UI}/T_UI_CodexPortraits.png`).resize(6 * 160), 'ui/portraits.webp', { quality: 86, alphaQuality: 90 })
+// (the same, larger, for the stats screen itself: fetched when it is opened)
+await webp(sharp(`${UI}/T_UI_CodexPortraits.png`).resize(6 * 300), 'ui/codex.webp', { quality: 82, alphaQuality: 88 })
 if (process.argv[2] !== 'new') await webp(sharp(`${UI}/T_UI_Portraits.png`), 'ui/heads.webp', { quality: 90, alphaQuality: 90 })
 await webp(sharp(`${UI}/T_UI_Sanctuary.png`), 'ui/sanctuary.webp', { quality: 90, alphaQuality: 90 })
 // (the runner of the loading screen, and a quarter of the spyglass's ring)

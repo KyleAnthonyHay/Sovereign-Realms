@@ -5,16 +5,22 @@ import { Sound } from './core/audio.ts'
 import { DIFFICULTY, type Difficulty, type Mode } from './core/rules.ts'
 import { Game, type Settings } from './game.ts'
 import { ANGLES, Eye, type Angle } from './input/camera.ts'
-import { Room, Solo, seat, serverUrl, type Lobby, type Setup } from './net/link.ts'
+import { Room, Solo, lastSeat, seat, serverUrl, type Lobby, type Setup } from './net/link.ts'
 import { ME } from './core/me.ts'
-import { AUTO, MANY, drop, keep, kept as keptBattles, type Kept } from './core/saves.ts'
+import { AUTO, QUICK, drop, keep, kept as keptBattles, type Kept } from './core/saves.ts'
 import { G } from './render/shade.ts'
+import { RUNGS, Smart } from './render/smart.ts'
 import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
 import { asset, clock, h } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
 import { Loading } from './ui/loading.ts'
+import { mapView } from './ui/mapview.ts'
 import { soundSettings, stepMusic } from './ui/music.ts'
+import { dateOf, playedOf, savesPanel, slotName } from './ui/saves.ts'
+import { canFull, full, isFull, keepsKeys } from './ui/screen.ts'
+import { statsScreen } from './ui/stats.ts'
+import { Tips } from './ui/tips.ts'
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
 const cv = $<HTMLCanvasElement>('#view'), over = $<HTMLCanvasElement>('#over'), ui = $('#ui'), loading = $('.load')
@@ -23,7 +29,8 @@ const run = new Loading()
 // (the test scripts of web/.tmp play at once: they find no run, and no waiting for Enter)
 const hasty = import.meta.env.DEV && navigator.webdriver && !new URLSearchParams(location.search).has('run')
 
-const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
+const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, size: 1, gfx: 'smart', bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
+new Tips(ui)
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
 const set: Settings = { ...DEFAULTS, ...kept }
@@ -44,7 +51,9 @@ function guessQuality(gl: THREE.WebGLRenderer): Quality {
 const INVERT = ['Off', 'Left / right', 'Up / down', 'Both'] as const
 const sound = new Sound()
 const save = () => { try { localStorage.setItem('sr-settings', JSON.stringify(set)) } catch { /* private window */ } apply() }
-const apply = () => { document.documentElement.style.setProperty('--u', String(set.scale)); sound.set({ master: set.master, sfx: set.sfx, ambience: set.ambience, music: set.music }) }
+/** the panels grow and shrink with the window, as the original's (never under 0.8), times the player's own scale */
+const fit = () => Math.max(0.8, innerHeight > 1080 ? Math.min(innerHeight / 1080, innerWidth / 1600) : Math.min(1, innerHeight / 900, innerWidth / 1600)) * Math.min(1.4, Math.max(0.8, set.size))
+const apply = () => { set.scale = +fit().toFixed(3); document.documentElement.style.setProperty('--u', String(set.scale)); sound.set({ master: set.master, sfx: set.sfx, ambience: set.ambience, music: set.music }) }
 sound.music.select = !!set.musicSelect; sound.music.choice = set.song | 0
 apply()
 addEventListener('pointerdown', () => void sound.wake(), { capture: true }); addEventListener('keydown', () => void sound.wake(), { capture: true })
@@ -54,9 +63,13 @@ async function begin() {
   let gl: THREE.WebGLRenderer
   try { gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, stencil: true, powerPreference: 'high-performance' }) } catch { run.hide(); loading.replaceChildren(h('p', null, 'This game needs WebGL 2. Turn on hardware acceleration in your browser, or use a newer one.')); return }
   gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.info.autoReset = false
-  if (!kept.quality) set.quality = guessQuality(gl)
+  const guess = guessQuality(gl); set.quality = guess
   const a = await loadMap('perazim', (f) => run.done(f * 0.8))
-  const view = new View(gl, a, set.quality)
+  const view = new View(gl, a, set.quality); view.adaptive = false
+  let rungs: [number, number] | null = null; try { const r = JSON.parse(localStorage.getItem('sr-smart') ?? 'null') as unknown; if (Array.isArray(r) && r.length === 2 && r.every((x) => Number.isInteger(x) && x >= 0 && x < RUNGS.length)) rungs = r as [number, number] } catch { /* a fresh start */ }
+  const smart = new Smart(guess, rungs, (q, share) => { set.quality = q; view.at(q, share) })
+  const graphics = () => { if (set.gfx === 'smart') { if (!hasty) smart.put() } else { set.quality = set.gfx; view.at(set.gfx, 1) } }
+  graphics()
   // Release one-shot raw buffers already unpacked into Scenery and Rocks to lower JS heap.
   a.scatter = new Uint8Array(0); a.rock.bytes = new Uint8Array(0)
   for (const f of view.terrain.prepare()) { run.done(0.8 + f * 0.15); await new Promise((r) => setTimeout(r)) }
@@ -71,25 +84,42 @@ async function begin() {
   // ------------------------------------------------------------ sheets
   /** the pause menu or its settings are up: draws them again */
   let redo: (() => void) | null = null
-  const open = (e: HTMLElement | null) => { redo = null; sheet?.remove(); sheet = e; if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
+  /** what Esc does while this sheet is up */
+  let esc: (() => void) | null = null
+  const open = (e: HTMLElement | null, back: (() => void) | null = null) => { redo = null; esc = back; sheet?.remove(); sheet = e; if (game) game.shut = !!e; if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
   const big = (t: string, f: () => void, cls = '') => h('button.big' + cls, { onclick: () => { sound.play('click', 0.6); f() } }, t)
   const seg = <T,>(all: readonly (readonly [T, string])[], now: T, on: (v: T) => void, off = false) => { const e = h('div.seg'); const draw = (v: T) => e.replaceChildren(...all.map(([k, t]) => h('button' + (k === v ? '.on' : ''), { disabled: off, onclick: () => { draw(k); on(k); sound.play('click', 0.5) } }, t))); draw(now); return e }
   const veil = (kids: (Node | null)[], clear = false) => h('div.veil' + (clear ? '.clear' : ''), null, ...kids)
-  const card = () => h('div.mapcard', null, h('img', { src: a.thumb, alt: '' }), h('div', null, h('h3', null, a.map.meta.name), h('p', null, 'A mountain island cut by one river. Two Temples stand on high terraces at its ends, and five free gold mines lie between them.')))
+  const click = () => sound.play('click', 0.6)
+  const NOTE = 'A mountain island cut by one river. Two Temples stand on high terraces at its ends, and five free gold mines lie between them.'
+  const enlarge = (extra: string[] = []) => ui.append(mapView({ name: a.map.meta.name, thumb: a.thumb, half: a.map.half }, NOTE, extra, click))
+  const card = () => h('div.mapcard', null, h('button', { title: 'Enlarge the map', onclick: () => { click(); enlarge() } }, h('img', { src: a.thumb, alt: '' })), h('div', null, h('h3', null, a.map.meta.name), h('p', null, NOTE)))
+  /** a question before something is lost: Enter says yes, Esc no */
+  const sure = (t: string, lines: string[], yes: string, does: () => void, no: () => void, band = '') => open(veil([h('div.sheet.panel.ask', null, h('h2', null, t), band ? h('p.band', null, band) : null, ...lines.map((l) => h('p', null, l)), h('div.foot', null, big('Cancel', no), big(yes, does, '.go' + (band ? '.red' : ''))), h('p.hintline', null, 'Enter: yes  ·  Esc: cancel'))]), no)
 
-  const title = () => { if (!room) sound.music.net(null); if (location.hash) history.replaceState(null, '', location.pathname + location.search); open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p', null, 'Raise a kingdom, lead an army, and take the island.'), h('div.menu', null, battles[0] ? big('Continue', () => resume(battles[0]), '.go') : null, big('Play', solo, battles[0] ? '' : '.go'), battles.length ? big('Saved battles', shelf) : null, big('Multiplayer', () => many()), big('Controls', () => keys(title)), big('Settings', () => options(title))))], true)) }
+  const title = () => {
+    if (!room) sound.music.net(null)
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+    const last = battles[0], go = big('New game', solo, last ? '' : '.go'); go.dataset.enter = '1'
+    open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p.tag', null, 'RAISE A KINGDOM   ·   HOLD THE LINE'), h('div.menu.main', null,
+      last ? h('div.cont', null, big('Continue', () => resume(last), '.go'), h('div', null, h('b', null, `${a.map.meta.name}, ${playedOf(last)} played`), h('small', null, dateOf(last.at)))) : null,
+      go, big('Multiplayer', () => many()), big('Load game', () => saves(false, title)), big('How to play', () => keys(title)), big('Settings', () => options(title))))], true))
+  }
   // ------------------------------------------------------------ kept battles
   let battles: Kept[] = []
-  const QUICK = 'quick'
   const look = async () => { battles = await keptBattles() }
-  const put = async (id: string) => { const k = game?.kept(id); if (!k) return false; try { await keep(k); await look(); const old = battles.filter((b) => b.id !== AUTO && b.id !== QUICK).slice(MANY); for (const b of old) await drop(b.id); return true } catch { return false } }
-  const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString() }
-  const shelf = () => open(veil([h('div.sheet.panel', null, h('h2', null, 'Saved battles'), ...battles.map((b) => h('div.kept', null, h('div', null, h('b', null, `${a.map.meta.name}, ${DIFFICULTY[b.setup.difficulty]}`), h('small', null, `${b.about}  ·  ${b.id === AUTO ? 'kept by itself, ' : b.id === QUICK ? 'kept with F5, ' : ''}${ago(b.at)}`)), big('Play', () => resume(b)), big('Delete', () => { void drop(b.id).then(look).then(() => (battles.length ? shelf() : title())) }))), battles.length ? null : h('p.soft', null, 'None yet.'), h('div.foot', null, big('Back', title)))]))
+  /** the last word of saving and loading, under the list of saves for six seconds */
+  let said: { text: string; bad: boolean; at: number } | null = null
+  const tell = (text: string, bad = false, quiet = false) => { said = { text, bad, at: performance.now() }; if (!quiet) game?.note(text, bad ? 31 : 27, bad) }
+  const put = async (id: string) => { const k = game?.kept(id); if (!k) return false; try { await keep(k); await look(); return true } catch { return false } }
+  const write = async (id: string) => { const over = (game?.world.over ?? -1) >= 0, ok = await put(id); tell(ok ? `Game saved: ${slotName(id)}` : over ? 'The match is over: there is nothing to save' : 'The game cannot be saved now', !ok); return ok }
+  /** SAVE GAME or LOAD GAME, from the title or the pause menu */
+  const saves = (save: boolean, back: () => void) => open(veil([savesPanel({ save, map: a.map.meta.name, thumb: a.thumb, match: !!game, all: () => battles, said: () => said, write, load: (k) => void resume(k), drop: (id) => drop(id).then(look), enlarge: (k, t) => enlarge([t, `${DIFFICULTY[k.setup.difficulty]}  ·  ${playedOf(k)} played` + (k.gold === undefined ? '' : `  ·  ${k.gold} gold  ·  ${k.food} food  ·  ${k.troops} troops`)]), back, click })]), back)
   const resume = async (b: Kept) => {
     if (!hasty) { run.show(); await breath() }
     start(b.setup, null, b)
     const g = game!, tick = setInterval(() => { run.done(g.backAt); if (g !== game || !g.back) clearInterval(tick) }, 60)
-    g.onBack = (same) => { if (!same) { run.hide(); quit(); void drop(b.id).then(look).then(() => { title(); open(veil([h('div.sheet.panel', null, h('h2', null, 'This battle is lost'), h('p', null, 'It was kept by an older version of the game and does not run the same any more.'), h('div.foot', null, big('Back', title, '.go')))])) }) } else void hold(g).then(() => g.note('Your battle goes on', 27)) }
+    g.onBack = (same) => { if (!same) { run.hide(); quit(); void drop(b.id).then(look).then(() => { title(); open(veil([h('div.sheet.panel', null, h('h2', null, 'This battle is lost'), h('p', null, 'It was kept by an older version of the game and does not run the same any more.'), h('div.foot', null, big('Back', title, '.go')))])) }) } else void hold(g).then(() => tell(`Game loaded: ${slotName(b.id)}`)) }
   }
   // (the original's DEV MODE switch and its fog of war, both remembered)
   const pick = { dev: false, fog: true }
@@ -97,25 +127,30 @@ async function begin() {
   const note = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private window */ } }
   const devSwitch = () => { const b = h('b'), t = h('div.hintline'), e = h('button.wide', { style: 'display:block;text-align:left', onclick: () => { pick.dev = !pick.dev; note('sr-dev', pick.dev ? '1' : '0'); sound.play('click', 0.5); draw() } }, b, t), draw = () => { e.classList.toggle('on', pick.dev); b.textContent = pick.dev ? 'DEV MODE: ON' : 'DEV MODE: OFF'; t.textContent = pick.dev ? 'Any battle map opens as a test world: both sides maxed out, dev tools on F10. Click to play normally.' : 'Click to open any battle map as a test world: both sides maxed out, dev tools on F10.' }; draw(); return e }
   const ON = [[true, 'On'], [false, 'Off']] as const
-  const solo = () => {
-    let d: Difficulty = 1
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'New battle'), card(), h('div.lab', null, 'Enemy commander'), seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), d, (v) => { d = v }), h('div.lab', null, 'Fog of war'), seg(ON, pick.fog, (v) => { pick.fog = v; note('sr-fog', v ? '1' : '0') }), devSwitch(), h('div.foot', null, big('Back', title), big('Begin', () => launch({ map: 'perazim', seed: (Math.random() * 2 ** 31) | 0, difficulty: d, mode: pick.dev ? 'max' : 'normal', fog: pick.fog, heroes: [true, false], you: 0, players: [{ id: 0, name: 'You', side: 0, here: true, host: true }] }, null), '.go')))]))
+  const LEVELS = ['A gentle enemy: a small economy, late, small attacks.', 'A fair fight: it attacks when it thinks it can win.', 'The enemy strikes early, raids often, adapts fully.']
+  let level: Difficulty = 1; try { const n = +(localStorage.getItem('sr-level') ?? 1); if (n === 0 || n === 2) level = n } catch { /* a fresh start */ }
+  const solo = () => solo2(title)
+  const solo2 = (back: () => void) => {
+    const rows = h('div.levels'), draw = () => rows.replaceChildren(...DIFFICULTY.map((n, i) => h('button' + (i === level ? '.on' : ''), { onclick: () => { click(); level = i as Difficulty; note('sr-level', String(i)); draw() } }, h('b', null, n), h('span', null, LEVELS[i])))); draw()
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'New game'), card(), h('div.lab', null, 'Enemy commander'), rows, h('div.lab', null, 'Fog of war'), seg(ON, pick.fog, (v) => { pick.fog = v; note('sr-fog', v ? '1' : '0') }), devSwitch(), h('div.foot', null, big('Back', back), big('Begin', () => { if (game) quit(); void launch({ map: 'perazim', seed: (Math.random() * 2 ** 31) | 0, difficulty: level, mode: pick.dev ? 'max' : 'normal', fog: pick.fog, heroes: [true, false], you: 0, players: [{ id: 0, name: 'You', side: 0, here: true, host: true }] }, null) }, '.go')))]), back)
   }
   let name = ''; try { name = localStorage.getItem('sr-name') ?? '' } catch { /* none kept */ }
   const many = (why = '', code = '') => {
     const field = (v: string, ph: string, n: number) => h('input.field', { value: v, placeholder: ph, maxLength: n, spellcheck: false }) as HTMLInputElement
-    const who = field(name, 'Your name', 18), at = field(code, 'Code', 4); at.classList.add('code')
+    const last = lastSeat(), who = field(name, 'Your name', 18), at = field(code || last?.code || '', 'Code', 6); at.classList.add('code')
     const keep = () => { name = who.value.trim() || 'Player'; try { localStorage.setItem('sr-name', name) } catch { /* fine */ } return name }
-    const join = () => { if (at.value.trim().length === 4) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: at.value.trim().toUpperCase() })); else at.focus() }
-    at.addEventListener('keydown', (e) => { if (e.key === 'Enter') join() })
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), why ? h('p.bad', null, why) : null, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a friend\'s room'), h('div.row', null, at, big('Join', join)), h('div.lab', null, 'Or open your own and share its code'), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Open a room', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]))
+    const join = () => { const c = at.value.trim().toUpperCase(); if (c.length === 6) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: c, ...(last?.code === c ? { key: last.key } : {}) })); else at.focus() }
+    const go = big('Join', join), say = () => { go.textContent = last && at.value.trim().toUpperCase() === last.code ? 'Rejoin' : 'Join' }; say(); at.addEventListener('input', say)
+    at.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.stopPropagation(); join() } })
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), why ? h('p.bad', null, why) : null, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a match: its code'), h('div.row', null, at, go), last ? h('p.kept1', null, 'You left a match under way: REJOIN takes you back to your side') : null, h('div.lab', null, 'Or host one and share its code: map, sides, mode and fog are chosen in the room'), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Host a match', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]), title)
   }
   const enter = (r: Room) => {
     room = r
     r.onLobby = lobby; r.onStart = (s) => void launch(s, r); r.onSong = (song, ago) => sound.music.net({ song, ago })
-    r.onGone = (why) => { room = null; if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
-    r.onNote = (t, bad) => game?.note(t, 26, bad)
-    r.onPause = (on, by) => { if (!game) return; game.paused = on; if (on) pause(by); else open(null) }
+    // (after the end one may go on watching; else the match is over for him too)
+    r.onGone = (why) => { room = null; if (game && game.world.over >= 0) game.note(why, 26); else if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
+    r.onNote = (t, bad) => game?.note(t, bad ? 31 : 27, bad)
+    r.onPause = (on) => { if (!game) return; game.paused = on; if (redo) redo() }
     open(veil([h('div.sheet.panel', null, h('p', null, 'Reaching the server'))]))
   }
   /** Standard, Dev Blank, Dev Max: a click goes on to the next */
@@ -129,10 +164,14 @@ async function begin() {
     const side = (s: 0 | 1, t: string) => { const ps = l.players.filter((p) => p.side === s); return h('button.side' + (me.side === s ? '.on' : ''), { onclick: () => room?.tell({ t: 'side', side: s }) }, h('b', null, t), ...(ps.length ? ps.map((p) => h('div' + (p.here ? '' : '.soft'), null, p.name + (p.host ? ' (host)' : '') + (p === me && !p.host ? ' (you)' : ''))) : [h('div.soft', null, `${DIFFICULTY[l.difficulty]} commander`)])) }
     const copy = big('Copy link', () => { void navigator.clipboard?.writeText(link).then(() => { copy.textContent = 'Copied' }) })
     const alone = l.players.every((p) => p.side === me.side)
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Room ', h('span.codeb', null, l.code)), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, 'Friends join with this code or the link. Players on one side share a realm; an empty side is led by the commander.'), copy), h('div.sides', null, side(0, 'North Temple'), side(1, 'South Temple')),
+    const drawn = l.random ?? true
+    const mySide = boss ? seg([['r', 'Random'], [0, 'North'], [1, 'South']] as const, drawn ? 'r' : me.side, (v) => { if (v === 'r') room?.tell({ t: 'random', on: true }); else { room?.tell({ t: 'random', on: false }); room?.tell({ t: 'side', side: v, all: true }) } }) : null
+    const out = () => { room?.leave(); room = null; title() }
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Match code ', h('span.codeb', null, l.code)), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, 'Friends join with this code or the link. Players on one side share a realm; an empty side is led by the commander.'), copy),
+      mySide ? h('div.lab', null, 'Your side') : null, mySide, h('div.sides', { style: 'margin-top:10px' }, side(0, drawn ? 'First side' : 'North Temple'), side(1, drawn ? 'Second side' : 'South Temple')), drawn ? h('div.hintline', null, 'Which side gets the north is drawn by lot when it begins.') : null,
       h('div.lab', null, 'Match'), modes(l.mode ?? 'normal', boss), h('div.lab', null, 'Fog of war'), boss ? seg(ON, l.fog ?? true, (v) => room?.tell({ t: 'mode', fog: v })) : h('div.wide', { style: 'margin-top:0;opacity:.7' }, `${l.fog ?? true ? 'On' : 'Off'}  (the host decides)`),
       alone ? h('div.lab', null, 'Enemy commander') : null, alone ? seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), l.difficulty, (v) => room?.tell({ t: 'level', difficulty: v }), !boss) : null,
-      h('div.foot', null, big('Leave', () => { room?.leave(); room = null; title() }), boss ? big('Begin', () => room?.tell({ t: 'start' }), '.go') : h('div.big', { style: 'opacity:.6' }, 'Waiting for the host')))]))
+      h('div.foot', null, big('Leave', out), boss ? big('Begin', () => room?.tell({ t: 'start' }), '.go') : h('div.big', { style: 'opacity:.6' }, 'Waiting for the host')))]), out)
   }
   /** the fog of war: a battle alone changes at once; between players the host chose */
   const fogRow = () => {
@@ -146,67 +185,93 @@ async function begin() {
     const on = g.orders.dev
     return [h('div.lab', null, 'Dev Mode (F10)'), g.orders.host === g.link.me ? seg(ON, on, (v) => g.send1({ c: 'dev', k: v ? 'on' : 'off', u: [] })) : h('div.wide', { style: 'margin-top:0;opacity:.7' }, `${on ? 'On' : 'Off'}  (host only)`)]
   }
+  /** OPTIONS | STATS */
+  const tabs = (now: 0 | 1, back: () => void) => h('div.otabs', null, h('button' + (now ? '' : '.on'), { onclick: () => { click(); options(back) } }, 'OPTIONS'), h('button' + (now ? '.on' : ''), { onclick: () => { click(); stats(back) } }, 'STATS'))
+  const stats = (back: () => void) => open(veil([statsScreen(game, tabs(1, back), back, goOn, click)]), back)
   const options = (back: () => void) => {
     const snd = soundSettings(sound, set, save, () => sound.play('click', 0.4))
-    const slide = (k: 'scale' | 'look', t: string, lo = 0, hi = 1) => { const n = h('span'), say = () => { n.textContent = `${Math.round(set[k] * 100)}%` }; say(); return [h('div.lab', { style: 'display:flex;justify-content:space-between' }, t, n), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; say(); if (k !== 'scale') save() }, onchange: save })] }
+    const slide = (k: 'size' | 'look', t: string, lo = 0, hi = 1) => { const n = h('span'), say = () => { n.textContent = `${Math.round(set[k] * 100)}%` }; say(); return [h('div.lab', { style: 'display:flex;justify-content:space-between' }, t, n), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; say(); if (k !== 'size') save() }, onchange: save })] }
     const yes = (k: 'edge' | 'bars' | 'night', t: string) => [h('div.lab', null, t), seg([[true, 'On'], [false, 'Off']] as const, set[k], (v) => { set[k] = v; save() })]
-    open(veil([h('div.duo', null, h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...snd.rows, ...slide('scale', 'Size of the panels', 0.7, 1.4), h('div.lab', null, 'Camera angle'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Look speed', 0.1, 2), h('div.lab', null, 'Invert look'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), ...yes('night', 'Day and night'), ...fogRow(), ...devRow(), h('div.foot', null, big('Done', back, '.go'))), snd.panel)]))
+    const now = h('span'), says = () => { now.textContent = set.gfx === 'smart' ? `now ${smart.summary}` : '' }; says(); smart.told = () => { if (now.isConnected) says() }
+    const head = (t: string) => h('h4.sec', null, t), mode = h('div')
+    const drawMode = () => mode.replaceChildren(seg([[false, 'Window'], [true, 'Full screen']] as const, isFull(), (v) => { void full(v) }, !canFull())); drawMode(); const heard = () => { if (mode.isConnected) drawMode(); else document.removeEventListener('fullscreenchange', heard) }; document.addEventListener('fullscreenchange', heard)
+    open(veil([h('div.duo', null, h('div.sheet.panel.opts', null, h('div.oh', null, h('h2', null, 'Settings'), tabs(0, back)), h('div.ocols', null,
+      h('div', null, head('SOUND'), ...snd.rows, head('GRAPHICS'), h('div.lab', { style: 'display:flex;justify-content:space-between' }, 'Graphics', now), seg([['smart', 'Smart'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']] as const, set.gfx, (v: Settings['gfx']) => { set.gfx = v; graphics(); save(); says() }), h('div.lab', null, 'Display mode'), mode, h('div.hintline', null, keepsKeys() ? 'In full screen Ctrl + 1 to 6, Ctrl + W and Esc belong to the game (hold Esc to come back).' : 'This browser keeps Ctrl + 1 to 6 for itself: Shift or Alt + 1 to 6 do the same.'), ...slide('size', 'Interface scale', 0.8, 1.4)),
+      h('div', null, head('GAMEPLAY'), ...devRow(), ...fogRow(), ...yes('night', 'Day and night'), ...yes('bars', 'Health bars on every hurt troop'), head('CAMERA'), h('div.lab', null, 'Camera angle   (V)'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Mouse sensitivity   (L)', 0.1, 2), h('div.lab', null, 'Invert look   (I)'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'))),
+      h('div.foot', null, big('Done', back, '.go'))), snd.panel)]), back)
   }
   const keys = (back: () => void) => {
     const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
-    open(veil([h('div.sheet.panel', { style: 'width:min(860px,94vw);max-height:92vh;overflow:auto' }, h('h2', null, 'Controls'), h('div.keys', null,
-      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther; past the end: into a hero and out'], ['Q  E / right or middle drag', 'Turn'], ['R', 'North up'], ['V', 'First person (no troops chosen)'], ['N', 'Postcard'], ['Space', 'To the chosen'], ['.', 'Next free Builder'], [',', 'Last alert'], ['C', 'Temple'], ['F6', 'Hide the panels'], ['F10', 'DEV tools'], ['F7', 'DEV: play the enemy, or both'], ['F8', 'DEV: unstick the chosen']),
-      ...L('Troops', ['Click / drag', 'Choose; a foe: attack him'], ['Alt + click', 'Take control of him'], ['Alt + click', 'All of a kind in view'], ['Shift + click', 'Add, take out'], ['Right-click', 'Go, attack, mend, claim, ride, follow'], ['Right-drag', 'Go and face that way'], ['Alt + right-click', 'At a walk'], ['Shift', 'After the last order'], ['Ctrl + right-click', 'Shoot at the ground'], ['A', 'Attack-move'], ['S', 'Stop'], ['P, points, Enter', 'Patrol, there and back'], ['V, click', 'Guard'], ['F', 'Next formation'], ['M', 'March together'], ['G', 'Next stance (its button: all, and Retreat)'], ['O', 'Spy: roam'], ['Z', 'Dismount, or find the Lion'], ['K', 'Dismiss'], ['Shift + 1 to 6', 'Join a platoon'], ['Alt + click its row', 'Guard a platoon'], ['Del', 'Disband it'], ['1 to 6', 'Choose it and go there'], ['Ctrl + A', 'Whole army']),
-      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building, placed or standing'], ['Ctrl + click', 'Placing: plan it for free'], ['Right-click', 'A plan: away with it'], ['Right-click', 'Builders: fell a tree, clear a rock'], ['X', 'Builders: mend what is hurt'], ['Delete, twice', 'Pull a building down'], ['U', 'Raise the chosen building'], ['Shift + 1 to 6', 'A yard: its recruits join'], ['Right-click', 'A yard: rally point. A catapult tower: aim']),
+    open(veil([h('div.sheet.panel', { style: 'width:min(1040px,94cqw);overflow:auto' }, h('h2', null, game ? 'Controls' : 'How to play'), h('div.keys', null,
+      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther; past the end: into a hero and out'], ['Q  E / right or middle drag', 'Turn'], ['R', 'North up'], ['V', 'First person (no troops chosen)'], ['H', 'The map, large (H or Esc shuts it)'], ['Little map', 'Click or drag: look there; right-click: send the chosen'], ['N', 'Postcard'], ['Space', 'To the chosen'], ['.', 'Next free Builder'], [',', 'Last alert'], ['C', 'Temple'], ['F6', 'Hide the panels'], ['F10', 'DEV tools'], ['F7', 'DEV: play the enemy, or both'], ['F8', 'DEV: unstick the chosen']),
+      ...L('Troops', ['Click / drag', 'Choose; a foe: attack him'], ['Enter / double-click', 'Take control of him'], ['Alt + click', 'All of a kind in view'], ['Heroes, Builders, Spy (top bar)', 'Their list: click to go to one, twice to play it'], ['Alt, held', 'A button\'s card at once'], ['Shift + click', 'Add, take out'], ['Right-click', 'Go, attack, mend, claim, ride, follow'], ['Right-drag', 'Go and face that way'], ['Alt + right-click', 'At a walk'], ['Shift', 'After the last order'], ['Ctrl + right-click', 'Shoot at the ground'], ['A', 'Attack-move'], ['S', 'Stop'], ['P, points, Enter', 'Patrol, there and back'], ['V, click', 'Guard'], ['F', 'Next formation'], ['M', 'March together'], ['G', 'Next stance (its button: all, and Retreat)'], ['O', 'Spy: roam'], ['Z', 'Dismount, or find the Lion'], ['K', 'Dismiss'], ['Shift / Alt + 1 to 6', 'Join a platoon (Ctrl too, in full screen)'], ['Alt + click its row', 'Guard a platoon'], ['Del', 'Disband it'], ['1 to 6', 'Choose it and go there'], ['Ctrl + A', 'Whole army']),
+      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building, placed or standing'], ['Ctrl + click', 'Placing: plan it for free'], ['Right-click', 'A plan: away with it'], ['Right-click', 'Builders: fell a tree, clear a rock'], ['X', 'Builders: mend what is hurt'], ['Delete, twice', 'Pull a building down'], ['U', 'Raise the chosen building'], ['Shift / Alt + 1 to 6', 'A yard: its recruits join'], ['Right-click', 'A yard: rally point. A catapult tower: aim']),
       ...L('Play one yourself', ['Tab / Enter / double-click', 'In and out'], ['J', 'The other hero'], ['V', 'First person'], ['WASD, Shift', 'Walk, run (or press the way twice)'], ['Space', 'Jump'], ['Click', 'Strike: three cuts, one after the other'], ['Hold right', 'Bow: draw, let go to shoot'], ['Click, drawing', 'Bow: hold it drawn, again: let down'], ['Hold left', 'Spy: spyglass'], ['Space twice', 'Spy: up a tree'], ['F', 'Draw or sheathe the sword'], ['Wheel / hold middle', 'Zoom'], ['Right-click', 'The Temple\'s doors, and its altar'], ['C', 'Follow me'], ['Alt', 'The pointer, for the panels'], ['Right-click', 'At the altar: pray']),
       ...L('Command mode', ['R', 'On and off: clicks at the crosshair command'], ['Click', 'Choose (Shift: more, twice: play)'], ['Right-click', 'Attack, go there, follow, guard (twice: at a run)'], ['Shift + right-click', 'One after the other'], ['P, points, Enter', 'Patrol'], ['Esc', 'Let the chosen go']),
       ...L('Lion and horses', ['Shift / Z', 'Mount, dismount'], ['Space', 'Jump; the Lion: hold to flap'], ['Shift in the air', 'Dive'], ['Click', 'The Lion pounces'], ['Right-click', 'The rider strikes']),
-      ...L('The game', ['Esc / P', 'Pause (P: nobody chosen)'], ['F5 / F9', 'Save quickly, go back to it'], ['V  L  I  U  X', 'Paused: camera angle, look speed, invert look, music, leave'], ['F1', 'This list'])), h('div.foot', null, big('Done', back, '.go')))]))
+      ...L('The game', ['Esc / P', 'Pause (P: nobody chosen)'], ['F5 / F9', 'Save quickly, go back to it'], ['V  L  I  U  X', 'In the menu: camera angle, mouse, invert look, music, quit'], ['F1', 'This list'])), h('div.foot', null, big('Done', back, '.go')))]), back)
   }
   let quits: () => void = () => {}
-  /** the letters of the pause menu (and of its settings), and Enter for the button that goes on; F5 keeps the battle, F9 goes back to it */
+  /** the letters of the pause menu (and of its settings), Enter for the button that goes on, Esc one step back; F5 keeps the battle, F9 goes back to it */
   const menuKey = (e: KeyboardEvent) => {
     const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range', c = e.code
+    // (the stats screen, the enlarged map and a save's question have keys of their own)
+    if (run.up || document.querySelector('.cdx, .mapv, .asks')) return
+    const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
+    if (c === 'Escape' && !e.repeat) { if (sheet && esc) { eat(); click(); esc() } else if (!sheet && game?.paused) { eat(); pause() } return }
     if (e.ctrlKey || e.metaKey || e.repeat || typing) return
-    if ((c === 'Enter' || c === 'NumpadEnter') && sheet && !sheet.querySelector('.title') && !(room && !game)) { const at = document.activeElement, go = [...sheet.querySelectorAll<HTMLButtonElement>('button.big.go')].pop(); if (go && !(at instanceof HTMLButtonElement && sheet.contains(at) && at !== go)) { e.preventDefault(); e.stopImmediatePropagation(); go.click() } return }
-    if ((c === 'F5' || c === 'F9') && game && !room) {
-      e.preventDefault(); const g = game
-      if (c === 'F5') void put(QUICK).then((ok) => { g.note(ok ? 'Battle saved (F9 goes back to it)' : 'The battle cannot be saved now', ok ? 27 : 31, !ok); sound.play(ok ? 'click' : 'error', 0.5) })
-      else { const b = battles.find((k) => k.id === QUICK); if (b) { void resume(b) } else { g.note('No quick save yet (F5)', 31, true); sound.play('error', 0.5) } }
+    if ((c === 'Enter' || c === 'NumpadEnter') && sheet && !(room && !game)) { const at = document.activeElement, go = sheet.querySelector<HTMLButtonElement>('[data-enter]') ?? [...sheet.querySelectorAll<HTMLButtonElement>('button.big.go')].pop(); if (go && !(at instanceof HTMLButtonElement && sheet.contains(at) && at !== go)) { eat(); go.click() } return }
+    if ((c === 'F5' || c === 'F9') && game) {
+      e.preventDefault()
+      if (room) { game.note('A match between players is not saved: its side is kept until it ends', 26) } else if (c === 'F5') void write(QUICK).then((ok) => { sound.play(ok ? 'click' : 'error', 0.5); if (sheet?.querySelector('.saves')) redo?.() })
+      else { const b = battles.find((k) => k.id === QUICK); if (b) void resume(b); else { tell('Quicksave is empty', true); sound.play('error', 0.5) } }
       return
     }
-    if (!game?.paused || !sheet || !redo) return
+    if (!game || !sheet || !redo) return
     const again = redo
     if (c === 'KeyV') set.angle = ((set.angle + 1) % 3) as Angle
     else if (c === 'KeyL') { const n = Math.round(set.look * 4) / 4 + 0.25; set.look = n > 1.501 ? 0.25 : n }
     else if (c === 'KeyI') set.invert = ((set.invert + 1) % 4) as typeof set.invert
     else if (c === 'KeyU') set.music = stepMusic(set.music)
-    else if (c === 'KeyX') { e.stopImmediatePropagation(); quits(); return } else return
-    e.preventDefault(); e.stopImmediatePropagation(); sound.play('click', 0.5); save(); again()
+    else if (c === 'KeyX') { eat(); quits(); return } else return
+    eat(); sound.play('click', 0.5); save(); again()
   }
   addEventListener('keydown', menuKey, true)
   const musicLine = () => `Music ${set.music <= 0 ? 'off' : Math.round(set.music * 100) + ' %'}   ·   U changes it`
-  const pause = (by = '') => {
+  /** all menus shut: a battle alone runs on (between players it never stood still, unless the host stopped it) */
+  const goOn = () => { if (game && !room) game.paused = false; open(null) }
+  const boss = () => !!game?.setup.players.find((p) => p.id === game!.link.me)?.host
+  const pause = () => {
     const g = game
     if (!g) return
     if (document.pointerLockElement) document.exitPointerLock()
-    const ask = (on: boolean) => { if (room) room.tell({ t: 'pause', on }); else { g.paused = on; if (!on) open(null) } }
-    if (!g.paused && !by) { if (room) { ask(true); return } g.paused = true }
-    const again = () => pause(by)
-    let sure = !room
-    const keepIt = () => { const b = big('Save battle', () => { void put(`${Date.now()}`).then((ok) => { b.textContent = ok ? 'Saved' : 'Could not be saved' }) }); return b }
-    void put(AUTO)
-    const give = big(room ? 'Give up' : 'Leave (it is kept)', () => { if (!sure) { sure = true; give.textContent = 'Really? Click again'; return } if (room) { ask(false); g.do({ c: 'yield' }) } else void leave() })
-    open(veil([h('div.sheet.panel', { style: 'width:340px' }, h('h2', null, 'Paused'), h('p.soft.mus', { style: 'margin:-8px 0 12px' }, musicLine()), by && room ? h('p.soft', { style: 'margin-bottom:12px' }, `by ${by}`) : null, h('div.menu', { style: 'width:100%' }, big('Resume', () => ask(false), '.go'), room || g.world.over >= 0 ? null : keepIt(), big('Controls', () => keys(again)), big('Settings', () => { const o = () => { options(again); redo = o }; o() }), give), h('p.soft', { style: 'margin-top:12px;font-size:12.5px;line-height:1.7' }, ...['V   Camera: ' + ANGLES[set.angle], `L   Look speed: ${Math.round(set.look * 100)}%`, 'I   Invert look: ' + INVERT[set.invert], 'X   ' + (room ? 'Give up' : 'Leave')].flatMap((t) => [t, h('br')])))]))
-    redo = again; quits = () => give.click()
+    if (!room && !g.paused) { g.paused = true; void put(AUTO) }
+    const back = () => pause(), over = g.world.over >= 0, map = a.map.meta.name, off = (t: string, f: () => void, no: boolean) => { const b = big(t, f) as HTMLButtonElement; b.disabled = no; return b }
+    const letters = h('p.soft.letters', null, ...[musicLine(), 'V   Camera: ' + ANGLES[set.angle], `L   Mouse sensitivity: ${Math.round(set.look * 100)}%`, 'I   Invert look: ' + INVERT[set.invert], 'X   ' + (room ? 'Leave' : 'Quit')].flatMap((t) => [t, h('br')]))
+    const settings = big('Settings', () => { const o = () => { options(back); redo = o }; o() }), ctl = big('Controls', () => keys(back))
+    if (room) {
+      const r = room, host = boss(), stopped = g.paused, all = g.setup.players.length > 2 ? 'all players' : 'both players'
+      const leave1 = () => { if (host && !over) sure('Are you sure?', [], 'Leave', () => { r.leave(); room = null; void leave() }, back, `Leaving will end the match for ${all}.`); else if (!over) sure('Leave the match?', ['Your side is kept.', 'REJOIN with the same code takes you back to it.'], 'Leave', () => { r.leave(true); room = null; void leave().then(() => many()) }, back); else { r.leave(); room = null; void leave() } }
+      open(veil([h('div.sheet.panel.pm', null, h('h2', null, !stopped ? 'Menu' : host ? 'Paused' : 'Host paused the game'), h('p.strip', null, !stopped ? 'The match goes on while this menu is up' : host ? `The match is paused for ${all}` : 'The match goes on when the host resumes it'),
+        h('div.menu', null, big(stopped ? 'Close menu' : 'Resume', goOn, '.go'), host && !over ? big(stopped ? 'Resume the match' : 'Pause the match', () => r.tell({ t: 'pause', on: !stopped })) : null, ctl, settings, over ? null : big('Give up', () => sure('Give up?', ['The other side wins.'], 'Give up', () => { if (g.paused && host) r.tell({ t: 'pause', on: false }); goOn(); g.do({ c: 'yield' }) }, back)), big('Leave the match', leave1)),
+        h('div.mcode', null, h('small', null, 'MATCH CODE'), h('b', null, r.code)), letters, h('p.pfoot', null, `${map}  ·  multiplayer (${host ? 'host' : 'joined'})  ·  ${clock(g.world.time)}`))]), goOn)
+      quits = leave1
+    } else {
+      const out = () => { if (over) void leave(); else sure('Quit to the main menu?', ['What is not saved will be lost.'], 'Quit', () => void leave(), back) }
+      open(veil([h('div.sheet.panel.pm', null, h('h2', null, 'Paused'), h('div.menu', null, big('Resume', goOn, '.go'), off('Save game', () => saves(true, back), over || !g.kept(AUTO)), big('Load game', () => saves(false, back)), big('Restart', () => sure('Restart the match?', ['The battle starts over.'], 'Restart', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, back)), big('New game', () => solo2(back)), ctl, settings, big('Quit to main menu', out)),
+        letters, h('p.pfoot', null, `${map}  ·  ${DIFFICULTY[g.setup.difficulty]}  ·  ${clock(g.world.time)}`), h('p.pfoot.hint2', null, h('kbd', null, 'Enter'), 'Resume', h('kbd', null, 'F5'), 'Save', h('kbd', null, 'F9'), 'Load'))]), goOn)
+      quits = out
+    }
+    redo = back
   }
   const ended = (won: boolean) => {
     if (!room) void drop(AUTO).then(look)
+    game!.paused = false
     const g = game!, me = g.sides.home, R = g.world.realms[me], E = g.world.realms[1 - me], row = (t: string, a: number, b: number) => h('tr', null, h('td', null, t), h('td', null, String(a)), h('td', null, String(b)))
     open(veil([h('div.sheet.panel', null, h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'Victory' : 'Defeat'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? 'The enemy gave up' : 'You gave up') : won ? 'The enemy\'s Temple has fallen' : 'Your Temple has fallen'}.`),
       h('table.stats', { style: 'margin-bottom:12px' }, ...[['Time', clock(g.world.time)], ['Map', a.map.meta.name], g.link.online ? ['Match', 'Multiplayer'] : ['Difficulty', DIFFICULTY[g.setup.difficulty]]].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v)))),
       h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops recruited', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Enemies slain', R.killed, E.killed), row('Buildings lost', R.lostBuildings, E.lostBuildings), row('Enemy buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
-      h('div.foot', null, big('Main menu', () => { room?.leave(); room = null; void leave() }), big('Keep watching', () => open(null)), room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go')))]))
+      h('div.foot', null, room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go'), big('Main menu', () => { room?.leave(); room = null; void leave() }), big('Keep watching', () => open(null))))]), () => open(null))
   }
 
   // ------------------------------------------------------------ a battle
@@ -221,8 +286,8 @@ async function begin() {
     if (game) quit()
     open(null); G.uSightOn.value = 1
     const g = new Game(a, view, sound, set, over, r ?? new Solo(b ? { log: b.log, steps: b.steps } : undefined), s, b)
-    game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(() => { if (!r) g.paused = false; open(null) }) }, pause: () => pause() })
-    ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended
+    game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(goOn) }, pause: () => pause() })
+    ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended; hud.net = r
     if (!b) g.note(g.team ? 'You hold the south Temple' : 'You hold the north Temple', 27)
     Object.assign(window.SR!, { world: g.world, eye: g.eye })
   }
@@ -234,11 +299,12 @@ async function begin() {
   })
   cv.addEventListener('webglcontextrestored', () => { location.reload() })
 
-  addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); const g = game; if (!room) g.paused = true; keys(() => { if (!room) g.paused = false; open(null) }) } if (e.code === 'F6' && game) { e.preventDefault(); ui.style.visibility = ui.style.visibility ? '' : 'hidden' } if (e.code === 'KeyU' && game?.paused && sheet?.querySelector('.mus')) { set.music = stepMusic(set.music); save(); sheet.querySelector('.mus')!.textContent = musicLine() } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } if (e.code === 'Escape' && game?.paused && sheet && !room) { game.paused = false; open(null) } })
+  addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); if (!room) game.paused = true; keys(goOn) } else if (e.code === 'F1' && game && sheet?.querySelector('.keys')) { e.preventDefault(); esc?.() } if (e.code === 'F6' && game) { e.preventDefault(); ui.style.visibility = ui.style.visibility ? '' : 'hidden' } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } })
   let resizeTimer = 0
-  addEventListener('resize', () => { view.resize(); clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => view.resize(), 120) })
-  // (a battle alone is kept by itself: every minute, and when the page is left)
-  setInterval(() => { if (game && !room && !game.paused) void put(AUTO) }, 60000)
+  addEventListener('resize', () => { apply(); view.resize(); clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => view.resize(), 120) })
+  // (a battle alone is kept by itself: every three minutes of play, as the original, and when the page is left)
+  let played = 0
+  setInterval(() => { if (!game || room || game.paused || game.back) return; if ((played += 1) >= 180) { played = 0; void put(AUTO).then((ok) => { if (ok) tell('Autosaved') }) } }, 1000)
   addEventListener('pagehide', () => { void put(AUTO) })
   document.addEventListener('visibilitychange', () => { if (document.hidden) void put(AUTO); if (document.hidden && game && !room && !game.paused && game.world.over < 0) pause() })
 
@@ -250,13 +316,14 @@ async function begin() {
     if (contextLost || document.hidden) return
     gl.info.reset()
     if (game) { game.frame(dt); hud?.update(now, dt) } else { idle.turn(dt * 0.025); idle.update(dt, innerWidth / innerHeight, null); view.draw(still, idle, 1, dt, null) }
-    if (tick > 20 && (!game || !game.paused)) view.adapt(rawMs, now)
+    // (Smart watches the battle only, not menus, nor the test scripts)
+    if (tick > 20 && game && !game.paused && !sheet && !hasty && set.gfx === 'smart' && smart.frame(rawMs, performance.now() - now, !!game.hero)) { try { localStorage.setItem('sr-smart', JSON.stringify(smart.rung)) } catch { /* private window */ } smart.told() }
     if (++tick === 3) { void run.ready(false); loading.classList.add('gone'); setTimeout(() => loading.remove(), 900); a.models.stream(fetchFine) }
   })
   const back = seat(), code = location.hash          // (the title takes it off the address)
   await look(); title()
   if (back) enter(new Room(serverUrl(), { t: 'again', ...back }))
-  else if (/^#[A-Z]{4}$/i.test(code)) many('', code.slice(1).toUpperCase())
+  else if (/^#[A-Z0-9]{6}$/i.test(code)) many('', code.slice(1).toUpperCase())
 }
 declare global { interface Window { SR?: Record<string, unknown> } }
 begin().catch((e: unknown) => { console.error(e); run.hide(); loading.replaceChildren(h('p', null, 'The game could not be loaded. Check your connection and reload the page.')) })

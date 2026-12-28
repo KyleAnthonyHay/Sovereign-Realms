@@ -16,6 +16,8 @@ import { Alerts } from './alerts.ts'
 import { TopBar } from './chips.ts'
 import { emptyQueue, recruitKey, recruitState, underName, upgradeButton, workOf } from './gains.ts'
 import { MiniMap } from './minimap.ts'
+import { NetBanner } from './netbanner.ts'
+import type { Room } from '../net/link.ts'
 import './panels.css'
 
 const GROUP_TABS = ['Economy', 'Military', 'Defence'] as const
@@ -36,7 +38,8 @@ export class Hud {
   private hint = h('div.hint.panel'); private tip = h('div.tip.panel')
   private tab: HTMLElement; private build = h('div.build.panel'); private sel = h('div.sel.panel'); private groups = h('div.groups.panel')
   private hero: HeroHud
-  private fps = h('div.fps'); private corner: HTMLElement; private wait = h('div.hint.panel', { style: 'top:120px;bottom:auto' }, 'Waiting for the other players')
+  private fps = h('div.fps'); private corner: HTMLElement; private ban = new NetBanner(); set net(r: Room | null) { this.ban.net = r }
+  private wait = h('div.hint.panel', { style: 'top:120px;bottom:auto' }, 'Waiting for the other players')
   private dev: DevPanel; private works: WorksHud; private over: BuildingKind | null = null; private about = h('div.what.panel')
   private men: TroopPanels
   private ships: ShipUi
@@ -52,7 +55,7 @@ export class Hud {
     this.hero = new HeroHud(g)
     // (a pressed button does not keep the keys: Space and Enter are the battle's)
     this.root.addEventListener('click', () => { const a = document.activeElement; if (a instanceof HTMLButtonElement) a.blur() })
-    this.root.append(this.top.bar, this.top.list, this.corner, this.alerts.root, this.hint, this.wait, this.map.root, this.tab, this.build, this.sel, this.groups, ...this.hero.parts, this.tip, this.fps); this.men = new TroopPanels(g, this.root); this.root.append(this.men.list, this.map.big); { const was = g.closeList; g.closeList = () => this.map.toggle(false) || was() || this.top.close() } this.dev = new DevPanel(g); this.root.append(this.dev.root); show(this.dev.root, false)
+    this.root.append(this.top.bar, this.top.list, this.corner, this.ban.root, this.alerts.root, this.hint, this.wait, this.map.root, this.tab, this.build, this.sel, this.groups, ...this.hero.parts, this.tip, this.fps); this.men = new TroopPanels(g, this.root); this.root.append(this.men.list, this.map.big); { const was = g.closeList; g.closeList = () => this.map.toggle(false) || was() || this.top.close() } this.dev = new DevPanel(g); this.root.append(this.dev.root); show(this.dev.root, false)
     for (const e of this.root.children) if (!['alerts', 'hint', 'tip', 'fps', 'csign', 'hkeys', 'fell', 'hbottom', 'hleft'].some((c) => e.classList.contains(c))) (e as HTMLElement).style.pointerEvents = 'auto'
     this.works = new WorksHud(g, this.root, this.corner)
     this.ships = new ShipUi(g); this.root.prepend(this.ships.root); this.root.append(this.ships.top)
@@ -76,7 +79,7 @@ export class Hud {
     this.ships.frame(now); this.map.update(now)
     if (now - this.at < 90) return
     this.at = now
-    this.top.update(); this.alerts.update(now); this.hints(); this.builds(); this.chosen(); this.men.platoons(this.groups); show(this.groups, !g.hero || g.eye.glass < 0.5); this.men.update(); this.hero.update()
+    this.top.update(); if (this.ban.net) this.root.classList.toggle('banned', this.ban.update(g.paused, !!g.setup.players.find((p) => p.id === g.link.me)?.host, g.world.over >= 0)); this.alerts.update(now); this.hints(); this.builds(); this.chosen(); this.men.platoons(this.groups); show(this.groups, !g.hero || g.eye.glass < 0.5); this.men.update(); this.hero.update()
     show(this.dev.root, g.dev && g.orders.dev && !g.hero); if (g.dev && g.orders.dev) this.dev.update()
     this.works.update(now, this.dev.root)
     show(this.wait, g.stalled > 0 && now - g.stalled > 700)

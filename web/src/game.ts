@@ -32,7 +32,9 @@ import { Sites, type Placing } from './sites.ts'
 import { DT, World, type Event, type Building, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
-export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number }
+export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number;
+  /** the player's own scale of the panels (scale: that times the window's), and Graphics: Smart, or a fixed tier */
+  size: number; gfx: 'smart' | 'low' | 'medium' | 'high'; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | 'retreat' | 'ground' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
@@ -97,6 +99,8 @@ export class Game {
   get first() { return this.eye.first }
   get cmd() { return this.led.cmd }
   paused = false
+  /** a menu lies over it: keys and the screen's edge are not for the battle, which may run on between players */
+  shut = false
   hover: Under | null = null
   hoverPort: Harbour | null = null
   hoverMine = -1
@@ -154,8 +158,9 @@ export class Game {
     view.fresh(this.world)
     const k = this.king
     if (k) this.eye.go(k.x, k.y, true)
-    // King David and those he starts with are platoon 1: his guard
-    if (!back) for (const u of this.mine) if (u.kind !== 'builder' && !u.r.mount && !u.r.siege) u.platoon ||= 1
+    // King David and those he starts with are platoon 1: his guard. (On every side led by players, in every player's
+    // browser alike, and again when a kept battle is run from its beginning: it is part of the battle)
+    for (const u of this.world.units) if (setup.players.some((p) => p.side === u.team) && u.kind !== 'builder' && !u.r.mount && !u.r.siege) u.platoon ||= 1
   }
   get king() { return this.world.units.find((u) => u.team === this.team && u.kind === 'king' && !u.dead) ?? null }
   /** the hero this player leads or could lead: the king, or Jonathan when an ally has the king */
@@ -572,7 +577,7 @@ export class Game {
   }
 
   key(e: KeyboardEvent) {
-    if (this.paused || (e.target as HTMLElement)?.tagName === 'INPUT') return
+    if (this.paused || this.shut || (e.target as HTMLElement)?.tagName === 'INPUT') return
     const c = e.code
     if (this.helm.ask.length) { e.preventDefault(); if (!e.repeat && (c === 'Escape' || c === 'Enter' || c === 'NumpadEnter')) this.helm.answer(c !== 'Escape'); return }
     if (['Tab', 'Space', 'F1', 'F6', 'F7', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
@@ -656,7 +661,7 @@ export class Game {
   kept(id: string): Kept | null {
     const w = this.world, l = this.link, e = this.eye
     if (!(l instanceof Solo) || this.back || w.over >= 0 || w.tick < 100) return null
-    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: [], forms: [], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, about: `Temple level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
+    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: [], forms: [], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, gold: Math.floor(this.realm.gold), food: Math.floor(this.realm.food), troops: this.mine.filter((u) => u.r.pop).length, about: `Temple level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
   }
   /** the kept battle has caught up: what only the screen knows is put back */
   private isBack(b: Kept) {
@@ -734,7 +739,7 @@ export class Game {
   private steer(dt: number) {
     const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') ? 1.8 : 1)
     let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown')
-    if (this.set.edge && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
+    if (this.set.edge && !this.shut && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
     if (x || y) { const l = Math.hypot(x, y); this.eye.pan((x / l) * v, (y / l) * v) }
     if (q.has('KeyQ')) this.eye.turn(1.7 * dt)
     if (q.has('KeyE')) this.eye.turn(-1.7 * dt)

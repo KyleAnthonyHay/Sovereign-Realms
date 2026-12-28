@@ -84,7 +84,7 @@ export class HeroHud {
     if (come) { if (u.kind !== 'king') rows.push({ who: 'king', u: k, at: R.kingAt }); if (u.kind !== 'jonathan') rows.push({ who: 'jonathan', u: j, at: R.jonathanAt }) }
     this.put(this.others, 'others', rows.map((q) => `${q.who}${q.u ? Math.round((q.u.hp / q.u.r.hp) * 60) : `-${Math.ceil(q.at - w.time)}`}`).join(), () => rows.map((q) => {
       const T = TROOPS[q.who], live = q.u, F = live ? live.hp / live.r.hp : 0, left = Math.max(0, Math.min(RULES.respawn, q.at - w.time))
-      return h('button.hother.panel' + (live ? '' : '.down'), { title: live ? `${Math.ceil(live.hp)} / ${live.r.hp} health. Click or J: play him.` : `Fallen: back at the castle in ${clock(left)}.`, onclick: () => { if (live) g.play(live); else g.sound.play('error', 0.4) } }, portrait(T.portrait, 24), h('i.dot' + (live ? '' : '.red')), h('span', null, T.name, live ? h('i.hair', { style: `width:${F * 100}%;background:${tint(F) || 'var(--green)'}` }) : null), live ? h('kbd', null, 'J') : h('b.bad', null, clock(left)))
+      return h('button.hother.panel' + (live ? '' : '.down'), { title: live ? `${Math.ceil(live.hp)} / ${live.r.hp} health. Click or J: play him.` : `Fallen: back at the Temple in ${clock(left)}.`, onclick: () => { if (live) g.play(live); else g.sound.play('error', 0.4) } }, portrait(T.portrait, 24), h('i.dot' + (live ? '' : '.red')), h('span', null, T.name, live ? h('i.hair', { style: `width:${F * 100}%;background:${tint(F) || 'var(--green)'}` }) : null), live ? h('kbd', null, 'J') : h('b.bad', null, clock(left)))
     }))
   }
 }
