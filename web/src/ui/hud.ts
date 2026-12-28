@@ -31,6 +31,8 @@ export class Hud {
   private keys = { sel: '', build: '', groups: '', alerts: '' }
   private live: (() => void)[] = []
   private at = 0; private mapAt = 0; showFps = false; private fr = { n: 0, t: 0, v: 0 }
+  private fogImg: ImageData | null = null; private fogU32: Uint32Array | null = null
+  private fogVer = -1; private fogTeam = -1; private mapKey = ''
 
   constructor(g: Game, thumb: string, act: { help: () => void; pause: () => void }) {
     this.g = g; this.thumb.src = thumb
@@ -76,7 +78,7 @@ export class Hud {
     show(this.fps, this.showFps); if (this.showFps) { const i = g.view.gl.info.render; set(this.fps, `${this.fr.v.toFixed(0)} fps  ${(i.triangles / 1e6).toFixed(2)} M triangles  ${i.calls} draws${g.link.online ? `  ${((g.link as unknown as { ping: number }).ping).toFixed(0)} ms` : ''}`) }
     document.body.style.cursor = g.mode === 'attack' || (g.hover && g.hover.team !== g.team && g.sel.length) ? 'crosshair' : g.hover || m >= 0 ? 'pointer' : ''
   }
-  private place(e: HTMLElement) { const u = +getComputedStyle(document.documentElement).getPropertyValue('--u') || 1; e.style.left = `${Math.max(-10, Math.min(this.g.mouse.x / u, innerWidth / u - e.offsetWidth - 24))}px`; e.style.top = `${Math.min(this.g.mouse.y / u, innerHeight / u - e.offsetHeight - 22)}px` }
+  private place(e: HTMLElement) { const u = this.g.set.scale || 1; e.style.left = `${Math.max(-10, Math.min(this.g.mouse.x / u, innerWidth / u - e.offsetWidth - 24))}px`; e.style.top = `${Math.min(this.g.mouse.y / u, innerHeight / u - e.offsetHeight - 22)}px` }
 
   private topbar() {
     const g = this.g, R = g.realm, t = this.top, w = g.world
@@ -85,8 +87,9 @@ export class Hud {
     set(t.pop, `${R.pop} / ${R.popCap}`); set(t.pops, R.pop >= R.popCap ? (R.housing < R.ceiling ? 'build a Farm' : 'raise the castle') : 'troops')
     const k = g.king
     set(t.kingt, k ? `${Math.ceil(k.hp)} / ${k.r.hp}` : `rises in ${Math.max(0, Math.ceil(R.kingAt - w.time))} s`); t.hp.style.width = `${k ? (k.hp / k.r.hp) * 100 : 0}%`; t.hp.style.background = k && k.hp < k.r.hp * 0.35 ? 'var(--red)' : ''
-    const b = w.units.filter((u) => !u.dead && u.team === g.team && u.kind === 'builder'), free = b.filter((u) => u.order.t === 'idle').length
-    set(t.build, `${b.length}/${RULES.maxBuilders[R.castleLevel - 1]}`); t.men.classList.toggle('full', free > 0); t.men.title = `Builders${free ? `, ${free} free` : ''}: click for one (V)`
+    let builders = 0, free = 0
+    for (const u of w.units) if (!u.dead && u.team === g.team && u.kind === 'builder') { builders++; if (u.order.t === 'idle') free++ }
+    set(t.build, `${builders}/${RULES.maxBuilders[R.castleLevel - 1]}`); t.men.classList.toggle('full', free > 0); t.men.title = `Builders${free ? `, ${free} free` : ''}: click for one (V)`
     set(t.time, clock(w.time))
   }
   private news(now: number) {
@@ -190,12 +193,32 @@ export class Hud {
   }
 
   private drawMap() {
-    const g = this.g, w = g.world, c = this.map.getContext('2d')!, S = this.map.width, H = w.map.half, X = (x: number) => ((x + H) / (2 * H)) * S, Y = (y: number) => ((H - y) / (2 * H)) * S
-    if (this.thumb.complete && this.thumb.naturalWidth) c.drawImage(this.thumb, 0, 0, S, S); else { c.fillStyle = '#28483a'; c.fillRect(0, 0, S, S) }
-    const n = w.seeN, F = this.fog; if (F.width !== n) F.width = F.height = n
-    const fc = F.getContext('2d')!, im = fc.createImageData(n, n), se = w.sight[g.team], ex = w.explored[g.team]
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * n + i, o = ((n - 1 - j) * n + i) * 4; im.data[o] = 10; im.data[o + 1] = 12; im.data[o + 2] = 14; im.data[o + 3] = se[a] ? 0 : ex[a] ? 70 : 150 }
-    fc.putImageData(im, 0, 0); c.imageSmoothingEnabled = true; c.drawImage(F, 0, 0, S, S)
+    const g = this.g, w = g.world, e = g.eye
+    const thumbOk = this.thumb.complete && this.thumb.naturalWidth > 0
+    const key = `${w.tick}|${w.sightVersion}|${e.x.toFixed(1)},${e.y.toFixed(1)},${e.dist.toFixed(1)},${e.yaw.toFixed(2)},${e.hero ? 1 : 0}|${thumbOk ? 1 : 0}`
+    if (key === this.mapKey) return
+    this.mapKey = key
+    const c = this.map.getContext('2d')!, S = this.map.width, H = w.map.half, X = (x: number) => ((x + H) / (2 * H)) * S, Y = (y: number) => ((H - y) / (2 * H)) * S
+    if (thumbOk) c.drawImage(this.thumb, 0, 0, S, S); else { c.fillStyle = '#28483a'; c.fillRect(0, 0, S, S) }
+    const n = w.seeN, F = this.fog
+    if (F.width !== n) { F.width = F.height = n; this.fogImg = null; this.fogVer = -1 }
+    if (this.fogVer !== w.sightVersion || this.fogTeam !== g.team) {
+      this.fogVer = w.sightVersion; this.fogTeam = g.team
+      const fc = F.getContext('2d')!
+      if (!this.fogImg) { this.fogImg = fc.createImageData(n, n); this.fogU32 = new Uint32Array(this.fogImg.data.buffer) }
+      const u32 = this.fogU32!, se = w.sight[g.team], ex = w.explored[g.team]
+      // Little-endian RGBA (10, 12, 14, alpha): alpha 0 = visible, 70 = explored, 150 = unexplored
+      const C_VIS = 0x000e0c0a, C_EXP = 0x460e0c0a, C_HID = 0x960e0c0a
+      for (let j = 0; j < n; j++) {
+        const srcRow = j * n, dstRow = (n - 1 - j) * n
+        for (let i = 0; i < n; i++) {
+          const a = srcRow + i
+          u32[dstRow + i] = se[a] ? C_VIS : ex[a] ? C_EXP : C_HID
+        }
+      }
+      fc.putImageData(this.fogImg, 0, 0)
+    }
+    c.imageSmoothingEnabled = true; c.drawImage(F, 0, 0, S, S)
     w.map.meta.mines.forEach((m, i) => { if (w.buildings.some((b) => b.mine === i && b.known[g.team])) return; c.fillStyle = '#f0b440'; c.strokeStyle = '#1b1508'; c.lineWidth = 2; c.beginPath(); const x = X(m.p[0]), y = Y(m.p[1]); c.moveTo(x, y - 8); c.lineTo(x + 7, y); c.lineTo(x, y + 8); c.lineTo(x - 7, y); c.closePath(); c.fill(); c.stroke() })
     for (const b of w.buildings) { if (!b.known[g.team]) continue; const r = b.kind === 'castle' ? 9 : 5; c.fillStyle = b.team === g.team ? '#8be36b' : '#ef5a40'; c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 2; c.fillRect(X(b.cx) - r, Y(b.cy) - r, r * 2, r * 2); c.strokeRect(X(b.cx) - r, Y(b.cy) - r, r * 2, r * 2) }
     for (const u of w.units) { if (u.dead || (u.team !== g.team && !w.sees(g.team, u))) continue; const r = u.r.hero ? 5 : 2.6; c.fillStyle = u.team === g.team ? (u.r.hero ? '#ffe08a' : '#c5ffae') : '#ff7a5e'; c.beginPath(); c.arc(X(u.x), Y(u.y), r, 0, 7); c.fill() }

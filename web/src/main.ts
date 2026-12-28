@@ -32,11 +32,13 @@ async function begin() {
   gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.info.autoReset = false
   const a = await loadMap('perazim', (f) => { loadBar.style.width = `${f * 80}%` })
   const view = new View(gl, a, set.quality)
-  for (const f of view.terrain.prepare()) { loadBar.style.width = `${80 + f * 19}%`; await new Promise((r) => setTimeout(r)) }
+  for (const f of view.terrain.prepare()) { loadBar.style.width = `${80 + f * 15}%`; await new Promise((r) => setTimeout(r)) }
   let game: Game | null = null, hud: Hud | null = null, sheet: HTMLElement | null = null, room: Room | null = null, tick = 0
 
   // ------------------------------------------------------------ the island behind the menus
   const still = new World(a.map, { trees: view.scenery.trees }), idle = new Eye(a.map)
+  loadBar.style.width = '98%'; await new Promise((r) => setTimeout(r))
+  view.warm(idle.cam)
   const rest = () => { ME.team = 0; G.uSightOn.value = 0; view.fresh(still); view.marks?.clear(); view.marks?.done(); idle.go(20, 120, true, 190); over.getContext('2d')!.clearRect(0, 0, over.width, over.height) }
 
   // ------------------------------------------------------------ sheets

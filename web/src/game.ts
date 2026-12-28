@@ -62,6 +62,12 @@ export class Game {
   speed = 1
   private off: (() => void)[] = []
   private v = new THREE.Vector3()
+  private _ray = new THREE.Raycaster()
+  private _ndc2 = new THREE.Vector2()
+  private _box = new THREE.Box3()
+  private _hit = new THREE.Vector3()
+  private _lray = new THREE.Ray()
+  private _selSet = new Set<Unit>()
   private ended = false
   private lastAlert: { x: number; y: number } | null = null
   private marching = 0
@@ -168,27 +174,31 @@ export class Game {
   private ndc(x: number, y: number): [number, number] { return [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2] }
   ground(x: number, y: number) { return this.eye.pick(...this.ndc(x, y)) }
   under(x: number, y: number): Unit | Building | null {
-    const w = this.world, W = innerWidth, H = innerHeight
+    const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position
     let best: Unit | null = null, bd = 1e9
     for (const u of w.units) {
       if (u.dead || (u.team !== this.team && !w.sees(this.team, u))) continue
       const p = this.eye.project(u.x, u.y, u.z + (u.r.siege ? 1.2 : 0.9), W, H, this.v)
       if (p.z > 1) continue
-      const s = (H * (u.r.siege ? 1.9 : 0.95)) / this.eye.cam.position.distanceTo(new THREE.Vector3(u.x, u.z, -u.y)), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
+      const dist = Math.hypot(u.x - cp.x, u.z - cp.y, -u.y - cp.z)
+      const s = (H * (u.r.siege ? 1.9 : 0.95)) / Math.max(0.1, dist), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
       if (d < 1 && d < bd) { bd = d; best = u }
     }
     if (best) return best
     // the walls: a ray through each building's own box
-    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(...this.ndc(x, y)), this.eye.cam)
-    const o = ray.ray.origin, d = ray.ray.direction, box = new THREE.Box3(), hit = new THREE.Vector3(), g = this.ground(x, y), gd = g ? Math.hypot(g.x - o.x, g.z - o.y, -g.y - o.z) + 1.5 : 1e9
+    const [nx, ny] = this.ndc(x, y)
+    this._ray.setFromCamera(this._ndc2.set(nx, ny), this.eye.cam)
+    const o = this._ray.ray.origin, d = this._ray.ray.direction, box = this._box, hit = this._hit, lray = this._lray
+    const g = this.ground(x, y), gd = g ? Math.hypot(g.x - o.x, g.z - o.y, -g.y - o.z) + 1.5 : 1e9
     let found: Building | null = null, fd = 1e9
     for (const b of w.buildings) {
       if (!b.known[this.team]) continue
-      const r = BUILDINGS[b.kind], c = Math.cos(-b.yaw), s = Math.sin(-b.yaw), L = (vx: number, vz: number) => [vx * c + vz * s, -vx * s + vz * c]
-      const [ox, oz] = L(o.x - b.x, o.z + b.y), [dx, dz] = L(d.x, d.z)
+      const r = BUILDINGS[b.kind], c = Math.cos(-b.yaw), s = Math.sin(-b.yaw)
+      const rx = o.x - b.x, rz = o.z + b.y
+      const ox = rx * c + rz * s, oz = -rx * s + rz * c, dx = d.x * c + d.z * s, dz = -d.x * s + d.z * c
       box.min.set(r.w[0], 0, r.d[0]); box.max.set(r.w[1], r.h * 0.92, r.d[1])
-      const p = new THREE.Ray(new THREE.Vector3(ox, o.y - b.z, oz), new THREE.Vector3(dx, d.y, dz)).intersectBox(box, hit)
-      if (p) { const q = Math.hypot(hit.x - ox, hit.y - (o.y - b.z), hit.z - oz); if (q < fd && q < gd + 14) { fd = q; found = b } }
+      lray.origin.set(ox, o.y - b.z, oz); lray.direction.set(dx, d.y, dz)
+      if (lray.intersectBox(box, hit)) { const q = Math.hypot(hit.x - ox, hit.y - (o.y - b.z), hit.z - oz); if (q < fd && q < gd + 14) { fd = q; found = b } }
     }
     return found
   }
@@ -487,7 +497,8 @@ export class Game {
     if (b0) { const R = BUILDINGS[b0.kind], c = Math.cos(b0.yaw), s = Math.sin(b0.yaw); if (b0.kind !== 'mine') { g.strokeStyle = b0.team !== this.team ? 'rgba(255,110,80,.9)' : 'rgba(140,235,120,.9)'; g.lineWidth = 2; g.beginPath(); let ok = true; for (const [lx, lz] of [[R.w[0], R.d[0]], [R.w[1], R.d[0]], [R.w[1], R.d[1]], [R.w[0], R.d[1]]]) { const p = P(b0.x + lx * c + lz * s, b0.y + lx * s - lz * c, b0.z + 0.15); if (p.z > 1) ok = false; g.lineTo(p.x, p.y) } g.closePath(); if (ok) g.stroke() } }
     // health
     const bar = (x: number, y: number, wd: number, f: number, c: string, hh = 4) => { g.fillStyle = 'rgba(10,11,8,.78)'; g.fillRect(x - wd / 2 - 1, y - 1, wd + 2, hh + 2); g.fillStyle = c; g.fillRect(x - wd / 2, y, Math.max(0, wd * f), hh) }
-    const chosen = new Set(this.sel), all = this.set.bars, big = this.eye.span
+    const chosen = this._selSet; chosen.clear(); for (let i = 0; i < this.sel.length; i++) chosen.add(this.sel[i])
+    const all = this.set.bars, big = this.eye.span
     if (big < 210) for (const u of w.units) {
       if (u.dead || (u.team !== this.team && !w.sees(this.team, u)) || (this.hero && u.ctrl)) continue
       const hurt = w.time - u.hurtAt < 5

@@ -46,25 +46,40 @@ export class Fx {
   private ps: P[] = []
   private geo: THREE.InstancedBufferGeometry
   private light: THREE.InstancedBufferGeometry
+  private geoMesh: THREE.Mesh
+  private lightMesh: THREE.Mesh
+  private geoAt: [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute]
+  private lightAt: [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute]
   private shots: Batches
+  private hadShots = false
   private ruins: { b: Building; t: number; height: number }[] = []
   private models: Models
   private arcs: { x: number; y: number; z: number; yaw: number; t: number; gold: number; r: number }[] = []
   private arc: THREE.InstancedBufferGeometry
+  private arcMesh: THREE.Mesh
+  private arcA: THREE.InstancedBufferAttribute
+  private arcB: THREE.InstancedBufferAttribute
   amount = 1
   constructor(models: Models, scene: THREE.Scene) {
     this.models = models
     this.shots = new Batches(models, scene)
     const make = (blend: THREE.Blending) => {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
-      for (const n of ['iP', 'iQ', 'iC']) g.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage))
-      const m = new THREE.Mesh(g, material(VS.replace('attribute vec3 position2; ', ''), FS, { transparent: true, depthWrite: false, blending: blend }).main); m.frustumCulled = false; m.renderOrder = blend === THREE.AdditiveBlending ? 31 : 30; scene.add(m)
-      return g
+      const iP = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage)
+      const iQ = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage)
+      const iC = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage)
+      g.setAttribute('iP', iP); g.setAttribute('iQ', iQ); g.setAttribute('iC', iC); g.instanceCount = 0
+      const m = new THREE.Mesh(g, material(VS.replace('attribute vec3 position2; ', ''), FS, { transparent: true, depthWrite: false, blending: blend }).main); m.frustumCulled = false; m.visible = false; m.renderOrder = blend === THREE.AdditiveBlending ? 31 : 30; scene.add(m)
+      return { g, m, at: [iP, iQ, iC] as [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute] }
     }
-    this.geo = make(THREE.NormalBlending); this.light = make(THREE.AdditiveBlending)
+    const nrm = make(THREE.NormalBlending), add = make(THREE.AdditiveBlending)
+    this.geo = nrm.g; this.geoMesh = nrm.m; this.geoAt = nrm.at
+    this.light = add.g; this.lightMesh = add.m; this.lightAt = add.at
     const a = new THREE.PlaneGeometry(1, 1, 14, 1); this.arc = new THREE.InstancedBufferGeometry(); this.arc.index = a.index; this.arc.setAttribute('position', a.attributes.position); this.arc.setAttribute('uv', a.attributes.uv)
-    for (const n of ['iA', 'iB']) this.arc.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(96 * 4), 4).setUsage(THREE.DynamicDrawUsage))
-    const am = new THREE.Mesh(this.arc, material(ARC_VS, ARC_FS, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }).main); am.frustumCulled = false; am.renderOrder = 32; scene.add(am)
+    this.arcA = new THREE.InstancedBufferAttribute(new Float32Array(96 * 4), 4).setUsage(THREE.DynamicDrawUsage)
+    this.arcB = new THREE.InstancedBufferAttribute(new Float32Array(96 * 4), 4).setUsage(THREE.DynamicDrawUsage)
+    this.arc.setAttribute('iA', this.arcA); this.arc.setAttribute('iB', this.arcB); this.arc.instanceCount = 0
+    this.arcMesh = new THREE.Mesh(this.arc, material(ARC_VS, ARC_FS, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }).main); this.arcMesh.frustumCulled = false; this.arcMesh.visible = false; this.arcMesh.renderOrder = 32; scene.add(this.arcMesh)
   }
   private p(x: number, y: number, z: number, o: Partial<P>) { if (this.ps.length < MAX - 10) this.ps.push({ x, y, z, vx: 0, vy: 0, vz: 0, s: 0.2, ds: 0, a: 1, r: Math.random() * 6, dr: 0, t: 0, T: 1, c: [1, 1, 1], k: 0, g: 0, ...o }) }
   private r(a: number) { return (Math.random() - 0.5) * 2 * a }
@@ -78,7 +93,7 @@ export class Fx {
     this.chips(x, y + 0.4, z, 26, [0.5, 0.42, 0.32], 6.5, 0.24); this.dust(x, y + 0.3, z, 16, 2.4, [0.62, 0.55, 0.44], 0.5, 2.2); this.glow(x, y + 0.7, z, 3.6, [1, 0.72, 0.36], 0.16, 0.6)
     for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28; this.p(x, y + 0.25, z, { vx: Math.cos(a) * 6.5, vz: Math.sin(a) * 6.5, vy: 0.2, s: 1.1, ds: 1.6, a: 0.3, c: [0.7, 0.62, 0.5], k: 1, T: 0.55 }) }
   }
-  clear() { this.ps.length = this.arcs.length = this.ruins.length = 0 }
+  clear() { this.ps.length = this.arcs.length = this.ruins.length = 0; this.geoMesh.visible = this.lightMesh.visible = this.arcMesh.visible = false; this.shots.clear(); this.shots.done(); this.hadShots = false }
   fall(b: Building) {
     if (b.kind !== 'mine' && b.done) this.ruins.push({ b, t: 0, height: this.models.index[b.model].hi[1] })
   }
@@ -93,41 +108,59 @@ export class Fx {
   petal(x: number, y: number, z: number) { this.p(x, y, z, { vx: 0.6 + this.r(0.5), vy: -0.55, vz: this.r(0.5), s: 0.1, c: [1, 0.66, 0.78], k: 0, T: 6, dr: this.r(3) }) }
 
   update(world: World, k: number, dt: number) {
-    const put = [0, 0], G2 = [this.geo, this.light]
-    const at = G2.map((g) => ['iP', 'iQ', 'iC'].map((n) => (g.getAttribute(n) as THREE.InstancedBufferAttribute)))
-    for (let i = this.ps.length - 1; i >= 0; i--) {
-      const p = this.ps[i]
-      p.t += dt
-      if (p.t >= p.T) { this.ps[i] = this.ps[this.ps.length - 1]; this.ps.pop(); continue }
-      p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.r += p.dr * dt; p.s = Math.max(0.01, p.s + p.ds * dt)
-      if (p.g && p.vy < 0 && p.y < world.map.stand(p.x, -p.z)) { p.g = 0; p.y = world.map.stand(p.x, -p.z); p.vx = p.vz = 0; p.vy = 0; p.dr = 0 }
-      const l = p.k === 2 ? 1 : 0, o = put[l]++ * 4, [P, Q, C] = at[l].map((a) => a.array as Float32Array), f = p.t / p.T, a = p.a * (p.k === 0 ? Math.min(1, (1 - f) * 4) : Math.min(1, f * 6) * (1 - f))
-      P[o] = p.x; P[o + 1] = p.y; P[o + 2] = p.z; P[o + 3] = p.s; Q[o] = p.r; Q[o + 1] = p.k; C[o] = p.c[0]; C[o + 1] = p.c[1]; C[o + 2] = p.c[2]; C[o + 3] = p.k === 2 ? p.a * (1 - f) : a
+    if (this.ps.length || this.geoMesh.visible || this.lightMesh.visible) {
+      let put0 = 0, put1 = 0
+      const p0 = this.geoAt[0].array as Float32Array, q0 = this.geoAt[1].array as Float32Array, c0 = this.geoAt[2].array as Float32Array
+      const p1 = this.lightAt[0].array as Float32Array, q1 = this.lightAt[1].array as Float32Array, c1 = this.lightAt[2].array as Float32Array
+      for (let i = this.ps.length - 1; i >= 0; i--) {
+        const p = this.ps[i]
+        p.t += dt
+        if (p.t >= p.T) { this.ps[i] = this.ps[this.ps.length - 1]; this.ps.pop(); continue }
+        p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.r += p.dr * dt; p.s = Math.max(0.01, p.s + p.ds * dt)
+        if (p.g && p.vy < 0 && p.y < world.map.stand(p.x, -p.z)) { p.g = 0; p.y = world.map.stand(p.x, -p.z); p.vx = p.vz = 0; p.vy = 0; p.dr = 0 }
+        const f = p.t / p.T, a = p.a * (p.k === 0 ? Math.min(1, (1 - f) * 4) : Math.min(1, f * 6) * (1 - f))
+        if (p.k === 2) {
+          const o = put1++ * 4
+          p1[o] = p.x; p1[o + 1] = p.y; p1[o + 2] = p.z; p1[o + 3] = p.s; q1[o] = p.r; q1[o + 1] = p.k; c1[o] = p.c[0]; c1[o + 1] = p.c[1]; c1[o + 2] = p.c[2]; c1[o + 3] = p.a * (1 - f)
+        } else {
+          const o = put0++ * 4
+          p0[o] = p.x; p0[o + 1] = p.y; p0[o + 2] = p.z; p0[o + 3] = p.s; q0[o] = p.r; q0[o + 1] = p.k; c0[o] = p.c[0]; c0[o + 1] = p.c[1]; c0[o + 2] = p.c[2]; c0[o + 3] = a
+        }
+      }
+      this.geo.instanceCount = put0; this.geoMesh.visible = put0 > 0
+      if (put0) for (const a of this.geoAt) { a.clearUpdateRanges(); a.addUpdateRange(0, put0 * 4); a.needsUpdate = true }
+      this.light.instanceCount = put1; this.lightMesh.visible = put1 > 0
+      if (put1) for (const a of this.lightAt) { a.clearUpdateRanges(); a.addUpdateRange(0, put1 * 4); a.needsUpdate = true }
     }
-    G2.forEach((g, l) => { g.instanceCount = put[l]; for (const a of at[l]) { a.clearUpdateRanges(); if (put[l]) { a.addUpdateRange(0, put[l] * 4); a.needsUpdate = true } } })
     // arrows and stones in the air
-    this.shots.clear()
-    for (let i = this.ruins.length - 1; i >= 0; i--) {
-      const ruin = this.ruins[i], b = ruin.b
-      ruin.t += dt / .82
-      if (ruin.t >= 1) { this.ruins.splice(i, 1); continue }
-      const drop = ruin.height * ruin.t * ruin.t
-      this.shots.get(b.model, this.models.level(b.model, 130)).add(b.x, b.z - drop, -b.y, b.yaw, 1, b.team === ME.team ? 0 : 1, 1, 0)
+    if (this.ruins.length || world.shots.length || this.hadShots) {
+      this.shots.clear()
+      for (let i = this.ruins.length - 1; i >= 0; i--) {
+        const ruin = this.ruins[i], b = ruin.b
+        ruin.t += dt / .82
+        if (ruin.t >= 1) { this.ruins.splice(i, 1); continue }
+        const drop = ruin.height * ruin.t * ruin.t
+        this.shots.get(b.model, this.models.level(b.model, 130)).add(b.x, b.z - drop, -b.y, b.yaw, 1, b.team === ME.team ? 0 : 1, 1, 0)
+      }
+      for (const s of world.shots) {
+        const t = Math.min(1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
+        const x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
+        if (!world.sight[ME.team][world.seeCell(x, y)]) continue
+        const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
+        if (s.kind === 'arrow') {
+          const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
+          this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch)
+        } else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 18 * this.amount) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
+      }
+      this.shots.done()
+      this.hadShots = this.ruins.length > 0 || world.shots.length > 0
     }
-    for (const s of world.shots) {
-      const t = Math.min(1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
-      const x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
-      if (!world.sight[ME.team][world.seeCell(x, y)]) continue
-      const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
-      if (s.kind === 'arrow') {
-        const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
-        this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch)
-      } else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 18 * this.amount) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
+    if (this.arcs.length || this.arcMesh.visible) {
+      let n = 0
+      const A = this.arcA, B = this.arcB
+      for (let i = this.arcs.length - 1; i >= 0; i--) { const a = this.arcs[i]; a.t += dt / 0.24; if (a.t >= 1) { this.arcs.splice(i, 1); continue } A.setXYZW(n, a.x, a.y, a.z, a.yaw); B.setXYZW(n++, a.t, a.gold, a.r, 0) }
+      this.arc.instanceCount = n; this.arcMesh.visible = n > 0
+      if (n) { A.clearUpdateRanges(); A.addUpdateRange(0, n * 4); A.needsUpdate = true; B.clearUpdateRanges(); B.addUpdateRange(0, n * 4); B.needsUpdate = true }
     }
-    this.shots.done()
-    let n = 0
-    const A = this.arc.getAttribute('iA') as THREE.InstancedBufferAttribute, B = this.arc.getAttribute('iB') as THREE.InstancedBufferAttribute
-    for (let i = this.arcs.length - 1; i >= 0; i--) { const a = this.arcs[i]; a.t += dt / 0.24; if (a.t >= 1) { this.arcs.splice(i, 1); continue } A.setXYZW(n, a.x, a.y, a.z, a.yaw); B.setXYZW(n++, a.t, a.gold, a.r, 0) }
-    this.arc.instanceCount = n; A.needsUpdate = B.needsUpdate = n > 0
   }
 }

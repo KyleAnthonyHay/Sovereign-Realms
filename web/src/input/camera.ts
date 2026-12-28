@@ -13,6 +13,8 @@ export class Eye {
   /** over the shoulder: where he looks */
   hero = false; hyaw = 0; hpitch = 0.16; private hd = 4.6; private blend = 0; shake = 0
   private was = new THREE.Vector3(); private wasQ = new THREE.Quaternion()
+  private _p = new THREE.Vector3(); private _q = new THREE.Quaternion(); private _m = new THREE.Matrix4()
+  private _aim = new THREE.Vector3(); private _up = new THREE.Vector3(0, 1, 0); private _ndc = new THREE.Vector2()
   static MIN = 16; static MAX = 330
   constructor(map: GameMap) { this.map = map }
 
@@ -34,7 +36,7 @@ export class Eye {
   update(dt: number, aspect: number, who: { x: number; y: number; z: number } | null) {
     const cam = this.cam, k = 1 - Math.exp(-dt * 13)
     if (cam.aspect !== aspect) { cam.aspect = aspect; cam.updateProjectionMatrix() }
-    const p = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4()
+    const p = this._p, q = this._q, m = this._m, aim = this._aim, up = this._up
     if (this.hero && who) {
       const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(this.hpitch), sp = Math.sin(this.hpitch)
       // a pivot at his right shoulder; the camera slides in along its arm where rock or wall stands in the way
@@ -52,7 +54,7 @@ export class Eye {
       const x = px - cy * cp * this.hd, y = py - sy * cp * this.hd, z = pz + sp * this.hd
       const centre = 1 - Math.min(1, this.hd / 1.15)
       p.set(x - sy * .62 * centre, z, -y - cy * .62 * centre)
-      m.lookAt(p, new THREE.Vector3(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp)), new THREE.Vector3(0, 1, 0))
+      m.lookAt(p, aim.set(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp)), up)
       q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {
@@ -76,7 +78,7 @@ export class Eye {
       let z = this.gz + Math.sin(this.pitch) * this.dist
       z = Math.max(z, this.map.stand(x, y) + 5)
       p.set(x, z, -y)
-      m.lookAt(p, new THREE.Vector3(this.x, this.gz, -this.y), new THREE.Vector3(0, 1, 0)); q.setFromRotationMatrix(m)
+      m.lookAt(p, aim.set(this.x, this.gz, -this.y), up); q.setFromRotationMatrix(m)
       this.focus.set(this.x, this.gz, -this.y)
     }
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + dt / 0.55); const b = this.blend * this.blend * (3 - 2 * this.blend); cam.position.lerpVectors(this.was, p, b); cam.quaternion.slerpQuaternions(this.wasQ, q, b) } else { cam.position.copy(p); cam.quaternion.copy(q) }
@@ -88,7 +90,7 @@ export class Eye {
   private ray = new THREE.Raycaster()
   /** the ground under a point of the screen (-1..1), map axes */
   pick(nx: number, ny: number): { x: number; y: number; z: number } | null {
-    this.ray.setFromCamera(new THREE.Vector2(nx, ny), this.cam)
+    this.ray.setFromCamera(this._ndc.set(nx, ny), this.cam)
     const o = this.ray.ray.origin, d = this.ray.ray.direction
     if (d.y > -0.002 && o.y > 180) return null
     let t = 0, last = 0

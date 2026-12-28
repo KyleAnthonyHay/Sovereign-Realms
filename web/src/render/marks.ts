@@ -12,6 +12,7 @@ void main(){ float d = length(vU), w = vK.y, a; float aa = fwidth(d) * 1.2;
   a *= vC.a; if (a < .01) discard; gl_FragColor = vec4(vC.rgb, a); }`
 export class Marks {
   private geo = new THREE.InstancedBufferGeometry()
+  private mesh: THREE.Mesh
   private n = 0
   private P: THREE.InstancedBufferAttribute; private C: THREE.InstancedBufferAttribute; private S: THREE.InstancedBufferAttribute
   private map: GameMap
@@ -19,8 +20,8 @@ export class Marks {
     this.map = map
     this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3)); this.geo.setIndex([0, 2, 1, 0, 3, 2])
     const mk = (k: string) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(k, a); return a }
-    this.P = mk('iP'); this.C = mk('iC'); this.S = mk('iS')
-    const m = new THREE.Mesh(this.geo, material(VS, FS, { transparent: true, depthWrite: false, side: THREE.DoubleSide }).main); m.frustumCulled = false; m.renderOrder = 15; scene.add(m)
+    this.P = mk('iP'); this.C = mk('iC'); this.S = mk('iS'); this.geo.instanceCount = 0
+    this.mesh = new THREE.Mesh(this.geo, material(VS, FS, { transparent: true, depthWrite: false, side: THREE.DoubleSide }).main); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 15; scene.add(this.mesh)
   }
   clear() { this.n = 0 }
   ring(x: number, y: number, z: number, r: number, c: [number, number, number], a = 0.95, kind = 0, w = 0.14) {
@@ -28,5 +29,9 @@ export class Marks {
     const m = this.map, e = Math.max(0.5, r * 0.7), dx = (m.stand(x + e, y) - m.stand(x - e, y)) / (2 * e), dy = (m.stand(x, y + e) - m.stand(x, y - e)) / (2 * e), k = (v: number) => (Math.abs(v) > 0.8 ? 0 : v)
     this.P.setXYZW(this.n, x, z, -y, r); this.C.setXYZW(this.n, c[0], c[1], c[2], a); this.S.setXYZW(this.n++, k(dx), -k(dy), kind, w)
   }
-  done() { this.geo.instanceCount = this.n; for (const a of [this.P, this.C, this.S]) { a.clearUpdateRanges(); if (this.n) { a.addUpdateRange(0, this.n * 4); a.needsUpdate = true } } }
+  done() {
+    this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0
+    if (!this.n) return
+    for (const a of [this.P, this.C, this.S]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 4); a.needsUpdate = true }
+  }
 }

@@ -7,7 +7,7 @@ import { BUILDINGS } from '../core/rules.ts'
 import type { World } from '../sim/world.ts'
 import { Fx } from './fx.ts'
 import { Batches } from './models.ts'
-import type { Marks } from './marks.ts'
+import { Marks } from './marks.ts'
 import { Rocks } from './rocks.ts'
 import { Scenery } from './scenery.ts'
 import { G, material, noiseTexture, setSoft } from './shade.ts'
@@ -83,6 +83,12 @@ export class View {
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving)
     this.fx = new Fx(a.models, this.scene)
+    this.marks = new Marks(this.scene, a.map)
+    // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
+    const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
+    for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['P_Arrow', 'plain']] as const) {
+      if (a.models.index[n]) { warmBatch.get(n, a.models.index[n].lods.length - 1, k); if (k !== 'ghost') warmDepth.get(n, a.models.index[n].lods.length - 1, k) }
+    }
     const sky = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material(SKY_VS, SKY_FS, { side: THREE.BackSide, depthWrite: false }).main); sky.frustumCulled = false; sky.renderOrder = 10; this.scene.add(sky)
     this.scene.matrixWorldAutoUpdate = false
     const n = Math.round((a.map.half * 2) / 2)
@@ -207,6 +213,22 @@ export class View {
       if (!b.done && b.workers && Math.random() < dt * 5) { const r = BUILDINGS[b.kind]; at(r.w[0] + Math.random() * (r.w[1] - r.w[0]), Math.max(0.4, b.built * r.h), r.d[0] + Math.random() * (r.d[1] - r.d[0]), (x, y, z) => this.fx.dust(x, y, z, 2, 0.8)) }
     }
   }
+  /** precompile every shader program during loading so first-seen objects never hitch */
+  warm(cam: THREE.Camera) {
+    const toggle = (sc: THREE.Scene, on: boolean, prev: Map<THREE.Object3D, boolean>) => {
+      sc.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          if (on) { prev.set(o, o.visible); o.visible = true }
+          else { const v = prev.get(o); if (v !== undefined) o.visible = v }
+        }
+      })
+    }
+    const p1 = new Map<THREE.Object3D, boolean>(), p2 = new Map<THREE.Object3D, boolean>(), p3 = new Map<THREE.Object3D, boolean>()
+    toggle(this.scene, true, p1); this.gl.compile(this.scene, cam); toggle(this.scene, false, p1)
+    toggle(this.shadows.still, true, p2); this.gl.compile(this.shadows.still, this.shadows.a.cam); toggle(this.shadows.still, false, p2)
+    toggle(this.shadows.moving, true, p3); this.gl.compile(this.shadows.moving, this.shadows.b.cam); toggle(this.shadows.moving, false, p3)
+  }
+
   /** a new battle on the same land */
   fresh(world: World) { this.fx.clear(); this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
