@@ -67,7 +67,9 @@ async function begin() {
   const rest = () => { ME.team = 0; G.uSightOn.value = 0; view.fresh(still); view.marks?.clear(); view.marks?.done(); idle.angle = 1; idle.go(20, 120, true, 485); over.getContext('2d')!.clearRect(0, 0, over.width, over.height) }
 
   // ------------------------------------------------------------ sheets
-  const open = (e: HTMLElement | null) => { sheet?.remove(); sheet = e; if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
+  /** the pause menu or its settings are up: draws them again */
+  let redo: (() => void) | null = null
+  const open = (e: HTMLElement | null) => { redo = null; sheet?.remove(); sheet = e; if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
   const big = (t: string, f: () => void, cls = '') => h('button.big' + cls, { onclick: () => { sound.play('click', 0.6); f() } }, t)
   const seg = <T,>(all: readonly (readonly [T, string])[], now: T, on: (v: T) => void, off = false) => { const e = h('div.seg'); const draw = (v: T) => e.replaceChildren(...all.map(([k, t]) => h('button' + (k === v ? '.on' : ''), { disabled: off, onclick: () => { draw(k); on(k); sound.play('click', 0.5) } }, t))); draw(now); return e }
   const veil = (kids: (Node | null)[], clear = false) => h('div.veil' + (clear ? '.clear' : ''), null, ...kids)
@@ -76,10 +78,11 @@ async function begin() {
   const title = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p', null, 'Raise a castle, lead an army, and take the island.'), h('div.menu', null, battles[0] ? big('Continue', () => resume(battles[0]), '.go') : null, big('Play', solo, battles[0] ? '' : '.go'), battles.length ? big('Saved battles', shelf) : null, big('Multiplayer', () => many()), big('Controls', () => keys(title)), big('Settings', () => options(title))))], true)) }
   // ------------------------------------------------------------ kept battles
   let battles: Kept[] = []
+  const QUICK = 'quick'
   const look = async () => { battles = await keptBattles() }
-  const put = async (id: string) => { const k = game?.kept(id); if (!k) return false; try { await keep(k); await look(); const old = battles.filter((b) => b.id !== AUTO).slice(MANY); for (const b of old) await drop(b.id); return true } catch { return false } }
+  const put = async (id: string) => { const k = game?.kept(id); if (!k) return false; try { await keep(k); await look(); const old = battles.filter((b) => b.id !== AUTO && b.id !== QUICK).slice(MANY); for (const b of old) await drop(b.id); return true } catch { return false } }
   const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString() }
-  const shelf = () => open(veil([h('div.sheet.panel', null, h('h2', null, 'Saved battles'), ...battles.map((b) => h('div.kept', null, h('div', null, h('b', null, `${a.map.meta.name}, ${DIFFICULTY[b.setup.difficulty]}`), h('small', null, `${b.about}  ·  ${b.id === AUTO ? 'kept by itself, ' : ''}${ago(b.at)}`)), big('Play', () => resume(b)), big('Delete', () => { void drop(b.id).then(look).then(() => (battles.length ? shelf() : title())) }))), battles.length ? null : h('p.soft', null, 'None yet.'), h('div.foot', null, big('Back', title)))]))
+  const shelf = () => open(veil([h('div.sheet.panel', null, h('h2', null, 'Saved battles'), ...battles.map((b) => h('div.kept', null, h('div', null, h('b', null, `${a.map.meta.name}, ${DIFFICULTY[b.setup.difficulty]}`), h('small', null, `${b.about}  ·  ${b.id === AUTO ? 'kept by itself, ' : b.id === QUICK ? 'kept with F5, ' : ''}${ago(b.at)}`)), big('Play', () => resume(b)), big('Delete', () => { void drop(b.id).then(look).then(() => (battles.length ? shelf() : title())) }))), battles.length ? null : h('p.soft', null, 'None yet.'), h('div.foot', null, big('Back', title)))]))
   const resume = async (b: Kept) => {
     if (!hasty) { run.show(); await breath() }
     start(b.setup, null, b)
@@ -125,12 +128,36 @@ async function begin() {
   const keys = (back: () => void) => {
     const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
     open(veil([h('div.sheet.panel', { style: 'width:min(860px,94vw);max-height:92vh;overflow:auto' }, h('h2', null, 'Controls'), h('div.keys', null,
-      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther'], ['Q  E / middle drag', 'Turn'], ['N', 'North up'], ['Space', 'To the chosen'], ['J', 'Last alert'], ['C', 'Castle'], ['F6', 'Hide the panels'], ['F10', 'DEV tools (alone)']),
-      ...L('Troops', ['Click / drag', 'Choose'], ['Double-click', 'All of a kind'], ['Right-click', 'Go, attack, mend, claim, ride, follow'], ['Right-drag', 'Go and face that way'], ['Alt + right-click', 'At a walk'], ['Shift', 'After the last order'], ['Ctrl + right-click', 'Shoot at the ground'], ['A', 'Attack-move'], ['S', 'Stop'], ['P, points, Enter', 'Patrol'], ['V, click', 'Guard'], ['F', 'Next formation'], ['M', 'March together'], ['G', 'Stance'], ['O', 'Spy: roam'], ['Z', 'Dismount, or find the Lion'], ['K', 'Dismiss'], ['Shift + 1 to 6', 'Join a platoon'], ['1 to 6', 'Choose it, twice to look'], ['Ctrl + A', 'Whole army']),
-      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building'], ['U', 'Raise the chosen building'], ['H', 'Next free Builder'], ['Shift + 1 to 6', 'A yard: its recruits join'], ['Right-click', 'A yard: rally point. A catapult tower: aim']),
-      ...L('Play one yourself', ['Tab / Enter', 'In and out'], ['V', 'First person'], ['WASD, Shift', 'Walk, run'], ['Space', 'Jump'], ['Click', 'Strike'], ['Right-hold', 'Archers: draw, let go to shoot'], ['Click', 'Spy: spyglass'], ['Space twice', 'Spy: up a tree'], ['F', 'Sheathe, draw'], ['C', 'Follow me'], ['R', 'Command: click chooses, right-click orders']),
-      ...L('Lion and horses', ['Shift', 'Mount, dismount'], ['Space', 'Jump; the Lion: hold to flap'], ['Shift in the air', 'Dive'], ['Click', 'The Lion pounces'], ['Right-click', 'The rider strikes'])), h('div.foot', null, big('Done', back, '.go')))]))
+      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther; past the end: into a hero and out'], ['Q  E / right or middle drag', 'Turn'], ['R', 'North up'], ['V', 'First person (no troops chosen)'], ['N', 'Postcard'], ['Space', 'To the chosen'], ['.', 'Next free Builder'], [',', 'Last alert'], ['C', 'Castle'], ['F6', 'Hide the panels'], ['F10', 'DEV tools (alone)']),
+      ...L('Troops', ['Click / drag', 'Choose'], ['Alt + click', 'All of a kind in view'], ['Shift + click', 'Add, take out'], ['Right-click', 'Go, attack, mend, claim, ride, follow'], ['Right-drag', 'Go and face that way'], ['Alt + right-click', 'At a walk'], ['Shift', 'After the last order'], ['Ctrl + right-click', 'Shoot at the ground'], ['A', 'Attack-move'], ['S', 'Stop'], ['P, points, Enter', 'Patrol'], ['V, click', 'Guard'], ['F', 'Next formation'], ['M', 'March together'], ['G', 'Stance'], ['O', 'Spy: roam'], ['Z', 'Dismount, or find the Lion'], ['K', 'Dismiss'], ['Shift + 1 to 6', 'Join a platoon'], ['1 to 6', 'Choose it, twice to look'], ['Ctrl + A', 'Whole army']),
+      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building'], ['U', 'Raise the chosen building'], ['Shift + 1 to 6', 'A yard: its recruits join'], ['Right-click', 'A yard: rally point. A catapult tower: aim']),
+      ...L('Play one yourself', ['Tab / Enter / double-click', 'In and out'], ['J', 'The other hero'], ['V', 'First person'], ['WASD, Shift', 'Walk, run (or press the way twice)'], ['Space', 'Jump'], ['Click', 'Strike: three cuts, one after the other'], ['Hold right', 'Bow: draw, let go to shoot'], ['Click, drawing', 'Bow: hold it drawn, again: let down'], ['Hold left', 'Spy: spyglass'], ['Space twice', 'Spy: up a tree'], ['F', 'Draw or sheathe the sword'], ['Wheel / hold middle', 'Zoom'], ['C', 'Follow me'], ['Alt', 'The pointer, for the panels'], ['Right-click', 'At the altar: pray']),
+      ...L('Command mode', ['R', 'On and off: clicks at the crosshair command'], ['Click', 'Choose (Shift: more, twice: play)'], ['Right-click', 'Attack, go there, follow, guard (twice: at a run)'], ['Shift + right-click', 'One after the other'], ['P, points, Enter', 'Patrol'], ['Esc', 'Let the chosen go']),
+      ...L('Lion and horses', ['Shift / Z', 'Mount, dismount'], ['Space', 'Jump; the Lion: hold to flap'], ['Shift in the air', 'Dive'], ['Click', 'The Lion pounces'], ['Right-click', 'The rider strikes']),
+      ...L('The game', ['Esc / P', 'Pause (P: nobody chosen)'], ['F5 / F9', 'Save quickly, go back to it'], ['V  L  I  U  X', 'Paused: camera angle, look speed, invert look, music, leave'], ['F1', 'This list'])), h('div.foot', null, big('Done', back, '.go')))]))
   }
+  let quits: () => void = () => {}
+  /** the letters of the pause menu (and of its settings), and Enter for the button that goes on; F5 keeps the battle, F9 goes back to it */
+  const menuKey = (e: KeyboardEvent) => {
+    const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range', c = e.code
+    if (e.ctrlKey || e.metaKey || e.repeat || typing) return
+    if ((c === 'Enter' || c === 'NumpadEnter') && sheet && !sheet.querySelector('.title') && !(room && !game)) { const at = document.activeElement, go = [...sheet.querySelectorAll<HTMLButtonElement>('button.big.go')].pop(); if (go && !(at instanceof HTMLButtonElement && sheet.contains(at) && at !== go)) { e.preventDefault(); e.stopImmediatePropagation(); go.click() } return }
+    if ((c === 'F5' || c === 'F9') && game && !room) {
+      e.preventDefault(); const g = game
+      if (c === 'F5') void put(QUICK).then((ok) => { g.note(ok ? 'Battle saved (F9 goes back to it)' : 'The battle cannot be saved now', ok ? 27 : 31, !ok); sound.play(ok ? 'click' : 'error', 0.5) })
+      else { const b = battles.find((k) => k.id === QUICK); if (b) { void resume(b) } else { g.note('No quick save yet (F5)', 31, true); sound.play('error', 0.5) } }
+      return
+    }
+    if (!game?.paused || !sheet || !redo) return
+    const more = set as Settings & { music?: number }, again = redo
+    if (c === 'KeyV') set.angle = ((set.angle + 1) % 3) as Angle
+    else if (c === 'KeyL') { const n = Math.round(set.look * 4) / 4 + 0.25; set.look = n > 1.501 ? 0.25 : n }
+    else if (c === 'KeyI') set.invert = ((set.invert + 1) % 4) as typeof set.invert
+    else if (c === 'KeyU' && more.music !== undefined) { const n = Math.round(more.music * 4) / 4 + 0.25; more.music = n > 1.001 ? 0 : n }
+    else if (c === 'KeyX') { e.stopImmediatePropagation(); quits(); return } else return
+    e.preventDefault(); e.stopImmediatePropagation(); sound.play('click', 0.5); save(); again()
+  }
+  addEventListener('keydown', menuKey, true)
   const pause = (by = '') => {
     const g = game
     if (!g) return
@@ -142,7 +169,8 @@ async function begin() {
     const keepIt = () => { const b = big('Save battle', () => { void put(`${Date.now()}`).then((ok) => { b.textContent = ok ? 'Saved' : 'Could not be saved' }) }); return b }
     void put(AUTO)
     const give = big(room ? 'Give up' : 'Leave (it is kept)', () => { if (!sure) { sure = true; give.textContent = 'Really? Click again'; return } if (room) { ask(false); g.do({ c: 'yield' }) } else void leave() })
-    open(veil([h('div.sheet.panel', { style: 'width:340px' }, h('h2', null, 'Paused'), by && room ? h('p.soft', { style: 'margin-bottom:12px' }, `by ${by}`) : null, h('div.menu', { style: 'width:100%' }, big('Resume', () => ask(false), '.go'), room || g.world.over >= 0 ? null : keepIt(), big('Controls', () => keys(again)), big('Settings', () => options(again)), give))]))
+    open(veil([h('div.sheet.panel', { style: 'width:340px' }, h('h2', null, 'Paused'), by && room ? h('p.soft', { style: 'margin-bottom:12px' }, `by ${by}`) : null, h('div.menu', { style: 'width:100%' }, big('Resume', () => ask(false), '.go'), room || g.world.over >= 0 ? null : keepIt(), big('Controls', () => keys(again)), big('Settings', () => { const o = () => { options(again); redo = o }; o() }), give), h('p.soft', { style: 'margin-top:12px;font-size:12.5px;line-height:1.7' }, ...['V   Camera: ' + ANGLES[set.angle], `L   Look speed: ${Math.round(set.look * 100)}%`, 'I   Invert look: ' + INVERT[set.invert], 'X   ' + (room ? 'Give up' : 'Leave')].flatMap((t) => [t, h('br')])))]))
+    redo = again; quits = () => give.click()
   }
   const ended = (won: boolean) => {
     if (!room) void drop(AUTO).then(look)
