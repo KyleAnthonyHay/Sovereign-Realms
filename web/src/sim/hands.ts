@@ -3,8 +3,8 @@
 import { atan2, cos, hyp, sin } from '../core/det.ts'
 import type { UnitKind } from '../core/rules.ts'
 import { DT, drawOf, turn, type Building, type Shot, type Unit, type World } from './world.ts'
-import { BUILDINGS } from '../core/rules.ts'
 import { DUMMY, dummiesOf } from './dummies.ts'
+import { GROUND } from './line.ts'
 
 /** the three cuts, one after the other: how long, when the blow lands, from when the next may follow on (shares of it) */
 export const CUTS = [{ T: 0.46, hit: 0.445, chain: 0.8 }, { T: 0.46, hit: 0.445, chain: 0.8 }, { T: 0.72, hit: 0.42, chain: 0.62 }] as const
@@ -30,7 +30,11 @@ export interface Hand {
   face: number; wait: boolean; hop: number
   /** how strongly the bow was drawn when he let go; how many of his blows have landed */
   pull: number; hits: number
+  /** a short click: the whole draw takes seven tenths of its time */
+  quick?: boolean
 }
+/** let go within so many seconds of the hand's way to the quiver; how long the draw then takes (VLArcherCombat.cpp, QuickScale) */
+const TAP = 0.12, QUICK = 0.7
 
 export class Hands {
   private w: World
@@ -113,7 +117,7 @@ export class Hands {
     if (best) { this.of(u).hits++; w.hurt(best, r.dmg, u.team, u.id); w.emit({ e: 'hit', x: best.x, y: best.y, z: best.z + 1.1 }); return }
     let wall: Building | null = null; bd = WALL
     for (const b of w.buildings) { if (b.team === u.team || b.kind === 'mine' && !b.known[u.team]) continue; const d = w.gapTo(b, u.x, u.y); if (d < bd && (d < 0.4 || w.gapTo(b, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { bd = d; wall = b } }
-    if (wall) { this.of(u).hits++; const c = w.nearCorner(wall, u.x, u.y, 3.3); if (c >= 0) { w.hurtCorner(wall, c, r.dmg); w.touched(wall, u.id) } else w.hurtBuilding(wall, r.dmg, u.team, u.id); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return }
+    if (wall) { this.of(u).hits++; const c = w.cornerBy(wall, u.x, u.y); if (c >= 0) { w.hurtCorner(wall, c, r.dmg); w.touched(wall, u.id) } else w.hurtBuilding(wall, r.dmg, u.team, u.id); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return }
     if (u.rider) return
     for (const s of w.ships) if (s.team !== u.team && !s.dead) { const d = w.fleet.dist(s, u.x, u.y); if (d < HULL && (d < 0.4 || w.fleet.dist(s, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { w.fleet.hurt(s, r.dmg, u.team); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return } }
   }
@@ -129,11 +133,13 @@ export class Hands {
     u.was = +c.hit + 2 * +c.alt
     if (u.bow === 4 && u.swing < 0 && !c.alt) u.bow = 0
     if (u.swing < 0 && u.bow !== 4) {
-      if (c.alt && !h.wait && u.cool <= 0) { u.bow = 1; u.swing = 0; u.struck = false; h.pull = 1 }
+      if (c.alt && !h.wait && u.cool <= 0) { u.bow = 1; u.swing = 0; u.struck = h.quick = false; h.pull = 1 }
       else if (hit && u.cool <= 0) { u.bow = 5; u.swing = 0; u.struck = false; w.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1, id: u.id }) } else { u.bow = 0; return false }
     }
     if (u.swing < 0) return false
-    u.aimYaw = this.bearing(u); u.swing += DT
+    // (seen before this step is added: the button is up again before the hand has got to the quiver)
+    if (u.bow === 1 && !c.alt && !u.struck && u.swing < TAP) h.quick = true
+    u.aimYaw = this.bearing(u); u.swing += h.quick && u.bow < 3 && !u.struck ? DT / QUICK : DT
     if (u.bow === 5) {
       const T = big ? 0.65 : 0.42
       if (!u.struck && u.swing >= T * 0.45) {
@@ -175,7 +181,7 @@ export class Hands {
     const w = this.w, a = Math.max(0, s.t - DT) / s.T, b = s.t / s.T
     const at = (f: number, i: 0 | 1 | 2) => i === 0 ? s.x0 + (s.x1 - s.x0) * f : i === 1 ? s.y0 + (s.y1 - s.y0) * f : s.z0 + (s.z1 - s.z0) * f + s.arc * 4 * f * (1 - f)
     const ax = at(a, 0), ay = at(a, 1), az = at(a, 2), bx = at(b, 0), by = at(b, 1), bz = at(b, 2), dx = bx - ax, dy = by - ay, dz = bz - az, L = hyp(dx, dy, dz)
-    let far = 1, foe: Unit | null = null, wall: Building | null = null, hull = 0
+    let far = 1, foe: Unit | null = null, hull = 0
     // a foe's body the way passes through
     const men = w.around((ax + bx) / 2, (ay + by) / 2, L / 2 + 1.2, 1 - s.team)
     if (w.ships.length) for (const e of w.units) if (e.rider && !e.dead && e.team !== s.team) men.push(e)
@@ -186,39 +192,33 @@ export class Hands {
       if (f < far && hyp(ax + dx * f - e.x, ay + dy * f - e.y) <= R && h > z - 0.1 && h < z + (e.r.mount ? 1.75 : 1.95)) { far = f; foe = e }
     }
     // the ground, the walls, the hulls and the trunks, a step at a time
-    const n = Math.max(1, Math.ceil(L / 0.3)), mx = (ax + bx) / 2, my = (ay + by) / 2
-    const near = w.buildings.filter((q) => q.kind !== 'mine' && w.gapTo(q, mx, my) <= L / 2 && w.gapTo(q, s.x0, s.y0) > 0), hulls = w.ships.filter((q) => !q.dead && q.id !== w.unit(s.from)?.rider?.ship && w.fleet.dist(q, mx, my) <= L / 2 + 0.5)
-    const T = w.trees, C = w.crowns, trunks: number[] = []
-    for (let i = 0; i < w.treeUp.length; i++) if (w.treeUp[i] && Math.abs(T[i * 3] - mx) < L / 2 + 1.5 && Math.abs(T[i * 3 + 1] - my) < L / 2 + 1.5 && C.length) trunks.push(i)
+    const n = Math.max(1, Math.ceil(L / 0.3)), mx = (ax + bx) / 2, my = (ay + by) / 2, G = w.lines, C = w.map
+    G.along(ax, ay, bx, by)
+    const hulls = w.ships.filter((q) => !q.dead && q.id !== w.unit(s.from)?.rider?.ship && w.fleet.dist(q, mx, my) <= L / 2 + 0.5)
     // (a practice dummy in a yard: the arrow sticks in it)
-    const posts: number[] = []; let post = false
+    const posts: number[] = []; let post = false, what = 0, wet = false
     for (const q of w.buildings) if (q.done && Math.abs(q.cx - mx) < L / 2 + 14 && Math.abs(q.cy - my) < L / 2 + 14) { const at = dummiesOf(q); for (let k = 0; k < at.length; k += 2) posts.push(at[k], at[k + 1], w.map.stand(at[k], at[k + 1])) }
     for (let i = 1; i <= n && i / n < far; i++) {
       const f = i / n, x = ax + dx * f, y = ay + dy * f, z = az + dz * f
       for (let k = 0; k < posts.length; k += 3) if (z > posts[k + 2] && z < posts[k + 2] + DUMMY.h && hyp(posts[k] - x, posts[k + 1] - y) < DUMMY.r) post = true
       if (post) { far = f; foe = null; break }
-      if (z <= Math.max(0, w.map.stand(x, y))) { far = f; foe = null; break }
-      wall = near.find((q) => z < q.z + (q.kind === 'farm' ? 0.8 : BUILDINGS[q.kind].h) * Math.max(0.15, q.built) && w.gapTo(q, x, y) <= 0) ?? null
-      if (wall) { far = f; foe = null; break }
+      if (z < C.water(x, y) && C.water(x, y) > C.stand(x, y)) { wet = true; far = f; foe = null; break }
+      what = G.at(x, y, z)
+      if (!what && z <= Math.max(0, C.stand(x, y))) what = GROUND
+      if (what) { far = f; foe = null; break }
       const boat = hulls.find((q) => z < 2.6 && w.fleet.dist(q, x, y) <= 0)
       if (boat) { far = f; foe = null; hull = boat.id; break }
-      if (trunks.some((q) => hyp(T[q * 3] - x, T[q * 3 + 1] - y) < Math.min(0.5, T[q * 3 + 2]) && z < w.map.ground(T[q * 3], T[q * 3 + 1]) + C[q * 2] * 0.7)) { far = f; foe = null; break }
     }
+    const man = G.guardOn(s.team, ax, ay, az, dx, dy, dz)
+    if (man && man.f <= far) { G.hitGuard(s, man.b, man.i, ax + dx * man.f, ay + dy * man.f, az + dz * man.f); return true }
     const x = ax + dx * far, y = ay + dy * far, z = az + dz * far
     if (post) { w.emit({ e: 'arrowWood', x, y, z, kind: 'dummy', id: s.from }); return true }
     if (foe) { w.hurt(foe, s.dmg, s.team, s.from, true); w.emit({ e: 'arrowHit', x, y, z }); return true }
-    if (wall) {
-      if (wall.team !== s.team) {
-        const c = wall.kind === 'castle' ? w.nearCorner(wall, x, y, 3.3) : -1
-        if (c >= 0) { w.hurtCorner(wall, c, s.dmg * s.vsB); w.touched(wall, s.from) }
-        else if (wall.guards.length && z > wall.z + BUILDINGS.tower.muzzle! - 1.5) { const g = wall.guards[wall.guards.length - 1]; g.hp -= s.dmg; if (g.hp <= 0) wall.guards.pop(); w.touched(wall, s.from) }
-        else w.hurtBuilding(wall, s.dmg * s.vsB, s.team, s.from)
-      }
-      w.emit({ e: 'arrowWood', x, y, z }); return true
-    }
+    if (what) { G.strike(s, what, x, y, z, atan2(s.z1 - s.z0 + s.arc * 4 * (1 - 2 * b), hyp(s.x1 - s.x0, s.y1 - s.y0))); return true }
+    if (wet) { w.emit({ e: 'splash', x, y, z: C.water(x, y) }); return true }
     const boat = hull ? w.ship(hull) : null
     if (boat && boat.team !== s.team) w.fleet.hurt(boat, s.dmg, s.team)
-    if (far < 1) { w.emit({ e: 'arrowWood', x, y, z }); return true }
+    if (far < 1) { w.emit({ e: 'arrowWood', x, y, z, kind: 'hull' }); return true }
     return s.t > 6 || z < -5
   }
 

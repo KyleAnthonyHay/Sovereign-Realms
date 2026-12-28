@@ -64,7 +64,7 @@ export class Fight {
   }
   private drop(u: Unit) { const e = this.w.unit(u.target); if (e) e.attackers--; u.target = 0; u.self = u.helping = false; u.letGo = this.w.time }
   /** the troop that struck him within so many seconds, if he can be seen */
-  private striker(u: Unit, s: number): Unit | null { if (this.w.time - u.struckAt > s) return null; const e = this.w.unit(u.struckBy); return e && this.w.canGet(u, e) && e.team !== u.team && this.w.sees(u.team, e) ? e : null }
+  private striker(u: Unit, s: number): Unit | null { if (this.w.time - u.struckAt > s) return null; const e = this.w.unit(u.struckBy); return e && this.w.canGet(u, e) && e.team !== u.team && this.w.sees(u.team, e) && !(u.r.ranged && this.w.lines.blind(u, e.id)) ? e : null }
   private house(u: Unit, s: number): Building | null { if (this.w.time - u.shotAt > s) return null; const b = this.w.building(u.shotBy); return b && b.team !== u.team ? b : null }
 
   /** the foe he would go for: the nearest, but those with friends already on them count as farther off */
@@ -76,7 +76,7 @@ export class Fight {
       const dx = e.x - u.x, dy = e.y - u.y
       if (dx > range || dx < -range || dy > range || dy < -range) continue
       const d = Math.sqrt(dx * dx + dy * dy)
-      if (d > (e.kind === 'spy' ? Math.min(range, r.sight * 2.05) * 0.45 : range) || d < r.min || (u.skip === e.id && w.time < u.skipAt)) continue
+      if (d > (e.kind === 'spy' ? Math.min(range, r.sight * 2.05) * 0.45 : range) || d < r.min || (u.skip === e.id && w.time < u.skipAt) || (bow && w.lines.blind(u, e.id))) continue
       const far = r.ranged ? this.reach(u, e) : r.reach
       if (inReach && d > far) continue
       // (one on a ship's deck: the bows, and those free to storm her)
@@ -102,15 +102,12 @@ export class Fight {
       B[i].u = e; B[i].s = s
     }
     if (!n) return null
-    if (bow && n > 1) for (let i = 0; i < n; i++) if (this.line(u, B[i].u)) return B[i].u
+    // (those in her reach she has a clear line to before the rest; one who may not walk takes no other)
+    if (bow) { for (let i = 0; i < n; i++) if (hyp(B[i].u.x - u.x, B[i].u.y - u.y) > this.reach(u, B[i].u) * 1.06 || w.lines.sees(u, B[i].u)) return B[i].u; if (u.stance === 'hold') return null }
     return B[0].u
   }
-  /** does nothing of the ground stand between her bow and him */
-  line(u: Unit, e: Unit) {
-    const m = this.w.map, d = hyp(e.x - u.x, e.y - u.y), n = Math.min(8, Math.ceil(d / 5)), z0 = u.z + 1.4, z1 = e.z + 1
-    for (let i = 1; i < n; i++) { const t = i / n; if (m.ground(u.x + (e.x - u.x) * t, u.y + (e.y - u.y) * t) > z0 + (z1 - z0) * t + 0.1 * d * t * (1 - t)) return false }
-    return true
-  }
+  /** no clear line to him from anywhere she may go: she lets him be */
+  unseen(u: Unit) { if (u.target) this.drop(u) }
   /** a foe's building he would go for */
   private wall(u: Unit, range: number): Building | null {
     const w = this.w, r = u.r
@@ -118,8 +115,9 @@ export class Fight {
     for (const b of w.buildings) {
       if (b.team === u.team || !b.known[u.team]) continue
       const d = w.gapTo(b, u.x, u.y)
-      if (d > range && d > this.reach(u, b) || d < r.min) continue
-      const s = d + (r.siege ? (b.kind === 'tower' || b.kind === 'cattower' ? -5 : b.kind === 'castle' ? 3 : 0) : 0)
+      if (d > range && d > this.reach(u, b) || d < r.min || (r.ranged && !r.siege && w.lines.blind(u, b.id))) continue
+      // (the archers on a tower are troops: a bow takes them before any wall)
+      const s = d - (r.ranged && !r.siege && b.guards.length ? 1000 : 0) + (r.siege ? (b.kind === 'tower' || b.kind === 'cattower' ? -5 : b.kind === 'castle' ? 3 : 0) : 0)
       if (s < bs && this.may(u, b)) { bs = s; best = b }
     }
     return best

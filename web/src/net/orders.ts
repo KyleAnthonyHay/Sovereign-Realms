@@ -150,7 +150,7 @@ const F = new Float64Array(1), I = new Uint32Array(F.buffer)
 export function sum(w: World): number {
   let h = 2166136261
   const f = (x: number) => { F[0] = x; h = Math.imul(h ^ I[0], 16777619); h = Math.imul(h ^ I[1], 16777619) }
-  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); f(u.target); f(u.moveTarget); f(u.platoon); f(u.place); f(u.jump); if (u.aside) f(u.aside.t); if (u.hand) { f(u.hand.cut); f(u.hand.guard); f(u.hand.drawn); f(u.hand.face); f(u.swing) } if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
+  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); f(u.target); f(u.moveTarget); f(u.platoon); f(u.place); f(u.jump); f(u.walks); if (u.spot) f(u.spot.x); if (u.ride) f(u.ride.x); if (u.aside) f(u.aside.t); if (u.hand) { f(u.hand.cut); f(u.hand.guard); f(u.hand.drawn); f(u.hand.face); f(u.swing) } if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
   for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); f(b.yaw); f(b.queue.length); f(b.auto ? 1 : 0); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
   w.command.sum(f); w.platoons.sum(f); w.siege.sum(f)
   for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); f(s.speed); f(s.reload[0]); f(s.reload[1]); for (const i of s.seats) f(i) }

@@ -26,6 +26,8 @@ export const TROOPS: Record<UnitKind, Troop> = {
   horse: T({ name: 'Chestnut Horse', hp: 700, dmg: 0, food: 200, time: 60, walk: 11, run: 11, r: 0.73, mount: true, model: 'U_Horse', portrait: 24, at: 'stable', about: 'Heroes, swordsmen, spearmen and archers ride it at 11 metres a second. It takes the blows meant for its rider, and the rider a fifth less.' }),
   lion: T({ name: 'Lion of Judah', plural: 'Lion of Judah', hp: 1200, dmg: 150, vsBuilding: 0, hitAt: 0.36, reach: 2.75, acquire: 2.75, pop: 0, walk: 11, run: 11, r: 0.73, mount: true, model: 'U_Lion', portrait: 27, about: 'Given to a hero who prays seven minutes at the altar. Runs, leaps, flies on seven wingbeats, dives and pounces.' }),
 }
+/** an archer of a Watch Tower's own, up on its lookout (VLTroop.cpp, MakeTowerGuard): lighter than one trained */
+export const GUARD = { hp: 125, dmg: 40, vsBuilding: 0.5 }
 export const TROOP_KINDS = Object.keys(TROOPS) as UnitKind[]
 
 export interface Level {
