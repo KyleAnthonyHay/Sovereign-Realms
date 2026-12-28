@@ -17,6 +17,8 @@ void main(){
   mat4x3 m = frame(b, int(iB.x)) * (1. - iB.z) + frame(b, int(iB.y)) * iB.z;
   p = m * vec4(p, 1.); n = mat3(m[0], m[1], m[2]) * n;
   float c = cos(iA.w), s = sin(iA.w); p *= iC.x;
+  // A short recoil about the feet, leaving the simulation and foot position alone.
+  p.z -= min(2., max(0., p.y)) * iC.z * .095;
   wP = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iA.xyz;
   wN = vec3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c);
   gl_Position = projectionMatrix * viewMatrix * vec4(wP, 1.);
@@ -35,7 +37,7 @@ void main(){
   vec3 v = normalize(cameraPosition - wP);
   float rim = pow(1. - max(dot(n, v), 0.), 2.6), side = dot(n, normalize(vec3(uSun.x, .25, uSun.z)));
   c = c * L + rim * (.05 + c) * mix(vec3(.3, .5, 1.05), vec3(1.5, 1.02, .5), smoothstep(-.4, .5, side)) * .85;
-  c = c * (1. + vC.z * .9) + vec3(.16, .05, .02) * vC.z;
+  c = c * (1. + vC.z * .54) + vec3(.16, .05, .02) * vC.z;
   gl_FragColor = finish(c, wP);
 }`
 
@@ -113,7 +115,7 @@ export class Troops {
       const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump
       let dy = u.yaw - u.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
       const yaw = u.pyaw + dy * k, [clip, rate] = this.clipOf(u, now)
-      const fade = u.dead ? Math.max(0, (now - u.dead - 9) / 4) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.13)
+      const fade = u.dead ? Math.max(0, (now - u.dead - 9) / 4) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
       put(u, KEYS[u.kind], x, y, z, yaw, clip, rate, Math.min(1, fade), flash, u.id)
       if (u.kind === 'catapult' && !u.dead) {
         // its two men: one behind, one at the crank

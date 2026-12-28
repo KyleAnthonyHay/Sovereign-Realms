@@ -378,7 +378,9 @@ export class Game {
     if (this.bld?.dead) this.bld = null
     if (this.mineAt >= 0) { const b = w.buildings.find((q) => q.mine === this.mineAt); if (b) { this.mineAt = -1; if (b.team === this.team) this.bld = b } }
     const k = this.acc / DT, king = this.hero ? this.lead : null
+    this.eye.blocked = king ? this.view.scenery.cameraObstacles(w, king.x, king.y) : undefined
     this.eye.update(dt, innerWidth / innerHeight, king ? { x: king.px + (king.x - king.px) * k, y: king.py + (king.y - king.py) * k, z: king.pz + (king.z - king.pz) * k + king.jump * 0.7 } : null)
+    this.view.hidden = king && this.eye.close ? king.id : 0
     const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw
     if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverMine = this.hover ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
     if (this.hero) this.hover = null
@@ -405,20 +407,20 @@ export class Game {
     let changed = false
     for (const e of w.events) {
       switch (e.e) {
-        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u) fx.swing(u.x, u.z + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
-        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.6); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
+        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman') fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
+        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.6); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
         case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
         case 'arrowWood': if (see(e.x, e.y)) { S.at('arrowWood', e.x, e.y, 0.35); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
         case 'catapult': S.at('catapult', e.x, e.y, 0.8); break
-        case 'boom': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.7, 1.3); fx.boom(e.x, e.z, -e.y); this.eye.shake = Math.max(this.eye.shake, this.hero ? 1 : 0.3) } break
+        case 'boom': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.7, 1.3); fx.boom(e.x, e.z, -e.y); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
         case 'death': if (see(e.x, e.y)) { S.at('death', e.x, e.y, 0.55); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
         case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 1); fx.collapse(e.x, e.z, -e.y, 7) } break
         case 'hammer': S.at('hammer', e.x, e.y, 0.4); break
         case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); break
         case 'placed': changed = true; { const q = this.wanted; if (q && e.team === this.team && e.b.kind === q.kind && Math.hypot(e.b.x - q.x, e.b.y - q.y) < 0.6) { this.wanted = null; if (!this.sel.length) this.bld = e.b } } break
-        case 'removed': changed = true; break
+        case 'removed': changed = true; if (see(e.b.cx, e.b.cy)) fx.fall(e.b); break
         case 'built': changed = true; if (e.team === this.team) { this.note(`${e.b.name} finished`, 19, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
         case 'levelled': if (e.team === this.team) { this.note(`${e.b.name} is now level ${e.b.level}`, 29, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
         case 'lostBuilding': if (e.team === this.team) this.note(`Your ${e.b.name} is lost!`, 18, true, { x: e.b.cx, y: e.b.cy }); else this.note(`Enemy ${e.b.name} destroyed`, 16, false, { x: e.b.cx, y: e.b.cy }); break

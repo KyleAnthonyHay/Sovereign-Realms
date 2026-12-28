@@ -64,6 +64,65 @@ export class Scenery {
   }
   fell(i: number) { this.down[i] = 1; this.dirty = true }
 
+  // Coarse half-metre surface cells shared by every copy of the same building.
+  // The rectangular build plot also contains open yards, stairs and gates.
+  private shells = new Map<string, { cells: Set<number>; roofs: number[][] }>()
+  private shell(name: string) {
+    const cached = this.shells.get(name)
+    if (cached) return cached
+    const model = this.models.index[name], geo = this.models.geometry(name, model.lods.length - 1)
+    const data = geo.getAttribute('aV').array, indices = geo.index!.array
+    const cells = new Set<number>(), tops = new Map<number, number>()
+    const unit = model.step * 2
+    for (let i = 0; i < indices.length; i += 3) {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity
+      for (let j = i; j < i + 3; j++) {
+        const k = indices[j] * 4
+        const x = Math.floor((data[k] << 16 >> 16) * unit), y = Math.floor((data[k] >> 16) * unit), z = Math.floor((data[k+1] << 16 >> 16) * unit)
+        x0 = Math.min(x0,x); y0 = Math.min(y0,y); z0 = Math.min(z0,z)
+        x1 = Math.max(x1,x); y1 = Math.max(y1,y); z1 = Math.max(z1,z)
+      }
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+        const col = x + 256 * z
+        for (let y = y0; y <= y1; y++) cells.add(col + 65536 * y)
+        if (y1 > (tops.get(col) ?? 4)) tops.set(col, y1)
+      }
+    }
+    const roofs: number[][] = []
+    for (const [col, y] of tops) {
+      const z = Math.round(col / 256)
+      if (y < model.hi[1] * 1.92) roofs.push([(col - z * 256 + .5) / 2, y / 2, (z + .5) / 2])
+    }
+    const shell = { cells, roofs }
+    this.shells.set(name, shell)
+    return shell
+  }
+
+  roof(name: string, fraction: number) {
+    const list = this.shell(name).roofs
+    return list[Math.floor(list.length * fraction)]
+  }
+
+  /** Test only nearby trunks and buildings while tracing the shoulder camera. */
+  cameraObstacles(world: World, x: number, y: number) {
+    const near: number[] = [], t = this.trees
+    for (let i = 0; i < t.length; i += 3) {
+      if (!this.down[i / 3] && Math.abs(x - t[i]) < 8 && Math.abs(y - t[i + 1]) < 8) near.push(i)
+    }
+    const houses = world.buildings.filter(b => b.kind !== 'mine' && b.known[ME.team] && world.gapTo(b, x, y) < 7)
+      .map(b => ({ b, c: Math.cos(b.yaw), s: Math.sin(b.yaw), cells: this.shell(b.model).cells }))
+    return (px: number, py: number, z: number) => {
+      for (const i of near) if (Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + .55) return true
+      for (const { b, c, s, cells } of houses) {
+        const dx = px - b.x, dz = -py + b.y
+        if (!b.done && z > b.z + b.built * BUILDINGS[b.kind].h + .4) continue
+        const col = Math.floor(2 * (dx*c - dz*s)) + Math.floor(2 * (dx*s + dz*c)) * 256 + Math.floor(2 * (z - b.z)) * 65536
+        if (cells.has(col) || cells.has(col-1) || cells.has(col+1) || cells.has(col-256) || cells.has(col+256)) return true
+      }
+      return false
+    }
+  }
+
   /** all the trees up again */
   stand() { this.down.fill(0); this.dirty = true }
 

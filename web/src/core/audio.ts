@@ -8,6 +8,7 @@ export class Sound {
   private loops = new Map<string, GainNode>()
   private last = new Map<string, number>()
   private live = 0
+  private voices = new Map<string, number>()
   vol: Volumes = { master: 0.8, sfx: 0.9, ambience: 0.6 }
   ear = { x: 0, y: 0, span: 60, yaw: 0 }
 
@@ -41,13 +42,16 @@ export class Sound {
 
   play(n: string, v = 1, rate = 1, pan = 0) {
     const c = this.ctx, l = this.bufs.get(n)
-    if (!c || !l || c.state !== 'running' || this.live > 28) return
+    if (!c || !l || c.state !== 'running' || this.live >= 24) return
     const t = c.currentTime, was = this.last.get(n) ?? -9
-    if (t - was < 0.035) return
+    const count = this.voices.get(n) ?? 0
+    const battle = /^(hit|swing|bow|arrow|death|collapse|hammer|catapult)/.test(n)
+    if (t - was < (battle ? .085 : .035) || count >= (battle ? 3 : 5) || (battle && this.live >= 18)) return
+    this.voices.set(n, count + 1)
     this.last.set(n, t)
     const s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner()
-    s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); g.gain.value = v; p.pan.value = Math.max(-0.8, Math.min(0.8, pan))
-    s.connect(g); g.connect(p); p.connect(this.sfx); this.live++; s.onended = () => { this.live--; p.disconnect() }; s.start()
+    s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); g.gain.value = battle ? v / Math.sqrt(1 + count * .65) : v; p.pan.value = Math.max(-0.8, Math.min(0.8, pan))
+    s.connect(g); g.connect(p); p.connect(this.sfx); this.live++; s.onended = () => { this.live--; this.voices.set(n, this.voices.get(n)! - 1); p.disconnect() }; s.start()
   }
   at(n: string, x: number, y: number, v = 1, rate = 1) {
     const e = this.ear, dx = x - e.x, dy = y - e.y, d = Math.hypot(dx, dy), R = 40 + e.span * 0.8

@@ -54,7 +54,7 @@ void main(){
     float a = dot(wP.xz, side);
     float f1 = texture2D(uNoise, vec2(a * .16, wP.y * .022 + t * .34)).g, f2 = texture2D(uNoise, vec2(a * .41 + 3., wP.y * .05 + t * .62)).r;
     foam = smoothstep(.34, .72, f1 * .6 + f2 * .5);
-    c = mix(vec3(.16, .56, .66), vec3(.95, .99, 1.), foam) * (uSunCol * .28 * (.5 + .5 * s) + uSky * .55);
+    c = mix(vec3(.035, .21, .22), vec3(.64, .79, .85), foam) * (uSunCol * .28 * (.5 + .5 * s) + uSky * .55);
   } else {
     // Average quantised bed heights away from the waterline, preserving narrow banks.
     float edge = max(0., wP.y - bed(wP.xz, 0.));
@@ -81,6 +81,7 @@ void main(){
     }
     c = mix(c * (uSunCol * .48 * (.35 + .65 * s) + uSky * .62), vec3(.92, .98, 1.) * (uSunCol * .32 * (.4 + .6 * s) + uSky * .5), foam);
     vec3 v = normalize(cameraPosition - wP);
+    c += vec3(.032,.052,.058) * smoothstep(.58,.89, fine*.52 + w2*.33 + w*.15) * (.4+.6*s);
     c += uSunCol * .45 * s * pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5), 1., (w - .5)))), v), 0.), 80.);
   }
   gl_FragColor = finish(c, wP);

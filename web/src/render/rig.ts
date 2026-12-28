@@ -34,7 +34,7 @@ function pose(kind: string, clip: Clip, t: number): Pose {
   const B = left ? 'R' : 'L', D = left ? 'L' : 'R', sg = left ? -1 : 1
   if (clip === 'dead') {
     const f = ease(t * 1.7), g = ease(t * 2.4 - 0.2)
-    return { ...cape(p, 0.1, 0), root: [-1.5 * f, 0.25 * f, 0], rootAt: [0, 0.2 * f, -0.3 * f], ArmL: [-0.5 * g, 0, 1.1 * g], ArmR: [-0.4 * g, 0, -1.2 * g], LegL: [-0.35 * g, 0, 0.12], LegR: [-0.05, 0, -0.16 * g], ShinL: [0.6 * g, 0, 0], ShinR: [0.2 * g, 0, 0], Head: [0.15 * g, 0.5 * g, 0], Arrow: '-' }
+    return { ...cape(p, 0.1, 0), root: [-1.5 * f, 0.25 * f, 0], rootAt: [0, 0.2 * f + .06 * S(Math.PI * Math.min(1, Math.max(0, (t - .59) * 5))), -0.3 * f], ArmL: [-0.5 * g, 0, 1.1 * g], ArmR: [-0.4 * g, 0, -1.2 * g], LegL: [-0.35 * g, 0, 0.12], LegR: [-0.05, 0, -0.16 * g], ShinL: [0.6 * g, 0, 0], ShinR: [0.2 * g, 0, 0], Head: [0.15 * g, 0.5 * g, 0], Arrow: '-' }
   }
   const base: Pose = { Arrow: '-', Spyglass: kind === 'U_Spy' ? '-' : undefined }
   if (clip === 'idle') {

@@ -1,7 +1,7 @@
 // Dust, sparks, smoke, arrows, stones and the bright arc of a blade. Few and quiet.
 import { ME } from '../core/me.ts'
 import * as THREE from 'three'
-import type { World } from '../sim/world.ts'
+import type { World, Building } from '../sim/world.ts'
 import { Batches, type Models } from './models.ts'
 import { material } from './shade.ts'
 
@@ -21,28 +21,39 @@ void main(){
   float a = vC.a, d = length(vU); vec3 c = vC.rgb;
   if (vK < .5) { if (max(abs(vU.x), abs(vU.y)) > .98) discard; c *= uSunCol * .32 + uSky * .5; }                                           // a chip
   else if (vK < 1.5) { float n = texture2D(uNoise, vU * .16 + wP.xz * .02 + uTime * .02).g; a *= smoothstep(1., .25, d + (n - .5) * .9); c *= uSunCol * .3 + uSky * .62; }     // smoke, dust, mist
-  else { a *= smoothstep(1., .0, d); a *= a; }                                                                                          // light
+  else if (vK < 2.5) { a *= smoothstep(1., .0, d); a *= a; }
+  else {
+    float h = vU.y * .5 + .5;
+    float flame = texture2D(uNoise, vec2(vU.x*.09 + wP.x*.2, h*.18 - uTime*.45)).g;
+    float radius = length(vec2(vU.x*(1.25+h) + (flame-.5)*h*.65, vU.y));
+    float heat = 1. - smoothstep(.0,1.,radius + (flame-.5)*.36);
+    c = mix(vec3(1.,.16,.018), vec3(1.,.87,.34), heat);
+    a *= heat;
+  }
   if (a < .01) discard;
   vec4 f = finish(c, wP); gl_FragColor = vec4(vK > 1.5 ? c : f.rgb, a);
 }`
 const ARC_VS = /* glsl */ `attribute vec4 iA; attribute vec4 iB; varying vec2 vU; varying float vL; varying float vG;
-void main(){ vU = uv; vL = iB.x; vG = iB.y; float a = (uv.x - .5) * 2.5 + .1, r = mix(.75, 1., uv.y) * iB.z; vec3 p = vec3(sin(a) * r, .15 - (uv.x - .5) * 1.1, cos(a) * r);
+void main(){ vU = uv; vL = iB.x; vG = iB.y; float a = (uv.x - .5) * 2.5 + .1, r = mix(.86, 1., uv.y) * iB.z; vec3 p = vec3(sin(a) * r, .15 - (uv.x - .5) * 1.1, cos(a) * r);
   float c = cos(iA.w), s = sin(iA.w); gl_Position = projectionMatrix * viewMatrix * vec4(vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iA.xyz, 1.); }`
 const ARC_FS = /* glsl */ `varying vec2 vU; varying float vL; varying float vG;
-void main(){ float head = 1.25 - vL * 1.5, x = 1. - vU.x, t = smoothstep(head - .75, head, 1. - x) * step(1. - x, head + .02); float e = smoothstep(0., .5, vU.y) * smoothstep(1., .82, vU.y);
-  float a = t * e * (1. - vL) * .8; if (a < .01) discard; gl_FragColor = vec4(mix(vec3(1., .97, .9), vec3(1., .78, .32), vG), a); }`
+void main(){ float head = 1.12 - vL * 1.34, t = smoothstep(head - .54, head, 1. - vU.x) * (1. - smoothstep(head, head + .08, 1. - vU.x)); float e = smoothstep(0., .5, vU.y) * smoothstep(1., .82, vU.y);
+  float a = t * e * (1. - vL) * .62; if (a < .01) discard; gl_FragColor = vec4(mix(vec3(1., .97, .9), vec3(1., .78, .32), vG), a); }`
 
-interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; ds: number; a: number; r: number; dr: number; t: number; T: number; c: [number, number, number]; k: number; g: number; fl: number }
+interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; ds: number; a: number; r: number; dr: number; t: number; T: number; c: [number, number, number]; k: number; g: number }
 
 export class Fx {
   private ps: P[] = []
   private geo: THREE.InstancedBufferGeometry
   private light: THREE.InstancedBufferGeometry
   private shots: Batches
+  private ruins: { b: Building; t: number; height: number }[] = []
+  private models: Models
   private arcs: { x: number; y: number; z: number; yaw: number; t: number; gold: number; r: number }[] = []
   private arc: THREE.InstancedBufferGeometry
   amount = 1
   constructor(models: Models, scene: THREE.Scene) {
+    this.models = models
     this.shots = new Batches(models, scene)
     const make = (blend: THREE.Blending) => {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
@@ -55,10 +66,10 @@ export class Fx {
     for (const n of ['iA', 'iB']) this.arc.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(96 * 4), 4).setUsage(THREE.DynamicDrawUsage))
     const am = new THREE.Mesh(this.arc, material(ARC_VS, ARC_FS, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }).main); am.frustumCulled = false; am.renderOrder = 32; scene.add(am)
   }
-  private p(x: number, y: number, z: number, o: Partial<P>) { if (this.ps.length < MAX - 10) this.ps.push({ x, y, z, vx: 0, vy: 0, vz: 0, s: 0.2, ds: 0, a: 1, r: Math.random() * 6, dr: 0, t: 0, T: 1, c: [1, 1, 1], k: 0, g: 0, fl: -99, ...o }) }
+  private p(x: number, y: number, z: number, o: Partial<P>) { if (this.ps.length < MAX - 10) this.ps.push({ x, y, z, vx: 0, vy: 0, vz: 0, s: 0.2, ds: 0, a: 1, r: Math.random() * 6, dr: 0, t: 0, T: 1, c: [1, 1, 1], k: 0, g: 0, ...o }) }
   private r(a: number) { return (Math.random() - 0.5) * 2 * a }
 
-  chips(x: number, y: number, z: number, n: number, c: [number, number, number], v = 2.4, s = 0.1) { for (let i = 0; i < n * this.amount; i++) this.p(x, y, z, { vx: this.r(v), vy: 1 + Math.random() * v, vz: this.r(v), s: s * (0.6 + Math.random() * 0.8), c: [c[0] * (0.8 + Math.random() * 0.4), c[1], c[2]], T: 0.5 + Math.random() * 0.4, g: 11, dr: this.r(8), fl: y - 1.2 }) }
+  chips(x: number, y: number, z: number, n: number, c: [number, number, number], v = 2.4, s = 0.1) { for (let i = 0; i < n * this.amount; i++) this.p(x, y, z, { vx: this.r(v), vy: 1 + Math.random() * v, vz: this.r(v), s: s * (0.6 + Math.random() * 0.8), c: [c[0] * (0.8 + Math.random() * 0.4), c[1], c[2]], T: 0.5 + Math.random() * 0.4, g: 11, dr: this.r(8) }) }
   dust(x: number, y: number, z: number, n: number, s = 0.8, c: [number, number, number] = [0.72, 0.62, 0.46], a = 0.35, spread = 0.7) { for (let i = 0; i < n * this.amount; i++) this.p(x + this.r(spread), y + Math.random() * 0.3, z + this.r(spread), { vx: this.r(0.7), vy: 0.35 + Math.random() * 0.5, vz: this.r(0.7), s: s * (0.6 + Math.random() * 0.7), ds: s * 1.1, a, c, k: 1, T: 0.8 + Math.random() * 0.9, dr: this.r(0.5) }) }
   glow(x: number, y: number, z: number, s: number, c: [number, number, number], T = 0.15, a = 0.8) { this.p(x, y, z, { s, ds: s * 1.5, c, k: 2, T, a }) }
   swing(x: number, y: number, z: number, yaw: number, gold: boolean) { if (this.arcs.length < 90) this.arcs.push({ x, y, z, yaw, t: 0, gold: gold ? 1 : 0, r: gold ? 1.9 : 1.5 }) }
@@ -67,10 +78,14 @@ export class Fx {
     this.chips(x, y + 0.4, z, 26, [0.5, 0.42, 0.32], 6.5, 0.24); this.dust(x, y + 0.3, z, 16, 2.4, [0.62, 0.55, 0.44], 0.5, 2.2); this.glow(x, y + 0.7, z, 3.6, [1, 0.72, 0.36], 0.16, 0.6)
     for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28; this.p(x, y + 0.25, z, { vx: Math.cos(a) * 6.5, vz: Math.sin(a) * 6.5, vy: 0.2, s: 1.1, ds: 1.6, a: 0.3, c: [0.7, 0.62, 0.5], k: 1, T: 0.55 }) }
   }
-  collapse(x: number, y: number, z: number, big: number) { for (let i = 0; i < 5; i++) this.chips(x + this.r(big), y + 1 + Math.random() * 5, z + this.r(big), 14, i & 1 ? [0.5, 0.36, 0.22] : [0.55, 0.53, 0.48], 5, 0.34); this.dust(x, y + 0.5, z, 38, 4.4, [0.66, 0.6, 0.5], 0.5, big); }
+  clear() { this.ps.length = this.arcs.length = this.ruins.length = 0 }
+  fall(b: Building) {
+    if (b.kind !== 'mine' && b.done) this.ruins.push({ b, t: 0, height: this.models.index[b.model].hi[1] })
+  }
+  collapse(x: number, y: number, z: number, big: number) { for (let i = 0; i < 5; i++) this.chips(x + this.r(big), y + 1 + Math.random() * 5, z + this.r(big), 10, i & 1 ? [0.5, 0.36, 0.22] : [0.55, 0.53, 0.48], 5, 0.34); this.dust(x, y + 0.5, z, 26, 4.4, [0.66, 0.6, 0.5], 0.5, big); }
   /** what burns on a hurt building: small flames and a thread of smoke */
   fire(x: number, y: number, z: number, s: number, dt: number) {
-    if (Math.random() < dt * 30) this.p(x + this.r(0.35 * s), y + Math.random() * 0.3, z + this.r(0.35 * s), { vy: 1.5 + Math.random() * 1.1, s: 0.75 * s, ds: -0.75 * s, c: [1, 0.42 + Math.random() * 0.28, 0.1], k: 2, T: 0.45 + Math.random() * 0.35, a: 0.75, vx: this.r(0.25), vz: this.r(0.25) })
+    if (Math.random() < dt * 19 * this.amount) this.p(x + this.r(0.22 * s), y + Math.random() * 0.3, z + this.r(0.22 * s), { vy: 1.5 + Math.random() * 1.1, s: 1.15 * s, ds: -0.85 * s, r: this.r(.15), c: [1, 0.42 + Math.random() * 0.28, 0.1], k: 3, T: 0.45 + Math.random() * 0.35, a: 0.94, vx: this.r(0.25), vz: this.r(0.25) })
     if (Math.random() < dt * 7) this.p(x, y + 1.2, z, { vy: 1.8, vx: 0.5, s: 0.9 * s, ds: 1.5 * s, c: [0.2, 0.19, 0.19], k: 1, T: 2.6, a: 0.3, dr: this.r(0.4) })
   }
   mist(f: number[], dt: number) { const n = f[3] * 2.4 * dt * this.amount; for (let i = 0; i < Math.floor(n) || Math.random() < n - i; i++) this.p(f[0] + this.r(f[3] * 0.5), f[1] + 0.3, f[2] + 1.6 + this.r(0.9), { vy: 0.9 + Math.random() * 1.3, vx: this.r(0.7), vz: this.r(0.7) + 0.4, s: 1.8, ds: 2.6, c: [0.95, 0.98, 1], k: 1, T: 1.2 + Math.random(), a: 0.31, dr: this.r(0.3) }) }
@@ -85,19 +100,29 @@ export class Fx {
       p.t += dt
       if (p.t >= p.T) { this.ps[i] = this.ps[this.ps.length - 1]; this.ps.pop(); continue }
       p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.r += p.dr * dt; p.s = Math.max(0.01, p.s + p.ds * dt)
-      if (p.y < p.fl) { p.y = p.fl; p.vx *= 0.6; p.vz *= 0.6; p.vy = 0; p.dr = 0 }
+      if (p.g && p.vy < 0 && p.y < world.map.stand(p.x, -p.z)) { p.g = 0; p.y = world.map.stand(p.x, -p.z); p.vx = p.vz = 0; p.vy = 0; p.dr = 0 }
       const l = p.k === 2 ? 1 : 0, o = put[l]++ * 4, [P, Q, C] = at[l].map((a) => a.array as Float32Array), f = p.t / p.T, a = p.a * (p.k === 0 ? Math.min(1, (1 - f) * 4) : Math.min(1, f * 6) * (1 - f))
       P[o] = p.x; P[o + 1] = p.y; P[o + 2] = p.z; P[o + 3] = p.s; Q[o] = p.r; Q[o + 1] = p.k; C[o] = p.c[0]; C[o + 1] = p.c[1]; C[o + 2] = p.c[2]; C[o + 3] = p.k === 2 ? p.a * (1 - f) : a
     }
     G2.forEach((g, l) => { g.instanceCount = put[l]; for (const a of at[l]) { a.clearUpdateRanges(); if (put[l]) { a.addUpdateRange(0, put[l] * 4); a.needsUpdate = true } } })
     // arrows and stones in the air
     this.shots.clear()
+    for (let i = this.ruins.length - 1; i >= 0; i--) {
+      const ruin = this.ruins[i], b = ruin.b
+      ruin.t += dt / .82
+      if (ruin.t >= 1) { this.ruins.splice(i, 1); continue }
+      const drop = ruin.height * ruin.t * ruin.t
+      this.shots.get(b.model, this.models.level(b.model, 130)).add(b.x, b.z - drop, -b.y, b.yaw, 1, b.team === ME.team ? 0 : 1, 1, 0)
+    }
     for (const s of world.shots) {
       const t = Math.min(1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
       const x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
       if (!world.sight[ME.team][world.seeCell(x, y)]) continue
       const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
-      if (s.kind === 'arrow') { this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, 0) } else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < 0.5) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
+      if (s.kind === 'arrow') {
+        const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
+        this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch)
+      } else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 18 * this.amount) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
     }
     this.shots.done()
     let n = 0

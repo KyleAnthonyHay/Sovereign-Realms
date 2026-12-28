@@ -118,13 +118,18 @@ export class View {
       if (!b.known[ME.team] || Math.hypot(b.x - f.x, -b.y - f.z) > R + 20 || !world.sight[ME.team][world.seeCell(b.cx, b.cy)]) continue
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw), at = (lx: number, h: number, lz: number, g: (x: number, y: number, z: number) => void) => g(b.x + lx * c + lz * s, b.z + h, -b.y - lx * s + lz * c)
       const hp = b.hp / world.maxHp(b)
-      if (b.done && hp < 0.66 && b.kind !== 'mine') { const n = hp < 0.33 ? 5 : 3, r = BUILDINGS[b.kind], W = r.w[1] - r.w[0]; for (let i = 0; i < n; i++) { const t = ((i * 0.38 + b.id * 0.17) % 1) * 0.8 + 0.1, back = i % 3 === 2; at(r.w[0] + W * t, r.h * (0.28 + 0.14 * ((i * 3 + b.id) % 4)), back ? r.d[0] + 0.2 : r.d[1] - 0.1, (x, y, z) => this.fx.fire(x, y, z, 1.6, dt)) } }
+      if (b.done && hp < .66 && b.kind !== 'mine') {
+        for (let i = 0; i < (hp < .33 ? 5 : 3); i++) {
+          const roof = this.scenery.roof(b.model, (i * .382 + b.id * .17) % 1)
+          if (roof) at(roof[0], roof[1], roof[2], (x, y, z) => this.fx.fire(x, y, z, 1.6, dt))
+        }
+      }
       if (b.done && puff && (b.kind === 'farm' || b.kind === 'castle')) { const p = CHIMNEY[b.model]; if (p) at(p[0], p[1], p[2], (x, y, z) => this.fx.smoke(x, y, z)) }
       if (!b.done && b.workers && Math.random() < dt * 5) { const r = BUILDINGS[b.kind]; at(r.w[0] + Math.random() * (r.w[1] - r.w[0]), Math.max(0.4, b.built * r.h), r.d[0] + Math.random() * (r.d[1] - r.d[0]), (x, y, z) => this.fx.dust(x, y, z, 2, 0.8)) }
     }
   }
   /** a new battle on the same land */
-  fresh(world: World) { this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

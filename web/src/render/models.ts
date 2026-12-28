@@ -30,6 +30,12 @@ void main(){
   vec3 t = vTint(); vT = vec4(f >= 2 ? t : t * t, vSlot());
   vI = iB;
   float c = cos(iA.w), s = sin(iA.w), k = iB.x;
+  #ifdef ARROW
+    float cp = cos(iB.w), sp = sin(iB.w);
+    mat2 tilt = mat2(cp, -sp, sp, cp);
+    p.yz = tilt * p.yz; n.yz = tilt * n.yz;
+    vI.w = 0.;
+  #endif
   p *= k;
   vec3 q = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iA.xyz;
   if (f > 0 && f < 3) {
@@ -124,11 +130,11 @@ export class Models {
     return g
   }
   material(name: string, kind: 'plain' | 'card' | 'ghost') {
-    const m = this.index[name], key = kind + m.step
+    const m = this.index[name], key = kind + m.step + (name === 'P_Arrow' ? 'arrow' : '')
     let q = this.mats.get(key)
     if (!q) {
       q = material(VS, kind === 'ghost' ? FS.replace('uniform sampler2DArray', 'uniform vec4 uGhost;\nuniform sampler2DArray') : FS, {
-        uniforms: { uStep: { value: m.step }, uGhost: { value: GHOST } }, defines: { ...this.defines(), TEAM: 1, ...(kind === 'card' ? { CARD: 1 } : {}), ...(kind === 'ghost' ? { GHOST: 1 } : {}) },
+        uniforms: { uStep: { value: m.step }, uGhost: { value: GHOST } }, defines: { ...this.defines(), TEAM: 1, ...(name === 'P_Arrow' ? { ARROW: 1 } : {}), ...(kind === 'card' ? { CARD: 1 } : {}), ...(kind === 'ghost' ? { GHOST: 1 } : {}) },
         side: THREE.DoubleSide, cut: true, transparent: kind === 'ghost',
       })
       this.mats.set(key, q)

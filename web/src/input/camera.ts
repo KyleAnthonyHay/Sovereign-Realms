@@ -9,13 +9,14 @@ export class Eye {
   x = 0; y = 0; dist = 62; yaw = 0; pitch = 0.94
   private tx = 0; private ty = 0; private td = 62; private tyaw = 0
   private gz = 0
+  private clearance = 0
   /** over the shoulder: where he looks */
   hero = false; hyaw = 0; hpitch = 0.16; private hd = 4.6; private blend = 0; shake = 0
   private was = new THREE.Vector3(); private wasQ = new THREE.Quaternion()
   static MIN = 16; static MAX = 330
   constructor(map: GameMap) { this.map = map }
 
-  go(x: number, y: number, now = false, dist?: number) { this.tx = x; this.ty = y; if (dist) this.td = dist; if (now) { this.x = x; this.y = y; this.dist = this.td; this.gz = this.map.stand(x, y) } this.clampT() }
+  go(x: number, y: number, now = false, dist?: number) { this.tx = x; this.ty = y; if (dist) this.td = dist; if (now) { this.x = x; this.y = y; this.dist = this.td; this.gz = this.map.stand(x, y); this.clearance = 0 } this.clampT() }
   pan(dx: number, dy: number) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tx += dx * c - dy * s; this.ty += dx * s + dy * c; this.clampT() }
   zoom(f: number) { this.td = Math.min(Eye.MAX, Math.max(Eye.MIN, this.td * f)) }
   turn(a: number) { this.tyaw += a }
@@ -25,7 +26,10 @@ export class Eye {
   /** metres of ground the view takes in, about */
   get span() { return this.hero ? 70 : this.dist * 1.12 }
 
-  enter(on: boolean, yaw = 0) { if (this.hero === on) return; this.hero = on; this.blend = 0; this.was.copy(this.cam.position); this.wasQ.copy(this.cam.quaternion); if (on) { this.hyaw = yaw; this.hpitch = 0.2 } }
+  blocked?: (x: number, y: number, z: number) => boolean
+  get close() { return this.hero && this.hd < 1.15 }
+
+  enter(on: boolean, yaw = 0) { if (this.hero === on) return; this.hero = on; this.blend = 0; this.was.copy(this.cam.position); this.wasQ.copy(this.cam.quaternion); if (on) { this.hyaw = yaw; this.hpitch = 0.24 } }
 
   update(dt: number, aspect: number, who: { x: number; y: number; z: number } | null) {
     const cam = this.cam, k = 1 - Math.exp(-dt * 13)
@@ -34,21 +38,40 @@ export class Eye {
     if (this.hero && who) {
       const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(this.hpitch), sp = Math.sin(this.hpitch)
       // a pivot at his right shoulder; the camera slides in along its arm where rock or wall stands in the way
-      const px = who.x + sy * 0.62, py = who.y - cy * 0.62, pz = who.z + 1.75
+      const px = who.x + sy * 0.62, py = who.y - cy * 0.62, pz = who.z + 1.98
       let free = 4.6
-      for (let d = 0.4; d <= 4.6; d += 0.2) if (pz + sp * d < this.map.stand(px - cy * cp * d, py - sy * cp * d) + 0.35) { free = Math.max(0.6, d - 0.3); break }
+      for (let d = 0.2; d <= 4.61; d += 0.2) {
+        const lateral = .62 * Math.min(1, d / 1.15)
+        const x = who.x + sy * lateral - cy * cp * d, y = who.y - cy * lateral - sy * cp * d, z = pz + sp * d
+        if (z < this.map.stand(x, y) + 0.42 || this.blocked?.(x, y, z)) {
+          free = Math.max(0.08, d - 0.4)
+          break
+        }
+      }
       this.hd = free < this.hd ? free : this.hd + (free - this.hd) * (1 - Math.exp(-dt * 4))
       const x = px - cy * cp * this.hd, y = py - sy * cp * this.hd, z = pz + sp * this.hd
-      p.set(x, z, -y)
+      const centre = 1 - Math.min(1, this.hd / 1.15)
+      p.set(x - sy * .62 * centre, z, -y - cy * .62 * centre)
       m.lookAt(p, new THREE.Vector3(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp)), new THREE.Vector3(0, 1, 0))
       q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {
       this.x += (this.tx - this.x) * k; this.y += (this.ty - this.y) * k; this.dist += (this.td - this.dist) * (1 - Math.exp(-dt * 9)); this.yaw += (this.tyaw - this.yaw) * (1 - Math.exp(-dt * 9))
-      const g = Math.max(0, this.map.stand(this.x, this.y)); this.gz += (Math.min(g, 75) - this.gz) * (1 - Math.exp(-dt * 4))
+      const g = Math.max(0, this.map.stand(this.x, this.y)); this.gz += (g - this.gz) * (1 - Math.exp(-dt * 4))
       // near the ground the eye comes down with it
       const near = Math.min(1, Math.max(0, (this.dist - 16) / 60)); this.pitch = 0.62 + 0.33 * near + 0.06 * Math.min(1, this.dist / 330)
-      const h = Math.cos(this.pitch) * this.dist, fx = -Math.sin(this.yaw), fy = Math.cos(this.yaw)
+      const fx = -Math.sin(this.yaw), fy = Math.cos(this.yaw)
+      // Swing up around the focus if a ridge crosses the arm. Measuring only
+      // at the eye misses narrow ridges and the overhangs of the snow caps.
+      let required = this.pitch
+      const reach = Math.cos(this.pitch) * this.dist
+      for (let d = 3; d <= reach; d += Math.max(.65, reach / 48)) {
+        const rise = this.map.stand(this.x - fx * d, this.y - fy * d) - this.gz
+        if (rise > 3) required = Math.max(required, Math.min(1.42, Math.atan2(rise + 2, d)))
+      }
+      this.clearance = this.clearance ? this.clearance + (required - this.clearance) * (1 - Math.exp(-dt * (required > this.clearance ? 18 : 6))) : required
+      this.pitch = Math.max(this.pitch, this.clearance)
+      const h = Math.cos(this.pitch) * this.dist
       const x = this.x - fx * h, y = this.y - fy * h
       let z = this.gz + Math.sin(this.pitch) * this.dist
       z = Math.max(z, this.map.stand(x, y) + 5)
