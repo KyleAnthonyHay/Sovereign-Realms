@@ -1,6 +1,7 @@
 // What the battle does not know of but the eye sees: houses that smoke, burn and fall in pieces, their wheat, beasts and
 // practice dummies, the smoke of their hearths, what a blow or a stone throws up. Numbers: the original's
 // VLDestruction.cpp, VLConstruction.cpp (SpawnProps, TickWither). (Trees: clearing.ts; the map's own fields: fields.ts.)
+import { DUSTS, groundAt, type Floor } from './ground.ts'
 import { ME } from '../core/me.ts'
 import type * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
@@ -29,7 +30,7 @@ const CHIMNEY: Record<string, C3> = {
 /** the scorch marks the model shader draws: the nearest of them */
 export const SCORCH = 12
 
-interface Patch { x: number; y: number; z: number; s: number; t: number; out: number; seed: number; at: number }
+interface Patch { x: number; y: number; z: number; s: number; t: number; out: number; seed: number; at: number; hold?: number }
 interface Burn { pts: Float32Array; roofs: number; used: Uint8Array; lit: Patch[]; next: number; most: number; k: number; top: C3; seen: number }
 interface Piece { bi: number; ox: number; oy: number; oz: number; vx: number; vy: number; vz: number; qx: number; qy: number; qz: number; qw: number; ax: number; az: number; w: number; wait: number; rest: number; gx: number; gy: number; gz: number; down: boolean }
 interface Wreck { b: Building; lod: number; t: number; boxes: number[]; pieces: Piece[]; lie: number; sink: number; team: number; puff: number }
@@ -58,13 +59,19 @@ export class Life {
   private puffAt = 0
   private patches = 0
   private near: Patch[] = []
+  /** the ground charred where a stone burst or a wreck burned: as long as its fire and a little after, then it fades */
+  private chars: Patch[] = []
+  /** the map's paint a quarter as fine (ground.ts) */
+  floor: Floor | null = null
+  /** practice dummies knocked: rocking on the foot until they settle (rows = their building's props, i = which) */
+  private rocks: { rows: Float32Array; i: number; ax: number; az: number; t: number; deg: number; T: number; fall: number; beat: number }[] = []
   constructor(models: Models, map: GameMap, scenery: Scenery, fx: Fx, lamps: Lamps, day: Day, feet: number[][], scene: THREE.Scene) {
     this.models = models; this.map = map; this.scenery = scenery; this.fx = fx; this.lamps = lamps; this.day = day; this.feet = feet
     this.loose = new Loose(models, scene)
     // (the map's own houses with a hearth)
     for (const p of map.meta.props) { const c = CHIMNEY[p.m]; if (c) { const a = p.y * RAD, co = Math.cos(a), si = Math.sin(a); this.stacks.push([p.p[0] + (c[0] * co + c[2] * si) * p.s, p.p[2] + c[1] * p.s, -p.p[1] + (c[2] * co - c[0] * si) * p.s]) } }
   }
-  fresh() { this.burns.clear(); this.embers.length = this.wrecks.length = this.slumps.length = this.withers.length = 0; this.props.clear(); G.uScorchN.value = 0; this.loose.begin(); this.loose.end() }
+  fresh() { this.burns.clear(); this.embers.length = this.wrecks.length = this.slumps.length = this.withers.length = this.chars.length = 0; this.props.clear(); G.uScorchN.value = 0; this.loose.begin(); this.loose.end() }
 
   /** a building's props where they stand (three's axes): x, y, z, yaw, scale, kind */
   propsOf(b: Building) {
@@ -85,6 +92,7 @@ export class Life {
   update(world: World, eye: Eye, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum) {
     const f = eye.focus, R = eye.span * 1.2, fx = this.fx, L = this.loose, team = ME.team, see = world.sight[team], fog = G.uSightOn.value > 0.5, cp = cam.position
     this.clock += dt; this.eyeX = cp.x; this.eyeZ = cp.z
+    for (let i = this.rocks.length - 1; i >= 0; i--) if ((this.rocks[i].t += dt) > this.rocks[i].T) this.rocks.splice(i, 1)
     for (const m of this.feet) if (Math.hypot(m[0] - f.x, m[2] - f.z) < R + 30 && (!fog || world.explored[team][world.seeCell(m[0], -m[2])])) fx.mist(m, dt)
     const puff = this.clock - this.puffAt > 0.35; if (puff) this.puffAt = this.clock
     if (puff) for (const s of this.stacks) if (Math.hypot(s[0] - cp.x, s[2] - cp.z) < 300 && (!fog || world.explored[team][world.seeCell(s[0], -s[2])])) fx.smoke(s[0], s[1], s[2])
@@ -108,6 +116,7 @@ export class Life {
     }
     if (this.burns.size > 40) for (const id of this.burns.keys()) if (!world.buildings.some((b) => b.id === id)) this.burns.delete(id)
     this.wreckage(dt, cp)
+    for (let i = this.chars.length - 1; i >= 0; i--) { const p = this.chars[i]; p.t += dt; p.hold! -= dt; p.out = p.hold! > 0 ? -1 : -p.hold!; if (p.out > 1.5) this.chars.splice(i, 1); else this.near.push(p) }
     // the nearest scorch marks, for the walls' own shader
     const near = this.near, U = G.uScorch.value
     if (near.length > SCORCH) { for (const p of near) p.at = (p.x - cp.x) ** 2 + (p.z - cp.z) ** 2; near.sort((a, b) => a.at - b.at) }
@@ -124,6 +133,7 @@ export class Life {
       const kind = rows[i + 5]; if (!kind && !wheat) continue
       const name = PROP_MODELS[kind]
       L.put(name, kind ? M.level(name, d) : lw, rows[i], rows[i + 1], rows[i + 2], rows[i + 3], rows[i + 4])
+      if (kind === 4 && this.rocks.length && !T) for (const r of this.rocks) if (r.rows === rows && r.i === i) L.tipped(r.ax, r.az, r.deg * RAD * Math.exp(-r.fall * r.t) * Math.cos(r.t * r.beat - 0.6))
       if (!kind) L.look(1, 0, sway)
       if (!T) continue
       const u = clamp((t - (k % 5) * 0.09) / (T - 0.36), 0, 1)
@@ -178,7 +188,7 @@ export class Life {
     for (let i = lit.length - 1; i >= 0; i--) { const p = lit[i]; p.t += dt; if (p.out >= 0 && (p.out += dt) > 1.5) { st.used[p.at] = 0; lit.splice(i, 1) } }
     this.patches += lit.length
     if (!seen) return
-    if (hp < 0.66 && st.roofs) for (let i = 0; i < Math.min(2, st.roofs); i++) if (rnd() < dt * 5) { const j = Math.floor(((i * 0.47 + (b.id % 9) * 0.13) % 1) * st.roofs) * 3; fx.plume(P[j], P[j + 1] + 0.4, P[j + 2], st.k) }
+    if (hp < 0.66 && st.roofs) for (let i = 0; i < Math.min(2, st.roofs); i++) if (rnd() < dt * 8) { const j = Math.floor(((i * 0.47 + (b.id % 9) * 0.13) % 1) * st.roofs) * 3; fx.plume(P[j], P[j + 1] + 0.4, P[j + 2], st.k) }
     this.flames(lit, dt, 1)
     if (alight) this.lamps.light(st.top[0], st.top[1], st.top[2], 2.6 * (0.12 + 0.88 * this.day.dark) * Math.min(1, alight / 3), 21, (b.id * 0.31) % 1)
   }
@@ -194,6 +204,24 @@ export class Life {
     }
   }
 
+  /** a blade (24 degrees, VLSwordFx::HitDummy), a bow's swipe (7, VLArrow.cpp BashDummy) or an arrow knocks the practice dummies
+   *  within `reach` before him (fx, fy: the way he faces on the map; `dot`: how far to the side still counts). True if one was struck. */
+  knock(world: World, x: number, y: number, fx: number, fy: number, reach: number, deg: number, dot: number) {
+    let any = false
+    for (const b of houses(world)) {
+      if (!b.done || Math.abs(b.cx - x) > 25 || Math.abs(b.cy - y) > 25) continue
+      const rows = this.propsOf(b); if (!rows) continue
+      for (let i = 0; i < rows.length; i += 6) {
+        if (rows[i + 5] !== 4) continue
+        const dx = rows[i] - x, dy = -rows[i + 2] - y, d = Math.hypot(dx, dy)
+        if (d > reach || (d > 0.3 && (dx * fx + dy * fy) / d < dot)) continue
+        const l = Math.hypot(fx, fy) || 1, sword = deg > 10
+        let r = this.rocks.find((q) => q.rows === rows && q.i === i); if (!r) this.rocks.push((r = { rows, i, ax: 0, az: 0, t: 0, deg, T: 0, fall: 0, beat: 0 }))
+        r.ax = d > 0.3 ? dx / d : fx / l; r.az = d > 0.3 ? -dy / d : -fy / l; r.t = 0; r.deg = deg; r.T = sword ? 2.5 : 1.3; r.fall = sword ? 3.2 : 4; r.beat = sword ? 13 : 15; any = true
+      }
+    }
+    return any
+  }
   /** a blow on a wall: stone or wood by what it is */
   struck(world: World, x: number, y: number, z: number) {
     const b = this.house(world, x, y, 2.2), c = b && stone(b.model) ? STONE : WOOD
@@ -210,12 +238,15 @@ export class Life {
       const wall = stone(b.model) ? STONE : WOOD
       fx.chips(x, z + 0.4, -y, 16, wall, 6.5, 0.24); fx.chips(x, z + 0.6, -y, 10, ROOF, 5.5, 0.2); fx.dust(x, z + 0.8, -y, 10, 2.2, [0.6, 0.55, 0.5], 0.45 * night, 2)
     } else {
-      const h = m.stand(x, y), c: C3 = h < 2.2 ? [0.78, 0.72, 0.55] : h > 34 ? [0.6, 0.6, 0.6] : [0.56, 0.5, 0.36]       // sand by the sea, stone on the heights, earth between
-      fx.chips(x, z + 0.4, -y, 39, [c[0] * 0.7, c[1] * 0.66, c[2] * 0.6], 6.5, 0.24); fx.dust(x, z + 0.3, -y, 16, 2.4, c, 0.5 * night, 2.2); fx.ring(x, z + 0.25, -y, 14, 6.5, c)
+      // clods and dust of what it struck: earth, turf, sand, stone, a bridge's planks (the original's surfaces, ground.ts)
+      const D = DUSTS[groundAt(m, this.floor, x, y)], c = D.thin
+      fx.chips(x, z + 0.4, -y, 39, D.dense, 6.5, 0.24); fx.dust(x, z + 0.3, -y, Math.round(16 * D.amount), 2.4, c, 0.5 * night, 2.2); fx.ring(x, z + 0.25, -y, 14, 6.5, c, 1.1, 0.3, 0.55 * D.linger)
     }
+    this.knock(world, x, y, 0, 0, 4, 24, -2)      // (VLCatapult.cpp: the dummies within its splash rock)
     // the fireball, the fire it leaves five seconds, and the dust that hangs after
     fx.fireball(x, z + 0.6, -y)
     this.embers.push({ x, y: z + 0.1, z: -y, t: 0, T: 5, s: 1.5, seed: rnd() })
+    if (this.chars.length < 10) this.chars.push({ x, y: z, z: -y, s: 4.6, t: 5, out: -1, seed: 0, at: 0, hold: 11 })
     for (let i = 0; i < 12; i++) fx.cloud(x, z + 0.6 + rnd() * 1.5, -y, 2 + rnd() * 3, 5 + rnd() * 4, (0.12 + 0.08 * rnd()) * night, DUST, 3.2)
     return !!b
   }
@@ -259,7 +290,7 @@ export class Life {
     }
     this.wrecks.push({ b, lod: info.lods.length - 1, t: 0, boxes, pieces, lie: grid ? 3 : 1.8, sink: grid ? 1.2 : 1.4, team, puff: 0 })
     // what burned in it burns on in the wreck some seconds (in four wrecks at most)
-    if (st?.lit.length && this.embers.length < 12) for (const p of st.lit.slice(0, 4)) this.embers.push({ x: p.x, y: this.map.stand(p.x, -p.z) + 0.2, z: p.z, t: -1.2, T: 7, s: p.s * 0.7, seed: p.seed })
+    if (st?.lit.length && this.embers.length < 12) for (const p of st.lit.slice(0, 4)) { this.embers.push({ x: p.x, y: this.map.stand(p.x, -p.z) + 0.2, z: p.z, t: -1.2, T: 7, s: p.s * 0.7, seed: p.seed }); if (this.chars.length < 10) this.chars.push({ x: p.x, y: this.map.stand(p.x, -p.z), z: p.z, s: 3.6, t: 2, out: -1, seed: 0, at: 0, hold: 13 }) }
   }
 
   private static BASE = [-1e3, -1e3, -1e3, 1e3, 1.1, 1e3]

@@ -3,14 +3,14 @@ import * as THREE from 'three'
 import { ME } from '../core/me.ts'
 import type { Ship } from '../sim/fleet.ts'
 import type { Unit, World } from '../sim/world.ts'
-import { Batch, MODEL_FS, UNPACK, type Models } from './models.ts'
+import { Batch, MODEL_FS, UNPACK, WIND, type Models } from './models.ts'
 import type { Fx } from './fx.ts'
 import type { SeaFx } from './seafx.ts'
 import { Wrecks } from './wrecks.ts'
 import { material } from './shade.ts'
 
 // iA: place and heading; iB: pitch (bow up), roll (starboard down), team, stretch along x
-const VS = UNPACK + /* glsl */ `
+const VS = UNPACK + WIND + /* glsl */ `
 attribute vec4 iA; attribute vec4 iB;
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vI; varying float vF;
 vec3 spin(vec3 p){
@@ -21,7 +21,10 @@ vec3 spin(vec3 p){
 void main(){
   vec3 p = vPos(), n = vNor(); int f = vFlag();
   oP = p; oN = n; vF = 0.; vec3 t = vTint(); vT = vec4(f >= 2 ? t : t * t, vSlot()); vI = vec4(1., iB.z, 1., 0.);
-  p.x *= iB.w; vec3 q = spin(p) + iA.xyz; wP = q; wN = spin(n);
+  p.x *= iB.w; vec3 q = spin(p) + iA.xyz;
+  // her sails and pennants in the wind, from the yards they hang on
+  float sw = vSway(); if (sw > 0. && vSlot() == S_CLOTH) { float w = sw * .09 * (1. - smoothstep(45., 60., distance(q, cameraPosition))); if (w > 0.) q = waved(q, w, sw); }
+  wP = q; wN = spin(n);
   gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
 }`
 const D = Math.PI / 180, DROP = 0.3

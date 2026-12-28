@@ -8,7 +8,7 @@ import { DT, turn, wrap, type Building, type Unit, type World } from './world.ts
 const RAD = Math.PI / 180
 export const STONE = {
   /** degrees a second it turns, and how far off its mark it may be when it looses */
-  turn: 75 * RAD, towerTurn: 70 * RAD, facing: 6 * RAD,
+  turn: 75 * RAD, towerTurn: 70 * RAD, facing: 6 * RAD, towerFacing: 5 * RAD, towerWind: 1.5,
   /** where it backs off to from a mark it was ordered to strike */
   away: 15, scatter: 1.6,
   blast: 3.75, core: 1.5, towerBlast: 6, towerCore: 2.4, rise: 4.5,
@@ -127,18 +127,23 @@ export class Stones {
   }
   tower(b: Building, L: Level) {
     const w = this.w, forced = b.aim && w.inAim(b, b.aim.x, b.aim.y) ? b.aim : null
-    if (!forced && ((w.tick + b.id) % 10 === 0 || (b.target && !w.mark(b.target)))) b.target = this.towerMark(b, L)
+    if (!forced && (((w.tick + b.id) % 10 === 0 && b.wind <= STONE.towerWind * 0.5) || (b.target && !w.mark(b.target)))) b.target = this.towerMark(b, L)
     const m = forced ? (forced.on ? w.mark(forced.on) : null) : w.mark(b.target)
-    if (!m && !forced) { b.target = 0; return }
+    if (!m && !forced) { b.target = 0; b.wind = 0; return }      // (a wind-up given up: the arm is let up again)
     let x = forced?.x ?? 0, y = forced?.y ?? 0
     if (m && 'level' in m) { const d = hyp(m.cx - b.cx, m.cy - b.cy), k = Math.min(1, (w.gapTo(m, b.cx, b.cy) + 4.5) / Math.max(d, 0.01)); x = b.cx + (m.cx - b.cx) * k; y = b.cy + (m.cy - b.cy) * k } else if (m) { x = m.x; y = m.y }
     const yaw = atan2(y - b.y, x - b.x)
     b.face = turn(b.face, yaw, STONE.towerTurn * DT)
-    if (b.cool > 0 || Math.abs(wrap(b.face - yaw)) > STONE.facing) return
+    // come round to it, the arm is wound down to its catch (CatTowerWindUp), then let go: a shot every 8 s
+    const faces = Math.abs(wrap(b.face - yaw)) <= STONE.towerFacing
+    if (b.cool > 0) return
+    if (!b.wind) { if (!faces) return; w.emit({ e: 'winding', x: b.x, y: b.y, z: b.z + BUILDINGS.cattower.muzzle! }) }
+    b.wind += DT
+    if (b.wind < STONE.towerWind || !faces) return
     let d = hyp(x - b.x, y - b.y)
     if (m && 'r' in m) { const T = flight(d), l = hyp(m.vx, m.vy) * T, k = l > 26 ? 26 / l : 1; x += m.vx * T * k; y += m.vy * T * k; d = hyp(x - b.x, y - b.y); if (d < RULES.catMin && d > 0.01) { x = b.x + ((x - b.x) / d) * RULES.catMin; y = b.y + ((y - b.y) / d) * RULES.catMin; d = RULES.catMin } }
     const a = w.random() * 6.283185307179586, off = STONE.scatter * (0.5 + 0.5 * Math.min(1, d / L.range!)) * Math.sqrt(w.random()), z = b.z + BUILDINGS.cattower.muzzle!
     w.stone(b.team, b.x, b.y, z, x + cos(a) * off, y + sin(a) * off, L.dmg!, 2, b.id)
-    w.emit({ e: 'catapult', x: b.x, y: b.y, z }); b.cool = L.every!
+    w.emit({ e: 'catapult', x: b.x, y: b.y, z }); b.cool = L.every! - STONE.towerWind; b.wind = 0
   }
 }

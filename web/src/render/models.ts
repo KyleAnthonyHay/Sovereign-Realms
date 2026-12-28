@@ -1,6 +1,7 @@
 // The baked models: 16-byte vertices read as four whole numbers, drawn in batches of instances.
 import * as THREE from 'three'
 import { material } from './shade.ts'
+import { Cloth } from './cloth.ts'
 
 export interface Lod { v: number; i: number; o: number; wide: boolean; hd?: number }
 export interface Bone { name: string; parent: number; pivot: [number, number, number] }
@@ -14,14 +15,24 @@ int vBone(){ return int((aV.y >> 16) & 255u); }
 float vSlot(){ return float(aV.y >> 24); }
 vec3 vNor(){ return normalize(vec3(float(int(aV.z << 24) >> 24), float(int(aV.z << 16) >> 24), float(int(aV.z << 8) >> 24))); }
 int vFlag(){ return int(aV.z >> 24); }
+float vSway(){ return float(aV.w >> 24) / 255.; }
 vec3 vTint(){ vec3 t = vec3(float(aV.w & 255u), float((aV.w >> 8) & 255u), float((aV.w >> 16) & 255u)) / 255.; return t; }
+`
+/** the wind on cloth and stalks, after the original's M_VoxSway: a gust that crosses the village and a faster flutter running
+ *  through the cloth, down the wind (0.55, 0.83 on the map); `w` metres at most, `a` how free the corner is (it sags a little too) */
+export const WIND = /* glsl */ `
+vec3 waved(vec3 q, float w, float a){
+  float gust = sin(uTime * 1.1 + q.x * .31 - q.z * .43) * .6 + sin(uTime * .47 - q.z * .19) * .4, flutter = sin(uTime * 3.4 + q.y * 4.5 + q.x * 3. - q.z * 2.1);
+  float push = (.35 + .65 * (gust * .5 + .5)) * (.55 + .45 * flutter) + .25 * gust;
+  return q + vec3(.55 * push * w, -abs(push) * w * a * .18, -.83 * push * w);
+}
 `
 /** picks the block texture's place by which way a face looks: 4 m a layer */
 export const BLOCKS = /* glsl */ `
 uniform sampler2DArray uBlocks;
 vec2 faceUv(vec3 p, vec3 n){ vec3 a = abs(n); return a.y > .6 ? p.xz * .25 : a.x > a.z ? vec2(p.z, -p.y) * .25 : vec2(p.x, -p.y) * .25; }
 `
-const VS = UNPACK + /* glsl */ `
+const VS = UNPACK + WIND + /* glsl */ `
 attribute vec4 iA; attribute vec4 iB;
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vI; varying float vF;
 void main(){
@@ -51,10 +62,12 @@ void main(){
     q.xz += w * vec2(sin(uTime * 1.5 + q.x * .23 + q.z * .11), cos(uTime * 1.2 + q.z * .27)) * (.7 + .3 * sin(uTime * .37 + q.x * .02));
   }
   #ifdef S_WHEAT
-  // wheat leans in the gusts by its height; flags and banners wave (the same push for every corner at one place, so the cubes hold together)
+  // wheat leans in the gusts by its height; flags, banners and sails wave from the pole or yard they hang on: the share of
+  // each corner goes by its place, so the cubes hold together (the original's M_VoxSway: a gust that crosses the village and a
+  // faster flutter through the cloth, down the wind; amplitude 9 cm for cloth, 17 for wheat)
   float sl = vSlot();
-  if (f == 0 && (sl == S_WHEAT || sl == S_WHEATTOP)) { float w = p.y * .085 * (1. - smoothstep(34., 45., distance(q, cameraPosition))); q.xz += w * vec2(sin(uTime * 1.5 + q.x * .23 + q.z * .11), cos(uTime * 1.2 + q.z * .27)) * (.7 + .3 * sin(uTime * .37 + q.x * .02)); }
-  else if (f == 0 && (sl == S_CLOTH || sl == S_RCLOTH || sl == S_SWAY)) { float w = .055 * smoothstep(1.2, 3.4, p.y) * (1. - smoothstep(45., 60., distance(q, cameraPosition))); q.xz += w * vec2(sin(uTime * 2.6 + q.x * 2.1 + q.y * 3.3 + q.z * 1.3), cos(uTime * 2.2 + q.z * 2.3 - q.y * 2.9 + q.x * .9)) * (.65 + .35 * sin(uTime * .41 + q.x * .05)); }
+  if (f == 0 && (sl == S_WHEAT || sl == S_WHEATTOP)) { float h = clamp(p.y / .95, 0., 1.), w = h * h * .17 * (1. - smoothstep(34., 45., distance(q, cameraPosition))); if (w > 0.) q = waved(q, w, h * h); }
+  else if (f == 0 && sl == S_CLOTH) { float a = vSway(), w = a * .09 * (1. - smoothstep(45., 60., distance(q, cameraPosition))); if (w > 0.) q = waved(q, w, a); }
   #endif
   wP = q; wN = vec3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c);
   gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
@@ -168,6 +181,8 @@ export class Models {
   private ready: { name: string; bytes: Uint8Array }[] = []
   private fetcher: ((url: string) => Promise<Uint8Array>) | null = null
   private active = 0
+  /** how free each piece of cloth is to wave (render/cloth.ts) */
+  readonly cloth = new Cloth()
   allowFine = true
   /** models that get their fine level whatever the setting */
   readonly always = new Set<string>()
@@ -259,6 +274,8 @@ export class Models {
         v = new Uint32Array(buf, l.o, l.v * 4)
         idx = l.wide ? new Uint32Array(buf, io, l.i) : new Uint16Array(buf, io, l.i)
       }
+      // (cloth near enough to be seen waving: its shares, its sheets in pieces)
+      if (this.cloth.has(name) && (lod < 2 || (m.far?.[lod - 1] ?? 1e9) < 60)) { const u = this.cloth.weigh(name, m.step, this.slots.indexOf('V_cloth'), v, idx); v = u.v; idx = u.idx }
       g = new THREE.BufferGeometry()
       const va = new THREE.BufferAttribute(v, 4), ia = new THREE.BufferAttribute(idx, 1)
       g.userData.gpuBytes = v.byteLength + idx.byteLength

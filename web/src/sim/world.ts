@@ -73,6 +73,8 @@ export interface Building {
   raised: boolean; auto: UnitKind | null; yard: number[]; out: number; mending: boolean; alertAt: number
   /** the way a Catapult Tower's engine faces; the cells of its plot one can walk on (a yard, the Temple's halls) */
   face: number; inner: Set<number>
+  /** the Catapult Tower: seconds into winding its arm down for the next throw */
+  wind: number
 }
 export interface Shot { id: number; kind: 'arrow' | 'stone' | 'ball'; team: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; T: number; arc: number; target: number; building: boolean; dmg: number; vsB: number; from: number; corner?: number; free?: boolean }
 export interface Realm {
@@ -82,7 +84,7 @@ export interface Realm {
   dealt: number
 }
 export type Event =
-  | { e: 'hit' | 'swing' | 'bow' | 'death' | 'arrowHit' | 'arrowWood' | 'boom' | 'catapult' | 'collapse' | 'hammer' | 'step' | 'hitBuilding'; x: number; y: number; z: number; team?: number; id?: number; kind?: string }
+  | { e: 'hit' | 'swing' | 'bow' | 'death' | 'arrowHit' | 'arrowWood' | 'boom' | 'blow' | 'catapult' | 'winding' | 'collapse' | 'hammer' | 'step' | 'hitBuilding'; x: number; y: number; z: number; team?: number; id?: number; kind?: string }
   | { e: 'pay'; team: number; gold: number; food: number; x: number; y: number; z: number }
   | { e: 'built' | 'levelled' | 'placed' | 'removed' | 'lostBuilding' | 'turned'; team: number; b: Building }
   | { e: 'trained'; team: number; kind: UnitKind; u: Unit } | { e: 'attacked'; team: number; x: number; y: number; what: string; b?: number }
@@ -90,8 +92,10 @@ export type Event =
   | { e: 'beast'; what: 'mount' | 'dismount' | 'ready' | 'pounce' | 'flap' | 'land' | 'growl' | 'growlB' | 'summon' | 'death'; team: number; x: number; y: number; z: number; id: number; kind?: UnitKind; drop?: number } | { e: 'over'; winner: number }
   | { e: 'stuck'; x: number; y: number; z: number; yaw: number; pitch: number; team: number } | { e: 'gone'; u: Unit }
   | { e: 'sky'; n: number[] } | { e: 'wave'; team: number } | { e: 'removedTree' } | { e: 'timber' | 'rockfall' | 'door' | 'barred'; x: number; y: number; z: number; id: number; team?: number; yaw?: number }
-  | { e: 'docked' | 'boarded' | 'captured' | 'sunk' | 'launched' | 'cannon' | 'ball' | 'splash'; team?: number; x: number; y: number; z: number; id?: number; yaw?: number; kind?: string }
+  | { e: 'docked' | 'boarded' | 'captured' | 'sunk' | 'launched' | 'cannon' | 'ball' | 'splash' | 'mended'; team?: number; x: number; y: number; z: number; id?: number; yaw?: number; kind?: string }
 
+/** buildings the original has break-up pieces for: these lie as rubble a second longer before their ground is free */
+const GRID = /Archery|Barracks|Castle|CatapultTower|Farmstead|Granary|SiegeWorkshop|TownHall|Treasury|WatchTower/
 const CORNERS = ['front left', 'front right', 'back left', 'back right']
 export const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a }
 const HASH = 4
@@ -345,7 +349,7 @@ export class World {
       id, team, kind, model: model ?? this.look1(kind, team), x, y, z: 0, yaw, level: 1,
       hp: 0, built: done ? 1 : 0, done, up: 0, queue: [], train: 0, rally: null, pay: this.rnd() * RULES.payout, cool: 0, target: 0, hurtAt: -99, repair: false, cells: [], mine: -1,
       known: [team === 0, team === 1], workers: 0, hx: x, hy: y, cx: x, cy: y, dead: false, name: r.name, aim: null, corners: [], guards: [], restock: RULES.restock, manned: 0, feed: 0,
-      raised: true, auto: null, yard: [], out: 0, mending: false, alertAt: -99, face: yaw - Math.PI / 2, inner: new Set(),
+      raised: true, auto: null, yard: [], out: 0, mending: false, alertAt: -99, face: yaw - Math.PI / 2, inner: new Set(), wind: 0,
     }
     b.hp = b.kind === 'castle' || done ? r.levels[0].hp : r.levels[0].hp * RULES.siteHealth
     this.lay(b)
@@ -474,7 +478,8 @@ export class World {
   private raze(b: Building, by: number) {
     if (b.dead) return
     b.dead = true; b.hp = 0; b.auto = null
-    this.unlay(b)
+    // (where it stood is its fall's until the rubble goes under: VLBattle.cpp TickCollapse, VLDestruction.cpp CollapseSeconds)
+    if (b.kind === 'mine') this.unlay(b); else { for (const k of b.cells) if (this.inside.get(k) === b) this.inside.delete(k); this.falls.push({ b, at: this.time + (GRID.test(b.model) ? RULES.fallGrid : RULES.fall) }) }
     this.buildings.splice(this.buildings.indexOf(b), 1); this.byId.delete(b.id); this.fields.delete('b' + b.id)
     // (what it was training is lost with it: only one's own demolition gives it back)
     if (by >= 0) { this.realms[by].razed++; this.realms[b.team].lostBuildings++; this.emit({ e: 'lostBuilding', team: b.team, b }) }
@@ -484,6 +489,10 @@ export class World {
     const R = this.realms[b.team]; R.gold = Math.min(R.gold, R.goldCap); R.food = Math.min(R.food, R.foodCap)
     if (b.kind === 'castle' && this.over < 0) { this.over = 1 - b.team; this.emit({ e: 'over', winner: this.over }) }
   }
+
+  /** buildings that fell: their ground is given back when the fall is over */
+  falls: { b: Building; at: number }[] = []
+  private stepFalls() { const f = this.falls; while (f.length && f[0].at <= this.time + 1e-9) { const b = f.shift()!.b; for (const k of b.cells) if (!b.inner.has(k)) this.nav.solid[k]--; this.pads.lower(b); this.navVersion++ } }
 
   recount() { this.census() }
   census() {
@@ -582,7 +591,7 @@ export class World {
     const foe = this.mark(at.on)
     if (!foe || foe.team === b.team) at.on = 0; else { at.x = 'cx' in foe ? foe.cx : foe.x; at.y = 'cy' in foe ? foe.cy : foe.y }
     if (!this.inAim(b, at.x, at.y)) return say(b.kind === 'cattower' ? `Out of the ${b.name}'s reach (${RULES.catMin} to ${Math.round(this.level(b).range!)} m)` : `Out of the ${b.name}'s reach (${Math.round(this.level(b).range!)} m)`)
-    b.aim = at; b.cool = Math.min(b.cool, 0.3)
+    b.aim = at; if (b.kind !== 'cattower') b.cool = Math.min(b.cool, 0.3)      // (a volley soon: the order is heard; the engine's reload is its own)
   }
   private shootFrom(b: Building, L: Level) {
     b.cool -= DT
@@ -1351,7 +1360,7 @@ export class World {
     this.tick++; this.time += DT
     this.solveFields()
     this.rehash()
-    this.stepBuildings()
+    this.stepBuildings(); if (this.falls.length) this.stepFalls()
     this.command.tick(DT); this.platoons.tick(); this.fight.tick(); this.clearWays()
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pyaw = u.yaw; if (u.rider || u.under) continue; if (!u.dead) this.stepUnit(u) }
     this.temples.tick()

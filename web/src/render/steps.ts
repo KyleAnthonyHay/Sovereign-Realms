@@ -1,5 +1,6 @@
 // Footsteps: a sound each time a foot is planted, by what lies under it, and the white dust of a run, a hard stop and a landing.
 // After VLKing.cpp (PlayFootstep, SurfaceUnder) and VLFootDust.
+import { DUSTS, ROCK, WOOD, groundAt } from './ground.ts'
 import type { Sound } from '../core/audio.ts'
 import { ME } from '../core/me.ts'
 import type { Unit, World } from '../sim/world.ts'
@@ -14,6 +15,9 @@ export class Steps {
   private list: Step[] = []; private n = 0
   /** bare stone and gravel of the ground, a byte a cell (assets.ts) */
   floor: { n: number; data: Uint8Array } | null = null
+  /** the ground under the last step asked about (ground.ts) */
+  kind = 0
+  private tint: [number, number, number] = [1, 1, 1]
   private skids = new Map<number, number>()
   add(u: Unit, x: number, y: number, z: number, r: number, fall = 0, skid = false, paw = false) {
     const s = this.list[this.n] ?? (this.list[this.n] = { u, x, y, z, r, fall, skid, paw }); if (this.n < 95) this.n++
@@ -21,10 +25,10 @@ export class Steps {
   }
   private under(w: World, s: Step): 'step' | 'stepStone' | 'stepWood' {
     if (s.u.rider || w.map.deck(s.x, s.y) !== null) return 'stepWood'
-    for (const b of w.buildings) if (b.kind !== 'mine' && b.kind !== 'farm' && Math.abs(b.x - s.x) < 40 && Math.abs(b.y - s.y) < 40 && w.gapTo(b, s.x, s.y) < 0.3) return 'stepStone'
-    const f = this.floor; if (!f) return 'step'
-    const h = w.map.half, i = Math.floor((s.x + h) / (2 * h) * f.n), j = Math.floor((s.y + h) / (2 * h) * f.n)
-    return i >= 0 && j >= 0 && i < f.n && j < f.n && f.data[j * f.n + i] ? 'stepStone' : 'step'
+    // (the Temple's steps and hall and the Church are laid stone; the yards are earth, as the original's)
+    for (const b of w.buildings) if ((b.kind === 'castle' || b.kind === 'church') && Math.abs(b.x - s.x) < 40 && Math.abs(b.y - s.y) < 40 && w.gapTo(b, s.x, s.y) < 0.3) return 'stepStone'
+    const g = this.kind = groundAt(w.map, this.floor, s.x, s.y)
+    return g === ROCK ? 'stepStone' : g === WOOD ? 'stepWood' : 'step'
   }
   /** `own`: the one in the player's hand, always heard in full; the others the fainter the further from (x, y) */
   play(w: World, S: Sound, fx: Fx, own: number, x: number, y: number, span: number) {
@@ -36,9 +40,11 @@ export class Steps {
       if (u.kind === 'king' || u.ctrl) {
         const seen = u.team === ME.team || w.sees(ME.team, u), v = Math.hypot(u.vx, u.vy) || 1, bx = -u.vx / v, by = -u.vy / v
         if (seen && !s.paw && !u.rider) {
-          if (s.fall > 320) { const k = Math.min(1, Math.max(0, (s.fall - 190) / 710)), e = k * k * (3 - 2 * k); fx.puffs(s.x, s.z, -s.y, bx, -by, 9 + Math.round(3 * e), 1.6 + 0.55 * e) }
-          else if (s.skid) { if (now - (this.skids.get(u.id) ?? -1) > 0.07) { this.skids.set(u.id, now); fx.puffs(s.x - bx * 0.14, s.z, -(s.y - by * 0.14), -bx, by, 2, 1.2) } continue }
-          else if (s.r > 0.5) fx.puffs(s.x, s.z, -s.y, bx, -by, 4, 1)
+          // (pale dust, tinted by what he walks on: earth, grass, sand, stone, planks)
+          const D = DUSTS[groundAt(w.map, this.floor, s.x, s.y)].thin, c = this.tint; c[0] = 0.5 * (0.97 + D[0]); c[1] = 0.5 * (0.96 + D[1]); c[2] = 0.5 * (0.93 + D[2])
+          if (s.fall > 320) { const k = Math.min(1, Math.max(0, (s.fall - 190) / 710)), e = k * k * (3 - 2 * k); fx.puffs(s.x, s.z, -s.y, bx, -by, 9 + Math.round(3 * e), 1.6 + 0.55 * e, c) }
+          else if (s.skid) { if (now - (this.skids.get(u.id) ?? -1) > 0.07) { this.skids.set(u.id, now); fx.puffs(s.x - bx * 0.14, s.z, -(s.y - by * 0.14), -bx, by, 2, 1.2, c) } continue }
+          else if (s.r > 0.5) fx.puffs(s.x, s.z, -s.y, bx, -by, 4, 1, c)
         }
       }
       if (s.skid || (s.fall && s.fall <= 150)) continue

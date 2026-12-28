@@ -157,3 +157,36 @@ test('the land\'s two wheat fields belong to the nearest farm the map gave, fenc
   assert.equal(f.length, 2); assert.equal(f.reduce((n, q) => n + q.wheat.length, 0), 252); assert.equal(f.reduce((n, q) => n + q.fence.length, 0), 60)
   assert.deepEqual(f.map((q) => { const b = g.w.building(g.w.given[q.farm])!; return [b.kind, b.model] }), [['farm', 'SM_Farmstead_B'], ['farm', 'SM_Farmstead_B']])
 })
+
+test('where a building fell nobody walks until the fall is over: 3.6 s for one that lies as rubble, 2.6 s else', () => {
+  const g = start(), solid = (b: Building) => b.cells.filter((k) => !b.inner.has(k) && g.w.nav.solid[k] > 0).length
+  for (const [k, T] of [['granary', RULES.fallGrid], ['church', RULES.fall]] as const) {
+    const b = raise(g, k), n = solid(b), v = g.w.navVersion; assert.ok(n > 20)
+    g.w.hurtBuilding(b, 1e6, 1, 0); assert.ok(b.dead); assert.equal(solid(b), n); assert.ok(g.w.canPlace(k, b.x, b.y, 0, 0))
+    g.run(T - 0.2); assert.equal(solid(b), n, 'still its fall')
+    g.run(0.3); assert.equal(solid(b), 0, 'given back'); assert.ok(g.w.navVersion > v); assert.ok(!g.w.canPlace(k, b.x, b.y, 0, 0))
+  }
+  // a mine does not fall: it stands, nobody's
+  assert.equal(g.w.falls.length, 0)
+})
+
+test('the Catapult Tower winds its arm down for 1.5 s before each throw: a shot every 8 s, and aiming it anew does not hurry the reload', () => {
+  const g = start(); g.c.level = 4; g.w.realms[0].castleLevel = 4; const b = raise(g, 'cattower'), w = g.w
+  let n = 0; const run = (s: number) => { for (let t = 0; t < s - 1e-6; t += 0.05) { const c = b.cool; g.run(0.05); if (b.cool > c + 1) n++ } }
+  const at = { x: b.x + Math.cos(b.face) * 30, y: b.y + Math.sin(b.face) * 30, on: 0 }
+  w.aimBuilding(b, at); assert.ok(b.aim, 'in its band')
+  run(1.3); assert.equal(n, 0, 'still winding'); assert.ok(b.wind > 1)
+  run(0.4); assert.equal(n, 1, 'thrown'); assert.equal(b.wind, 0); assert.ok(b.cool > 6 && b.cool <= 6.5)
+  w.aimBuilding(b, { ...at }); assert.ok(b.cool > 6, 'the order does not reload it')
+  run(7.5); assert.equal(n, 1); run(0.6); assert.equal(n, 2, 'eight seconds on')
+  // the mark taken away while it winds: the arm is let up again
+  run(7); assert.ok(b.wind > 0); w.aimBuilding(b, null); run(0.1); assert.equal(b.wind, 0); assert.equal(n, 2)
+})
+
+test('the practice dummies of a Barracks stand in its yard, and only once it is built', async () => {
+  const { dummiesOf, DUMMY } = await import('../src/sim/dummies.ts')
+  const g = start(), b = raise(g, 'barracks'), at = dummiesOf(b)
+  assert.equal(at.length, 6); assert.ok(DUMMY.blade > DUMMY.bash)
+  for (let i = 0; i < 6; i += 2) assert.ok(g.w.gapTo(b, at[i], at[i + 1]) <= 0, 'inside its yard')
+  b.done = false; assert.equal(dummiesOf(b).length, 0)
+})

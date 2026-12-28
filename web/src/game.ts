@@ -516,6 +516,17 @@ export class Game {
       const f = this.eye.aimed / d0
       if (f < 0.999 && was) { const t = this.eye.target, dx = (was.x - t.x) * (1 - f), dy = (was.y - t.y) * (1 - f), l = Math.hypot(dx, dy), k = Math.min(1, (d0 * 0.12) / Math.max(l, 1e-6)); this.eye.go(t.x + dx * k, t.y + dy * k) }
     }, { passive: false })
+    // (Safari tells of two fingers' twist and spread itself, where others send a wheel: the twist turns the view in both modes, the
+    // ground following the fingers; the spread zooms as a pinch does. VLKing.cpp: Turn += Twist, Step -= Pinch * 0.41)
+    let twist = 0, spread = 1
+    on(cv, 'gesturestart', (e: UIEvent) => { e.preventDefault(); twist = 0; spread = 1 })
+    on(cv, 'gesturechange', (e: UIEvent & { rotation?: number; scale?: number }) => {
+      e.preventDefault()
+      if (this.paused) return
+      const r = e.rotation ?? 0, k = Math.max(0.01, e.scale ?? 1), dy = -Math.log(k / spread) * 100
+      this.eye.turn(((r - twist) * Math.PI) / 180); twist = r; spread = k
+      if (this.hero) this.led.wheel({ deltaX: 0, deltaY: dy } as WheelEvent, true, false); else if (!this.eye.card) this.eye.zoom((dy * 0.0041) / 0.02528)
+    }, { passive: false })
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e))
     on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); this.led.up(e.code); const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
     on(window, 'blur', () => { this.keys.clear(); this.led.up('AltLeft'); this.downAt.clear(); this.box = this.drag = this.pan = null })
@@ -608,7 +619,8 @@ export class Game {
       case 'KeyL': if (this.ships[0]?.team === this.team) this.unload(this.ships[0]); break
       case 'KeyX': this.mendOr(); break
       case 'KeyG': this.stance(); break
-      case 'KeyU': { const b = this.bld ?? this.realm.castle; if (b?.team === this.team) this.upgrade(b); break }
+      case 'KeyU': { const b = this.bld ?? (this.sel.length || this.ships.length ? null : this.realm.castle);      // (nothing chosen: the Temple, as the original's)
+        if (b?.team === this.team) this.upgrade(b); break }
       case 'KeyK': this.dismiss(); break
       case 'KeyT': if (this.placing) { this.sites.turn(e.shiftKey); this.sites.aim(this.placing) } else if (this.bld) this.turn(this.bld); break
       case 'KeyC': if (this.realm.castle) { this.chooseBuilding(this.realm.castle); this.eye.go(this.realm.castle.cx, this.realm.castle.cy) } break
@@ -741,8 +753,8 @@ export class Game {
     let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown')
     if (this.set.edge && !this.shut && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
     if (x || y) { const l = Math.hypot(x, y); this.eye.pan((x / l) * v, (y / l) * v) }
-    if (q.has('KeyQ')) this.eye.turn(1.7 * dt)
-    if (q.has('KeyE')) this.eye.turn(-1.7 * dt)
+    if (q.has('KeyQ')) this.eye.turn(-1.4 * dt)      // (the original's: Q turns the view clockwise, E the other way, 80 degrees a second, as in the hero view)
+    if (q.has('KeyE')) this.eye.turn(1.4 * dt)
     if (q.has('Equal') || q.has('NumpadAdd')) this.eye.zoom(1 - dt * 1.4)
     if (q.has('Minus') || q.has('NumpadSubtract')) this.eye.zoom(1 + dt * 1.4)
   }
@@ -760,16 +772,18 @@ export class Game {
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
         case 'stuck': if (see(e.x, e.y)) fx.stick(e.x, e.y, e.z, e.yaw, e.pitch, e.team); break
         case 'splash': if (see(e.x, e.y)) { S.at('arrowGround', e.x, e.y, 0.3); fx.splash(e.x, e.z, -e.y, 0.5) } break
-        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at(e.kind === 'ground' ? 'arrowGround' : 'arrowWood', e.x, e.y, 0.26); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
+        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'dummy') { const u = w.unit(e.id!); this.view.life.knock(w, e.x, e.y, u ? e.x - u.x : 1, u ? e.y - u.y : 0, 0.9, 24, -2) } if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at(e.kind === 'ground' ? 'arrowGround' : 'arrowWood', e.x, e.y, 0.26); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
         case 'catapult': if (w.buildings.some((b) => b.x === e.x && b.y === e.y)) { S.at('catapult', e.x, e.y, 0.95, 1, 90); S.at('arrowFly', e.x, e.y, 0.6, 1, 70) } else { S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5, 1, 60) } break
+        case 'winding': if (see(e.x, e.y)) S.at('wood', e.x, e.y, 0.45, 1, 45); break
+        case 'blow': { const u = w.unit(e.id!), bash = e.kind === 'bash'; if (u && see(e.x, e.y)) { const yaw = u.on && u.ctrl ? u.ctrl.yaw : bash ? u.aimYaw : u.yaw; if (this.view.life.knock(w, e.x, e.y, Math.cos(yaw), Math.sin(yaw), bash ? 1.9 : 2.3, bash ? 7 : 24, bash ? 0.3 : 0.2)) S.at(bash ? 'arrowWood' : 'hitBuilding', e.x, e.y, bash ? 0.28 : 0.4) } break }
         case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, this.view.life.boom(w, e.x, e.y, e.z) ? 0.95 : 0.7, 1, 90); S.at('catapult', e.x, e.y, 0.6, 1, 60); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
-        case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') S.at('collapse', e.x, e.y, 0.8, 1, 80); else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
+        case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') { S.at('collapse', e.x, e.y, 0.8, 1, 80); fx.chips(e.x, e.z + 1.5, -e.y, 12, [0.5, 0.36, 0.22], 3.4, 0.14); fx.chips(e.x, e.z + 0.9, -e.y, 14, [0.3, 0.18, 0.09], 4.2, 0.2); fx.chips(e.x, e.z + 0.9, -e.y, 8, [0.16, 0.1, 0.06], 3.6, 0.16); fx.dust(e.x, e.z + 0.4, -e.y, 7, 1.6) } else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
         case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.8); if (e.kind === 'corner') fx.collapse(e.x, e.z, -e.y, 3) } break
         case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.6, 1, 50); else S.at(Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
         case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); if (e.team === this.team) this.paid[e.gold ? 'gold' : 'food'] = performance.now(); if (e.team === this.team) S.at(e.gold ? 'coin' : 'grain', e.x, e.y, 0.22); break
         case 'removedTree': changed = true; break
-        case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('collapse', e.x, e.y, 0.22); break
-        case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4); fx.collapse(e.x, e.z, -e.y, 2.2) } break
+        case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('collapse', e.x, e.y, 0.22, 1, 50); break
+        case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4, 1, 60); fx.collapse(e.x, e.z, -e.y, 2.2) } break
         case 'turned': changed = true; this.view.life.turned(e.b.id); if (e.b.kind === 'mine') this.view.scenery.turnMine(e.b); break
         case 'barred': if (e.team === this.team && this.hero && e.id === this.led.id) this.temple.barred(); break
         case 'sky': this.view.shift = e.n[0]; this.view.hour = e.n[1] < 0 ? null : e.n[1]; this.view.rate = e.n[2]; break
@@ -788,6 +802,7 @@ export class Game {
         case 'cannon': S.at('cannon', e.x, e.y, 0.9, 0.95); if (see(e.x, e.y)) fx.cannon(e.x, e.z, -e.y, e.yaw!); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 22) this.eye.shake = Math.max(this.eye.shake, this.hero ? 0.5 : 0.16); break
         case 'ball': if (see(e.x, e.y)) { if (e.kind === 'water') { fx.splash(e.x, e.z, -e.y); S.at('arrowGround', e.x, e.y, 0.5) } else { S.at('hitBuilding', e.x, e.y, 0.8); fx.chips(e.x, e.z + 0.4, -e.y, e.kind === 'wood' ? 14 : 10, e.kind === 'wood' ? [0.5, 0.36, 0.22] : [0.46, 0.38, 0.27], 4.2, 0.17); fx.dust(e.x, e.z + 0.3, -e.y, 5, 1.2) } } break
         case 'sunk': if (see(e.x, e.y) || e.team === this.team) { S.at('collapse', e.x, e.y, 1, 0.8); fx.chips(e.x, 2, -e.y, 26, [0.42, 0.29, 0.17], 5, 0.2) } if (e.team !== this.team && see(e.x, e.y)) this.note('Enemy ship sunk', 16, false, { x: e.x, y: e.y }); break
+        case 'mended': if (e.team === this.team || see(e.x, e.y)) S.at('hitBuilding', e.x, e.y, 0.3, 1, 45); break
         case 'docked': if (e.team === this.team) S.at('place', e.x, e.y, 0.5); break
         case 'launched': if (e.team === this.team) { S.play('built', 0.7); this.lastAlert = { x: e.x, y: e.y } } fx.splash(e.x, 0, -e.y, 1.6); break
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break

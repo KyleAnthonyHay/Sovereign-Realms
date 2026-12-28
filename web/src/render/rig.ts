@@ -1,13 +1,15 @@
 // The troops' movements: poses worked out for every bone, written into one picture per kind, read back by the vertex shader.
 import * as THREE from 'three'
 import type { Model } from './models.ts'
+import { towerRows } from './towerengine.ts'
 
 export const FRAMES = 24
 export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray'] as const
 export type Clip = (typeof CLIPS)[number]
 type E = [number, number, number]
-/** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '-' = not there */
-type Pose = Record<string, E | '-' | undefined> & { root?: E; rootAt?: E }
+/** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '>' = moved by so much
+ *  (metres, the model's axes); '*' = stretched by so much along its own axes; '-' = not there */
+export type Pose = Record<string, E | '-' | undefined> & { root?: E; rootAt?: E }
 
 const S = Math.sin, C = Math.cos, TAU = Math.PI * 2
 const ease = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t) }
@@ -90,9 +92,26 @@ function engine(clip: Clip, t: number): Pose {
   if (clip === 'walk' || clip === 'run') { const w: E = [p, 0, 0]; return { WheelFL: w, WheelFR: w, WheelRL: w, WheelRR: w, Chassis: [S(p * 2) * 0.012, 0, C(p) * 0.01] } }
   if (clip === 'attack') { const [a, s] = key(t, [[0, 0, 0], [0.56, -0.05, 0], [0.64, 1.45, 1], [0.7, 1.36, 1], [1, 0.9, 1]]); return { Arm: [a, 0, 0], Stone: s > 0.4 ? '-' : [0, 0, 0], Chassis: [t > 0.6 && t < 0.85 ? S((t - 0.6) * 25) * 0.05 : 0, 0, 0] } }
   if (clip === 'work') { const [a] = key(t, [[0, 0.9], [1, 0]]); return { Arm: [a, 0, 0], Stone: t < 0.9 ? '-' : [0, 0, 0], Crank: [p * 3, 0, 0] } }
-  if (clip === 'dead') { const f = ease(t * 1.5); return { Chassis: [0, 0, 0.22 * f], root: [0, 0, 0], rootAt: [0, -0.5 * f, 0], Arm: [0.5 * f, 0, 0], WheelFL: [0, 0, 1.2 * f], WheelRR: [0, 0, -0.9 * f], Stone: '-' } }
+  if (clip === 'dead') {
+    // it breaks apart (VLCatapult.cpp BreakUp): the arm, two wheels, the crank and the pennant are thrown off and lie where they
+    // fall; what is left tips over and goes into the ground. (way: to its left, to its front; metres a second out and up; degrees a second)
+    const f = ease(t * 1.5), o: Pose = { Chassis: [0, 0, 0.22 * f], root: [0, 0, 0], rootAt: [0, -0.5 * f, 0], Stone: '-', Rope: '-' }
+    for (const [n, wx, wz, out, up, turn, y0, rest] of BROKEN) {
+      const tau = t * BREAK, l = Math.hypot(wx, wz), land = (up + Math.sqrt(up * up + 19.6 * (y0 - rest))) / 9.8, a = Math.min(tau, land), slide = tau > land ? (1 - Math.exp(-4 * (tau - land))) * 0.12 : 0
+      o[n + '>'] = [(wx / l) * out * (a + slide), Math.max(rest - y0, up * a - 4.9 * a * a) + 0.5 * f, (wz / l) * out * (a + slide)]
+      const q = new THREE.Quaternion().setFromAxisAngle(_v.set(wz / l, 0, -wx / l), (turn * a * Math.PI) / 180), e = new THREE.Euler().setFromQuaternion(q)
+      o[n + '@'] = [e.x, e.y, e.z]
+    }
+    return o
+  }
   return {}
 }
+/** how long the engine's break-up plays, seconds */
+export const BREAK = 1.4
+const _v = new THREE.Vector3()
+const BROKEN: [string, number, number, number, number, number, number, number][] = [
+  ['Arm', -0.25, -1, 2.3, 4.2, 150, 1.6, 0.25], ['WheelFL', 1, 0.5, 3.3, 1.8, 200, 0.4, 0.12], ['WheelRR', -1, -0.5, 3, 1.6, 170, 0.4, 0.12], ['Crank', -1, -0.4, 2.6, 3, 190, 1.02, 0.12], ['Pennant', 1, 0.3, 1.5, 2.6, 110, 2.34, 0.2],
+]
 
 /** the left arm with a torch in the fist: over the shoulder's side, the forearm level before him (rows FRAMES * CLIPS.length on) */
 const TORCH: Pose = { ArmL: [-0.63, 0, 0.35], ForeL: [-0.91, 0, 0] }
@@ -132,16 +151,13 @@ function drawRows(bones: { name: string; pivot: number[] }[], carry: (n: string)
 }
 
 export function bakeRig(name: string, model: Model) {
-  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, draws = sheathes(name) ? DRAWS : 0, Hh = FRAMES * CLIPS.length * sets + draws, data = new Float32Array(W * Hh * 4)
+  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, draws = sheathes(name) ? DRAWS : 0, rows = name === 'U_CatTower' ? towerRows() : null, Hh = rows ? rows.length : FRAMES * CLIPS.length * sets + draws, data = new Float32Array(W * Hh * 4)
   const id = (n: string) => bones.findIndex((b) => b.name === n)
   if (id('Sword') >= 0 && id('HandR') >= 0) bones[id('Sword')].parent = id('HandR')
   const M = bones.map(() => new THREE.Matrix4()), R = bones.map(() => new THREE.Quaternion()), T = new THREE.Matrix4(), Q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3()
-  for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
-    const ci = c0 + set * CLIPS.length
-    for (let f = 0; f < FRAMES; f++) {
-      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work')
-      const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
-      if (set && clip !== 'dead') Object.assign(ps, TORCH)
+  // one row of the picture: every bone's place in the pose `ps`
+  const row = (ps: Pose, at: number, first: boolean) => {
+    {
       const root = new THREE.Matrix4(), rq = new THREE.Quaternion()
       if (ps.root) { rq.setFromEuler(e.set(...ps.root)); root.makeRotationFromQuaternion(rq) }
       if (ps.rootAt) root.setPosition(...ps.rootAt)
@@ -153,16 +169,28 @@ export function bakeRig(name: string, model: Model) {
         if (par >= 0) solve(par)
         const pm = par >= 0 ? M[par] : root, pr = par >= 0 ? R[par] : rq, pp = par >= 0 ? bones[par].pivot : [0, 0, 0]
         v.set(k.pivot[0] - pp[0], k.pivot[1] - pp[1], k.pivot[2] - pp[2]).applyMatrix4(pm)
-        const held = ps[k.name + '@'], own = ps[k.name]
+        const held = ps[k.name + '@'], own = ps[k.name], off = ps[k.name + '>']
+        if (off && off !== '-') { v.x += off[0]; v.y += off[1]; v.z += off[2] }
         if (held && held !== '-') Q.setFromEuler(e.set(...held)); else { Q.copy(pr); if (own && own !== '-') Q.multiply(new THREE.Quaternion().setFromEuler(e.set(...own))) }
         R[b].copy(Q); T.makeRotationFromQuaternion(Q); T.setPosition(v); M[b].copy(T)
+        const big = ps[k.name + '*']; if (big && big !== '-') M[b].scale(new THREE.Vector3(...big))
       }
       for (let b = 0; b < nb; b++) solve(b)
-      if (draws && !set && clip === 'idle' && !f) drawRows(bones, (n) => M[id(n)], (i, n, mat) => { const m = mat.elements, o = ((Hh - draws + i) * W + id(n) * 3) * 4; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[o + r * 4 + c] = m[c * 4 + r] })
+      if (first) drawRows(bones, (n) => M[id(n)], (i, n, mat) => { const m = mat.elements, o = ((Hh - draws + i) * W + id(n) * 3) * 4; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[o + r * 4 + c] = m[c * 4 + r] })
       for (let b = 0; b < nb; b++) {
-        const m = M[b].elements, o = ((ci * FRAMES + f) * W + b * 3) * 4, hide = ps[bones[b].name] === '-' ? 0 : 1
+        const m = M[b].elements, o = (at * W + b * 3) * 4, hide = ps[bones[b].name] === '-' ? 0 : 1
         for (let r = 0; r < 3; r++) { data[o + r * 4] = m[r] * hide; data[o + r * 4 + 1] = m[4 + r] * hide; data[o + r * 4 + 2] = m[8 + r] * hide; data[o + r * 4 + 3] = m[12 + r] }
       }
+    }
+  }
+  if (rows) rows.forEach((ps, i) => row(ps, i, false))
+  else for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
+    const ci = c0 + set * CLIPS.length
+    for (let f = 0; f < FRAMES; f++) {
+      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work')
+      const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
+      if (set && clip !== 'dead') Object.assign(ps, TORCH)
+      row(ps, ci * FRAMES + f, draws > 0 && !set && clip === 'idle' && !f)
     }
   })
   const tex = new THREE.DataTexture(data, W, Hh, THREE.RGBAFormat, THREE.FloatType)

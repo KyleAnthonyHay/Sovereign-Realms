@@ -2,10 +2,10 @@
 import { ME } from '../core/me.ts'
 import { houses } from './seen.ts'
 import * as THREE from 'three'
-import { TROOPS } from '../core/rules.ts'
-import { drawOf, type World, type Unit } from '../sim/world.ts'
+import { RULES, TROOPS } from '../core/rules.ts'
+import { drawOf, type World, type Unit, type Building } from '../sim/world.ts'
 import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
-import { CLIPS, DRAWS, FIST, FRAMES, bakeRig, carries, sheathes, type Clip } from './rig.ts'
+import { BREAK, CLIPS, DRAWS, FIST, FRAMES, bakeRig, carries, sheathes, type Clip } from './rig.ts'
 import type { Lamps } from './lamps.ts'
 import { material } from './shade.ts'
 import { Rig, type Fig } from './figure.ts'
@@ -13,6 +13,7 @@ import { GOLD, GOLD_FAR, UNITS, goldOf } from './gold.ts'
 import type { Steps } from './steps.ts'
 import { Trail } from './trail.ts'
 import { CUTS } from '../sim/hands.ts'
+import { TOWER, crewAt, towerRow } from './towerengine.ts'
 
 export const UNIT_VS = UNPACK + /* glsl */ `
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
@@ -87,7 +88,9 @@ void main(){
   gl_FragColor = finish(c, wP);
 }`
 
+const RIGS_MORE = ['U_CatTower']
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
+const RIGS: string[] = [...Object.values(KEYS), ...RIGS_MORE]
 const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8 }
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number
@@ -111,6 +114,8 @@ export const HIP = 0.68
 const CORNER = 5.6, LOOKOUT = 10.5
 export class Troops {
   private stand = { id: 0, team: 0, kind: 'archer' } as Unit
+  /** the Catapult Towers' engines: the way each faced a tick ago and now, and where its man is (the engine's frame) */
+  private engines = new Map<number, { pf: number; face: number; tick: number; a: number; l: number; yaw: number }>()
   private posts = new Map<number, { cool: number; shot: number }>()
   private models: Models
   private view = new Map<string, Batch>()
@@ -141,7 +146,7 @@ export class Troops {
   hasCasters = false
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.scene = scene; this.shadow = shadow
-    for (const n of Object.values(KEYS)) {
+    for (const n of RIGS) {
       const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), rig = bakeRig(n, m), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
       if (carries(n)) this.arms.set(n, { data: rig.image.data as Float32Array, width: rig.image.width, fore: bone('ForeL') })
       let live: Live | null = null
@@ -153,7 +158,7 @@ export class Troops {
       this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms, defines, side: THREE.DoubleSide })); this.golds.set(n, goldOf(UNIT_VS, uniforms, defines))
     }
     // (every batch made now, so that the first battle does not stop to build them)
-    for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true); if (l === 3) this.golden(n, l) }
+    for (const n of RIGS) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true); if (l === 3 && n !== 'U_CatTower') this.golden(n, l) }
   }
   private batch(set: Map<string, Batch>, n: string, l: number, depth: boolean) {
     const k = n + l
@@ -169,7 +174,7 @@ export class Troops {
 
   private clipOf(u: Unit, now: number, late = 0): [Clip, number] {
     const swing = u.swing < 0 ? -1 : Math.max(0, u.swing - late)
-    if (u.dead && !u.rider?.quiet) return ['dead', Math.min(1, (now - u.dead) / 0.9)]
+    if (u.dead && !u.rider?.quiet) return ['dead', Math.min(1, (now - u.dead) / (u.kind === 'catapult' ? BREAK : 0.9))]
     if (u.kind === 'catapult') {
       if (swing >= 0) return ['attack', Math.min(1, swing / 1.35)]
       if (u.cool > 0) return ['work', Math.min(1, 1 - u.cool / 4.8)]
@@ -227,6 +232,7 @@ export class Troops {
     for (const b of this.gold.values()) b.clear()
     this.tris = 0; this.hasCasters = false
     const live = this.live; live.clear()
+    let big = 0      // (a figure larger than its kind: the Catapult Tower's man)
     const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number], unseen = false, tilt = 0, seated = 0) => {
       sp.center.set(x, z + 1, -y)
       const vis = !unseen && fr.intersectsSphere(sp)
@@ -259,7 +265,7 @@ export class Troops {
       const t0 = l.t; if (rate >= 0) l.t = rate; else l.t = (l.t - rate * step) % 1
       const ff = rate >= 0 ? l.t * (FRAMES - 1) : l.t * FRAMES, i = Math.floor(ff), a = ci * FRAMES + (i % FRAMES), b = ci * FRAMES + (rate >= 0 ? Math.min(FRAMES - 1, i + 1) : (i + 1) % FRAMES)
       l.f = ff - i > 0.5 ? b : a
-      const scale = u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1, S = this.steps
+      const scale = big || (u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1), S = this.steps
       if (free) {
         if (!l.fig) { l.fig = F!.rig.make(F!.free.pop()!); l.of = F! }
         const g = l.fig, h = u.ctrl ? u.hand : undefined
@@ -371,6 +377,30 @@ export class Troops {
       b.corners.forEach((c, i) => { if (world.cornerUp(b, i)) { const p = world.cornerAt(b, i); man(i, p.x, p.y, b.z + CORNER, c.yaw, b.cool, 2.4) } })
       b.guards.forEach((c, i) => { const p = world.guardAt(b, i); man(4 + i, p.x, p.y, b.z + LOOKOUT, c.yaw, c.cool, TROOPS.archer.every) })
     }
+    // the Catapult Towers' engines on their decks, each with its one man (towerengine.ts); one that falls breaks up
+    const engine = (b: Building, dead: number) => {
+      const T = TOWER, clear = dead < 0 && (b.team === ME.team || world.spots1(ME.team, b.cx, b.cy)), id = 5e6 + b.id, z = b.z + T.deck - (dead > 0.6 ? Math.min(T.deck - 1, 4.9 * (dead - 0.6) * (dead - 0.6)) : 0)
+      let e = this.engines.get(b.id); if (!e) this.engines.set(b.id, (e = { pf: b.face, face: b.face, tick: world.tick, a: T.stand[0][0], l: T.stand[0][1], yaw: 0 }))
+      if (e.tick !== world.tick) { e.pf = e.face; e.face = b.face; e.tick = world.tick }
+      const face = e.pf + wrap(e.face - e.pf) * k, c = Math.cos(face), s = Math.sin(face), since = clear ? T.reload - b.cool + k * 0.05 : 99, wind = clear ? b.wind : 0, reloads = since < T.reload && wind <= 0
+      sp.center.set(b.x, z + 1.5, -b.y); sp.radius = 5
+      const vis = fr.intersectsSphere(sp), dark = shadowFr ? shadowFr.intersectsSphere(sp) : cp.distanceTo(sp.center) < 150, d = cp.distanceTo(sp.center); sp.radius = 2
+      if (!vis && !dark) return
+      const r = towerRow(wind, since, dead), f0 = r[0], f1 = r[1], w = r[2], team = b.team === ME.team ? 0 : 1
+      const write = (q: Batch) => { const o = q.add(b.x, z, -b.y, face + Math.PI / 2, f0, f1, w, 0), cc = q.c!; cc[o] = 1; cc[o + 1] = team; cc[o + 2] = 0; cc[o + 3] = 0 }
+      if (vis) { const q = this.batch(this.view, 'U_CatTower', this.models.level('U_CatTower', d / effDetail), false); write(q); this.tris += q.geo.index!.count / 3 }
+      if (dark) { write(this.batch(this.cast, 'U_CatTower', this.detail > 1 && d < 45 ? 2 : 3, true)); this.hasCasters = true }
+      // his station: at the crank, round to the cradle for a boulder, with it to the bucket, back to the crank (he turns with the engine)
+      const [at, busy] = dead >= 0 ? [0, false] : wind > 0 ? [0, true] : reloads ? crewAt(since / T.reload) : [0, false], [ta, tl] = T.stand[at], da = ta - e.a, dl = tl - e.l, off = Math.hypot(da, dl), step = dead >= 0 ? 0 : T.walk * dt
+      const walks = off > 0.01 && dead < 0
+      if (walks) { const m = Math.min(1, step / off); e.a += da * m; e.l += dl * m }
+      const want = walks && off > 0.2 ? Math.atan2(dl, da) : Math.atan2(T.look[at][1] - e.l, T.look[at][0] - e.a); e.yaw += Math.max(-8.7 * dt, Math.min(8.7 * dt, wrap(want - e.yaw)))
+      const g = this.stand; g.team = b.team; g.id = id; big = T.crew
+      put(g, 'U_Builder', b.x + e.a * c - e.l * s, b.y + e.a * s + e.l * c, z, face + e.yaw, 0, 0, id, dead >= 0 ? ['dead', Math.min(1, dead / 0.9)] : walks ? ['walk', -T.walk / (2.15 * T.crew)] : busy ? ['work', -1.1] : ['idle', -0.3])
+      big = 0
+    }
+    for (const b of houses(world)) if (b.kind === 'cattower' && b.done && b.known[ME.team] && b.hp > 0) engine(b, -1)
+    for (const f of world.falls) { const b = f.b, dead = world.time + k * 0.05 - (f.at - RULES.fallGrid); if (b.kind === 'cattower' && b.done && dead < 2 && (b.team === ME.team || world.spots1(ME.team, b.cx, b.cy))) engine(b, Math.max(0, dead)) }
     for (const b of this.view.values()) b.done()
     for (const b of this.cast.values()) b.done()
     for (const b of this.gold.values()) b.done()

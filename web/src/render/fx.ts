@@ -45,6 +45,7 @@ void main(){ float head = 1.12 - vL * 1.34, t = smoothstep(head - .54, head, 1. 
 
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; ds: number; a: number; r: number; dr: number; t: number; T: number; c: [number, number, number]; k: number; g: number }
 
+const PALE: [number, number, number] = [0.97, 0.96, 0.93]
 export class Fx {
   private ps: P[] = []
   private geo: THREE.InstancedBufferGeometry
@@ -90,14 +91,14 @@ export class Fx {
   chips(x: number, y: number, z: number, n: number, c: [number, number, number], v = 2.4, s = 0.1) { for (let i = 0; i < n * this.amount; i++) this.p(x, y, z, { vx: this.r(v), vy: 1 + Math.random() * v, vz: this.r(v), s: s * (0.6 + Math.random() * 0.8), c: [c[0] * (0.8 + Math.random() * 0.4), c[1], c[2]], T: 0.5 + Math.random() * 0.4, g: 11, dr: this.r(8) }) }
   dust(x: number, y: number, z: number, n: number, s = 0.8, c: [number, number, number] = [0.72, 0.62, 0.46], a = 0.35, spread = 0.7) { for (let i = 0; i < n * this.amount; i++) this.p(x + this.r(spread), y + Math.random() * 0.3, z + this.r(spread), { vx: this.r(0.7), vy: 0.35 + Math.random() * 0.5, vz: this.r(0.7), s: s * (0.6 + Math.random() * 0.7), ds: s * 1.1, a, c, k: 1, T: 0.8 + Math.random() * 0.9, dr: this.r(0.5) }) }
   /** the white puffs of a running foot: n of them, thrown along (bx, bz) */
-  puffs(x: number, y: number, z: number, bx: number, bz: number, n: number, k: number) {
-    for (let i = 0; i < n; i++) { const T = 0.55 * (0.75 + Math.random() * 0.5), d = 0.7 * (0.5 + Math.random()), s = 0.16 * k * (0.7 + 0.6 * Math.random()); this.p(x + this.r(0.07 * k), y + 0.05 + Math.random() * 0.05, z + this.r(0.07 * k), { vx: bx * d + this.r(0.3 * k), vz: bz * d + this.r(0.3 * k), vy: 0.55 * (0.5 + Math.random()), s, ds: s * 0.7 / T, c: [0.97, 0.96, 0.93], k: 1, T, a: 0.5, dr: this.r(0.5) }) }
+  puffs(x: number, y: number, z: number, bx: number, bz: number, n: number, k: number, c: [number, number, number] = PALE) {
+    for (let i = 0; i < n; i++) { const T = 0.55 * (0.75 + Math.random() * 0.5), d = 0.7 * (0.5 + Math.random()), s = 0.16 * k * (0.7 + 0.6 * Math.random()); this.p(x + this.r(0.07 * k), y + 0.05 + Math.random() * 0.05, z + this.r(0.07 * k), { vx: bx * d + this.r(0.3 * k), vz: bz * d + this.r(0.3 * k), vy: 0.55 * (0.5 + Math.random()), s, ds: s * 0.7 / T, c, k: 1, T, a: 0.5, dr: this.r(0.5) }) }
   }
   glow(x: number, y: number, z: number, s: number, c: [number, number, number], T = 0.15, a = 0.8) { this.p(x, y, z, { s, ds: s * 1.5, c, k: 2, T, a }) }
   /** the wake of the king's blade (no other sword leaves one): faint, and fainter through his own eyes */
   swing(x: number, y: number, z: number, yaw: number, first: boolean) { if (this.arcs.length < 90) this.arcs.push({ x, y, z, yaw, t: 0, gold: first ? 0.09 : 0.17, r: 1.9 }) }
   /** smoke off a hurt roof */
-  plume(x: number, y: number, z: number, k: number) { this.p(x + this.r(0.3 * k), y, z + this.r(0.3 * k), { vy: 1.5 + Math.random() * 0.6, vx: 0.45 + this.r(0.2), vz: this.r(0.2), s: 0.7 * k, ds: 0.5 * k, c: [0.2, 0.19, 0.19], k: 1, T: 3.2 + Math.random() * 1.4, a: 0.42, dr: this.r(0.4) }) }
+  plume(x: number, y: number, z: number, k: number) { this.p(x + this.r(0.3 * k), y, z + this.r(0.3 * k), { vy: 1.7 + Math.random() * 0.6, vx: 0.45 + this.r(0.2), vz: this.r(0.2), s: 1.05 * k, ds: 0.62 * k, c: [0.17, 0.165, 0.165], k: 1, T: 4.2 + Math.random() * 1.8, a: 0.55, dr: this.r(0.4) }) }
   ember(x: number, y: number, z: number) { this.p(x + this.r(0.5), y, z + this.r(0.5), { vy: 1.2 + Math.random() * 1.6, vx: 0.4 + this.r(0.5), vz: this.r(0.5), s: 0.11, ds: -0.02, c: [1, 0.55, 0.18], k: 2, T: 1.2 + Math.random(), a: 0.9 }) }
   /** dust going outwards over the ground */
   ring(x: number, y: number, z: number, n: number, v: number, c: [number, number, number], s = 1.1, a = 0.3, T = 0.55) { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283; this.p(x, y, z, { vx: Math.cos(q) * v, vz: Math.sin(q) * v, vy: 0.2, s, ds: s * 1.45, a, c, k: 1, T }) } }

@@ -46,7 +46,7 @@ const load = (name, opt = {}) => {
 const extra = process.argv.includes('--extra'); if (extra) process.argv.splice(process.argv.indexOf('--extra'), 1)
 const PART = extra ? '.tmp/bake-build' : '.tmp/bake', JOBS = 6, jobs = [], me = /^--part=(\d+)$/.exec(process.argv[2] || '')?.[1], arg = process.argv[me ? 3 : 2], onlyOwn = arg === '--own', only = arg && new RegExp(onlyOwn ? '_Wreck[AB]?$|_Whole$' : arg)
 fs.mkdirSync(PART, { recursive: true })
-const LATER = /^SM_(Farmstead_C|Church|TempleHall|TempleDoor_[LR])$/
+const LATER = /^(SM_(Farmstead_C|Church|TempleHall|TempleDoor_[LR])|U_CatTower)$/
 const job = (name, run) => { if (LATER.test(name) === extra && (!only || only.test(name))) jobs.push({ name, run }) }
 /** lods: finest first; the first `hd` of them go into the model's own file. far: up to which distance each serves */
 function put(name, lods, extra = {}) {
@@ -191,6 +191,8 @@ for (const [n, c] of [['KingB', 0.12], ['Jonathan', 0.12], ['Swordsman', 0.17], 
   job('U_' + n, () => rig('U_' + n, readJson(`${MESH}/SM_${n}.json`), part, ['full', 'bricks', 'large', c]))
 // (the farmhands: scenery of every farm, src/render/farmhands.ts; the desert heads are another map's)
 for (const n of ['FarmerWoman', 'FarmerMan']) job('U_' + n, () => rig('U_' + n, readJson(`${MESH}/SM_${n}.json`), part, ['large', 0.17], { skip: /SandHead/, hd: 1, far: [45] }))
+// (the Catapult Tower's engine on its deck, src/render/towerengine.ts; its crewman is the game's own builder)
+job('U_CatTower', () => rig('U_CatTower', readJson(`${SRC}/SourceArt/Units/CatapultTower/SM_CatTowerEngine.json`), (m) => `${SRC}/SourceArt/Units/CatapultTower/${m}.glb`, ['full', 'bricks', 'large', 0.25], { skip: /Embers/ }))
 job('U_Catapult', () => rig('U_Catapult', readJson(`${CAT}/SM_Catapult.json`), (m) => `${CAT}/${m}.glb`, ['full', 'bricks', 'large', 0.25], { skip: /Embers|Shot/ }))
 // ---- the mounts: sculpted joint by joint in the game's own source (VLLionMesh.inl, VLHorseMesh.inl), each part in its
 // joint's frame, x forward, y right, z up, 1/32 cm; the pose comes from the game (src/render/beasts.ts)
@@ -234,7 +236,7 @@ if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } e
   if (bad) process.exit(1)
   // (some models only: they join, or take their place in, what is there; every other model keeps its bytes)
   if (only) {
-    const dir = 'public/models', old = readJson(`${dir}/models.json`), raw = (await import('node:zlib')).gunzipSync(fs.readFileSync(`${dir}/models.bin`))
+    const dir = 'public/models', F = extra ? 'build' : 'models', old = readJson(`${dir}/${F}.json`), raw = (await import('node:zlib')).gunzipSync(fs.readFileSync(`${dir}/${F}.bin`))
     const fresh = jobs.map((j) => j.name), all = [...new Set([...Object.keys(old.models), ...fresh])].sort(), bins = [], index = {}
     let at = 0
     for (const n of all) {
@@ -251,9 +253,9 @@ if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } e
       }
       index[n] = m; bins.push(b); at += b.length
     }
-    write('models/models.bin', gz(Buffer.concat(bins)))
-    write('models/models.json', Buffer.from(JSON.stringify({ slots: old.slots, packed: 1, models: index })))
-    if (slots.length !== old.slots.length) console.warn('NEW TEXTURE SLOTS: run the whole bake')
+    write(`models/${F}.bin`, gz(Buffer.concat(bins)))
+    write(`models/${F}.json`, Buffer.from(JSON.stringify(extra ? { models: index } : { slots: old.slots, packed: 1, models: index })))
+    if (slots.length !== (old.slots ?? readJson(`${dir}/models.json`).slots).length) console.warn('NEW TEXTURE SLOTS: run the whole bake')
     process.exit(0)
   }
   // all the parts into one file for the start, and one a model for the fine levels

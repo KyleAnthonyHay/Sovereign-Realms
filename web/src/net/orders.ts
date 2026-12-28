@@ -157,5 +157,6 @@ export function sum(w: World): number {
   for (const a of w.mounts.altar) { f(a.wait); f(a.hero); f(a.deaths) }
   for (const g of w.temples.gates) f(g.travel)
   for (const r of w.realms) { f(r.gold); f(r.food) }
+  f(w.falls.length)
   return h >>> 0
 }

@@ -209,6 +209,8 @@ export class Beasts {
       if (i === 1) foot.lerp(at(43 + 42 * S(PI * swipe), 49 - 79 * swipe, 22 - 80 * swipe).add(hip), extend); else foot.lerp(at(front ? 53 : -54, 0, -63).add(hip), bound)
       this.limb(place, i, hip, foot, 46, mix(front ? 0.26 : 0.56, 1, Math.max(run, spread, extend)), front ? -1 : 1, 1.18)
       place(PAW + i, foot, rot(-20 * spread - 12 * lift * run - (i === 1 ? 32 * extend * swipe : 0), i === 1 ? -23 * extend : 0, 0), 1.18, 1, 1.16)
+      // the pounce: a pale ribbon off the striking paw's claws while it sweeps (VLLion.cpp PawMist: 0.11 to 0.49 s, on the ground)
+      if (i === 1 && fx && !air && u.swing >= 0 && l.pounce >= 0.11 && l.pounce < 0.49) fx.trails.feed(u.id * 4 + 2, x + ((foot.z + 28) * c - foot.x * s) / 100, z + foot.y / 100, -(y + ((foot.z + 28) * s + foot.x * c) / 100), 0.24, 0.09, 0.9, 0.95, 1.05, 1.14)
       const down = !air && phase <= contact && spread < 0.2
       if (down && !l.planted[i] && pace > 460 && fx) fx.dust(x + (foot.z * c - foot.x * s) / 100, z + 0.06, -(y + (foot.z * s + foot.x * c) / 100), 1, 0.34, [0.62, 0.56, 0.42], 0.2, 0.15)
       if (down && !l.planted[i] && run > 0.25 && dt > 0) this.steps?.add(u, x, y, z, gallop, 0, false, true)
