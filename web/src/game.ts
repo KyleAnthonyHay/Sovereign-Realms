@@ -19,6 +19,7 @@ import type { View } from './render/view.ts'
 import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
+import { dummiesOf } from './sim/dummies.ts'
 import { MOUNT } from './sim/mounts.ts'
 import { house, houses } from './render/seen.ts'
 import { Plans } from './ui/plans.ts'
@@ -309,6 +310,8 @@ export class Game {
     const g = this.ground(e.x, e.y)
     const hit = this.under(e.x, e.y)
     if (this.ships.length) {
+      // (Ctrl: galleons fire on a foe's thing there; ships have no fire at the bare ground, and are not sent sailing by it)
+      if (o.spot && !(hit && hit.team !== this.team && this.ships.some((s) => s.kind === 'galleon'))) { this.try("Attack ground: ships fire only on a foe's ship, building or troops (galleons)"); return }
       this.shipsTo(hit, g, !!o.add)
       return
     }
@@ -435,6 +438,24 @@ export class Game {
     }
     return found
   }
+  /** the practice dummy under the pointer, by its outline on the screen; the nearest one (UVLCommand::DummyAt) */
+  dummyAt(x: number, y: number): { b: number; i: number; x: number; y: number } | null {
+    const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position, g = this.ground(x, y)
+    let best: { b: number; i: number; x: number; y: number } | null = null, bd = 1e9
+    if (g) for (const b of houses(w)) {
+      if (Math.abs(b.cx - g.x) > 40 || Math.abs(b.cy - g.y) > 40 || !w.building(b.id)) continue
+      const at = dummiesOf(b)
+      for (let i = 0; i < at.length; i += 2) {
+        const z = w.map.stand(at[i], at[i + 1]), f = this.eye.project(at[i], at[i + 1], z, W, H, this.v)
+        if (f.z > 1) continue
+        const fy = f.y, p = this.eye.project(at[i], at[i + 1], z + 1.9, W, H, this.v), high = Math.max(18, Math.abs(fy - p.y)), wide = high * 0.4 + 6
+        if (x <= p.x - wide || x >= p.x + wide || y <= Math.min(p.y, fy) - 8 || y >= Math.max(p.y, fy) + 8) continue
+        const d = Math.hypot(at[i] - cp.x, z - cp.y, -at[i + 1] - cp.z)
+        if (d < bd) { bd = d; best = { b: b.id, i: i / 2, x: at[i], y: at[i + 1] } }
+      }
+    }
+    return best
+  }
   /** a harbour's quay under the pointer */
   portUnder(x: number, y: number): Harbour | null {
     this._ray.setFromCamera(this._ndc2.set(...this.ndc(x, y)), this.eye.cam)
@@ -538,6 +559,9 @@ export class Game {
     const h = this.under(x, y), now = performance.now()
     // a foe, with fighters chosen: they go for him (Shift: after what they are at); without, his card
     if (h && h.team !== this.team && this.sel.some((u) => u.kind !== 'builder' && !u.r.mount)) { this.act({ x, y }, false, { add: shift }); return }
+    // a practice dummy, whosever it is: the fighters chosen go at it (a troop before it is still a troop to choose)
+    const D = h && 'r' in h ? null : this.dummyAt(x, y), at = D && this.sel.filter((u) => this.world.practice.can(u))
+    if (D && at!.length) { this.do({ c: 'dummy', u: ids(at!), b: D.b, i: D.i }); this.ping(D.x, D.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
     if (h) this.sides.follow(h.team)
     if (h && 'plan' in h) {
       if (h.team !== this.team) { if (!shift) { this.chooseBuilding(null); this.ships = [h] } this.sound.play('click', 0.35); return }

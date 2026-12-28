@@ -48,6 +48,9 @@ export class Stones {
       const a = u.aimAt, b = a.on ? w.mark(a.on) : null
       if (a.on && !b) { u.aimAt = null; return false }
       mark = b; spot = b ? null : a; told = true
+    } else if (o.t === 'dummy') {
+      spot = w.practice.spot(o.b, o.i); told = true
+      if (!spot) { u.swing = -1; w.next(u); return false }
     } else if (o.t === 'attack') {
       mark = w.mark(o.id); told = !!mark && !('r' in mark)
       if (!mark || mark.team === u.team || ('r' in mark && (mark.rider || !w.sees(u.team, mark))) || ('plan' in mark && !w.spots1(u.team, mark.x, mark.y))) { u.swing = -1; w.next(u); return false }
@@ -63,7 +66,7 @@ export class Stones {
     let gx = 0, gy = 0, want = 0
     if (!winding) {
       if (d < r.min) { this.coming.delete(u.id); if (told) this.away.add(u.id) } else if (d >= r.min + STONE.beyond || !told) this.away.delete(u.id)
-      if (o.t !== 'attack' && !u.aimAt) this.coming.delete(u.id); else if (d > far) this.coming.add(u.id); else if (d <= far * (told ? STONE.nearWall : STONE.near)) this.coming.delete(u.id)
+      if (o.t !== 'attack' && !spot && !u.aimAt) this.coming.delete(u.id); else if (d > far) this.coming.add(u.id); else if (d <= far * (told ? STONE.nearWall : STONE.near)) this.coming.delete(u.id)
       if (this.away.has(u.id)) { u.swing = -1; gx = u.x - at.x; gy = u.y - at.y; want = r.walk } else if (this.coming.has(u.id)) {
         // (at a catapult's pace, whoever it marches with)
         u.swing = -1

@@ -18,7 +18,7 @@ const start = (o: { trees?: Float32Array; crowns?: Float32Array } = {}) => {
   return { w, q, run, at, put, pin, seen, count: (e: string) => seen.filter((v) => v.e === e).length, act: (m: Cmd) => q.apply(0, 1, m) }
 }
 /** a clear stretch of so many metres before the Temple */
-const stretch = (g: ReturnType<typeof start>, from: number, to: number) => { for (let s = -30; s <= 30; s += 3) { const a = g.at(from, s), b = g.at(to, s); if (g.w.nav.clear(a.x, a.y, b.x, b.y) && g.w.lines.clear(a.x, a.y, g.w.map.stand(a.x, a.y) + 1.35, b.x, b.y, g.w.map.stand(b.x, b.y) + 1, 68)) return s } throw new Error('no open ground') }
+const stretch = (g: ReturnType<typeof start>, from: number, to: number) => { for (const s of [...Array.from({ length: 21 }, (_, i) => i * 3 - 30), ...Array.from({ length: 121 }, (_, i) => i - 60)]) { const a = g.at(from, s), b = g.at(to, s); if (g.w.nav.clear(a.x, a.y, b.x, b.y) && g.w.lines.clear(a.x, a.y, g.w.map.stand(a.x, a.y) + 1.35, b.x, b.y, g.w.map.stand(b.x, b.y) + 1, 68)) return s } throw new Error('no open ground') }
 
 test('a trunk before the mark: she steps aside to a clear line, and does not shoot into it', () => {
   const g0 = start(), s = stretch(g0, 14, 38), p = g0.at(17, s), T = new Float32Array([p.x, p.y, 0.5]), C = new Float32Array([9, 3])

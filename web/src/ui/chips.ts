@@ -41,6 +41,7 @@ export function doing(g: Game, u: Unit): string {
   if (C.roaming(u)) return 'Roaming'
   if (f) return `Following ${name(f)}`
   if (o.t === 'attack') return `Attacking ${name(o.id)}`
+  if (o.t === 'dummy') return 'At the practice dummy'
   return o.t === 'amove' ? 'Attack-move' : o.t === 'idle' ? 'Idle' : 'Walking'
 }
 

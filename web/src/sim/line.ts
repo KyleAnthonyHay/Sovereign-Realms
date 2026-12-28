@@ -2,6 +2,7 @@
 // along before she reaches for one. Something in the way: she steps to where the way is clear, or lets that foe be for a while.
 // Also what an arrow meets besides men and hulls: the ground, any side's walls, trunks, and what stands about on the map.
 import { atan2, cos, hyp, sin } from '../core/det.ts'
+import { TOPS } from './tops.data.ts'
 import { BUILDINGS, type BuildingKind } from '../core/rules.ts'
 import type { Mark } from './fleet.ts'
 import { arcOf } from './hands.ts'
@@ -50,13 +51,18 @@ export class Lines {
     if (this.planted !== w.trees) this.plant()
     for (const b of w.buildings) if (b.id !== but && b.kind !== 'mine' && Math.abs(b.cx - x) < R && Math.abs(b.cy - y) < R) L.push(b)
   }
+  /** how high a building stands over that spot: a yard's fence is low, over a field there is only air */
+  private top(b: Building, x: number, y: number) {
+    const r = BUILDINGS[b.kind], T = TOPS[b.model]; if (!T) return r.h
+    const c = cos(b.yaw), s = sin(b.yaw), dx = x - b.x, dy = y - b.y, i = Math.max(0, Math.min(T.n - 1, Math.floor(dx * c + dy * s - r.w[0]))), j = Math.max(0, Math.min(T.s.length / T.n - 1, Math.floor(dx * s - dy * c - r.d[0])))
+    return Math.max(0.5, (T.s.charCodeAt(j * T.n + i) - 48) / 4)
+  }
   /** what stands at this point of the way (at: the building it is meant for; its box is the mark) */
   at(x: number, y: number, z: number, thick = 0, at = 0): number {
     const w = this.w, k = w.nav.cell(x, y)
     if (z - thick <= w.map.ground(x, y)) return GROUND
     if (w.nav.solid[k]) {
-      // (over a farm's fields and a yard there is only air)
-      for (const b of this.near) if (z < b.z + (b.kind === 'farm' && b.id !== at ? 0.8 : BUILDINGS[b.kind].h) * Math.max(0.15, b.built) && !(b.kind === 'tower' && z > b.z + LOOKOUT) && w.gapTo(b, x, y) <= 0) { this.house = b; return WALL }
+      for (const b of this.near) if (z < b.z + (b.id === at ? BUILDINGS[b.kind].h : this.top(b, x, y)) * Math.max(0.15, b.built) && !(b.kind === 'tower' && z > b.z + LOOKOUT) && w.gapTo(b, x, y) <= 0) { this.house = b; return WALL }
       const top = this.tops.get(k)
       if (top !== undefined && z < top) return THING
     }
@@ -147,11 +153,11 @@ export class Lines {
   blind(u: Unit, id: number) { const B = u.blind; for (let i = 0; i < B.length; i += 2) if (B[i] === id && this.w.time < B[i + 1]) return true; return false }
   private drop(u: Unit, id: number) { const B = u.blind, t = this.w.time; for (let i = B.length - 2; i >= 0; i -= 2) if (B[i + 1] <= t || B[i] === id) B.splice(i, 2); B.push(id, t + LINE.giveUp) }
   /** her line to that one (or that spot of ground) is blocked: she goes somewhere else, waits, or lets go. True: she lets go */
-  blocked(u: Unit, m: Mark | null, spot: { x: number; y: number } | null, told: boolean): boolean {
+  blocked(u: Unit, m: Mark | null, spot: { x: number; y: number; z?: number } | null, told: boolean): boolean {
     const w = this.w, id = m?.id ?? 0
     u.cool = Math.max(u.cool, LINE.retry)
     if ((told || u.stance !== 'hold') && u.walks < LINE.walks && w.time >= u.lookAt && !(id && !told && this.blind(u, id))) {
-      const p = m ? this.point(m, u.x, u.y) : spot ? [spot.x, spot.y, w.map.stand(spot.x, spot.y)] as const : null, s = p && (this.step(u, p[0], p[1], p[2], id, told) ?? this.round(u, p[0], p[1], p[2], m, told))
+      const p = m ? this.point(m, u.x, u.y) : spot ? [spot.x, spot.y, spot.z ?? w.map.stand(spot.x, spot.y)] as const : null, s = p && (this.step(u, p[0], p[1], p[2], id, told) ?? this.round(u, p[0], p[1], p[2], m, told))
       if (s) { u.walks++; u.spot = { x: s[0], y: s[1], on: id, until: w.time + 12 }; u.stuck = 0; u.wayAt = -99; return false }
       u.lookAt = w.time + LINE.giveUp; u.walks = 0
     }

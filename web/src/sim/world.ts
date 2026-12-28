@@ -15,6 +15,7 @@ import { FREE, LINE, Lines, TALL, WALL } from './line.ts'
 import { Siege } from './siege.ts'
 import { SEE, Sight } from './sight.ts'
 import { Platoons } from './platoons.ts'
+import { Practice } from './practice.ts'
 import { STONE, Stones, arcOf, flight } from './stones.ts'
 import { Pads } from './pads.ts'
 import { Temples } from './temple.ts'
@@ -29,6 +30,8 @@ export type Order =
   | { t: 'attack'; id: number; auto?: boolean; siege?: boolean }
   | { t: 'build'; id: number } | { t: 'board'; id: number; plank: number; raid: boolean }
   | { t: 'mount'; id: number } | { t: 'pray' } | { t: 'fell'; i: number }
+  /** at a practice dummy, the i-th in that Barracks' yard (src/sim/practice.ts) */
+  | { t: 'dummy'; b: number; i: number }
 /** hops: for men on foot, who jump low ledges */
 /** (dist: null until it is worked out; part: what there is of it so far, right for the cells nearer than `upTo`) */
 export interface Field { key: string; goals: number[]; dist: Uint16Array | null; version: number; used: number; hops: boolean; near?: boolean; part?: Uint16Array | null; upTo?: number }
@@ -139,6 +142,7 @@ export class World {
   readonly hosted: boolean
   readonly works = new Works(this)
   readonly stones = new Stones(this)
+  readonly practice = new Practice(this)
   readonly temples = new Temples(this)
   readonly pads = new Pads(this)
   /** sight, a cell of two metres: [team] 1 = in sight now; explored stays */
@@ -1076,6 +1080,7 @@ export class World {
     if (u.praying) { u.vx = u.vy = 0; return }
     if (u.ctrl) return this.hands.played(u)
     if (r.siege && this.stones.step(u)) return
+    if (u.order.t === 'dummy') return this.practice.step(u, u.order)
     if (u.aimAt && u.order.t === 'idle') return this.bombard(u)
 
     let foe: Mark | null = null

@@ -108,7 +108,7 @@ export class Siege {
   }
 
   /** his place about a man: the nearest that is free */
-  about(u: Unit, e: Unit): [number, number] {
+  about(u: Unit, e: Pick<Unit, 'id' | 'x' | 'y'>): [number, number] {
     const n = this.w.nav, key = -e.id
     let l = this.men.get(e.id)
     if (!l) this.men.set(e.id, (l = new Int32Array(ROUND.length)))
