@@ -7,8 +7,8 @@ export interface Volumes { master: number; sfx: number; ambience: number; music:
 const PANEL: Record<string, number> = { click: 0.4, order: 0.6, error: 0.5 }
 const REACH: Record<string, number> = { arrowHit: 35, hitBuilding: 40, catapult: 70, load: 60, collapse: 90, place: 60, built: 90, cannon: 120, coin: 35, grain: 35, ready: 60, growl: 60, growlB: 60, lionDeath: 70, summon: 70, thud: 60, sand: 60, flap: 60 }
 /** the least time between two of a kind, seconds */
-const GAP: Record<string, number> = { bowDraw: 0.22, swing: 0.12, hit: 0.12, hitBuilding: 0.25, collapse: 0.2, hammer: 0.06, wood: 0.06, cannon: 0.07, death: 0.15, coin: 0.5, grain: 0.5, load: 0.1, arrowFly: 0.08 }
-const LOOPS = ['ambient', 'wind', 'river', 'coast', 'march', 'boat', 'night', 'roll']
+const GAP: Record<string, number> = { bowDraw: 0.22, swing: 0.12, hit: 0.06, hitBuilding: 0.25, collapse: 0.3, hammer: 0.06, wood: 0.06, cannon: 0.07, death: 0.15, coin: 0.5, grain: 0.5, load: 0.1, arrowFly: 0.08 }
+const LOOPS = ['ambient', 'wind', 'river', 'coast', 'boat', 'night', 'roll']
 interface Loop { g: GainNode; p: StereoPannerNode; rate: number; src: Set<AudioBufferSourceNode> }
 
 export class Sound {
@@ -62,7 +62,8 @@ export class Sound {
   /** every loop falls silent (the battle is left) */
   hush() { for (const n of this.loops.keys()) this.level(n, 0, 0, 1, 0.15) }
 
-  play(n: string, v = 1, rate = 1, pan = 0) {
+  /** `air`: it belongs to the island's air (the ambience slider), not to the effects */
+  play(n: string, v = 1, rate = 1, pan = 0, air = false) {
     const c = this.ctx, l = this.bufs.get(n)
     v = PANEL[n] ?? v
     if (!c || !l || c.state !== 'running' || this.live >= 24) return
@@ -77,20 +78,21 @@ export class Sound {
     let k = Math.floor(Math.random() * l.length); if (l.length > 1 && k === this.took.get(n)) k = (k + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length
     this.took.set(n, k)
     s.buffer = l[k]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); g.gain.value = battle ? v / Math.sqrt(1 + count * .65) : v; p.pan.value = Math.max(-0.8, Math.min(0.8, pan))
-    s.connect(g); g.connect(p); p.connect(this.sfx); this.live++; s.onended = () => { this.live--; this.voices.set(n, this.voices.get(n)! - 1); p.disconnect() }; s.start()
+    s.connect(g); g.connect(p); p.connect(air ? this.amb : this.sfx); this.live++; s.onended = () => { this.live--; this.voices.set(n, this.voices.get(n)! - 1); p.disconnect() }; s.start()
   }
   private lastStep = new Map<string, number>(); private steps = 0
   /** a footfall: never the same clip twice running; one's own is always heard */
-  step(n: string, v: number, rate: number, own: boolean) {
+  step(n: string, v: number, rate: number, own: boolean, pan = 0) {
     const c = this.ctx, l = this.bufs.get(n) ?? this.bufs.get('step')
     if (!c || !l || c.state !== 'running' || (!own && this.steps >= 8)) return
     let i = Math.floor(Math.random() * l.length); if (i === this.lastStep.get(n) && l.length > 1) i = (i + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length
     this.lastStep.set(n, i)
     const s = c.createBufferSource(), g = c.createGain(); s.buffer = l[i]; s.playbackRate.value = rate; g.gain.value = v
-    s.connect(g); g.connect(this.sfx); this.steps++; s.onended = () => { this.steps--; g.disconnect() }; s.start()
+    let out: AudioNode = g; if (pan) { const p = c.createStereoPanner(); p.pan.value = Math.max(-0.8, Math.min(0.8, pan)); g.connect(p); out = p }
+    s.connect(g); out.connect(this.sfx); this.steps++; s.onended = () => { this.steps--; out.disconnect() }; s.start()
   }
-  /** how much of a sound at a place reaches the ear: 1 beside it, 0 at `reach`, squared (the original's listener distance) */
-  heard(x: number, y: number, reach: number) { const e = this.ear, d = Math.hypot(x - e.x, y - e.y, e.pull); return d >= reach ? 0 : (1 - d / reach) ** 2 }
+  /** how much of a sound at a place reaches the ear: full within a fifth of `reach`, then down to 0 at `reach`, squared (VLBattle.cpp PlayAt) */
+  heard(x: number, y: number, reach: number) { const e = this.ear, t = (Math.hypot(x - e.x, y - e.y, e.pull) - 0.2 * reach) / (0.8 * reach); return t <= 0 ? 1 : t >= 1 ? 0 : (1 - t) ** 2 }
   /** to the left or the right of the view, -1 .. 1 */
   side(x: number, y: number, wide = 30) { const e = this.ear; return Math.max(-1, Math.min(1, ((x - e.x) * Math.cos(e.yaw) + (y - e.y) * Math.sin(e.yaw)) / wide)) }
   /** a sound at a place of the field; `reach`: how far it carries, if not its usual */

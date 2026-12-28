@@ -7,7 +7,7 @@ import type { Unit, World } from '../sim/world.ts'
 import { MOUNT } from '../sim/mounts.ts'
 import type { Fx } from './fx.ts'
 import { Batch, type Models } from './models.ts'
-import { UNIT_FS, UNIT_VS } from './troops.ts'
+import { UNIT_FS, UNIT_VS, flashOf } from './troops.ts'
 import { material } from './shade.ts'
 import { GOLD, GOLD_FAR, UNITS, goldOf } from './gold.ts'
 import type { Steps } from './steps.ts'
@@ -116,7 +116,7 @@ export class Beasts {
       l.clock += step
       if (lion) this.lion(u, l, x, y, z, yaw, k, step, age, world, vis && d < 90 ? fx : null)
       else this.horse(u, l, x, y, z, step, age, vis && d < 60 ? fx : null)
-      const flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.16)
+      const flash = u.dead ? 0 : flashOf((now - u.hurtAt) / 0.16)
       // (through its own eyes it sees its forelegs and its wings, not its trunk and head: a second row, without them)
       if (own && lion) { const o = row * W * 4, d = this.data; d.copyWithin(o + W * 4, o, o + W * 4); d.fill(0, o + W * 4, o + W * 4 + (JAW + 1) * 12) }
       const write = (q: Batch, r = row) => { const o = q.add(x, z, -y, yaw + PI / 2, r, r, 0, 0), c = q.c!; c[o] = 1; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = 0 }

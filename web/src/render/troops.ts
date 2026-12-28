@@ -84,7 +84,8 @@ void main(){
   vec3 v = normalize(cameraPosition - wP);
   float rim = pow(1. - max(dot(n, v), 0.), 2.6), side = dot(n, normalize(vec3(uSun.x, .25, uSun.z)));
   c = c * L + rim * (.05 + c) * mix(uRimB, uRimA, smoothstep(-.4, .5, side)) * .85;
-  c = c * (1. + vC.z * .54) + vec3(.16, .05, .02) * vC.z;
+  // (struck: a white layer over the whole figure, .92 at its height, the original's HitFlashStrength)
+  c = mix(c, vec3(1.), vC.z * .92);
   gl_FragColor = finish(c, wP);
 }`
 
@@ -103,6 +104,8 @@ interface Look { clip: number; t: number; f: number; from: number; mix: number; 
   owed: number; dur: number; ayaw: number; side: number; sx: number; sy: number; sz: number; syaw: number
   /** posed live (figure.ts); the AI's cuts: which, and when it began */
   fig: Fig | null; of: Live | null; cut: number; was: number; began: number }
+/** the white of one who is struck: full for the first 40 % of its time, then eased away (VLKing.cpp, HitFlashHold) */
+export const flashOf = (t: number) => { if (t < 0.4) return 1; if (t >= 1) return 0; const s = (t - 0.4) / 0.6; return 1 - s * s * (3 - 2 * s) }
 /** seconds from the ground into the saddle, and down from it */
 const UPON = 0.54, OFF = 0.44
 const ease = (a: number, b: number, x: number) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x) }
@@ -346,7 +349,7 @@ export class Troops {
         l.lx = x; l.ly = y; l.lz = z; l.syaw = turned
       }
       if (seat) tilt = (Math.round(2048 + seat.pitch * seated * 652) & 4095) * 4096 + (Math.round(2048 + seat.roll * seated * 652) & 4095)
-      const fade = u.dead ? Math.max(0, (now - u.dead - 2.4) / 0.6) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.16)
+      const fade = u.dead ? Math.max(0, (now - u.dead - 2.4) / 0.6) : 0, flash = u.dead ? 0 : flashOf((now - u.hurtAt) / 0.16)
       let unseen = u.id === hidden
       if (!unseen && this.clear && u.team === ME.team && !u.dead) { const c = this.clear; unseen = Math.hypot(x - c.x, y - c.y) < c.r + (this.cleared.has(u.id) ? 0.3 : 0); if (unseen) this.cleared.add(u.id); else this.cleared.delete(u.id) }
       if (u.kind === 'horse' || u.kind === 'lion') continue

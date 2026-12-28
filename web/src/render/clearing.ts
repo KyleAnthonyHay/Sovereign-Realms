@@ -14,6 +14,10 @@ export class Felling {
   /** trees the batch of standing ones leaves out */
   readonly out = new Set<number>()
   private used = false
+  /** a tree lies: the thud is heard there (map x, y) */
+  thud: ((x: number, y: number) => void) | null = null
+  /** seconds to the next chips off a trunk that is worked at (VLTrees.cpp: every 0.55 s) */
+  private chips = new Map<number, { t: number; left: number }>()
   constructor(models: Models, scene: THREE.Scene) { this.models = models; this.batch = new Batches(models, scene) }
   topple(t: Trunk, dir: number) { this.out.delete(t.tree); if (this.falls.length < 24) this.falls.push({ t, at: 0, dir }) }
   clear() { this.falls.length = 0; this.out.clear() }
@@ -25,11 +29,20 @@ export class Felling {
     if (!this.out.size && !this.falls.length) { if (this.used) { this.used = false; this.batch.clear(); this.batch.done() } return changed }
     this.used = true; const V = this.batch; V.clear()
     const put = (t: Trunk, dir: number, angle: number, sink: number) => V.get(t.m, this.models.level(t.m, 30), 'fall').add(t.x, t.z - sink, -t.y, t.yaw, t.s, dir, 1, angle)
-    for (const i of this.out) { const c = chop.get(i)!; put(trees[i], (i * 2.4) % 6.28, LEAN * Math.min(1, c.t / (world.fells[i] || 12)), 0) }
+    for (const i of this.out) {
+      const c = chop.get(i)!, t = trees[i]; put(t, (i * 2.4) % 6.28, LEAN * Math.min(1, c.t / (world.fells[i] || 12)), 0)
+      // (chips and a little dust off the trunk, 0.4 m up, while the work goes on)
+      let q = this.chips.get(i); if (!q) this.chips.set(i, (q = { t: c.t, left: 0 }))
+      if (c.t > q.t) { q.left -= c.t - q.t; q.t = c.t; if (q.left <= 0) { q.left = 0.55; if (fx) { fx.chips(t.x, t.z + 0.4, -t.y, 3, [0.5, 0.36, 0.22], 1.8, 0.07); fx.dust(t.x, t.z + 0.4, -t.y, 2, 0.7, [0.66, 0.58, 0.44], 0.3, 0.5) } } }
+    }
+    if (this.chips.size > this.out.size) for (const i of this.chips.keys()) if (!this.out.has(i)) this.chips.delete(i)
     this.falls = this.falls.filter((f) => {
+      // (as it goes: a puff of eight up the lower half of the trunk)
+      if (fx && !f.at) for (let q = 0; q < 8; q++) fx.dust(f.t.x, f.t.z + f.t.h * 0.5 * (q / 8), -f.t.y, 1, 0.9, [0.66, 0.58, 0.44], 0.32, f.t.h * 0.12)
       f.at += dt; const k = f.at / SECONDS, t = f.t
       if (k >= 1) return false
       put(t, f.dir, DOWN * Math.min(1, k * k * 1.15), k > 0.6 ? t.h * 0.35 * ((k - 0.6) / 0.4) ** 2 : 0)
+      if (k > 0.93 && (f.at - dt) / SECONDS <= 0.93) this.thud?.(t.x + Math.cos(f.dir) * t.h * 0.55, t.y + Math.sin(f.dir) * t.h * 0.55)
       if (fx && k > 0.93 && (f.at - dt) / SECONDS <= 0.93) for (let q = 1; q < 4; q++) fx.dust(t.x + Math.cos(f.dir) * t.h * q * 0.24, t.z + 0.2, -(t.y + Math.sin(f.dir) * t.h * q * 0.24), 3, 1)
       return true
     })
