@@ -640,6 +640,7 @@ export class Game {
     this.tracePath()
     this.ground3d(dt)
     this.view.draw(w, this.eye, k, this.paused ? 0 : dt, this.placing ? { b: this.placing, ok: !this.placing.why } : null)
+    this.view.steps.play(w, this.sound, this.view.fx, king?.id ?? 0, this.eye.focus.x, -this.eye.focus.z, this.eye.span)
     this.paint(k, dt)
     if (this.view.frames % 20 === 0) this.voices()
   }
@@ -673,7 +674,7 @@ export class Game {
     let changed = false
     for (const e of w.events) {
       switch (e.e) {
-        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman' && !(this.first && u.id === this.led.id)) fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
+        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman' && u.kind !== 'king' && !(this.first && u.id === this.led.id)) fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, false) } } break
         case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.6); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
         case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break
@@ -711,7 +712,7 @@ export class Game {
     w.events.length = 0
     if (changed) this.view.changed(w)
     // feet
-    if (w.tick % 7 === 0 && this.eye.span < 80) { const f = this.eye.focus; let n = 0, m = 0; for (const u of w.around(f.x, -f.z, this.eye.span * 0.7)) { if (Math.hypot(u.vx, u.vy) < 1.5) continue; m++; if (n < 2 && (u.id + w.tick) % 5 === 0) { n++; S.at('step', u.x, u.y, 0.16) } if (u.running && Math.random() < 0.12) this.view.fx.dust(u.x, u.z + 0.05, -u.y, 1, 0.34, [0.6, 0.55, 0.4], 0.2, 0.2) } this.marching = m }
+    if (w.tick % 7 === 0 && this.eye.span < 80) { const f = this.eye.focus; let m = 0; for (const u of w.around(f.x, -f.z, this.eye.span * 0.7)) { if (Math.hypot(u.vx, u.vy) < 1.5) continue; m++ } this.marching = m }
   }
   /** the lion's voice, wings and paws, and the saddle's */
   private beast(e: Extract<Event, { e: 'beast' }>, seen: boolean) {
@@ -728,6 +729,7 @@ export class Game {
     if (e.what === 'ready') { if (own) { S.play('summon', 0.65); this.ping(e.x, e.y, [1, 0.8, 0.35]) } return }
     if (e.what === 'death') { if (seen || own) S.at('lionDeath', e.x, e.y, 0.76); return }
     if (e.what === 'mount' && own && this.hero && e.id === this.led.id) this.note(e.kind === 'lion' ? 'Lion of Judah   |   Space jumps, hold to flap. Shift dives, release to pull up. Left click pounces. Shift dismounts. Shift or Z remounts.' : 'Chestnut Horse   |   Space jumps. Shift dismounts. Shift or Z remounts.', 26)
+    else if (e.what === 'mount' && own && !this.hero && !this.orders.hands.has(e.id) && this.sel.length === 1 && this.sel[0].id === e.id && this.sel[0].r.hero) this.play(this.sel[0])        // (sent to a mount alone, he is taken in hand as he sits)
     else if (e.what === 'mount' && own && this.sel.length === 1 && this.sel[0].id === e.id) this.note(`${TROOPS[e.kind!].name}   |   Mounted. Press Z to dismount.`, 26)
     if (!seen) return
     const [n, v] = ({ mount: ['mount', 0.6], dismount: ['dismount', 0.55], pounce: ['growl', 0.42], flap: ['flap', 0.53], growl: ['growl', 0.28], growlB: ['growlB', 0.28], summon: ['summon', 0.65] } as const)[e.what]

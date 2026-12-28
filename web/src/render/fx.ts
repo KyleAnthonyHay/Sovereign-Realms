@@ -87,6 +87,10 @@ export class Fx {
 
   chips(x: number, y: number, z: number, n: number, c: [number, number, number], v = 2.4, s = 0.1) { for (let i = 0; i < n * this.amount; i++) this.p(x, y, z, { vx: this.r(v), vy: 1 + Math.random() * v, vz: this.r(v), s: s * (0.6 + Math.random() * 0.8), c: [c[0] * (0.8 + Math.random() * 0.4), c[1], c[2]], T: 0.5 + Math.random() * 0.4, g: 11, dr: this.r(8) }) }
   dust(x: number, y: number, z: number, n: number, s = 0.8, c: [number, number, number] = [0.72, 0.62, 0.46], a = 0.35, spread = 0.7) { for (let i = 0; i < n * this.amount; i++) this.p(x + this.r(spread), y + Math.random() * 0.3, z + this.r(spread), { vx: this.r(0.7), vy: 0.35 + Math.random() * 0.5, vz: this.r(0.7), s: s * (0.6 + Math.random() * 0.7), ds: s * 1.1, a, c, k: 1, T: 0.8 + Math.random() * 0.9, dr: this.r(0.5) }) }
+  /** the white puffs of a running foot: n of them, thrown along (bx, bz) */
+  puffs(x: number, y: number, z: number, bx: number, bz: number, n: number, k: number) {
+    for (let i = 0; i < n; i++) { const T = 0.55 * (0.75 + Math.random() * 0.5), d = 0.7 * (0.5 + Math.random()), s = 0.16 * k * (0.7 + 0.6 * Math.random()); this.p(x + this.r(0.07 * k), y + 0.05 + Math.random() * 0.05, z + this.r(0.07 * k), { vx: bx * d + this.r(0.3 * k), vz: bz * d + this.r(0.3 * k), vy: 0.55 * (0.5 + Math.random()), s, ds: s * 0.7 / T, c: [0.97, 0.96, 0.93], k: 1, T, a: 0.5, dr: this.r(0.5) }) }
+  }
   glow(x: number, y: number, z: number, s: number, c: [number, number, number], T = 0.15, a = 0.8) { this.p(x, y, z, { s, ds: s * 1.5, c, k: 2, T, a }) }
   swing(x: number, y: number, z: number, yaw: number, gold: boolean) { if (this.arcs.length < 90) this.arcs.push({ x, y, z, yaw, t: 0, gold: gold ? 1 : 0, r: gold ? 1.9 : 1.5 }) }
 
@@ -162,10 +166,10 @@ export class Fx {
       }
       if (this.mine.size) for (const id of this.mine.keys()) if (!world.shots.some((s) => s.id === id)) this.mine.delete(id)
       for (const s of world.shots) {
-        const t = Math.min(1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
+        const t = Math.min(s.free ? 99 : 1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
         let x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
         if (bow && s.from === bow.id && !this.mine.has(s.id) && s.t < 0.11) this.mine.set(s.id, bow.at.clone().sub(this._from.set(x, z, -y)))
-        const off = this.mine.get(s.id); if (off) { const f = 1 - t; x += off.x * f; z += off.y * f; y -= off.z * f }
+        const off = this.mine.get(s.id); if (off) { const f = Math.max(0, 1 - t); x += off.x * f; z += off.y * f; y -= off.z * f }
         if (!world.sight[ME.team][world.seeCell(x, y)]) continue
         const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
         if (s.kind === 'arrow') {

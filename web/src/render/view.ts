@@ -18,6 +18,7 @@ import { Shadows } from './shadow.ts'
 import { ShipsView } from './ships.ts'
 import { Beasts } from './beasts.ts'
 import { Terrain } from './terrain.ts'
+import { Steps } from './steps.ts'
 import { Troops } from './troops.ts'
 import { Villagers } from './villagers.ts'
 import { Water } from './water.ts'
@@ -60,6 +61,8 @@ export class View {
   readonly fx: Fx
   readonly hand: Hand
   readonly day: Day
+  /** the feet that came down in this picture (game.ts plays them) */
+  readonly steps = new Steps()
   readonly lamps: Lamps
   /** the hour runs with the battle; `shift` seconds on from it, or held at `hour` */
   shift = 0
@@ -122,6 +125,7 @@ export class View {
     this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
     this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene)
     this.marks = new Marks(this.scene, a.map)
+    this.steps.floor = a.floor; this.troops.steps = this.beasts.steps = this.steps
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
     for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['P_Arrow', 'plain']] as const) {
@@ -249,7 +253,7 @@ export class View {
     // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.
     const troopDetail = this.quality === 'high' ? q.detail * Math.max(1, projScale) : (this.quality === 'medium' ? 0.68 : 0.44) * projScale
     const me = eye.seeing ? this.self : null, held = this.hand.update(me, eye, dt, k, world.time)
-    this.hand.gait = this.gait; this.beasts.under = me?.on ?? 0
+    this.hand.gait = this.gait; this.beasts.under = me?.on ?? 0; this.beasts.close = !!me
     this.troops.clear = me ? { x: cam.position.x, y: -cam.position.z, r: 1.2 } : null
     this.ships.update(world, k, dt, cam, this.fr, effDetail, this.shadows.b.frustum, this.fx)
     this.beasts.update(world, k, dt, cam, this.fr, this.hidden, effDetail, this.shadows.b.frustum, this.fx)

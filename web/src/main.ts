@@ -44,7 +44,7 @@ addEventListener('pointerdown', () => void sound.wake(), { capture: true }); add
 
 async function begin() {
   let gl: THREE.WebGLRenderer
-  try { gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' }) } catch { loading.replaceChildren(h('p', null, 'This game needs WebGL 2. Turn on hardware acceleration in your browser, or use a newer one.')); return }
+  try { gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, stencil: true, powerPreference: 'high-performance' }) } catch { loading.replaceChildren(h('p', null, 'This game needs WebGL 2. Turn on hardware acceleration in your browser, or use a newer one.')); return }
   gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.info.autoReset = false
   if (!kept.quality) set.quality = guessQuality(gl)
   const a = await loadMap('perazim', (f) => { loadBar.style.width = `${f * 80}%` })

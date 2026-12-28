@@ -9,6 +9,8 @@ import type { Fx } from './fx.ts'
 import { Batch, type Models } from './models.ts'
 import { UNIT_FS, UNIT_VS } from './troops.ts'
 import { material } from './shade.ts'
+import { GOLD, GOLD_FAR, UNITS, goldOf } from './gold.ts'
+import type { Steps } from './steps.ts'
 
 const PARTS = 25, W = PARTS * 3, D = Math.PI / 180
 const BODY = 0, HEAD = 1, JAW = 2, TAIL = 3, THIGH = 7, CALF = 11, PAW = 15, WING = 19
@@ -41,13 +43,19 @@ export class Beasts {
   private mats = new Map<string, { main: THREE.ShaderMaterial; depth: THREE.ShaderMaterial }>()
   private view = new Map<string, Batch>(); private cast = new Map<string, Batch>()
   private looks = new Map<number, Look>()
+  private gold = new Map<string, Batch>()
+  steps: Steps | null = null
+  /** through a hero's eyes nothing is shown through anything */
+  close = false
   private scene: THREE.Scene; private shadow: THREE.Scene
   private sp = new THREE.Sphere(new THREE.Vector3(), 2.4)
   hasCasters = false
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.scene = scene; this.shadow = shadow; this.tex = this.sheet()
     for (const n of ['U_Lion', 'U_Horse']) {
-      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms: { uStep: { value: models.index[n].step }, uPose: { value: this.tex }, uPivot: { value: Array.from({ length: PARTS }, () => new THREE.Vector3()) } }, defines: { PIV: PARTS }, side: THREE.DoubleSide }))
+      const uniforms = { uStep: { value: models.index[n].step }, uPose: { value: this.tex }, uPivot: { value: Array.from({ length: PARTS }, () => new THREE.Vector3()) } }, defines = { PIV: PARTS }
+      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms, defines, side: THREE.DoubleSide }))
+      const g = new Batch(models.geometry(n, 3), goldOf(UNIT_VS, uniforms, defines), true); g.mesh.renderOrder = GOLD; this.gold.set(n, g); scene.add(g.mesh)
       for (const l of [2, 3]) { this.batch(false, n, l); this.batch(true, n, l) }
     }
   }
@@ -55,7 +63,7 @@ export class Beasts {
   private batch(depth: boolean, n: string, l: number) {
     const set = depth ? this.cast : this.view, k = n + l
     let b = set.get(k)
-    if (!b) { const m = this.mats.get(n)!; b = new Batch(this.models.geometry(n, l), depth ? m.depth : m.main, true); set.set(k, b); (depth ? this.shadow : this.scene).add(b.mesh) }
+    if (!b) { const m = this.mats.get(n)!; b = new Batch(this.models.geometry(n, l), depth ? m.depth : m.main, true); if (!depth) b.mesh.renderOrder = UNITS; set.set(k, b); (depth ? this.shadow : this.scene).add(b.mesh) }
     return b
   }
   fresh() { this.looks.clear() }
@@ -83,6 +91,7 @@ export class Beasts {
   update(world: World, k: number, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum, hidden: number, detail: number, shadowFr: THREE.Frustum, fx: Fx) {
     for (const b of this.view.values()) b.clear()
     for (const b of this.cast.values()) b.clear()
+    for (const b of this.gold.values()) b.clear()
     this.hasCasters = false
     const now = world.time - (1 - k) * 0.05, cp = cam.position, sp = this.sp
     let row = 0
@@ -107,22 +116,25 @@ export class Beasts {
       l.clock += step
       if (lion) this.lion(u, l, x, y, z, yaw, k, step, age, world, vis && d < 90 ? fx : null)
       else this.horse(u, l, x, y, z, step, age, vis && d < 60 ? fx : null)
-      const flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
+      const flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.16)
       // (through its own eyes it sees its forelegs and its wings, not its trunk and head: a second row, without them)
       if (own && lion) { const o = row * W * 4, d = this.data; d.copyWithin(o + W * 4, o, o + W * 4); d.fill(0, o + W * 4, o + W * 4 + (JAW + 1) * 12) }
       const write = (q: Batch, r = row) => { const o = q.add(x, z, -y, yaw + PI / 2, r, r, 0, 0), c = q.c!; c[o] = 1; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = 0 }
       if (vis) write(this.batch(false, name, this.models.level(name, d / detail)), own ? row + 1 : row)
+      if (vis && !this.close && u.team === ME.team && !u.dead && d < GOLD_FAR) write(this.gold.get(name)!)
       if (sh) { write(this.batch(true, name, d < 45 && detail > 1 ? 2 : 3)); this.hasCasters = true }
       row += own && lion ? 2 : 1
     }
     if (row) this.tex.needsUpdate = true
     for (const b of this.view.values()) b.done()
     for (const b of this.cast.values()) b.done()
+    for (const b of this.gold.values()) b.done()
     if (this.looks.size > 40) for (const [id, l] of this.looks) if (now - l.seen > 20) this.looks.delete(id)
   }
   private grow() {
     this.rows *= 2; const d = new Float32Array(W * this.rows * 4); d.set(this.data); this.data = d; this.tex.dispose(); this.tex = this.sheet()
     for (const m of this.mats.values()) for (const s of [m.main, m.depth]) s.uniforms.uPose.value = this.tex
+    for (const g of this.gold.values()) (g.mesh.material as THREE.ShaderMaterial).uniforms.uPose.value = this.tex
   }
   /** a part's place, its turn, and its stretch along its own axes (left, up, ahead) */
   private put(l: Look, part: number, p: V, q: Q, sx = 1, sy = 1, sz = 1) {
@@ -198,6 +210,7 @@ export class Beasts {
       place(PAW + i, foot, rot(-20 * spread - 12 * lift * run - (i === 1 ? 32 * extend * swipe : 0), i === 1 ? -23 * extend : 0, 0), 1.18, 1, 1.16)
       const down = !air && phase <= contact && spread < 0.2
       if (down && !l.planted[i] && pace > 460 && fx) fx.dust(x + (foot.z * c - foot.x * s) / 100, z + 0.06, -(y + (foot.z * s + foot.x * c) / 100), 1, 0.34, [0.62, 0.56, 0.42], 0.2, 0.15)
+      if (down && !l.planted[i] && run > 0.25 && dt > 0) this.steps?.add(u, x, y, z, gallop, 0, false, true)
       l.planted[i] = down
     }
     // three spans a wing, each a little behind the last, so that a beat runs out to the feathers
@@ -274,6 +287,7 @@ export class Beasts {
       place(PAW + i, foot, rot(-lift * go * 28 - spread * 42, 0, 85 * fall))
       const down = phase < contact && go > 0.25 && !air
       if (down && !l.planted[i] && fx && gallop > 0.3) fx.dust(x, z + 0.05, -y, 1, 0.3, [0.62, 0.56, 0.42], 0.18, 0.5)
+      if (down && !l.planted[i] && dt > 0) this.steps?.add(u, x, y, z, gallop, 0, false, true)
       l.planted[i] = down
     }
   }

@@ -2,6 +2,7 @@
 // or bow), and over the lion's saddle the crown of its mane, after the Unreal game's VLKingFirstPerson.cpp. The lens is its own, and it is drawn over the finished picture, so it never cuts into a wall.
 // Here x is right, y up, z towards the eye, in metres; "deg" values are the original's.
 import * as THREE from 'three'
+import { Trail } from './trail.ts'
 import type { Eye } from '../input/camera.ts'
 import { CUTS } from '../sim/hands.ts'
 import { drawOf, type Unit } from '../sim/world.ts'
@@ -31,6 +32,8 @@ void main(){
   wP = (m * vec4(oP, 1.)).xyz; wN = mat3(m) * oN;
   gl_Position = projectionMatrix * viewMatrix * vec4(wP, 1.);
 }`
+/** the blade's way in the sword's own frame */
+const BLADE = new THREE.Vector3(0, 0.541, 0.841)
 const FS = BLOCKS + /* glsl */ `
 uniform float uFlash; uniform vec3 uLitAt;
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying float vGrip;
@@ -133,6 +136,7 @@ export interface Gait { nod: number; snap: number; dip: number; bank: number }
 
 export class Hand {
   readonly scene = new THREE.Scene()
+  private trail = new Trail(this.scene, 0.085, 0.09); private tip = new V3(); private mid = new V3()
   readonly cam = new THREE.PerspectiveCamera(LENS, 1, 0.02, 12)
   private models: Models
   private held: Record<string, Held>
@@ -193,7 +197,7 @@ export class Hand {
 
   /** `dt` 0: the game is paused, everything stays as it is. `k`: how far between two steps. Returns whether there is something to draw. */
   update(u: Unit | null, eye: Eye, dt: number, k: number, now: number): boolean {
-    if (!u || u.dead || !this.item(u)) { this.who = 0; for (const h of Object.values(this.held)) h.mesh.visible = false; return false }
+    if (!u || u.dead || !this.item(u)) { this.who = 0; this.trail.clear(); for (const h of Object.values(this.held)) h.mesh.visible = false; return false }
     if (this.who !== u.id) {
       this.who = u.id; this.swap = -1; this.bowUp = 0; this.shown = this.item(u); this.hits = u.hand?.hits ?? 0; this.raise = this.pull = this.string = this.shake = this.pace = this.flash = this.yawRate = this.pitchRate = 0; this.yaw = eye.hyaw; this.pitch = eye.hpitch; this.hurtAt = u.hurtAt; this.swinging = u.swing >= 0; this.released = true; this.pose.fill(0)
       for (const s of [this.swayY, this.swayP, this.swayR, this.strafe, this.surge, this.heave, this.kick]) s.x = s.v = 0
@@ -205,11 +209,14 @@ export class Hand {
     // the finest shape that is here
     for (const h of [held, mane]) if (h.name && h.mesh.visible) { const lod = this.models.level(h.name, 0); if (lod !== h.lod) { h.lod = lod; h.mesh.geometry = this.models.geometry(h.name, lod) } }
     this.place(held, u.kind); if (gait) this.crown(mane, gait)
+    const swipe = this.shown === 'sword' && u.swing >= 0 ? (u.swing - (1 - k) * 0.05) / SWING : -1
     held.mat.uniforms.uFlash.value = mane.mat.uniforms.uFlash.value = this.flash > 0 ? 1 : 0
     // the camera stands where the eyes do, with a lens of its own
     const c = this.cam, e = eye.cam
     c.position.copy(e.position); c.quaternion.copy(e.quaternion); if (c.aspect !== e.aspect) { c.aspect = e.aspect; c.updateProjectionMatrix() }
     c.updateMatrixWorld(); this.eyeAt.copy(c.matrixWorld); this.litAt.copy(e.position).addScaledVector(held.mat.uniforms.uSun.value as THREE.Vector3, 1.7)
+    // the light its blade leaves, from the wind-up to the follow-through
+    this.trail.sweep(dt, this.tip.copy(BLADE).multiplyScalar(0.69).applyMatrix4(held.parts[0]).applyMatrix4(this.eyeAt), this.mid.copy(BLADE).multiplyScalar(0.29).applyMatrix4(held.parts[0]).applyMatrix4(this.eyeAt), swipe > 0.25 && swipe < 0.62)
     if (this.shown === 'bow') { const s = Math.tan(e.fov * D / 2) / Math.tan(LENS * D / 2); this.rest.copy(this.bows[u.kind].up).multiplyScalar(NOCK_UP).applyMatrix4(held.parts[0]); this.rest.x *= s; this.rest.y *= s; this.rest.applyMatrix4(this.eyeAt) }
     return true
   }
