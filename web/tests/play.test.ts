@@ -39,14 +39,13 @@ test('a blow strikes one foe, the nearest before him, and he faces it for a whil
   hand(k, { x: 1, y: 0, e: 1, a: 1.5 }); run(0.5); assert.ok(Math.abs(k.yaw - 1.5) < 0.05, 'through his own eyes always where he looks')
 })
 test('a free arrow flies to the point aimed at and strikes what it meets', () => {
-  const { w, run, x, y, hand, times } = start(), j = w.spawn('jonathan', 0, x, y), near = w.spawn('swordsman', 1, x + 9, y), far = w.spawn('swordsman', 1, x + 20, y + 3)
+  const { w, run, x, y, hand } = start(), j = w.spawn('jonathan', 0, x, y), near = w.spawn('swordsman', 1, x + 9, y), far = w.spawn('swordsman', 1, x + 20, y + 3)
   still(near); still(far); hand(j); run(0.1)
-  const shoot = (p: [number, number, number]) => { hand(j, { b: 1, p }); run(1.1); hand(j, { p }); run(0.6) }
-  const hp = far.hp, h2 = near.hp
-  shoot([x + 20, y + 3, far.z + 1]); assert.ok(far.hp < hp && near.hp === h2, 'past the one, into the other')
-  const h3 = far.hp; shoot([x + 20, y, near.z + 1]); assert.ok(near.hp < h2 || near.dead, 'the man in the way takes it'); assert.equal(far.hp, h3)
-  shoot([x + 30, y - 12, j.z + 40]); assert.equal(w.shots.length === 0 || w.shots.every((s) => s.free), true); run(7); assert.equal(w.shots.length, 0, 'every arrow comes down')
-  assert.equal(times('bow').length, 3)
+  const struck: number[] = [], hurt = w.hurt.bind(w); w.hurt = (u, d, by, from, s) => { if (from === j.id) struck.push(u.id); hurt(u, d, by, from, s) }      // (the castle shoots at them too)
+  const shoot = (p: [number, number, number]) => { near.hp = far.hp = 280; hand(j, { b: 1, p }); run(1.1); hand(j, { p }); run(0.6) }
+  shoot([x + 20, y + 3, far.z + 1]); assert.deepEqual(struck, [far.id], 'past the one, into the other')
+  shoot([x + 20, y, near.z + 1]); assert.deepEqual(struck, [far.id, near.id], 'the man in the way takes it')
+  shoot([x + 30, y - 12, j.z + 40]); run(7); assert.equal(w.shots.filter((s) => s.free).length, 0, 'every arrow comes down'); assert.equal(struck.length, 2)
 })
 test('a drawn bow is let down for commanding, and two hosts agree on it all', () => {
   const one = () => { const { w, o, run, x, y, hand, click, times } = start(), j = w.spawn('jonathan', 0, x, y), k = w.spawn('king', 0, x + 3, y); hand(j); run(0.1); hand(j, { b: 1, p: [x + 20, y, j.z + 1] }); run(1.2); o.apply(0, 1, { c: 'lower', id: j.id }); hand(j); run(0.5); assert.equal(times('bow').length, 0); hand(k); run(0.1); click(k); run(0.9); click(k); run(0.5); return sum(w) }
