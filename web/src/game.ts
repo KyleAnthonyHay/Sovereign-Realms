@@ -702,7 +702,7 @@ export class Game {
     this.eye.blocked = king && !this.first ? this.view.scenery.cameraObstacles(w, king.x, king.y) : undefined
     // his blade goes back into its sheath a while after the last blow
     if (this.hero && !this.sheathed && !this.keys.has('hit') && performance.now() - this.struckAt > 4000 && !this.drawnByHand) this.sheathed = true
-    this.view.hand.sheathed = this.sheathed
+    this.view.hand.sheathed = this.sheathed; this.view.troops.own = this.hero ? this.led : -1; this.view.troops.ownDrawn = !this.sheathed
     const glass = king?.kind === 'spy' && this.keys.has('hit') && !this.cmd; this.eye.glass += Math.sign(+!!glass - this.eye.glass) * Math.min(Math.abs(+!!glass - this.eye.glass), dt * 4.5)
     if (this.hero && this.eye.glass > 0.5 && !this.first) { this.first = this.peeping = true; this.eye.through(true) } else if (this.peeping && this.eye.glass < 0.5) { this.peeping = false; if (this.first) { this.first = false; this.eye.through(false) } }
     this.eye.update(dt, innerWidth / innerHeight, king ? this.whose(king, k) : null)

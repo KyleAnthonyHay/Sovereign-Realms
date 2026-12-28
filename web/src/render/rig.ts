@@ -100,8 +100,39 @@ export const carries = (name: string) => /King|Swordsman|Spearman|Builder/.test(
 /** where a torch's grip sits on the forearm bone */
 export const FIST: E = [0.01, -0.27, 0.03]
 
+/** the king's scabbard: where the sheathed sword's grip is and how the sword is turned in it (the original's own figures, SM_KingB.json) */
+const SHEATH_AT = new THREE.Vector3(0.23381, 0.88677, 0.31716)
+const SHEATH_TURN = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(0.975369, 0.039224, 0.217064, 0, 0.128349, -0.90124, -0.413876, 0, 0.179393, 0.431542, -0.884076, 0, 0, 0, 0, 1))
+export const DRAWS = 24
+export const sheathes = (name: string) => name === 'U_KingB'
+/** the hand goes to the hilt, closes on it, and the sword comes out along the scabbard and round to the carry; in the hips' frame */
+function drawRows(bones: { name: string; pivot: number[] }[], carry: (n: string) => THREE.Matrix4, put: (f: number, bone: string, m: THREE.Matrix4) => void) {
+  type V = THREE.Vector3
+  const V3 = THREE.Vector3, Q4 = THREE.Quaternion, at = (n: string) => new V3(...(bones.find((b) => b.name === n)!.pivot as E)), one = new V3(1, 1, 1)
+  const hip = carry('Body').clone().invert(), rel = (n: string) => { const p = new V3(), q = new Q4(); hip.clone().multiply(carry(n)).decompose(p, q, new V3()); return { p, q } }
+  const arm = rel('ArmR'), sword = rel('Sword'), sheath = SHEATH_AT.clone().sub(at('Body'))
+  const upper = at('ForeR').sub(at('ArmR')), low = at('HandR').sub(at('ForeR')), grip = at('Sword').sub(at('HandR')), Lu = upper.length(), Lf = low.length()
+  const flat = (v: V, d: V) => v.clone().addScaledVector(d, -v.dot(d)).normalize()
+  // (the turn that lays a bone along `to` with its bend towards `bend`)
+  const frame = (y: V, z: V) => { const x = new V3().crossVectors(y, z).normalize(); return new Q4().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, new V3().crossVectors(x, y))) }
+  for (let f = 0; f < DRAWS; f++) {
+    const d = f / (DRAWS - 1), travel = ease((d - 0.42) / 0.48), along = new V3(0.25882, -0.82796, -0.49749)
+    const g = sheath.clone().lerp(sword.p, travel).add(along.multiplyScalar(-0.34).add(new V3(0, 0.1, 0.46)).multiplyScalar(Math.sin(travel * Math.PI)))
+    const q = SHEATH_TURN.clone().slerp(sword.q, travel), wrist = g.clone().sub(grip.clone().applyQuaternion(q)), to = wrist.clone().sub(arm.p)
+    const D = Math.min(Lu + Lf - 0.003, Math.max(Math.abs(Lu - Lf) + 0.02, to.length())), dir = to.normalize(), pole = flat(new V3(-0.6, -0.74, -0.3), dir)
+    const c = (D * D + Lu * Lu - Lf * Lf) / (2 * D * Lu), el = dir.clone().multiplyScalar(c * Lu).addScaledVector(pole, Math.sqrt(Math.max(0, 1 - c * c)) * Lu), end = dir.clone().multiplyScalar(D)
+    const u = el.clone().normalize(), l = end.clone().sub(el).normalize(), Z = new V3(0, 0, 1), rest = (v: V) => { const n = v.clone().normalize(); return frame(n, flat(Z, n)).invert() }
+    const front = pole.clone().negate(), qa = frame(u, flat(front, u)).multiply(rest(upper)), qf = frame(l, flat(front, l)).multiply(rest(low))
+    const p1 = arm.p.clone().add(el), p2 = arm.p.clone().add(end), out = (b: string, p: V, t: THREE.Quaternion) => put(f, b, new THREE.Matrix4().compose(p, t, one))
+    // (at both ends the arm is the walk's own: the shader blends it in and out)
+    out('ArmR', arm.p, qa); out('ForeR', p1, qf); out('HandR', p2, q)
+    const taken = ease(travel / 0.12), held = p2.clone().add(grip.clone().applyQuaternion(q))
+    out('Sword', sheath.clone().lerp(held, taken), q)
+  }
+}
+
 export function bakeRig(name: string, model: Model) {
-  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, Hh = FRAMES * CLIPS.length * sets, data = new Float32Array(W * Hh * 4)
+  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, draws = sheathes(name) ? DRAWS : 0, Hh = FRAMES * CLIPS.length * sets + draws, data = new Float32Array(W * Hh * 4)
   const id = (n: string) => bones.findIndex((b) => b.name === n)
   if (id('Sword') >= 0 && id('HandR') >= 0) bones[id('Sword')].parent = id('HandR')
   const M = bones.map(() => new THREE.Matrix4()), R = bones.map(() => new THREE.Quaternion()), T = new THREE.Matrix4(), Q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3()
@@ -126,8 +157,9 @@ export function bakeRig(name: string, model: Model) {
         if (held && held !== '-') Q.setFromEuler(e.set(...held)); else { Q.copy(pr); if (own && own !== '-') Q.multiply(new THREE.Quaternion().setFromEuler(e.set(...own))) }
         R[b].copy(Q); T.makeRotationFromQuaternion(Q); T.setPosition(v); M[b].copy(T)
       }
+      for (let b = 0; b < nb; b++) solve(b)
+      if (draws && !set && clip === 'idle' && !f) drawRows(bones, (n) => M[id(n)], (i, n, mat) => { const m = mat.elements, o = ((Hh - draws + i) * W + id(n) * 3) * 4; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[o + r * 4 + c] = m[c * 4 + r] })
       for (let b = 0; b < nb; b++) {
-        solve(b)
         const m = M[b].elements, o = ((ci * FRAMES + f) * W + b * 3) * 4, hide = ps[bones[b].name] === '-' ? 0 : 1
         for (let r = 0; r < 3; r++) { data[o + r * 4] = m[r] * hide; data[o + r * 4 + 1] = m[4 + r] * hide; data[o + r * 4 + 2] = m[8 + r] * hide; data[o + r * 4 + 3] = m[12 + r] }
       }
