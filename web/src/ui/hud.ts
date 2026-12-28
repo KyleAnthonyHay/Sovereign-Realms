@@ -10,6 +10,13 @@ const STANCE = { aggressive: ['Aggressive', 'Go after foes they see'], defensive
 const show = (e: HTMLElement, on: boolean) => { if (e.hidden === on) e.hidden = !on }
 const cost = (gold: number, food: number, R: { gold: number; food: number }) => h('span', null, gold ? h('span.cost' + (R.gold < gold ? '.no' : ''), null, icon(I.coin, 14), String(gold)) : null, food ? h('span.cost' + (R.food < food ? '.no' : ''), null, icon(I.food, 14), String(food)) : null)
 
+function shortcuts(...pairs: string[]) {
+  return pairs.map(pair => {
+    const [key, ...label] = pair.split(' ')
+    return h('span', null, h('kbd', null, key), label.join(' '))
+  })
+}
+
 export class Hud {
   private g: Game
   readonly root = h('div', { style: 'position:absolute;inset:0;pointer-events:none' })
@@ -29,9 +36,9 @@ export class Hud {
     this.g = g; this.thumb.src = thumb
     const cell = (k: string, ic: HTMLElement, title: string, big = true) => { const b = h('b'), s = h('small'); this.top[k] = b; this.top[k + 's'] = s; return (this.top[k + 'c'] = h('div.c', { title }, ic, big ? h('div.v', null, b, s) : b)) }
     const hp = h('i'); this.top.hp = hp
-    this.bar.append(cell('gold', icon(I.coin, 22), 'Gold, what your stores hold, and what comes in'), cell('food', icon(I.food, 22), 'Food, what your stores hold, and what comes in'), cell('pop', icon(I.pop, 22), 'Troops and room for them. Farms and castle levels make room'),
+    this.bar.append(cell('gold', icon(I.coin, 32), 'Gold, what your stores hold, and what comes in'), cell('food', icon(I.food, 32), 'Food, what your stores hold, and what comes in'), cell('pop', icon(I.pop, 32), 'Troops and room for them. Farms and castle levels make room'),
       (this.top.king = h('button.c', { title: 'King David (K)', onclick: () => { const k = g.king; if (k) { g.choose([k]); g.lookAt([k]) } } }, portrait(TROOPS.king.portrait, 30), h('div.v', null, (this.top.kingt = h('small')), h('div.bar.hp', null, hp)))),
-      (this.top.men = h('button.c', { title: 'Builders: click for a free one (V)', onclick: () => g.key(new KeyboardEvent('keydown', { code: 'KeyV' })) }, icon(I.builder, 20), (this.top.build = h('b')))), cell('time', icon(I.clock, 18), 'Time', false))
+      (this.top.men = h('button.c', { title: 'Builders: click for a free one (V)', onclick: () => g.key(new KeyboardEvent('keydown', { code: 'KeyV' })) }, icon(I.builder, 30), (this.top.build = h('b')))), cell('time', icon(I.clock, 26), 'Time', false))
     this.corner = h('div.corner', null, h('button.sq.panel', { title: 'Controls (F1)', onclick: act.help }, icon(I.help, 20)), h('button.sq.panel', { title: 'Pause (Esc)', onclick: act.pause }, icon(I.pause, 20)))
     const map = h('div.map.panel', null, this.map, this.north)
     this.north.style.cursor = 'pointer'; this.north.onclick = () => g.eye.north()
@@ -39,7 +46,7 @@ export class Hud {
     this.map.onpointerdown = (e) => { const p = spot(e); if (e.button === 2) { if (g.sel.length) g.order(p.x, p.y, e.ctrlKey, e.shiftKey) } else if (e.button === 0) { if (g.mode === 'attack') { g.order(p.x, p.y, true, e.shiftKey); g.mode = null } else { this.map.setPointerCapture(e.pointerId); g.eye.go(p.x, p.y) } } }
     this.map.onpointermove = (e) => { if (e.buttons & 1) { const p = spot(e); g.eye.go(p.x, p.y) } }
     this.map.oncontextmenu = (e) => e.preventDefault()
-    this.tab = h('button.tab.panel', { onclick: () => { g.buildOpen = !g.buildOpen; g.sound.play('click', 0.4) } }, h('kbd', null, 'B'), icon(I.hammer, 30), 'Build')
+    this.tab = h('button.tab.panel', { onclick: () => { g.buildOpen = !g.buildOpen; g.sound.play('click', 0.4) } }, h('kbd', null, 'B'), icon(I.hammer, 48), 'Build')
     this.root.append(this.bar, this.corner, this.alerts, this.hint, this.wait, map, this.tab, this.build, this.sel, this.groups, this.hero, this.heroHelp, this.cross, this.tip, this.fps)
     for (const e of this.root.children) if (!['alerts', 'hint', 'tip', 'fps', 'cross', 'heroh'].some((c) => e.classList.contains(c))) (e as HTMLElement).style.pointerEvents = 'auto'
     g.onBuildKey = (n) => { const k = BUILDABLE.filter((b) => BUILDINGS[b].group === this.group)[n - 1]; if (k) this.pick(k) }
@@ -69,7 +76,7 @@ export class Hud {
     show(this.fps, this.showFps); if (this.showFps) { const i = g.view.gl.info.render; set(this.fps, `${this.fr.v.toFixed(0)} fps  ${(i.triangles / 1e6).toFixed(2)} M triangles  ${i.calls} draws${g.link.online ? `  ${((g.link as unknown as { ping: number }).ping).toFixed(0)} ms` : ''}`) }
     document.body.style.cursor = g.mode === 'attack' || (g.hover && g.hover.team !== g.team && g.sel.length) ? 'crosshair' : g.hover || m >= 0 ? 'pointer' : ''
   }
-  private place(e: HTMLElement) { const u = +getComputedStyle(document.documentElement).getPropertyValue('--u') || 1; e.style.left = `${this.g.mouse.x / u}px`; e.style.top = `${this.g.mouse.y / u}px` }
+  private place(e: HTMLElement) { const u = +getComputedStyle(document.documentElement).getPropertyValue('--u') || 1; e.style.left = `${Math.max(-10, Math.min(this.g.mouse.x / u, innerWidth / u - e.offsetWidth - 24))}px`; e.style.top = `${Math.min(this.g.mouse.y / u, innerHeight / u - e.offsetHeight - 22)}px` }
 
   private topbar() {
     const g = this.g, R = g.realm, t = this.top, w = g.world
@@ -88,8 +95,12 @@ export class Hud {
     if (key !== this.keys.alerts) { this.keys.alerts = key; this.alerts.replaceChildren(...g.notes.map((n) => h('div.alert.panel' + (n.bad ? '.bad' : ''), { onclick: () => { if (n.x !== undefined) g.eye.go(n.x, n.y!) } }, icon(n.icon, 16), n.text))) }
   }
   private hints() {
-    const g = this.g, t = g.placing ? 'Click to build   T turn   Shift build several   right-click cancel' : g.mode === 'attack' ? 'Click where to attack   Esc cancel' : g.mode === 'patrol' ? 'Click the far end of the patrol   Esc cancel' : ''
-    show(this.hint, !!t); if (t) set(this.hint, t)
+    const g = this.g, mode = g.placing ? 'build' : g.mode || ''
+    show(this.hint, !!mode)
+    if (mode === this.hint.dataset.mode) return
+    this.hint.dataset.mode = mode
+    this.hint.replaceChildren(...(g.placing ? shortcuts('Click Build', 'T Turn', 'Shift Build several', 'Right-click Cancel')
+      : shortcuts(g.mode === 'attack' ? 'Click Attack here' : 'Click Set patrol end', 'Esc Cancel')))
   }
 
   private builds() {
@@ -102,14 +113,14 @@ export class Hud {
     const about = h('div.about', null, 'Pick a building, then a level place inside the land you have explored.')
     this.build.replaceChildren(h('div.tabs', null, ...GROUP_TABS.map((t) => h('button' + (t === this.group ? '.on' : ''), { onclick: () => { this.group = t; g.sound.play('click', 0.4) } }, t))), h('div.row', null, ...list.map((k, i) => {
       const r = BUILDINGS[k], why = this.locked(k), max = this.limit(k)
-      return h('button.cell' + (why ? '.off' : ''), { onclick: () => this.pick(k), onpointerenter: () => set(about, r.about) }, h('kbd.k', null, String(i + 1)), h('span.n', null, max ? `${this.count(k)}/${max}` : this.count(k) ? String(this.count(k)) : ''), portrait(r.portrait, 58), h('b', null, r.name), cost(r.levels[0].gold, r.levels[0].food, g.realm), why && !/enough/.test(why) ? h('span.why', null, why) : null)
+      return h('button.cell' + (why ? '.off' : ''), { onclick: () => this.pick(k), onpointerenter: () => set(about, r.about) }, h('kbd.k', null, String(i + 1)), h('span.n', null, max ? `${this.count(k)}/${max}` : this.count(k) ? String(this.count(k)) : ''), portrait(r.portrait, 66), h('b', null, r.name), cost(r.levels[0].gold, r.levels[0].food, g.realm), why && !/enough/.test(why) ? h('span.why', null, why) : null)
     })), about)
   }
   private count(k: BuildingKind) { const g = this.g; return g.world.buildings.filter((b) => b.team === g.team && b.kind === k).length }
 
   private chosen() {
     const g = this.g, w = g.world, b = g.bld, us = g.sel
-    this.sel.classList.toggle('shift', g.buildOpen)
+    this.sel.classList.toggle('shift', g.buildOpen && !!(us.length || b || g.mineAt >= 0))
     const m = g.mineAt, on = !g.hero && (us.length > 0 || !!b || m >= 0)
     show(this.sel, on)
     if (!on) { this.keys.sel = ''; return }
@@ -175,7 +186,7 @@ export class Hud {
     if (!g.hero || !k) return
     if (!this.hero.childElementCount || this.hero.dataset.k !== k.kind) { this.hero.dataset.k = k.kind; const t = h('b'), i = h('i'); this.hero.replaceChildren(portrait(k.r.portrait, 44), h('div', null, h('b', null, k.r.name + ' '), t, h('div.bar', { style: 'margin-top:6px' }, i))); (this.hero as unknown as { up: (u: Unit) => void }).up = (u) => { set(t, `${Math.ceil(u.hp)} / ${u.r.hp}`); i.style.width = `${(u.hp / u.r.hp) * 100}%` } }
     (this.hero as unknown as { up: (u: Unit) => void }).up(k)
-    set(this.heroHelp, 'WASD walk   Shift run   Space jump   Click strike   1 follow me   2 charge   3 hold   Tab overview')
+    if (!this.heroHelp.childElementCount) this.heroHelp.append(...shortcuts('WASD Walk', 'Shift Run', 'Space Jump', 'Click Strike', '1 Follow', '2 Charge', '3 Hold', 'Tab Overview'))
   }
 
   private drawMap() {

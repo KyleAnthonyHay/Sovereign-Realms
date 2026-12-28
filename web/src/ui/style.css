@@ -5,7 +5,7 @@
 html, body { height: 100%; overflow: hidden; background: #0c0e0d; user-select: none; -webkit-user-select: none }
 canvas#view, canvas#over { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none }
 canvas#over { pointer-events: none }
-#ui { position: fixed; inset: 0; pointer-events: none; zoom: var(--u) }
+#ui { position: fixed; inset: 0; pointer-events: none; zoom: var(--u); container-type: inline-size }
 #ui > * { pointer-events: auto }
 i.ic, i.pt { display: inline-block; flex: none; image-rendering: pixelated }
 i.pt { image-rendering: auto }
@@ -27,7 +27,7 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .alerts { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); display: grid; gap: 5px; justify-items: center; pointer-events: none !important }
 .alert { display: flex; align-items: center; gap: 8px; padding: 5px 12px; font-weight: 700; font-size: 13px; animation: drop .18s ease-out; pointer-events: auto; cursor: pointer } .alert.bad { border-color: rgba(229, 89, 63, .75); color: #ffd9cf } .alert.gone { opacity: 0; transition: opacity .4s }
 @keyframes drop { from { opacity: 0; transform: translateY(-6px) } }
-.hint { position: absolute; bottom: 214px; left: 50%; transform: translateX(-50%); padding: 6px 12px; font-size: 13px; pointer-events: none !important; white-space: nowrap }
+.hint { position: absolute; bottom: 238px; left: 50%; transform: translateX(-50%); padding: 6px 12px; font-size: 13px; pointer-events: none !important; white-space: nowrap }
 
 /* bottom left */
 .map { position: absolute; left: 12px; bottom: 12px; width: 214px; height: 214px; padding: 4px } .map canvas { width: 100%; height: 100%; display: block; border-radius: 4px; cursor: crosshair }
@@ -38,12 +38,12 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .row { display: flex; gap: 7px } .row.wrap { flex-wrap: wrap }
 .cell { position: relative; width: 98px; border: 1px solid var(--edge2); border-radius: 5px; background: rgba(48, 49, 39, .55); padding: 5px 6px 6px; display: grid; justify-items: center; gap: 1px; font-size: 12px; text-align: center }
 .cell b { font-size: 12px; line-height: 1.2 } .cell .k { position: absolute; top: 4px; left: 5px } .cell .n { position: absolute; top: 4px; right: 6px; font-size: 11px; color: var(--soft) }
-.cell.off { cursor: default } .cell.off > :not(.why) { opacity: .42 } .cell .why { color: #ec9a86; font-size: 10.5px; line-height: 1.15 }
+.cell.off { cursor: default } .cell.off > :not(.why) { opacity: .65 } .cell .why { color: #ec9a86; font-size: 10.5px; line-height: 1.15 }
 .cost { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; font-variant-numeric: tabular-nums } .cost + .cost { margin-left: 6px } .cost.no { color: var(--red) }
 .about { margin-top: 8px; font-size: 12px; color: var(--soft); min-height: 32px }
 
 /* selection */
-.sel { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 12px; display: flex; gap: 14px; min-height: 118px; max-width: calc(100vw - 640px) }
+.sel { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 12px; display: flex; gap: 14px; min-height: 118px; max-width: calc(100% - 620px) }
 .sel.shift { left: 746px; transform: none; max-width: none }
 .sel .who { display: grid; grid-template-columns: auto 1fr; gap: 0 11px; min-width: 210px; align-content: start } .sel h3 { font-size: 16px; color: var(--gold); line-height: 1.2 } .sel .sub { font-size: 12px; color: var(--soft); max-width: 230px }
 .sel .hpn { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 6px 0 3px } .sel .bar { height: 6px; width: 190px }
@@ -52,7 +52,7 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .queue { display: flex; gap: 4px; margin-top: 7px } .queue button { position: relative; width: 34px; height: 34px; border: 1px solid var(--edge2); border-radius: 4px; overflow: hidden; background: rgba(0, 0, 0, .3); display: grid; place-items: center } .queue button:hover { border-color: var(--red) } .queue i.p { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--gold) }
 
 /* groups */
-.groups { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 5px; padding: 6px } .groups button { width: 38px; height: 38px; border: 1px solid var(--gc); border-radius: 5px; display: grid; place-items: center; font-weight: 700; color: var(--gc); position: relative; background: rgba(0, 0, 0, .3) } .groups button.no { opacity: .32 } .groups small { position: absolute; right: 3px; bottom: 0; font-size: 10px; color: var(--text) } .groups button.on { background: color-mix(in srgb, var(--gc) 26%, transparent) }
+.groups { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 5px; padding: 6px } .groups button { width: 38px; height: 38px; border: 1px solid var(--gc); border-radius: 5px; display: grid; place-items: center; font-weight: 700; color: var(--gc); position: relative; background: rgba(0, 0, 0, .3) } .groups button.no { opacity: .58 } .groups small { position: absolute; right: 3px; bottom: 0; font-size: 10px; color: var(--text) } .groups button.on { background: color-mix(in srgb, var(--gc) 26%, transparent) }
 
 /* the hero's own view */
 .cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .5); pointer-events: none !important }
@@ -76,7 +76,33 @@ input[type=range] { width: 100%; accent-color: var(--gold) }
 .fps { position: absolute; left: 10px; top: 8px; font: 11px monospace; color: #9f9; text-shadow: 0 1px 2px #000; white-space: pre; pointer-events: none !important }
 .tip { position: absolute; padding: 5px 9px; font-size: 12px; pointer-events: none !important; white-space: nowrap; transform: translate(16px, 14px) }
 [hidden] { display: none !important }
-@media (max-width: 1500px) { .top .c { padding: 0 10px } .sel { max-width: calc(100vw - 620px) } }
+@media (max-width: 1500px) { .top .c { padding: 0 10px } }
 input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background: rgba(0, 0, 0, .35); border: 1px solid var(--edge); border-radius: 7px; padding: 11px 14px; user-select: text; -webkit-user-select: text } input.field.code { width: 130px; text-transform: uppercase; letter-spacing: 4px; text-align: center }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .side { border: 1px solid var(--edge2); border-radius: 7px; padding: 12px 14px; min-height: 104px; display: flex; flex-direction: column; gap: 3px } .side b { color: var(--gold); margin-bottom: 4px } .side.on { border-color: var(--gold); background: rgba(240, 180, 64, .1) } .side:hover { border-color: var(--gold) }
 .codeb { letter-spacing: 4px; color: var(--text) }
+
+.hint, .heroh { display: flex; align-items: center; gap: 16px }
+.hint span, .heroh span { display: flex; align-items: center; gap: 5px }
+.hint kbd, .heroh kbd { font-size: 11px; color: var(--gold); background: #171711; padding: 2px 5px }
+.sel.shift ~ .groups { bottom: 196px }
+@container (max-width: 1560px) {
+  .sel.shift { left: 306px; bottom: 270px; max-width: calc(100% - 320px) }
+  .sel.shift ~ .groups { bottom: 12px }
+  .sel:not(.shift) { left: 306px; transform: none; max-width: calc(100% - 320px) }
+  .sel:not(.shift):not([hidden]) ~ .groups { bottom: 194px }
+}
+@container (max-width: 1110px) {
+  .top .c { padding: 0 6px; gap: 5px }
+  .sel .acts { flex-wrap: wrap }
+  .heroh { gap: 8px; left: 240px; transform: none }
+  .heroc { left: 240px; transform: none }
+  .groups { flex-wrap: wrap; max-width: 150px }
+}
+.side { overflow-wrap: anywhere; min-width: 0 }
+
+@media (max-height: 800px) {
+  .sheet:has(.keys) { padding-block: 14px; max-height: 96vh }
+  .keys { row-gap: 2px }
+  .keys div { padding-block: 2px }
+  .keys h4 { margin-top: 6px }
+}
