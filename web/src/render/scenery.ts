@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
 import { BUILDINGS } from '../core/rules.ts'
 import type { Building, World } from '../sim/world.ts'
+import { houses, housesVersion } from './seen.ts'
 import { Batches, GHOST, type Models } from './models.ts'
 
 interface Item { m: string; x: number; y: number; z: number; yaw: number; s: number; r: number; h: number; team: number; far: number; tree: number; cast: boolean }
@@ -25,6 +26,9 @@ export class Scenery {
   private lastBld = new THREE.Matrix4()
   private lastSightVer = -1
   private lastSightOn = -1
+  private knownVer = -1
+  /** what is known of the foe's buildings has changed: the shadows too */
+  onKnown = () => {}
   private lastEff = -1
   private sp = new THREE.Sphere()
   private look = new THREE.Vector3()
@@ -151,11 +155,11 @@ export class Scenery {
     for (let i = 0; i < t.length; i += 3) {
       if (!this.down[i / 3] && Math.abs(x - t[i]) < 14 && Math.abs(y - t[i + 1]) < 14) near.push(i, this.map.ground(t[i], t[i + 1]) + this.crowns[i / 3 * 2])
     }
-    const houses = world.buildings.filter(b => b.kind !== 'mine' && b.known[ME.team] && world.gapTo(b, x, y) < 14)
+    const near1 = houses(world).filter(b => b.kind !== 'mine' && world.gapTo(b, x, y) < 14)
       .map(b => ({ b, c: Math.cos(b.yaw), s: Math.sin(b.yaw), cells: this.shell(b.model).cells }))
     return (px: number, py: number, z: number, tight = false) => {
       for (let q = 0; q < near.length; q += 2) { const i = near[q]; if (z < near[q + 1] && Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + (tight ? .1 : .55)) return true }
-      for (const { b, c, s, cells } of houses) {
+      for (const { b, c, s, cells } of near1) {
         const dx = px - b.x, dz = -py + b.y
         if (!b.done && z > b.z + b.built * BUILDINGS[b.kind].h + .4) continue
         const col = Math.floor(2 * (dx*c - dz*s)) + Math.floor(2 * (dx*s + dz*c)) * 256 + Math.floor(2 * (z - b.z)) * 65536
@@ -233,13 +237,14 @@ export class Scenery {
       V.done()
     }
     // Buildings are kept in a separate batch so construction/damage never rebuilds static trees & grass.
+    const known = housesVersion(world); if (known !== this.knownVer) { this.knownVer = known; this.covered(world); this.onKnown() }
     const busy = world.buildings.some((b) => !b.done || world.time - b.hurtAt < 0.4)
     if (!m.equals(this.lastBld) || this.bldsDirty || busy || fogChanged || effChanged) {
       this.lastBld.copy(m); this.bldsDirty = false
       const B = this.blds
       B.clear()
-      for (const b of world.buildings) {
-        if (!b.known[ME.team] || b.kind === 'mine') continue
+      for (const b of houses(world)) {
+        if (b.kind === 'mine') continue
         const info = this.models.index[b.model]
         sp.center.set(b.cx, b.z + 5, -b.cy); sp.radius = 17
         if (!fr.intersectsSphere(sp)) continue
@@ -260,7 +265,7 @@ export class Scenery {
     V.get(b.model, lod).add(b.x, b.z - 0.02, -b.y, b.yaw, 1, b.team === ME.team ? 0 : 1, b.done ? 1 : 0.5, b.done ? 0 : 0.35 + (top + 0.2) * Math.min(1, b.built))
   }
   /** the ground under buildings carries no grass */
-  covered(world: World) { this.dead.clear(); for (const b of world.buildings) if (b.kind !== 'mine') for (const k of b.cells) this.dead.add(k); this.dirty = this.bldsDirty = true }
+  covered(world: World) { this.dead.clear(); for (const b of houses(world)) if (b.kind !== 'mine') for (const k of b.cells) this.dead.add(k); this.dirty = this.bldsDirty = true }
 
   casters(_at: THREE.Vector3, r: number, fr: THREE.Frustum, world: World, coarse = false) {
     const V = this.cast, big = r > 160 || coarse, sp = this.sp
@@ -276,8 +281,8 @@ export class Scenery {
         V.get(t.m, n === 4 && !coarse && r <= 190 ? 2 : n - 1).add(t.x, t.z, -t.y, t.yaw, t.s, 0, 1, 0)
       }
     }
-    for (const b of world.buildings) {
-      if (!b.known[ME.team] || b.kind === 'mine') continue
+    for (const b of houses(world)) {
+      if (b.kind === 'mine') continue
       sp.center.set(b.cx, b.z + 5, -b.cy); sp.radius = 17
       if (!fr.intersectsSphere(sp)) continue
       const m = this.models.index[b.model]

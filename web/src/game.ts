@@ -16,12 +16,14 @@ import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
 import { MOUNT } from './sim/mounts.ts'
+import { house, houses } from './render/seen.ts'
+import { Plans } from './ui/plans.ts'
 import { clock } from './ui/dom.ts'
-import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
+import { DT, World, type Event, type Building, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
 export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium' }
-type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | null
+type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | 'retreat' | 'ground' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
 type Under = Unit | Building | Ship
@@ -49,8 +51,21 @@ export class Game {
   sure = 0                                  // K was pressed once: until when the second counts
   mineAt = -1                       // a mine nobody holds, chosen
   mode: Mode = null
-  /** the formation of each platoon, and of any others; in step, or each at his own speed */
-  forms = new Map<number, Shape>(); form: Shape = 0; together = true
+  /** a foe looked at: his card, no more */
+  foe: Unit | null = null
+  /** who was chosen before one kind of them was picked out */
+  picked: Unit[] = []
+  /** the formation of those in no platoon; in step, or each at his own speed */
+  form: Shape = 0; together = true
+  readonly plans: Plans
+  /** an armed order lapses by itself: which it is, and since when */
+  private armed: { mode: Mode; at: number; n: number } = { mode: null, at: 0, n: 0 }
+  /** command mode: whom the last order went to and when; a chain of orders is being given with Shift */
+  private last: { us: Unit[]; at: number } = { us: [], at: 0 }; private chain = false
+  /** the hero whom the player had in hand last: his followers are let go when another is taken */
+  private had = 0
+  /** a list over a panel is open: puts it away and says so */
+  closeList: () => boolean = () => false
   /** the points of a patrol being laid */
   draft: [number, number][] = []
   /** in the hero's view: the crosshair chooses and orders instead of striking (R); his blade is in its sheath (F) */
@@ -80,7 +95,6 @@ export class Game {
   private lastGroup = { t: 0, n: 0 }
   private pings: { x: number; y: number; t: number; c: [number, number, number] }[] = []
   private pops: { x: number; y: number; z: number; t: number; text: string; gold: boolean }[] = []
-  private path: { pts: [number, number][]; t: number; attack: boolean } | null = null
   private wanted: { kind: BuildingKind; x: number; y: number } | null = null
   private sent = ''
   /** the room has not given the next turn yet: since when */
@@ -93,7 +107,6 @@ export class Game {
   private _box = new THREE.Box3()
   private _hit = new THREE.Vector3()
   private _lray = new THREE.Ray()
-  private _selSet = new Set<Unit>()
   private ended = false
   private lastAlert: { x: number; y: number } | null = null
   private marching = 0
@@ -112,7 +125,7 @@ export class Game {
     // (a side with no players is led by the commander)
     this.ais = [0, 1].filter((t) => !setup.players.some((p) => p.side === t)).map((t) => new Commander(this.world, t))
     this.eye = new Eye(a.map); this.marks = (view.marks ??= new Marks(view.scene, a.map))
-    this.over2d = over.getContext('2d')!
+    this.over2d = over.getContext('2d')!; this.plans = new Plans(this)
     view.fresh(this.world)
     const k = this.king
     if (k) this.eye.go(k.x, k.y, true, 58)
@@ -135,14 +148,18 @@ export class Game {
   try(r: unknown): boolean { if (typeof r === 'string') { this.note(r, 31, true); this.sound.play('error', 0.5); return false } return true }
 
   // ---------------------------------------------------------------- choosing
-  choose(us: Unit[], add = false) { us = us.filter((u) => !u.rider); this.sel = add ? [...new Set([...this.sel, ...us])] : us; if (us.length || !add) { this.bld = null; this.mineAt = -1; this.ships = []; this.port = null } this.mode = null; this.draft = []; this.sure = 0 }
-  chooseBuilding(b: Building | null) { this.sel = []; this.ships = []; this.port = null; this.bld = b; this.mineAt = -1; this.mode = null; this.sure = 0 }
+  choose(us: Unit[], add = false) { us = us.filter((u) => !u.rider); this.sel = add ? [...new Set([...this.sel, ...us])] : us; if (us.length || !add) { this.bld = null; this.mineAt = -1; this.ships = []; this.port = null } this.mode = null; this.draft = []; this.sure = 0; this.foe = null; this.picked = [] }
+  /** only this kind of the chosen (mounted apart); `off`: all but them. The first choice is kept to go back to */
+  only(k: UnitKind, on: boolean, off = false) { const was = this.picked.length ? this.picked : this.sel, is = (u: Unit) => u.kind === k && !!u.on === on; this.choose(off ? (this.sel.some(is) ? this.sel.filter((u) => !is(u)) : [...this.sel, ...was.filter(is)]) : was.filter(is)); this.picked = was }
+  everyone() { this.choose(this.picked.filter((u) => !u.dead)) }
+  chooseBuilding(b: Building | null) { this.sel = []; this.ships = []; this.port = null; this.bld = b; this.mineAt = -1; this.mode = null; this.draft = []; this.sure = 0; this.foe = null; this.picked = [] }
   chooseShips(ss: Ship[], add = false) { const was = this.ships; this.chooseBuilding(null); this.ships = add ? [...new Set([...was, ...ss])] : ss }
   choosePort(h: Harbour) { this.chooseBuilding(null); this.port = h }
   group(n: number, make: boolean, add: boolean) {
     const now = performance.now()
     const fleet = this.myShips.filter((s) => this.fleets.get(s.id) === n)
     if (make && this.ships.length) {
+      if (this.ships.every((s) => this.fleets.get(s.id) === n)) { for (const s of this.ships) this.fleets.delete(s.id); this.note(`They leave ships ${n}`, 26); return }
       if (this.mine.some((u) => u.platoon === n)) { this.try(`${n} is a platoon of troops: give the ships a free number`); return }
       for (const s of this.ships) this.fleets.set(s.id, n)
       const k = this.myShips.filter((s) => this.fleets.get(s.id) === n).length
@@ -152,30 +169,54 @@ export class Game {
     if (make && fleet.length) { this.try(`${n} is a group of ships: give the troops a free number`); return }
     // a yard's number: its recruits go to that platoon (again: to none)
     if (make && this.bld && this.bld.team === this.team && BUILDINGS[this.bld.kind].trains) { const b = this.bld, v = b.feed === n ? 0 : n; this.do({ c: 'feed', b: b.id, n: v }); this.note(v ? `Its recruits join platoon ${n}` : 'Its recruits join no platoon', 26); this.sound.play('click', 0.5); return }
-    if (make) { const us = this.sel.filter((u) => !u.r.mount); for (const u of us) u.platoon = n; if (us.length) { const k = this.mine.filter((u) => u.platoon === n).length; this.note(`Platoon ${n}: ${k} ${k === 1 ? 'troop' : 'troops'}`, 26); this.sound.play('click', 0.5) } return }
+    if (make) { const us = this.sel.filter((u) => !u.r.mount); if (us.length) { this.do({ c: 'platoon', u: ids(us), n }); const k = us.length + this.mine.filter((u) => u.platoon === n && !us.includes(u)).length; this.note(`Platoon ${n}: ${k} ${k === 1 ? 'troop' : 'troops'}`, 26); this.sound.play('click', 0.5) } return }
     const us = this.mine.filter((u) => u.platoon === n)
     if (!us.length) return
     this.choose(us, add); if (!this.hero) this.lookAt(us); this.sound.play('click', 0.35)
   }
+  leave(n: number) { const us = this.sel.filter((u) => u.platoon === n); if (!us.length) return; this.do({ c: 'platoon', u: ids(us), n: 0 }); this.note(`${us.length} leave platoon ${n}`, 26); this.sound.play('click', 0.5) }
   /** the platoon these all belong to, or 0 */
-  private platoonOf(us: Unit[]) { const p = us[0]?.platoon ?? 0; return p && us.every((u) => u.platoon === p) ? p : 0 }
-  shape(us = this.sel): Shape { const p = this.platoonOf(us); return p ? this.forms.get(p) ?? 0 : this.form }
-  /** the next formation: they take it where they stand, and march in it from now on */
-  formation() {
-    const us = this.sel.filter((u) => !u.r.mount), p = this.platoonOf(us), s = ((this.shape(us) + 1) % SHAPES.length) as Shape
+  platoonOf(us: Unit[]) { return this.world.platoons.common(us) }
+  shape(us = this.sel): Shape { const p = this.platoonOf(us); return p ? this.world.platoons.of[this.team][p].shape : this.form }
+  inStep(us = this.sel) { const p = this.platoonOf(us); return p ? this.world.platoons.of[this.team][p].together : this.together }
+  /** a formation, else the next: they take it where they stand, and march in it from now on */
+  formation(to?: Shape, n = 0) {
+    const us = n ? this.world.platoons.members(this.team, n) : this.sel.filter((u) => !u.r.mount), p = n || this.platoonOf(us), s = to ?? (((this.shape(us) + 1) % SHAPES.length) as Shape)
     if (!us.length) return
-    if (p) this.forms.set(p, s); else this.form = s
-    this.do({ c: 'form', u: ids(us), s }); this.sound.play('click', 0.5)
+    if (p) this.do({ c: 'pform', n: p, s }); else { this.form = s; this.do({ c: 'form', u: ids(us), s }) }
+    this.sound.play('click', 0.5)
   }
-  pace() { this.together = !this.together; this.note(this.together ? 'March together: the slowest sets the pace' : this.shape() !== 5 ? 'In formation they always keep the slowest one\'s pace (march freely: Loose, F)' : 'March freely: each at its own speed', 26); this.sound.play('click', 0.5) }
+  pace() {
+    const us = this.sel.filter((u) => !u.r.mount), p = this.platoonOf(us), on = !this.inStep(us)
+    if (us.length < 2) return
+    if (!p) this.together = on
+    this.do({ c: 'pace', u: ids(us), n: p, on: on ? 1 : 0 })
+    this.note(on ? 'March together: the slowest sets the pace' : this.shape(us) !== 5 ? 'In formation they always keep the slowest one\'s pace (march freely: Loose, F)' : 'March freely: each at its own speed', 26); this.sound.play('click', 0.5)
+  }
   /** lets a platoon go its ways */
-  disband(n: number) { for (const u of this.mine) if (u.platoon === n) u.platoon = 0; this.note(`Platoon ${n} disbanded`, 40); this.sound.play('click', 0.5) }
-  private how(us: Unit[], add?: boolean) { const s = this.shape(us); return { ...(s ? { s } : {}), ...(this.together || s !== 5 ? {} : { l: 1 as const }), ...(add ? { q: 1 as const } : {}) } }
+  disband(n: number) { this.do({ c: 'disband', n }); this.note(`Platoon ${n} disbanded`, 40); this.sound.play('click', 0.5) }
+  /** the recruits of every yard go to this platoon (again: to none) */
+  recruitsTo(n: number) { this.do({ c: 'flag', n: this.world.platoons.flag[this.team] === n ? 0 : n }); this.sound.play('click', 0.5) }
+  /** he leads his platoon from now on */
+  makeLeader(u: Unit) { this.do({ c: 'lead', id: u.id }); this.note(`${u.r.hero ? u.r.name : `A ${u.r.name}`} leads platoon ${u.platoon}`, 30); this.sound.play('click', 0.5) }
+  /** the chosen keep by a platoon and fight what comes at it */
+  guardPlatoon(n: number) { const us = this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount && u.platoon !== n && u !== this.lead); if (!us.length || !this.world.platoons.members(this.team, n).length) { this.try('Nobody of the selection can guard that platoon'); return } this.do({ c: 'guard', u: ids(us), id: 0, n }); this.note(`${us.length} guard platoon ${n}`, 3); this.sound.play('order', 0.45) }
+  /** run to the castle's door, obeyed and in formation; for a while a click on the ground sends them there instead */
+  retreat(n = 0) {
+    if (n) this.choose(this.world.platoons.members(this.team, n))
+    if (!this.sel.length) return
+    const c = this.realm.castle
+    if (c) this.order(c.hx + Math.sin(c.yaw) * 3.4, c.hy - Math.cos(c.yaw) * 3.4, false, false); else this.note('No Temple. Click the ground to choose a retreat point.', 31, true)
+    this.draft = []; this.mode = 'retreat'
+  }
+  private how(us: Unit[], add?: boolean) { const s = this.shape(us); return { ...(s ? { s } : {}), ...(this.inStep(us) || s !== 5 ? {} : { l: 1 as const }), ...(add ? { q: 1 as const } : {}) } }
   roam() { const s = this.sel.filter((u) => u.kind === 'spy'); if (!s.length) { if (this.sel.length) this.try('Only the Spy roams'); return } this.do({ c: 'roam', u: ids(s) }); this.note('The Spy roams by himself', 26); this.sound.play('order', 0.45) }
   guardMode() { const us = this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount); if (!us.length) return; this.mode = this.mode === 'guard' ? null : 'guard'; if (this.mode) this.note('Guard: click one of your buildings or units', 26) }
   guard(us: Unit[], id: number, x: number, y: number) { this.do({ c: 'guard', u: ids(us), id }); this.ping(x, y, [0.45, 0.7, 1]); this.sound.play('order', 0.45) }
+  /** whom a patrol being laid is for: in the hero's view his platoon, when nobody is chosen */
+  patrollers(): Unit[] { return this.hero ? this.men() : this.sel }
   /** a patrol is laid point by point and starts with Enter */
-  startPatrol() { const us = this.sel, p = this.draft; this.draft = []; this.mode = null; if (!us.length || !p.length) return; this.do({ c: 'patrol', u: ids(us), p: [[r2(us.reduce((s, u) => s + u.x, 0) / us.length), r2(us.reduce((s, u) => s + u.y, 0) / us.length)], ...p], ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.sound.play('order', 0.5) }
+  startPatrol() { const us = this.patrollers(), p = this.draft; this.draft = []; this.mode = null; if (!us.length || !p.length) return; this.do({ c: 'patrol', u: ids(us), p, ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.sound.play('order', 0.5); if (this.hero) { for (const u of us) this.plans.planned.add(u.id); this.choose([]) } }
   /** troops of his own that may be ridden or that ride */
   riders() { return this.sel.filter((u) => u.on) }
   dismount(us = this.riders()) { if (us.length) { this.do({ c: 'dismount', u: ids(us) }); this.sound.play('click', 0.4) } }
@@ -188,29 +229,9 @@ export class Game {
     if (!us.length) return
     this.do({ c: 'move', u: ids(us), x: r2(x), y: r2(y), ...this.how(us, add), ...(attack ? { a: 1 as const } : {}), ...(walk ? { w: 1 as const } : {}), ...(face !== undefined ? { f: r2(face) } : {}) })
     this.ping(x, y, attack ? [0.95, 0.35, 0.22] : [0.45, 0.95, 0.5]); this.sound.play('order', 0.45)
-    this.trace(us, x, y, attack)
-  }
-  private trace(us: Unit[], x: number, y: number, attack: boolean) {
-    const o = us.find((u) => u.order.t === 'move' || u.order.t === 'amove') ?? us[0]
-    this.path = { pts: [[o.x, o.y], [x, y]], t: 0, attack }; this.waiting = { u: o, x, y, at: performance.now() }
-  }
-  private waiting: { u: Unit; x: number; y: number; at: number } | null = null
-  private tracePath() {
-    const w = this.waiting
-    if (!w || !this.path) return
-    const o = w.u.order, f = 'f' in o ? (o.f as Field | null) : null
-    if (performance.now() - w.at > 900) { this.waiting = null; return }
-    if (!f?.dist || !('x' in o) || Math.hypot(o.x - w.x, o.y - w.y) > 30) return
-    const n = this.world.nav, d = f.dist, pts: [number, number][] = [[w.u.x, w.u.y]], st = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1]
-    let c = n.cell(w.u.x, w.u.y)
-    for (let i = 0; i < 2600 && d[c] > 0; i++) { let b = d[c], q = -1; for (let r = 0; r < 8; r++) if (n.conn[c] & (1 << r) && d[c + st[r]] < b) { b = d[c + st[r]]; q = c + st[r] } if (q < 0) break; c = q; if (i % 3 === 2) pts.push([n.cx(c), n.cy(c)]) }
-    pts.push([w.x, w.y])
-    // (rounded a little: each point half way to its neighbours, twice)
-    for (let k = 0; k < 2; k++) for (let i = 1; i < pts.length - 1; i++) pts[i] = [(pts[i - 1][0] + pts[i][0] * 2 + pts[i + 1][0]) / 4, (pts[i - 1][1] + pts[i][1] * 2 + pts[i + 1][1]) / 4]
-    this.path.pts = pts; this.waiting = null
   }
   ping(x: number, y: number, c: [number, number, number]) { this.pings.push({ x, y, t: 0, c }) }
-  stance(s?: Stance) { const all: Stance[] = ['aggressive', 'defensive', 'hold'], us = this.sel.filter((u) => u.kind !== 'builder'); if (!us.length) return; const n = s ?? all[(all.indexOf(us[0].stance) + 1) % 3]; this.do({ c: 'stance', u: ids(us), s: n }); this.sound.play('click', 0.5) }
+  stance(s?: Stance, pl = 0) { const all: Stance[] = ['aggressive', 'defensive', 'hold'], p = pl || this.platoonOf(this.sel), us = this.sel.filter((u) => u.kind !== 'builder'); if (!us.length && !p) return; const n = s ?? all[(all.indexOf(p ? this.world.platoons.of[this.team][p].stance : us[0].stance) + 1) % 3]; if (p) this.do({ c: 'pstance', n: p, s: n }); else this.do({ c: 'stance', u: ids(us), s: n }); this.sound.play('click', 0.5) }
   // ---------------------------------------------------------------- ships
   sail(x: number, y: number, add: boolean) {
     this.do({ c: 'sail', s: ids(this.ships), x: r2(x), y: r2(y), ...(add ? { q: 1 as const } : {}) })
@@ -222,26 +243,26 @@ export class Game {
   /** K, twice: the chosen are let go for good */
   dismiss() {
     const w = this.world, ships = this.ships, us = this.sel.filter((u) => u.kind !== 'king')
-    if (!ships.length && !us.length) return
+    if (!ships.length && !us.length) { if (this.sel.length) this.try('King David cannot be dismissed'); return }
     if (ships.some((s) => w.fleet.aboard(s).some((u) => u.kind === 'king'))) { this.try('King David is aboard: put him ashore first'); return }
     if (performance.now() > this.sure) {
-      this.sure = performance.now() + 4000
+      this.sure = performance.now() + 2500
       const lost = ships.reduce((n, s) => n + w.fleet.aboard(s).length, 0)
-      this.note(ships.length ? (lost ? `Warning: you have troops on ${ships.length === 1 ? 'this boat' : 'these boats'}. They will also be lost (${lost} ${lost === 1 ? 'troop' : 'troops'}). K again: dismiss` : `K again: ${ships.length === 1 ? 'the ship sinks where it lies' : 'the ships sink where they lie'}. No refund`) : `K again: dismiss ${us.length} ${us.length === 1 ? 'troop' : 'troops'}. No refund`, 18, true)
+      this.note(ships.length ? (lost ? `Warning: you have troops on ${ships.length === 1 ? 'this boat' : 'these boats'}. They will also be lost (${lost} ${lost === 1 ? 'troop' : 'troops'}). K again: dismiss` : `K again: ${ships.length === 1 ? 'the ship sinks where it lies' : 'the ships sink where they lie'}. No refund`) : `Press K again to dismiss ${us.length} ${us.length === 1 ? 'troop' : 'troops'} (no refund)`, 18, true)
       this.sound.play('click', 0.5); return
     }
     this.sure = 0
-    if (ships.length) for (const s of ships) this.do({ c: 'scuttle', s: s.id }); else this.do({ c: 'dismiss', u: ids(us) })
+    if (ships.length) for (const s of ships) this.do({ c: 'scuttle', s: s.id }); else { this.do({ c: 'dismiss', u: ids(us) }); this.note(`${us.length} ${us.length === 1 ? 'troop' : 'troops'} dismissed`, 31) }
     this.sound.play('click', 0.5)
   }
   stop() { if (this.ships.length) { this.do({ c: 'halt', s: ids(this.ships) }); this.sound.play('click', 0.5); return } if (this.sel.length) this.do({ c: 'stop', u: ids(this.sel) }); this.sound.play('click', 0.5) }
   startPlacing(kind: BuildingKind) { if (this.hero) return; this.mode = null; this.placing = { kind, yaw: this.placing?.yaw ?? 0, x: 0, y: 0, z: 0, why: null, again: false }; this.aim() }
   /** why it cannot be paid for or built, or null */
   private short(gold: number, food: number, b = false): string | null { const R = this.realm; return b && !this.mine.some((u) => u.kind === 'builder') ? 'You need a Builder: train one at the castle' : R.gold < gold ? 'Not enough gold' : R.food < food ? 'Not enough food' : null }
-  claim(i: number) {
+  claim(i: number, add = false) {
     const L = BUILDINGS.mine.levels[0]
     if (!this.try(this.world.buildings.some((b) => b.mine === i) ? 'This mine is taken' : this.short(L.gold, L.food, true))) return
-    this.do({ c: 'claim', i, u: ids(this.sel.filter((u) => u.kind === 'builder')) }); this.sound.play('place', 0.7)
+    this.do({ c: 'claim', i, u: ids(this.sel.filter((u) => u.kind === 'builder')), ...(add ? { q: 1 as const } : {}) }); this.sound.play('place', 0.7)
   }
   upgrade(b: Building) { if (this.try(this.world.canUpgrade(b))) { this.do({ c: 'upgrade', b: b.id }); this.sound.play('click', 0.6) } }
   train(b: Building, k: UnitKind, n = 1) { for (let i = 0; i < n; i++) if (this.try(this.world.canTrain(b, k))) this.do({ c: 'train', b: b.id, k }); else return; this.sound.play('click', 0.6) }
@@ -253,9 +274,7 @@ export class Game {
     const g = this.ground(e.x, e.y)
     const hit = this.under(e.x, e.y)
     if (this.ships.length) {
-      const guns = this.ships.filter((s) => s.kind === 'galleon')
-      if (hit && hit.team !== this.team) { if (!guns.length) { this.try('Only a Galleon has guns'); return } this.do({ c: 'broadside', s: ids(guns), id: hit.id }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
-      if (g) this.sail(g.x, g.y, !!o.add)
+      this.shipsTo(hit, g, !!o.add)
       return
     }
     if (this.sel.length) { if (attack && !(hit && hit.team !== this.team)) { if (g) this.order(g.x, g.y, true, !!o.add) } else this.send(this.sel, hit, g, this.mineUnder(e.x, e.y), o); return }
@@ -274,17 +293,24 @@ export class Game {
     if (hit === b) { if (b.rally) { this.do({ c: 'unrally', b: b.id }); this.note('No rally point: its recruits wait in its yard', 26); this.sound.play('click', 0.5) } return }
     this.do({ c: 'rally', b: b.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45)
   }
+  private shipsTo(hit: Under | null, g: { x: number; y: number } | null, add: boolean) {
+    const guns = this.ships.filter((s) => s.kind === 'galleon')
+    if (hit && hit.team !== this.team) { if (!guns.length) { this.try('Only a Galleon has guns'); return } this.do({ c: 'broadside', s: ids(guns), id: hit.id }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
+    if (g) this.sail(g.x, g.y, add)
+  }
   release(b: Building) { this.do({ c: 'aim', b: b.id }); this.note(`The ${b.name} shoots by itself again`, 26); this.sound.play('click', 0.5) }
   /** what these do about the thing or the ground that was clicked, after the original's OrderOn */
   private send(us: Unit[], hit: Under | null, g: { x: number; y: number } | null, mine: number, o: How) {
-    const w = this.world, q = o.add ? { q: 1 as const } : {}, tell = (x: number, y: number, c: [number, number, number], who = us, foe = false) => { this.ping(x, y, c); this.sound.play('order', 0.45); if (who.length) this.trace(who, x, y, foe) }
+    const w = this.world, q = o.add ? { q: 1 as const } : {}, tell = (x: number, y: number, c: [number, number, number]) => { this.ping(x, y, c); this.sound.play('order', 0.45) }
+    // (a house that stood there when he last looked, and is gone: they go and see)
+    if (hit && 'level' in hit && !w.building(hit.id)) { this.order(hit.cx, hit.cy, true, !!o.add, undefined, false, us); return }
     if (o.spot) {
       const bows = us.filter((u) => u.r.ranged && u.kind !== 'spy')
       if (!bows.length) { this.try('Attack ground: only archers and catapults shoot at the ground'); return }
-      if (hit && 'r' in hit && hit.team !== this.team) { this.do({ c: 'attack', u: ids(bows), id: hit.id, ...this.how(bows) }); tell(hit.x, hit.y, [1, 0.3, 0.2], bows, true); return }
+      if (hit && 'r' in hit && hit.team !== this.team) { this.do({ c: 'attack', u: ids(bows), id: hit.id, ...this.how(bows) }); tell(hit.x, hit.y, [1, 0.3, 0.2]); return }
       if (hit && hit.team === this.team) { this.try('Attack ground: not at your own'); return }
       const p = hit ? spotOf(hit) : g
-      if (p) { this.do({ c: 'ground', u: ids(bows), x: r2(p.x), y: r2(p.y) }); tell(p.x, p.y, [1, 0.55, 0.2], bows, true) }
+      if (p) { this.do({ c: 'ground', u: ids(bows), x: r2(p.x), y: r2(p.y) }); tell(p.x, p.y, [1, 0.55, 0.2]) }
       return
     }
     if (hit && 'r' in hit && hit.r.mount && !hit.under && (hit.team === this.team || hit.kind === 'horse')) {
@@ -292,27 +318,27 @@ export class Game {
       this.do({ c: 'mount', u: ids(us), id: hit.id }); tell(hit.x, hit.y, [0.95, 0.8, 0.35]); return
     }
     if (hit && 'plan' in hit) {
-      const men = hit.team === this.team ? us : us.filter((u) => !u.r.ranged && !u.r.siege && u.kind !== 'builder' && u.kind !== 'spy'), p = hit.planks[0] ?? hit
+      const men = hit.team === this.team ? us : us.filter((u) => !u.r.mount && !u.r.siege && u.kind !== 'builder'), p = hit.planks[0] ?? hit
       if (hit.team === this.team) { if (!hit.landed) { this.try('The ship must be landed first: its gangplank is not out'); return } this.do({ c: 'board', u: ids(men), s: hit.id }) } else {
-        // (blades storm her by the gangplank; the rest shoot, and all of them do while she is afloat)
-        const rest = hit.landed ? us.filter((u) => !men.includes(u)) : us
+        // (they storm her by the gangplank; the engines shoot, and all of them do while she is afloat)
+        const rest = hit.landed ? us.filter((u) => !men.includes(u) && u.kind !== 'builder') : us
         if (hit.landed && men.length) this.do({ c: 'storm', u: ids(men), s: hit.id })
         if (rest.length) this.do({ c: 'attack', u: ids(rest), id: hit.id, ...q })
       }
-      tell(p.x, p.y, hit.team === this.team ? [0.55, 0.8, 1] : [1, 0.3, 0.2], men.length ? men : us, hit.team !== this.team); return
+      tell(p.x, p.y, hit.team === this.team ? [0.55, 0.8, 1] : [1, 0.3, 0.2]); return
     }
     if (hit && 'r' in hit && hit.team === this.team && (us.includes(hit) || (hit.kind !== 'king' && hit.kind !== 'builder'))) {
       // one of their own: the others follow him
       const rest = us.filter((u) => u !== hit)
-      if (rest.length) { this.do({ c: 'follow', u: ids(rest), id: hit.id, ...(this.shape(us) ? { s: this.shape(us) } : {}) }); tell(hit.x, hit.y, [0.45, 0.95, 0.5], []) }
+      if (rest.length) { this.do({ c: 'follow', u: ids(rest), id: hit.id, ...(this.shape(us) ? { s: this.shape(us) } : {}) }); tell(hit.x, hit.y, [0.45, 0.95, 0.5]) }
       return
     }
-    if (hit && hit.team !== this.team) { const p = spotOf(hit); this.do({ c: 'attack', u: ids(us), id: hit.id, ...this.how(us, o.add) }); tell(p.x, p.y, [1, 0.3, 0.2], us, true); return }
+    if (hit && hit.team !== this.team) { const p = spotOf(hit); const k = this.hero && !o.add ? this.lead : null; this.do({ c: 'attack', u: ids(us), id: hit.id, ...this.how(us, o.add), ...(k ? { k: k.id } : {}) }); tell(p.x, p.y, [1, 0.3, 0.2]); return }
     let men = us
     const b = us.filter((u) => u.kind === 'builder')
     if (b.length) {
       let work = false
-      if (hit && 'level' in hit && (!hit.done || hit.hp < w.maxHp(hit) || w.cornerCost(hit) || hit.corners.some((c) => c.paid))) { this.do({ c: 'build', u: ids(b), id: hit.id, ...q }); tell(hit.cx, hit.cy, [0.95, 0.75, 0.3], b); work = true } else if (mine >= 0) { this.claim(mine); work = true } else if (!hit && g) { const t = this.treeNear(g.x, g.y); if (t >= 0) { this.do({ c: 'fell', u: ids(b), i: t, ...q }); tell(w.trees[t * 3], w.trees[t * 3 + 1], [0.95, 0.75, 0.3], b); work = true } }
+      if (hit && 'level' in hit && (!hit.done || hit.hp < w.maxHp(hit) || w.cornerCost(hit) || hit.corners.some((c) => c.paid))) { this.do({ c: 'build', u: ids(b), id: hit.id, ...q }); tell(hit.cx, hit.cy, [0.95, 0.75, 0.3]); work = true } else if (mine >= 0) { this.claim(mine, !!o.add); work = true } else if (!hit && g) { const t = this.treeNear(g.x, g.y); if (t >= 0) { this.do({ c: 'fell', u: ids(b), i: t, ...q }); tell(w.trees[t * 3], w.trees[t * 3 + 1], [0.95, 0.75, 0.3]); work = true } }
       if (work) { men = us.filter((u) => u.kind !== 'builder'); if (!men.length) return }
     }
     if (hit && !o.add && men.some((u) => u.kind !== 'builder')) { const p = spotOf(hit); this.guard(men.filter((u) => u.kind !== 'builder'), hit.id, p.x, p.y); men = men.filter((u) => u.kind === 'builder') }
@@ -342,8 +368,7 @@ export class Game {
     const o = this._ray.ray.origin, d = this._ray.ray.direction, box = this._box, hit = this._hit, lray = this._lray
     const g = this.ground(x, y), gd = g ? Math.hypot(g.x - o.x, g.z - o.y, -g.y - o.z) + 1.5 : 1e9
     let found: Building | Ship | null = null, fd = 1e9
-    for (const b of w.buildings) {
-      if (!b.known[this.team]) continue
+    for (const b of houses(w)) {
       const r = BUILDINGS[b.kind], c = Math.cos(-b.yaw), s = Math.sin(-b.yaw)
       const rx = o.x - b.x, rz = o.z + b.y
       const ox = rx * c + rz * s, oz = -rx * s + rz * c, dx = d.x * c + d.z * s, dz = -d.x * s + d.z * c
@@ -398,11 +423,13 @@ export class Game {
       if (e.ctrlKey && !this.mode && (this.sel.length || this.ships.length)) { this.act({ x: e.clientX, y: e.clientY }, false, { add: e.shiftKey, walk: e.altKey }); return }
       if (this.mode) {
         const g = this.ground(e.clientX, e.clientY)
-        if (this.mode === 'guard') { const t = this.under(e.clientX, e.clientY); if (t && t.team === this.team && !('plan' in t)) { const p = spotOf(t); this.guard(this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount), t.id, p.x, p.y); this.mode = null } else this.try('Guard: click one of your buildings or units'); return }
+        if (this.mode === 'guard') { const t = this.under(e.clientX, e.clientY); if (t && t.team === this.team && !('plan' in t)) { const p = spotOf(t), us = this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount), n = 'r' in t && t.kind !== 'king' ? t.platoon : 0; if (n && us.some((u) => u.platoon !== n)) this.guardPlatoon(n); else this.guard(us, t.id, p.x, p.y); this.mode = null } else this.try('Guard: click one of your buildings or units'); return }
         if (this.mode === 'unload') { const s = this.ships[0]; if (g && s) { this.do({ c: 'unload', s: s.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45) } this.mode = null; return }
         if (g && this.mode === 'patrol' && this.ships.length) { this.do({ c: 'cruise', s: ids(this.ships), x: r2(g.x), y: r2(g.y), ...(e.shiftKey || this.legs++ ? { q: 1 as const } : {}) }); this.ping(g.x, g.y, [0.72, 0.5, 1]); this.sound.play('order', 0.45); return }
         if (this.mode === 'patrol') { if (g && this.draft.length < 20) { this.draft.push([r2(g.x), r2(g.y)]); this.ping(g.x, g.y, [0.72, 0.5, 1]); this.sound.play('click', 0.4) } return }
-        this.act({ x: e.clientX, y: e.clientY }, this.mode === 'attack', { add: e.shiftKey })
+        if (this.mode === 'retreat') { if (g) this.order(g.x, g.y, false, false); this.mode = null; return }
+        if (this.mode === 'ground') { this.act({ x: e.clientX, y: e.clientY }, false, { spot: true }); this.mode = null; return }
+        this.act({ x: e.clientX, y: e.clientY }, this.mode === 'attack', { add: e.shiftKey }); this.armed.at = performance.now()
         if (!e.shiftKey) this.mode = null
         return
       }
@@ -422,7 +449,7 @@ export class Game {
         const d = this.drag; this.drag = null
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 26 && this.sel.length) { const g = this.ground(e.clientX, e.clientY); if (g) this.order(d.gx, d.gy, false, e.shiftKey, Math.atan2(g.y - d.gy, g.x - d.gx), e.altKey) } else this.act({ x: e.clientX, y: e.clientY }, false, { add: e.shiftKey, spot: e.ctrlKey, walk: e.altKey })
       }
-      if (e.button === 0 && this.box) { const b = this.box; this.box = null; if (Math.hypot(e.clientX - b.x, e.clientY - b.y) > 6) this.boxed(b, { x: e.clientX, y: e.clientY }, e.shiftKey); else this.clicked(e.clientX, e.clientY, e.shiftKey, e.altKey) }
+      if (e.button === 0 && this.box) { const b = this.box; this.box = null; if (Math.hypot(e.clientX - b.x, e.clientY - b.y) >= 8) this.boxed(b, { x: e.clientX, y: e.clientY }, e.shiftKey); else this.clicked(e.clientX, e.clientY, e.shiftKey, e.altKey) }
     })
     on(cv, 'wheel', (e: WheelEvent) => {
       e.preventDefault()
@@ -440,13 +467,15 @@ export class Game {
       if (f < 1 && was && d0 > Eye.MIN * 1.05) { const t = this.eye.target; this.eye.go(t.x + (was.x - t.x) * (1 - f), t.y + (was.y - t.y) * (1 - f)) }
     }, { passive: false })
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e))
-    on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
+    on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); if (this.chain && e.key === 'Shift') { this.chain = false; this.choose([]) } const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
     on(window, 'blur', () => { this.keys.clear(); this.downAt.clear(); this.box = this.drag = this.pan = null })
   }
   unlisten() { for (const f of this.off) f(); this.off = []; if (document.pointerLockElement) document.exitPointerLock() }
 
   private clicked(x: number, y: number, shift: boolean, ctrl: boolean) {
     const h = this.under(x, y), now = performance.now()
+    // a foe, with fighters chosen: they go for him (Shift: after what they are at); without, his card
+    if (h && h.team !== this.team && this.sel.some((u) => u.kind !== 'builder' && !u.r.mount)) { this.act({ x, y }, false, { add: shift }); return }
     if (h && 'plan' in h) {
       if (h.team !== this.team) { if (!shift) { this.chooseBuilding(null); this.ships = [h] } this.sound.play('click', 0.35); return }
       const twice = this.lastClick.kind === h.kind && now - this.lastClick.t < 380
@@ -458,11 +487,13 @@ export class Game {
       this.sound.play('click', 0.35); return
     }
     if (h && 'r' in h) {
-      if (h.team !== this.team) return
+      if (h.team !== this.team) { if (!shift) { this.chooseBuilding(null); this.foe = h; this.sound.play('click', 0.35) } return }
       if (h.rider) { const s = this.world.ship(h.rider.ship); if (s && s.team === this.team) { this.chooseShips([s], shift); this.sound.play('click', 0.35) } return }
-      const twice = this.lastClick.kind === h.kind && now - this.lastClick.t < 380
-      this.lastClick = { t: now, kind: h.kind }
-      if (twice || ctrl) { const W = innerWidth, H = innerHeight; this.choose(this.mine.filter((u) => { if (u.kind !== h.kind) return false; const p = this.eye.project(u.x, u.y, u.z + 1, W, H, this.v); return p.z < 1 && p.x > 0 && p.y > 0 && p.x < W && p.y < H }), shift) } else if (shift && this.sel.includes(h)) this.sel = this.sel.filter((u) => u !== h)
+      // twice on one: he is taken in hand; Alt: all of his kind in the picture
+      const twice = !shift && !ctrl && this.lastClick.kind === `#${h.id}` && now - this.lastClick.t < 400
+      this.lastClick = { t: now, kind: `#${h.id}` }
+      if (twice) { this.play(h); return }
+      if (ctrl) { const W = innerWidth, H = innerHeight; this.choose(this.mine.filter((u) => { if (u.kind !== h.kind) return false; const p = this.eye.project(u.x, u.y, u.z + 1, W, H, this.v); return p.z < 1 && p.x > 0 && p.y > 0 && p.x < W && p.y < H }), shift) } else if (shift && this.sel.includes(h)) this.sel = this.sel.filter((u) => u !== h)
       else this.choose([h], shift)
       this.sound.play('click', 0.35); return
     }
@@ -474,11 +505,13 @@ export class Game {
     if (!shift) this.chooseBuilding(null)
   }
   private boxed(a: { x: number; y: number }, b: { x: number; y: number }, add: boolean) {
-    const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y), W = innerWidth, H = innerHeight
-    const us = this.mine.filter((u) => { if (u.rider || u.under) return false; const p = this.eye.project(u.x, u.y, u.z + 0.9, W, H, this.v); return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 })
-    // (builders are left at their work when fighters are in the box)
-    const f = us.filter((u) => u.kind !== 'builder' && !u.r.mount)
-    if (!us.length) { const ss = this.myShips.filter((s) => { const p = this.eye.project(s.x, s.y, 2, W, H, this.v); return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 }); if (ss.length) { this.chooseShips(ss, add); return } }
+    const x0 = Math.min(a.x, b.x) - 6, x1 = Math.max(a.x, b.x) + 6, y0 = Math.min(a.y, b.y) - 6, y1 = Math.max(a.y, b.y) + 6, W = innerWidth, H = innerHeight
+    // (everyone of his in it, Builders too; ships and troops are never chosen together)
+    const fleet = add && this.ships[0]?.team === this.team, inside = (x: number, y: number, z: number) => { const p = this.eye.project(x, y, z, W, H, this.v); return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 }
+    const us = fleet ? [] : this.mine.filter((u) => !u.rider && !u.under && (inside(u.x, u.y, u.z) || inside(u.x, u.y, u.z + 1.2)))
+    const f = us.filter((u) => !u.r.mount)
+    if (!us.length && (!add || !this.sel.length)) { const ss = this.myShips.filter((s) => inside(s.x, s.y, 2)); if (ss.length) { this.chooseShips(ss, add); return } }
+    if (fleet) return
     this.choose(f.length ? f : us, add)
   }
   private lay(again: boolean) {
@@ -502,13 +535,13 @@ export class Game {
     if (this.paused || (e.target as HTMLElement)?.tagName === 'INPUT') return
     const c = e.code
     if (['Tab', 'Space', 'F1', 'F6', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
-    if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode) { this.mode = null; this.draft = [] } else if (this.cmd) this.cmd = false; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port)) this.chooseBuilding(null); else this.onPause(); return }
+    if (c === 'Escape') { if (this.closeList()) return; if (this.placing) this.placing = null; else if (this.mode) { this.mode = null; this.draft = [] } else if (this.cmd) this.cmd = false; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port || this.foe)) this.chooseBuilding(null); else this.onPause(); return }
     if (e.repeat) return
     this.keys.add(c); this.downAt.set(c, performance.now())
     if (c === 'F10' && !this.link.online) { this.dev = !this.dev; this.sound.play('click', 0.4); return }
     if (c === 'F8' && !this.link.online) { const us = this.sel.length ? this.sel : this.hero && this.lead ? [this.lead] : []; if (us.length) this.do({ c: 'dev', k: 'unstick', u: ids(us) }); return }
     if (c === 'Tab') { this.heroMode(!this.hero); return }
-    if (c === 'Enter' || c === 'NumpadEnter') { if (this.mode === 'patrol' && this.sel.length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
+    if (c === 'Enter' || c === 'NumpadEnter') { if (this.mode === 'patrol' && this.patrollers().length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
     if (this.hero) { this.heroKey(e); return }
     const d = /^Digit([1-6])$/.exec(c)
     if (d) {
@@ -574,12 +607,22 @@ export class Game {
   }
   private followMe(k: Unit) {
     if (!k.r.hero) { this.try('Only King David and Jonathan command troops'); return }
-    const now = this.world.command.followers(k.id), sel = this.sel.filter((u) => u !== k && !u.r.mount)
-    if (now.length && sel.every((u) => now.includes(u.id))) { this.do({ c: 'unfollow', id: k.id }); this.note(`${now.length} stop here`, 14); this.sound.play('order', 0.5); return }
-    const us = sel.length ? sel : k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon && u.kind !== 'king') : []
+    const w = this.world, now = w.command.followers(k.id), sel = this.sel.filter((u) => u !== k && !u.r.mount && u.kind !== 'king')
+    if (now.length && sel.every((u) => now.includes(u.id))) { this.do({ c: 'call', id: k.id, u: [], on: 0 }); this.note(`${now.length} stop here`, 14); this.sound.play('order', 0.5); return }
+    const us = sel.length ? sel : this.guardOf(k)
     if (!us.length) { this.try('Follow me: select troops first (1-6, or R: command mode, and click one)'); return }
-    this.do({ c: 'follow', id: k.id, u: ids(us), ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.note(`${us.length} follow ${k.r.name}`, 26); this.sound.play('order', 0.6)
+    this.do({ c: 'call', id: k.id, u: ids(sel), on: 1 }); this.note(`${us.length} follow ${k.r.name}`, 26); this.sound.play('order', 0.6)
   }
+  /** who takes a hero's orders when nobody is chosen: those he leads; Jonathan's followers, and the fallen King's men */
+  guardOf(k: Unit): Unit[] {
+    const w = this.world
+    let us = k.r.hero ? w.platoons.theirs(k) : []
+    if (!us.length && k.kind === 'jonathan') us = w.command.followers(k.id).map((id) => w.unit(id)).filter((u): u is Unit => !!u)
+    return us.filter((u) => u !== k && u.kind !== 'king' && !u.rider && !u.under && !u.praying && !u.r.mount)
+  }
+  private men(): Unit[] { const k = this.lead, us = this.sel.filter((u) => u !== k); return us.length || !k ? us : this.guardOf(k) }
+  /** is the crosshair on the hero himself */
+  private onSelf(k: Unit) { if (this.first) return false; const H = innerHeight, p = this.eye.project(k.x, k.y, k.z + k.jump + 0.9, innerWidth, H, this.v), c = this.eye.cam.position, s = (H * 0.8) / Math.max(1, Math.hypot(k.x - c.x, k.z + 0.9 - c.y, -k.y - c.z)); return p.z < 1 && Math.abs(p.x - innerWidth / 2) < s * 0.6 && Math.abs(p.y - H / 2) < s * 1.3 }
   /** what lies under the crosshair */
   private crossed() { const x = innerWidth / 2, y = innerHeight / 2; return { hit: this.under(x, y), g: this.eye.pick(0, 0), mine: this.mineUnder(x, y) } }
   private heroPress(e: PointerEvent) {
@@ -589,10 +632,12 @@ export class Game {
     if (this.cmd && e.button === 0 && !e.ctrlKey) {
       if (this.mode === 'patrol') { const g = this.eye.pick(0, 0); if (g) { this.draft.push([r2(g.x), r2(g.y)]); this.sound.play('click', 0.4) } return }
       const { hit } = this.crossed(), now = performance.now()
+      if (hit && 'plan' in hit && hit.team === this.team) { if (add && this.ships.includes(hit)) this.ships = this.ships.filter((s) => s !== hit); else this.chooseShips([hit], add); this.sound.play('click', 0.35); return }
       if (hit && 'r' in hit && hit.team === this.team && !hit.r.mount) {
-        if (this.lastClick.kind === `#${hit.id}` && now - this.lastClick.t < 380) { this.play(hit); return }
+        if (!add && this.lastClick.kind === `#${hit.id}` && now - this.lastClick.t < 400) { this.play(hit); return }
         this.lastClick = { t: now, kind: `#${hit.id}` }
-        this.choose([hit], add); this.sound.play('click', 0.35)
+        if (add && this.sel.includes(hit)) this.sel = this.sel.filter((u) => u !== hit); else this.choose([hit], add)
+        this.sound.play('click', 0.35)
       } else if (!add) this.choose([])
       return
     }
@@ -600,16 +645,24 @@ export class Game {
     if (e.button !== 2 && e.button !== 0) return
     // the right button: an archer's draw, David's blow from the lion's back; else an order for the chosen
     if (!this.cmd && (k.r.ranged || k.on && this.world.unit(k.on)?.fly)) { this.keys.add('alt'); return }
+    if (this.cmd && this.mode && e.button === 2) { this.mode = null; this.draft = []; return }
     const { hit, g, mine } = this.crossed()
     if (!this.cmd && hit && 'r' in hit && hit.r.mount && this.mountNear(k) === hit) { this.do({ c: 'ride', id: k.id, s: 0 }); return }
     if (!k.r.hero) { this.try('Only King David and Jonathan command troops'); return }
-    const us = this.sel.filter((u) => u !== k), men = us.length ? us : k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon) : []
-    if (!men.length) { if (this.cmd) this.try('Select troops first: 1-6, or click one'); return }
-    this.send(men, hit, g, mine, { add, spot: this.cmd && e.ctrlKey, walk: e.altKey })
+    if (this.cmd && this.ships.length) { this.shipsTo(hit, g, add); return }
+    // (again at once: the same men, who were let go with the order)
+    const now = performance.now(), again = !add && !this.sel.length && now - this.last.at < 350 ? this.last.us.filter((u) => !u.dead) : [], men = again.length ? again : this.men()
+    if (!men.length) { if (this.cmd) this.try(k.kind === 'king' ? 'No guard: King David\'s platoon has no troops. Select troops (left click) to command them' : 'No troops to command: select troops (left click), or form a platoon with you in it'); return }
+    if (this.cmd && !e.ctrlKey && this.onSelf(k)) this.guard(men, k.id, k.x, k.y); else this.send(men, hit, g, mine, { add, spot: this.cmd && e.ctrlKey, walk: e.altKey })
+    this.last = { us: men, at: now }
+    if (!this.cmd) return
+    for (const u of men) this.plans.planned.add(u.id)
+    // the order is given: the next choice starts empty (with Shift, once it is let go)
+    if (add) this.chain = true; else this.choose([])
   }
   /** takes one of his own in hand */
   play(u: Unit) { if (u.r.siege || (u.r.mount && u.kind !== 'lion')) { this.try(`The ${u.r.name} cannot be played`); return } if (this.hero) { const was = this.lead; if (was?.ctrl) this.do({ c: 'free', u: [was.id] }); this.hero = false } this.sel = [u]; this.heroMode(true) }
-  patrolMode() { if (!this.sel.length && this.ships[0]?.team !== this.team) return; this.mode = this.mode === 'patrol' ? null : 'patrol'; this.legs = 0; this.draft = [] }
+  patrolMode() { if (!this.patrollers().length && this.ships[0]?.team !== this.team) return; this.mode = this.mode === 'patrol' ? null : 'patrol'; this.legs = 0; this.draft = [] }
   onBuildKey: (n: number) => void = () => {}
 
   // ---------------------------------------------------------------- the king himself
@@ -626,14 +679,13 @@ export class Game {
     if (on) this.wish = (this.sel.length === 1 && !this.sel[0].r.siege ? this.sel[0] : this.sel.find((u) => u.r.hero))?.id ?? 0
     const k = this.lead
     if (on && !k) { this.note(this.king ? 'Another player leads him' : 'King David has fallen: he will rise again', 30, true); return }
-    this.hero = on; this.first = false; this.from = null; this.led = on && k ? k.id : 0; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''; this.cmd = false; this.sheathed = true; this.draft = []; if (on) this.sel = this.sel.filter((u) => u !== k)
+    this.hero = on; this.first = false; this.from = null; this.led = on && k ? k.id : 0; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''; this.cmd = false; this.sheathed = true; this.draft = []; this.chain = false; this.foe = null; if (on) this.sel = this.sel.filter((u) => u !== k)
     if (on && k) {
       this.eye.enter(true, k.yaw); this.steerHero(k); this.lock()
-      // the platoon he leads falls in behind him by itself; those at work, on guard or in a fight stay at it
-      const C = this.world.command, us = k.r.hero && k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon && u.kind !== 'king' && u.order.t === 'idle' && !u.rider && !u.r.mount && !u.praying && !u.aimAt && !C.tied(u) && !C.patrolOf(u) && !C.roaming(u) && !this.world.mark(u.target)) : []
-      if (us.length) { this.do({ c: 'follow', id: k.id, u: ids(us), ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.behind = k.id }
+      // his platoon falls in behind him by itself (platoons.ts); whoever followed another hero of this player's is let go
+      if (this.had && this.had !== k.id && this.world.command.followers(this.had).length) this.do({ c: 'unfollow', id: this.had })
+      this.had = k.id
     } else {
-      if (this.behind) { this.do({ c: 'unfollow', id: this.behind }); this.behind = 0 }
       if (k?.ctrl) this.do({ c: 'free', u: [k.id] })
       this.wish = 0
       this.eye.enter(false); this.eye.go(this.eye.x, this.eye.y, true, 52); if (document.pointerLockElement) document.exitPointerLock()
@@ -660,16 +712,14 @@ export class Game {
   }
   /** this battle, to be kept: null in a room, or once it is over */
   kept(id: string): Kept | null {
-    const w = this.world, l = this.link, e = this.eye, ps = this.mine.filter((u) => u.platoon).map((u) => [u.id, u.platoon] as [number, number])
+    const w = this.world, l = this.link, e = this.eye
     if (!(l instanceof Solo) || this.back || w.over >= 0 || w.tick < 100) return null
-    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: ps, forms: [...this.forms], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, about: `Castle level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
+    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: [], forms: [], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, about: `Castle level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
   }
   /** the kept battle has caught up: what only the screen knows is put back */
   private isBack(b: Kept) {
     const w = this.world, same = sum(w) === b.sum
     this.back = null; this.acc = 0; w.events.length = 0; this.view.changed(w)
-    for (const [id, n] of b.platoons) { const u = w.unit(id); if (u) u.platoon = n }
-    for (const [n, s] of b.forms) this.forms.set(n, s as Shape)
     for (const [id, n] of b.fleets) this.fleets.set(id, n)
     this.view.shift = b.shift; this.eye.go(b.eye[0], b.eye[1], true, b.eye[2]); this.eye.face(b.eye[3])
     const held = [...this.orders.hands.keys()]; if (held.length) this.do({ c: 'free', u: held })
@@ -691,10 +741,16 @@ export class Game {
     }
     this.sel = this.sel.filter((u) => !u.dead)
     if (this.bld?.dead) this.bld = null
+    // (a foe's house as it is known: live while it is seen, as it was when it is not)
+    if (this.bld && this.bld.team !== this.team) this.bld = house(w, this.bld.id)
+    if (this.foe && (this.foe.dead || !w.sees(this.team, this.foe))) this.foe = null
+    if (this.picked.length) this.picked = this.picked.filter((u) => !u.dead)
+    // an armed order ends by itself: ten seconds, shooting at the ground eight; not a patrol being laid, nor a landing
+    const A = this.armed; if (A.mode !== this.mode || A.n !== this.draft.length) { A.mode = this.mode; A.n = this.draft.length; A.at = performance.now() } else if (A.mode && A.mode !== 'unload' && !A.n && !this.legs && performance.now() - A.at > (A.mode === 'ground' ? 8000 : 10000)) this.mode = null
     this.sel = this.sel.filter((u) => !u.rider)
     if (this.ships.length) this.ships = this.ships.filter((s) => !s.dead && (s.team === this.team || (this.ships.length === 1 && w.spots1(this.team, s.x, s.y))))
     if (this.mode === 'unload' && !(this.ships[0]?.landed && w.fleet.aboard(this.ships[0]).length)) this.mode = null
-    if ((this.mode === 'patrol' || this.mode === 'guard') && !this.sel.length && !this.ships.length) this.mode = null
+    if ((this.mode === 'patrol' || this.mode === 'guard' || this.mode === 'retreat' || this.mode === 'attack') && !this.patrollers().length && !this.ships.length) this.mode = null
     if (this.mineAt >= 0) { const b = w.buildings.find((q) => q.mine === this.mineAt); if (b) { this.mineAt = -1; if (b.team === this.team) this.bld = b } }
     const k = this.acc / DT, king = this.hero ? this.lead : null
     this.view.noon = !this.set.night
@@ -711,7 +767,6 @@ export class Game {
     const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw
     if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverPort = this.hover ? null : this.portUnder(this.mouse.x, this.mouse.y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
     if (this.hero) this.hover = this.hoverPort = null
-    this.tracePath()
     this.ground3d(dt)
     this.view.draw(w, this.eye, k, this.paused ? 0 : dt, this.placing ? { b: this.placing, ok: !this.placing.why } : null)
     this.paint(k, dt)
@@ -719,7 +774,7 @@ export class Game {
   }
   /** the DEV panel is up (F10) */
   dev = false
-  private behind = 0; private peeping = false; private drawnByHand = false
+  private peeping = false; private drawnByHand = false
   /** where his eyes are and how far back the camera hangs: on foot, in the saddle, in the air, aboard */
   private whose(u: Unit, k: number): Who {
     const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
@@ -834,11 +889,12 @@ export class Game {
       if (g && !wards.has(g)) { wards.add(g); const b = w.building(g), v = w.unit(g); if (b) M.ring(b.cx, b.cy, b.z, Math.max(BUILDINGS[b.kind].w[1], BUILDINGS[b.kind].d[1]) * 1.25, [0.45, 0.7, 1], 0.55, 1, 0.018); else if (v) M.ring(v.x, v.y, v.z, v.r.r * 2.2, [0.45, 0.7, 1], 0.7, 1) }
       if (u.aimAt) { const k = `${Math.round(u.aimAt.x)},${Math.round(u.aimAt.y)}`; if (!aims.has(k)) { aims.add(k); M.ring(u.aimAt.x, u.aimAt.y, w.map.stand(u.aimAt.x, u.aimAt.y), u.r.siege ? 3.75 : 1.4, [1, 0.55, 0.2], 0.8, 1, 0.12) } }
     }
-    if (this.bld?.aim && this.bld.team === this.team) M.ring(this.bld.aim.x, this.bld.aim.y, w.map.stand(this.bld.aim.x, this.bld.aim.y), this.bld.kind === 'cattower' ? 6 : 2, [1, 0.55, 0.2], 0.9, 1, 0.08)
+    if (!this.hero) for (const b of w.buildings) if (b.aim && b.team === this.team) M.ring(b.aim.x, b.aim.y, w.map.stand(b.aim.x, b.aim.y), b.kind === 'cattower' ? 6 : 2, [1, 0.55, 0.2], b === this.bld ? 0.9 : 0.5, 1, 0.08)
+    if (this.foe) M.ring(this.foe.x, this.foe.y, this.foe.z, this.foe.r.r * 1.6, [1, 0.35, 0.25], 0.95)
     if (this.hero) { const k = this.lead, m = k && this.mountNear(k); if (m) M.ring(m.x, m.y, m.z, MOUNT.radius * 2.2, [0.95, 0.8, 0.35], 0.8, 1) }
     // where each will stand, while a facing is drawn with the right button
-    if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const g = this.ground(this.mouse.x, this.mouse.y); if (g) for (const s of w.spots(this.sel, this.drag.gx, this.drag.gy, Math.atan2(g.y - this.drag.gy, g.x - this.drag.gx), this.shape())) M.ring(s.x, s.y, w.map.stand(s.x, s.y), s.u.r.r * 1.3, [0.6, 1, 0.6], 0.8, 0, 0.3) } else if (this.path && this.path.t < 1.6) for (const u of this.sel) if (u.order.t === 'move' || u.order.t === 'amove') M.ring(u.order.x, u.order.y, w.map.stand(u.order.x, u.order.y), u.r.r * 1.1, this.path.attack ? [1, 0.42, 0.3] : [0.6, 1, 0.6], 0.7 * (1 - this.path.t / 1.6), 0, 0.25)
-    for (let i = this.pings.length - 1; i >= 0; i--) { const p = this.pings[i]; p.t += dt / 0.6; if (p.t >= 1) { this.pings.splice(i, 1); continue } M.ring(p.x, p.y, w.map.stand(p.x, p.y), 0.5 + 1.9 * (1 - (1 - p.t) ** 2), p.c, 1 - p.t, 0, 0.2) }
+    if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const g = this.ground(this.mouse.x, this.mouse.y); if (g) for (const s of w.spots(this.sel, this.drag.gx, this.drag.gy, Math.atan2(g.y - this.drag.gy, g.x - this.drag.gx), this.shape())) M.ring(s.x, s.y, w.map.stand(s.x, s.y), s.u.r.r * 1.3, [0.6, 1, 0.6], 0.8, 0, 0.3) }
+    for (let i = this.pings.length - 1; i >= 0; i--) { const p = this.pings[i]; p.t += dt / 0.7; if (p.t >= 1) { this.pings.splice(i, 1); continue } const z = w.map.stand(p.x, p.y); M.ring(p.x, p.y, z, 1.5 - 1.15 * Math.sqrt(p.t), p.c, 1 - 0.6 * p.t, 0, 0.14); M.ring(p.x, p.y, z, 0.22, p.c, 1 - 0.6 * p.t, 0, 0.5) }
     w.map.meta.mines.forEach((m, i) => { if (w.buildings.some((b) => b.mine === i)) return; const f = w.mineFront(m); if (w.explored[this.team][w.seeCell(f.x, f.y)] && (this.mineAt === i || this.hoverMine === i || this.sel.some((u) => u.kind === 'builder'))) M.ring(f.x, f.y, w.map.stand(f.x, f.y), 3.4, [1, 0.8, 0.3], this.mineAt === i ? 1 : 0.6, 1, 0.09) })
     // ships: a ring on the water round each chosen hull, the foe's red
     for (const s of w.ships) { if (s.dead) continue; const own = s.team === this.team, on = this.ships.includes(s); if (on || this.hover === s) M.ring(s.x, s.y, 0.15, s.plan.stemX + 1.5, own ? (this.fleets.get(s.id) && on ? hex(GROUPS[this.fleets.get(s.id)!]) : [0.5, 0.95, 0.42]) : [1, 0.35, 0.25], on ? 0.55 : 0.35, 0, 0.018); if (on && s.mark) { const t = w.mark(s.mark); if (t) { const p = 'level' in t ? { x: t.cx, y: t.cy, z: t.z, r: 5 } : 'plan' in t ? { x: t.x, y: t.y, z: 0.15, r: 9 } : { x: t.x, y: t.y, z: t.z, r: 1.2 }; M.ring(p.x, p.y, p.z, p.r, [1, 0.3, 0.2], 0.8, 1, 0.09) } } }
@@ -854,18 +910,7 @@ export class Game {
     if (cv.width !== Math.round(W * r) || cv.height !== Math.round(H * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r) }
     g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H)
     const P = (x: number, y: number, z: number) => this.eye.project(x, y, z, W, H, this.v)
-    // the way an order goes: dots and a head
-    if (this.path) {
-      this.path.t += dt
-      if (this.path.t > 1.8) this.path = null
-      else {
-        const a = Math.min(1, (1.8 - this.path.t) / 0.6), pts = this.path.pts
-        g.strokeStyle = g.fillStyle = this.path.attack ? `rgba(255,118,86,${a})` : `rgba(170,240,150,${a})`; g.lineWidth = 2.5; g.setLineDash([2, 8]); g.lineCap = 'round'; g.lineDashOffset = -this.path.t * 40
-        g.beginPath(); let on = false, lx = 0, ly = 0, px = 0, py = 0
-        for (const [x, y] of pts) { const p = P(x, y, w.map.stand(x, y) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true; if (Math.hypot(p.x - lx, p.y - ly) > 4) { px = lx; py = ly } lx = p.x; ly = p.y }
-        g.stroke(); g.setLineDash([]); if (pts.length > 1 && on) { const b = Math.atan2(ly - py, lx - px); g.beginPath(); g.moveTo(lx + Math.cos(b) * 7, ly + Math.sin(b) * 7); g.lineTo(lx + Math.cos(b + 2.5) * 8, ly + Math.sin(b + 2.5) * 8); g.lineTo(lx + Math.cos(b - 2.5) * 8, ly + Math.sin(b - 2.5) * 8); g.fill() }
-      }
-    }
+    this.plans.ground(g, P)
     const loop = (cx: number, cy: number, R: number, c: string) => { g.strokeStyle = c; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath(); let on = false; for (let i = 0; i <= 72; i++) { const a = (i / 72) * 6.2832, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true } g.stroke(); g.setLineDash([]) }
     /** a line at one distance from a building's walls: straight sides, round corners */
     const walls = (b: Building, R: number, col: string) => {
@@ -875,15 +920,6 @@ export class Game {
       for (const [lx, lz] of all) { const x = b.x + lx * c + lz * s, y = b.y + lx * s - lz * c, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true }
       g.stroke(); g.setLineDash([])
     }
-    /** the points of a patrol, numbered */
-    const route = (pts: [number, number][], ring: boolean, c = 'rgba(184,140,255,.9)') => {
-      g.strokeStyle = g.fillStyle = c; g.lineWidth = 2; g.setLineDash([7, 7]); g.beginPath(); let on = false
-      const ends: [number, number][] = [], all = ring && pts.length > 2 ? [...pts, pts[0]] : pts
-      for (let i = 0; i < all.length; i++) { const [x0, y0] = all[Math.max(0, i - 1)], [x1, y1] = all[i], n = i ? Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)) : 1; for (let j = 1; j <= n; j++) { const x = x0 + (x1 - x0) * j / n, y = y0 + (y1 - y0) * j / n, a = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.4); if (a.z > 1) { on = false; continue } if (on) g.lineTo(a.x, a.y); else g.moveTo(a.x, a.y); on = true; if (j === n && i < pts.length) ends.push([a.x, a.y]) } }
-      g.stroke(); g.setLineDash([]); g.textAlign = 'center'; g.font = '700 12px Roboto'; ends.forEach(([x, y], i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill(); g.fillStyle = '#1a1420'; g.fillText(String(i + 1), x, y + 4) })
-    }
-    if (this.draft.length && this.sel.length) route([[this.sel.reduce((n, u) => n + u.x, 0) / this.sel.length, this.sel.reduce((n, u) => n + u.y, 0) / this.sel.length], ...this.draft], true)
-    else { const seen = new Set<unknown>(); for (const u of this.sel) { const p = w.command.patrolOf(u); if (p && !seen.has(p)) { seen.add(p); route(p.pts, true, 'rgba(184,140,255,.6)') } } }
     if (this.placing) { const L = BUILDINGS[this.placing.kind].levels[0]; if (L.range) { const c = Math.cos(this.placing.yaw), s = Math.sin(this.placing.yaw), R = BUILDINGS[this.placing.kind], mx = (R.w[0] + R.w[1]) / 2, mz = (R.d[0] + R.d[1]) / 2; loop(this.placing.x + mx * c + mz * s, this.placing.y + mx * s - mz * c, L.range, 'rgba(240,190,90,.8)') }
       // near its walls the castle's own workers build
       const C = this.realm.castle; if (C) walls(C, RULES.zone, 'rgba(255,216,120,.9)') }
@@ -904,20 +940,11 @@ export class Game {
     }
     // health
     const bar = (x: number, y: number, wd: number, f: number, c: string, hh = 4) => { g.fillStyle = 'rgba(10,11,8,.78)'; g.fillRect(x - wd / 2 - 1, y - 1, wd + 2, hh + 2); g.fillStyle = c; g.fillRect(x - wd / 2, y, Math.max(0, wd * f), hh) }
-    const chosen = this._selSet; chosen.clear(); for (let i = 0; i < this.sel.length; i++) chosen.add(this.sel[i])
-    const all = this.set.bars, big = this.eye.span
-    if (big < 210) for (const u of w.units) {
-      if (u.dead || u.under && !(w.time - u.hurtAt < 5) || (u.team !== this.team && !w.sees(this.team, u)) || (this.hero && u.ctrl)) continue
-      const hurt = w.time - u.hurtAt < 5
-      if (!chosen.has(u) && !hurt && u !== this.hover && !(all && u.hp < u.r.hp)) continue
-      const p = P(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k + u.jump + (u.r.siege ? 3.4 : u.kind === 'lion' ? 2.9 : u.on ? 3.5 : 2.2)); if (p.z > 1 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue
-      const s = Math.min(1, 75 / Math.max(30, big)) * (u.r.hero ? 1.35 : 1), f = u.hp / u.r.hp
-      bar(p.x, p.y, 28 * s, f, u.team !== this.team ? '#e4553c' : f > 0.55 ? '#7fd04e' : f > 0.28 ? '#e9bb3d' : '#e77a35', Math.max(2, 4 * s))
-    }
-    for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + u.jump + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
+    const big = this.eye.span
+    this.plans.heads(g, P, k)
+    for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && !(u.team === this.team && this.plans.tagged(u)) && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + u.jump + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
     g.textAlign = 'center'; g.font = '700 12px Roboto'
-    for (const b of w.buildings) {
-      if (!b.known[this.team]) continue
+    for (const b of houses(w)) {
       const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 6 || !b.done || (b.team === this.team && (b.up > 0 || b.queue.length > 0))
       if (!show || (b.team !== this.team && !w.sight[this.team][w.seeCell(b.cx, b.cy)] && b !== b0)) continue
       const p = P(b.cx, b.cy, b.z + BUILDINGS[b.kind].h + (b.done ? 1.2 : -BUILDINGS[b.kind].h * (1 - b.built) * 0.7 + 2)); if (p.z > 1) continue
@@ -953,7 +980,7 @@ export class Game {
     }
     // what the harvest brought
     for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt / 1.5; if (q.t >= 1) { this.pops.splice(i, 1); continue } if (big > 170) continue; const p = P(q.x, q.y, q.z + q.t * 3); if (p.z < 1) { g.globalAlpha = 1 - q.t * q.t; g.font = '700 15px Roboto'; shade(g, q.text, p.x, p.y, q.gold ? '#ffd15c' : '#f3e39a'); g.globalAlpha = 1 } }
-    if (this.box && Math.hypot(this.mouse.x - this.box.x, this.mouse.y - this.box.y) > 6) { const x = Math.min(this.box.x, this.mouse.x), y = Math.min(this.box.y, this.mouse.y), a = Math.abs(this.box.x - this.mouse.x), b = Math.abs(this.box.y - this.mouse.y); g.fillStyle = 'rgba(140,235,120,.1)'; g.fillRect(x, y, a, b); g.strokeStyle = 'rgba(160,240,140,.9)'; g.lineWidth = 1.5; g.strokeRect(x + 0.5, y + 0.5, a, b) }
+    if (this.box && Math.hypot(this.mouse.x - this.box.x, this.mouse.y - this.box.y) >= 8) { const x = Math.min(this.box.x, this.mouse.x), y = Math.min(this.box.y, this.mouse.y), a = Math.abs(this.box.x - this.mouse.x), b = Math.abs(this.box.y - this.mouse.y); g.fillStyle = 'rgba(140,235,120,.1)'; g.fillRect(x, y, a, b); g.strokeStyle = 'rgba(160,240,140,.9)'; g.lineWidth = 1.5; g.strokeRect(x + 0.5, y + 0.5, a, b) }
     if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const p = P(this.drag.gx, this.drag.gy, w.map.stand(this.drag.gx, this.drag.gy)); g.strokeStyle = 'rgba(170,240,150,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(this.mouse.x, this.mouse.y); g.stroke() }
   }
 }

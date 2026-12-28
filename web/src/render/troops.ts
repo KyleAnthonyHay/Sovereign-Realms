@@ -1,5 +1,6 @@
 // The troops on the field: one draw a kind and level of detail, posed on the graphics card.
 import { ME } from '../core/me.ts'
+import { houses } from './seen.ts'
 import * as THREE from 'three'
 import { TROOPS } from '../core/rules.ts'
 import { drawOf, type World, type Unit } from '../sim/world.ts'
@@ -234,7 +235,7 @@ export class Troops {
       }
     }
     // the archers on the castle's corner towers and on the watch tower's lookout
-    for (const b of world.buildings) {
+    for (const b of houses(world)) {
       if (!b.done || !(b.corners.length || b.guards.length) || !b.known[ME.team] || (b.team !== ME.team && !world.spots1(ME.team, b.cx, b.cy))) continue
       const man = (i: number, x: number, y: number, z: number, yaw: number, cool: number, every: number) => {
         const id = 4e6 + b.id * 8 + i, g = this.stand; g.team = b.team; g.id = id

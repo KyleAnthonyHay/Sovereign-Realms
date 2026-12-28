@@ -88,6 +88,8 @@ export class Sight {
     this.houses.set(b.id, { level: b.level, look })
     return look
   }
+  /** how far a man sees all round him, for the line drawn about him (the first ray again at the end) */
+  rays(u: Unit): Float32Array { return this.unit(u).r }
   private spot(l: Look, ex: number, ey: number, x: number, y: number) {
     const dx = x - ex, dy = y - ey, d = hyp(dx, dy), a = ((atan2(dy, dx) / (Math.PI * 2)) * DIRS + DIRS) % DIRS, s = Math.floor(a) % DIRS
     return d <= (l.r[s] + (l.r[s + 1] - l.r[s]) * (a - Math.floor(a))) * NOTICE

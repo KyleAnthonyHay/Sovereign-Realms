@@ -508,10 +508,12 @@ export class Fleet {
     const team = us[0]?.team ?? 0
     if (s.dead || s.sailing || !s.landed) { this.say(team, 'The boat is not landed: it cannot be boarded', true); return }
     const own = this.w.units.filter((u) => !u.dead && u.team === team && (u.rider?.ship === s.id || (u.order.t === 'board' && u.order.id === s.id && u.order.raid))).length
-    let room = s.plan.cap - own, out = 0
+    let room = s.plan.cap - own
+    const out: Unit[] = []
     this.w.command.clear(us)
-    for (const u of us) { if (u.rider || u.r.siege || u.r.mount) continue; if (room-- <= 0) { out++; continue } this.w.give(u, { t: 'board', id: s.id, plank: s.planks.length > 1 && hyp(u.x - s.planks[1].x, u.y - s.planks[1].y) < hyp(u.x - s.planks[0].x, u.y - s.planks[0].y) ? 1 : 0, raid: true }) }
-    if (out) this.say(team, 'The boat is full: no room aboard to storm it', true)
+    for (const u of us) { if (u.rider || u.r.mount) continue; if (u.r.siege || room-- <= 0) { out.push(u); continue } this.w.give(u, { t: 'board', id: s.id, plank: s.planks.length > 1 && hyp(u.x - s.planks[1].x, u.y - s.planks[1].y) < hyp(u.x - s.planks[0].x, u.y - s.planks[0].y) ? 1 : 0, raid: true }) }
+    // (those she has no room for fight her from the shore)
+    if (out.length) this.w.attack(out, s.id, false)
   }
   /** where one with a boarding errand should go; null: the errand is over */
   errand(u: Unit, id: number, plank: number, raid: boolean): Plank | null {

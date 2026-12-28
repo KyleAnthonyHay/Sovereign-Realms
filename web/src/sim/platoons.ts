@@ -100,9 +100,10 @@ export class Platoons {
   }
   theirs(h: Unit) {
     const n = this.leads(h) || this.heroIn(this.members(h.team, h.platoon)) === h ? h.platoon : 0
-    if (n) return this.members(h.team, n).filter((u) => u !== h)
-    if (h.kind === 'jonathan' && !this.w.units.some((u) => u.kind === 'king' && u.team === h.team && !u.dead)) return this.members(h.team, this.fell[h.team][0])
-    return []
+    const us = n ? this.members(h.team, n).filter((u) => u !== h) : []
+    // (while the King is fallen, those he fell among are Jonathan's too)
+    if (h.kind === 'jonathan' && !this.w.units.some((u) => u.kind === 'king' && u.team === h.team && !u.dead)) for (const u of this.members(h.team, this.fell[h.team][0])) if (!us.includes(u)) us.push(u)
+    return us
   }
   /** an order of the player's own: some of a platoon sent away are apart on purpose, the whole of it is together again */
   ordered(us: Unit[], follows = false) {
