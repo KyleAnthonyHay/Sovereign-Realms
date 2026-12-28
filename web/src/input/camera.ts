@@ -99,6 +99,8 @@ export class Eye {
   /** metres of ground the view takes in, about (a low view sees far) */
   get span() { const n = this.near42 * 1.12; return this.hero ? Math.max(70, n * 3) : n * clamp(0.62 / Math.sin(Math.max(0.05, this.pitch)), 1, 3) }
 
+  /** what turns or shortens the arm behind him for a ship's masts and castles (src/input/deckcam.ts) */
+  bend?: { keep(px: number, py: number, pz: number, eye: THREE.Vector3, dt: number): boolean; way: { x: number; y: number; z: number } }
   /** so near his head that he must not be drawn */
   get close() { return this.hero && (this.first || this.blend < 1) && this.cam.position.distanceTo(this.eyes) < 1.15 }
   /** the view is his own: what he holds is shown */
@@ -168,6 +170,8 @@ export class Eye {
       p.set(x, over, -y)
       // (lifted over the ground, it still looks at him)
       if (over > z + 1e-3) aim.set(fx, T.z, -fy); else aim.set(x + cy * cp, over - sp, -(y + sy * cp))
+      // (aboard, masts and castles turn or shorten the arm)
+      if (this.bend?.keep(T.x, T.y, T.z, p, dt)) { const w = this.bend.way; aim.set(T.x - w.x * 20, T.z - w.z * 20, -(T.y - w.y * 20)) }
       m.lookAt(p, aim, upw); q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {

@@ -36,7 +36,7 @@ export const SHIPS: Record<ShipKind, ShipRule> = {
     walk: { z: 1.5, hy: 2.7, x0: -5.5, x1: 8.6, bowX: 7, bowHy: 1.5, masts: [[1.375, 0.6], [-8.75, 0.5]], stern: { front: -5.5, z: 4.25, minX: -10.15, hy: 2.6, stairY: -1.7, lo: -4.05, foot: [-3.8, -2.25], top: [-5.85, -2.25] } },
   },
   hulk: {
-    name: 'Hulk', plural: 'Hulks', model: 'SM_Transport', about: 'A heavy transport with two gangplanks: 48 soldiers aboard. Slow, and slow to turn.', portrait: 9, gold: 400, food: 200, time: 50, hp: 4000, cap: 48,
+    name: 'Hulk', plural: 'Hulks', model: 'SM_Transport', about: 'A heavy transport with two gangplanks: 48 soldiers aboard. Slow, and slow to turn. In hero view, enter the stern cabin and turn at the bookcase to descend to the hold.', portrait: 9, gold: 400, food: 200, time: 50, hp: 4000, cap: 48,
     cruise: 7.56, accel: 4.368, turn: 30 * D, pivot: 60 * D, sight: 69, sternX: -11.75, stemX: 12.75, hb: 3.938, draught: 1.125, railZ: 3.5, topZ: 6, mastZ: 18, gates: [[-1.875, 3.5, 2.625], [4.375, 3.5, 2.625]],
     main: grid([-0.9, -2.1, -3.3, -4.5], [-0.5, 0.5, -1.5, 1.5, -2.5, 2.5], 2.625), fore: grid([5.9, 4.7, 3.5, 2.3], [-0.5, 0.5, -1.5, 1.5, -2.5, 2.5], 2.625), stern: [[-8, -0.9, 4.875], [-8, 0.9, 4.875], [-9.3, -1.9, 4.875], [-9.3, 1.9, 4.875]], guns: [], gunZ: 0,
     walk: { z: 2.625, hy: 2.95, x0: -6.5, x1: 8.2, bowX: 6.8, bowHy: 2, masts: [[0.875, 0.6]], stern: { front: -6.5, z: 4.875, minX: -10.15, hy: 2.8, stairY: -1.95, lo: -5.3, foot: [-5.05, -2.55], top: [-6.85, -2.55] } },
@@ -85,3 +85,18 @@ export function deckClamp(r: ShipRule, wx: number, wy: number, x: number, y: num
   for (const [mx, h] of W.masts) if (Math.abs(x - mx) < h && Math.abs(y) < h) y = y >= 0 ? h : -h
   return [x, y]
 }
+
+// ---- the Hulk's inside: the cabin under her sterncastle, the stairs behind its bookcase, the hold under the main deck
+/** through the cabin's door: from the main deck, walking aft */
+export const holdDoor = (x: number, y: number, tx: number, ty: number, vx: number) => x >= -6.5 && tx <= -6.1 && vx < 0 && Math.abs(ty) <= 0.5 && Math.abs(y) <= 0.6
+/** may one stand there (below: on the stairs' lower half or in the hold) */
+export function holdClear(x: number, y: number, below: boolean): boolean {
+  if (!below && x >= -9.98 && x <= -5.4 && y >= -0.34 && y <= 0.5) return true
+  if (!below && x >= -9.98 && x <= -9.43 && y >= -0.34 && y <= 2.04) return true
+  if (x >= -9.98 && x <= -5.1 && y >= 1.4 && y <= 2.04) return true
+  if (!below) return false
+  if (x >= -6.04 && x <= -5.1 && y >= -0.97 && y <= 2.04) return true
+  if (x < -6.04 || x > 6.25 || Math.abs(y) > 1.06) return false
+  return x < -0.12 || x > 1.87 || Math.abs(y) >= 0.95          // (round the mast)
+}
+export const holdZ = (r: ShipRule, x: number, y: number, below: boolean) => r.walk.z + (0.375 - r.walk.z) * (y >= 1.4 ? Math.min(1, Math.max(0, (x + 9) / 2.25)) : below ? 1 : 0)

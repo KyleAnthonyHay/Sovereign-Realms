@@ -46,6 +46,8 @@ export class Fight {
   /** is there a way on foot from him to that one */
   way(u: Unit, e: Unit) {
     if (u.r.ranged) return true
+    // (aboard: up the gangplank, while there is room on her deck)
+    if (e.rider) return this.w.fleet.open(e)
     if (Math.abs(e.z - u.z) > 9 || this.w.mounts.flying(e)) return false
     const n = this.w.nav, a = n.region[n.cell(u.x, u.y)], b = n.region[n.cell(e.x, e.y)]
     return !a || !b || this.w.joined(a, b)
@@ -62,7 +64,7 @@ export class Fight {
   }
   private drop(u: Unit) { const e = this.w.unit(u.target); if (e) e.attackers--; u.target = 0; u.self = u.helping = false; u.letGo = this.w.time }
   /** the troop that struck him within so many seconds, if he can be seen */
-  private striker(u: Unit, s: number): Unit | null { if (this.w.time - u.struckAt > s) return null; const e = this.w.unit(u.struckBy); return e && !e.rider && e.team !== u.team && this.w.sees(u.team, e) ? e : null }
+  private striker(u: Unit, s: number): Unit | null { if (this.w.time - u.struckAt > s) return null; const e = this.w.unit(u.struckBy); return e && this.w.canGet(u, e) && e.team !== u.team && this.w.sees(u.team, e) ? e : null }
   private house(u: Unit, s: number): Building | null { if (this.w.time - u.shotAt > s) return null; const b = this.w.building(u.shotBy); return b && b.team !== u.team ? b : null }
 
   /** the foe he would go for: the nearest, but those with friends already on them count as farther off */
@@ -77,6 +79,8 @@ export class Fight {
       if (d > (e.kind === 'spy' ? Math.min(range, r.sight * 2.05) * 0.45 : range) || d < r.min || (u.skip === e.id && w.time < u.skipAt)) continue
       const far = r.ranged ? this.reach(u, e) : r.reach
       if (inReach && d > far) continue
+      // (one on a ship's deck: the bows, and those free to storm her)
+      if (e.rider && (!w.canGet(u, e) || (!r.ranged && (u.order.t !== 'idle' || u.stance !== 'aggressive')))) continue
       if (r.ranged ? e.z - u.z > 25 : !this.way(u, e)) continue
       if (a ? hyp(e.x - a.x, e.y - a.y) > a.r + far : !w.command.mayFight(u, e.x, e.y, e)) continue
       let s: number
@@ -133,7 +137,7 @@ export class Fight {
     const w = this.w, foes = this.seen[team], busy = this.busy, idle = this.idle
     foes.length = busy.length = idle.length = 0
     for (const u of w.units) {
-      if (u.dead || u.rider || u.kind === 'horse' || (u.under && !u.fly)) continue
+      if (u.dead || (u.rider && (u.team === team || !u.rider.deck)) || u.kind === 'horse' || (u.under && !u.fly)) continue
       if (u.team !== team) { u.attackers = 0; if (w.sees(team, u)) foes.push(u) } else if (!u.helping && (w.time - u.struckAt < 3 || u.target || u.order.t === 'attack' || u.moveTarget)) busy.push(u)
     }
     for (const u of w.units) if (u.team === team && !u.dead) { const e = w.unit(this.markOf(u)); if (e) e.attackers++ }
@@ -165,7 +169,7 @@ export class Fight {
     if (!m) { u.target = 0; u.helping = u.self = false; return true }
     u.foughtAt = w.time
     if ('r' in m) {
-      if (m.rider || !w.sees(u.team, m)) { this.drop(u); return true }
+      if (!w.canGet(u, m) || !w.sees(u.team, m)) { this.drop(u); return true }
       // an archer turns on whoever strikes her, unless the one she shoots at is at her too; a blade keeps to his man
       if (bow) { const s = this.striker(u, 0.6); if (s && s !== m && m.target !== u.id && hyp(s.x - u.x, s.y - u.y) <= this.reach(u, s) && this.may(u, s)) { this.take(u, s); return false } }
       if (this.letGo(u, m)) { this.drop(u); return true }
@@ -193,7 +197,7 @@ export class Fight {
   private passing(u: Unit): number {
     const w = this.w, on = w.unit(u.moveTarget), c = w.command
     const ok = (e: Unit) => hyp(e.x - u.x, e.y - u.y) <= this.reach(u, e) && c.mayFight(u, e.x, e.y, e)
-    if (on && !on.rider && w.sees(u.team, on) && ok(on)) return on.id
+    if (on && w.canGet(u, on) && w.sees(u.team, on) && ok(on)) return on.id
     const s = this.striker(u, 3)
     let e = s && ok(s) ? s : null
     if (!e) {
@@ -231,7 +235,7 @@ export class Fight {
     const foe = w.unit(u.target), quiet = w.time - u.struckAt
     if (foe) {
       const d = hyp(foe.x - u.x, foe.y - u.y), R = r.ranged ? this.reach(u, foe) * (u.stance === 'hold' ? 1.1 : 1) : RESPONSE
-      if (foe.rider || !w.sees(u.team, foe) || (o.auto ? hyp(u.x - u.turnX, u.y - u.turnY) > LEASH && quiet > 2 || d > r.acquire * 1.5 : (d > R * 1.15 && quiet > 2) || (u.stance === 'hold' && d > R * 1.25) || (hyp(u.x - u.turnX, u.y - u.turnY) > LEASH && quiet > 2))) this.drop(u)
+      if (!w.canGet(u, foe) || !w.sees(u.team, foe) || (o.auto ? hyp(u.x - u.turnX, u.y - u.turnY) > LEASH && quiet > 2 || d > r.acquire * 1.5 : (d > R * 1.15 && quiet > 2) || (u.stance === 'hold' && d > R * 1.25) || (hyp(u.x - u.turnX, u.y - u.turnY) > LEASH && quiet > 2))) this.drop(u)
       return
     }
     u.target = 0
@@ -299,8 +303,8 @@ export class Fight {
   /** its guards come from wherever they stand; those about a building too */
   toHelp(by: Unit | null, ward: number, b: Building | null) {
     const w = this.w
-    if (!by || by.rider) return
-    const call = (u: Unit) => { if (u.target || u.ctrl || w.meek(u) || u.r.siege || u.kind === 'spy' || u.aimAt || u.praying || u.rider || u.under || !this.way(u, by) || !w.sees(u.team, by)) return false; return true }
+    if (!by) return
+    const call = (u: Unit) => { if (u.target || u.ctrl || w.meek(u) || u.r.siege || u.kind === 'spy' || u.aimAt || u.praying || u.rider || u.under || !w.canGet(u, by) || !this.way(u, by) || !w.sees(u.team, by)) return false; return true }
     for (const id of w.command.guardsOf(ward)) { const u = w.unit(id); if (u && u.order.t === 'idle' && call(u) && hyp(by.x - u.x, by.y - u.y) <= Math.max(u.r.acquire, RESPONSE)) this.take(u, by, false, true) }
     if (!b) return
     for (const u of w.around(b.cx, b.cy, RESPONSE + 16, b.team)) {

@@ -116,7 +116,7 @@ export class Hands {
     for (const s of w.ships) if (s.team !== u.team && !s.dead) { const d = w.fleet.dist(s, u.x, u.y); if (d < HULL && (d < 0.4 || w.fleet.dist(s, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { w.fleet.hurt(s, r.dmg, u.team); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return } }
   }
   /** the foes about him; aboard a ship those on its deck too */
-  private men(u: Unit, d: number) { const w = this.w, l = w.around(u.x, u.y, d, 1 - u.team); if (u.rider) for (const e of w.units) if (!e.dead && e.team !== u.team && e.rider?.ship === u.rider.ship) l.push(e); return l }
+  private men(u: Unit, d: number) { const w = this.w, l = w.around(u.x, u.y, d, 1 - u.team); for (const e of w.decks) if (!e.dead && e.team !== u.team && (e.rider!.ship === u.rider?.ship || hyp(e.x - u.x, e.y - u.y) <= d)) l.push(e); return l }
 
   // ---------------------------------------------------------------- the bow
   private bearing(u: Unit) { const a = u.ctrl!.aim; if (!a || u.bow === 5) return u.ctrl!.yaw; const x = a[0] - u.x, y = a[1] - u.y; return hyp(x, y) < 0.3 ? u.ctrl!.yaw : atan2(y, x) }

@@ -4,7 +4,7 @@ import { material } from './shade.ts'
 
 export interface Lod { v: number; i: number; o: number; wide: boolean; hd?: number }
 export interface Bone { name: string; parent: number; pivot: [number, number, number] }
-export interface Model { step: number; lo: number[]; hi: number[]; lods: Lod[]; hd?: number; far?: number[]; lights?: number[][]; bones?: Bone[]; height?: number; elbow?: [number, number] }
+export interface Model { step: number; lo: number[]; hi: number[]; lods: Lod[]; hd?: number; far?: number[]; lights?: number[][]; bones?: Bone[]; height?: number; own?: Uint8Array; elbow?: [number, number] }
 
 export const UNPACK = /* glsl */ `
 attribute uvec4 aV;
@@ -170,6 +170,8 @@ export class Models {
     this.buf = bin; this.rawBytes = new Uint8Array(bin)
   }
 
+  /** models of a file of their own, come later */
+  more(ix: Record<string, Model>, bin: Uint8Array) { for (const k in ix) { ix[k].own = bin; this.index[k] = ix[k] } }
   defines() {
     const f = (n: string) => `${this.slots.indexOf(n)}.`
     return { S_CLOTH: f('V_cloth'), S_RCLOTH: f('R_cloth'), S_SWAY: f('V_sway'), S_PAINT: f('V_paint'), S_GLOW: f('V_glow'), S_RGLOW: f('R_glow'), S_WINDOW: f('V_window'), S_EMBER: f('R_ember') }
@@ -240,7 +242,7 @@ export class Models {
       const l = m.lods[lod]
       let v: Uint32Array, idx: Uint16Array | Uint32Array
       if (this.packed) {
-        const src = l.hd ? this.fine.get(name)! : this.rawBytes
+        const src = l.hd ? this.fine.get(name)! : m.own ?? this.rawBytes
         const u = unpackLod(src, l.o, l.v, l.i, l.wide)
         v = u.v; idx = u.idx
       } else {

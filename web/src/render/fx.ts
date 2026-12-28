@@ -120,6 +120,12 @@ export class Fx {
   foam(x: number, y: number, vx: number, vy: number, s: number, a: number) { this.p(x + this.r(0.25), 0.12, -y + this.r(0.25), { vx, vz: -vy, s, ds: s * 0.55, c: [1.15, 1.2, 1.22], k: 1, T: 2 + Math.random() * 1.6, a, dr: this.r(0.3) }) }
   /** a thread of mist off a wing's tip */
   wisp(x: number, y: number, z: number) { this.p(x, y, z, { s: 0.16, ds: 0.5, c: [1.1, 1.14, 1.2], k: 1, T: 0.7, a: 0.2 }) }
+  /** told of every splash: the water's own rings and ripples (src/render/seafx.ts) */
+  wet: ((x: number, y: number, z: number, k: number) => void) | null = null
+  /** a veil of fine spray */
+  spray(x: number, y: number, z: number, k: number) { for (let i = 0; i < 6 * this.amount; i++) this.p(x + this.r(0.5), y, z + this.r(0.5), { vx: this.r(1), vz: this.r(1), vy: 1.6 + Math.random() * 1.6, s: 0.5 * k, ds: 0.9, c: [0.95, 0.98, 1], k: 1, T: 0.6 + Math.random() * 0.4, a: 0.26, g: 5 }) }
+  /** drops thrown up from the water, with the way they carry */
+  drops(x: number, y: number, z: number, n: number, v: number, vx: number, vz: number) { for (let i = 0; i < n * this.amount; i++) this.p(x + this.r(0.12), y, z + this.r(0.12), { vx: vx + this.r(v * 0.55), vz: vz + this.r(v * 0.55), vy: v * (0.7 + Math.random() * 0.8), s: 0.035 + Math.random() * 0.035, c: [1.5, 1.75, 1.9], T: 0.4 + Math.random() * 0.25, g: 9.8, a: 0.8 }) }
   /** a gun speaks: a flash and a roll of powder smoke, away from the side */
   cannon(x: number, y: number, z: number, yaw: number) {
     const c = Math.cos(yaw), q = -Math.sin(yaw)
@@ -128,8 +134,8 @@ export class Fx {
   }
   /** a ball in the sea: a white column and its ring */
   splash(x: number, y: number, z: number, k = 1) {
+    this.wet?.(x, y, z, k)
     for (let i = 0; i < 11 * this.amount * k; i++) this.p(x + this.r(0.25), y + 0.1, z + this.r(0.25), { vx: this.r(1.1), vz: this.r(1.1), vy: 3.5 + Math.random() * 4.5, s: 0.4 * k, ds: 0.7, c: [0.95, 0.98, 1], k: 1, T: 0.55 + Math.random() * 0.45, a: 0.5, g: 9 })
-    for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.28; this.p(x, y + 0.12, z, { vx: Math.cos(a) * 2 * k, vz: Math.sin(a) * 2 * k, s: 0.5 * k, ds: 0.8, a: 0.26, c: [0.95, 0.98, 1], k: 1, T: 0.8 }) }
   }
   smoke(x: number, y: number, z: number) { this.p(x, y, z, { vy: 0.9, vx: 0.35, s: 0.5, ds: 0.9, c: [0.62, 0.62, 0.65], k: 1, T: 3.4, a: 0.2, dr: this.r(0.3) }) }
   petal(x: number, y: number, z: number) { this.p(x, y, z, { vx: 0.6 + this.r(0.5), vy: -0.55, vz: this.r(0.5), s: 0.1, c: [1, 0.66, 0.78], k: 0, T: 6, dr: this.r(3) }) }

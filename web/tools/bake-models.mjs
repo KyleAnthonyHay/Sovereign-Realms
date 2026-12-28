@@ -44,7 +44,7 @@ const load = (name, opt = {}) => {
 
 // (--extra: what came later lies in a file of its own, models/build.bin, so that the big one need not be made anew)
 const extra = process.argv.includes('--extra'); if (extra) process.argv.splice(process.argv.indexOf('--extra'), 1)
-const PART = extra ? '.tmp/bake-build' : '.tmp/bake', JOBS = 6, jobs = [], me = /^--part=(\d+)$/.exec(process.argv[2] || '')?.[1], only = process.argv[me ? 3 : 2] && new RegExp(process.argv[me ? 3 : 2])
+const PART = extra ? '.tmp/bake-build' : '.tmp/bake', JOBS = 6, jobs = [], me = /^--part=(\d+)$/.exec(process.argv[2] || '')?.[1], arg = process.argv[me ? 3 : 2], onlyOwn = arg === '--own', only = arg && new RegExp(onlyOwn ? '_Wreck[AB]?$|_Whole$' : arg)
 fs.mkdirSync(PART, { recursive: true })
 const LATER = /^SM_(Farmstead_C|Church|TempleHall|TempleDoor_[LR])$/
 const job = (name, run) => { if (LATER.test(name) === extra && (!only || only.test(name))) jobs.push({ name, run }) }
@@ -127,6 +127,12 @@ for (const [n, s] of [['L', -1], ['R', 1]]) job('SM_TempleDoor_' + n, () => {
   }
   const p = blocks(out, true); put('SM_TempleDoor_' + n, [plain(p), plain(blocks(out.slice(0, 1), false))], { hd: 1, far: [60] })
 })
+
+// ---- a sinking ship's three pieces, and the Hulk with her inside (hollow() takes that for unseen): files of their own,
+// fetched when they are needed (src/render/wrecks.ts). Only these: node tools/bake-models.mjs --own
+const OWN = /_Wreck[AB]?$|_Whole$/
+for (const s of ['TroopShip', 'Galleon', 'Transport', 'ScoutBoat']) for (const w of ['', 'A', 'B']) { const n = `SM_${s}_Wreck${w}`; job(n, () => { const p = load(n); put(n, [fine(p), vox(p, 0.25, { cover: 0.28, tol: 0.1 })], { hd: 1, far: [70] }) }) }
+job('SM_Transport_Whole', () => { const p = load('SM_Transport'); put('SM_Transport_Whole', [tidy(p, 0.03), vox(p, 0.5, { cover: 0.35, tol: 0.14 })], { hd: 1, far: [60] }) })
 
 // (the harbours' dressing and what stands on a ship)
 for (const n of ['SM_TroopShip_Gangplank', 'SM_Port_PierLong', 'SM_Port_Bollard', 'SM_Port_Boardwalk', 'SM_LanternPost']) job(n, () => { const p = load(n); put(n, [fine(p, 0.04), vox(p, 0.25, { cover: 0.25, tol: 0.14 })], { far: [70], lights: lights(n) }) })
@@ -225,8 +231,14 @@ if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } e
   const bad = (await Promise.all(Array.from({ length: Math.min(JOBS, jobs.length) }, (_, i) => new Promise((ok) => spawn(process.execPath, ['--max-old-space-size=6000', import.meta.filename, '--part=' + i, ...process.argv.slice(2), ...(extra ? ['--extra'] : [])], { stdio: 'inherit' }).on('exit', ok))))).some(Boolean)
   if (bad) process.exit(1)
   // all the parts into one file for the start, and one a model for the fine levels
-  const names = fs.readdirSync(PART).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort(), bins = [], index = {}
+  const all = fs.readdirSync(PART).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort(), names = all.filter((n) => !OWN.test(n)), bins = [], index = {}
   let at = 0, fineBytes = 0
+  const own = () => {
+    const ix = {}, bs = []; let o = 0
+    for (const n of all.filter((q) => OWN.test(q))) { const m = readJson(`${PART}/${n}.json`), b = fs.readFileSync(`${PART}/${n}.bin`); for (const l of m.lods) if (!l.hd) l.o += o; ix[n] = m; bs.push(b); o += b.length; if (m.hd) fs.copyFileSync(`${PART}/${n}.hd`, `public/models/hd/${n}.bin`) }
+    write('models/wrecks.bin', gz(Buffer.concat(bs))); write('models/wrecks.json', Buffer.from(JSON.stringify(ix)))
+  }
+  if (onlyOwn) { own(); process.exit(0) }
   if (!extra) for (const f of fs.existsSync('public/models/hd') ? fs.readdirSync('public/models/hd') : []) if (!LATER.test(f.slice(0, -4))) fs.rmSync('public/models/hd/' + f)
   for (const n of names) {
     const m = readJson(`${PART}/${n}.json`), b = fs.readFileSync(`${PART}/${n}.bin`)
@@ -234,6 +246,7 @@ if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } e
     index[n] = m; bins.push(b); at += b.length
     if (m.hd) { const z = fs.readFileSync(`${PART}/${n}.hd`); fs.mkdirSync('public/models/hd', { recursive: true }); fs.writeFileSync(`public/models/hd/${n}.bin`, z); fineBytes += z.length }
   }
+  own()
   console.log(`fine levels: ${(fineBytes / 1e6).toFixed(1)} MB in ${names.filter((n) => index[n].hd).length} files`)
   if (extra) { write('models/build.bin', gz(Buffer.concat(bins))); write('models/build.json', Buffer.from(JSON.stringify({ models: index }))); process.exit(0) }
   const strip = []

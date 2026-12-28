@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
 import { BLOCKS } from './models.ts'
 import { G, material } from './shade.ts'
+import { SHORE } from './shore.ts'
 
 interface Chunk { x: number; z: number; cx: number; cy: number; lo: number; hi: number; box: THREE.Box3; lod: (THREE.BufferGeometry | null)[]; mesh: THREE.Mesh; dep: THREE.Mesh; now: number; sea: boolean }
 const CHUNK = 40, BRINK = 0.95
@@ -21,9 +22,24 @@ varying vec3 wP, wN; varying float vA; varying vec2 vS;
 void main(){ wP = position; wN = aN.xyz; vA = aN.w; vS = vec2(aT < 0. ? 0. : aT, aT < 0. ? 0. : 1.); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
 // The ground of the original (Tools/redesign/build_look.py): each texel of 3 cm takes the last layer whose weight beats
 // that texel's own chance, so a border is a broken edge of whole texels; a bank shows its turf lip and the soil below it.
-const FS = BLOCKS + /* glsl */ `
+const FS = BLOCKS + /* glsl */ `uniform sampler2D uShore;` + SHORE + /* glsl */ `
 varying vec3 wP, wN; varying float vA; varying vec2 vS;
 uniform sampler2D uPaint1, uPaint2, uGrain;
+// the beach a wave runs up and leaves wet, and the light that plays on the sea's floor
+vec3 strand(vec3 c, vec3 p){
+  vec2 sh = shore(p.xz); float up = -sh.x;
+  if (p.y < -.04 && p.y > -4.4) {
+    float a = texture2D(uNoise, p.xz * .15 + uTime * vec2(.013, .009)).g, b = texture2D(uNoise, p.xz * .13 - uTime * vec2(.011, -.012) + .4).g;
+    c *= 1. + 1.5 * pow(max(0., 1. - abs(a - b) * 7.), 3.) * smoothstep(-4.4, -1., p.y) * smoothstep(-.04, -.3, p.y) * (1. - uDark);
+  }
+  if (up < -1.2 || up > 3.6 || p.y > .75 || sh.y < .02) return c;
+  float l = lace(p.xz, uTime), ph = washAt(p.xz, 0.), ragged = up + (l - .5) * .9;
+  c *= mix(1., .6, smoothstep(2.6, 1.9, ragged) * sh.y);
+  float run = 2. * smoothstep(0., .26, ph) * (1. - smoothstep(.34, .92, ph));
+  float film = smoothstep(run, run - .12, ragged) * step(.01, run) * sh.y, tip = smoothstep(run - .5, run - .06, ragged) * film * (1. - smoothstep(.45, .85, ph));
+  c = mix(c, vec3(.16, .30, .28), film * .38);
+  return mix(c, vec3(.86, .92, .94), max(tip * smoothstep(.34, .56, l), film * .5 * smoothstep(.6, .72, l)));
+}
 float gW;
 vec3 tx(vec2 uv, float s){ return texture(uBlocks, vec3(uv, s)).rgb; }
 float over(float th, float w){ return smoothstep(th - gW, th + gW, w); }
@@ -63,6 +79,7 @@ void main(){
   }
   float j = fract(sin(dot(floor(g * 2.), vec2(12.9898, 78.233))) * 43758.5453);
   c *= (1. - .3 * B.b) * (1. + .07 * (j - .5));
+  if (wP.y < .75) c = strand(c, wP);
   gl_FragColor = finish(c * lightOn(n, wP, vA), wP);
 }`
 
