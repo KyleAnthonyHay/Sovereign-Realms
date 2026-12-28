@@ -2,7 +2,8 @@
 // guard posts, following one's own, patrols through several points, the Spy's roaming, shooting at the ground.
 import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
 import { FAR } from '../core/nav.ts'
-import type { Unit, World } from './world.ts'
+import type { Mark } from './fleet.ts'
+import type { Building, Unit, World } from './world.ts'
 
 export type Shape = 0 | 1 | 2 | 3 | 4 | 5
 /** in the order F goes through them */
@@ -97,12 +98,20 @@ export function slots(us: Unit[], x: number, y: number, shape: Shape, face?: num
   return out
 }
 
-interface March { id: number; us: number[]; shape: Shape; formed: boolean; route: { x: number; y: number; face?: number } | null; since: number }
-interface Guard { ward: number; ox: number; oy: number; round: boolean; sent: boolean; fx: number; fy: number }
-interface Route { us: number[]; pts: P[]; next: number; dir: number; shape: Shape; settle: number; tries: number }
+interface March { id: number; us: number[]; shape: Shape; formed: boolean; route: { x: number; y: number; face?: number } | null; since: number; to: { x: number; y: number; face?: number } }
+/** n: the platoon that is guarded, whoever of it stands for it now */
+interface Guard { n: number; ward: number; ox: number; oy: number; round: boolean; sent: boolean; fx: number; fy: number }
+/** loop: round and round, not to and fro */
+interface Route { loop: boolean; us: number[]; pts: P[]; next: number; dir: number; shape: Shape; settle: number; tries: number }
 interface Hold { us: number[]; at: P[]; x: number; y: number; face: number; shape: Shape; quiet: number; done: number; tries: number; gap: boolean; won: boolean }
 interface Follower { id: number; la: number; ls: number; slot: boolean; gx: number; gy: number; sx: number; sy: number; sent: boolean; sentAt: number; plan: number }
 interface Band { all: Follower[]; ax: number; ay: number; at: number; hx: number; hy: number; look: number; moving: boolean; init: boolean; dirty: boolean; slots: number; kx: number; ky: number; shape: Shape }
+
+/** orders given with Shift wait their turn: all of a group are done with one before they set out for the next together */
+export interface Item { t: 'move' | 'amove' | 'attack'; x: number; y: number; id: number; shape: Shape; together: boolean; walk: boolean; face?: number }
+interface Chain { us: number[]; items: Item[]; on: boolean; settle: number; back: number }
+/** those who march on a foe in formation, each until he is near enough to go for it by himself */
+interface Approach { us: number[]; id: number; shape: Shape; together: boolean; tx: number; ty: number; born: number; aimed: number }
 
 const LEASH = 18, FOLLOW_LEASH = 16, FOLLOW_ENGAGE = 11
 
@@ -114,6 +123,11 @@ export class Command {
   private roams = new Map<number, { been: P[]; leg: number }>()
   private holds: Hold[] = []
   private bands = new Map<number, Band>()
+  private chains: Chain[] = []
+  private approaches: Approach[] = []
+  /** follower -> whom he follows; made anew when it was asked for after a change */
+  private behind: Map<number, number> | null = null
+  private linked = false
   private uid = 1
   /** an order of its own making: it ends nothing that stands */
   private inner = false
@@ -122,7 +136,15 @@ export class Command {
   // ---------------------------------------------------------------- what the panels ask
   guarding(u: Unit) { return this.guards.get(u.id)?.ward ?? 0 }
   guardsOf(id: number) { const out: number[] = []; for (const [k, g] of this.guards) if (g.ward === id) out.push(k); return out }
-  following(u: Unit) { for (const [k, b] of this.bands) if (b.all.some((f) => f.id === u.id)) return k; return 0 }
+  following(u: Unit) { if (!this.behind) { this.behind = new Map(); for (const [k, b] of this.bands) for (const f of b.all) this.behind.set(f.id, k) } return this.behind.get(u.id) ?? 0 }
+  chainOf(u: Unit) { return this.chains.find((c) => c.us.includes(u.id)) ?? null }
+  approachOf(u: Unit) { return this.approaches.find((a) => a.us.includes(u.id)) ?? null }
+  /** under an order that says where he belongs: then he does not go home by himself */
+  standing(u: Unit) { return this.guards.has(u.id) || this.following(u) !== 0 || this.roams.has(u.id) || this.patrolOf(u) !== null || this.chainOf(u) !== null || this.approachOf(u) !== null }
+  /** what the troops chosen are about, for their lines on the ground: the march they are on */
+  marchOf(u: Unit) { return this.marches.find((m) => m.us.includes(u.id)) ?? null }
+  guarded(): number[] { const s = new Set<number>(); for (const g of this.guards.values()) s.add(g.ward); return [...s] }
+  guardOf(u: Unit) { return this.guards.get(u.id) ?? null }
   followers(id: number) { return this.bands.get(id)?.all.map((f) => f.id) ?? [] }
   roaming(u: Unit) { return this.roams.has(u.id) }
   patrolOf(u: Unit) { return this.routes.find((r) => r.us.includes(u.id)) ?? null }
@@ -133,7 +155,9 @@ export class Command {
     const s = new Set(us.map((u) => u.id))
     for (const id of s) { this.guards.delete(id); this.roams.delete(id) }
     const drop = (l: { us: number[] }[]) => { for (let i = l.length - 1; i >= 0; i--) { l[i].us = l[i].us.filter((id) => !s.has(id)); if (!l[i].us.length) l.splice(i, 1) } }
-    drop(this.routes); drop(this.marches)
+    drop(this.routes); drop(this.marches); drop(this.approaches)
+    if (!this.linked) drop(this.chains)
+    this.behind = null
     for (let i = this.holds.length - 1; i >= 0; i--) { const h = this.holds[i]; h.at = h.at.filter((_, k) => !s.has(h.us[k])); h.us = h.us.filter((id) => !s.has(id)); if (!h.us.length) this.holds.splice(i, 1) }
     for (const [k, b] of this.bands) { b.all = b.all.filter((f) => !s.has(f.id)); if (!b.all.length) this.bands.delete(k) }
     for (const u of us) { u.pace = 0; u.aimAt = null }
@@ -143,7 +167,7 @@ export class Command {
   /** they set out together: one route for their middle, each at his own place along it, the slowest one's pace */
   march(us: Unit[], x: number, y: number, shape: Shape, together: boolean, face?: number) {
     if (us.length < 2 || (shape === LOOSE && !together)) return
-    this.marches.push({ id: this.uid++, us: us.map((u) => u.id), shape, formed: shape !== LOOSE, route: shape !== LOOSE ? { x, y, face } : null, since: this.w.tick })
+    this.marches.push({ id: this.uid++, us: us.map((u) => u.id), shape, formed: shape !== LOOSE, route: shape !== LOOSE ? { x, y, face } : null, since: this.w.tick, to: { x, y, face } })
     if (shape !== LOOSE && !this.inner) this.keep(us, x, y, shape, face)
   }
   private keep(us: Unit[], x: number, y: number, shape: Shape, face?: number) {
@@ -159,8 +183,85 @@ export class Command {
     if (us.length < 2) return
     this.strike(us, shape)
     if (shape === LOOSE && !together) return
-    const far = us.filter((u) => this.off(u, id) > this.engage(u) + 8)
-    if (far.length > 1) this.marches.push({ id: this.uid++, us: far.map((u) => u.id), shape, formed: false, route: null, since: this.w.tick })
+    // (whoever is near it already, or in a fight, goes at once)
+    const w = this.w, m = w.mark(id), far = us.filter((u) => u.order.t === 'attack' && w.time - u.foughtAt > 0.4 && this.off(u, id) > this.engage(u) + 8)
+    if (far.length < 2 || !m) return
+    const a: Approach = { us: far.map((u) => u.id), id, shape, together, tx: 0, ty: 0, born: w.time, aimed: 0 }
+    this.approaches.push(a); this.aim(a, far, m)
+  }
+  /** in their formation to a place before it */
+  private aim(a: Approach, us: Unit[], m: Mark) {
+    const w = this.w, b = 'level' in m ? m : null, X = b ? b.cx : m.x, Y = b ? b.cy : m.y
+    let cx = 0, cy = 0, near = 1e9
+    for (const u of us) { cx += u.x / us.length; cy += u.y / us.length; near = Math.min(near, this.engage(u)) }
+    const [dx, dy] = unit(cx - X, cy - Y), out = (b ? this.edge(b, dx, dy) : 'plan' in m ? 4 : 0) + Math.max(0.7 * near, 3)
+    a.tx = X; a.ty = Y; a.aimed = w.time
+    const s = new Set(a.us)
+    for (const q of this.marches) q.us = q.us.filter((id) => !s.has(id))
+    this.own(() => w.move(us, X + dx * out, Y + dy * out, false, false, atan2(-dy, -dx), a.shape, a.together))
+  }
+  /** metres from a building's middle to its wall that way */
+  private edge(b: Building, dx: number, dy: number) { const h = this.w.half(b), c = cos(b.yaw), s = sin(b.yaw), lx = Math.abs(dx * c + dy * s), ly = Math.abs(-dx * s + dy * c); return Math.min(lx > 1e-3 ? h.hw / lx : 1e9, ly > 1e-3 ? h.hd / ly : 1e9) }
+  private closeIn() {
+    const w = this.w
+    for (let i = this.approaches.length - 1; i >= 0; i--) {
+      const a = this.approaches[i], m = w.mark(a.id), us: Unit[] = []
+      for (const id of a.us) { const u = w.unit(id); if (u && !u.ctrl && !u.rider) us.push(u) }
+      if (!m) { this.approaches.splice(i, 1); for (const u of us) if (u.order.t === 'move') { u.pace = 0; w.give(u, { t: 'idle' }) } continue }
+      if (w.time - a.born < 0.5) continue
+      const old = w.time - a.born > 240, on = us.filter((u) => { if (u.order.t === 'move' && !old && this.off(u, a.id) > this.engage(u)) return true; u.pace = 0; w.give(u, { t: 'attack', id: a.id }); return false })
+      a.us = on.map((u) => u.id)
+      if (!on.length) { this.approaches.splice(i, 1); continue }
+      if (!('level' in m) && hyp(m.x - a.tx, m.y - a.ty) > 7 && w.time - a.aimed > 1.5) this.aim(a, on, m)
+    }
+  }
+
+  // ---------------------------------------------------------------- one order after another
+  /** with Shift: after what they are at. Whoever patrolled, guarded, followed or roamed starts at once */
+  append(us: Unit[], it: Item) {
+    const w = this.w, all = new Set(us.map((u) => u.id)), free: Unit[] = []
+    for (const u of us) { const c = this.chainOf(u); if (!c) free.push(u) }
+    for (const c of [...this.chains]) {
+      const some = c.us.filter((id) => all.has(id))
+      if (!some.length) continue
+      if (some.length === c.us.length) { c.items.push(it); continue }
+      c.us = c.us.filter((id) => !all.has(id))
+      this.chains.push({ us: some, items: [...c.items, it], on: c.on, settle: c.settle, back: c.back })
+    }
+    if (!free.length) return
+    const stand = free.filter((u) => this.guards.has(u.id) || this.following(u) || this.roams.has(u.id) || this.patrolOf(u) || u.aimAt)
+    if (stand.length) w.stop(stand)
+    this.chains.push({ us: free.map((u) => u.id), items: [it], on: false, settle: 0, back: 0 })
+  }
+  /** those the played hero sent at a foe fall in behind him again when it is done */
+  rejoin(us: Unit[], id: number, hero: number) { this.chains.push({ us: us.map((u) => u.id), items: [{ t: 'attack', x: 0, y: 0, id, shape: 0, together: false, walk: false }], on: true, settle: 0.6, back: hero }) }
+  private goOn(dt: number) {
+    const w = this.w, busy = (u: Unit) => u.order.t !== 'idle' && !(u.order.t === 'move' && u.order.home)
+    for (let i = this.chains.length - 1; i >= 0; i--) {
+      const c = this.chains[i], us: Unit[] = []
+      for (const id of c.us) { const u = w.unit(id); if (u && !u.ctrl && !u.rider && !u.praying) us.push(u) }
+      c.us = us.map((u) => u.id)
+      if (!us.length) { this.chains.splice(i, 1); continue }
+      if ((c.settle -= dt) > 0) continue
+      const it = c.items[0]
+      if (c.on) {
+        if (it.t === 'attack' ? w.mark(it.id) && us.some((u) => (u.order.t === 'attack' && u.order.id === it.id) || this.approachOf(u)?.id === it.id) : us.some(busy)) continue
+        c.items.shift(); c.on = false
+      } else if (us.some(busy)) continue
+      // (one that has fallen meanwhile is passed over)
+      while (c.items.length && c.items[0].t === 'attack' && !w.mark(c.items[0].id)) c.items.shift()
+      const next = c.items[0]
+      if (!next) {
+        this.chains.splice(i, 1)
+        const h = c.back ? w.unit(c.back) : null
+        if (h?.ctrl) this.follow(us, h.id, this.bands.get(h.id)?.shape ?? w.platoons.shapeOf(us))
+        continue
+      }
+      c.on = true; c.settle = 0.6
+      this.linked = true
+      if (next.t === 'attack') w.attack(us, next.id, false, next.shape, next.together); else w.move(us, next.x, next.y, next.t === 'amove', false, next.face, next.shape, next.together, next.walk)
+      this.linked = false
+    }
   }
   private engage(u: Unit) { return u.r.ranged ? u.r.reach * (u.r.siege ? 0.8 : 0.85) : 7 }
   private off(u: Unit, id: number) { const w = this.w, m = w.mark(id); return !m ? 0 : 'level' in m ? w.gapTo(m, u.x, u.y) : hyp(m.x - u.x, m.y - u.y) }
@@ -249,22 +350,44 @@ export class Command {
     }
   }
 
+  /** M: a march under way changes at once: all at the slowest one's pace, or each at his own */
+  setPace(us: Unit[], on: boolean) {
+    const go = us.filter((u) => u.order.t === 'move' || u.order.t === 'amove'), s = new Set(go.map((u) => u.id))
+    if (!go.length || go.some((u) => { const m = this.marchOf(u); return m?.formed })) return
+    for (const m of this.marches) m.us = m.us.filter((id) => !s.has(id))
+    for (const u of go) u.pace = 0
+    const o = go[0].order
+    if (on && go.length > 1 && 'x' in o) this.marches.push({ id: this.uid++, us: go.map((u) => u.id), shape: LOOSE, formed: false, route: null, since: this.w.tick, to: { x: o.x, y: o.y, face: o.face } })
+  }
   // ---------------------------------------------------------------- formed up where they stand
-  formUp(us: Unit[], shape: Shape) {
+  /** anchor: he round whom they form up; he does not move and they face as he does */
+  formUp(us: Unit[], shape: Shape, anchor: Unit | null = null) {
     const w = this.w
     us = us.filter((u) => !u.ctrl && !u.rider && !u.under)
     if (us.length < 2) return
     for (const h of this.holds) if (h.us.some((id) => us.some((u) => u.id === id))) { h.shape = shape; h.gap = true }
     // (those in a fight or on their way form in the new shape after it)
     const free = us.filter((u) => u.order.t === 'idle' && !w.mark(u.target) && !this.guards.has(u.id) && !this.following(u))
-    for (const m of this.marches) if (m.us.some((id) => us.some((u) => u.id === id))) m.shape = shape
+    // (those with more than ten metres to go are sent on in the new shape)
+    for (const m of [...this.marches]) {
+      const on = us.filter((u) => m.us.includes(u.id)), a = on[0]?.order
+      if (!a) continue
+      m.shape = shape
+      if (on.length > 1 && a.t === 'move' && !this.approachOf(on[0]) && on.some((u) => this.left(u) > 10)) { const walk = a.walk, c = this.chainOf(on[0]); this.linked = !!c; w.move(on, m.to.x, m.to.y, false, false, m.to.face, shape, true, walk); this.linked = false }
+    }
+    for (const a of this.approaches) if (a.us.some((id) => us.some((u) => u.id === id))) a.shape = shape
     for (const b of this.bands.values()) if (b.all.some((f) => us.some((u) => u.id === f.id))) { b.shape = shape; for (const f of b.all) f.slot = false; b.dirty = true }
     if (free.length < 2 || shape === LOOSE) return
     let cx = 0, cy = 0, hx = 0, hy = 0
     for (const u of free) { cx += u.x / free.length; cy += u.y / free.length; hx += cos(u.yaw); hy += sin(u.yaw) }
+    // round the played hero, else the one who leads them, else a hero among them
+    const lead = anchor ?? free.find((u) => w.platoons.leads(u)) ?? free.find((u) => u.r.hero && u.kind !== 'spy') ?? null
     this.clear(free)
-    const face = atan2(hy, hx), S = w.fit(free, slots(free, cx, cy, shape, face), cx, cy)
-    free.forEach((u, i) => { if (hyp(u.x - S[i][0], u.y - S[i][1]) > 0.35) w.give(u, { t: 'move', x: S[i][0], y: S[i][1], f: w.fieldTo(S[i][0], S[i][1]), face }) })
+    const face = lead ? lead.yaw : atan2(hy, hx), all = lead && !free.includes(lead) ? [...free, lead] : free
+    let raw = slots(all, lead ? lead.x : cx, lead ? lead.y : cy, shape, face)
+    if (lead) { const p = raw[all.indexOf(lead)], dx = lead.x - p[0], dy = lead.y - p[1]; raw = raw.map(([x, y]) => [x + dx, y + dy]); cx = lead.x; cy = lead.y }
+    const S = w.fit(all, raw, cx, cy).slice(0, free.length)
+    free.forEach((u, i) => { if (u !== lead && hyp(u.x - S[i][0], u.y - S[i][1]) > 0.35) w.give(u, { t: 'move', x: S[i][0], y: S[i][1], f: w.fieldTo(S[i][0], S[i][1], w.regionOf(u), w.hops(u)), face, walk: true }) })
     this.keep(free, cx, cy, shape, face); this.holds[this.holds.length - 1].at = S
   }
   /** back into their places once their fight is over */
@@ -275,26 +398,28 @@ export class Command {
       h.us.forEach((id, k) => { const u = w.unit(id); if (!u) { h.gap = true; return } if (u.ctrl || u.rider || u.praying || this.guards.has(id) || this.following(u) || this.roams.has(id) || u.aimAt) return; us.push(u); at.push(h.at[k]) })
       h.us = us.map((u) => u.id); h.at = at
       if (us.length < 2) { this.holds.splice(i, 1); continue }
-      if (us.some((u) => { if (w.mark(u.target) || u.order.t === 'attack') { h.tries = 0; return true } return u.order.t !== 'idle' || this.patrolOf(u) })) { h.quiet = -1; continue }
-      const out = h.gap || h.won || us.some((u, k) => hyp(u.x - h.at[k][0], u.y - h.at[k][1]) > 1.6)
+      if (us.some((u) => { if (w.mark(u.target) || u.order.t === 'attack' || this.approachOf(u)) { h.tries = 0; return true } return u.order.t !== 'idle' || this.patrolOf(u) || this.chainOf(u) })) { h.quiet = -1; continue }
+      const out = h.gap || h.won || us.some((u, k) => hyp(u.x - h.at[k][0], u.y - h.at[k][1]) > 2.5)
       if (!out || (h.tries >= 3 && !h.gap && !h.won)) { h.quiet = -1; continue }
       if (h.quiet < 0) { h.quiet = w.time; continue }
-      if (w.time - h.quiet < 1.5 || w.time - h.done < 4) continue
+      if (w.time - h.quiet < 1.5 || w.time - h.done < 3) continue
+      // (while a foe is left whom one of them would go for they wait, six seconds at most)
+      if (w.time - h.quiet < 6 && us.some((u) => !w.meek(u) && w.fight.pick(u, u.r.ranged && u.stance === 'hold' ? u.r.reach : u.r.acquire))) continue
       if (h.won) { h.x = 0; h.y = 0; for (const u of us) { h.x += u.x / us.length; h.y += u.y / us.length } }
       if (h.gap || h.won) h.at = w.fit(us, slots(us, h.x, h.y, h.shape, h.face), h.x, h.y)
-      this.own(() => us.forEach((u, k) => { const [x, y] = h.at[k], d = hyp(u.x - x, u.y - y); if (d > 0.9) w.give(u, { t: 'amove', x, y, f: w.fieldTo(x, y), face: h.face, run: d > 30 }) }))
+      this.own(() => us.forEach((u, k) => { const [x, y] = h.at[k], d = hyp(u.x - x, u.y - y); if (d > 0.9) w.give(u, { t: 'amove', x, y, f: w.fieldTo(x, y, w.regionOf(u), w.hops(u)), face: h.face, walk: d <= 30 }) }))
       h.gap = h.won = false; h.quiet = -1; h.done = w.time; h.tries++
     }
   }
   private own(f: () => void) { const was = this.inner; this.inner = true; f(); this.inner = was }
 
   // ---------------------------------------------------------------- patrols through several points
-  /** there and back, for ever: 1 2 3 2 1 2 ... */
-  patrol(us: Unit[], pts: P[], shape: Shape) {
+  /** there and back, for ever: 1 2 3 2 1 2 ...; loop: 1 2 3 1 2 3 ... */
+  patrol(us: Unit[], pts: P[], shape: Shape, loop = false) {
     if (!us.length || !pts.length) return
     if (pts.length === 1) { this.w.move(us, pts[0][0], pts[0][1], false, false, undefined, shape); return }
     this.clear(us)
-    const r: Route = { us: us.map((u) => u.id), pts, next: 0, dir: 1, shape, settle: 1.5, tries: 0 }
+    const r: Route = { loop, us: us.map((u) => u.id), pts, next: 0, dir: 1, shape, settle: 1.5, tries: 0 }
     this.routes.push(r); this.leg(r, us)
   }
   private leg(r: Route, us: Unit[]) { const [x, y] = r.pts[r.next]; this.own(() => this.w.move(us, x, y, true, false, undefined, r.shape, true)); for (const u of us) if (u.order.t === 'amove') u.order.walk = true }
@@ -306,19 +431,21 @@ export class Command {
       r.us = us.map((u) => u.id)
       if (!us.length) { this.routes.splice(i, 1); continue }
       r.settle -= dt
-      if (r.settle > 0 || us.some((u) => u.order.t !== 'idle' || w.mark(u.target))) continue
+      if (r.settle > 0 || us.some((u) => (u.order.t !== 'idle' && !(u.order.t === 'move' && u.order.home)) || w.mark(u.target))) continue
       let cx = 0, cy = 0
       for (const u of us) { cx += u.x / us.length; cy += u.y / us.length }
       const there = hyp(cx - r.pts[r.next][0], cy - r.pts[r.next][1]) < 2.8 + 0.9 * Math.sqrt(us.length)
       if (!there && r.tries < 3) { r.tries++; r.settle = 1; this.leg(r, us); continue }
-      if (!r.pts[r.next + r.dir]) r.dir = -r.dir
+      if (r.loop && r.next === r.pts.length - 1) r.next = -1
+      else if (!r.pts[r.next + r.dir]) r.dir = -r.dir
       r.next = Math.max(0, Math.min(r.pts.length - 1, r.next + r.dir)); r.tries = 0; r.settle = 1.5
       this.leg(r, us)
     }
   }
 
   // ---------------------------------------------------------------- guards
-  guard(us: Unit[], ward: number): number {
+  /** n: whoever stands for that platoon is guarded: its leader, or the one nearest its middle */
+  guard(us: Unit[], ward: number, n = 0): number {
     const w = this.w, b = w.building(ward), v = w.unit(ward)
     us = us.filter((u) => u.id !== ward && u.kind !== 'builder' && !u.r.mount && !u.ctrl)
     if (!us.length || (!b && !v)) return 0
@@ -338,26 +465,34 @@ export class Command {
     }
     this.own(() => us.forEach((u, i) => {
       const [x, y] = posts[i]
-      this.guards.set(u.id, { ward, ox: v ? x - X : x, oy: v ? y - Y : y, round: !!v, sent: true, fx: X, fy: Y })
-      w.move([u], x, y, false)
+      this.guards.set(u.id, { n, ward, ox: v ? x - X : x, oy: v ? y - Y : y, round: !!v, sent: true, fx: X, fy: Y })
+      w.move([u], x, y, false, false, undefined, 0, false, hyp(u.x - x, u.y - y) <= 9)
     }))
     return us.length
+  }
+  /** how far from his ward a guard fights: the bow's reach, farther for a while against one who struck him or his ward */
+  private leash(u: Unit, g: Guard, foe: Mark | null, share = 1) {
+    const w = this.w, b = w.building(g.ward), v = w.unit(g.ward), t = w.time, id = foe?.id ?? -1
+    const struck = (t - u.struckAt < 4 && u.struckBy === id) || (v ? t - v.struckAt < 4 && v.struckBy === id : !!b && t - b.hurtAt < 4)
+    return Math.max(LEASH, u.r.ranged ? u.r.reach : 0) * (struck ? 1.8 : share)
   }
   private watch() {
     const w = this.w
     for (const [id, g] of this.guards) {
-      const u = w.unit(id), b = w.building(g.ward), v = w.unit(g.ward)
+      const u = w.unit(id), b = w.building(g.ward)
+      let v = w.unit(g.ward)
+      if (u && !b && !v && g.n) { v = w.platoons.ward(u.team, g.n, u); if (v) { g.ward = v.id; g.sent = false } }
       if (!u || u.ctrl || u.rider || (!b && !v)) { this.guards.delete(id); if (u) { u.homeX = u.x; u.homeY = u.y } continue }
       const X = b ? b.cx : v!.x, Y = b ? b.cy : v!.y, foe = w.mark(u.target)
       if (foe) {
         g.sent = false
-        const struck = w.time - u.hurtAt < 4 || w.time - (b ? b.hurtAt : v!.hurtAt) < 4, far = Math.max(LEASH, u.r.ranged ? u.r.reach : 0) * (struck ? 1.8 : 1), fx = 'level' in foe ? foe.cx : foe.x, fy = 'level' in foe ? foe.cy : foe.y
+        const far = this.leash(u, g, foe), fx = 'level' in foe ? foe.cx : foe.x, fy = 'level' in foe ? foe.cy : foe.y
         if (hyp(fx - X, fy - Y) > far || hyp(u.x - X, u.y - Y) > far * 1.3) { u.target = 0; u.letGo = w.time }
         continue
       }
       const px = g.round ? X + g.ox : g.ox, py = g.round ? Y + g.oy : g.oy
       u.homeX = px; u.homeY = py
-      if ((!g.sent && u.order.t === 'idle' && hyp(u.x - px, u.y - py) > 1.2) || (g.round && hyp(X - g.fx, Y - g.fy) > 1.8)) { this.own(() => w.give(u, { t: 'amove', x: px, y: py, f: w.fieldTo(px, py), run: hyp(u.x - px, u.y - py) > 9 })); g.sent = true; g.fx = X; g.fy = Y }
+      if ((!g.sent && u.order.t === 'idle' && hyp(u.x - px, u.y - py) > 1.2) || (g.round && hyp(X - g.fx, Y - g.fy) > 1.8)) { this.own(() => w.give(u, { t: 'amove', x: px, y: py, f: w.fieldTo(px, py, w.regionOf(u), w.hops(u)), walk: hyp(u.x - px, u.y - py) <= 9 })); g.sent = true; g.fx = X; g.fy = Y }
     }
   }
 
@@ -388,7 +523,7 @@ export class Command {
   struck(u: Unit) {
     if (!this.roams.delete(u.id)) return
     const c = this.w.realms[u.team].castle
-    if (c) this.own(() => this.w.give(u, { t: 'move', x: c.hx, y: c.hy, f: this.w.fieldTo(c.hx, c.hy), run: true }))
+    if (c) this.own(() => this.w.give(u, { t: 'move', x: c.hx, y: c.hy, f: this.w.fieldTo(c.hx, c.hy) }))
     this.w.emit({ e: 'note', team: u.team, text: `Your ${u.r.name} was attacked: running home`, bad: true, x: u.x, y: u.y })
   }
 
@@ -406,29 +541,31 @@ export class Command {
   follow(us: Unit[], id: number, shape: Shape): number {
     us = us.filter((u) => u.id !== id && !u.r.mount && !u.ctrl)
     if (!us.length) return 0
-    this.w.stop(us)
+    this.w.stop(us); this.behind = null
     let b = this.bands.get(id)
     if (!b) this.bands.set(id, (b = { all: [], ax: 0, ay: 0, at: 0, hx: 1, hy: 0, look: 0, moving: false, init: false, dirty: true, slots: 0, kx: 1, ky: 0, shape }))
     b.shape = shape
     for (const u of us) b.all.push({ id: u.id, la: 0, ls: 0, slot: false, gx: u.x, gy: u.y, sx: 0, sy: 0, sent: false, sentAt: -9, plan: 0 })
     return us.length
   }
-  unfollow(id: number) { const b = this.bands.get(id); if (!b) return; const us = b.all.map((f) => this.w.unit(f.id)).filter((u): u is Unit => !!u); this.bands.delete(id); this.w.stop(us) }
+  unfollow(id: number) { const b = this.bands.get(id); if (!b) return; const us = b.all.map((f) => this.w.unit(f.id)).filter((u): u is Unit => !!u); this.bands.delete(id); this.behind = null; this.w.stop(us) }
   /** does he guard or follow someone: then not every foe is his */
   tied(u: Unit) { return this.guards.has(u.id) || this.following(u) !== 0 }
   /** may he go for that foe, being a guard or a follower? */
-  mayFight(u: Unit, x: number, y: number) {
-    const g = this.guards.get(u.id)
-    if (g) { const w = this.w, b = w.building(g.ward), v = w.unit(g.ward), at = b ?? v; if (!at) return true; const far = Math.max(LEASH, u.r.ranged ? u.r.reach : 0) * (w.time - u.hurtAt < 4 || w.time - at.hurtAt < 4 ? 1.8 : 1); return hyp(x - (b ? b.cx : v!.x), y - (b ? b.cy : v!.y)) <= far }
-    const id = this.following(u), l = id ? this.w.unit(id) : null
+  mayFight(u: Unit, x: number, y: number, m: Mark | null = null) {
+    const g = this.guards.get(u.id), w = this.w
+    // (taken up a little nearer than it is let go)
+    if (g) { const b = w.building(g.ward), v = w.unit(g.ward); if (!b && !v) return true; return hyp(x - (b ? b.cx : v!.x), y - (b ? b.cy : v!.y)) <= this.leash(u, g, m, m && m.id === u.target ? 1 : 0.85) }
+    const id = this.following(u), l = id ? w.unit(id) : null
     if (!l) return true
     if (hyp(u.x - l.x, u.y - l.y) > FOLLOW_LEASH) return false
-    if (u.r.ranged) return hyp(x - u.x, y - u.y) <= u.r.reach && (u.order.t !== 'idle' || hyp(l.vx, l.vy) < 1.5)
-    return hyp(x - l.x, y - l.y) <= FOLLOW_ENGAGE || (this.w.time - u.hurtAt < 3 && hyp(x - u.x, y - u.y) <= FOLLOW_ENGAGE)
+    if (u.r.ranged) return hyp(x - u.x, y - u.y) <= (m ? w.fight.reach(u, m) : u.r.reach) && (u.order.t !== 'idle' || hyp(l.vx, l.vy) < 1.5)
+    return hyp(x - l.x, y - l.y) <= FOLLOW_ENGAGE || (!!m && u.struckBy === m.id && w.time - u.struckAt < 3 && hyp(x - u.x, y - u.y) <= FOLLOW_ENGAGE)
   }
   private lead(L: Unit, b: Band) {
     const w = this.w, now = w.time, n = w.nav, us: Unit[] = [], keep: Follower[] = []
     for (const f of b.all) { const u = w.unit(f.id); if (u && !u.ctrl && !u.praying) { keep.push(f); us.push(u) } }
+    if (keep.length !== b.all.length) this.behind = null
     b.all = keep
     if (!us.length) return
     const seat = L.on ? w.unit(L.on)! : L, vx = seat.vx, vy = seat.vy, speed = hyp(vx, vy), air = w.mounts.flying(L)
@@ -475,7 +612,7 @@ export class Command {
       if (want && now >= f.plan) {
         f.sx = tx; f.sy = ty; f.sent = true; f.sentAt = now; f.plan = now + 0.9 + w.random() * 0.4
         const run = b.moving ? speed > L.r.walk + 0.4 || d > 9 + b.look : d > 6
-        this.own(() => w.give(u, { t: 'amove', x: tx, y: ty, f: w.fieldTo(tx, ty), run, walk: !run }))
+        this.own(() => w.give(u, { t: 'amove', x: tx, y: ty, f: w.fieldTo(tx, ty, w.regionOf(u), w.hops(u)), walk: !run }))
       }
       if (u.order.t === 'amove' && f.sent) {
         const fast = w.runOf(u)
@@ -489,14 +626,14 @@ export class Command {
     const w = this.w
     for (const m of this.marches) if (m.route && w.tick > m.since) { const us = m.us.map((id) => w.unit(id)).filter((u): u is Unit => !!u); if (us.length < 2 || this.setOut(m, us)) m.route = null }
     if (w.tick % 5) return
-    this.rounds(dt * 5)
-    for (const [id, b] of this.bands) { const l = w.unit(id); if (!l || !b.all.length) { const us = b.all.map((f) => w.unit(f.id)).filter((u): u is Unit => !!u); this.bands.delete(id); for (const u of us) { u.pace = 0; if (u.order.t === 'amove') w.give(u, { t: 'idle' }) } continue } if (!l.rider) this.lead(l, b) }
+    this.rounds(dt * 5); this.closeIn(); this.goOn(dt * 5)
+    for (const [id, b] of this.bands) { const l = w.unit(id); if (!l || !b.all.length) { const us = b.all.map((f) => w.unit(f.id)).filter((u): u is Unit => !!u); this.bands.delete(id); this.behind = null; for (const u of us) { u.pace = 0; if (u.order.t === 'amove') w.give(u, { t: 'idle' }) } continue } if (!l.rider) this.lead(l, b) }
     this.pace()
     this.watch()
     if (w.tick % 10 === 0) this.reform()
     for (const [id, r] of this.roams) { const u = w.unit(id); if (!u || u.ctrl || u.rider) { this.roams.delete(id); continue } r.leg += dt * 5; if (u.order.t === 'idle' || r.leg > 40) this.wander(u) }
   }
   /** its part of the number two browsers compare */
-  sum(f: (x: number) => void) { f(this.marches.length); f(this.routes.length); f(this.holds.length); for (const [k, g] of this.guards) { f(k); f(g.ward) } for (const [k, b] of this.bands) { f(k); f(b.all.length); f(b.ax) } for (const k of this.roams.keys()) f(k) }
+  sum(f: (x: number) => void) { f(this.approaches.length); for (const c of this.chains) { f(c.us.length); f(c.items.length); f(+c.on) } f(this.marches.length); f(this.routes.length); f(this.holds.length); for (const [k, g] of this.guards) { f(k); f(g.ward) } for (const [k, b] of this.bands) { f(k); f(b.all.length); f(b.ax) } for (const k of this.roams.keys()) f(k) }
 }
 const unit = (x: number, y: number): P => { const l = hyp(x, y); return l > 1e-6 ? [x / l, y / l] : [1, 0] }

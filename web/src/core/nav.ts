@@ -6,6 +6,9 @@ import type { GameMap } from './map.ts'
 export const DX = [1, 0, -1, 0, 1, -1, -1, 1], DY = [0, 1, 0, -1, 1, 1, -1, -1]
 export const FAR = 65535
 const STEP = 0.62, WADE = 1.1
+/** ledges up to this high are jumped by men on foot; what a jump up and a step down cost, in tenths of a metre */
+export const HOP = 1.02
+const HOP_UP = 40, HOP_DOWN = 20
 
 export class NavGrid {
   readonly n: number
@@ -20,11 +23,17 @@ export class NavGrid {
   readonly solid: Uint8Array
   /** walkable region of the cell, 0 = none (terrain only) */
   readonly region: Uint16Array
+  /** bit d (E, N, W, S) = a ledge to that neighbour that men jump up or step off; bit d + 4 = the neighbour is the higher */
+  readonly hop: Uint8Array
+  /** by region: the wider ground it belongs to for those who jump; and how many cells it has */
+  foot = new Uint16Array(1)
+  size = new Uint32Array(1)
 
-  constructor(n: number, half: number, data?: { open: Uint8Array; conn: Uint8Array; slow: Uint8Array; solid: Uint8Array; region: Uint16Array }) {
+  constructor(n: number, half: number, data?: { open: Uint8Array; conn: Uint8Array; slow: Uint8Array; solid: Uint8Array; region: Uint16Array; hop?: Uint8Array }) {
     this.n = n; this.half = half
     this.open = data?.open ?? new Uint8Array(n * n); this.conn = data?.conn ?? new Uint8Array(n * n); this.slow = data?.slow ?? new Uint8Array(n * n)
     this.solid = data?.solid ?? new Uint8Array(n * n); this.region = data?.region ?? new Uint16Array(n * n)
+    this.hop = data?.hop ?? new Uint8Array(n * n)
   }
 
   static build(map: GameMap) {
@@ -57,10 +66,17 @@ export class NavGrid {
       if (dq > -99) return Math.abs(dq - (lo[k] + hi[k]) / 2) < 1.15
       return Math.abs(h[o1] - h[o1 + t]) <= STEP && Math.abs(h[o2] - h[o2 + t]) <= STEP && s >= 0
     }
+    // a ledge: too high for a step, low enough for a jump (never by a bridge's or a pier's deck)
+    const ledge = (k: number, q: number, o1: number, o2: number, t: number, d: number) => {
+      if (!g.open[k] || !g.open[q] || deck[k] > -99 || deck[q] > -99) return
+      const a = h[o1 + t] - h[o1], b = h[o2 + t] - h[o2]
+      if (Math.abs(a) > HOP || Math.abs(b) > HOP || a * b < 0) return
+      g.hop[k] |= (1 << d) | (a + b > 0 ? 16 << d : 0); g.hop[q] |= (4 << d) | (a + b > 0 ? 0 : 64 << d)
+    }
     for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
       const k = j * n + i, o = (j * 2) * m + i * 2
-      if (crosses(k, k + 1, o + 1, o + 1 + m, 0, 1)) { g.conn[k] |= 1; g.conn[k + 1] |= 4 }
-      if (crosses(k, k + n, o + m, o + m + 1, 0, m)) { g.conn[k] |= 2; g.conn[k + n] |= 8 }
+      if (crosses(k, k + 1, o + 1, o + 1 + m, 0, 1)) { g.conn[k] |= 1; g.conn[k + 1] |= 4 } else ledge(k, k + 1, o + 1, o + 1 + m, 1, 0)
+      if (crosses(k, k + n, o + m, o + m + 1, 0, m)) { g.conn[k] |= 2; g.conn[k + n] |= 8 } else ledge(k, k + n, o + m, o + m + 1, m, 1)
     }
     // a diagonal needs both ways round
     for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
@@ -85,6 +101,11 @@ export class NavGrid {
       let top = 0; stack[top++] = s; region[s] = ++id
       while (top) { const k = stack[--top]; for (let d = 0; d < 4; d++) if (conn[k] & (1 << d)) { const q = k + DX[d] + DY[d] * n; if (!region[q]) { region[q] = id; stack[top++] = q } } }
     }
+    // the regions that a jump joins
+    const to = new Int32Array(id + 1).map((_, i) => i), root = (a: number) => { while (to[a] !== a) a = to[a] = to[to[a]]; return a }
+    this.size = new Uint32Array(id + 1)
+    for (let k = 0; k < n * n; k++) { this.size[region[k]]++; const p = this.hop[k]; for (let d = 0; d < 2; d++) if (p & (1 << d)) { const a = root(region[k]), b = root(region[k + (d ? n : 1)]); if (a !== b) to[Math.max(a, b)] = Math.min(a, b) } }
+    this.foot = Uint16Array.from(to, (_, i) => root(i))
   }
 
   cell(x: number, y: number) {
@@ -133,6 +154,11 @@ export class NavGrid {
     }
     return true
   }
+  /** the ledge between k and its neighbour q: 1 up, -1 down, 0 none */
+  ledge(k: number, q: number) {
+    const d = q - k, b = d === 1 ? 0 : d === this.n ? 1 : d === -1 ? 2 : d === -this.n ? 3 : -1
+    return b < 0 || !(this.hop[k] & (1 << b)) || this.solid[q] ? 0 : this.hop[k] & (16 << b) ? 1 : -1
+  }
   /** is q a neighbour of k that can be stepped to */
   steps(k: number, q: number) {
     if (this.solid[q] && !this.solid[k]) return false
@@ -143,8 +169,8 @@ export class NavGrid {
 }
 
 // Reusable typed-array Dial's buckets for zero-allocation distance fields (deterministic).
-const RING = 64
-const _buckets: Int32Array[] = Array.from({ length: RING }, () => new Int32Array(8192))
+const RING = 512, RM = RING - 1
+const _buckets: Int32Array[] = Array.from({ length: RING }, () => new Int32Array(1024))
 const _lens = new Int32Array(RING)
 function _growBucket(bi: number): Int32Array {
   const old = _buckets[bi], next = new Int32Array(old.length * 2)
@@ -152,9 +178,9 @@ function _growBucket(bi: number): Int32Array {
   return (_buckets[bi] = next)
 }
 
-/** distances in tenths of a metre from every cell to the goals, over open ground (Dial's buckets) */
-export function distances(g: NavGrid, goals: ArrayLike<number>, until?: ArrayLike<number>, reuse?: Uint16Array): Uint16Array {
-  const { n, conn, slow, solid } = g, N = n * n, dist = reuse && reuse.length === N ? reuse.fill(FAR) : new Uint16Array(N).fill(FAR)
+/** distances in tenths of a metre from every cell to the goals, over open ground (Dial's buckets); hops: for men on foot, who jump ledges */
+export function distances(g: NavGrid, goals: ArrayLike<number>, until?: ArrayLike<number>, reuse?: Uint16Array, hops = false): Uint16Array {
+  const { n, conn, slow, solid, hop } = g, N = n * n, dist = reuse && reuse.length === N ? reuse.fill(FAR) : new Uint16Array(N).fill(FAR)
   const buckets = _buckets, lens = _lens
   lens.fill(0)
   let live = 0, left = 0
@@ -170,9 +196,9 @@ export function distances(g: NavGrid, goals: ArrayLike<number>, until?: ArrayLik
     }
   }
   const s1 = n, s3 = -n, s4 = n + 1, s5 = n - 1, s6 = -n - 1, s7 = -n + 1
-  let stop = FAR - 64
+  let stop = FAR - RING
   for (let D = 0; live > 0 && D < stop; D++) {
-    const bi = D & 63
+    const bi = D & RM
     if (!lens[bi]) continue
     let i = 0
     while (i < lens[bi]) {
@@ -181,30 +207,40 @@ export function distances(g: NavGrid, goals: ArrayLike<number>, until?: ArrayLik
       if (dist[k] !== D) continue
       if (wait && wait.delete(k) && --left === 0) { const ns = D + 300; if (ns < stop) stop = ns }
       const c = conn[k]
+      if (hops && hop[k]) {
+        // (the way goes from q to k: up if q is the lower)
+        const p = hop[k]
+        for (let d = 0; d < 4; d++) if (p & (1 << d)) {
+          const q = k + (d === 0 ? 1 : d === 1 ? s1 : d === 2 ? -1 : s3)
+          if (solid[q]) continue
+          const nd = D + 10 + slow[q] + (p & (16 << d) ? HOP_DOWN : HOP_UP)
+          if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ }
+        }
+      }
       if (!c) continue
       const d10 = D + 10, d14 = D + 14
       const q0 = k + 1, q1 = k + s1, q2 = k - 1, q3 = k + s3
       if (c === 255) {
         const e0 = !solid[q0], e1 = !solid[q1], e2 = !solid[q2], e3 = !solid[q3]
-        if (e0 && dist[q0] > d10) { const nd = d10 + slow[q0]; if (nd < dist[q0]) { dist[q0] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q0; lens[r] = lr + 1; live++ } }
-        if (e1 && dist[q1] > d10) { const nd = d10 + slow[q1]; if (nd < dist[q1]) { dist[q1] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q1; lens[r] = lr + 1; live++ } }
-        if (e2 && dist[q2] > d10) { const nd = d10 + slow[q2]; if (nd < dist[q2]) { dist[q2] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q2; lens[r] = lr + 1; live++ } }
-        if (e3 && dist[q3] > d10) { const nd = d10 + slow[q3]; if (nd < dist[q3]) { dist[q3] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q3; lens[r] = lr + 1; live++ } }
-        if (e0 && e1) { const q = k + s4; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
-        if (e1 && e2) { const q = k + s5; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
-        if (e2 && e3) { const q = k + s6; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
-        if (e3 && e0) { const q = k + s7; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+        if (e0 && dist[q0] > d10) { const nd = d10 + slow[q0]; if (nd < dist[q0]) { dist[q0] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q0; lens[r] = lr + 1; live++ } }
+        if (e1 && dist[q1] > d10) { const nd = d10 + slow[q1]; if (nd < dist[q1]) { dist[q1] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q1; lens[r] = lr + 1; live++ } }
+        if (e2 && dist[q2] > d10) { const nd = d10 + slow[q2]; if (nd < dist[q2]) { dist[q2] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q2; lens[r] = lr + 1; live++ } }
+        if (e3 && dist[q3] > d10) { const nd = d10 + slow[q3]; if (nd < dist[q3]) { dist[q3] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q3; lens[r] = lr + 1; live++ } }
+        if (e0 && e1) { const q = k + s4; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+        if (e1 && e2) { const q = k + s5; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+        if (e2 && e3) { const q = k + s6; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+        if (e3 && e0) { const q = k + s7; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
       } else {
         const e0 = (c & 1) !== 0 && !solid[q0], e1 = (c & 2) !== 0 && !solid[q1], e2 = (c & 4) !== 0 && !solid[q2], e3 = (c & 8) !== 0 && !solid[q3]
-        if (e0 && dist[q0] > d10) { const nd = d10 + slow[q0]; if (nd < dist[q0]) { dist[q0] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q0; lens[r] = lr + 1; live++ } }
-        if (e1 && dist[q1] > d10) { const nd = d10 + slow[q1]; if (nd < dist[q1]) { dist[q1] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q1; lens[r] = lr + 1; live++ } }
-        if (e2 && dist[q2] > d10) { const nd = d10 + slow[q2]; if (nd < dist[q2]) { dist[q2] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q2; lens[r] = lr + 1; live++ } }
-        if (e3 && dist[q3] > d10) { const nd = d10 + slow[q3]; if (nd < dist[q3]) { dist[q3] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q3; lens[r] = lr + 1; live++ } }
+        if (e0 && dist[q0] > d10) { const nd = d10 + slow[q0]; if (nd < dist[q0]) { dist[q0] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q0; lens[r] = lr + 1; live++ } }
+        if (e1 && dist[q1] > d10) { const nd = d10 + slow[q1]; if (nd < dist[q1]) { dist[q1] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q1; lens[r] = lr + 1; live++ } }
+        if (e2 && dist[q2] > d10) { const nd = d10 + slow[q2]; if (nd < dist[q2]) { dist[q2] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q2; lens[r] = lr + 1; live++ } }
+        if (e3 && dist[q3] > d10) { const nd = d10 + slow[q3]; if (nd < dist[q3]) { dist[q3] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q3; lens[r] = lr + 1; live++ } }
         if (c > 15) {
-          if ((c & 16) && e0 && e1) { const q = k + s4; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
-          if ((c & 32) && e1 && e2) { const q = k + s5; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
-          if ((c & 64) && e2 && e3) { const q = k + s6; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
-          if ((c & 128) && e3 && e0) { const q = k + s7; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & 63; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+          if ((c & 16) && e0 && e1) { const q = k + s4; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+          if ((c & 32) && e1 && e2) { const q = k + s5; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+          if ((c & 64) && e2 && e3) { const q = k + s6; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
+          if ((c & 128) && e3 && e0) { const q = k + s7; if (dist[q] > d14 && !solid[q]) { const nd = d14 + slow[q]; if (nd < dist[q]) { dist[q] = nd; const r = nd & RM; let br = buckets[r]; const lr = lens[r]; if (lr === br.length) br = _growBucket(r); br[lr] = q; lens[r] = lr + 1; live++ } } }
         }
       }
     }

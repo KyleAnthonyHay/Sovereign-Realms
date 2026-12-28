@@ -10,14 +10,18 @@ import { World, type Building, type Unit } from '../sim/world.ts'
 export type Cmd =
   // (s: the formation; l: each at his own speed; w: at a walk)
   | { c: 'move'; u: number[]; x: number; y: number; a?: 1; q?: 1; f?: number; s?: Shape; l?: 1; w?: 1 }
-  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1 }
+  // (k: the played hero who sends them: they fall in behind him again afterwards)
+  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1; k?: number }
   | { c: 'patrol'; u: number[]; p: [number, number][]; s?: Shape }
-  | { c: 'fell'; u: number[]; i: number; q?: 1 } | { c: 'form'; u: number[]; s: Shape } | { c: 'guard'; u: number[]; id: number } | { c: 'roam'; u: number[] } | { c: 'ground'; u: number[]; x: number; y: number }
+  | { c: 'fell'; u: number[]; i: number; q?: 1 } | { c: 'form'; u: number[]; s: Shape } | { c: 'guard'; u: number[]; id: number; n?: number } | { c: 'roam'; u: number[] } | { c: 'ground'; u: number[]; x: number; y: number }
   | { c: 'aim'; b: number; x?: number; y?: number; id?: number } | { c: 'corners' | 'unrally'; b: number } | { c: 'feed'; b: number; n: number }
   | { c: 'stop' | 'free' | 'dismiss'; u: number[] }
   | { c: 'stance'; u: number[]; s: Stance }
   | { c: 'place'; k: BuildingKind; x: number; y: number; r: number; u: number[] }
-  | { c: 'claim'; i: number; u: number[] }
+  | { c: 'claim'; i: number; u: number[]; q?: 1 }
+  // platoons 1 to 6 (0: none): who is in one (m: these and nobody else), who leads, whose flag the recruits go to, its formation and stance, its pace; a played hero calls his own or lets them go
+  | { c: 'platoon'; u: number[]; n: number; m?: 1 } | { c: 'lead'; id: number } | { c: 'flag' | 'disband'; n: number } | { c: 'pform'; n: number; s: Shape } | { c: 'pstance'; n: number; s: Stance }
+  | { c: 'pace'; u: number[]; n: number; on: 0 | 1 } | { c: 'call'; id: number; u: number[]; on: 0 | 1 }
   | { c: 'upgrade' | 'demolish'; b: number }
   | { c: 'train'; b: number; k: UnitKind } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
@@ -32,6 +36,8 @@ export type Cmd =
   | { c: 'dev'; k: DevTool; u: number[] } | { c: 'yield' } | { c: 'away' }
 const num = (...v: unknown[]) => v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6)
 const STANCES: Stance[] = ['aggressive', 'defensive', 'hold']
+/** orders that send troops somewhere: a part of a platoon that gets one is apart from the rest on purpose */
+const SENDS = new Set(['move', 'attack', 'build', 'patrol', 'fell', 'guard', 'roam', 'ground', 'stop', 'board', 'storm', 'mount'])
 
 export class Orders {
   private w: World
@@ -50,15 +56,17 @@ export class Orders {
     // (a hero in someone's hand hears no orders)
     const us = 'u' in m ? this.own(team, m.u).filter((u) => m.c === 'free' || m.c === 'dismount' || (!u.ctrl && !u.rider && !u.under && !u.praying)) : []
     const shape = ('s' in m && Number.isInteger(m.s) && (m.s as number) >= 0 && (m.s as number) <= 5 ? m.s : 0) as Shape
+    const slot = 'n' in m && Number.isInteger(m.n) && m.n! >= 0 && m.n! <= 6 ? m.n! : -1, P = w.platoons
+    if (SENDS.has(m.c)) P.ordered(us)
     switch (m.c) {
       case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined, shape, !m.l, !!m.w); break
-      case 'attack': { const t = w.mark(m.id); if (t && t.team !== team) w.attack(us, m.id, !!m.q, shape, !m.l); break }
+      case 'attack': { const t = w.mark(m.id); if (!t || t.team === team) break; const h = num(m.k) ? w.unit(m.k!) : null; w.attack(us, m.id, !!m.q, shape, !m.l); if (h?.ctrl && h.team === team && !m.q) w.command.rejoin(us, m.id, h.id); break }
       // (Builders sent to a castle with hurt corners: their mending is paid for)
       case 'build': { const b = this.site(team, m.id); if (!b) break; if (us.some((u) => u.kind === 'builder') && w.cornerCost(b)) w.payCorners(b); w.build(us, m.id, !!m.q); break }
       case 'patrol': if (Array.isArray(m.p) && m.p.length && m.p.length <= 24 && m.p.every((p) => Array.isArray(p) && num(p[0], p[1]))) w.command.patrol(us, m.p.map((p) => [p[0], p[1]]), shape); break
       case 'fell': if (Number.isInteger(m.i) && w.treeUp[m.i]) { const b = us.filter((u) => u.kind === 'builder'); if (!m.q) w.command.clear(b); for (const u of b) w.give(u, { t: 'fell', i: m.i }, !!m.q) } break
-      case 'form': w.command.formUp(us, shape); break
-      case 'guard': { const t = w.mark(m.id); if (t && t.team === team) w.command.guard(us, m.id); break }
+      case 'form': w.command.formUp(us, shape, this.own(team, m.u).find((u) => u.ctrl && u.r.hero) ?? null); break
+      case 'guard': { if (slot > 0) { const g = us.filter((u) => u.platoon !== slot), t = P.ward(team, slot, null); if (t) w.command.guard(g, t.id, slot); break } const t = w.mark(m.id); if (t && t.team === team) w.command.guard(us, m.id); break }
       case 'roam': w.command.roam(us); break
       case 'ground': if (num(m.x, m.y)) w.command.bombard(us, m.x, m.y); break
       case 'aim': { const b = this.site(team, m.b); if (b) w.aimBuilding(b, num(m.x, m.y) ? { x: m.x!, y: m.y!, on: num(m.id) ? m.id! : 0 } : null); break }
@@ -66,11 +74,19 @@ export class Orders {
       case 'unrally': { const b = this.site(team, m.b); if (b) b.rally = null; break }
       case 'feed': { const b = this.site(team, m.b); if (b && num(m.n)) b.feed = Math.max(0, Math.min(9, m.n | 0)); break }
       case 'stop': w.stop(us); break
-      case 'dismiss': for (const u of us) if (u.kind !== 'king') w.hurt(u, 1e6, 1 - team, 0); break
+      case 'platoon': if (slot >= 0) P.join(this.own(team, m.u), slot, !!m.m); break
+      case 'lead': { const u = w.unit(m.id); if (u?.team === team) P.lead(u); break }
+      case 'flag': if (slot >= 0) P.setFlag(team, slot); break
+      case 'disband': P.disband(team, slot); break
+      case 'pform': P.setShape(team, slot, shape); break
+      case 'pstance': if (STANCES.includes(m.s)) P.setStance(team, slot, m.s); break
+      case 'pace': if (slot > 0) P.of[team][slot].together = !!m.on; w.command.setPace(us, !!m.on); break
+      case 'call': { const h = w.unit(m.id); if (h && h.team === team && h.r.hero && h.kind !== 'spy') P.call(h, us, !!m.on); break }
+      case 'dismiss': for (const u of us) w.dismiss(u); break
       case 'free': for (const u of us) if (this.hands.get(u.id) === player) { u.ctrl = null; this.hands.delete(u.id) } break
       case 'stance': if (STANCES.includes(m.s)) for (const u of us) { u.stance = m.s; u.homeX = u.x; u.homeY = u.y } break
       case 'place': if (num(m.x, m.y, m.r) && BUILDINGS[m.k]?.group) w.place(team, m.k, m.x, m.y, m.r, us); break
-      case 'claim': if (w.map.meta.mines[m.i]) w.claim(team, m.i, us); break
+      case 'claim': if (w.map.meta.mines[m.i]) w.claim(team, m.i, us, !!m.q); break
       case 'upgrade': { const b = this.site(team, m.b); if (b) w.upgrade(b); break }
       case 'demolish': { const b = this.site(team, m.b); if (b && b.kind !== 'castle') w.demolish(b); break }
       case 'train': { const b = this.site(team, m.b); if (b && TROOPS[m.k]) w.train(b, m.k); break }
@@ -118,9 +134,9 @@ const F = new Float64Array(1), I = new Uint32Array(F.buffer)
 export function sum(w: World): number {
   let h = 2166136261
   const f = (x: number) => { F[0] = x; h = Math.imul(h ^ I[0], 16777619); h = Math.imul(h ^ I[1], 16777619) }
-  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); if (u.aside) f(u.aside.t); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
+  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); f(u.target); f(u.moveTarget); f(u.platoon); f(u.place); f(u.jump); if (u.aside) f(u.aside.t); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
   for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
-  w.command.sum(f)
+  w.command.sum(f); w.platoons.sum(f); w.siege.sum(f)
   for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); for (const i of s.seats) f(i) }
   for (const a of w.mounts.altar) { f(a.wait); f(a.hero); f(a.deaths) }
   for (const r of w.realms) { f(r.gold); f(r.food) }
