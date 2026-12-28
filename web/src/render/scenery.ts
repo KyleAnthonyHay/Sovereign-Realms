@@ -262,8 +262,9 @@ export class Scenery {
         if (!t.cast || (t.tree >= 0 && this.down[t.tree]) || t.h < (big ? 2.2 : 0.7)) continue
         sp.center.set(t.x, t.z + t.h * 0.5, -t.y); sp.radius = Math.max(t.r, t.h * 0.6)
         if (!fr.intersectsSphere(sp)) continue
+        // (a tree's crudest shape shades its own leaves, so near ones cast from the finer one unless the picture is set lighter)
         const n = this.models.index[t.m].lods.length
-        V.get(t.m, n - 1).add(t.x, t.z, -t.y, t.yaw, t.s, 0, 1, 0)
+        V.get(t.m, n === 4 && !coarse && r <= 190 ? 2 : n - 1).add(t.x, t.z, -t.y, t.yaw, t.s, 0, 1, 0)
       }
     }
     for (const b of world.buildings) {

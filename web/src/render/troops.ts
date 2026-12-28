@@ -65,7 +65,7 @@ export class Troops {
       this.mats.set(n, material(VS, FS, { uniforms: { uStep: { value: m.step }, uPose: { value: bakeRig(n, m) }, uPivot: { value: piv } }, defines: { PIV: piv.length }, side: THREE.DoubleSide }))
     }
     // (every batch made now, so that the first battle does not stop to build them)
-    for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); if (l === 3) this.batch(this.cast, n, l, true) }
+    for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true) }
   }
   private batch(set: Map<string, Batch>, n: string, l: number, depth: boolean) {
     const k = n + l
@@ -117,7 +117,7 @@ export class Troops {
         const lod = this.models.level(name, d / effDetail)
         const q = this.batch(this.view, name, lod, false); write(q); this.tris += q.geo.index!.count / 3
       }
-      if (inShadow) { write(this.batch(this.cast, name, 3, true)); this.hasCasters = true }
+      if (inShadow) { write(this.batch(this.cast, name, this.detail > 1 && cp.distanceTo(sp.center) < 45 ? 2 : 3, true)); this.hasCasters = true }
     }
     for (const u of world.units) {
       if (u.id === hidden) continue

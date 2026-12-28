@@ -210,8 +210,8 @@ export class View {
     this.rocks.update(cam, this.fr, effDetail, explored)
     this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored)
     this.shadows.aimMoving(eye.focus, eye.span)
-    // Troops use exact baked screen-size LOD thresholds on high (no 1.15x bloat) and switch earlier on medium/low.
-    const troopDetail = (this.quality === 'high' ? 1.0 : this.quality === 'medium' ? 0.68 : 0.44) * projScale
+    // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.
+    const troopDetail = this.quality === 'high' ? q.detail * Math.max(1, projScale) : (this.quality === 'medium' ? 0.68 : 0.44) * projScale
     this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
     this.life(world, eye, dt)
     this.fx.update(world, k, dt)
@@ -223,7 +223,7 @@ export class View {
       (at, r, sfr) => {
         this.terrain.casters(at, r, sfr, coarse)
         this.rocks.casters(at, r, sfr, low)
-        this.scenery.casters(at, r, sfr, world, coarse)
+        this.scenery.casters(at, r, sfr, world, low)
       },
       this.troops.hasCasters,
       low ? 2 : 1,
