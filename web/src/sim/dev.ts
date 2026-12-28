@@ -2,7 +2,7 @@
 import { BUILDINGS } from '../core/rules.ts'
 import type { Unit, World } from './world.ts'
 
-export type DevTool = 'gold' | 'food' | 'rich' | 'quick' | 'eyes' | 'finish' | 'heal' | 'lion' | 'horse' | 'unstick' | 'hold'
+export type DevTool = 'gold' | 'food' | 'rich' | 'quick' | 'eyes' | 'finish' | 'heal' | 'lion' | 'horse' | 'unstick' | 'hold' | 'sky'
 export interface Cheat { rich: [boolean, boolean]; quick: [boolean, boolean]; eyes: [boolean, boolean]; hold: [boolean, boolean]; rush: Map<number, number>; was: (Uint8Array | null)[] }
 
 export function dev(w: World, team: number, k: DevTool, us: Unit[], both = false) {

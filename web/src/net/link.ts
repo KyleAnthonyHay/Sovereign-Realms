@@ -1,9 +1,16 @@
 // Where the steps of a battle come from: this browser alone, or a room shared with others.
-import type { Difficulty } from '../core/rules.ts'
+import type { Difficulty, Mode } from '../core/rules.ts'
 import type { Cmd } from './orders.ts'
 
 export interface Player { id: number; name: string; side: 0 | 1; here: boolean; host: boolean }
-export interface Setup { map: string; seed: number; difficulty: Difficulty; players: Player[]; you: number }
+export interface Setup { map: string; seed: number; difficulty: Difficulty; players: Player[]; you: number
+  /** how it starts: as ever, both realms at their utmost, or as ever with the DEV tools (between players the host's) */
+  mode?: Mode
+  /** without it both sides see the whole land */
+  fog?: boolean
+  /** which side has its King David; one led by the commander has none */
+  heroes?: [boolean, boolean]
+}
 export type Given = { player: number; cmds: Cmd[] }[]
 /** steps of the world in one turn of the room, and how often the room gives a turn */
 export const TURN = 2, TURN_MS = 100
@@ -38,7 +45,7 @@ export class Solo implements Link {
   check() { /* nobody to differ from */ }
 }
 
-export interface Lobby { code: string; players: Player[]; difficulty: Difficulty; map: string; started: boolean; you: number }
+export interface Lobby { code: string; players: Player[]; difficulty: Difficulty; map: string; started: boolean; you: number; mode?: Mode; fog?: boolean }
 type FromRoom =
   | { t: 'lobby'; lobby: Lobby; key: string } | { t: 'start'; setup: Setup; log?: [number, Given][]; turn?: number } | { t: 'turn'; n: number; g?: Given }
   | { t: 'pause'; on: boolean; by: string } | { t: 'left' | 'back'; name: string; id: number } | { t: 'apart' } | { t: 'no'; why: string } | { t: 'pong'; at: number }

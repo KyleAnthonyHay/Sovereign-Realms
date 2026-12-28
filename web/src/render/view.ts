@@ -6,6 +6,7 @@ import type { Eye } from '../input/camera.ts'
 import { BUILDINGS } from '../core/rules.ts'
 import type { Unit, World } from '../sim/world.ts'
 import { Day, START } from './day.ts'
+import { Ground } from './clearing.ts'
 import { Fx } from './fx.ts'
 import { Lamps } from './lamps.ts'
 import { Hand } from './hand.ts'
@@ -49,6 +50,8 @@ export class View {
   readonly shadows: Shadows
   readonly terrain: Terrain
   readonly scenery: Scenery
+  /** the land made up under buildings */
+  private pads: Ground
   readonly rocks: Rocks
   readonly troops: Troops
   readonly ships: ShipsView
@@ -107,6 +110,7 @@ export class View {
     this.shadows = new Shadows(q.a, q.b)
     this.terrain = new Terrain(a.map, a.models.slots, a.paint, a.grain)
     this.scene.add(this.terrain.group); this.shadows.still.add(this.terrain.depth)
+    this.pads = new Ground(this.terrain.mat); this.scene.add(this.pads.mesh); this.shadows.still.add(this.pads.dep)
     this.water = new Water(a.map); this.scene.add(this.water.group)
     this.fixed = new Batches(a.models, this.scene); this.scenery = new Scenery(a.models, a.map, a.scatter, this.scene, this.shadows.still)
     this.rocks = new Rocks(a.rock.index, a.rock.bytes, a.models.slots, a.grain, a.map); this.scene.add(this.rocks.view); this.shadows.still.add(this.rocks.cast)
@@ -124,8 +128,8 @@ export class View {
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
-    for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['P_Arrow', 'plain']] as const) {
-      if (a.models.index[n]) { warmBatch.get(n, a.models.index[n].lods.length - 1, k); if (k !== 'ghost') warmDepth.get(n, a.models.index[n].lods.length - 1, k) }
+    for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['SM_Castle', 'plan'], ['SM_RD_Pine_A', 'fall'], ['P_Arrow', 'plain']] as const) {
+      if (a.models.index[n]) { warmBatch.get(n, a.models.index[n].lods.length - 1, k); if (k === 'plain' || k === 'card') warmDepth.get(n, a.models.index[n].lods.length - 1, k) }
     }
     const sky = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material(SKY_VS, SKY_FS, { side: THREE.BackSide, depthWrite: false }).main); sky.frustumCulled = false; sky.renderOrder = 10; this.scene.add(sky)
     this.scene.matrixWorldAutoUpdate = false
@@ -217,7 +221,7 @@ export class View {
   }
 
   /** what a changed building list means for the ground and the shadows */
-  changed(world: World) { while (world.felled.length) this.scenery.fell(world.felled.pop()!); this.scenery.covered(world); this.shadows.dirty = true }
+  changed(world: World) { this.scenery.settle(world); if (this.pads.update(world, this.terrain.map)) this.scenery.regrow(world); this.scenery.covered(world); this.shadows.dirty = true }
 
   draw(world: World, eye: Eye, k: number, dt: number, placing: Parameters<Scenery['update']>[3]) {
     const cam = eye.cam, q = Q[this.quality], gl = this.gl
@@ -242,6 +246,7 @@ export class View {
     this.fr.setFromProjectionMatrix(this.vp)
     this.terrain.update(cam, this.fr, q.near * projScale, 1, explored)
     this.rocks.update(cam, this.fr, effDetail, explored)
+    this.scenery.fall(world, dt, this.fx)
     this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored)
     this.shadows.aimMoving(eye.focus, eye.span)
     // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.

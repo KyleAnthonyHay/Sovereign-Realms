@@ -30,7 +30,7 @@ export type Act =
   | { c: 'halt'; s: number[] } | { c: 'broadside'; s: number[]; id: number }
   | { c: 'launch'; k: ShipKind } | { c: 'unlaunch'; i: number } | { c: 'mend' | 'scuttle'; s: number }
   | { c: 'mount'; u: number[]; id: number } | { c: 'dismount'; u: number[] } | { c: 'ride'; id: number; s: 0 | 1 } | { c: 'pray'; id: number; at?: 1 }
-  | { c: 'dev'; k: DevTool; u: number[] } | { c: 'yield' } | { c: 'away' }
+  | { c: 'dev'; k: DevTool | 'on' | 'off'; u: number[]; n?: number[] } | { c: 'yield' } | { c: 'away' }
 const num = (...v: unknown[]) => v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6)
 const STANCES: Stance[] = ['aggressive', 'defensive', 'hold']
 
@@ -47,7 +47,7 @@ export class Orders {
 
   apply(team: number, player: number, m: Cmd): void {
     const w = this.w
-    if (this.dev && this.host < 0 && (m.t === 0 || m.t === 1)) team = m.t
+    if (this.dev && (this.host < 0 || player === this.host) && (m.t === 0 || m.t === 1)) team = m.t
     // (a hero in someone's hand hears no orders)
     const us = 'u' in m ? this.own(team, m.u).filter((u) => m.c === 'free' || m.c === 'dismount' || (!u.ctrl && !u.rider && !u.under && !u.praying)) : []
     // (what refused an order that a player's own browser had let pass)
@@ -109,7 +109,11 @@ export class Orders {
       case 'dismount': for (const u of us) if (u.on && (!u.ctrl || this.hands.get(u.id) === player)) w.mounts.down(u); break
       case 'ride': { const u = w.unit(m.id); if (u?.ctrl && u.team === team && this.hands.get(u.id) === player) w.mounts.interact(u, !!m.s); break }
       case 'pray': { const u = w.unit(m.id); if (u && u.team === team && !u.rider && !u.praying && (!u.ctrl || this.hands.get(u.id) === player)) { const near = !!m.at && w.temples.byAltar(u); if (u.ctrl) { u.ctrl = null; this.hands.delete(u.id) } if (near) { w.stop([u]); w.mounts.begin(u) } else w.mounts.sendToPray(u) } break }
-      case 'dev': if (this.dev && (this.host < 0 || player === this.host)) dev(w, team, m.k, this.own(team, m.u), this.host >= 0); break
+      // (a room's host may turn the tools on and off while the battle runs)
+      case 'dev':
+        if (this.host >= 0 && player !== this.host) break
+        if (m.k === 'on' || m.k === 'off') { if (this.host < 0 || this.dev === (m.k === 'on')) break; this.dev = m.k === 'on'; if (!this.dev) w.cheat = null; for (let t = 0; t < 2; t++) w.emit({ e: 'note', team: t, text: this.dev ? 'Host enabled Dev Mode. F10 opens the panel.' : 'Host disabled Dev Mode.' }) } else if (this.dev) { if (m.k === 'sky') { if (Array.isArray(m.n) && m.n.length === 3 && num(...m.n)) w.emit({ e: 'sky', n: m.n }) } else dev(w, team, m.k, this.own(team, m.u), this.host >= 0) }
+        break
       case 'yield': w.yield(team); break
       case 'away': this.drop(player); break
     }

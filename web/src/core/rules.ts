@@ -85,7 +85,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingRule> = {
     levels: [L(440, 0, 60, 2600, { dmg: 150, every: 8, range: 60, shots: 1 })],
   },
   church: {
-    name: 'Church', model: 'SM_Church', portrait: 28, group: 'Economy', w: [-4.4, 4.4], d: [-4, 4], h: 14, sight: 16, icon: 48, about: 'A sanctuary for the town. Troop research and healing are not yet available.',
+    name: 'Church', model: 'SM_Church', portrait: 12, group: 'Economy', w: [-4.4, 4.4], d: [-4, 4], h: 14, sight: 16, icon: 27, about: 'A sanctuary for the town. Troop research and healing are not yet available.',
     levels: [L(140, 0, 32, 1500)],
   },
 }

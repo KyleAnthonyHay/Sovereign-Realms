@@ -7,6 +7,7 @@ import { Fleet, type Mark, type Rider, type Ship } from './fleet.ts'
 import { cheats, type Cheat } from './dev.ts'
 import { MOUNT, Mounts, type Fly } from './mounts.ts'
 import { STONE, Siege, arcOf, flight } from './siege.ts'
+import { Pads } from './pads.ts'
 import { Temples } from './temple.ts'
 import { testWorld } from './testworld.ts'
 import { Works, quarter } from './works.ts'
@@ -66,7 +67,7 @@ export type Event =
   | { e: 'trained'; team: number; kind: UnitKind; u: Unit } | { e: 'attacked'; team: number; x: number; y: number; what: string; b?: number }
   | { e: 'fallen' | 'risen'; team: number; kind: UnitKind } | { e: 'note'; team: number; text: string; bad?: boolean; x?: number; y?: number }
   | { e: 'beast'; what: 'mount' | 'dismount' | 'ready' | 'pounce' | 'flap' | 'land' | 'growl' | 'growlB' | 'summon' | 'death'; team: number; x: number; y: number; z: number; id: number; kind?: UnitKind; drop?: number } | { e: 'over'; winner: number }
-  | { e: 'wave'; team: number } | { e: 'removedTree' } | { e: 'timber' | 'rockfall' | 'door' | 'barred'; x: number; y: number; z: number; id: number; team?: number; yaw?: number }
+  | { e: 'sky'; n: number[] } | { e: 'wave'; team: number } | { e: 'removedTree' } | { e: 'timber' | 'rockfall' | 'door' | 'barred'; x: number; y: number; z: number; id: number; team?: number; yaw?: number }
   | { e: 'docked' | 'boarded' | 'captured' | 'sunk' | 'launched' | 'cannon' | 'ball' | 'splash'; team?: number; x: number; y: number; z: number; id?: number; yaw?: number; kind?: string }
 
 const CORNERS = ['front left', 'front right', 'back left', 'back right']
@@ -100,6 +101,7 @@ export class World {
   readonly works = new Works(this)
   readonly siege = new Siege(this)
   readonly temples = new Temples(this)
+  readonly pads = new Pads(this)
   /** sight, a cell of two metres: [team] 1 = in sight now; explored stays */
   readonly seeN: number
   readonly sight: [Uint8Array, Uint8Array]
@@ -200,7 +202,7 @@ export class World {
   }
   private fell(list: number[]) { for (const i of list) { const k = this.nav.cell(this.trees[i * 3], this.trees[i * 3 + 1]); this.treeUp[i] = 0; this.felled.push(i); this.nav.slow[k] = Math.max(0, this.nav.slow[k] - 40) } }
   /** where feet stand: the land, a bridge, a yard's floor, the Temple's halls */
-  floor(x: number, y: number) { const b = this.inside.get(this.nav.cell(x, y)); return !b ? this.map.stand(x, y) : b.kind === 'castle' ? Math.max(this.map.stand(x, y), this.temples.floor(b, x, y)) : Math.max(this.map.stand(x, y), b.z + 0.1) }
+  floor(x: number, y: number) { const b = this.inside.get(this.nav.cell(x, y)); return !b ? this.pads.stand(x, y) : b.kind === 'castle' ? Math.max(this.map.stand(x, y), this.temples.floor(b, x, y)) : Math.max(this.map.stand(x, y), b.z + 0.1) }
 
   /** the way to a set of cells: shared by all who ask for the same; null until it is worked out */
   field(key: string, goals: number[]): Field {
@@ -314,12 +316,12 @@ export class World {
     if (b.kind === 'mine') return
     b.inner = b.kind === 'castle' ? this.temples.cells(b) : this.works.yardCells(b)
     for (const k of cells) { if (!b.inner.has(k)) n.solid[k]++; if (b.inner.size) this.inside.set(k, b) }
-    this.fell(this.works.trunks(p, b.yaw)); this.navVersion++
+    this.fell(this.works.trunks(p, b.yaw)); this.pads.raise(b); this.navVersion++
   }
   unlay(b: Building) {
     if (b.kind === 'mine') return
     for (const k of b.cells) { if (!b.inner.has(k)) this.nav.solid[k]--; if (this.inside.get(k) === b) this.inside.delete(k) }
-    this.navVersion++; this.fields.delete('b' + b.id)
+    this.pads.lower(b); this.navVersion++; this.fields.delete('b' + b.id)
   }
   pay(team: number, gold: number, food: number) { const R = this.realms[team]; if (R.gold < gold || R.food < food) return false; R.gold -= gold; R.food -= food; return true }
 

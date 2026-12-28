@@ -37,6 +37,12 @@ void main(){
     vI.w = 0.;
   #endif
   p *= k;
+  #ifdef FALL
+    // (a tree on its way down: about its foot, toward iB.y)
+    vec3 e = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), dr = vec3(cos(iB.y), 0., -sin(iB.y)); float al = dot(e, dr), cf = cos(iB.w), sf = sin(iB.w);
+    e += dr * (al * cf + e.y * sf - al) + vec3(0., e.y * cf - al * sf - e.y, 0.);
+    p = vec3(e.x * c - e.z * s, e.y, e.x * s + e.z * c); vI.y = 2.; vI.w = 0.; f = 0;
+  #endif
   vec3 q = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iA.xyz;
   if (f > 0 && f < 3) {
     float w = f == 2 ? p.y * .22 : (vF > 0. ? smoothstep(1., 9., p.y) * .11 + (p.y < 2. ? p.y * .06 : 0.) : 0.);
@@ -238,13 +244,14 @@ export class Models {
     }
     return g
   }
-  material(name: string, kind: 'plain' | 'card' | 'ghost') {
+  material(name: string, kind: Kind) {
     const m = this.index[name], key = kind + m.step + (name === 'P_Arrow' ? 'arrow' : '')
     let q = this.mats.get(key)
     if (!q) {
-      q = material(VS, kind === 'ghost' ? MODEL_FS.replace('uniform sampler2DArray', 'uniform vec4 uGhost;\nuniform sampler2DArray') : MODEL_FS, {
-        uniforms: { uStep: { value: m.step }, uGhost: { value: GHOST } }, defines: { ...this.defines(), TEAM: 1, ...(name === 'P_Arrow' ? { ARROW: 1 } : {}), ...(kind === 'card' ? { CARD: 1 } : {}), ...(kind === 'ghost' ? { GHOST: 1 } : {}) },
-        side: THREE.DoubleSide, cut: true, transparent: kind === 'ghost',
+      const glass = kind === 'ghost' || kind === 'plan'
+      q = material(VS, glass ? MODEL_FS.replace('uniform sampler2DArray', 'uniform vec4 uGhost;\nuniform sampler2DArray') : MODEL_FS, {
+        uniforms: { uStep: { value: m.step }, uGhost: { value: kind === 'plan' ? PLAN : GHOST } }, defines: { ...this.defines(), TEAM: 1, ...(name === 'P_Arrow' ? { ARROW: 1 } : {}), ...(kind === 'card' ? { CARD: 1 } : {}), ...(glass ? { GHOST: 1 } : {}), ...(kind === 'fall' ? { FALL: 1 } : {}) },
+        side: THREE.DoubleSide, cut: true, transparent: glass,
       })
       this.mats.set(key, q)
     }
@@ -252,6 +259,9 @@ export class Models {
   }
 }
 export const GHOST = new THREE.Vector4(0.3, 0.95, 0.5, 0.62)
+/** free plans on the land */
+export const PLAN = new THREE.Vector4(0.08, 0.65, 1, 0.38)
+export type Kind = 'plain' | 'card' | 'ghost' | 'plan' | 'fall'
 
 /** one model at one level, many times: iA = place and yaw, iB = four numbers of the material's */
 export class Batch {
@@ -296,13 +306,13 @@ export class Batches {
   private models: Models
   private depth: boolean
   constructor(models: Models, scene: THREE.Object3D, depth = false) { this.models = models; this.scene = scene; this.depth = depth }
-  get(name: string, lod: number, kind: 'plain' | 'card' | 'ghost' = 'plain') {
+  get(name: string, lod: number, kind: Kind = 'plain') {
     const key = `${name}|${lod}|${kind}`
     let b = this.all.get(key)
     if (!b) {
       const m = this.models.material(name, kind)
       b = new Batch(this.models.geometry(name, lod), this.depth ? m.depth : m.main)
-      if (kind === 'ghost') b.mesh.renderOrder = 20
+      if (kind === 'ghost' || kind === 'plan') b.mesh.renderOrder = 20
       this.all.set(key, b); this.scene.add(b.mesh)
     }
     return b
