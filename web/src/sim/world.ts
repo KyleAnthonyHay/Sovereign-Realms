@@ -534,7 +534,7 @@ export class World {
     if (c.hp > 0 || c.down) return
     c.down = true
     const p = this.cornerAt(b, i)
-    this.emit({ e: 'note', team: b.team, text: `The castle's ${CORNERS[i]} corner has fallen: its archer is gone`, bad: true, x: p.x, y: p.y }); this.emit({ e: 'collapse', x: p.x, y: p.y, z: b.z + 5, id: 0 })
+    this.emit({ e: 'note', team: b.team, text: `The castle's ${CORNERS[i]} corner has fallen: its archer is gone`, bad: true, x: p.x, y: p.y }); this.emit({ e: 'collapse', x: p.x, y: p.y, z: b.z + 5, id: 0, kind: 'corner' })
   }
   private shootCorners(b: Building, L: Level) {
     const R = L.range! + 7, foes: Unit[] = []
@@ -617,7 +617,7 @@ export class World {
           let best: Unit | null = null, bd = 1.1
           for (const e of this.around(s.x1, s.y1, 1.1, 1 - s.team)) { const d = hyp(e.x - s.x1, e.y - s.y1); if (d < bd && Math.abs(e.z - s.z1) < 2.5) { bd = d; best = e } }
           if (best) { this.hurt(best, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x: best.x, y: best.y, z: best.z + 1 }) }
-          else { const h = this.buildings.find((q) => q.team !== s.team && this.gapTo(q, s.x1, s.y1) < 0.6); if (h) this.hurtBuilding(h, s.dmg * s.vsB, s.team, s.from); this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1 }) }
+          else { const h = this.buildings.find((q) => q.team !== s.team && this.gapTo(q, s.x1, s.y1) < 0.6); if (h) this.hurtBuilding(h, s.dmg * s.vsB, s.team, s.from); this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1, kind: h ? 'wood' : 'ground' }) }
         }
         continue
       }
@@ -948,8 +948,8 @@ export class World {
         else if (hyp(x - u.x, y - u.y) < 1.5) {
           u.working = true; u.yaw = turn(u.yaw, atan2(y - u.y, x - u.x), 8 * DT)
           const c = (this.chop.get(o.i) ?? 0) + DT
-          if ((this.tick + u.look * 3) % 16 === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1 })
-          if (c >= RULES.fell) { this.chop.delete(o.i); this.treeUp[o.i] = 0; this.felled.push(o.i); const k = n.cell(x, y); n.slow[k] = Math.max(0, n.slow[k] - 40); this.emit({ e: 'collapse', x, y, z: u.z, id: 0 }); this.emit({ e: 'removedTree' }) } else this.chop.set(o.i, c)
+          if ((this.tick + u.look * 3) % 16 === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1, kind: 'chop' })
+          if (c >= RULES.fell) { this.chop.delete(o.i); this.treeUp[o.i] = 0; this.felled.push(o.i); const k = n.cell(x, y); n.slow[k] = Math.max(0, n.slow[k] - 40); this.emit({ e: 'collapse', x, y, z: u.z, id: o.i, kind: 'tree' }); this.emit({ e: 'removedTree' }) } else this.chop.set(o.i, c)
         } else { const w = this.follow(u, this.fieldTo(x, y), x, y); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.run } if (u.stuck > 60) this.next(u) }
       } else if (o.t === 'mount' || o.t === 'pray') {
         const p = o.t === 'mount' ? this.mounts.approach(u, o.id) : this.mounts.errand(u)

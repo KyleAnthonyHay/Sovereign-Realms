@@ -105,6 +105,8 @@ export class Scenery {
     return out
   }
   fell(i: number) { this.down[i] = 1; this.dirty = true }
+  /** the tree of that number */
+  tree(i: number) { return this.items.find((t) => t.tree === i) }
 
   // Coarse half-metre surface cells shared by every copy of the same building.
   // The rectangular build plot also contains open yards, stairs and gates.

@@ -93,7 +93,7 @@ for (const s of PROPS) { const n = 'SM_RD_' + s; job(n, () => put(n, [plain(load
 for (const [n, c] of [['SM_RD_LongBridge', 0.25], ['SM_RD_ZigPier', 0.25], ['SM_RD_Wharf', 0.25], ['SM_RD_PierWalk', 0.25]]) job(n, () => { const p = load(n); put(n, [plain(p), vox(p, c * 2, { cover: 0.2 })], { far: [130] }) })
 for (const n of ['SM_RD_PzSnowCap_W', 'SM_RD_PzSnowCap_E']) job(n, () => put(n, [vox(load(n), 1, { cover: 0.35, tol: 0.2 })]))
 for (const n of ['SM_RD_PetalPile_A', 'SM_RD_PetalPile_B', 'SM_RD_PetalPile_C', 'SM_RD_PetalScatter']) job(n, () => put(n, [vox(load(n), 0.12, { cover: 0.2 })]))
-for (const [n, c] of [['SM_Well', 0.125], ['SM_HayCart', 0.125], ['SM_PlazaBanner', 0.125], ['SM_HayStack', 0.25], ['SM_HayBale', 0.125], ['SM_Fence_Straight', 0.125], ['SM_Fence_Post_Lantern', 0.125], ['SM_Wheat', 0.125]]) job(n, () => { const p = load(n); put(n, [fine(p, 0.04), vox(p, c, { cover: 0.2, tol: 0.16 })], { far: [45] }) })
+for (const [n, c] of [['SM_Well', 0.125], ['SM_HayCart', 0.125], ['SM_PlazaBanner', 0.125], ['SM_HayStack', 0.25], ['SM_HayBale', 0.125], ['SM_Fence_Straight', 0.125], ['SM_Fence_Post_Lantern', 0.125], ['SM_Wheat', 0.125], ['SM_Sheep', 0.125], ['SM_Chicken', 0.0625], ['SM_Pig', 0.125], ['SM_TrainingDummy', 0.125]]) job(n, () => { const p = load(n); put(n, [fine(p, 0.04), vox(p, c, { cover: 0.2, tol: 0.16 })], { far: [45] }) })
 
 // ---- trees: crown and trunk in one, three sizes of cube
 const flagLeaves = (l) => { for (const v of l.v) if (/leaves|needles|blossom/.test(slots[v.slot])) v.flag = 1; return l }
@@ -121,7 +121,7 @@ function rig(name, meta, partFile, levels, opt = {}) {
   const lods = levels.map((lv) => {
     const out = { v: [], idx: [] }
     order.forEach((k, b) => {
-      const mesh = meta.parts[k].mesh, blade = /^(Sword|Hammer|Arrow|Bow|String)/.test(k)      // (a blade in cubes is a club)
+      const mesh = meta.parts[k].mesh, blade = /^(Sword|Hammer|Arrow|Bow|String|Sickle|Pitchfork)/.test(k)      // (a blade in cubes is a club)
       const f = mesh && partFile(mesh)
       if (!f) return
       const prims = readGltf(f)
@@ -134,11 +134,13 @@ function rig(name, meta, partFile, levels, opt = {}) {
     })
     return out
   })
-  put(name, lods, { hd: 2, far: [16, 34, 82], bones, height: meta.height, elbow: [meta.elbow_l || 0, meta.elbow_r || 0], grip: meta.bow?.hand, blade: meta.sword?.blade_dir && yup(meta.sword.blade_dir) })
+  put(name, lods, { hd: opt.hd ?? 2, far: opt.far ?? [16, 34, 82], bones, height: meta.height, elbow: [meta.elbow_l || 0, meta.elbow_r || 0], grip: meta.bow?.hand, blade: meta.sword?.blade_dir && yup(meta.sword.blade_dir) })
 }
 const part = (mesh) => [`${MESH}/${mesh}.gltf`, `${LOD}/${mesh}_L1.gltf`, `${LOD}/${mesh}_L2.gltf`].find((f) => fs.existsSync(f))
 for (const [n, c] of [['KingB', 0.12], ['Jonathan', 0.12], ['Swordsman', 0.17], ['Spearman', 0.17], ['Archer', 0.17], ['Longbowman', 0.17], ['Builder', 0.17], ['Spy', 0.17]])
   job('U_' + n, () => rig('U_' + n, readJson(`${MESH}/SM_${n}.json`), part, ['full', 'bricks', 'large', c]))
+// (the farmhands: scenery of every farm, src/render/farmhands.ts; the desert heads are another map's)
+for (const n of ['FarmerWoman', 'FarmerMan']) job('U_' + n, () => rig('U_' + n, readJson(`${MESH}/SM_${n}.json`), part, ['large', 0.17], { skip: /SandHead/, hd: 1, far: [45] }))
 job('U_Catapult', () => rig('U_Catapult', readJson(`${CAT}/SM_Catapult.json`), (m) => `${CAT}/${m}.glb`, ['full', 'bricks', 'large', 0.25], { skip: /Embers|Shot/ }))
 // ---- the mounts: sculpted joint by joint in the game's own source (VLLionMesh.inl, VLHorseMesh.inl), each part in its
 // joint's frame, x forward, y right, z up, 1/32 cm; the pose comes from the game (src/render/beasts.ts)
@@ -180,6 +182,30 @@ const file = (s) => s.startsWith('V_') ? `${SRC}/SourceArt/Textures/T_Vox_${s.sl
 if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } else {
   const bad = (await Promise.all(Array.from({ length: Math.min(JOBS, jobs.length) }, (_, i) => new Promise((ok) => spawn(process.execPath, ['--max-old-space-size=6000', import.meta.filename, '--part=' + i, ...process.argv.slice(2)], { stdio: 'inherit' }).on('exit', ok))))).some(Boolean)
   if (bad) process.exit(1)
+  // (some models only: they join, or take their place in, what is there; every other model keeps its bytes)
+  if (only) {
+    const dir = 'public/models', old = readJson(`${dir}/models.json`), raw = (await import('node:zlib')).gunzipSync(fs.readFileSync(`${dir}/models.bin`))
+    const fresh = jobs.map((j) => j.name), all = [...new Set([...Object.keys(old.models), ...fresh])].sort(), bins = [], index = {}
+    let at = 0
+    for (const n of all) {
+      let m, b
+      if (fresh.includes(n)) {
+        m = readJson(`${PART}/${n}.json`); b = fs.readFileSync(`${PART}/${n}.bin`)
+        if (m.hd) { fs.mkdirSync(`${dir}/hd`, { recursive: true }); fs.writeFileSync(`${dir}/hd/${n}.bin`, fs.readFileSync(`${PART}/${n}.hd`)) }
+        for (const l of m.lods) if (!l.hd) l.o += at
+      } else {
+        m = old.models[n]
+        const own = m.lods.filter((l) => !l.hd), a = Math.min(...own.map((l) => l.o)), e = Math.max(...own.map((l) => l.o + l.v * 16 + ((l.i * (l.wide ? 4 : 2) + 3) & ~3)))
+        b = raw.subarray(a, e)
+        for (const l of own) l.o += at - a
+      }
+      index[n] = m; bins.push(b); at += b.length
+    }
+    write('models/models.bin', gz(Buffer.concat(bins)))
+    write('models/models.json', Buffer.from(JSON.stringify({ slots: old.slots, packed: 1, models: index })))
+    if (slots.length !== old.slots.length) console.warn('NEW TEXTURE SLOTS: run the whole bake')
+    process.exit(0)
+  }
   // all the parts into one file for the start, and one a model for the fine levels
   const names = fs.readdirSync(PART).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort(), bins = [], index = {}
   let at = 0, fineBytes = 0

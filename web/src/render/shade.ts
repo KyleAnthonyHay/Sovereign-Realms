@@ -36,6 +36,9 @@ export const G = {
   uTexelB: { value: new THREE.Vector2(1 / 1024, 0.05) },
   uFocus: { value: new THREE.Vector4(0, 0, 0, 100) },
   uSoft: { value: 1 },
+  // (where fire has blackened a wall: place and reach; src/render/life.ts)
+  uScorch: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+  uScorchN: { value: 0 },
 }
 
 export const HEAD = /* glsl */ `

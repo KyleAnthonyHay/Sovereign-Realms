@@ -42,11 +42,18 @@ void main(){
     float w = f == 2 ? p.y * .22 : (vF > 0. ? smoothstep(1., 9., p.y) * .11 + (p.y < 2. ? p.y * .06 : 0.) : 0.);
     q.xz += w * vec2(sin(uTime * 1.5 + q.x * .23 + q.z * .11), cos(uTime * 1.2 + q.z * .27)) * (.7 + .3 * sin(uTime * .37 + q.x * .02));
   }
+  #ifdef S_WHEAT
+  // wheat leans in the gusts by its height; flags and banners wave (the same push for every corner at one place, so the cubes hold together)
+  float sl = vSlot();
+  if (f == 0 && (sl == S_WHEAT || sl == S_WHEATTOP)) { float w = p.y * .085 * (1. - smoothstep(34., 45., distance(q, cameraPosition))); q.xz += w * vec2(sin(uTime * 1.5 + q.x * .23 + q.z * .11), cos(uTime * 1.2 + q.z * .27)) * (.7 + .3 * sin(uTime * .37 + q.x * .02)); }
+  else if (f == 0 && (sl == S_CLOTH || sl == S_RCLOTH || sl == S_SWAY)) { float w = .055 * smoothstep(1.2, 3.4, p.y) * (1. - smoothstep(45., 60., distance(q, cameraPosition))); q.xz += w * vec2(sin(uTime * 2.6 + q.x * 2.1 + q.y * 3.3 + q.z * 1.3), cos(uTime * 2.2 + q.z * 2.3 - q.y * 2.9 + q.x * .9)) * (.65 + .35 * sin(uTime * .41 + q.x * .05)); }
+  #endif
   wP = q; wN = vec3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c);
   gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
 }`
 // iB: scale, team (0 own, 1 enemy, 2 none), how much of it is built (1 = whole), flash of a blow
 export const MODEL_FS = BLOCKS + /* glsl */ `
+uniform vec4 uScorch[12]; uniform int uScorchN;
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vI; varying float vF;
 #ifdef CARD
 uniform sampler2D uPlants;
@@ -83,6 +90,8 @@ void main(){
   vec3 L = lightOn(n, wP, ao);
   if (vF > .5) L += uSunCol * .1 * max(0., dot(-n, uSun));      // (leaves let some light through)
   c = c * L + c * glow * vec3(1.25, 1., .72);
+  // where fire has been at it: black, with embers that come and go
+  for (int i = 0; i < uScorchN; i++) { vec4 s = uScorch[i]; float k = 1. - smoothstep(.3, 1., distance(wP, s.xyz) / max(s.w, .01)); if (k > 0.) { c *= 1. - .84 * k; c += vec3(1.5, .36, .05) * k * k * (.5 + .5 * sin(uTime * 2.7 + s.x * 7. + wP.y * 3.)) * step(.8, texture2D(uNoise, wP.xz * .83 + wP.y * .61).b); } }
   if (vI.z < 1.) { float e = smoothstep(.35, 0., vI.w - oP.y); c += vec3(.9, .62, .22) * e * .5; }
   gl_FragColor = finish(c, wP);
   #ifdef GHOST
@@ -150,7 +159,7 @@ export class Models {
 
   defines() {
     const f = (n: string) => `${this.slots.indexOf(n)}.`
-    return { S_CLOTH: f('V_cloth'), S_RCLOTH: f('R_cloth'), S_SWAY: f('V_sway'), S_PAINT: f('V_paint'), S_GLOW: f('V_glow'), S_RGLOW: f('R_glow'), S_WINDOW: f('V_window'), S_EMBER: f('R_ember') }
+    return { S_CLOTH: f('V_cloth'), S_RCLOTH: f('R_cloth'), S_SWAY: f('V_sway'), S_PAINT: f('V_paint'), S_GLOW: f('V_glow'), S_RGLOW: f('R_glow'), S_WINDOW: f('V_window'), S_EMBER: f('R_ember'), S_WHEAT: f('V_wheat'), S_WHEATTOP: f('V_wheat_top') }
   }
   /** request a model's fine level by nearness; favours closest visible objects */
   need(name: string, d: number) {

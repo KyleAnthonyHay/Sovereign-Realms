@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { World, Building } from '../sim/world.ts'
 import { Batches, type Models } from './models.ts'
 import { material } from './shade.ts'
+import { Streaks, Trails } from './streaks.ts'
 
 const MAX = 1400
 const VS = /* glsl */ `
@@ -38,7 +39,7 @@ void main(){ vU = uv; vL = iB.x; vG = iB.y; float a = (uv.x - .5) * 2.5 + .1, r 
   float c = cos(iA.w), s = sin(iA.w); gl_Position = projectionMatrix * viewMatrix * vec4(vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iA.xyz, 1.); }`
 const ARC_FS = /* glsl */ `varying vec2 vU; varying float vL; varying float vG;
 void main(){ float head = 1.12 - vL * 1.34, t = smoothstep(head - .54, head, 1. - vU.x) * (1. - smoothstep(head, head + .08, 1. - vU.x)); float e = smoothstep(0., .5, vU.y) * smoothstep(1., .82, vU.y);
-  float a = t * e * (1. - vL) * .62; if (a < .01) discard; gl_FragColor = vec4(mix(vec3(1., .97, .9), vec3(1., .78, .32), vG), a); }`
+  float a = t * e * (1. - vL) * vG; if (a < .004) discard; gl_FragColor = vec4(2.1, 1.68, .89, a); }`
 
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; ds: number; a: number; r: number; dr: number; t: number; T: number; c: [number, number, number]; k: number; g: number }
 
@@ -63,7 +64,7 @@ export class Fx {
   amount = 1
   constructor(models: Models, scene: THREE.Scene) {
     this.models = models
-    this.shots = new Batches(models, scene)
+    this.shots = new Batches(models, scene); this.streaks = new Streaks(scene); this.trails = new Trails(scene)
     const make = (blend: THREE.Blending) => {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
       const iP = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage)
@@ -88,13 +89,27 @@ export class Fx {
   chips(x: number, y: number, z: number, n: number, c: [number, number, number], v = 2.4, s = 0.1) { for (let i = 0; i < n * this.amount; i++) this.p(x, y, z, { vx: this.r(v), vy: 1 + Math.random() * v, vz: this.r(v), s: s * (0.6 + Math.random() * 0.8), c: [c[0] * (0.8 + Math.random() * 0.4), c[1], c[2]], T: 0.5 + Math.random() * 0.4, g: 11, dr: this.r(8) }) }
   dust(x: number, y: number, z: number, n: number, s = 0.8, c: [number, number, number] = [0.72, 0.62, 0.46], a = 0.35, spread = 0.7) { for (let i = 0; i < n * this.amount; i++) this.p(x + this.r(spread), y + Math.random() * 0.3, z + this.r(spread), { vx: this.r(0.7), vy: 0.35 + Math.random() * 0.5, vz: this.r(0.7), s: s * (0.6 + Math.random() * 0.7), ds: s * 1.1, a, c, k: 1, T: 0.8 + Math.random() * 0.9, dr: this.r(0.5) }) }
   glow(x: number, y: number, z: number, s: number, c: [number, number, number], T = 0.15, a = 0.8) { this.p(x, y, z, { s, ds: s * 1.5, c, k: 2, T, a }) }
-  swing(x: number, y: number, z: number, yaw: number, gold: boolean) { if (this.arcs.length < 90) this.arcs.push({ x, y, z, yaw, t: 0, gold: gold ? 1 : 0, r: gold ? 1.9 : 1.5 }) }
+  /** the wake of the king's blade (no other sword leaves one): faint, and fainter through his own eyes */
+  swing(x: number, y: number, z: number, yaw: number, first: boolean) { if (this.arcs.length < 90) this.arcs.push({ x, y, z, yaw, t: 0, gold: first ? 0.09 : 0.17, r: 1.9 }) }
+  /** smoke off a hurt roof */
+  plume(x: number, y: number, z: number, k: number) { this.p(x + this.r(0.3 * k), y, z + this.r(0.3 * k), { vy: 1.5 + Math.random() * 0.6, vx: 0.45 + this.r(0.2), vz: this.r(0.2), s: 0.9 * k, ds: 1.1 * k, c: [0.2, 0.19, 0.19], k: 1, T: 3.2 + Math.random() * 1.4, a: 0.3, dr: this.r(0.4) }) }
+  ember(x: number, y: number, z: number) { this.p(x + this.r(0.5), y, z + this.r(0.5), { vy: 1.2 + Math.random() * 1.6, vx: 0.4 + this.r(0.5), vz: this.r(0.5), s: 0.11, ds: -0.02, c: [1, 0.55, 0.18], k: 2, T: 1.2 + Math.random(), a: 0.9 }) }
+  /** dust going outwards over the ground */
+  ring(x: number, y: number, z: number, n: number, v: number, c: [number, number, number], s = 1.1, a = 0.3, T = 0.55) { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283; this.p(x, y, z, { vx: Math.cos(q) * v, vz: Math.sin(q) * v, vy: 0.2, s, ds: s * 1.45, a, c, k: 1, T }) } }
+  /** a burning stone bursts */
+  fireball(x: number, y: number, z: number) {
+    this.glow(x, y + 0.4, z, 5.5, [1, 0.62, 0.25], 0.3, 0.8)
+    for (let i = 0; i < 16 * this.amount; i++) this.p(x + this.r(0.6), y + Math.random() * 0.6, z + this.r(0.6), { vx: this.r(2.2), vy: 1.5 + Math.random() * 3.5, vz: this.r(2.2), s: 1.7, ds: -1.1, r: this.r(0.2), c: [1, 0.5, 0.12], k: 3, T: 0.5 + Math.random() * 0.6, a: 0.95 })
+    for (let i = 0; i < 6; i++) this.p(x + this.r(0.8), y + 0.8, z + this.r(0.8), { vy: 1.6 + Math.random(), vx: 0.4 + this.r(0.5), vz: this.r(0.5), s: 1.2, ds: 1.3, c: [0.17, 0.16, 0.16], k: 1, T: 2.2 + Math.random(), a: 0.34, dr: this.r(0.4) })
+  }
+  /** a slow bank of dust that hangs */
+  cloud(x: number, y: number, z: number, s: number, T: number, a: number, c: [number, number, number], spread: number) { this.p(x + this.r(spread), y, z + this.r(spread), { vx: this.r(0.45), vy: 0.2 + Math.random() * 0.3, vz: this.r(0.45), s, ds: s * 0.1, a, c, k: 1, T, dr: this.r(0.12) }) }
 
   boom(x: number, y: number, z: number) {
     this.chips(x, y + 0.4, z, 26, [0.5, 0.42, 0.32], 6.5, 0.24); this.dust(x, y + 0.3, z, 16, 2.4, [0.62, 0.55, 0.44], 0.5, 2.2); this.glow(x, y + 0.7, z, 3.6, [1, 0.72, 0.36], 0.16, 0.6)
     for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28; this.p(x, y + 0.25, z, { vx: Math.cos(a) * 6.5, vz: Math.sin(a) * 6.5, vy: 0.2, s: 1.1, ds: 1.6, a: 0.3, c: [0.7, 0.62, 0.5], k: 1, T: 0.55 }) }
   }
-  clear() { this.ps.length = this.arcs.length = this.ruins.length = 0; this.geoMesh.visible = this.lightMesh.visible = this.arcMesh.visible = false; this.shots.clear(); this.shots.done(); this.hadShots = false }
+  clear() { this.ps.length = this.arcs.length = this.ruins.length = this.stuck.length = 0; this.flying.clear(); this.trails.clear(); this.streaks.begin(); this.streaks.end(); this.geoMesh.visible = this.lightMesh.visible = this.arcMesh.visible = false; this.shots.clear(); this.shots.done(); this.hadShots = false }
   fall(b: Building) {
     if (b.kind !== 'mine' && b.done) this.ruins.push({ b, t: 0, height: this.models.index[b.model].hi[1] })
   }
@@ -120,10 +135,16 @@ export class Fx {
     for (let i = 0; i < 11 * this.amount * k; i++) this.p(x + this.r(0.25), y + 0.1, z + this.r(0.25), { vx: this.r(1.1), vz: this.r(1.1), vy: 3.5 + Math.random() * 4.5, s: 0.4 * k, ds: 0.7, c: [0.95, 0.98, 1], k: 1, T: 0.55 + Math.random() * 0.45, a: 0.5, g: 9 })
     for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.28; this.p(x, y + 0.12, z, { vx: Math.cos(a) * 2 * k, vz: Math.sin(a) * 2 * k, s: 0.5 * k, ds: 0.8, a: 0.26, c: [0.95, 0.98, 1], k: 1, T: 0.8 }) }
   }
-  smoke(x: number, y: number, z: number) { this.p(x, y, z, { vy: 0.9, vx: 0.35, s: 0.5, ds: 0.9, c: [0.62, 0.62, 0.65], k: 1, T: 3.4, a: 0.2, dr: this.r(0.3) }) }
+  smoke(x: number, y: number, z: number) { this.p(x, y, z, { vy: 0.9, vx: 0.35, s: 0.45, ds: 0.62, c: [0.72, 0.72, 0.75], k: 1, T: 5, a: 0.2, dr: this.r(0.3) }) }
   petal(x: number, y: number, z: number) { this.p(x, y, z, { vx: 0.6 + this.r(0.5), vy: -0.55, vz: this.r(0.5), s: 0.1, c: [1, 0.66, 0.78], k: 0, T: 6, dr: this.r(3) }) }
 
   private mine = new Map<number, THREE.Vector3>()
+  // arrows in the air (where each will land), and those that stand where they fell: two seconds, 96 at most
+  private flying = new Map<number, { x: number; y: number; z: number; yaw: number; pitch: number; team: number; target: number; seen: number }>()
+  private stuck: { x: number; y: number; z: number; yaw: number; pitch: number; team: number; t: number }[] = []
+  private frame = 0
+  private streaks!: Streaks
+  trails!: Trails
   /** `bow`: through whose eyes this is, and where his bow is: his arrows are seen to leave it */
   update(world: World, k: number, dt: number, bow: { id: number; at: THREE.Vector3 } | null = null) {
     if (this.ps.length || this.geoMesh.visible || this.lightMesh.visible) {
@@ -151,8 +172,8 @@ export class Fx {
       if (put1) for (const a of this.lightAt) { a.clearUpdateRanges(); a.addUpdateRange(0, put1 * 4); a.needsUpdate = true }
     }
     // arrows and stones in the air
-    if (this.ruins.length || world.shots.length || this.hadShots) {
-      this.shots.clear()
+    if (this.ruins.length || world.shots.length || this.hadShots || this.stuck.length || this.flying.size) {
+      this.shots.clear(); this.streaks.begin(); this.frame++
       for (let i = this.ruins.length - 1; i >= 0; i--) {
         const ruin = this.ruins[i], b = ruin.b
         ruin.t += dt / .82
@@ -163,6 +184,10 @@ export class Fx {
       if (this.mine.size) for (const id of this.mine.keys()) if (!world.shots.some((s) => s.id === id)) this.mine.delete(id)
       for (const s of world.shots) {
         const t = Math.min(1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
+        if (s.kind === 'arrow') {
+          let a = this.flying.get(s.id); if (!a) this.flying.set(s.id, (a = { x: s.x1, y: s.y1, z: s.z1, yaw: Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0)), pitch: Math.atan2(s.z1 - s.z0 - 4 * s.arc, Math.hypot(s.x1 - s.x0, s.y1 - s.y0)), team: s.team, target: s.building ? 0 : s.target, seen: 0 }))
+          a.seen = this.frame
+        }
         let x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
         if (bow && s.from === bow.id && !this.mine.has(s.id) && s.t < 0.11) this.mine.set(s.id, bow.at.clone().sub(this._from.set(x, z, -y)))
         const off = this.mine.get(s.id); if (off) { const f = 1 - t; x += off.x * f; z += off.y * f; y -= off.z * f }
@@ -171,11 +196,27 @@ export class Fx {
         if (s.kind === 'arrow') {
           const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
           this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch)
+          if (!off) this.streaks.add(s.x0, s.z0, -s.y0, s.x1, s.z1, -s.y1, s.arc, t, 0.4 / s.T)
         } else if (s.kind === 'ball') this.shots.get('P_Ball', 0).add(x, z, -y, yaw, 1, 2, 1, 0)
-        else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 18 * this.amount) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
+        else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 34 * this.amount) this.p(x + this.r(0.12), z + this.r(0.12), -y + this.r(0.12), { s: 0.8, ds: -0.9, vy: 0.7, r: this.r(0.3), c: [1, 0.5, 0.12], k: 3, T: 0.3 + Math.random() * 0.25, a: 0.9 }); if (Math.random() < dt * 20 * this.amount) this.p(x, z, -y, { s: 0.45, ds: 0.9, vy: 0.5, c: [0.2, 0.19, 0.18], k: 1, T: 1.1 + Math.random() * 0.7, a: 0.3, dr: this.r(0.4) }) }
       }
+      // an arrow that is no longer flying: it stands where it fell, unless it found a man or the water
+      for (const [id, a] of this.flying) {
+        if (a.seen === this.frame) continue
+        this.flying.delete(id)
+        if (!world.sight[ME.team][world.seeCell(a.x, a.y)] || world.map.water(a.x, a.y) > world.map.stand(a.x, a.y) + 0.05) continue
+        if (a.target && world.units.some((u) => u.id === a.target && (u.x - a.x) ** 2 + (u.y - a.y) ** 2 < 1.2)) continue
+        if (this.stuck.length >= 96) this.stuck.shift()
+        const c = Math.cos(a.pitch) * 0.09; this.stuck.push({ x: a.x + Math.sin(a.yaw) * c, y: a.y - Math.cos(a.yaw) * c, z: a.z + Math.sin(a.pitch) * 0.09, yaw: a.yaw, pitch: a.pitch, team: a.team, t: 0 })
+      }
+      for (let i = this.stuck.length - 1; i >= 0; i--) {
+        const a = this.stuck[i]; a.t += dt
+        if (a.t >= 2) { this.stuck.splice(i, 1); continue }
+        this.shots.get('P_Arrow', 0).add(a.x, a.z, -a.y, a.yaw, 1.9 * Math.min(1, (2 - a.t) / 0.5), a.team === ME.team ? 0 : 1, 1, a.pitch)
+      }
+      this.streaks.end()
       this.shots.done()
-      this.hadShots = this.ruins.length > 0 || world.shots.length > 0
+      this.hadShots = this.ruins.length > 0 || world.shots.length > 0 || this.stuck.length > 0
     }
     if (this.arcs.length || this.arcMesh.visible) {
       let n = 0

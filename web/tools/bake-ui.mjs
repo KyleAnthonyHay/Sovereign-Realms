@@ -18,10 +18,10 @@ if (process.argv[2] !== 'new') for (const w of ['Regular', 'Bold']) write(`ui/Ro
 
 // one name = its takes; [file stem, takes, kbit/s, channels]
 const SOUNDS = {
-  arrowHit: ['S_ArrowHitFlesh', 3], arrowWood: ['S_ArrowHitWood', 3], bow: ['S_BowRelease', 2], alert: ['S_AttackAlert', 1], built: ['S_BuildComplete', 1],
-  hammer: ['S_BuildHammer', 4], place: ['S_BuildPlace', 2], collapse: ['S_BuildingCollapse', 2], hitBuilding: ['S_BuildingHit', 4], catapult: ['S_TargetThunk', 3], arrowFly: ['S_ArrowFly', 1], arrowGround: ['S_ArrowHitGround', 3], wood: ['S_Woodwork', 3], grain: ['S_GrainPayout', 2],
-  coin: ['S_CoinPayout', 2], death: ['S_Death', 4], defeat: ['S_Defeat', 1], victory: ['S_Victory', 1], order: ['S_OrderMove', 1], ready: ['S_RecruitReady', 1],
-  hit: ['S_SwordHit', 6], swing: ['S_SwordSwing', 4], click: ['S_UIClick', 1], error: ['S_UIError', 1], step: ['S_Step_Dirt', 6, '_n'], birds: ['S_Birds', 3],
+  arrowHit: ['S_ArrowHitFlesh', 5], arrowWood: ['S_ArrowHitWood', 5], bow: ['S_BowRelease', 2], alert: ['S_AttackAlert', 1], built: ['S_BuildComplete', 1],
+  hammer: ['S_BuildHammer', 5], place: ['S_BuildPlace', 4], collapse: ['S_BuildingCollapse', 4], hitBuilding: ['S_BuildingHit', 4], catapult: ['S_TargetThunk', 5], arrowFly: ['S_ArrowFly', 1], arrowGround: ['S_ArrowHitGround', 5], wood: ['S_Woodwork', 5], grain: ['S_GrainPayout', 3],
+  coin: ['S_CoinPayout', 4], death: ['S_Death', 4], defeat: ['S_Defeat', 1], victory: ['S_Victory', 1], order: ['S_OrderMove', 1], ready: ['S_RecruitReady', 1],
+  hit: ['S_SwordHit', 6], swing: ['S_SwordSwing', 4], click: ['S_UIClick', 1], error: ['S_UIError', 2], step: ['S_Step_Dirt', 6, '_n'], birds: ['S_Birds', 3],
   cannon: ['S_CannonFire', 3], stepWood: ['S_Step_Wood', 6, '_n'], mount: ['S_Mount_Mount', 1], dismount: ['S_Mount_Dismount', 1], bowDraw: ['S_BowDraw', 1],
   summon: ['S_Juda_Summon', 1], growl: ['S_Juda_Growl', 1], growlB: ['S_Juda_GrowlB', 1], lionDeath: ['S_Juda_Death', 1], flap: ['S_Juda_Flap', 3, 'n'], sand: ['S_Juda_Sand', 1], thud: ['S_Juda_Thud', 1],
   boat: ['Owner/S_BoatLoop', 1], night: ['Owner/S_NightLoop', 1], roll: ['Owner/S_CatapultRollLoop', 1],
