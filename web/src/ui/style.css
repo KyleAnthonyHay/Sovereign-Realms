@@ -43,8 +43,9 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .about { margin-top: 8px; font-size: 12px; color: var(--soft); min-height: 32px }
 
 /* selection */
-.sel { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 12px; display: flex; gap: 14px; min-height: 118px; max-width: calc(100% - 620px) }
+.sel { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 12px; display: flex; gap: 14px; min-height: 118px; max-width: calc(100% - 606px) }
 .sel.shift { left: 746px; transform: none; max-width: none }
+.sel .row .cell { width: 92px } .sel > * { flex-shrink: 0 }
 .sel .who { display: grid; grid-template-columns: auto 1fr; gap: 0 11px; min-width: 210px; align-content: start } .sel h3 { font-size: 16px; color: var(--gold); line-height: 1.2 } .sel .sub { font-size: 12px; color: var(--soft); max-width: 230px }
 .sel .hpn { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 6px 0 3px } .sel .bar { height: 6px; width: 190px }
 .kinds { display: flex; gap: 5px; flex-wrap: wrap; max-width: 330px; align-content: start } .kinds button { position: relative; border: 1px solid var(--edge2); border-radius: 5px; background: rgba(48, 49, 39, .55); height: 50px; width: 46px; display: grid; place-items: center } .kinds button:hover { border-color: var(--gold) } .kinds b { position: absolute; right: 3px; bottom: 1px; font-size: 12px; text-shadow: 0 1px 2px #000, 0 0 3px #000 }

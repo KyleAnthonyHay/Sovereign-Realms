@@ -68,6 +68,7 @@ export class Beasts {
     return { x: p.z / 100, y: -p.x / 100, z: p.y / 100, pitch: Math.asin(clamp(fy, -1, 1)), roll: Math.asin(clamp(-ry, -1, 1)) }
   }
   /** 0 on the ground to 1 with wings spread, and how the last landing presses it down */
+  pressed(mount: number) { return this.looks.get(mount)?.press ?? 0 }
   spread(mount: number) { return this.looks.get(mount)?.spread ?? 0 }
 
   update(world: World, k: number, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum, hidden: number, detail: number, shadowFr: THREE.Frustum, fx: Fx) {

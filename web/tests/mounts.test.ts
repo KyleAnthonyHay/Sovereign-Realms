@@ -58,3 +58,17 @@ test('horses: the stable sends them, troops ride, the blow is shared, and one ca
   const spare = at('horse', 14), thief = w.spawn('swordsman', 1, spare.x + 1, spare.y); assert.ok(w.mounts.board(thief, spare)); assert.equal(spare.team, 1)
   assert.equal(typeof sum(w), 'number'); assert.equal(MOUNT.speed, 11)
 })
+
+test('wherever the lion comes down it stands on clear ground, on a roof\'s foot, or wades back', () => {
+  const { w, o, at, king } = start(), l = at('lion', 24)
+  w.mounts.board(king, l); o.apply(0, 1, hero(king.id, 0, 0))
+  let n = 0, bad: string[] = []
+  for (let i = 0; i < 400; i++) {
+    const a = i * 2.399963, d = Math.sqrt(i / 400) * w.map.half * 0.8, f = l.fly!
+    for (const u of [king, l]) { u.x = Math.cos(a) * d; u.y = Math.sin(a) * d; u.z = Math.max(0, w.map.stand(u.x, u.y)) + 6; u.vx = Math.cos(a * 3) * 9; u.vy = Math.sin(a * 3) * 9 }
+    f.air = true; f.vz = -4; f.powered = true; f.peak = king.z; f.wet = 0
+    for (let k = 0; k < 400 && f.air; k++) { o.step(); w.step(); w.events.length = 0 }
+    n++; if (f.air || !w.nav.free(w.nav.cell(king.x, king.y))) bad.push(`${king.x.toFixed(0)},${king.y.toFixed(0)}${f.air ? ' still in the air' : ''}`)
+  }
+  assert.ok(bad.length <= n * 0.01, `${bad.length} of ${n}: ${bad.slice(0, 12).join(' | ')}`)
+})

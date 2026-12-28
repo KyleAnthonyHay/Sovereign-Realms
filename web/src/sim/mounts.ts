@@ -297,7 +297,12 @@ export class Mounts {
       if (n > cap) { u.vx *= cap / n; u.vy *= cap / n }
       u.yaw = wrap(u.yaw + Math.max(-7 * DT, Math.min(7 * DT, wrap(atan2(u.vy, u.vx) - u.yaw))))
     } else if (v > 0) { const n = Math.max(0, v - brake * DT); u.vx *= n / v; u.vy *= n / v; v = n }
-    const H = w.map.half - 8, go = (x: number, y: number) => { if (Math.abs(x) > H || Math.abs(y) > H || this.top(x, y).z > u.z + 0.5) return false; u.x = x; u.y = y; return true }
+    const H = w.map.half - 8, go = (x: number, y: number) => {
+      // (his shoulders keep off a wall, not only his middle)
+      const s = 0.8 / Math.max(1e-6, hyp(x - u.x, y - u.y))
+      if (Math.abs(x) > H || Math.abs(y) > H || this.top(x, y).z > u.z + 0.5 || this.top(x + (x - u.x) * s, y + (y - u.y) * s).z > u.z + 1) return false
+      u.x = x; u.y = y; return true
+    }
     const dx = u.vx * DT, dy = u.vy * DT
     if ((dx || dy) && !go(u.x + dx, u.y + dy)) { if (go(u.x + dx, u.y)) u.vy = 0; else if (go(u.x, u.y + dy)) u.vx = 0; else u.vx = u.vy = 0 }
     u.z += f.vz * DT
@@ -323,6 +328,12 @@ export class Mounts {
     u.z = t.z
     if (t.b) { const a = u.x - t.b.cx, b = u.y - t.b.cy, d = Math.max(0.1, hyp(a, b)); u.x += (a / d) * 6 * DT; u.y += (b / d) * 6 * DT; f.vz = 0; return }
     if (n.free(k)) { this.ground(u, l, f, drop); return }
+    // among a cliff's stones: it slides to the nearest clear ground no higher than it is
+    for (let d = 0.6; d < 5; d += 0.6) for (let i = 0; i < 12; i++) {
+      const X = u.x + cos(i * 0.5235987755982988) * d, Y = u.y + sin(i * 0.5235987755982988) * d
+      if (!n.free(n.cell(X, Y)) || w.map.stand(X, Y) > t.z + 0.6) continue
+      const s = Math.min(1, 0.3 / d); u.x += (X - u.x) * s; u.y += (Y - u.y) * s; f.vz = -1; return
+    }
     // a slope too steep to stand on: it slides to the lowest side
     let lo = t.z - 0.05, x = 0, y = 0
     for (let i = 0; i < 8; i++) { const a = i * 0.7853981633974483, X = u.x + cos(a) * 0.9, Y = u.y + sin(a) * 0.9, z = this.top(X, Y).z; if (z < lo) { lo = z; x = X; y = Y } }

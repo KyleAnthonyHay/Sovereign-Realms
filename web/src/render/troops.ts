@@ -1,7 +1,8 @@
 // The troops on the field: one draw a kind and level of detail, posed on the graphics card.
 import { ME } from '../core/me.ts'
 import * as THREE from 'three'
-import type { World, Unit } from '../sim/world.ts'
+import { TROOPS } from '../core/rules.ts'
+import { drawOf, type World, type Unit } from '../sim/world.ts'
 import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
 import { FRAMES, bakeRig, type Clip } from './rig.ts'
 import { material } from './shade.ts'
@@ -48,9 +49,13 @@ const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, wor
 interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number }
 /** seconds from the ground into the saddle, or down from it */
 const VAULT = 0.5
-const HIP = 0.68
+export const HIP = 0.68
 
+/** the floors the archers stand on, over the building's foot */
+const CORNER = 5.6, LOOKOUT = 10.5
 export class Troops {
+  private stand = { id: 0, team: 0, kind: 'archer' } as Unit
+  private posts = new Map<number, { cool: number; shot: number }>()
   private models: Models
   private view = new Map<string, Batch>()
   private cast = new Map<string, Batch>()
@@ -93,6 +98,7 @@ export class Troops {
       if (u.cool > 0) return ['work', Math.min(1, 1 - u.cool / 4.8)]
       const v = Math.hypot(u.vx, u.vy); return v > 0.2 ? ['walk', -v / (Math.PI * 2 * 0.42)] : ['idle', -0.3]
     }
+    if (u.swing >= 0 && u.bow) { const DRAW = drawOf(u.kind), on = u.on ? 'rideAttack' : 'attack'; return u.bow === 5 ? [on, 0.52 + 0.48 * Math.min(1, u.swing / (u.kind === 'longbowman' ? 0.65 : 0.42))] : [on, u.swing < DRAW || !u.struck ? Math.min(1, u.swing / DRAW) * 0.64 : 0.64 + 0.36 * Math.min(1, (u.swing - DRAW) / 0.24)] }
     if (u.swing >= 0) { const every = u.ctrl ? (u.r.ranged ? u.r.hitAt + 0.3 : 0.62) : u.r.hitAt + 0.4, hit = u.ctrl ? (u.r.ranged ? u.r.hitAt * 0.7 : 0.28) : u.r.hitAt, at = u.r.ranged ? 0.64 : 0.52; return [u.on ? 'rideAttack' : 'attack', u.swing < hit ? (u.swing / hit) * at : at + ((u.swing - hit) / Math.max(0.05, every - hit)) * (1 - at)] }
     if (u.on) return ['ride', -0.4 - Math.hypot(u.vx, u.vy) / 5]
     if (u.praying) return ['pray', -0.25]
@@ -159,6 +165,20 @@ export class Troops {
         const c = Math.cos(yaw), s = Math.sin(yaw)
         for (const [n, bx, by] of [[1, -2.05, 0], [2, -1.35, 1.25]] as const) { const X = x + bx * c - by * s, Y = y + bx * s + by * c; put(u, 'U_Builder', X, Y, world.map.stand(X, Y), yaw + (v > 0.2 ? 0 : n === 2 ? -1.2 : 0), 0, flash, u.id + n * 1e6, go) }
       }
+    }
+    // the archers on the castle's corner towers and on the watch tower's lookout
+    for (const b of world.buildings) {
+      if (!b.done || !(b.corners.length || b.guards.length) || !b.known[ME.team] || (b.team !== ME.team && !world.spots1(ME.team, b.cx, b.cy))) continue
+      const man = (i: number, x: number, y: number, z: number, yaw: number, cool: number, every: number) => {
+        const id = 4e6 + b.id * 8 + i, g = this.stand; g.team = b.team; g.id = id
+        let t = this.posts.get(id); if (!t) this.posts.set(id, (t = { cool, shot: -9 }))
+        if (cool > t.cool + 1) t.shot = now
+        t.cool = cool
+        const since = now - t.shot
+        put(g, 'U_Archer', x, y, z, yaw, 0, 0, id, since < 0.5 ? ['attack', 0.64 + 0.72 * since] : cool < 0.75 && since < every + 0.4 ? ['attack', 0.64 * (1 - Math.max(0, cool) / 0.75)] : ['idle', -0.3])
+      }
+      b.corners.forEach((c, i) => { if (world.cornerUp(b, i)) { const p = world.cornerAt(b, i); man(i, p.x, p.y, b.z + CORNER, c.yaw, b.cool, 2.4) } })
+      b.guards.forEach((c, i) => { const p = world.guardAt(b, i); man(4 + i, p.x, p.y, b.z + LOOKOUT, c.yaw, c.cool, TROOPS.archer.every) })
     }
     for (const b of this.view.values()) b.done()
     for (const b of this.cast.values()) b.done()

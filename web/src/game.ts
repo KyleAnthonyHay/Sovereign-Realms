@@ -5,18 +5,23 @@ import type { Sound } from './core/audio.ts'
 import { ME } from './core/me.ts'
 import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
 import { SHIPS, type ShipKind } from './core/ships.ts'
-import { Eye } from './input/camera.ts'
+import { Eye, type Who } from './input/camera.ts'
+import { HIP } from './render/troops.ts'
 import { Marks } from './render/marks.ts'
 import type { Link, Setup } from './net/link.ts'
 import { Orders, sum, type Cmd } from './net/orders.ts'
 import type { View } from './render/view.ts'
 import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
-import { DT, World, type Building, type Field, type Unit } from './sim/world.ts'
+import { SHAPES, type Shape } from './sim/command.ts'
+import { MOUNT } from './sim/mounts.ts'
+import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
 export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; lens: 'wide' | 'medium' }
-type Mode = 'attack' | 'patrol' | 'rally' | 'unload' | null
+type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | null
+/** how an order is given: after the last one, at the ground itself, at a walk */
+interface How { add?: boolean; spot?: boolean; walk?: boolean }
 type Under = Unit | Building | Ship
 export interface Note { text: string; bad: boolean; at: number; x?: number; y?: number; icon: number }
 
@@ -42,6 +47,13 @@ export class Game {
   sure = 0                                  // K was pressed once: until when the second counts
   mineAt = -1                       // a mine nobody holds, chosen
   mode: Mode = null
+  /** the formation of each platoon, and of any others; in step, or each at his own speed */
+  forms = new Map<number, Shape>(); form: Shape = 0; together = true
+  /** the points of a patrol being laid */
+  draft: [number, number][] = []
+  /** in the hero's view: the crosshair chooses and orders instead of striking (R); his blade is in its sheath (F) */
+  cmd = false; sheathed = true; private struckAt = 0
+  private downAt = new Map<string, number>()
   placing: { kind: BuildingKind; yaw: number; x: number; y: number; z: number; why: string | null; again: boolean } | null = null
   notes: Note[] = []
   hero = false
@@ -88,7 +100,7 @@ export class Game {
   constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup) {
     this.view = view; this.sound = sound; this.set = set
     this.link = link; this.setup = setup; this.team = ME.team = setup.players.find((p) => p.id === setup.you)?.side ?? 0
-    this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees }); this.orders = new Orders(this.world)
+    this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees, crowns: view.scenery.crowns }); this.orders = new Orders(this.world)
     // (a side with no players is led by the commander)
     this.ais = [0, 1].filter((t) => !setup.players.some((p) => p.side === t)).map((t) => new Commander(this.world, t))
     this.eye = new Eye(a.map); this.marks = (view.marks ??= new Marks(view.scene, a.map))
@@ -99,7 +111,7 @@ export class Game {
   }
   get king() { return this.world.units.find((u) => u.team === this.team && u.kind === 'king' && !u.dead) ?? null }
   /** the hero this player leads or could lead: the king, or Jonathan when an ally has the king */
-  get lead(): Unit | null { const hs = this.mine.filter((u) => u.r.hero), by = this.orders.hands; return hs.find((u) => u.id === this.wish && (by.get(u.id) ?? this.link.me) === this.link.me) ?? hs.find((u) => by.get(u.id) === this.link.me) ?? hs.find((u) => !by.has(u.id)) ?? null }
+  get lead(): Unit | null { const hs = this.mine.filter((u) => u.r.hero), by = this.orders.hands, w = this.world.unit(this.wish); if (w && w.team === this.team && !w.r.siege && (!w.r.mount || w.kind === 'lion') && (by.get(w.id) ?? this.link.me) === this.link.me) return w; return hs.find((u) => by.get(u.id) === this.link.me) ?? hs.find((u) => !by.has(u.id)) ?? null }
   get mine() { return this.world.units.filter((u) => u.team === this.team && !u.dead) }
   get myShips() { return this.world.ships.filter((s) => s.team === this.team && !s.dead) }
   get realm() { return this.world.realms[this.team] }
@@ -115,7 +127,7 @@ export class Game {
   try(r: unknown): boolean { if (typeof r === 'string') { this.note(r, 31, true); this.sound.play('error', 0.5); return false } return true }
 
   // ---------------------------------------------------------------- choosing
-  choose(us: Unit[], add = false) { us = us.filter((u) => !u.rider); this.sel = add ? [...new Set([...this.sel, ...us])] : us; if (us.length || !add) { this.bld = null; this.mineAt = -1; this.ships = []; this.port = null } this.mode = null; this.sure = 0 }
+  choose(us: Unit[], add = false) { us = us.filter((u) => !u.rider); this.sel = add ? [...new Set([...this.sel, ...us])] : us; if (us.length || !add) { this.bld = null; this.mineAt = -1; this.ships = []; this.port = null } this.mode = null; this.draft = []; this.sure = 0 }
   chooseBuilding(b: Building | null) { this.sel = []; this.ships = []; this.port = null; this.bld = b; this.mineAt = -1; this.mode = null; this.sure = 0 }
   chooseShips(ss: Ship[], add = false) { const was = this.ships; this.chooseBuilding(null); this.ships = add ? [...new Set([...was, ...ss])] : ss }
   choosePort(h: Harbour) { this.chooseBuilding(null); this.port = h }
@@ -130,19 +142,43 @@ export class Game {
     }
     if (!make && fleet.length) { if (this.lastGroup.n === n && now - this.lastGroup.t < 420) this.eye.go(fleet.reduce((a, s) => a + s.x, 0) / fleet.length, fleet.reduce((a, s) => a + s.y, 0) / fleet.length); this.lastGroup = { t: now, n }; this.chooseShips(fleet, add); return }
     if (make && fleet.length) { this.try(`${n} is a group of ships: give the troops a free number`); return }
-    if (make) { for (const u of this.mine) if (u.platoon === n) u.platoon = 0; for (const u of this.sel) u.platoon = n; if (this.sel.length) { this.note(`Platoon ${n}: ${this.sel.length} ${this.sel.length === 1 ? 'troop' : 'troops'}`, 26); this.sound.play('click', 0.5) } return }
+    // a yard's number: its recruits go to that platoon (again: to none)
+    if (make && this.bld && this.bld.team === this.team && BUILDINGS[this.bld.kind].trains) { const b = this.bld, v = b.feed === n ? 0 : n; this.do({ c: 'feed', b: b.id, n: v }); this.note(v ? `Its recruits join platoon ${n}` : 'Its recruits join no platoon', 26); this.sound.play('click', 0.5); return }
+    if (make) { const us = this.sel.filter((u) => !u.r.mount); for (const u of us) u.platoon = n; if (us.length) { const k = this.mine.filter((u) => u.platoon === n).length; this.note(`Platoon ${n}: ${k} ${k === 1 ? 'troop' : 'troops'}`, 26); this.sound.play('click', 0.5) } return }
     const us = this.mine.filter((u) => u.platoon === n)
     if (!us.length) return
-    if (this.lastGroup.n === n && now - this.lastGroup.t < 420) this.lookAt(us)
-    this.lastGroup = { t: now, n }; this.choose(us, add)
+    this.choose(us, add); if (!this.hero) this.lookAt(us); this.sound.play('click', 0.35)
   }
+  /** the platoon these all belong to, or 0 */
+  private platoonOf(us: Unit[]) { const p = us[0]?.platoon ?? 0; return p && us.every((u) => u.platoon === p) ? p : 0 }
+  shape(us = this.sel): Shape { const p = this.platoonOf(us); return p ? this.forms.get(p) ?? 0 : this.form }
+  /** the next formation: they take it where they stand, and march in it from now on */
+  formation() {
+    const us = this.sel.filter((u) => !u.r.mount), p = this.platoonOf(us), s = ((this.shape(us) + 1) % SHAPES.length) as Shape
+    if (!us.length) return
+    if (p) this.forms.set(p, s); else this.form = s
+    this.do({ c: 'form', u: ids(us), s }); this.sound.play('click', 0.5)
+  }
+  pace() { this.together = !this.together; this.note(this.together ? 'March together: the slowest sets the pace' : this.shape() !== 5 ? 'In formation they always keep the slowest one\'s pace (march freely: Loose, F)' : 'March freely: each at its own speed', 26); this.sound.play('click', 0.5) }
+  /** lets a platoon go its ways */
+  disband(n: number) { for (const u of this.mine) if (u.platoon === n) u.platoon = 0; this.note(`Platoon ${n} disbanded`, 40); this.sound.play('click', 0.5) }
+  private how(us: Unit[], add?: boolean) { const s = this.shape(us); return { ...(s ? { s } : {}), ...(this.together || s !== 5 ? {} : { l: 1 as const }), ...(add ? { q: 1 as const } : {}) } }
+  roam() { const s = this.sel.filter((u) => u.kind === 'spy'); if (!s.length) { if (this.sel.length) this.try('Only the Spy roams'); return } this.do({ c: 'roam', u: ids(s) }); this.note('The Spy roams by himself', 26); this.sound.play('order', 0.45) }
+  guardMode() { const us = this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount); if (!us.length) return; this.mode = this.mode === 'guard' ? null : 'guard'; if (this.mode) this.note('Guard: click one of your buildings or units', 26) }
+  guard(us: Unit[], id: number, x: number, y: number) { this.do({ c: 'guard', u: ids(us), id }); this.ping(x, y, [0.45, 0.7, 1]); this.sound.play('order', 0.45) }
+  /** a patrol is laid point by point and starts with Enter */
+  startPatrol() { const us = this.sel, p = this.draft; this.draft = []; this.mode = null; if (!us.length || !p.length) return; this.do({ c: 'patrol', u: ids(us), p: [[r2(us.reduce((s, u) => s + u.x, 0) / us.length), r2(us.reduce((s, u) => s + u.y, 0) / us.length)], ...p], ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.sound.play('order', 0.5) }
+  /** troops of his own that may be ridden or that ride */
+  riders() { return this.sel.filter((u) => u.on) }
+  dismount(us = this.riders()) { if (us.length) { this.do({ c: 'dismount', u: ids(us) }); this.sound.play('click', 0.4) } }
+  get lion() { return this.mine.find((u) => u.kind === 'lion') ?? null }
+  pray() { const w = this.world, u = this.sel.find((q) => q.r.hero) ?? this.mine.filter((q) => q.r.hero && !q.rider && !q.praying).sort((p, q) => +(q.kind === 'king') - +(p.kind === 'king'))[0]; if (!u) { this.try('No hero to pray'); return } if (!this.try(w.mounts.whyNot(this.team))) return; this.do({ c: 'pray', id: u.id }); this.note(`${u.r.name} goes to the altar at the castle's door`, 30); this.sound.play('order', 0.5) }
   lookAt(us: Unit[]) { if (us.length) this.eye.go(us.reduce((s, u) => s + u.x, 0) / us.length, us.reduce((s, u) => s + u.y, 0) / us.length) }
 
   // ---------------------------------------------------------------- orders
-  order(x: number, y: number, attack: boolean, add: boolean, face?: number) {
-    const us = this.sel
+  order(x: number, y: number, attack: boolean, add: boolean, face?: number, walk = false, us = this.sel) {
     if (!us.length) return
-    this.do({ c: 'move', u: ids(us), x: r2(x), y: r2(y), ...(attack ? { a: 1 as const } : {}), ...(add ? { q: 1 as const } : {}), ...(face !== undefined ? { f: r2(face) } : {}) })
+    this.do({ c: 'move', u: ids(us), x: r2(x), y: r2(y), ...this.how(us, add), ...(attack ? { a: 1 as const } : {}), ...(walk ? { w: 1 as const } : {}), ...(face !== undefined ? { f: r2(face) } : {}) })
     this.ping(x, y, attack ? [0.95, 0.35, 0.22] : [0.45, 0.95, 0.5]); this.sound.play('order', 0.45)
     this.trace(us, x, y, attack)
   }
@@ -193,10 +229,10 @@ export class Game {
   stop() { if (this.ships.length) { this.do({ c: 'halt', s: ids(this.ships) }); this.sound.play('click', 0.5); return } if (this.sel.length) this.do({ c: 'stop', u: ids(this.sel) }); this.sound.play('click', 0.5) }
   startPlacing(kind: BuildingKind) { if (this.hero) return; this.mode = null; this.placing = { kind, yaw: this.placing?.yaw ?? 0, x: 0, y: 0, z: 0, why: null, again: false }; this.aim() }
   /** why it cannot be paid for or built, or null */
-  private short(gold: number, food: number): string | null { const R = this.realm; return !this.mine.some((u) => u.kind === 'builder') ? 'You need a Builder: train one at the castle' : R.gold < gold ? 'Not enough gold' : R.food < food ? 'Not enough food' : null }
+  private short(gold: number, food: number, b = false): string | null { const R = this.realm; return b && !this.mine.some((u) => u.kind === 'builder') ? 'You need a Builder: train one at the castle' : R.gold < gold ? 'Not enough gold' : R.food < food ? 'Not enough food' : null }
   claim(i: number) {
     const L = BUILDINGS.mine.levels[0]
-    if (!this.try(this.world.buildings.some((b) => b.mine === i) ? 'This mine is taken' : this.short(L.gold, L.food))) return
+    if (!this.try(this.world.buildings.some((b) => b.mine === i) ? 'This mine is taken' : this.short(L.gold, L.food, true))) return
     this.do({ c: 'claim', i, u: ids(this.sel.filter((u) => u.kind === 'builder')) }); this.sound.play('place', 0.7)
   }
   upgrade(b: Building) { if (this.try(this.world.canUpgrade(b))) { this.do({ c: 'upgrade', b: b.id }); this.sound.play('click', 0.6) } }
@@ -205,35 +241,77 @@ export class Game {
   demolish(b: Building) { if (b.kind !== 'castle' && b.team === this.team) this.do({ c: 'demolish', b: b.id }) }
 
   /** a right click, or a click in an order mode */
-  private act(e: { x: number; y: number }, attack: boolean, add: boolean) {
+  private act(e: { x: number; y: number }, attack: boolean, o: How = {}) {
     const g = this.ground(e.x, e.y)
     const hit = this.under(e.x, e.y)
     if (this.ships.length) {
       const guns = this.ships.filter((s) => s.kind === 'galleon')
       if (hit && hit.team !== this.team) { if (!guns.length) { this.try('Only a Galleon has guns'); return } this.do({ c: 'broadside', s: ids(guns), id: hit.id }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
-      if (g) this.sail(g.x, g.y, add)
+      if (g) this.sail(g.x, g.y, !!o.add)
       return
     }
-    if (hit && 'plan' in hit && this.sel.length) {
-      const us = hit.team === this.team ? this.sel : this.sel.filter((u) => !u.r.ranged && !u.r.siege && u.kind !== 'builder' && u.kind !== 'spy')
-      if (hit.team === this.team) { if (!hit.landed) { this.try('The ship must be landed first: its gangplank is not out'); return } this.do({ c: 'board', u: ids(us), s: hit.id }) } else {
-        // (blades storm her by the gangplank; the rest shoot, and all of them do while she is afloat)
-        const rest = hit.landed ? this.sel.filter((u) => !us.includes(u)) : this.sel
-        if (hit.landed && us.length) this.do({ c: 'storm', u: ids(us), s: hit.id })
-        if (rest.length) this.do({ c: 'attack', u: ids(rest), id: hit.id, ...(add ? { q: 1 as const } : {}) })
-      }
-      const p = hit.planks[0] ?? hit
-      this.ping(p.x, p.y, hit.team === this.team ? [0.55, 0.8, 1] : [1, 0.3, 0.2]); this.sound.play('order', 0.45); this.trace(us.length ? us : this.sel, p.x, p.y, hit.team !== this.team); return
+    if (this.sel.length) { if (attack && !(hit && hit.team !== this.team)) { if (g) this.order(g.x, g.y, true, !!o.add) } else this.send(this.sel, hit, g, this.mineUnder(e.x, e.y), o); return }
+    const b = this.bld
+    if (!b || b.team !== this.team || !g) return
+    const yard = !!BUILDINGS[b.kind].trains
+    if (this.world.canAim(b) && (!yard || o.spot)) {
+      if (hit === b) { if (b.aim) this.release(b); return }
+      if (hit && hit.team === this.team) { this.try(`The ${b.name} does not shoot at your own`); return }
+      const p = hit ? spotOf(hit) : g
+      this.do({ c: 'aim', b: b.id, x: r2(p.x), y: r2(p.y), ...(hit ? { id: hit.id } : {}) })
+      if (this.world.inAim(b, p.x, p.y)) { this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45) }
+      return
     }
-    if (this.sel.length) {
-      const builders = this.sel.filter((u) => u.kind === 'builder')
-      if (hit && 'level' in hit && hit.team === this.team && builders.length && (!hit.done || hit.hp < this.world.maxHp(hit))) { this.do({ c: 'build', u: ids(builders), id: hit.id, ...(add ? { q: 1 as const } : {}) }); this.ping(hit.cx, hit.cy, [0.95, 0.75, 0.3]); this.sound.play('order', 0.45); return }
-      if (hit && hit.team !== this.team) { this.do({ c: 'attack', u: ids(this.sel), id: hit.id, ...(add ? { q: 1 as const } : {}) }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); this.trace(this.sel, p.x, p.y, true); return }
-      const m = this.mineUnder(e.x, e.y)
-      if (m >= 0 && builders.length) { this.claim(m); return }
-      if (g) this.order(g.x, g.y, attack, add)
-    } else if (this.bld && this.bld.team === this.team && BUILDINGS[this.bld.kind].trains && g) { this.do({ c: 'rally', b: this.bld.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45) }
+    if (!yard) return
+    if (hit === b) { if (b.rally) { this.do({ c: 'unrally', b: b.id }); this.note('No rally point: its recruits wait in its yard', 26); this.sound.play('click', 0.5) } return }
+    this.do({ c: 'rally', b: b.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45)
   }
+  release(b: Building) { this.do({ c: 'aim', b: b.id }); this.note(`The ${b.name} shoots by itself again`, 26); this.sound.play('click', 0.5) }
+  /** what these do about the thing or the ground that was clicked, after the original's OrderOn */
+  private send(us: Unit[], hit: Under | null, g: { x: number; y: number } | null, mine: number, o: How) {
+    const w = this.world, q = o.add ? { q: 1 as const } : {}, tell = (x: number, y: number, c: [number, number, number], who = us, foe = false) => { this.ping(x, y, c); this.sound.play('order', 0.45); if (who.length) this.trace(who, x, y, foe) }
+    if (o.spot) {
+      const bows = us.filter((u) => u.r.ranged && u.kind !== 'spy')
+      if (!bows.length) { this.try('Attack ground: only archers and catapults shoot at the ground'); return }
+      if (hit && 'r' in hit && hit.team !== this.team) { this.do({ c: 'attack', u: ids(bows), id: hit.id, ...this.how(bows) }); tell(hit.x, hit.y, [1, 0.3, 0.2], bows, true); return }
+      if (hit && hit.team === this.team) { this.try('Attack ground: not at your own'); return }
+      const p = hit ? spotOf(hit) : g
+      if (p) { this.do({ c: 'ground', u: ids(bows), x: r2(p.x), y: r2(p.y) }); tell(p.x, p.y, [1, 0.55, 0.2], bows, true) }
+      return
+    }
+    if (hit && 'r' in hit && hit.r.mount && !hit.under && (hit.team === this.team || hit.kind === 'horse')) {
+      if (!us.some((u) => w.mounts.canRide(u, hit.kind === 'horse'))) { this.try(hit.kind === 'lion' ? 'Only a hero rides the Lion of Judah' : 'None of them can ride'); return }
+      this.do({ c: 'mount', u: ids(us), id: hit.id }); tell(hit.x, hit.y, [0.95, 0.8, 0.35]); return
+    }
+    if (hit && 'plan' in hit) {
+      const men = hit.team === this.team ? us : us.filter((u) => !u.r.ranged && !u.r.siege && u.kind !== 'builder' && u.kind !== 'spy'), p = hit.planks[0] ?? hit
+      if (hit.team === this.team) { if (!hit.landed) { this.try('The ship must be landed first: its gangplank is not out'); return } this.do({ c: 'board', u: ids(men), s: hit.id }) } else {
+        // (blades storm her by the gangplank; the rest shoot, and all of them do while she is afloat)
+        const rest = hit.landed ? us.filter((u) => !men.includes(u)) : us
+        if (hit.landed && men.length) this.do({ c: 'storm', u: ids(men), s: hit.id })
+        if (rest.length) this.do({ c: 'attack', u: ids(rest), id: hit.id, ...q })
+      }
+      tell(p.x, p.y, hit.team === this.team ? [0.55, 0.8, 1] : [1, 0.3, 0.2], men.length ? men : us, hit.team !== this.team); return
+    }
+    if (hit && 'r' in hit && hit.team === this.team && (us.includes(hit) || (hit.kind !== 'king' && hit.kind !== 'builder'))) {
+      // one of their own: the others follow him
+      const rest = us.filter((u) => u !== hit)
+      if (rest.length) { this.do({ c: 'follow', u: ids(rest), id: hit.id, ...(this.shape(us) ? { s: this.shape(us) } : {}) }); tell(hit.x, hit.y, [0.45, 0.95, 0.5], []) }
+      return
+    }
+    if (hit && hit.team !== this.team) { const p = spotOf(hit); this.do({ c: 'attack', u: ids(us), id: hit.id, ...this.how(us, o.add) }); tell(p.x, p.y, [1, 0.3, 0.2], us, true); return }
+    let men = us
+    const b = us.filter((u) => u.kind === 'builder')
+    if (b.length) {
+      let work = false
+      if (hit && 'level' in hit && (!hit.done || hit.hp < w.maxHp(hit) || w.cornerCost(hit) || hit.corners.some((c) => c.paid))) { this.do({ c: 'build', u: ids(b), id: hit.id, ...q }); tell(hit.cx, hit.cy, [0.95, 0.75, 0.3], b); work = true } else if (mine >= 0) { this.claim(mine); work = true } else if (!hit && g) { const t = this.treeNear(g.x, g.y); if (t >= 0) { this.do({ c: 'fell', u: ids(b), i: t, ...q }); tell(w.trees[t * 3], w.trees[t * 3 + 1], [0.95, 0.75, 0.3], b); work = true } }
+      if (work) { men = us.filter((u) => u.kind !== 'builder'); if (!men.length) return }
+    }
+    if (hit && !o.add && men.some((u) => u.kind !== 'builder')) { const p = spotOf(hit); this.guard(men.filter((u) => u.kind !== 'builder'), hit.id, p.x, p.y); men = men.filter((u) => u.kind === 'builder') }
+    if (men.length && g) this.order(g.x, g.y, false, !!o.add, undefined, !!o.walk, men)
+  }
+  /** a standing tree at a click, for Builders to fell */
+  private treeNear(x: number, y: number) { const w = this.world, T = w.trees; let best = -1, bd = 1.1; for (let i = 0; i < T.length / 3; i++) { if (!w.treeUp[i]) continue; const d = Math.hypot(T[i * 3] - x, T[i * 3 + 1] - y); if (d < bd) { bd = d; best = i } } return best }
 
   // ---------------------------------------------------------------- what lies under the pointer
   private ndc(x: number, y: number): [number, number] { return [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2] }
@@ -242,8 +320,8 @@ export class Game {
     const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position
     let best: Unit | null = null, bd = 1e9
     for (const u of w.units) {
-      if (u.dead || (u.team !== this.team && !w.sees(this.team, u))) continue
-      const p = this.eye.project(u.x, u.y, u.z + (u.r.siege ? 1.2 : 0.9), W, H, this.v)
+      if (u.dead || u.under || (this.hero && u === this.view.self) || (u.team !== this.team && !w.sees(this.team, u))) continue
+      const p = this.eye.project(u.x, u.y, u.z + u.jump + (u.on ? 1.9 : u.r.siege ? 1.2 : 0.9), W, H, this.v)
       if (p.z > 1) continue
       const dist = Math.hypot(u.x - cp.x, u.z - cp.y, -u.y - cp.z)
       const s = (H * (u.r.siege ? 1.9 : 0.95)) / Math.max(0.1, dist), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
@@ -297,22 +375,26 @@ export class Game {
     on(cv, 'pointerdown', (e: PointerEvent) => {
       if (this.paused) return
       this.mouse = { x: e.clientX, y: e.clientY, in: true }
-      if (this.hero) { if (document.pointerLockElement !== cv) void Promise.resolve(cv.requestPointerLock()).catch(() => {}); else if (e.button === 0) this.keys.add('hit'); return }
+      if (this.hero) { if (document.pointerLockElement !== cv) void Promise.resolve(cv.requestPointerLock()).catch(() => {}); else this.heroPress(e); return }
       cv.setPointerCapture(e.pointerId)
-      if (e.button === 1 || (e.button === 2 && e.altKey)) { this.pan = { x: e.clientX, y: e.clientY, turn: e.button === 2 || !e.shiftKey }; e.preventDefault(); return }
+      if (e.button === 1) { this.pan = { x: e.clientX, y: e.clientY, turn: !e.shiftKey }; e.preventDefault(); return }
       if (e.button === 2) {
         if (this.placing) { this.placing = null; return }
-        if (this.mode) { this.mode = null; return }
+        if (this.mode) { this.mode = null; this.draft = []; return }
         const g = this.ground(e.clientX, e.clientY); if (g) this.drag = { x: e.clientX, y: e.clientY, gx: g.x, gy: g.y }
         return
       }
       if (e.button !== 0) return
       if (this.placing) { this.lay(e.shiftKey); return }
+      // (Ctrl and a click: a right click, for one-button mice)
+      if (e.ctrlKey && !this.mode && (this.sel.length || this.ships.length)) { this.act({ x: e.clientX, y: e.clientY }, false, { add: e.shiftKey, walk: e.altKey }); return }
       if (this.mode) {
         const g = this.ground(e.clientX, e.clientY)
+        if (this.mode === 'guard') { const t = this.under(e.clientX, e.clientY); if (t && t.team === this.team && !('plan' in t)) { const p = spotOf(t); this.guard(this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount), t.id, p.x, p.y); this.mode = null } else this.try('Guard: click one of your buildings or units'); return }
         if (this.mode === 'unload') { const s = this.ships[0]; if (g && s) { this.do({ c: 'unload', s: s.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45) } this.mode = null; return }
         if (g && this.mode === 'patrol' && this.ships.length) { this.do({ c: 'cruise', s: ids(this.ships), x: r2(g.x), y: r2(g.y), ...(e.shiftKey || this.legs++ ? { q: 1 as const } : {}) }); this.ping(g.x, g.y, [0.72, 0.5, 1]); this.sound.play('order', 0.45); return }
-        if (g && this.mode === 'patrol') { this.do({ c: 'patrol', u: ids(this.sel), x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.45, 0.7, 1]); this.sound.play('order', 0.45) } else this.act({ x: e.clientX, y: e.clientY }, this.mode === 'attack', e.shiftKey)
+        if (this.mode === 'patrol') { if (g && this.draft.length < 20) { this.draft.push([r2(g.x), r2(g.y)]); this.ping(g.x, g.y, [0.72, 0.5, 1]); this.sound.play('click', 0.4) } return }
+        this.act({ x: e.clientX, y: e.clientY }, this.mode === 'attack', { add: e.shiftKey })
         if (!e.shiftKey) this.mode = null
         return
       }
@@ -326,12 +408,13 @@ export class Game {
     on(document, 'pointerleave', () => { this.mouse.in = false })
     on(window, 'pointerup', (e: PointerEvent) => {
       if (e.button === 0) this.keys.delete('hit')
+      if (e.button === 2) this.keys.delete('alt')
       if (e.button === 1 || (this.pan && e.button === 2)) { this.pan = null; return }
       if (e.button === 2 && this.drag) {
         const d = this.drag; this.drag = null
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 26 && this.sel.length) { const g = this.ground(e.clientX, e.clientY); if (g) this.order(d.gx, d.gy, e.ctrlKey, e.shiftKey, Math.atan2(g.y - d.gy, g.x - d.gx)) } else this.act({ x: e.clientX, y: e.clientY }, e.ctrlKey, e.shiftKey)
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 26 && this.sel.length) { const g = this.ground(e.clientX, e.clientY); if (g) this.order(d.gx, d.gy, false, e.shiftKey, Math.atan2(g.y - d.gy, g.x - d.gx), e.altKey) } else this.act({ x: e.clientX, y: e.clientY }, false, { add: e.shiftKey, spot: e.ctrlKey, walk: e.altKey })
       }
-      if (e.button === 0 && this.box) { const b = this.box; this.box = null; if (Math.hypot(e.clientX - b.x, e.clientY - b.y) > 6) this.boxed(b, { x: e.clientX, y: e.clientY }, e.shiftKey); else this.clicked(e.clientX, e.clientY, e.shiftKey, e.ctrlKey) }
+      if (e.button === 0 && this.box) { const b = this.box; this.box = null; if (Math.hypot(e.clientX - b.x, e.clientY - b.y) > 6) this.boxed(b, { x: e.clientX, y: e.clientY }, e.shiftKey); else this.clicked(e.clientX, e.clientY, e.shiftKey, e.altKey) }
     })
     on(cv, 'wheel', (e: WheelEvent) => {
       e.preventDefault()
@@ -349,8 +432,8 @@ export class Game {
       if (f < 1 && was && d0 > Eye.MIN * 1.05) { const t = this.eye.target; this.eye.go(t.x + (was.x - t.x) * (1 - f), t.y + (was.y - t.y) * (1 - f)) }
     }, { passive: false })
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e))
-    on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code) })
-    on(window, 'blur', () => { this.keys.clear(); this.box = this.drag = this.pan = null })
+    on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
+    on(window, 'blur', () => { this.keys.clear(); this.downAt.clear(); this.box = this.drag = this.pan = null })
   }
   unlisten() { for (const f of this.off) f(); this.off = []; if (document.pointerLockElement) document.exitPointerLock() }
 
@@ -384,9 +467,9 @@ export class Game {
   }
   private boxed(a: { x: number; y: number }, b: { x: number; y: number }, add: boolean) {
     const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y), W = innerWidth, H = innerHeight
-    const us = this.mine.filter((u) => { if (u.rider) return false; const p = this.eye.project(u.x, u.y, u.z + 0.9, W, H, this.v); return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 })
+    const us = this.mine.filter((u) => { if (u.rider || u.under) return false; const p = this.eye.project(u.x, u.y, u.z + 0.9, W, H, this.v); return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 })
     // (builders are left at their work when fighters are in the box)
-    const f = us.filter((u) => u.kind !== 'builder')
+    const f = us.filter((u) => u.kind !== 'builder' && !u.r.mount)
     if (!us.length) { const ss = this.myShips.filter((s) => { const p = this.eye.project(s.x, s.y, 2, W, H, this.v); return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 }); if (ss.length) { this.chooseShips(ss, add); return } }
     this.choose(f.length ? f : us, add)
   }
@@ -410,36 +493,113 @@ export class Game {
   key(e: KeyboardEvent) {
     if (this.paused || (e.target as HTMLElement)?.tagName === 'INPUT') return
     const c = e.code
-    if (['Tab', 'Space', 'F1'].includes(c) || (e.ctrlKey && /Digit|KeyA/.test(c))) e.preventDefault()
-    if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode) this.mode = null; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port) this.chooseBuilding(null); else this.onPause(); return }
+    if (['Tab', 'Space', 'F1', 'F6', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
+    if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode) { this.mode = null; this.draft = [] } else if (this.cmd) this.cmd = false; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port)) this.chooseBuilding(null); else this.onPause(); return }
     if (e.repeat) return
-    this.keys.add(c)
+    this.keys.add(c); this.downAt.set(c, performance.now())
     if (c === 'Tab') { this.heroMode(!this.hero); return }
-    if (c === 'KeyV') { this.firstPerson(!this.first); return }
-    if (this.hero) { if (c === 'Space') { const k = this.lead; if (k?.ctrl) this.do({ c: 'jump', id: k.id }) } if (c === 'Digit1') this.command('follow'); if (c === 'Digit2') this.command('charge'); if (c === 'Digit3') this.command('hold'); return }
+    if (c === 'Enter' || c === 'NumpadEnter') { if (this.mode === 'patrol' && this.sel.length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
+    if (this.hero) { this.heroKey(e); return }
     const d = /^Digit([1-6])$/.exec(c)
     if (d) {
-      if (this.buildOpen && !e.ctrlKey && !e.shiftKey) { this.onBuildKey(+d[1]); return }
-      this.group(+d[1], e.ctrlKey, e.shiftKey); return
+      const make = e.ctrlKey || e.altKey || e.shiftKey
+      if (this.buildOpen && !make) { this.onBuildKey(+d[1]); return }
+      this.group(+d[1], make, false); return
     }
-    if (e.ctrlKey) { if (c === 'KeyA') this.choose(this.mine.filter((u) => u.kind !== 'builder' && u.kind !== 'spy')); return }
+    if (e.ctrlKey) { if (c === 'KeyA') this.choose(this.mine.filter((u) => u.kind !== 'builder' && u.kind !== 'spy' && !u.r.mount)); return }
     switch (c) {
       case 'KeyB': this.buildOpen = !this.buildOpen; this.sound.play('click', 0.4); break
-      case 'KeyF': if (this.sel.length) this.mode = this.mode === 'attack' ? null : 'attack'; break
+      case 'KeyF': this.formation(); break
+      case 'KeyM': if (this.sel.length) this.pace(); break
+      case 'KeyO': this.roam(); break
       case 'KeyP': this.patrolMode(); break
+      case 'KeyV': if (this.sel.length && !(this.sel.length === 1 && this.sel[0].r.hero)) this.guardMode(); else this.firstPerson(true); break
       case 'KeyL': if (this.ships[0]?.team === this.team) this.unload(this.ships[0]); break
       case 'KeyX': this.stop(); break
       case 'KeyG': this.stance(); break
+      case 'KeyU': { const b = this.bld ?? this.realm.castle; if (b?.team === this.team) this.upgrade(b); break }
+      case 'KeyK': this.dismiss(); break
       case 'KeyT': if (this.placing) { this.placing.yaw += (e.shiftKey ? -1 : 1) * (Math.PI / 4); this.aim() } break
       case 'KeyC': if (this.realm.castle) { this.chooseBuilding(this.realm.castle); this.eye.go(this.realm.castle.cx, this.realm.castle.cy) } break
-      case 'KeyH': { const i = this.mine.filter((u) => u.kind === 'builder').sort((a, b) => +(a.order.t !== 'idle') - +(b.order.t !== 'idle'))[0]; if (i) { this.choose([i]); this.lookAt([i]) } break }
-      case 'KeyK': if (this.king) { this.choose([this.king]); this.lookAt([this.king]) } break
+      case 'KeyH': { const i = this.mine.filter((u) => u.kind === 'builder').sort((p, q) => +(p.order.t !== 'idle') - +(q.order.t !== 'idle'))[0]; if (i) { this.choose([i]); this.lookAt([i]) } break }
+      case 'KeyZ': if (this.riders().length) this.dismount(); else { const l = this.lion; if (l) { this.choose([this.world.unit(l.under) ?? l]); this.lookAt([l]) } } break
       case 'KeyN': this.eye.north(); break
-      case 'Space': if (this.lastAlert) this.eye.go(this.lastAlert.x, this.lastAlert.y); break
-      case 'Delete': if (this.bld) this.demolish(this.bld); break
+      case 'KeyJ': if (this.lastAlert) this.eye.go(this.lastAlert.x, this.lastAlert.y); break
+      case 'Space': case 'Home': if (this.sel.length) this.lookAt(this.sel); else if (this.ships.length) this.eye.go(this.ships.reduce((n, q) => n + q.x, 0) / this.ships.length, this.ships.reduce((n, q) => n + q.y, 0) / this.ships.length); else if (this.bld) this.eye.go(this.bld.cx, this.bld.cy); else if (this.realm.castle) this.eye.go(this.realm.castle.cx, this.realm.castle.cy); break
+      case 'Delete': if (this.bld) this.demolish(this.bld); else { const p = this.platoonOf(this.sel); if (p) this.disband(p) } break
     }
   }
-  patrolMode() { if (!this.sel.length && this.ships[0]?.team !== this.team) return; this.mode = this.mode === 'patrol' ? null : 'patrol'; this.legs = 0 }
+  /** A and S move the view while they are held; a tap of them is an order */
+  private tapped(c: string) {
+    if (!this.sel.length && this.ships[0]?.team !== this.team && !(c === 'KeyS' && this.bld?.aim)) return
+    if (c === 'KeyA') this.mode = this.mode === 'attack' ? null : 'attack'
+    if (c === 'KeyS') { if (this.bld?.aim && !this.sel.length) this.release(this.bld); else this.stop() }
+  }
+  private held(c: string) { return this.keys.has(c) && (!(this.sel.length || this.ships.length) || performance.now() - (this.downAt.get(c) ?? 0) > 200) }
+
+  // ---------------------------------------------------------------- his keys and his hands
+  private heroKey(e: KeyboardEvent) {
+    const c = e.code, k = this.lead, w = this.world, d = /^Digit([1-6])$/.exec(c)
+    if (!k) return
+    if (d) { this.group(+d[1], e.ctrlKey || e.altKey, false); if (!this.sel.length) this.note(`No platoon ${d[1]}`, 26); return }
+    switch (c) {
+      case 'KeyV': this.firstPerson(!this.first); break
+      case 'Space': if (k.ctrl) this.do({ c: 'jump', id: k.id }); break
+      case 'KeyF': if (!k.r.ranged) { this.sheathed = !this.sheathed; this.drawnByHand = !this.sheathed; this.sound.play('swing', 0.25, 1.3) } break
+      case 'KeyR': if (k.r.hero) { this.cmd = !this.cmd; this.sound.play('click', 0.5) } else this.try('Only King David and Jonathan command troops'); break
+      case 'KeyC': this.followMe(k); break
+      case 'KeyP': if (this.cmd) { this.mode = this.mode === 'patrol' ? null : 'patrol'; this.draft = [] } break
+      case 'KeyZ': if (k.on) { if (!w.mounts.flying(k)) this.do({ c: 'dismount', u: [k.id] }) } else this.do({ c: 'ride', id: k.id, s: 0 }); break
+      // (on the ground Shift gets him up and down; in the air it is the lion's dive)
+      case 'ShiftLeft': case 'ShiftRight': if (k.on ? !w.mounts.flying(k) : this.mountNear(k)) this.do(k.on ? { c: 'dismount', u: [k.id] } : { c: 'ride', id: k.id, s: 1 }); break
+    }
+  }
+  /** a mount beside him that he may take */
+  mountNear(k: Unit): Unit | null {
+    const w = this.world
+    if (k.on || k.rider || !w.mounts.canRide(k, true)) return null
+    let best: Unit | null = null, bd = MOUNT.near
+    for (const m of w.around(k.x, k.y, MOUNT.near)) { if (!m.r.mount || m.under || (m.kind === 'lion' && (!k.r.hero || m.team !== k.team))) continue; const q = Math.hypot(m.x - k.x, m.y - k.y); if (q < bd) { bd = q; best = m } }
+    return best
+  }
+  private followMe(k: Unit) {
+    if (!k.r.hero) { this.try('Only King David and Jonathan command troops'); return }
+    const now = this.world.command.followers(k.id), sel = this.sel.filter((u) => u !== k && !u.r.mount)
+    if (now.length && sel.every((u) => now.includes(u.id))) { this.do({ c: 'unfollow', id: k.id }); this.note(`${now.length} stop here`, 14); this.sound.play('order', 0.5); return }
+    const us = sel.length ? sel : k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon && u.kind !== 'king') : []
+    if (!us.length) { this.try('Follow me: select troops first (1-6, or R: command mode, and click one)'); return }
+    this.do({ c: 'follow', id: k.id, u: ids(us), ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.note(`${us.length} follow ${k.r.name}`, 26); this.sound.play('order', 0.6)
+  }
+  /** what lies under the crosshair */
+  private crossed() { const x = innerWidth / 2, y = innerHeight / 2; return { hit: this.under(x, y), g: this.eye.pick(0, 0), mine: this.mineUnder(x, y) } }
+  private heroPress(e: PointerEvent) {
+    const k = this.lead
+    if (!k) return
+    const add = e.shiftKey && !this.world.mounts.flying(k)
+    if (this.cmd && e.button === 0 && !e.ctrlKey) {
+      if (this.mode === 'patrol') { const g = this.eye.pick(0, 0); if (g) { this.draft.push([r2(g.x), r2(g.y)]); this.sound.play('click', 0.4) } return }
+      const { hit } = this.crossed(), now = performance.now()
+      if (hit && 'r' in hit && hit.team === this.team && !hit.r.mount) {
+        if (this.lastClick.kind === `#${hit.id}` && now - this.lastClick.t < 380) { this.play(hit); return }
+        this.lastClick = { t: now, kind: `#${hit.id}` }
+        this.choose([hit], add); this.sound.play('click', 0.35)
+      } else if (!add) this.choose([])
+      return
+    }
+    if (e.button === 0 && !e.ctrlKey) { this.keys.add('hit'); if (!k.r.ranged) { this.struckAt = performance.now(); this.sheathed = false } return }
+    if (e.button !== 2 && e.button !== 0) return
+    // the right button: an archer's draw, David's blow from the lion's back; else an order for the chosen
+    if (!this.cmd && (k.r.ranged || k.on && this.world.unit(k.on)?.fly)) { this.keys.add('alt'); return }
+    const { hit, g, mine } = this.crossed()
+    if (!this.cmd && hit && 'r' in hit && hit.r.mount && this.mountNear(k) === hit) { this.do({ c: 'ride', id: k.id, s: 0 }); return }
+    if (!k.r.hero) { this.try('Only King David and Jonathan command troops'); return }
+    const us = this.sel.filter((u) => u !== k), men = us.length ? us : k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon) : []
+    if (!men.length) { if (this.cmd) this.try('Select troops first: 1-6, or click one'); return }
+    this.send(men, hit, g, mine, { add, spot: this.cmd && e.ctrlKey, walk: e.altKey })
+  }
+  /** takes one of his own in hand */
+  play(u: Unit) { if (u.r.siege || (u.r.mount && u.kind !== 'lion')) { this.try(`The ${u.r.name} cannot be played`); return } if (this.hero) { const was = this.lead; if (was?.ctrl) this.do({ c: 'free', u: [was.id] }); this.hero = false } this.sel = [u]; this.heroMode(true) }
+  patrolMode() { if (!this.sel.length && this.ships[0]?.team !== this.team) return; this.mode = this.mode === 'patrol' ? null : 'patrol'; this.legs = 0; this.draft = [] }
   onBuildKey: (n: number) => void = () => {}
 
   // ---------------------------------------------------------------- the king himself
@@ -453,33 +613,29 @@ export class Game {
     } else if (this.from && !stay) { const b = this.from; this.heroMode(false); this.eye.go(b.x, b.y, true, b.dist); this.eye.face(b.yaw) } else { this.first = false; this.from = null; this.eye.through(false) }
   }
   heroMode(on: boolean) {
-    if (on) this.wish = this.sel.find((u) => u.r.hero)?.id ?? 0
+    if (on) this.wish = (this.sel.length === 1 && !this.sel[0].r.siege ? this.sel[0] : this.sel.find((u) => u.r.hero))?.id ?? 0
     const k = this.lead
     if (on && !k) { this.note(this.king ? 'Another player leads him' : 'King David has fallen: he will rise again', 30, true); return }
-    this.hero = on; this.first = false; this.from = null; this.led = on && k ? k.id : 0; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''
-    if (on && k) { this.eye.enter(true, k.yaw); this.steerHero(k); this.lock() } else {
+    this.hero = on; this.first = false; this.from = null; this.led = on && k ? k.id : 0; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''; this.cmd = false; this.sheathed = true; this.draft = []; if (on) this.sel = this.sel.filter((u) => u !== k)
+    if (on && k) {
+      this.eye.enter(true, k.yaw); this.steerHero(k); this.lock()
+      // the platoon he leads falls in behind him by itself; those at work, on guard or in a fight stay at it
+      const C = this.world.command, us = k.r.hero && k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon && u.kind !== 'king' && u.order.t === 'idle' && !u.rider && !u.r.mount && !u.praying && !u.aimAt && !C.tied(u) && !C.patrolOf(u) && !C.roaming(u) && !this.world.mark(u.target)) : []
+      if (us.length) { this.do({ c: 'follow', id: k.id, u: ids(us), ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.behind = k.id }
+    } else {
+      if (this.behind) { this.do({ c: 'unfollow', id: this.behind }); this.behind = 0 }
       if (k?.ctrl) this.do({ c: 'free', u: [k.id] })
       this.wish = 0
       this.eye.enter(false); this.eye.go(this.eye.x, this.eye.y, true, 52); if (document.pointerLockElement) document.exitPointerLock()
     }
   }
   lock() { void Promise.resolve(document.querySelector<HTMLCanvasElement>('#view')?.requestPointerLock()).catch(() => {}) }
-  command(c: 'follow' | 'charge' | 'hold') {
-    const k = this.lead
-    if (!k) return
-    const us = this.world.around(k.x, k.y, 45, this.team).filter((u) => !u.r.hero && u.kind !== 'builder' && u.kind !== 'spy')
-    if (!us.length) { this.note('No troops near enough to hear', 22); return }
-    this.sound.play('order', 0.6)
-    if (c === 'follow') { this.do({ c: 'follow', id: k.id, u: ids(us) }); this.note(`${us.length} follow ${k.r.name}`, 26) }
-    if (c === 'charge') { const a = this.eye.hyaw, g = this.eye.pick(0, 0), d = Math.max(14, g ? Math.min(60, Math.hypot(g.x - k.x, g.y - k.y)) : 40); this.do({ c: 'move', u: ids(us), x: r2(k.x + Math.cos(a) * d), y: r2(k.y + Math.sin(a) * d), a: 1 }); this.note('Charge!', 16) }
-    if (c === 'hold') { this.do({ c: 'stop', u: ids(us) }); this.do({ c: 'stance', u: ids(us), s: 'defensive' }); this.note('Hold here', 14) }
-  }
   /** metres to the ground under the crosshair, for an arrow at nobody */
   private aimed(k: Unit) { const g = this.eye.pick(0, 0); return g ? Math.round(Math.min(99, Math.hypot(g.x - k.x, g.y - k.y))) : 99 }
   /** what the keys ask of the hero, told only when it changes */
   private steerHero(k: Unit) {
-    const q = this.keys, f = +q.has('KeyW') + +q.has('ArrowUp') - +q.has('KeyS') - +q.has('ArrowDown'), r = +q.has('KeyD') + +q.has('ArrowRight') - +q.has('KeyA') - +q.has('ArrowLeft'), a = Math.round(this.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
-    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: q.has('ShiftLeft') || q.has('ShiftRight') ? 1 : 0, h: q.has('hit') ? 1 : 0, a, ...(k.r.ranged && q.has('hit') ? { d: this.aimed(k) } : {}) }, t = JSON.stringify(m)
+    const q = this.keys, shift = q.has('ShiftLeft') || q.has('ShiftRight'), f = +q.has('KeyW') + +q.has('ArrowUp') - +q.has('KeyS') - +q.has('ArrowDown'), r = +q.has('KeyD') + +q.has('ArrowRight') - +q.has('KeyA') - +q.has('ArrowLeft'), a = Math.round(this.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
+    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift ? 1 : 0, h: q.has('hit') && k.kind !== 'spy' ? 1 : 0, a, ...(k.kind === 'spy' && q.has('hit') ? { g: 1 as const } : {}), ...(q.has('alt') ? { b: 1 as const } : {}), ...(k.r.ranged && q.has('alt') ? { d: this.aimed(k) } : {}), ...(k.on || k.fly ? { k: +q.has('Space') + 2 * +shift } : {}) }, t = JSON.stringify(m)
     if (t !== this.sent) { this.sent = t; this.do(m) }
   }
 
@@ -490,7 +646,7 @@ export class Game {
     for (const { player, cmds } of g) { const p = this.setup.players.find((x) => x.id === player); if (p) for (const c of cmds) this.orders.apply(p.side, player, c) }
     this.orders.step(); w.step(); for (const a of this.ais) a.step(DT)
     if (this.link.online && w.tick % 100 === 0) this.link.check(w.tick, sum(w))
-    if (heard) this.hear()
+    if (heard) this.hear(); if (this.hero && this.keys.has('hit')) this.struckAt = performance.now()
   }
   private get w() { return this.world }
   frame(dt: number) {
@@ -510,12 +666,17 @@ export class Game {
     this.sel = this.sel.filter((u) => !u.rider)
     if (this.ships.length) this.ships = this.ships.filter((s) => !s.dead && (s.team === this.team || (this.ships.length === 1 && w.spots1(this.team, s.x, s.y))))
     if (this.mode === 'unload' && !(this.ships[0]?.landed && w.fleet.aboard(this.ships[0]).length)) this.mode = null
-    if (this.mode === 'patrol' && !this.sel.length && !this.ships.length) this.mode = null
+    if ((this.mode === 'patrol' || this.mode === 'guard') && !this.sel.length && !this.ships.length) this.mode = null
     if (this.mineAt >= 0) { const b = w.buildings.find((q) => q.mine === this.mineAt); if (b) { this.mineAt = -1; if (b.team === this.team) this.bld = b } }
     const k = this.acc / DT, king = this.hero ? this.lead : null
     this.eye.lens = this.set.lens === 'medium' ? 56 : 70; this.eye.running = !!king && king.jump <= 0 && Math.hypot(king.vx, king.vy) > (king.r.walk + king.r.run) / 2
     this.eye.blocked = king && !this.first ? this.view.scenery.cameraObstacles(w, king.x, king.y) : undefined
-    this.eye.update(dt, innerWidth / innerHeight, king ? { x: king.px + (king.x - king.px) * k, y: king.py + (king.y - king.py) * k, z: king.pz + (king.z - king.pz) * k, jump: king.jump + (king.rider ? this.view.ships.lift(w, king) : 0) } : null)
+    // his blade goes back into its sheath a while after the last blow
+    if (this.hero && !this.sheathed && !this.keys.has('hit') && performance.now() - this.struckAt > 4000 && !this.drawnByHand) this.sheathed = true
+    this.view.hand.sheathed = this.sheathed
+    const glass = king?.kind === 'spy' && this.keys.has('hit') && !this.cmd; this.eye.glass += Math.sign(+!!glass - this.eye.glass) * Math.min(Math.abs(+!!glass - this.eye.glass), dt * 4.5)
+    if (this.hero && this.eye.glass > 0.5 && !this.first) { this.first = this.peeping = true; this.eye.through(true) } else if (this.peeping && this.eye.glass < 0.5) { this.peeping = false; if (this.first) { this.first = false; this.eye.through(false) } }
+    this.eye.update(dt, innerWidth / innerHeight, king ? this.whose(king, k) : null)
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
     const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw
@@ -527,9 +688,19 @@ export class Game {
     this.paint(k, dt)
     if (this.view.frames % 20 === 0) this.voices()
   }
+  private behind = 0; private peeping = false; private drawnByHand = false
+  /** where his eyes are and how far back the camera hangs: on foot, in the saddle, in the air, aboard */
+  private whose(u: Unit, k: number): Who {
+    const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
+    if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: -0.115 * B.pressed(u.id) }
+    if (!u.on) return { ...at, jump: u.jump + (u.rider ? this.view.ships.lift(w, u) : 0) }
+    const s = B.seat(u.on), m = w.unit(u.on), lion = m?.kind === 'lion', c = Math.cos(u.yaw), n = Math.sin(u.yaw)
+    if (s) { at.x += s.x * c + s.y * n; at.y += s.x * n - s.y * c }
+    return { ...at, jump: u.jump, up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion ? -0.115 * B.pressed(u.on) : 0 }
+  }
   private steer(dt: number) {
     const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') ? 1.8 : 1)
-    let x = +q.has('KeyD') + +q.has('ArrowRight') - +q.has('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +q.has('KeyS') - +q.has('ArrowDown')
+    let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown')
     if (this.set.edge && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
     if (x || y) { const l = Math.hypot(x, y); this.eye.pan((x / l) * v, (y / l) * v) }
     if (q.has('KeyQ')) this.eye.turn(1.7 * dt)
@@ -556,12 +727,13 @@ export class Game {
         case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 1); fx.collapse(e.x, e.z, -e.y, 7) } break
         case 'hammer': S.at('hammer', e.x, e.y, 0.4); break
         case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); break
+        case 'removedTree': changed = true; break
         case 'placed': changed = true; { const q = this.wanted; if (q && e.team === this.team && e.b.kind === q.kind && Math.hypot(e.b.x - q.x, e.b.y - q.y) < 0.6) { this.wanted = null; if (!this.sel.length) this.bld = e.b } } break
         case 'removed': changed = true; if (see(e.b.cx, e.b.cy)) fx.fall(e.b); break
         case 'built': changed = true; if (e.team === this.team) { this.note(`${e.b.name} finished`, 19, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
         case 'levelled': if (e.team === this.team) { this.note(`${e.b.name} is now level ${e.b.level}`, 29, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
         case 'lostBuilding': if (e.team === this.team) this.note(`Your ${e.b.name} is lost!`, 18, true, { x: e.b.cx, y: e.b.cy }); else this.note(`Enemy ${e.b.name} destroyed`, 16, false, { x: e.b.cx, y: e.b.cy }); break
-        case 'trained': if (e.team === this.team) { S.play('ready', 0.35); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult') this.note(`${TROOPS[e.kind].name} is ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
+        case 'trained': if (e.team === this.team) { S.play('ready', 0.35); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult' || e.kind === 'horse') this.note(`${TROOPS[e.kind].name} is ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
         case 'attacked': if (e.team === this.team) { this.note(e.what, 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6); this.ping(e.x, e.y, [1, 0.25, 0.15]) } break
         case 'fallen': if (e.team === this.team) this.note(`${TROOPS[e.kind].name} has fallen! He will rise at the castle in ${RULES.respawn} s`, 18, true); else this.note(`The enemy's ${e.kind === 'king' ? 'king' : 'Jonathan'} has fallen`, 16); break
         case 'risen': if (e.team === this.team) { this.note(`${TROOPS[e.kind].name} has returned to the castle`, 30); S.play('ready', 0.6) } break
@@ -573,6 +745,7 @@ export class Game {
         case 'launched': if (e.team === this.team) { S.play('built', 0.7); this.lastAlert = { x: e.x, y: e.y } } fx.splash(e.x, 0, -e.y, 1.6); break
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break
         case 'captured': if (see(e.x, e.y)) S.at('ready', e.x, e.y, 0.8); break
+        case 'beast': this.beast(e, see(e.x, e.y)); break
         case 'wave': if (e.team !== this.team && w.time > 20) this.note('An enemy army is on the march', 20, true); break
         case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.team; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.9); setTimeout(() => this.onOver(won), 2600) } break
       }
@@ -581,6 +754,26 @@ export class Game {
     if (changed) this.view.changed(w)
     // feet
     if (w.tick % 7 === 0 && this.eye.span < 80) { const f = this.eye.focus; let n = 0, m = 0; for (const u of w.around(f.x, -f.z, this.eye.span * 0.7)) { if (Math.hypot(u.vx, u.vy) < 1.5) continue; m++; if (n < 2 && (u.id + w.tick) % 5 === 0) { n++; S.at('step', u.x, u.y, 0.16) } if (u.running && Math.random() < 0.12) this.view.fx.dust(u.x, u.z + 0.05, -u.y, 1, 0.34, [0.6, 0.55, 0.4], 0.2, 0.2) } this.marching = m }
+  }
+  /** the lion's voice, wings and paws, and the saddle's */
+  private beast(e: Extract<Event, { e: 'beast' }>, seen: boolean) {
+    const S = this.sound, own = e.team === this.team, fx = this.view.fx
+    if (e.what === 'land') {
+      this.view.beasts.landed(e.id, e.drop ?? 0)
+      if (!seen) return
+      const v = Math.min(1, Math.sqrt(((e.drop ?? 0) * 100) / 2400))
+      S.at('thud', e.x, e.y, 0.2 + 0.68 * v, 1.09 - 0.25 * v); if ((e.drop ?? 0) > 1.1) S.at('sand', e.x, e.y, 0.14 + 0.67 * v)
+      fx.dust(e.x, e.z + 0.1, -e.y, Math.round(2 + 8 * v), 0.5 + 0.6 * v, [0.62, 0.55, 0.4], 0.5, 1.6)
+      if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 6) this.eye.shake = Math.max(this.eye.shake, 0.55 * v)
+      return
+    }
+    if (e.what === 'ready') { if (own) { S.play('summon', 0.65); this.ping(e.x, e.y, [1, 0.8, 0.35]) } return }
+    if (e.what === 'death') { if (seen || own) S.at('lionDeath', e.x, e.y, 0.76); return }
+    if (e.what === 'mount' && own && this.hero && e.id === this.led) this.note(e.kind === 'lion' ? 'Lion of Judah   |   Space jumps, hold to flap. Shift dives, release to pull up. Left click pounces. Shift dismounts. Shift or Z remounts.' : 'Chestnut Horse   |   Space jumps. Shift dismounts. Shift or Z remounts.', 26)
+    else if (e.what === 'mount' && own && this.sel.length === 1 && this.sel[0].id === e.id) this.note(`${TROOPS[e.kind!].name}   |   Mounted. Press Z to dismount.`, 26)
+    if (!seen) return
+    const [n, v] = ({ mount: ['mount', 0.6], dismount: ['dismount', 0.55], pounce: ['growl', 0.42], flap: ['flap', 0.53], growl: ['growl', 0.28], growlB: ['growlB', 0.28], summon: ['summon', 0.65] } as const)[e.what]
+    S.at(n, e.x, e.y, v)
   }
   private voices() {
     const e = this.eye, m = this.world.map, x = e.focus.x, y = -e.focus.z, near = Math.min(1, 70 / e.span)
@@ -600,11 +793,20 @@ export class Game {
   private ground3d(dt: number) {
     const M = this.marks, w = this.world
     M.clear()
-    for (const u of this.sel) M.ring(u.x, u.y, u.z, u.r.r * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
+    for (const u of this.sel) M.ring(u.x, u.y, u.z + u.jump * 0, (u.on ? MOUNT.radius * 1.5 : u.r.r) * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
     if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) M.ring(this.hover.x, this.hover.y, this.hover.z, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
     for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) M.ring(t.x, t.y, t.z, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
+    // whom they guard, whom they follow, and the ground they shoot at
+    const wards = new Set<number>(), aims = new Set<string>()
+    for (const u of this.sel) {
+      const g = w.command.guarding(u) || w.command.following(u)
+      if (g && !wards.has(g)) { wards.add(g); const b = w.building(g), v = w.unit(g); if (b) M.ring(b.cx, b.cy, b.z, Math.max(BUILDINGS[b.kind].w[1], BUILDINGS[b.kind].d[1]) * 1.25, [0.45, 0.7, 1], 0.55, 1, 0.018); else if (v) M.ring(v.x, v.y, v.z, v.r.r * 2.2, [0.45, 0.7, 1], 0.7, 1) }
+      if (u.aimAt) { const k = `${Math.round(u.aimAt.x)},${Math.round(u.aimAt.y)}`; if (!aims.has(k)) { aims.add(k); M.ring(u.aimAt.x, u.aimAt.y, w.map.stand(u.aimAt.x, u.aimAt.y), u.r.siege ? 3.75 : 1.4, [1, 0.55, 0.2], 0.8, 1, 0.12) } }
+    }
+    if (this.bld?.aim && this.bld.team === this.team) M.ring(this.bld.aim.x, this.bld.aim.y, w.map.stand(this.bld.aim.x, this.bld.aim.y), this.bld.kind === 'cattower' ? 6 : 2, [1, 0.55, 0.2], 0.9, 1, 0.08)
+    if (this.hero) { const k = this.lead, m = k && this.mountNear(k); if (m) M.ring(m.x, m.y, m.z, MOUNT.radius * 2.2, [0.95, 0.8, 0.35], 0.8, 1) }
     // where each will stand, while a facing is drawn with the right button
-    if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const g = this.ground(this.mouse.x, this.mouse.y); if (g) for (const s of w.spots(this.sel, this.drag.gx, this.drag.gy, Math.atan2(g.y - this.drag.gy, g.x - this.drag.gx))) M.ring(s.x, s.y, w.map.stand(s.x, s.y), s.u.r.r * 1.3, [0.6, 1, 0.6], 0.8, 0, 0.3) } else if (this.path && this.path.t < 1.6) for (const u of this.sel) if (u.order.t === 'move' || u.order.t === 'amove') M.ring(u.order.x, u.order.y, w.map.stand(u.order.x, u.order.y), u.r.r * 1.1, this.path.attack ? [1, 0.42, 0.3] : [0.6, 1, 0.6], 0.7 * (1 - this.path.t / 1.6), 0, 0.25)
+    if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const g = this.ground(this.mouse.x, this.mouse.y); if (g) for (const s of w.spots(this.sel, this.drag.gx, this.drag.gy, Math.atan2(g.y - this.drag.gy, g.x - this.drag.gx), this.shape())) M.ring(s.x, s.y, w.map.stand(s.x, s.y), s.u.r.r * 1.3, [0.6, 1, 0.6], 0.8, 0, 0.3) } else if (this.path && this.path.t < 1.6) for (const u of this.sel) if (u.order.t === 'move' || u.order.t === 'amove') M.ring(u.order.x, u.order.y, w.map.stand(u.order.x, u.order.y), u.r.r * 1.1, this.path.attack ? [1, 0.42, 0.3] : [0.6, 1, 0.6], 0.7 * (1 - this.path.t / 1.6), 0, 0.25)
     for (let i = this.pings.length - 1; i >= 0; i--) { const p = this.pings[i]; p.t += dt / 0.6; if (p.t >= 1) { this.pings.splice(i, 1); continue } M.ring(p.x, p.y, w.map.stand(p.x, p.y), 0.5 + 1.9 * (1 - (1 - p.t) ** 2), p.c, 1 - p.t, 0, 0.2) }
     w.map.meta.mines.forEach((m, i) => { if (w.buildings.some((b) => b.mine === i)) return; const f = w.mineFront(m); if (w.explored[this.team][w.seeCell(f.x, f.y)] && (this.mineAt === i || this.hoverMine === i || this.sel.some((u) => u.kind === 'builder'))) M.ring(f.x, f.y, w.map.stand(f.x, f.y), 3.4, [1, 0.8, 0.3], this.mineAt === i ? 1 : 0.6, 1, 0.09) })
     // ships: a ring on the water round each chosen hull, the foe's red
@@ -634,26 +836,54 @@ export class Game {
       }
     }
     const loop = (cx: number, cy: number, R: number, c: string) => { g.strokeStyle = c; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath(); let on = false; for (let i = 0; i <= 72; i++) { const a = (i / 72) * 6.2832, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true } g.stroke(); g.setLineDash([]) }
-    if (this.placing) { const L = BUILDINGS[this.placing.kind].levels[0]; if (L.range) loop(this.placing.x, this.placing.y, L.range, 'rgba(240,190,90,.8)') }
+    /** a line at one distance from a building's walls: straight sides, round corners */
+    const walls = (b: Building, R: number, col: string) => {
+      const B = BUILDINGS[b.kind], c = Math.cos(b.yaw), s = Math.sin(b.yaw); g.strokeStyle = col; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath(); let on = false
+      const pts: [number, number][] = []; for (const [x, z, a0] of [[B.w[1], B.d[1], 0], [B.w[0], B.d[1], 1], [B.w[0], B.d[0], 2], [B.w[1], B.d[0], 3]]) for (let i = 0; i <= 12; i++) { const a = (a0 + i / 12) * Math.PI / 2; pts.push([x + Math.cos(a) * R, z + Math.sin(a) * R]) }
+      const all: [number, number][] = []; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 3)); for (let j = 0; j < n; j++) all.push([p[0] + (q[0] - p[0]) * j / n, p[1] + (q[1] - p[1]) * j / n]) }); all.push(all[0])
+      for (const [lx, lz] of all) { const x = b.x + lx * c + lz * s, y = b.y + lx * s - lz * c, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true }
+      g.stroke(); g.setLineDash([])
+    }
+    /** the points of a patrol, numbered */
+    const route = (pts: [number, number][], ring: boolean, c = 'rgba(184,140,255,.9)') => {
+      g.strokeStyle = g.fillStyle = c; g.lineWidth = 2; g.setLineDash([7, 7]); g.beginPath(); let on = false
+      const ends: [number, number][] = [], all = ring && pts.length > 2 ? [...pts, pts[0]] : pts
+      for (let i = 0; i < all.length; i++) { const [x0, y0] = all[Math.max(0, i - 1)], [x1, y1] = all[i], n = i ? Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6)) : 1; for (let j = 1; j <= n; j++) { const x = x0 + (x1 - x0) * j / n, y = y0 + (y1 - y0) * j / n, a = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.4); if (a.z > 1) { on = false; continue } if (on) g.lineTo(a.x, a.y); else g.moveTo(a.x, a.y); on = true; if (j === n && i < pts.length) ends.push([a.x, a.y]) } }
+      g.stroke(); g.setLineDash([]); g.textAlign = 'center'; g.font = '700 12px Roboto'; ends.forEach(([x, y], i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill(); g.fillStyle = '#1a1420'; g.fillText(String(i + 1), x, y + 4) })
+    }
+    if (this.draft.length && this.sel.length) route([[this.sel.reduce((n, u) => n + u.x, 0) / this.sel.length, this.sel.reduce((n, u) => n + u.y, 0) / this.sel.length], ...this.draft], true)
+    else { const seen = new Set<unknown>(); for (const u of this.sel) { const p = w.command.patrolOf(u); if (p && !seen.has(p)) { seen.add(p); route(p.pts, true, 'rgba(184,140,255,.6)') } } }
+    if (this.placing) { const L = BUILDINGS[this.placing.kind].levels[0]; if (L.range) { const c = Math.cos(this.placing.yaw), s = Math.sin(this.placing.yaw), R = BUILDINGS[this.placing.kind], mx = (R.w[0] + R.w[1]) / 2, mz = (R.d[0] + R.d[1]) / 2; loop(this.placing.x + mx * c + mz * s, this.placing.y + mx * s - mz * c, L.range, 'rgba(240,190,90,.8)') }
+      // near its walls the castle's own workers build
+      const C = this.realm.castle; if (C) walls(C, RULES.zone, 'rgba(255,216,120,.9)') }
     const b0 = this.bld
     if (b0 && b0.team === this.team) {
-      const L = w.level(b0); if (L.range && b0.done) loop(b0.cx, b0.cy, L.range, 'rgba(240,190,90,.55)')
+      const L = w.level(b0); if (L.range && b0.done) { if (b0.kind === 'castle') walls(b0, L.range, 'rgba(240,190,90,.55)'); else loop(b0.cx, b0.cy, L.range, 'rgba(240,190,90,.55)'); if (b0.kind === 'cattower') loop(b0.cx, b0.cy, RULES.catMin, 'rgba(240,120,90,.4)') }
       if (b0.rally) { const a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(b0.rally.x, b0.rally.y, w.map.stand(b0.rally.x, b0.rally.y) + 0.3); if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
     }
     if (b0) { const R = BUILDINGS[b0.kind], c = Math.cos(b0.yaw), s = Math.sin(b0.yaw); if (b0.kind !== 'mine') { g.strokeStyle = b0.team !== this.team ? 'rgba(255,110,80,.9)' : 'rgba(140,235,120,.9)'; g.lineWidth = 2; g.beginPath(); let ok = true; for (const [lx, lz] of [[R.w[0], R.d[0]], [R.w[1], R.d[0]], [R.w[1], R.d[1]], [R.w[0], R.d[1]]]) { const p = P(b0.x + lx * c + lz * s, b0.y + lx * s - lz * c, b0.z + 0.15); if (p.z > 1) ok = false; g.lineTo(p.x, p.y) } g.closePath(); if (ok) g.stroke() } }
+    // the glass at the Spy's eye: a round of brass, black outside, gold ticks
+    if (this.eye.glass > 0) {
+      const q = this.eye.glass, R = H * 0.468 + (Math.hypot(W, H) * 0.56 - H * 0.468) * (1 - q), X = W / 2, Y = H / 2
+      g.fillStyle = `rgba(4,4,5,${Math.min(1, q * 1.6)})`; g.beginPath(); g.rect(0, 0, W, H); g.moveTo(X + R, Y); g.arc(X, Y, R, 0, 6.2832, true); g.closePath(); g.fill()
+      const b = g.createRadialGradient(X, Y, R * 0.97, X, Y, R * 1.06); b.addColorStop(0, '#2c1d0a'); b.addColorStop(0.3, '#b98a3a'); b.addColorStop(0.55, '#f0cd7e'); b.addColorStop(0.8, '#7d5820'); b.addColorStop(1, '#1b1208')
+      g.strokeStyle = b; g.lineWidth = R * 0.075; g.beginPath(); g.arc(X, Y, R * 1.015, 0, 7); g.stroke()
+      const v = g.createRadialGradient(X, Y, R * 0.7, X, Y, R); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = v; g.beginPath(); g.arc(X, Y, R, 0, 7); g.fill()
+      if (q > 0.8) { g.strokeStyle = 'rgba(240,205,126,.75)'; g.lineWidth = 1.5; g.beginPath(); for (let i = -8; i <= 8; i++) { const l = i % 4 ? 5 : 10; if (!i) continue; g.moveTo(X + i * R * 0.1, Y - l); g.lineTo(X + i * R * 0.1, Y + l); g.moveTo(X - l, Y + i * R * 0.1); g.lineTo(X + l, Y + i * R * 0.1) } g.stroke() }
+    }
     // health
     const bar = (x: number, y: number, wd: number, f: number, c: string, hh = 4) => { g.fillStyle = 'rgba(10,11,8,.78)'; g.fillRect(x - wd / 2 - 1, y - 1, wd + 2, hh + 2); g.fillStyle = c; g.fillRect(x - wd / 2, y, Math.max(0, wd * f), hh) }
     const chosen = this._selSet; chosen.clear(); for (let i = 0; i < this.sel.length; i++) chosen.add(this.sel[i])
     const all = this.set.bars, big = this.eye.span
     if (big < 210) for (const u of w.units) {
-      if (u.dead || (u.team !== this.team && !w.sees(this.team, u)) || (this.hero && u.ctrl)) continue
+      if (u.dead || u.under && !(w.time - u.hurtAt < 5) || (u.team !== this.team && !w.sees(this.team, u)) || (this.hero && u.ctrl)) continue
       const hurt = w.time - u.hurtAt < 5
       if (!chosen.has(u) && !hurt && u !== this.hover && !(all && u.hp < u.r.hp)) continue
-      const p = P(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k + (u.r.siege ? 3.4 : 2.2)); if (p.z > 1 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue
+      const p = P(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k + u.jump + (u.r.siege ? 3.4 : u.kind === 'lion' ? 2.9 : u.on ? 3.5 : 2.2)); if (p.z > 1 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue
       const s = Math.min(1, 75 / Math.max(30, big)) * (u.r.hero ? 1.35 : 1), f = u.hp / u.r.hp
       bar(p.x, p.y, 28 * s, f, u.team !== this.team ? '#e4553c' : f > 0.55 ? '#7fd04e' : f > 0.28 ? '#e9bb3d' : '#e77a35', Math.max(2, 4 * s))
     }
-    for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + 3); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
+    for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + u.jump + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
     g.textAlign = 'center'; g.font = '700 12px Roboto'
     for (const b of w.buildings) {
       if (!b.known[this.team]) continue
@@ -662,6 +892,7 @@ export class Game {
       const p = P(b.cx, b.cy, b.z + BUILDINGS[b.kind].h + (b.done ? 1.2 : -BUILDINGS[b.kind].h * (1 - b.built) * 0.7 + 2)); if (p.z > 1) continue
       let y = p.y
       if (b.done || w.time - b.hurtAt < 6) { bar(p.x, y, 66, f, b.team !== this.team ? '#e4553c' : f > 0.5 ? '#7fd04e' : '#e9bb3d', 5); y -= 10 }
+      if (b.done && b.corners.length && (b === b0 || b === this.hover || w.time - b.hurtAt < 6)) b.corners.forEach((c, i) => { const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) bar(a.x, a.y, 26, c.down ? 0 : c.hp / w.cornerMax(b), c.paid ? '#6fb2ea' : b.team !== this.team ? '#e4553c' : '#7fd04e', 3) })
       if (!b.done) { bar(p.x, y, 66, b.built, '#f0b440', 5); g.fillStyle = '#f5e2b4'; shade(g, `${Math.floor(b.built * 100)}%`, p.x, y - 5) } else if (b.team === this.team && b.up > 0) { bar(p.x, y, 66, b.up, '#6fb2ea', 5); shade(g, `Level ${b.level + 1}`, p.x, y - 5, '#cfe6fb') } else if (b.team === this.team && b.queue.length) bar(p.x, y, 50, b.train, '#f0b440', 4)
     }
     // ships: the hull, who is aboard, the course
@@ -697,5 +928,6 @@ export class Game {
 }
 const hex = (c: string): [number, number, number] => [parseInt(c.slice(1, 3), 16) / 255, parseInt(c.slice(3, 5), 16) / 255, parseInt(c.slice(5, 7), 16) / 255]
 function shade(g: CanvasRenderingContext2D, t: string, x: number, y: number, c = '#f5e2b4') { g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y) }
+const spotOf = (t: Under) => ('level' in t ? { x: t.cx, y: t.cy } : { x: t.x, y: t.y })
 const ids = (us: { id: number }[]) => us.map((u) => u.id)
 const r2 = (x: number) => Math.round(x * 100) / 100

@@ -104,11 +104,12 @@ async function begin() {
   }
   const keys = (back: () => void) => {
     const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
-    open(veil([h('div.sheet.panel', { style: 'width:min(760px,94vw)' }, h('h2', null, 'Controls'), h('div.keys', null,
-      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther'], ['Q  E / middle drag', 'Turn'], ['N', 'North up'], ['Space', 'Last alert'], ['C', 'Castle']),
-      ...L('Troops', ['Click / drag', 'Choose'], ['Double-click', 'All of a kind'], ['Right-click', 'Go, attack, build, claim'], ['Right-drag', 'Go and face that way'], ['F', 'Attack-move'], ['P', 'Patrol'], ['X', 'Stop'], ['G', 'Stance'], ['Shift', 'After the last order'], ['Ctrl+1 to 6', 'Make a platoon'], ['1 to 6', 'Choose it, twice to look'], ['Ctrl+A', 'Whole army']),
-      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building'], ['H', 'Next free Builder'], ['K', 'The king']),
-      ...L('Lead the king', ['Tab', 'In and out'], ['V', 'First person'], ['WASD, Shift', 'Walk, run'], ['Space', 'Jump'], ['Click', 'Strike'], ['1  2  3', 'Follow, charge, hold'])), h('div.foot', null, big('Done', back, '.go')))]))
+    open(veil([h('div.sheet.panel', { style: 'width:min(860px,94vw);max-height:92vh;overflow:auto' }, h('h2', null, 'Controls'), h('div.keys', null,
+      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther'], ['Q  E / middle drag', 'Turn'], ['N', 'North up'], ['Space', 'To the chosen'], ['J', 'Last alert'], ['C', 'Castle'], ['F6', 'Hide the panels']),
+      ...L('Troops', ['Click / drag', 'Choose'], ['Double-click', 'All of a kind'], ['Right-click', 'Go, attack, mend, claim, ride, follow'], ['Right-drag', 'Go and face that way'], ['Alt + right-click', 'At a walk'], ['Shift', 'After the last order'], ['Ctrl + right-click', 'Shoot at the ground'], ['A', 'Attack-move'], ['S', 'Stop'], ['P, points, Enter', 'Patrol'], ['V, click', 'Guard'], ['F', 'Next formation'], ['M', 'March together'], ['G', 'Stance'], ['O', 'Spy: roam'], ['Z', 'Dismount, or find the Lion'], ['K', 'Dismiss'], ['Shift + 1 to 6', 'Join a platoon'], ['1 to 6', 'Choose it, twice to look'], ['Ctrl + A', 'Whole army']),
+      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building'], ['U', 'Raise the chosen building'], ['H', 'Next free Builder'], ['Shift + 1 to 6', 'A yard: its recruits join'], ['Right-click', 'A yard: rally point. A catapult tower: aim']),
+      ...L('Play one yourself', ['Tab / Enter', 'In and out'], ['V', 'First person'], ['WASD, Shift', 'Walk, run'], ['Space', 'Jump'], ['Click', 'Strike'], ['Right-hold', 'Archers: draw, let go to shoot'], ['Click', 'Spy: spyglass'], ['Space twice', 'Spy: up a tree'], ['F', 'Sheathe, draw'], ['C', 'Follow me'], ['R', 'Command: click chooses, right-click orders']),
+      ...L('Lion and horses', ['Shift', 'Mount, dismount'], ['Space', 'Jump; the Lion: hold to flap'], ['Shift in the air', 'Dive'], ['Click', 'The Lion pounces'], ['Right-click', 'The rider strikes'])), h('div.foot', null, big('Done', back, '.go')))]))
   }
   const pause = (by = '') => {
     const g = game
@@ -125,7 +126,7 @@ async function begin() {
     const g = game!, R = g.realm, E = g.world.realms[1 - g.team], row = (t: string, a: number, b: number) => h('tr', null, h('td', null, t), h('td', null, String(a)), h('td', null, String(b)))
     open(veil([h('div.sheet.panel', null, h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'Victory' : 'Defeat'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? 'The enemy gave up' : 'You gave up') : won ? 'The enemy\'s castle fell' : 'Your castle fell'} after ${clock(g.world.time)}.`),
       h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops trained', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Foes slain', R.killed, E.killed), row('Buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
-      h('div.foot', null, big('Main menu', () => { room?.leave(); room = null; quit(); title() }), room ? null : big('Play again', () => { const d = g.setup; quit(); start({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go')))]))
+      h('div.foot', null, big('Main menu', () => { room?.leave(); room = null; quit(); title() }), big('Keep watching', () => open(null)), room ? null : big('Play again', () => { const d = g.setup; quit(); start({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go')))]))
   }
 
   // ------------------------------------------------------------ a battle
@@ -147,7 +148,7 @@ async function begin() {
   })
   cv.addEventListener('webglcontextrestored', () => { location.reload() })
 
-  addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); const g = game; if (!room) g.paused = true; keys(() => { if (!room) g.paused = false; open(null) }) } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } if (e.code === 'Escape' && game?.paused && sheet && !room) { game.paused = false; open(null) } })
+  addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); const g = game; if (!room) g.paused = true; keys(() => { if (!room) g.paused = false; open(null) }) } if (e.code === 'F6' && game) { e.preventDefault(); ui.style.visibility = ui.style.visibility ? '' : 'hidden' } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } if (e.code === 'Escape' && game?.paused && sheet && !room) { game.paused = false; open(null) } })
   let resizeTimer = 0
   addEventListener('resize', () => { view.resize(); clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => view.resize(), 120) })
   document.addEventListener('visibilitychange', () => { if (document.hidden && game && !room && !game.paused && game.world.over < 0) pause() })

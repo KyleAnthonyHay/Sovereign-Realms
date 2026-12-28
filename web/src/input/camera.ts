@@ -4,6 +4,9 @@ import type { GameMap } from '../core/map.ts'
 
 /** metres from his feet to his eyes */
 const EYES = 1.67
+/** who the view belongs to: `up` how high a saddle lifts him over the mount's feet; `arm` how far back the camera hangs; `free`: in the air, or on a mount;
+ *  `eyes`, `ahead`: a beast's own; `nod`: how a hard landing presses the view down (radians) */
+export interface Who { x: number; y: number; z: number; jump?: number; up?: number; arm?: number; free?: boolean; eyes?: number; ahead?: number; nod?: number }
 
 export class Eye {
   readonly cam = new THREE.PerspectiveCamera(42, 1, 0.3, 2400)
@@ -16,6 +19,8 @@ export class Eye {
   /** over the shoulder: where he looks */
   hero = false; hyaw = 0; hpitch = 0.16; private hd = 4.6; private blend = 0; shake = 0
   /** through his eyes; `lens`: how wide they see (degrees, up and down), `running`: a little wider still */
+  /** the spyglass at his eye, 0..1: eight times nearer */
+  glass = 0
   first = false; lens = 70; running = false; private span01 = 0.55; private stepZ = 0; private lastZ = 0; private eyes = new THREE.Vector3()
   private was = new THREE.Vector3(); private wasQ = new THREE.Quaternion()
   private _p = new THREE.Vector3(); private _q = new THREE.Quaternion(); private _m = new THREE.Matrix4()
@@ -44,31 +49,32 @@ export class Eye {
   enter(on: boolean, yaw = 0) { if (this.hero === on) return; this.hero = on; this.glide(0.55); if (on) { this.hyaw = yaw; this.hpitch = 0.24 } else this.first = false; this.near() }
   /** into his eyes, or back behind his shoulder */
   through(on: boolean) { if (this.first === on) return; this.first = on; this.glide(0.25); this.hpitch = on ? 0.07 : 0.24; this.stepZ = 0; this.lastZ = NaN; this.near() }
-  look(dx: number, dy: number) { const [a, b] = this.first ? [-1.4, 1.4] : [-0.55, 1.1]; this.hyaw -= dx * 0.0024; this.hpitch = Math.max(a, Math.min(b, this.hpitch + dy * 0.002)) }
+  look(dx: number, dy: number) { const [a, b] = this.first ? [-1.4, 1.4] : [-0.55, 1.1]; const f = 1 - 0.86 * this.glass; this.hyaw -= dx * 0.0024 * f; this.hpitch = Math.max(a, Math.min(b, this.hpitch + dy * 0.002 * f)) }
   // (walls stand nearer to the eyes than to a camera behind him)
   private near() { const n = this.first ? 0.12 : 0.3; if (this.cam.near !== n) { this.cam.near = n; this.cam.updateProjectionMatrix() } }
 
-  update(dt: number, aspect: number, who: { x: number; y: number; z: number; jump?: number } | null) {
+  update(dt: number, aspect: number, who: Who | null) {
     const cam = this.cam, k = 1 - Math.exp(-dt * 13)
     if (cam.aspect !== aspect) { cam.aspect = aspect; cam.updateProjectionMatrix() }
-    const p = this._p, q = this._q, m = this._m, aim = this._aim, up = this._up
-    if (this.hero && who) this.eyes.set(who.x, who.z + (who.jump ?? 0) + EYES, -who.y)
+    const p = this._p, q = this._q, m = this._m, aim = this._aim, upw = this._up
+    const up = who?.up ?? 0, ah = who?.ahead ?? 0
+    if (this.hero && who) this.eyes.set(who.x + Math.cos(this.hyaw) * ah, who.z + (who.jump ?? 0) + up + (who.eyes ?? EYES), -(who.y + Math.sin(this.hyaw) * ah))
     if (this.hero && who && this.first) {
       // a step of the ground is ridden over, not jolted at
       const dz = who.z - this.lastZ; this.lastZ = who.z
-      this.stepZ = Math.abs(dz) <= 0.65 ? Math.min(0.7, Math.max(-0.7, this.stepZ - dz)) * Math.exp(-dt * 11) : 0
-      const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(this.hpitch), sp = Math.sin(this.hpitch)
+      this.stepZ = Math.abs(dz) <= 0.65 && !who.free ? Math.min(0.7, Math.max(-0.7, this.stepZ - dz)) * Math.exp(-dt * 11) : 0
+      const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), low = this.hpitch + (who.nod ?? 0), cp = Math.cos(low), sp = Math.sin(low)
       p.copy(this.eyes); p.y += this.stepZ
-      m.lookAt(p, aim.set(p.x + cy * cp, p.y - sp, p.z - sy * cp), up); q.setFromRotationMatrix(m)
+      m.lookAt(p, aim.set(p.x + cy * cp, p.y - sp, p.z - sy * cp), upw); q.setFromRotationMatrix(m)
       this.hd = 0.1
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else if (this.hero && who) {
-      who = { x: who.x, y: who.y, z: who.z + (who.jump ?? 0) * 0.7 }
+      const arm = who.arm ?? 4.6; who = { x: who.x, y: who.y, z: who.z + (who.jump ?? 0) - (up || who.free ? 0 : 0.3 * Math.min(1.2, who.jump ?? 0)) + up }
       const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(this.hpitch), sp = Math.sin(this.hpitch)
       // a pivot at his right shoulder; the camera slides in along its arm where rock or wall stands in the way
       const px = who.x + sy * 0.62, py = who.y - cy * 0.62, pz = who.z + 1.98
-      let free = 4.6
-      for (let d = 0.2; d <= 4.61; d += 0.2) {
+      let free = arm
+      for (let d = 0.2; d <= arm + 0.01; d += 0.2) {
         const lateral = .62 * Math.min(1, d / 1.15)
         const x = who.x + sy * lateral - cy * cp * d, y = who.y - cy * lateral - sy * cp * d, z = pz + sp * d
         if (z < this.map.stand(x, y) + 0.42 || this.blocked?.(x, y, z)) {
@@ -80,7 +86,7 @@ export class Eye {
       const x = px - cy * cp * this.hd, y = py - sy * cp * this.hd, z = pz + sp * this.hd
       const centre = 1 - Math.min(1, this.hd / 1.15)
       p.set(x - sy * .62 * centre, z, -y - cy * .62 * centre)
-      m.lookAt(p, aim.set(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp)), up)
+      m.lookAt(p, aim.set(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp)), upw)
       q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {
@@ -104,12 +110,12 @@ export class Eye {
       let z = this.gz + Math.sin(this.pitch) * this.dist
       z = Math.max(z, this.map.stand(x, y) + 5)
       p.set(x, z, -y)
-      m.lookAt(p, aim.set(this.x, this.gz, -this.y), up); q.setFromRotationMatrix(m)
+      m.lookAt(p, aim.set(this.x, this.gz, -this.y), upw); q.setFromRotationMatrix(m)
       this.focus.set(this.x, this.gz, -this.y)
     }
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + dt / this.span01); const b = this.blend * this.blend * (3 - 2 * this.blend); cam.position.lerpVectors(this.was, p, b); cam.quaternion.slerpQuaternions(this.wasQ, q, b) } else { cam.position.copy(p); cam.quaternion.copy(q) }
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2.4); const s = this.shake * this.shake * 0.22; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s }
-    const fov = !this.hero ? 42 : this.first ? this.lens * (this.running ? 1.057 : 1) : 58; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 7)); cam.updateProjectionMatrix() }
+    const wide = !this.hero ? 42 : this.first ? this.lens * (this.running ? 1.057 : 1) : 58, fov = this.glass > 0.5 ? wide * 0.125 : wide; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 7)); cam.updateProjectionMatrix() }
     cam.updateMatrixWorld()
   }
 

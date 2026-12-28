@@ -12,20 +12,24 @@ export type Order =
   | { t: 'idle' } | { t: 'move' | 'amove'; x: number; y: number; f: Field | null; run?: boolean; walk?: boolean; face?: number; way?: [number, number][] }
   | { t: 'attack'; id: number }
   | { t: 'build'; id: number } | { t: 'board'; id: number; plank: number; raid: boolean }
-  | { t: 'mount'; id: number } | { t: 'pray' }
+  | { t: 'mount'; id: number } | { t: 'pray' } | { t: 'fell'; i: number }
 export interface Field { key: string; goals: number[]; dist: Uint16Array | null; version: number; used: number }
 
+/** seconds a player's archer takes to reach for an arrow, nock it and draw */
+export const drawOf = (k: UnitKind) => (k === 'longbowman' ? 1.14 : 0.86)
 export interface Unit {
   id: number; team: number; kind: UnitKind; r: Troop; x: number; y: number; z: number; px: number; py: number; pz: number; yaw: number; pyaw: number
   vx: number; vy: number; hp: number; dead: number; order: Order; queue: Order[]; stance: Stance; target: number; homeX: number; homeY: number
   cool: number; swing: number; struck: boolean; aimYaw: number; look: number; stuck: number; hurtAt: number; seenAt: number; working: boolean; running: boolean
-  wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; alt: boolean; yaw: number; far: number; k: number } | null; jump: number; vz: number; attackers: number
+  wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; alt: boolean; yaw: number; far: number; k: number; look?: boolean } | null; jump: number; vz: number; attackers: number
   /** set while he is on a ship (or on its gangplank) */
   rider: Rider | null; pushed: number
   /** the mount he sits on; a mount's rider; the lion's flight; on his knees at the altar */
   on: number; under: number; fly: Fly | null; praying: boolean
   /** the pace of the march he is on (0: his own); the spot he was told to shoot at; when a guard last let a foe go; the way to face where he stands */
   pace: number; aimAt: { x: number; y: number; on: number } | null; letGo: number; face: number | null
+  /** an archer in a player's hand: 1 drawing or drawn, 2 let go before it was drawn (looses when it is), 3 locked, 4 loosed (the button still down), 5 a blow with the bow; the buttons as they were; the crown of a tree a Spy stands in, metres over the ground */
+  bow: number; was: number; perch: number
 }
 /** a castle's corner turret: its own health, whether its archer is gone, whether its mending is paid; an archer on a tower's lookout */
 export interface Corner { hp: number; down: boolean; paid: boolean; yaw: number }
@@ -49,7 +53,7 @@ export type Event =
   | { e: 'trained'; team: number; kind: UnitKind; u: Unit } | { e: 'attacked'; team: number; x: number; y: number; what: string }
   | { e: 'fallen' | 'risen'; team: number; kind: UnitKind } | { e: 'note'; team: number; text: string; bad?: boolean; x?: number; y?: number }
   | { e: 'beast'; what: 'mount' | 'dismount' | 'ready' | 'pounce' | 'flap' | 'land' | 'growl' | 'growlB' | 'summon' | 'death'; team: number; x: number; y: number; z: number; id: number; kind?: UnitKind; drop?: number } | { e: 'over'; winner: number }
-  | { e: 'wave'; team: number }
+  | { e: 'wave'; team: number } | { e: 'removedTree' }
   | { e: 'docked' | 'boarded' | 'captured' | 'sunk' | 'launched' | 'cannon' | 'ball' | 'splash'; team?: number; x: number; y: number; z: number; id?: number; yaw?: number; kind?: string }
 
 const CORNERS = ['front left', 'front right', 'back left', 'back right']
@@ -81,8 +85,12 @@ export class World {
   navVersion = 0
   /** trees as [x, y, radius], and whether each still stands */
   trees: Float32Array = new Float32Array(0)
+  /** their height and the half width of their crowns */
+  crowns: Float32Array = new Float32Array(0)
   treeUp: Uint8Array = new Uint8Array(0)
   felled: number[] = []
+  /** Builders' work done on a tree so far, seconds */
+  private chop = new Map<number, number>()
   private uid = 1
   private byId = new Map<number, Mark>()
   private fields = new Map<string, Field>()
@@ -94,7 +102,7 @@ export class World {
   private rnd: () => number
   readonly region: number
 
-  constructor(map: GameMap, opt: { difficulty?: Difficulty; seed?: number; trees?: Float32Array } = {}) {
+  constructor(map: GameMap, opt: { difficulty?: Difficulty; seed?: number; trees?: Float32Array; crowns?: Float32Array } = {}) {
     this.map = map
     this.nav = NavGrid.build(map)
     this.difficulty = opt.difficulty ?? 1
@@ -107,6 +115,7 @@ export class World {
     this.realms = [realm(), realm()]
     for (const p of map.meta.props) this.blockProp(p.m, p.p[0], p.p[1], p.s, (p.y * Math.PI) / 180)
     if (opt.trees) this.plantTrees(opt.trees)
+    if (opt.crowns) this.crowns = opt.crowns
     const s0 = map.meta.teams[0].start
     this.region = this.nav.region[this.nav.near(s0[0], s0[1])]
     map.meta.teams.forEach((t, team) => {
@@ -673,7 +682,7 @@ export class World {
     const r = TROOPS[kind], z = this.map.stand(x, y)
     const u: Unit = {
       id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
-      homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, face: null,
+      homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0, rider: null, pushed: 0, on: 0, under: 0, fly: null, praying: false, pace: 0, aimAt: null, letGo: -99, bow: 0, was: 0, perch: 0, face: null,
     }
     this.units.push(u); this.byId.set(u.id, u)
     return u
@@ -869,7 +878,8 @@ export class World {
     const mount = u.on ? this.unit(u.on) : null
     if (u.fly?.air) return this.mounts.fly(u, u)
     if (mount?.fly?.air) { if (u.ctrl) this.heroBlow(u); else if (u.swing >= 0) u.swing = -1; return this.mounts.fly(u, mount) }
-    if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= (u.on ? MOUNT.fall : 15.68) * DT; if (u.jump <= 0) { u.jump = 0; u.vz = 0 } }
+    if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= (u.on ? MOUNT.fall : 15.68) * DT; const low = u.kind === 'spy' && u.ctrl && u.vz <= 0 ? this.crown(u, u.jump - u.vz * DT * 2) : 0; u.perch = low; if (u.jump <= low) { u.jump = low; u.vz = 0 } }
+    if (u.bow && !u.ctrl) { u.bow = u.was = 0; u.swing = -1 }
     let gx = 0, gy = 0, want = 0          // the way he heads and how fast
     u.working = false
     if (u.praying) { u.vx = u.vy = 0; return }
@@ -925,6 +935,15 @@ export class World {
         if (u.rider) return
         if (!p) this.next(u)
         else if (hyp(p.x - u.x, p.y - u.y) > 0.6) { const w = this.follow(u, this.fieldTo(p.x, p.y), p.x, p.y); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = o.raid || hyp(p.x - u.x, p.y - u.y) > 9 ? r.run : r.walk } }
+      } else if (o.t === 'fell') {
+        const x = this.trees[o.i * 3], y = this.trees[o.i * 3 + 1]
+        if (!this.treeUp[o.i]) this.next(u)
+        else if (hyp(x - u.x, y - u.y) < 1.5) {
+          u.working = true; u.yaw = turn(u.yaw, atan2(y - u.y, x - u.x), 8 * DT)
+          const c = (this.chop.get(o.i) ?? 0) + DT
+          if ((this.tick + u.look * 3) % 16 === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1 })
+          if (c >= RULES.fell) { this.chop.delete(o.i); this.treeUp[o.i] = 0; this.felled.push(o.i); const k = n.cell(x, y); n.slow[k] = Math.max(0, n.slow[k] - 40); this.emit({ e: 'collapse', x, y, z: u.z, id: 0 }); this.emit({ e: 'removedTree' }) } else this.chop.set(o.i, c)
+        } else { const w = this.follow(u, this.fieldTo(x, y), x, y); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.run } if (u.stuck > 60) this.next(u) }
       } else if (o.t === 'mount' || o.t === 'pray') {
         const p = o.t === 'mount' ? this.mounts.approach(u, o.id) : this.mounts.errand(u)
         if (u.on || u.praying) return
@@ -1003,9 +1022,69 @@ export class World {
   private stepPlayed(u: Unit) {
     const c = u.ctrl!, r = u.r, m = hyp(c.x, c.y)
     if ((!this.heroBlow(u) || u.on) && m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), 11 * DT)
-    this.travel(u, c.x, c.y, m > 0.1 ? (c.run ? r.run : r.walk) * (u.swing >= 0 ? 0.45 : 1) : 0)
+    this.travel(u, c.x, c.y, m > 0.1 ? (u.bow ? r.walk * (u.on ? 1 : u.bow === 5 ? 0.45 : 0.2) : c.look ? r.walk * 0.6 : (c.run ? r.run : r.walk) * (u.swing >= 0 ? 0.45 : 1)) : 0)
     u.homeX = u.x; u.homeY = u.y
     if (!u.on && !u.fly) this.fleet.tryHero(u)
+  }
+  /** the crown under a Spy's feet, over the ground there; only those no higher than he is */
+  crown(u: Unit, top: number, reach = 0) {
+    const T = this.trees, C = this.crowns
+    let h = 0
+    for (let i = 0; i < C.length / 2; i++) {
+      if (!this.treeUp[i]) continue
+      const dx = T[i * 3] - u.x, dy = T[i * 3 + 1] - u.y, R = C[i * 2 + 1] * 0.85 + reach
+      if (Math.abs(dx) > R || Math.abs(dy) > R) continue
+      const d = hyp(dx, dy)
+      if (d > R) continue
+      const q = C[i * 2] * (1 - 0.45 * sq(Math.min(1, d / C[i * 2 + 1]))) + this.map.ground(T[i * 3], T[i * 3 + 1]) - this.map.stand(u.x, u.y)
+      if (q <= top && q > h) h = q
+    }
+    return h
+  }
+  /** the second press of the jump in the air: a Spy by a tree goes up to its crown */
+  climb(u: Unit) { if (u.kind !== 'spy' || u.jump <= 0 || u.perch) return; const h = this.crown(u, 99, 1.25); if (h > u.jump + 0.05) u.vz = Math.min(21, Math.sqrt(2 * 15.68 * (h - u.jump + 0.72))) }
+  /** an archer in a player's hand, after VLArcherCombat: the right button draws and holds, let go it looses (let go early, the
+   *  draw is finished first; a Spy looses at once, weaker); the left with it held locks the draw, alone it is a blow with the bow */
+  private bowHand(u: Unit, lion: boolean): boolean {
+    const c = u.ctrl!, big = u.kind === 'longbowman', spy = u.kind === 'spy', FULL = drawOf(u.kind), hit = c.hit && !(u.was & 1) && !lion && !spy, alt = c.alt && !(u.was & 2)
+    u.was = +c.hit + 2 * +c.alt
+    if (u.bow === 4 && u.swing < 0 && !c.alt) u.bow = 0
+    if (u.swing < 0 && u.bow !== 4) {
+      if (c.alt && u.cool <= 0) { u.bow = 1; u.swing = 0; u.struck = false } else if (hit && u.cool <= 0) { u.bow = 5; u.swing = 0; u.struck = false } else { u.bow = 0; return false }
+    }
+    if (u.swing < 0) return false
+    if (!u.on) u.yaw = turn(u.yaw, c.yaw, 14 * DT)
+    u.aimYaw = c.yaw; u.swing += DT
+    if (u.bow === 5) {
+      if (!u.struck && u.swing >= (big ? 0.3 : 0.2)) {
+        u.struck = true; this.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1 })
+        for (const e of this.men(u, 1.9)) if (hyp(e.x - u.x, e.y - u.y) <= 1.9 + e.r.r && cos(atan2(e.y - u.y, e.x - u.x) - c.yaw) > 0.3 && Math.abs(e.z - u.z) < 2) { this.hurt(e, big ? 20 : 10, u.team, u.id); this.emit({ e: 'hit', x: e.x, y: e.y, z: e.z + 1.1 }) }
+      }
+      if (u.swing > (big ? 0.65 : 0.42)) { u.swing = -1; u.bow = 0; u.cool = 0.1 }
+      return true
+    }
+    if (!u.struck) {
+      let go = false, share = 1
+      if (u.bow === 1) { if (!c.alt) { if (spy) { share = Math.min(1, u.swing / FULL); if (share < 0.4) { u.bow = 0; u.swing = -1; return false } go = true } else u.bow = 2 } else if (hit) u.bow = 3 } else if (u.bow === 3) { if (hit) { u.bow = 0; u.swing = -1; u.cool = 0.1; return false } if (alt) u.bow = 2 }
+      if (u.bow === 2 && u.swing >= FULL) go = true
+      if (!go) { u.swing = Math.min(u.swing, FULL); return true }
+      u.struck = true; u.swing = FULL; u.bow = 4; this.arrow(u, c.yaw, c.far, share)
+    }
+    if (u.swing > FULL + 0.24) { u.swing = -1; u.cool = 0 }
+    return true
+  }
+  private men(u: Unit, d: number) { const l = this.around(u.x, u.y, d, 1 - u.team); if (u.rider) for (const e of this.units) if (!e.dead && e.team !== u.team && e.rider?.ship === u.rider.ship) l.push(e); return l }
+  /** his arrow: at the foe nearest to the line he looks along, else where the crosshair lies */
+  private arrow(u: Unit, yaw: number, far: number, share: number) {
+    const r = u.r, R = r.reach * 1.2, z = u.z + u.jump + 1.4
+    let best: Mark | null = null, bs = 1e9
+    for (const e of this.men(u, R)) { const a = Math.abs(wrap(atan2(e.y - u.y, e.x - u.x) - yaw)), d = hyp(e.x - u.x, e.y - u.y); if (a * d < 1.1 + d * 0.035 && a < 0.5 && Math.abs(d - far) < 6 + d * 0.5 && a * 60 + Math.abs(d - far) * 0.3 < bs && this.sees(u.team, e)) { bs = a * 60 + Math.abs(d - far) * 0.3; best = e } }
+    if (!best) for (const b of this.buildings) { if (b.team === u.team) continue; const d = this.gapTo(b, u.x, u.y), a = Math.abs(wrap(atan2(b.cy - u.y, b.cx - u.x) - yaw)); if (d < r.reach && a < 0.3 && d < bs) { bs = d; best = b } }
+    if (!best) for (const s of this.ships) { if (s.team === u.team || s.dead) continue; const d = this.fleet.dist(s, u.x, u.y), q = this.fleet.aim(s, u.x, u.y), a = Math.abs(wrap(atan2(q[1] - u.y, q[0] - u.x) - yaw)); if (d < R && a < 0.35 && d < bs) { bs = d; best = s } }
+    const dmg = r.dmg * (share < 1 ? 0.4 + 0.6 * share : 1)
+    if (best) this.shoot('arrow', u.team, u.x, u.y, z, best, dmg, r.vsBuilding, u.id)
+    else this.loose(u, yaw, Math.min(R, Math.max(3, far)))
+    this.emit({ e: 'bow', x: u.x, y: u.y, z })
   }
   /** his blow or his shot, if he is at one */
   heroBlow(u: Unit): boolean {
@@ -1013,33 +1092,21 @@ export class World {
     // on the lion the left button is the lion's, the right the rider's own
     if (lion && c.hit) this.mounts.pounce(u)
     if (u.fly) return false
+    if (r.ranged) return this.bowHand(u, !!lion)
     const hit = lion ? c.alt : c.hit
-    const men = (d: number) => { const l = this.around(u.x, u.y, d, 1 - u.team); if (u.rider) for (const e of this.units) if (!e.dead && e.team !== u.team && e.rider?.ship === u.rider.ship) l.push(e); return l }
     if (hit && u.swing < 0 && u.cool <= 0) { u.swing = 0; u.struck = false; u.aimYaw = c.yaw }
     if (u.swing >= 0) {
       u.swing += DT
       if (!u.on) u.yaw = turn(u.yaw, c.yaw, 14 * DT)
-      const at = r.ranged ? r.hitAt * 0.7 : 0.28
-      if (!u.struck && u.swing >= at) {
+      if (!u.struck && u.swing >= 0.28) {
         u.struck = true
-        if (r.ranged) {
-          // the foe nearest to the line he looks along
-          let best: Mark | null = null, bs = 1e9
-          for (const e of men(r.reach * 1.2)) { const a = Math.abs(wrap(atan2(e.y - u.y, e.x - u.x) - c.yaw)), d = hyp(e.x - u.x, e.y - u.y); if (a < 0.22 && a * 60 + d < bs && this.sees(u.team, e)) { bs = a * 60 + d; best = e } }
-          if (!best) for (const b of this.buildings) { if (b.team === u.team) continue; const d = this.gapTo(b, u.x, u.y), a = Math.abs(wrap(atan2(b.cy - u.y, b.cx - u.x) - c.yaw)); if (d < r.reach && a < 0.3 && d < bs) { bs = d; best = b } }
-          if (!best) for (const s of this.ships) { if (s.team === u.team || s.dead) continue; const d = this.fleet.dist(s, u.x, u.y), q = this.fleet.aim(s, u.x, u.y), a = Math.abs(wrap(atan2(q[1] - u.y, q[0] - u.x) - c.yaw)); if (d < r.reach * 1.2 && a < 0.35 && d < bs) { bs = d; best = s } }
-          if (best) this.shoot('arrow', u.team, u.x, u.y, u.z + 1.4, best, r.dmg, r.vsBuilding, u.id)
-          else this.loose(u, c.yaw, Math.min(r.reach * 1.2, Math.max(3, c.far)))
-          this.emit({ e: 'bow', x: u.x, y: u.y, z: u.z + 1.4 })
-        } else {
-          let any = false
-          for (const e of men(2.9)) if (hyp(e.x - u.x, e.y - u.y) < 2.9 && Math.abs(wrap(atan2(e.y - u.y, e.x - u.x) - c.yaw)) < 1.05 && Math.abs(e.z - u.z) < 2) { this.hurt(e, r.dmg, u.team, u.id); this.emit({ e: 'hit', x: e.x, y: e.y, z: e.z + 1.1 }); any = true }
-          if (!any) for (const b of [...this.buildings]) if (b.team !== u.team && this.gapTo(b, u.x + cos(c.yaw), u.y + sin(c.yaw)) < 1.6) { this.hurtBuilding(b, r.dmg, u.team, u.id); this.emit({ e: 'hitBuilding', x: u.x + cos(c.yaw), y: u.y + sin(c.yaw), z: u.z + 1.1 }); break }
-          if (!any && !u.rider) for (const s of this.ships) if (s.team !== u.team && !s.dead && this.fleet.dist(s, u.x + cos(c.yaw), u.y + sin(c.yaw)) < 2) { this.fleet.hurt(s, r.dmg, u.team); this.emit({ e: 'hitBuilding', x: u.x + cos(c.yaw), y: u.y + sin(c.yaw), z: u.z + 1.1 }); break }
-          this.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1 })
-        }
+        let any = false
+        for (const e of this.men(u, 2.9)) if (hyp(e.x - u.x, e.y - u.y) < 2.9 && Math.abs(wrap(atan2(e.y - u.y, e.x - u.x) - c.yaw)) < 1.05 && Math.abs(e.z - u.z) < 2) { this.hurt(e, r.dmg, u.team, u.id); this.emit({ e: 'hit', x: e.x, y: e.y, z: e.z + 1.1 }); any = true }
+        if (!any) for (const b of [...this.buildings]) if (b.team !== u.team && this.gapTo(b, u.x + cos(c.yaw), u.y + sin(c.yaw)) < 1.6) { this.hurtBuilding(b, r.dmg, u.team, u.id); this.emit({ e: 'hitBuilding', x: u.x + cos(c.yaw), y: u.y + sin(c.yaw), z: u.z + 1.1 }); break }
+        if (!any && !u.rider) for (const s of this.ships) if (s.team !== u.team && !s.dead && this.fleet.dist(s, u.x + cos(c.yaw), u.y + sin(c.yaw)) < 2) { this.fleet.hurt(s, r.dmg, u.team); this.emit({ e: 'hitBuilding', x: u.x + cos(c.yaw), y: u.y + sin(c.yaw), z: u.z + 1.1 }); break }
+        this.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1 })
       }
-      if (u.swing > (r.ranged ? r.hitAt + 0.3 : 0.62)) { u.swing = -1; u.cool = r.ranged ? 0.9 : 0.08 }
+      if (u.swing > 0.62) { u.swing = -1; u.cool = 0.08 }
       return true
     }
     return false

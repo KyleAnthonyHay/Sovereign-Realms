@@ -35,12 +35,14 @@ export class Scenery {
   detail = 1
   /** x, y, radius of every trunk */
   readonly trees: Float32Array
+  /** its height and the half width of its crown */
+  readonly crowns: Float32Array
   lights: { x: number; y: number; z: number; id: number }[] = []
 
   constructor(models: Models, map: GameMap, scatter: Uint8Array, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.map = map
     this.view = new Batches(models, scene); this.blds = new Batches(models, scene); this.cast = new Batches(models, shadow, true); this.ghost = new Batches(models, scene)
-    const dv = new DataView(scatter.buffer, scatter.byteOffset), H = map.half, trunks: number[] = []
+    const dv = new DataView(scatter.buffer, scatter.byteOffset), H = map.half, trunks: number[] = [], crowns: number[] = []
     for (const k of map.meta.scatter) {
       const tree = TREE.test(k.mesh), bush = /Bush/.test(k.mesh), info = models.index[k.mesh]
       if (!info) continue
@@ -51,7 +53,7 @@ export class Scenery {
         if (tree || bush) {
           const h = info.hi[1] * s
           this.items.push({ m: k.mesh, x, y, z: z - 0.05, yaw, s, r: Math.max(info.hi[0], info.hi[2]) * s, h, team: 2, far: tree ? 1e9 : 260, tree: tree ? trunks.length / 3 : -1, cast: h >= 0.7 })
-          if (tree) trunks.push(x, y, 0.6 * s)
+          if (tree) { trunks.push(x, y, 0.6 * s); crowns.push(h, Math.max(info.hi[0], info.hi[2]) * s) }
         } else {
           const c = Math.floor((y + H) / CELL) * 64 + Math.floor((x + H) / CELL)
           let l = cells.get(c); if (!l) cells.set(c, (l = []))
@@ -60,7 +62,7 @@ export class Scenery {
       }
       if (cells.size) this.grass.push({ m: k.mesh, card: /Grass|Fern|Weed/.test(k.mesh), far: /Grass|Weed/.test(k.mesh) ? 78 : 110, cells: new Map([...cells].map(([c, l]) => [c, new Float32Array(l)])) })
     }
-    this.trees = new Float32Array(trunks); this.down = new Uint8Array(trunks.length / 3)
+    this.trees = new Float32Array(trunks); this.crowns = new Float32Array(crowns); this.down = new Uint8Array(trunks.length / 3)
     for (const p of [...map.meta.props, ...map.meta.petals]) {
       if (/TroopShip$/.test(p.m) && map.meta.harbours?.length) continue          // (the fleet sails: src/render/ships.ts)
       const info = models.index[p.m]
@@ -141,12 +143,12 @@ export class Scenery {
   cameraObstacles(world: World, x: number, y: number) {
     const near: number[] = [], t = this.trees
     for (let i = 0; i < t.length; i += 3) {
-      if (!this.down[i / 3] && Math.abs(x - t[i]) < 8 && Math.abs(y - t[i + 1]) < 8) near.push(i)
+      if (!this.down[i / 3] && Math.abs(x - t[i]) < 14 && Math.abs(y - t[i + 1]) < 14) near.push(i, this.map.ground(t[i], t[i + 1]) + this.crowns[i / 3 * 2])
     }
-    const houses = world.buildings.filter(b => b.kind !== 'mine' && b.known[ME.team] && world.gapTo(b, x, y) < 7)
+    const houses = world.buildings.filter(b => b.kind !== 'mine' && b.known[ME.team] && world.gapTo(b, x, y) < 14)
       .map(b => ({ b, c: Math.cos(b.yaw), s: Math.sin(b.yaw), cells: this.shell(b.model).cells }))
     return (px: number, py: number, z: number) => {
-      for (const i of near) if (Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + .55) return true
+      for (let q = 0; q < near.length; q += 2) { const i = near[q]; if (z < near[q + 1] && Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + .55) return true }
       for (const { b, c, s, cells } of houses) {
         const dx = px - b.x, dz = -py + b.y
         if (!b.done && z > b.z + b.built * BUILDINGS[b.kind].h + .4) continue

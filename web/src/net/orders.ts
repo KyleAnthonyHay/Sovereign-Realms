@@ -11,7 +11,7 @@ export type Cmd =
   | { c: 'move'; u: number[]; x: number; y: number; a?: 1; q?: 1; f?: number; s?: Shape; l?: 1; w?: 1 }
   | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1 }
   | { c: 'patrol'; u: number[]; p: [number, number][]; s?: Shape }
-  | { c: 'form'; u: number[]; s: Shape } | { c: 'guard'; u: number[]; id: number } | { c: 'roam'; u: number[] } | { c: 'ground'; u: number[]; x: number; y: number }
+  | { c: 'fell'; u: number[]; i: number; q?: 1 } | { c: 'form'; u: number[]; s: Shape } | { c: 'guard'; u: number[]; id: number } | { c: 'roam'; u: number[] } | { c: 'ground'; u: number[]; x: number; y: number }
   | { c: 'aim'; b: number; x?: number; y?: number; id?: number } | { c: 'corners' | 'unrally'; b: number } | { c: 'feed'; b: number; n: number }
   | { c: 'stop' | 'free' | 'dismiss'; u: number[] }
   | { c: 'stance'; u: number[]; s: Stance }
@@ -20,7 +20,7 @@ export type Cmd =
   | { c: 'upgrade' | 'demolish'; b: number }
   | { c: 'train'; b: number; k: UnitKind } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
-  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number } | { c: 'jump'; id: number }
+  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1 } | { c: 'jump'; id: number }
   | { c: 'follow'; id: number; u: number[]; s?: Shape } | { c: 'unfollow'; id: number }
   | { c: 'board' | 'storm'; u: number[]; s: number }
   | { c: 'unload'; s: number; x?: number; y?: number }
@@ -53,6 +53,7 @@ export class Orders {
       // (Builders sent to a castle with hurt corners: their mending is paid for)
       case 'build': { const b = this.site(team, m.id); if (!b) break; if (us.some((u) => u.kind === 'builder') && w.cornerCost(b)) w.payCorners(b); w.build(us, m.id, !!m.q); break }
       case 'patrol': if (Array.isArray(m.p) && m.p.length && m.p.length <= 24 && m.p.every((p) => Array.isArray(p) && num(p[0], p[1]))) w.command.patrol(us, m.p.map((p) => [p[0], p[1]]), shape); break
+      case 'fell': if (Number.isInteger(m.i) && w.treeUp[m.i]) { const b = us.filter((u) => u.kind === 'builder'); if (!m.q) w.command.clear(b); for (const u of b) w.give(u, { t: 'fell', i: m.i }, !!m.q) } break
       case 'form': w.command.formUp(us, shape); break
       case 'guard': { const t = w.mark(m.id); if (t && t.team === team) w.command.guard(us, m.id); break }
       case 'roam': w.command.roam(us); break
@@ -74,12 +75,12 @@ export class Orders {
       case 'rally': { const b = this.site(team, m.b); if (b && num(m.x, m.y)) b.rally = { x: m.x, y: m.y }; break }
       case 'hero': {
         const u = w.unit(m.id), by = u && this.hands.get(u.id)
-        if (!u || u.team !== team || (!u.r.hero && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
+        if (!u || u.team !== team || u.r.siege || (u.r.mount && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
         if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
-        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0 }; break
+        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g }; break
       }
-      case 'jump': { const u = w.unit(m.id); if (!u?.ctrl || this.hands.get(u.id) !== player) break; if (u.on || u.fly) w.mounts.tap(u); else if (u.jump <= 0) u.vz = 6.16; break }
+      case 'jump': { const u = w.unit(m.id); if (!u?.ctrl || this.hands.get(u.id) !== player) break; if (u.on || u.fly) w.mounts.tap(u); else if (u.jump <= u.perch) u.vz = 6.16; else w.climb(u); break }
       case 'follow': { const h = w.unit(m.id); if (h && h.team === team && !h.r.mount) w.command.follow(us, h.id, shape); break }
       case 'unfollow': { const h = w.unit(m.id); if (h?.team === team) w.command.unfollow(h.id); break }
       case 'board': { const s = w.ship(m.s); if (s && s.team === team && us.length) w.fleet.board(us, s); break }

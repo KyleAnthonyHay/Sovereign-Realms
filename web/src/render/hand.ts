@@ -3,7 +3,7 @@
 // Here x is right, y up, z towards the eye, in metres; "deg" values are the original's.
 import * as THREE from 'three'
 import type { Eye } from '../input/camera.ts'
-import type { Unit } from '../sim/world.ts'
+import { drawOf, type Unit } from '../sim/world.ts'
 import { BLOCKS, UNPACK, type Models } from './models.ts'
 import { material } from './shade.ts'
 
@@ -104,6 +104,8 @@ export class Hand {
   private litAt = new V3(); private eyeAt = new THREE.Matrix4()
   /** where a loosed arrow leaves the bow, as a point of the world */
   readonly rest = new V3()
+  /** his blade is in its sheath: the hand goes down out of sight */
+  sheathed = false
 
   constructor(models: Models) {
     this.models = models; this.scene.matrixWorldAutoUpdate = false
@@ -150,21 +152,21 @@ export class Hand {
   private at = new V3(); private spin = new Q4(); private fill = 0
   private move(u: Unit, eye: Eye, dt: number, k: number, now: number) {
     const bow = u.kind === 'jonathan', ease = (r: number) => 1 - Math.exp(-dt * r), speed = Math.hypot(u.vx, u.vy), air = u.jump > 0
-    this.clock += dt; this.raise = Math.min(1, this.raise + dt / 0.34)
+    this.clock += dt; this.raise = this.sheathed && !bow ? Math.max(0, this.raise - dt / 0.3) : Math.min(1, this.raise + dt / 0.34)
     // a blow begun: the next of his three cuts
     if (u.swing >= 0 && !this.swinging) { this.cutKind = (this.cutKind + 1) % 3; this.released = false }
     this.swinging = u.swing >= 0
     const t = u.swing >= 0 ? Math.max(0, u.swing - (1 - k) * 0.05) : -1
-    const want = bow ? cut(0, -1) : cut(this.cutKind, t < 0 ? -1 : t / SWING), near = ease(1 / 0.03)
+    const want = bow ? cut(0, u.bow === 5 && t >= 0 ? t / 0.42 : -1) : cut(this.cutKind, t < 0 ? -1 : t / SWING), near = ease(1 / 0.03)
     for (let i = 0; i < 6; i++) this.pose[i] += (want[i] - this.pose[i]) * near
     // the bow drawn, held, loosed
-    const drawing = bow && u.swing >= 0 && !u.struck
-    this.fill = drawing ? Math.min(1, t / (u.r.hitAt * 0.7)) : 0
+    const drawing = bow && u.swing >= 0 && !u.struck && u.bow !== 5
+    this.fill = drawing ? Math.min(1, t / drawOf(u.kind)) : 0
     this.pull += ((drawing ? smooth(this.fill * 1.5) : 0) - this.pull) * ease(drawing ? 14 : 9)
     const e3 = smooth, back = drawing ? 0.45 * e3(this.fill / 0.15) + 0.33 * e3((this.fill - 0.4) / 0.2) + 0.22 * e3((this.fill - 0.7) / 0.15) : 0
     this.string += (back - this.string) * ease(back > this.string ? 18 : 60)
     this.shake += ((this.fill > 0.85 ? 1 : 0) - this.shake) * ease(6)
-    if (u.swing >= 0 && u.struck && !this.released) { this.released = true; this.kick.v += bow ? 130 : 0 }
+    if (u.swing >= 0 && u.struck && u.bow !== 5 && !this.released) { this.released = true; this.kick.v += bow ? 130 : 0 }
     // hurt: a short white flash
     this.flash = Math.max(0, this.flash - dt); this.flashGap = Math.max(0, this.flashGap - dt)
     if (u.hurtAt > this.hurtAt) { this.hurtAt = u.hurtAt; if (!this.flashGap && now - u.hurtAt < 0.3) { this.flash = 0.09; this.flashGap = 0.24 } }

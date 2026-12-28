@@ -91,7 +91,7 @@ export const RULES = {
   gold: 400, food: 300, swordsmen: 5, archers: 3, builders: 1, payout: 6, respawn: 100, restDelay: 8, restRate: 0.04,
   maxBuilders: [2, 3, 3, 4, 4, 5, 6], maxTowers: [3, 3, 4, 4, 5, 5, 6], maxCatTowers: 2, perSite: 4, repair: 28, cancelRefund: 0.75, demolishRefund: 0.3, siteHealth: 0.15, gap: 1, queue: 8, spyCooldown: 300,
   // the castle's workers build this far from its walls; the catapult tower's nearest shot; the corners' share of its health; a tower's archers
-  zone: 25, catMin: 15, cornerShare: 0.12, restock: 40, lookout: 3,
+  fell: 11, zone: 25, catMin: 15, cornerShare: 0.12, restock: 40, lookout: 3,
 }
 /** one of each in a realm */
 export const SINGLE: BuildingKind[] = ['treasury', 'granary', 'stable']
