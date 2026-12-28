@@ -37,9 +37,9 @@ void main(){ vec3 d = normalize(vD); float h = max(d.y, 0.); vec3 c = mix(uHaze,
   if (uDark > .01) {
     // the stars, square as everything here, and the moon with its light about it
     vec3 a = abs(d); vec2 f = a.y > a.x && a.y > a.z ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 3. : d.xy / a.z + 7.; vec2 g = floor(f * 150.), k2 = fract(f * 150.) - .5; float r = hash1(vec3(g, 3.7));
-    c += vec3(.78, .87, 1.) * step(.9965, r) * (.35 + 260. * (r - .9965)) * step(max(abs(k2.x), abs(k2.y)), .24) * (.75 + .25 * sin(uTime * 1.7 + r * 9000.)) * smoothstep(.02, .3, h) * uDark;
-    vec3 M = -uSunAt, X = normalize(cross(vec3(0., 1., 0.), M)), Y = cross(M, X); vec2 m = vec2(dot(d, X), dot(d, Y)); float ms = max(dot(d, M), 0.), box = ms > 0. ? step(max(abs(m.x), abs(m.y)), .034) : 0.;
-    vec2 mc = floor(m * 118.) ; float spots = .8 + .2 * step(.42, hash1(vec3(mc, 1.)));
+    c += vec3(.78, .87, 1.) * step(.9965, r) * (.35 + 260. * (r - .9965)) * step(max(abs(k2.x), abs(k2.y)), fract(r * 7919.) > .9 ? .46 : .21) * (.62 + .38 * sin(uTime * (1.3 + 2.2 * fract(r * 3571.)) + r * 9000.)) * smoothstep(.02, .3, h) * uDark;
+    vec3 M = -uSunAt, X = normalize(cross(vec3(0., 1., 0.), M)), Y = cross(M, X); vec2 m = vec2(dot(d, X), dot(d, Y)); float ms = max(dot(d, M), 0.), box = ms > 0. ? step(max(abs(m.x), abs(m.y)), .0402) : 0.;
+    vec2 mc = floor(m * 100.) ; float spots = .8 + .2 * step(.42, hash1(vec3(mc, 1.)));
     c = mix(c, vec3(1.15, 1.28, 1.45) * spots, box * uDark) + vec3(.2, .3, .5) * uDark * (.5 * pow(ms, 60.) + .16 * pow(ms, 8.));
   }
   vec2 q = floor(d.xz / (d.y + .18) * 26.) / 26.; float n = texture2D(uNoise, q * .16 + uTime * .0012).r * .7 + texture2D(uNoise, q * .5 + uTime * .002).g * .3; float k = smoothstep(.55, .72, n) * smoothstep(.02, .2, h);
@@ -97,6 +97,7 @@ export class View {
   private fr = new THREE.Frustum()
   private vp = new THREE.Matrix4()
   hidden = 0
+  private fogTop = -1
   marks: Marks | null = null
   frames = 0
 
@@ -231,6 +232,9 @@ export class View {
     if (this.rate !== 1 && this.hour === null) this.shift += dt * (this.rate - 1)
     if (this.day.set(this.noon ? 300 : this.hour ?? this.clock(world, (1 - k) * 0.05), this.quality === 'low' ? 1 : 0.5)) this.shadows.dirty = true
     this.lamps.begin(dt)
+    // from high up the haze begins further off, and the clouds' shadows show more (0.2 from above, 0.12 at eye level)
+    { const up = cam.position.y - eye.focus.y, f = Math.min(1, Math.max(0, (up - 40) / 260)); G.uHazeK.value = 1 + 0.7 * f; G.uCloudK.value = 0.12 + 0.08 * Math.min(1, Math.max(0, (up - 6) / 40)) }
+    if (this.fogTop < 0) { let top = -1e9; const n = world.nav, H = this.half; for (let y = -H + 2; y < H; y += 4) for (let x = -H + 2; x < H; x += 4) if (n.free(n.cell(x, y))) top = Math.max(top, world.map.stand(x, y)); this.fogTop = G.uFogTop.value = top + 10 }
     if (this.frames % 2 === 0) this.look(world, dt * 2, this.frames < 2)
     this.frames++
     const sightOn = G.uSightOn.value
