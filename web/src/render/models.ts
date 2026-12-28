@@ -72,6 +72,13 @@ void main(){
   #else
   if (vI.z < 1. && oP.y > vI.w) discard;
   #ifndef DEPTH
+  // (a tree or a bush in the way of the view, iB.w = 1, thins out to a sixth)
+  if (uCut.w > 0. && vI.z >= 1. && vI.w > .5) {
+    vec3 way = uCut.xyz - cameraPosition, to = wP - cameraPosition; float t = dot(to, way) / dot(way, way);
+    if (t > 0. && t < .95) { float keep = mix(.15, 1., smoothstep(.7, 1., distance(to, way * t) / (uCut.w * t))); if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) > keep) discard; }
+  }
+  #endif
+  #ifndef DEPTH
   vec3 n = normalize(wN);
   if (!gl_FrontFacing) n = -n;
   float slot = floor(vT.w + .5);

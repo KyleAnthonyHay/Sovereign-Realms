@@ -53,6 +53,16 @@ export class Sound {
     s.buffer = l[Math.floor(Math.random() * l.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); g.gain.value = battle ? v / Math.sqrt(1 + count * .65) : v; p.pan.value = Math.max(-0.8, Math.min(0.8, pan))
     s.connect(g); g.connect(p); p.connect(this.sfx); this.live++; s.onended = () => { this.live--; this.voices.set(n, this.voices.get(n)! - 1); p.disconnect() }; s.start()
   }
+  private lastStep = new Map<string, number>(); private steps = 0
+  /** a footfall: never the same clip twice running; one's own is always heard */
+  step(n: string, v: number, rate: number, own: boolean) {
+    const c = this.ctx, l = this.bufs.get(n) ?? this.bufs.get('step')
+    if (!c || !l || c.state !== 'running' || (!own && this.steps >= 8)) return
+    let i = Math.floor(Math.random() * l.length); if (i === this.lastStep.get(n) && l.length > 1) i = (i + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length
+    this.lastStep.set(n, i)
+    const s = c.createBufferSource(), g = c.createGain(); s.buffer = l[i]; s.playbackRate.value = rate; g.gain.value = v
+    s.connect(g); g.connect(this.sfx); this.steps++; s.onended = () => { this.steps--; g.disconnect() }; s.start()
+  }
   at(n: string, x: number, y: number, v = 1, rate = 1) {
     const e = this.ear, dx = x - e.x, dy = y - e.y, d = Math.hypot(dx, dy), R = 40 + e.span * 0.8
     if (d > R) return

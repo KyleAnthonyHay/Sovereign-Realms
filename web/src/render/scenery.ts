@@ -187,28 +187,6 @@ export class Scenery {
     return list[Math.floor(list.length * fraction)]
   }
 
-  /** Test only nearby trunks and buildings while tracing the shoulder camera. */
-  cameraObstacles(world: World, x: number, y: number) {
-    const near: number[] = [], t = this.trees
-    for (let i = 0; i < t.length; i += 3) {
-      if (!this.down[i / 3] && Math.abs(x - t[i]) < 14 && Math.abs(y - t[i + 1]) < 14) near.push(i, this.map.ground(t[i], t[i + 1]) + this.crowns[i / 3 * 2])
-    }
-    const near1 = houses(world).filter(b => b.kind !== 'mine' && world.gapTo(b, x, y) < 14)
-      .map(b => ({ b, c: Math.cos(b.yaw), s: Math.sin(b.yaw), cells: this.shell(b.model).cells }))
-    return (px: number, py: number, z: number, tight = false) => {
-      for (let q = 0; q < near.length; q += 2) { const i = near[q]; if (z < near[q + 1] && Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + (tight ? .1 : .55)) return true }
-      for (const { b, c, s, cells } of near1) {
-        const dx = px - b.x, dz = -py + b.y
-        // (the leaves of the Temple's door, while they are shut)
-        if (b.kind === 'castle' && z < b.z + 6.3 && Math.abs(dx * s + dz * c - 5.85) < 0.2 && Math.abs(dx * c - dz * s) < 1.8 && world.temples.shut(b)) return true
-        if (!b.done && z > b.z + b.built * BUILDINGS[b.kind].h + .4) continue
-        const col = Math.floor(2 * (dx*c - dz*s)) + Math.floor(2 * (dx*s + dz*c)) * 256 + Math.floor(2 * (z - b.z)) * 65536
-        if (cells.has(col) || !tight && (cells.has(col-1) || cells.has(col+1) || cells.has(col-256) || cells.has(col+256))) return true
-      }
-      return false
-    }
-  }
-
   /** all the trees up again */
   stand() { this.down.fill(0); this.felling.clear(); this.fields.clear(); this.dirty = this.bldsDirty = true }
 
@@ -223,6 +201,8 @@ export class Scenery {
     pxPerM = 1400,
     sightOn = 0,
     explored?: (x: number, y: number, r: number) => boolean,
+    /** how much nearer the lens brings things, and how far off lies what it looks at */
+    lens = 1, off = 0,
   ) {
     const m = cam.matrixWorld, moved = !m.equals(this.last)
     const fogChanged = sightOn !== this.lastSightOn || (sightOn > 0.5 && world.sightVersion !== this.lastSightVer)
@@ -246,15 +226,15 @@ export class Scenery {
           if (t.h * pxPerM < minPx * d) continue
           if (!fr.intersectsSphere(sp)) continue
           const lv = fogged ? this.models.index[t.m].lods.length - 1 : this.lod(t.m, d, t.s, effDetail)
-          V.get(t.m, lv).add(t.x, t.z, -t.y, t.yaw, t.s, t.team === 1 - ME.team ? 1 : 0, 1, 0)
+          V.get(t.m, lv).add(t.x, t.z, -t.y, t.yaw, t.s, t.team === 1 - ME.team ? 1 : 0, 1, t.tree >= 0 || (t.h > 1 && t.h < 6) ? 1 : 0)
         }
       }
       // grass and flowers near the eye, thinning out with distance
-      const far = 78 * this.detail, H = this.map.half
+      const far = 78 * this.detail * lens, H = this.map.half
       this.look.set(0, 0, -1).applyQuaternion(cam.quaternion)
       const gy = cp.y - this.map.ground(cp.x, -cp.z)
-      const ox = cp.x + this.look.x * Math.min(30, gy * 0.6), oz = cp.z + this.look.z * Math.min(30, gy * 0.6)
-      if (gy < 95 && this.detail > 0) for (const g of this.grass) {
+      const ahead = Math.max(Math.min(30, gy * 0.6), off - far * 0.5), ox = cp.x + this.look.x * ahead, oz = cp.z + this.look.z * ahead
+      if (gy < 95 * lens && this.detail > 0) for (const g of this.grass) {
         const R = (g.far / 78) * far, R2 = R * R, invFade = 1 / (R * 0.3)
         const b = V.get(g.m, 0, g.card ? 'card' : 'plain')
         const i0 = Math.floor((ox - R + H) / CELL), i1 = Math.floor((ox + R + H) / CELL), j0 = Math.floor((-oz - R + H) / CELL), j1 = Math.floor((-oz + R + H) / CELL)

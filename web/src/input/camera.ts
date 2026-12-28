@@ -1,136 +1,236 @@
-// The ways of looking: the overview from above, over the hero's shoulder, and through his eyes.
+// The ways of looking: the overview from above, behind the hero, through his eyes, and the map's postcard.
 import * as THREE from 'three'
 import type { GameMap } from '../core/map.ts'
 
 /** metres from his feet to his eyes */
 const EYES = 1.67
-/** who the view belongs to: `up` how high a saddle lifts him over the mount's feet; `arm` how far back the camera hangs; `free`: in the air, or on a mount;
+/** the point the hero's camera hangs from, over his feet */
+const PIVOT = 1.42
+/** who the view belongs to: `up` how high a saddle lifts him over the mount's feet; `arm` the least the camera hangs back; `free`: in the air, or on a mount;
  *  `eyes`, `ahead`: a beast's own; `nod`: how a hard landing presses the view down (radians) */
 export interface Who { x: number; y: number; z: number; jump?: number; up?: number; arm?: number; free?: boolean; eyes?: number; ahead?: number; nod?: number }
+
+/** the camera angle setting: how steeply each looks down (degrees), all the way in and all the way out: from above, and behind the hero */
+export type Angle = 0 | 1 | 2
+export const ANGLES = ['Classic (steep)', 'Low', 'Battlefield (shallow)'] as const
+const OVER = [[26, 65], [16, 43], [5, 30.5]], HERO = [[20, 59], [11, 36], [2.5, 17]]
+const NEAR = 24, FAR = 680, ARM_NEAR = 6.5, ARM_FAR = 219
+/** how wide the lenses are, across (degrees): from above, behind the hero */
+const OVER_LENS = 30, HERO_LENS = 40
+const D = Math.PI / 180, S21 = Math.tan(21 * D)
+const mix = (a: number, b: number, t: number) => a + (b - a) * t, clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)), smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
 
 export class Eye {
   readonly cam = new THREE.PerspectiveCamera(42, 1, 0.3, 2400)
   readonly focus = new THREE.Vector3()        // on the ground, three's axes
   private map: GameMap
-  x = 0; y = 0; dist = 62; yaw = 0; pitch = 0.94
-  private tx = 0; private ty = 0; private td = 62; private tyaw = 0
-  private gz = 0
-  private clearance = 0
-  /** over the shoulder: where he looks */
-  hero = false; hyaw = 0; hpitch = 0.16; private hd = 4.6; private blend = 0; shake = 0
+  x = 0; y = 0; yaw = 0; pitch = 0.5
+  /** how far out: 0 all the way in .. 1 the whole map; the hero's camera has its own */
+  z = 0.18; private tz = 0.18; hz = 0.19
+  angle: Angle = 2
+  private tx = 0; private ty = 0; private tyaw = 0
+  private share = 1; private gz = 0; private rise = 0; private riseV = 0; private soft = NaN
+  private aspect = 16 / 9; private whole = 0; private wholeKey = ''
+  /** behind him: where he looks; `hlook` the mouse's share of the pitch (degrees, up is more) */
+  hero = false; hyaw = 0; hpitch = 0.07; private hlook = 0; private base = 0; private hd = 14; private blend = 1; shake = 0
+  private trail = new THREE.Vector3(NaN, 0, 0)
+  /** the spyglass at his eye, 0..1: eight times nearer; the lens drawn in, 0..1 of `narrow` */
+  glass = 0; tele = 0; narrow = 1
   /** through his eyes; `lens`: how wide they see (degrees, up and down), `running`: a little wider still */
-  /** the spyglass at his eye, 0..1: eight times nearer */
-  glass = 0
-  first = false; lens = 70; running = false; private span01 = 0.55; private stepZ = 0; private lastZ = 0; private eyes = new THREE.Vector3()
-  private was = new THREE.Vector3(); private wasQ = new THREE.Quaternion()
+  first = false; lens = 70; running = false; private runs = 0; private span01 = 0.55; private stepZ = 0; private lastZ = 0; private eyes = new THREE.Vector3(); private wide = 0
+  /** the map's postcard, while it is up */
+  card: { at: THREE.Vector3; to: THREE.Vector3; fov: number } | null = null
+  /** look speed (1: as it always was) and which ways it is turned round: 1 left and right, 2 up and down */
+  speed = 1; invert = 0
+  private was = new THREE.Vector3(); private wasQ = new THREE.Quaternion(); private wasF = 42
   private _p = new THREE.Vector3(); private _q = new THREE.Quaternion(); private _m = new THREE.Matrix4()
   private _aim = new THREE.Vector3(); private _up = new THREE.Vector3(0, 1, 0); private _ndc = new THREE.Vector2()
-  static MIN = 16; static MAX = 330
+  /** the top of a building over a point of the map, if one stands there */
+  roof?: (x: number, y: number) => number
   constructor(map: GameMap) { this.map = map }
 
-  go(x: number, y: number, now = false, dist?: number) { this.tx = x; this.ty = y; if (dist) this.td = dist; if (now) { this.x = x; this.y = y; this.dist = this.td; this.gz = this.map.stand(x, y); this.clearance = 0 } this.clampT() }
+  // ---------------------------------------------------------------- how far
+  /** metres from the focus: the usual curve, and in the last quarter on out to where the whole map is in view */
+  private far(z: number) { const d = mix(NEAR, FAR, z * z), w = this.wholeMap(); return w > FAR ? d + (w - FAR) * smooth(0.75, 1, z) : d }
+  get dist() { return this.far(this.z) }
+  /** where the zoom is going, in metres */
+  get aimed() { return this.far(this.tz) }
+  private back(d: number) { return Math.sqrt(clamp((d - NEAR) / (FAR - NEAR), 0, 1)) }
+  /** the nearest the map's ground, turned any way, fits the view */
+  private wholeMap() {
+    const key = `${this.angle}|${this.aspect.toFixed(3)}`
+    if (key === this.wholeKey) return this.whole
+    this.wholeKey = key
+    const half = (this.map.half - 24) * 1.05, th = Math.tan(OVER_LENS * D / 2) * this.fit, tv = th / this.aspect, a = OVER[this.angle][1] * D, ca = Math.cos(a), sa = Math.sin(a)
+    let need = 0
+    for (let y = 0; y <= 8; y++) {
+      const c = Math.cos(y * 11.25 * D), s = Math.sin(y * 11.25 * D)
+      let lo = NEAR, hi = half * 40
+      for (let i = 0; i < 40; i++) {
+        const d = (lo + hi) / 2; let ok = true
+        for (let k = 0; k < 4 && ok; k++) { const X = (k & 1 ? half : -half), Y = (k & 2 ? half : -half), f = X * c + Y * s, r = -X * s + Y * c, v = f * ca + d; ok = v > 1 && Math.abs(r) <= v * th && Math.abs(f * sa) <= v * tv }
+        if (ok) hi = d; else lo = d
+      }
+      need = Math.max(need, hi)
+    }
+    return (this.whole = need)
+  }
+  /** (a tall window: the lens keeps its width across a square, not across the narrow side) */
+  private get fit() { return Math.max(1, this.aspect) === this.aspect ? 1 : this.aspect }
+  private across(deg: number) { return 2 * Math.atan(Math.tan(deg * D / 2) / Math.max(1, this.aspect)) / D }
+
+  go(x: number, y: number, now = false, dist?: number) { this.tx = x; this.ty = y; if (dist) this.tz = this.back(dist); if (now) { this.x = x; this.y = y; this.z = this.tz; this.gz = this.map.stand(x, y); this.rise = this.riseV = 0; this.soft = NaN } this.clampT() }
   pan(dx: number, dy: number) { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.tx += dx * c - dy * s; this.ty += dx * s + dy * c; this.clampT() }
-  zoom(f: number) { this.td = Math.min(Eye.MAX, Math.max(Eye.MIN, this.td * f)) }
-  turn(a: number) { this.tyaw += a }
+  /** the wheel, in notches (out is more) */
+  zoom(n: number) { if (this.hero) this.hz = clamp(this.hz + n * 0.032, 0, 1); else this.tz = clamp(this.tz + n * 0.02528, 0, 1) }
+  /** how fast the keys move the view, metres a second */
+  get pace() { return mix(14, 119, this.z) }
+  /** screen to ground: metres a pixel at the focus */
+  get perPixel() { return (2 * Math.tan(this.cam.fov * D / 2) * this.dist) / innerHeight }
+  turn(a: number) { if (this.hero) this.hyaw += a; else this.tyaw += a }
   face(a: number) { this.yaw = this.tyaw = a }
   north() { this.tyaw = Math.round(this.tyaw / (Math.PI * 2)) * Math.PI * 2 }
+  /** the hero's look level again, and back to north */
+  level() { this.hyaw = Math.PI / 2; this.hlook = 0; if (this.first) this.hpitch = 0.07 }
   private clampT() { const H = this.map.half - 40; this.tx = Math.min(H, Math.max(-H, this.tx)); this.ty = Math.min(H, Math.max(-H, this.ty)) }
-  get target() { return { x: this.tx, y: this.ty } }
-  /** metres of ground the view takes in, about */
-  get span() { return this.hero ? 70 : this.dist * 1.12 }
+  get target() { return { x: this.tx, y: this.ty, z: this.tz } }
+  /** as it would be for a lens of 42 degrees: what is about as big on the screen */
+  get near42() { return (this.hero ? this.hd : this.dist) * Math.tan(this.cam.fov * D / 2) / S21 }
+  /** metres of ground the view takes in, about (a low view sees far) */
+  get span() { const n = this.near42 * 1.12; return this.hero ? Math.max(70, n * 3) : n * clamp(0.62 / Math.sin(Math.max(0.05, this.pitch)), 1, 3) }
 
-  blocked?: (x: number, y: number, z: number, tight?: boolean) => boolean
   /** so near his head that he must not be drawn */
-  get close() { return this.hero && (this.first || this.blend < 1 ? this.cam.position.distanceTo(this.eyes) < 1.15 : this.hd < 1.15) }
+  get close() { return this.hero && (this.first || this.blend < 1) && this.cam.position.distanceTo(this.eyes) < 1.15 }
   /** the view is his own: what he holds is shown */
   get seeing() { return this.hero && this.first && this.blend > 0.7 }
+  /** where the crosshair stands, from the top of the screen (0..1): over him, or in the middle of his own view */
+  get cross() { return 0.5 - 0.14 * (1 - this.wide) * (1 - smooth(0, 1, this.glass)) }
 
-  private glide(s: number) { this.blend = 0; this.span01 = s; this.was.copy(this.cam.position); this.wasQ.copy(this.cam.quaternion) }
-  enter(on: boolean, yaw = 0) { if (this.hero === on) return; this.hero = on; this.glide(0.55); if (on) { this.hyaw = yaw; this.hpitch = 0.24 } else this.first = false; this.near() }
-  /** into his eyes, or back behind his shoulder */
-  through(on: boolean) { if (this.first === on) return; this.first = on; this.glide(0.25); this.hpitch = on ? 0.07 : 0.24; this.stepZ = 0; this.lastZ = NaN; this.near() }
-  look(dx: number, dy: number) { const [a, b] = this.first ? [-1.4, 1.4] : [-0.55, 1.1]; const f = 1 - 0.86 * this.glass; this.hyaw -= dx * 0.0024 * f; this.hpitch = Math.max(a, Math.min(b, this.hpitch + dy * 0.002 * f)) }
+  /** what is to be seen past the trees: the point, and how far round it (0: they all stay) */
+  cut(who: Who | null, out: THREE.Vector4) {
+    if (this.card || this.glass > 0.1 || this.hero && (!who || this.first || this.blend < 1)) { out.w = 0; return }
+    if (this.hero) out.set(who!.x, who!.z + (who!.jump ?? 0) + 1.1, -who!.y, clamp(0.12 * this.hd, 1.3, 9)); else out.set(this.focus.x, this.gz + 1, this.focus.z, clamp(0.14 * this.dist, 2.5, 25) * this.share)
+  }
+  private glide(s: number) { this.blend = 0; this.span01 = s; this.was.copy(this.cam.position); this.wasQ.copy(this.cam.quaternion); this.wasF = this.cam.fov }
+  enter(on: boolean, yaw?: number) { if (this.hero === on) return; this.hero = on; this.glide(0.55); if (on) { if (yaw !== undefined) this.hyaw = yaw; this.hlook = 0; this.trail.x = NaN; this.soft = NaN } else { this.first = false; this.wide = 0 } this.near() }
+  /** into his eyes, or back behind him */
+  through(on: boolean) { if (this.first === on) return; this.first = on; this.glide(0.25); if (on) this.hpitch = 0.07; else this.trail.x = NaN; this.stepZ = 0; this.lastZ = NaN; this.near() }
+  /** another is in hand: the camera goes over to him, looking the same way */
+  next() { this.glide(0.55); this.trail.x = NaN; this.soft = NaN; this.stepZ = 0; this.lastZ = NaN; this.near() }
+  /** the look level again */
+  calm() { this.hlook = 0 }
+  /** the postcard, or back from it */
+  show(card: Eye['card']) { if (!this.card && !card) return; this.glide(card ? 0.6 : 0.4); this.card = card; this.near() }
+  /** the mouse: calmer through a narrowed lens, and the further the camera hangs behind him */
+  look(dx: number, dy: number) {
+    const t = Math.tan(this.cam.fov * D / 2), open = Math.tan(this.open * D / 2), f = this.speed * clamp(Math.sqrt(t / open), 0.45, 1) * (this.first ? 1 : mix(1, 0.45, this.hz) * 0.42), sx = this.invert & 1 ? -1 : 1, sy = this.invert & 2 ? -1 : 1
+    this.hyaw -= dx * 0.0024 * f * sx
+    if (this.first) this.hpitch = clamp(this.hpitch + dy * 0.002 * f * sy, -1.4, 1.4); else this.hlook = clamp(this.hlook - dy * 0.002 * f * sy / D, -40, 32)
+  }
+  /** his lens, wide open */
+  private get open() { return mix(this.across(HERO_LENS), this.lens * (1 + 0.057 * this.runs), this.wide) }
   // (walls stand nearer to the eyes than to a camera behind him)
-  private near() { const n = this.first ? 0.12 : 0.3; if (this.cam.near !== n) { this.cam.near = n; this.cam.updateProjectionMatrix() } }
+  private near() { const n = this.first && !this.card ? 0.12 : this.hero || this.card ? 0.3 : clamp(this.dist * 0.015, 0.3, 12); if (this.cam.near !== n) { this.cam.near = n; this.cam.updateProjectionMatrix() } }
+  /** over the ground under it, and over a roof; the ground's steps are ridden over: up fast, down slowly */
+  private above(x: number, y: number, z: number, clear: number, dt: number) {
+    const here = Math.max(0, this.map.stand(x, y)), want = here
+    this.soft = Number.isNaN(this.soft) ? want : this.soft + (want - this.soft) * (1 - Math.exp(-dt * (want > this.soft ? 12 : 2.5)))
+    this.soft = Math.max(this.soft, here - clear * 0.55)
+    return Math.max(z, this.soft + clear)
+  }
 
   update(dt: number, aspect: number, who: Who | null) {
-    const cam = this.cam, k = 1 - Math.exp(-dt * 13)
+    const cam = this.cam, ease = (r: number) => 1 - Math.exp(-dt * r)
     if (cam.aspect !== aspect) { cam.aspect = aspect; cam.updateProjectionMatrix() }
+    this.aspect = aspect
     const p = this._p, q = this._q, m = this._m, aim = this._aim, upw = this._up
     const up = who?.up ?? 0, ah = who?.ahead ?? 0
+    this.wide = clamp(this.wide + (this.first ? dt : -dt) / 0.25, 0, 1); this.runs += ((this.running ? 1 : 0) - this.runs) * ease(5)
     if (this.hero && who) this.eyes.set(who.x + Math.cos(this.hyaw) * ah, who.z + (who.jump ?? 0) + up + (who.eyes ?? EYES), -(who.y + Math.sin(this.hyaw) * ah))
-    if (this.hero && who && this.first) {
+    if (this.card) {
+      p.copy(this.card.at); m.lookAt(p, this.card.to, upw); q.setFromRotationMatrix(m); this.focus.copy(this.card.to)
+    } else if (this.hero && who && this.first) {
       // a step of the ground is ridden over, not jolted at
       const dz = who.z - this.lastZ; this.lastZ = who.z
       this.stepZ = Math.abs(dz) <= 0.65 && !who.free ? Math.min(0.7, Math.max(-0.7, this.stepZ - dz)) * Math.exp(-dt * 11) : 0
       const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), low = this.hpitch + (who.nod ?? 0), cp = Math.cos(low), sp = Math.sin(low)
       p.copy(this.eyes); p.y += this.stepZ
       m.lookAt(p, aim.set(p.x + cy * cp, p.y - sp, p.z - sy * cp), upw); q.setFromRotationMatrix(m)
-      this.hd = 0.1
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else if (this.hero && who) {
-      const arm = who.arm ?? 4.6; who = { x: who.x, y: who.y, z: who.z + (who.jump ?? 0) - (up || who.free ? 0 : 0.3 * Math.min(1.2, who.jump ?? 0)) + up }
-      const cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(this.hpitch), sp = Math.sin(this.hpitch)
-      // a pivot at his right shoulder; the camera slides in along its arm where rock or wall stands in the way
-      const px = who.x + sy * 0.62, py = who.y - cy * 0.62, pz = who.z + 1.98
-      let free = arm
-      for (let d = 0.2; d <= arm + 0.01; d += 0.2) {
-        const lateral = .62 * Math.min(1, d / 1.15)
-        const x = who.x + sy * lateral - cy * cp * d, y = who.y - cy * lateral - sy * cp * d, z = pz + sp * d
-        if (z < this.map.stand(x, y) + 0.42 || this.blocked?.(x, y, z, d < 1.3)) {   // (close to him without a margin: he may be leaning on a wall)
-          free = Math.max(0.08, d - 0.4)
-          break
-        }
-      }
-      this.hd = free < this.hd ? free : this.hd + (free - this.hd) * (1 - Math.exp(-dt * 4))
-      const x = px - cy * cp * this.hd, y = py - sy * cp * this.hd, z = pz + sp * this.hd
-      const centre = 1 - Math.min(1, this.hd / 1.15)
-      p.set(x - sy * .62 * centre, z, -y - cy * .62 * centre)
-      m.lookAt(p, aim.set(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp)), upw)
-      q.setFromRotationMatrix(m)
+      const H = HERO[this.angle], base = mix(H[0], H[1], this.hz), arm = Math.max(who.arm ?? 0, mix(ARM_NEAR, ARM_FAR, this.hz * this.hz)), fresh = Number.isNaN(this.trail.x)
+      this.base = fresh ? base : this.base + (base - this.base) * ease(6); this.hd = fresh ? arm : this.hd + (arm - this.hd) * ease(6)
+      const down = clamp(this.base - this.hlook, -8, 80) * D + (who.nod ?? 0), cy = Math.cos(this.hyaw), sy = Math.sin(this.hyaw), cp = Math.cos(down), sp = Math.sin(down)
+      // the point it hangs from trails him a little (tighter behind a mount); the spyglass looks on ahead
+      const g = 26 * smooth(0, 1, this.glass), T = this.trail, l = fresh ? 1 : ease(who.free ? 22 : 7), px = who.x, py = who.y, pz = who.z + (who.jump ?? 0) + up + PIVOT
+      T.x = fresh ? px : T.x + (px - T.x) * l; T.y = fresh ? py : T.y + (py - T.y) * l; T.z = fresh ? pz : T.z + (pz - T.z) * l
+      const fx = T.x + cy * g, fy = T.y + sy * g, x = fx - cy * cp * this.hd, y = fy - sy * cp * this.hd, z = T.z + sp * this.hd, over = this.above(x, y, z, 0.6, dt)
+      p.set(x, over, -y)
+      // (lifted over the ground, it still looks at him)
+      if (over > z + 1e-3) aim.set(fx, T.z, -fy); else aim.set(x + cy * cp, over - sp, -(y + sy * cp))
+      m.lookAt(p, aim, upw); q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {
-      this.x += (this.tx - this.x) * k; this.y += (this.ty - this.y) * k; this.dist += (this.td - this.dist) * (1 - Math.exp(-dt * 9)); this.yaw += (this.tyaw - this.yaw) * (1 - Math.exp(-dt * 9))
-      const g = Math.max(0, this.map.stand(this.x, this.y)); this.gz += (g - this.gz) * (1 - Math.exp(-dt * 4))
-      // near the ground the eye comes down with it
-      const near = Math.min(1, Math.max(0, (this.dist - 16) / 60)); this.pitch = 0.62 + 0.33 * near + 0.06 * Math.min(1, this.dist / 330)
+      this.x += (this.tx - this.x) * ease(13); this.y += (this.ty - this.y) * ease(13); this.z += (this.tz - this.z) * ease(9); this.yaw += (this.tyaw - this.yaw) * ease(9)
+      // far out the focus goes to the middle of the map
+      const e = this.wholeMap() > FAR ? smooth(0.75, 1, this.z) : 0, X = this.x * (1 - e), Y = this.y * (1 - e), dist = this.dist
+      const g = Math.max(0, this.map.stand(X, Y)); this.gz += (g - this.gz) * ease(mix(6, 2.5, this.z))
+      const A = OVER[this.angle], base = mix(A[0], A[1], this.angle === 2 ? this.z ** 1.5 : this.z) * D
       const fx = -Math.sin(this.yaw), fy = Math.cos(this.yaw)
-      // Swing up around the focus if a ridge crosses the arm. Measuring only
-      // at the eye misses narrow ridges and the overhangs of the snow caps.
-      let required = this.pitch
-      const reach = Math.cos(this.pitch) * this.dist
-      for (let d = 3; d <= reach; d += Math.max(.65, reach / 48)) {
-        const rise = this.map.stand(this.x - fx * d, this.y - fy * d) - this.gz
-        if (rise > 3) required = Math.max(required, Math.min(1.42, Math.atan2(rise + 2, d)))
-      }
-      this.clearance = this.clearance ? this.clearance + (required - this.clearance) * (1 - Math.exp(-dt * (required > this.clearance ? 18 : 6))) : required
-      this.pitch = Math.max(this.pitch, this.clearance)
-      const h = Math.cos(this.pitch) * this.dist
-      const x = this.x - fx * h, y = this.y - fy * h
-      let z = this.gz + Math.sin(this.pitch) * this.dist
-      z = Math.max(z, this.map.stand(x, y) + 5)
+      // the shallow view goes over the ridges and houses between it and what it looks at, by 22 degrees at the most
+      const share = this.share = this.angle === 2 ? 1 - smooth(0.6, 0.75, this.z) : 0
+      const want = share > 0 ? (this.clearOf(X, Y, fx, fy, base, dist) - base) * share : 0
+      { const w = 2 / (want > this.rise ? 0.18 : 0.9), d = this.rise - want, k = Math.exp(-w * dt), v = this.riseV + w * d; this.riseV = (this.riseV - w * v * dt) * k; this.rise = want + (d + v * dt) * k }
+      this.pitch = Math.min(1.5, base + Math.max(0, this.rise))
+      const h = Math.cos(this.pitch) * dist, x = X - fx * h, y = Y - fy * h
+      let z = this.above(x, y, this.gz + Math.sin(this.pitch) * dist, 1.5, dt)
+      const top = this.roof?.(x, y) ?? -1; if (top > 0 && z < top + 0.75) z = top + 0.75
       p.set(x, z, -y)
-      m.lookAt(p, aim.set(this.x, this.gz, -this.y), upw); q.setFromRotationMatrix(m)
-      this.focus.set(this.x, this.gz, -this.y)
+      m.lookAt(p, aim.set(X, this.gz, -Y), upw); q.setFromRotationMatrix(m)
+      this.focus.set(X, this.gz, -Y)
     }
-    if (this.blend < 1) { this.blend = Math.min(1, this.blend + dt / this.span01); const b = this.blend * this.blend * (3 - 2 * this.blend); cam.position.lerpVectors(this.was, p, b); cam.quaternion.slerpQuaternions(this.wasQ, q, b) } else { cam.position.copy(p); cam.quaternion.copy(q) }
+    if (!this.hero && Math.abs(clamp(this.dist * 0.015, 0.3, 12) - cam.near) > 0.05 * cam.near) this.near()
+    // the lens: a mount's rider, an archer or the Spy draws it in; the glass is the nearest of all
+    let fov = this.card ? this.card.fov : !this.hero ? this.across(OVER_LENS) : this.open
+    if (this.hero && !this.card) {
+      // (measured across the picture, as the original's: 40 degrees is all the way in)
+      const wide = 2 * Math.atan(Math.tan(fov * D / 2) * Math.max(1, aspect)) / D, t = this.tele * this.wide, bow = mix(1, mix(1, clamp(HERO_LENS / wide, 0.2, 1) / (this.narrow > 1 ? 1.2 : 1), Math.min(1, this.narrow)), t), lens = Math.min(bow, mix(1, 0.125, smooth(0, 1, this.glass)))
+      fov = this.across(wide * lens)
+    }
+    if (this.blend < 1) { this.blend = Math.min(1, this.blend + dt / this.span01); const b = this.blend * this.blend * (3 - 2 * this.blend); cam.position.lerpVectors(this.was, p, b); cam.quaternion.slerpQuaternions(this.wasQ, q, b); if (!this.hero || this.span01 !== 0.25) fov = mix(this.wasF, fov, b) } else { cam.position.copy(p); cam.quaternion.copy(q) }
     if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 2.4); const s = this.shake * this.shake * 0.22; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s }
-    const wide = !this.hero ? 42 : this.first ? this.lens * (this.running ? 1.057 : 1) : 58, fov = this.glass > 0.5 ? wide * 0.125 : wide; if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 7)); cam.updateProjectionMatrix() }
+    const reach = this.hero ? 2400 : Math.max(2400, this.dist * 2 + 600)
+    if (Math.abs(cam.fov - fov) > 0.002 || Math.abs(cam.far - reach) > 100) { cam.fov = fov; cam.far = reach; cam.updateProjectionMatrix() }
     cam.updateMatrixWorld()
+  }
+  /** how steep the view must be to see the focus over what stands between */
+  private clearOf(X: number, Y: number, fx: number, fy: number, base: number, dist: number) {
+    const flat = Math.max(1, dist * Math.cos(base)), skip = Math.max(3.5, 0.08 * flat)
+    let need = Math.tan(base)
+    for (let i = 1; i <= 14; i++) {
+      const s = (i / 14) ** 1.5, d = flat * s; if (d < skip) continue
+      const x = X - fx * d, y = Y - fy * d, roof = this.roof?.(x, y) ?? -1
+      need = Math.max(need, (this.map.stand(x, y) - 1.5 - this.gz) / d); if (roof > 0) need = Math.max(need, (roof + 1.5 * s - this.gz) / d)
+    }
+    return clamp(Math.atan(need), base, base + 22 * D)
   }
 
   private ray = new THREE.Raycaster()
-  /** the ground under a point of the screen (-1..1), map axes */
-  pick(nx: number, ny: number): { x: number; y: number; z: number } | null {
+  /** the ray through a point of the screen (-1..1), three's axes */
+  through2(nx: number, ny: number) { this.ray.setFromCamera(this._ndc.set(nx, ny), this.cam); return this.ray.ray }
+  /** the ground under a point of the screen (-1..1), map axes; `from`: metres along the way before it counts */
+  pick(nx: number, ny: number, from = 0): { x: number; y: number; z: number } | null {
     this.ray.setFromCamera(this._ndc.set(nx, ny), this.cam)
     const o = this.ray.ray.origin, d = this.ray.ray.direction
     if (d.y > -0.002 && o.y > 180) return null
-    let t = 0, last = 0
-    for (let i = 0; i < 900 && t < 1600; i++) {
+    let t = from, last = from
+    const R = this.cam.far
+    for (let i = 0; i < 1200 && t < R; i++) {
       const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, g = Math.max(0, this.map.stand(x, -z))
       if (y <= g) { let a = last, b = t; for (let k = 0; k < 10; k++) { const c = (a + b) / 2; if (o.y + d.y * c <= Math.max(0, this.map.stand(o.x + d.x * c, -(o.z + d.z * c)))) b = c; else a = c } return { x: o.x + d.x * b, y: -(o.z + d.z * b), z: o.y + d.y * b } }
       last = t; t += Math.max(0.3, (y - g) * 0.32)
-      if (Math.abs(x) > 1200 || Math.abs(z) > 1200) return null
+      if (y > 260 && d.y >= 0) return null
+      if (t > 1700 && (Math.abs(x) > this.map.half * 2.2 || Math.abs(z) > this.map.half * 2.2) && d.y > -0.05) return null
     }
     return null
   }

@@ -26,7 +26,7 @@ export type Act =
   | { c: 'upgrade' | 'demolish' | 'turn'; b: number } | { c: 'auto'; b: number; k?: UnitKind } | { c: 'repair'; u: number[] } | { c: 'door'; id: number }
   | { c: 'train'; b: number; k: UnitKind; n?: number } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
-  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1 } | { c: 'jump'; id: number }
+  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1; e?: 1; p?: [number, number, number] } | { c: 'jump' | 'draw' | 'lower'; id: number }
   | { c: 'follow'; id: number; u: number[]; s?: Shape } | { c: 'unfollow'; id: number }
   | { c: 'board' | 'storm'; u: number[]; s: number }
   | { c: 'unload'; s: number; x?: number; y?: number }
@@ -103,11 +103,12 @@ export class Orders {
       case 'hero': {
         const u = w.unit(m.id), by = u && this.hands.get(u.id)
         if (!u || u.team !== team || (u.r.mount && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
-        if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player) }
+        if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player); w.hands.take(u) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
-        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g }; break
+        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g, eyes: !!m.e, aim: Array.isArray(m.p) && m.p.length === 3 && num(...m.p) ? [m.p[0], m.p[1], m.p[2]] : null }; break
       }
-      case 'jump': { const u = w.unit(m.id); if (!u?.ctrl || this.hands.get(u.id) !== player) break; if (u.on || u.fly) w.mounts.tap(u); else if (u.jump <= u.perch) u.vz = 6.16; else w.climb(u); break }
+      case 'jump': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) w.hands.jump(u); break }
+      case 'draw': case 'lower': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player) w.hands[m.c](u); break }
       case 'follow': { const h = w.unit(m.id); if (h && h.team === team && !h.r.mount) { w.command.follow(us, h.id, shape); if (h.platoon && us.some((u) => u.platoon === h.platoon)) P.lead(h) } break }
       case 'unfollow': { const h = w.unit(m.id); if (h?.team === team) w.command.unfollow(h.id); break }
       case 'board': { const s = w.ship(m.s); if (s && s.team === team && us.length) w.fleet.board(us, s); break }
@@ -146,7 +147,7 @@ const F = new Float64Array(1), I = new Uint32Array(F.buffer)
 export function sum(w: World): number {
   let h = 2166136261
   const f = (x: number) => { F[0] = x; h = Math.imul(h ^ I[0], 16777619); h = Math.imul(h ^ I[1], 16777619) }
-  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); f(u.target); f(u.moveTarget); f(u.platoon); f(u.place); f(u.jump); if (u.aside) f(u.aside.t); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
+  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); f(u.target); f(u.moveTarget); f(u.platoon); f(u.place); f(u.jump); if (u.aside) f(u.aside.t); if (u.hand) { f(u.hand.cut); f(u.hand.guard); f(u.hand.drawn); f(u.hand.face); f(u.swing) } if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
   for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); f(b.yaw); f(b.queue.length); f(b.auto ? 1 : 0); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
   w.command.sum(f); w.platoons.sum(f); w.siege.sum(f)
   for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); for (const i of s.seats) f(i) }

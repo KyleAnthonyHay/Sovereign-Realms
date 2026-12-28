@@ -82,11 +82,24 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .sel .acts.many { flex-wrap: wrap; max-width: 377px; align-content: start; row-gap: 8px }
 .hint > b { display: flex; align-items: center; gap: 6px; color: var(--gold) }
 
-/* the hero's own view */
-.cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .5); pointer-events: none !important }
-.heroc { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 8px 14px } .heroc .bar { width: 260px; height: 9px }
-.heroh { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); font-size: 12px; padding: 5px 12px; pointer-events: none !important; white-space: nowrap }
-.hero .sel, .hero .tab, .hero .build, .eyes .groups, .hero .hint { display: none }
+/* one played by hand */
+.hero .sel, .hero .tab, .hero .build, .hero .hint { display: none }
+.dot { width: 8px; height: 8px; border-radius: 4px; background: var(--green); flex: none } .dot.red { background: var(--red) }
+.hleft { position: absolute; left: 12px; top: 10px; display: grid; gap: 6px; justify-items: start } .hleft > * { pointer-events: auto }
+.hchip { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px 0 16px; font-size: 15px } .hchip .gold { letter-spacing: 1.5px } .hchip:hover { border-color: var(--gold) }
+.chev { width: 8px; height: 8px; margin-left: 3px; border: solid var(--soft); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg) } .chev.up { transform: translateY(2px) rotate(-135deg) }
+.hcard { padding: 8px 12px; font-size: 13px; line-height: 19px }
+.hothers { display: grid; gap: 4px; justify-items: start } .hother { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px } .hother:hover { border-color: var(--gold) } .hother span { position: relative; line-height: 22px } .hother .hair { position: absolute; left: 0; bottom: 0; height: 2px } .hother.down { opacity: .85 } .hother.down .pt { filter: sepia(1) hue-rotate(-40deg) saturate(2) } .hother kbd { font-size: 11px; color: var(--gold) }
+.csign { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); height: 30px; display: grid; place-items: center; padding: 0 17px; border-radius: 15px; font: 700 14px Roboto; letter-spacing: 2px; color: var(--gold); background: rgba(58, 44, 16, .92); border: 1px solid var(--gold); animation: csign 2.1s ease-in-out infinite }
+@keyframes csign { 0%, 100% { border-color: rgba(240, 180, 64, .55) } 50% { border-color: rgba(240, 180, 64, 1) } }
+.cmd .alerts { top: 100px }
+.hbottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px } .hbottom button { pointer-events: auto }
+.hrow { position: relative } .hpill { width: 456px; height: 56px; display: flex; gap: 12px; align-items: center; padding: 0 18px 0 12px; border-radius: 11px } .hpill > div { flex: 1 } .hpill > span { display: flex } .hn { display: flex; justify-content: space-between; font-size: 16px; margin-bottom: 7px; font-variant-numeric: tabular-nums } .hpill .bar { height: 8px }
+.hmount { width: 456px; height: 34px; padding: 4px 12px; font-size: 13px; margin-bottom: -7px } .hmount > div:first-child { display: flex; justify-content: space-between; margin-bottom: 3px; white-space: pre } .hmount .bar { height: 5px }
+.hcall { position: absolute; left: calc(100% + 10px); top: 8px; height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 14px; font-size: 15px; white-space: nowrap } .hcall:hover, .hcall.on { border-color: var(--gold); color: var(--gold) } .hcall.on { background: rgba(58, 44, 16, .92) } .hcall kbd { font-size: 11px; color: var(--gold) }
+.hkeys { display: flex; gap: 16px; font-size: 13px; white-space: nowrap; height: 20px; align-items: center; text-shadow: 0 1px 3px #000, 0 0 5px rgba(0, 0, 0, .7) } .hkeys span { display: flex; align-items: center; gap: 6px } .hkeys kbd { font-size: 11px; color: var(--gold); background: rgba(17, 18, 14, .9); padding: 2px 6px; text-shadow: none }
+.hsys { position: absolute; right: 12px; bottom: 76px } .hsys.low { right: auto; left: 244px; bottom: 12px }
+.fell { position: absolute; left: 12px; top: 10px; height: 38px; display: grid; place-items: center; padding: 0 16px; font-weight: 700; color: #ec9a86; border-color: rgba(229, 89, 63, .8) }
 
 /* sheets */
 .veil { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(8, 10, 9, .35), rgba(8, 10, 9, .78)) }
@@ -99,19 +112,20 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .lab { font-size: 13px; color: var(--soft); margin: 14px 0 6px } .foot { display: flex; gap: 10px; margin-top: 22px } .foot .big { flex: 1; text-align: center }
 input[type=range] { width: 100%; accent-color: var(--gold) }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 26px; font-size: 13.5px } .keys div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, .06) } .keys h4 { grid-column: 1/-1; color: var(--gold); margin-top: 10px; font-size: 14px } .keys kbd { font-size: 11px; color: var(--text) }
-.load { position: fixed; inset: 0; background: #0c0e0d; display: grid; place-items: center; transition: opacity .7s; z-index: 5 } .load.gone { opacity: 0; pointer-events: none } .load > div { display: grid; justify-items: center; gap: 22px } .load img { width: min(560px, 80vw) } .load .bar { width: 260px; height: 5px } .load .bar i { background: var(--gold) } .load p { color: var(--soft) }
+.load { position: fixed; inset: 0; background: rgb(11, 18, 32); display: grid; place-items: center; transition: opacity .7s; z-index: 5 } .load.gone { opacity: 0; pointer-events: none } .load > div { display: grid; justify-items: center; gap: 22px } .load img { width: min(560px, 80vw) } .load .bar { width: 260px; height: 5px } .load .bar i { background: var(--gold) } .load p { color: var(--soft) }
 .stats { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums } .stats td, .stats th { padding: 7px 4px; text-align: right; border-bottom: 1px solid rgba(255, 255, 255, .07) } .stats th:first-child, .stats td:first-child { text-align: left; color: var(--soft); font-weight: 400 }
 .fps { position: absolute; left: 10px; top: 8px; font: 11px monospace; color: #9f9; text-shadow: 0 1px 2px #000; white-space: pre; pointer-events: none !important }
 .tip { position: absolute; padding: 5px 9px; font-size: 12px; pointer-events: none !important; white-space: nowrap; transform: translate(16px, 14px) }
 [hidden] { display: none !important }
+@container (max-width: 1420px) { .hcall { left: 0; top: -50px } .hmount ~ .hrow .hcall { top: -50px } .hsys:not(.low) { bottom: 110px } }
 @media (max-width: 1500px) { .top .c { padding: 0 10px } }
 input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background: rgba(0, 0, 0, .35); border: 1px solid var(--edge); border-radius: 7px; padding: 11px 14px; user-select: text; -webkit-user-select: text } input.field.code { width: 130px; text-transform: uppercase; letter-spacing: 4px; text-align: center }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .side { border: 1px solid var(--edge2); border-radius: 7px; padding: 12px 14px; min-height: 104px; display: flex; flex-direction: column; gap: 3px } .side b { color: var(--gold); margin-bottom: 4px } .side.on { border-color: var(--gold); background: rgba(240, 180, 64, .1) } .side:hover { border-color: var(--gold) }
 .codeb { letter-spacing: 4px; color: var(--text) }
 
-.hint, .heroh { display: flex; align-items: center; gap: 16px }
-.hint span, .heroh span { display: flex; align-items: center; gap: 5px }
-.hint kbd, .heroh kbd { font-size: 11px; color: var(--gold); background: #171711; padding: 2px 5px }
+.hint { display: flex; align-items: center; gap: 16px }
+.hint span { display: flex; align-items: center; gap: 5px }
+.hint kbd { font-size: 11px; color: var(--gold); background: #171711; padding: 2px 5px }
 .sel.shift ~ .groups { bottom: 196px }
 @container (max-width: 1560px) {
   .sel.shift { left: 306px; bottom: 270px; max-width: calc(100% - 320px) }
@@ -122,8 +136,7 @@ input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background
 @container (max-width: 1110px) {
   .top .c { padding: 0 6px; gap: 5px }
   .sel .acts { flex-wrap: wrap }
-  .heroh { gap: 8px; left: 240px; transform: none }
-  .heroc { left: 240px; transform: none }
+  .hbottom { left: 240px; transform: none } .hkeys { gap: 8px } .hpill, .hmount { width: 380px }
 }
 .side { overflow-wrap: anywhere; min-width: 0 }
 
@@ -154,3 +167,7 @@ input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background
 .side1 { position: fixed; inset: 0; border: 3px solid rgba(229, 89, 63, .8); pointer-events: none } .side1.both { border-color: rgba(184, 140, 255, .8) } .side2 { position: absolute; right: 12px; top: 60px; padding: 6px 12px; display: grid; text-align: right; border-left: 4px solid var(--red) } .side2 b { color: var(--red); letter-spacing: 1.5px; font-size: 13px } .side2 span { font-size: 12px } .side2.both { border-left-color: #b88cff } .side2.both b { color: #b88cff }
 .devc { height: 40px; padding: 0 11px; display: flex; align-items: center; gap: 8px; letter-spacing: 1.5px; font-size: 13px; color: var(--gold) } .devc:hover, .devc.on { background: var(--ink2); border-color: var(--gold) } .dev small { color: var(--soft); text-align: center }
 .wide { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 1px solid var(--edge2); border-radius: 7px; padding: 10px 14px; background: rgba(48, 49, 39, .55); margin-top: 14px; font-weight: 700 } .wide:hover, .wide.on { border-color: var(--gold) } .wide.on { color: var(--gold); background: rgba(240, 180, 64, .14) } .hintline { font-size: 12.5px; color: var(--soft); margin-top: 6px } .seg button:disabled { cursor: default; opacity: .7 }
+/* through the spyglass, and over the postcard, only what he is and the keys stay */
+.scoped > :not(.hbottom):not(.hsys):not(.dev) { visibility: hidden; }
+/* King David's run while something is made ready (loading.ts) */
+.runner { position: fixed; inset: 0; z-index: 60; background: rgb(11, 18, 32); transition: opacity .25s } .runner canvas { width: 100%; height: 100%; display: block } .runner.gone { opacity: 0; pointer-events: none }

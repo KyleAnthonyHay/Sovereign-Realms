@@ -30,7 +30,7 @@ function freeTexOnUpload(t: THREE.DataTexture | THREE.DataArrayTexture) {
   }
 }
 
-export interface Assets { map: GameMap; models: Models; scatter: Uint8Array; blocks: THREE.DataArrayTexture; plants: THREE.DataTexture; paint: THREE.DataTexture[]; grain: THREE.DataTexture; rock: { index: RockIndex; bytes: Uint8Array }; thumb: string }
+export interface Assets { map: GameMap; models: Models; scatter: Uint8Array; blocks: THREE.DataArrayTexture; plants: THREE.DataTexture; paint: THREE.DataTexture[]; floor: { n: number; data: Uint8Array }; grain: THREE.DataTexture; rock: { index: RockIndex; bytes: Uint8Array }; thumb: string }
 
 /** everything a battle needs; `on` hears how far it is (0..1) */
 export async function loadMap(key: string, on: (f: number) => void): Promise<Assets> {
@@ -72,6 +72,9 @@ export async function loadMap(key: string, on: (f: number) => void): Promise<Ass
   g.drawImage(p3, 0, 0); const d3 = g.getImageData(0, 0, pw, ph).data; p3.close()
   cv.width = cv.height = 1
   for (let i = 0, end = pw * ph * 4; i < end; i += 4) { d1[i + 3] = d3[i]; d2[i + 3] = d3[i + 1] }
+  // (gravel and cobble, a quarter as fine: what a step sounds like; row 0 = south)
+  const fn = pw >> 2, floor = { n: fn, data: new Uint8Array(fn * fn) }
+  for (let j = 0; j < fn; j++) for (let i = 0; i < fn; i++) { const o = ((j * 4 + 2) * pw + i * 4 + 2) * 4; floor.data[j * fn + i] = +(d1[o + 2] + d2[o] > 127) }
   const paint = [d1, d2].map((data) => {
     const t = new THREE.DataTexture(new Uint8Array(data.buffer), pw, ph, THREE.RGBAFormat)
     t.flipY = false; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true
@@ -79,7 +82,7 @@ export async function loadMap(key: string, on: (f: number) => void): Promise<Ass
     return t
   })
   on(1)
-  return { map: new GameMap(meta, h, w), models: new Models(mj, all.buffer), scatter: sc, blocks, plants, paint, grain, rock: { index: ri, bytes: rk }, thumb: BASE + dir + 'thumb.webp' }
+  return { map: new GameMap(meta, h, w), models: new Models(mj, all.buffer), scatter: sc, blocks, plants, paint, floor, grain, rock: { index: ri, bytes: rk }, thumb: BASE + dir + 'thumb.webp' }
 }
 /** for the fine levels, once the battle is on the screen */
 export const fetchFine = (url: string) => bytes(url, () => {}).then(unzip)

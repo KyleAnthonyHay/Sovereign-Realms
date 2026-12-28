@@ -18,9 +18,11 @@ import { Rocks } from './rocks.ts'
 import { Scenery } from './scenery.ts'
 import { G, material, noiseTexture, setSoft } from './shade.ts'
 import { Shadows } from './shadow.ts'
+import { Scope } from './scope.ts'
 import { ShipsView } from './ships.ts'
 import { Beasts } from './beasts.ts'
 import { Terrain } from './terrain.ts'
+import { Steps } from './steps.ts'
 import { Troops } from './troops.ts'
 import { Villagers } from './villagers.ts'
 import { Water } from './water.ts'
@@ -67,6 +69,9 @@ export class View {
   readonly fx: Fx
   readonly hand: Hand
   readonly day: Day
+  private scope = new Scope()
+  /** the feet that came down in this picture (game.ts plays them) */
+  readonly steps = new Steps()
   readonly lamps: Lamps
   /** the hour runs with the battle; `shift` seconds on from it, or held at `hour` */
   shift = 0
@@ -131,6 +136,7 @@ export class View {
     this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
     this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene); this.hall = new Hall(a.models, this.scene)
     this.marks = new Marks(this.scene, a.map)
+    this.steps.floor = a.floor; this.troops.steps = this.beasts.steps = this.steps
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
     for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['SM_Castle', 'plan'], ['SM_RD_Pine_A', 'fall'], ['P_Arrow', 'plain']] as const) {
@@ -217,6 +223,7 @@ export class View {
     }
   }
 
+  private readonly gait = (id: number) => this.beasts.gait(id)
   private readonly isExplored = (x: number, y: number, r: number): boolean => {
     const H = this.half, c = this.expCell, en = this.expN, g = this.expGrid
     const i0 = Math.max(0, Math.floor((x - r + H) / c)), i1 = Math.min(en - 1, Math.floor((x + r + H) / c))
@@ -244,7 +251,7 @@ export class View {
     const tanHalf = Math.tan((cam.fov * Math.PI) / 360)
     const vh = Math.max(360, window.innerHeight || 1080)
     const pxPerM = vh / (2 * tanHalf)
-    const projScale = Math.min(1.3, Math.max(0.55, pxPerM / 1406.7))
+    const projScale = Math.min(2.6, Math.max(0.55, pxPerM / 1406.7))
     const effDetail = q.detail * projScale
 
     this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
@@ -252,11 +259,13 @@ export class View {
     this.terrain.update(cam, this.fr, q.near * projScale, 1, explored)
     this.rocks.update(cam, this.fr, effDetail, explored)
     this.scenery.fall(world, dt, this.fx)
-    this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored)
+    this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored, Math.max(1, Math.min(1.9, projScale)), eye.hero ? 0 : cam.position.distanceTo(eye.focus))
+    G.uFar.value = Math.max(1, (eye.hero ? 0 : eye.dist) / 520); eye.cut(this.self, G.uCut.value)
     this.shadows.aimMoving(eye.focus, eye.span)
     // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.
     const troopDetail = this.quality === 'high' ? q.detail * Math.max(1, projScale) : (this.quality === 'medium' ? 0.68 : 0.44) * projScale
     const me = eye.seeing ? this.self : null, held = this.hand.update(me, eye, dt, k, world.time)
+    this.hand.gait = this.gait; this.beasts.under = me?.on ?? 0; this.beasts.close = !!me
     this.troops.clear = me ? { x: cam.position.x, y: -cam.position.z, r: 1.2 } : null
     this.ships.update(world, k, dt, cam, this.fr, effDetail, this.shadows.b.frustum, this.fx)
     this.beasts.update(world, k, dt, cam, this.fr, this.hidden, effDetail, this.shadows.b.frustum, this.fx)
@@ -284,6 +293,7 @@ export class View {
     )
     gl.render(this.scene, cam)
     if (held) { gl.autoClear = false; gl.clearDepth(); gl.render(this.hand.scene, this.hand.cam); gl.autoClear = true }
+    if (eye.hero) this.scope.draw(gl, eye.glass)
   }
 
   /** the lamps on houses, quays and ships */
@@ -330,7 +340,7 @@ export class View {
       })
     }
     const p0 = new Map<THREE.Object3D, boolean>(), p1 = new Map<THREE.Object3D, boolean>(), p2 = new Map<THREE.Object3D, boolean>(), p3 = new Map<THREE.Object3D, boolean>()
-    toggle(this.hand.scene, true, p0); this.gl.compile(this.hand.scene, this.hand.cam); toggle(this.hand.scene, false, p0)
+    toggle(this.hand.scene, true, p0); this.gl.compile(this.hand.scene, this.hand.cam); toggle(this.hand.scene, false, p0); this.gl.compile(this.scope.scene, this.scope.cam)
     toggle(this.scene, true, p1); this.gl.compile(this.scene, cam); toggle(this.scene, false, p1)
     toggle(this.shadows.still, true, p2); this.gl.compile(this.shadows.still, this.shadows.a.cam); toggle(this.shadows.still, false, p2)
     toggle(this.shadows.moving, true, p3); this.gl.compile(this.shadows.moving, this.shadows.b.cam); toggle(this.shadows.moving, false, p3)

@@ -8,12 +8,27 @@ import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
 import { CLIPS, DRAWS, FIST, FRAMES, bakeRig, carries, sheathes, type Clip } from './rig.ts'
 import type { Lamps } from './lamps.ts'
 import { material } from './shade.ts'
+import { Rig, type Fig } from './figure.ts'
+import { GOLD, GOLD_FAR, UNITS, goldOf } from './gold.ts'
+import type { Steps } from './steps.ts'
+import { Trail } from './trail.ts'
+import { CUTS } from '../sim/hands.ts'
 
 export const UNIT_VS = UNPACK + /* glsl */ `
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
 uniform highp sampler2D uPose; uniform vec3 uPivot[PIV];
+#ifdef LIVE
+// (rows from 1000 on are posed anew each picture: figure.ts)
+uniform highp sampler2D uLive;
+#define POSE(x, f) (f >= 1000 ? texelFetch(uLive, ivec2(x, f - 1000), 0) : texelFetch(uPose, ivec2(x, f), 0))
+#else
+#define POSE(x, f) texelFetch(uPose, ivec2(x, f), 0)
+#endif
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vC;
-mat4x3 frame(int b, int f){ vec4 a = texelFetch(uPose, ivec2(b * 3, f), 0), c = texelFetch(uPose, ivec2(b * 3 + 1, f), 0), d = texelFetch(uPose, ivec2(b * 3 + 2, f), 0); return mat4x3(a.x, c.x, d.x, a.y, c.y, d.y, a.z, c.z, d.z, a.w, c.w, d.w); }
+mat4x3 frame(int b, int f){ vec4 a = POSE(b * 3, f), c = POSE(b * 3 + 1, f), d = POSE(b * 3 + 2, f); return mat4x3(a.x, c.x, d.x, a.y, c.y, d.y, a.z, c.z, d.z, a.w, c.w, d.w); }
+#ifdef ARM
+int held(int f){ return f >= 1000 ? f : f + TORCH; }
+#endif
 void main(){
   vec3 p = vPos(), n = vNor(); int b = vBone();
   oP = p + uPivot[b]; oN = n; vec3 t = vTint(); vT = vec4(t * t, vSlot()); vC = iC;
@@ -27,7 +42,7 @@ void main(){
   #ifdef ARM
   // the left arm goes up with the torch
   float up = fract(iC.y) * 2.;
-  if (up > 0. && (b == ARM || b == FORE)) m = m * (1. - up) + (frame(b, int(iB.x) + TORCH) * (1. - iB.z) + frame(b, int(iB.y) + TORCH) * iB.z) * up;
+  if (up > 0. && (b == ARM || b == FORE)) m = m * (1. - up) + (frame(b, held(int(iB.x))) * (1. - iB.z) + frame(b, held(int(iB.y))) * iB.z) * up;
   #endif
   #ifdef SWORD
   // the sword from the scabbard into the hand (the fraction says how far from drawn), carried by the hips
@@ -47,6 +62,9 @@ void main(){
   p.z -= min(2., max(0., p.y)) * iC.z * .095;
   wP = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + iA.xyz;
   wN = vec3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c);
+  #ifdef GOLD
+  wP += normalize(cameraPosition - wP) * .3;
+  #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(wP, 1.);
 }`
 // iC: scale, team, flash, fade into the ground
@@ -74,9 +92,17 @@ interface Look { clip: number; t: number; f: number; from: number; mix: number; 
   /** the torch: 0 at the belt .. 1 held up; seconds until it is thought of; how the flame leans, and where it was */
   torch: number; wait: number; out: boolean; fx: number; fz: number; tx: number; tz: number; tw: number; leg: number
   /** the sword: 0 in its scabbard .. 1 drawn; when it was last wanted */
-  draw: number; armed: number }
-/** seconds from the ground into the saddle, or down from it */
-const VAULT = 0.5
+  draw: number; armed: number
+  /** a blow that struck him holds him for a moment: seconds he is behind; into or out of the saddle: how far (s), of how long, from where, and on which side */
+  owed: number; dur: number; ayaw: number; side: number; sx: number; sy: number; sz: number; syaw: number
+  /** posed live (figure.ts); the AI's cuts: which, and when it began */
+  fig: Fig | null; of: Live | null; cut: number; was: number; began: number }
+/** seconds from the ground into the saddle, and down from it */
+const UPON = 0.54, OFF = 0.44
+const ease = (a: number, b: number, x: number) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x) }
+/** rows for those posed live, a kind; more than these take the baked clips */
+const ROWS = 24
+interface Live { rig: Rig; data: Float32Array; tex: THREE.DataTexture; width: number; free: number[]; chest: number; used: boolean }
 export const HIP = 0.68
 
 /** the floors the archers stand on, over the building's foot */
@@ -102,8 +128,10 @@ export class Troops {
   clear: { x: number; y: number; r: number } | null = null
   private cleared = new Set<number>()
   lamps: Lamps | null = null
-  /** the hero in the player's own hand, and whether his blade is out (-1: nobody; the others see to it themselves) */
-  own = -1; ownDrawn = false
+  private figs = new Map<string, Live>()
+  private gold = new Map<string, Batch>(); private golds = new Map<string, THREE.ShaderMaterial>()
+  steps: Steps | null = null
+  private trails = new Map<number, Trail>(); private tip = new THREE.Vector3(); private mid = new THREE.Vector3()
   /** 1 by day .. 0 at night */
   light = 1
   private arms = new Map<string, { data: Float32Array; width: number; fore: number }>()
@@ -114,27 +142,39 @@ export class Troops {
     for (const n of Object.values(KEYS)) {
       const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), rig = bakeRig(n, m), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
       if (carries(n)) this.arms.set(n, { data: rig.image.data as Float32Array, width: rig.image.width, fore: bone('ForeL') })
-      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms: { uStep: { value: m.step }, uPose: { value: rig }, uPivot: { value: piv } }, defines: { PIV: piv.length, FRAMES, LEGA: bone('LegL'), LEGB: bone('LegR'), ...(carries(n) ? { ARM: bone('ArmL'), FORE: bone('ForeL'), TORCH: FRAMES * CLIPS.length } : {}), ...(sheathes(n) ? { SWORD: bone('Sword'), ARMR: bone('ArmR'), FORER: bone('ForeR'), HANDR: bone('HandR'), DRAW: FRAMES * CLIPS.length * 2, DRAWS } : {}) }, side: THREE.DoubleSide }))
+      let live: Live | null = null
+      if (n === 'U_KingB' || n === 'U_Jonathan' || n === 'U_Spy') {
+        const width = piv.length * 3, data = new Float32Array(width * ROWS * 4), tex = new THREE.DataTexture(data, width, ROWS, THREE.RGBAFormat, THREE.FloatType); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.needsUpdate = true
+        this.figs.set(n, (live = { rig: new Rig(n, m), data, tex, width, free: Array.from({ length: ROWS }, (_, i) => ROWS - 1 - i), chest: bone('Chest'), used: false }))
+      }
+      const uniforms = { uStep: { value: m.step }, uPose: { value: rig }, uPivot: { value: piv }, ...(live ? { uLive: { value: live.tex } } : {}) }, defines = { PIV: piv.length, FRAMES, LEGA: bone('LegL'), LEGB: bone('LegR'), ...(live ? { LIVE: 1 } : {}), ...(carries(n) ? { ARM: bone('ArmL'), FORE: bone('ForeL'), TORCH: FRAMES * CLIPS.length } : {}), ...(sheathes(n) ? { SWORD: bone('Sword'), ARMR: bone('ArmR'), FORER: bone('ForeR'), HANDR: bone('HandR'), DRAW: FRAMES * CLIPS.length * 2, DRAWS } : {}) }
+      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms, defines, side: THREE.DoubleSide })); this.golds.set(n, goldOf(UNIT_VS, uniforms, defines))
     }
     // (every batch made now, so that the first battle does not stop to build them)
-    for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true) }
+    for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true); if (l === 3) this.golden(n, l) }
   }
   private batch(set: Map<string, Batch>, n: string, l: number, depth: boolean) {
     const k = n + l
     let b = set.get(k)
-    if (!b) { const m = this.mats.get(n)!; b = new Batch(this.models.geometry(n, l), depth ? m.depth : m.main, true); set.set(k, b); (depth ? this.shadow : this.scene).add(b.mesh) }
+    if (!b) { const m = this.mats.get(n)!; b = new Batch(this.models.geometry(n, l), depth ? m.depth : m.main, true); set.set(k, b); if (!depth) b.mesh.renderOrder = UNITS; (depth ? this.shadow : this.scene).add(b.mesh) }
+    return b
+  }
+  private golden(n: string, l: number) {
+    const k = n + l; let b = this.gold.get(k)
+    if (!b) { b = new Batch(this.models.geometry(n, l), this.golds.get(n)!, true); b.mesh.renderOrder = GOLD; this.gold.set(k, b); this.scene.add(b.mesh) }
     return b
   }
 
-  private clipOf(u: Unit, now: number): [Clip, number] {
+  private clipOf(u: Unit, now: number, late = 0): [Clip, number] {
+    const swing = u.swing < 0 ? -1 : Math.max(0, u.swing - late)
     if (u.dead) return ['dead', Math.min(1, (now - u.dead) / 0.9)]
     if (u.kind === 'catapult') {
-      if (u.swing >= 0) return ['attack', Math.min(1, u.swing / 1.35)]
+      if (swing >= 0) return ['attack', Math.min(1, swing / 1.35)]
       if (u.cool > 0) return ['work', Math.min(1, 1 - u.cool / 4.8)]
       const v = Math.hypot(u.vx, u.vy); return v > 0.2 ? ['walk', -v / (Math.PI * 2 * 0.42)] : ['idle', -0.3]
     }
-    if (u.swing >= 0 && u.bow) { const DRAW = drawOf(u.kind), on = u.on ? 'rideAttack' : 'attack'; return u.bow === 5 ? [on, 0.52 + 0.48 * Math.min(1, u.swing / (u.kind === 'longbowman' ? 0.65 : 0.42))] : [on, u.swing < DRAW || !u.struck ? Math.min(1, u.swing / DRAW) * 0.64 : 0.64 + 0.36 * Math.min(1, (u.swing - DRAW) / 0.24)] }
-    if (u.swing >= 0) { const every = u.ctrl ? (u.r.ranged ? u.r.hitAt + 0.3 : 0.62) : u.r.hitAt + 0.4, hit = u.ctrl ? (u.r.ranged ? u.r.hitAt * 0.7 : 0.28) : u.r.hitAt, at = u.r.ranged ? 0.64 : 0.52; return [u.on ? 'rideAttack' : 'attack', u.swing < hit ? (u.swing / hit) * at : at + ((u.swing - hit) / Math.max(0.05, every - hit)) * (1 - at)] }
+    if (swing >= 0 && u.bow) { const DRAW = drawOf(u.kind), on = u.on ? 'rideAttack' : 'attack'; return u.bow === 5 ? [on, 0.52 + 0.48 * Math.min(1, swing / (u.kind === 'longbowman' ? 0.65 : 0.42))] : [on, swing < DRAW || !u.struck ? Math.min(1, swing / DRAW) * 0.64 : 0.64 + 0.36 * Math.min(1, (swing - DRAW) / 0.24)] }
+    if (swing >= 0) { const every = u.ctrl ? (u.r.ranged ? u.r.hitAt + 0.3 : 0.62) : u.r.hitAt + 0.4, hit = u.ctrl ? (u.r.ranged ? u.r.hitAt * 0.7 : 0.28) : u.r.hitAt, at = u.r.ranged ? 0.64 : 0.52; return [u.on ? 'rideAttack' : 'attack', swing < hit ? (swing / hit) * at : at + ((swing - hit) / Math.max(0.05, every - hit)) * (1 - at)] }
     if (u.on) return ['ride', -0.4 - Math.hypot(u.vx, u.vy) / 5]
     if (u.praying) return ['pray', -0.25]
     if (u.working) return ['work', -1 / 0.8]
@@ -145,7 +185,7 @@ export class Troops {
 
   /** his light in the dark: a torch from the belt into the left fist, or for the bowmen a lantern at the hip */
   private fire(l: Look, u: Unit, name: string, x: number, y: number, z: number, yaw: number, scale: number, f: number, clip: Clip, id: number, dt: number, unseen: boolean, riding: boolean) {
-    const lantern = u.kind === 'archer' || u.kind === 'longbowman' || u.kind === 'jonathan', arm = this.arms.get(name)
+    const back = u.kind === 'spy', lantern = back || u.kind === 'archer' || u.kind === 'longbowman' || u.kind === 'jonathan', arm = this.arms.get(name)
     if ((!lantern && !arm) || u.kind === 'catapult') return
     // (each has his own dusk and his own moment, so that an army does not light up as one)
     const seed = ((id * 0.61803) % 1 + 1) % 1, at = 0.3 + 0.12 * seed, want = !u.dead && clip !== 'pray' && this.light < (l.out ? at + 0.22 : at)
@@ -157,11 +197,18 @@ export class Troops {
     const put = (a: number, b: number, h: number) => [x + (a * c - b * s) * scale, z + h * scale, -(y + (a * s + b * c) * scale)] as const
     if (lantern) {
       if (u.dead || (this.light > 0.75 && !l.torch)) return
+      if (back) {
+        // (the lantern hangs on his back and is modelled there: only its light is wanted)
+        const V = this.figs.get(name)!, on = f >= 1000, B = on ? V.data : (this.mats.get(name)!.main.uniforms.uPose.value as THREE.DataTexture).image.data as Float32Array, q = ((on ? f - 1000 : f) * V.width + V.chest * 3) * 4, ox = -0.5375, oy = 0.075, oz = -0.3875
+        const [X, Y, Z] = put(B[q + 8] * ox + B[q + 9] * oy + B[q + 10] * oz + B[q + 11], B[q] * ox + B[q + 1] * oy + B[q + 2] * oz + B[q + 3], B[q + 4] * ox + B[q + 5] * oy + B[q + 6] * oz + B[q + 7])
+        if (l.torch > 0) { L.light(X, Y, Z, 0.42 * l.torch, 6.2, seed); if (!unseen) L.glow(X, Y, Z, 0.5, 0.26 * l.torch) }
+        return
+      }
       const go = Math.hypot(u.vx, u.vy), [X, Y, Z] = put(0.1, 0.21, riding ? 0.86 : 0.72)
       if (unseen) { if (l.torch > 0) L.light(X, Y, Z, 0.34 * l.torch, 7.5, seed) } else L.lantern(X, Y, Z, yaw + Math.PI / 2, 0.16 * Math.min(1, go / 3) * Math.sin(l.f * 0.52), l.torch, seed)
       return
     }
-    const e = l.torch * l.torch * (3 - 2 * l.torch), A = arm!, o = ((f + FRAMES * CLIPS.length) * A.width + A.fore * 3) * 4, d = A.data, [px, py, pz] = FIST
+    const e = l.torch * l.torch * (3 - 2 * l.torch), A = arm!, now = f >= 1000, o = ((now ? f - 1000 : f + FRAMES * CLIPS.length) * A.width + A.fore * 3) * 4, d = now ? this.figs.get(name)!.data : A.data, [px, py, pz] = FIST
     const mx = d[o] * px + d[o + 1] * py + d[o + 2] * pz + d[o + 3], my = d[o + 4] * px + d[o + 5] * py + d[o + 6] * pz + d[o + 7], mz = d[o + 8] * px + d[o + 9] * py + d[o + 10] * pz + d[o + 11]
     const [X, Y, Z] = put(mz * e, 0.36 + (mx - 0.36) * e, 0.66 + (my - 0.66) * e)
     // the flame leans away from the way it is carried
@@ -175,9 +222,10 @@ export class Troops {
     const now = world.time - (1 - k) * 0.05, sp = this.sp, cp = cam.position
     for (const b of this.view.values()) b.clear()
     for (const b of this.cast.values()) b.clear()
+    for (const b of this.gold.values()) b.clear()
     this.tris = 0; this.hasCasters = false
     const live = this.live; live.clear()
-    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number], unseen = false, tilt = 0) => {
+    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number], unseen = false, tilt = 0, seated = 0) => {
       sp.center.set(x, z + 1, -y)
       const vis = !unseen && fr.intersectsSphere(sp)
       const inShadow = !fade && (shadowFr ? shadowFr.intersectsSphere(sp) : cp.distanceTo(sp.center) < 150)
@@ -186,10 +234,14 @@ export class Troops {
       if (!vis && !unseen && this.light < 0.7 && !u.dead) { sp.radius = 13; near = fr.intersectsSphere(sp); sp.radius = 2 }
       if (!vis && !inShadow && !near && !unseen) return
       live.add(id)
-      const [clip, rate] = clipOverride ?? this.clipOf(u, now)
       let l = this.looks.get(id)
-      const ci = CLIP_ID[clip]
-      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: VAULT, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y, draw: 0, armed: -99, tw: 0, leg: -1 }))
+      if (l && dt > 0) l.owed = now - u.hurtAt < 0.07 && !u.dead ? l.owed + dt : Math.max(0, l.owed - 0.5 * dt)
+      const late = l ? l.owed : 0, step = dt <= 0 ? 0 : !late ? dt : now - u.hurtAt < 0.07 ? 0 : 1.5 * dt
+      const [clip, rate] = clipOverride ?? this.clipOf(u, now, late)
+      // the heroes and the Spy are posed joint by joint, but for what they do with both hands or lying down
+      const F = this.figs.get(name), free = F && !u.dead && clip !== 'pray' && clip !== 'work' && !(u.bow && u.swing >= 0) && (l?.fig || F.free.length)
+      const ci = free ? 9 : CLIP_ID[clip]
+      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: 9, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y, draw: 0, armed: -99, owed: 0, dur: UPON, ayaw: yaw, side: 1, sx: x, sy: y, sz: z, syaw: yaw, fig: null, of: null, cut: 2, was: -1, began: -99, tw: 0, leg: -1 }))
       // a bowman shooting as he walks: his trunk turns to the foe, his legs go on
       const v = u.dead || tilt || !u.r?.ranged || u.r.siege ? 0 : Math.hypot(u.vx, u.vy), shoots = u.swing >= 0 && v > 0.35 && clip === 'attack', want = shoots && !u.ctrl ? wrap(u.aimYaw - u.yaw) : 0
       l.tw += Math.max(-9 * dt, Math.min(9 * dt, want - l.tw)); yaw += l.tw
@@ -202,25 +254,58 @@ export class Troops {
       } else l.leg = -1
       if (l.clip !== ci) { l.from = l.f; l.mix = 0; if (rate >= 0 || clip === 'idle') l.t = 0; l.clip = ci }
       l.mix = Math.min(1, l.mix + dt / 0.14)
-      if (rate >= 0) l.t = rate; else l.t = (l.t - rate * dt) % 1
+      const t0 = l.t; if (rate >= 0) l.t = rate; else l.t = (l.t - rate * step) % 1
       const ff = rate >= 0 ? l.t * (FRAMES - 1) : l.t * FRAMES, i = Math.floor(ff), a = ci * FRAMES + (i % FRAMES), b = ci * FRAMES + (rate >= 0 ? Math.min(FRAMES - 1, i + 1) : (i + 1) % FRAMES)
       l.f = ff - i > 0.5 ? b : a
-      const f0 = l.mix < 1 ? l.from : a, f1 = l.mix < 1 ? l.f : b, w = l.mix < 1 ? l.mix : ff - i
-      const scale = u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1
+      const scale = u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1, S = this.steps
+      if (free) {
+        if (!l.fig) { l.fig = F!.rig.make(F!.free.pop()!); l.of = F! }
+        const g = l.fig, h = u.ctrl ? u.hand : undefined
+        l.f = 1000 + g.row
+        // which cut, and how far: his own hand's, or for the others one after the other, each landing when the blow does
+        let cut = -1
+        if (F!.rig.sword && u.swing >= 0) {
+          const s = Math.max(0, u.swing - (1 - k) * 0.05 - late)
+          if (h) { l.cut = h.cut; cut = s } else {
+            if (l.was < 0 || u.swing < l.was) { l.cut = now - l.began < 2.6 ? (l.cut + 1) % 3 : 0; l.began = now }
+            const c = CUTS[l.cut], at = c.T * c.hit; cut = s < u.r.hitAt ? (s / u.r.hitAt) * at : at + s - u.r.hitAt
+          }
+          if (cut >= CUTS[l.cut].T) cut = -1
+        }
+        l.was = u.swing
+        const e = l.torch * l.torch * (3 - 2 * l.torch), draw = h ? h.drawn : l.draw
+        F!.rig.pose(g, u, F!.data, F!.width, step, yaw, u.vx, u.vy, cut, l.cut, draw, seated, l.side, scale, this.arms.has(name) ? e : 0); F!.used = true
+        if (S && step > 0) {
+          const s = Math.sin(yaw), c = Math.cos(yaw), r = Math.min(1, Math.max(0, g.gait - 1))
+          if (g.landed > 0) S.add(u, x, y, z, 1, g.landed)
+          else if (g.plant) { const o = 0.11 * (g.plant & 1 ? 1 : -1); S.add(u, x - o * s, y + o * c, z, r) }
+          if (g.skid) S.add(u, x, y, z, 1, 0, true)
+        }
+        if (F!.rig.sword && (g.trail || this.trails.has(u.id))) {
+          let T = this.trails.get(u.id); if (!T) this.trails.set(u.id, (T = new Trail(this.scene)))
+          const s = Math.sin(yaw), c = Math.cos(yaw), put = (v: THREE.Vector3, p: THREE.Vector3) => v.set(x + (p.z * c - p.x * s) * scale, z + p.y * scale, -(y + (p.z * s + p.x * c) * scale))
+          T.sweep(dt, put(this.tip, g.tip), put(this.mid, g.mid), g.trail && !unseen)
+        }
+      } else {
+        l.was = u.swing
+        if (S && step > 0 && (clip === 'walk' || clip === 'run') && u.kind !== 'catapult' && u !== this.stand) for (const [at, o] of [[0.25, 0.11], [0.75, -0.11]]) if (t0 < at ? l.t >= at || l.t < t0 : l.t < t0 && l.t >= at) S.add(u, x - o * Math.sin(yaw), y + o * Math.cos(yaw), z, clip === 'run' ? 1 : 0)
+      }
+      const f0 = l.mix < 1 ? l.from : free ? l.f : a, f1 = l.mix < 1 || free ? l.f : b, w = l.mix < 1 ? l.mix : free ? 0 : ff - i
       if (this.lamps) this.fire(l, u, name, x, y, z, yaw, scale, f1, clip, id, dt, unseen, tilt !== 0)
       const raise = this.arms.has(name) ? Math.min(0.499, l.torch * l.torch * (3 - 2 * l.torch) * 0.5) : 0
       // the king draws for a fight and puts the sword away a while after it; a blow does not wait for a slow hand
       let un = 0
       if (sheathes(name)) {
-        if (u.swing >= 0 || (u.target && id !== this.own)) l.armed = now
-        const out = !!u.dead || u.swing >= 0 || (clip !== 'pray' && (id === this.own ? this.ownDrawn : now - l.armed < 5))
-        l.draw = Math.min(1, Math.max(0, l.draw + (out ? dt / (u.swing >= 0 ? 0.14 : 0.5) : -dt / 0.5))); un = (1 - l.draw) * 0.998
+        if (u.swing >= 0 || (u.target && !u.ctrl)) l.armed = now
+        const out = !!u.dead || u.swing >= 0 || (clip !== 'pray' && now - l.armed < 5)
+        l.draw = Math.min(1, Math.max(0, l.draw + (out ? dt / (u.swing >= 0 ? 0.14 : 0.5) : -dt / 0.5))); if (u.ctrl && u.hand && !u.dead) l.draw = u.hand.drawn; un = (1 - l.draw) * 0.998
       }
       const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0 + un, f1, w, tilt), c = q.c!; c[o] = scale; c[o + 1] = (u.team === ME.team ? 0 : 1) + raise; c[o + 2] = flash; c[o + 3] = legs }
       if (vis) {
         const d = cp.distanceTo(sp.center)
         const lod = this.models.level(name, d / effDetail)
         const q = this.batch(this.view, name, lod, false); write(q); this.tris += q.geo.index!.count / 3
+        if (u.team === ME.team && !u.dead && u !== this.stand && !this.clear && d < GOLD_FAR) write(this.golden(name, d < 40 ? 2 : 3))
       }
       if (inShadow) { write(this.batch(this.cast, name, this.detail > 1 && cp.distanceTo(sp.center) < 45 ? 2 : 3, true)); this.hasCasters = true }
     }
@@ -232,18 +317,31 @@ export class Troops {
       const yaw = u.pyaw + dy * k
       // into the saddle and out of it he swings over in an arc; seated, his hips are where the saddle is
       let tilt = 0
+      let turned = yaw, seated = u.on ? 1 : 0
       const seat = u.on ? this.seat(u.on) : null, l = this.looks.get(u.id)
-      if (seat) { const c = Math.cos(yaw), s = Math.sin(yaw), big = u.r.hero ? 1.12 : 1; x += seat.x * c + seat.y * s; y += seat.x * s - seat.y * c; z += seat.z - HIP * big; tilt = (Math.round(2048 + seat.pitch * 652) & 4095) * 4096 + (Math.round(2048 + seat.roll * 652) & 4095) }
+      if (seat) { const c = Math.cos(yaw), s = Math.sin(yaw), big = u.r.hero ? 1.12 : 1; x += seat.x * c + seat.y * s; y += seat.x * s - seat.y * c; z += seat.z - HIP * big }
       if (l && !u.dead) {
-        if (l.on !== u.on) { l.on = u.on; l.up = 0; l.ax = l.lx; l.ay = l.ly; l.az = l.lz }
-        if (l.up < VAULT) { l.up += dt; const t = Math.min(1, l.up / VAULT), e = t * t * (3 - 2 * t); if (Math.hypot(l.ax - x, l.ay - y) < 5) { x = l.ax + (x - l.ax) * e; y = l.ay + (y - l.ay) * e; z = l.az + (z - l.az) * e + 0.7 * Math.sin(Math.PI * t) } }
-        l.lx = x; l.ly = y; l.lz = z
+        // up: the hips rise, then cross the flank, the leg on the far side over the back; down the same way backwards
+        if (l.on !== u.on) {
+          l.dur = u.on ? UPON : OFF; l.on = u.on; const gx = u.on ? l.lx : x, gy = u.on ? l.ly : y, hx = u.on ? x : l.lx, hy = u.on ? y : l.ly, far = Math.hypot(gx - hx, gy - hy)
+          l.up = far > 0.45 && far < 3.45 ? 0 : 9
+          if (u.on) { l.ax = l.lx; l.ay = l.ly; l.az = l.lz; l.ayaw = l.syaw; l.side = (gx - hx) * Math.sin(yaw) - (gy - hy) * Math.cos(yaw) < 0 ? -1 : 1 } else { l.sx = l.lx; l.sy = l.ly; l.sz = l.lz }
+        }
+        if (l.up < l.dur) {
+          l.up += dt; const t = Math.min(1, l.up / l.dur), p = u.on ? t : 1 - t, across = ease(0.2, 0.94, p), up = ease(0.07, 0.67, p); seated = ease(0.12, 0.94, p)
+          const [gx, gy, gz, hx, hy, hz] = u.on ? [l.ax, l.ay, l.az, x, y, z] : [x, y, z, l.sx, l.sy, l.sz], from = u.on ? l.ayaw : yaw, to = u.on ? yaw : l.ayaw
+          x = gx + (hx - gx) * across; y = gy + (hy - gy) * across; z = gz + (hz - gz) * up + 0.25 * Math.sin(Math.PI * seated) - 0.07 * Math.sin(Math.PI * Math.min(1, p / 0.18))
+          turned = from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * seated
+        }
+        if (l.up >= l.dur) l.ayaw = yaw
+        l.lx = x; l.ly = y; l.lz = z; l.syaw = turned
       }
-      const fade = u.dead ? Math.max(0, (now - u.dead - 2.4) / 0.6) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
+      if (seat) tilt = (Math.round(2048 + seat.pitch * seated * 652) & 4095) * 4096 + (Math.round(2048 + seat.roll * seated * 652) & 4095)
+      const fade = u.dead ? Math.max(0, (now - u.dead - 2.4) / 0.6) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.16)
       let unseen = u.id === hidden
       if (!unseen && this.clear && u.team === ME.team && !u.dead) { const c = this.clear; unseen = Math.hypot(x - c.x, y - c.y) < c.r + (this.cleared.has(u.id) ? 0.3 : 0); if (unseen) this.cleared.add(u.id); else this.cleared.delete(u.id) }
       if (u.kind === 'horse' || u.kind === 'lion') continue
-      put(u, KEYS[u.kind], x, y, z, yaw, Math.min(1, fade), flash, u.id, undefined, unseen, tilt)
+      put(u, KEYS[u.kind], x, y, z, turned, Math.min(1, fade), flash, u.id, undefined, unseen, tilt, seated)
       if (u.kind === 'catapult' && !u.dead) {
         // its two men: one behind, one at the crank
         const v = Math.hypot(u.vx, u.vy), go: [Clip, number] = v > 0.2 ? ['walk', -v / 2.15] : u.cool > 0 && u.swing < 0 ? ['work', -1.1] : ['idle', -0.3]
@@ -267,6 +365,9 @@ export class Troops {
     }
     for (const b of this.view.values()) b.done()
     for (const b of this.cast.values()) b.done()
-    if (this.looks.size > live.size + 80) for (const id of this.looks.keys()) if (!live.has(id)) this.looks.delete(id)
+    for (const b of this.gold.values()) b.done()
+    let few = false; for (const F of this.figs.values()) { if (F.used) F.tex.needsUpdate = true; F.used = false; few ||= F.free.length < 6 }
+    for (const [id, T] of this.trails) if (!live.has(id)) T.clear()
+    if (few || this.looks.size > live.size + 80) for (const [id, l] of this.looks) if (!live.has(id)) { if (l.fig) l.of!.free.push(l.fig.row); this.looks.delete(id) }
   }
 }
