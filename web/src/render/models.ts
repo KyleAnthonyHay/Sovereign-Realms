@@ -87,6 +87,8 @@ void main(){
   vec3 c = a.rgb; c = mix(vec3(dot(c, vec3(.3, .6, .1))), c, .92) * vec3(.42, .46, .4);
   float g = texture2D(uNoise, wP.xz * .012).r;
   c *= mix(vec3(1.12, 1.06, .72), vec3(.8, 1.02, .85), g);
+  // (blades over charred ground are burnt with it)
+  for (int i = 0; i < uScorchN; i++) { vec4 s = uScorch[i]; c *= .16 + .84 * smoothstep(.3, 1., distance(wP, s.xyz) / max(s.w, .01)); }
   gl_FragColor = finish(c * lightOn(vec3(0., 1., 0.), wP, .72 + .28 * clamp(oP.y * 1.6, 0., 1.)), wP);
   #endif
   #else
