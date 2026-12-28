@@ -35,7 +35,7 @@ void main(){
   c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .88);
   // (his own shadow would lie on it: the sun is asked for a little way off, once for the whole of it)
   float sun = lit(uLitAt, uSun, 1.), ndl = max(dot(n, uSun), 0.);
-  vec3 L = uSunCol * ndl * sun + mix(uGround, uSky, .5 + .5 * n.y) + lamps(n, uLitAt) * .8;
+  vec3 L = uSunCol * ndl * sun + mix(uGround, uSky, .5 + .5 * n.y) + lamps(n, uLitAt) * vec3(.3, .34, .42);
   float rim = pow(1. - max(dot(n, v), 0.), 2.6), side = dot(n, normalize(vec3(uSun.x, .25, uSun.z)));
   float steel = slot == S_METAL ? 1. : slot == S_GOLD ? .7 : 0.;
   vec3 hot = uSunCol * pow(max(dot(n, normalize(uSun + v)), 0.), 28.) * sun * steel * .5;

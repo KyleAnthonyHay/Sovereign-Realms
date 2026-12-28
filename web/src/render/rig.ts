@@ -50,7 +50,7 @@ function pose(kind: string, clip: Clip, t: number): Pose {
   // on one knee, head bowed
   if (clip === 'pray') {
     const b = S(p) * 0.015
-    return { ...base, ...cape(p, 0.06, 0.02), rootAt: [0, -0.3, 0], Body: [0.16 + b, 0, 0], Chest: [0.1, 0, 0], Head: [0.42 + b, 0, 0], ArmL: [-0.85, 0, -0.18], ForeL: [-1.1, 0, 0], ArmR: [-0.85, 0, 0.18], ForeR: [-1.1, 0, 0], LegL: [-1.35, 0, 0.05], ShinL: [1.35, 0, 0], LegR: [0.12, 0, -0.05], ShinR: [1.45, 0, 0], ...(bow ? { 'Bow@': [0.3, 0, 0] as E } : {}) }
+    return { ...base, ...cape(p, 0.06, 0.02), rootAt: [0, -0.3, 0], Body: [0.16 + b, 0, 0], Chest: [0.1, 0, 0], Head: [0.42 + b, 0, 0], ArmL: [-0.49, -1.12, 0.35], ForeL: [-0.73, 0, 0], ArmR: [-0.49, 1.12, -0.35], ForeR: [-0.73, 0, 0], LegL: [-1.35, 0, 0.05], ShinL: [1.35, 0, 0], LegR: [0.12, 0, -0.05], ShinR: [1.45, 0, 0], ...(bow ? { 'Bow@': [0.3, 0, 0] as E } : {}) }
   }
   if (clip === 'idle') {
     const b = S(p) * 0.02

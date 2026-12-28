@@ -89,7 +89,7 @@ vec3 lamps(vec3 n, vec3 p){
   vec3 to = vec3(t.g / t.r, t.a / t.r + uLampAt.w - p.y, t.b / t.r); float d2 = dot(to, to);
   float face = .34 + .66 * max(0., dot(n, to) / sqrt(d2 + .02));
   float k = t.r * face / (1. + to.y * to.y * .09);
-  return vec3(1., .37, .11) * 2.3 * k / (1. + .16 * k);
+  return vec3(1., .37, .11) * 2.6 * k / (1. + .55 * k);
 }
 // (sunlit, with the sky above and the light the ground gives back below)
 vec3 lightOn(vec3 n, vec3 p, float ao){

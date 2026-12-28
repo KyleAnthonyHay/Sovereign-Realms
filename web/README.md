@@ -39,8 +39,26 @@ camera and picture: engines round those differently and the battles would part. 
 The baked files are kept in the repo, so the game runs without the bake. To bake again, `tools/lib.mjs` names the source
 checkout (read only); then `npm run bake`.
 
+## What was ported from the PC game
+
+Rules, numbers and behaviour come from `Source/SovereignRealms`; where a web file follows an original one it says so.
+
+- **Ships**: troop ship, galleon and scout boat; boarding, sailing, landing, unloading, storming, broadsides, harbour repairs.
+- **The Lion of Judah and horses**: the prayer at the altar (seven minutes), riding, flight, the pounce, the stable.
+- **Heroes in hand**: third and first person, the bows held and let go, the Spy's spyglass and tree climbing, the king's
+  sword drawn from its scabbard.
+- **Command**: formations, control groups, stances, patrol, guard, roam, aimed shots, aimed catapult towers, troops who
+  make way for heroes and Builders.
+- **Day and night**: a 20 minute day with the original's hours, torches, belt lanterns, lamplight, villagers who flee to
+  their doors. "Day and night" in Settings holds it at noon.
+- **Saved battles**: a battle is kept as its list of orders in the browser and replayed on Continue; saved by itself every
+  minute and on leaving. Raise `RULES_AGE` in `src/core/saves.ts` whenever a rule in `src/sim` changes.
+- **DEV tools**: F10, when playing alone only.
+
 ## Differences from the PC game
 
-- The castle itself brings 8 gold a payout, so a lost mine never ends a battle by itself. This is new here.
-- Ships stand in harbour as scenery. No touch controls. The PC game's songs are left out.
+- Left out: the walkable temple (the prayer is ordered at the castle), the commander ferrying troops by ship, wreck
+  pieces, Builders clearing boulders, wandering fireflies, F7 (playing the other side), Alt tooltips (details show on
+  hover), songs, touch controls.
+- Only the king and Jonathan have hands in first person.
 - F3 shows frame rate and triangle counts.

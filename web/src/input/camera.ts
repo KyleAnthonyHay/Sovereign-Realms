@@ -39,7 +39,7 @@ export class Eye {
   /** metres of ground the view takes in, about */
   get span() { return this.hero ? 70 : this.dist * 1.12 }
 
-  blocked?: (x: number, y: number, z: number) => boolean
+  blocked?: (x: number, y: number, z: number, tight?: boolean) => boolean
   /** so near his head that he must not be drawn */
   get close() { return this.hero && (this.first || this.blend < 1 ? this.cam.position.distanceTo(this.eyes) < 1.15 : this.hd < 1.15) }
   /** the view is his own: what he holds is shown */
@@ -77,7 +77,7 @@ export class Eye {
       for (let d = 0.2; d <= arm + 0.01; d += 0.2) {
         const lateral = .62 * Math.min(1, d / 1.15)
         const x = who.x + sy * lateral - cy * cp * d, y = who.y - cy * lateral - sy * cp * d, z = pz + sp * d
-        if (z < this.map.stand(x, y) + 0.42 || this.blocked?.(x, y, z)) {
+        if (z < this.map.stand(x, y) + 0.42 || this.blocked?.(x, y, z, d < 1.3)) {   // (close to him without a margin: he may be leaning on a wall)
           free = Math.max(0.08, d - 0.4)
           break
         }

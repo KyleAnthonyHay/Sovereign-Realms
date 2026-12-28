@@ -153,13 +153,13 @@ export class Scenery {
     }
     const houses = world.buildings.filter(b => b.kind !== 'mine' && b.known[ME.team] && world.gapTo(b, x, y) < 14)
       .map(b => ({ b, c: Math.cos(b.yaw), s: Math.sin(b.yaw), cells: this.shell(b.model).cells }))
-    return (px: number, py: number, z: number) => {
-      for (let q = 0; q < near.length; q += 2) { const i = near[q]; if (z < near[q + 1] && Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + .55) return true }
+    return (px: number, py: number, z: number, tight = false) => {
+      for (let q = 0; q < near.length; q += 2) { const i = near[q]; if (z < near[q + 1] && Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + (tight ? .1 : .55)) return true }
       for (const { b, c, s, cells } of houses) {
         const dx = px - b.x, dz = -py + b.y
         if (!b.done && z > b.z + b.built * BUILDINGS[b.kind].h + .4) continue
         const col = Math.floor(2 * (dx*c - dz*s)) + Math.floor(2 * (dx*s + dz*c)) * 256 + Math.floor(2 * (z - b.z)) * 65536
-        if (cells.has(col) || cells.has(col-1) || cells.has(col+1) || cells.has(col-256) || cells.has(col+256)) return true
+        if (cells.has(col) || !tight && (cells.has(col-1) || cells.has(col+1) || cells.has(col-256) || cells.has(col+256))) return true
       }
       return false
     }
