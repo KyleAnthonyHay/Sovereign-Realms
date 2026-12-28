@@ -6,10 +6,14 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { WebSocketServer, type WebSocket } from 'ws'
 
 const PORT = +(process.env.PORT ?? 8787), DIST = path.resolve(import.meta.dirname, '../dist'), TURN_MS = 100, SEATS = 6
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.ttf': 'font/ttf', '.m4a': 'audio/mp4', '.bin': 'application/octet-stream' }
+// Compress only uncompressed text/code/json (never re-compress already-gzipped .bin or compressed .webp/.m4a).
+const COMPRESS = new Set(['.html', '.js', '.css', '.json'])
+const compressedCache = new Map<string, { mtime: number; br: Buffer; gz: Buffer }>()
 
 const web = http.createServer((q, r) => {
   let p: string
@@ -19,7 +23,42 @@ const web = http.createServer((q, r) => {
   if (!f.startsWith(DIST + path.sep)) { r.writeHead(403).end(); return }
   fs.stat(f, (e, s) => {
     if (e || !s.isFile()) { r.writeHead(404, { 'content-type': 'text/plain' }).end(fs.existsSync(DIST) ? 'Not found' : 'Run "npm run build" first'); return }
-    r.writeHead(200, { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream', 'content-length': s.size, 'x-content-type-options': 'nosniff', 'cache-control': /[\\/]assets[\\/]/.test(f) ? 'public, max-age=31536000, immutable' : 'no-cache' })
+    const ext = path.extname(f)
+    const etag = `"${s.size.toString(16)}-${Math.floor(s.mtimeMs).toString(16)}"`
+    const cache = /[\\/]assets[\\/]/.test(f)
+      ? 'public, max-age=31536000, immutable'
+      : ext === '.html' ? 'no-cache' : 'public, max-age=86400, stale-while-revalidate=604800'
+    if (q.headers['if-none-match'] === etag) {
+      r.writeHead(304, { etag, 'cache-control': cache }).end()
+      return
+    }
+    const ae = String(q.headers['accept-encoding'] ?? '')
+    if (COMPRESS.has(ext) && s.size > 512 && (ae.includes('br') || ae.includes('gzip'))) {
+      let cached = compressedCache.get(f)
+      if (!cached || cached.mtime !== s.mtimeMs) {
+        const raw = fs.readFileSync(f)
+        cached = {
+          mtime: s.mtimeMs,
+          br: zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } }),
+          gz: zlib.gzipSync(raw, { level: 6 }),
+        }
+        compressedCache.set(f, cached)
+      }
+      const enc = ae.includes('br') ? 'br' : 'gzip'
+      const body = enc === 'br' ? cached.br : cached.gz
+      r.writeHead(200, {
+        'content-type': TYPES[ext] ?? 'application/octet-stream',
+        'content-length': body.length,
+        'content-encoding': enc,
+        vary: 'Accept-Encoding',
+        etag,
+        'x-content-type-options': 'nosniff',
+        'cache-control': cache,
+      })
+      if (q.method === 'HEAD') r.end(); else r.end(body)
+      return
+    }
+    r.writeHead(200, { 'content-type': TYPES[ext] ?? 'application/octet-stream', 'content-length': s.size, etag, 'x-content-type-options': 'nosniff', 'cache-control': cache })
     if (q.method === 'HEAD') r.end(); else fs.createReadStream(f).pipe(r)
   })
 })

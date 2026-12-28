@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import sharp from 'sharp'
 import { GEN, SRC, gz, readGltf, readJson, write } from './lib.mjs'
 import { bricks, hollow } from './lighten.mjs'
+import { packLod } from './pack-models.mjs'
 import { fromQuads, plain, tidy, voxelize } from './voxel.mjs'
 
 const MESH = `${SRC}/SourceArt/Meshes`, LOD = `${MESH}/LOD`, RD = `${SRC}/SourceArt/Redesign/Meshes`, CAT = `${SRC}/SourceArt/Units/Catapult`, G = `${GEN}/SourceArt/Meshes`
@@ -62,8 +63,9 @@ function put(name, lods, extra = {}) {
       for (let c = 0; c < 3; c++) vb[o + 12 + c] = v.uv && v.flag >= 2 && c < 2 ? Math.round(Math.min(1, Math.max(0, v.uv[c])) * 255) : Math.min(255, Math.round(Math.sqrt(Math.max(0, v.tint[c])) * 255))
     })
     l.idx.forEach((x, i) => (big ? ib.writeUInt32LE(x, i * 4) : ib.writeUInt16LE(x, i * 2)))
+    const { vt, it } = packLod(vb, ib, l.v.length, l.idx.length, big)
     const e = { v: l.v.length, i: l.idx.length, o: offset[f], wide: big, ...(f ? { hd: 1 } : {}) }
-    chunks[f].push(vb, ib); offset[f] += vb.length + ib.length
+    chunks[f].push(vt, it); offset[f] += vt.length + it.length
     return e
   })
   fs.writeFileSync(`${PART}/${name}.json`, JSON.stringify({ step, lo: lo.map((x) => +x.toFixed(3)), hi: hi.map((x) => +x.toFixed(3)), lods: out, ...extra }))
@@ -160,5 +162,5 @@ if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } e
   write('models/plants.webp', await sharp(`${SRC}/SourceArt/Redesign/Textures/T_RD_plants.png`).webp({ lossless: true }).toBuffer())
   write('models/noise.bin', gz(await sharp(`${SRC}/SourceArt/Redesign/Textures/T_RD_noise.png`).ensureAlpha().raw().toBuffer()))
   write('models/models.bin', gz(Buffer.concat(bins)))
-  write('models/models.json', Buffer.from(JSON.stringify({ slots, models: index })))
+  write('models/models.json', Buffer.from(JSON.stringify({ slots, packed: 1, models: index })))
 }
