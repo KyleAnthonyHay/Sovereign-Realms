@@ -4,7 +4,8 @@ import * as THREE from 'three'
 import { TROOPS } from '../core/rules.ts'
 import { drawOf, type World, type Unit } from '../sim/world.ts'
 import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
-import { FRAMES, bakeRig, type Clip } from './rig.ts'
+import { CLIPS, FIST, FRAMES, bakeRig, carries, type Clip } from './rig.ts'
+import type { Lamps } from './lamps.ts'
 import { material } from './shade.ts'
 
 export const UNIT_VS = UNPACK + /* glsl */ `
@@ -16,6 +17,11 @@ void main(){
   vec3 p = vPos(), n = vNor(); int b = vBone();
   oP = p + uPivot[b]; oN = n; vec3 t = vTint(); vT = vec4(t * t, vSlot()); vC = iC;
   mat4x3 m = frame(b, int(iB.x)) * (1. - iB.z) + frame(b, int(iB.y)) * iB.z;
+  #ifdef ARM
+  // the left arm goes up with the torch
+  float up = fract(iC.y) * 2.;
+  if (up > 0. && (b == ARM || b == FORE)) m = m * (1. - up) + (frame(b, int(iB.x) + TORCH) * (1. - iB.z) + frame(b, int(iB.y) + TORCH) * iB.z) * up;
+  #endif
   p = m * vec4(p, 1.); n = mat3(m[0], m[1], m[2]) * n;
   // in the saddle he leans with his mount, about his hips
   if (iB.w > .5) { float P = floor(iB.w / 4096.), A = (P - 2048.) / 652., B = (iB.w - P * 4096. - 2048.) / 652., ca = cos(A), sa = sin(A), cb = cos(B), sb = sin(B); mat3 R = mat3(1., 0., 0., 0., ca, -sa, 0., sa, ca) * mat3(cb, sb, 0., -sb, cb, 0., 0., 0., 1.); p = R * (p - vec3(0., .68, 0.)) + vec3(0., .68, 0.); n = R * n; }
@@ -39,14 +45,16 @@ void main(){
   // the rim: warm on the sun's side, blue on the other
   vec3 v = normalize(cameraPosition - wP);
   float rim = pow(1. - max(dot(n, v), 0.), 2.6), side = dot(n, normalize(vec3(uSun.x, .25, uSun.z)));
-  c = c * L + rim * (.05 + c) * mix(vec3(.3, .5, 1.05), vec3(1.5, 1.02, .5), smoothstep(-.4, .5, side)) * .85;
+  c = c * L + rim * (.05 + c) * mix(uRimB, uRimA, smoothstep(-.4, .5, side)) * .85;
   c = c * (1. + vC.z * .54) + vec3(.16, .05, .02) * vC.z;
   gl_FragColor = finish(c, wP);
 }`
 
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
 const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8 }
-interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number }
+interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number
+  /** the torch: 0 at the belt .. 1 held up; seconds until it is thought of; how the flame leans, and where it was */
+  torch: number; wait: number; out: boolean; fx: number; fz: number; tx: number; tz: number }
 /** seconds from the ground into the saddle, or down from it */
 const VAULT = 0.5
 export const HIP = 0.68
@@ -73,13 +81,18 @@ export class Troops {
   /** through the hero's eyes: his own side is not drawn this near to them (map axes, metres) */
   clear: { x: number; y: number; r: number } | null = null
   private cleared = new Set<number>()
+  lamps: Lamps | null = null
+  /** 1 by day .. 0 at night */
+  light = 1
+  private arms = new Map<string, { data: Float32Array; width: number; fore: number }>()
   tris = 0
   hasCasters = false
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.scene = scene; this.shadow = shadow
     for (const n of Object.values(KEYS)) {
-      const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot))
-      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms: { uStep: { value: m.step }, uPose: { value: bakeRig(n, m) }, uPivot: { value: piv } }, defines: { PIV: piv.length }, side: THREE.DoubleSide }))
+      const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), rig = bakeRig(n, m), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
+      if (carries(n)) this.arms.set(n, { data: rig.image.data as Float32Array, width: rig.image.width, fore: bone('ForeL') })
+      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms: { uStep: { value: m.step }, uPose: { value: rig }, uPivot: { value: piv } }, defines: { PIV: piv.length, ...(carries(n) ? { ARM: bone('ArmL'), FORE: bone('ForeL'), TORCH: FRAMES * CLIPS.length } : {}) }, side: THREE.DoubleSide }))
     }
     // (every batch made now, so that the first battle does not stop to build them)
     for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true) }
@@ -108,6 +121,34 @@ export class Troops {
     return v > u.r.walk * 1.18 ? ['run', -v / 3.5] : ['walk', -v / 2.15]        // (metres a pair of steps)
   }
 
+  /** his light in the dark: a torch from the belt into the left fist, or for the bowmen a lantern at the hip */
+  private fire(l: Look, u: Unit, name: string, x: number, y: number, z: number, yaw: number, scale: number, f: number, clip: Clip, id: number, dt: number, unseen: boolean, riding: boolean) {
+    const lantern = u.kind === 'archer' || u.kind === 'longbowman' || u.kind === 'jonathan', arm = this.arms.get(name)
+    if ((!lantern && !arm) || u.kind === 'catapult') return
+    // (each has his own dusk and his own moment, so that an army does not light up as one)
+    const seed = ((id * 0.61803) % 1 + 1) % 1, at = 0.3 + 0.12 * seed, want = !u.dead && clip !== 'pray' && this.light < (l.out ? at + 0.22 : at)
+    if (want !== l.out) { l.wait -= dt; if (l.wait <= 0 || u.dead || clip === 'pray') { l.out = want; l.wait = 0.4 + 3 * ((seed * 7.3) % 1) } }
+    l.torch = Math.min(1, Math.max(0, l.torch + (l.out ? dt : -dt) / (u.dead ? 0.3 : 1.2)))
+    if (l.torch <= 0 && !lantern) return
+    const s = Math.sin(yaw), c = Math.cos(yaw), L = this.lamps!
+    // (ahead, to the left, up) in his own frame -> the field
+    const put = (a: number, b: number, h: number) => [x + (a * c - b * s) * scale, z + h * scale, -(y + (a * s + b * c) * scale)] as const
+    if (lantern) {
+      if (u.dead || (this.light > 0.75 && !l.torch)) return
+      const go = Math.hypot(u.vx, u.vy), [X, Y, Z] = put(0.1, 0.21, riding ? 0.86 : 0.72)
+      if (unseen) { if (l.torch > 0) L.light(X, Y, Z, 0.34 * l.torch, 7.5, seed) } else L.lantern(X, Y, Z, yaw + Math.PI / 2, 0.16 * Math.min(1, go / 3) * Math.sin(l.f * 0.52), l.torch, seed)
+      return
+    }
+    const e = l.torch * l.torch * (3 - 2 * l.torch), A = arm!, o = ((f + FRAMES * CLIPS.length) * A.width + A.fore * 3) * 4, d = A.data, [px, py, pz] = FIST
+    const mx = d[o] * px + d[o + 1] * py + d[o + 2] * pz + d[o + 3], my = d[o + 4] * px + d[o + 5] * py + d[o + 6] * pz + d[o + 7], mz = d[o + 8] * px + d[o + 9] * py + d[o + 10] * pz + d[o + 11]
+    const [X, Y, Z] = put(mz * e, 0.36 + (mx - 0.36) * e, 0.66 + (my - 0.66) * e)
+    // the flame leans away from the way it is carried
+    if (dt > 0) { const q = Math.min(1, dt * 6), vx = Math.max(-6, Math.min(6, (X - l.tx) / dt)), vz = Math.max(-6, Math.min(6, (Z - l.tz) / dt)); l.fx += (-vx * 0.085 - l.fx) * q; l.fz += (-vz * 0.085 - l.fz) * q }
+    l.tx = X; l.tz = Z
+    const burn = Math.min(1, Math.max(0, (l.torch - 0.55) / 0.35))
+    if (unseen) { if (burn) L.light(X, Y + 0.6, Z, burn, 11, seed) } else L.torch(X, Y, Z, yaw + Math.PI / 2, e, burn, l.fx, l.fz, seed)
+  }
+
   update(world: World, k: number, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum, hidden: number, effDetail = this.detail, shadowFr?: THREE.Frustum) {
     const now = world.time - (1 - k) * 0.05, sp = this.sp, cp = cam.position
     for (const b of this.view.values()) b.clear()
@@ -118,12 +159,15 @@ export class Troops {
       sp.center.set(x, z + 1, -y)
       const vis = !unseen && fr.intersectsSphere(sp)
       const inShadow = !fade && (shadowFr ? shadowFr.intersectsSphere(sp) : cp.distanceTo(sp.center) < 150)
-      if (!vis && !inShadow) return
+      // (a torch's light reaches on to the screen before its bearer does)
+      let near = false
+      if (!vis && !unseen && this.light < 0.7 && !u.dead) { sp.radius = 13; near = fr.intersectsSphere(sp); sp.radius = 2 }
+      if (!vis && !inShadow && !near && !unseen) return
       live.add(id)
       const [clip, rate] = clipOverride ?? this.clipOf(u, now)
       let l = this.looks.get(id)
       const ci = CLIP_ID[clip]
-      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: VAULT }))
+      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: VAULT, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y }))
       if (l.clip !== ci) { l.from = l.f; l.mix = 0; if (rate >= 0 || clip === 'idle') l.t = 0; l.clip = ci }
       l.mix = Math.min(1, l.mix + dt / 0.14)
       if (rate >= 0) l.t = rate; else l.t = (l.t - rate * dt) % 1
@@ -131,7 +175,9 @@ export class Troops {
       l.f = ff - i > 0.5 ? b : a
       const f0 = l.mix < 1 ? l.from : a, f1 = l.mix < 1 ? l.f : b, w = l.mix < 1 ? l.mix : ff - i
       const scale = u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1
-      const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0, f1, w, tilt), c = q.c!; c[o] = scale; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = fade }
+      if (this.lamps) this.fire(l, u, name, x, y, z, yaw, scale, f1, clip, id, dt, unseen, tilt !== 0)
+      const raise = this.arms.has(name) ? Math.min(0.499, l.torch * l.torch * (3 - 2 * l.torch) * 0.5) : 0
+      const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0, f1, w, tilt), c = q.c!; c[o] = scale; c[o + 1] = (u.team === ME.team ? 0 : 1) + raise; c[o + 2] = flash; c[o + 3] = fade }
       if (vis) {
         const d = cp.distanceTo(sp.center)
         const lod = this.models.level(name, d / effDetail)

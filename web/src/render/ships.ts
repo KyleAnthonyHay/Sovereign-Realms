@@ -60,6 +60,15 @@ export class ShipsView {
     return (p.heave + r.x * Math.sin(p.pitch) - r.y * Math.sin(p.roll)) * w
   }
 
+  /** her lamps, for the dark */
+  lights(world: World, put: (x: number, y: number, z: number, seed: number) => void) {
+    for (const s of world.ships) {
+      if (s.dead || (s.team !== ME.team && !world.spots1(ME.team, s.x, s.y))) continue
+      const c = Math.cos(s.yaw), q = Math.sin(s.yaw), z = this.poses.get(s.id)?.heave ?? 0
+      ;(this.models.index[s.plan.model].lights ?? []).forEach((l, i) => put(s.x + l[0] * c + l[2] * q, l[1] + z, -s.y - l[0] * q + l[2] * c, (s.id * 0.23 + i * 0.173) % 1))
+    }
+  }
+
   private pose(s: Ship, now: number, dt: number): Pose {
     let p = this.poses.get(s.id)
     if (!p) this.poses.set(s.id, (p = { heave: 0, pitch: 0, roll: 0, calm: 100, plank: s.landed ? 1 : 0, landed: s.landed, side: 1, foam: 0, seen: 0 }))

@@ -74,7 +74,7 @@ void main(){
   bool cloth = slot == S_CLOTH || slot == S_RCLOTH || slot == S_SWAY || slot == S_PAINT;
   if (vI.y > .5 && vI.y < 1.5 && cloth && tint.g > tint.r * 1.35 && tint.g > tint.b * 1.2) tint = vec3(tint.g * 1.75, tint.r * .55, tint.b * .6);
   #endif
-  if (slot == S_GLOW || slot == S_RGLOW || slot == S_WINDOW || slot == S_EMBER) glow = slot == S_WINDOW ? .85 : 1.9;
+  if (slot == S_GLOW || slot == S_RGLOW || slot == S_WINDOW || slot == S_EMBER) glow = slot == S_WINDOW ? mix(.85, 2.1, uDark) : mix(1.9, 2.6, uDark);
   vec3 c = tex * tint;
   if (vF < .5) { float lu = dot(c, vec3(.3, .59, .11)); c = mix(vec3(lu), c, .84) * mix(.94, .8, smoothstep(.5, 1., lu)); }
   float ao = .74 + .26 * smoothstep(0., 2.2, oP.y * vI.x);

@@ -94,15 +94,23 @@ function engine(clip: Clip, t: number): Pose {
   return {}
 }
 
+/** the left arm with a torch in the fist: over the shoulder's side, the forearm level before him (rows FRAMES * CLIPS.length on) */
+const TORCH: Pose = { ArmL: [-0.63, 0, 0.35], ForeL: [-0.91, 0, 0] }
+export const carries = (name: string) => /King|Swordsman|Spearman|Builder/.test(name)
+/** where a torch's grip sits on the forearm bone */
+export const FIST: E = [0.01, -0.27, 0.03]
+
 export function bakeRig(name: string, model: Model) {
-  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, Hh = FRAMES * CLIPS.length, data = new Float32Array(W * Hh * 4)
+  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, Hh = FRAMES * CLIPS.length * sets, data = new Float32Array(W * Hh * 4)
   const id = (n: string) => bones.findIndex((b) => b.name === n)
   if (id('Sword') >= 0 && id('HandR') >= 0) bones[id('Sword')].parent = id('HandR')
   const M = bones.map(() => new THREE.Matrix4()), R = bones.map(() => new THREE.Quaternion()), T = new THREE.Matrix4(), Q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3()
-  CLIPS.forEach((clip, ci) => {
+  for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
+    const ci = c0 + set * CLIPS.length
     for (let f = 0; f < FRAMES; f++) {
       const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work')
       const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
+      if (set && clip !== 'dead') Object.assign(ps, TORCH)
       const root = new THREE.Matrix4(), rq = new THREE.Quaternion()
       if (ps.root) { rq.setFromEuler(e.set(...ps.root)); root.makeRotationFromQuaternion(rq) }
       if (ps.rootAt) root.setPosition(...ps.rootAt)

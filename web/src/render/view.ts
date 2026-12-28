@@ -5,7 +5,9 @@ import type { Assets } from '../core/assets.ts'
 import type { Eye } from '../input/camera.ts'
 import { BUILDINGS } from '../core/rules.ts'
 import type { Unit, World } from '../sim/world.ts'
+import { Day, START } from './day.ts'
 import { Fx } from './fx.ts'
+import { Lamps } from './lamps.ts'
 import { Hand } from './hand.ts'
 import { Batches, type Models } from './models.ts'
 import { Marks } from './marks.ts'
@@ -17,6 +19,7 @@ import { ShipsView } from './ships.ts'
 import { Beasts } from './beasts.ts'
 import { Terrain } from './terrain.ts'
 import { Troops } from './troops.ts'
+import { Villagers } from './villagers.ts'
 import { Water } from './water.ts'
 
 export type Quality = 'low' | 'medium' | 'high'
@@ -27,10 +30,18 @@ const Q: Record<Quality, { px: number; a: number; b: number; soft: boolean; near
 }
 const SKY_VS = /* glsl */ `varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }`
 const SKY_FS = /* glsl */ `varying vec3 vD;
-void main(){ vec3 d = normalize(vD); float h = max(d.y, 0.); vec3 c = mix(uHaze, vec3(.16, .38, .74), smoothstep(0., .55, h)); float s = max(dot(d, uSun), 0.);
-  c += uSunCol * (.05 * pow(s, 8.) + .9 * smoothstep(.9992, .9996, s));
+void main(){ vec3 d = normalize(vD); float h = max(d.y, 0.); vec3 c = mix(uHaze, uZenith, smoothstep(0., .55, h)); float s = max(dot(d, uSunAt), 0.), low = 1. - smoothstep(.1, .5, abs(uSunAt.y)), day = 1. - uDark;
+  c += vec3(2.75, 2.1, 1.35) * day * (.05 * pow(s, 8.) + .9 * smoothstep(.9992, .9996, s)) + vec3(1., .42, .12) * low * smoothstep(-.18, .02, uSunAt.y) * (.5 * pow(s, 6.) * (1. - smoothstep(0., .5, h)) + .7 * pow(s, 60.));
+  if (uDark > .01) {
+    // the stars, square as everything here, and the moon with its light about it
+    vec3 a = abs(d); vec2 f = a.y > a.x && a.y > a.z ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 3. : d.xy / a.z + 7.; vec2 g = floor(f * 150.), k2 = fract(f * 150.) - .5; float r = hash1(vec3(g, 3.7));
+    c += vec3(.78, .87, 1.) * step(.9965, r) * (.35 + 260. * (r - .9965)) * step(max(abs(k2.x), abs(k2.y)), .24) * (.75 + .25 * sin(uTime * 1.7 + r * 9000.)) * smoothstep(.02, .3, h) * uDark;
+    vec3 M = -uSunAt, X = normalize(cross(vec3(0., 1., 0.), M)), Y = cross(M, X); vec2 m = vec2(dot(d, X), dot(d, Y)); float ms = max(dot(d, M), 0.), box = ms > 0. ? step(max(abs(m.x), abs(m.y)), .034) : 0.;
+    vec2 mc = floor(m * 118.) ; float spots = .8 + .2 * step(.42, hash1(vec3(mc, 1.)));
+    c = mix(c, vec3(1.15, 1.28, 1.45) * spots, box * uDark) + vec3(.2, .3, .5) * uDark * (.5 * pow(ms, 60.) + .16 * pow(ms, 8.));
+  }
   vec2 q = floor(d.xz / (d.y + .18) * 26.) / 26.; float n = texture2D(uNoise, q * .16 + uTime * .0012).r * .7 + texture2D(uNoise, q * .5 + uTime * .002).g * .3; float k = smoothstep(.55, .72, n) * smoothstep(.02, .2, h);
-  c = mix(c, vec3(.95, .97, 1.02), k * .75); gl_FragColor = vec4(film(c), 1.); }`
+  c = mix(c, uCloud, k * mix(.75, .5, uDark)); gl_FragColor = vec4(film(c), 1.); }`
 
 export class View {
   readonly gl: THREE.WebGLRenderer
@@ -42,11 +53,17 @@ export class View {
   readonly troops: Troops
   readonly ships: ShipsView
   readonly beasts: Beasts
+  readonly folk: Villagers
   private models: Models
   private fixed: Batches
   readonly water: Water
   readonly fx: Fx
   readonly hand: Hand
+  readonly day: Day
+  readonly lamps: Lamps
+  /** the hour runs with the battle; `shift` seconds on from it, or held at `hour` */
+  shift = 0
+  hour: number | null = null
   /** the hero whose eyes these are */
   self: Unit | null = null
   quality: Quality
@@ -80,6 +97,7 @@ export class View {
     G.uBlocks.value = a.blocks; G.uPlants.value = a.plants; G.uNoise.value ??= noiseTexture(); G.uHalf.value = a.map.half
     const [az, el] = a.map.meta.sun, A = (az * Math.PI) / 180, E = (el * Math.PI) / 180
     G.uSun.value.set(Math.cos(E) * Math.cos(A), Math.sin(E), -Math.cos(E) * Math.sin(A)).normalize()
+    this.day = new Day(G.uSun.value); this.day.set(START, 0)
     setSoft(q.soft)
     this.shadows = new Shadows(q.a, q.b)
     this.terrain = new Terrain(a.map, a.models.slots, a.paint, a.grain)
@@ -96,8 +114,8 @@ export class View {
     }
     this.fixed.done()
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
-    this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
-    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models)
+    this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
+    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene)
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
@@ -200,6 +218,8 @@ export class View {
     const cam = eye.cam, q = Q[this.quality], gl = this.gl
     this.models.tick()
     G.uTime.value += dt
+    if (this.day.set(this.hour ?? START + world.time - (1 - k) * 0.05 + this.shift, this.quality === 'low' ? 1 : 0.5)) this.shadows.dirty = true
+    this.lamps.begin(dt)
     if (this.frames % 2 === 0) this.look(world, dt * 2, this.frames < 2)
     this.frames++
     const sightOn = G.uSightOn.value
@@ -226,9 +246,12 @@ export class View {
     this.beasts.update(world, k, dt, cam, this.fr, this.hidden, effDetail, this.shadows.b.frustum, this.fx)
     this.troops.seat = (id) => this.beasts.seat(id)
     this.troops.lift = (u) => this.ships.lift(world, u)
+    this.troops.lamps = this.lamps; this.troops.light = this.day.light
     this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
+    this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
     this.life(world, eye, dt)
     this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null)
+    this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)
     const low = this.quality === 'low', coarse = this.quality !== 'high'
     this.shadows.render(
       gl,
@@ -239,13 +262,26 @@ export class View {
         this.rocks.casters(at, r, sfr, low)
         this.scenery.casters(at, r, sfr, world, low)
       },
-      this.troops.hasCasters || this.ships.hasCasters || this.beasts.hasCasters,
+      this.troops.hasCasters || this.ships.hasCasters || this.beasts.hasCasters || this.folk.hasCasters,
       low ? 2 : 1,
     )
     gl.render(this.scene, cam)
     if (held) { gl.autoClear = false; gl.clearDepth(); gl.render(this.hand.scene, this.hand.cam); gl.autoClear = true }
   }
 
+  /** the lamps on houses, quays and ships */
+  private lit(world: World, eye: Eye) {
+    const k = this.day.dark; if (k < 0.02) return
+    const f = eye.focus, R = Math.min(400, Math.max(45, eye.span * 1.5)) + 8, L = this.lamps
+    const put = (x: number, y: number, z: number, p: number, reach: number, s: number) => { if (Math.abs(x - f.x) > R || Math.abs(z - f.z) > R) return; L.light(x, y, z, p * k, reach, s); L.glow(x, y, z, 1.1, 0.2 * k) }
+    for (const l of this.scenery.lights) put(l.x, l.y, l.z, 0.62, 9, (l.id * 0.137) % 1)
+    for (const b of world.buildings) {
+      const l = b.done && b.known[ME.team] ? this.models.index[b.model].lights : undefined; if (!l) continue
+      const c = Math.cos(b.yaw), s = Math.sin(b.yaw)
+      for (let i = 0; i < l.length; i++) put(b.x + l[i][0] * c + l[i][2] * s, b.z + l[i][1], -b.y - l[i][0] * s + l[i][2] * c, 0.8, 10, (b.id * 0.31 + i * 0.173) % 1)
+    }
+    this.ships.lights(world, (x, y, z, s) => put(x, y, z, 0.4, 8, s))
+  }
   /** fires on hurt buildings, smoke from chimneys, mist at the falls */
   private life(world: World, eye: Eye, dt: number) {
     const f = eye.focus, R = eye.span * 1.2
@@ -259,7 +295,7 @@ export class View {
       if (b.done && hp < .66 && b.kind !== 'mine') {
         for (let i = 0; i < (hp < .33 ? 5 : 3); i++) {
           const roof = this.scenery.roof(b.model, (i * .382 + b.id * .17) % 1)
-          if (roof) at(roof[0], roof[1], roof[2], (x, y, z) => this.fx.fire(x, y, z, 1.6, dt))
+          if (roof) at(roof[0], roof[1], roof[2], (x, y, z) => { this.fx.fire(x, y, z, 1.6, dt); if (this.day.dark > 0.02) this.lamps.light(x, y + 0.8, z, 2.2 * this.day.dark, 15, (i * 0.37 + b.id * 0.11) % 1) })
         }
       }
       if (b.done && puff && (b.kind === 'farm' || b.kind === 'castle')) { const p = CHIMNEY[b.model]; if (p) at(p[0], p[1], p[2], (x, y, z) => this.fx.smoke(x, y, z)) }
@@ -284,7 +320,7 @@ export class View {
   }
 
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

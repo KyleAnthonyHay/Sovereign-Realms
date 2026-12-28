@@ -9,6 +9,18 @@ export const G = {
   uGround: { value: new THREE.Color(0.36, 0.33, 0.22) },
   uHaze: { value: new THREE.Color(0.62, 0.74, 0.84) },
   uHazeFar: { value: 1400 },
+  // (the hour: src/render/day.ts)
+  uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+  uDark: { value: 0 },
+  uZenith: { value: new THREE.Color(0.16, 0.38, 0.74) },
+  uCloud: { value: new THREE.Color(0.95, 0.97, 1.02) },
+  uVeil: { value: new THREE.Color(1, 1, 1) },
+  uRimA: { value: new THREE.Color(1.5, 1.02, 0.5) },
+  uRimB: { value: new THREE.Color(0.3, 0.5, 1.05) },
+  // (fires and lamps: src/render/lamps.ts)
+  uLamps: { value: null as THREE.Texture | null },
+  uLampAt: { value: new THREE.Vector4(0, 0, 100, 0) },
+  uLampK: { value: 0 },
   uExposure: { value: 0.92 },
   uBlocks: { value: null as THREE.Texture | null },
   uPlants: { value: null as THREE.Texture | null },
@@ -29,11 +41,12 @@ export const G = {
 export const HEAD = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
 uniform float uTime, uHazeFar, uExposure, uHalf, uSightOn, uSoft;
-uniform vec3 uSun, uSunCol, uSky, uGround, uHaze;
+uniform vec3 uSun, uSunCol, uSky, uGround, uHaze, uSunAt, uZenith, uCloud, uVeil, uRimA, uRimB;
+uniform float uDark, uLampK; uniform vec4 uLampAt;
 uniform vec4 uFocus;
 `
 export const LIGHT = /* glsl */ `
-uniform sampler2D uSight, uNoise;
+uniform sampler2D uSight, uNoise, uLamps;
 uniform sampler2DShadow uShadowA, uShadowB;
 uniform mat4 uMatA, uMatB;
 uniform vec2 uTexelA, uTexelB;
@@ -66,12 +79,24 @@ float lit(vec3 p, vec3 n, float ndl){
   }
   return s * smoothstep(0., .12, ndl);
 }
+// what the torches and lamps about it throw on a face
+vec3 lamps(vec3 n, vec3 p){
+  if (uLampK < .5) return vec3(0.);
+  vec2 q = (p.xz - uLampAt.xy) / uLampAt.z;
+  if (max(abs(q.x), abs(q.y)) > .99) return vec3(0.);
+  vec4 t = texture2D(uLamps, q * .5 + .5);
+  if (t.r < .002) return vec3(0.);
+  vec3 to = vec3(t.g / t.r, t.a / t.r + uLampAt.w - p.y, t.b / t.r); float d2 = dot(to, to);
+  float face = .34 + .66 * max(0., dot(n, to) / sqrt(d2 + .02));
+  float k = t.r * face / (1. + to.y * to.y * .09);
+  return vec3(1., .37, .11) * 2.3 * k / (1. + .16 * k);
+}
 // (sunlit, with the sky above and the light the ground gives back below)
 vec3 lightOn(vec3 n, vec3 p, float ao){
   float ndl = dot(n, uSun), s = lit(p, n, ndl);
   vec3 amb = mix(uGround, uSky, .5 + .5 * n.y) * ao;
   float back = .16 * max(0., -ndl);
-  return uSunCol * (max(ndl, 0.) * s) + amb * (1.02 + back);
+  return uSunCol * (max(ndl, 0.) * s) + amb * (1.02 + back) + lamps(n, p);
 }
 vec3 film(vec3 c){
   c *= uExposure;
@@ -95,14 +120,16 @@ vec3 seen(vec3 c, vec3 p){
   vec3 dim = mix(vec3(l), c, .55) * vec3(.56, .6, .68);
   c = mix(dim, c, now);
   float thick = smoothstep(.3, .72, n);
-  vec3 cloud = mix(vec3(.17, .2, .26), vec3(.62, .67, .74), thick);
-  vec3 under = mix(vec3(l) * vec3(.42, .47, .55) + .03, cloud, .46 + .42 * thick);
+  vec3 cloud = mix(vec3(.17, .2, .26), vec3(.62, .67, .74), thick) * uVeil;
+  vec3 under = mix(vec3(l) * vec3(.42, .47, .55) + .03 * uVeil, cloud, .46 + .42 * thick);
   return mix(under, c, known);
 }
 vec4 finish(vec3 c, vec3 p){
   c = seen(c, p);
   float d = distance(p, cameraPosition), h = 1. - exp(-pow(d / uHazeFar, 2.));
   c = mix(c, uHaze, h * .85);
+  // by moonlight the eye sees little colour, and what it sees is blue; what fire lights keeps its own
+  float dim = dot(c, vec3(.25, .6, .15)); c = mix(c, dim * vec3(.66, .95, 1.5), uDark * .42 * (1. - smoothstep(.16, .6, max(c.r, dim))));
   return vec4(film(c), 1.);
 }
 `

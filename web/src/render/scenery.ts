@@ -74,7 +74,7 @@ export class Scenery {
       if (/Port_/.test(p.m)) z = p.p[2]
       const cast = big >= 0.7 && !/Wheat|Petal|Rails|SnowCap/.test(p.m)
       this.items.push({ m: p.m, x: p.p[0], y: p.p[1], z, yaw: p.y * RAD, s: p.s, r: big * 0.7, h: big, team: p.t, far: big > 12 ? 1e9 : big > 3 ? 420 : /Wheat/.test(p.m) ? 170 : 190, tree: -1, cast })
-      for (const l of info.lights ?? []) if (/Lantern/.test(p.m)) this.lights.push({ x: p.p[0] + l[0], y: z + l[1], z: -p.p[1] + l[2], id: 0 })
+      { const c = Math.cos(p.y * RAD), s = Math.sin(p.y * RAD); for (const l of info.lights ?? []) this.lights.push({ x: p.p[0] + (l[0] * c + l[2] * s) * p.s, y: z + l[1] * p.s, z: -p.p[1] + (l[2] * c - l[0] * s) * p.s, id: this.lights.length }) }
     }
     // Group static items into 48m spatial cells for fast frustum, fog, and shadow culling.
     const grid = new Map<number, Item[]>(), per = Math.ceil((H * 2) / ICELL)
@@ -97,6 +97,12 @@ export class Scenery {
       const rad = Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5
       this.itemCells.push({ box, cx, cy, rad, items })
     }
+  }
+  /** standing trees, or bushes, about a point: x, y, half width */
+  plants(x: number, y: number, r: number, tree: boolean) {
+    const out: number[][] = []
+    for (const c of this.itemCells) if (Math.hypot(c.cx - x, c.cy - y) < c.rad + r) for (const t of c.items) if ((tree ? t.tree >= 0 && !this.down[t.tree] : /Bush/.test(t.m)) && Math.hypot(t.x - x, t.y - y) < r) out.push([t.x, t.y, tree ? 0.8 : t.r])
+    return out
   }
   fell(i: number) { this.down[i] = 1; this.dirty = true }
 
