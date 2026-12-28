@@ -265,15 +265,17 @@ export class Terrain {
     const idxArr = nv > 65535 ? _idx.slice(0, ni) : new Uint16Array(_idx.subarray(0, ni))
     const ia = new THREE.BufferAttribute(idxArr, 1)
     g.userData.gpuBytes = pa.array.byteLength + na.array.byteLength + ta.array.byteLength + ia.array.byteLength
+    g.setAttribute('position', pa)
+    g.setAttribute('aN', na)
+    g.setAttribute('aT', ta)
+    g.setIndex(ia)
+    // Populate bounds before freeing CPU arrays on GPU upload so Three.js never reads empty position buffers.
+    g.computeBoundingBox(); g.computeBoundingSphere()
     const ef = new Float32Array(0), ei8 = new Int8Array(0), ei = nv > 65535 ? new Uint32Array(0) : new Uint16Array(0)
     pa.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ef }
     na.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ei8 }
     ta.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ef }
     ia.onUploadCallback = function (this: THREE.BufferAttribute) { this.array = ei }
-    g.setAttribute('position', pa)
-    g.setAttribute('aN', na)
-    g.setAttribute('aT', ta)
-    g.setIndex(ia)
     return g
   }
 }
