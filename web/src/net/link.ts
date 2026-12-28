@@ -1,6 +1,7 @@
 // Where the steps of a battle come from: this browser alone, or a room shared with others.
 import type { Difficulty, Mode } from '../core/rules.ts'
 import type { Cmd } from './orders.ts'
+import { VERSION } from './version.ts'
 
 export interface Player { id: number; name: string; side: 0 | 1; here: boolean; host: boolean }
 export interface Setup { map: string; seed: number; difficulty: Difficulty; players: Player[]; you: number
@@ -86,7 +87,7 @@ export class Room implements Link {
   }
   private open(hello: object) {
     const ws = new WebSocket(this.url)
-    ws.onopen = () => { this.tries = 0; ws.send(JSON.stringify(hello)) }
+    ws.onopen = () => { this.tries = 0; ws.send(JSON.stringify({ ...hello, v: VERSION })) }
     ws.onmessage = (e) => this.hear(JSON.parse(e.data as string) as FromRoom)
     ws.onclose = () => {
       if (this.closed) return
@@ -111,7 +112,7 @@ export class Room implements Link {
       case 'left': this.away.set(m.id, { name: m.name, left: !!m.left }); this.onNote(`${this.who(m.name)} has ${m.left ? 'left the match' : 'disconnected'}: they can rejoin with ${this.code}`, true); this.onAway(); break
       case 'back': this.away.delete(m.id); if (m.id !== this.me) this.onNote(`${this.who(m.name)} is back in the match`, false); this.onAway(); break
       case 'apart': this.onNote('The players\' battles no longer agree', true); break
-      case 'no': this.closed = true; if (!/already begun|belongs/.test(m.why)) forget(); clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
+      case 'no': this.closed = true; if (!/already begun|belongs|versions/.test(m.why)) forget(); clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
       case 'pong': this.ping = performance.now() - m.at; break
       case 'song': if (Number.isInteger(m.n) && m.n >= 0 && m.ago >= 0) this.onSong(m.n, m.ago); break
     }

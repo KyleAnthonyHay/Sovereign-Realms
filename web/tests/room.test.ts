@@ -51,3 +51,13 @@ test('who left comes back with the code to his own side, and only he', async () 
   const e = new One({ t: 'join', name: 'Ben', code }); assert.match((await e.until('no')).why, /no room/)
   for (const x of [a, c, d, e]) x.ws.close()
 })
+test('a page of another build is refused with a line its player can read, whichever way he comes', async () => {
+  const a = new One({ t: 'make', name: 'Ann', v: '2-abc123' }), l = await a.until('lobby'), code = l.lobby.code as string
+  const b = new One({ t: 'join', name: 'Ben', code, v: '1-abc123' }); assert.equal((await b.until('no')).why, 'Different versions: the host runs 2-abc123, this game is 1-abc123. Both players need the same build: reload the page')
+  const c = new One({ t: 'join', name: 'Cay', code }); assert.match((await c.until('no')).why, /this game is another build/)
+  const d = new One({ t: 'join', name: 'Dan', code, v: '2-abc123' }), k = (await d.until('lobby')).key as string; assert.equal(a.last('lobby')!.lobby.players.length, 2)
+  a.say({ t: 'start' }); await d.until('start'); d.ws.close(); await a.until('left')
+  const e = new One({ t: 'again', code, key: k, v: '3-000000' }); assert.match((await e.until('no')).why, /Different versions/)
+  const f = new One({ t: 'again', code, key: k, v: '2-abc123' }); await f.until('start')
+  for (const x of [a, b, c, d, e, f]) x.ws.close()
+})
