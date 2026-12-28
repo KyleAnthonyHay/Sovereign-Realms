@@ -132,6 +132,7 @@ export class WorksHud {
   }
   update(now: number, dev: HTMLElement | null) {
     const g = this.g
+    g.sides.tend()
     show(this.chip, g.orders.dev && (g.link.online || (g.setup.mode ?? 'normal') !== 'normal')); this.chip.classList.toggle('on', g.dev)
     this.levelCard(now); this.altar(); this.veil(now); this.side(dev)
   }

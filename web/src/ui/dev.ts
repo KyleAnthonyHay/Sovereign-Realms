@@ -17,7 +17,8 @@ export class DevPanel {
     const row = (...b: HTMLElement[]) => h('div.seg', null, ...b), head = (t: string, say?: () => string) => { const s = h('span'); if (say) this.live.push(() => set(s, say())); return h('div.dh', null, h('b', null, t), s) }
     const flag = (k: 'rich' | 'quick' | 'eyes') => !!w.cheat?.[k][g.team]
     // (between players the hour is an order, so that all see the same)
-    const sky = (shift: number, hour: number | null, rate: number) => { if (net) g.do({ c: 'dev', k: 'sky', u: [], n: [shift, hour ?? -1, rate] }); else { v.shift = shift; v.hour = hour; v.rate = rate } }
+    const sky = (shift: number, hour: number | null, rate: number) => { v.shift = shift; v.hour = hour; v.rate = rate; if (net) g.do({ c: 'dev', k: 'sky', u: [], n: [shift, hour ?? -1, rate] }) }
+    const now = () => v.hour ?? v.clock(w) % CYCLE
     const hour = () => { const t = v.day.time, m = Math.floor(((t < DAY ? t / DAY : 1 + (t - DAY) / (CYCLE - DAY)) * 720 + 360) % 1440); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
     const hide = () => { document.querySelector<HTMLElement>('#ui')!.style.visibility = 'hidden' }
     const mode = !net ? (g.setup.mode === 'max' ? 'TEST WORLD' : '') : g.setup.mode === 'max' ? 'DEV MAX' : g.setup.mode === 'blank' ? 'DEV BLANK' : 'DEV MODE'
@@ -27,8 +28,8 @@ export class DevPanel {
       const names = net ? ['Host', 'Visitor', 'Both'] : ['Player', 'Enemy', 'Both'], k = () => g.lead, riding = () => !!k()?.on
       this.root.replaceChildren(title('DEV TOOLS'),
         head('Time', hour),
-        row(...Object.entries(HOURS).map(([n, t]) => btn(n, () => { if (v.hour !== null) sky(v.shift, t, v.rate); else sky(v.shift + t - v.day.time, null, v.rate) }))),
-        row(btn('Pause', () => { if (v.hour === null) sky(v.shift, v.day.time, v.rate); else sky(v.shift + v.hour - v.clock(w), null, v.rate) }, () => v.hour !== null, () => (v.hour !== null ? 'Resume' : 'Pause')), ...[1, 10, 60].map((n) => btn(`${n}x`, () => sky(v.shift, v.hour, n), () => v.hour === null && v.rate === n))),
+        row(...Object.entries(HOURS).map(([n, t]) => btn(n, () => { if (v.hour !== null) sky(v.shift, t, v.rate); else sky(v.shift + t - now(), null, v.rate) }))),
+        row(btn('Pause', () => { if (v.hour === null) sky(v.shift, now(), v.rate); else sky(v.shift + v.hour - v.clock(w) % CYCLE, null, v.rate) }, () => v.hour !== null, () => (v.hour !== null ? 'Resume' : 'Pause')), ...[1, 10, 60].map((n) => btn(`${n}x`, () => sky(v.shift, v.hour, n), () => v.hour === null && v.rate === n))),
         head('Control', () => (net ? `${g.team === S.home ? 'Host' : 'Visitor'}  /  F7` : `acting for ${g.team === S.home ? 'you' : 'the enemy'}  ·  F7`)),
         row(...names.map((n, i) => btn(n, () => S.set(i as Control), () => S.control === i))),
         ...(net ? [] : [row(btn('', () => { if (S.control === 1) S.hold(!S.held) }, () => S.held, () => (S.control === 2 ? 'Both AI commanders held' : S.control === 0 ? 'Enemy AI: runs (you play your side)' : S.held ? 'Enemy AI: HELD while you control it' : 'Enemy AI: running')))]),

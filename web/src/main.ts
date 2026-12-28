@@ -208,10 +208,10 @@ async function begin() {
     if (tick > 20 && (!game || !game.paused)) view.adapt(rawMs, now)
     if (++tick === 3) { loading.classList.add('gone'); setTimeout(() => loading.remove(), 900); a.models.stream(fetchFine) }
   })
-  const back = seat()
+  const back = seat(), code = location.hash          // (the title takes it off the address)
   await look(); title()
   if (back) enter(new Room(serverUrl(), { t: 'again', ...back }))
-  else if (/^#[A-Z]{4}$/i.test(location.hash)) many('', location.hash.slice(1).toUpperCase())
+  else if (/^#[A-Z]{4}$/i.test(code)) many('', code.slice(1).toUpperCase())
 }
 declare global { interface Window { SR?: Record<string, unknown> } }
 begin().catch((e: unknown) => { console.error(e); loading.replaceChildren(h('p', null, 'The game could not be loaded. Check your connection and reload the page.')) })

@@ -14,13 +14,15 @@ export class Sides {
   get may() { const g = this.g; return g.orders.dev && (!g.link.online || g.orders.host === g.link.me) }
   set(c: Control) {
     const g = this.g
-    if (!this.may) return
+    if (!this.may && c) return
     if (g.hero) g.heroMode(false)
     this.control = c; this.hold(c !== 0); g.placing = null; g.mode = null; g.draft = []
     this.act(c === 1 ? 1 - this.home : this.home)
     if (c !== 2 || g.sel.some((u) => u.team !== g.team)) g.sel = g.sel.filter((u) => u.team === g.team)
     g.ships = g.ships.filter((s) => s.team === g.team)
   }
+  /** the host turned the tools off: everyone is himself again */
+  tend() { if (this.control && !this.may) this.set(0) }
   cycle() { this.set(((this.control + 1) % 3) as Control); this.g.sound.play('click', 0.5) }
   hold(on: boolean) {
     const g = this.g, foe = 1 - this.home
