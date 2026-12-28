@@ -297,6 +297,7 @@ export class Hud {
     const line = g.cmd ? [g.mode === 'patrol' ? 'Click Patrol point' : 'Click Choose', ...(g.mode === 'patrol' ? ['Enter Start'] : ['Right-click Order', '1-6 Platoon', 'P Patrol']), 'C Follow me', 'R Back']
       : fly ? ['Space Flap', 'Shift Dive', 'Click Pounce', ...(k.fly ? [] : [k.r.ranged ? 'Right-hold Bow' : 'Right-click Strike']), view]
       : m ? [m.kind === 'lion' ? 'Click Pounce' : k.r.ranged ? 'Right-hold Bow' : 'Click Strike', 'Space Jump', ...(k.fly ? [] : ['Shift Dismount']), ...lead, view, 'Tab Overview']
+      : k.r.siege ? ['WASD Drive', 'Shift Faster', 'Click Throw a stone', view, 'Tab Overview']
       : ['WASD Walk', 'Shift Run', 'Space Jump', ...(k.kind === 'spy' ? ['Click Spyglass', 'Right-hold Shoot'] : k.r.ranged ? ['Right-hold Shoot'] : ['Click Strike', g.sheathed ? 'F Draw' : 'F Sheathe']), ...(by ? [`Shift Ride the ${by.kind === 'lion' ? 'Lion' : 'horse'}`] : []), ...lead, view, 'Tab Overview']
     this.heroHelp.replaceChildren(...(run ? [h('b', { style: 'color:var(--gold)' }, run)] : []), ...(g.cmd ? [h('b', { style: 'color:var(--gold)' }, g.sel.length ? `${g.sel.length} chosen` : 'Command')] : []), ...shortcuts(...line))
   }

@@ -54,4 +54,5 @@ export function testWorld(w: World) {
     w.mounts.altar[team].lion = w.mounts.bring('lion', team, c.x + sx * 4, c.y + sy * 4, f).id
     w.mounts.bring('horse', team, c.x - sx * 4, c.y - sy * 4, f)
   })
+  w.census()
 }

@@ -189,7 +189,7 @@ export class Game {
   riders() { return this.sel.filter((u) => u.on) }
   dismount(us = this.riders()) { if (us.length) { this.do({ c: 'dismount', u: ids(us) }); this.sound.play('click', 0.4) } }
   get lion() { return this.mine.find((u) => u.kind === 'lion') ?? null }
-  pray() { const w = this.world, u = (this.hero && this.lead?.r.hero ? this.lead : null) ?? this.sel.find((q) => q.r.hero) ?? this.mine.filter((q) => q.r.hero && !q.rider && !q.praying).sort((p, q) => +(q.kind === 'king') - +(p.kind === 'king'))[0]; if (!u) { this.try('No hero to pray'); return } if (!this.try(w.mounts.whyNot(this.team))) return; const at = w.temples.byAltar(u); this.do({ c: 'pray', id: u.id, ...(at ? { at: 1 as const } : {}) }); this.note(at ? 'This hero will stay at the altar. Track prayer at the Temple.' : `${u.r.name} goes to the altar in the Temple`, 30); this.sound.play('order', 0.5) }
+  pray() { const w = this.world, u = (this.hero && this.lead?.r.hero ? this.lead : null) ?? this.sel.find((q) => q.r.hero) ?? this.mine.filter((q) => q.r.hero && !q.rider && !q.praying).sort((p, q) => +(q.kind === 'king') - +(p.kind === 'king'))[0]; if (!u) { this.try('No hero to pray'); return } if (!this.try(w.mounts.whyNot(this.team))) return; const at = w.temples.byAltar(u); this.do({ c: 'pray', id: u.id, ...(at ? { at: 1 as const } : {}) }); if (!at) this.note(`${u.r.name} goes to the altar in the Temple`, 30); this.sound.play('order', 0.5) }
   lookAt(us: Unit[]) { if (us.length) this.eye.go(us.reduce((s, u) => s + u.x, 0) / us.length, us.reduce((s, u) => s + u.y, 0) / us.length) }
 
   // ---------------------------------------------------------------- orders

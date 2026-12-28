@@ -83,7 +83,7 @@ export class WorksHud {
   private over = h('div.plans'); private pins: { b: HTMLButtonElement; p: Plan | null; t: HTMLElement; k: string }[] = []
   private level = h('div.level.panel'); private levelAt = 0; private life = h('i')
   private pray = h('div.veil.pray'); private prayKey = ''; private prayLive: (() => void) | null = null
-  private kneel = h('div.kneel'); private holy = h('div.holy', null, h('i', { style: `background-image:url(${asset('sanctuary.webp')})` }), h('b', null, '(You must not enter the Holy of Holies)'))
+  private kneel = h('div.kneel'); private holy = h('div.holy', null, h('u', null, h('i', { style: `mask-image:url(${asset('sanctuary.webp')})` })), h('b', null, '(You must not enter the Holy of Holies)'))
   private frame = h('div.side1'); private tag = h('div.side2.panel', null, h('b'), h('span')); private chip: HTMLElement
   constructor(g: Game, root: HTMLElement, corner: HTMLElement) {
     this.g = g
@@ -175,7 +175,7 @@ export class WorksHud {
   }
   private veil(now: number) {
     const t = (now - this.g.temple.warnedAt) / 1000, on = t >= 0 && t < 3.8, s = (x: number) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x) }
-    show(this.holy, on); if (on) this.holy.style.opacity = String(s(t / 0.35) * (1 - s(t - 2.8)))
+    show(this.holy, on); this.holy.parentElement!.classList.toggle('barred', on); if (on) this.holy.style.opacity = String(s(t / 0.35) * (1 - s(t - 2.8)))
   }
   private side(dev: HTMLElement | null) {
     const g = this.g, S = g.sides, on = S.control !== 0
