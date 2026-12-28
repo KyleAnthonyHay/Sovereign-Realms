@@ -227,10 +227,16 @@ export class Troops {
       if (u.kind === 'horse' || u.kind === 'lion') continue
       put(u, KEYS[u.kind], x, y, z, yaw, Math.min(1, fade), flash, u.id, undefined, unseen, tilt)
       if (u.kind === 'catapult' && !u.dead) {
-        // its two men: one behind, one at the crank
-        const v = Math.hypot(u.vx, u.vy), go: [Clip, number] = v > 0.2 ? ['walk', -v / 2.15] : u.cool > 0 && u.swing < 0 ? ['work', -1.1] : ['idle', -0.3]
-        const c = Math.cos(yaw), s = Math.sin(yaw)
-        for (const [n, bx, by] of [[1, -2.05, 0], [2, -1.35, 1.25]] as const) { const X = x + bx * c - by * s, Y = y + bx * s + by * c; put(u, 'U_Builder', X, Y, world.map.stand(X, Y), yaw + (v > 0.2 ? 0 : n === 2 ? -1.2 : 0), 0, flash, u.id + n * 1e6, go) }
+        // its one man (as the original's): he hauls the lever and winds the arm down at the crank, walks round behind, lifts and lays the stone
+        const v = Math.hypot(u.vx, u.vy), f = u.cool > 0 ? 1 - u.cool / u.r.every : 1, c = Math.cos(yaw), s = Math.sin(yaw)
+        let bx = -2.05, by = 0, turn = 0, go: [Clip, number] = ['idle', -0.3]
+        if (v > 0.2) go = ['walk', -v / 2.15]
+        else if (u.cool > 0 && u.swing < 0) {
+          if (f < 0.55) { bx = -1.35; by = 1.25; turn = -1.2; go = ['work', -1.1] }
+          else if (f < 0.75) { const k = (f - 0.55) / 0.2; bx = -1.35 - 0.7 * k; by = 1.25 * (1 - k); turn = -2.08; go = ['walk', -0.9] }
+          else go = ['work', -1.1]
+        }
+        { const X = x + bx * c - by * s, Y = y + bx * s + by * c; put(u, 'U_Builder', X, Y, world.map.stand(X, Y), yaw + turn, 0, flash, u.id + 1e6, go) }
       }
     }
     // the archers on the castle's corner towers and on the watch tower's lookout

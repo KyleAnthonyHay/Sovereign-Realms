@@ -3,6 +3,8 @@ import { Music } from './music.ts'
 const BASE = import.meta.env.BASE_URL
 export interface Volumes { master: number; sfx: number; ambience: number; music: number }
 /** how far each sound carries, metres (the original's fade distances; 45 where it names none) */
+/** the panel's own sounds are as loud as the original's wherever they are asked for */
+const PANEL: Record<string, number> = { click: 0.4, order: 0.6, error: 0.5 }
 const REACH: Record<string, number> = { arrowHit: 35, hitBuilding: 40, catapult: 70, load: 60, collapse: 90, place: 60, built: 90, cannon: 120, coin: 35, grain: 35, ready: 60, growl: 60, growlB: 60, lionDeath: 70, summon: 70, thud: 60, sand: 60, flap: 60 }
 /** the least time between two of a kind, seconds */
 const GAP: Record<string, number> = { bowDraw: 0.22, swing: 0.12, hit: 0.12, hitBuilding: 0.25, collapse: 0.2, hammer: 0.06, wood: 0.06, cannon: 0.07, death: 0.15, coin: 0.5, grain: 0.5, load: 0.1, arrowFly: 0.08 }
@@ -62,6 +64,7 @@ export class Sound {
 
   play(n: string, v = 1, rate = 1, pan = 0) {
     const c = this.ctx, l = this.bufs.get(n)
+    v = PANEL[n] ?? v
     if (!c || !l || c.state !== 'running' || this.live >= 24) return
     const t = c.currentTime, was = this.last.get(n) ?? -9
     const count = this.voices.get(n) ?? 0

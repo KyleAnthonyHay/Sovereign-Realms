@@ -798,7 +798,7 @@ export class Game {
       if (!seen) return
       const v = Math.min(1, Math.sqrt(((e.drop ?? 0) * 100) / 2400))
       S.at('thud', e.x, e.y, 0.2 + 0.68 * v, 1.09 - 0.25 * v); if ((e.drop ?? 0) > 1.1) S.at('sand', e.x, e.y, 0.14 + 0.67 * v)
-      fx.dust(e.x, e.z + 0.1, -e.y, Math.round(2 + 8 * v), 0.5 + 0.6 * v, [0.62, 0.55, 0.4], 0.5, 1.6)
+      fx.ring(e.x, e.z + 0.15, -e.y, Math.min(24, Math.round(8 + 54 * v)), 1.15 + 3.05 * v, [0.83, 0.65, 0.42], 0.5 + 0.5 * v, 0.3, 0.7)          // (a ring of dust going outwards)
       if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 6) this.eye.shake = Math.max(this.eye.shake, 0.55 * v)
       return
     }

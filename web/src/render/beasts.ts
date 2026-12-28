@@ -140,7 +140,8 @@ export class Beasts {
     l.spread += ((air ? 1 : 0) - l.spread) * Math.min(1, dt * (air ? 10 : 5))
     l.run += ((air ? 0 : clamp(pace / 320, 0, 1)) - l.run) * Math.min(1, dt * 11)
     const spread = l.spread, run = l.run, gallop = smooth(440, 1080, pace), stride = mix(245, 460, Math.min(pace / 1100, 1))
-    l.cycle = (l.cycle + (tau * dt * pace) / stride) % tau
+    // (three puffs of dust at each footfall of its run)
+    { const was = l.cycle; l.cycle = (l.cycle + (tau * dt * pace) / stride) % tau; if (fx && !air && pace > 420 && Math.floor(was / PI) !== Math.floor(l.cycle / PI)) fx.dust(x, z + 0.05, -y, 3, 0.3, [0.83, 0.65, 0.42], 0.3, 0.3) }
     const cy = l.cycle
     // the breeze, and the wind of its own way
     const gust = 1 + 0.35 * S(T * 1.73) + 0.17 * S(T * 3.41), wx = 110 * gust - vx, wy = 40 * gust - vy, c = C(yaw), s = S(yaw)
@@ -207,6 +208,11 @@ export class Beasts {
       }
     }
     // fast through the air on still wings: a thread of mist off each tip
+    // whenever it flies: a pale ribbon off each tip, from 2.4 m/s, whole at 14.5, longer and brighter in a dive
+    if (fx && air && pace > 240) for (let i = 0; i < 2; i++) {
+      const o = (l.row * W + (WING + 4 + i) * 3) * 4, d = this.data, px = i ? -1.95 : 1.95, lx = d[o] * px + d[o + 3], ly = d[o + 4] * px + d[o + 7], lz = d[o + 8] * px + d[o + 11], g = clamp((pace - 240) / 1210, 0, 1)
+      fx.trails.feed(u.id * 4 + i, x + lz * c - lx * s, z + ly, -(y + lz * s + lx * c), 0.55 + 0.63 * dive, 0.06, (0.019 + 0.039 * dive) * 8 * g, 0.95, 1.05, 1.14)
+    }
     if (fx && air && f.powered && spread > 0.72 && pace > 900 && stroke >= MOUNT.beat && (f.diving || f.boost > 0.05) && Math.random() < dt * 60) for (let i = 0; i < 2; i++) {
       const o = (l.row * W + (WING + 4 + i) * 3) * 4, d = this.data, px = i ? -1.95 : 1.95, lx = d[o] * px + d[o + 3], ly = d[o + 4] * px + d[o + 7], lz = d[o + 8] * px + d[o + 11]
       fx.wisp(x + lz * c - lx * s, z + ly, -(y + lz * s + lx * c))
