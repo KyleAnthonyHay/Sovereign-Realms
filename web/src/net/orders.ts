@@ -7,7 +7,8 @@ import type { Shape } from '../sim/command.ts'
 import { dev, type DevTool } from '../sim/dev.ts'
 import { World, type Building, type Unit } from '../sim/world.ts'
 
-export type Cmd =
+export type Cmd = Act & { t?: 0 | 1 }          // (t: the side it is given for, with the DEV tools' control of the foe)
+export type Act =
   // (s: the formation; l: each at his own speed; w: at a walk)
   | { c: 'move'; u: number[]; x: number; y: number; a?: 1; q?: 1; f?: number; s?: Shape; l?: 1; w?: 1 }
   | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1 }
@@ -16,10 +17,10 @@ export type Cmd =
   | { c: 'aim'; b: number; x?: number; y?: number; id?: number } | { c: 'corners' | 'unrally'; b: number } | { c: 'feed'; b: number; n: number }
   | { c: 'stop' | 'free' | 'dismiss'; u: number[] }
   | { c: 'stance'; u: number[]; s: Stance }
-  | { c: 'place'; k: BuildingKind; x: number; y: number; r: number; u: number[] }
-  | { c: 'claim'; i: number; u: number[] }
-  | { c: 'upgrade' | 'demolish'; b: number }
-  | { c: 'train'; b: number; k: UnitKind } | { c: 'untrain'; b: number; i: number }
+  | { c: 'place'; k: BuildingKind; x: number; y: number; r: number; u: number[]; q?: 1 }
+  | { c: 'claim'; i: number; u: number[]; q?: 1 }
+  | { c: 'upgrade' | 'demolish' | 'turn'; b: number } | { c: 'auto'; b: number; k?: UnitKind } | { c: 'repair'; u: number[] } | { c: 'door'; id: number }
+  | { c: 'train'; b: number; k: UnitKind; n?: number } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
   | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number; g?: 1 } | { c: 'jump'; id: number }
   | { c: 'follow'; id: number; u: number[]; s?: Shape } | { c: 'unfollow'; id: number }
@@ -28,7 +29,7 @@ export type Cmd =
   | { c: 'sail'; s: number[]; x: number; y: number; q?: 1 } | { c: 'cruise'; s: number[]; x: number; y: number; q?: 1 }
   | { c: 'halt'; s: number[] } | { c: 'broadside'; s: number[]; id: number }
   | { c: 'launch'; k: ShipKind } | { c: 'unlaunch'; i: number } | { c: 'mend' | 'scuttle'; s: number }
-  | { c: 'mount'; u: number[]; id: number } | { c: 'dismount'; u: number[] } | { c: 'ride'; id: number; s: 0 | 1 } | { c: 'pray'; id: number }
+  | { c: 'mount'; u: number[]; id: number } | { c: 'dismount'; u: number[] } | { c: 'ride'; id: number; s: 0 | 1 } | { c: 'pray'; id: number; at?: 1 }
   | { c: 'dev'; k: DevTool; u: number[] } | { c: 'yield' } | { c: 'away' }
 const num = (...v: unknown[]) => v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6)
 const STANCES: Stance[] = ['aggressive', 'defensive', 'hold']
@@ -37,8 +38,8 @@ export class Orders {
   private w: World
   /** hero -> the player who has him in hand */
   readonly hands = new Map<number, number>()
-  /** may the DEV tools be used (never in a room) */
-  dev = false
+  /** may the DEV tools be used: alone, or in a room set up for them (there by its host only, for both sides at once) */
+  dev = false; host = -1
   constructor(w: World) { this.w = w }
 
   private own(team: number, ids: unknown): Unit[] { if (!Array.isArray(ids)) return []; const out = new Set<Unit>(); for (const i of ids.slice(0, 500)) { const u = this.w.unit(i as number); if (u && u.team === team) out.add(u) } return [...out] }
@@ -46,9 +47,11 @@ export class Orders {
 
   apply(team: number, player: number, m: Cmd): void {
     const w = this.w
-    if (w.over >= 0) return
+    if (this.dev && this.host < 0 && (m.t === 0 || m.t === 1)) team = m.t
     // (a hero in someone's hand hears no orders)
     const us = 'u' in m ? this.own(team, m.u).filter((u) => m.c === 'free' || m.c === 'dismount' || (!u.ctrl && !u.rider && !u.under && !u.praying)) : []
+    // (what refused an order that a player's own browser had let pass)
+    const said = (r: unknown) => { if (typeof r === 'string') w.emit({ e: 'note', team, text: r, bad: true }) }
     const shape = ('s' in m && Number.isInteger(m.s) && (m.s as number) >= 0 && (m.s as number) <= 5 ? m.s : 0) as Shape
     switch (m.c) {
       case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined, shape, !m.l, !!m.w); break
@@ -56,7 +59,7 @@ export class Orders {
       // (Builders sent to a castle with hurt corners: their mending is paid for)
       case 'build': { const b = this.site(team, m.id); if (!b) break; if (us.some((u) => u.kind === 'builder') && w.cornerCost(b)) w.payCorners(b); w.build(us, m.id, !!m.q); break }
       case 'patrol': if (Array.isArray(m.p) && m.p.length && m.p.length <= 24 && m.p.every((p) => Array.isArray(p) && num(p[0], p[1]))) w.command.patrol(us, m.p.map((p) => [p[0], p[1]]), shape); break
-      case 'fell': if (Number.isInteger(m.i) && w.treeUp[m.i]) { const b = us.filter((u) => u.kind === 'builder'); if (!m.q) w.command.clear(b); for (const u of b) w.give(u, { t: 'fell', i: m.i }, !!m.q) } break
+      case 'fell': if (Number.isInteger(m.i) && w.works.thing(m.i)) { const b = us.filter((u) => u.kind === 'builder'); if (!m.q) w.command.clear(b); for (const u of b) w.give(u, { t: 'fell', i: m.i }, !!m.q) } break
       case 'form': w.command.formUp(us, shape); break
       case 'guard': { const t = w.mark(m.id); if (t && t.team === team) w.command.guard(us, m.id); break }
       case 'roam': w.command.roam(us); break
@@ -69,16 +72,21 @@ export class Orders {
       case 'dismiss': for (const u of us) if (u.kind !== 'king') w.hurt(u, 1e6, 1 - team, 0); break
       case 'free': for (const u of us) if (this.hands.get(u.id) === player) { u.ctrl = null; this.hands.delete(u.id) } break
       case 'stance': if (STANCES.includes(m.s)) for (const u of us) { u.stance = m.s; u.homeX = u.x; u.homeY = u.y } break
-      case 'place': if (num(m.x, m.y, m.r) && BUILDINGS[m.k]?.group) w.place(team, m.k, m.x, m.y, m.r, us); break
-      case 'claim': if (w.map.meta.mines[m.i]) w.claim(team, m.i, us); break
+      case 'place': if (num(m.x, m.y, m.r) && BUILDINGS[m.k]?.group) said(w.place(team, m.k, m.x, m.y, m.r, us, !!m.q)); break
+      case 'claim': if (w.map.meta.mines[m.i]) said(w.claim(team, m.i, us, !!m.q)); break
       case 'upgrade': { const b = this.site(team, m.b); if (b) w.upgrade(b); break }
       case 'demolish': { const b = this.site(team, m.b); if (b && b.kind !== 'castle') w.demolish(b); break }
-      case 'train': { const b = this.site(team, m.b); if (b && TROOPS[m.k]) w.train(b, m.k); break }
+      case 'turn': { const b = this.site(team, m.b); if (b) said(w.works.turn(b)); break }
+      case 'auto': { const b = this.site(team, m.b); if (b) w.works.setAuto(b, m.k && TROOPS[m.k] ? m.k : null); break }
+      case 'repair': w.works.repair(us); break
+      // (the door of either Temple, by the one he has in hand)
+      case 'door': { const u = w.unit(m.id); if (u?.ctrl && u.team === team && this.hands.get(u.id) === player) w.temples.touch(u); break }
+      case 'train': { const b = this.site(team, m.b); if (b && TROOPS[m.k] && BUILDINGS[b.kind].trains?.includes(m.k)) for (let i = Math.min(10, num(m.n) ? Math.max(1, m.n! | 0) : 1); i > 0; i--) if (w.train(b, m.k)) break; break }
       case 'untrain': { const b = this.site(team, m.b); if (b && num(m.i)) w.untrain(b, m.i | 0); break }
       case 'rally': { const b = this.site(team, m.b); if (b && num(m.x, m.y)) b.rally = { x: m.x, y: m.y }; break }
       case 'hero': {
         const u = w.unit(m.id), by = u && this.hands.get(u.id)
-        if (!u || u.team !== team || u.r.siege || (u.r.mount && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
+        if (!u || u.team !== team || (u.r.mount && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
         if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
         u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g }; break
@@ -100,8 +108,8 @@ export class Orders {
       case 'mount': { const t = w.unit(m.id); if (t?.r.mount && us.length) w.mounts.order(us, t); break }
       case 'dismount': for (const u of us) if (u.on && (!u.ctrl || this.hands.get(u.id) === player)) w.mounts.down(u); break
       case 'ride': { const u = w.unit(m.id); if (u?.ctrl && u.team === team && this.hands.get(u.id) === player) w.mounts.interact(u, !!m.s); break }
-      case 'pray': { const u = w.unit(m.id); if (u && u.team === team && !u.rider && !u.praying && (!u.ctrl || this.hands.get(u.id) === player)) { if (u.ctrl) { u.ctrl = null; this.hands.delete(u.id) } w.mounts.sendToPray(u) } break }
-      case 'dev': if (this.dev) dev(w, team, m.k, this.own(team, m.u)); break
+      case 'pray': { const u = w.unit(m.id); if (u && u.team === team && !u.rider && !u.praying && (!u.ctrl || this.hands.get(u.id) === player)) { const near = !!m.at && w.temples.byAltar(u); if (u.ctrl) { u.ctrl = null; this.hands.delete(u.id) } if (near) { w.stop([u]); w.mounts.begin(u) } else w.mounts.sendToPray(u) } break }
+      case 'dev': if (this.dev && (this.host < 0 || player === this.host)) dev(w, team, m.k, this.own(team, m.u), this.host >= 0); break
       case 'yield': w.yield(team); break
       case 'away': this.drop(player); break
     }
@@ -119,10 +127,11 @@ export function sum(w: World): number {
   let h = 2166136261
   const f = (x: number) => { F[0] = x; h = Math.imul(h ^ I[0], 16777619); h = Math.imul(h ^ I[1], 16777619) }
   f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); if (u.aside) f(u.aside.t); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
-  for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
+  for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); f(b.yaw); f(b.queue.length); f(b.auto ? 1 : 0); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
   w.command.sum(f)
   for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); for (const i of s.seats) f(i) }
   for (const a of w.mounts.altar) { f(a.wait); f(a.hero); f(a.deaths) }
+  for (const g of w.temples.gates) f(g.travel)
   for (const r of w.realms) { f(r.gold); f(r.food) }
   return h >>> 0
 }
