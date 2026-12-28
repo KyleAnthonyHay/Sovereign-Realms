@@ -8,7 +8,8 @@ import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
 import { BREAK, CLIPS, DRAWS, FIST, FRAMES, bakeRig, carries, sheathes, type Clip } from './rig.ts'
 import type { Lamps } from './lamps.ts'
 import { material } from './shade.ts'
-import { Rig, type Fig } from './figure.ts'
+import { CUT_HIT, CUT_T, Rig, type Fig } from './figure.ts'
+import { FALL, IDLE_LOOP } from './figbake.ts'
 import { GOLD, GOLD_FAR, UNITS, goldOf } from './gold.ts'
 import type { Steps } from './steps.ts'
 import { Trail } from './trail.ts'
@@ -92,7 +93,8 @@ void main(){
 const RIGS_MORE = ['U_CatTower']
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
 const RIGS: string[] = [...Object.values(KEYS), ...RIGS_MORE]
-const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8 }
+const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8, attack2: 9, attack3: 10 }
+const CUT_CLIP: Clip[] = ['attack', 'attack2', 'attack3'], CUTTERS = new Set<string>(['king', 'swordsman', 'spearman', 'builder'])
 const BK: [number, number, number] = [0, 0, 0]
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number
@@ -103,7 +105,9 @@ interface Look { clip: number; t: number; f: number; from: number; mix: number; 
   /** a blow that struck him holds him for a moment: seconds he is behind; into or out of the saddle: how far (s), of how long, from where, and on which side */
   owed: number; dur: number; ayaw: number; side: number; sx: number; sy: number; sz: number; syaw: number
   /** posed live (figure.ts); the AI's cuts: which, and when it began */
-  fig: Fig | null; of: Live | null; cut: number; was: number; began: number }
+  fig: Fig | null; of: Live | null; cut: number; was: number; began: number
+  /** when he last cut (the stance is held a while after); the seconds this change of movement takes */
+  swung: number; mt: number }
 /** the white of one who is struck: full for the first 40 % of its time, then eased away (VLKing.cpp, HitFlashHold) */
 export const flashOf = (t: number) => { if (t < 0.4) return 1; if (t >= 1) return 0; const s = (t - 0.4) / 0.6; return 1 - s * s * (3 - 2 * s) }
 /** seconds from the ground into the saddle, and down from it */
@@ -151,7 +155,7 @@ export class Troops {
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.scene = scene; this.shadow = shadow
     for (const n of RIGS) {
-      const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), rig = bakeRig(n, m), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
+      const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), kind = (Object.keys(KEYS) as (keyof typeof KEYS)[]).find((q) => KEYS[q] === n), rig = bakeRig(n, m, kind && kind !== 'catapult' ? { walk: TROOPS[kind].walk, run: TROOPS[kind].run, scale: kind === 'king' || kind === 'jonathan' ? 1.12 : 1 } : undefined), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
       if (carries(n)) this.arms.set(n, { data: rig.image.data as Float32Array, width: rig.image.width, fore: bone('ForeL') })
       let live: Live | null = null
       if (n === 'U_KingB' || n === 'U_Jonathan' || n === 'U_Spy') {
@@ -178,7 +182,7 @@ export class Troops {
 
   private clipOf(u: Unit, now: number, late = 0): [Clip, number] {
     const swing = u.swing < 0 ? -1 : Math.max(0, u.swing - late)
-    if (u.dead && !u.rider?.quiet) return ['dead', Math.min(1, (now - u.dead) / (u.kind === 'catapult' ? BREAK : 0.9))]
+    if (u.dead && !u.rider?.quiet) return ['dead', Math.min(1, (now - u.dead) / (u.kind === 'catapult' ? BREAK : FALL))]
     if (u.kind === 'catapult') {
       if (swing >= 0) return ['attack', Math.min(1, swing / 1.35)]
       if (u.cool > 0) return ['work', Math.min(1, 1 - u.cool / 4.8)]
@@ -186,12 +190,14 @@ export class Troops {
     }
     if (swing >= 0 && u.bow) { const DRAW = drawOf(u.kind), on = u.on ? 'rideAttack' : 'attack'; return u.bow === 5 ? [on, 0.52 + 0.48 * Math.min(1, swing / (u.kind === 'longbowman' ? 0.65 : 0.42))] : [on, swing < DRAW || !u.struck ? Math.min(1, swing / DRAW) * 0.64 : 0.64 + 0.36 * Math.min(1, (swing - DRAW) / 0.24)] }
     if (swing >= 0) { const every = u.ctrl ? (u.r.ranged ? u.r.hitAt + 0.3 : 0.62) : u.r.hitAt + 0.4, hit = u.ctrl ? (u.r.ranged ? u.r.hitAt * 0.7 : 0.28) : u.r.hitAt, at = u.r.ranged ? 0.64 : 0.52; return [u.on ? 'rideAttack' : 'attack', swing < hit ? (swing / hit) * at : at + ((swing - hit) / Math.max(0.05, every - hit)) * (1 - at)] }
-    if (u.on) return ['ride', -0.4 - Math.hypot(u.vx, u.vy) / 5]
+    if (u.on) return ['ride', -1 / IDLE_LOOP]
     if (u.praying) return ['pray', -0.25]
-    if (u.working) return ['work', -1 / 0.8]
+    if (u.working) return ['work', -1]            // (the hammer's three blows take a second)
     const v = Math.hypot(u.vx, u.vy)
-    if (v < 0.35) return ['idle', -1 / 3.2]
-    return v > u.r.walk * 1.18 ? ['run', -v / 3.5] : ['walk', -v / 2.15]        // (metres a pair of steps)
+    if (v < 0.35) return ['idle', -1 / IDLE_LOOP]
+    // (a pair of steps is 1.5 m at a pace of 4.2 m/s, longer by the root of a quicker pace, and by up to 35 % at a run: VLKing.cpp Animate)
+    const stride = 1.5 * (u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1) * Math.sqrt(u.r.walk / 4.2) * (1 + 0.35 * Math.min(1, Math.max(0, (v - u.r.walk) / Math.max(0.01, u.r.run - u.r.walk))))
+    return [v > (u.r.walk + u.r.run) * 0.5 ? 'run' : 'walk', -v / (2 * stride)]
   }
 
   /** his light in the dark: a torch from the belt into the left fist, or for the bowmen a lantern at the hip */
@@ -249,11 +255,25 @@ export class Troops {
       let l = this.looks.get(id)
       if (l && dt > 0) l.owed = now - u.hurtAt < 0.07 && !u.dead ? l.owed + dt : Math.max(0, l.owed - 0.5 * dt)
       const late = l ? l.owed : 0, step = dt <= 0 ? 0 : !late ? dt : now - u.hurtAt < 0.07 ? 0 : 1.5 * dt
-      const [clip, rate] = clipOverride ?? this.clipOf(u, now, late)
+      let [clip, rate] = clipOverride ?? this.clipOf(u, now, late)
+      const fresh = !l
+      if (!l) this.looks.set(id, (l = { clip: -1, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: 9, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y, draw: 0, armed: -99, owed: 0, dur: UPON, ayaw: yaw, side: 1, sx: x, sy: y, sz: z, syaw: yaw, fig: null, of: null, cut: 2, was: -1, began: -99, tw: 0, leg: -1, swung: -99, mt: 0.14 }))
       // the heroes and the Spy are posed joint by joint, but for what they do with both hands or lying down
       const F = this.figs.get(name), free = F && !u.dead && clip !== 'pray' && clip !== 'work' && !(u.bow && u.swing >= 0) && (l?.fig || F.free.length)
-      const ci = free ? 9 : CLIP_ID[clip]
-      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: 9, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y, draw: 0, armed: -99, owed: 0, dur: UPON, ayaw: yaw, side: 1, sx: x, sy: y, sz: z, syaw: yaw, fig: null, of: null, cut: 2, was: -1, began: -99, tw: 0, leg: -1 }))
+      // those who share the clips cut as the heroes do: the side slash, the diagonal cut, the rising cut, one after the other while the
+      // fight lasts, each landing when the blow does; the battle stance is held a second after the last (VLKing.cpp: Attack, GuardSeconds)
+      if (!free && !clipOverride && CUTTERS.has(u.kind) && !u.dead) {
+        if ((clip === 'attack' || clip === 'rideAttack') && u.swing >= 0) {
+          const h = u.ctrl ? u.hand : undefined, s = Math.max(0, u.swing - late)
+          if (l.was < 0 || u.swing < l.was) { l.cut = now - l.began < 2.6 ? (l.cut + 1) % 3 : 0; l.began = now }
+          if (h) l.cut = h.cut
+          const k = clip === 'rideAttack' ? 0 : u.kind === 'builder' && l.cut === 2 ? 3 : l.cut, at = CUT_T[k] * CUT_HIT[k], cut = h ? s : s < u.r.hitAt ? (s / u.r.hitAt) * at : at + s - u.r.hitAt
+          rate = Math.min(1, cut / CUT_T[k]); if (clip === 'attack') clip = CUT_CLIP[l.cut]
+          l.swung = now
+        } else if (clip === 'idle' && now - l.swung < 1) { clip = CUT_CLIP[l.cut]; rate = 1 }
+      }
+      const ci = free ? 99 : CLIP_ID[clip]
+      if (fresh) l.clip = ci
       // a bowman shooting as he walks: his trunk turns to the foe, his legs go on
       const v = u.dead || tilt || !u.r?.ranged || u.r.siege ? 0 : Math.hypot(u.vx, u.vy), shoots = u.swing >= 0 && v > 0.35 && clip === 'attack', want = shoots && !u.ctrl ? wrap(u.aimYaw - u.yaw) : 0
       l.tw += Math.max(-9 * dt, Math.min(9 * dt, want - l.tw)); yaw += l.tw
@@ -261,11 +281,12 @@ export class Troops {
       if (l.leg >= 0 && l.clip !== ci && !shoots && (clip === 'walk' || clip === 'run')) { l.from = l.f; l.mix = 0; l.t = l.leg; l.clip = ci }
       if (shoots || (Math.abs(l.tw) > 0.03 && v > 0.35)) {
         let to = wrap(Math.atan2(u.vy, u.vx) - yaw), way = 1; if (Math.abs(to) > 1.8) { to = wrap(to + Math.PI); way = -1 }
-        l.leg = ((((l.leg < 0 ? (l.clip === 1 || l.clip === 2 ? l.t : 0) : l.leg) + (way * dt * v) / 2.15) % 1) + 1) % 1
+        l.leg = ((((l.leg < 0 ? (l.clip === 1 || l.clip === 2 ? l.t : 0) : l.leg) + (way * dt * v) / (3 * Math.sqrt(u.r.walk / 4.2))) % 1) + 1) % 1
         const at = l.leg * FRAMES, i = Math.min(FRAMES - 1, Math.floor(at)); legs = (((CLIP_ID.walk * FRAMES + i) * 64 + Math.floor((at - i) * 63.9)) * 256) + Math.round(128 + to * 40)
       } else l.leg = -1
-      if (l.clip !== ci) { l.from = l.f; l.mix = 0; if (rate >= 0 || clip === 'idle') l.t = 0; l.clip = ci }
-      l.mix = Math.min(1, l.mix + dt / 0.14)
+      // (the stance is let down more slowly than it is taken up: 0.4 s against 0.14)
+      if (l.clip !== ci) { l.mt = (l.clip === 3 || l.clip >= 9) && l.clip !== 99 && rate < 0 ? 0.4 : 0.14; l.from = l.f; l.mix = 0; if (rate >= 0) l.t = 0; l.clip = ci }
+      l.mix = Math.min(1, l.mix + dt / l.mt)
       const t0 = l.t; if (rate >= 0) l.t = rate; else l.t = (l.t - rate * step) % 1
       const ff = rate >= 0 ? l.t * (FRAMES - 1) : l.t * FRAMES, i = Math.floor(ff), a = ci * FRAMES + (i % FRAMES), b = ci * FRAMES + (rate >= 0 ? Math.min(FRAMES - 1, i + 1) : (i + 1) % FRAMES)
       l.f = ff - i > 0.5 ? b : a
@@ -324,6 +345,7 @@ export class Troops {
     for (const u of world.units) {
       if (u.team !== ME.team && !u.dead && !world.sees(ME.team, u)) continue
       if (u.dead && u.team !== ME.team && !world.sight[ME.team][world.seeCell(u.x, u.y)]) continue
+      if (u.dead && u.kind !== 'catapult' && now - u.dead >= 2.4) continue
       let x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump + (u.rider ? this.lift(u) : 0)
       let dy = u.yaw - u.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
       const yaw = u.pyaw + dy * k
@@ -349,7 +371,8 @@ export class Troops {
         l.lx = x; l.ly = y; l.lz = z; l.syaw = turned
       }
       if (seat) tilt = (Math.round(2048 + seat.pitch * seated * 652) & 4095) * 4096 + (Math.round(2048 + seat.roll * seated * 652) & 4095)
-      const fade = u.dead ? Math.max(0, (now - u.dead - 2.4) / 0.6) : 0, flash = u.dead ? 0 : flashOf((now - u.hurtAt) / 0.16)
+      // (he lies a moment, goes into the ground at 0.6 m/s for the last 0.8 s, and is gone after 2.4 s: VLKing.cpp TickDeath, CorpseSeconds)
+      const fade = !u.dead ? 0 : u.kind === 'catapult' ? Math.max(0, (now - u.dead - 2.4) / 0.6) : (Math.max(0, now - u.dead - 1.6) * 0.6) / 1.3, flash = u.dead ? 0 : flashOf((now - u.hurtAt) / 0.16)
       let unseen = u.id === hidden
       if (!unseen && this.clear && u.team === ME.team && !u.dead) { const c = this.clear; unseen = Math.hypot(x - c.x, y - c.y) < c.r + (this.cleared.has(u.id) ? 0.3 : 0); if (unseen) this.cleared.add(u.id); else this.cleared.delete(u.id) }
       if (u.kind === 'horse' || u.kind === 'lion') continue
@@ -357,8 +380,8 @@ export class Troops {
       if (u.kind === 'catapult' && !u.dead) {
         // its one man (as the original's): he hauls the lever and winds the arm down at the crank, walks round behind, lifts and lays the stone
         const v = Math.hypot(u.vx, u.vy), f = u.cool > 0 ? 1 - u.cool / u.r.every : 1, c = Math.cos(yaw), s = Math.sin(yaw)
-        let bx = -2.05, by = 0, turn = 0, go: [Clip, number] = ['idle', -0.3]
-        if (v > 0.2) go = ['walk', -v / 2.15]
+        let bx = -2.05, by = 0, turn = 0, go: [Clip, number] = ['idle', -1 / IDLE_LOOP]
+        if (v > 0.2) go = ['walk', -v / 3]
         else if (u.cool > 0 && u.swing < 0) {
           if (f < 0.55) { bx = -1.35; by = 1.25; turn = -1.2; go = ['work', -1.1] }
           else if (f < 0.75) { const k = (f - 0.55) / 0.2; bx = -1.35 - 0.7 * k; by = 1.25 * (1 - k); turn = -2.08; go = ['walk', -0.9] }
@@ -408,7 +431,7 @@ export class Troops {
       if (walks) { const m = Math.min(1, step / off); e.a += da * m; e.l += dl * m }
       const want = walks && off > 0.2 ? Math.atan2(dl, da) : Math.atan2(T.look[at][1] - e.l, T.look[at][0] - e.a); e.yaw += Math.max(-8.7 * dt, Math.min(8.7 * dt, wrap(want - e.yaw)))
       const g = this.stand; g.team = b.team; g.id = id; big = T.crew
-      put(g, 'U_Builder', b.x + e.a * c - e.l * s, b.y + e.a * s + e.l * c, z, face + e.yaw, 0, 0, id, dead >= 0 ? ['dead', Math.min(1, dead / 0.9)] : walks ? ['walk', -T.walk / (2.15 * T.crew)] : cranks ? ['rideAttack', crankTurn(arm)] : busy ? ['work', -1.1] : ['idle', -0.3])
+      put(g, 'U_Builder', b.x + e.a * c - e.l * s, b.y + e.a * s + e.l * c, z, face + e.yaw, 0, 0, id, dead >= 0 ? ['dead', Math.min(1, dead / 0.9)] : walks ? ['walk', -T.walk / (3 * Math.sqrt(T.walk / 4.2) * T.crew)] : cranks ? ['rideAttack', crankTurn(arm)] : busy ? ['work', -1.1] : ['idle', -1 / IDLE_LOOP])
       big = 0
     }
     for (const b of houses(world)) if (b.kind === 'cattower' && b.done && b.known[ME.team] && b.hp > 0) engine(b, -1)

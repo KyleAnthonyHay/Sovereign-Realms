@@ -50,6 +50,10 @@ const SWINGS = [
   { at: [0, 0.26, 0.445, 0.63, 1], pose: ['', 'diagWind', 'diagHit', 'diagFollow', ''], ease: [0, 0, 1, 2, 0] },
   { at: [0, 0.26, 0.42, 0.58, 1], pose: ['', 'lowLeft', 'frontRise', 'highRight', ''], ease: [0, 0, 1, 2, 0] },
 ]
+// (the last: the Builder's hammer at his work, up-down-up, three blows in a second: VLKing.cpp Swings[3])
+SWINGS.push({ at: [0, 0.1, 0.19, 0.29, 0.43, 0.53, 0.64, 0.75, 1], pose: ['', 'lowLeft', 'frontRise', 'highRight', 'diagHit', 'lowLeft', 'frontRise', 'highRight', ''], ease: [0, 0, 1, 2, 1, 2, 1, 2, 0] })
+/** how long each lasts (s), and when its (first) blow lands */
+export const CUT_T = [CUTS[0].T, CUTS[1].T, CUTS[2].T, 1], CUT_HIT = [CUTS[0].hit, CUTS[1].hit, CUTS[2].hit, 0.19]
 function key(name: string, p: P) { guard(p); const k = KEYS[name]; if (k) for (let i = 0; i < k.length; i++) p[PLACE[i]] = k[i] }
 
 /** what one of them remembers from picture to picture */
@@ -57,8 +61,12 @@ export interface Fig {
   phase: number; gait: number; idle: number; air: number; rise: number; crouch: number; cv: number; left: boolean; fell: number; falling: boolean; guard: number; hold: number; speed: number
   /** the cut: which, seconds into it (-1: none), what was shown, and the pose the last one left off in */
   kind: number; swing: number; was: number; shown: P; carry: P; carried: boolean
+  /** how his pace changes (cm/s2); baked: the seconds after which his idling comes round again (0: lived) */
+  acc: number; loop: number
   /** the cloak: how far out, and its waves */
-  out: number; wave: number
+  /** each panel's hinge as it was, its way and how that changes, its pitch, roll and yaw and how fast they go (14 a panel); the clock of its
+   *  ripples; how far back the legs reach; the way he faced; the hair: two angles and their rates a lock, and the way the head faced */
+  cape: Float32Array; capeT: number; back: number; cyaw: number; hair: Float32Array; hyaw: number
   /** the Spy: his glass, the seconds he stands about, his hood */
   raise: number; still: number; hood: number[]; ax: number; pv: number; yaw: number
   wrist: Q; row: number; fresh: boolean
@@ -67,7 +75,7 @@ export interface Fig {
   /** where the blade is, in his own frame (metres): its middle and its tip; whether it leaves a trail */
   mid: V; tip: V; trail: boolean
 }
-const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, kind: 2, swing: -1, was: -1, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, out: 0.12, wave: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
+const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, acc: 0, loop: 0, kind: 2, swing: -1, was: -1, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, cape: new Float32Array(5 * 4 * 14), capeT: 0, back: -20, cyaw: 0, hair: new Float32Array(16), hyaw: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
 
 /** the way the blade and the glass point as modelled (ahead, right, up) */
 const BLADE = at(0.841, 0, 0.541).normalize(), GLASS = at(0.83867, -0.05693, 0.54166).normalize()
@@ -92,7 +100,12 @@ export class Rig {
   private cols: number[][] = []
   private elbow: [number, number]; private thigh: number; private shin: number; private hip: number
   private bow: { side: number; arm: number; fore: number; frame: Q } | null = null
+  private figQ = new THREE.Quaternion()
+  /** each panel of the cloak: how long it is and how far it hangs away from him as modelled (cm, degrees); the locks of hair */
+  private panel: { len: number; slope: number }[][] = []; private hairs: number[] = []
   readonly sword: boolean; readonly spy: boolean
+  /** King David himself (his run, his leap and his landing have more to them); what is swung (a sword, the Builder's hammer: -1 none); a scabbard; the spear */
+  private david: boolean; private weapon: number; private sheath: boolean; private spear: boolean; private blade: V
   constructor(name: string, model: Model) {
     const bones = model.bones!; this.n = bones.length
     bones.forEach((b, i) => (this.id[b.name] = i))
@@ -103,6 +116,17 @@ export class Rig {
     const I = this.id, y = (b: string) => this.piv[I[b]].y * 100
     this.elbow = model.elbow ?? [14, 33]; this.thigh = y('LegL') - y('ShinL'); this.shin = y('ShinL'); this.hip = y('LegL')
     this.sword = I.Sword !== undefined && I.Sheath !== undefined; this.spy = I.Spyglass !== undefined
+    this.weapon = I.Sword ?? I.Hammer ?? -1; if (this.weapon >= 0) this.parent[this.weapon] = I.HandR
+    this.sheath = I.Sheath !== undefined; this.spear = name === 'U_Spearman'; this.david = name === 'U_KingB'
+    this.panel = this.cols.map((col) => col.map((b, r) => {
+      const at_ = (k: number) => this.piv[k], n = col.length
+      let dx = -5, dz = -28
+      if (r + 1 < n) { dx = (at_(col[r + 1]).z - at_(b).z) * 100; dz = (at_(col[r + 1]).y - at_(b).y) * 100 } else if (r > 0) { dx = (at_(b).z - at_(col[r - 1]).z) * 115; dz = (at_(b).y - at_(col[r - 1]).y) * 115 }
+      return { len: Math.max(5, Math.hypot(dx, dz)), slope: Math.atan2(-dx, -dz) / D }
+    }))
+    for (const k of ['HairBack', 'HairTips', 'HairLeft', 'HairRight']) if (I[k] !== undefined) this.hairs.push(I[k])
+    this.blade = model.blade ? new THREE.Vector3(...model.blade).normalize() : BLADE.clone()
+    if (this.weapon >= 0) this.off[this.weapon].copy(this.piv[this.weapon]).sub(this.piv[I.HandR])
     if (I.Bow !== undefined) {
       const fore = this.parent[I.Bow], right = fore === I.ForeR, U = this.piv[I.BowStringU], L = this.piv[I.BowStringL], along = U.clone().sub(L).normalize(), string = U.clone().add(L).multiplyScalar(0.5).sub(this.piv[I.Bow])
       this.bow = { side: right ? -1 : 1, arm: right ? I.ArmR : I.ArmL, fore, frame: this.hold(new THREE.Quaternion(), along, string).invert() }
@@ -131,14 +155,13 @@ export class Rig {
     // the stance: up with a cut, held a second after it
     if (cut >= 0) f.hold = 1; else f.hold = Math.max(0, f.hold - dt)
     const stance = u.hand && u.ctrl ? u.hand.out && u.hand.guard > 0 : f.hold > 0
-    f.guard = to(f.guard, this.sword && stance ? 1 : 0, dt * (stance ? 1 / 0.14 : 2.5))
+    f.guard = to(f.guard, this.weapon >= 0 && stance ? 1 : 0, dt * (stance ? 1 / 0.14 : 2.5))
     // footfalls, read off the stride
     const lift = C(f.phase + 0.3), down = +(lift <= 0) | (+(lift >= 0) << 1)
     if (!falling && speed > 60 && dt > 0) { f.plant = down & ~f.down; if (f.speed > walk && (f.speed - speed) / dt > 1500 * (run / 760)) f.skid = true }
+    // (how he gathers pace or loses it, cm/s2: the battle's steps are coarser than the pictures, so it is taken over a moment)
+    if (dt > 0) f.acc += (clamp((speed - f.speed) / dt, -8000, 8000) - f.acc) * Math.min(1, dt * 12)
     f.down = down; f.speed = dt > 0 ? speed : f.speed
-    // the cloak streams back with his pace
-    const W = clamp(f.gait, 0, 1), R = clamp(f.gait - 1, 0, 1), out = up ? 0.35 : mix(0.12 + 0.23 * W + 0.5 * R, 0.55 - 0.5 * f.rise, f.air * 0.7) + 0.25 * f.crouch
-    f.out += (out - f.out) * Math.min(1, dt * 7); f.wave = (f.wave + dt * mix(2, Math.max(2, 2 * TAU * speed / stride), W)) % TAU
   }
 
   /** the whole pose of this moment into f's row. `cut`: seconds into his cut (-1: none), `kind` which; `draw` 0 in its scabbard .. 1 the sword out; `seated` 0..1, `side` whence he came to the saddle; `torch` 0..1 held up in the left fist */
@@ -147,15 +170,15 @@ export class Rig {
     if (cut < 0) f.swing = -1
     else { if (f.swing < 0 || cut < f.swing || kind !== f.kind) { f.carried = f.swing >= 0; if (f.carried) f.carry.set(f.shown); f.kind = kind } f.swing = cut }
     this.tick(f, u, dt, cut, ahead, right, scale)
-    const W = clamp(f.gait, 0, 1), R = clamp(f.gait - 1, 0, 1), idle = 1 - W, sw = S(f.phase), cw = C(f.phase), up = !!u.on, breath = up ? 0 : S(f.idle * 1.9), david = this.sword
-    const G = smooth(f.guard) * smooth(draw), carry = david ? smooth((draw - 0.6) / 0.4) : 0, rise = Math.max(f.rise, 0), fall = Math.max(-f.rise, 0), ss = Math.sqrt(u.r.walk / 4.2), air = f.air
+    const W = clamp(f.gait, 0, 1), R = clamp(f.gait - 1, 0, 1), idle = 1 - W, sw = S(f.phase), cw = C(f.phase), up = !!u.on, breath = up ? 0 : S(f.idle * 1.9), david = this.david
+    const G = smooth(f.guard) * smooth(draw), carry = this.weapon >= 0 ? smooth((draw - 0.6) / 0.4) : 0, rise = Math.max(f.rise, 0), fall = Math.max(-f.rise, 0), ss = Math.sqrt(u.r.walk / 4.2), air = f.air
     p.fill(0)
     // walking and running: the feet are placed along the way he goes, the pelvis rides lowest when they are furthest apart
     p[DROP] = W * (0.5 + 1.5 * R + (3.4 + 1.6 * R) * ss * ss * ss * sw * sw)
     const lc = C(f.phase + 0.3), reach = W * (23 + 7 * R) * ss, lift = W * (6 + 10 * R) * Math.sqrt(ss)
     let fl = reach * sw, fr = -reach * sw, zl = lc > 0 ? lift * lc ** 1.2 : 0, zr = lc < 0 ? lift * (-lc) ** 1.2 : 0
     p[PLEAN] = W * (2 + 4 * R); p[PTWIST] = sw * (5 + 3 * R) * W; p[CLEAN] = W * mix(5, 21, R) + breath * 0.8 * idle; p[CTWIST] = -sw * (6 + 6 * R) * W; p[CSIDE] = cw * 2 * W
-    p[HLEAN] = p[CLEAN] * 0.35 + breath * 0.5 * idle; p[HTWIST] = S(f.idle * 0.45) * 5 * idle
+    p[HLEAN] = p[CLEAN] * 0.35 + breath * 0.5 * idle; p[HTWIST] = S(f.idle * (f.loop ? TAU / f.loop : 0.45)) * 5 * idle
     const swing = W * (22 + 14 * R), back = W * R * 14, pump = W * (6 + 10 * R), fold = W * mix(28, 92, R)
     p[LP] = -sw * swing - back; p[RP] = sw * swing - back; p[LOUT] = p[ROUT] = 2 + breath * 1.2 * idle + 5 * W * R; p[LIN] = p[RIN] = 8 * W * R; p[LEL] = idle * 16 + fold - pump * sw; p[REL] = idle * 22 + fold + pump * sw
     p[RP] = mix(p[RP], -8 + sw * swing * 0.6 - W * R * 10, carry); p[REL] = mix(p[REL], 10 + W * (8 + 40 * R), carry); p[ROUT] = mix(p[ROUT], 4, carry); p[RIN] = mix(p[RIN], 0, carry)
@@ -163,7 +186,7 @@ export class Rig {
     if (david && R > 0) {
       const run = R * (1 - air), heel = run * lc * lc, drive = S(f.phase - 0.26), lag = S(f.phase - 0.52), hz = heel * (7 - 5 * Math.sign(lc) * sw)
       if (lc > 0) { zl += hz; fl -= 6 * heel } else { zr += hz; fr -= 6 * heel }
-      p[PSIDE] -= 3 * run * cw; p[CSIDE] += 2 * run * cw; p[CTWIST] -= run * (16 * drive - 12 * sw); p[HTWIST] += 3 * drive * run; p[CLEAN] += run * 2 * S(2 * f.phase - 0.4)
+      p[PSIDE] -= 3 * run * cw; p[CSIDE] += 2 * run * cw; p[CTWIST] -= run * (16 * drive - 12 * sw); p[HTWIST] += 3 * drive * run; p[CLEAN] += run * (2 * S(2 * f.phase - 0.4) + 4 * clamp(f.acc / 2700, -1, 1))
       const pu = (42 * drive - 36 * sw) * run, be = (20 * lag - 16 * sw) * run
       p[LP] -= pu; p[RP] += pu * (1 - carry); p[LEL] -= be; p[REL] += be * (1 - carry)
     }
@@ -189,17 +212,18 @@ export class Rig {
     // the cut: hips first, the chest after them, then the arm
     let sway = 0; f.trail = false
     if (f.swing >= 0) {
-      const now = SWINGS[f.kind], T = clamp(f.swing / CUTS[f.kind].T, 0, 1), last = now.at.length - 1
+      const now = SWINGS[f.kind], T = clamp(f.swing / CUT_T[f.kind], 0, 1), last = now.at.length - 1
       let k = 0; while (k < last - 1 && T >= now.at[k + 1]) k++
       const e = now.ease[k + 1]; let a = clamp((T - now.at[k]) / (now.at[k + 1] - now.at[k]), 0, 1)
       a = e === 1 ? a ** 1.8 : e === 2 ? 1 - (1 - a) ** 1.8 : e === 3 ? a : smooth(a)
       A.set(p); B.set(p); key(now.pose[k], A); key(now.pose[k + 1], B)
-      for (let c = 0; c < N; c++) f.shown[c] = mix(A[c], B[c], a + (c === SHIFT || c === PTWIST ? 0.72 : c === CTWIST || c === CLEAN ? 0.43 : c === HTWIST || c === LEL ? -0.36 : 0) * a * (1 - a))
+      // (David's hips begin the arc, his chest follows, then the arm)
+      for (let c = 0; c < N; c++) f.shown[c] = mix(A[c], B[c], a + (!david ? 0 : c === SHIFT || c === PTWIST ? 0.72 : c === CTWIST || c === CLEAN ? 0.43 : c === HTWIST || c === LEL ? -0.36 : 0) * a * (1 - a))
       v1.set(A[BX], A[BX + 1], A[BX + 2]).normalize(); v2.set(B[BX], B[BX + 1], B[BX + 2]).normalize()
       const an = Math.acos(clamp(v1.dot(v2), -1, 1)); if (an < 0.02 || an > 3.1) v1.lerp(v2, a).normalize(); else v1.multiplyScalar(S((1 - a) * an) / S(an)).addScaledVector(v2, S(a * an) / S(an))
       f.shown[BX] = v1.x; f.shown[BX + 1] = v1.y; f.shown[BX + 2] = v1.z
-      if (!up) {
-        const hit = CUTS[f.kind].hit, load = smooth(T / 0.21) * (1 - smooth((T - 0.21) / (hit - 0.21))), drive = smooth((T - 0.25) / (hit - 0.25)) * (1 - smooth((T - hit) / 0.32)), s = f.shown
+      if (david && !up) {
+        const hit = CUT_HIT[f.kind], load = smooth(T / 0.21) * (1 - smooth((T - 0.21) / (hit - 0.21))), drive = smooth((T - 0.25) / (hit - 0.25)) * (1 - smooth((T - hit) / 0.32)), s = f.shown
         s[SHIFT] += (4 * drive - 2 * load) * (1 - W); s[DROP] += 3 * load + 2 * drive; s[CLEAN] += 4 * drive - 2 * load; s[CTWIST] += (f.kind === 2 ? -1 : 1) * (6 * load - 5 * drive)
       }
       const into = smooth(f.swing / 0.07)
@@ -213,7 +237,7 @@ export class Rig {
       p[DROP] += 15 * c; p[PLEAN] += 6 * c; p[CLEAN] += 15 * c; p[HLEAN] += 3 * c; p[LP] -= 12 * c * free; p[LOUT] += 10 * c * free; p[LEL] += 22 * c * free; p[RP] -= 12 * c * free; p[ROUT] += 10 * c * free; p[REL] += 22 * c * free
     }
     // drawing, the chest turns the sword's shoulder towards the hip
-    if (david) { const go = smooth((draw - 0.42) / 0.48), re = Math.min(smooth((draw - 0.05) / 0.33), 1 - smooth((draw - 0.82) / 0.18)) * (1 - go); p[CTWIST] -= 24 * re; p[CLEAN] += 5 * re }
+    if (this.sheath) { const go = smooth((draw - 0.42) / 0.48), re = Math.min(smooth((draw - 0.05) / 0.33), 1 - smooth((draw - 0.82) / 0.18)) * (1 - go); p[CTWIST] -= 24 * re; p[CLEAN] += 5 * re }
 
     // ---------------------------------------------------------------- the bones
     const q = this.q, w = this.w, rel = this.rel, I = this.id, vault = seated > 0 && seated < 1 ? S(Math.PI * seated) : 0
@@ -221,7 +245,7 @@ export class Rig {
     if (seated > 0) {
       p[PTWIST] *= 1 - seated; p[PSIDE] *= 1 - seated; p[PLEAN] *= 1 - seated
       if (f.swing < 0 && draw < 0.5) {
-        const reins = david ? seated * (1 - draw) : 0
+        const reins = this.sheath ? seated * (1 - draw) : 0
         for (const c of [LP, RP]) p[c] = mix(p[c], mix(23, 39, reins), seated) + 33 * vault
         for (const c of [LEL, REL]) p[c] = mix(p[c], mix(46, 69, reins), seated)
         for (const c of [LIN, RIN]) p[c] = mix(p[c], 29, reins)
@@ -229,8 +253,17 @@ export class Rig {
         p[CTWIST] = mix(p[CTWIST], 0, seated) - 18 * side * vault; p[CSIDE] = mix(p[CSIDE], 0, seated) + 12 * side * vault; p[CLEAN] = mix(p[CLEAN], 8, seated) + 21 * vault
       }
     }
+    // the spear: the shield braced before him, the shaft upright; a thrust levels it first, then the elbow goes out (VLKing.cpp, bSpear)
+    let level = 0
+    if (this.spear) {
+      let drive = 0
+      if (f.swing >= 0) { const T = f.swing / CUT_T[f.kind], hit = CUT_HIT[f.kind]; level = smooth(T / 0.29) * (1 - smooth((T - 0.66) / 0.34)); drive = smooth((T - 0.19) / (hit - 0.19)) * (1 - smooth((T - hit) / 0.38)) }
+      p[CTWIST] = -8 * drive; p[CLEAN] = 6 * drive; p[CSIDE] = p[HTWIST] = p[HLEAN] = 0
+      p[LP] = 3; p[LEL] = this.elbow[0] - 3; p[LIN] = p[LOUT] = 0
+      p[RP] = 5 + 4 * W * sw - 14 * level + 84 * drive; p[RIN] = 0; p[ROUT] = 9 + 6 * seated; p[REL] = 90 - p[RP]
+    }
     const tilt = p[TILT] * air, drop = p[DROP] * (1 - air) * (1 - seated), shift = p[SHIFT] * (1 - air) * (1 - seated)
-    const root = rot(t2, -tilt, 0, 0), rx = shift - this.hip * S(tilt * D), rz = -drop + this.hip * (1 - C(tilt * D))        // (tipped about the hips)
+    const root = rot(this.figQ, -tilt, 0, 0), rx = shift - this.hip * S(tilt * D), rz = -drop + this.hip * (1 - C(tilt * D))        // (tipped about the hips)
     const pelvis = rot(rel[I.Body], -p[PLEAN], p[PTWIST], p[PSIDE]), chest = rot(rel[I.Chest], -p[CLEAN], p[CTWIST], p[CSIDE]), head = rot(rel[I.Head], -p[HLEAN], p[HTWIST], 0)
     head.premultiply(t3.copy(chest).invert()); chest.premultiply(t3.copy(pelvis).invert())
     rot(rel[I.ArmL], p[LP], p[LIN], p[LOUT]); rot(rel[I.ForeL], p[LEL] - this.elbow[0], 0, 0); rot(rel[I.ArmR], p[RP], -p[RIN], -p[ROUT]); if (torch > 0) { rel[I.ArmL].slerp(TORCH_ARM, torch); rel[I.ForeL].slerp(TORCH_FORE, torch) } rot(rel[I.ForeR], p[REL] - this.elbow[1], 0, 0)
@@ -242,14 +275,12 @@ export class Rig {
       if (seated > 0) { const over = side === o; roll = mix(roll, o * 52, seated) + o * vault * (over ? 47 : 10); pitch = mix(pitch, 40, seated) + vault * (over ? -42 : 32); knee = mix(knee, 57, seated) + vault * (over ? 22 : 45) }
       rel[L].setFromAxisAngle(AZ, roll * D).multiply(t1.setFromAxisAngle(AX, -pitch * D)); rel[K].setFromAxisAngle(AX, knee * D)
     }
-    // the cloak
-    const amp = 0.03 + 0.03 * W + 0.07 * R
-    if (I.Cape !== undefined) rel[I.Cape].setFromAxisAngle(AX, f.out * 0.5)
-    for (let c = 0; c < this.cols.length; c++) for (let r = 0; r < this.cols[c].length; r++) rel[this.cols[c][r]].setFromAxisAngle(AX, f.out * 0.2 + amp * S(f.wave - r * 0.85 + c * 0.5) * (0.4 + 0.3 * r)).multiply(t1.setFromAxisAngle(AZ, amp * 0.35 * S(f.wave + c)))
+    this.locks(f, u, dt, ahead * 100, right * 100, yaw, p[CTWIST] + p[HTWIST])
     if (this.spy) this.hood(f, u, dt, ahead * 100, right * 100, yaw)
 
     const solve = (b: number) => { const a = this.parent[b]; if (a < 0) { q[b].copy(root).multiply(rel[b]); w[b].copy(this.off[b]).applyQuaternion(root); w[b].z += rx / 100; w[b].y += rz / 100 } else { q[b].copy(q[a]).multiply(rel[b]); w[b].copy(this.off[b]).applyQuaternion(q[a]).add(w[a]) } }
     for (let b = 0; b < this.n; b++) if (b !== I.Sword) solve(b)
+    this.cloak(f, u, dt, ahead * 100, right * 100, yaw, rx, p[CLEAN] + tilt, p[CTWIST])
     const B0 = this.bow
     if (B0) {
       // the bow is one with the fist: upright before his hip, leaning a little forward, its string towards his body
@@ -260,7 +291,7 @@ export class Rig {
       rel[B0.fore].copy(q[B0.arm]).invert().multiply(t2); for (let b = B0.fore; b < this.n; b++) if (this.under(b, B0.fore)) solve(b)
     }
     if (this.spy) this.look(f, u, dt)
-    if (I.Sword !== undefined) { this.wrist(f, dt, draw); solve(I.HandR); solve(I.Sword); v1.copy(BLADE).applyQuaternion(q[I.Sword]); f.mid.copy(w[I.Sword]).addScaledVector(v1, 0.29); f.tip.copy(w[I.Sword]).addScaledVector(v1, 0.69) }
+    if (this.weapon >= 0) { const K = this.weapon; this.wrist(f, dt, draw, level); solve(I.HandR); solve(K); v1.copy(this.blade).applyQuaternion(q[K]); f.mid.copy(w[K]).addScaledVector(v1, 0.29); f.tip.copy(w[K]).addScaledVector(v1, 0.69) }
     f.fresh = false
     const hide = I.Arrow ?? -1, o0 = f.row * W0 * 4
     for (let b = 0; b < this.n; b++) {
@@ -270,14 +301,97 @@ export class Rig {
       data[o + 8] = 2 * (xz - wy) * k; data[o + 9] = 2 * (yz + wx) * k; data[o + 10] = (1 - 2 * (xx + yy)) * k; data[o + 11] = t.z
     }
   }
+  /** the cloak, panel by panel (VLKing.cpp UpdateCape): each hangs from the one above and wants to lie where his pace streams it, his
+   *  starts and stops throw it and a fall lifts it, with a ripple running down and across; a spring takes it there. It may not pass
+   *  into his back, nor behind his legs, nor into the ground. Lengths in cm, angles in degrees; ahead, right: his way (cm/s) */
+  private cloak(f: Fig, u: Unit, dt: number, ahead: number, right: number, yaw: number, shift: number, lean: number, twist: number) {
+    const cols = this.cols, nc = cols.length; if (!nc) return
+    const q = this.q, w = this.w, I = this.id, c0 = f.cape, mantle = this.spear, go = dt > 1e-5 && !f.fresh
+    let turn = 0; if (go) { turn = yaw - f.cyaw; turn = Math.atan2(S(turn), C(turn)) / dt }          // (to his left, a second)
+    f.cyaw = yaw
+    if (go) {
+      f.capeT += dt
+      // (the rearmost knee or heel: a heel kicked up pushes the cloth out at once, it comes back in more slowly)
+      let kb = 1000
+      for (const K of [I.ShinL, I.ShinR]) { const kx = w[K].z * 100 - shift; v1.set(0, -this.shin / 100, -0.09).applyQuaternion(q[K]); kb = Math.min(kb, kx - 8, kx + v1.z * 100) }
+      const lower = Math.min(-14, kb - 5); f.back = lower < f.back ? lower : Math.min(lower, f.back + 90 * dt)
+    }
+    const vz = u.on ? 0 : u.vz * 100, share = clamp(Math.hypot(ahead, right, vz) / (u.r.run * 100), 0, 1.2), T = f.capeT, L = f.loop
+    // (baked into a clip the ripples must come round with it)
+    const wq = (x: number) => (L ? (Math.max(1, Math.round((x * L) / TAU)) * TAU) / L : x), w9 = wq(9), w7 = wq(7), w1 = L && L < 3 ? 0 : wq(1.3)
+    const va = go ? 1 - Math.exp(-dt * 18) : 0, aa = go ? 1 - Math.exp(-dt * 10) : 0, ct = C(twist * D), st = S(twist * D)
+    for (let c = 0; c < nc; c++) {
+      let above = twist
+      const rows = cols[c].length
+      for (let r = 0; r < rows; r++) {
+        const b = cols[c][r], a = this.parent[b], o = (c * 4 + r) * 14, N = this.panel[c][r]
+        w[b].copy(this.off[b]).applyQuaternion(q[a]).add(w[a])
+        const hx = w[b].z * 100, hy = -w[b].x * 100, hz = w[b].y * 100
+        if (go) {
+          const deep = (r + 1) / rows
+          // the hinge's way through the world: his own, its way within him, and what a turn gives it
+          const Vx = ahead + (hx - c0[o]) / dt + turn * hy, Vy = right + (hy - c0[o + 1]) / dt - turn * hx, Vz = vz + (hz - c0[o + 2]) / dt
+          const wx = c0[o + 3], wy = c0[o + 4]
+          c0[o + 3] += (Vx - wx) * va; c0[o + 4] += (Vy - wy) * va; c0[o + 5] += (Vz - c0[o + 5]) * va
+          c0[o + 6] += ((c0[o + 3] - wx) / dt - c0[o + 6]) * aa; c0[o + 7] += ((c0[o + 4] - wy) / dt - c0[o + 7]) * aa
+          const Vf = c0[o + 3], Vr = c0[o + 4], Vu = c0[o + 5], Af = clamp(c0[o + 6], -3000, 3000), Ar = clamp(c0[o + 7], -3000, 3000)
+          let wp = 0.04 * Vf * (0.55 + 0.45 * deep) + 0.007 * Af * deep + (Vu < 0 ? -0.03 * Vu : -0.012 * Vu) * deep + 4.5 * share * S(T * w9 - r * 1.1 + c * 0.9) * (0.4 + 0.6 * deep) + (w1 ? 1.2 * S(T * w1 + c * 0.7 - r * 0.5) * deep : 0)
+          let wr = (0.035 * Vr + 0.004 * Ar) * deep + 0.4 * 4.5 * share * S(T * w7 - r * 0.9 + c * 1.7) * deep
+          wp = 60 * Math.tanh(wp / 60); wr = clamp(wr, -25, 25)
+          // (it is one cloth: drawn towards its neighbours)
+          wp += 0.3 * (0.5 * ((c > 0 ? c0[o - 56 + 8] : c0[o + 8]) + (c + 1 < nc ? c0[o + 56 + 8] : c0[o + 8])) - c0[o + 8])
+          if (mantle) { wp = lean + wp * 0.28; wr *= 0.33 }          // (the short mantle follows the chest)
+          const k = mix(13, 8, deep)
+          for (let left = Math.min(dt, 0.25); left > 0;) {
+            const h = Math.min(left, 1 / 90); left -= h
+            c0[o + 9] += (k * k * (wp - c0[o + 8]) - 0.84 * k * c0[o + 9]) * h; c0[o + 8] += c0[o + 9] * h
+            c0[o + 11] += (k * k * (wr - c0[o + 10]) - 0.84 * k * c0[o + 11]) * h; c0[o + 10] += c0[o + 11] * h
+          }
+          let dy = above - c0[o + 12]; dy -= 360 * Math.round(dy / 360); c0[o + 12] += dy * (1 - Math.exp(-dt * mix(25.6, 16, deep)))
+        } else if (f.fresh) { c0.fill(0, o + 3, o + 12); c0[o + 12] = above }
+        {
+          // (measured the way the chest faces: when he twists, the cloth's edges come round with his shoulders)
+          const Hx = hx * ct + hy * st - shift, Hz = hz - 3, back = !mantle && r * 2 >= rows ? f.back : -17
+          let least = Math.min(Math.asin(clamp((Hx - back) / N.len, -1, 1)) / D - N.slope, 50)
+          if (Hz < N.len) least = Math.max(least, Math.acos(clamp(Hz / N.len, 0, 1)) / D - N.slope)
+          least = Math.min(least, 85)
+          if (c0[o + 8] < least) { c0[o + 8] = least; c0[o + 9] = Math.max(c0[o + 9], 0) }
+          c0[o + 8] = Math.min(c0[o + 8], 88)
+        }
+        rot(q[b], 0, c0[o + 12], 0).multiply(rot(t3, 0, 0, c0[o + 10])).multiply(rot(t3, -c0[o + 8], 0, 0))
+        c0[o] = hx; c0[o + 1] = hy; c0[o + 2] = hz; above = c0[o + 12]
+      }
+    }
+  }
+  /** her hair (VLKing.cpp UpdateHair): the breeze and her own way through it, in the head's frame; a turn pulls the ends sideways, a run lifts them back */
+  private locks(f: Fig, u: Unit, dt: number, ahead: number, right: number, yaw: number, twist: number) {
+    const H = this.hairs; if (!H.length) return
+    const h = f.hair, face = yaw - twist * D, reset = f.fresh || dt <= 1e-5 || dt > 0.2
+    let turn = 0; if (!reset) { turn = face - f.hyaw; turn = clamp(-Math.atan2(S(turn), C(turn)) / D / dt, -220, 220) }
+    f.hyaw = face
+    if (dt <= 1e-5 && !f.fresh) { for (let i = 0; i < H.length; i++) rot(this.rel[H[i]], -h[i * 4], 0, h[i * 4 + 1]); return }
+    const T = f.capeT, L = f.loop, wq = (x: number) => (L ? (Math.round((x * L) / TAU) * TAU) / L : x), gust = 1 + 0.35 * S(T * wq(1.73)) + 0.17 * S(T * wq(3.41)), w7 = L ? Math.max(wq(7), TAU / L) : 7
+    // (the island's breeze, VLAmbience: -90, 60 cm/s on the map)
+    const cf = C(face), sf = S(face), tw = twist * D, wx = -90 * gust, wy = 60 * gust
+    const fx = wx * cf + wy * sf - (ahead * C(tw) + right * S(tw)), fy = wx * sf - wy * cf - (right * C(tw) - ahead * S(tw)), fz = -(u.on ? 0 : u.vz * 100), strength = Math.min(Math.hypot(fx, fy, fz) / 300, 1)
+    for (let i = 0; i < H.length; i++) {
+      const tips = i === 1, ripple = strength * S(T * w7 - i * 1.9), weight = tips ? 0.54 : i === 0 ? 1 : i === 2 ? 0.74 : 0.48, o = i * 4
+      const tx = weight * clamp(-0.054 * fx + 0.024 * fz + 2.8 * ripple, -1.5, 31), ty = weight * clamp(-0.056 * fy - 0.05 * turn + 3.8 * ripple, -13, 13), k = tips ? 9 : i === 0 ? 13 : 15
+      if (reset) { h[o] = tx; h[o + 1] = ty; h[o + 2] = h[o + 3] = 0 }
+      else for (let left = dt; left > 0;) { const e = Math.min(left, 1 / 90); left -= e; h[o + 2] += ((tx - h[o]) * k - h[o + 2] * 1.35) * (k * e); h[o + 3] += ((ty - h[o + 1]) * k - h[o + 3] * 1.35) * (k * e); h[o] += h[o + 2] * e; h[o + 1] += h[o + 3] * e }
+      rot(this.rel[H[i]], -h[o], 0, h[o + 1])
+    }
+  }
   private under(b: number, a: number) { while (b >= 0) { if (b === a) return true; b = this.parent[b] } return false }
 
   /** the sword is one with the fist: the forearm turns as far as it takes, the wrist bends as far as a wrist bends */
-  private wrist(f: Fig, dt: number, draw: number) {
+  private wrist(f: Fig, dt: number, draw: number, level: number) {
+    // (the spear's grip turns in the palm from upright to level: a sword's wrist would tip its long butt through the ground)
+    if (this.spear) { this.rel[this.id.HandR].copy(this.q[this.id.ForeR]).invert().multiply(this.figQ).multiply(rot(t2, -90 * level, 0, 0)); return }
     const I = this.id, axis = v5.copy(this.off[I.HandR]).normalize(), want = at(p[BX], p[BX + 1], p[BX + 2], v1).normalize().applyQuaternion(this.q[I.Chest]).applyQuaternion(t1.copy(this.q[I.ForeR]).invert())
-    if (draw <= 0) t2.identity()
+    if (this.sheath && draw <= 0 && f.swing < 0) t2.identity()          // (the empty fist rests in the forearm's frame)
     else {
-      const b0 = v2.copy(BLADE).addScaledVector(axis, -BLADE.dot(axis)).normalize(), b1 = v3.copy(want).addScaledVector(axis, -want.dot(axis)); if (b1.lengthSq() < 1e-4) b1.copy(b0); else b1.normalize()
+      const b0 = v2.copy(this.blade).addScaledVector(axis, -this.blade.dot(axis)).normalize(), b1 = v3.copy(want).addScaledVector(axis, -want.dot(axis)); if (b1.lengthSq() < 1e-4) b1.copy(b0); else b1.normalize()
       const turn = Math.atan2(v4.crossVectors(b0, b1).dot(axis), b0.dot(b1)), bend = clamp(Math.asin(clamp(want.dot(axis), -1, 1)), -25 * D, 50 * D)
       t2.setFromAxisAngle(axis, turn); t3.setFromUnitVectors(b1, v4.copy(b1).multiplyScalar(C(bend)).addScaledVector(axis, S(bend)).normalize()); t2.premultiply(t3)
     }

@@ -5,7 +5,7 @@ import { Cloth } from './cloth.ts'
 
 export interface Lod { v: number; i: number; o: number; wide: boolean; hd?: number }
 export interface Bone { name: string; parent: number; pivot: [number, number, number] }
-export interface Model { step: number; lo: number[]; hi: number[]; lods: Lod[]; hd?: number; far?: number[]; lights?: number[][]; bones?: Bone[]; height?: number; own?: Uint8Array; elbow?: [number, number] }
+export interface Model { step: number; lo: number[]; hi: number[]; lods: Lod[]; hd?: number; far?: number[]; lights?: number[][]; bones?: Bone[]; height?: number; own?: Uint8Array; elbow?: [number, number]; blade?: [number, number, number] }
 
 export const UNPACK = /* glsl */ `
 attribute uvec4 aV;
