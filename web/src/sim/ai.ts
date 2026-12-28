@@ -160,7 +160,7 @@ export class Commander {
       // (those who have come to a stand go on; the head waits for the tail)
       const g = this.goal, idle = us.filter((u) => u.order.t === 'idle' && !w.unit(u.target) && !w.building(u.target))
       const tail = us.filter((u) => hyp(u.x - cx, u.y - cy) > 45).length
-      if (idle.length && (idle.length > us.length * 0.5 || !tail)) w.attack(idle.filter((u) => hyp(u.x - g.cx, u.y - g.cy) < 30), g.id), w.move(idle.filter((u) => hyp(u.x - g.cx, u.y - g.cy) >= 30), g.hx, g.hy, true)
+      if (idle.length && (idle.length > us.length * 0.5 || !tail)) w.attack(idle.filter((u) => hyp(u.x - g.cx, u.y - g.cy) < 30), g.id, false, 0, false, { auto: true }), w.move(idle.filter((u) => hyp(u.x - g.cx, u.y - g.cy) >= 30), g.hx, g.hy, true)
       return
     }
     if (w.time < this.nextWave || near.length) { this.sendRaid(rest, near.length > 0); return }

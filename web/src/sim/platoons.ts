@@ -22,6 +22,8 @@ export class Platoons {
   /** heroes whose player has told his platoon to stay: side * 2 + 1 for Jonathan */
   private held = new Set<number>()
   private bonds = new Map<number, Bond>()
+  /** those the player sent somewhere himself: the played hero does not call them back until they follow again */
+  private away = new Set<number>()
   constructor(w: World) { this.w = w; const make = () => Array.from({ length: PLATOONS + 1 }, (): Platoon => ({ leader: 0, shape: 0, stance: 'aggressive', together: true, had: 0 })); this.of = [make(), make()] }
 
   private hero(u: Unit) { return u.kind === 'king' || u.kind === 'jonathan' }
@@ -68,7 +70,7 @@ export class Platoons {
     const l = this.members(u.team, n), h = this.heroIn(l)
     if (h && h !== u) return false
     this.of[u.team][n].leader = u.id
-    const us = l.filter((m) => m !== u && w.command.following(m) !== u.id && !m.rider && !m.under && !m.ctrl && !m.praying && !m.working && m.order.t !== 'build' && m.order.t !== 'fell' && !this.bonds.get(m.id)?.apart && m.kind !== 'king' && !w.unit(m.target) && m.order.t !== 'attack')
+    const us = l.filter((m) => m !== u && w.command.following(m) !== u.id && !m.rider && !m.under && !m.ctrl && !m.praying && !m.working && m.order.t !== 'build' && m.order.t !== 'fell' && !this.away.has(m.id) && m.kind !== 'king' && !w.unit(m.target) && m.order.t !== 'attack')
     if (us.length) w.command.follow(us, u.id, this.of[u.team][n].shape)
     return true
   }
@@ -92,7 +94,7 @@ export class Platoons {
     if (!on) { this.held.add(key); w.command.unfollow(h.id); return }
     this.held.delete(key)
     if (!us.length) us = this.theirs(h)
-    for (const u of us) { const b = this.bonds.get(u.id); if (b) b.apart = false }
+    for (const u of us) this.away.delete(u.id)
     us = us.filter((u) => u.kind !== 'king' && u !== h && !u.rider && !u.under && !u.praying)
     if (us.length) w.command.follow(us, h.id, h.platoon ? this.of[h.team][h.platoon].shape : this.shapeOf(us))
   }
@@ -103,9 +105,10 @@ export class Platoons {
     return []
   }
   /** an order of the player's own: some of a platoon sent away are apart on purpose, the whole of it is together again */
-  ordered(us: Unit[]) {
+  ordered(us: Unit[], follows = false) {
     const s = new Set(us)
     for (const u of us) {
+      if (follows) this.away.delete(u.id); else this.away.add(u.id)
       const b = u.platoon ? this.bonds.get(u.id) : null
       if (b) { b.apart = !this.members(u.team, u.platoon).every((m) => s.has(m) || m.ctrl !== null); b.sent = false }
     }
@@ -140,10 +143,11 @@ export class Platoons {
       if (w.tick % 10 === 2) this.keep(l, P, n)
     }
     if (w.tick % 200 === 2) for (const id of this.bonds.keys()) if (!w.unit(id)) this.bonds.delete(id)
+    if (w.tick % 200 === 2) for (const id of this.away) if (!w.unit(id)) this.away.delete(id)
   }
   /** which heroes' last platoon this was */
   private lost(t: number, n: number) { for (const u of this.w.units) if (u.dead && u.platoon === n && u.team === t && this.hero(u) && this.w.time - u.dead < 1) this.fell[t][u.kind === 'jonathan' ? 1 : 0] = n }
-  private free(u: Unit) { const w = this.w; return u.kind !== 'king' && !u.ctrl && !u.rider && !u.under && !u.praying && !u.working && !u.aimAt && (u.order.t === 'idle' || (u.order.t === 'move' && !!u.order.home)) && !w.mark(u.target) && !w.command.standing(u) && !this.bonds.get(u.id)?.apart }
+  private free(u: Unit) { const w = this.w; return u.kind !== 'king' && !u.ctrl && !u.rider && !u.under && !u.praying && !u.working && !u.aimAt && (u.order.t === 'idle' || (u.order.t === 'move' && !!u.order.home)) && !w.mark(u.target) && !w.command.standing(u) && !this.away.has(u.id) }
   /** every half second: whoever stands idle far from the platoon's fight runs to it, far from its body walks back to it */
   private keep(l: Unit[], P: Platoon, n: number) {
     const w = this.w, us = l.filter((u) => u.kind !== 'builder' && u.kind !== 'spy' && !u.rider && !u.praying)
@@ -175,6 +179,6 @@ export class Platoons {
   }
   sum(f: (x: number) => void) {
     for (let t = 0; t < 2; t++) { f(this.flag[t]); for (const p of this.of[t]) { f(p.leader); f(p.shape); f(p.had); f(p.stance.length) } f(this.fell[t][0]); f(this.fell[t][1]) }
-    f(this.held.size); let k = 0; for (const b of this.bonds.values()) k += +b.apart + 2 * +b.sent; f(k)
+    f(this.held.size); f(this.away.size); let k = 0; for (const b of this.bonds.values()) k += +b.apart + 2 * +b.sent; f(k)
   }
 }

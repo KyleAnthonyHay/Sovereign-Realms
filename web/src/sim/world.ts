@@ -10,7 +10,7 @@ import { Fight } from './fight.ts'
 import { Siege } from './siege.ts'
 import { SEE, Sight } from './sight.ts'
 import { Platoons } from './platoons.ts'
-import { recruit } from './recruits.ts'
+import { inYard, recruit } from './recruits.ts'
 import { BUILDINGS, RULES, SINGLE, TROOPS, farmLimit, type BuildingKind, type Difficulty, type Level, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
 
 export const DT = 0.05
@@ -278,9 +278,9 @@ export class World {
 
   addBuilding(kind: BuildingKind, team: number, x: number, y: number, yaw: number, done: boolean, model?: string): Building {
     const r = BUILDINGS[kind], n = this.nav, id = this.uid++, same = this.buildings.filter((b) => b.kind === kind && b.team === team).length
-    const p = this.plot(kind, x, y, yaw), cells: number[] = []
+    const p = this.plot(kind, x, y, yaw), cells: number[] = [], yard: number[] = []
     let z = 0, c = 0
-    n.rect(p.x, p.y, p.hw, p.hd, yaw, (k) => { cells.push(k); z += this.map.raw(n.cx(k), n.cy(k)); c++ })
+    n.rect(p.x, p.y, p.hw, p.hd, yaw, (k) => { (inYard({ kind, x, y, yaw }, n.cx(k), n.cy(k)) ? yard : cells).push(k); z += this.map.raw(n.cx(k), n.cy(k)); c++ })
     // the front door: where its people come out
     const front = r.d[1] + 1.8, fx = x + front * sin(yaw), fy = y - front * cos(yaw)
     const b: Building = {
@@ -289,7 +289,7 @@ export class World {
       known: [team === 0, team === 1], workers: 0, hx: fx, hy: fy, cx: p.x, cy: p.y, dead: false, name: r.name, aim: null, corners: [], guards: [], restock: RULES.restock, manned: 0, feed: 0, out: 0,
     }
     b.hp = b.kind === 'castle' || done ? r.levels[0].hp : r.levels[0].hp * RULES.siteHealth
-    if (kind !== 'mine') { for (const k of cells) n.solid[k]++; this.fell(cells); this.navVersion++ }
+    if (kind !== 'mine') { for (const k of cells) n.solid[k]++; this.fell(cells); this.fell(yard); this.navVersion++ }
     this.buildings.push(b); this.byId.set(id, b)
     // (whoever stands on the plot steps off it)
     for (const u of this.units) if (!u.rider && n.solid[n.cell(u.x, u.y)]) { const k = n.near(u.x, u.y, this.region); if (k >= 0) { u.x = n.cx(k); u.y = n.cy(k) } }
@@ -658,7 +658,7 @@ export class World {
     const z = at(t1)
     for (const q of this.ships) if (q.team !== s.team && !q.dead && z < 5 && Math.abs(q.x - bx) < 30 && Math.abs(q.y - by) < 30 && this.fleet.dist(q, bx, by) < (q.id === s.target ? 0.9 : 0.3)) { this.fleet.hurt(q, s.dmg, s.team); this.emit({ e: 'arrowWood', x: bx, y: by, z }); return true }
     for (const b of this.buildings) {
-      if (b.team === s.team || Math.abs(b.cx - bx) > 24 || Math.abs(b.cy - by) > 24 || this.gapTo(b, bx, by) > (b.id === s.target && b.kind === 'mine' ? 0.6 : 0) || z > b.z + BUILDINGS[b.kind].h) continue
+      if (b.team === s.team || Math.abs(b.cx - bx) > 24 || Math.abs(b.cy - by) > 24 || this.gapTo(b, bx, by) > (b.id === s.target && b.kind === 'mine' ? 0.6 : 0) || z > b.z + BUILDINGS[b.kind].h || (b.kind !== 'mine' && !this.nav.solid[this.nav.cell(bx, by)])) continue
       // (at a corner or at a tower's archers it goes on to them)
       if (b.id === s.target && s.corner !== undefined && s.t < s.T) continue
       if (b.id === s.target && s.corner !== undefined && b.kind === 'castle' && this.cornerUp(b, s.corner)) { this.hurtCorner(b, s.corner, s.dmg * s.vsB); this.touched(b, s.from) } else if (b.id === s.target && s.corner !== undefined && b.guards.length) { const g = b.guards[b.guards.length - 1]; g.hp -= s.dmg; if (g.hp <= 0) b.guards.pop(); this.touched(b, s.from) } else this.hurtBuilding(b, s.dmg * s.vsB, s.team, s.from)

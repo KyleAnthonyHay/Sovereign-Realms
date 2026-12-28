@@ -57,7 +57,7 @@ export class Orders {
     const us = 'u' in m ? this.own(team, m.u).filter((u) => m.c === 'free' || m.c === 'dismount' || (!u.ctrl && !u.rider && !u.under && !u.praying)) : []
     const shape = ('s' in m && Number.isInteger(m.s) && (m.s as number) >= 0 && (m.s as number) <= 5 ? m.s : 0) as Shape
     const slot = 'n' in m && Number.isInteger(m.n) && m.n! >= 0 && m.n! <= 6 ? m.n! : -1, P = w.platoons
-    if (SENDS.has(m.c)) P.ordered(us)
+    if (SENDS.has(m.c) || m.c === 'follow') P.ordered(us, m.c === 'follow')
     switch (m.c) {
       case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined, shape, !m.l, !!m.w); break
       case 'attack': { const t = w.mark(m.id); if (!t || t.team === team) break; const h = num(m.k) ? w.unit(m.k!) : null; w.attack(us, m.id, !!m.q, shape, !m.l); if (h?.ctrl && h.team === team && !m.q) w.command.rejoin(us, m.id, h.id); break }
@@ -100,7 +100,7 @@ export class Orders {
         u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0, look: !!m.g }; break
       }
       case 'jump': { const u = w.unit(m.id); if (!u?.ctrl || this.hands.get(u.id) !== player) break; if (u.on || u.fly) w.mounts.tap(u); else if (u.jump <= u.perch) u.vz = 6.16; else w.climb(u); break }
-      case 'follow': { const h = w.unit(m.id); if (h && h.team === team && !h.r.mount) w.command.follow(us, h.id, shape); break }
+      case 'follow': { const h = w.unit(m.id); if (h && h.team === team && !h.r.mount) { w.command.follow(us, h.id, shape); if (h.platoon && us.some((u) => u.platoon === h.platoon)) P.lead(h) } break }
       case 'unfollow': { const h = w.unit(m.id); if (h?.team === team) w.command.unfollow(h.id); break }
       case 'board': { const s = w.ship(m.s); if (s && s.team === team && us.length) w.fleet.board(us, s); break }
       case 'storm': { const s = w.ship(m.s); if (s && s.team !== team && us.length) w.fleet.storm(us, s); break }

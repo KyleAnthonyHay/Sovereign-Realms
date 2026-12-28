@@ -9,6 +9,13 @@ export const YARDS: Partial<Record<BuildingKind, { x0: number; x1: number; y0: n
 const FILE = 1.25, RANK = 1.3
 const at = (b: Building, x: number, y: number): [number, number] => { const c = cos(b.yaw), s = sin(b.yaw); return [b.x + x * c + y * s, b.y + x * s - y * c] }
 
+/** is that spot in the open part of its plot: the yard, or the way through the gate in the middle of its front */
+export function inYard(b: { kind: BuildingKind; x: number; y: number; yaw: number }, X: number, Y: number): boolean {
+  const o = YARDS[b.kind]
+  if (!o) return false
+  const c = cos(b.yaw), s = sin(b.yaw), dx = X - b.x, dy = Y - b.y, x = dx * c + dy * s, y = dx * s - dy * c
+  return (x > o.x0 - 0.5 && x < o.x1 + 0.5 && y > o.y0 - 0.3 && y < o.y1 + 0.8) || (x > -1.6 && x < 1.6 && y > o.y1)
+}
 /** the ranks: the first against the hall */
 export function yardOf(b: Building): [number, number][] {
   const Y = YARDS[b.kind], out: [number, number][] = []
