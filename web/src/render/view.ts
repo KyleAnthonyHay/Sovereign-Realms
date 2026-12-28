@@ -44,14 +44,23 @@ export class View {
   private sight: THREE.DataTexture
   private sightPx: Uint8Array
   private smooth: Float32Array
+  private sightVer = -1
+  private sightSettled = false
+  private expGrid: Uint8Array
+  private expN: number
+  private expCell: number
+  private expVer = -1
+  private expTeam = -1
+  private half: number
   private fr = new THREE.Frustum()
+  private vp = new THREE.Matrix4()
   private chimneys = 0
   hidden = 0
   marks: Marks | null = null
   frames = 0
 
   constructor(gl: THREE.WebGLRenderer, a: Assets, quality: Quality) {
-    this.gl = gl; this.quality = quality
+    this.gl = gl; this.quality = quality; this.half = a.map.half
     const q = Q[quality]
     G.uBlocks.value = a.blocks; G.uPlants.value = a.plants; G.uNoise.value ??= noiseTexture(); G.uHalf.value = a.map.half
     const [az, el] = a.map.meta.sun, A = (az * Math.PI) / 180, E = (el * Math.PI) / 180
@@ -62,9 +71,16 @@ export class View {
     this.scene.add(this.terrain.group); this.shadows.still.add(this.terrain.depth)
     this.water = new Water(a.map); this.scene.add(this.water.group)
     this.fixed = new Batches(a.models, this.scene); this.scenery = new Scenery(a.models, a.map, a.scatter, this.scene, this.shadows.still)
-    this.rocks = new Rocks(a.rock.index, a.rock.bytes, a.models.slots, a.grain); this.scene.add(this.rocks.view); this.shadows.still.add(this.rocks.cast)
-    for (const [m, k] of [['PZ_Vines', 'card'], ['PZ_Snow', 'plain']] as const) if (a.models.index[m]) { const b = this.fixed.get(m, 0, k); b.add(0, 0, 0, 0, 1, 2, 1, 0) } this.fixed.done()
-    a.models.onFine = () => { this.scenery.dirty = true }
+    this.rocks = new Rocks(a.rock.index, a.rock.bytes, a.models.slots, a.grain, a.map); this.scene.add(this.rocks.view); this.shadows.still.add(this.rocks.cast)
+    for (const [m, k] of [['PZ_Vines', 'card'], ['PZ_Snow', 'plain']] as const) if (a.models.index[m]) {
+      const info = a.models.index[m]
+      const b = this.fixed.get(m, 0, k); b.add(0, 0, 0, 0, 1, 2, 1, 0)
+      // Give fixed world-space meshes real bounding volumes so snow peaks are frustum-culled when out of view.
+      const box = new THREE.Box3(new THREE.Vector3(info.lo[0], info.lo[1], info.lo[2]), new THREE.Vector3(info.hi[0], info.hi[1], info.hi[2]))
+      b.geo.boundingBox = box; b.geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); b.mesh.frustumCulled = true
+    }
+    this.fixed.done()
+    a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving)
     this.fx = new Fx(a.models, this.scene)
     const sky = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material(SKY_VS, SKY_FS, { side: THREE.BackSide, depthWrite: false }).main); sky.frustumCulled = false; sky.renderOrder = 10; this.scene.add(sky)
@@ -73,20 +89,57 @@ export class View {
     this.sightPx = new Uint8Array(n * n * 2); this.smooth = new Float32Array(n * n * 2)
     this.sight = new THREE.DataTexture(this.sightPx, n, n, THREE.RGFormat); this.sight.magFilter = this.sight.minFilter = THREE.LinearFilter; this.sight.unpackAlignment = 1; this.sight.needsUpdate = true
     G.uSight.value = this.sight
+    this.expCell = 16; this.expN = Math.ceil((a.map.half * 2) / this.expCell); this.expGrid = new Uint8Array(this.expN * this.expN)
     this.set(quality)
   }
   set(quality: Quality) {
     const q = Q[quality]
     if (quality !== this.quality) { setSoft(q.soft); this.shadows.resize(q.a, q.b) }
-    this.quality = quality; this.scenery.detail = q.detail; this.troops.detail = this.rocks.detail = q.detail; this.fx.amount = q.fx; this.scenery.dirty = true
+    this.quality = quality; this.scenery.detail = q.detail; this.troops.detail = this.rocks.detail = q.detail; this.fx.amount = q.fx; this.scenery.dirty = this.scenery.bldsDirty = true
     this.resize()
   }
   resize() { this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * (this.quality === 'high' ? Math.min(1, 1.5 / Math.max(1, window.devicePixelRatio)) : Q[this.quality].px / Math.max(1, window.devicePixelRatio))); this.gl.setSize(window.innerWidth, window.innerHeight, false) }
 
   private look(world: World, dt: number, now: boolean) {
+    if (!now && this.sightSettled && world.sightVersion === this.sightVer) return
+    this.sightVer = world.sightVersion
     const S = world.sight[ME.team], E = world.explored[ME.team], s = this.smooth, d = this.sightPx, k = now ? 1 : Math.min(1, dt * 5)
-    for (let i = 0, o = 0; i < S.length; i++, o += 2) { const a = S[i] ? 255 : 0, b = E[i] ? 255 : 0; d[o] = s[o] += (a - s[o]) * k; d[o + 1] = s[o + 1] += (b - s[o + 1]) * k }
+    let moved = false
+    for (let i = 0, o = 0; i < S.length; i++, o += 2) {
+      const a = S[i] ? 255 : 0, b = E[i] ? 255 : 0
+      const da = a - s[o], db = b - s[o + 1]
+      if (da > 0.4 || da < -0.4) { s[o] += da * k; moved = true } else s[o] = a
+      if (db > 0.4 || db < -0.4) { s[o + 1] += db * k; moved = true } else s[o + 1] = b
+      d[o] = s[o]; d[o + 1] = s[o + 1]
+    }
+    this.sightSettled = !moved
     this.sight.needsUpdate = true
+  }
+
+  private syncExplored(world: World) {
+    if (world.sightVersion === this.expVer && ME.team === this.expTeam) return
+    this.expVer = world.sightVersion; this.expTeam = ME.team
+    const E = world.explored[ME.team], sn = world.seeN, g = this.expGrid, en = this.expN, step = this.expCell / 2
+    g.fill(0)
+    // Mark coarse 16m cells (dilated by 1 cell = 16m safety margin around explored area for noise/bilinear fog edges).
+    for (let j = 0; j < sn; j++) {
+      const row = j * sn, ej = Math.min(en - 1, (j / step) | 0)
+      for (let i = 0; i < sn; i++) {
+        if (!E[row + i]) continue
+        const ei = Math.min(en - 1, (i / step) | 0)
+        const j0 = ej > 0 ? ej - 1 : 0, j1 = ej + 1 < en ? ej + 1 : en - 1
+        const i0 = ei > 0 ? ei - 1 : 0, i1 = ei + 1 < en ? ei + 1 : en - 1
+        for (let y = j0; y <= j1; y++) { const r = y * en; for (let x = i0; x <= i1; x++) g[r + x] = 1 }
+      }
+    }
+  }
+
+  private readonly isExplored = (x: number, y: number, r: number): boolean => {
+    const H = this.half, c = this.expCell, en = this.expN, g = this.expGrid
+    const i0 = Math.max(0, Math.floor((x - r + H) / c)), i1 = Math.min(en - 1, Math.floor((x + r + H) / c))
+    const j0 = Math.max(0, Math.floor((y - r + H) / c)), j1 = Math.min(en - 1, Math.floor((y + r + H) / c))
+    for (let j = j0; j <= j1; j++) { const row = j * en; for (let i = i0; i <= i1; i++) if (g[row + i]) return true }
+    return false
   }
 
   /** what a changed building list means for the ground and the shadows */
@@ -97,14 +150,40 @@ export class View {
     G.uTime.value += dt
     if (this.frames % 2 === 0) this.look(world, dt * 2, this.frames < 2)
     this.frames++
-    this.fr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
-    this.terrain.update(cam, this.fr, q.near, 2)
-    this.rocks.update(cam, this.fr)
-    this.scenery.update(cam, this.fr, world, placing)
-    this.troops.update(world, k, dt, cam, this.fr, this.hidden)
+    const sightOn = G.uSightOn.value
+    let explored: ((x: number, y: number, r: number) => boolean) | undefined
+    if (sightOn > 0.5) { this.syncExplored(world); explored = this.isExplored }
+    // Screen-size-aware LOD factor normalized to 1080p @ 42 deg FOV (so hero 58 deg FOV and smaller windows scale LODs naturally).
+    const tanHalf = Math.tan((cam.fov * Math.PI) / 360)
+    const vh = Math.max(360, window.innerHeight || 1080)
+    const pxPerM = vh / (2 * tanHalf)
+    const projScale = Math.min(1.3, Math.max(0.55, pxPerM / 1406.7))
+    const effDetail = q.detail * projScale
+
+    this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+    this.fr.setFromProjectionMatrix(this.vp)
+    this.terrain.update(cam, this.fr, q.near * projScale, 1, explored)
+    this.rocks.update(cam, this.fr, effDetail, explored)
+    this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored)
+    this.shadows.aimMoving(eye.focus, eye.span)
+    // Troops use exact baked screen-size LOD thresholds on high (no 1.15x bloat) and switch earlier on medium/low.
+    const troopDetail = (this.quality === 'high' ? 1.0 : this.quality === 'medium' ? 0.68 : 0.44) * projScale
+    this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
     this.life(world, eye, dt)
     this.fx.update(world, k, dt)
-    this.shadows.render(gl, eye.focus, eye.span, (at, r) => { this.terrain.casters(at, r); this.rocks.casters(at, r); this.scenery.casters(at, r, world) })
+    const low = this.quality === 'low', coarse = this.quality !== 'high'
+    this.shadows.render(
+      gl,
+      eye.focus,
+      eye.span,
+      (at, r, sfr) => {
+        this.terrain.casters(at, r, sfr, coarse)
+        this.rocks.casters(at, r, sfr, low)
+        this.scenery.casters(at, r, sfr, world, coarse)
+      },
+      this.troops.hasCasters,
+      low ? 2 : 1,
+    )
     gl.render(this.scene, cam)
   }
 
@@ -129,7 +208,7 @@ export class View {
     }
   }
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

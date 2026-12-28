@@ -4,8 +4,17 @@ import type { GameMap } from '../core/map.ts'
 import { BLOCKS } from './models.ts'
 import { G, material } from './shade.ts'
 
-interface Chunk { x: number; z: number; lo: number; hi: number; lod: (THREE.BufferGeometry | null)[]; mesh: THREE.Mesh; dep: THREE.Mesh; now: number; sea: boolean }
+interface Chunk { x: number; z: number; cx: number; cy: number; lo: number; hi: number; box: THREE.Box3; lod: (THREE.BufferGeometry | null)[]; mesh: THREE.Mesh; dep: THREE.Mesh; now: number; sea: boolean }
 const CHUNK = 40, BRINK = 0.95
+// Reusable corner dedup tables for Terrain.build (generation-stamped, O(1) clear, zero Map garbage).
+const _stamp = new Int32Array(84 * 84 * 16)
+const _val = new Int32Array(84 * 84 * 16)
+let _gen = 1
+// Reusable scratch arrays for Terrain.build (max 80x80 cells = ~40k verts, ~100k indices).
+let _pos = new Float32Array(180_000), _nor = new Int8Array(240_000), _top = new Float32Array(60_000), _idx = new Uint32Array(180_000)
+const _growF = (a: Float32Array) => { const b = new Float32Array(a.length * 2); b.set(a); return b }
+const _growI8 = (a: Int8Array) => { const b = new Int8Array(a.length * 2); b.set(a); return b }
+const _growU32 = (a: Uint32Array) => { const b = new Uint32Array(a.length * 2); b.set(a); return b }
 const VS = /* glsl */ `
 attribute vec4 aN; attribute float aT;
 varying vec3 wP, wN; varying float vA; varying vec2 vS;
@@ -78,48 +87,80 @@ export class Terrain {
     blur(src, tmp, 1, 3); blur(tmp, src, n, 3); blur(src, tmp, 1, 3); blur(tmp, src, n, 3)
     this.soft = src
     this.per = (map.half * 2) / CHUNK
+    const H = map.half
     for (let j = 0; j < this.per; j++) for (let i = 0; i < this.per; i++) {
       let lo = 1e9, hi = -1e9
       for (let b = 0; b < CHUNK * 2; b += 2) for (let a = 0; a < CHUNK * 2; a += 2) { const z = map.h[(j * CHUNK * 2 + b) * map.n + i * CHUNK * 2 + a]; lo = Math.min(lo, z); hi = Math.max(hi, z) }
       const g0 = new THREE.BufferGeometry(), mesh = new THREE.Mesh(g0, this.mat.main), dep = new THREE.Mesh(g0, this.mat.depth)
       mesh.frustumCulled = dep.frustumCulled = false; mesh.matrixAutoUpdate = dep.matrixAutoUpdate = false; mesh.visible = dep.visible = false
       this.group.add(mesh); this.depth.add(dep)
-      this.chunks.push({ x: i, z: j, lo, hi, lod: [null, null, null], mesh, dep, now: -1, sea: hi < -4 })
+      const x0 = i * CHUNK - H, y0 = j * CHUNK - H
+      const box = new THREE.Box3(new THREE.Vector3(x0, lo - 1, -y0 - CHUNK), new THREE.Vector3(x0 + CHUNK, hi + 1, -y0))
+      this.chunks.push({ x: i, z: j, cx: x0 + CHUNK * 0.5, cy: y0 + CHUNK * 0.5, lo, hi, box, lod: [null, null, null], mesh, dep, now: -1, sea: hi < -4 })
     }
   }
 
   /** every chunk at its coarse levels, so that the whole land can be shown at once */
-  *prepare(): Generator<number> { let k = 0; for (const c of this.chunks) if (!c.sea) { c.lod[1] = this.build(c.x, c.z, 1); c.lod[2] = this.build(c.x, c.z, 2); if (++k % 12 === 0) yield k / this.chunks.length } }
+  *prepare(): Generator<number> {
+    let k = 0
+    for (const c of this.chunks) if (!c.sea) {
+      c.lod[1] = this.build(c.x, c.z, 1); c.lod[2] = this.build(c.x, c.z, 2)
+      if (++k % 12 === 0) yield k / this.chunks.length
+    }
+    // Pre-build fine chunks near both starting castles so first open has zero terrain-build hitches.
+    const starts = this.map.meta.teams.map((t) => t.start)
+    for (const c of this.chunks) if (!c.sea && !c.lod[0] && starts.some((s) => Math.hypot(c.cx - s[0], c.cy - s[1]) < 95)) {
+      c.lod[0] = this.build(c.x, c.z, 0.5)
+    }
+  }
 
-  /** picks what is in view and how fine; builds a few fine chunks a frame */
-  update(cam: THREE.PerspectiveCamera, fr: THREE.Frustum, near: number, budget = 2) {
-    const box = new THREE.Box3(), H = this.map.half
+  private want: { c: Chunk; d: number }[] = []
+
+  /** picks what is in view and how fine; builds a fine chunk a frame */
+  update(cam: THREE.PerspectiveCamera, fr: THREE.Frustum, near: number, budget = 1, explored?: (x: number, y: number, r: number) => boolean) {
+    const H = this.map.half, cp = cam.position
     let left = budget; this.tris = 0
-    const want: { c: Chunk; d: number }[] = []
+    const want = this.want; want.length = 0
+    let fineCount = 0
     for (const c of this.chunks) {
       if (c.sea) { c.mesh.visible = false; continue }
-      const x0 = c.x * CHUNK - H, y0 = c.z * CHUNK - H
-      box.min.set(x0, c.lo - 1, -y0 - CHUNK); box.max.set(x0 + CHUNK, c.hi + 1, -y0)
-      const vis = fr.intersectsBox(box), d = box.distanceToPoint(cam.position)
+      if (c.lod[0]) fineCount++
+      const vis = fr.intersectsBox(c.box)
       c.mesh.visible = vis
-      let l = d < near ? 0 : d < near * 3.4 ? 1 : 2
-      if (l === 0 && !c.lod[0]) { want.push({ c, d: d + (vis ? 0 : 500) }); l = 1 }
+      let l: number
+      if (explored && !explored(c.cx, c.cy, CHUNK * 0.72)) {
+        l = 2
+      } else {
+        const d = c.box.distanceToPoint(cp)
+        l = d < near ? 0 : d < near * 3.4 ? 1 : 2
+        if (l === 0 && !c.lod[0]) { want.push({ c, d: d + (vis ? 0 : 500) }); l = 1 }
+      }
       if (c.now !== l) { c.now = l; c.mesh.geometry = c.lod[l]! }
       if (vis) this.tris += c.mesh.geometry.index!.count / 3
     }
-    want.sort((a, b) => a.d - b.d)
-    for (const w of want) { if (left-- <= 0) break; w.c.lod[0] = this.build(w.c.x, w.c.z, 0.5) }
+    if (want.length) {
+      want.sort((a, b) => a.d - b.d)
+      for (let i = 0; i < want.length && left > 0; i++, left--) {
+        const c = want[i].c
+        c.lod[0] = this.build(c.x, c.z, 0.5)
+        fineCount++
+      }
+    }
     // (far away fine ones are let go again)
-    if (this.chunks.filter((c) => c.lod[0]).length > 60) { const far = this.chunks.filter((c) => c.lod[0] && c.now !== 0).sort((a, b) => dist(b, cam, H) - dist(a, cam, H))[0]; if (far) { far.lod[0]!.dispose(); far.lod[0] = null } }
+    if (fineCount > 52) {
+      let far: Chunk | null = null, fd = -1
+      for (const c of this.chunks) if (c.lod[0] && c.now !== 0) { const d = dist(c, cam, H); if (d > fd) { fd = d; far = c } }
+      if (far) { far.lod[0]!.dispose(); far.lod[0] = null }
+    }
   }
-  /** what throws a shadow within a circle */
-  casters(at: THREE.Vector3, r: number) {
-    const H = this.map.half
+  /** what throws a shadow within the shadow frustum */
+  casters(_at: THREE.Vector3, r: number, fr: THREE.Frustum, coarse = false) {
+    const lv = coarse || r > 140 ? 2 : 1
     for (const c of this.chunks) {
-      const x = c.x * CHUNK - H + CHUNK / 2, z = -(c.z * CHUNK - H + CHUNK / 2)
-      const g = c.lod[1], on = !c.sea && !!g && Math.hypot(x - at.x, z - at.z) < r * 1.5 + 60 + c.hi
+      const g = c.lod[lv]
+      const on = !c.sea && !!g && fr.intersectsBox(c.box)
       c.dep.visible = on
-      if (on) c.dep.geometry = c.now === 0 && c.lod[0] ? c.lod[0]! : g!
+      if (on) c.dep.geometry = g!
     }
   }
 
@@ -136,60 +177,92 @@ export class Terrain {
         h[j * W + i] = hi - lo > BRINK ? lo : (p + q + r + t) / 4
       } else { let t = 0, m = -1e9, l = 1e9, c = 0; for (let y = 0; y < sub; y += 2) for (let x = 0; x < sub; x += 2) { const z = map.h[o + y * M + x]; t += z; c++; m = Math.max(m, z); l = Math.min(l, z) } h[j * W + i] = m - l > BRINK * s ? l * 0.7 + (t / c) * 0.3 : t / c }
     }
-    const pos: number[] = [], nor: number[] = [], top: number[] = [], idx: number[] = [], lim = s === 2 ? 1.5 : BRINK
-    // the four cells about a corner fall into groups that hang together; a group shares one height there
-    const at = new Map<number, number>()
+    const lim = s === 2 ? 1.5 : BRINK
+    const gen = ++_gen, stride = cells + 2
+    let nv = 0, ni = 0
+    const ensureV = (add: number) => {
+      const need = nv + add
+      if (need * 3 > _pos.length) _pos = _growF(_pos)
+      if (need * 4 > _nor.length) _nor = _growI8(_nor)
+      if (need > _top.length) _top = _growF(_top)
+    }
+    const ensureI = (add: number) => { if (ni + add > _idx.length) _idx = _growU32(_idx) }
     const corner = (i: number, j: number, k: number): number => {           // corner i,j (0..cells) as seen from cell index k
-      const o = j * W + i, q = [o, o + 1, o + W, o + W + 1], z = h[k]
+      const o = j * W + i, h0 = h[o], h1 = h[o + 1], h2 = h[o + W], h3 = h[o + W + 1], z = h[k]
       let sum = 0, n = 0, id = 0
-      for (let c = 0; c < 4; c++) if (Math.abs(h[q[c]] - z) < lim) { sum += h[q[c]]; n++; id |= 1 << c }
-      const key = (j * 256 + i) * 16 + id
-      let v = at.get(key)
-      if (v !== undefined) return v
+      if (Math.abs(h0 - z) < lim) { sum += h0; n++; id |= 1 }
+      if (Math.abs(h1 - z) < lim) { sum += h1; n++; id |= 2 }
+      if (Math.abs(h2 - z) < lim) { sum += h2; n++; id |= 4 }
+      if (Math.abs(h3 - z) < lim) { sum += h3; n++; id |= 8 }
+      const key = (j * stride + i) * 16 + id
+      if (_stamp[key] === gen) return _val[key]
       const y = sum / n, X = x0 + i * s, Y = y0 + j * s
-      v = pos.length / 3; at.set(key, v)
-      pos.push(X, y, -Y); top.push(-1)
-      // the lie of the land here, by its own group's cells
-      const g = (c: number) => (id & (1 << c) ? h[q[c]] : y)
-      const dx = (g(1) + g(3) - g(0) - g(2)) / (2 * s), dy = (g(2) + g(3) - g(0) - g(1)) / (2 * s), L = Math.hypot(dx, dy, 1)
+      ensureV(1)
+      const v = nv++; _stamp[key] = gen; _val[key] = v
+      const p3 = v * 3, p4 = v * 4
+      _pos[p3] = X; _pos[p3 + 1] = y; _pos[p3 + 2] = -Y; _top[v] = -1
+      const g0 = id & 1 ? h0 : y, g1 = id & 2 ? h1 : y, g2 = id & 4 ? h2 : y, g3 = id & 8 ? h3 : y
+      const dx = (g1 + g3 - g0 - g2) / (2 * s), dy = (g2 + g3 - g0 - g1) / (2 * s), L = Math.hypot(dx, dy, 1)
       const si = Math.min(sn - 1, Math.max(0, Math.round(X + H))), sj = Math.min(sn - 1, Math.max(0, Math.round(Y + H)))
       const ao = Math.min(1, Math.max(0.35, 1 - Math.max(0, soft[sj * sn + si] - y) * 0.13))
-      nor.push((-dx / L) * 127, (1 / L) * 127, (dy / L) * 127, ao * 127)
+      _nor[p4] = (-dx / L) * 127; _nor[p4 + 1] = (1 / L) * 127; _nor[p4 + 2] = (dy / L) * 127; _nor[p4 + 3] = ao * 127
       return v
     }
-    // a wall between two cells: from (px,pz) to (qx,qz) looking out along (nx,nz)
     const wall = (px: number, pz: number, qx: number, qz: number, nx: number, nz: number, t0: number, t1: number, b0: number, b1: number) => {
-      const v = pos.length / 3
-      pos.push(px, b0 - 0.1, pz, qx, b1 - 0.1, qz, qx, t1, qz, px, t0, pz); top.push(t0 - b0 + 0.1, t1 - b1 + 0.1, 0, 0)
-      const e = 0.5, f = 0.8
-      nor.push(nx * 127, 0, nz * 127, e * 127, nx * 127, 0, nz * 127, e * 127, nx * 127, 0, nz * 127, f * 127, nx * 127, 0, nz * 127, f * 127)
-      idx.push(v, v + 1, v + 2, v, v + 2, v + 3)
+      ensureV(4); ensureI(6)
+      const v = nv; nv += 4
+      const p3 = v * 3, p4 = v * 4, nx8 = nx * 127, nz8 = nz * 127, e8 = 0.5 * 127, f8 = 0.8 * 127
+      _pos[p3] = px; _pos[p3 + 1] = b0 - 0.1; _pos[p3 + 2] = pz
+      _pos[p3 + 3] = qx; _pos[p3 + 4] = b1 - 0.1; _pos[p3 + 5] = qz
+      _pos[p3 + 6] = qx; _pos[p3 + 7] = t1; _pos[p3 + 8] = qz
+      _pos[p3 + 9] = px; _pos[p3 + 10] = t0; _pos[p3 + 11] = pz
+      _top[v] = t0 - b0 + 0.1; _top[v + 1] = t1 - b1 + 0.1; _top[v + 2] = 0; _top[v + 3] = 0
+      _nor[p4] = nx8; _nor[p4 + 1] = 0; _nor[p4 + 2] = nz8; _nor[p4 + 3] = e8
+      _nor[p4 + 4] = nx8; _nor[p4 + 5] = 0; _nor[p4 + 6] = nz8; _nor[p4 + 7] = e8
+      _nor[p4 + 8] = nx8; _nor[p4 + 9] = 0; _nor[p4 + 10] = nz8; _nor[p4 + 11] = f8
+      _nor[p4 + 12] = nx8; _nor[p4 + 13] = 0; _nor[p4 + 14] = nz8; _nor[p4 + 15] = f8
+      _idx[ni++] = v; _idx[ni++] = v + 1; _idx[ni++] = v + 2; _idx[ni++] = v; _idx[ni++] = v + 2; _idx[ni++] = v + 3
     }
-    const P = (v: number) => pos[v * 3 + 1]
+    const sew = (p: number, q: number, e: number, g: number) => {
+      if (p === e && q === g) return
+      ensureI(12)
+      _idx[ni++] = p; _idx[ni++] = q; _idx[ni++] = g; _idx[ni++] = p; _idx[ni++] = g; _idx[ni++] = e
+      _idx[ni++] = p; _idx[ni++] = g; _idx[ni++] = q; _idx[ni++] = p; _idx[ni++] = e; _idx[ni++] = g
+    }
+    const hem = (p: number, q: number) => {
+      ensureV(2); ensureI(6)
+      const v = nv; nv += 2
+      const v3 = v * 3, v4 = v * 4, p3 = p * 3, q3 = q * 3, p4 = p * 4, q4 = q * 4, drop = 1.2 * s
+      _pos[v3] = _pos[p3]; _pos[v3 + 1] = _pos[p3 + 1] - drop; _pos[v3 + 2] = _pos[p3 + 2]
+      _pos[v3 + 3] = _pos[q3]; _pos[v3 + 4] = _pos[q3 + 1] - drop; _pos[v3 + 5] = _pos[q3 + 2]
+      _top[v] = -1; _top[v + 1] = -1
+      _nor[v4] = _nor[p4]; _nor[v4 + 1] = _nor[p4 + 1]; _nor[v4 + 2] = _nor[p4 + 2]; _nor[v4 + 3] = _nor[p4 + 3]
+      _nor[v4 + 4] = _nor[q4]; _nor[v4 + 5] = _nor[q4 + 1]; _nor[v4 + 6] = _nor[q4 + 2]; _nor[v4 + 7] = _nor[q4 + 3]
+      _idx[ni++] = p; _idx[ni++] = v; _idx[ni++] = v + 1; _idx[ni++] = p; _idx[ni++] = v + 1; _idx[ni++] = q
+    }
     for (let j = 1; j <= cells; j++) for (let i = 1; i <= cells; i++) {
       const k = j * W + i, z = h[k]
       const a = corner(i - 1, j - 1, k), b = corner(i, j - 1, k), c = corner(i, j, k), d = corner(i - 1, j, k)
-      // (the diagonal that bends least)
-      if (Math.abs(P(a) - P(c)) <= Math.abs(P(b) - P(d))) idx.push(a, b, c, a, c, d); else idx.push(a, b, d, b, c, d)
+      ensureI(6)
+      if (Math.abs(_pos[a * 3 + 1] - _pos[c * 3 + 1]) <= Math.abs(_pos[b * 3 + 1] - _pos[d * 3 + 1])) {
+        _idx[ni++] = a; _idx[ni++] = b; _idx[ni++] = c; _idx[ni++] = a; _idx[ni++] = c; _idx[ni++] = d
+      } else {
+        _idx[ni++] = a; _idx[ni++] = b; _idx[ni++] = d; _idx[ni++] = b; _idx[ni++] = c; _idx[ni++] = d
+      }
       const X0 = x0 + (i - 1) * s, X1 = X0 + s, Z0 = -(y0 + (j - 1) * s), Z1 = Z0 - s
-      // two cells of one slope whose shared corners were blended with different company: sew them together
-      const sew = (p: number, q: number, e: number, g: number) => { if (p !== e || q !== g) idx.push(p, q, g, p, g, e, p, g, q, p, e, g) }
       if (Math.abs(z - h[k + 1]) < lim) sew(b, c, corner(i, j - 1, k + 1), corner(i, j, k + 1))
       if (Math.abs(z - h[k + W]) < lim) sew(c, d, corner(i, j, k + W), corner(i - 1, j, k + W))
-      // walls are given by the higher cell, down to the lower one's own corners
-      if (z - h[k + 1] >= lim) { const e = corner(i, j - 1, k + 1), f = corner(i, j, k + 1); wall(X1, Z0, X1, Z1, 1, 0, P(b), P(c), P(e), P(f)) }
-      if (z - h[k - 1] >= lim) { const e = corner(i - 1, j, k - 1), f = corner(i - 1, j - 1, k - 1); wall(X0, Z1, X0, Z0, -1, 0, P(d), P(a), P(e), P(f)) }
-      if (z - h[k + W] >= lim) { const e = corner(i, j, k + W), f = corner(i - 1, j, k + W); wall(X1, Z1, X0, Z1, 0, -1, P(c), P(d), P(e), P(f)) }
-      if (z - h[k - W] >= lim) { const e = corner(i - 1, j - 1, k - W), f = corner(i, j - 1, k - W); wall(X0, Z0, X1, Z0, 0, 1, P(a), P(b), P(e), P(f)) }
-      // a hem at the chunk's border hides the joint between fine and coarse
-      const hem = (p: number, q: number) => { const v = pos.length / 3; for (const w of [p, q]) { pos.push(pos[w * 3], pos[w * 3 + 1] - 1.2 * s, pos[w * 3 + 2]); top.push(-1); nor.push(nor[w * 4], nor[w * 4 + 1], nor[w * 4 + 2], nor[w * 4 + 3]) } idx.push(p, v, v + 1, p, v + 1, q) }
+      if (z - h[k + 1] >= lim) { const e = corner(i, j - 1, k + 1), f = corner(i, j, k + 1); wall(X1, Z0, X1, Z1, 1, 0, _pos[b * 3 + 1], _pos[c * 3 + 1], _pos[e * 3 + 1], _pos[f * 3 + 1]) }
+      if (z - h[k - 1] >= lim) { const e = corner(i - 1, j, k - 1), f = corner(i - 1, j - 1, k - 1); wall(X0, Z1, X0, Z0, -1, 0, _pos[d * 3 + 1], _pos[a * 3 + 1], _pos[e * 3 + 1], _pos[f * 3 + 1]) }
+      if (z - h[k + W] >= lim) { const e = corner(i, j, k + W), f = corner(i - 1, j, k + W); wall(X1, Z1, X0, Z1, 0, -1, _pos[c * 3 + 1], _pos[d * 3 + 1], _pos[e * 3 + 1], _pos[f * 3 + 1]) }
+      if (z - h[k - W] >= lim) { const e = corner(i - 1, j - 1, k - W), f = corner(i, j - 1, k - W); wall(X0, Z0, X1, Z0, 0, 1, _pos[a * 3 + 1], _pos[b * 3 + 1], _pos[e * 3 + 1], _pos[f * 3 + 1]) }
       if (i === 1) hem(d, a); if (i === cells) hem(b, c); if (j === 1) hem(a, b); if (j === cells) hem(c, d)
     }
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3))
-    g.setAttribute('aN', new THREE.BufferAttribute(Int8Array.from(nor), 4, true))
-    g.setAttribute('aT', new THREE.BufferAttribute(new Float32Array(top), 1))
-    g.setIndex(new THREE.BufferAttribute(pos.length / 3 > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1))
+    g.setAttribute('position', new THREE.BufferAttribute(_pos.slice(0, nv * 3), 3))
+    g.setAttribute('aN', new THREE.BufferAttribute(_nor.slice(0, nv * 4), 4, true))
+    g.setAttribute('aT', new THREE.BufferAttribute(_top.slice(0, nv), 1))
+    g.setIndex(new THREE.BufferAttribute(nv > 65535 ? _idx.slice(0, ni) : new Uint16Array(_idx.subarray(0, ni)), 1))
     return g
   }
 }

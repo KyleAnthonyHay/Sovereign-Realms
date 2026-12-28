@@ -6,22 +6,32 @@ import { BUILDINGS } from '../core/rules.ts'
 import type { Building, World } from '../sim/world.ts'
 import { Batches, GHOST, type Models } from './models.ts'
 
-interface Item { m: string; x: number; y: number; z: number; yaw: number; s: number; r: number; h: number; team: number; far: number; tree: number }
-const CELL = 24, RAD = Math.PI / 180
+interface Item { m: string; x: number; y: number; z: number; yaw: number; s: number; r: number; h: number; team: number; far: number; tree: number; cast: boolean }
+interface ItemCell { box: THREE.Box3; cx: number; cy: number; rad: number; items: Item[] }
+const CELL = 24, ICELL = 48, RAD = Math.PI / 180
 const TREE = /Pine|Blossom|Tree2/
 
 export class Scenery {
   private models: Models
   private map: GameMap
   private view: Batches
+  private blds: Batches
   private cast: Batches
   private ghost: Batches
   private items: Item[] = []
-  private grass: { m: string; far: number; cells: Map<number, Float32Array> }[] = []
+  private itemCells: ItemCell[] = []
+  private grass: { m: string; card: boolean; far: number; cells: Map<number, Float32Array> }[] = []
   private last = new THREE.Matrix4()
+  private lastBld = new THREE.Matrix4()
+  private lastSightVer = -1
+  private lastSightOn = -1
+  private lastEff = -1
+  private sp = new THREE.Sphere()
+  private look = new THREE.Vector3()
   private down: Uint8Array
   private dead = new Set<number>()        // grass cells under buildings are thinned by asking the nav grid
   dirty = true
+  bldsDirty = true
   detail = 1
   /** x, y, radius of every trunk */
   readonly trees: Float32Array
@@ -29,7 +39,7 @@ export class Scenery {
 
   constructor(models: Models, map: GameMap, scatter: Uint8Array, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.map = map
-    this.view = new Batches(models, scene); this.cast = new Batches(models, shadow, true); this.ghost = new Batches(models, scene)
+    this.view = new Batches(models, scene); this.blds = new Batches(models, scene); this.cast = new Batches(models, shadow, true); this.ghost = new Batches(models, scene)
     const dv = new DataView(scatter.buffer, scatter.byteOffset), H = map.half, trunks: number[] = []
     for (const k of map.meta.scatter) {
       const tree = TREE.test(k.mesh), bush = /Bush/.test(k.mesh), info = models.index[k.mesh]
@@ -39,7 +49,8 @@ export class Scenery {
         const o = k.offset + i * 6, x = dv.getUint16(o, true) / 64 - H, y = dv.getUint16(o + 2, true) / 64 - H, yaw = (scatter[o + 4] / 255) * Math.PI * 2, s = scatter[o + 5] / 100
         const z = map.ground(x, y)
         if (tree || bush) {
-          this.items.push({ m: k.mesh, x, y, z: z - 0.05, yaw, s, r: Math.max(info.hi[0], info.hi[2]) * s, h: info.hi[1] * s, team: 2, far: tree ? 1e9 : 260, tree: tree ? trunks.length / 3 : -1 })
+          const h = info.hi[1] * s
+          this.items.push({ m: k.mesh, x, y, z: z - 0.05, yaw, s, r: Math.max(info.hi[0], info.hi[2]) * s, h, team: 2, far: tree ? 1e9 : 260, tree: tree ? trunks.length / 3 : -1, cast: h >= 0.7 })
           if (tree) trunks.push(x, y, 0.6 * s)
         } else {
           const c = Math.floor((y + H) / CELL) * 64 + Math.floor((x + H) / CELL)
@@ -47,7 +58,7 @@ export class Scenery {
           l.push(x, z - 0.03, -y, yaw, s)
         }
       }
-      if (cells.size) this.grass.push({ m: k.mesh, far: /Grass|Weed/.test(k.mesh) ? 78 : 110, cells: new Map([...cells].map(([c, l]) => [c, new Float32Array(l)])) })
+      if (cells.size) this.grass.push({ m: k.mesh, card: /Grass|Fern|Weed/.test(k.mesh), far: /Grass|Weed/.test(k.mesh) ? 78 : 110, cells: new Map([...cells].map(([c, l]) => [c, new Float32Array(l)])) })
     }
     this.trees = new Float32Array(trunks); this.down = new Uint8Array(trunks.length / 3)
     for (const p of [...map.meta.props, ...map.meta.petals]) {
@@ -58,8 +69,30 @@ export class Scenery {
       let z = p.p[2]
       if (!water && Math.abs(z - map.ground(p.p[0], p.p[1])) < 1.2) z = map.ground(p.p[0], p.p[1]) - 0.02
       if (/Port_/.test(p.m)) z = p.p[2]
-      this.items.push({ m: p.m, x: p.p[0], y: p.p[1], z, yaw: p.y * RAD, s: p.s, r: big * 0.7, h: big, team: p.t, far: big > 12 ? 1e9 : big > 3 ? 420 : /Wheat/.test(p.m) ? 170 : 190, tree: -1 })
+      const cast = big >= 0.7 && !/Wheat|Petal|Rails|SnowCap/.test(p.m)
+      this.items.push({ m: p.m, x: p.p[0], y: p.p[1], z, yaw: p.y * RAD, s: p.s, r: big * 0.7, h: big, team: p.t, far: big > 12 ? 1e9 : big > 3 ? 420 : /Wheat/.test(p.m) ? 170 : 190, tree: -1, cast })
       for (const l of info.lights ?? []) if (/Lantern/.test(p.m)) this.lights.push({ x: p.p[0] + l[0], y: z + l[1], z: -p.p[1] + l[2], id: 0 })
+    }
+    // Group static items into 48m spatial cells for fast frustum, fog, and shadow culling.
+    const grid = new Map<number, Item[]>(), per = Math.ceil((H * 2) / ICELL)
+    for (const t of this.items) {
+      const ci = Math.min(per - 1, Math.max(0, Math.floor((t.x + H) / ICELL)))
+      const cj = Math.min(per - 1, Math.max(0, Math.floor((t.y + H) / ICELL)))
+      const key = cj * per + ci
+      let list = grid.get(key); if (!list) grid.set(key, (list = []))
+      list.push(t)
+    }
+    for (const items of grid.values()) {
+      const box = new THREE.Box3()
+      for (const t of items) {
+        const rad = Math.max(t.r, t.h * 0.6)
+        box.min.x = Math.min(box.min.x, t.x - rad); box.max.x = Math.max(box.max.x, t.x + rad)
+        box.min.y = Math.min(box.min.y, t.z - 1); box.max.y = Math.max(box.max.y, t.z + t.h + 1)
+        box.min.z = Math.min(box.min.z, -t.y - rad); box.max.z = Math.max(box.max.z, -t.y + rad)
+      }
+      const cx = (box.min.x + box.max.x) * 0.5, cy = -((box.min.z + box.max.z) * 0.5)
+      const rad = Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5
+      this.itemCells.push({ box, cx, cy, rad, items })
     }
   }
   fell(i: number) { this.down[i] = 1; this.dirty = true }
@@ -124,53 +157,86 @@ export class Scenery {
   }
 
   /** all the trees up again */
-  stand() { this.down.fill(0); this.dirty = true }
+  stand() { this.down.fill(0); this.dirty = this.bldsDirty = true }
 
-  private lod(m: string, d: number, s: number) { return this.models.level(m, d / (this.detail * Math.max(0.7, s))) }
+  private lod(m: string, d: number, s: number, eff: number) { return this.models.level(m, d / (eff * Math.max(0.7, s))) }
 
-  update(cam: THREE.PerspectiveCamera, fr: THREE.Frustum, world: World, placing: { b: { kind: Building['kind']; x: number; y: number; z: number; yaw: number }; ok: boolean } | null) {
+  update(
+    cam: THREE.PerspectiveCamera,
+    fr: THREE.Frustum,
+    world: World,
+    placing: { b: { kind: Building['kind']; x: number; y: number; z: number; yaw: number }; ok: boolean } | null,
+    effDetail = this.detail,
+    pxPerM = 1400,
+    sightOn = 0,
+    explored?: (x: number, y: number, r: number) => boolean,
+  ) {
     const m = cam.matrixWorld, moved = !m.equals(this.last)
-    // (sites rise and buildings are struck: those are written every frame with the rest)
-    const busy = world.buildings.some((b) => !b.done || world.time - b.hurtAt < 0.4)
-    if (moved || this.dirty || busy) {
-      this.last.copy(m); this.dirty = false
-      const V = this.view, sp = new THREE.Sphere(), cp = cam.position
+    const fogChanged = sightOn !== this.lastSightOn || (sightOn > 0.5 && world.sightVersion !== this.lastSightVer)
+    const effChanged = Math.abs(effDetail - this.lastEff) > 0.02
+    const sp = this.sp, cp = cam.position
+    if (moved || this.dirty || fogChanged || effChanged) {
+      this.last.copy(m); this.dirty = false; this.lastSightVer = world.sightVersion; this.lastSightOn = sightOn; this.lastEff = effDetail
+      const V = this.view
+      // Tiny-prop screen-height cull threshold in pixels (subtle at full detail, stronger on medium/low).
+      const minPx = this.detail >= 1 ? 1.4 : this.detail >= 0.8 ? 2.4 : 3.6
       V.clear()
-      for (const t of this.items) {
-        if (t.tree >= 0 && this.down[t.tree]) continue
-        sp.center.set(t.x, t.z + t.h * 0.5, -t.y); sp.radius = Math.max(t.r, t.h * 0.6)
-        const d = cp.distanceTo(sp.center)
-        if (d > t.far || !fr.intersectsSphere(sp)) continue
-        V.get(t.m, this.lod(t.m, d, t.s)).add(t.x, t.z, -t.y, t.yaw, t.s, t.team === 1 - ME.team ? 1 : 0, 1, 0)
+      for (const cell of this.itemCells) {
+        if (!fr.intersectsBox(cell.box)) continue
+        const fogged = !!explored && !explored(cell.cx, cell.cy, cell.rad)
+        for (const t of cell.items) {
+          if (t.tree >= 0 && this.down[t.tree]) continue
+          if (fogged && t.h < 2.2) continue
+          sp.center.set(t.x, t.z + t.h * 0.5, -t.y); sp.radius = Math.max(t.r, t.h * 0.6)
+          const d = cp.distanceTo(sp.center)
+          if (d > t.far) continue
+          if (t.h * pxPerM < minPx * d) continue
+          if (!fr.intersectsSphere(sp)) continue
+          const lv = fogged ? this.models.index[t.m].lods.length - 1 : this.lod(t.m, d, t.s, effDetail)
+          V.get(t.m, lv).add(t.x, t.z, -t.y, t.yaw, t.s, t.team === 1 - ME.team ? 1 : 0, 1, 0)
+        }
       }
+      // grass and flowers near the eye, thinning out with distance
+      const far = 78 * this.detail, H = this.map.half
+      this.look.set(0, 0, -1).applyQuaternion(cam.quaternion)
+      const gy = cp.y - this.map.ground(cp.x, -cp.z)
+      const ox = cp.x + this.look.x * Math.min(30, gy * 0.6), oz = cp.z + this.look.z * Math.min(30, gy * 0.6)
+      if (gy < 95 && this.detail > 0) for (const g of this.grass) {
+        const R = (g.far / 78) * far, R2 = R * R, invFade = 1 / (R * 0.3)
+        const b = V.get(g.m, 0, g.card ? 'card' : 'plain')
+        const i0 = Math.floor((ox - R + H) / CELL), i1 = Math.floor((ox + R + H) / CELL), j0 = Math.floor((-oz - R + H) / CELL), j1 = Math.floor((-oz + R + H) / CELL)
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const l = g.cells.get(j * 64 + i)
+          if (!l) continue
+          const gx = (i + 0.5) * CELL - H, gyc = (j + 0.5) * CELL - H
+          if (explored && !explored(gx, gyc, CELL * 0.72)) continue
+          sp.center.set(gx, l[1] + 0.5, -gyc); sp.radius = CELL * 0.75
+          if (!fr.intersectsSphere(sp)) continue
+          for (let k = 0; k < l.length; k += 5) {
+            const dx = l[k] - ox, dz = l[k + 2] - oz, d2 = dx * dx + dz * dz
+            if (d2 > R2) continue
+            if (this.dead.size && this.dead.has(world.nav.cell(l[k], -l[k + 2]))) continue
+            const d = Math.sqrt(d2)
+            b.add(l[k], l[k + 1], l[k + 2], l[k + 3], l[k + 4] * Math.min(1, (R - d) * invFade), 2, 1, 0)
+          }
+        }
+      }
+      V.done()
+    }
+    // Buildings are kept in a separate batch so construction/damage never rebuilds static trees & grass.
+    const busy = world.buildings.some((b) => !b.done || world.time - b.hurtAt < 0.4)
+    if (!m.equals(this.lastBld) || this.bldsDirty || busy || fogChanged || effChanged) {
+      this.lastBld.copy(m); this.bldsDirty = false
+      const B = this.blds
+      B.clear()
       for (const b of world.buildings) {
         if (!b.known[ME.team] || b.kind === 'mine') continue
         const info = this.models.index[b.model]
         sp.center.set(b.cx, b.z + 5, -b.cy); sp.radius = 17
         if (!fr.intersectsSphere(sp)) continue
-        this.put(V, b, this.lod(b.model, cp.distanceTo(sp.center), 1), info.hi[1])
+        this.put(B, b, this.lod(b.model, cp.distanceTo(sp.center), 1, effDetail), info.hi[1])
       }
-      // grass and flowers near the eye, thinning out with distance
-      const far = 78 * this.detail, H = this.map.half
-      const look = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), gy = cp.y - this.map.ground(cp.x, -cp.z)
-      const ox = cp.x + look.x * Math.min(30, gy * 0.6), oz = cp.z + look.z * Math.min(30, gy * 0.6)
-      if (gy < 95 && this.detail > 0) for (const g of this.grass) {
-        const R = (g.far / 78) * far, b = V.get(g.m, 0, /Grass|Fern|Weed/.test(g.m) ? 'card' : 'plain')
-        const i0 = Math.floor((ox - R + H) / CELL), i1 = Math.floor((ox + R + H) / CELL), j0 = Math.floor((-oz - R + H) / CELL), j1 = Math.floor((-oz + R + H) / CELL)
-        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-          const l = g.cells.get(j * 64 + i)
-          if (!l) continue
-          sp.center.set((i + 0.5) * CELL - H, l[1] + 0.5, -((j + 0.5) * CELL - H)); sp.radius = CELL * 0.75
-          if (!fr.intersectsSphere(sp)) continue
-          for (let k = 0; k < l.length; k += 5) {
-            const d = Math.hypot(l[k] - ox, l[k + 2] - oz)
-            if (d > R) continue
-            if (this.dead.size && this.dead.has(world.nav.cell(l[k], -l[k + 2]))) continue
-            b.add(l[k], l[k + 1], l[k + 2], l[k + 3], l[k + 4] * Math.min(1, (R - d) / (R * 0.3)), 2, 1, 0)
-          }
-        }
-      }
-      V.done()
+      B.done()
     }
     this.ghost.clear()
     if (placing) {
@@ -185,19 +251,29 @@ export class Scenery {
     V.get(b.model, lod).add(b.x, b.z - 0.02, -b.y, b.yaw, 1, b.team === ME.team ? 0 : 1, b.done ? 1 : 0.5, b.done ? 0 : 0.35 + (top + 0.2) * Math.min(1, b.built))
   }
   /** the ground under buildings carries no grass */
-  covered(world: World) { this.dead.clear(); for (const b of world.buildings) if (b.kind !== 'mine') for (const k of b.cells) this.dead.add(k); this.dirty = true }
+  covered(world: World) { this.dead.clear(); for (const b of world.buildings) if (b.kind !== 'mine') for (const k of b.cells) this.dead.add(k); this.dirty = this.bldsDirty = true }
 
-  casters(at: THREE.Vector3, r: number, world: World) {
-    const V = this.cast, big = r > 190
+  casters(_at: THREE.Vector3, r: number, fr: THREE.Frustum, world: World, coarse = false) {
+    const V = this.cast, big = r > 160 || coarse, sp = this.sp
     V.clear()
-    for (const t of this.items) {
-      if ((t.tree >= 0 && this.down[t.tree]) || t.h < (big ? 2.2 : 0.7) || /Wheat|Petal|Rails|SnowCap/.test(t.m)) continue
-      if (Math.hypot(t.x - at.x, -t.y - at.z) > r * 1.35 + t.h) continue
-      const n = this.models.index[t.m].lods.length
-      V.get(t.m, n === 4 ? (big ? 3 : 2) : n - 1).add(t.x, t.z, -t.y, t.yaw, t.s, 0, 1, 0)
+    for (const cell of this.itemCells) {
+      if (!fr.intersectsBox(cell.box)) continue
+      for (const t of cell.items) {
+        if (!t.cast || (t.tree >= 0 && this.down[t.tree]) || t.h < (big ? 2.2 : 0.7)) continue
+        sp.center.set(t.x, t.z + t.h * 0.5, -t.y); sp.radius = Math.max(t.r, t.h * 0.6)
+        if (!fr.intersectsSphere(sp)) continue
+        const n = this.models.index[t.m].lods.length
+        V.get(t.m, n - 1).add(t.x, t.z, -t.y, t.yaw, t.s, 0, 1, 0)
+      }
     }
-    for (const b of world.buildings) if (b.known[ME.team] && b.kind !== 'mine') this.put(V, b, this.models.index[b.model].lods.length - (big ? 1 : 2), this.models.index[b.model].hi[1])
+    for (const b of world.buildings) {
+      if (!b.known[ME.team] || b.kind === 'mine') continue
+      sp.center.set(b.cx, b.z + 5, -b.cy); sp.radius = 17
+      if (!fr.intersectsSphere(sp)) continue
+      const m = this.models.index[b.model]
+      this.put(V, b, m.lods.length - (big || r > 130 ? 1 : 2), m.hi[1])
+    }
     V.done()
   }
-  get drawn() { return this.view.drawn }
+  get drawn() { return this.view.drawn + this.blds.drawn }
 }

@@ -165,7 +165,8 @@ export class Water {
     for (const f of foot.values()) this.feet.push([f[0] / f[3], f[2], -f[1] / f[3], f[3], f[4]])
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aF', new THREE.BufferAttribute(new Float32Array(af), 3)); g.setIndex(idx)
-    const r = new THREE.Mesh(g, material(RIV_VS, RIV_FS, { uniforms: { ...uniforms, uFeet: { value: Array.from({ length: 6 }, (_, i) => { const m = this.feet[i]; return m ? new THREE.Vector4(m[0], m[1], m[2], Math.max(3, m[3] * 0.8)) : new THREE.Vector4() }) } }, side: THREE.DoubleSide }).main); r.frustumCulled = false
+    g.computeBoundingBox(); g.computeBoundingSphere()
+    const r = new THREE.Mesh(g, material(RIV_VS, RIV_FS, { uniforms: { ...uniforms, uFeet: { value: Array.from({ length: 6 }, (_, i) => { const m = this.feet[i]; return m ? new THREE.Vector4(m[0], m[1], m[2], Math.max(3, m[3] * 0.8)) : new THREE.Vector4() }) } }, side: THREE.DoubleSide }).main); r.frustumCulled = true; r.matrixAutoUpdate = false
     this.group.add(r)
   }
 
@@ -194,7 +195,8 @@ export class Water {
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('iU', new THREE.BufferAttribute(new Float32Array(u), 4)); g.setIndex(idx)
-    const m = new THREE.Mesh(g, material(FALL_VS, FALL_FS, { uniforms: {}, side: THREE.DoubleSide }).main); m.frustumCulled = false
+    g.computeBoundingBox(); g.computeBoundingSphere()
+    const m = new THREE.Mesh(g, material(FALL_VS, FALL_FS, { uniforms: {}, side: THREE.DoubleSide }).main); m.frustumCulled = true; m.matrixAutoUpdate = false
     return m
   }
 }

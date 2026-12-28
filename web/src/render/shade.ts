@@ -23,11 +23,12 @@ export const G = {
   uTexelA: { value: new THREE.Vector2(1 / 2048, 0.05) },
   uTexelB: { value: new THREE.Vector2(1 / 1024, 0.05) },
   uFocus: { value: new THREE.Vector4(0, 0, 0, 100) },
+  uSoft: { value: 1 },
 }
 
 export const HEAD = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
-uniform float uTime, uHazeFar, uExposure, uHalf, uSightOn;
+uniform float uTime, uHazeFar, uExposure, uHalf, uSightOn, uSoft;
 uniform vec3 uSun, uSunCol, uSky, uGround, uHaze;
 uniform vec4 uFocus;
 `
@@ -45,23 +46,23 @@ float lit(vec3 p, vec3 n, float ndl){
   if (max(e.x, max(e.y, e.z)) < .497) {
     float t = uTexelA.x * 1.1, b = .0004;
     a.z -= b;
-    #ifdef SOFT
-    s = .25 * (texture(uShadowA, a.xyz + vec3(-t, -.4 * t, 0.)) + texture(uShadowA, a.xyz + vec3(.4 * t, -t, 0.)) + texture(uShadowA, a.xyz + vec3(t, .4 * t, 0.)) + texture(uShadowA, a.xyz + vec3(-.4 * t, t, 0.)));
-    #else
-    s = texture(uShadowA, a.xyz);
-    #endif
+    if (uSoft > .5) {
+      s = .25 * (texture(uShadowA, a.xyz + vec3(-t, -.4 * t, 0.)) + texture(uShadowA, a.xyz + vec3(.4 * t, -t, 0.)) + texture(uShadowA, a.xyz + vec3(t, .4 * t, 0.)) + texture(uShadowA, a.xyz + vec3(-.4 * t, t, 0.)));
+    } else {
+      s = texture(uShadowA, a.xyz);
+    }
     s = mix(s, 1., smoothstep(.44, .497, max(e.x, e.y)));
   }
   vec4 b = uMatB * vec4(p + n * uTexelB.y * k, 1.);
   e = abs(b.xyz - .5);
   if (max(e.x, max(e.y, e.z)) < .497) {
     b.z -= .0004;
-    #ifdef SOFT
-    float t = uTexelB.x * .9;
-    s = min(s, .5 * (texture(uShadowB, b.xyz + vec3(-t, t, 0.) * .5) + texture(uShadowB, b.xyz + vec3(t, -t, 0.) * .5)));
-    #else
-    s = min(s, texture(uShadowB, b.xyz));
-    #endif
+    if (uSoft > .5) {
+      float t = uTexelB.x * .9;
+      s = min(s, .5 * (texture(uShadowB, b.xyz + vec3(-t, t, 0.) * .5) + texture(uShadowB, b.xyz + vec3(t, -t, 0.) * .5)));
+    } else {
+      s = min(s, texture(uShadowB, b.xyz));
+    }
   }
   return s * smoothstep(0., .12, ndl);
 }
@@ -106,17 +107,15 @@ vec4 finish(vec3 c, vec3 p){
 }
 `
 
-const variants: THREE.ShaderMaterial[] = []
 export let soft = true
-export function setSoft(on: boolean) { soft = on; for (const m of variants) { if (on) m.defines.SOFT = 1; else delete m.defines.SOFT; m.needsUpdate = true } }
+export function setSoft(on: boolean) { soft = on; G.uSoft.value = on ? 1 : 0 }
 
 /** a lit material and, for what throws a shadow, its twin that writes only depth */
 export function material(vs: string, fs: string, opt: { uniforms?: Record<string, THREE.IUniform>; defines?: Record<string, unknown>; side?: THREE.Side; transparent?: boolean; depthWrite?: boolean; cut?: boolean; polygonOffset?: number; blending?: THREE.Blending } = {}) {
   const uniforms = { ...G, ...opt.uniforms } as Record<string, THREE.IUniform>
-  const main = new THREE.ShaderMaterial({ uniforms, defines: { ...opt.defines, ...(soft ? { SOFT: 1 } : {}) }, vertexShader: HEAD + vs, fragmentShader: HEAD + LIGHT + fs, side: opt.side ?? THREE.FrontSide, transparent: !!opt.transparent, depthWrite: opt.depthWrite ?? true })
+  const main = new THREE.ShaderMaterial({ uniforms, defines: { ...opt.defines }, vertexShader: HEAD + vs, fragmentShader: HEAD + LIGHT + fs, side: opt.side ?? THREE.FrontSide, transparent: !!opt.transparent, depthWrite: opt.depthWrite ?? true })
   if (opt.blending) main.blending = opt.blending
   if (opt.polygonOffset) { main.polygonOffset = true; main.polygonOffsetFactor = opt.polygonOffset; main.polygonOffsetUnits = opt.polygonOffset }
-  variants.push(main)
   const depth = new THREE.ShaderMaterial({ uniforms, defines: { ...opt.defines, DEPTH: 1 }, vertexShader: HEAD + vs, fragmentShader: opt.cut ? HEAD + LIGHT + fs : 'void main(){ }', side: THREE.DoubleSide, colorWrite: false })
   return { main, depth }
 }

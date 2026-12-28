@@ -55,39 +55,119 @@ void main(){
   gl_FragColor = finish(c * lightOn(n, wP, .62 + .38 * clamp(.5 + n.y, 0., 1.)), wP);
 }`
 
+import type { GameMap } from '../core/map.ts'
+
 export class Rocks {
   readonly view = new THREE.Group()
   readonly cast = new THREE.Group()
-  private list: { far: number[]; n: number; box: THREE.Box3; mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; dep: THREE.Mesh; dgeo: THREE.InstancedBufferGeometry }[] = []
+  private map: GameMap
+  private list: { far: number[]; n: number; cx: number; cy: number; rad: number; box: THREE.Box3; mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; dep: THREE.Mesh; dgeo: THREE.InstancedBufferGeometry }[] = []
   detail = 1
   drawn = 0
-  constructor(ix: RockIndex, bytes: Uint8Array, slots: string[], grain: THREE.Texture) {
+  constructor(ix: RockIndex, bytes: Uint8Array, slots: string[], grain: THREE.Texture, map: GameMap) {
+    this.map = map
     const N = ix.total, raw = new Uint8Array(N * 20)
     for (let b = 0; b < 20; b++) for (let k = 0, o = b * N; k < N; k++) raw[k * 20 + b] = bytes[o + k]
     const words = new Uint32Array(raw.buffer), corner = new THREE.BufferAttribute(new Float32Array([0, 1, 2].flatMap((f) => [f, 0, 0, f, 1, 0, f, 1, 1, f, 0, 1])), 3), tri = new THREE.BufferAttribute(new Uint16Array([0, 1, 2].flatMap((f) => [0, 1, 2, 0, 2, 3].map((i) => i + f * 4))), 1)
     const mat = material(VS, FS, { uniforms: { uGrain: { value: grain } }, defines: { S_STONE: `${slots.indexOf('R_stone')}.`, S_MOSS: `${slots.indexOf('R_moss')}.` }, side: THREE.DoubleSide })
+    // Subdivide 60m chunks into tighter 40m spatial cells (re-sorted largest-first within each cell)
+    // for sharper frustum, fog, and terrain-ridge culling without bloating far draw calls.
+    const SUB = 40, H = map.half, SPER = Math.round((H * 2) / SUB)
+    const subs = new Map<number, { k: number; big: number }[]>()
     for (const c of ix.chunks) {
-      const buf = new THREE.InstancedInterleavedBuffer(words.subarray(c.at * 5, (c.at + c.n) * 5), 5)
+      for (let k = c.at, end = c.at + c.n; k < end; k++) {
+        const w0 = words[k * 5], w2 = words[k * 5 + 2]
+        const rx = (w0 & 65535) / 91 - 360, rz = (w0 >>> 16) / 91 - 360
+        const sx = (w2 & 1023) * 0.01, sy = ((w2 >>> 10) & 2047) * 0.01, sz = (w2 >>> 21) * 0.01
+        const big = sx * sy + sy * sz + sx * sz
+        const si = Math.min(SPER - 1, Math.max(0, Math.floor((rx + H) / SUB)))
+        const sj = Math.min(SPER - 1, Math.max(0, Math.floor((-rz + H) / SUB)))
+        const key = sj * SPER + si
+        let list = subs.get(key)
+        if (!list) { list = []; subs.set(key, list) }
+        list.push({ k, big })
+      }
+    }
+    const packed = new Uint32Array(N * 5)
+    let cursor = 0
+    for (const ks of subs.values()) {
+      ks.sort((a, b) => b.big - a.big)
+      const n = ks.length
+      const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]
+      let f0 = n, f1 = n, f2 = n
+      const start = cursor
+      for (let i = 0; i < n; i++) {
+        const entry = ks[i], src = entry.k * 5, dst = cursor * 5
+        const w0 = words[src], w1 = words[src + 1], w2 = words[src + 2]
+        packed[dst] = w0; packed[dst + 1] = w1; packed[dst + 2] = w2; packed[dst + 3] = words[src + 3]; packed[dst + 4] = words[src + 4]
+        cursor++
+        const rx = (w0 & 65535) / 91 - 360, rz = (w0 >>> 16) / 91 - 360, ry = (w1 & 65535) / 256 - 10
+        const sx = (w2 & 1023) * 0.01, sy = ((w2 >>> 10) & 2047) * 0.01, sz = (w2 >>> 21) * 0.01
+        const rad = Math.hypot(sx, sy, sz) * 0.5
+        if (rx - rad < lo[0]) lo[0] = rx - rad; if (rx + rad > hi[0]) hi[0] = rx + rad
+        if (ry - rad < lo[1]) lo[1] = ry - rad; if (ry + rad > hi[1]) hi[1] = ry + rad
+        if (rz - rad < lo[2]) lo[2] = rz - rad; if (rz + rad > hi[2]) hi[2] = rz + rad
+        if (f0 === n && entry.big < 2.2) f0 = i
+        if (f1 === n && entry.big < 0.7) f1 = i
+        if (f2 === n && entry.big < 0.2) f2 = i
+      }
+      const buf = new THREE.InstancedInterleavedBuffer(packed.subarray(start * 5, cursor * 5), 5)
       const make = (m: THREE.Material, to: THREE.Group) => {
         const g = new THREE.InstancedBufferGeometry(); g.setAttribute('aC', corner); g.setIndex(tri)
-        g.setAttribute('iR', new THREE.InterleavedBufferAttribute(buf, 4, 0)); g.setAttribute('iT', new THREE.InterleavedBufferAttribute(buf, 1, 4)); g.instanceCount = c.n
+        g.setAttribute('iR', new THREE.InterleavedBufferAttribute(buf, 4, 0)); g.setAttribute('iT', new THREE.InterleavedBufferAttribute(buf, 1, 4)); g.instanceCount = n
         const q = new THREE.Mesh(g, m); q.frustumCulled = false; q.matrixAutoUpdate = false; q.visible = false; to.add(q); return { g, q }
       }
       const a = make(mat.main, this.view), b = make(mat.depth, this.cast)
-      this.list.push({ far: c.far, n: c.n, box: new THREE.Box3(new THREE.Vector3(...c.lo), new THREE.Vector3(...c.hi)), mesh: a.q, geo: a.g, dep: b.q, dgeo: b.g })
+      const box = new THREE.Box3(new THREE.Vector3(lo[0], lo[1], lo[2]), new THREE.Vector3(hi[0], hi[1], hi[2]))
+      const cx = (lo[0] + hi[0]) * 0.5, cy = -((lo[2] + hi[2]) * 0.5), rad = Math.hypot(hi[0] - lo[0], hi[2] - lo[2]) * 0.5
+      this.list.push({ far: [f0, f1, f2], n, cx, cy, rad, box, mesh: a.q, geo: a.g, dep: b.q, dgeo: b.g })
     }
   }
-  update(cam: THREE.PerspectiveCamera, fr: THREE.Frustum) {
+  /** conservative terrain-ridge check: returns true only if all 5 top points of box (+2.5m margin) are blocked by terrain */
+  private occluded(cam: THREE.Vector3, box: THREE.Box3): boolean {
+    const cx = cam.x, cy = cam.y, cz = cam.z
+    const ty = box.max.y + 2.5
+    if (ty > cy + 25) return false
+    const x0 = box.min.x, x1 = box.max.x, z0 = box.min.z, z1 = box.max.z
+    const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5
+    const map = this.map
+    // test 5 top points (4 corners + center); if ANY point has clear line of sight, not occluded
+    const pts = [x0, z0, x1, z0, x0, z1, x1, z1, mx, mz]
+    for (let p = 0; p < 10; p += 2) {
+      const tx = pts[p], tz = pts[p + 1]
+      const dx = tx - cx, dy = ty - cy, dz = tz - cz
+      let blocked = false
+      for (let s = 1; s <= 5; s++) {
+        const t = 0.16 + s * 0.14
+        const h = map.raw(cx + dx * t, -(cz + dz * t))
+        if (h > cy + dy * t + 2.2) { blocked = true; break }
+      }
+      if (!blocked) return false
+    }
+    return true
+  }
+  update(cam: THREE.PerspectiveCamera, fr: THREE.Frustum, effDetail = this.detail, explored?: (x: number, y: number, r: number) => boolean) {
     this.drawn = 0
+    const cp = cam.position
     for (const c of this.list) {
-      const d = c.box.distanceToPoint(cam.position) / this.detail
-      c.mesh.visible = fr.intersectsBox(c.box)
-      if (!c.mesh.visible) continue
-      c.geo.instanceCount = d < 70 ? c.n : d < 300 ? c.far[1] : c.far[0]
+      if (!fr.intersectsBox(c.box)) { c.mesh.visible = false; continue }
+      const rawD = c.box.distanceToPoint(cp)
+      if (rawD > 28 && this.occluded(cp, c.box)) { c.mesh.visible = false; continue }
+      c.mesh.visible = true
+      if (explored && !explored(c.cx, c.cy, c.rad)) {
+        c.geo.instanceCount = c.far[0]
+      } else {
+        const d = rawD / effDetail
+        c.geo.instanceCount = d < 46 ? c.n : d < 92 ? c.far[2] : d < 185 ? c.far[1] : c.far[0]
+      }
       this.drawn += c.geo.instanceCount
     }
   }
-  casters(at: THREE.Vector3, r: number) {
-    for (const c of this.list) { c.dep.visible = c.box.distanceToPoint(at) < r * 1.35; c.dgeo.instanceCount = r > 190 ? c.far[0] : c.far[1] }
+  casters(_at: THREE.Vector3, _r: number, fr: THREE.Frustum, skip = false) {
+    for (const c of this.list) {
+      if (skip || !fr.intersectsBox(c.box)) { c.dep.visible = false; continue }
+      c.dep.visible = true
+      c.dgeo.instanceCount = c.far[0]
+    }
   }
 }

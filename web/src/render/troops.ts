@@ -3,7 +3,7 @@ import { ME } from '../core/me.ts'
 import * as THREE from 'three'
 import type { World, Unit } from '../sim/world.ts'
 import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
-import { CLIPS, FRAMES, bakeRig, type Clip } from './rig.ts'
+import { FRAMES, bakeRig, type Clip } from './rig.ts'
 import { material } from './shade.ts'
 
 const VS = UNPACK + /* glsl */ `
@@ -42,6 +42,7 @@ void main(){
 }`
 
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
+const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5 }
 interface Look { clip: number; t: number; f: number; from: number; mix: number }
 
 export class Troops {
@@ -52,8 +53,11 @@ export class Troops {
   private looks = new Map<number, Look>()
   private scene: THREE.Scene
   private shadow: THREE.Scene
+  private sp = new THREE.Sphere(new THREE.Vector3(), 2)
+  private live = new Set<number>()
   detail = 1
   tris = 0
+  hasCasters = false
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.scene = scene; this.shadow = shadow
     for (const n of Object.values(KEYS)) {
@@ -61,7 +65,7 @@ export class Troops {
       this.mats.set(n, material(VS, FS, { uniforms: { uStep: { value: m.step }, uPose: { value: bakeRig(n, m) }, uPivot: { value: piv } }, defines: { PIV: piv.length }, side: THREE.DoubleSide }))
     }
     // (every batch made now, so that the first battle does not stop to build them)
-    for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true) }
+    for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); if (l === 3) this.batch(this.cast, n, l, true) }
   }
   private batch(set: Map<string, Batch>, n: string, l: number, depth: boolean) {
     const k = n + l
@@ -84,16 +88,21 @@ export class Troops {
     return v > u.r.walk * 1.18 ? ['run', -v / 3.5] : ['walk', -v / 2.15]        // (metres a pair of steps)
   }
 
-  update(world: World, k: number, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum, hidden: number) {
-    const now = world.time - (1 - k) * 0.05, sp = new THREE.Sphere(new THREE.Vector3(), 2)
+  update(world: World, k: number, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum, hidden: number, effDetail = this.detail, shadowFr?: THREE.Frustum) {
+    const now = world.time - (1 - k) * 0.05, sp = this.sp, cp = cam.position
     for (const b of this.view.values()) b.clear()
     for (const b of this.cast.values()) b.clear()
-    this.tris = 0
-    const live = new Set<number>()
-    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, clip: Clip, rate: number, fade: number, flash: number, id: number) => {
+    this.tris = 0; this.hasCasters = false
+    const live = this.live; live.clear()
+    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number]) => {
+      sp.center.set(x, z + 1, -y)
+      const vis = fr.intersectsSphere(sp)
+      const inShadow = !fade && (shadowFr ? shadowFr.intersectsSphere(sp) : cp.distanceTo(sp.center) < 150)
+      if (!vis && !inShadow) return
       live.add(id)
+      const [clip, rate] = clipOverride ?? this.clipOf(u, now)
       let l = this.looks.get(id)
-      const ci = CLIPS.indexOf(clip)
+      const ci = CLIP_ID[clip]
       if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1 }))
       if (l.clip !== ci) { l.from = l.f; l.mix = 0; if (rate >= 0 || clip === 'idle') l.t = 0; l.clip = ci }
       l.mix = Math.min(1, l.mix + dt / 0.14)
@@ -101,12 +110,14 @@ export class Troops {
       const ff = rate >= 0 ? l.t * (FRAMES - 1) : l.t * FRAMES, i = Math.floor(ff), a = ci * FRAMES + (i % FRAMES), b = ci * FRAMES + (rate >= 0 ? Math.min(FRAMES - 1, i + 1) : (i + 1) % FRAMES)
       l.f = ff - i > 0.5 ? b : a
       const f0 = l.mix < 1 ? l.from : a, f1 = l.mix < 1 ? l.f : b, w = l.mix < 1 ? l.mix : ff - i
-      sp.center.set(x, z + 1, -y)
-      const vis = fr.intersectsSphere(sp), d = cam.position.distanceTo(sp.center), scale = u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1
-      const lod = this.models.level(name, d / this.detail)
+      const scale = u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1
       const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0, f1, w, 0), c = q.c!; c[o] = scale; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = fade }
-      if (vis) { const q = this.batch(this.view, name, lod, false); write(q); this.tris += q.geo.index!.count / 3 }
-      if (d < 150 && !fade) write(this.batch(this.cast, name, d < 45 ? 2 : 3, true))
+      if (vis) {
+        const d = cp.distanceTo(sp.center)
+        const lod = this.models.level(name, d / effDetail)
+        const q = this.batch(this.view, name, lod, false); write(q); this.tris += q.geo.index!.count / 3
+      }
+      if (inShadow) { write(this.batch(this.cast, name, 3, true)); this.hasCasters = true }
     }
     for (const u of world.units) {
       if (u.id === hidden) continue
@@ -114,14 +125,14 @@ export class Troops {
       if (u.dead && u.team !== ME.team && !world.sight[ME.team][world.seeCell(u.x, u.y)]) continue
       const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump
       let dy = u.yaw - u.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
-      const yaw = u.pyaw + dy * k, [clip, rate] = this.clipOf(u, now)
+      const yaw = u.pyaw + dy * k
       const fade = u.dead ? Math.max(0, (now - u.dead - 9) / 4) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
-      put(u, KEYS[u.kind], x, y, z, yaw, clip, rate, Math.min(1, fade), flash, u.id)
+      put(u, KEYS[u.kind], x, y, z, yaw, Math.min(1, fade), flash, u.id)
       if (u.kind === 'catapult' && !u.dead) {
         // its two men: one behind, one at the crank
         const v = Math.hypot(u.vx, u.vy), go: [Clip, number] = v > 0.2 ? ['walk', -v / 2.15] : u.cool > 0 && u.swing < 0 ? ['work', -1.1] : ['idle', -0.3]
         const c = Math.cos(yaw), s = Math.sin(yaw)
-        for (const [n, bx, by] of [[1, -2.05, 0], [2, -1.35, 1.25]] as const) { const X = x + bx * c - by * s, Y = y + bx * s + by * c; put(u, 'U_Builder', X, Y, world.map.stand(X, Y), yaw + (v > 0.2 ? 0 : n === 2 ? -1.2 : 0), go[0], go[1], 0, flash, u.id + n * 1e6) }
+        for (const [n, bx, by] of [[1, -2.05, 0], [2, -1.35, 1.25]] as const) { const X = x + bx * c - by * s, Y = y + bx * s + by * c; put(u, 'U_Builder', X, Y, world.map.stand(X, Y), yaw + (v > 0.2 ? 0 : n === 2 ? -1.2 : 0), 0, flash, u.id + n * 1e6, go) }
       }
     }
     for (const b of this.view.values()) b.done()
