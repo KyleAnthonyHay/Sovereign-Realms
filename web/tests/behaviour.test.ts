@@ -125,3 +125,17 @@ test('recruits wait in ranks in the yard, facing out', () => {
   run(12); const us = w.units.filter((u) => u.kind === 'swordsman'); assert.equal(us.length, 5)
   assert.ok(us.every((u) => u.order.t === 'idle' && w.gapTo(b, u.x, u.y) === 0), us.map((u) => w.gapTo(b, u.x, u.y).toFixed(1)).join()); for (const u of us) for (const v of us) if (u !== v) assert.ok(Math.hypot(u.x - v.x, u.y - v.y) > 1)
 })
+
+test('one in a pocket from which there is no way is taken back to the last good ground, a played one sooner', () => {
+  const { w, o, run, put, gap } = field(), n = w.nav, k = n.region.findIndex((g, i) => g > 0 && !w.joined(g, w.region) && n.free(i))
+  assert.ok(k >= 0, 'the mountain has such ledges')
+  for (const played of [false, true]) {
+    const u = put('king', 0, 0, 0); run(0.5)
+    const was = { x: u.x, y: u.y }
+    if (played) o.apply(0, 0, { c: 'hero', id: u.id, x: 0, y: 0, r: 0, h: 0, a: 0 })
+    u.x = u.px = n.cx(k); u.y = u.py = n.cy(k); u.z = w.map.stand(u.x, u.y)
+    run(played ? 5 : 18); assert.ok(gap(u, was) > 5, 'not at once')
+    assert.ok(run(4, () => gap(u, was) < 2), 'he is back')
+    w.dismiss(u); w.forget(u.id); w.units.splice(w.units.indexOf(u), 1)
+  }
+})

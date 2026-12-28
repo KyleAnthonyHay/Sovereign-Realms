@@ -236,7 +236,7 @@ export class Fleet {
     const [gx, gy] = this.world(s, s.plan.gates[p.gate][0], p.side * s.plan.gates[p.gate][1]), L = hyp(p.x - gx, p.y - gy) || 1, fx = (p.x - gx) / L, fy = (p.y - gy) / L
     for (let i = 0; i < 30 && k < 0; i++) { const a = 0.8 + Math.floor(i / 3) * 1.1, b = ((i % 3) - 1) * 1.1, x = p.x + fx * a - fy * b, y = p.y + fy * a + fx * b, c = w.nav.cell(x, y); if (w.nav.free(c) && w.nav.region[c] === w.region && !w.units.some((o) => o !== u && !o.dead && !o.rider && sq(o.x - x) + sq(o.y - y) < 0.7)) k = c }
     if (k < 0) k = w.nav.near(p.x, p.y, w.region)
-    this.unseat(s, u); u.rider = null
+    this.unseat(s, u); u.rider = null; u.safeAt = w.time
     u.x = w.nav.cx(k); u.y = w.nav.cy(k); u.z = w.map.stand(u.x, u.y); u.homeX = u.x; u.homeY = u.y; u.swing = -1; u.vx = u.vy = 0
     w.give(u, { t: 'idle' })
   }
@@ -647,7 +647,7 @@ export class Fleet {
     const w = this.w
     if (r.st === 'off' || r.st === 'down' || (r.st === 'walk' && !r.deck)) {
       const [x, y] = this.world(s, r.x, r.y), g = r.goal
-      this.unseat(s, u); u.rider = null; u.x = x; u.y = y; u.z = w.map.stand(x, y); u.vx = u.vy = 0; u.homeX = x; u.homeY = y
+      this.unseat(s, u); u.rider = null; u.x = x; u.y = y; u.z = w.map.stand(x, y); u.vx = u.vy = 0; u.homeX = x; u.homeY = y; u.safeAt = w.time
       if (!w.nav.free(w.nav.cell(x, y))) { const k = w.nav.near(x, y, w.region); u.x = w.nav.cx(k); u.y = w.nav.cy(k) }
       if (g && !u.ctrl) w.give(u, { t: 'move', x: g.x, y: g.y, f: w.fieldTo(g.x, g.y) })
       return

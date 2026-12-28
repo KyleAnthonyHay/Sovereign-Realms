@@ -1042,11 +1042,7 @@ export class World {
   /** one who cannot get on: after three seconds he is set back along his own trail, each time farther; the fourth time he gives it up */
   private free(u: Unit, foe: Mark | null, want: number) {
     const o = u.order, now = this.time
-    if ((this.tick + u.id) % 20 === 0 && !u.on) {
-      // (one who came to a pocket from which there is no way is taken back to the last good ground)
-      const n = this.nav, g = n.region[n.cell(u.x, u.y)]
-      if (g && this.joined(g, this.region)) { u.safeX = u.x; u.safeY = u.y; u.safeAt = now } else if (now - u.safeAt > 20) this.put(u, u.safeX, u.safeY)
-    }
+    this.rescue(u)
     if (o.t !== 'move' && o.t !== 'amove' && (o.t !== 'attack' || foe && this.fight.dist(foe, u.x, u.y) < 12)) return
     const T = u.trail
     if ((this.tick + u.id) % 4 === 0 && (T.length < 2 || hyp(u.x - T[T.length - 2], u.y - T[T.length - 1]) >= 1)) { T.push(u.x, u.y); if (T.length > 80) T.splice(0, 2) }
@@ -1059,6 +1055,13 @@ export class World {
     if (u.sets > 3) { u.sets = 0; this.next(u); return }
     for (let i = T.length - 2; i >= 0; i -= 2) if (hyp(T[i] - u.x, T[i + 1] - u.y) >= 3 * u.sets && this.nav.free(this.nav.cell(T[i], T[i + 1]))) { this.put(u, T[i], T[i + 1]); T.length = i + 2; break }
     u.wayAt = -99; u.stuck = 0; if (o.t !== 'attack') o.way = undefined
+  }
+  /** the net under him: out of his depth, or in a pocket from which there is no way, he is taken back to the last good ground (a played one may stand on a rock) */
+  private rescue(u: Unit) {
+    if (u.on || u.fly) { u.safeAt = this.time; return }
+    if ((this.tick + u.id) % 4 || u.jump > 0) return
+    const n = this.nav, k = n.cell(u.x, u.y), g = n.region[k], off = this.time - u.safeAt
+    if (g && this.joined(g, this.region)) { u.safeX = u.x; u.safeY = u.y; u.safeAt = this.time } else if (off > (u.ctrl ? (g ? 6 : 1e9) : 20) || (off > 0.7 && !n.free(k) && this.deep(u.x, u.y) > 1.2)) this.put(u, u.safeX, u.safeY)
   }
   private put(u: Unit, x: number, y: number) { u.x = u.px = u.heldX = x; u.y = u.py = u.heldY = y; u.z = u.pz = this.map.stand(x, y); u.vx = u.vy = u.jump = u.vz = 0; u.safeAt = this.time }
 
@@ -1119,6 +1122,7 @@ export class World {
     const c = u.ctrl!, r = u.r, m = hyp(c.x, c.y)
     if ((!this.heroBlow(u) || u.on) && m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), 11 * DT)
     this.travel(u, c.x, c.y, m > 0.1 ? (u.bow ? r.walk * (u.on ? 1 : u.bow === 5 ? 0.45 : 0.2) : c.look ? r.walk * 0.6 : (c.run ? r.run : r.walk) * (u.swing >= 0 ? 0.45 : 1)) : 0)
+    this.rescue(u)
     u.homeX = u.x; u.homeY = u.y
     if (!u.on && !u.fly) this.fleet.tryHero(u)
   }
