@@ -107,6 +107,8 @@ export class Fx {
   mist(f: number[], dt: number) { const n = f[3] * 2.4 * dt * this.amount; for (let i = 0; i < Math.floor(n) || Math.random() < n - i; i++) this.p(f[0] + this.r(f[3] * 0.5), f[1] + 0.3, f[2] + 1.6 + this.r(0.9), { vy: 0.9 + Math.random() * 1.3, vx: this.r(0.7), vz: this.r(0.7) + 0.4, s: 1.8, ds: 2.6, c: [0.95, 0.98, 1], k: 1, T: 1.2 + Math.random(), a: 0.31, dr: this.r(0.3) }) }
   /** white water on the sea's face (map axes, with the way it drifts) */
   foam(x: number, y: number, vx: number, vy: number, s: number, a: number) { this.p(x + this.r(0.25), 0.12, -y + this.r(0.25), { vx, vz: -vy, s, ds: s * 0.55, c: [1.15, 1.2, 1.22], k: 1, T: 2 + Math.random() * 1.6, a, dr: this.r(0.3) }) }
+  /** a thread of mist off a wing's tip */
+  wisp(x: number, y: number, z: number) { this.p(x, y, z, { s: 0.16, ds: 0.5, c: [1.1, 1.14, 1.2], k: 1, T: 0.7, a: 0.2 }) }
   /** a gun speaks: a flash and a roll of powder smoke, away from the side */
   cannon(x: number, y: number, z: number, yaw: number) {
     const c = Math.cos(yaw), q = -Math.sin(yaw)

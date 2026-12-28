@@ -492,7 +492,7 @@ export class Fleet {
     if (s.sailing || s.dead) { this.say(s.team, 'The ship is under way: nobody boards it', true); return }
     if (!s.landed) { this.say(s.team, 'The ship lies off the shore: bring it to a quay or a shore to board it', true); return }
     let out = 0
-    const list = us.filter((u) => !u.rider).sort((a, b) => (sq(a.x - s.planks[0].x) + sq(a.y - s.planks[0].y)) - (sq(b.x - s.planks[0].x) + sq(b.y - s.planks[0].y)))
+    const list = us.filter((u) => !u.rider && !u.r.mount).sort((a, b) => (sq(a.x - s.planks[0].x) + sq(a.y - s.planks[0].y)) - (sq(b.x - s.planks[0].x) + sq(b.y - s.planks[0].y)))
     for (const u of list) {
       const i = this.seat(s, u)
       if (i < 0) { out++; continue }
@@ -508,7 +508,7 @@ export class Fleet {
     if (s.dead || s.sailing || !s.landed) { this.say(team, 'The boat is not landed: it cannot be boarded', true); return }
     const own = this.w.units.filter((u) => !u.dead && u.team === team && (u.rider?.ship === s.id || (u.order.t === 'board' && u.order.id === s.id && u.order.raid))).length
     let room = s.plan.cap - own, out = 0
-    for (const u of us) { if (u.rider || u.r.siege) continue; if (room-- <= 0) { out++; continue } this.w.give(u, { t: 'board', id: s.id, plank: s.planks.length > 1 && hyp(u.x - s.planks[1].x, u.y - s.planks[1].y) < hyp(u.x - s.planks[0].x, u.y - s.planks[0].y) ? 1 : 0, raid: true }) }
+    for (const u of us) { if (u.rider || u.r.siege || u.r.mount) continue; if (room-- <= 0) { out++; continue } this.w.give(u, { t: 'board', id: s.id, plank: s.planks.length > 1 && hyp(u.x - s.planks[1].x, u.y - s.planks[1].y) < hyp(u.x - s.planks[0].x, u.y - s.planks[0].y) ? 1 : 0, raid: true }) }
     if (out) this.say(team, 'The boat is full: no room aboard to storm it', true)
   }
   /** where one with a boarding errand should go; null: the errand is over */
@@ -525,6 +525,7 @@ export class Fleet {
   }
   /** from the shore onto the gangplank */
   private step(u: Unit, s: Ship, plank: number, st: Rider['st']) {
+    if (u.on) this.w.mounts.leave(u)          // (no mount goes up a plank)
     const p = s.planks[plank], [lx, ly] = this.local(s, u.x, u.y), [fx, fy] = this.local(s, p.x, p.y), [gx, gy, gz] = s.plan.gates[p.gate]
     u.rider = { ship: s.id, st, x: lx, y: ly, z: u.z, yaw: wrap(s.yaw - u.yaw), path: [[fx, fy, p.z], [gx, p.side * gy, gz], [gx + (st === 'raid' ? (this.w.random() - 0.5) * 1.6 : 0), p.side * (gy - (st === 'raid' ? 0.95 + this.w.random() * 0.8 : 0.5)), gz]], wait: 0, goal: null, plank, idle: 0, push: 0, deck: false }
     if (u.ctrl) return

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import type { Model } from './models.ts'
 
 export const FRAMES = 24
-export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead'] as const
+export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray'] as const
 export type Clip = (typeof CLIPS)[number]
 type E = [number, number, number]
 /** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '-' = not there */
@@ -28,6 +28,10 @@ function cape(p: number, out: number, wave: number): Pose {
   return o
 }
 
+/** astride: thighs out over the flanks and forward, knees bent */
+const astride = (side: number): E => { const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), side * 0.9076).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.698))); return [e.x, e.y, e.z] }
+const SEAT = { LegL: astride(1), LegR: astride(-1), ShinL: [0.995, 0, 0] as E, ShinR: [0.995, 0, 0] as E }
+
 const bowman = (k: string) => /Archer|Longbowman|Jonathan|Spy/.test(k)
 function pose(kind: string, clip: Clip, t: number): Pose {
   const p = t * TAU, spear = kind === 'U_Spearman', bow = bowman(kind), left = kind === 'U_Jonathan'           // (Jonathan holds his bow in the right hand)
@@ -36,7 +40,18 @@ function pose(kind: string, clip: Clip, t: number): Pose {
     const f = ease(t * 1.7), g = ease(t * 2.4 - 0.2)
     return { ...cape(p, 0.1, 0), root: [-1.5 * f, 0.25 * f, 0], rootAt: [0, 0.2 * f + .06 * S(Math.PI * Math.min(1, Math.max(0, (t - .59) * 5))), -0.3 * f], ArmL: [-0.5 * g, 0, 1.1 * g], ArmR: [-0.4 * g, 0, -1.2 * g], LegL: [-0.35 * g, 0, 0.12], LegR: [-0.05, 0, -0.16 * g], ShinL: [0.6 * g, 0, 0], ShinR: [0.2 * g, 0, 0], Head: [0.15 * g, 0.5 * g, 0], Arrow: '-' }
   }
+  if (clip === 'rideAttack') { const a = pose(kind, 'attack', t), lean = Array.isArray(a.Body) ? a.Body : [0, 0, 0]; return { ...a, Body: [lean[0] * 0.6, lean[1], 0], ...SEAT, root: undefined, rootAt: undefined } }
   const base: Pose = { Arrow: '-', Spyglass: kind === 'U_Spy' ? '-' : undefined }
+  // both hands low before him, at the reins
+  if (clip === 'ride') {
+    const b = S(p) * 0.04
+    return { ...base, ...cape(p, 0.45, 0.09), ...SEAT, Body: [0.05 + b, 0, 0], Chest: [0.04, 0, 0], Head: [-0.07 - b, 0, 0], ArmL: [-0.6 + b, 0, 0.1], ForeL: [-0.75, 0, 0], ArmR: [spear ? -0.35 : -0.55 + b, 0, -0.1], ForeR: [spear ? -0.4 : -0.75, 0, 0], ...(spear ? { 'Sword@': [0.1, 0, 0] as E } : {}), ...(bow ? { 'Bow@': [0.2, 0, 0] as E } : {}) }
+  }
+  // on one knee, head bowed
+  if (clip === 'pray') {
+    const b = S(p) * 0.015
+    return { ...base, ...cape(p, 0.06, 0.02), rootAt: [0, -0.3, 0], Body: [0.16 + b, 0, 0], Chest: [0.1, 0, 0], Head: [0.42 + b, 0, 0], ArmL: [-0.85, 0, -0.18], ForeL: [-1.1, 0, 0], ArmR: [-0.85, 0, 0.18], ForeR: [-1.1, 0, 0], LegL: [-1.35, 0, 0.05], ShinL: [1.35, 0, 0], LegR: [0.12, 0, -0.05], ShinR: [1.45, 0, 0], ...(bow ? { 'Bow@': [0.3, 0, 0] as E } : {}) }
+  }
   if (clip === 'idle') {
     const b = S(p) * 0.02
     return { ...base, ...cape(p, 0.12, 0.03), Chest: [0.015 + b, 0, 0], Head: [-b, S(p * 1) * 0.12, 0], ArmL: [b * 2 - 0.02, 0, 0.09], ArmR: [-b * 2, 0, -0.09], LegL: [0, 0, 0.05], LegR: [0, 0, -0.05], ...(spear ? { 'Sword@': [0.02, 0, 0] as E } : {}), ...(bow ? { 'Bow@': [0, 0, 0] as E } : {}) }

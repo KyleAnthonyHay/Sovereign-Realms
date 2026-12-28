@@ -14,6 +14,7 @@ import { Scenery } from './scenery.ts'
 import { G, material, noiseTexture, setSoft } from './shade.ts'
 import { Shadows } from './shadow.ts'
 import { ShipsView } from './ships.ts'
+import { Beasts } from './beasts.ts'
 import { Terrain } from './terrain.ts'
 import { Troops } from './troops.ts'
 import { Water } from './water.ts'
@@ -40,6 +41,7 @@ export class View {
   readonly rocks: Rocks
   readonly troops: Troops
   readonly ships: ShipsView
+  readonly beasts: Beasts
   private models: Models
   private fixed: Batches
   readonly water: Water
@@ -94,7 +96,7 @@ export class View {
     }
     this.fixed.done()
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
-    this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving)
+    this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
     this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models)
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
@@ -221,6 +223,8 @@ export class View {
     const me = eye.seeing ? this.self : null, held = this.hand.update(me, eye, dt, k, world.time)
     this.troops.clear = me ? { x: cam.position.x, y: -cam.position.z, r: 1.2 } : null
     this.ships.update(world, k, dt, cam, this.fr, effDetail, this.shadows.b.frustum, this.fx)
+    this.beasts.update(world, k, dt, cam, this.fr, this.hidden, effDetail, this.shadows.b.frustum, this.fx)
+    this.troops.seat = (id) => this.beasts.seat(id)
     this.troops.lift = (u) => this.ships.lift(world, u)
     this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
     this.life(world, eye, dt)
@@ -235,7 +239,7 @@ export class View {
         this.rocks.casters(at, r, sfr, low)
         this.scenery.casters(at, r, sfr, world, low)
       },
-      this.troops.hasCasters || this.ships.hasCasters,
+      this.troops.hasCasters || this.ships.hasCasters || this.beasts.hasCasters,
       low ? 2 : 1,
     )
     gl.render(this.scene, cam)
@@ -280,7 +284,7 @@ export class View {
   }
 
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.scenery.stand(); this.smooth.fill(0); this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

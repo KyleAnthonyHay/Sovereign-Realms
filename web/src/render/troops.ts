@@ -6,7 +6,7 @@ import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
 import { FRAMES, bakeRig, type Clip } from './rig.ts'
 import { material } from './shade.ts'
 
-const VS = UNPACK + /* glsl */ `
+export const UNIT_VS = UNPACK + /* glsl */ `
 attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
 uniform highp sampler2D uPose; uniform vec3 uPivot[PIV];
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vC;
@@ -16,6 +16,8 @@ void main(){
   oP = p + uPivot[b]; oN = n; vec3 t = vTint(); vT = vec4(t * t, vSlot()); vC = iC;
   mat4x3 m = frame(b, int(iB.x)) * (1. - iB.z) + frame(b, int(iB.y)) * iB.z;
   p = m * vec4(p, 1.); n = mat3(m[0], m[1], m[2]) * n;
+  // in the saddle he leans with his mount, about his hips
+  if (iB.w > .5) { float P = floor(iB.w / 4096.), A = (P - 2048.) / 652., B = (iB.w - P * 4096. - 2048.) / 652., ca = cos(A), sa = sin(A), cb = cos(B), sb = sin(B); mat3 R = mat3(1., 0., 0., 0., ca, -sa, 0., sa, ca) * mat3(cb, sb, 0., -sb, cb, 0., 0., 0., 1.); p = R * (p - vec3(0., .68, 0.)) + vec3(0., .68, 0.); n = R * n; }
   float c = cos(iA.w), s = sin(iA.w); p *= iC.x;
   // A short recoil about the feet, leaving the simulation and foot position alone.
   p.z -= min(2., max(0., p.y)) * iC.z * .095;
@@ -24,7 +26,7 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * vec4(wP, 1.);
 }`
 // iC: scale, team, flash, fade into the ground
-const FS = BLOCKS + /* glsl */ `
+export const UNIT_FS = BLOCKS + /* glsl */ `
 varying vec3 wP, wN, oP, oN; varying vec4 vT; varying vec4 vC;
 void main(){
   vec3 n = normalize(wN); float slot = floor(vT.w + .5);
@@ -42,8 +44,11 @@ void main(){
 }`
 
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
-const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5 }
-interface Look { clip: number; t: number; f: number; from: number; mix: number }
+const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8 }
+interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number }
+/** seconds from the ground into the saddle, or down from it */
+const VAULT = 0.5
+const HIP = 0.68
 
 export class Troops {
   private models: Models
@@ -58,6 +63,8 @@ export class Troops {
   detail = 1
   /** what a ship's heave adds under a rider's feet */
   lift: (u: Unit) => number = () => 0
+  /** the saddle of a mount: where a rider's hips go, over its feet, and its tilt */
+  seat: (mount: number) => { x: number; y: number; z: number; pitch: number; roll: number } | null = () => null
   /** through the hero's eyes: his own side is not drawn this near to them (map axes, metres) */
   clear: { x: number; y: number; r: number } | null = null
   private cleared = new Set<number>()
@@ -67,7 +74,7 @@ export class Troops {
     this.models = models; this.scene = scene; this.shadow = shadow
     for (const n of Object.values(KEYS)) {
       const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot))
-      this.mats.set(n, material(VS, FS, { uniforms: { uStep: { value: m.step }, uPose: { value: bakeRig(n, m) }, uPivot: { value: piv } }, defines: { PIV: piv.length }, side: THREE.DoubleSide }))
+      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms: { uStep: { value: m.step }, uPose: { value: bakeRig(n, m) }, uPivot: { value: piv } }, defines: { PIV: piv.length }, side: THREE.DoubleSide }))
     }
     // (every batch made now, so that the first battle does not stop to build them)
     for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true) }
@@ -86,7 +93,9 @@ export class Troops {
       if (u.cool > 0) return ['work', Math.min(1, 1 - u.cool / 4.8)]
       const v = Math.hypot(u.vx, u.vy); return v > 0.2 ? ['walk', -v / (Math.PI * 2 * 0.42)] : ['idle', -0.3]
     }
-    if (u.swing >= 0) { const every = u.ctrl ? (u.r.ranged ? u.r.hitAt + 0.3 : 0.62) : u.r.hitAt + 0.4, hit = u.ctrl ? (u.r.ranged ? u.r.hitAt * 0.7 : 0.28) : u.r.hitAt, at = u.r.ranged ? 0.64 : 0.52; return ['attack', u.swing < hit ? (u.swing / hit) * at : at + ((u.swing - hit) / Math.max(0.05, every - hit)) * (1 - at)] }
+    if (u.swing >= 0) { const every = u.ctrl ? (u.r.ranged ? u.r.hitAt + 0.3 : 0.62) : u.r.hitAt + 0.4, hit = u.ctrl ? (u.r.ranged ? u.r.hitAt * 0.7 : 0.28) : u.r.hitAt, at = u.r.ranged ? 0.64 : 0.52; return [u.on ? 'rideAttack' : 'attack', u.swing < hit ? (u.swing / hit) * at : at + ((u.swing - hit) / Math.max(0.05, every - hit)) * (1 - at)] }
+    if (u.on) return ['ride', -0.4 - Math.hypot(u.vx, u.vy) / 5]
+    if (u.praying) return ['pray', -0.25]
     if (u.working) return ['work', -1 / 0.8]
     const v = Math.hypot(u.vx, u.vy)
     if (v < 0.35) return ['idle', -1 / 3.2]
@@ -99,7 +108,7 @@ export class Troops {
     for (const b of this.cast.values()) b.clear()
     this.tris = 0; this.hasCasters = false
     const live = this.live; live.clear()
-    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number], unseen = false) => {
+    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number], unseen = false, tilt = 0) => {
       sp.center.set(x, z + 1, -y)
       const vis = !unseen && fr.intersectsSphere(sp)
       const inShadow = !fade && (shadowFr ? shadowFr.intersectsSphere(sp) : cp.distanceTo(sp.center) < 150)
@@ -108,7 +117,7 @@ export class Troops {
       const [clip, rate] = clipOverride ?? this.clipOf(u, now)
       let l = this.looks.get(id)
       const ci = CLIP_ID[clip]
-      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1 }))
+      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: VAULT }))
       if (l.clip !== ci) { l.from = l.f; l.mix = 0; if (rate >= 0 || clip === 'idle') l.t = 0; l.clip = ci }
       l.mix = Math.min(1, l.mix + dt / 0.14)
       if (rate >= 0) l.t = rate; else l.t = (l.t - rate * dt) % 1
@@ -116,7 +125,7 @@ export class Troops {
       l.f = ff - i > 0.5 ? b : a
       const f0 = l.mix < 1 ? l.from : a, f1 = l.mix < 1 ? l.f : b, w = l.mix < 1 ? l.mix : ff - i
       const scale = u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1
-      const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0, f1, w, 0), c = q.c!; c[o] = scale; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = fade }
+      const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0, f1, w, tilt), c = q.c!; c[o] = scale; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = fade }
       if (vis) {
         const d = cp.distanceTo(sp.center)
         const lod = this.models.level(name, d / effDetail)
@@ -127,13 +136,23 @@ export class Troops {
     for (const u of world.units) {
       if (u.team !== ME.team && !u.dead && !world.sees(ME.team, u)) continue
       if (u.dead && u.team !== ME.team && !world.sight[ME.team][world.seeCell(u.x, u.y)]) continue
-      const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump + (u.rider ? this.lift(u) : 0)
+      let x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump + (u.rider ? this.lift(u) : 0)
       let dy = u.yaw - u.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
       const yaw = u.pyaw + dy * k
+      // into the saddle and out of it he swings over in an arc; seated, his hips are where the saddle is
+      let tilt = 0
+      const seat = u.on ? this.seat(u.on) : null, l = this.looks.get(u.id)
+      if (seat) { const c = Math.cos(yaw), s = Math.sin(yaw), big = u.r.hero ? 1.12 : 1; x += seat.x * c + seat.y * s; y += seat.x * s - seat.y * c; z += seat.z - HIP * big; tilt = (Math.round(2048 + seat.pitch * 652) & 4095) * 4096 + (Math.round(2048 + seat.roll * 652) & 4095) }
+      if (l && !u.dead) {
+        if (l.on !== u.on) { l.on = u.on; l.up = 0; l.ax = l.lx; l.ay = l.ly; l.az = l.lz }
+        if (l.up < VAULT) { l.up += dt; const t = Math.min(1, l.up / VAULT), e = t * t * (3 - 2 * t); if (Math.hypot(l.ax - x, l.ay - y) < 5) { x = l.ax + (x - l.ax) * e; y = l.ay + (y - l.ay) * e; z = l.az + (z - l.az) * e + 0.7 * Math.sin(Math.PI * t) } }
+        l.lx = x; l.ly = y; l.lz = z
+      }
       const fade = u.dead ? Math.max(0, (now - u.dead - 9) / 4) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
       let unseen = u.id === hidden
       if (!unseen && this.clear && u.team === ME.team && !u.dead) { const c = this.clear; unseen = Math.hypot(x - c.x, y - c.y) < c.r + (this.cleared.has(u.id) ? 0.3 : 0); if (unseen) this.cleared.add(u.id); else this.cleared.delete(u.id) }
-      put(u, KEYS[u.kind], x, y, z, yaw, Math.min(1, fade), flash, u.id, undefined, unseen)
+      if (u.kind === 'horse' || u.kind === 'lion') continue
+      put(u, KEYS[u.kind], x, y, z, yaw, Math.min(1, fade), flash, u.id, undefined, unseen, tilt)
       if (u.kind === 'catapult' && !u.dead) {
         // its two men: one behind, one at the crank
         const v = Math.hypot(u.vx, u.vy), go: [Clip, number] = v > 0.2 ? ['walk', -v / 2.15] : u.cool > 0 && u.swing < 0 ? ['work', -1.1] : ['idle', -0.3]
