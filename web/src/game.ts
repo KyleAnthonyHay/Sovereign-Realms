@@ -812,7 +812,7 @@ export class Game {
       g.stroke(); g.setLineDash([]); g.textAlign = 'center'; g.font = '700 12px Roboto'; ends.forEach(([x, y], i) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill(); g.fillStyle = '#1a1420'; g.fillText(String(i + 1), x, y + 4) })
     }
     if (this.draft.length && this.sel.length) route([[this.sel.reduce((n, u) => n + u.x, 0) / this.sel.length, this.sel.reduce((n, u) => n + u.y, 0) / this.sel.length], ...this.draft], true)
-    else { const seen = new Set<unknown>(); for (const u of this.sel) { const p = w.command.patrolOf(u); if (p && !seen.has(p)) { seen.add(p); route(p.pts, true, 'rgba(184,140,255,.6)') } } }
+    else { const seen = new Set<unknown>(); for (const u of this.cmd ? [...this.sel, ...this.led.planned] : this.hero ? [] : this.sel) { const p = w.command.patrolOf(u); if (p && !seen.has(p)) { seen.add(p); route(p.pts, true, 'rgba(184,140,255,.6)') } } }
     if (this.placing) { const L = BUILDINGS[this.placing.kind].levels[0]; if (L.range) { const c = Math.cos(this.placing.yaw), s = Math.sin(this.placing.yaw), R = BUILDINGS[this.placing.kind], mx = (R.w[0] + R.w[1]) / 2, mz = (R.d[0] + R.d[1]) / 2; loop(this.placing.x + mx * c + mz * s, this.placing.y + mx * s - mz * c, L.range, 'rgba(240,190,90,.8)') }
       // near its walls the castle's own workers build
       const C = this.realm.castle; if (C) walls(C, RULES.zone, 'rgba(255,216,120,.9)') }

@@ -13,9 +13,14 @@ import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
 import { asset, clock, h } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
+import { Loading } from './ui/loading.ts'
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
-const cv = $<HTMLCanvasElement>('#view'), over = $<HTMLCanvasElement>('#over'), ui = $('#ui'), loadBar = $('.load .bar i'), loading = $('.load')
+const cv = $<HTMLCanvasElement>('#view'), over = $<HTMLCanvasElement>('#over'), ui = $('#ui'), loading = $('.load')
+/** King David runs while something is made ready (ui/loading.ts) */
+const run = new Loading()
+// (the test scripts of web/.tmp play at once: they find no run, and no waiting for Enter)
+const hasty = import.meta.env.DEV && navigator.webdriver && !new URLSearchParams(location.search).has('run')
 
 const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0.6, edge: true, scale: 1, bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
 let kept: Partial<Settings> = {}
@@ -43,20 +48,21 @@ apply()
 addEventListener('pointerdown', () => void sound.wake(), { capture: true }); addEventListener('keydown', () => void sound.wake(), { capture: true })
 
 async function begin() {
+  if (!hasty) run.show()
   let gl: THREE.WebGLRenderer
-  try { gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, stencil: true, powerPreference: 'high-performance' }) } catch { loading.replaceChildren(h('p', null, 'This game needs WebGL 2. Turn on hardware acceleration in your browser, or use a newer one.')); return }
+  try { gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, stencil: true, powerPreference: 'high-performance' }) } catch { run.hide(); loading.replaceChildren(h('p', null, 'This game needs WebGL 2. Turn on hardware acceleration in your browser, or use a newer one.')); return }
   gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.info.autoReset = false
   if (!kept.quality) set.quality = guessQuality(gl)
-  const a = await loadMap('perazim', (f) => { loadBar.style.width = `${f * 80}%` })
+  const a = await loadMap('perazim', (f) => run.done(f * 0.8))
   const view = new View(gl, a, set.quality)
   // Release one-shot raw buffers already unpacked into Scenery and Rocks to lower JS heap.
   a.scatter = new Uint8Array(0); a.rock.bytes = new Uint8Array(0)
-  for (const f of view.terrain.prepare()) { loadBar.style.width = `${80 + f * 15}%`; await new Promise((r) => setTimeout(r)) }
+  for (const f of view.terrain.prepare()) { run.done(0.8 + f * 0.15); await new Promise((r) => setTimeout(r)) }
   let game: Game | null = null, hud: Hud | null = null, sheet: HTMLElement | null = null, room: Room | null = null, tick = 0
 
   // ------------------------------------------------------------ the island behind the menus
   const still = new World(a.map, { trees: view.scenery.trees }), idle = new Eye(a.map)
-  loadBar.style.width = '98%'; await new Promise((r) => setTimeout(r))
+  run.done(0.98); await new Promise((r) => setTimeout(r))
   view.warm(idle.cam)
   const rest = () => { ME.team = 0; G.uSightOn.value = 0; view.fresh(still); view.marks?.clear(); view.marks?.done(); idle.angle = 1; idle.go(20, 120, true, 485); over.getContext('2d')!.clearRect(0, 0, over.width, over.height) }
 
@@ -74,15 +80,15 @@ async function begin() {
   const put = async (id: string) => { const k = game?.kept(id); if (!k) return false; try { await keep(k); await look(); const old = battles.filter((b) => b.id !== AUTO).slice(MANY); for (const b of old) await drop(b.id); return true } catch { return false } }
   const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString() }
   const shelf = () => open(veil([h('div.sheet.panel', null, h('h2', null, 'Saved battles'), ...battles.map((b) => h('div.kept', null, h('div', null, h('b', null, `${a.map.meta.name}, ${DIFFICULTY[b.setup.difficulty]}`), h('small', null, `${b.about}  ·  ${b.id === AUTO ? 'kept by itself, ' : ''}${ago(b.at)}`)), big('Play', () => resume(b)), big('Delete', () => { void drop(b.id).then(look).then(() => (battles.length ? shelf() : title())) }))), battles.length ? null : h('p.soft', null, 'None yet.'), h('div.foot', null, big('Back', title)))]))
-  const resume = (b: Kept) => {
+  const resume = async (b: Kept) => {
+    if (!hasty) { run.show(); await breath() }
     start(b.setup, null, b)
-    const g = game!, bar = h('i'); open(veil([h('div.sheet.panel', { style: 'width:auto' }, h('h2', { style: 'margin:0' }, 'Back to your battle'), h('div.back', null, bar))]))
-    const tick = setInterval(() => { bar.style.width = `${g.backAt * 100}%`; if (g !== game || !g.back) clearInterval(tick) }, 60)
-    g.onBack = (same) => { open(null); if (!same) { quit(); void drop(b.id).then(look).then(() => { title(); open(veil([h('div.sheet.panel', null, h('h2', null, 'This battle is lost'), h('p', null, 'It was kept by an older version of the game and does not run the same any more.'), h('div.foot', null, big('Back', title, '.go')))])) }) } else g.note('Your battle goes on', 27) }
+    const g = game!, tick = setInterval(() => { run.done(g.backAt); if (g !== game || !g.back) clearInterval(tick) }, 60)
+    g.onBack = (same) => { if (!same) { run.hide(); quit(); void drop(b.id).then(look).then(() => { title(); open(veil([h('div.sheet.panel', null, h('h2', null, 'This battle is lost'), h('p', null, 'It was kept by an older version of the game and does not run the same any more.'), h('div.foot', null, big('Back', title, '.go')))])) }) } else void hold(g).then(() => g.note('Your battle goes on', 27)) }
   }
   const solo = () => {
     let d: Difficulty = 1
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'New battle'), card(), h('div.lab', null, 'Enemy commander'), seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), d, (v) => { d = v }), h('div.foot', null, big('Back', title), big('Begin', () => start({ map: 'perazim', seed: (Math.random() * 2 ** 31) | 0, difficulty: d, you: 0, players: [{ id: 0, name: 'You', side: 0, here: true, host: true }] }, null), '.go')))]))
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'New battle'), card(), h('div.lab', null, 'Enemy commander'), seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), d, (v) => { d = v }), h('div.foot', null, big('Back', title), big('Begin', () => launch({ map: 'perazim', seed: (Math.random() * 2 ** 31) | 0, difficulty: d, you: 0, players: [{ id: 0, name: 'You', side: 0, here: true, host: true }] }, null), '.go')))]))
   }
   let name = ''; try { name = localStorage.getItem('sr-name') ?? '' } catch { /* none kept */ }
   const many = (why = '', code = '') => {
@@ -95,7 +101,7 @@ async function begin() {
   }
   const enter = (r: Room) => {
     room = r
-    r.onLobby = lobby; r.onStart = (s) => start(s, r)
+    r.onLobby = lobby; r.onStart = (s) => void launch(s, r)
     r.onGone = (why) => { room = null; if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
     r.onNote = (t, bad) => game?.note(t, 26, bad)
     r.onPause = (on, by) => { if (!game) return; game.paused = on; if (on) pause(by); else open(null) }
@@ -135,7 +141,7 @@ async function begin() {
     let sure = !room
     const keepIt = () => { const b = big('Save battle', () => { void put(`${Date.now()}`).then((ok) => { b.textContent = ok ? 'Saved' : 'Could not be saved' }) }); return b }
     void put(AUTO)
-    const give = big(room ? 'Give up' : 'Leave (it is kept)', () => { if (!sure) { sure = true; give.textContent = 'Really? Click again'; return } if (room) { ask(false); g.do({ c: 'yield' }) } else { quit(); title() } })
+    const give = big(room ? 'Give up' : 'Leave (it is kept)', () => { if (!sure) { sure = true; give.textContent = 'Really? Click again'; return } if (room) { ask(false); g.do({ c: 'yield' }) } else void leave() })
     open(veil([h('div.sheet.panel', { style: 'width:340px' }, h('h2', null, 'Paused'), by && room ? h('p.soft', { style: 'margin-bottom:12px' }, `by ${by}`) : null, h('div.menu', { style: 'width:100%' }, big('Resume', () => ask(false), '.go'), room || g.world.over >= 0 ? null : keepIt(), big('Controls', () => keys(again)), big('Settings', () => options(again)), give))]))
   }
   const ended = (won: boolean) => {
@@ -143,11 +149,17 @@ async function begin() {
     const g = game!, R = g.realm, E = g.world.realms[1 - g.team], row = (t: string, a: number, b: number) => h('tr', null, h('td', null, t), h('td', null, String(a)), h('td', null, String(b)))
     open(veil([h('div.sheet.panel', null, h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'Victory' : 'Defeat'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? 'The enemy gave up' : 'You gave up') : won ? 'The enemy\'s castle fell' : 'Your castle fell'} after ${clock(g.world.time)}.`),
       h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops trained', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Foes slain', R.killed, E.killed), row('Buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
-      h('div.foot', null, big('Main menu', () => { room?.leave(); room = null; quit(); title() }), big('Keep watching', () => open(null)), room ? null : big('Play again', () => { const d = g.setup; quit(); start({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go')))]))
+      h('div.foot', null, big('Main menu', () => { room?.leave(); room = null; void leave() }), big('Keep watching', () => open(null)), room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go')))]))
   }
 
   // ------------------------------------------------------------ a battle
   const quit = () => { void put(AUTO).then((ok) => { if (ok && !game && sheet?.querySelector('.title')) title() });  game?.unlisten(); hud?.root.remove(); game = null; hud = null; document.body.style.cursor = ''; for (const l of ['coast', 'river', 'march']) sound.level(l, 0); rest() }
+  /** the picture gets to the screen before the work begins */
+  const breath = () => new Promise((r) => setTimeout(r, 60))
+  /** all is ready: a battle alone stands still until Enter is pressed (nothing of this goes into its log) */
+  const hold = async (g: Game) => { if (!run.up) return; g.paused = true; await breath(); await run.ready(true); if (game === g) g.paused = false }
+  const launch = async (s: Setup, r: Room | null) => { if (hasty) { start(s, r); return } run.show(); await breath(); start(s, r); if (r) { await breath(); await run.ready(false) } else await hold(game!) }
+  const leave = async () => { if (!hasty) { run.show(); await breath() } quit(); title(); await run.ready(false) }
   const start = (s: Setup, r: Room | null, b: Kept | null = null) => {
     if (game) quit()
     open(null); G.uSightOn.value = 1
@@ -182,7 +194,7 @@ async function begin() {
     gl.info.reset()
     if (game) { game.frame(dt); hud?.update(now, dt) } else { idle.turn(dt * 0.025); idle.update(dt, innerWidth / innerHeight, null); view.draw(still, idle, 1, dt, null) }
     if (tick > 20 && (!game || !game.paused)) view.adapt(rawMs, now)
-    if (++tick === 3) { loading.classList.add('gone'); setTimeout(() => loading.remove(), 900); a.models.stream(fetchFine) }
+    if (++tick === 3) { void run.ready(false); loading.classList.add('gone'); setTimeout(() => loading.remove(), 900); a.models.stream(fetchFine) }
   })
   const back = seat()
   await look(); title()
@@ -190,4 +202,4 @@ async function begin() {
   else if (/^#[A-Z]{4}$/i.test(location.hash)) many('', location.hash.slice(1).toUpperCase())
 }
 declare global { interface Window { SR?: Record<string, unknown> } }
-begin().catch((e: unknown) => { console.error(e); loading.replaceChildren(h('p', null, 'The game could not be loaded. Check your connection and reload the page.')) })
+begin().catch((e: unknown) => { console.error(e); run.hide(); loading.replaceChildren(h('p', null, 'The game could not be loaded. Check your connection and reload the page.')) })
