@@ -52,6 +52,13 @@ test('a patrol through three points goes there and back again', () => {
   o.apply(0, 1, { c: 'stop', u: us.map((u) => u.id) }); assert.equal(w.command.patrolOf(us[0]), null)
 })
 
+test('the commander\'s patrol is a closed round', () => {
+  const { w, run, men } = start(), us = men.slice(1, 5), [x0, y0] = [us[0].x, us[0].y], A = far(w, x0, y0, 22), B = far(w, A[0], A[1], 22), pts = [[x0, y0], A, B] as [number, number][], seen: number[] = []
+  w.command.patrol(us, pts, 2, true)
+  run(150, () => { const i = pts.findIndex((p) => us.every((u) => Math.hypot(u.x - p[0], u.y - p[1]) < 5)); if (i >= 0 && seen[seen.length - 1] !== i) seen.push(i); return seen.length >= 6 })
+  assert.deepEqual(seen.slice(0, 6), [0, 1, 2, 0, 1, 2])
+})
+
 test('guards stand round their ward, go for a foe within reach of it only, and come back', () => {
   const { w, o, c, run, men } = start(), us = men.filter((u) => u.kind === 'swordsman')
   o.apply(0, 1, { c: 'guard', u: us.map((u) => u.id), id: c.id })

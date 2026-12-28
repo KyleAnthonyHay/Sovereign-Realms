@@ -4,8 +4,11 @@ import * as THREE from 'three'
 import type { World, Building } from '../sim/world.ts'
 import { Batches, type Models } from './models.ts'
 import { material } from './shade.ts'
+import { Streaks } from './streaks.ts'
 
 const MAX = 1400
+/** the arrow's model points this much upwards by itself */
+const LIE = 0.434
 const VS = /* glsl */ `
 attribute vec3 position2; attribute vec4 iP; attribute vec4 iQ; attribute vec4 iC;
 varying vec2 vU; varying vec4 vC; varying vec3 wP; varying float vK;
@@ -51,6 +54,8 @@ export class Fx {
   private geoAt: [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute]
   private lightAt: [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute]
   private shots: Batches
+  readonly streaks: Streaks
+  private stuck: { x: number; y: number; z: number; yaw: number; pitch: number; team: number; t: number }[] = []
   private _from = new THREE.Vector3()
   private hadShots = false
   private ruins: { b: Building; t: number; height: number }[] = []
@@ -63,7 +68,7 @@ export class Fx {
   amount = 1
   constructor(models: Models, scene: THREE.Scene) {
     this.models = models
-    this.shots = new Batches(models, scene)
+    this.shots = new Batches(models, scene); this.streaks = new Streaks(scene)
     const make = (blend: THREE.Blending) => {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3])
       const iP = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage)
@@ -94,7 +99,9 @@ export class Fx {
     this.chips(x, y + 0.4, z, 26, [0.5, 0.42, 0.32], 6.5, 0.24); this.dust(x, y + 0.3, z, 16, 2.4, [0.62, 0.55, 0.44], 0.5, 2.2); this.glow(x, y + 0.7, z, 3.6, [1, 0.72, 0.36], 0.16, 0.6)
     for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28; this.p(x, y + 0.25, z, { vx: Math.cos(a) * 6.5, vz: Math.sin(a) * 6.5, vy: 0.2, s: 1.1, ds: 1.6, a: 0.3, c: [0.7, 0.62, 0.5], k: 1, T: 0.55 }) }
   }
-  clear() { this.ps.length = this.arcs.length = this.ruins.length = 0; this.geoMesh.visible = this.lightMesh.visible = this.arcMesh.visible = false; this.shots.clear(); this.shots.done(); this.hadShots = false }
+  clear() { this.ps.length = this.arcs.length = this.ruins.length = this.stuck.length = 0; this.streaks.clear(); this.geoMesh.visible = this.lightMesh.visible = this.arcMesh.visible = false; this.shots.clear(); this.shots.done(); this.hadShots = false }
+  /** an arrow that missed stands in the ground for two seconds (map axes: where its point went in, and its way) */
+  stick(x: number, y: number, z: number, yaw: number, pitch: number, team: number) { if (this.stuck.length > 119) this.stuck.shift(); this.stuck.push({ x, y, z, yaw, pitch, team, t: 0 }) }
   fall(b: Building) {
     if (b.kind !== 'mine' && b.done) this.ruins.push({ b, t: 0, height: this.models.index[b.model].hi[1] })
   }
@@ -151,7 +158,7 @@ export class Fx {
       if (put1) for (const a of this.lightAt) { a.clearUpdateRanges(); a.addUpdateRange(0, put1 * 4); a.needsUpdate = true }
     }
     // arrows and stones in the air
-    if (this.ruins.length || world.shots.length || this.hadShots) {
+    if (this.ruins.length || world.shots.length || this.stuck.length || this.hadShots) {
       this.shots.clear()
       for (let i = this.ruins.length - 1; i >= 0; i--) {
         const ruin = this.ruins[i], b = ruin.b
@@ -162,21 +169,33 @@ export class Fx {
       }
       if (this.mine.size) for (const id of this.mine.keys()) if (!world.shots.some((s) => s.id === id)) this.mine.delete(id)
       for (const s of world.shots) {
-        const t = Math.min(1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
+        // (an arrow that meets nobody at its mark flies on)
+        const t = Math.min(s.kind === 'arrow' ? 9 : 1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
         let x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
         if (bow && s.from === bow.id && !this.mine.has(s.id) && s.t < 0.11) this.mine.set(s.id, bow.at.clone().sub(this._from.set(x, z, -y)))
-        const off = this.mine.get(s.id); if (off) { const f = 1 - t; x += off.x * f; z += off.y * f; y -= off.z * f }
-        if (!world.sight[ME.team][world.seeCell(x, y)]) continue
+        const off = this.mine.get(s.id); if (off) { const f = Math.max(0, 1 - t); x += off.x * f; z += off.y * f; y -= off.z * f }
+        const dark = !world.sight[ME.team][world.seeCell(x, y)]
+        if (s.kind === 'arrow') this.streaks.fly(s, t * s.T, dark, off ?? null)
+        if (dark) continue
         const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
         if (s.kind === 'arrow') {
           const pitch = Math.atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t), Math.hypot(s.x1 - s.x0, s.y1 - s.y0))
-          this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch)
+          this.shots.get('P_Arrow', 0).add(x, z, -y, yaw, 1.9, s.team === ME.team ? 0 : 1, 1, pitch - LIE)
         } else if (s.kind === 'ball') this.shots.get('P_Ball', 0).add(x, z, -y, yaw, 1, 2, 1, 0)
         else { this.shots.get('P_Stone', 0).add(x, z, -y, yaw + t * 5, 1.25, s.team === ME.team ? 0 : 1, 1, 0); if (Math.random() < dt * 18 * this.amount) this.p(x, z, -y, { s: 0.5, ds: 0.5, c: [0.4, 0.38, 0.36], k: 1, T: 0.7, a: 0.22 }) }
       }
+      for (let i = this.stuck.length - 1; i >= 0; i--) {
+        const a = this.stuck[i]; a.t += dt
+        if (a.t >= 2) { this.stuck.splice(i, 1); continue }
+        if (!world.sight[ME.team][world.seeCell(a.x, a.y)]) continue
+        // (its point a hand deep; in the last half second it sinks away)
+        const back = 0.78 - Math.max(0, a.t - 1.5) * 1.9, c = Math.cos(a.pitch) * back
+        this.shots.get('P_Arrow', 0).add(a.x - Math.cos(a.yaw) * c, a.z - Math.sin(a.pitch) * back, -(a.y - Math.sin(a.yaw) * c), a.yaw + Math.PI / 2, 1.9, a.team === ME.team ? 0 : 1, 1, a.pitch - LIE)
+      }
       this.shots.done()
-      this.hadShots = this.ruins.length > 0 || world.shots.length > 0
+      this.hadShots = this.ruins.length > 0 || world.shots.length > 0 || this.stuck.length > 0
     }
+    this.streaks.update(dt)
     if (this.arcs.length || this.arcMesh.visible) {
       let n = 0
       const A = this.arcA, B = this.arcB

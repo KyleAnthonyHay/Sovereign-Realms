@@ -7,20 +7,22 @@ export interface Troop {
   acquire: number; sight: number; pop: number; gold: number; food: number; time: number; walk: number; run: number; r: number
   ranged: boolean; hero?: boolean; siege?: boolean; mount?: boolean; needs?: { b: BuildingKind; level: number }; at?: BuildingKind; max?: number; resist?: number
   model: string; portrait: number; about: string
+  /** metres a second of his arrow */
+  arrow: number
 }
 const T = (t: Partial<Troop> & Pick<Troop, 'name' | 'hp' | 'dmg' | 'model' | 'portrait' | 'about'>): Troop => ({
-  plural: t.name + 's', vsBuilding: 1, every: 1.25, hitAt: 0.42, reach: 1.7, min: 0, acquire: 22, sight: 16.9, pop: 1, gold: 0, food: 0, time: 0, walk: 4.2, run: 7.6, r: 0.5, ranged: false, ...t,
+  plural: t.name + 's', vsBuilding: 1, every: 1.25, hitAt: 0.42, reach: 1.7, min: 0, acquire: 40, sight: 16.9, arrow: 68.31, pop: 1, gold: 0, food: 0, time: 0, walk: 4.2, run: 7.6, r: 0.5, ranged: false, ...t,
 })
 export const TROOPS: Record<UnitKind, Troop> = {
-  king: T({ name: 'King David', hp: 600, dmg: 90, every: 1.1, reach: 2.1, pop: 0, sight: 20, model: 'U_KingB', portrait: 0, hero: true, plural: 'King David', about: 'The king himself. Rises again at the castle if he falls. Tab: play him.' }),
-  jonathan: T({ name: 'Jonathan', hp: 450, dmg: 168, vsBuilding: 0.5, every: 2.6, hitAt: 0.75, reach: 36, sight: 24, ranged: true, pop: 0, gold: 1125, food: 500, time: 0.05, walk: 5.2, run: 10, model: 'U_Jonathan', portrait: 1, hero: true, plural: 'Jonathan', at: 'castle', max: 1, needs: { b: 'castle', level: 3 }, about: 'David\'s friend and the best bow in the realm. One only.' }),
+  king: T({ name: 'King David', hp: 600, dmg: 90, every: 1.1, reach: 2.1, pop: 0, model: 'U_KingB', portrait: 0, hero: true, plural: 'King David', about: 'The king himself. Rises again at the castle if he falls. Tab: play him.' }),
+  jonathan: T({ name: 'Jonathan', hp: 450, dmg: 168, vsBuilding: 0.5, every: 2.6, hitAt: 0.75, reach: 36, acquire: 42, sight: 19.5, arrow: 121, ranged: true, pop: 0, gold: 1125, food: 500, time: 0.05, walk: 5.2, run: 10, model: 'U_Jonathan', portrait: 1, hero: true, plural: 'Jonathan', at: 'castle', max: 1, needs: { b: 'castle', level: 3 }, about: 'David\'s friend and the best bow in the realm. One only.' }),
   swordsman: T({ name: 'Swordsman', plural: 'Swordsmen', hp: 280, dmg: 29, food: 125, time: 18, model: 'U_Swordsman', portrait: 2, at: 'barracks', about: 'The line of battle. Strong against archers and walls.' }),
   spearman: T({ name: 'Spearman', plural: 'Spearmen', hp: 380, dmg: 29, food: 180, time: 26, walk: 3.15, run: 5.7, reach: 2.55, resist: 0.2, model: 'U_Spearman', portrait: 26, at: 'barracks', needs: { b: 'barracks', level: 3 }, about: 'Slow and steady behind a tall shield: arrows do a fifth less.' }),
-  archer: T({ name: 'Archer', hp: 150, dmg: 48, vsBuilding: 0.42, every: 2.4, hitAt: 0.7, reach: 31.2, sight: 19.5, ranged: true, food: 105, time: 16, model: 'U_Archer', portrait: 3, at: 'range', about: 'Strikes from afar, and falls fast to a sword.' }),
-  longbowman: T({ name: 'Longbowman', plural: 'Longbowmen', hp: 210, dmg: 80, vsBuilding: 0.35, every: 3.2, hitAt: 0.9, reach: 39, sight: 24.4, ranged: true, food: 170, time: 24, model: 'U_Longbowman', portrait: 25, at: 'range', needs: { b: 'range', level: 3 }, about: 'A heavier bow that carries a quarter further.' }),
-  builder: T({ name: 'Builder', hp: 110, dmg: 8, pop: 0, gold: 150, food: 100, time: 28, model: 'U_Builder', portrait: 5, at: 'castle', about: 'Builds, repairs and claims mines.' }),
-  spy: T({ name: 'Spy', plural: 'Spies', hp: 90, dmg: 18, vsBuilding: 0.2, every: 3.4, reach: 22, sight: 33.8, ranged: true, gold: 440, food: 250, time: 24, walk: 8.75, run: 11, model: 'U_Spy', portrait: 4, at: 'castle', max: 1, needs: { b: 'castle', level: 3 }, about: 'Unseen until he is close or strikes. Sees twice as far as any troop.' }),
-  catapult: T({ name: 'Catapult', hp: 450, dmg: 150, vsBuilding: 4, every: 6, hitAt: 0.75, reach: 50, min: 12, sight: 20, ranged: true, siege: true, pop: 3, gold: 325, food: 175, time: 45, walk: 3.78, run: 6.84, r: 1.5, model: 'U_Catapult', portrait: 6, at: 'workshop', about: 'Breaks buildings and bodies of men. Helpless up close.' }),
+  archer: T({ name: 'Archer', hp: 150, dmg: 48, vsBuilding: 0.42, every: 2.4, hitAt: 0.7, reach: 31.2, acquire: 42, sight: 19.5, ranged: true, food: 105, time: 16, model: 'U_Archer', portrait: 3, at: 'range', about: 'Strikes from afar, and falls fast to a sword.' }),
+  longbowman: T({ name: 'Longbowman', plural: 'Longbowmen', hp: 210, dmg: 80, vsBuilding: 0.35, every: 3.2, hitAt: 0.9, reach: 39, acquire: 52.5, sight: 24.4, ranged: true, food: 170, time: 24, model: 'U_Longbowman', portrait: 25, at: 'range', needs: { b: 'range', level: 3 }, about: 'A heavier bow that carries a quarter further.' }),
+  builder: T({ name: 'Builder', hp: 110, dmg: 8, acquire: 0, pop: 0, gold: 150, food: 100, time: 28, model: 'U_Builder', portrait: 5, at: 'castle', about: 'Builds, repairs and claims mines.' }),
+  spy: T({ name: 'Spy', plural: 'Spies', hp: 90, dmg: 18, vsBuilding: 0.2, every: 3.4, reach: 22, acquire: 0, arrow: 57.2, sight: 33.8, ranged: true, gold: 440, food: 250, time: 24, walk: 8.75, run: 11, model: 'U_Spy', portrait: 4, at: 'castle', max: 1, needs: { b: 'castle', level: 3 }, about: 'Unseen until he is close or strikes. Sees twice as far as any troop.' }),
+  catapult: T({ name: 'Catapult', hp: 450, dmg: 150, vsBuilding: 4, every: 6, hitAt: 0.75, reach: 50, min: 12, acquire: 50, ranged: true, siege: true, pop: 3, gold: 325, food: 175, time: 45, walk: 3.78, run: 6.84, r: 1.5, model: 'U_Catapult', portrait: 6, at: 'workshop', about: 'Breaks buildings and bodies of men. Helpless up close.' }),
   horse: T({ name: 'Chestnut Horse', hp: 700, dmg: 0, food: 200, time: 60, walk: 11, run: 11, r: 0.73, mount: true, model: 'U_Horse', portrait: 24, at: 'stable', about: 'Heroes, swordsmen, spearmen and archers ride it at 11 metres a second. It takes the blows meant for its rider, and the rider a fifth less.' }),
   lion: T({ name: 'Lion of Judah', plural: 'Lion of Judah', hp: 1200, dmg: 150, vsBuilding: 0, hitAt: 0.36, reach: 2.75, acquire: 2.75, pop: 0, walk: 11, run: 11, r: 0.73, mount: true, model: 'U_Lion', portrait: 27, about: 'Given to a hero who prays seven minutes at the altar. Runs, leaps, flies on seven wingbeats, dives and pounces.' }),
 }
@@ -92,6 +94,8 @@ export const RULES = {
   maxBuilders: [2, 3, 3, 4, 4, 5, 6], maxTowers: [3, 3, 4, 4, 5, 5, 6], maxCatTowers: 2, perSite: 4, repair: 28, cancelRefund: 0.75, demolishRefund: 0.3, siteHealth: 0.15, gap: 1, queue: 8, spyCooldown: 300,
   // the castle's workers build this far from its walls; the catapult tower's nearest shot; the corners' share of its health; a tower's archers
   fell: 11, zone: 25, catMin: 15, cornerShare: 0.12, restock: 40, lookout: 3,
+  // a building's own arrows: metres a second, and what they do to walls
+  arrow: 57.2, arrowWall: 0.5,
 }
 /** one of each in a realm */
 export const SINGLE: BuildingKind[] = ['treasury', 'granary', 'stable']

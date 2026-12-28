@@ -236,7 +236,7 @@ export class Fleet {
     const [gx, gy] = this.world(s, s.plan.gates[p.gate][0], p.side * s.plan.gates[p.gate][1]), L = hyp(p.x - gx, p.y - gy) || 1, fx = (p.x - gx) / L, fy = (p.y - gy) / L
     for (let i = 0; i < 30 && k < 0; i++) { const a = 0.8 + Math.floor(i / 3) * 1.1, b = ((i % 3) - 1) * 1.1, x = p.x + fx * a - fy * b, y = p.y + fy * a + fx * b, c = w.nav.cell(x, y); if (w.nav.free(c) && w.nav.region[c] === w.region && !w.units.some((o) => o !== u && !o.dead && !o.rider && sq(o.x - x) + sq(o.y - y) < 0.7)) k = c }
     if (k < 0) k = w.nav.near(p.x, p.y, w.region)
-    this.unseat(s, u); u.rider = null
+    this.unseat(s, u); u.rider = null; u.safeAt = w.time
     u.x = w.nav.cx(k); u.y = w.nav.cy(k); u.z = w.map.stand(u.x, u.y); u.homeX = u.x; u.homeY = u.y; u.swing = -1; u.vx = u.vy = 0
     w.give(u, { t: 'idle' })
   }
@@ -508,10 +508,12 @@ export class Fleet {
     const team = us[0]?.team ?? 0
     if (s.dead || s.sailing || !s.landed) { this.say(team, 'The boat is not landed: it cannot be boarded', true); return }
     const own = this.w.units.filter((u) => !u.dead && u.team === team && (u.rider?.ship === s.id || (u.order.t === 'board' && u.order.id === s.id && u.order.raid))).length
-    let room = s.plan.cap - own, out = 0
+    let room = s.plan.cap - own
+    const out: Unit[] = []
     this.w.command.clear(us)
-    for (const u of us) { if (u.rider || u.r.siege || u.r.mount) continue; if (room-- <= 0) { out++; continue } this.w.give(u, { t: 'board', id: s.id, plank: s.planks.length > 1 && hyp(u.x - s.planks[1].x, u.y - s.planks[1].y) < hyp(u.x - s.planks[0].x, u.y - s.planks[0].y) ? 1 : 0, raid: true }) }
-    if (out) this.say(team, 'The boat is full: no room aboard to storm it', true)
+    for (const u of us) { if (u.rider || u.r.mount) continue; if (u.r.siege || room-- <= 0) { out.push(u); continue } this.w.give(u, { t: 'board', id: s.id, plank: s.planks.length > 1 && hyp(u.x - s.planks[1].x, u.y - s.planks[1].y) < hyp(u.x - s.planks[0].x, u.y - s.planks[0].y) ? 1 : 0, raid: true }) }
+    // (those she has no room for fight her from the shore)
+    if (out.length) this.w.attack(out, s.id, false)
   }
   /** where one with a boarding errand should go; null: the errand is over */
   errand(u: Unit, id: number, plank: number, raid: boolean): Plank | null {
@@ -645,7 +647,7 @@ export class Fleet {
     const w = this.w
     if (r.st === 'off' || r.st === 'down' || (r.st === 'walk' && !r.deck)) {
       const [x, y] = this.world(s, r.x, r.y), g = r.goal
-      this.unseat(s, u); u.rider = null; u.x = x; u.y = y; u.z = w.map.stand(x, y); u.vx = u.vy = 0; u.homeX = x; u.homeY = y
+      this.unseat(s, u); u.rider = null; u.x = x; u.y = y; u.z = w.map.stand(x, y); u.vx = u.vy = 0; u.homeX = x; u.homeY = y; u.safeAt = w.time
       if (!w.nav.free(w.nav.cell(x, y))) { const k = w.nav.near(x, y, w.region); u.x = w.nav.cx(k); u.y = w.nav.cy(k) }
       if (g && !u.ctrl) w.give(u, { t: 'move', x: g.x, y: g.y, f: w.fieldTo(g.x, g.y) })
       return

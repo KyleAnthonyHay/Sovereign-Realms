@@ -52,14 +52,41 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .acts { display: flex; gap: 5px; align-items: flex-start } .act { width: 58px; display: grid; justify-items: center; gap: 3px; font-size: 11px; padding: 7px 0 5px; border: 1px solid var(--edge2); border-radius: 5px; background: rgba(48, 49, 39, .55); position: relative } .act:hover, .act.on { border-color: var(--gold); background: var(--ink2) } .act kbd { position: absolute; top: -6px; right: -4px; background: #1b1c16 } .act.danger:hover { border-color: var(--red) }
 .queue { display: flex; gap: 4px; margin-top: 7px } .queue button { position: relative; width: 34px; height: 34px; border: 1px solid var(--edge2); border-radius: 4px; overflow: hidden; background: rgba(0, 0, 0, .3); display: grid; place-items: center } .queue button:hover { border-color: var(--red) } .queue i.p { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--gold) }
 
-/* groups */
-.groups { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 5px; padding: 6px } .groups button { width: 38px; height: 38px; border: 1px solid var(--gc); border-radius: 5px; display: grid; place-items: center; font-weight: 700; color: var(--gc); position: relative; background: rgba(0, 0, 0, .3) } .groups button.no { opacity: .58 } .groups small { position: absolute; right: 3px; bottom: 0; font-size: 10px; color: var(--text) } .groups button.on { background: color-mix(in srgb, var(--gc) 26%, transparent) }
+/* the platoons: a strip of their numbers, or a row for each */
+.groups { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; align-items: center; height: 44px; padding: 5px 8px }
+.groups .num { position: relative; width: 30px; height: 34px; padding-bottom: 4px; border: 1px solid color-mix(in srgb, var(--gc) 60%, transparent); border-radius: 5px; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--gc); background: color-mix(in srgb, var(--gc) 20%, rgba(0, 0, 0, .75)) } .groups .num:hover { border-color: var(--gc) } .groups .num.on { border-color: var(--gold); background: rgba(240, 180, 64, .2) }
+.groups .num .bar { position: absolute; left: 4px; right: 4px; bottom: 4px; height: 3px } .chev { display: grid; place-items: center; width: 26px; height: 34px; opacity: .75 } .chev:hover { opacity: 1 }
+.groups.open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 292px; height: auto; padding: 0 8px 6px }
+.ptop { display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 6px } .ptop b { color: var(--gold); font-size: 15px; letter-spacing: 1.5px } .ptop span { color: var(--soft); flex: 1 } .ptop:hover b { color: #ffd37a }
+.prow { position: relative; display: flex; align-items: center; gap: 3px; height: 56px; padding: 0 5px 0 9px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 5px; background: rgba(0, 0, 0, .26); cursor: pointer } .prow:hover { background: rgba(80, 74, 50, .4) } .prow.on { border-color: var(--gold); background: rgba(240, 180, 64, .16) }
+.prow::before { content: ''; position: absolute; left: 3px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--gc) } .prow .no { width: 20px; text-align: center; font-size: 20px; color: var(--gc) } .prow .face { position: relative; width: 32px; height: 32px; margin-right: 4px }
+.prow .txt { flex: 1; min-width: 0; display: grid; gap: 3px; overflow: hidden; font-size: 13px } .prow .txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2 } .prow .txt div:not(.bar) { display: flex; gap: 4px; height: 16px } .prow .txt span { display: flex; align-items: center; gap: 1px }
+.sm { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--edge2); border-radius: 5px; background: rgba(48, 49, 39, .55) } .sm:hover, .sm.on { border-color: var(--gold); background: var(--ink2) }
+.pend { color: var(--soft); font-size: 13px; text-align: center; padding: 2px 0 3px }
+.prow .sw { visibility: hidden } .prow.war .sw { visibility: visible } .num.war { animation: war .785s infinite alternate ease-in-out } .prow.war::before { background: var(--red); animation: glow .785s infinite alternate ease-in-out }
+@keyframes war { from { border-color: rgba(229, 89, 63, .3) } to { border-color: rgb(255, 98, 70) } } @keyframes glow { from { opacity: .35 } }
+.crw { position: absolute; top: -7px; right: -5px; line-height: 0 } .shp { position: relative; display: inline-block } .shp .cr { position: absolute; left: 50%; top: 0; transform: translate(-50%, -30%) }
+
+/* a list over its button */
+.pick { position: absolute; width: 350px; padding: 6px 8px 8px; display: grid; gap: 3px; z-index: 2 } .pick.assign { width: 420px }
+.ph { display: flex; justify-content: space-between; align-items: baseline; padding: 1px 4px 3px; font-size: 13px } .ph b { color: var(--gold); letter-spacing: 1.5px } .ph span { color: var(--soft); font-size: 12px } .ph .mix { color: var(--gold); font-style: normal }
+.st { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 9px; border: 1px solid transparent; border-radius: 5px; background: rgba(0, 0, 0, .22) } .st:hover { background: rgba(80, 74, 50, .45) } .st.on { border-color: var(--gold); background: rgba(240, 180, 64, .16) } .st div { display: grid; min-width: 0 } .st b { font-size: 15px; line-height: 1.25 } .st small { font-size: 12px; color: var(--soft); white-space: nowrap }
+.chips { display: flex; gap: 8px; justify-content: space-between; padding: 0 2px } .chips button { width: 58px; height: 62px; display: grid; place-content: center; justify-items: center; border: 1px solid color-mix(in srgb, var(--gc) 55%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--gc) 16%, rgba(0, 0, 0, .6)) } .chips button:hover { border-color: var(--gc) } .chips button.on { border-color: var(--gold); background: rgba(240, 180, 64, .22) } .chips b { font-size: 24px; line-height: 1.2; color: var(--gc) } .chips small { font-size: 12px; color: var(--soft) }
+
+/* the card of the chosen */
+.sel .who.many { grid-template-columns: 1fr; max-width: 330px } .sel .who h3 { display: flex; align-items: center; gap: 7px } .fold { margin-left: auto; opacity: .55; line-height: 0 } .fold:hover { opacity: 1 }
+.sel .who .do { font-size: 13px; max-width: 300px } .sel .who .do:empty { display: none } .sel .who .do + .sub { max-width: 330px } .sel .who .kinds { margin-top: 6px } .kinds button.no { opacity: .4 } .kinds .hrs { position: absolute; left: 0; top: 0; line-height: 0; border-radius: 4px; background: rgba(0, 0, 0, .55) } .kinds .all { font-weight: 700; color: var(--gold); text-align: center }
+.sel .who .hpn { display: flex; gap: 12px } .sel .who .war { display: flex; align-items: center; gap: 4px; color: var(--gold) } .sel .who.low { display: grid; grid-template-columns: 1fr; min-width: 210px; align-content: center }
+.key { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-size: 11px; color: var(--soft) } .key i { width: 18px; border-top: 2px dashed rgba(190, 215, 255, .8) } .key i.solid { border-top: 2px solid rgba(240, 190, 90, .9); margin-left: 8px }
+.sel > .acts { flex-wrap: wrap; flex-shrink: 1 }
+.sel .acts.many { flex-wrap: wrap; max-width: 377px; align-content: start; row-gap: 8px }
+.hint > b { display: flex; align-items: center; gap: 6px; color: var(--gold) }
 
 /* the hero's own view */
 .cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .5); pointer-events: none !important }
 .heroc { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 8px 14px } .heroc .bar { width: 260px; height: 9px }
 .heroh { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); font-size: 12px; padding: 5px 12px; pointer-events: none !important; white-space: nowrap }
-.hero .sel, .hero .tab, .hero .build, .hero .groups, .hero .hint { display: none }
+.hero .sel, .hero .tab, .hero .build, .eyes .groups, .hero .hint { display: none }
 
 /* sheets */
 .veil { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(8, 10, 9, .35), rgba(8, 10, 9, .78)) }
@@ -97,7 +124,6 @@ input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background
   .sel .acts { flex-wrap: wrap }
   .heroh { gap: 8px; left: 240px; transform: none }
   .heroc { left: 240px; transform: none }
-  .groups { flex-wrap: wrap; max-width: 150px }
 }
 .side { overflow-wrap: anywhere; min-width: 0 }
 
