@@ -155,7 +155,7 @@ export class Troops {
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
     this.models = models; this.scene = scene; this.shadow = shadow
     for (const n of RIGS) {
-      const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), kind = (Object.keys(KEYS) as (keyof typeof KEYS)[]).find((q) => KEYS[q] === n), rig = bakeRig(n, m, kind && kind !== 'catapult' ? { walk: TROOPS[kind].walk, run: TROOPS[kind].run, scale: kind === 'king' || kind === 'jonathan' ? 1.12 : 1 } : undefined), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
+      const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), kind = (Object.keys(KEYS) as (keyof typeof KEYS)[]).find((q) => KEYS[q] === n), rig = bakeRig(n, m, kind && kind !== 'catapult' ? { walk: TROOPS[kind].walk, run: TROOPS[kind].run, draw: drawOf(kind), scale: kind === 'king' || kind === 'jonathan' ? 1.12 : 1 } : undefined), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
       if (carries(n)) this.arms.set(n, { data: rig.image.data as Float32Array, width: rig.image.width, fore: bone('ForeL') })
       let live: Live | null = null
       if (n === 'U_KingB' || n === 'U_Jonathan' || n === 'U_Spy') {

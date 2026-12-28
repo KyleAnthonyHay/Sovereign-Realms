@@ -13,6 +13,9 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t
 const smooth = (x: number) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x) }
 const step = (a: number, b: number, x: number) => smooth((x - a) / (b - a))
 const to = (x: number, want: number, by: number) => x + clamp(want - x, -by, by)
+const SA = new THREE.Vector3(), SU = new THREE.Vector3(), SC = new THREE.Vector3(), SS = new THREE.Vector3(), SB = new THREE.Vector3(), SH = new THREE.Vector3(), SF = new THREE.Vector3(), SG = new THREE.Vector3(), SP = new THREE.Vector3(), SQ = new THREE.Quaternion()
+/** the quiver's mouth is that way from its joint; from an arrow's fist to its point as modelled (VLArcherCombat.h QuiverAxis, VLArrow.h Dir) */
+const QUIVER = new THREE.Vector3(-0.32557, 0.94552, 0), ARROW_WAY = new THREE.Vector3(0.044, 0.42, 0.906).normalize()
 const UP = new THREE.Vector3(0, 1, 0), AX = new THREE.Vector3(1, 0, 0), AZ = new THREE.Vector3(0, 0, 1)
 /** a place or a way in the original's axes (ahead, right, up) in the model's (left, up, ahead) */
 const at = (f: number, r: number, u: number, out = new THREE.Vector3()) => out.set(-r, u, f)
@@ -66,7 +69,7 @@ export interface Fig {
   /** the cloak: how far out, and its waves */
   /** each panel's hinge as it was, its way and how that changes, its pitch, roll and yaw and how fast they go (14 a panel); the clock of its
    *  ripples; how far back the legs reach; the way he faced; the hair: two angles and their rates a lock, and the way the head faced */
-  cape: Float32Array; capeT: number; back: number; cyaw: number; hair: Float32Array; hyaw: number
+  shot: number; shotDraw: number; arrow: boolean; cape: Float32Array; capeT: number; back: number; cyaw: number; hair: Float32Array; hyaw: number
   /** the Spy: his glass, the seconds he stands about, his hood */
   raise: number; still: number; hood: number[]; ax: number; pv: number; yaw: number
   wrist: Q; row: number; fresh: boolean
@@ -75,7 +78,7 @@ export interface Fig {
   /** where the blade is, in his own frame (metres): its middle and its tip; whether it leaves a trail */
   mid: V; tip: V; trail: boolean
 }
-const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, acc: 0, loop: 0, kind: 2, swing: -1, was: -1, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, cape: new Float32Array(5 * 4 * 14), capeT: 0, back: -20, cyaw: 0, hair: new Float32Array(16), hyaw: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
+const fig = (row: number): Fig => ({ phase: 0, gait: 0, idle: 0, air: 0, rise: 0, crouch: 0, cv: 0, left: false, fell: 0, falling: false, guard: 0, hold: 0, speed: 0, acc: 0, loop: 0, kind: 2, swing: -1, was: -1, shot: -1, shotDraw: 0.34, arrow: false, shown: new Float32Array(N), carry: new Float32Array(N), carried: false, cape: new Float32Array(5 * 4 * 14), capeT: 0, back: -20, cyaw: 0, hair: new Float32Array(16), hyaw: 0, raise: 0, still: 0, hood: [0, 0, 0, 0, 0, 0], ax: 0, pv: 0, yaw: 0, wrist: new THREE.Quaternion(), row, fresh: true, plant: 0, landed: 0, skid: false, down: 3, mid: new THREE.Vector3(), tip: new THREE.Vector3(), trail: false })
 
 /** the way the blade and the glass point as modelled (ahead, right, up) */
 const BLADE = at(0.841, 0, 0.541).normalize(), GLASS = at(0.83867, -0.05693, 0.54166).normalize()
@@ -99,7 +102,8 @@ export class Rig {
   private id: Record<string, number> = {}
   private cols: number[][] = []
   private elbow: [number, number]; private thigh: number; private shin: number; private hip: number
-  private bow: { side: number; arm: number; fore: number; frame: Q } | null = null
+  private bow: { side: number; arm: number; fore: number; frame: Q; along: V; back: V; mid: V; draw: number; drawFore: number; grip: V } | null = null
+  private pull = [1, 1]; private pullD = [new THREE.Vector3(), new THREE.Vector3()]; private name: string
   private figQ = new THREE.Quaternion()
   /** each panel of the cloak: how long it is and how far it hangs away from him as modelled (cm, degrees); the locks of hair */
   private panel: { len: number; slope: number }[][] = []; private hairs: number[] = []
@@ -107,6 +111,7 @@ export class Rig {
   /** King David himself (his run, his leap and his landing have more to them); what is swung (a sword, the Builder's hammer: -1 none); a scabbard; the spear */
   private david: boolean; private weapon: number; private sheath: boolean; private spear: boolean; private blade: V
   constructor(name: string, model: Model) {
+    this.name = name
     const bones = model.bones!; this.n = bones.length
     bones.forEach((b, i) => (this.id[b.name] = i))
     this.parent = bones.map((b) => b.parent); if (this.id.Sword !== undefined) this.parent[this.id.Sword] = this.id.HandR
@@ -129,7 +134,8 @@ export class Rig {
     if (this.weapon >= 0) this.off[this.weapon].copy(this.piv[this.weapon]).sub(this.piv[I.HandR])
     if (I.Bow !== undefined) {
       const fore = this.parent[I.Bow], right = fore === I.ForeR, U = this.piv[I.BowStringU], L = this.piv[I.BowStringL], along = U.clone().sub(L).normalize(), string = U.clone().add(L).multiplyScalar(0.5).sub(this.piv[I.Bow])
-      this.bow = { side: right ? -1 : 1, arm: right ? I.ArmR : I.ArmL, fore, frame: this.hold(new THREE.Quaternion(), along, string).invert() }
+      const mid = string.clone(), back = string.clone().addScaledVector(along, -string.dot(along)).normalize(), drawFore = right ? I.ForeL : I.ForeR
+      this.bow = { side: right ? -1 : 1, arm: right ? I.ArmR : I.ArmL, fore, frame: this.hold(new THREE.Quaternion(), along, string).invert(), along, back, mid, draw: right ? I.ArmL : I.ArmR, drawFore, grip: (I.Arrow !== undefined ? this.piv[I.Arrow] : this.piv[drawFore].clone().setY(this.piv[drawFore].y - 0.28)).clone().sub(this.piv[drawFore]) }
     }
   }
   /** the turn of a bow that stands along `up` with its string towards `back` */
@@ -262,6 +268,8 @@ export class Rig {
       p[LP] = 3; p[LEL] = this.elbow[0] - 3; p[LIN] = p[LOUT] = 0
       p[RP] = 5 + 4 * W * sw - 14 * level + 84 * drive; p[RIN] = 0; p[ROUT] = 9 + 6 * seated; p[REL] = 90 - p[RP]
     }
+    // a shot: his chest comes round until his bow arm's side is to the foe (VLArcherCombat.cpp Pose: ChestTwist, RaiseSeconds)
+    const aimW = this.bow && f.shot >= 0 ? smooth(f.shot / 0.24) : 0; if (aimW > 0) p[CTWIST] += this.bow!.side * 48 * aimW
     const tilt = p[TILT] * air, drop = p[DROP] * (1 - air) * (1 - seated), shift = p[SHIFT] * (1 - air) * (1 - seated)
     const root = rot(this.figQ, -tilt, 0, 0), rx = shift - this.hip * S(tilt * D), rz = -drop + this.hip * (1 - C(tilt * D))        // (tipped about the hips)
     const pelvis = rot(rel[I.Body], -p[PLEAN], p[PTWIST], p[PSIDE]), chest = rot(rel[I.Chest], -p[CLEAN], p[CTWIST], p[CSIDE]), head = rot(rel[I.Head], -p[HLEAN], p[HTWIST], 0)
@@ -289,16 +297,65 @@ export class Rig {
       solve(B0.arm)
       this.hold(t2, at(S(lean), 0, C(lean), v1), at(-C(turn), s * S(turn), 0, v2)).multiply(B0.frame)
       rel[B0.fore].copy(q[B0.arm]).invert().multiply(t2); for (let b = B0.fore; b < this.n; b++) if (this.under(b, B0.fore)) solve(b)
+      this.pull[0] = this.pull[1] = 1; f.arrow = false
+      if (aimW > 0) {
+        // ---- the shot (VLArcherCombat.cpp Pose): the bow raised upright in the line of the shot, its grip so far out that the string comes
+        // back to the cheek; the other hand goes to the quiver, brings an arrow round to the string, draws it to the cheek and lets go
+        const fq = this.figQ, aim = at(1, 0, 0, SA).applyQuaternion(fq), up = at(0, 0, 1, SU).applyQuaternion(fq), chest = q[I.Chest], long = this.name === 'U_Longbowman'
+        rel[I.Head].slerp(t2.copy(chest).invert().multiply(fq), aimW); for (let b = I.Head; b < this.n; b++) if (b === I.Head || this.under(b, I.Head)) solve(b)
+        const cheek = at(0.06, s * 0.1, 0.065, SC).applyQuaternion(fq).add(w[I.Head])
+        const foreAim = this.hold(SQ, up, v1.copy(aim).negate()).multiply(B0.frame), c0 = v1.copy(cheek).addScaledVector(up, -0.08).sub(v2.copy(this.off[I.Bow]).applyQuaternion(foreAim)).sub(w[B0.arm])
+        const bb = c0.dot(aim), under = bb * bb - c0.lengthSq() + this.off[B0.fore].lengthSq(), elbow = c0.addScaledVector(aim, -bb + (under > 0 ? Math.sqrt(under) : 0)).normalize()
+        t2.setFromUnitVectors(v2.copy(this.off[B0.fore]).normalize().applyQuaternion(chest), elbow).multiply(chest)
+        q[B0.arm].slerp(t2, aimW); rel[B0.arm].copy(chest).invert().multiply(q[B0.arm]); t2.copy(q[B0.fore]).slerp(foreAim, aimW); rel[B0.fore].copy(q[B0.arm]).invert().multiply(t2)
+        for (let b = B0.arm; b < this.n; b++) if (b === B0.arm || this.under(b, B0.arm)) solve(b)
+        // the bow as it now stands: where the string rests, where the arrow lies, how far back the string can come
+        const K = I.Bow, bq = q[K], shotWay = SS.copy(B0.back).applyQuaternion(bq).negate(), brace = SB.copy(B0.mid).addScaledVector(B0.along, 0.08).applyQuaternion(bq).add(w[K]), shelf = SH.copy(B0.along).multiplyScalar(0.08).applyQuaternion(bq).add(w[K])
+        const len = clamp(v1.copy(brace).sub(cheek).dot(shotWay), 0.1, Math.max(0.75 - B0.mid.dot(B0.back) - 0.06, 0.11)), full = SF.copy(brace).addScaledVector(shotWay, -len)
+        const T = f.shot, draw0 = 0.52, loose = draw0 + f.shotDraw, DA = B0.draw, DF = B0.drawFore, Q = I.Quiver
+        const quiver = Q !== undefined ? v1.copy(QUIVER).multiplyScalar(0.29).applyQuaternion(q[Q]).add(w[Q]) : at(-0.3, 0, 0.08, v1).applyQuaternion(fq).add(w[DA]), goal = SG, pole = SP, pr = at(0.3, s * 0.8, 0.6, v3), pd = long ? at(-0.78, s * 0.76, -0.28, v4) : at(-0.5, s * 0.85, 0.05, v4)
+        let held = false
+        if (T < 0.26) { goal.copy(quiver); pole.copy(pr) }
+        else if (T < draw0) { const k = smooth((T - 0.26) / 0.26), round = v5.copy(quiver).add(brace).multiplyScalar(0.5).addScaledVector(at(0, 1, 0, v2).applyQuaternion(fq), s * 0.14).addScaledVector(up, 0.06); goal.copy(quiver).lerp(round, k).lerp(round.lerp(brace, k), k); pole.copy(pr).lerp(pd, k) }       // (round the head, not through it)
+        else if (T < loose) { goal.copy(brace).lerp(full, smooth((T - draw0) / f.shotDraw)); pole.copy(pd); held = true }
+        else { goal.copy(full).addScaledVector(shotWay, -0.04); pole.copy(pd) }                // (the hand comes off the string, back past the cheek)
+        pole.applyQuaternion(fq)
+        { // the arm that draws: its elbow out to the side the pole shows
+          const U0 = this.off[DF], G0 = B0.grip, L1 = U0.length(), L2 = G0.length(), to = v1.copy(goal).sub(w[DA]), d = clamp(to.length(), Math.abs(L1 - L2) + 0.005, L1 + L2 - 0.005), dir = to.normalize()
+          const ca = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1), sa = Math.sqrt(Math.max(0, 1 - ca * ca)), sd = pole.addScaledVector(dir, -pole.dot(dir)).normalize()
+          const el = v2.copy(dir).multiplyScalar(L1 * ca).addScaledVector(sd, L1 * sa), fist = v3.copy(dir).multiplyScalar(d).sub(el).normalize()
+          const uq = t2.setFromUnitVectors(v4.copy(U0).normalize().applyQuaternion(chest), v5.copy(el).normalize()).multiply(chest), fq2 = t3.setFromUnitVectors(v4.copy(G0).normalize().applyQuaternion(uq), fist).multiply(uq)
+          const H = smooth(T / 0.208)
+          q[DA].slerp(uq, H); rel[DA].copy(chest).invert().multiply(q[DA]); fq2.copy(t1.copy(q[DF]).slerp(fq2, H)); rel[DF].copy(q[DA]).invert().multiply(fq2)
+          for (let b = DA; b < this.n; b++) if (b === DA || this.under(b, DA)) solve(b)
+        }
+        const hand = v1.copy(B0.grip).applyQuaternion(q[DF]).add(w[DF])
+        if (held) for (let i = 0; i < 2; i++) {
+          // each half of the string turns about its limb's tip and stretches to the hand
+          const b = i ? I.BowStringL : I.BowStringU, end = v2.copy(this.piv[b]).sub(this.piv[K]), now = v3.copy(hand).sub(w[K]).applyQuaternion(t2.copy(bq).invert()).sub(end), rest = v4.copy(B0.mid).sub(end), l0 = rest.length(), l1 = now.length()
+          this.pullD[i].copy(rest.divideScalar(l0)); this.pull[i] = Math.max(0.05, l1 / l0); rel[b].setFromUnitVectors(rest, now.divideScalar(l1)); solve(b)
+        }
+        if (T >= 0.26 && T < loose && I.Arrow !== undefined) {
+          const way = v2.copy(shelf).sub(hand).normalize()
+          if (T < draw0 && Q !== undefined) way.lerpVectors(v3.copy(QUIVER).applyQuaternion(q[Q]).negate(), way, smooth((T - 0.26) / (0.26 * 0.7))).normalize()
+          q[I.Arrow].setFromUnitVectors(ARROW_WAY, way); w[I.Arrow].copy(hand).addScaledVector(way, 0.25); f.arrow = true
+        }
+      }
     }
     if (this.spy) this.look(f, u, dt)
     if (this.weapon >= 0) { const K = this.weapon; this.wrist(f, dt, draw, level); solve(I.HandR); solve(K); v1.copy(this.blade).applyQuaternion(q[K]); f.mid.copy(w[K]).addScaledVector(v1, 0.29); f.tip.copy(w[K]).addScaledVector(v1, 0.69) }
     f.fresh = false
-    const hide = I.Arrow ?? -1, o0 = f.row * W0 * 4
+    const hide = f.arrow ? -1 : I.Arrow ?? -1, o0 = f.row * W0 * 4, SU_ = I.BowStringU ?? -2, SL_ = I.BowStringL ?? -2
     for (let b = 0; b < this.n; b++) {
       const o = o0 + b * 12, { x, y, z, w: s } = q[b], t = w[b], k = b === hide ? 0 : 1, xx = x * x, yy = y * y, zz = z * z, xy = x * y, xz = x * z, yz = y * z, wx = s * x, wy = s * y, wz = s * z
       data[o] = (1 - 2 * (yy + zz)) * k; data[o + 1] = 2 * (xy - wz) * k; data[o + 2] = 2 * (xz + wy) * k; data[o + 3] = t.x
       data[o + 4] = 2 * (xy + wz) * k; data[o + 5] = (1 - 2 * (xx + zz)) * k; data[o + 6] = 2 * (yz - wx) * k; data[o + 7] = t.y
       data[o + 8] = 2 * (xz - wy) * k; data[o + 9] = 2 * (yz + wx) * k; data[o + 10] = (1 - 2 * (xx + yy)) * k; data[o + 11] = t.z
+      if (b === SU_ || b === SL_) {
+        // (a drawn string is longer: stretched along itself)
+        const i = b === SL_ ? 1 : 0, e = this.pull[i] - 1, d = this.pullD[i]
+        if (e) for (let r = 0; r < 3; r++) { const p0 = o + r * 4, along = (data[p0] * d.x + data[p0 + 1] * d.y + data[p0 + 2] * d.z) * e; data[p0] += along * d.x; data[p0 + 1] += along * d.y; data[p0 + 2] += along * d.z }
+      }
     }
   }
   /** the cloak, panel by panel (VLKing.cpp UpdateCape): each hangs from the one above and wants to lie where his pace streams it, his

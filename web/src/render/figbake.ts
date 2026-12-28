@@ -13,7 +13,7 @@ export const FALL = 0.55
 const ROLL = (84 * Math.PI) / 180, LIFT = 0.18
 const ease = (t: number) => t * t * (3 - 2 * t)
 
-export interface Pace { walk: number; run: number; scale: number }
+export interface Pace { walk: number; run: number; scale: number; draw?: number }
 /** what a clip's rows are: `frames` of them a clip; `torch` 1 for the set with the left fist up */
 export function figureRows(name: string, model: Model, r: Pace, frames: number, torch: number, put: (clip: string, frame: number, row: Float32Array) => void) {
   const rig = new Rig(name, model), W0 = model.bones!.length * 3, row = new Float32Array(W0 * 4)
@@ -21,12 +21,13 @@ export function figureRows(name: string, model: Model, r: Pace, frames: number, 
   const builder = name === 'U_Builder', armed = model.bones!.some((b) => b.name === 'Sword' || b.name === 'Hammer')
   const ss = Math.sqrt(r.walk / 4.2)
   /** a figure that has gone on like this for a while, then `frames` pictures of it `dt` apart */
-  const take = (clip: string, dt: number, o: { v?: number; gait?: number; guard?: number; draw?: number; seated?: number; cut?: (i: number) => number; kind?: number; loop?: number }, warm = 2) => {
+  const take = (clip: string, dt: number, o: { v?: number; gait?: number; guard?: number; draw?: number; seated?: number; cut?: (i: number) => number; kind?: number; loop?: number; shot?: boolean }, warm = 2) => {
     const f = rig.make(0), v = o.v ?? 0, draw = o.draw ?? 0, seated = o.seated ?? 0
     f.gait = o.gait ?? 0; f.guard = o.guard ?? 0; f.hold = o.guard ? 9 : 0; f.loop = o.loop ?? 0; f.speed = v * 100
     for (let i = -warm * frames; i < frames; i++) {
       const cut = o.cut && i >= 0 ? o.cut(i) : -1
       if (o.guard) f.hold = 9
+      if (o.shot && i >= 0) { const t = i / (frames - 1), all = r.draw ?? 0.86; f.shotDraw = all - 0.52; f.shot = t <= 0.64 ? (t / 0.64) * all : all + ((t - 0.64) / 0.36) * 0.24 }
       rig.pose(f, u, row, W0, i === 0 && o.cut ? 0 : dt, 0, v, 0, cut, o.kind ?? 0, draw, seated, 1, r.scale, torch)
       if (i >= 0) put(clip, i, row)
     }
@@ -45,6 +46,8 @@ export function figureRows(name: string, model: Model, r: Pace, frames: number, 
     if (builder) take('work', 1 / frames, { guard: 1, draw: 1, kind: 3, cut: (i) => i / frames }, 1)
     else take('rideAttack', CUT_T[0] / (frames - 1), { guard: 1, draw: 1, kind: 0, seated: 1, cut: (i) => (CUT_T[0] * i) / (frames - 1) * 0.9999 }, 1)
   }
+  // a shot: to the quiver, to the string, the draw, and 0.24 s of letting go (the rows up to 0.64 of the clip are the time to the loosing)
+  if (model.bones!.some((b) => b.name === 'Bow')) { take('attack', 0.03, { shot: true }, 1); take('rideAttack', 0.03, { shot: true, seated: 1 }, 1) }
   // he falls as he stood
   const f0 = new Float32Array(W0 * 4), m = new THREE.Matrix4(), t = new THREE.Matrix4(), out = new Float32Array(W0 * 4)
   { const keep = put; put = (_c, i, rw) => { if (!i) f0.set(rw) }; take('', IDLE_LOOP / frames, { loop: IDLE_LOOP }, 0); put = keep }
