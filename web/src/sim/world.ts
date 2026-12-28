@@ -334,19 +334,20 @@ export class World {
     const r = BUILDINGS[kind], ox = (r.w[0] + r.w[1]) / 2, oy = -(r.d[0] + r.d[1]) / 2, c = cos(yaw), s = sin(yaw)
     return { x: x + ox * c - oy * s, y: y + ox * s + oy * c, hw: (r.w[1] - r.w[0]) / 2, hd: (r.d[1] - r.d[0]) / 2 }
   }
+  /** why a realm may not build one at all, or null (UVLConstruction::BuildRefusal) */
+  refusal(kind: BuildingKind, team: number): string | null {
+    const r = BUILDINGS[kind], lvl = this.realms[team].castleLevel, max = kind === 'farm' ? farmLimit(lvl) : kind === 'tower' ? RULES.maxTowers[lvl - 1] : kind === 'cattower' ? RULES.maxCatTowers : SINGLE.includes(kind) ? 1 : 1e9
+    let n = 0; for (const b of this.buildings) if (b.team === team && b.kind === kind && this.counts(b)) n++
+    if (n >= max) return kind === 'stable' ? 'Only one Horse Stable per kingdom' : SINGLE.includes(kind) ? `Only one ${r.name} per kingdom: raise it a level to hold more` : kind === 'cattower' ? `Catapult Tower limit ${max} reached` : `${r.name} limit ${max} reached: raise the Temple for another`
+    return r.needsCastle && lvl < r.needsCastle ? kind === 'cattower' ? `The Catapult Tower needs a Temple of level ${r.needsCastle}, where catapults are made` : `The ${r.name} needs a Temple of level ${r.needsCastle}` : null
+  }
   /** why it may not stand there, or null; the spot on the half metre, a quarter turn. `self`: the building that is being turned;
    *  `bare`: only the ground is asked, not what the realm may have; `plates`: filled with the ground under it, a metre each, two more about it */
   canPlace(kind: BuildingKind, x: number, y: number, yaw: number, team: number, o: { self?: Building; bare?: boolean; plates?: { x: number; y: number; z: number; ok: boolean; foot: boolean }[] } = {}): string | null {
-    const p = this.plot(kind, x, y, yaw), n = this.nav, r = BUILDINGS[kind], R = this.realms[team], own = o.self ? new Set(o.self.cells.filter((k) => !o.self!.inner.has(k))) : null
+    const p = this.plot(kind, x, y, yaw), n = this.nav, own = o.self ? new Set(o.self.cells.filter((k) => !o.self!.inner.has(k))) : null
     let bad = ''
     if (!o.self && !o.bare) {
-      if (kind === 'stable' && R.castleLevel < 3) bad = 'Requires Temple level 3, like Jonathan.'
-      else if (r.needsCastle && R.castleLevel < r.needsCastle) bad = `Needs the Temple at level ${r.needsCastle}`
-      const mine = this.buildings.filter((b) => b.team === team && b.kind === kind && this.counts(b)).length
-      if (kind === 'farm' && mine >= farmLimit(R.castleLevel)) bad ||= 'No more Farms at this Temple level'
-      if (kind === 'tower' && mine >= RULES.maxTowers[R.castleLevel - 1]) bad ||= 'No more Watch Towers at this Temple level'
-      if (SINGLE.includes(kind) && mine) bad ||= `Only one ${r.name} per kingdom`
-      if (kind === 'cattower' && mine >= RULES.maxCatTowers) bad ||= 'Two Catapult Towers at most'
+      bad = this.refusal(kind, team) ?? ''
       if (bad && !o.plates) return bad
     }
     // plates of about a metre over the plot, all within 30 cm of its middle's height
