@@ -72,8 +72,11 @@ export class HeroHud {
       if (u.kind === 'king' && u.hand?.out) lines.push(['Sword drawn', ''])
       if (sel.length) lines.push([`Selected: ${sel[0].r.name}${sel.length > 1 ? `  + ${sel.length - 1} more` : ''}`, 'gold'])
       if (hero) {
-        const jon = u.kind === 'jonathan', guard = G.men.length, own = G.whose === 1 || !jon
+        const jon = u.kind === 'jonathan', own = G.whose === 1 || !jon, his = jon && G.whose === 1 ? G.men.filter((q) => q.platoon === u.platoon).length : 0, guard = his || G.men.length
+        if (w.platoons.leads(u)) lines.push([`Leader of platoon ${u.platoon}`, ''])
         for (const t of sel.length ? [`Commanding ${sel.length}`, 'right click: attack / move', 'R: command mode', 'C: follow me', 'Esc: let go'] : follow ? [`${follow} follow you`, 'R: command mode', 'C: stop them'] : guard ? [`${own ? 'Your platoon' : G.whose === 2 ? 'Following you' : 'King\'s guard (David\'s)'} (${guard})`, 'R: command mode', 'C: follow me'] : jon ? ['R: command mode, to select troops and order them', 'Ctrl + 1-6: a platoon of yours'] : ['R: command mode, to select troops with the mouse and order them (or 1-6)']) lines.push([t, ''])
+        // (King David fallen: C calls his guard behind Jonathan as well as his own)
+        if (jon && !sel.length && (his ? G.men.length > his : follow > 0 && G.whose === 0 && guard > follow)) lines.push(['C: the King\'s guard (David\'s) too', ''])
       }
       if (g.cmd) for (const t of g.led.how.split('  ·  ')) if (t) lines.push([t, 'soft'])
       if (!lines.length) lines.push(['Nobody to command', 'soft'])

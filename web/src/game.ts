@@ -295,6 +295,8 @@ export class Game {
   }
   /** X: Builders go to what is hurt; anyone else stops */
   mendOr() { const b = this.sel.filter((u) => u.kind === 'builder'); if (!b.length) { this.stop(); return } this.do({ c: 'repair', u: ids(b) }); this.sound.play('order', 0.45) }
+  /** Esc: the chosen Builders' queues go; the job each is on goes on */
+  private unqueue() { const b = this.sel.filter((u) => u.kind === 'builder' && u.queue.length); if (!b.length) return false; this.do({ c: 'unqueue', u: ids(b) }); this.note('The Builders\' queued orders are cleared', I.info); this.sound.play('click', 0.4); return true }
   stop() { if (this.ships.length) { this.do({ c: 'halt', s: ids(this.ships) }); this.sound.play('click', 0.5); return } if (this.sel.length) this.do({ c: 'stop', u: ids(this.sel) }); this.sound.play('click', 0.5) }
   startPlacing(kind: BuildingKind) { if (this.hero) return; this.mode = null; this.placing = this.sites.begin(kind); this.sites.aim(this.placing) }
   /** why it cannot be paid for or built, or null */
@@ -305,7 +307,7 @@ export class Game {
     this.do({ c: 'claim', i, u: ids(this.sel.filter((u) => u.kind === 'builder')), ...(q ? { q: 1 as const } : {}) }); this.sound.play('place', 0.7)
   }
   upgrade(b: Building) { if (this.try(this.world.canUpgrade(b))) { this.do({ c: 'upgrade', b: b.id }); this.sound.play('click', 0.6) } }
-  train(b: Building, k: UnitKind, n = 1) { if (!this.try(this.world.canTrain(b, k))) return; this.do({ c: 'train', b: b.id, k, ...(n > 1 ? { n } : {}) }); this.sound.play('click', 0.6) }
+  train(b: Building, k: UnitKind, n = 1): boolean { if (!this.try(this.world.canTrain(b, k))) return false; this.do({ c: 'train', b: b.id, k, ...(n > 1 ? { n } : {}) }); this.sound.play('click', 0.6); return true }
   auto(b: Building, k: UnitKind) { this.do({ c: 'auto', b: b.id, k }); this.sound.play('click', 0.5) }
   /** T: a finished building a quarter turn, clockwise */
   turn(b: Building) { if (b.team === this.team && this.try(this.world.works.whyNoTurn(b))) { this.do({ c: 'turn', b: b.id }); this.sound.play('place', 0.4) } }
@@ -401,7 +403,7 @@ export class Game {
   /** `near`: metres along the way before anything counts */
   under(x: number, y: number, near = 0): Under | null {
     const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position, tan = Math.tan((this.eye.cam.fov * Math.PI) / 360)
-    let best: Unit | null = null, bd = 1e9
+    let best: Unit | null = null, bd = 1e9, edge: Unit | null = null, ed = 1.44
     for (const u of w.units) {
       if (u.dead || u.under || u.rider || (this.hero && u === this.view.self) || (u.team !== this.team && !w.sees(this.team, u))) continue
       const p = this.eye.project(u.x, u.y, u.z + u.jump + (u.on ? 1.9 : u.r.siege ? 1.2 : 0.9), W, H, this.v)
@@ -409,8 +411,10 @@ export class Game {
       const dist = Math.hypot(u.x - cp.x, u.z - cp.y, -u.y - cp.z)
       if (dist < near - 1) continue
       const s = (H * (u.r.siege ? 1.9 : 0.95) * 0.3839) / Math.max(0.1, dist * tan), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
-      if (d < 1 && d < bd) { bd = d; best = u }
+      // (a foe's outline counts a fifth larger; one whose own outline the pointer is on goes before a foe caught only in that margin)
+      if (d < 1 && d < bd) { bd = d; best = u } else if (d >= 1 && d < ed && u.team !== this.team) { ed = d; edge = u }
     }
+    best ??= edge
     const [nx, ny] = this.ndc(x, y)
     this._ray.setFromCamera(this._ndc2.set(nx, ny), this.eye.cam)
     // (one's own men on a deck leave the ship to be chosen; a foe there is taken by a ray through his body)
@@ -592,7 +596,8 @@ export class Game {
   private lay(again: boolean, ctrl: boolean) {
     const p = this.placing!
     this.sites.aim(p)
-    if (!p.on || !this.try(p.why)) return
+    if (!p.on) { if (this.mouse.in) this.try('It cannot go there'); return }
+    if (!this.try(p.why)) return
     if (this.sites.planning(p, ctrl)) { if (this.sites.pin(p) && !again) this.placing = null; return }
     this.do({ c: 'place', k: p.kind, x: p.x, y: p.y, r: p.yaw, u: ids(this.sel.filter((u) => u.kind === 'builder')), ...(again ? { q: 1 as const } : {}) }); this.sound.play('place', 0.8)
     if (!again) { if (!this.sel.length) this.wanted = { kind: p.kind, x: p.x, y: p.y }; this.placing = null }
@@ -603,7 +608,7 @@ export class Game {
     const c = e.code
     if (this.helm.ask.length) { e.preventDefault(); if (!e.repeat && (c === 'Escape' || c === 'Enter' || c === 'NumpadEnter')) this.helm.answer(c !== 'Escape'); return }
     if (['Tab', 'Space', 'F1', 'F6', 'F7', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
-    if (c === 'Escape') { if (this.closeList()) return; if (this.placing) this.placing = null; else if (this.mode && !this.hero) { this.mode = null; this.draft = [] } else if (this.hero && this.led.escape()) { /* let go */ } else if (this.eye.card) this.eye.show(null); else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port || this.foe)) this.chooseBuilding(null); else this.onPause(); return }
+    if (c === 'Escape') { if (this.closeList()) return; if (this.placing) this.placing = null; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (this.mode && !this.hero) { this.mode = null; this.draft = [] } else if (this.eye.card) this.eye.show(null); else if (!this.mode && this.unqueue()) { /* cleared */ } else if (this.hero && this.led.escape()) this.sound.play('click', 0.4); else this.onPause(); return }
     if (e.repeat) return
     this.keys.add(c); this.downAt.set(c, performance.now())
     if (c === 'F7' && this.sides.may) { this.sides.cycle(); return }

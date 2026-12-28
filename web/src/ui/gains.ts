@@ -55,21 +55,23 @@ export function underName(g: Game, b: Building): string {
 }
 /** what it is at, by its kind: the next harvest, how full the stores are, who stands on the lookout, the engine */
 export function workOf(g: Game, b: Building, live: Live): HTMLElement | null {
-  const w = g.world, L = w.level(b), R = g.realm, line = (cls = '') => h('div.wl' + cls), out: (HTMLElement | null)[] = []
-  if (b.team !== g.team) return b.kind === 'castle' ? h('div.wk', null, h('div.wl', null, "The enemy's seat. Bring it down to win.")) : null
+  const w = g.world, L = w.level(b), own = b.team === g.team, R = g.world.realms[b.team], line = (cls = '') => h('div.wl' + cls), out: (HTMLElement | null)[] = []
+  if (!own && b.kind === 'castle') return h('div.wk', null, h('div.wl', null, "The enemy's seat. Bring it down to win."))
   if ((b.kind === 'farm' || b.kind === 'mine') && b.done) {
     const i = h('i'); live.push(() => { i.style.width = `${Math.min(1, b.pay / RULES.payout) * 100}%`; i.style.background = 'var(--gold)' })
-    out.push(h('div.wl', null, icon(b.kind === 'farm' ? I.food : I.coin, 16), `+${Math.round(L.yield! * R.scale)} ${b.kind === 'farm' ? 'food' : 'gold'} every ${RULES.payout} s`), h('div.bar', null, i))
-  } else if (b.kind === 'treasury' || b.kind === 'granary') {
+    out.push(h('div.wl', null, icon(b.kind === 'farm' ? I.food : I.coin, 16), `+${Math.round(L.yield! * R.scale)} ${b.kind === 'farm' ? 'food' : 'gold'} every ${RULES.payout} s`), h('div.bar', null, i), !own && L.housing ? h('div.wl', null, `Houses ${L.housing} troops`) : null)
+  } else if (!own && L.storage) out.push(h('div.wl', null, icon(b.kind === 'treasury' ? I.coin : I.food, 16), `Holds ${num(L.storage)} ${b.kind === 'treasury' ? 'gold' : 'food'}`))
+  else if (b.kind === 'treasury' || b.kind === 'granary') {
     const gold = b.kind === 'treasury', i = h('i'), t = line(); live.push(() => { const a = gold ? R.gold : R.food, c = gold ? R.goldCap : R.foodCap; i.style.width = `${Math.min(1, a / c) * 100}%`; i.style.background = 'var(--gold)'; set(t, `Kingdom: ${num(a)} / ${num(c)}`); t.classList.toggle('amber', a >= c - 0.5) })
     out.push(h('div.wl', null, icon(gold ? I.coin : I.food, 16), `Holds ${num(L.storage!)} ${gold ? 'gold' : 'food'}`), t, h('div.bar', null, i))
   } else if (b.kind === 'tower') {
     const t = line(); live.push(() => set(t, `Level ${b.level}: ${L.dmg} damage every ${L.every} s  ·  archers ${b.guards.length} / ${b.level}${b.guards.length < b.level ? ` (next in ${Math.ceil(b.restock)} s)` : ''}`))
-    out.push(t, h('div.wl', null, `Base reach ${Math.round(L.range!)} m (+30% max downhill)`), b.level < 3 ? h('div.wl', null, 'Upgrades add archers') : null)
+    out.push(t, h('div.wl', null, `Base reach ${Math.round(L.range!)} m (+30% max downhill)`), own && b.level < 3 ? h('div.wl', null, 'Upgrades add archers') : null)
   } else if (b.kind === 'cattower') {
     const t = line(); live.push(() => set(t, `Burning boulders: ${L.dmg} in a ${STONE.towerBlast} m blast every ${L.every} s   ·   ${b.mending ? 'out of action' : b.cool > 0.3 ? 'reloading' : b.target || b.aim ? 'taking aim' : 'ready, no foe in reach'}`))
     out.push(t, h('div.wl', null, `Base reach ${RULES.catMin} to ${L.range} m (+30% max downhill)`), h('div.wl', null, 'It throws by itself, never at its own side.'))
   } else if (b.kind === 'castle') out.push(h('div.wl', null, icon(I.bow, 16), `${L.shots} on its corners: ${L.dmg} damage every ${L.every} s, reach ${L.range} m`))
+  else if (!own && BUILDINGS[b.kind].trains) { const t = line(); live.push(() => set(t, b.queue.length ? `${b.queue.length} in training` : '')); out.push(h('div.wl', null, `Trains ${TROOPS[BUILDINGS[b.kind].trains![0]].plural}.`), t) }
   else if (b.kind === 'church') out.push(h('div.wl', null, 'Research and healing are not yet available.'))
   return out.length ? h('div.wk', null, ...out) : null
 }

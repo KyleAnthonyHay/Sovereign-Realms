@@ -18,7 +18,8 @@ import { Pads } from './pads.ts'
 import { Temples } from './temple.ts'
 import { testWorld } from './testworld.ts'
 import { Works, quarter } from './works.ts'
-import { BUILDINGS, RULES, SINGLE, TROOPS, farmLimit, type BuildingKind, type Difficulty, type Level, type Mode, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
+import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Difficulty, type Level, type Mode, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
+import { refusal } from '../core/limits.ts'
 
 export const DT = 0.05
 export type Order =
@@ -309,16 +310,10 @@ export class World {
   /** why it may not stand there, or null; the spot on the half metre, a quarter turn. `self`: the building that is being turned;
    *  `bare`: only the ground is asked, not what the realm may have; `plates`: filled with the ground under it, a metre each, two more about it */
   canPlace(kind: BuildingKind, x: number, y: number, yaw: number, team: number, o: { self?: Building; bare?: boolean; plates?: { x: number; y: number; z: number; ok: boolean; foot: boolean }[] } = {}): string | null {
-    const p = this.plot(kind, x, y, yaw), n = this.nav, r = BUILDINGS[kind], R = this.realms[team], own = o.self ? new Set(o.self.cells.filter((k) => !o.self!.inner.has(k))) : null
+    const p = this.plot(kind, x, y, yaw), n = this.nav, R = this.realms[team], own = o.self ? new Set(o.self.cells.filter((k) => !o.self!.inner.has(k))) : null
     let bad = ''
     if (!o.self && !o.bare) {
-      if (kind === 'stable' && R.castleLevel < 3) bad = 'Requires Temple level 3, like Jonathan.'
-      else if (r.needsCastle && R.castleLevel < r.needsCastle) bad = `Needs the Temple at level ${r.needsCastle}`
-      const mine = this.buildings.filter((b) => b.team === team && b.kind === kind && this.counts(b)).length
-      if (kind === 'farm' && mine >= farmLimit(R.castleLevel)) bad ||= 'No more Farms at this Temple level'
-      if (kind === 'tower' && mine >= RULES.maxTowers[R.castleLevel - 1]) bad ||= 'No more Watch Towers at this Temple level'
-      if (SINGLE.includes(kind) && mine) bad ||= `Only one ${r.name} per kingdom`
-      if (kind === 'cattower' && mine >= RULES.maxCatTowers) bad ||= 'Two Catapult Towers at most'
+      bad = refusal(kind, R.castleLevel, this.buildings.filter((b) => b.team === team && b.kind === kind && this.counts(b)).length) ?? ''
       if (bad && !o.plates) return bad
     }
     // plates of about a metre over the plot, all within 30 cm of its middle's height

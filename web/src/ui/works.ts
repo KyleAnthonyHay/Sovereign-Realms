@@ -1,7 +1,8 @@
 // The panels of the building side of a battle, after VLHUDBuild.cpp, VLHUDGame.cpp and VLTemplePrayer.cpp: what a card of the
 // build menu is for, the buttons over free plans, the card of a raised Temple, the altar's card, the veil's warning, and whose side is in hand.
 import * as THREE from 'three'
-import { BUILDINGS, RULES, SINGLE, TROOPS, farmLimit, type BuildingKind, type UnitKind } from '../core/rules.ts'
+import { BUILDINGS, RULES, TROOPS, type BuildingKind, type UnitKind } from '../core/rules.ts'
+import { limitAt, refusal } from '../core/limits.ts'
 import type { Game } from '../game.ts'
 import type { Plan } from '../sites.ts'
 import { siteRate } from '../signs.ts'
@@ -22,15 +23,10 @@ const BLURB: Partial<Record<BuildingKind, string>> = {
 const money = (g: number, f: number) => [g ? `${g} gold` : '', f ? `${f} food` : ''].filter(Boolean).join(' + ')
 
 /** how many a realm may have; 0: as many as it likes */
-export const limitOf = (g: Game, k: BuildingKind) => { const c = g.realm.castleLevel; return k === 'farm' ? farmLimit(c) : k === 'tower' ? RULES.maxTowers[c - 1] : k === 'cattower' ? RULES.maxCatTowers : SINGLE.includes(k) ? 1 : 0 }
+export const limitOf = (g: Game, k: BuildingKind) => limitAt(k, g.realm.castleLevel)
 export const countOf = (g: Game, k: BuildingKind) => { let n = 0; for (const b of g.world.buildings) if (b.team === g.team && b.kind === k && g.world.counts(b)) n++; return n }
 /** why its card is locked; being short of gold locks nothing: it can be planned for free */
-export function lockOf(g: Game, k: BuildingKind): string | null {
-  const need = BUILDINGS[k].needsCastle, max = limitOf(g, k)
-  if (need && g.realm.castleLevel < need) return k === 'stable' ? 'Requires Temple level 3, like Jonathan' : `Needs the Temple at level ${need}`
-  if (!max || countOf(g, k) < max) return null
-  return SINGLE.includes(k) ? `Only one ${BUILDINGS[k].name} per kingdom` : k === 'cattower' ? 'Two Catapult Towers at most' : k === 'farm' ? 'No more Farms at this Temple level' : 'No more Watch Towers at this Temple level'
-}
+export const lockOf = (g: Game, k: BuildingKind) => refusal(k, g.realm.castleLevel, countOf(g, k))
 /** the card over the build menu while the pointer is on one of its buildings */
 export function describe(g: Game, k: BuildingKind): HTMLElement[] {
   const r = BUILDINGS[k], L = r.levels[0], have = countOf(g, k), max = limitOf(g, k), why = lockOf(g, k), out: string[] = [], C = TROOPS.catapult

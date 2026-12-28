@@ -139,12 +139,12 @@ export class Mounts {
   approach(u: Unit, id: number): { x: number; y: number } | null {
     const m = this.w.unit(id)
     if (!m || m.under || u.on) return null
-    if (hyp(m.x - u.x, m.y - u.y) <= MOUNT.near && Math.abs(m.z - u.z) < 2.5) { this.board(u, m); return null }
+    if (hyp(m.x - u.x, m.y - u.y) <= MOUNT.near && Math.abs(m.z - u.z) < 2.5) { if (!this.deepFor(u, m)) this.board(u, m); return null }
     return m
   }
   /** Shift or Z beside a mount: the nearest he may take; with Shift a hero may take the seat of one of his own troops */
   interact(u: Unit, shift: boolean) {
-    if (u.on || u.rider || u.jump > 0 || !this.canRide(u, true)) return
+    if (u.on || u.rider || !this.canRide(u, true)) return
     let best: Unit | null = null, d = MOUNT.near
     for (const m of this.w.units) {
       if (!m.r.mount || m.dead || (m.kind === 'lion' && (!u.r.hero || m.team !== u.team))) continue
@@ -153,10 +153,17 @@ export class Mounts {
       const q = hyp(m.x - u.x, m.y - u.y)
       if (q < d && Math.abs(m.z - u.z) < 2.5) { d = q; best = m }
     }
-    if (!best) return
+    if (!best || this.deepFor(u, best)) return
     const r = this.w.unit(best.under)
     if (r && !this.down(r)) return
     this.board(u, best)
+  }
+  /** too deep to get up, or his feet off the ground: he is told so (a horse can be saddled where one can wade, the Lion on dry land) */
+  private deepFor(u: Unit, m: Unit): boolean {
+    const map = this.w.map, deep = (x: number, y: number) => (map.deck(x, y) !== null ? 0 : Math.max(0, map.water(x, y) - map.ground(x, y))), horse = m.kind === 'horse'
+    const text = u.jump > 0 || deep(u.x, u.y) > (horse ? 1.2 : 0.15) ? (horse ? 'Stand on solid ground or in shallow water to ride.' : 'Choose a hero on dry ground to ride.') : horse && deep(m.x, m.y) > 1.2 ? 'Lead the horse into shallower water first.' : ''
+    if (text) this.w.emit({ e: 'note', team: u.team, text, bad: true })
+    return !!text
   }
   board(u: Unit, m: Unit): boolean {
     const w = this.w

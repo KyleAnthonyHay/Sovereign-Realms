@@ -1132,7 +1132,7 @@ export class Fleet {
     const why = this.canBuy(team, k), h = this.harbour(team), p = SHIPS[k]
     if (why || !h) return why
     this.w.pay(team, p.gold, p.food); h.queue.push(k)
-    this.say(team, `${p.name} ordered: ready in ${p.time} s`)
+    this.say(team, `${p.name} ordered: ready in ${Math.round(h.queue.reduce((s, q) => s + SHIPS[q].time, 0) - h.built * SHIPS[h.queue[0]].time)} s`)
     return null
   }
   unbuy(team: number, i: number) {

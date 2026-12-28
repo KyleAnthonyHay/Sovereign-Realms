@@ -13,7 +13,7 @@ import { G } from './render/shade.ts'
 import { RUNGS, Smart } from './render/smart.ts'
 import { View, type Quality } from './render/view.ts'
 import { World } from './sim/world.ts'
-import { asset, clock, h } from './ui/dom.ts'
+import { I, asset, clock, h, icon } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
 import { Loading } from './ui/loading.ts'
 import { mapView } from './ui/mapview.ts'
@@ -92,7 +92,7 @@ async function begin() {
   const seg = <T,>(all: readonly (readonly [T, string])[], now: T, on: (v: T) => void, off = false) => { const e = h('div.seg'); const draw = (v: T) => e.replaceChildren(...all.map(([k, t]) => h('button' + (k === v ? '.on' : ''), { disabled: off, onclick: () => { draw(k); on(k); sound.play('click', 0.5) } }, t))); draw(now); return e }
   const veil = (kids: (Node | null)[], clear = false) => h('div.veil' + (clear ? '.clear' : ''), null, ...kids)
   const click = () => sound.play('click', 0.6)
-  const NOTE = 'A mountain island cut by one river. Two Temples stand on high terraces at its ends, and five free gold mines lie between them.'
+  const NOTE = 'Where the LORD broke through: twin peaks over the sea, a long bridge across the gorge, the falls, five mines, a pier in the south.'
   const enlarge = (extra: string[] = []) => ui.append(mapView({ name: a.map.meta.name, thumb: a.thumb, half: a.map.half }, NOTE, extra, click))
   const card = () => h('div.mapcard', null, h('button', { title: 'Enlarge the map', onclick: () => { click(); enlarge() } }, h('img', { src: a.thumb, alt: '' })), h('div', null, h('h3', null, a.map.meta.name), h('p', null, NOTE)))
   /** a question before something is lost: Enter says yes, Esc no */
@@ -274,7 +274,7 @@ async function begin() {
   const ended = (won: boolean) => {
     game!.paused = false
     const g = game!, me = g.sides.home, R = g.world.realms[me], E = g.world.realms[1 - me], row = (t: string, a: number, b: number) => h('tr', null, h('td', null, t), h('td', null, String(a)), h('td', null, String(b)))
-    open(veil([h('div.sheet.panel', null, h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'Victory' : 'Defeat'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? 'The enemy gave up' : 'You gave up') : won ? 'The enemy\'s Temple has fallen' : 'Your Temple has fallen'}.`),
+    open(veil([h('div.sheet.panel.fin', null, icon(won ? I.crown : I.skull, 48), h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'VICTORY' : 'DEFEAT'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? (g.link.online ? 'The other player left the match' : 'The enemy gave up') : 'You gave up') : won ? 'The enemy\'s Temple has fallen' : 'Your Temple has fallen'}.`),
       h('table.stats', { style: 'margin-bottom:12px' }, ...[['Time', clock(g.world.time)], ['Map', a.map.meta.name], g.link.online ? ['Match', 'Multiplayer'] : ['Difficulty', DIFFICULTY[g.setup.difficulty]]].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v)))),
       h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops recruited', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Enemies slain', R.killed, E.killed), row('Buildings lost', R.lostBuildings, E.lostBuildings), row('Enemy buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
       h('div.foot', null, room ? null : big('Play again', () => { const d = g.setup; quit(); void launch({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go'), big('Main menu', () => { room?.leave(); room = null; void leave() }), big('Keep watching', () => open(null))))]), () => open(null))

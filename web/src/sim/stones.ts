@@ -11,7 +11,7 @@ export const STONE = {
   turn: 75 * RAD, towerTurn: 70 * RAD, facing: 6 * RAD, towerFacing: 5 * RAD, towerWind: 1.5,
   /** where it backs off to from a mark it was ordered to strike */
   away: 15, scatter: 1.6,
-  blast: 3.75, core: 1.5, towerBlast: 6, towerCore: 2.4, rise: 4.5,
+  blast: 3.75, core: 1.5, towerBlast: 6, towerCore: 2.4, towerWalls: 2, rise: 4.5,
 }
 export const flight = (d: number) => 1.4 + d / 28
 export const arcOf = (d: number) => 2.2 + 0.26 * d
@@ -143,7 +143,7 @@ export class Stones {
     let d = hyp(x - b.x, y - b.y)
     if (m && 'r' in m) { const T = flight(d), l = hyp(m.vx, m.vy) * T, k = l > 26 ? 26 / l : 1; x += m.vx * T * k; y += m.vy * T * k; d = hyp(x - b.x, y - b.y); if (d < RULES.catMin && d > 0.01) { x = b.x + ((x - b.x) / d) * RULES.catMin; y = b.y + ((y - b.y) / d) * RULES.catMin; d = RULES.catMin } }
     const a = w.random() * 6.283185307179586, off = STONE.scatter * (0.5 + 0.5 * Math.min(1, d / L.range!)) * Math.sqrt(w.random()), z = b.z + BUILDINGS.cattower.muzzle!
-    w.stone(b.team, b.x, b.y, z, x + cos(a) * off, y + sin(a) * off, L.dmg!, 2, b.id)
+    w.stone(b.team, b.x, b.y, z, x + cos(a) * off, y + sin(a) * off, L.dmg!, STONE.towerWalls, b.id)
     w.emit({ e: 'catapult', x: b.x, y: b.y, z }); b.cool = L.every! - STONE.towerWind; b.wind = 0
   }
 }

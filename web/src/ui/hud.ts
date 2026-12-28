@@ -10,6 +10,7 @@ import { DevPanel } from './dev.ts'
 import { ShipUi, harbourKey, harbourPanel } from './shipui.ts'
 import { I, clock, h, icon, portrait, set } from './dom.ts'
 import { TroopPanels } from './troops.ts'
+import { cornerRow, flashed, glow, recruitTitle } from './cards.ts'
 import { WorksHud, autoTabs, countOf, describe, limitOf, lockOf, queueOf, siteText, turnTitle } from './works.ts'
 import { HeroHud } from './herohud.ts'
 import { Alerts } from './alerts.ts'
@@ -171,21 +172,18 @@ export class Hud {
     if (!b.done) return this.site(b, who, state)
     this.live.push(() => set(state, b.mending && b.hp < w.maxHp(b) ? 'Under repair: out of action until it is mended' : underName(g, b)))
     const work = workOf(g, b, this.live); if (work) who.lastElementChild!.append(work)
-    if (!own) return [who]
+    if (!own) return b.kind === 'castle' && b.corners.length ? [who, cornerRow(g, b, this.live)] : [who]
     const out = [who], tabs = autoTabs(g, b)
     if (tabs) out.push(tabs)
     if (r.trains && b.done) {
       const fill = h('i.p')
       this.live.push(() => { fill.style.width = `${b.train * 100}%` })
-      out.push(h('div', null, h('div.row', null, ...r.trains.map((k) => { const t = TROOPS[k], why = w.canTrain(b, k), s = h('span.why'); this.live.push(() => { const [x, c] = recruitState(g, b, k); set(s, x); s.className = `why ${c || 'soft'}` }); return h('button.cell' + (why ? '.off' : ''), { title: `${t.name}\n${t.about}\n${t.hp} health  ·  ${t.dmg ? `${t.dmg} damage  ·  ` : ''}${t.pop} housing${why ? `\n${why}.` : ''}${t.max ? '' : '\nShift+click: 5 at once  ·  Ctrl / Alt+click: 10'}`, onclick: (e: MouseEvent) => g.train(b, k, e.ctrlKey || e.altKey ? 10 : e.shiftKey ? 5 : 1) }, portrait(t.portrait, 50), h('b', null, t.name), cost(t.gold, t.food, g.realm), s) })), b.queue.length ? queueOf(g, b, fill) : b.kind === 'castle' ? null : h('div.sub.eq', null, emptyQueue(b), h('br'), 'RMB on the ground: rally point')))
+      out.push(h('div', null, h('div.row', null, ...r.trains.map((k) => { const t = TROOPS[k], why = w.canTrain(b, k), s = h('span.why'), G = glow(b, k), btn = h('button.cell' + (why ? '.off' : ''), { title: recruitTitle(g, b, k), onclick: (e: MouseEvent) => flashed(b, k, g.train(b, k, e.ctrlKey || e.altKey ? 10 : e.shiftKey ? 5 : 1)) }, G.e, portrait(t.portrait, 50), h('b', null, t.name), cost(t.gold, t.food, g.realm), s); let at = performance.now(); this.live.push(G.live, () => { const [x, c] = recruitState(g, b, k); set(s, x); s.className = `why ${c || 'soft'}`; if (performance.now() - at > 500) { at = performance.now(); btn.title = recruitTitle(g, b, k) } }); return btn })), b.queue.length ? queueOf(g, b, fill) : b.kind === 'castle' ? null : h('div.sub.eq', null, emptyQueue(b), h('br'), 'RMB on the ground: rally point')))
       if (b.kind === 'castle') out[out.length - 1].firstElementChild!.append(this.temple())
     }
-    if (b.kind === 'castle' && b.corners.length) {
-      const row = h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;width:136px' }), max = w.cornerMax(b), price = w.cornerCost(b), names = ['Front left', 'Front right', 'Back left', 'Back right']
-      b.corners.forEach((c, i) => { const f = h('i'); this.live.push(() => { const q = b.corners[i]; f.style.width = `${q ? (q.down ? 0 : (q.hp / max) * 100) : 0}%`; f.style.background = q?.paid ? '#6fb2ea' : '' }); row.append(h('div', { title: `${names[i]} corner${c.down ? ': its archer has fallen' : i >= w.level(b).shots! ? `: no archer yet (the Temple's level ${r.levels.findIndex((L) => L.shots! > i) + 1})` : ''}` }, h('div.sub', { style: 'font-size:10.5px' }, names[i]), h('div.bar', { style: 'width:100%' }, f))) })
-      out.push(h('div', null, h('div.hpn', { style: 'margin-top:0' }, 'Corner towers'), row, b.corners.some((c) => c.paid) ? h('div.sub', { style: 'margin-top:5px' }, 'Being mended') : price ? h('div.mend', { style: 'min-width:0' }, h('button', { title: 'Builders put the towers and their archers back', onclick: () => { if (g.realm.gold < price) g.try('Not enough gold'); else { g.do({ c: 'corners', b: b.id }); g.sound.play('click', 0.6) } } }, 'Repair ', icon(I.coin, 13), String(price))) : null))
-    }
-    if (r.trains && b.done && b.kind !== 'castle') out.push(h('div', null, h('div.hpn', { style: 'margin-top:0' }, 'Recruits join'), h('div', { style: 'display:flex;gap:3px;margin-top:4px' }, ...[1, 2, 3, 4, 5, 6].map((i) => h('button', { title: b.feed === i ? 'Join no platoon' : `Join platoon ${i} (Shift+${i})`, style: `width:21px;height:21px;border-radius:4px;font-weight:700;border:1px solid ${b.feed === i ? GROUPS[i] : 'var(--edge2)'};color:${GROUPS[i]};background:${b.feed === i ? 'rgba(255,255,255,.12)' : 'none'}`, onclick: () => g.group(i, true, false) }, String(i))))))
+    if (b.kind === 'castle' && b.corners.length) out.push(cornerRow(g, b, this.live))
+    if (b.kind === 'stable' && b.done) out.push(h('div', null, h('div.sub', { style: 'max-width:120px' }, 'Shift beside a horse to ride.')))
+    else if (r.trains && b.done && b.kind !== 'castle') out.push(h('div', null, h('div.hpn', { style: 'margin-top:0' }, 'Recruits join'), h('div', { style: 'display:flex;gap:3px;margin-top:4px' }, h('button', { title: 'Recruits join no platoon\nThey join the platoon flagged in the platoon panel, else go to the rally point, else wait in the yard.\nShift / Alt + 1 to 6 with this building selected sets it too.', style: `height:21px;padding:0 5px;border-radius:4px;font-weight:700;font-size:11px;border:1px solid ${b.feed ? 'var(--edge2)' : 'var(--ink, #f5e2b4)'};background:${b.feed ? 'none' : 'rgba(255,255,255,.14)'}`, onclick: () => { if (b.feed) g.group(b.feed, true, false) } }, 'none'), ...[1, 2, 3, 4, 5, 6].map((i) => h('button', { title: `Recruits join platoon ${i}\nEach new troop from here joins the platoon and marches to it.\nShift / Alt + 1 to 6 with this building selected sets it too.`, style: `width:21px;height:21px;border-radius:4px;font-weight:700;border:1px solid ${b.feed === i ? GROUPS[i] : 'var(--edge2)'};color:${GROUPS[i]};background:${b.feed === i ? 'rgba(255,255,255,.12)' : 'none'}`, onclick: () => g.group(i, true, false) }, String(i))))))
     const acts = h('div.acts')
     if (w.canAim(b)) acts.append(this.act('Ground', I.bow, '', 'Attack ground: then click a spot or a foe in its reach, and it shoots there until told otherwise', () => { g.mode = g.mode === 'ground' ? null : 'ground' }, g.mode === 'ground' || !!b.aim))
     if (b.aim) acts.append(this.act('Stop aiming', I.stop, 'S', 'It shoots by itself again', () => g.release(b)))

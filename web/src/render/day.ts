@@ -5,7 +5,7 @@ import { G } from './shade.ts'
 
 export const CYCLE = 1200, DAY = 600
 /** the hours by name, seconds after sunrise */
-export const HOURS = { Dawn: 14, Noon: 300, Golden: 548, Dusk: 592, Night: 780 } as const
+export const HOURS = { Dawn: 12, Noon: 300, Golden: 548, Dusk: 606, Night: 780 } as const
 /** a battle begins in the forenoon */
 export const START = 210
 
