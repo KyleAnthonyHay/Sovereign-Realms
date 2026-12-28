@@ -152,7 +152,8 @@ export class Game {
     const k = this.king
     if (k) this.eye.go(k.x, k.y, true)
     // King David and those he starts with are platoon 1: his guard
-    if (!back) for (const u of this.mine) if (u.kind !== 'builder' && !u.r.mount && !u.r.siege) u.platoon ||= 1
+    // (every player's, on every player's machine: who is in a platoon is part of the battle all of them reckon)
+    if (!back) { const sides = new Set<number>(setup.players.map((p) => p.side)); for (const u of this.world.units) if (sides.has(u.team) && u.kind !== 'builder' && !u.r.mount && !u.r.siege) u.platoon ||= 1 }
   }
   get king() { return this.world.units.find((u) => u.team === this.team && u.kind === 'king' && !u.dead) ?? null }
   /** the hero this player leads or could lead: the king, or Jonathan when an ally has the king */
