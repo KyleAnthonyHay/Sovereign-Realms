@@ -780,7 +780,6 @@ export class Game {
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break
         case 'captured': if (see(e.x, e.y)) S.at('ready', e.x, e.y, 0.8); break
         case 'beast': this.beast(e, see(e.x, e.y)); break
-        case 'wave': if (e.team !== this.team && w.time > 20) this.note('An enemy army is on the march', 20, true); break
         case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.sides.home; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) } break
       }
     }

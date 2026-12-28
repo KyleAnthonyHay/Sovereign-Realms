@@ -20,6 +20,7 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .top .c { display: flex; align-items: center; gap: 9px; padding: 0 14px; position: relative; font-variant-numeric: tabular-nums; white-space: nowrap }
 .top .c + .c::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 1px; background: var(--edge2) }
 .top b { font-size: 17px; line-height: 1 } .top small { font-size: 11px; color: var(--soft) } .top .v { display: grid; gap: 2px }
+.top .foe b { font-size: 16px; animation: foe .5236s ease-in-out infinite alternate } @keyframes foe { from { color: var(--red) } to { color: var(--gold) } }
 .top .full b { color: var(--gold) } .top .hp { width: 54px }
 .bar { height: 4px; background: rgba(0, 0, 0, .55); border-radius: 2px; overflow: hidden } .bar > i { display: block; height: 100%; background: var(--green); border-radius: 2px }
 .corner { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px }
