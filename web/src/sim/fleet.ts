@@ -44,7 +44,7 @@ export class Fleet {
   readonly harbours: Harbour[] = []
   private w: World
   constructor(w: World) {
-    this.w = w; this.sea = new Sea(w.map, w.nav, w.region)
+    this.w = w; this.sea = new Sea(w.map, w.nav, w.shores)
     for (const h of w.map.meta.harbours ?? []) {
       let hut: Harbour['hut'] = null, bd = 80
       for (const p of w.map.meta.props) if (p.m === 'SM_Port_Warehouse') { const d = hyp(p.p[0] - h.dock[0], p.p[1] - h.dock[1]); if (d < bd) { bd = d; hut = { x: p.p[0], y: p.p[1], z: p.p[2], yaw: p.y * D } } }
@@ -218,11 +218,13 @@ export class Fleet {
   patrolAll(list: Ship[], x: number, y: number, extend: boolean) { const g = groupGoals(list, x, y); list.forEach((s, i) => this.patrol(s, g[i].x, g[i].y, extend)) }
   patrol(s: Ship, x: number, y: number, extend = false) {
     if (s.dead) return
-    const p = this.sea.nearestOpen(s.x, s.y, x, y, 150)
+    // (from a berth: from its mouth, as she will sail)
+    const slip = s.out ? null : this.sea.slipAt(s.x, s.y, cos(s.yaw), sin(s.yaw), s.plan.stemX, s.plan.sternX), at = slip ? this.sea.berth(slip, s.plan.stemX, s.plan.hb, true) : s.out ? { x: s.out.x1, y: s.out.y1 } : s
+    const p = this.sea.nearestOpen(at.x, at.y, x, y, 150)
     if (!p) { this.say(s.team, 'The ship cannot patrol there', true); return }
     s.pursue = s.hold = s.holds = false; s.queue = []; s.detour = -1
     if (extend && s.patrol) { s.patrol.push(p); return }
-    const k = this.sea.openNear(s.x, s.y, 12)
+    const k = this.sea.openNear(at.x, at.y, 12)
     s.patrol = [k >= 0 ? { x: this.sea.px(k), y: this.sea.py(k) } : { x: s.x, y: s.y }, p]; s.patrolAt = 1
     if (!this.leg(s, p.x, p.y, false)) { s.patrol = null; this.say(s.team, 'The ship cannot patrol there', true) }
   }
@@ -242,6 +244,19 @@ export class Fleet {
   }
   /** the free berth nearest a point of the land, or none within r of it (the commander's ferry) */
   berthAt(s: Ship, x: number, y: number, r: number): Pt | null { const l = this.freeSlip(-1, x, y, r, s.plan, s); return l && this.sea.berth(l, s.plan.stemX, s.plan.hb) }
+  /** the shore nearest to there where her gangplank can go down on land that will do, not beside one tried already */
+  beachAt(s: Ship, x: number, y: number, r: number, ok: (p: Pt) => boolean, but: readonly Pt[]): Pt | null {
+    const S = this.sea, from = S.openNear(s.x, s.y, 8), own = from < 0 ? -1 : S.sea[from], list: { k: number; d: number }[] = []
+    if (own < 0) return null
+    for (let k = 0; k < S.n * S.n; k++) {
+      if (S.sea[k] !== own || S.room[k] > 4.2) continue
+      const X = S.px(k), Y = S.py(k), d = hyp(X - x, Y - y)
+      if (d <= r && !S.inSlipZone(X, Y) && !but.some((p) => hyp(p.x - X, p.y - Y) < 25)) list.push({ k, d })
+    }
+    list.sort((a, b) => a.d - b.d || a.k - b.k)
+    for (const { k } of list) { const X = S.px(k), Y = S.py(k), l = S.landing(X, Y, 9.5); if (l && l.z >= -0.3 && l.z <= s.plan.gates[0][2] + 1.2 && ok(l)) return { x: X, y: Y } }
+    return null
+  }
   /** straight into the berth in reach */
   dock(s: Ship): boolean {
     const b = this.berthNear(s)
@@ -267,11 +282,11 @@ export class Fleet {
   private ashore(u: Unit, s: Ship) {
     const w = this.w, r = u.rider!, p = s.planks[r.plank] ?? s.planks[0]
     // (her plank is in already, she was drawing off another hull: the nearest shore)
-    if (!p) { const q = w.nav.near(u.x, u.y, w.region, 25); this.unseat(s, u); u.rider = null; if (q < 0) { w.hurt(u, 1e6, 1 - u.team, 0); return } u.x = u.homeX = w.nav.cx(q); u.y = u.homeY = w.nav.cy(q); u.z = w.map.stand(u.x, u.y); u.swing = -1; w.give(u, { t: 'idle' }); return }
+    if (!p) { const q = w.nav.near(u.x, u.y, 0, 25); this.unseat(s, u); u.rider = null; if (q < 0) { w.hurt(u, 1e6, 1 - u.team, 0); return } u.x = u.homeX = w.nav.cx(q); u.y = u.homeY = w.nav.cy(q); u.z = w.map.stand(u.x, u.y); u.swing = -1; w.give(u, { t: 'idle' }); return }
     let k = -1
     const [gx, gy] = this.world(s, s.plan.gates[p.gate][0], p.side * s.plan.gates[p.gate][1]), L = hyp(p.x - gx, p.y - gy) || 1, fx = (p.x - gx) / L, fy = (p.y - gy) / L
-    for (let i = 0; i < 30 && k < 0; i++) { const a = 0.8 + Math.floor(i / 3) * 1.1, b = ((i % 3) - 1) * 1.1, x = p.x + fx * a - fy * b, y = p.y + fy * a + fx * b, c = w.nav.cell(x, y); if (w.nav.free(c) && w.nav.region[c] === w.region && !w.units.some((o) => o !== u && !o.dead && !o.rider && sq(o.x - x) + sq(o.y - y) < 0.7)) k = c }
-    if (k < 0) k = w.nav.near(p.x, p.y, w.region)
+    for (let i = 0; i < 30 && k < 0; i++) { const a = 0.8 + Math.floor(i / 3) * 1.1, b = ((i % 3) - 1) * 1.1, x = p.x + fx * a - fy * b, y = p.y + fy * a + fx * b, c = w.nav.cell(x, y); if (w.nav.free(c) && w.shores.has(w.nav.region[c]) && !w.units.some((o) => o !== u && !o.dead && !o.rider && sq(o.x - x) + sq(o.y - y) < 0.7)) k = c }
+    if (k < 0) k = w.nav.near(p.x, p.y, w.nav.region[w.nav.cell(p.x, p.y)] || w.region)
     this.unseat(s, u); u.rider = null; u.safeAt = w.time
     u.x = w.nav.cx(k); u.y = w.nav.cy(k); u.z = w.map.stand(u.x, u.y); u.homeX = u.x; u.homeY = u.y; u.swing = -1; u.vx = u.vy = 0
     w.give(u, { t: 'idle' })
@@ -719,7 +734,7 @@ export class Fleet {
       left++
       if (hyp(u.x - l.lx, u.y - l.ly) > 0.3) { l.lx = u.x; l.ly = u.y; l.t = 0; continue }
       if ((l.t += dt) <= 2.5 || l.n >= 3 || !p || u.ctrl || (hyp(u.x - p.x, u.y - p.y) > 3 && u.order.t !== 'idle') || hyp(u.x - p.x, u.y - p.y) > 8 || w.mark(u.target)) continue
-      l.t = 0; l.n++; w.give(u, { t: 'move', x: l.x, y: l.y, f: w.fieldTo(l.x, l.y) })
+      l.t = 0; l.n++; w.give(u, { t: 'move', x: l.x, y: l.y, f: w.fieldTo(l.x, l.y, w.regionOf(u)) })
     }
     if (!left || s.landingT > 90) s.landing = []
   }
@@ -802,7 +817,7 @@ export class Fleet {
         // (nobody still at the foot: those before him have walked on)
         const ln = hyp(p.x - L[0], p.y - L[1]) || 1, ix = (p.x - L[0]) / ln, iy = (p.y - L[1]) / ln
         let at: Pt | null = null
-        for (const o of [0, -0.85, 0.85]) { const x = p.x + ix * 1.2 - iy * o, y = p.y + iy * 1.2 + ix * o, k = w.nav.cell(x, y); if (!w.nav.free(k) || w.nav.region[k] !== w.region) continue; if (!w.around(x, y, 0.8).length) { at = { x, y }; break } }
+        for (const o of [0, -0.85, 0.85]) { const x = p.x + ix * 1.2 - iy * o, y = p.y + iy * 1.2 + ix * o, k = w.nav.cell(x, y); if (!w.nav.free(k) || !w.shores.has(w.nav.region[k])) continue; if (!w.around(x, y, 0.8).length) { at = { x, y }; break } }
         if (!at && !w.around(p.x, p.y, 0.7).length) at = { x: p.x, y: p.y }
         if (!at) { r.idle += DT; if (r.idle > 3) at = { x: p.x, y: p.y }; else break }
         r.idle = 0; s.lastDown = w.time
@@ -816,8 +831,8 @@ export class Fleet {
     if (r.st === 'off' || r.st === 'down' || (r.st === 'walk' && !r.deck)) {
       const [x, y] = this.world(s, r.x, r.y), g = r.goal
       this.unseat(s, u); u.rider = null; u.x = x; u.y = y; u.z = w.map.stand(x, y); u.vx = u.vy = 0; u.homeX = x; u.homeY = y; u.safeAt = w.time
-      if (!w.nav.free(w.nav.cell(x, y))) { const k = w.nav.near(x, y, w.region); u.x = w.nav.cx(k); u.y = w.nav.cy(k) }
-      if (g && !u.ctrl) w.give(u, { t: 'move', x: g.x, y: g.y, f: w.fieldTo(g.x, g.y) })
+      if (!w.nav.free(w.nav.cell(x, y))) { const k = w.nav.near(x, y, w.nav.region[w.nav.cell(x, y)]); u.x = w.nav.cx(k); u.y = w.nav.cy(k) }
+      if (g && !u.ctrl) w.give(u, { t: 'move', x: g.x, y: g.y, f: w.fieldTo(g.x, g.y, w.regionOf(u)) })
       return
     }
     r.deck = true; r.idle = 0
@@ -914,7 +929,7 @@ export class Fleet {
         return
       }
       const k = w.nav.cell(X, Y), z = w.map.stand(X, Y)
-      if (w.nav.free(k) && w.nav.region[k] === w.region && z > r.z - 2.5 && z < r.z + 0.7) { const [lx, ly] = this.local(s, X, Y); r.deck = false; r.st = 'walk'; r.goal = null; r.path = [[lx, ly, z]]; return }
+      if (w.nav.free(k) && w.shores.has(w.nav.region[k]) && z > r.z - 2.5 && z < r.z + 0.7) { const [lx, ly] = this.local(s, X, Y); r.deck = false; r.st = 'walk'; r.goal = null; r.path = [[lx, ly, z]]; return }
     }
   }
   /** a hero on foot in the player's hand comes to a gangplank or a deck's edge */

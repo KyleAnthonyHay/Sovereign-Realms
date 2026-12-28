@@ -24,6 +24,8 @@ export class Ferry {
   party: number[] = []; ashore: number[] = []; escort: number[] = []
   target = 0; land: Pt = { x: 0, y: 0 }
   expedition = false; trips = 0; expeditions = 0
+  /** shores that would not do */
+  private been: Pt[] = []
   private since = 0; private tries = 0; private tried = 0; private ordered = NONE; private looked = NONE
   private nextTrip = 0; private nextExpedition = 0
   private ward = 0; private posted = 0
@@ -37,7 +39,7 @@ export class Ferry {
 
   private set(s: Stage) {
     if (s === 'idle' && this.expedition) { this.expedition = false; this.nextExpedition = this.c.clock + 45 }
-    this.stage = s; this.since = this.tried = this.c.clock; this.tries = 0
+    this.stage = s; this.since = this.tried = this.c.clock; this.tries = 0; this.been = []
   }
   private transports() { return this.c.w.ships.filter((s) => s.team === this.c.team && !s.dead && (s.kind === 'troopship' || s.kind === 'hulk')) }
   private lies(s: Ship) { const h = this.c.home; return !!h && s.landed && !!s.planks[0] && !this.c.over(h, s.planks[0]) }
@@ -193,8 +195,12 @@ export class Ferry {
     // off the shore: a berth in reach, else one further along it, else the course again; after three tries home with them
     this.tried = c.clock
     if (F.dock(ship)) return
-    const b = this.tries < 3 ? F.berthAt(ship, this.land.x, this.land.y, 60) : null
+    let b = this.tries < 3 ? F.berthAt(ship, this.land.x, this.land.y, 60) : null
     if (b && hyp(b.x - ship.x, b.y - ship.y) > DOCK / 2 && this.sail(ship, b)) { this.tries++; return }
+    // (a cliff there: the nearest open shore of that land)
+    this.been.push({ x: ship.x, y: ship.y })
+    b = this.tries < 3 ? F.beachAt(ship, this.land.x, this.land.y, 200, (p) => !c.over(this.land, p), this.been) : null
+    if (b && this.sail(ship, b)) { this.tries++; return }
     if (++this.tries > 3 || !this.sail(ship, this.land)) { this.set('returning'); this.back(ship) }
   }
   private lands(ship: Ship) {

@@ -22,10 +22,10 @@ export class Sea {
   readonly slips: Slip[] = []
   private map: GameMap
   private nav: NavGrid
-  private region: number
+  private shores: ReadonlySet<number>
   private cost: Float32Array; private from: Int32Array; private mark: Int32Array; private run = 0
-  constructor(map: GameMap, nav: NavGrid, region: number) {
-    this.map = map; this.nav = nav; this.region = region
+  constructor(map: GameMap, nav: NavGrid, shores: ReadonlySet<number>) {
+    this.map = map; this.nav = nav; this.shores = shores
     const n = (this.n = Math.floor((map.half * 2) / S)), N = n * n
     this.half = map.half
     this.water = new Uint8Array(N); this.open = new Uint8Array(N); this.deep = new Uint8Array(N); this.room = new Float32Array(N); this.sea = new Uint16Array(N)
@@ -98,13 +98,13 @@ export class Sea {
     for (let i = 0; i <= m; i++) { const k = this.cell(ax + ((bx - ax) * i) / m, ay + ((by - ay) * i) / m); if (k < 0 || !this.open[k] || this.room[k] < room) return false }
     return true
   }
-  /** where one can step ashore near a point (of the main land), and how high it lies */
+  /** where one can step ashore near a point (of a land with a Temple or a vein), and how high it lies */
   landing(x: number, y: number, reach: number): { x: number; y: number; z: number; d: number } | null {
     const n = this.nav, R = Math.ceil(reach) + 1, i0 = Math.floor(x + n.half), j0 = Math.floor(y + n.half)
     let best = -1, bd = reach * reach
     for (let j = Math.max(0, j0 - R); j <= Math.min(n.n - 1, j0 + R); j++) for (let i = Math.max(0, i0 - R); i <= Math.min(n.n - 1, i0 + R); i++) {
       const k = j * n.n + i, dx = i + 0.5 - n.half - x, dy = j + 0.5 - n.half - y, d = dx * dx + dy * dy
-      if (d < bd && n.region[k] === this.region && !n.solid[k]) { bd = d; best = k }
+      if (d < bd && this.shores.has(n.region[k]) && !n.solid[k]) { bd = d; best = k }
     }
     if (best < 0) return null
     const X = n.cx(best), Y = n.cy(best)
