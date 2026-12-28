@@ -75,7 +75,7 @@ export class Hud {
   update(now: number, dt: number) {
     const g = this.g
     this.fr.n++; this.fr.t += dt; if (this.fr.t > 0.5) { this.fr.v = this.fr.n / this.fr.t; this.fr.n = this.fr.t = 0 }
-    this.root.classList.toggle('hero', g.hero); this.root.classList.toggle('cmd', g.cmd)
+    this.root.classList.toggle('hero', g.hero); this.root.classList.toggle('cmd', g.cmd); this.root.classList.toggle('scoped', g.hero && g.eye.glass > 0.5 || !!g.eye.card)
     // (what follows the pointer is moved every frame)
     const m = g.hoverMine, port = g.hoverPort, ship = g.hover && 'plan' in g.hover ? g.hover : null, aboard = ship && ship.team === g.team && g.sel.length > 0
     show(this.tip, (m >= 0 || !!port || !!aboard) && !g.hero && !g.placing)

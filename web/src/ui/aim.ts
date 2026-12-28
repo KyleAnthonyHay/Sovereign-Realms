@@ -2,6 +2,7 @@
 // mode, and the Spy's glass. After the original's VLHUDGame (DrawHeroBits) and VLSpyScope.
 import type { Game } from '../game.ts'
 import type { Unit } from '../sim/world.ts'
+import { scopeRadius } from '../render/scope.ts'
 import { asset } from './dom.ts'
 
 const ring = new Image(); ring.src = asset('scope.webp')
@@ -49,13 +50,11 @@ const fills = { u: 0, tick: -1, was: -1, now: -1 }
 
 /** the glass at his eye: the ring comes in from outside the screen, black round it, fine gold marks once it is there */
 function scope(c: CanvasRenderingContext2D, W: number, H: number, raise: number) {
-  const q = smooth(raise), far = Math.max(0.5 * Math.hypot(W / H, 1) * 1.02, 0.468), R = (far + (0.468 - far) * (1 - (1 - q) ** 2)) * H, X = W / 2, Y = H / 2, S = R * 0.5 / 0.468
+  const q = smooth(raise), R = scopeRadius(raise, W / H) * H, X = W / 2, Y = H / 2, S = R * 0.5 / 0.468
   c.fillStyle = '#000'
   if (X - S > 0) { c.fillRect(0, 0, X - S + 0.5, H); c.fillRect(X + S - 0.5, 0, X - S + 1, H) }
   if (Y - S > 0) { c.fillRect(X - S, 0, S * 2, Y - S + 0.5); c.fillRect(X - S, Y + S - 0.5, S * 2, Y - S + 1) }
   if (ring.complete && ring.naturalWidth) for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { c.save(); c.translate(X, Y); c.scale(a, b); c.drawImage(ring, -0.25, -0.25, S + 0.25, S + 0.25); c.restore() }
-  // a little dark towards the rim, and the colours just parting there, as in any old lens
-  const v = c.createRadialGradient(X, Y, R * 0.62, X, Y, R); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(0.86, 'rgba(8,4,0,.2)'); v.addColorStop(1, 'rgba(0,0,0,.42)'); c.fillStyle = v; c.beginPath(); c.arc(X, Y, R, 0, 7); c.fill()
   const A = Math.min(1, Math.max(0, (q - 0.7) / 0.3))
   if (A <= 0) return
   const T = Math.max(1, Math.round(H / 540)), h = Math.floor(T / 2), i = Math.round(R * 0.895), o = Math.round(R * 0.965), G = Math.max(2, Math.round(H * 0.0055)), L = Math.max(3, Math.round(H * 0.0125)), x = Math.round(X), y = Math.round(Y)

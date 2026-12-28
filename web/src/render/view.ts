@@ -15,6 +15,7 @@ import { Rocks } from './rocks.ts'
 import { Scenery } from './scenery.ts'
 import { G, material, noiseTexture, setSoft } from './shade.ts'
 import { Shadows } from './shadow.ts'
+import { Scope } from './scope.ts'
 import { ShipsView } from './ships.ts'
 import { Beasts } from './beasts.ts'
 import { Terrain } from './terrain.ts'
@@ -61,6 +62,7 @@ export class View {
   readonly fx: Fx
   readonly hand: Hand
   readonly day: Day
+  private scope = new Scope()
   /** the feet that came down in this picture (game.ts plays them) */
   readonly steps = new Steps()
   readonly lamps: Lamps
@@ -280,6 +282,7 @@ export class View {
     )
     gl.render(this.scene, cam)
     if (held) { gl.autoClear = false; gl.clearDepth(); gl.render(this.hand.scene, this.hand.cam); gl.autoClear = true }
+    if (eye.hero) this.scope.draw(gl, eye.glass)
   }
 
   /** the lamps on houses, quays and ships */
@@ -326,7 +329,7 @@ export class View {
       })
     }
     const p0 = new Map<THREE.Object3D, boolean>(), p1 = new Map<THREE.Object3D, boolean>(), p2 = new Map<THREE.Object3D, boolean>(), p3 = new Map<THREE.Object3D, boolean>()
-    toggle(this.hand.scene, true, p0); this.gl.compile(this.hand.scene, this.hand.cam); toggle(this.hand.scene, false, p0)
+    toggle(this.hand.scene, true, p0); this.gl.compile(this.hand.scene, this.hand.cam); toggle(this.hand.scene, false, p0); this.gl.compile(this.scope.scene, this.scope.cam)
     toggle(this.scene, true, p1); this.gl.compile(this.scene, cam); toggle(this.scene, false, p1)
     toggle(this.shadows.still, true, p2); this.gl.compile(this.shadows.still, this.shadows.a.cam); toggle(this.shadows.still, false, p2)
     toggle(this.shadows.moving, true, p3); this.gl.compile(this.shadows.moving, this.shadows.b.cam); toggle(this.shadows.moving, false, p3)

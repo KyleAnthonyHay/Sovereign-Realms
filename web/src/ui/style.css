@@ -124,3 +124,5 @@ input.field { width: 100%; font: 700 17px Roboto; color: var(--text); background
 .dev { position: absolute; right: 12px; top: 64px; width: 292px; padding: 11px 13px 13px; display: grid; gap: 6px; font-size: 12px } .dev .seg button { padding: 6px 4px; font-size: 12px } .dh { display: flex; justify-content: space-between; align-items: center; margin-top: 4px } .dh span { color: var(--soft) } .dev kbd { font-size: 11px }
 .kept { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--edge2) } .kept div { flex: 1 } .kept small { display: block; color: var(--soft) } .kept .big { padding: 7px 14px; font-size: 14px }
 .back { width: 300px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; margin-top: 14px } .back i { display: block; height: 100%; width: 0; background: var(--gold) }
+/* through the spyglass, and over the postcard, only what he is and the keys stay */
+.scoped > :not(.hbottom):not(.hsys):not(.dev) { visibility: hidden; }
