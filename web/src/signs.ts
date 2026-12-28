@@ -11,7 +11,7 @@ export interface Brush {
   bar: (x: number, y: number, w: number, f: number, c: string, h?: number) => void
   shade: (g: CanvasRenderingContext2D, t: string, x: number, y: number, c?: string) => void
 }
-const RED = '#ff8a6e', PALE = '#f5e2b4'
+const RED = '#ff8a6e', PALE = '#f5e2b4', GOLD = '#ffdb73'
 
 export class Signs {
   private g: Game
@@ -29,15 +29,20 @@ export class Signs {
   over(B: Brush, b: Building, x: number, y: number) {
     const own = b.team === this.g.team, w = this.g.world, L = w.level(b)
     if (!b.done) { const [t, c] = this.site(b); this.work(B, x, y, 84, b.built, own ? '#f0b440' : '#f2664d', t, c); return }
-    if (!own) return
-    if (b.mending && b.hp < w.maxHp(b)) { this.work(B, x, y, 84, b.hp / w.maxHp(b), '#7fd04e', 'repairing', PALE); return }
+    if (own && b.mending && b.hp < w.maxHp(b)) { this.work(B, x, y, 84, b.hp / w.maxHp(b), '#7fd04e', 'repairing', PALE); return }
     if (b.queue.length) {
-      const t = TROOPS[b.queue[0]], left = ((1 - b.train) * t.time) / (L.speed ?? 1), n = b.queue.length, S = 30, c = B.g
-      if (this.faces.complete && this.faces.naturalWidth) { c.fillStyle = 'rgba(10,11,8,.82)'; c.fillRect(x - 62, y - S + 7, S + 4, S + 4); c.drawImage(this.faces, (t.portrait % 6) * 160, Math.floor(t.portrait / 6) * 160, 160, 160, x - 60, y - S + 9, S, S) }
-      B.bar(x + 12, y, 80, b.train, '#f0b440', 6); c.textAlign = 'left'; c.font = '700 12px Roboto'
-      B.shade(c, `${n > 1 ? `x${n}  ` : ''}${clock(Math.ceil(left))}`, x - 27, y - 5, PALE); c.textAlign = 'center'; y -= S + 6
+      const t = TROOPS[b.queue[0]], left = ((1 - b.train) * t.time) / (L.speed ?? 1), n = b.queue.length, S = 26, c = B.g, X = x - 55 + S / 2
+      const Y = Math.round(y), F = Math.round(X - 60 - S), T = Math.round(Y + 4.5 - S / 2)
+      c.fillStyle = own ? 'rgba(10,11,8,.82)' : 'rgba(77,8,5,.92)'; c.fillRect(F - 2, T - 2, S + 4, S + 4)
+      if (this.faces.complete && this.faces.naturalWidth) c.drawImage(this.faces, (t.portrait % 6) * 160, Math.floor(t.portrait / 6) * 160, 160, 160, F, T, S, S)
+      if (!own) { c.fillStyle = 'rgba(190,30,16,.34)'; c.fillRect(F, T, S, S) }
+      B.bar(X, Y, 110, b.train, GOLD, 9); c.textAlign = 'left'
+      let r = X + 61; if (n > 1) { c.font = '700 16px Roboto'; B.shade(c, `x${n}`, r, Y + 10, PALE); r += c.measureText(`x${n}`).width + 6 }
+      // (the time left is the web's own, for one's own)
+      if (own) { c.font = '700 12px Roboto'; B.shade(c, clock(Math.ceil(left)), r, Y + 9, PALE) }
+      c.textAlign = 'center'; c.font = '700 12px Roboto'; y -= 26
     }
-    if (b.up > 0) { const U = BUILDINGS[b.kind].levels[b.level]; B.bar(x, y, 84, b.up, '#6fb2ea', 6); B.shade(B.g, `level ${b.level + 1}  ${clock(Math.ceil((1 - b.up) * U.time))}`, x, y - 5, '#cfe6fb') }
+    if (own && b.up > 0) { const U = BUILDINGS[b.kind].levels[b.level], X = x + 12, Y = Math.round(y), c = B.g; this.g.plans.icon(I.crown, X - 84, Y - 8, 24); B.bar(X, Y, 110, b.up, GOLD, 9); c.textAlign = 'left'; c.font = '700 14px Roboto'; B.shade(c, `level ${b.level + 1}  ${clock(Math.ceil((1 - b.up) * U.time))}`, X + 61, Y + 10, PALE); c.textAlign = 'center'; c.font = '700 12px Roboto' }
   }
   /** the arrow over the one whose row in a list the pointer is on (DrawUnitHighlight) */
   mark(B: Brush, u: Unit) {

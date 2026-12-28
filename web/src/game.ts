@@ -22,11 +22,13 @@ import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
 import { MOUNT } from './sim/mounts.ts'
-import { house, houses, memory } from './render/seen.ts'
+import { house, houses, inView, memory } from './render/seen.ts'
 import { Plans } from './ui/plans.ts'
 import { drawAim } from './ui/aim.ts'
+import { healthBar } from './ui/bars.ts'
+import { FOES, NOT, REACH, reachRing, sightRing } from './ui/rings.ts'
 import { Helm } from './helm.ts'
-import { clock } from './ui/dom.ts'
+import { I, clock } from './ui/dom.ts'
 import { Sides } from './sides.ts'
 import { Signs, type Brush } from './signs.ts'
 import { towerSight } from './ui/towersight.ts'
@@ -881,14 +883,12 @@ export class Game {
     for (const u of this.sel) M.ring(u.x, u.y, u.z + u.jump * 0, (u.on ? MOUNT.radius * 1.5 : u.r.r) * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
     if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) M.ring(this.hover.x, this.hover.y, this.hover.z, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
     for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) M.ring(t.x, t.y, t.z, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
-    // whom they guard, whom they follow, and the ground they shoot at
-    const wards = new Set<number>(), aims = new Set<string>()
+    // whom they guard, whom they follow (the ground they shoot at: Plans.aims)
+    const wards = new Set<number>()
     for (const u of this.sel) {
       const g = w.command.guarding(u) || w.command.following(u)
       if (g && !wards.has(g)) { wards.add(g); const b = w.building(g), v = w.unit(g); if (b) M.ring(b.cx, b.cy, b.z, Math.max(BUILDINGS[b.kind].w[1], BUILDINGS[b.kind].d[1]) * 1.25, [0.45, 0.7, 1], 0.55, 1, 0.018); else if (v) M.ring(v.x, v.y, v.z, v.r.r * 2.2, [0.45, 0.7, 1], 0.7, 1) }
-      if (u.aimAt) { const k = `${Math.round(u.aimAt.x)},${Math.round(u.aimAt.y)}`; if (!aims.has(k)) { aims.add(k); M.ring(u.aimAt.x, u.aimAt.y, w.map.stand(u.aimAt.x, u.aimAt.y), u.r.siege ? 3.75 : 1.4, [1, 0.55, 0.2], 0.8, 1, 0.12) } }
     }
-    if (!this.hero) for (const b of w.buildings) if (b.aim && b.team === this.team) M.ring(b.aim.x, b.aim.y, w.map.stand(b.aim.x, b.aim.y), b.kind === 'cattower' ? 6 : 2, [1, 0.55, 0.2], b === this.bld ? 0.9 : 0.5, 1, 0.08)
     if (this.marked) { const u = this.marked, p = 0.5 + 0.5 * Math.sin(performance.now() * 0.007); if (u.dead || this.hero) this.marked = null; else { M.ring(u.x, u.y, u.z, 0.7 + 0.14 * p, [1, 0.85, 0.4], 0.95, 0, 0.16); M.ring(u.x, u.y, u.z, 1.1 + 0.2 * p, [1, 0.85, 0.4], 0.7, 0, 0.1) } }
     if (this.foe) M.ring(this.foe.x, this.foe.y, this.foe.z, this.foe.r.r * 1.6, [1, 0.35, 0.25], 0.95)
     if (this.hero) { const k = this.lead, m = k && this.mountNear(k); if (m) M.ring(m.x, m.y, m.z, MOUNT.radius * 2.2, [0.95, 0.8, 0.35], 0.8, 1) }
@@ -926,14 +926,17 @@ export class Game {
     const B: Brush = { g, P, bar, shade }, pl = this.placing
     if (pl?.on) {
       // (a tower's reach goes from its walls, the catapult tower's from its middle)
-      const L = BUILDINGS[pl.kind].levels[0], col = pl.why ? 'rgba(255,77,64,.8)' : 'rgba(240,190,90,.8)'
-      if (L.range) { if (pl.kind === 'cattower') loop(pl.x, pl.y, L.range, col, []); else walls(pl, L.range, col, []); this.signs.reach(B, low, L.range, !pl.why); if (w.fog) this.towerEye(g, P, pl, L.range) }
+      const L = BUILDINGS[pl.kind].levels[0]
+      if (L.range) { this.signs.reach(B, reachRing(g, P, w, pl, L.range, w.map.stand(pl.x, pl.y), pl.why ? NOT : REACH), L.range, !pl.why); if (w.fog) this.towerEye(g, P, pl, L.range) }
       // near its walls the castle's own workers build
       const C = this.realm.castle; if (C && pl.kind !== 'mine') { walls(C, RULES.zone, `rgba(255,216,120,${pl.zone ? 0.9 : 0.6})`); this.signs.zone(B, low) } }
     const b0 = this.bld
-    if (b0 && b0.team === this.team) {
-      const L = w.level(b0); if (L.range && b0.done) { if (b0.kind === 'castle') walls(b0, L.range, 'rgba(240,190,90,.55)'); else loop(b0.cx, b0.cy, L.range, 'rgba(240,190,90,.55)'); if (b0.kind === 'cattower') loop(b0.cx, b0.cy, RULES.catMin, 'rgba(240,120,90,.4)') }
-      if (b0.rally) { const a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(b0.rally.x, b0.rally.y, w.map.stand(b0.rally.x, b0.rally.y) + 0.3); if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
+    // (a tower's, the Temple's or a Catapult Tower's reach, a foe's in red; round one's own also how far it sees)
+    if (b0) { const R = w.level(b0).range; if (R && !this.hero) { reachRing(g, P, w, b0, R, b0.z, b0.team === this.team ? REACH : FOES); if (b0.team === this.team && w.fog) { const r = w.eyes.wallRays(b0); if (r) sightRing(g, P, w, b0.cx, b0.cy, r) } if (b0.team === this.team && b0.kind === 'cattower') loop(b0.cx, b0.cy, RULES.catMin, 'rgba(240,120,90,.4)') } }
+    if (b0 && b0.team === this.team && BUILDINGS[b0.kind].trains && (b0.rally || b0.kind === 'castle')) {
+      // (the Temple's also when no point was set: to where its recruits gather)
+      const to = b0.rally ?? { x: b0.hx + Math.sin(b0.yaw) * 5, y: b0.hy - Math.cos(b0.yaw) * 5 }, a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(to.x, to.y, w.map.stand(to.x, to.y) + 0.3)
+      if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; if (!b0.rally) g.fillRect(q.x - 4, q.y - 4, 8, 8); else { g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
     }
     // (the one under the pointer a pale line round it, the chosen green, a foe's red)
     const over = this.hover && 'level' in this.hover && this.hover !== b0 && !this.hero && !pl ? this.hover : null
@@ -945,13 +948,16 @@ export class Game {
     for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && !(u.team === this.team && this.plans.tagged(u)) && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + u.jump + (u.on ? 4.3 : 3)); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
     g.textAlign = 'center'; g.font = '700 12px Roboto'
     for (const b of houses(w)) {
-      const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 3 || !b.done || (b.team === this.team && (b.mending || b.up > 0 || b.queue.length > 0))
-      if (!show || (b.team !== this.team && !w.sight[this.team][w.seeCell(b.cx, b.cy)] && b !== b0)) continue
+      // (a foe's as it is remembered has nothing at work and was struck at no time)
+      if (!inView(w, b)) continue
+      const own = b.team === this.team, f = b.hp / w.maxHp(b), hurt = b.done && f < 0.9999 && (w.time - b.hurtAt < 3 || b === b0 || b === this.hover), most = b.corners.length ? w.cornerMax(b) : 0, lately = w.time - b.hurtAt < 3, corner = b.done && b.corners.some((c) => c.down || c.paid || (lately && c.hp < most)), rows = b.done ? +(b.queue.length > 0) + +(own && b.up > 0) : 0
+      if (!hurt && !corner && !rows && b.done && !(own && b.mending)) continue
       const p = P(b.cx, b.cy, b.z + BUILDINGS[b.kind].h + (b.done ? 1.2 : -BUILDINGS[b.kind].h * (1 - b.built) * 0.7 + 2)); if (p.z > 1) continue
-      let y = p.y
-      if (b.done || w.time - b.hurtAt < 6) { bar(p.x, y, 66, f, b.team !== this.team ? '#e4553c' : f > 0.5 ? '#7fd04e' : '#e9bb3d', 5); y -= 10 }
-      if (b.done && b.corners.length && (b === b0 || b === this.hover || w.time - b.hurtAt < 6)) b.corners.forEach((c, i) => { const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) bar(a.x, a.y, 26, c.down ? 0 : c.hp / w.cornerMax(b), c.paid ? '#6fb2ea' : b.team !== this.team ? '#e4553c' : '#7fd04e', 3) })
-      this.signs.over(B, b, p.x, y)
+      const x = p.x, y = p.y
+      this.signs.over(B, b, x, y)
+      if (hurt && !(own && b.mending)) healthBar(g, x, y - (rows ? rows * 26 - 4 : 0), 110, 8, f, !own)
+      // the Temple's corners: with its own bar, or where one was struck, is down or is being mended
+      if (b.done) b.corners.forEach((c, i) => { if (!(hurt || c.down || c.paid || (lately && c.hp < most))) return; const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) healthBar(g, a.x, a.y + 5, 44, 5, c.down ? 0 : c.hp / most, !own) })
     }
     if (big < 330) this.signs.paint(B)
     if (this.marked && !this.marked.dead) this.signs.mark(B, this.marked)
@@ -961,9 +967,9 @@ export class Game {
       if (s.dead || (!own && !w.spots1(this.team, s.x, s.y))) continue
       const p = P(s.px + (s.x - s.px) * k, s.py + (s.y - s.py) * k, s.plan.railZ + 4.2), px = p.x, py = p.y, f = s.hp / s.plan.hp
       if (p.z < 1 && px > -80 && px < W + 80) {
-        if (f < 1 || on || w.time - s.hurtAt < 6) bar(px, py - 24, 88, f, !own ? '#e4553c' : f > 0.55 ? '#7fd04e' : f > 0.28 ? '#e9bb3d' : '#e77a35', 6)
+        if (f < 1 || on || w.time - s.hurtAt < 3) healthBar(g, px, py - 26, 110, 8, f, !own)
         if (own && big < 330) { const men = w.fleet.aboard(s).filter((u) => u.team === s.team), h = s.kind === 'scout' ? 0 : men.filter((u) => u.r.hero).length; if (men.length || on || s.seats.some((id) => id)) { g.font = '700 14px Roboto'; shade(g, `${men.length - h} / ${s.plan.cap}${h ? `  +  ${h}` : ''}`, px, py, '#ffd97c') } }
-        if (own && s.mend > 0) { g.font = '700 12px Roboto'; shade(g, w.time - s.hurtAt < 6 ? 'Under fire: waits' : 'Repairing...', px, py - 30, '#f0c060') }
+        if (own && s.mend > 0) { g.font = '700 12px Roboto'; shade(g, w.time - s.hurtAt < 6 ? 'Under fire: waits' : 'Repairing...', px, py - 38, '#f0c060') }
       }
       if (!on || !own) continue
       const pts: { x: number; y: number }[] = s.patrol ? [...s.patrol, ...(s.patrol.length > 2 ? [s.patrol[0]] : [])] : s.sailing || s.dock ? [s, ...s.path, ...s.queue] : []
@@ -975,7 +981,11 @@ export class Game {
     }
     this.helm.paint(g, P, shade, bar)
     // what the harvest brought
-    for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt / 1.5; if (q.t >= 1) { this.pops.splice(i, 1); continue } if (big > 170) continue; const p = P(q.x, q.y, q.z + q.t * 3); if (p.z < 1) { g.globalAlpha = 1 - q.t * q.t; g.font = '700 15px Roboto'; shade(g, q.text, p.x, p.y, q.gold ? '#ffd15c' : '#f3e39a'); g.globalAlpha = 1 } }
+    for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt / 1.5; const t = q.t; if (t >= 1) { this.pops.splice(i, 1); continue }
+      // (24 and its coin or ear beside it: it pops in, rises 1.3 m fast and then slowly, and fades over the last third)
+      const p = P(q.x, q.y, q.z + 1.3 * (1 - (1 - t) ** 2)); if (p.z > 1) continue
+      const s = Math.round(24 * (t < 0.12 ? 1 + 0.4 * (1 - t / 0.12) : 1)); g.globalAlpha = t > 0.66 ? 1 - (t - 0.66) / 0.34 : 1; g.font = `700 ${s}px Roboto`; g.textAlign = 'left'
+      const wd = g.measureText(q.text).width, X = p.x - (wd + 5 + s) / 2; shade(g, q.text, X, p.y + s * 0.25, q.gold ? '#ffdb73' : '#edcc5c'); this.plans.icon(q.gold ? I.coin : I.food, X + wd + 5, p.y - s * 0.6, s); g.globalAlpha = 1; g.textAlign = 'center' }
     if (this.box && Math.hypot(this.mouse.x - this.box.x, this.mouse.y - this.box.y) >= 8) { const x = Math.min(this.box.x, this.mouse.x), y = Math.min(this.box.y, this.mouse.y), a = Math.abs(this.box.x - this.mouse.x), b = Math.abs(this.box.y - this.mouse.y); g.fillStyle = 'rgba(140,235,120,.1)'; g.fillRect(x, y, a, b); g.strokeStyle = 'rgba(160,240,140,.9)'; g.lineWidth = 1.5; g.strokeRect(x + 0.5, y + 0.5, a, b) }
     if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const p = P(this.drag.gx, this.drag.gy, w.map.stand(this.drag.gx, this.drag.gy)); g.strokeStyle = 'rgba(170,240,150,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(this.mouse.x, this.mouse.y); g.stroke() }
   }

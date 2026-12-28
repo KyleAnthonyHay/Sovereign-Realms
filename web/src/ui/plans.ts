@@ -2,10 +2,13 @@
 // and over their heads the health, the platoons' tags, the shields of the guarded and the diamonds seen from afar.
 // After VLHUD.cpp (DrawRouteLines .. DrawOrderChains, DrawHealthBars, DrawPlatoonTags, DrawGuardMarks, DrawFarPips).
 import type * as THREE from 'three'
+import { BUILDINGS } from '../core/rules.ts'
 import { GROUPS, type Game } from '../game.ts'
 import type { Mark } from '../sim/fleet.ts'
 import type { Field, Unit } from '../sim/world.ts'
+import { healthBar } from './bars.ts'
 import { asset, I } from './dom.ts'
+import { REACH, SIGHT } from './rings.ts'
 
 type Pt = [number, number]
 type Put = (x: number, y: number, z: number) => THREE.Vector3
@@ -15,6 +18,7 @@ const MANY = 7
 const LINGER = 3, FADE = 0.8, LOW = 0.34
 /** the original's lens: its distances are turned into the same size of picture here */
 const LENS = 0.1507
+type Queue = NonNullable<ReturnType<Game['world']['command']['chainOf']>>
 interface Way { at: number; key: string; pts: Pt[] }
 interface Ring { x: number; y: number; z: number; sight: Float32Array; reach: Pt[]; least: Pt[]; kind: number }
 
@@ -62,14 +66,41 @@ export class Plans {
     if (n) { c.font = '700 14px Roboto'; c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.75)'; c.strokeText(String(n), X, Y - r - 6); c.fillStyle = col; c.fillText(String(n), X, Y - r - 6) }
   }
   /** a numbered plate on a stalk over a point of a chain */
-  private plate(x: number, y: number, n: number, col: string) {
-    const p = this.P(x, y, this.z(x, y)), c = this.c
+  private plate(x: number, y: number, n: number, col: string, z = this.z(x, y)) {
+    const p = this.P(x, y, z), c = this.c
     if (p.z > 1) return
+    // (the hero's own view keeps no lines across it: only the numbers, smaller)
+    if (this.g.hero && !this.g.cmd) {
+      const X = Math.round(p.x), w = n > 9 ? 22 : 16, top = Math.round(p.y) - 22
+      c.fillStyle = col; c.fillRect(X - w / 2 - 2, top - 2, w + 4, 20); c.fillStyle = PLATE; c.fillRect(X - w / 2, top, w, 16)
+      c.fillStyle = col; c.font = '700 12px Roboto'; c.textAlign = 'center'; c.fillText(String(n), X, top + 12.5)
+      return
+    }
     const X = Math.round(p.x), Y = Math.round(p.y), R = 10, w = n > 9 ? 26 : 20, top = Y - 2 * R - 16
     c.strokeStyle = col; c.lineWidth = 1.5; c.beginPath(); c.moveTo(X, top + 2 * R); c.lineTo(X, Y); c.stroke()
     c.fillStyle = col; c.fillRect(X - w / 2 - 2, top - 2, w + 4, 2 * R + 4); c.fillStyle = PLATE; c.fillRect(X - w / 2, top, w, 2 * R)
     c.fillStyle = col; c.font = '700 14px Roboto'; c.textAlign = 'center'; c.fillText(String(n), X, top + 15)
   }
+  /** a reticle on the ground round a mark, a ring with four ticks pointing in, and a crosshair in a box over its middle (DrawTargetMark); the one under way pulses */
+  private reticle(x: number, y: number, R: number, over: number, now: boolean, t: number) {
+    const c = this.c, s = now ? 0.5 + 0.5 * Math.sin(t * 6) : 0, z = this.z(x, y), col = `rgba(255,${107 + 44 * s | 0},${82 + 52 * s | 0},.95)`
+    R *= 1 + 0.06 * s; c.strokeStyle = col; c.lineWidth = 2.5; c.beginPath()
+    let on = false
+    for (let i = 0; i <= 40; i++) { const a = (i / 40) * 6.283185, p = this.P(x + Math.cos(a) * R, y + Math.sin(a) * R, z); if (p.z > 1) { on = false; continue } if (on) c.lineTo(p.x, p.y); else c.moveTo(p.x, p.y); on = true }
+    c.stroke(); c.lineWidth = 3; c.beginPath()
+    for (let k = 0; k < 4; k++) { const a = 0.785398 + k * 1.570796, C = Math.cos(a) * R, S = Math.sin(a) * R; let p = this.P(x + C, y + S, z); if (p.z > 1) continue; c.moveTo(p.x, p.y); p = this.P(x + C * 0.72, y + S * 0.72, z); if (p.z <= 1) c.lineTo(p.x, p.y) }
+    c.stroke()
+    const p = this.P(x, y, over); if (p.z > 1) return
+    const X = p.x, Y = p.y; c.lineWidth = 2.5; c.beginPath()
+    c.moveTo(X - 14, Y); c.lineTo(X - 5, Y); c.moveTo(X + 5, Y); c.lineTo(X + 14, Y); c.moveTo(X, Y - 14); c.lineTo(X, Y - 5); c.moveTo(X, Y + 5); c.lineTo(X, Y + 14)
+    for (let sx = -1; sx < 2; sx += 2) for (let sy = -1; sy < 2; sy += 2) { c.moveTo(X + sx * 10, Y + sy * 16); c.lineTo(X + sx * 16, Y + sy * 16); c.lineTo(X + sx * 16, Y + sy * 10) }
+    c.stroke()
+  }
+  private spots: Pt[] = []
+  private aim(p: { x: number; y: number }) { if (!this.spots.some((q) => Math.hypot(q[0] - p.x, q[1] - p.y) < 2)) this.spots.push([p.x, p.y]) }
+  /** over a man's head, over a house's middle, over a deck */
+  private over(m: Mark) { return 'level' in m ? m.z + (BUILDINGS[m.kind].h ?? 8) * 0.8 : 'plan' in m ? 5 : m.z + 2.4 }
+  private wide(m: Mark) { return 'level' in m ? Math.max(1.5, Math.min(14, Math.max(...BUILDINGS[m.kind].w, ...BUILDINGS[m.kind].d) * 0.8)) : 'plan' in m ? 9 : 0.9 }
   private where(m: Mark): Pt { return 'level' in m ? [m.cx, m.cy] : [m.x, m.y] }
 
   /** the way a man still has before him: the points of his march, else down the slope of the field he follows */
@@ -115,11 +146,13 @@ export class Plans {
     this.c = c; this.P = P
     for (const id of this.planned) { const u = w.unit(id); if (!u || u.dead || (u.order.t === 'idle' && !C.chainOf(u) && !C.patrolOf(u) && !w.mark(u.target) && !u.aimAt)) this.planned.delete(id) }
     // in the hero's view there are no lines across the picture, but for the plan of his command mode
-    if (g.hero && !g.cmd) { this.planned.clear(); return }
-    const us = this.set; us.clear()
+    // (there only the numbers of a queue: his men's, and of those who come back to him after it)
+    if (!g.hero) this.planned.clear()
+    const us = this.set, bare = g.hero && !g.cmd; us.clear(); this.spots.length = 0
     for (const u of g.sel) us.add(u)
     if (g.hero) for (const id of this.planned) { const u = w.unit(id); if (u) us.add(u) }
     const t = performance.now() / 1000
+    if (bare) { const l = new Set<unknown>(), him = g.lead?.id; for (const u of w.units) if (u.team === g.team && !u.dead) { const q = C.chainOf(u); if (q && !l.has(q) && (us.has(u) || q.back === him)) { l.add(q); this.queue(q, t) } } return }
     if (!g.hero) this.circles(c)
     const groups = new Map<string, Unit[]>(), routes = new Set<unknown>(), chains = new Set<unknown>()
     for (const u of us) {
@@ -134,7 +167,7 @@ export class Plans {
         }
         continue
       }
-      const ch = C.chainOf(u); if (ch && !ch.back) chains.add(ch)
+      const ch = C.chainOf(u); if (ch) chains.add(ch)
       if (u.kind === 'builder') continue
       const foe = w.mark(u.target), ap = C.approachOf(u), on = o.t === 'attack' ? o.id : ap ? ap.id : 0
       // fighting back: red to the foe, faint to what he will take up again
@@ -148,7 +181,7 @@ export class Plans {
       if (on) k = `a${on}`
       else if (o.t === 'amove' || o.t === 'move') { const m = C.marchOf(u); k = (o.t === 'amove' ? 'w' : 'm') + (m ? `m${m.id}` : u.platoon ? `p${u.platoon}` : `${Math.round(o.x / 25)},${Math.round(o.y / 25)}`) } else if (o.t === 'board' || o.t === 'mount') k = `b${o.id}`
       if (k) { const l = groups.get(k); if (l) l.push(u); else groups.set(k, [u]) }
-      if (u.aimAt) this.line([[u.x, u.y], [u.aimAt.x, u.aimAt.y]], 'rgba(255,107,82,.6)', 1.5)
+      if (u.aimAt) { this.line([[u.x, u.y], [u.aimAt.x, u.aimAt.y]], 'rgba(255,107,82,.95)', 1.5); this.aim(u.aimAt) }
     }
     for (const [k, l] of groups) {
       let who = l
@@ -163,18 +196,22 @@ export class Plans {
       }
     }
     // one order after another: numbered plates, the one under way pulsing
-    for (const q of chains as Set<NonNullable<ReturnType<typeof C.chainOf>>>) {
-      const items: { p: Pt; war: boolean }[] = [], first = w.unit(q.us[0])
-      if (!q.on && first && first.order.t !== 'idle') { const o = first.order, m = o.t === 'attack' ? w.mark(o.id) : null; if (m) items.push({ p: this.where(m), war: true }); else if ('x' in o) items.push({ p: [o.x, o.y], war: o.t === 'amove' }) }
-      for (const i of q.items) { const m = i.t === 'attack' ? w.mark(i.id) : null; if (i.t !== 'attack') items.push({ p: [i.x, i.y], war: i.t === 'amove' }); else if (m) items.push({ p: this.where(m), war: true }) }
-      items.forEach((i, k) => { if (k) this.line([items[k - 1].p, i.p], i.war ? WAR : WALK, 2) })
-      const s = 0.5 + 0.5 * Math.sin(t * 6)
-      items.forEach((i, k) => this.plate(i.p[0], i.p[1], k + 1, k ? (i.war ? 'rgb(255,107,82)' : 'rgb(140,204,255)') : i.war ? `rgb(255,${107 + 148 * s | 0},${82 + 173 * s | 0})` : `rgb(${140 + 115 * s | 0},${204 + 51 * s | 0},255)`))
-    }
+    for (const q of chains as Set<Queue>) this.queue(q, t)
     this.builders(us, t)
     // the houses that were told where to shoot
-    for (const b of w.buildings) if (b.aim && b.team === g.team) this.line([[b.cx, b.cy], [b.aim.x, b.aim.y]], b === g.bld ? 'rgba(255,107,82,.95)' : 'rgba(255,107,82,.45)', b === g.bld ? 2 : 1)
+    for (const b of w.buildings) if (b.aim && b.team === g.team) { this.line([[b.cx, b.cy], [b.aim.x, b.aim.y]], b === g.bld ? 'rgba(255,107,82,.95)' : 'rgba(255,107,82,.45)', b === g.bld ? 2 : 1); this.aim(b.aim) }
+    for (const p of this.spots) this.reticle(p[0], p[1], 1.6, this.z(p[0], p[1]) + 0.2, true, t)
     this.draft(t)
+  }
+  private queue(q: Queue, t: number) {
+    const w = this.g.world, bare = this.g.hero && !this.g.cmd, items: { p: Pt; war: boolean; m: Mark | null }[] = [], first = w.unit(q.us[0])
+    if (!q.on && first && first.order.t !== 'idle') { const o = first.order, m = o.t === 'attack' ? w.mark(o.id) : null; if (m) items.push({ p: this.where(m), war: true, m }); else if ('x' in o) items.push({ p: [o.x, o.y], war: o.t === 'amove', m }) }
+    for (const i of q.items) { const m = i.t === 'attack' ? w.mark(i.id) : null; if (i.t !== 'attack') items.push({ p: [i.x, i.y], war: i.t === 'amove', m }); else if (m) items.push({ p: this.where(m), war: true, m }) }
+    if (!bare) items.forEach((i, k) => { if (k) this.line([items[k - 1].p, i.p], i.war ? WAR : WALK, 2) })
+    // (in his command mode a mark on every foe of the plan)
+    if (this.g.cmd) items.forEach((i, k) => { if (i.m) this.reticle(i.p[0], i.p[1], this.wide(i.m), this.over(i.m), !k, t) })
+    const s = 0.5 + 0.5 * Math.sin(t * 6)
+    items.forEach((i, k) => this.plate(i.p[0], i.p[1], k + 1, k ? (i.war ? 'rgb(255,107,82)' : 'rgb(140,204,255)') : i.war ? `rgb(255,${107 + 148 * s | 0},${82 + 173 * s | 0})` : `rgb(${140 + 115 * s | 0},${204 + 51 * s | 0},255)`, i.m ? this.over(i.m) + 0.2 : undefined))
   }
   /** a Builder's jobs, gold, and his walks between them */
   private builders(us: Set<Unit>, t: number) {
@@ -224,7 +261,7 @@ export class Plans {
       let r = this.rings.get(u.id)
       if (!r || Math.hypot(r.x - u.x, r.y - u.y) > 0.8 || Math.abs(r.z - u.z) > 0.5) {
         const N = 64, reach: Pt[] = [], least: Pt[] = []
-        if (u.r.ranged && u.kind !== 'spy') for (let i = 0; i < N; i++) {
+        if (u.r.ranged) for (let i = 0; i < N; i++) {
           // (from a height the bow carries farther, up a slope no farther)
           const a = (i / N) * 6.2832, cs = Math.cos(a), sn = Math.sin(a); let R = u.r.reach
           for (let k = 0; k < 2; k++) R = w.reach(u.r.reach, u.z, w.map.stand(u.x + cs * R, u.y + sn * R))
@@ -237,7 +274,7 @@ export class Plans {
     if (this.rings.size > 40) for (const id of this.rings.keys()) if (!us.some((u) => u.id === id)) this.rings.delete(id)
     const far = (r: Ring, a: number) => { const n = r.sight.length - 1, s = ((a / 6.283185) * n + n) % n, i = Math.floor(s); return r.sight[i] + (r.sight[i + 1] - r.sight[i]) * (s - i) }
     const run = (pts: Pt[], own: Ring, sight: boolean, col: string, dashed: boolean, free = false) => {
-      c.strokeStyle = col; c.lineWidth = 2; c.beginPath()
+      c.strokeStyle = col; c.lineWidth = sight ? 2 : 2.5; c.beginPath()
       const n = pts.length
       let on = false
       for (let i = 0; i <= n; i++) {
@@ -252,8 +289,8 @@ export class Plans {
     }
     for (const { r } of all) {
       const n = 96, s: Pt[] = []; for (let i = 0; i < n; i++) { const a = (i / n) * 6.283185, d = far(r, a); s.push([r.x + Math.cos(a) * d, r.y + Math.sin(a) * d]) }
-      run(s, r, true, 'rgba(210,225,240,.34)', true)
-      if (r.reach.length) run(r.reach, r, false, 'rgba(240,190,90,.55)', false)
+      run(s, r, true, SIGHT, true)
+      if (r.reach.length) run(r.reach, r, false, REACH, false)
       if (r.least.length) run(r.least, r, false, 'rgba(240,190,90,.4)', true, true)
     }
   }
@@ -263,9 +300,8 @@ export class Plans {
   heads(c: CanvasRenderingContext2D, P: Put, k: number) {
     const g = this.g, w = g.world, W = innerWidth, H = innerHeight
     this.c = c; this.P = P
-    const me = g.hero ? g.lead : null, big = g.eye.span, chosen = this.set; chosen.clear(); for (const u of g.sel) chosen.add(u)
+    const me = g.hero ? g.lead : null, chosen = this.set; chosen.clear(); for (const u of g.sel) chosen.add(u)
     const cam = g.eye.cam, cp = cam.position, same = Math.tan((cam.fov * Math.PI) / 360) / LENS
-    const s0 = Math.max(0.5, Math.min(1, 75 / Math.max(30, big)))
     for (const l of this.pips.values()) l.length = 0
     for (const u of w.units) {
       if (u.dead || u === me || (u.team !== g.team && !w.sees(g.team, u))) continue
@@ -287,11 +323,7 @@ export class Plans {
       const on = chosen.has(u) || u === g.hover || f < LOW || (g.set.bars && f < 0.9995), al = on ? 1 : b ? Math.min(1, 1 - (w.time - b.at - LINGER) / FADE) : 0
       if (al <= 0 || u.under) continue
       const p = P(x, y, z + (u.r.siege ? 3.4 : u.kind === 'lion' ? 2.9 : u.on ? 3.5 : 2.2)); if (p.z > 1 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue
-      const s = s0 * (u.r.hero ? 1.35 : 1), hh = Math.max(2.5, 4 * s), wd = 28 * s
-      c.globalAlpha = al
-      c.fillStyle = own ? 'rgba(6,9,18,.86)' : 'rgba(76,8,5,.92)'; c.fillRect(p.x - wd / 2 - 1, p.y - 1, wd + 2, hh + 2)
-      c.fillStyle = own ? (f > 0.55 ? '#7fd04e' : f > LOW ? '#e9bb3d' : '#e5452f') : '#e4553c'; c.fillRect(p.x - wd / 2, p.y, wd * f, hh)
-      c.globalAlpha = 1
+      c.globalAlpha = al; healthBar(c, p.x, p.y, 44, 6, f, !own); c.globalAlpha = 1
     }
     if (this.bars.size > 300) for (const id of this.bars.keys()) if (!w.unit(id)) this.bars.delete(id)
     this.diamonds(c)
