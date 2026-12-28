@@ -82,7 +82,7 @@ const STAMP_FS = /* glsl */ `precision highp float; varying vec2 vU; varying vec
 void main(){ float d = dot(vU, vU); if (d > 1.) discard; float k = (1. - d) * (1. - d); gl_FragColor = vK * k; }`
 
 /** where the rivers are and how they run, for the card (r, g: the current in the picture's x and z, 128 = none; a: river) and for us */
-function flowMap(map: GameMap) {
+export function flowMap(map: GameMap) {
   const n = map.n >> 1, H = map.half, d = new Uint8Array(n * n * 4), river = new Uint8Array(n * n), cx = new Float32Array(n * n), cz = new Float32Array(n * n)
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * 2 * map.n + i * 2; if (Math.max(map.w[o], map.w[o + 1], map.w[o + map.n], map.w[o + map.n + 1]) > 0.13) river[j * n + i] = 1 }
   const seg: number[][] = []

@@ -38,7 +38,7 @@ void main(){
   foam = max(foam, smoothstep(.75, .06, dist) * sh.y * smoothstep(.42, .66, l) * .55);
   foam = max(foam, smoothstep(.3, .03, real + (w2 - .5) * .16) * smoothstep(.30, .62, l) * .7);
   // (its white water is fine threads: broken by a smaller grain than the sea's own lace)
-  if (r.z > 0.) foam = clamp(max(foam, min(1., r.z * 2.5) * smoothstep(.74 - .6 * r.z, .86 - .52 * r.z, froth(g, t))), 0., 1.);
+  if (r.z > 0.) foam = clamp(max(foam, min(1., r.z * 2.5) * smoothstep(.74 - .42 * r.z, .86 - .36 * r.z, froth(g, t))), 0., 1.);
   vec3 n = normalize(vec3((w - .5) * .5 - r.x, 1., (w2 - .5) * .5 - r.y));
   float s = lit(wP, vec3(0., 1., 0.), 1.);
   vec3 v = normalize(cameraPosition - wP);
@@ -46,7 +46,7 @@ void main(){
   vec3 L = uSunCol * .33 * (.35 + .65 * s) + uSky * .42;
   c = mix(c * L * 1.5 * (1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8)), vec3(.9, .97, 1.) * (uSunCol * .34 * (.4 + .6 * s) + uSky * .5), foam);
   // (a stirred face shows even where the water is clear: what leans from the eye mirrors the sky, what leans to it lets one see down)
-  float lean = dot(r.xy, normalize(v.xz + 1e-4)), sheen = smoothstep(.04, .3, lean), deep = clamp(-lean * 3., 0., 1.), crest = clamp(ripCrest, 0., 1.);
+  float lean = dot(r.xy, normalize(v.xz + 1e-4)), sheen = smoothstep(.04, .3, lean), deep = clamp(-lean * 3., 0., 1.), crest = smoothstep(.12, 1., ripCrest) * (.3 + 1.1 * smoothstep(.3, .7, w2));
   c = mix(c * (1. - .3 * deep), uHaze * 1.05, max(fr * .7, sheen * .2));
   // (and a crest gathers the light into a bright line, as the sea's own ripples do on the bed)
   c += vec3(1., .96, .84) * (uSunCol * .2 * s + uSky * .15) * crest * (1. - foam);
@@ -91,7 +91,7 @@ void main(){
       foam = max(foam, churn * smoothstep(.23,.86, w2*.42 + fine*.58 + churn*.21) * .82);
       foam = max(foam, smoothstep(.74,1.,sin(r*2.7 - t*3.)) * churn * fine * .45);
     }
-    vec4 r = rip(wP.xz); c *= 1. + clamp(r.w * 2.2, -.16, .3); if (r.z > 0.) foam = max(foam, min(1., r.z * 2.5) * smoothstep(.74 - .6 * r.z, .86 - .52 * r.z, froth(wP.xz - f * t * 1.44, t))); float crest = clamp(ripCrest, 0., 1.); c *= 1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8);
+    vec4 r = rip(wP.xz); c *= 1. + clamp(r.w * 2.2, -.16, .3); if (r.z > 0.) foam = max(foam, min(1., r.z * 2.5) * smoothstep(.74 - .42 * r.z, .86 - .36 * r.z, froth(wP.xz - f * t * 1.44, t))); float crest = smoothstep(.12, 1., ripCrest) * (.3 + 1.1 * smoothstep(.3, .7, fine)); c *= 1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8);
     c = mix(c * (uSunCol * .48 * (.35 + .65 * s) + uSky * .62), vec3(.92, .98, 1.) * (uSunCol * .32 * (.4 + .6 * s) + uSky * .5), foam);
     vec3 v = normalize(cameraPosition - wP);
     { float lean = dot(r.xy, normalize(v.xz + 1e-4)); c = mix(c * (1. - .28 * clamp(-lean * 3., 0., 1.)), uHaze * 1.05, smoothstep(.04, .3, lean) * .2 * (1. - foam)); c += vec3(1., .96, .84) * (uSunCol * .18 * s + uSky * .14) * crest * (1. - foam); }

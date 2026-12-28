@@ -54,7 +54,7 @@ export class SeaFx {
     h.ahead -= dt; h.was = v
     // the water about her answers within 170 m (BoatDistance); each is a point of the hull and the way it pushes the water there
     if (d > 170 || !R.near(x, -y, p.stemX)) return
-    const hb = p.hb, r = 0.92, P = (a: number, b: number, va: number, vb: number, sc: number) => R.point(X(a, b), Z(a, b), r * sc, c * va + n * vb, -(n * va - c * vb), dt)
+    const hb = p.hb, r = 0.92, P = (a: number, b: number, va: number, vb: number, sc: number) => R.point(X(a, b), Z(a, b), r * sc, c * va + n * vb, -(n * va - c * vb), dt, 0.4, 0.6)
     if (sinking > 0) {
       // going down: the water over her length churns and is thrown out from it, less as she goes (7 s, five points a frame)
       const K = Math.max(0, 1 - (1 - sinking) * 8 / 7); if (K <= 0) return
@@ -98,7 +98,7 @@ export class SeaFx {
       const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, up = u.pz + (u.z - u.pz) * k - lv
       if (up > 7 || up < 0.2 || !R.near(x, -y, 4)) continue
       const low = 1 - up / 7, c = Math.cos(u.yaw), n = Math.sin(u.yaw), beat = f.stroke < 0.3 ? 1 : 0.12
-      for (const q of [-1, 1]) for (const a of [1.5, 3.2]) { const g = 4.5 * low * low * beat; R.point(x + n * q * a, -(y - c * q * a), 1.1, (n * q * 0.8 - c * 0.5) * g, -(-c * q * 0.8 - n * 0.5) * g, dt, 0.5 * low) ; if (beat === 1) R.disc(x + n * q * a, -(y - c * q * a), 1.3, -0.5 * low * low * dt, 0) }
+      for (const q of [-1, 1]) for (const a of [1.5, 3.2]) { const g = 4.5 * low * low * beat; R.point(x + n * q * a, -(y - c * q * a), 1.1, (n * q * 0.8 - c * 0.5) * g, -(-c * q * 0.8 - n * 0.5) * g, dt, 0.5 * low) ; R.disc(x + n * q * a, -(y - c * q * a), 1.8, -2.5 * low * low * beat * dt, 3 * low * low * beat * dt) }
     }
   }
   /** where a fall meets its pool the water churns (the original's FallPool, within 150 m of the eye) */
@@ -107,7 +107,7 @@ export class SeaFx {
     for (const m of this.falls) {
       if (!R.near(m[0], m[2], 3) || Math.hypot(m[0] - cam.x, m[1] - cam.y, m[2] - cam.z) > 150 || !fr.containsPoint(this._v.set(m[0], m[1], m[2]))) continue
       const wide = Math.max(1.5, m[3] * 0.5), cur = R.current(m[0], m[2], this._f), big = Math.min(1.6, 0.6 + m[4] * 0.12)
-      for (let i = 0; i < 3; i++) { const x = m[0] + (Math.random() * 2 - 1) * wide, z = m[2] + (Math.random() * 2 - 1) * wide; R.disc(x, z, 0.5 + Math.random() * 0.6, (Math.random() - 0.5) * 3.2 * big * dt, 3.5 * dt); R.point(x, z, 0.8, cur.x * 1.5 + (Math.random() - 0.5) * 2, cur.z * 1.5 + (Math.random() - 0.5) * 2, dt, 0.4) }
+      for (let i = 0; i < 3; i++) { const x = m[0] + (Math.random() * 2 - 1) * wide, z = m[2] + (Math.random() * 2 - 1) * wide; R.disc(x, z, 0.5 + Math.random() * 0.6, (Math.random() - 0.5) * 3.2 * big * dt, 1.3 * dt); R.point(x, z, 0.8, cur.x * 1.5 + (Math.random() - 0.5) * 2, cur.z * 1.5 + (Math.random() - 0.5) * 2, dt, 0.4) }
     }
   }
   /** in the hero's views the sea's wash laps in the live water too: eight places a frame within 8 m of his feet, up to 3.3 m
@@ -127,7 +127,7 @@ export class SeaFx {
       const ph = (t / 5.5 + d / 5.2 + (ns - 0.5) * 1.3) % 1
       if (ph > 0.3) continue
       const gx = at(x + 1.3, z) - at(x - 1.3, z), gz = at(x, z + 1.3) - at(x, z - 1.3), l = Math.hypot(gx, gz); if (l < 1e-3) continue
-      R.point(x, z, 0.5, -gx / l * 1.1, -gz / l * 1.1, dt, 0.5)
+      R.point(x, z, 0.7, -gx / l * 1.1, -gz / l * 1.1, dt, 0.6, 18)
     }
   }
   update(gl: THREE.WebGLRenderer, k: number, dt: number, cam: THREE.Camera, eye: Eye, fr: THREE.Frustum, amount: number) {
