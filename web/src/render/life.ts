@@ -188,7 +188,7 @@ export class Life {
     for (let i = lit.length - 1; i >= 0; i--) { const p = lit[i]; p.t += dt; if (p.out >= 0 && (p.out += dt) > 1.5) { st.used[p.at] = 0; lit.splice(i, 1) } }
     this.patches += lit.length
     if (!seen) return
-    if (hp < 0.66 && st.roofs) for (let i = 0; i < Math.min(2, st.roofs); i++) if (rnd() < dt * 5) { const j = Math.floor(((i * 0.47 + (b.id % 9) * 0.13) % 1) * st.roofs) * 3; fx.plume(P[j], P[j + 1] + 0.4, P[j + 2], st.k) }
+    if (hp < 0.66 && st.roofs) for (let i = 0; i < Math.min(2, st.roofs); i++) if (rnd() < dt * 8) { const j = Math.floor(((i * 0.47 + (b.id % 9) * 0.13) % 1) * st.roofs) * 3; fx.plume(P[j], P[j + 1] + 0.4, P[j + 2], st.k) }
     this.flames(lit, dt, 1)
     if (alight) this.lamps.light(st.top[0], st.top[1], st.top[2], 2.6 * (0.12 + 0.88 * this.day.dark) * Math.min(1, alight / 3), 21, (b.id * 0.31) % 1)
   }
