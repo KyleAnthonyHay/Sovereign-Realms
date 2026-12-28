@@ -880,7 +880,7 @@ export class World {
   // ---------------------------------------------------------------- the step of a troop
   private pickTarget(u: Unit): number {
     const o = u.order, r = u.r
-    if (this.meek(u) || r.siege) return 0          // (the siege engines choose for themselves: src/sim/siege.ts)
+    if (this.meek(u) || r.siege) return 0          // (the siege engines choose for themselves: src/sim/stones.ts)
     let reach = r.ranged ? r.reach : r.acquire
     if (u.stance === 'hold') reach = r.ranged ? r.reach : r.reach + 1.2
     else if (u.stance === 'defensive') reach = Math.min(reach, r.ranged ? r.reach : 11)
