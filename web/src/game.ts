@@ -5,7 +5,9 @@ import type { Sound } from './core/audio.ts'
 import { ME } from './core/me.ts'
 import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
 import { SHIPS, type ShipKind } from './core/ships.ts'
-import { Eye, type Who } from './input/camera.ts'
+import { Eye, type Angle, type Who } from './input/camera.ts'
+import { Lead, playable } from './input/lead.ts'
+import { POSTCARD } from './input/postcard.ts'
 import { HIP } from './render/troops.ts'
 import { Marks } from './render/marks.ts'
 import { RULES_AGE, type Kept } from './core/saves.ts'
@@ -16,11 +18,12 @@ import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
 import { MOUNT } from './sim/mounts.ts'
+import { drawAim } from './ui/aim.ts'
 import { clock } from './ui/dom.ts'
 import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
-export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium' }
+export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
@@ -53,15 +56,14 @@ export class Game {
   forms = new Map<number, Shape>(); form: Shape = 0; together = true
   /** the points of a patrol being laid */
   draft: [number, number][] = []
-  /** in the hero's view: the crosshair chooses and orders instead of striking (R); his blade is in its sheath (F) */
-  cmd = false; sheathed = true; private struckAt = 0
   private downAt = new Map<string, number>()
   placing: { kind: BuildingKind; yaw: number; x: number; y: number; z: number; why: string | null; again: boolean } | null = null
   notes: Note[] = []
   hero = false
-  /** through his own eyes; and the overview to come back to, if it was there that V was pressed */
-  first = false; private from: { x: number; y: number; dist: number; yaw: number } | null = null
-  private led = 0; private wish = 0; private notch = { n: 0, at: 0 }
+  /** the one in the player's hand */
+  readonly led = new Lead(this)
+  get first() { return this.eye.first }
+  get cmd() { return this.led.cmd }
   paused = false
   hover: Under | null = null
   hoverPort: Harbour | null = null
@@ -76,18 +78,17 @@ export class Game {
   private box: { x: number; y: number } | null = null
   private drag: { x: number; y: number; gx: number; gy: number } | null = null
   private pan: { x: number; y: number; turn: boolean } | null = null
-  private lastClick = { t: 0, kind: '' }
-  private lastGroup = { t: 0, n: 0 }
+  private lastClick = { t: 0, kind: '' }; private lastHit = 0
+  private lastGroup = { t: 0, n: 0 }; private fingersAt = -1e9
   private pings: { x: number; y: number; t: number; c: [number, number, number] }[] = []
   private pops: { x: number; y: number; z: number; t: number; text: string; gold: boolean }[] = []
   private path: { pts: [number, number][]; t: number; attack: boolean } | null = null
   private wanted: { kind: BuildingKind; x: number; y: number } | null = null
-  private sent = ''
   /** the room has not given the next turn yet: since when */
   stalled = 0
   speed = 1
   private off: (() => void)[] = []
-  private v = new THREE.Vector3()
+  readonly v = new THREE.Vector3()
   private _ray = new THREE.Raycaster()
   private _ndc2 = new THREE.Vector2()
   private _box = new THREE.Box3()
@@ -113,13 +114,16 @@ export class Game {
     this.ais = [0, 1].filter((t) => !setup.players.some((p) => p.side === t)).map((t) => new Commander(this.world, t))
     this.eye = new Eye(a.map); this.marks = (view.marks ??= new Marks(view.scene, a.map))
     this.over2d = over.getContext('2d')!
+    this.eye.roof = (x, y) => { let z = -1; for (const b of this.world.buildings) if (b.kind !== 'mine' && b.known[this.team] && Math.abs(b.cx - x) < 40 && Math.abs(b.cy - y) < 40 && this.world.gapTo(b, x, y) <= 0) z = Math.max(z, b.z + BUILDINGS[b.kind].h * Math.max(0.1, b.built)); return z }
     view.fresh(this.world)
     const k = this.king
-    if (k) this.eye.go(k.x, k.y, true, 58)
+    if (k) this.eye.go(k.x, k.y, true)
+    // King David and those he starts with are platoon 1: his guard
+    if (!back) for (const u of this.mine) if (u.kind !== 'builder' && !u.r.mount && !u.r.siege) u.platoon ||= 1
   }
   get king() { return this.world.units.find((u) => u.team === this.team && u.kind === 'king' && !u.dead) ?? null }
   /** the hero this player leads or could lead: the king, or Jonathan when an ally has the king */
-  get lead(): Unit | null { const hs = this.mine.filter((u) => u.r.hero), by = this.orders.hands, w = this.world.unit(this.wish); if (w && w.team === this.team && !w.r.siege && (!w.r.mount || w.kind === 'lion') && (by.get(w.id) ?? this.link.me) === this.link.me) return w; return hs.find((u) => by.get(u.id) === this.link.me) ?? hs.find((u) => !by.has(u.id)) ?? null }
+  get lead(): Unit | null { return this.hero ? this.led.unit : this.led.choice() }
   get mine() { return this.world.units.filter((u) => u.team === this.team && !u.dead) }
   get myShips() { return this.world.ships.filter((s) => s.team === this.team && !s.dead) }
   get realm() { return this.world.realms[this.team] }
@@ -249,7 +253,7 @@ export class Game {
   demolish(b: Building) { if (b.kind !== 'castle' && b.team === this.team) this.do({ c: 'demolish', b: b.id }) }
 
   /** a right click, or a click in an order mode */
-  private act(e: { x: number; y: number }, attack: boolean, o: How = {}) {
+  act(e: { x: number; y: number }, attack: boolean, o: How = {}) {
     const g = this.ground(e.x, e.y)
     const hit = this.under(e.x, e.y)
     if (this.ships.length) {
@@ -276,7 +280,7 @@ export class Game {
   }
   release(b: Building) { this.do({ c: 'aim', b: b.id }); this.note(`The ${b.name} shoots by itself again`, 26); this.sound.play('click', 0.5) }
   /** what these do about the thing or the ground that was clicked, after the original's OrderOn */
-  private send(us: Unit[], hit: Under | null, g: { x: number; y: number } | null, mine: number, o: How) {
+  send(us: Unit[], hit: Under | null, g: { x: number; y: number } | null, mine: number, o: How) {
     const w = this.world, q = o.add ? { q: 1 as const } : {}, tell = (x: number, y: number, c: [number, number, number], who = us, foe = false) => { this.ping(x, y, c); this.sound.play('order', 0.45); if (who.length) this.trace(who, x, y, foe) }
     if (o.spot) {
       const bows = us.filter((u) => u.r.ranged && u.kind !== 'spy')
@@ -324,15 +328,17 @@ export class Game {
   // ---------------------------------------------------------------- what lies under the pointer
   private ndc(x: number, y: number): [number, number] { return [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2] }
   ground(x: number, y: number) { return this.eye.pick(...this.ndc(x, y)) }
-  under(x: number, y: number): Under | null {
-    const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position
+  /** `near`: metres along the way before anything counts */
+  under(x: number, y: number, near = 0): Under | null {
+    const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position, tan = Math.tan((this.eye.cam.fov * Math.PI) / 360)
     let best: Unit | null = null, bd = 1e9
     for (const u of w.units) {
       if (u.dead || u.under || (this.hero && u === this.view.self) || (u.team !== this.team && !w.sees(this.team, u))) continue
       const p = this.eye.project(u.x, u.y, u.z + u.jump + (u.on ? 1.9 : u.r.siege ? 1.2 : 0.9), W, H, this.v)
       if (p.z > 1) continue
       const dist = Math.hypot(u.x - cp.x, u.z - cp.y, -u.y - cp.z)
-      const s = (H * (u.r.siege ? 1.9 : 0.95)) / Math.max(0.1, dist), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
+      if (dist < near - 1) continue
+      const s = (H * (u.r.siege ? 1.9 : 0.95) * 0.3839) / Math.max(0.1, dist * tan), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
       if (d < 1 && d < bd) { bd = d; best = u }
     }
     if (best) return best
@@ -340,7 +346,8 @@ export class Game {
     const [nx, ny] = this.ndc(x, y)
     this._ray.setFromCamera(this._ndc2.set(nx, ny), this.eye.cam)
     const o = this._ray.ray.origin, d = this._ray.ray.direction, box = this._box, hit = this._hit, lray = this._lray
-    const g = this.ground(x, y), gd = g ? Math.hypot(g.x - o.x, g.z - o.y, -g.y - o.z) + 1.5 : 1e9
+    if (near > 0) o.addScaledVector(d, near)
+    const g = near > 0 ? this.eye.pick(nx, ny, near) : this.ground(x, y), gd = g ? Math.hypot(g.x - o.x, g.z - o.y, -g.y - o.z) + 1.5 : 1e9
     let found: Building | Ship | null = null, fd = 1e9
     for (const b of w.buildings) {
       if (!b.known[this.team]) continue
@@ -352,7 +359,7 @@ export class Game {
       if (lray.intersectBox(box, hit)) { const q = Math.hypot(hit.x - ox, hit.y - (o.y - b.z), hit.z - oz); if (q < fd && q < gd + 14) { fd = q; found = b } }
     }
     for (const s of w.ships) {
-      if (s.dead || (s.team !== this.team && !w.spots1(this.team, s.x, s.y))) continue
+      if (s.dead || (s.team !== this.team && !w.spots1(this.team, s.x, s.y)) || (this.hero && this.view.self?.rider?.ship === s.id)) continue
       const r = s.plan, c = Math.cos(s.yaw), n = Math.sin(s.yaw), rx = o.x - s.x, rz = o.z + s.y
       lray.origin.set(rx * c - rz * n, o.y, rx * n + rz * c); lray.direction.set(d.x * c - d.z * n, d.y, d.x * n + d.z * c)
       // (the hull with its castles; the sails give way to what lies behind them)
@@ -383,7 +390,8 @@ export class Game {
     on(cv, 'pointerdown', (e: PointerEvent) => {
       if (this.paused) return
       this.mouse = { x: e.clientX, y: e.clientY, in: true }
-      if (this.hero) { if (document.pointerLockElement !== cv) void Promise.resolve(cv.requestPointerLock()).catch(() => {}); else this.heroPress(e); return }
+      if (this.hero) { if (this.led.freed) return; if (document.pointerLockElement !== cv) { this.led.lock(); return } e.preventDefault(); this.led.press(e); return }
+      if (this.eye.card) { this.eye.show(null); return }
       cv.setPointerCapture(e.pointerId)
       if (e.button === 1) { this.pan = { x: e.clientX, y: e.clientY, turn: !e.shiftKey }; e.preventDefault(); return }
       if (e.button === 2) {
@@ -410,13 +418,17 @@ export class Game {
     })
     on(window, 'pointermove', (e: PointerEvent) => {
       if (this.hero && document.pointerLockElement === cv && !this.paused) { this.eye.look(e.movementX, e.movementY); return }
-      if (this.pan) { const dx = e.clientX - this.pan.x, dy = e.clientY - this.pan.y; if (this.pan.turn) this.eye.turn(-dx * 0.005); else { const k = this.eye.dist / innerHeight; this.eye.pan(-dx * k, dy * k * 1.2) } this.pan.x = e.clientX; this.pan.y = e.clientY }
+      if (this.pan) { const dx = e.clientX - this.pan.x, dy = e.clientY - this.pan.y; if (this.pan.turn) this.eye.turn(-dx * 0.005); else { const k = this.eye.perPixel; this.eye.pan(-dx * k, dy * k * 1.2) } this.pan.x = e.clientX; this.pan.y = e.clientY }
       this.mouse = { x: e.clientX, y: e.clientY, in: true }
+      // (with nobody chosen a drag of the right button turns the view)
+      if (this.drag && !this.sel.length && !this.ships.length && !(this.bld?.team === this.team && (BUILDINGS[this.bld.kind].trains || this.world.canAim(this.bld))) && Math.hypot(e.clientX - this.drag.x, e.clientY - this.drag.y) >= 6) { this.pan = { x: e.clientX, y: e.clientY, turn: true }; this.drag = null }
     })
+    on(document, 'pointerlockchange', () => { if (document.pointerLockElement || !this.hero || this.paused || this.led.freed || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
     on(document, 'pointerleave', () => { this.mouse.in = false })
     on(window, 'pointerup', (e: PointerEvent) => {
       if (e.button === 0) this.keys.delete('hit')
       if (e.button === 2) this.keys.delete('alt')
+      if (this.hero) { this.led.let(e.button); return }
       if (e.button === 1 || (this.pan && e.button === 2)) { this.pan = null; return }
       if (e.button === 2 && this.drag) {
         const d = this.drag; this.drag = null
@@ -427,21 +439,22 @@ export class Game {
     on(cv, 'wheel', (e: WheelEvent) => {
       e.preventDefault()
       if (this.paused) return
-      if (this.hero) {
-        // two notches in: his own eyes; two out: behind his shoulder again
-        const now = performance.now(), w = this.notch; if (now - w.at > 350 || w.n * e.deltaY < 0) w.n = 0
-        w.at = now; w.n += Math.sign(e.deltaY) * Math.min(100, Math.abs(e.deltaY))
-        if (Math.abs(w.n) >= 200) { const on = w.n < 0; w.n = 0; if (on !== this.first) this.firstPerson(on, true) }
-        return
-      }
-      const f = Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * 0.16), was = this.ground(e.clientX, e.clientY), d0 = this.eye.dist
-      this.eye.zoom(f)
+      // (a trackpad: two fingers spread or slide; a wheel: notches)
+      const pinch = e.ctrlKey, own = (e as unknown as { wheelDeltaY?: number }).wheelDeltaY, now = performance.now()
+      if (!pinch && (e.deltaX || (e.deltaMode === 0 && own === -3 * e.deltaY && Math.abs(e.deltaY) < 90))) this.fingersAt = now
+      const fingers = !pinch && now - this.fingersAt < 400
+      if (this.hero) { this.led.wheel(e, pinch, fingers); return }
+      if (this.eye.card) { this.eye.show(null); return }
+      if (fingers) { const k = this.eye.perPixel * 1.5; this.eye.pan(e.deltaX * k, -e.deltaY * k); return }
+      const n = pinch ? (e.deltaY * 0.0041) / 0.02528 : Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100), was = this.ground(e.clientX, e.clientY), d0 = this.eye.aimed
+      this.eye.zoom(n)
       // (the ground under the pointer stays there as one comes nearer)
-      if (f < 1 && was && d0 > Eye.MIN * 1.05) { const t = this.eye.target; this.eye.go(t.x + (was.x - t.x) * (1 - f), t.y + (was.y - t.y) * (1 - f)) }
+      const f = this.eye.aimed / d0
+      if (f < 0.999 && was) { const t = this.eye.target, dx = (was.x - t.x) * (1 - f), dy = (was.y - t.y) * (1 - f), l = Math.hypot(dx, dy), k = Math.min(1, (d0 * 0.12) / Math.max(l, 1e-6)); this.eye.go(t.x + dx * k, t.y + dy * k) }
     }, { passive: false })
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e))
-    on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
-    on(window, 'blur', () => { this.keys.clear(); this.downAt.clear(); this.box = this.drag = this.pan = null })
+    on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); this.led.up(e.code); const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
+    on(window, 'blur', () => { this.keys.clear(); this.led.up('AltLeft'); this.downAt.clear(); this.box = this.drag = this.pan = null })
   }
   unlisten() { for (const f of this.off) f(); this.off = []; if (document.pointerLockElement) document.exitPointerLock() }
 
@@ -460,8 +473,10 @@ export class Game {
     if (h && 'r' in h) {
       if (h.team !== this.team) return
       if (h.rider) { const s = this.world.ship(h.rider.ship); if (s && s.team === this.team) { this.chooseShips([s], shift); this.sound.play('click', 0.35) } return }
-      const twice = this.lastClick.kind === h.kind && now - this.lastClick.t < 380
-      this.lastClick = { t: now, kind: h.kind }
+      // (twice: he is played; those who cannot be, and Alt with a click: all of the kind in view)
+      const twice = this.lastClick.kind === h.kind && now - this.lastClick.t < 380 && !(playable(h) && this.lastHit !== h.id)
+      this.lastClick = { t: now, kind: h.kind }; this.lastHit = h.id
+      if (twice && !shift && !ctrl && playable(h)) { this.lastClick.t = 0; this.play(h); return }
       if (twice || ctrl) { const W = innerWidth, H = innerHeight; this.choose(this.mine.filter((u) => { if (u.kind !== h.kind) return false; const p = this.eye.project(u.x, u.y, u.z + 1, W, H, this.v); return p.z < 1 && p.x > 0 && p.y > 0 && p.x < W && p.y < H }), shift) } else if (shift && this.sel.includes(h)) this.sel = this.sel.filter((u) => u !== h)
       else this.choose([h], shift)
       this.sound.play('click', 0.35); return
@@ -502,14 +517,14 @@ export class Game {
     if (this.paused || (e.target as HTMLElement)?.tagName === 'INPUT') return
     const c = e.code
     if (['Tab', 'Space', 'F1', 'F6', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
-    if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode) { this.mode = null; this.draft = [] } else if (this.cmd) this.cmd = false; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port)) this.chooseBuilding(null); else this.onPause(); return }
+    if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode && !this.hero) { this.mode = null; this.draft = [] } else if (this.hero && this.led.escape()) { /* let go */ } else if (this.eye.card) this.eye.show(null); else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port)) this.chooseBuilding(null); else this.onPause(); return }
     if (e.repeat) return
     this.keys.add(c); this.downAt.set(c, performance.now())
     if (c === 'F10' && !this.link.online) { this.dev = !this.dev; this.sound.play('click', 0.4); return }
     if (c === 'F8' && !this.link.online) { const us = this.sel.length ? this.sel : this.hero && this.lead ? [this.lead] : []; if (us.length) this.do({ c: 'dev', k: 'unstick', u: ids(us) }); return }
     if (c === 'Tab') { this.heroMode(!this.hero); return }
-    if (c === 'Enter' || c === 'NumpadEnter') { if (this.mode === 'patrol' && this.sel.length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
-    if (this.hero) { this.heroKey(e); return }
+    if (c === 'Enter' || c === 'NumpadEnter') { if (this.hero && this.mode === 'patrol') this.led.start(); else if (this.mode === 'patrol' && this.sel.length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
+    if (this.hero) { this.led.key(e); return }
     const d = /^Digit([1-6])$/.exec(c)
     if (d) {
       const make = e.ctrlKey || e.altKey || e.shiftKey
@@ -523,7 +538,7 @@ export class Game {
       case 'KeyM': if (this.sel.length) this.pace(); break
       case 'KeyO': this.roam(); break
       case 'KeyP': this.patrolMode(); break
-      case 'KeyV': if (this.sel.length && !(this.sel.length === 1 && this.sel[0].r.hero)) this.guardMode(); else this.firstPerson(true); break
+      case 'KeyV': if (this.sel.some((u) => u.kind !== 'builder' && !playable(u))) this.guardMode(); else this.led.eyes(true); break
       case 'KeyL': if (this.ships[0]?.team === this.team) this.unload(this.ships[0]); break
       case 'KeyX': this.stop(); break
       case 'KeyG': this.stance(); break
@@ -531,10 +546,12 @@ export class Game {
       case 'KeyK': this.dismiss(); break
       case 'KeyT': if (this.placing) { this.placing.yaw += (e.shiftKey ? -1 : 1) * (Math.PI / 4); this.aim() } break
       case 'KeyC': if (this.realm.castle) { this.chooseBuilding(this.realm.castle); this.eye.go(this.realm.castle.cx, this.realm.castle.cy) } break
-      case 'KeyH': { const i = this.mine.filter((u) => u.kind === 'builder').sort((p, q) => +(p.order.t !== 'idle') - +(q.order.t !== 'idle'))[0]; if (i) { this.choose([i]); this.lookAt([i]) } break }
+      case 'Period': { const i = this.mine.filter((u) => u.kind === 'builder').sort((p, q) => +(p.order.t !== 'idle') - +(q.order.t !== 'idle'))[0]; if (i) { this.choose([i]); this.lookAt([i]) } break }
       case 'KeyZ': if (this.riders().length) this.dismount(); else { const l = this.lion; if (l) { this.choose([this.world.unit(l.under) ?? l]); this.lookAt([l]) } } break
-      case 'KeyN': this.eye.north(); break
-      case 'KeyJ': if (this.lastAlert) this.eye.go(this.lastAlert.x, this.lastAlert.y); break
+      case 'KeyN': this.led.postcard(); break
+      case 'KeyR': this.eye.north(); break
+      case 'KeyJ': this.led.other(); break
+      case 'Comma': if (this.lastAlert) this.eye.go(this.lastAlert.x, this.lastAlert.y); break
       case 'Space': case 'Home': if (this.sel.length) this.lookAt(this.sel); else if (this.ships.length) this.eye.go(this.ships.reduce((n, q) => n + q.x, 0) / this.ships.length, this.ships.reduce((n, q) => n + q.y, 0) / this.ships.length); else if (this.bld) this.eye.go(this.bld.cx, this.bld.cy); else if (this.realm.castle) this.eye.go(this.realm.castle.cx, this.realm.castle.cy); break
       case 'Delete': if (this.bld) this.demolish(this.bld); else { const p = this.platoonOf(this.sel); if (p) this.disband(p) } break
     }
@@ -547,23 +564,7 @@ export class Game {
   }
   private held(c: string) { return this.keys.has(c) && (!(this.sel.length || this.ships.length) || performance.now() - (this.downAt.get(c) ?? 0) > 200) }
 
-  // ---------------------------------------------------------------- his keys and his hands
-  private heroKey(e: KeyboardEvent) {
-    const c = e.code, k = this.lead, w = this.world, d = /^Digit([1-6])$/.exec(c)
-    if (!k) return
-    if (d) { this.group(+d[1], e.ctrlKey || e.altKey, false); if (!this.sel.length) this.note(`No platoon ${d[1]}`, 26); return }
-    switch (c) {
-      case 'KeyV': this.firstPerson(!this.first); break
-      case 'Space': if (k.ctrl) this.do({ c: 'jump', id: k.id }); break
-      case 'KeyF': if (!k.r.ranged) { this.sheathed = !this.sheathed; this.drawnByHand = !this.sheathed; this.sound.play('swing', 0.25, 1.3) } break
-      case 'KeyR': if (k.r.hero) { this.cmd = !this.cmd; this.sound.play('click', 0.5) } else this.try('Only King David and Jonathan command troops'); break
-      case 'KeyC': this.followMe(k); break
-      case 'KeyP': if (this.cmd) { this.mode = this.mode === 'patrol' ? null : 'patrol'; this.draft = [] } break
-      case 'KeyZ': if (k.on) { if (!w.mounts.flying(k)) this.do({ c: 'dismount', u: [k.id] }) } else this.do({ c: 'ride', id: k.id, s: 0 }); break
-      // (on the ground Shift gets him up and down; in the air it is the lion's dive)
-      case 'ShiftLeft': case 'ShiftRight': if (k.on ? !w.mounts.flying(k) : this.mountNear(k)) this.do(k.on ? { c: 'dismount', u: [k.id] } : { c: 'ride', id: k.id, s: 1 }); break
-    }
-  }
+  // ---------------------------------------------------------------- one of his own in hand (src/input/lead.ts)
   /** a mount beside him that he may take */
   mountNear(k: Unit): Unit | null {
     const w = this.world
@@ -572,91 +573,21 @@ export class Game {
     for (const m of w.around(k.x, k.y, MOUNT.near)) { if (!m.r.mount || m.under || (m.kind === 'lion' && (!k.r.hero || m.team !== k.team))) continue; const q = Math.hypot(m.x - k.x, m.y - k.y); if (q < bd) { bd = q; best = m } }
     return best
   }
-  private followMe(k: Unit) {
-    if (!k.r.hero) { this.try('Only King David and Jonathan command troops'); return }
-    const now = this.world.command.followers(k.id), sel = this.sel.filter((u) => u !== k && !u.r.mount)
-    if (now.length && sel.every((u) => now.includes(u.id))) { this.do({ c: 'unfollow', id: k.id }); this.note(`${now.length} stop here`, 14); this.sound.play('order', 0.5); return }
-    const us = sel.length ? sel : k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon && u.kind !== 'king') : []
-    if (!us.length) { this.try('Follow me: select troops first (1-6, or R: command mode, and click one)'); return }
-    this.do({ c: 'follow', id: k.id, u: ids(us), ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.note(`${us.length} follow ${k.r.name}`, 26); this.sound.play('order', 0.6)
-  }
-  /** what lies under the crosshair */
-  private crossed() { const x = innerWidth / 2, y = innerHeight / 2; return { hit: this.under(x, y), g: this.eye.pick(0, 0), mine: this.mineUnder(x, y) } }
-  private heroPress(e: PointerEvent) {
-    const k = this.lead
-    if (!k) return
-    const add = e.shiftKey && !this.world.mounts.flying(k)
-    if (this.cmd && e.button === 0 && !e.ctrlKey) {
-      if (this.mode === 'patrol') { const g = this.eye.pick(0, 0); if (g) { this.draft.push([r2(g.x), r2(g.y)]); this.sound.play('click', 0.4) } return }
-      const { hit } = this.crossed(), now = performance.now()
-      if (hit && 'r' in hit && hit.team === this.team && !hit.r.mount) {
-        if (this.lastClick.kind === `#${hit.id}` && now - this.lastClick.t < 380) { this.play(hit); return }
-        this.lastClick = { t: now, kind: `#${hit.id}` }
-        this.choose([hit], add); this.sound.play('click', 0.35)
-      } else if (!add) this.choose([])
-      return
-    }
-    if (e.button === 0 && !e.ctrlKey) { this.keys.add('hit'); if (!k.r.ranged) { this.struckAt = performance.now(); this.sheathed = false } return }
-    if (e.button !== 2 && e.button !== 0) return
-    // the right button: an archer's draw, David's blow from the lion's back; else an order for the chosen
-    if (!this.cmd && (k.r.ranged || k.on && this.world.unit(k.on)?.fly)) { this.keys.add('alt'); return }
-    const { hit, g, mine } = this.crossed()
-    if (!this.cmd && hit && 'r' in hit && hit.r.mount && this.mountNear(k) === hit) { this.do({ c: 'ride', id: k.id, s: 0 }); return }
-    if (!k.r.hero) { this.try('Only King David and Jonathan command troops'); return }
-    const us = this.sel.filter((u) => u !== k), men = us.length ? us : k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon) : []
-    if (!men.length) { if (this.cmd) this.try('Select troops first: 1-6, or click one'); return }
-    this.send(men, hit, g, mine, { add, spot: this.cmd && e.ctrlKey, walk: e.altKey })
-  }
   /** takes one of his own in hand */
-  play(u: Unit) { if (u.r.siege || (u.r.mount && u.kind !== 'lion')) { this.try(`The ${u.r.name} cannot be played`); return } if (this.hero) { const was = this.lead; if (was?.ctrl) this.do({ c: 'free', u: [was.id] }); this.hero = false } this.sel = [u]; this.heroMode(true) }
-  patrolMode() { if (!this.sel.length && this.ships[0]?.team !== this.team) return; this.mode = this.mode === 'patrol' ? null : 'patrol'; this.legs = 0; this.draft = [] }
+  play(u: Unit) { this.led.take(u) }
+  patrolMode() { if (!this.sel.length && this.ships[0]?.team !== this.team) { this.onPause(); return } this.mode = this.mode === 'patrol' ? null : 'patrol'; this.legs = 0; this.draft = [] }
   onBuildKey: (n: number) => void = () => {}
 
-  // ---------------------------------------------------------------- the king himself
-  /** V: through his eyes and back. From the overview the chosen hero (else the king) is taken in hand first, and V returns there. */
-  firstPerson(on: boolean, stay = false) {
-    if (on === this.first) return
-    if (on) {
-      const e = this.eye, back = this.hero ? null : { x: e.target.x, y: e.target.y, dist: e.dist, yaw: e.yaw }
-      if (!this.hero) { this.heroMode(true); if (!this.hero) return; e.hyaw = back!.yaw + Math.PI / 2 }
-      this.first = true; this.from = back; e.through(true)
-    } else if (this.from && !stay) { const b = this.from; this.heroMode(false); this.eye.go(b.x, b.y, true, b.dist); this.eye.face(b.yaw) } else { this.first = false; this.from = null; this.eye.through(false) }
-  }
-  heroMode(on: boolean) {
-    if (on) this.wish = (this.sel.length === 1 && !this.sel[0].r.siege ? this.sel[0] : this.sel.find((u) => u.r.hero))?.id ?? 0
-    const k = this.lead
-    if (on && !k) { this.note(this.king ? 'Another player leads him' : 'King David has fallen: he will rise again', 30, true); return }
-    this.hero = on; this.first = false; this.from = null; this.led = on && k ? k.id : 0; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''; this.cmd = false; this.sheathed = true; this.draft = []; if (on) this.sel = this.sel.filter((u) => u !== k)
-    if (on && k) {
-      this.eye.enter(true, k.yaw); this.steerHero(k); this.lock()
-      // the platoon he leads falls in behind him by itself; those at work, on guard or in a fight stay at it
-      const C = this.world.command, us = k.r.hero && k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon && u.kind !== 'king' && u.order.t === 'idle' && !u.rider && !u.r.mount && !u.praying && !u.aimAt && !C.tied(u) && !C.patrolOf(u) && !C.roaming(u) && !this.world.mark(u.target)) : []
-      if (us.length) { this.do({ c: 'follow', id: k.id, u: ids(us), ...(this.shape(us) ? { s: this.shape(us) } : {}) }); this.behind = k.id }
-    } else {
-      if (this.behind) { this.do({ c: 'unfollow', id: this.behind }); this.behind = 0 }
-      if (k?.ctrl) this.do({ c: 'free', u: [k.id] })
-      this.wish = 0
-      this.eye.enter(false); this.eye.go(this.eye.x, this.eye.y, true, 52); if (document.pointerLockElement) document.exitPointerLock()
-    }
-  }
-  lock() { void Promise.resolve(document.querySelector<HTMLCanvasElement>('#view')?.requestPointerLock()).catch(() => {}) }
-  /** metres to the ground under the crosshair, for an arrow at nobody */
-  private aimed(k: Unit) { const g = this.eye.pick(0, 0); return g ? Math.round(Math.min(99, Math.hypot(g.x - k.x, g.y - k.y))) : 99 }
-  /** what the keys ask of the hero, told only when it changes */
-  private steerHero(k: Unit) {
-    const q = this.keys, shift = q.has('ShiftLeft') || q.has('ShiftRight'), f = +q.has('KeyW') + +q.has('ArrowUp') - +q.has('KeyS') - +q.has('ArrowDown'), r = +q.has('KeyD') + +q.has('ArrowRight') - +q.has('KeyA') - +q.has('ArrowLeft'), a = Math.round(this.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
-    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift ? 1 : 0, h: q.has('hit') && k.kind !== 'spy' ? 1 : 0, a, ...(k.kind === 'spy' && q.has('hit') ? { g: 1 as const } : {}), ...(q.has('alt') ? { b: 1 as const } : {}), ...(k.r.ranged && q.has('alt') ? { d: this.aimed(k) } : {}), ...(k.on || k.fly ? { k: +q.has('Space') + 2 * +shift } : {}) }, t = JSON.stringify(m)
-    if (t !== this.sent) { this.sent = t; this.do(m) }
-  }
+  heroMode(on: boolean) { if (on) this.led.take(); else this.led.leave() }
+  firstPerson(on: boolean) { this.led.eyes(on) }
 
   // ---------------------------------------------------------------- each frame
-  private told = -1
   private step(g: NonNullable<ReturnType<Link['next']>>, heard: boolean) {
     const w = this.w
     for (const { player, cmds } of g) { const p = this.setup.players.find((x) => x.id === player); if (p) for (const c of cmds) this.orders.apply(p.side, player, c) }
     this.orders.step(); w.step(); for (const a of this.ais) a.step(DT)
     if (this.link.online && w.tick % 100 === 0) this.link.check(w.tick, sum(w))
-    if (heard) this.hear(); if (this.hero && this.keys.has('hit')) this.struckAt = performance.now()
+    if (heard) this.hear()
   }
   /** this battle, to be kept: null in a room, or once it is over */
   kept(id: string): Kept | null {
@@ -680,7 +611,7 @@ export class Game {
     const w = this.world
     if (!this.paused) {
       const link = this.link, late = link.behind, now = performance.now()
-      if (this.hero) { const k = this.lead; if (!k || (this.first && k.id !== this.led)) this.heroMode(false); else if (w.tick !== this.told) { this.told = w.tick; this.steerHero(k) } }
+      this.led.before()
       // (a player who fell behind, or came back, runs the missed steps as fast as his machine can)
       if (this.back) { const b = this.back; while (link.behind && performance.now() - now < 60) this.step(link.next()!, false); w.events.length = 0; if (!link.behind) this.isBack(b); this.view.changed(w); this.eye.update(dt, innerWidth / innerHeight, null); return }
       if (late > 25) { while (link.behind > 2 && performance.now() - now < 40) this.step(link.next()!, false); w.events.length = 0; this.view.changed(w) }
@@ -698,13 +629,8 @@ export class Game {
     if (this.mineAt >= 0) { const b = w.buildings.find((q) => q.mine === this.mineAt); if (b) { this.mineAt = -1; if (b.team === this.team) this.bld = b } }
     const k = this.acc / DT, king = this.hero ? this.lead : null
     this.view.noon = !this.set.night
-    this.eye.lens = this.set.lens === 'medium' ? 56 : 70; this.eye.running = !!king && king.jump <= 0 && Math.hypot(king.vx, king.vy) > (king.r.walk + king.r.run) / 2
-    this.eye.blocked = king && !this.first ? this.view.scenery.cameraObstacles(w, king.x, king.y) : undefined
-    // his blade goes back into its sheath a while after the last blow
-    if (this.hero && !this.sheathed && !this.keys.has('hit') && performance.now() - this.struckAt > 4000 && !this.drawnByHand) this.sheathed = true
-    this.view.hand.sheathed = this.sheathed; this.view.troops.own = this.hero ? this.led : -1; this.view.troops.ownDrawn = !this.sheathed
-    const glass = king?.kind === 'spy' && this.keys.has('hit') && !this.cmd; this.eye.glass += Math.sign(+!!glass - this.eye.glass) * Math.min(Math.abs(+!!glass - this.eye.glass), dt * 4.5)
-    if (this.hero && this.eye.glass > 0.5 && !this.first) { this.first = this.peeping = true; this.eye.through(true) } else if (this.peeping && this.eye.glass < 0.5) { this.peeping = false; if (this.first) { this.first = false; this.eye.through(false) } }
+    this.eye.lens = this.set.lens === 'medium' ? 56 : 70; this.eye.angle = this.set.angle; this.eye.speed = this.set.look * 2; this.eye.invert = this.set.invert
+    this.led.frame(this.paused ? 0 : dt)
     this.eye.update(dt, innerWidth / innerHeight, king ? this.whose(king, k) : null)
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
@@ -717,9 +643,10 @@ export class Game {
     this.paint(k, dt)
     if (this.view.frames % 20 === 0) this.voices()
   }
+  /** the map's postcard (N) */
+  readonly card = POSTCARD
   /** the DEV panel is up (F10) */
   dev = false
-  private behind = 0; private peeping = false; private drawnByHand = false
   /** where his eyes are and how far back the camera hangs: on foot, in the saddle, in the air, aboard */
   private whose(u: Unit, k: number): Who {
     const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
@@ -746,7 +673,7 @@ export class Game {
     let changed = false
     for (const e of w.events) {
       switch (e.e) {
-        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman' && !(this.first && u.id === this.led)) fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
+        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman' && !(this.first && u.id === this.led.id)) fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
         case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.6); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
         case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break
@@ -800,7 +727,7 @@ export class Game {
     }
     if (e.what === 'ready') { if (own) { S.play('summon', 0.65); this.ping(e.x, e.y, [1, 0.8, 0.35]) } return }
     if (e.what === 'death') { if (seen || own) S.at('lionDeath', e.x, e.y, 0.76); return }
-    if (e.what === 'mount' && own && this.hero && e.id === this.led) this.note(e.kind === 'lion' ? 'Lion of Judah   |   Space jumps, hold to flap. Shift dives, release to pull up. Left click pounces. Shift dismounts. Shift or Z remounts.' : 'Chestnut Horse   |   Space jumps. Shift dismounts. Shift or Z remounts.', 26)
+    if (e.what === 'mount' && own && this.hero && e.id === this.led.id) this.note(e.kind === 'lion' ? 'Lion of Judah   |   Space jumps, hold to flap. Shift dives, release to pull up. Left click pounces. Shift dismounts. Shift or Z remounts.' : 'Chestnut Horse   |   Space jumps. Shift dismounts. Shift or Z remounts.', 26)
     else if (e.what === 'mount' && own && this.sel.length === 1 && this.sel[0].id === e.id) this.note(`${TROOPS[e.kind!].name}   |   Mounted. Press Z to dismount.`, 26)
     if (!seen) return
     const [n, v] = ({ mount: ['mount', 0.6], dismount: ['dismount', 0.55], pounce: ['growl', 0.42], flap: ['flap', 0.53], growl: ['growl', 0.28], growlB: ['growlB', 0.28], summon: ['summon', 0.65] } as const)[e.what]
@@ -893,15 +820,7 @@ export class Game {
       if (b0.rally) { const a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(b0.rally.x, b0.rally.y, w.map.stand(b0.rally.x, b0.rally.y) + 0.3); if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
     }
     if (b0) { const R = BUILDINGS[b0.kind], c = Math.cos(b0.yaw), s = Math.sin(b0.yaw); if (b0.kind !== 'mine') { g.strokeStyle = b0.team !== this.team ? 'rgba(255,110,80,.9)' : 'rgba(140,235,120,.9)'; g.lineWidth = 2; g.beginPath(); let ok = true; for (const [lx, lz] of [[R.w[0], R.d[0]], [R.w[1], R.d[0]], [R.w[1], R.d[1]], [R.w[0], R.d[1]]]) { const p = P(b0.x + lx * c + lz * s, b0.y + lx * s - lz * c, b0.z + 0.15); if (p.z > 1) ok = false; g.lineTo(p.x, p.y) } g.closePath(); if (ok) g.stroke() } }
-    // the glass at the Spy's eye: a round of brass, black outside, gold ticks
-    if (this.eye.glass > 0) {
-      const q = this.eye.glass, R = H * 0.468 + (Math.hypot(W, H) * 0.56 - H * 0.468) * (1 - q), X = W / 2, Y = H / 2
-      g.fillStyle = `rgba(4,4,5,${Math.min(1, q * 1.6)})`; g.beginPath(); g.rect(0, 0, W, H); g.moveTo(X + R, Y); g.arc(X, Y, R, 0, 6.2832, true); g.closePath(); g.fill()
-      const b = g.createRadialGradient(X, Y, R * 0.97, X, Y, R * 1.06); b.addColorStop(0, '#2c1d0a'); b.addColorStop(0.3, '#b98a3a'); b.addColorStop(0.55, '#f0cd7e'); b.addColorStop(0.8, '#7d5820'); b.addColorStop(1, '#1b1208')
-      g.strokeStyle = b; g.lineWidth = R * 0.075; g.beginPath(); g.arc(X, Y, R * 1.015, 0, 7); g.stroke()
-      const v = g.createRadialGradient(X, Y, R * 0.7, X, Y, R); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = v; g.beginPath(); g.arc(X, Y, R, 0, 7); g.fill()
-      if (q > 0.8) { g.strokeStyle = 'rgba(240,205,126,.75)'; g.lineWidth = 1.5; g.beginPath(); for (let i = -8; i <= 8; i++) { const l = i % 4 ? 5 : 10; if (!i) continue; g.moveTo(X + i * R * 0.1, Y - l); g.lineTo(X + i * R * 0.1, Y + l); g.moveTo(X - l, Y + i * R * 0.1); g.lineTo(X + l, Y + i * R * 0.1) } g.stroke() }
-    }
+    if (this.view.self) drawAim(g, this, this.view.self, W, H, k)
     // health
     const bar = (x: number, y: number, wd: number, f: number, c: string, hh = 4) => { g.fillStyle = 'rgba(10,11,8,.78)'; g.fillRect(x - wd / 2 - 1, y - 1, wd + 2, hh + 2); g.fillStyle = c; g.fillRect(x - wd / 2, y, Math.max(0, wd * f), hh) }
     const chosen = this._selSet; chosen.clear(); for (let i = 0; i < this.sel.length; i++) chosen.add(this.sel[i])

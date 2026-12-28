@@ -9,6 +9,10 @@ export const G = {
   uGround: { value: new THREE.Color(0.36, 0.33, 0.22) },
   uHaze: { value: new THREE.Color(0.62, 0.74, 0.84) },
   uHazeFar: { value: 1400 },
+  // (from very far out the haze steps back)
+  uFar: { value: 1 },
+  // what stands between the eye and what it looks at gives way: that point, and how far round it (0: nothing does)
+  uCut: { value: new THREE.Vector4(0, 0, 0, 0) },
   // (the hour: src/render/day.ts)
   uSunAt: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
   uDark: { value: 0 },
@@ -40,10 +44,10 @@ export const G = {
 
 export const HEAD = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
-uniform float uTime, uHazeFar, uExposure, uHalf, uSightOn, uSoft;
+uniform float uTime, uHazeFar, uFar, uExposure, uHalf, uSightOn, uSoft;
 uniform vec3 uSun, uSunCol, uSky, uGround, uHaze, uSunAt, uZenith, uCloud, uVeil, uRimA, uRimB;
 uniform float uDark, uLampK; uniform vec4 uLampAt;
-uniform vec4 uFocus;
+uniform vec4 uFocus, uCut;
 `
 export const LIGHT = /* glsl */ `
 uniform sampler2D uSight, uNoise, uLamps;
@@ -126,7 +130,7 @@ vec3 seen(vec3 c, vec3 p){
 }
 vec4 finish(vec3 c, vec3 p){
   c = seen(c, p);
-  float d = distance(p, cameraPosition), h = 1. - exp(-pow(d / uHazeFar, 2.));
+  float d = distance(p, cameraPosition), h = 1. - exp(-pow(d / (uHazeFar * uFar), 2.));
   c = mix(c, uHaze, h * .85);
   // by moonlight the eye sees little colour, and what it sees is blue; what fire lights keeps its own
   float dim = dot(c, vec3(.25, .6, .15)); c = mix(c, dim * vec3(.66, .95, 1.5), uDark * .42 * (1. - smoothstep(.16, .6, max(c.r, dim))));

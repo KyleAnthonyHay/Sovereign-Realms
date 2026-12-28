@@ -235,14 +235,15 @@ export class View {
     const tanHalf = Math.tan((cam.fov * Math.PI) / 360)
     const vh = Math.max(360, window.innerHeight || 1080)
     const pxPerM = vh / (2 * tanHalf)
-    const projScale = Math.min(1.3, Math.max(0.55, pxPerM / 1406.7))
+    const projScale = Math.min(2.6, Math.max(0.55, pxPerM / 1406.7))
     const effDetail = q.detail * projScale
 
     this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     this.fr.setFromProjectionMatrix(this.vp)
     this.terrain.update(cam, this.fr, q.near * projScale, 1, explored)
     this.rocks.update(cam, this.fr, effDetail, explored)
-    this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored)
+    this.scenery.update(cam, this.fr, world, placing, effDetail, pxPerM, sightOn, explored, Math.max(1, Math.min(1.9, projScale)), eye.hero ? 0 : cam.position.distanceTo(eye.focus))
+    G.uFar.value = Math.max(1, (eye.hero ? 0 : eye.dist) / 520); eye.cut(this.self, G.uCut.value)
     this.shadows.aimMoving(eye.focus, eye.span)
     // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.
     const troopDetail = this.quality === 'high' ? q.detail * Math.max(1, projScale) : (this.quality === 'medium' ? 0.68 : 0.44) * projScale

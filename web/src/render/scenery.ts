@@ -179,6 +179,8 @@ export class Scenery {
     pxPerM = 1400,
     sightOn = 0,
     explored?: (x: number, y: number, r: number) => boolean,
+    /** how much nearer the lens brings things, and how far off lies what it looks at */
+    lens = 1, off = 0,
   ) {
     const m = cam.matrixWorld, moved = !m.equals(this.last)
     const fogChanged = sightOn !== this.lastSightOn || (sightOn > 0.5 && world.sightVersion !== this.lastSightVer)
@@ -202,15 +204,15 @@ export class Scenery {
           if (t.h * pxPerM < minPx * d) continue
           if (!fr.intersectsSphere(sp)) continue
           const lv = fogged ? this.models.index[t.m].lods.length - 1 : this.lod(t.m, d, t.s, effDetail)
-          V.get(t.m, lv).add(t.x, t.z, -t.y, t.yaw, t.s, t.team === 1 - ME.team ? 1 : 0, 1, 0)
+          V.get(t.m, lv).add(t.x, t.z, -t.y, t.yaw, t.s, t.team === 1 - ME.team ? 1 : 0, 1, t.tree >= 0 || (t.h > 1 && t.h < 6) ? 1 : 0)
         }
       }
       // grass and flowers near the eye, thinning out with distance
-      const far = 78 * this.detail, H = this.map.half
+      const far = 78 * this.detail * lens, H = this.map.half
       this.look.set(0, 0, -1).applyQuaternion(cam.quaternion)
       const gy = cp.y - this.map.ground(cp.x, -cp.z)
-      const ox = cp.x + this.look.x * Math.min(30, gy * 0.6), oz = cp.z + this.look.z * Math.min(30, gy * 0.6)
-      if (gy < 95 && this.detail > 0) for (const g of this.grass) {
+      const ahead = Math.max(Math.min(30, gy * 0.6), off - far * 0.5), ox = cp.x + this.look.x * ahead, oz = cp.z + this.look.z * ahead
+      if (gy < 95 * lens && this.detail > 0) for (const g of this.grass) {
         const R = (g.far / 78) * far, R2 = R * R, invFade = 1 / (R * 0.3)
         const b = V.get(g.m, 0, g.card ? 'card' : 'plain')
         const i0 = Math.floor((ox - R + H) / CELL), i1 = Math.floor((ox + R + H) / CELL), j0 = Math.floor((-oz - R + H) / CELL), j1 = Math.floor((-oz + R + H) / CELL)

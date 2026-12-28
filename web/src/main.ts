@@ -4,7 +4,7 @@ import { fetchFine, loadMap } from './core/assets.ts'
 import { Sound } from './core/audio.ts'
 import { DIFFICULTY, type Difficulty } from './core/rules.ts'
 import { Game, type Settings } from './game.ts'
-import { Eye } from './input/camera.ts'
+import { ANGLES, Eye, type Angle } from './input/camera.ts'
 import { Room, Solo, seat, serverUrl, type Lobby, type Setup } from './net/link.ts'
 import { ME } from './core/me.ts'
 import { AUTO, MANY, drop, keep, kept as keptBattles, type Kept } from './core/saves.ts'
@@ -17,7 +17,7 @@ import { Hud } from './ui/hud.ts'
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
 const cv = $<HTMLCanvasElement>('#view'), over = $<HTMLCanvasElement>('#over'), ui = $('#ui'), loadBar = $('.load .bar i'), loading = $('.load')
 
-const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0.6, edge: true, scale: 1, bars: false, night: true, lens: 'wide' }
+const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0.6, edge: true, scale: 1, bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
 const set: Settings = { ...DEFAULTS, ...kept }
@@ -35,6 +35,7 @@ function guessQuality(gl: THREE.WebGLRenderer): Quality {
   if (cores <= 4 || mem <= 4) return 'medium'
   return 'high'
 }
+const INVERT = ['Off', 'Left / right', 'Up / down', 'Both'] as const
 const sound = new Sound()
 const save = () => { try { localStorage.setItem('sr-settings', JSON.stringify(set)) } catch { /* private window */ } apply() }
 const apply = () => { document.documentElement.style.setProperty('--u', String(set.scale)); sound.set({ master: set.master, sfx: set.sfx, ambience: set.ambience }) }
@@ -57,7 +58,7 @@ async function begin() {
   const still = new World(a.map, { trees: view.scenery.trees }), idle = new Eye(a.map)
   loadBar.style.width = '98%'; await new Promise((r) => setTimeout(r))
   view.warm(idle.cam)
-  const rest = () => { ME.team = 0; G.uSightOn.value = 0; view.fresh(still); view.marks?.clear(); view.marks?.done(); idle.go(20, 120, true, 190); over.getContext('2d')!.clearRect(0, 0, over.width, over.height) }
+  const rest = () => { ME.team = 0; G.uSightOn.value = 0; view.fresh(still); view.marks?.clear(); view.marks?.done(); idle.angle = 1; idle.go(20, 120, true, 485); over.getContext('2d')!.clearRect(0, 0, over.width, over.height) }
 
   // ------------------------------------------------------------ sheets
   const open = (e: HTMLElement | null) => { sheet?.remove(); sheet = e; if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
@@ -111,9 +112,9 @@ async function begin() {
       h('div.foot', null, big('Leave', () => { room?.leave(); room = null; title() }), boss ? big('Begin', () => room?.tell({ t: 'start' }), '.go') : h('div.big', { style: 'opacity:.6' }, 'Waiting for the host')))]))
   }
   const options = (back: () => void) => {
-    const slide = (k: 'master' | 'sfx' | 'ambience' | 'scale', t: string, lo = 0, hi = 1) => [h('div.lab', null, t), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; if (k !== 'scale') save() }, onchange: save })]
+    const slide = (k: 'master' | 'sfx' | 'ambience' | 'scale' | 'look', t: string, lo = 0, hi = 1) => { const n = h('span'), say = () => { n.textContent = `${Math.round(set[k] * 100)}%` }; say(); return [h('div.lab', { style: 'display:flex;justify-content:space-between' }, t, n), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; say(); if (k !== 'scale') save() }, onchange: save })] }
     const yes = (k: 'edge' | 'bars' | 'night', t: string) => [h('div.lab', null, t), seg([[true, 'On'], [false, 'Off']] as const, set[k], (v) => { set[k] = v; save() })]
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...slide('master', 'Volume'), ...slide('sfx', 'Battle sounds'), ...slide('ambience', 'Nature'), ...slide('scale', 'Size of the panels', 0.7, 1.4), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), ...yes('night', 'Day and night'), h('div.foot', null, big('Done', back, '.go')))]))
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...slide('master', 'Volume'), ...slide('sfx', 'Battle sounds'), ...slide('ambience', 'Nature'), ...slide('scale', 'Size of the panels', 0.7, 1.4), h('div.lab', null, 'Camera angle'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Look speed', 0.1, 2), h('div.lab', null, 'Invert look'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), ...yes('night', 'Day and night'), h('div.foot', null, big('Done', back, '.go')))]))
   }
   const keys = (back: () => void) => {
     const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
