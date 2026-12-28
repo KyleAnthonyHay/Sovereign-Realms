@@ -7,6 +7,7 @@ import { ME } from './core/me.ts'
 import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
 import type { ShipKind } from './core/ships.ts'
 import { Eye, type Angle, type Who } from './input/camera.ts'
+import { HallCam } from './input/hallcam.ts'
 import { Lead, playable } from './input/lead.ts'
 import { POSTCARD } from './input/postcard.ts'
 import { HIP } from './render/troops.ts'
@@ -737,12 +738,13 @@ export class Game {
   dev = false
   readonly signs = new Signs(this)
   /** where his eyes are and how far back the camera hangs: on foot, in the saddle, in the air, aboard */
+  private hallcam = new HallCam()
   private whose(u: Unit, k: number): Who {
     const w = this.world, B = this.view.beasts, at = { x: u.px + (u.x - u.px) * k, y: u.py + (u.y - u.py) * k, z: u.pz + (u.z - u.pz) * k }
     if (u.fly) return { ...at, arm: 8.5 + 4 * B.spread(u.id), free: true, eyes: 1.69, ahead: this.first ? 0.54 : 0, nod: -0.115 * B.pressed(u.id) }
     if (u.r.siege) return { ...at, arm: 9.5, up: 1.2 }
     // (in the Temple the camera keeps close to him, and stops at the masonry)
-    if (!u.on && !u.rider) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) return { ...at, jump: u.jump, arm: 2.7 } }
+    if (!u.on && !u.rider) { const t = w.temples.at(u.x, u.y); if (t && Math.abs(t.x) < 10.8 && t.z > -13.5 && t.z < 10.9 && at.z - t.b.z < 11.2) { this.hallcam.b = t.b; this.hallcam.shut = w.temples.shut(t.b); return { ...at, jump: u.jump, most: 2.7, hold: this.hallcam.keep } } }
     if (!u.on) return { ...at, jump: u.jump + (u.rider ? this.view.ships.lift(w, u) : 0) }
     const s = B.seat(u.on), m = w.unit(u.on), lion = m?.kind === 'lion', c = Math.cos(u.yaw), n = Math.sin(u.yaw)
     if (s) { at.x += s.x * c + s.y * n; at.y += s.x * n - s.y * c }
