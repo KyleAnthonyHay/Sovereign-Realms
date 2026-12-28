@@ -40,6 +40,7 @@ vec3 strand(vec3 c, vec3 p){
   c = mix(c, vec3(.16, .30, .28), film * .38);
   return mix(c, vec3(.86, .92, .94), max(tip * smoothstep(.34, .56, l), film * .5 * smoothstep(.6, .72, l)));
 }
+uniform vec4 uScorch[12]; uniform int uScorchN;
 float gW;
 vec3 tx(vec2 uv, float s){ return texture(uBlocks, vec3(uv, s)).rgb; }
 float over(float th, float w){ return smoothstep(th - gW, th + gW, w); }
@@ -80,6 +81,8 @@ void main(){
   float j = fract(sin(dot(floor(g * 2.), vec2(12.9898, 78.233))) * 43758.5453);
   c *= (1. - .3 * B.b) * (1. + .07 * (j - .5));
   if (wP.y < .75) c = strand(c, wP);
+  // the ground charred round a fire (render/life.ts), embers glowing in it
+  for (int i = 0; i < uScorchN; i++) { vec4 s = uScorch[i]; float k = 1. - smoothstep(.3, 1., distance(wP, s.xyz) / max(s.w, .01)); if (k > 0.) { c *= 1. - .8 * k; c += vec3(1.5, .36, .05) * k * k * (.5 + .5 * sin(uTime * 2.7 + s.x * 7. + wP.z * 3.)) * step(.86, texture2D(uNoise, floor(wP.xz * 8.) / 8. * .83).b); } }
   gl_FragColor = finish(c * lightOn(n, wP, vA), wP);
 }`
 

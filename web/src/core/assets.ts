@@ -73,9 +73,9 @@ export async function loadMap(key: string, on: (f: number) => void): Promise<Ass
   g.drawImage(p3, 0, 0); const d3 = g.getImageData(0, 0, pw, ph).data; p3.close()
   cv.width = cv.height = 1
   for (let i = 0, end = pw * ph * 4; i < end; i += 4) { d1[i + 3] = d3[i]; d2[i + 3] = d3[i + 1] }
-  // (gravel and cobble, a quarter as fine: what a step sounds like; row 0 = south)
+  // (gravel and cobble = 1, bare earth and paths = 2, a quarter as fine: what a step sounds like and what dust it gives; row 0 = south)
   const fn = pw >> 2, floor = { n: fn, data: new Uint8Array(fn * fn) }
-  for (let j = 0; j < fn; j++) for (let i = 0; i < fn; i++) { const o = ((j * 4 + 2) * pw + i * 4 + 2) * 4; floor.data[j * fn + i] = +(d1[o + 2] + d2[o] > 127) }
+  for (let j = 0; j < fn; j++) for (let i = 0; i < fn; i++) { const o = ((j * 4 + 2) * pw + i * 4 + 2) * 4; floor.data[j * fn + i] = d1[o + 2] + d2[o] > 127 ? 1 : d1[o] + d1[o + 1] > 127 ? 2 : 0 }
   const paint = [d1, d2].map((data) => {
     const t = new THREE.DataTexture(new Uint8Array(data.buffer), pw, ph, THREE.RGBAFormat)
     t.flipY = false; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true

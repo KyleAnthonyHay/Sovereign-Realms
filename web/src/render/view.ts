@@ -145,7 +145,7 @@ export class View {
     this.fx = new Fx(a.models, this.scene); this.sea = new SeaFx(gl, this.scene, this.fx); this.ships.sea = this.sea; this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene); this.hall = new Hall(a.models, this.scene)
     this.life = new Life(a.models, a.map, this.scenery, this.fx, this.lamps, this.day, this.water.feet, this.scene); this.hands = new Farmhands(a.models, this.scene, this.shadows.moving); this.air = new Air(this.scene, a.map)
     this.marks = new Marks(this.scene, a.map)
-    this.steps.floor = a.floor; this.troops.steps = this.beasts.steps = this.steps
+    this.steps.floor = this.life.floor = a.floor; this.troops.steps = this.beasts.steps = this.steps
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
     for (const [n, k] of [['SM_Castle', 'plain'], ['SM_RD_Grass_A', 'card'], ['SM_Castle', 'ghost'], ['SM_Castle', 'plan'], ['SM_RD_Pine_A', 'fall'], ['P_Arrow', 'plain']] as const) {
