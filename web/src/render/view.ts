@@ -335,7 +335,7 @@ export class View {
   }
 
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
+  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.hour = null; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world) }
 }
 /** where smoke leaves a roof, in the model's own axes */
 const CHIMNEY: Record<string, [number, number, number]> = {}

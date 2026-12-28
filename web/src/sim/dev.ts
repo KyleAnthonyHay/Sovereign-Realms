@@ -11,6 +11,8 @@ export function dev(w: World, team: number, k: DevTool, us: Unit[], both = false
   const R = w.realms[team], c = (w.cheat ??= { rich: [false, false], quick: [false, false], eyes: [false, false], hold: [false, false], rush: new Map(), was: [null, null] })
   if (k === 'gold' || k === 'food') R[k] += 1000
   else if (k === 'rich' || k === 'quick' || k === 'eyes' || k === 'hold') {
+    // (a battle begun without the fog has none to lift: it comes down now, over all of it)
+    if (k === 'eyes' && !w.fog) { w.fog = true; for (const E of w.explored) E.fill(0); return }
     c[k][team] = !c[k][team]
     // (with the fog back, what was never seen is dark again)
     if (k === 'eyes') { const E = w.explored[team], was = c.was[team]; if (c.eyes[team]) c.was[team] = E.slice(); else if (was) { E.set(was); c.was[team] = null } }

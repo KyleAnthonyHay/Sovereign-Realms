@@ -93,7 +93,7 @@ export class World {
   readonly difficulty: Difficulty
   readonly mode: Mode
   /** without it both sides see the whole land */
-  readonly fog: boolean
+  fog: boolean
   /** which side has its King David (and may have its Jonathan): one led by the commander has none */
   readonly heroes: [boolean, boolean]
   /** a Test World with players on both sides: it has stables, a lion and a horse for each as well */

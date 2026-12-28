@@ -18,6 +18,7 @@ import { SHAPES, type Shape } from './sim/command.ts'
 import { MOUNT } from './sim/mounts.ts'
 import { clock } from './ui/dom.ts'
 import { Sides } from './sides.ts'
+import { Signs, type Brush } from './signs.ts'
 import { TempleHand } from './templehand.ts'
 import { Sites, type Placing } from './sites.ts'
 import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
@@ -670,7 +671,7 @@ export class Game {
   kept(id: string): Kept | null {
     const w = this.world, l = this.link, e = this.eye, ps = this.mine.filter((u) => u.platoon).map((u) => [u.id, u.platoon] as [number, number])
     if (!(l instanceof Solo) || this.back || w.over >= 0 || w.tick < 100) return null
-    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: ps, forms: [...this.forms], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, about: `Castle level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
+    return { id, age: RULES_AGE, at: Date.now(), setup: this.setup, log: l.log, steps: l.n, sum: sum(w), platoons: ps, forms: [...this.forms], fleets: [...this.fleets], eye: [e.focus.x, -e.focus.z, e.dist, e.yaw], shift: this.view.shift, about: `Temple level ${this.realm.castleLevel}, ${this.mine.filter((u) => u.r.pop).length} troops, ${clock(w.time)}` }
   }
   /** the kept battle has caught up: what only the screen knows is put back */
   private isBack(b: Kept) {
@@ -730,6 +731,7 @@ export class Game {
   readonly temple = new TempleHand(this); raised: { level: number; at: number } | null = null; private struck = -1e9
   /** the DEV panel is up (F10) */
   dev = false
+  readonly signs = new Signs(this)
   private behind = 0; private peeping = false; private drawnByHand = false
   /** where his eyes are and how far back the camera hangs: on foot, in the saddle, in the air, aboard */
   private whose(u: Unit, k: number): Who {
@@ -890,13 +892,15 @@ export class Game {
         g.stroke(); g.setLineDash([]); if (pts.length > 1 && on) { const b = Math.atan2(ly - py, lx - px); g.beginPath(); g.moveTo(lx + Math.cos(b) * 7, ly + Math.sin(b) * 7); g.lineTo(lx + Math.cos(b + 2.5) * 8, ly + Math.sin(b + 2.5) * 8); g.lineTo(lx + Math.cos(b - 2.5) * 8, ly + Math.sin(b - 2.5) * 8); g.fill() }
       }
     }
-    const loop = (cx: number, cy: number, R: number, c: string) => { g.strokeStyle = c; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath(); let on = false; for (let i = 0; i <= 72; i++) { const a = (i / 72) * 6.2832, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true } g.stroke(); g.setLineDash([]) }
+    let low = null as { x: number; y: number } | null
+    const lower = (p: { x: number; y: number }) => { if (!low || p.y > low.y) low = { x: p.x, y: p.y } }
+    const loop = (cx: number, cy: number, R: number, c: string, dash = [9, 7]) => { low = null; g.strokeStyle = c; g.lineWidth = 1.6; g.setLineDash(dash); g.beginPath(); let on = false; for (let i = 0; i <= 72; i++) { const a = (i / 72) * 6.2832, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } lower(p); if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true } g.stroke(); g.setLineDash([]) }
     /** a line at one distance from a building's walls: straight sides, round corners */
-    const walls = (b: Building, R: number, col: string) => {
-      const B = BUILDINGS[b.kind], c = Math.cos(b.yaw), s = Math.sin(b.yaw); g.strokeStyle = col; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath(); let on = false
+    const walls = (b: { kind: BuildingKind; x: number; y: number; yaw: number }, R: number, col: string, dash = [9, 7]) => {
+      const B = BUILDINGS[b.kind], c = Math.cos(b.yaw), s = Math.sin(b.yaw); low = null; g.strokeStyle = col; g.lineWidth = 1.6; g.setLineDash(dash); g.beginPath(); let on = false
       const pts: [number, number][] = []; for (const [x, z, a0] of [[B.w[1], B.d[1], 0], [B.w[0], B.d[1], 1], [B.w[0], B.d[0], 2], [B.w[1], B.d[0], 3]]) for (let i = 0; i <= 12; i++) { const a = (a0 + i / 12) * Math.PI / 2; pts.push([x + Math.cos(a) * R, z + Math.sin(a) * R]) }
       const all: [number, number][] = []; pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 3)); for (let j = 0; j < n; j++) all.push([p[0] + (q[0] - p[0]) * j / n, p[1] + (q[1] - p[1]) * j / n]) }); all.push(all[0])
-      for (const [lx, lz] of all) { const x = b.x + lx * c + lz * s, y = b.y + lx * s - lz * c, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true }
+      for (const [lx, lz] of all) { const x = b.x + lx * c + lz * s, y = b.y + lx * s - lz * c, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } lower(p); if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true }
       g.stroke(); g.setLineDash([])
     }
     /** the points of a patrol, numbered */
@@ -908,9 +912,14 @@ export class Game {
     }
     if (this.draft.length && this.sel.length) route([[this.sel.reduce((n, u) => n + u.x, 0) / this.sel.length, this.sel.reduce((n, u) => n + u.y, 0) / this.sel.length], ...this.draft], true)
     else { const seen = new Set<unknown>(); for (const u of this.sel) { const p = w.command.patrolOf(u); if (p && !seen.has(p)) { seen.add(p); route(p.pts, true, 'rgba(184,140,255,.6)') } } }
-    if (this.placing) { const L = BUILDINGS[this.placing.kind].levels[0]; if (L.range) { const c = Math.cos(this.placing.yaw), s = Math.sin(this.placing.yaw), R = BUILDINGS[this.placing.kind], mx = (R.w[0] + R.w[1]) / 2, mz = (R.d[0] + R.d[1]) / 2; loop(this.placing.x + mx * c + mz * s, this.placing.y + mx * s - mz * c, L.range, 'rgba(240,190,90,.8)') }
+    const bar = (x: number, y: number, wd: number, f: number, c: string, hh = 4) => { g.fillStyle = 'rgba(10,11,8,.78)'; g.fillRect(x - wd / 2 - 1, y - 1, wd + 2, hh + 2); g.fillStyle = c; g.fillRect(x - wd / 2, y, Math.max(0, wd * f), hh) }
+    const B: Brush = { g, P, bar, shade }, pl = this.placing
+    if (pl?.on) {
+      // (a tower's reach goes from its walls, the catapult tower's from its middle)
+      const L = BUILDINGS[pl.kind].levels[0], col = pl.why ? 'rgba(255,77,64,.8)' : 'rgba(240,190,90,.8)'
+      if (L.range) { if (pl.kind === 'cattower') loop(pl.x, pl.y, L.range, col, []); else walls(pl, L.range, col, []); this.signs.reach(B, low, L.range, !pl.why) }
       // near its walls the castle's own workers build
-      const C = this.realm.castle; if (C) walls(C, RULES.zone, 'rgba(255,216,120,.9)') }
+      const C = this.realm.castle; if (C && pl.kind !== 'mine') { walls(C, RULES.zone, `rgba(255,216,120,${pl.zone ? 0.9 : 0.6})`); this.signs.zone(B, low) } }
     const b0 = this.bld
     if (b0 && b0.team === this.team) {
       const L = w.level(b0); if (L.range && b0.done) { if (b0.kind === 'castle') walls(b0, L.range, 'rgba(240,190,90,.55)'); else loop(b0.cx, b0.cy, L.range, 'rgba(240,190,90,.55)'); if (b0.kind === 'cattower') loop(b0.cx, b0.cy, RULES.catMin, 'rgba(240,120,90,.4)') }
@@ -927,7 +936,6 @@ export class Game {
       if (q > 0.8) { g.strokeStyle = 'rgba(240,205,126,.75)'; g.lineWidth = 1.5; g.beginPath(); for (let i = -8; i <= 8; i++) { const l = i % 4 ? 5 : 10; if (!i) continue; g.moveTo(X + i * R * 0.1, Y - l); g.lineTo(X + i * R * 0.1, Y + l); g.moveTo(X - l, Y + i * R * 0.1); g.lineTo(X + l, Y + i * R * 0.1) } g.stroke() }
     }
     // health
-    const bar = (x: number, y: number, wd: number, f: number, c: string, hh = 4) => { g.fillStyle = 'rgba(10,11,8,.78)'; g.fillRect(x - wd / 2 - 1, y - 1, wd + 2, hh + 2); g.fillStyle = c; g.fillRect(x - wd / 2, y, Math.max(0, wd * f), hh) }
     const chosen = this._selSet; chosen.clear(); for (let i = 0; i < this.sel.length; i++) chosen.add(this.sel[i])
     const all = this.set.bars, big = this.eye.span
     if (big < 210) for (const u of w.units) {
@@ -942,14 +950,15 @@ export class Game {
     g.textAlign = 'center'; g.font = '700 12px Roboto'
     for (const b of w.buildings) {
       if (!b.known[this.team]) continue
-      const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 6 || !b.done || (b.team === this.team && (b.up > 0 || b.queue.length > 0))
+      const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 6 || !b.done || (b.team === this.team && (b.mending || b.up > 0 || b.queue.length > 0))
       if (!show || (b.team !== this.team && !w.sight[this.team][w.seeCell(b.cx, b.cy)] && b !== b0)) continue
       const p = P(b.cx, b.cy, b.z + BUILDINGS[b.kind].h + (b.done ? 1.2 : -BUILDINGS[b.kind].h * (1 - b.built) * 0.7 + 2)); if (p.z > 1) continue
       let y = p.y
       if (b.done || w.time - b.hurtAt < 6) { bar(p.x, y, 66, f, b.team !== this.team ? '#e4553c' : f > 0.5 ? '#7fd04e' : '#e9bb3d', 5); y -= 10 }
       if (b.done && b.corners.length && (b === b0 || b === this.hover || w.time - b.hurtAt < 6)) b.corners.forEach((c, i) => { const q = w.cornerAt(b, i), a = P(q.x, q.y, b.z + 9.4); if (a.z < 1) bar(a.x, a.y, 26, c.down ? 0 : c.hp / w.cornerMax(b), c.paid ? '#6fb2ea' : b.team !== this.team ? '#e4553c' : '#7fd04e', 3) })
-      if (!b.done) { bar(p.x, y, 66, b.built, '#f0b440', 5); g.fillStyle = '#f5e2b4'; shade(g, `${Math.floor(b.built * 100)}%`, p.x, y - 5) } else if (b.team === this.team && b.up > 0) { bar(p.x, y, 66, b.up, '#6fb2ea', 5); shade(g, `Level ${b.level + 1}`, p.x, y - 5, '#cfe6fb') } else if (b.team === this.team && b.queue.length) bar(p.x, y, 50, b.train, '#f0b440', 4)
+      if (!b.done) { const [t, c] = this.signs.site(b); bar(p.x, y, 66, b.built, b.team !== this.team ? '#f2664d' : '#f0b440', 5); shade(g, t, p.x, y - 5, c) } else if (b.team === this.team && b.mending && b.hp < w.maxHp(b)) shade(g, 'repairing', p.x, y - 1); else if (b.team === this.team && b.up > 0) { bar(p.x, y, 66, b.up, '#6fb2ea', 5); shade(g, `Level ${b.level + 1}`, p.x, y - 5, '#cfe6fb') } else if (b.team === this.team && b.queue.length) bar(p.x, y, 50, b.train, '#f0b440', 4)
     }
+    if (big < 330) this.signs.paint(B)
     // ships: the hull, who is aboard, the course
     for (const s of w.ships) {
       const own = s.team === this.team, on = this.ships.includes(s)
