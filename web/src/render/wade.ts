@@ -31,7 +31,7 @@ export class Wade {
       f.wet = true
       // the water itself answers, while it is looked at from near by: a push before the legs, a trail of foam behind
       if (d < 75 && rip.near(x, -y)) {
-        if (v > 0.45) { const c = u.vx / v, s = -u.vy / v, side = Math.sin(now * 9 + u.id) * 0.13; rip.stir(x + c * 0.25 - s * side, -y + s * 0.25 + c * side, 0.3 * big, 0.26 * big, c, s, Math.min(2.4, v) * 0.55 * dt * size, 2.6 * dt * size); rip.disc(x - c * 0.35, -y - s * 0.35, 0.34 * big, -0.5 * dt * v * 0.4, 1.5 * dt) }
+        if (v > 0.45) { const c = u.vx / v, s = -u.vy / v, side = Math.sin(now * 9 + u.id) * 0.13; rip.stir(x + c * 0.25 - s * side, -y + s * 0.25 + c * side, 0.3 * big, 0.26 * big, c, s, Math.min(2.4, v) * 0.55 * dt * size, 2.6 * dt * size); rip.disc(x - c * 0.35, -y - s * 0.35, 0.34 * big, -0.5 * dt * v * 0.4, 0.95 * dt) }
         // (one who stands in a current parts it)
         else if (lv > 0.13 && d < 30) rip.disc(x, -y, 0.34 * big, 0.25 * dt * Math.sin(now * 7 + u.id), 0.7 * dt)
       }

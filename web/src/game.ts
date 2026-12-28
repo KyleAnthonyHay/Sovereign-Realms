@@ -4,7 +4,7 @@ import type { Assets } from './core/assets.ts'
 import type { Sound } from './core/audio.ts'
 import { ME } from './core/me.ts'
 import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
-import { SHIPS, type ShipKind } from './core/ships.ts'
+import type { ShipKind } from './core/ships.ts'
 import { Eye, type Who } from './input/camera.ts'
 import { HIP } from './render/troops.ts'
 import { Marks } from './render/marks.ts'
@@ -16,6 +16,7 @@ import { Commander } from './sim/ai.ts'
 import type { Harbour, Ship } from './sim/fleet.ts'
 import { SHAPES, type Shape } from './sim/command.ts'
 import { MOUNT } from './sim/mounts.ts'
+import { Helm } from './helm.ts'
 import { clock } from './ui/dom.ts'
 import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
 
@@ -45,6 +46,7 @@ export class Game {
   /** ships are never chosen together with troops */
   ships: Ship[] = []
   port: Harbour | null = null
+  readonly helm = new Helm(this)
   fleets = new Map<number, number>()         // ship -> its number, 1..6
   sure = 0                                  // K was pressed once: until when the second counts
   mineAt = -1                       // a mine nobody holds, chosen
@@ -221,18 +223,11 @@ export class Game {
   mend(s: Ship) { if (this.try(this.world.fleet.canMend(s))) { this.do({ c: 'mend', s: s.id }); this.sound.play('click', 0.6) } }
   /** K, twice: the chosen are let go for good */
   dismiss() {
-    const w = this.world, ships = this.ships, us = this.sel.filter((u) => u.kind !== 'king')
-    if (!ships.length && !us.length) return
-    if (ships.some((s) => w.fleet.aboard(s).some((u) => u.kind === 'king'))) { this.try('King David is aboard: put him ashore first'); return }
-    if (performance.now() > this.sure) {
-      this.sure = performance.now() + 4000
-      const lost = ships.reduce((n, s) => n + w.fleet.aboard(s).length, 0)
-      this.note(ships.length ? (lost ? `Warning: you have troops on ${ships.length === 1 ? 'this boat' : 'these boats'}. They will also be lost (${lost} ${lost === 1 ? 'troop' : 'troops'}). K again: dismiss` : `K again: ${ships.length === 1 ? 'the ship sinks where it lies' : 'the ships sink where they lie'}. No refund`) : `K again: dismiss ${us.length} ${us.length === 1 ? 'troop' : 'troops'}. No refund`, 18, true)
-      this.sound.play('click', 0.5); return
-    }
-    this.sure = 0
-    if (ships.length) for (const s of ships) this.do({ c: 'scuttle', s: s.id }); else this.do({ c: 'dismiss', u: ids(us) })
-    this.sound.play('click', 0.5)
+    const us = this.sel.filter((u) => u.kind !== 'king')
+    if (this.ships.length) { this.helm.dismiss(this.ships); return }
+    if (!us.length) return
+    if (performance.now() > this.sure) { this.sure = performance.now() + 4000; this.note(`K again: dismiss ${us.length} ${us.length === 1 ? 'troop' : 'troops'}. No refund`, 18, true); this.sound.play('click', 0.5); return }
+    this.sure = 0; this.do({ c: 'dismiss', u: ids(us) }); this.sound.play('click', 0.5)
   }
   stop() { if (this.ships.length) { this.do({ c: 'halt', s: ids(this.ships) }); this.sound.play('click', 0.5); return } if (this.sel.length) this.do({ c: 'stop', u: ids(this.sel) }); this.sound.play('click', 0.5) }
   startPlacing(kind: BuildingKind) { if (this.hero) return; this.mode = null; this.placing = { kind, yaw: this.placing?.yaw ?? 0, x: 0, y: 0, z: 0, why: null, again: false }; this.aim() }
@@ -254,7 +249,8 @@ export class Game {
     const hit = this.under(e.x, e.y)
     if (this.ships.length) {
       const guns = this.ships.filter((s) => s.kind === 'galleon')
-      if (hit && hit.team !== this.team) { if (!guns.length) { this.try('Only a Galleon has guns'); return } this.do({ c: 'broadside', s: ids(guns), id: hit.id }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
+      // (no guns among them: they sail there)
+      if (hit && hit.team !== this.team && guns.length) { this.do({ c: 'broadside', s: ids(guns), id: hit.id }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
       if (g) this.sail(g.x, g.y, !!o.add)
       return
     }
@@ -292,9 +288,9 @@ export class Game {
       this.do({ c: 'mount', u: ids(us), id: hit.id }); tell(hit.x, hit.y, [0.95, 0.8, 0.35]); return
     }
     if (hit && 'plan' in hit) {
-      const men = hit.team === this.team ? us : us.filter((u) => !u.r.ranged && !u.r.siege && u.kind !== 'builder' && u.kind !== 'spy'), p = hit.planks[0] ?? hit
-      if (hit.team === this.team) { if (!hit.landed) { this.try('The ship must be landed first: its gangplank is not out'); return } this.do({ c: 'board', u: ids(men), s: hit.id }) } else {
-        // (blades storm her by the gangplank; the rest shoot, and all of them do while she is afloat)
+      const foes = hit.team === this.team && w.fleet.raiders(hit), men = hit.team === this.team && !foes ? us : us.filter((u) => !u.r.siege && !u.r.mount), p = hit.planks[0] ?? hit
+      if (hit.team === this.team) { if (!hit.landed) { this.try('The ship must be landed first: its gangplank is not out'); return } this.do({ c: foes ? 'storm' : 'board', u: ids(men), s: hit.id }) } else {
+        // (all but engines and mounts storm her by the gangplank; they shoot, all of them, while she is afloat)
         const rest = hit.landed ? us.filter((u) => !men.includes(u)) : us
         if (hit.landed && men.length) this.do({ c: 'storm', u: ids(men), s: hit.id })
         if (rest.length) this.do({ c: 'attack', u: ids(rest), id: hit.id, ...q })
@@ -328,17 +324,19 @@ export class Game {
     const w = this.world, W = innerWidth, H = innerHeight, cp = this.eye.cam.position
     let best: Unit | null = null, bd = 1e9
     for (const u of w.units) {
-      if (u.dead || u.under || (this.hero && u === this.view.self) || (u.team !== this.team && !w.sees(this.team, u))) continue
+      if (u.dead || u.under || u.rider || (this.hero && u === this.view.self) || (u.team !== this.team && !w.sees(this.team, u))) continue
       const p = this.eye.project(u.x, u.y, u.z + u.jump + (u.on ? 1.9 : u.r.siege ? 1.2 : 0.9), W, H, this.v)
       if (p.z > 1) continue
       const dist = Math.hypot(u.x - cp.x, u.z - cp.y, -u.y - cp.z)
       const s = (H * (u.r.siege ? 1.9 : 0.95)) / Math.max(0.1, dist), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
       if (d < 1 && d < bd) { bd = d; best = u }
     }
-    if (best) return best
-    // the walls: a ray through each building's own box
     const [nx, ny] = this.ndc(x, y)
     this._ray.setFromCamera(this._ndc2.set(nx, ny), this.eye.cam)
+    // (one's own men on a deck leave the ship to be chosen; a foe there is taken by a ray through his body)
+    const man = this.helm.man(this._ray.ray.origin, this._ray.ray.direction, best ? Math.hypot(best.x - cp.x, best.z - cp.y, -best.y - cp.z) : 1e9)
+    if (man ?? best) return man ?? best
+    // the walls: a ray through each building's own box
     const o = this._ray.ray.origin, d = this._ray.ray.direction, box = this._box, hit = this._hit, lray = this._lray
     const g = this.ground(x, y), gd = g ? Math.hypot(g.x - o.x, g.z - o.y, -g.y - o.z) + 1.5 : 1e9
     let found: Building | Ship | null = null, fd = 1e9
@@ -367,8 +365,8 @@ export class Game {
   }
   /** a harbour's quay under the pointer */
   portUnder(x: number, y: number): Harbour | null {
-    const g = this.ground(x, y)
-    return g ? this.world.fleet.harbours.find((h) => Math.hypot(h.x - g.x, h.y - g.y) < 9 && (h.team === this.team || this.world.explored[this.team][this.world.seeCell(h.x, h.y)])) ?? null : null
+    this._ray.setFromCamera(this._ndc2.set(...this.ndc(x, y)), this.eye.cam)
+    return this.helm.port(this._ray.ray.origin, this._ray.ray.direction, this.ground(x, y))
   }
   mineUnder(x: number, y: number) {
     const g = this.ground(x, y)
@@ -399,7 +397,7 @@ export class Game {
       if (this.mode) {
         const g = this.ground(e.clientX, e.clientY)
         if (this.mode === 'guard') { const t = this.under(e.clientX, e.clientY); if (t && t.team === this.team && !('plan' in t)) { const p = spotOf(t); this.guard(this.sel.filter((u) => u.kind !== 'builder' && !u.r.mount), t.id, p.x, p.y); this.mode = null } else this.try('Guard: click one of your buildings or units'); return }
-        if (this.mode === 'unload') { const s = this.ships[0]; if (g && s) { this.do({ c: 'unload', s: s.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45) } this.mode = null; return }
+        if (this.mode === 'unload') { const s = this.ships[0]; if (!s || (g && this.helm.unload(s, g))) this.mode = null; return }
         if (g && this.mode === 'patrol' && this.ships.length) { this.do({ c: 'cruise', s: ids(this.ships), x: r2(g.x), y: r2(g.y), ...(e.shiftKey || this.legs++ ? { q: 1 as const } : {}) }); this.ping(g.x, g.y, [0.72, 0.5, 1]); this.sound.play('order', 0.45); return }
         if (this.mode === 'patrol') { if (g && this.draft.length < 20) { this.draft.push([r2(g.x), r2(g.y)]); this.ping(g.x, g.y, [0.72, 0.5, 1]); this.sound.play('click', 0.4) } return }
         this.act({ x: e.clientX, y: e.clientY }, this.mode === 'attack', { add: e.shiftKey })
@@ -501,6 +499,7 @@ export class Game {
   key(e: KeyboardEvent) {
     if (this.paused || (e.target as HTMLElement)?.tagName === 'INPUT') return
     const c = e.code
+    if (this.helm.ask.length) { e.preventDefault(); if (!e.repeat && (c === 'Escape' || c === 'Enter' || c === 'NumpadEnter')) this.helm.answer(c !== 'Escape'); return }
     if (['Tab', 'Space', 'F1', 'F6', 'F10', 'AltLeft'].includes(c) || ((e.ctrlKey || e.altKey) && /Digit|KeyA/.test(c))) e.preventDefault()
     if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode) { this.mode = null; this.draft = [] } else if (this.cmd) this.cmd = false; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (!this.hero && (this.sel.length || this.bld || this.mineAt >= 0 || this.ships.length || this.port)) this.chooseBuilding(null); else this.onPause(); return }
     if (e.repeat) return
@@ -593,6 +592,9 @@ export class Game {
         if (this.lastClick.kind === `#${hit.id}` && now - this.lastClick.t < 380) { this.play(hit); return }
         this.lastClick = { t: now, kind: `#${hit.id}` }
         this.choose([hit], add); this.sound.play('click', 0.35)
+      } else if (hit && 'plan' in hit && hit.team === this.team && !hit.dead) {
+        if (add && this.ships.includes(hit)) this.ships = this.ships.filter((s) => s !== hit); else this.chooseShips([hit], add)
+        this.sound.play('click', 0.35)
       } else if (!add) this.choose([])
       return
     }
@@ -603,6 +605,8 @@ export class Game {
     const { hit, g, mine } = this.crossed()
     if (!this.cmd && hit && 'r' in hit && hit.r.mount && this.mountNear(k) === hit) { this.do({ c: 'ride', id: k.id, s: 0 }); return }
     if (!k.r.hero) { this.try('Only King David and Jonathan command troops'); return }
+    // (a ship of his is chosen: she fires or sails there, as at a right click from above)
+    if (this.cmd && this.ships.length && !this.sel.some((u) => u !== k)) { this.act({ x: innerWidth / 2, y: innerHeight / 2 }, false, { add }); return }
     const us = this.sel.filter((u) => u !== k), men = us.length ? us : k.platoon ? this.mine.filter((u) => u !== k && u.platoon === k.platoon) : []
     if (!men.length) { if (this.cmd) this.try('Select troops first: 1-6, or click one'); return }
     this.send(men, hit, g, mine, { add, spot: this.cmd && e.ctrlKey, walk: e.altKey })
@@ -705,6 +709,7 @@ export class Game {
     this.view.hand.sheathed = this.sheathed; this.view.troops.own = this.hero ? this.led : -1; this.view.troops.ownDrawn = !this.sheathed
     const glass = king?.kind === 'spy' && this.keys.has('hit') && !this.cmd; this.eye.glass += Math.sign(+!!glass - this.eye.glass) * Math.min(Math.abs(+!!glass - this.eye.glass), dt * 4.5)
     if (this.hero && this.eye.glass > 0.5 && !this.first) { this.first = this.peeping = true; this.eye.through(true) } else if (this.peeping && this.eye.glass < 0.5) { this.peeping = false; if (this.first) { this.first = false; this.eye.through(false) } }
+    this.helm.frame(k, this.paused ? 0 : dt, king)
     this.eye.update(dt, innerWidth / innerHeight, king ? this.whose(king, k) : null)
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
@@ -751,7 +756,8 @@ export class Game {
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
         case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
-        case 'arrowWood': if (see(e.x, e.y)) { S.at('arrowWood', e.x, e.y, 0.35); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
+        case 'splash': if (see(e.x, e.y)) { S.at('arrowGround', e.x, e.y, 0.3); fx.splash(e.x, e.z, -e.y, 0.5) } break
+        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at('arrowWood', e.x, e.y, 0.35); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
         case 'catapult': S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5); break
         case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.95); S.at('catapult', e.x, e.y, 0.6); fx.boom(e.x, e.z, -e.y); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
         case 'death': if (see(e.x, e.y)) { S.at('death', e.x, e.y, 0.55); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
@@ -771,7 +777,7 @@ export class Game {
         case 'note': if (e.team === this.team) { this.note(e.text, e.bad ? 31 : 26, e.bad); S.play(e.bad ? 'error' : 'click', 0.4) } break
         case 'cannon': S.at('cannon', e.x, e.y, 0.9, 0.95); if (see(e.x, e.y)) fx.cannon(e.x, e.z, -e.y, e.yaw!); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 22) this.eye.shake = Math.max(this.eye.shake, this.hero ? 0.5 : 0.16); break
         case 'ball': if (see(e.x, e.y)) { if (e.kind === 'water') { fx.splash(e.x, e.z, -e.y); S.at('arrowGround', e.x, e.y, 0.5) } else { S.at('hitBuilding', e.x, e.y, 0.8); fx.chips(e.x, e.z + 0.4, -e.y, e.kind === 'wood' ? 14 : 10, e.kind === 'wood' ? [0.5, 0.36, 0.22] : [0.46, 0.38, 0.27], 4.2, 0.17); fx.dust(e.x, e.z + 0.3, -e.y, 5, 1.2) } } break
-        case 'sunk': if (see(e.x, e.y) || e.team === this.team) { S.at('collapse', e.x, e.y, 1, 0.8); fx.collapse(e.x, 1.5, -e.y, 7); for (let i = 0; i < 5; i++) fx.splash(e.x + (Math.random() - 0.5) * 14, 0, -e.y + (Math.random() - 0.5) * 14, 1.5) } if (e.team !== this.team && see(e.x, e.y)) this.note('Enemy ship sunk', 16, false, { x: e.x, y: e.y }); break
+        case 'sunk': if (see(e.x, e.y) || e.team === this.team) { S.at('collapse', e.x, e.y, 1, 0.8); fx.chips(e.x, 2, -e.y, 26, [0.42, 0.29, 0.17], 5, 0.2) } if (e.team !== this.team && see(e.x, e.y)) this.note('Enemy ship sunk', 16, false, { x: e.x, y: e.y }); break
         case 'docked': if (e.team === this.team) S.at('place', e.x, e.y, 0.5); break
         case 'launched': if (e.team === this.team) { S.play('built', 0.7); this.lastAlert = { x: e.x, y: e.y } } fx.splash(e.x, 0, -e.y, 1.6); break
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break
@@ -844,7 +850,7 @@ export class Game {
     for (const s of w.ships) { if (s.dead) continue; const own = s.team === this.team, on = this.ships.includes(s); if (on || this.hover === s) M.ring(s.x, s.y, 0.15, s.plan.stemX + 1.5, own ? (this.fleets.get(s.id) && on ? hex(GROUPS[this.fleets.get(s.id)!]) : [0.5, 0.95, 0.42]) : [1, 0.35, 0.25], on ? 0.55 : 0.35, 0, 0.018); if (on && s.mark) { const t = w.mark(s.mark); if (t) { const p = 'level' in t ? { x: t.cx, y: t.cy, z: t.z, r: 5 } : 'plan' in t ? { x: t.x, y: t.y, z: 0.15, r: 9 } : { x: t.x, y: t.y, z: t.z, r: 1.2 }; M.ring(p.x, p.y, p.z, p.r, [1, 0.3, 0.2], 0.8, 1, 0.09) } } }
     // the gangplanks' feet, while troops are chosen: that is where they go aboard
     if (this.sel.length) for (const s of w.ships) if (s.landed && (s.team === this.team || this.hover === s)) for (const p of s.planks) M.ring(p.x, p.y, p.z, 1.2, s.team === this.team ? [0.55, 0.8, 1] : [1, 0.35, 0.25], this.hover === s ? 0.95 : 0.45, 1, 0.16)
-    for (const h of w.fleet.harbours) if (h === this.port || h === this.hoverPort) M.ring(h.x, h.y, w.map.stand(h.x, h.y), 5.5, h.team === this.team ? [1, 0.8, 0.3] : [1, 0.35, 0.25], h === this.port ? 0.95 : 0.55, 1, 0.07)
+    for (const h of w.fleet.harbours) if (!h.hut && (h === this.port || h === this.hoverPort)) M.ring(h.x, h.y, w.map.stand(h.x, h.y), 5.5, h.team === this.team ? [1, 0.8, 0.3] : [1, 0.35, 0.25], h === this.port ? 0.95 : 0.55, 1, 0.07)
     M.done()
   }
 
@@ -933,7 +939,7 @@ export class Game {
       const p = P(s.px + (s.x - s.px) * k, s.py + (s.y - s.py) * k, s.plan.railZ + 4.2), px = p.x, py = p.y, f = s.hp / s.plan.hp
       if (p.z < 1 && px > -80 && px < W + 80) {
         if (f < 1 || on || w.time - s.hurtAt < 6) bar(px, py - 24, 88, f, !own ? '#e4553c' : f > 0.55 ? '#7fd04e' : f > 0.28 ? '#e9bb3d' : '#e77a35', 6)
-        if (own && big < 330) { const men = w.fleet.aboard(s).filter((u) => u.team === s.team), h = s.kind === 'scout' ? 0 : men.filter((u) => u.r.hero).length; if (men.length || on) { g.font = '700 14px Roboto'; shade(g, `${men.length - h} / ${s.plan.cap}${h ? `  +  ${h}` : ''}`, px, py, '#ffd97c') } }
+        if (own && big < 330) { const men = w.fleet.aboard(s).filter((u) => u.team === s.team), h = s.kind === 'scout' ? 0 : men.filter((u) => u.r.hero).length; if (men.length || on || s.seats.some((id) => id)) { g.font = '700 14px Roboto'; shade(g, `${men.length - h} / ${s.plan.cap}${h ? `  +  ${h}` : ''}`, px, py, '#ffd97c') } }
         if (own && s.mend > 0) { g.font = '700 12px Roboto'; shade(g, w.time - s.hurtAt < 6 ? 'Under fire: waits' : 'Repairing...', px, py - 30, '#f0c060') }
       }
       if (!on || !own) continue
@@ -944,13 +950,7 @@ export class Game {
       for (const q of pts) { const a = P(q.x, q.y, 0.25); if (a.z > 1) { on1 = false; continue } if (on1) g.lineTo(a.x, a.y); else g.moveTo(a.x, a.y); on1 = true; ends.push([a.x, a.y]) }
       g.stroke(); g.setLineDash([]); for (const [x, y] of ends.slice(s.patrol ? 0 : 1)) g.fillRect(x - 3, y - 3, 6, 6)
     }
-    for (const h of w.fleet.harbours) {
-      if (h.team !== this.team || !(h.queue.length || h === this.port || h === this.hoverPort)) continue
-      const p = P(h.x, h.y, w.map.stand(h.x, h.y) + 7); if (p.z > 1) continue
-      g.font = '700 13px Roboto'
-      if (!h.queue.length) { shade(g, 'Harbour', p.x, p.y, '#ffd97c'); continue }
-      bar(p.x, p.y, 88, h.built, '#f0b440', 6); shade(g, h.built >= 1 ? `${SHIPS[h.queue[0]].name}: waits for a berth` : `${SHIPS[h.queue[0]].name} ${Math.floor(h.built * 100)}%${h.queue.length > 1 ? `  +${h.queue.length - 1} queued` : ''}`, p.x, p.y - 6)
-    }
+    this.helm.paint(g, P, shade, bar)
     // what the harvest brought
     for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt / 1.5; if (q.t >= 1) { this.pops.splice(i, 1); continue } if (big > 170) continue; const p = P(q.x, q.y, q.z + q.t * 3); if (p.z < 1) { g.globalAlpha = 1 - q.t * q.t; g.font = '700 15px Roboto'; shade(g, q.text, p.x, p.y, q.gold ? '#ffd15c' : '#f3e39a'); g.globalAlpha = 1 } }
     if (this.box && Math.hypot(this.mouse.x - this.box.x, this.mouse.y - this.box.y) > 6) { const x = Math.min(this.box.x, this.mouse.x), y = Math.min(this.box.y, this.mouse.y), a = Math.abs(this.box.x - this.mouse.x), b = Math.abs(this.box.y - this.mouse.y); g.fillStyle = 'rgba(140,235,120,.1)'; g.fillRect(x, y, a, b); g.strokeStyle = 'rgba(160,240,140,.9)'; g.lineWidth = 1.5; g.strokeRect(x + 0.5, y + 0.5, a, b) }

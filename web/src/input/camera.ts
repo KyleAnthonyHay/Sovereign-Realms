@@ -40,6 +40,8 @@ export class Eye {
   get span() { return this.hero ? 70 : this.dist * 1.12 }
 
   blocked?: (x: number, y: number, z: number, tight?: boolean) => boolean
+  /** what turns or shortens the arm behind him for a ship's masts and castles (src/input/deckcam.ts) */
+  bend?: { keep(px: number, py: number, pz: number, eye: THREE.Vector3, dt: number): boolean; way: { x: number; y: number; z: number } }
   /** so near his head that he must not be drawn */
   get close() { return this.hero && (this.first || this.blend < 1 ? this.cam.position.distanceTo(this.eyes) < 1.15 : this.hd < 1.15) }
   /** the view is his own: what he holds is shown */
@@ -86,7 +88,9 @@ export class Eye {
       const x = px - cy * cp * this.hd, y = py - sy * cp * this.hd, z = pz + sp * this.hd
       const centre = 1 - Math.min(1, this.hd / 1.15)
       p.set(x - sy * .62 * centre, z, -y - cy * .62 * centre)
-      m.lookAt(p, aim.set(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp)), upw)
+      aim.set(px + cy * 20 * cp, pz - sp * 20, -(py + sy * 20 * cp))
+      if (this.bend?.keep(px, py, pz, p, dt)) { const w = this.bend.way; aim.set(px - w.x * 20, pz - w.z * 20, -(py - w.y * 20)) }
+      m.lookAt(p, aim, upw)
       q.setFromRotationMatrix(m)
       this.focus.set(who.x + cy * 18, who.z, -(who.y + sy * 18)); this.x = this.tx = who.x; this.y = this.ty = who.y; this.yaw = this.tyaw = this.hyaw - Math.PI / 2
     } else {

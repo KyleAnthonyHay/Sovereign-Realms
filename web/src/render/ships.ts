@@ -58,6 +58,8 @@ export class ShipsView {
   }
   fresh() { this.poses.clear(); this.wrecks.fresh() }
 
+  /** how high she rides just now */
+  heave(s: Ship) { return this.poses.get(s.id)?.heave ?? 0 }
   /** how the deck under a rider's feet stands off its still place, in metres up */
   lift(world: World, u: Unit) {
     const r = u.rider, p = r && this.poses.get(r.ship), s = r && world.ship(r.ship)

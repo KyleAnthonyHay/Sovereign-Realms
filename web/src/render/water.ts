@@ -43,8 +43,8 @@ void main(){
   vec3 L = uSunCol * .33 * (.35 + .65 * s) + uSky * .42;
   c = mix(c * L * 1.5 * (1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8)), vec3(.9, .97, 1.) * (uSunCol * .34 * (.4 + .6 * s) + uSky * .5), foam);
   c = mix(c, uHaze * 1.05, fr * .7);
-  float gl = pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5) * 1.1 - r.x * 2., 1., (w - .5) * 1.1 - r.y * 2.))), v), 0.), 90.);
-  c += uSunCol * gl * .5 * s * (.3 + .7 * near);
+  float gl = pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5) * 1.1 - r.x * 2., 1., (w - .5) * 1.1 - r.y * 2.))), v), 0.), 130.);
+  c += uSunCol * gl * s * mix(.10, .42, smoothstep(170., 40., far));
   a = max(max(a, foam), max(fr * .7, min(1., gl * s)));
   gl_FragColor = vec4(finish(c, wP).rgb, a);
 }`

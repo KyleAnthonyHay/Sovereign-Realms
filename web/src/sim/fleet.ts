@@ -235,7 +235,11 @@ export class Fleet {
     if (s.sailing && !s.dock && !s.out) this.finish(s)
   }
   /** a berth within reach of where she lies (read only: the button over it asks too) */
-  berthNear(s: Ship) { return s.dead || s.landed || s.dock || s.out ? null : this.findBerth(s, DOCK_RANGE, s.x, s.y) }
+  berthNear(s: Ship) {
+    const b = s.dead || s.landed || s.dock || s.out ? null : this.findBerth(s, DOCK_RANGE, s.x, s.y); if (!b) return null
+    const p = this.gangplanks(s.plan, b.x, b.y, b.yaw)[0]
+    return { ...b, land: { x: p?.x ?? b.x, y: p?.y ?? b.y, z: p?.z ?? 1 } }
+  }
   /** straight into the berth in reach */
   dock(s: Ship): boolean {
     const b = this.berthNear(s)
@@ -614,7 +618,7 @@ export class Fleet {
     if (out) this.say(s.team, `The ship is full: ${out} stay${out === 1 ? 's' : ''} ashore`, true)
   }
   /** are there foes of the ship's side on her deck, or on their way up */
-  private raiders(s: Ship) { return this.w.units.some((u) => !u.dead && u.team !== s.team && u.rider?.ship === s.id) }
+  raiders(s: Ship) { return this.w.units.some((u) => !u.dead && u.team !== s.team && u.rider?.ship === s.id) }
   /** places left for one more boarder or one more of her side come to throw them out: her soldiers, those on their way and every hand of either side count */
   room(s: Ship) {
     let n = this.soldiers(s)

@@ -613,14 +613,14 @@ export class World {
       if (s.kind === 'arrow' && this.ships.length) {
         // an arrow that meets a foe's hull on its way stops there, whoever it was meant for
         const h = hullOnPath(this, s, t0, Math.min(1, s.t / s.T))
-        if (h) { this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop(); this.fleet.hurt(h.ship, s.dmg, s.team); this.emit({ e: 'arrowWood', x: s.x0 + (s.x1 - s.x0) * h.t, y: s.y0 + (s.y1 - s.y0) * h.t, z: s.z0 + (s.z1 - s.z0) * h.t + 4 * s.arc * h.t * (1 - h.t) }); continue }
+        if (h) { this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop(); this.fleet.hurt(h.ship, s.dmg, s.team); this.emit({ e: 'arrowWood', kind: 'hull', x: s.x0 + (s.x1 - s.x0) * h.t, y: s.y0 + (s.y1 - s.y0) * h.t, z: s.z0 + (s.z1 - s.z0) * h.t + 4 * s.arc * h.t * (1 - h.t) }); continue }
       }
       if (s.t < s.T) continue
       this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop()
       if (s.kind === 'ball') { this.fleet.land1(s.team, s.x1, s.y1, s.z1, s.from); continue }
       if (s.kind === 'arrow') {
         const boat = s.building ? this.ship(s.target) : null
-        if (boat) { if (this.fleet.dist(boat, s.x1, s.y1) < 2.5) { this.fleet.hurt(boat, s.dmg, s.team); this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1 }) } continue }
+        if (boat) { if (this.fleet.dist(boat, s.x1, s.y1) < 2.5) { this.fleet.hurt(boat, s.dmg, s.team); this.emit({ e: 'arrowWood', kind: 'hull', x: s.x1, y: s.y1, z: s.z1 }) } continue }
         const u = s.building ? this.building(s.target) : this.unit(s.target)
         if (u && 'level' in u) { if (s.corner !== undefined && u.kind === 'castle' && this.cornerUp(u, s.corner)) { this.hurtCorner(u, s.corner, s.dmg * s.vsB); this.touched(u, s.from) } else if (s.corner !== undefined && u.guards.length) { const g = u.guards[u.guards.length - 1]; g.hp -= s.dmg; if (g.hp <= 0) u.guards.pop(); this.touched(u, s.from) } else this.hurtBuilding(u, s.dmg * s.vsB, s.team, s.from); this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1 }) }
         else if (u && hyp((u as Unit).x - s.x1, (u as Unit).y - s.y1) < 2.2) { const t = u as Unit; this.hurt(t, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x: t.x, y: t.y, z: t.z + 1 }) }

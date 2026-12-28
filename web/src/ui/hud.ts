@@ -4,10 +4,11 @@ import { GROUPS } from '../game.ts'
 import { SHAPES } from '../sim/command.ts'
 import { MOUNT } from '../sim/mounts.ts'
 import { BUILDABLE, BUILDINGS, RULES, SINGLE, TROOPS, farmLimit, type BuildingKind, type UnitKind } from '../core/rules.ts'
-import { FLEET, SHIPS, SHIP_KINDS } from '../core/ships.ts'
+import { FLEET } from '../core/ships.ts'
 import type { Harbour, Ship } from '../sim/fleet.ts'
 import type { Building, Unit } from '../sim/world.ts'
 import { DevPanel } from './dev.ts'
+import { ShipUi, harbourKey, harbourPanel } from './shipui.ts'
 import { I, clock, h, icon, portrait, set } from './dom.ts'
 
 const GROUP_TABS = ['Economy', 'Military', 'Defence'] as const
@@ -34,7 +35,7 @@ export class Hud {
   private tab: HTMLElement; private build = h('div.build.panel'); private sel = h('div.sel.panel'); private groups = h('div.groups.panel')
   private hero = h('div.heroc.panel'); private heroHelp = h('div.heroh.panel'); private cross = h('div.cross')
   private fps = h('div.fps'); private corner: HTMLElement; private wait = h('div.hint.panel', { style: 'top:120px;bottom:auto' }, 'Waiting for the other players')
-  private dev: DevPanel | null = null
+  private dev: DevPanel | null = null; private ships: ShipUi
   private group: (typeof GROUP_TABS)[number] = 'Economy'
   private keys = { sel: '', build: '', groups: '', alerts: '' }
   private live: (() => void)[] = []
@@ -59,6 +60,7 @@ export class Hud {
     this.tab = h('button.tab.panel', { onclick: () => { g.buildOpen = !g.buildOpen; g.sound.play('click', 0.4) } }, h('kbd', null, 'B'), icon(I.hammer, 48), 'Build')
     this.root.append(this.bar, this.corner, this.alerts, this.hint, this.wait, map, this.tab, this.build, this.sel, this.groups, this.hero, this.heroHelp, this.cross, this.tip, this.fps); this.dev = g.link.online ? null : new DevPanel(g); if (this.dev) { this.root.append(this.dev.root); show(this.dev.root, false) }
     for (const e of this.root.children) if (!['alerts', 'hint', 'tip', 'fps', 'cross', 'heroh'].some((c) => e.classList.contains(c))) (e as HTMLElement).style.pointerEvents = 'auto'
+    this.ships = new ShipUi(g); this.root.append(this.ships.root)
     g.onBuildKey = (n) => { const k = BUILDABLE.filter((b) => BUILDINGS[b].group === this.group)[n - 1]; if (k) this.pick(k) }
   }
   private pick(k: BuildingKind) { const why = this.locked(k); if (this.g.try(why)) { this.g.buildOpen = false; this.g.startPlacing(k); this.g.sound.play('click', 0.6) } }
@@ -80,6 +82,7 @@ export class Hud {
     if (port && !g.placing) { set(this.tip, port.team === g.team ? 'Harbour. Click: build or repair ships' : 'Enemy Harbour. The enemy builds and mends its ships here'); this.place(this.tip) }
     if (aboard) { set(this.tip, ship.landed ? `Right-click: go aboard (${ship.plan.cap - g.world.fleet.soldiers(ship)} places left)` : 'Its gangplank is not out: land it first'); this.place(this.tip) }
     if (m >= 0) { const L = BUILDINGS.mine.levels[0]; set(this.tip, `Free gold mine: a Builder can claim it for ${L.gold} gold`); this.place(this.tip) } else if (g.placing?.why) { show(this.tip, true); set(this.tip, g.placing.why); this.place(this.tip) }
+    this.ships.frame(now)
     if (now - this.at < 90) return
     this.at = now
     this.topbar(); this.news(now); this.hints(); this.builds(); this.chosen(); this.platoons(); this.heroes()
@@ -141,7 +144,7 @@ export class Hud {
     show(this.sel, on)
     if (!on) { this.keys.sel = ''; return }
     let key: string
-    if (us.length) { const c = new Map<UnitKind, number>(); for (const u of us) c.set(u.kind, (c.get(u.kind) ?? 0) + 1); key = 'u' + [...c].join() + us[0].stance + g.mode + g.shape() + g.together + (g.draft.length > 0) + (g.sure > performance.now()) + (us.length === 1 ? us[0].id : '') + us.some((u) => u.on) + this.doing(us) } else if (ss.length) { const s = ss[0], w1 = ss.length === 1; key = 's' + ss.map((x) => x.id).join() + g.mode + (g.sure > performance.now()) + (w1 ? `${s.team}|${s.landed}|${w.fleet.aboard(s).map((u) => u.kind).sort().join()}|${s.team === g.team && w.fleet.canMend(s)}` : '') } else if (q) key = 'h' + q.team + (q.team === g.team ? q.queue.join() + SHIP_KINDS.map((k) => w.fleet.canBuy(g.team, k)).join() + this.moored(q).map((s) => s.id + (w.fleet.canMend(s) ?? '') + (w.time - s.hurtAt < FLEET.calm)).join() : '') ; else if (b) key = `b${b.id}|${b.level}|${b.done}|${b.up > 0}|${b.queue.join()}|${b.team === g.team ? (BUILDINGS[b.kind].trains ?? []).map((k) => w.canTrain(b, k)).join() + w.canUpgrade(b) + (b.aim ? 'aim' : '') + b.feed + '|' + b.corners.map((c) => (c.paid ? 'p' : c.hp < w.cornerMax(b) - 0.5 ? 'h' : '')).join() + (w.cornerCost(b) > g.realm.gold) + (b.kind === 'castle' ? `${w.mounts.whyNot(g.team)}${w.mounts.altar[g.team].wait > 0}${!!g.lion}` : '') : ''}` ; else key = 'm' + m + g.realm.gold
+    if (us.length) { const c = new Map<UnitKind, number>(); for (const u of us) c.set(u.kind, (c.get(u.kind) ?? 0) + 1); key = 'u' + [...c].join() + us[0].stance + g.mode + g.shape() + g.together + (g.draft.length > 0) + (g.sure > performance.now()) + (us.length === 1 ? us[0].id : '') + us.some((u) => u.on) + this.doing(us) } else if (ss.length) { const s = ss[0], w1 = ss.length === 1; key = 's' + ss.map((x) => x.id).join() + g.mode + (g.sure > performance.now()) + (w1 ? `${s.team}|${s.landed}|${w.fleet.aboard(s).map((u) => u.kind).sort().join()}|${s.team === g.team && w.fleet.canMend(s)}|${g.helm.berths.has(s.id)}` : '') } else if (q) key = 'h' + q.team + (q.team === g.team ? harbourKey(g, q) : '') ; else if (b) key = `b${b.id}|${b.level}|${b.done}|${b.up > 0}|${b.queue.join()}|${b.team === g.team ? (BUILDINGS[b.kind].trains ?? []).map((k) => w.canTrain(b, k)).join() + w.canUpgrade(b) + (b.aim ? 'aim' : '') + b.feed + '|' + b.corners.map((c) => (c.paid ? 'p' : c.hp < w.cornerMax(b) - 0.5 ? 'h' : '')).join() + (w.cornerCost(b) > g.realm.gold) + (b.kind === 'castle' ? `${w.mounts.whyNot(g.team)}${w.mounts.altar[g.team].wait > 0}${!!g.lion}` : '') : ''}` ; else key = 'm' + m + g.realm.gold
     if (key !== this.keys.sel) { this.keys.sel = key; this.live = []; this.sel.replaceChildren(...(us.length ? this.troops(us) : ss.length ? this.fleet(ss) : q ? this.harbour(q) : b ? this.house(b) : this.vein(m))) }
     for (const f of this.live) f()
   }
@@ -179,7 +182,7 @@ export class Hud {
   }
   private fleet(ss: Ship[]): HTMLElement[] {
     const g = this.g, F = g.world.fleet, one = ss.length === 1 ? ss[0] : null, own = ss[0].team === g.team, acts = h('div.acts')
-    const sure = g.sure > performance.now(), away = () => this.act(sure ? 'Sure?' : 'Dismiss', I.cancel, 'K', 'Send it away for good: it sinks where it lies. No refund', () => g.dismiss(), sure, '.danger')
+    const sure = g.sure > performance.now(), away = () => this.act(sure ? 'Sure?' : 'Dismiss', I.cancel, 'K', 'Send it away for good: it sinks where it lies. No refund. With troops aboard a warning asks first', () => g.dismiss(), sure, '.danger')
     const patrol = () => this.act('Patrol', I.patrol, 'P', 'Sail round the points you click, again and again', () => g.patrolMode(), g.mode === 'patrol')
     const stop = () => this.act('Stop', I.stop, 'S', 'Heave to', () => g.stop())
     if (!one) {
@@ -189,7 +192,7 @@ export class Hud {
     }
     const s = one, p = s.plan, state = h('div.sub')
     this.live.push(() => {
-      const n = s.queue.length, t = s.dead ? 'Going down' : s.dock ? 'Docking' : s.patrol ? `On patrol (${s.patrol.length} points)` : s.sailing ? (n ? `Under sail (${n} more points)` : 'Under sail') : s.landed ? 'Moored: the gangplank is out' : 'At sea, off the shore'
+      const n = s.queue.length, t = s.dead ? 'Going down' : s.dock ? 'Docking' : s.patrol ? `On patrol (${s.patrol.length} points)` : s.sailing ? (n ? `Under sail (${n} more points)` : 'Under sail') : s.landed ? 'Moored: the gangplank is out' : g.helm.berths.has(s.id) ? 'At sea: a berth is in reach' : 'At sea, off the shore'
       set(state, s.mend > 0 && own ? (g.world.time - s.hurtAt < FLEET.calm ? 'Under fire: the repair waits' : 'Being repaired') : t)
     })
     const who = h('div.who', null, portrait(p.portrait, 64), h('div', null, h('h3', null, (own ? '' : 'Enemy ') + p.name), state, this.health(() => s.hp, () => p.hp)))
@@ -198,28 +201,17 @@ export class Hud {
     for (const u of men) kinds.set(u.kind, (kinds.get(u.kind) ?? 0) + 1)
     const n = h('div.hpn'), fill = h('i'); fill.style.background = 'var(--gold)'
     this.live.push(() => { const k = F.soldiers(s), c = s.seats.reduce((a, id) => a + (id && !g.world.unit(id)?.rider ? 1 : 0), 0); set(n, `${k} / ${p.cap} aboard${c ? `, ${c} coming` : ''}`); fill.style.width = `${(k / p.cap) * 100}%` })
-    const hold = h('div', { style: 'min-width:190px' }, n, h('div.bar', null, fill), men.length ? h('div.kinds', { style: 'margin-top:7px' }, ...[...kinds].map(([k, c]) => h('button', { title: TROOPS[k].plural, style: 'cursor:default' }, portrait(TROOPS[k].portrait, 36), h('b', null, String(c))))) : h('div.sub', { style: 'margin-top:7px;max-width:200px' }, s.landed ? 'Choose troops and right-click the ship: they go aboard.' : 'Right-click a shore or a quay: it lands there.'))
+    const heroes = men.filter((u) => u.r.hero).map((u) => u.r.name).join(', '), guns = s.kind === 'galleon' ? h('div.sub', { style: 'margin-top:6px;max-width:330px;min-height:32px' }) : null
+    if (guns) this.live.push(() => set(guns, `${F.describeGuns(s)} ${F.describeMark(s) || 'Right-click a foe: fire on it; the water: sail.'}`))
+    const hold = h('div', { style: 'min-width:190px' }, n, h('div.bar', null, fill), heroes ? h('div.sub', { style: 'margin-top:5px;color:var(--gold)' }, `Aboard: ${heroes}`) : null, men.length ? h('div.kinds', { style: 'margin-top:7px' }, ...[...kinds].map(([k, c]) => h('button', { title: TROOPS[k].plural, style: 'cursor:default' }, portrait(TROOPS[k].portrait, 36), h('b', null, String(c))))) : h('div.sub', { style: 'margin-top:7px;max-width:200px' }, s.landed ? 'Choose troops and right-click the ship: they go aboard.' : 'Right-click a shore or a quay: it lands there.'), guns)
+    if (g.helm.berths.has(s.id)) acts.append(this.act('Dock', I.down, '', 'A berth is in reach: it swings its side to the land and its gangplank drops', () => g.helm.dock(s), true))
     if (men.length) acts.append(this.act('Unload', I.down, 'L', s.landed ? 'Click, then click the ground: everyone goes down the gangplank and on to that spot' : 'Land it first', () => g.unload(s), g.mode === 'unload', s.landed ? '' : '.no'))
     acts.append(patrol(), stop())
     if (s.hp < p.hp - 0.5 && s.mend <= 0) { const why = F.canMend(s); acts.append(this.act('Repair', I.hammer, '', why ?? `Mend the hull for ${F.mendCost(s)} gold`, () => g.mend(s), false, why ? '.no' : '')) }
     acts.append(away())
     return [who, hold, acts]
   }
-  /** the ships lying by a harbour, near enough to be mended */
-  private moored(q: Harbour) { return this.g.world.ships.filter((s) => !s.dead && s.team === q.team && s.hp < s.plan.hp - 0.5 && this.g.world.fleet.canMend(s) !== 'Bring it to the harbour') }
-  private harbour(q: Harbour): HTMLElement[] {
-    const g = this.g, F = g.world.fleet, own = q.team === g.team, sub = h('div.sub')
-    const who = h('div.who', { style: 'min-width:180px' }, portrait(SHIPS.troopship.portrait, 64), h('div', null, h('h3', null, own ? 'Harbour' : 'Enemy Harbour'), sub))
-    if (!own) { set(sub, 'The enemy builds and mends its ships here'); return [who] }
-    this.live.push(() => set(sub, `Fleet ${F.count(g.team)} / ${FLEET.max}${q.queue.length ? `, ${q.queue.length} on order` : ''}`))
-    const row = h('div.row', null, ...SHIP_KINDS.map((k) => { const s = SHIPS[k], why = F.canBuy(g.team, k); return h('button.cell' + (why ? '.off' : ''), { title: `${s.about} Built in ${s.time} s`, onclick: () => g.launch(k) }, portrait(s.portrait, 50), h('b', null, s.name), cost(s.gold, s.food, g.realm), why && !/enough/.test(why) ? h('span.why', null, why) : null) }))
-    const list = h('div.queue'), fill = h('i.p')
-    this.live.push(() => { fill.style.width = `${Math.min(1, q.built) * 100}%` })
-    q.queue.forEach((k, i) => list.append(h('button', { title: `${SHIPS[k].name}: click to cancel${i || !q.built ? '' : ', three quarters of its price back'}`, onclick: () => { g.do({ c: 'unlaunch', i }); g.sound.play('click', 0.5) } }, portrait(SHIPS[k].portrait, 32), i === 0 ? fill : null)))
-    const hurt = this.moored(q), out = [who, h('div', null, row, q.queue.length ? list : null)]
-    if (hurt.length) out.push(h('div', null, h('div.hpn', { style: 'margin-top:0' }, 'In harbour'), ...hurt.slice(0, 4).map((s) => { const n = h('span'), why = F.canMend(s), fire = g.world.time - s.hurtAt < FLEET.calm; this.live.push(() => set(n, `${s.plan.name} ${Math.ceil(s.hp)} / ${s.plan.hp}`)); return h('div.mend', null, n, s.mend > 0 ? h('b', null, fire ? 'Under fire: waits' : 'Repairing...') : h('button', { title: why ?? 'Mended 100 a second while it lies here, not while it is under fire', onclick: () => g.mend(s) }, 'Repair ', icon(I.coin, 13), String(F.mendCost(s)))) })))
-    return out
-  }
+  private harbour(q: Harbour): HTMLElement[] { return harbourPanel(this.g, q, this.live, cost) }
   private house(b: Building): HTMLElement[] {
     const g = this.g, w = g.world, r = BUILDINGS[b.kind], own = b.team === g.team, L = w.level(b), N = w.upgradeCost(b), facts: string[] = []
     if (L.yield && b.kind !== 'castle') facts.push(`+${L.yield * (60 / RULES.payout)} ${b.kind === 'farm' ? 'food' : 'gold'} a minute`)
@@ -279,15 +271,16 @@ export class Hud {
     this.cross.hidden = glass > 0.5
     this.cross.style.background = g.cmd ? '#f0b440' : ''
     const run = m?.kind === 'lion' ? `Lion of Judah    Flaps ${m.fly!.flaps}/${MOUNT.flaps}` : m ? 'Chestnut Horse' : ''
-    const help = `${k.id}|${run}|${fly}|${!!by && by.kind}|${g.first}|${g.cmd}|${g.sheathed}|${g.sel.length}|${g.mode}|${g.world.command.followers(k.id).length}|${k.rider ? 1 : 0}`
+    const ship = g.cmd && !g.sel.some((u) => u !== k) ? g.ships[0] : undefined
+    const help = `${ship?.id}|${ship && g.ships.length}|${k.id}|${run}|${fly}|${!!by && by.kind}|${g.first}|${g.cmd}|${g.sheathed}|${g.sel.length}|${g.mode}|${g.world.command.followers(k.id).length}|${k.rider ? 1 : 0}`
     if (this.heroHelp.dataset.k === help) return
     this.heroHelp.dataset.k = help
     const view = g.first ? 'V Third person' : 'V First person', lead = k.r.hero ? [`C ${g.world.command.followers(k.id).length ? 'Stop following' : 'Follow me'}`, 'R Command'] : []
-    const line = g.cmd ? [g.mode === 'patrol' ? 'Click Patrol point' : 'Click Choose', ...(g.mode === 'patrol' ? ['Enter Start'] : ['Right-click Order', '1-6 Platoon', 'P Patrol']), 'C Follow me', 'R Back']
+    const line = ship ? [ship.kind === 'galleon' ? "Right-click A foe's ship, building or troops: fire on it, the water: sail" : 'Right-click Sail there', 'Shift Queue', 'Click A troop: choose it instead', 'R Back'] : g.cmd ? [g.mode === 'patrol' ? 'Click Patrol point' : 'Click Choose', ...(g.mode === 'patrol' ? ['Enter Start'] : ['Right-click Order', '1-6 Platoon', 'P Patrol']), 'C Follow me', 'R Back']
       : fly ? ['Space Flap', 'Shift Dive', 'Click Pounce', ...(k.fly ? [] : [k.r.ranged ? 'Right-hold Bow' : 'Right-click Strike']), view]
       : m ? [m.kind === 'lion' ? 'Click Pounce' : k.r.ranged ? 'Right-hold Bow' : 'Click Strike', 'Space Jump', ...(k.fly ? [] : ['Shift Dismount']), ...lead, view, 'Tab Overview']
       : ['WASD Walk', 'Shift Run', 'Space Jump', ...(k.kind === 'spy' ? ['Click Spyglass', 'Right-hold Shoot'] : k.r.ranged ? ['Right-hold Shoot'] : ['Click Strike', g.sheathed ? 'F Draw' : 'F Sheathe']), ...(by ? [`Shift Ride the ${by.kind === 'lion' ? 'Lion' : 'horse'}`] : []), ...lead, view, 'Tab Overview']
-    this.heroHelp.replaceChildren(...(run ? [h('b', { style: 'color:var(--gold)' }, run)] : []), ...(g.cmd ? [h('b', { style: 'color:var(--gold)' }, g.sel.length ? `${g.sel.length} chosen` : 'Command')] : []), ...shortcuts(...line))
+    this.heroHelp.replaceChildren(...(run ? [h('b', { style: 'color:var(--gold)' }, run)] : []), ...(g.cmd ? [h('b', { style: 'color:var(--gold)' }, ship ? (g.ships.length > 1 ? `${g.ships.length} ships chosen` : `${ship.name} chosen`) : g.sel.length ? `${g.sel.length} chosen` : 'Command')] : []), ...shortcuts(...line))
   }
 
   private drawMap() {
