@@ -119,7 +119,7 @@ export class Troops {
   }
 
   private clipOf(u: Unit, now: number): [Clip, number] {
-    if (u.dead) return ['dead', Math.min(1, (now - u.dead) / 0.9)]
+    if (u.dead && !u.rider?.quiet) return ['dead', Math.min(1, (now - u.dead) / 0.9)]
     if (u.kind === 'catapult') {
       if (u.swing >= 0) return ['attack', Math.min(1, u.swing / 1.35)]
       if (u.cool > 0) return ['work', Math.min(1, 1 - u.cool / 4.8)]

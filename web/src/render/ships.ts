@@ -62,7 +62,7 @@ export class ShipsView {
   heave(s: Ship) { return this.poses.get(s.id)?.heave ?? 0 }
   /** how the deck under a rider's feet stands off its still place, in metres up */
   lift(world: World, u: Unit) {
-    const r = u.rider, p = r && this.poses.get(r.ship), s = r && world.ship(r.ship)
+    const r = u.rider, p = r && this.poses.get(r.ship), s = r && (world.ship(r.ship) ?? world.ships.find((q) => q.id === r.ship))
     if (!r || !p || !s) return 0
     const off = Math.max(0, Math.abs(r.y) - s.plan.hb + 0.3), w = r.deck ? 1 : Math.max(0, 1 - off / 3)
     return (p.heave + r.x * Math.sin(p.pitch) - r.y * Math.sin(p.roll)) * w

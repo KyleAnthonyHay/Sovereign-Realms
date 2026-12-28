@@ -60,7 +60,7 @@ export class Hud {
     this.tab = h('button.tab.panel', { onclick: () => { g.buildOpen = !g.buildOpen; g.sound.play('click', 0.4) } }, h('kbd', null, 'B'), icon(I.hammer, 48), 'Build')
     this.root.append(this.bar, this.corner, this.alerts, this.hint, this.wait, map, this.tab, this.build, this.sel, this.groups, this.hero, this.heroHelp, this.cross, this.tip, this.fps); this.dev = g.link.online ? null : new DevPanel(g); if (this.dev) { this.root.append(this.dev.root); show(this.dev.root, false) }
     for (const e of this.root.children) if (!['alerts', 'hint', 'tip', 'fps', 'cross', 'heroh'].some((c) => e.classList.contains(c))) (e as HTMLElement).style.pointerEvents = 'auto'
-    this.ships = new ShipUi(g); this.root.append(this.ships.root)
+    this.ships = new ShipUi(g); this.root.prepend(this.ships.root); this.root.append(this.ships.top)
     g.onBuildKey = (n) => { const k = BUILDABLE.filter((b) => BUILDINGS[b].group === this.group)[n - 1]; if (k) this.pick(k) }
   }
   private pick(k: BuildingKind) { const why = this.locked(k); if (this.g.try(why)) { this.g.buildOpen = false; this.g.startPlacing(k); this.g.sound.play('click', 0.6) } }
@@ -78,7 +78,7 @@ export class Hud {
     this.root.classList.toggle('hero', g.hero)
     // (what follows the pointer is moved every frame)
     const m = g.hoverMine, port = g.hoverPort, ship = g.hover && 'plan' in g.hover ? g.hover : null, aboard = ship && ship.team === g.team && g.sel.length > 0
-    show(this.tip, (m >= 0 || !!port || !!aboard) && !g.hero && !g.placing)
+    show(this.tip, (m >= 0 || !!port || !!aboard) && !g.hero && !g.placing && g.mode !== 'unload')
     if (port && !g.placing) { set(this.tip, port.team === g.team ? 'Harbour. Click: build or repair ships' : 'Enemy Harbour. The enemy builds and mends its ships here'); this.place(this.tip) }
     if (aboard) { set(this.tip, ship.landed ? `Right-click: go aboard (${ship.plan.cap - g.world.fleet.soldiers(ship)} places left)` : 'Its gangplank is not out: land it first'); this.place(this.tip) }
     if (m >= 0) { const L = BUILDINGS.mine.levels[0]; set(this.tip, `Free gold mine: a Builder can claim it for ${L.gold} gold`); this.place(this.tip) } else if (g.placing?.why) { show(this.tip, true); set(this.tip, g.placing.why); this.place(this.tip) }

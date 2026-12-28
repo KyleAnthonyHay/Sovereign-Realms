@@ -134,6 +134,6 @@ export class Helm {
       const n = SHIPS[h.queue[0]].name
       bar(p.x, p.y, 110, Math.min(1, h.built), own ? '#f0b440' : '#e4553c', 7); shade(c, h.built >= 1 ? `${n}: waits for a berth` : `${n} ${Math.floor(h.built * 100)}%${h.queue.length > 1 ? `  +${h.queue.length - 1} queued` : ''}`, p.x, p.y - 6, own ? undefined : '#ffb3a2')
     }
-    if (this.cross) { c.textAlign = 'center'; c.font = '700 14px Roboto'; shade(c, this.cross.text, innerWidth / 2, innerHeight / 2 + 34, this.cross.bad ? '#ff8c72' : '#ffd97c') }
+    if (this.cross) { c.textAlign = 'center'; c.font = '700 14px Roboto'; shade(c, this.cross.text, innerWidth / 2, innerHeight / 2 - 24, this.cross.bad ? '#ff8c72' : '#ffd97c') }
   }
 }

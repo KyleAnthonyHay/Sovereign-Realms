@@ -21,7 +21,7 @@ export class SeaFx {
   private drawn = new Map<number, { x: number; y: number; yaw: number }>()
   constructor(gl: THREE.WebGLRenderer, scene: THREE.Scene, fx: Fx) {
     this.rings = new Rings(scene); this.ripples = new Ripples(gl); this.wakes = new Wakes(scene); this.fx = fx
-    fx.wet = (x, y, z, k) => { this.rings.ring(x, y, z, 0.4 * k, 3 * k, 1.3, 0.7, 0.3); this.rings.ring(x, y, z, 0.2 * k, 1.5 * k, 1.8, 0.5, 1); this.ripples.disc(x, z, 1.1 * k, 0.5, 0.9) }
+    fx.wet = (x, y, z, k) => { this.rings.ring(x, y, z, 0.4 * k, 3 * k, 1.3, 0.7, 0.3); this.rings.ring(x, y, z, 0.2 * k, 1.5 * k, 1.8, 0.5, 1); this.ripples.disc(x, z, 1.1 * k, 0.5 / Math.max(1, k * k), 0.8 / Math.max(1, k)) }
   }
   fresh() { this.rings.clear(); this.ripples.fresh(); this.wakes.clear(); this.wade.fresh(); this.hulls.clear() }
   begin(world: World) { this.world = world; this.wakes.begin(); this.drawn.clear() }

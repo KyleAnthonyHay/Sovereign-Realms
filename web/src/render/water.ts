@@ -34,7 +34,7 @@ void main(){
   float foam = front * in_ * smoothstep(.40, .62, l + front * .14) * .85;
   foam = max(foam, smoothstep(.75, .06, dist) * sh.y * smoothstep(.42, .66, l) * .55);
   foam = max(foam, smoothstep(.3, .03, real + (w2 - .5) * .16) * smoothstep(.30, .62, l) * .7);
-  vec4 r = rip(g);
+  vec4 r = rip(g); r.xy = clamp(r.xy, -.45, .45);
   foam = clamp(max(foam, r.z * smoothstep(.62 - .5 * min(r.z, 1.), .82 - .4 * min(r.z, 1.), l)), 0., 1.);
   vec3 n = normalize(vec3((w - .5) * .5 - r.x, 1., (w2 - .5) * .5 - r.y));
   float s = lit(wP, vec3(0., 1., 0.), 1.);
@@ -44,7 +44,7 @@ void main(){
   c = mix(c * L * 1.5 * (1. + clamp(dot(vec2(r.x, r.y), uSun.xz) * 2.6, -.4, .8)), vec3(.9, .97, 1.) * (uSunCol * .34 * (.4 + .6 * s) + uSky * .5), foam);
   c = mix(c, uHaze * 1.05, fr * .7);
   float gl = pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5) * 1.1 - r.x * 2., 1., (w - .5) * 1.1 - r.y * 2.))), v), 0.), 130.);
-  c += uSunCol * gl * s * mix(.10, .42, smoothstep(170., 40., far));
+  c += uSunCol * gl * s * mix(.08, .3, smoothstep(140., 30., far));
   a = max(max(a, foam), max(fr * .7, min(1., gl * s)));
   gl_FragColor = vec4(finish(c, wP).rgb, a);
 }`

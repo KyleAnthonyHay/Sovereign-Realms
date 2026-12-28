@@ -10,11 +10,12 @@ type Cost = (gold: number, food: number, R: { gold: number; food: number }) => H
 const DOCK = 'Dock here\nThe ship swings its side to the land and slides into this berth; its gangplank drops.\nShown while a berth is within 30 m of the ship.'
 export class ShipUi {
   private g: Game
-  readonly root = h('div.shipui')
+  /** under the panels: the buttons over the sea; over them: the pointer and the warning */
+  readonly root = h('div.shipui'); readonly top = h('div.shipui')
   private docks = new Map<number, HTMLElement>()
   private dialog: HTMLElement | null = null; private count: (() => void) | null = null
   private pointer = h('canvas.unloadp', { width: 144, height: 176 }) as HTMLCanvasElement; private over = false; private v = new THREE.Vector3()
-  constructor(g: Game) { this.g = g; this.root.append(this.pointer); this.pointer.hidden = true; g.view.gl.domElement.style.cursor = '' }
+  constructor(g: Game) { this.g = g; this.top.append(this.pointer); this.pointer.hidden = true; g.view.gl.domElement.style.cursor = '' }
 
   frame(now: number) {
     const g = this.g, B = g.helm.berths, u = g.set.scale || 1, t = now / 1000
@@ -36,7 +37,7 @@ export class ShipUi {
       const title = h('h2'), lost = h('span'), warn = h('span'), what = h('p')
       this.count = () => { const ss = H.ask, one = ss.length === 1, n = H.lost(); set(title, one ? `Dismiss the ${ss[0].name}?` : `Dismiss ${ss.length} ships?`); set(warn, `Warning: you have troops on ${one ? 'this boat' : 'these boats'}.`); set(lost, `They will also be lost (${n} ${n === 1 ? 'troop' : 'troops'}).`); set(what, ss.some((s) => s.landed) ? 'Docked: Unload first to keep them. No refund.' : one ? 'It sinks where it lies. No refund.' : 'They sink where they lie. No refund.') }
       this.dialog = h('div.veil.shipask', null, h('div.sheet.panel', null, title, h('div.band', null, warn, lost), what, h('p.soft', null, 'Enter: dismiss  ·  Esc: cancel'), h('div.foot', null, h('button.big', { onclick: () => H.answer(false) }, 'CANCEL'), h('button.big', { onclick: () => H.answer(true) }, 'DISMISS'))))
-      this.root.append(this.dialog)
+      this.top.append(this.dialog)
     }
     this.count!()
   }
