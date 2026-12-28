@@ -30,9 +30,9 @@ for (const B of Object.values(BUILDINGS)) for (const name of B.models ?? [B.mode
       const y = a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v, k = j * W * S + i; if (y > top[k]) top[k] = y
     }
   }
-  // (the middle one of what stands in a square: a flagpole does not make a wall of it, a thin fence does)
+  // (as high as a third of the square stands: a post or a flagpole does not make a wall of it)
   let s = ''
-  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) { const l = []; for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) { const y = top[(j * S + v) * W * S + i * S + u]; if (y > 0.4) l.push(y) } l.sort((p, q) => p - q); s += String.fromCharCode(48 + Math.min(78, l.length < 3 ? 0 : Math.round(l[l.length >> 1] * 4))) }
+  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) { const l = []; for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) { const y = top[(j * S + v) * W * S + i * S + u]; l.push(y > 0.4 ? y : 0) } l.sort((p, q) => q - p); s += String.fromCharCode(48 + Math.min(78, Math.round(l[7] * 4))) }
   out[name] = { n: W, s: s.replaceAll('\\', ']') }
   console.log(name, W, D); for (let j = 0; j < D; j++) console.log([...s.slice(j * W, j * W + W)].map((c) => String(Math.round((c.charCodeAt(0) - 48) / 4)).padStart(3)).join(''))
 }

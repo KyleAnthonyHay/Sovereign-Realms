@@ -42,11 +42,11 @@ test('a blow strikes one foe, the nearest before him, and he faces it for a whil
   hand(k, { x: 1, y: 0, e: 1, a: 1.5 }); run(0.5); assert.ok(Math.abs(k.yaw - 1.5) < 0.05, 'through his own eyes always where he looks')
 })
 test('a free arrow flies to the point aimed at and strikes what it meets', () => {
-  const { w, run, x, y, hand } = start(), j = w.spawn('jonathan', 0, x, y), near = w.spawn('swordsman', 1, x + 9, y), far = w.spawn('swordsman', 1, x + 20, y + 3)
+  const { w, run, x, y, hand } = start(), j = w.spawn('jonathan', 0, x, y), near = w.spawn('swordsman', 1, x + 9, y), far = w.spawn('swordsman', 1, x + 20, y - 3)
   still(near); still(far); hand(j); run(0.1)
   const struck: number[] = [], hurt = w.hurt.bind(w); w.hurt = (u, d, by, from, s) => { if (from === j.id) struck.push(u.id); hurt(u, d, by, from, s) }      // (the castle shoots at them too)
   const shoot = (p: [number, number, number]) => { near.hp = far.hp = 280; hand(j, { b: 1, p }); run(1.1); hand(j, { p }); run(0.6) }
-  shoot([x + 20, y + 3, far.z + 1]); assert.deepEqual(struck, [far.id], 'past the one, into the other')
+  shoot([x + 20, y - 3, far.z + 1]); assert.deepEqual(struck, [far.id], 'past the one, into the other')
   shoot([x + 20, y, near.z + 1]); assert.deepEqual(struck, [far.id, near.id], 'the man in the way takes it')
   shoot([x + 30, y - 12, j.z + 40]); run(7); assert.equal(w.shots.filter((s) => s.free).length, 0, 'every arrow comes down'); assert.equal(struck.length, 2)
 })

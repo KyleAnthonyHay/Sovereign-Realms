@@ -55,7 +55,8 @@ export class Lines {
   private top(b: Building, x: number, y: number) {
     const r = BUILDINGS[b.kind], T = TOPS[b.model]; if (!T) return r.h
     const c = cos(b.yaw), s = sin(b.yaw), dx = x - b.x, dy = y - b.y, i = Math.max(0, Math.min(T.n - 1, Math.floor(dx * c + dy * s - r.w[0]))), j = Math.max(0, Math.min(T.s.length / T.n - 1, Math.floor(dx * s - dy * c - r.d[0])))
-    return Math.max(0.5, (T.s.charCodeAt(j * T.n + i) - 48) / 4)
+    // (rails, sheaves and troughs: arrows pass over and between them)
+    const h = (T.s.charCodeAt(j * T.n + i) - 48) / 4; return h < 1.4 ? Math.min(h, 0.8) : h
   }
   /** what stands at this point of the way (at: the building it is meant for; its box is the mark) */
   at(x: number, y: number, z: number, thick = 0, at = 0): number {
