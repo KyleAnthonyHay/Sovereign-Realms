@@ -289,7 +289,7 @@ export class View {
     const k = this.day.dark; if (k < 0.02) return
     const f = eye.focus, R = Math.min(400, Math.max(45, eye.span * 1.5)) + 8, L = this.lamps
     const put = (x: number, y: number, z: number, p: number, reach: number, s: number) => { if (Math.abs(x - f.x) > R || Math.abs(z - f.z) > R) return; L.light(x, y, z, p * k, reach, s); L.glow(x, y, z, 1.1, 0.2 * k) }
-    for (const l of this.scenery.lights) put(l.x, l.y, l.z, 0.62, 9, (l.id * 0.137) % 1)
+    for (const l of this.scenery.lights) if (!this.scenery.fields.dark.has(l)) put(l.x, l.y, l.z, 0.62, 9, (l.id * 0.137) % 1)
     for (const b of world.buildings) {
       const l = b.done && b.known[ME.team] ? this.models.index[b.model].lights : undefined; if (!l) continue
       const c = Math.cos(b.yaw), s = Math.sin(b.yaw)

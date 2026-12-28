@@ -781,7 +781,7 @@ export class Game {
         case 'barred': if (e.team === this.team && this.hero && e.id === this.led) this.temple.barred(); break
         case 'sky': this.view.shift = e.n[0]; this.view.hour = e.n[1] < 0 ? null : e.n[1]; this.view.rate = e.n[2]; break
         case 'placed': changed = true; { const q = this.wanted; if (q && e.team === this.team && e.b.kind === q.kind && Math.hypot(e.b.x - q.x, e.b.y - q.y) < 0.6) { this.wanted = null; if (!this.sel.length) this.bld = e.b } } break
-        case 'removed': changed = true; if (see(e.b.cx, e.b.cy)) fx.fall(e.b); break
+        case 'removed': changed = true; if (see(e.b.cx, e.b.cy)) { fx.fall(e.b); this.view.scenery.fields.fell(w, e.b.id) } break
         case 'built': changed = true; if (e.team === this.team) { this.note(`${e.b.name} finished`, 19, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
         case 'levelled': if (e.team === this.team && e.b.kind === 'castle') { this.raised = { level: e.b.level, at: performance.now() }; if (e.b.level === 3 && w.heroes[e.team]) this.note(`Jonathan can join you: ${TROOPS.jonathan.gold} gold, ${TROOPS.jonathan.food} food at the Temple`, 30, false, { x: e.b.cx, y: e.b.cy }) }
           if (e.team === this.team) { this.note(`${e.b.name} is now level ${e.b.level}`, 29, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break

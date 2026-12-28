@@ -38,6 +38,8 @@ void main(){
   #endif
   p *= k;
   #ifdef FALL
+    // (iB.z under 1: wheat that withers, brown first, then flat)
+    float dry = 1. - iB.z; vT.rgb *= mix(vec3(1.), vec3(.4, .27, .13), smoothstep(0., .45, dry)); p.y *= mix(1., .05, smoothstep(.3, 1., dry)); vI.z = 1.;
     // (a tree on its way down: about its foot, toward iB.y)
     vec3 e = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), dr = vec3(cos(iB.y), 0., -sin(iB.y)); float al = dot(e, dr), cf = cos(iB.w), sf = sin(iB.w);
     e += dr * (al * cf + e.y * sf - al) + vec3(0., e.y * cf - al * sf - e.y, 0.);

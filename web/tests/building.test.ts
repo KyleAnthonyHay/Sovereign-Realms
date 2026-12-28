@@ -149,3 +149,10 @@ test('without fog all is seen; the DEV tools\' control of the foe gives orders f
   const g = start({ fog: false }); g.run(0.5); assert.ok(g.w.buildings.every((b) => b.known[0])); const u = g.men('swordsman', 1)[0]
   g.o.apply(0, 0, { c: 'stance', u: [u.id], s: 'hold', t: 1 }); assert.notEqual(u.stance, 'hold'); g.o.dev = true; g.o.apply(0, 0, { c: 'stance', u: [u.id], s: 'hold', t: 1 }); assert.equal(u.stance, 'hold')
 })
+
+test('the land\'s two wheat fields belong to the nearest farm the map gave, fence and all', async () => {
+  const { fieldsOf } = await import('../src/render/fields.ts'), g = start()
+  const f = fieldsOf(map, map.meta.props.map((p) => ({ m: p.m, x: p.p[0], y: p.p[1] })))
+  assert.equal(f.length, 2); assert.equal(f.reduce((n, q) => n + q.wheat.length, 0), 252); assert.equal(f.reduce((n, q) => n + q.fence.length, 0), 60)
+  assert.deepEqual(f.map((q) => { const b = g.w.building(g.w.given[q.farm])!; return [b.kind, b.model] }), [['farm', 'SM_Farmstead_B'], ['farm', 'SM_Farmstead_B']])
+})

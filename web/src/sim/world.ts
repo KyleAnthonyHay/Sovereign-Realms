@@ -119,6 +119,8 @@ export class World {
   /** seconds one Builder needs to fell each */
   fells: Float32Array = new Float32Array(0)
   felled: number[] = []
+  /** the buildings the map gave, by number, in its order (its own fields go with their farm: src/render/fields.ts) */
+  given: number[] = []
   /** cells inside a building's plot that can be walked on, and whose they are */
   private inside = new Map<number, Building>()
   private uid = 1
@@ -163,7 +165,7 @@ export class World {
       this.realms[team].gold = RULES.gold; this.realms[team].food = RULES.food
     })
     this.fleet = new Fleet(this)
-    for (const b of this.buildings) b.raised = false
+    for (const b of this.buildings) { b.raised = false; this.given.push(b.id) }
     this.census()
     if (this.mode === 'max') testWorld(this)
     this.look()

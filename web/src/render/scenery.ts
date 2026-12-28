@@ -6,6 +6,7 @@ import { BUILDINGS } from '../core/rules.ts'
 import type { Building, World } from '../sim/world.ts'
 import type { Plan } from '../sites.ts'
 import { Felling } from './clearing.ts'
+import { Fields } from './fields.ts'
 import type { Fx } from './fx.ts'
 import { Batches, GHOST, type Models } from './models.ts'
 
@@ -45,7 +46,7 @@ export class Scenery {
   /** free plans, drawn in blue */
   plans: Plan[] = []
   private byTree: Item[] = []; private byProp = new Map<number, Item>()
-  private felling: Felling
+  private felling: Felling; fields: Fields
   lights: { x: number; y: number; z: number; id: number }[] = []
 
   constructor(models: Models, map: GameMap, scatter: Uint8Array, scene: THREE.Scene, shadow: THREE.Scene) {
@@ -87,6 +88,7 @@ export class Scenery {
       this.items.push({ m: p.m, x: p.p[0], y: p.p[1], z, yaw: p.y * RAD, s: p.s, r: big * 0.7, h: big, team: p.t, far: big > 12 ? 1e9 : big > 3 ? 420 : /Wheat/.test(p.m) ? 170 : 190, tree: -1, cast, prop, yaw0: p.y * RAD }); this.byProp.set(prop, this.items[this.items.length - 1])
       { const c = Math.cos(p.y * RAD), s = Math.sin(p.y * RAD); for (const l of info.lights ?? []) this.lights.push({ x: p.p[0] + (l[0] * c + l[2] * s) * p.s, y: z + l[1] * p.s, z: -p.p[1] + (l[2] * c - l[0] * s) * p.s, id: this.lights.length }) }
     }
+    this.fields = new Fields(map, models, scene, this.byProp.values(), this.lights)
     // Group static items into 48m spatial cells for fast frustum, fog, and shadow culling.
     const grid = new Map<number, Item[]>(), per = Math.ceil((H * 2) / ICELL)
     for (const t of this.items) {
@@ -129,10 +131,10 @@ export class Scenery {
     for (let i = 0; i < up.length; i++) this.down[i] = up[i] ? 0 : 1
     const gone = new Set(world.works.gone); for (const r of world.works.rocks) { const t = this.byProp.get(r.prop); if (t) t.gone = gone.has(r.prop) }
     this.map.meta.mines.forEach((_, i) => this.frames(i, world.buildings.find((b) => b.mine === i)?.yaw ?? null))
-    this.dirty = true
+    this.fields.settle(world); this.dirty = true
   }
   /** falling trees and those being worked at */
-  fall(world: World, dt: number, fx: Fx) { if (this.felling.update(world, this.byTree, this.down, dt, fx)) this.dirty = true }
+  fall(world: World, dt: number, fx: Fx) { this.fields.update(dt); if (this.felling.update(world, this.byTree, this.down, dt, fx)) this.dirty = true }
   /** the grass on land that was made up, or let down again */
   regrow(world: World) {
     const cells = new Set<number>(this.risen); this.risen.clear()
@@ -204,7 +206,7 @@ export class Scenery {
   }
 
   /** all the trees up again */
-  stand() { this.down.fill(0); this.felling.clear(); this.dirty = this.bldsDirty = true }
+  stand() { this.down.fill(0); this.felling.clear(); this.fields.clear(); this.dirty = this.bldsDirty = true }
 
   private lod(m: string, d: number, s: number, eff: number) { return this.models.level(m, d / (eff * Math.max(0.7, s))) }
 
