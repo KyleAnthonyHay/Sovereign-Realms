@@ -812,6 +812,7 @@ export class Game {
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
         case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
+        case 'stuck': if (see(e.x, e.y)) fx.stick(e.x, e.y, e.z, e.yaw, e.pitch, e.team); break
         case 'arrowWood': if (see(e.x, e.y)) { S.at('arrowWood', e.x, e.y, 0.35); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
         case 'catapult': S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5); break
         case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.95); S.at('catapult', e.x, e.y, 0.6); fx.boom(e.x, e.z, -e.y); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break

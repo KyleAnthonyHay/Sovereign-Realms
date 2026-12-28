@@ -258,7 +258,7 @@ export class View {
     this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
     this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
     this.life(world, eye, dt)
-    this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null)
+    this.fx.streaks.lens(eye.cam); this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null)
     this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)
     const low = this.quality === 'low', coarse = this.quality !== 'high'
     this.shadows.render(
