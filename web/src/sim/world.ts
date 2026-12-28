@@ -65,6 +65,7 @@ export class World {
   private fields = new Map<string, Field>()
   private pending: Field[] = []
   private hash = new Map<number, Unit[]>()
+  private hashUsed: Unit[][] = []
   private treeCells = new Map<number, number[]>()
   private lastAlert = [-99, -99]
   private rnd: () => number
@@ -491,13 +492,44 @@ export class World {
   }
   /** troops of a team (or either: -1) within r of a point */
   around(x: number, y: number, r: number, team = -1): Unit[] {
-    const out: Unit[] = [], a = Math.floor((x - r) / HASH), b = Math.floor((x + r) / HASH), c = Math.floor((y - r) / HASH), d = Math.floor((y + r) / HASH)
-    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) for (const u of this.hash.get(j * 4096 + i) ?? []) if (!u.dead && (team < 0 || u.team === team) && sq((u.x - x)) + sq((u.y - y)) <= r * r) out.push(u)
+    const out: Unit[] = [], r2 = r * r, a = Math.floor((x - r) / HASH), b = Math.floor((x + r) / HASH), c = Math.floor((y - r) / HASH), d = Math.floor((y + r) / HASH)
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const cell = this.hash.get(j * 4096 + i)
+      if (!cell || !cell.length) continue
+      for (let k = 0; k < cell.length; k++) { const u = cell[k]; if (!u.dead && (team < 0 || u.team === team) && sq(u.x - x) + sq(u.y - y) <= r2) out.push(u) }
+    }
     return out
   }
+  private forAround(x: number, y: number, r: number, team: number, fn: (u: Unit) => void) {
+    const r2 = r * r, a = Math.floor((x - r) / HASH), b = Math.floor((x + r) / HASH), c = Math.floor((y - r) / HASH), d = Math.floor((y + r) / HASH)
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const cell = this.hash.get(j * 4096 + i)
+      if (!cell || !cell.length) continue
+      for (let k = 0; k < cell.length; k++) { const u = cell[k]; if (!u.dead && (team < 0 || u.team === team) && sq(u.x - x) + sq(u.y - y) <= r2) fn(u) }
+    }
+  }
+  private countAround(x: number, y: number, r: number, team: number) {
+    let n = 0
+    const r2 = r * r, a = Math.floor((x - r) / HASH), b = Math.floor((x + r) / HASH), c = Math.floor((y - r) / HASH), d = Math.floor((y + r) / HASH)
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const cell = this.hash.get(j * 4096 + i)
+      if (!cell || !cell.length) continue
+      for (let k = 0; k < cell.length; k++) { const u = cell[k]; if (!u.dead && (team < 0 || u.team === team) && sq(u.x - x) + sq(u.y - y) <= r2) n++ }
+    }
+    return n
+  }
   private rehash() {
-    for (const l of this.hash.values()) l.length = 0
-    for (const u of this.units) { if (u.dead) continue; const k = Math.floor(u.y / HASH) * 4096 + Math.floor(u.x / HASH), l = this.hash.get(k); if (l) l.push(u); else this.hash.set(k, [u]) }
+    for (let i = 0; i < this.hashUsed.length; i++) this.hashUsed[i].length = 0
+    this.hashUsed.length = 0
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i]
+      if (u.dead) continue
+      const k = Math.floor(u.y / HASH) * 4096 + Math.floor(u.x / HASH)
+      let l = this.hash.get(k)
+      if (!l) { l = []; this.hash.set(k, l) }
+      if (!l.length) this.hashUsed.push(l)
+      l.push(u)
+    }
   }
 
   give(u: Unit, o: Order, add = false) {
@@ -586,7 +618,7 @@ export class World {
       for (const b of this.buildings) if (!b.known[t] && S[this.seeCell(b.cx, b.cy)]) b.known[t] = true
     }
     // a spy is seen from near at hand
-    for (const u of this.units) if (u.kind === 'spy' && !u.dead && this.around(u.x, u.y, 7, 1 - u.team).length) u.seenAt = this.time
+    for (const u of this.units) if (u.kind === 'spy' && !u.dead && this.countAround(u.x, u.y, 7, 1 - u.team)) u.seenAt = this.time
     this.sightVersion++
   }
 
@@ -599,15 +631,15 @@ export class World {
     else if (u.stance === 'defensive') reach = Math.min(reach, r.ranged ? r.reach : 11)
     if (u.kind === 'spy' && o.t === 'idle' && u.stance === 'hold') return 0
     let best = 0, bs = 1e9
-    for (const e of this.around(u.x, u.y, reach, 1 - u.team)) {
-      if (!this.sees(u.team, e)) continue
+    this.forAround(u.x, u.y, reach, 1 - u.team, (e) => {
+      if (!this.sees(u.team, e)) return
       const d = hyp(e.x - u.x, e.y - u.y)
-      if (d < r.min) continue
+      if (d < r.min) return
       let s = d + (r.ranged ? 0 : e.attackers * 1.6) + (e.id === u.target ? -3 : 0) + (e.kind === 'builder' ? 6 : 0)
       if (!r.ranged && Math.abs(e.z - u.z) > 1.2 && !this.nav.clear(u.x, u.y, e.x, e.y)) s += 18
-      if (r.siege) s += 12 - 2 * Math.min(6, this.around(e.x, e.y, 4, e.team).length)
+      if (r.siege) s += 12 - 2 * Math.min(6, this.countAround(e.x, e.y, 4, e.team))
       if (s < bs) { bs = s; best = e.id }
-    }
+    })
     if (!r.ranged && bs > reach + 14) best = 0
     if (best && !r.siege) return best
     if (u.stance === 'hold' && !r.ranged) return best
@@ -778,16 +810,16 @@ export class World {
     let dx = u.vx * DT, dy = u.vy * DT
     // shoulder room
     const near = r.r + 1.5
-    for (const o of this.around(u.x, u.y, near)) {
-      if (o === u) continue
+    this.forAround(u.x, u.y, near, -1, (o) => {
+      if (o === u) return
       const ox = u.x - o.x, oy = u.y - o.y, d = hyp(ox, oy), min = (r.r + o.r.r) * (o.team === u.team ? 1.05 : 1)
-      if (d >= min) continue
+      if (d >= min) return
       const push = (min - d) * (o.r.siege && !r.siege ? 0.5 : r.siege && !o.r.siege ? 0.05 : 0.24) * (u.ctrl ? 0.4 : 1)
       if (d < 0.01) { dx += (((u.id * 7) % 5) - 2) * 0.02; dy += (((u.id * 11) % 5) - 2) * 0.02 } else {
         dx += (ox / d) * push; dy += (oy / d) * push
         if (want && o.vx * u.vx + o.vy * u.vy <= 0) { dx += (-oy / d) * push * 0.6; dy += (ox / d) * push * 0.6 }    // (past one who stands or comes the other way: to the same hand)
       }
-    }
+    })
     const x0 = u.x, y0 = u.y
     this.shift(u, dx, dy)
     const got = hyp(u.x - x0, u.y - y0)
