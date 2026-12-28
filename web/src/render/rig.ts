@@ -1,0 +1,116 @@
+// The troops' movements: poses worked out for every bone, written into one picture per kind, read back by the vertex shader.
+import * as THREE from 'three'
+import type { Model } from './models.ts'
+
+export const FRAMES = 24
+export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead'] as const
+export type Clip = (typeof CLIPS)[number]
+type E = [number, number, number]
+/** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '-' = not there */
+type Pose = Record<string, E | '-' | undefined> & { root?: E; rootAt?: E }
+
+const S = Math.sin, C = Math.cos, TAU = Math.PI * 2
+const ease = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t) }
+const key = (t: number, ks: [number, ...number[]][]): number[] => {
+  let i = 0; while (i < ks.length - 2 && t > ks[i + 1][0]) i++
+  const [a, b] = [ks[i], ks[i + 1]], k = ease((t - a[0]) / Math.max(1e-6, b[0] - a[0]))
+  return a.slice(1).map((v, c) => v + (b[c + 1] - v) * k)
+}
+
+function legs(p: number, k: number, lift: number): Pose {
+  const l = S(p) * k, r = -l
+  return { LegL: [-l, 0, 0.03], LegR: [-r, 0, -0.03], ShinL: [Math.max(0, C(p + 0.5)) * lift + 0.08, 0, 0], ShinR: [Math.max(0, -C(p + 0.5)) * lift + 0.08, 0, 0] }
+}
+function cape(p: number, out: number, wave: number): Pose {
+  const o: Pose = { Cape: [out * 0.5, 0, 0] }
+  for (let c = 0; c < 5; c++) for (let s = 0; s < 4; s++) o[`Cape${c}${s}`] = [out * 0.2 + wave * S(p - s * 0.85 + c * 0.5) * (0.4 + 0.3 * s), 0, wave * 0.35 * S(p * 1 + c)]
+  o.HairBack = [out * 0.5 + wave * S(p), 0, 0]; o.HairTips = [wave * S(p - 1) * 1.4, 0, 0]; o.HoodA = [out * 0.3, 0, 0]
+  return o
+}
+
+const bowman = (k: string) => /Archer|Longbowman|Jonathan|Spy/.test(k)
+function pose(kind: string, clip: Clip, t: number): Pose {
+  const p = t * TAU, spear = kind === 'U_Spearman', bow = bowman(kind), left = kind === 'U_Jonathan'           // (Jonathan holds his bow in the right hand)
+  const B = left ? 'R' : 'L', D = left ? 'L' : 'R', sg = left ? -1 : 1
+  if (clip === 'dead') {
+    const f = ease(t * 1.7), g = ease(t * 2.4 - 0.2)
+    return { ...cape(p, 0.1, 0), root: [-1.5 * f, 0.25 * f, 0], rootAt: [0, 0.2 * f, -0.3 * f], ArmL: [-0.5 * g, 0, 1.1 * g], ArmR: [-0.4 * g, 0, -1.2 * g], LegL: [-0.35 * g, 0, 0.12], LegR: [-0.05, 0, -0.16 * g], ShinL: [0.6 * g, 0, 0], ShinR: [0.2 * g, 0, 0], Head: [0.15 * g, 0.5 * g, 0], Arrow: '-' }
+  }
+  const base: Pose = { Arrow: '-', Spyglass: kind === 'U_Spy' ? '-' : undefined }
+  if (clip === 'idle') {
+    const b = S(p) * 0.02
+    return { ...base, ...cape(p, 0.12, 0.03), Chest: [0.015 + b, 0, 0], Head: [-b, S(p * 1) * 0.12, 0], ArmL: [b * 2 - 0.02, 0, 0.09], ArmR: [-b * 2, 0, -0.09], LegL: [0, 0, 0.05], LegR: [0, 0, -0.05], ...(spear ? { 'Sword@': [0.02, 0, 0] as E } : {}), ...(bow ? { 'Bow@': [0, 0, 0] as E } : {}) }
+  }
+  if (clip === 'walk' || clip === 'run') {
+    const run = clip === 'run', k = run ? 0.86 : 0.52, a = S(p) * (run ? 0.85 : 0.42)
+    return {
+      ...base, ...legs(p, k, run ? 1.35 : 0.7), ...cape(p * 2, run ? 0.85 : 0.35, run ? 0.13 : 0.06),
+      rootAt: [0, Math.abs(C(p)) * (run ? 0.075 : 0.035) - (run ? 0.05 : 0.02), 0], Body: [run ? 0.2 : 0.06, S(p) * 0.07, 0], Chest: [run ? 0.06 : 0.01, -S(p) * 0.14, 0], Head: [run ? -0.17 : -0.04, S(p) * 0.07, 0],
+      ArmL: [bow && !left ? -0.12 - a * 0.25 : spear ? -0.1 : a, 0, 0.12], ArmR: [spear ? -0.08 : bow && left ? -0.12 + a * 0.25 : -a * 0.8, 0, -0.12], ForeL: [run ? -0.7 : -0.12, 0, 0], ForeR: [spear ? 0 : run ? -0.55 : -0.1, 0, 0],
+      ...(spear ? { 'Sword@': [run ? 0.5 : 0.12, 0, 0] as E } : {}), ...(bow ? { 'Bow@': [0.5, 0, 0] as E } : {}),
+    }
+  }
+  if (clip === 'work') {
+    const [arm, fore, lean] = key(t, [[0, -0.5, -0.3, 0.32], [0.38, -2.5, -0.9, 0.02], [0.56, -2.55, -0.9, 0], [0.7, -0.75, -0.15, 0.42], [1, -0.5, -0.3, 0.32]])
+    return { ...base, ...cape(p, 0.15, 0.04), Body: [lean, 0, 0], Chest: [lean * 0.4, 0.15, 0], Head: [-0.1, 0, 0], ArmR: [arm, 0, -0.12], ForeR: [fore, 0, 0], ArmL: [-0.7 + lean * 0.4, 0, 0.2], ForeL: [-0.5, 0, 0], LegL: [-0.3 - lean, 0, 0.1], ShinL: [0.45, 0, 0], LegR: [0.22 - lean, 0, -0.1], ShinR: [0.2, 0, 0] }
+  }
+  // attack: t = 0..1 over the wind-up, the blow (at `hit` of the way) and what follows
+  if (bow) {
+    const [up, draw, let_] = key(t, [[0, 0.25, 0, 0], [0.24, 1, 0.1, 0], [0.62, 1, 1, 0], [0.66, 1, 1, 1], [0.74, 1, 0.5, 1], [1, 0.35, 0, 1]])
+    return {
+      ...base, ...cape(p, 0.15, 0.04), Arrow: let_ > 0.5 || up < 0.6 ? '-' : [0, 0, 0], Body: [0, sg * -0.75 * up, 0], Chest: [0, sg * -0.5 * up, 0], Head: [0, sg * 1.2 * up, 0],
+      [`Arm${B}`]: [-1.42 * up, sg * 0.0, sg * 0.75 * up], [`Fore${B}`]: [(left ? 0.72 : 0.72) * up, 0, 0], [`Arm${D}`]: [-1.3 * up, sg * (0.9 * up - 0.9 * draw), -sg * 0.35 * draw], [`Fore${D}`]: [-1.5 * up * (0.4 + 0.6 * draw), sg * 0.5 * up, 0],
+      'Bow@': [0, 0, 0], LegL: [-0.22, 0, 0.12], LegR: [0.22, 0, -0.12], ShinL: [0.12, 0, 0], ShinR: [0.12, 0, 0],
+    }
+  }
+  if (spear) {
+    const [lv, th] = key(t, [[0, 0.5, 0], [0.3, 1, -0.5], [0.46, 1, 0.3], [0.54, 1, 1], [0.72, 1, 0.2], [1, 0.5, 0]])
+    return { ...base, ...cape(p, 0.15, 0.04), Body: [0.1 + 0.12 * th, 0, 0], Chest: [0.05, 0.35 * th - 0.2, 0], Head: [-0.12, -0.3 * th + 0.2, 0], ArmR: [-0.45 - 0.8 * th, 0, -0.1], ForeR: [0.55 * th + 0.1, 0, 0], ArmL: [-0.35, 0, 0], 'Sword@': [1.5 * lv, 0, 0], LegL: [-0.42 - 0.12 * th, 0, 0.08], ShinL: [0.45, 0, 0], LegR: [0.35 + 0.1 * th, 0, -0.08], ShinR: [0.15, 0, 0] }
+  }
+  const [ax, az, fx, cy, bx] = key(t, [[0, -0.6, -0.2, -0.3, 0, 0.05], [0.32, -2.55, -0.55, -0.75, -0.5, -0.06], [0.44, -2.35, -0.45, -0.55, -0.35, 0], [0.55, -0.7, 0.35, 0.3, 0.5, 0.26], [0.7, -0.25, 0.45, 0.2, 0.6, 0.24], [1, -0.4, -0.1, -0.2, 0.1, 0.06]])
+  return { ...base, ...cape(p, 0.3, 0.1), Body: [bx, cy * 0.3, 0], Chest: [bx * 0.5, cy, 0], Head: [-bx, -cy * 1.1, 0], ArmR: [ax, 0, az], ForeR: [fx, 0, 0], ArmL: [0.15 - cy * 0.5, 0, 0.35], ForeL: [-0.5, 0, 0], LegL: [-0.4, 0, 0.1], ShinL: [0.4, 0, 0], LegR: [0.38, 0, -0.1], ShinR: [0.15, 0, 0] }
+}
+function engine(clip: Clip, t: number): Pose {
+  const p = t * TAU
+  if (clip === 'walk' || clip === 'run') { const w: E = [p, 0, 0]; return { WheelFL: w, WheelFR: w, WheelRL: w, WheelRR: w, Chassis: [S(p * 2) * 0.012, 0, C(p) * 0.01] } }
+  if (clip === 'attack') { const [a, s] = key(t, [[0, 0, 0], [0.56, -0.05, 0], [0.64, 1.45, 1], [0.7, 1.36, 1], [1, 0.9, 1]]); return { Arm: [a, 0, 0], Stone: s > 0.4 ? '-' : [0, 0, 0], Chassis: [t > 0.6 && t < 0.85 ? S((t - 0.6) * 25) * 0.05 : 0, 0, 0] } }
+  if (clip === 'work') { const [a] = key(t, [[0, 0.9], [1, 0]]); return { Arm: [a, 0, 0], Stone: t < 0.9 ? '-' : [0, 0, 0], Crank: [p * 3, 0, 0] } }
+  if (clip === 'dead') { const f = ease(t * 1.5); return { Chassis: [0, 0, 0.22 * f], root: [0, 0, 0], rootAt: [0, -0.5 * f, 0], Arm: [0.5 * f, 0, 0], WheelFL: [0, 0, 1.2 * f], WheelRR: [0, 0, -0.9 * f], Stone: '-' } }
+  return {}
+}
+
+export function bakeRig(name: string, model: Model) {
+  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, Hh = FRAMES * CLIPS.length, data = new Float32Array(W * Hh * 4)
+  const id = (n: string) => bones.findIndex((b) => b.name === n)
+  if (id('Sword') >= 0 && id('HandR') >= 0) bones[id('Sword')].parent = id('HandR')
+  const M = bones.map(() => new THREE.Matrix4()), R = bones.map(() => new THREE.Quaternion()), T = new THREE.Matrix4(), Q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3()
+  CLIPS.forEach((clip, ci) => {
+    for (let f = 0; f < FRAMES; f++) {
+      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work')
+      const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
+      const root = new THREE.Matrix4(), rq = new THREE.Quaternion()
+      if (ps.root) { rq.setFromEuler(e.set(...ps.root)); root.makeRotationFromQuaternion(rq) }
+      if (ps.rootAt) root.setPosition(...ps.rootAt)
+      const done = new Set<number>()
+      const solve = (b: number) => {
+        if (done.has(b)) return
+        done.add(b)
+        const k = bones[b], par = k.parent
+        if (par >= 0) solve(par)
+        const pm = par >= 0 ? M[par] : root, pr = par >= 0 ? R[par] : rq, pp = par >= 0 ? bones[par].pivot : [0, 0, 0]
+        v.set(k.pivot[0] - pp[0], k.pivot[1] - pp[1], k.pivot[2] - pp[2]).applyMatrix4(pm)
+        const held = ps[k.name + '@'], own = ps[k.name]
+        if (held && held !== '-') Q.setFromEuler(e.set(...held)); else { Q.copy(pr); if (own && own !== '-') Q.multiply(new THREE.Quaternion().setFromEuler(e.set(...own))) }
+        R[b].copy(Q); T.makeRotationFromQuaternion(Q); T.setPosition(v); M[b].copy(T)
+      }
+      for (let b = 0; b < nb; b++) {
+        solve(b)
+        const m = M[b].elements, o = ((ci * FRAMES + f) * W + b * 3) * 4, hide = ps[bones[b].name] === '-' ? 0 : 1
+        for (let r = 0; r < 3; r++) { data[o + r * 4] = m[r] * hide; data[o + r * 4 + 1] = m[4 + r] * hide; data[o + r * 4 + 2] = m[8 + r] * hide; data[o + r * 4 + 3] = m[12 + r] }
+      }
+    }
+  })
+  const tex = new THREE.DataTexture(data, W, Hh, THREE.RGBAFormat, THREE.FloatType)
+  tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.needsUpdate = true
+  return tex
+}

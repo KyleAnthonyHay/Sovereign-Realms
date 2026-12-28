@@ -1,0 +1,197 @@
+// The panels over a battle. What changes often is written in place; a panel is built again only when its shape changes.
+import type { Game } from '../game.ts'
+import { GROUPS } from '../game.ts'
+import { BUILDABLE, BUILDINGS, RULES, TROOPS, farmLimit, type BuildingKind, type UnitKind } from '../core/rules.ts'
+import type { Building, Unit } from '../sim/world.ts'
+import { I, clock, h, icon, portrait, set } from './dom.ts'
+
+const GROUP_TABS = ['Economy', 'Military', 'Defence'] as const
+const STANCE = { aggressive: ['Aggressive', 'Go after foes they see'], defensive: ['Defensive', 'Fight near their place'], hold: ['Hold', 'Never leave their place'] } as const
+const show = (e: HTMLElement, on: boolean) => { if (e.hidden === on) e.hidden = !on }
+const cost = (gold: number, food: number, R: { gold: number; food: number }) => h('span', null, gold ? h('span.cost' + (R.gold < gold ? '.no' : ''), null, icon(I.coin, 14), String(gold)) : null, food ? h('span.cost' + (R.food < food ? '.no' : ''), null, icon(I.food, 14), String(food)) : null)
+
+export class Hud {
+  private g: Game
+  readonly root = h('div', { style: 'position:absolute;inset:0;pointer-events:none' })
+  private top: Record<string, HTMLElement> = {}
+  private bar = h('div.top.panel'); private alerts = h('div.alerts'); private hint = h('div.hint.panel'); private tip = h('div.tip.panel')
+  private map = h('canvas', { width: 428, height: 428 }) as HTMLCanvasElement; private thumb = new Image(); private fog = document.createElement('canvas')
+  private north = h('div.n', { title: 'Turn to north' }, 'N')
+  private tab: HTMLElement; private build = h('div.build.panel'); private sel = h('div.sel.panel'); private groups = h('div.groups.panel')
+  private hero = h('div.heroc.panel'); private heroHelp = h('div.heroh.panel'); private cross = h('div.cross')
+  private fps = h('div.fps'); private corner: HTMLElement; private wait = h('div.hint.panel', { style: 'top:120px;bottom:auto' }, 'Waiting for the other players')
+  private group: (typeof GROUP_TABS)[number] = 'Economy'
+  private keys = { sel: '', build: '', groups: '', alerts: '' }
+  private live: (() => void)[] = []
+  private at = 0; private mapAt = 0; showFps = false; private fr = { n: 0, t: 0, v: 0 }
+
+  constructor(g: Game, thumb: string, act: { help: () => void; pause: () => void }) {
+    this.g = g; this.thumb.src = thumb
+    const cell = (k: string, ic: HTMLElement, title: string, big = true) => { const b = h('b'), s = h('small'); this.top[k] = b; this.top[k + 's'] = s; return (this.top[k + 'c'] = h('div.c', { title }, ic, big ? h('div.v', null, b, s) : b)) }
+    const hp = h('i'); this.top.hp = hp
+    this.bar.append(cell('gold', icon(I.coin, 22), 'Gold, what your stores hold, and what comes in'), cell('food', icon(I.food, 22), 'Food, what your stores hold, and what comes in'), cell('pop', icon(I.pop, 22), 'Troops and room for them. Farms and castle levels make room'),
+      (this.top.king = h('button.c', { title: 'King David (K)', onclick: () => { const k = g.king; if (k) { g.choose([k]); g.lookAt([k]) } } }, portrait(TROOPS.king.portrait, 30), h('div.v', null, (this.top.kingt = h('small')), h('div.bar.hp', null, hp)))),
+      (this.top.men = h('button.c', { title: 'Builders: click for a free one (V)', onclick: () => g.key(new KeyboardEvent('keydown', { code: 'KeyV' })) }, icon(I.builder, 20), (this.top.build = h('b')))), cell('time', icon(I.clock, 18), 'Time', false))
+    this.corner = h('div.corner', null, h('button.sq.panel', { title: 'Controls (F1)', onclick: act.help }, icon(I.help, 20)), h('button.sq.panel', { title: 'Pause (Esc)', onclick: act.pause }, icon(I.pause, 20)))
+    const map = h('div.map.panel', null, this.map, this.north)
+    this.north.style.cursor = 'pointer'; this.north.onclick = () => g.eye.north()
+    const spot = (e: PointerEvent) => { const r = this.map.getBoundingClientRect(), H = g.world.map.half; return { x: ((e.clientX - r.left) / r.width) * 2 * H - H, y: H - ((e.clientY - r.top) / r.height) * 2 * H } }
+    this.map.onpointerdown = (e) => { const p = spot(e); if (e.button === 2) { if (g.sel.length) g.order(p.x, p.y, e.ctrlKey, e.shiftKey) } else if (e.button === 0) { if (g.mode === 'attack') { g.order(p.x, p.y, true, e.shiftKey); g.mode = null } else { this.map.setPointerCapture(e.pointerId); g.eye.go(p.x, p.y) } } }
+    this.map.onpointermove = (e) => { if (e.buttons & 1) { const p = spot(e); g.eye.go(p.x, p.y) } }
+    this.map.oncontextmenu = (e) => e.preventDefault()
+    this.tab = h('button.tab.panel', { onclick: () => { g.buildOpen = !g.buildOpen; g.sound.play('click', 0.4) } }, h('kbd', null, 'B'), icon(I.hammer, 30), 'Build')
+    this.root.append(this.bar, this.corner, this.alerts, this.hint, this.wait, map, this.tab, this.build, this.sel, this.groups, this.hero, this.heroHelp, this.cross, this.tip, this.fps)
+    for (const e of this.root.children) if (!['alerts', 'hint', 'tip', 'fps', 'cross', 'heroh'].some((c) => e.classList.contains(c))) (e as HTMLElement).style.pointerEvents = 'auto'
+    g.onBuildKey = (n) => { const k = BUILDABLE.filter((b) => BUILDINGS[b].group === this.group)[n - 1]; if (k) this.pick(k) }
+  }
+  private pick(k: BuildingKind) { const why = this.locked(k); if (this.g.try(why)) { this.g.buildOpen = false; this.g.startPlacing(k); this.g.sound.play('click', 0.6) } }
+  private locked(k: BuildingKind): string | null {
+    const g = this.g, r = BUILDINGS[k], R = g.realm, L = r.levels[0], n = g.world.buildings.filter((b) => b.team === g.team && b.kind === k).length
+    if (r.needsCastle && R.castleLevel < r.needsCastle) return `Needs castle level ${r.needsCastle}`
+    const max = this.limit(k); if (max && n >= max) return k === 'cattower' ? 'Two at most' : 'Raise the castle for more'
+    return R.gold < L.gold ? 'Not enough gold' : R.food < L.food ? 'Not enough food' : null
+  }
+  private limit(k: BuildingKind) { const c = this.g.realm.castleLevel; return k === 'farm' ? farmLimit(c) : k === 'tower' ? RULES.maxTowers[c - 1] : k === 'cattower' ? RULES.maxCatTowers : 0 }
+
+  update(now: number, dt: number) {
+    const g = this.g
+    this.fr.n++; this.fr.t += dt; if (this.fr.t > 0.5) { this.fr.v = this.fr.n / this.fr.t; this.fr.n = this.fr.t = 0 }
+    this.root.classList.toggle('hero', g.hero)
+    // (what follows the pointer is moved every frame)
+    const m = g.hoverMine
+    show(this.tip, m >= 0 && !g.hero && !g.placing)
+    if (m >= 0) { const L = BUILDINGS.mine.levels[0]; set(this.tip, `Free gold mine: a Builder can claim it for ${L.gold} gold`); this.place(this.tip) } else if (g.placing?.why) { show(this.tip, true); set(this.tip, g.placing.why); this.place(this.tip) }
+    if (now - this.at < 90) return
+    this.at = now
+    this.topbar(); this.news(now); this.hints(); this.builds(); this.chosen(); this.platoons(); this.heroes()
+    if (now - this.mapAt > 180) { this.mapAt = now; this.drawMap() }
+    show(this.wait, g.stalled > 0 && now - g.stalled > 700)
+    show(this.fps, this.showFps); if (this.showFps) { const i = g.view.gl.info.render; set(this.fps, `${this.fr.v.toFixed(0)} fps  ${(i.triangles / 1e6).toFixed(2)} M triangles  ${i.calls} draws${g.link.online ? `  ${((g.link as unknown as { ping: number }).ping).toFixed(0)} ms` : ''}`) }
+    document.body.style.cursor = g.mode === 'attack' || (g.hover && g.hover.team !== g.team && g.sel.length) ? 'crosshair' : g.hover || m >= 0 ? 'pointer' : ''
+  }
+  private place(e: HTMLElement) { const u = +getComputedStyle(document.documentElement).getPropertyValue('--u') || 1; e.style.left = `${this.g.mouse.x / u}px`; e.style.top = `${this.g.mouse.y / u}px` }
+
+  private topbar() {
+    const g = this.g, R = g.realm, t = this.top, w = g.world
+    set(t.gold, String(Math.floor(R.gold))); set(t.golds, `/ ${R.goldCap}  +${R.income}/min`); set(t.food, String(Math.floor(R.food))); set(t.foods, `/ ${R.foodCap}  +${R.foodIncome}/min`)
+    t.goldc.classList.toggle('full', R.gold >= R.goldCap); t.foodc.classList.toggle('full', R.food >= R.foodCap)
+    set(t.pop, `${R.pop} / ${R.popCap}`); set(t.pops, R.pop >= R.popCap ? (R.housing < R.ceiling ? 'build a Farm' : 'raise the castle') : 'troops')
+    const k = g.king
+    set(t.kingt, k ? `${Math.ceil(k.hp)} / ${k.r.hp}` : `rises in ${Math.max(0, Math.ceil(R.kingAt - w.time))} s`); t.hp.style.width = `${k ? (k.hp / k.r.hp) * 100 : 0}%`; t.hp.style.background = k && k.hp < k.r.hp * 0.35 ? 'var(--red)' : ''
+    const b = w.units.filter((u) => !u.dead && u.team === g.team && u.kind === 'builder'), free = b.filter((u) => u.order.t === 'idle').length
+    set(t.build, `${b.length}/${RULES.maxBuilders[R.castleLevel - 1]}`); t.men.classList.toggle('full', free > 0); t.men.title = `Builders${free ? `, ${free} free` : ''}: click for one (V)`
+    set(t.time, clock(w.time))
+  }
+  private news(now: number) {
+    const g = this.g; g.notes = g.notes.filter((n) => now - n.at < 6500)
+    const key = g.notes.map((n) => n.at + n.text).join('|')
+    if (key !== this.keys.alerts) { this.keys.alerts = key; this.alerts.replaceChildren(...g.notes.map((n) => h('div.alert.panel' + (n.bad ? '.bad' : ''), { onclick: () => { if (n.x !== undefined) g.eye.go(n.x, n.y!) } }, icon(n.icon, 16), n.text))) }
+  }
+  private hints() {
+    const g = this.g, t = g.placing ? 'Click to build   T turn   Shift build several   right-click cancel' : g.mode === 'attack' ? 'Click where to attack   Esc cancel' : g.mode === 'patrol' ? 'Click the far end of the patrol   Esc cancel' : ''
+    show(this.hint, !!t); if (t) set(this.hint, t)
+  }
+
+  private builds() {
+    const g = this.g, open = g.buildOpen && !g.hero
+    show(this.build, open); this.tab.classList.toggle('on', open)
+    if (!open) { this.keys.build = ''; return }
+    const list = BUILDABLE.filter((k) => BUILDINGS[k].group === this.group), key = this.group + list.map((k) => (this.locked(k) ?? '') + this.count(k)).join()
+    if (key === this.keys.build) return
+    this.keys.build = key
+    const about = h('div.about', null, 'Pick a building, then a level place inside the land you have explored.')
+    this.build.replaceChildren(h('div.tabs', null, ...GROUP_TABS.map((t) => h('button' + (t === this.group ? '.on' : ''), { onclick: () => { this.group = t; g.sound.play('click', 0.4) } }, t))), h('div.row', null, ...list.map((k, i) => {
+      const r = BUILDINGS[k], why = this.locked(k), max = this.limit(k)
+      return h('button.cell' + (why ? '.off' : ''), { onclick: () => this.pick(k), onpointerenter: () => set(about, r.about) }, h('kbd.k', null, String(i + 1)), h('span.n', null, max ? `${this.count(k)}/${max}` : this.count(k) ? String(this.count(k)) : ''), portrait(r.portrait, 58), h('b', null, r.name), cost(r.levels[0].gold, r.levels[0].food, g.realm), why && !/enough/.test(why) ? h('span.why', null, why) : null)
+    })), about)
+  }
+  private count(k: BuildingKind) { const g = this.g; return g.world.buildings.filter((b) => b.team === g.team && b.kind === k).length }
+
+  private chosen() {
+    const g = this.g, w = g.world, b = g.bld, us = g.sel
+    this.sel.classList.toggle('shift', g.buildOpen)
+    const m = g.mineAt, on = !g.hero && (us.length > 0 || !!b || m >= 0)
+    show(this.sel, on)
+    if (!on) { this.keys.sel = ''; return }
+    let key: string
+    if (us.length) { const c = new Map<UnitKind, number>(); for (const u of us) c.set(u.kind, (c.get(u.kind) ?? 0) + 1); key = 'u' + [...c].join() + us[0].stance + g.mode + (us.length === 1 ? us[0].id : '') } else if (b) key = `b${b.id}|${b.level}|${b.done}|${b.up > 0}|${b.queue.join()}|${b.team === g.team ? (BUILDINGS[b.kind].trains ?? []).map((k) => w.canTrain(b, k)).join() + w.canUpgrade(b) : ''}` ; else key = 'm' + m + g.realm.gold
+    if (key !== this.keys.sel) { this.keys.sel = key; this.live = []; this.sel.replaceChildren(...(us.length ? this.troops(us) : b ? this.house(b) : this.vein(m))) }
+    for (const f of this.live) f()
+  }
+  private health(hp: () => number, max: () => number) { const t = h('div.hpn'), i = h('i'); this.live.push(() => { set(t, `${Math.ceil(hp())} / ${max()}`); const f = hp() / max(); i.style.width = `${f * 100}%`; i.style.background = f < 0.35 ? 'var(--red)' : f < 0.6 ? 'var(--gold)' : '' }); return h('div', null, t, h('div.bar', null, i)) }
+  private act(name: string, ic: number, key: string, title: string, run: () => void, on = false, cls = '') { return h('button.act' + (on ? '.on' : '') + cls, { title, onclick: () => run() }, key ? h('kbd', null, key) : null, icon(ic, 22), name) }
+
+  private troops(us: Unit[]): HTMLElement[] {
+    const g = this.g, one = us.length === 1 ? us[0] : null, kinds = new Map<UnitKind, Unit[]>()
+    for (const u of us) kinds.set(u.kind, [...(kinds.get(u.kind) ?? []), u])
+    const fight = us.some((u) => u.kind !== 'builder'), st = us.find((u) => u.kind !== 'builder')?.stance ?? 'defensive'
+    const who = one ? h('div.who', null, portrait(one.r.portrait, 64), h('div', null, h('h3', null, one.r.name), h('div.sub', null, one.r.about), this.health(() => one.hp, () => one.r.hp)))
+      : h('div', null, h('h3', null, `${us.length} troops`), h('div.kinds', { style: 'margin-top:7px' }, ...[...kinds].map(([k, l]) => h('button', { title: `${TROOPS[k].plural}: click for these only`, onclick: () => g.choose(g.sel.filter((u) => u.kind === k)) }, portrait(TROOPS[k].portrait, 44), h('b', null, String(l.length))))))
+    const acts = h('div.acts', null)
+    if (fight) acts.append(this.act('Attack', I.swords, 'F', 'Go there and fight whatever is on the way', () => { g.mode = g.mode === 'attack' ? null : 'attack' }, g.mode === 'attack'), this.act('Patrol', I.patrol, 'P', 'Walk to and fro and fight', () => { g.mode = g.mode === 'patrol' ? null : 'patrol' }, g.mode === 'patrol'))
+    else acts.append(this.act('Build', I.hammer, 'B', 'Choose a building', () => { g.buildOpen = true }))
+    acts.append(this.act('Stop', I.stop, 'X', 'Drop every order', () => g.stop()))
+    if (fight) acts.append(this.act(STANCE[st][0], I[st], 'G', STANCE[st][1], () => g.stance()))
+    if (one?.r.hero) acts.append(this.act('Lead him', I.crown, 'Tab', 'Play him yourself', () => g.heroMode(true)))
+    return [who, acts]
+  }
+  private house(b: Building): HTMLElement[] {
+    const g = this.g, w = g.world, r = BUILDINGS[b.kind], own = b.team === g.team, L = w.level(b), N = w.upgradeCost(b), facts: string[] = []
+    if (L.yield && b.kind !== 'castle') facts.push(`+${L.yield * (60 / RULES.payout)} ${b.kind === 'farm' ? 'food' : 'gold'} a minute`)
+    if (L.housing) facts.push(`houses ${L.housing}`); if (L.storage) facts.push(`stores ${L.storage}`); if (L.dmg) facts.push(`${(L.shots ?? 1) * L.dmg} damage a volley, ${L.range} m`)
+    const state = h('div.sub'), who = h('div.who', null, portrait(r.portrait, 64), h('div', null, h('h3', null, `${own ? '' : 'Enemy '}${r.name}${r.levels.length > 1 ? `, level ${b.level}` : ''}`), state, this.health(() => b.hp, () => w.maxHp(b))))
+    this.live.push(() => set(state, !b.done ? `Being built: ${Math.floor(b.built * 100)}%${own && !b.workers ? ', no Builder at work' : ''}` : b.up > 0 ? `Being raised to level ${b.level + 1}: ${Math.floor(b.up * 100)}%` : facts.join(', ') || r.about))
+    if (!own) return [who]
+    const out = [who]
+    if (r.trains && b.done) {
+      const q = h('div.queue'), fill = h('i.p')
+      this.live.push(() => { fill.style.width = `${b.train * 100}%` })
+      b.queue.forEach((k, i) => q.append(h('button', { title: `${TROOPS[k].name}: click to cancel`, onclick: () => g.untrain(b, i) }, portrait(TROOPS[k].portrait, 32), i === 0 ? fill : null)))
+      out.push(h('div', null, h('div.row', null, ...r.trains.map((k) => { const t = TROOPS[k], why = w.canTrain(b, k); return h('button.cell' + (why ? '.off' : ''), { title: `${t.about} Shift-click for five.`, onclick: (e: MouseEvent) => g.train(b, k, e.shiftKey ? 5 : 1) }, portrait(t.portrait, 50), h('b', null, t.name), cost(t.gold, t.food, g.realm), why && !/enough/.test(why) ? h('span.why', null, why) : null) })), b.queue.length ? q : null))
+    }
+    const acts = h('div.acts')
+    if (N && b.done && !(b.up > 0)) { const why = w.canUpgrade(b); acts.append(h('button.cell' + (why ? '.off' : ''), { title: `Raise to level ${b.level + 1}`, onclick: () => g.upgrade(b) }, icon(I.up, 26), h('b', null, `Level ${b.level + 1}`), cost(N.gold, N.food, g.realm), why && !/enough/.test(why) ? h('span.why', null, why) : null)) }
+    if (b.kind !== 'castle') { let sure = 0; const a = this.act(b.done ? 'Demolish' : 'Cancel', I.cancel, '', b.done ? 'Pull it down for part of its price' : 'Give up this site for part of its price', () => { if (performance.now() - sure < 2500) g.demolish(b); else { sure = performance.now(); a.lastChild!.textContent = 'Sure?' } }, false, '.danger'); acts.append(a) }
+    out.push(acts)
+    return out
+  }
+  private vein(i: number): HTMLElement[] {
+    const g = this.g, L = BUILDINGS.mine.levels[0], ok = g.realm.gold >= L.gold
+    return [h('div.who', null, portrait(BUILDINGS.mine.portrait, 64), h('div', null, h('h3', null, 'Free gold mine'), h('div.sub', null, `Claimed, it brings ${L.yield! * (60 / RULES.payout)} gold a minute. A Builder walks there and opens it.`))), h('div.acts', null, h('button.cell' + (ok ? '' : '.off'), { onclick: () => g.claim(i) }, icon(I.flag, 26), h('b', null, 'Claim'), cost(L.gold, L.food, g.realm)))]
+  }
+
+  private platoons() {
+    const g = this.g, n = [0, 0, 0, 0, 0, 0, 0]
+    for (const u of g.mine) n[u.platoon]++
+    const on = new Set(g.sel.map((u) => u.platoon)), key = n.slice(1).join() + [...on].join('-')
+    show(this.groups, !g.hero)
+    if (key === this.keys.groups) return
+    this.keys.groups = key
+    this.groups.replaceChildren(...[1, 2, 3, 4, 5, 6].map((i) => h('button' + (n[i] ? '' : '.no') + (n[i] && on.size === 1 && on.has(i) ? '.on' : ''), { style: `--gc:${GROUPS[i]}`, title: n[i] ? `Platoon ${i}: ${n[i]}. Twice: look there` : `Ctrl+${i} makes the chosen troops platoon ${i}`, onclick: (e: MouseEvent) => g.group(i, e.ctrlKey || (!n[i] && g.sel.length > 0), e.shiftKey) }, String(i), n[i] ? h('small', null, String(n[i])) : null)))
+  }
+  private heroes() {
+    const g = this.g, k = g.lead
+    for (const e of [this.hero, this.heroHelp, this.cross]) show(e, g.hero)
+    if (!g.hero || !k) return
+    if (!this.hero.childElementCount || this.hero.dataset.k !== k.kind) { this.hero.dataset.k = k.kind; const t = h('b'), i = h('i'); this.hero.replaceChildren(portrait(k.r.portrait, 44), h('div', null, h('b', null, k.r.name + ' '), t, h('div.bar', { style: 'margin-top:6px' }, i))); (this.hero as unknown as { up: (u: Unit) => void }).up = (u) => { set(t, `${Math.ceil(u.hp)} / ${u.r.hp}`); i.style.width = `${(u.hp / u.r.hp) * 100}%` } }
+    (this.hero as unknown as { up: (u: Unit) => void }).up(k)
+    set(this.heroHelp, 'WASD walk   Shift run   Space jump   Click strike   1 follow me   2 charge   3 hold   Tab overview')
+  }
+
+  private drawMap() {
+    const g = this.g, w = g.world, c = this.map.getContext('2d')!, S = this.map.width, H = w.map.half, X = (x: number) => ((x + H) / (2 * H)) * S, Y = (y: number) => ((H - y) / (2 * H)) * S
+    if (this.thumb.complete && this.thumb.naturalWidth) c.drawImage(this.thumb, 0, 0, S, S); else { c.fillStyle = '#28483a'; c.fillRect(0, 0, S, S) }
+    const n = w.seeN, F = this.fog; if (F.width !== n) F.width = F.height = n
+    const fc = F.getContext('2d')!, im = fc.createImageData(n, n), se = w.sight[g.team], ex = w.explored[g.team]
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * n + i, o = ((n - 1 - j) * n + i) * 4; im.data[o] = 10; im.data[o + 1] = 12; im.data[o + 2] = 14; im.data[o + 3] = se[a] ? 0 : ex[a] ? 70 : 150 }
+    fc.putImageData(im, 0, 0); c.imageSmoothingEnabled = true; c.drawImage(F, 0, 0, S, S)
+    w.map.meta.mines.forEach((m, i) => { if (w.buildings.some((b) => b.mine === i && b.known[g.team])) return; c.fillStyle = '#f0b440'; c.strokeStyle = '#1b1508'; c.lineWidth = 2; c.beginPath(); const x = X(m.p[0]), y = Y(m.p[1]); c.moveTo(x, y - 8); c.lineTo(x + 7, y); c.lineTo(x, y + 8); c.lineTo(x - 7, y); c.closePath(); c.fill(); c.stroke() })
+    for (const b of w.buildings) { if (!b.known[g.team]) continue; const r = b.kind === 'castle' ? 9 : 5; c.fillStyle = b.team === g.team ? '#8be36b' : '#ef5a40'; c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 2; c.fillRect(X(b.cx) - r, Y(b.cy) - r, r * 2, r * 2); c.strokeRect(X(b.cx) - r, Y(b.cy) - r, r * 2, r * 2) }
+    for (const u of w.units) { if (u.dead || (u.team !== g.team && !w.sees(g.team, u))) continue; const r = u.r.hero ? 5 : 2.6; c.fillStyle = u.team === g.team ? (u.r.hero ? '#ffe08a' : '#c5ffae') : '#ff7a5e'; c.beginPath(); c.arc(X(u.x), Y(u.y), r, 0, 7); c.fill() }
+    // what the eye takes in
+    c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); let k = 0
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 0.9], [-1, 0.9]]) { const p = g.eye.pick(a, b); if (p) { if (k++) c.lineTo(X(p.x), Y(p.y)); else c.moveTo(X(p.x), Y(p.y)) } }
+    c.closePath(); if (k > 2) c.stroke()
+    this.north.style.transform = `translateX(-50%) rotate(${g.eye.yaw}rad)`
+  }
+}

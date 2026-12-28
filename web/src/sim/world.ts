@@ -1,0 +1,831 @@
+// The battle: troops, buildings, arrows, economy, sight. Runs at a fixed 20 steps a second, knows nothing of the screen.
+import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
+import type { GameMap, Mine } from '../core/map.ts'
+import { DX, DY, FAR, NavGrid, distances } from '../core/nav.ts'
+import { BUILDINGS, RULES, TROOPS, farmLimit, type BuildingKind, type Difficulty, type Level, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
+
+export const DT = 0.05
+export type Order =
+  | { t: 'idle' } | { t: 'move' | 'amove'; x: number; y: number; f: Field | null; run?: boolean }
+  | { t: 'attack'; id: number } | { t: 'patrol'; ax: number; ay: number; bx: number; by: number; f: Field | null; back: boolean }
+  | { t: 'build'; id: number }
+export interface Field { key: string; goals: number[]; dist: Uint16Array | null; version: number; used: number }
+
+export interface Unit {
+  id: number; team: number; kind: UnitKind; r: Troop; x: number; y: number; z: number; px: number; py: number; pz: number; yaw: number; pyaw: number
+  vx: number; vy: number; hp: number; dead: number; order: Order; queue: Order[]; stance: Stance; target: number; homeX: number; homeY: number
+  cool: number; swing: number; struck: boolean; aimYaw: number; look: number; stuck: number; hurtAt: number; seenAt: number; working: boolean; running: boolean
+  wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; yaw: number } | null; jump: number; vz: number; attackers: number
+}
+export interface Building {
+  id: number; team: number; kind: BuildingKind; model: string; x: number; y: number; z: number; yaw: number; level: number; hp: number; built: number; done: boolean
+  up: number; queue: UnitKind[]; train: number; rally: { x: number; y: number } | null; pay: number; cool: number; target: number; hurtAt: number; repair: boolean
+  cells: number[]; mine: number; known: [boolean, boolean]; workers: number; hx: number; hy: number; cx: number; cy: number; dead: boolean; name: string
+}
+export interface Shot { id: number; kind: 'arrow' | 'stone'; team: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; T: number; arc: number; target: number; building: boolean; dmg: number; vsB: number; from: number }
+export interface Realm {
+  gold: number; food: number; goldCap: number; foodCap: number; pop: number; popCap: number; housing: number; ceiling: number; castle: Building | null; castleLevel: number
+  kingAt: number; jonathanAt: number; spyAt: number; income: number; foodIncome: number; scale: number; lost: number; killed: number; mined: number; razed: number; trained: number
+}
+export type Event =
+  | { e: 'hit' | 'swing' | 'bow' | 'death' | 'arrowHit' | 'arrowWood' | 'boom' | 'catapult' | 'collapse' | 'hammer' | 'step' | 'hitBuilding'; x: number; y: number; z: number; team?: number; id?: number; kind?: string }
+  | { e: 'pay'; team: number; gold: number; food: number; x: number; y: number; z: number }
+  | { e: 'built' | 'levelled' | 'placed' | 'removed' | 'lostBuilding'; team: number; b: Building }
+  | { e: 'trained'; team: number; kind: UnitKind; u: Unit } | { e: 'attacked'; team: number; x: number; y: number; what: string }
+  | { e: 'fallen' | 'risen'; team: number; kind: UnitKind } | { e: 'note'; team: number; text: string; bad?: boolean } | { e: 'over'; winner: number }
+  | { e: 'wave'; team: number }
+
+const HASH = 4, wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a }
+export const SEE = 2          // metres a sight cell
+
+export class World {
+  readonly map: GameMap
+  readonly nav: NavGrid
+  units: Unit[] = []
+  buildings: Building[] = []
+  shots: Shot[] = []
+  events: Event[] = []
+  realms: [Realm, Realm]
+  time = 0
+  tick = 0
+  over = -1
+  readonly difficulty: Difficulty
+  /** sight, a cell of two metres: [team] 1 = in sight now; explored stays */
+  readonly seeN: number
+  readonly sight: [Uint8Array, Uint8Array]
+  readonly explored: [Uint8Array, Uint8Array]
+  sightVersion = 0
+  navVersion = 0
+  /** trees as [x, y, radius], and whether each still stands */
+  trees: Float32Array = new Float32Array(0)
+  treeUp: Uint8Array = new Uint8Array(0)
+  felled: number[] = []
+  private uid = 1
+  private byId = new Map<number, Unit | Building>()
+  private fields = new Map<string, Field>()
+  private pending: Field[] = []
+  private hash = new Map<number, Unit[]>()
+  private treeCells = new Map<number, number[]>()
+  private lastAlert = [-99, -99]
+  private rnd: () => number
+  readonly region: number
+
+  constructor(map: GameMap, opt: { difficulty?: Difficulty; seed?: number; trees?: Float32Array } = {}) {
+    this.map = map
+    this.nav = NavGrid.build(map)
+    this.difficulty = opt.difficulty ?? 1
+    let s = (opt.seed ?? 7) >>> 0
+    this.rnd = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+    this.seeN = Math.round((map.half * 2) / SEE)
+    const N = this.seeN * this.seeN
+    this.sight = [new Uint8Array(N), new Uint8Array(N)]; this.explored = [new Uint8Array(N), new Uint8Array(N)]
+    const realm = (): Realm => ({ gold: RULES.gold, food: RULES.food, goldCap: 0, foodCap: 0, pop: 0, popCap: 0, housing: 0, ceiling: 0, castle: null, castleLevel: 1, kingAt: 0, jonathanAt: 0, spyAt: 0, income: 0, foodIncome: 0, scale: 1, lost: 0, killed: 0, mined: 0, razed: 0, trained: 0 })
+    this.realms = [realm(), realm()]
+    for (const p of map.meta.props) this.blockProp(p.m, p.p[0], p.p[1], p.s, (p.y * Math.PI) / 180)
+    if (opt.trees) this.plantTrees(opt.trees)
+    const s0 = map.meta.teams[0].start
+    this.region = this.nav.region[this.nav.near(s0[0], s0[1])]
+    map.meta.teams.forEach((t, team) => {
+      this.addBuilding('castle', team, t.castle[0], t.castle[1], (t.yaw * Math.PI) / 180, true)
+      for (const b of t.buildings) this.addBuilding(b.m === 'SM_WatchTower' ? 'tower' : 'farm', team, b.p[0], b.p[1], (b.y * Math.PI) / 180, true, b.m)
+      const f = atan2(t.rally[1] - t.castle[1], t.rally[0] - t.castle[0]), side = [-sin(f), cos(f)], fwd = [cos(f), sin(f)]
+      const put = (k: UnitKind, a: number, b: number) => { const u = this.spawn(k, team, t.start[0] + fwd[0] * a + side[0] * b, t.start[1] + fwd[1] * a + side[1] * b); u.yaw = u.pyaw = f; return u }
+      put('king', 5, 0)
+      for (let i = 0; i < RULES.swordsmen; i++) put('swordsman', 2, (i - 2) * 1.6)
+      for (let i = 0; i < RULES.archers; i++) put('archer', -0.5, (i - 1) * 1.8)
+      for (let i = 0; i < RULES.builders; i++) put('builder', -2.5, 3 + i * 1.6)
+      this.realms[team].gold = RULES.gold; this.realms[team].food = RULES.food
+    })
+    this.census()
+    this.look()
+  }
+
+  random() { return this.rnd() }
+  unit(id: number): Unit | null { const u = this.byId.get(id); return u && 'r' in u && !u.dead ? (u as Unit) : null }
+  building(id: number): Building | null { const b = this.byId.get(id); return b && 'level' in b && !(b as Building).dead ? (b as Building) : null }
+  emit(e: Event) { this.events.push(e) }
+
+  // ---------------------------------------------------------------- the ground
+  private blockProp(m: string, x: number, y: number, s: number, yaw: number) {
+    const n = this.nav
+    // (a mine's mouth lies in its rock; the rock is the wall. Big stones and the harbours' houses stand in the way)
+    const size: Record<string, [number, number]> = { SM_RD_Boulder_A: [0.7, 0.7], SM_RD_Boulder_B: [1.1, 1], SM_RD_Boulder_C: [1.1, 1.2], SM_Port_Warehouse: [5, 4.2], SM_Port_Crane: [1.6, 1.4], SM_Well: [1.2, 1], SM_RD_GoldCart: [1.4, 0.7] }
+    const q = size[m]
+    if (q) n.rect(x, y, q[0] * s, q[1] * s, yaw, (k) => { n.solid[k]++ })
+  }
+  private plantTrees(t: Float32Array) {
+    this.trees = t; this.treeUp = new Uint8Array(t.length / 3).fill(1)
+    for (let i = 0; i < t.length / 3; i++) {
+      const k = this.nav.cell(t[i * 3], t[i * 3 + 1])
+      this.nav.slow[k] = Math.min(250, this.nav.slow[k] + 40)
+      const c = this.treeCells.get(k); if (c) c.push(i); else this.treeCells.set(k, [i])
+    }
+  }
+  private fell(cells: number[]) {
+    for (const k of cells) for (const i of this.treeCells.get(k) ?? []) if (this.treeUp[i]) { this.treeUp[i] = 0; this.felled.push(i); this.nav.slow[k] = Math.max(0, this.nav.slow[k] - 40) }
+  }
+
+  /** the way to a set of cells: shared by all who ask for the same; null until it is worked out */
+  field(key: string, goals: number[]): Field {
+    let f = this.fields.get(key)
+    if (f && f.version === this.navVersion) { f.used = this.tick; return f }
+    const old = f?.dist ?? null
+    f = { key, goals, dist: old, version: this.navVersion, used: this.tick }
+    this.fields.set(key, f); this.pending.push(f)
+    return f
+  }
+  private solveFields() {
+    // one or two a step: each is some ten milliseconds of the whole map
+    let n = 0
+    while (this.pending.length && n < 1) { const f = this.pending.shift()!; if (this.fields.get(f.key) !== f) continue; f.dist = distances(this.nav, f.goals); n++ }
+    if (this.tick % 40 === 0 && this.fields.size > 20) { const all = [...this.fields.values()].sort((a, b) => a.used - b.used); for (const f of all.slice(0, this.fields.size - 20)) if (f.dist && this.tick - f.used > 60) this.fields.delete(f.key) }
+  }
+  fieldTo(x: number, y: number) {
+    let k = this.nav.near(x, y, this.region)
+    if (k < 0) k = this.nav.near(x, y)
+    // (goals a few metres apart share a way)
+    const q = this.nav.near(Math.round(this.nav.cx(k) / 3) * 3 + 0.5, Math.round(this.nav.cy(k) / 3) * 3 + 0.5, this.nav.region[k], 3)
+    const g = q >= 0 && this.nav.clear(this.nav.cx(q), this.nav.cy(q), this.nav.cx(k), this.nav.cy(k)) ? q : k
+    return this.field('p' + g, [g])
+  }
+  private fieldToBuilding(b: Building) {
+    const goals: number[] = [], n = this.nav, seen = new Set<number>()
+    if (!this.fields.get('b' + b.id) || this.fields.get('b' + b.id)!.version !== this.navVersion) {
+      if (b.kind === 'mine') { const k = n.near(b.hx, b.hy); if (k >= 0) goals.push(k) }
+      else for (const k of b.cells) for (let d = 0; d < 4; d++) { const q = k + DX[d] + DY[d] * n.n; if (n.free(q) && !seen.has(q)) { seen.add(q); goals.push(q) } }
+      return this.field('b' + b.id, goals)
+    }
+    return this.field('b' + b.id, goals)
+  }
+
+  // ---------------------------------------------------------------- buildings
+  level(b: Building): Level { return BUILDINGS[b.kind].levels[b.level - 1] }
+  maxHp(b: Building) { return this.level(b).hp }
+  /** the realm gives up */
+  yield(team: number) { if (this.over < 0) { this.over = 1 - team; this.emit({ e: 'over', winner: this.over }) } }
+  /** centre and half sizes of a building's plot */
+  plot(kind: BuildingKind, x: number, y: number, yaw: number) {
+    const r = BUILDINGS[kind], ox = (r.w[0] + r.w[1]) / 2, oy = -(r.d[0] + r.d[1]) / 2, c = cos(yaw), s = sin(yaw)
+    return { x: x + ox * c - oy * s, y: y + ox * s + oy * c, hw: (r.w[1] - r.w[0]) / 2, hd: (r.d[1] - r.d[0]) / 2 }
+  }
+  canPlace(kind: BuildingKind, x: number, y: number, yaw: number, team: number): string | null {
+    const p = this.plot(kind, x, y, yaw), n = this.nav, r = BUILDINGS[kind], R = this.realms[team]
+    if (r.needsCastle && R.castleLevel < r.needsCastle) return `Needs a level ${r.needsCastle} castle`
+    const mine = this.buildings.filter((b) => b.team === team && b.kind === kind).length
+    if (kind === 'farm' && mine >= farmLimit(R.castleLevel)) return 'No more farms at this castle level'
+    if (kind === 'tower' && mine >= RULES.maxTowers[R.castleLevel - 1]) return 'No more towers at this castle level'
+    if (kind === 'cattower' && mine >= RULES.maxCatTowers) return 'Two Catapult Towers at most'
+    let lo = 1e9, hi = -1e9, bad = '', count = 0
+    n.rect(p.x, p.y, p.hw + 0.2, p.hd + 0.2, yaw, (k) => {
+      count++
+      if (!n.open[k]) bad ||= 'The ground is too rough here'
+      else if (n.solid[k]) bad ||= 'Something stands here'
+      const X = n.cx(k), Y = n.cy(k)
+      if (this.map.water(X, Y) > -50 || this.map.deck(X, Y) !== null) bad ||= 'Not on the water'
+      if (!this.explored[team][this.seeCell(X, Y)]) bad ||= 'Not explored yet'
+      const h = this.map.raw(X, Y); lo = Math.min(lo, h); hi = Math.max(hi, h)
+    })
+    if (bad) return bad
+    if (!count) return 'Off the map'
+    if (hi - lo > 0.8) return 'The ground is too steep here'
+    n.rect(p.x, p.y, p.hw + RULES.gap + 0.6, p.hd + RULES.gap + 0.6, yaw, (k) => { if (n.solid[k]) bad ||= 'Too close to another building' })
+    if (bad) return bad
+    for (const m of this.map.meta.mines) { const f = this.mineFront(m); if (hyp(f.x - p.x, f.y - p.y) < 7 + Math.max(p.hw, p.hd) * 0.8) return 'Keep the mine\'s mouth clear' }
+    return null
+  }
+  mineFront(m: Mine) { const a = (m.yaw * Math.PI) / 180; return { x: m.p[0] + sin(a) * 4, y: m.p[1] - cos(a) * 4 } }
+
+  addBuilding(kind: BuildingKind, team: number, x: number, y: number, yaw: number, done: boolean, model?: string): Building {
+    const r = BUILDINGS[kind], n = this.nav, id = this.uid++, same = this.buildings.filter((b) => b.kind === kind && b.team === team).length
+    const p = this.plot(kind, x, y, yaw), cells: number[] = []
+    let z = 0, c = 0
+    n.rect(p.x, p.y, p.hw, p.hd, yaw, (k) => { cells.push(k); z += this.map.raw(n.cx(k), n.cy(k)); c++ })
+    // the front door: where its people come out
+    const front = r.d[1] + 1.8, fx = x + front * sin(yaw), fy = y - front * cos(yaw)
+    const b: Building = {
+      id, team, kind, model: model ?? (r.models ? r.models[same % r.models.length] : r.model), x, y, z: kind === 'castle' ? this.map.raw(x, y) : c ? z / c : this.map.raw(x, y), yaw, level: 1,
+      hp: 0, built: done ? 1 : 0, done, up: 0, queue: [], train: 0, rally: null, pay: this.rnd() * RULES.payout, cool: 0, target: 0, hurtAt: -99, repair: false, cells, mine: -1,
+      known: [team === 0, team === 1], workers: 0, hx: fx, hy: fy, cx: p.x, cy: p.y, dead: false, name: r.name,
+    }
+    b.hp = b.kind === 'castle' || done ? r.levels[0].hp : r.levels[0].hp * RULES.siteHealth
+    if (kind !== 'mine') { for (const k of cells) n.solid[k]++; this.fell(cells); this.navVersion++ }
+    this.buildings.push(b); this.byId.set(id, b)
+    // (whoever stands on the plot steps off it)
+    for (const u of this.units) if (n.solid[n.cell(u.x, u.y)]) { const k = n.near(u.x, u.y, this.region); if (k >= 0) { u.x = n.cx(k); u.y = n.cy(k) } }
+    this.census()
+    return b
+  }
+  pay(team: number, gold: number, food: number) { const R = this.realms[team]; if (R.gold < gold || R.food < food) return false; R.gold -= gold; R.food -= food; return true }
+
+  /** lays a site and sends builders; returns why not, or the building */
+  place(team: number, kind: BuildingKind, x: number, y: number, yaw: number, builders: Unit[]): Building | string {
+    const why = this.canPlace(kind, x, y, yaw, team)
+    if (why) return why
+    if (!this.units.some((u) => !u.dead && u.team === team && u.kind === 'builder')) return 'You need a Builder: train one at the castle'
+    const L = BUILDINGS[kind].levels[0]
+    if (!this.pay(team, L.gold, L.food)) return this.realms[team].gold < L.gold ? 'Not enough gold' : 'Not enough food'
+    const b = this.addBuilding(kind, team, x, y, yaw, false)
+    this.emit({ e: 'placed', team, b })
+    this.sendBuilders(team, b, builders)
+    return b
+  }
+  claim(team: number, i: number, builders: Unit[]): Building | string {
+    const m = this.map.meta.mines[i]
+    if (this.buildings.some((b) => b.mine === i)) return 'This mine is taken'
+    if (!this.units.some((u) => !u.dead && u.team === team && u.kind === 'builder')) return 'You need a Builder: train one at the castle'
+    const L = BUILDINGS.mine.levels[0]
+    if (!this.pay(team, L.gold, L.food)) return 'Not enough gold'
+    const b = this.addBuilding('mine', team, m.p[0], m.p[1], (m.yaw * Math.PI) / 180, false)
+    b.mine = i; b.z = m.p[2]
+    const f = this.mineFront(m); b.hx = b.cx = f.x; b.hy = b.cy = f.y
+    this.emit({ e: 'placed', team, b })
+    this.sendBuilders(team, b, builders)
+    return b
+  }
+  private sendBuilders(team: number, b: Building, builders: Unit[]) {
+    let who = builders.filter((u) => u.kind === 'builder' && u.team === team && !u.dead)
+    if (!who.length) {
+      const all = this.units.filter((u) => !u.dead && u.team === team && u.kind === 'builder'), idle = all.filter((u) => u.order.t !== 'build')
+      const near = (idle.length ? idle : all).sort((p, q) => hyp(p.x - b.x, p.y - b.y) - hyp(q.x - b.x, q.y - b.y))[0]
+      if (!near) return
+      // (a busy one takes it after what he is at)
+      if (!idle.length) { near.queue.push({ t: 'build', id: b.id }); return }
+      who = [near]
+    }
+    for (const u of who) this.give(u, { t: 'build', id: b.id })
+  }
+  upgradeCost(b: Building): Level | null { return BUILDINGS[b.kind].levels[b.level] ?? null }
+  canUpgrade(b: Building): string | null {
+    const L = this.upgradeCost(b), R = this.realms[b.team]
+    if (!L) return 'At its highest level'
+    if (!b.done) return 'Not built yet'
+    if (b.up > 0) return 'Already being raised'
+    if (L.castle && R.castleLevel < L.castle) return `Needs a level ${L.castle} castle`
+    return R.gold < L.gold ? 'Not enough gold' : R.food < L.food ? 'Not enough food' : null
+  }
+  upgrade(b: Building): string | null {
+    const why = this.canUpgrade(b)
+    if (why) return why
+    const L = this.upgradeCost(b)!
+    this.pay(b.team, L.gold, L.food); b.up = 1e-6
+    return null
+  }
+  canTrain(b: Building, k: UnitKind): string | null {
+    const t = TROOPS[k], R = this.realms[b.team]
+    if (!b.done) return 'Not built yet'
+    if (t.needs) { const lv = t.needs.b === 'castle' ? R.castleLevel : b.level; if (lv < t.needs.level) return `Needs a level ${t.needs.level} ${BUILDINGS[t.needs.b].name}` }
+    if (b.queue.length >= RULES.queue) return 'The queue is full'
+    if (t.max || k === 'builder') {
+      const have = this.units.filter((u) => !u.dead && u.team === b.team && u.kind === k).length + this.buildings.reduce((s, q) => s + (q.team === b.team ? q.queue.filter((x) => x === k).length : 0), 0)
+      if (k === 'builder' && have >= RULES.maxBuilders[R.castleLevel - 1]) return 'No more Builders at this castle level'
+      if (t.max && have >= t.max) return `Only one ${t.name}`
+      if (k === 'spy' && this.time < R.spyAt) return `A new Spy in ${Math.ceil(R.spyAt - this.time)} s`
+      if (k === 'jonathan' && R.jonathanAt > this.time) return 'He will return to the castle'
+    }
+    if (t.pop && R.pop + t.pop > R.popCap) return R.housing < R.ceiling ? 'No houses left: build a Farm' : 'Raise the castle to house more'
+    return R.gold < t.gold ? 'Not enough gold' : R.food < t.food ? 'Not enough food' : null
+  }
+  train(b: Building, k: UnitKind): string | null {
+    const why = this.canTrain(b, k)
+    if (why) return why
+    this.pay(b.team, TROOPS[k].gold, TROOPS[k].food); b.queue.push(k); this.census()
+    return null
+  }
+  untrain(b: Building, i: number) {
+    const k = b.queue[i]; if (!k) return
+    b.queue.splice(i, 1); if (i === 0) b.train = 0
+    const R = this.realms[b.team]; R.gold = Math.min(R.goldCap, R.gold + TROOPS[k].gold); R.food = Math.min(R.foodCap, R.food + TROOPS[k].food); this.census()
+  }
+  demolish(b: Building) {
+    if (b.kind === 'castle') return
+    const L = BUILDINGS[b.kind].levels[0], R = this.realms[b.team], f = b.done ? RULES.demolishRefund : RULES.cancelRefund
+    R.gold = Math.min(R.goldCap, R.gold + Math.round(L.gold * f)); R.food = Math.min(R.foodCap, R.food + Math.round(L.food * f))
+    this.raze(b, -1)
+  }
+  private raze(b: Building, by: number) {
+    if (b.dead) return
+    b.dead = true; b.hp = 0
+    if (b.kind !== 'mine') { for (const k of b.cells) this.nav.solid[k]--; this.navVersion++ }
+    this.buildings.splice(this.buildings.indexOf(b), 1); this.byId.delete(b.id); this.fields.delete('b' + b.id)
+    for (const k of b.queue) { const R = this.realms[b.team]; R.gold += TROOPS[k].gold; R.food += TROOPS[k].food }
+    if (by >= 0) { this.realms[by].razed++; this.emit({ e: 'lostBuilding', team: b.team, b }) }
+    this.emit({ e: 'removed', team: b.team, b }); this.emit({ e: 'collapse', x: b.cx, y: b.cy, z: b.z, id: b.id })
+    this.census()
+    if (b.kind === 'castle' && this.over < 0) { this.over = 1 - b.team; this.emit({ e: 'over', winner: this.over }) }
+  }
+
+  private census() {
+    for (let t = 0; t < 2; t++) {
+      const R = this.realms[t]
+      R.castle = this.buildings.find((b) => b.team === t && b.kind === 'castle') ?? null
+      R.castleLevel = R.castle?.level ?? 1
+      const C = BUILDINGS.castle.levels[R.castleLevel - 1]
+      let gold = C.storage!, food = C.storage!, house = C.housing!, gi = R.castle ? 8 : 0, fi = 0
+      for (const b of this.buildings) {
+        if (b.team !== t || !b.done) continue
+        const L = this.level(b)
+        if (b.kind === 'treasury') gold += L.storage!
+        if (b.kind === 'granary') food += L.storage!
+        if (b.kind === 'farm') { house += L.housing!; fi += L.yield! }
+        if (b.kind === 'mine') gi += L.yield!
+      }
+      R.goldCap = gold; R.foodCap = food; R.housing = house; R.ceiling = C.ceiling!; R.popCap = Math.min(house, C.ceiling!)
+      R.income = Math.round(gi * R.scale) * (60 / RULES.payout); R.foodIncome = Math.round(fi * R.scale) * (60 / RULES.payout)
+      let pop = 0
+      for (const u of this.units) if (u.team === t && !u.dead) pop += u.r.pop
+      for (const b of this.buildings) if (b.team === t) for (const k of b.queue) pop += TROOPS[k].pop
+      R.pop = pop
+    }
+  }
+
+  private stepBuildings() {
+    const pay = [0, 0]
+    for (const b of [...this.buildings]) {
+      const r = BUILDINGS[b.kind], L = this.level(b), R = this.realms[b.team]
+      if (!b.done) {
+        if (b.workers) {
+          const add = (DT / L.time) * Math.min(RULES.perSite, b.workers)
+          b.built += add; b.hp = Math.min(L.hp, b.hp + add * L.hp * (1 - RULES.siteHealth))
+          if (b.built >= 1) { b.done = true; b.built = 1; this.emit({ e: 'built', team: b.team, b }); this.census() }
+        }
+        b.workers = 0
+        continue
+      }
+      if (b.workers && b.hp < L.hp) b.hp = Math.min(L.hp, b.hp + RULES.repair * DT * Math.min(RULES.perSite, b.workers))
+      b.workers = 0
+      if (b.up > 0) {
+        const U = this.upgradeCost(b)!
+        b.up += DT / U.time
+        if (b.up >= 1) { b.up = 0; b.hp += U.hp - L.hp; b.level++; this.emit({ e: 'levelled', team: b.team, b }); this.census() }
+      }
+      // the harvest and the ore come in by themselves
+      if (b.kind === 'farm' || b.kind === 'mine' || b.kind === 'castle') {
+        b.pay += DT
+        if (b.pay >= RULES.payout) {
+          b.pay -= RULES.payout
+          const n = Math.round((b.kind === 'castle' ? 8 : L.yield!) * R.scale), gold = b.kind !== 'farm'
+          if (gold) { R.gold = Math.max(R.gold, Math.min(R.goldCap, R.gold + n)); R.mined += n } else R.food = Math.max(R.food, Math.min(R.foodCap, R.food + n))
+          pay[b.team]++
+          this.emit({ e: 'pay', team: b.team, gold: gold ? n : 0, food: gold ? 0 : n, x: b.cx, y: b.cy, z: b.z + r.h * 0.8 })
+        }
+      }
+      if (b.queue.length) {
+        b.train += (DT / TROOPS[b.queue[0]].time) * (L.speed ?? 1)
+        if (b.train >= 1) {
+          const k = b.queue.shift()!; b.train = 0
+          const c = this.nav.near(b.hx, b.hy, this.region), u = this.spawn(k, b.team, this.nav.cx(c), this.nav.cy(c))
+          u.yaw = u.pyaw = atan2(-cos(b.yaw), sin(b.yaw))
+          if (k === 'spy') R.spyAt = this.time + RULES.spyCooldown
+          R.trained++
+          const to = b.rally ?? { x: b.hx + sin(b.yaw) * 5 + (this.rnd() - 0.5) * 7, y: b.hy - cos(b.yaw) * 5 + (this.rnd() - 0.5) * 4 }
+          const m = b.rally && k === 'builder' ? this.siteAt(to.x, to.y, b.team) : null
+          if (m) this.give(u, { t: 'build', id: m.id }); else this.move([u], to.x, to.y, false)
+          this.emit({ e: 'trained', team: b.team, kind: k, u }); this.census()
+        }
+      }
+      if (L.dmg) this.shootFrom(b, L)
+    }
+  }
+  private siteAt(x: number, y: number, team: number) { return this.buildings.find((b) => b.team === team && hyp(b.cx - x, b.cy - y) < 12 && (!b.done || b.hp < this.maxHp(b))) ?? null }
+
+  private shootFrom(b: Building, L: Level) {
+    b.cool -= DT
+    if (b.cool > 0 || b.up > 0 && b.kind !== 'castle') return
+    const big = b.kind === 'cattower', min = big ? 15 : 0
+    let best: Unit | null = null, bd = sq(L.range!), score = 1e18
+    for (const u of this.units) {
+      if (u.team === b.team || u.dead) continue
+      const d = sq((u.x - b.cx)) + sq((u.y - b.cy))
+      if (d > bd || d < min * min || !this.sees(b.team, u)) continue
+      const s = big ? -this.around(u.x, u.y, 5, u.team).length * 1000 + Math.sqrt(d) : d - (u.id === b.target ? 40 : 0)
+      if (s < score) { score = s; best = u }
+    }
+    b.target = best?.id ?? 0
+    if (!best) { b.cool = 0.25; return }
+    b.cool = L.every!
+    const top = b.z + BUILDINGS[b.kind].muzzle!
+    if (big) { this.shoot('stone', b.team, b.x, b.y, top, best, L.dmg!, 2, b.id); this.emit({ e: 'catapult', x: b.x, y: b.y, z: top }) }
+    else for (let i = 0; i < L.shots!; i++) {
+      const a = this.rnd() * 6.28, r = b.kind === 'castle' ? 7 : 2.4
+      this.shoot('arrow', b.team, b.x + cos(a) * r, b.y + sin(a) * r, top, best, L.dmg!, 1, b.id)
+      if (!i) this.emit({ e: 'bow', x: b.x, y: b.y, z: top })
+    }
+  }
+
+  // ---------------------------------------------------------------- arrows and stones
+  private shoot(kind: 'arrow' | 'stone', team: number, x: number, y: number, z: number, at: Unit | Building, dmg: number, vsB: number, from: number) {
+    const b = 'level' in at, un = at as Unit, bu = at as Building
+    let x1 = b ? bu.cx : un.x, y1 = b ? bu.cy : un.y
+    const z1 = b ? bu.z + Math.min(3, BUILDINGS[bu.kind].h * 0.4) : un.z + 1
+    const d = hyp(x1 - x, y1 - y), T = kind === 'arrow' ? Math.max(0.12, d / 46) : 0.9 + d / 34
+    if (!b) { x1 += un.vx * T * 0.9; y1 += un.vy * T * 0.9 }
+    if (kind === 'stone') { x1 += (this.rnd() - 0.5) * 1.6; y1 += (this.rnd() - 0.5) * 1.6 }
+    else if (b) { x1 += (this.rnd() - 0.5) * 5; y1 += (this.rnd() - 0.5) * 5 }
+    this.shots.push({ id: this.uid++, kind, team, x0: x, y0: y, z0: z, x1, y1, z1, t: 0, T, arc: kind === 'arrow' ? d * 0.09 : 6 + d * 0.26, target: at.id, building: b, dmg, vsB, from })
+  }
+  private stepShots() {
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]
+      s.t += DT
+      if (s.t < s.T) continue
+      this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop()
+      if (s.kind === 'arrow') {
+        const u = s.building ? this.building(s.target) : this.unit(s.target)
+        if (u && 'level' in u) { this.hurtBuilding(u, s.dmg * s.vsB, s.team, s.from); this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1 }) }
+        else if (u && hyp((u as Unit).x - s.x1, (u as Unit).y - s.y1) < 2.2) { const t = u as Unit; this.hurt(t, s.dmg * (1 - (t.r.resist ?? 0)), s.team, s.from); this.emit({ e: 'arrowHit', x: t.x, y: t.y, z: t.z + 1 }) }
+        continue
+      }
+      const z = this.map.stand(s.x1, s.y1), R = s.from && this.building(s.from) ? 6 : 3.75, core = R * 0.4
+      this.emit({ e: 'boom', x: s.x1, y: s.y1, z })
+      for (const u of this.around(s.x1, s.y1, R + 0.5, 1 - s.team)) { const d = hyp(u.x - s.x1, u.y - s.y1), f = d < core ? 1 : 1 - ((d - core) / (R + 0.5 - core)) * 0.65; if (Math.abs(u.z - z) < 4) this.hurt(u, s.dmg * f, s.team, s.from) }
+      for (const b of [...this.buildings]) if (b.team !== s.team && this.gapTo(b, s.x1, s.y1) < 2.5) this.hurtBuilding(b, s.dmg * s.vsB, s.team, s.from)
+    }
+  }
+  /** metres from a point to a building's walls (0 inside) */
+  gapTo(b: Building, x: number, y: number) {
+    if (b.kind === 'mine') return Math.max(0, hyp(b.hx - x, b.hy - y) - 1.5)
+    const r = BUILDINGS[b.kind], c = cos(b.yaw), s = sin(b.yaw), dx = x - b.cx, dy = y - b.cy
+    const u = Math.max(0, Math.abs(dx * c + dy * s) - (r.w[1] - r.w[0]) / 2), v = Math.max(0, Math.abs(-dx * s + dy * c) - (r.d[1] - r.d[0]) / 2)
+    return hyp(u, v)
+  }
+
+  // ---------------------------------------------------------------- harm
+  hurt(u: Unit, dmg: number, by: number, from: number) {
+    if (u.dead || this.over >= 0) return
+    u.hp -= dmg; u.hurtAt = this.time
+    if (this.time - this.lastAlert[u.team] > 12) { this.lastAlert[u.team] = this.time; this.emit({ e: 'attacked', team: u.team, x: u.x, y: u.y, what: u.kind === 'king' ? 'King David is under attack!' : 'Your troops are under attack!' }) }
+    if (u.hp > 0) {
+      // he turns on whoever strikes him, unless he was told to march
+      const foe = this.unit(from)
+      if (foe && !this.unit(u.target) && !u.ctrl && (u.order.t === 'idle' || u.order.t === 'amove' || u.order.t === 'patrol') && u.kind !== 'builder') { const d = hyp(foe.x - u.x, foe.y - u.y); if (d < (u.stance === 'hold' ? u.r.reach + 1 : 45) && this.sees(u.team, foe)) u.target = foe.id }
+      return
+    }
+    u.hp = 0; u.dead = this.time || 0.01; u.vx = u.vy = 0; u.ctrl = null
+    const R = this.realms[u.team]
+    R.lost++; this.realms[by].killed++
+    this.emit({ e: 'death', x: u.x, y: u.y, z: u.z, team: u.team, kind: u.kind })
+    if (u.kind === 'king' || u.kind === 'jonathan') { if (u.kind === 'king') R.kingAt = this.time + RULES.respawn; else R.jonathanAt = this.time + RULES.respawn; this.emit({ e: 'fallen', team: u.team, kind: u.kind }) }
+    this.census()
+  }
+  hurtBuilding(b: Building, dmg: number, by: number, from: number) {
+    if (b.dead || this.over >= 0) return
+    b.hp -= dmg; b.hurtAt = this.time
+    // (idle men about the place run to its help)
+    const foe = this.unit(from)
+    if (foe && this.sees(b.team, foe)) for (const u of this.around(b.cx, b.cy, 45, b.team)) if (u.order.t === 'idle' && u.stance === 'aggressive' && u.kind !== 'builder' && !u.ctrl && !this.unit(u.target)) { u.target = foe.id }
+    if (this.time - this.lastAlert[b.team] > 12) { this.lastAlert[b.team] = this.time; this.emit({ e: 'attacked', team: b.team, x: b.cx, y: b.cy, what: `Your ${b.name} is under attack!` }) }
+    if (b.hp <= 0) this.raze(b, by)
+  }
+
+  // ---------------------------------------------------------------- troops
+  spawn(kind: UnitKind, team: number, x: number, y: number): Unit {
+    const n = this.nav
+    if (!n.free(n.cell(x, y))) { const k = n.near(x, y, this.region || 0); if (k >= 0) { x = n.cx(k); y = n.cy(k) } }
+    const r = TROOPS[kind], z = this.map.stand(x, y)
+    const u: Unit = {
+      id: this.uid++, team, kind, r, x, y, z, px: x, py: y, pz: z, yaw: 0, pyaw: 0, vx: 0, vy: 0, hp: r.hp, dead: 0, order: { t: 'idle' }, queue: [], stance: kind === 'builder' || kind === 'spy' ? 'hold' : 'aggressive', target: 0,
+      homeX: x, homeY: y, cool: 0, swing: -1, struck: false, aimYaw: 0, look: Math.floor(this.rnd() * 8), stuck: 0, hurtAt: -99, seenAt: -99, working: false, running: false, wx: x, wy: y, wayAt: -99, platoon: 0, ctrl: null, jump: 0, vz: 0, attackers: 0,
+    }
+    this.units.push(u); this.byId.set(u.id, u)
+    return u
+  }
+  /** troops of a team (or either: -1) within r of a point */
+  around(x: number, y: number, r: number, team = -1): Unit[] {
+    const out: Unit[] = [], a = Math.floor((x - r) / HASH), b = Math.floor((x + r) / HASH), c = Math.floor((y - r) / HASH), d = Math.floor((y + r) / HASH)
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) for (const u of this.hash.get(j * 4096 + i) ?? []) if (!u.dead && (team < 0 || u.team === team) && sq((u.x - x)) + sq((u.y - y)) <= r * r) out.push(u)
+    return out
+  }
+  private rehash() {
+    for (const l of this.hash.values()) l.length = 0
+    for (const u of this.units) { if (u.dead) continue; const k = Math.floor(u.y / HASH) * 4096 + Math.floor(u.x / HASH), l = this.hash.get(k); if (l) l.push(u); else this.hash.set(k, [u]) }
+  }
+
+  give(u: Unit, o: Order, add = false) {
+    if (add && u.order.t !== 'idle') { u.queue.push(o); return }
+    if (!add) u.queue.length = 0
+    u.order = o; u.target = 0; u.working = false; u.stuck = 0; u.wayAt = -99
+    if (o.t === 'move' || o.t === 'amove') { u.homeX = o.x; u.homeY = o.y }
+    if (o.t === 'idle') { u.homeX = u.x; u.homeY = u.y }
+  }
+  private next(u: Unit) {
+    const q = u.queue.shift()
+    if (q) { const rest = u.queue; u.queue = []; this.give(u, q); u.queue = rest } else { u.order = { t: 'idle' }; u.homeX = u.x; u.homeY = u.y }
+  }
+  /** a body of men to a place, each to his own spot in ranks facing the way they go */
+  spots(us: Unit[], x: number, y: number, face?: number): { u: Unit; x: number; y: number }[] {
+    const rank = (u: Unit) => (u.r.siege ? 4 : u.kind === 'king' ? 0 : u.r.ranged ? 2 : u.kind === 'builder' || u.kind === 'spy' ? 3 : u.kind === 'spearman' ? 0.5 : 1)
+    const cx = us.reduce((s, u) => s + u.x, 0) / us.length, cy = us.reduce((s, u) => s + u.y, 0) / us.length
+    const f = face ?? (hyp(x - cx, y - cy) > 2 ? atan2(y - cy, x - cx) : us[0].yaw), fx = cos(f), fy = sin(f)
+    const list = [...us].sort((p, q) => rank(p) - rank(q)), out: { u: Unit; x: number; y: number }[] = []
+    const wide = Math.max(3, Math.min(12, Math.ceil(Math.sqrt(us.length * 2.2)))), rows: Unit[][] = []
+    let room = 0, last = -1
+    for (const u of list) {
+      const k = Math.floor(rank(u)), w = u.r.siege ? 2.6 : 1
+      if (!rows.length || room + w > wide || (k !== last && k >= 2)) { rows.push([]); room = 0 }
+      rows[rows.length - 1].push(u); room += w; last = k
+    }
+    const slots: { x: number; y: number; row: number }[] = []
+    let back = 0
+    for (const [ri, row] of rows.entries()) {
+      const s = row.some((u) => u.r.siege) ? 3.8 : 1.45
+      if (ri) back += s
+      row.forEach((_, i) => { const a = (i - (row.length - 1) / 2) * s; slots.push({ x: x - fx * back - fy * a, y: y - fy * back + fx * a, row: ri }) })
+    }
+    // in each rank the men keep their order from left to right, so that nobody crosses
+    let o = 0
+    for (const row of rows) {
+      const s = slots.slice(o, o + row.length); o += row.length
+      const side = [...row].sort((p, q) => (-fy * p.x + fx * p.y) - (-fy * q.x + fx * q.y))
+      s.sort((p, q) => (-fy * p.x + fx * p.y) - (-fy * q.x + fx * q.y))
+      side.forEach((u, i) => out.push({ u, x: s[i].x, y: s[i].y }))
+    }
+    const used = new Set<number>(), c0 = this.nav.near(x, y, this.region), ox = c0 >= 0 ? this.nav.cx(c0) : x, oy = c0 >= 0 ? this.nav.cy(c0) : y
+    for (const q of out) {
+      let k = this.nav.cell(q.x, q.y)
+      if (!this.nav.free(k) || !this.nav.clear(ox, oy, q.x, q.y) || used.has(k)) {
+        // (over a brink or in a wall: a free place by the middle instead)
+        k = -1
+        for (let r = 0; r < 9 && k < 0; r++) for (let a = 0; a < Math.max(1, r * 6); a++) { const X = ox + cos((a / (r * 6 || 1)) * 6.283) * r * 1.3, Y = oy + sin((a / (r * 6 || 1)) * 6.283) * r * 1.3, c = this.nav.cell(X, Y); if (this.nav.free(c) && !used.has(c) && this.nav.clear(ox, oy, X, Y)) { k = c; break } }
+        if (k < 0) k = c0
+        q.x = this.nav.cx(k); q.y = this.nav.cy(k)
+      }
+      used.add(k)
+    }
+    return out
+  }
+  move(us: Unit[], x: number, y: number, attack: boolean, add = false, face?: number) {
+    if (!us.length) return
+    const f = this.fieldTo(x, y)
+    for (const s of this.spots(us, x, y, face)) this.give(s.u, { t: attack && s.u.kind !== 'builder' ? 'amove' : 'move', x: s.x, y: s.y, f }, add)
+  }
+  attack(us: Unit[], id: number, add = false) { for (const u of us) if (u.kind !== 'builder') this.give(u, { t: 'attack', id }, add); else { const b = this.byId.get(id); if (b) this.move([u], b.x, b.y, false, add) } }
+  patrol(us: Unit[], x: number, y: number) { const f = this.fieldTo(x, y); for (const s of this.spots(us, x, y)) this.give(s.u, { t: 'patrol', ax: s.u.x, ay: s.u.y, bx: s.x, by: s.y, f, back: false }) }
+  build(us: Unit[], id: number, add = false) { for (const u of us) if (u.kind === 'builder') this.give(u, { t: 'build', id }, add) }
+  stop(us: Unit[]) { for (const u of us) this.give(u, { t: 'idle' }) }
+
+  // ---------------------------------------------------------------- sight
+  seeCell(x: number, y: number) { const n = this.seeN; return Math.min(n - 1, Math.max(0, Math.floor((y + this.map.half) / SEE))) * n + Math.min(n - 1, Math.max(0, Math.floor((x + this.map.half) / SEE))) }
+  sees(team: number, u: Unit) {
+    if (!this.sight[team][this.seeCell(u.x, u.y)]) return false
+    return u.kind !== 'spy' || this.time - u.seenAt < 4
+  }
+  private look() {
+    const n = this.seeN
+    for (let t = 0; t < 2; t++) {
+      const S = this.sight[t], E = this.explored[t]
+      S.fill(0)
+      const eye = (x: number, y: number, r: number) => {
+        const R = r / SEE, cx = (x + this.map.half) / SEE - 0.5, cy = (y + this.map.half) / SEE - 0.5
+        for (let j = Math.max(0, Math.ceil(cy - R)); j <= Math.min(n - 1, cy + R); j++) {
+          const w = Math.sqrt(R * R - sq((j - cy))), a = Math.max(0, Math.ceil(cx - w)), b = Math.min(n - 1, Math.floor(cx + w))
+          if (b >= a) { S.fill(1, j * n + a, j * n + b + 1); E.fill(1, j * n + a, j * n + b + 1) }
+        }
+      }
+      for (const u of this.units) if (u.team === t && !u.dead) eye(u.x, u.y, u.r.sight * 1.35)
+      for (const b of this.buildings) if (b.team === t) eye(b.cx, b.cy, b.done ? BUILDINGS[b.kind].sight : 8)
+      for (const b of this.buildings) if (!b.known[t] && S[this.seeCell(b.cx, b.cy)]) b.known[t] = true
+    }
+    // a spy is seen from near at hand
+    for (const u of this.units) if (u.kind === 'spy' && !u.dead && this.around(u.x, u.y, 7, 1 - u.team).length) u.seenAt = this.time
+    this.sightVersion++
+  }
+
+  // ---------------------------------------------------------------- the step of a troop
+  private pickTarget(u: Unit): number {
+    const o = u.order, r = u.r
+    if (u.kind === 'builder') return 0
+    let reach = r.ranged ? r.reach : r.acquire
+    if (u.stance === 'hold') reach = r.ranged ? r.reach : r.reach + 1.2
+    else if (u.stance === 'defensive') reach = Math.min(reach, r.ranged ? r.reach : 11)
+    if (u.kind === 'spy' && o.t === 'idle' && u.stance === 'hold') return 0
+    let best = 0, bs = 1e9
+    for (const e of this.around(u.x, u.y, reach, 1 - u.team)) {
+      if (!this.sees(u.team, e)) continue
+      const d = hyp(e.x - u.x, e.y - u.y)
+      if (d < r.min) continue
+      let s = d + (r.ranged ? 0 : e.attackers * 1.6) + (e.id === u.target ? -3 : 0) + (e.kind === 'builder' ? 6 : 0)
+      if (!r.ranged && Math.abs(e.z - u.z) > 1.2 && !this.nav.clear(u.x, u.y, e.x, e.y)) s += 18
+      if (r.siege) s += 12 - 2 * Math.min(6, this.around(e.x, e.y, 4, e.team).length)
+      if (s < bs) { bs = s; best = e.id }
+    }
+    if (!r.ranged && bs > reach + 14) best = 0
+    if (best && !r.siege) return best
+    if (u.stance === 'hold' && !r.ranged) return best
+    // no man in reach: the walls
+    if (o.t === 'amove' || o.t === 'patrol' || r.siege || (o.t === 'idle' && u.stance === 'aggressive')) {
+      const far = o.t === 'amove' ? Math.max(reach, 26) : reach
+      for (const b of this.buildings) {
+        if (b.team === u.team || !b.known[u.team]) continue
+        const d = this.gapTo(b, u.x, u.y)
+        if (d > far || d < r.min) continue
+        const s = d + (r.siege ? -10 : 8) + (b.kind === 'tower' || b.kind === 'cattower' ? -5 : b.kind === 'castle' ? 3 : 0)
+        if (s < bs) { bs = s; best = b.id }
+      }
+    }
+    return best
+  }
+
+  /** heads along a field; true once there is a way to follow */
+  private follow(u: Unit, f: Field | null, tx: number, ty: number): [number, number] | null {
+    const n = this.nav, k = n.cell(u.x, u.y)
+    if (hyp(tx - u.x, ty - u.y) < 60 && n.clear(u.x, u.y, tx, ty)) return [tx, ty]
+    if (!f) return [tx, ty]
+    if (f.version !== this.navVersion) f = this.field(f.key, f.goals)
+    if (!f.dist) return null
+    if (this.tick - u.wayAt < 6 && hyp(u.wx - u.x, u.wy - u.y) > 0.8) return [u.wx, u.wy]
+    // down the slope of the distances, and as far along it as he can see
+    const d = f.dist, step = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1]
+    let c = k, far = -1
+    if (d[k] === FAR) { let b = FAR; for (let r = 0; r < 8; r++) { const q = k + step[r]; if (d[q] < b) { b = d[q]; far = q } } if (far < 0) return [tx, ty]; u.wx = n.cx(far); u.wy = n.cy(far); u.wayAt = this.tick; return [u.wx, u.wy] }
+    for (let i = 0; i < 26; i++) {
+      let b = d[c], q = -1
+      for (let r = 0; r < 8; r++) { if (!(n.conn[c] & (1 << r))) continue; const e = c + step[r]; if (n.solid[e]) continue; const v = d[e] + (r > 3 ? 4 : 0); if (v < b) { b = v; q = e } }
+      if (q < 0) break
+      c = q
+      if ((i & 1) || i < 3) { if (n.clear(u.x, u.y, n.cx(c), n.cy(c))) far = c; else break }
+    }
+    if (far < 0) { if (c === k) return d[k] < 30 ? null : [tx, ty]; far = c }
+    // (each a little to his own side, so that a column has a breadth)
+    const s = ((u.id * 37) % 9) / 9 - 0.44
+    u.wx = n.cx(far) + s; u.wy = n.cy(far) + (((u.id * 53) % 9) / 9 - 0.44); u.wayAt = this.tick
+    return [u.wx, u.wy]
+  }
+
+  private stepUnit(u: Unit) {
+    const r = u.r, n = this.nav
+    u.cool = Math.max(0, u.cool - DT)
+    if ((u.kind === 'king' || u.kind === 'jonathan') && this.time - u.hurtAt > RULES.restDelay) u.hp = Math.min(r.hp, u.hp + r.hp * RULES.restRate * DT)
+    if (u.jump > 0 || u.vz > 0) { u.jump += u.vz * DT; u.vz -= 22 * DT; if (u.jump <= 0) { u.jump = 0; u.vz = 0 } }
+    let gx = 0, gy = 0, want = 0          // the way he heads and how fast
+    u.working = false
+    if (u.ctrl) return this.stepPlayed(u)
+
+    let foe: Unit | Building | null = null
+    if (u.kind !== 'builder') {
+      const o = u.order
+      if (o.t === 'attack') { foe = this.unit(o.id) ?? this.building(o.id); if (!foe || ('r' in foe && !this.sees(u.team, foe) && this.time - u.hurtAt > 6)) { foe = null; this.next(u) } }
+      else if (o.t !== 'move') {
+        if ((this.tick + u.look) % 8 === 0) { const had = u.target; u.target = this.pickTarget(u); if (had && !u.target) { const t = this.unit(had); if (t && this.sees(u.team, t) && hyp(t.x - u.x, t.y - u.y) < r.acquire * 1.5 && u.stance === 'aggressive') u.target = had } }
+        foe = this.unit(u.target) ?? this.building(u.target)
+        // he does not run after them for ever
+        if (foe && o.t === 'idle' && u.stance !== 'aggressive' && hyp(u.x - u.homeX, u.y - u.homeY) > 13) { foe = null; u.target = 0 }
+        if (foe && o.t === 'idle' && hyp(u.x - u.homeX, u.y - u.homeY) > 50) { foe = null; u.target = 0; this.give(u, { t: 'move', x: u.homeX, y: u.homeY, f: this.fieldTo(u.homeX, u.homeY) }) }
+      }
+    }
+    if (foe) {
+      const isB = 'level' in foe, fx = isB ? (foe as Building).cx : (foe as Unit).x, fy = isB ? (foe as Building).cy : (foe as Unit).y
+      const d = isB ? this.gapTo(foe as Building, u.x, u.y) : hyp(fx - u.x, fy - u.y) - (foe as Unit).r.r + 0.5
+      const reach = isB && !r.ranged ? r.reach + 0.4 : r.reach
+      const ok = d <= reach && d >= r.min && (r.ranged || isB || Math.abs((foe as Unit).z - u.z) < 2)
+      if (!isB) (foe as Unit).attackers++
+      if (u.swing >= 0) { /* mid-blow: he stands */ u.aimYaw = atan2(fy - u.y, fx - u.x) }
+      else if (ok) { u.aimYaw = atan2(fy - u.y, fx - u.x); if (u.cool <= 0) { u.swing = 0; u.struck = false } }
+      else if (u.stance === 'hold' && u.order.t !== 'attack' && u.order.t !== 'amove') { /* he holds */ }
+      else if (d < r.min) { gx = u.x - fx; gy = u.y - fy; want = r.walk }
+      else {
+        const f = isB ? this.fieldToBuilding(foe as Building) : n.clear(u.x, u.y, fx, fy) ? null : this.fieldTo(fx, fy)
+        const w = this.follow(u, f, fx, fy)
+        if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.run }
+      }
+      if (u.swing >= 0) this.blow(u, foe)
+      else u.yaw = turn(u.yaw, want ? atan2(gy, gx) : u.aimYaw, 9 * DT)
+    } else {
+      if (u.swing >= 0) { u.swing += DT; if (u.swing > 0.8) u.swing = -1 }
+      const o = u.order
+      if (o.t === 'move' || o.t === 'amove') {
+        const d = hyp(o.x - u.x, o.y - u.y)
+        if (d < 0.5 || (u.stuck > 14 && d < 5) || u.stuck > 90) this.next(u)
+        else { const w = this.follow(u, o.f, o.x, o.y); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = Math.min(o.run || d > 9 || u.running ? r.run : r.walk, w[0] === o.x ? Math.max(1.6, d * 3.4) : 99) } }
+      } else if (o.t === 'patrol') {
+        const tx = o.back ? o.ax : o.bx, ty = o.back ? o.ay : o.by
+        if (hyp(tx - u.x, ty - u.y) < 1.2 || u.stuck > 30) { o.back = !o.back; o.f = this.fieldTo(o.back ? o.ax : o.bx, o.back ? o.ay : o.by); u.stuck = 0; u.wayAt = -99 }
+        else { const w = this.follow(u, o.f, tx, ty); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.walk } }
+      } else if (o.t === 'build') {
+        const b = this.building(o.id)
+        if (!b || b.team !== u.team || (b.done && b.hp >= this.maxHp(b) - 0.5)) {
+          this.next(u)
+          // (the next site or wound nearby, without being told)
+          if (u.order.t === 'idle') { const q = this.buildings.filter((s) => s.team === u.team && (!s.done || (s.hp < this.maxHp(s) * 0.98 && this.time - s.hurtAt > 6)) && hyp(s.cx - u.x, s.cy - u.y) < 45).sort((a, c) => hyp(a.cx - u.x, a.cy - u.y) - hyp(c.cx - u.x, c.cy - u.y))[0]; if (q) this.give(u, { t: 'build', id: q.id }) }
+        } else if (this.gapTo(b, u.x, u.y) < 2.2) {
+          u.working = true; b.workers++
+          u.yaw = turn(u.yaw, atan2(b.cy - u.y, b.cx - u.x), 8 * DT)
+          if ((this.tick + u.look * 3) % 16 === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1 })
+        } else { const w = this.follow(u, this.fieldToBuilding(b), b.kind === 'mine' ? b.hx : b.cx, b.kind === 'mine' ? b.hy : b.cy); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.run } }
+      } else if (u.stance !== 'aggressive' && hyp(u.homeX - u.x, u.homeY - u.y) > 2.5 && u.kind !== 'builder' && this.time - u.hurtAt > 3) this.give(u, { t: 'move', x: u.homeX, y: u.homeY, f: this.fieldTo(u.homeX, u.homeY) })
+      if (want) u.yaw = turn(u.yaw, atan2(gy, gx), 9 * DT)
+    }
+    this.travel(u, gx, gy, want)
+  }
+
+  private blow(u: Unit, foe: Unit | Building | null) {
+    const r = u.r
+    u.yaw = turn(u.yaw, u.aimYaw, 14 * DT)
+    u.swing += DT
+    if (!u.struck && u.swing >= r.hitAt) {
+      u.struck = true
+      if (foe) {
+        const isB = 'level' in foe
+        if (u.kind === 'spy') u.seenAt = this.time
+        if (r.siege) { this.shoot('stone', u.team, u.x, u.y, u.z + 3, foe, r.dmg, r.vsBuilding, u.id); this.emit({ e: 'catapult', x: u.x, y: u.y, z: u.z + 2 }) }
+        else if (r.ranged) { this.shoot('arrow', u.team, u.x + cos(u.yaw) * 0.6, u.y + sin(u.yaw) * 0.6, u.z + 1.3, foe, r.dmg, r.vsBuilding, u.id); this.emit({ e: 'bow', x: u.x, y: u.y, z: u.z + 1.3 }) }
+        else if (isB) { this.hurtBuilding(foe as Building, r.dmg * r.vsBuilding, u.team, u.id); this.emit({ e: 'hitBuilding', x: u.x + cos(u.yaw), y: u.y + sin(u.yaw), z: u.z + 1.1 }) }
+        else if (hyp((foe as Unit).x - u.x, (foe as Unit).y - u.y) < r.reach + 1.3) { this.hurt(foe as Unit, r.dmg, u.team, u.id); this.emit({ e: 'hit', x: (foe as Unit).x, y: (foe as Unit).y, z: u.z + 1.1 }) }
+      }
+      if (!r.ranged) this.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1 })
+    }
+    if (u.swing >= Math.min(r.every, r.hitAt + 0.4)) { u.swing = -1; u.cool = Math.max(0, r.every - (r.hitAt + 0.4)) * (0.92 + this.rnd() * 0.16) }
+  }
+
+  /** a hero led by the player's own hand: he goes where the keys say and strikes where he looks */
+  private stepPlayed(u: Unit) {
+    const c = u.ctrl!, r = u.r, m = hyp(c.x, c.y)
+    if (c.hit && u.swing < 0 && u.cool <= 0) { u.swing = 0; u.struck = false; u.aimYaw = c.yaw }
+    if (u.swing >= 0) {
+      u.swing += DT
+      u.yaw = turn(u.yaw, c.yaw, 14 * DT)
+      const at = r.ranged ? r.hitAt * 0.7 : 0.28
+      if (!u.struck && u.swing >= at) {
+        u.struck = true
+        if (r.ranged) {
+          // the foe nearest to the line he looks along
+          let best: Unit | Building | null = null, bs = 1e9
+          for (const e of this.around(u.x, u.y, r.reach * 1.2, 1 - u.team)) { const a = Math.abs(wrap(atan2(e.y - u.y, e.x - u.x) - c.yaw)), d = hyp(e.x - u.x, e.y - u.y); if (a < 0.22 && a * 60 + d < bs && this.sees(u.team, e)) { bs = a * 60 + d; best = e } }
+          if (!best) for (const b of this.buildings) { if (b.team === u.team) continue; const d = this.gapTo(b, u.x, u.y), a = Math.abs(wrap(atan2(b.cy - u.y, b.cx - u.x) - c.yaw)); if (d < r.reach && a < 0.3 && d < bs) { bs = d; best = b } }
+          if (best) this.shoot('arrow', u.team, u.x, u.y, u.z + 1.4, best, r.dmg, r.vsBuilding, u.id)
+          this.emit({ e: 'bow', x: u.x, y: u.y, z: u.z + 1.4 })
+        } else {
+          let any = false
+          for (const e of this.around(u.x, u.y, 2.9, 1 - u.team)) if (Math.abs(wrap(atan2(e.y - u.y, e.x - u.x) - c.yaw)) < 1.05 && Math.abs(e.z - u.z) < 2) { this.hurt(e, r.dmg, u.team, u.id); this.emit({ e: 'hit', x: e.x, y: e.y, z: e.z + 1.1 }); any = true }
+          if (!any) for (const b of [...this.buildings]) if (b.team !== u.team && this.gapTo(b, u.x + cos(c.yaw), u.y + sin(c.yaw)) < 1.6) { this.hurtBuilding(b, r.dmg, u.team, u.id); this.emit({ e: 'hitBuilding', x: u.x + cos(c.yaw), y: u.y + sin(c.yaw), z: u.z + 1.1 }); break }
+          this.emit({ e: 'swing', x: u.x, y: u.y, z: u.z + 1 })
+        }
+      }
+      if (u.swing > (r.ranged ? r.hitAt + 0.3 : 0.62)) { u.swing = -1; u.cool = r.ranged ? 0.9 : 0.08 }
+    } else if (m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), 11 * DT)
+    this.travel(u, c.x, c.y, m > 0.1 ? (c.run ? r.run : r.walk) * (u.swing >= 0 ? 0.45 : 1) : 0)
+    u.homeX = u.x; u.homeY = u.y
+  }
+
+  private travel(u: Unit, gx: number, gy: number, want: number) {
+    const L = hyp(gx, gy), r = u.r
+    let vx = 0, vy = 0
+    if (want && L > 0.01) { vx = (gx / L) * want; vy = (gy / L) * want }
+    if (want && this.map.water(u.x, u.y) > -50 && this.map.deck(u.x, u.y) === null) { vx *= 0.7; vy *= 0.7 }
+    const a = Math.min(1, DT * 9)
+    u.vx += (vx - u.vx) * a; u.vy += (vy - u.vy) * a
+    if (!want && hyp(u.vx, u.vy) < 0.15) u.vx = u.vy = 0
+    u.running = hyp(u.vx, u.vy) > r.walk * 1.2
+    let dx = u.vx * DT, dy = u.vy * DT
+    // shoulder room
+    const near = r.r + 1.5
+    for (const o of this.around(u.x, u.y, near)) {
+      if (o === u) continue
+      const ox = u.x - o.x, oy = u.y - o.y, d = hyp(ox, oy), min = (r.r + o.r.r) * (o.team === u.team ? 1.05 : 1)
+      if (d >= min) continue
+      const push = (min - d) * (o.r.siege && !r.siege ? 0.5 : r.siege && !o.r.siege ? 0.05 : 0.24) * (u.ctrl ? 0.4 : 1)
+      if (d < 0.01) { dx += (((u.id * 7) % 5) - 2) * 0.02; dy += (((u.id * 11) % 5) - 2) * 0.02 } else {
+        dx += (ox / d) * push; dy += (oy / d) * push
+        if (want && o.vx * u.vx + o.vy * u.vy <= 0) { dx += (-oy / d) * push * 0.6; dy += (ox / d) * push * 0.6 }    // (past one who stands or comes the other way: to the same hand)
+      }
+    }
+    const x0 = u.x, y0 = u.y
+    this.shift(u, dx, dy)
+    const got = hyp(u.x - x0, u.y - y0)
+    if (want && got < want * DT * 0.3) u.stuck++; else u.stuck = Math.max(0, u.stuck - 2)
+    if (u.stuck > 0 && u.stuck % 20 === 0) u.wayAt = -99
+    const z = this.map.stand(u.x, u.y)
+    u.z += (z - u.z) * Math.min(1, DT * 12)
+    if (Math.abs(z - u.z) > 1.5) u.z = z
+  }
+  private shift(u: Unit, dx: number, dy: number) {
+    const n = this.nav, k = n.cell(u.x, u.y)
+    const go = (X: number, Y: number) => { const q = n.cell(X, Y); if (q !== k && !n.steps(k, q)) return false; u.x = X; u.y = Y; return true }
+    if (go(u.x + dx, u.y + dy)) return
+    if (Math.abs(dx) > Math.abs(dy) ? go(u.x + dx, u.y) || go(u.x, u.y + dy) : go(u.x, u.y + dy) || go(u.x + dx, u.y)) return
+    if (n.solid[k]) { const q = n.near(u.x, u.y, this.region); if (q >= 0) { u.x += Math.sign(n.cx(q) - u.x) * 0.15; u.y += Math.sign(n.cy(q) - u.y) * 0.15 } }
+  }
+
+  // ---------------------------------------------------------------- the whole step
+  step() {
+    this.tick++; this.time += DT
+    if (this.over >= 0) { for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pyaw = u.yaw }; this.stepShots(); return }
+    this.solveFields()
+    this.rehash()
+    for (const u of this.units) u.attackers = 0
+    for (const u of this.units) { const t = this.unit(u.target); if (t && !u.dead) t.attackers++ }
+    this.stepBuildings()
+    for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pyaw = u.yaw; if (!u.dead) this.stepUnit(u) }
+    this.stepShots()
+    if (this.tick % 5 === 0) this.look()
+    if (this.tick % 20 === 0) {
+      for (let i = this.units.length - 1; i >= 0; i--) { const u = this.units[i]; if (u.dead && this.time - u.dead > 14) { this.units.splice(i, 1); this.byId.delete(u.id) } }
+      for (let t = 0; t < 2; t++) {
+        const R = this.realms[t], c = R.castle
+        if (!c) continue
+        for (const [k, at] of [['king', 'kingAt'], ['jonathan', 'jonathanAt']] as const) if (R[at] && this.time >= R[at]) { R[at] = 0; this.spawn(k, t, c.hx, c.hy); this.emit({ e: 'risen', team: t, kind: k }) }
+      }
+      this.census()
+    }
+  }
+}
+export function turn(a: number, b: number, max: number) { const d = wrap(b - a); return wrap(a + Math.max(-max, Math.min(max, d))) }

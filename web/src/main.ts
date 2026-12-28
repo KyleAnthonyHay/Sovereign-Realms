@@ -1,0 +1,142 @@
+import * as THREE from 'three'
+import './ui/style.css'
+import { fetchFine, loadMap } from './core/assets.ts'
+import { Sound } from './core/audio.ts'
+import { DIFFICULTY, type Difficulty } from './core/rules.ts'
+import { Game, type Settings } from './game.ts'
+import { Eye } from './input/camera.ts'
+import { Room, Solo, seat, serverUrl, type Lobby, type Setup } from './net/link.ts'
+import { ME } from './core/me.ts'
+import { G } from './render/shade.ts'
+import { View, type Quality } from './render/view.ts'
+import { World } from './sim/world.ts'
+import { asset, clock, h } from './ui/dom.ts'
+import { Hud } from './ui/hud.ts'
+
+const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
+const cv = $<HTMLCanvasElement>('#view'), over = $<HTMLCanvasElement>('#over'), ui = $('#ui'), loadBar = $('.load .bar i'), loading = $('.load')
+
+const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0.6, edge: true, scale: 1, bars: false }
+let kept: Partial<Settings> = {}
+try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
+const set: Settings = { ...DEFAULTS, ...kept }
+const sound = new Sound()
+const save = () => { try { localStorage.setItem('sr-settings', JSON.stringify(set)) } catch { /* private window */ } apply() }
+const apply = () => { document.documentElement.style.setProperty('--u', String(set.scale)); sound.set({ master: set.master, sfx: set.sfx, ambience: set.ambience }) }
+apply()
+addEventListener('pointerdown', () => void sound.wake(), { capture: true }); addEventListener('keydown', () => void sound.wake(), { capture: true })
+
+async function begin() {
+  let gl: THREE.WebGLRenderer
+  try { gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' }) } catch { loading.replaceChildren(h('p', null, 'This game needs WebGL 2. Turn on hardware acceleration in your browser, or use a newer one.')); return }
+  gl.outputColorSpace = THREE.LinearSRGBColorSpace; gl.info.autoReset = false
+  const a = await loadMap('perazim', (f) => { loadBar.style.width = `${f * 80}%` })
+  const view = new View(gl, a, set.quality)
+  for (const f of view.terrain.prepare()) { loadBar.style.width = `${80 + f * 19}%`; await new Promise((r) => setTimeout(r)) }
+  let game: Game | null = null, hud: Hud | null = null, sheet: HTMLElement | null = null, room: Room | null = null, tick = 0
+
+  // ------------------------------------------------------------ the island behind the menus
+  const still = new World(a.map, { trees: view.scenery.trees }), idle = new Eye(a.map)
+  const rest = () => { ME.team = 0; G.uSightOn.value = 0; view.fresh(still); view.marks?.clear(); view.marks?.done(); idle.go(20, 120, true, 190); over.getContext('2d')!.clearRect(0, 0, over.width, over.height) }
+
+  // ------------------------------------------------------------ sheets
+  const open = (e: HTMLElement | null) => { sheet?.remove(); sheet = e; if (e) { ui.append(e); e.querySelector<HTMLElement>('[data-first]')?.focus() } }
+  const big = (t: string, f: () => void, cls = '') => h('button.big' + cls, { onclick: () => { sound.play('click', 0.6); f() } }, t)
+  const seg = <T,>(all: readonly (readonly [T, string])[], now: T, on: (v: T) => void, off = false) => { const e = h('div.seg'); const draw = (v: T) => e.replaceChildren(...all.map(([k, t]) => h('button' + (k === v ? '.on' : ''), { disabled: off, onclick: () => { draw(k); on(k); sound.play('click', 0.5) } }, t))); draw(now); return e }
+  const veil = (kids: (Node | null)[], clear = false) => h('div.veil' + (clear ? '.clear' : ''), null, ...kids)
+  const card = () => h('div.mapcard', null, h('img', { src: a.thumb, alt: '' }), h('div', null, h('h3', null, a.map.meta.name), h('p', null, 'A mountain island cut by one river. Two castles stand on high terraces at its ends, and five free gold mines lie between them.')))
+
+  const title = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p', null, 'Raise a castle, lead an army, and take the island.'), h('div.menu', null, big('Play', solo, '.go'), big('Multiplayer', () => many()), big('Controls', () => keys(title)), big('Settings', () => options(title))))], true)) }
+  const solo = () => {
+    let d: Difficulty = 1
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'New battle'), card(), h('div.lab', null, 'Enemy commander'), seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), d, (v) => { d = v }), h('div.foot', null, big('Back', title), big('Begin', () => start({ map: 'perazim', seed: (Math.random() * 2 ** 31) | 0, difficulty: d, you: 0, players: [{ id: 0, name: 'You', side: 0, here: true, host: true }] }, null), '.go')))]))
+  }
+  let name = ''; try { name = localStorage.getItem('sr-name') ?? '' } catch { /* none kept */ }
+  const many = (why = '', code = '') => {
+    const field = (v: string, ph: string, n: number) => h('input.field', { value: v, placeholder: ph, maxLength: n, spellcheck: false }) as HTMLInputElement
+    const who = field(name, 'Your name', 18), at = field(code, 'Code', 4); at.classList.add('code')
+    const keep = () => { name = who.value.trim() || 'Player'; try { localStorage.setItem('sr-name', name) } catch { /* fine */ } return name }
+    const join = () => { if (at.value.trim().length === 4) enter(new Room(serverUrl(), { t: 'join', name: keep(), code: at.value.trim().toUpperCase() })); else at.focus() }
+    at.addEventListener('keydown', (e) => { if (e.key === 'Enter') join() })
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Multiplayer'), why ? h('p.bad', null, why) : null, h('div.lab', null, 'Name'), who, h('div.lab', null, 'Join a friend\'s room'), h('div.row', null, at, big('Join', join)), h('div.lab', null, 'Or open your own and share its code'), h('div.foot', { style: 'margin-top:0' }, big('Back', title), big('Open a room', () => enter(new Room(serverUrl(), { t: 'make', name: keep() })), '.go')))]))
+  }
+  const enter = (r: Room) => {
+    room = r
+    r.onLobby = lobby; r.onStart = (s) => start(s, r)
+    r.onGone = (why) => { room = null; if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
+    r.onNote = (t, bad) => game?.note(t, 26, bad)
+    r.onPause = (on, by) => { if (!game) return; game.paused = on; if (on) pause(by); else open(null) }
+    open(veil([h('div.sheet.panel', null, h('p', null, 'Reaching the server'))]))
+  }
+  const lobby = (l: Lobby) => {
+    if (game) return
+    const me = l.players.find((p) => p.id === l.you)!, boss = me.host, link = `${location.origin}${location.pathname}#${l.code}`
+    const side = (s: 0 | 1, t: string) => { const ps = l.players.filter((p) => p.side === s); return h('button.side' + (me.side === s ? '.on' : ''), { onclick: () => room?.tell({ t: 'side', side: s }) }, h('b', null, t), ...(ps.length ? ps.map((p) => h('div' + (p.here ? '' : '.soft'), null, p.name + (p.host ? ' (host)' : '') + (p === me && !p.host ? ' (you)' : ''))) : [h('div.soft', null, `${DIFFICULTY[l.difficulty]} commander`)])) }
+    const copy = big('Copy link', () => { void navigator.clipboard?.writeText(link).then(() => { copy.textContent = 'Copied' }) })
+    const alone = l.players.every((p) => p.side === me.side)
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Room ', h('span.codeb', null, l.code)), h('div.row', { style: 'align-items:center;margin-bottom:14px' }, h('p.soft', { style: 'flex:1' }, 'Friends join with this code or the link. Players on one side share a realm; an empty side is led by the commander.'), copy), h('div.sides', null, side(0, 'North castle'), side(1, 'South castle')),
+      alone ? h('div.lab', null, 'Enemy commander') : null, alone ? seg(DIFFICULTY.map((n, i) => [i as Difficulty, n] as const), l.difficulty, (v) => room?.tell({ t: 'level', difficulty: v }), !boss) : null,
+      h('div.foot', null, big('Leave', () => { room?.leave(); room = null; title() }), boss ? big('Begin', () => room?.tell({ t: 'start' }), '.go') : h('div.big', { style: 'opacity:.6' }, 'Waiting for the host')))]))
+  }
+  const options = (back: () => void) => {
+    const slide = (k: 'master' | 'sfx' | 'ambience' | 'scale', t: string, lo = 0, hi = 1) => [h('div.lab', null, t), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; if (k !== 'scale') save() }, onchange: save })]
+    const yes = (k: 'edge' | 'bars', t: string) => [h('div.lab', null, t), seg([[true, 'On'], [false, 'Off']] as const, set[k], (v) => { set[k] = v; save() })]
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...slide('master', 'Volume'), ...slide('sfx', 'Battle sounds'), ...slide('ambience', 'Nature'), ...slide('scale', 'Size of the panels', 0.7, 1.4), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), h('div.foot', null, big('Done', back, '.go')))]))
+  }
+  const keys = (back: () => void) => {
+    const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
+    open(veil([h('div.sheet.panel', { style: 'width:min(760px,94vw)' }, h('h2', null, 'Controls'), h('div.keys', null,
+      ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther'], ['Q  E / middle drag', 'Turn'], ['N', 'North up'], ['Space', 'Last alert'], ['C', 'Castle']),
+      ...L('Troops', ['Click / drag', 'Choose'], ['Double-click', 'All of a kind'], ['Right-click', 'Go, attack, build, claim'], ['Right-drag', 'Go and face that way'], ['F', 'Attack-move'], ['P', 'Patrol'], ['X', 'Stop'], ['G', 'Stance'], ['Shift', 'After the last order'], ['Ctrl+1 to 6', 'Make a platoon'], ['1 to 6', 'Choose it, twice to look'], ['Ctrl+A', 'Whole army']),
+      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building'], ['V', 'Next free Builder'], ['K', 'The king']),
+      ...L('Lead the king', ['Tab', 'In and out'], ['WASD, Shift', 'Walk, run'], ['Space', 'Jump'], ['Click', 'Strike'], ['1  2  3', 'Follow, charge, hold'])), h('div.foot', null, big('Done', back, '.go')))]))
+  }
+  const pause = (by = '') => {
+    const g = game
+    if (!g) return
+    if (document.pointerLockElement) document.exitPointerLock()
+    const ask = (on: boolean) => { if (room) room.tell({ t: 'pause', on }); else { g.paused = on; if (!on) open(null) } }
+    if (!g.paused && !by) { if (room) { ask(true); return } g.paused = true }
+    const again = () => pause(by)
+    let sure = false
+    const give = big(room ? 'Give up' : 'End battle', () => { if (!sure) { sure = true; give.textContent = 'Really? Click again'; return } if (room) { ask(false); g.do({ c: 'yield' }) } else { quit(); title() } })
+    open(veil([h('div.sheet.panel', { style: 'width:340px' }, h('h2', null, 'Paused'), by && room ? h('p.soft', { style: 'margin-bottom:12px' }, `by ${by}`) : null, h('div.menu', { style: 'width:100%' }, big('Resume', () => ask(false), '.go'), big('Controls', () => keys(again)), big('Settings', () => options(again)), give))]))
+  }
+  const ended = (won: boolean) => {
+    const g = game!, R = g.realm, E = g.world.realms[1 - g.team], row = (t: string, a: number, b: number) => h('tr', null, h('td', null, t), h('td', null, String(a)), h('td', null, String(b)))
+    open(veil([h('div.sheet.panel', null, h('h2', { style: won ? '' : 'color:var(--red)' }, won ? 'Victory' : 'Defeat'), h('p', { style: 'margin-bottom:14px' }, `${g.world.buildings.some((b) => b.kind === 'castle' && b.team !== g.world.over && b.hp > 0) ? (won ? 'The enemy gave up' : 'You gave up') : won ? 'The enemy\'s castle fell' : 'Your castle fell'} after ${clock(g.world.time)}.`),
+      h('table.stats', null, h('tr', null, h('th', null, ''), h('th', null, 'You'), h('th', null, 'Enemy')), row('Troops trained', R.trained, E.trained), row('Troops lost', R.lost, E.lost), row('Foes slain', R.killed, E.killed), row('Buildings razed', R.razed, E.razed), row('Gold mined', Math.round(R.mined), Math.round(E.mined))),
+      h('div.foot', null, big('Main menu', () => { room?.leave(); room = null; quit(); title() }), room ? null : big('Play again', () => { const d = g.setup; quit(); start({ ...d, seed: (Math.random() * 2 ** 31) | 0 }, null) }, '.go')))]))
+  }
+
+  // ------------------------------------------------------------ a battle
+  const quit = () => { game?.unlisten(); hud?.root.remove(); game = null; hud = null; document.body.style.cursor = ''; for (const l of ['coast', 'river', 'march']) sound.level(l, 0); rest() }
+  const start = (s: Setup, r: Room | null) => {
+    if (game) quit()
+    open(null); G.uSightOn.value = 1
+    const g = new Game(a, view, sound, set, over, r ?? new Solo(), s)
+    game = g; hud = new Hud(g, a.thumb, { help: () => { if (!r) g.paused = true; keys(() => { if (!r) g.paused = false; open(null) }) }, pause: () => pause() })
+    ui.append(hud.root); g.listen(cv); g.onPause = () => pause(); g.onOver = ended
+    g.note(g.team ? 'You hold the south castle' : 'You hold the north castle', 27)
+    Object.assign(window.SR!, { world: g.world, eye: g.eye })
+  }
+  addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); const g = game; if (!room) g.paused = true; keys(() => { if (!room) g.paused = false; open(null) }) } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } if (e.code === 'Escape' && game?.paused && sheet && !room) { game.paused = false; open(null) } })
+  addEventListener('resize', () => view.resize())
+  document.addEventListener('visibilitychange', () => { if (document.hidden && game && !room && !game.paused && game.world.over < 0) pause() })
+
+  Object.assign(window, { SR: { G, view, gl, models: a.models, sound, set, start, world: still, eye: idle, get game() { return game } } })
+  rest()
+  let last = performance.now()
+  gl.setAnimationLoop(() => {
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now
+    gl.info.reset()
+    if (game) { game.frame(dt); hud?.update(now, dt) } else { idle.turn(dt * 0.025); idle.update(dt, innerWidth / innerHeight, null); view.draw(still, idle, 1, dt, null) }
+    if (++tick === 3) { loading.classList.add('gone'); setTimeout(() => loading.remove(), 900); void a.models.stream(fetchFine) }
+  })
+  const back = seat()
+  title()
+  if (back) enter(new Room(serverUrl(), { t: 'again', ...back }))
+  else if (/^#[A-Z]{4}$/i.test(location.hash)) many('', location.hash.slice(1).toUpperCase())
+}
+declare global { interface Window { SR?: Record<string, unknown> } }
+begin().catch((e: unknown) => { console.error(e); loading.replaceChildren(h('p', null, 'The game could not be loaded. Check your connection and reload the page.')) })

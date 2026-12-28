@@ -1,0 +1,517 @@
+// One battle as the player has it: what is chosen, what the mouse and keys mean, what is drawn over the field.
+import * as THREE from 'three'
+import type { Assets } from './core/assets.ts'
+import type { Sound } from './core/audio.ts'
+import { ME } from './core/me.ts'
+import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
+import { Eye } from './input/camera.ts'
+import { Marks } from './render/marks.ts'
+import type { Link, Setup } from './net/link.ts'
+import { Orders, sum, type Cmd } from './net/orders.ts'
+import type { View } from './render/view.ts'
+import { Commander } from './sim/ai.ts'
+import { DT, World, type Building, type Field, type Unit } from './sim/world.ts'
+
+export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
+export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean }
+type Mode = 'attack' | 'patrol' | 'rally' | null
+export interface Note { text: string; bad: boolean; at: number; x?: number; y?: number; icon: number }
+
+export class Game {
+  readonly world: World
+  readonly ais: Commander[]
+  readonly orders: Orders
+  readonly link: Link
+  readonly setup: Setup
+  /** the realm this player belongs to */
+  readonly team: number
+  readonly eye: Eye
+  readonly view: View
+  readonly sound: Sound
+  readonly set: Settings
+  readonly marks: Marks
+  sel: Unit[] = []
+  bld: Building | null = null
+  mineAt = -1                       // a mine nobody holds, chosen
+  mode: Mode = null
+  placing: { kind: BuildingKind; yaw: number; x: number; y: number; z: number; why: string | null; again: boolean } | null = null
+  notes: Note[] = []
+  hero = false
+  paused = false
+  hover: Unit | Building | null = null
+  hoverMine = -1
+  mouse = { x: 0, y: 0, in: false }
+  keys = new Set<string>()
+  onOver: (won: boolean) => void = () => {}
+  onPause: () => void = () => {}
+  buildOpen = false
+  private over2d: CanvasRenderingContext2D
+  private acc = 0
+  private box: { x: number; y: number } | null = null
+  private drag: { x: number; y: number; gx: number; gy: number } | null = null
+  private pan: { x: number; y: number; turn: boolean } | null = null
+  private lastClick = { t: 0, kind: '' }
+  private lastGroup = { t: 0, n: 0 }
+  private pings: { x: number; y: number; t: number; c: [number, number, number] }[] = []
+  private pops: { x: number; y: number; z: number; t: number; text: string; gold: boolean }[] = []
+  private path: { pts: [number, number][]; t: number; attack: boolean } | null = null
+  private wanted: { kind: BuildingKind; x: number; y: number } | null = null
+  private sent = ''
+  /** the room has not given the next turn yet: since when */
+  stalled = 0
+  speed = 1
+  private off: (() => void)[] = []
+  private v = new THREE.Vector3()
+  private ended = false
+  private lastAlert: { x: number; y: number } | null = null
+  private marching = 0
+
+  constructor(a: Assets, view: View, sound: Sound, set: Settings, over: HTMLCanvasElement, link: Link, setup: Setup) {
+    this.view = view; this.sound = sound; this.set = set
+    this.link = link; this.setup = setup; this.team = ME.team = setup.players.find((p) => p.id === setup.you)?.side ?? 0
+    this.world = new World(a.map, { difficulty: setup.difficulty, seed: setup.seed, trees: view.scenery.trees }); this.orders = new Orders(this.world)
+    // (a side with no players is led by the commander)
+    this.ais = [0, 1].filter((t) => !setup.players.some((p) => p.side === t)).map((t) => new Commander(this.world, t))
+    this.eye = new Eye(a.map); this.marks = (view.marks ??= new Marks(view.scene, a.map))
+    this.over2d = over.getContext('2d')!
+    view.fresh(this.world)
+    const k = this.king
+    if (k) this.eye.go(k.x, k.y, true, 58)
+  }
+  get king() { return this.world.units.find((u) => u.team === this.team && u.kind === 'king' && !u.dead) ?? null }
+  /** the hero this player leads or could lead: the king, or Jonathan when an ally has the king */
+  get lead(): Unit | null { const hs = this.mine.filter((u) => u.r.hero); return hs.find((u) => this.orders.hands.get(u.id) === this.link.me) ?? hs.find((u) => !this.orders.hands.has(u.id)) ?? null }
+  get mine() { return this.world.units.filter((u) => u.team === this.team && !u.dead) }
+  get realm() { return this.world.realms[this.team] }
+  do(c: Cmd) { this.link.send(c) }
+
+  note(text: string, icon: number, bad = false, at?: { x: number; y: number }) {
+    const t = performance.now()
+    if (this.notes.some((n) => n.text === text && t - n.at < 4000)) return
+    this.notes.push({ text, bad, at: t, icon, ...at }); if (this.notes.length > 4) this.notes.shift()
+    if (at) this.lastAlert = at
+  }
+  /** says why something cannot be done; true if it could */
+  try(r: unknown): boolean { if (typeof r === 'string') { this.note(r, 31, true); this.sound.play('error', 0.5); return false } return true }
+
+  // ---------------------------------------------------------------- choosing
+  choose(us: Unit[], add = false) { this.sel = add ? [...new Set([...this.sel, ...us])] : us; if (us.length || !add) { this.bld = null; this.mineAt = -1 } this.mode = null }
+  chooseBuilding(b: Building | null) { this.sel = []; this.bld = b; this.mineAt = -1; this.mode = null }
+  group(n: number, make: boolean, add: boolean) {
+    const now = performance.now()
+    if (make) { for (const u of this.mine) if (u.platoon === n) u.platoon = 0; for (const u of this.sel) u.platoon = n; if (this.sel.length) { this.note(`Platoon ${n}: ${this.sel.length} ${this.sel.length === 1 ? 'troop' : 'troops'}`, 26); this.sound.play('click', 0.5) } return }
+    const us = this.mine.filter((u) => u.platoon === n)
+    if (!us.length) return
+    if (this.lastGroup.n === n && now - this.lastGroup.t < 420) this.lookAt(us)
+    this.lastGroup = { t: now, n }; this.choose(us, add)
+  }
+  lookAt(us: Unit[]) { if (us.length) this.eye.go(us.reduce((s, u) => s + u.x, 0) / us.length, us.reduce((s, u) => s + u.y, 0) / us.length) }
+
+  // ---------------------------------------------------------------- orders
+  order(x: number, y: number, attack: boolean, add: boolean, face?: number) {
+    const us = this.sel
+    if (!us.length) return
+    this.do({ c: 'move', u: ids(us), x: r2(x), y: r2(y), ...(attack ? { a: 1 as const } : {}), ...(add ? { q: 1 as const } : {}), ...(face !== undefined ? { f: r2(face) } : {}) })
+    this.ping(x, y, attack ? [0.95, 0.35, 0.22] : [0.45, 0.95, 0.5]); this.sound.play('order', 0.45)
+    this.trace(us, x, y, attack)
+  }
+  private trace(us: Unit[], x: number, y: number, attack: boolean) {
+    const o = us.find((u) => u.order.t === 'move' || u.order.t === 'amove') ?? us[0]
+    this.path = { pts: [[o.x, o.y], [x, y]], t: 0, attack }; this.waiting = { u: o, x, y, at: performance.now() }
+  }
+  private waiting: { u: Unit; x: number; y: number; at: number } | null = null
+  private tracePath() {
+    const w = this.waiting
+    if (!w || !this.path) return
+    const o = w.u.order, f = 'f' in o ? (o.f as Field | null) : null
+    if (performance.now() - w.at > 900) { this.waiting = null; return }
+    if (!f?.dist || !('x' in o) || Math.hypot(o.x - w.x, o.y - w.y) > 30) return
+    const n = this.world.nav, d = f.dist, pts: [number, number][] = [[w.u.x, w.u.y]], st = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1]
+    let c = n.cell(w.u.x, w.u.y)
+    for (let i = 0; i < 2600 && d[c] > 0; i++) { let b = d[c], q = -1; for (let r = 0; r < 8; r++) if (n.conn[c] & (1 << r) && d[c + st[r]] < b) { b = d[c + st[r]]; q = c + st[r] } if (q < 0) break; c = q; if (i % 3 === 2) pts.push([n.cx(c), n.cy(c)]) }
+    pts.push([w.x, w.y])
+    // (rounded a little: each point half way to its neighbours, twice)
+    for (let k = 0; k < 2; k++) for (let i = 1; i < pts.length - 1; i++) pts[i] = [(pts[i - 1][0] + pts[i][0] * 2 + pts[i + 1][0]) / 4, (pts[i - 1][1] + pts[i][1] * 2 + pts[i + 1][1]) / 4]
+    this.path.pts = pts; this.waiting = null
+  }
+  ping(x: number, y: number, c: [number, number, number]) { this.pings.push({ x, y, t: 0, c }) }
+  stance(s?: Stance) { const all: Stance[] = ['aggressive', 'defensive', 'hold'], us = this.sel.filter((u) => u.kind !== 'builder'); if (!us.length) return; const n = s ?? all[(all.indexOf(us[0].stance) + 1) % 3]; this.do({ c: 'stance', u: ids(us), s: n }); this.sound.play('click', 0.5) }
+  stop() { if (this.sel.length) this.do({ c: 'stop', u: ids(this.sel) }); this.sound.play('click', 0.5) }
+  startPlacing(kind: BuildingKind) { if (this.hero) return; this.mode = null; this.placing = { kind, yaw: this.placing?.yaw ?? 0, x: 0, y: 0, z: 0, why: null, again: false }; this.aim() }
+  /** why it cannot be paid for or built, or null */
+  private short(gold: number, food: number): string | null { const R = this.realm; return !this.mine.some((u) => u.kind === 'builder') ? 'You need a Builder: train one at the castle' : R.gold < gold ? 'Not enough gold' : R.food < food ? 'Not enough food' : null }
+  claim(i: number) {
+    const L = BUILDINGS.mine.levels[0]
+    if (!this.try(this.world.buildings.some((b) => b.mine === i) ? 'This mine is taken' : this.short(L.gold, L.food))) return
+    this.do({ c: 'claim', i, u: ids(this.sel.filter((u) => u.kind === 'builder')) }); this.sound.play('place', 0.7)
+  }
+  upgrade(b: Building) { if (this.try(this.world.canUpgrade(b))) { this.do({ c: 'upgrade', b: b.id }); this.sound.play('click', 0.6) } }
+  train(b: Building, k: UnitKind, n = 1) { for (let i = 0; i < n; i++) if (this.try(this.world.canTrain(b, k))) this.do({ c: 'train', b: b.id, k }); else return; this.sound.play('click', 0.6) }
+  untrain(b: Building, i: number) { this.do({ c: 'untrain', b: b.id, i }); this.sound.play('click', 0.5) }
+  demolish(b: Building) { if (b.kind !== 'castle' && b.team === this.team) this.do({ c: 'demolish', b: b.id }) }
+
+  /** a right click, or a click in an order mode */
+  private act(e: { x: number; y: number }, attack: boolean, add: boolean) {
+    const g = this.ground(e.x, e.y)
+    const hit = this.under(e.x, e.y)
+    if (this.sel.length) {
+      const builders = this.sel.filter((u) => u.kind === 'builder')
+      if (hit && 'level' in hit && hit.team === this.team && builders.length && (!hit.done || hit.hp < this.world.maxHp(hit))) { this.do({ c: 'build', u: ids(builders), id: hit.id, ...(add ? { q: 1 as const } : {}) }); this.ping(hit.cx, hit.cy, [0.95, 0.75, 0.3]); this.sound.play('order', 0.45); return }
+      if (hit && hit.team !== this.team) { this.do({ c: 'attack', u: ids(this.sel), id: hit.id, ...(add ? { q: 1 as const } : {}) }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); this.trace(this.sel, p.x, p.y, true); return }
+      const m = this.mineUnder(e.x, e.y)
+      if (m >= 0 && builders.length) { this.claim(m); return }
+      if (g) this.order(g.x, g.y, attack, add)
+    } else if (this.bld && this.bld.team === this.team && BUILDINGS[this.bld.kind].trains && g) { this.do({ c: 'rally', b: this.bld.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45) }
+  }
+
+  // ---------------------------------------------------------------- what lies under the pointer
+  private ndc(x: number, y: number): [number, number] { return [(x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2] }
+  ground(x: number, y: number) { return this.eye.pick(...this.ndc(x, y)) }
+  under(x: number, y: number): Unit | Building | null {
+    const w = this.world, W = innerWidth, H = innerHeight
+    let best: Unit | null = null, bd = 1e9
+    for (const u of w.units) {
+      if (u.dead || (u.team !== this.team && !w.sees(this.team, u))) continue
+      const p = this.eye.project(u.x, u.y, u.z + (u.r.siege ? 1.2 : 0.9), W, H, this.v)
+      if (p.z > 1) continue
+      const s = (H * (u.r.siege ? 1.9 : 0.95)) / this.eye.cam.position.distanceTo(new THREE.Vector3(u.x, u.z, -u.y)), dx = (p.x - x) / Math.max(9, s), dy = (p.y - y) / Math.max(12, s * 1.35), d = dx * dx + dy * dy
+      if (d < 1 && d < bd) { bd = d; best = u }
+    }
+    if (best) return best
+    // the walls: a ray through each building's own box
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(...this.ndc(x, y)), this.eye.cam)
+    const o = ray.ray.origin, d = ray.ray.direction, box = new THREE.Box3(), hit = new THREE.Vector3(), g = this.ground(x, y), gd = g ? Math.hypot(g.x - o.x, g.z - o.y, -g.y - o.z) + 1.5 : 1e9
+    let found: Building | null = null, fd = 1e9
+    for (const b of w.buildings) {
+      if (!b.known[this.team]) continue
+      const r = BUILDINGS[b.kind], c = Math.cos(-b.yaw), s = Math.sin(-b.yaw), L = (vx: number, vz: number) => [vx * c + vz * s, -vx * s + vz * c]
+      const [ox, oz] = L(o.x - b.x, o.z + b.y), [dx, dz] = L(d.x, d.z)
+      box.min.set(r.w[0], 0, r.d[0]); box.max.set(r.w[1], r.h * 0.92, r.d[1])
+      const p = new THREE.Ray(new THREE.Vector3(ox, o.y - b.z, oz), new THREE.Vector3(dx, d.y, dz)).intersectBox(box, hit)
+      if (p) { const q = Math.hypot(hit.x - ox, hit.y - (o.y - b.z), hit.z - oz); if (q < fd && q < gd + 14) { fd = q; found = b } }
+    }
+    return found
+  }
+  mineUnder(x: number, y: number) {
+    const g = this.ground(x, y)
+    if (!g) return -1
+    return this.world.map.meta.mines.findIndex((m, i) => !this.world.buildings.some((b) => b.mine === i) && Math.min(Math.hypot(m.p[0] - g.x, m.p[1] - g.y), Math.hypot(this.world.mineFront(m).x - g.x, this.world.mineFront(m).y - g.y)) < 6)
+  }
+
+  // ---------------------------------------------------------------- hands
+  listen(cv: HTMLCanvasElement) {
+    const on = <K extends keyof WindowEventMap>(t: Window | HTMLElement | Document, k: K | string, f: (e: never) => void, o?: AddEventListenerOptions) => { t.addEventListener(k, f as EventListener, o); this.off.push(() => t.removeEventListener(k, f as EventListener, o)) }
+    on(cv, 'contextmenu', (e: MouseEvent) => e.preventDefault())
+    on(cv, 'pointerdown', (e: PointerEvent) => {
+      if (this.paused) return
+      this.mouse = { x: e.clientX, y: e.clientY, in: true }
+      if (this.hero) { if (document.pointerLockElement !== cv) void Promise.resolve(cv.requestPointerLock()).catch(() => {}); else if (e.button === 0) this.keys.add('hit'); return }
+      cv.setPointerCapture(e.pointerId)
+      if (e.button === 1 || (e.button === 2 && e.altKey)) { this.pan = { x: e.clientX, y: e.clientY, turn: e.button === 2 || !e.shiftKey }; e.preventDefault(); return }
+      if (e.button === 2) {
+        if (this.placing) { this.placing = null; return }
+        if (this.mode) { this.mode = null; return }
+        const g = this.ground(e.clientX, e.clientY); if (g) this.drag = { x: e.clientX, y: e.clientY, gx: g.x, gy: g.y }
+        return
+      }
+      if (e.button !== 0) return
+      if (this.placing) { this.lay(e.shiftKey); return }
+      if (this.mode) {
+        const g = this.ground(e.clientX, e.clientY)
+        if (g && this.mode === 'patrol') { this.do({ c: 'patrol', u: ids(this.sel), x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.45, 0.7, 1]); this.sound.play('order', 0.45) } else this.act({ x: e.clientX, y: e.clientY }, this.mode === 'attack', e.shiftKey)
+        if (!e.shiftKey) this.mode = null
+        return
+      }
+      this.box = { x: e.clientX, y: e.clientY }
+    })
+    on(window, 'pointermove', (e: PointerEvent) => {
+      if (this.hero && document.pointerLockElement === cv && !this.paused) { this.eye.hyaw -= e.movementX * 0.0024; this.eye.hpitch = Math.max(-0.55, Math.min(1.1, this.eye.hpitch + e.movementY * 0.002)); return }
+      if (this.pan) { const dx = e.clientX - this.pan.x, dy = e.clientY - this.pan.y; if (this.pan.turn) this.eye.turn(-dx * 0.005); else { const k = this.eye.dist / innerHeight; this.eye.pan(-dx * k, dy * k * 1.2) } this.pan.x = e.clientX; this.pan.y = e.clientY }
+      this.mouse = { x: e.clientX, y: e.clientY, in: true }
+    })
+    on(document, 'pointerleave', () => { this.mouse.in = false })
+    on(window, 'pointerup', (e: PointerEvent) => {
+      if (e.button === 0) this.keys.delete('hit')
+      if (e.button === 1 || (this.pan && e.button === 2)) { this.pan = null; return }
+      if (e.button === 2 && this.drag) {
+        const d = this.drag; this.drag = null
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 26 && this.sel.length) { const g = this.ground(e.clientX, e.clientY); if (g) this.order(d.gx, d.gy, e.ctrlKey, e.shiftKey, Math.atan2(g.y - d.gy, g.x - d.gx)) } else this.act({ x: e.clientX, y: e.clientY }, e.ctrlKey, e.shiftKey)
+      }
+      if (e.button === 0 && this.box) { const b = this.box; this.box = null; if (Math.hypot(e.clientX - b.x, e.clientY - b.y) > 6) this.boxed(b, { x: e.clientX, y: e.clientY }, e.shiftKey); else this.clicked(e.clientX, e.clientY, e.shiftKey, e.ctrlKey) }
+    })
+    on(cv, 'wheel', (e: WheelEvent) => {
+      e.preventDefault()
+      if (this.hero || this.paused) return
+      const f = Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * 0.16), was = this.ground(e.clientX, e.clientY), d0 = this.eye.dist
+      this.eye.zoom(f)
+      // (the ground under the pointer stays there as one comes nearer)
+      if (f < 1 && was && d0 > Eye.MIN * 1.05) { const t = this.eye.target; this.eye.go(t.x + (was.x - t.x) * (1 - f), t.y + (was.y - t.y) * (1 - f)) }
+    }, { passive: false })
+    on(window, 'keydown', (e: KeyboardEvent) => this.key(e))
+    on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code) })
+    on(window, 'blur', () => { this.keys.clear(); this.box = this.drag = this.pan = null })
+  }
+  unlisten() { for (const f of this.off) f(); this.off = []; if (document.pointerLockElement) document.exitPointerLock() }
+
+  private clicked(x: number, y: number, shift: boolean, ctrl: boolean) {
+    const h = this.under(x, y), now = performance.now()
+    if (h && 'r' in h) {
+      if (h.team !== this.team) return
+      const twice = this.lastClick.kind === h.kind && now - this.lastClick.t < 380
+      this.lastClick = { t: now, kind: h.kind }
+      if (twice || ctrl) { const W = innerWidth, H = innerHeight; this.choose(this.mine.filter((u) => { if (u.kind !== h.kind) return false; const p = this.eye.project(u.x, u.y, u.z + 1, W, H, this.v); return p.z < 1 && p.x > 0 && p.y > 0 && p.x < W && p.y < H }), shift) } else if (shift && this.sel.includes(h)) this.sel = this.sel.filter((u) => u !== h)
+      else this.choose([h], shift)
+      this.sound.play('click', 0.35); return
+    }
+    if (h && 'level' in h) { this.chooseBuilding(h); this.sound.play('click', 0.35); return }
+    const m = this.mineUnder(x, y)
+    if (m >= 0 && this.world.explored[this.team][this.world.seeCell(this.world.map.meta.mines[m].p[0], this.world.map.meta.mines[m].p[1])]) { this.chooseBuilding(null); this.mineAt = m; this.sound.play('click', 0.35); return }
+    if (!shift) this.chooseBuilding(null)
+  }
+  private boxed(a: { x: number; y: number }, b: { x: number; y: number }, add: boolean) {
+    const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y), W = innerWidth, H = innerHeight
+    const us = this.mine.filter((u) => { const p = this.eye.project(u.x, u.y, u.z + 0.9, W, H, this.v); return p.z < 1 && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 })
+    // (builders are left at their work when fighters are in the box)
+    const f = us.filter((u) => u.kind !== 'builder')
+    this.choose(f.length ? f : us, add)
+  }
+  private lay(again: boolean) {
+    const p = this.placing!
+    this.aim()
+    const L = BUILDINGS[p.kind].levels[0]
+    if (!this.try(p.why ?? this.short(L.gold, L.food))) return
+    this.do({ c: 'place', k: p.kind, x: p.x, y: p.y, r: p.yaw, u: ids(this.sel.filter((u) => u.kind === 'builder')) }); this.sound.play('place', 0.8)
+    if (!again) { if (!this.sel.length) this.wanted = { kind: p.kind, x: p.x, y: p.y }; this.placing = null }
+  }
+  private aim() {
+    const p = this.placing
+    if (!p) return
+    const g = this.ground(this.mouse.x, this.mouse.y)
+    if (!g) { p.why = 'Off the map'; return }
+    p.x = Math.round(g.x * 2) / 2; p.y = Math.round(g.y * 2) / 2; p.z = this.world.map.ground(p.x, p.y)
+    p.why = this.world.canPlace(p.kind, p.x, p.y, p.yaw, this.team)
+  }
+
+  key(e: KeyboardEvent) {
+    if (this.paused || (e.target as HTMLElement)?.tagName === 'INPUT') return
+    const c = e.code
+    if (['Tab', 'Space', 'F1'].includes(c) || (e.ctrlKey && /Digit|KeyA/.test(c))) e.preventDefault()
+    if (c === 'Escape') { if (this.placing) this.placing = null; else if (this.mode) this.mode = null; else if (this.buildOpen && !this.hero) this.buildOpen = false; else if (this.sel.length || this.bld || this.mineAt >= 0) this.chooseBuilding(null); else this.onPause(); return }
+    if (e.repeat) return
+    this.keys.add(c)
+    if (c === 'Tab') { this.heroMode(!this.hero); return }
+    if (this.hero) { if (c === 'Space') { const k = this.lead; if (k?.ctrl) this.do({ c: 'jump', id: k.id }) } if (c === 'Digit1') this.command('follow'); if (c === 'Digit2') this.command('charge'); if (c === 'Digit3') this.command('hold'); return }
+    const d = /^Digit([1-6])$/.exec(c)
+    if (d) {
+      if (this.buildOpen && !e.ctrlKey && !e.shiftKey) { this.onBuildKey(+d[1]); return }
+      this.group(+d[1], e.ctrlKey, e.shiftKey); return
+    }
+    if (e.ctrlKey) { if (c === 'KeyA') this.choose(this.mine.filter((u) => u.kind !== 'builder' && u.kind !== 'spy')); return }
+    switch (c) {
+      case 'KeyB': this.buildOpen = !this.buildOpen; this.sound.play('click', 0.4); break
+      case 'KeyF': if (this.sel.length) this.mode = this.mode === 'attack' ? null : 'attack'; break
+      case 'KeyP': if (this.sel.length) this.mode = this.mode === 'patrol' ? null : 'patrol'; break
+      case 'KeyX': this.stop(); break
+      case 'KeyG': this.stance(); break
+      case 'KeyT': if (this.placing) { this.placing.yaw += (e.shiftKey ? -1 : 1) * (Math.PI / 4); this.aim() } break
+      case 'KeyC': if (this.realm.castle) { this.chooseBuilding(this.realm.castle); this.eye.go(this.realm.castle.cx, this.realm.castle.cy) } break
+      case 'KeyV': { const i = this.mine.filter((u) => u.kind === 'builder').sort((a, b) => +(a.order.t !== 'idle') - +(b.order.t !== 'idle'))[0]; if (i) { this.choose([i]); this.lookAt([i]) } break }
+      case 'KeyK': if (this.king) { this.choose([this.king]); this.lookAt([this.king]) } break
+      case 'KeyN': this.eye.north(); break
+      case 'Space': if (this.lastAlert) this.eye.go(this.lastAlert.x, this.lastAlert.y); break
+      case 'Delete': if (this.bld) this.demolish(this.bld); break
+    }
+  }
+  onBuildKey: (n: number) => void = () => {}
+
+  // ---------------------------------------------------------------- the king himself
+  heroMode(on: boolean) {
+    const k = this.lead
+    if (on && !k) { this.note(this.king ? 'Another player leads him' : 'King David has fallen: he will rise again', 30, true); return }
+    this.hero = on; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''
+    if (on && k) { this.eye.enter(true, k.yaw); this.steerHero(k); this.lock() } else {
+      if (k?.ctrl) this.do({ c: 'free', u: [k.id] })
+      this.eye.enter(false); this.eye.go(this.eye.x, this.eye.y, true, 52); if (document.pointerLockElement) document.exitPointerLock()
+    }
+  }
+  lock() { void Promise.resolve(document.querySelector<HTMLCanvasElement>('#view')?.requestPointerLock()).catch(() => {}) }
+  command(c: 'follow' | 'charge' | 'hold') {
+    const k = this.lead
+    if (!k) return
+    const us = this.world.around(k.x, k.y, 45, this.team).filter((u) => !u.r.hero && u.kind !== 'builder' && u.kind !== 'spy')
+    if (!us.length) { this.note('No troops near enough to hear', 22); return }
+    this.sound.play('order', 0.6)
+    if (c === 'follow') { this.do({ c: 'follow', id: k.id, u: ids(us) }); this.note(`${us.length} follow ${k.r.name}`, 26) }
+    if (c === 'charge') { const a = this.eye.hyaw, g = this.eye.pick(0, 0), d = Math.max(14, g ? Math.min(60, Math.hypot(g.x - k.x, g.y - k.y)) : 40); this.do({ c: 'move', u: ids(us), x: r2(k.x + Math.cos(a) * d), y: r2(k.y + Math.sin(a) * d), a: 1 }); this.note('Charge!', 16) }
+    if (c === 'hold') { this.do({ c: 'stop', u: ids(us) }); this.do({ c: 'stance', u: ids(us), s: 'defensive' }); this.note('Hold here', 14) }
+  }
+  /** what the keys ask of the hero, told only when it changes */
+  private steerHero(k: Unit) {
+    const q = this.keys, f = +q.has('KeyW') + +q.has('ArrowUp') - +q.has('KeyS') - +q.has('ArrowDown'), r = +q.has('KeyD') + +q.has('ArrowRight') - +q.has('KeyA') - +q.has('ArrowLeft'), a = Math.round(this.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
+    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: q.has('ShiftLeft') || q.has('ShiftRight') ? 1 : 0, h: q.has('hit') ? 1 : 0, a }, t = JSON.stringify(m)
+    if (t !== this.sent) { this.sent = t; this.do(m) }
+  }
+
+  // ---------------------------------------------------------------- each frame
+  private told = -1
+  private step(g: NonNullable<ReturnType<Link['next']>>, heard: boolean) {
+    const w = this.w
+    for (const { player, cmds } of g) { const p = this.setup.players.find((x) => x.id === player); if (p) for (const c of cmds) this.orders.apply(p.side, player, c) }
+    this.orders.step(); w.step(); for (const a of this.ais) a.step(DT)
+    if (this.link.online && w.tick % 100 === 0) this.link.check(w.tick, sum(w))
+    if (heard) this.hear()
+  }
+  private get w() { return this.world }
+  frame(dt: number) {
+    const w = this.world
+    if (!this.paused) {
+      const link = this.link, late = link.behind, now = performance.now()
+      if (this.hero) { const k = this.lead; if (!k) this.heroMode(false); else if (w.tick !== this.told) { this.told = w.tick; this.steerHero(k) } }
+      // (a player who fell behind, or came back, runs the missed steps as fast as his machine can)
+      if (late > 25) { while (link.behind > 2 && performance.now() - now < 40) this.step(link.next()!, false); w.events.length = 0; this.view.changed(w) }
+      this.acc = Math.min(this.acc + dt * this.speed * (late > 2 ? 1 + Math.min(1, (late - 2) * 0.12) : 1), 0.3)
+      while (this.acc >= DT) { const g = link.next(); if (!g) { this.acc = DT; this.stalled ||= now; break } this.stalled = 0; this.acc -= DT; this.step(g, true) }
+      if (!this.hero) this.steer(dt)
+      if (this.placing) this.aim()
+    }
+    this.sel = this.sel.filter((u) => !u.dead)
+    if (this.bld?.dead) this.bld = null
+    if (this.mineAt >= 0) { const b = w.buildings.find((q) => q.mine === this.mineAt); if (b) { this.mineAt = -1; if (b.team === this.team) this.bld = b } }
+    const k = this.acc / DT, king = this.hero ? this.lead : null
+    this.eye.update(dt, innerWidth / innerHeight, king ? { x: king.px + (king.x - king.px) * k, y: king.py + (king.y - king.py) * k, z: king.pz + (king.z - king.pz) * k + king.jump * 0.7 } : null)
+    const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw
+    if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverMine = this.hover ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
+    if (this.hero) this.hover = null
+    this.tracePath()
+    this.ground3d(dt)
+    this.view.draw(w, this.eye, k, this.paused ? 0 : dt, this.placing ? { b: this.placing, ok: !this.placing.why } : null)
+    this.paint(k, dt)
+    if (this.view.frames % 20 === 0) this.voices()
+  }
+  private steer(dt: number) {
+    const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') ? 1.8 : 1)
+    let x = +q.has('KeyD') + +q.has('ArrowRight') - +q.has('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +q.has('KeyS') - +q.has('ArrowDown')
+    if (this.set.edge && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
+    if (x || y) { const l = Math.hypot(x, y); this.eye.pan((x / l) * v, (y / l) * v) }
+    if (q.has('KeyQ')) this.eye.turn(1.7 * dt)
+    if (q.has('KeyE')) this.eye.turn(-1.7 * dt)
+    if (q.has('Equal') || q.has('NumpadAdd')) this.eye.zoom(1 - dt * 1.4)
+    if (q.has('Minus') || q.has('NumpadSubtract')) this.eye.zoom(1 + dt * 1.4)
+  }
+
+  /** what happened in the last step: sounds, sparks, news */
+  private hear() {
+    const w = this.world, fx = this.view.fx, S = this.sound, see = (x: number, y: number) => w.sight[this.team][w.seeCell(x, y)] === 1
+    let changed = false
+    for (const e of w.events) {
+      switch (e.e) {
+        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u) fx.swing(u.x, u.z + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
+        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.6); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
+        case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
+        case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break
+        case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
+        case 'arrowWood': if (see(e.x, e.y)) { S.at('arrowWood', e.x, e.y, 0.35); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
+        case 'catapult': S.at('catapult', e.x, e.y, 0.8); break
+        case 'boom': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.7, 1.3); fx.boom(e.x, e.z, -e.y); this.eye.shake = Math.max(this.eye.shake, this.hero ? 1 : 0.3) } break
+        case 'death': if (see(e.x, e.y)) { S.at('death', e.x, e.y, 0.55); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
+        case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 1); fx.collapse(e.x, e.z, -e.y, 7) } break
+        case 'hammer': S.at('hammer', e.x, e.y, 0.4); break
+        case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); break
+        case 'placed': changed = true; { const q = this.wanted; if (q && e.team === this.team && e.b.kind === q.kind && Math.hypot(e.b.x - q.x, e.b.y - q.y) < 0.6) { this.wanted = null; if (!this.sel.length) this.bld = e.b } } break
+        case 'removed': changed = true; break
+        case 'built': changed = true; if (e.team === this.team) { this.note(`${e.b.name} finished`, 19, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
+        case 'levelled': if (e.team === this.team) { this.note(`${e.b.name} is now level ${e.b.level}`, 29, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
+        case 'lostBuilding': if (e.team === this.team) this.note(`Your ${e.b.name} is lost!`, 18, true, { x: e.b.cx, y: e.b.cy }); else this.note(`Enemy ${e.b.name} destroyed`, 16, false, { x: e.b.cx, y: e.b.cy }); break
+        case 'trained': if (e.team === this.team) { S.play('ready', 0.35); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult') this.note(`${TROOPS[e.kind].name} is ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
+        case 'attacked': if (e.team === this.team) { this.note(e.what, 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6); this.ping(e.x, e.y, [1, 0.25, 0.15]) } break
+        case 'fallen': if (e.team === this.team) this.note(`${TROOPS[e.kind].name} has fallen! He will rise at the castle in ${RULES.respawn} s`, 18, true); else this.note(`The enemy's ${e.kind === 'king' ? 'king' : 'Jonathan'} has fallen`, 16); break
+        case 'risen': if (e.team === this.team) { this.note(`${TROOPS[e.kind].name} has returned to the castle`, 30); S.play('ready', 0.6) } break
+        case 'wave': if (e.team !== this.team && w.time > 20) this.note('An enemy army is on the march', 20, true); break
+        case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.team; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.9); setTimeout(() => this.onOver(won), 2600) } break
+      }
+    }
+    w.events.length = 0
+    if (changed) this.view.changed(w)
+    // feet
+    if (w.tick % 7 === 0 && this.eye.span < 80) { const f = this.eye.focus; let n = 0, m = 0; for (const u of w.around(f.x, -f.z, this.eye.span * 0.7)) { if (Math.hypot(u.vx, u.vy) < 1.5) continue; m++; if (n < 2 && (u.id + w.tick) % 5 === 0) { n++; S.at('step', u.x, u.y, 0.16) } if (u.running && Math.random() < 0.12) this.view.fx.dust(u.x, u.z + 0.05, -u.y, 1, 0.34, [0.6, 0.55, 0.4], 0.2, 0.2) } this.marching = m }
+  }
+  private voices() {
+    const e = this.eye, m = this.world.map, x = e.focus.x, y = -e.focus.z, near = Math.min(1, 70 / e.span)
+    let sea = 0, riv = 0
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283, r = i & 1 ? 14 : 38, W = m.water(x + Math.cos(a) * r, y + Math.sin(a) * r); if (W > -50) { if (W < 0.2) sea += 1 / 6; else riv += 1 / 5 } }
+    this.sound.level('coast', Math.min(1, sea) * 0.55 * near); this.sound.level('river', Math.min(1, riv) * 0.6 * near)
+    this.sound.level('wind', Math.min(0.5, e.span / 500 + Math.max(0, m.stand(x, y) - 30) / 250)); this.sound.level('ambient', 0.45 * Math.min(1, 160 / e.span)); this.sound.level('march', Math.min(0.5, this.marching / 40) * near)
+    if (Math.random() < 0.05 && this.world.over < 0) this.sound.play('birds', 0.12, 1, Math.random() * 1.6 - 0.8)
+  }
+
+  private ground3d(dt: number) {
+    const M = this.marks, w = this.world
+    M.clear()
+    for (const u of this.sel) M.ring(u.x, u.y, u.z, u.r.r * 1.55, u.platoon ? hex(GROUPS[u.platoon]) : [0.5, 0.95, 0.42])
+    if (this.hover && 'r' in this.hover && !this.sel.includes(this.hover) && !this.hover.dead) M.ring(this.hover.x, this.hover.y, this.hover.z, this.hover.r.r * 1.6, this.hover.team !== this.team ? [1, 0.35, 0.25] : [0.95, 0.92, 0.8], 0.6)
+    for (const u of this.sel) { const t = u.order.t === 'attack' ? w.unit(u.order.id) : null; if (t && w.sees(this.team, t)) M.ring(t.x, t.y, t.z, t.r.r * 1.7, [1, 0.3, 0.2], 0.8, 1) }
+    // where each will stand, while a facing is drawn with the right button
+    if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const g = this.ground(this.mouse.x, this.mouse.y); if (g) for (const s of w.spots(this.sel, this.drag.gx, this.drag.gy, Math.atan2(g.y - this.drag.gy, g.x - this.drag.gx))) M.ring(s.x, s.y, w.map.stand(s.x, s.y), s.u.r.r * 1.3, [0.6, 1, 0.6], 0.8, 0, 0.3) } else if (this.path && this.path.t < 1.6) for (const u of this.sel) if (u.order.t === 'move' || u.order.t === 'amove') M.ring(u.order.x, u.order.y, w.map.stand(u.order.x, u.order.y), u.r.r * 1.1, this.path.attack ? [1, 0.42, 0.3] : [0.6, 1, 0.6], 0.7 * (1 - this.path.t / 1.6), 0, 0.25)
+    for (let i = this.pings.length - 1; i >= 0; i--) { const p = this.pings[i]; p.t += dt / 0.6; if (p.t >= 1) { this.pings.splice(i, 1); continue } M.ring(p.x, p.y, w.map.stand(p.x, p.y), 0.5 + 1.9 * (1 - (1 - p.t) ** 2), p.c, 1 - p.t, 0, 0.2) }
+    w.map.meta.mines.forEach((m, i) => { if (w.buildings.some((b) => b.mine === i)) return; const f = w.mineFront(m); if (w.explored[this.team][w.seeCell(f.x, f.y)] && (this.mineAt === i || this.hoverMine === i || this.sel.some((u) => u.kind === 'builder'))) M.ring(f.x, f.y, w.map.stand(f.x, f.y), 3.4, [1, 0.8, 0.3], this.mineAt === i ? 1 : 0.6, 1, 0.09) })
+    M.done()
+  }
+
+  // ---------------------------------------------------------------- drawn over the picture
+  private paint(k: number, dt: number) {
+    const g = this.over2d, W = innerWidth, H = innerHeight, r = Math.min(2, devicePixelRatio || 1), w = this.world, cv = g.canvas
+    if (cv.width !== Math.round(W * r) || cv.height !== Math.round(H * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r) }
+    g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H)
+    const P = (x: number, y: number, z: number) => this.eye.project(x, y, z, W, H, this.v)
+    // the way an order goes: dots and a head
+    if (this.path) {
+      this.path.t += dt
+      if (this.path.t > 1.8) this.path = null
+      else {
+        const a = Math.min(1, (1.8 - this.path.t) / 0.6), pts = this.path.pts
+        g.strokeStyle = g.fillStyle = this.path.attack ? `rgba(255,118,86,${a})` : `rgba(170,240,150,${a})`; g.lineWidth = 2.5; g.setLineDash([2, 8]); g.lineCap = 'round'; g.lineDashOffset = -this.path.t * 40
+        g.beginPath(); let on = false, lx = 0, ly = 0, px = 0, py = 0
+        for (const [x, y] of pts) { const p = P(x, y, w.map.stand(x, y) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true; if (Math.hypot(p.x - lx, p.y - ly) > 4) { px = lx; py = ly } lx = p.x; ly = p.y }
+        g.stroke(); g.setLineDash([]); if (pts.length > 1 && on) { const b = Math.atan2(ly - py, lx - px); g.beginPath(); g.moveTo(lx + Math.cos(b) * 7, ly + Math.sin(b) * 7); g.lineTo(lx + Math.cos(b + 2.5) * 8, ly + Math.sin(b + 2.5) * 8); g.lineTo(lx + Math.cos(b - 2.5) * 8, ly + Math.sin(b - 2.5) * 8); g.fill() }
+      }
+    }
+    const loop = (cx: number, cy: number, R: number, c: string) => { g.strokeStyle = c; g.lineWidth = 1.6; g.setLineDash([9, 7]); g.beginPath(); let on = false; for (let i = 0; i <= 72; i++) { const a = (i / 72) * 6.2832, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true } g.stroke(); g.setLineDash([]) }
+    if (this.placing) { const L = BUILDINGS[this.placing.kind].levels[0]; if (L.range) loop(this.placing.x, this.placing.y, L.range, 'rgba(240,190,90,.8)') }
+    const b0 = this.bld
+    if (b0 && b0.team === this.team) {
+      const L = w.level(b0); if (L.range && b0.done) loop(b0.cx, b0.cy, L.range, 'rgba(240,190,90,.55)')
+      if (b0.rally) { const a = P(b0.hx, b0.hy, w.map.stand(b0.hx, b0.hy) + 0.3), ax = a.x, ay = a.y, az = a.z, q = P(b0.rally.x, b0.rally.y, w.map.stand(b0.rally.x, b0.rally.y) + 0.3); if (az < 1 && q.z < 1) { g.strokeStyle = 'rgba(245,200,100,.85)'; g.lineWidth = 2; g.setLineDash([2, 7]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]); g.fillStyle = '#f0b440'; g.fillRect(q.x - 1, q.y - 22, 2, 22); g.beginPath(); g.moveTo(q.x + 1, q.y - 22); g.lineTo(q.x + 14, q.y - 17); g.lineTo(q.x + 1, q.y - 12); g.fill() } }
+    }
+    if (b0) { const R = BUILDINGS[b0.kind], c = Math.cos(b0.yaw), s = Math.sin(b0.yaw); if (b0.kind !== 'mine') { g.strokeStyle = b0.team !== this.team ? 'rgba(255,110,80,.9)' : 'rgba(140,235,120,.9)'; g.lineWidth = 2; g.beginPath(); let ok = true; for (const [lx, lz] of [[R.w[0], R.d[0]], [R.w[1], R.d[0]], [R.w[1], R.d[1]], [R.w[0], R.d[1]]]) { const p = P(b0.x + lx * c + lz * s, b0.y + lx * s - lz * c, b0.z + 0.15); if (p.z > 1) ok = false; g.lineTo(p.x, p.y) } g.closePath(); if (ok) g.stroke() } }
+    // health
+    const bar = (x: number, y: number, wd: number, f: number, c: string, hh = 4) => { g.fillStyle = 'rgba(10,11,8,.78)'; g.fillRect(x - wd / 2 - 1, y - 1, wd + 2, hh + 2); g.fillStyle = c; g.fillRect(x - wd / 2, y, Math.max(0, wd * f), hh) }
+    const chosen = new Set(this.sel), all = this.set.bars, big = this.eye.span
+    if (big < 210) for (const u of w.units) {
+      if (u.dead || (u.team !== this.team && !w.sees(this.team, u)) || (this.hero && u.ctrl)) continue
+      const hurt = w.time - u.hurtAt < 5
+      if (!chosen.has(u) && !hurt && u !== this.hover && !(all && u.hp < u.r.hp)) continue
+      const p = P(u.px + (u.x - u.px) * k, u.py + (u.y - u.py) * k, u.pz + (u.z - u.pz) * k + (u.r.siege ? 3.4 : 2.2)); if (p.z > 1 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue
+      const s = Math.min(1, 75 / Math.max(30, big)) * (u.r.hero ? 1.35 : 1), f = u.hp / u.r.hp
+      bar(p.x, p.y, 28 * s, f, u.team !== this.team ? '#e4553c' : f > 0.55 ? '#7fd04e' : f > 0.28 ? '#e9bb3d' : '#e77a35', Math.max(2, 4 * s))
+    }
+    for (const u of w.units) if (u.kind === 'king' && !u.dead && big > 70 && (u.team === this.team || w.sees(this.team, u))) { const p = P(u.x, u.y, u.z + 3); if (p.z < 1) { g.fillStyle = u.team !== this.team ? '#e4553c' : '#f0b440'; g.beginPath(); g.moveTo(p.x - 8, p.y - 4); g.lineTo(p.x - 8, p.y - 12); g.lineTo(p.x - 4, p.y - 8); g.lineTo(p.x, p.y - 14); g.lineTo(p.x + 4, p.y - 8); g.lineTo(p.x + 8, p.y - 12); g.lineTo(p.x + 8, p.y - 4); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.stroke() } }
+    g.textAlign = 'center'; g.font = '700 12px Roboto'
+    for (const b of w.buildings) {
+      if (!b.known[this.team]) continue
+      const f = b.hp / w.maxHp(b), show = b === b0 || b === this.hover || w.time - b.hurtAt < 6 || !b.done || (b.team === this.team && (b.up > 0 || b.queue.length > 0))
+      if (!show || (b.team !== this.team && !w.sight[this.team][w.seeCell(b.cx, b.cy)] && b !== b0)) continue
+      const p = P(b.cx, b.cy, b.z + BUILDINGS[b.kind].h + (b.done ? 1.2 : -BUILDINGS[b.kind].h * (1 - b.built) * 0.7 + 2)); if (p.z > 1) continue
+      let y = p.y
+      if (b.done || w.time - b.hurtAt < 6) { bar(p.x, y, 66, f, b.team !== this.team ? '#e4553c' : f > 0.5 ? '#7fd04e' : '#e9bb3d', 5); y -= 10 }
+      if (!b.done) { bar(p.x, y, 66, b.built, '#f0b440', 5); g.fillStyle = '#f5e2b4'; shade(g, `${Math.floor(b.built * 100)}%`, p.x, y - 5) } else if (b.team === this.team && b.up > 0) { bar(p.x, y, 66, b.up, '#6fb2ea', 5); shade(g, `Level ${b.level + 1}`, p.x, y - 5, '#cfe6fb') } else if (b.team === this.team && b.queue.length) bar(p.x, y, 50, b.train, '#f0b440', 4)
+    }
+    // what the harvest brought
+    for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt / 1.5; if (q.t >= 1) { this.pops.splice(i, 1); continue } if (big > 170) continue; const p = P(q.x, q.y, q.z + q.t * 3); if (p.z < 1) { g.globalAlpha = 1 - q.t * q.t; g.font = '700 15px Roboto'; shade(g, q.text, p.x, p.y, q.gold ? '#ffd15c' : '#f3e39a'); g.globalAlpha = 1 } }
+    if (this.box && Math.hypot(this.mouse.x - this.box.x, this.mouse.y - this.box.y) > 6) { const x = Math.min(this.box.x, this.mouse.x), y = Math.min(this.box.y, this.mouse.y), a = Math.abs(this.box.x - this.mouse.x), b = Math.abs(this.box.y - this.mouse.y); g.fillStyle = 'rgba(140,235,120,.1)'; g.fillRect(x, y, a, b); g.strokeStyle = 'rgba(160,240,140,.9)'; g.lineWidth = 1.5; g.strokeRect(x + 0.5, y + 0.5, a, b) }
+    if (this.drag && this.sel.length && Math.hypot(this.mouse.x - this.drag.x, this.mouse.y - this.drag.y) > 26) { const p = P(this.drag.gx, this.drag.gy, w.map.stand(this.drag.gx, this.drag.gy)); g.strokeStyle = 'rgba(170,240,150,.9)'; g.lineWidth = 2; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(this.mouse.x, this.mouse.y); g.stroke() }
+  }
+}
+const hex = (c: string): [number, number, number] => [parseInt(c.slice(1, 3), 16) / 255, parseInt(c.slice(3, 5), 16) / 255, parseInt(c.slice(5, 7), 16) / 255]
+function shade(g: CanvasRenderingContext2D, t: string, x: number, y: number, c = '#f5e2b4') { g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineJoin = 'round'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y) }
+const ids = (us: Unit[]) => us.map((u) => u.id)
+const r2 = (x: number) => Math.round(x * 100) / 100

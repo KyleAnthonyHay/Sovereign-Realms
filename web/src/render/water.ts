@@ -1,0 +1,185 @@
+// The sea, the rivers and the great fall.
+import * as THREE from 'three'
+import type { GameMap } from '../core/map.ts'
+import { material } from './shade.ts'
+
+const COMMON = /* glsl */ `
+uniform sampler2D uHeight;
+float bed(vec2 g){ vec2 uv = vec2(g.x + uHalf, uHalf - g.y) / (2. * uHalf); vec2 e = abs(uv - .5); return mix(texture2D(uHeight, clamp(uv, 0., 1.)).r, -7., smoothstep(.44, .495, max(e.x, e.y))); }
+float ripple(vec2 p, float t){ return texture2D(uNoise, p * .06 + t * vec2(.016, .009)).g * .5 + texture2D(uNoise, p * .11 - t * vec2(.012, -.017)).r * .5; }
+vec3 body(float depth, float m){
+  vec3 c = mix(vec3(.22, .56, .50), vec3(.025, .33, .39), smoothstep(.0, 1.7, depth + m));
+  c = mix(c, vec3(.010, .17, .28), smoothstep(1.4, 4.6, depth + m));
+  return mix(c, vec3(.008, .115, .22), smoothstep(4.2, 7.2, depth + m));
+}
+`
+const SEA_VS = /* glsl */ `varying vec3 wP; void main(){ wP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
+const SEA_FS = COMMON + /* glsl */ `
+varying vec3 wP;
+void main(){
+  vec2 g = wP.xz; float far = distance(wP, cameraPosition), near = smoothstep(420., 90., far);
+  vec2 q = (floor(g * 4.) + .5) * .25;                      // the water keeps to blocks as the land does
+  float d = -bed(q), t = uTime;
+  float w = ripple(g, t), w2 = ripple(g * 2.7 + 31., t * 1.6);
+  vec3 c = body(d, (w - .5) * 1.4);
+  c *= .84 + .36 * w;
+  // long swells, lighter on their backs
+  float sw = sin(dot(g, vec2(.11, .19)) + (texture2D(uNoise, g * .004).r - .5) * 26. + (w - .5) * 5. + t * .55);
+  c += vec3(.02, .07, .075) * smoothstep(.55, 1., sw) * (.4 + .6 * w2) * (.25 + .75 * near);
+  // surf: bands that run up the shallows, and a broken line at the very edge
+  float edge = smoothstep(.34, .0, d + (w2 - .5) * .35);
+  float band = smoothstep(.72, .95, sin(d * 4.2 - t * .9 + (w - .5) * 6.)) * smoothstep(1.35, .25, d) * smoothstep(.46, .66, w2);
+  float foam = clamp(edge * smoothstep(.25, .5, w2 + edge * .35) + band * .5, 0., 1.);
+  vec3 n = normalize(vec3((w - .5) * .5, 1., (w2 - .5) * .5));
+  float s = lit(wP, vec3(0., 1., 0.), 1.);
+  vec3 v = normalize(cameraPosition - wP);
+  float fr = pow(1. - max(dot(n, v), 0.), 5.);
+  vec3 L = uSunCol * .33 * (.35 + .65 * s) + uSky * .42;
+  c = mix(c * L * 1.5, vec3(.9, .97, 1.) * (uSunCol * .34 * (.4 + .6 * s) + uSky * .5), foam);
+  c = mix(c, uHaze * 1.05, fr * .7);
+  float gl = pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5) * 1.1, 1., (w - .5) * 1.1))), v), 0.), 90.);
+  c += uSunCol * gl * .5 * s * (.3 + .7 * near);
+  gl_FragColor = finish(c, wP);
+}`
+const RIV_VS = /* glsl */ `attribute vec3 aF; varying vec3 wP; varying vec3 vF; void main(){ wP = position; vF = aF; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
+// aF: which way it runs, and how much it falls (1 = a sheet of falling water)
+const RIV_FS = COMMON + /* glsl */ `
+varying vec3 wP; varying vec3 vF; uniform vec4 uFeet[6];
+void main(){
+  float s = lit(wP, vec3(0., 1., 0.), 1.), t = uTime; vec3 c; float foam;
+  if (vF.z > .5) {
+    vec2 side = normalize(vec2(-vF.y, vF.x) + 1e-4);
+    float a = dot(wP.xz, side);
+    float f1 = texture2D(uNoise, vec2(a * .16, wP.y * .022 + t * .34)).g, f2 = texture2D(uNoise, vec2(a * .41 + 3., wP.y * .05 + t * .62)).r;
+    foam = smoothstep(.34, .72, f1 * .6 + f2 * .5);
+    c = mix(vec3(.16, .56, .66), vec3(.95, .99, 1.), foam) * (uSunCol * .28 * (.5 + .5 * s) + uSky * .55);
+  } else {
+    vec2 q = (floor(wP.xz * 4.) + .5) * .25;
+    float d = max(0., wP.y - bed(q)); vec2 f = vF.xy;
+    // two looks at the ripples sliding downstream, blended so neither ever stretches
+    float p1 = fract(t * .16), p2 = fract(t * .16 + .5), k = abs(p1 * 2. - 1.);
+    vec2 g = wP.xz;
+    float a = texture2D(uNoise, (g - f * p1 * 9.) * .085).g, b = texture2D(uNoise, (g - f * p2 * 9.) * .085 + .37).g, w = mix(b, a, 1. - k);
+    float a2 = texture2D(uNoise, (g - f * p1 * 11.) * .23).r, b2 = texture2D(uNoise, (g - f * p2 * 11.) * .23 + .61).r, w2 = mix(b2, a2, 1. - k);
+    c = mix(vec3(.25, .47, .40), vec3(.03, .29, .35), smoothstep(.05, .9, d + (w - .5) * .5)); c = mix(c, vec3(.012, .18, .27), smoothstep(.9, 2.6, d));
+    c *= .82 + .42 * w;
+    float fine = texture2D(uNoise, (g - f * p1 * 12.) * .55).g * (1. - k) + texture2D(uNoise, (g - f * p2 * 12.) * .55 + .23).g * k;
+    foam = smoothstep(.66, .84, fine * .55 + w2 * .3 + smoothstep(.42, .0, d) * .42) * .75;
+    for (int i = 0; i < 6; i++) if (uFeet[i].w > 0.) { float r = distance(wP, uFeet[i].xyz) - uFeet[i].w * .45; foam = max(foam, smoothstep(.38, .62, w2 * .6 + fine * .4 + smoothstep(4.5, .0, r) * .5 - smoothstep(3., 11., r) * .4) * .92); foam = max(foam, smoothstep(.75, .95, sin(r * 1.7 - t * 3. + w * 5.)) * smoothstep(13., 2., r) * smoothstep(.45, .6, w2) * .7); }
+    c = mix(c * (uSunCol * .48 * (.35 + .65 * s) + uSky * .62), vec3(.92, .98, 1.) * (uSunCol * .32 * (.4 + .6 * s) + uSky * .5), foam);
+    vec3 v = normalize(cameraPosition - wP);
+    c += uSunCol * .45 * s * pow(max(dot(reflect(-uSun, normalize(vec3((w2 - .5), 1., (w - .5)))), v), 0.), 80.);
+  }
+  gl_FragColor = finish(c, wP);
+}`
+// The great falls hang in three curtains, one before the other. iU: along the lip, down from it (metres), its whole
+// height, which curtain. Every strand keeps to blocks, as the land does.
+const FALL_VS = /* glsl */ `attribute vec4 iU; varying vec4 vU; varying vec3 wP; void main(){ vU = iU; wP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`
+const FALL_FS = /* glsl */ `
+varying vec4 vU; varying vec3 wP;
+void main(){
+  float k = vU.w, t = uTime, a = (floor(vU.x * 5.) + .5) / 5., h = vU.y / vU.z;
+  // water gathers speed as it falls: strands grow longer towards the foot
+  float drop = sqrt(vU.y * .8 + .15), y = floor((drop * 2.6 - t * (1.15 + .12 * k)) * 7.) / 7.;
+  float lane = texture2D(uNoise, vec2(a * .23 + k * .37, .11 + k * .2)).g;
+  float s1 = texture2D(uNoise, vec2(a * .19 + k * .3, y * .045)).g, s2 = texture2D(uNoise, vec2(a * .47 + k * .7, y * .11)).r, s3 = texture2D(uNoise, vec2(a * 1.1, y * .21 + k)).g;
+  float w = s1 * .45 + s2 * .35 + s3 * .2 + (lane - .5) * .5;
+  float foot = smoothstep(1.7, .0, vU.z - vU.y + (s2 - .5) * 1.6), lip = smoothstep(.9, .0, vU.y);
+  // (the curtains before the first are torn, so the ones behind show)
+  if (k > .5 && w + foot * .5 - lip * .2 < .47 + .05 * k) discard;
+  float white = smoothstep(.47, .74, w + foot * .45 - lip * .25 + k * .05);
+  vec3 c = mix(vec3(.035, .26, .32), vec3(.20, .52, .56), smoothstep(.3, .5, w)); c = mix(c, vec3(.80, .92, .95), floor(white * 4. + .5) / 4.);
+  float s = lit(wP, normalize(vec3(0., .5, .5)), 1.);
+  c *= (uSunCol * .34 * (.35 + .65 * s) + uSky * .62) * (.80 + .10 * k);
+  gl_FragColor = finish(c, wP);
+}`
+
+export function heightTexture(map: GameMap) {
+  const d = new Uint16Array(map.n * map.n)
+  for (let k = 0; k < d.length; k++) d[k] = THREE.DataUtils.toHalfFloat(map.h[k])
+  const t = new THREE.DataTexture(d, map.n, map.n, THREE.RedFormat, THREE.HalfFloatType)
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true
+  return t
+}
+
+export class Water {
+  readonly group = new THREE.Group()
+  /** the foot of every sheet of falling water, for its mist: x, y, z, width */
+  readonly feet: number[][] = []
+  constructor(map: GameMap) {
+    const uniforms = { uHeight: { value: heightTexture(map) } }
+    const sea = new THREE.PlaneGeometry(5200, 5200, 1, 1).rotateX(-Math.PI / 2)
+    const m = new THREE.Mesh(sea, material(SEA_VS, SEA_FS, { uniforms }).main); m.frustumCulled = false
+    this.group.add(m)
+    // the rivers: a skin over every wet cell above the sea's own level
+    const n = map.n >> 1, H = map.half, lv = new Float32Array(n * n).fill(-100)
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = j * 2 * map.n + i * 2; const w = Math.max(map.w[o], map.w[o + 1], map.w[o + map.n], map.w[o + map.n + 1]); if (w > 0.13) lv[j * n + i] = w }
+    const seg: number[][] = []
+    for (const r of Object.values(map.meta.rivers)) for (let i = 0; i + 1 < r.length; i++) { const [a, b] = [r[i], r[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; seg.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (b[0] - a[0]) / L, (b[1] - a[1]) / L]) }
+    const flow = (x: number, y: number) => { let b = 1e9, f = [0, -1]; for (const s of seg) { const d = (s[0] - x) ** 2 + (s[1] - y) ** 2; if (d < b) { b = d; f = [s[2], s[3]] } } return f }
+    const pos: number[] = [], af: number[] = [], idx: number[] = [], key = new Map<string, number>()
+    const vert = (i: number, j: number, k: number) => {
+      let s = 0, c = 0
+      for (const q of [(j - 1) * n + i - 1, (j - 1) * n + i, j * n + i - 1, j * n + i]) if (lv[q] > -99 && Math.abs(lv[q] - lv[k]) < 0.7) { s += lv[q]; c++ }
+      const y = s / c, id = `${i},${j},${Math.round(y * 8)}`
+      let v = key.get(id)
+      if (v === undefined) { v = pos.length / 3; key.set(id, v); const X = i - H, Y = j - H, f = flow(X, Y); pos.push(X, y - 0.06, -Y); af.push(f[0], -f[1], 0) }
+      return v
+    }
+    const foot = new Map<string, number[]>(), high: { x: number; y: number; nx: number; ny: number; top: number; low: number }[] = []
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i
+      if (lv[k] < -99) continue
+      const a = vert(i, j, k), b = vert(i + 1, j, k), c = vert(i + 1, j + 1, k), d = vert(i, j + 1, k)
+      idx.push(a, b, c, a, c, d)
+      for (const [q, p0, p1] of [[k + 1, b, c], [k - 1, d, a], [k + n, c, d], [k - n, a, b]] as const) {
+        const low = lv[q] > -99 ? lv[q] : -100
+        if (low < -99 || lv[k] - low < 0.7) continue
+        if (lv[k] - low > 2) {
+          high.push({ x: (i + (q % n) + 1) / 2 - H, y: (j + Math.floor(q / n) + 1) / 2 - H, nx: (q % n) - i, ny: Math.floor(q / n) - j, top: lv[k], low })
+          const x = (q % n) + 0.5 - H, y = Math.floor(q / n) + 0.5 - H, id = `${Math.round(x / 6)},${Math.round(y / 6)}`, e = foot.get(id); if (e) { e[0] += x; e[1] += y; e[3]++ } else foot.set(id, [x, y, low, 1, lv[k] - low])
+          continue
+        }
+        const v = pos.length / 3, f = flow((q % n) - H, Math.floor(q / n) - H), lean = Math.min(0.9, (lv[k] - low) * 0.09)
+        const nx = q === k + 1 ? 1 : q === k - 1 ? -1 : 0, nz = q === k + n ? -1 : q === k - n ? 1 : 0
+        for (const [p, dn] of [[p0, 0], [p1, 0], [p1, 1], [p0, 1]] as const) { pos.push(pos[p * 3] + nx * (dn ? lean : 0.02), dn ? low - 0.15 : pos[p * 3 + 1], pos[p * 3 + 2] + nz * (dn ? lean : 0.02)); af.push(f[0], -f[1], 1) }
+        idx.push(v, v + 2, v + 1, v, v + 3, v + 2)
+      }
+    }
+    this.group.add(this.curtains(high))
+    for (const f of foot.values()) this.feet.push([f[0] / f[3], f[2], -f[1] / f[3], f[3], f[4]])
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('aF', new THREE.BufferAttribute(new Float32Array(af), 3)); g.setIndex(idx)
+    const r = new THREE.Mesh(g, material(RIV_VS, RIV_FS, { uniforms: { ...uniforms, uFeet: { value: Array.from({ length: 6 }, (_, i) => { const m = this.feet[i]; return m ? new THREE.Vector4(m[0], m[1], m[2], Math.max(3, m[3] * 0.8)) : new THREE.Vector4() }) } }, side: THREE.DoubleSide }).main); r.frustumCulled = false
+    this.group.add(r)
+  }
+
+  /** the brinks of a fall, taken together, become curtains that arch out from the lip */
+  private curtains(high: { x: number; y: number; nx: number; ny: number; top: number; low: number }[]) {
+    const falls: (typeof high)[] = []
+    for (const e of high) { const near = falls.filter((f) => f.some((q) => Math.hypot(q.x - e.x, q.y - e.y) < 3.2)); const one = [e, ...near.flat()]; for (const f of near) falls.splice(falls.indexOf(f), 1); falls.push(one) }
+    const pos: number[] = [], u: number[] = [], idx: number[] = []
+    for (const f of falls) {
+      let nx = 0, ny = 0; for (const e of f) { nx += e.nx; ny += e.ny }
+      const l = Math.hypot(nx, ny)
+      if (l < 0.5) continue
+      nx /= l; ny /= l
+      const top = Math.max(...f.map((e) => e.top)), low = Math.min(...f.map((e) => e.low)), H = top - low + 0.3
+      const S = f.map((e) => -e.x * ny + e.y * nx), s0 = Math.min(...S) - 0.6, s1 = Math.max(...S) + 0.6, front = Math.max(...f.map((e) => e.x * nx + e.y * ny))
+      for (let k = 0; k < 3; k++) {
+        const cols = Math.max(2, Math.ceil((s1 - s0) / 0.6)), rows = Math.max(8, Math.ceil(H / 0.7)), v = pos.length / 3
+        for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
+          // (thrown outward, so it arches; the curtain bows a little in the middle and spreads at its foot)
+          const h = j / rows, side = (i / cols) * 2 - 1, out = -1.3 + 1.3 * Math.min(1, h * 6) + (0.7 + 0.45 * k) * Math.sqrt(h) + (1 - side * side) * 0.5 + 0.12 * k
+          const a = (s0 + s1) / 2 + side * ((s1 - s0) / 2) * (1 + 0.1 * h * h), o = front + out
+          pos.push(o * nx - a * ny, top + 0.05 * k - h * H, -(o * ny + a * nx)); u.push(a, h * H, H, k)
+          if (i < cols && j < rows) { const q = v + j * (cols + 1) + i; idx.push(q, q + cols + 1, q + 1, q + 1, q + cols + 1, q + cols + 2) }
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('iU', new THREE.BufferAttribute(new Float32Array(u), 4)); g.setIndex(idx)
+    const m = new THREE.Mesh(g, material(FALL_VS, FALL_FS, { uniforms: {}, side: THREE.DoubleSide }).main); m.frustumCulled = false
+    return m
+  }
+}
