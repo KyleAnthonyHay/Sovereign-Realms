@@ -45,16 +45,23 @@ export class Solo implements Link {
   check() { /* nobody to differ from */ }
 }
 
-export interface Lobby { code: string; players: Player[]; difficulty: Difficulty; map: string; started: boolean; you: number; mode?: Mode; fog?: boolean }
+export interface Lobby { code: string; players: Player[]; difficulty: Difficulty; map: string; started: boolean; you: number; mode?: Mode; fog?: boolean
+  /** which Temple is whose is drawn by lot when it begins */
+  random?: boolean }
 type FromRoom =
-  | { t: 'lobby'; lobby: Lobby; key: string } | { t: 'start'; setup: Setup; log?: [number, Given][]; turn?: number } | { t: 'turn'; n: number; g?: Given }
-  | { t: 'pause'; on: boolean; by: string } | { t: 'left' | 'back'; name: string; id: number } | { t: 'apart' } | { t: 'no'; why: string } | { t: 'pong'; at: number } | { t: 'song'; n: number; ago: number }
+  | { t: 'lobby'; lobby: Lobby; key: string } | { t: 'start'; setup: Setup; log?: [number, Given][]; turn?: number; key?: string; code?: string } | { t: 'turn'; n: number; g?: Given }
+  | { t: 'pause'; on: boolean; by: string } | { t: 'left' | 'back'; name: string; id: number; left?: boolean } | { t: 'apart' } | { t: 'no'; why: string } | { t: 'pong'; at: number } | { t: 'song'; n: number; ago: number }
 
 /** a room on the server: orders go up, turns come down */
 export class Room implements Link {
   me = 0; readonly online = true
   lobby: Lobby | null = null
   ping = 0
+  code = ''
+  /** the host has stopped it */
+  paused = false
+  /** who is away from the battle: his name, and whether he left on purpose */
+  readonly away = new Map<number, { name: string; left: boolean }>()
   private ws: WebSocket
   private turns: Given[] = []
   private got = 0            // turns received so far
@@ -68,11 +75,12 @@ export class Room implements Link {
   onNote: (text: string, bad: boolean) => void = () => {}
   onPause: (on: boolean, by: string) => void = () => {}
   onGone: (why: string) => void = () => {}
+  onAway: () => void = () => {}
   /** the room's song (all in it hear the same soundtrack) and how long ago it began, ms */
   onSong: (song: number, ago: number) => void = () => {}
   private timer: ReturnType<typeof setInterval>
 
-  constructor(url: string, hello: { t: 'make'; name: string } | { t: 'join'; name: string; code: string } | { t: 'again'; code: string; key: string }) {
+  constructor(url: string, hello: { t: 'make'; name: string } | { t: 'join'; name: string; code: string; key?: string } | { t: 'again'; code: string; key: string }) {
     this.url = url; this.ws = this.open(hello)
     this.timer = setInterval(() => { this.tell({ t: 'ping', at: performance.now() }) }, 2000)
   }
@@ -83,30 +91,34 @@ export class Room implements Link {
     ws.onclose = () => {
       if (this.closed) return
       const k = seat()
-      if (this.lobby && k && this.tries++ < 20) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone('The game server cannot be reached') }
+      if (this.code && k && this.tries++ < 20) { this.onNote('Connection lost, trying again', true); setTimeout(() => { if (!this.closed) this.ws = this.open({ t: 'again', ...k, have: this.got }) }, Math.min(4000, 500 * this.tries)) } else { this.closed = true; clearInterval(this.timer); this.onGone('The game server cannot be reached') }
     }
     return ws
   }
   private hear(m: FromRoom) {
     switch (m.t) {
-      case 'lobby': this.lobby = m.lobby; this.me = m.lobby.you; sessionStorage.setItem('sr-seat', JSON.stringify({ code: m.lobby.code, key: m.key })); this.onLobby(m.lobby); break
+      case 'lobby': this.lobby = m.lobby; this.me = m.lobby.you; this.code = m.lobby.code; keepSeat(m.lobby.code, m.key); this.onLobby(m.lobby); break
       case 'start': {
         // (turns with no orders are left out of the log)
-        this.me = m.setup.you
+        this.me = m.setup.you; if (m.key && m.code) { this.code = m.code; keepSeat(m.code, m.key) }
+        try { localStorage.setItem('sr-last', JSON.stringify(seat())) } catch { /* private window */ }
         const fresh = this.got === 0
         if (m.turn !== undefined) { const log = new Map(m.log); for (let n = this.got; n < m.turn; n++) this.turns.push(log.get(n) ?? []); this.got = m.turn }
-        if (fresh) this.onStart(m.setup); break
+        this.many = m.setup.players.length > 2; if (fresh) this.onStart(m.setup); break
       }
       case 'turn': if (m.n === this.got) { this.turns.push(m.g ?? []); this.got++ } break
-      case 'pause': this.onPause(m.on, m.by); break
-      case 'left': this.onNote(`${m.name} left the battle`, true); break
-      case 'back': this.onNote(`${m.name} is back`, false); break
+      case 'pause': this.paused = m.on; this.onPause(m.on, m.by); break
+      case 'left': this.away.set(m.id, { name: m.name, left: !!m.left }); this.onNote(`${this.who(m.name)} has ${m.left ? 'left the match' : 'disconnected'}: they can rejoin with ${this.code}`, true); this.onAway(); break
+      case 'back': this.away.delete(m.id); if (m.id !== this.me) this.onNote(`${this.who(m.name)} is back in the match`, false); this.onAway(); break
       case 'apart': this.onNote('The players\' battles no longer agree', true); break
-      case 'no': this.closed = true; clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
+      case 'no': this.closed = true; if (!/already begun|belongs/.test(m.why)) forget(); clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
       case 'pong': this.ping = performance.now() - m.at; break
       case 'song': if (Number.isInteger(m.n) && m.n >= 0 && m.ago >= 0) this.onSong(m.n, m.ago); break
     }
   }
+  /** between two there is only one other */
+  who(name: string) { return this.many ? name : 'The other player' }
+  many = false
   tell(m: object) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m)) }
   send(c: Cmd) { if (!this.out.length) queueMicrotask(() => { this.tell({ t: 'do', cmds: this.out }); this.out = [] }); this.out.push(c) }
   get behind() { return Math.max(0, this.turns.length - 1) }
@@ -117,8 +129,13 @@ export class Room implements Link {
     this.left = TURN - 1; return g
   }
   check(tick: number, sum: number) { this.tell({ t: 'sum', tick, sum }) }
-  leave() { this.closed = true; clearInterval(this.timer); sessionStorage.removeItem('sr-seat'); this.tell({ t: 'leave' }); this.ws.close() }
+  /** `keep`: a place in a battle under way is kept, to come back to with its code */
+  leave(keep = false) { this.closed = true; clearInterval(this.timer); sessionStorage.removeItem('sr-seat'); if (!keep) forget(); this.tell({ t: 'leave' }); this.ws.close() }
 }
+/** the last battle he was in: its code and his place, kept when the page is closed */
+export function lastSeat(): { code: string; key: string } | null { try { return JSON.parse(localStorage.getItem('sr-last') ?? 'null') as { code: string; key: string } | null } catch { return null } }
+const forget = () => { try { localStorage.removeItem('sr-last') } catch { /* private window */ } }
+const keepSeat = (code: string, key: string) => { try { sessionStorage.setItem('sr-seat', JSON.stringify({ code, key })) } catch { /* private window */ } }
 export function seat(): { code: string; key: string } | null { try { return JSON.parse(sessionStorage.getItem('sr-seat') ?? 'null') as { code: string; key: string } | null } catch { return null } }
 /** the page's own server, or the one the build was told of */
 export function serverUrl(): string { const s = import.meta.env.VITE_SERVER as string | undefined; if (s) return s; return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${import.meta.env.BASE_URL.replace(/^\.\//, '/')}ws` }

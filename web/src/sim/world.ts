@@ -655,7 +655,7 @@ export class World {
     if (c.hp > 0 || c.down) return
     c.down = true
     const p = this.cornerAt(b, i)
-    this.emit({ e: 'note', team: b.team, text: `The Temple's ${CORNERS[i]} corner has fallen: its archer is gone`, bad: true, x: p.x, y: p.y }); this.emit({ e: 'note', team: 1 - b.team, text: `The enemy Temple's ${CORNERS[i]} corner has fallen`, x: p.x, y: p.y }); this.emit({ e: 'collapse', x: p.x, y: p.y, z: b.z + 5, id: 0, kind: 'corner' })
+    this.emit({ e: 'note', team: b.team, text: `A corner of your Temple has fallen: its archer is lost (repair: ${this.cornerCost(b)} gold)`, bad: true, x: p.x, y: p.y }); this.emit({ e: 'note', team: 1 - b.team, text: 'An enemy Temple corner has fallen: its archer is silenced', x: p.x, y: p.y }); this.emit({ e: 'collapse', x: p.x, y: p.y, z: b.z + 5, id: 0, kind: 'corner' })
   }
   private shootCorners(b: Building, L: Level) {
     const foes: Unit[] = []

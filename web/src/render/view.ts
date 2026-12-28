@@ -168,6 +168,8 @@ export class View {
     this.scenery.detail = q.detail; this.troops.detail = this.rocks.detail = q.detail; this.fx.amount = q.fx; this.scenery.dirty = this.scenery.bldsDirty = true
     this.resize()
   }
+  /** a tier at a share of its resolution, fixed (render/smart.ts moves it) */
+  at(quality: Quality, share: number) { this.adaptive = false; if (quality !== this.quality) this.set(quality); if (this.resScale !== share) { this.resScale = share; this.resize() } }
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     const ceiling = this.quality === 'high' ? Math.min(dpr, 1.5) : Q[this.quality].px

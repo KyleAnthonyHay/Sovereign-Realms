@@ -72,16 +72,18 @@ const web = http.createServer((q, r) => {
   })
 })
 
+// (gone: he left on purpose; his side is kept, and he may come back to it, until the battle ends)
 interface Seat { id: number; key: string; name: string; side: 0 | 1; ws: WebSocket | null; gone: boolean }
-interface Room { code: string; seats: Seat[]; difficulty: number; mode: string; fog: boolean; map: string; seed: number; started: boolean; turn: number; log: [number, unknown][]; now: Map<number, unknown[]>; paused: boolean; sums: Map<number, number>; apart: boolean; idle: number; song: number; songAt: number }
+interface Room { code: string; seats: Seat[]; difficulty: number; mode: string; fog: boolean; map: string; seed: number; random: boolean; started: boolean; turn: number; log: [number, unknown][]; now: Map<number, unknown[]>; paused: boolean; sums: Map<number, number>; apart: boolean; idle: number; song: number; songAt: number }
 const rooms = new Map<string, Room>()
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-const code = (): string => { const c = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); return rooms.has(c) ? code() : c }
+// (the original's codes: six of these, none of them easily taken for another)
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE = 6
+const code = (): string => { const c = Array.from({ length: CODE }, () => LETTERS[randomInt(LETTERS.length)]).join(''); return rooms.has(c) ? code() : c }
 const say = (s: Seat, m: object) => { if (s.ws?.readyState === 1) s.ws.send(JSON.stringify(m)) }
 const all = (r: Room, m: object) => { const t = JSON.stringify(m); for (const s of r.seats) if (s.ws?.readyState === 1) s.ws.send(t) }
-const host = (r: Room) => r.seats.find((s) => !s.gone)
+const host = (r: Room) => r.seats[0] as Seat | undefined
 const people = (r: Room) => r.seats.map((s) => ({ id: s.id, name: s.name, side: s.side, here: !!s.ws, host: s === host(r) }))
-const lobby = (r: Room) => { for (const s of r.seats) say(s, { t: 'lobby', key: s.key, lobby: { code: r.code, players: people(r), difficulty: r.difficulty, mode: r.mode, fog: r.fog, map: r.map, started: r.started, you: s.id } }) }
+const lobby = (r: Room) => { for (const s of r.seats) say(s, { t: 'lobby', key: s.key, lobby: { code: r.code, players: people(r), difficulty: r.difficulty, mode: r.mode, fog: r.fog, random: r.random, map: r.map, started: r.started, you: s.id } }) }
 const setup = (r: Room, s: Seat) => ({ map: r.map, seed: r.seed, difficulty: r.difficulty, mode: r.mode, fog: r.fog, heroes: [0, 1].map((t) => r.seats.some((x) => x.side === t)), players: people(r), you: s.id })
 // A room's soundtrack is one for all in it: the room keeps "which song, since when" and every game plays from that place.
 let songs: number[] | null = null
@@ -91,7 +93,7 @@ const clean = (n: unknown) => (typeof n === 'string' ? n.replace(/[^\p{L}\p{N} _
 
 setInterval(() => {
   for (const r of rooms.values()) {
-    if (!r.seats.some((s) => s.ws)) { if ((r.idle += TURN_MS) > 120_000) rooms.delete(r.code); continue }
+    if (!r.seats.some((s) => s.ws)) { if ((r.idle += TURN_MS) > 600_000) rooms.delete(r.code); continue }
     r.idle = 0
     if (r.started && r.song >= 0 && Date.now() - r.songAt >= lengths()[r.song] * 1000) { r.song = (r.song + 1) % lengths().length; r.songAt = Date.now(); tune(r) }
     if (!r.started || r.paused) continue
@@ -111,12 +113,22 @@ wss.on('connection', (ws) => {
     const r = room, s = me
     if (!r || !s || s.ws !== ws) return
     s.ws = null; room = me = null
+    const boss = s === host(r)
+    // (the host's leaving ends it for all; who only lost the connection keeps his place)
+    if (forGood && boss) { all(r, { t: 'no', why: r.started ? 'The host ended the match' : 'The host left the match' }); rooms.delete(r.code); return }
     if (forGood) s.gone = true
     if (!r.started) { r.seats = r.seats.filter((x) => x !== s); if (r.seats.length) lobby(r); else rooms.delete(r.code) } else {
-      all(r, { t: 'left', name: s.name, id: s.id })
+      all(r, { t: 'left', name: s.name, id: s.id, left: forGood })
       if (forGood) r.now.set(s.id, [...(r.now.get(s.id) ?? []), { c: 'away' }])
-      if (r.paused) { r.paused = false; all(r, { t: 'pause', on: false, by: '' }) }
+      if (r.paused && boss) { r.paused = false; all(r, { t: 'pause', on: false, by: '' }) }
     }
+  }
+  /** a player is back at his side: the battle so far, and the room's song; from nothing he holds nobody in his hand */
+  const back = (r: Room, s: Seat, have: number) => {
+    sit(r, s); if (!have) r.now.set(s.id, [{ c: 'away' }])
+    say(s, { t: 'start', setup: setup(r, s), log: r.log.filter(([n]) => n >= have), turn: r.turn, key: s.key, code: r.code }); say(s, { t: 'pause', on: r.paused, by: host(r)?.name ?? '' })
+    all(r, { t: 'back', name: s.name, id: s.id }); if (r.song >= 0) tune(r, s)
+    for (const x of r.seats) if (!x.ws) say(s, { t: 'left', name: x.name, id: x.id, left: x.gone })
   }
   ws.on('error', () => {})
   ws.on('close', () => { clearInterval(refill); go(false) })
@@ -130,31 +142,37 @@ wss.on('connection', (ws) => {
       if (m.t === 'make') {
         if (rooms.size >= 200) { refuse('The server is full'); return }
         const s: Seat = { id: 0, key: randomBytes(12).toString('hex'), name: clean(m.name), side: 0, ws: null, gone: false }
-        const r: Room = { code: code(), seats: [s], difficulty: 1, mode: 'normal', fog: true, map: 'perazim', seed: randomInt(2 ** 31), started: false, turn: 0, log: [], now: new Map(), paused: false, sums: new Map(), apart: false, idle: 0, song: -1, songAt: 0 }
+        const r: Room = { code: code(), seats: [s], difficulty: 1, mode: 'normal', fog: true, random: true, map: 'perazim', seed: randomInt(2 ** 31), started: false, turn: 0, log: [], now: new Map(), paused: false, sums: new Map(), apart: false, idle: 0, song: -1, songAt: 0 }
         rooms.set(r.code, r); sit(r, s); lobby(r)
       } else if (m.t === 'join') {
         const r = rooms.get(String(m.code ?? '').toUpperCase())
         if (!r) { refuse('There is no room with that code'); return }
-        if (r.started) { refuse('That battle has already begun'); return }
+        if (r.started) {
+          // (with the code he comes back to his own side, from any page of his: known by his key, else by his name)
+          const free = r.seats.filter((x) => !x.ws), own = free.find((x) => x.key === m.key) ?? free.find((x) => x.name === clean(m.name))
+          if (own) back(r, own, 0); else refuse(free.length ? 'That side belongs to the player who left the match: only they can rejoin it' : 'That battle has already begun')
+          return
+        }
         if (r.seats.length >= SEATS) { refuse('That room is full'); return }
         const s: Seat = { id: Math.max(...r.seats.map((x) => x.id)) + 1, key: randomBytes(12).toString('hex'), name: clean(m.name), side: r.seats.filter((x) => x.side === 0).length > r.seats.filter((x) => x.side === 1).length ? 1 : 0, ws: null, gone: false }
         r.seats.push(s); sit(r, s); lobby(r)
       } else if (m.t === 'again') {
         const r = rooms.get(String(m.code ?? '')), s = r?.seats.find((x) => x.key === m.key)
-        if (!r || !s || s.gone) { refuse('That battle is over'); return }
-        sit(r, s)
-        if (r.started) { const have = typeof m.have === 'number' ? m.have : 0; say(s, { t: 'start', setup: setup(r, s), log: r.log.filter(([n]) => n >= have), turn: r.turn }); all(r, { t: 'back', name: s.name, id: s.id }); if (r.song >= 0) tune(r, s) } else lobby(r)
+        if (!r || !s) { refuse('That battle is over'); return }
+        if (r.started) back(r, s, typeof m.have === 'number' ? m.have : 0); else { sit(r, s); lobby(r) }
       }
       return
     }
     const r = room, s = me
     switch (m.t) {
-      case 'side': if (!r.started && (m.side === 0 || m.side === 1)) { s.side = m.side; lobby(r) } break
+      // (all: the host takes North or South for his own, and the two sides change places)
+      case 'side': if (!r.started && (m.side === 0 || m.side === 1)) { if (m.all === true && s === host(r)) { if (s.side !== m.side) for (const x of r.seats) x.side = x.side ? 0 : 1 } else s.side = m.side; lobby(r) } break
+      case 'random': if (!r.started && s === host(r) && typeof m.on === 'boolean') { r.random = m.on; lobby(r) } break
       case 'level': if (!r.started && s === host(r) && [0, 1, 2].includes(m.difficulty as number)) { r.difficulty = m.difficulty as number; lobby(r) } break
       case 'mode': if (!r.started && s === host(r)) { if (['normal', 'max', 'blank'].includes(m.mode as string)) r.mode = m.mode as string; if (typeof m.fog === 'boolean') r.fog = m.fog; lobby(r) } break
-      case 'start': if (!r.started && s === host(r)) { r.started = true; for (const x of r.seats) say(x, { t: 'start', setup: setup(r, x), log: [], turn: 0 }); if (lengths().length) { r.song = randomInt(lengths().length); r.songAt = Date.now(); tune(r) } } break
+      case 'start': if (!r.started && s === host(r)) { r.started = true; if (r.random && randomInt(2)) for (const x of r.seats) x.side = x.side ? 0 : 1; for (const x of r.seats) say(x, { t: 'start', setup: setup(r, x), log: [], turn: 0 }); if (lengths().length) { r.song = randomInt(lengths().length); r.songAt = Date.now(); tune(r) } } break
       case 'do': if (r.started && !r.paused && Array.isArray(m.cmds)) { const q = r.now.get(s.id) ?? []; for (const c of m.cmds.slice(0, 40)) if (c && typeof c === 'object' && (c as { c?: unknown }).c !== 'away' && q.length < 80) q.push(c); if (q.length) r.now.set(s.id, q) } break
-      case 'pause': if (r.started && typeof m.on === 'boolean' && m.on !== r.paused) { r.paused = m.on; all(r, { t: 'pause', on: m.on, by: s.name }) } break
+      case 'pause': if (r.started && s === host(r) && typeof m.on === 'boolean' && m.on !== r.paused) { r.paused = m.on; all(r, { t: 'pause', on: m.on, by: s.name }) } break
       case 'sum': {
         const k = m.tick as number, v = m.sum as number, was = r.sums.get(k)
         if (was === undefined) { r.sums.set(k, v); if (r.sums.size > 40) r.sums.delete(r.sums.keys().next().value!) } else if (was !== v && !r.apart) { r.apart = true; console.warn(`room ${r.code}: the battles differ at step ${k}`); all(r, { t: 'apart' }) }

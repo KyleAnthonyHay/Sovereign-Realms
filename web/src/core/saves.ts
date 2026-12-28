@@ -8,11 +8,14 @@ export interface Kept {
   /** what only this player's screen knows: platoons, formations, where he looked, the hour */
   platoons: [number, number][]; forms: [number, number][]; fleets: [number, number][]; eye: [number, number, number, number]; shift: number
   about: string
+  /** what he had, for the list of saves */
+  gold?: number; food?: number; troops?: number
 }
 let base: Promise<IDBDatabase> | null = null
 const open = () => (base ??= new Promise((yes, no) => { const q = indexedDB.open('sovereign-realms', 1); q.onupgradeneeded = () => { q.result.createObjectStore('battles', { keyPath: 'id' }) }; q.onsuccess = () => yes(q.result); q.onerror = () => { base = null; no(q.error ?? new Error('no store')) } }))
 const run = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) => { const d = await open(); return new Promise<T>((yes, no) => { const t = d.transaction('battles', mode), q = f(t.objectStore('battles')); t.oncomplete = () => yes(q.result); t.onerror = t.onabort = () => no(t.error ?? new Error('not kept')) }) }
-export const AUTO = 'auto', MANY = 6
+/** as the original: five slots, the quicksave, the autosave */
+export const AUTO = 'auto', QUICK = 'quick', SLOTS = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5']
 export const keep = (k: Kept) => run('readwrite', (s) => s.put(k))
 export const drop = (id: string) => run('readwrite', (s) => s.delete(id))
 /** newest first; those of older rules are thrown away */
@@ -20,6 +23,9 @@ export async function kept(): Promise<Kept[]> {
   try {
     const l = await run<Kept[]>('readonly', (s) => s.getAll() as IDBRequest<Kept[]>)
     for (const k of l) if (k.age !== RULES_AGE) void drop(k.id)
-    return l.filter((k) => k.age === RULES_AGE).sort((a, b) => b.at - a.at)
+    const out = l.filter((k) => k.age === RULES_AGE).sort((a, b) => b.at - a.at)
+    // (kept before there were slots: into the free ones, the newest first)
+    for (const k of out) if (/^\d+$/.test(k.id)) { const free = SLOTS.find((s) => !out.some((q) => q.id === s)), old = k.id; if (free) { k.id = free; await keep(k) } void drop(old) }
+    return out.filter((k) => !/^\d+$/.test(k.id))
   } catch { return [] }
 }
