@@ -85,3 +85,18 @@ export function deckClamp(r: ShipRule, wx: number, wy: number, x: number, y: num
   for (const [mx, h] of W.masts) if (Math.abs(x - mx) < h && Math.abs(y) < h) y = y >= 0 ? h : -h
   return [x, y]
 }
+
+// ---- the Hulk's inside: the cabin under her sterncastle, the stairs behind its bookcase, the hold under the main deck
+/** through the cabin's door: from the main deck, walking aft */
+export const holdDoor = (x: number, y: number, tx: number, ty: number, vx: number) => x >= -6.5 && tx <= -6.1 && vx < 0 && Math.abs(ty) <= 0.5 && Math.abs(y) <= 0.6
+/** may one stand there (below: on the stairs' lower half or in the hold) */
+export function holdClear(x: number, y: number, below: boolean): boolean {
+  if (!below && x >= -9.98 && x <= -5.4 && y >= -0.34 && y <= 0.5) return true
+  if (!below && x >= -9.98 && x <= -9.43 && y >= -0.34 && y <= 2.04) return true
+  if (x >= -9.98 && x <= -5.1 && y >= 1.4 && y <= 2.04) return true
+  if (!below) return false
+  if (x >= -6.04 && x <= -5.1 && y >= -0.97 && y <= 2.04) return true
+  if (x < -6.04 || x > 6.25 || Math.abs(y) > 1.06) return false
+  return x < -0.12 || x > 1.87 || Math.abs(y) >= 0.95          // (round the mast)
+}
+export const holdZ = (r: ShipRule, x: number, y: number, below: boolean) => r.walk.z + (0.375 - r.walk.z) * (y >= 1.4 ? Math.min(1, Math.max(0, (x + 9) / 2.25)) : below ? 1 : 0)

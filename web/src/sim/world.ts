@@ -3,7 +3,9 @@ import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
 import type { GameMap, Mine } from '../core/map.ts'
 import { Command, slots, type Shape } from './command.ts'
 import { DX, DY, FAR, NavGrid, distances } from '../core/nav.ts'
+import { hullOnPath } from './deckfire.ts'
 import { Fleet, type Mark, type Rider, type Ship } from './fleet.ts'
+import { wadePace } from './wade.ts'
 import { cheats, type Cheat } from './dev.ts'
 import { MOUNT, Mounts, type Fly } from './mounts.ts'
 import { BUILDINGS, RULES, SINGLE, TROOPS, farmLimit, type BuildingKind, type Difficulty, type Level, type Stance, type Troop, type UnitKind } from '../core/rules.ts'
@@ -89,6 +91,8 @@ export class World {
   /** the DEV tools in use: src/sim/dev.ts */
   cheat: Cheat | null = null
   private ways: Unit[] = []
+  /** men with a place on a ship's deck: marks for bows, towers and corners, not for blades and stones */
+  decks: Unit[] = []
   /** trees as [x, y, radius], and whether each still stands */
   trees: Float32Array = new Float32Array(0)
   /** their height and the half width of their crowns */
@@ -480,7 +484,7 @@ export class World {
     const big = b.kind === 'cattower', min = big ? RULES.catMin : 0
     let best: Unit | Ship | null = null, bd = sq(L.range!), score = 1e18
     for (const u of this.units) {
-      if (u.team === b.team || u.dead || u.rider || u.kind === 'horse') continue
+      if (u.team === b.team || u.dead || (u.rider && (big || !u.rider.deck)) || u.kind === 'horse') continue
       const d = sq((u.x - b.cx)) + sq((u.y - b.cy))
       if (d > bd || d < min * min || !this.sees(b.team, u)) continue
       const s = big ? -this.around(u.x, u.y, 5, u.team).length * 1000 + Math.sqrt(d) : d - (u.id === b.target ? 40 : 0)
@@ -510,7 +514,7 @@ export class World {
   cornerAt(b: Building, i: number) { const lx = i % 2 ? 9.9 : -9.9, ly = i < 2 ? -9.6 : 12.6, c = cos(b.yaw), s = sin(b.yaw); return { x: b.x + lx * c - ly * s, y: b.y + lx * s + ly * c } }
   cornerMax(b: Building) { return RULES.cornerShare * this.maxHp(b) }
   cornerUp(b: Building, i: number) { const c = b.corners[i]; return !!c && !c.down && c.hp > 0 }
-  private nearCorner(b: Building, x: number, y: number, reach = 1e9) {
+  nearCorner(b: Building, x: number, y: number, reach = 1e9) {
     let best = -1, bd = reach
     for (let i = 0; i < b.corners.length; i++) if (this.cornerUp(b, i)) { const p = this.cornerAt(b, i), d = hyp(p.x - x, p.y - y); if (d < bd) { bd = d; best = i } }
     return best
@@ -528,7 +532,7 @@ export class World {
     this.emit({ e: 'note', team: b.team, text: `Corner repair paid: ${g} gold. Builders at the castle mend it` })
     return true
   }
-  private hurtCorner(b: Building, i: number, dmg: number) {
+  hurtCorner(b: Building, i: number, dmg: number) {
     const c = b.corners[i]
     c.hp = Math.max(0, c.hp - dmg)
     if (c.hp > 0 || c.down) return
@@ -538,7 +542,7 @@ export class World {
   }
   private shootCorners(b: Building, L: Level) {
     const R = L.range! + 7, foes: Unit[] = []
-    for (const u of this.units) if (u.team !== b.team && !u.dead && !u.rider && u.kind !== 'horse' && this.gapTo(b, u.x, u.y) <= L.range! && this.sees(b.team, u)) foes.push(u)
+    for (const u of this.units) if (u.team !== b.team && !u.dead && (!u.rider || u.rider.deck) && u.kind !== 'horse' && this.gapTo(b, u.x, u.y) <= L.range! && this.sees(b.team, u)) foes.push(u)
     let any = false
     b.corners.forEach((c, i) => {
       if (!this.cornerUp(b, i)) return
@@ -561,7 +565,7 @@ export class World {
     else if ((b.restock -= DT) <= 0) { b.restock = RULES.restock; b.guards.push(man()) }
     if (!b.guards.some((g) => (g.cool -= DT) <= 0)) return
     const R = L.range! + 3, top = b.z + BUILDINGS.tower.muzzle!, foes: { u: Unit; d: number }[] = []
-    for (const u of this.units) if (u.team !== b.team && !u.dead && !u.rider && u.kind !== 'horse') { const d = hyp(u.x - b.cx, u.y - b.cy); if (d <= R && this.sees(b.team, u)) foes.push({ u, d }) }
+    for (const u of this.units) if (u.team !== b.team && !u.dead && (!u.rider || u.rider.deck) && u.kind !== 'horse') { const d = hyp(u.x - b.cx, u.y - b.cy); if (d <= R && this.sees(b.team, u)) foes.push({ u, d }) }
     foes.sort((p, q) => p.d - q.d || p.u.id - q.u.id)
     b.guards.forEach((g, i) => {
       if (g.cool > 0) return
@@ -584,6 +588,7 @@ export class World {
     if (b && kind === 'arrow' && bu.kind === 'castle') { const c = this.nearCorner(bu, x, y); if (c >= 0) { const p = this.cornerAt(bu, c); corner = c; x1 = p.x; y1 = p.y; z1 = bu.z + 6 } }
     else if (b && kind === 'arrow' && bu.guards.length) { corner = 0; z1 = bu.z + BUILDINGS.tower.muzzle! }
     const d = hyp(x1 - x, y1 - y), T = kind === 'arrow' ? Math.max(0.12, d / 46) : 0.9 + d / 34
+    if (!b && un.rider) { const s = this.ship(un.rider.ship); if (s) { x1 += s.vx * T; y1 += s.vy * T } }
     if (!b && !un.rider) { x1 += un.vx * T * (hull ? 1 : 0.9); y1 += un.vy * T * (hull ? 1 : 0.9) }
     if (kind === 'stone') { x1 += (this.rnd() - 0.5) * 1.6; y1 += (this.rnd() - 0.5) * 1.6 }
     else if (b && corner === undefined) { x1 += (this.rnd() - 0.5) * 5; y1 += (this.rnd() - 0.5) * 5 }
@@ -603,7 +608,13 @@ export class World {
   private stepShots() {
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]
+      const t0 = s.t / s.T
       s.t += DT
+      if (s.kind === 'arrow' && this.ships.length) {
+        // an arrow that meets a foe's hull on its way stops there, whoever it was meant for
+        const h = hullOnPath(this, s, t0, Math.min(1, s.t / s.T))
+        if (h) { this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop(); this.fleet.hurt(h.ship, s.dmg, s.team); this.emit({ e: 'arrowWood', x: s.x0 + (s.x1 - s.x0) * h.t, y: s.y0 + (s.y1 - s.y0) * h.t, z: s.z0 + (s.z1 - s.z0) * h.t + 4 * s.arc * h.t * (1 - h.t) }); continue }
+      }
       if (s.t < s.T) continue
       this.shots[i] = this.shots[this.shots.length - 1]; this.shots.pop()
       if (s.kind === 'ball') { this.fleet.land1(s.team, s.x1, s.y1, s.z1, s.from); continue }
@@ -615,7 +626,7 @@ export class World {
         else if (u && hyp((u as Unit).x - s.x1, (u as Unit).y - s.y1) < 2.2) { const t = u as Unit; this.hurt(t, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x: t.x, y: t.y, z: t.z + 1 }) }
         else if (!s.target) {
           let best: Unit | null = null, bd = 1.1
-          for (const e of this.around(s.x1, s.y1, 1.1, 1 - s.team)) { const d = hyp(e.x - s.x1, e.y - s.y1); if (d < bd && Math.abs(e.z - s.z1) < 2.5) { bd = d; best = e } }
+          for (const e of [...this.around(s.x1, s.y1, 1.1, 1 - s.team), ...this.decks]) { const d = hyp(e.x - s.x1, e.y - s.y1); if (d < bd && e.team !== s.team && !e.dead && Math.abs(e.z - s.z1) < 2.5) { bd = d; best = e } }
           if (best) { this.hurt(best, s.dmg, s.team, s.from, true); this.emit({ e: 'arrowHit', x: best.x, y: best.y, z: best.z + 1 }) }
           else { const h = this.buildings.find((q) => q.team !== s.team && this.gapTo(q, s.x1, s.y1) < 0.6); if (h) this.hurtBuilding(h, s.dmg * s.vsB, s.team, s.from); this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1 }) }
         }
@@ -653,7 +664,7 @@ export class World {
       if (this.command.roaming(u)) this.command.struck(u)
       // he turns on whoever strikes him, unless he was told to march
       const foe = this.unit(from)
-      if (foe && !u.rider && !foe.rider && !this.unit(u.target) && !u.ctrl && (u.order.t === 'idle' || u.order.t === 'amove') && !this.meek(u) && !u.praying && !u.aimAt && !this.command.roaming(u) && this.command.mayFight(u, foe.x, foe.y)) { const d = hyp(foe.x - u.x, foe.y - u.y); if (d < (u.stance === 'hold' ? u.r.reach + 1 : 45) && this.sees(u.team, foe)) u.target = foe.id }
+      if (foe && !u.rider && this.canGet(u, foe) && !this.unit(u.target) && !u.ctrl && (u.order.t === 'idle' || u.order.t === 'amove') && !this.meek(u) && !u.praying && !u.aimAt && !this.command.roaming(u) && this.command.mayFight(u, foe.x, foe.y)) { const d = hyp(foe.x - u.x, foe.y - u.y); if (d < (u.stance === 'hold' ? u.r.reach + 1 : 45) && this.sees(u.team, foe)) u.target = foe.id }
       return
     }
     u.hp = 0; u.dead = this.time || 0.01
@@ -670,12 +681,23 @@ export class World {
     b.hp -= dmg; this.touched(b, from)
     if (b.hp <= 0) this.raze(b, by)
   }
-  private touched(b: Building, from: number) {
+  touched(b: Building, from: number) {
     b.hurtAt = this.time
     // (idle men about the place run to its help)
     const foe = this.unit(from)
-    if (foe && !foe.rider && this.sees(b.team, foe)) for (const u of this.around(b.cx, b.cy, 45, b.team)) if (u.order.t === 'idle' && u.stance === 'aggressive' && !this.meek(u) && !u.ctrl && !u.aimAt && !this.unit(u.target) && this.command.mayFight(u, foe.x, foe.y)) { u.target = foe.id }
+    if (foe && this.sees(b.team, foe)) for (const u of this.around(b.cx, b.cy, 45, b.team)) if (this.canGet(u, foe) && u.order.t === 'idle' && u.stance === 'aggressive' && !this.meek(u) && !u.ctrl && !u.aimAt && !this.unit(u.target) && this.command.mayFight(u, foe.x, foe.y)) { u.target = foe.id }
     this.alert(b.team, b.cx, b.cy, `Your ${b.name} is under attack!`)
+  }
+
+  /** may he go for him: one on a deck is for bows, and for blades while the ship lies landed with room for one more */
+  private canGet(u: Unit, foe: Unit) { return !foe.rider || (u.r.ranged ? foe.rider.deck && !u.r.siege : this.fleet.open(foe)) }
+  /** he went down with his ship, on her deck, without a cry; nobody's kill */
+  drown(u: Unit) {
+    if (u.dead) return
+    u.hp = 0; u.dead = this.time || 0.01; u.vx = u.vy = 0; u.ctrl = null; u.swing = -1; if (u.rider) u.rider.quiet = true
+    const R = this.realms[u.team]; R.lost++
+    if (u.kind === 'king' || u.kind === 'jonathan') { if (u.kind === 'king') R.kingAt = this.time + RULES.respawn; else R.jonathanAt = this.time + RULES.respawn; this.emit({ e: 'fallen', team: u.team, kind: u.kind }) }
+    this.census()
   }
 
   /** those who never strike: Builders and horses */
@@ -723,9 +745,10 @@ export class World {
   }
   private rehash() {
     for (let i = 0; i < this.hashUsed.length; i++) this.hashUsed[i].length = 0
-    this.hashUsed.length = 0
+    this.hashUsed.length = this.decks.length = 0
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i]
+      if (u.rider?.deck && !u.dead) this.decks.push(u)
       if (u.dead || u.rider || (u.under && !u.fly)) continue          // (a ridden horse and its rider are one mark)
       const k = Math.floor(u.y / HASH) * 4096 + Math.floor(u.x / HASH)
       let l = this.hash.get(k)
@@ -832,6 +855,12 @@ export class World {
       if (r.siege) s += 12 - 2 * Math.min(6, this.countAround(e.x, e.y, 4, e.team))
       if (s < bs) { bs = s; best = e.id }
     })
+    if (!r.siege) for (const e of this.decks) {
+      const d = hyp(e.x - u.x, e.y - u.y)
+      if (e.team === u.team || d > reach || !this.sees(u.team, e) || (tied && !this.command.mayFight(u, e.x, e.y)) || (!r.ranged && (o.t !== 'idle' || u.stance !== 'aggressive' || !this.fleet.open(e)))) continue
+      const s = d + (e.id === u.target ? -3 : 0) + (r.ranged ? 0 : 3)
+      if (s < bs) { bs = s; best = e.id }
+    }
     if (!r.ranged && bs > reach + 14) best = 0
     if (best && !r.siege) return best
     // a foe's hull within reach
@@ -896,12 +925,12 @@ export class World {
     let foe: Mark | null = null
     if (!this.meek(u)) {
       const o = u.order
-      if (o.t === 'attack') { foe = this.mark(o.id); if (!foe || ('r' in foe && (foe.rider || (!this.sees(u.team, foe) && this.time - u.hurtAt > 6))) || ('plan' in foe && !this.spots1(u.team, foe.x, foe.y))) { foe = null; this.next(u) } }
+      if (o.t === 'attack') { foe = this.mark(o.id); if (foe && 'r' in foe && foe.rider && this.sees(u.team, foe)) { foe = this.fleet.reach(u, foe); if (!foe && u.order === o) this.next(u) } else if (!foe || ('r' in foe && ((!this.sees(u.team, foe) && this.time - u.hurtAt > 6))) || ('plan' in foe && !this.spots1(u.team, foe.x, foe.y))) { foe = null; this.next(u) } }
       else if (o.t === 'board' || o.t === 'mount' || o.t === 'pray') { /* he goes to the ship, the saddle, the altar */ }
       else if (o.t !== 'move') {
         if ((this.tick + u.look) % 8 === 0) { const had = u.target; u.target = this.pickTarget(u); if (had && !u.target) { const t = this.unit(had); if (t && this.sees(u.team, t) && hyp(t.x - u.x, t.y - u.y) < r.acquire * 1.5 && u.stance === 'aggressive') u.target = had } }
         foe = this.mark(u.target)
-        if (foe && 'r' in foe && foe.rider) { foe = null; u.target = 0 }
+        if (foe && 'r' in foe && foe.rider) { foe = this.fleet.reach(u, foe); if (!foe) u.target = 0 }
         // he does not run after them for ever
         if (foe && o.t === 'idle' && u.stance !== 'aggressive' && hyp(u.x - u.homeX, u.y - u.homeY) > 13) { foe = null; u.target = 0 }
         if (foe && o.t === 'idle' && hyp(u.x - u.homeX, u.y - u.homeY) > 50) { foe = null; u.target = 0; this.give(u, { t: 'move', x: u.homeX, y: u.homeY, f: this.fieldTo(u.homeX, u.homeY) }) }
@@ -1080,7 +1109,7 @@ export class World {
     if (u.swing > FULL + 0.24) { u.swing = -1; u.cool = 0 }
     return true
   }
-  private men(u: Unit, d: number) { const l = this.around(u.x, u.y, d, 1 - u.team); if (u.rider) for (const e of this.units) if (!e.dead && e.team !== u.team && e.rider?.ship === u.rider.ship) l.push(e); return l }
+  private men(u: Unit, d: number) { const l = this.around(u.x, u.y, d, 1 - u.team); for (const e of this.decks) if (!e.dead && e.team !== u.team && (e.rider!.ship === u.rider?.ship || hyp(e.x - u.x, e.y - u.y) <= d)) l.push(e); return l }
   /** his arrow: at the foe nearest to the line he looks along, else where the crosshair lies */
   private arrow(u: Unit, yaw: number, far: number, share: number) {
     const r = u.r, R = r.reach * 1.2, z = u.z + u.jump + 1.4
@@ -1180,7 +1209,7 @@ export class World {
     if (u.on && want && (u.ctrl || (!u.pace && want >= r.walk * 0.95))) want = MOUNT.speed
     let vx = 0, vy = 0
     if (want && L > 0.01) { vx = (gx / L) * want; vy = (gy / L) * want }
-    if (want && this.map.water(u.x, u.y) > -50 && this.map.deck(u.x, u.y) === null) { vx *= 0.7; vy *= 0.7 }
+    if (want && this.map.water(u.x, u.y) > -50) { const k = wadePace(this, u, vx, vy); vx *= k; vy *= k }
     const a = Math.min(1, DT * 9)
     u.vx += (vx - u.vx) * a; u.vy += (vy - u.vy) * a
     if (!want && hyp(u.vx, u.vy) < 0.15) u.vx = u.vy = 0

@@ -190,7 +190,7 @@ export class Hud {
     const s = one, p = s.plan, state = h('div.sub')
     this.live.push(() => {
       const n = s.queue.length, t = s.dead ? 'Going down' : s.dock ? 'Docking' : s.patrol ? `On patrol (${s.patrol.length} points)` : s.sailing ? (n ? `Under sail (${n} more points)` : 'Under sail') : s.landed ? 'Moored: the gangplank is out' : 'At sea, off the shore'
-      set(state, s.mend > 0 && own ? (g.world.time - s.hurtAt < FLEET.calm ? 'Under fire: the repair waits' : 'Being repaired') : own && s.status ? s.status : t)
+      set(state, s.mend > 0 && own ? (g.world.time - s.hurtAt < FLEET.calm ? 'Under fire: the repair waits' : 'Being repaired') : t)
     })
     const who = h('div.who', null, portrait(p.portrait, 64), h('div', null, h('h3', null, (own ? '' : 'Enemy ') + p.name), state, this.health(() => s.hp, () => p.hp)))
     if (!own) return [who]

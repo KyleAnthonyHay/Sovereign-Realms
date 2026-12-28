@@ -4,7 +4,7 @@ import { FLEET, SHIPS, type ShipKind } from '../core/ships.ts'
 import type { Difficulty } from '../core/rules.ts'
 import type { Mark, Ship } from './fleet.ts'
 import type { Pt } from './sea.ts'
-import type { Building, World } from './world.ts'
+import type { Building, Unit, World } from './world.ts'
 
 const PLAN: Record<Difficulty, { scout: number; galleon: number; galleons: number; keep: number; retreat: number; again: number }> = {
   0: { scout: 300, galleon: 720, galleons: 1, keep: 400, retreat: 0.5, again: 240 },
@@ -25,6 +25,8 @@ export class Navy {
   private seen = new Map<number, number>()
   /** a mark's water to shell it from, or none; looked for again after 90 s */
   private stands = new Map<number, { p: Pt | null; at: number }>()
+  /** marks no water was found to shell from: left alone until then */
+  private skip = new Map<number, number>()
   private station: Pt | null = null
   private route: Pt[] = []; private routeAt = -999
   private saveSince = -1; private noSave = 0
@@ -121,21 +123,32 @@ export class Navy {
     if (this.w.fleet.canMend(s) !== 'Bring it to the harbour' || ((s.sailing || s.dock) && this.w.time - t.at < 20)) return
     this.sail(s, t, h.x, h.y)
   }
-  private engage(s: Ship, t: Task, k: 'hunt' | 'bombard', m: Mark, stand: Pt | null) {
+  /** metres from a point to a mark: to a hull's side, a wall, a man */
+  private off(m: Mark, x: number, y: number) { return 'level' in m ? this.w.gapTo(m, x, y) : 'plan' in m ? this.w.fleet.dist(m, x, y) : hyp(m.x - x, m.y - y) }
+  /** false: there is no water to fire at it from (it is left alone for 20 s) */
+  private engage(s: Ship, t: Task, k: 'hunt' | 'bombard', m: Mark, stand?: Pt | null): boolean {
     this.set(t, k, m.id)
-    const w = this.w, d = 'level' in m ? w.gapTo(m, s.x, s.y) : 'plan' in m ? w.fleet.dist(m, s.x, s.y) : hyp(m.x - s.x, m.y - s.y)
+    const w = this.w, still = 'level' in m
     // (within reach: the fleet's own way of bringing a broadside round)
-    if (d <= GUN * 0.85 || !stand) { if (s.mark !== m.id) w.fleet.strike(s, m.id); return }
-    if (s.sailing && w.time - t.at < 20) return
-    this.sail(s, t, stand.x, stand.y)
+    if (this.off(m, s.x, s.y) <= GUN * 0.85) { if (s.sailing && !s.mark) w.fleet.halt(s); if (s.mark !== m.id || !s.pursue) w.fleet.strike(s, m.id); return true }
+    if ((s.sailing || s.dock) && w.time - t.at < (still ? 20 : 6)) return true
+    const p = stand ?? this.standOff(s, still ? m.cx : m.x, still ? m.cy : m.y, (x, y) => this.off(m, x, y), 0, GUN * 0.82 + 12, GUN * 0.82)
+    if (!p) { this.skip.set(m.id, w.time + 20); return false }
+    this.sail(s, t, p.x, p.y)
+    return true
+  }
+  /** the best of the four nearest troops of the foe by the shore, seen in the last four seconds */
+  private ashore(s: Ship): Unit | null {
+    const w = this.w, near = w.around(s.x, s.y, GUN + 30, 1 - this.team).filter((u) => u.kind !== 'horse' && w.sees(this.team, u) && !((this.skip.get(u.id) ?? 0) > w.time))
+    return near.sort((a, b) => hyp(a.x - s.x, a.y - s.y) - hyp(b.x - s.x, b.y - s.y) || a.id - b.id)[0] ?? null
   }
   private galleon(s: Ship, t: Task) {
     const w = this.w, P = PLAN[w.difficulty], f = s.hp / s.plan.hp
     if (t.t === 'mend' && f < 0.95) { this.home(s, t); return }
     if (f < P.retreat) { if (s.mark) w.fleet.halt(s); this.set(t, 'mend'); this.home(s, t); return }
     let prey: Ship | null = null, pd = HUNT
-    for (const [id, at] of this.seen) { const o = w.ship(id); if (!o || w.time - at > 30) continue; const d = hyp(o.x - s.x, o.y - s.y); if (d < pd) { pd = d; prey = o } }
-    if (prey) { this.engage(s, t, 'hunt', prey, null); return }
+    for (const [id, at] of this.seen) { const o = w.ship(id); if (!o || w.time - at > 30 || (this.skip.get(id) ?? 0) > w.time) continue; const d = hyp(o.x - s.x, o.y - s.y); if (d < pd) { pd = d; prey = o } }
+    if (prey && this.engage(s, t, 'hunt', prey)) return
     let best: Building | null = null, bs = 1e9, at: Pt | null = null
     for (const b of w.buildings) {
       if (b.team === this.team || hyp(b.cx - s.x, b.cy - s.y) > HUNT) continue
@@ -144,6 +157,9 @@ export class Navy {
       if (v < bs) { bs = v; best = b; at = p }
     }
     if (best) { this.engage(s, t, 'bombard', best, at); return }
+    // no wall to shell from the water: his troops on the shore
+    for (let i = 0; i < 4; i++) { const u = this.ashore(s); if (!u) break; if (this.engage(s, t, 'bombard', u)) return }
+    if (s.mark) w.fleet.halt(s)
     this.set(t, 'station')
     if (this.station && hyp(this.station.x - s.x, this.station.y - s.y) > 25 && !s.sailing && w.time - t.at > 10) this.sail(s, t, this.station.x, this.station.y)
   }

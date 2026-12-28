@@ -26,7 +26,7 @@ export type Cmd =
   | { c: 'board' | 'storm'; u: number[]; s: number }
   | { c: 'unload'; s: number; x?: number; y?: number }
   | { c: 'sail'; s: number[]; x: number; y: number; q?: 1 } | { c: 'cruise'; s: number[]; x: number; y: number; q?: 1 }
-  | { c: 'halt'; s: number[] } | { c: 'broadside'; s: number[]; id: number }
+  | { c: 'dock'; s: number } | { c: 'halt'; s: number[] } | { c: 'broadside'; s: number[]; id: number }
   | { c: 'launch'; k: ShipKind } | { c: 'unlaunch'; i: number } | { c: 'mend' | 'scuttle'; s: number }
   | { c: 'mount'; u: number[]; id: number } | { c: 'dismount'; u: number[] } | { c: 'ride'; id: number; s: 0 | 1 } | { c: 'pray'; id: number }
   | { c: 'dev'; k: DevTool; u: number[] } | { c: 'yield' } | { c: 'away' }
@@ -50,6 +50,8 @@ export class Orders {
     // (a hero in someone's hand hears no orders)
     const us = 'u' in m ? this.own(team, m.u).filter((u) => m.c === 'free' || m.c === 'dismount' || (!u.ctrl && !u.rider && !u.under && !u.praying)) : []
     const shape = ('s' in m && Number.isInteger(m.s) && (m.s as number) >= 0 && (m.s as number) <= 5 ? m.s : 0) as Shape
+    // (those at sea cannot be sent anywhere)
+    if ((m.c === 'move' || m.c === 'attack' || m.c === 'patrol') && this.own(team, m.u).some((u) => u.rider?.st === 'seat' && !u.ctrl && !w.ship(u.rider.ship)?.landed)) w.emit({ e: 'note', team, text: 'They are aboard the ship at sea: bring it to a quay or a shore to land them', bad: true })
     switch (m.c) {
       case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined, shape, !m.l, !!m.w); break
       case 'attack': { const t = w.mark(m.id); if (t && t.team !== team) w.attack(us, m.id, !!m.q, shape, !m.l); break }
@@ -87,10 +89,11 @@ export class Orders {
       case 'follow': { const h = w.unit(m.id); if (h && h.team === team && !h.r.mount) w.command.follow(us, h.id, shape); break }
       case 'unfollow': { const h = w.unit(m.id); if (h?.team === team) w.command.unfollow(h.id); break }
       case 'board': { const s = w.ship(m.s); if (s && s.team === team && us.length) w.fleet.board(us, s); break }
-      case 'storm': { const s = w.ship(m.s); if (s && s.team !== team && us.length) w.fleet.storm(us, s); break }
+      case 'storm': { const s = w.ship(m.s); if (s && us.length) w.fleet.storm(us, s); break }
       case 'unload': { const s = w.ship(m.s); if (s && s.team === team) { if (num(m.x, m.y)) w.fleet.unload(s, m.x, m.y); else w.fleet.unload(s) } break }
       case 'sail': if (num(m.x, m.y)) w.fleet.sailAll(w.fleet.own(team, m.s), m.x, m.y, !!m.q); break
-      case 'cruise': if (num(m.x, m.y)) for (const s of w.fleet.own(team, m.s)) w.fleet.patrol(s, m.x, m.y, !!m.q); break
+      case 'cruise': if (num(m.x, m.y)) w.fleet.patrolAll(w.fleet.own(team, m.s), m.x, m.y, !!m.q); break
+      case 'dock': { const s = w.ship(m.s); if (s && s.team === team) w.fleet.dock(s); break }
       case 'halt': for (const s of w.fleet.own(team, m.s)) w.fleet.halt(s); break
       case 'broadside': for (const s of w.fleet.own(team, m.s)) w.fleet.strike(s, m.id); break
       case 'launch': if (SHIPS[m.k]) w.fleet.buy(team, m.k); break
@@ -121,7 +124,7 @@ export function sum(w: World): number {
   f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); if (u.aside) f(u.aside.t); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
   for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
   w.command.sum(f)
-  for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); for (const i of s.seats) f(i) }
+  for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); f(s.speed); f(s.reload[0]); f(s.reload[1]); for (const i of s.seats) f(i) }
   for (const a of w.mounts.altar) { f(a.wait); f(a.hero); f(a.deaths) }
   for (const r of w.realms) { f(r.gold); f(r.food) }
   return h >>> 0
