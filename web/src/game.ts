@@ -9,6 +9,7 @@ import type { ShipKind } from './core/ships.ts'
 import { Eye, type Angle, type Who } from './input/camera.ts'
 import { HallCam } from './input/hallcam.ts'
 import { Lead, playable } from './input/lead.ts'
+import { Pad, playPad } from './input/pad.ts'
 import { POSTCARD } from './input/postcard.ts'
 import { HIP } from './render/troops.ts'
 import { Marks } from './render/marks.ts'
@@ -98,6 +99,7 @@ export class Game {
   hero = false
   /** the one in the player's hand */
   readonly led = new Lead(this)
+  readonly pad = new Pad()
   get first() { return this.eye.first }
   get cmd() { return this.led.cmd }
   paused = false
@@ -605,7 +607,7 @@ export class Game {
     if (c === 'F7' && this.sides.may) { this.sides.cycle(); return }
     if (c === 'F10' && this.orders.dev) { this.dev = !this.dev; this.sound.play('click', 0.4); return }
     if (c === 'F8' && this.sides.may) { const us = this.sel.length ? this.sel : this.hero && this.lead ? [this.lead] : []; if (us.length) this.do({ c: 'dev', k: 'unstick', u: ids(us) }); return }
-    if (c === 'Tab') { this.heroMode(!this.hero); return }
+    if (c === 'Tab') { this.inOut(); return }
     if (c === 'Enter' || c === 'NumpadEnter') { if (this.hero && this.mode === 'patrol') this.led.start(); else if (this.mode === 'patrol' && this.patrollers().length) this.startPatrol(); else if (this.mode) this.mode = null; else if (!this.hero && this.sel.length === 1) this.play(this.sel[0]); return }
     if (this.hero) { if (c === 'KeyH') this.onMap(); else if (c === 'Home') this.eye.north(); else this.led.key(e); return }
     const d = /^Digit([1-6])$/.exec(c)
@@ -665,6 +667,8 @@ export class Game {
   /** H: the big map */
   onMap: () => void = () => {}
 
+  /** Tab: into the hero and out; from his eyes, had one gone to them from above, back to that very view (as V does) */
+  inOut() { if (this.hero && this.first && this.led.above) this.led.eyes(false); else this.heroMode(!this.hero) }
   heroMode(on: boolean) { if (on) this.led.take(); else this.led.leave() }
   firstPerson(on: boolean) { this.led.eyes(on) }
 
@@ -707,6 +711,7 @@ export class Game {
   private get w() { return this.world }
   frame(dt: number) {
     const w = this.world
+    playPad(this, dt)
     if (!this.paused) {
       const link = this.link, late = link.behind, now = performance.now()
       this.led.before()
@@ -770,10 +775,10 @@ export class Game {
     return { ...at, jump: u.jump, up: (s?.z ?? 1.2) - HIP * (u.r.hero ? 1.12 : 1), arm: lion ? 8.5 + 4 * B.spread(u.on) : 6.5, free: true, nod: lion ? -0.115 * B.pressed(u.on) : 0 }
   }
   private steer(dt: number) {
-    const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') ? 1.8 : 1)
-    let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown')
+    const q = this.keys, m = this.mouse, W = innerWidth, H = innerHeight, v = (this.eye.dist * 0.75 + 10) * dt * (q.has('ShiftLeft') || this.pad.rt ? 1.8 : 1)
+    let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft') + this.pad.lx, y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown') + this.pad.ly
     if (this.set.edge && !this.shut && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
-    if (x || y) { const l = Math.hypot(x, y); this.eye.pan((x / l) * v, (y / l) * v) }
+    if (x || y) { const l = Math.max(1, Math.hypot(x, y)); this.eye.pan((x / l) * v, (y / l) * v) }
     if (q.has('KeyQ')) this.eye.turn(-1.4 * dt)      // (the original's: Q turns the view clockwise, E the other way, 80 degrees a second, as in the hero view)
     if (q.has('KeyE')) this.eye.turn(1.4 * dt)
     if (q.has('Equal') || q.has('NumpadAdd')) this.eye.zoom(1 - dt * 1.4)

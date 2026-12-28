@@ -5,12 +5,13 @@ import { BUILDINGS } from '../core/rules.ts'
 import type { Cmd } from '../net/orders.ts'
 import type { Ship } from '../sim/fleet.ts'
 import type { Building, Unit } from '../sim/world.ts'
+import { PAD } from './pad.ts'
 
 /** those a player may take in hand */
 export const playable = (u: Unit) => !!u.r.hero || u.kind === 'spy' || !!u.r.siege || (u.kind === 'lion' && !u.under)
 const ONLY = 'Choose David, Jonathan, a Spy, a catapult or an unridden Lion of Judah', HEROES = 'Only King David and Jonathan command troops'
 const WAYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], PAIR = 350, RUN = 300
-const r2 = (x: number) => Math.round(x * 100) / 100, r1 = (x: number) => Math.round(x * 10) / 10
+const r2 = (x: number) => Math.round(x * 100) / 100, r1 = (x: number) => Math.round(x * 10) / 10, r20 = (x: number) => Math.round(x * 20) / 20
 const ids = (us: { id: number }[]) => us.map((u) => u.id)
 type Hit = Unit | Building | Ship | null
 /** a button: presses not yet told, and what was told last. A press and release between two steps must not be lost */
@@ -33,6 +34,9 @@ export class Lead {
   private notch = { n: 0, at: 0 }; private pull = 0; private mid = false; private tele = { a: 0, b: 0, t: 1 }
   private chain = false; private drafted = false; private ordered: Unit[] = []; private orderAt = 0; private click = { id: 0, t: 0 }
   private frames = 0
+  /** a gamepad's buttons in the place of the mouse's: the left one (blow, glass), the right one (bow, blow from the lion) */
+  private pad = { hit: false, alt: false }
+  hold(hit: boolean, alt: boolean) { const p = this.pad; if (hit && !p.hit) this.hit.n++; if (alt && !p.alt && !this.cmd) this.alt.n++; p.hit = hit; p.alt = alt }
   constructor(g: Game) { this.g = g }
 
   /** he, while he lives */
@@ -64,6 +68,8 @@ export class Lead {
     // (the platoon he leads falls in behind him by itself: src/sim/platoons.ts)
     return true
   }
+  /** one came to his eyes from above, and goes back there */
+  get above() { return !!this.from }
   /** for a battle that is kept: who is in hand, how one looks past him; and all of it again */
   get kept() { const e = this.g.eye; return { led: this.g.hero ? this.id : 0, look: e.pose, first: e.first, from: this.from } }
   again(k: { led: number; look: number[]; first: boolean; from: Lead['from'] }) {
@@ -114,7 +120,7 @@ export class Lead {
       case 'KeyJ': this.other(); break
       case 'KeyN': this.postcard(); break
       case 'Home': g.eye.level(); break
-      case 'KeyP': if (this.cmd) this.patrol(k); break
+      case 'KeyP': if (this.cmd) this.patrol(k); else g.onPause(); break
       case 'KeyZ': if (k.on) { if (!w.mounts.flying(k)) g.do({ c: 'dismount', u: [k.id] }) } else g.do({ c: 'ride', id: k.id, s: 0 }); break
       // (on the ground Shift gets him up and down; in the air it is the lion's dive)
       case 'ShiftLeft': case 'ShiftRight': if (!this.cmd && (k.on ? !w.mounts.flying(k) : g.mountNear(k))) g.do(k.on ? { c: 'dismount', u: [k.id] } : { c: 'ride', id: k.id, s: 1 }); break
@@ -307,13 +313,13 @@ export class Lead {
   /** what the keys ask of him, told only when it changes */
   private steer(k: Unit) {
     const g = this.g, q = g.keys, now = performance.now()
-    const shift = q.has('ShiftLeft') || q.has('ShiftRight'), f = +(q.has('KeyW') || q.has('ArrowUp')) - +(q.has('KeyS') || q.has('ArrowDown')), r = +(q.has('KeyD') || q.has('ArrowRight')) - +(q.has('KeyA') || q.has('ArrowLeft')), a = Math.round(g.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
+    const shift = q.has('ShiftLeft') || q.has('ShiftRight'), pad = g.pad, f = +(q.has('KeyW') || q.has('ArrowUp')) - +(q.has('KeyS') || q.has('ArrowDown')) + r20(pad.ly), r = +(q.has('KeyD') || q.has('ArrowRight')) - +(q.has('KeyA') || q.has('ArrowLeft')) + r20(pad.lx), a = Math.round(g.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
     if (!f && !r) this.latch = false
-    const hit = this.hit.tell(q.has('hit')), alt = this.alt.tell(q.has('alt') && !this.cmd)
+    const hit = this.hit.tell(q.has('hit') || this.pad.hit), alt = this.alt.tell((q.has('alt') || this.pad.alt) && !this.cmd)
     if (this.quiet) { if (k.praying || now > this.quiet || f || r) this.quiet = 0; else return }
     if (k.praying) return
     const spy = k.kind === 'spy', aims = k.r.ranged && !k.r.siege && (alt || k.bow > 0 && k.bow < 4)
-    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift || this.latch ? 1 : 0, h: hit && !spy ? 1 : 0, a, ...(g.eye.first ? { e: 1 as const } : {}), ...(spy && hit ? { g: 1 as const } : {}), ...(alt ? { b: 1 as const } : {}), ...(aims ? { p: this.aim(k) } : {}), ...(k.r.siege && hit ? { d: this.off(k) } : {}), ...(k.on || k.fly ? { k: +q.has('Space') + 2 * +shift } : {}) }, t = JSON.stringify(m)
+    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: shift || this.latch || pad.rt ? 1 : 0, h: hit && !spy ? 1 : 0, a, ...(g.eye.first ? { e: 1 as const } : {}), ...(spy && hit ? { g: 1 as const } : {}), ...(alt ? { b: 1 as const } : {}), ...(aims ? { p: this.aim(k) } : {}), ...(k.r.siege && hit ? { d: this.off(k) } : {}), ...(k.on || k.fly ? { k: +(q.has('Space') || pad.is(PAD.A)) + 2 * +(shift || pad.is(PAD.B)) } : {}) }, t = JSON.stringify(m)
     if (t !== this.sent) { this.sent = t; g.do(m) }
   }
   /** before the steps of this frame */
@@ -330,7 +336,7 @@ export class Lead {
     if (!k) { e.glass = 0; e.running = false; return }
     if (this.chain && !q.has('ShiftLeft') && !q.has('ShiftRight')) { this.chain = false; g.sel = [] }
     const turn = +q.has('KeyE') - +q.has('KeyQ'); if (turn && !g.paused) e.turn(turn * 1.4 * dt)
-    const glass = +(k.kind === 'spy' && q.has('hit') && !k.praying); e.glass += Math.sign(glass - e.glass) * Math.min(Math.abs(glass - e.glass), dt * 4.5)
+    const glass = +(k.kind === 'spy' && (q.has('hit') || this.pad.hit) && !k.praying); e.glass += Math.sign(glass - e.glass) * Math.min(Math.abs(glass - e.glass), dt * 4.5)
     // the lens drawn in: the Spy's on the wheel, Jonathan's while he draws, the King's and the Lion's by the middle button
     const spy = k.kind === 'spy', jon = k.kind === 'jonathan', drawing = k.bow > 0 && k.bow < 4, to = !e.first || this.cmd ? 0 : jon ? (drawing ? (this.mid ? 1 : this.pull) : 0) : this.mid ? 1 : spy ? this.pull : 0, T = this.tele
     e.narrow = jon ? 0.5 : spy ? 1.2 : 1

@@ -58,11 +58,11 @@ export class MiniMap {
     if (now - this.at < (this.open ? 60 : 120)) return
     this.at = now
     const g = this.g, w = g.world, e = g.eye, ok = this.thumb.complete && this.thumb.naturalWidth > 0, rings = g.notes.some((n) => n.x !== undefined && now - n.at < LIFE)
-    const key = `${w.tick}|${w.sightVersion}|${e.x.toFixed(1)},${e.y.toFixed(1)},${e.dist.toFixed(1)},${e.yaw.toFixed(2)},${e.hero}|${ok}|${g.sel.length ? g.sel[0].id : 0}${g.sel.length}${g.ships.length}${g.bld?.id}|${g.draft.length}|${rings ? now : 0}`
+    const key = `${w.tick}|${w.sightVersion}|${e.x.toFixed(1)},${e.y.toFixed(1)},${e.dist.toFixed(1)},${e.yaw.toFixed(2)},${e.pitch.toFixed(2)},${e.hero}|${ok}|${g.sel.length ? g.sel[0].id : 0}${g.sel.length}${g.ships.length}${g.bld?.id}|${g.draft.length}|${rings ? now : 0}`
     this.north.style.transform = `translateX(-50%) rotate(${e.yaw}rad)`
     if (key === this.key) return
     this.key = key; this.mist()
-    if (!g.hero) this.paint(this.cv, 1, ok, now)
+    this.paint(this.cv, 1, ok, now)
     if (this.open) { this.size(); this.paint(this.cb, 0.8 * Math.min(2, devicePixelRatio || 1) * (g.set.scale || 1), ok, now) }
   }
   private mist() {
@@ -99,7 +99,7 @@ export class MiniMap {
       c.fillStyle = col
       for (const u of w.units) {
         const own = u.team === g.team, what = own ? (on.has(u) ? 2 : 1) : 0
-        if (u.dead || what !== is || u.rider || (!own && !w.sees(g.team, u))) continue
+        if (u.dead || what !== is || (!own && !w.sees(g.team, u))) continue
         if (u.kind === 'king') { kings.push({ x: X(u.x), y: Y(u.y), own, on: what === 2 }); continue }
         c.fillRect(X(u.x) - r, Y(u.y) - r, 2 * r, 2 * r)
       }
@@ -109,7 +109,7 @@ export class MiniMap {
     // news with a place: a square swells round it while the news stands
     for (const n of g.notes) if (n.x !== undefined && now - n.at < LIFE) { const x = X(n.x), y = Y(n.y!), t = (((now - n.at) / 1000) * 1.1) % 1, s = (5 + 20 * t) * k * 1.4; c.strokeStyle = c.fillStyle = COLOUR[kindOf(n)]; c.globalAlpha = 1 - t; c.lineWidth = 3 * k; c.strokeRect(x - s, y - s, 2 * s, 2 * s); c.globalAlpha = 1; c.fillRect(x - 3 * k, y - 3 * k, 6 * k, 6 * k) }
     // what the eye takes in
-    if (!g.hero) {
+    {
       const q: [number, number][] = []
       for (const [a, b] of [[-1, -1], [1, -1], [1, 0.9], [-1, 0.9]]) { let p = g.eye.pick(a, b); for (let y = b - 0.1; !p && y > -0.6; y -= 0.1) p = g.eye.pick(a, y); if (p) q.push([X(p.x), Y(p.y)]) }
       if (q.length > 2) for (const [col, wd, o] of [['rgba(0,0,0,.6)', 4.5, 1.5], ['#fff6da', 2.4, 0]] as const) { c.strokeStyle = col; c.lineWidth = wd * k; c.beginPath(); q.forEach(([x, y], i) => (i ? c.lineTo(x + o * k, y + o * k) : c.moveTo(x + o * k, y + o * k))); c.closePath(); c.stroke() }

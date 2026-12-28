@@ -2,6 +2,7 @@
 // from the living world. After VLLoadingScreen.cpp and VLRunnerOverlay.cpp.
 import { Stage, type Say } from './run.ts'
 import { asset, h } from './dom.ts'
+import { PAD, Pad } from '../input/pad.ts'
 
 const BEST = 'sr-runner-best', LEAST = 1000, FADE = 250, JUMPS = ['Space', 'ArrowUp', 'KeyW'], DUCKS = ['ArrowDown', 'KeyS']
 const best = () => { try { return Number(localStorage.getItem(BEST)) || 0 } catch { return 0 } }
@@ -21,7 +22,7 @@ export class Loading {
       catch { this.stage = new Stage(kept, (a, b) => { const e = document.createElement('canvas'); e.width = a; e.height = b; return e }) }
     }
     if (this.worker) { const off = cv.transferControlToOffscreen(); this.say({ t: 'open', canvas: off, urls, fonts: [at('Roboto-Regular.ttf'), at('Roboto-Bold.ttf')], best: best(), w, h: tall }, [off]) } else void this.stage!.open(cv, urls, [], best(), w, tall)
-    addEventListener('keydown', this.key, true); addEventListener('keyup', this.key, true); addEventListener('resize', this.fit); for (const e of ['pointerdown', 'wheel', 'contextmenu']) this.box.addEventListener(e, this.press)
+    addEventListener('keydown', this.key, true); addEventListener('keyup', this.key, true); addEventListener('resize', this.fit); this.pad.read(true); requestAnimationFrame(this.look); for (const e of ['pointerdown', 'wheel', 'contextmenu']) this.box.addEventListener(e, this.press)
   }
   /** how far it is, 0..1 */
   done(f: number) { this.say({ t: 'done', f }) }
@@ -47,6 +48,9 @@ export class Loading {
     e.preventDefault(); e.stopImmediatePropagation(); const on = e.type === 'keydown'
     if (DUCKS.includes(e.code)) this.say({ t: 'down', on }); else if (on && !e.repeat && JUMPS.includes(e.code)) this.say({ t: 'jump' }); else if (on && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter')) this.enter()
   }
+  // (a pad: up or X jumps, down ducks, A or Start goes on: VLLoadingScreen.cpp:738-793)
+  private pad = new Pad()
+  private look = () => { if (!this.box) return; const p = this.pad; requestAnimationFrame(this.look); p.read(); if (p.hit(PAD.UP) || p.hit(PAD.X)) this.say({ t: 'jump' }); if (p.hit(PAD.DOWN)) this.say({ t: 'down', on: true }); else if (p.let(PAD.DOWN)) this.say({ t: 'down', on: false }); if (p.hit(PAD.A) || p.hit(PAD.START)) this.enter() }
   // (a finger has no Enter: a touch jumps, and once it is ready it begins)
   private press = (e: Event) => { e.stopPropagation(); if (e.type === 'contextmenu') e.preventDefault(); if (e.type === 'pointerdown' && (e as PointerEvent).pointerType !== 'mouse') { if (this.go) this.enter(); else this.say({ t: 'jump' }) } }
 }

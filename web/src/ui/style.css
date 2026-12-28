@@ -84,6 +84,7 @@ kbd { font: 700 10px Roboto; border: 1px solid var(--edge2); border-radius: 3px;
 .hint > b { display: flex; align-items: center; gap: 6px; color: var(--gold) }
 
 /* one played by hand */
+.hero .map { width: 178px; height: 178px }
 .hero .sel, .hero .tab, .hero .build, .hero .hint { display: none }
 .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--green); flex: none } .dot.red { background: var(--red) }
 .hleft { position: absolute; left: 12px; top: 10px; display: grid; gap: 6px; justify-items: start } .hleft > * { pointer-events: auto }
