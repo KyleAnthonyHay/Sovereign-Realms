@@ -16,7 +16,7 @@ export const STONE = {
 export const flight = (d: number) => 1.4 + d / 28
 export const arcOf = (d: number) => 2.2 + 0.26 * d
 
-export class Siege {
+export class Stones {
   private w: World
   /** those backing off from a mark too near */
   private away = new Set<number>()

@@ -99,7 +99,7 @@ export class World {
   /** a Test World with players on both sides: it has stables, a lion and a horse for each as well */
   readonly hosted: boolean
   readonly works = new Works(this)
-  readonly siege = new Siege(this)
+  readonly stones = new Stones(this)
   readonly temples = new Temples(this)
   readonly pads = new Pads(this)
   /** sight, a cell of two metres: [team] 1 = in sight now; explored stays */
@@ -534,7 +534,7 @@ export class World {
   private shootFrom(b: Building, L: Level) {
     b.cool -= DT
     if (b.aim?.on) { const m = this.mark(b.aim.on); if (!m) b.aim = null; else if (!('level' in m)) { b.aim.x = m.x; b.aim.y = m.y } }
-    if (b.kind === 'cattower') return this.siege.tower(b, L)
+    if (b.kind === 'cattower') return this.stones.tower(b, L)
     if (b.cool > 0) return
     const aim = b.aim && this.inAim(b, b.aim.x, b.aim.y) ? b.aim : null
     if (aim) {
@@ -956,7 +956,7 @@ export class World {
     u.working = false
     if (u.praying) { u.vx = u.vy = 0; return }
     if (u.ctrl) return this.stepPlayed(u)
-    if (r.siege && this.siege.step(u)) return
+    if (r.siege && this.stones.step(u)) return
     if (u.aimAt && u.order.t === 'idle') return this.bombard(u)
 
     let foe: Mark | null = null
@@ -1091,7 +1091,7 @@ export class World {
   /** a hero led by the player's own hand: he goes where the keys say and strikes where he looks */
   private stepPlayed(u: Unit) {
     if (this.temples.guard(u)) return
-    if (u.r.siege) return this.siege.drive(u)
+    if (u.r.siege) return this.stones.drive(u)
     const c = u.ctrl!, r = u.r, m = hyp(c.x, c.y)
     if ((!this.heroBlow(u) || u.on) && m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), 11 * DT)
     this.travel(u, c.x, c.y, m > 0.1 ? (u.bow ? r.walk * (u.on ? 1 : u.bow === 5 ? 0.45 : 0.2) : c.look ? r.walk * 0.6 : (c.run ? r.run : r.walk) * (u.swing >= 0 ? 0.45 : 1)) : 0)
