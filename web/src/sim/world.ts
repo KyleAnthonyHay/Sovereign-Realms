@@ -15,7 +15,7 @@ export interface Unit {
   id: number; team: number; kind: UnitKind; r: Troop; x: number; y: number; z: number; px: number; py: number; pz: number; yaw: number; pyaw: number
   vx: number; vy: number; hp: number; dead: number; order: Order; queue: Order[]; stance: Stance; target: number; homeX: number; homeY: number
   cool: number; swing: number; struck: boolean; aimYaw: number; look: number; stuck: number; hurtAt: number; seenAt: number; working: boolean; running: boolean
-  wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; yaw: number } | null; jump: number; vz: number; attackers: number
+  wx: number; wy: number; wayAt: number; platoon: number; ctrl: { x: number; y: number; run: boolean; hit: boolean; yaw: number; far: number } | null; jump: number; vz: number; attackers: number
 }
 export interface Building {
   id: number; team: number; kind: BuildingKind; model: string; x: number; y: number; z: number; yaw: number; level: number; hp: number; built: number; done: boolean
@@ -424,6 +424,11 @@ export class World {
     else if (b) { x1 += (this.rnd() - 0.5) * 5; y1 += (this.rnd() - 0.5) * 5 }
     this.shots.push({ id: this.uid++, kind, team, x0: x, y0: y, z0: z, x1, y1, z1, t: 0, T, arc: kind === 'arrow' ? d * 0.09 : 6 + d * 0.26, target: at.id, building: b, dmg, vsB, from })
   }
+  /** an arrow at nobody: it comes down where he aimed */
+  private loose(u: Unit, yaw: number, d: number) {
+    const x1 = u.x + cos(yaw) * d, y1 = u.y + sin(yaw) * d
+    this.shots.push({ id: this.uid++, kind: 'arrow', team: u.team, x0: u.x, y0: u.y, z0: u.z + 1.4, x1, y1, z1: Math.max(0, this.map.stand(x1, y1)), t: 0, T: Math.max(0.12, d / 46), arc: d * 0.03, target: 0, building: false, dmg: 0, vsB: 0, from: u.id })
+  }
   private stepShots() {
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]
@@ -434,6 +439,7 @@ export class World {
         const u = s.building ? this.building(s.target) : this.unit(s.target)
         if (u && 'level' in u) { this.hurtBuilding(u, s.dmg * s.vsB, s.team, s.from); this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1 }) }
         else if (u && hyp((u as Unit).x - s.x1, (u as Unit).y - s.y1) < 2.2) { const t = u as Unit; this.hurt(t, s.dmg * (1 - (t.r.resist ?? 0)), s.team, s.from); this.emit({ e: 'arrowHit', x: t.x, y: t.y, z: t.z + 1 }) }
+        else if (!s.target) this.emit({ e: 'arrowWood', x: s.x1, y: s.y1, z: s.z1 })
         continue
       }
       const z = this.map.stand(s.x1, s.y1), R = s.from && this.building(s.from) ? 6 : 3.75, core = R * 0.4
@@ -784,6 +790,7 @@ export class World {
           for (const e of this.around(u.x, u.y, r.reach * 1.2, 1 - u.team)) { const a = Math.abs(wrap(atan2(e.y - u.y, e.x - u.x) - c.yaw)), d = hyp(e.x - u.x, e.y - u.y); if (a < 0.22 && a * 60 + d < bs && this.sees(u.team, e)) { bs = a * 60 + d; best = e } }
           if (!best) for (const b of this.buildings) { if (b.team === u.team) continue; const d = this.gapTo(b, u.x, u.y), a = Math.abs(wrap(atan2(b.cy - u.y, b.cx - u.x) - c.yaw)); if (d < r.reach && a < 0.3 && d < bs) { bs = d; best = b } }
           if (best) this.shoot('arrow', u.team, u.x, u.y, u.z + 1.4, best, r.dmg, r.vsBuilding, u.id)
+          else this.loose(u, c.yaw, Math.min(r.reach * 1.2, Math.max(3, c.far)))
           this.emit({ e: 'bow', x: u.x, y: u.y, z: u.z + 1.4 })
         } else {
           let any = false

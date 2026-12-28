@@ -16,7 +16,7 @@ import { Hud } from './ui/hud.ts'
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
 const cv = $<HTMLCanvasElement>('#view'), over = $<HTMLCanvasElement>('#over'), ui = $('#ui'), loadBar = $('.load .bar i'), loading = $('.load')
 
-const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0.6, edge: true, scale: 1, bars: false }
+const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0.6, edge: true, scale: 1, bars: false, lens: 'wide' }
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
 const set: Settings = { ...DEFAULTS, ...kept }
@@ -100,15 +100,15 @@ async function begin() {
   const options = (back: () => void) => {
     const slide = (k: 'master' | 'sfx' | 'ambience' | 'scale', t: string, lo = 0, hi = 1) => [h('div.lab', null, t), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; if (k !== 'scale') save() }, onchange: save })]
     const yes = (k: 'edge' | 'bars', t: string) => [h('div.lab', null, t), seg([[true, 'On'], [false, 'Off']] as const, set[k], (v) => { set[k] = v; save() })]
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...slide('master', 'Volume'), ...slide('sfx', 'Battle sounds'), ...slide('ambience', 'Nature'), ...slide('scale', 'Size of the panels', 0.7, 1.4), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), h('div.foot', null, big('Done', back, '.go')))]))
+    open(veil([h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...slide('master', 'Volume'), ...slide('sfx', 'Battle sounds'), ...slide('ambience', 'Nature'), ...slide('scale', 'Size of the panels', 0.7, 1.4), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), h('div.foot', null, big('Done', back, '.go')))]))
   }
   const keys = (back: () => void) => {
     const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
     open(veil([h('div.sheet.panel', { style: 'width:min(760px,94vw)' }, h('h2', null, 'Controls'), h('div.keys', null,
       ...L('The view', ['WASD / arrows', 'Move'], ['Wheel', 'Nearer, farther'], ['Q  E / middle drag', 'Turn'], ['N', 'North up'], ['Space', 'Last alert'], ['C', 'Castle']),
       ...L('Troops', ['Click / drag', 'Choose'], ['Double-click', 'All of a kind'], ['Right-click', 'Go, attack, build, claim'], ['Right-drag', 'Go and face that way'], ['F', 'Attack-move'], ['P', 'Patrol'], ['X', 'Stop'], ['G', 'Stance'], ['Shift', 'After the last order'], ['Ctrl+1 to 6', 'Make a platoon'], ['1 to 6', 'Choose it, twice to look'], ['Ctrl+A', 'Whole army']),
-      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building'], ['V', 'Next free Builder'], ['K', 'The king']),
-      ...L('Lead the king', ['Tab', 'In and out'], ['WASD, Shift', 'Walk, run'], ['Space', 'Jump'], ['Click', 'Strike'], ['1  2  3', 'Follow, charge, hold'])), h('div.foot', null, big('Done', back, '.go')))]))
+      ...L('The realm', ['B, then 1 to 4', 'Build'], ['T', 'Turn a building'], ['H', 'Next free Builder'], ['K', 'The king']),
+      ...L('Lead the king', ['Tab', 'In and out'], ['V', 'First person'], ['WASD, Shift', 'Walk, run'], ['Space', 'Jump'], ['Click', 'Strike'], ['1  2  3', 'Follow, charge, hold'])), h('div.foot', null, big('Done', back, '.go')))]))
   }
   const pause = (by = '') => {
     const g = game

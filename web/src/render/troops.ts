@@ -56,6 +56,9 @@ export class Troops {
   private sp = new THREE.Sphere(new THREE.Vector3(), 2)
   private live = new Set<number>()
   detail = 1
+  /** through the hero's eyes: his own side is not drawn this near to them (map axes, metres) */
+  clear: { x: number; y: number; r: number } | null = null
+  private cleared = new Set<number>()
   tris = 0
   hasCasters = false
   constructor(models: Models, scene: THREE.Scene, shadow: THREE.Scene) {
@@ -94,9 +97,9 @@ export class Troops {
     for (const b of this.cast.values()) b.clear()
     this.tris = 0; this.hasCasters = false
     const live = this.live; live.clear()
-    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number]) => {
+    const put = (u: Unit, name: string, x: number, y: number, z: number, yaw: number, fade: number, flash: number, id: number, clipOverride?: [Clip, number], unseen = false) => {
       sp.center.set(x, z + 1, -y)
-      const vis = fr.intersectsSphere(sp)
+      const vis = !unseen && fr.intersectsSphere(sp)
       const inShadow = !fade && (shadowFr ? shadowFr.intersectsSphere(sp) : cp.distanceTo(sp.center) < 150)
       if (!vis && !inShadow) return
       live.add(id)
@@ -120,14 +123,15 @@ export class Troops {
       if (inShadow) { write(this.batch(this.cast, name, this.detail > 1 && cp.distanceTo(sp.center) < 45 ? 2 : 3, true)); this.hasCasters = true }
     }
     for (const u of world.units) {
-      if (u.id === hidden) continue
       if (u.team !== ME.team && !u.dead && !world.sees(ME.team, u)) continue
       if (u.dead && u.team !== ME.team && !world.sight[ME.team][world.seeCell(u.x, u.y)]) continue
       const x = u.px + (u.x - u.px) * k, y = u.py + (u.y - u.py) * k, z = u.pz + (u.z - u.pz) * k + u.jump
       let dy = u.yaw - u.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
       const yaw = u.pyaw + dy * k
       const fade = u.dead ? Math.max(0, (now - u.dead - 9) / 4) : 0, flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
-      put(u, KEYS[u.kind], x, y, z, yaw, Math.min(1, fade), flash, u.id)
+      let unseen = u.id === hidden
+      if (!unseen && this.clear && u.team === ME.team && !u.dead) { const c = this.clear; unseen = Math.hypot(x - c.x, y - c.y) < c.r + (this.cleared.has(u.id) ? 0.3 : 0); if (unseen) this.cleared.add(u.id); else this.cleared.delete(u.id) }
+      put(u, KEYS[u.kind], x, y, z, yaw, Math.min(1, fade), flash, u.id, undefined, unseen)
       if (u.kind === 'catapult' && !u.dead) {
         // its two men: one behind, one at the crank
         const v = Math.hypot(u.vx, u.vy), go: [Clip, number] = v > 0.2 ? ['walk', -v / 2.15] : u.cool > 0 && u.swing < 0 ? ['work', -1.1] : ['idle', -0.3]

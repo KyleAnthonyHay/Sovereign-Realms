@@ -40,7 +40,7 @@ export class Hud {
     const hp = h('i'); this.top.hp = hp
     this.bar.append(cell('gold', icon(I.coin, 32), 'Gold, what your stores hold, and what comes in'), cell('food', icon(I.food, 32), 'Food, what your stores hold, and what comes in'), cell('pop', icon(I.pop, 32), 'Troops and room for them. Farms and castle levels make room'),
       (this.top.king = h('button.c', { title: 'King David (K)', onclick: () => { const k = g.king; if (k) { g.choose([k]); g.lookAt([k]) } } }, portrait(TROOPS.king.portrait, 30), h('div.v', null, (this.top.kingt = h('small')), h('div.bar.hp', null, hp)))),
-      (this.top.men = h('button.c', { title: 'Builders: click for a free one (V)', onclick: () => g.key(new KeyboardEvent('keydown', { code: 'KeyV' })) }, icon(I.builder, 30), (this.top.build = h('b')))), cell('time', icon(I.clock, 26), 'Time', false))
+      (this.top.men = h('button.c', { title: 'Builders: click for a free one (H)', onclick: () => g.key(new KeyboardEvent('keydown', { code: 'KeyH' })) }, icon(I.builder, 30), (this.top.build = h('b')))), cell('time', icon(I.clock, 26), 'Time', false))
     this.corner = h('div.corner', null, h('button.sq.panel', { title: 'Controls (F1)', onclick: act.help }, icon(I.help, 20)), h('button.sq.panel', { title: 'Pause (Esc)', onclick: act.pause }, icon(I.pause, 20)))
     const map = h('div.map.panel', null, this.map, this.north)
     this.north.style.cursor = 'pointer'; this.north.onclick = () => g.eye.north()
@@ -189,7 +189,8 @@ export class Hud {
     if (!g.hero || !k) return
     if (!this.hero.childElementCount || this.hero.dataset.k !== k.kind) { this.hero.dataset.k = k.kind; const t = h('b'), i = h('i'); this.hero.replaceChildren(portrait(k.r.portrait, 44), h('div', null, h('b', null, k.r.name + ' '), t, h('div.bar', { style: 'margin-top:6px' }, i))); (this.hero as unknown as { up: (u: Unit) => void }).up = (u) => { set(t, `${Math.ceil(u.hp)} / ${u.r.hp}`); i.style.width = `${(u.hp / u.r.hp) * 100}%` } }
     (this.hero as unknown as { up: (u: Unit) => void }).up(k)
-    if (!this.heroHelp.childElementCount) this.heroHelp.append(...shortcuts('WASD Walk', 'Shift Run', 'Space Jump', 'Click Strike', '1 Follow', '2 Charge', '3 Hold', 'Tab Overview'))
+    const help = `${k.r.ranged}${g.first}`
+    if (this.heroHelp.dataset.k !== help) { this.heroHelp.dataset.k = help; this.heroHelp.replaceChildren(...shortcuts('WASD Walk', 'Shift Run', 'Space Jump', k.r.ranged ? 'Click Shoot' : 'Click Strike', '1 Follow', '2 Charge', '3 Hold', g.first ? 'V Third person' : 'V First person', 'Tab Overview')) }
   }
 
   private drawMap() {

@@ -15,7 +15,7 @@ export type Cmd =
   | { c: 'upgrade' | 'demolish'; b: number }
   | { c: 'train'; b: number; k: UnitKind } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
-  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number } | { c: 'jump'; id: number }
+  | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number } | { c: 'jump'; id: number }
   | { c: 'follow'; id: number; u: number[] }
   | { c: 'yield' } | { c: 'away' }
 const num = (...v: unknown[]) => v.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 1e6)
@@ -58,7 +58,7 @@ export class Orders {
         if (!u || u.team !== team || !u.r.hero || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
         if (!u.ctrl) { w.give(u, { t: 'idle' }); this.hands.set(u.id, player) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
-        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, yaw: m.a }; break
+        u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, yaw: m.a, far: num(m.d) ? m.d! : 36 }; break
       }
       case 'jump': { const u = w.unit(m.id); if (u?.ctrl && this.hands.get(u.id) === player && u.jump <= 0) u.vz = 7.2; break }
       case 'follow': { const h = w.unit(m.id); if (h && h.team === team && h.r.hero) this.trail.set(h.id, new Set(us.filter((u) => u !== h).map((u) => u.id))); break }

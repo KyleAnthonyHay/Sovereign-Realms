@@ -13,7 +13,7 @@ import { Commander } from './sim/ai.ts'
 import { DT, World, type Building, type Field, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
-export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean }
+export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; lens: 'wide' | 'medium' }
 type Mode = 'attack' | 'patrol' | 'rally' | null
 export interface Note { text: string; bad: boolean; at: number; x?: number; y?: number; icon: number }
 
@@ -37,6 +37,9 @@ export class Game {
   placing: { kind: BuildingKind; yaw: number; x: number; y: number; z: number; why: string | null; again: boolean } | null = null
   notes: Note[] = []
   hero = false
+  /** through his own eyes; and the overview to come back to, if it was there that V was pressed */
+  first = false; private from: { x: number; y: number; dist: number; yaw: number } | null = null
+  private led = 0; private wish = 0; private notch = { n: 0, at: 0 }
   paused = false
   hover: Unit | Building | null = null
   hoverMine = -1
@@ -86,7 +89,7 @@ export class Game {
   }
   get king() { return this.world.units.find((u) => u.team === this.team && u.kind === 'king' && !u.dead) ?? null }
   /** the hero this player leads or could lead: the king, or Jonathan when an ally has the king */
-  get lead(): Unit | null { const hs = this.mine.filter((u) => u.r.hero); return hs.find((u) => this.orders.hands.get(u.id) === this.link.me) ?? hs.find((u) => !this.orders.hands.has(u.id)) ?? null }
+  get lead(): Unit | null { const hs = this.mine.filter((u) => u.r.hero), by = this.orders.hands; return hs.find((u) => u.id === this.wish && (by.get(u.id) ?? this.link.me) === this.link.me) ?? hs.find((u) => by.get(u.id) === this.link.me) ?? hs.find((u) => !by.has(u.id)) ?? null }
   get mine() { return this.world.units.filter((u) => u.team === this.team && !u.dead) }
   get realm() { return this.world.realms[this.team] }
   do(c: Cmd) { this.link.send(c) }
@@ -235,7 +238,7 @@ export class Game {
       this.box = { x: e.clientX, y: e.clientY }
     })
     on(window, 'pointermove', (e: PointerEvent) => {
-      if (this.hero && document.pointerLockElement === cv && !this.paused) { this.eye.hyaw -= e.movementX * 0.0024; this.eye.hpitch = Math.max(-0.55, Math.min(1.1, this.eye.hpitch + e.movementY * 0.002)); return }
+      if (this.hero && document.pointerLockElement === cv && !this.paused) { this.eye.look(e.movementX, e.movementY); return }
       if (this.pan) { const dx = e.clientX - this.pan.x, dy = e.clientY - this.pan.y; if (this.pan.turn) this.eye.turn(-dx * 0.005); else { const k = this.eye.dist / innerHeight; this.eye.pan(-dx * k, dy * k * 1.2) } this.pan.x = e.clientX; this.pan.y = e.clientY }
       this.mouse = { x: e.clientX, y: e.clientY, in: true }
     })
@@ -251,7 +254,14 @@ export class Game {
     })
     on(cv, 'wheel', (e: WheelEvent) => {
       e.preventDefault()
-      if (this.hero || this.paused) return
+      if (this.paused) return
+      if (this.hero) {
+        // two notches in: his own eyes; two out: behind his shoulder again
+        const now = performance.now(), w = this.notch; if (now - w.at > 350 || w.n * e.deltaY < 0) w.n = 0
+        w.at = now; w.n += Math.sign(e.deltaY) * Math.min(100, Math.abs(e.deltaY))
+        if (Math.abs(w.n) >= 200) { const on = w.n < 0; w.n = 0; if (on !== this.first) this.firstPerson(on, true) }
+        return
+      }
       const f = Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * 0.16), was = this.ground(e.clientX, e.clientY), d0 = this.eye.dist
       this.eye.zoom(f)
       // (the ground under the pointer stays there as one comes nearer)
@@ -310,6 +320,7 @@ export class Game {
     if (e.repeat) return
     this.keys.add(c)
     if (c === 'Tab') { this.heroMode(!this.hero); return }
+    if (c === 'KeyV') { this.firstPerson(!this.first); return }
     if (this.hero) { if (c === 'Space') { const k = this.lead; if (k?.ctrl) this.do({ c: 'jump', id: k.id }) } if (c === 'Digit1') this.command('follow'); if (c === 'Digit2') this.command('charge'); if (c === 'Digit3') this.command('hold'); return }
     const d = /^Digit([1-6])$/.exec(c)
     if (d) {
@@ -325,7 +336,7 @@ export class Game {
       case 'KeyG': this.stance(); break
       case 'KeyT': if (this.placing) { this.placing.yaw += (e.shiftKey ? -1 : 1) * (Math.PI / 4); this.aim() } break
       case 'KeyC': if (this.realm.castle) { this.chooseBuilding(this.realm.castle); this.eye.go(this.realm.castle.cx, this.realm.castle.cy) } break
-      case 'KeyV': { const i = this.mine.filter((u) => u.kind === 'builder').sort((a, b) => +(a.order.t !== 'idle') - +(b.order.t !== 'idle'))[0]; if (i) { this.choose([i]); this.lookAt([i]) } break }
+      case 'KeyH': { const i = this.mine.filter((u) => u.kind === 'builder').sort((a, b) => +(a.order.t !== 'idle') - +(b.order.t !== 'idle'))[0]; if (i) { this.choose([i]); this.lookAt([i]) } break }
       case 'KeyK': if (this.king) { this.choose([this.king]); this.lookAt([this.king]) } break
       case 'KeyN': this.eye.north(); break
       case 'Space': if (this.lastAlert) this.eye.go(this.lastAlert.x, this.lastAlert.y); break
@@ -335,12 +346,23 @@ export class Game {
   onBuildKey: (n: number) => void = () => {}
 
   // ---------------------------------------------------------------- the king himself
+  /** V: through his eyes and back. From the overview the chosen hero (else the king) is taken in hand first, and V returns there. */
+  firstPerson(on: boolean, stay = false) {
+    if (on === this.first) return
+    if (on) {
+      const e = this.eye, back = this.hero ? null : { x: e.target.x, y: e.target.y, dist: e.dist, yaw: e.yaw }
+      if (!this.hero) { this.heroMode(true); if (!this.hero) return; e.hyaw = back!.yaw + Math.PI / 2 }
+      this.first = true; this.from = back; e.through(true)
+    } else if (this.from && !stay) { const b = this.from; this.heroMode(false); this.eye.go(b.x, b.y, true, b.dist); this.eye.face(b.yaw) } else { this.first = false; this.from = null; this.eye.through(false) }
+  }
   heroMode(on: boolean) {
+    if (on) this.wish = this.sel.find((u) => u.r.hero)?.id ?? 0
     const k = this.lead
     if (on && !k) { this.note(this.king ? 'Another player leads him' : 'King David has fallen: he will rise again', 30, true); return }
-    this.hero = on; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''
+    this.hero = on; this.first = false; this.from = null; this.led = on && k ? k.id : 0; this.placing = null; this.mode = null; this.keys.clear(); this.sent = ''
     if (on && k) { this.eye.enter(true, k.yaw); this.steerHero(k); this.lock() } else {
       if (k?.ctrl) this.do({ c: 'free', u: [k.id] })
+      this.wish = 0
       this.eye.enter(false); this.eye.go(this.eye.x, this.eye.y, true, 52); if (document.pointerLockElement) document.exitPointerLock()
     }
   }
@@ -355,10 +377,12 @@ export class Game {
     if (c === 'charge') { const a = this.eye.hyaw, g = this.eye.pick(0, 0), d = Math.max(14, g ? Math.min(60, Math.hypot(g.x - k.x, g.y - k.y)) : 40); this.do({ c: 'move', u: ids(us), x: r2(k.x + Math.cos(a) * d), y: r2(k.y + Math.sin(a) * d), a: 1 }); this.note('Charge!', 16) }
     if (c === 'hold') { this.do({ c: 'stop', u: ids(us) }); this.do({ c: 'stance', u: ids(us), s: 'defensive' }); this.note('Hold here', 14) }
   }
+  /** metres to the ground under the crosshair, for an arrow at nobody */
+  private aimed(k: Unit) { const g = this.eye.pick(0, 0); return g ? Math.round(Math.min(99, Math.hypot(g.x - k.x, g.y - k.y))) : 99 }
   /** what the keys ask of the hero, told only when it changes */
   private steerHero(k: Unit) {
     const q = this.keys, f = +q.has('KeyW') + +q.has('ArrowUp') - +q.has('KeyS') - +q.has('ArrowDown'), r = +q.has('KeyD') + +q.has('ArrowRight') - +q.has('KeyA') - +q.has('ArrowLeft'), a = Math.round(this.eye.hyaw * 50) / 50, c = Math.cos(a), s = Math.sin(a)
-    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: q.has('ShiftLeft') || q.has('ShiftRight') ? 1 : 0, h: q.has('hit') ? 1 : 0, a }, t = JSON.stringify(m)
+    const m: Cmd = { c: 'hero', id: k.id, x: r2(f * c + r * s), y: r2(f * s - r * c), r: q.has('ShiftLeft') || q.has('ShiftRight') ? 1 : 0, h: q.has('hit') ? 1 : 0, a, ...(k.r.ranged && q.has('hit') ? { d: this.aimed(k) } : {}) }, t = JSON.stringify(m)
     if (t !== this.sent) { this.sent = t; this.do(m) }
   }
 
@@ -376,7 +400,7 @@ export class Game {
     const w = this.world
     if (!this.paused) {
       const link = this.link, late = link.behind, now = performance.now()
-      if (this.hero) { const k = this.lead; if (!k) this.heroMode(false); else if (w.tick !== this.told) { this.told = w.tick; this.steerHero(k) } }
+      if (this.hero) { const k = this.lead; if (!k || (this.first && k.id !== this.led)) this.heroMode(false); else if (w.tick !== this.told) { this.told = w.tick; this.steerHero(k) } }
       // (a player who fell behind, or came back, runs the missed steps as fast as his machine can)
       if (late > 25) { while (link.behind > 2 && performance.now() - now < 40) this.step(link.next()!, false); w.events.length = 0; this.view.changed(w) }
       this.acc = Math.min(this.acc + dt * this.speed * (late > 2 ? 1 + Math.min(1, (late - 2) * 0.12) : 1), 0.3)
@@ -388,8 +412,10 @@ export class Game {
     if (this.bld?.dead) this.bld = null
     if (this.mineAt >= 0) { const b = w.buildings.find((q) => q.mine === this.mineAt); if (b) { this.mineAt = -1; if (b.team === this.team) this.bld = b } }
     const k = this.acc / DT, king = this.hero ? this.lead : null
-    this.eye.blocked = king ? this.view.scenery.cameraObstacles(w, king.x, king.y) : undefined
-    this.eye.update(dt, innerWidth / innerHeight, king ? { x: king.px + (king.x - king.px) * k, y: king.py + (king.y - king.py) * k, z: king.pz + (king.z - king.pz) * k + king.jump * 0.7 } : null)
+    this.eye.lens = this.set.lens === 'medium' ? 56 : 70; this.eye.running = !!king && king.jump <= 0 && Math.hypot(king.vx, king.vy) > (king.r.walk + king.r.run) / 2
+    this.eye.blocked = king && !this.first ? this.view.scenery.cameraObstacles(w, king.x, king.y) : undefined
+    this.eye.update(dt, innerWidth / innerHeight, king ? { x: king.px + (king.x - king.px) * k, y: king.py + (king.y - king.py) * k, z: king.pz + (king.z - king.pz) * k, jump: king.jump } : null)
+    this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
     const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw
     if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverMine = this.hover ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
@@ -417,7 +443,7 @@ export class Game {
     let changed = false
     for (const e of w.events) {
       switch (e.e) {
-        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman') fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
+        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman' && !(this.first && u.id === this.led)) fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, u.kind === 'king') } } break
         case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.6); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
         case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
         case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break

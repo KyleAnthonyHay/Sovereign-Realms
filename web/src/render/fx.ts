@@ -51,6 +51,7 @@ export class Fx {
   private geoAt: [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute]
   private lightAt: [THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute]
   private shots: Batches
+  private _from = new THREE.Vector3()
   private hadShots = false
   private ruins: { b: Building; t: number; height: number }[] = []
   private models: Models
@@ -107,7 +108,9 @@ export class Fx {
   smoke(x: number, y: number, z: number) { this.p(x, y, z, { vy: 0.9, vx: 0.35, s: 0.5, ds: 0.9, c: [0.62, 0.62, 0.65], k: 1, T: 3.4, a: 0.2, dr: this.r(0.3) }) }
   petal(x: number, y: number, z: number) { this.p(x, y, z, { vx: 0.6 + this.r(0.5), vy: -0.55, vz: this.r(0.5), s: 0.1, c: [1, 0.66, 0.78], k: 0, T: 6, dr: this.r(3) }) }
 
-  update(world: World, k: number, dt: number) {
+  private mine = new Map<number, THREE.Vector3>()
+  /** `bow`: through whose eyes this is, and where his bow is: his arrows are seen to leave it */
+  update(world: World, k: number, dt: number, bow: { id: number; at: THREE.Vector3 } | null = null) {
     if (this.ps.length || this.geoMesh.visible || this.lightMesh.visible) {
       let put0 = 0, put1 = 0
       const p0 = this.geoAt[0].array as Float32Array, q0 = this.geoAt[1].array as Float32Array, c0 = this.geoAt[2].array as Float32Array
@@ -142,9 +145,12 @@ export class Fx {
         const drop = ruin.height * ruin.t * ruin.t
         this.shots.get(b.model, this.models.level(b.model, 130)).add(b.x, b.z - drop, -b.y, b.yaw, 1, b.team === ME.team ? 0 : 1, 1, 0)
       }
+      if (this.mine.size) for (const id of this.mine.keys()) if (!world.shots.some((s) => s.id === id)) this.mine.delete(id)
       for (const s of world.shots) {
         const t = Math.min(1, (s.t - (1 - k) * 0.05) / s.T); if (t < 0) continue
-        const x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
+        let x = s.x0 + (s.x1 - s.x0) * t, y = s.y0 + (s.y1 - s.y0) * t, z = s.z0 + (s.z1 - s.z0) * t + 4 * s.arc * t * (1 - t)
+        if (bow && s.from === bow.id && !this.mine.has(s.id) && s.t < 0.11) this.mine.set(s.id, bow.at.clone().sub(this._from.set(x, z, -y)))
+        const off = this.mine.get(s.id); if (off) { const f = 1 - t; x += off.x * f; z += off.y * f; y -= off.z * f }
         if (!world.sight[ME.team][world.seeCell(x, y)]) continue
         const yaw = Math.atan2(s.x1 - s.x0, -(s.y1 - s.y0))
         if (s.kind === 'arrow') {

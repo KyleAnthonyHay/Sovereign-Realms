@@ -4,8 +4,9 @@ import * as THREE from 'three'
 import type { Assets } from '../core/assets.ts'
 import type { Eye } from '../input/camera.ts'
 import { BUILDINGS } from '../core/rules.ts'
-import type { World } from '../sim/world.ts'
+import type { Unit, World } from '../sim/world.ts'
 import { Fx } from './fx.ts'
+import { Hand } from './hand.ts'
 import { Batches, type Models } from './models.ts'
 import { Marks } from './marks.ts'
 import { Rocks } from './rocks.ts'
@@ -41,6 +42,9 @@ export class View {
   private fixed: Batches
   readonly water: Water
   readonly fx: Fx
+  readonly hand: Hand
+  /** the hero whose eyes these are */
+  self: Unit | null = null
   quality: Quality
   adaptive = true
   resScale = 1
@@ -89,7 +93,7 @@ export class View {
     this.fixed.done()
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving)
-    this.fx = new Fx(a.models, this.scene)
+    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models)
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
@@ -212,9 +216,11 @@ export class View {
     this.shadows.aimMoving(eye.focus, eye.span)
     // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.
     const troopDetail = this.quality === 'high' ? q.detail * Math.max(1, projScale) : (this.quality === 'medium' ? 0.68 : 0.44) * projScale
+    const me = eye.seeing ? this.self : null, held = this.hand.update(me, eye, dt, k, world.time)
+    this.troops.clear = me ? { x: cam.position.x, y: -cam.position.z, r: 1.2 } : null
     this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
     this.life(world, eye, dt)
-    this.fx.update(world, k, dt)
+    this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null)
     const low = this.quality === 'low', coarse = this.quality !== 'high'
     this.shadows.render(
       gl,
@@ -229,6 +235,7 @@ export class View {
       low ? 2 : 1,
     )
     gl.render(this.scene, cam)
+    if (held) { gl.autoClear = false; gl.clearDepth(); gl.render(this.hand.scene, this.hand.cam); gl.autoClear = true }
   }
 
   /** fires on hurt buildings, smoke from chimneys, mist at the falls */
@@ -261,7 +268,8 @@ export class View {
         }
       })
     }
-    const p1 = new Map<THREE.Object3D, boolean>(), p2 = new Map<THREE.Object3D, boolean>(), p3 = new Map<THREE.Object3D, boolean>()
+    const p0 = new Map<THREE.Object3D, boolean>(), p1 = new Map<THREE.Object3D, boolean>(), p2 = new Map<THREE.Object3D, boolean>(), p3 = new Map<THREE.Object3D, boolean>()
+    toggle(this.hand.scene, true, p0); this.gl.compile(this.hand.scene, this.hand.cam); toggle(this.hand.scene, false, p0)
     toggle(this.scene, true, p1); this.gl.compile(this.scene, cam); toggle(this.scene, false, p1)
     toggle(this.shadows.still, true, p2); this.gl.compile(this.shadows.still, this.shadows.a.cam); toggle(this.shadows.still, false, p2)
     toggle(this.shadows.moving, true, p3); this.gl.compile(this.shadows.moving, this.shadows.b.cam); toggle(this.shadows.moving, false, p3)
