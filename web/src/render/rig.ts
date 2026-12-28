@@ -1,14 +1,15 @@
 // The troops' movements: poses worked out for every bone, written into one picture per kind, read back by the vertex shader.
 import * as THREE from 'three'
 import type { Model } from './models.ts'
+import { towerRows } from './towerengine.ts'
 
 export const FRAMES = 24
 export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray'] as const
 export type Clip = (typeof CLIPS)[number]
 type E = [number, number, number]
 /** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '>' = moved by so much
- *  (metres, the model's axes); '-' = not there */
-type Pose = Record<string, E | '-' | undefined> & { root?: E; rootAt?: E }
+ *  (metres, the model's axes); '*' = stretched by so much along its own axes; '-' = not there */
+export type Pose = Record<string, E | '-' | undefined> & { root?: E; rootAt?: E }
 
 const S = Math.sin, C = Math.cos, TAU = Math.PI * 2
 const ease = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t) }
@@ -150,16 +151,13 @@ function drawRows(bones: { name: string; pivot: number[] }[], carry: (n: string)
 }
 
 export function bakeRig(name: string, model: Model) {
-  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, draws = sheathes(name) ? DRAWS : 0, Hh = FRAMES * CLIPS.length * sets + draws, data = new Float32Array(W * Hh * 4)
+  const bones = model.bones!.map((b) => ({ ...b })), nb = bones.length, W = nb * 3, sets = carries(name) ? 2 : 1, draws = sheathes(name) ? DRAWS : 0, rows = name === 'U_CatTower' ? towerRows() : null, Hh = rows ? rows.length : FRAMES * CLIPS.length * sets + draws, data = new Float32Array(W * Hh * 4)
   const id = (n: string) => bones.findIndex((b) => b.name === n)
   if (id('Sword') >= 0 && id('HandR') >= 0) bones[id('Sword')].parent = id('HandR')
   const M = bones.map(() => new THREE.Matrix4()), R = bones.map(() => new THREE.Quaternion()), T = new THREE.Matrix4(), Q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3()
-  for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
-    const ci = c0 + set * CLIPS.length
-    for (let f = 0; f < FRAMES; f++) {
-      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work')
-      const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
-      if (set && clip !== 'dead') Object.assign(ps, TORCH)
+  // one row of the picture: every bone's place in the pose `ps`
+  const row = (ps: Pose, at: number, first: boolean) => {
+    {
       const root = new THREE.Matrix4(), rq = new THREE.Quaternion()
       if (ps.root) { rq.setFromEuler(e.set(...ps.root)); root.makeRotationFromQuaternion(rq) }
       if (ps.rootAt) root.setPosition(...ps.rootAt)
@@ -175,13 +173,24 @@ export function bakeRig(name: string, model: Model) {
         if (off && off !== '-') { v.x += off[0]; v.y += off[1]; v.z += off[2] }
         if (held && held !== '-') Q.setFromEuler(e.set(...held)); else { Q.copy(pr); if (own && own !== '-') Q.multiply(new THREE.Quaternion().setFromEuler(e.set(...own))) }
         R[b].copy(Q); T.makeRotationFromQuaternion(Q); T.setPosition(v); M[b].copy(T)
+        const big = ps[k.name + '*']; if (big && big !== '-') M[b].scale(new THREE.Vector3(...big))
       }
       for (let b = 0; b < nb; b++) solve(b)
-      if (draws && !set && clip === 'idle' && !f) drawRows(bones, (n) => M[id(n)], (i, n, mat) => { const m = mat.elements, o = ((Hh - draws + i) * W + id(n) * 3) * 4; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[o + r * 4 + c] = m[c * 4 + r] })
+      if (first) drawRows(bones, (n) => M[id(n)], (i, n, mat) => { const m = mat.elements, o = ((Hh - draws + i) * W + id(n) * 3) * 4; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) data[o + r * 4 + c] = m[c * 4 + r] })
       for (let b = 0; b < nb; b++) {
-        const m = M[b].elements, o = ((ci * FRAMES + f) * W + b * 3) * 4, hide = ps[bones[b].name] === '-' ? 0 : 1
+        const m = M[b].elements, o = (at * W + b * 3) * 4, hide = ps[bones[b].name] === '-' ? 0 : 1
         for (let r = 0; r < 3; r++) { data[o + r * 4] = m[r] * hide; data[o + r * 4 + 1] = m[4 + r] * hide; data[o + r * 4 + 2] = m[8 + r] * hide; data[o + r * 4 + 3] = m[12 + r] }
       }
+    }
+  }
+  if (rows) rows.forEach((ps, i) => row(ps, i, false))
+  else for (let set = 0; set < sets; set++) CLIPS.forEach((clip, c0) => {
+    const ci = c0 + set * CLIPS.length
+    for (let f = 0; f < FRAMES; f++) {
+      const once = clip === 'attack' || clip === 'dead' || (name === 'U_Catapult' && clip === 'work')
+      const t = f / (once ? FRAMES - 1 : FRAMES), ps = name === 'U_Catapult' ? engine(clip, t) : pose(name, clip, t)
+      if (set && clip !== 'dead') Object.assign(ps, TORCH)
+      row(ps, ci * FRAMES + f, draws > 0 && !set && clip === 'idle' && !f)
     }
   })
   const tex = new THREE.DataTexture(data, W, Hh, THREE.RGBAFormat, THREE.FloatType)

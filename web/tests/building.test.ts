@@ -169,3 +169,16 @@ test('where a building fell nobody walks until the fall is over: 3.6 s for one t
   // a mine does not fall: it stands, nobody's
   assert.equal(g.w.falls.length, 0)
 })
+
+test('the Catapult Tower winds its arm down for 1.5 s before each throw: a shot every 8 s, and aiming it anew does not hurry the reload', () => {
+  const g = start(); g.c.level = 4; g.w.realms[0].castleLevel = 4; const b = raise(g, 'cattower'), w = g.w
+  let n = 0; const run = (s: number) => { for (let t = 0; t < s - 1e-6; t += 0.05) { const c = b.cool; g.run(0.05); if (b.cool > c + 1) n++ } }
+  const at = { x: b.x + Math.cos(b.face) * 30, y: b.y + Math.sin(b.face) * 30, on: 0 }
+  w.aimBuilding(b, at); assert.ok(b.aim, 'in its band')
+  run(1.3); assert.equal(n, 0, 'still winding'); assert.ok(b.wind > 1)
+  run(0.4); assert.equal(n, 1, 'thrown'); assert.equal(b.wind, 0); assert.ok(b.cool > 6 && b.cool <= 6.5)
+  w.aimBuilding(b, { ...at }); assert.ok(b.cool > 6, 'the order does not reload it')
+  run(7.5); assert.equal(n, 1); run(0.6); assert.equal(n, 2, 'eight seconds on')
+  // the mark taken away while it winds: the arm is let up again
+  run(7); assert.ok(b.wind > 0); w.aimBuilding(b, null); run(0.1); assert.equal(b.wind, 0); assert.equal(n, 2)
+})

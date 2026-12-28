@@ -73,6 +73,8 @@ export interface Building {
   raised: boolean; auto: UnitKind | null; yard: number[]; out: number; mending: boolean; alertAt: number
   /** the way a Catapult Tower's engine faces; the cells of its plot one can walk on (a yard, the Temple's halls) */
   face: number; inner: Set<number>
+  /** the Catapult Tower: seconds into winding its arm down for the next throw */
+  wind: number
 }
 export interface Shot { id: number; kind: 'arrow' | 'stone' | 'ball'; team: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; T: number; arc: number; target: number; building: boolean; dmg: number; vsB: number; from: number; corner?: number; free?: boolean }
 export interface Realm {
@@ -82,7 +84,7 @@ export interface Realm {
   dealt: number
 }
 export type Event =
-  | { e: 'hit' | 'swing' | 'bow' | 'death' | 'arrowHit' | 'arrowWood' | 'boom' | 'catapult' | 'collapse' | 'hammer' | 'step' | 'hitBuilding'; x: number; y: number; z: number; team?: number; id?: number; kind?: string }
+  | { e: 'hit' | 'swing' | 'bow' | 'death' | 'arrowHit' | 'arrowWood' | 'boom' | 'catapult' | 'winding' | 'collapse' | 'hammer' | 'step' | 'hitBuilding'; x: number; y: number; z: number; team?: number; id?: number; kind?: string }
   | { e: 'pay'; team: number; gold: number; food: number; x: number; y: number; z: number }
   | { e: 'built' | 'levelled' | 'placed' | 'removed' | 'lostBuilding' | 'turned'; team: number; b: Building }
   | { e: 'trained'; team: number; kind: UnitKind; u: Unit } | { e: 'attacked'; team: number; x: number; y: number; what: string; b?: number }
@@ -334,7 +336,7 @@ export class World {
       id, team, kind, model: model ?? this.look1(kind, team), x, y, z: 0, yaw, level: 1,
       hp: 0, built: done ? 1 : 0, done, up: 0, queue: [], train: 0, rally: null, pay: this.rnd() * RULES.payout, cool: 0, target: 0, hurtAt: -99, repair: false, cells: [], mine: -1,
       known: [team === 0, team === 1], workers: 0, hx: x, hy: y, cx: x, cy: y, dead: false, name: r.name, aim: null, corners: [], guards: [], restock: RULES.restock, manned: 0, feed: 0,
-      raised: true, auto: null, yard: [], out: 0, mending: false, alertAt: -99, face: yaw - Math.PI / 2, inner: new Set(),
+      raised: true, auto: null, yard: [], out: 0, mending: false, alertAt: -99, face: yaw - Math.PI / 2, inner: new Set(), wind: 0,
     }
     b.hp = b.kind === 'castle' || done ? r.levels[0].hp : r.levels[0].hp * RULES.siteHealth
     this.lay(b)
@@ -576,7 +578,7 @@ export class World {
     const foe = this.mark(at.on)
     if (!foe || foe.team === b.team) at.on = 0; else { at.x = 'cx' in foe ? foe.cx : foe.x; at.y = 'cy' in foe ? foe.cy : foe.y }
     if (!this.inAim(b, at.x, at.y)) return say(b.kind === 'cattower' ? `Out of the ${b.name}'s reach (${RULES.catMin} to ${Math.round(this.level(b).range!)} m)` : `Out of the ${b.name}'s reach (${Math.round(this.level(b).range!)} m)`)
-    b.aim = at; b.cool = Math.min(b.cool, 0.3)
+    b.aim = at; if (b.kind !== 'cattower') b.cool = Math.min(b.cool, 0.3)      // (a volley soon: the order is heard; the engine's reload is its own)
   }
   private shootFrom(b: Building, L: Level) {
     b.cool -= DT
