@@ -48,7 +48,7 @@ export class Solo implements Link {
 export interface Lobby { code: string; players: Player[]; difficulty: Difficulty; map: string; started: boolean; you: number; mode?: Mode; fog?: boolean }
 type FromRoom =
   | { t: 'lobby'; lobby: Lobby; key: string } | { t: 'start'; setup: Setup; log?: [number, Given][]; turn?: number } | { t: 'turn'; n: number; g?: Given }
-  | { t: 'pause'; on: boolean; by: string } | { t: 'left' | 'back'; name: string; id: number } | { t: 'apart' } | { t: 'no'; why: string } | { t: 'pong'; at: number }
+  | { t: 'pause'; on: boolean; by: string } | { t: 'left' | 'back'; name: string; id: number } | { t: 'apart' } | { t: 'no'; why: string } | { t: 'pong'; at: number } | { t: 'song'; n: number; ago: number }
 
 /** a room on the server: orders go up, turns come down */
 export class Room implements Link {
@@ -68,6 +68,8 @@ export class Room implements Link {
   onNote: (text: string, bad: boolean) => void = () => {}
   onPause: (on: boolean, by: string) => void = () => {}
   onGone: (why: string) => void = () => {}
+  /** the room's song (all in it hear the same soundtrack) and how long ago it began, ms */
+  onSong: (song: number, ago: number) => void = () => {}
   private timer: ReturnType<typeof setInterval>
 
   constructor(url: string, hello: { t: 'make'; name: string } | { t: 'join'; name: string; code: string } | { t: 'again'; code: string; key: string }) {
@@ -102,6 +104,7 @@ export class Room implements Link {
       case 'apart': this.onNote('The players\' battles no longer agree', true); break
       case 'no': this.closed = true; clearInterval(this.timer); this.ws.close(); this.onGone(m.why); break
       case 'pong': this.ping = performance.now() - m.at; break
+      case 'song': if (Number.isInteger(m.n) && m.n >= 0 && m.ago >= 0) this.onSong(m.n, m.ago); break
     }
   }
   tell(m: object) { if (this.ws.readyState === 1) this.ws.send(JSON.stringify(m)) }

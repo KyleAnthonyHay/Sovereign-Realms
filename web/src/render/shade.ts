@@ -44,11 +44,18 @@ export const G = {
   uTexelB: { value: new THREE.Vector2(1 / 1024, 0.05) },
   uFocus: { value: new THREE.Vector4(0, 0, 0, 100) },
   uSoft: { value: 1 },
+  // (where fire has blackened a wall: place and reach; src/render/life.ts)
+  uScorch: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+  uScorchN: { value: 0 },
+  // (how much further the haze begins from high up; the clouds' shadows on the ground; where the fog of war's mist ends on the peaks: src/render/view.ts)
+  uHazeK: { value: 1 },
+  uCloudK: { value: 0.2 },
+  uFogTop: { value: 1e4 },
 }
 
 export const HEAD = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2DShadow;
-uniform float uTime, uHazeFar, uFar, uExposure, uHalf, uSightOn, uSoft;
+uniform float uTime, uHazeFar, uFar, uExposure, uHalf, uSightOn, uSoft, uHazeK, uCloudK, uFogTop;
 uniform vec3 uSun, uSunCol, uSky, uGround, uHaze, uSunAt, uZenith, uCloud, uVeil, uRimA, uRimB;
 uniform float uDark, uLampK; uniform vec4 uLampAt;
 uniform vec4 uFocus, uCut;
@@ -104,7 +111,9 @@ vec3 lightOn(vec3 n, vec3 p, float ao){
   float ndl = dot(n, uSun), s = lit(p, n, ndl);
   vec3 amb = mix(uGround, uSky, .5 + .5 * n.y) * ao;
   float back = .16 * max(0., -ndl);
-  return uSunCol * (max(ndl, 0.) * s) + amb * (1.02 + back) + lamps(n, p);
+  // faint shadows of the clouds drift over the land by day
+  float cs = 1. - uCloudK * (1. - uDark) * smoothstep(.5, .7, texture2D(uNoise, p.xz * .004 + uTime * vec2(.012, .005)).r);
+  return uSunCol * (max(ndl, 0.) * s * cs) + amb * (1.02 + back) + lamps(n, p);
 }
 vec3 film(vec3 c){
   c *= uExposure;
@@ -116,7 +125,8 @@ vec3 film(vec3 c){
   c = clamp(c, 0., 1.);
   return mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
 }
-// where the realm has eyes: as it is; where it had: greyer, dimmer; where it never was: under cloud
+// where the realm has eyes: as it is; where it had: greyer, under a thin mist; where it never was: dark and grey under a bank of
+// mist 17.5 m deep, thick along a low look and thin from above (the original's VLFog.cpp)
 vec3 seen(vec3 c, vec3 p){
   if (uSightOn < .5) return c;
   vec2 uv = vec2(p.x + uHalf, uHalf - p.z) / (2. * uHalf);
@@ -124,17 +134,18 @@ vec3 seen(vec3 c, vec3 p){
   vec2 q = p.xz * .0042 + vec2(p.y * .002, 0.);
   float n = texture2D(uNoise, q + uTime * vec2(.0011, .0006)).r * .62 + texture2D(uNoise, q * 3.1 - uTime * vec2(.0019, -.0012)).g * .38;
   float known = smoothstep(.22, .72, s.g + (n - .5) * .34), now = smoothstep(.2, .8, s.r);
+  if (known > .998 && now > .998) return c;
   float l = dot(c, vec3(.3, .59, .11));
-  vec3 dim = mix(vec3(l), c, .55) * vec3(.56, .6, .68);
-  c = mix(dim, c, now);
-  float thick = smoothstep(.3, .72, n);
-  vec3 cloud = mix(vec3(.17, .2, .26), vec3(.62, .67, .74), thick) * uVeil;
-  vec3 under = mix(vec3(l) * vec3(.42, .47, .55) + .03 * uVeil, cloud, .46 + .42 * thick);
-  return mix(under, c, known);
+  vec3 dim = mix(vec3(l), c, .55) * vec3(.62, .66, .74), dark = mix(c, vec3(l), .6) * vec3(.54, .58, .66);
+  vec3 g = mix(dark, mix(dim, c, now), known);
+  vec3 v = cameraPosition - p; float far = length(v), sl = max(v.y / far, .02), path = min(17.5 / sl, far);
+  float dens = mix(.16, .035, known) * (1. - now * known) * mix(1., .12, smoothstep(.105, .545, sl)) * (1. - smoothstep(uFogTop, uFogTop + 8., p.y));
+  float thick = smoothstep(.3, .72, n), m = 1. - exp(-dens * path * (.55 + .9 * thick));
+  return mix(g, mix(vec3(.5, .54, .61), vec3(.72, .74, .78), thick) * uVeil, m);
 }
 vec4 finish(vec3 c, vec3 p){
   c = seen(c, p);
-  float d = distance(p, cameraPosition), h = 1. - exp(-pow(d / (uHazeFar * uFar), 2.));
+  float d = distance(p, cameraPosition), h = 1. - exp(-pow(d / (uHazeFar * uFar * uHazeK), 2.));
   c = mix(c, uHaze, h * .85);
   // by moonlight the eye sees little colour, and what it sees is blue; what fire lights keeps its own
   float dim = dot(c, vec3(.25, .6, .15)); c = mix(c, dim * vec3(.66, .95, 1.5), uDark * .42 * (1. - smoothstep(.16, .6, max(c.r, dim))));

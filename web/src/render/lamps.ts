@@ -93,12 +93,17 @@ export class Lamps {
     this.lanterns = new Many(boxes([[0, -0.1, 0, 0.09, 0.11, 0.09, 1, 0.6, 0.2], [0, -0.03, 0, 0.13, 0.03, 0.13, 0.07, 0.06, 0.055], [0, -0.17, 0, 0.13, 0.03, 0.13, 0.07, 0.06, 0.055], [0.055, -0.1, 0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [-0.055, -0.1, 0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [0.055, -0.1, -0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [-0.055, -0.1, -0.055, 0.018, 0.13, 0.018, 0.07, 0.06, 0.055], [0, 0.01, 0, 0.02, 0.06, 0.02, 0.07, 0.06, 0.055]]), stick, MAX); scene.add(this.lanterns.mesh)
     G.uLamps.value = this.rt.texture
   }
-  begin(dt: number) { this.time += dt; this.pools.n = this.flames.n = this.torches.n = this.lanterns.n = 0 }
+  private crowd: number[] = []
+  private cells = new Map<number, number>()
+  begin(dt: number) { this.time += dt; this.crowd.length = 0; this.pools.n = this.flames.n = this.torches.n = this.lanterns.n = 0 }
   /** a light on the field (three's axes): how strong (a torch is 1), how far, and which one it is, for its flicker */
-  light(x: number, y: number, z: number, power: number, reach: number, seed: number) {
+  light(x: number, y: number, z: number, power: number, reach: number, seed: number, crowd = false) {
     const f = flicker(this.time, seed)
+    if (crowd && this.pools.n < MAX) this.crowd.push(this.pools.n)
     this.pools.add(x + 0.05 * f, y, z - 0.04 * f, reach, power * (1 + 0.42 * f), 0, 0, 0)
   }
+  /** a fire standing free: its foot at y, about `size` high */
+  flame(x: number, y: number, z: number, size: number, seed: number) { this.flames.add(x, y + 0.14 * size, z, size, 0.07 * Math.sin(this.time * 2.3 + seed * 40), 0.07 * Math.cos(this.time * 1.9 + seed * 23), 0, seed) }
   glow(x: number, y: number, z: number, size: number, k: number) { this.flames.add(x, y, z, size, 0, 0, 1, k) }
   /** a torch by its grip: `up` 0 at the belt .. 1 held up, `burn` 0 .. 1; the flame leans (lx, lz) */
   torch(x: number, y: number, z: number, yaw: number, up: number, burn: number, lx: number, lz: number, seed: number) {
@@ -107,16 +112,22 @@ export class Lamps {
     if (burn <= 0.02) return
     const h = 0.56 * s, X = x + Math.sin(yaw) * Math.sin(tilt) * h, Y = y + Math.cos(tilt) * h, Z = z + Math.cos(yaw) * Math.sin(tilt) * h
     this.flames.add(X, Y, Z, 0.5 * burn, lx + 0.09 * Math.sin(this.time * 2.3 + seed * 40), lz + 0.09 * Math.cos(this.time * 1.9 + seed * 23), 0, seed)
-    this.glow(X, Y + 0.12, Z, 0.95, 0.34 * burn); this.light(X, Y + 0.15, Z, burn, 11, seed)
+    this.glow(X, Y + 0.12, Z, 0.95, 0.34 * burn); this.light(X, Y + 0.15, Z, burn, 11, seed, true)
   }
   /** an open fire: a few flames standing in one another, and their glow */
   fire(x: number, y: number, z: number, size: number, seed: number) { for (let i = 0; i < 3; i++) this.flames.add(x + (i - 1) * size * 0.22, y, z + (i & 1 ? 0.2 : -0.1) * size, size * (1 - 0.22 * (i & 1 ? 0 : 1)), 0.1 * Math.sin(this.time * 2.1 + seed * 40 + i), 0.1 * Math.cos(this.time * 1.7 + seed * 23 + i), 0, seed + i * 0.27); this.glow(x, y + size * 0.4, z, size * 1.9, 0.3) }
   lantern(x: number, y: number, z: number, yaw: number, swing: number, burn: number, seed: number) {
     this.lanterns.add(x, y, z, 1, yaw, swing, burn, 0)
-    if (burn > 0.02) { this.glow(x, y - 0.1, z, 0.55, 0.3 * burn); this.light(x, y + 0.05, z, 0.34 * burn, 7.5, seed) }
+    if (burn > 0.02) { this.glow(x, y - 0.1, z, 0.55, 0.3 * burn); this.light(x, y + 0.05, z, 0.34 * burn, 7.5, seed, true) }
   }
   /** the picture of all of it, before the scene is drawn */
   render(gl: THREE.WebGLRenderer, focus: THREE.Vector3, span: number, dark: number) {
+    // a torch among n others within nine metres gives (1 + n)^-.5 of its light, so an army does not blaze (six-metre squares, three by three)
+    if (this.crowd.length > 1) {
+      const C = this.cells, a = this.pools.a, b = this.pools.b; C.clear()
+      for (const i of this.crowd) { const k = Math.floor(a[i * 4] / 6) * 4096 + Math.floor(a[i * 4 + 2] / 6); C.set(k, (C.get(k) ?? 0) + 1) }
+      for (const i of this.crowd) { const k = Math.floor(a[i * 4] / 6) * 4096 + Math.floor(a[i * 4 + 2] / 6); let n = -1; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) n += C.get(k + u * 4096 + v) ?? 0; if (n > 0) b[i * 4] /= Math.sqrt(1 + n * 0.78) }
+    }
     this.pools.done(); this.flames.done(); this.torches.done(); this.lanterns.done()
     const want = this.pools.n > 0
     G.uLampK.value = want ? 1 : 0

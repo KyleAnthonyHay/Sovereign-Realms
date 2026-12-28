@@ -1,0 +1,24 @@
+/* Settings: the sound rows and the music player beside them */
+.duo { display: flex; gap: 14px; align-items: stretch; max-height: 92vh; max-width: 96vw }
+.duo > .sheet { max-height: 92vh }
+.vrow { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 14px 0 6px; font-size: 13px; color: var(--soft) } .vrow b { color: var(--text); font-variant-numeric: tabular-nums } .vrow small { font-size: 11.5px; opacity: .8 }
+.mplay { width: 440px; padding: 20px 28px 16px; display: flex; flex-direction: column; min-height: 0 }
+.mplay h2 { text-align: center; font-size: 22px; letter-spacing: 5px; color: var(--gold); padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--edge2) }
+.mplay .st { display: flex; justify-content: space-between; font-size: 12px; color: var(--soft) } .mplay .st b { color: var(--gold); letter-spacing: 2px } .mplay .st b.off { color: var(--soft) }
+.mplay .ti { font-size: 22px; font-weight: 700; color: var(--gold); margin: 3px 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .mplay .ti.wait { color: var(--text) }
+.mplay .seek { position: relative; height: 22px; cursor: pointer } .mplay .seek.no { cursor: default }
+.mplay .seek i { position: absolute; left: 0; right: 0; top: 7px; height: 8px; border-radius: 4px; background: rgba(0, 0, 0, .55); overflow: hidden } .mplay .seek i u { display: block; height: 100%; background: var(--gold) }
+.mplay .seek s { position: absolute; top: 2px; width: 14px; height: 18px; border-radius: 5px; background: #1a2136; border: 1px solid var(--gold) } .mplay .seek.no s { display: none } .mplay .seek:hover s { border-color: #ffd67a }
+.mplay .tm { display: flex; justify-content: space-between; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0 12px } .mplay .tm span + span { color: var(--soft) }
+.mplay .ctl { display: flex; justify-content: center; gap: 12px } .mplay .ctl button { width: 64px; height: 48px; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: 7px; background: rgba(48, 49, 39, .55) } .mplay .ctl button.pp { width: 84px; border-color: var(--gold); color: var(--gold) }
+.mplay .ctl button:hover:not(:disabled) { border-color: var(--gold); background: var(--ink2); color: var(--gold) } .mplay .ctl button:disabled { opacity: .45; cursor: default } .mplay .ctl svg { width: 20px; height: 18px; fill: currentColor }
+.mplay .nx { text-align: center; color: var(--soft); margin: 12px 0 14px }
+.mplay h5 { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: 2px; color: var(--gold); margin-bottom: 6px } .mplay h5::after { content: ''; flex: 1; height: 1px; background: var(--edge2) }
+.mplay .list { overflow: auto; min-height: 68px; flex: 1; display: grid; gap: 4px; align-content: start; scrollbar-width: thin; scrollbar-color: var(--gold) transparent }
+.mplay .list button { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; height: 30px; padding: 0 10px 0 8px; border: 1px solid transparent; border-radius: 4px; font-size: 15px } .mplay .list button:nth-child(even) { background: rgba(255, 255, 255, .03) }
+.mplay .list button:hover:not(:disabled) { border-color: var(--edge); color: var(--gold) } .mplay .list button.on { background: rgba(240, 180, 64, .24); border-color: #f5c966; color: var(--gold); font-weight: 700 } .mplay .list button:disabled { cursor: default }
+.mplay .list small { font-weight: 700; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums } .mplay .list .on small { color: var(--gold) }
+.mplay .bars { display: flex; align-items: flex-end; gap: 2px; height: 14px } .mplay .bars i { width: 4px; background: var(--gold); animation: mbar .9s ease-in-out infinite alternate } .mplay .bars i:nth-child(2) { animation-duration: .62s; animation-delay: -.3s } .mplay .bars i:nth-child(3) { animation-duration: .75s; animation-delay: -.55s }
+@keyframes mbar { from { height: 6px } to { height: 14px } }
+.mplay .keys2 { display: flex; justify-content: center; gap: 16px; font-size: 12px; color: var(--soft); margin-top: 12px } .mplay .keys2 kbd { margin-right: 5px; color: var(--gold) }
+@media (max-width: 1080px) { .duo { flex-direction: column; overflow: auto } .mplay { width: auto } }

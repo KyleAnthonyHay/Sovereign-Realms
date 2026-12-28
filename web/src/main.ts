@@ -14,6 +14,7 @@ import { World } from './sim/world.ts'
 import { asset, clock, h } from './ui/dom.ts'
 import { Hud } from './ui/hud.ts'
 import { Loading } from './ui/loading.ts'
+import { soundSettings, stepMusic } from './ui/music.ts'
 
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
 const cv = $<HTMLCanvasElement>('#view'), over = $<HTMLCanvasElement>('#over'), ui = $('#ui'), loading = $('.load')
@@ -22,7 +23,7 @@ const run = new Loading()
 // (the test scripts of web/.tmp play at once: they find no run, and no waiting for Enter)
 const hasty = import.meta.env.DEV && navigator.webdriver && !new URLSearchParams(location.search).has('run')
 
-const DEFAULTS: Settings = { quality: 'high', master: 0.8, sfx: 0.9, ambience: 0.6, edge: true, scale: 1, bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
+const DEFAULTS: Settings = { quality: 'high', master: 1, sfx: 1, ambience: 1, music: 0.5, musicSelect: false, song: 0, edge: true, scale: 1, bars: false, night: true, lens: 'wide', angle: 2, look: 0.5, invert: 0 }
 let kept: Partial<Settings> = {}
 try { kept = JSON.parse(localStorage.getItem('sr-settings') ?? '{}') as Partial<Settings> } catch { /* a fresh start */ }
 const set: Settings = { ...DEFAULTS, ...kept }
@@ -43,7 +44,8 @@ function guessQuality(gl: THREE.WebGLRenderer): Quality {
 const INVERT = ['Off', 'Left / right', 'Up / down', 'Both'] as const
 const sound = new Sound()
 const save = () => { try { localStorage.setItem('sr-settings', JSON.stringify(set)) } catch { /* private window */ } apply() }
-const apply = () => { document.documentElement.style.setProperty('--u', String(set.scale)); sound.set({ master: set.master, sfx: set.sfx, ambience: set.ambience }) }
+const apply = () => { document.documentElement.style.setProperty('--u', String(set.scale)); sound.set({ master: set.master, sfx: set.sfx, ambience: set.ambience, music: set.music }) }
+sound.music.select = !!set.musicSelect; sound.music.choice = set.song | 0
 apply()
 addEventListener('pointerdown', () => void sound.wake(), { capture: true }); addEventListener('keydown', () => void sound.wake(), { capture: true })
 
@@ -75,7 +77,7 @@ async function begin() {
   const veil = (kids: (Node | null)[], clear = false) => h('div.veil' + (clear ? '.clear' : ''), null, ...kids)
   const card = () => h('div.mapcard', null, h('img', { src: a.thumb, alt: '' }), h('div', null, h('h3', null, a.map.meta.name), h('p', null, 'A mountain island cut by one river. Two Temples stand on high terraces at its ends, and five free gold mines lie between them.')))
 
-  const title = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p', null, 'Raise a kingdom, lead an army, and take the island.'), h('div.menu', null, battles[0] ? big('Continue', () => resume(battles[0]), '.go') : null, big('Play', solo, battles[0] ? '' : '.go'), battles.length ? big('Saved battles', shelf) : null, big('Multiplayer', () => many()), big('Controls', () => keys(title)), big('Settings', () => options(title))))], true)) }
+  const title = () => { if (!room) sound.music.net(null); if (location.hash) history.replaceState(null, '', location.pathname + location.search); open(veil([h('div.title', null, h('img.t', { src: asset('title.webp'), alt: 'Sovereign Realms' }), h('p', null, 'Raise a kingdom, lead an army, and take the island.'), h('div.menu', null, battles[0] ? big('Continue', () => resume(battles[0]), '.go') : null, big('Play', solo, battles[0] ? '' : '.go'), battles.length ? big('Saved battles', shelf) : null, big('Multiplayer', () => many()), big('Controls', () => keys(title)), big('Settings', () => options(title))))], true)) }
   // ------------------------------------------------------------ kept battles
   let battles: Kept[] = []
   const QUICK = 'quick'
@@ -110,7 +112,7 @@ async function begin() {
   }
   const enter = (r: Room) => {
     room = r
-    r.onLobby = lobby; r.onStart = (s) => void launch(s, r)
+    r.onLobby = lobby; r.onStart = (s) => void launch(s, r); r.onSong = (song, ago) => sound.music.net({ song, ago })
     r.onGone = (why) => { room = null; if (game) { game.note(why, 31, true); game.paused = true; setTimeout(() => { quit(); many(why) }, 2500) } else many(why) }
     r.onNote = (t, bad) => game?.note(t, 26, bad)
     r.onPause = (on, by) => { if (!game) return; game.paused = on; if (on) pause(by); else open(null) }
@@ -145,9 +147,10 @@ async function begin() {
     return [h('div.lab', null, 'Dev Mode (F10)'), g.orders.host === g.link.me ? seg(ON, on, (v) => g.send1({ c: 'dev', k: v ? 'on' : 'off', u: [] })) : h('div.wide', { style: 'margin-top:0;opacity:.7' }, `${on ? 'On' : 'Off'}  (host only)`)]
   }
   const options = (back: () => void) => {
-    const slide = (k: 'master' | 'sfx' | 'ambience' | 'scale' | 'look', t: string, lo = 0, hi = 1) => { const n = h('span'), say = () => { n.textContent = `${Math.round(set[k] * 100)}%` }; say(); return [h('div.lab', { style: 'display:flex;justify-content:space-between' }, t, n), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; say(); if (k !== 'scale') save() }, onchange: save })] }
+    const snd = soundSettings(sound, set, save, () => sound.play('click', 0.4))
+    const slide = (k: 'scale' | 'look', t: string, lo = 0, hi = 1) => { const n = h('span'), say = () => { n.textContent = `${Math.round(set[k] * 100)}%` }; say(); return [h('div.lab', { style: 'display:flex;justify-content:space-between' }, t, n), h('input', { type: 'range', min: String(lo), max: String(hi), step: '0.05', value: String(set[k]), 'aria-label': t, oninput: (e: Event) => { set[k] = +(e.target as HTMLInputElement).value; say(); if (k !== 'scale') save() }, onchange: save })] }
     const yes = (k: 'edge' | 'bars' | 'night', t: string) => [h('div.lab', null, t), seg([[true, 'On'], [false, 'Off']] as const, set[k], (v) => { set[k] = v; save() })]
-    open(veil([h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...slide('master', 'Volume'), ...slide('sfx', 'Battle sounds'), ...slide('ambience', 'Nature'), ...slide('scale', 'Size of the panels', 0.7, 1.4), h('div.lab', null, 'Camera angle'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Look speed', 0.1, 2), h('div.lab', null, 'Invert look'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), ...yes('night', 'Day and night'), ...fogRow(), ...devRow(), h('div.foot', null, big('Done', back, '.go')))]))
+    open(veil([h('div.duo', null, h('div.sheet.panel', null, h('h2', null, 'Settings'), h('div.lab', null, 'Picture'), seg([['low', 'Light'], ['medium', 'Medium'], ['high', 'Full detail']] as const, set.quality, (v: Quality) => { set.quality = v; view.set(v); save() }), ...snd.rows, ...slide('scale', 'Size of the panels', 0.7, 1.4), h('div.lab', null, 'Camera angle'), seg(ANGLES.map((t, i) => [i as Angle, t] as const), set.angle, (v) => { set.angle = v; save() }), ...slide('look', 'Look speed', 0.1, 2), h('div.lab', null, 'Invert look'), seg(INVERT.map((t, i) => [i, t] as const), set.invert, (v) => { set.invert = v; save() }), h('div.lab', null, 'First-person view'), seg([['wide', 'Wide'], ['medium', 'Medium']] as const, set.lens, (v) => { set.lens = v; save() }), ...yes('edge', 'Move the view at the screen\'s edge'), ...yes('bars', 'Health bars on every hurt troop'), ...yes('night', 'Day and night'), ...fogRow(), ...devRow(), h('div.foot', null, big('Done', back, '.go'))), snd.panel)]))
   }
   const keys = (back: () => void) => {
     const L = (t: string, ...rows: [string, string][]) => [h('h4', null, t), ...rows.map(([k, v]) => h('div', null, v, h('kbd', null, k)))]
@@ -173,15 +176,16 @@ async function begin() {
       return
     }
     if (!game?.paused || !sheet || !redo) return
-    const more = set as Settings & { music?: number }, again = redo
+    const again = redo
     if (c === 'KeyV') set.angle = ((set.angle + 1) % 3) as Angle
     else if (c === 'KeyL') { const n = Math.round(set.look * 4) / 4 + 0.25; set.look = n > 1.501 ? 0.25 : n }
     else if (c === 'KeyI') set.invert = ((set.invert + 1) % 4) as typeof set.invert
-    else if (c === 'KeyU' && more.music !== undefined) { const n = Math.round(more.music * 4) / 4 + 0.25; more.music = n > 1.001 ? 0 : n }
+    else if (c === 'KeyU') set.music = stepMusic(set.music)
     else if (c === 'KeyX') { e.stopImmediatePropagation(); quits(); return } else return
     e.preventDefault(); e.stopImmediatePropagation(); sound.play('click', 0.5); save(); again()
   }
   addEventListener('keydown', menuKey, true)
+  const musicLine = () => `Music ${set.music <= 0 ? 'off' : Math.round(set.music * 100) + ' %'}   ·   U changes it`
   const pause = (by = '') => {
     const g = game
     if (!g) return
@@ -193,7 +197,7 @@ async function begin() {
     const keepIt = () => { const b = big('Save battle', () => { void put(`${Date.now()}`).then((ok) => { b.textContent = ok ? 'Saved' : 'Could not be saved' }) }); return b }
     void put(AUTO)
     const give = big(room ? 'Give up' : 'Leave (it is kept)', () => { if (!sure) { sure = true; give.textContent = 'Really? Click again'; return } if (room) { ask(false); g.do({ c: 'yield' }) } else void leave() })
-    open(veil([h('div.sheet.panel', { style: 'width:340px' }, h('h2', null, 'Paused'), by && room ? h('p.soft', { style: 'margin-bottom:12px' }, `by ${by}`) : null, h('div.menu', { style: 'width:100%' }, big('Resume', () => ask(false), '.go'), room || g.world.over >= 0 ? null : keepIt(), big('Controls', () => keys(again)), big('Settings', () => { const o = () => { options(again); redo = o }; o() }), give), h('p.soft', { style: 'margin-top:12px;font-size:12.5px;line-height:1.7' }, ...['V   Camera: ' + ANGLES[set.angle], `L   Look speed: ${Math.round(set.look * 100)}%`, 'I   Invert look: ' + INVERT[set.invert], 'X   ' + (room ? 'Give up' : 'Leave')].flatMap((t) => [t, h('br')])))]))
+    open(veil([h('div.sheet.panel', { style: 'width:340px' }, h('h2', null, 'Paused'), h('p.soft.mus', { style: 'margin:-8px 0 12px' }, musicLine()), by && room ? h('p.soft', { style: 'margin-bottom:12px' }, `by ${by}`) : null, h('div.menu', { style: 'width:100%' }, big('Resume', () => ask(false), '.go'), room || g.world.over >= 0 ? null : keepIt(), big('Controls', () => keys(again)), big('Settings', () => { const o = () => { options(again); redo = o }; o() }), give), h('p.soft', { style: 'margin-top:12px;font-size:12.5px;line-height:1.7' }, ...['V   Camera: ' + ANGLES[set.angle], `L   Look speed: ${Math.round(set.look * 100)}%`, 'I   Invert look: ' + INVERT[set.invert], 'X   ' + (room ? 'Give up' : 'Leave')].flatMap((t) => [t, h('br')])))]))
     redo = again; quits = () => give.click()
   }
   const ended = (won: boolean) => {
@@ -206,7 +210,7 @@ async function begin() {
   }
 
   // ------------------------------------------------------------ a battle
-  const quit = () => { void put(AUTO).then((ok) => { if (ok && !game && sheet?.querySelector('.title')) title() });  game?.unlisten(); hud?.root.remove(); game = null; hud = null; document.body.style.cursor = ''; for (const l of ['coast', 'river', 'march']) sound.level(l, 0); rest() }
+  const quit = () => { void put(AUTO).then((ok) => { if (ok && !game && sheet?.querySelector('.title')) title() });  game?.unlisten(); hud?.root.remove(); game = null; hud = null; document.body.style.cursor = ''; sound.hush(); rest() }
   /** the picture gets to the screen before the work begins */
   const breath = () => new Promise((r) => setTimeout(r, 60))
   /** all is ready: a battle alone stands still until Enter is pressed (nothing of this goes into its log) */
@@ -230,7 +234,7 @@ async function begin() {
   })
   cv.addEventListener('webglcontextrestored', () => { location.reload() })
 
-  addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); const g = game; if (!room) g.paused = true; keys(() => { if (!room) g.paused = false; open(null) }) } if (e.code === 'F6' && game) { e.preventDefault(); ui.style.visibility = ui.style.visibility ? '' : 'hidden' } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } if (e.code === 'Escape' && game?.paused && sheet && !room) { game.paused = false; open(null) } })
+  addEventListener('keydown', (e) => { if (e.code === 'F1' && game && !sheet) { e.preventDefault(); const g = game; if (!room) g.paused = true; keys(() => { if (!room) g.paused = false; open(null) }) } if (e.code === 'F6' && game) { e.preventDefault(); ui.style.visibility = ui.style.visibility ? '' : 'hidden' } if (e.code === 'KeyU' && game?.paused && sheet?.querySelector('.mus')) { set.music = stepMusic(set.music); save(); sheet.querySelector('.mus')!.textContent = musicLine() } if (e.code === 'F3' && hud) { e.preventDefault(); hud.showFps = !hud.showFps } if (e.code === 'Escape' && game?.paused && sheet && !room) { game.paused = false; open(null) } })
   let resizeTimer = 0
   addEventListener('resize', () => { view.resize(); clearTimeout(resizeTimer); resizeTimer = window.setTimeout(() => view.resize(), 120) })
   // (a battle alone is kept by itself: every minute, and when the page is left)

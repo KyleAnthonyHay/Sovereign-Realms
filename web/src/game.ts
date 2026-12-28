@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import type { Assets } from './core/assets.ts'
 import type { Sound } from './core/audio.ts'
+import { Soundscape } from './core/soundscape.ts'
 import { ME } from './core/me.ts'
 import { BUILDINGS, RULES, TROOPS, type BuildingKind, type Stance, type UnitKind } from './core/rules.ts'
 import type { ShipKind } from './core/ships.ts'
@@ -31,7 +32,7 @@ import { Sites, type Placing } from './sites.ts'
 import { DT, World, type Event, type Building, type Unit } from './sim/world.ts'
 
 export const GROUPS = ['', '#f0b440', '#4fd3e6', '#e268d8', '#ef7a3a', '#e9e6dc', '#9d86f2']
-export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number }
+export interface Settings { quality: 'low' | 'medium' | 'high'; master: number; sfx: number; ambience: number; music: number; musicSelect: boolean; song: number; edge: boolean; scale: number; bars: boolean; night: boolean; lens: 'wide' | 'medium'; angle: Angle; look: number; invert: number }
 type Mode = 'attack' | 'patrol' | 'guard' | 'unload' | 'retreat' | 'ground' | null
 /** how an order is given: after the last one, at the ground itself, at a walk */
 interface How { add?: boolean; spot?: boolean; walk?: boolean }
@@ -127,6 +128,8 @@ export class Game {
   private ended = false
   private lastAlert: { x: number; y: number } | null = null
   private marching = 0
+  private scape0: Soundscape | null = null
+  private get scape() { return (this.scape0 ??= new Soundscape(this.world.map)) }
   private legs = 0                          // points laid of the patrol under way
 
   /** a kept battle that is being run again: what to put back when it is there, and how far it is */
@@ -692,7 +695,7 @@ export class Game {
     this.eye.update(dt, innerWidth / innerHeight, king ? this.whose(king, k) : null)
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
-    const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw
+    const e = this.sound.ear; e.x = this.eye.focus.x; e.y = -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw; e.pull = this.hero ? 0 : Math.max(0, this.eye.dist - 62)
     if (this.view.frames % 6 === 0 && this.mouse.in && !this.hero && !this.box) { this.hover = this.under(this.mouse.x, this.mouse.y); this.hoverPort = this.hover ? null : this.portUnder(this.mouse.x, this.mouse.y); this.hoverMine = this.hover || this.hoverPort ? -1 : this.mineUnder(this.mouse.x, this.mouse.y) }
     if (this.hero) this.hover = this.hoverPort = null
     this.ground3d(dt)
@@ -737,33 +740,33 @@ export class Game {
     let changed = false
     for (const e of w.events) {
       switch (e.e) {
-        case 'swing': if (see(e.x, e.y)) { S.at('swing', e.x, e.y, 0.35); if (this.eye.span < 95) { const u = w.around(e.x, e.y, 0.4)[0]; if (u && u.kind !== 'spearman' && u.kind !== 'king' && !(this.first && u.id === this.led.id)) fx.swing(u.x, u.z + u.jump + 1.05, -u.y, u.yaw + Math.PI / 2, false) } } break
-        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, 0.6); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
-        case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.5); fx.chips(e.x, e.z, -e.y, 5, [0.55, 0.45, 0.33], 2.4, 0.1); fx.dust(e.x, e.z, -e.y, 1, 0.5) } break
-        case 'bow': if (see(e.x, e.y)) S.at('bow', e.x, e.y, 0.4); break
+        case 'swing': if (see(e.x, e.y)) { const u = w.around(e.x, e.y, 0.4)[0]; S.at('swing', e.x, e.y, u?.r.hero ? 0.3 : 0.195) } break
+        case 'hit': if (see(e.x, e.y)) { S.at('hit', e.x, e.y, this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3 ? 0.42 : 0.273); fx.chips(e.x, e.z, -e.y, 4, [0.62, 0.5, 0.38], 2.2, 0.07); fx.glow(e.x, e.z, -e.y, 0.7, [1, 0.86, 0.6], 0.09, 0.55); if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 3) this.eye.shake = Math.max(this.eye.shake, 0.35) } break
+        case 'hitBuilding': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.45); this.view.life.struck(w, e.x, e.y, e.z) } break
+        case 'bow': if (see(e.x, e.y)) { S.at('bow', e.x, e.y, 0.3); S.at('arrowFly', e.x, e.y, 0.1, 1.6) } break
         case 'arrowHit': if (see(e.x, e.y)) { S.at('arrowHit', e.x, e.y, 0.4); fx.chips(e.x, e.z, -e.y, 3, [0.6, 0.5, 0.4], 1.6, 0.06) } break
         case 'stuck': if (see(e.x, e.y)) fx.stick(e.x, e.y, e.z, e.yaw, e.pitch, e.team); break
         case 'splash': if (see(e.x, e.y)) { S.at('arrowGround', e.x, e.y, 0.3); fx.splash(e.x, e.z, -e.y, 0.5) } break
-        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at('arrowWood', e.x, e.y, 0.35); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
-        case 'catapult': S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5); break
-        case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, 0.95); S.at('catapult', e.x, e.y, 0.6); fx.boom(e.x, e.z, -e.y); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
-        case 'death': if (see(e.x, e.y)) { S.at('death', e.x, e.y, 0.55); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
-        case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 1); fx.collapse(e.x, e.z, -e.y, 7) } break
-        case 'hammer': S.at('hammer', e.x, e.y, 0.4); break
-        case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); break
+        case 'arrowWood': if (see(e.x, e.y)) { if (e.kind === 'hull') S.at('hitBuilding', e.x, e.y, 0.45); else S.at(e.kind === 'ground' ? 'arrowGround' : 'arrowWood', e.x, e.y, 0.26); fx.chips(e.x, e.z, -e.y, 2, [0.5, 0.4, 0.3], 1.4, 0.07) } break
+        case 'catapult': if (w.buildings.some((b) => b.x === e.x && b.y === e.y)) { S.at('catapult', e.x, e.y, 0.95, 1, 90); S.at('arrowFly', e.x, e.y, 0.6, 1, 70) } else { S.at('catapult', e.x, e.y, 0.75); S.at('arrowFly', e.x, e.y, 0.5, 1, 60) } break
+        case 'boom': if (see(e.x, e.y)) { S.at('hitBuilding', e.x, e.y, this.view.life.boom(w, e.x, e.y, e.z) ? 0.95 : 0.7, 1, 90); S.at('catapult', e.x, e.y, 0.6, 1, 60); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < this.eye.span * .52) this.eye.shake = Math.max(this.eye.shake, this.hero ? .76 : .3) } break
+        case 'death': if (see(e.x, e.y)) { if (e.kind === 'catapult') S.at('collapse', e.x, e.y, 0.8, 1, 80); else S.at('death', e.x, e.y, 0.5); fx.dust(e.x, e.z + 0.1, -e.y, 3, 0.6) } break
+        case 'collapse': if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.8); if (e.kind === 'corner') fx.collapse(e.x, e.z, -e.y, 3) } break
+        case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.6, 1, 50); else S.at(Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
+        case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); if (e.team === this.team) S.at(e.gold ? 'coin' : 'grain', e.x, e.y, 0.22); break
         case 'removedTree': changed = true; break
         case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('collapse', e.x, e.y, 0.22); break
         case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4); fx.collapse(e.x, e.z, -e.y, 2.2) } break
-        case 'turned': changed = true; if (e.b.kind === 'mine') this.view.scenery.turnMine(e.b); break
+        case 'turned': changed = true; this.view.life.turned(e.b.id); if (e.b.kind === 'mine') this.view.scenery.turnMine(e.b); break
         case 'barred': if (e.team === this.team && this.hero && e.id === this.led.id) this.temple.barred(); break
         case 'sky': this.view.shift = e.n[0]; this.view.hour = e.n[1] < 0 ? null : e.n[1]; this.view.rate = e.n[2]; break
-        case 'placed': changed = true; { const q = this.wanted; if (q && e.team === this.team && e.b.kind === q.kind && Math.hypot(e.b.x - q.x, e.b.y - q.y) < 0.6) { this.wanted = null; if (!this.sel.length) this.bld = e.b } } break
-        case 'removed': changed = true; if (see(e.b.cx, e.b.cy)) { fx.fall(e.b); this.view.scenery.fields.fell(w, e.b.id) } break
-        case 'built': changed = true; if (e.team === this.team) { this.note(`${e.b.name} finished`, 19, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
+        case 'placed': changed = true; if (e.team === this.team || see(e.b.cx, e.b.cy)) S.at('place', e.b.cx, e.b.cy, 0.55); { const q = this.wanted; if (q && e.team === this.team && e.b.kind === q.kind && Math.hypot(e.b.x - q.x, e.b.y - q.y) < 0.6) { this.wanted = null; if (!this.sel.length) this.bld = e.b } } break
+        case 'removed': changed = true; { const s = see(e.b.cx, e.b.cy); this.view.life.fall(w, e.b, s); if (s) this.view.scenery.fields.fell(w, e.b.id) } break
+        case 'built': changed = true; if (e.team === this.team) this.note(`${e.b.name} finished`, 19, false, { x: e.b.cx, y: e.b.cy }); if (e.team === this.team || see(e.b.cx, e.b.cy)) S.at('built', e.b.cx, e.b.cy, 0.6); break
         case 'levelled': if (e.team === this.team && e.b.kind === 'castle') { this.raised = { level: e.b.level, at: performance.now() }; if (e.b.level === 3 && w.heroes[e.team]) this.note(`Jonathan can join you: ${TROOPS.jonathan.gold} gold, ${TROOPS.jonathan.food} food at the Temple`, 30, false, { x: e.b.cx, y: e.b.cy }) }
           if (e.team === this.team) { this.note(`${e.b.name} is now level ${e.b.level}`, 29, false, { x: e.b.cx, y: e.b.cy }); S.play('built', 0.7) } break
         case 'lostBuilding': if (e.team === this.team) this.note(`Your ${e.b.name} has been destroyed`, 18, true, { x: e.b.cx, y: e.b.cy }); else this.note(`The enemy's ${e.b.name} is destroyed`, 16, false, { x: e.b.cx, y: e.b.cy }); break
-        case 'trained': if (e.team === this.team) { S.play('ready', 0.35); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult' || e.kind === 'horse') this.note(`${TROOPS[e.kind].name} is ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
+        case 'trained': if (e.team === this.team) { S.play('ready', 0.45); if (TROOPS[e.kind].hero || e.kind === 'spy' || e.kind === 'builder' || e.kind === 'catapult' || e.kind === 'horse') this.note(`${TROOPS[e.kind].name} is ready`, 26, false, { x: e.u.x, y: e.u.y }) } break
         // (troops only when it happens out of view, and not at every blow)
         case 'attacked': if (e.team === this.team && (e.b || (Math.hypot(e.x - this.eye.focus.x, e.y + this.eye.focus.z) > 30 && performance.now() - this.struck > 15000))) { if (!e.b) this.struck = performance.now(); this.note(e.what, 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6); this.ping(e.x, e.y, [1, 0.25, 0.15]) } break
         case 'fallen': if (e.team === this.team) this.note(e.kind === 'king' ? `King David has fallen! He will rise again at the Temple in ${RULES.respawn} s` : `Jonathan has fallen! He will return to the Temple in ${RULES.respawn} s`, 18, true); else this.note(`The enemy's ${e.kind === 'king' ? 'king' : 'Jonathan'} has fallen`, 16); break
@@ -778,11 +781,12 @@ export class Game {
         case 'captured': if (see(e.x, e.y)) S.at('ready', e.x, e.y, 0.8); break
         case 'beast': this.beast(e, see(e.x, e.y)); break
         case 'wave': if (e.team !== this.team && w.time > 20) this.note('An enemy army is on the march', 20, true); break
-        case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.sides.home; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.9); setTimeout(() => this.onOver(won), 1600) } break
+        case 'over': if (!this.ended) { this.ended = true; const won = e.winner === this.sides.home; if (this.hero) this.heroMode(false); S.play(won ? 'victory' : 'defeat', 0.7); setTimeout(() => this.onOver(won), 1600) } break
       }
     }
     w.events.length = 0
     if (changed) this.view.changed(w)
+    this.scape.step(S, w, this.team, DT)
     // feet
     if (w.tick % 7 === 0 && this.eye.span < 80) { const f = this.eye.focus; let m = 0; for (const u of w.around(f.x, -f.z, this.eye.span * 0.7)) { if (Math.hypot(u.vx, u.vy) < 1.5) continue; m++ } this.marching = m }
   }
@@ -794,7 +798,7 @@ export class Game {
       if (!seen) return
       const v = Math.min(1, Math.sqrt(((e.drop ?? 0) * 100) / 2400))
       S.at('thud', e.x, e.y, 0.2 + 0.68 * v, 1.09 - 0.25 * v); if ((e.drop ?? 0) > 1.1) S.at('sand', e.x, e.y, 0.14 + 0.67 * v)
-      fx.dust(e.x, e.z + 0.1, -e.y, Math.round(2 + 8 * v), 0.5 + 0.6 * v, [0.62, 0.55, 0.4], 0.5, 1.6)
+      fx.ring(e.x, e.z + 0.15, -e.y, Math.min(24, Math.round(8 + 54 * v)), 1.15 + 3.05 * v, [0.83, 0.65, 0.42], 0.5 + 0.5 * v, 0.3, 0.7)          // (a ring of dust going outwards)
       if (this.hero && Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 6) this.eye.shake = Math.max(this.eye.shake, 0.55 * v)
       return
     }
@@ -808,18 +812,11 @@ export class Game {
     S.at(n, e.x, e.y, v)
   }
   private voices() {
-    const e = this.eye, m = this.world.map, x = e.focus.x, y = -e.focus.z, near = Math.min(1, 70 / e.span)
-    let sea = 0, riv = 0
-    for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283, r = i & 1 ? 14 : 38, W = m.water(x + Math.cos(a) * r, y + Math.sin(a) * r); if (W > -50) { if (W < 0.2) sea += 1 / 6; else riv += 1 / 5 } }
-    this.sound.level('coast', Math.min(1, sea) * 0.55 * near); this.sound.level('river', Math.min(1, riv) * 0.6 * near)
-    this.sound.level('wind', Math.min(0.5, e.span / 500 + Math.max(0, m.stand(x, y) - 30) / 250)); const day = this.view.day.light; this.sound.level('ambient', 0.45 * day * Math.min(1, 160 / e.span)); this.sound.level('night', 0.4 * (1 - day) * Math.min(1, 160 / e.span)); this.sound.level('march', Math.min(0.5, this.marching / 40) * near)
-    // a hull's timbers and wash, a catapult's wheels: the loudest near by
-    let boat = 0, roll = 0
-    const near1 = (x1: number, y1: number, R: number) => Math.max(0, 1 - Math.hypot(x1 - x, y1 - y) / R) * near
-    for (const s of this.world.ships) if (!s.dead && (s.team === this.team || this.world.spots1(this.team, s.x, s.y))) boat = Math.max(boat, near1(s.x, s.y, 70) * (0.25 + 0.55 * Math.min(1, Math.abs(s.speed) / s.plan.cruise)))
-    for (const u of this.world.units) if (u.r.siege && !u.dead && Math.hypot(u.vx, u.vy) > 0.3) roll = Math.max(roll, near1(u.x, u.y, 45) * 0.6)
-    this.sound.level('boat', boat); this.sound.level('roll', roll)
-    if (Math.random() < 0.05 * day && this.world.over < 0) this.sound.play('birds', 0.12, 1, Math.random() * 1.6 - 0.8)
+    const e = this.eye, near = Math.min(1, 70 / e.span), day = this.view.day.light
+    this.scape.voices(this.sound, this.world, this.team, this.view.day.dark)
+    // (not in the original: a little wind on the heights and from far above, the tramp of many feet, a bird now and then)
+    this.sound.level('wind', 0.4 * Math.min(0.5, e.span / 500 + Math.max(0, this.world.map.stand(e.focus.x, -e.focus.z) - 30) / 250)); this.sound.level('march', Math.min(0.5, this.marching / 40) * near)
+    if (Math.random() < 0.05 * day && this.world.over < 0) this.sound.play('birds', 0.08, 1, Math.random() * 1.6 - 0.8)
   }
 
   private ground3d(dt: number) {

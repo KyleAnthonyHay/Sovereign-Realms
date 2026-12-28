@@ -642,7 +642,7 @@ export class World {
     if (c.hp > 0 || c.down) return
     c.down = true
     const p = this.cornerAt(b, i)
-    this.emit({ e: 'note', team: b.team, text: `The Temple's ${CORNERS[i]} corner has fallen: its archer is gone`, bad: true, x: p.x, y: p.y }); this.emit({ e: 'note', team: 1 - b.team, text: `The enemy Temple's ${CORNERS[i]} corner has fallen`, x: p.x, y: p.y }); this.emit({ e: 'collapse', x: p.x, y: p.y, z: b.z + 5, id: 0 })
+    this.emit({ e: 'note', team: b.team, text: `The Temple's ${CORNERS[i]} corner has fallen: its archer is gone`, bad: true, x: p.x, y: p.y }); this.emit({ e: 'note', team: 1 - b.team, text: `The enemy Temple's ${CORNERS[i]} corner has fallen`, x: p.x, y: p.y }); this.emit({ e: 'collapse', x: p.x, y: p.y, z: b.z + 5, id: 0, kind: 'corner' })
   }
   private shootCorners(b: Building, L: Level) {
     const foes: Unit[] = []
@@ -748,7 +748,7 @@ export class World {
     }
     // in the ground, where it sticks a while
     const g = this.map.ground(bx, by), wet = this.map.water(bx, by)
-    if (z < g + 0.02 && (s.t >= s.T * 0.9 || z < g - 0.6) || z < wet || s.t > s.T + 3) { if (z >= wet && s.t <= s.T + 3) this.emit({ e: 'stuck', x: bx, y: by, z: Math.max(g, z), yaw: atan2(dy, dx), pitch: atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t1), hyp(dx, dy)), team: s.team }); this.emit(z < wet ? { e: 'splash', x: bx, y: by, z: wet } : { e: 'arrowWood', x: bx, y: by, z: g }); return true }
+    if (z < g + 0.02 && (s.t >= s.T * 0.9 || z < g - 0.6) || z < wet || s.t > s.T + 3) { if (z >= wet && s.t <= s.T + 3) this.emit({ e: 'stuck', x: bx, y: by, z: Math.max(g, z), yaw: atan2(dy, dx), pitch: atan2(s.z1 - s.z0 + 4 * s.arc * (1 - 2 * t1), hyp(dx, dy)), team: s.team }); this.emit(z < wet ? { e: 'splash', x: bx, y: by, z: wet } : { e: 'arrowWood', kind: 'ground', x: bx, y: by, z: g }); return true }
     return false
   }
   private stepShots() {
@@ -1058,7 +1058,7 @@ export class World {
         if (!k) this.next(u)
         else if (hyp(k.x - u.x, k.y - u.y) < k.reach) {
           u.working = true; u.yaw = turn(u.yaw, atan2(k.y - u.y, k.x - u.x), 8 * DT)
-          if ((this.tick + u.look * 3) % RULES.hammer === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1 })
+          if ((this.tick + u.look * 3) % RULES.hammer === 0) this.emit({ e: 'hammer', x: u.x, y: u.y, z: u.z + 1, ...(o.i >= 0 ? { kind: 'chop' } : {}) })
           this.works.work(u, o.i)
         } else { const w = this.follow(u, this.fieldTo(k.x, k.y), k.x, k.y); if (w) { gx = w[0] - u.x; gy = w[1] - u.y; want = r.walk } if (u.stuck > 60) this.next(u) }
       } else if (o.t === 'mount' || o.t === 'pray') {
