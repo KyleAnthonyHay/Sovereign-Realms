@@ -2,7 +2,7 @@
 // Only for the eye (each player's machine has its own): nothing here touches the battle. What they do is the original's (VLVillagers.cpp, VLVillagerArt.cpp).
 import { ME } from '../core/me.ts'
 import * as THREE from 'three'
-import { DX, DY, distances } from '../core/nav.ts'
+import { DX, DY, Dial } from '../core/nav.ts'
 import { BUILDINGS } from '../core/rules.ts'
 import type { Building, World } from '../sim/world.ts'
 import type { Scenery } from './scenery.ts'
@@ -77,7 +77,7 @@ export class Villagers {
   private scenery: Scenery
   private check = 0
   private was = -1
-  private field: Uint16Array | undefined
+  private readonly dial = new Dial()
   private sp = new THREE.Sphere(new THREE.Vector3(), 1.3)
   hasCasters = false
   constructor(scenery: Scenery, scene: THREE.Scene, shadow: THREE.Scene) {
@@ -96,7 +96,9 @@ export class Villagers {
   private route(w: World, p: One, x: number, y: number, task: Do) {
     const n = w.nav, a = n.near(p.x, p.y, w.region, 6), b = n.near(x, y, w.region, 6)
     if (a < 0 || b < 0 || Math.hypot(n.cx(b) - x, n.cy(b) - y) > 2.2) return false
-    const f = (this.field = distances(n, [b], [a], this.field)); if (f[a] > 1300) return false
+    const D = this.dial; D.begin(n, [b], false, 1320, D.dist)
+    while (D.D <= D.dist[a] && !D.run(n, 4000)) { /* only as far as he stands */ }
+    const f = D.dist; if (f[a] > 1300) return false
     const way: number[] = []; let k = a
     for (let i = 0; i < 400 && k !== b; i++) {
       let best = -1, bd = f[k]

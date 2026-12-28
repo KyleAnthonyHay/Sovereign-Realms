@@ -6,6 +6,7 @@ import type { NavGrid } from '../core/nav.ts'
 const S = 2.5
 export interface Slip { id: number; team: number; hx: number; hy: number; ox: number; oy: number; hw: number; len: number; lx: number; ly: number }
 export interface Pt { x: number; y: number }
+let warmed = false
 const FINGER = 1.625, STEM_GAP = 1.5, SIDE_GAP = 0.45, LONGEST = 24.875
 export const mouthStem = (s: Slip) => Math.max(s.len, STEM_GAP + LONGEST) + 1
 
@@ -29,7 +30,7 @@ export class Sea {
     const n = (this.n = Math.floor((map.half * 2) / S)), N = n * n
     this.half = map.half
     this.water = new Uint8Array(N); this.open = new Uint8Array(N); this.deep = new Uint8Array(N); this.room = new Float32Array(N); this.sea = new Uint16Array(N)
-    this.cost = new Float32Array(N); this.from = new Int32Array(N); this.mark = new Int32Array(N)
+    this.cost = new Float32Array(N); this.from = new Int32Array(N); this.mark = new Int32Array(N); this.block = new Int32Array(N)
     for (const h of map.meta.harbours ?? []) for (const s of h.slips) this.slips.push({ id: this.slips.length, team: h.team, hx: s.head[0], hy: s.head[1], ox: s.out[0], oy: s.out[1], hw: s.hw, len: s.len, lx: s.land[0], ly: s.land[1] })
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = this.cx(i), y = this.cx(j)
@@ -50,6 +51,13 @@ export class Sea {
       this.sea[s] = ++id; stack.push(s)
       while (stack.length) { const k = stack.pop()!; for (const q of [k + 1, k - 1, k + n, k - n]) if (this.open[q] && !this.sea[q]) { this.sea[q] = id; stack.push(q) } }
     }
+  }
+  /** the first long ways, worked out while the game loads (seldom run code is slow in a browser) */
+  warm() {
+    if (warmed) return
+    const N = this.n * this.n, none = new Set<number>(); warmed = true
+    let last = -1, m = 0
+    for (let k = 211; k < N && m < 24; k += 1733) if (this.open[k]) { if (last >= 0 && this.sea[last] === this.sea[k]) { this.route(this.px(last), this.py(last), this.px(k), this.py(k), none); m++ } last = k }
   }
   cx(i: number) { return (i + 0.5) * S - this.half }
   cell(x: number, y: number) { const n = this.n, i = Math.floor((x + this.half) / S), j = Math.floor((y + this.half) / S); return i < 0 || j < 0 || i >= n || j >= n ? -1 : j * n + i }
@@ -148,26 +156,37 @@ export class Sea {
     for (let i = 0; i <= m; i++) if (taken.has(this.cell(ax + ((bx - ax) * i) / m, ay + ((by - ay) * i) / m))) return true
     return false
   }
+  // (the heap of [estimate, cell], kept from one search to the next: tens of thousands of cells for a way across the sea)
+  private hk = new Int32Array(4096); private hv = new Float64Array(4096); private readonly block: Int32Array
   private search(a: number, b: number, taken: Set<number>): number[] | null {
-    const n = this.n, { cost, from, mark, room, open } = this, run = ++this.run
-    const bx = b % n, by = (b / n) | 0
-    // a binary heap of [estimate, cell]
-    const hk: number[] = [], hv: number[] = []
-    const push = (v: number, k: number) => { let i = hk.length; hk.push(k); hv.push(v); while (i) { const p = (i - 1) >> 1; if (hv[p] < v || (hv[p] === v && hk[p] <= k)) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p } hk[i] = k; hv[i] = v }
-    const pop = () => { const top = hk[0], k = hk.pop()!, v = hv.pop()!, N = hk.length; if (N) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= N) break; if (c + 1 < N && (hv[c + 1] < hv[c] || (hv[c + 1] === hv[c] && hk[c + 1] < hk[c]))) c++; if (hv[c] > v || (hv[c] === v && hk[c] >= k)) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c } hk[i] = k; hv[i] = v } return top }
-    const h = (k: number) => { const dx = Math.abs((k % n) - bx), dy = Math.abs(((k / n) | 0) - by); return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy) }
-    const closed = -run
+    const n = this.n, { cost, from, mark, room, open, block } = this, run = ++this.run
+    const bx = b % n, by = (b / n) | 0, closed = -run, D4 = [1, n, -1, -n], DD = [1 + n, -1 + n, -1 - n, 1 - n]
+    for (const k of taken) if (k >= 0 && k < block.length) block[k] = run
+    let hk = this.hk, hv = this.hv, N = 0
+    const push = (v: number, k: number) => {
+      if (N === hk.length) { const K = new Int32Array(N * 2), V = new Float64Array(N * 2); K.set(hk); V.set(hv); hk = this.hk = K; hv = this.hv = V }
+      let i = N++
+      while (i) { const p = (i - 1) >> 1; if (hv[p] < v || (hv[p] === v && hk[p] <= k)) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p }
+      hk[i] = k; hv[i] = v
+    }
+    const pop = () => {
+      const top = hk[0], k = hk[--N], v = hv[N]
+      if (N) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= N) break; if (c + 1 < N && (hv[c + 1] < hv[c] || (hv[c + 1] === hv[c] && hk[c + 1] < hk[c]))) c++; if (hv[c] > v || (hv[c] === v && hk[c] >= k)) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c } hk[i] = k; hv[i] = v }
+      return top
+    }
+    const h = (k: number) => { const j = (k / n) | 0, i = k - j * n, dx = i > bx ? i - bx : bx - i, dy = j > by ? j - by : by - j; return dx > dy ? dx + 0.4142 * dy : dy + 0.4142 * dx }
     cost[a] = 0; from[a] = -1; mark[a] = run; push(h(a), a)
-    while (hk.length) {
+    while (N) {
       const k = pop()
       if (mark[k] === closed) continue
       if (k === b) { const out: number[] = []; for (let q = k; q >= 0; q = from[q]) out.push(q); return out.reverse() }
       mark[k] = closed
+      const at = cost[k]
       for (let d = 0; d < 8; d++) {
-        const dx = [1, 0, -1, 0, 1, -1, -1, 1][d], dy = [0, 1, 0, -1, 1, 1, -1, -1][d], q = k + dx + dy * n
-        if (!open[q] || mark[q] === closed || taken.has(q)) continue
-        if (d > 3 && (!open[k + dx] || !open[k + dy * n])) continue
-        const near = Math.max(6 - room[q], 0) / 4, c = cost[k] + (d > 3 ? 1.4142 : 1) * (1 + 3 * near * near)
+        const q = d < 4 ? k + D4[d] : k + DD[d - 4]
+        if (!open[q] || mark[q] === closed || block[q] === run) continue
+        if (d > 3 && (!open[k + D4[d === 4 || d === 7 ? 0 : 2]] || !open[k + D4[d < 6 ? 1 : 3]])) continue
+        const r = 6 - room[q], near = r > 0 ? r / 4 : 0, c = at + (d > 3 ? 1.4142 : 1) * (1 + 3 * near * near)
         if (mark[q] === run && cost[q] <= c) continue
         cost[q] = c; from[q] = k; mark[q] = run; push(c + h(q), q)
       }

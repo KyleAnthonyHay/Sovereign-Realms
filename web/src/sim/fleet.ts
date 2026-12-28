@@ -44,7 +44,7 @@ export class Fleet {
   readonly harbours: Harbour[] = []
   private w: World
   constructor(w: World) {
-    this.w = w; this.sea = new Sea(w.map, w.nav, w.shores)
+    this.w = w; this.sea = new Sea(w.map, w.nav, w.shores); this.sea.warm()
     for (const h of w.map.meta.harbours ?? []) {
       let hut: Harbour['hut'] = null, bd = 80
       for (const p of w.map.meta.props) if (p.m === 'SM_Port_Warehouse') { const d = hyp(p.p[0] - h.dock[0], p.p[1] - h.dock[1]); if (d < bd) { bd = d; hut = { x: p.p[0], y: p.p[1], z: p.p[2], yaw: p.y * D } } }

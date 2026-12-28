@@ -2,7 +2,7 @@
 import { atan2, cos, hyp, sin, sq } from '../core/det.ts'
 import type { GameMap, Mine } from '../core/map.ts'
 import { Command, slots, type Shape } from './command.ts'
-import { DX, DY, FAR, NavGrid, distances } from '../core/nav.ts'
+import { DX, DY, Dial, FAR, NavGrid } from '../core/nav.ts'
 import { Fleet, type Mark, type Rider, type Ship } from './fleet.ts'
 import { hullOnPath } from './deckfire.ts'
 import { Hands, type Hand } from './hands.ts'
@@ -28,7 +28,8 @@ export type Order =
   | { t: 'build'; id: number } | { t: 'board'; id: number; plank: number; raid: boolean }
   | { t: 'mount'; id: number } | { t: 'pray' } | { t: 'fell'; i: number }
 /** hops: for men on foot, who jump low ledges */
-export interface Field { key: string; goals: number[]; dist: Uint16Array | null; version: number; used: number; hops: boolean; near?: boolean }
+/** (dist: null until it is worked out; part: what there is of it so far, right for the cells nearer than `upTo`) */
+export interface Field { key: string; goals: number[]; dist: Uint16Array | null; version: number; used: number; hops: boolean; near?: boolean; part?: Uint16Array | null; upTo?: number }
 
 /** seconds a player's archer takes to reach for an arrow, nock it and draw */
 export const drawOf = (k: UnitKind) => (k === 'longbowman' ? 1.14 : k === 'jonathan' ? 0.94 : 0.86)
@@ -162,6 +163,8 @@ export class World {
   private byId = new Map<number, Mark>()
   private fields = new Map<string, Field>()
   private pending: Field[] = []
+  private solving: Field | null = null
+  private readonly dial = new Dial()
   private hash = new Map<number, Unit[]>()
   private hashUsed: Unit[][] = []
   private lastAlert = [-99, -99]
@@ -186,6 +189,7 @@ export class World {
     if (opt.crowns) this.crowns = opt.crowns
     if (opt.fells) this.fells = opt.fells
     const s0 = map.meta.teams[0].start
+    warm(this.nav, this.nav.near(s0[0], s0[1]))
     this.region = this.nav.region[this.nav.near(s0[0], s0[1])]
     // (a map of several lands: each side's own; and every land with a Temple or a vein can be landed on)
     const at = (p: { x: number; y: number }) => { const r = this.nav.region[Math.max(0, this.nav.near(p.x, p.y))]; return r && !this.joined(r, this.region) ? r : this.region }
@@ -256,9 +260,24 @@ export class World {
     return f
   }
   private solveFields() {
-    // one or two a step: each is some ten milliseconds of the whole map
-    let n = 0
-    while (this.pending.length && n < 1) { const f = this.pending.shift()!; if (this.fields.get(f.key) !== f) continue; f.dist = distances(this.nav, f.goals, undefined, undefined, f.hops, f.near ? 1000 : undefined); n++ }
+    // the whole map is some ten milliseconds: so many cells a step, those near a goal are of use before the rest is done.
+    // Small ones go first, then those nobody has an older way for
+    let left = CELLS
+    while (left > 0) {
+      let f = this.solving
+      if (f && this.fields.get(f.key) !== f) f = this.solving = null
+      if (!f) {
+        const P = this.pending
+        let at = -1, bs = 9
+        for (let i = 0; i < P.length; i++) { const q = P[i]; if (this.fields.get(q.key) !== q) { P.splice(i--, 1); continue } const s = q.near ? 0 : q.dist ? 2 : 1; if (s < bs) { bs = s; at = i } }
+        if (at < 0) break
+        f = this.solving = P.splice(at, 1)[0]
+        this.dial.begin(this.nav, f.goals, f.hops, f.near ? 1000 : undefined); f.part = this.dial.dist; left -= START
+      }
+      const done = this.dial.run(this.nav, left)
+      left -= this.dial.ran; f.upTo = this.dial.D
+      if (done) { f.dist = f.part!; f.part = null; this.solving = null }
+    }
     if (this.tick % 40 === 0 && this.fields.size > 20) { const all = [...this.fields.values()].sort((a, b) => a.used - b.used); for (const f of all.slice(0, this.fields.size - 20)) if (f.dist && this.tick - f.used > 60) this.fields.delete(f.key) }
   }
   regionOf(u: Unit) { const n = this.nav; return n.region[n.near(u.x, u.y)] || this.region }
@@ -1004,12 +1023,12 @@ export class World {
     if (hyp(tx - u.x, ty - u.y) < 60 && n.clear(u.x, u.y, tx, ty)) return [tx, ty]
     if (!f) return [tx, ty]
     if (f.version !== this.navVersion) f = this.field(f.key, f.goals, f.hops, f.near)
-    if (!f.dist) return null
+    if (!f.dist && !(f.part && f.part[k] < f.upTo!)) return null
     // (a long way round to a place near by: over the whole map after all)
-    if (f.near && f.dist[k] === FAR && !n.solid[k]) { f = this.field(f.key.slice(1), f.goals, f.hops); if (!f.dist) return null }
+    if (f.near && f.dist && f.dist[k] === FAR && !n.solid[k]) { f = this.field(f.key.slice(1), f.goals, f.hops); if (!f.dist && !(f.part && f.part[k] < f.upTo!)) return null }
     if (this.tick - u.wayAt < 6 && hyp(u.wx - u.x, u.wy - u.y) > 0.8) return [u.wx, u.wy]
     // down the slope of the distances, and as far along it as he can see
-    const d = f.dist, step = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1]
+    const d = f.dist ?? f.part!, step = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1]
     let c = k, far = -1
     if (d[k] === FAR) { let b = FAR; for (let r = 0; r < 8; r++) { const q = k + step[r]; if (d[q] < b) { b = d[q]; far = q } } if (far < 0) return [tx, ty]; u.wx = n.cx(far); u.wy = n.cy(far); u.wayAt = this.tick; return [u.wx, u.wy] }
     for (let i = 0; i < 26; i++) {
@@ -1384,6 +1403,11 @@ export class World {
 }
 /** an archer who shoots as she goes takes so much longer; the leap up a ledge */
 const SLOW_SHOT = 1.6, LEAP = 5.93
+/** a browser runs what it has seldom run at a tenth of its speed: the first ways are worked out while the game loads */
+let warmed = false
+const warm = (g: NavGrid, a: number) => { if (warmed) return; warmed = true; const d = new Dial(); for (let i = 0; i < 4; i++) { d.begin(g, [a], i > 1, undefined, d.dist); while (!d.run(g, CELLS)); } }
+/** cells of a way worked out in a step (some two milliseconds), and what clearing the map for one counts as */
+const CELLS = 45000, START = 4000
 /** do two turned rectangles meet (middle, half sizes, cosine and sine of the turn) */
 function meet(ax: number, ay: number, aw: number, ad: number, ac: number, as: number, bx: number, by: number, bw: number, bd: number, bc: number, bs: number) {
   const dx = bx - ax, dy = by - ay, C = Math.abs(ac * bc + as * bs), S = Math.abs(ac * bs - as * bc)
