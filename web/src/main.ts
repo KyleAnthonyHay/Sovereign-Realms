@@ -124,7 +124,7 @@ async function begin() {
     if (b.snap) try { state = await unpack(b.snap as Uint8Array<ArrayBuffer>) } catch (e) { console.warn(e) }
     const lost = () => { run.hide(); if (game) quit(); title(); open(veil([h('div.sheet.panel', null, h('h2', null, 'It cannot be loaded'), h('p', null, 'The file cannot be read. The save stays in the list until you delete it.'), h('div.foot', null, big('Back', title, '.go')))])) }
     if (state) try { start(b.setup, null, b, state) } catch (e) { console.warn('its state cannot be put back:', e); state = null }
-    if (!state) { if (b.cut || b.age !== RULES_AGE) { lost(); return } start(b.setup, null, b) }
+    if (!state) { if (b.cut || b.age !== RULES_AGE || !Array.isArray(b.log)) { lost(); return } start(b.setup, null, b) }
     const g = game!, tick = setInterval(() => { run.done(g.backAt); if (g !== game || !g.back) clearInterval(tick) }, 60)
     g.onBack = (same) => { if (!same) lost(); else void hold(g).then(() => tell(`Game loaded: ${slotName(b.id)}`)) }
   }
