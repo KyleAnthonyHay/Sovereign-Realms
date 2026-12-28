@@ -293,6 +293,12 @@ export class Game {
     if (hit === b) { if (b.rally) { this.do({ c: 'unrally', b: b.id }); this.note('No rally point: its recruits wait in its yard', 26); this.sound.play('click', 0.5) } return }
     this.do({ c: 'rally', b: b.id, x: r2(g.x), y: r2(g.y) }); this.ping(g.x, g.y, [0.95, 0.8, 0.35]); this.sound.play('order', 0.45)
   }
+  /** a click on the little map, in an order mode */
+  atSpot(x: number, y: number, add: boolean) {
+    if (this.mode === 'patrol') { if (this.draft.length < 20) { this.draft.push([r2(x), r2(y)]); this.ping(x, y, [0.72, 0.5, 1]); this.sound.play('click', 0.4) } return }
+    if (this.mode === 'attack') { this.order(x, y, true, add); this.armed.at = performance.now(); if (add) return } else if (this.mode === 'retreat') this.order(x, y, false, false); else return
+    this.mode = null
+  }
   private shipsTo(hit: Under | null, g: { x: number; y: number } | null, add: boolean) {
     const guns = this.ships.filter((s) => s.kind === 'galleon')
     if (hit && hit.team !== this.team) { if (!guns.length) { this.try('Only a Galleon has guns'); return } this.do({ c: 'broadside', s: ids(guns), id: hit.id }); const p = 'level' in hit ? { x: hit.cx, y: hit.cy } : hit; this.ping(p.x, p.y, [1, 0.3, 0.2]); this.sound.play('order', 0.45); return }
