@@ -123,6 +123,8 @@ export class World {
   fog: boolean
   /** which side has its King David (and may have its Jonathan): one led by the commander has none */
   readonly heroes: [boolean, boolean]
+  /** which side the enemy commander leads */
+  readonly led: [boolean, boolean] = [false, false]
   /** a Test World with players on both sides: it has stables, a lion and a horse for each as well */
   readonly hosted: boolean
   readonly works = new Works(this)
@@ -298,7 +300,7 @@ export class World {
     if (!o.self && !o.bare) {
       if (kind === 'stable' && R.castleLevel < 3) bad = 'Requires Temple level 3, like Jonathan.'
       else if (r.needsCastle && R.castleLevel < r.needsCastle) bad = `Needs the Temple at level ${r.needsCastle}`
-      const mine = this.buildings.filter((b) => b.team === team && b.kind === kind).length
+      const mine = this.buildings.filter((b) => b.team === team && b.kind === kind && this.counts(b)).length
       if (kind === 'farm' && mine >= farmLimit(R.castleLevel)) bad ||= 'No more Farms at this Temple level'
       if (kind === 'tower' && mine >= RULES.maxTowers[R.castleLevel - 1]) bad ||= 'No more Watch Towers at this Temple level'
       if (SINGLE.includes(kind) && mine) bad ||= `Only one ${r.name} per kingdom`
@@ -324,6 +326,8 @@ export class World {
     for (const m of this.map.meta.mines) { const f = this.mineFront(m); if (hyp(f.x - p.x, f.y - p.y) < 7 + Math.max(p.hw, p.hd) * 0.8) return 'Keep the mine\'s mouth clear' }
     return null
   }
+  /** does it count toward what a realm may have: the map's own farms do, its towers do not */
+  counts(b: Building) { return b.kind === 'farm' || !this.given.includes(b.id) }
   mineFront(m: Mine) { const a = (m.yaw * Math.PI) / 180; return { x: m.p[0] + sin(a) * 4, y: m.p[1] - cos(a) * 4 } }
 
   addBuilding(kind: BuildingKind, team: number, x: number, y: number, yaw: number, done: boolean, model?: string): Building {

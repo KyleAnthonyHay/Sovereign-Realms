@@ -240,6 +240,8 @@ export class Fleet {
     const p = this.gangplanks(s.plan, b.x, b.y, b.yaw)[0]
     return { ...b, land: { x: p?.x ?? b.x, y: p?.y ?? b.y, z: p?.z ?? 1 } }
   }
+  /** the free berth nearest a point of the land, or none within r of it (the commander's ferry) */
+  berthAt(s: Ship, x: number, y: number, r: number): Pt | null { const l = this.freeSlip(-1, x, y, r, s.plan, s); return l && this.sea.berth(l, s.plan.stemX, s.plan.hb) }
   /** straight into the berth in reach */
   dock(s: Ship): boolean {
     const b = this.berthNear(s)

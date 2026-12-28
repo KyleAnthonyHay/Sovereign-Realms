@@ -411,7 +411,8 @@ export class Command {
       h.gap = h.won = false; h.quiet = -1; h.done = w.time; h.tries++
     }
   }
-  private own(f: () => void) { const was = this.inner; this.inner = true; f(); this.inner = was }
+  /** an order he gives himself: what he was told to keep to goes on */
+  own(f: () => void) { const was = this.inner; this.inner = true; f(); this.inner = was }
 
   // ---------------------------------------------------------------- patrols through several points
   /** there and back, for ever: 1 2 3 2 1 2 ...; loop: 1 2 3 1 2 3 ... */

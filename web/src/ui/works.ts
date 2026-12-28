@@ -23,7 +23,7 @@ const money = (g: number, f: number) => [g ? `${g} gold` : '', f ? `${f} food` :
 
 /** how many a realm may have; 0: as many as it likes */
 export const limitOf = (g: Game, k: BuildingKind) => { const c = g.realm.castleLevel; return k === 'farm' ? farmLimit(c) : k === 'tower' ? RULES.maxTowers[c - 1] : k === 'cattower' ? RULES.maxCatTowers : SINGLE.includes(k) ? 1 : 0 }
-export const countOf = (g: Game, k: BuildingKind) => { let n = 0; for (const b of g.world.buildings) if (b.team === g.team && b.kind === k) n++; return n }
+export const countOf = (g: Game, k: BuildingKind) => { let n = 0; for (const b of g.world.buildings) if (b.team === g.team && b.kind === k && g.world.counts(b)) n++; return n }
 /** why its card is locked; being short of gold locks nothing: it can be planned for free */
 export function lockOf(g: Game, k: BuildingKind): string | null {
   const need = BUILDINGS[k].needsCastle, max = limitOf(g, k)
