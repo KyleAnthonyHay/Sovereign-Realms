@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GameMap } from './map.ts'
 import { Models } from '../render/models.ts'
+import type { SwayFile } from '../render/cloth.ts'
 import type { RockIndex } from '../render/rocks.ts'
 
 const BASE = import.meta.env.BASE_URL
@@ -82,7 +83,10 @@ export async function loadMap(key: string, on: (f: number) => void): Promise<Ass
     return t
   })
   on(1)
-  return { map: new GameMap(meta, h, w), models: new Models(mj, all.buffer), scatter: sc, blocks, plants, paint, floor, grain, rock: { index: ri, bytes: rk }, thumb: BASE + dir + 'thumb.webp' }
+  const models = new Models(mj, all.buffer)
+  // (how free each piece of cloth is to wave: small, and nothing waits for it but the cloth)
+  models.cloth.load(await json<SwayFile>('models/sway.json').catch(() => ({ cell: 0.25, models: {} })))
+  return { map: new GameMap(meta, h, w), models, scatter: sc, blocks, plants, paint, floor, grain, rock: { index: ri, bytes: rk }, thumb: BASE + dir + 'thumb.webp' }
 }
 /** for the fine levels, once the battle is on the screen */
 export const fetchFine = (url: string) => bytes(url, () => {}).then(unzip)
