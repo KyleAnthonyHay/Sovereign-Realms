@@ -8,6 +8,8 @@ import { Day, START } from './day.ts'
 import { Fx } from './fx.ts'
 import { Lamps } from './lamps.ts'
 import { Life } from './life.ts'
+import { Farmhands } from './farmhands.ts'
+import { Air } from './air.ts'
 import { Hand } from './hand.ts'
 import { Batches, type Models } from './models.ts'
 import { Marks } from './marks.ts'
@@ -62,6 +64,8 @@ export class View {
   readonly day: Day
   readonly lamps: Lamps
   readonly life: Life
+  readonly hands: Farmhands
+  readonly air: Air
   /** the hour runs with the battle; `shift` seconds on from it, or held at `hour` */
   shift = 0
   hour: number | null = null
@@ -121,7 +125,7 @@ export class View {
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
     this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene)
-    this.life = new Life(a.models, a.map, this.scenery, this.fx, this.lamps, this.day, this.water.feet, this.scene)
+    this.life = new Life(a.models, a.map, this.scenery, this.fx, this.lamps, this.day, this.water.feet, this.scene); this.hands = new Farmhands(a.models, this.scene, this.shadows.moving); this.air = new Air(this.scene, a.map)
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
@@ -256,7 +260,7 @@ export class View {
     this.troops.lamps = this.lamps; this.troops.light = this.day.light
     this.troops.update(world, k, dt, cam, this.fr, this.hidden, troopDetail, this.shadows.b.frustum)
     this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
-    this.life.update(world, eye, dt, cam, this.fr)
+    this.life.update(world, eye, dt, cam, this.fr); this.hands.update(world, this.life, dt, cam, this.fr, this.shadows.b.frustum, this.lamps, this.day.light); this.air.update(dt, eye.focus, cam.position, this.day.dark)
     this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null); this.fx.trails.update(dt, cam.position)
     this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)
     const low = this.quality === 'low', coarse = this.quality !== 'high'
@@ -269,7 +273,7 @@ export class View {
         this.rocks.casters(at, r, sfr, low)
         this.scenery.casters(at, r, sfr, world, low)
       },
-      this.troops.hasCasters || this.ships.hasCasters || this.beasts.hasCasters || this.folk.hasCasters,
+      this.troops.hasCasters || this.ships.hasCasters || this.beasts.hasCasters || this.folk.hasCasters || this.hands.hasCasters,
       low ? 2 : 1,
     )
     gl.render(this.scene, cam)
@@ -307,5 +311,5 @@ export class View {
   }
 
   /** a new battle on the same land */
-  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world); this.life.fresh() }
+  fresh(world: World) { this.fx.clear(); this.ships.fresh(); this.beasts.fresh(); this.folk.fresh(); this.scenery.stand(); this.smooth.fill(0); this.shift = 0; this.rate = 1; this.frames = 0; this.sightSettled = false; this.sightVer = -1; this.expVer = -1; this.changed(world); this.life.fresh(); this.hands.fresh(); this.air.fresh() }
 }

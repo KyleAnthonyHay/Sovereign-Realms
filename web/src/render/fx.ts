@@ -92,7 +92,7 @@ export class Fx {
   /** the wake of the king's blade (no other sword leaves one): faint, and fainter through his own eyes */
   swing(x: number, y: number, z: number, yaw: number, first: boolean) { if (this.arcs.length < 90) this.arcs.push({ x, y, z, yaw, t: 0, gold: first ? 0.09 : 0.17, r: 1.9 }) }
   /** smoke off a hurt roof */
-  plume(x: number, y: number, z: number, k: number) { this.p(x + this.r(0.3 * k), y, z + this.r(0.3 * k), { vy: 1.5 + Math.random() * 0.6, vx: 0.45 + this.r(0.2), vz: this.r(0.2), s: 0.9 * k, ds: 1.1 * k, c: [0.2, 0.19, 0.19], k: 1, T: 3.2 + Math.random() * 1.4, a: 0.3, dr: this.r(0.4) }) }
+  plume(x: number, y: number, z: number, k: number) { this.p(x + this.r(0.3 * k), y, z + this.r(0.3 * k), { vy: 1.5 + Math.random() * 0.6, vx: 0.45 + this.r(0.2), vz: this.r(0.2), s: 0.7 * k, ds: 0.5 * k, c: [0.2, 0.19, 0.19], k: 1, T: 3.2 + Math.random() * 1.4, a: 0.42, dr: this.r(0.4) }) }
   ember(x: number, y: number, z: number) { this.p(x + this.r(0.5), y, z + this.r(0.5), { vy: 1.2 + Math.random() * 1.6, vx: 0.4 + this.r(0.5), vz: this.r(0.5), s: 0.11, ds: -0.02, c: [1, 0.55, 0.18], k: 2, T: 1.2 + Math.random(), a: 0.9 }) }
   /** dust going outwards over the ground */
   ring(x: number, y: number, z: number, n: number, v: number, c: [number, number, number], s = 1.1, a = 0.3, T = 0.55) { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283; this.p(x, y, z, { vx: Math.cos(q) * v, vz: Math.sin(q) * v, vy: 0.2, s, ds: s * 1.45, a, c, k: 1, T }) } }
