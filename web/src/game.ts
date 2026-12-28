@@ -755,8 +755,8 @@ export class Game {
         case 'hammer': if (e.kind === 'chop') S.at('arrowWood', e.x, e.y, 0.6, 1, 50); else S.at(Math.random() < 0.15 ? 'wood' : 'hammer', e.x, e.y, 0.34); break
         case 'pay': if (e.team === this.team) this.pops.push({ x: e.x, y: e.y, z: e.z, t: 0, text: `+${e.gold || e.food}`, gold: e.gold > 0 }); if (e.team === this.team) S.at(e.gold ? 'coin' : 'grain', e.x, e.y, 0.22); break
         case 'removedTree': changed = true; break
-        case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('collapse', e.x, e.y, 0.22); break
-        case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4); fx.collapse(e.x, e.z, -e.y, 2.2) } break
+        case 'timber': this.view.scenery.topple(e.id, e.yaw!); if (see(e.x, e.y)) S.at('collapse', e.x, e.y, 0.22, 1, 50); break
+        case 'rockfall': this.view.scenery.clearRock(e.id); if (see(e.x, e.y)) { S.at('collapse', e.x, e.y, 0.4, 1, 60); fx.collapse(e.x, e.z, -e.y, 2.2) } break
         case 'turned': changed = true; this.view.life.turned(e.b.id); if (e.b.kind === 'mine') this.view.scenery.turnMine(e.b); break
         case 'barred': if (e.team === this.team && this.hero && e.id === this.led.id) this.temple.barred(); break
         case 'sky': this.view.shift = e.n[0]; this.view.hour = e.n[1] < 0 ? null : e.n[1]; this.view.rate = e.n[2]; break
@@ -775,6 +775,7 @@ export class Game {
         case 'cannon': S.at('cannon', e.x, e.y, 0.9, 0.95); if (see(e.x, e.y)) fx.cannon(e.x, e.z, -e.y, e.yaw!); if (Math.hypot(e.x - this.eye.x, e.y - this.eye.y) < 22) this.eye.shake = Math.max(this.eye.shake, this.hero ? 0.5 : 0.16); break
         case 'ball': if (see(e.x, e.y)) { if (e.kind === 'water') { fx.splash(e.x, e.z, -e.y); S.at('arrowGround', e.x, e.y, 0.5) } else { S.at('hitBuilding', e.x, e.y, 0.8); fx.chips(e.x, e.z + 0.4, -e.y, e.kind === 'wood' ? 14 : 10, e.kind === 'wood' ? [0.5, 0.36, 0.22] : [0.46, 0.38, 0.27], 4.2, 0.17); fx.dust(e.x, e.z + 0.3, -e.y, 5, 1.2) } } break
         case 'sunk': if (see(e.x, e.y) || e.team === this.team) { S.at('collapse', e.x, e.y, 1, 0.8); fx.chips(e.x, 2, -e.y, 26, [0.42, 0.29, 0.17], 5, 0.2) } if (e.team !== this.team && see(e.x, e.y)) this.note('Enemy ship sunk', 16, false, { x: e.x, y: e.y }); break
+        case 'mended': if (e.team === this.team || see(e.x, e.y)) S.at('hitBuilding', e.x, e.y, 0.3, 1, 45); break
         case 'docked': if (e.team === this.team) S.at('place', e.x, e.y, 0.5); break
         case 'launched': if (e.team === this.team) { S.play('built', 0.7); this.lastAlert = { x: e.x, y: e.y } } fx.splash(e.x, 0, -e.y, 1.6); break
         case 'boarded': if (e.team === this.team) { this.note('Enemies are aboard your ship!', 17, true, { x: e.x, y: e.y }); S.play('alert', 0.6) } break

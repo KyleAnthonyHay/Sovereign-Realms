@@ -90,8 +90,10 @@ export type Event =
   | { e: 'beast'; what: 'mount' | 'dismount' | 'ready' | 'pounce' | 'flap' | 'land' | 'growl' | 'growlB' | 'summon' | 'death'; team: number; x: number; y: number; z: number; id: number; kind?: UnitKind; drop?: number } | { e: 'over'; winner: number }
   | { e: 'stuck'; x: number; y: number; z: number; yaw: number; pitch: number; team: number } | { e: 'gone'; u: Unit }
   | { e: 'sky'; n: number[] } | { e: 'wave'; team: number } | { e: 'removedTree' } | { e: 'timber' | 'rockfall' | 'door' | 'barred'; x: number; y: number; z: number; id: number; team?: number; yaw?: number }
-  | { e: 'docked' | 'boarded' | 'captured' | 'sunk' | 'launched' | 'cannon' | 'ball' | 'splash'; team?: number; x: number; y: number; z: number; id?: number; yaw?: number; kind?: string }
+  | { e: 'docked' | 'boarded' | 'captured' | 'sunk' | 'launched' | 'cannon' | 'ball' | 'splash' | 'mended'; team?: number; x: number; y: number; z: number; id?: number; yaw?: number; kind?: string }
 
+/** buildings the original has break-up pieces for: these lie as rubble a second longer before their ground is free */
+const GRID = /Archery|Barracks|Castle|CatapultTower|Farmstead|Granary|SiegeWorkshop|TownHall|Treasury|WatchTower/
 const CORNERS = ['front left', 'front right', 'back left', 'back right']
 export const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a }
 const HASH = 4
@@ -461,7 +463,8 @@ export class World {
   private raze(b: Building, by: number) {
     if (b.dead) return
     b.dead = true; b.hp = 0; b.auto = null
-    this.unlay(b)
+    // (where it stood is its fall's until the rubble goes under: VLBattle.cpp TickCollapse, VLDestruction.cpp CollapseSeconds)
+    if (b.kind === 'mine') this.unlay(b); else { for (const k of b.cells) if (this.inside.get(k) === b) this.inside.delete(k); this.falls.push({ b, at: this.time + (GRID.test(b.model) ? RULES.fallGrid : RULES.fall) }) }
     this.buildings.splice(this.buildings.indexOf(b), 1); this.byId.delete(b.id); this.fields.delete('b' + b.id)
     // (what it was training is lost with it: only one's own demolition gives it back)
     if (by >= 0) { this.realms[by].razed++; this.realms[b.team].lostBuildings++; this.emit({ e: 'lostBuilding', team: b.team, b }) }
@@ -471,6 +474,10 @@ export class World {
     const R = this.realms[b.team]; R.gold = Math.min(R.gold, R.goldCap); R.food = Math.min(R.food, R.foodCap)
     if (b.kind === 'castle' && this.over < 0) { this.over = 1 - b.team; this.emit({ e: 'over', winner: this.over }) }
   }
+
+  /** buildings that fell: their ground is given back when the fall is over */
+  falls: { b: Building; at: number }[] = []
+  private stepFalls() { const f = this.falls; while (f.length && f[0].at <= this.time + 1e-9) { const b = f.shift()!.b; for (const k of b.cells) if (!b.inner.has(k)) this.nav.solid[k]--; this.pads.lower(b); this.navVersion++ } }
 
   recount() { this.census() }
   census() {
@@ -1338,7 +1345,7 @@ export class World {
     this.tick++; this.time += DT
     this.solveFields()
     this.rehash()
-    this.stepBuildings()
+    this.stepBuildings(); if (this.falls.length) this.stepFalls()
     this.command.tick(DT); this.platoons.tick(); this.fight.tick(); this.clearWays()
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pz = u.z; u.pyaw = u.yaw; if (u.rider || u.under) continue; if (!u.dead) this.stepUnit(u) }
     this.temples.tick()

@@ -1136,7 +1136,7 @@ export class Fleet {
   }
   mend(s: Ship) {
     if (s.dead || this.canMend(s)) return
-    this.w.pay(s.team, this.mendCost(s), 0); s.mend = s.plan.hp - s.hp
+    this.w.pay(s.team, this.mendCost(s), 0); s.mend = s.plan.hp - s.hp; this.w.emit({ e: 'mended', team: s.team, x: s.x, y: s.y, z: 0 })
     if (this.w.time - s.hurtAt < FLEET.calm) this.say(s.team, 'Repair paid: it starts once the ship is out of the fight')
   }
   /** the DEV tools: what is on the slip is done */

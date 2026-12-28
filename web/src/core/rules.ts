@@ -102,6 +102,8 @@ export const RULES = {
   zone: 25, catMin: 15, cornerShare: 0.12, restock: 40, lookout: 3,
   // a building's own arrows: metres a second, and what they do to walls
   arrow: 57.2, arrowWall: 0.5,
+  // where a building fell nobody walks for this long; one that lies as rubble first, a second more (3 s of rubble + 0.6)
+  fall: 2.6, fallGrid: 3.6,
 }
 /** one of each in a realm */
 export const SINGLE: BuildingKind[] = ['treasury', 'granary', 'stable']

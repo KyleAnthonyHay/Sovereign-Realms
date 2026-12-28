@@ -157,3 +157,15 @@ test('the land\'s two wheat fields belong to the nearest farm the map gave, fenc
   assert.equal(f.length, 2); assert.equal(f.reduce((n, q) => n + q.wheat.length, 0), 252); assert.equal(f.reduce((n, q) => n + q.fence.length, 0), 60)
   assert.deepEqual(f.map((q) => { const b = g.w.building(g.w.given[q.farm])!; return [b.kind, b.model] }), [['farm', 'SM_Farmstead_B'], ['farm', 'SM_Farmstead_B']])
 })
+
+test('where a building fell nobody walks until the fall is over: 3.6 s for one that lies as rubble, 2.6 s else', () => {
+  const g = start(), solid = (b: Building) => b.cells.filter((k) => !b.inner.has(k) && g.w.nav.solid[k] > 0).length
+  for (const [k, T] of [['granary', RULES.fallGrid], ['church', RULES.fall]] as const) {
+    const b = raise(g, k), n = solid(b), v = g.w.navVersion; assert.ok(n > 20)
+    g.w.hurtBuilding(b, 1e6, 1, 0); assert.ok(b.dead); assert.equal(solid(b), n); assert.ok(g.w.canPlace(k, b.x, b.y, 0, 0))
+    g.run(T - 0.2); assert.equal(solid(b), n, 'still its fall')
+    g.run(0.3); assert.equal(solid(b), 0, 'given back'); assert.ok(g.w.navVersion > v); assert.ok(!g.w.canPlace(k, b.x, b.y, 0, 0))
+  }
+  // a mine does not fall: it stands, nobody's
+  assert.equal(g.w.falls.length, 0)
+})
