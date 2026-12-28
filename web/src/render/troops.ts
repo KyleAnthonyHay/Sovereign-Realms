@@ -18,6 +18,12 @@ void main(){
   vec3 p = vPos(), n = vNor(); int b = vBone();
   oP = p + uPivot[b]; oN = n; vec3 t = vTint(); vT = vec4(t * t, vSlot()); vC = iC;
   mat4x3 m = frame(b, int(iB.x)) * (1. - iB.z) + frame(b, int(iB.y)) * iB.z;
+  // shooting on his way: the legs walk theirs, whatever the bow points at (iC.w: row, share of the next, turn)
+  if (iC.w > .5 && (b == LEGA || b == LEGA + 1 || b == LEGB || b == LEGB + 1)) {
+    int q = int(iC.w), r = q >> 14, r1 = (r / FRAMES) * FRAMES + (r - (r / FRAMES) * FRAMES + 1) % FRAMES; float h = float((q >> 8) & 63) / 64., A = (float(q & 255) - 128.) / 40., ca = cos(A), sa = sin(A);
+    m = frame(b, r) * (1. - h) + frame(b, r1) * h;
+    m = mat3(ca, 0., -sa, 0., 1., 0., sa, 0., ca) * m;
+  }
   #ifdef ARM
   // the left arm goes up with the torch
   float up = fract(iC.y) * 2.;
@@ -63,9 +69,10 @@ void main(){
 
 const KEYS = { king: 'U_KingB', jonathan: 'U_Jonathan', swordsman: 'U_Swordsman', spearman: 'U_Spearman', archer: 'U_Archer', longbowman: 'U_Longbowman', builder: 'U_Builder', spy: 'U_Spy', catapult: 'U_Catapult' } as const
 const CLIP_ID: Record<Clip, number> = { idle: 0, walk: 1, run: 2, attack: 3, work: 4, dead: 5, ride: 6, rideAttack: 7, pray: 8 }
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number
   /** the torch: 0 at the belt .. 1 held up; seconds until it is thought of; how the flame leans, and where it was */
-  torch: number; wait: number; out: boolean; fx: number; fz: number; tx: number; tz: number
+  torch: number; wait: number; out: boolean; fx: number; fz: number; tx: number; tz: number; tw: number; leg: number
   /** the sword: 0 in its scabbard .. 1 drawn; when it was last wanted */
   draw: number; armed: number }
 /** seconds from the ground into the saddle, or down from it */
@@ -107,7 +114,7 @@ export class Troops {
     for (const n of Object.values(KEYS)) {
       const m = models.index[n], piv = m.bones!.map((b) => new THREE.Vector3(...b.pivot)), rig = bakeRig(n, m), bone = (k: string) => m.bones!.findIndex((b) => b.name === k)
       if (carries(n)) this.arms.set(n, { data: rig.image.data as Float32Array, width: rig.image.width, fore: bone('ForeL') })
-      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms: { uStep: { value: m.step }, uPose: { value: rig }, uPivot: { value: piv } }, defines: { PIV: piv.length, ...(carries(n) ? { ARM: bone('ArmL'), FORE: bone('ForeL'), TORCH: FRAMES * CLIPS.length } : {}), ...(sheathes(n) ? { SWORD: bone('Sword'), ARMR: bone('ArmR'), FORER: bone('ForeR'), HANDR: bone('HandR'), DRAW: FRAMES * CLIPS.length * 2, DRAWS } : {}) }, side: THREE.DoubleSide }))
+      this.mats.set(n, material(UNIT_VS, UNIT_FS, { uniforms: { uStep: { value: m.step }, uPose: { value: rig }, uPivot: { value: piv } }, defines: { PIV: piv.length, FRAMES, LEGA: bone('LegL'), LEGB: bone('LegR'), ...(carries(n) ? { ARM: bone('ArmL'), FORE: bone('ForeL'), TORCH: FRAMES * CLIPS.length } : {}), ...(sheathes(n) ? { SWORD: bone('Sword'), ARMR: bone('ArmR'), FORER: bone('ForeR'), HANDR: bone('HandR'), DRAW: FRAMES * CLIPS.length * 2, DRAWS } : {}) }, side: THREE.DoubleSide }))
     }
     // (every batch made now, so that the first battle does not stop to build them)
     for (const n of Object.values(KEYS)) for (let l = 2; l < 4; l++) { this.batch(this.view, n, l, false); this.batch(this.cast, n, l, true) }
@@ -182,7 +189,17 @@ export class Troops {
       const [clip, rate] = clipOverride ?? this.clipOf(u, now)
       let l = this.looks.get(id)
       const ci = CLIP_ID[clip]
-      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: VAULT, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y, draw: 0, armed: -99 }))
+      if (!l) this.looks.set(id, (l = { clip: ci, t: ((u.id * 37) % 100) / 100, f: 0, from: 0, mix: 1, on: 0, ax: x, ay: y, az: z, lx: x, ly: y, lz: z, up: VAULT, torch: 0, wait: 0, out: false, fx: 0, fz: 0, tx: x, tz: -y, draw: 0, armed: -99, tw: 0, leg: -1 }))
+      // a bowman shooting as he walks: his trunk turns to the foe, his legs go on
+      const v = u.dead || tilt || !u.r?.ranged || u.r.siege ? 0 : Math.hypot(u.vx, u.vy), shoots = u.swing >= 0 && v > 0.35 && clip === 'attack', want = shoots && !u.ctrl ? wrap(u.aimYaw - u.yaw) : 0
+      l.tw += Math.max(-9 * dt, Math.min(9 * dt, want - l.tw)); yaw += l.tw
+      let legs = 0
+      if (l.leg >= 0 && l.clip !== ci && !shoots && (clip === 'walk' || clip === 'run')) { l.from = l.f; l.mix = 0; l.t = l.leg; l.clip = ci }
+      if (shoots || (Math.abs(l.tw) > 0.03 && v > 0.35)) {
+        let to = wrap(Math.atan2(u.vy, u.vx) - yaw), way = 1; if (Math.abs(to) > 1.8) { to = wrap(to + Math.PI); way = -1 }
+        l.leg = ((((l.leg < 0 ? (l.clip === 1 || l.clip === 2 ? l.t : 0) : l.leg) + (way * dt * v) / 2.15) % 1) + 1) % 1
+        const at = l.leg * FRAMES, i = Math.min(FRAMES - 1, Math.floor(at)); legs = (((CLIP_ID.walk * FRAMES + i) * 64 + Math.floor((at - i) * 63.9)) * 256) + Math.round(128 + to * 40)
+      } else l.leg = -1
       if (l.clip !== ci) { l.from = l.f; l.mix = 0; if (rate >= 0 || clip === 'idle') l.t = 0; l.clip = ci }
       l.mix = Math.min(1, l.mix + dt / 0.14)
       if (rate >= 0) l.t = rate; else l.t = (l.t - rate * dt) % 1
@@ -199,7 +216,7 @@ export class Troops {
         const out = !!u.dead || u.swing >= 0 || (clip !== 'pray' && (id === this.own ? this.ownDrawn : now - l.armed < 5))
         l.draw = Math.min(1, Math.max(0, l.draw + (out ? dt / (u.swing >= 0 ? 0.14 : 0.5) : -dt / 0.5))); un = (1 - l.draw) * 0.998
       }
-      const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0 + un, f1, w, tilt), c = q.c!; c[o] = scale; c[o + 1] = (u.team === ME.team ? 0 : 1) + raise; c[o + 2] = flash; c[o + 3] = fade }
+      const write = (q: Batch) => { const o = q.add(x, z - fade * 1.3, -y, yaw + Math.PI / 2, f0 + un, f1, w, tilt), c = q.c!; c[o] = scale; c[o + 1] = (u.team === ME.team ? 0 : 1) + raise; c[o + 2] = flash; c[o + 3] = legs }
       if (vis) {
         const d = cp.distanceTo(sp.center)
         const lod = this.models.level(name, d / effDetail)
