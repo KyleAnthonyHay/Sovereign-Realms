@@ -6,7 +6,8 @@ export const FRAMES = 24
 export const CLIPS = ['idle', 'walk', 'run', 'attack', 'work', 'dead', 'ride', 'rideAttack', 'pray'] as const
 export type Clip = (typeof CLIPS)[number]
 type E = [number, number, number]
-/** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '-' = not there */
+/** turns about x (forward / back), y, z in radians, by bone; '@' = held to the world, not to the parent; '>' = moved by so much
+ *  (metres, the model's axes); '-' = not there */
 type Pose = Record<string, E | '-' | undefined> & { root?: E; rootAt?: E }
 
 const S = Math.sin, C = Math.cos, TAU = Math.PI * 2
@@ -90,9 +91,26 @@ function engine(clip: Clip, t: number): Pose {
   if (clip === 'walk' || clip === 'run') { const w: E = [p, 0, 0]; return { WheelFL: w, WheelFR: w, WheelRL: w, WheelRR: w, Chassis: [S(p * 2) * 0.012, 0, C(p) * 0.01] } }
   if (clip === 'attack') { const [a, s] = key(t, [[0, 0, 0], [0.56, -0.05, 0], [0.64, 1.45, 1], [0.7, 1.36, 1], [1, 0.9, 1]]); return { Arm: [a, 0, 0], Stone: s > 0.4 ? '-' : [0, 0, 0], Chassis: [t > 0.6 && t < 0.85 ? S((t - 0.6) * 25) * 0.05 : 0, 0, 0] } }
   if (clip === 'work') { const [a] = key(t, [[0, 0.9], [1, 0]]); return { Arm: [a, 0, 0], Stone: t < 0.9 ? '-' : [0, 0, 0], Crank: [p * 3, 0, 0] } }
-  if (clip === 'dead') { const f = ease(t * 1.5); return { Chassis: [0, 0, 0.22 * f], root: [0, 0, 0], rootAt: [0, -0.5 * f, 0], Arm: [0.5 * f, 0, 0], WheelFL: [0, 0, 1.2 * f], WheelRR: [0, 0, -0.9 * f], Stone: '-' } }
+  if (clip === 'dead') {
+    // it breaks apart (VLCatapult.cpp BreakUp): the arm, two wheels, the crank and the pennant are thrown off and lie where they
+    // fall; what is left tips over and goes into the ground. (way: to its left, to its front; metres a second out and up; degrees a second)
+    const f = ease(t * 1.5), o: Pose = { Chassis: [0, 0, 0.22 * f], root: [0, 0, 0], rootAt: [0, -0.5 * f, 0], Stone: '-', Rope: '-' }
+    for (const [n, wx, wz, out, up, turn, y0, rest] of BROKEN) {
+      const tau = t * BREAK, l = Math.hypot(wx, wz), land = (up + Math.sqrt(up * up + 19.6 * (y0 - rest))) / 9.8, a = Math.min(tau, land), slide = tau > land ? (1 - Math.exp(-4 * (tau - land))) * 0.12 : 0
+      o[n + '>'] = [(wx / l) * out * (a + slide), Math.max(rest - y0, up * a - 4.9 * a * a) + 0.5 * f, (wz / l) * out * (a + slide)]
+      const q = new THREE.Quaternion().setFromAxisAngle(_v.set(wz / l, 0, -wx / l), (turn * a * Math.PI) / 180), e = new THREE.Euler().setFromQuaternion(q)
+      o[n + '@'] = [e.x, e.y, e.z]
+    }
+    return o
+  }
   return {}
 }
+/** how long the engine's break-up plays, seconds */
+export const BREAK = 1.4
+const _v = new THREE.Vector3()
+const BROKEN: [string, number, number, number, number, number, number, number][] = [
+  ['Arm', -0.25, -1, 2.3, 4.2, 150, 1.6, 0.25], ['WheelFL', 1, 0.5, 3.3, 1.8, 200, 0.4, 0.12], ['WheelRR', -1, -0.5, 3, 1.6, 170, 0.4, 0.12], ['Crank', -1, -0.4, 2.6, 3, 190, 1.02, 0.12], ['Pennant', 1, 0.3, 1.5, 2.6, 110, 2.34, 0.2],
+]
 
 /** the left arm with a torch in the fist: over the shoulder's side, the forearm level before him (rows FRAMES * CLIPS.length on) */
 const TORCH: Pose = { ArmL: [-0.63, 0, 0.35], ForeL: [-0.91, 0, 0] }
@@ -153,7 +171,8 @@ export function bakeRig(name: string, model: Model) {
         if (par >= 0) solve(par)
         const pm = par >= 0 ? M[par] : root, pr = par >= 0 ? R[par] : rq, pp = par >= 0 ? bones[par].pivot : [0, 0, 0]
         v.set(k.pivot[0] - pp[0], k.pivot[1] - pp[1], k.pivot[2] - pp[2]).applyMatrix4(pm)
-        const held = ps[k.name + '@'], own = ps[k.name]
+        const held = ps[k.name + '@'], own = ps[k.name], off = ps[k.name + '>']
+        if (off && off !== '-') { v.x += off[0]; v.y += off[1]; v.z += off[2] }
         if (held && held !== '-') Q.setFromEuler(e.set(...held)); else { Q.copy(pr); if (own && own !== '-') Q.multiply(new THREE.Quaternion().setFromEuler(e.set(...own))) }
         R[b].copy(Q); T.makeRotationFromQuaternion(Q); T.setPosition(v); M[b].copy(T)
       }
