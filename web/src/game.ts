@@ -506,6 +506,17 @@ export class Game {
       const f = this.eye.aimed / d0
       if (f < 0.999 && was) { const t = this.eye.target, dx = (was.x - t.x) * (1 - f), dy = (was.y - t.y) * (1 - f), l = Math.hypot(dx, dy), k = Math.min(1, (d0 * 0.12) / Math.max(l, 1e-6)); this.eye.go(t.x + dx * k, t.y + dy * k) }
     }, { passive: false })
+    // (Safari tells of two fingers' twist and spread itself, where others send a wheel: the twist turns the view in both modes, the
+    // ground following the fingers; the spread zooms as a pinch does. VLKing.cpp: Turn += Twist, Step -= Pinch * 0.41)
+    let twist = 0, spread = 1
+    on(cv, 'gesturestart', (e: UIEvent) => { e.preventDefault(); twist = 0; spread = 1 })
+    on(cv, 'gesturechange', (e: UIEvent & { rotation?: number; scale?: number }) => {
+      e.preventDefault()
+      if (this.paused) return
+      const r = e.rotation ?? 0, k = Math.max(0.01, e.scale ?? 1), dy = -Math.log(k / spread) * 100
+      this.eye.turn(((r - twist) * Math.PI) / 180); twist = r; spread = k
+      if (this.hero) this.led.wheel({ deltaX: 0, deltaY: dy } as WheelEvent, true, false); else if (!this.eye.card) this.eye.zoom((dy * 0.0041) / 0.02528)
+    }, { passive: false })
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e))
     on(window, 'keyup', (e: KeyboardEvent) => { this.keys.delete(e.code); this.led.up(e.code); const t = this.downAt.get(e.code); this.downAt.delete(e.code); if (t !== undefined && performance.now() - t < 200 && !this.hero && !this.paused) this.tapped(e.code) })
     on(window, 'blur', () => { this.keys.clear(); this.led.up('AltLeft'); this.downAt.clear(); this.box = this.drag = this.pan = null })
@@ -597,7 +608,8 @@ export class Game {
       case 'KeyL': if (this.ships[0]?.team === this.team) this.unload(this.ships[0]); break
       case 'KeyX': this.mendOr(); break
       case 'KeyG': this.stance(); break
-      case 'KeyU': { const b = this.bld ?? this.realm.castle; if (b?.team === this.team) this.upgrade(b); break }
+      case 'KeyU': { const b = this.bld ?? (this.sel.length || this.ships.length ? null : this.realm.castle);      // (nothing chosen: the Temple, as the original's)
+        if (b?.team === this.team) this.upgrade(b); break }
       case 'KeyK': this.dismiss(); break
       case 'KeyT': if (this.placing) { this.sites.turn(e.shiftKey); this.sites.aim(this.placing) } else if (this.bld) this.turn(this.bld); break
       case 'KeyC': if (this.realm.castle) { this.chooseBuilding(this.realm.castle); this.eye.go(this.realm.castle.cx, this.realm.castle.cy) } break
@@ -728,8 +740,8 @@ export class Game {
     let x = +q.has('KeyD') + +q.has('ArrowRight') - +this.held('KeyA') - +q.has('ArrowLeft'), y = +q.has('KeyW') + +q.has('ArrowUp') - +this.held('KeyS') - +q.has('ArrowDown')
     if (this.set.edge && m.in && document.hasFocus() && !this.pan && !this.box) { if (m.x < 3) x--; if (m.x > W - 4) x++; if (m.y < 3) y++; if (m.y > H - 4) y-- }
     if (x || y) { const l = Math.hypot(x, y); this.eye.pan((x / l) * v, (y / l) * v) }
-    if (q.has('KeyQ')) this.eye.turn(1.7 * dt)
-    if (q.has('KeyE')) this.eye.turn(-1.7 * dt)
+    if (q.has('KeyQ')) this.eye.turn(-1.4 * dt)      // (the original's: Q turns the view clockwise, E the other way, 80 degrees a second, as in the hero view)
+    if (q.has('KeyE')) this.eye.turn(1.4 * dt)
     if (q.has('Equal') || q.has('NumpadAdd')) this.eye.zoom(1 - dt * 1.4)
     if (q.has('Minus') || q.has('NumpadSubtract')) this.eye.zoom(1 + dt * 1.4)
   }
