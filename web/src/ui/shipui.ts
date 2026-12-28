@@ -97,6 +97,6 @@ export function harbourPanel(g: Game, q: Harbour, live: (() => void)[], cost: Co
 function berthed(g: Game, s: Ship, live: (() => void)[]): HTMLElement {
   const F = g.world.fleet, why = F.canMend(s), fire = g.world.time - s.hurtAt < FLEET.calm, fill = h('i'), bar = h('div.bar', null, fill)
   live.push(() => { const f = s.hp / s.plan.hp; fill.style.width = `${f * 100}%`; fill.style.background = f < 0.35 ? 'var(--red)' : f < 0.6 ? 'var(--gold)' : ''; bar.title = `${s.name}: hull ${Math.ceil(s.hp)} of ${s.plan.hp}` })
-  return h('div.mend', null, h('span.nm', { onclick: () => g.chooseShips([s]), title: 'Click: choose it', style: 'cursor:pointer' }, s.name), bar, s.mend > 0 ? h('b' + (fire ? '.amber' : ''), null, fire ? 'Under fire: waits' : 'Repairing...') : why === 'Hull whole' ? h('span.soft', null, icon(I.check, 12), ' Hull whole')
+  return h('div.mend', null, h('span.nm', { onclick: () => g.chooseShips([s]), title: 'Click: choose it', style: 'cursor:pointer' }, s.name), bar, why === 'Being repaired' ? h('b' + (fire ? '.amber' : ''), null, fire ? 'Under fire: waits' : 'Repairing...') : why === 'Hull whole' ? h('span.soft', null, icon(I.check, 12), ' Hull whole')
     : h('button' + (why ? '.no' : ''), { title: `${why ? `Not now: ${why.toLowerCase()}.\n` : ''}Pay now: the hull is mended 100 a second while it lies here, never while it is under fire.`, onclick: () => g.mend(s) }, 'Repair ', icon(I.coin, 13), String(F.mendCost(s))))
 }

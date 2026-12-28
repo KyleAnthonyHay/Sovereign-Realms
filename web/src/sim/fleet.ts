@@ -30,7 +30,7 @@ export interface Ship {
 }
 /** one who stands, walks or fights on a ship, in the ship's frame */
 export interface Rider { ship: number; st: 'up' | 'seat' | 'off' | 'raid' | 'hand' | 'down' | 'walk'; x: number; y: number; z: number; yaw: number; path: Place[]; wait: number; goal: Pt | null; plank: number; idle: number; push: number; deck: boolean; /** in the Hulk's cabin (1), in her hold (2) */ hold?: number; /** he went down with a ship let go: no fall, no cry */ quiet?: boolean }
-export interface Harbour { team: number; x: number; y: number; ox: number; oy: number; queue: ShipKind[]; built: number; retry: number; /** the harbour house */ hut: { x: number; y: number; z: number; yaw: number } | null }
+export interface Harbour { team: number; x: number; y: number; ox: number; oy: number; queue: ShipKind[]; built: number; retry: number; /** it has been said that no slip is free */ full: boolean; /** the harbour house */ hut: { x: number; y: number; z: number; yaw: number } | null }
 export type Mark = Unit | Building | Ship
 
 const D = Math.PI / 180, clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
@@ -48,7 +48,7 @@ export class Fleet {
     for (const h of w.map.meta.harbours ?? []) {
       let hut: Harbour['hut'] = null, bd = 80
       for (const p of w.map.meta.props) if (p.m === 'SM_Port_Warehouse') { const d = hyp(p.p[0] - h.dock[0], p.p[1] - h.dock[1]); if (d < bd) { bd = d; hut = { x: p.p[0], y: p.p[1], z: p.p[2], yaw: p.y * D } } }
-      this.harbours.push({ team: h.team, x: h.dock[0], y: h.dock[1], ox: h.out[0], oy: h.out[1], queue: [], built: 0, retry: 0, hut })
+      this.harbours.push({ team: h.team, x: h.dock[0], y: h.dock[1], ox: h.out[0], oy: h.out[1], queue: [], built: 0, retry: 0, full: false, hut })
     }
     for (const p of w.map.meta.ports) {
       if (!this.harbours.some((h) => h.team === p.team)) continue
@@ -1132,7 +1132,9 @@ export class Fleet {
     const why = this.canBuy(team, k), h = this.harbour(team), p = SHIPS[k]
     if (why || !h) return why
     this.w.pay(team, p.gold, p.food); h.queue.push(k)
-    this.say(team, `${p.name} ordered: ready in ${p.time} s`)
+    // (built in turn: those before it count)
+    let t = 0; for (let i = 0; i < h.queue.length; i++) t += SHIPS[h.queue[i]].time * (i ? 1 : Math.max(0, 1 - h.built))
+    this.say(team, `${p.name} ordered: ready in ${Math.round(t)} s`)
     return null
   }
   unbuy(team: number, i: number) {
@@ -1140,14 +1142,16 @@ export class Fleet {
     if (!h || !k) return
     const f = i === 0 && h.built > 0 ? FLEET.cancel : 1, R = this.w.realms[team], p = SHIPS[k], g = Math.round(p.gold * f), o = Math.round(p.food * f)
     R.gold = Math.max(R.gold, Math.min(R.goldCap, R.gold + g)); R.food = Math.max(R.food, Math.min(R.foodCap, R.food + o))
-    h.queue.splice(i, 1); if (!i) h.built = 0
+    h.queue.splice(i, 1); if (!i) { h.built = 0; h.retry = 0; h.full = false }
     this.say(team, `${p.name} cancelled: ${g} gold and ${o} wheat back`)
   }
-  mendCost(s: Ship) { return Math.max(FLEET.repairLeast, Math.round((s.plan.hp - s.hp) * FLEET.repairGold)) }
+  /** what is not paid for yet: a ship hit again while she is mended is paid for again */
+  private lacks(s: Ship) { return s.plan.hp - s.hp - s.mend }
+  mendCost(s: Ship) { const n = this.lacks(s); return n < 1 ? 0 : Math.max(FLEET.repairLeast, Math.ceil(n * FLEET.repairGold - 1e-6)) }
   canMend(s: Ship): string | null {
     const h = this.harbour(s.team)
     if (s.hp >= s.plan.hp - 0.5) return 'Hull whole'
-    if (s.mend > 0) return 'Being repaired'
+    if (this.lacks(s) < 1) return 'Being repaired'
     if (!h || !this.inHarbour(h, s)) return 'Bring it to the harbour'
     return this.w.realms[s.team].gold < this.mendCost(s) ? 'Not enough gold' : null
   }
@@ -1169,12 +1173,13 @@ export class Fleet {
     const x = h.x + h.ox * 66, y = h.y + h.oy * 66, sl = this.freeSlip(h.team, h.x, h.y, 60, p)
     let at: { x: number; y: number; yaw: number } | null = null
     if (sl) at = { ...this.sea.berth(sl, p.stemX, p.hb), yaw: atan2(-sl.oy, -sl.ox) }
-    else for (let r = 0; r < 8 && !at; r++) for (let i = 0; i < Math.max(1, r * 6) && !at; i++) {
+    // (open water only off a shore without slips: else she waits for one)
+    else if (!this.sea.slips.some((q) => { const b = this.sea.berth(q, p.stemX, p.hb); return hyp(b.x - h.x, b.y - h.y) < 60 })) for (let r = 0; r < 8 && !at; r++) for (let i = 0; i < Math.max(1, r * 6) && !at; i++) {
       const X = x + cos((i / (r * 6 || 1)) * 6.283) * r * 5, Y = y + sin((i / (r * 6 || 1)) * 6.283) * r * 5, yaw = atan2(h.oy, h.ox)
       if (this.sea.isOpen(X, Y) && this.sea.roomAt(X, Y) > 8 && !this.sea.inSlipZone(X, Y) && !this.aground(p, X, Y, yaw) && !this.w.ships.some((o) => !o.dead && this.gap(p, X, Y, yaw, o) < 3)) at = { x: X, y: Y, yaw }
     }
-    if (!at) { if (h.retry <= 0) { h.retry = FLEET.retry; this.say(h.team, 'Harbour full. Move a boat out to sea to launch the next ship.', true) } return }
-    h.queue.shift(); h.built = 0; h.retry = 0
+    if (!at) { h.retry = FLEET.retry; if (!h.full) { h.full = true; this.say(h.team, 'Harbour full. Move a boat out to sea to launch the next ship.', true) } return }
+    h.queue.shift(); h.built = 0; h.retry = 0; h.full = false
     const s = this.add(k, h.team, at.x, at.y, at.yaw)
     this.w.emit({ e: 'launched', team: h.team, x: s.x, y: s.y, z: 0, id: s.id }); this.say(h.team, `A new ${p.name} is launched at the harbour`)
   }
@@ -1196,7 +1201,10 @@ export class Fleet {
       if (s.landing.length && (w.tick + s.id) % 10 === 0) this.tickLanding(s)
       if (s.kind === 'galleon') { if (s.mark) this.pursue(s); this.guns(s) }
       if (s.mend > 0) {
-        if (this.harbour(s.team) && w.time - s.hurtAt >= FLEET.calm) { const a = Math.min(s.mend, FLEET.repair * DT, s.plan.hp - s.hp); s.hp += a; s.mend -= Math.max(a, 1e-3); if (s.hp >= s.plan.hp - 0.01) { s.hp = s.plan.hp; s.mend = 0 } }
+        // (held under fire and away from her harbour: what is paid is kept for it)
+        const h = this.harbour(s.team)
+        if (s.hp >= s.plan.hp) s.mend = 0
+        else if (h && w.time - s.hurtAt >= FLEET.calm && this.inHarbour(h, s)) { const a = Math.min(s.mend, FLEET.repair * DT, s.plan.hp - s.hp); s.hp += a; s.mend = s.hp >= s.plan.hp - 0.5 ? 0 : Math.max(0, s.mend - a); if (s.hp > s.plan.hp - 0.01) s.hp = s.plan.hp }
       }
     }
   }
