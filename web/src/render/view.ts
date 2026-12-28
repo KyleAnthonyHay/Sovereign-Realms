@@ -7,6 +7,7 @@ import { BUILDINGS } from '../core/rules.ts'
 import type { Unit, World } from '../sim/world.ts'
 import { Day, START } from './day.ts'
 import { Ground } from './clearing.ts'
+import { Hall } from './hall.ts'
 import { Fx } from './fx.ts'
 import { Lamps } from './lamps.ts'
 import { Hand } from './hand.ts'
@@ -52,6 +53,8 @@ export class View {
   readonly scenery: Scenery
   /** the land made up under buildings */
   private pads: Ground
+  /** the Temples' rooms and doors */
+  readonly hall: Hall
   readonly rocks: Rocks
   readonly troops: Troops
   readonly ships: ShipsView
@@ -124,7 +127,7 @@ export class View {
     this.fixed.done()
     a.models.onFine = () => { this.scenery.dirty = this.scenery.bldsDirty = true }
     this.troops = new Troops(a.models, this.scene, this.shadows.moving); this.ships = new ShipsView(a.models, this.scene, this.shadows.moving); this.folk = new Villagers(this.scenery, this.scene, this.shadows.moving); this.beasts = new Beasts(a.models, this.scene, this.shadows.moving)
-    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene)
+    this.fx = new Fx(a.models, this.scene); this.hand = new Hand(a.models); this.lamps = new Lamps(this.scene); this.hall = new Hall(a.models, this.scene)
     this.marks = new Marks(this.scene, a.map)
     // Pre-create representative model shaders (plain, card, ghost, arrow + depth) so warm() compiles every program before gameplay.
     const warmBatch = new Batches(a.models, this.scene), warmDepth = new Batches(a.models, this.shadows.still, true)
@@ -262,6 +265,7 @@ export class View {
     this.folk.update(world, k, dt, cam, this.fr, this.shadows.b.frustum)
     this.life(world, eye, dt)
     this.fx.update(world, k, dt, me?.r.ranged ? { id: me.id, at: this.hand.rest } : null)
+    this.hall.update(world, cam, this.fr, dt, this.fx, this.lamps, this.day.dark)
     this.lit(world, eye); this.lamps.render(gl, eye.focus, eye.span, this.day.dark)
     const low = this.quality === 'low', coarse = this.quality !== 'high'
     this.shadows.render(

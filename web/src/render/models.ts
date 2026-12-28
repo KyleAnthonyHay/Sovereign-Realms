@@ -86,6 +86,11 @@ void main(){
   float ao = .74 + .26 * smoothstep(0., 2.2, oP.y * vI.x);
   if (vF > .5) { c = mix(vec3(dot(c, vec3(.3, .6, .1))), c, .86) * vec3(.92, .9, .98); ao = .62 + .38 * smoothstep(1., 8., oP.y); }
   if (n.y < -.3) ao *= .7;
+  #ifdef INDOOR
+  // (under the Temple's roof the sky does not light it: nave, then the side rooms)
+  float ax = abs(oP.x), inn = max(step(ax, 5.15) * step(oP.y, 11.5), step(ax, 8.7) * step(oP.y, 5.9)) * step(1.35, oP.y) * step(-12.7, oP.z) * smoothstep(5.9, 3.2, oP.z);
+  ao *= mix(1., .4, inn);
+  #endif
   vec3 L = lightOn(n, wP, ao);
   if (vF > .5) L += uSunCol * .1 * max(0., dot(-n, uSun));      // (leaves let some light through)
   c = c * L + c * glow * vec3(1.25, 1., .72);
@@ -146,6 +151,8 @@ export class Models {
   private fetcher: ((url: string) => Promise<Uint8Array>) | null = null
   private active = 0
   allowFine = true
+  /** models that get their fine level whatever the setting */
+  readonly always = new Set<string>()
   /** called when a model's fine levels have come */
   onFine: (name: string) => void = () => {}
   private mats = new Map<string, { main: THREE.ShaderMaterial; depth: THREE.ShaderMaterial }>()
@@ -160,7 +167,7 @@ export class Models {
   }
   /** request a model's fine level by nearness; favours closest visible objects */
   need(name: string, d: number) {
-    if (!this.allowFine) return
+    if (!this.allowFine && !this.always.has(name)) return
     const m = this.index[name]
     if (!m?.hd || this.loadedFine.has(name) || this.fine.has(name) || this.inflight.has(name)) return
     const prev = this.wanted.get(name)
@@ -172,7 +179,7 @@ export class Models {
     const m = this.index[name], n = m.lods.length, far = m.far
     let l = 0
     while (l < n - 1 && d > (far?.[l] ?? 1e9)) l++
-    if (m.hd && this.allowFine && !this.loadedFine.has(name)) {
+    if (m.hd && (this.allowFine || this.always.has(name)) && !this.loadedFine.has(name)) {
       const prefetch = (far?.[m.hd - 1] ?? 1e9) * 1.45
       if (d < prefetch) this.need(name, d)
     }
@@ -188,7 +195,7 @@ export class Models {
   }
   private pump() {
     const get = this.fetcher
-    if (!get || !this.allowFine) return
+    if (!get || (!this.allowFine && !this.always.size)) return
     while (this.active < 3 && this.wanted.size > 0) {
       let best = '', bd = Infinity
       for (const [k, d] of this.wanted) if (d < bd) { bd = d; best = k }
@@ -245,12 +252,12 @@ export class Models {
     return g
   }
   material(name: string, kind: Kind) {
-    const m = this.index[name], key = kind + m.step + (name === 'P_Arrow' ? 'arrow' : '')
+    const m = this.index[name], indoor = kind === 'plain' && (name === 'SM_Castle' || name === 'SM_TempleHall'), key = kind + m.step + (name === 'P_Arrow' ? 'arrow' : indoor ? 'in' : '')
     let q = this.mats.get(key)
     if (!q) {
       const glass = kind === 'ghost' || kind === 'plan'
       q = material(VS, glass ? MODEL_FS.replace('uniform sampler2DArray', 'uniform vec4 uGhost;\nuniform sampler2DArray') : MODEL_FS, {
-        uniforms: { uStep: { value: m.step }, uGhost: { value: kind === 'plan' ? PLAN : GHOST } }, defines: { ...this.defines(), TEAM: 1, ...(name === 'P_Arrow' ? { ARROW: 1 } : {}), ...(kind === 'card' ? { CARD: 1 } : {}), ...(glass ? { GHOST: 1 } : {}), ...(kind === 'fall' ? { FALL: 1 } : {}) },
+        uniforms: { uStep: { value: m.step }, uGhost: { value: kind === 'plan' ? PLAN : GHOST } }, defines: { ...this.defines(), TEAM: 1, ...(indoor ? { INDOOR: 1 } : {}), ...(name === 'P_Arrow' ? { ARROW: 1 } : {}), ...(kind === 'card' ? { CARD: 1 } : {}), ...(glass ? { GHOST: 1 } : {}), ...(kind === 'fall' ? { FALL: 1 } : {}) },
         side: THREE.DoubleSide, cut: true, transparent: glass,
       })
       this.mats.set(key, q)

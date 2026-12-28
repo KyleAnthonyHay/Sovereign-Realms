@@ -109,6 +109,8 @@ export class Lamps {
     this.flames.add(X, Y, Z, 0.5 * burn, lx + 0.09 * Math.sin(this.time * 2.3 + seed * 40), lz + 0.09 * Math.cos(this.time * 1.9 + seed * 23), 0, seed)
     this.glow(X, Y + 0.12, Z, 0.95, 0.34 * burn); this.light(X, Y + 0.15, Z, burn, 11, seed)
   }
+  /** an open fire: a few flames standing in one another, and their glow */
+  fire(x: number, y: number, z: number, size: number, seed: number) { for (let i = 0; i < 3; i++) this.flames.add(x + (i - 1) * size * 0.22, y, z + (i & 1 ? 0.2 : -0.1) * size, size * (1 - 0.22 * (i & 1 ? 0 : 1)), 0.1 * Math.sin(this.time * 2.1 + seed * 40 + i), 0.1 * Math.cos(this.time * 1.7 + seed * 23 + i), 0, seed + i * 0.27); this.glow(x, y + size * 0.4, z, size * 1.9, 0.3) }
   lantern(x: number, y: number, z: number, yaw: number, swing: number, burn: number, seed: number) {
     this.lanterns.add(x, y, z, 1, yaw, swing, burn, 0)
     if (burn > 0.02) { this.glow(x, y - 0.1, z, 0.55, 0.3 * burn); this.light(x, y + 0.05, z, 0.34 * burn, 7.5, seed) }

@@ -6,8 +6,9 @@ import { MeshoptSimplifier as S } from 'meshoptimizer'
 await S.ready
 const RAYS = Array.from({ length: 56 }, (_, i) => { const y = 1 - (2 * (i + 0.5)) / 56, r = Math.sqrt(1 - y * y), a = i * 2.39996; return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r) })
 
-/** drops every triangle from which no ray leaves the mesh. `down`: rays into the ground do not count as leaving. */
-export function hollow(l, { down = -1 } = {}) {
+/** drops every triangle from which no ray leaves the mesh. `down`: rays into the ground do not count as leaving.
+ *  `rooms`: the other way round, only what was dropped so and looks into a room at least that many metres deep */
+export function hollow(l, { down = -1, rooms = 0 } = {}) {
   const pos = new Float32Array(l.v.length * 3)
   l.v.forEach((v, i) => pos.set(v.p, i * 3))
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex([...Array(l.idx.length).keys()].map((i) => l.idx[i]))
@@ -17,15 +18,17 @@ export function hollow(l, { down = -1 } = {}) {
     a.fromArray(pos, l.idx[t] * 3); b.fromArray(pos, l.idx[t + 1] * 3); c.fromArray(pos, l.idx[t + 2] * 3)
     n.subVectors(b, a).cross(ray.direction.subVectors(c, a)); if (n.lengthSq() < 1e-16) continue
     n.normalize()
-    let seen = false
+    let seen = false, room = false
     out: for (const w of W) {
       for (const r of RAYS) {
         if (r.dot(n) < 0.05 || r.y < down) continue
         ray.origin.set(0, 0, 0).addScaledVector(a, w[0]).addScaledVector(b, w[1]).addScaledVector(c, w[2]).addScaledVector(n, 4e-4); ray.direction.copy(r)
-        if (!bvh.raycastFirst(ray, THREE.DoubleSide)) { seen = true; break out }
+        const hit = bvh.raycastFirst(ray, THREE.DoubleSide)
+        if (!hit) { seen = true; break out }
+        if (rooms && hit.distance > rooms) room = true
       }
     }
-    if (seen) idx.push(l.idx[t], l.idx[t + 1], l.idx[t + 2])
+    if (rooms ? room && !seen : seen) idx.push(l.idx[t], l.idx[t + 1], l.idx[t + 2])
   }
   return pack({ v: l.v, idx })
 }

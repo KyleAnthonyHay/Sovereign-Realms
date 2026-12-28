@@ -193,6 +193,8 @@ export class Scenery {
       for (let q = 0; q < near.length; q += 2) { const i = near[q]; if (z < near[q + 1] && Math.hypot(px - t[i], py - t[i + 1]) < t[i + 2] + (tight ? .1 : .55)) return true }
       for (const { b, c, s, cells } of houses) {
         const dx = px - b.x, dz = -py + b.y
+        // (the leaves of the Temple's door, while they are shut)
+        if (b.kind === 'castle' && z < b.z + 6.3 && Math.abs(dx * s + dz * c - 5.85) < 0.2 && Math.abs(dx * c - dz * s) < 1.8 && world.temples.shut(b)) return true
         if (!b.done && z > b.z + b.built * BUILDINGS[b.kind].h + .4) continue
         const col = Math.floor(2 * (dx*c - dz*s)) + Math.floor(2 * (dx*s + dz*c)) * 256 + Math.floor(2 * (z - b.z)) * 65536
         if (cells.has(col) || !tight && (cells.has(col-1) || cells.has(col+1) || cells.has(col-256) || cells.has(col+256))) return true

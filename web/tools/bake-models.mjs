@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 import sharp from 'sharp'
 import { GEN, SRC, gz, readGltf, readJson, write } from './lib.mjs'
+import { church } from './church.mjs'
 import { bricks, hollow } from './lighten.mjs'
 import { packLod } from './pack-models.mjs'
 import { fromQuads, plain, tidy, voxelize } from './voxel.mjs'
@@ -41,9 +42,12 @@ const load = (name, opt = {}) => {
   return opt.at ? prims.map((p) => ({ ...p, pos: p.pos.map((x, i) => x + opt.at[i % 3]) })) : prims
 }
 
-const PART = '.tmp/bake', JOBS = 6, jobs = [], me = /^--part=(\d+)$/.exec(process.argv[2] || '')?.[1], only = process.argv[me ? 3 : 2] && new RegExp(process.argv[me ? 3 : 2])
+// (--extra: what came later lies in a file of its own, models/build.bin, so that the big one need not be made anew)
+const extra = process.argv.includes('--extra'); if (extra) process.argv.splice(process.argv.indexOf('--extra'), 1)
+const PART = extra ? '.tmp/bake-build' : '.tmp/bake', JOBS = 6, jobs = [], me = /^--part=(\d+)$/.exec(process.argv[2] || '')?.[1], only = process.argv[me ? 3 : 2] && new RegExp(process.argv[me ? 3 : 2])
 fs.mkdirSync(PART, { recursive: true })
-const job = (name, run) => { if (!only || only.test(name)) jobs.push({ name, run }) }
+const LATER = /^SM_(Farmstead_C|Church|TempleHall|TempleDoor_[LR])$/
+const job = (name, run) => { if (LATER.test(name) === extra && (!only || only.test(name))) jobs.push({ name, run }) }
 /** lods: finest first; the first `hd` of them go into the model's own file. far: up to which distance each serves */
 function put(name, lods, extra = {}) {
   let m = 0
@@ -79,9 +83,49 @@ const vox = (prims, cell, opt) => fromQuads(voxelize(prims, cell, opt))
 // ---- buildings and ships: 12.5 cm voxels in the source; 25 cm cubes near, 50 cm far
 const fine = (p, tol = 0.03, opt) => { const t = hollow(tidy(p, tol), opt); return t }
 const lights = (n) => { const f = [`${G}/${n}.json`, `${MESH}/${n}.json`].find((x) => fs.existsSync(x)); return f ? (readJson(f).lights || []).filter((l) => l[3] > 0.03).slice(0, 8).map((l) => [l[0], l[2], -l[1]].map((x) => +x.toFixed(2))) : [] }
-for (const n of ['SM_Castle', 'SM_BarracksYard', 'SM_ArcheryHall', 'SM_WatchTower', 'SM_Granary', 'SM_Treasury', 'SM_Farmstead_A', 'SM_Farmstead_B', 'SM_SiegeWorkshop', 'SM_CatapultTower', 'SM_Dock', 'SM_Port_Warehouse', 'SM_Port_Crane', 'SM_TroopShip', 'SM_Galleon', 'SM_Transport', 'SM_ScoutBoat', 'SM_HorseStable']) job(n, () => {
+for (const n of ['SM_Castle', 'SM_BarracksYard', 'SM_ArcheryHall', 'SM_WatchTower', 'SM_Granary', 'SM_Treasury', 'SM_Farmstead_A', 'SM_Farmstead_B', 'SM_Farmstead_C', 'SM_SiegeWorkshop', 'SM_CatapultTower', 'SM_Dock', 'SM_Port_Warehouse', 'SM_Port_Crane', 'SM_TroopShip', 'SM_Galleon', 'SM_Transport', 'SM_ScoutBoat', 'SM_HorseStable']) job(n, () => {
   const p = load(n)
   put(n, [fine(p, 0.03, { down: -0.05 }), vox(p, 0.25, { cover: 0.28, tol: 0.1 }), vox(p, 0.5, { cover: 0.35, tol: 0.14 })], { hd: 1, far: [115, 240], lights: lights(n) })
+})
+
+// ---- what the original builds in code: blocks with a small chamfer (VLBlockMesh.h)
+const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+/** [slot, tint, centre, size] -> prims, y up */
+function blocks(list, bevel) {
+  const by = new Map()
+  for (const [slot, rgb, at, size] of list) {
+    let p = by.get(slot); if (!p) by.set(slot, (p = { slotId: slotId('V_' + slot), pos: [], nor: [], col: [], idx: [] }))
+    const ext = size.map((x) => x / 2), ch = bevel ? Math.min(0.0075, Math.min(...ext) * 0.21) : 0, ink = [lin(rgb >> 16), lin((rgb >> 8) & 255), lin(rgb & 255), 0]
+    const face = (q, n) => { const L = Math.hypot(...n), b = p.pos.length / 3, u = q[1].map((x, i) => x - q[0][i]), v = q[2].map((x, i) => x - q[0][i]), c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (c[0] * n[0] + c[1] * n[1] + c[2] * n[2] < 0) q = [q[0], q[3], q[2], q[1]]; for (const x of q) { p.pos.push(...x); p.nor.push(...n.map((y) => y / L)); p.col.push(...ink) } p.idx.push(b, b + 1, b + 2, b, b + 2, b + 3) }
+    for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
+      const b = (a + 1) % 3, c = (a + 2) % 3, pt = (i, inset, up) => { const q = [...at]; q[a] += s * (ext[a] + up); q[b] += (i === 0 || i === 3 ? -1 : 1) * (ext[b] - inset); q[c] += (i < 2 ? -1 : 1) * (ext[c] - inset); return q }, n = [0, 0, 0]; n[a] = s
+      const rim = [0, 1, 2, 3].map((i) => pt(i, ch, ch * 0.55)); face(rim, n)
+      if (ch) for (let i = 0; i < 4; i++) { const j = (i + 1) % 4, m = [...n]; if (i & 1) m[b] = i === 1 ? 0.55 : -0.55; else m[c] = i === 0 ? -0.55 : 0.55; face([rim[i], rim[j], pt(j, 0, 0), pt(i, 0, 0)], m) }
+    }
+  }
+  return [...by.values()]
+}
+job('SM_Church', () => { const p = blocks(church(), false); put('SM_Church', [hollow(plain(p), { down: -0.05 }), vox(p, 0.25, { cover: 0.28, tol: 0.1 }), vox(p, 0.5, { cover: 0.35, tol: 0.14 })], { hd: 1, far: [115, 240], lights: [[-1.6, 2.27, 3.85], [1.6, 2.27, 3.85]] }) })
+// the Temple's rooms: what cannot be seen of the castle from outside, drawn for those near its door
+job('SM_TempleHall', () => { const p = load('SM_Castle'), l = tidy(p, 0.03), r = hollow(l, { down: -0.05, rooms: 0.9 }); put('SM_TempleHall', [r, vox(p, 1, { cover: 0.35, tol: 0.2 })], { hd: 1, far: [60] }) })
+// the two leaves of its door, each about its own middle (VLCastleGate.cpp)
+for (const [n, s] of [['L', -1], ['R', 1]]) job('SM_TempleDoor_' + n, () => {
+  const out = [], B = (slot, c, x, y, z, w, d, h) => out.push([slot, c, [x / 100, z / 100, y / 100], [w / 100, h / 100, d / 100]]), gold = (...a) => B('gold', ...a), iron = (...a) => B('metal', ...a)
+  B('plank', 0x93522c, 0, 0, 0, 180, 24, 480)
+  for (const f of [-1, 1]) {
+    for (const x of [-80, 80]) gold(0xffdd87, x, f * 14, 0, 17, 8, 480)
+    for (const z of [-230, -149, 126, 186, 230]) gold(0xffda85, 0, f * 14, z, 174, 8, 16)
+    for (const z of [-190, 156, 208]) for (const x of [-43, 43]) { gold(0xffcf66, x, f * 16, z, 35, 9, 25); iron(0x906333, x, f * 21, z, 11, 4, 11) }
+    for (const e of [-1, 1]) {
+      iron(0xa66a36, e * 67, f * 14, -12, 9, 6, 257); iron(0xa66a36, 0, f * 14, -12 + e * 123, 126, 6, 11)
+      for (const z of [-102, 89]) { iron(0x79452a, e * 55, f * 15, z, 15, 7, 20); gold(0xffdb76, e * 55, f * 20, z, 8, 5, 8) }
+    }
+    iron(0x784024, -s * 47, f * 17, -32, 32, 9, 45); gold(0xffce64, -s * 47, f * 24, -24, 16, 10, 15)
+    for (const e of [-1, 1]) { gold(0xffffff, -s * 47, f * 29, -44 + e * 16, 38, 12, 7); gold(0xffffff, -s * 47 + e * 16, f * 29, -44, 7, 12, 38) }
+    gold(0xffce64, 0, f * 16, 48, 10, 10, 86); gold(0xffda85, 0, f * 16, 6, 34, 10, 9)
+    for (const e of [-1, 1]) for (let k = 0; k < 3; k++) { const x = e * (11 + k * 12); gold(0xffda85, x, f * 16, 69 - k * 8, 12, 10, 13); gold(0xffedab, x, f * 16, 79 + k * 5, 12, 10, 11) }
+  }
+  const p = blocks(out, true); put('SM_TempleDoor_' + n, [plain(p), plain(blocks(out.slice(0, 1), false))], { hd: 1, far: [60] })
 })
 
 // (the harbours' dressing and what stands on a ship)
@@ -178,12 +222,12 @@ job('P_Stone', () => put('P_Stone', [vox(load('SM_Catapult_Fireball'), 0.12, { c
 // ---- textures
 const file = (s) => s.startsWith('V_') ? `${SRC}/SourceArt/Textures/T_Vox_${s.slice(2)}.png` : `${SRC}/SourceArt/Redesign/Textures/T_RD_${s.slice(2)}.png`
 if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } else {
-  const bad = (await Promise.all(Array.from({ length: Math.min(JOBS, jobs.length) }, (_, i) => new Promise((ok) => spawn(process.execPath, ['--max-old-space-size=6000', import.meta.filename, '--part=' + i, ...process.argv.slice(2)], { stdio: 'inherit' }).on('exit', ok))))).some(Boolean)
+  const bad = (await Promise.all(Array.from({ length: Math.min(JOBS, jobs.length) }, (_, i) => new Promise((ok) => spawn(process.execPath, ['--max-old-space-size=6000', import.meta.filename, '--part=' + i, ...process.argv.slice(2), ...(extra ? ['--extra'] : [])], { stdio: 'inherit' }).on('exit', ok))))).some(Boolean)
   if (bad) process.exit(1)
   // all the parts into one file for the start, and one a model for the fine levels
   const names = fs.readdirSync(PART).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort(), bins = [], index = {}
   let at = 0, fineBytes = 0
-  fs.rmSync('public/models/hd', { recursive: true, force: true })
+  if (!extra) for (const f of fs.existsSync('public/models/hd') ? fs.readdirSync('public/models/hd') : []) if (!LATER.test(f.slice(0, -4))) fs.rmSync('public/models/hd/' + f)
   for (const n of names) {
     const m = readJson(`${PART}/${n}.json`), b = fs.readFileSync(`${PART}/${n}.bin`)
     for (const l of m.lods) if (!l.hd) l.o += at
@@ -191,6 +235,7 @@ if (me) { for (const [i, j] of jobs.entries()) if (i % JOBS === +me) j.run() } e
     if (m.hd) { const z = fs.readFileSync(`${PART}/${n}.hd`); fs.mkdirSync('public/models/hd', { recursive: true }); fs.writeFileSync(`public/models/hd/${n}.bin`, z); fineBytes += z.length }
   }
   console.log(`fine levels: ${(fineBytes / 1e6).toFixed(1)} MB in ${names.filter((n) => index[n].hd).length} files`)
+  if (extra) { write('models/build.bin', gz(Buffer.concat(bins))); write('models/build.json', Buffer.from(JSON.stringify({ models: index }))); process.exit(0) }
   const strip = []
   for (const s of slots) { if (!fs.existsSync(file(s))) console.warn('NO TEXTURE', s); strip.push(await sharp(fs.existsSync(file(s)) ? file(s) : file('V_paint')).removeAlpha().resize(128, 128, { kernel: 'nearest', fit: 'fill' }).png().toBuffer()) }
   write('models/blocks.webp', await sharp({ create: { width: 128, height: 128 * slots.length, channels: 3, background: '#fff' } }).composite(strip.map((input, i) => ({ input, left: 0, top: i * 128 }))).webp({ lossless: true }).toBuffer())
