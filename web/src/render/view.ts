@@ -208,6 +208,7 @@ export class View {
     }
   }
 
+  private readonly gait = (id: number) => this.beasts.gait(id)
   private readonly isExplored = (x: number, y: number, r: number): boolean => {
     const H = this.half, c = this.expCell, en = this.expN, g = this.expGrid
     const i0 = Math.max(0, Math.floor((x - r + H) / c)), i1 = Math.min(en - 1, Math.floor((x + r + H) / c))
@@ -248,6 +249,7 @@ export class View {
     // Full detail keeps the troops' finest shapes as far out as everything else; the lighter settings switch earlier.
     const troopDetail = this.quality === 'high' ? q.detail * Math.max(1, projScale) : (this.quality === 'medium' ? 0.68 : 0.44) * projScale
     const me = eye.seeing ? this.self : null, held = this.hand.update(me, eye, dt, k, world.time)
+    this.hand.gait = this.gait; this.beasts.under = me?.on ?? 0
     this.troops.clear = me ? { x: cam.position.x, y: -cam.position.z, r: 1.2 } : null
     this.ships.update(world, k, dt, cam, this.fr, effDetail, this.shadows.b.frustum, this.fx)
     this.beasts.update(world, k, dt, cam, this.fr, this.hidden, effDetail, this.shadows.b.frustum, this.fx)

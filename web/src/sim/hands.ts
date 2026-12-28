@@ -27,15 +27,15 @@ export interface Hand {
   out: boolean; drawn: number; rest: number
   /** seconds he still faces where he struck; the button must first be let go; when the jump was last pressed */
   face: number; wait: boolean; hop: number
-  /** how strongly the bow was drawn when he let go */
-  pull: number
+  /** how strongly the bow was drawn when he let go; how many of his blows have landed */
+  pull: number; hits: number
 }
 
 export class Hands {
   private w: World
   constructor(w: World) { this.w = w }
 
-  of(u: Unit): Hand { return (u.hand ??= { cut: 0, more: false, guard: 0, out: false, drawn: 0, rest: 0, face: 0, wait: true, hop: -9, pull: 1 }) }
+  of(u: Unit): Hand { return (u.hand ??= { cut: 0, more: false, guard: 0, out: false, drawn: 0, rest: 0, face: 0, wait: true, hop: -9, pull: 1, hits: 0 }) }
   /** taken in hand: what the buttons do already is not meant for him */
   take(u: Unit) { u.hand = undefined; this.of(u); u.was = 3; if (u.bow) { u.bow = 0; u.swing = -1 } }
   /** F: the sword out, or away */
@@ -59,6 +59,7 @@ export class Hands {
     const aim = u.on ? null : this.facing(u)
     if (aim !== null) u.yaw = turn(u.yaw, aim, (u.bow ? BOW_TURN : TURN) * DT)
     else if (m > 0.1) u.yaw = turn(u.yaw, atan2(c.y, c.x), 11 * DT)
+    else if (c.look && !u.on) u.yaw = turn(u.yaw, c.yaw, 9.4248 * DT)        // (standing with the glass up he turns with it)
     w.travel(u, c.x, c.y, m > 0.1 ? (u.bow ? r.walk * (u.on ? 1 : u.bow === 5 ? 0.45 : 0.2) : c.look ? r.walk * 0.6 : c.run ? r.run : r.walk) : 0)
     u.homeX = u.x; u.homeY = u.y
     if (!u.on && !u.fly) w.fleet.tryHero(u)
@@ -104,10 +105,10 @@ export class Hands {
     const w = this.w, r = u.r, yaw = u.on ? u.ctrl!.yaw : u.yaw, fx = cos(yaw), fy = sin(yaw), reach = REACH + (u.kind === 'spearman' ? 0.9 : 0)
     let best: Unit | null = null, bd = reach
     for (const e of this.men(u, reach)) { const dx = e.x - u.x, dy = e.y - u.y, d = hyp(dx, dy); if (d < bd && Math.abs(e.z - u.z) <= 1.5 && (d < 0.6 || (dx * fx + dy * fy) / d >= 0.1)) { bd = d; best = e } }
-    if (best) { w.hurt(best, r.dmg, u.team, u.id); w.emit({ e: 'hit', x: best.x, y: best.y, z: best.z + 1.1 }); return }
+    if (best) { this.of(u).hits++; w.hurt(best, r.dmg, u.team, u.id); w.emit({ e: 'hit', x: best.x, y: best.y, z: best.z + 1.1 }); return }
     let wall: Building | null = null; bd = WALL
     for (const b of w.buildings) { if (b.team === u.team || b.kind === 'mine' && !b.known[u.team]) continue; const d = w.gapTo(b, u.x, u.y); if (d < bd && (d < 0.4 || w.gapTo(b, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { bd = d; wall = b } }
-    if (wall) { const c = w.nearCorner(wall, u.x, u.y, 3.3); if (c >= 0) { w.hurtCorner(wall, c, r.dmg); w.touched(wall, u.id) } else w.hurtBuilding(wall, r.dmg, u.team, u.id); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return }
+    if (wall) { this.of(u).hits++; const c = w.nearCorner(wall, u.x, u.y, 3.3); if (c >= 0) { w.hurtCorner(wall, c, r.dmg); w.touched(wall, u.id) } else w.hurtBuilding(wall, r.dmg, u.team, u.id); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return }
     if (u.rider) return
     for (const s of w.ships) if (s.team !== u.team && !s.dead) { const d = w.fleet.dist(s, u.x, u.y); if (d < HULL && (d < 0.4 || w.fleet.dist(s, u.x + fx * 0.3, u.y + fy * 0.3) < d)) { w.fleet.hurt(s, r.dmg, u.team); w.emit({ e: 'hitBuilding', x: u.x + fx, y: u.y + fy, z: u.z + 1.1 }); return } }
   }

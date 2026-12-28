@@ -32,7 +32,7 @@ const join = (p: V, q: Q, f: Frame): Frame => ({ p: vec(p, f), q: quat().copy(f.
 
 interface Look {
   clock: number; seen: number; spread: number; run: number; cycle: number; air: V; turn: number; bank: number; yaw: number; press: number; spring: number; flare: number; pounce: number; wasAir: boolean
-  tail: number[]; flex: number[][][]; planted: boolean[]; row: number; saddle: Frame; peak: number
+  tail: number[]; flex: number[][][]; planted: boolean[]; row: number; saddle: Frame; peak: number; lion: boolean; dip: number
 }
 export class Beasts {
   private models: Models
@@ -70,6 +70,15 @@ export class Beasts {
   /** 0 on the ground to 1 with wings spread, and how the last landing presses it down */
   pressed(mount: number) { return this.looks.get(mount)?.press ?? 0 }
   spread(mount: number) { return this.looks.get(mount)?.spread ?? 0 }
+  /** a lion's nod, its snap at a foe, its dip in a dive and its bank, for its rider's eyes */
+  gait(mount: number) {
+    const l = this.looks.get(mount); if (!l?.lion) return null
+    const g = this.nod; g.nod = l.run * S(l.cycle) + l.spread * S(l.clock * 5); g.snap = smooth(0.1, 0.32, l.pounce) - smooth(0.32, 0.64, l.pounce); g.dip = l.dip; g.bank = l.bank
+    return g
+  }
+  private nod = { nod: 0, snap: 0, dip: 0, bank: 0 }
+  /** through its rider's eyes the lion itself is not drawn: the view shows its mane (hand.ts) */
+  under = 0
 
   update(world: World, k: number, dt: number, cam: THREE.PerspectiveCamera, fr: THREE.Frustum, hidden: number, detail: number, shadowFr: THREE.Frustum, fx: Fx) {
     for (const b of this.view.values()) b.clear()
@@ -87,22 +96,24 @@ export class Beasts {
       let dy = u.yaw - u.pyaw; if (dy > PI) dy -= 2 * PI; if (dy < -PI) dy += 2 * PI
       const yaw = u.pyaw + dy * k, lion = u.kind === 'lion', name = lion ? 'U_Lion' : 'U_Horse'
       sp.center.set(x, z + 1.3, -y); sp.radius = lion ? 3.6 : 2
-      const vis = u.id !== hidden && fr.intersectsSphere(sp), sh = shadowFr.intersectsSphere(sp), d = cp.distanceTo(sp.center)
+      const own = u.id === hidden, vis = (!own || lion) && (!lion || u.id !== this.under) && fr.intersectsSphere(sp), sh = shadowFr.intersectsSphere(sp), d = cp.distanceTo(sp.center)
       let l = this.looks.get(u.id)
-      if (!l) this.looks.set(u.id, (l = { clock: (u.id * 1.37) % 9, seen: 0, spread: 0, run: 0, cycle: 0, air: new THREE.Vector3(), turn: 0, bank: 0, yaw, press: 0, spring: 0, flare: 0, pounce: 1, wasAir: false, tail: new Array(8).fill(0), flex: [0, 1].map(() => [0, 1, 2].map(() => [0, 0, 0])), planted: [true, true, true, true], row: 0, saddle: { p: new THREE.Vector3(0, 140, 0), q: new THREE.Quaternion() }, peak: 0 }))
+      if (!l) this.looks.set(u.id, (l = { clock: (u.id * 1.37) % 9, seen: 0, spread: 0, run: 0, cycle: 0, air: new THREE.Vector3(), turn: 0, bank: 0, yaw, press: 0, spring: 0, flare: 0, pounce: 1, wasAir: false, tail: new Array(8).fill(0), flex: [0, 1].map(() => [0, 1, 2].map(() => [0, 0, 0])), planted: [true, true, true, true], row: 0, saddle: { p: new THREE.Vector3(0, 140, 0), q: new THREE.Quaternion() }, peak: 0, lion, dip: 0 }))
       l.seen = now
-      if (!vis && !sh && u.id !== hidden && !u.under) continue
-      if (row >= this.rows) this.grow()
+      if (!vis && !sh && !own && !u.under) continue
+      if (row + 1 >= this.rows) this.grow()
       l.row = row; nv = nq = 0
       const step = Math.min(dt, 0.1)
       l.clock += step
       if (lion) this.lion(u, l, x, y, z, yaw, k, step, age, world, vis && d < 90 ? fx : null)
       else this.horse(u, l, x, y, z, step, age, vis && d < 60 ? fx : null)
       const flash = u.dead ? 0 : Math.max(0, 1 - (now - u.hurtAt) / 0.18)
-      const write = (q: Batch) => { const o = q.add(x, z, -y, yaw + PI / 2, row, row, 0, 0), c = q.c!; c[o] = 1; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = 0 }
-      if (vis) write(this.batch(false, name, this.models.level(name, d / detail)))
+      // (through its own eyes it sees its forelegs and its wings, not its trunk and head: a second row, without them)
+      if (own && lion) { const o = row * W * 4, d = this.data; d.copyWithin(o + W * 4, o, o + W * 4); d.fill(0, o + W * 4, o + W * 4 + (JAW + 1) * 12) }
+      const write = (q: Batch, r = row) => { const o = q.add(x, z, -y, yaw + PI / 2, r, r, 0, 0), c = q.c!; c[o] = 1; c[o + 1] = u.team === ME.team ? 0 : 1; c[o + 2] = flash; c[o + 3] = 0 }
+      if (vis) write(this.batch(false, name, this.models.level(name, d / detail)), own ? row + 1 : row)
       if (sh) { write(this.batch(true, name, d < 45 && detail > 1 ? 2 : 3)); this.hasCasters = true }
-      row++
+      row += own && lion ? 2 : 1
     }
     if (row) this.tex.needsUpdate = true
     for (const b of this.view.values()) b.done()
@@ -134,6 +145,7 @@ export class Beasts {
     const near = air && f.vz < 0 ? z - world.map.stand(x, y) : 9
     l.flare += ((air ? 1 - smooth(0.5, 2.2, near) : 0) - l.flare) * Math.min(1, dt * (air ? 16 : 5))
     this.press(l, dt)
+    l.dip += ((air && (f.diving || f.pull > 0) ? smooth(200, 1500, -vz) * (1 - l.flare) : 0) - l.dip) * Math.min(1, dt * 9)
     const fall = u.dead ? smooth(0.02, 0.62, age) : 0, sink = u.dead ? smooth(5, 5.7, age) : 0
     const swipeTurn = smooth(0, 0.22, l.pounce) - smooth(0.43, 0.8, l.pounce)
     const topple = rot(-9 * fall, (-f.swipe / D) * swipeTurn, 79 * fall), pivot = at(0, 0, 108), fallen = at(0, 96 * fall, -50 * fall - 250 * sink)
