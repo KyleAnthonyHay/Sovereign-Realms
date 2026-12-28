@@ -19,6 +19,7 @@ import { MOUNT } from './sim/mounts.ts'
 import { clock } from './ui/dom.ts'
 import { Sides } from './sides.ts'
 import { Signs, type Brush } from './signs.ts'
+import { towerSight } from './ui/towersight.ts'
 import { TempleHand } from './templehand.ts'
 import { Sites, type Placing } from './sites.ts'
 import { DT, World, type Event, type Building, type Field, type Unit } from './sim/world.ts'
@@ -62,6 +63,18 @@ export class Game {
   cmd = false; sheathed = true; private struckAt = 0
   private downAt = new Map<string, number>()
   placing: Placing | null = null
+  private seen: { key: string; at: Float32Array } = { key: '', at: new Float32Array(0) }
+  /** the dashed line of how far a tower to be would see over the ground */
+  private towerEye(g: CanvasRenderingContext2D, P: (x: number, y: number, z: number) => { x: number; y: number; z: number }, pl: Placing, range: number) {
+    const B = BUILDINGS[pl.kind], key = `${pl.kind}|${pl.x}|${pl.y}|${pl.yaw}`, m = this.world.map
+    if (this.seen.key !== key) {
+      const c = Math.cos(pl.yaw), s = Math.sin(pl.yaw), lx = (B.w[0] + B.w[1]) / 2, lz = (B.d[0] + B.d[1]) / 2, x = pl.x + lx * c + lz * s, y = pl.y + lx * s - lz * c
+      this.seen = { key, at: towerSight(m, x, y, m.stand(x, y), pl.yaw, (B.w[1] - B.w[0]) / 2, (B.d[1] - B.d[0]) / 2, range) }
+    }
+    const q = this.seen.at; let on = false; g.strokeStyle = 'rgba(140,217,255,.55)'; g.lineWidth = 1.6; g.setLineDash([7, 6]); g.beginPath()
+    for (let i = 0; i + 3 < q.length; i += 2) for (let j = i ? 1 : 0; j <= 4; j++) { const x = q[i] + (q[i + 2] - q[i]) * j / 4, y = q[i + 1] + (q[i + 3] - q[i + 1]) * j / 4, p = P(x, y, Math.max(0, m.stand(x, y)) + 0.15); if (p.z > 1) { on = false; continue } if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true }
+    g.stroke(); g.setLineDash([])
+  }
   notes: Note[] = []
   hero = false
   /** through his own eyes; and the overview to come back to, if it was there that V was pressed */
@@ -917,7 +930,7 @@ export class Game {
     if (pl?.on) {
       // (a tower's reach goes from its walls, the catapult tower's from its middle)
       const L = BUILDINGS[pl.kind].levels[0], col = pl.why ? 'rgba(255,77,64,.8)' : 'rgba(240,190,90,.8)'
-      if (L.range) { if (pl.kind === 'cattower') loop(pl.x, pl.y, L.range, col, []); else walls(pl, L.range, col, []); this.signs.reach(B, low, L.range, !pl.why) }
+      if (L.range) { if (pl.kind === 'cattower') loop(pl.x, pl.y, L.range, col, []); else walls(pl, L.range, col, []); this.signs.reach(B, low, L.range, !pl.why); if (w.fog) this.towerEye(g, P, pl, L.range) }
       // near its walls the castle's own workers build
       const C = this.realm.castle; if (C && pl.kind !== 'mine') { walls(C, RULES.zone, `rgba(255,216,120,${pl.zone ? 0.9 : 0.6})`); this.signs.zone(B, low) } }
     const b0 = this.bld
