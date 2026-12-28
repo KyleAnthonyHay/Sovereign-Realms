@@ -48,7 +48,7 @@ export class Mounts {
   sendToPray(u: Unit) {
     const why = !u.r.hero ? 'Only a hero can pray for the Lion' : this.whyNot(u.team)
     if (why) { this.w.emit({ e: 'note', team: u.team, text: why, bad: true }); return }
-    this.w.give(u, { t: 'pray' })
+    this.w.command.clear([u]); this.w.give(u, { t: 'pray' })
   }
   private begin(u: Unit): boolean {
     const c = this.offering(u.team), a = this.altar[u.team]
@@ -121,6 +121,7 @@ export class Mounts {
     if (!men.length || !free(at)) return
     const herd = [at, ...(horse ? w.units.filter((m) => m !== at && free(m) && (m.team === at.team) && hyp(m.x - at.x, m.y - at.y) < 24).sort((a, b) => hyp(a.x - at.x, a.y - at.y) - hyp(b.x - at.x, b.y - at.y) || a.id - b.id) : [])]
     let n = 0
+    w.command.clear(men)
     for (const m of herd) {
       if (!men.length) break
       let b = 0

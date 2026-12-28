@@ -57,6 +57,8 @@ export class Commander {
     if (builders.length < Math.min(p.builders, RULES.maxBuilders[R.castleLevel - 1]) && !home.queue.includes('builder')) w.train(home, 'builder')
     for (const s of sites) if (!builders.some((u) => u.order.t === 'build' && u.order.id === s.id)) { const f = builders.find((u) => u.order.t !== 'build'); if (f) w.build([f], s.id) }
     for (const b of w.buildings) if (b.team === this.team && b.done && b.hp < w.maxHp(b) * 0.7 && w.time - b.hurtAt > 8 && !builders.some((u) => u.order.t === 'build')) { const f = builders.find((u) => u.order.t === 'idle'); if (f) w.build([f], b.id) }
+    if (w.time - home.hurtAt > 10 && w.cornerCost(home) && R.gold >= w.cornerCost(home) + 100) w.payCorners(home)
+    if (home.corners.some((c) => c.paid) && !builders.some((u) => u.order.t === 'build' && u.order.id === home.id)) { const f = builders.find((u) => u.order.t !== 'build'); if (f) w.build([f], home.id) }
     if (!builders.length || sites.length >= builders.length || w.time - this.laid < p.cadence) return
     const has = (k: BuildingKind) => this.count(k), pay = (k: BuildingKind) => { const L = BUILDINGS[k].levels[0]; return R.gold >= L.gold + this.navy.save.gold && R.food >= L.food + this.navy.save.food }
     // first gold, then men, then bread, then the rest: what is wanted next is saved for

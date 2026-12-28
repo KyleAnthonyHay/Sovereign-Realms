@@ -42,7 +42,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingRule> = {
   castle: {
     name: 'Castle', model: 'SM_Castle', portrait: 11, w: [-11.5, 11.5], d: [-15, 11.5], h: 13.5, sight: 40, icon: 27, muzzle: 12, trains: ['builder', 'spy', 'jonathan'], about: 'The heart of the realm. Lose it and the battle is lost.',
     levels: ([[0, 0, 0, 13, 60, 8400, 600, 1, 36], [300, 0, 80, 27, 80, 10500, 1000, 2, 36], [550, 150, 90, 40, 100, 12600, 1500, 2, 40], [850, 300, 110, 53, 125, 14700, 2200, 3, 40], [1200, 450, 130, 70, 150, 16800, 3000, 3, 44], [1650, 650, 150, 87, 175, 18900, 4000, 4, 44], [2200, 900, 180, 109, 200, 21000, 5500, 4, 48]] as number[][])
-      .map(([g, f, s, housing, ceiling, hp, storage, shots, dmg]) => L(g, f, s, hp, { housing, ceiling, storage, shots, dmg, every: 1.4, range: 24, yield: 10 })),
+      .map(([g, f, s, housing, ceiling, hp, storage, shots, dmg]) => L(g, f, s, hp, { housing, ceiling, storage, shots, dmg, every: 1.4, range: 10, yield: 10 })),
   },
   farm: {
     name: 'Farm', model: 'SM_Farmstead_A', models: ['SM_Farmstead_A', 'SM_Farmstead_B'], portrait: 16, group: 'Economy', w: [-11.5, 11.5], d: [-9, 10], h: 7.5, sight: 18, icon: 5, about: 'Brings in food and houses troops.',
@@ -90,6 +90,8 @@ export const BUILDABLE: BuildingKind[] = ['farm', 'treasury', 'granary', 'barrac
 export const RULES = {
   gold: 400, food: 300, swordsmen: 5, archers: 3, builders: 1, payout: 6, respawn: 100, restDelay: 8, restRate: 0.04,
   maxBuilders: [2, 3, 3, 4, 4, 5, 6], maxTowers: [3, 3, 4, 4, 5, 5, 6], maxCatTowers: 2, perSite: 4, repair: 28, cancelRefund: 0.75, demolishRefund: 0.3, siteHealth: 0.15, gap: 1, queue: 8, spyCooldown: 300,
+  // the castle's workers build this far from its walls; the catapult tower's nearest shot; the corners' share of its health; a tower's archers
+  zone: 25, catMin: 15, cornerShare: 0.12, restock: 40, lookout: 3,
 }
 /** one of each in a realm */
 export const SINGLE: BuildingKind[] = ['treasury', 'granary', 'stable']

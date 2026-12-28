@@ -1,14 +1,18 @@
 // Everything a player can do to a battle, as plain messages. Every browser of a battle applies the same messages in the
 // same step, so this and the simulation are all that must agree; nothing else may touch the world.
-import { cos, hyp, sin } from '../core/det.ts'
+import { hyp } from '../core/det.ts'
 import { BUILDINGS, TROOPS, type BuildingKind, type Stance, type UnitKind } from '../core/rules.ts'
 import { SHIPS, type ShipKind } from '../core/ships.ts'
+import type { Shape } from '../sim/command.ts'
 import { World, type Building, type Unit } from '../sim/world.ts'
 
 export type Cmd =
-  | { c: 'move'; u: number[]; x: number; y: number; a?: 1; q?: 1; f?: number }
-  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1 }
-  | { c: 'patrol'; u: number[]; x: number; y: number }
+  // (s: the formation; l: each at his own speed; w: at a walk)
+  | { c: 'move'; u: number[]; x: number; y: number; a?: 1; q?: 1; f?: number; s?: Shape; l?: 1; w?: 1 }
+  | { c: 'attack' | 'build'; u: number[]; id: number; q?: 1; s?: Shape; l?: 1 }
+  | { c: 'patrol'; u: number[]; p: [number, number][]; s?: Shape }
+  | { c: 'form'; u: number[]; s: Shape } | { c: 'guard'; u: number[]; id: number } | { c: 'roam'; u: number[] } | { c: 'ground'; u: number[]; x: number; y: number }
+  | { c: 'aim'; b: number; x?: number; y?: number; id?: number } | { c: 'corners' | 'unrally'; b: number } | { c: 'feed'; b: number; n: number }
   | { c: 'stop' | 'free' | 'dismiss'; u: number[] }
   | { c: 'stance'; u: number[]; s: Stance }
   | { c: 'place'; k: BuildingKind; x: number; y: number; r: number; u: number[] }
@@ -17,7 +21,7 @@ export type Cmd =
   | { c: 'train'; b: number; k: UnitKind } | { c: 'untrain'; b: number; i: number }
   | { c: 'rally'; b: number; x: number; y: number }
   | { c: 'hero'; id: number; x: number; y: number; r: 0 | 1; h: 0 | 1; a: number; d?: number; b?: 0 | 1; k?: number } | { c: 'jump'; id: number }
-  | { c: 'follow'; id: number; u: number[] }
+  | { c: 'follow'; id: number; u: number[]; s?: Shape } | { c: 'unfollow'; id: number }
   | { c: 'board' | 'storm'; u: number[]; s: number }
   | { c: 'unload'; s: number; x?: number; y?: number }
   | { c: 'sail'; s: number[]; x: number; y: number; q?: 1 } | { c: 'cruise'; s: number[]; x: number; y: number; q?: 1 }
@@ -30,8 +34,6 @@ const STANCES: Stance[] = ['aggressive', 'defensive', 'hold']
 
 export class Orders {
   private w: World
-  /** hero -> who walks behind him */
-  private trail = new Map<number, Set<number>>()
   /** hero -> the player who has him in hand */
   readonly hands = new Map<number, number>()
   constructor(w: World) { this.w = w }
@@ -44,12 +46,21 @@ export class Orders {
     if (w.over >= 0) return
     // (a hero in someone's hand hears no orders)
     const us = 'u' in m ? this.own(team, m.u).filter((u) => m.c === 'free' || m.c === 'dismount' || (!u.ctrl && !u.rider && !u.under && !u.praying)) : []
-    if (m.c !== 'follow' && m.c !== 'stance') for (const t of this.trail.values()) for (const u of us) t.delete(u.id)
+    const shape = ('s' in m && Number.isInteger(m.s) && (m.s as number) >= 0 && (m.s as number) <= 5 ? m.s : 0) as Shape
     switch (m.c) {
-      case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined); break
-      case 'attack': { const t = w.mark(m.id); if (t && t.team !== team) w.attack(us, m.id, !!m.q); break }
-      case 'build': if (this.site(team, m.id)) w.build(us, m.id, !!m.q); break
-      case 'patrol': if (num(m.x, m.y)) w.patrol(us, m.x, m.y); break
+      case 'move': if (num(m.x, m.y) && us.length) w.move(us, m.x, m.y, !!m.a, !!m.q, num(m.f) ? m.f : undefined, shape, !m.l, !!m.w); break
+      case 'attack': { const t = w.mark(m.id); if (t && t.team !== team) w.attack(us, m.id, !!m.q, shape, !m.l); break }
+      // (Builders sent to a castle with hurt corners: their mending is paid for)
+      case 'build': { const b = this.site(team, m.id); if (!b) break; if (us.some((u) => u.kind === 'builder') && w.cornerCost(b)) w.payCorners(b); w.build(us, m.id, !!m.q); break }
+      case 'patrol': if (Array.isArray(m.p) && m.p.length && m.p.length <= 24 && m.p.every((p) => Array.isArray(p) && num(p[0], p[1]))) w.command.patrol(us, m.p.map((p) => [p[0], p[1]]), shape); break
+      case 'form': w.command.formUp(us, shape); break
+      case 'guard': { const t = w.mark(m.id); if (t && t.team === team) w.command.guard(us, m.id); break }
+      case 'roam': w.command.roam(us); break
+      case 'ground': if (num(m.x, m.y)) w.command.bombard(us, m.x, m.y); break
+      case 'aim': { const b = this.site(team, m.b); if (b) w.aimBuilding(b, num(m.x, m.y) ? { x: m.x!, y: m.y!, on: num(m.id) ? m.id! : 0 } : null); break }
+      case 'corners': { const b = this.site(team, m.b); if (b?.kind === 'castle') w.payCorners(b); break }
+      case 'unrally': { const b = this.site(team, m.b); if (b) b.rally = null; break }
+      case 'feed': { const b = this.site(team, m.b); if (b && num(m.n)) b.feed = Math.max(0, Math.min(9, m.n | 0)); break }
       case 'stop': w.stop(us); break
       case 'dismiss': for (const u of us) if (u.kind !== 'king') w.hurt(u, 1e6, 1 - team, 0); break
       case 'free': for (const u of us) if (this.hands.get(u.id) === player) { u.ctrl = null; this.hands.delete(u.id) } break
@@ -64,12 +75,13 @@ export class Orders {
       case 'hero': {
         const u = w.unit(m.id), by = u && this.hands.get(u.id)
         if (!u || u.team !== team || (!u.r.hero && !(u.fly && !u.under)) || u.praying || !num(m.x, m.y, m.a) || (by !== undefined && by !== player)) break
-        if (!u.ctrl) { if (!u.rider) w.give(u, { t: 'idle' }); this.hands.set(u.id, player) }
+        if (!u.ctrl) { if (!u.rider) w.stop([u]); this.hands.set(u.id, player) }
         const l = hyp(m.x, m.y), k = l > 1 ? 1 / l : 1
         u.ctrl = { x: m.x * k, y: m.y * k, run: !!m.r, hit: !!m.h, alt: !!m.b, yaw: m.a, far: num(m.d) ? m.d! : 36, k: num(m.k) ? m.k! & 3 : 0 }; break
       }
       case 'jump': { const u = w.unit(m.id); if (!u?.ctrl || this.hands.get(u.id) !== player) break; if (u.on || u.fly) w.mounts.tap(u); else if (u.jump <= 0) u.vz = 6.16; break }
-      case 'follow': { const h = w.unit(m.id); if (h && h.team === team && h.r.hero) this.trail.set(h.id, new Set(us.filter((u) => u !== h && !u.r.mount).map((u) => u.id))); break }
+      case 'follow': { const h = w.unit(m.id); if (h && h.team === team && !h.r.mount) w.command.follow(us, h.id, shape); break }
+      case 'unfollow': { const h = w.unit(m.id); if (h?.team === team) w.command.unfollow(h.id); break }
       case 'board': { const s = w.ship(m.s); if (s && s.team === team && us.length) w.fleet.board(us, s); break }
       case 'storm': { const s = w.ship(m.s); if (s && s.team !== team && us.length) w.fleet.storm(us, s); break }
       case 'unload': { const s = w.ship(m.s); if (s && s.team === team) { if (num(m.x, m.y)) w.fleet.unload(s, m.x, m.y); else w.fleet.unload(s) } break }
@@ -92,21 +104,8 @@ export class Orders {
   /** a player went away: his hero is his own man again */
   drop(player: number) { for (const [id, p] of this.hands) if (p === player) { const u = this.w.unit(id); if (u) u.ctrl = null; this.hands.delete(id) } }
 
-  /** each step, before the world's own: those who follow a hero keep up with him */
-  step() {
-    const w = this.w
-    for (const id of this.hands.keys()) if (!w.unit(id)) this.hands.delete(id)
-    if (w.tick % 16) return
-    for (const [id, set] of this.trail) {
-      const k = w.unit(id)
-      if (!k) { this.trail.delete(id); continue }
-      const us: Unit[] = []
-      for (const i of set) { const u = w.unit(i); if (!u) set.delete(i); else if (!w.unit(u.target) && !u.rider) us.push(u) }
-      if (!us.length) continue
-      const bx = k.x - cos(k.yaw) * 4, by = k.y - sin(k.yaw) * 4, far = new Set(us.filter((u) => hyp(u.x - bx, u.y - by) > 5 + Math.sqrt(us.length)))
-      if (far.size) for (const s of w.spots(us, bx, by, k.yaw)) if (far.has(s.u)) w.give(s.u, { t: 'amove', x: s.x, y: s.y, f: w.fieldTo(bx, by), run: true })
-    }
-  }
+  /** each step, before the world's own */
+  step() { for (const id of this.hands.keys()) if (!this.w.unit(id)) this.hands.delete(id) }
 }
 
 const F = new Float64Array(1), I = new Uint32Array(F.buffer)
@@ -114,8 +113,9 @@ const F = new Float64Array(1), I = new Uint32Array(F.buffer)
 export function sum(w: World): number {
   let h = 2166136261
   const f = (x: number) => { F[0] = x; h = Math.imul(h ^ I[0], 16777619); h = Math.imul(h ^ I[1], 16777619) }
-  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
-  for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level) }
+  f(w.tick); for (const u of w.units) { f(u.id); f(u.x); f(u.y); f(u.hp); f(u.yaw); f(u.on); f(u.pace); if (u.fly) { f(u.z); f(u.fly.vz); f(u.fly.flaps) } }
+  for (const b of w.buildings) { f(b.id); f(b.hp); f(b.built); f(b.level); for (const c of b.corners) f(c.hp); for (const g of b.guards) f(g.hp) }
+  w.command.sum(f)
   for (const s of w.ships) { f(s.id); f(s.team); f(s.x); f(s.y); f(s.yaw); f(s.hp); for (const i of s.seats) f(i) }
   for (const a of w.mounts.altar) { f(a.wait); f(a.hero); f(a.deaths) }
   for (const r of w.realms) { f(r.gold); f(r.food) }
