@@ -535,7 +535,7 @@ export class Game {
     })
     // (only for a lock this battle had itself: the last one's may be let go just after another was loaded)
     let had = false
-    on(document, 'pointerlockchange', () => { const was = had; had = document.pointerLockElement === cv; if (!was || document.pointerLockElement || !this.hero || this.paused || this.led.freed || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
+    on(document, 'pointerlockchange', () => { const was = had; had = document.pointerLockElement === cv; if (!was || document.pointerLockElement || !this.hero || this.paused || this.led.freed || this.temple.asking || !document.hasFocus()) return; if (!this.led.escape()) this.onPause() })
     on(document, 'pointerleave', () => { this.mouse.in = false })
     on(window, 'pointerup', (e: PointerEvent) => {
       if (e.button === 0) this.keys.delete('hit')
