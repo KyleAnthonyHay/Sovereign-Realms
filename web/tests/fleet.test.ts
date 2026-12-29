@@ -44,3 +44,21 @@ test('a harbour builds a galleon and her guns sink a ship', () => {
   R.gold = 200; R.food = 200; o.apply(0, 1, { c: 'launch', k: 'scout' }); const left = R.gold
   o.apply(0, 1, { c: 'unlaunch', i: 0 }); assert.equal(Math.round(R.gold - left), SHIPS.scout.gold, 'all of the price back before it is begun')
 })
+
+test('a ship lands on the open beaches, where the first steps are waded, and boards there again', () => {
+  for (const [x, y] of [[-206, 30], [238, 18], [-10, -325]]) {
+    const { w, o, F } = make(), s = w.ships.find((q) => q.team === 0)!, p = s.planks[0], c = w.nav.near(p.x, p.y, w.region), us = troops(w, 0, 12, w.nav.cx(c), w.nav.cy(c)), ids = us.map((u) => u.id)
+    o.apply(0, 1, { c: 'board', u: ids, s: s.id })
+    assert.ok(run(w, o, () => us.every((u) => u.rider?.st === 'seat'), 90))
+    // (straight to the waters before it: the sail itself is another test's)
+    const at = F.sea.nearestOpen(s.x, s.y, x, y, 40)!
+    assert.ok(at, `water by ${x}, ${y}`)
+    o.apply(0, 1, { c: 'sail', s: [s.id], x, y })
+    assert.ok(run(w, o, () => s.landed && !s.sailing && Math.hypot(s.x - x, s.y - y) < 45, 260), `lands by ${x}, ${y} (lies at ${s.x.toFixed(0)}, ${s.y.toFixed(0)})`)
+    o.apply(0, 1, { c: 'unload', s: s.id })
+    assert.ok(run(w, o, () => F.aboard(s).length === 0, 60), 'all ashore')
+    assert.ok(us.every((u) => !u.dead && w.nav.region[w.nav.cell(u.x, u.y)] === w.region))
+    o.apply(0, 1, { c: 'board', u: ids, s: s.id })
+    assert.ok(run(w, o, () => us.every((u) => u.rider?.st === 'seat'), 90), 'and aboard again')
+  }
+})
