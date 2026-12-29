@@ -8,7 +8,7 @@ import { BLOCKS, Batch, UNPACK, type Models } from './models.ts'
 import { AIM_DOWN, AIM_UP, BREAK, CLIPS, DRAWS, FIST, FRAMES, bakeRig, carries, sheathes, type Clip } from './rig.ts'
 import type { Lamps } from './lamps.ts'
 import { material } from './shade.ts'
-import { CUT_HIT, CUT_T, Rig, type Fig } from './figure.ts'
+import { CUT_HIT, CUT_T, Rig, paceOf, strideOf, type Fig } from './figure.ts'
 import { FALL, IDLE_LOOP } from './figbake.ts'
 import { GOLD, GOLD_FAR, UNITS, goldOf } from './gold.ts'
 import type { Steps } from './steps.ts'
@@ -110,6 +110,10 @@ const AIM_ROWS = [[CLIP_ID.attack, CLIP_ID.aimU1, CLIP_ID.aimU2], [CLIP_ID.attac
 const CUT_CLIP: Clip[] = ['attack', 'attack2', 'attack3'], CUTTERS = new Set<string>(['king', 'swordsman', 'spearman', 'builder'])
 const BK: [number, number, number] = [0, 0, 0]
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+/** where in the walk's loop a foot comes down, and on which side: two pairs of steps a loop, the left first (the clip begins a twelfth of a pair in; down when cos(phase + 0.3) turns negative) */
+const FALLS = [[0.06, 0.11], [0.31, -0.11], [0.56, 0.11], [0.81, -0.11]]
+/** a pair of steps at a walk, m */
+const pairOf = (name: string, walk: number) => (strideOf(name) / 100) * paceOf(name, walk)
 interface Look { clip: number; t: number; f: number; from: number; mix: number; on: number; ax: number; ay: number; az: number; lx: number; ly: number; lz: number; up: number
   /** the torch: 0 at the belt .. 1 held up; seconds until it is thought of; how the flame leans, and where it was */
   torch: number; wait: number; out: boolean; fx: number; fz: number; tx: number; tz: number; tw: number; leg: number
@@ -211,8 +215,8 @@ export class Troops {
     if (u.working) return ['work', -1]            // (the hammer's three blows take a second)
     const v = Math.hypot(u.vx, u.vy)
     if (v < 0.35) return ['idle', -1 / IDLE_LOOP]
-    // (a pair of steps is 1.5 m at a pace of 4.2 m/s, longer by the root of a quicker pace, and by up to 35 % at a run: VLKing.cpp Animate)
-    const stride = 1.5 * (u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1) * Math.sqrt(u.r.walk / 4.2) * (1 + 0.35 * Math.min(1, Math.max(0, (v - u.r.walk) / Math.max(0.01, u.r.run - u.r.walk))))
+    // (a pair of steps is the figure's own stride, 1.8 m for most, and up to 35 % longer at a run: VLKing.cpp Animate)
+    const stride = pairOf((KEYS as Record<string, string>)[u.kind] ?? '', u.r.walk) * (1 + 0.35 * Math.min(1, Math.max(0, (v - u.r.walk) / Math.max(0.01, u.r.run - u.r.walk))))
     return [v > (u.r.walk + u.r.run) * 0.5 ? 'run' : 'walk', -v / (2 * stride)]
   }
 
@@ -326,7 +330,7 @@ export class Troops {
         clip = 'walk'
       }
       l.gait = fresh ? gait : l.gait + (gait - l.gait) * Math.min(1, dt * 9)
-      if (moving && !clipOverride) rate = -Math.hypot(u.vx, u.vy) / (3 * (u.kind === 'king' || u.kind === 'jonathan' ? 1.12 : 1) * Math.sqrt(u.r.walk / 4.2) * (1 + 0.35 * Math.min(1, Math.max(0, l.gait - 1))))
+      if (moving && !clipOverride) rate = -Math.hypot(u.vx, u.vy) / (2 * pairOf(name, u.r.walk) * (1 + 0.35 * Math.min(1, Math.max(0, l.gait - 1))))
       // a bowman's shot is raised to reach its mark (VLArcherCombat.cpp AimPitch: there in a tenth of a second, level again a little more slowly)
       if (bowman) {
         const aims = !u.dead && (this.aimP !== null || (u.swing >= 0 && u.bow !== 5 && u !== this.stand)), want = !aims ? 0 : this.aimP ?? this.pitchOf(world, u)
@@ -341,7 +345,7 @@ export class Troops {
       if (l.leg >= 0 && l.clip !== ci && !shoots && (clip === 'walk' || clip === 'run')) { l.from = l.f; l.fo = l.o; l.fw = l.ow; l.mix = 0; l.t = l.leg; l.clip = ci }
       if (!free && (shoots || (Math.abs(l.tw) > 0.03 && v > 0.35))) {
         let to = wrap(Math.atan2(u.vy, u.vx) - yaw), way = 1; if (Math.abs(to) > 1.8) { to = wrap(to + Math.PI); way = -1 }
-        l.leg = ((((l.leg < 0 ? (l.clip === 1 || l.clip === 2 ? l.t : 0) : l.leg) + (way * dt * v) / (3 * Math.sqrt(u.r.walk / 4.2))) % 1) + 1) % 1
+        l.leg = ((((l.leg < 0 ? (l.clip === 1 || l.clip === 2 ? l.t : 0) : l.leg) + (way * dt * v) / (2 * pairOf(name, u.r.walk))) % 1) + 1) % 1
         const at = l.leg * FRAMES, i = Math.min(FRAMES - 1, Math.floor(at)); legs = (((CLIP_ID.walk * FRAMES + i) * 64 + Math.floor((at - i) * 63.9)) * 256) + Math.round(128 + to * 40)
       } else l.leg = -1
       // (the stance is let down more slowly than it is taken up: 0.4 s against 0.14)
@@ -394,7 +398,7 @@ export class Troops {
         }
       } else {
         l.was = u.swing
-        if (S && step > 0 && (clip === 'walk' || clip === 'run') && u.kind !== 'catapult' && u !== this.stand) for (const [at, o] of [[0.25, 0.11], [0.75, -0.11]]) if (t0 < at ? l.t >= at || l.t < t0 : l.t < t0 && l.t >= at) S.add(u, x - o * Math.sin(yaw), y + o * Math.cos(yaw), z, l.gait > 1.5 ? 1 : 0)
+        if (S && step > 0 && (clip === 'walk' || clip === 'run') && u.kind !== 'catapult' && u !== this.stand) for (const [at, o] of FALLS) if (t0 < at ? l.t >= at || l.t < t0 : l.t < t0 && l.t >= at) S.add(u, x - o * Math.sin(yaw), y + o * Math.cos(yaw), z, l.gait > 1.5 ? 1 : 0)
       }
       const f0 = l.mix < 1 ? l.from : free ? l.f : a, f1 = l.mix < 1 || free ? l.f : b, w = l.mix < 1 ? l.mix : free ? 0 : ff - i
       if (free) off = ow = 0
@@ -456,7 +460,7 @@ export class Troops {
         // its one man (as the original's): he hauls the lever and winds the arm down at the crank, walks round behind, lifts and lays the stone
         const v = Math.hypot(u.vx, u.vy), f = u.cool > 0 ? 1 - u.cool / u.r.every : 1, c = Math.cos(yaw), s = Math.sin(yaw)
         let bx = -2.05, by = 0, turn = 0, go: [Clip, number] = ['idle', -1 / IDLE_LOOP]
-        if (v > 0.2) go = ['walk', -v / 3]
+        if (v > 0.2) go = ['walk', -v / 3.6]
         else if (u.cool > 0 && u.swing < 0) {
           if (f < 0.55) { bx = -1.35; by = 1.25; turn = -1.2; go = ['work', -1.1] }
           else if (f < 0.75) { const k = (f - 0.55) / 0.2; bx = -1.35 - 0.7 * k; by = 1.25 * (1 - k); turn = -2.08; go = ['walk', -0.9] }
@@ -509,7 +513,7 @@ export class Troops {
       if (walks) { const m = Math.min(1, step / off); e.a += da * m; e.l += dl * m }
       const want = walks && off > 0.2 ? Math.atan2(dl, da) : Math.atan2(T.look[at][1] - e.l, T.look[at][0] - e.a); e.yaw += Math.max(-8.7 * dt, Math.min(8.7 * dt, wrap(want - e.yaw)))
       const g = this.stand; g.team = b.team; g.id = id; big = T.crew
-      put(g, 'U_Builder', b.x + e.a * c - e.l * s, b.y + e.a * s + e.l * c, z, face + e.yaw, 0, 0, id, dead >= 0 ? ['dead', Math.min(1, dead / 0.9)] : walks ? ['walk', -T.walk / (3 * Math.sqrt(T.walk / 4.2) * T.crew)] : cranks ? ['rideAttack', crankTurn(arm)] : busy ? ['work', -1.1] : ['idle', -1 / IDLE_LOOP])
+      put(g, 'U_Builder', b.x + e.a * c - e.l * s, b.y + e.a * s + e.l * c, z, face + e.yaw, 0, 0, id, dead >= 0 ? ['dead', Math.min(1, dead / 0.9)] : walks ? ['walk', -T.walk / (3.6 * T.crew)] : cranks ? ['rideAttack', crankTurn(arm)] : busy ? ['work', -1.1] : ['idle', -1 / IDLE_LOOP])
       big = 0
     }
     for (const b of houses(world)) if (b.kind === 'cattower' && b.done && b.known[ME.team] && b.hp > 0) engine(b, -1)
