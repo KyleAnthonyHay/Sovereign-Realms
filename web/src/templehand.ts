@@ -44,6 +44,6 @@ export class TempleHand {
   }
   /** the card is closed: he has the mouse again */
   close() { if (!this.asking) return; this.asking = false; this.g.keys.clear(); if (this.g.hero) this.g.led.lock() }
-  pray() { this.asking = false; this.g.pray(); this.g.led.hush(); if (this.g.hero && !this.g.lead) this.g.heroMode(false) }
+  pray() { this.asking = false; this.g.pray(); this.g.led.hush(); if (this.g.hero) { if (this.g.lead) this.g.led.lock(); else this.g.heroMode(false) } }
   barred() { this.warnedAt = performance.now(); this.g.sound.play('holyWind', 0.3) }
 }
