@@ -47,7 +47,7 @@ export class Shadows {
   drawnStill = 0
   constructor(sizeA = 2048, sizeB = 1024) { this.a = new Map2(sizeA); this.b = new Map2(sizeB); this.link(); this.still.matrixWorldAutoUpdate = this.moving.matrixWorldAutoUpdate = false }
   private link() { G.uShadowA.value = this.a.rt.depthTexture; G.uShadowB.value = this.b.rt.depthTexture }
-  resize(sizeA: number, sizeB: number) { this.a.rt.dispose(); this.b.rt.dispose(); this.a = new Map2(sizeA); this.b = new Map2(sizeB); this.link(); this.dirty = true; this.bCleared = false }
+  resize(sizeA: number, sizeB: number) { this.a.rt.dispose(); this.b.rt.dispose(); this.a = new Map2(sizeA); this.b = new Map2(sizeB); this.link(); this.dirty = true; this.bCleared = false; this.bFrame = 0 }          // (drawn at once: a map that waits for its turn has no texture yet)
   /** the sphere of the still map, for whoever fills it */
   get reach() { return { at: this.at, r: this.r } }
 
