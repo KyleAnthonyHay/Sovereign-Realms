@@ -264,19 +264,6 @@ export class Fleet {
   }
   /** the free berth nearest a point of the land, or none within r of it (the commander's ferry) */
   berthAt(s: Ship, x: number, y: number, r: number): Pt | null { const l = this.freeSlip(-1, x, y, r, s.plan, s); return l && this.sea.berth(l, s.plan.stemX, s.plan.hb) }
-  /** the shore nearest to there where her gangplank can go down on land that will do, not beside one tried already */
-  beachAt(s: Ship, x: number, y: number, r: number, ok: (p: Pt) => boolean, but: readonly Pt[]): Pt | null {
-    const S = this.sea, from = S.openNear(s.x, s.y, 8), own = from < 0 ? -1 : S.sea[from], list: { k: number; d: number }[] = []
-    if (own < 0) return null
-    for (let k = 0; k < S.n * S.n; k++) {
-      if (S.sea[k] !== own || S.room[k] > 4.2) continue
-      const X = S.px(k), Y = S.py(k), d = hyp(X - x, Y - y)
-      if (d <= r && !S.inSlipZone(X, Y) && !but.some((p) => hyp(p.x - X, p.y - Y) < 25)) list.push({ k, d })
-    }
-    list.sort((a, b) => a.d - b.d || a.k - b.k)
-    for (const { k } of list) { const X = S.px(k), Y = S.py(k), l = S.landing(X, Y, 9.5); if (l && l.z >= FOOT && l.z <= s.plan.gates[0][2] + 1.2 && ok(l)) return { x: X, y: Y } }
-    return null
-  }
   /** straight into the berth in reach */
   dock(s: Ship): boolean {
     const b = this.berthNear(s)

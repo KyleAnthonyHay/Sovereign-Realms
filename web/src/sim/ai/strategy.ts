@@ -4,7 +4,7 @@ import { hyp } from '../../core/det.ts'
 import type { Building, Unit } from '../world.ts'
 import type { Pt } from './chart.ts'
 import { POSTURES, middle, type Commander } from './commander.ts'
-import { LEAST, clamp, power, strikes, sum, wallPower } from './profile.ts'
+import { LEAST, clamp, strikes, sum, wallPower } from './profile.ts'
 import { lost } from './watch.ts'
 
 /** the size he wants an attack to have */
@@ -46,18 +46,14 @@ export function plan(c: Commander): Plan | null {
   const free: Unit[] = []
   for (const s of c.squads) if (s.role === 'field' || s.role === 'picket') for (const u of c.men(s.units)) if (!c.engaged(u)) free.push(u)
   if (!free.length) return null
-  const from = middle(free), cap = Math.min(c.p.cap + c.p.grow * c.waves, c.p.max, 30), all = c.fit(free), least = last(c) ? all : all.slice(0, cap), strength = sum(least), skip: number[] = []
+  const from = middle(free), cap = Math.min(c.p.cap + c.p.grow * c.waves, c.p.max, 30), all = c.fit(free), body = last(c) ? all : all.slice(0, cap), strength = sum(body), skip: number[] = []
   for (let i = 0; i < 3; i++) {
     const t = pick(c, from, strength, false, skip)
     if (!t) return null
     const peak = onTheWay(c, from, c.door(t.b))
     if (peak === null) return null
-    const met = peak * 0.8, defence = Math.max(t.defence, met), body = [...least]
-    // (more than the wave's size where that would not do, up to the largest: he takes the foe he does not see for half as strong as
-    // himself, so a first wave of eight out of forty never looked good enough, and a quiet foe was left in peace until the last push)
-    let ours = strength
-    for (let k = body.length; k < Math.min(all.length, c.p.max) && ours < defence * c.p.advantage; k++) { body.push(all[k]); ours += power(all[k]) }
-    if (met <= t.defence * 1.3 || ours >= met * c.p.advantage || (last(c) && t.b === c.theirs)) return { b: t.b, body, from, power: ours, defence }
+    const met = peak * 0.8
+    if (met <= t.defence * 1.3 || strength >= met * c.p.advantage || (last(c) && t.b === c.theirs)) return { b: t.b, body, from, power: strength, defence: Math.max(t.defence, met) }
     skip.push(t.b.id)
   }
   return null
