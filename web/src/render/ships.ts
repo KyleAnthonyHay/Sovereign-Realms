@@ -28,7 +28,7 @@ void main(){
   gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.);
 }`
 const D = Math.PI / 180, DROP = 0.3
-interface Pose { heave: number; pitch: number; roll: number; calm: number; plank: number; landed: boolean; side: number; foam: number; gone: number; sunk?: boolean }
+interface Pose { x: number; y: number; yaw: number; heave: number; pitch: number; roll: number; calm: number; plank: number; landed: boolean; side: number; foam: number; gone: number; sunk?: boolean }
 
 export class ShipsView {
   private models: Models
@@ -75,14 +75,19 @@ export class ShipsView {
   lights(world: World, put: (x: number, y: number, z: number, seed: number) => void) {
     for (const s of world.ships) {
       if (s.dead || (s.team !== ME.team && !world.spots1(ME.team, s.x, s.y))) continue
-      const c = Math.cos(s.yaw), q = Math.sin(s.yaw), z = this.poses.get(s.id)?.heave ?? 0
-      ;(this.models.index[s.plan.model].lights ?? []).forEach((l, i) => put(s.x + l[0] * c + l[2] * q, l[1] + z, -s.y - l[0] * q + l[2] * c, (s.id * 0.23 + i * 0.173) % 1))
+      const p = this.poses.get(s.id); if (!p) continue
+      // Match spin() in the hull shader, including the order of the rotations.
+      const c = Math.cos(p.yaw), q = Math.sin(p.yaw), a = Math.cos(p.roll), b = Math.sin(p.roll), h = Math.cos(p.pitch), t = Math.sin(p.pitch)
+      ;(this.models.index[s.plan.model].lights ?? []).forEach(([x, y, z], i) => {
+        const up = y * a - z * b, side = y * b + z * a, along = x * h - up * t
+        put(p.x + along * c + side * q, p.heave + x * t + up * h, -p.y - along * q + side * c, (s.id * 0.23 + i * 0.173) % 1)
+      })
     }
   }
 
   private pose(s: Ship, now: number, dt: number): Pose {
     let p = this.poses.get(s.id)
-    if (!p) this.poses.set(s.id, (p = { heave: 0, pitch: 0, roll: 0, calm: 100, plank: s.landed ? 1 : 0, landed: s.landed, side: 1, foam: 0, gone: 0 }))
+    if (!p) this.poses.set(s.id, (p = { x: s.x, y: s.y, yaw: s.yaw, heave: 0, pitch: 0, roll: 0, calm: 100, plank: s.landed ? 1 : 0, landed: s.landed, side: 1, foam: 0, gone: 0 }))
     if (s.landed && !p.landed) { p.calm = 0; p.plank = 0; p.gone = 0 }
     p.landed = s.landed; p.calm += dt; p.plank += dt; if (s.planks[0]) p.side = s.planks[0].side
     const t = now + ((s.id % 97) * 0.37) % 6, way = Math.min(1, Math.abs(s.speed) / s.plan.cruise), set = Math.exp(-3.2 * p.calm)
@@ -104,6 +109,7 @@ export class ShipsView {
       const x = s.px + (s.x - s.px) * k, y = s.py + (s.y - s.py) * k
       let dy = s.yaw - s.pyaw; if (dy > Math.PI) dy -= 2 * Math.PI; if (dy < -Math.PI) dy += 2 * Math.PI
       const yaw = s.pyaw + dy * k, z = p.heave, team = s.team === ME.team ? 0 : 1, n = s.plan.model
+      p.x = x; p.y = y; p.yaw = yaw
       sp.center.set(x, 7, -y); sp.radius = s.plan.stemX + 7
       const d = cp.distanceTo(sp.center), vis = fr.intersectsSphere(sp)
       if (s.hp < s.plan.hp * 0.7 && !s.dead) this.wrecks.ask()

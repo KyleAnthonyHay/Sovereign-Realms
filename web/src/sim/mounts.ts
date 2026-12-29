@@ -18,7 +18,7 @@ export const MOUNT = {
 export interface Fly {
   air: boolean; vz: number; clock: number; tap: number; flaps: number; stroke: number; queued: boolean; powered: boolean
   diving: boolean; top: number; dive: number; boost: number; age: number; relBoost: number; relVz: number; turn: number; climb: number; pull: number
-  peak: number; wet: number; sx: number; sy: number; beat: number; call: number; second: boolean
+  peak: number; wet: number; sx: number; sy: number; beat: number
   /** the swipe: which way it goes from straight ahead, and the ground still to cover */
   swipe: number; tx: number; ty: number; scan: number
 }
@@ -97,7 +97,7 @@ export class Mounts {
   bring(kind: 'lion' | 'horse', team: number, x: number, y: number, yaw: number): Unit {
     const u = this.w.spawn(kind, team, x, y)
     u.yaw = u.pyaw = yaw; u.stance = 'hold'
-    if (kind === 'lion') u.fly = { air: false, vz: 0, clock: 0, tap: -1, flaps: MOUNT.flaps, stroke: 2, queued: false, powered: false, diving: false, top: 0, dive: 0, boost: 0, age: 0, relBoost: 0, relVz: 0, turn: 0, climb: 0, pull: 0, peak: u.z, wet: 0, sx: u.x, sy: u.y, beat: 0, call: 15, second: false, swipe: 0, tx: 0, ty: 0, scan: 0 }
+    if (kind === 'lion') u.fly = { air: false, vz: 0, clock: 0, tap: -1, flaps: MOUNT.flaps, stroke: 2, queued: false, powered: false, diving: false, top: 0, dive: 0, boost: 0, age: 0, relBoost: 0, relVz: 0, turn: 0, climb: 0, pull: 0, peak: u.z, wet: 0, sx: u.x, sy: u.y, beat: 0, swipe: 0, tx: 0, ty: 0, scan: 0 }
     return u
   }
   /** a horse from the stable: a clear place, wider and wider round its door; false while there is none */
@@ -177,7 +177,7 @@ export class Mounts {
     const c = u.ctrl
     w.give(m, { t: 'idle' }); w.give(u, { t: 'idle' }); u.ctrl = c; m.ctrl = null
     u.on = m.id; m.under = u.id; u.x = m.x; u.y = m.y; u.z = m.z; u.roof = m.roof; u.prop = m.prop; u.yaw = m.yaw; u.vx = u.vy = 0; m.swing = -1; u.jump = u.vz = 0
-    if (m.fly) { m.fly.clock = 0; m.fly.call = 15; m.fly.tap = -1 }
+    if (m.fly) { m.fly.clock = 0; m.fly.tap = -1 }
     w.emit({ e: 'beast', what: 'mount', team: u.team, x: m.x, y: m.y, z: m.z, id: u.id, kind: m.kind })
     return true
   }
@@ -261,7 +261,6 @@ export class Mounts {
   fly(u: Unit, l: Unit) {
     const w = this.w, f = l.fly!, c = u.ctrl, up = !!c && (c.k & 1) !== 0, down = !!c && (c.k & 2) !== 0
     const held = f.clock - f.tap
-    f.clock += DT
     if (up && !down && !f.powered && f.tap >= 0 && held >= 0.27) this.tap(u)
     f.peak = Math.max(f.peak, u.z)
     // the leap keeps its arc to the top, then the wings open; off a ledge it falls until it is told to fly
@@ -419,9 +418,12 @@ export class Mounts {
       const u = l.under ? w.unit(l.under) : null, d = u ?? l, f = l.fly
       if (l.under && !u) l.under = 0
       if (f) {
-        if (u || l.ctrl) this.claws(l, d)
-        if (!f.air) { f.clock += u ? DT : 0; const k = w.nav.cell(d.x, d.y); if (w.nav.free(k) && w.nav.region[k] === w.region) { f.sx = d.x; f.sy = d.y } if (u && f.clock > f.call) { f.call = f.clock + 23 + w.random() * 19; w.emit({ e: 'beast', what: f.second ? 'growlB' : 'growl', x: d.x, y: d.y, z: d.z, id: l.id, team: l.team }); f.second = !f.second } }
-        if (u && f.clock >= 0.22 && f.clock - DT < 0.22 && !f.air) w.emit({ e: 'beast', what: 'summon', x: d.x, y: d.y, z: d.z, id: l.id, team: l.team })
+        if (u || l.ctrl) {
+          this.claws(l, d)
+          if (f.clock < 0.22 && f.clock + DT >= 0.22) w.emit({ e: 'beast', what: 'summon', x: d.x, y: d.y, z: d.z, id: l.id, team: l.team })
+          f.clock += DT
+        }
+        if (!f.air) { const k = w.nav.cell(d.x, d.y); if (w.nav.free(k) && w.nav.region[k] === w.region) { f.sx = d.x; f.sy = d.y } }
       }
       if (u && !f && u.peak !== undefined) {
         u.peak = Math.max(u.peak, u.z + u.jump)

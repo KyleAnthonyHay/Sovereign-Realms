@@ -8,7 +8,7 @@ const PANEL: Record<string, number> = { click: 0.4, order: 0.6, error: 0.5 }
 const REACH: Record<string, number> = { arrowHit: 35, hitBuilding: 40, catapult: 70, load: 60, collapse: 90, place: 60, built: 90, cannon: 120, coin: 35, grain: 35, ready: 60, growl: 60, growlB: 60, lionDeath: 70, summon: 70, thud: 60, sand: 60, flap: 60 }
 /** the least time between two of a kind, seconds */
 const GAP: Record<string, number> = { bowDraw: 0.22, swing: 0.12, hit: 0.06, hitBuilding: 0.25, collapse: 0.3, hammer: 0.06, wood: 0.06, cannon: 0.07, death: 0.15, coin: 0.5, grain: 0.5, load: 0.1, arrowFly: 0.08 }
-const LOOPS = ['ambient', 'wind', 'river', 'coast', 'boat', 'night', 'roll']
+const LOOPS = ['ambient', 'river', 'coast', 'boat', 'night', 'roll']
 interface Loop { g: GainNode; p: StereoPannerNode; rate: number; src: Set<AudioBufferSourceNode> }
 
 export class Sound {
@@ -64,25 +64,33 @@ export class Sound {
     if (Math.abs(rate - l.rate) > 0.004) { l.rate = rate; for (const s of l.src) s.playbackRate.setTargetAtTime(rate, c.currentTime, 0.3) }
   }
   /** every loop falls silent (the battle is left) */
-  hush() { for (const n of this.loops.keys()) this.level(n, 0, 0, 1, 0.15) }
+  hush() { for (const s of this.calls.values()) s.stop(); this.calls.clear(); for (const n of this.loops.keys()) this.level(n, 0, 0, 1, 0.15) }
+
+  private calls = new Map<number, AudioBufferSourceNode>()
+  /** One voice per Lion. Let a death call cut through even in the thick of a battle. */
+  call(id: number, clip: string, gain: number) {
+    const s = this.play(clip, gain, 1, 0, false, true); if (!s) return
+    this.calls.get(id)?.stop(); this.calls.set(id, s)
+    s.addEventListener('ended', () => { if (this.calls.get(id) === s) this.calls.delete(id) })
+  }
 
   /** `air`: it belongs to the island's air (the ambience slider), not to the effects */
-  play(n: string, v = 1, rate = 1, pan = 0, air = false) {
+  play(n: string, v = 1, rate = 1, pan = 0, air = false, voice = false) {
     const c = this.ctx, l = this.bufs.get(n)
     v = PANEL[n] ?? v
-    if (!c || !l || c.state !== 'running' || this.live >= 24) return
+    if (!c || !l || c.state !== 'running' || !voice && this.live >= 24) return
     const t = c.currentTime, was = this.last.get(n) ?? -9
     const count = this.voices.get(n) ?? 0
     const battle = /^(hit|swing|bow|arrow|death|collapse|hammer|catapult|cannon)/.test(n)
-    if (t - was < (GAP[n] ?? (battle ? .085 : .035)) || count >= (battle ? 3 : 5) || (battle && this.live >= 18)) return
+    if (!voice && (t - was < (GAP[n] ?? (battle ? .085 : .035)) || count >= (battle ? 3 : 5) || (battle && this.live >= 18))) return
     this.voices.set(n, count + 1)
     this.last.set(n, t)
     const s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner()
     // (never the same take twice running)
     let k = Math.floor(Math.random() * l.length); if (l.length > 1 && k === this.took.get(n)) k = (k + 1 + Math.floor(Math.random() * (l.length - 1))) % l.length
     this.took.set(n, k)
-    s.buffer = l[k]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); g.gain.value = battle ? v / Math.sqrt(1 + count * .65) : v; p.pan.value = Math.max(-0.8, Math.min(0.8, pan))
-    s.connect(g); g.connect(p); p.connect(air ? this.amb : this.sfx); this.live++; s.onended = () => { this.live--; this.voices.set(n, this.voices.get(n)! - 1); p.disconnect() }; s.start()
+    s.buffer = l[k]; s.playbackRate.value = voice ? rate : rate * (0.94 + Math.random() * 0.12); g.gain.value = battle ? v / Math.sqrt(1 + count * .65) : v; p.pan.value = Math.max(-0.8, Math.min(0.8, pan))
+    s.connect(g); g.connect(p); p.connect(air ? this.amb : this.sfx); this.live++; s.onended = () => { this.live--; this.voices.set(n, this.voices.get(n)! - 1); p.disconnect() }; s.start(); return s
   }
   private lastStep = new Map<string, number>(); private steps = 0
   /** a footfall: never the same clip twice running; one's own is always heard */

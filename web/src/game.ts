@@ -812,6 +812,7 @@ export class Game {
     this.led.frame(this.paused ? 0 : dt)
     this.helm.frame(k, this.paused ? 0 : dt, king)
     this.eye.update(dt, innerWidth / innerHeight, king ? this.whose(king, k) : null)
+    if (king && !this.paused) this.lionCall(king)
     this.view.self = king
     this.view.hidden = king && this.eye.close ? king.id : 0
     const e = this.sound.ear; e.x = king ? king.px + (king.x - king.px) * k : this.eye.focus.x; e.y = king ? king.py + (king.y - king.py) * k : -this.eye.focus.z; e.span = this.eye.span; e.yaw = this.eye.yaw; e.pull = this.hero ? 0 : Math.max(0, 656 * (this.eye.z ** 2 - 0.18 ** 2))
@@ -909,32 +910,44 @@ export class Game {
     this.scape.step(S, w, this.team, DT); this.shuffle.step(S, w, this.team, DT)
   }
   /** the lion's voice, wings and paws, and the saddle's */
+  // The distance of the camera is local. Calls must never consume a battle random number.
+  private calls = new WeakMap<Unit, { at: number; second: boolean }>()
+  private lionCall(u: Unit) {
+    const l = u.on ? this.world.unit(u.on) : u, f = l?.fly
+    if (!l || !f || f.air || f.clock <= 15 || this.eye.arm >= 16.5) return
+    const q = this.calls.get(l)
+    if (q && f.clock <= q.at) return
+    this.sound.call(l.id, q?.second ? 'growlB' : 'growl', 0.28)
+    this.calls.set(l, { at: f.clock + 23 + Math.random() * 19, second: !q?.second })
+  }
   private beast(e: Extract<Event, { e: 'beast' }>, seen: boolean) {
     const S = this.sound, own = e.team === this.team, fx = this.view.fx
     if (e.what === 'land') {
       this.view.beasts.landed(e.id, e.drop ?? 0)
       if (!seen) return
       const v = Math.min(1, Math.sqrt(((e.drop ?? 0) * 100) / 2400))
-      S.at('thud', e.x, e.y, 0.2 + 0.68 * v, 1.09 - 0.25 * v); if ((e.drop ?? 0) > 1.1) S.at('sand', e.x, e.y, 0.14 + 0.67 * v)
-      fx.ring(e.x, e.z + 0.15, -e.y, Math.min(24, Math.round(8 + 54 * v)), 1.15 + 3.05 * v, [0.83, 0.65, 0.42], 0.5 + 0.5 * v, 0.3, 0.7)          // (a ring of dust going outwards)
+      S.at('thud', e.x, e.y, 0.2 + 0.68 * v, 1.09 - 0.25 * v); if ((e.drop ?? 0) > 1.1) S.at('sand', e.x, e.y, 0.14 + 0.67 * v, 1.13 - 0.24 * v)
+      fx.ring(e.x, e.z + 0.15, -e.y, Math.round(8 + 54 * v), 1.15 + 3.05 * v, [0.83, 0.65, 0.42], 0.5 + 0.5 * v, 0.3, 0.7)          // (a ring of dust going outwards)
       return
     }
     if (e.what === 'ready') { if (own) { S.play('summon', 0.65); this.ping(e.x, e.y, [1, 0.8, 0.35]) } return }
-    if (e.what === 'death') { if (seen || own) S.at('lionDeath', e.x, e.y, 0.76); return }
+    if (e.what === 'death') { if (seen || own) S.call(e.id, 'lionDeath', 0.76); return }
     if (e.what === 'mount' && own && this.hero && e.id === this.led.id) this.note(e.kind === 'lion' ? 'Lion of Judah   |   Space jumps, hold to flap. Shift dives, release to pull up. Left click pounces. Shift dismounts. Shift or Z remounts.' : 'Chestnut Horse   |   Space jumps. Shift dismounts. Shift or Z remounts.', 26)
     else if (e.what === 'mount' && own && !this.hero && !this.orders.hands.has(e.id) && this.sel.length === 1 && this.sel[0].id === e.id && this.sel[0].r.hero) this.play(this.sel[0])        // (sent to a mount alone, he is taken in hand as he sits)
     else if (e.what === 'mount' && own && this.sel.length === 1 && this.sel[0].id === e.id) this.note(`${TROOPS[e.kind!].name}   |   Mounted. Press Z to dismount.`, 26)
+    if (e.what === 'summon' || e.what === 'pounce') {
+      const l = this.world.unit(e.id)
+      if (!l || l.dead) return
+      if (e.what === 'summon') this.calls.delete(l)
+      if (seen || own) S.call(e.id, e.what === 'summon' ? 'summon' : 'growl', e.what === 'summon' ? 0.65 : 0.42)
+      return
+    }
     if (!seen) return
-    const [n, v] = ({ mount: ['mount', 0.6], dismount: ['dismount', 0.55], pounce: ['growl', 0.42], flap: ['flap', 0.53], growl: ['growl', 0.28], growlB: ['growlB', 0.28], summon: ['summon', 0.65] } as const)[e.what]
+    const [n, v] = ({ mount: ['mount', 0.6], dismount: ['dismount', 0.55], flap: ['flap', 0.53] } as const)[e.what]
     S.at(n, e.x, e.y, v)
   }
   private voices() {
-    const e = this.eye, day = this.view.day.light
     this.scape.voices(this.sound, this.world, this.team, this.view.day.dark)
-    // (not in the original: a little wind on the heights and from far above, a bird now and then. Both stay under the original's own
-    // quietest bed (the land's air, 0.15) and follow the ambience slider. The tramp of feet is the original's: core/shuffle.ts)
-    this.sound.level('wind', 0.1 * Math.min(0.5, e.span / 500 + Math.max(0, this.world.map.stand(e.focus.x, -e.focus.z) - 30) / 250))
-    if (Math.random() < 0.05 * day && this.world.over < 0) this.sound.play('birds', 0.04, 1, Math.random() * 1.6 - 0.8, true)
   }
 
   private ground3d(dt: number, k: number) {
@@ -976,7 +989,7 @@ export class Game {
     if (cv.width !== Math.round(W * r) || cv.height !== Math.round(H * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r) }
     g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H)
     const P = (x: number, y: number, z: number) => this.eye.project(x, y, z, W, H, this.v)
-    this.plans.ground(g, P)
+    this.plans.ground(g, P, k)
     let low = null as { x: number; y: number } | null
     const lower = (p: { x: number; y: number }) => { if (!low || p.y > low.y) low = { x: p.x, y: p.y } }
     const loop = (cx: number, cy: number, R: number, c: string, dash = [9, 7]) => { low = null; g.strokeStyle = c; g.lineWidth = 1.6; g.setLineDash(dash); g.beginPath(); let on = false; for (let i = 0; i <= 72; i++) { const a = (i / 72) * 6.2832, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R, p = P(x, y, Math.max(0, w.map.stand(x, y)) + 0.3); if (p.z > 1) { on = false; continue } lower(p); if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y); on = true } g.stroke(); g.setLineDash([]) }

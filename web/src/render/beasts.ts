@@ -33,8 +33,8 @@ const vec = (v: V, f: Frame) => raw(v.x, v.y, v.z).applyQuaternion(f.q).add(f.p)
 const join = (p: V, q: Q, f: Frame): Frame => ({ p: vec(p, f), q: quat().copy(f.q).multiply(q) })
 
 interface Look {
-  clock: number; seen: number; spread: number; run: number; cycle: number; air: V; turn: number; bank: number; yaw: number; press: number; spring: number; flare: number; pounce: number; wasAir: boolean
-  tail: number[]; flex: number[][][]; planted: boolean[]; row: number; saddle: Frame; peak: number; lion: boolean; dip: number
+  clock: number; seen: number; spread: number; run: number; cycle: number; air: V; turn: number; bank: number; yaw: number; press: number; spring: number; flare: number; pounce: number; flow: number
+  tail: number[]; flex: number[][][]; planted: boolean[]; row: number; saddle: Frame; lion: boolean; dip: number
 }
 export class Beasts {
   private models: Models
@@ -110,7 +110,7 @@ export class Beasts {
       const own = u.id === hidden, C = this.clear, near = !!C && !own && u.id !== this.under && u.team === ME.team && !u.dead && Math.hypot(x - C.x, y - C.y) < C.r + (this.cleared.has(u.id) ? 0.3 : 0), vis = !near && (!own || lion) && (!lion || u.id !== this.under) && fr.intersectsSphere(sp), sh = shadowFr.intersectsSphere(sp), d = cp.distanceTo(sp.center)
       if (near) this.cleared.add(u.id); else this.cleared.delete(u.id)
       let l = this.looks.get(u.id)
-      if (!l) this.looks.set(u.id, (l = { clock: (u.id * 1.37) % 9, seen: 0, spread: 0, run: 0, cycle: 0, air: new THREE.Vector3(), turn: 0, bank: 0, yaw, press: 0, spring: 0, flare: 0, pounce: 1, wasAir: false, tail: new Array(8).fill(0), flex: [0, 1].map(() => [0, 1, 2].map(() => [0, 0, 0])), planted: [true, true, true, true], row: 0, saddle: { p: new THREE.Vector3(0, 140, 0), q: new THREE.Quaternion() }, peak: 0, lion, dip: 0 }))
+      if (!l) this.looks.set(u.id, (l = { clock: (u.id * 1.37) % 9, seen: 0, spread: 0, run: 0, cycle: 0, air: new THREE.Vector3(), turn: 0, bank: 0, yaw, press: 0, spring: 0, flare: 0, pounce: 1, flow: 0, tail: new Array(8).fill(0), flex: [0, 1].map(() => [0, 1, 2].map(() => [0, 0, 0])), planted: [true, true, true, true], row: 0, saddle: { p: new THREE.Vector3(0, 140, 0), q: new THREE.Quaternion() }, lion, dip: 0 }))
       l.seen = now
       if (!vis && !sh && !own && !u.under) continue
       if (row + 1 >= this.rows) this.grow()
@@ -238,12 +238,14 @@ export class Beasts {
       }
     }
     // fast through the air on still wings: a thread of mist off each tip
-    // whenever it flies: a pale ribbon off each tip, from 2.4 m/s, whole at 14.5, longer and brighter in a dive
-    if (fx && air && pace > 240) for (let i = 0; i < 2; i++) {
-      const o = (l.row * W + (WING + 4 + i) * 3) * 4, d = this.data, px = i ? -1.95 : 1.95, lx = d[o] * px + d[o + 3], ly = d[o + 4] * px + d[o + 7], lz = d[o + 8] * px + d[o + 11], g = clamp((pace - 240) / 1210, 0, 1)
-      fx.trails.feed(u.id * 4 + i, x + lz * c - lx * s, z + ly, -(y + lz * s + lx * c), 0.55 + 0.63 * dive, 0.06, (0.019 + 0.039 * dive) * 8 * g, 0.95, 1.05, 1.14)
+    // The wake fades on each beat. A steep dive can have almost no horizontal speed.
+    const glide = air && f.powered && spread > 0.72 && (f.diving || stroke >= MOUNT.beat && (vz <= 0 || f.pull > 0)), rush = f.diving ? smooth(350, 1650, -vz) : 0
+    l.flow += ((glide ? smooth(240, 1450, Math.hypot(pace, vz)) : 0) - l.flow) * Math.min(1, dt * 9)
+    if (fx && glide && l.flow > 0.04) for (let i = 0; i < 2; i++) {
+      const o = (l.row * W + (WING + 4 + i) * 3) * 4, d = this.data, px = i ? -1.95 : 1.95, lx = d[o] * px + d[o + 3], ly = d[o + 4] * px + d[o + 7], lz = d[o + 8] * px + d[o + 11]
+      fx.trails.feed(u.id * 4 + i, x + lz * c - lx * s, z + ly, -(y + lz * s + lx * c), 0.55 + 0.63 * rush, 0.06, (0.019 + 0.039 * rush) * 8 * l.flow, 0.95, 1.05, 1.14)
     }
-    if (fx && air && f.powered && spread > 0.72 && pace > 900 && stroke >= MOUNT.beat && (f.diving || f.boost > 0.05) && Math.random() < dt * 60) for (let i = 0; i < 2; i++) {
+    if (fx && glide && l.flow > 0.04 && Math.random() < dt * 60 * rush) for (let i = 0; i < 2; i++) {
       const o = (l.row * W + (WING + 4 + i) * 3) * 4, d = this.data, px = i ? -1.95 : 1.95, lx = d[o] * px + d[o + 3], ly = d[o + 4] * px + d[o + 7], lz = d[o + 8] * px + d[o + 11]
       fx.wisp(x + lz * c - lx * s, z + ly, -(y + lz * s + lx * c))
     }
@@ -265,8 +267,6 @@ export class Beasts {
   private horse(u: Unit, l: Look, x: number, y: number, z: number, dt: number, age: number, fx: Fx | null) {
     const pace = Math.hypot(u.vx, u.vy) * 100, T = l.clock, tau = 2 * PI, air = u.jump > 0.02
     l.run += (clamp(pace / 380, 0, 1) - l.run) * Math.min(1, dt * 12)
-    if (l.wasAir && !air) l.spring = 145 + 660 * clamp(Math.sqrt((l.peak * 100) / 2400), 0, 1)
-    l.peak = air ? Math.max(l.peak, u.jump) : 0; l.wasAir = air
     this.press(l, dt)
     const gallop = smooth(470, 910, pace), stride = mix(270, 495, gallop)
     l.cycle = (l.cycle + (dt * pace * tau) / stride) % tau

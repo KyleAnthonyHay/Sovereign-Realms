@@ -101,7 +101,8 @@ export class Plans {
   /** over a man's head, over a house's middle, over a deck */
   private over(m: Mark) { return 'level' in m ? m.z + (BUILDINGS[m.kind].h ?? 8) * 0.8 : 'plan' in m ? 5 : m.z + 2.4 }
   private wide(m: Mark) { return 'level' in m ? Math.max(1.5, Math.min(14, Math.max(...BUILDINGS[m.kind].w, ...BUILDINGS[m.kind].d) * 0.8)) : 'plan' in m ? 9 : 0.9 }
-  private where(m: Mark): Pt { return 'level' in m ? [m.cx, m.cy] : [m.x, m.y] }
+  private fraction = 1
+  private where(m: Mark): Pt { return 'level' in m ? [m.cx, m.cy] : [m.px + (m.x - m.px) * this.fraction, m.py + (m.y - m.py) * this.fraction] }
 
   /** the way a man still has before him: the points of his march, else down the slope of the field he follows */
   private way(u: Unit): Pt[] {
@@ -111,7 +112,7 @@ export class Plans {
     let w = this.ways.get(u.id)
     if (!w || w.key !== key || now - w.at > 450) {
       const way = 'way' in o ? o.way : undefined, f = 'f' in o ? (o.f as Field | null) : null
-      let pts: Pt[] = [[u.x, u.y]]
+      let pts: Pt[] = [this.where(u)]
       if (way?.length) pts.push(...way.map((p): Pt => [p[0], p[1]]), [o.x, o.y])
       else if (f?.dist) pts = this.slope(u, f.dist, o.x, o.y)
       else pts.push([o.x, o.y])
@@ -120,11 +121,11 @@ export class Plans {
     // (he goes on between two reckonings)
     const l = w.pts
     while (l.length > 2 && Math.hypot(l[1][0] - u.x, l[1][1] - u.y) < 2.5) l.splice(1, 1)
-    l[0] = [u.x, u.y]
+    l[0] = this.where(u)
     return l
   }
   private slope(u: Unit, d: ArrayLike<number>, x: number, y: number): Pt[] {
-    const n = this.g.world.nav, st = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1], pts: Pt[] = [[u.x, u.y]]
+    const n = this.g.world.nav, st = [1, n.n, -1, -n.n, n.n + 1, n.n - 1, -n.n - 1, -n.n + 1], pts: Pt[] = [this.where(u)]
     let c = n.cell(u.x, u.y)
     for (let i = 0; i < 2600 && d[c] > 0; i++) {
       let b = d[c], q = -1
@@ -141,7 +142,8 @@ export class Plans {
   }
 
   /** the lines on the ground, under everything else */
-  ground(c: CanvasRenderingContext2D, P: Put) {
+  ground(c: CanvasRenderingContext2D, P: Put, fraction: number) {
+    this.fraction = fraction
     const g = this.g, w = g.world, C = w.command
     this.c = c; this.P = P
     for (const id of this.planned) { const u = w.unit(id); if (!u || u.dead || (u.order.t === 'idle' && !C.chainOf(u) && !C.patrolOf(u) && !w.mark(u.target) && !u.aimAt)) this.planned.delete(id) }
@@ -172,16 +174,16 @@ export class Plans {
       const foe = w.mark(u.target), ap = C.approachOf(u), on = o.t === 'attack' ? o.id : ap ? ap.id : 0
       // fighting back: red to the foe, faint to what he will take up again
       if (foe && foe.id !== on && (o.t === 'attack' || o.t === 'move')) {
-        this.line([[u.x, u.y], this.where(foe)], 'rgba(255,107,82,.95)', 2)
+        this.line([this.where(u), this.where(foe)], 'rgba(255,107,82,.95)', 2)
         const back = o.t === 'attack' ? w.mark(o.id) : null, to: Pt | null = back ? this.where(back) : 'x' in o ? [o.x, o.y] : null
-        if (to) this.line([[u.x, u.y], to], back ? 'rgba(255,107,82,.35)' : 'rgba(140,204,255,.35)', 1.5)
+        if (to) this.line([this.where(u), to], back ? 'rgba(255,107,82,.35)' : 'rgba(140,204,255,.35)', 1.5)
         continue
       }
       let k = ''
       if (on) k = `a${on}`
       else if (o.t === 'amove' || o.t === 'move') { const m = C.marchOf(u); k = (o.t === 'amove' ? 'w' : 'm') + (m ? `m${m.id}` : u.platoon ? `p${u.platoon}` : `${Math.round(o.x / 25)},${Math.round(o.y / 25)}`) } else if (o.t === 'board' || o.t === 'mount') k = `b${o.id}`
       if (k) { const l = groups.get(k); if (l) l.push(u); else groups.set(k, [u]) }
-      if (u.aimAt) { this.line([[u.x, u.y], [u.aimAt.x, u.aimAt.y]], 'rgba(255,107,82,.95)', 1.5); this.aim(u.aimAt) }
+      if (u.aimAt) { this.line([this.where(u), [u.aimAt.x, u.aimAt.y]], 'rgba(255,107,82,.95)', 1.5); this.aim(u.aimAt) }
     }
     for (const [k, l] of groups) {
       let who = l
@@ -191,7 +193,7 @@ export class Plans {
       }
       const m = k[0] === 'a' || k[0] === 'b' ? w.mark(+k.slice(1)) : null
       for (const u of who) {
-        if (m) this.line([[u.x, u.y], this.where(m)], k[0] === 'a' ? WAR : WALK, who === l ? 2 : 3, true)
+        if (m) this.line([this.where(u), this.where(m)], k[0] === 'a' ? WAR : WALK, who === l ? 2 : 3, true)
         else if (k[0] === 'w' || k[0] === 'm') this.line(this.way(u), k[0] === 'w' ? WAR : WALK, who === l ? 2 : 3, true)
       }
     }
@@ -224,7 +226,7 @@ export class Plans {
       for (const o of [u.order, ...u.queue]) { const p = o.t === 'idle' || (o.t === 'build' && !w.building(o.id)) ? null : at(o); if (p) items.push({ p, work: o.t !== 'move' && o.t !== 'amove' }) }
       if (us.has(u) && !from) { from = u; mine = items.map((i) => i.p) }
       if (!items.length) continue
-      this.line('x' in u.order ? this.way(u) : [[u.x, u.y], items[0].p], items[0].work ? WORK : WALK, u.queue.length ? 3 : 2, true)
+      this.line('x' in u.order ? this.way(u) : [this.where(u), items[0].p], items[0].work ? WORK : WALK, u.queue.length ? 3 : 2, true)
       // (a crew on the same jobs: one chain)
       const key = items.map((i) => `${Math.round(i.p[0] / 4)},${Math.round(i.p[1] / 4)}`).join()
       if (!u.queue.length || said.has(key)) continue
@@ -241,7 +243,7 @@ export class Plans {
     const g = this.g, d = g.draft, us = g.patrollers()
     if (g.mode !== 'patrol' || !d.length || !us.length) return
     const pale = `rgba(184,140,255,${0.35 + 0.3 * (0.5 + 0.5 * Math.sin(t * 5))})`, n = us.length
-    this.line([[us.reduce((s, u) => s + u.x, 0) / n, us.reduce((s, u) => s + u.y, 0) / n], d[0]], pale, 2)
+    this.line([[us.reduce((s, u) => s + this.where(u)[0], 0) / n, us.reduce((s, u) => s + this.where(u)[1], 0) / n], d[0]], pale, 2)
     this.line(d, ROUND, 2.5)
     d.forEach((p, i) => this.diamond(p[0], p[1], 9, ROUND, i + 1))
     const p = g.hero ? g.eye.pick(0, 0) : g.mouse.in ? g.ground(g.mouse.x, g.mouse.y) : null

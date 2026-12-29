@@ -48,7 +48,7 @@ export class Hands {
 
   of(u: Unit): Hand { return (u.hand ??= { cut: 0, more: false, guard: 0, out: false, drawn: 0, rest: 0, face: 0, wait: true, hop: -9, pull: 1, hits: 0 }) }
   /** taken in hand: what the buttons do already is not meant for him */
-  take(u: Unit) { u.hand = undefined; this.of(u); u.was = 3; if (u.bow) { u.bow = 0; u.swing = -1 } }
+  take(u: Unit) { u.hand = undefined; this.of(u); u.was = 3; if (u.fly) { u.fly.clock = 0; u.fly.tap = -1 } if (u.bow) { u.bow = 0; u.swing = -1 } }
   /** F: the sword out, or away */
   draw(u: Unit) { const h = this.of(u); if (u.r.ranged || u.fly || u.swing >= 0) return; h.out = !h.out; h.rest = 0; h.more = false }
   /** a drawn bow is let down (he turned to commanding, or to the menu) */
