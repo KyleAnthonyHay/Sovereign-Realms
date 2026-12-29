@@ -15,7 +15,7 @@ const OPEN = 'sr-herocard'
 export class HeroHud {
   private g: Game
   readonly parts: HTMLElement[]
-  private chip = h('button.hchip.panel', { title: 'Whom you command. (Hold Alt for the pointer.)' }); private card = h('div.hcard.panel'); private others = h('div.hothers'); private left: HTMLElement
+  private chip = h('button.hchip.panel', ); private card = h('div.hcard.panel'); private others = h('div.hothers'); private left: HTMLElement
   private sign = h('div.csign', null, 'COMMAND MODE'); private bottom: HTMLElement; private hints = h('div.hkeys'); private sys = h('div.hkeys.hsys')
   private name = h('b'); private hp = h('b'); private fill = h('i'); private face = h('span'); private pill: HTMLElement
   private mount: HTMLElement; private mname = h('span'); private mhp = h('span'); private mfill = h('i')
@@ -23,7 +23,8 @@ export class HeroHud {
   private open = false; private was: Record<string, string> = {}
   constructor(g: Game) {
     this.g = g; try { this.open = localStorage.getItem(OPEN) === '1' } catch { /* closed */ }
-    this.chip.onclick = () => { this.open = !this.open; try { localStorage.setItem(OPEN, this.open ? '1' : '0') } catch { /* fine */ } g.sound.play('click', 0.4) }
+    const tip = () => { this.chip.title = `${this.open ? 'Close the card' : 'Whom you command'}\nClick: who follows you, your platoon and how to command them.\n(Hold Alt for the pointer in the mouse-look view.)` }; tip()
+    this.chip.onclick = () => { this.open = !this.open; try { localStorage.setItem(OPEN, this.open ? '1' : '0') } catch { /* fine */ } tip(); g.sound.play('click', 0.4) }
     this.left = h('div.hleft', null, this.chip, this.card, this.others)
     this.mount = h('div.hmount.panel', null, h('div', null, this.mname, this.mhp), h('div.bar', null, this.mfill))
     this.pill = h('div.hpill.panel', null, this.face, h('div', null, h('div.hn', null, this.name, this.hp), h('div.bar', null, this.fill)))
@@ -51,7 +52,7 @@ export class HeroHud {
     const would = sel.length || G.men.length, on = follow > 0
     show(this.call, hero && (would > 0 || on) && !glass)
     this.put(this.call, 'call', `${on}`, () => [...(on ? [h('i.dot')] : []), h('b', null, on ? 'Following' : 'Follow me'), h('kbd', null, 'C')]); this.call.classList.toggle('on', on)
-    this.call.title = on ? 'They follow you. Click or C: they stop and stand' : `${would} would fall in behind you: the chosen, or the platoon you lead`
+    const says = `${on ? 'Following you  ·  click or C: they stop and stand' : `Follow me  ·  ${would} would fall in behind you`}\nOn / off. The selection falls in behind you; nobody selected: the platoon you lead.\nAgain: they stop following and stand where they are. Any other order to them ends it too.\nKing David\'s guard is his; Jonathan calls it only once the King has fallen.\nClick (hold Alt for the pointer in the mouse-look view), or press C.`; if (this.call.title !== says && this.call.dataset.tip !== says) this.call.title = says
     // ---- the keys that matter now
     const by = !m && !u.fly ? g.mountNear(u) : null, wheel: Key[] = first && !g.cmd && (u.kind !== 'jonathan' || drawing) ? [u.kind === 'jonathan' || u.kind === 'spy' ? ['Wheel', 'Zoom'] : ['Hold MMB', 'Zoom']] : []
     const list: Key[] = u.praying ? [] : u.r.siege && !g.cmd ? [['WASD', 'Drive'], ['Shift', 'Faster'], ['LMB', 'Throw a stone']] : g.cmd ? (g.mode === 'patrol' ? [['LMB', 'Drop point'], ['Enter', 'Start'], ['Esc', 'Cancel']] : [['LMB', 'Select'], ['RMB', 'Attack / move'], ['P', 'Patrol'], ['R', 'Done']])
@@ -87,7 +88,7 @@ export class HeroHud {
     if (come) { if (u.kind !== 'king') rows.push({ who: 'king', u: k, at: R.kingAt }); if (u.kind !== 'jonathan') rows.push({ who: 'jonathan', u: j, at: R.jonathanAt }) }
     this.put(this.others, 'others', rows.map((q) => `${q.who}${q.u ? Math.round((q.u.hp / q.u.r.hp) * 60) : `-${Math.ceil(q.at - w.time)}`}`).join(), () => rows.map((q) => {
       const T = TROOPS[q.who], live = q.u, F = live ? live.hp / live.r.hp : 0, left = Math.max(0, Math.min(RULES.respawn, q.at - w.time))
-      return h('button.hother.panel' + (live ? '' : '.down'), { title: live ? `${Math.ceil(live.hp)} / ${live.r.hp} health. Click or J: play him.` : `Fallen: back at the Temple in ${clock(left)}.`, onclick: () => { if (live) g.play(live); else g.sound.play('error', 0.4) } }, portrait(T.portrait, 24), h('i.dot' + (live ? '' : '.red')), h('span', null, T.name, live ? h('i.hair', { style: `width:${F * 100}%;background:${tint(F) || 'var(--green)'}` }) : null), live ? h('kbd', null, 'J') : h('b.bad', null, clock(left)))
+      return h('button.hother.panel' + (live ? '' : '.down'), { title: `${T.name}\n` + (live ? `${Math.ceil(live.hp)} / ${live.r.hp} health. Click or J: play him.` : `Fallen: back at the Temple in ${clock(left)}.`), onclick: () => { if (live) g.play(live); else g.sound.play('error', 0.4) } }, portrait(T.portrait, 24), h('i.dot' + (live ? '' : '.red')), h('span', null, T.name, live ? h('i.hair', { style: `width:${F * 100}%;background:${tint(F) || 'var(--green)'}` }) : null), live ? h('kbd', null, 'J') : h('b.bad', null, clock(left)))
     }))
   }
 }
